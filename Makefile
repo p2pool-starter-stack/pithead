@@ -77,6 +77,7 @@ test-tools: ## Build-tool contracts and CI workflow guards (no live services)
 	python3 tests/stack/standalone/test_appliance_release_docs.py
 	bash scripts/watch/tor-bump.sh --self-test
 	bash scripts/watch/pin-bump.sh --self-test
+	bash scripts/watch/security-issue.sh --self-test
 	bash tests/watch/test-find-open-issue.sh
 	bash tests/watch/test-trivyignore-publish.sh
 	sed -n '/^  shell-block:$$/,/^  shell-fragment:$$/p' .github/workflows/shell.yml | grep -Eq '^    timeout-minutes: 12( |$$)'
