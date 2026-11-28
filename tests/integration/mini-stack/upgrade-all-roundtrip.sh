@@ -110,7 +110,7 @@ wua_phase_rollout() {
         return 1
     fi
     WUA_SEAM_UP=1
-    WUA_FAKE_DIR=$(mktemp -d) || return 1
+    WUA_FAKE_DIR=$(mktemp -d /tmp/pithead-wua.XXXXXX) || return 1
     chmod 755 "$WUA_FAKE_DIR"
     install -m 644 "$ROOT_DIR/tests/integration/fakes/fake_rig_control.py" "$WUA_FAKE_DIR/"
     sudo -n ip netns del pithead-rig-a >/dev/null 2>&1
