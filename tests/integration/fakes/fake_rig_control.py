@@ -32,13 +32,21 @@ class Handler(BaseHTTPRequestHandler):
 
     def _read_body(self):
         try:
-            length = min(int(self.headers.get("Content-Length") or 0), 4096)
+            remaining = max(int(self.headers.get("Content-Length") or 0), 0)
         except ValueError:
-            return None
-        raw = self.rfile.read(length) if length else b""
+            remaining = 0
+        cap = min(remaining, 65536)
+        chunks = []
+        while remaining > 0 and sum(len(c) for c in chunks) < cap:
+            chunk = self.rfile.read(min(remaining, 4096))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        raw = b"".join(chunks)[:4096]
         try:
             parsed = json.loads(raw or b"{}")
-        except ValueError:
+        except (ValueError, RecursionError):
             return None
         return parsed if isinstance(parsed, dict) else None
 
@@ -60,9 +68,9 @@ class Handler(BaseHTTPRequestHandler):
         with _LOCK:
             _STATE["count"] += 1
             count = _STATE["count"]
-            _STATE["change_id"] = f"chg-{_ID}-{count}"
+            _STATE["change_id"] = f"{count:016x}"
             _STATE["status"] = "applied"
-            _STATE["reason"] = "fake rig updated to " + version
+            _STATE["reason"] = f"fake rig {_ID} updated to {version}"
             payload = {"change_id": _STATE["change_id"]}
         self._send(202, payload)
 

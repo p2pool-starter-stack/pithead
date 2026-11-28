@@ -17,9 +17,11 @@ wua_seed_and_drain() {
     mkdir -p "$C/data/control/staged"
     printf 'v9.9.9' >"$C/data/control/staged/.rigforge-latest-tag"
     rm -f "$C/data/control/staged/.worker-upgrade-all-stamp"
-    jq -n --arg id "$1" '{id: $id, action: "worker-upgrade-all", actor: "mini-stack",
-        version: "v9.9.9", workers: ["fake-rig-a", "fake-rig-b"]}' >"$C/data/control/requests/$1.json"
-    chmod 600 "$C/data/control/requests/$1.json"
+    (
+        umask 077
+        jq -n --arg id "$1" '{id: $id, action: "worker-upgrade-all", actor: "mini-stack",
+            version: "v9.9.9", workers: ["fake-rig-a", "fake-rig-b"]}' >"$C/data/control/requests/$1.json"
+    )
     run_pending >"$2" 2>&1
 }
 
@@ -65,7 +67,7 @@ wua_phase_refusal() {
 }
 
 wua_make_rig_ns() {
-    sudo -n ip netns add "$1" || sudo -n ip netns list | grep -qw "$1" || return 1
+    sudo -n ip netns add "$1" || return 1
     sudo -n ip link add "$2" type veth peer name "$3" || return 1
     sudo -n ip link set "$3" netns "$1" || return 1
     sudo -n ip addr add "$4.1/24" dev "$2" || return 1
@@ -102,17 +104,23 @@ wua_phase_rollout() {
         return 1
     fi
     WUA_SEAM_UP=1
+    sudo -n ip netns del pithead-rig-a >/dev/null 2>&1
+    sudo -n ip netns del pithead-rig-b >/dev/null 2>&1
+    sudo -n ip link del ph3834-va >/dev/null 2>&1
+    sudo -n ip link del ph3834-vb >/dev/null 2>&1
     if ! wua_make_rig_ns pithead-rig-a ph3834-va ph3834-aa 10.245.77 ||
         ! wua_make_rig_ns pithead-rig-b ph3834-vb ph3834-ab 10.245.78; then
         c_bad "the veth+netns seam comes up on the runner host" "sudo ip refused the link or netns setup"
         return 1
     fi
-    sudo -n sh -c 'ip netns exec "$1" python3 "$2" --port 8082 --token "$3" --id "$4" >"$5" 2>&1' \
+    sudo -n sh -c 'ip netns exec "$1" setpriv --reuid 65534 --regid 65534 --clear-groups python3 "$2" --port 8082 --token "$3" --id "$4" >"$5" 2>&1' \
         wua pithead-rig-a "$ROOT_DIR/tests/integration/fakes/fake_rig_control.py" itest-rig-token-a fake-rig-a \
         "$SANDBOX/upgrade-all-rig-a.log" &
-    sudo -n sh -c 'ip netns exec "$1" python3 "$2" --port 8082 --token "$3" --id "$4" >"$5" 2>&1' \
+    echo $! >"$SANDBOX/upgrade-all-rig-a.pid"
+    sudo -n sh -c 'ip netns exec "$1" setpriv --reuid 65534 --regid 65534 --clear-groups python3 "$2" --port 8082 --token "$3" --id "$4" >"$5" 2>&1' \
         wua pithead-rig-b "$ROOT_DIR/tests/integration/fakes/fake_rig_control.py" itest-rig-token-b fake-rig-b \
         "$SANDBOX/upgrade-all-rig-b.log" &
+    echo $! >"$SANDBOX/upgrade-all-rig-b.pid"
     if ! wua_wait_rig 10.245.77.2 itest-rig-token-a || ! wua_wait_rig 10.245.78.2 itest-rig-token-b; then
         c_bad "the seam rigs answer over real sockets off their veths" "no GET /status on 10.245.77.2/78.2"
         return 1
@@ -157,13 +165,19 @@ wua_restore_config() {
         cp -f "$C/config.json.wua-bak" "$C/config.json"
         rm -f "$C/config.json.wua-bak"
     fi
+    if [ -n "${C:-}" ] && [ -f "$C/masked-config.json.wua-bak" ]; then
+        cp -f "$C/masked-config.json.wua-bak" "$C/data/control/masked/config.json" 2>/dev/null
+        rm -f "$C/masked-config.json.wua-bak"
+    fi
     return 0
 }
 
 worker_upgrade_all_cleanup() {
-    local ns
+    local ns pidf
     if [ -n "${WUA_SEAM_UP:-}" ]; then
-        sudo -n pkill -f fake_rig_control.py >/dev/null 2>&1
+        for pidf in "${SANDBOX:-nonexistent}"/upgrade-all-rig-*.pid; do
+            [ -f "$pidf" ] && sudo -n kill "$(cat "$pidf")" >/dev/null 2>&1
+        done
         for ns in pithead-rig-a pithead-rig-b; do
             sudo -n ip netns del "$ns" >/dev/null 2>&1
         done
@@ -179,6 +193,7 @@ assert_worker_upgrade_all() {
         c_bad "the update-all fixture can protect the sandbox config" "cp of $C/config.json failed"
         return
     fi
+    cp "$C/data/control/masked/config.json" "$C/masked-config.json.wua-bak" 2>/dev/null
     wua_phase_refusal || true
     wua_phase_rollout || true
     wua_restore_config
