@@ -59,7 +59,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         with _LOCK:
             _STATE["count"] += 1
-            _STATE["change_id"] = "chg-%s-%d" % (_ID, _STATE["count"])
+            count = _STATE["count"]
+            _STATE["change_id"] = f"chg-{_ID}-{count}"
             _STATE["status"] = "applied"
             _STATE["reason"] = "fake rig updated to " + version
             payload = {"change_id": _STATE["change_id"]}
