@@ -97,12 +97,9 @@ PY
 }
 
 wua_start_seam_rig() {
-    local pre="setpriv --reuid 65534 --regid 65534 --clear-groups "
-    [ "${5:-}" = "root" ] && pre=""
-    sudo -n sh -c "ip netns exec \"\$1\" ${pre}python3 \"\$2\" --port 8082 --token \"\$3\" --id \"\$4\" >\"\$5\" 2>&1" \
-        wua "$1" "$ROOT_DIR/tests/integration/fakes/fake_rig_control.py" "$2" "$3" \
+    sudo -n sh -c "ip netns exec \"\$1\" setpriv --reuid 65534 --regid 65534 --clear-groups python3 \"\$2\" --port 8082 --token \"\$3\" --id \"\$4\" >\"\$5\" 2>&1" \
+        wua "$1" "$WUA_FAKE_DIR/fake_rig_control.py" "$2" "$3" \
         "$SANDBOX/upgrade-all-rig-$4.log" &
-    echo $! >"$SANDBOX/upgrade-all-rig-$4.pid"
 }
 
 wua_phase_rollout() {
@@ -113,6 +110,9 @@ wua_phase_rollout() {
         return 1
     fi
     WUA_SEAM_UP=1
+    WUA_FAKE_DIR=$(mktemp -d) || return 1
+    chmod 755 "$WUA_FAKE_DIR"
+    install -m 644 "$ROOT_DIR/tests/integration/fakes/fake_rig_control.py" "$WUA_FAKE_DIR/"
     sudo -n ip netns del pithead-rig-a >/dev/null 2>&1
     sudo -n ip netns del pithead-rig-b >/dev/null 2>&1
     sudo -n ip link del ph3834-va >/dev/null 2>&1
@@ -125,15 +125,9 @@ wua_phase_rollout() {
     wua_start_seam_rig pithead-rig-a itest-rig-token-a fake-rig-a a
     wua_start_seam_rig pithead-rig-b itest-rig-token-b fake-rig-b b
     if ! wua_wait_rig 10.245.77.2 itest-rig-token-a || ! wua_wait_rig 10.245.78.2 itest-rig-token-b; then
-        log "seam rig logs after the unprivileged start: a=[$(tail -n 2 "$SANDBOX/upgrade-all-rig-a.log" 2>/dev/null | tr '\n' ' ')] b=[$(tail -n 2 "$SANDBOX/upgrade-all-rig-b.log" 2>/dev/null | tr '\n' ' ')]"
-        log "the unprivileged seam fakes did not answer; retrying the same fakes as root for evidence"
-        wua_start_seam_rig pithead-rig-a itest-rig-token-a fake-rig-a a root
-        wua_start_seam_rig pithead-rig-b itest-rig-token-b fake-rig-b b root
-        if ! wua_wait_rig 10.245.77.2 itest-rig-token-a || ! wua_wait_rig 10.245.78.2 itest-rig-token-b; then
-            c_bad "the seam rigs answer over real sockets off their veths" \
-                "no GET /status on either veth rig; last: [$(tail -n 2 "$SANDBOX/upgrade-all-rig-a.log" 2>/dev/null | tr '\n' ' ')]"
-            return 1
-        fi
+        c_bad "the seam rigs answer over real sockets off their veths" \
+            "no GET /status on either veth rig; last: [$(tail -n 2 "$SANDBOX/upgrade-all-rig-a.log" 2>/dev/null | tr '\n' ' ')] [$(tail -n 2 "$SANDBOX/upgrade-all-rig-b.log" 2>/dev/null | tr '\n' ' ')]"
+        return 1
     fi
     c_ok "two netns fake rigs answer on addresses outside every bridge on the host"
     jq -n '{workers: {list: [
@@ -183,16 +177,15 @@ wua_restore_config() {
 }
 
 worker_upgrade_all_cleanup() {
-    local ns pidf
+    local ns
     if [ -n "${WUA_SEAM_UP:-}" ]; then
-        for pidf in "${SANDBOX:-nonexistent}"/upgrade-all-rig-*.pid; do
-            [ -f "$pidf" ] && sudo -n kill "$(cat "$pidf")" >/dev/null 2>&1
-        done
         for ns in pithead-rig-a pithead-rig-b; do
+            sudo -n ip netns pids "$ns" 2>/dev/null | xargs -r sudo -n kill >/dev/null 2>&1
             sudo -n ip netns del "$ns" >/dev/null 2>&1
         done
         sudo -n ip link del ph3834-va >/dev/null 2>&1
         sudo -n ip link del ph3834-vb >/dev/null 2>&1
+        [ -n "${WUA_FAKE_DIR:-}" ] && rm -rf "$WUA_FAKE_DIR"
     fi
     wua_restore_config
 }
