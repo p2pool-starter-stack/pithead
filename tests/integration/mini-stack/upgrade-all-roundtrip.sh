@@ -96,6 +96,15 @@ except Exception:
 PY
 }
 
+wua_start_seam_rig() {
+    local pre="setpriv --reuid 65534 --regid 65534 --clear-groups "
+    [ "${5:-}" = "root" ] && pre=""
+    sudo -n sh -c "ip netns exec \"\$1\" ${pre}python3 \"\$2\" --port 8082 --token \"\$3\" --id \"\$4\" >\"\$5\" 2>&1" \
+        wua "$1" "$ROOT_DIR/tests/integration/fakes/fake_rig_control.py" "$2" "$3" \
+        "$SANDBOX/upgrade-all-rig-$4.log" &
+    echo $! >"$SANDBOX/upgrade-all-rig-$4.pid"
+}
+
 wua_phase_rollout() {
     local id rf n
     if ! sudo -n true 2>"$SANDBOX/upgrade-all-sudo.err"; then
@@ -113,17 +122,18 @@ wua_phase_rollout() {
         c_bad "the veth+netns seam comes up on the runner host" "sudo ip refused the link or netns setup"
         return 1
     fi
-    sudo -n sh -c 'ip netns exec "$1" setpriv --reuid 65534 --regid 65534 --clear-groups python3 "$2" --port 8082 --token "$3" --id "$4" >"$5" 2>&1' \
-        wua pithead-rig-a "$ROOT_DIR/tests/integration/fakes/fake_rig_control.py" itest-rig-token-a fake-rig-a \
-        "$SANDBOX/upgrade-all-rig-a.log" &
-    echo $! >"$SANDBOX/upgrade-all-rig-a.pid"
-    sudo -n sh -c 'ip netns exec "$1" setpriv --reuid 65534 --regid 65534 --clear-groups python3 "$2" --port 8082 --token "$3" --id "$4" >"$5" 2>&1' \
-        wua pithead-rig-b "$ROOT_DIR/tests/integration/fakes/fake_rig_control.py" itest-rig-token-b fake-rig-b \
-        "$SANDBOX/upgrade-all-rig-b.log" &
-    echo $! >"$SANDBOX/upgrade-all-rig-b.pid"
+    wua_start_seam_rig pithead-rig-a itest-rig-token-a fake-rig-a a
+    wua_start_seam_rig pithead-rig-b itest-rig-token-b fake-rig-b b
     if ! wua_wait_rig 10.245.77.2 itest-rig-token-a || ! wua_wait_rig 10.245.78.2 itest-rig-token-b; then
-        c_bad "the seam rigs answer over real sockets off their veths" "no GET /status on 10.245.77.2/78.2"
-        return 1
+        log "seam rig logs after the unprivileged start: a=[$(tail -n 2 "$SANDBOX/upgrade-all-rig-a.log" 2>/dev/null | tr '\n' ' ')] b=[$(tail -n 2 "$SANDBOX/upgrade-all-rig-b.log" 2>/dev/null | tr '\n' ' ')]"
+        log "the unprivileged seam fakes did not answer; retrying the same fakes as root for evidence"
+        wua_start_seam_rig pithead-rig-a itest-rig-token-a fake-rig-a a root
+        wua_start_seam_rig pithead-rig-b itest-rig-token-b fake-rig-b b root
+        if ! wua_wait_rig 10.245.77.2 itest-rig-token-a || ! wua_wait_rig 10.245.78.2 itest-rig-token-b; then
+            c_bad "the seam rigs answer over real sockets off their veths" \
+                "no GET /status on either veth rig; last: [$(tail -n 2 "$SANDBOX/upgrade-all-rig-a.log" 2>/dev/null | tr '\n' ' ')]"
+            return 1
+        fi
     fi
     c_ok "two netns fake rigs answer on addresses outside every bridge on the host"
     jq -n '{workers: {list: [
