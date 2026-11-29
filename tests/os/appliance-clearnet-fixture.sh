@@ -1,5 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2016,SC2034
+# shellcheck source=tests/os/lib/redact-addr.sh
+source "${BASH_SOURCE[0]%/*}/lib/redact-addr.sh"
 CLEARNET_FIXTURE_DIAG=""
 
 _control_apply_idle() {
@@ -26,9 +28,10 @@ mv config.json.os2333-clearnet config.json
 jq -e ".p2pool.clearnet == true" config.json >/dev/null' >"$raw" 2>&1 || rc=$?
     if [ "$rc" -ne 0 ]; then
         [ ! -s "${SSH_ERR:-}" ] || cat -- "$SSH_ERR" >>"$raw"
-        CLEARNET_FIXTURE_DIAG="${CLEARNET_FIXTURE_DIAG:+$CLEARNET_FIXTURE_DIAG$'\n'}clearnet apply exit=$rc$'\n'$(bash "$here/../../scripts/sanitize-test-log.sh" --lines 12 --width 240 "$raw")"
+        os_redact_addr <"$raw" >"$raw.redacted" || : >"$raw.redacted"
+        CLEARNET_FIXTURE_DIAG="${CLEARNET_FIXTURE_DIAG:+$CLEARNET_FIXTURE_DIAG$'\n'}clearnet apply exit=$rc$'\n'$(bash "$here/../../scripts/sanitize-test-log.sh" --lines 12 --width 240 "$raw.redacted")"
     fi
-    rm -f "$raw"
+    rm -f "$raw" "$raw.redacted"
     return "$rc"
 }
 
@@ -60,7 +63,7 @@ _clearnet_fixture_self_test() (
     _ssh() {
         echo >>"$count"
         [ "$(wc -l <"$count")" -gt "$fail_calls" ] && return 0
-        printf 'noise\n[ERROR] failed to apply the config: conflict\n'
+        printf 'noise\n[ERROR] failed to apply the config: conflict for 4%s\n' "$(printf '%94s' '' | tr ' ' A)"
         return 1
     }
     fail_calls=1
@@ -72,6 +75,8 @@ _clearnet_fixture_self_test() (
     [ "$(wc -l <"$count")" -eq 2 ] || f=$((f + 1))
     case "$CLEARNET_FIXTURE_DIAG" in *'exit=1'*'failed to apply'*) ;; *) f=$((f + 1)) ;; esac
     [ "$(printf '%s\n' "$CLEARNET_FIXTURE_DIAG" | grep -c 'exit=1')" -eq 2 ] || f=$((f + 1))
+    case "$CLEARNET_FIXTURE_DIAG" in *'[redacted-address]'*) ;; *) f=$((f + 1)) ;; esac
+    case "$CLEARNET_FIXTURE_DIAG" in *4AAAAAAAAAA*) f=$((f + 1)) ;; esac
     fail_calls=5
     : >"$count"
     _control_apply_idle() { [ "$(wc -l <"$count")" -eq 0 ]; }

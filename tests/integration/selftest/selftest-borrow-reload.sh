@@ -69,7 +69,7 @@ assert_eq "every re-arm attempt waits for the borrowed rig by name" "$(
         seen="$(mktemp)"
         trap 'rm -f "$seen"' EXIT
         on_bench() { if [ "$1" = "cat 'req'" ]; then echo "run-1 rearm 1"; else cat >/dev/null; fi; }
-        repoint_miner() { :; }
+        repoint_miner() { MINER_WORKER_NAME=rig7; }
         step() { :; }
         warn() { :; }
         wait_workers() {
@@ -81,25 +81,34 @@ assert_eq "every re-arm attempt waits for the borrowed rig by name" "$(
         sort -u "$seen" | tr '\n' ' '
         wc -l <"$seen" | tr -d ' '
     ) | tr '\n' ' '
-)" "pithead-e2e 2 "
+)" "rig7 2 "
 assert_eq "another online worker does not satisfy the named-rig gate" \
     "$(worker_gate '[{"name":"other","status":"online"}]' pithead-e2e)" 1
 assert_eq "an offline worker of the borrowed name does not satisfy the gate" \
     "$(worker_gate '[{"name":"pithead-e2e","status":"offline"}]' pithead-e2e)" 1
 assert_eq "the borrowed rig online satisfies the gate" \
     "$(worker_gate '[{"name":"other","status":"online"},{"name":"pithead-e2e","status":"online"}]' pithead-e2e)" 0
-assert_eq "the bench's own rig-id tags the pool even when the pool pre-exists" "$(
+repoint_existing() {
     source "$HERE/../lib/borrow-fixture.sh"
     d2="$(mktemp -d)"
-    printf '%s' '{"pools":[{"url":"bench.example:3333","user":"w"}]}' >"$d2/c.json"
+    printf '%s' "$1" >"$d2/c.json"
     BENCH_HOST=bench.example MINER_XMRIG_CONFIG="$d2/c.json"
     on_miner() { eval "$1"; }
     step() { :; }
+    warn() { :; }
     miner_reload() { :; }
     repoint_miner
-    jq -r '.pools[0]["rig-id"]' "$d2/c.json"
+    printf '%s|%s' "$(jq -r '.pools[0]["rig-id"]' "$d2/c.json")" "$MINER_WORKER_NAME"
     rm -rf "$d2"
-)" pithead-e2e
+}
+assert_eq "the rig's own bench pool keeps its rig-id and the gate waits for that name" \
+    "$(repoint_existing '{"pools":[{"url":"bench.example:3333","user":"w","rig-id":"rig7"}]}')" "rig7|rig7"
+assert_eq "an untagged own bench pool stays untagged and the gate falls back to the count" \
+    "$(repoint_existing '{"pools":[{"url":"bench.example:3333","user":"w"}]}')" "null|"
+assert_eq "an inserted bench pool is tagged and the gate waits for pithead-e2e" \
+    "$(repoint_existing '{"pools":[{"url":"own.example:3333","user":"w","rig-id":"rig7"}]}')" "pithead-e2e|pithead-e2e"
+assert_eq "an unsafe rig-id is not used as the gate name" \
+    "$(repoint_existing '{"pools":[{"url":"bench.example:3333","rig-id":"a'"'"'b"}]}')" "a'b|"
 
 echo "selftest-borrow-reload: $IT_PASS passed, $IT_FAIL failed"
 [ "$IT_FAIL" -eq 0 ] || exit 1

@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 
 FAILOVER_POOL_PORT=3399
-MINER_WORKER_NAME=pithead-e2e
+MINER_WORKER_NAME=
 
 # Reapply the temporary pool fixture without minting another restore anchor. RigForge correctly
 # regenerates xmrig's rendered config after bootstrap/control applies; e2e.sh's original backup
@@ -12,13 +12,18 @@ repoint_miner() {
             (.pools |= map(select((.[\"rig-id\"] // \"\") != \"pithead-e2e-failover\")))
             | (if any(.pools[]?; .url | ascii_downcase | contains(\$b)) then .
              else .pools = ([ (.pools[0]) + {url: (\$b + \":3333\"), tls: false, daemon: false, \"rig-id\": \"pithead-e2e\"} ] + .pools) end)
-            | .pools |= ([.[] | select(.url | ascii_downcase | contains(\$b)) | . + {\"rig-id\": \"$MINER_WORKER_NAME\"}] + [.[] | select(.url | ascii_downcase | contains(\$b) | not)])' \
+            | .pools |= ([.[] | select(.url | ascii_downcase | contains(\$b))] + [.[] | select(.url | ascii_downcase | contains(\$b) | not)])' \
             '$MINER_XMRIG_CONFIG' > '$MINER_XMRIG_CONFIG.e2e.tmp' \
         && mv '$MINER_XMRIG_CONFIG.e2e.tmp' '$MINER_XMRIG_CONFIG' && chmod 600 '$MINER_XMRIG_CONFIG'
     " || return 1
     local primary
     primary="$(on_miner "jq -r '.pools[0].url' '$MINER_XMRIG_CONFIG'")"
     [ -n "$primary" ] && step "miner primary pool is now: $primary"
+    MINER_WORKER_NAME="$(on_miner "jq -r '.pools[0][\"rig-id\"] // empty' '$MINER_XMRIG_CONFIG'")" || MINER_WORKER_NAME=
+    [[ "$MINER_WORKER_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || {
+        MINER_WORKER_NAME=
+        warn "the bench pool carries no usable rig-id; worker gates count proxy workers instead"
+    }
     case "$primary" in
     "$BENCH_HOST":* | *"://$BENCH_HOST":*) ;;
     *)
