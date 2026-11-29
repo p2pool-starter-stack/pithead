@@ -430,12 +430,12 @@ status the dashboard recognizes.
 #### A cloned, moved or dead stick
 
 The rig id identifies a stick, so the dashboard can tell three look-alike situations apart. It
-reads the id from each connected row's feed on every poll and remembers which connecting IPs
-answered with it.
+reads the id from each connected row's feed on every poll, counts the same id once per stratum
+connection the proxy reports, and remembers which machine addresses answered with it.
 
 | Situation | What you see | What to do |
 | --- | --- | --- |
-| **Clone** — two machines boot from copies of one stick, so both carry the same name, token and rig id | Two online rows answer with the same id within three poll intervals (90 seconds at the default `UPDATE_INTERVAL`). The workers carry a **duplicate identity** fault, and Worker Inspect's apply and upgrade refuse before anything is sent to either rig: *shares its rig id with another machine … re-key one copy*. | Re-key one copy: change its access token, then adopt it again. The fault clears once the id has been served from one source only for a full window, or when you re-key a copy. |
+| **Clone** — two machines boot from copies of one stick, so both carry the same name, token and rig id | The proxy lists both machines as one worker row whose IP is whichever copy spoke last; presence alone hides the second copy. Within three poll intervals (90 seconds at the default `UPDATE_INTERVAL`) the id answers from two machine addresses. The worker carries a **duplicate identity** fault, and Worker Inspect's apply and upgrade refuse before anything is sent to either rig: *shares its rig id with another machine … re-key one copy*. | Re-key one copy: give it a new rig id and access token, then adopt it again. The fault clears as soon as the old id answers from one machine only, and the re-key itself clears it at once. |
 | **Moved stick** — the same stick in different hardware | One IP keeps answering with the same id while the display hints (MAC prefix, board UUID, CPU model) change. It is recorded as an info event, `rig-identity` / `moved-hardware`, in the Security panel's event log, at most once an hour per rig id. Nothing is blocked. | Nothing: the record, history and token follow the id. |
 | **Dead stick** — the machine is gone or off | The row goes offline and stops answering. No fault is raised by the dead stick alone; a replacement booted from a copy counts as a clone only while the original's last answer is still inside the window. | Adopt the replacement; remove the dead entry once the replacement is live. |
 
@@ -444,9 +444,10 @@ issue #4016) reaches only the copy that answers the rotation; the other copy kee
 is re-keyed, which is why the fault stays up until one copy is re-keyed. The fault state is held in
 memory: a dashboard restart forgets it and raises it again within the window if both copies still
 answer. A stick whose DHCP address changes can raise the fault for up to one window while the old
-row lingers online, then it clears on its own. The id authenticates nothing, so any machine on the
-LAN that connects as a worker and serves the same id raises the fault too, and it stays until that
-machine stops answering.
+address is still inside the window, then it clears on its own; two stratum connections from the
+same address — a miner running several stratum threads — never raise it. The id authenticates
+nothing, so any machine on the LAN that connects as a worker and serves the same id raises the
+fault too, and it stays until that machine stops answering.
 
 #### RigForge new-release badge
 

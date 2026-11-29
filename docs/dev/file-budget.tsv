@@ -53,7 +53,6 @@ lib/pithead/28-parse-and-validate-config.sh	464
 lib/pithead/33-render-env.sh	481
 lib/pithead/36-quadlet-units.sh	418
 lib/pithead/48-os-update-verbs.sh	404
-lib/pithead/49-control-request-loop.sh	402
 scripts/build-pithead-selftest.sh	416
 scripts/watch/scheduled-run-watch.sh	416
 scripts/watch/trivyignore-watch.sh	599

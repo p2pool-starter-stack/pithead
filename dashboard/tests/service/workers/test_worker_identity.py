@@ -16,8 +16,10 @@ from mining_dashboard.service.workers.worker_identity import (
 )
 
 RIG = "a" * 32
+NEW_RIG = "b" * 32
 HINTS_A = {"mac": "aa:aa", "board_uuid": None, "cpu_model": "A72"}
 HINTS_B = {"mac": "bb:bb", "board_uuid": None, "cpu_model": "A72"}
+MINERS_FORMAT = ["id", "ip", "tx", "rx", "state", "diff", "user", "password", "rig_id", "agent"]
 
 
 def _row(ip, name="rig1"):
@@ -31,6 +33,14 @@ def _reply(hints=None, rig_id=RIG):
     }
 
 
+def _miner(ip, rig_id=RIG, user=""):
+    return [1, ip, 0, 0, 4, 1000000, user, "x", rig_id, "xmrig/6.26.0"]
+
+
+def _miners(*connections):
+    return {"format": MINERS_FORMAT, "miners": [list(c) for c in connections]}
+
+
 @pytest.fixture
 def svc(monkeypatch):
     sm = StateManager(db_path=":memory:")
@@ -40,8 +50,8 @@ def svc(monkeypatch):
     sm.close()
 
 
-def _poll(svc, rows, replies, now):
-    asyncio.run(worker_identity_poll.observe_poll(svc, rows, replies, now=now))
+def _poll(svc, rows, replies, now, miners=None):
+    asyncio.run(worker_identity_poll.observe_poll(svc, rows, replies, miners, now=now))
     merged = _merge_direct_stats([dict(r) for r in rows], replies, "3333")
     return worker_identity.mark_duplicates(svc, merged, now=now)
 
@@ -96,18 +106,52 @@ class TestPoll:
         marked = _poll(svc, [_row("10.0.0.3")], [{"api_ok": False}], 1001)
         assert not marked[0]["duplicate_identity"]
 
-    def test_rekeying_one_copy_clears_the_fault(self, svc, monkeypatch):
-        rows = [_row("10.0.0.1"), _row("10.0.0.2")]
-        replies = [_reply(), _reply()]
-        monkeypatch.setattr(
-            xmrig_client, "WORKER_ENDPOINTS", [{"name": "rig1", "rig_id": RIG, "read_token": "t1"}]
-        )
-        assert _poll(svc, rows, replies, 1000)[0]["duplicate_identity"]
-        monkeypatch.setattr(
-            xmrig_client, "WORKER_ENDPOINTS", [{"name": "rig1", "rig_id": RIG, "read_token": "t2"}]
-        )
-        marked = _poll(svc, rows[:1], replies[:1], 1001)
+    def test_a_merged_clone_row_raises_from_its_connections(self, svc):
+        miners = _miners(_miner("10.0.0.1"), _miner("10.0.0.2"))
+        marked = _poll(svc, [_row("10.0.0.2")], [_reply()], 1000, miners=miners)
+        assert marked[0]["duplicate_identity"]
+        assert worker_identity._faulted_names == {"rig1"}
+
+    def test_two_connections_from_one_machine_are_not_a_fault(self, svc):
+        miners = _miners(_miner("10.0.0.1"), _miner("10.0.0.1"))
+        marked = _poll(svc, [_row("10.0.0.1")], [_reply()], 1000, miners=miners)
         assert not marked[0]["duplicate_identity"]
+
+    def test_the_fault_decays_when_one_copy_stops_answering(self, svc):
+        miners = _miners(_miner("10.0.0.1"), _miner("10.0.0.2"))
+        marked = _poll(svc, [_row("10.0.0.1")], [_reply()], 1000, miners=miners)
+        assert marked[0]["duplicate_identity"]
+        later = 1000 + IDENTITY_WINDOW_S + 1
+        quiet = _miners(_miner("10.0.0.1"))
+        marked = _poll(svc, [_row("10.0.0.1")], [_reply()], later, miners=quiet)
+        assert not marked[0]["duplicate_identity"]
+
+    def test_connections_of_unknown_ids_are_not_tracked(self, svc):
+        miners = _miners(_miner("10.0.0.1", rig_id=NEW_RIG), _miner("10.0.0.2", rig_id=NEW_RIG))
+        marked = _poll(svc, [_row("10.0.0.1")], [_reply()], 1000, miners=miners)
+        assert not marked[0]["duplicate_identity"]
+        assert not svc._identity.faulted(NEW_RIG, 1000)
+
+    def test_rekeying_one_copy_clears_the_fault(self, svc, monkeypatch):
+        monkeypatch.setattr(
+            xmrig_client,
+            "WORKER_ENDPOINTS",
+            [{"name": "rig1", "host": "10.0.0.1", "rig_id": RIG, "read_token": "t1"}],
+        )
+        miners = _miners(_miner("10.0.0.1"), _miner("10.0.0.2"))
+        merged = _poll(svc, [_row("10.0.0.2")], [_reply()], 1000, miners=miners)
+        assert merged[0]["duplicate_identity"]
+        monkeypatch.setattr(
+            xmrig_client,
+            "WORKER_ENDPOINTS",
+            [{"name": "rig1", "host": "10.0.0.1", "rig_id": NEW_RIG, "read_token": "t2"}],
+        )
+        rows = [_row("10.0.0.1", name=RIG), _row("10.0.0.2", name=NEW_RIG)]
+        miners = _miners(_miner("10.0.0.1"), _miner("10.0.0.2", rig_id=NEW_RIG))
+        marked = _poll(svc, rows, [_reply(), _reply(rig_id=NEW_RIG)], 1001, miners=miners)
+        assert all(w["status"] == "online" for w in marked)
+        assert not any(w["duplicate_identity"] for w in marked)
+        assert worker_identity._faulted_names == frozenset()
 
     def test_same_id_different_hints_from_one_source_is_an_info_event(self, svc):
         _poll(svc, [_row("10.0.0.1")], [_reply(HINTS_A)], 1000)
@@ -154,3 +198,33 @@ class TestControlStamp:
         monkeypatch.setattr(worker_identity, "_faulted_names", frozenset())
         rid = control_service.submit_worker_apply("rig1", {"DONATION": 1}, "admin")
         assert "duplicate_identity" not in self._spooled(spool, rid)
+
+
+class TestParseProxyMiners:
+    def _payload(self, *rows):
+        return {"format": MINERS_FORMAT, "miners": [list(r) for r in rows]}
+
+    def test_real_proxy_row_shape_yields_id_and_ip_per_connection(self):
+        payload = self._payload(
+            [3, "10.0.0.2", 12, 9, 4, 1000000, "4Awallet", "x", RIG, "xmrig/6.26.0"],
+            [4, "10.0.0.1", 6, 4, 4, 900000, "4Awallet", "x", None, "xmrig/6.26.0"],
+            [5, "10.0.0.2", 0, 0, 4, 1, "4Awallet", "x", RIG, "xmrig/6.26.0"],
+        )
+        assert worker_identity_poll._parse_proxy_miners(payload) == [
+            (RIG, "10.0.0.2"),
+            ("4Awallet", "10.0.0.1"),
+            (RIG, "10.0.0.2"),
+        ]
+
+    def test_rows_without_key_or_ip_are_dropped(self):
+        payload = self._payload(
+            [1, "10.0.0.3", 0, 0, 1, 1, "", "", None, ""],
+            [2, "", 0, 0, 1, 1, "4Awallet", "", None, ""],
+            [3, "10.0.0.4", 0, 0, 1, 1, "z" * 129, "", None, ""],
+        )
+        assert worker_identity_poll._parse_proxy_miners(payload) == []
+
+    def test_malformed_payloads_parse_to_no_sources(self):
+        assert worker_identity_poll._parse_proxy_miners(None) == []
+        assert worker_identity_poll._parse_proxy_miners({"miners": "nope"}) == []
+        assert worker_identity_poll._parse_proxy_miners({"miners": ["x", [1, "10.0.0.5"]]}) == []

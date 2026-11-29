@@ -1,8 +1,52 @@
+import asyncio
 import hashlib
+import logging
 import time
 
 from mining_dashboard.client import xmrig_client
 from mining_dashboard.service import audit_service
+
+logger = logging.getLogger(__name__)
+
+_PX_MINER_IP = 1
+_PX_MINER_USER = 6
+_PX_MINER_RIG_ID = 8
+_PX_MINER_MIN_FIELDS = 9
+_PX_MINER_MAX_KEY = 128
+
+
+def _parse_proxy_miners(miners_data):
+    if not isinstance(miners_data, dict):
+        return []
+    rows = miners_data.get("miners")
+    if not isinstance(rows, list):
+        return []
+    sources = []
+    for row in rows:
+        if not isinstance(row, list) or len(row) < _PX_MINER_MIN_FIELDS:
+            continue
+        ip = row[_PX_MINER_IP]
+        if not isinstance(ip, str) or not ip:
+            continue
+        key = next(
+            (
+                value
+                for value in (row[_PX_MINER_RIG_ID], row[_PX_MINER_USER])
+                if isinstance(value, str) and 0 < len(value) <= _PX_MINER_MAX_KEY
+            ),
+            None,
+        )
+        if key is not None:
+            sources.append((key, ip))
+    return sources
+
+
+async def _fetch_miners(svc):
+    try:
+        return await asyncio.to_thread(svc.proxy_client.get_miners)
+    except Exception as e:
+        logger.error(f"Proxy Miners Fetch Error: {e}")
+        return None
 
 
 def _credential_key(name, rig_id):
@@ -16,15 +60,17 @@ def _fingerprint(rigforge):
     return tuple(sorted(hints.items())) if hints else None
 
 
-async def observe_poll(svc, workers, results, now=None):
+async def observe_poll(svc, workers, results, miners=None, now=None):
     now = time.time() if now is None else now
     tracker = svc._identity
     tracker.sweep(now)
+    feed_ids = set()
     for w, extra in zip(workers, results, strict=False):
         rf = (extra or {}).get("rigforge")
         rig_id = xmrig_client._feed_rig_id(extra) if extra and extra.get("api_ok") else None
         if not rig_id or w.get("status") != "online" or not isinstance(rf, dict):
             continue
+        feed_ids.add(rig_id)
         name = w.get("name") or ""
         moved = tracker.observe(
             rig_id, w.get("ip"), _fingerprint(rf), _credential_key(name, rig_id), now
@@ -40,3 +86,7 @@ async def observe_poll(svc, workers, results, now=None):
                     "rig-moved", rig_id, w.get("ip"), repr(_fingerprint(rf))
                 ),
             )
+    payload = miners if miners is not None else await _fetch_miners(svc)
+    for key, ip in _parse_proxy_miners(payload):
+        if key in feed_ids:
+            tracker.observe(key, ip, None, _credential_key(key, key), now)
