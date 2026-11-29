@@ -2,7 +2,7 @@
 # Verify the provisioned dashboard serves this checkout's calculator and parser through Caddy.
 earnings_front_diagnostic() {
     declare -F _ssh >/dev/null || return 0
-    # shellcheck disable=SC2154 # Set by the guest DHCP probe in lib/core.sh.
+    # shellcheck disable=SC2154
     info "front diagnostic: $(_ssh "c=\$(podman exec caddy printenv DASHBOARD_PROXY_SECRET 2>&1 | wc -c); d=\$(podman exec dashboard printenv DASHBOARD_PROXY_SECRET 2>&1 | wc -c); [ \"\$(podman exec caddy printenv DASHBOARD_PROXY_SECRET 2>&1)\" = \"\$(podman exec dashboard printenv DASHBOARD_PROXY_SECRET 2>&1)\" ] && e=equal || e=different; echo caddy_len=\$c dashboard_len=\$d secrets=\$e body=\$(curl -sk -m 8 https://$ip/ | head -c 100)" 2>&1 | tr '\n' ' ')"
 }
 
