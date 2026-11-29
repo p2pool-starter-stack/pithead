@@ -197,11 +197,6 @@ firstboot_wizard() {
                         continue
                     fi
                     wizard_install_begin "$spool"
-                    # Stage the accepted settings onto the running ESP: the installer carries
-                    # them to the target's ESP, and the first boot from disk lands them on its
-                    # /data (the top of this function). The stick keeps NEITHER copy — rig.json
-                    # on its /data would turn the stick itself into a rig at the next boot, and
-                    # a leftover ESP file would seed every later machine.
                     mount -o remount,rw /boot/efi 2>/dev/null || true
                     if ! install_file "$PWD/rig.json" /boot/efi/pithead-rig.json; then
                         rm -f "$spool/installing" "$spool/handoff.json" "$spool/handoff-ack" "$spool/install-request" "$PWD/rig.json"

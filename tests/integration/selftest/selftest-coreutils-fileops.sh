@@ -116,6 +116,37 @@ cfo_banner_case() { coreutils_banner | grep -qiE 'coreutils|stat'; }
 
 cfo_probe_case() { detect_coreutils && [ "${#GNU_FEATURES[@]}" -eq 0 ]; }
 
+cfo_doctor_case() {
+    local mode="$1" appliance="$2" out
+    CFO_BANNER="$3"
+    shift 3
+    coreutils_banner() { printf '%s\n' "$CFO_BANNER"; }
+    case "$mode" in
+    ok) detect_coreutils() {
+        GNU_FEATURES=()
+        return 0
+    } ;;
+    missing) detect_coreutils() {
+        GNU_FEATURES=('date -d' 'mv -T')
+        return 0
+    } ;;
+    fail) detect_coreutils() {
+        GNU_FEATURES=()
+        return 1
+    } ;;
+    esac
+    out=$(PITHEAD_APPLIANCE="$appliance" check_coreutils 2>&1)
+    printf '%s\n' "$out" | grep -qx 'Coreutils:' || return 1
+    local want
+    for want in "$@"; do
+        case "$want" in
+        !*) printf '%s' "$out" | grep -qF -- "${want#!}" && return 1 ;;
+        *) printf '%s' "$out" | grep -qF -- "$want" || return 1 ;;
+        esac
+    done
+    return 0
+}
+
 run_case() {
     local label="$1"
     shift
@@ -147,6 +178,21 @@ run_case "boot_status lands its 0600 status log by rename before the redirect fi
     cfo_boot_case "$ROOT/bootc"
 
 echo "== unit: doctor names the coreutils implementation it probes (#4495) =="
+echo "    coreutils implementation on this runner: $(cfo coreutils_banner)"
+run_case "doctor Coreutils: all behaviors present prints one OK line naming the implementation" \
+    cfo_doctor_case ok 0 'stat (fake coreutils) 1.0' \
+    '✓ OK' 'stat (fake coreutils) 1.0 — all file-utility behaviors pithead needs' '!WARN'
+run_case "doctor Coreutils: missing behaviors warn by name with the apt remedy on a DIY host" \
+    cfo_doctor_case missing 0 'stat (fake coreutils) 1.0' \
+    '⚠ WARN' 'coreutils: stat (fake coreutils) 1.0 — missing: date -d mv -T' "apt-get install -y coreutils" '!✓ OK'
+run_case "doctor Coreutils: missing behaviors on an appliance name them without a shell remedy" \
+    cfo_doctor_case missing 1 'stat (fake coreutils) 1.0' \
+    '⚠ WARN' 'missing behaviors pithead needs: date -d mv -T. Contact support.' '!apt-get'
+run_case "doctor Coreutils: a probe that cannot run gets its own warning" \
+    cfo_doctor_case fail 0 'stat (fake coreutils) 1.0' \
+    '⚠ WARN' 'the behavior probe could not run' '!missing:' '!✓ OK'
+run_case "doctor Coreutils: an empty banner is reported as unknown, not blank" \
+    cfo_doctor_case ok 0 '' 'coreutils implementation unknown — all file-utility behaviors'
 if [ "$(uname -s)" = Linux ]; then
     run_case "coreutils_banner names the implementation" cfo_banner_case
     run_case "detect_coreutils finds every needed behavior on this runner ($(uname -sr))" \

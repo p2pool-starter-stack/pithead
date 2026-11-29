@@ -42,6 +42,30 @@ detect_coreutils() {
         GNU_FEATURES+=('realpath -ms')
     realpath -e -- "$d/s" >/dev/null 2>&1 || GNU_FEATURES+=('realpath -e')
     readlink -f -- "$d/nope" 2>/dev/null | grep -q '/nope$' || GNU_FEATURES+=('readlink -f')
+    [ "$(date -u -d '2026-01-01T00:00:00Z + 1 second' +%s 2>/dev/null)" = 1767225601 ] &&
+        [ "$(date -u -d @0 +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" = 1970-01-01T00:00:00Z ] ||
+        GNU_FEATURES+=('date -d')
+    timeout -k 1 5 true 2>/dev/null || GNU_FEATURES+=('timeout -k')
+    nproc 2>/dev/null | grep -Eq '^[1-9][0-9]*$' || GNU_FEATURES+=('nproc')
     rm -rf -- "$d"
     return 0
+}
+
+check_coreutils() {
+    echo ""
+    echo "Coreutils:"
+    local cu_banner
+    cu_banner=$(coreutils_banner)
+    [ -n "$cu_banner" ] || cu_banner="coreutils implementation unknown"
+    local cu_probe=0
+    detect_coreutils || cu_probe=$?
+    if [ "$cu_probe" = 0 ] && [ "${#GNU_FEATURES[@]}" -eq 0 ]; then
+        dr_ok "$cu_banner — all file-utility behaviors pithead needs behave as expected."
+    elif [ "$cu_probe" = 0 ]; then
+        dr_warn_surface "coreutils: $cu_banner — missing: ${GNU_FEATURES[*]}. pithead needs these behaviors; if this host runs a non-GNU coreutils replacement, install GNU coreutils ('sudo apt-get install -y coreutils') and re-run '$0 doctor'." \
+            "coreutils: $cu_banner — missing behaviors pithead needs: ${GNU_FEATURES[*]}. Contact support."
+    else
+        dr_warn_surface "coreutils: $cu_banner — the behavior probe could not run (no writable temp directory?)." \
+            "coreutils: the behavior probe could not run on this machine."
+    fi
 }
