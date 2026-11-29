@@ -116,6 +116,15 @@ cfo_banner_case() { coreutils_banner | grep -qiE 'coreutils|stat'; }
 
 cfo_probe_case() { detect_coreutils && [ "${#GNU_FEATURES[@]}" -eq 0 ]; }
 
+cfo_probe_detects_case() {
+    local shim="$1" want="$2" tool="$3"
+    mkdir -p "$shim" || return 1
+    printf '#!/bin/sh\nexit 1\n' >"$shim/$tool"
+    chmod +x "$shim/$tool"
+    PATH="$shim:$PATH" detect_coreutils || return 1
+    printf '%s\n' "${GNU_FEATURES[@]}" | grep -qx -- "$want"
+}
+
 cfo_doctor_case() {
     local mode="$1" appliance="$2" out
     CFO_BANNER="$3"
@@ -197,6 +206,12 @@ if [ "$(uname -s)" = Linux ]; then
     run_case "coreutils_banner names the implementation" cfo_banner_case
     run_case "detect_coreutils finds every needed behavior on this runner ($(uname -sr))" \
         cfo_probe_case
+    run_case "detect_coreutils reports a date that rejects -d" \
+        cfo_probe_detects_case "$ROOT/shim-date" 'date -d' date
+    run_case "detect_coreutils reports a timeout that rejects -k" \
+        cfo_probe_detects_case "$ROOT/shim-timeout" 'timeout -k' timeout
+    run_case "detect_coreutils reports an nproc that prints no count" \
+        cfo_probe_detects_case "$ROOT/shim-nproc" nproc nproc
 else
     it_pass "detect_coreutils behavior asserts are Linux-only; BSD userland is out of scope (#4495)"
 fi

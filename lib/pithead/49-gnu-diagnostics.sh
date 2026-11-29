@@ -42,11 +42,14 @@ detect_coreutils() {
         GNU_FEATURES+=('realpath -ms')
     realpath -e -- "$d/s" >/dev/null 2>&1 || GNU_FEATURES+=('realpath -e')
     readlink -f -- "$d/nope" 2>/dev/null | grep -q '/nope$' || GNU_FEATURES+=('readlink -f')
-    [ "$(date -u -d '2026-01-01T00:00:00Z + 1 second' +%s 2>/dev/null)" = 1767225601 ] &&
+    [ "$(date -u -d '2026-01-01T00:00:00Z' +%s 2>/dev/null)" = 1767225600 ] &&
+        [ "$(date -u -d '2026-01-01T00:00:00Z + 1 second' +%s 2>/dev/null)" = 1767225601 ] &&
         [ "$(date -u -d @0 +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)" = 1970-01-01T00:00:00Z ] ||
         GNU_FEATURES+=('date -d')
-    timeout -k 1 5 true 2>/dev/null || GNU_FEATURES+=('timeout -k')
-    nproc 2>/dev/null | grep -Eq '^[1-9][0-9]*$' || GNU_FEATURES+=('nproc')
+    ! command -v timeout >/dev/null 2>&1 || timeout -k 1 5 true 2>/dev/null ||
+        GNU_FEATURES+=('timeout -k')
+    ! command -v nproc >/dev/null 2>&1 || nproc 2>/dev/null | grep -Eq '^[1-9][0-9]*$' ||
+        GNU_FEATURES+=('nproc')
     rm -rf -- "$d"
     return 0
 }
