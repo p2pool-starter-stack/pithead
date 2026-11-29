@@ -294,7 +294,7 @@ restore_commit_stage() {
             error "Restore could not keep a copy of $path — nothing more was restored."
         fi
         RESTORE_FIXED_BACKUPS+=("$path"$'\t'"$backup")
-        sudo install -o "$owner_uid" -g "$owner_gid" -m "$mode" "$RESTORE_STAGE_DIR/$rel" "$path" || {
+        sudo_install_file "$RESTORE_STAGE_DIR/$rel" "$path" "$mode" "$owner_uid:$owner_gid" || {
             restore_discard_stage
             error "Restore failed while committing $path; inspect the destination before retrying."
         }

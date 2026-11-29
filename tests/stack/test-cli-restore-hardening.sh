@@ -119,14 +119,14 @@ assert_rc "validated administrative restore succeeds" "$?" 0
 assert_eq "restore refreshes the dashboard copy from the archive without apply" "$(jq -r '.dashboard.energy.cost_per_kwh' "$BK/data/control/masked/config.json")" 0.123
 assert_eq "restore masks secrets in the dashboard copy" "$(jq -c '.monero.node_password' "$BK/data/control/masked/config.json")" '{"__secret__":true}'
 assert_eq "restored dashboard copy is world-readable" "$(file_mode "$BK/data/control/masked/config.json")" 644
-assert_contains "fixed-file install retains the invoking uid" "$(cat "$CR/sudo.log")" "install -o $(id -u) -g $(id -g) -m 600"
+assert_contains "fixed-file install retains the invoking uid" "$(cat "$CR/sudo.log")" "chown -- $(id -u):$(id -g) "
 assert_eq "restored config is owner-only" "$(file_mode "$BK/config.json")" 600
 assert_eq "restored env is owner-only" "$(file_mode "$BK/.env")" 600
 # #2329: the Caddyfile must come back world-readable like the normal apply path renders it — a
 # cap_drop:ALL caddy container has no CAP_DAC_OVERRIDE and cannot read a 600 file it doesn't own,
 # so a 600 restore leaves caddy permission-denied on its bind-mounted Caddyfile for the rest of
 # the appliance's life.
-assert_contains "Caddyfile install does not carry the secret-file mode" "$(cat "$CR/sudo.log")" "install -o $(id -u) -g $(id -g) -m 644"
+assert_contains "Caddyfile install does not carry the secret-file mode" "$(cat "$CR/sudo.log")" "chmod 644 $BK/Caddyfile.pithead."
 assert_eq "restored Caddyfile is world-readable" "$(file_mode "$BK/Caddyfile")" 644
 assert_eq "restored config belongs to the invoking operator" "$(file_uid "$BK/config.json")" "$(id -u)"
 assert_eq "restored onion key is owner-only" "$(file_mode "$BK/data/tor/hs_ed25519_secret_key")" 600
@@ -147,7 +147,7 @@ assert_eq "failed data copy puts the live env back" "$(cat "$BK/.env")" "$(cat "
 assert_eq "failed data copy puts the live Caddyfile back" "$(cat "$BK/Caddyfile")" CADDY-PRE-RESTORE
 assert_eq "rolled-back config stays owner-only" "$(file_mode "$BK/config.json")" 600
 assert_eq "failed data copy leaves no copies of the fixed files" "$(find "$BK" -maxdepth 1 -name '*.restore-old.*')" ""
-printf '#!/usr/bin/env bash\n[ "${!#}" != "$FAIL_MV_DEST" ] || exit 1\nexec /bin/mv "$@"\n' >"$CR/fail-bin/mv"
+printf '#!/usr/bin/env bash\ncase "$*" in *.restore-old.*" $FAIL_MV_DEST") exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$CR/fail-bin/mv"
 chmod +x "$CR/fail-bin/mv"
 out="$(cd "$BK" && FAIL_COPY_DEST="$BK/data/dashboard/" FAIL_MV_DEST="$BK/.env" PATH="$CR/fail-bin:$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
 assert_rc "failed put-back keeps the failed restore's exit code" "$?" 1
