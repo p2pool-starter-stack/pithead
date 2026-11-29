@@ -429,9 +429,11 @@ described in the [AI workflow](ai-workflow.md).
 The hardening onion checks live in `tests/integration/lib/run-hardening.sh` and use
 `run-onion-targets.sh` for independent clients. `hardening-onion-state.sh` and
 `hardening_onion_state.py` protect recovery copies under `backups/` and restore the environment
-and hidden-service identity. The safety EXIT hook also restores an interrupted phase.
-`selftest-hardening-onion.sh` runs the Docker-free checker, state failure controls and
-`selftest-hardening-control-units.sh` for isolated control-unit ownership checks.
+and hidden-service identity. The safety EXIT hook also restores an interrupted phase, and
+finishes a restore that was itself interrupted.
+`selftest-hardening-onion.sh` runs the Docker-free checker, state failure controls and the
+interrupted-restore check; `selftest-hardening-control-units.sh` covers isolated control-unit
+ownership.
 `selftest-onion-probe-stage.sh` covers categorical external-probe diagnostics and stage reset.
 
 The lifecycle phase uses `tests/integration/lib/run-lifecycle-tls.sh` to compare Caddy's
