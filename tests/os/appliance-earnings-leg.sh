@@ -3,7 +3,7 @@
 earnings_front_diagnostic() {
     declare -F _ssh >/dev/null || return 0
     # shellcheck disable=SC2154
-    info "front diagnostic: $(_ssh "c=\$(podman exec caddy printenv DASHBOARD_PROXY_SECRET 2>&1 | wc -c); d=\$(podman exec dashboard printenv DASHBOARD_PROXY_SECRET 2>&1 | wc -c); [ \"\$(podman exec caddy printenv DASHBOARD_PROXY_SECRET 2>&1)\" = \"\$(podman exec dashboard printenv DASHBOARD_PROXY_SECRET 2>&1)\" ] && e=equal || e=different; echo caddy_len=\$c dashboard_len=\$d secrets=\$e body=\$(curl -sk -m 8 https://$ip/ | head -c 100)" 2>&1 | tr '\n' ' ')"
+    info "front diagnostic: $(_ssh "for c in caddy dashboard; do echo \$c env_entries=\$(podman exec \$c env 2>&1 | grep -c '^DASHBOARD_PROXY_SECRET=') env_nonempty=\$(podman exec \$c env 2>&1 | grep -c '^DASHBOARD_PROXY_SECRET=.'); done; echo dotenv=\$(grep -c '^DASHBOARD_PROXY_SECRET=.' /data/pithead/.env) compose=\$(grep -c DASHBOARD_PROXY_SECRET /data/pithead/docker-compose.yml) units=\$(grep -rlc DASHBOARD_PROXY_SECRET /etc/containers/systemd 2>/dev/null | wc -l) caddyfile=\$(grep -c Proxy-Secret /data/pithead/Caddyfile)" 2>&1 | tr '\n' ' ')"
 }
 
 phase_provision_earnings_assets() { # <captured-dashboard-user> <captured-dashboard-password>
