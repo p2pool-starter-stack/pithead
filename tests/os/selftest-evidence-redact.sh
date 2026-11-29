@@ -37,16 +37,30 @@ source "$HERE/rollback-verdict.sh"
     grep -qF '[redacted-address]' "$dest" || exit 8
 ) || fail "rollback_evidence leaked payout addresses in evidence file (exit $?)"
 
-grep -q 'os_redact_addr | cut -c1-200' "$HERE/phases/update-dashboard.sh" ||
-    fail "update-dashboard.sh: bad() calls missing os_redact_addr before cut -c1-200"
+OS_RUN_SUITE=1
+# shellcheck source=tests/os/phases/update-dashboard.sh
+source "$HERE/phases/update-dashboard.sh"
 
-grep -q 'os_redact_addr | cut -c1-120' "$HERE/phases/update-dashboard.sh" ||
-    fail "update-dashboard.sh: bad() missing os_redact_addr before cut -c1-120"
+(
+    leaky=$(printf 'rejected payout=%s peer=%s tail' "$FAKE_M" "$FAKE_T")
+    got=$(_leg4_excerpt 200 "$leaky")
+    [ -n "$got" ] || exit 9
+    case "$got" in *"$FAKE_M"*) exit 10 ;; esac
+    case "$got" in *"$FAKE_T"*) exit 11 ;; esac
+    case "$got" in *'[redacted-address]'*) ;; *) exit 12 ;; esac
+    case "$got" in *tail*) ;; *) exit 13 ;; esac
+    short=$(_leg4_excerpt 120 "$got$got$got")
+    [ "${#short}" -le 120 ] || exit 14
+) || fail "leg 4 excerpt path leaked a payout address (exit $?)"
 
-grep -q 'source.*redact-addr' "$HERE/rollback-verdict.sh" ||
-    fail "rollback-verdict.sh does not source redact-addr.sh"
-
-grep -q '| os_redact_addr_lines' "$HERE/rollback-verdict.sh" ||
-    fail "rollback_evidence does not pipe through os_redact_addr_lines"
+(
+    _ssh() { printf 'guest payout=%s peer=%s\n' "$FAKE_M" "$FAKE_T"; }
+    dest=$(mktemp)
+    trap 'rm -f "$dest"' EXIT
+    _leg4_install_capture "$dest"
+    grep -qF "$FAKE_M" "$dest" && exit 15
+    grep -qF "$FAKE_T" "$dest" && exit 16
+    grep -qF '[redacted-address]' "$dest" || exit 17
+) || fail "leg 4 install capture leaked payout addresses into the evidence file (exit $?)"
 
 echo 'selftest-evidence-redact: PASS'
