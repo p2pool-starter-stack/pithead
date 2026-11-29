@@ -832,8 +832,9 @@ The fixed files have specific permissions: `config.json` and `.env` carry secret
 with `cap_drop: ALL` and no `CAP_DAC_OVERRIDE`, so a 600 file would leave it permission-denied on
 its bind mount for the rest of the appliance's life (#2329).
 
-If `./pithead restore` fails while it copies a data directory, it puts `config.json`, `.env` and the
-`Caddyfile` back as they were before the restore. Data directories it had already copied keep the
+If `./pithead restore` fails once it has started writing files (installing a fixed file, clearing the
+dashboard database sidecars or copying a data directory), it puts `config.json`, `.env` and the
+`Caddyfile` back as they were before the restore and removes any of them that the restore added. Data directories it had already copied keep the
 archive's files. A previous file it cannot put back stays beside its original name as a
 `.restore-old` copy, and restore says so.
 

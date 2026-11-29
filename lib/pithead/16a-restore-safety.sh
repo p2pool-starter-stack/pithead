@@ -69,7 +69,7 @@ restore_discard_stage() {
 
 restore_fixed_backups_finish() {
     local entry path backup rc=0
-    for entry in "${RESTORE_FIXED_BACKUPS[@]}"; do
+    for entry in ${RESTORE_FIXED_BACKUPS[@]+"${RESTORE_FIXED_BACKUPS[@]}"}; do
         path="${entry%%$'\t'*}" backup="${entry#*$'\t'}"
         if [ "$1" = keep ]; then
             [ -z "$backup" ] || sudo rm -f -- "$backup" || warn "Could not remove $backup, the copy of $path from before the restore — delete it by hand."
