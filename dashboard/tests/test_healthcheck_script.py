@@ -15,7 +15,7 @@ def _server(status):
     class Handler(BaseHTTPRequestHandler):
         def do_HEAD(self):
             seen.append(self.path)
-            headers.append(self.headers.get("X-Pithead-Proxy-Secret"))
+            headers.append((self.headers.get("Host"), self.headers.get("X-Pithead-Proxy-Secret")))
             self.send_response(status)
             self.end_headers()
 
@@ -63,7 +63,7 @@ def test_healthcheck_sends_the_proxy_secret():
     server, _ = _server(200)
     try:
         assert _run(server.server_address[1], DASHBOARD_PROXY_SECRET="from-env") == 0
-        assert server.headers == ["from-env"]
+        assert server.headers == [("127.0.0.1:8000", "from-env")]
     finally:
         server.shutdown()
         server.server_close()
