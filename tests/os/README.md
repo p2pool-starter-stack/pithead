@@ -81,8 +81,9 @@ Each of two legs starts the client with only the refusing guard in the consensus
 circuits, then adds the good guards. With the healer off it records how long the untouched Tor takes to recover (bounded
 at 40 minutes; the defence period is 20). With the healer on it requires a `tor-dropguards` audit record, working egress
 through the probe and an unchanged Tor `StartedAt`, then computes the verdict: it records that rotation alone cures the
-fault only when the client's guard set changed, no other heal action was applied, and recovery came more than five
-minutes before the defence period could have expired, or at least five minutes sooner than the healer-off leg; otherwise
+fault only when no other heal action was applied, the final guard set (read from the control port, at least one `tg`
+nickname) no longer holds the refusing guard, and recovery came at least five minutes sooner than the healer-off leg,
+or, when that leg never recovered, more than five minutes before the defence period could have expired; otherwise
 it records not cured. Rotation picks among five guards at random,
 so a rotation that lands on the refusing guard again waits for the healer's next cooldown. Submit with `--timeout-minutes 240`.
 `tests/os/selftest-run-modules.sh` pins the phase's wiring; the guest script is proved only by the KVM job.

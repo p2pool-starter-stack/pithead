@@ -351,7 +351,8 @@ printf 'RECORD on: rotations audited=%s other heal actions=%s recovery after stu
 [ "$(docker inspect tor --format '{{.State.StartedAt}}')" = "$tor_started" ]
 echo 'PASS: refused circuit creates recovered through guard rotation without a Tor restart (#4342)'
 guards_changed=no
-case " $(guard_names) " in *" tgbad "*) ;; *) [ "$rotations" -ge 1 ] && guards_changed=yes ;; esac
+final_guards=$(guard_names)
+case "$final_guards" in *tg*) case " $final_guards" in *" tgbad "*) ;; *) guards_changed=yes ;; esac ;; esac
 earlier_than_defence=no
 [ "$on_recovered" -le $((DEFENSE_SEC - CURE_MARGIN_SEC)) ] && earlier_than_defence=yes
 earlier_than_off=no
@@ -364,6 +365,6 @@ if [ "$others" = 0 ] && [ "$guards_changed" = yes ]; then
         [ "$earlier_than_defence" = yes ] && cured=yes
     fi
 fi
-printf 'RECORD verdict: rotation alone cures the fault: %s (recovery-on %ss, defence period %ss with margin %ss, untouched-off %s, other heal actions %s, guard set changed %s, DoS refusals logged %s)\n' \
-    "$cured" "$on_recovered" "$DEFENSE_SEC" "$CURE_MARGIN_SEC" "$off_recovered" "$others" "$guards_changed" "$rejected_total"
+printf 'RECORD verdict: rotation alone cures the fault: %s (recovery-on %ss, defence period %ss with margin %ss, untouched-off %s, other heal actions %s, guard set changed %s (final set [%s]), DoS refusals logged %s)\n' \
+    "$cured" "$on_recovered" "$DEFENSE_SEC" "$CURE_MARGIN_SEC" "$off_recovered" "$others" "$guards_changed" "$final_guards" "$rejected_total"
 [ "$cured" = yes ] || printf 'RECORD verdict: not cured — recovery cannot be attributed to rotation alone; the guard defence may have expired first\n'
