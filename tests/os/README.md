@@ -70,9 +70,15 @@ exercises its wrapper without a guest.
 The opt-in `tor-heal-dropcells` phase provisions its own local-node guest and drops the Tor
 container's established-connection data packets with an `nft` forward rule (packets longer than
 400 bytes, so relay cells, circuit-create cells included, are lost while keep-alive acknowledgements
-still pass and the guard channel stays open) for 150 minutes (#4280). It requires an open channel and a
-non-zero drop counter, a NEWNYM round, at least one disruptive rung, and every pair of disruptive rungs
-(state reset or Tor restart) within a minute of 60 minutes or more apart, then Tor healthy within 30 minutes of lifting the rule. The rule and Tor state are
+still pass and the guard channel stays open) for 155 minutes (#4280). Every 20-second sample records
+Tor's own established outbound connections — sockets whose peer is not the stack bridge and whose
+local port is neither SOCKS nor the control port — and requires at least three consecutive sample
+pairs that hold a connection while the rule's drop counter climbs, so the channel is shown open
+while circuit-create cells are lost, not just once. It requires a NEWNYM round, and it counts every
+attempted disruptive rung — each observed Tor restart, plus each state-reset request row not
+explained by a nearby restart regardless of the host's verdict — requiring at least two of them with
+every pair 60 minutes or more apart, within five minutes, then Tor healthy within 30 minutes of
+lifting the rule. The rule and Tor state are
 restored on exit. Submit it with `--timeout-minutes 240`. `selftest-tor-heal-dropcells.sh`
 exercises its wrapper without a guest.
 

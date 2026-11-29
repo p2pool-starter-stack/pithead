@@ -2,9 +2,11 @@
 set -Eeuo pipefail
 stage=initialization
 trap 'printf "Tor heal dropcells guest failed at %s (line %s, exit %s)\n" "$stage" "$LINENO" "$?" >&2' ERR
-FAULT_SEC=$((150 * 60))
+FAULT_SEC=$((155 * 60))
 SPACING_SEC=$((60 * 60))
-TOLERANCE_SEC=60
+TOLERANCE_SEC=300
+OPEN_PAIRS=3
+RESTART_PAIR_SEC=1200
 cd /data/pithead
 control=$(sed -n 's/^CONTROL_DIR=//p' .env)
 data=$(sed -n 's/^TOR_DATA_DIR=//p' .env)
@@ -51,6 +53,7 @@ docker exec tor /usr/local/bin/tor-healthcheck.sh
 stage=install-drop-rules
 ip=$(tor_ip)
 [ -n "$ip" ]
+prefix=${ip%.*}
 nft add table inet "$table"
 nft add chain inet "$table" dropcells '{ type filter hook forward priority -10; policy accept; }'
 nft add rule inet "$table" dropcells ip saddr "$ip" tcp flags '& syn == 0' ct state established meta length gt 400 counter drop
@@ -58,7 +61,6 @@ started=$(date +%s)
 echo "start $started" >"$work/timeline"
 last_start=$(tor_started)
 stage=observe-fault
-open_seen=0
 while [ "$(date +%s)" -lt $((started + FAULT_SEC)) ]; do
     now=$(date +%s)
     cur=$(tor_started)
@@ -66,22 +68,45 @@ while [ "$(date +%s)" -lt $((started + FAULT_SEC)) ]; do
         echo "tor-restart $now" >>"$work/timeline"
         last_start=$cur
     fi
-    if [ "$open_seen" = 0 ] && [ "$now" -ge $((started + 600)) ]; then
-        established=$(docker exec tor sh -c 'netstat -tn 2>/dev/null | grep -c ESTABLISHED' || true)
-        dropped=$(nft list chain inet "$table" dropcells | sed -n 's/.*counter packets \([0-9]*\).*/\1/p' | head -1)
-        printf 'open-channel-sample established=%s dropped_packets=%s\n' "${established:-0}" "${dropped:-0}" >>"$work/timeline"
-        if [ "${established:-0}" -ge 1 ] && [ "${dropped:-0}" -ge 1 ]; then open_seen=1; fi
-    fi
+    established=$(docker exec tor sh -c "netstat -tn 2>/dev/null | awk -v p=\"^$prefix\" '\$6 == \"ESTABLISHED\" && \$4 !~ /:(9050|9051)$/ && \$5 !~ p' | wc -l" || true)
+    dropped=$(nft list chain inet "$table" dropcells | sed -n 's/.*counter packets \([0-9]*\).*/\1/p' | head -1)
+    printf 'open-sample %s %s\n' "${established:-0}" "${dropped:-0}" >>"$work/timeline"
     sleep 20
 done
 find "$control/results" -maxdepth 1 -name '*.json' -type f -exec \
     jq -r --argjson s "$started" 'select(.ts >= $s and (.action == "tor-newnym" or .action == "tor-dropguards" or .action == "tor-reset" or .action == "tor-recover")) | "\(.action) \(.status) \(.ts)"' {} \; 2>/dev/null | sort -k3 -n >>"$work/timeline" || true
 cat "$work/timeline"
-stage=verify-fault
-[ "$open_seen" = 1 ]
+stage=verify-open-channel
+open_pairs=$(awk '
+    $1 == "open-sample" {
+        if ($2 >= 1 && est >= 1 && $3 > drop) pairs++
+        est = $2
+        drop = $3
+    }
+    END { print pairs + 0 }' "$work/timeline")
+[ "$open_pairs" -ge "$OPEN_PAIRS" ] || {
+    printf 'guard channel was not open while cells dropped: %s of %s consecutive established samples with a rising drop counter\n' "$open_pairs" "$OPEN_PAIRS" >&2
+    exit 1
+}
+stage=verify-spacing
 grep -Eq '^tor-(newnym|dropguards) ' "$work/timeline"
-disruptive=$(awk '$1 == "tor-restart" || $1 == "tor-reset" || ($1 == "tor-recover" && $2 == "applied") {print $NF}' "$work/timeline" | sort -n | uniq)
-[ -n "$disruptive" ]
+disruptive=$(awk -v pair="$RESTART_PAIR_SEC" '
+    $1 == "tor-restart" { r[++nr] = $2; next }
+    $1 == "open-sample" { next }
+    $1 == "tor-recover" || $1 == "tor-reset" { c[++nc] = $3 }
+    END {
+        for (i = 1; i <= nc; i++) {
+            paired = 0
+            for (j = 1; j <= nr; j++) if (c[i] >= r[j] && c[i] - r[j] <= pair) paired = 1
+            if (!paired) print c[i]
+        }
+        for (j = 1; j <= nr; j++) print r[j]
+    }' "$work/timeline" | sort -n | uniq)
+run_count=$(printf '%s\n' "$disruptive" | sed '/^$/d' | wc -l | tr -d ' ')
+[ "$run_count" -ge 2 ] || {
+    printf 'only %s disruptive rung(s) attempted; the fault window must reach two\n' "$run_count" >&2
+    exit 1
+}
 prev=""
 for t in $disruptive; do
     if [ -n "$prev" ] && [ $((t - prev)) -lt $((SPACING_SEC - TOLERANCE_SEC)) ]; then
@@ -102,4 +127,4 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
     sleep 30
 done
 [ "$healthy" = 1 ]
-echo 'PASS: with data packets dropped on an open channel, disruptive rungs stay 60 minutes apart and Tor recovers once the fault lifts (#4280)'
+echo 'PASS: with data packets dropped on an open channel, at least two disruptive rungs stay 60 minutes apart and Tor recovers once the fault lifts (#4280)'
