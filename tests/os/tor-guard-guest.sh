@@ -20,9 +20,10 @@ mkdir "$work/orig-data"
 cached_files() { find "$data" -maxdepth 1 -type f \( -name 'cached-*' -o -name state \); }
 cached_files | while read -r f; do cp -a "$f" "$work/orig-data/"; done
 image=$(docker inspect tor --format '{{.Config.Image}}')
+web_image=$(docker inspect dashboard --format '{{.Config.Image}}')
 net=$(docker inspect tor --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' | cut -d' ' -f1)
 prefix=$(docker inspect tor --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^NETWORK_PREFIX=//p')
-[ -n "$image" ] && [ -n "$net" ] && [ -n "$prefix" ]
+[ -n "$image" ] && [ -n "$web_image" ] && [ -n "$net" ] && [ -n "$prefix" ]
 auth_ip=$prefix.200
 guard_bad_ip=$prefix.201
 good_guards=(202 203 204 205)
@@ -148,8 +149,13 @@ start_fixture() {
     node_run tg-mid "$mid_ip" "$(relay_torrc tgmid "$mid_ip")"
     node_run tg-exit "$exit_ip" "$(relay_torrc tgexit "$exit_ip" "ExitRelay 1" "ExitPolicyRejectPrivate 0" \
         "ExitPolicy accept $web_ip:8080,accept *:80,accept *:443,reject *:*")"
-    docker run -d --name tg-web --network "$net" --ip "$web_ip" --user tor --entrypoint sh "$image" -c \
-        'mkdir -p /tmp/www && echo ok >/tmp/www/index.html && exec busybox httpd -f -p 8080 -h /tmp/www' >/dev/null
+    docker run -d --name tg-web --network "$net" --ip "$web_ip" --entrypoint sh "$web_image" -c \
+        'mkdir -p /tmp/www && echo ok >/tmp/www/index.html && exec python3 -m http.server 8080 -d /tmp/www' >/dev/null
+    sleep 3
+    [ "$(docker inspect tg-web --format '{{.State.Running}}')" = true ] || {
+        printf 'RECORD fixture: tg-web is not running\n' >&2
+        return 1
+    }
     torrc=$(relay_torrc tgbad "$guard_bad_ip" "DoSCircuitCreationEnabled 1" "DoSCircuitCreationMinConnections 1" \
         "DoSCircuitCreationRate 1" "DoSCircuitCreationBurst 3" "DoSCircuitCreationDefenseType 2" \
         "DoSCircuitCreationDefenseTimePeriod $DEFENSE_SEC seconds")
@@ -226,6 +232,7 @@ channel_open() {
 dos_rejected() {
     docker logs tg-guard-bad 2>&1 | sed -n 's/.*DoS mitigation since startup: .* \([0-9][0-9]*\) circuits rejected.*/\1/p' | tail -n 1
 }
+guard_names() { guard_nicks | tr ' ' '\n' | sed -n 's/:.*//p' | sort | tr '\n' ' '; }
 guard_nicks() { tor_state | sed -n 's/^[^~ ]*~\(tg[a-z0-9]*\) \(up\|down\).*/\1:\2/p' | tr '\n' ' '; }
 dropguards_audit() {
     find "$control/results" -maxdepth 1 -name '*.json' -type f -exec \
@@ -343,15 +350,20 @@ printf 'RECORD on: rotations audited=%s other heal actions=%s recovery after stu
 [ "$on_recovered" != none ]
 [ "$(docker inspect tor --format '{{.State.StartedAt}}')" = "$tor_started" ]
 echo 'PASS: refused circuit creates recovered through guard rotation without a Tor restart (#4342)'
-guards_changed=yes
-[ "$guards_before" = "$guards_after" ] && guards_changed=no
+guards_changed=no
+case " $(guard_names) " in *" tgbad "*) ;; *) [ "$rotations" -ge 1 ] && guards_changed=yes ;; esac
 earlier_than_defence=no
 [ "$on_recovered" -le $((DEFENSE_SEC - CURE_MARGIN_SEC)) ] && earlier_than_defence=yes
 earlier_than_off=no
-{ [ "$off_recovered" != none ] && [ "$on_recovered" -le $((off_recovered - CURE_MARGIN_SEC)) ]; } && earlier_than_off=yes
+[ "$off_recovered" != none ] && [ "$on_recovered" -le $((off_recovered - CURE_MARGIN_SEC)) ] && earlier_than_off=yes
 cured=no
-[ "$others" = 0 ] && [ "$guards_changed" = yes ] && [ "$earlier_than_defence" = yes ] && cured=yes
-[ "$others" = 0 ] && [ "$guards_changed" = yes ] && [ "$earlier_than_off" = yes ] && cured=yes
+if [ "$others" = 0 ] && [ "$guards_changed" = yes ]; then
+    if [ "$off_recovered" != none ]; then
+        [ "$earlier_than_off" = yes ] && cured=yes
+    else
+        [ "$earlier_than_defence" = yes ] && cured=yes
+    fi
+fi
 printf 'RECORD verdict: rotation alone cures the fault: %s (recovery-on %ss, defence period %ss with margin %ss, untouched-off %s, other heal actions %s, guard set changed %s, DoS refusals logged %s)\n' \
     "$cured" "$on_recovered" "$DEFENSE_SEC" "$CURE_MARGIN_SEC" "$off_recovered" "$others" "$guards_changed" "$rejected_total"
 [ "$cured" = yes ] || printf 'RECORD verdict: not cured — recovery cannot be attributed to rotation alone; the guard defence may have expired first\n'

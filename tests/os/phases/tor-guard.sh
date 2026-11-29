@@ -11,7 +11,7 @@ phase_tor_guard() {
     }
     SSH_TIMEOUT=12800 _ssh 'timeout 12500 bash -s' <"$SCRIPT_DIR/tor-guard-guest.sh" || rc=$?
     if [ "$rc" = 0 ]; then
-        ok "guest Tor stalled by refused circuit creates is cured by guard rotation without a restart (#4342)"
+        ok "guest Tor stalled by refused circuit creates regained egress with a tor-dropguards record and no restart (#4342)"
     else
         printf 'Guest stderr: %s\n' "$(tr -d '\r' <"$SSH_ERR" 2>/dev/null | os_redact_addr | tail -c 65536)"
         bad "guest Tor guard-rotation leg failed: fault not reproduced or rotation did not cure it (#4342)"
