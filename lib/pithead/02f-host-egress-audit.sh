@@ -65,8 +65,10 @@ render_host_egress_audit_nft() {
             print "    oifname \"lo\" counter comment \"loopback\""
             print "    ct state established,related counter comment \"reply\""
             if (lan && set != "") print "    ip daddr { " set " } counter comment \"lan\""
-            print "    " gate " ip daddr { 224.0.0.0/4, 169.254.0.0/16, 255.255.255.255 } counter comment \"noise\""
-            print "    " v6 " ip6 daddr { fe80::/10, ff00::/8 } counter comment \"noise\""
+            n4 = "224.0.0.0/4, 169.254.0.0/16, 255.255.255.255"
+            n6 = "fe80::/10, ff00::/8"
+            print "    " gate " ip daddr { " n4 " } counter comment \"noise\""
+            print "    " v6 " ip6 daddr { " n6 " } counter comment \"noise\""
             split("allowlisted choice", labels, " ")
             split("tcp udp", protos, " ")
             for (i = 1; i <= 2; i++) {
@@ -74,8 +76,8 @@ render_host_egress_audit_nft() {
                 for (q = 1; q <= 2; q++) {
                     p = protos[q]
                     if (ports[l, p] == "") continue
-                    print "    " gate " " p " dport { " ports[l, p] " } counter comment \"" l "\""
-                    if (lan && set != "") print "    " v6 " " p " dport { " ports[l, p] " } counter comment \"" l "\""
+                    print "    " gate " ip daddr != { " n4 " } " p " dport { " ports[l, p] " } counter comment \"" l "\""
+                    if (lan && set != "") print "    " v6 " ip6 daddr != { " n6 " } " p " dport { " ports[l, p] " } counter comment \"" l "\""
                 }
             }
             print "    " gate " counter comment \"would_drop\""

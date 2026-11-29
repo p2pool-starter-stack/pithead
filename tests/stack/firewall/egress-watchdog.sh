@@ -7,6 +7,10 @@ assert_contains "link-local, multicast and broadcast destinations get their own 
 assert_contains "and IPv6 link-local and multicast destinations their own (v6)" "$EAU_R" \
     'meta nfproto ipv6 oifname != "lo" ct state != { established, related } ip6 daddr { fe80::/10, ff00::/8 } counter comment "noise"'
 assert_contains "the noise classes ship with the table whether or not it has lan rows" "$EAU_NOLAN" 'counter comment "noise"'
+assert_contains "a class rule never counts a noise destination, so one packet is never subtracted from outside twice" "$EAU_CLS" \
+    'ip daddr != { 224.0.0.0/4, 169.254.0.0/16, 255.255.255.255 } tcp dport { 443, 80 }'
+assert_contains "and the IPv6 class rule excludes IPv6 noise destinations the same way" "$EAU_REPO" \
+    'ip6 daddr != { fe80::/10, ff00::/8 } udp dport { 123 }'
 printf 'appliance\tntp\tallow\tallow\thost\tnone\tnone\tallowlisted udp 123\n' >>"$EAU/map-nolan.tsv"
 EAU_UDP=$(run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-nolan.tsv" "" "")
 assert_contains "an audit cell naming udp renders a udp dport class, so NTP time sync is countable" "$EAU_UDP" \
@@ -183,6 +187,7 @@ mkdir -p "$EW_NOENV"
 ew_noenv=$(
     cd "$EW_NOENV" || exit
     export PATH="$EAU/bin:$PATH"
+    export PITHEAD_EGRESS_AUDIT_PREV="$EAU/ctl/results/.egress-audit-prev"
     # shellcheck disable=SC1090
     source "$STACK"
     set +e
