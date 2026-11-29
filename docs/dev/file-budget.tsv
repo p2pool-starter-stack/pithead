@@ -7,7 +7,7 @@ dashboard/mining_dashboard/config/config.py	689
 dashboard/mining_dashboard/service/control_service.py	414
 dashboard/mining_dashboard/service/data_helpers.py	430
 dashboard/mining_dashboard/service/data_service.py	635
-dashboard/mining_dashboard/service/health/tor_heal.py	412
+dashboard/mining_dashboard/service/health/tor_heal.py	406
 dashboard/mining_dashboard/service/notify/alert_edges.py	453
 dashboard/mining_dashboard/service/notify/alert_service.py	518
 dashboard/mining_dashboard/service/notify/telegram_formatters.py	501
@@ -51,7 +51,6 @@ lib/pithead/28-parse-and-validate-config.sh	464
 lib/pithead/33-render-env.sh	481
 lib/pithead/36-quadlet-units.sh	418
 lib/pithead/48-os-update-verbs.sh	404
-lib/pithead/49-control-request-loop.sh	402
 scripts/build-pithead-selftest.sh	416
 scripts/watch/scheduled-run-watch.sh	416
 scripts/watch/trivyignore-watch.sh	599

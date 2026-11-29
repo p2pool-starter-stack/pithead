@@ -39,8 +39,6 @@ NEWNYM_ATTEMPTS = 2
 MAX_ATTEMPTS = 4
 DISRUPTIVE_WINDOW_SEC = 24 * 3600
 RECOVERY_CONFIRM_PROBES = 2
-# Tor's stop: SIGTERM, `t` seconds of grace, then SIGKILL. Docker holds the request open until the
-# container is down, and a wedged Tor took over 60 s (#3032). The HTTP timeout outlasts grace + kill.
 TOR_STOP_GRACE_SEC = 15
 TOR_STOP_REQUEST_TIMEOUT_SEC = 120
 # An API stop is not undone by `restart: unless-stopped`, so the heal must end with Tor running:
@@ -54,8 +52,6 @@ TOR_SETTLE_POLL_SEC = 5
 
 
 class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin):
-    """Probe and recover Tor egress under a fixed cadence, cooldown and attempt cap."""
-
     HISTORY_TIMEOUT_SEC = PROBE_INTERVAL_SEC
     CONTAINER = "tor"
     MONEROD = "monerod"
@@ -106,12 +102,11 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin):
         self._history_outage = None
         self._clear_history = False
         self._pending_history = None  # read-only tor-history request awaiting its result
-        self._warned_saturated = False  # saturated-history alert is sent once per outage
+        self._warned_saturated = False
         self.saturated_history = False
         self.circuits_wedged = False
         self.circuits_completing = False
         self._built_seen = None
-        self._disruptive_round = False
         if self.enabled:
             logger.info(
                 "Tor egress self-heal enabled: probing every %ds; first recovery after %dm "
@@ -258,7 +253,6 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin):
         if not onset and self._last_probe is not None and (now - self._last_probe) < interval:
             return
         self._last_probe = now
-        self._disruptive_round = False
         try:
             if await self._read_recovery(now):
                 return
@@ -299,8 +293,8 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin):
                 self._failure_evidence = evidence
             outage_minutes = (now - self._failing_since) / 60 if self._failing_since else 0
             action = self.decide(ok, now)
-            self._disruptive_round = action == "heal" and self._attempts > NEWNYM_ATTEMPTS
-            if self._attempts or self._clear_history:
+            disruptive_round = action == "heal" and self._attempts > NEWNYM_ATTEMPTS
+            if not disruptive_round and (self._attempts or self._clear_history):
                 self._request_history()
             if action == "heal":
                 if self._attempts <= NEWNYM_ATTEMPTS:

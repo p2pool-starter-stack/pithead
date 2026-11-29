@@ -44,8 +44,6 @@ control_tor_newnym() ( # <control-dir> <id> <actor>; isolate the lock's exit-on-
 
 control_process_request() { # <claimed-file> <control-dir>
     local file="$1" cdir="$2" id action actor size chain rc
-    # Refuse a symlinked / non-regular claimed file (graft #437): a symlink dropped in requests/
-    # could point the root runner at any host file. Skip + audit, never follow it.
     if [ -L "$file" ] || [ ! -f "$file" ]; then
         warn "Control request is a symlink or not a regular file — refused."
         control_audit "$cdir/audit/control.log" "" "" "invalid" "refused-nonregular"

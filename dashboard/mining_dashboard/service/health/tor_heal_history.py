@@ -15,8 +15,7 @@ class TorHistoryMixin:
     """Keep the read-only history request and outage alert lifecycle together."""
 
     def _request_history(self):
-        """Ask the host for the saturated-history reading; one request in flight, never raises."""
-        if self._pending_history is not None or self._disruptive_round:
+        if self._pending_history is not None:
             return
         try:
             if not self._clear_history and self._history_outage is None:

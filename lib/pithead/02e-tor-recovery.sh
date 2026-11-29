@@ -32,7 +32,6 @@ tor_recovery_state_saturated() { # <state file>
     ! sudo grep -q '^CircuitBuildTimeBin ' "$state" || return 1
 }
 
-# Read-only saturated-history reading for the dashboard's heal (#3052); it never changes state.
 control_tor_history() ( # <control-dir> <id> <actor> <outage> <observed-at>
     local cdir="$1" id="$2" actor="$3" dir saturated=false record="$1/results/tor-heal-outage.json" old='{}' next now status est='' pend='' built=''
     PITHEAD_LOCK_TIMEOUT=0 mutation_lock_acquire tor-history || return 1
@@ -68,8 +67,6 @@ control_tor_history_refusal() {
     control_audit "$1/audit/control.log" "$2" "$3" tor-history "$state"
 }
 
-# Third class: two failed heal rounds from the SAME sustained outage. The host records its own
-# times, independent of the persistent NEWNYM budget, and recovery invalidates the evidence.
 tor_recovery_heal_outage() { # <control dir>; read-only
     local record="$1/results/tor-heal-outage.json"
     [ -f "$record" ] && [ ! -L "$record" ] || return 1
