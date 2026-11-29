@@ -41,7 +41,17 @@ def _parse_proxy_miners(miners_data):
     return sources
 
 
-async def _fetch_miners(svc):
+def _source_key(ip):
+    if not isinstance(ip, str):
+        return ip
+    if ip.count(":") == 1:
+        head, _, tail = ip.rpartition(":")
+        if tail.isdigit():
+            return head
+    return ip
+
+
+async def _fetch_miners(svc) -> dict | None:
     try:
         return await asyncio.to_thread(svc.proxy_client.get_miners)
     except Exception as e:
@@ -65,6 +75,7 @@ async def observe_poll(svc, workers, results, miners=None, now=None):
     tracker = svc._identity
     tracker.sweep(now)
     feed_ids = set()
+    feed_creds = {}
     for w, extra in zip(workers, results, strict=False):
         rf = (extra or {}).get("rigforge")
         rig_id = xmrig_client._feed_rig_id(extra) if extra and extra.get("api_ok") else None
@@ -72,9 +83,9 @@ async def observe_poll(svc, workers, results, miners=None, now=None):
             continue
         feed_ids.add(rig_id)
         name = w.get("name") or ""
-        moved = tracker.observe(
-            rig_id, w.get("ip"), _fingerprint(rf), _credential_key(name, rig_id), now
-        )
+        credential = _credential_key(name, rig_id)
+        feed_creds.setdefault(rig_id, credential)
+        moved = tracker.observe(rig_id, _source_key(w.get("ip")), _fingerprint(rf), credential, now)
         if moved:
             await svc._record_audit_event(
                 "rig-identity",
@@ -89,4 +100,4 @@ async def observe_poll(svc, workers, results, miners=None, now=None):
     payload = miners if miners is not None else await _fetch_miners(svc)
     for key, ip in _parse_proxy_miners(payload):
         if key in feed_ids:
-            tracker.observe(key, ip, None, _credential_key(key, key), now)
+            tracker.observe(key, _source_key(ip), None, feed_creds.get(key), now)

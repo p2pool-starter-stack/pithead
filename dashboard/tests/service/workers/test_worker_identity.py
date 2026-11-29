@@ -117,6 +117,26 @@ class TestPoll:
         marked = _poll(svc, [_row("10.0.0.1")], [_reply()], 1000, miners=miners)
         assert not marked[0]["duplicate_identity"]
 
+    def test_a_row_ip_with_a_port_is_the_same_source_as_the_bare_ip(self, svc):
+        miners = _miners(_miner("10.0.0.1"))
+        marked = _poll(svc, [_row("10.0.0.1:54321")], [_reply()], 1000, miners=miners)
+        assert not marked[0]["duplicate_identity"]
+
+    def test_the_same_machine_with_two_ephemeral_ports_is_not_a_fault(self, svc):
+        miners = _miners(_miner("10.0.0.1:5555"), _miner("10.0.0.1:6666"))
+        marked = _poll(svc, [_row("10.0.0.1")], [_reply()], 1000, miners=miners)
+        assert not marked[0]["duplicate_identity"]
+
+    def test_the_fault_survives_a_failed_miners_fetch(self, svc, monkeypatch):
+        monkeypatch.setattr(
+            xmrig_client, "WORKER_ENDPOINTS", [{"name": "rig1", "read_token": "t1"}]
+        )
+        miners = _miners(_miner("10.0.0.1"), _miner("10.0.0.2"))
+        marked = _poll(svc, [_row("10.0.0.2")], [_reply()], 1000, miners=miners)
+        assert marked[0]["duplicate_identity"]
+        marked = _poll(svc, [_row("10.0.0.2")], [_reply()], 1001)
+        assert marked[0]["duplicate_identity"]
+
     def test_the_fault_decays_when_one_copy_stops_answering(self, svc):
         miners = _miners(_miner("10.0.0.1"), _miner("10.0.0.2"))
         marked = _poll(svc, [_row("10.0.0.1")], [_reply()], 1000, miners=miners)
