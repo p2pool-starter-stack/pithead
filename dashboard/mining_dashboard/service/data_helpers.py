@@ -214,7 +214,8 @@ def _merge_direct_stats(workers, results, active_pool_port):
         if rf is not None:
             w["rigforge"] = rf
 
-        if api_ok:  # only a successful probe carries uptime + per-miner hashrate
+        if api_ok:
+            w["proxy_h15"], w["proxy_h60"] = w.get("h15", 0), w.get("h60", 0)
             w["uptime"] = extra_stats.get("uptime", w["uptime"])
 
             is_proxy = extra_stats.get("kind") == "proxy"

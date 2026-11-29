@@ -189,6 +189,7 @@ class TestTelemetryBackboneHooks:
         )
         rows = sm.get_worker_history()
         assert rows[0]["source"] == "proxy"
+        assert rows[0]["rate"] == 2000.0
 
     async def test_worker_history_hook_reads_h60_while_h15_is_still_zero(self):
         svc, sm, proxy = self._svc()
@@ -260,9 +261,32 @@ class TestWorkerHistoryRow:
 
     def test_stale_rigforge_feed_is_sourced_to_the_proxy(self):
         row = self._row(
-            {"name": "rig1", "api_ok": True, "rigforge": {"stale": True}, "h15": 1000.0}
+            {
+                "name": "rig1",
+                "api_ok": True,
+                "rigforge": {"stale": True},
+                "h15": 3000.0,
+                "h60": 2900.0,
+                "proxy_h15": 2000.0,
+                "proxy_h60": 1000.0,
+            }
         )
         assert row["source"] == "proxy"
+        assert row["rate"] == 2000.0
+
+    def test_stale_feed_on_a_young_connection_records_the_proxy_minute(self):
+        row = self._row(
+            {
+                "name": "rig1",
+                "api_ok": True,
+                "rigforge": {"stale": True},
+                "h15": 3000.0,
+                "h60": 2900.0,
+                "proxy_h15": 0,
+                "proxy_h60": 1000.0,
+            }
+        )
+        assert row["rate"] == 1000.0
 
     def test_no_direct_probe_is_sourced_to_the_proxy(self):
         assert self._row({"name": "rig1", "h15": 1000.0})["source"] == "proxy"

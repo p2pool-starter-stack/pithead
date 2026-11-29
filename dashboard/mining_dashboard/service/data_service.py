@@ -92,13 +92,17 @@ def _worker_history_row(w, now_ts):
     source = "rig" if w.get("api_ok") is True and not (rf and rf.get("stale")) else "proxy"
     h15 = w.get("h15", 0) or 0
     h60 = w.get("h60", 0) or 0
+    if source == "proxy":
+        rate = w.get("proxy_h15", h15) or w.get("proxy_h60", h60) or 0
+    else:
+        rate = h15 or h60
     return {
         "ts": now_ts,
         "name": w.get("name", ""),
         "h15": h15,
         "accepted": w.get("accepted", 0) or 0,
         "rejected": w.get("rejected", 0) or 0,
-        "rate": h15 or h60,
+        "rate": rate,
         "source": source,
     }
 
