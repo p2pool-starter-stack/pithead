@@ -22,7 +22,7 @@ logger = logging.getLogger("TorHeal")
 
 PROBE_TIMEOUT_SEC = 15
 
-PROBE_INTERVAL_SEC = 5 * 60  # active probe cadence (only while the heal is enabled)
+PROBE_INTERVAL_SEC = 5 * 60
 FIRST_ACTION_AFTER_SEC = 5 * 60
 BROKEN_AFTER_SEC = 15 * 60
 FAST_PROBE_SEC = 60

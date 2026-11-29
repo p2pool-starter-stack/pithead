@@ -138,3 +138,26 @@ class TestProbeTargets:
             monkeypatch.delenv("TOR_HEAL_PROBE_URL")
             monkeypatch.delenv("TOR_HEAL_SECOND_PROBE_URL")
             importlib.reload(tor_probe_targets)
+
+    def test_healer_probes_the_overridden_targets_end_to_end(self, monkeypatch):
+        monkeypatch.setenv("TOR_HEAL_PROBE_URL", "http://10.0.0.9:8080/a")
+        monkeypatch.setenv("TOR_HEAL_SECOND_PROBE_URL", "http://10.0.0.9:8080/b")
+        try:
+            importlib.reload(tor_probe_targets)
+            importlib.reload(tor_heal)
+            assert tor_heal.PROBE_URL == tor_probe_targets.PROBE_URL
+            with patch.object(
+                tor_heal, "bounded_get", side_effect=requests.ConnectionError("no route")
+            ) as get:
+                ok, evidence = tor_heal.TorEgressHealer._probe_egress()
+            assert ok is False
+            assert [call.args[0] for call in get.call_args_list] == [
+                "http://10.0.0.9:8080/a",
+                "http://10.0.0.9:8080/b",
+            ]
+            assert "http://10.0.0.9:8080/a" in evidence and "http://10.0.0.9:8080/b" in evidence
+        finally:
+            monkeypatch.delenv("TOR_HEAL_PROBE_URL")
+            monkeypatch.delenv("TOR_HEAL_SECOND_PROBE_URL")
+            importlib.reload(tor_probe_targets)
+            importlib.reload(tor_heal)

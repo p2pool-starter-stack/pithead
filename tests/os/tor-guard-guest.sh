@@ -6,6 +6,7 @@ OFF_WINDOW=${OFF_WINDOW:-2400}
 ON_WINDOW=${ON_WINDOW:-4500}
 STUCK_WINDOW=${STUCK_WINDOW:-900}
 DEFENSE_SEC=${DEFENSE_SEC:-1200}
+CURE_MARGIN_SEC=${CURE_MARGIN_SEC:-300}
 CONSENSUS_WINDOW=${CONSENSUS_WINDOW:-420}
 cd /data/pithead
 control=$(sed -n 's/^CONTROL_DIR=//p' .env)
@@ -230,6 +231,10 @@ dropguards_audit() {
     find "$control/results" -maxdepth 1 -name '*.json' -type f -exec \
         jq -e --argjson started "$1" 'select(.action == "tor-dropguards" and .status == "applied" and .ts >= $started)' {} \; 2>/dev/null | grep -c tor-dropguards || true
 }
+other_actions_audit() {
+    find "$control/results" -maxdepth 1 -name '*.json' -type f -exec \
+        jq -e --argjson started "$1" 'select(.status == "applied" and .action != "tor-dropguards" and .ts >= $started)' {} \; 2>/dev/null | grep -c . || true
+}
 bring_up_leg() {
     stage=$1-teardown
     down_net
@@ -331,9 +336,22 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
 done
 guards_after=$(guard_nicks)
 rotations=$(dropguards_audit "$leg_start")
-printf 'RECORD on: rotations audited=%s recovery after stuck=%s guards before=[%s] after=[%s]\n' "$rotations" "$on_recovered" "$guards_before" "$guards_after"
+others=$(other_actions_audit "$leg_start")
+printf 'RECORD on: rotations audited=%s other heal actions=%s recovery after stuck=%s guards before=[%s] after=[%s]\n' \
+    "$rotations" "$others" "$on_recovered" "$guards_before" "$guards_after"
 [ "$rotations" -ge 1 ]
 [ "$on_recovered" != none ]
 [ "$(docker inspect tor --format '{{.State.StartedAt}}')" = "$tor_started" ]
-echo 'PASS: guard rotation cures refused circuit creates without a Tor restart (#4342)'
-printf 'RECORD verdict: rotation alone cures the fault; untouched Tor recovery %s; DoS refusals logged %s\n' "$off_recovered" "$rejected_total"
+echo 'PASS: refused circuit creates recovered through guard rotation without a Tor restart (#4342)'
+guards_changed=yes
+[ "$guards_before" = "$guards_after" ] && guards_changed=no
+earlier_than_defence=no
+[ "$on_recovered" -le $((DEFENSE_SEC - CURE_MARGIN_SEC)) ] && earlier_than_defence=yes
+earlier_than_off=no
+{ [ "$off_recovered" != none ] && [ "$on_recovered" -le $((off_recovered - CURE_MARGIN_SEC)) ]; } && earlier_than_off=yes
+cured=no
+[ "$others" = 0 ] && [ "$guards_changed" = yes ] && [ "$earlier_than_defence" = yes ] && cured=yes
+[ "$others" = 0 ] && [ "$guards_changed" = yes ] && [ "$earlier_than_off" = yes ] && cured=yes
+printf 'RECORD verdict: rotation alone cures the fault: %s (recovery-on %ss, defence period %ss with margin %ss, untouched-off %s, other heal actions %s, guard set changed %s, DoS refusals logged %s)\n' \
+    "$cured" "$on_recovered" "$DEFENSE_SEC" "$CURE_MARGIN_SEC" "$off_recovered" "$others" "$guards_changed" "$rejected_total"
+[ "$cured" = yes ] || printf 'RECORD verdict: not cured — recovery cannot be attributed to rotation alone; the guard defence may have expired first\n'
