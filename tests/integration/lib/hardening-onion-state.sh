@@ -1,7 +1,6 @@
 # shellcheck shell=bash
 : "${INTEGRATION_RUN_SUITE:?source via the suite runner}"
 HARDENING_ONION_SNAPSHOT=""
-HARDENING_ONION_RESTORING=0
 
 hardening_onion_snapshot() {
     [ -z "$HARDENING_ONION_SNAPSHOT" ] || return 1
@@ -12,8 +11,6 @@ hardening_onion_snapshot() {
 
 hardening_onion_restore() {
     [ -n "$HARDENING_ONION_SNAPSHOT" ] || return 0
-    [ "$HARDENING_ONION_RESTORING" = 0 ] || return 1
-    HARDENING_ONION_RESTORING=1
     local helper="sudo -n python3 tests/integration/lib/hardening_onion_state.py" snapshot step=restore failed=0
     snapshot="$(quote_arg "$HARDENING_ONION_SNAPSHOT")"
     if ! rx "$helper restore $snapshot" >/dev/null 2>&1; then
@@ -37,10 +34,8 @@ hardening_onion_restore() {
     fi
     if [ "$failed" = 0 ]; then
         HARDENING_ONION_SNAPSHOT=""
-        HARDENING_ONION_RESTORING=0
         return 0
     fi
     it_step "hardening onion restore failed at $step; protected recovery copies retained"
-    HARDENING_ONION_RESTORING=0
     return 1
 }
