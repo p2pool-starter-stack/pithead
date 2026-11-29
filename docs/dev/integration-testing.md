@@ -398,8 +398,9 @@ via an `EXIT` trap):
    still find the rig under its own name. The reload restarts the rig's `xmrig` unit (a
    root-run unit may only be allowed `stop` then `start`) and fails unless the unit's MainPID changed;
    there is no signal fallback, since a signal proves no reload. Every worker gate
-   after a borrow or re-arm waits for an online worker named after the bench pool's `rig-id`, so
-   another worker on the proxy cannot satisfy it. A bench pool without a usable `rig-id` falls back
+   after a borrow or re-arm waits for an online worker named after the bench pool's `rig-id`, or its
+   stratum `user` when it has none (the name xmrig-proxy lists it under; RigForge sets `user` to the
+   rig name), so another worker on the proxy cannot satisfy it. A bench pool with neither falls back
    to counting proxy workers, with a warning ([#3972](https://github.com/p2pool-starter-stack/pithead/issues/3972)).
    With `--no-miner` nothing is borrowed, and the harness runs with `--no-mining-asserts`: the
    workers-online and stratum-hashes assertions skip with a logged notice while every other

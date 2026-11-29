@@ -107,8 +107,10 @@ repoint_existing() {
 }
 assert_eq "the rig's own bench pool keeps its rig-id and the gate waits for that name" \
     "$(repoint_existing '{"pools":[{"url":"bench.example:3333","user":"w","rig-id":"rig7"}]}')" "rig7|rig7"
-assert_eq "an untagged own bench pool stays untagged and the gate falls back to the count" \
-    "$(repoint_existing '{"pools":[{"url":"bench.example:3333","user":"w"}]}')" "null|"
+assert_eq "an untagged own bench pool stays untagged and the gate waits for its stratum user" \
+    "$(repoint_existing '{"pools":[{"url":"bench.example:3333","user":"rig7"}]}')" "null|rig7"
+assert_eq "a bench pool with neither rig-id nor user falls back to the count" \
+    "$(repoint_existing '{"pools":[{"url":"bench.example:3333"}]}')" "null|"
 assert_eq "an inserted bench pool is tagged and the gate waits for pithead-e2e" \
     "$(repoint_existing '{"pools":[{"url":"own.example:3333","user":"w","rig-id":"rig7"}]}')" "pithead-e2e|pithead-e2e"
 assert_eq "an unsafe rig-id is not used as the gate name" \

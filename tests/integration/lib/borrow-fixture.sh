@@ -19,10 +19,10 @@ repoint_miner() {
     local primary
     primary="$(on_miner "jq -r '.pools[0].url' '$MINER_XMRIG_CONFIG'")"
     [ -n "$primary" ] && step "miner primary pool is now: $primary"
-    MINER_WORKER_NAME="$(on_miner "jq -r '.pools[0][\"rig-id\"] // empty' '$MINER_XMRIG_CONFIG'")" || MINER_WORKER_NAME=
-    [[ "$MINER_WORKER_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || {
+    MINER_WORKER_NAME="$(on_miner "jq -r '.pools[0] | (.[\"rig-id\"] // .user // empty)' '$MINER_XMRIG_CONFIG'")" || MINER_WORKER_NAME=
+    [[ "$MINER_WORKER_NAME" =~ ^[A-Za-z0-9._:@+-]+$ ]] || {
         MINER_WORKER_NAME=
-        warn "the bench pool carries no usable rig-id; worker gates count proxy workers instead"
+        warn "the bench pool carries no usable rig-id or user; worker gates count proxy workers instead"
     }
     case "$primary" in
     "$BENCH_HOST":* | *"://$BENCH_HOST":*) ;;
