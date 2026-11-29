@@ -28,7 +28,7 @@ mv config.json.os2333-clearnet config.json
 jq -e ".p2pool.clearnet == true" config.json >/dev/null' >"$raw" 2>&1 || rc=$?
     if [ "$rc" -ne 0 ]; then
         [ ! -s "${SSH_ERR:-}" ] || cat -- "$SSH_ERR" >>"$raw"
-        os_redact_addr <"$raw" >"$raw.redacted" || : >"$raw.redacted"
+        os_redact_addr <"$raw" >"$raw.redacted" || echo "the apply output could not be redacted, so it is withheld" >"$raw.redacted"
         CLEARNET_FIXTURE_DIAG="${CLEARNET_FIXTURE_DIAG:+$CLEARNET_FIXTURE_DIAG$'\n'}clearnet apply exit=$rc$'\n'$(bash "$here/../../scripts/sanitize-test-log.sh" --lines 12 --width 240 "$raw.redacted")"
     fi
     rm -f "$raw" "$raw.redacted"

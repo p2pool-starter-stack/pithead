@@ -67,9 +67,13 @@ assert_eq "every re-arm attempt waits for the borrowed rig by name" "$(
     (
         source "$HERE/../lib/borrow-fixture.sh"
         seen="$(mktemp)"
-        trap 'rm -f "$seen"' EXIT
+        cfg="$(mktemp)"
+        trap 'rm -f "$seen" "$cfg"' EXIT
+        printf '%s' '{"pools":[{"url":"bench.example:3333","rig-id":"rig7"}]}' >"$cfg"
+        BENCH_HOST=bench.example MINER_XMRIG_CONFIG="$cfg"
         on_bench() { if [ "$1" = "cat 'req'" ]; then echo "run-1 rearm 1"; else cat >/dev/null; fi; }
-        repoint_miner() { MINER_WORKER_NAME=rig7; }
+        on_miner() { eval "$1"; }
+        miner_reload() { :; }
         step() { :; }
         warn() { :; }
         wait_workers() {
