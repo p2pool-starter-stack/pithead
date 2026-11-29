@@ -186,7 +186,7 @@ wait_consensus() {
 }
 write_override() {
     docker run --rm --entrypoint cat "$image" /etc/tor/torrc.template >"$work/torrc.private"
-    printf '\nTestingTorNetwork 1\nClientRejectInternalAddresses 0\nEnforceDistinctSubnets 0\nLog [guard,circ]info stdout\n%s\n' "$dirauth" >>"$work/torrc.private"
+    printf '\nTestingTorNetwork 1\nUseMicrodescriptors 0\nClientRejectInternalAddresses 0\nEnforceDistinctSubnets 0\nLog [guard,circ]info stdout\n%s\n' "$dirauth" >>"$work/torrc.private"
     cat >docker-compose.override.yml <<YAML
 services:
   tor:

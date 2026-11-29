@@ -13,7 +13,7 @@ phase_tor_guard() {
     if [ "$rc" = 0 ]; then
         ok "guest Tor stalled by refused circuit creates is cured by guard rotation without a restart (#4342)"
     else
-        printf 'Guest stderr: %s\n' "$(tr -d '\r' <"$SSH_ERR" 2>/dev/null | os_redact_addr | tail -c 4096)"
+        printf 'Guest stderr: %s\n' "$(tr -d '\r' <"$SSH_ERR" 2>/dev/null | os_redact_addr | tail -c 65536)"
         bad "guest Tor guard-rotation leg failed: fault not reproduced or rotation did not cure it (#4342)"
     fi
 }
