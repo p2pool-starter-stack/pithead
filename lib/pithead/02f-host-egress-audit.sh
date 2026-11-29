@@ -34,7 +34,7 @@ render_host_egress_audit_nft() {
         $1 == role && $5 == "lan" { lan = 1 }
         $1 == role && NF >= 8 && $8 != "-" {
             split($8, a, " ")
-            if (a[2] != "tcp" || a[3] !~ /^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$/) next
+            if ((a[2] != "tcp" && a[2] != "udp") || a[3] !~ /^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$/) next
             label = a[1]
             if (label ~ /^choice:/) {
                 key = substr(label, 8)
@@ -44,10 +44,10 @@ render_host_egress_audit_nft() {
             m = split(a[3], ps, ",")
             other = (label == "choice" ? "allowlisted" : "choice")
             for (k = 1; k <= m; k++) {
-                if (index("," seen[label] ",", "," ps[k] ",") > 0) continue
-                if (index("," seen[other] ",", "," ps[k] ",") > 0) continue
-                seen[label] = seen[label] "," ps[k]
-                ports[label] = (ports[label] == "" ? ps[k] : ports[label] ", " ps[k])
+                if (index("," seen[label, a[2]] ",", "," ps[k] ",") > 0) continue
+                if (index("," seen[other, a[2]] ",", "," ps[k] ",") > 0) continue
+                seen[label, a[2]] = seen[label, a[2]] "," ps[k]
+                ports[label, a[2]] = (ports[label, a[2]] == "" ? ps[k] : ports[label, a[2]] ", " ps[k])
             }
         }
         END {
@@ -65,12 +65,18 @@ render_host_egress_audit_nft() {
             print "    oifname \"lo\" counter comment \"loopback\""
             print "    ct state established,related counter comment \"reply\""
             if (lan && set != "") print "    ip daddr { " set " } counter comment \"lan\""
+            print "    " gate " ip daddr { 224.0.0.0/4, 169.254.0.0/16, 255.255.255.255 } counter comment \"noise\""
+            print "    " v6 " ip6 daddr { fe80::/10, ff00::/8 } counter comment \"noise\""
             split("allowlisted choice", labels, " ")
+            split("tcp udp", protos, " ")
             for (i = 1; i <= 2; i++) {
                 l = labels[i]
-                if (ports[l] == "") continue
-                print "    " gate " tcp dport { " ports[l] " } counter comment \"" l "\""
-                if (lan && set != "") print "    " v6 " tcp dport { " ports[l] " } counter comment \"" l "\""
+                for (q = 1; q <= 2; q++) {
+                    p = protos[q]
+                    if (ports[l, p] == "") continue
+                    print "    " gate " " p " dport { " ports[l, p] " } counter comment \"" l "\""
+                    if (lan && set != "") print "    " v6 " " p " dport { " ports[l, p] " } counter comment \"" l "\""
+                }
             }
             print "    " gate " counter comment \"would_drop\""
             if (lan && set != "") print "    " v6 " counter comment \"would_drop\""
@@ -130,7 +136,7 @@ host_egress_audit_counters() {
             | .expr[]? | select(has("counter")) | .counter.packets] | add // 0;
         def by($c): [.nftables[]? | select(has("rule")) | .rule | select(.comment == $c)
             | .expr[]? | select(has("counter")) | .counter.packets] | add // 0;
-        by("allowlisted") as $a | by("choice") as $o
-        | {counters: counters, would_drop: wd, allowlisted: $a, choice: $o,
-           outside: ([wd - $a - $o, 0] | max)}' <<<"$out"
+        by("allowlisted") as $a | by("choice") as $o | by("noise") as $n
+        | {counters: counters, would_drop: wd, allowlisted: $a, choice: $o, noise: $n,
+           outside: ([wd - $a - $o - $n, 0] | max)}' <<<"$out"
 }

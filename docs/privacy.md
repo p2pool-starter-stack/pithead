@@ -91,8 +91,11 @@ The same file carries the log-only host egress audit counters. The dashboard ser
 `{loaded, would_drop, counters, host_violations, unmonitored}`. `loaded` is true only when the audit
 table is present and the check is fresh. `would_drop` counts every packet that left the host beyond loopback, replies and the LAN. The
 host table also counts, apart and log-only, the flows that `data/egress-map.tsv` lists for the host
-(`allowlisted`) and the clearnet paths the operator chose (`choice`). `host_violations` is `outside`,
-`would_drop` minus those two, the packets that hit the audit gate outside the map. When the table is not loaded (a DIY host
+(`allowlisted`), the clearnet paths the operator chose (`choice`) and the link-local, multicast and
+broadcast destinations (`noise`) — router and neighbour discovery, mDNS and DHCP, the background
+traffic an idle box sends by itself. `host_violations` is `outside`,
+`would_drop` minus those three: the packets that hit the audit gate beyond the map and beyond the
+box's own background chatter. Only `outside` alerts. When the table is not loaded (a DIY host
 without it, a missing file, or a check older than six minutes) `unmonitored` is true and the panel says
 host traffic is not observed. The **Stack Topology & Egress** panel draws three host-OS nodes (time
 sync, OS and release fetches, image pulls) outside the stack. Their edges show as allowlisted clearnet
@@ -100,18 +103,20 @@ when the audit is loaded and as Unverified otherwise, never as Tor. A violation 
 warning and does not change the summary line.
 
 Each check also compares `outside`, `allowlisted` and `choice` with the values the previous check saw,
-kept in `data/control/results/.egress-audit-prev`, and writes the watchdog verdict into `host_audit`:
+kept in `/run/pithead/egress-audit-prev` — beside the audit table's own state file, so the baseline
+dies with the boot and a reboot never compares fresh counters against pre-reboot numbers — and writes
+the watchdog verdict into `host_audit`:
 
 | `watchdog` | Meaning |
 | --- | --- |
 | `leaking` | `outside` rose since the last check: traffic left the box outside the map and outside Tor. |
 | `operator-choice` | Only a path the operator chose rose (`monero`/`tari.clearnet_initial_sync`, `p2pool.clearnet`, `xvb.tor`/`donation.tor: false`). |
 | `allowlisted` | Only flows listed for the host in `data/egress-map.tsv` rose (time sync, release fetches, image pulls). |
-| `clean` | No counter rose. |
+| `clean` | No alerting counter rose: `outside`, `allowlisted` and `choice` are all unchanged. |
 | `not-observed` | No audit table, an unreadable table, or a counter that is not a number. |
 
-The map's `audit` column names the destination port of each host-route row (`allowlisted tcp 443`,
-`choice:monero tcp 18080`); a choice is counted as chosen only while its own config switch is on (Monero and Tari have one each), so with
+The map's `audit` column names the destination protocol and port of each host-route row
+(`allowlisted tcp 443`, `allowlisted udp 123`, `choice:monero tcp 18080`); a choice is counted as chosen only while its own config switch is on (Monero and Tari have one each), so with
 the switch off the same traffic reads `leaking`. The match is by port, so a leak over port 443 or 80
 reads `allowlisted`; #4154 narrows it with resolved addresses. A `leaking` verdict also carries `watchdog_delta`,
 the rise in `outside`, and `first_seen`, the check time at which the rise began. The first check after install

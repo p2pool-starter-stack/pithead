@@ -9,10 +9,8 @@ host_egress_watchdog_rise() {
 }
 
 host_egress_watchdog_boot_verdict() {
-    local allow_v leak_v leak_r
+    local allow_v leak_v leak_r q v q_seen=0
     allow_v=$(host_egress_watchdog_state "$1")
-    leak_v=$(host_egress_watchdog_state "$2")
-    leak_r=$(host_egress_watchdog_rise "$2")
     case "$allow_v" in
     allowlisted) ;;
     clean)
@@ -32,6 +30,22 @@ host_egress_watchdog_boot_verdict() {
         return 1
         ;;
     esac
+    for q in "$2" "$3"; do
+        v=$(host_egress_watchdog_state "$q")
+        case "$v" in
+        leaking)
+            echo "the idle appliance alerted during the quiet window between the allowlisted flow and the probe: its own background traffic (time sync, link-local discovery) was counted as a leak"
+            return 1
+            ;;
+        clean | allowlisted | operator-choice) q_seen=1 ;;
+        esac
+    done
+    if [ "$q_seen" != 1 ]; then
+        echo "the quiet window carried no verdict: the two checks past the check interval printed none, so an idle appliance proved nothing — ${2:0:80}"
+        return 1
+    fi
+    leak_v=$(host_egress_watchdog_state "$4")
+    leak_r=$(host_egress_watchdog_rise "$4")
     if [ "$leak_v" != leaking ]; then
         echo "a deliberate clearnet probe over tcp 9999 left watchdog=${leak_v:-unreadable} — the check after an outside rise must read leaking"
         return 1
@@ -42,6 +56,6 @@ host_egress_watchdog_boot_verdict() {
         return 1
         ;;
     esac
-    echo "egress watchdog stayed quiet on the allowlisted flow (${allow_v}) and read leaking on a deliberate clearnet probe (rise $leak_r packets)"
+    echo "egress watchdog stayed quiet on the allowlisted flow (${allow_v}) and across the idle checks past the check interval, and read leaking on a deliberate clearnet probe (rise $leak_r packets)"
     return 0
 }

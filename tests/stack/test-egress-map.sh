@@ -45,21 +45,25 @@ em_audit="$(awk -F '\t' '
     NR == 1 || NF != 8 || $8 == "-" { next }
     {
         n = split($8, a, " ")
-        if (n != 3 || a[2] != "tcp" || a[1] !~ /^(allowlisted|choice:(monero|tari|p2pool|xvb|donation))$/ || a[3] !~ /^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$/) print "line " NR " audit \"" $8 "\" is outside the fixed form"
+        if (n != 3 || a[2] !~ /^(tcp|udp)$/ || a[1] !~ /^(allowlisted|choice:(monero|tari|p2pool|xvb|donation))$/ || a[3] !~ /^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$/) print "line " NR " audit \"" $8 "\" is outside the fixed form"
         if ($5 != "host") print "line " NR " has an audit match but route " $5 ": only host-route rows are counted by the host table"
     }
 ' "$EGRESS_MAP" 2>/dev/null)"
-assert_eq "audit cells are '-' or '<allowlisted|choice:KEY> tcp PORTS' on host-route rows" "$em_audit" ""
+assert_eq "audit cells are '-' or '<allowlisted|choice:KEY> <tcp|udp> PORTS' on host-route rows" "$em_audit" ""
 
 em_overlap="$(awk -F '\t' '
     NR == 1 || NF != 8 || $8 == "-" { next }
     {
         split($8, a, " "); cls = a[1] ~ /^choice:/ ? "choice" : "allowlisted"
         m = split(a[3], ps, ",")
-        for (i = 1; i <= m; i++) { if (ps[i] in owner && owner[ps[i]] != cls) print "port " ps[i] " is both " owner[ps[i]] " and " cls; owner[ps[i]] = cls }
+        for (i = 1; i <= m; i++) {
+            pp = a[2] "/" ps[i]
+            if (pp in owner && owner[pp] != cls) print pp " is both " owner[pp] " and " cls
+            owner[pp] = cls
+        }
     }
 ' "$EGRESS_MAP" 2>/dev/null)"
-assert_eq "no port is both allowlisted and an operator choice, so the host counters never double-subtract" "$em_overlap" ""
+assert_eq "no port-proto pair is both allowlisted and an operator choice, so the host counters never double-subtract" "$em_overlap" ""
 
 em_keys="$(awk -F '\t' 'NR > 1 && NF == 8 && $8 ~ /choice:/ { split($8, a, " "); sub(/^choice:/, "", a[1]); print a[1] }' "$EGRESS_MAP" | sort -u)"
 em_holes="$(

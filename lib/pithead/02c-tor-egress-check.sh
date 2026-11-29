@@ -12,11 +12,11 @@
 EGRESS_CHECK_SERVICE="pithead-egress-check.service"
 EGRESS_CHECK_TIMER="pithead-egress.timer"
 
-EGRESS_AUDIT_STATE_FILE=".egress-audit-prev"
+EGRESS_AUDIT_PREV_FILE="egress-audit-prev"
 
 egress_status() {
     local rc=0 dir tmp verdict arc=0 audit_state=absent audit_json='' audit_cj wd now
-    local state_file state_tmp prev_wd='' first_seen='' prev_al='' prev_ch='' al='' ch='' al_v
+    local state_dir state_file prev_wd='' first_seen='' prev_al='' prev_ch='' al='' ch='' al_v
     local delta=0 d_al=0 d_ch=0 watchdog=not-observed
     tor_egress_enforced || rc=$?
     case "$rc" in
@@ -37,7 +37,8 @@ egress_status() {
     dir=$(env_get CONTROL_DIR 2>/dev/null) || true
     dir="${dir:-$PWD/data/control}/results"
     mkdir -p "$dir"
-    state_file="$dir/$EGRESS_AUDIT_STATE_FILE"
+    state_file="${PITHEAD_EGRESS_AUDIT_PREV:-/run/pithead/$EGRESS_AUDIT_PREV_FILE}"
+    state_dir="${state_file%/*}"
     now=$(date +%s)
     if [ "$audit_state" = present ]; then
         { read -r wd al ch < <(printf '%s' "$audit_cj" | jq -r '[.outside, .allowlisted, .choice] | @tsv'); } 2>/dev/null || wd=
@@ -88,12 +89,26 @@ egress_status() {
         printf 'host-audit: %s watchdog=not-observed\n' "$audit_state"
         return 0
     fi
-    state_tmp=$(mktemp "$dir/.egress-audit-prev.XXXXXX")
-    printf '%s %s %s %s\n' "$wd" "${first_seen:--}" "$al" "$ch" >"$state_tmp"
-    chmod 0644 "$state_tmp"
-    mv -f "$state_tmp" "$state_file"
+    sudo mkdir -p "$state_dir" 2>/dev/null || true
+    if ! printf '%s %s %s %s\n' "$wd" "${first_seen:--}" "$al" "$ch" | sudo tee "$state_file" >/dev/null 2>&1; then
+        warn "egress-watchdog:baseline-unwritable — could not write the watchdog baseline to $state_file; a check with no saved baseline re-baselines and reads clean, so the timer keeps its verdict only while the file is writable."
+    fi
     printf 'host-audit: present (outside the allowlist %s packets) watchdog=%s (rise %d since the last check)\n' \
         "$wd" "$watchdog" "$delta"
+}
+
+host_egress_watchdog_line() {
+    local edir watchdog wd
+    edir=$(env_get CONTROL_DIR 2>/dev/null) || true
+    watchdog=$(jq -r 'if (((.checked_at // 0) | type) == "number") and (now - .checked_at >= 0) and (now - .checked_at <= 360) then (.host_audit.watchdog // "not-observed") else "not-observed" end' "${edir:-$PWD/data/control}/results/egress-status.json" 2>/dev/null) || watchdog=
+    wd=$(printf '%s' "${1-}" | jq -r '.would_drop // "unknown"' 2>/dev/null) || wd=
+    case "$watchdog" in
+    clean | allowlisted | operator-choice | not-observed | leaking) ;;
+    *) watchdog=not-observed ;;
+    esac
+    printf 'Log-only host egress audit (inet %s) is loaded — would_drop counter at %s flows (watchdog %s); the table drops nothing.\n' \
+        "$HOST_EGRESS_AUDIT_NFT_TABLE" "${wd:-unknown}" "$watchdog"
+    [ "$watchdog" != leaking ]
 }
 
 render_egress_check_service() { # <install dir> <engine>

@@ -237,14 +237,14 @@ assert_contains "the log rule carries the same gate, so a logged line names a wo
     'oifname != "lo" ct state != { established, related } ip daddr != { 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 } limit rate 30/second log prefix "pithead-egress-audit: "'
 assert_contains "the lan-complemented gate narrows to IPv4, so an IPv6 catch-all counts what the v4 rule cannot match" "$EAU_R" \
     'meta nfproto ipv6 oifname != "lo" ct state != { established, related } counter comment "would_drop"'
-assert_contains "and logs IPv6 under the same prefix, so v6 would-be drops stay visible" "$EAU_R" \
+assert_contains "an IPv6 catch-all logs IPv6 under the same prefix, so v6 would-be drops stay visible" "$EAU_R" \
     'meta nfproto ipv6 oifname != "lo" ct state != { established, related } limit rate 30/second log prefix "pithead-egress-audit: "'
 EAU_NOLAN=$(run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-nolan.tsv")
 assert_not_contains "with no route=lan row the lan class is not rendered" "$EAU_NOLAN" 'comment "lan"'
 assert_contains "with no lan class the gate is the loopback and reply complements only" "$EAU_NOLAN" \
     'oifname != "lo" ct state != { established, related } counter comment "would_drop"'
 assert_not_contains "the gate never names a lan class the role did not render" "$EAU_NOLAN" 'ip daddr !='
-assert_not_contains "with no lan class the ungated rule already counts IPv6, so no IPv6 rule is added" "$EAU_NOLAN" "meta nfproto ipv6"
+assert_not_contains "with no lan class the ungated rule already counts IPv6, so no IPv6 would_drop rule is added" "$EAU_NOLAN" 'meta nfproto ipv6 oifname != "lo" ct state != { established, related } counter comment "would_drop"'
 printf 'appliance\tupdate fetch\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 443\nappliance\ttime sync\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 80\nappliance\tmonero\tallow\tallow\thost\tnone\tnone\tchoice:monero tcp 18080\nappliance\ttari\tallow\tallow\thost\tnone\tnone\tchoice:tari tcp 18189\nappliance\tpull\tbuild\tbuild\thost\tnone\tnone\tallowlisted tcp 443\nappliance\txvb\tallow\tallow\thost\tnone\tnone\tchoice:xvb tcp 4247\n' >>"$EAU/map-nolan.tsv"
 EAU_CLS=$(run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-nolan.tsv" "" "monero")
 assert_contains "host-route rows with an audit match render an allowlisted class, ports merged" "$EAU_CLS" 'oifname != "lo" ct state != { established, related } tcp dport { 443, 80 } counter comment "allowlisted"'
@@ -309,7 +309,7 @@ assert_not_contains "the unloadable state path never leaks a shell redirection e
 echo "== counters: the view reports per-rule counters and the would_drop total (#4195) =="
 EAU_C=$(eau_run host_egress_audit_counters)
 assert_eq "the counters JSON names every counter and would_drop sums the v4 and IPv6 rules" "$EAU_C" \
-    '{"counters":[{"packets":7,"bytes":700},{"packets":42,"bytes":3780},{"packets":13,"bytes":1170}],"would_drop":55,"allowlisted":0,"choice":0,"outside":55}'
+    '{"counters":[{"packets":7,"bytes":700},{"packets":42,"bytes":3780},{"packets":13,"bytes":1170}],"would_drop":55,"allowlisted":0,"choice":0,"noise":0,"outside":55}'
 EAU_A=$(
     EAU_NFT_TABLE_RC=1 eau_run host_egress_audit_counters 2>/dev/null
     printf 'rc=%s' "$?"
@@ -326,6 +326,7 @@ eau_status() {
     (
         cd "$EAU" || exit
         export PATH="$EAU/bin:$PATH"
+        export PITHEAD_EGRESS_AUDIT_PREV="$EAU/ctl/results/.egress-audit-prev"
         # shellcheck disable=SC1090
         source "$STACK"
         set +e

@@ -1,11 +1,37 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
 
+echo "== noise class: the traffic an idle appliance sends by itself never reads as a leak (#4385) =="
+assert_contains "link-local, multicast and broadcast destinations get their own non-alerting noise class (v4)" "$EAU_R" \
+    'ip daddr { 224.0.0.0/4, 169.254.0.0/16, 255.255.255.255 } counter comment "noise"'
+assert_contains "and IPv6 link-local and multicast destinations their own (v6)" "$EAU_R" \
+    'meta nfproto ipv6 oifname != "lo" ct state != { established, related } ip6 daddr { fe80::/10, ff00::/8 } counter comment "noise"'
+assert_contains "the noise classes ship with the table whether or not it has lan rows" "$EAU_NOLAN" 'counter comment "noise"'
+printf 'appliance\tntp\tallow\tallow\thost\tnone\tnone\tallowlisted udp 123\n' >>"$EAU/map-nolan.tsv"
+EAU_UDP=$(run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-nolan.tsv" "" "")
+assert_contains "an audit cell naming udp renders a udp dport class, so NTP time sync is countable" "$EAU_UDP" \
+    'udp dport { 123 } counter comment "allowlisted"'
+assert_not_contains "a udp cell never rides the tcp class" "$EAU_UDP" 'tcp dport { 123 }'
+assert_contains "the committed map labels the appliance's NTP flow, so time sync never reads as a leak" "$EAU_REPO" \
+    'udp dport { 123 } counter comment "allowlisted"'
+assert_contains "the committed map renders the non-alerting noise classes an idle appliance sends by itself" "$EAU_REPO" \
+    'ip daddr { 224.0.0.0/4, 169.254.0.0/16, 255.255.255.255 } counter comment "noise"'
+assert_contains "including the IPv6 link-local and multicast class" "$EAU_REPO" \
+    'ip6 daddr { fe80::/10, ff00::/8 } counter comment "noise"'
+cp "$EAU/json" "$EAU/json.plain"
+jq '.nftables += [{"rule":{"comment":"noise","expr":[{"counter":{"packets":9,"bytes":900}}]}}]' "$EAU/json.plain" >"$EAU/json"
+EAU_N=$(eau_run host_egress_audit_counters)
+assert_eq "link-local, multicast and broadcast packets get a noise class and stay out of outside" "$EAU_N" \
+    '{"counters":[{"packets":7,"bytes":700},{"packets":42,"bytes":3780},{"packets":13,"bytes":1170},{"packets":9,"bytes":900}],"would_drop":55,"allowlisted":0,"choice":0,"noise":9,"outside":46}'
+cp "$EAU/json.plain" "$EAU/json"
+
 eau_set() {
-    jq -n --argjson w "$1" --argjson a "$2" --argjson c "$3" \
-        '{nftables: [{rule: {comment: "would_drop", expr: [{counter: {packets: $w, bytes: 0}}]}},
+    jq -n --argjson w "$1" --argjson a "$2" --argjson c "$3" --argjson n "${4:-null}" \
+        '[{rule: {comment: "would_drop", expr: [{counter: {packets: $w, bytes: 0}}]}},
         {rule: {comment: "allowlisted", expr: [{counter: {packets: $a, bytes: 0}}]}},
-        {rule: {comment: "choice", expr: [{counter: {packets: $c, bytes: 0}}]}}]}' >"$EAU/json"
+        {rule: {comment: "choice", expr: [{counter: {packets: $c, bytes: 0}}]}}]
+        + (if $n == null then [] else [{rule: {comment: "noise", expr: [{counter: {packets: $n, bytes: 0}}]}}] end)
+        | {nftables: .}' >"$EAU/json"
 }
 echo "== egress-status: the watchdog compares would_drop across consecutive checks (#4385) =="
 eau_wd() { jq -c "$1" "$EAU/ctl/results/egress-status.json"; }
@@ -50,6 +76,14 @@ assert_contains "a rise beyond the allowlisted and chosen flows is a leak, by th
     "$(eau_status egress_status)" "watchdog=leaking (rise 16 since the last check)"
 assert_eq "the status file keeps the allowlisted, choice and outside counts" \
     "$(eau_wd '[.host_audit.allowlisted, .host_audit.choice, .host_audit.outside]')" '[34,10,96]'
+eau_set 100 20 0 10
+eau_status egress_status >/dev/null
+eau_set 110 20 0 20
+assert_contains "a rise only in the noise class stays quiet: an idle appliance sends link-local and multicast traffic itself" \
+    "$(eau_status egress_status)" "watchdog=clean (rise 0 since the last check)"
+eau_set 120 20 0 20
+assert_contains "a rise beyond the noise class is still a leak, by the outside share only" \
+    "$(eau_status egress_status)" "watchdog=leaking (rise 10 since the last check)"
 EAU_NFT_TABLE_RC=1 eau_status egress_status >/dev/null
 assert_eq "an absent audit table is not-observed, never clean" "$(eau_wd .host_audit.watchdog)" '"not-observed"'
 SUDO_DENY=1 eau_status egress_status >/dev/null
@@ -93,12 +127,26 @@ assert_contains "a verdict file past the dashboard's freshness window reads not-
     "$(eau_status check_host_egress_audit 2>&1)" "(watchdog not-observed)"
 assert_not_contains "a stale leaking verdict never warns from doctor" \
     "$(eau_status check_host_egress_audit 2>&1)" "watchdog leaking"
+EAU_CANARY="$EAU/canary-created"
+jq --arg w "dr_ok touch $EAU_CANARY" '.checked_at = now | .host_audit.watchdog = $w' \
+    "$EAU/ctl/results/egress-status.json" >"$EAU/ctl/results/egress-status.poison" &&
+    mv "$EAU/ctl/results/egress-status.poison" "$EAU/ctl/results/egress-status.json"
+assert_contains "a verdict word outside the five known ones reads not-observed to doctor" \
+    "$(eau_status check_host_egress_audit 2>&1)" "(watchdog not-observed)"
+assert_eq "and doctor never runs a word taken from the verdict file" \
+    "$([ -e "$EAU_CANARY" ] && echo executed || echo never)" "never"
+jq '.checked_at += 7200' "$EAU/ctl/results/egress-status.json" >"$EAU/ctl/results/egress-status.future" &&
+    mv "$EAU/ctl/results/egress-status.future" "$EAU/ctl/results/egress-status.json"
+assert_contains "a checked_at in the future is not fresh either" \
+    "$(eau_status check_host_egress_audit 2>&1)" "(watchdog not-observed)"
 
 echo "== boot verdict: the KVM leg's watchdog judgement, fixture-tested so the boot phase cannot pass on noise (#4385) =="
 # shellcheck source=tests/os/host-egress-watchdog-boot-verdict.sh
 . "$ROOT/tests/os/host-egress-watchdog-boot-verdict.sh"
 EW_ALLOW_OK='host-audit: present (outside the allowlist 55 packets) watchdog=allowlisted (rise 0 since the last check)'
 EW_PROBE_OK='host-audit: present (outside the allowlist 80 packets) watchdog=leaking (rise 3 since the last check)'
+EW_QUIET_CLEAN='host-audit: present (outside the allowlist 55 packets) watchdog=clean (rise 0 since the last check)'
+EW_QUIET_AL='host-audit: present (outside the allowlist 55 packets) watchdog=allowlisted (rise 0 since the last check)'
 assert_eq "the watchdog token is read out of the check's line" "$(
     host_egress_watchdog_state 'absent
 host-audit: present (outside the allowlist 55 packets) watchdog=leaking (rise 25 since the last check)'
@@ -107,21 +155,27 @@ assert_eq "the rise is read out of the same line" \
     "$(host_egress_watchdog_rise 'host-audit: present (outside the allowlist 55 packets) watchdog=leaking (rise 25 since the last check)')" "25"
 assert_eq "a check that never saw the table has no rise to read" \
     "$(host_egress_watchdog_rise 'host-audit: absent watchdog=not-observed')" ""
-assert_contains "allowlisted flow quiet and probe leaking passes the boot leg" \
-    "$(host_egress_watchdog_boot_verdict "$EW_ALLOW_OK" "$EW_PROBE_OK")" "read leaking on a deliberate clearnet probe"
+assert_contains "allowlisted flow quiet across the idle window and probe leaking passes the boot leg" \
+    "$(host_egress_watchdog_boot_verdict "$EW_ALLOW_OK" "$EW_QUIET_CLEAN" "$EW_QUIET_AL" "$EW_PROBE_OK")" "read leaking on a deliberate clearnet probe"
 assert_contains "quiet only because the allowlisted flow was never counted is a boot failure" \
-    "$(host_egress_watchdog_boot_verdict 'host-audit: present (outside the allowlist 55 packets) watchdog=clean (rise 0 since the last check)' "$EW_PROBE_OK")" \
+    "$(host_egress_watchdog_boot_verdict 'host-audit: present (outside the allowlist 55 packets) watchdog=clean (rise 0 since the last check)' "$EW_QUIET_CLEAN" "$EW_QUIET_AL" "$EW_PROBE_OK")" \
     "never counted"
 assert_contains "the alert staying silent on the probe is a boot failure" \
-    "$(host_egress_watchdog_boot_verdict "$EW_ALLOW_OK" 'host-audit: present (outside the allowlist 55 packets) watchdog=clean (rise 0 since the last check)')" \
+    "$(host_egress_watchdog_boot_verdict "$EW_ALLOW_OK" "$EW_QUIET_CLEAN" "$EW_QUIET_AL" 'host-audit: present (outside the allowlist 55 packets) watchdog=clean (rise 0 since the last check)')" \
     "left watchdog=clean"
 assert_contains "the allowlisted flow alerting is a boot failure" \
-    "$(host_egress_watchdog_boot_verdict 'host-audit: present (outside the allowlist 56 packets) watchdog=leaking (rise 1 since the last check)' "$EW_PROBE_OK")" \
+    "$(host_egress_watchdog_boot_verdict 'host-audit: present (outside the allowlist 56 packets) watchdog=leaking (rise 1 since the last check)' "$EW_QUIET_CLEAN" "$EW_QUIET_AL" "$EW_PROBE_OK")" \
     "allowlisted TLS flow alerted"
+assert_contains "the idle appliance alerting inside the quiet window is a boot failure" \
+    "$(host_egress_watchdog_boot_verdict "$EW_ALLOW_OK" "$EW_QUIET_CLEAN" 'host-audit: present (outside the allowlist 56 packets) watchdog=leaking (rise 1 since the last check)' "$EW_PROBE_OK")" \
+    "idle appliance alerted during the quiet window"
+assert_contains "a quiet window that carried no verdict is a boot failure" \
+    "$(host_egress_watchdog_boot_verdict "$EW_ALLOW_OK" 'absent' 'host-audit: absent watchdog=not-observed' "$EW_PROBE_OK")" \
+    "quiet window carried no verdict"
 assert_contains "a leaking verdict with no counted rise is a boot failure" \
-    "$(host_egress_watchdog_boot_verdict "$EW_ALLOW_OK" 'host-audit: present watchdog=leaking (rise 0 since the last check)')" "no packet rise"
+    "$(host_egress_watchdog_boot_verdict "$EW_ALLOW_OK" "$EW_QUIET_CLEAN" "$EW_QUIET_AL" 'host-audit: present watchdog=leaking (rise 0 since the last check)')" "no packet rise"
 assert_contains "no verdict at all on a booted appliance is a boot failure" \
-    "$(host_egress_watchdog_boot_verdict 'absent' "$EW_PROBE_OK")" "printed no watchdog verdict"
+    "$(host_egress_watchdog_boot_verdict 'absent' "$EW_QUIET_CLEAN" "$EW_QUIET_AL" "$EW_PROBE_OK")" "printed no watchdog verdict"
 
 echo "== no .env: the check runs where setup never ran — a booting appliance, a DIY tree before setup (#4385) =="
 EW_NOENV="$EAU/noenv"
