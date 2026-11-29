@@ -89,7 +89,9 @@ to `data/control/results/egress-status.json`. The dashboard reads that file:
 The same file carries the log-only host egress audit counters. The dashboard serves them at
 `GET /api/system/egress-audit` and in `/api/state` as `egress_audit`:
 `{loaded, would_drop, counters, host_violations, unmonitored}`. `loaded` is true only when the audit
-table is present and the check is fresh. `would_drop` counts every packet that left the host beyond loopback, replies and the LAN. The
+table is present and the check is fresh. `would_drop` counts every packet the host's own processes
+sent beyond loopback, replies and the LAN; traffic forwarded from containers rides a different hook
+and is not counted here. The
 host table also counts, apart and log-only, the flows that `data/egress-map.tsv` lists for the host
 (`allowlisted`), the clearnet paths the operator chose (`choice`) and the link-local, multicast and
 broadcast destinations (`noise`) — router and neighbour discovery, mDNS and DHCP, the background
@@ -109,7 +111,7 @@ the watchdog verdict into `host_audit`:
 
 | `watchdog` | Meaning |
 | --- | --- |
-| `leaking` | `outside` rose since the last check: traffic left the box outside the map and outside Tor. |
+| `leaking` | `outside` rose since the last check: the host's own processes sent traffic outside the map and outside Tor. |
 | `operator-choice` | Only a path the operator chose rose (`monero`/`tari.clearnet_initial_sync`, `p2pool.clearnet`, `xvb.tor`/`donation.tor: false`). |
 | `allowlisted` | Only flows listed for the host in `data/egress-map.tsv` rose (time sync, release fetches, image pulls). |
 | `clean` | No alerting counter rose: `outside`, `allowlisted` and `choice` are all unchanged. |
