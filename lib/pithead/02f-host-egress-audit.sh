@@ -20,8 +20,10 @@ host_egress_audit_env() {
     fi
     line=$(grep -E "^$1=" "${ENV_FILE:-/data/pithead/.env}" 2>/dev/null | head -n 1) || true
     line=${line#*=}
-    line=${line#[\"\']}
-    printf '%s\n' "${line%[\"\']}"
+    case "$line" in
+    \"*\") line=${line:1:${#line}-2} ;;
+    esac
+    printf '%s\n' "$line"
 }
 
 host_egress_audit_choices() {
