@@ -481,8 +481,8 @@ The release lane requires a successful `bench-ci/tier4` status on its release SH
 ruleset already requires the same context pinned to the bench-ci App's `integration_id` — both
 provisioned under [#2237](https://github.com/p2pool-starter-stack/pithead/issues/2237). The bench
 publishes that status after its full tier-4 suite; `release.sh` checks the exact SHA, context, App
-slug, and numeric App id before stage 1. `release-gate.yml`, the manual dispatch tool
-that targeted such a runner, was deleted (#4242): it was never registered and never executed. It
+slug, and numeric App id before stage 1. `release-gate.yml`, the manual dispatch tool for
+a self-hosted runner that was never registered, was deleted (#4242); it never executed. It
 previously carried a `push: [main]` trigger behind a repo variable nobody set, so every merge
 recorded a *skipped* run — and a skipped job is green, which made `main` display a passing
 live-node gate that had never once executed
