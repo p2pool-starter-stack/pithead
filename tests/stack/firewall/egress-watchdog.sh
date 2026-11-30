@@ -42,8 +42,8 @@ eau_cli_choices() {
     done
     echo $out
 }
-for eau_case in MONERO_CLEARNET_SYNC=true TARI_CLEARNET_SYNC=true P2POOL_CLEARNET=true "XVB_ENABLED=true XVB_TOR_ENABLED=false" "DONATION_ENABLED=true DONATION_TOR_ENABLED=false" XVB_ENABLED=true "DONATION_ENABLED=true XVB_TOR_ENABLED=false" 'P2POOL_CLEARNET="true"' "P2POOL_CLEARNET='true'" 'P2POOL_CLEARNET="true'; do
-    printf '%s\n' $eau_case >"$EAU/.env"
+for eau_case in MONERO_CLEARNET_SYNC=true TARI_CLEARNET_SYNC=true P2POOL_CLEARNET=true XVB_ENABLED=true+XVB_TOR_ENABLED=false DONATION_ENABLED=true+DONATION_TOR_ENABLED=false XVB_ENABLED=true DONATION_ENABLED=true+XVB_TOR_ENABLED=false 'P2POOL_CLEARNET="true"' "P2POOL_CLEARNET='true'" 'P2POOL_CLEARNET="true'; do
+    printf '%s\n' "${eau_case//+/$'\n'}" >"$EAU/.env"
     assert_eq "the slice's own choice reader agrees with the CLI's for: $eau_case" \
         "$(ENV_FILE="$EAU/.env" bash -c ". '$ROOT/lib/pithead/02f-host-egress-audit.sh'; host_egress_audit_choices" | xargs)" \
         "$(run_sourced "$EAU" eau_cli_choices)"
