@@ -507,7 +507,7 @@ the host's `/etc`.
   provisions a guest in remote-node mode from the first wizard submit (`monero.mode=remote` at an
   already-synced bench node; `tari.mode=remote`, or `off` per #1855 when no reserved Tari node is
   set) so the sync gate clears in minutes instead of never, then runs `tests/integration/run.sh` —
-  the DIY gate that `release-gate.yml` runs and that has never once driven the appliance runtime
+  the DIY gate, which has never once driven the appliance runtime
   (podman through the docker shim, read-only root, `/data/pithead`, the control runner as a systemd
   unit) — against it: a non-destructive `--check`, then `--lifecycle --fault-injection --hardening
   --auth-fail-closed` against the `remote-main-secure-tari` scenario. The first live remote-node

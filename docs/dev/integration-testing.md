@@ -219,7 +219,7 @@ tests/integration/run.sh --local --dir /srv/pithead/current --workers 2 --safety
     --candidate-bundle /srv/candidates/pithead.tar.gz /srv/candidates/pithead.tar.gz.sig \
       /etc/pithead-release/cosign.pub --lifecycle --xvb-routing-smoke
 
-# Repeatable focused XvB smoke (also exposed as the release-gate workflow's `xvb` dispatch).
+# Repeatable focused XvB smoke — the mode combination the deleted dispatch tool ran.
 tests/integration/run.sh --local --dir /srv/pithead/current --workers 2 --safety-backup \
     --scenario local-pruned-main-secure-tari --xvb-routing-smoke
 ```
