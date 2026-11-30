@@ -236,11 +236,11 @@ guard_names() { guard_nicks | tr ' ' '\n' | sed -n 's/:.*//p' | sort | tr '\n' '
 guard_nicks() { tor_state | sed -n 's/^[^~ ]*~\(tg[a-z0-9]*\) \(up\|down\).*/\1:\2/p' | tr '\n' ' '; }
 dropguards_audit() {
     find "$control/results" -maxdepth 1 -name '*.json' -type f -exec \
-        jq -e --argjson started "$1" 'select(.action == "tor-dropguards" and .status == "applied" and .ts >= $started)' {} \; 2>/dev/null | grep -c tor-dropguards || true
+        jq -ce --argjson started "$1" 'select(.action == "tor-dropguards" and .status == "applied" and .ts >= $started)' {} \; 2>/dev/null | grep -c . || true
 }
 other_actions_audit() {
     find "$control/results" -maxdepth 1 -name '*.json' -type f -exec \
-        jq -e --argjson started "$1" 'select(.status == "applied" and .action != "tor-dropguards" and .ts >= $started)' {} \; 2>/dev/null | grep -c . || true
+        jq -ce --argjson started "$1" 'select(.status == "applied" and .action != "tor-dropguards" and .action != "tor-history" and .ts >= $started)' {} \; 2>/dev/null | grep -c . || true
 }
 bring_up_leg() {
     stage=$1-teardown
