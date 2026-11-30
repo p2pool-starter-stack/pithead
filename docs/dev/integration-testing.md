@@ -599,10 +599,16 @@ On a node-serving bench, bench-ci first takes a provisional read lease and compa
 commit's runtime files with a source-checkout baseline, allowing only the two reviewed CLI guards.
 It also proves that monerod, Tari and Tor still run from that baseline's rendered definitions
 and image IDs. An approved chain-safe harness
-then keeps all three containers out of both deploy and restore convergence, and rechecks their
-definitions, IDs and start times before either operation can recreate them. A changed, unsupported
-or uncertain comparison releases the read and takes the normal write path on a later scheduler
-pass. A late difference under the read fails without a destructive fallback.
+then keeps all three containers out of both deploy and restore convergence. Once the held deploy
+upgrade has rendered the checkout, it rechecks their definitions, IDs and start times: a mounted
+file may legitimately not exist in the e2e checkout until that upgrade renders it. A difference
+refuses the run before any harness phase, and a late difference refuses again before the restore.
+A refused restore leaves the chain nodes as the guard found them, restores the wallet fixture,
+and exits without converging the baseline. Because the held upgrade builds none of these images,
+the image leg under the lease compares the same resolved tags; that the baseline images are the
+branch's is proven by bench-ci's pre-comparison (`baseline verified: yes`), not by that leg.
+A changed, unsupported or uncertain comparison releases the read and takes the normal write path
+on a later scheduler pass.
 The read-guarded path skips the ordinary safety backup because that command stops the stack.
 
 `--mode`: `targeted` (default, lean) validates the dashboard and the sync logic against the

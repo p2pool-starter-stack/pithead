@@ -127,6 +127,16 @@ chain_keep_verdict() { # <baseline-fp> <branch-fp> <baseline-image> <branch-imag
     if [ -z "$why" ]; then echo keep; else echo "recreate $why"; fi
 }
 
+chain_read_running() {
+    local now svc
+    now="$(chain_snapshot)" || return 1
+    for svc in $CHAIN_SERVICES tor; do
+        [ -n "$(chain_snap_get "$CHAIN_BEFORE" "$svc" 2)" ] || return 1
+        [ "$(chain_snap_get "$CHAIN_BEFORE" "$svc" 2) $(chain_snap_get "$CHAIN_BEFORE" "$svc" 3)" = \
+            "$(chain_snap_get "$now" "$svc" 2) $(chain_snap_get "$now" "$svc" 3)" ] || return 1
+    done
+}
+
 chain_read_unchanged() {
     local now svc verdict tor
     now="$(chain_snapshot)" || return 1
@@ -147,6 +157,7 @@ chain_read_unchanged() {
 chain_read_restore_prepare() {
     chain_read_unchanged || {
         warn "chain: late difference before restore under the read guard; refusing destructive fallback"
+        warn "  the chain nodes were left as the guard found them and the branch stack is still up; reconcile it from $RESTORE_DIR"
         return 1
     }
     CHAIN_MID="$(chain_snapshot)" || return 1
@@ -179,7 +190,7 @@ deploy_keeping_chain() {
             [ "$(chain_baseline_current "$svc")" = yes ] || return 1
             [ "$(chain_snap_get "$CHAIN_BEFORE" "$svc" 4)" = "$(chain_image_of "$RESTORE_DIR" "$svc")" ] || return 1
         done
-        chain_read_unchanged || return 1
+        chain_read_running || return 1
         on_bench "cd '$E2E_DIR' && CI_CHAIN_SAFE_READ=1 PITHEAD_KEEP_RUNNING='$held tor' ./pithead upgrade" || return 1
         chain_read_unchanged || {
             warn "chain: late difference under the read guard; refusing recreate"
@@ -233,7 +244,10 @@ deploy_keeping_chain() {
 #     ask for its static addresses on the wrong one. Only then is the baseline's own `down` run.
 chain_restore_prepare() {
     [ "${CI_CHAIN_SAFE_READ:-0}" != 1 ] || {
-        chain_read_restore_prepare || exit 1
+        chain_read_restore_prepare || {
+            wallet_fixture_restore || warn "chain: wallet fixture restore failed on the refused restore; its receipt stays armed"
+            exit 1
+        }
         return 0
     }
     local out line

@@ -121,5 +121,127 @@ restore_source="$(sed -n '/^restore_all() {$/,/^}$/p' "$HERE/../e2e.sh")"
 assert_rc "late difference exits the real restore trap" "$?" 1
 assert_eq "late difference invokes no restore command" "$(grep -c "cd '/base'" "$commands")" 0
 
+: >"$commands"
+(
+    eval "$restore_source"
+    # shellcheck disable=SC2034
+    MODE=chain-safe CI_CHAIN_SAFE_READ=1 RESTORED=0 KEEP=0 MINER_CFG_BACKUP=''
+    # shellcheck disable=SC2034
+    RESTORE_DIR=/base BENCH_HOST=test SAFETY_ARCHIVE=''
+    drain_harness_or_refuse() { :; }
+    step() { :; }
+    wallet_fixture_restore() { echo wallet >>"$commands"; }
+    parent_lock_checkpoint() { :; }
+    parent_lock_miner_restore() { :; }
+    log() { :; }
+    chain_read_unchanged() { return 1; }
+    on_bench() { printf '%s\n' "$1" >>"$commands"; }
+    restore_all
+)
+assert_eq "the refused restore still restores the wallet fixture" "$(grep -c wallet "$commands")" "1"
+assert_eq "the refused restore runs no stack command" "$(grep -c "cd '/base'" "$commands")" "0"
+
+echo "== the read lease over real fingerprints: provision leaves the e2e checkout unrendered =="
+fp_counts="$(mktemp)"
+(
+    read_work="$(mktemp -d)"
+    # shellcheck disable=SC2064
+    trap "chmod -R u+rwX '$read_work' 2>/dev/null; rm -rf '$read_work'" EXIT
+    mkdir -p "$read_work/bin"
+    cat >"$read_work/bin/docker" <<'RSTUB'
+#!/usr/bin/env bash
+svc=""
+for a in "$@"; do case "$a" in label=com.docker.compose.service=*) svc="${a#*=}" ;; esac; done
+case "$1 $2" in
+"compose config")
+    [ "${3:-}" != --hash ] || { echo "$4 h-${STACK_VERSION:-unset}"; exit 0; }
+    [ -f compose.json ] || exit 1
+    cat compose.json ;;
+"image inspect")
+    case "${*: -1}" in
+    reg/m:dev) echo sha-m ;; reg/t:tag) echo sha-t ;; reg/o:dev) echo sha-o ;; *) exit 1 ;; esac ;;
+"ps -q")
+    [ -n "$svc" ] || exit 0
+    late=""
+    [ "$svc" = tari ] && [ -e "${READ_LATE:-/nonexistent}" ] && late=2
+    printf '%s-cid%s\n' "$svc" "$late" ;;
+"inspect --format")
+    case "$3" in
+    *config-hash*) echo "h-dev" ;;
+    *StartedAt*)
+        s="${3%% *}"
+        late=""
+        [ "$s" = tari ] && [ -e "${READ_LATE:-/nonexistent}" ] && late=2
+        printf '%s %s-cid%s %s %s\n' "$s" "$s" "$late" "$RS_START" "$(eval echo "\"\$RS_IMG_$s\"")" ;;
+    *) exit 1 ;;
+    esac ;;
+*) exit 1 ;;
+esac
+RSTUB
+    chmod +x "$read_work/bin/docker"
+    export READ_LATE="$read_work/late" RS_START=2026-01-01T00:00:00Z RS_IMG_monerod=sha-m RS_IMG_tari=sha-t RS_IMG_tor=sha-o
+
+    rs_checkout() { # <dir> <rendered yes|no> <tari-config-body>
+        mkdir -p "$1/build/tari" "$1/build/monero" "$1/build/tor" "$1/dashboard"
+        : >"$1/dashboard/Dockerfile"
+        printf 'template\n' >"$1/build/monero/bitmonero.conf.template"
+        printf 'torrc\n' >"$1/build/tor/torrc"
+        printf 'tmpl %s\n' "$3" >"$1/build/tari/config.toml.template"
+        [ "$2" = yes ] && printf '%s\n' "$3" >"$1/build/tari/config.toml"
+        jq -n --arg d "$1" '{name: "pithead", services: {
+          monerod: {image: "reg/m:dev", networks: {mining_net: {}},
+            volumes: [{type: "bind", source: ($d + "/build/monero/bitmonero.conf.template"),
+              target: "/home/ubuntu/bitmonero.conf.template", read_only: true}]},
+          tari: {image: "reg/t:tag", networks: {mining_net: {}},
+            volumes: [{type: "bind", source: ($d + "/build/tari"), target: "/var/tari/config"}]},
+          tor: {image: "reg/o:dev", networks: {mining_net: {}},
+            volumes: [{type: "bind", source: ($d + "/build/tor"), target: "/etc/tor"}]}},
+          networks: {mining_net: {name: "mining_net", ipam: {}}}}' >"$1/compose.json"
+    }
+    rs_deploy() { # <late-marker-or-empty> <baseline-body> <branch-body>
+        rm -rf "$read_work/base" "$read_work/e2e"
+        rm -f "$read_work/late" "$read_work/cmds"
+        rs_checkout "$read_work/base" yes "$2"
+        rs_checkout "$read_work/e2e" no "$3"
+        : >"$read_work/cmds"
+        [ -n "$1" ] && : >"$read_work/e2e/$1"
+        printf '#!/usr/bin/env bash\ncase "$*" in *upgrade*)\n  [ -f ./make-late ] && touch "$READ_LATE"\n  [ -f build/tari/config.toml ] || sed "s/^tmpl //" build/tari/config.toml.template >build/tari/config.toml ;;\nesac\n' \
+            >"$read_work/e2e/pithead"
+        chmod +x "$read_work/e2e/pithead"
+        (
+            # shellcheck disable=SC2034
+            PATH="$read_work/bin:$PATH" E2E_DIR="$read_work/e2e" RESTORE_DIR="$read_work/base"
+            CI_CHAIN_SAFE_READ=1 MODE=chain-safe CHAIN_KEPT="" CHAIN_BEFORE="" read_work="$read_work"
+            export read_work
+            on_bench() {
+                printf '%s\n' "$1" >>"$read_work/cmds"
+                bash -c "$1"
+            }
+            # shellcheck source=tests/integration/lib/chain-keep.sh
+            source "$HERE/../lib/chain-keep.sh"
+            deploy_keeping_chain
+            echo "rc=$?"
+            cat "$read_work/cmds"
+            echo "KEPT=$CHAIN_KEPT"
+            echo "secondups=$(grep -c './pithead up$' "$read_work/cmds" || true)"
+            echo "rendered=$([ -f "$read_work/e2e/build/tari/config.toml" ] && echo yes || echo no)"
+        )
+    }
+    out="$(rs_deploy "" v1 v1)"
+    assert_contains "an unrendered e2e checkout deploys once the held upgrade renders it" "$out" "rc=0"
+    assert_eq "one held upgrade runs" "$(printf '%s\n' "$out" | grep -c "CI_CHAIN_SAFE_READ=1 PITHEAD_KEEP_RUNNING='monerod tari tor' ./pithead upgrade")" "1"
+    assert_eq "both chain nodes kept" "$(printf '%s\n' "$out" | sed -n 's/^KEPT=//p')" "monerod tari"
+    assert_eq "the held upgrade rendered the checkout" "$(printf '%s\n' "$out" | sed -n 's/^rendered=//p')" "yes"
+    out="$(rs_deploy "" v1 v2)"
+    assert_contains "a branch that edits a rendered mounted file is refused after the render" "$out" "rc=1"
+    assert_eq "the refusal recreates nothing" "$(printf '%s\n' "$out" | sed -n 's/^secondups=//p')" "0"
+    assert_eq "the refusal keeps nothing" "$(printf '%s\n' "$out" | sed -n 's/^KEPT=//p')" ""
+    out="$(rs_deploy make-late v1 v1)"
+    assert_contains "a node restarted during the held upgrade is refused late" "$out" "rc=1"
+    printf '%s %s\n' "$IT_PASS" "$IT_FAIL" >"$fp_counts"
+)
+read -r IT_PASS IT_FAIL <"$fp_counts"
+rm -f "$fp_counts"
+
 printf 'chain read self-test: %s passed, %s failed\n' "$IT_PASS" "$IT_FAIL"
 [ "$IT_FAIL" -eq 0 ]
