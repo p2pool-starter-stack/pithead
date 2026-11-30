@@ -20,6 +20,8 @@ appliance	textexplore.tari.com fork-guard tip reference (via the tor container S
 appliance	webhook and ntfy alert sinks (opt-in user URLs; notifications.tor false dials them direct)	allow	allow	tor	none	none	-
 appliance	www.debian.org htpdate time sync (firstboot and setup-again units)	allow	allow	host	none	none	allowlisted tcp 80
 appliance	systemd-timesyncd NTP time sync (pool servers from the image)	allow	allow	host	none	none	allowlisted udp 123
+appliance	DNS queries from the host resolver (systemd-resolved) to the resolver the network handed out, udp	allow	allow	host	none	none	allowlisted udp 53
+appliance	DNS queries from the host resolver (systemd-resolved) to the resolver the network handed out, tcp	allow	allow	host	none	none	allowlisted tcp 53
 appliance	github.com release bundle and RAUC bundle downloads	build	build	host	none	tests/stack/test-install-verify.sh	allowlisted tcp 443
 appliance	ghcr.io and Docker Hub container image pulls	build	build	host	none	tests/stack/standalone/test_quadlet_provenance.py	allowlisted tcp 443
 appliance	published node ports 18081, 18083 and 18142 (LAN-only source fence)	lan	lan	lan	lan-guard	tests/stack/firewall/lan-guard.sh	-

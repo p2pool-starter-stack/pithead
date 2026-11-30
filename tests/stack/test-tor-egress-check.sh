@@ -360,7 +360,7 @@ assert_eq "the would_drop reading sums every would_drop rule, v4 gate and IPv6 c
 meta nfproto ipv6 oifname != \"lo\" ct state != { established, related } counter packets 13 bytes 1170 comment \"would_drop\"")" "55"
 assert_eq "the delta helper subtracts two counter values" "$(host_egress_audit_delta 42 40)" "2"
 assert_eq "the delta helper never invents a number out of an unreadable counter" "$(host_egress_audit_delta x 40)" ""
-if v=$(host_egress_audit_boot_verdict active "$EAU_OK_TABLE" 10 42 0 3 5 210); then ok "loaded at boot, rising counter, loopback excluded, nothing dropped"; else
+if v=$(host_egress_audit_boot_verdict active "$EAU_OK_TABLE" 10 42 0 3 5 210 0); then ok "loaded at boot, rising counter, loopback excluded, nothing dropped"; else
     bad "the healthy boot state fails the verdict"
     printf '      %s\n' "$v"
 fi
@@ -372,7 +372,7 @@ vfixture() {
         printf '      %s\n' "$v"
     fi
 }
-vfixture "a unit that never ran" inactive "$EAU_OK_TABLE" 10 42 0 3 5 210
+vfixture "a unit that never ran" inactive "$EAU_OK_TABLE" 10 42 0 3 5 210 0
 vfixture "a dropping table" active "$EAU_OK_TABLE
     ip daddr 10.0.0.0/8 drop" 10 42 0 3 5 210
 vfixture "a table with a foreign terminal accept" active "$EAU_OK_TABLE
@@ -395,6 +395,6 @@ vfixture "an unreadable counter" active "$EAU_OK_TABLE" "" "" 0 3 5 210
 vfixture "loopback counted into would_drop" active "$EAU_OK_TABLE" 10 42 0 3 210 200
 vfixture "a loopback probe that never reached lo" active "$EAU_OK_TABLE" 10 42 0 2 2 4
 vfixture "an unreadable loopback leg" active "$EAU_OK_TABLE" 10 42 0 "" "" ""
-vfixture "a failed test flow" active "$EAU_OK_TABLE" 10 42 1 3 5 210
+vfixture "a failed test flow" active "$EAU_OK_TABLE" 10 42 1 3 5 210 0
 # shellcheck source=tests/stack/firewall/egress-watchdog.sh
 source "$ROOT/tests/stack/firewall/egress-watchdog.sh"

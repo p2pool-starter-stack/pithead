@@ -186,7 +186,9 @@ GETTY_DROPIN
     ea_noise=$(host_egress_audit_delta "$(host_egress_audit_would_drop "$ea_l1")" "$(host_egress_audit_would_drop "$ea_l0")")
     ea_probe=$(host_egress_audit_delta "$(host_egress_audit_would_drop "$ea_l2")" "$(host_egress_audit_would_drop "$ea_l1")")
     ea_rise=$(host_egress_audit_delta "$(host_egress_audit_counter loopback "$ea_l2")" "$(host_egress_audit_counter loopback "$ea_l0")")
-    if verdict=$(host_egress_audit_boot_verdict "$ea_active" "$ea_after" "$ea_wd_b" "$ea_wd_a" "$ea_dial" "$ea_noise" "$ea_probe" "$ea_rise"); then
+    local ea_errs
+    ea_errs=$(_ssh "journalctl -b -u pithead-egress-audit.service -o cat --no-pager 2>/dev/null | grep -Ec 'command not found|No such file|syntax error|unbound variable'; true" 2>/dev/null | tr -d '\r\n ') || ea_errs=""
+    if verdict=$(host_egress_audit_boot_verdict "$ea_active" "$ea_after" "$ea_wd_b" "$ea_wd_a" "$ea_dial" "$ea_noise" "$ea_probe" "$ea_rise" "$ea_errs"); then
         ok "$verdict"
     else
         bad "$verdict"

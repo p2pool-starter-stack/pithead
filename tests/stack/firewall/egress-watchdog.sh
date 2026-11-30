@@ -1,6 +1,55 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
 
+assert_contains "IPv6 traffic to an allowlisted port is classed even when the map has no lan row" "$EAU_CLS" \
+    'meta nfproto ipv6 oifname != "lo" ct state != { established, related } ip6 daddr != { fe80::/10, ff00::/8 } tcp dport { 443, 80 } counter comment "allowlisted"'
+assert_contains "the committed map classes host DNS to whatever resolver the network handed out as allowlisted, udp, v4 and v6 alike" "$EAU_REPO" 'udp dport { 123, 53 } counter comment "allowlisted"'
+assert_contains "and tcp" "$EAU_REPO" 'tcp dport { 443, 80, 53 } counter comment "allowlisted"'
+
+echo "== boot path: the overlay script's own sequence, with only the audit slice sourced =="
+EAU_BOOT="$EAU/boot"
+mkdir -p "$EAU_BOOT"
+printf 'XVB_ENABLED=true\nXVB_TOR_ENABLED=false\nMONERO_CLEARNET_SYNC=true\nTARI_CLEARNET_SYNC=false\n' >"$EAU_BOOT/env-on"
+printf 'XVB_ENABLED=true\nXVB_TOR_ENABLED=true\n' >"$EAU_BOOT/env-off"
+eau_boot() {
+    (
+        export PATH="$EAU/bin:$PATH" OS_TYPE=Linux ENV_FILE="$1" EAU_NFT_CAPTURE=1 PITHEAD_EGRESS_AUDIT_STATE="$EAU_BOOT/state"
+        log() { printf '%s\n' "$1"; }
+        warn() { printf '%s\n' "$1" >&2; }
+        . "$ROOT/lib/pithead/02f-host-egress-audit.sh"
+        apply_host_egress_audit "$ROOT/data/egress-map.tsv"
+    ) 2>"$EAU_BOOT/stderr"
+}
+rm -f "$EAU/load.nft" "$EAU_BOOT/state"
+eau_boot "$EAU_BOOT/env-on" >/dev/null
+assert_eq "the boot path with only the slice sourced prints nothing on stderr" "$(cat "$EAU_BOOT/stderr")" ""
+assert_contains "the boot-loaded table counts a Monero clearnet sync choice and the XvB direct choice (two switches) while theirs are on" "$(cat "$EAU/load.nft")" 'tcp dport { 18080, 4247 } counter comment "choice"'
+assert_not_contains "a switch that is off labels nothing" "$(cat "$EAU/load.nft")" "18189"
+rm -f "$EAU/load.nft" "$EAU_BOOT/state"
+eau_boot "$EAU_BOOT/env-off" >/dev/null
+assert_not_contains "with every switch off the boot-loaded table has no choice class" "$(cat "$EAU/load.nft")" 'comment "choice"'
+rm -f "$EAU/load.nft" "$EAU_BOOT/state"
+eau_boot "$EAU_BOOT/absent" >/dev/null
+assert_eq "an absent env file is no choice, and still prints nothing on stderr" "$(cat "$EAU_BOOT/stderr")" ""
+eau_cli_choices() {
+    local k out=""
+    for k in monero tari p2pool xvb donation; do
+        case $k in
+        monero) [ "$(env_get MONERO_CLEARNET_SYNC)" = true ] && out="$out $k" ;;
+        tari) [ "$(env_get TARI_CLEARNET_SYNC)" = true ] && out="$out $k" ;;
+        *) tor_egress_choice_active "$k" && out="$out $k" ;;
+        esac
+    done
+    echo $out
+}
+for eau_case in MONERO_CLEARNET_SYNC=true TARI_CLEARNET_SYNC=true P2POOL_CLEARNET=true "XVB_ENABLED=true XVB_TOR_ENABLED=false" "DONATION_ENABLED=true DONATION_TOR_ENABLED=false" XVB_ENABLED=true "DONATION_ENABLED=true XVB_TOR_ENABLED=false"; do
+    printf '%s\n' $eau_case >"$EAU/.env"
+    assert_eq "the slice's own choice reader agrees with the CLI's for: $eau_case" \
+        "$(ENV_FILE="$EAU/.env" bash -c ". '$ROOT/lib/pithead/02f-host-egress-audit.sh'; host_egress_audit_choices" | xargs)" \
+        "$(run_sourced "$EAU" eau_cli_choices)"
+done
+rm -f "$EAU/.env"
+
 echo "== noise class: the traffic an idle appliance sends by itself never reads as a leak (#4385) =="
 assert_contains "link-local, multicast and broadcast destinations get their own non-alerting noise class (v4)" "$EAU_R" \
     'ip daddr { 224.0.0.0/4, 169.254.0.0/16, 255.255.255.255 } counter comment "noise"'
@@ -10,14 +59,14 @@ assert_contains "the noise classes ship with the table whether or not it has lan
 assert_contains "a class rule never counts a noise destination, so one packet is never subtracted from outside twice" "$EAU_CLS" \
     'ip daddr != { 224.0.0.0/4, 169.254.0.0/16, 255.255.255.255 } tcp dport { 443, 80 }'
 assert_contains "and the IPv6 class rule excludes IPv6 noise destinations the same way" "$EAU_REPO" \
-    'ip6 daddr != { fe80::/10, ff00::/8 } udp dport { 123 }'
+    'ip6 daddr != { fe80::/10, ff00::/8 } udp dport { 123, 53 }'
 printf 'appliance\tntp\tallow\tallow\thost\tnone\tnone\tallowlisted udp 123\n' >>"$EAU/map-nolan.tsv"
 EAU_UDP=$(run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-nolan.tsv" "" "")
 assert_contains "an audit cell naming udp renders a udp dport class, so NTP time sync is countable" "$EAU_UDP" \
     'udp dport { 123 } counter comment "allowlisted"'
 assert_not_contains "a udp cell never rides the tcp class" "$EAU_UDP" 'tcp dport { 123 }'
 assert_contains "the committed map labels the appliance's NTP flow, so time sync never reads as a leak" "$EAU_REPO" \
-    'udp dport { 123 } counter comment "allowlisted"'
+    'udp dport { 123, 53 } counter comment "allowlisted"'
 assert_contains "the committed map renders the non-alerting noise classes an idle appliance sends by itself" "$EAU_REPO" \
     'ip daddr { 224.0.0.0/4, 169.254.0.0/16, 255.255.255.255 } counter comment "noise"'
 assert_contains "including the IPv6 link-local and multicast class" "$EAU_REPO" \
@@ -96,7 +145,7 @@ printf 'appliance\tdonation\tallow\tallow\thost\tnone\tnone\tchoice:donation tcp
 assert_contains "the donation clearnet choice renders its own choice class on the port XvB shares" \
     "$(run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-nolan.tsv" "" "donation")" 'tcp dport { 4247 } counter comment "choice"'
 assert_eq "donation and XvB both chosen render one choice rule, so no packet is counted in two classes" \
-    "$(run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-nolan.tsv" "" "xvb donation" | grep -c 'comment "choice"')" "1"
+    "$(run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-nolan.tsv" "" "xvb donation" | grep -c '^    oifname .*comment "choice"')" "1"
 assert_contains "the committed map labels the chosen donation path, so a donation the operator opted into never reads as a leak" \
     "$(run_sourced "$ROOT" render_host_egress_audit_nft appliance data/egress-map.tsv "" "donation")" 'tcp dport { 4247 } counter comment "choice"'
 printf 'XVB_ENABLED=true\nXVB_TOR_ENABLED=false\nDONATION_ENABLED=true\nDONATION_TOR_ENABLED=false\n' >"$EAU/.env"
@@ -118,7 +167,7 @@ assert_not_contains "a choice cell with an empty key renders nothing, so a craft
 )" "4247"
 assert_eq "a port both allowlisted and chosen renders in one class only, so outside is never double-subtracted" "$(
     printf 'role\tdestination\ttoday\ttarget\troute\tenforcer\ttest\taudit\nappliance\ttls\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 443\nappliance\txvb\tallow\tallow\thost\tnone\tnone\tchoice:xvb tcp 443,9001\n' >"$EAU/map-both.tsv"
-    run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-both.tsv" "" "xvb" | grep -c 'dport { 443 }'
+    run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-both.tsv" "" "xvb" | grep -c '^    oifname .*dport { 443 }'
 )" "1"
 out=$(EAU_NFT_CAPTURE=1 eau_run apply_host_egress_audit 2>&1)
 assert_contains "with no repo map the default render asks for the baked map, the same fallback the boot unit uses" \
@@ -200,3 +249,5 @@ assert_eq "with no CONTROL_DIR the status file lands under PWD, writable on a bo
     "$([ -f "$EW_NOENV/data/control/results/egress-status.json" ] && echo written)" "written"
 assert_contains "and the same file the check just wrote reads back with the verdict" \
     "$(jq -r '.host_audit.watchdog' "$EW_NOENV/data/control/results/egress-status.json")" "clean"
+vfixture "a unit that logged shell errors at boot" active "$EAU_OK_TABLE" 10 42 0 3 5 210 3
+vfixture "an uncounted unit journal" active "$EAU_OK_TABLE" 10 42 0 3 5 210

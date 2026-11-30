@@ -12,13 +12,25 @@ host_egress_audit_role() {
     printf '%s\n' appliance
 }
 
+host_egress_audit_env() {
+    local line
+    if declare -F env_get >/dev/null 2>&1; then
+        env_get "$1" 2>/dev/null
+        return 0
+    fi
+    line=$(grep -E "^$1=" "${ENV_FILE:-/data/pithead/.env}" 2>/dev/null | head -n 1) || true
+    line=${line#*=}
+    line=${line#[\"\']}
+    printf '%s\n' "${line%[\"\']}"
+}
+
 host_egress_audit_choices() {
-    local c=""
-    [ "$(env_get MONERO_CLEARNET_SYNC 2>/dev/null)" = true ] && c="monero"
-    [ "$(env_get TARI_CLEARNET_SYNC 2>/dev/null)" = true ] && c="$c tari"
-    tor_egress_choice_active p2pool && c="$c p2pool"
-    tor_egress_choice_active xvb && c="$c xvb"
-    tor_egress_choice_active donation && c="$c donation"
+    local c="" on=true off=false
+    [ "$(host_egress_audit_env MONERO_CLEARNET_SYNC)" = "$on" ] && c="monero"
+    [ "$(host_egress_audit_env TARI_CLEARNET_SYNC)" = "$on" ] && c="$c tari"
+    [ "$(host_egress_audit_env P2POOL_CLEARNET)" = "$on" ] && c="$c p2pool"
+    [ "$(host_egress_audit_env XVB_ENABLED)" = "$on" ] && [ "$(host_egress_audit_env XVB_TOR_ENABLED)" = "$off" ] && c="$c xvb"
+    [ "$(host_egress_audit_env DONATION_ENABLED)" = "$on" ] && [ "$(host_egress_audit_env DONATION_TOR_ENABLED)" = "$off" ] && c="$c donation"
     printf '%s\n' "$c"
 }
 
@@ -77,7 +89,7 @@ render_host_egress_audit_nft() {
                     p = protos[q]
                     if (ports[l, p] == "") continue
                     print "    " gate " ip daddr != { " n4 " } " p " dport { " ports[l, p] " } counter comment \"" l "\""
-                    if (lan && set != "") print "    " v6 " ip6 daddr != { " n6 " } " p " dport { " ports[l, p] " } counter comment \"" l "\""
+                    print "    " v6 " ip6 daddr != { " n6 " } " p " dport { " ports[l, p] " } counter comment \"" l "\""
                 }
             }
             print "    " gate " counter comment \"would_drop\""
