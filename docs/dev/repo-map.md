@@ -404,7 +404,7 @@ to prove saturated-history recovery and the disabled control with production tim
 opt-in KVM `tor-heal-exhausted` phase streams `tor-heal-exhausted-guest.sh` into its own guest
 to prove a spent NEWNYM budget still reaches the state reset on an unsaturated history.
 The opt-in KVM `tor-guard` phase streams `tor-guard-guest.sh` into a guest to prove the guard rotation
-against refused circuit creates on an open channel (#4342), on a guest-only private Tor network.
+against refused circuit creates on an open channel (#4342), on a guest-only private Tor network; `selftest-tor-guard-audit.sh` covers its audit functions.
 The opt-in KVM `p2pool-heal` phase streams `pool-heal-guest.sh` into a guest to prove the dashboard's
 zero-peer P2Pool restart through the appliance control path; `run-pool-peer-loss.sh` is the `fault-injection` leg that
 cuts a live P2Pool's peers.

@@ -240,7 +240,7 @@ dropguards_audit() {
 }
 other_actions_audit() {
     find "$control/results" -maxdepth 1 -name '*.json' -type f -exec \
-        jq -ce --argjson started "$1" 'select(.status == "applied" and .action != "tor-dropguards" and .action != "tor-history" and .ts >= $started)' {} \; 2>/dev/null | grep -c . || true
+        jq -ce --argjson started "$1" 'select(.status == "applied" and (.action | IN("tor-newnym", "tor-recover", "tor-heal-exhausted")) and .ts >= $started)' {} \; 2>/dev/null | grep -c . || true
 }
 bring_up_leg() {
     stage=$1-teardown

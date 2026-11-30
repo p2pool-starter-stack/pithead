@@ -86,7 +86,7 @@ nickname) no longer holds the refusing guard, and recovery came at least five mi
 or, when that leg never recovered, more than five minutes before the defence period could have expired; otherwise
 it records not cured. Rotation picks among five guards at random,
 so a rotation that lands on the refusing guard again waits for the healer's next cooldown. Submit with `--timeout-minutes 240`.
-`tests/os/selftest-run-modules.sh` pins the phase's wiring; the guest script is proved only by the KVM job.
+`tests/os/selftest-run-modules.sh` pins the phase's wiring; `selftest-tor-guard-audit.sh` covers the guest script's audit functions; the rest of the guest script is proved only by the KVM job.
 
 The provision LAN-guard leg writes the three-switch `./pithead apply -y` output to `lan-guard-apply.log` in the guest's `/data/pithead` and, when the apply fails, prints its last 60 lines (redacted) with the exit code (#4281). `selftest-lan-guard-apply-output.sh` covers that branch without a guest.
 

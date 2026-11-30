@@ -20,4 +20,11 @@ printf '%s\n' '{"status":"applied","action":"tor-newnym","ts":200}' >"$control/r
     echo "a tor-newnym result must count as one other action" >&2
     exit 1
 }
+printf '%s\n' '{"status":"applied","chain":"monero","ts":250}' >"$control/results/d.json"
+printf '%s\n' '{"status":"failed","action":"tor-newnym","ts":250}' >"$control/results/e.json"
+printf '%s\n' '{"status":"applied","action":"tor-recover","ts":50}' >"$control/results/f.json"
+printf '%s\n' '{"status":"failed","action":"tor-dropguards","ts":250}' >"$control/results/g.json"
+printf '%s\n' '{"status":"applied","action":"tor-dropguards","ts":50}' >"$control/results/h.json"
+[ "$(other_actions_audit 100)" = 1 ] || { echo "actionless, rejected and stale results must not count as heal actions" >&2; exit 1; }
+[ "$(dropguards_audit 100)" = 1 ] || { echo "rejected and stale rotations must not count" >&2; exit 1; }
 echo "tor-guard-audit self-test: PASS"
