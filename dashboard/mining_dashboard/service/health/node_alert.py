@@ -50,7 +50,7 @@ def _heal_lines(heal):
             f"re-alerts hourly until Tor recovers. {DOCTOR_ADVICE}"
         )
     elif age is not None:
-        gap = DISRUPTIVE_SPACING_SEC if attempts >= NEWNYM_ATTEMPTS else COOLDOWN_SEC
+        gap = DISRUPTIVE_SPACING_SEC if attempts > NEWNYM_ATTEMPTS else COOLDOWN_SEC
         if age < gap:
             lines.append(f"Next action after a {_minutes(gap - age)} min cooldown.")
     return lines

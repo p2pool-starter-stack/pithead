@@ -68,6 +68,17 @@ async def test_missing_built_list_is_no_evidence_of_completion():
     assert not healer.circuits_completing
 
 
+async def test_unavailable_circuit_status_leaves_no_completion_baseline():
+    healer = _healer([0.0])
+    await _read(
+        healer,
+        {"circuit_established": None, "pending_circuits": None, "built_circuits": None},
+    )
+    assert not healer.circuits_completing
+    await _read(healer, {"built_circuits": [5, 6]})
+    assert not healer.circuits_completing
+
+
 async def test_lock_refused_history_is_a_distinct_logged_result(caplog):
     healer = _healer([0.0])
     healer.circuits_wedged = True
