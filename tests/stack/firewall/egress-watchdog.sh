@@ -43,7 +43,7 @@ eau_cli_choices() {
     echo $out
 }
 for eau_case in MONERO_CLEARNET_SYNC=true TARI_CLEARNET_SYNC=true P2POOL_CLEARNET=true "XVB_ENABLED=true XVB_TOR_ENABLED=false" "DONATION_ENABLED=true DONATION_TOR_ENABLED=false" XVB_ENABLED=true "DONATION_ENABLED=true XVB_TOR_ENABLED=false" 'P2POOL_CLEARNET="true"' "P2POOL_CLEARNET='true'" 'P2POOL_CLEARNET="true'; do
-    printf '%s\n' "$eau_case" >"$EAU/.env"
+    printf '%s\n' $eau_case >"$EAU/.env"
     assert_eq "the slice's own choice reader agrees with the CLI's for: $eau_case" \
         "$(ENV_FILE="$EAU/.env" bash -c ". '$ROOT/lib/pithead/02f-host-egress-audit.sh'; host_egress_audit_choices" | xargs)" \
         "$(run_sourced "$EAU" eau_cli_choices)"
@@ -55,6 +55,9 @@ assert_contains "link-local, multicast and broadcast destinations get their own 
     'ip daddr { 224.0.0.0/4, 169.254.0.0/16, 255.255.255.255 } counter comment "noise"'
 assert_contains "and IPv6 link-local and multicast destinations their own (v6)" "$EAU_R" \
     'meta nfproto ipv6 oifname != "lo" ct state != { established, related } ip6 daddr { fe80::/10, ff00::/8 } counter comment "noise"'
+assert_contains "IPv6 neighbour discovery and MLD to a non-link-local peer is noise by ICMPv6 type, outside the two destination ranges so a packet is subtracted once" "$EAU_R" \
+    'ip6 daddr != { fe80::/10, ff00::/8 } icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } counter comment "noise"'
+assert_contains "the ICMPv6 noise class ships with the table whether or not it has lan rows" "$EAU_NOLAN" 'icmpv6 type { nd-router-solicit'
 assert_contains "the noise classes ship with the table whether or not it has lan rows" "$EAU_NOLAN" 'counter comment "noise"'
 assert_contains "a class rule never counts a noise destination, so one packet is never subtracted from outside twice" "$EAU_CLS" \
     'ip daddr != { 224.0.0.0/4, 169.254.0.0/16, 255.255.255.255 } tcp dport { 443, 80 }'

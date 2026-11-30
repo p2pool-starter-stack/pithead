@@ -83,6 +83,7 @@ render_host_egress_audit_nft() {
             n6 = "fe80::/10, ff00::/8"
             print "    " gate " ip daddr { " n4 " } counter comment \"noise\""
             print "    " v6 " ip6 daddr { " n6 " } counter comment \"noise\""
+            print "    " v6 " ip6 daddr != { " n6 " } icmpv6 type { nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, mld-listener-query, mld-listener-report, mld-listener-done, mld2-listener-report } counter comment \"noise\""
             split("allowlisted choice", labels, " ")
             split("tcp udp", protos, " ")
             for (i = 1; i <= 2; i++) {
