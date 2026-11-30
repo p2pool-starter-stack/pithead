@@ -181,7 +181,7 @@ RSTUB
     chmod +x "$read_work/bin/docker"
     export READ_LATE="$read_work/late" RS_START=2026-01-01T00:00:00Z RS_IMG_monerod=sha-m RS_IMG_tari=sha-t RS_IMG_tor=sha-o
 
-    rs_checkout() { # <dir> <rendered yes|no> <tari-config-body>
+    rs_checkout() {
         mkdir -p "$1/build/tari" "$1/build/monero" "$1/build/tor" "$1/dashboard"
         : >"$1/dashboard/Dockerfile"
         printf 'template\n' >"$1/build/monero/bitmonero.conf.template"
@@ -198,7 +198,7 @@ RSTUB
             volumes: [{type: "bind", source: ($d + "/build/tor"), target: "/etc/tor"}]}},
           networks: {mining_net: {name: "mining_net", ipam: {}}}}' >"$1/compose.json"
     }
-    rs_deploy() { # <late-marker-or-empty> <baseline-body> <branch-body>
+    rs_deploy() {
         rm -rf "$read_work/base" "$read_work/e2e"
         rm -f "$read_work/late" "$read_work/cmds"
         rs_checkout "$read_work/base" yes "$2"
