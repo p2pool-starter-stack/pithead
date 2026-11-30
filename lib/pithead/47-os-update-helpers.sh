@@ -115,20 +115,8 @@ os_rauc_clock_reason() {
     printf '%s' "RAUC found the bundle's signing certificate $verdict at this machine's clock ($(os_epoch_text "$(os_clock_epoch)")). If that date is wrong, fix the clock and retry. If it is right, the release certificate chain on this machine no longer covers the bundle: see 'Signing key lifetime and rotation' in docs/dev/release-server.md. Nothing was changed."
 }
 
-# The local-bundle refusals shared by os-verify and os-install (install re-runs them so a result
-# can never go stale between the two clicks). Echoes the refusal reason; empty = pass. Returns 0
-# for a real verdict — the caller deletes a refused bundle, only bundles that verify may sit
-# staged — and 3 when the refusal is not a verdict on the bundle, where the caller KEEPS it:
-# deleting a multi-GB Tor download is a verdict too. That is rauc failing to run, which has not
-# earned one, and a /data volume short of the room a Tari migration needs, where freeing space is
-# the fix and the same bundle installs after it.
 os_verify_bundle_reason() { # <bundle> <target-tag>
     local bundle="$1" tag="$2" rc=0
-    # Signature first: `rauc info` verifies the bundle signature against the system keyring
-    # before it prints anything, so an unsigned or mis-signed file fails here, before any
-    # metadata is trusted. A nonzero exit is only a signature verdict when rauc actually ran
-    # and judged the file — an exec failure or a crash (rc 126/127, or death by signal) gets
-    # one retry and then its own honest reason instead of masquerading as a bad signature.
     local clock_reason info_err
     clock_reason=$(os_clock_floor_reason)
     if [ -n "$clock_reason" ]; then
