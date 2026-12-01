@@ -186,6 +186,7 @@ bundle_support_collect() {
         echo
         bundle_support_t free -h 2>/dev/null
     } 2>&1 | bundle_redact_log >"$tmp/bundle/host.txt"
+    tor_diagnostics_snapshot >"$tmp/bundle/tor-diagnostics.json" 2>/dev/null || true
 
     if is_appliance; then
         _BS_CAP=$file_cap _BS_SINCE=$eff_since _BS_UNTIL=$until _BS_SINCE_EPOCH=$since_epoch _BS_UNTIL_EPOCH=$until_epoch

@@ -66,7 +66,7 @@ db_run() {
     (
         cd "$DB/work" || exit
         rm -f support-bundle-*.zip
-        export PATH="$DB/bin:$PATH" PITHEAD_APPLIANCE=0 DB_ADDR DB_ONION DB_DOCKER_LOG="$DB/docker.log"
+        export PATH="$DB/bin:$PATH" PITHEAD_APPLIANCE="${DB_APPLIANCE:-0}" DB_ADDR DB_ONION DB_DOCKER_LOG="$DB/docker.log"
         # shellcheck disable=SC1090
         source "$STACK"
         set +e
@@ -129,6 +129,15 @@ assert_eq "a container file has an ok state and a window in the manifest" \
 assert_eq "doctor, the masked config, the redacted env and the container list stay in the bundle" \
     "$(for f in doctor.json doctor.txt config.masked.json env.redacted compose-ps.txt; do [ -s "$DB/x1/bundle/$f" ] && printf y; done)" "yyyyy"
 assert_contains "the env keeps its structure" "$(cat "$DB/x1/bundle/env.redacted")" "STRATUM_PORT=3333"
+assert_eq "the DIY bundle carries the Tor snapshot, unreachable without a Tor container (#4262)" \
+    "$(jq -r .control "$DB/x1/bundle/tor-diagnostics.json" 2>&1)" "unreachable"
+
+echo "== support-bundle (appliance): the zip carries the Tor snapshot too (#4262) =="
+out="$(DB_APPLIANCE=1 db_run --since "$(db_iso -7200)" --until "$(db_iso -600)")"
+assert_contains "the appliance bundle succeeds" "$out" "RC:0"
+db_unzip "$(db_zips)" "$DB/x5"
+assert_eq "the appliance bundle carries the Tor snapshot, unreachable without a Tor container" \
+    "$(jq -r .control "$DB/x5/bundle/tor-diagnostics.json" 2>&1)" "unreachable"
 
 echo "== support-bundle (DIY): no seeded secret reaches the zip =="
 for secret in dockpassvalue egresspassvalue envseedsecret "$DB_ADDR" "$DB_ONION"; do

@@ -119,7 +119,6 @@ bundle_support_diy_collect() {
     bundle_redact_log <"$tmp/doctor.raw.txt" >"$tmp/bundle/doctor.txt"
     rm -f "$tmp/doctor.raw.json" "$tmp/doctor.raw.txt"
     [ "$rc" -gt 0 ] && log "doctor reported failures — included in the bundle." >&2
-    tor_diagnostics_snapshot >"$tmp/bundle/tor-diagnostics.json" 2>/dev/null || true
     if [ -f "$CONFIG_FILE" ]; then
         [ -f "$tmp/scratch/masked/config.json" ] || render_masked_config "$tmp/scratch" >/dev/null 2>&1 || true
         [ -f "$tmp/scratch/masked/config.json" ] &&
