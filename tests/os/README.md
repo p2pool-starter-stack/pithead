@@ -67,6 +67,21 @@ the `tor-heal` ladder alone consumes about three and a half hours of the 240-min
 window, and both legs must run to their own bounded end. `selftest-tor-heal-exhausted.sh`
 exercises its wrapper without a guest.
 
+The opt-in `tor-heal-dropcells` phase provisions its own local-node guest and drops the Tor
+container's established-connection data packets with an `nft` forward rule (packets longer than
+400 bytes, so relay cells, circuit-create cells included, are lost while keep-alive acknowledgements
+still pass and the guard channel stays open) for 155 minutes (#4280). Every 20-second sample records
+Tor's own established outbound connections — sockets whose peer is not the stack bridge and whose
+local port is neither SOCKS nor the control port — and requires at least three consecutive sample
+pairs that hold a connection while the rule's drop counter climbs, so the channel is shown open
+while circuit-create cells are lost, not just once. It requires a NEWNYM round, and it counts every
+attempted disruptive rung — each observed Tor restart, plus each state-reset request row not
+explained by a nearby restart regardless of the host's verdict — requiring at least two of them with
+every pair 60 minutes or more apart, within five minutes, then Tor healthy within 30 minutes of
+lifting the rule. The rule and Tor state are
+restored on exit. Submit it with `--timeout-minutes 240`. `selftest-tor-heal-dropcells.sh`
+exercises its wrapper without a guest.
+
 The provision LAN-guard leg writes the three-switch `./pithead apply -y` output to `lan-guard-apply.log` in the guest's `/data/pithead` and, when the apply fails, prints its last 60 lines (redacted) with the exit code (#4281). `selftest-lan-guard-apply-output.sh` covers that branch without a guest.
 
 Submitting `tor-heal` to bench-ci needs `--timeout-minutes 240`: the ladder runs about three
