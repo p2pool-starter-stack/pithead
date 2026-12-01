@@ -354,21 +354,14 @@ jq_assert "xmrig-proxy healthcheck still runs the real script when present (#109
     '(.services["xmrig-proxy"].healthcheck.test | tostring) | contains("exec /usr/local/bin/xmrig-proxy-healthcheck.sh")'
 jq_assert "dashboard healthcheck probes /api/state via script (#904)" \
     '.services.dashboard.healthcheck.test == ["CMD", "/app/healthcheck.sh"]'
-jq_assert "caddy healthcheck probes the admin endpoint with wget (#904)" \
-    '(.services.caddy.healthcheck.test | tostring) | contains("wget") and contains("2019/config/")'
+jq_assert "caddy healthcheck probes the loopback health site, not the admin endpoint" \
+    '.services.caddy.healthcheck.test == ["CMD", "wget", "-q", "--spider", "-T", "5", "http://127.0.0.1:2019/"]'
+jq_assert "caddy runs the image's own command on the rendered Caddyfile, with no admin address set" \
+    '.services.caddy | .command == null and .entrypoint == null and ((.environment // {}) | has("CADDY_ADMIN") | not)'
 jq_assert "both socket proxies healthcheck /_ping through HAProxy (#904)" \
     '[.services["docker-proxy"], .services["docker-control"]] | all((.healthcheck.test | tostring) | contains("wget") and contains("2375/_ping"))'
-# The standing #90 bar, applied to the new probes: no secret rides in a rendered healthcheck
-# command. The env file above sets PROXY_AUTH_TOKEN=token, so any interpolation of the API token
-# into a probe would surface as the literal "token" here.
 jq_assert "no healthcheck command carries the proxy auth token (#90/#904)" \
     '[.services[] | (.healthcheck.test | tostring)] | all(contains("token") | not)'
-# Profile-map drift guard (#822, same pattern as the depends_on count guard above): compose never
-# removes a profile-deactivated service's container (#795), so remove_deactivated_profile_containers
-# in the pithead script is the only thing that does — and it hardcodes the service↔profile map.
-# Enumerate every profile-gated service from the compose file itself (--profile '*' activates them
-# all, whatever their names) and diff against the map parsed out of the script's function body: a
-# new profile-gated service, a renamed profile, or a stale map entry fails here until both agree.
 COMPOSE_PROFILE_MAP="$(docker compose --env-file "$ENV_FILE" --profile '*' -f "$ROOT/docker-compose.yml" config --format json 2>/dev/null |
     jq -r '.services | to_entries[] | select(.value.profiles) | .value.profiles[] as $p | "\(.key)=\($p)"' | sort)"
 SCRIPT_PROFILE_MAP="$(sed -n '/^remove_deactivated_profile_containers()/,/^}/p' "$ROOT/pithead" |

@@ -54,9 +54,19 @@ except urllib.error.HTTPError:
     done
     error "dashboard did not come back after restart"
 }
+restart_caddy() {
+    docker restart "$name-caddy" >/dev/null
+    for _ in $(seq 60); do
+        docker exec "$name-caddy" wget -q --spider -T 2 http://127.0.0.1:2019/ 2>/dev/null && {
+            restart_dashboard
+            return 0
+        }
+        sleep 1
+    done
+    error "caddy did not come back after restart"
+}
 run_driver "container:$name-caddy" local 127.0.0.1
 run_driver "$name" external "$name-caddy"
-# A real fronting proxy turns an external socket into a loopback connection to Caddy.
 docker run -d --name "$name-front" --network "container:$name-caddy" \
     -v "$ROOT/tests/integration/mini-stack/boot-health-front-proxy.py:/fixture.py:ro" \
     --entrypoint python pithead-dashboard:itest /fixture.py >/dev/null
@@ -83,11 +93,11 @@ old_cookie=$(printf '%s\n' "$login_out" | sed -n 's/^COOKIE=//p')
 [ -n "$old_cookie" ]
 DASHBOARD_AUTH_HASH_B64=$(printf '%s\n' rotated-password | docker run --rm -i "$image" caddy hash-password | openssl base64 -A)
 generate_caddyfile "$scratch/Caddyfile"
-docker exec "$name-caddy" caddy reload --config /etc/caddy/Caddyfile >/dev/null
+restart_caddy
 docker run --rm -i --network "container:$name-caddy" -e OLD_COOKIE="$old_cookie" -e DASHBOARD_AUTH_HASH_B64 --entrypoint python \
     pithead-dashboard:itest - rotated 127.0.0.1 <"$ROOT/tests/integration/mini-stack/boot-health-proxy.py"
 DASHBOARD_AUTH_HASH_B64=""
 generate_caddyfile "$scratch/Caddyfile"
-docker exec "$name-caddy" caddy reload --config /etc/caddy/Caddyfile >/dev/null
+restart_caddy
 run_driver "container:$name-caddy" unlocked 127.0.0.1
 echo '  ✓ rendered Caddy boot marker survives auth and cannot suppress network login failures'
