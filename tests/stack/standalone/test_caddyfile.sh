@@ -140,16 +140,21 @@ done
     echo "FAIL: the compose healthcheck URL did not answer 204 from the shipped Caddy" >&2
     exit 1
 }
-for request in /config/ /load /id/ /reverse_proxy/upstreams; do
+for request in /load /id/ /config/apps /reverse_proxy/upstreams; do
     [ "$(live_probe --post-data '{}' "http://127.0.0.1:2019$request")" = 404 ] &&
         [ "$(live_probe --header 'Host: localhost:2019' "http://127.0.0.1:2019$request")" = 404 ] || {
         echo "FAIL: the shipped Caddy answered an admin path on its admin port" >&2
         exit 1
     }
 done
+[ "$(live_probe http://127.0.0.1:2019/config/)" = 204 ] &&
+    [ -z "$(docker exec "pithead-caddy-admin-$$" wget -q -O - -T 2 http://127.0.0.1:2019/config/ 2>/dev/null)" ] || {
+    echo "FAIL: the previous release's health probe path did not answer an empty 204" >&2
+    exit 1
+}
 docker exec "pithead-caddy-admin-$$" cat /proc/net/tcp /proc/net/tcp6 2>/dev/null |
     awk '$4 == "0A" { print $2 }' | grep -v -q -e '^0100007F:07E3$' -e ':01BB$' -e ':0050$' && {
     echo "FAIL: the shipped Caddy listens on a port it was not given" >&2
     exit 1
 }
-echo "  ✓ the compose healthcheck answers 204; admin paths answer 404 and nothing else listens"
+echo "  ✓ both release health probes answer an empty 204; admin paths answer 404 and nothing else listens"
