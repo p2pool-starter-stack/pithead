@@ -99,13 +99,25 @@ tor_egress_boot_unit_applies() {
     [ "$(container_engine)" = docker ]
 }
 
-# Write and enable the unit, or leave it when it already matches and is enabled, which keeps a
-# routine apply from reloading systemd. Enable, not --now: the live rules are apply's job, and
-# starting the unit here would insert them a second time.
-provision_tor_egress_boot_unit() { # <subnet> <tor_ip> [sync-ip ...]
+SYSTEM_BIN_DIRS=(/usr/sbin /usr/bin /sbin /bin)
+system_binary() {
+    local d
+    for d in "${SYSTEM_BIN_DIRS[@]}"; do
+        if [ -f "$d/$1" ] && [ -x "$d/$1" ]; then
+            printf '%s' "$d/$1"
+            return 0
+        fi
+    done
+    return 1
+}
+
+provision_tor_egress_boot_unit() {
     tor_egress_boot_unit_applies || return 0
     local ipt unit_dir want
-    ipt=$(command -v iptables) || return 0
+    if ! ipt=$(system_binary iptables); then
+        warn "egress-boot:no-system-iptables — there is no iptables in ${SYSTEM_BIN_DIRS[*]}, so $TOR_EGRESS_BOOT_UNIT is not installed: after a host reboot the containers come back WITHOUT the Tor-only rules until './pithead up' runs."
+        return 0
+    fi
     unit_dir=$(control_unit_dir)
     want=$(render_tor_egress_boot_unit "$ipt" "$@")
     if [ "$(cat "$unit_dir/$TOR_EGRESS_BOOT_UNIT" 2>/dev/null)" = "$want" ] &&

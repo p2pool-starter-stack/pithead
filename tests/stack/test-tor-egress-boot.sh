@@ -26,7 +26,13 @@ chmod +x "$EB"/bin/*
 printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"
 eb_run() {
     PITHEAD_ENGINE="${EB_ENGINE:-docker}" PITHEAD_APPLIANCE="${EB_APPLIANCE:-0}" PITHEAD_UNIT_DIR="$EB/units" \
-        PATH="$EB/bin:$PATH" run_sourced "$EB" "$@"
+        PATH="$EB/bin:$PATH" run_sourced "$EB" eb_system_bin "${EB_SYSTEM_BIN:-$EB/bin}" "$@"
+}
+eb_system_bin() {
+    # shellcheck disable=SC2034
+    SYSTEM_BIN_DIRS=("$1")
+    shift
+    "$@"
 }
 EB_UNIT="$EB/units/pithead-egress.service"
 
@@ -204,3 +210,26 @@ assert_eq "an enabled unit without the lock wait is rewritten by the next apply"
     "$(run_sourced "$SANDBOX" render_tor_egress_boot_unit "$EB/bin/iptables" 172.28.0.0/24 172.28.0.25)"
 assert_contains "and systemd is reloaded for it" "$(cat "$EB/systemctl.log")" "daemon-reload"
 assert_contains "and it is re-linked from its [Install] section, so an older WantedBy link goes" "$(cat "$EB/systemctl.log")" "reenable pithead-egress.service"
+
+echo "== unit: the boot unit names iptables from the system folders, never from PATH =="
+mkdir -p "$EB/sys/sbin" "$EB/sys/bin" "$EB/sys/dir/iptables"
+cp "$EB/bin/iptables" "$EB/sys/bin/iptables"
+assert_eq "the system folders are /usr/sbin, /usr/bin, /sbin and /bin, and the environment cannot change them" \
+    "$(SYSTEM_BIN_DIRS=/tmp run_sourced "$SANDBOX" eval 'printf "%s " "${SYSTEM_BIN_DIRS[@]}"')" "/usr/sbin /usr/bin /sbin /bin "
+assert_eq "the first system folder holding an executable iptables wins; a folder of that name does not count" \
+    "$(run_sourced "$SANDBOX" eval "SYSTEM_BIN_DIRS=('$EB/sys/sbin' '$EB/sys/dir' '$EB/sys/bin'); system_binary iptables")" "$EB/sys/bin/iptables"
+run_sourced "$SANDBOX" eval "SYSTEM_BIN_DIRS=('$EB/sys/sbin' '$EB/sys/dir'); system_binary iptables" >/dev/null
+assert_rc "no system folder holding it is a failure" "$?" "1"
+chmod -x "$EB/sys/bin/iptables"
+run_sourced "$SANDBOX" eval "SYSTEM_BIN_DIRS=('$EB/sys/bin'); system_binary iptables" >/dev/null
+assert_rc "a file that cannot be executed does not count" "$?" "1"
+chmod +x "$EB/sys/bin/iptables"
+rm -f "$EB_UNIT"
+EB_SYSTEM_BIN="$EB/sys/bin" eb_run apply_tor_egress_firewall >/dev/null 2>&1
+assert_contains "apply writes the system iptables into the unit while PATH finds another one first" "$(cat "$EB_UNIT" 2>/dev/null)" \
+    "ExecStart=-$EB/sys/bin/iptables -N DOCKER-USER"
+assert_not_contains "...and never the copy PATH finds" "$(cat "$EB_UNIT" 2>/dev/null)" "$EB/bin/iptables"
+rm -f "$EB_UNIT"
+eb_out=$(EB_SYSTEM_BIN="$EB/sys/sbin" eb_run apply_tor_egress_firewall 2>&1)
+assert_eq "with iptables only on PATH, no boot unit is written" "$(test -e "$EB_UNIT" && echo present)" ""
+assert_contains "...and apply says so" "$eb_out" "egress-boot:no-system-iptables"
