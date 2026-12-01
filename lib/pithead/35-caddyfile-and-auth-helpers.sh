@@ -323,7 +323,7 @@ $proxy_user_hdr
 }
 EOF
     [ -z "$verify_site" ] || printf '\n%s' "$verify_site" >>"$target"
-    printf '\nhttp://:2019 {\n    bind 127.0.0.1\n    respond / 204\n    respond 404\n}\n' >>"$target"
+    printf '\nhttp://:2019 {\n    bind 127.0.0.1\n    respond / 204\n    respond /config/ 204\n    respond 404\n}\n' >>"$target"
 
     if [ "${DASHBOARD_ONION_ENABLED:-false}" == "true" ]; then
         if [ -z "$auth" ]; then

@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
 caddy_admin_hb64="$(printf '%s' '$2y$14$UNITTESTbcrypthashvalue000000000000000000000000000000' | openssl base64 -A)"
-caddy_admin_health=$'http://:2019 {\n    bind 127.0.0.1\n    respond / 204\n    respond 404\n}'
+caddy_admin_health=$'http://:2019 {\n    bind 127.0.0.1\n    respond / 204\n    respond /config/ 204\n    respond 404\n}'
 caddy_admin_old="$ROOT/tests/stack/fixtures/caddy/v2.0.4-https-login.Caddyfile"
 caddy_admin_render() {
     (
@@ -35,9 +35,10 @@ assert_eq "every render has exactly one admin line" \
     "$(printf '%s\n' "$caddy_http" "$caddy_https" "$caddy_custom" | grep -c '^    admin off$')" "3"
 assert_contains "HTTPS on 443 still answers :80 itself" "$caddy_https" $'\nhttp:// {\n'
 assert_not_contains "HTTPS on a custom port leaves :80 alone" "$caddy_custom" $'\nhttp:// {\n'
-assert_contains "plain HTTP: the loopback health site answers / and nothing else" "$caddy_http" "$caddy_admin_health"
-assert_contains "HTTPS on 443: the loopback health site answers / and nothing else" "$caddy_https" "$caddy_admin_health"
-assert_contains "HTTPS on a custom port: the loopback health site answers / and nothing else" "$caddy_custom" "$caddy_admin_health"
+assert_contains "plain HTTP: the loopback health site answers / and /config/ and nothing else" "$caddy_http" "$caddy_admin_health"
+assert_contains "HTTPS on 443: the loopback health site answers / and /config/ and nothing else" "$caddy_https" "$caddy_admin_health"
+assert_contains "HTTPS on a custom port: the loopback health site answers / and /config/ and nothing else" "$caddy_custom" "$caddy_admin_health"
+assert_contains "the health site answers the 2.0.4 compose probe path with 204" "$caddy_https" $'    respond /config/ 204\n    respond 404'
 
 echo "== static: nothing in the stack talks to Caddy's admin endpoint =="
 caddy_admin_users="$(cd "$ROOT" && grep -rnE 'caddy (reload|stop)([^a-z]|$)|localhost:2019|127\.0\.0\.1:2019/[A-Za-z]|CADDY_ADMIN' \
