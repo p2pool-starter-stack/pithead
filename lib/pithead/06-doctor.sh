@@ -346,6 +346,8 @@ doctor() {
     check_data_wipe_note
     check_reset_requested
 
+    check_coreutils
+
     # --- Summary ---
     echo ""
     log "Diagnostics summary: ${DR_OK} OK, ${DR_WARN} warning(s), ${DR_FAIL} failure(s)."
