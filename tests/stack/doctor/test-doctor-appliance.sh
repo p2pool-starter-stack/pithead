@@ -82,9 +82,6 @@ assert_contains "bundle .env redacts token keys" "$(cat "$DJ/sb-extract/bundle/e
 assert_eq "no raw secret value anywhere in the bundle" "$(grep -rc "ORIGINALTOKEN" "$DJ/sb-extract" | grep -vc ":0")" "0"
 
 echo "== unit: check_data_wipe_note — doctor surfaces the wipe note, a support conversation gets the fact (#1121) =="
-# Same shape as the pre-seeding block: PITHEAD_PRESEED_DIR stands in for the ESP. Appliance-only
-# (the note only ever exists on that channel), so PITHEAD_APPLIANCE has to be forced on here —
-# tests run off the appliance.
 mk_tmpdir CDW
 mkdir -p "$CDW/esp"
 export PITHEAD_PRESEED_DIR="$CDW/esp"
