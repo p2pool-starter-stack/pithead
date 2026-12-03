@@ -361,7 +361,9 @@ the rule is live but the guard is not enabled. `pithead` removes both units when
 runs `pithead up`, which installs the rule first.
 
 `pithead-lan.timer` checks the live rule every two minutes while any LAN port is configured or
-still published by a node container. A failed `apply` that leaves an old LAN bind running keeps the
+still published by a running node container; a node that is stopped and publishes nothing — what
+every stopped container answers after a reboot — does not keep the check, and a container whose
+publish cannot be read stays watched unless the engine reports it stopped (#4598). A failed `apply` that leaves an old LAN bind running keeps the
 timer. `apply` guards the ports in the new configuration and any still published by old containers
 before committing a new `.env`; the old port stays guarded until Compose replaces the container. If an
 external firewall reload removes the rule or its jump, the check deletes the node
@@ -371,7 +373,10 @@ restore the rule for all three fixed node ports, but keeps the marker invalid an
 the node stop is verified. An existing connection can survive a restored rule. When Docker can
 stop the nodes, the ports close by the next check; a start outside
 `pithead` then fails the marker gate. Fix the firewall and run `./pithead up` to restore the rule
-and restart the nodes. This check also runs on the appliance after `pithead up`.
+and restart the nodes. On the appliance the same decision is made at boot: the check is installed
+only when a LAN port is configured or published, so a loopback-only appliance never installs and
+then removes it, and its boot only mentions the two-minute check when the check was installed
+(#4598).
 
 Turning a `*_lan_access` switch on changes how a crashed node comes back on the Docker install:
 Docker itself no longer restarts `monerod` or `tari`. Instead the same `pithead-lan.timer` check
