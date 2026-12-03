@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DOCKERFILE="${TOR_DOCKERFILE:-$ROOT/build/tor/Dockerfile}"
 ALPINE_BRANCH_RE='^[0-9]+\.[0-9]+$'
 VERSION_RE='^[0-9]+(\.[0-9]+)+-r[0-9]+$'
+MIN_RE='^[0-9]+(\.[0-9]+)+$'
 
 alpine_branch() {
     local branch
@@ -42,12 +43,28 @@ newer_than() {
     [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]
 }
 
+min_pin() {
+    sed -n 's/^ARG TOR_MIN_VERSION=//p' "$DOCKERFILE" | head -1
+}
+
+below_floor() {
+    local floor
+    floor="$(min_pin)"
+    [ -n "$floor" ] || return 1
+    [[ "$floor" =~ $MIN_RE ]] || return 0
+    [ "$(printf '%s\n%s\n' "${1%-r*}" "$floor" | sort -V | head -1)" != "$floor" ]
+}
+
 apply_pin() {
     local version="$1" tmp
     [[ "$version" =~ $VERSION_RE ]] || {
         echo "refusing malformed version '$version'" >&2
         return 1
     }
+    if below_floor "$version"; then
+        echo "refusing $version: below the floor $(min_pin) in $DOCKERFILE" >&2
+        return 1
+    fi
     tmp="$(mktemp)"
     sed "s/^ARG TOR_VERSION=.*/ARG TOR_VERSION=${version}/" "$DOCKERFILE" >"$tmp"
     cat "$tmp" >"$DOCKERFILE"
@@ -131,6 +148,22 @@ self_test() {
         $'FROM alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6\nARG TOR_VERSION=0.4.9.18-r1\nRUN x "tor=${TOR_VERSION}"'
     check "apply_pin refuses a malformed version" "$(apply_pin '1; rm -rf /' 2>/dev/null && echo applied || echo refused)" refused
     check "refusal leaves the file untouched" "$(current_pin)" "0.4.9.18-r1"
+    printf 'FROM alpine:3.24@sha256:abc\nARG TOR_VERSION=0.4.9.17-r0\nARG TOR_MIN_VERSION=0.4.9.17\nRUN x "tor=${TOR_VERSION}"\n' >"$t/Dockerfile-floor"
+    check "apply_pin refuses a version below the Dockerfile floor (#4263)" \
+        "$(DOCKERFILE="$t/Dockerfile-floor" apply_pin 0.4.9.16-r0 2>/dev/null && echo applied || echo refused)" refused
+    check "a refused floor violation leaves the pin untouched" \
+        "$(DOCKERFILE="$t/Dockerfile-floor" current_pin)" "0.4.9.17-r0"
+    check "apply_pin accepts a revision bump at the floor (#4263)" \
+        "$(DOCKERFILE="$t/Dockerfile-floor" apply_pin 0.4.9.17-r1 2>/dev/null && echo applied || echo refused)" applied
+    check "apply_pin accepts a version above the floor (#4263)" \
+        "$(DOCKERFILE="$t/Dockerfile-floor" apply_pin 0.4.9.18-r1 2>/dev/null && echo applied || echo refused)" applied
+    check "the floor line survives a pin rewrite (#4263)" \
+        "$(DOCKERFILE="$t/Dockerfile-floor" min_pin)" "0.4.9.17"
+    check "a malformed floor refuses every version (#4263)" "$(
+        sed 's/^ARG TOR_MIN_VERSION=.*/ARG TOR_MIN_VERSION=not-a-version/' "$t/Dockerfile-floor" >"$t/Dockerfile-badfloor"
+        DOCKERFILE="$t/Dockerfile-badfloor" apply_pin 0.4.9.18-r1 2>/dev/null && echo applied || echo refused
+    )" refused
+    DOCKERFILE="$t/Dockerfile"
     printf '[{"number":1,"headRefName":"bot/tor-0.4.9.18-r1","author":{"login":"app/github-actions"}},{"number":2,"headRefName":"bot/tor-0.4.9.17-r0","author":{"login":"github-actions[bot]"}},{"number":3,"headRefName":"bot/tor-9.9.9-r0","author":{"login":"github-actions"}},{"number":4,"headRefName":"bot/tor-8.8.8-r0","author":{"login":"app/dependabot"}},{"number":5,"headRefName":"bot/tor-7.7.7-r0","author":{"login":"some-human"}},{"number":6,"headRefName":"feature/tor-idea","author":{"login":"app/github-actions"}},{"number":7,"headRefName":null,"author":{"login":"app/github-actions"}}]' >"$t/prs.json"
     check "superseded keeps only the want head across all three author shapes" \
         "$(superseded bot/tor-0.4.9.18-r1 <"$t/prs.json")" \

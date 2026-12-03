@@ -161,6 +161,11 @@ echo "== unit: image builds pull base security fixes past the digest pin (#3923,
 for alpine_image in build/tor tests/integration/tor-client tests/netwatch; do assert_contains "alpine image build pulls the base's musl past the digest pin with the openssl libs (#3929)" "$(cat "$ROOT/$alpine_image/Dockerfile")" 'apk add --no-cache --upgrade libcrypto3 libssl3 musl musl-utils'; done
 assert_contains "tor image pins the apk tor package to an explicit version (#4125)" "$(cat "$ROOT/build/tor/Dockerfile")" '"tor=${TOR_VERSION}"'
 assert_contains "tor image build fails unless the installed tor reports the pinned version (#4125)" "$(cat "$ROOT/build/tor/Dockerfile")" 'tor --version | grep -F "Tor version ${TOR_VERSION%-r*}."'
+assert_contains "tor image names the upstream version floor its build must not go below (#4263)" "$(cat "$ROOT/build/tor/Dockerfile")" 'ARG TOR_MIN_VERSION=0.4.9.17'
+assert_contains "tor image build refuses a pin below the floor before apk runs (#4263)" "$(cat "$ROOT/build/tor/Dockerfile")" '"${TOR_VERSION%-r*}" "$TOR_MIN_VERSION" | sort -V'
+assert_eq "the pinned tor version satisfies its own floor (#4263)" \
+    "$(printf '%s\n%s\n' "$(sed -n 's/^ARG TOR_VERSION=//p' "$ROOT/build/tor/Dockerfile" | head -1 | sed 's/-r[0-9]*$//')" "$(sed -n 's/^ARG TOR_MIN_VERSION=//p' "$ROOT/build/tor/Dockerfile" | head -1)" | sort -V | head -1)" \
+    "$(sed -n 's/^ARG TOR_MIN_VERSION=//p' "$ROOT/build/tor/Dockerfile" | head -1)"
 assert_contains "netwatch build pulls the base's zlib with the rest (#3929)" "$(cat "$ROOT/tests/netwatch/Dockerfile")" 'musl musl-utils zlib'
 for debian_image in dashboard os/rootfs; do assert_contains "debian image build lists zlib1g to pull its security build (#3923)" "$(cat "$ROOT/$debian_image/Dockerfile")" 'zlib1g'; done
 echo "== unit: patch-coverage overlap self-test (#1000) =="

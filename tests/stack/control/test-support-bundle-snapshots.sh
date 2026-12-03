@@ -49,6 +49,8 @@ while True:
             fh.write(b'250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=100 TAG=done SUMMARY="Done"\r\n250 OK\r\n')
         elif line == "GETINFO entry-guards":
             fh.write(b"250+entry-guards=\r\n$AAAAAAAAAAAAAAAAAAAA~guardone up\r\n.\r\n250 OK\r\n")
+        elif line == "GETINFO version":
+            fh.write(b"250-version=Tor version 0.4.9.17 (git-stub)\r\n250 OK\r\n")
         elif line == "GETINFO circuit-status":
             fh.write(b"250+circuit-status=\r\n123 BUILT $AAAA~guardone,$BBBB~mid PURPOSE=HS_CLIENT_REND REND_QUERY=seededrendquery SOCKS_USERNAME=seededsocksuser\r\n.\r\n250 OK\r\n")
         else:
@@ -240,6 +242,7 @@ assert_not_contains "the monerod login never reached a command line" "$(cat "$SN
 echo "== support bundle snapshots: Tor control state and the guard section, never a key =="
 assert_contains "Tor bootstrap phase" "$(cat "$B/tor/control.txt")" "PROGRESS=100"
 assert_contains "Tor entry guards" "$(cat "$B/tor/control.txt")" "guardone"
+assert_contains "Tor version for the floor review (#4263)" "$(cat "$B/tor/control.txt")" "version=Tor version 0.4.9.17"
 assert_contains "Tor circuit state" "$(cat "$B/tor/control.txt")" "BUILT"
 assert_contains "the state file's guard line is kept" "$(cat "$B/tor/state-guards.txt")" "nickname=guardone"
 assert_not_contains "a seeded key in the Tor state file is excluded" "$(cat "$B/tor/state-guards.txt")" "SEEDEDSTATEKEY"
