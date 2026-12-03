@@ -55,6 +55,23 @@ assert_eq "a stale stopped LAN publish keeps the timer after .env switches off" 
 assert_eq "the check watches the stopped container's old port" "$(lg "$lg_stale lan_guard_watched_ports")" 18142
 lg_prefixed='docker() { case "$1" in ps) [[ " $* " == *"service=tari"* ]] && echo 123456789abc_tari; return 0 ;; port) echo 0.0.0.0:18142 ;; stop) echo "$2" >>"$LG_STOP" ;; esac; };'
 assert_eq "a Compose recreate name keeps the old port watched after switch-off" "$(lg "$lg_prefixed lan_guard_watched_ports")" 18142
+lg_stopped='docker() { case "$1" in ps) [[ " $* " == *"service=tari"* ]] && echo tari; return 0 ;; port) return 1 ;; inspect) echo false ;; esac; };'
+assert_eq "a stopped loopback node publishes nothing and is not watched (#4598)" "$(lg "$lg_stopped lan_guard_watched_ports")" ""
+assert_eq "a stopped node read back with no binding publishes nothing (#4598)" \
+    "$(lg 'docker() { case "$1" in ps) [[ " $* " == *"service=tari"* ]] && echo tari; return 0 ;; port) ;; esac; }; lan_guard_watched_ports')" ""
+assert_eq "a running node with an unreadable bind stays watched (#4598)" \
+    "$(lg 'docker() { case "$1" in ps) [[ " $* " == *"service=tari"* ]] && echo tari; return 0 ;; port) return 1 ;; inspect) echo true ;; esac; }; lan_guard_watched_ports')" 18142
+assert_eq "a stopped node cannot hide a published engine read-back (#4598)" \
+    "$(lg 'docker() { case "$1" in ps) [[ " $* " == *"service=tari"* ]] && echo tari; return 0 ;; port) echo 0.0.0.0:18142 ;; inspect) echo false ;; esac; }; lan_guard_watched_ports')" 18142
+lg_timer_out="$(lg "$lg_stopped provision_lan_guard_check_units")"
+assert_eq "stopped loopback nodes take the already-installed timer down (#4598)" "$(test -e "$LGD/units/pithead-lan.timer" && echo present)" ""
+assert_eq "the boot render never promises a check it did not install (#4598)" "$(printf '%s' "$lg_timer_out" | grep -c "checked every 2 minutes" || true)" "0"
+printf 'TARI_GRPC_BIND=0.0.0.0\n' >"$LGD/.env"
+assert_eq "a configured LAN bind is watched with every node stopped (#4598)" "$(lg "$lg_stopped lan_guard_watched_ports")" 18142
+lg_timer_out="$(lg "$lg_stopped provision_lan_guard_check_units")"
+assert_eq "a configured LAN bind installs the timer while stopped (#4598)" "$(test -e "$LGD/units/pithead-lan.timer" && echo present)" present
+assert_contains "the install names the two-minute check (#4598)" "$lg_timer_out" "checked every 2 minutes"
+printf 'TARI_GRPC_BIND=127.0.0.1\n' >"$LGD/.env"
 printf 'MONERO_RPC_BIND=0.0.0.0\nTARI_GRPC_BIND=127.0.0.1\n' >"$LGD/.env.new"
 assert_eq "transition protects the new bind and the old container publish" "$(lg "$lg_stale lan_guard_transition_ports '$LGD/.env.new'")" $'18142\n18081'
 lg_apply="$(run_sourced "$LGD" declare -f apply)"
