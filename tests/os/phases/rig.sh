@@ -178,7 +178,7 @@ phase_rig() {
     done
     [ "$ptries" -lt 12 ] && ok "the sister feed answers 200 with the token" || bad "the sister feed never answered 200 with the token"
     rig_id=$(_ssh "jq -r '.rig_id // \"\"' /data/pithead/rig.json" | tr -d '\r')
-    feed_rid=$(_ssh "curl -s -m 5 -H \"Authorization: Bearer $rtok\" http://127.0.0.1:8081/1/summary | jq -r '.rigforge.rig_id // \"\"'" | tr -d '\r\n')
+    feed_rid=$(_ssh "curl -s -m 5 -H 'Authorization: Bearer $rtok' http://127.0.0.1:8081/1/summary | jq -r '.rigforge.rig_id // \"\"'" | tr -d '\r\n')
     [[ "$rig_id" =~ ^[0-9a-f]{32}$ ]] && [ "$feed_rid" = "$rig_id" ] && ok "the stick minted its identity id and the sister feed echoes it (#4180)" || bad "rig id not minted and echoed (stick '${rig_id:0:8}', feed '${feed_rid:0:8}')"
     pcode=$(_rig_http http://127.0.0.1:8081/1/summary)
     [ "$pcode" = "401" ] && ok "the sister feed refuses without the token (401)" || bad "the sister feed answered '${pcode}' without a token"
