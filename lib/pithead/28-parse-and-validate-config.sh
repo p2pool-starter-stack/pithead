@@ -371,6 +371,12 @@ parse_and_validate_config() {
     *) error "dashboard.mode must be \"dashboard\", \"api\" or \"both\" (got \"$DASHBOARD_MODE\")." ;;
     esac
     DASHBOARD_CONTROL_ENABLED=$(normalize_bool "$(config_bool '.dashboard.control.enabled' "$(control_enabled_default)")")
+    if [ "$DASHBOARD_MODE" == "api" ] && [ "$DASHBOARD_CONTROL_ENABLED" != "true" ]; then
+        if is_appliance; then
+            error "dashboard.mode is \"api\" but dashboard.control.enabled is false. The appliance has no shell, so this leaves no way to change the configuration back. Set dashboard.control.enabled: true (it needs dashboard.auth.password) or keep dashboard.mode \"dashboard\" or \"both\", and re-run."
+        fi
+        warn "dashboard.mode is \"api\" and dashboard.control.enabled is false: nothing here can change the configuration back except editing $CONFIG_FILE by hand and re-running '$0 apply'. Enable dashboard.control.enabled or keep that file reachable."
+    fi
     if [ "$DASHBOARD_CONTROL_ENABLED" == "true" ] && [ -z "$dash_pw" ]; then
         error "dashboard.control.enabled is true but dashboard.auth.password is empty. Config editing from the dashboard can change the payout wallet and run '$0 apply' — it must sit behind a login. Set dashboard.auth.password and re-run."
     fi
