@@ -258,11 +258,11 @@ PITHEAD_REGISTRY=<host:port> PITHEAD_REGISTRY_CA=<ca.crt> PITHEAD_REGISTRY_COSIG
 ```
 
 **A dev image pulls its services; only the wizard image is baked.** At first boot the appliance
-pulls `pithead-<service>:v$(cat VERSION)` for all five first-party services, and while VERSION
+pulls `pithead-<service>:v$(cat VERSION)` for all seven first-party services, and while VERSION
 leads the last release those tags exist nowhere public. Build without `PITHEAD_REGISTRY` and the
 appliance provisions, publishes dashboard credentials, and then runs ZERO containers — five
 battery legs report it and each waits up to 25 minutes (#2043). `build-image.sh` refuses such a
-build; publish the five images to a registry the builder and the guest can both reach first.
+build; publish the seven images to a registry the builder and the guest can both reach first.
 
 **A dev image ships the last release's compose file, not the tree's.** Every `image:` in
 `docker-compose.yml` is pinned by `STACK_VERSION`, and the appliance derives that from its baked

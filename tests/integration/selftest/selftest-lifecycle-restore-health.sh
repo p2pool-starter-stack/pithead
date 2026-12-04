@@ -152,7 +152,7 @@ drive_restore() { # <healthy: yes|no> [*-fails|archive-missing|verify-fails] -> 
         rx() {
             case "$1" in
             "test -f dashboard/Dockerfile") [ "${SRC_CHECKOUT:-no}" = yes ] ;;
-            *"config --images") [ "$RESTORE_CASE" != no-proxy-image ] && printf 'tecnativa/docker-socket-proxy@sha256:x\n' ;;
+            *"config --images") [ "$RESTORE_CASE" != no-proxy-image ] && printf 'ghcr.io/p2pool-starter-stack/pithead-socket-proxy:dev\n' ;;
             *"image inspect --format"*) printf 'sha256:id' ;;
             "docker image inspect "*) [ "$RESTORE_CASE" != up-fails ] || trace_lifecycle post-up-image-inspect ;;
             ls*) [ "$RESTORE_CASE" != archive-missing ] && printf 'backups/pithead-backup-test.tar.gz' ;;

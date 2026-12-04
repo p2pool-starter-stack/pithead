@@ -32,18 +32,13 @@ hmac_sha256_hex() { # <key> <message>
     } | openssl dgst -sha256 | sed 's/^.*= //'
 }
 
-# bcrypt-hash a dashboard password with the PINNED Caddy image (read straight from docker-compose.yml
-# so it tracks the digest), returned base64-encoded so the raw bcrypt '$' never lands in .env (#8).
-# Returns non-zero if Docker / the image isn't available.
 caddy_hash_password_b64() {
-    local pw="$1" img hash
-    img=$(grep -oE 'caddy:[0-9.]+@sha256:[a-f0-9]+' docker-compose.yml | head -1)
-    [ -n "$img" ] || return 1
-    # Fully qualified, because `docker run` here may be podman's shim: docker IMPLIES docker.io
-    # for a short name, podman's native path refuses one outright — the compose pull worked (the
-    # compat API keeps docker semantics) while this exact line killed appliance provisioning.
-    img="docker.io/library/$img"
-    # Keep the credential hash out of the runtime journal while capturing stdout here.
+    local pw="$1" img hash digest
+    digest=$(compose_pinned_digest caddy) || digest=""
+    img="${PITHEAD_REGISTRY:-ghcr.io/p2pool-starter-stack}/pithead-caddy:${STACK_VERSION:-dev}${digest:+@$digest}"
+    if is_source_checkout; then
+        docker image inspect "$img" >/dev/null 2>&1 || docker compose build caddy >/dev/null 2>&1 || return 1
+    fi
     hash=$(printf '%s\n' "$pw" | docker run --rm -i --log-driver none "$img" caddy hash-password 2>/dev/null) || return 1
     [ -n "$hash" ] || return 1
     printf '%s' "$hash" | openssl base64 -A
