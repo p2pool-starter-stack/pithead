@@ -146,6 +146,7 @@ assert_eq "failed data copy puts the live config back" "$(cat "$BK/config.json")
 assert_eq "failed data copy puts the live env back" "$(cat "$BK/.env")" "$(cat "$CR/pre-env")"
 assert_eq "failed data copy puts the live Caddyfile back" "$(cat "$BK/Caddyfile")" CADDY-PRE-RESTORE
 assert_eq "rolled-back config stays owner-only" "$(file_mode "$BK/config.json")" 600
+assert_eq "rolled-back Caddyfile stays world-readable" "$(file_mode "$BK/Caddyfile")" 644
 assert_eq "failed data copy leaves no copies of the fixed files" "$(find "$BK" -maxdepth 1 -name '*.restore-old.*')" ""
 printf '#!/usr/bin/env bash\ncase "$*" in *.restore-old.*" $FAIL_MV_DEST") exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$CR/fail-bin/mv"
 chmod +x "$CR/fail-bin/mv"
@@ -153,6 +154,7 @@ out="$(cd "$BK" && FAIL_COPY_DEST="$BK/data/dashboard/" FAIL_MV_DEST="$BK/.env" 
 assert_rc "failed put-back keeps the failed restore's exit code" "$?" 1
 assert_contains "failed put-back keeps the data copy error" "$out" "committing $BK/data/dashboard"
 assert_contains "failed put-back names the .restore-old copies" "$out" "kept beside their original names as .restore-old copies"
+assert_contains "failed put-back names where the env copy is" "$out" "Restore could not put $BK/.env back — it is kept as $BK/.env.restore-old."
 assert_eq "failed put-back keeps the previous env beside its name" "$(cat "$BK"/.env.restore-old.*)" "$(cat "$CR/pre-env")"
 assert_eq "failed put-back still puts the live config back" "$(cat "$BK/config.json")" "$(cat "$CR/pre-config")"
 assert_eq "failed put-back still puts the live Caddyfile back" "$(cat "$BK/Caddyfile")" CADDY-PRE-RESTORE
@@ -173,6 +175,45 @@ assert_eq "existing Caddyfile survives put-back" "$(cat "$BK/Caddyfile")" EXISTI
 assert_eq "rollback of added file leaves no .restore-old copy" "$(find "$BK" -maxdepth 1 -name 'config.json.restore-old.*')" ""
 rm -f "$CR/fail-bin2/cp"
 
+cp "$CR/pre-config" "$BK/config.json"
+mkdir "$CR/fail-bin3"
+printf '%s\n' '#!/usr/bin/env bash' 'case "${!#}" in *.env.restore-old.*) exit 1 ;; esac' 'exec /bin/cp "$@"' >"$CR/fail-bin3/cp"
+printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *.env.restore-old.*) exit 1 ;; esac' 'exec /bin/rm "$@"' >"$CR/fail-bin3/rm"
+chmod +x "$CR/fail-bin3/cp" "$CR/fail-bin3/rm"
+out="$(cd "$BK" && PATH="$CR/fail-bin3:$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
+assert_rc "a failed copy of a fixed file stops the restore" "$?" 1
+assert_contains "a failed copy of a fixed file says nothing was restored" "$out" "Restore could not keep a copy of $BK/.env — nothing was restored."
+assert_contains "a partial copy that cannot be removed is named" "$out" "Could not remove $BK/.env.restore-old."
+assert_eq "a failed copy of a fixed file puts the live config back" "$(cat "$BK/config.json")" "$(cat "$CR/pre-config")"
+assert_eq "a failed copy of a fixed file leaves the live env alone" "$(cat "$BK/.env")" EXISTING-ENV
+/bin/rm -f "$BK"/.env.restore-old.*
+
+mkdir "$CR/term-bin"
+printf '%s\n' '#!/usr/bin/env bash' '/bin/rm "$@" || exit' 'case "$*" in *config.json.restore-old.*) ;; *) exit 0 ;; esac' \
+    '[ ! -e "$TERM_MARK" ] || exit 0' ': >"$TERM_MARK"' 'pid=$PPID' \
+    'while [ "${pid:-0}" -gt 1 ]; do' \
+    '    case "$(ps -o args= -p "$pid")" in *"pithead restore"*) kill -TERM "$pid"; exit 0 ;; esac' \
+    '    pid=$(ps -o ppid= -p "$pid" | tr -d " ")' 'done' >"$CR/term-bin/rm"
+chmod +x "$CR/term-bin/rm"
+out="$(cd "$BK" && TERM_MARK="$CR/term-sent" PATH="$CR/term-bin:$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
+assert_rc "a signal while the copies are removed ends the restore" "$?" 143
+assert_not_contains "a signal while the copies are removed puts nothing back" "$out" "could not put"
+assert_not_contains "a signal while the copies are removed keeps the restored env" "$(cat "$BK/.env")" EXISTING-ENV
+assert_not_contains "a signal while the copies are removed keeps the restored Caddyfile" "$(cat "$BK/Caddyfile")" EXISTING-CADDY
+assert_eq "a signal while the copies are removed leaves no copies" "$(find "$BK" -maxdepth 1 -name '*.restore-old.*')" ""
+
+printf 'victim-a\n' >"$CR/victim-a"
+printf 'victim-b\n' >"$CR/victim-b"
+printf 'not an archive\n' >"$CR/junk.tar.gz"
+out="$(cd "$BK" && RESTORE_FIXED_BACKUPS="$CR/victim-a"$'\t'"$CR/victim-b" RESTORE_FIXED_KEEP=1 PATH="$BK/bin:$PATH" ./pithead restore -y "$CR/junk.tar.gz" 2>&1)"
+assert_rc "restore refuses a file that is not a backup" "$?" 1
+assert_eq "an inherited rollback list cannot replace a file" "$(cat "$CR/victim-a" 2>/dev/null)" victim-a
+assert_eq "an inherited rollback list cannot remove a file" "$(cat "$CR/victim-b" 2>/dev/null)" victim-b
+assert_eq "copies of the fixed files are ignored by git" \
+    "$(git -C "$ROOT" check-ignore --no-index .env.restore-old.x config.json.restore-old.x Caddyfile.restore-old.x | wc -l | tr -d ' ')" 3
+
+printf 'EXISTING-ENV\n' >"$BK/.env"
+printf 'EXISTING-CADDY\n' >"$BK/Caddyfile"
 cp "$CR/pre-config" "$BK/config.json"
 chmod 644 "$BK/config.json"
 

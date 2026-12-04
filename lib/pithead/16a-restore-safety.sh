@@ -62,16 +62,18 @@ restore_member_allowed() {
 restore_discard_stage() {
     local stage="${RESTORE_STAGE_DIR:-}"
     RESTORE_STAGE_DIR=""
-    [ -z "$stage" ] || rm -rf -- "$stage"
     restore_fixed_backups_finish rollback ||
         warn "Restore could not put some previous files back — they are kept beside their original names as .restore-old copies."
+    [ -z "$stage" ] || rm -rf -- "$stage"
 }
 
 restore_fixed_backups_finish() {
-    local entry path backup rc=0
+    local entry path backup rc=0 action="$1"
+    [ "${RESTORE_FIXED_KEEP:-}" != 1 ] || action=keep
+    [ "$action" != keep ] || RESTORE_FIXED_KEEP=1
     for entry in ${RESTORE_FIXED_BACKUPS[@]+"${RESTORE_FIXED_BACKUPS[@]}"}; do
         path="${entry%%$'\t'*}" backup="${entry#*$'\t'}"
-        if [ "$1" = keep ]; then
+        if [ "$action" = keep ]; then
             [ -z "$backup" ] || sudo rm -f -- "$backup" || warn "Could not remove $backup, the copy of $path from before the restore — delete it by hand."
         elif [ -n "$backup" ]; then
             sudo mv -f -- "$backup" "$path" || {
@@ -82,7 +84,7 @@ restore_fixed_backups_finish() {
             sudo rm -f -- "$path" || warn "Restore could not remove $path, which it had added — it still holds the archive's version."
         fi
     done
-    RESTORE_FIXED_BACKUPS=()
+    RESTORE_FIXED_BACKUPS=() RESTORE_FIXED_KEEP=""
     return "$rc"
 }
 
@@ -277,7 +279,7 @@ restore_recheck_destinations() {
 
 restore_commit_stage() {
     local path rel owner_uid owner_gid backup
-    RESTORE_FIXED_BACKUPS=()
+    RESTORE_FIXED_BACKUPS=() RESTORE_FIXED_KEEP=""
     if ! owner_uid=$(id -u "$REAL_USER") || ! owner_gid=$(id -g "$REAL_USER"); then
         restore_discard_stage
         error "Restore could not resolve the invoking operator's ownership — nothing was restored."
@@ -289,9 +291,9 @@ restore_commit_stage() {
         [ -e "$RESTORE_STAGE_DIR/$rel" ] || continue
         backup=""
         if [ -e "$path" ] && ! { backup=$(sudo mktemp "$path.restore-old.XXXXXXXXXX") && sudo cp -a -- "$path" "$backup"; }; then
-            [ -z "$backup" ] || sudo rm -f -- "$backup" || :
+            [ -z "$backup" ] || sudo rm -f -- "$backup" || warn "Could not remove $backup, a partial copy of $path — delete it by hand."
             restore_discard_stage
-            error "Restore could not keep a copy of $path — nothing more was restored."
+            error "Restore could not keep a copy of $path — nothing was restored."
         fi
         RESTORE_FIXED_BACKUPS+=("$path"$'\t'"$backup")
         sudo_install_file "$RESTORE_STAGE_DIR/$rel" "$path" "$mode" "$owner_uid:$owner_gid" || {
