@@ -244,9 +244,7 @@ stack_restore() {
     archive=$(cd "$(dirname "$archive")" && printf '%s/%s' "$PWD" "$(basename "$archive")")
     archive_source="$archive"
 
-    # Snapshot once so every audit and the extraction read the same bytes. Clear inherited state
-    # before arming cleanup: only a directory created by this invocation may be removed.
-    RESTORE_STAGE_DIR=""
+    RESTORE_STAGE_DIR="" RESTORE_FIXED_BACKUPS=() RESTORE_FIXED_KEEP=""
     trap restore_discard_stage EXIT
     RESTORE_STAGE_DIR=$(mktemp -d) || error "Could not create a private restore staging directory."
     if ! (umask 077 && cp -- "$archive" "$RESTORE_STAGE_DIR/.archive" && chmod 600 "$RESTORE_STAGE_DIR/.archive"); then
