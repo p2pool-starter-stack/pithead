@@ -104,7 +104,7 @@ os_pkg_capture() {
 os_pkg_capture
 assert_rc "capture_packages records every published image" "$?" "0"
 assert_eq "the package list has one line per image and source package" \
-    "$(grep -c . "$os_pkg_dir/work/os-packages.txt")" "12"
+    "$(grep -c . "$os_pkg_dir/work/os-packages.txt")" "16"
 assert_contains "each line names the image, OSV ecosystem, source package and version" \
     "$(cat "$os_pkg_dir/work/os-packages.txt")" "os-rootfs Alpine:v3.24 openssl 3.5.4-r0"
 assert_contains "the manifest names the attached package asset" \
