@@ -25,25 +25,48 @@ jobs:
       fail-fast: false
       matrix:
         component: [monero, p2pool, xmrig-proxy, rigforge]
+    environment: pin-bump
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     env:
-      GH_TOKEN: ${{ github.token }}
       COMPONENT: ${{ matrix.component }}
     steps:
+      - name: Check the pin-bump App settings
+        env:
+          APP_ID: ${{ vars.PIN_BUMP_APP_ID }}
+          APP_KEY_SET: ${{ secrets.PIN_BUMP_APP_KEY != '' }}
+        run: |
+          if [ -z "$APP_ID" ]; then
+            echo "::error::The pin-bump environment has no PIN_BUMP_APP_ID variable, so this run cannot open its pull request."
+            exit 1
+          fi
+          if [ "$APP_KEY_SET" != true ]; then
+            echo "::error::The pin-bump environment has no PIN_BUMP_APP_KEY secret, so this run cannot open its pull request."
+            exit 1
+          fi
+      - name: Mint the developer App token for this repository
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          app-id: ${{ vars.PIN_BUMP_APP_ID }}
+          private-key: ${{ secrets.PIN_BUMP_APP_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: develop
           persist-credentials: false
       - name: Resolve the newest release and its hash
         id: detect
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
           result="$(bash scripts/watch/pin-bump.sh detect "$COMPONENT")"
           printf '%s\n' "$result" | tee -a "$GITHUB_OUTPUT"
       - name: Push the bump and open its PR
         if: steps.detect.outputs.stale == 'true' && inputs.dry_run != true
         env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           CURRENT: ${{ steps.detect.outputs.current }}
           LATEST: ${{ steps.detect.outputs.latest }}
           PIN: ${{ steps.detect.outputs.pin }}
@@ -84,6 +107,7 @@ jobs:
       - name: Close bump PRs this run supersedes
         if: inputs.dry_run != true
         env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           STALE: ${{ steps.detect.outputs.stale }}
           BRANCH: ${{ steps.detect.outputs.branch }}
         run: |

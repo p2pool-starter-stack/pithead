@@ -244,7 +244,7 @@ apply_pin() {
 superseded() {
     local c="$1" want="${2:-}"
     jq -r --arg want "$want" --arg prefix "bot/$c-" '
-        def trusted: ((.author.login // "") | sub("^app/"; "") | sub("\\[bot\\]$"; "")) == "github-actions";
+        def trusted: ((.author.login // "") | sub("^app/"; "") | sub("\\[bot\\]$"; "")) | IN("github-actions", "pithead-developer");
         def ours: ((.headRefName // "") | startswith($prefix));
         (map(select(trusted and ours and .headRefName == $want)) | .[0].headRefName // "") as $keep |
         map(select(trusted and ours))[] |
@@ -281,7 +281,7 @@ Automated bump of the $c pin to ${latest} only, opened by \`.github/workflows/pi
 
 ## Here is the proof
 
-Pending: ${proof}. A PR opened with the Actions token triggers no \`pull_request\` checks of its own, so tiers 1 to 3 run once a maintainer pushes to this branch.${advisory}
+Pending: ${proof}. Tiers 1 to 3 run as this PR's own checks: the developer App opens it.${advisory}
 EOF
 }
 

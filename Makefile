@@ -72,6 +72,7 @@ test-tools: ## Build-tool contracts and CI workflow guards (no live services)
 	python3 tests/stack/standalone/test_appliance_release_docs.py
 	bash scripts/watch/tor-bump.sh --self-test
 	bash scripts/watch/pin-bump.sh --self-test
+	for w in tor-bump pin-bump; do f=.github/workflows/$$w.yml; grep -Eq '^    environment: pin-bump$$' $$f && grep -Fq 'uses: actions/create-github-app-token@' $$f && ! grep -Fq 'github.token' $$f && awk '/name: Check the pin-bump App settings/ { c = NR } /name: Push the bump and open its PR/ { p = NR } END { exit !(c && p && c < p) }' $$f || { echo "$$f: the bump job must run in the pin-bump environment, check the App settings first and write only with the App token" >&2; exit 1; }; done
 	bash tests/watch/test-find-open-issue.sh
 	sed -n '/^  shell-block:$$/,/^  shell-fragment:$$/p' .github/workflows/shell.yml | grep -Eq '^    timeout-minutes: 12( |$$)'
 	sed -n '/^  shell-fragment:$$/,/^  shell:$$/p' .github/workflows/shell.yml | grep -Eq '^    timeout-minutes: 12( |$$)'
