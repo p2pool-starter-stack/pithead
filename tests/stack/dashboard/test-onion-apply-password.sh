@@ -97,3 +97,42 @@ assert_eq "dashboard.mode both rendered" "$(law_env DASHBOARD_MODE)" "both"
 law_apply ',"mode":"headless"'
 assert_rc "invalid dashboard.mode rejected" "$LAW_RC" "1"
 assert_contains "invalid dashboard.mode message" "$LAW_OUT" "dashboard.mode must be"
+
+echo "== unit: dashboard.mode preview and api lockout guard (issue 4539) =="
+mode_preview() { run_sourced "$SANDBOX" describe_change DASHBOARD_MODE "$1" "$2"; }
+assert_contains "mode dashboard to api names the transition" "$(mode_preview dashboard api)" "Dashboard mode: dashboard → api"
+assert_contains "mode dashboard to api names both recreated containers" "$(mode_preview dashboard api)" "the dashboard and caddy containers are recreated and it takes effect on apply"
+assert_contains "mode dashboard to both names the transition" "$(mode_preview dashboard both)" "Dashboard mode: dashboard → both"
+assert_contains "mode dashboard to both names both recreated containers" "$(mode_preview dashboard both)" "the dashboard and caddy containers are recreated and it takes effect on apply"
+assert_contains "mode api to dashboard names the transition" "$(mode_preview api dashboard)" "Dashboard mode: api → dashboard"
+assert_contains "mode api to dashboard names both recreated containers" "$(mode_preview api dashboard)" "the dashboard and caddy containers are recreated and it takes effect on apply"
+assert_contains "mode api to both names the transition" "$(mode_preview api both)" "Dashboard mode: api → both"
+assert_contains "mode api to both names both recreated containers" "$(mode_preview api both)" "the dashboard and caddy containers are recreated and it takes effect on apply"
+assert_contains "mode both to dashboard names the transition" "$(mode_preview both dashboard)" "Dashboard mode: both → dashboard"
+assert_contains "mode both to dashboard names both recreated containers" "$(mode_preview both dashboard)" "the dashboard and caddy containers are recreated and it takes effect on apply"
+assert_contains "mode both to api names the transition" "$(mode_preview both api)" "Dashboard mode: both → api"
+assert_contains "mode both to api names both recreated containers" "$(mode_preview both api)" "the dashboard and caddy containers are recreated and it takes effect on apply"
+assert_contains "mode api is a CONFIRM row" "$(mode_preview dashboard api)" "CONFIRM"
+assert_contains "mode api says headless" "$(mode_preview dashboard api)" "headless"
+assert_contains "mode dashboard says the log API answers 404" "$(mode_preview api dashboard)" "answer 404"
+assert_contains "mode both serves both" "$(mode_preview dashboard both)" "both served"
+
+law_apply_pw() {
+    law_apply ",\"mode\":\"$1\",\"auth\":{\"username\":\"admin\",\"password\":\"correct horse battery\"}$2"
+}
+PITHEAD_APPLIANCE=1 law_apply ',"mode":"api"'
+assert_rc "appliance api without control is refused" "$LAW_RC" "1"
+assert_contains "appliance refusal names the control channel" "$LAW_OUT" "dashboard.control.enabled"
+assert_contains "appliance refusal names the lockout" "$LAW_OUT" "no shell"
+PITHEAD_APPLIANCE=0 law_apply ',"mode":"api"'
+assert_rc "DIY api without control still applies" "$LAW_RC" "0"
+assert_contains "DIY api without control warns of the lockout" "$LAW_OUT" "change the configuration back"
+PITHEAD_APPLIANCE=1 law_apply_pw api ',"control":{"enabled":true}'
+assert_rc "appliance api with control validates" "$LAW_RC" "0"
+assert_not_contains "api with control does not warn" "$LAW_OUT" "change the configuration back"
+PITHEAD_APPLIANCE=1 law_apply ',"mode":"dashboard"'
+assert_rc "appliance mode dashboard without control validates" "$LAW_RC" "0"
+assert_not_contains "mode dashboard does not warn" "$LAW_OUT" "change the configuration back"
+PITHEAD_APPLIANCE=1 law_apply ',"mode":"both"'
+assert_rc "appliance mode both without control validates" "$LAW_RC" "0"
+assert_not_contains "mode both does not warn" "$LAW_OUT" "change the configuration back"

@@ -225,6 +225,16 @@ describe_change() {
         # carries the user-facing message. Emit no message so the preview shows one line, not two.
         msg=""
         ;;
+    DASHBOARD_MODE)
+        local mode_effect
+        case "$new" in
+        api) mode_effect="the log API (/api/logs/<service>) is served and the dashboard is headless" ;;
+        both) mode_effect="the web dashboard and the log API (/api/logs/<service>) are both served" ;;
+        *) mode_effect="the web dashboard is served and the log API routes answer 404" ;;
+        esac
+        [ "$new" == "api" ] && flag=CONFIRM
+        msg="Dashboard mode: ${old:-dashboard} → $new — $mode_effect; the dashboard and caddy containers are recreated and it takes effect on apply."
+        ;;
     DASHBOARD_CONTROL_ENABLED)
         if [ "$new" == "true" ]; then
             flag=DEST
