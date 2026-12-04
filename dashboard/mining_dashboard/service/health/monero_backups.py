@@ -83,14 +83,14 @@ class MoneroBackups:
                 MoneroClient(f"http://{url_host}:{node['rpc_port']}", user, password)
             )
 
-    def usable(self, primary_sync):
+    def serving(self, primary_sync):
         if (
             primary_sync.get("reachable") is True
             and synced(primary_sync)
             and zmq_publisher(*self.primary)
         ):
-            return True
+            return "primary"
         for node, client in zip(self.nodes, self.clients, strict=True):
             if synced(client.get_sync_status()) and zmq_publisher(node["host"], node["zmq_port"]):
-                return True
-        return False
+                return "backup"
+        return None

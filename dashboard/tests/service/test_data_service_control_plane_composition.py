@@ -170,7 +170,7 @@ class TestControlPlaneComposition:
         svc.monero_backups.nodes = [
             {"host": "backup.example", "rpc_port": 28081, "zmq_port": 28083}
         ]
-        svc.monero_backups.usable = MagicMock(return_value=usable)
+        svc.monero_backups.serving = MagicMock(return_value="backup" if usable else None)
 
         worker_client = MagicMock()
         worker_client.get_stats = AsyncMock(return_value={})
@@ -212,6 +212,6 @@ class TestControlPlaneComposition:
             with pytest.raises(StopAsyncIteration):
                 await svc.run()
 
-        svc.monero_backups.usable.assert_called_once()
+        svc.monero_backups.serving.assert_called_once()
         assert svc.docker_control.stop.await_count == int(not usable)
         assert svc.workers_rejected is (not usable)
