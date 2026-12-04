@@ -584,10 +584,10 @@ d=$(mktemp -d)
 base=https://github.com/p2pool-starter-stack/pithead/releases/latest/download
 curl -fsSL --proto =https --proto-redir =https -o "$d/pithead.tar.gz" "$base/pithead.tar.gz"
 curl -fsSL --proto =https --proto-redir =https -o "$d/pithead.tar.gz.sig" "$base/pithead.tar.gz.sig"
-cosign verify-blob --key cosign.pub --signature "$d/pithead.tar.gz.sig" --insecure-ignore-tlog=true "$d/pithead.tar.gz"
-tar xzf "$d/pithead.tar.gz" --strip-components=1   # overlay the release files; config.json, .env, .git and data dirs stay
-rm -f build/*/Dockerfile dashboard/Dockerfile   # remove the image Dockerfiles → pithead switches from build to pull
-./pithead upgrade            # re-render config, pull :vX.Y.Z, recreate
+cosign verify-blob --key cosign.pub --signature "$d/pithead.tar.gz.sig" --insecure-ignore-tlog=true "$d/pithead.tar.gz" &&
+    tar xzf "$d/pithead.tar.gz" --strip-components=1 &&   # overlay the release files; config.json, .env, .git and data dirs stay
+    rm -f build/*/Dockerfile dashboard/Dockerfile &&      # remove the image Dockerfiles → pithead switches from build to pull
+    ./pithead upgrade                                     # re-render config, pull :vX.Y.Z, recreate
 ```
 
 `pithead` chooses build-vs-pull by whether `dashboard/Dockerfile` is present (the one Dockerfile

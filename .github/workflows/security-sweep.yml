@@ -24,7 +24,8 @@ jobs:
         id: list
         run: |
           set -Eeuo pipefail
-          extra="$(git ls-remote --heads "https://github.com/${GITHUB_REPOSITORY}.git" 'develop-v*' | sed 's|.*refs/heads/||' | grep -E '^develop-v[0-9A-Za-z._-]+$' | sort || true)"
+          heads="$(git ls-remote --heads "https://github.com/${GITHUB_REPOSITORY}.git" 'develop-v*')"
+          extra="$(printf '%s\n' "$heads" | sed 's|.*refs/heads/||' | grep -E '^develop-v[0-9A-Za-z._-]+$' | sort || true)"
           refs="$(printf 'develop\nmain\n%s\n' "$extra" | grep -v '^$' | jq -R . | jq -sc .)"
           echo "refs=$refs" >>"$GITHUB_OUTPUT"
           echo "$refs"

@@ -72,3 +72,36 @@ assert_contains "xmrig-proxy entrypoint: missing key is named" "$_xp_err" "missi
 assert_not_contains "xmrig-proxy entrypoint: present cert is not named" "$_xp_err" "cert.pem"
 rm -f "$XPTLS/cert.pem"
 rmdir "$XPTLS"
+
+echo "== unit: a new stratum key pair restarts a running xmrig-proxy (#4668) =="
+mk_tmpdir XPK
+mkdir -p "$XPK/bin" "$XPK/tls"
+cat >"$XPK/bin/docker" <<'DK'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$XPK_LOG"
+[ "$1" != inspect ] || { echo "${PROXY_RUNNING:-true}"; exit 0; }
+DK
+cat >"$XPK/bin/openssl" <<'OS'
+#!/usr/bin/env bash
+while [ $# -gt 0 ]; do
+    case "$1" in -keyout) : >"$2" ;; -out) : >"$2" ;; esac
+    shift
+done
+OS
+chmod +x "$XPK/bin/docker" "$XPK/bin/openssl"
+xpk_ensure() {
+    : >"$XPK_LOG"
+    rm -f "$XPK/tls/cert.pem" "$XPK/tls/key.pem"
+    (cd "$XPK" && PATH="$XPK/bin:$PATH" XPK_LOG="$XPK_LOG" PROXY_RUNNING="$1" bash -Eeuo pipefail -c \
+        'source "$1"; ensure_owner() { :; }; STRATUM_TLS=true PROXY_TLS_DIR="$2" APP_UID=1 APP_GID=1 ensure_stratum_tls_cert' _ "$STACK" "$XPK/tls") >/dev/null 2>&1
+}
+XPK_LOG="$XPK/docker.log"
+xpk_ensure true
+assert_contains "new key pair restarts a running xmrig-proxy" "$(cat "$XPK_LOG")" "compose restart xmrig-proxy"
+xpk_ensure false
+assert_not_contains "new key pair leaves a stopped xmrig-proxy alone" "$(cat "$XPK_LOG")" "compose restart"
+: >"$XPK_LOG"
+(cd "$XPK" && PATH="$XPK/bin:$PATH" XPK_LOG="$XPK_LOG" bash -Eeuo pipefail -c \
+    'source "$1"; ensure_owner() { :; }; STRATUM_TLS=true PROXY_TLS_DIR="$2" APP_UID=1 APP_GID=1 ensure_stratum_tls_cert' _ "$STACK" "$XPK/tls") >/dev/null 2>&1
+assert_eq "an existing key pair restarts nothing" "$(cat "$XPK_LOG")" ""
+unset XPK XPK_LOG

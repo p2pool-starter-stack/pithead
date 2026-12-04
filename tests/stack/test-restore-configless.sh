@@ -17,7 +17,15 @@ cat >"$BK/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"${DOCKER_LOG:?}"
 case "$1" in
-compose) [ -f .env ] || { echo 'PROXY_API_PORT is empty' >&2; exit 1; } ;;
+compose)
+    [ -f .env ] || { echo 'PROXY_API_PORT is empty' >&2; exit 1; }
+    if [ "$2" = down ] && [ -n "${DOWN_FAIL_FILE:-}" ]; then
+        left=$(cat "$DOWN_FAIL_FILE")
+        [ "$left" -gt 0 ] || exit 0
+        printf '%s' "$((left - 1))" >"$DOWN_FAIL_FILE"
+        echo 'unmounting container storage: directory not empty' >&2
+        exit 1
+    fi ;;
 ps)
     [ "${ENGINE_FAIL:-0}" != 1 ] || exit 1
     n=0
@@ -163,4 +171,21 @@ rm -f "$BK/config.json" "$BK/.env" "$BK/Caddyfile"
 out=$(cd "$BK" && PITHEAD_BACKUP_PASSPHRASE='reset recovery fixture' PATH="$BK/bin:$PATH" ./pithead restore -y "$RCF_DEFAULT" 2>&1)
 assert_rc "fresh default-path restore needs no configuration or reset record" "$?" 0
 assert_eq "fresh default restore preserves dashboard data" "$(cat "$BK/data/dashboard/dashboard.db")" DBDATA-ORIG
+echo "== config-reset retries a failed Compose shutdown =="
+: >"$DOCKER_LOG"
+export DOWN_FAIL_FILE="$RCF/down-fails" PITHEAD_RESET_DOWN_RETRY_S=0
+printf 2 >"$DOWN_FAIL_FILE"
+out=$(cd "$BK" && PITHEAD_APPLIANCE=0 PATH="$BK/bin:$PATH" ./pithead config-reset -y 2>&1)
+assert_rc "reset succeeds once a retried shutdown goes through" "$?" 0
+assert_eq "reset ran the shutdown three times" "$(grep -c '^compose down' "$DOCKER_LOG")" 3
+assert_contains "reset stops caddy gracefully before the shutdown" "$(head -n 1 <(grep '^compose' "$DOCKER_LOG"))" "compose stop -t 30 caddy"
+assert_not_contains "a recovered shutdown does not warn that it failed for good" "$out" "Stack shutdown failed — continuing"
+(cd "$BK" && PITHEAD_BACKUP_PASSPHRASE='reset recovery fixture' PATH="$BK/bin:$PATH" ./pithead restore -y "$RCF_DEFAULT") >/dev/null 2>&1
+: >"$DOCKER_LOG"
+printf 9 >"$DOWN_FAIL_FILE"
+out=$(cd "$BK" && PITHEAD_APPLIANCE=0 PATH="$BK/bin:$PATH" ./pithead config-reset -y 2>&1)
+assert_rc "reset still clears the configuration when every shutdown fails" "$?" 0
+assert_eq "reset gave up after three shutdown attempts" "$(grep -c '^compose down' "$DOCKER_LOG")" 3
+assert_contains "a shutdown that never succeeds is reported" "$out" "Stack shutdown failed — continuing"
+unset DOWN_FAIL_FILE PITHEAD_RESET_DOWN_RETRY_S
 unset DOCKER_LOG RCF RCF_ARCHIVE RCF_DEFAULT rcf_status out

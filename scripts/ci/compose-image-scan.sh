@@ -18,7 +18,11 @@ scan_ids() {
     for _ in 1 2; do
         if "$TRIVY" image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
             --ignorefile "$ignore" --format json --output "$out" "$ref"; then
-            jq -r '[.Results[]?.Vulnerabilities[]?.VulnerabilityID] | unique[]' "$out"
+            if ! jq -r '[.Results[]?.Vulnerabilities[]?.VulnerabilityID] | unique[]' "$out"; then
+                rm -f "$out"
+                echo "::error::could not read the scan of $ref" >&2
+                return 1
+            fi
             rm -f "$out"
             return 0
         fi
@@ -92,6 +96,10 @@ case "$ref" in
     exit 2
     ;;
 esac
+if [ -n "${FAKE_TRUNC:-}" ]; then
+    printf '{"Results": [{"Vulnerab' >"$out"
+    exit 0
+fi
 jq -n --arg ids "$ids" '{Results: [{Vulnerabilities: ($ids | split(" ") | map(select(. != "") | {VulnerabilityID: .}))}]}' >"$out"
 FAKE
     chmod +x "$d/trivy"
@@ -104,6 +112,11 @@ FAKE
     FAKE_OLD="CVE-1" FAKE_NEW="CVE-1 CVE-2" run "$d/base.yml" "$d/head.yml" "$d/ignore" >/dev/null && rc=0 || rc=$?
     [ "$rc" = 1 ] || {
         echo "FAIL: new id must fail"
+        fail=1
+    }
+    FAKE_TRUNC=1 FAKE_OLD="" FAKE_NEW="" run "$d/base.yml" "$d/head.yml" "$d/ignore" >"$d/trunc.out" 2>/dev/null && rc=0 || rc=$?
+    { [ "$rc" = 1 ] && ! grep -q '^ok ' "$d/trunc.out"; } || {
+        echo "FAIL: an unreadable scan must fail, not report ok"
         fail=1
     }
     FAKE_OLD="CVE-1" FAKE_NEW="" run "$d/base.yml" "$d/base.yml" "$d/ignore" >/dev/null && rc=0 || rc=$?

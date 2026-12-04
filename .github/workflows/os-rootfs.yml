@@ -50,7 +50,7 @@ jobs:
         run: |
           if [ "$EVENT" != "pull_request" ]; then
             echo "build=true" >>"$GITHUB_OUTPUT"
-          elif git diff --name-only HEAD^1 HEAD | grep -Eq '^(os/|docker-compose\.yml$|VERSION$|pithead$|pithead-completion\.bash$|config\.(reference|core-keys|minimal)\.json$|cosign\.pub$|build/(monero/bitmonero\.conf\.template|tari/|tari-wallet/)|\.github/workflows/os-rootfs\.yml$|\.github/actions/(install-trivy|retry-trivy-scan)/|\.config/trivyignore$)'; then
+          elif git diff --name-only HEAD^1 HEAD | grep -Eq '^(os/|docker-compose\.yml$|VERSION$|lib/pithead/|scripts/build-pithead\.sh$|data/egress-map\.tsv$|pithead-completion\.bash$|config\.(reference|core-keys|minimal)\.json$|cosign\.pub$|build/(monero/bitmonero\.conf\.template|tari/|tari-wallet/)|\.github/workflows/os-rootfs\.yml$|\.github/actions/(install-trivy|retry-trivy-scan)/|\.config/trivyignore$)'; then
             echo "build=true" >>"$GITHUB_OUTPUT"
           else
             echo "build=false" >>"$GITHUB_OUTPUT"

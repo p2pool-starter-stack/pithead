@@ -46,8 +46,14 @@ render_ref() {
     local dir="$1" ref osv zz table="" n=0 hash run
     ref="$(cat "$dir/ref.txt")"
     run="${RUN_URL:-}"
-    osv="$([ -s "$dir/osv.json" ] && osv_rows "$dir/osv.json" || true)"
-    zz="$([ -s "$dir/zizmor.json" ] && zizmor_rows "$dir/zizmor.json" || true)"
+    osv=""
+    zz=""
+    if [ -s "$dir/osv.json" ]; then
+        osv="$(osv_rows "$dir/osv.json")" || return 1
+    fi
+    if [ -s "$dir/zizmor.json" ]; then
+        zz="$(zizmor_rows "$dir/zizmor.json")" || return 1
+    fi
     [ -n "$osv$zz" ] || return 0
     hash="$(printf '%s\n%s\n' "$osv" "$zz" | grep -v '^$' | cut -f1-4 | hash_of)"
     if [ -n "$osv" ]; then
@@ -147,6 +153,14 @@ E
     st "a zizmor finding is listed with its line" "$(printf '%s' "$out2" | grep -c 'a.yml:7')" "1"
     st "a changed finding set changes the marker" "$([ "$(printf '%s' "$out" | head -1)" != "$(printf '%s' "$out2" | head -1)" ] && echo yes)" "yes"
     st "the same findings keep the marker" "$([ "$(printf '%s' "$out2" | head -1)" = "$(render_ref "$t/r" | head -1)" ] && echo yes)" "yes"
+    printf '{"results": [' >"$t/r/osv.json"
+    echo '[]' >"$t/r/zizmor.json"
+    render_ref "$t/r" >/dev/null 2>&1 && rc=0 || rc=$?
+    st "an unreadable osv report fails instead of rendering clean" "$rc" "1"
+    echo '{"results":[]}' >"$t/r/osv.json"
+    printf '[{"ident"' >"$t/r/zizmor.json"
+    render_ref "$t/r" >/dev/null 2>&1 && rc=0 || rc=$?
+    st "an unreadable zizmor report fails instead of rendering clean" "$rc" "1"
     cat >"$t/c.json" <<'E'
 {"workflows":[
 {"path":".github/workflows/ok.yml","runs":[{"status":"completed","conclusion":"success","createdAt":"2026-11-02T00:00:00Z","url":"u1"}]},

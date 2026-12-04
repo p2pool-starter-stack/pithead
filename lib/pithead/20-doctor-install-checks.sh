@@ -314,6 +314,6 @@ check_stratum_tls_keypair() {
     if [ -z "$missing" ]; then
         dr_ok "Stratum TLS key pair is present."
     else
-        dr_fail_surface "Stratum TLS is on but the key pair is incomplete (missing: $missing in $dir) — xmrig-proxy starts without TLS and rigs that pin the certificate can't connect. Fix: run './pithead apply' to create the key pair again, then pin the new fingerprint on each rig." "Stratum TLS is on but the key pair is incomplete (missing: $missing) — the proxy starts without TLS and rigs that pin the certificate can't connect. Open Configuration and complete the confirmation step to create the key pair again, then pin the new fingerprint on each rig."
+        dr_fail_surface "Stratum TLS is on but the key pair is incomplete (missing: $missing in $dir) — xmrig-proxy starts without TLS and rigs that pin the certificate can't connect. Fix: run './pithead apply' to create the key pair again and restart xmrig-proxy, then pin the new fingerprint on each rig." "Stratum TLS is on but the key pair is incomplete (missing: $missing) — the proxy starts without TLS and rigs that pin the certificate can't connect. Open Configuration and complete the confirmation step to create the key pair again, then pin the new fingerprint on each rig."
     fi
 }
