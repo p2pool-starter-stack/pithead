@@ -175,6 +175,16 @@ class TestPoll:
         marked = _poll(svc, [_row("10.0.0.2", name="rig1")], [_reply()], 1000, miners=miners)
         assert marked[0]["duplicate_identity"]
 
+    def test_rows_that_differ_only_by_a_login_suffix_stay_separate(self, svc):
+        rows = [_row("10.0.0.1", name="rig1+5000"), _row("10.0.0.2", name="rig1+6000")]
+        replies = [_reply(), _reply(rig_id=NEW_RIG)]
+        miners = _miners(
+            _miner("10.0.0.1", rig_id=None, user="rig1+5000"),
+            _miner("10.0.0.2", rig_id=None, user="rig1+6000"),
+        )
+        marked = _poll(svc, rows, replies, 1000, miners=miners)
+        assert not any(w["duplicate_identity"] for w in marked)
+
     def test_connections_under_another_login_are_not_attributed(self, svc):
         miners = _miners(
             _miner("10.0.0.1", rig_id=None, user="rig2"),

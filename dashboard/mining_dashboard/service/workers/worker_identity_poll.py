@@ -86,7 +86,7 @@ async def observe_poll(svc, workers, results, miners=None, now=None):
         name = w.get("name") or ""
         credential = _credential_key(name, rig_id)
         feed_creds.setdefault(rig_id, credential)
-        ids_by_name.setdefault(name.split("+")[0].strip(), rig_id)
+        ids_by_name.setdefault(name, rig_id)
         moved = tracker.observe(rig_id, _source_key(w.get("ip")), _fingerprint(rf), credential, now)
         if moved:
             await svc._record_audit_event(
@@ -103,6 +103,8 @@ async def observe_poll(svc, workers, results, miners=None, now=None):
         return
     payload = miners if miners is not None else await _fetch_miners(svc)
     for key, ip in _parse_proxy_miners(payload):
-        rig_id = key if key in feed_ids else ids_by_name.get(key.split("+")[0].strip())
+        rig_id = key if key in feed_ids else ids_by_name.get(key)
+        if not rig_id:
+            rig_id = ids_by_name.get(key.split("+")[0].strip())
         if rig_id:
             tracker.observe(rig_id, _source_key(ip), None, feed_creds.get(rig_id), now)
