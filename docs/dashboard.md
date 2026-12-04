@@ -1811,10 +1811,13 @@ the host, with no SSH:
    [versioned deploy layout](operations.md#the-deploy-box-layout) — a `pithead-vX.Y.Z` install
    dir with its data directories outside it — the bundle is extracted into a fresh sibling
    `pithead-v<new>/`, `config.json`, `.env`, and the control spool are carried over, and the new
-   dir's `./pithead upgrade` runs; it waits until the restarted services report healthy, and only
-   then does `current ->` repoint — an image that never becomes healthy aborts the upgrade with the
-   service named, restarts the previous release's stack, and leaves `current ->` where it was, the
-   previous dir intact as the rollback copy. Any other layout (a plain `pithead/` extract, or data
+   dir's `./pithead upgrade` runs; it waits until the dashboard, P2Pool and Tor all report healthy
+   together (Tor gets as long as its own healthcheck allows to bootstrap), and only then does
+   `current ->` repoint. If a service stays unhealthy or its state cannot be read within that bound,
+   or Compose fails partway through the restart, the upgrade names the service, leaves `current ->`
+   where it was, and restarts the previous release's stack from its own dir with that release's own
+   `./pithead up` (its Tor-only egress rules and image tags, no pulls); the previous dir stays intact
+   as the rollback copy. Any other layout (a plain `pithead/` extract, or data
    directories living inside the install dir) gets the bundle extracted in place instead — and
    because no previous dir survives there, the runner first copies `config.json` and `.env` to
    timestamped `.bak-upgrade-*` siblings, refusing to proceed if it cannot; the newest three
@@ -1851,12 +1854,16 @@ later ride out the restart.
 
 The button never appears on a source checkout — the runner refuses the request there, since a dev
 install updates with `git pull`. If the upgrade fails, the result says so in the view: a failed
-release lookup or bundle download changes nothing; a failure during `pithead upgrade` leaves
-containers that were not yet recreated on the previous images. On a host, the result keeps the
+release lookup or bundle download changes nothing; a failure during `pithead upgrade` on the
+versioned layout restarts the previous release's stack, and in place leaves containers that were not
+yet recreated on the previous images. On a host, the result keeps the
 recovery command separate from the upgrade log. On an appliance, the card labels the tail as the
 machine's own log and does not show the host-only command or backup paths. There is no automatic
-rollback — the images of the previous release stay on disk, and `docker compose` state is
-recoverable the same way as a failed CLI upgrade. The host result names the restore point
+rollback for an in-place upgrade — the images of the previous release stay on disk, and
+`docker compose` state is recoverable the same way as a failed CLI upgrade. On the versioned layout
+the restart of the previous stack is attempted automatically; when the log says it failed, run
+`./pithead up` in the previous `pithead-vX.Y.Z` dir, which the result's recovery line names. The
+host result names the restore point
 ([#637](https://github.com/p2pool-starter-stack/pithead/issues/637)):
 on the versioned layout, the previous `pithead-vX.Y.Z` dir; in place, the pre-upgrade
 `config.json`/`.env` copies.

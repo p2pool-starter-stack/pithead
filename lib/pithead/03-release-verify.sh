@@ -115,47 +115,61 @@ verify_release_images() {
 }
 
 wait_services_healthy() {
-    local line svc health sp iv rt timeout_s elapsed cid
-    for svc in dashboard p2pool tor; do
-        cid=$(docker compose ps -a -q "$svc" 2>/dev/null) || continue
-        [ -n "$cid" ] || continue
-        elapsed=0
-        while true; do
-            line=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}} {{if .Config.Healthcheck}}{{.Config.Healthcheck.StartPeriod.Seconds}} {{.Config.Healthcheck.Interval.Seconds}} {{.Config.Healthcheck.Retries}}{{else}}0 0 0{{end}}' "$cid" 2>/dev/null) ||
-                break
-            read -r health sp iv rt <<<"$line"
-            case "$sp" in '' | *[!0-9]*) sp=0 ;; esac
-            case "$iv" in '' | *[!0-9]*) iv=0 ;; esac
-            case "$rt" in '' | *[!0-9]*) rt=0 ;; esac
-            timeout_s=$((sp + iv * rt + 60))
-            [ "$timeout_s" -lt 120 ] && timeout_s=120
-            case "$health" in
-            healthy | running | "" | none) break ;;
-            esac
-            sleep 2
-            elapsed=$((elapsed + 2))
-            if [ "$elapsed" -ge "$timeout_s" ]; then
-                warn "Upgrade: $svc did not become healthy within ${timeout_s}s (status: ${health:-unknown})."
-                return 1
+    local -a svcs=(dashboard p2pool tor) state=() bound=()
+    local i cid line st sp iv rt elapsed=0 ok failed
+    for i in "${!svcs[@]}"; do
+        state[i]=unknown
+        bound[i]=120
+    done
+    while true; do
+        ok=1
+        for i in "${!svcs[@]}"; do
+            st=unknown
+            cid=$(docker compose ps -a -q "${svcs[$i]}" 2>/dev/null) || cid=""
+            if [ -n "$cid" ] && line=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}} {{if .Config.Healthcheck}}{{.Config.Healthcheck.StartPeriod.Seconds}} {{.Config.Healthcheck.Interval.Seconds}} {{.Config.Healthcheck.Retries}}{{else}}0 0 0{{end}}' "$cid" 2>/dev/null); then
+                read -r st sp iv rt <<<"$line"
+                case "$sp" in '' | *[!0-9]*) sp=0 ;; esac
+                case "$iv" in '' | *[!0-9]*) iv=0 ;; esac
+                case "$rt" in '' | *[!0-9]*) rt=0 ;; esac
+                bound[i]=$((sp + iv * rt + 60))
+                [ "${bound[$i]}" -lt 120 ] && bound[i]=120
+            fi
+            [ -n "$st" ] || st=unknown
+            state[i]=$st
+            case "$st" in healthy | running | none) ;; *) ok=0 ;; esac
+        done
+        [ "$ok" = 1 ] && break
+        sleep 2
+        elapsed=$((elapsed + 2))
+        failed=0
+        for i in "${!svcs[@]}"; do
+            case "${state[$i]}" in healthy | running | none) continue ;; esac
+            if [ "$elapsed" -ge "${bound[$i]}" ]; then
+                warn "Upgrade: ${svcs[$i]} did not become healthy within ${bound[$i]}s (status: ${state[$i]})."
+                failed=1
             fi
         done
+        [ "$failed" = 0 ] || return 1
     done
     log "All enabled services healthy."
     return 0
 }
 
 restore_previous_stack() {
-    local name parent prev
-    name=$(basename "$PWD")
-    [[ "$name" =~ ^pithead-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 0
-    parent=$(dirname "$PWD")
-    [ -L "$parent/current" ] || return 0
-    prev=$(basename "$(readlink "$parent/current")")
-    case "$prev" in '' | "$name") return 0 ;; esac
-    [ -d "$parent/$prev" ] || return 0
-    log "Restoring the previous stack in $prev (current -> still points there)."
-    (cd "$parent/$prev" && docker compose up -d) ||
-        warn "Could not restart the previous stack; $prev holds the rollback images — run ./pithead upgrade there to retry, or fix the new release and run it here."
+    local root here prev
+    is_versioned_install_dir "$PWD" || return 0
+    [ -L "$(dirname "$PWD")/current" ] || return 0
+    root=$(cd -- "$(dirname "$PWD")" && pwd -P) || return 0
+    here=$(pwd -P)
+    prev=$(cd -- "$root/current" 2>/dev/null && pwd -P) || prev=""
+    [ "$prev" != "$here" ] || return 0
+    if [ -z "$prev" ] || ! is_versioned_install_dir "$prev" || [ "$(dirname "$prev")" != "$root" ] || [ ! -x "$prev/pithead" ]; then
+        warn "$root/current does not resolve to a previous pithead-vX.Y.Z install under $root, so the previous stack was not restored — restart it from its own directory with ./pithead up."
+        return 0
+    fi
+    log "Restoring the previous stack from $prev (current -> still points there)."
+    (cd -- "$prev" && env -u STACK_VERSION -u PITHEAD_VERSION -u PITHEAD_GIT_COMMIT -u PITHEAD_GIT_BRANCH -u MONERO_RESTART -u TARI_RESTART PITHEAD_PULL=never ./pithead up) ||
+        warn "Could not restart the previous stack — run 'cd $prev && ./pithead up' to bring it back, or fix the new release and run ./pithead upgrade in $PWD."
 }
 
 reconcile_compose_images() {
@@ -239,7 +253,10 @@ stack_upgrade() {
         reconcile_compose_images || error "Upgrade failed to recreate a container on its rebuilt image."
     else
         verify_release_images
-        PITHEAD_PULL=always compose_up_checked -d || error "Upgrade failed during 'docker compose up' — see the error above."
+        if ! PITHEAD_PULL=always compose_up_checked -d; then
+            restore_previous_stack
+            error "Upgrade failed during 'docker compose up' — see the error above."
+        fi
     fi
     if [ "${DASHBOARD_ONION_ENABLED:-false}" == "true" ] && onion_missing "${DASHBOARD_ONION:-}"; then
         if provision_dashboard_onion && render_env; then

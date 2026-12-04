@@ -109,6 +109,7 @@ upg455_order=$(
     migrate_dashboard_data() { echo migrate; }
     update_current_symlink() { echo symlink; }
     compose_up_checked() { echo compose; }
+    wait_services_healthy() { return 0; }
     stack_upgrade
 )
 assert_eq "upgrade: migrate -> compose -> symlink (#455)" \
@@ -137,6 +138,7 @@ upg455_fail=$(
     migrate_dashboard_data() { :; }
     update_current_symlink() { echo symlink; }
     compose_up_checked() { return 1; }
+    wait_services_healthy() { return 0; }
     stack_upgrade
 )
 assert_not_contains "failed upgrade does NOT move the current pointer (#455)" "$upg455_fail" "symlink"
