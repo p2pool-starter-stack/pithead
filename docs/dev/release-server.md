@@ -187,7 +187,8 @@ Install cosign (pinned — there is no Ubuntu apt package; the same snippet work
 wants to verify). Take **v2.6.3**, not the newest: cosign v3 removed the `--tlog-upload` flag both
 signing calls pass, and a drifted box would otherwise pass every other check and die at the signing
 stage with the images already promoted. Preflight probes for the flag and aborts early if it is
-gone.
+gone. This host binary is pinned separately from the verifier image in `build/cosign/Dockerfile`;
+a bump of that image does not change the version installed here.
 
 ```bash
 curl -fsSL -o /tmp/cosign https://github.com/sigstore/cosign/releases/download/v2.6.3/cosign-linux-amd64
