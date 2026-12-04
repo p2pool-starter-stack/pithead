@@ -119,6 +119,7 @@ _phase_reset_body() {
     phase_coordinator_setup_again "$reset_user" "$reset_pass" || return
 
     if _phase_reset_config; then
+        _rc3591_dump "after leg 0"
         _phase_reset_slot || return
     else
         it_skip_leg reset-slot "leg 0 did not finish" missing

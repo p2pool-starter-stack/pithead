@@ -11,7 +11,7 @@
 # phases/provision-initial.sh uses.
 _rc3591_dump() { # <where>
     local text
-    text=$(SSH_TIMEOUT=60 _ssh 'tail -c 200000 /data/rc3591/snap.log 2>&1 || echo "rc3591: snap.log missing"' 2>&1) || text="rc3591: guest unreachable or read failed"$'\n'"$text"
+    text=$(SSH_TIMEOUT=300 _ssh 'f=/data/rc3591/snap.log; if [ -f "$f" ]; then echo "--- timeline ($(wc -c <"$f") bytes)"; grep -E "^=== rc3591|NON-EMPTY|merged dirs scanned|caddy layer" "$f" | tail -c 2000000; echo "--- full log"; tail -c 8000000 "$f"; else echo "rc3591: snap.log missing"; fi 2>&1' 2>&1) || text="rc3591: guest unreachable or read failed"$'\n'"$text"
     printf 'rc3591 snapshot log (%s):\n%s\n' "$1" "$text" >&2
 }
 

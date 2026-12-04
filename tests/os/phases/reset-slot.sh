@@ -162,6 +162,7 @@ _phase_reset_slot() {
     fi
     _reboot_wait reboot 300 || return 1
     _reset_slot_observe "round 1 setup and normal reboot preserve committed B v2" yes
+    _rc3591_dump "after reset-slot round 1"
     _reset_slot_rearm || return 1
     [ "$rs_ready" = yes ] || {
         it_skip_leg reset-slot "later rounds lack the required B fixture" missing
@@ -177,6 +178,7 @@ _phase_reset_slot() {
     fi
     _reboot_wait reboot 300 || return 1
     _reset_slot_observe "round 2 CLI restore and normal reboot preserve committed B v2" yes
+    _rc3591_dump "after reset-slot round 2"
     _reset_slot_rearm || return 1
     [ "$rs_ready" = yes ] || {
         it_skip_leg reset-slot "later rounds lack the required B fixture" missing
@@ -194,6 +196,7 @@ _phase_reset_slot() {
     fi
     _reboot_wait reboot 300 || return 1
     _reset_slot_observe "round 3 finished setup and normal reboot preserve committed B v2" yes
+    _rc3591_dump "after reset-slot round 3"
     _reset_slot_rearm || return 1
     return 0
 }
