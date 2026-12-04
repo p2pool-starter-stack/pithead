@@ -18,15 +18,12 @@ VRI="$SANDBOX/verify376"
 write_fake_docker "$VRI/bin"
 write_unreachable_docker "$VRI/nodocker"
 
-# A deterministic 64-hex digest per image, and a digest-pinned compose (#461) so verify has the same
-# @sha256 bytes to check that a release install's compose would pull (#451). TOR_DG is what the tor
-# assertions expect the tor image to be verified/failed against.
 hex64() { printf "$1%.0s" $(seq 1 64); }
 TOR_DG="sha256:$(hex64 1)"
-write_pinned_compose() { # $1=dir  — one image: line per first-party suffix, each pinned by @sha256
+write_pinned_compose() {
     local d="$1" n=1 suffix
     : >"$d/docker-compose.yml"
-    for suffix in tor monero p2pool xmrig-proxy dashboard; do
+    for suffix in tor monero p2pool xmrig-proxy caddy socket-proxy dashboard; do
         printf '    image: ${PITHEAD_REGISTRY:-ghcr.io/p2pool-starter-stack}/pithead-%s:${STACK_VERSION:-dev}@sha256:%s\n' \
             "$suffix" "$(hex64 "$n")" >>"$d/docker-compose.yml"
         n=$((n + 1))
@@ -47,14 +44,11 @@ out="$(PATH="$VRI/nodocker:/usr/bin:/bin" run_sourced "$VRI" verify_release_imag
 assert_rc "pubkey without a runnable verifier -> pull aborts" "$?" "1"
 assert_contains "verifier-missing abort names docker, not a host cosign" "$out" "docker is not available"
 
-# Valid signatures (fake cosign exits 0): all 5 images verified with the committed key, no Rekor
-# (--private-infrastructure), against the EXACT @sha256 digest compose pins and pulls (#451 — bound
-# to the same bytes, not the mutable tag).
 : >"$VRI/cosign.log"
 out="$(PATH="$VRI/bin:/usr/bin:/bin" COSIGN_LOG="$VRI/cosign.log" PITHEAD_REGISTRY="" \
     STACK_VERSION="v9.9.9" run_sourced "$VRI" verify_release_images 2>&1)"
 assert_rc "valid signatures -> pull proceeds" "$?" "0"
-assert_eq "all 5 first-party images verified" "$(grep -c '^\[cosign\] verify ' "$VRI/cosign.log")" "5"
+assert_eq "all 7 first-party images verified" "$(grep -c '^\[cosign\] verify ' "$VRI/cosign.log")" "7"
 assert_contains "verify binds to the pinned digest, not the tag (#451)" \
     "$(cat "$VRI/cosign.log")" "verify --key cosign.pub --private-infrastructure ghcr.io/p2pool-starter-stack/pithead-tor@$TOR_DG"
 assert_not_contains "verify never resolves the mutable tag (#451)" "$(cat "$VRI/cosign.log")" "pithead-tor:v9.9.9"
@@ -199,18 +193,12 @@ assert_rc "a path outside the install dir is refused, not guessed at" "$?" "1"
 run_sourced "$CCP" cosign_container_path "/etc/hosts" >/dev/null 2>&1
 assert_rc "an absolute path elsewhere on the box is refused" "$?" "1"
 
-# The build side of the same gate (#1891): what the appliance BAKES so the verify above can run at
-# all — the release key, the five digest pins verify binds to, and the debug-build escape. It lives
-# in this fragment rather than its own because the behaviour is verify_release_images', which this
-# domain owns; run.sh sits exactly on its file-budget ceiling and a new registration there would
-# have to displace something that file's own position-lock comment protects.
-
 echo "== unit: appliance image signature pins (#1891) =="
 SIG="$SANDBOX/appliance-signature"
 mkdir -p "$SIG/opt/pithead"
 SIG_BI="$(cat "$ROOT/os/build-image.sh")"
 SIG_DF="$(cat "$ROOT/os/rootfs/Dockerfile")"
-assert_contains "the staged five-image compose is digest-pinned before the rootfs build" "$SIG_BI" 'pin_first_party_images os/build/stage/docker-compose.yml'
+assert_contains "the staged first-party compose is digest-pinned before the rootfs build" "$SIG_BI" 'pin_first_party_images os/build/stage/docker-compose.yml'
 assert_contains "a synthetic-compose build (unresolvable version, by design) skips digest pinning" \
     "$SIG_BI" $'if [ "${PITHEAD_OS_SYNTHETIC_COMPOSE:-}" != 1 ]; then\n    pin_first_party_images'
 assert_contains "a debug registry requires its alternate cosign public key" "$SIG_BI" 'PITHEAD_REGISTRY_COSIGN_PUB: a readable alternate public key is required'
@@ -221,16 +209,14 @@ printf '%s\n' \
     'image: ${PITHEAD_REGISTRY:-example.invalid}/pithead-monero:${STACK_VERSION:-dev}' \
     'image: ${PITHEAD_REGISTRY:-example.invalid}/pithead-p2pool:${STACK_VERSION:-dev}' \
     'image: ${PITHEAD_REGISTRY:-example.invalid}/pithead-xmrig-proxy:${STACK_VERSION:-dev}' \
+    'image: ${PITHEAD_REGISTRY:-example.invalid}/pithead-caddy:${STACK_VERSION:-dev}' \
+    'image: ${PITHEAD_REGISTRY:-example.invalid}/pithead-socket-proxy:${STACK_VERSION:-dev}' \
     'image: ${PITHEAD_REGISTRY:-example.invalid}/pithead-dashboard:${STACK_VERSION:-dev}' >"$SIG/compose.yml"
 cp "$SIG/compose.yml" "$SIG/reference.yml"
-printf 'image: caddy:2.11.4@sha256:%064d\n' 3 >>"$SIG/compose.yml"
-printf 'image: caddy:2.11.4@sha256:%064d\n' 3 >>"$SIG/reference.yml"
+printf 'image: ghcr.io/tari-project/minotari_node:v1.0.0@sha256:%064d\n' 9 >>"$SIG/compose.yml"
+printf 'image: ghcr.io/tari-project/minotari_node:v1.0.0@sha256:%064d\n' 9 >>"$SIG/reference.yml"
 MF_INDEX="sha256:$(hex64 a)"
 MF_CHILD="sha256:$(hex64 b)"
-# The fake stands in for `docker buildx imagetools inspect` and emits its real shape: the index
-# line at column 0, the per-platform children indented under Manifests:. A child carries an
-# indented Digest: of its own, so the ^ anchor and the first-match exit in pin_first_party_images
-# are both load-bearing here rather than incidental.
 fake_imagetools() {
     printf 'Name:      example.invalid/pithead-tor:v9.9.9\n'
     printf 'MediaType: application/vnd.oci.image.index.v1+json\n'
@@ -248,12 +234,7 @@ fake_imagetools() {
     docker() { fake_imagetools; }
     pin_first_party_images "$SIG/compose.yml" example.invalid v9.9.9
 )
-assert_eq "all five provision pulls are immutable" "$(grep 'pithead-' "$SIG/compose.yml" | grep -c '@sha256:')" 5
-# #1891, the boot-breaking one: cosign signs the manifest-LIST (index) digest — sign_images hands
-# `cosign sign` exactly what release.sh's manifest_digest resolved. A multi-arch tag's per-platform
-# children are not signed at all (ghcr answers 200 for the index's .sig tag and 404 for the amd64
-# child's), so a resolver that pinned a child would pin bytes no signature covers and the
-# fail-closed verify above would refuse on EVERY boot. Pin the index, never the child.
+assert_eq "all seven provision pulls are immutable" "$(grep 'pithead-' "$SIG/compose.yml" | grep -c '@sha256:')" 7
 assert_contains "a manifest list pins the signed index digest" "$(cat "$SIG/compose.yml")" "@$MF_INDEX"
 assert_not_contains "a manifest list never pins an unsigned per-platform child" "$(cat "$SIG/compose.yml")" "$MF_CHILD"
 
@@ -268,11 +249,11 @@ tail -1 "$SIG/reference.duplicate.yml" >>"$SIG/opt/pithead/docker-compose.yml"
 compose_matches_source "$SIG" "$SIG/reference.duplicate.yml"
 assert_rc "the image verifier requires every duplicate first-party reference to be pinned" "$?" 1
 missing_pin_accepted=""
-for suffix in tor monero p2pool xmrig-proxy dashboard; do
+for suffix in tor monero p2pool xmrig-proxy caddy socket-proxy dashboard; do
     sed -E "/pithead-${suffix}:/s/@sha256:[0-9a-f]{64}//" "$SIG/compose.yml" >"$SIG/opt/pithead/docker-compose.yml"
     compose_matches_source "$SIG" "$SIG/reference.yml" && missing_pin_accepted="${missing_pin_accepted}${suffix} "
 done
-assert_eq "the image verifier requires valid pins on all five first-party images" "$missing_pin_accepted" ""
+assert_eq "the image verifier requires valid pins on all seven first-party images" "$missing_pin_accepted" ""
 sed -E '/pithead-tor:/s/STACK_VERSION:-dev/STACK_VERSION:-other/' "$SIG/compose.yml" >"$SIG/opt/pithead/docker-compose.yml"
 compose_matches_source "$SIG" "$SIG/reference.yml"
 assert_rc "the image verifier refuses a changed source tag despite a digest" "$?" 1
@@ -294,13 +275,13 @@ for pin_case in staging unset empty synthetic; do
     pin_tag=v9.9.9
     [ "$pin_case" != staging ] || pin_tag=v9.9.9-rc.1
     pin_number=0
-    for pin_service in tor monero p2pool xmrig-proxy dashboard; do
+    for pin_service in tor monero p2pool xmrig-proxy caddy socket-proxy dashboard; do
         pin_number=$((pin_number + 1))
         printf 'image: ${PITHEAD_REGISTRY:-example.invalid}/pithead-%s:${STACK_VERSION:-dev}@sha256:%064d\n' \
             "$pin_service" "$pin_number" >>"$pin_dir/expected.yml"
         printf 'example.invalid/pithead-%s:%s\n' "$pin_service" "$pin_tag" >>"$pin_dir/expected-lookups"
     done
-    printf 'image: caddy:2.11.4@sha256:%064d\n' 3 >>"$pin_dir/expected.yml"
+    printf 'image: ghcr.io/tari-project/minotari_node:v1.0.0@sha256:%064d\n' 9 >>"$pin_dir/expected.yml"
     if [ "$pin_case" = synthetic ]; then
         cp "$SIG/reference.yml" "$pin_dir/expected.yml"
         : >"$pin_dir/expected-lookups"
@@ -320,10 +301,9 @@ for pin_case in staging unset empty synthetic; do
         docker() {
             [ "$1 $2 $3" = "buildx imagetools inspect" ] || return 1
             printf '%s\n' "$4" >>lookups
-            # Only the expected tag exists: final tags are absent in the staging case.
             [ "${4##*:}" = "$pin_tag" ] || return 1
             local service_number=0 service
-            for service in tor monero p2pool xmrig-proxy dashboard; do
+            for service in tor monero p2pool xmrig-proxy caddy socket-proxy dashboard; do
                 service_number=$((service_number + 1))
                 if [ "$4" = "example.invalid/pithead-$service:$pin_tag" ]; then
                     printf 'Digest: sha256:%064d\n' "$service_number"
@@ -335,7 +315,7 @@ for pin_case in staging unset empty synthetic; do
         source "$SIG/pin-call.sh"
     ) >"$pin_dir/output" 2>&1
     assert_rc "$pin_case pin invocation succeeds" "$?" 0
-    assert_eq "$pin_case resolves exactly the five expected registry tags" \
+    assert_eq "$pin_case resolves exactly the seven expected registry tags" \
         "$(cat "$pin_dir/lookups")" "$(cat "$pin_dir/expected-lookups")"
     assert_eq "$pin_case preserves version references and third-party pins" \
         "$(cat "$pin_dir/os/build/stage/docker-compose.yml")" "$(cat "$pin_dir/expected.yml")"

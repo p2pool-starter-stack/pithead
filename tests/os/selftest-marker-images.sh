@@ -42,7 +42,7 @@ for invalid_mapping in '{' '[]' 'null' '"not an object"' "$manifest"; do
     if select_marker_dashboard "$invalid_mapping" v2 "$registry" >"$T/refusal.log" 2>&1; then fail 'invalid JSON mapping accepted'; fi
 done
 mkdir -p os/build/stage images
-for service in tor monero p2pool xmrig-proxy dashboard; do
+for service in tor monero p2pool xmrig-proxy caddy socket-proxy dashboard; do
     printf '  %s:\n    image: registry.example/fixture/pithead-%s:v2\n' "$service" "$service"
 done >os/build/stage/docker-compose.yml
 printf '[{"Config":"%s.json"}]\n' "$config_digest" >images/manifest.json

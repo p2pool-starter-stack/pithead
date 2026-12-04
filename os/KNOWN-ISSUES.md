@@ -428,7 +428,7 @@ not proven.
   provision phase armed a "post-validation" fault by moving `docker-compose.yml` aside; the guest
   then emitted nothing further and `faulted setup never reached its credentials handoff` failed.
   The machine was not hung. All three of the wizard's validations reach
-  `caddy_hash_password_b64`, which greps the pinned caddy ref straight out of
+  `caddy_hash_password_b64`, which reads the pinned caddy digest from
   `docker-compose.yml`, so removing that file faults `parse_and_validate_config` — which has its
   own recovery, publishes the error and the answers to the page, and never calls `setup`. That
   path correctly publishes no credentials handoff, and the harness polled 24x5s for one. The

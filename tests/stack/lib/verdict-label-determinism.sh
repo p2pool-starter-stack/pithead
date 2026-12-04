@@ -172,6 +172,9 @@ test-release.sh|comp
 test-release.sh|pin_rel
 test-release.sh|svc
 test-render-quadlet.sh|f
+test-render-quadlet.sh|img
+test-render-quadlet.sh|pair
+test-render-quadlet.sh|pkg
 test-render-quadlet.sh|qk
 test-render-quadlet.sh|ql
 test-render-quadlet.sh|qvar

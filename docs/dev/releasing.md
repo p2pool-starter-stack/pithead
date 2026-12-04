@@ -163,9 +163,9 @@ Images are published to GitHub Container Registry (`ghcr.io/p2pool-starter-stack
 images pull without a Docker Hub-style rate limit.
 
 The stack is multi-container. Every stack image (`pithead-dashboard`, `pithead-p2pool`,
-`pithead-xmrig-proxy`, `pithead-monero`, `pithead-tor`) and the appliance rootfs
+`pithead-xmrig-proxy`, `pithead-monero`, `pithead-tor`, `pithead-caddy`, `pithead-socket-proxy`) and the appliance rootfs
 (`pithead-os-rootfs`) is published, all tagged with the single product version. Compose references
-one `${STACK_VERSION}` for the five images it runs. `docker compose pull` fetches that set with one
+one `${STACK_VERSION}` for the seven images it runs. `docker compose pull` fetches that set with one
 knob, replacing the "git pull + rebuild" upgrade path. The version is the bundle, not the layers.
 
 ## Release process
@@ -318,14 +318,14 @@ verdict is printed as a warning and the rehearsal continues, so a preview still 
    the `pithead` shell suite + compose validation) and the
    [#54](https://github.com/p2pool-starter-stack/pithead/issues/54) integration matrix against
    the real nodes. Abort the release on any failure. See [Pre-release gate](#pre-release-gate-54).
-3. Build: build the five stack images with the pinned upstream versions baked in and OCI labels
+3. Build: build the seven stack images with the pinned upstream versions baked in and OCI labels
    stamped (`org.opencontainers.image.version` = the `VERSION` value, source revision, etc.). The
    dashboard already reads `PITHEAD_VERSION` / git build-args for its header badge
    ([#58](https://github.com/p2pool-starter-stack/pithead/issues/58)); a release build must pass
    `PITHEAD_RELEASE=1` (and `PITHEAD_VERSION` from `VERSION`) so the badge shows the clean
    `vX.Y.Z` rather than the `dev · branch @ hash` it shows for working-tree builds. Then build the
    appliance rootfs with that staged dashboard digest baked in. The rootfs builder receives
-   `PITHEAD_PIN_TAG=$STAGING_TAG` and resolves all five first-party index digests from that tag,
+   `PITHEAD_PIN_TAG=$STAGING_TAG` and resolves all seven first-party index digests from that tag,
    while the baked Compose references retain their version tags. Without an override, the
    builder resolves the version tag; an empty override uses that same default. Its push guard
    reads the exported rootfs and refuses any artifact carrying the debug SSH key. It records that tar's SHA-256; the
@@ -731,7 +731,7 @@ round trip above must pass on it.
 
 `pithead` verifies before it changes anything:
 
-- `pithead upgrade` on a release install with `cosign.pub` present verifies all five first-party
+- `pithead upgrade` on a release install with `cosign.pub` present verifies all seven first-party
   images (`cosign verify --key cosign.pub --private-infrastructure`) and aborts on the first
   failure. Nothing is pulled or restarted.
 - The dashboard upgrade ([#59](https://github.com/p2pool-starter-stack/pithead/issues/59))

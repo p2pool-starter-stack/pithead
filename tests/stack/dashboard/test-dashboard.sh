@@ -531,9 +531,21 @@ fp1="$(run_sourced "$V" env_get_file "$V/.env" DASHBOARD_AUTH_PW_FP)"
 [ -n "$hash1" ] && ok "auth hash persisted (base64)" || bad "auth hash persisted (base64)" "empty"
 [ -n "$fp1" ] && ok "auth fingerprint persisted" || bad "auth fingerprint persisted" "empty"
 assert_contains "auth hashing disables container logs" "$(cat "$AUTH_LOG")" "run --rm -i --log-driver none "
-assert_contains "auth hashed via the pinned caddy image" "$(cat "$AUTH_LOG")" "hash-password"
+assert_contains "auth hashed via the pithead caddy image" "$(cat "$AUTH_LOG")" "run --rm -i --log-driver none ghcr.io/p2pool-starter-stack/pithead-caddy:dev caddy hash-password"
 assert_not_contains "auth password stays out of docker argv" "$(cat "$AUTH_LOG")" "hunter2hunter2"
 assert_contains "Caddyfile gains basic_auth" "$(cat "$V/Caddyfile")" "basic_auth"
+mkdir -p "$V/hash-bin" "$V/hash-rel"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "$*" >>"$HASH_LOG"' 'case "$*" in "image inspect "*) exit 1 ;; "compose build caddy") exit "$HASH_BUILD_RC" ;; *hash-password*) echo x ;; esac' >"$V/hash-bin/docker"
+chmod +x "$V/hash-bin/docker"
+hash_out=$(HASH_LOG="$V/hash.log" HASH_BUILD_RC=0 PATH="$V/hash-bin:$PATH" run_sourced "$V" caddy_hash_password_b64 pw)
+assert_eq "a source checkout builds a missing caddy image before hashing" "$(cat "$V/hash.log")" "$(printf '%s\n' 'image inspect ghcr.io/p2pool-starter-stack/pithead-caddy:dev' 'compose build caddy' 'run --rm -i --log-driver none ghcr.io/p2pool-starter-stack/pithead-caddy:dev caddy hash-password')"
+assert_eq "the hash comes from the built caddy image" "$hash_out" "$(printf x | openssl base64 -A)"
+hash_rc=0
+HASH_LOG="$V/hash-fail.log" HASH_BUILD_RC=1 PATH="$V/hash-bin:$PATH" run_sourced "$V" caddy_hash_password_b64 pw >/dev/null || hash_rc=$?
+assert_eq "a failed caddy build refuses to hash" "$hash_rc" "1"
+printf '    image: ${PITHEAD_REGISTRY:-ghcr.io/p2pool-starter-stack}/pithead-caddy:${STACK_VERSION:-dev}@sha256:%s\n' "$(printf 'a%.0s' {1..64})" >"$V/hash-rel/docker-compose.yml"
+HASH_LOG="$V/hash-rel.log" STACK_VERSION=v9.9.9 PATH="$V/hash-bin:$PATH" run_sourced "$V/hash-rel" caddy_hash_password_b64 pw >/dev/null
+assert_eq "a release install hashes with the digest-pinned caddy image" "$(cat "$V/hash-rel.log")" "run --rm -i --log-driver none ghcr.io/p2pool-starter-stack/pithead-caddy:v9.9.9@sha256:$(printf 'a%.0s' {1..64}) caddy hash-password"
 case "$(cat "$V/.env" "$V/Caddyfile")" in
 *hunter2hunter2*) bad "auth plaintext never persisted" "password leaked into .env/Caddyfile" ;;
 *) ok "auth plaintext never persisted" ;;

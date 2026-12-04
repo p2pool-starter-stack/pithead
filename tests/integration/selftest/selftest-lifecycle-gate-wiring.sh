@@ -35,7 +35,7 @@ rx() {
             'source-image: guarded recreate matches declared image and Compose owner' \
             'source-image: original image restored'
         ;;
-    'docker compose config --images') echo fixture-docker-socket-proxy ;;
+    'docker compose config --images') echo fixture-pithead-socket-proxy ;;
     'docker image inspect --format '*) echo fixture-image ;;
     *) return 0 ;;
     esac

@@ -79,7 +79,7 @@ is_immutable_image_ref() { [[ "$1" =~ ^[^[:space:]@]+@sha256:[0-9a-f]{64}$ ]]; }
 
 pin_first_party_images() {
     local compose="$1" registry="$2" version="$3" dashboard="${4:-}" svc digest
-    for svc in tor monero p2pool xmrig-proxy dashboard; do
+    for svc in tor monero p2pool xmrig-proxy caddy socket-proxy dashboard; do
         if [ "$svc" = dashboard ] && [ -n "$dashboard" ]; then
             digest="${dashboard##*@}"
         else
@@ -174,22 +174,9 @@ stage_compose() { # <version-tag> <stage-dir>  -> prints the COMPOSE_SOURCE line
     cat "$dir/COMPOSE_SOURCE" || return 1
 }
 
-# A bench build that leaves the DEFAULT registry in place will ask it for
-# pithead-<service>:$STACK_VERSION at first boot. Only the wizard's image is baked (below), so
-# every other service is a pull — and an UNRELEASED version has no such tags anywhere public.
-# The appliance then provisions, publishes its dashboard credentials, and comes up with ZERO
-# containers; five battery legs report that and take up to 25 minutes each to do it (#2043).
-#
-# The refs are the same ones verify_release_images checks, and the same five the bench publishes
-# to a local registry before a battery. Refuse here, in seconds, naming the remedy — the failure
-# is in the BUILD's configuration, not in the appliance, and the battery cannot tell the
-# difference from the inside.
-#
-# An unreachable registry refuses too, and correctly: an appliance built against a registry this
-# host cannot read is an appliance that cannot pull either.
-require_pullable_services() { # <registry> <stack-version>
+require_pullable_services() {
     local registry="$1" version="$2" svc missing=""
-    for svc in tor monero p2pool xmrig-proxy dashboard; do
+    for svc in tor monero p2pool xmrig-proxy caddy socket-proxy dashboard; do
         docker manifest inspect "${registry}/pithead-${svc}:${version}" >/dev/null 2>&1 ||
             missing="${missing} pithead-${svc}:${version}"
     done
