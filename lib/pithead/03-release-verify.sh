@@ -113,7 +113,7 @@ verify_release_images() {
 
 wait_services_healthy() {
     local -a svcs=(dashboard p2pool tor) state=() bound=()
-    local i cid line st sp iv rt elapsed=0 started=$SECONDS ok failed
+    local i cid line cs hs sp iv rt elapsed=0 started=$SECONDS ok failed
     for i in "${!svcs[@]}"; do
         state[i]=unknown
         bound[i]=120
@@ -121,35 +121,45 @@ wait_services_healthy() {
     while true; do
         ok=1
         for i in "${!svcs[@]}"; do
-            st=unknown
+            state[i]=unknown
             cid=$(docker compose ps -a -q "${svcs[$i]}" 2>/dev/null) || cid=""
-            if [ -n "$cid" ] && line=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}} {{if .Config.Healthcheck}}{{.Config.Healthcheck.StartPeriod.Seconds}} {{.Config.Healthcheck.Interval.Seconds}} {{.Config.Healthcheck.Retries}}{{else}}0 0 0{{end}}' "$cid" 2>/dev/null); then
-                read -r st sp iv rt <<<"$line"
+            if [ -n "$cid" ] && line=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{if .Config.Healthcheck}}{{.Config.Healthcheck.StartPeriod.Seconds}} {{.Config.Healthcheck.Interval.Seconds}} {{.Config.Healthcheck.Retries}}{{else}}0 0 0{{end}}' "$cid" 2>/dev/null); then
+                read -r cs hs sp iv rt <<<"$line"
                 case "$sp" in '' | *[!0-9]*) sp=0 ;; esac
                 case "$iv" in '' | *[!0-9]*) iv=0 ;; esac
                 case "$rt" in '' | *[!0-9]*) rt=0 ;; esac
                 bound[i]=$((sp + iv * rt + 60))
                 [ "${bound[$i]}" -lt 120 ] && bound[i]=120
+                if [ "$cs" = running ]; then
+                    state[i]=${hs:-unknown}
+                else
+                    state[i]=${cs:-unknown}
+                fi
             fi
-            [ -n "$st" ] || st=unknown
-            state[i]=$st
-            case "$st" in healthy | running | none) ;; *) ok=0 ;; esac
+            case "${state[$i]}" in
+            healthy | none) ;;
+            created | exited | stopped)
+                [ "${svcs[$i]}" = p2pool ] || ok=0
+                ;;
+            *) ok=0 ;;
+            esac
         done
         [ "$ok" = 1 ] && break
-        sleep 2
-        elapsed=$((elapsed + 2))
-        if [ $((SECONDS - started)) -gt "$elapsed" ]; then
-            elapsed=$((SECONDS - started))
-        fi
         failed=0
         for i in "${!svcs[@]}"; do
-            case "${state[$i]}" in healthy | running | none) continue ;; esac
+            case "${state[$i]}" in healthy | none) continue ;; esac
+            [ "${svcs[$i]}" = p2pool ] && container_state_is_stopped "${state[$i]}" && continue
             if [ "$elapsed" -ge "${bound[$i]}" ]; then
                 warn "Upgrade: ${svcs[$i]} did not become healthy within ${bound[$i]}s (status: ${state[$i]})."
                 failed=1
             fi
         done
         [ "$failed" = 0 ] || return 1
+        sleep 2
+        elapsed=$((elapsed + 2))
+        if [ $((SECONDS - started)) -gt "$elapsed" ]; then
+            elapsed=$((SECONDS - started))
+        fi
     done
     log "All enabled services healthy."
     return 0

@@ -195,7 +195,7 @@ case "$*" in
   "compose version"|"info") exit 0 ;;
   "exec tor test -f "*) exit 0 ;;
   "compose ps -a -q "*) echo "stub-${*: -1}" ;;
-  "inspect --format "*" stub-"*) echo "healthy 60 30 3" ;;
+  "inspect --format "*" stub-"*) echo "running healthy 60 30 3" ;;
   "inspect tor --format {{.State.Health.Status}}") echo "${TOR_HEALTH:-healthy}" ;;
   "inspect monerod --format {{.State.Running}}") echo "${MONEROD_RUNNING:-true}" ;;
   "inspect tari --format {{.State.Running}}") echo "${TARI_RUNNING-true}" ;;

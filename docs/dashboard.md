@@ -1812,7 +1812,8 @@ the host, with no SSH:
    dir with its data directories outside it — the bundle is extracted into a fresh sibling
    `pithead-v<new>/`, `config.json`, `.env`, and the control spool are carried over, and the new
    dir's `./pithead upgrade` runs; it waits until the dashboard, P2Pool and Tor all report healthy
-   together (Tor gets as long as its own healthcheck allows to bootstrap), and only then does
+   together (Tor gets as long as its own healthcheck allows to bootstrap; a P2Pool that the dashboard
+   is deliberately holding stopped until the chains sync counts as held, not failed), and only then does
    `current ->` repoint. If a service stays unhealthy or its state cannot be read within that bound,
    or Compose fails partway through the restart, the upgrade names the service, leaves `current ->`
    where it was, and restarts the previous release's stack from its own dir with that release's own
@@ -1858,9 +1859,10 @@ later ride out the restart.
 
 The button never appears on a source checkout — the runner refuses the request there, since a dev
 install updates with `git pull`. If the upgrade fails, the result says so in the view: a failed
-release lookup or bundle download changes nothing; a failure during `pithead upgrade` on the
-versioned layout restarts the previous release's stack, and in place leaves containers that were not
-yet recreated on the previous images. On a host, the result keeps the
+release lookup or bundle download changes nothing; a failure in `pithead upgrade` before it starts
+the new containers leaves the previous ones as they were; once they are started, a failed start or an
+unhealthy service on the versioned layout restarts the previous release's stack, and in place leaves
+the containers that were not yet recreated on the previous images. On a host, the result keeps the
 recovery command separate from the upgrade log. On an appliance, the card labels the tail as the
 machine's own log and does not show the host-only command or backup paths. There is no automatic
 rollback for an in-place upgrade — the images of the previous release stay on disk, and
