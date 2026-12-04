@@ -55,3 +55,6 @@ done
 rm -rf "$SLB"
 unset SLB appliance
 unset -f slb_probe
+
+# shellcheck source=tests/stack/appliance/test-appliance-sync-rigforge-bin.sh
+source "$HERE/appliance/test-appliance-sync-rigforge-bin.sh"
