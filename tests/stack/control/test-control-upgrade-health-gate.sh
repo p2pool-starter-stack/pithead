@@ -39,7 +39,7 @@ upg_step_order_unhealthy() {
 assert_eq "unhealthy service aborts upgrade before moving \`current ->\` (#4393)" \
     "$(upg_step_order_unhealthy)" "verify,compose,"
 
-upg_fake_previous_release() { # <dir>: a previous release whose `pithead up` records how it was started
+upg_fake_previous_release() {
     mkdir -p "$1"
     cat >"$1/pithead" <<'FAKE'
 #!/usr/bin/env bash
@@ -50,7 +50,7 @@ FAKE
 }
 
 echo "== black-box: a stubbed unhealthy dashboard aborts the versioned upgrade with rc=1, restores the previous stack through its own CLI, and never runs the symlink step (#4393) =="
-upg_abort_versioned() { # <up-rc>
+upg_abort_versioned() {
     local out rc step
     out=$(
         cd "$SANDBOX" || exit
@@ -110,9 +110,15 @@ upg_compose_fails() {
         upg_stub_common
         mutation_lock_acquire() { :; }
         mutation_lock_release() { :; }
-        compose_up_checked() { echo compose-fails; return 1; }
+        compose_up_checked() {
+            echo compose-fails
+            return 1
+        }
         wait_services_healthy() { echo gate-ran; }
-        error() { echo "ERROR: $*"; exit 1; }
+        error() {
+            echo "ERROR: $*"
+            exit 1
+        }
         stack_upgrade
     )
     rc=$?
@@ -124,7 +130,7 @@ assert_eq "compose up failing midway routes through versioned recovery, skips th
     "verify,compose-fails,rollback:SB/pithead-v9.9.8:up:STACK_VERSION=unset:PULL=never:LOCK=unset,ERROR: Upgrade failed during 'docker compose up' — see the error above.,rc=1"
 
 echo "== unit: restore_previous_stack resolves and validates the install \`current\` really points at (#4393) =="
-upg_restore_case() { # <setup-snippet>
+upg_restore_case() {
     (
         cd "$SANDBOX" || exit
         rm -rf pithead-v9.9.9 pithead-v9.9.8 pithead-v9.9.7 other current
@@ -208,7 +214,7 @@ assert_eq "exited services abort the gate naming each and its bound, and returns
     "WARN: Upgrade: dashboard did not become healthy within 210s (status: exited).WARN: Upgrade: p2pool did not become healthy within 210s (status: exited).rc=1"
 
 echo "== unit: the gate promotes only when dashboard, p2pool and tor are all healthy in one pass, and never on an unknown probe (#4393) =="
-health_sequence() { # <dashboard-seq> <p2pool-seq> <tor-seq>; tokens: a status, PSFAIL, NOID, INSPFAIL
+health_sequence() {
     (
         cd "$SANDBOX" || exit
         # shellcheck disable=SC1090
@@ -217,15 +223,18 @@ health_sequence() { # <dashboard-seq> <p2pool-seq> <tor-seq>; tokens: a status, 
         sleep() { :; }
         log() { :; }
         warn() { echo "WARN: $*"; }
+        # shellcheck disable=SC2034
         SEQ_dashboard="$1"
+        # shellcheck disable=SC2034
         SEQ_p2pool="$2"
+        # shellcheck disable=SC2034
         SEQ_tor="$3"
         CNT="$SANDBOX/seq-count.$$"
         mkdir -p "$CNT"
         : >"$CNT/dashboard"
         : >"$CNT/p2pool"
         : >"$CNT/tor"
-        seq_token() { # <service>
+        seq_token() {
             local var="SEQ_$1" n tokens
             read -r -a tokens <<<"${!var}"
             n=$(($(wc -l <"$CNT/$1") - 1))
