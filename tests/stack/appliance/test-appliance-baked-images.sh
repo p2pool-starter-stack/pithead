@@ -56,7 +56,6 @@ rm -rf "$SLB"
 unset SLB appliance
 unset -f slb_probe
 
-
 echo "== unit: pithead-sync installs the RigForge Rust binary only on checksum pass (#4532) =="
 RBSCRIPT="$ROOT/os/overlay/pithead-sync"
 mk_tmpdir RBS
