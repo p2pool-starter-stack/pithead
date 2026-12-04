@@ -16,7 +16,12 @@ jobs:
     environment: pin-bump
     permissions:
       contents: read
+      issues: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: develop
+          persist-credentials: false
       - name: Check the pin-bump App settings
         env:
           APP_CLIENT_ID: ${{ vars.PIN_BUMP_APP_CLIENT_ID }}
@@ -39,10 +44,6 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
           permission-issues: write
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: develop
-          persist-credentials: false
       - name: Detect a newer tor in the Alpine repository
         id: detect
         run: bash scripts/watch/tor-bump.sh detect >>"$GITHUB_OUTPUT"
@@ -56,7 +57,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           branch="bot/tor-${LATEST}"
-          state="$(gh pr list --state all --head "$branch" --json state,isCrossRepository \
+          state="$(gh pr list --state all --head "$branch" --limit 200 --json state,isCrossRepository \
             --jq 'map(select(.isCrossRepository | not) | .state) | if index("OPEN") then "OPEN" elif length > 0 then .[0] else "none" end')"
           if [ "$state" = OPEN ]; then
             echo "PR for ${LATEST} is already open"
@@ -133,9 +134,9 @@ jobs:
             fi
           done <<< "$rows"
       - name: Report the failed run on its tracking issue
-        if: failure() && steps.app.outputs.token != ''
+        if: failure()
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           TITLE: Tor pin bump run failed
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |

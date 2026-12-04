@@ -80,8 +80,9 @@ repository only; the repository setting that lets the Actions token create pull 
 (a private key of the App made for this use alone, so it can be revoked without touching its other
 keys). Until both are set, each run fails at its first step and names the missing setting, before
 it pushes anything; a run on any other branch never receives the key, so a dry run works only from
-`develop`. A failed run comments on, or opens, an `infra` tracking issue named after the workflow
-(per component for the shipped pins).
+`develop`. Every failed run comments on, or opens, an `infra` tracking issue named after the workflow
+(per component for the shipped pins), a missing setting or a revoked key included: the report uses
+the App token when the run minted one and the Actions token, which may open issues, when it did not.
 
 Advisories are the one thing the watch cannot see: `monerod`, `p2pool` and `xmrig-proxy` install
 sha256-verified static binaries with no package metadata, so the Trivy sweep reports no CVEs for
