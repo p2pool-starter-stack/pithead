@@ -464,9 +464,9 @@ forks first thing and does two steps:
 
    When the baked tree carries a RigForge Rust binary seed (`prebuilt/rust/rigforge` plus its
    `rigforge.sha256` record), `pithead-sync` installs it on every boot, but only after
-   `sha256sum -c` passes. It installs mode 0755 root:root into `/data/pithead/rigforge-bin/`
+   the hash of the seed file equals the one recorded for `rigforge` in `rigforge.sha256`. It installs mode 0755 root:root into `/data/rigforge-bin/`
    (`PITHEAD_SYNC_RIGFORGE_BIN` overrides the path), outside the synced tree, through a temporary
-   file and a rename. A seed whose checksum fails, or whose record is missing, prints one
+   file, re-hashed before a rename. A symlinked seed, record or install directory, or a directory at the install path, is refused. The binary is reinstalled when its mode or owner drifts. A seed whose checksum fails, or whose record is missing, prints one
    `REFUSED rigforge binary` line and leaves the installed binary alone; the rest of the sync
    still completes. A seed with a different valid checksum replaces the installed binary, which is
    how a pin move delivers its binary on the new slot's first boot. Without a seed the sync is

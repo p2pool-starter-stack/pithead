@@ -7,7 +7,7 @@ SRC="${PITHEAD_SYNC_SRC:-/opt/pithead}"
 DST="${PITHEAD_SYNC_DST:-/data/pithead}"
 RF_SRC="${PITHEAD_SYNC_RIGFORGE_SRC:-/opt/rigforge}"
 RF_DST="${PITHEAD_SYNC_RIGFORGE_DST:-/data/rigforge}"
-RF_BIN="${PITHEAD_SYNC_RIGFORGE_BIN:-/data/pithead/rigforge-bin/rigforge}"
+RF_BIN="${PITHEAD_SYNC_RIGFORGE_BIN:-/data/rigforge-bin/rigforge}"
 
 mkdir -p "$DST"
 for f in pithead pithead-completion.bash VERSION docker-compose.yml \
@@ -56,16 +56,24 @@ if [ -d "$RF_SRC" ]; then
         fi
     fi
     rf_seed="$RF_SRC/prebuilt/rust"
-    if [ -f "$rf_seed/rigforge" ]; then
-        if [ -f "$rf_seed/rigforge.sha256" ] && (cd "$rf_seed" && sha256sum -c --status rigforge.sha256) >/dev/null 2>&1; then
-            if ! cmp -s "$rf_seed/rigforge" "$RF_BIN"; then
-                rf_bin_dir=$(dirname "$RF_BIN")
+    if [ -e "$rf_seed/rigforge" ] || [ -L "$rf_seed/rigforge" ]; then
+        rf_want=""
+        if [ -f "$rf_seed/rigforge" ] && [ ! -L "$rf_seed/rigforge" ] && [ -f "$rf_seed/rigforge.sha256" ] && [ ! -L "$rf_seed/rigforge.sha256" ]; then
+            rf_want=$(awk 'NF == 2 && $2 == "rigforge" && $1 ~ /^[0-9a-f]{64}$/ { print $1 }' "$rf_seed/rigforge.sha256")
+        fi
+        rf_have=$(sha256sum <"$rf_seed/rigforge" 2>/dev/null | cut -d' ' -f1 || true)
+        if [ -n "$rf_want" ] && [ "$rf_want" = "$rf_have" ]; then
+            rf_bin_dir=$(dirname "$RF_BIN")
+            if [ -d "$RF_BIN" ] || [ -L "$rf_bin_dir" ]; then
+                echo "pithead-sync: REFUSED rigforge binary: install location is not a plain path; keeping the installed version" >&2
+            elif ! cmp -s "$rf_seed/rigforge" "$RF_BIN" || [ "$(stat -c %a:%u "$RF_BIN" 2>/dev/null)" != "755:$(id -u)" ]; then
                 rf_owner=()
                 [ "$(id -u)" = 0 ] && rf_owner=(-o root -g root)
                 rf_tmp="$RF_BIN.new.$$"
                 if mkdir -p "$rf_bin_dir" && chmod 755 "$rf_bin_dir" &&
                     { [ "$(id -u)" != 0 ] || chown root:root "$rf_bin_dir"; } &&
-                    install -m 755 "${rf_owner[@]}" "$rf_seed/rigforge" "$rf_tmp" && mv -f "$rf_tmp" "$RF_BIN"; then
+                    install -m 755 "${rf_owner[@]}" "$rf_seed/rigforge" "$rf_tmp" &&
+                    [ "$(sha256sum <"$rf_tmp" | cut -d' ' -f1)" = "$rf_want" ] && mv -fT "$rf_tmp" "$RF_BIN"; then
                     echo "pithead-sync: rigforge binary installed at $RF_BIN"
                 else
                     rm -f "$rf_tmp"

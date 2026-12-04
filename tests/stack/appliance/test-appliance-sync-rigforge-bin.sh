@@ -12,10 +12,10 @@ rb_seed() {
 rb_sync() {
     PITHEAD_SYNC_SRC="$RBS/opt-pithead" PITHEAD_SYNC_DST="$RBS/data/pithead" \
         PITHEAD_SYNC_RIGFORGE_SRC="$RBS/opt-rigforge" PITHEAD_SYNC_RIGFORGE_DST="$RBS/data/rigforge" \
-        PITHEAD_SYNC_RIGFORGE_BIN="$RBS/data/pithead/rigforge-bin/rigforge" \
+        PITHEAD_SYNC_RIGFORGE_BIN="$RBS/data/rigforge-bin/rigforge" \
         bash "$RBSCRIPT" 2>&1
 }
-RB_BIN="$RBS/data/pithead/rigforge-bin/rigforge"
+RB_BIN="$RBS/data/rigforge-bin/rigforge"
 printf 'program' >"$RBS/opt-rigforge/rigforge.sh"
 
 out=$(rb_sync)
@@ -54,6 +54,39 @@ assert_not_contains "replaced seed: no refusal" "$out" "REFUSED"
 out=$(rb_sync)
 assert_not_contains "unchanged seed: no reinstall" "$out" "installed at"
 assert_eq "unchanged seed: binary intact" "$(cat "$RB_BIN")" "rust-v2"
+chmod 777 "$RB_BIN"
+out=$(rb_sync)
+assert_eq "mode drift on an unchanged binary is repaired" "$(stat -c %a "$RB_BIN")" "755"
+assert_contains "mode drift: reinstall announced" "$out" "installed at"
+
+printf '%s  other\n' "$(sha256sum <"$RBS/opt-rigforge/prebuilt/rust/rigforge" | cut -d' ' -f1)" >"$RBS/opt-rigforge/prebuilt/rust/rigforge.sha256"
+printf 'evil' >"$RBS/opt-rigforge/prebuilt/rust/rigforge"
+out=$(rb_sync)
+assert_contains "a record naming another file is refused" "$out" "REFUSED rigforge binary: checksum mismatch"
+assert_eq "a record naming another file: previous binary kept" "$(cat "$RB_BIN")" "rust-v2"
+
+rb_seed 'rust-v3'
+mv "$RBS/opt-rigforge/prebuilt/rust/rigforge" "$RBS/real-seed"
+ln -s "$RBS/real-seed" "$RBS/opt-rigforge/prebuilt/rust/rigforge"
+out=$(rb_sync)
+assert_contains "a symlinked seed is refused" "$out" "REFUSED rigforge binary"
+assert_eq "a symlinked seed: previous binary kept" "$(cat "$RB_BIN")" "rust-v2"
+rm -f "$RBS/opt-rigforge/prebuilt/rust/rigforge"
+
+rb_seed 'rust-v4'
+mv "$RBS/data/rigforge-bin" "$RBS/real-bin"
+ln -s "$RBS/real-bin" "$RBS/data/rigforge-bin"
+out=$(rb_sync)
+assert_contains "a symlinked install directory is refused" "$out" "REFUSED rigforge binary"
+assert_eq "a symlinked install directory: nothing written through it" "$(cat "$RBS/real-bin/rigforge")" "rust-v2"
+rm -f "$RBS/data/rigforge-bin"
+mv "$RBS/real-bin" "$RBS/data/rigforge-bin"
+
+rm -f "$RB_BIN"
+mkdir "$RB_BIN"
+out=$(rb_sync)
+assert_contains "a directory at the install path is refused" "$out" "REFUSED rigforge binary"
+if [ -z "$(ls -A "$RB_BIN")" ]; then ok "a directory at the install path stays empty"; else bad "a directory at the install path stays empty" "written into"; fi
 rm -rf "$RBS"
 unset -f rb_seed rb_sync
 unset RBS RBSCRIPT RB_BIN out
