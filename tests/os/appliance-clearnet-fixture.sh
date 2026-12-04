@@ -16,22 +16,22 @@ _control_apply_idle() {
 }
 
 _clearnet_apply_once() {
-    local raw rc=0 here
+    local dir rc=0 here nl=$'\n'
     here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-    raw=$(mktemp)
+    dir=$(mktemp -d) || return 1
     _ssh 'set -euo pipefail
 cd /data/pithead
 jq ".p2pool.clearnet = true" config.json >config.json.os2333-clearnet
 chmod 600 config.json.os2333-clearnet
 mv config.json.os2333-clearnet config.json
 ./pithead apply -y
-jq -e ".p2pool.clearnet == true" config.json >/dev/null' >"$raw" 2>&1 || rc=$?
+jq -e ".p2pool.clearnet == true" config.json >/dev/null' >"$dir/raw" 2>&1 || rc=$?
     if [ "$rc" -ne 0 ]; then
-        [ ! -s "${SSH_ERR:-}" ] || cat -- "$SSH_ERR" >>"$raw"
-        os_redact_addr <"$raw" >"$raw.redacted" || echo "the apply output could not be redacted, so it is withheld" >"$raw.redacted"
-        CLEARNET_FIXTURE_DIAG="${CLEARNET_FIXTURE_DIAG:+$CLEARNET_FIXTURE_DIAG$'\n'}clearnet apply exit=$rc$'\n'$(bash "$here/../../scripts/sanitize-test-log.sh" --lines 12 --width 240 "$raw.redacted")"
+        [ ! -s "${SSH_ERR:-}" ] || cat -- "$SSH_ERR" >>"$dir/raw"
+        os_redact_addr <"$dir/raw" >"$dir/redacted" || echo "the apply output could not be redacted, so it is withheld" >"$dir/redacted"
+        CLEARNET_FIXTURE_DIAG="${CLEARNET_FIXTURE_DIAG:+$CLEARNET_FIXTURE_DIAG$nl}clearnet apply exit=$rc$nl$(bash "$here/../../scripts/sanitize-test-log.sh" --lines 12 --width 240 "$dir/redacted")"
     fi
-    rm -f "$raw" "$raw.redacted"
+    rm -rf "$dir"
     return "$rc"
 }
 
@@ -47,10 +47,10 @@ reserved_node_clearnet_fixture() {
 _clearnet_fixture_self_test() (
     local idle_probes=0 now=0 f=0 count
     count=$(mktemp)
-    trap 'rm -f "$count"' RETURN
     date() { echo "$now"; }
     sleep() { now=$((now + 3)); }
     _ssh() {
+        case "$1" in *'pithead-control.path'*'pithead-control.service'*'flock -n /data/pithead/.pithead.lock true'*) ;; *) return 1 ;; esac
         idle_probes=$((idle_probes + 1))
         [ "$idle_probes" -gt "$busy_probes" ]
     }
@@ -64,7 +64,7 @@ _clearnet_fixture_self_test() (
         echo >>"$count"
         [ "$(wc -l <"$count")" -gt "$fail_calls" ] && return 0
         printf 'noise\n[ERROR] failed to apply the config: conflict for 4%s\n' "$(printf '%94s' '' | tr ' ' A)"
-        return 1
+        return 7
     }
     fail_calls=1
     reserved_node_clearnet_fixture || f=$((f + 1))
@@ -73,14 +73,15 @@ _clearnet_fixture_self_test() (
     : >"$count"
     reserved_node_clearnet_fixture && f=$((f + 1))
     [ "$(wc -l <"$count")" -eq 2 ] || f=$((f + 1))
-    case "$CLEARNET_FIXTURE_DIAG" in *'exit=1'*'failed to apply'*) ;; *) f=$((f + 1)) ;; esac
-    [ "$(printf '%s\n' "$CLEARNET_FIXTURE_DIAG" | grep -c 'exit=1')" -eq 2 ] || f=$((f + 1))
+    case "$CLEARNET_FIXTURE_DIAG" in *'exit=7'*'failed to apply'*) ;; *) f=$((f + 1)) ;; esac
+    [ "$(printf '%s\n' "$CLEARNET_FIXTURE_DIAG" | grep -cx 'clearnet apply exit=7')" -eq 2 ] || f=$((f + 1))
     case "$CLEARNET_FIXTURE_DIAG" in *'[redacted-address]'*) ;; *) f=$((f + 1)) ;; esac
     case "$CLEARNET_FIXTURE_DIAG" in *4AAAAAAAAAA*) f=$((f + 1)) ;; esac
     fail_calls=5
     : >"$count"
     _control_apply_idle() { [ "$(wc -l <"$count")" -eq 0 ]; }
     reserved_node_clearnet_fixture && f=$((f + 1))
-    case "$CLEARNET_FIXTURE_DIAG" in *'exit=1'*) ;; *) f=$((f + 1)) ;; esac
+    case "$CLEARNET_FIXTURE_DIAG" in *'exit=7'*) ;; *) f=$((f + 1)) ;; esac
+    rm -f "$count"
     [ "$f" -eq 0 ]
 )

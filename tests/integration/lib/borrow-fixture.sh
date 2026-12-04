@@ -19,7 +19,7 @@ repoint_miner() {
     local primary
     primary="$(on_miner "jq -r '.pools[0].url' '$MINER_XMRIG_CONFIG'")"
     [ -n "$primary" ] && step "miner primary pool is now: $primary"
-    MINER_WORKER_NAME="$(on_miner "jq -r '.pools[0] | (.[\"rig-id\"] // .user // empty)' '$MINER_XMRIG_CONFIG'")" || MINER_WORKER_NAME=
+    MINER_WORKER_NAME="$(on_miner "jq -r '.pools[0] | [.[\"rig-id\"], .user] | map(select(type == \"string\" and . != \"\")) | first // empty' '$MINER_XMRIG_CONFIG'")" || MINER_WORKER_NAME=
     [[ "$MINER_WORKER_NAME" =~ ^[A-Za-z0-9._:@+-]+$ ]] || {
         MINER_WORKER_NAME=
         warn "the bench pool carries no usable rig-id or user; worker gates count proxy workers instead"
@@ -153,11 +153,11 @@ wait_workers() {
     while :; do
         got="$(on_bench "curl -fsS --max-time 8 http://127.0.0.1:8000/api/state 2>/dev/null | jq -r --arg n '$name' 'if \$n == \"\" then .proxy_workers // 0 else [.workers[]? | select(.name == \$n and .status == \"online\")] | length end' 2>/dev/null" || echo 0)"
         [ -n "$got" ] && [ "$got" -ge "$want" ] 2>/dev/null && {
-            ok "$got worker(s) mining through the test bench${name:+ ($name)}"
+            ok "$got worker(s) mining through the test bench${name:+ (the borrowed rig)}"
             return 0
         }
         [ "$(date +%s)" -ge "$deadline" ] && {
-            warn "only $got worker(s)${name:+ named $name} connected after $((${2:-180}))s (wanted $want)"
+            warn "only $got worker(s)${name:+ for the borrowed rig} connected after $((${2:-180}))s (wanted $want)"
             return 1
         }
         sleep 8

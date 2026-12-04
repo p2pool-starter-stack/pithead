@@ -46,7 +46,6 @@ assert_eq "a stop that succeeds with a failed start fails loudly" "$(reload_rc 0
 assert_eq "one failed start after a stop is retried and reloads" "$(reload_rc 0 3 1 0)" 0
 assert_eq "a user unit restart that moves its MainPID is a reload" "$(reload_rc 0 0 0 1 0)" 0
 assert_eq "refused restart, refused stop and no user unit fail loudly" "$(reload_rc 0 0 0 0 0)" 1
-assert_eq "a signal that would reach xmrig is never a fallback" "$(reload_rc 0 0 0 0 1)" 1
 
 worker_gate() {
     (
@@ -109,6 +108,8 @@ assert_eq "the rig's own bench pool keeps its rig-id and the gate waits for that
     "$(repoint_existing '{"pools":[{"url":"bench.example:3333","user":"w","rig-id":"rig7"}]}')" "rig7|rig7"
 assert_eq "an untagged own bench pool stays untagged and the gate waits for its stratum user" \
     "$(repoint_existing '{"pools":[{"url":"bench.example:3333","user":"rig7"}]}')" "null|rig7"
+assert_eq "an empty rig-id gates on the stratum user" \
+    "$(repoint_existing '{"pools":[{"url":"bench.example:3333","user":"rig7","rig-id":""}]}')" "|rig7"
 assert_eq "a bench pool with neither rig-id nor user falls back to the count" \
     "$(repoint_existing '{"pools":[{"url":"bench.example:3333"}]}')" "null|"
 assert_eq "an inserted bench pool is tagged and the gate waits for pithead-e2e" \

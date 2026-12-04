@@ -399,8 +399,9 @@ via an `EXIT` trap):
    root-run unit may only be allowed `stop` then `start`) and fails unless the unit's MainPID changed;
    there is no signal fallback, since a signal proves no reload. Every worker gate
    after a borrow or re-arm waits for an online worker named after the bench pool's `rig-id`, or its
-   stratum `user` when it has none (the name xmrig-proxy lists it under; RigForge sets `user` to the
-   rig name), so another worker on the proxy cannot satisfy it. A bench pool with neither falls back
+   stratum `user` when that is empty (the name xmrig-proxy lists it under), so another worker on the
+   proxy cannot satisfy it. The gate's log lines never print that name, because a stratum `user` can
+   be a payout address. A bench pool with neither, or a name outside `[A-Za-z0-9._:@+-]`, falls back
    to counting proxy workers, with a warning ([#3972](https://github.com/p2pool-starter-stack/pithead/issues/3972)).
    With `--no-miner` nothing is borrowed, and the harness runs with `--no-mining-asserts`: the
    workers-online and stratum-hashes assertions skip with a logged notice while every other
