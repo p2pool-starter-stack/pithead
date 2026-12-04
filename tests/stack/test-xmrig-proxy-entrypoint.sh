@@ -93,15 +93,18 @@ xpk_ensure() {
     : >"$XPK_LOG"
     rm -f "$XPK/tls/cert.pem" "$XPK/tls/key.pem"
     (cd "$XPK" && PATH="$XPK/bin:$PATH" XPK_LOG="$XPK_LOG" PROXY_RUNNING="$1" bash -Eeuo pipefail -c \
-        'source "$1"; ensure_owner() { :; }; STRATUM_TLS=true PROXY_TLS_DIR="$2" APP_UID=1 APP_GID=1 ensure_stratum_tls_cert' _ "$STACK" "$XPK/tls") >/dev/null 2>&1
+        'source "$1"; ensure_owner() { :; }; STRATUM_TLS=true PROXY_TLS_DIR="$2" ensure_stratum_tls_cert' _ "$STACK" "$XPK/tls") >"$XPK/ensure.out" 2>&1
 }
 XPK_LOG="$XPK/docker.log"
 xpk_ensure true
+assert_rc "ensure_stratum_tls_cert runs with a running proxy" "$?" 0
+assert_eq "ensure_stratum_tls_cert wrote the pair" "$(test -f "$XPK/tls/cert.pem" && test -f "$XPK/tls/key.pem" && echo yes)" yes
 assert_contains "new key pair restarts a running xmrig-proxy" "$(cat "$XPK_LOG")" "compose restart xmrig-proxy"
 xpk_ensure false
 assert_not_contains "new key pair leaves a stopped xmrig-proxy alone" "$(cat "$XPK_LOG")" "compose restart"
 : >"$XPK_LOG"
 (cd "$XPK" && PATH="$XPK/bin:$PATH" XPK_LOG="$XPK_LOG" bash -Eeuo pipefail -c \
-    'source "$1"; ensure_owner() { :; }; STRATUM_TLS=true PROXY_TLS_DIR="$2" APP_UID=1 APP_GID=1 ensure_stratum_tls_cert' _ "$STACK" "$XPK/tls") >/dev/null 2>&1
+    'source "$1"; ensure_owner() { :; }; STRATUM_TLS=true PROXY_TLS_DIR="$2" ensure_stratum_tls_cert' _ "$STACK" "$XPK/tls") >"$XPK/ensure.out" 2>&1
+assert_rc "ensure_stratum_tls_cert runs with an existing pair" "$?" 0
 assert_eq "an existing key pair restarts nothing" "$(cat "$XPK_LOG")" ""
 unset XPK XPK_LOG

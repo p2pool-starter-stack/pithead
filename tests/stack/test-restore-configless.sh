@@ -13,7 +13,7 @@ printf 'DASHBOARD_DATA_DIR=%s\n' "$BK/custom/dashboard" >>"$BK/.env"
 (cd "$BK" && PITHEAD_BACKUP_PASSPHRASE='reset recovery fixture' PATH="$BK/bin:$PATH" ./pithead backup -y) >"$RCF/backup.log" 2>&1
 assert_rc "configless fixture creates a real encrypted backup" "$?" 0
 RCF_ARCHIVE=$(find "$BK/backups" -name '*.enc' -print -quit)
-cat >"$BK/bin/docker" <<'EOF'
+cat >"$RCF/docker-stub" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"${DOCKER_LOG:?}"
 case "$1" in
@@ -58,6 +58,7 @@ rm) rm -f "${ACTIVE_FILE:-/dev/null}" ;;
 esac
 exit 0
 EOF
+cp "$RCF/docker-stub" "$BK/bin/docker"
 chmod +x "$BK/bin/docker"
 export DOCKER_LOG="$RCF/docker.log"
 : >"$DOCKER_LOG"
@@ -173,6 +174,7 @@ assert_rc "fresh default-path restore needs no configuration or reset record" "$
 assert_eq "fresh default restore preserves dashboard data" "$(cat "$BK/data/dashboard/dashboard.db")" DBDATA-ORIG
 echo "== config-reset retries a failed Compose shutdown =="
 : >"$DOCKER_LOG"
+cp "$RCF/docker-stub" "$BK/bin/docker"
 export DOWN_FAIL_FILE="$RCF/down-fails" PITHEAD_RESET_DOWN_RETRY_S=0
 printf 2 >"$DOWN_FAIL_FILE"
 out=$(cd "$BK" && PITHEAD_APPLIANCE=0 PATH="$BK/bin:$PATH" ./pithead config-reset -y 2>&1)
