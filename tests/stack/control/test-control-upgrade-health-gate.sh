@@ -129,6 +129,43 @@ assert_eq "compose up failing midway routes through versioned recovery, skips th
     "$(upg_compose_fails)" \
     "verify,compose-fails,rollback:SB/pithead-v9.9.8:up:STACK_VERSION=unset:PULL=never:LOCK=unset,ERROR: Upgrade failed during 'docker compose up' — see the error above.,rc=1"
 
+echo "== black-box: a caddy restart failing after the onion capture restores the previous stack (#4393) =="
+upg_caddy_restart_fails() {
+    local out rc
+    out=$(
+        cd "$SANDBOX" || exit
+        rm -rf pithead-v9.9.9 pithead-v9.9.8 current
+        mkdir -p pithead-v9.9.9
+        upg_fake_previous_release pithead-v9.9.8
+        ln -sfn pithead-v9.9.8 current
+        cd pithead-v9.9.9 || exit
+        # shellcheck disable=SC1090
+        source "$STACK"
+        set +e
+        upg_stub_common
+        mutation_lock_acquire() { :; }
+        mutation_lock_release() { :; }
+        # shellcheck disable=SC2034
+        DASHBOARD_ONION_ENABLED=true
+        render_env() { [ -z "${1:-}" ] || : >"$1"; }
+        onion_missing() { return 0; }
+        provision_dashboard_onion() { :; }
+        wait_services_healthy() { echo gate-ran; }
+        docker() { [ "$1 $2" = "compose restart" ] && return 1; }
+        error() {
+            echo "ERROR: $*"
+            exit 1
+        }
+        stack_upgrade
+    )
+    rc=$?
+    printf '%s\n' "$out" | grep -xE 'gate-ran|symlink|provision|ERROR: .*|rollback:[^ ]*' | sed "s|$SANDBOX|SB|g" | tr '\n' ','
+    printf 'rc=%s' "$rc"
+}
+assert_eq "a failed caddy restart after the onion capture restores the previous stack and never promotes (#4393)" \
+    "$(upg_caddy_restart_fails)" \
+    "rollback:SB/pithead-v9.9.8:up:STACK_VERSION=unset:PULL=never:LOCK=unset,ERROR: Upgrade failed restarting caddy after the onion address was captured — see the error above.,rc=1"
+
 echo "== unit: restore_previous_stack resolves and validates the install \`current\` really points at (#4393) =="
 upg_restore_case() {
     (
@@ -157,8 +194,8 @@ assert_eq "a current resolving to a non-versioned directory is refused (#4393)" 
     "WARN: SB/current does not resolve to a previous pithead-vX.Y.Z install under SB, so the previous stack was not restored — restart it from its own directory with ./pithead up.,rc=0,"
 assert_eq "a current pointing at the running dir restores nothing (#4393)" \
     "$(upg_restore_case 'ln -sfn pithead-v9.9.9 current')" "rc=0,"
-assert_eq "no current at all restores nothing (#4393)" \
-    "$(upg_restore_case ':')" "rc=0,"
+assert_eq "no current at all restores nothing and says so (#4393)" \
+    "$(upg_restore_case ':')" "WARN: SB has no current symlink, so there is no previous release to restore — the new stack is left as it is.,rc=0,"
 
 echo "== unit: the health gate sizes its bound on the container's own start_period, interval and retries (#4393) =="
 health_wait_stubbed() {
@@ -220,7 +257,7 @@ health_sequence() {
         # shellcheck disable=SC1090
         source "$STACK"
         set +e
-        sleep() { :; }
+        sleep() { SECONDS=$((SECONDS + ${SLEEP_ADVANCE:-0})); }
         log() { :; }
         warn() { echo "WARN: $*"; }
         # shellcheck disable=SC2034
@@ -259,6 +296,7 @@ health_sequence() {
         }
         wait_services_healthy
         echo "rc=$?"
+        [ -z "${SLEEP_ADVANCE:-}" ] || echo "dashboard-polls=$(wc -l <"$CNT/dashboard")"
         rm -rf "$CNT"
     ) | tr -d '\n'
 }
@@ -282,3 +320,6 @@ assert_eq "a dashboard that went unhealthy while p2pool was still starting is no
     "WARN: Upgrade: dashboard did not become healthy within 210s (status: unhealthy).rc=1"
 assert_eq "a dashboard that recovers before the bound passes once all three read healthy together (#4393)" \
     "$(health_sequence 'healthy unhealthy unhealthy healthy' 'starting starting starting starting healthy' healthy)" "rc=0"
+assert_eq "the bound counts real elapsed seconds, not only the 2s sleeps: a slow docker daemon cannot stretch it (#4393)" \
+    "$(SLEEP_ADVANCE=100 health_sequence PSFAIL healthy healthy)" \
+    "WARN: Upgrade: dashboard did not become healthy within 120s (status: unknown).rc=1dashboard-polls=2"

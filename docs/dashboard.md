@@ -1816,8 +1816,12 @@ the host, with no SSH:
    `current ->` repoint. If a service stays unhealthy or its state cannot be read within that bound,
    or Compose fails partway through the restart, the upgrade names the service, leaves `current ->`
    where it was, and restarts the previous release's stack from its own dir with that release's own
-   `./pithead up` (its Tor-only egress rules and image tags, no pulls); the previous dir stays intact
-   as the rollback copy. Any other layout (a plain `pithead/` extract, or data
+   `./pithead up` (its Tor-only egress rules and its own image tags; it pulls no release images
+   and re-verifies their signatures as every `up` does). The control-runner units are repointed only
+   after that check passes, so an aborted upgrade leaves the previous install's units serving the
+   restarted dashboard; the previous dir stays intact as the rollback copy. Without a `current ->`
+   symlink naming a previous `pithead-vX.Y.Z` beside the new dir there is nothing to restart: the
+   upgrade says so and leaves the new stack as it is. Any other layout (a plain `pithead/` extract, or data
    directories living inside the install dir) gets the bundle extracted in place instead — and
    because no previous dir survives there, the runner first copies `config.json` and `.env` to
    timestamped `.bak-upgrade-*` siblings, refusing to proceed if it cannot; the newest three

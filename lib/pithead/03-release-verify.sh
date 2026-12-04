@@ -113,7 +113,7 @@ verify_release_images() {
 
 wait_services_healthy() {
     local -a svcs=(dashboard p2pool tor) state=() bound=()
-    local i cid line st sp iv rt elapsed=0 ok failed
+    local i cid line st sp iv rt elapsed=0 started=$SECONDS ok failed
     for i in "${!svcs[@]}"; do
         state[i]=unknown
         bound[i]=120
@@ -138,6 +138,9 @@ wait_services_healthy() {
         [ "$ok" = 1 ] && break
         sleep 2
         elapsed=$((elapsed + 2))
+        if [ $((SECONDS - started)) -gt "$elapsed" ]; then
+            elapsed=$((SECONDS - started))
+        fi
         failed=0
         for i in "${!svcs[@]}"; do
             case "${state[$i]}" in healthy | running | none) continue ;; esac
@@ -155,7 +158,10 @@ wait_services_healthy() {
 restore_previous_stack() {
     local root here prev
     is_versioned_install_dir "$PWD" || return 0
-    [ -L "$(dirname "$PWD")/current" ] || return 0
+    if [ ! -L "$(dirname "$PWD")/current" ]; then
+        warn "$(dirname "$PWD") has no current symlink, so there is no previous release to restore — the new stack is left as it is."
+        return 0
+    fi
     root=$(cd -- "$(dirname "$PWD")" && pwd -P) || return 0
     here=$(pwd -P)
     prev=$(cd -- "$root/current" 2>/dev/null && pwd -P) || prev=""
@@ -258,7 +264,10 @@ stack_upgrade() {
     if [ "${DASHBOARD_ONION_ENABLED:-false}" == "true" ] && onion_missing "${DASHBOARD_ONION:-}"; then
         if provision_dashboard_onion && render_env; then
             generate_caddyfile
-            docker compose restart caddy
+            if ! docker compose restart caddy; then
+                restore_previous_stack
+                error "Upgrade failed restarting caddy after the onion address was captured — see the error above."
+            fi
         fi
     fi
     if ! wait_services_healthy; then
