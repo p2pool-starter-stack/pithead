@@ -86,6 +86,28 @@ class TestTracker:
         assert t.observe(RIG, "10.0.0.1", (("mac", "bb"),), None, 101) is True
         assert not t.faulted(RIG, 101)
 
+    def test_a_fingerprint_change_after_the_window_is_moved(self):
+        t = RigIdentityTracker()
+        t.observe(RIG, "10.0.0.1", (("mac", "aa"),), None, 100)
+        t.sweep(100 + IDENTITY_WINDOW_S + 500)
+        assert t.observe(RIG, "10.0.0.1", (("mac", "bb"),), None, 100 + IDENTITY_WINDOW_S + 500)
+
+    def test_remembered_fingerprints_are_bounded(self, monkeypatch):
+        monkeypatch.setattr(worker_identity, "_MAX_REMEMBERED", 4)
+        t = RigIdentityTracker()
+        for i in range(20):
+            t.observe(f"{i:032x}", "10.0.0.1", (("mac", "aa"),), None, 100 + i)
+        assert len(t._fingerprints) == 4
+
+    def test_the_moved_clock_map_is_bounded(self, monkeypatch):
+        monkeypatch.setattr(worker_identity, "_MAX_REMEMBERED", 4)
+        t = RigIdentityTracker()
+        for i in range(20):
+            rig = f"{i:032x}"
+            t.observe(rig, "10.0.0.1", (("mac", "aa"),), None, 100)
+            t.observe(rig, "10.0.0.1", (("mac", "bb"),), None, 101)
+        assert len(t._moved_at) == 4
+
 
 class TestPoll:
     def test_two_simulated_sources_raise_and_decay(self, svc):
@@ -128,14 +150,43 @@ class TestPoll:
         assert not marked[0]["duplicate_identity"]
 
     def test_the_fault_survives_a_failed_miners_fetch(self, svc, monkeypatch):
-        monkeypatch.setattr(
-            xmrig_client, "WORKER_ENDPOINTS", [{"name": "rig1", "read_token": "t1"}]
-        )
         miners = _miners(_miner("10.0.0.1"), _miner("10.0.0.2"))
         marked = _poll(svc, [_row("10.0.0.2")], [_reply()], 1000, miners=miners)
         assert marked[0]["duplicate_identity"]
+        svc.proxy_client.get_miners.side_effect = RuntimeError("proxy down")
         marked = _poll(svc, [_row("10.0.0.2")], [_reply()], 1001)
+        svc.proxy_client.get_miners.assert_called_once()
         assert marked[0]["duplicate_identity"]
+
+    def test_a_default_clone_pair_with_no_stratum_rig_id_raises_from_the_login(self, svc):
+        miners = _miners(
+            _miner("10.0.0.1", rig_id=None, user="rig1"),
+            _miner("10.0.0.2", rig_id=None, user="rig1"),
+        )
+        marked = _poll(svc, [_row("10.0.0.2", name="rig1")], [_reply()], 1000, miners=miners)
+        assert marked[0]["duplicate_identity"]
+        assert worker_identity._faulted_names == {"rig1"}
+
+    def test_a_login_suffix_still_maps_to_the_worker(self, svc):
+        miners = _miners(
+            _miner("10.0.0.1", rig_id=None, user="rig1+5000"),
+            _miner("10.0.0.2", rig_id=None, user="rig1+5000"),
+        )
+        marked = _poll(svc, [_row("10.0.0.2", name="rig1")], [_reply()], 1000, miners=miners)
+        assert marked[0]["duplicate_identity"]
+
+    def test_connections_under_another_login_are_not_attributed(self, svc):
+        miners = _miners(
+            _miner("10.0.0.1", rig_id=None, user="rig2"),
+            _miner("10.0.0.2", rig_id=None, user="rig2"),
+        )
+        marked = _poll(svc, [_row("10.0.0.2", name="rig1")], [_reply()], 1000, miners=miners)
+        assert not marked[0]["duplicate_identity"]
+
+    def test_no_miners_fetch_without_a_feed_id(self, svc):
+        marked = _poll(svc, [_row("10.0.0.1")], [{"api_ok": False}], 1000)
+        svc.proxy_client.get_miners.assert_not_called()
+        assert not marked[0]["duplicate_identity"]
 
     def test_the_fault_decays_when_one_copy_stops_answering(self, svc):
         miners = _miners(_miner("10.0.0.1"), _miner("10.0.0.2"))
@@ -183,6 +234,22 @@ class TestPoll:
         ]
         _poll(svc, [_row("10.0.0.1")], [_reply(HINTS_B)], 1002)
         assert len(svc.state_manager.get_audit_events()) == 1
+
+    def test_a_stick_moved_after_a_quiet_gap_is_still_an_info_event(self, svc):
+        _poll(svc, [_row("10.0.0.1")], [_reply(HINTS_A)], 1000)
+        later = 1000 + IDENTITY_WINDOW_S + 30
+        _poll(svc, [_row("10.0.0.1")], [_reply(HINTS_B)], later)
+        _poll(svc, [_row("10.0.0.1")], [_reply(HINTS_B)], later + 30)
+        events = svc.state_manager.get_audit_events()
+        assert [(e["source"], e["action"], e["status"]) for e in events] == [
+            ("rig-identity", "moved-hardware", "info")
+        ]
+
+    def test_a_second_move_after_the_rate_limit_and_a_gap_is_recorded(self, svc):
+        _poll(svc, [_row("10.0.0.1")], [_reply(HINTS_A)], 1000)
+        _poll(svc, [_row("10.0.0.1")], [_reply(HINTS_B)], 1001)
+        _poll(svc, [_row("10.0.0.1")], [_reply(HINTS_A)], 1001 + 3700)
+        assert len(svc.state_manager.get_audit_events()) == 2
 
     def test_moved_hardware_events_are_rate_limited_per_rig_id(self, svc):
         flips = [HINTS_A, HINTS_B] * 4

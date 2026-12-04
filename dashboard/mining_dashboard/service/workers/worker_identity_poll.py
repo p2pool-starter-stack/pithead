@@ -76,6 +76,7 @@ async def observe_poll(svc, workers, results, miners=None, now=None):
     tracker.sweep(now)
     feed_ids = set()
     feed_creds = {}
+    ids_by_name = {}
     for w, extra in zip(workers, results, strict=False):
         rf = (extra or {}).get("rigforge")
         rig_id = xmrig_client._feed_rig_id(extra) if extra and extra.get("api_ok") else None
@@ -85,6 +86,7 @@ async def observe_poll(svc, workers, results, miners=None, now=None):
         name = w.get("name") or ""
         credential = _credential_key(name, rig_id)
         feed_creds.setdefault(rig_id, credential)
+        ids_by_name.setdefault(name.split("+")[0].strip(), rig_id)
         moved = tracker.observe(rig_id, _source_key(w.get("ip")), _fingerprint(rf), credential, now)
         if moved:
             await svc._record_audit_event(
@@ -97,7 +99,10 @@ async def observe_poll(svc, workers, results, miners=None, now=None):
                     "rig-moved", rig_id, w.get("ip"), repr(_fingerprint(rf))
                 ),
             )
+    if not feed_ids:
+        return
     payload = miners if miners is not None else await _fetch_miners(svc)
     for key, ip in _parse_proxy_miners(payload):
-        if key in feed_ids:
-            tracker.observe(key, _source_key(ip), None, feed_creds.get(key), now)
+        rig_id = key if key in feed_ids else ids_by_name.get(key.split("+")[0].strip())
+        if rig_id:
+            tracker.observe(rig_id, _source_key(ip), None, feed_creds.get(rig_id), now)
