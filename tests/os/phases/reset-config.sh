@@ -64,6 +64,7 @@ _phase_reset_config() {
         return 1
     fi
 
+    printf 'rc3591 snapshot log:\n%s\n' "$(_ssh 'cat /data/rc3591/snap.log' 2>&1)" >&2
     cr_stop_result=$(_ssh "cat /data/pithead/.reset-compose.result" 2>/dev/null) || cr_stop_result=unavailable
     # Both files must be present and bounded before absence of a warning is evidence.
     if cr_stop_output=$(_ssh "cd /data/pithead && test -f .reset-compose.log && test -f .reset-config-output.log && test \$(wc -c < .reset-compose.log) -le 65536 && test \$(wc -c < .reset-config-output.log) -le 65536 && cat .reset-compose.log .reset-config-output.log" 2>&1); then

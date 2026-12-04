@@ -1,0 +1,34 @@
+#!/bin/bash
+label=${1:-unlabeled}
+out=/data/rc3591/snap.log
+view=/run/rc-view
+mkdir -p /data/rc3591 "$view" 2>/dev/null || exit 0
+{
+    echo "=== rc3591 label=$label date=$(date -u +%FT%T.%NZ) boot=$(cat /proc/sys/kernel/random/boot_id) uptime=$(cut -d' ' -f1 /proc/uptime)"
+    if mount --bind /data "$view" && mount --make-private "$view"; then
+        for m in "$view"/containers/storage/overlay/*/merged; do
+            [ -d "$m" ] || continue
+            [ -n "$(ls -A "$m" 2>/dev/null)" ] || continue
+            echo "--- NON-EMPTY beneath mount: ${m#"$view"/containers/storage/overlay/}"
+            ls -la --time-style=full-iso "$m"
+        done
+        umount "$view"
+    else
+        echo "--- bind view failed"
+    fi
+    echo "--- merged currently mounted:"
+    findmnt -rn -o TARGET | grep '/containers/storage/overlay/.*/merged$'
+    case "$label" in
+    boot-up)
+        echo "--- layer map:"
+        mapfile -t ids < <(podman ps -a --external -q)
+        [ "${#ids[@]}" -eq 0 ] || podman inspect --format '{{.Name}} {{.GraphDriver.Data.MergedDir}}' "${ids[@]}"
+        ;;
+    shutdown | pre-reset) ;;
+    *)
+        echo "--- podman ps -a --external:"
+        podman ps -a --external --format '{{.ID}} {{.Names}} {{.Status}} {{.Mounts}}'
+        ;;
+    esac
+} >>"$out" 2>&1
+exit 0

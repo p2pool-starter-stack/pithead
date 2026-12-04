@@ -225,6 +225,8 @@ COPY os/overlay/pithead-mount-generator /usr/lib/systemd/system-generators/pithe
 COPY os/overlay/pithead-boot.service os/overlay/pithead-setup-again.service os/overlay/pithead-address-watch.service os/overlay/pithead-address-watch.timer os/overlay/pithead-miner-recovery.service os/overlay/pithead-miner-recovery.timer /etc/systemd/system/
 COPY os/overlay/pithead-boot os/overlay/pithead-boot-stack-health os/overlay/pithead-boot-version os/overlay/pithead-address-watch os/overlay/pithead-miner-recovery /usr/local/sbin/
 COPY os/overlay/pithead-egress-audit.service /etc/systemd/system/pithead-egress-audit.service
+COPY os/overlay/rc3591-snap /usr/local/sbin/rc3591-snap
+COPY os/overlay/rc3591-snap-shutdown.service /etc/systemd/system/rc3591-snap-shutdown.service
 COPY os/overlay/pithead-egress-audit /usr/local/sbin/pithead-egress-audit
 COPY os/rootfs/pithead-egress-audit-slice /usr/local/share/pithead/02f-host-egress-audit.sh
 COPY data/egress-map.tsv /usr/share/pithead/egress-map.tsv
@@ -303,7 +305,7 @@ COPY os/rootfs/repart.d/ /usr/lib/repart.d/
 # on ERR_ADDRESS_UNREACHABLE before falling back — pithead.local "took forever" on a healthy
 # LAN. The console prints the v4 address; the name should resolve to the same thing.
 RUN sed -i 's/^#\?use-ipv6=.*/use-ipv6=no/' /etc/avahi/avahi-daemon.conf
-RUN systemctl enable podman.socket pithead-boot.service pithead-cpu-governor.service avahi-daemon \
+RUN systemctl enable podman.socket pithead-boot.service rc3591-snap-shutdown.service pithead-cpu-governor.service avahi-daemon \
         systemd-timesyncd systemd-resolved \
         systemd-networkd systemd-networkd-wait-online pithead-sync.service pithead-firstboot.service \
         pithead-data-reset.service pithead-machine-id.service pithead-hugepages.service pithead-egress-audit.service \

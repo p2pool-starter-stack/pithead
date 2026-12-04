@@ -1,0 +1,13 @@
+[Unit]
+Description=Snapshot overlay merged dirs at shutdown (diagnostics for #3591)
+RequiresMountsFor=/data
+After=pithead-boot.service podman.socket local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/usr/local/sbin/rc3591-snap shutdown
+
+[Install]
+WantedBy=multi-user.target

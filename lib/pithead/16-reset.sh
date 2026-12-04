@@ -147,9 +147,11 @@ config_reset() {
     reset_slot_record_good || error "Could not preserve the boot slot before reset — configuration was not cleared."
     restore_save_reset_paths
     detect_os 2>/dev/null || true
+    /usr/local/sbin/rc3591-snap pre-reset 2>/dev/null || true
     if docker compose down --remove-orphans; then
         remove_deactivated_profile_containers
     else
+        /usr/local/sbin/rc3591-snap down-failed 2>/dev/null || true
         warn "Stack shutdown failed — continuing with the config wipe. Containers may still be running; fix the Compose error shown above."
     fi
     remove_tor_egress_when_idle ||
