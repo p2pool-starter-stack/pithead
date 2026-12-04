@@ -67,10 +67,22 @@ refuses to go on unless its sha256 equals the digest GitHub publishes for it (Mo
 `hashes.txt`, whose signature is not verified), then opens one `dependencies`-labelled PR per upstream
 version that moves the version and hash together, so a stale hash never lands. `RIGFORGE_REF` is
 resolved from the release tag to its commit. Monero only moves within its pinned minor: a release in
-a new minor is reported and never proposed, because that move stays a human decision (#1129). The Actions token
-opens these PRs, so they trigger no checks of their own: a maintainer pushes to the branch to start
-tiers 1 to 3, and the PR body names the `tier4-e2e` or `tier4-kvm` proof it needs before merge. A newer
-release supersedes the open PR for an older one of the same component, and a closed PR is taken as declined.
+a new minor is reported and never proposed, because that move stays a human decision (#1129). The developer
+App opens these PRs, so tiers 1 to 3 run as their own checks, and the PR body names the `tier4-e2e` or
+`tier4-kvm` proof it needs before merge. A newer release supersedes the open PR for an older one of the
+same component, and a closed PR is taken as declined.
+
+Both bump workflows, this one and `tor-bump.yml` below, push their branch and open their PR with a
+token for the developer App, minted in each run by `actions/create-github-app-token` for this
+repository only; the repository setting that lets the Actions token create pull requests stays off
+(#4677). They need a one-time setup by the owner: an environment named `pin-bump`, limited to the
+`develop` branch, with the variable `PIN_BUMP_APP_CLIENT_ID` (the App's client ID) and the secret `PIN_BUMP_APP_KEY`
+(a private key of the App made for this use alone, so it can be revoked without touching its other
+keys). Until both are set, each run fails at the settings check and names the missing setting, before
+it pushes anything; a run on any other branch never receives the key, so a dry run works only from
+`develop`. Every failed run comments on, or opens, an `infra` tracking issue named after the workflow
+(per component for the shipped pins), a missing setting or a revoked key included: the report uses
+the App token when the run minted one and the Actions token, which may open issues, when it did not.
 
 Advisories are the one thing the watch cannot see: `monerod`, `p2pool` and `xmrig-proxy` install
 sha256-verified static binaries with no package metadata, so the Trivy sweep reports no CVEs for
