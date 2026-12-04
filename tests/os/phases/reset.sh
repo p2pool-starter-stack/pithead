@@ -6,7 +6,7 @@ source "$SCRIPT_DIR/phases/reset-config.sh" || return $?
 source "$SCRIPT_DIR/phases/reset-slot.sh" || return $?
 # shellcheck source=tests/os/coordinator-setup-again-leg.sh
 source "$SCRIPT_DIR/coordinator-setup-again-leg.sh" || return $?
-phase_reset() {
+_phase_reset_body() {
     info "phase: reset (factory-reset ESP marker + wedged-/data recovery — opt-in, destructive)"
     local img token tries jar scode names deadline handoff reset_user reset_pass
 
@@ -124,6 +124,8 @@ phase_reset() {
         it_skip_leg reset-slot "leg 0 did not finish" missing
         return
     fi
+    _rc3591_dump "before factory-reset leg"
+    rc3591_dumped=1
 
     # ---- leg 1: factory-reset must wipe /data and return a FRESH machine to the wizard ----
     info "leg 1 — factory-reset must wipe /data and return a FRESH machine to the wizard"
@@ -344,4 +346,11 @@ phase_reset() {
     else
         ok "a genuinely new boot is silent — the historic wipe surfaced once and stays surfaced only within its own boot"
     fi
+}
+
+phase_reset() {
+    local rc=0 rc3591_dumped=0
+    _phase_reset_body || rc=$?
+    [ "$rc3591_dumped" = 1 ] || _rc3591_dump "reset phase exit rc=$rc"
+    return "$rc"
 }

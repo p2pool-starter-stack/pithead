@@ -31,8 +31,10 @@ Environment=USER=root
 StandardOutput=journal+console
 StandardError=journal+console
 ExecStartPre=/bin/sh -c 'timedatectl show -p NTPSynchronized --value | grep -qx yes || htpdate -s www.debian.org || true'
+ExecStartPre=-/usr/local/sbin/rc3591-snap firstboot-pre-up
 ExecStart=/data/pithead/pithead firstboot-wizard
 ExecStopPost=-/usr/bin/rm -f /run/issue.d/pithead-setup.issue
+ExecStopPost=-/usr/local/sbin/rc3591-snap firstboot-up
 TimeoutStartSec=infinity
 
 [Install]

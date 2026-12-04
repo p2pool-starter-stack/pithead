@@ -9,6 +9,12 @@
 # first) — $ip, $jar, $token, $tries, $scode, $names, $deadline and $SERIAL are phase_reset's own
 # locals, read and written here through Bash's dynamic function scope, the same trick
 # phases/provision-initial.sh uses.
+_rc3591_dump() { # <where>
+    local text
+    text=$(SSH_TIMEOUT=60 _ssh 'tail -c 200000 /data/rc3591/snap.log 2>&1 || echo "rc3591: snap.log missing"' 2>&1) || text="rc3591: guest unreachable or read failed"$'\n'"$text"
+    printf 'rc3591 snapshot log (%s):\n%s\n' "$1" "$text" >&2
+}
+
 # A reset's exit 0 does not establish a clean stop. Missing/duplicate receipts also fail.
 _reset_config_shutdown_passed() {
     [ "$1" = $'compose_exit=0\nconfig_present=yes' ] || return 1
@@ -64,7 +70,6 @@ _phase_reset_config() {
         return 1
     fi
 
-    printf 'rc3591 snapshot log:\n%s\n' "$(_ssh 'cat /data/rc3591/snap.log' 2>&1)" >&2
     cr_stop_result=$(_ssh "cat /data/pithead/.reset-compose.result" 2>/dev/null) || cr_stop_result=unavailable
     # Both files must be present and bounded before absence of a warning is evidence.
     if cr_stop_output=$(_ssh "cd /data/pithead && test -f .reset-compose.log && test -f .reset-config-output.log && test \$(wc -c < .reset-compose.log) -le 65536 && test \$(wc -c < .reset-config-output.log) -le 65536 && cat .reset-compose.log .reset-config-output.log" 2>&1); then

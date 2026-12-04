@@ -101,7 +101,9 @@ compose_up() {
         return 1
     fi
     local rc=0
+    /usr/local/sbin/rc3591-snap compose-pre-up >/dev/null 2>&1 </dev/null || true
     lan_guard_compose_up "${build_args[@]}" "$@" || rc=$?
+    /usr/local/sbin/rc3591-snap compose-up-done >/dev/null 2>&1 </dev/null || true
     restore_recreate_names
     return "$rc"
 }
@@ -294,7 +296,11 @@ stack_down() {
     mutation_lock_acquire down
     log "Stopping stack..."
     if [ -f "$ENV_FILE" ]; then
-        docker compose down || error "Stack failed to stop — see the error above."
+        /usr/local/sbin/rc3591-snap pre-stop >/dev/null 2>&1 </dev/null || true
+        docker compose down || {
+            /usr/local/sbin/rc3591-snap stop-failed >/dev/null 2>&1 </dev/null || true
+            error "Stack failed to stop — see the error above."
+        }
     else
         configless_stack_down
     fi

@@ -1,34 +1,68 @@
 #!/bin/bash
-label=${1:-unlabeled}
 out=/data/rc3591/snap.log
-view=/run/rc-view
-mkdir -p /data/rc3591 "$view" 2>/dev/null || exit 0
-{
-    echo "=== rc3591 label=$label date=$(date -u +%FT%T.%NZ) boot=$(cat /proc/sys/kernel/random/boot_id) uptime=$(cut -d' ' -f1 /proc/uptime)"
-    if mount --bind /data "$view" && mount --make-private "$view"; then
-        for m in "$view"/containers/storage/overlay/*/merged; do
-            [ -d "$m" ] || continue
-            [ -n "$(ls -A "$m" 2>/dev/null)" ] || continue
-            echo "--- NON-EMPTY beneath mount: ${m#"$view"/containers/storage/overlay/}"
-            ls -la --time-style=full-iso "$m"
-        done
-        umount "$view"
+view=/run/rc3591-view
+rs=/run/containers/storage
+
+if [ "${1:-}" != --view ]; then
+    [ -n "${RC3591_BOUNDED:-}" ] || exec env RC3591_BOUNDED=1 timeout -k 5 90 "$0" "$@"
+    label=${1:-unlabeled}
+    mkdir -p /data/rc3591 "$view" 2>/dev/null || exit 0
+    {
+        echo "=== rc3591 label=$label wall=$(date -u +%FT%T.%NZ) epoch=$(date +%s.%N) mono=$(cut -d' ' -f1 /proc/uptime) uptime=$(uptime -p) boot=$(cat /proc/sys/kernel/random/boot_id) pid=$$"
+        unshare --mount --propagation private "$0" --view 2>&1 || echo "--- private namespace view failed"
+        echo "--- mounts containing /containers/storage/overlay/:"
+        findmnt -rn -o TARGET | grep '/containers/storage/overlay/' || echo "(none)"
+        case "$label" in
+        pre-up | boot-up | firstboot-pre-up | firstboot-up | compose-pre-up | compose-up-done)
+            echo "--- podman ps -a --external:"
+            timeout 30 podman ps -a --external --format '{{.ID}} {{.Names}} {{.Status}} {{.Mounts}}'
+            echo "--- podman rc=$?"
+            ;;
+        esac
+        echo "=== end label=$label"
+    } >>"$out" 2>&1
+    rmdir "$view" 2>/dev/null
+    exit 0
+fi
+
+mount --bind /data "$view" || {
+    echo "--- bind /data failed"
+    exit 0
+}
+ov=$view/containers/storage/overlay
+echo "--- container records (id names metadata-name layer):"
+jq -r '.[] | "\(.id) \(((.names // []) | join(",") | select(length > 0)) // "-") \((.metadata|fromjson? // {}).name // "-") \(.layer)"' "$view/containers/storage/overlay-containers/containers.json" 2>&1
+caddy_layers=$(jq -r '.[] | select(((.names // [])|index("caddy")) or ((.metadata // "")|contains("\"caddy\""))) | .layer' "$view/containers/storage/overlay-containers/containers.json" 2>/dev/null)
+[ -n "$caddy_layers" ] || caddy_layers=$(awk '$1 ~ /^[0-9a-f]{64}$/ && ($2 ~ /(^|,)caddy(,|$)/ || $3 == "caddy") {l = $4} END {print l}' "$out" 2>/dev/null)
+scanned=0 dirty=0
+for m in "$ov"/*/merged; do
+    [ -d "$m" ] || continue
+    scanned=$((scanned + 1))
+    [ -n "$(find "$m" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ] || continue
+    dirty=$((dirty + 1))
+    id=${m#"$ov"/}
+    id=${id%/merged}
+    echo "--- NON-EMPTY beneath mount: $id merged_mtime=$(stat -c %y "$m") layer_mtime=$(stat -c %y "$ov/$id")"
+    find "$m" -mindepth 1 -maxdepth 3 -printf '%T+ %y %m %u %s %P\n' 2>&1 | head -n 200
+done
+echo "--- merged dirs scanned: $scanned, non-empty beneath mount: $dirty"
+if [ -z "$caddy_layers" ]; then
+    echo "--- caddy layer: no record found"
+fi
+for l in $caddy_layers; do
+    if [ ! -d "$ov/$l/merged" ]; then
+        echo "--- caddy layer $l: merged missing (layer dir $([ -d "$ov/$l" ] && echo present || echo missing))"
     else
-        echo "--- bind view failed"
+        n=$(find "$ov/$l/merged" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)
+        if [ "$n" -eq 0 ]; then
+            echo "--- caddy layer $l: merged empty merged_mtime=$(stat -c %y "$ov/$l/merged") layer_mtime=$(stat -c %y "$ov/$l")"
+        else
+            echo "--- caddy layer $l: merged has $n entries"
+        fi
     fi
-    echo "--- merged currently mounted:"
-    findmnt -rn -o TARGET | grep '/containers/storage/overlay/.*/merged$'
-    case "$label" in
-    boot-up)
-        echo "--- layer map:"
-        mapfile -t ids < <(podman ps -a --external -q)
-        [ "${#ids[@]}" -eq 0 ] || podman inspect --format '{{.Name}} {{.GraphDriver.Data.MergedDir}}' "${ids[@]}"
-        ;;
-    shutdown | pre-reset) ;;
-    *)
-        echo "--- podman ps -a --external:"
-        podman ps -a --external --format '{{.ID}} {{.Names}} {{.Status}} {{.Mounts}}'
-        ;;
-    esac
-} >>"$out" 2>&1
+    echo "--- layers.json record for $l:"
+    jq -c --arg l "$l" '.[] | select(.id == $l)' "$view/containers/storage/overlay-layers/layers.json" 2>&1
+    echo "--- runroot mountpoints record for $l:"
+    jq -c --arg l "$l" '.[] | select(.id == $l)' "$rs/overlay-layers/mountpoints.json" 2>&1
+done
 exit 0

@@ -147,11 +147,11 @@ config_reset() {
     reset_slot_record_good || error "Could not preserve the boot slot before reset — configuration was not cleared."
     restore_save_reset_paths
     detect_os 2>/dev/null || true
-    /usr/local/sbin/rc3591-snap pre-reset 2>/dev/null || true
+    /usr/local/sbin/rc3591-snap pre-reset >/dev/null 2>&1 </dev/null || true
     if docker compose down --remove-orphans; then
         remove_deactivated_profile_containers
     else
-        /usr/local/sbin/rc3591-snap down-failed 2>/dev/null || true
+        /usr/local/sbin/rc3591-snap down-failed >/dev/null 2>&1 </dev/null || true
         warn "Stack shutdown failed — continuing with the config wipe. Containers may still be running; fix the Compose error shown above."
     fi
     remove_tor_egress_when_idle ||
@@ -163,6 +163,7 @@ config_reset() {
     # The reboot stays INSIDE the window on purpose. Releasing after the wipe but before the reboot
     # would leave a gap in which another verb could start against a box that has no config.json yet
     # still has its old containers' state — the half-reset window this lock exists to prevent.
+    /usr/local/sbin/rc3591-snap pre-reboot >/dev/null 2>&1 </dev/null || true
     reset_reboot_or_hint
     mutation_lock_release
 }

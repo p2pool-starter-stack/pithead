@@ -162,7 +162,9 @@ gate_remint_cert() { # re-mint via render; restart Caddy only if the certificate
     fi
     gate_remint_state=reminted
     echo "pithead-boot: re-minted the dashboard certificate for an address that arrived after render ($boot_remints/$BOOT_REMINT_MAX) — restarting Caddy so it serves it"
+    /usr/local/sbin/rc3591-snap pre-caddy-restart >/dev/null 2>&1 </dev/null || true
     ${PITHEAD_CADDY_RESTART_CMD:-docker compose restart caddy} >/dev/null 2>&1 || true
+    /usr/local/sbin/rc3591-snap post-caddy-restart >/dev/null 2>&1 </dev/null || true
 }
 
 gate_cert_advisory() { # -> 0 and doctor's coverage message in gate_advisory when the hold may commit

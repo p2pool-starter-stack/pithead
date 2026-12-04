@@ -28,6 +28,7 @@ Environment=PITHEAD_ENGINE=podman
 # systemd sets neither HOME nor USER without User= — same hard-won pair as pithead-firstboot.
 Environment=HOME=/root
 Environment=USER=root
+ExecStartPre=-/usr/local/sbin/rc3591-snap pre-up
 ExecStart=/usr/local/sbin/pithead-boot
 ExecStartPost=-/usr/local/sbin/rc3591-snap boot-up
 # Image pulls and first-start waits are unbounded by design (#78 spike rule).
