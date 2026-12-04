@@ -55,8 +55,10 @@ assert_eq "a stale stopped LAN publish keeps the timer after .env switches off" 
 assert_eq "the check watches the stopped container's old port" "$(lg "$lg_stale lan_guard_watched_ports")" 18142
 lg_prefixed='docker() { case "$1" in ps) [[ " $* " == *"service=tari"* ]] && echo 123456789abc_tari; return 0 ;; port) echo 0.0.0.0:18142 ;; stop) echo "$2" >>"$LG_STOP" ;; esac; };'
 assert_eq "a Compose recreate name keeps the old port watched after switch-off" "$(lg "$lg_prefixed lan_guard_watched_ports")" 18142
-lg_stopped='docker() { case "$1" in ps) [[ " $* " == *"service=tari"* ]] && echo tari; return 0 ;; port) return 1 ;; inspect) echo false ;; esac; };'
+lg_stopped='docker() { case "$1" in ps) [[ " $* " == *"service=tari"* ]] && echo tari; return 0 ;; port) return 1 ;; inspect) case "$*" in *State.Running*) echo false ;; *) echo "${LG_BINDINGS-127.0.0.1:18142}" ;; esac ;; esac; };'
 assert_eq "a stopped loopback node publishes nothing and is not watched (#4598)" "$(lg "$lg_stopped lan_guard_watched_ports")" ""
+assert_eq "a stopped node whose configured bind is all-interface stays watched (#4598)" "$(LG_BINDINGS=0.0.0.0:18142 lg "$lg_stopped lan_guard_watched_ports")" 18142
+assert_eq "a stopped node with no configured binding is not watched (#4598)" "$(LG_BINDINGS="" lg "$lg_stopped lan_guard_watched_ports")" ""
 assert_eq "a stopped node read back with no binding publishes nothing (#4598)" \
     "$(lg 'docker() { case "$1" in ps) [[ " $* " == *"service=tari"* ]] && echo tari; return 0 ;; port) ;; esac; }; lan_guard_watched_ports')" ""
 assert_eq "a running node with an unreadable bind stays watched (#4598)" \

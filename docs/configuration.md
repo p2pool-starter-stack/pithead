@@ -361,9 +361,10 @@ the rule is live but the guard is not enabled. `pithead` removes both units when
 runs `pithead up`, which installs the rule first.
 
 `pithead-lan.timer` checks the live rule every two minutes while any LAN port is configured or
-still published by a running node container; a node that is stopped and publishes nothing — what
-every stopped container answers after a reboot — does not keep the check, and a container whose
-publish cannot be read stays watched unless the engine reports it stopped (#4598). A failed `apply` that leaves an old LAN bind running keeps the
+still published by a node container. A stopped container is judged by the bind it was created with:
+a loopback or empty bind does not keep the check — what every loopback-only node answers after a
+reboot — while an all-interface bind does, and a running container whose publish cannot be read
+stays watched (#4598). A failed `apply` that leaves an old LAN bind running keeps the
 timer. `apply` guards the ports in the new configuration and any still published by old containers
 before committing a new `.env`; the old port stays guarded until Compose replaces the container. If an
 external firewall reload removes the rule or its jump, the check deletes the node
