@@ -19,11 +19,11 @@ jobs:
     steps:
       - name: Check the pin-bump App settings
         env:
-          APP_ID: ${{ vars.PIN_BUMP_APP_ID }}
+          APP_CLIENT_ID: ${{ vars.PIN_BUMP_APP_CLIENT_ID }}
           APP_KEY_SET: ${{ secrets.PIN_BUMP_APP_KEY != '' }}
         run: |
-          if [ -z "$APP_ID" ]; then
-            echo "::error::The pin-bump environment has no PIN_BUMP_APP_ID variable, so this run cannot open its pull request."
+          if [ -z "$APP_CLIENT_ID" ]; then
+            echo "::error::The pin-bump environment has no PIN_BUMP_APP_CLIENT_ID variable, so this run cannot open its pull request."
             exit 1
           fi
           if [ "$APP_KEY_SET" != true ]; then
@@ -34,10 +34,11 @@ jobs:
         id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
         with:
-          app-id: ${{ vars.PIN_BUMP_APP_ID }}
+          client-id: ${{ vars.PIN_BUMP_APP_CLIENT_ID }}
           private-key: ${{ secrets.PIN_BUMP_APP_KEY }}
           permission-contents: write
           permission-pull-requests: write
+          permission-issues: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: develop
@@ -55,8 +56,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           branch="bot/tor-${LATEST}"
-          state="$(gh pr list --state all --head "$branch" --json state \
-            --jq 'map(.state) | if index("OPEN") then "OPEN" elif length > 0 then .[0] else "none" end')"
+          state="$(gh pr list --state all --head "$branch" --json state,isCrossRepository \
+            --jq 'map(select(.isCrossRepository | not) | .state) | if index("OPEN") then "OPEN" elif length > 0 then .[0] else "none" end')"
           if [ "$state" = OPEN ]; then
             echo "PR for ${LATEST} is already open"
             exit 0
@@ -116,7 +117,7 @@ jobs:
           if [ "$STALE" = true ]; then
             want="bot/tor-${LATEST}"
           fi
-          rows="$(gh pr list --state open --limit 200 --json number,headRefName,author |
+          rows="$(gh pr list --state open --limit 200 --json number,headRefName,author,isCrossRepository |
             bash scripts/watch/tor-bump.sh superseded "$want")"
           keep="$(printf '%s\n' "$rows" | awk -F'\t' '$3 == "keep" { print $2; exit }')"
           if [ -n "$keep" ]; then
@@ -131,3 +132,18 @@ jobs:
               gh pr close "$number" --comment "$reason"
             fi
           done <<< "$rows"
+      - name: Report the failed run on its tracking issue
+        if: failure() && steps.app.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TITLE: Tor pin bump run failed
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -Eeuo pipefail
+          body="The Tor pin bump failed in [run ${GITHUB_RUN_ID}](${RUN_URL}); its log names the failed step. Close this issue once a run succeeds again."
+          n="$(bash scripts/watch/find-open-issue.sh "$TITLE")"
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --body "$body"
+          else
+            gh issue create --title "$TITLE" --label infra --body "$body"
+          fi

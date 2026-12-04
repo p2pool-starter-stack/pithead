@@ -58,8 +58,8 @@ apply_pin() {
 superseded() {
     local want="${1:-}"
     jq -r --arg want "$want" '
-        def trusted: ((.author.login // "") | sub("^app/"; "") | sub("\\[bot\\]$"; "")) | IN("github-actions", "pithead-developer");
-        def ours: ((.headRefName // "") | startswith("bot/tor-"));
+        def trusted: (.author.login // "") as $l | ($l | sub("^app/"; "") | sub("\\[bot\\]$"; "")) == "github-actions" or $l == "app/pithead-developer" or $l == "pithead-developer[bot]";
+        def ours: ((.headRefName // "") | startswith("bot/tor-")) and (.isCrossRepository // false | not);
         (map(select(trusted and ours and .headRefName == $want)) | .[0].headRefName // "") as $keep |
         map(select(trusted and ours))[] |
         [ (.number | tostring), .headRefName, (if .headRefName == $keep then "keep" else "close" end) ] | @tsv'
@@ -146,6 +146,10 @@ self_test() {
     check "superseded treats the developer App's bump PRs as its own" \
         "$(printf '[{"number":8,"headRefName":"bot/tor-0.4.9.18-r1","author":{"login":"app/pithead-developer"}},{"number":9,"headRefName":"bot/tor-0.4.9.17-r0","author":{"login":"pithead-developer[bot]"}}]' | superseded bot/tor-0.4.9.18-r1)" \
         $'8\tbot/tor-0.4.9.18-r1\tkeep\n9\tbot/tor-0.4.9.17-r0\tclose'
+    check "superseded skips PRs from forks and a bare login that only looks like the App" \
+        "$(printf '[{"number":13,"headRefName":"bot/tor-0.4.9.18-r1","author":{"login":"app/pithead-developer"},"isCrossRepository":true},{"number":14,"headRefName":"bot/tor-0.4.9.17-r0","author":{"login":"pithead-developer"}}]' | superseded bot/tor-0.4.9.18-r1 | wc -l | tr -d ' ')" "0"
+    check "superseded never touches the developer App's other PRs" \
+        "$(printf '[{"number":10,"headRefName":"fix/tor-egress","author":{"login":"app/pithead-developer"}},{"number":11,"headRefName":"agent/bot/tor-0.4.9.18-r1","author":{"login":"app/pithead-developer"}},{"number":12,"headRefName":"bot/monero-v0.18.5.4","author":{"login":"app/pithead-developer"}}]' | superseded '' | wc -l | tr -d ' ')" "0"
     [ "$fail" = 0 ] && echo "tor-bump self-test OK"
     return "$fail"
 }

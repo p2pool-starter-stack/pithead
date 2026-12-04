@@ -76,10 +76,12 @@ Both bump workflows, this one and `tor-bump.yml` below, push their branch and op
 token for the developer App, minted in each run by `actions/create-github-app-token` for this
 repository only; the repository setting that lets the Actions token create pull requests stays off
 (#4677). They need a one-time setup by the owner: an environment named `pin-bump`, limited to the
-`develop` branch, with the variable `PIN_BUMP_APP_ID` (the App's ID) and the secret `PIN_BUMP_APP_KEY`
+`develop` branch, with the variable `PIN_BUMP_APP_CLIENT_ID` (the App's client ID) and the secret `PIN_BUMP_APP_KEY`
 (a private key of the App made for this use alone, so it can be revoked without touching its other
 keys). Until both are set, each run fails at its first step and names the missing setting, before
-it pushes anything; a run on any other branch never receives the key.
+it pushes anything; a run on any other branch never receives the key, so a dry run works only from
+`develop`. A failed run comments on, or opens, an `infra` tracking issue named after the workflow
+(per component for the shipped pins).
 
 Advisories are the one thing the watch cannot see: `monerod`, `p2pool` and `xmrig-proxy` install
 sha256-verified static binaries with no package metadata, so the Trivy sweep reports no CVEs for

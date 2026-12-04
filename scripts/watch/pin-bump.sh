@@ -244,8 +244,8 @@ apply_pin() {
 superseded() {
     local c="$1" want="${2:-}"
     jq -r --arg want "$want" --arg prefix "bot/$c-" '
-        def trusted: ((.author.login // "") | sub("^app/"; "") | sub("\\[bot\\]$"; "")) | IN("github-actions", "pithead-developer");
-        def ours: ((.headRefName // "") | startswith($prefix));
+        def trusted: (.author.login // "") as $l | ($l | sub("^app/"; "") | sub("\\[bot\\]$"; "")) == "github-actions" or $l == "app/pithead-developer" or $l == "pithead-developer[bot]";
+        def ours: ((.headRefName // "") | startswith($prefix)) and (.isCrossRepository // false | not);
         (map(select(trusted and ours and .headRefName == $want)) | .[0].headRefName // "") as $keep |
         map(select(trusted and ours))[] |
         [ (.number | tostring), .headRefName, (if .headRefName == $keep then "keep" else "close" end) ] | @tsv'
