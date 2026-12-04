@@ -84,14 +84,17 @@ class DataGateMixin:
             return primary_down
         if self.miner_released:
             self.monero_pool_health.ever_up = True
-        usable = await asyncio.to_thread(self.monero_backups.usable, primary_sync)
-        return self.monero_pool_health.update(usable)
+        serving = await asyncio.to_thread(self.monero_backups.serving, primary_sync)
+        self.monero_on_backup = serving == "backup"
+        return self.monero_pool_health.update(serving is not None)
 
     async def _update_mining_guard(self, monero_sync, p2pool_stats):
         from mining_dashboard.collector import pools
 
         health = monero_sync.get("health") or {}
         triggers = monero_triggers(health, monero_sync)
+        if self.monero_on_backup:
+            triggers = {key: (False, label, grace) for key, (_, label, grace) in triggers.items()}
         triggers.update(p2pool_triggers(p2pool_stats.get("p2p") or {}))
         triggers.update(container_triggers(await _runtime().get_container_health()))
         triggers.update(

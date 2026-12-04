@@ -593,7 +593,10 @@ The current-reading rows exist so that a dashboard restart during a pause cannot
 a node that is still peerless or unsynchronized. A trigger whose input cannot be read (the Docker
 proxy, P2Pool's stats or its logs) keeps its current state for 10 minutes, then drops out. A failed
 read alone never ends a pause sooner. A monerod that is unreachable is the existing
-outage above. A brief dip inside the wait stops nothing. The `Workers rejected` badge names the
+outage above. The three Monero node rows describe the primary node. With
+[`monero.backup_nodes`](configuration.md) set, they count as clear while the primary is not
+usable and a backup is synchronized with its ZMQ feed answering, because the backup then serves
+the work. A brief dip inside the wait stops nothing. The `Workers rejected` badge names the
 active trigger and when it began, and `/api/state` carries the same as `mining_pause`; the time is
 when the trigger began holding, not when it fired. A trigger clears after 60 seconds
 (`NODE_RECOVERY_AFTER_SEC`) without it, and readmission waits for every trigger to clear. The

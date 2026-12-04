@@ -161,6 +161,7 @@ class DataSetupMixin:
         self.monero_health = NodeHealthMonitor()
         self.monero_backups = MoneroBackups()
         self.monero_pool_health = NodeHealthMonitor()
+        self.monero_on_backup = False
         self.tari_health = NodeHealthMonitor(
             down_after=TARI_NODE_DOWN_AFTER_SEC, ever_up=TARI_MODE != "off"
         )
