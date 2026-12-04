@@ -66,11 +66,13 @@ ARG PITHEAD_UPDATER=""
 RUN set -e; \
     updater_packages=""; \
     if [ "$PITHEAD_UPDATER" = "rauc" ]; then updater_packages="rauc rauc-service"; fi; \
+    sed -i 's/^Components: main$/Components: main non-free-firmware/' /etc/apt/sources.list.d/debian.sources; \
+    [ "$(grep -c '^Components: main non-free-firmware$' /etc/apt/sources.list.d/debian.sources)" = 2 ]; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
         apt \
         systemd systemd-sysv systemd-timesyncd systemd-resolved dbus udev \
-        linux-image-amd64 initramfs-tools zstd \
+        linux-image-amd64 initramfs-tools zstd intel-microcode amd64-microcode \
         grub-efi-amd64 shim-signed \
         podman podman-docker netavark aardvark-dns catatonit uidmap \
         jq openssl curl ca-certificates iproute2 gzip libpcre2-8-0 libsqlite3-0 perl-base zlib1g \
@@ -337,3 +339,10 @@ RUN if [ -n "$PITHEAD_TEST_SSH_PUBKEY" ]; then \
     && if [ -n "$PITHEAD_TEST_MARKER" ]; then \
         printf '%s\n' "$PITHEAD_TEST_MARKER" > /etc/pithead-test-marker; \
     fi
+RUN printf 'IUCODE_TOOL_INITRAMFS=yes\nIUCODE_TOOL_SCANCPUS=no\n' >>/etc/default/intel-microcode \
+    && printf 'AMD64UCODE_INITRAMFS=yes\n' >>/etc/default/amd64-microcode \
+    && update-initramfs -u -k all \
+    && for initrd in /boot/initrd.img-*; do \
+        lsinitramfs -l "$initrd" | awk '$NF == "kernel/x86/microcode/GenuineIntel.bin" && $5 >= 4194304 { i = 1 } \
+            $NF == "kernel/x86/microcode/AuthenticAMD.bin" && $5 > 0 { a = 1 } END { exit !(i && a) }' || exit 1; \
+    done

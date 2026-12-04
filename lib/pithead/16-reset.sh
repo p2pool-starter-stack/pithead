@@ -108,6 +108,18 @@ remove_tari_wallet_volumes() {
     done
 }
 
+reset_compose_down() {
+    local attempt tries="${PITHEAD_RESET_DOWN_TRIES:-3}"
+    docker compose stop -t "${PITHEAD_RESET_CADDY_STOP_S:-30}" caddy >/dev/null 2>&1 || true
+    for ((attempt = 1; attempt <= tries; attempt++)); do
+        docker compose down --remove-orphans && return 0
+        [ "$attempt" -lt "$tries" ] || break
+        warn "Stack shutdown failed (attempt $attempt of $tries) — a container's root filesystem can stay mounted for a moment after it exits. Retrying."
+        sleep "${PITHEAD_RESET_DOWN_RETRY_S:-10}"
+    done
+    return 1
+}
+
 # config-reset: back to unprovisioned, chains kept. Removing config.json is most of the mechanism
 # — pithead-firstboot's ConditionPathExists is `!config.json` AND `!machine-role`, and pithead-boot's
 # is the same two paths OR'd instead — but machine-role (lib/pithead/08-uninstall-firstboot.sh)
@@ -147,7 +159,7 @@ config_reset() {
     reset_slot_record_good || error "Could not preserve the boot slot before reset — configuration was not cleared."
     restore_save_reset_paths
     detect_os 2>/dev/null || true
-    if docker compose down --remove-orphans; then
+    if reset_compose_down; then
         remove_deactivated_profile_containers
     else
         warn "Stack shutdown failed — continuing with the config wipe. Containers may still be running; fix the Compose error shown above."
