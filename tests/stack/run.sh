@@ -319,6 +319,8 @@ if in_block 5; then
 
     # shellcheck source=tests/stack/appliance/test-appliance-boot.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-boot.sh" && domain_ran test-appliance-boot.sh "$_d0" "$?" || domain_ran test-appliance-boot.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/appliance/test-appliance-sync-rigforge-bin.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-sync-rigforge-bin.sh" && domain_ran test-appliance-sync-rigforge-bin.sh "$_d0" "$?" || domain_ran test-appliance-sync-rigforge-bin.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-baked-images.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-baked-images.sh" && domain_ran test-appliance-baked-images.sh "$_d0" "$?" || domain_ran test-appliance-baked-images.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-boot-remint.sh disable=SC2015
