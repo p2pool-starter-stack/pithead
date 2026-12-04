@@ -279,7 +279,7 @@ the desired value is not presented as proof of what the still-running services u
 | `dashboard.hashrate_drop_minutes` | `10` | How many minutes the hashrate must stay below the threshold before the drop is reported — the debounce that keeps a brief blip from pinging you. |
 | **Advanced** |  | _Tune storage, memory, networking, Tor, and update behavior._ |
 | `monero.prep_blocks_threads` | `auto` | Block-verification threads during sync. `auto` = host cores − 2, clamped to 4–8. |
-| `monero.out_peers` | `24` | monerod's outbound peer target (8–1024). Over Tor each outbound peer is roughly one long-lived circuit, so this is the main steady-state lever on Tor's CPU (#595). The default is sized against the Tor container's `MaxClientCircuitsPending 64` (#4078): 24 monerod dials plus Tari and P2Pool onion dials (budgeted at about 20) leave about 20 pending circuits of headroom at boot, where the former 48 plus those dials needed about 68 against Tor's default of 32. The headroom is gone at 44; an existing `config.json` that sets `48` keeps it and no longer has any, so lower it to 24. The clearnet initial sync (#183) uses 32. |
+| `monero.out_peers` | `24` | monerod's outbound peer target (8–1024). Over Tor each outbound peer is roughly one long-lived circuit, so this is the main steady-state lever on Tor's CPU (#595). The default is sized against the Tor container's `MaxClientCircuitsPending 64` (#4078): 24 monerod dials plus Tari and P2Pool onion dials (budgeted at about 20) leave about 20 pending circuits of headroom at boot, where the former 48 plus those dials needed about 68 against Tor's default of 32. The headroom is gone at 44; an existing `config.json` that sets `48` keeps it and no longer has any, so lower it to 24. The clearnet initial sync (#183) uses 32. The #4263 review checked the 64 cap against upstream advice and kept it; the pending-circuit budget in [Operations](operations.md) records the reasoning. |
 | `monero.data_dir` | `auto` | Where the Monero blockchain lives on the host. `auto` = `./data/monero`. Point this at an existing `.bitmonero` directory to reuse a synced node. See [Reusing an existing node](#reusing-an-existing-node). |
 | `monero.mem_limit` | `auto` | Upper limit on the monerod container's memory, so a leak/runaway OOM-restarts monerod alone instead of the host's OOM-killer picking a victim. `auto` is a generous ceiling (6 GB) that won't trip during normal operation or initial sync. monerod's OOM-triggering memory is small (~0.1 GiB at rest, ~1–3 GiB during sync) while its multi-GB blockchain DB is reclaimable, memory-mapped page cache that the kernel evicts under pressure rather than OOM-killing. Lower it only to free RAM. Raise it for a full (unpruned) node doing a heavy initial sync on a fast disk, or if a low-RAM host ever OOMs monerod during IBD (it restarts and resumes; the on-disk chain is transactional, no data loss). Accepts any Docker memory value, e.g. `"8g"`. (Tari has its own `tari.mem_limit`; the dashboard, P2Pool, Tor, and the proxies carry fixed ceilings in `docker-compose.yml`. P2Pool's is 4 GB, so it can hold its RandomX dataset when the HugePages reservation is short.) |
 | `tari.data_dir` | `auto` | Where the Tari node data lives on the host. `auto` = `./data/tari`. Unused with `tari.mode: remote` or `off` — no local node runs, and `setup`/`doctor` drop Tari's 200 GiB from this host's disk budget. Switching to `off` does not delete it, so switching back resumes from the chain already there. See [Hardware › Running a node elsewhere](hardware.md#running-a-node-elsewhere). |
@@ -361,7 +361,10 @@ the rule is live but the guard is not enabled. `pithead` removes both units when
 runs `pithead up`, which installs the rule first.
 
 `pithead-lan.timer` checks the live rule every two minutes while any LAN port is configured or
-still published by a node container. A failed `apply` that leaves an old LAN bind running keeps the
+still published by a node container. A stopped container is judged by the bind it was created with:
+a loopback or empty bind does not keep the check — what every loopback-only node answers after a
+reboot — while an all-interface bind does, and a running container whose publish cannot be read
+stays watched (#4598). A failed `apply` that leaves an old LAN bind running keeps the
 timer. `apply` guards the ports in the new configuration and any still published by old containers
 before committing a new `.env`; the old port stays guarded until Compose replaces the container. If an
 external firewall reload removes the rule or its jump, the check deletes the node
@@ -371,7 +374,10 @@ restore the rule for all three fixed node ports, but keeps the marker invalid an
 the node stop is verified. An existing connection can survive a restored rule. When Docker can
 stop the nodes, the ports close by the next check; a start outside
 `pithead` then fails the marker gate. Fix the firewall and run `./pithead up` to restore the rule
-and restart the nodes. This check also runs on the appliance after `pithead up`.
+and restart the nodes. On the appliance the same decision is made at boot: the check is installed
+only when a LAN port is configured or published, so a loopback-only appliance never installs and
+then removes it, and its boot only mentions the two-minute check when the check was installed
+(#4598).
 
 Turning a `*_lan_access` switch on changes how a crashed node comes back on the Docker install:
 Docker itself no longer restarts `monerod` or `tari`. Instead the same `pithead-lan.timer` check

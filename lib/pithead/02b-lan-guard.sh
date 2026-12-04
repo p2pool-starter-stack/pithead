@@ -67,24 +67,27 @@ lan_guard_published() {
 # Include ports still published by running containers after .env changed but Compose did not
 # converge. If the engine cannot be read, watch all fixed ports rather than dropping the timer.
 lan_guard_watched_ports() {
-    local kp p c containers name bind
+    local kp p c containers name bind watch
     for kp in $LAN_GUARD_BINDS; do
         p=${kp#*:}
         c=$(lan_guard_container "$p")
         case "$(env_get "${kp%%:*}" 2>/dev/null)" in
         '' | 127.0.0.1)
-            containers=$(docker ps -a --filter label=com.docker.compose.project=pithead --filter "label=com.docker.compose.service=$c" --format '{{.Names}}' 2>/dev/null) || {
-                printf '%s\n' "$p"
-                continue
-            }
+            watch=0
+            containers=$(docker ps -a --filter label=com.docker.compose.project=pithead --filter "label=com.docker.compose.service=$c" --format '{{.Names}}' 2>/dev/null) || watch=1
             while IFS= read -r name; do
                 [ -n "$name" ] || continue
-                bind=$(docker port "$name" "$p/tcp" 2>/dev/null) || break
-                [ -n "$bind" ] || break
-                grep -qv '^127\.0\.0\.1:' <<<"$bind" && break
+                bind=$(docker port "$name" "$p/tcp" 2>/dev/null) || bind=$(lan_guard_stopped_bind "$name" "$p") || {
+                    watch=1
+                    continue
+                }
+                [ -n "$bind" ] && grep -qv '^127\.0\.0\.1:' <<<"$bind" && {
+                    watch=1
+                    break
+                }
             done <<<"$containers"
-            [ -n "$name" ] || continue
-            [ -n "$bind" ] && ! grep -qv '^127\.0\.0\.1:' <<<"$bind" && continue
+            [ "$watch" = 1 ] && printf '%s\n' "$p"
+            continue
             ;;
         esac
         printf '%s\n' "$p"
