@@ -195,7 +195,7 @@ while [ $# -gt 0 ]; do
         shift 2
         ;;
     -h | --help)
-        printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|stack|tor-heal|tor-heal-exhausted|p2pool-heal|monerod-redial|all]\n'
+        printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|all]\n'
         sed -n '2,60p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
@@ -226,6 +226,8 @@ source "$SCRIPT_DIR/phases/update-dashboard.sh" || exit $?
 source "$SCRIPT_DIR/phases/update-healthgate-leg.sh" || exit $?
 # shellcheck source=tests/os/phases/update-wedged-tor-legs.sh
 source "$SCRIPT_DIR/phases/update-wedged-tor-legs.sh" || exit $?
+# shellcheck source=tests/os/phases/update-signing-legs.sh
+source "$SCRIPT_DIR/phases/update-signing-legs.sh" || exit $?
 # shellcheck source=tests/os/phases/install.sh
 source "$SCRIPT_DIR/phases/install.sh" || exit $?
 # shellcheck source=tests/os/phases/provision.sh
@@ -246,12 +248,16 @@ source "$SCRIPT_DIR/phases/reset.sh" || exit $?
 source "$SCRIPT_DIR/phases/image-upgrade.sh" || exit $?
 # shellcheck source=tests/os/phases/crossupdate.sh
 source "$SCRIPT_DIR/phases/crossupdate.sh" || exit $?
+# shellcheck source=tests/os/phases/realupgrade.sh
+source "$SCRIPT_DIR/phases/realupgrade.sh" || exit $?
 # shellcheck source=tests/os/phases/stack.sh
 source "$SCRIPT_DIR/phases/stack.sh" || exit $?
 # shellcheck source=tests/os/phases/tor-heal.sh
 source "$SCRIPT_DIR/phases/tor-heal.sh" || exit $?
 # shellcheck source=tests/os/phases/tor-heal-exhausted.sh
 source "$SCRIPT_DIR/phases/tor-heal-exhausted.sh" || exit $?
+# shellcheck source=tests/os/phases/tor-heal-dropcells.sh
+source "$SCRIPT_DIR/phases/tor-heal-dropcells.sh" || exit $?
 # shellcheck source=tests/os/phases/pool-heal.sh
 source "$SCRIPT_DIR/phases/pool-heal.sh" || exit $?
 # shellcheck source=tests/os/phases/monerod-redial.sh
@@ -292,9 +298,13 @@ fault) _run_phase fault phase_fault ;;
 reset) _run_phase reset phase_reset ;;
 image-upgrade) _run_phase image-upgrade phase_image_upgrade ;;
 crossupdate) _run_phase crossupdate phase_crossupdate ;;
+realupgrade) _run_phase realupgrade phase_realupgrade ;;
+realupgrade-main) _run_phase realupgrade-main phase_realupgrade_main ;;
+realupgrade-negctl) _run_phase realupgrade-negctl phase_realupgrade_negctl ;;
 stack) _run_phase stack phase_stack ;;
 tor-heal) _run_phase tor-heal phase_tor_heal ;;
 tor-heal-exhausted) _run_phase tor-heal-exhausted phase_tor_heal_exhausted ;;
+tor-heal-dropcells) _run_phase tor-heal-dropcells phase_tor_heal_dropcells ;;
 p2pool-heal) _run_phase p2pool-heal phase_p2pool_heal ;;
 monerod-redial) _run_phase monerod-redial phase_monerod_redial ;;
 all)
