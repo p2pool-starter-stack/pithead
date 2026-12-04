@@ -461,6 +461,16 @@ forks first thing and does two steps:
    appliance-mode setup the Both role runs, from the same tree on `/data`, against the same
    prebuilt XMRig the image baked. Nothing on this path clones or compiles; a Tor-only box could
    not. A native rebuild is the operator's option, cached on `/data`, never a requirement.
+
+   When the baked tree carries a RigForge Rust binary seed (`prebuilt/rust/rigforge` plus its
+   `rigforge.sha256` record), `pithead-sync` installs it on every boot, but only after
+   the hash of the seed file equals the one recorded for `rigforge` in `rigforge.sha256`. It installs mode 0755 root:root into `/data/rigforge-bin/`
+   (`PITHEAD_SYNC_RIGFORGE_BIN` overrides the path), outside the synced tree, through a temporary
+   file, re-hashed before a rename. A symlinked seed, record or install directory, or a directory at the install path, is refused. The binary is reinstalled when its mode or owner drifts. A seed whose checksum fails, or whose record is missing, prints one
+   `REFUSED rigforge binary` line and leaves the installed binary alone; the rest of the sync
+   still completes. A seed with a different valid checksum replaces the installed binary, which is
+   how a pin move delivers its binary on the new slot's first boot. Without a seed the sync is
+   unchanged (pithead#4212, rigforge#709).
 2. **The same health-gated slot commit**, on the miner running. The gate is deliberately
    *pool-independent*: a rig whose coordinator is late still starts, still retries, and still
    commits. Rolling a slot back cannot fix a switch nobody plugged in, and a gate that punished
