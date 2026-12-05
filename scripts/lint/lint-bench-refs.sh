@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-TARGETS=(pithead lib build os dashboard install.sh docker-compose.yml pithead-completion.bash README.md config.reference.json config.minimal.json config.core-keys.json)
+TARGETS=(pithead lib build os dashboard install.sh docker-compose.yml pithead-completion.bash README.md docs/configuration.md docs/dashboard.md docs/faq.md docs/getting-started.md docs/hardware.md docs/monitoring.md docs/operations.md docs/privacy.md docs/telegram.md docs/workers.md config.reference.json config.minimal.json config.core-keys.json)
 EXCLUDES=(':(exclude,glob)**/CHANGELOG*.md')
 PATTERN='bench[-_]ci|pithead-developer|adversarial-review|rig-e2e|tier4-(e2e|kvm)|CI_JOB_DIR|bench job|bench runner'
 
@@ -19,7 +19,13 @@ enforce_nonempty_enumeration() {
 }
 
 scan() {
-    { grep -HniIE -e "$PATTERN" -- "$@" 2>/dev/null || true; } | cut -c1-200
+    local out rc=0
+    out=$(grep -HniIE -e "$PATTERN" -- "$@" 2>/dev/null) || rc=$?
+    if [ "$rc" -ge 2 ]; then
+        echo "FATAL: grep failed (exit $rc) while scanning; refusing to report a failed scan as clean." >&2
+        exit 2
+    fi
+    printf '%s' "$out" | cut -c1-200
 }
 
 run() {
