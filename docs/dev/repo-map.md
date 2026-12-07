@@ -67,8 +67,8 @@ dashboard publication and child-apply locking by `tests/stack/control/commit-loc
 Container restart observation is shared by status and doctor in
 `lib/pithead/04a-container-restarts.sh`; its Docker and Podman fixtures are in
 `tests/os/selftest-container-restarts.sh`, and the appliance Caddy crash-loop proof runs in the
-KVM `stack` phase through `tests/os/container-restart-leg.sh`. The same phase proves the appliance
-`docker-control` proxy is start/stop only through `tests/os/control-proxy-leg.sh`.
+KVM `stack` phase through `tests/os/container-restart-leg.sh`. The same phase proves the Compose `docker-control` proxy, as the appliance runs it on
+podman (the Quadlet units are not deployed yet), is start/stop only through `tests/os/control-proxy-leg.sh`.
 
 The migration startup regression is `tests/stack/lifecycle/migration-hold.sh`;
 `tests/os/selftest-migration-hold.sh` checks slot ownership and same-version fallback.

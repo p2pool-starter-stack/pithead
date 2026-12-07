@@ -265,10 +265,10 @@ _stack_control_proxy_leg() {
     out=$(mktemp)
     SSH_TIMEOUT=300 _ssh "printf %s '$payload' | base64 -d | bash" >"$out" 2>&1 || rc=$?
     if [ "$rc" -eq 0 ] && grep -Fq 'control proxy leg: PASS' "$out"; then
-        ok "docker-control denies create, exec, kill, update and delete with 403 and still stops and starts p2pool and xmrig-proxy (#4556)"
+        ok "the Compose docker-control on the appliance's podman denies create, exec, kill, update and delete with 403 and still stops and starts p2pool and xmrig-proxy (#4556)"
     else
         [ "$rc" -ne 0 ] || rc=1
-        bad "docker-control proxy is not start/stop only on the appliance (#4556, exit $rc)"
+        bad "docker-control proxy is not start/stop only on the appliance's podman (#4556, exit $rc)"
         sed 's/\x1b\[[0-9;]*m//g' "$out" | tail -n 20
     fi
     rm -f "$out"

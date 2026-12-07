@@ -42,8 +42,9 @@ done
 [ "$(state p2pool)" = running ] || fail "p2pool was disturbed by a denied request"
 
 for name in p2pool xmrig-proxy; do
+    [ "$(state "$name")" = running ] || fail "$name is not running before the stop"
     got=$(code -X POST "$proxy/containers/$name/stop") || got=000
-    case "$got" in 204 | 304) ;; *) fail "stop $name returned $got" ;; esac
+    case "$got" in 204) ;; *) fail "stop $name returned $got" ;; esac
     wait_state "$name" exited || fail "$name did not stop through the proxy"
     got=$(code -X POST "$proxy/containers/$name/start") || got=000
     case "$got" in 204 | 304) ;; *) fail "start $name returned $got" ;; esac
