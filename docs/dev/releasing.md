@@ -113,16 +113,19 @@ two jobs: `build-images` rebuilds the stack images from the branch and scans the
 digest, every day, so a CVE in the bytes users are running is caught after one.
 
 A digest-pinned base can lag a published security fix until upstream rebuilds the image. The Alpine
-image builds name the base's openssl and musl packages in their apk upgrade list, and the Debian
-builds name packages such as apt and zlib1g in their install lists, so an installable fix lands on
-the next rebuild without an ignore (#1438, #3923, #3929).
+image builds name the base's busybox, busybox-binsh, ssl_client, openssl and musl packages in their
+apk upgrade list, and the Debian builds name packages such as apt and zlib1g in their install lists,
+so an installable fix lands on the next rebuild without an ignore (#1438, #3923, #3929, #4676).
 
 The Tor image pins its apk package by `ARG TOR_VERSION` in `build/tor/Dockerfile`, because Alpine's
 repository would otherwise change the Tor in the image between builds with no commit here (#4125): the
 0.4.9.17 bump changed state-file semantics and turned the `tor-heal` proof red. `apk add` refuses a pin
 the repository no longer carries, and the build then runs `tor --version` and fails unless it reports the
-pinned version. The Dockerfile also names the base's openssl and musl libs in `--upgrade` and installs
-netcat for the bootstrap healthcheck; it deliberately omits `xxd`, which busybox already provides (#1372).
+pinned version. The Dockerfile creates the `tor` user as uid 100, gid 101 before `apk` runs, so a
+package that adds a system user cannot take those ids from the owner the CLI sets on the Tor data
+directory, and the build fails unless `id` reports them. It also names the base's busybox, openssl and
+musl packages in `--upgrade` and installs netcat for the bootstrap healthcheck; it deliberately omits
+`xxd`, which busybox already provides (#1372).
 Alpine moves the pin: `.github/workflows/tor-bump.yml` runs daily, reads the `tor` package for the pinned
 Alpine branch, and when Alpine carries a newer one opens a `dependencies`-labelled PR against `develop`
 that edits only the pin (`scripts/watch/tor-bump.sh`, #4158) — the apk package no Dependabot ecosystem
