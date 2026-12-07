@@ -215,7 +215,7 @@ Per #3099 and #3092:
 
 **What you should see:**
 
-- Item 1 prints `ref=04f8799955989120cf0a36121d3391cc5b5f5661 version=1.19.0`.
+- Item 1 prints `ref=df8a4f97ef515997b4d532fd9c074373f310d376 version=1.19.0`.
 - Item 2 prints the same commit. The `^{}` suffix matters: v1.19.0 is an annotated tag, and
   without it `git ls-remote` prints the tag object instead of the commit.
 
