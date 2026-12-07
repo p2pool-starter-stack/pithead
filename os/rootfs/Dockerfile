@@ -263,6 +263,10 @@ COPY os/overlay/pithead-machine-id.service /etc/systemd/system/pithead-machine-i
 COPY os/overlay/pithead-machine-id /usr/local/sbin/pithead-machine-id
 COPY os/overlay/pithead-boot-version.service os/overlay/pithead-journal-persist.service /etc/systemd/system/
 COPY os/overlay/pithead-journal-persist /usr/local/sbin/pithead-journal-persist
+COPY os/overlay/pithead-stack-stop.service /etc/systemd/system/pithead-stack-stop.service
+COPY os/overlay/pithead-stack-stop-order.conf /etc/systemd/system/libpod-.scope.d/50-pithead-stop-order.conf
+COPY os/overlay/pithead-overlay-heal /usr/local/sbin/pithead-overlay-heal
+RUN chmod +x /usr/local/sbin/pithead-overlay-heal && systemctl enable pithead-stack-stop.service
 RUN mkdir -p /etc/ssh/sshd_config.d \
     && printf 'HostKey /data/ssh/ssh_host_ed25519_key\n' > /etc/ssh/sshd_config.d/pithead-host-keys.conf \
     && rm -f /etc/ssh/ssh_host_* \
