@@ -109,7 +109,7 @@ that has stopped looks different from one with nothing to say.
 CI runs a weekly CVE sweep on Mondays at 05:00 UTC from `develop`. It answers two questions with
 two jobs: `build-images` rebuilds the stack images from the branch and scans them, while
 `os-rootfs.yml` does the same for the appliance rootfs, so a fixable CVE is caught before a cut;
-`sweep-shipped` scans all eight images already published, each tag resolved to a digest, so a CVE in
+`sweep-shipped` scans all six images already published, each tag resolved to a digest, so a CVE in
 the bytes users are running is caught after one.
 
 A digest-pinned base can lag a published security fix until upstream rebuilds the image. The Alpine
