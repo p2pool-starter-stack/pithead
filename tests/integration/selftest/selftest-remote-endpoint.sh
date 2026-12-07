@@ -93,7 +93,7 @@ assert_absent "a refused login never reaches the skip text" "$SKIP_REASON" "1234
 unset IT_REMOTE_MONERO_USERNAME IT_REMOTE_MONERO_PASSWORD
 
 echo "== external node RPC login is redacted wherever config or argv is printed =="
-# shellcheck disable=SC2034  # read by redact_it_password in lib.sh
+# shellcheck disable=SC2034
 IT_REMOTE_MONERO_USERNAME=rpcuser IT_REMOTE_MONERO_PASSWORD=hunter2x
 LEAK_ARGV="$(printf 'IT_REMOTE_MONERO_PASSWORD=hunter2x\nIT_REMOTE_MONERO_USERNAME=rpcuser\nmonero.node_password=hunter2x\nmonero.node_username=rpcuser\n{"node_password": "hunter2x", "node_username": "rpcuser"}\n' | redact)"
 assert_absent "redact drops the password value" "$LEAK_ARGV" "hunter2x"

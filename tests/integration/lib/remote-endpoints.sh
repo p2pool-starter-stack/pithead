@@ -30,11 +30,8 @@ redact_remote_output() {
     done
 }
 
-# Optional RPC login for an external node that requires authentication (remote mode only). Sets
-# REMOTE_LOGIN_OVERRIDES, or SKIP_REASON and a failure when the pair cannot ride the override
-# program, which splits on whitespace, does not escape and types all-digit values as numbers.
 REMOTE_LOGIN_OVERRIDES=""
-# shellcheck disable=SC2034  # output globals read by lib.sh's resolve_overrides
+# shellcheck disable=SC2034
 remote_login_overrides() {
     local half
     REMOTE_LOGIN_OVERRIDES=""
