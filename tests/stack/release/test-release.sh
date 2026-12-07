@@ -239,8 +239,8 @@ _expected_docs=$(printf '%s\n' configuration.md dashboard.md faq.md getting-star
 assert_eq "bundle ships exactly the operator docs, no developer or appliance material" "$_bundle_docs" "$_expected_docs"
 assert_eq "bundled operator docs have no unresolved relative links or images" "$(grep -ERh '](\(\.\.?/|\([[:alnum:]_-]+(\.md|/))|src(set)?="\./' "$SANDBOX/bundle/pithead/docs" 2>/dev/null | wc -l | tr -d ' ')" "0"
 assert_eq "bundle excludes source, test, dashboard and appliance trees" "$(grep -Ec '^pithead/(lib|os|scripts|tests|dashboard|\.github)/' "$SANDBOX/bundle.list" || true)" "0"
-_bundle_unpinned=$(grep -E 'pithead-(tor|monero|p2pool|xmrig-proxy|dashboard):' "$SANDBOX/bundle-compose.yml" 2>/dev/null | grep -cv '@sha256:')
-[ "${_bundle_unpinned:-1}" -eq 0 ] && ok "bundle compose digest-pins all 5 first-party images (#376)" || bad "bundle digest-pins first-party images (#376)" "unpinned lines: ${_bundle_unpinned:-?}"
+_bundle_unpinned=$(grep -E 'pithead-(tor|monero|p2pool|xmrig-proxy|caddy|socket-proxy|dashboard):' "$SANDBOX/bundle-compose.yml" 2>/dev/null | grep -cv '@sha256:')
+[ "${_bundle_unpinned:-1}" -eq 0 ] && ok "bundle compose digest-pins all first-party images (#376)" || bad "bundle digest-pins first-party images (#376)" "unpinned lines: ${_bundle_unpinned:-?}"
 if grep -q 'pithead-dashboard:${STACK_VERSION:-dev}@sha256:0000000000000000000000000000000000000000000000000000000000000001' "$SANDBOX/bundle-compose.yml" 2>/dev/null; then
     ok "digest pin appends only the bare sha256, no double-repo (#376)"
 else
@@ -342,8 +342,8 @@ done
 for row in \
     "tari|docker-compose.yml|ghcr.io/tari-project/minotari_node:" \
     "tari-wallet|docker-compose.yml|ghcr.io/tari-project/minotari_console_wallet:" \
-    "caddy|docker-compose.yml|caddy:" \
-    "socket-proxy|docker-compose.yml|tecnativa/docker-socket-proxy:" \
+    "caddy|build/caddy/Dockerfile|caddy:" \
+    "socket-proxy|build/socket-proxy/Dockerfile|tecnativa/docker-socket-proxy:" \
     "tor|build/tor/Dockerfile|-r" \
     "tor-base|build/tor/Dockerfile|:"; do
     comp="${row%%|*}"

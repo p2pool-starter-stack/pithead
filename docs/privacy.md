@@ -274,7 +274,8 @@ attacker can't substitute what you receive.
 |---|---|---|
 | Source clone / release bundle | `github.com` | install / update (`git checkout vX.Y.Z` or downloading the release bundle) |
 | Component binaries (monerod / p2pool / xmrig-proxy) | `downloads.getmonero.org`, `github.com` | **image build only** — verified against a published **SHA256** / checksum. A release install *pulls* prebuilt images instead, so it never runs these. |
-| Container images | **`ghcr.io`** (the `pithead-*` images, #44), `quay.io` (Tari), Docker Hub (caddy, socket-proxy) | image **pull** on a release install / `pithead upgrade`, or build from source. All pinned by **`@sha256:` digest** (#135). |
+| Go modules for the caddy image | `proxy.golang.org`, `sum.golang.org` | **image build only** (`build/caddy`). A release install pulls the prebuilt image. |
+| Container images | **`ghcr.io`** (the `pithead-*` images, including `pithead-caddy` and `pithead-socket-proxy`, #44), `quay.io` (Tari), Docker Hub (the base images of a source build) | image **pull** on a release install / `pithead upgrade`, or build from source. All pinned by **`@sha256:` digest** (#135). |
 
 Mitigation: run the install/build behind a VPN or with `torsocks`, or pre-pull the images and clone
 on another machine and copy them over. The downloads are pinned (SHA256 + image digests), so the

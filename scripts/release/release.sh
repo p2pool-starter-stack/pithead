@@ -6,7 +6,7 @@
 #
 #   1. Preflight      clean tree, read VERSION, ensure the tag isn't already released, resolve pins
 #   2. Test gate      `make test` (+ the #54 integration matrix, unless skipped) — blocking
-#   3. Build          build the 5 stack images plus the appliance rootfs
+#   3. Build          build the 7 stack images plus the appliance rootfs
 #   4. Stage          push to a staging tag (:vX.Y.Z-rc.N) on GHCR and capture immutable digests
 #   5. Smoke          pull the STAGED images back and verify they resolve to the right version
 #   6. Promote        re-tag the smoke-tested digests to :vX.Y.Z + :latest (no rebuild) and push
@@ -61,18 +61,9 @@ PROD_REGISTRY=ghcr.io/p2pool-starter-stack
 REGISTRY="${PITHEAD_REGISTRY:-$PROD_REGISTRY}"
 IMAGE_PREFIX="${PITHEAD_IMAGE_PREFIX:-pithead-}"
 
-# The 5 stack images, by build-dir / image-name suffix (build context = "build/<suffix>",
-# published image = "$REGISTRY/${IMAGE_PREFIX}<suffix>"). The compose service for "monero" is "monerod". dashboard is the one exception — build context "dashboard/" at the repo root (#1106) — see build_images() below.
-IMAGES=(tor monero p2pool xmrig-proxy dashboard)
+IMAGES=(tor monero p2pool xmrig-proxy caddy socket-proxy dashboard)
 PUBLISHED_IMAGES=("${IMAGES[@]}" os-rootfs)
 
-# Target platform(s) for the published images. linux/amd64 ONLY: the bundled binaries are x86_64
-# (monero/p2pool/xmrig-proxy ship `linux-x64`, and xmrig-proxy has NO arm64 build at all — so an arm64
-# image can't be made to work), and self-hosted miners run x86_64. The point of buildx here is to FORCE
-# amd64 even on an arm64 release host — a plain `docker build` on Apple Silicon labels the image arm64
-# (the v1.0.0 bug), so it never ran on x86_64. The smoke stage fails the release if a pushed image
-# doesn't carry every platform listed here. (Overridable via PITHEAD_PLATFORMS, but the components must
-# actually ship binaries for any arch you add.)
 PLATFORMS="${PITHEAD_PLATFORMS:-linux/amd64}"
 BUILDX_BUILDER="${PITHEAD_BUILDX_BUILDER:-pithead-release}"
 
@@ -261,16 +252,10 @@ pin() {
     xmrig-proxy) grep -oE '^ARG XMRIG_PROXY_VERSION=.*' build/xmrig-proxy/Dockerfile | cut -d= -f2 ;;
     tor) grep -oE '^ARG TOR_VERSION=.*' build/tor/Dockerfile | cut -d= -f2 ;;
     tor-base) grep -oE '^FROM [^ ]+' build/tor/Dockerfile | head -1 | awk '{print $2}' ;;
-    # `tari` is the NODE, deliberately, because scripts/watch/pin-watch.sh reads this arm for upstream
-    # currency and both Tari images come from one upstream repo — a second row there would say the
-    # same thing twice. The stack pins two images though (node + view-only console wallet), they are
-    # bumped together, and the release notes have to name both or a wallet-only move reads as
-    # unchanged (#1138). tests/stack/standalone/test_compose.sh asserts the two carry the same tag, so the
-    # lockstep this relies on is guarded rather than assumed.
     tari) grep -oE 'ghcr.io/tari-project/minotari_node:[^ ]+' docker-compose.yml | head -1 ;;
     tari-wallet) grep -oE 'ghcr.io/tari-project/minotari_console_wallet:[^ ]+' docker-compose.yml | head -1 ;;
-    caddy) grep -oE 'caddy:[0-9.]+@sha256:[a-f0-9]+' docker-compose.yml | head -1 ;;
-    socket-proxy) grep -oE 'tecnativa/docker-socket-proxy:[^ ]+' docker-compose.yml | head -1 ;;
+    caddy) grep -oE '^FROM caddy:[0-9.]+@sha256:[a-f0-9]+' build/caddy/Dockerfile | head -1 | cut -d' ' -f2 ;;
+    socket-proxy) grep -oE '^FROM tecnativa/docker-socket-proxy:[^ ]+' build/socket-proxy/Dockerfile | head -1 | cut -d' ' -f2 ;;
     rigforge) grep -oE '^ARG RIGFORGE_REF=.*' os/rootfs/Dockerfile | cut -d= -f2 ;;
     esac
 }

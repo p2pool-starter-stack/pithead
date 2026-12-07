@@ -13,16 +13,8 @@ if ! docker info >/dev/null 2>&1; then
     exit 0
 fi
 
-CADDY_IMAGE="$(awk '
-    $0 == "  caddy:" { service = 1; next }
-    service && /^  [[:alnum:]_-]+:$/ { exit }
-    service && $1 == "image:" { print $2; exit }
-' "$ROOT/docker-compose.yml")"
-[[ "$CADDY_IMAGE" =~ @sha256:[a-f0-9]{64}$ ]] || {
-    echo "FAIL: services.caddy.image is not pinned by sha256 in docker-compose.yml" >&2
-    exit 1
-}
-case "$CADDY_IMAGE" in */*) ;; *) CADDY_IMAGE="docker.io/library/$CADDY_IMAGE" ;; esac
+CADDY_IMAGE=pithead-caddy:caddyfile-test
+docker build -q -t "$CADDY_IMAGE" "$ROOT/build/caddy" >/dev/null
 
 # shellcheck source=tests/stack/lib.sh
 source "$ROOT/tests/stack/lib.sh"
