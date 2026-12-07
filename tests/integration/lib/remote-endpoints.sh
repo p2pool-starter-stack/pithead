@@ -37,8 +37,8 @@ remote_login_overrides() {
     REMOTE_LOGIN_OVERRIDES=""
     [ -n "${IT_REMOTE_MONERO_USERNAME:-}${IT_REMOTE_MONERO_PASSWORD:-}" ] || return 0
     for half in "${IT_REMOTE_MONERO_USERNAME:-}" "${IT_REMOTE_MONERO_PASSWORD:-}"; do
-        [[ -n "$half" && "$half" != *[[:space:]\"\\]* && "$half" == *[!0-9-]* ]] && continue
-        SKIP_REASON="IT_REMOTE_MONERO_USERNAME and IT_REMOTE_MONERO_PASSWORD must both be set, not all digits, without whitespace, quotes or backslashes"
+        [[ -n "$half" && "$half" != *[[:space:][:cntrl:]\"\\]* && "$half" == *[!0-9-]* && ! "$half" =~ ^(true|false|null)$ ]] && continue
+        SKIP_REASON="IT_REMOTE_MONERO_USERNAME and IT_REMOTE_MONERO_PASSWORD must both be set, not all digits, true, false or null, without whitespace, control characters, quotes or backslashes"
         return 1
     done
     REMOTE_LOGIN_OVERRIDES=" monero.node_username=$IT_REMOTE_MONERO_USERNAME monero.node_password=$IT_REMOTE_MONERO_PASSWORD"

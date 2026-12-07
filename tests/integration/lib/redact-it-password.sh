@@ -1,11 +1,11 @@
 # shellcheck shell=bash
 redact_it_password() {
-    local v args=()
-    for v in "${IT_DASHBOARD_PASSWORD:-}" "${IT_REMOTE_MONERO_USERNAME:-}" "${IT_REMOTE_MONERO_PASSWORD:-}"; do
-        [ -z "$v" ] || args+=(-e "s/$(printf '%s' "$v" | sed 's/[][\.*^$\/]/\\&/g')/<redacted>/g")
+    local v script=""
+    for v in "${IT_DASHBOARD_PASSWORD:-}" "${IT_REMOTE_MONERO_PASSWORD:-}"; do
+        [ -z "$v" ] || script+="s/$(printf '%s' "$v" | sed 's/[][\.*^$\/]/\\&/g')/<redacted>/g"$'\n'
     done
-    if [ "${#args[@]}" -gt 0 ]; then
-        sed "${args[@]}"
+    if [ -n "$script" ]; then
+        sed -f <(printf '%s' "$script")
     else
         cat
     fi

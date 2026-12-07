@@ -76,7 +76,11 @@ resolve_overrides "monero.mode=local monero.prune=true"
 assert_absent "local mode ignores the username" "$RESOLVED" "monero.node_username"
 assert_absent "local mode ignores the password" "$RESOLVED" "monero.node_password"
 
-IT_REMOTE_MONERO_PASSWORD=""
+unset IT_REMOTE_MONERO_USERNAME IT_REMOTE_MONERO_PASSWORD
+resolve_overrides "monero.mode=remote"
+assert_absent "a later call without the login drops the earlier one" "$RESOLVED" "monero.node_username"
+
+IT_REMOTE_MONERO_USERNAME="rpcuser" IT_REMOTE_MONERO_PASSWORD=""
 resolve_overrides "monero.mode=remote"
 assert_rc "a username without a password skips" "$?" "1"
 assert_contains "the skip names the password input" "$SKIP_REASON" "IT_REMOTE_MONERO_PASSWORD"
@@ -86,18 +90,61 @@ assert_rc "a password with whitespace skips" "$?" "1"
 IT_REMOTE_MONERO_PASSWORD='pa"ss'
 resolve_overrides "monero.mode=remote"
 assert_rc "a password with a quote skips" "$?" "1"
+IT_REMOTE_MONERO_PASSWORD='pa\ss'
+resolve_overrides "monero.mode=remote"
+assert_rc "a password with a backslash skips" "$?" "1"
+IT_REMOTE_MONERO_PASSWORD=$'pa\x01ss'
+resolve_overrides "monero.mode=remote"
+assert_rc "a password with a control character skips" "$?" "1"
+IT_REMOTE_MONERO_PASSWORD=true
+resolve_overrides "monero.mode=remote"
+assert_rc "a password jq would type as a boolean skips" "$?" "1"
+IT_REMOTE_MONERO_PASSWORD=null
+resolve_overrides "monero.mode=remote"
+assert_rc "a null password skips" "$?" "1"
 IT_REMOTE_MONERO_PASSWORD='123456'
 resolve_overrides "monero.mode=remote"
 assert_rc "an all-digit password skips" "$?" "1"
 assert_absent "a refused login never reaches the skip text" "$SKIP_REASON" "123456"
+IT_REMOTE_MONERO_USERNAME=false IT_REMOTE_MONERO_PASSWORD="rpc-pass_1"
+resolve_overrides "monero.mode=remote"
+assert_rc "a username jq would type as a boolean skips" "$?" "1"
+IT_REMOTE_MONERO_USERNAME='rpc user'
+resolve_overrides "monero.mode=remote"
+assert_rc "a username with whitespace skips" "$?" "1"
+IT_REMOTE_MONERO_USERNAME=""
+resolve_overrides "monero.mode=remote"
+assert_rc "a password without a username skips" "$?" "1"
 unset IT_REMOTE_MONERO_USERNAME IT_REMOTE_MONERO_PASSWORD
 
 echo "== external node RPC login is redacted wherever config or argv is printed =="
-# shellcheck disable=SC2034
 IT_REMOTE_MONERO_USERNAME=rpcuser IT_REMOTE_MONERO_PASSWORD=hunter2x
-LEAK_ARGV="$(printf 'IT_REMOTE_MONERO_PASSWORD=hunter2x\nIT_REMOTE_MONERO_USERNAME=rpcuser\nmonero.node_password=hunter2x\nmonero.node_username=rpcuser\n{"node_password": "hunter2x", "node_username": "rpcuser"}\n' | redact)"
+LEAK_ARGV="$(printf 'IT_REMOTE_MONERO_PASSWORD=hunter2x\nIT_REMOTE_MONERO_USERNAME=rpcuser\nMONERO_NODE_USERNAME=rpcuser\nmonero.node_password=hunter2x\n{"node_password": "hunter2x", "node_username": "rpcuser"}\n--rpc-login rpcuser:hunter2x\n' | redact)"
 assert_absent "redact drops the password value" "$LEAK_ARGV" "hunter2x"
-assert_absent "redact drops the username value" "$LEAK_ARGV" "rpcuser"
+assert_absent "redact drops the username from its key, JSON and flag shapes" "$LEAK_ARGV" "rpcuser"
+IT_REMOTE_MONERO_USERNAME=monero
+assert_eq "a common-word username leaves harness text intact" \
+    "$(printf '%s\n' '✓ monerod running (healthy) monero.mode=remote' | redact)" '✓ monerod running (healthy) monero.mode=remote'
+
+echo "== the external node RPC login stays out of jq and sed argv =="
+ARGV_DIR="$(mktemp -d)"
+for tool in jq sed; do
+    printf '#!/usr/bin/env bash\nprintf "%s %%s\\n" "$*" >>%q\nexec %q "$@"\n' "$tool" "$ARGV_DIR/argv" "$(command -v "$tool")" >"$ARGV_DIR/$tool"
+    chmod +x "$ARGV_DIR/$tool"
+done
+export IT_REMOTE_MONERO_USERNAME=probeuser IT_REMOTE_MONERO_PASSWORD=probepass
+(
+    PATH="$ARGV_DIR:$PATH"
+    resolve_overrides "monero.mode=remote" && render_scenario_config '{}' $RESOLVED >/dev/null
+    printf 'probeuser probepass\n' | redact >/dev/null
+)
+ARGV_SEEN="$(cat "$ARGV_DIR/argv")"
+assert_contains "jq reads the override program from a file descriptor" "$ARGV_SEEN" "jq -f "
+assert_contains "sed reads the literal scrub from a file descriptor" "$ARGV_SEEN" "sed -f "
+assert_absent "the username stays out of jq and sed argv" "$ARGV_SEEN" "probeuser"
+assert_absent "the password stays out of jq and sed argv" "$ARGV_SEEN" "probepass"
+rm -f "$ARGV_DIR/argv" "$ARGV_DIR/jq" "$ARGV_DIR/sed"
+rmdir "$ARGV_DIR"
 unset IT_REMOTE_MONERO_USERNAME IT_REMOTE_MONERO_PASSWORD
 
 echo "== run.sh refuses a host:port string for --remote-monero-host (#1491) =="

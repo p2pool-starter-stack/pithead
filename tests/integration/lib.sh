@@ -116,7 +116,7 @@ render_scenario_config() {
     shift
     local program
     program="$(overrides_to_jq "$@")"
-    printf '%s' "$baseline_json" | jq "$program"
+    printf '%s' "$baseline_json" | jq -f <(printf '%s' "$program")
 }
 
 # Decide whether a scenario can run on this box, augmenting its overrides where needed (an alt
