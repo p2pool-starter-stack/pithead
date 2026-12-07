@@ -85,7 +85,7 @@ _reset_slot_rearm() {
             rs_ready=no
             return 0
         }
-        _reboot_wait reboot 300 || return 1
+        _reset_reboot_audited reboot 300 || return 1
     fi
     if ! _reset_slot_wait B v2 yes; then
         bad "next reset round cannot establish committed B v2 with good previous A"
@@ -97,7 +97,7 @@ _reset_slot_rearm() {
 _phase_reset_slot() {
     local bundle archive mark ready=yes rs_ready=yes
     info "reset-slot preconditions: real health-committed A, then real os-update to B v2"
-    _reboot_wait reboot 300 || {
+    _reset_reboot_audited reboot 300 || {
         bad "reset-slot precondition guest unreachable"
         return 1
     }
@@ -132,7 +132,7 @@ _phase_reset_slot() {
         it_skip_leg reset-slot "real update fixture unavailable" missing
         return 0
     fi
-    _reboot_wait reboot 300 || {
+    _reset_reboot_audited reboot 300 || {
         bad "reset-slot updated guest unreachable"
         return 1
     }
@@ -155,12 +155,12 @@ _phase_reset_slot() {
     fi
     # Round 1: finish the setup page, then reboot. Offset rejects stale wizard tokens.
     mark=$(wc -c <"$SERIAL")
-    _reboot_wait 'cd /data/pithead && ./pithead config-reset -y' 300 || return 1
+    _reset_reboot_audited 'cd /data/pithead && ./pithead config-reset -y 2>&1 | tee .reset-down.log' 300 || return 1
     _wait_setup_page 120 && _reset_slot_observe "round 1 reset boot preserves B v2 and previous A" no || bad "round 1 setup page unavailable"
     if ! _wizard_provision_capture "$mark" || ! _reset_slot_good_stack; then
         bad "round 1 setup did not return a healthy stack"
     fi
-    _reboot_wait reboot 300 || return 1
+    _reset_reboot_audited reboot 300 || return 1
     _reset_slot_observe "round 1 setup and normal reboot preserve committed B v2" yes
     _reset_slot_rearm || return 1
     [ "$rs_ready" = yes ] || {
@@ -169,13 +169,13 @@ _phase_reset_slot() {
     }
 
     # Round 2: the tester's CLI restore/up verbs on the same encrypted archive.
-    _reboot_wait 'cd /data/pithead && ./pithead config-reset -y' 300 || return 1
+    _reset_reboot_audited 'cd /data/pithead && ./pithead config-reset -y 2>&1 | tee .reset-down.log' 300 || return 1
     _wait_setup_page 120 && _reset_slot_observe "round 2 reset boot preserves B v2 and previous A" no || bad "round 2 setup page unavailable"
     if ! _ssh "cd /data/pithead && PITHEAD_BACKUP_PASSPHRASE='reset slot fixture' ./pithead restore -y '$archive' && ./pithead up" ||
         ! _reset_slot_good_stack; then
         bad "round 2 CLI restore and up did not return a healthy stack"
     fi
-    _reboot_wait reboot 300 || return 1
+    _reset_reboot_audited reboot 300 || return 1
     _reset_slot_observe "round 2 CLI restore and normal reboot preserve committed B v2" yes
     _reset_slot_rearm || return 1
     [ "$rs_ready" = yes ] || {
@@ -184,15 +184,15 @@ _phase_reset_slot() {
     }
 
     # Round 3: reboot with setup still open, then complete the new boot's setup page.
-    _reboot_wait 'cd /data/pithead && ./pithead config-reset -y' 300 || return 1
+    _reset_reboot_audited 'cd /data/pithead && ./pithead config-reset -y 2>&1 | tee .reset-down.log' 300 || return 1
     _wait_setup_page 120 && _reset_slot_observe "round 3 reset boot preserves B v2 and previous A" no || bad "round 3 setup page unavailable"
     mark=$(wc -c <"$SERIAL")
-    _reboot_wait reboot 300 || return 1
+    _reset_reboot_audited reboot 300 || return 1
     _wait_setup_page 120 && _reset_slot_observe "round 3 open setup page reboot preserves B v2 and previous A" no || bad "round 3 rebooted setup page unavailable"
     if ! _wizard_provision_capture "$mark" || ! _reset_slot_good_stack; then
         bad "round 3 setup did not return a healthy stack"
     fi
-    _reboot_wait reboot 300 || return 1
+    _reset_reboot_audited reboot 300 || return 1
     _reset_slot_observe "round 3 finished setup and normal reboot preserve committed B v2" yes
     _reset_slot_rearm || return 1
     return 0
