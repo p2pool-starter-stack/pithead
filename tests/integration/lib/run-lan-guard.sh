@@ -291,7 +291,7 @@ assert_lan_guard_boot_restore() { # <port>...
         assert_rc "post-boot live Tor-egress verdict is enforced above the LAN jump (#2901)" "$rc" "0"
     fi
     assert_eq "restarting the boot units did not restart Docker (#4641)" \
-        "$(rx 'systemctl show -p ActiveEnterTimestampMonotonic --value docker.service')" "${engine_since:-unread}"
+        "$(rx 'systemctl is-active docker.service') $(rx 'systemctl show -p ActiveEnterTimestampMonotonic --value docker.service')" "active ${engine_since:-unread}"
     for p in "$@"; do
         assert_eq "after the boot unit, port $p: a non-private source cannot connect (#2749)" "$(_lan_probe 198.51.100 "$p")" closed
         _lan_assert_open "after the boot unit, port $p: a private source can (#2749)" 10.254.254 "$p"

@@ -338,7 +338,7 @@ egress_restore() { # <before> <unit now> [sticky]
                 [ "$STICKY" = 1 ] || UNIT=absent
                 ;;
             *"systemctl cat"*) echo "$UNIT" ;;
-            *"show -p Wants"*) [ "$UNIT" = absent ] ;;
+            *"show -p Wants"*) [ "$UNIT" = absent ] && { [ "${DOCKER_REQUIRES_UNIT:-0}" = 0 ] || [[ "$1" != *Requires* ]]; } ;;
             esac
         }
         restore_egress_boot_unit
@@ -350,6 +350,7 @@ assert_eq "a unit the baseline already had is left alone" "$(egress_restore pres
 assert_contains "and the restore says so, so a leftover from a cancelled run is visible" \
     "$(egress_restore present present 2>&1 >/dev/null)" "already on the bench before this run"
 assert_eq "a unit that survives the removal fails the restore proof" "$(egress_restore absent present 1)" "1 present 1"
+assert_eq "a unit docker.service still requires fails the restore proof" "$(DOCKER_REQUIRES_UNIT=1 egress_restore absent present)" "1 absent 1"
 assert_eq "an unrecorded baseline fails closed and removes nothing" "$(egress_restore "" present)" "1 present 0"
 assert_contains "verify_restore_proof runs the egress unit restore" "$(declare -f verify_restore_proof)" "restore_egress_boot_unit"
 assert_contains "e2e.sh records the unit before deploy_branch installs it" "$(declare -f capture_restore_unit_states)" 'egress_boot_unit_state "$unit"'

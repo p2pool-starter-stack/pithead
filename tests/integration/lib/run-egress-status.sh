@@ -55,7 +55,7 @@ fault_firewall_boot_restore() {
     assert_eq "up installed and enabled the boot unit (#2460)" \
         "$(rx 'systemctl is-enabled pithead-egress.service 2>/dev/null')" "enabled"
     assert_contains "docker.service pulls the boot unit in (#2460)" \
-        "$(rx 'systemctl show -p Requires --value docker.service')" "pithead-egress.service"
+        "$(rx 'systemctl show -p Wants --value docker.service')" "pithead-egress.service"
     assert_contains "docker.service starts only after it (#2460)" \
         "$(rx 'systemctl show -p After --value docker.service')" "pithead-egress.service"
     rx 'bash -c "source ./pithead && remove_tor_egress_firewall" >/dev/null 2>&1' || true

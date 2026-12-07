@@ -181,6 +181,9 @@ rx() {
         *container_engine*) echo docker ;;
         *'restart pithead-lan-guard.service'*) printf 'restore\n' >>"$TRACE" ;;
         *ActiveEnterTimestampMonotonic*) printf '%s' "${ENGINE_TS:-}" ;;
+        *'is-active docker.service'*) printf '%s' "${ENGINE_STATE-active}" ;;
+        *'show -p Requires'*) printf '%s' "${EGRESS_REQUIRED:-0}" ;;
+        *'restart pithead-egress.service'*) printf '%s\n' "$1" >>"$TMP/egress-restart" ;;
         *) : ;;
         esac
     fi
@@ -209,7 +212,16 @@ snapshot' ] || {
 require_contains 'original control failure preserved' "$(cat "$TMP/transcript")" 'control: with the rule gone, a non-private source reaches port 18142'
 engine_row='restarting the boot units did not restart Docker (#4641)'
 require_contains 'an unread engine start time fails the engine row' "$IT_FAILED_NAMES" "$engine_row"
-unread=$(grep -cF "$engine_row" <<<"$IT_FAILED_NAMES")
+unread=$(grep -oF "$engine_row" <<<"$IT_FAILED_NAMES" | wc -l)
 ENGINE_TS=4242 assert_lan_guard_boot_restore 18142 >"$TMP/transcript"
-[ "$(grep -cF "$engine_row" <<<"$IT_FAILED_NAMES")" -eq "$unread" ] || exit 1
+[ "$(grep -oF "$engine_row" <<<"$IT_FAILED_NAMES" | wc -l)" -eq "$unread" ] || exit 1
+ENGINE_TS=4242 ENGINE_STATE=inactive assert_lan_guard_boot_restore 18142 >"$TMP/transcript"
+[ "$(grep -oF "$engine_row" <<<"$IT_FAILED_NAMES" | wc -l)" -eq "$((unread + 1))" ] || exit 1
+env_on_box() { echo true; }
+requires_row='docker.service does not require the Tor-egress unit (#4641)'
+ENGINE_TS=4242 assert_lan_guard_boot_restore 18142 >"$TMP/transcript"
+if grep -qF "$requires_row" <<<"$IT_FAILED_NAMES"; then exit 1; fi
+require_contains 'the Tor-egress restart leaves Docker alone' "$(cat "$TMP/egress-restart")" '--job-mode=ignore-dependencies restart pithead-egress.service'
+EGRESS_REQUIRED=1 ENGINE_TS=4242 assert_lan_guard_boot_restore 18142 >"$TMP/transcript"
+require_contains 'a docker.service that requires the Tor-egress unit fails its row' "$IT_FAILED_NAMES" "$requires_row"
 echo 'selftest-lan-guard-evidence: PASS'
