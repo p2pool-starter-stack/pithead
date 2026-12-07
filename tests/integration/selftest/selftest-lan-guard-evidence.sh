@@ -92,7 +92,10 @@ files=("$OUT_DIR/lan-guard/"*)
 [ "${#files[@]}" -eq 2 ] || exit 1
 for artifact in "${files[@]}"; do
     snapshot="$(cat "$artifact")"
-    for expected in 'container=tari' 'running_exit_restarts=true 0 2' 'node_listener=present' 'guard=enforced' 'Result=exit-code' 'ExecMainStatus=1' 'ExecMainExitTimestampMonotonic=456'; do
+    for expected in 'container=tari' 'running_exit_restarts=true 0 2' 'node_listener=present' 'guard=enforced' 'unit=pithead-lan-check.service
+LoadState=loaded' 'unit=pithead-lan-guard.service
+LoadState=loaded' 'unit=pithead-lan-hold.service
+LoadState=loaded' 'Result=exit-code' 'ExecMainStatus=1' 'ExecMainExitTimestampMonotonic=456'; do
         require_contains "$expected retained" "$snapshot" "$expected"
     done
     case "$artifact" in
@@ -137,7 +140,8 @@ require_contains 'stopped container listener unavailable' "$(cat "$TMP/transcrip
 NODE_PID='123; PASSWORD=secret'
 INSPECT_FAIL=1 UNIT_FAIL=1 GUARD_RC=1
 _lan_assert_open 'failed reads remain failed' 10.254.254 18142 >"$TMP/transcript"
-for expected in 'container_state=unavailable' 'node_listener=unavailable' 'guard=not-enforced-or-unavailable' 'lan_check=unavailable'; do
+for expected in 'container_state=unavailable' 'node_listener=unavailable' 'guard=not-enforced-or-unavailable' 'unit=pithead-lan-hold.service
+lan-guard diagnostic: unit_state=unavailable'; do
     require_contains "$expected explicit" "$(cat "$TMP/transcript")" "$expected"
 done
 if grep -Eq 'secret|203\.0\.113' "$TMP/transcript"; then exit 1; fi
@@ -176,6 +180,10 @@ rx() {
         case "$1" in
         *container_engine*) echo docker ;;
         *'restart pithead-lan-guard.service'*) printf 'restore\n' >>"$TRACE" ;;
+        *ActiveEnterTimestampMonotonic*) printf '%s' "${ENGINE_TS:-}" ;;
+        *'is-active docker.service'*) printf '%s' "${ENGINE_STATE-active}" ;;
+        *'show -p Requires'*) printf '%s' "${EGRESS_REQUIRED:-0}" ;;
+        *'restart pithead-egress.service'*) printf '%s\n' "$1" >>"$TMP/egress-restart" ;;
         *) : ;;
         esac
     fi
@@ -202,4 +210,18 @@ snapshot' ] || {
     exit 1
 }
 require_contains 'original control failure preserved' "$(cat "$TMP/transcript")" 'control: with the rule gone, a non-private source reaches port 18142'
+engine_row='restarting the boot units did not restart Docker (#4641)'
+require_contains 'an unread engine start time fails the engine row' "$IT_FAILED_NAMES" "$engine_row"
+unread=$(grep -oF "$engine_row" <<<"$IT_FAILED_NAMES" | wc -l)
+ENGINE_TS=4242 assert_lan_guard_boot_restore 18142 >"$TMP/transcript"
+[ "$(grep -oF "$engine_row" <<<"$IT_FAILED_NAMES" | wc -l)" -eq "$unread" ] || exit 1
+ENGINE_TS=4242 ENGINE_STATE=inactive assert_lan_guard_boot_restore 18142 >"$TMP/transcript"
+[ "$(grep -oF "$engine_row" <<<"$IT_FAILED_NAMES" | wc -l)" -eq "$((unread + 1))" ] || exit 1
+env_on_box() { echo true; }
+requires_row='docker.service does not require the Tor-egress unit (#4641)'
+ENGINE_TS=4242 assert_lan_guard_boot_restore 18142 >"$TMP/transcript"
+if grep -qF "$requires_row" <<<"$IT_FAILED_NAMES"; then exit 1; fi
+require_contains 'the Tor-egress restart leaves Docker alone' "$(cat "$TMP/egress-restart")" '--job-mode=ignore-dependencies restart pithead-egress.service'
+EGRESS_REQUIRED=1 ENGINE_TS=4242 assert_lan_guard_boot_restore 18142 >"$TMP/transcript"
+require_contains 'a docker.service that requires the Tor-egress unit fails its row' "$IT_FAILED_NAMES" "$requires_row"
 echo 'selftest-lan-guard-evidence: PASS'

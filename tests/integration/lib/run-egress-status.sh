@@ -62,7 +62,7 @@ fault_firewall_boot_restore() {
     assert_eq "the rules are gone, as after a reboot" \
         "$(rx 'sudo iptables-save 2>/dev/null | grep -c pithead-tor-egress')" "0"
     local rc=0
-    rx 'sudo systemctl restart pithead-egress.service' >/dev/null 2>&1 || rc=$?
+    rx 'sudo systemctl --job-mode=ignore-dependencies restart pithead-egress.service' >/dev/null 2>&1 || rc=$?
     assert_rc "the boot unit starts cleanly on the real kernel (#2460)" "$rc" "0"
     rc=0
     rx 'bash -c "source ./pithead && tor_egress_enforced"' >/dev/null 2>&1 || rc=$?
