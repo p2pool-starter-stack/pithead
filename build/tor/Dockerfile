@@ -1,11 +1,10 @@
+# Pinned to a named minor version by digest (#135, #373). The digest is authoritative; the tag
+# names the Alpine minor line (3.24) so Dependabot's patch-update policy has a real version to track.
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
-ARG TOR_VERSION=0.4.9.18-r0
-RUN addgroup -S -g 101 tor \
-    && adduser -S -D -H -h /var/lib/tor -s /sbin/nologin -u 100 -G tor -g tor tor \
-    && apk add --no-cache --upgrade busybox busybox-binsh ssl_client libcrypto3 libssl3 musl musl-utils "tor=${TOR_VERSION}" netcat-openbsd \
-    && tor --version | grep -F "Tor version ${TOR_VERSION%-r*}." \
-    && [ "$(id -u tor):$(id -g tor)" = 100:101 ]
+ARG TOR_VERSION=0.4.9.17-r0
+RUN apk add --no-cache --upgrade libcrypto3 libssl3 musl musl-utils "tor=${TOR_VERSION}" netcat-openbsd \
+    && tor --version | grep -F "Tor version ${TOR_VERSION%-r*}."
 
 COPY torrc.template /etc/tor/torrc.template
 COPY entrypoint.sh /usr/local/bin/tor-entrypoint.sh

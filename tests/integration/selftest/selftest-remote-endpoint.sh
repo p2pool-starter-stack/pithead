@@ -93,6 +93,20 @@ assert_rc "a password with a quote skips" "$?" "1"
 IT_REMOTE_MONERO_PASSWORD='pa\ss'
 resolve_overrides "monero.mode=remote"
 assert_rc "a password with a backslash skips" "$?" "1"
+IT_REMOTE_MONERO_PASSWORD='pa*ss'
+resolve_overrides "monero.mode=remote"
+assert_rc "a password with a star skips" "$?" "1"
+IT_REMOTE_MONERO_PASSWORD='pa?ss'
+resolve_overrides "monero.mode=remote"
+assert_rc "a password with a question mark skips" "$?" "1"
+IT_REMOTE_MONERO_PASSWORD='pa[ss'
+resolve_overrides "monero.mode=remote"
+assert_rc "a password with a bracket skips" "$?" "1"
+IT_REMOTE_MONERO_USERNAME='us*er'
+IT_REMOTE_MONERO_PASSWORD='passw0rd'
+resolve_overrides "monero.mode=remote"
+assert_rc "a username with a glob character skips" "$?" "1"
+IT_REMOTE_MONERO_USERNAME=rpcuser
 IT_REMOTE_MONERO_PASSWORD=$'pa\x01ss'
 resolve_overrides "monero.mode=remote"
 assert_rc "a password with a control character skips" "$?" "1"
