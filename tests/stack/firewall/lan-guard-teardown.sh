@@ -93,7 +93,6 @@ assert_eq "...before removing the rule or the config" "$(lg_rule_removed) $(test
 unset LG_IPT_LOG
 
 echo "== reset and uninstall remove the Tor-only egress rules only after a stop that worked =="
-export PITHEAD_RESET_DOWN_RETRY_S=0
 cp "$LGD/.env" "$LGD/.env.egress"
 lg_egress() {
     cp "$LGD/.env.egress" "$LGD/.env"
@@ -102,7 +101,7 @@ lg_egress() {
 }
 lg_ev() { tr '\n' ' ' <"$LGD/egress-ev"; }
 lg_out="$(lg_egress 1 'config_reset -y')"
-assert_eq "config-reset whose stop fails, with no stack container active, removes the egress rules" "$(lg_ev "$lg_out")" "ev:down ev:down ev:down ev:egress-off "
+assert_eq "config-reset whose stop fails, with no stack container active, removes the egress rules" "$(lg_ev "$lg_out")" "ev:down ev:egress-off "
 assert_contains "...and still warns that the shutdown failed" "$lg_out" "Stack shutdown failed"
 assert_contains "...and still clears the config" "$lg_out" "Configuration cleared"
 assert_eq "...(.env gone)" "$(test -e "$LGD/.env" || echo absent)" "absent"
@@ -222,7 +221,7 @@ assert_eq "a restarting stack container counts as active" "$(lg_ev "$lg_out")" "
 lg_out="$(LG_CENSUS="running c1" LG_CENSUS_LABEL="project=lan-guard --filter label=com.docker.compose.project.working_dir=$LGD" lg_egress 0 'config_reset -y')"
 assert_eq "a running container of this folder's legacy project counts as active" "$(lg_ev "$lg_out")" "ev:down ev:rm "
 lg_out="$(LG_CENSUS="running c1" lg_egress 1 'config_reset -y')"
-assert_eq "config-reset whose stop fails with a stack container running keeps the egress rules" "$(lg_ev "$lg_out")" "ev:down ev:down ev:down "
+assert_eq "config-reset whose stop fails with a stack container running keeps the egress rules" "$(lg_ev "$lg_out")" "ev:down "
 assert_contains "...warns that the shutdown failed" "$lg_out" "Stack shutdown failed"
 assert_contains "...and about the rules" "$lg_out" "Tor-only egress rules stay"
 LG_LIVE=1 lg apply_lan_guard >/dev/null
