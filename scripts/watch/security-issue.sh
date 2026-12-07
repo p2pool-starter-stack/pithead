@@ -49,6 +49,7 @@ render_ref() {
     osv=""
     zz=""
     if [ -s "$dir/osv.json" ]; then
+        jq -e '(.results | type) == "array"' "$dir/osv.json" >/dev/null 2>&1 || return 1
         osv="$(osv_rows "$dir/osv.json")" || return 1
     fi
     if [ -s "$dir/zizmor.json" ]; then
@@ -64,9 +65,8 @@ render_ref() {
     fi
     if [ -n "$zz" ]; then
         n=$((n + $(printf '%s\n' "$zz" | wc -l)))
-        table="${table}Workflow audit findings (online zizmor):"$'\n\n'
-        table="${table}| Audit | Severity | Location | Finding |"$'\n'"|---|---|---|---|"$'\n'
-        table="${table}$(printf '%s\n' "$zz" | awk -F'\t' '{ printf "| %s | %s | `%s` | %s |\n", $1, $2, $3, $4 }')"$'\n\n'
+        table="${table}Workflow audit findings (online zizmor), by severity: $(printf '%s\n' "$zz" | cut -f2 | sort | uniq -c | awk '{ printf "%s%s %s", (NR > 1 ? ", " : ""), $1, $2 }')."$'\n\n'
+        table="${table}They are not listed in this public issue: a maintainer reviews them and opens a private advisory for any real finding."$'\n\n'
     fi
     printf '<!-- findings:%s -->\n' "$hash"
     printf "## What's the problem\n\nThe daily security sweep found %s finding(s) on \`%s\`.\n\n%s" "$n" "$ref" "$table"
@@ -74,7 +74,7 @@ render_ref() {
     printf '## How I found it\n\nosv-scanner over the lockfiles and online zizmor over the workflows at this ref in the daily sweep%s.\n\n' "${run:+ ($run)}"
     printf '## How important is it\n\nSecurity fixes go first: a fixable HIGH or CRITICAL is a patch-release trigger. Advisories with no fix are not listed.\n\n'
     printf '## Acceptance criteria\n\nThe next daily sweep reports nothing for this ref; this issue then closes itself.\n\n'
-    printf '## Possible solutions\n\nBump the listed packages to the fixed version, or pin and fix the flagged workflow step.\n'
+    printf '## Possible solutions\n\nBump the listed packages to the fixed version. A real workflow finding is fixed through its private advisory.\n'
 }
 
 render_red() {
@@ -150,13 +150,19 @@ E
 [{"ident":"template-injection","desc":"code injection","determinations":{"severity":"High"},"locations":[{"symbolic":{"key":{"Local":{"given_path":".github/workflows/a.yml"}}},"concrete":{"location":{"start_point":{"row":6}}}}]}]
 E
     out2="$(render_ref "$t/r")"
-    st "a zizmor finding is listed with its line" "$(printf '%s' "$out2" | grep -c 'a.yml:7')" "1"
+    st "a workflow finding is counted by severity" "$(printf '%s' "$out2" | grep -c 'by severity: 1 High\.$')" "1"
+    st "a workflow finding's audit, location and text stay out of the issue" "$(printf '%s' "$out2" | grep -c -e template-injection -e 'a.yml' -e 'code injection')" "0"
     st "a changed finding set changes the marker" "$([ "$(printf '%s' "$out" | head -1)" != "$(printf '%s' "$out2" | head -1)" ] && echo yes)" "yes"
     st "the same findings keep the marker" "$([ "$(printf '%s' "$out2" | head -1)" = "$(render_ref "$t/r" | head -1)" ] && echo yes)" "yes"
     printf '{"results": [' >"$t/r/osv.json"
     echo '[]' >"$t/r/zizmor.json"
     render_ref "$t/r" >/dev/null 2>&1 && rc=0 || rc=$?
     st "an unreadable osv report fails instead of rendering clean" "$rc" "1"
+    for shape in '{"error":"x"}' null; do
+        echo "$shape" >"$t/r/osv.json"
+        render_ref "$t/r" >/dev/null 2>&1 && rc=0 || rc=$?
+        st "an osv report without a results list fails instead of rendering clean ($shape)" "$rc" "1"
+    done
     echo '{"results":[]}' >"$t/r/osv.json"
     printf '[{"ident"' >"$t/r/zizmor.json"
     render_ref "$t/r" >/dev/null 2>&1 && rc=0 || rc=$?

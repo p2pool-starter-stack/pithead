@@ -170,9 +170,12 @@ hide CVEs; it closes itself when every run is green again.
 never fails a pull request. For `develop`, `main` and every `develop-v*` branch it checks the ref out
 and runs osv-scanner over its lockfiles (fixable HIGH and CRITICAL advisories only) and online zizmor
 over its workflows, then keeps one `security`-labelled issue per ref up to date: edited in place, one
-comment when the finding set changes, closed when the ref is clean. A run goes red only when a scan
-could not run. Vulnerabilities in the monerod, p2pool and xmrig-proxy binaries are not detected by any
-scanner here; `pin-watch.yml` only reports newer upstream releases.
+comment when the finding set changes, closed when the ref is clean. The issue lists the lockfile
+advisories, which are public upstream data, and gives the workflow findings only as a count by
+severity: a maintainer reviews those and reports any real one privately. A run goes red only when a
+scan could not run or its report could not be read, and the issue then stays as it was.
+Vulnerabilities in the monerod, p2pool and xmrig-proxy binaries are not detected by any scanner here;
+`pin-watch.yml` only reports newer upstream releases.
 
 ## Published images: GHCR, single-tag model
 
