@@ -430,7 +430,7 @@ client key. Without a console, reinstall with **Fresh start, keep the blockchain
 
 ## What the machine does on its own
 
-Three things the appliance sets for itself, that a machine you installed the stack on yourself
+Four things the appliance sets for itself, that a machine you installed the stack on yourself
 would not:
 
 - **It resets itself if it hangs.** The image arms the hardware watchdog built into the
@@ -448,6 +448,18 @@ would not:
   saying before the reboot is still there to be read or bundled afterwards, as far back as the
   cap reaches. A rig is the deliberate exception: its journal stays volatile, because its system
   may be the stick it runs from and nothing on a rig is worth wearing that stick out to keep.
+- **It stops the stack in order at shutdown.** `pithead-stack-stop.service` runs
+  `podman stop --all` when the machine shuts down or reboots, and a drop-in on every
+  `libpod-*.scope` unit orders the container scopes after it, so each container is stopped by
+  its own stop timeout before systemd tears the scopes down. Without that order, systemd killed
+  the container processes, Podman restarted them under the `unless-stopped` policy while their
+  overlay mounts were being removed, and the restart created the image's working directory
+  inside the unmounted `merged` directory. Every later stop or removal of that container then
+  failed with "replacing mount point ... directory not empty". Before it brings the stack up,
+  each boot also runs `pithead-overlay-heal`, which removes empty directories left beneath a
+  container's unmounted `merged` directory. It logs one warning per removal with the prefix
+  `pithead-overlay-heal:` (`journalctl -b | grep pithead-overlay-heal`), and it reports but never
+  touches anything else it finds there.
 
 ## Updates
 

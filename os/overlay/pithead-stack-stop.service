@@ -1,0 +1,15 @@
+[Unit]
+Description=Stop the Pithead stack in order before systemd kills its containers
+ConditionPathIsMountPoint=/data
+RequiresMountsFor=/data
+Before=pithead-boot.service pithead-firstboot.service pithead-setup-again.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/usr/bin/podman stop --all
+TimeoutStopSec=180
+
+[Install]
+WantedBy=multi-user.target

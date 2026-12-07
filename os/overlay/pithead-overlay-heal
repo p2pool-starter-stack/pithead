@@ -1,0 +1,10 @@
+#!/bin/bash
+set -u
+root=${PITHEAD_OVERLAY_GRAPHROOT:-/data/containers/storage}/overlay
+for merged in "$root"/*/merged; do
+    [ -d "$merged" ] && [ ! -L "$merged" ] || continue
+    mountpoint -q "$merged" && continue
+    find "$merged" -xdev -mindepth 1 -type d -empty -printf '<4>pithead-overlay-heal: removed empty directory %p\n' -delete 2>/dev/null
+    find "$merged" -xdev -mindepth 1 -not -type d -printf '<4>pithead-overlay-heal: left in place (not an empty directory) %p\n' 2>/dev/null
+done
+exit 0

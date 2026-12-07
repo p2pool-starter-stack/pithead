@@ -29,7 +29,7 @@ Environment=PITHEAD_ENGINE=podman
 Environment=HOME=/root
 Environment=USER=root
 ExecStart=/usr/local/sbin/pithead-boot
-# Image pulls and first-start waits are unbounded by design (#78 spike rule).
+ExecStartPre=-/usr/local/sbin/pithead-overlay-heal
 TimeoutStartSec=infinity
 
 [Install]
