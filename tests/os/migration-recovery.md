@@ -19,12 +19,12 @@ the wizard's defaults. After apply, the host's persisted `config.json` must
 explicitly report local Monero; a missing, malformed or remote-mode config
 fails before seeding. The fixture does not infer mode from an absent dotenv
 key. It enables the guest miner, waits
-for an existing snapshot, stops the old dashboard and seeds its release through
+for an existing snapshot (up to 150 polls, 2 s apart, `MIGRATION_SEED_POLLS` overrides), stops the old dashboard and seeds its release through
 that inspected image's `StateManager.save_snapshot`. It records the dashboard
 image ID. The writer runs as UID:GID 1000:1000 against its existing database
 mount, without network access. An independent SQLite connection must confirm
 persistence; the database's owner, mode and inode must stay unchanged. The old
-dashboard stays stopped until upgrade.
+dashboard stays stopped until upgrade. A failed seed prints its reason as an `info` line: the last poll's exit status and output with the dashboard container's state and log tail, or the writer's output.
 
 The candidate's migration boot must record its BUILD_COMMIT, durable marker
 claim with the booted A/B slot, P2Pool and proxy stopped at the ordinary health
