@@ -40,6 +40,10 @@ for f in mining.network proxy.network tor.container p2pool.container xmrig-proxy
     caddy.container docker-proxy.container docker-control.container dashboard.container; do
     assert_eq "quadlet parity: $f" "$(diff -u "$ROOT/os/quadlet/$f" "$QOUT/$f" 2>&1 | head -c 300)" ""
 done
+compose_control_env=$(awk '/^  docker-control:/{f=1;next} f&&/^  [a-z]/{f=0} f&&/^    environment:/{e=1;next} f&&e&&/^      - /{print $2;next} f&&e{e=0}' "$ROOT/docker-compose.yml" | sort | tr '\n' ' ')
+assert_eq "compose parse finds docker-control start/stop env (control)" "$compose_control_env" "ALLOW_START=1 ALLOW_STOP=1 POST=1 "
+assert_eq "quadlet docker-control Environment equals compose's (#4556)" \
+    "$(sed -n 's/^Environment=//p' "$QOUT/docker-control.container" | tr ' ' '\n' | sort | tr '\n' ' ')" "$compose_control_env"
 assert_eq "quadlet p2pool disables its persistent file log (#1989)" "$(grep -c '^Exec=--no-log-file ' "$QOUT/p2pool.container")" "1"
 # The appliance must run the Caddy the Compose stack was proven with (#2630): a tag-only Image=
 # lets podman pull whatever the tag points at that day. Compare the rendered ref, less podman's

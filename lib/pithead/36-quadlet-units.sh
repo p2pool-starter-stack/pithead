@@ -358,7 +358,7 @@ Description=pithead control socket proxy
 ContainerName=docker-control
 Image=$(_qcompose_image docker-control)
 Network=proxy.network
-Environment=CONTAINERS=1 POST=1 ALLOW_START=1 ALLOW_STOP=1
+Environment=POST=1 ALLOW_START=1 ALLOW_STOP=1
 Volume=$proxy_sock:/var/run/docker.sock:ro
 Tmpfs=/run
 Tmpfs=/tmp
