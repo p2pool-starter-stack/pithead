@@ -12,6 +12,11 @@ if [ ! -r "$MAP" ]; then
     printf 'egress-audit:image-broken — the egress map is missing (looked in /data/pithead/data/ and /usr/share/pithead/); the audit table cannot load.\n' >&2
     exit 1
 fi
+ROLE_FILE="${PITHEAD_MACHINE_ROLE_FILE:-/data/pithead/machine-role}"
+if [ -r "$ROLE_FILE" ] && [ "$(tr -d '[:space:]' <"$ROLE_FILE")" = rig ]; then
+    PITHEAD_EGRESS_ROLE=rig
+    export PITHEAD_EGRESS_ROLE
+fi
 OS_TYPE="$(uname)"
 export OS_TYPE
 log() { printf '%s\n' "$1"; }

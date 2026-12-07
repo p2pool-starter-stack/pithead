@@ -188,3 +188,6 @@ dr=$(SYSTEMCTL_ENABLED=1 eb_doctor)
 assert_contains "the live rules still read as installed" "$dr" "fail-closed via iptables"
 assert_contains "a missing boot unit WARNs that a reboot drops the rules" "$dr" "will NOT survive a reboot"
 assert_not_contains "no reboot WARN once the unit is enabled" "$(SYSTEMCTL_ENABLED=0 eb_doctor)" "will NOT survive a reboot"
+EAB=$(cat "$ROOT/os/overlay/pithead-egress-audit")
+assert_contains "the appliance boot loader reads the machine role marker" "$EAB" 'ROLE_FILE="${PITHEAD_MACHINE_ROLE_FILE:-/data/pithead/machine-role}"'
+assert_contains "a rig boots the rig render, not the appliance one" "$EAB" 'PITHEAD_EGRESS_ROLE=rig'
