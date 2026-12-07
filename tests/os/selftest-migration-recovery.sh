@@ -208,7 +208,8 @@ done
 for mode in persists late never writer_fails; do
     (
         SCRIPT_DIR=$HERE MIGRATION_SEED_POLLS=3
-        : >"$T/info" >"$T/polls"
+        : >"$T/info"
+        : >"$T/polls"
         ok() { :; }
         bad() { :; }
         info() { echo "$1" >>"$T/info"; }
