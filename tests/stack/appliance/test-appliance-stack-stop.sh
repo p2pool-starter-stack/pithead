@@ -18,11 +18,13 @@ assert_contains "the stack-stop unit waits for the longest container grace" "$un
 assert_contains "the stack-stop unit never starts without the data mount" "$unit_text" "ConditionPathIsMountPoint=/data"
 assert_contains "the stack-stop unit needs the data mount while stopping" "$unit_text" "RequiresMountsFor=/data"
 assert_contains "the stack-stop unit is part of multi-user.target" "$unit_text" "WantedBy=multi-user.target"
-for boot_owner in pithead-boot.service pithead-firstboot.service pithead-setup-again.service podman.service podman.socket pithead-address-watch.service pithead-miner-recovery.service; do
+for boot_owner in pithead-boot.service pithead-firstboot.service pithead-setup-again.service podman.service pithead-address-watch.service pithead-miner-recovery.service; do
     assert_contains "the stack-stop unit starts before every unit that can start a container, so they stop first" \
         "$(grep -E '^Before=' <<<"$unit_text")" "$boot_owner"
 done
 unset boot_owner
+assert_eq "the stack-stop unit orders itself before no socket unit, which would make a boot ordering cycle" \
+    "$(grep -E '^Before=' <<<"$unit_text" | grep -oE '[^ =]+\.socket' || true)" ""
 
 assert_rc "the scope drop-in exists" "$([ -f "$STOP_DROPIN" ] && echo 0 || echo 1)" 0
 assert_contains "the scope drop-in has a Unit section" "$dropin_text" "[Unit]"
@@ -54,11 +56,15 @@ unset heal_site
 
 if command -v systemd-analyze >/dev/null 2>&1 && [ -f "$STOP_UNIT" ]; then
     verify_dir="$SANDBOX/stack-stop-verify"
-    mkdir -p "$verify_dir"
+    mkdir -p "$verify_dir/sockets.target.wants" "$verify_dir/multi-user.target.wants" "$verify_dir/libpod-.scope.d"
     cp "$STOP_UNIT" "$verify_dir/pithead-stack-stop.service"
-    verify_out=$(SYSTEMD_LOG_LEVEL=warning systemd-analyze verify --man=no "$verify_dir/pithead-stack-stop.service" 2>&1)
-    verify_bad=$(grep -Ei 'unknown key|unknown section|failed to parse|invalid|assignment outside|syntax' <<<"$verify_out" || true)
-    assert_eq "systemd-analyze finds no syntax problem in the stack-stop unit" "$verify_bad" ""
+    [ ! -f "$STOP_DROPIN" ] || cp "$STOP_DROPIN" "$verify_dir/libpod-.scope.d/50-pithead-stop-order.conf"
+    printf '[Socket]\nListenStream=/run/podman-verify.sock\n[Install]\nWantedBy=sockets.target\n' >"$verify_dir/podman.socket"
+    ln -sf ../podman.socket "$verify_dir/sockets.target.wants/podman.socket"
+    ln -sf ../pithead-stack-stop.service "$verify_dir/multi-user.target.wants/pithead-stack-stop.service"
+    verify_out=$(SYSTEMD_UNIT_PATH="$verify_dir:" SYSTEMD_LOG_LEVEL=warning systemd-analyze verify --man=no multi-user.target 2>&1)
+    verify_bad=$(grep -Ei 'unknown key|unknown section|failed to parse|invalid|assignment outside|syntax|ordering cycle' <<<"$verify_out" || true)
+    assert_eq "systemd-analyze finds no syntax problem or ordering cycle with the stack-stop unit enabled" "$verify_bad" ""
 else
     ok "systemd-analyze verify skipped: systemd-analyze or the unit is not available here"
 fi
