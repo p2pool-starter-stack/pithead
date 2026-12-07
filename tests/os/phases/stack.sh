@@ -259,6 +259,22 @@ _stack_container_restart_leg() {
     return "$rc"
 }
 
+_stack_control_proxy_leg() {
+    local payload out rc=0
+    payload=$(base64 <"$SCRIPT_DIR/control-proxy-leg.sh" | tr -d '\n')
+    out=$(mktemp)
+    SSH_TIMEOUT=300 _ssh "printf %s '$payload' | base64 -d | bash" >"$out" 2>&1 || rc=$?
+    if [ "$rc" -eq 0 ] && grep -Fq 'control proxy leg: PASS' "$out"; then
+        ok "docker-control denies create, exec, kill, update and delete with 403 and still stops and starts p2pool and xmrig-proxy (#4556)"
+    else
+        [ "$rc" -ne 0 ] || rc=1
+        bad "docker-control proxy is not start/stop only on the appliance (#4556, exit $rc)"
+        sed 's/\x1b\[[0-9;]*m//g' "$out" | tail -n 20
+    fi
+    rm -f "$out"
+    return "$rc"
+}
+
 phase_stack() {
     local mh="${PITHEAD_OS_MONERO_NODE_HOST:-}" rpc="${PITHEAD_OS_MONERO_RPC_PORT:-}" zmq="${PITHEAD_OS_MONERO_ZMQ_PORT:-}"
     local mu="${PITHEAD_OS_MONERO_NODE_USERNAME:-}" mp="${PITHEAD_OS_MONERO_NODE_PASSWORD:-}"
@@ -276,6 +292,7 @@ phase_stack() {
     }
     _provision_remote_node_coordinator "$img" "$mh" "$rpc" "$zmq" "$mu" "$mp" "$th" "$grpc" || return 1
     _stack_container_restart_leg || return 1
+    _stack_control_proxy_leg || return 1
 
     local miner_rc=0
     miner_backup_trial || miner_rc=$?
