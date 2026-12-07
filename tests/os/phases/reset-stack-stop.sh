@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 : "${OS_RUN_SUITE:?source via the suite runner}"
 _reset_stack_stop_audit() {
-    local want=${1:-0} rc=0 out removed down
+    local want=${1:-0} mode=${2:-} rc=0 out removed down checked
     out=$(_ssh 'bash -s' <"$SCRIPT_DIR/shutdown-order-guest.sh" 2>&1) || rc=$?
     case "$rc" in
     0) ok "the previous boot stopped the stack before systemd killed its container scopes" ;;
     2) bad "the previous boot's shutdown could not be judged: $out" ;;
     *) bad "the previous boot did not stop the stack in order: $out" ;;
     esac
-    removed=$(_ssh "journalctl -b -o cat --no-pager 2>/dev/null | grep -c 'pithead-overlay-heal: removed'" | tr -cd '0-9')
-    if [ -z "$removed" ]; then
+    checked=$(_ssh "for _ in \$(seq 1 60); do journalctl -b -o cat --no-pager 2>/dev/null | grep -q 'pithead-overlay-heal: checked' && { echo checked; exit 0; }; sleep 2; done; exit 0" 2>/dev/null)
+    removed=""
+    [ "$checked" != checked ] || removed=$(_ssh "journalctl -b -o cat --no-pager 2>/dev/null | grep -c 'pithead-overlay-heal: removed'" | tr -cd '0-9')
+    if [ "$checked" != checked ]; then
+        bad "the boot heal never ran: no completion line in the boot journal"
+    elif [ -z "$removed" ]; then
         bad "the boot journal could not be read for overlay heal removals"
     elif [ "$removed" = "$want" ]; then
         ok "the boot heal logged $removed removal(s), as expected"
@@ -17,7 +21,9 @@ _reset_stack_stop_audit() {
         bad "the boot heal logged $removed removal(s), expected $want"
     fi
     down=$(_ssh "f=/data/pithead/.reset-down.log; if [ -f \$f ]; then cat \$f; rm -f \$f; fi; true" 2>/dev/null)
-    if [ -n "$down" ]; then
+    if [ -z "$down" ]; then
+        [ "$mode" != config-reset ] || bad "the config-reset left no compose down receipt, so its stack shutdown cannot be judged"
+    else
         if grep -Eq 'Stack shutdown failed|compose down failed|replacing mount point' <<<"$down"; then
             bad "the stack shutdown before the reboot failed: $(printf '%s' "$down" | tail -n 3 | tr '\n' ' ')"
         else
@@ -27,9 +33,9 @@ _reset_stack_stop_audit() {
     return 0
 }
 
-_reset_reboot_audited() { # <reboot command> <seconds> [expected heal removals]
+_reset_reboot_audited() {
     _reboot_wait "$1" "$2" || return 1
-    _reset_stack_stop_audit "${3:-0}"
+    _reset_stack_stop_audit "${3:-0}" "${4:-}"
 }
 
 _phase_reset_stack_stop() {

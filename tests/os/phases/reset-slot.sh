@@ -155,7 +155,7 @@ _phase_reset_slot() {
     fi
     # Round 1: finish the setup page, then reboot. Offset rejects stale wizard tokens.
     mark=$(wc -c <"$SERIAL")
-    _reset_reboot_audited 'cd /data/pithead && ./pithead config-reset -y 2>&1 | tee .reset-down.log' 300 || return 1
+    _reset_reboot_audited 'cd /data/pithead && ./pithead config-reset -y 2>&1 | tee .reset-down.log' 300 0 config-reset || return 1
     _wait_setup_page 120 && _reset_slot_observe "round 1 reset boot preserves B v2 and previous A" no || bad "round 1 setup page unavailable"
     if ! _wizard_provision_capture "$mark" || ! _reset_slot_good_stack; then
         bad "round 1 setup did not return a healthy stack"
@@ -169,7 +169,7 @@ _phase_reset_slot() {
     }
 
     # Round 2: the tester's CLI restore/up verbs on the same encrypted archive.
-    _reset_reboot_audited 'cd /data/pithead && ./pithead config-reset -y 2>&1 | tee .reset-down.log' 300 || return 1
+    _reset_reboot_audited 'cd /data/pithead && ./pithead config-reset -y 2>&1 | tee .reset-down.log' 300 0 config-reset || return 1
     _wait_setup_page 120 && _reset_slot_observe "round 2 reset boot preserves B v2 and previous A" no || bad "round 2 setup page unavailable"
     if ! _ssh "cd /data/pithead && PITHEAD_BACKUP_PASSPHRASE='reset slot fixture' ./pithead restore -y '$archive' && ./pithead up" ||
         ! _reset_slot_good_stack; then
@@ -184,7 +184,7 @@ _phase_reset_slot() {
     }
 
     # Round 3: reboot with setup still open, then complete the new boot's setup page.
-    _reset_reboot_audited 'cd /data/pithead && ./pithead config-reset -y 2>&1 | tee .reset-down.log' 300 || return 1
+    _reset_reboot_audited 'cd /data/pithead && ./pithead config-reset -y 2>&1 | tee .reset-down.log' 300 0 config-reset || return 1
     _wait_setup_page 120 && _reset_slot_observe "round 3 reset boot preserves B v2 and previous A" no || bad "round 3 setup page unavailable"
     mark=$(wc -c <"$SERIAL")
     _reset_reboot_audited reboot 300 || return 1

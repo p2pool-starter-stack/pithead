@@ -18,8 +18,8 @@ assert_contains "the stack-stop unit waits for the longest container grace" "$un
 assert_contains "the stack-stop unit never starts without the data mount" "$unit_text" "ConditionPathIsMountPoint=/data"
 assert_contains "the stack-stop unit needs the data mount while stopping" "$unit_text" "RequiresMountsFor=/data"
 assert_contains "the stack-stop unit is part of multi-user.target" "$unit_text" "WantedBy=multi-user.target"
-for boot_owner in pithead-boot.service pithead-firstboot.service pithead-setup-again.service; do
-    assert_contains "the stack-stop unit starts before every unit that brings the stack up" \
+for boot_owner in pithead-boot.service pithead-firstboot.service pithead-setup-again.service podman.service podman.socket pithead-address-watch.service pithead-miner-recovery.service; do
+    assert_contains "the stack-stop unit starts before every unit that can start a container, so they stop first" \
         "$(grep -E '^Before=' <<<"$unit_text")" "$boot_owner"
 done
 unset boot_owner
@@ -46,9 +46,9 @@ heal_graphroot=$(sed -n 's/.*graphroot = "\([^"]*\)".*/\1/p' "$ROOTFS" | head -n
 assert_eq "the rootfs configures the container graphroot" "$heal_graphroot" "/data/containers/storage"
 assert_contains "the heal defaults to that graphroot" "$(cat "$ROOT/os/overlay/pithead-overlay-heal")" "$heal_graphroot"
 for heal_site in pithead-boot pithead-firstboot pithead-setup-again; do
-    assert_contains "every unit that brings the stack up runs the heal first" \
-        "$(grep -E '^ExecStartPre=' "$ROOT/os/overlay/$heal_site.service" 2>/dev/null)" \
-        "ExecStartPre=-/usr/local/sbin/pithead-overlay-heal"
+    assert_eq "every unit that brings the stack up runs the heal in a private mount namespace as its first pre-start step" \
+        "$(grep -E '^ExecStartPre=' "$ROOT/os/overlay/$heal_site.service" 2>/dev/null | head -n 1)" \
+        "ExecStartPre=-/usr/bin/unshare -m /usr/local/sbin/pithead-overlay-heal"
 done
 unset heal_site
 

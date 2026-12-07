@@ -13,6 +13,7 @@ fails=0
 _ssh() {
     case "$1" in
     "bash -s") PITHEAD_PREV_JOURNAL="$FIX_JOURNAL" bash -s ;;
+    *"grep -q 'pithead-overlay-heal: checked'"*) printf '%s\n' "$FIX_CHECKED" ;;
     *"grep -c 'pithead-overlay-heal: removed'"*) printf '%s\n' "$FIX_REMOVED" ;;
     *reset-down.log*) [ ! -f "$FIX_DOWN" ] || cat "$FIX_DOWN" ;;
     *) return 1 ;;
@@ -37,14 +38,14 @@ entry() {
 printf 'Stack shutdown failed — continuing with the config wipe.\n' >"$WORK/down-bad.log"
 printf 'Stopping stack\n' >"$WORK/down-ok.log"
 
-run_case() { # <label> <journal> <removed> <down> <want> <ok rows> <bad rows>
+run_case() {
     local out okc badc
     local want=("$5")
     [ "$5" != - ] || want=()
-    out=$(FIX_JOURNAL="$WORK/$2" FIX_REMOVED="$3" FIX_DOWN="$WORK/$4" _reset_stack_stop_audit "${want[@]}")
+    out=$(FIX_JOURNAL="$WORK/$2" FIX_REMOVED="$3" FIX_DOWN="$WORK/$4" FIX_CHECKED="${9-checked}" _reset_stack_stop_audit "${want[@]-}" "${8:-}")
     okc=$(grep -c '✓' <<<"$out" || true)
     badc=$(grep -c '✗' <<<"$out" || true)
-    if [ "$okc" != "$6" ] || [ "$badc" != "$7" ]; then
+    if [ "$okc" != "$6" ] || [ "$badc" != "$7" ] || ! grep -q -- "${10:-}" <<<"$out"; then
         printf 'FAIL %s: %s ok and %s bad rows, wanted %s and %s\n%s\n' "$1" "$okc" "$badc" "$6" "$7" "$out" >&2
         fails=$((fails + 1))
     fi
@@ -60,6 +61,14 @@ run_case "scope stopped before the stop unit" bad.json 0 none.log 0 1 1
 run_case "journal without a shutdown tail" notail.json 0 none.log 0 1 1
 run_case "clean down log" good.json 0 down-ok.log 0 3 0
 run_case "failed down log" good.json 0 down-bad.log 0 2 1
+run_case "config-reset with a clean receipt" good.json 0 down-ok.log 0 3 0 config-reset
+run_case "config-reset with no receipt" good.json 0 none.log 0 2 1 config-reset
+run_case "config-reset with a failed receipt" good.json 0 down-bad.log 0 2 1 config-reset
+printf '' >"$WORK/down-empty.log"
+run_case "config-reset with an empty receipt" good.json 0 down-empty.log 0 2 1 config-reset
+run_case "a plain reboot with no receipt is not judged" good.json 0 none.log 0 2 0
+run_case "the heal never ran" good.json 0 none.log 0 1 1 "" "" "boot heal never ran"
+run_case "the heal never ran even though its count reads zero" good.json 1 none.log 1 1 1 "" "" "boot heal never ran"
 
 if [ "$fails" -ne 0 ]; then
     printf 'reset-stack-stop self-test: %s failure(s)\n' "$fails" >&2

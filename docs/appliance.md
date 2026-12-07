@@ -451,15 +451,18 @@ would not:
 - **It stops the stack in order at shutdown.** `pithead-stack-stop.service` runs
   `podman stop --all` when the machine shuts down or reboots, and a drop-in on every
   `libpod-*.scope` unit orders the container scopes after it, so each container is stopped by
-  its own stop timeout before systemd tears the scopes down. Without that order, systemd killed
+  its own stop timeout before systemd tears the scopes down. The Podman API service and socket,
+  the address watch and the miner recovery are ordered before the stop unit too, so they are
+  already stopped and nothing starts a container while it runs. Without that order, systemd killed
   the container processes, Podman restarted them under the `unless-stopped` policy while their
   overlay mounts were being removed, and the restart created the image's working directory
   inside the unmounted `merged` directory. Every later stop or removal of that container then
   failed with "replacing mount point ... directory not empty". Before it brings the stack up,
-  each boot also runs `pithead-overlay-heal`, which removes empty directories left beneath a
-  container's unmounted `merged` directory. It logs one warning per removal with the prefix
-  `pithead-overlay-heal:` (`journalctl -b | grep pithead-overlay-heal`), and it reports but never
-  touches anything else it finds there.
+  each boot also runs `pithead-overlay-heal`, first among the pre-start steps and in its own mount
+  namespace, which removes empty directories left beneath a container's unmounted `merged`
+  directory. It logs one warning per removal with the prefix `pithead-overlay-heal:`
+  (`journalctl -b | grep pithead-overlay-heal`), a `pithead-overlay-heal: checked` line when it
+  has finished, and it reports but never touches anything else it finds there.
 
 ## Updates
 

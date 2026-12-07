@@ -105,6 +105,44 @@ after="$WORK/scope-after.json"
 } >"$after"
 expect "a scope stop job after the stack-stop unit finished" 0 "$after"
 
+runtime="$WORK/runtime-scope-stop.json"
+{
+    pid1 libpod-aaa.scope "Started libcrun container."
+    pid1 libpod-aaa.scope "Stopping libcrun container..."
+    pid1 libpod-aaa.scope "libpod-aaa.scope: Deactivated successfully."
+    logind
+    pid1 pithead-stack-stop.service "Stopping Stop the Pithead stack in order..."
+    pid1 pithead-stack-stop.service "Stopped Stop the Pithead stack in order."
+} >"$runtime"
+expect "a scope stop job logged at runtime before the shutdown" 0 "$runtime" "shutdown-order: ok"
+
+earlystop="$WORK/stop-before-shutdown-only.json"
+{
+    pid1 pithead-stack-stop.service "Stopped Stop the Pithead stack in order."
+    logind
+    pid1 libpod-aaa.scope "Stopping libcrun container..."
+} >"$earlystop"
+expect "a stack-stop unit that stopped only before the shutdown began" 1 "$earlystop" "never stopped"
+
+timeout_unit="$WORK/stop-timeout.json"
+{
+    logind
+    pid1 pithead-stack-stop.service "pithead-stack-stop.service: Stopping timed out. Terminating."
+    pid1 pithead-stack-stop.service "pithead-stack-stop.service: Failed with result 'timeout'."
+    pid1 pithead-stack-stop.service "Stopped Stop the Pithead stack in order."
+    pid1 libpod-aaa.scope "Stopping libcrun container..."
+} >"$timeout_unit"
+expect "a stack-stop unit that timed out" 1 "$timeout_unit" "timed out"
+
+exitfail="$WORK/stop-exit-code.json"
+{
+    logind
+    pid1 pithead-stack-stop.service "pithead-stack-stop.service: Failed with result 'exit-code'."
+    pid1 pithead-stack-stop.service "Stopped Stop the Pithead stack in order."
+    pid1 libpod-aaa.scope "Stopping libcrun container..."
+} >"$exitfail"
+expect "a stack-stop unit whose ExecStop exited non-zero" 0 "$exitfail" "shutdown-order: ok"
+
 notail="$WORK/no-tail.json"
 {
     pid1 libpod-aaa.scope "Started libcrun container."

@@ -2,7 +2,7 @@
 Description=Stop the Pithead stack in order before systemd kills its containers
 ConditionPathIsMountPoint=/data
 RequiresMountsFor=/data
-Before=pithead-boot.service pithead-firstboot.service pithead-setup-again.service
+Before=pithead-boot.service pithead-firstboot.service pithead-setup-again.service podman.service podman.socket pithead-address-watch.service pithead-miner-recovery.service
 
 [Service]
 Type=oneshot

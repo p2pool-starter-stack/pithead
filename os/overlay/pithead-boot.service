@@ -29,7 +29,7 @@ Environment=PITHEAD_ENGINE=podman
 Environment=HOME=/root
 Environment=USER=root
 ExecStart=/usr/local/sbin/pithead-boot
-ExecStartPre=-/usr/local/sbin/pithead-overlay-heal
+ExecStartPre=-/usr/bin/unshare -m /usr/local/sbin/pithead-overlay-heal
 TimeoutStartSec=infinity
 
 [Install]
