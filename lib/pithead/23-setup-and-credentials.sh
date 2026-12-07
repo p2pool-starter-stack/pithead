@@ -35,6 +35,16 @@ deps_satisfied() {
         docker compose version >/dev/null 2>&1
 }
 
+os_supported() {
+    local v
+    detect_os
+    [ "$OS_ID" = "ubuntu" ] || return 1
+    for v in $SUPPORTED_OS_VERSIONS; do
+        [ "$OS_VERSION" = "$v" ] && return 0
+    done
+    return 1
+}
+
 check_prerequisites() {
     if [ "$SKIP_DEPS" == "1" ]; then
         warn "Skipping dependency checks (--skip-deps). Ensure docker, docker compose (v2), jq, openssl and python3 are installed."
@@ -43,13 +53,8 @@ check_prerequisites() {
 
     log "Checking dependencies..."
     detect_os
-    _version_supported=false
-    for _v in $SUPPORTED_OS_VERSIONS; do
-        [ "$OS_VERSION" = "$_v" ] && _version_supported=true && break
-    done
-    if [ "$OS_ID" != "ubuntu" ] || ! $_version_supported; then
-        _supported_versions="$SUPPORTED_OS_VERSIONS"
-        _supported_versions="${_supported_versions// /, }"
+    if ! os_supported; then
+        _supported_versions="${SUPPORTED_OS_VERSIONS// /, }"
         warn "Officially supported on Ubuntu Server ${_supported_versions} LTS (detected: ${OS_PRETTY:-$OS_TYPE})."
         warn "The stack may still work; install dependencies manually if needed, or re-run with --skip-deps to bypass these checks."
     fi
