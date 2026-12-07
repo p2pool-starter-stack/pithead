@@ -272,6 +272,8 @@ assert_lan_guard_boot_restore() { # <port>...
     _lan_strip
     assert_eq "the rule is gone, as after a reboot" "$(rx 'sudo iptables-save 2>/dev/null | grep -c pithead-lan-guard')" "0"
     _lan_assert_open "control: with the rule gone, a non-private source reaches port $1" 198.51.100 "$1" 0
+    local engine_since
+    engine_since=$(rx 'systemctl show -p ActiveEnterTimestampMonotonic --value docker.service')
     rx 'sudo systemctl restart pithead-lan-guard.service' >/dev/null 2>&1 || rc=$?
     assert_rc "the boot unit starts cleanly on the real kernel (#2749)" "$rc" "0"
     if [ "$(env_on_box TOR_EGRESS_FIREWALL)" != false ]; then
@@ -279,6 +281,8 @@ assert_lan_guard_boot_restore() { # <port>...
             "$(rx 'systemctl show -p Before --value pithead-lan-guard.service')" "pithead-egress.service"
         assert_contains "Docker waits for Tor egress too (#2901)" \
             "$(rx 'systemctl show -p After --value docker.service')" "pithead-egress.service"
+        assert_eq "docker.service does not require the Tor-egress unit (#4641)" \
+            "$(rx 'systemctl show -p Requires --value docker.service | grep -c pithead-egress')" "0"
         rc=0
         rx 'sudo systemctl --job-mode=ignore-dependencies restart pithead-egress.service' >/dev/null 2>&1 || rc=$?
         assert_rc "the Tor-egress boot unit starts after the LAN guard (#2901)" "$rc" "0"
@@ -286,6 +290,8 @@ assert_lan_guard_boot_restore() { # <port>...
         rx 'bash -c "source ./pithead && tor_egress_enforced"' >/dev/null 2>&1 || rc=$?
         assert_rc "post-boot live Tor-egress verdict is enforced above the LAN jump (#2901)" "$rc" "0"
     fi
+    assert_eq "restarting the boot units did not restart Docker (#4641)" \
+        "$(rx 'systemctl show -p ActiveEnterTimestampMonotonic --value docker.service')" "${engine_since:-unread}"
     for p in "$@"; do
         assert_eq "after the boot unit, port $p: a non-private source cannot connect (#2749)" "$(_lan_probe 198.51.100 "$p")" closed
         _lan_assert_open "after the boot unit, port $p: a private source can (#2749)" 10.254.254 "$p"
