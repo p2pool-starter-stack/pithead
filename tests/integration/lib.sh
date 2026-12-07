@@ -175,6 +175,8 @@ resolve_overrides() {
         }
         out="$out monero.remote.host=$REMOTE_MONERO_HOST"
         out="$out${REMOTE_MONERO_RPC_PORT:+ monero.remote.rpc_port=$REMOTE_MONERO_RPC_PORT}${REMOTE_MONERO_ZMQ_PORT:+ monero.remote.zmq_port=$REMOTE_MONERO_ZMQ_PORT}"
+        remote_login_overrides || return 1
+        out="$out$REMOTE_LOGIN_OVERRIDES"
     fi
 
     # tari.mode remote (#103/#942) needs its own endpoint — same shape, its own global.

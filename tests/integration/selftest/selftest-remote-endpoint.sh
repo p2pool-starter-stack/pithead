@@ -54,6 +54,52 @@ resolve_overrides "monero.mode=remote"
 assert_rc "ports alone do not satisfy remote mode" "$?" "1"
 assert_contains "skip still names --remote-monero-host" "$SKIP_REASON" "--remote-monero-host"
 
+echo "== external node RPC login: applied only in remote mode, only when supplied =="
+
+REMOTE_MONERO_HOST="10.0.0.5"
+unset IT_REMOTE_MONERO_USERNAME IT_REMOTE_MONERO_PASSWORD
+resolve_overrides "monero.mode=remote"
+UNSET_RESOLVED="$RESOLVED"
+assert_absent "unset login adds no username override" "$UNSET_RESOLVED" "monero.node_username"
+assert_absent "unset login adds no password override" "$UNSET_RESOLVED" "monero.node_password"
+
+IT_REMOTE_MONERO_USERNAME="rpcuser" IT_REMOTE_MONERO_PASSWORD="rpc-pass_1"
+resolve_overrides "monero.mode=remote"
+assert_rc "remote resolves with a login" "$?" "0"
+assert_contains "username override is emitted" "$RESOLVED" "monero.node_username=rpcuser"
+assert_contains "password override is emitted" "$RESOLVED" "monero.node_password=rpc-pass_1"
+RENDERED="$(render_scenario_config '{"monero":{"node_username":"local","node_password":"local"}}' $RESOLVED)"
+assert_eq "both fields land in the rendered config" \
+    "$(jq -c '[.monero.node_username, .monero.node_password]' <<<"$RENDERED")" '["rpcuser","rpc-pass_1"]'
+
+resolve_overrides "monero.mode=local monero.prune=true"
+assert_absent "local mode ignores the username" "$RESOLVED" "monero.node_username"
+assert_absent "local mode ignores the password" "$RESOLVED" "monero.node_password"
+
+IT_REMOTE_MONERO_PASSWORD=""
+resolve_overrides "monero.mode=remote"
+assert_rc "a username without a password skips" "$?" "1"
+assert_contains "the skip names the password input" "$SKIP_REASON" "IT_REMOTE_MONERO_PASSWORD"
+IT_REMOTE_MONERO_PASSWORD='pa ss'
+resolve_overrides "monero.mode=remote"
+assert_rc "a password with whitespace skips" "$?" "1"
+IT_REMOTE_MONERO_PASSWORD='pa"ss'
+resolve_overrides "monero.mode=remote"
+assert_rc "a password with a quote skips" "$?" "1"
+IT_REMOTE_MONERO_PASSWORD='123456'
+resolve_overrides "monero.mode=remote"
+assert_rc "an all-digit password skips" "$?" "1"
+assert_absent "a refused login never reaches the skip text" "$SKIP_REASON" "123456"
+unset IT_REMOTE_MONERO_USERNAME IT_REMOTE_MONERO_PASSWORD
+
+echo "== external node RPC login is redacted wherever config or argv is printed =="
+# shellcheck disable=SC2034  # read by redact_it_password in lib.sh
+IT_REMOTE_MONERO_USERNAME=rpcuser IT_REMOTE_MONERO_PASSWORD=hunter2x
+LEAK_ARGV="$(printf 'IT_REMOTE_MONERO_PASSWORD=hunter2x\nIT_REMOTE_MONERO_USERNAME=rpcuser\nmonero.node_password=hunter2x\nmonero.node_username=rpcuser\n{"node_password": "hunter2x", "node_username": "rpcuser"}\n' | redact)"
+assert_absent "redact drops the password value" "$LEAK_ARGV" "hunter2x"
+assert_absent "redact drops the username value" "$LEAK_ARGV" "rpcuser"
+unset IT_REMOTE_MONERO_USERNAME IT_REMOTE_MONERO_PASSWORD
+
 echo "== run.sh refuses a host:port string for --remote-monero-host (#1491) =="
 
 # Assert the REASON, not the exit code: run.sh also exits non-zero for "no --host/--local", so an

@@ -131,7 +131,7 @@ harness_pregate() { # <workers> <no_mining flags>
 
 # The detached launch's stdin, one record per line, in the order run_harness reads them: the rig
 # token, the parent lock pair, the two base64 JSON inputs, the payout-confirm row's wallet keys
-# (#2675), then the onion fixture attestation. Secrets ride stdin, never the remote command line
+# (#2675), the external node's RPC login pair, then the onion fixture attestation. Secrets ride stdin, never the remote command line
 # where ps on the bench shows them. The JSON may span lines, hence base64; a newline in any other
 # record would shift the ones after it.
 harness_launch_records() {
@@ -140,7 +140,8 @@ harness_launch_records() {
     pools_b64="$(printf '%s' "${IT_RIG_POOLS_PROBE:-}" | base64 | tr -d '\n')" || die "Failed to encode IT_RIG_POOLS_PROBE."
     HARNESS_RECORDS=""
     for record in "${IT_RIG_TOKEN:-}" "${RIG_LOCK_PARENT_ACTOR:-}" "${RIG_LOCK_PARENT_NONCE:-}" "$rollback_b64" "$pools_b64" \
-        "${IT_MONERO_VIEW_KEY:-}" "${IT_TARI_VIEW_KEY:-}" "${IT_TARI_SPEND_PUBLIC_KEY:-}" "${ROTATE_FIXTURE_ATTESTATION:-}"; do
+        "${IT_MONERO_VIEW_KEY:-}" "${IT_TARI_VIEW_KEY:-}" "${IT_TARI_SPEND_PUBLIC_KEY:-}" \
+        "${IT_REMOTE_MONERO_USERNAME:-}" "${IT_REMOTE_MONERO_PASSWORD:-}" "${ROTATE_FIXTURE_ATTESTATION:-}"; do
         [[ "$record" != *$'\n'* ]] || die "A harness launch record contains a newline."
         HARNESS_RECORDS+="$record"$'\n'
     done
@@ -150,6 +151,11 @@ harness_launch_records() {
         supplied+=" $name=$([ -n "${!name:-}" ] && echo set || echo unset)"
     done
     step "payout-confirm keys forwarded to the harness:$supplied"
+    supplied=""
+    for name in IT_REMOTE_MONERO_USERNAME IT_REMOTE_MONERO_PASSWORD; do
+        supplied+=" $name=$([ -n "${!name:-}" ] && echo set || echo unset)"
+    done
+    step "external node RPC login forwarded to the harness:$supplied"
 }
 
 # Install the on-bench runner: it records `running <pid> <starttime>` BEFORE exec'ing the harness,
