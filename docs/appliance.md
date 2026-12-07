@@ -451,9 +451,11 @@ would not:
 - **It stops the stack in order at shutdown.** `pithead-stack-stop.service` runs
   `podman stop --all` when the machine shuts down or reboots, and a drop-in on every
   `libpod-*.scope` unit orders the container scopes after it, so each container is stopped by
-  its own stop timeout before systemd tears the scopes down. The Podman API service and socket,
-  the address watch and the miner recovery are ordered before the stop unit too, so they are
-  already stopped and nothing starts a container while it runs. Without that order, systemd killed
+  its own stop timeout before systemd tears the scopes down. The Podman API service, the address
+  watch and the miner recovery are ordered before the stop unit too, so they are already stopped
+  and nothing starts a container while it runs; the socket is left out of that order because
+  it would form a boot ordering cycle, and a socket-activated restart of the API service during
+  shutdown is refused by the shutdown transaction. Without that order, systemd killed
   the container processes, Podman restarted them under the `unless-stopped` policy while their
   overlay mounts were being removed, and the restart created the image's working directory
   inside the unmounted `merged` directory. Every later stop or removal of that container then
