@@ -70,12 +70,18 @@ run_case "a plain reboot with no receipt is not judged" good.json 0 none.log 0 2
 run_case "the heal never ran" good.json 0 none.log 0 1 1 "" "" "boot heal never ran"
 run_case "the heal never ran even though its count reads zero" good.json 1 none.log 1 1 1 "" "" "boot heal never ran"
 
-wired_out=$(_reboot_wait() { return 0; }; FIX_JOURNAL="$WORK/good.json" FIX_REMOVED=0 FIX_DOWN="$WORK/none.log" FIX_CHECKED=checked _reset_reboot_audited reboot 300 0 config-reset)
+wired_out=$(
+    _reboot_wait() { return 0; }
+    FIX_JOURNAL="$WORK/good.json" FIX_REMOVED=0 FIX_DOWN="$WORK/none.log" FIX_CHECKED=checked _reset_reboot_audited reboot 300 0 config-reset
+)
 if [ "$(grep -c '✓' <<<"$wired_out" || true)" != 2 ] || [ "$(grep -c '✗' <<<"$wired_out" || true)" != 1 ]; then
     printf 'FAIL _reset_reboot_audited must run the audit and pass the config-reset mode through\n%s\n' "$wired_out" >&2
     fails=$((fails + 1))
 fi
-if ! (_reboot_wait() { return 1; }; _reset_reboot_audited reboot 300 0 >/dev/null); then :; else
+if ! (
+    _reboot_wait() { return 1; }
+    _reset_reboot_audited reboot 300 0 >/dev/null
+); then :; else
     printf 'FAIL _reset_reboot_audited must fail when the reboot wait fails\n' >&2
     fails=$((fails + 1))
 fi
@@ -88,6 +94,17 @@ if ! grep -qF "_reset_reboot_audited reboot 300 1" "$HERE/phases/reset-stack-sto
     printf 'FAIL the forced-dirt reboot must audit with one expected removal\n' >&2
     fails=$((fails + 1))
 fi
+
+if ! grep -qF "_phase_reset_stack_stop || return" "$HERE/phases/reset.sh"; then
+    printf 'FAIL phase_reset must run the forced-dirt leg\n' >&2
+    fails=$((fails + 1))
+fi
+for f in reset-slot.sh reset-config.sh; do
+    if grep -q "_reboot_wait " "$HERE/phases/$f"; then
+        printf 'FAIL %s must reboot through _reset_reboot_audited, not a bare _reboot_wait\n' "$f" >&2
+        fails=$((fails + 1))
+    fi
+done
 
 if [ "$fails" -ne 0 ]; then
     printf 'reset-stack-stop self-test: %s failure(s)\n' "$fails" >&2
