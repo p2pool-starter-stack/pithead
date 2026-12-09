@@ -2,6 +2,9 @@
 .env
 .env.new
 .env.new.*
+.env.restore-old.*
+config.json.restore-old.*
+Caddyfile.restore-old.*
 .env.dryrun
 .env.apply-incomplete
 .env.caddy-restart-pending
