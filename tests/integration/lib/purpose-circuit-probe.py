@@ -2,6 +2,7 @@
 import sys
 
 LABELS = ("health", "notify")
+MAX_ATTEMPTS = 3
 TRACE_URL = "https://1.1.1.1/cdn-cgi/trace"
 
 
@@ -16,6 +17,10 @@ def collided(ips):
     return len(set(ips.values())) < len(ips)
 
 
+def settled(ips):
+    return all(ips.values()) and not collided(ips)
+
+
 def ip_class(ip):
     return "v6" if ":" in ip else "v4"
 
@@ -26,6 +31,10 @@ if sys.argv[1:] == ["--self-test"]:
     assert parse_ip("ip=\n") is None
     assert collided({"health": "a", "notify": "a"})
     assert not collided({"health": "a", "notify": "b"})
+    assert settled({"health": "a", "notify": "b"})
+    assert not settled({"health": "a", "notify": "a"})
+    assert not settled({"health": None, "notify": "b"})
+    assert not settled({"health": None, "notify": None})
     assert ip_class("2001:db8::1") == "v6" and ip_class("203.0.113.7") == "v4"
     raise SystemExit(0)
 
@@ -52,10 +61,14 @@ def run(attempt):
     return ips
 
 
-ips = run(1)
-if all(ips.values()) and collided(ips):
-    print("exit collision; retrying once with fresh purpose identities")
-    ips = run(2)
-ok = all(ips.values()) and not collided(ips)
+ips = {}
+for attempt in range(1, MAX_ATTEMPTS + 1):
+    ips = run(attempt)
+    if settled(ips):
+        break
+    why = "no answer" if not all(ips.values()) else "exit collision"
+    if attempt < MAX_ATTEMPTS:
+        print(f"attempt {attempt} did not settle ({why}); retrying with fresh purpose identities")
+ok = settled(ips)
 print("purposes exit distinct circuits" if ok else "purposes did not get distinct exits")
 raise SystemExit(0 if ok else 1)

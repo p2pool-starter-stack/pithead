@@ -270,7 +270,7 @@ upg_order=$(
     log() { :; }
     docker() { :; }
     apply_tor_egress_firewall() { echo firewall; }
-    compose_up_checked() { echo compose; }
+    compose_up_checked() { echo compose; } && wait_services_healthy() { return 0; }
     stack_upgrade
 )
 assert_eq "upgrade applies the firewall before 'compose up' (#291)" "$(fw_then_compose "$upg_order")" "firewall,compose,"
@@ -299,7 +299,7 @@ upg_onion_order=$(
     log() { :; }
     docker() { :; }
     apply_tor_egress_firewall() { :; }
-    compose_up_checked() { :; }
+    compose_up_checked() { :; } && wait_services_healthy() { return 0; }
     stack_upgrade
 )
 assert_eq "upgrade runs ensure_onion_password before config validation (#355)" \
@@ -330,7 +330,7 @@ upg_sig_order=$(
     docker() { :; }
     apply_tor_egress_firewall() { :; }
     verify_release_images() { echo verify; }
-    compose_up_checked() { echo compose; }
+    compose_up_checked() { echo compose; } && wait_services_healthy() { return 0; }
     stack_upgrade
 )
 assert_eq "upgrade verifies release-image signatures before 'compose up' (#376)" \
