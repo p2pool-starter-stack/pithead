@@ -186,7 +186,29 @@ GETTY_DROPIN
     ea_noise=$(host_egress_audit_delta "$(host_egress_audit_would_drop "$ea_l1")" "$(host_egress_audit_would_drop "$ea_l0")")
     ea_probe=$(host_egress_audit_delta "$(host_egress_audit_would_drop "$ea_l2")" "$(host_egress_audit_would_drop "$ea_l1")")
     ea_rise=$(host_egress_audit_delta "$(host_egress_audit_counter loopback "$ea_l2")" "$(host_egress_audit_counter loopback "$ea_l0")")
-    if verdict=$(host_egress_audit_boot_verdict "$ea_active" "$ea_after" "$ea_wd_b" "$ea_wd_a" "$ea_dial" "$ea_noise" "$ea_probe" "$ea_rise"); then
+    local ea_errs
+    ea_errs=$(_ssh "j=\$(journalctl -b -u pithead-egress-audit.service -o cat --no-pager 2>/dev/null) && printf '%s\n' \"\$j\" | grep -Ec 'command not found|No such file|syntax error|unbound variable'; true" 2>/dev/null | tr -d '\r\n ') || ea_errs=""
+    if verdict=$(host_egress_audit_boot_verdict "$ea_active" "$ea_after" "$ea_wd_b" "$ea_wd_a" "$ea_dial" "$ea_noise" "$ea_probe" "$ea_rise" "$ea_errs"); then
+        ok "$verdict"
+    else
+        bad "$verdict"
+    fi
+
+    local ew_allow ew_q1 ew_q2 ew_probe
+    _ssh 'cd /data/pithead && ./pithead egress-status >/dev/null 2>&1' >/dev/null 2>&1 || true
+    _ssh 'for i in 1 2; do timeout 3 bash -c "exec 3<>/dev/tcp/1.1.1.1/443"; done >/dev/null 2>&1' >/dev/null 2>&1 || true
+    ew_allow=$(_ssh 'cd /data/pithead && ./pithead egress-status 2>&1' 2>/dev/null) || ew_allow=""
+    _ssh 'sleep 75' >/dev/null 2>&1 || true
+    ew_q1=$(_ssh 'cd /data/pithead && ./pithead egress-status 2>&1' 2>/dev/null) || ew_q1=""
+    _ssh 'sleep 75' >/dev/null 2>&1 || true
+    ew_q2=$(_ssh 'cd /data/pithead && ./pithead egress-status 2>&1' 2>/dev/null) || ew_q2=""
+    ew_probe=""
+    for _ in 1 2 3; do
+        _ssh 'for i in 1 2 3; do timeout 3 bash -c "exec 3<>/dev/tcp/1.1.1.1/9999"; done >/dev/null 2>&1' >/dev/null 2>&1 || true
+        ew_probe=$(_ssh 'cd /data/pithead && ./pithead egress-status 2>&1' 2>/dev/null) || ew_probe=""
+        [ "$(host_egress_watchdog_state "$ew_probe")" != leaking ] || break
+    done
+    if verdict=$(host_egress_watchdog_boot_verdict "$ew_allow" "$ew_q1" "$ew_q2" "$ew_probe"); then
         ok "$verdict"
     else
         bad "$verdict"
