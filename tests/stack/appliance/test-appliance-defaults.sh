@@ -37,81 +37,72 @@ printf '{"monero":{"mode":"local"},"tari":{"mode":"local"}}' >"$PFSB/local.json"
 run_sourced "$PFSB" preflight_remote_nodes "$PFSB/local.json" >/dev/null 2>&1
 assert_rc "all-local config -> nothing to dial, rc 0" "$?" "0"
 # 127.0.0.1:1 — reliably closed; the dial must fail fast and NAME the endpoint.
-printf '{"monero":{"mode":"local"},"tari":{"mode":"remote","remote":{"host":"127.0.0.1","grpc_port":1}}}' >"$PFSB/bad.json"
-out=$(run_sourced "$PFSB" preflight_remote_nodes "$PFSB/bad.json" 2>/dev/null)
+printf '{"monero":{"mode":"local"},"tari":{"mode":"remote","remote":{"host":"192.168.254.254","grpc_port":1}}}' >"$PFSB/bad.json"
+out=$(
+    cd "$PFSB" || exit
+    # shellcheck disable=SC1090
+    source "$STACK"
+    set +e
+    timeout() { return 1; }
+    preflight_remote_nodes "$PFSB/bad.json" 2>/dev/null
+)
 assert_rc "unreachable remote Tari -> rc 1" "$?" "1"
-assert_contains "failure names host and port" "$out" "127.0.0.1:1"
+assert_contains "failure names host and port" "$out" "192.168.254.254:1"
 assert_contains "failure points at the LAN-access switch" "$out" "grpc_lan_access"
 
-# A name that yields no address and an address the egress policy refuses were ONE refusal, worded
-# as the policy one (#1913). "use an address allowed by network.tor_egress_firewall" sends an
-# operator whose hostname has a typo to check a firewall that is working, and the likeliest way to
-# reach here IS a typo. The resolver is the documented seam (`_resolve_host_ips`), so both causes
-# are stubbed rather than dialed — this asserts the DISCRIMINATION, so the policy leg is run as the
-# within-block control on the same config: change one stub, get the other verdict.
-printf '{"monero":{"mode":"remote","remote":{"host":"nodee.lan","rpc_port":18081,"zmq_port":18083}},"tari":{"mode":"local"}}' >"$PFSB/dns.json"
+printf '{"monero":{"mode":"remote","remote":{"host":"node.invalid","rpc_port":18081,"zmq_port":18083}},"tari":{"mode":"local"}}' >"$PFSB/dns.json"
+printf '#!/bin/sh\necho "$@" >>"%s/getent.log"\nexit 2\n' "$PFSB" >"$PFSB/getent"
+chmod +x "$PFSB/getent"
+: >"$PFSB/getent.log"
 out=$(
     cd "$PFSB" || exit
     # shellcheck disable=SC1090
     source "$STACK"
     set +e
-    _resolve_host_ips() { :; } # NXDOMAIN: the real pipeline exits 0 with no address
+    PATH="$PFSB:$PATH"
     preflight_remote_nodes "$PFSB/dns.json"
     printf '|%s|%s' "$?" "$NODE_PROBE_REASON"
 )
-assert_contains "an unresolvable Monero name -> rc 1, reason dns" "$out" "|1|dns"
-assert_contains "the refusal names the name that did not resolve" "$out" "nodee.lan does not resolve"
+assert_contains "a Monero hostname -> rc 1, reason hostname" "$out" "|1|hostname"
+assert_contains "the refusal carries the migration message" "$out" "hostname no longer allowed, use an IP literal"
 assert_not_contains "the refusal never blames the egress firewall" "$out" "tor_egress_firewall"
-out=$(
-    cd "$PFSB" || exit
-    # shellcheck disable=SC1090
-    source "$STACK"
-    set +e
-    _resolve_host_ips() { printf '8.8.8.8\n'; } # resolves, and the answer is outside the policy
-    preflight_remote_nodes "$PFSB/dns.json"
-    printf '|%s|%s' "$?" "$NODE_PROBE_REASON"
-)
-assert_contains "a name resolving outside the egress policy -> reason address, not dns" "$out" "|1|address"
-assert_contains "that refusal is the one that names the egress firewall" "$out" "tor_egress_firewall"
-out=$(
-    cd "$PFSB" || exit
-    # shellcheck disable=SC1090
-    source "$STACK"
-    set +e
-    _resolve_host_ips() { printf '169.254.169.254\n'; }
-    remote_node_addresses_allowed "$PFSB/dns.json"
-    printf '|%s|%s' "$?" "$NODE_PROBE_REASON"
-)
-assert_contains "the restore-safe address floor refuses a link-local remote node" "$out" "|1|address"
+assert_eq "no lookup ran for the hostname" "$(cat "$PFSB/getent.log")" ""
 rna() {
     (
         cd "$PFSB" || exit
         # shellcheck disable=SC1090
         source "$STACK"
         set +e
-        RNA_ANSWERS=$(printf '%s\n' "$@")
-        _resolve_host_ips() { printf '%s\n' "$RNA_ANSWERS"; }
-        a=$(remote_node_address "$PFSB/dns.json" nodee.lan)
+        PATH="$PFSB:$PATH"
+        a=$(remote_node_address "$PFSB/dns.json" "$1")
         printf '|%s|%s' "$?" "$a"
     )
 }
-assert_eq "a dual-stack private name is accepted and pinned to its IPv4" "$(rna 192.168.1.20 fd00::20)" "|0|192.168.1.20"
-assert_eq "a name answering only over IPv6 keeps the egress refusal" "$(rna fd00::20)" "|1|"
-assert_eq "a private plus public IPv4 mix keeps the egress refusal" "$(rna 192.168.1.20 8.8.8.8 fd00::20)" "|1|"
-assert_eq "a loopback AAAA beside a private A record is still refused" "$(rna 192.168.1.20 ::1)" "|1|"
-printf '{"monero":{"mode":"local"},"tari":{"mode":"remote","remote":{"host":"tarii.lan","grpc_port":18142}}}' >"$PFSB/dnstari.json"
+assert_eq "a private IPv4 literal is returned as is" "$(rna 192.168.1.20)" "|0|192.168.1.20"
+assert_eq "a unique-local IPv6 literal is returned as is" "$(rna fd00::20)" "|0|fd00::20"
+assert_eq "a CGNAT literal is returned as is" "$(rna 100.64.0.9)" "|0|100.64.0.9"
+assert_eq "a public literal is refused as not private" "$(rna 8.8.8.8)" "|1|"
+assert_eq "a loopback literal is refused" "$(rna 127.0.0.1)" "|1|"
+assert_eq "a link-local literal is refused" "$(rna 169.254.169.254)" "|1|"
+assert_eq "a mapped public literal is refused" "$(rna ::ffff:8.8.8.8)" "|1|"
+assert_eq "a hostname starting with a dotted quad is refused" "$(rna 10.0.0.1.example.com)" "|2|"
+assert_eq "an octal form is refused" "$(rna 010.0.0.1)" "|2|"
+assert_eq "a zone id is refused" "$(rna fd00::1%eth0)" "|2|"
+assert_eq "no lookup ran for any literal either" "$(cat "$PFSB/getent.log")" ""
+printf '{"monero":{"mode":"local"},"tari":{"mode":"remote","remote":{"host":"tarii.invalid","grpc_port":18142}}}' >"$PFSB/dnstari.json"
 out=$(
     cd "$PFSB" || exit
     # shellcheck disable=SC1090
     source "$STACK"
     set +e
-    _resolve_host_ips() { return 1; }
+    PATH="$PFSB:$PATH"
     preflight_remote_nodes "$PFSB/dnstari.json"
     printf '|%s|%s' "$?" "$NODE_PROBE_REASON"
 )
-assert_contains "a resolver that failed outright -> rc 1, reason dns on the Tari leg too" "$out" "|1|dns"
-assert_contains "the Tari refusal names the name that did not resolve" "$out" "tarii.lan does not resolve"
+assert_contains "a Tari hostname -> rc 1, reason hostname" "$out" "|1|hostname"
+assert_contains "the Tari refusal carries the migration message" "$out" "hostname no longer allowed, use an IP literal"
 assert_not_contains "the Tari refusal never points at the LAN-access switch" "$out" "grpc_lan_access"
+assert_eq "no lookup ran for the Tari hostname" "$(cat "$PFSB/getent.log")" ""
 
 # The ZMQ half. A TCP connect proves reachability and NOTHING else, and on the ZMQ port that gap
 # is load-bearing: docker's userland proxy binds a published host port and accepts the connection
@@ -180,7 +171,7 @@ assert_rc "reachable ZMQ publisher -> rc 0" "$?" "0"
 
 # The host-side check is the trusted re-check used by firstboot and dashboard config commits.
 # It must match the newer Python wizard probe on auth, response bounds and get_info shape.
-printf '{"monero":{"mode":"remote","node_username":"remoteuser","node_password":"remotepass","remote":{"host":"node.example","rpc_port":18081,"zmq_port":18083}},"tari":{"mode":"local"}}' >"$PFSB/rpc.json"
+printf '{"monero":{"mode":"remote","node_username":"remoteuser","node_password":"remotepass","remote":{"host":"192.168.50.8","rpc_port":18081,"zmq_port":18083}},"tari":{"mode":"local"}}' >"$PFSB/rpc.json"
 out=$(
     cd "$PFSB" || exit
     # shellcheck disable=SC1090
@@ -191,7 +182,6 @@ out=$(
         cat >"$PFSB/curl.stdin"
         printf '{"status":"OK","nettype":"mainnet","height":10,"target_height":11}\n200'
     }
-    _resolve_host_ips() { printf '192.168.50.8\n'; }
     zmq_endpoint_is_publisher() {
         printf '%s' "$1" >"$PFSB/zmq.host"
         return 0
@@ -207,16 +197,6 @@ assert_contains "RPC re-check caps the response body" "$(cat "$PFSB/curl.args")"
 assert_contains "RPC re-check bypasses ambient HTTP proxies" "$(cat "$PFSB/curl.args")" "--noproxy *"
 assert_contains "RPC uses the resolved address" "$(cat "$PFSB/curl.args")" "http://192.168.50.8:18081/get_info"
 assert_eq "ZMQ uses that same resolved address" "$(cat "$PFSB/zmq.host")" "192.168.50.8"
-run_sourced "$PFSB" remote_node_ip_allowed 8.8.8.8 true
-assert_rc "default Tor-egress policy refuses a public node address" "$?" "1"
-run_sourced "$PFSB" remote_node_ip_allowed 192.168.50.8 true
-assert_rc "default Tor-egress policy accepts a LAN node address" "$?" "0"
-run_sourced "$PFSB" remote_node_ip_allowed 8.8.8.8 false
-assert_rc "an explicit Tor-egress opt-out accepts a public node address" "$?" "0"
-run_sourced "$PFSB" remote_node_ip_allowed ::ffff:127.0.0.1 false
-assert_rc "an IPv4-mapped loopback address is always refused" "$?" "1"
-run_sourced "$PFSB" remote_node_ip_allowed 100::1 false
-assert_rc "a reserved IPv6 address is always refused" "$?" "1"
 out=$(
     cd "$PFSB" || exit
     # shellcheck disable=SC1090

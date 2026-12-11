@@ -59,11 +59,11 @@ echo "== unit: wizard — remote node branch is unchanged by the ask/write split
 # this catches the refactor breaking the variable handoff to wizard_write_config.
 W3="$SANDBOX/wizard-remote"
 mkdir -p "$W3"
-printf '%s\nn\nnode.example.com\n\n\ny\nremoteuser\nremotepass\n2\n%s\n\n\n\n\n\n\n\n' \
+printf '%s\nn\n192.168.1.50\n\n\ny\nremoteuser\nremotepass\n2\n%s\n\n\n\n\n\n\n\n' \
     "$WALLET" "$VALID_TARI" | run_sourced "$W3" run_wizard >/dev/null 2>&1
 w3_cfg="$(cat "$W3/config.json" 2>/dev/null)"
 assert_eq "remote path: monero.mode remote" "$(jq -r '.monero.mode' <<<"$w3_cfg")" "remote"
-assert_eq "remote path: remote host set" "$(jq -r '.monero.remote.host' <<<"$w3_cfg")" "node.example.com"
+assert_eq "remote path: remote host set" "$(jq -r '.monero.remote.host' <<<"$w3_cfg")" "192.168.1.50"
 assert_eq "remote path: RPC/ZMQ ports default 18081/18083" \
     "$(jq -rc '[.monero.remote.rpc_port, .monero.remote.zmq_port]' <<<"$w3_cfg")" "[18081,18083]"
 assert_eq "remote path: auth creds carried through" \

@@ -19,6 +19,7 @@ from mining_dashboard.config.config import (
     UPDATE_CHECK_INTERVAL,
     WORKER_FALLOFF_SEC,
     monero_is_local,
+    remote_node_migrated,
 )
 from mining_dashboard.service.data_helpers import (
     WorkerLifecycle,
@@ -40,6 +41,12 @@ from mining_dashboard.service.worker_probe import WorkerProber
 from mining_dashboard.service.xvb.price_feed import CoinGeckoClient, PriceFeed
 
 logger = logging.getLogger("DataService")
+
+REMOTE_NODE_MIGRATION_VERDICT = {
+    "level": "red",
+    "reasons": ["hostname no longer allowed, use an IP literal (a private address only)"],
+    "advice": "set the remote node host to its private IP address and apply the change",
+}
 
 # Tari initialization can take hours; only a sustained RPC outage rejects workers.
 TARI_NODE_DOWN_AFTER_SEC = int(os.environ.get("TARI_NODE_DOWN_AFTER_SEC", 15 * 60))
@@ -289,6 +296,10 @@ class DataSetupMixin:
         )
 
     def _observe_monero(self, monero_sync):
+        if remote_node_migrated("monero"):
+            monero_sync["health"] = dict(REMOTE_NODE_MIGRATION_VERDICT)
+            self.latest_data["tor_heal"] = tor_heal_status(self.tor_healer)
+            return
         monero_sync["health"] = self.monero_chain.observe(monero_sync, local=monero_is_local())
         self.latest_data["tor_heal"] = tor_heal_status(self.tor_healer)
 
@@ -298,6 +309,9 @@ class DataSetupMixin:
         Off mode has no node to judge; the peer count is asked only of a node that answered."""
         if TARI_MODE == "off":
             return False
+        if remote_node_migrated("tari"):
+            tari_sync["health"] = dict(REMOTE_NODE_MIGRATION_VERDICT)
+            return self.tari_health.update(False)
         try:
             reachable = tari_sync.get("reachable", False)
             connections = (

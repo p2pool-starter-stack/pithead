@@ -318,3 +318,17 @@ monerod_peers_and_tip() { # <user> <pass> <url>
         dr_ok "monerod peers: ${out} out / ${inn:-?} in${note}."
     fi
 }
+
+remote_node_migration_text() {
+    local n
+    n=$(env_get REMOTE_NODE_MIGRATION)
+    [ -n "$n" ] || return 0
+    printf 'remote node down (%s): %s — set its private IP in config.json or on the dashboard setup page, then run ./pithead apply' "${n//,/, }" "$REMOTE_NODE_REFUSAL_TEXT"
+}
+
+check_remote_node_migration() {
+    local t
+    t=$(remote_node_migration_text)
+    [ -z "$t" ] || dr_warn "$t"
+    return 0
+}

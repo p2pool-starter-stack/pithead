@@ -335,8 +335,8 @@ wrong host fails here with the reason and your answers kept, not after the disk 
 page lists every endpoint it tried and the address it used: a Monero node is checked twice, on
 its RPC port and its ZMQ port, and each completes a live protocol exchange; ZMQ must identify a
 publisher. A Tari
-node must answer the base node's `GetTipInfo` gRPC call. A hostname that passes is pinned to
-the exact address the checks reached, so installation cannot resolve it to a different machine.
+node must answer the base node's `GetTipInfo` gRPC call. The node is given as a private IP
+literal; a hostname is refused before any check, because nothing on the machine looks a name up.
 Only when everything passes does the page show the things you must save:
 
 - the **dashboard login** (generated, or the one you chose)

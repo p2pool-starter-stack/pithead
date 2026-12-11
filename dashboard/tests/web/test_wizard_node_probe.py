@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import socket
 import threading
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -106,7 +105,7 @@ def _candidate(**overrides):
 
 @pytest.fixture
 def allow_test_loopback(monkeypatch):
-    async def allowed(host, _port, _firewall):
+    def allowed(host):
         return host
 
     monkeypatch.setattr(wizard_node_probe, "_resolved_address", allowed)
@@ -193,7 +192,7 @@ async def test_zmtp_ready_requires_a_publication_capable_peer():
 async def test_success_binds_the_candidate_to_the_address_that_was_probed(monkeypatch):
     calls = []
 
-    async def resolved(_host, _port, _firewall):
+    def resolved(_host):
         calls.append(_host)
         return "10.20.30.40"
 
@@ -248,93 +247,91 @@ async def test_tari_wrong_protocol_and_refused_endpoint_never_pass():
         await wrong.wait_closed()
 
 
-@pytest.mark.parametrize("host", ["localhost", "127.0.0.2", "::1"])
-async def test_loopback_spellings_are_refused_before_a_probe(host):
-    failure = await wizard_node_probe._resolved_address(host, 18081, True)
-    assert isinstance(failure, tuple)
+@pytest.mark.parametrize(
+    "host",
+    [
+        "127.0.0.1",
+        "127.0.0.2",
+        "::1",
+        "0.0.0.0",
+        "::",
+        "169.254.169.254",
+        "fe80::1",
+        "224.0.0.1",
+        "ff02::1",
+        "8.8.8.8",
+        "2001:4860:4860::8888",
+        "::ffff:8.8.8.8",
+        "::ffff:127.0.0.1",
+        "172.32.0.1",
+        "100.128.0.1",
+        "11.0.0.1",
+        "fe00::1",
+        "fb00::1",
+    ],
+)
+def test_every_address_outside_the_private_ranges_is_refused_before_a_probe(host):
+    failure = wizard_node_probe._resolved_address(host)
     assert failure[0] == "address"
-    assert "container" in failure[1]
+    assert "private address" in failure[1]
 
 
-async def test_tor_firewall_policy_accepts_the_private_ranges_the_consumer_can_dial():
-    assert await wizard_node_probe._resolved_address("10.20.30.40", 18081, True) == "10.20.30.40"
+@pytest.mark.parametrize(
+    "host",
+    [
+        "10.0.0.1",
+        "10.255.255.255",
+        "172.16.0.1",
+        "172.31.255.255",
+        "192.168.1.20",
+        "100.64.0.1",
+        "100.127.255.255",
+        "fc00::1",
+        "fd12:3456::1",
+        "::ffff:10.1.2.3",
+    ],
+)
+def test_each_private_class_is_accepted_as_the_literal_itself(host):
+    assert wizard_node_probe._resolved_address(host) == host
 
 
-@contextmanager
-def _fake_resolver(*addresses, error=None):
-    loop = asyncio.get_running_loop()
-    original = loop.getaddrinfo
+@pytest.mark.parametrize(
+    "host",
+    [
+        "node.example",
+        "localhost",
+        "node.invalid",
+        "10.0.0.1.example.com",
+        "192.168.1.1.nip.io",
+        "010.0.0.1",
+        "10.1",
+        "10.0.0",
+        "0x0a000001",
+        "167772161",
+        "012.0.0.1",
+        "fd00::1%eth0",
+        "fe80::1%eth0",
+    ],
+)
+def test_a_hostname_or_a_non_canonical_literal_is_refused_without_a_lookup(host, monkeypatch):
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("a lookup ran")
 
-    async def fake(host, port, type=None):  # noqa: A002
-        if error:
-            raise error
-        return [(0, 0, 0, "", (address, port)) for address in addresses]
-
-    loop.getaddrinfo = fake
-    try:
-        yield
-    finally:
-        loop.getaddrinfo = original
-
-
-async def test_a_name_resolving_only_to_a_private_ipv4_is_accepted():
-    with _fake_resolver("10.20.30.40"):
-        assert (
-            await wizard_node_probe._resolved_address("node.example", 18142, True) == "10.20.30.40"
-        )
-
-
-async def test_a_dual_stack_name_is_accepted_and_pins_its_private_ipv4():
-    with _fake_resolver("10.20.30.40", "fd00::1"):
-        assert (
-            await wizard_node_probe._resolved_address("node.example", 18142, True) == "10.20.30.40"
-        )
+    monkeypatch.setattr("socket.getaddrinfo", forbidden)
+    failure = wizard_node_probe._resolved_address(host)
+    assert failure[0] in ("hostname", "address")
+    assert failure[0] == "hostname" or "valid" in failure[1]
 
 
-async def test_a_name_answering_only_over_ipv6_keeps_the_egress_refusal():
-    with _fake_resolver("fd00::1"):
-        failure = await wizard_node_probe._resolved_address("node.example", 18142, True)
-    assert failure[0] == "address"
-    assert "IPv4 ranges" in failure[1]
-
-
-async def test_a_name_resolving_to_a_public_address_keeps_the_egress_refusal():
-    with _fake_resolver("203.0.113.5"):
-        failure = await wizard_node_probe._resolved_address("node.example", 18142, True)
-    assert failure == (
-        "address",
-        "The Tor egress firewall lets mining containers dial remote nodes only on private "
-        "LAN or VPN IPv4 ranges. Use that node's private address.",
+async def test_a_hostname_probe_row_carries_the_migration_text(monkeypatch):
+    cfg = _candidate()
+    cfg["monero"]["remote"]["host"] = "node.invalid"
+    report = await wizard_node_probe.probe_remote_nodes(cfg)
+    assert report["ok"] is False
+    assert {row["reason"] for row in report["probes"]} == {"hostname"}
+    assert all(
+        "hostname no longer allowed, use an IP literal" in r["detail"] for r in report["probes"]
     )
-
-
-async def test_a_name_resolving_to_a_mix_of_private_and_public_keeps_the_egress_refusal():
-    with _fake_resolver("10.20.30.40", "203.0.113.5"):
-        failure = await wizard_node_probe._resolved_address("node.example", 18142, True)
-    assert failure[0] == "address"
-
-
-async def test_an_unresolvable_name_keeps_the_dns_refusal():
-    with _fake_resolver(error=socket.gaierror("nodename nor servname provided")):
-        failure = await wizard_node_probe._resolved_address("node.example", 18142, True)
-    assert failure == ("dns", "The node name did not resolve to an address.")
-
-
-async def test_a_dual_stack_name_is_pinned_to_its_private_ipv4_in_the_rendered_candidate(
-    monkeypatch,
-):
-    monkeypatch.setattr(wizard_node_probe, "_monero_rpc", lambda *_args: (True, "ok", "rpc"))
-
-    async def zmq(*_args):
-        return True, "ok", "zmq"
-
-    monkeypatch.setattr(wizard_node_probe, "_monero_zmq", zmq)
-    with _fake_resolver("10.20.30.40", "fd00::1"):
-        cfg = _candidate()
-        cfg["monero"]["remote"]["host"] = "node.example"
-        report = await wizard_node_probe.probe_remote_nodes(cfg)
-    assert report["ok"] is True
-    assert cfg["monero"]["remote"]["host"] == "10.20.30.40"
 
 
 @pytest.fixture

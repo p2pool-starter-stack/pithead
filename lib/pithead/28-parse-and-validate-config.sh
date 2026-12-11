@@ -156,12 +156,13 @@ parse_and_validate_config() {
     # but clearing them keeps the invariant "globals reflect only the current config" true even if a
     # future caller ever parses twice in one process — a stale remote host must never survive into a
     # later local-mode render.
-    MONERO_REMOTE_HOST="" MONERO_REMOTE_RPC_PORT="" MONERO_REMOTE_ZMQ_PORT=""
+    MONERO_REMOTE_HOST="" MONERO_REMOTE_RPC_PORT="" MONERO_REMOTE_ZMQ_PORT="" REMOTE_NODE_MIGRATION=""
     TARI_REMOTE_HOST="" TARI_REMOTE_GRPC_PORT=""
     if [ "$MONERO_MODE" == "remote" ]; then
         MONERO_REMOTE_HOST=$(jq -r '.monero.remote.host // empty' "$CONFIG_FILE")
         [ -n "$MONERO_REMOTE_HOST" ] || error "monero.mode is \"remote\" but monero.remote.host is not set in $CONFIG_FILE."
-        is_valid_host "$MONERO_REMOTE_HOST" || error "monero.remote.host must be a hostname or IP literal (letters, digits, and . : _ - only, ≤253 chars). Got \"$MONERO_REMOTE_HOST\"."
+        is_valid_host "$MONERO_REMOTE_HOST" || error "monero.remote.host must be a private IP literal (a host of letters, digits and . : _ - only, ≤253 chars). Got \"$MONERO_REMOTE_HOST\"."
+        is_private_ip_literal "$MONERO_REMOTE_HOST" || { remote_node_refusal monero "$MONERO_REMOTE_HOST" && MONERO_REMOTE_HOST=127.0.0.1; }
         MONERO_REMOTE_RPC_PORT=$(jq -r '.monero.remote.rpc_port // 18081' "$CONFIG_FILE")
         is_valid_port "$MONERO_REMOTE_RPC_PORT" || error "monero.remote.rpc_port must be a TCP port 1–65535. Got \"$MONERO_REMOTE_RPC_PORT\"."
         MONERO_REMOTE_ZMQ_PORT=$(jq -r '.monero.remote.zmq_port // 18083' "$CONFIG_FILE")
@@ -173,7 +174,8 @@ parse_and_validate_config() {
     if [ "$TARI_MODE" == "remote" ]; then
         TARI_REMOTE_HOST=$(jq -r '.tari.remote.host // empty' "$CONFIG_FILE")
         [ -n "$TARI_REMOTE_HOST" ] || error "tari.mode is \"remote\" but tari.remote.host is not set in $CONFIG_FILE."
-        is_valid_host "$TARI_REMOTE_HOST" || error "tari.remote.host must be a hostname or IP literal (letters, digits, and . : _ - only, ≤253 chars). Got \"$TARI_REMOTE_HOST\"."
+        is_valid_host "$TARI_REMOTE_HOST" || error "tari.remote.host must be a private IP literal (a host of letters, digits and . : _ - only, ≤253 chars). Got \"$TARI_REMOTE_HOST\"."
+        is_private_ip_literal "$TARI_REMOTE_HOST" || { remote_node_refusal tari "$TARI_REMOTE_HOST" && TARI_REMOTE_HOST=127.0.0.1; }
         TARI_REMOTE_GRPC_PORT=$(jq -r '.tari.remote.grpc_port // 18142' "$CONFIG_FILE")
         is_valid_port "$TARI_REMOTE_GRPC_PORT" || error "tari.remote.grpc_port must be a TCP port 1–65535. Got \"$TARI_REMOTE_GRPC_PORT\"."
     fi

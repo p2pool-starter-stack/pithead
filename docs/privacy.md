@@ -230,11 +230,10 @@ never follows redirects, so a redirect cannot leave the proxy. `TOR_SOCKS_PROXY`
 is a required setting: with it empty or unset the dashboard refuses to start, and every Tor-routed
 fetch above reports a failure instead of silently reaching the endpoint over the host IP.
 
-A remote node given as a hostname (`monero.remote.host` or `tari.remote.host`) is the exception:
-p2pool's socat bridge (above) only moves the TCP connection itself off the SOCKS5 proxy, so the
-DNS lookup that turns that hostname into an IP still happens on the clearnet, via the container's
-own resolver — same exposure as any of the closed clearnet DNS lookups above, but this one has no
-toggle. Use an IP literal instead if that lookup itself is a concern.
+A remote node is never given as a hostname: `monero.remote.host` and `tari.remote.host` accept
+only a private IP literal, so no component on this machine looks the node's name up, and the
+exposure a clearnet lookup of that name would have caused does not exist. The accepted ranges and
+the migration steps are in [Remote node addresses](configuration.md#remote-node-addresses).
 
 The dashboard's egress panel classifies the alert-sink carve-out by what it can prove from the
 config alone: with `notifications.tor: false`, the sinks show as **local** — not a counted leak —
