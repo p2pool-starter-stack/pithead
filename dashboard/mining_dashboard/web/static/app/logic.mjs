@@ -16,12 +16,17 @@ export const WORKER_COLUMNS = [
   { label: "Rig telemetry 1m", key: "telemetry_h60" },
 ];
 
+function sortValue(row, key) {
+  if (key === "uptime" && !aliveHere(row)) return -1;
+  return row[key] ?? -1;
+}
+
 export function sortWorkers(workers, idx, asc) {
   if (idx === null || idx === undefined) return workers;
   const key = WORKER_COLUMNS[idx].key;
   const sorted = [...workers].sort((a, b) => {
-    const va = a[key] ?? -1,
-      vb = b[key] ?? -1;
+    const va = sortValue(a, key),
+      vb = sortValue(b, key);
     if (typeof va === "number" && typeof vb === "number") return va - vb;
     return String(va).localeCompare(String(vb));
   });

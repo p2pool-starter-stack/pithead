@@ -50,6 +50,19 @@ test('sortWorkers: does not mutate the input array', () => {
     assert.deepEqual(ws.map((w) => w.ip_sort), before);
 });
 
+test('sortWorkers: uptime groups DOWN rows together even when they carry an uptime number (#4658)', () => {
+    const live = (n, u) => ({ name: n, status: 'online', uptime: u });
+    const down = (n, u) => ({ name: n, status: 'offline', uptime: u });
+    const ws = [live('a', 100), down('x', 5000), live('b', 300), down('y', 200), live('c', 200)];
+    assert.deepEqual(
+        sortWorkers(ws, col('uptime'), false).map((w) => w.name).slice(0, 3),
+        ['b', 'c', 'a'],
+    );
+    const asc = sortWorkers(ws, col('uptime'), true).map((w) => w.name);
+    assert.deepEqual(asc.slice(0, 2).sort(), ['x', 'y']);
+    assert.deepEqual(asc.slice(2), ['a', 'c', 'b']);
+});
+
 test('WORKER_COLUMNS: keys match the worker fields the server sends', () => {
     assert.deepEqual(
         WORKER_COLUMNS.map((c) => c.key),
