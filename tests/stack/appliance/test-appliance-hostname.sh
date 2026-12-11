@@ -251,7 +251,7 @@ mkdir -p "$CL"
 cl_run() { # <op> [args...]: a throwaway appliance whose LAN already answers for every taken-<label> file
     (
         cd "$CL" || exit 1
-        # shellcheck source=/dev/null  # CLI is its own lint root (#2632)
+        # shellcheck source=/dev/null
         source "$STACK"
         set -e
         local op="$1"
@@ -284,7 +284,7 @@ cl_run() { # <op> [args...]: a throwaway appliance whose LAN already answers for
             *) exit 91 ;;
             esac
         }
-        # shellcheck disable=SC2034  # read by the sourced hostname helpers
+        # shellcheck disable=SC2034
         PITHEAD_DRY_RUN=0 DASHBOARD_HOST=auto
         PITHEAD_MACHINE_ROLE_FILE="$PWD/machine-role"
         case "$op" in
