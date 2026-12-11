@@ -324,7 +324,10 @@ drive_scenario_rotation() {
         wait_hashes_flowing() { echo hashes; }
         wait_tari_synced() { :; }
         wait_miner_running() { echo miner-wait; }
-        wait_borrow_rearm() { echo "rearm:$1"; return "$REARM_RC"; }
+        wait_borrow_rearm() {
+            echo "rearm:$1"
+            return "$REARM_RC"
+        }
         assert_scenario() { echo assert; }
         restore_firewall_after_clearnet() { :; }
         capture_artifacts() { :; }
