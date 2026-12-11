@@ -232,6 +232,7 @@ class DataSetupMixin:
         # tip, no peers, behind the explorer). Detection and alert only; the alert rides the same
         # always-on sender as the tor-heal note.
         self.tari_chain = TariChainHealth(notify=self.alert_service.tor_heal_alert)
+        self.tor_healer._peerless_since = lambda: self.tari_chain.zero_peers_since
         self.p2pool_healer = P2PoolPeerHealer(
             self.docker_control,
             audit=partial(self._record_audit_event, "p2pool-heal", "p2pool-heal"),
