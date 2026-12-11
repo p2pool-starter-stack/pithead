@@ -7,11 +7,11 @@ import time
 import uuid
 
 from mining_dashboard.service import control_service, request_spool
+from mining_dashboard.service.health.tor_heal_exhausted import MAX_DISRUPTIVE_PER_DAY
 
 logger = logging.getLogger("TorHeal")
 
 PENDING_CIRCUIT_LIMIT = 64
-MAX_DISRUPTIVE_PER_DAY = 4
 DISRUPTIVE_WINDOW_SEC = 24 * 3600
 STALE_JITTER_SEC = 30 * 60
 STALE_RETRY_SEC = 6 * 3600
@@ -74,6 +74,9 @@ class TorHistoryMixin:
             if applied:
                 self._clear_history = False
             return
+        if result.get("status") == "lock_refused":
+            logger.warning("Tor circuit-history read was refused by the host mutation lock")
+            return
         if result.get("status") != "applied":
             self.circuits_wedged = False
             logger.warning("Tor circuit-history reading was refused or unavailable")
@@ -84,6 +87,13 @@ class TorHistoryMixin:
             and not isinstance(pending, bool)
             and pending >= PENDING_CIRCUIT_LIMIT
         )
+        built = result.get("built_circuits")
+        if isinstance(built, list) and all(type(i) is int for i in built):
+            ids = set(built)
+            self.circuits_completing = self._built_seen is not None and bool(ids - self._built_seen)
+            self._built_seen = ids
+        else:
+            self.circuits_completing = False
         saturated = result.get("saturated") is True
         self.saturated_history = saturated
         if not saturated:

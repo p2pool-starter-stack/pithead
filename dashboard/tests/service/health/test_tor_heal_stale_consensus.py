@@ -43,9 +43,9 @@ def make(host, peerless=None):
         restart_monerod=False,
         probe=lambda: (True, "probe answered"),
         clock=lambda: now[0],
-        peerless_since=peerless,
     )
     healer._jitter = lambda low, high: 0
+    healer._peerless_since = peerless
     healer._observe_next = 0
     healer._host_lock_free = lambda: True
     patches = (

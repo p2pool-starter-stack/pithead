@@ -12,14 +12,16 @@ from mining_dashboard.config.config import (
     TOR_AUTO_HEAL,
     TOR_SOCKS_PROXY,
 )
-from mining_dashboard.helper.http import bounded_get
+from mining_dashboard.helper.http import bounded_get, proxy_map, purpose_proxy
 from mining_dashboard.service import control_service
 from mining_dashboard.service.health.monerod_redial import MonerodRestartBudget
-from mining_dashboard.service.health.tor_heal_history import (
-    DISRUPTIVE_WINDOW_SEC,
+from mining_dashboard.service.health.tor_heal_exhausted import (
+    COOLDOWN_SEC,
+    EXHAUSTED_PROBE_SEC,
     MAX_DISRUPTIVE_PER_DAY,
-    TorHistoryMixin,
+    TorExhaustedMixin,
 )
+from mining_dashboard.service.health.tor_heal_history import DISRUPTIVE_WINDOW_SEC, TorHistoryMixin
 
 logger = logging.getLogger("TorHeal")
 
@@ -27,27 +29,26 @@ PROBE_URL = "https://www.google.com/generate_204"
 SECOND_PROBE_URL = "https://www.cloudflare.com/cdn-cgi/trace"
 PROBE_TIMEOUT_SEC = 15
 
-PROBE_INTERVAL_SEC = 5 * 60
+PROBE_INTERVAL_SEC = 5 * 60  # active probe cadence (only while the heal is enabled)
 FIRST_ACTION_AFTER_SEC = 5 * 60
 BROKEN_AFTER_SEC = 15 * 60
 FAST_PROBE_SEC = 60
-COOLDOWN_SEC = 30 * 60  # minimum gap between actions
+DISRUPTIVE_SPACING_SEC = 60 * 60
+COMPLETING_HOLD_SEC = 2 * 60 * 60
 NEWNYM_ATTEMPTS = 2
 MAX_ATTEMPTS = 4
-EXHAUSTED_PROBE_SEC = 15 * 60
-RE_ALERT_SEC = 60 * 60
 RECOVERY_CONFIRM_PROBES = 2
 TOR_STOP_GRACE_SEC = 15
 TOR_STOP_REQUEST_TIMEOUT_SEC = 120
 TOR_START_ATTEMPTS = 3
 TOR_START_RETRY_DELAY_SEC = 5
+# After an unconfirmed stop Docker may still be stopping Tor, and a start then answers 304 "already
+# running" while Tor goes down behind it. Wait (bounded: grace + kill + slack) for it to read down.
 TOR_SETTLE_SEC = 30
 TOR_SETTLE_POLL_SEC = 5
 
 
-class TorEgressHealer(TorHistoryMixin):
-    """Probe and recover Tor egress under a fixed cadence, cooldown and attempt cap."""
-
+class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin):
     HISTORY_TIMEOUT_SEC = PROBE_INTERVAL_SEC
     CONTAINER = "tor"
     MONEROD = "monerod"
@@ -61,7 +62,6 @@ class TorEgressHealer(TorHistoryMixin):
         clock=time.monotonic,
         restart_monerod=None,
         ping_failing_since=None,
-        peerless_since=None,
         monerod_budget=None,
     ):
         self.enabled = TOR_AUTO_HEAL if enabled is None else enabled
@@ -74,7 +74,6 @@ class TorEgressHealer(TorHistoryMixin):
         self._notify = notify  # optional async callable(text) — the Telegram one-off
         self._clock = clock
         self._ping_failing_since = ping_failing_since
-        self._peerless_since = peerless_since
         self._last_probe = None  # probe-cadence throttle
         self._was_pinging_badly = False
         self._failing_since = None  # start of the current unbroken failure streak
@@ -93,15 +92,18 @@ class TorEgressHealer(TorHistoryMixin):
         self._pending_since = None
         self._failure_evidence = ""
         self._recovery_step = None
-        self._newnym_unconfirmed = False  # last NEWNYM round got no applied result
+        self._newnym_unconfirmed = False
+        self._guard_rotated = False
         self._newnym_retried = False
         self._history_since = None
         self._history_outage = None
         self._clear_history = False
         self._pending_history = None  # read-only tor-history request awaiting its result
-        self._warned_saturated = False  # saturated-history alert is sent once per outage
+        self._warned_saturated = False
         self.saturated_history = False
         self.circuits_wedged = False
+        self.circuits_completing = False
+        self._built_seen = None
         if self.enabled:
             logger.info(
                 "Tor egress self-heal enabled: probing every %ds; first recovery after %dm "
@@ -118,14 +120,12 @@ class TorEgressHealer(TorHistoryMixin):
         evidence = []
         for url in (PROBE_URL, SECOND_PROBE_URL):
             circuit = uuid.uuid4().hex
-            # Tor's SOCKS-auth isolation keeps each request off the previous circuit.
-            # PySocks offers SOCKS5 username/password only when BOTH fields are nonempty.
-            proxy = TOR_SOCKS_PROXY.replace("://", f"://{circuit}:isolate@", 1)
             try:
-                bounded_get(url, timeout=PROBE_TIMEOUT_SEC, proxies={"http": proxy, "https": proxy})
+                proxy = purpose_proxy(TOR_SOCKS_PROXY, circuit)
+                bounded_get(url, timeout=PROBE_TIMEOUT_SEC, proxies=proxy_map(proxy))
                 evidence.append(f"{url}: circuit {circuit[:8]} answered")
                 return True, "; ".join(evidence)
-            except requests.RequestException as exc:
+            except (requests.RequestException, ValueError) as exc:
                 evidence.append(f"{url}: circuit {circuit[:8]} {type(exc).__name__}")
         return False, "; ".join(evidence)
 
@@ -143,6 +143,7 @@ class TorEgressHealer(TorHistoryMixin):
             self._last_attempt = None
             self._ok_streak = 0
             self._warned_exhausted = False
+            self._guard_rotated = False
             self._exhausted_alerted_at = None
             self._past_cap = False
             return "recovered"
@@ -163,6 +164,11 @@ class TorEgressHealer(TorHistoryMixin):
             if len(self._disruptive) >= MAX_DISRUPTIVE_PER_DAY:
                 self._past_cap = True
                 return "exhausted"
+            if self.circuits_completing and now - (self._last_attempt or now) < COMPLETING_HOLD_SEC:
+                logger.warning("Tor circuits are completing; holding the next disruptive rung.")
+                return None
+            if self._disruptive and now - self._disruptive[-1] < DISRUPTIVE_SPACING_SEC:
+                return None
             self._disruptive.append(now)
         self._attempts += 1
         self._last_attempt = now
@@ -185,8 +191,11 @@ class TorEgressHealer(TorHistoryMixin):
             self._exhausted_alerted_at = None
             self._past_cap = False
             self._newnym_unconfirmed = False
+            self._guard_rotated = False
             self._newnym_retried = False
             self.circuits_wedged = False
+            self.circuits_completing = False
+            self._built_seen = None
         self._tor_started = started
         self._own_restart = False
 
@@ -246,8 +255,6 @@ class TorEgressHealer(TorHistoryMixin):
                 return
             await self._observe_tor_start()
             await self._read_history()
-            if self._clear_history:
-                self._request_history()
             if self._pending_refresh is not None:
                 result = control_service.result(self._pending_refresh)
                 if result is None:
@@ -272,21 +279,23 @@ class TorEgressHealer(TorHistoryMixin):
                     self._request_history()
                     return
                 self._newnym_unconfirmed = False
-                self._recovery_step = "NEWNYM"
+                rotated = result.get("action") == "tor-dropguards"
+                self._guard_rotated = self._guard_rotated or rotated
+                self._recovery_step = "guard rotation" if rotated else "NEWNYM"
             probe = await asyncio.to_thread(self._probe)
             ok, evidence = probe
             if await self._observe_consensus(now, ok):
                 return
-            if self._attempts:
-                self._request_history()
             if not ok and self.circuits_wedged:
                 evidence = f"{evidence}; control port reports wedged circuits"
             if not ok:
                 self._failure_evidence = evidence
             outage_minutes = (now - self._failing_since) / 60 if self._failing_since else 0
             action = self.decide(ok, now)
-            if action == "heal":
+            disruptive_round = action == "heal" and self._attempts > NEWNYM_ATTEMPTS
+            if not disruptive_round and (self._attempts or self._clear_history):
                 self._request_history()
+            if action == "heal":
                 if self._attempts <= NEWNYM_ATTEMPTS:
                     logger.warning(
                         "Tor clearnet egress failed for %.0f minutes: %s. "
@@ -301,13 +310,22 @@ class TorEgressHealer(TorHistoryMixin):
                             "tor-newnym", actor="tor-heal"
                         )
                     except OSError:
-                        self.refund_attempt()
+                        if not self._newnym_retried:
+                            self._newnym_retried = True
+                            self.refund_attempt()
                         self._last_attempt = now
                         logger.warning(
                             "Tor NEWNYM could not be submitted to the host control runner"
                         )
                         return
                     self._pending_since = now
+                    return
+                if self._guard_rotated:
+                    self._disruptive.pop()
+                    logger.warning(
+                        "Tor egress still failed after guard rotation (%s). Not restarting Tor.",
+                        evidence,
+                    )
                     return
                 if self._attempts == NEWNYM_ATTEMPTS + 1:
                     try:
@@ -354,46 +372,7 @@ class TorEgressHealer(TorHistoryMixin):
                 if started and self._restart_monerod and await self._monerod_running():
                     await self._monerod_budget.cycle_after_tor_restart(self._docker, now)
             elif action == "exhausted":
-                if self._history_since is None or now - self._history_since >= COOLDOWN_SEC:
-                    self._request_history()
-                if not self._warned_exhausted:
-                    self._warned_exhausted = True
-                    logger.warning(
-                        "Tor clearnet egress is STILL broken after %d recovery attempts "
-                        "(%d disruptive in the last day, cap %d): %s. "
-                        "No more automatic action; run './pithead doctor' for current evidence.",
-                        self._attempts,
-                        len(self._disruptive),
-                        MAX_DISRUPTIVE_PER_DAY,
-                        evidence,
-                    )
-                    try:
-                        control_service.submit("tor-heal-exhausted", actor="tor-heal")
-                    except OSError:
-                        logger.warning("Tor heal exhaustion could not be audited by the host")
-                if self._exhausted_alerted_at is None or (
-                    now - self._exhausted_alerted_at >= RE_ALERT_SEC
-                ):
-                    self._exhausted_alerted_at = now
-                    logger.warning(
-                        "Tor auto-heal is past its cap (%d attempts, %d disruptive in the last "
-                        "day, cap %d) with egress still broken %.0f minutes into the outage; "
-                        "probing every %d minutes and re-alerting hourly until it recovers: %s",
-                        self._attempts,
-                        len(self._disruptive),
-                        MAX_DISRUPTIVE_PER_DAY,
-                        outage_minutes,
-                        EXHAUSTED_PROBE_SEC // 60,
-                        evidence,
-                    )
-                    if self._notify is not None:
-                        await self._notify(
-                            f"\U0001f9c5 Tor auto-heal is past its cap: {self._attempts} attempts "
-                            f"spent ({len(self._disruptive)} disruptive in the last day, "
-                            f"cap {MAX_DISRUPTIVE_PER_DAY}); outage {outage_minutes:.0f} minutes; "
-                            f"probing every {EXHAUSTED_PROBE_SEC // 60} minutes and re-alerting "
-                            f"hourly until Tor recovers. Failed probes {evidence}."
-                        )
+                await self._report_exhausted(now, evidence, outage_minutes)
             elif action == "recovered":
                 logger.info(
                     "Tor clearnet egress recovered following %s: failed probes %s; recovery probe %s",
@@ -407,6 +386,8 @@ class TorEgressHealer(TorHistoryMixin):
                 self._pending_history = None
                 self.saturated_history = False
                 self.circuits_wedged = False
+                self.circuits_completing = False
+                self._built_seen = None
                 if self._history_outage is not None:
                     self._history_outage = None
                     self._clear_history = True

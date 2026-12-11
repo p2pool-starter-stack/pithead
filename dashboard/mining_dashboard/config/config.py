@@ -169,6 +169,9 @@ if not TOR_SOCKS_PROXY:
     raise RuntimeError("TOR_SOCKS_PROXY is empty or unset; outbound is Tor only (#4146)")
 
 XVB_TOR_ENABLED = os.environ.get("XVB_TOR_ENABLED", "true").lower() == "true"
+DONATION_ENABLED = os.environ.get("DONATION_ENABLED", "false").lower() == "true"
+DONATION_PERCENT = float(os.environ.get("DONATION_PERCENT", "0"))
+DONATION_TOR_ENABLED = os.environ.get("DONATION_TOR_ENABLED", "true").lower() == "true"
 XVB_TOR_SOCKS5 = TOR_SOCKS_PROXY.split("://", 1)[-1]
 
 # XvB raffle-registration endpoint (#263). Mining to the XvB pool isn't enough to enter the raffle —
