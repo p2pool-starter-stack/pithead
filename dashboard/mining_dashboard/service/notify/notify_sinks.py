@@ -22,7 +22,6 @@ logger = logging.getLogger("NotifySinks")
 
 
 class _HttpSink:
-
     label = "sink"
 
     def __init__(self, url, tor_proxy=TOR_SOCKS_PROXY, timeout=10):
