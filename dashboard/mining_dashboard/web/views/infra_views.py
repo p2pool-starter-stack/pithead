@@ -138,7 +138,6 @@ def build_workers(workers, rigforge_release=None):
     formatted display strings, plus a pool token for the badge. Online first, then by name."""
     rows = []
     sorted_workers = sorted(workers, key=lambda x: (x["status"] != "online", x["name"] or ""))
-
     for worker in sorted_workers:
         try:
             active_pool = worker.get("active_pool", "")
