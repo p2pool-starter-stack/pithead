@@ -309,7 +309,7 @@ resolve_dashboard_host() {
         # On the appliance the browsable name is what avahi publishes — <hostname>.local — not the
         # bare hostname, which no client on the LAN can resolve.
         if is_appliance; then
-            HOST_IP="$(hostname).local"
+            HOST_IP=$(appliance_published_name)
         else
             HOST_IP=$(hostname)
         fi

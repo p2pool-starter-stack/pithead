@@ -61,7 +61,7 @@ appliance_base_name() {
     if [ -n "${HOST_IP:-}" ]; then
         printf '%s' "$HOST_IP"
     elif is_appliance; then
-        printf '%s.local' "$(hostname)"
+        appliance_published_name
     else
         hostname
     fi

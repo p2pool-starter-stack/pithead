@@ -9,6 +9,7 @@ wizard_start_page() {
         -e WIZARD_TLS_CERT="${cert_fp:+/wizard-spool/wizard.crt}" \
         -e WIZARD_TLS_KEY="${cert_fp:+/wizard-spool/wizard.key}" \
         -e WIZARD_HOST_ADDRESSES="$host_addresses" \
+        -e WIZARD_MDNS_NAME="$(appliance_published_name)" \
         -e WIZARD_RESTORE=/wizard-restore \
         -e TMPDIR=/wizard-restore \
         -e WIZARD_HANDOFF="$card_mount" \

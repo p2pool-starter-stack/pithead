@@ -31,7 +31,7 @@ wizard_clear_announcement() {
 
 wizard_setup_banner() {
     local host_addresses=$1 token=$2 cert_fp=$3 mdns_name scheme=http
-    mdns_name="$(hostname).local"
+    mdns_name=$(appliance_published_name)
     [ -z "$cert_fp" ] || scheme=https
     printf '\n  Pithead setup wizard is ready. From a browser on this network, open:\n'
     printf '      %s://%s\n' "$scheme" "$mdns_name"
@@ -50,7 +50,7 @@ wizard_setup_banner() {
 wizard_announce_setup() {
     local host_addresses=$1 token=$2 cert_fp=$3 arg dev issue pending
     local mdns_name scheme=http
-    mdns_name="$(hostname).local"
+    mdns_name=$(appliance_published_name)
     [ -z "$cert_fp" ] || scheme=https
     issue=$(wizard_issue_file)
     mkdir -p "$(dirname "$issue")" || return 1

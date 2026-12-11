@@ -395,14 +395,11 @@ rig_minimize_writes() {
 }
 
 provision_rig_miner() {
+    reconcile_appliance_hostname rig
     if [ ! -f "$PWD/rig.json" ]; then
         warn "This machine is marked as a rig, but its settings are missing — install it again from the stick to choose a role."
         return 1
     fi
-    # `|| true` on purpose (#1817): the minimization is best-effort by construction, and this
-    # function is called BARE from the boot path (pithead-boot -> `pithead local-miner`, errexit
-    # armed) but under `|| true` from the wizard — a failure inside it passed first boot and
-    # killed every boot after, which is the one signature a full gate is needed to see.
     rig_minimize_writes || true
     render_rig_miner_config || return 1
     if rigforge_setup_run; then

@@ -118,6 +118,7 @@ firstboot_wizard() {
         warn "Running the stack from a USB stick is unsupported — it is too slow for the chain and the stick will wear out."
     fi
     load_baked_images "$image"
+    [ -f "$PWD/config.json" ] || [ -f "$PWD/machine-role" ] || reconcile_appliance_hostname wizard
     local cert_fp=""
 
     # shellcheck disable=SC2064
@@ -293,8 +294,8 @@ firstboot_wizard() {
                 local DASHBOARD_HOST stratum_addr dash_user dash_pass miner_connection
                 miner_connection=$(wizard_prepare_miner_connection "$candidate" "$installer" "$spool") || error "Could not prepare miner connection credentials safely."
                 DASHBOARD_HOST=$(resolve_default "$(jq -r '.dashboard.host // empty' "$candidate" 2>/dev/null)" "")
-                reconcile_appliance_hostname
-                stratum_addr="stratum+$(jq -r 'if .p2pool.stratum_tls == true then "ssl" else "tcp" end' "$candidate")://$(hostname).local:$(jq -r '.p2pool.stratum_port // 3333' "$candidate" 2>/dev/null || echo 3333)"
+                reconcile_appliance_hostname coordinator
+                stratum_addr="stratum+$(jq -r 'if .p2pool.stratum_tls == true then "ssl" else "tcp" end' "$candidate")://$(appliance_published_name):$(jq -r '.p2pool.stratum_port // 3333' "$candidate" 2>/dev/null || echo 3333)"
                 dash_user=$(jq -r '.dashboard.auth.username // "admin"' "$candidate")
                 dash_pass=$(jq -r '.dashboard.auth.password // ""' "$candidate")
                 _console "" "Point your miners at this machine:" "    $stratum_addr"
@@ -303,7 +304,7 @@ firstboot_wizard() {
                 # hang forever), because the page goes DARK during provisioning and the
                 # credentials must not vanish with it.
                 jq -n --arg u "$dash_user" --arg p "$dash_pass" \
-                    --arg d "https://$(hostname).local" --arg s "$stratum_addr" \
+                    --arg d "https://$(appliance_published_name)" --arg s "$stratum_addr" \
                     --argjson miner "$miner_connection" \
                     '{username:$u,password:$p,dashboard:$d,stratum:$s} + $miner' | write_handoff_card "$card_spool"
                 local hwait=0

@@ -49,7 +49,7 @@ chmod +x "$RDSB/bin/timeout"
 PITHEAD_RIG_PROBE="coordinator.lan:3333" PATH="$RDSB/bin:$PATH" \
     run_sourced "$SANDBOX" publish_rig_defaults "$RDSB/spool" >/dev/null 2>&1
 assert_eq "a Pithead answering -> pool published" "$(jq -r '.pool' "$RDSB/spool/rig-defaults.json")" "coordinator.lan:3333"
-assert_eq "the worker default is this machine's own name" "$(jq -r '.worker' "$RDSB/spool/rig-defaults.json")" "$(hostname)"
+assert_eq "the worker default is this machine's own generated name, never the shared image hostname" "$(jq -r '.worker' "$RDSB/spool/rig-defaults.json")" "$(run_sourced "$SANDBOX" rig_default_worker)"
 printf '#!/bin/bash\nexit 1\n' >"$RDSB/bin/timeout"
 PITHEAD_RIG_PROBE="coordinator.lan:3333" PATH="$RDSB/bin:$PATH" \
     run_sourced "$SANDBOX" publish_rig_defaults "$RDSB/spool" >/dev/null 2>&1
@@ -89,7 +89,7 @@ assert_eq "the password rides along" "$(jq -r '.stratum_password' "$RCSB/rig.jso
 
 printf '{"pool":"10.0.0.5:3333"}' >"$RCSB/spool/rig-request.json"
 PATH="$RCSB/bin:$PATH" run_sourced "$RCSB" firstboot_consume_rig "$RCSB/spool" >/dev/null 2>&1
-assert_eq "no worker named -> this machine's own name" "$(jq -r '.worker' "$RCSB/rig.json")" "$(hostname)"
+assert_eq "no worker named -> this machine's own generated name" "$(jq -r '.worker' "$RCSB/rig.json")" "$(run_sourced "$SANDBOX" rig_default_worker)"
 assert_eq "no password -> the key is omitted, not written empty" "$(jq -r 'has("stratum_password")' "$RCSB/rig.json")" "false"
 rm -rf "$RCSB"
 unset RCSB
@@ -123,8 +123,8 @@ echo "rigforge:$1 appliance=${RIGFORGE_APPLIANCE:-unset} cwd=$PWD" >>"${RF_LOG:?
 exit "${RF_RC:-0}"
 EOF
 chmod +x "$RIGL/rigforge/rigforge.sh"
-printf '#!/usr/bin/env bash\necho "systemctl:$*" >>"${RF_LOG:?}"\n' >"$RIGL/bin/systemctl"
-chmod +x "$RIGL/bin/systemctl"
+printf '#!/usr/bin/env bash\ncase "$*" in try-restart*) exit 0 ;; esac\necho "systemctl:$*" >>"${RF_LOG:?}"\n' >"$RIGL/bin/systemctl"
+for c in sudo findmnt hostnamectl; do printf '#!/usr/bin/env bash\n%s\n' "$(case $c in sudo) echo 'exec "$@"' ;; findmnt) echo 'echo overlay' ;; *) echo 'exit 0' ;; esac)" >"$RIGL/bin/$c"; done; chmod +x "$RIGL"/bin/*
 # The prebuilt XMRig the image bakes and pithead-sync seeds: present means no compile, which is
 # the whole no-clearnet-on-first-boot promise. Its absence is what narrates a build.
 mkdir -p "$RIGL/rigforge/data/worker/xmrig/build"
