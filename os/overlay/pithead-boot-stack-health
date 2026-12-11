@@ -212,6 +212,7 @@ lan_ipv4_present() {
 }
 wait_lan_ipv4() {
     local limit="${PITHEAD_BOOT_IPV4_WAIT:-60}" waited=0
+    case "$limit" in '' | *[!0-9]*) limit=60 ;; esac
     while ! lan_ipv4_present; do
         if [ "$waited" -ge "$limit" ]; then
             echo "pithead-boot: no IPv4 address after ${limit}s — rendering without it; the address watch adds it to the Caddyfile and certificate when it arrives"
@@ -224,6 +225,6 @@ wait_lan_ipv4() {
 }
 record_boot_addresses() {
     local state="${PITHEAD_ADDRESS_WATCH_STATE:-/run/pithead-address-watch}"
-    [ -n "$1" ] && [ ! -f "$state" ] && printf '%s' "$1" >"$state"
+    [ -f "$state" ] || printf '%s' "$1" >"$state"
     return 0
 }

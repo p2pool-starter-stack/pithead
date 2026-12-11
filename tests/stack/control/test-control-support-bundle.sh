@@ -56,7 +56,7 @@ if "--disk-usage" in args:
     print("Archived and active journals take up 120.0M in the file system.")
     sys.exit(0)
 if "--list-boots" in args:
-    print("-1 aaaa Mon 2026-11-10 00:00:00 UTC—Tue 2026-11-11 00:00:00 UTC")
+    print("IDX BOOT ID FIRST ENTRY LAST ENTRY\n-1 aaaa Mon 2026-11-10 00:00:00 UTC—Tue 2026-11-11 00:00:00 UTC")
     sys.exit(0)
 if "-o" in args:
     first = entries[0]

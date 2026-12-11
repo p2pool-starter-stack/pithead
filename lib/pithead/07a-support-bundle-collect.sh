@@ -217,7 +217,7 @@ bundle_support_collect() {
             bundle_support_capture "$tmp" journal/all.log "$file_cap" 1 "$short" "$eff_since" "$until" \
                 journalctl "${jargs[@]}" || true
             bundle_support_capture "$tmp" journal/kernel.log "$file_cap" 1 "$short" "$eff_since" "$until" \
-                sh -c 'boots=$(journalctl --list-boots --no-pager 2>/dev/null | awk "{print \$1}"); for b in ${boots:-0}; do journalctl -k -b "$b" "$@" || exit 1; done' sh "${jargs[@]}" || true
+                sh -c 'boots=$(journalctl --list-boots --no-pager 2>/dev/null | awk "\$1 ~ /^-?[0-9]+\$/ {print \$1}"); rc=0; for b in ${boots:-0}; do journalctl -k -b "$b" "$@" || rc=1; done; exit $rc' sh "${jargs[@]}" || true
             bundle_support_capture "$tmp" journal/boots.txt "$file_cap" 1 0 "$eff_since" "$until" \
                 journalctl --list-boots --no-pager || true
         fi

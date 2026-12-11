@@ -29,6 +29,7 @@ for boot, (day, count) in enumerate((("24", 60000), ("25", 40000), ("26", 60000)
             out.append('%s host podman[2]: @ - - [26/Nov/2026:12:00:00 +0000] "GET /v4.0.0/libpod/containers/abc/json HTTP/1.1" 200 1234\n' % stamp)
     out.append("2026-11-%sT23:59:58+0000 host podman[2]: container health_status def (name=tor, health_status=unhealthy, health_failing_streak=3)\n" % day)
     out.append("2026-11-%sT23:59:59+0000 host svc[1]: boot%d last message\n" % (day, boot))
+    out.append('2026-11-%sT23:59:59+0000 host dashboard[1]: "GET /login?x=/_ping HTTP/1.1" 401\n' % day)
 with open(sys.argv[1], "w") as fh:
     fh.writelines(out)
 PYFIX
@@ -43,6 +44,7 @@ done
 assert_eq "the output fits the cap" "$([ "$(wc -c <"$SW/out.log")" -le 16777216 ] && echo yes || echo no)" "yes"
 assert_not_contains "healthy checks are not left in the file" "$sw_out" "health_status=healthy"
 assert_not_contains "podman API polls are not left in the file" "$sw_out" "GET /v4.0.0/libpod"
+assert_contains "a request that only looks like a podman poll is kept" "$sw_out" "GET /login?x=/_ping"
 assert_contains "a failing health check survives" "$sw_out" "health_status=unhealthy"
 assert_contains "a marker says which time range was dropped" "$sw_out" "omitted here (2026-11-"
 assert_eq "the meta says the file was truncated" "$(jq -r .truncated "$SW/meta.json")" "true"
@@ -51,6 +53,19 @@ assert_eq "the meta lists a dropped range per boot with dropped lines" \
 assert_eq "the meta lists the kept range" "$(jq -r '.kept_range.since < .kept_range.until' "$SW/meta.json")" "true"
 assert_eq "the meta counts the collapsed health checks" "$(jq -r '.collapsed["podman health checks"] > 0' "$SW/meta.json")" "true"
 
+python3 -I - "$SW/recent.log" <<'PYRECENT'
+import sys
+
+out = ["-- Boot %032d --\n" % 0]
+out += ["2026-11-24T10:%02d:%02d+0000 host svc[1]: old %04d %s\n" % (i // 60, i % 60, i, "x" * 60) for i in range(300)]
+out.append("-- Boot %032d --\n" % 1)
+out += ["2026-11-26T23:%02d:%02d+0000 host svc[1]: recent-%04d %s\n" % (i // 60, i % 60, i, "y" * 60) for i in range(120)]
+open(sys.argv[1], "w").writelines(out)
+PYRECENT
+python3 -I "$SW/cap.py" "$SW/recent.out" 20000 "$SW/recent.json" 1 0 a b <"$SW/recent.log"
+assert_contains "the most recent hour is kept in full even when it alone exceeds its share" "$(cat "$SW/recent.out")" "recent-0000"
+assert_contains "…through its last line" "$(cat "$SW/recent.out")" "recent-0119"
+assert_contains "the earlier boot still keeps its first line" "$(cat "$SW/recent.out")" "old 0000"
 printf -- '-- No entries --\n' | python3 -I "$SW/cap.py" "$SW/none.log" 16777216 "$SW/none.json" 0 0 a b
 assert_eq "a unit that is not installed and has no journal is missing, not ok" "$(jq -r .state "$SW/none.json")" "missing"
 printf -- '-- No entries --\n' | python3 -I "$SW/cap.py" "$SW/none.log" 16777216 "$SW/none.json" 1 0 a b

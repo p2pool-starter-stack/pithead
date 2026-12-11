@@ -1,17 +1,19 @@
 bundle_support_cap_py() {
     cat <<'PY'
-import collections, json, re, sys, tempfile
+import collections, datetime, json, os, re, sys, tempfile
 
 HEAD_SHARE = 4
 MARKER_ROOM = 512
 STAMP = re.compile(rb"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)")
 NO_ENTRIES = b"-- No entries --"
 BOOT_STARTS = (b"-- Boot ", b"-- Reboot --")
+PODMAN = rb" podman\[\d+\]: "
 ROUTINE = (
-    ("podman health checks", re.compile(rb"container health_status .*health_status=healthy")),
-    ("podman API requests", re.compile(rb'"(?:GET|HEAD) /[^"]*(?:/_ping|/containers/[^"/ ]+/json)')),
-    ("podman exec events", re.compile(rb" container exec(?:_died)? (?!.*exitCode=[1-9])")),
+    ("podman health checks", re.compile(PODMAN + rb".* container health_status .*health_status=healthy")),
+    ("podman API requests", re.compile(PODMAN + rb'.*"(?:GET|HEAD) /[^"]*(?:/_ping|/containers/[^"/ ]+/json)')),
+    ("podman exec events", re.compile(PODMAN + rb".* container exec(?:_died)? .*name=dashboard[,)](?!.*exitCode=[1-9])")),
 )
+RECENT = datetime.timedelta(hours=1)
 
 
 def stamp_of(line):
@@ -28,13 +30,14 @@ def allocate(sizes, cap):
     return budgets
 
 
-def spool_lines(lines):
-    spool = tempfile.TemporaryFile()
+def spool_lines(lines, spool_dir):
+    spool = tempfile.TemporaryFile(dir=spool_dir)
     segs = [[0, 0]]
     total_lines = total_bytes = 0
     counts = collections.Counter()
     pending = collections.Counter()
     hour = None
+    latest = None
 
     def put(line):
         spool.write(line)
@@ -56,9 +59,14 @@ def spool_lines(lines):
             continue
         total_lines += 1
         total_bytes += len(line)
+        if not line.endswith(b"\n"):
+            line += b"\n"
         if line.startswith(BOOT_STARTS) and segs[-1][0]:
+            flush()
             segs.append([0, 0])
         stamp = stamp_of(line)
+        if stamp:
+            latest = stamp
         if stamp and stamp[:13] != hour:
             flush()
             hour = stamp[:13]
@@ -69,7 +77,7 @@ def spool_lines(lines):
         else:
             put(line)
     flush()
-    return spool, segs, total_lines, total_bytes, counts
+    return spool, segs, total_lines, total_bytes, counts, latest
 
 
 def read_segment(spool, nlines):
@@ -77,13 +85,16 @@ def read_segment(spool, nlines):
         yield spool.readline()
 
 
-def cap_lines(lines, cap):
-    spool, segs, total_lines, total_bytes, counts = spool_lines(lines)
+def cap_lines(lines, cap, spool_dir=None, keep_recent=True):
+    spool, segs, total_lines, total_bytes, counts, latest = spool_lines(lines, spool_dir)
     spool.seek(0)
     sizes = [s[1] for s in segs]
     budgets = sizes if sum(sizes) <= cap else allocate(sizes, max(cap - MARKER_ROOM * len(sizes), 0))
     out, dropped, dropped_lines, dropped_bytes = [], [], 0, 0
-    for (nlines, size), budget in zip(segs, budgets):
+    cutoff = None
+    if latest and keep_recent:
+        cutoff = (datetime.datetime.strptime(latest, "%Y-%m-%dT%H:%M:%S") - RECENT).strftime("%Y-%m-%dT%H:%M:%S")
+    for n, ((nlines, size), budget) in enumerate(zip(segs, budgets)):
         if size <= budget:
             out.extend(read_segment(spool, nlines))
             continue
@@ -100,6 +111,9 @@ def cap_lines(lines, cap):
             tail.append(line)
             tail_bytes += len(line)
             while tail_bytes > budget - head_bytes and tail:
+                oldest = stamp_of(tail[0])
+                if n == len(segs) - 1 and cutoff and oldest and oldest >= cutoff and tail_bytes <= 2 * budget:
+                    break
                 gone = tail.popleft()
                 tail_bytes -= len(gone)
                 lost_lines += 1
@@ -141,7 +155,7 @@ def state_for(lines, installed, short):
 
 
 def stream_cap(dest, cap, meta, installed, short, since, until):
-    r = cap_lines(sys.stdin.buffer, cap)
+    r = cap_lines(sys.stdin.buffer, cap, os.path.dirname(os.path.abspath(dest)))
     with open(dest, "wb") as fh:
         fh.writelines(r["out"])
     with open(meta, "w") as fh:
@@ -224,9 +238,11 @@ while total_size() > total_cap:
     if target == FLOOR:
         stuck.add(rel)
     with open(full, "rb") as fh:
-        r = cap.cap_lines(fh, target)
+        r = cap.cap_lines(fh, target, os.path.dirname(full), False)
     with open(full, "wb") as fh:
         fh.writelines(r["out"])
+    if os.path.getsize(full) >= size:
+        stuck.add(rel)
     meta["truncated"] = True
     meta["dropped_lines"] += r["dropped_lines"]
     meta["dropped_bytes"] += r["dropped_bytes"]

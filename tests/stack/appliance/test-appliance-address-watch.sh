@@ -201,6 +201,14 @@ assert_not_contains "…and does not give up once it arrives" "$(cat "$AW/wait.o
 assert_contains "a boot with no lease at all stops waiting at the limit and says it renders without IPv4" "$(cat "$AW/wait-none.out")" "no IPv4 address after 6s — rendering without it"
 assert_eq "a link-local IPv4 address is not a lease" "$(cat "$AW/linklocal")" "no"
 assert_eq "the boot records the address set it rendered for the watch" "$(cat "$AW/state")" "fd1c::a "
+rm -f "$AW/state"
+(
+    export PATH="$AW/bin:$PATH" AW_ADDRS="$AW/none"
+    : >"$AW/none"
+    PITHEAD_ADDRESS_WATCH_STATE="$AW/state" record_boot_addresses "$(boot_addresses)"
+)
+assert_eq "a boot with no address at all still records an empty set so the watch can run" "$([ -f "$AW/state" ] && echo yes)" "yes"
+printf 'fd1c::a ' >"$AW/state"
 _render mints
 before=$(_count render "$AW/log")
 _x=$(_count restart "$AW/restarts")
@@ -213,6 +221,35 @@ assert_eq "an IPv4 address gained while pithead-boot is activating renders" "$(_
 assert_eq "…the Caddyfile now carries the IPv4 address" "$(cat "$AW/dir/Caddyfile")" "$(printf '192.168.1.9 fd1c::a')"
 assert_eq "…and Caddy is restarted onto it" "$(_count restart "$AW/restarts")" "$((_x + 1))"
 assert_contains "…and the log says so" "$out" "addresses changed"
+AWR="$SANDBOX/address-watch-real"
+rm -rf "$AWR"
+mkdir -p "$AWR/tls"
+printf 'DASHBOARD_SECURE=true\nHOST_IP=pithead.local\nNETWORK_PREFIX=172.28.0\nHOST_PORT=\nDASHBOARD_HOST=\nDASHBOARD_ONION=\nCADDY_LOG_DIR=/var/log/caddy\n' >"$AWR/env"
+awr_render() { # <hostname -I output>
+    (
+        cd "$AWR" || exit 1
+        set -a
+        # shellcheck disable=SC1091
+        . "$AWR/env"
+        set +a
+        # shellcheck disable=SC1090
+        source "$STACK" 2>/dev/null
+        set +e
+        is_appliance() { return 0; }
+        appliance_tls_dir() { printf '%s' "$AWR/tls"; }
+        appliance_mint_cert() { :; }
+        stub_host_addrs "$1" pithead
+        generate_caddyfile >/dev/null 2>&1
+    )
+}
+awr_render "fd00:4599::7"
+awr_v6=$(cat "$AWR/Caddyfile" 2>/dev/null)
+awr_render "192.168.1.9 fd00:4599::7"
+awr_v4=$(cat "$AWR/Caddyfile" 2>/dev/null)
+assert_not_contains "a render that saw only IPv6 has no IPv4 site or bind" "$awr_v6" "192.168.1.9"
+assert_contains "the render after IPv4 arrives lists it as a site" "$awr_v4" "192.168.1.9"
+assert_contains "…and binds it" "$(grep -E '^[[:space:]]*bind ' <<<"$awr_v4")" "192.168.1.9"
+unset AWR awr_render awr_v6 awr_v4
 assert_not_contains "the watch unit is not ordered behind the boot unit" "$(cat "$HERE/../../os/overlay/pithead-address-watch.service")" "After=pithead-boot.service"
 unset BOOT_HELPERS
 
