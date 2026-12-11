@@ -1,3 +1,4 @@
+import asyncio
 from unittest.mock import MagicMock
 
 import pytest
@@ -89,3 +90,24 @@ async def test_recovery_is_sent_with_its_own_event():
     svc.latest_data["timestamp"] = now[0]
     await watch.check()
     assert sink.send.call_args.args[1] == dlw.EVT_RESUMED
+
+
+async def test_run_survives_a_failing_check(monkeypatch):
+    sink = MagicMock(enabled=True)
+    watch = dlw.DataLoopWatch(_service(5000.0, sink))
+    calls = []
+
+    async def check():
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("boom")
+        raise asyncio.CancelledError
+
+    async def nap(_):
+        return None
+
+    monkeypatch.setattr(watch, "check", check)
+    monkeypatch.setattr(dlw.asyncio, "sleep", nap)
+    with pytest.raises(asyncio.CancelledError):
+        await watch.run()
+    assert len(calls) == 2
