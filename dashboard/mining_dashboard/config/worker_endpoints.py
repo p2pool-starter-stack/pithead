@@ -45,17 +45,6 @@ def _valid_watts(v):
 
 
 def load_worker_endpoints(path, read_tokens_path=None, tokens_env="") -> list[dict]:
-    out = _load_listed_endpoints(path, read_tokens_path, tokens_env)
-    if read_tokens_path:
-        local = load_local_miner(
-            os.path.join(os.path.dirname(read_tokens_path), "local-miner.json")
-        )
-        if local and all(e["name"] != local["name"] for e in out):
-            out.append(local)
-    return out
-
-
-def _load_listed_endpoints(path, read_tokens_path, tokens_env) -> list[dict]:
     """The validated workers.list[] entries (#506); invalid entries dropped, first name wins.
 
     The deprecated dashboard.workers[] fallback (#172) was removed in 2.0.0 (#1832): pithead
@@ -186,6 +175,17 @@ def _load_listed_endpoints(path, read_tokens_path, tokens_env) -> list[dict]:
     return out
 
 
+def load_endpoints(path, read_tokens_path=None, tokens_env="") -> list[dict]:
+    out = load_worker_endpoints(path, read_tokens_path, tokens_env)
+    if read_tokens_path:
+        local = load_local_miner(
+            os.path.join(os.path.dirname(read_tokens_path), "local-miner.json")
+        )
+        if local and all(e["name"] != local["name"] for e in out):
+            out.append(local)
+    return out
+
+
 def visible_endpoints(entries, source_ip, bridge_net):
     host, _, port = str(source_ip).strip().partition(":")
     try:
@@ -197,7 +197,7 @@ def visible_endpoints(entries, source_ip, bridge_net):
     return [e for e in entries if not e.get("local_miner")]
 
 
-def load_local_miner(path):
+def load_local_miner(path) -> dict | None:
     try:
         with open(path) as f:
             row = json.load(f)
