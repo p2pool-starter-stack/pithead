@@ -345,7 +345,9 @@ Its diagnostic, readiness and image selftests use fake Docker I/O.
 The provision phase streams `tests/os/appliance-local-miner-leg.sh` to the guest to prove
 both local-miner toggles converge without rebooting.
 The appliance-only `os/overlay/pithead-miner-recovery` timer recovers a disconnected active
-local miner, restarting at once when the proxy container was recreated since its last reading;
+local miner, restarting at once when the proxy container was recreated since its last reading. An unreadable
+workers reading leaves its state untouched, and the backup restart defers local-miner provisioning so the timer
+alone restarts the miner;
 `tests/os/selftest-miner-recovery.sh` covers its decision window, recreation fast restart and refusals.
 On a rig the same timer reads the rig's own XMRig `/2/summary` and restarts `xmrig.service` after 120 seconds
 without a pool connection or with zero hashrate and no share progress, at most once per 300 seconds;
