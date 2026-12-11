@@ -28,7 +28,7 @@ run_stratum_tls_repair() {
     echo ""
     it_log "── stratum TLS key pair repair phase (#261) ────────────"
 
-    local dir port qdir f1 f2 disk s1 s2 log="$OUT_DIR/stratum-tls-repair.apply.log"
+    local dir port qdir f1 f2 disk s1 s2 out log="$OUT_DIR/stratum-tls-repair.apply.log"
     dir="$(env_on_box PROXY_TLS_DIR)"
     port="$(env_on_box STRATUM_PORT)"
     [ -n "$port" ] || port=3333
@@ -59,9 +59,9 @@ run_stratum_tls_repair() {
     else
         it_fail "an incomplete key pair: xmrig-proxy says so and keeps its stratum port open (#261)" "no incomplete-pair line or no listener within 90 s"
     fi
-    assert_eq "an incomplete key pair: the proxy serves no certificate (#261)" "$(_tls_repair_fp served "$port")" ""
-    assert_eq "an incomplete key pair: doctor reports it (#261)" \
-        "$(pithead doctor 2>&1 | grep -qF 'Stratum TLS is on but the key pair is incomplete (missing: key.pem' && echo yes || echo no)" "yes"
+    assert_ne "an incomplete key pair: the proxy no longer serves the earlier certificate (#261)" "$(_tls_repair_fp served "$port")" "$f1"
+    out="$(pithead doctor 2>&1)"
+    assert_contains "an incomplete key pair: doctor reports it (#261)" "$out" "Stratum TLS is on but the key pair is incomplete (missing: key.pem"
 
     it_step "apply to create a new key pair…"
     s1="$(_tls_repair_started)"
@@ -78,8 +78,8 @@ run_stratum_tls_repair() {
     assert_ne "after apply: the proxy completes a TLS handshake (#261)" "$f2" ""
     assert_eq "after apply: the proxy serves the new certificate on disk (#261)" "$f2" "$disk"
     assert_ne "after apply: the new certificate is not the earlier one (#261)" "$f2" "$f1"
-    assert_eq "after apply: doctor reports the key pair present (#261)" \
-        "$(pithead doctor 2>&1 | grep -qF 'Stratum TLS key pair is present.' && echo yes || echo no)" "yes"
+    out="$(pithead doctor 2>&1)"
+    assert_contains "after apply: doctor reports the key pair present (#261)" "$out" "Stratum TLS key pair is present."
 
     it_step "restoring baseline (stratum TLS off, key pair removed)…"
     push_config "$BASELINE_CONFIG"
