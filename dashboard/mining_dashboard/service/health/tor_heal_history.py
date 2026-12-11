@@ -34,7 +34,6 @@ class TorHistoryMixin:
     _jitter = staticmethod(random.uniform)
 
     def _request_history(self, observe=False):
-        """Ask the host for the saturated-history reading; one request in flight, never raises."""
         if self._pending_history is not None:
             return
         try:
