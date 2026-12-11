@@ -304,7 +304,7 @@ drive_leftovers 'not json at all' 0 1
 assert_eq "an unreadable config leaves the new-location backup alone" "$(leftover_count)" "1"
 assert_eq "  and the silence is not reported as clean" "$(printf '%s\n' "$OUT" | grep -c 'untouched')" "1"
 
-drive_scenario_rotation() { # <config> <rig-name> [skip-mining]
+drive_scenario_rotation() {
     (
         INTEGRATION_RUN_SUITE=1
         source "$HERE/../lib/run-matrix.sh"
