@@ -431,7 +431,8 @@ run by `make test-tools`.
 Bundle staging into the guest is bounded and reports through `staging-failure-evidence.sh`; the
 floor-fallback leg stages separately from `os-update` (`selftest-floor-staging.sh`, #3049).
 The uplink network file in `os/rootfs/Dockerfile` takes DHCP over IPv4 only and sets `IPv6AcceptRA=no`;
-`tests/os/selftest-uplink-network.sh` pins both (#4711).
+`tests/os/selftest-uplink-network.sh` pins both (#4711). The appliance ships no interactive network
+config, so the wired file stays DHCP on any `en*` or `eth*` link, without router-advertised or DHCPv6 addresses, DNS or NTP.
 Use `scripts/sanitize-test-log.sh` for bounded build and serial-log excerpts, as
 described in the [AI workflow](ai-workflow.md).
 
