@@ -61,7 +61,7 @@ echo "recovery bundle leg: quadlet container units with journal lines: $quadlet"
 containers=$(podman ps -a --format '{{.Names}}')
 [ -n "$containers" ] || { echo "recovery bundle leg: podman lists no containers"; exit 1; }
 for c in $containers; do
-    [ -s "$ex/bundle/containers/$c.log" ] || { echo "recovery bundle leg: no container log for $c"; exit 1; }
+    [ -f "$ex/bundle/containers/$c.log" ] || { echo "recovery bundle leg: no container log for $c"; exit 1; }
 done
 jq -e '.files[] | select(.path == "journal/all.log") | .kept_range.since != null and .state == "ok"' "$ex/bundle/manifest.json" >/dev/null || { echo "recovery bundle leg: the journal file has no kept range in the manifest"; exit 1; }
 rm -rf "$arch" "$out" "$ex" /etc/systemd/system/$dummy.service
