@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 from functools import partial
@@ -36,6 +37,7 @@ from mining_dashboard.service.health.update_checker import GitHubReleaseClient, 
 from mining_dashboard.service.network.clearnet_sync import ClearnetSyncSupervisor
 from mining_dashboard.service.notify.alert_service import AlertService
 from mining_dashboard.service.notify.healthchecks import HealthchecksClient
+from mining_dashboard.service.share_filter import add_checked
 from mining_dashboard.service.worker_probe import WorkerProber
 from mining_dashboard.service.xvb.price_feed import CoinGeckoClient, PriceFeed
 
@@ -287,6 +289,9 @@ class DataSetupMixin:
         await self._record_audit_event(
             "health", "monerod-redial", "restart", status, f"monerod {reason}"
         )
+
+    async def _record_shares(self, count, ts, pool):
+        await asyncio.to_thread(add_checked, self.state_manager, count, ts, pool)
 
     def _observe_monero(self, monero_sync):
         monero_sync["health"] = self.monero_chain.observe(monero_sync, local=monero_is_local())
