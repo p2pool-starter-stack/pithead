@@ -237,10 +237,9 @@ own resolver — same exposure as any of the closed clearnet DNS lookups above, 
 toggle. Use an IP literal instead if that lookup itself is a concern.
 
 The dashboard's egress panel classifies the alert-sink carve-out by what it can prove from the
-config alone: with `notifications.tor: false`, the sinks show as **local** — not a counted leak —
+config alone: the sinks show as **local** — not a counted leak —
 only when every configured endpoint is a private or loopback IP literal, since such a POST never
-leaves your network. A hostname can't be proven private without a DNS lookup, so a hostname
-endpoint with Tor off counts as **clearnet**, a real leak.
+leaves your network. Any other endpoint, hostnames included, is shown as **Tor**.
 
 The topology diagram moves a remote monerod or Tari node outside the host zone and shows both
 gRPC/RPC hops to it without expanding the internal mesh. A private, loopback or link-local IP

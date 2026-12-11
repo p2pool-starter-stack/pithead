@@ -123,6 +123,11 @@ def test_alert_sinks_lan_carveout_is_local_not_a_leak(_posture):
     assert p["summary"]["all_tor"] is True
 
 
+def test_sinks_all_private_rejects_parser_differential_urls():
+    assert _sinks_all_private(["http://8.8.8.8\\@192.168.1.5/hook"]) is False
+    assert _sinks_all_private(["http://[fe80::1]/hook"]) is False
+
+
 def test_sinks_all_private_requires_ip_literal_proof():
     # Private/loopback IP literals prove the LAN carve-out; hostnames can't (no DNS in a pure
     # derivation), so they classify as public — as does an empty or malformed sink set.
@@ -139,7 +144,9 @@ def test_sinks_all_private_requires_ip_literal_proof():
     # IPv4-mapped IPv6 targets a public v4 address — must NOT classify private (needs the
     # CPython >= 3.11.10 mapped-address rules; pinned here so a runtime downgrade can't unlock it).
     assert _sinks_all_private(["http://[::ffff:8.8.8.8]/hook"]) is False
-    assert _sinks_all_private(["http://100.64.0.1/hook"]) is False  # CGNAT/Tailscale — documented
+    assert (
+        _sinks_all_private(["http://100.64.0.1/hook"]) is True
+    )  # CGNAT is a private literal (#4709)
     assert _sinks_all_private([]) is False
     assert _sinks_all_private(["", "  "]) is False
     assert _sinks_all_private(["not a url"]) is False

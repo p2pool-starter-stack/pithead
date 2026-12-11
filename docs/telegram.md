@@ -344,7 +344,7 @@ not a switch. A URL whose host is a **private IP literal** (RFC 1918 `10/8`, `17
 `192.168/16`, carrier-grade NAT `100.64/10`, or unique-local `fc00::/7`) is POSTed directly,
 because Tor exits cannot reach private addresses. **Every other URL, hostnames included, rides
 the bundled Tor SOCKS proxy**, so the endpoint sees a Tor exit, not your host IP — same rule as
-Telegram. Loopback and link-local literals are not private literals here and go through Tor.
+Telegram. Loopback literals (`127.0.0.0/8`, `::1`) also post directly, since they never leave the host; link-local literals go through Tor.
 
 **Migrating a hostname webhook.** A LAN webhook or ntfy server given by name (`http://nas.lan/hook`)
 now goes through Tor, which cannot resolve or reach LAN names, so its alerts stop arriving. Edit

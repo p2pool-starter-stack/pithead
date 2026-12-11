@@ -94,6 +94,8 @@ class TestTorRouting:
             "http://192.168.1.5/hook",
             "http://100.64.0.7/hook",
             "http://[fd12:3456::1]/hook",
+            "http://127.0.0.1:18199/hook",
+            "http://[::1]/hook",
         ):
             sink = WebhookSink(url)
             with patch.object(ns_mod.requests, "post", return_value=_ok_resp()) as post:
@@ -114,6 +116,12 @@ class TestTorRouting:
             with patch.object(ns_mod.requests, "post", return_value=_ok_resp()) as post:
                 WebhookSink(url).send("x")
             assert post.call_args.kwargs["proxies"] == _notify_proxies(ns_mod.TOR_SOCKS_PROXY), url
+
+    def test_backslash_userinfo_is_refused_not_posted_direct(self):
+        sink = WebhookSink("http://8.8.8.8\\@192.168.1.5/hook")
+        with patch.object(ns_mod.requests, "post") as post:
+            assert sink.send("x") is False
+        post.assert_not_called()
 
     def test_empty_proxy_without_the_opt_out_refuses_a_public_host(self):
         sink = WebhookSink("https://hook.test/x", tor_proxy="")
