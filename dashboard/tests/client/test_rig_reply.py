@@ -133,7 +133,11 @@ def test_unread_values_are_bounded_and_a_long_reason_is_clipped():
 def test_reported_rates_above_the_plausible_limit_or_below_zero_are_dropped():
     reply = _reply('{"hashrate": {"total": [1e9, -5, 1234.5]}}')
     [row] = _merge_direct_stats([_row("rig")], [reply], "3333")
-    assert (row["telemetry_h10"], row["telemetry_h60"], row["telemetry_h15"]) == (None, None, 1234.5)
+    assert (row["telemetry_h10"], row["telemetry_h60"], row["telemetry_h15"]) == (
+        None,
+        None,
+        1234.5,
+    )
 
 
 def test_windows_the_miner_has_not_filled_yet_keep_their_place():
