@@ -255,6 +255,3 @@ no allow-interfaces line'
 assert_eq "an auto-named appliance still refreshes Avahi" "$(md_run reconcile)" \
     'calls=overlay overlay hostnamectl hostname pithead networkctl reconfigure enp1s0 systemctl try-restart avahi-daemon.service '
 unset MD
-
-# shellcheck source=tests/stack/appliance/test-appliance-mdns-name.sh
-source "$(dirname "${BASH_SOURCE[0]}")/test-appliance-mdns-name.sh"

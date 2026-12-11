@@ -298,8 +298,8 @@ if in_block 5; then
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-runner-drain.sh" && domain_ran test-control-runner-drain.sh "$_d0" "$?" || domain_ran test-control-runner-drain.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-identity.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-identity.sh" && domain_ran test-appliance-identity.sh "$_d0" "$?" || domain_ran test-appliance-identity.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/appliance/test-appliance-hostname.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-hostname.sh" && domain_ran test-appliance-hostname.sh "$_d0" "$?" || domain_ran test-appliance-hostname.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/appliance/test-appliance-hostname.sh disable=SC2015,SC1090
+    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-hostname.sh" && source "$HERE/appliance/test-appliance-mdns-name.sh" && domain_ran test-appliance-hostname.sh "$_d0" "$?" || domain_ran test-appliance-hostname.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-defaults.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-defaults.sh" && domain_ran test-appliance-defaults.sh "$_d0" "$?" || domain_ran test-appliance-defaults.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-install.sh disable=SC2015

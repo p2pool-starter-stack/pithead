@@ -45,6 +45,7 @@ cl_run() {
         }
         # shellcheck disable=SC2034
         PITHEAD_DRY_RUN=0 DASHBOARD_HOST=auto
+        # shellcheck disable=SC2034
         PITHEAD_MACHINE_ROLE_FILE="$PWD/machine-role"
         case "$op" in
         claim)
@@ -58,8 +59,8 @@ cl_run() {
             hostname
             ;;
         fleet)
-            local i name
-            for i in $(seq 1 "$1"); do
+            local name
+            for _ in $(seq 1 "$1"); do
                 name=$(appliance_claim_mdns_label pithead-wizard)
                 : >"taken-$name"
                 printf '%s\n' "$name"
@@ -109,7 +110,7 @@ assert_eq "an established name is kept at boot, whatever answers for it on the L
 printf 'rack-2 rack-2\n' >"$CL/machine-name"
 assert_eq "renaming the machine drops the remembered claim of the old name" "$(cl_run settled rack coordinator)" 'rack'
 cl_reset
-assert_eq "a machine running from the shared install stick claims a name but remembers none" "$(CL_STICK=1 cl_run settled pithead coordinator; ls "$CL" | grep -c '^machine-name$')" 'pithead0'
+assert_eq "a machine running from the shared install stick claims a name but remembers none" "$(CL_STICK=1 cl_run settled pithead coordinator; [ -e "$CL/machine-name" ] && echo remembered || echo forgotten)" 'pitheadforgotten'
 assert_eq "a first claim is remembered for the next boot" "$(cl_reset; : >"$CL/taken-pithead"; cl_run reconcile coordinator >/dev/null; cat "$CL/machine-name")" 'pithead pithead-1'
 cl_reset
 printf '{"worker":"Rig One!","pool":"x:3333"}\n' >"$CL/rig.json"
@@ -162,6 +163,7 @@ python3 "$PR/responder.py" "$PR/port" &
 PR_PID=$!
 for _ in $(seq 50); do [ -s "$PR/port" ] && break; sleep 0.1; done
 probe() { (
+    # shellcheck source=/dev/null
     source "$STACK"
     hostname() { printf '%s' "$PROBE_OWN"; }
     PITHEAD_MDNS_ADDR=127.0.0.1 PITHEAD_MDNS_PORT=$(cat "$PR/port") appliance_mdns_taken "$1" && echo taken || echo free
