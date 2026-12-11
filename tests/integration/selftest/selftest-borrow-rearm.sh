@@ -306,8 +306,10 @@ assert_eq "  and the silence is not reported as clean" "$(printf '%s\n' "$OUT" |
 
 drive_scenario_rotation() {
     (
+        # shellcheck disable=SC2034
         INTEGRATION_RUN_SUITE=1
         source "$HERE/../lib/run-matrix.sh"
+        # shellcheck disable=SC2034
         BASELINE_CONFIG="$1" RIG_NAME="$2" SKIP_MINING_ASSERTS="${3:-0}" IT_FAIL=0
         CI_RIG_RECOVERY_HOLD="${4:-1}" OVERRIDE="${5:-p2pool.stratum_password=auto}" REARM_RC="${6:-0}"
         OUT_DIR="$(mktemp -d)"
