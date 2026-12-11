@@ -525,7 +525,7 @@ the host's `/etc`.
   the DIY gate that `release-gate.yml` runs and that has never once driven the appliance runtime
   (podman through the docker shim, read-only root, `/data/pithead`, the control runner as a systemd
   unit) — against it: a non-destructive `--check`, then `--lifecycle --fault-injection --hardening
-  --auth-fail-closed` against the `remote-main-secure-tari` scenario. The first live remote-node
+  --auth-fail-closed --stratum-tls-repair` against the `remote-main-secure-tari` scenario. The first live remote-node
   coverage on either channel (#1446). Reuses the same reserved-node env vars as the `provision`
   phase's remote-node consumer row below; without them the phase records a counted `missing`
   skip (#2356) rather than a bare line, so a bench that cannot run it says so in the tally. Measured cost: about

@@ -283,16 +283,7 @@ phase_stack() {
     local remote_extra=(--remote-monero-host "$mh" --remote-monero-rpc-port "$rpc" --remote-monero-zmq-port "$zmq")
     [ -z "$th" ] || remote_extra+=(--remote-tari-host "$th")
     _stack_run_integration "check (non-destructive live-state assertion)" --check "${remote_extra[@]}"
-    _stack_run_integration "lifecycle, fault-injection, hardening, auth-fail-closed" \
+    _stack_run_integration "lifecycle, fault-injection, hardening, auth-fail-closed, stratum-tls-repair" \
         --scenario remote-main-secure-tari "${remote_extra[@]}" \
-        --lifecycle --fault-injection --hardening --auth-fail-closed
-    # Two more parity rows from #2062's table are deliberately NOT driven here, because this guest
-    # cannot satisfy their inputs and a row that cannot pass proves nothing where it sits:
-    #   * remote-tari-main-secure sets monero.mode=local (tests/integration/scenarios.sh), so it
-    #     starts a local monerod with an empty database on a scratch virtual disk. Job 510 measured
-    #     the whole sync-gated half of that scenario red for that one reason — synced, both ZMQ
-    #     rows, the sync panel, stratum hashes — while the SAME job's remote-node invocations
-    #     passed all of them minutes earlier. Needs a guest with a seeded chain: #2443.
-    #   * --xvb-routing-smoke's Tor-isolation probe fails on this channel and discards its own
-    #     output, so the red is unreadable and cannot be acted on from here: #2444.
+        --lifecycle --fault-injection --hardening --auth-fail-closed --stratum-tls-repair
 }
