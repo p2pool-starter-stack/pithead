@@ -187,7 +187,6 @@ def _load_listed_endpoints(path, read_tokens_path, tokens_env) -> list[dict]:
 
 
 def visible_endpoints(entries, source_ip, bridge_net):
-    """Entries a probe may use: the built-in miner's only for its bridge gateway source (#4650)."""
     host, _, port = str(source_ip).strip().partition(":")
     try:
         addr = ipaddress.ip_address(host)
@@ -199,7 +198,6 @@ def visible_endpoints(entries, source_ip, bridge_net):
 
 
 def load_local_miner(path):
-    """The coordinator's own miner endpoint, rendered by pithead beside the read tokens, or None."""
     try:
         with open(path) as f:
             row = json.load(f)
