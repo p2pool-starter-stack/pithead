@@ -213,6 +213,12 @@ run_scenario() {
     # waits are pointless with --no-mining-asserts (nothing will ever connect) — skip the stall.
     wait_status_ok 240 || true
     wait_monero_synced 120 || true
+    local rig_rotated=0
+    if [ "$SKIP_MINING_ASSERTS" != "1" ] && [ -n "${RIG_NAME:-}" ] && [ "${CI_RIG_RECOVERY_HOLD:-0}" = 1 ] &&
+        printf '%s' "$config" | jq -e '.p2pool.stratum_password | strings | length > 0' >/dev/null 2>&1 &&
+        wait_borrow_rearm rotate-stratum; then
+        rig_rotated=1
+    fi
     [ "$SKIP_MINING_ASSERTS" = "1" ] || wait_miner_running 180 || true
     # p2pool infers its sidechain from connected peers, so after a pool switch it reads "Unknown"
     # until peers on the new chain connect — wait for the dashboard to classify it (issue #54).
@@ -251,6 +257,9 @@ run_scenario() {
         else
             it_fail "isolated payout pair apply, near-tip scan, card recovery and retained-wallet revert (#3096)" "see payout-pairs.log"
         fi
+    fi
+    if [ "$rig_rotated" = 1 ]; then
+        wait_borrow_rearm restore-stratum || it_fail "reserved miner's temporary stratum credential restored ($name)" "controller did not verify the pre-rotation borrowed config"
     fi
     # If this scenario turned anything red, grab artifacts for it.
     [ "$IT_FAIL" -gt "$fails_before" ] && capture_artifacts "$name" "$OUT_DIR"
