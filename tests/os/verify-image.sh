@@ -331,6 +331,9 @@ chk "sshd points at the /data host key" \
 chk "machine-id restore script baked and executable" '[ -x "$ROOT/usr/local/sbin/pithead-machine-id" ]'
 chk "machine-id restore unit enabled" \
     'test -L "$ROOT/etc/systemd/system/sysinit.target.wants/pithead-machine-id.service"'
+chk "uplink takes DHCP over IPv4 only and ignores router advertisements" \
+    'grep -qx "DHCP=ipv4" "$ROOT/etc/systemd/network/10-wired.network" &&
+     grep -qx "IPv6AcceptRA=no" "$ROOT/etc/systemd/network/10-wired.network"'
 chk "machine-id restore orders before networkd (DHCP DUID) and the journal flush" \
     'grep -q "systemd-networkd.service" "$ROOT/etc/systemd/system/pithead-machine-id.service" &&
      grep -q "systemd-journal-flush.service" "$ROOT/etc/systemd/system/pithead-machine-id.service"'

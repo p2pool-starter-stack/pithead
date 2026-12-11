@@ -211,8 +211,8 @@ COPY os/rootfs/images/ /opt/pithead/images/
 
 # Networking: DHCP on any wired interface. The appliance ships no interactive network config —
 # the operator plugs in ethernet and browses to the box, so an unconfigured NIC means an
-# unreachable wizard and a bricked-looking appliance.
-RUN printf '[Match]\nName=en*\nName=eth*\n\n[Network]\nDHCP=yes\nMulticastDNS=yes\n\n[DHCPv4]\nUseDomains=yes\n' \
+# unreachable wizard and a bricked-looking appliance. IPv4 only: no router-advertised or DHCPv6 address, DNS or NTP.
+RUN printf '[Match]\nName=en*\nName=eth*\n\n[Network]\nDHCP=ipv4\nIPv6AcceptRA=no\nMulticastDNS=yes\n\n[DHCPv4]\nUseDomains=yes\n' \
         > /etc/systemd/network/10-wired.network
 
 # First boot: time sync, then the wizard (only while unprovisioned). The unit's console output
