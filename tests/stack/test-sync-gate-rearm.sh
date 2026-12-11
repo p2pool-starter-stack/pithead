@@ -83,4 +83,4 @@ mv "$V/sudo.stub" "$V/bin/sudo"
 rm -f "$RG_MARK" "$V/.env.apply-incomplete"
 
 assert_contains "Tari mode preview explains continued Monero mining" "$(run_sourced "$SANDBOX" describe_change TARI_MODE off local)" "Monero mining continues; merge-mining starts when Tari has synced"
-assert_contains "Tari endpoint preview explains continued Monero mining" "$(run_sourced "$SANDBOX" describe_change TARI_GRPC_ADDRESS old.example:18142 new.example:18142)" "Monero mining continues; merge-mining starts when Tari has synced"
+assert_contains "Tari endpoint preview explains continued Monero mining" "$(run_sourced "$SANDBOX" describe_change TARI_GRPC_ADDRESS 192.168.1.62:18142 192.168.1.63:18142)" "Monero mining continues; merge-mining starts when Tari has synced"

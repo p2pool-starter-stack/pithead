@@ -293,6 +293,8 @@ rm -rf "$ADSB"
 unset ADSB
 
 echo "== private IP literals only for remote nodes (#4710) =="
+build_val_sandbox
+VALID_TARI="${VALID_TARI:-$PAYOUT_TARI1}"
 for h in 10.0.0.1 10.255.255.255 172.16.0.1 172.31.255.255 192.168.1.20 100.64.0.1 100.127.255.255 fc00::1 fd12:3456::1 ::ffff:10.1.2.3 ::ffff:192.168.1.5; do
     run_sourced "$V" is_private_ip_literal "$h"
     assert_rc "every private literal is accepted" "$?" "0"

@@ -354,8 +354,8 @@ echo "== black-box: reserved-node preview is CONFIRM-tier, not approval-tier (#1
 UUID3="33333333-3333-4333-8333-333333333333"
 jq -n --arg w "$WALLET" '{
     monero:{mode:"remote",wallet_address:$w,node_username:"u",node_password:"p",
-            remote:{host:"baseline-monero.example",rpc_port:18081,zmq_port:18083}},
-    tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"baseline-tari.example",grpc_port:18142}},
+            remote:{host:"192.168.1.60",rpc_port:18081,zmq_port:18083}},
+    tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"192.168.1.61",grpc_port:18142}},
     p2pool:{pool:"mini"},
     dashboard:{secure:true,host:"box.lan",
                auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}' >"$C/config.json"
