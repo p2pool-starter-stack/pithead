@@ -26,27 +26,29 @@ class DataLoopWatch:
         self._data = data_service
         self._clock = clock
         self._stale = False
+        self._notified = False
 
     async def check(self):
         now = self._clock()
         stale = data_loop_stale(self._data.latest_data, now)
-        if stale == self._stale:
-            return
-        self._stale = stale
         age = data_loop_age(self._data.latest_data, now)
-        ev = EVT_STALE if stale else EVT_RESUMED
-        detail = (
-            f"Data loop has not completed a poll for {int(age // 60)} min"
-            if stale
-            else "Data loop completing polls again"
-        )
-        await asyncio.to_thread(self._data.state_manager.add_event, now, ev, detail)
-        await self._alert(stale, age)
+        if stale != self._stale:
+            self._stale = stale
+            ev = EVT_STALE if stale else EVT_RESUMED
+            detail = (
+                f"Data loop has not completed a poll for {int(age // 60)} min"
+                if stale
+                else "Data loop completing polls again"
+            )
+            await asyncio.to_thread(self._data.state_manager.add_event, now, ev, detail)
+        if self._notified != self._stale and await self._alert(self._stale, age):
+            self._notified = self._stale
 
     async def _alert(self, stale, age):
         alerts = self._data.alert_service
-        if not alerts.enabled:
-            return
+        sinks = [sink for sink in alerts.sinks if sink.enabled]
+        if not sinks:
+            return True
         if stale:
             text = (
                 f"\U0001f534 Data loop stalled: no poll completed for {int(age // 60)} min. "
@@ -55,9 +57,9 @@ class DataLoopWatch:
         else:
             text = "\U0001f7e2 Data loop is completing polls again."
         text = alerts._fmt(text)
-        for sink in alerts.sinks:
-            if sink.enabled:
-                await asyncio.to_thread(sink.send, text, EVT_STALE)
+        event = EVT_STALE if stale else EVT_RESUMED
+        sent = [await asyncio.to_thread(sink.send, text, event) for sink in sinks]
+        return any(sent)
 
     async def run(self):
         while True:

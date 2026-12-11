@@ -67,3 +67,25 @@ async def test_no_sink_enabled_sends_nothing_but_still_records_the_event():
     await watch.check()
     off.send.assert_not_called()
     svc.state_manager.add_event.assert_called_once()
+
+
+async def test_failed_delivery_is_retried_until_a_sink_accepts_it():
+    sink = MagicMock(enabled=True, send=MagicMock(side_effect=[False, True]))
+    svc = _service(5000.0, sink)
+    watch = dlw.DataLoopWatch(svc, clock=lambda: 5000.0 + dlw.STALE_AFTER_SEC + 1)
+    await watch.check()
+    await watch.check()
+    await watch.check()
+    assert sink.send.call_count == 2
+    svc.state_manager.add_event.assert_called_once()
+
+
+async def test_recovery_is_sent_with_its_own_event():
+    sink = MagicMock(enabled=True)
+    svc = _service(5000.0, sink)
+    now = [5000.0 + dlw.STALE_AFTER_SEC + 1]
+    watch = dlw.DataLoopWatch(svc, clock=lambda: now[0])
+    await watch.check()
+    svc.latest_data["timestamp"] = now[0]
+    await watch.check()
+    assert sink.send.call_args.args[1] == dlw.EVT_RESUMED

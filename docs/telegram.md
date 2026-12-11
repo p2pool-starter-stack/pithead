@@ -194,9 +194,9 @@ Run `./pithead apply` after editing.
 
 If the data loop completes no poll for 15 minutes, one `data_loop_stale` alert goes to every
 enabled sink, and one more when polls resume. The loop runs the mining guard, the healers and every
-other alert, so none of them act while it is stalled. The limit is longer than a normal `apply`,
-upgrade or backup, which hold the loop on the mutation lock. The dashboard also shows a
-**Data loop stalled** badge and records `data_loop_stale` and `data_loop_resumed` in the event log.
+other alert, so none of them act while it is stalled. The limit is long enough that a poll held
+briefly behind an `apply` or upgrade does not trigger it; a failed delivery is retried every 30 seconds. The dashboard also shows
+a **Data loop stalled** badge and records `data_loop_stale` and `data_loop_resumed` in the event log.
 There is no event toggle for this signal. The Healthchecks.io ping does not depend on the loop.
 
 When payout confirmation is enabled, `payout_wallet_down` sends one debounced alert per wallet
