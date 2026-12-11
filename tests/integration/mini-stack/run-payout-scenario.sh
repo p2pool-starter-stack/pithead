@@ -178,7 +178,7 @@ PY
     compose --profile wallet-outage up -d fake-wallet-down >/dev/null
     compose stop -t 1 fake-tari-wallet >/dev/null
     outage_state="$(
-        compose exec -T dashboard python3 - <<'PY'
+        compose exec -T dashboard python3 - <<'PY' 2>&1
 import json
 import os
 import time
@@ -188,18 +188,16 @@ debounce = float(os.environ["NODE_DOWN_AFTER_SEC"])
 interval = float(os.environ["UPDATE_INTERVAL"])
 serial_wallet_timeouts = 25.0
 down_bound = debounce + 2 * serial_wallet_timeouts + 2 * interval + 5
-first_seen = {}
 deadline = time.monotonic() + down_bound + 40
 while time.monotonic() < deadline:
     state = json.load(urllib.request.urlopen("http://127.0.0.1:8000/api/state", timeout=5))
     wallets = {"monero": state["earnings"]["confirmed"], "tari": state["earnings"]["tari_confirmed"]}
-    now = time.monotonic()
+    now = time.time()
     for chain, wallet in wallets.items():
         if wallet["reachable"] is False:
-            first_seen.setdefault(chain, now)
-        if chain in first_seen and not wallet["down"] and now - first_seen[chain] > down_bound:
-            raise SystemExit(f"{chain} stayed up over {down_bound:.0f}s after unreachable")
-    if len(first_seen) == 2 and all(wallet["down"] for wallet in wallets.values()):
+            if now - wallet["since"] > down_bound:
+                raise SystemExit(f"{chain} stayed up over {down_bound:.0f}s after unreachable")
+    if all(w["reachable"] is False and w["down"] for w in wallets.values()):
         print("OK")
         break
     time.sleep(0.5)
