@@ -6,7 +6,7 @@ local_miner_worker_name() {
     printf '%s' "${name:-pithead}"
 }
 
-render_local_miner_endpoint() { # <masked-dir>
+render_local_miner_endpoint() {
     local mdir="$1" dir final tmp tok name read
     final="$mdir/local-miner.json"
     dir=$(rigforge_dir)
@@ -42,12 +42,12 @@ refresh_local_miner_endpoint() {
     render_local_miner_endpoint "$CONTROL_DIR/masked" || warn "Could not render the built-in miner's probe endpoint — its Workers row will show no telemetry."
 }
 
-remove_local_miner_config() { # <rigforge-dir>
+remove_local_miner_config() {
     rm -f "$1/config.json"
     refresh_local_miner_endpoint
 }
 
-write_local_miner_config() { # <rigforge-dir> <stratum-port> <stratum-password> <pool-ceiling-mb>
+write_local_miner_config() {
     local dir="$1" port="$2" secret="$3" ceiling="$4" tok name tmp
     name=$(local_miner_worker_name)
     tok=$(jq -r '.ACCESS_TOKEN // ""' "$dir/config.json" 2>/dev/null || true)
