@@ -29,6 +29,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     bash \
     gzip \
     iproute2 \
+    libc-bin \
+    libc6 \
     libpcre2-8-0 \
     libsqlite3-0 \
     libssl3t64 \
