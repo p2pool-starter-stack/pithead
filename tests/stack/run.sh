@@ -17,8 +17,6 @@ if ! _audit=$(stack_blocks_audit "$HERE/run.sh" "$ROOT/.github/workflows/shell.y
     printf 'run.sh: the block layout is broken (#2631):\n%s\n' "$_audit" >&2
     exit 2
 fi
-# The full run's tally file, handed down by the loop below. Taken and unset at once, so a fragment
-# that starts run.sh itself cannot append to it.
 _tally="${STACK_TALLY:-}"
 unset STACK_TALLY
 stack_verdict() { # <label>: the summary line, and the suite's exit status
@@ -298,8 +296,10 @@ if in_block 5; then
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-runner-drain.sh" && domain_ran test-control-runner-drain.sh "$_d0" "$?" || domain_ran test-control-runner-drain.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-identity.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-identity.sh" && domain_ran test-appliance-identity.sh "$_d0" "$?" || domain_ran test-appliance-identity.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/appliance/test-appliance-hostname.sh disable=SC2015,SC1090
-    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-hostname.sh" && source "$HERE/appliance/test-appliance-mdns-name.sh" && domain_ran test-appliance-hostname.sh "$_d0" "$?" || domain_ran test-appliance-hostname.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/appliance/test-appliance-hostname.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-hostname.sh" && domain_ran test-appliance-hostname.sh "$_d0" "$?" || domain_ran test-appliance-hostname.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/appliance/test-appliance-mdns-name.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-mdns-name.sh" && domain_ran test-appliance-mdns-name.sh "$_d0" "$?" || domain_ran test-appliance-mdns-name.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-defaults.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-defaults.sh" && domain_ran test-appliance-defaults.sh "$_d0" "$?" || domain_ran test-appliance-defaults.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-install.sh disable=SC2015
