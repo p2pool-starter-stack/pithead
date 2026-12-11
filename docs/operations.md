@@ -977,9 +977,11 @@ reset runs the host's gates (a reset reason, onion identity checks, the mutation
 persistent six-hour cooldown) and backs up state before resetting guards. A refused or failed reset
 is logged and alerted, and the next round performs the restart, which also re-dials
 a running local Monero once Tor's start is confirmed. The reset and the restart share a cap of four
-per rolling 24 hours. After a guard rotation the heal never requests `tor-recover` or restarts Tor,
-because both keep or re-pick the same refusing state at the cost of a new circuit burst: it logs a
-warning and waits for egress. A failed or timed-out stop/start response
+per rolling 24 hours. After a guard rotation the heal never restarts Tor, because that re-picks the same refusing state at
+the cost of a new circuit burst: it logs a warning and waits for egress. The one exception is the
+state reset: when the history reading is saturated (below), the third rung still requests
+`tor-recover` after a rotation, since the reset replaces the guards a rotation chose and also clears
+the history. That reset counts toward the daily cap like any other. A failed or timed-out stop/start response
 is an uncertain mutation: the restart attempt and cooldown remain spent, including when both
 responses are unconfirmed. The stop request waits up to two minutes (15 seconds of grace, then the
 kill), and the dashboard issues the start even when the stop times out, because an API stop is not

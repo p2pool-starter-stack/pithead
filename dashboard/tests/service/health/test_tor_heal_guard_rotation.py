@@ -43,7 +43,7 @@ async def test_guard_rotation_signature_never_restarts_tor(caplog):
     assert any("Not restarting Tor" in r.message for r in caplog.records)
 
 
-async def test_guard_rotation_on_saturated_history_does_not_request_state_recovery():
+async def test_guard_rotation_on_saturated_history_still_requests_state_recovery_once():
     now = [1000.0]
     submits = []
     results = {
@@ -58,7 +58,10 @@ async def test_guard_rotation_on_saturated_history_does_not_request_state_recove
         await healer.check()
         now[0] += BROKEN_AFTER_SEC
         await _run_rounds(healer, now, MAX_ATTEMPTS + 3)
-    assert "tor-recover" not in submits
+    assert submits.count("tor-recover") == 1
+    assert healer._guard_rotated is True
+    assert len(healer._disruptive) == 1
+    healer._docker.stop.assert_not_awaited()
 
 
 async def test_recovered_egress_after_rotation_clears_the_restart_ban():
