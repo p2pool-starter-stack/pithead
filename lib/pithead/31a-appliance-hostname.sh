@@ -60,7 +60,7 @@ reconcile_appliance_hostname() {
     if appliance_reconcile_mdns_interfaces; then refresh=1; fi
     name=$(appliance_machine_name "${1:-}")
     if [ -n "$name" ]; then
-        name=$(appliance_claim_mdns_label "$name") || warn "No free local network name was found; keeping ${name}.local."
+        name=$(appliance_settled_mdns_label "$name" "${1:-}") || warn "No free local network name was found; keeping ${name}.local."
         if [ "$(hostname)" != "$name" ] || [ "$(hostnamectl --static 2>/dev/null)" != "$name" ]; then
             ensure_etc_overlay &&
                 sudo hostnamectl hostname "$name" || error "Could not set this appliance's hostname. Retry apply."
@@ -68,10 +68,15 @@ reconcile_appliance_hostname() {
             if [ -n "$ifaces" ]; then
                 IFS=, read -ra nics <<<"$ifaces"
                 sudo networkctl reconfigure "${nics[@]}" >/dev/null 2>&1 || true
+                for _ in $(seq 20); do
+                    [ -z "$(appliance_mdns_interfaces)" ] || break
+                    sleep 1
+                done
             fi
         fi
         refresh=1
     fi
     [ "$refresh" -eq 1 ] || return 0
     sudo systemctl try-restart avahi-daemon.service || error "Could not refresh this machine's local network name. Retry apply."
+    appliance_mdns_settle
 }

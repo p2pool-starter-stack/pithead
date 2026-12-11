@@ -395,11 +395,11 @@ rig_minimize_writes() {
 }
 
 provision_rig_miner() {
-    reconcile_appliance_hostname rig
     if [ ! -f "$PWD/rig.json" ]; then
         warn "This machine is marked as a rig, but its settings are missing — install it again from the stick to choose a role."
         return 1
     fi
+    (reconcile_appliance_hostname rig) || warn "The rig's local network name could not be set; it keeps its current name."
     rig_minimize_writes || true
     render_rig_miner_config || return 1
     if rigforge_setup_run; then

@@ -286,7 +286,7 @@ EOF
     sudo systemctl daemon-reload
     sudo systemctl start ssh >/dev/null 2>&1 ||
         warn "Could not start sshd — ssh.enabled is set but SSH is not running."
-    log "SSH is ON (key-only): root@$(hostname).local"
+    log "SSH is ON (key-only): root@$(appliance_published_name)"
 }
 
 appliance_mint_cert() {

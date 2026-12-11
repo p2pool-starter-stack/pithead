@@ -174,6 +174,7 @@ firstboot_wizard() {
             fi
             if [ "$rrc" -eq 0 ]; then
                 log "Rig settings accepted."
+                (reconcile_appliance_hostname rig) || warn "The rig's local network name could not be set; it keeps its current name."
                 local rig_worker rig_pool rig_token
                 rig_worker=$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)
                 rig_pool=$(jq -r '.pool // ""' "$PWD/rig.json" 2>/dev/null)
@@ -224,7 +225,7 @@ firstboot_wizard() {
                 sleep 8 # long enough for the page's poll to show the saved state
                 "$engine" rm -f pithead-wizard >/dev/null 2>&1 || true
                 wizard_clear_submission_transaction "$spool" || return 1
-                _console "Rig settings saved: $rig_worker -> stratum+tcp://$rig_pool."
+                _console "Rig settings saved: $rig_worker ($(appliance_published_name)) -> stratum+tcp://$rig_pool."
                 # Mine now, on this boot. Every later boot goes through pithead-boot, whose own
                 # condition now covers the marker just written — there is no second wizard and no
                 # reboot to wait for, the same way an accepted coordinator config runs setup here.

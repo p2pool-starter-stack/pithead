@@ -75,7 +75,8 @@ appliance_machine_name() {
     wizard) printf 'pithead-wizard' ;;
     rig)
         worker=$(appliance_mdns_label "$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)")
-        printf '%s' "${worker:-rig}"
+        case "$worker" in "" | pithead | pithead-wizard) worker="rig${worker:+-$worker}" ;; esac
+        printf '%s' "$worker"
         ;;
     *)
         worker=$(appliance_hostname_label)
@@ -85,7 +86,21 @@ appliance_machine_name() {
 }
 
 rig_default_worker() {
-    local id
-    id=$(cat /etc/machine-id 2>/dev/null || hostname)
-    printf 'rig-%s' "$(printf '%s' "$id" | sha256sum | cut -c1-6)"
+    printf 'rig-%s' "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
+}
+
+appliance_mdns_settle() {
+    sleep 3
+}
+
+appliance_settled_mdns_label() {
+    local base="$1" role="${2:-}" file="${PITHEAD_MACHINE_NAME_FILE:-$PWD/machine-name}" saved label rc=0
+    saved=$(cat "$file" 2>/dev/null) || saved=""
+    if [ "$role" != wizard ]; then
+        case "$saved" in "$base" | "$base"-[0-9]*) printf '%s' "$saved" && return 0 ;; esac
+    fi
+    label=$(appliance_claim_mdns_label "$base") || rc=$?
+    [ "$role" = wizard ] || printf '%s\n' "$label" >"$file" 2>/dev/null || true
+    printf '%s' "$label"
+    return "$rc"
 }
