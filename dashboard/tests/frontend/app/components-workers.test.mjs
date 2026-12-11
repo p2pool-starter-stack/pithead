@@ -196,20 +196,21 @@ test('WorkersTable labels where each rig mines and never shows an elsewhere rig 
     assert.match(here, /^<tr class="status-ok"/);
 });
 
-test('WorkersTable explains DOWN beside telemetry and keeps telemetry in its own cell (#4072)', () => {
+test('WorkersTable explains DOWN beside telemetry and has no telemetry column (#4591)', () => {
     const s = clone();
     Object.assign(s.workers[0], {
         name: 'rig-tele',
         status: 'offline',
         mining: { state: 'mining_here', pool: null },
         telemetry_h60: 31000,
-        telemetry_str: '31.00 kH/s',
+        h60_str: '—',
+        h60_title: 'No usable 1m reading yet',
     });
     const row = rowOf(renderApp({ state: s }), 'rig-tele');
     assert.match(row, /DOWN/);
     assert.match(row, /telemetry only — not this Pithead/);
-    assert.match(row, /<td class="text-muted"[^>]*>31\.00 kH\/s<\/td>/);
-    assert.match(renderApp({ state: s }), />Rig telemetry 1m</);
+    assert.match(row, /<td title="No usable 1m reading yet">—<\/td>/);
+    assert.doesNotMatch(renderApp({ state: s }), /Rig telemetry/);
 });
 
 test('WorkersTable lists an unnamed proxy client with no inspect path, badges included (#4072)', () => {
