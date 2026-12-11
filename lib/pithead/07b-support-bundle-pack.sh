@@ -1,43 +1,152 @@
 bundle_support_cap_py() {
     cat <<'PY'
-import collections, json, sys
+import collections, datetime, json, os, re, sys, tempfile
 
-CAP_LINES_HEAD_SHARE = 4
+HEAD_SHARE = 4
+MARKER_ROOM = 512
+STAMP = re.compile(rb"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)")
+NO_ENTRIES = b"-- No entries --"
+BOOT_STARTS = (b"-- Boot ", b"-- Reboot --")
+PODMAN = rb" podman\[\d+\]: "
+ROUTINE = (
+    ("podman health checks", re.compile(PODMAN + rb".* container health_status .*health_status=healthy")),
+    ("podman API requests", re.compile(PODMAN + rb'.*"(?:GET|HEAD) /[^"]*(?:/_ping|/containers/[^"/ ]+/json)')),
+    ("podman exec events", re.compile(PODMAN + rb".* container exec(?:_died)? .*name=dashboard[,)](?!.*exitCode=[1-9])")),
+)
+RECENT = datetime.timedelta(hours=1)
 
 
-def cap_lines(lines, cap):
-    head_budget = cap // CAP_LINES_HEAD_SHARE
-    tail_budget = cap
-    head, head_bytes, in_tail = [], 0, False
-    tail, tail_bytes = collections.deque(), 0
-    dropped_lines = dropped_bytes = total_lines = total_bytes = 0
+def stamp_of(line):
+    m = STAMP.match(line)
+    return m.group(1).decode() if m else None
+
+
+def allocate(sizes, cap):
+    budgets = [0] * len(sizes)
+    left = cap
+    for done, i in enumerate(sorted(range(len(sizes)), key=sizes.__getitem__)):
+        budgets[i] = min(sizes[i], left // (len(sizes) - done))
+        left -= budgets[i]
+    return budgets
+
+
+def spool_lines(lines, spool_dir):
+    spool = tempfile.TemporaryFile(dir=spool_dir)
+    segs = [[0, 0]]
+    total_lines = total_bytes = 0
+    counts = collections.Counter()
+    pending = collections.Counter()
+    hour = None
+    latest = None
+
+    def put(line):
+        spool.write(line)
+        segs[-1][0] += 1
+        segs[-1][1] += len(line)
+
+    def flush():
+        for name in sorted(pending):
+            put(
+                (
+                    "[pithead support bundle: %d routine %s in the hour of %s collapsed to this line]\n"
+                    % (pending[name], name, hour or "unknown time")
+                ).encode()
+            )
+        pending.clear()
+
     for line in lines:
-        total_lines += 1
-        total_bytes += len(line)
-        if not in_tail and head_bytes + len(line) <= head_budget:
-            head.append(line)
-            head_bytes += len(line)
+        if line.rstrip(b"\n") == NO_ENTRIES:
             continue
-        if not in_tail:
+        if not line.startswith(BOOT_STARTS):
+            total_lines += 1
+        total_bytes += len(line)
+        if not line.endswith(b"\n"):
+            line += b"\n"
+        if line.startswith(BOOT_STARTS) and segs[-1][0]:
+            flush()
+            segs.append([0, 0])
+        stamp = stamp_of(line)
+        if stamp:
+            latest = stamp
+        if stamp and stamp[:13] != hour:
+            flush()
+            hour = stamp[:13]
+        kind = next((name for name, rx in ROUTINE if rx.search(line)), None)
+        if kind:
+            pending[kind] += 1
+            counts[kind] += 1
+        else:
+            put(line)
+    flush()
+    return spool, segs, total_lines, total_bytes, counts, latest
+
+
+def read_segment(spool, nlines):
+    for _ in range(nlines):
+        yield spool.readline()
+
+
+def cap_lines(lines, cap, spool_dir=None, keep_recent=True):
+    spool, segs, total_lines, total_bytes, counts, latest = spool_lines(lines, spool_dir)
+    spool.seek(0)
+    sizes = [s[1] for s in segs]
+    budgets = sizes if sum(sizes) <= cap else allocate(sizes, max(cap - MARKER_ROOM * len(sizes), 0))
+    out, dropped, dropped_lines, dropped_bytes = [], [], 0, 0
+    cutoff = None
+    if latest and keep_recent:
+        cutoff = (datetime.datetime.strptime(latest, "%Y-%m-%dT%H:%M:%S") - RECENT).strftime("%Y-%m-%dT%H:%M:%S")
+    for n, ((nlines, size), budget) in enumerate(zip(segs, budgets)):
+        if size <= budget:
+            out.extend(read_segment(spool, nlines))
+            continue
+        head_budget = budget // HEAD_SHARE
+        kept_head, head_bytes, tail, in_tail = [], 0, collections.deque(), False
+        tail_bytes = lost_lines = lost_bytes = 0
+        first = last = None
+        for line in read_segment(spool, nlines):
+            if not in_tail and head_bytes + len(line) <= head_budget:
+                kept_head.append(line)
+                head_bytes += len(line)
+                continue
             in_tail = True
-            tail_budget = cap - head_bytes
-        tail.append(line)
-        tail_bytes += len(line)
-        while tail_bytes > tail_budget and tail:
-            gone = tail.popleft()
-            tail_bytes -= len(gone)
-            dropped_lines += 1
-            dropped_bytes += len(gone)
-    out = list(head)
-    if dropped_lines:
-        out.append(
-            (
-                "[pithead support bundle: %d lines (%d bytes) omitted here to keep this file within its %d byte cap; the oldest and newest lines of the window are kept]\n"
-                % (dropped_lines, dropped_bytes, cap)
-            ).encode()
-        )
-    out.extend(tail)
-    return out, total_lines, total_bytes, dropped_lines, dropped_bytes
+            tail.append(line)
+            tail_bytes += len(line)
+            while tail_bytes > budget - head_bytes and tail:
+                oldest = stamp_of(tail[0])
+                if n == len(segs) - 1 and cutoff and oldest and oldest >= cutoff and tail_bytes <= 2 * budget:
+                    break
+                gone = tail.popleft()
+                tail_bytes -= len(gone)
+                lost_lines += 1
+                lost_bytes += len(gone)
+                stamp = stamp_of(gone)
+                if stamp:
+                    first = first or stamp
+                    last = stamp
+        out.extend(kept_head)
+        if lost_lines:
+            dropped.append({"since": first, "until": last, "lines": lost_lines})
+            dropped_lines += lost_lines
+            dropped_bytes += lost_bytes
+            out.append(
+                (
+                    "[pithead support bundle: %d lines (%d bytes) omitted here%s to keep this file within its %d byte cap; the oldest and newest lines of each boot are kept]\n"
+                    % (lost_lines, lost_bytes, " (%s to %s)" % (first, last) if first else "", cap)
+                ).encode()
+            )
+        out.extend(tail)
+    spool.close()
+    stamps = [s for s in map(stamp_of, out) if s]
+    return {
+        "out": out,
+        "total_lines": total_lines,
+        "total_bytes": total_bytes,
+        "dropped_lines": dropped_lines,
+        "dropped_bytes": dropped_bytes,
+        "dropped_ranges": dropped,
+        "kept_range": {"since": stamps[0], "until": stamps[-1]} if stamps else None,
+        "collapsed": dict(counts),
+    }
 
 
 def state_for(lines, installed, short):
@@ -47,18 +156,21 @@ def state_for(lines, installed, short):
 
 
 def stream_cap(dest, cap, meta, installed, short, since, until):
-    out, total_lines, total_bytes, dropped_lines, dropped_bytes = cap_lines(sys.stdin.buffer, cap)
+    r = cap_lines(sys.stdin.buffer, cap, os.path.dirname(os.path.abspath(dest)))
     with open(dest, "wb") as fh:
-        fh.writelines(out)
+        fh.writelines(r["out"])
     with open(meta, "w") as fh:
         json.dump(
             {
-                "state": state_for(total_lines, installed, short),
-                "lines": total_lines,
+                "state": state_for(r["total_lines"], installed, short),
+                "lines": r["total_lines"],
                 "window": {"since": since, "until": until},
-                "truncated": dropped_lines > 0,
-                "dropped_lines": dropped_lines,
-                "dropped_bytes": dropped_bytes,
+                "truncated": r["dropped_lines"] > 0,
+                "dropped_lines": r["dropped_lines"],
+                "dropped_bytes": r["dropped_bytes"],
+                "dropped_ranges": r["dropped_ranges"],
+                "kept_range": r["kept_range"],
+                "collapsed": r["collapsed"],
             },
             fh,
         )
@@ -127,12 +239,16 @@ while total_size() > total_cap:
     if target == FLOOR:
         stuck.add(rel)
     with open(full, "rb") as fh:
-        out, _tl, _tb, dl, db = cap.cap_lines(fh, target)
+        r = cap.cap_lines(fh, target, os.path.dirname(full), False)
     with open(full, "wb") as fh:
-        fh.writelines(out)
+        fh.writelines(r["out"])
+    if os.path.getsize(full) >= size:
+        stuck.add(rel)
     meta["truncated"] = True
-    meta["dropped_lines"] += dl
-    meta["dropped_bytes"] += db
+    meta["dropped_lines"] += r["dropped_lines"]
+    meta["dropped_bytes"] += r["dropped_bytes"]
+    meta["dropped_ranges"] = meta.get("dropped_ranges", []) + r["dropped_ranges"]
+    meta["kept_range"] = r["kept_range"]
     with open(mpath, "w") as fh:
         json.dump(meta, fh)
 
@@ -150,6 +266,9 @@ for rel, full in files():
             dropped_lines=meta["dropped_lines"],
             dropped_bytes=meta["dropped_bytes"],
             lines=meta["lines"],
+            kept_range=meta.get("kept_range"),
+            dropped_ranges=meta.get("dropped_ranges", []),
+            collapsed=meta.get("collapsed", {}),
         )
     entries.append(entry)
 
