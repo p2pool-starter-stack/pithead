@@ -332,11 +332,9 @@ async def test_a_hostname_probe_row_carries_the_migration_text(monkeypatch):
     cfg = _candidate()
     cfg["monero"]["remote"]["host"] = "node.invalid"
     report = await wizard_node_probe.probe_remote_nodes(cfg)
+    rows = {(r["reason"], r["detail"]) for r in report["probes"]}
     assert report["ok"] is False
-    assert {row["reason"] for row in report["probes"]} == {"hostname"}
-    assert all(
-        "hostname no longer allowed, use an IP literal" in r["detail"] for r in report["probes"]
-    )
+    assert rows == {("hostname", "hostname no longer allowed, use an IP literal")}
 
 
 @pytest.fixture
