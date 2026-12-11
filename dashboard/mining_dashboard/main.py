@@ -11,6 +11,7 @@ from mining_dashboard.config.config import (
     PROXY_AUTH_TOKEN,
     PROXY_HOST,
 )
+from mining_dashboard.service.data_loop_watch import DataLoopWatch
 from mining_dashboard.service.data_service import DataService
 from mining_dashboard.service.notify.telegram_commands import TelegramCommandBot
 from mining_dashboard.service.storage_service import StateManager
@@ -43,6 +44,7 @@ def build_app() -> web.Application:
     # Backup-stack warm-standby puller (#249): pulls the primary's XvB controller state so a
     # failover resumes warm. Inert unless xvb.standby.source is configured.
     xvb_standby = XvbStandbyPuller(state_manager)
+    data_loop_watch = DataLoopWatch(data_service)
 
     async def start_background_tasks(app):
         """Initializes background services upon web application startup."""
@@ -51,6 +53,7 @@ def build_app() -> web.Application:
         app["telegram_task"] = asyncio.create_task(telegram_bot.run())
         app["xvb_standby_task"] = asyncio.create_task(xvb_standby.run())
         app["healthchecks_task"] = asyncio.create_task(data_service.healthchecks.run())
+        app["data_watch_task"] = asyncio.create_task(data_loop_watch.run())
 
     async def cleanup_background_tasks(app):
         """Stops background tasks and closes resources on shutdown."""
@@ -59,12 +62,14 @@ def build_app() -> web.Application:
         app["telegram_task"].cancel()
         app["xvb_standby_task"].cancel()
         app["healthchecks_task"].cancel()
+        app["data_watch_task"].cancel()
         await asyncio.gather(
             app["data_task"],
             app["algo_task"],
             app["telegram_task"],
             app["xvb_standby_task"],
             app["healthchecks_task"],
+            app["data_watch_task"],
             return_exceptions=True,
         )
         if "state_manager" in app:

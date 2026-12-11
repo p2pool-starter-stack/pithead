@@ -50,7 +50,7 @@ from mining_dashboard.web.views.infra_views import (
     build_workers,
 )
 from mining_dashboard.web.views.monero_view import build_monero
-from mining_dashboard.web.views.paused_badge import paused_badges
+from mining_dashboard.web.views.paused_badge import paused_badges, stalled_badges
 from mining_dashboard.web.views.series_views import (
     _mode_palette,
     _window_reject_pct,
@@ -289,7 +289,7 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
     badges = build_badges(
         data, metrics, mode_tok, db_healthy, wallet_change=recent_wallet_change(state_mgr)
     )
-    badges[:0] = paused_badges(data, metrics)
+    badges[:0] = [*stalled_badges(data), *paused_badges(data, metrics)]
     badges.append(_egress_badge(egress["summary"]))  # glanceable Tor-only / leak header badge
 
     return {

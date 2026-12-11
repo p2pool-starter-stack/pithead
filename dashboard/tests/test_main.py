@@ -55,3 +55,14 @@ async def test_ping_task_keeps_pinging_while_the_data_loop_is_dead():
             await hook(app)
     assert app["data_task"].done()
     assert len(pings) >= 2
+
+
+async def test_data_loop_watch_runs_beside_the_data_loop_and_stops_at_cleanup():
+    with mock.patch.object(DataService, "run", side_effect=RuntimeError("loop dead")):
+        app = build_app()
+        for hook in app.on_startup:
+            await hook(app)
+        assert not app["data_watch_task"].done()
+        for hook in app.on_cleanup:
+            await hook(app)
+    assert app["data_watch_task"].done()
