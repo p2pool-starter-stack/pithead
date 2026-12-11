@@ -104,7 +104,14 @@ class TorHistoryMixin:
                 self._own_restart = False  # nothing restarted Tor; a later restart is not ours
                 detail = (result or {}).get("error", "host result unconfirmed")
                 self._recovery_step = "Tor state recovery unconfirmed"
-                self._recovery_notice = f"Tor state recovery refused or failed: {detail}. The next heal round restarts Tor."
+                follow_up = (
+                    "Tor is not restarted after a guard rotation."
+                    if self._guard_rotated
+                    else "The next heal round restarts Tor."
+                )
+                self._recovery_notice = (
+                    f"Tor state recovery refused or failed: {detail}. {follow_up}"
+                )
         if self._recovery_notice is not None:
             logger.warning("%s", self._recovery_notice)
             if self._notify is not None and await self._notify(self._recovery_notice):
