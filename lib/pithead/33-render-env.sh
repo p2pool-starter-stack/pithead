@@ -334,7 +334,7 @@ render_env() {
 
     # Subshell umask (#368): secrets are owner-only from the first byte. Serialize each expansion
     # before the heredoc so embedded line breaks become quoted escapes, not dotenv assignments.
-    [ -z "$REMOTE_NODE_MIGRATION" ] || MONERO_USER="" MONERO_PASS=""
+    [[ ",$REMOTE_NODE_MIGRATION," != *,monero,* ]] || MONERO_USER="" MONERO_PASS=""
     (
         umask 077
         cat <<EOF >"$target"

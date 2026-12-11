@@ -309,8 +309,6 @@ def test_each_private_class_is_accepted_as_the_literal_itself(host):
         "0x0a000001",
         "167772161",
         "012.0.0.1",
-        "fd00::1%eth0",
-        "fe80::1%eth0",
     ],
 )
 def test_a_hostname_or_a_non_canonical_literal_is_refused_without_a_lookup(host, monkeypatch):
@@ -319,8 +317,15 @@ def test_a_hostname_or_a_non_canonical_literal_is_refused_without_a_lookup(host,
 
     monkeypatch.setattr("socket.getaddrinfo", forbidden)
     failure = wizard_node_probe._resolved_address(host)
-    assert failure[0] in ("hostname", "address")
-    assert failure[0] == "hostname" or "valid" in failure[1]
+    assert failure == ("hostname", "hostname no longer allowed, use an IP literal")
+
+
+@pytest.mark.parametrize("host", ["fd00::1%eth0", "fe80::1%eth0"])
+def test_a_zone_id_is_refused_as_an_invalid_address(host):
+    assert wizard_node_probe._resolved_address(host) == (
+        "address",
+        "The node address is not a valid IP literal.",
+    )
 
 
 async def test_a_hostname_probe_row_carries_the_migration_text(monkeypatch):

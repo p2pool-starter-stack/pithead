@@ -217,6 +217,7 @@ CONFIRM_ENV_KEY_PATHS = {
     "MONERO_OUT_PEERS": ("monero.out_peers",),
     # Node endpoints (#1888) are confirm-gated and host-probed.
     "MONERO_NODE_HOST": ("monero.remote.host",),
+    "REMOTE_NODE_MIGRATION": ("monero.remote.host", "tari.remote.host"),
     "MONERO_RPC_PORT": ("monero.remote.rpc_port",),
     "MONERO_ZMQ_PORT": ("monero.remote.zmq_port",),
     "TARI_GRPC_ADDRESS": ("tari.remote.host", "tari.remote.grpc_port"),
