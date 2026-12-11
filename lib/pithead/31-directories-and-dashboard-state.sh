@@ -104,7 +104,6 @@ ensure_stratum_tls_cert() {
     chmod 600 "$PROXY_TLS_DIR/key.pem" 2>/dev/null || sudo chmod 600 "$PROXY_TLS_DIR/key.pem"
     chmod 644 "$PROXY_TLS_DIR/cert.pem" 2>/dev/null || sudo chmod 644 "$PROXY_TLS_DIR/cert.pem"
     announce_stratum_tls
-    restart_proxy_for_new_stratum_cert
 }
 
 restart_proxy_for_new_stratum_cert() {
