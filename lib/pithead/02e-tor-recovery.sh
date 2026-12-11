@@ -1,5 +1,5 @@
-# Gated recovery for saturated Tor history: explicit CLI or auto-heal host control request.
 TOR_RECOVERY_COOLDOWN_SEC=21600
+TOR_RECOVERY_PENDING_LIMIT=64
 
 # monerod's get_info with the REAL outgoing count (#2921). The published RPC is restricted and answers 0
 # for the connection counts, so the count is taken from the in-container helper (which reads the admin
@@ -32,9 +32,8 @@ tor_recovery_state_saturated() { # <state file>
     ! sudo grep -q '^CircuitBuildTimeBin ' "$state" || return 1
 }
 
-# Read-only saturated-history reading for the dashboard's heal (#3052); it never changes state.
 control_tor_history() ( # <control-dir> <id> <actor> <outage> <observed-at>
-    local cdir="$1" id="$2" actor="$3" dir saturated=false record="$1/results/tor-heal-outage.json" old='{}' next now
+    local cdir="$1" id="$2" actor="$3" dir saturated=false record="$1/results/tor-heal-outage.json" old='{}' next now status est='' pend='' built='@'
     PITHEAD_LOCK_TIMEOUT=0 mutation_lock_acquire tor-history || return 1
     [ "${_PITHEAD_LOCK_OWNED:-0}" = 1 ] || return 1
     now=$(date +%s)
@@ -55,12 +54,22 @@ control_tor_history() ( # <control-dir> <id> <actor> <outage> <observed-at>
         return 0
     fi
     tor_recovery_state_saturated "$dir/state" && saturated=true
-    control_write_result "$cdir/results" "$id" "$(jq -n --argjson s "$saturated" '{status:"applied",action:"tor-history",saturated:$s,ts:(now|floor)}')"
+    status=$(tor_recovery_circuit_status) || status=
+    if [[ "$status" =~ ^circuit-established=([01])\ pending=([0-9]+)(\ built=([0-9,]*))?$ ]]; then
+        est=${BASH_REMATCH[1]} pend=${BASH_REMATCH[2]}
+        if [ "${status#* built=}" = "$status" ]; then built='@'; else built=${status#* built=}; fi
+    fi
+    control_write_result "$cdir/results" "$id" "$(jq -n --argjson s "$saturated" --arg est "$est" --arg pend "$pend" --arg built "$built" '{status:"applied",action:"tor-history",saturated:$s,circuit_established:(if $est == "" then null else $est == "1" end),pending_circuits:(if $pend == "" then null else ($pend | tonumber) end),built_circuits:(if $built == "@" then null else ($built | split(",") | map(select(. != "") | tonumber)) end),ts:(now|floor)}')"
     control_audit "$cdir/audit/control.log" "$id" "$actor" tor-history applied
 )
 
-# Third class: two failed heal rounds from the SAME sustained outage. The host records its own
-# times, independent of the persistent NEWNYM budget, and recovery invalidates the evidence.
+control_tor_history_refusal() {
+    local state=failed error="history observation unavailable"
+    [ "$4" != "${PITHEAD_EX_LOCK_TIMEOUT:-75}" ] || { state=lock_refused error="host mutation lock held"; }
+    control_write_result "$1/results" "$2" "$(jq -n --arg s "$state" --arg e "$error" '{status:$s,error:$e,ts:(now|floor)}')"
+    control_audit "$1/audit/control.log" "$2" "$3" tor-history "$state"
+}
+
 tor_recovery_heal_outage() { # <control dir>; read-only
     local record="$1/results/tor-heal-outage.json"
     [ -f "$record" ] && [ ! -L "$record" ] || return 1
@@ -113,11 +122,8 @@ tor_recovery_bootstrap_sample() {
 }
 
 tor_recovery_bootstrap_stalled() { # <state> <start of observation window>
-    local first second warnings
-    first=$(tor_recovery_bootstrap_sample) || return 1
-    sleep 180
-    second=$(tor_recovery_bootstrap_sample) || return 1
-    [ "$first" = "$second" ] || return 1
+    local warnings
+    tor_recovery_bootstrap_persistent || return 1
     # A transient RPC outage must not bypass the ordinary chain-evidence refusals.
     # If it answers now, a fresh invocation must take the running-chain path.
     if tor_recovery_info >/dev/null 2>&1; then return 1; fi
@@ -195,7 +201,7 @@ tor_recovery_refusal() {
 }
 
 tor_recover() { # check | apply; explicit operator action only
-    local mode="$1" outage dir state first second stamp now last backup healthy=0 info identities started_before started_after i
+    local mode="$1" reason outage dir state first second stamp now last backup healthy=0 info identities started_before started_after i
     case "$mode" in check | apply) ;; *) error "Usage: ./pithead tor-recover check|apply" ;; esac
     require_deployed
     # An active host operation is a refusal, not a queued mutation against changing state.
@@ -239,7 +245,9 @@ tor_recover() { # check | apply; explicit operator action only
         tor_recovery_refusal
         return 1
     fi
-    if ! tor_recovery_state_saturated "$state"; then
+    if tor_recovery_state_saturated "$state"; then
+        reason=saturated
+    elif ! reason=$(tor_recovery_unsaturated_reason); then
         warn "Tor recovery refused: circuit history is not saturated."
         mutation_lock_release
         tor_recovery_refusal
@@ -247,12 +255,16 @@ tor_recover() { # check | apply; explicit operator action only
     fi
     first=
     outage=0
-    if tor_recovery_heal_outage "$(env_get CONTROL_DIR)" && tor_recovery_egress_down; then
+    if [ "$reason" != saturated ]; then
+        :
+    elif tor_recovery_heal_outage "$(env_get CONTROL_DIR)" && tor_recovery_egress_down; then
         outage=1
     elif [ "$(docker inspect monerod --format '{{.State.Running}}' 2>/dev/null)" = true ]; then
         first=$(tor_recovery_info) || first=
     fi
-    if [ "$outage" -eq 1 ]; then
+    if [ "$reason" != saturated ]; then
+        log "Tor circuit history is not saturated; reset reason: $reason, and clearnet egress is still down."
+    elif [ "$outage" -eq 1 ]; then
         log "Tor circuit history is saturated; the dashboard heal recorded two failed recovery rounds over a sustained outage and clearnet egress is still down."
     elif [ -n "$first" ]; then
         sleep 180
@@ -325,7 +337,7 @@ tor_recover() { # check | apply; explicit operator action only
         return 1
     fi
     if [ "$(tor_recovery_mount)" != "$dir" ] || ! sudo test -f "$state" || sudo test -L "$state" ||
-        ! tor_recovery_state_saturated "$state" ||
+        { [ "$reason" = saturated ] && ! tor_recovery_state_saturated "$state"; } ||
         ! sudo mv -n -- "$state" "$backup" || sudo test -e "$state" || ! sudo test -f "$backup"; then
         warn "Tor recovery could not back up circuit state; starting Tor again."
         tor_recovery_restore_start "$dir" "$identities" || true

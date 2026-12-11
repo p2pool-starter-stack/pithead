@@ -262,17 +262,13 @@ os_update() {
         error "rauc is not available here — OS updates apply to the appliance image, not a checkout install."
     [ -f "$bundle" ] || error "No such bundle: $bundle"
 
-    # Verify the bundle explicitly, before anything reads its metadata (#1041). `rauc info`
-    # checks the signature against the system keyring before it prints anything, so a bad
-    # signature fails right here with RAUC's own precise diagnosis on stderr (e.g. "signature
-    # verification failed: Verify error: self-signed certificate" — a bundle signed by a chain
-    # this machine doesn't trust). Captured explicitly rather than left to whatever later reads
-    # the bundle: the dashboard's os-verify/os-install doors already run this same check
-    # (os_verify_bundle_reason) before this CLI path ever runs, but the CLI's own os-update had
-    # nothing playing that role, so its ERR trap fired with no diagnosis to show for it.
-    local rauc_info_err rauc_rc=0
+    local rauc_info_err rauc_rc=0 clock_reason
+    clock_reason=$(os_clock_floor_reason)
+    [ -z "$clock_reason" ] || error "$clock_reason"
     rauc_info_err=$(rauc info "$bundle" 2>&1 >/dev/null) || rauc_rc=$?
     if [ "$rauc_rc" -ne 0 ]; then
+        clock_reason=$(os_rauc_clock_reason "$rauc_info_err")
+        [ -z "$clock_reason" ] || error "$clock_reason"
         error "rauc could not verify this bundle.${rauc_info_err:+ rauc said: $(printf '%s' "$rauc_info_err" | tail -1 | tr -d '[:cntrl:]' | head -c 300)}"
     fi
 

@@ -92,6 +92,9 @@ before #4254 has no list, and the watch reports that instead.
 
 The release ingredients manifest records the appliance's baked RigForge commit from
 `RIGFORGE_REF` in `os/rootfs/Dockerfile` alongside the stack component pins.
+The built-in miner's RigForge tree is baked at image build because nothing can be installed later: apt cannot
+run on the read-only root, and a read-write-remount install leaves its `/etc` state on the volatile overlay,
+where the first reboot breaks the compiler.
 One pin is not spelled as a version. The appliance pins RigForge by commit, so that a moved tag
 cannot change what is baked; the pin watcher resolves the latest release tag to the commit it names and
 compares the two commits. Comparing the commit against the tag directly would read stale for ever,
@@ -195,6 +198,22 @@ is no back-merge and no post-release repair step ([#1076]; releases through v1.1
 `develop` after the final cut commit sit ahead of `main`, the normal state between releases.
 `release.sh` warns (it does not abort) when the working tree is on any branch other than `develop`.
 
+The release is pinned to the commit preflight read. Preflight refuses a tag that already exists
+locally or on `origin`, and refuses (outside `--dry-run` and `PITHEAD_REHEARSAL=1`, where it only
+warns) a version whose `:vX.Y.Z` image tag is already in the registry. Before building the bundle,
+publish refuses if `HEAD` is no longer the gated commit or the tree is dirty, and the tag is created
+with `git tag -a "$TAG" "$GIT_COMMIT"`, so a `git pull` during the multi-hour gate cannot make the
+tag, images and bundle disagree.
+
+That publish check runs after the images are promoted. If it stops a cut, rerunning `release.sh`
+is refused, because the `:vX.Y.Z` image tag now exists. Recover by hand instead. Check out the
+gated commit that the refusal names, and review `git status --porcelain` until it is empty (remove
+any files the release tests left behind). Nothing was tagged, and no manifest or bundle was built.
+Then run the remaining steps of `publish()` in `scripts/release/bundle.sh` from that commit:
+`write_manifest`, `make_bundle`, `append_bundle_sha256` and, on a signed cut, `sign_bundle`; then
+tag the commit, push the tag, fast-forward `main`, and create the GitHub Release with the bundle,
+its signature and the manifest.
+
 The fast-forward push cannot ride a PR: GitHub merges a PR by merge commit, squash, or rebase,
 each of which mints a new commit, and the point is that `main` gains no object the tag does not
 already name. The Main Branch ruleset requires PRs from everyone except organization admins, so
@@ -210,10 +229,10 @@ Release notes, where operators actually read it. The branch model itself is in
 
 ### Forward merges into release-line branches
 
-Work for upcoming releases integrates on release-line branches named `develop-vX.Y.Z`: the
-patch line while a patch cut is in flight (for example `develop-v2.0.3`) and the next feature
-line (`develop-v2.1.0`). After every patch release is published, forward-merge `develop` into
-each open release-line branch, so the cut commit and every fix on `develop` reach those lines.
+`develop` carries the next patch release, and every security and bug fix lands there. A
+release-line branch named `develop-vX.Y.Z`, for example `develop-v2.1.0`, takes feature work for a
+later release only. After every patch release is published, forward-merge `develop` into each open
+release-line branch, so the cut commit and every fix on `develop` reach those lines.
 
 The `develop-v*` branches carry the same protection as `develop`: the same required checks and
 `adversarial-review` status, one approving review, stale approvals dismissed, admins included,
@@ -244,21 +263,51 @@ gh pr merge <n> --merge
 
 This is the one PR that is not squashed. A squash or rebase mints new commits, so `develop`
 never becomes an ancestor of the release line, and every later forward merge conflicts again on
-changes that were already merged. Merge commits are enabled on the repository for this case only.
+changes that were already merged. Merge commits are enabled on the repository for this case and
+the fold below only.
 
 [#3664]: https://github.com/p2pool-starter-stack/pithead/issues/3664
+
+### Folding a release line back into develop
+
+When a release line's work moves onto `develop`, fold the line back with a merge commit, as
+`develop-v2.0.3` was in [#3959]. First forward-merge `develop` into the line, so both sides carry
+the same version metadata and the line's `[Unreleased]` changelog entries already include
+`develop`'s. Then cut a `fold/` branch from `develop`, merge the line into it, and open the PR into
+`develop`:
+
+```bash
+git fetch origin develop develop-v2.0.5
+git switch -c fold/develop-v2.0.5-into-develop origin/develop
+git merge --no-ff origin/develop-v2.0.5
+git push origin fold/develop-v2.0.5-into-develop
+```
+
+The result keeps `develop`'s `VERSION`. Merge the PR with `gh pr merge <n> --merge`. The line then
+becomes an ancestor of `develop`, so the open PRs into the line retarget to `develop` with no
+rebase. Retarget them after the merge. The line branch is protected against deletion, so removing
+it is the owner's decision.
+
+[#3959]: https://github.com/p2pool-starter-stack/pithead/pull/3959
 
 ### Pipeline: stage → smoke-test → promote
 
 Ahead of stage 1, and outside the numbered pipeline the tool prints, `release.sh` runs one
-additional preflight check: it requires a successful `bench-ci/tier4` commit status on the exact
-release SHA from the dedicated bench-ci GitHub App. Both `BENCH_CI_APP_ID` (that App's numeric id)
-and `BENCH_CI_APP_SLUG` (`pithead-bench-ci`) are required on the release box, with no defaults. They
-may come from the [release env file](release-server.md#the-lintrelease-toolchain). Dry runs enforce
-the lint/test toolchain on the run's effective PATH, just as a real cut does. A dry run still does
-not run `make test` or the integration matrix: it prints their commands. The
+additional preflight check: the release status gate. When enabled it requires a successful
+commit status, under the context named by `RELEASE_REQUIRED_STATUS_CONTEXT`, on the exact
+release SHA, published by the GitHub App identified by `RELEASE_REQUIRED_STATUS_APP_ID` (that
+App's numeric id) and `RELEASE_REQUIRED_STATUS_APP_SLUG` (its slug). All three are settings with
+no defaults and may come from the
+[release env file](release-server.md#the-lintrelease-toolchain); when any one is set, all three
+are required. The gate is optional: with all three unset it skips with a log message, for a
+release lane that has not provisioned its status-publishing App yet. That skip is attested, not
+assumed — the manual attestation is then the only gate: before the cut, read the exact release
+SHA's status and job evidence by hand and record it in the release issue, as the e2e step below
+does. This repo's lane sets all three: context `bench-ci/tier4`, App `pithead-bench-ci`. The
 bench publishes that status only after its full tier-4 suite completes; a missing, failed,
-unreadable, or wrong-App status aborts the cut before anything is built. Under `--dry-run` the
+unreadable, or wrong-App status aborts the cut before anything is built. Dry runs enforce the
+lint/test toolchain on the run's effective PATH, just as a real cut does. A dry run still does
+not run `make test` or the integration matrix: it prints their commands. Under `--dry-run` the
 verdict is printed as a warning and the rehearsal continues, so a preview still runs end to end.
 
 1. Preflight: check the clean working tree, then build the git-ignored `pithead` executable from
@@ -335,7 +384,7 @@ verdict is printed as a warning and the rehearsal continues, so a preview still 
 
 Set `PITHEAD_REHEARSAL=1` and `PITHEAD_REGISTRY` to a non-production registry namespace.
 Rehearsal refuses the production namespace even with `--dry-run`. It runs every normal gate
-(preflight including signing, tier-4 status, the test gate and smoke), promotes and signs the
+(preflight including signing, the release status gate, the test gate and smoke), promotes and signs the
 scratch images, then stops before `publish`: no git tag, GitHub Release or install bundle is
 published. Release runs, including draft releases, require the owner's sign-off.
 
@@ -459,7 +508,7 @@ budget can then evict the unprotected baseline. Keep other KVM jobs off that ben
 reports the pin held, and confirm the image cache still lists the commit right before submitting
 provision. The cut cannot seed itself: `old_image` needs a strictly older build.
 
-Submit seven KVM jobs, each with a 240-minute timeout. A single `phases=["all"]` job exceeds that
+Submit eight KVM jobs, each with a 240-minute timeout. A single `phases=["all"]` job exceeds that
 cap, and so does the boot group with provision.
 
 - Boot group: boot, update, install.
@@ -478,6 +527,19 @@ cap, and so does the boot group with provision.
 - Provision: provision and setup-defaults against the seeded baseline, pinned to the seeded bench.
 - Crossupdate: the update from the previous release, which is the path existing installs take,
   pinned to a bench that keeps that release's image.
+- Realupgrade: the opt-in `realupgrade` phase (#4193). It fetches the newest published appliance
+  image older than the tag (its `.sha256` verified), always patches a scratch copy offline
+  (the dev signer appended to the RAUC keyring beside the release certificate, and
+  `/etc/pithead-variant` set to `debug`), because the phase can only build a dev-signed debug
+  candidate. A rerun of this phase therefore never boots the published image unmodified: the
+  unmodified signed-release boot is proved by the provision and crossupdate jobs on signed
+  artefacts. It ages the guest through the dashboard, upgrades it through the dashboard to the exact-SHA
+  candidate, then soaks for 10 minutes with one extra reboot and runs the hard-reset negative
+  control. It is one job (62 minutes in bench job 787, under the 240-minute cap); it is the single payload the recipe submits (the candidate is built once; the guest is
+  provisioned twice, for the upgrade/soak and for the negative control); if a measured run needs more, submit
+  `realupgrade-main` (upgrade and soak) and `realupgrade-negctl` (the negative control) as two
+  jobs, which makes nine KVM jobs and nine payloads in this recipe; list both job IDs in the e2e
+  job's `after` and read ten jobs, not nine, at the e2e gate.
 
 Set four inputs first: `BASELINE_SHA`, the seeded baseline; `PROVISION_BENCH_URL`, the API base of
 the bench that pins it; `PREVIOUS_RELEASE_SHA`, from `git rev-parse "vX.Y.Z^{commit}"` for the
@@ -528,21 +590,28 @@ printf 'KVM crossupdate idempotency key: %s\n' "$KVM_CROSS_KEY"
 KVM_CROSS_ID=$(jq -n --arg sha "$SHA" --arg ref "$REF" --arg key "$KVM_CROSS_KEY" --arg prev "$PREVIOUS_RELEASE_SHA" \
   '{repo:"pithead",commit:$sha,ref:$ref,tier:"tier4-kvm",options:{phases:["crossupdate"],old_image_commit:$prev},local_only:true,timeout_minutes:240,submitted_by:"release/devops",note:"release KVM crossupdate",idempotency_key:$key}' \
   | curl -fsS -X POST "$CROSSUPDATE_BENCH_URL/jobs" -H 'Content-Type: application/json' --data-binary @- | jq -er '.job.id')
-printf 'KVM jobs: %s %s %s %s %s %s %s @%s\n' "$KVM_BOOT_ID" "$KVM_RIG_ID" "$KVM_FAULT_ID" \
-  "$KVM_IMGUP_ID" "$KVM_STACK_ID" "$KVM_PROV_ID" "$KVM_CROSS_ID" "$SHA"
+KVM_REAL_KEY=$(uuidgen)
+printf 'KVM realupgrade idempotency key: %s\n' "$KVM_REAL_KEY"
+KVM_REAL_ID=$(jq -n --arg sha "$SHA" --arg ref "$REF" --arg key "$KVM_REAL_KEY" \
+  '{repo:"pithead",commit:$sha,ref:$ref,tier:"tier4-kvm",options:{phases:["realupgrade"]},timeout_minutes:240,submitted_by:"release/devops",note:"release KVM realupgrade",idempotency_key:$key}' \
+  | curl -fsS -X POST "$BENCH_CI_URL/jobs" -H 'Content-Type: application/json' --data-binary @- | jq -er '.job.id')
+printf 'KVM jobs: %s %s %s %s %s %s %s %s @%s\n' "$KVM_BOOT_ID" "$KVM_RIG_ID" "$KVM_FAULT_ID" \
+  "$KVM_IMGUP_ID" "$KVM_STACK_ID" "$KVM_PROV_ID" "$KVM_CROSS_ID" "$KVM_REAL_ID" "$SHA"
 ```
 
-Read all seven completed KVM jobs' full status, logs, artifacts and evidence. Require `success`, zero failed
+Read all eight completed KVM jobs' full status, logs, artifacts and evidence. Require `success`, zero failed
 rows and a reason for every skip. These jobs run before e2e, so an e2e failure cannot cancel their
 battery proof. A failed KVM group prevents the final e2e gate from running.
 
 Every KVM job is bound to the exact tag SHA. `SHA` is the commit that will be tagged; a job whose
 `commit` differs from it is not evidence for the release, however recently it passed. Any change
 after the battery, including a digest re-pin or a version bump, makes the whole KVM set stale:
-rerun the boot group, the four rig-group splits, provision and crossupdate on the new SHA and
-read them again before submitting e2e. `release.sh` refuses to publish unless the tag SHA itself carries a successful
-`bench-ci/tier4` status from the bench-ci App, but that check reads only the status on the
-release commit and never the KVM jobs' `commit` fields (`require_bench_tier4` in
+rerun the boot group, the four rig-group splits, provision, crossupdate and realupgrade on the new
+SHA and read them again before submitting e2e. Crossupdate, provision and realupgrade rerun after
+any post-battery change, because the update path they prove is the one a digest re-pin or
+version bump alters. `release.sh` refuses to publish unless the tag SHA itself carries a successful
+`bench-ci/tier4` status from the configured App, but that check reads only the status on the
+release commit and never the KVM jobs' `commit` fields (`require_release_status_gate` in
 `scripts/release/preflight.sh`). Confirming the rerun before publishing is therefore a
 procedural step the operator verifies, not a tool enforcement. The
 2.0.2 release shipped one commit after the commit its crossupdate and provision jobs proved
@@ -554,8 +623,8 @@ through the dashboard's own update door, so the in-flight flag is armed. After t
 requires the flag's `blocking` list to name the dashboard container and the served banner module to
 carry its `Blocked by:` clause. Both slots of that phase are built from one tree, so they share a
 version and pithead-boot writes no `rolled_back` verdict there; the verdict itself is asserted by
-the real-upgrade scenario ([#3911](https://github.com/p2pool-starter-stack/pithead/issues/3911)),
-whose slots differ. On any failure the job keeps the failed boot's
+the `realupgrade` phase ([#3911](https://github.com/p2pool-starter-stack/pithead/issues/3911),
+[#4193](https://github.com/p2pool-starter-stack/pithead/issues/4193)), whose slots differ. On any failure the job keeps the failed boot's
 `pithead-boot` journal, the verdict JSON, grubenv and the doctor output in
 `pithead-os-serial.log.leg5-evidence` and prints it, bounded, to the job log.
 
@@ -574,7 +643,7 @@ Use `targeted` until the frozen SHA includes the harness fix from
 [#3026](https://github.com/p2pool-starter-stack/pithead/issues/3026); then set `E2E_MODE=matrix`.
 Keep the real rig in the run. Only the owner may authorize `no_rig` after reviewing failures
 confined to rigforge-control harness rows. The final e2e job alone requests the aggregate status,
-with the boot group and the four rig-group splits in `after`. A bench resolves `after` only
+with the boot group, the four rig-group splits and realupgrade in `after`. A bench resolves `after` only
 against its own jobs, and the provision and crossupdate jobs belong to their pinned benches, so
 the block first refuses to submit unless both of those completed with `success`:
 
@@ -587,16 +656,16 @@ E2E_KEY=$(uuidgen)
 printf 'e2e idempotency key: %s\n' "$E2E_KEY"
 jq -n --arg sha "$SHA" --arg ref "$REF" --arg key "$E2E_KEY" --arg mode "$E2E_MODE" \
   --argjson boot "$KVM_BOOT_ID" --argjson rig "$KVM_RIG_ID" --argjson fault "$KVM_FAULT_ID" \
-  --argjson imgup "$KVM_IMGUP_ID" --argjson stack "$KVM_STACK_ID" \
-  '{repo:"pithead",commit:$sha,ref:$ref,tier:"tier4-e2e",options:{mode:$mode},after:[$boot,$rig,$fault,$imgup,$stack],status_gate:true,submitted_by:"release/devops",note:"release status gate",idempotency_key:$key}' \
+  --argjson imgup "$KVM_IMGUP_ID" --argjson stack "$KVM_STACK_ID" --argjson real "$KVM_REAL_ID" \
+  '{repo:"pithead",commit:$sha,ref:$ref,tier:"tier4-e2e",options:{mode:$mode},after:[$boot,$rig,$fault,$imgup,$stack,$real],status_gate:true,submitted_by:"release/devops",note:"release status gate",idempotency_key:$key}' \
   | curl -fsS -X POST "$BENCH_CI_URL/jobs" -H 'Content-Type: application/json' --data-binary @- | jq -er '.job.id'
 ```
 
-Read the completed e2e job's full status, log, artifacts and evidence. All eight jobs must carry
+Read the completed e2e job's full status, log, artifacts and evidence. All nine jobs must carry
 the same SHA and ref. A failed or cancelled leg cannot yield a
 successful aggregate status. Confirm the exact commit's newest `bench-ci/tier4` status is
-`success` and its creator is the configured bench-ci App before running `release.sh`; record all
-eight job IDs and the SHA in the release issue. Remove a rehearsal branch after confirming its
+`success` and its creator is the configured App before running `release.sh`; record all
+nine job IDs and the SHA in the release issue. Remove a rehearsal branch after confirming its
 status with `git push origin --delete "$REF"`. If a submission is refused, stop and report it to
 bench-ci; retain its printed idempotency key for a retry.
 

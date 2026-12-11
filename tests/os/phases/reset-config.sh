@@ -57,7 +57,7 @@ _phase_reset_config() {
         bad "could not install the config-reset shutdown probe"
         return 1
     fi
-    if _reboot_wait "umask 077; cd /data/pithead && bash .reset-config-probe.sh > .reset-config-output.log 2>&1" 300; then
+    if _reset_reboot_audited "umask 077; cd /data/pithead && bash .reset-config-probe.sh > .reset-config-output.log 2>&1" 300; then
         ok "guest returned after the config-reset reboot"
     else
         bad "guest never returned after config-reset — BRICKED"
