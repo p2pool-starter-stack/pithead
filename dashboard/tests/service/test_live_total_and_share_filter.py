@@ -108,3 +108,16 @@ class TestAddChecked:
         empty = self._sm([])
         add_checked(empty, 1, 5.0, {"difficulty": 2.5e6})
         empty.add_shares.assert_called_once_with(1, 5.0, 2.5e6)
+
+
+class TestRecordSharesWiring:
+    async def test_data_service_hook_filters_burst(self):
+        from mining_dashboard.service.data_setup import DataSetupMixin
+
+        svc = DataSetupMixin.__new__(DataSetupMixin)
+        svc.state_manager = MagicMock()
+        svc.state_manager.get_shares.return_value = [{"ts": time.time() - 60, "difficulty": 330e6}]
+        await svc._record_shares(75, time.time(), {"difficulty": 2.5e6})
+        svc.state_manager.add_shares.assert_not_called()
+        await svc._record_shares(1, 5.0, {"difficulty": 320e6})
+        svc.state_manager.add_shares.assert_called_once_with(1, 5.0, 320e6)
