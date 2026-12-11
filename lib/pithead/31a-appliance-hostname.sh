@@ -54,7 +54,6 @@ appliance_reconcile_mdns_interfaces() {
 
 # Only call after validation/confirmation, in setup, boot render or a successful apply.
 # Resolution and preview use the pure label helper above, never this privileged step.
-# The optional argument names the machine's role: wizard, rig or coordinator.
 reconcile_appliance_hostname() {
     [ "${PITHEAD_DRY_RUN:-0}" != 1 ] || return 0
     local name refresh=0 ifaces nics

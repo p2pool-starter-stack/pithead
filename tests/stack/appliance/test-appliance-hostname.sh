@@ -248,7 +248,7 @@ echo "== unit: the appliance claims a free .local name and never pithead.local a
 CL="$SANDBOX/claim"
 mkdir -p "$CL"
 
-cl_run() { # <op> [args...]: a throwaway appliance whose LAN already answers for every taken-<label> file
+cl_run() {
     (
         cd "$CL" || exit 1
         # shellcheck source=/dev/null

@@ -8,7 +8,7 @@
 #      public values (the RFC 3849 documentation prefix, Cloudflare/Google public resolvers).
 #   2. /home/<name> literal paths — allowed only for obvious placeholder names.
 #   3. .lan/.internal hostnames (outside tests/docs fixture context) and .local hostnames other
-#      than pithead.local and pithead-wizard.local (the product's own documented mDNS name).
+#      than pithead.local (the product's own documented mDNS name).
 #   4. private-range IPv4 literals (10/8, 172.16/12, 192.168/16) — allowed in tests/docs/build
 #      entrypoints/config templates, plus the compose file's documented 172.28.0.0/16 default
 #      wherever that exact default is referenced.
