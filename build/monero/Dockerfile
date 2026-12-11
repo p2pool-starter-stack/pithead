@@ -3,6 +3,7 @@ FROM ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce
 
 RUN for attempt in 1 2 3; do apt-get update && break || { [ "$attempt" = 3 ] && exit 1; sleep "$((attempt * 5))"; }; done && apt-get install -y \
     apt \
+    libc-bin libc6 \
     bzip2 ca-certificates curl gettext-base jq \
     && rm -rf /var/lib/apt/lists/*
 
