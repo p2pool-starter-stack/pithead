@@ -2,11 +2,7 @@ import json
 import logging
 import os
 
-from mining_dashboard.config.worker_endpoints import (
-    load_energy_config,
-    load_local_miner,
-    load_worker_endpoints,
-)
+from mining_dashboard.config.worker_endpoints import load_energy_config, load_worker_endpoints
 
 logger = logging.getLogger("Config")
 
@@ -257,7 +253,6 @@ OS_UPDATE_STATE_PATH = os.environ.get(
 )
 
 WORKER_READ_TOKENS_PATH, DASHBOARD_WORKERS = "/control/masked/worker-read-tokens.json", None
-LOCAL_MINER_PATH = "/control/masked/local-miner.json"
 
 
 def current_worker_endpoints():
@@ -265,11 +260,7 @@ def current_worker_endpoints():
     tokens_env = os.environ.get("WORKER_API_TOKENS", "")
     if DASHBOARD_WORKERS is not None:
         return DASHBOARD_WORKERS
-    entries = load_worker_endpoints(HOST_CONFIG_PATH, WORKER_READ_TOKENS_PATH, tokens_env)
-    local = load_local_miner(LOCAL_MINER_PATH)
-    if local and all(e["name"] != local["name"] for e in entries):
-        entries = [*entries, local]
-    return entries
+    return load_worker_endpoints(HOST_CONFIG_PATH, WORKER_READ_TOKENS_PATH, tokens_env)
 
 
 DASHBOARD_ENERGY = load_energy_config(HOST_CONFIG_PATH)

@@ -28,6 +28,9 @@ class WorkerProber:
         ]
         probed = iter(await asyncio.gather(*probes))
         results = [next(probed) if ok else {} for ok in wanted]
+        for w, r in zip(workers, results, strict=True):
+            if r and client.is_local_miner(w["ip"], w["name"]):
+                r["local_miner"] = True
         self._answered = {
             (w["name"], w["ip"]) for w, r in zip(workers, results, strict=True) if r.get("api_ok")
         }

@@ -14,20 +14,13 @@ from mining_dashboard.config.config import (
     XMRIG_API_TOKEN,
     current_worker_endpoints,
 )
-
-# The writable-key allowlist lives with the WRITE path (control_service) and is imported here
-# rather than restated: a second literal would be a third copy of the same list, and the existing
-# drift guard only compares the dashboard's copy against pithead's. control_service imports only
-# `config`, so this does not close an import cycle. SECRET_SENTINEL is the same reuse: one literal
-# shape for "masked" shared by the host-config path and this one (#1548).
+from mining_dashboard.config.worker_endpoints import visible_endpoints
 from mining_dashboard.helper.http import ResponseTooLarge, bounded_read
 from mining_dashboard.service.control_service import SECRET_SENTINEL, WORKER_WRITABLE_KEYS
 
 WORKER_ENDPOINTS = None
 _MAX_NAME_TOKEN = 128
-
 _MAX_SUMMARY_BYTES = 1024 * 1024
-
 _WARN_INTERVAL_S = 300
 
 try:
@@ -303,21 +296,9 @@ def _rig_id_agrees(entry, rig_id):
     return not (entry_id and rig_id and entry_id != rig_id)
 
 
-def _is_bridge_gateway(ip):
-    host, _, port = str(ip).strip().partition(":")
-    if port and not port.isdigit():
-        return False
-    try:
-        addr = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return addr.version == _INTERNAL_NET.version and addr == _INTERNAL_NET[1]
-
-
 def _worker_override(name_token, safe_ip, rig_id=None, source_ip=None):
     entries = WORKER_ENDPOINTS if WORKER_ENDPOINTS is not None else current_worker_endpoints()
-    if not _is_bridge_gateway(source_ip):
-        entries = [e for e in entries if not e.get("local_miner")]
+    entries = visible_endpoints(entries, source_ip, _INTERNAL_NET)
     if rig_id:
         for entry in entries:
             if entry.get("rig_id") == rig_id:
@@ -395,16 +376,15 @@ class XMRigWorkerClient:
             hint if hint is not None else self._fix_hint(),
         )
 
-    @staticmethod
-    def _failed(adopted, local):
-        return {"api_ok": False, "adopted": adopted, **({"local_miner": True} if local else {})}
+    def is_local_miner(self, ip, name):
+        entry = _worker_override(name.split("+")[0].strip()[:_MAX_NAME_TOKEN], None, source_ip=ip)
+        return bool(entry and entry.get("local_miner"))
 
     async def get_stats(self, ip, name):
         name_token = name.split("+")[0].strip()[:_MAX_NAME_TOKEN] if name else ""
         safe_ip = _safe_probe_host(ip)
         override = _worker_override(name_token, safe_ip, source_ip=ip) or {}
         adopted = bool(override.get("token"))
-        local = bool(override.get("local_miner"))
         if "host" in override:
             host = override["host"]
         elif safe_ip:
@@ -418,11 +398,11 @@ class XMRigWorkerClient:
             headers = self._auth_header(name_token, override["read_token"])
         elif override.get("api_token"):
             self._warn(host, name_token, url, "probe token missing", "check host/port")
-            return self._failed(adopted, local)
+            return {"api_ok": False, "adopted": adopted}
         elif override.get("token"):
             hint = "the control token is likely under RigForge's 32-char read-derivation floor"
             self._warn(host, name_token, url, "adopted rig's read credential unavailable", hint)
-            return self._failed(adopted, local)
+            return {"api_ok": False, "adopted": adopted}
         else:
             headers = self._auth_header(name_token, "")
 
@@ -439,15 +419,12 @@ class XMRigWorkerClient:
                         )
                     except ResponseTooLarge:
                         self._warn(host, name, url, f"body over {_MAX_SUMMARY_BYTES} bytes")
-                        return self._failed(adopted, local)
+                        return {"api_ok": False, "adopted": adopted}
                     payload = json.loads(body)
                     if isinstance(payload, dict):
                         payload = usable_reply(payload)
                         self._warned.pop(host, None)
                         payload["api_ok"], payload["adopted"] = True, adopted
-                        payload.pop("local_miner", None)
-                        if local:
-                            payload["local_miner"] = True
                         payload["identity_change"] = False
                         claimed = _feed_rig_id(payload)
                         if claimed and override.get("rig_id") != claimed:
@@ -459,9 +436,9 @@ class XMRigWorkerClient:
                                 payload["identity_change"] = True
                         return payload
                     self._warn(host, name, url, f"HTTP 200 but body was {type(payload).__name__}")
-                    return self._failed(adopted, local)
+                    return {"api_ok": False, "adopted": adopted}
                 self._warn(host, name, url, f"HTTP {response.status}")
-                return self._failed(adopted, local)
+                return {"api_ok": False, "adopted": adopted}
         except Exception as e:
             self._warn(host, name, url, f"{type(e).__name__}: {e}")
-            return self._failed(adopted, local)
+            return {"api_ok": False, "adopted": adopted}

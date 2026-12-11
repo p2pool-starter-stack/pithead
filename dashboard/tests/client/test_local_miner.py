@@ -7,6 +7,7 @@ from mining_dashboard.client.xmrig_client import XMRigWorkerClient
 from mining_dashboard.config import config as cfg
 from mining_dashboard.config.worker_endpoints import load_local_miner
 from mining_dashboard.service.data_helpers import _merge_direct_stats
+from mining_dashboard.service.worker_probe import WorkerProber
 from tests.client.test_xmrig_client import FakeResponse, FakeSession
 
 GATEWAY = "172.28.0.1"
@@ -26,10 +27,19 @@ def local_endpoints(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_non_gateway_row_is_never_tagged_as_the_local_miner(local_endpoints):
+    row = {"name": "pithead", "ip": "10.0.0.7", "status": "online"}
+    session = FakeSession(response=FakeResponse(200, {"uptime": 5}))
+    [result] = await WorkerProber().probe(XMRigWorkerClient(session), [row])
+    assert "local_miner" not in result
+    assert [url for url, _ in session.calls] == ["http://10.0.0.7:8080/1/summary"]
+
+
+@pytest.mark.asyncio
 async def test_own_miner_is_probed_at_the_rendered_host_and_port(local_endpoints):
     session = FakeSession(response=FakeResponse(200, {"uptime": 5}))
     result = await XMRigWorkerClient(session).get_stats(GATEWAY, "pithead")
-    assert result["api_ok"] is True and result["local_miner"] is True
+    assert result["api_ok"] is True
     [(url, headers)] = session.calls
     assert url == "http://127.0.0.1:8081/1/summary"
     assert headers == {"Authorization": f"Bearer {TOKEN}"}
@@ -55,11 +65,10 @@ async def test_other_bridge_clients_are_still_not_probed(local_endpoints):
 @pytest.mark.asyncio
 async def test_unreachable_api_is_reported_as_such(local_endpoints):
     session = FakeSession(exc=OSError("refused"))
-    result = await XMRigWorkerClient(session).get_stats(GATEWAY, "pithead")
+    row = {"name": "pithead", "ip": GATEWAY, "status": "online", "uptime": 5}
+    [result] = await WorkerProber().probe(XMRigWorkerClient(session), [row])
     assert result == {"api_ok": False, "adopted": False, "local_miner": True}
-    [w] = _merge_direct_stats(
-        [{"name": "pithead", "ip": GATEWAY, "status": "online", "uptime": 5}], [result], "3333"
-    )
+    [w] = _merge_direct_stats([row], [result], "3333")
     assert w["mining"]["state"] == "api_unreachable"
     assert w["local_miner"] is True and GATEWAY not in w["ip"]
 
@@ -92,8 +101,7 @@ def test_endpoints_include_the_local_miner_unless_a_named_entry_exists(tmp_path,
         json.dumps({"name": "pithead", "host": "127.0.0.1", "port": 8081, "read_token": TOKEN})
     )
     monkeypatch.setattr(cfg, "HOST_CONFIG_PATH", str(config_path))
-    monkeypatch.setattr(cfg, "WORKER_READ_TOKENS_PATH", str(tmp_path / "none.json"))
-    monkeypatch.setattr(cfg, "LOCAL_MINER_PATH", str(local_path))
+    monkeypatch.setattr(cfg, "WORKER_READ_TOKENS_PATH", str(tmp_path / "worker-read-tokens.json"))
     monkeypatch.setattr(cfg, "DASHBOARD_WORKERS", None)
     assert cfg.current_worker_endpoints() == [LOCAL]
     config_path.write_text(json.dumps({"workers": {"list": [{"name": "pithead"}]}}))

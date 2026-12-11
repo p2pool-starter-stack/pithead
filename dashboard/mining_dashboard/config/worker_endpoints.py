@@ -3,8 +3,10 @@
 # mount; worker endpoints also join bound read-only tokens from env. config.py passes paths to
 # avoid a circular import; worker endpoints are reloaded for atomic host updates.
 
+import ipaddress
 import json
 import logging
+import os
 import re
 
 logger = logging.getLogger("Config")
@@ -43,6 +45,17 @@ def _valid_watts(v):
 
 
 def load_worker_endpoints(path, read_tokens_path=None, tokens_env="") -> list[dict]:
+    out = _load_listed_endpoints(path, read_tokens_path, tokens_env)
+    if read_tokens_path:
+        local = load_local_miner(
+            os.path.join(os.path.dirname(read_tokens_path), "local-miner.json")
+        )
+        if local and all(e["name"] != local["name"] for e in out):
+            out.append(local)
+    return out
+
+
+def _load_listed_endpoints(path, read_tokens_path, tokens_env) -> list[dict]:
     """The validated workers.list[] entries (#506); invalid entries dropped, first name wins.
 
     The deprecated dashboard.workers[] fallback (#172) was removed in 2.0.0 (#1832): pithead
@@ -171,6 +184,18 @@ def load_worker_endpoints(path, read_tokens_path=None, tokens_env="") -> list[di
         seen.add(name)
         out.append(entry)
     return out
+
+
+def visible_endpoints(entries, source_ip, bridge_net):
+    """Entries a probe may use: the built-in miner's only for its bridge gateway source (#4650)."""
+    host, _, port = str(source_ip).strip().partition(":")
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        addr = None
+    if addr is not None and (not port or port.isdigit()) and addr == bridge_net[1]:
+        return entries
+    return [e for e in entries if not e.get("local_miner")]
 
 
 def load_local_miner(path):
