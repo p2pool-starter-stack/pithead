@@ -350,6 +350,3 @@ assert_eq "the manifest records the steps the limit skipped" \
 assert_eq "the skip names the limit" \
     "$(sb_man "$SN/x5" '[.failures[] | select(.status == "skipped") | .reason | contains("total time limit")] | all')" "true"
 assert_eq "the manifest states the total limit it applied" "$(sb_man "$SN/x5" '.limits.total_seconds')" "1"
-
-# shellcheck source=tests/stack/control/test-support-bundle-window.sh
-source "$HERE/control/test-support-bundle-window.sh"
