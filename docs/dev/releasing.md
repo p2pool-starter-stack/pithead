@@ -61,8 +61,8 @@ bumps on the component pins for the same reason.
 
 Four pins that no Dependabot ecosystem can read are bumped by `.github/workflows/pin-bump.yml`, which runs
 daily and on `workflow_dispatch` (a dispatch defaults to a dry run that only reports). For each of the
-`monero`, `p2pool` and `xmrig-proxy` ARG pairs and the appliance's `RIGFORGE_REF`,
-`scripts/watch/pin-bump.sh` reads the latest stable upstream release, downloads the asset and
+`monero`, `p2pool` and `xmrig-proxy` ARG pairs and the appliance's `RIGFORGE_VERSION`/`RIGFORGE_REF`
+pair, `scripts/watch/pin-bump.sh` reads the latest stable upstream release, downloads the asset and
 refuses to go on unless its sha256 equals the digest GitHub publishes for it (Monero: the entry in
 `hashes.txt`, whose signature is not verified), then opens one `dependencies`-labelled PR per upstream
 version that moves the version and hash together, so a stale hash never lands. `RIGFORGE_REF` is
@@ -95,8 +95,9 @@ The release ingredients manifest records the appliance's baked RigForge commit f
 The built-in miner's RigForge tree is baked at image build because nothing can be installed later: apt cannot
 run on the read-only root, and a read-write-remount install leaves its `/etc` state on the volatile overlay,
 where the first reboot breaks the compiler.
-One pin is not spelled as a version. The appliance pins RigForge by commit, so that a moved tag
-cannot change what is baked; the pin watcher resolves the latest release tag to the commit it names and
+The appliance pins RigForge by commit, so that a moved tag cannot change what is baked.
+`ARG RIGFORGE_VERSION` names the release that commit is, and a bump or a bake writes the version and
+the commit together; the pin watcher resolves the latest release tag to the commit it names and
 compares the two commits. Comparing the commit against the tag directly would read stale for ever,
 including straight after a correct bump.
 
