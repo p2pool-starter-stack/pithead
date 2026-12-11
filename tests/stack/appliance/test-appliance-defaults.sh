@@ -353,6 +353,7 @@ for h in node.invalid 8.8.8.8; do
     assert_eq "config.json keeps the original monero host" "$(jq -r '.monero.remote.host' "$V/config.json")" "$h"
     assert_eq "config.json keeps the original tari host" "$(jq -r '.tari.remote.host' "$V/config.json")" "tari.invalid"
     assert_contains "the doctor and status text names the nodes and the migration text" "$(cd "$V" && bash -c '. ./pithead; remote_node_migration_text')" "remote node down (monero, tari): hostname no longer allowed, use an IP literal"
+    assert_eq "doctor and status read no chain verdict for a migrated node" "$(cd "$V" && RED='{"monero":{"health":{"level":"red","reasons":["r"],"advice":"a"}},"tari":{"health":{"level":"red","reasons":["r"],"advice":"a"}}}' bash -c '. ./pithead; curl() { printf "%s" "$RED"; }; monero_chain_verdict; tari_chain_verdict')" ""
 done
 out="$(cd "$V" && bash -c '. "$1"; boot_remote_node_notice' _ "$ROOT/os/overlay/pithead-boot-stack-health" 2>&1)"
 assert_contains "the boot notice names the down node and the migration text" "$out" "pithead-boot: remote node down (monero, tari): hostname no longer allowed, use an IP literal"
@@ -361,6 +362,7 @@ seed_env
 rm -f "$V/.env"
 out="$(cd "$V" && bash -c '. "$1"; boot_remote_node_notice' _ "$ROOT/os/overlay/pithead-boot-stack-health" 2>&1)"
 assert_eq "no flag, no boot notice" "$out" ""
+assert_contains "without the flag doctor reads the red chain verdict" "$(cd "$V" && RED='{"monero":{"health":{"level":"red","reasons":["r"],"advice":"a"}}}' bash -c '. ./pithead; curl() { printf "%s" "$RED"; }; monero_chain_verdict')" "red"
 seed_env
 printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"node.invalid"}}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
 out="$(cd "$V" && PITHEAD_REMOTE_NODE_MIGRATION=1 PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"

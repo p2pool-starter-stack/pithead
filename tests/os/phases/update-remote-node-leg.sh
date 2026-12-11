@@ -109,7 +109,8 @@ _update_remote_node_leg_body() {
     else
         bad "leg 6: the dashboard state carries no migration message for the Monero node (5 min bound)"
     fi
-    if _ssh 'cd /data/pithead && PITHEAD_REMOTE_NODE_MIGRATION=1 ./pithead apply -y 2>&1' | grep -qF 'hostname no longer allowed, use an IP literal'; then
+    out=$(_ssh 'cd /data/pithead && PITHEAD_REMOTE_NODE_MIGRATION=1 ./pithead apply -y 2>&1; echo "apply-rc=$?"')
+    if grep -qF 'hostname no longer allowed, use an IP literal' <<<"$out" && grep -qxF 'apply-rc=1' <<<"$out"; then
         ok "leg 6: an operator 'apply' on the same config still refuses the hostname, boot env set or not"
     else
         bad "leg 6: an operator 'apply' did not refuse the hostname config"
