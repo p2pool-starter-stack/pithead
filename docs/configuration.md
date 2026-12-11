@@ -750,8 +750,9 @@ machine looks a node name up:
   `10.0.0.1.example.com`), loopback, link-local, unspecified, multicast and reserved addresses, every
   public address, a short or octal form (`10.1`, `010.0.0.1`), and a zone id (`fd00::1%eth0`).
 
-`apply`, `setup`, the first-boot wizard and dashboard configuration commits refuse anything else
-with `hostname no longer allowed, use an IP literal`.
+`apply`, `setup`, the first-boot wizard and dashboard configuration commits refuse anything else. A
+hostname gets `hostname no longer allowed, use an IP literal`; any other literal that is not private
+is refused with `only a private IP literal is allowed`.
 
 **Migrating a node given by name.** Replace the name with the node's private IP address in
 `config.json`, or on the dashboard's Configuration view, then run `./pithead apply`. On the appliance,

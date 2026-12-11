@@ -28,7 +28,7 @@ render_env() {
         profiles="${profiles:+$profiles,}local_tari"
     elif [ "$TARI_MODE" == "remote" ]; then
         # Reuse the parse-time validated globals (see Monero above) — single source of truth.
-        tari_grpc_addr="${TARI_REMOTE_HOST}:${TARI_REMOTE_GRPC_PORT}"
+        case "$TARI_REMOTE_HOST" in *:*) tari_grpc_addr="[${TARI_REMOTE_HOST}]:${TARI_REMOTE_GRPC_PORT}" ;; *) tari_grpc_addr="${TARI_REMOTE_HOST}:${TARI_REMOTE_GRPC_PORT}" ;; esac
     fi
     local tor_profiles="$profiles"
 

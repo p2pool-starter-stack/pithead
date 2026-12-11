@@ -41,6 +41,7 @@ main() {
 
     local cmd="${1:-}"
     if [ -n "$cmd" ]; then shift; fi
+    PITHEAD_COMMAND="$cmd"
 
     # #493: -h/--help on any subcommand prints help and exits 0 before ANY side effect. `logs` is the
     # one deliberate passthrough (its args go to `docker compose logs`), so it opts out and forwards

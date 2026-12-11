@@ -158,6 +158,22 @@ assert_contains "the refusal says how to proceed" "$su2_out" "run './pithead set
 assert_not_contains "the refusal never claims setup was skipped-as-success" "$su2_out" "Setup skipped"
 unset SU su_out su_rc su2_out su2_rc
 
+echo "== black-box: a hostname typed into the wizard is refused by setup, boot env or not (#4710) =="
+WH="$SANDBOX/setup-hostname"
+mkdir -p "$WH/build/tari" "$WH/dashboard"
+: >"$WH/dashboard/Dockerfile"
+cp "$STACK" "$WH/pithead"
+cp "$ROOT/docker-compose.yml" "$WH/docker-compose.yml"
+cp "$ROOT/build/tari/config.toml.template" "$WH/build/tari/"
+make_stubs "$WH/bin"
+printf '%s\nn\nnode.invalid\n\n\ny\nremoteuser\nremotepass\n2\n%s\n\n\n\n\n\n\n\n' "$WALLET" "$VALID_TARI" | run_sourced "$WH" run_wizard >/dev/null 2>&1
+assert_eq "the wizard stage keeps the typed hostname" "$(jq -r '.monero.remote.host' "$WH/config.json" 2>/dev/null)" "node.invalid"
+wh_out="$(cd "$WH" && printf '\nn\n' | PITHEAD_REMOTE_NODE_MIGRATION=1 DOCKER_LOG=/dev/null PATH="$WH/bin:$PATH" ./pithead setup --skip-deps --skip-optimize 2>&1)"
+assert_rc "setup refuses a hostname config even with the boot env" "$?" "1"
+assert_contains "setup names the migration message" "$wh_out" "hostname no longer allowed, use an IP literal"
+assert_eq "setup leaves the config.json hostname untouched" "$(jq -r '.monero.remote.host' "$WH/config.json" 2>/dev/null)" "node.invalid"
+unset WH wh_out
+
 echo "== black-box: a restored coordinator's carried DEPLOYMENT_COMPLETED does not strand headless setup (#1239) =="
 # Live-guest evidence (#1239): a restored coordinator's .env carries the SOURCE machine's own
 # DEPLOYMENT_COMPLETED=true. Pre-fix, is_deployed() read that literally and setup()'s headless

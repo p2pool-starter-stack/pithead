@@ -109,17 +109,22 @@ _update_remote_node_leg_body() {
     else
         bad "leg 6: the dashboard state carries no migration message for the Monero node (5 min bound)"
     fi
-    if _ssh 'cd /data/pithead && PITHEAD_REMOTE_NODE_MIGRATION= ./pithead apply -y 2>&1' | grep -qF 'hostname no longer allowed, use an IP literal'; then
-        ok "leg 6: an operator 'apply' on the same config still refuses the hostname"
+    if _ssh 'cd /data/pithead && PITHEAD_REMOTE_NODE_MIGRATION=1 ./pithead apply -y 2>&1' | grep -qF 'hostname no longer allowed, use an IP literal'; then
+        ok "leg 6: an operator 'apply' on the same config still refuses the hostname, boot env set or not"
     else
         bad "leg 6: an operator 'apply' did not refuse the hostname config"
     fi
-    _ssh 'cd /data/pithead && mv -f config.json.leg6 config.json' || bad "leg 6: could not restore the guest's config"
+}
+
+_update_remote_node_leg_restore() {
+    _ssh 'cd /data/pithead && { [ ! -f config.json.leg6 ] || { mv -f config.json.leg6 config.json && ./pithead apply -y >/dev/null 2>&1; }; }' ||
+        bad "leg 6: could not restore the guest's config and re-apply it"
 }
 
 phase_update_remote_node_leg() {
     local fail_before=$FAIL
     _update_remote_node_leg_body
+    _update_remote_node_leg_restore
     if [ "$FAIL" -gt "$fail_before" ]; then
         rollback_evidence "$SERIAL.leg6-evidence"
         info "leg 6 failure evidence kept at $SERIAL.leg6-evidence"
