@@ -22,24 +22,6 @@ logger = logging.getLogger("NotifySinks")
 
 
 class _HttpSink:
-    """
-    Shared plumbing for the push-only HTTP alert sinks (#380). Copies
-    :class:`~mining_dashboard.service.notify.telegram_notifier.TelegramNotifier`'s discipline exactly:
-
-    - **Disabled unless configured.** A blank URL keeps the sink off; :meth:`send` is a silent
-      no-op, never an error.
-    - **Tor-routed unless the host is a private IP literal.** POSTs ride the bridge Tor SOCKS proxy
-      (``socks5h``, DNS included) so the endpoint sees a Tor exit, not the host IP (#340 posture).
-      RFC 1918, 100.64/10 and fc00::/7 literals are posted directly (#4709); hostnames never are.
-    - **Fail silent.** Any network error is swallowed and logged at debug — an alerter must never
-      crash the data loop or spam ERROR for the very condition it exists to report.
-    - **Never logs the URL.** Webhook query strings and ntfy topic URLs are capability secrets; a
-      ``requests`` error message can embed the full URL, so only the exception *type* is logged.
-
-    Sinks carry every event kind: ``event_enabled`` just mirrors ``enabled``, and the interface
-    leaves room for per-sink toggles later without redesign (per-event filtering stays a
-    Telegram-only feature for now).
-    """
 
     label = "sink"
 
