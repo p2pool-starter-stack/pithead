@@ -761,6 +761,7 @@
       "invalid": 0,
       "ip": "192.168.1.10",
       "ip_sort": 3232235786,
+      "local_miner": false,
       "mining": {
         "pool": null,
         "state": "unknown"
@@ -814,6 +815,7 @@
       "invalid": 0,
       "ip": "192.168.1.11",
       "ip_sort": 3232235787,
+      "local_miner": false,
       "mining": {
         "pool": null,
         "state": "unknown"

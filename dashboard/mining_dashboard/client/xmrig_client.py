@@ -14,20 +14,13 @@ from mining_dashboard.config.config import (
     XMRIG_API_TOKEN,
     current_worker_endpoints,
 )
-
-# The writable-key allowlist lives with the WRITE path (control_service) and is imported here
-# rather than restated: a second literal would be a third copy of the same list, and the existing
-# drift guard only compares the dashboard's copy against pithead's. control_service imports only
-# `config`, so this does not close an import cycle. SECRET_SENTINEL is the same reuse: one literal
-# shape for "masked" shared by the host-config path and this one (#1548).
+from mining_dashboard.config.worker_endpoints import visible_endpoints
 from mining_dashboard.helper.http import ResponseTooLarge, bounded_read
 from mining_dashboard.service.control_service import SECRET_SENTINEL, WORKER_WRITABLE_KEYS
 
 WORKER_ENDPOINTS = None
 _MAX_NAME_TOKEN = 128
-
 _MAX_SUMMARY_BYTES = 1024 * 1024
-
 _WARN_INTERVAL_S = 300
 
 try:
@@ -303,8 +296,9 @@ def _rig_id_agrees(entry, rig_id):
     return not (entry_id and rig_id and entry_id != rig_id)
 
 
-def _worker_override(name_token, safe_ip, rig_id=None):
+def _worker_override(name_token, safe_ip, rig_id=None, source_ip=None):
     entries = WORKER_ENDPOINTS if WORKER_ENDPOINTS is not None else current_worker_endpoints()
+    entries = visible_endpoints(entries, source_ip, _INTERNAL_NET)
     if rig_id:
         for entry in entries:
             if entry.get("rig_id") == rig_id:
@@ -382,10 +376,14 @@ class XMRigWorkerClient:
             hint if hint is not None else self._fix_hint(),
         )
 
+    def is_local_miner(self, ip, name):
+        entry = _worker_override(name.split("+")[0].strip()[:_MAX_NAME_TOKEN], None, source_ip=ip)
+        return bool(entry and entry.get("local_miner"))
+
     async def get_stats(self, ip, name):
         name_token = name.split("+")[0].strip()[:_MAX_NAME_TOKEN] if name else ""
         safe_ip = _safe_probe_host(ip)
-        override = _worker_override(name_token, safe_ip) or {}
+        override = _worker_override(name_token, safe_ip, source_ip=ip) or {}
         adopted = bool(override.get("token"))
         if "host" in override:
             host = override["host"]

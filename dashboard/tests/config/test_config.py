@@ -107,7 +107,7 @@ class TestWorkerEndpoints:
     host must not leave its token attached to the miner-IP fallback path)."""
 
     def _load(self, tmp_path, payload):
-        from mining_dashboard.config.config import load_worker_endpoints
+        from mining_dashboard.config.worker_endpoints import load_worker_endpoints
 
         p = tmp_path / "config.json"
         p.write_text(json.dumps(payload))
@@ -194,7 +194,7 @@ class TestWorkerEndpoints:
         ]
 
     def test_missing_file_and_missing_key_read_empty(self, tmp_path):
-        from mining_dashboard.config.config import load_worker_endpoints
+        from mining_dashboard.config.worker_endpoints import load_worker_endpoints
 
         assert load_worker_endpoints(str(tmp_path / "absent.json")) == []
         assert self._load(tmp_path, {"workers": {}}) == []
@@ -249,7 +249,7 @@ class TestWorkerEndpointsLegacyKeyIsNotRead:
     silent read of a key pithead no longer validates."""
 
     def _load(self, tmp_path, payload):
-        from mining_dashboard.config.config import load_worker_endpoints
+        from mining_dashboard.config.worker_endpoints import load_worker_endpoints
 
         p = tmp_path / "config.json"
         p.write_text(json.dumps(payload))
