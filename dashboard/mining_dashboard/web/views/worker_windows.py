@@ -20,6 +20,8 @@ def window_cell(worker, rig_key, proxy_key, rig_label, proxy_label, prefer_rig):
         value, title = None, "Worker is offline"
     else:
         value, title = None, f"No usable {proxy_label} reading yet"
+    if value is not None and worker.get("status") != "online":
+        title = f"Worker is offline; last {title.lower()}"
     if rig is not None and not mines_here:
         title += f"; rig reports {format_hashrate(rig)} but is not mining here"
     return value, "—" if value is None else format_hashrate(value), title

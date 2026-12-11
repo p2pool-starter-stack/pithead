@@ -753,10 +753,12 @@
       "accepted_str": "1,200",
       "adopted": null,
       "api_ok": null,
-      "h15": 0,
-      "h15_str": "0.00 H/s",
+      "h15": null,
+      "h15_str": "\u2014",
+      "h15_title": "No usable 10m reading yet",
       "h60": 5100,
       "h60_str": "5.10 kH/s",
+      "h60_title": "Proxy 1m reading",
       "identity_change": null,
       "invalid": 0,
       "ip": "192.168.1.10",
@@ -798,19 +800,19 @@
       "telemetry_h60": null,
       "unnamed": false,
       "uptime": 0,
-      "uptime_str": "0m 0s",
-      "h60_title": "Proxy 1m reading",
-      "h15_title": "No usable 10m reading yet"
+      "uptime_str": "0m 0s"
     },
     {
       "accepted": 800,
       "accepted_str": "800",
       "adopted": null,
       "api_ok": null,
-      "h15": 0,
-      "h15_str": "0.00 H/s",
+      "h15": null,
+      "h15_str": "\u2014",
+      "h15_title": "Worker is offline",
       "h60": 4800,
       "h60_str": "4.80 kH/s",
+      "h60_title": "Worker is offline; last proxy 1m reading",
       "identity_change": null,
       "invalid": 0,
       "ip": "192.168.1.11",
@@ -852,9 +854,7 @@
       "telemetry_h60": null,
       "unnamed": false,
       "uptime": 0,
-      "uptime_str": "0m 0s",
-      "h60_title": "Proxy 1m reading",
-      "h15_title": "No usable 10m reading yet"
+      "uptime_str": "0m 0s"
     }
   ],
   "xvb_calc": {

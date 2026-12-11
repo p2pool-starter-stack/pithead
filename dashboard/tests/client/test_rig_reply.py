@@ -89,8 +89,9 @@ async def test_hostile_reply_reaches_no_reader_unchecked(raw):
     assert (ok["telemetry_h10"], ok["telemetry_h60"], ok["telemetry_h15"]) == (4, 5, 6)
     assert ok["uptime"] == 50
     assert len(json.dumps(bad, allow_nan=False)) < 20_000
-    for key in ("uptime", "telemetry_h10", "telemetry_h60", "telemetry_h15"):
-        assert type(bad.get(key, 0)) in (int, float), key
+    assert type(bad.get("uptime", 0)) in (int, float)
+    for key in ("telemetry_h10", "telemetry_h60", "telemetry_h15"):
+        assert bad.get(key) is None or type(bad[key]) in (int, float), key
     assert bad["mining"]["pool"] is None or bad["mining"]["pool"].isprintable()
 
 
@@ -132,13 +133,17 @@ def test_unread_values_are_bounded_and_a_long_reason_is_clipped():
 def test_reported_rates_above_the_plausible_limit_or_below_zero_are_dropped():
     reply = _reply('{"hashrate": {"total": [1e9, -5, 1234.5]}}')
     [row] = _merge_direct_stats([_row("rig")], [reply], "3333")
-    assert (row["telemetry_h10"], row["telemetry_h60"], row["telemetry_h15"]) == (0, 0, 1234.5)
+    assert (row["telemetry_h10"], row["telemetry_h60"], row["telemetry_h15"]) == (None, None, 1234.5)
 
 
 def test_windows_the_miner_has_not_filled_yet_keep_their_place():
     reply = _reply('{"hashrate": {"total": [1234.5, null, null]}}')
     [row] = _merge_direct_stats([_row("rig")], [reply], "3333")
-    assert (row["telemetry_h10"], row["telemetry_h60"], row["telemetry_h15"]) == (1234.5, 0, 0)
+    assert (row["telemetry_h10"], row["telemetry_h60"], row["telemetry_h15"]) == (
+        1234.5,
+        None,
+        None,
+    )
 
 
 def test_a_deeply_nested_reply_is_cut_off_without_an_error():

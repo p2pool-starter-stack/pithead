@@ -61,6 +61,21 @@ class TestWorkerRows:
         )
         assert (row["h60_str"], row["h15_str"]) == ("0.00 H/s", "0.00 H/s")
 
+    def test_rig_windows_not_filled_yet_fall_back_to_the_proxy(self):
+        row = self._row(
+            h60=30000,
+            h15=0,
+            telemetry_h60=None,
+            telemetry_h15=None,
+            mining={"state": "mining_here"},
+        )
+        assert (row["h60_str"], row["h15_str"]) == ("30.00 kH/s", "—")
+
+    def test_offline_worker_with_a_decaying_proxy_rate_says_offline(self):
+        row = self._row(status="offline", h60=900, h15=0)
+        assert row["h60_str"] == "900.00 H/s"
+        assert row["h60_title"].startswith("Worker is offline")
+
     def test_offline_worker_is_labelled_offline(self):
         row = self._row(status="offline", h60=0, h15=0)
         assert row["h60_str"] == "—"
