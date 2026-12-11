@@ -144,9 +144,7 @@ def test_sinks_all_private_requires_ip_literal_proof():
     # IPv4-mapped IPv6 targets a public v4 address — must NOT classify private (needs the
     # CPython >= 3.11.10 mapped-address rules; pinned here so a runtime downgrade can't unlock it).
     assert _sinks_all_private(["http://[::ffff:8.8.8.8]/hook"]) is False
-    assert (
-        _sinks_all_private(["http://100.64.0.1/hook"]) is True
-    )  # CGNAT is a private literal (#4709)
+    assert _sinks_all_private(["http://100.64.0.1/hook"]) is True
     assert _sinks_all_private([]) is False
     assert _sinks_all_private(["", "  "]) is False
     assert _sinks_all_private(["not a url"]) is False

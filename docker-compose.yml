@@ -879,8 +879,6 @@ services:
       # Push-only siblings of the Telegram alerter: every alert also POSTs as JSON to each
       # webhook URL and as plain text to the ntfy topic URL. Off by default (no URLs). The
       # URLs and the ntfy token are secrets sourced from the owner-only .env and never logged.
-      # Private IP literal hosts are posted directly; every other host rides the bridge Tor SOCKS.
-      # See docs/telegram.md.
       - NOTIFY_WEBHOOK_URLS=${NOTIFY_WEBHOOK_URLS:-}
       - NTFY_URL=${NTFY_URL:-}
       - NTFY_TOKEN=${NTFY_TOKEN:-}
