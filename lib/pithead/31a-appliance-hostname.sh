@@ -63,11 +63,12 @@ reconcile_appliance_hostname() {
         name=$(appliance_settled_mdns_label "$name" "${1:-}") || warn "No free local network name was found; keeping ${name}.local."
         if [ "$(hostname)" != "$name" ] || [ "$(hostnamectl --static 2>/dev/null)" != "$name" ]; then
             ensure_etc_overlay &&
-                sudo hostnamectl hostname "$name" || error "Could not set this appliance's hostname. Retry apply."
+                sudo hostnamectl hostname "$name" || warn "Could not set this appliance's hostname; it keeps its current name."
             ifaces=$(appliance_mdns_interfaces) || ifaces=""
             if [ -n "$ifaces" ]; then
                 IFS=, read -ra nics <<<"$ifaces"
                 sudo networkctl reconfigure "${nics[@]}" >/dev/null 2>&1 || true
+                appliance_mdns_settle
                 for _ in $(seq 20); do
                     [ -z "$(appliance_mdns_interfaces)" ] || break
                     sleep 1

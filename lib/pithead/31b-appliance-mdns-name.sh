@@ -94,13 +94,14 @@ appliance_mdns_settle() {
 }
 
 appliance_settled_mdns_label() {
-    local base="$1" role="${2:-}" file="${PITHEAD_MACHINE_NAME_FILE:-$PWD/machine-name}" saved label rc=0
-    saved=$(cat "$file" 2>/dev/null) || saved=""
-    if [ "$role" != wizard ]; then
-        case "$saved" in "$base" | "$base"-[0-9]*) printf '%s' "$saved" && return 0 ;; esac
+    local base="$1" role="${2:-}" file="${PITHEAD_MACHINE_NAME_FILE:-$PWD/machine-name}" saved_base saved_label label rc=0 persist=1
+    [ "$role" != wizard ] && ! boot_is_removable || persist=0
+    if [ "$persist" -eq 1 ] && [ -r "$file" ] && read -r saved_base saved_label <"$file" && [ "$saved_base" = "$base" ] && [ -n "$saved_label" ]; then
+        printf '%s' "$saved_label"
+        return 0
     fi
     label=$(appliance_claim_mdns_label "$base") || rc=$?
-    [ "$role" = wizard ] || printf '%s\n' "$label" >"$file" 2>/dev/null || true
+    [ "$persist" -eq 0 ] || printf '%s %s\n' "$base" "$label" >"$file" 2>/dev/null || true
     printf '%s' "$label"
     return "$rc"
 }

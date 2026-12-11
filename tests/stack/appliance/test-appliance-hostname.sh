@@ -39,6 +39,7 @@ hn_run() {
         appliance_mdns_interfaces() { printf 'enp1s0'; }
         appliance_mdns_taken() { [ -f "taken-$1" ]; }
         appliance_mdns_settle() { :; }
+        busctl() { printf 's "%s"\n' "${HN_PUB:-$(hostname).local}"; }
         hostnamectl() {
             case "$1" in
             --static) cat static-name 2>/dev/null || printf 'old-name' ;;
@@ -118,7 +119,13 @@ hn_run() {
             case "$3" in
             apply) (apply --yes) >/dev/null 2>&1 || echo 'apply failed' ;;
             dry) apply --dry-run >/dev/null ;;
-            render) render_derived ;;
+            render)
+                render_derived
+                [ -z "${HN_SHOW:-}" ] || {
+                    sed -n 's/^HOST_IP=//p' .env
+                    exit 0
+                }
+                ;;
             setup)
                 # Stop just after setup's first render, before any Tor/disk work. The real
                 # setup entry path (including validation and hostname hook) still executes.
@@ -149,6 +156,9 @@ HN_LONG=$(printf 'a%.0s' {1..63})
 assert_contains "longest valid machine label mints its full SAN" "$(hn_run appliance "$HN_LONG" cert)" "DNS:$HN_LONG.local"
 unset HN_LONG
 assert_not_contains "name change removes old cert name" "$(hn_run appliance next-box cert)" 'DNS:garden-box.local'
+assert_eq "a coordinator left on auto is rendered under its new name, not the image name" "$(HN_SHOW=1 hn_run appliance "" render)" 'pithead.local'
+assert_eq "a labelled coordinator whose name was taken renders under the claimed number" "$(HN_PUB=garden-box-1.local hn_run appliance garden-box resolve)" 'host=garden-box-1.local kernel=old-name static=old-name calls=0'
+assert_eq "a published name that is not this label's own is ignored" "$(HN_PUB=other-box-1.local hn_run appliance garden-box resolve)" 'host=garden-box.local kernel=old-name static=old-name calls=0'
 for op in setup render apply; do
     assert_eq "$op reconciles appliance name" "$(hn_run appliance garden-box "$op")" 'kernel=garden-box static=garden-box calls=2'
 done

@@ -22,6 +22,7 @@ cl_run() {
         }
         appliance_mdns_taken() { [ -f "taken-$1" ]; }
         appliance_mdns_settle() { :; }
+        boot_is_removable() { [ -n "${CL_STICK:-}" ]; }
         appliance_mdns_interfaces() { :; }
         appliance_reconcile_mdns_interfaces() { return 1; }
         ensure_etc_overlay() { return 0; }
@@ -48,6 +49,9 @@ cl_run() {
         case "$op" in
         claim)
             appliance_claim_mdns_label "$1"
+            ;;
+        settled)
+            appliance_settled_mdns_label "$@"
             ;;
         reconcile)
             reconcile_appliance_hostname "$@"
@@ -99,10 +103,14 @@ rm -f "$CL/machine-name"
 assert_eq "a coordinator whose name is taken picks a free one" "$(cl_run reconcile coordinator)" 'pithead-1'
 rm -f "$CL/kernel-name"
 cl_reset
-printf 'pithead\n' >"$CL/machine-name"
+printf 'pithead pithead\n' >"$CL/machine-name"
 : >"$CL/taken-pithead"
 assert_eq "an established name is kept at boot, whatever answers for it on the LAN" "$(cl_run reconcile coordinator)" 'pithead'
-assert_eq "a first claim is remembered for the next boot" "$(cl_reset; : >"$CL/taken-pithead"; cl_run reconcile coordinator >/dev/null; cat "$CL/machine-name")" 'pithead-1'
+printf 'rack-2 rack-2\n' >"$CL/machine-name"
+assert_eq "renaming the machine drops the remembered claim of the old name" "$(cl_run settled rack coordinator)" 'rack'
+cl_reset
+assert_eq "a machine running from the shared install stick claims a name but remembers none" "$(CL_STICK=1 cl_run settled pithead coordinator; ls "$CL" | grep -c '^machine-name$')" 'pithead0'
+assert_eq "a first claim is remembered for the next boot" "$(cl_reset; : >"$CL/taken-pithead"; cl_run reconcile coordinator >/dev/null; cat "$CL/machine-name")" 'pithead pithead-1'
 cl_reset
 printf '{"worker":"Rig One!","pool":"x:3333"}\n' >"$CL/rig.json"
 printf 'rig\n' >"$CL/machine-role"
