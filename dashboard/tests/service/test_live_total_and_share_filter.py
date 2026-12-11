@@ -1,5 +1,3 @@
-"""Header live total (#4590) and low-difficulty share filter (#4592)."""
-
 import time
 from unittest.mock import MagicMock
 
@@ -25,8 +23,6 @@ def _aggregate_live_now(workers):
 
 
 class TestLiveHashrateTotal:
-    """The header total sums each rig's live rate, not the 10-minute average (#4590)."""
-
     def test_prefers_rig_live_then_proxy_1m_then_10m(self):
         workers = [
             {"status": "online", "telemetry_live": 9000, "h10": 3000, "h15": 500},
