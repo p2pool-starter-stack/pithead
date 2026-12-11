@@ -215,6 +215,35 @@ migrate_removed_telegram_control() {
     fi
 }
 
+readonly REMOVED_CONFIG_KEYS=(
+    'notifications.tor|true|webhook and ntfy alerts always ride Tor, except to a private IP literal, which is posted directly|delete the key, and give a LAN webhook or ntfy target as an IP address instead of a hostname'
+)
+migrate_removed_config_keys() {
+    local entry key tor_only why instead path owner tmp="${CONFIG_FILE}.tmp"
+    [ -f "$CONFIG_FILE" ] || return 0
+    for entry in "${REMOVED_CONFIG_KEYS[@]}"; do
+        IFS='|' read -r key tor_only why instead <<<"$entry"
+        path=$(jq -cn --arg k "$key" '$k | split(".")')
+        jq -e --argjson p "$path" '(getpath($p[:-1]) | objects | has($p[-1])) // false' "$CONFIG_FILE" >/dev/null 2>&1 || continue
+        jq -e --argjson p "$path" --argjson v "$tor_only" 'getpath($p) == $v' "$CONFIG_FILE" >/dev/null 2>&1 ||
+            error "$key was removed: $why. $CONFIG_FILE sets it to something other than $tor_only; $instead."
+        [ "$PITHEAD_DRY_RUN" -eq 1 ] && continue
+        owner=$(stat -c '%u:%g' "$CONFIG_FILE" 2>/dev/null || stat -f '%u:%g' "$CONFIG_FILE" 2>/dev/null) || owner=""
+        if (
+            umask 077
+            jq --argjson p "$path" 'delpaths([$p])' "$CONFIG_FILE" >"$tmp" 2>/dev/null
+        ); then
+            mv "$tmp" "$CONFIG_FILE"
+            chmod 600 "$CONFIG_FILE"
+            if [ -n "$owner" ]; then chown "$owner" "$CONFIG_FILE" 2>/dev/null || true; fi
+            log "$key was removed ($why); dropped it from $CONFIG_FILE."
+        else
+            rm -f "$tmp"
+            warn "Could not drop the removed $key key from $CONFIG_FILE — delete it by hand; the dashboard config editor refuses commits until then."
+        fi
+    done
+}
+
 # XvB is retiring its NA servers in favour of eu.xmrvsbeast.com (#4308): a saved xvb.url on the NA
 # host moves to the EU host with the same port. Nothing else in the file changes, a custom host is
 # left alone, and the prior file is kept as ${CONFIG_FILE}.bak-xvb-na. Best effort: the NA name

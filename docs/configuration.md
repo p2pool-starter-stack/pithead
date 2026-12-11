@@ -267,7 +267,6 @@ the desired value is not presented as proof of what the still-running services u
 | `notifications.webhooks` | `[]` | Generic JSON webhook alert sinks (#380): every alert the stack produces is POSTed to each listed URL as `{"event", "text", "ts"}` — for Gotify, Home Assistant, or any endpoint that accepts a POST. Empty list keeps it off. The URLs are secrets (query strings often carry tokens): owner-only `.env`, never logged or printed. The dashboard editor shows each set URL masked; a save that keeps a masked entry must keep the list's length and each masked entry's position, so to add, remove or reorder webhooks, re-enter every URL. Sinks carry every event; `telegram.events` gates Telegram only. See [Telegram › Webhook and ntfy sinks](telegram.md#webhook-and-ntfy-sinks). |
 | `notifications.ntfy.url` | `""` | An [ntfy](https://ntfy.sh) topic URL (`https://server/topic`, self-hosted servers included); each alert's text is POSTed as the message body. Blank keeps it off. Treated as a secret like the webhook URLs. Step-by-step setup: [Telegram › Setting up ntfy](telegram.md#setting-up-ntfy-step-by-step). |
 | `notifications.ntfy.token` | `""` | Optional ntfy access token for a protected topic, sent as an `Authorization: Bearer` header. A secret — owner-only `.env`, never logged. |
-| `notifications.tor` | `true` _(on)_ | Privacy-relevant, default on. Routes every webhook/ntfy POST over the bundled Tor SOCKS proxy, so the endpoint sees a **Tor exit, not your host IP** — the same egress rule as Telegram. Set `false` only for endpoints on your own network (Tor exits can't reach private addresses); a clearnet endpoint then sees your host IP on every alert. |
 | **Energy** |  | _Set electricity and price inputs for cost estimates._ |
 | `dashboard.energy.cost_per_kwh` | `0` _(off)_ | Your electricity price per kWh, for the dashboard's [energy & profit](dashboard.md#energy--profit) tab. `0` or unset shows fleet power draw and efficiency but hides the cost and profit math. Any positive number adds power cost per day/month/year; combine with `xmr_price` for net profit. In the `currency` label below. |
 | `dashboard.energy.xmr_price` | `0` _(off)_ | The fiat price of 1 XMR, in your `currency`, for the revenue and net-profit figures (`P2Pool XMR earnings × this − power cost`) and the ≈-fiat columns on the earnings card. `0` or unset hides revenue and net profit (energy cost still shows if `cost_per_kwh` is set); the reverse also holds — revenue and net stay hidden until `cost_per_kwh` is set as well. By default no price is fetched — fetching an exchange rate is network egress this stack doesn't do unbidden — so you supply the price yourself, or opt into the Tor-routed `price_feed` below. This is the base gate for net profit: it's P2Pool XMR only unless a Tari price is also known (#520), plus the current-tier XvB expected reward (an estimate, #712) while XvB's published figure is fresh. |
@@ -387,6 +386,14 @@ whose restart policy would let Docker start it before the rule. The dashboard se
 verdict as a `container_unhealthy` alert after two minutes (see [Telegram](telegram.md)). In
 every case, fix the cause and run `./pithead up`. A doctor FAIL that a port is published on every
 interface while the rule is missing is also fixed by `./pithead up`.
+
+## Removed settings
+
+`apply` handles a setting that a release removed when it reads `config.json`:
+
+| Removed key | Why | An existing config |
+|---|---|---|
+| `notifications.tor` | Webhook and ntfy alerts always ride Tor, except to a private IP literal, which is posted directly. | `true` is dropped and `apply` logs one line saying so. Any other value stops `apply` with a message naming the key. Delete the key and, for a LAN webhook or ntfy target given by hostname, change it to its IP address. |
 
 ## Data directories
 

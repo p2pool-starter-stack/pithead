@@ -184,7 +184,7 @@ run_monero_stranded() {
     fi
     assert_monero_rpc_boundary
     monero_hook_start
-    if ! push_config "$(printf '%s' "$BASELINE_CONFIG" | jq --arg u "http://127.0.0.1:$MONERO_HOOK_PORT/monero" '.notifications.webhooks=[$u] | .notifications.tor=false')" ||
+    if ! push_config "$(printf '%s' "$BASELINE_CONFIG" | jq --arg u "http://127.0.0.1:$MONERO_HOOK_PORT/monero" '.notifications.webhooks=[$u]')" ||
         ! pithead apply -y >/dev/null 2>&1 || ! wait_status_ok 240; then
         it_fail "monero-stranded: loopback alert sink configured" "apply did not converge — fault not injected"
         monero_restore_config
