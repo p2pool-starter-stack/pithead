@@ -108,7 +108,7 @@ out=$(flock -n "$AW/lock" true && (
     exec 8>>"$AW/lock"
     flock 8
     _run "192.168.1.5 fd1c::b"
-))
+) )
 assert_eq "a held mutation lock defers the render" "$(_count render "$AW/log")" "$before"
 assert_contains "…and says it will retry" "$out" "retrying on the next tick"
 before=$(_count render "$AW/log")
@@ -225,7 +225,7 @@ AWR="$SANDBOX/address-watch-real"
 rm -rf "$AWR"
 mkdir -p "$AWR/tls"
 printf 'DASHBOARD_SECURE=true\nHOST_IP=pithead.local\nNETWORK_PREFIX=172.28.0\nHOST_PORT=\nDASHBOARD_HOST=\nDASHBOARD_ONION=\nCADDY_LOG_DIR=/var/log/caddy\n' >"$AWR/env"
-awr_render() { # <hostname -I output>
+awr_render() {
     (
         cd "$AWR" || exit 1
         set -a
