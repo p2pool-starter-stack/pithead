@@ -327,7 +327,6 @@ fi
 # stick, a rejected file, or an operator-cancelled change all fall through to the normal path.
 /usr/local/sbin/pithead-media-config
 
-export PITHEAD_REMOTE_NODE_MIGRATION=1
 ./pithead render || fail_boot "the derived config could not be rendered"
 boot_remote_node_notice
 schema_hold_arm || fail_boot "the dashboard schema hold marker could not be written"
