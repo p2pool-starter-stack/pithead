@@ -43,6 +43,7 @@ _SYNC_DONE = SyncMetric(
 
 _BASE = Metrics(
     total_h15=10500.0,
+    total_now=10500.0,
     p2pool_1h=8000.0,
     p2pool_24h=8100.0,
     xvb_1h=2100.0,

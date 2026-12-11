@@ -31,7 +31,20 @@ The server is a data API; the browser renders the UI. There is no server-side te
   here" header's backup-rig count use these verdicts: the counters take only stratum-side values
   of online rows that are not `on_backup` or `not_connected`. The rig's own hashrate is the
   separate `telemetry_h10`, `telemetry_h60` and `telemetry_h15` fields (H/s, `null` when not
-  probed); it is never summed into a total, and `h60`/`h15` stay the proxy's figures.
+  probed); it is never summed into the 10-minute total, and `h60`/`h15` stay the proxy's figures. The
+  header "Total Hashrate" is `Metrics.total_now` (#4590): per online rig that mines here, the
+  miner API's own short-window rate (`telemetry_live`, the same reading as `telemetry_h10`, set
+  for miner-kind probes only) when the probe succeeded, else the proxy 1-minute rate, else the
+  10-minute rate, refreshed every data-loop pass. `total_live_h15` (the
+  proxy's 10-minute rate with the same fallbacks; the `h15` and "15m" names are historical and
+  mean 10 minutes) still feeds history, the XvB controller and tier, the low-hashrate and
+  degradation checks, Telegram ("10m avg") and Prometheus (`pithead_hashrate_15m_hs`).
+  "Shares in window" and luck count P2Pool shares that the dashboard recorded (#4592). A share
+  is not recorded, and so leaves no row in the `shares` table, when its sidechain difficulty is
+  below a tenth of the median difficulty of the shares recorded in the last 24 hours: P2Pool
+  reports such a value while it rebuilds its sidechain view after an outage. With no history, or
+  an unreadable difficulty, the share is recorded. After a sidechain change that lowers the
+  difficulty for good, shares stay unrecorded until the old rows age out of the 24 hours.
   The Workers table (#4072) renders the verdict in each row as "on backup pool: <pool>", "not
   connected to this Pithead" or "mining location unknown", never lists a rig mining elsewhere as
   alive, and explains a `DOWN` row that still has telemetry as "telemetry only — not this

@@ -207,7 +207,7 @@ def build_hashrate(metrics, mode_tok, p2p_tok, xvb_tok):
     return {
         "mode_name": metrics.mode,
         "mode_variant": mode_tok,
-        "total": format_hashrate(metrics.total_h15),
+        "total": format_hashrate(metrics.total_now),
         "p2p_1h": format_hashrate(metrics.p2pool_1h),
         "p2p_24h": format_hashrate(metrics.p2pool_24h),
         "p2p_variant": p2p_tok,

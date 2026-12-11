@@ -51,6 +51,10 @@ def parse_hashrate(val_str, unit_str=None):
         return 0.0
 
 
+def live_hashrate(worker):
+    return worker.get("telemetry_live") or worker.get("h10") or effective_hashrate(worker)
+
+
 def effective_hashrate(worker):
     """The single figure a worker contributes to the live headline total.
 
