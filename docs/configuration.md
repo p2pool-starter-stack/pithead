@@ -350,7 +350,7 @@ does not start those containers: they run with restart policy `no`. `pithead up`
 once Compose is up, and `docker.service` wants it, so a Docker restart, or a stop followed by a
 start as a package upgrade does, runs it again and brings the nodes back with no reboot. If the
 guard fails, or the rule is missing, they stay stopped rather than listen with no rule, and the
-hold also checks that the rule is live before it starts anything. `docker.service` depends on neither unit, so other containers on the
+hold also checks that the rule is live before it starts anything. `docker.service` requires neither unit, so other containers on the
 host start as usual. A restart policy does not stop a start by hand, so the node containers check
 for themselves: while the rule is live, `pithead` records the host's boot id in `data/lan-guard/`,
 and a node with a LAN bind exits (code 78) before it listens unless that record matches the

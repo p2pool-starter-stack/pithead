@@ -293,7 +293,7 @@ assert_lan_guard_boot_restore() { # <port>...
     rc=0
     rx "bash -c 'source ./pithead && lan_guard_enforced $*'" >/dev/null 2>&1 || rc=$?
     assert_rc "the rule it restored reads as enforced, as apply's does (#2749)" "$rc" "0"
-    local c containers="" up deadline
+    local c act containers="" up
     for p in "$@"; do
         c=$(rx "bash -c 'source ./pithead && lan_guard_container $p'")
         [[ " $containers " == *" $c "* ]] || containers="$containers $c"
@@ -302,18 +302,18 @@ assert_lan_guard_boot_restore() { # <port>...
         "$(rx 'systemctl is-active pithead-lan-hold.service 2>/dev/null')" "active"
     assert_contains "docker.service wants the hold, so every engine start runs it (#4695)" \
         "$(rx 'systemctl show -p Wants --value docker.service')" "pithead-lan-hold.service"
-    # shellcheck disable=SC2086
-    rx "docker stop -t 30 $containers" >/dev/null 2>&1 || true
-    rx 'sudo systemctl restart docker' >/dev/null 2>&1 || true
-    for c in $containers; do
-        deadline=$(($(date +%s) + 180))
-        up=false
-        while [ "$(date +%s)" -lt "$deadline" ]; do
-            up=$(rx "docker inspect -f '{{.State.Running}}' $c 2>/dev/null")
-            [ "$up" = true ] && break
-            sleep 5
+    for act in "restart docker" "stop docker && sudo systemctl start docker"; do
+        # shellcheck disable=SC2086
+        rx "docker stop -t 30 $containers; sudo systemctl $act" >/dev/null 2>&1 || true
+        for c in $containers; do
+            up=false
+            for _ in $(seq 36); do
+                up=$(rx "docker inspect -f '{{.State.Running}}' $c 2>/dev/null")
+                [ "$up" = true ] && break
+                sleep 5
+            done
+            assert_eq "$c is running again after systemctl $act with no reboot (#4695)" "$up" true
         done
-        assert_eq "$c is running again after a Docker restart with no reboot (#4695)" "$up" true
     done
 }
 

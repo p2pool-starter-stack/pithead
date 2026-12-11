@@ -158,7 +158,7 @@ EOF
 }
 
 start_lan_guard_hold() {
-    [ -e "$(control_unit_dir)/$LAN_GUARD_HOLD_UNIT" ] && lan_guard_marker_current || return 0
+    tor_egress_boot_unit_applies && [ -e "$(control_unit_dir)/$LAN_GUARD_HOLD_UNIT" ] && lan_guard_marker_current || return 0
     sudo systemctl start "$LAN_GUARD_HOLD_UNIT" >/dev/null 2>&1 ||
         warn "lan-guard:hold-start-failed — could not start $LAN_GUARD_HOLD_UNIT; a Docker restart will not bring the nodes back until it runs."
 }
@@ -187,6 +187,7 @@ provision_lan_guard_boot_unit() { # <port>...
     install_lan_guard_unit "$unit_dir" "$LAN_GUARD_BOOT_UNIT" "$(render_lan_guard_boot_unit "$ipt" "$PWD/$LAN_GUARD_MARKER" "$@")" &&
         install_lan_guard_unit "$unit_dir" "$LAN_GUARD_HOLD_UNIT" "$(render_lan_guard_hold_unit "$docker" "$ipt" "$@")" ||
         return 1
+    systemctl is-active --quiet "$LAN_GUARD_BOOT_UNIT" || sudo systemctl start "$LAN_GUARD_BOOT_UNIT" >/dev/null 2>&1 || return 1
     for c in "${containers[@]}"; do
         if [ "$c" = tari ]; then export TARI_RESTART=no; else export MONERO_RESTART=no; fi
     done
