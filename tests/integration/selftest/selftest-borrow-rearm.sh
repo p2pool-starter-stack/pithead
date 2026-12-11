@@ -304,5 +304,38 @@ drive_leftovers 'not json at all' 0 1
 assert_eq "an unreadable config leaves the new-location backup alone" "$(leftover_count)" "1"
 assert_eq "  and the silence is not reported as clean" "$(printf '%s\n' "$OUT" | grep -c 'untouched')" "1"
 
+drive_scenario_rotation() { # <config> <rig-name> [skip-mining]
+    (
+        INTEGRATION_RUN_SUITE=1
+        source "$HERE/../lib/run-matrix.sh"
+        BASELINE_CONFIG="$1" RIG_NAME="$2" SKIP_MINING_ASSERTS="${3:-0}" IT_FAIL=0
+        OUT_DIR="$(mktemp -d)"
+        trap 'rm -rf "$OUT_DIR"' EXIT
+        it_log() { :; }
+        it_step() { :; }
+        it_pass() { :; }
+        it_fail() { echo "failure:$1"; }
+        pithead() { :; }
+        push_config() { :; }
+        wait_status_ok() { :; }
+        wait_monero_synced() { :; }
+        wait_pool_ready() { :; }
+        wait_hashes_flowing() { echo hashes; }
+        wait_tari_synced() { :; }
+        wait_miner_running() { echo miner-wait; }
+        wait_borrow_rearm() { echo "rearm:$1"; }
+        assert_scenario() { echo assert; }
+        restore_firewall_after_clearnet() { :; }
+        capture_artifacts() { :; }
+        run_scenario sparse "p2pool.stratum_password=auto" | sed "/^$/d" | paste -sd, -
+    )
+}
+assert_eq "a stratum-password scenario rotates the rig before the miner wait and restores it after the asserts" \
+    "$(drive_scenario_rotation '{}' rig1)" "rearm:rotate-stratum,miner-wait,hashes,assert,rearm:restore-stratum"
+assert_eq "no reserved rig means no rotation" \
+    "$(drive_scenario_rotation '{}' '')" "miner-wait,hashes,assert"
+assert_eq "a run without mining asserts never rotates" \
+    "$(drive_scenario_rotation '{}' rig1 1)" "assert"
+
 echo "selftest-borrow-rearm: $IT_PASS passed, $IT_FAIL failed"
 [ "$IT_FAIL" -eq 0 ] || exit 1
