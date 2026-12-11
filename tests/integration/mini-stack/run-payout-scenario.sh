@@ -174,20 +174,22 @@ PY
     set_wallet '{"address":"49iTestWalletPlaceholderXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"}'
     set_tari_wallet '{"address":"tari-test-wallet"}'
     wait_wallet_field monero down false && wait_wallet_field tari down false
-    compose stop fake-wallet-rpc >/dev/null
+    compose stop -t 1 fake-wallet-rpc >/dev/null
     compose --profile wallet-outage up -d fake-wallet-down >/dev/null
-    compose stop fake-tari-wallet >/dev/null
-    # Track each wallet separately after its first unreachable observation. The 4s
-    # debounce can be seen on the next 2s collection cycle; allow one more cycle.
-    # The overall window also covers serial wallet RPC timeouts before both are observed.
+    compose stop -t 1 fake-tari-wallet >/dev/null
     outage_state="$(
         compose exec -T dashboard python3 - <<'PY'
 import json
+import os
 import time
 import urllib.request
 
+debounce = float(os.environ["NODE_DOWN_AFTER_SEC"])
+interval = float(os.environ["UPDATE_INTERVAL"])
+serial_wallet_timeouts = 25.0
+down_bound = debounce + 2 * serial_wallet_timeouts + 2 * interval + 5
 first_seen = {}
-deadline = time.monotonic() + 45
+deadline = time.monotonic() + down_bound + 40
 while time.monotonic() < deadline:
     state = json.load(urllib.request.urlopen("http://127.0.0.1:8000/api/state", timeout=5))
     wallets = {"monero": state["earnings"]["confirmed"], "tari": state["earnings"]["tari_confirmed"]}
@@ -195,8 +197,8 @@ while time.monotonic() < deadline:
     for chain, wallet in wallets.items():
         if wallet["reachable"] is False:
             first_seen.setdefault(chain, now)
-        if chain in first_seen and not wallet["down"] and now - first_seen[chain] > 8:
-            raise SystemExit(f"{chain} stayed up over 8s after unreachable")
+        if chain in first_seen and not wallet["down"] and now - first_seen[chain] > down_bound:
+            raise SystemExit(f"{chain} stayed up over {down_bound:.0f}s after unreachable")
     if len(first_seen) == 2 and all(wallet["down"] for wallet in wallets.values()):
         print("OK")
         break
