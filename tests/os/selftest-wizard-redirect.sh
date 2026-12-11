@@ -25,7 +25,7 @@ _ssh() { printf '10.88.0.2'; }
 curl() {
     case "$*" in
     *'-w '*) printf 'Pithead setup\n%s' "$page_status" ;;
-    *'http://pithead.local/'*) printf 'HTTP/1.1 301 Moved Permanently\r\nLocation: https://pithead.local/\r\n' ;;
+    *'http://pithead-wizard.local/'*) printf 'HTTP/1.1 301 Moved Permanently\r\nLocation: https://pithead-wizard.local/\r\n' ;;
     *) printf 'HTTP/1.1 %s Redirect\r\nLocation: https://%s/\r\n' "$redirect_status" "$target" ;;
     esac
 }

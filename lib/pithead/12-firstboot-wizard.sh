@@ -118,6 +118,7 @@ firstboot_wizard() {
         warn "Running the stack from a USB stick is unsupported — it is too slow for the chain and the stick will wear out."
     fi
     load_baked_images "$image"
+    [ -f "$PWD/config.json" ] || [ -f "$PWD/machine-role" ] || reconcile_appliance_hostname wizard
     local cert_fp=""
 
     # shellcheck disable=SC2064
@@ -173,6 +174,7 @@ firstboot_wizard() {
             fi
             if [ "$rrc" -eq 0 ]; then
                 log "Rig settings accepted."
+                (reconcile_appliance_hostname rig) || warn "The rig's local network name could not be set; it keeps its current name."
                 local rig_worker rig_pool rig_token
                 rig_worker=$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)
                 rig_pool=$(jq -r '.pool // ""' "$PWD/rig.json" 2>/dev/null)
@@ -223,7 +225,7 @@ firstboot_wizard() {
                 sleep 8 # long enough for the page's poll to show the saved state
                 "$engine" rm -f pithead-wizard >/dev/null 2>&1 || true
                 wizard_clear_submission_transaction "$spool" || return 1
-                _console "Rig settings saved: $rig_worker -> stratum+tcp://$rig_pool."
+                _console "Rig settings saved: $rig_worker ($(appliance_published_name)) -> stratum+tcp://$rig_pool."
                 # Mine now, on this boot. Every later boot goes through pithead-boot, whose own
                 # condition now covers the marker just written — there is no second wizard and no
                 # reboot to wait for, the same way an accepted coordinator config runs setup here.
@@ -293,8 +295,10 @@ firstboot_wizard() {
                 local DASHBOARD_HOST stratum_addr dash_user dash_pass miner_connection
                 miner_connection=$(wizard_prepare_miner_connection "$candidate" "$installer" "$spool") || error "Could not prepare miner connection credentials safely."
                 DASHBOARD_HOST=$(resolve_default "$(jq -r '.dashboard.host // empty' "$candidate" 2>/dev/null)" "")
-                reconcile_appliance_hostname
-                stratum_addr="stratum+$(jq -r 'if .p2pool.stratum_tls == true then "ssl" else "tcp" end' "$candidate")://$(hostname).local:$(jq -r '.p2pool.stratum_port // 3333' "$candidate" 2>/dev/null || echo 3333)"
+                local machine_label
+                machine_label=$(appliance_machine_name coordinator)
+                machine_label=$(appliance_settled_mdns_label "${machine_label:-$(hostname)}" coordinator) || true
+                stratum_addr="stratum+$(jq -r 'if .p2pool.stratum_tls == true then "ssl" else "tcp" end' "$candidate")://$machine_label.local:$(jq -r '.p2pool.stratum_port // 3333' "$candidate" 2>/dev/null || echo 3333)"
                 dash_user=$(jq -r '.dashboard.auth.username // "admin"' "$candidate")
                 dash_pass=$(jq -r '.dashboard.auth.password // ""' "$candidate")
                 _console "" "Point your miners at this machine:" "    $stratum_addr"
@@ -303,7 +307,7 @@ firstboot_wizard() {
                 # hang forever), because the page goes DARK during provisioning and the
                 # credentials must not vanish with it.
                 jq -n --arg u "$dash_user" --arg p "$dash_pass" \
-                    --arg d "https://$(hostname).local" --arg s "$stratum_addr" \
+                    --arg d "https://$machine_label.local" --arg s "$stratum_addr" \
                     --argjson miner "$miner_connection" \
                     '{username:$u,password:$p,dashboard:$d,stratum:$s} + $miner' | write_handoff_card "$card_spool"
                 local hwait=0

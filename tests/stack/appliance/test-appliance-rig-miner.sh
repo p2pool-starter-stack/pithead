@@ -49,7 +49,7 @@ chmod +x "$RDSB/bin/timeout"
 PITHEAD_RIG_PROBE="coordinator.lan:3333" PATH="$RDSB/bin:$PATH" \
     run_sourced "$SANDBOX" publish_rig_defaults "$RDSB/spool" >/dev/null 2>&1
 assert_eq "a Pithead answering -> pool published" "$(jq -r '.pool' "$RDSB/spool/rig-defaults.json")" "coordinator.lan:3333"
-assert_eq "the worker default is this machine's own name" "$(jq -r '.worker' "$RDSB/spool/rig-defaults.json")" "$(hostname)"
+assert_eq "the worker default is a generated rig-name, never the shared image hostname" "$(jq -r '.worker' "$RDSB/spool/rig-defaults.json" | grep -cE '^rig-[0-9a-f]{6}$')" "1"
 printf '#!/bin/bash\nexit 1\n' >"$RDSB/bin/timeout"
 PITHEAD_RIG_PROBE="coordinator.lan:3333" PATH="$RDSB/bin:$PATH" \
     run_sourced "$SANDBOX" publish_rig_defaults "$RDSB/spool" >/dev/null 2>&1
@@ -89,7 +89,7 @@ assert_eq "the password rides along" "$(jq -r '.stratum_password' "$RCSB/rig.jso
 
 printf '{"pool":"10.0.0.5:3333"}' >"$RCSB/spool/rig-request.json"
 PATH="$RCSB/bin:$PATH" run_sourced "$RCSB" firstboot_consume_rig "$RCSB/spool" >/dev/null 2>&1
-assert_eq "no worker named -> this machine's own name" "$(jq -r '.worker' "$RCSB/rig.json")" "$(hostname)"
+assert_eq "no worker named -> a generated rig-name" "$(jq -r '.worker' "$RCSB/rig.json" | grep -cE '^rig-[0-9a-f]{6}$')" "1"
 assert_eq "no password -> the key is omitted, not written empty" "$(jq -r 'has("stratum_password")' "$RCSB/rig.json")" "false"
 rm -rf "$RCSB"
 unset RCSB
@@ -111,10 +111,6 @@ rm -rf "$MRSB"
 unset MRSB
 
 echo "== unit: the rig boot leg — a role=rig machine mines instead of coordinating (#797 R4) =="
-# A rig has no config.json, no .env, no containers and no dashboard: rig.json IS its whole
-# contract. Driven against a fake rigforge.sh, like the Both role's leg — the real one compiles
-# miners and tunes kernels. What this owns: the derived config (pool + worker + password), the
-# invocation contract, and the refusals.
 mk_tmpdir RIGL
 mkdir -p "$RIGL/rigforge" "$RIGL/bin" "$RIGL/run" "$RIGL/journal"
 cat >"$RIGL/rigforge/rigforge.sh" <<'EOF'
@@ -123,10 +119,14 @@ echo "rigforge:$1 appliance=${RIGFORGE_APPLIANCE:-unset} cwd=$PWD" >>"${RF_LOG:?
 exit "${RF_RC:-0}"
 EOF
 chmod +x "$RIGL/rigforge/rigforge.sh"
-printf '#!/usr/bin/env bash\necho "systemctl:$*" >>"${RF_LOG:?}"\n' >"$RIGL/bin/systemctl"
-chmod +x "$RIGL/bin/systemctl"
-# The prebuilt XMRig the image bakes and pithead-sync seeds: present means no compile, which is
-# the whole no-clearnet-on-first-boot promise. Its absence is what narrates a build.
+printf '#!/usr/bin/env bash\ncase "$*" in try-restart*) exit 0 ;; esac\necho "systemctl:$*" >>"${RF_LOG:?}"\n' >"$RIGL/bin/systemctl"
+for c in hostnamectl networkctl sleep; do
+    ln -s "$(command -v true)" "$RIGL/bin/$c"
+done
+ln -s "$(command -v false)" "$RIGL/bin/python3"
+printf '#!/usr/bin/env bash\nexec "$@"\n' >"$RIGL/bin/sudo"
+printf '#!/usr/bin/env bash\necho overlay\n' >"$RIGL/bin/findmnt"
+chmod +x "$RIGL/bin/sudo" "$RIGL/bin/findmnt" "$RIGL/bin/systemctl"
 mkdir -p "$RIGL/rigforge/data/worker/xmrig/build"
 : >"$RIGL/rigforge/data/worker/xmrig/build/xmrig"
 chmod +x "$RIGL/rigforge/data/worker/xmrig/build/xmrig"

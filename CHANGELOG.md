@@ -18,6 +18,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- A second appliance on a network no longer announces `pithead.local`. Images start as `pithead-wizard.local`, probe the network and take the first free `-N` name, and a rig takes its worker name as its hostname and DHCP name after setup. The console, setup page and certificate show the name Avahi actually announces, and a rig's suggested worker name is derived from its own machine ID (#4648).
 - The appliance stops its containers in order at shutdown and clears empty directories left
   beneath a container's unmounted overlay `merged` directory at boot, so a reboot no longer
   leaves a container that every later stop or removal rejects with "replacing mount point ...

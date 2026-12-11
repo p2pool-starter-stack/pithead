@@ -84,7 +84,7 @@ home_allow() {
 # text (the same wizard.mjs field also hints 192.168.1.10 — see ipv4_allow()).
 local_allow() {
     case "$1" in
-    pithead.local | localhost.local | my-node.local) return 0 ;;
+    pithead.local | pithead-wizard.local | localhost.local | my-node.local) return 0 ;;
     *) return 1 ;;
     esac
 }

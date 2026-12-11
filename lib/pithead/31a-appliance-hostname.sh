@@ -56,29 +56,28 @@ appliance_reconcile_mdns_interfaces() {
 # Resolution and preview use the pure label helper above, never this privileged step.
 reconcile_appliance_hostname() {
     [ "${PITHEAD_DRY_RUN:-0}" != 1 ] || return 0
-    local name refresh=0
-    # Independent of the label: an appliance left on the default "auto" name has no label to
-    # reconcile and still published itself on every container bridge.
+    local name refresh=0 ifaces nics
     if appliance_reconcile_mdns_interfaces; then refresh=1; fi
-    name=$(appliance_hostname_label)
+    name=$(appliance_machine_name "${1:-}")
     if [ -n "$name" ]; then
-        # Static too, not just transient (#2350): a `hostname` call alone left `hostnamectl
-        # --static` and socket.gethostname() answering the old name after every rename, so
-        # anything that reads the box's identity off /etc/hostname rather than the live kernel
-        # value (systemd-hostnamed, a container's own UTS namespace) stayed stale. `hostnamectl
-        # hostname` sets both from the one call — no second source of truth to keep in sync.
+        name=$(appliance_settled_mdns_label "$name" "${1:-}") || warn "No free local network name was found; keeping ${name}.local."
         if [ "$(hostname)" != "$name" ] || [ "$(hostnamectl --static 2>/dev/null)" != "$name" ]; then
-            # /etc/hostname sits on the read-only root like everything else hostnamectl and
-            # avahi's config write through: the /run-backed overlay (#790) that makes the write
-            # succeed and re-derives it from config.json on every boot, same as the mDNS
-            # interface list below.
             ensure_etc_overlay &&
-                sudo hostnamectl hostname "$name" || error "Could not set this appliance's hostname. Retry apply."
+                sudo hostnamectl hostname "$name" || warn "Could not set this appliance's hostname; it keeps its current name."
+            ifaces=$(appliance_mdns_interfaces) || ifaces=""
+            if [ -n "$ifaces" ]; then
+                IFS=, read -ra nics <<<"$ifaces"
+                sudo networkctl reconfigure "${nics[@]}" >/dev/null 2>&1 || true
+                appliance_mdns_settle
+                for _ in $(seq 20); do
+                    [ -z "$(appliance_mdns_interfaces)" ] || break
+                    sleep 1
+                done
+            fi
         fi
-        # Avahi may already be running under the old name. try-restart leaves a not-yet-started
-        # boot unit alone, and also retries a previous failed announcement on an unchanged apply.
         refresh=1
     fi
     [ "$refresh" -eq 1 ] || return 0
     sudo systemctl try-restart avahi-daemon.service || error "Could not refresh this machine's local network name. Retry apply."
+    appliance_mdns_settle
 }
