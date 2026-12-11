@@ -50,17 +50,15 @@ The rootfs install list names `apt`, `gzip`, `libc-bin`, `libc6`, `libpcre2-8-0`
 Compose builds at v5.7.2, whose containerd v2.4.2 clears
 [CVE-2026-95839](https://github.com/p2pool-starter-stack/pithead/issues/4291).
 `COMPOSE_GO_RAISES` raises x/net to v0.62.0 for
-[CVE-2026-78661](https://github.com/p2pool-starter-stack/pithead/issues/3931); Compose v5.7.2 already
-selects x/mod v0.41.0 and grpc v1.85.0. `COSIGN_GO_RAISES` raises only x/net
-to v0.62.0: Cosign v3.1.4 already selects x/mod v0.41.0, grpc v1.84.0,
-klauspost/compress v1.20.1 (past the fix for
-[CVE-2026-63209](https://github.com/p2pool-starter-stack/pithead/issues/3585))
+[CVE-2026-78661](https://github.com/p2pool-starter-stack/pithead/issues/3931) and klauspost/compress
+from v1.20.0 to v1.20.2 (#4713); Compose v5.7.2 already selects x/mod v0.41.0 and grpc v1.85.0.
+`COSIGN_GO_RAISES` raises x/net to v0.62.0 and klauspost/compress from v1.20.1 to v1.20.2
+(#4713): Cosign v3.1.4 already selects x/mod v0.41.0, grpc v1.84.0
 and go-jose/v4 v4.1.6 (the fix for
 [CVE-2026-116587](https://github.com/p2pool-starter-stack/pithead/issues/3761)),
 and a raise below a selected version would downgrade it.
-Compose already selects compress v1.19.2 from its pinned upstream source.
-The build asserts the compiled Go version of both binaries and Cosign's
-compiled compress and go-jose versions before copying them into the rootfs.
+The build asserts the compiled Go version and compress version of both binaries and Cosign's
+compiled go-jose version before copying them into the rootfs.
 
 Module raises modify upstream's module graph, including transitive dependencies
 selected by Go's minimum-version selection. Upstream `go.sum` authenticates its
