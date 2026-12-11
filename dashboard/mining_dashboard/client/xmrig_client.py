@@ -303,8 +303,21 @@ def _rig_id_agrees(entry, rig_id):
     return not (entry_id and rig_id and entry_id != rig_id)
 
 
-def _worker_override(name_token, safe_ip, rig_id=None):
+def _is_bridge_gateway(ip):
+    host, _, port = str(ip).strip().partition(":")
+    if port and not port.isdigit():
+        return False
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return addr.version == _INTERNAL_NET.version and addr == _INTERNAL_NET[1]
+
+
+def _worker_override(name_token, safe_ip, rig_id=None, source_ip=None):
     entries = WORKER_ENDPOINTS if WORKER_ENDPOINTS is not None else current_worker_endpoints()
+    if not _is_bridge_gateway(source_ip):
+        entries = [e for e in entries if not e.get("local_miner")]
     if rig_id:
         for entry in entries:
             if entry.get("rig_id") == rig_id:
@@ -382,11 +395,16 @@ class XMRigWorkerClient:
             hint if hint is not None else self._fix_hint(),
         )
 
+    @staticmethod
+    def _failed(adopted, local):
+        return {"api_ok": False, "adopted": adopted, **({"local_miner": True} if local else {})}
+
     async def get_stats(self, ip, name):
         name_token = name.split("+")[0].strip()[:_MAX_NAME_TOKEN] if name else ""
         safe_ip = _safe_probe_host(ip)
-        override = _worker_override(name_token, safe_ip) or {}
+        override = _worker_override(name_token, safe_ip, source_ip=ip) or {}
         adopted = bool(override.get("token"))
+        local = bool(override.get("local_miner"))
         if "host" in override:
             host = override["host"]
         elif safe_ip:
@@ -400,11 +418,11 @@ class XMRigWorkerClient:
             headers = self._auth_header(name_token, override["read_token"])
         elif override.get("api_token"):
             self._warn(host, name_token, url, "probe token missing", "check host/port")
-            return {"api_ok": False, "adopted": adopted}
+            return self._failed(adopted, local)
         elif override.get("token"):
             hint = "the control token is likely under RigForge's 32-char read-derivation floor"
             self._warn(host, name_token, url, "adopted rig's read credential unavailable", hint)
-            return {"api_ok": False, "adopted": adopted}
+            return self._failed(adopted, local)
         else:
             headers = self._auth_header(name_token, "")
 
@@ -421,12 +439,15 @@ class XMRigWorkerClient:
                         )
                     except ResponseTooLarge:
                         self._warn(host, name, url, f"body over {_MAX_SUMMARY_BYTES} bytes")
-                        return {"api_ok": False, "adopted": adopted}
+                        return self._failed(adopted, local)
                     payload = json.loads(body)
                     if isinstance(payload, dict):
                         payload = usable_reply(payload)
                         self._warned.pop(host, None)
                         payload["api_ok"], payload["adopted"] = True, adopted
+                        payload.pop("local_miner", None)
+                        if local:
+                            payload["local_miner"] = True
                         payload["identity_change"] = False
                         claimed = _feed_rig_id(payload)
                         if claimed and override.get("rig_id") != claimed:
@@ -438,9 +459,9 @@ class XMRigWorkerClient:
                                 payload["identity_change"] = True
                         return payload
                     self._warn(host, name, url, f"HTTP 200 but body was {type(payload).__name__}")
-                    return {"api_ok": False, "adopted": adopted}
+                    return self._failed(adopted, local)
                 self._warn(host, name, url, f"HTTP {response.status}")
-                return {"api_ok": False, "adopted": adopted}
+                return self._failed(adopted, local)
         except Exception as e:
             self._warn(host, name, url, f"{type(e).__name__}: {e}")
-            return {"api_ok": False, "adopted": adopted}
+            return self._failed(adopted, local)

@@ -173,6 +173,34 @@ def load_worker_endpoints(path, read_tokens_path=None, tokens_env="") -> list[di
     return out
 
 
+def load_local_miner(path):
+    """The coordinator's own miner endpoint, rendered by pithead beside the read tokens, or None."""
+    try:
+        with open(path) as f:
+            row = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if (
+        isinstance(row, dict)
+        and isinstance(row.get("name"), str)
+        and _WORKER_NAME_RE.fullmatch(row["name"])
+        and row.get("host") == "127.0.0.1"
+        and isinstance(row.get("port"), int)
+        and not isinstance(row["port"], bool)
+        and 1 <= row["port"] <= 65535
+        and isinstance(row.get("read_token"), str)
+        and _READ_TOKEN_RE.fullmatch(row["read_token"])
+    ):
+        return {
+            "name": row["name"],
+            "host": "127.0.0.1",
+            "port": row["port"],
+            "read_token": row["read_token"],
+            "local_miner": True,
+        }
+    return None
+
+
 def load_energy_config(path):
     """The validated ``dashboard.energy`` block for the energy/profit calculator (#260).
 

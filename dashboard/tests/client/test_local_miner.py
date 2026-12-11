@@ -1,0 +1,100 @@
+import json
+
+import pytest
+
+from mining_dashboard.client import xmrig_client as xc
+from mining_dashboard.client.xmrig_client import XMRigWorkerClient
+from mining_dashboard.config import config as cfg
+from mining_dashboard.config.worker_endpoints import load_local_miner
+from mining_dashboard.service.data_helpers import _merge_direct_stats
+from tests.client.test_xmrig_client import FakeResponse, FakeSession
+
+GATEWAY = "172.28.0.1"
+TOKEN = "b" * 64
+LOCAL = {
+    "name": "pithead",
+    "host": "127.0.0.1",
+    "port": 8081,
+    "read_token": TOKEN,
+    "local_miner": True,
+}
+
+
+@pytest.fixture
+def local_endpoints(monkeypatch):
+    monkeypatch.setattr(xc, "WORKER_ENDPOINTS", [LOCAL])
+
+
+@pytest.mark.asyncio
+async def test_own_miner_is_probed_at_the_rendered_host_and_port(local_endpoints):
+    session = FakeSession(response=FakeResponse(200, {"uptime": 5}))
+    result = await XMRigWorkerClient(session).get_stats(GATEWAY, "pithead")
+    assert result["api_ok"] is True and result["local_miner"] is True
+    [(url, headers)] = session.calls
+    assert url == "http://127.0.0.1:8081/1/summary"
+    assert headers == {"Authorization": f"Bearer {TOKEN}"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["172.28.0.30", "172.28.0.1:5000x", "10.0.0.7", "127.0.0.1"])
+async def test_same_name_from_anywhere_but_the_gateway_is_not_probed(local_endpoints, source):
+    session = FakeSession(response=FakeResponse(200, {"uptime": 5}))
+    result = await XMRigWorkerClient(session).get_stats(source, "pithead")
+    assert session.calls == [] or "127.0.0.1" not in session.calls[0][0]
+    assert not result.get("local_miner")
+
+
+@pytest.mark.asyncio
+async def test_other_bridge_clients_are_still_not_probed(local_endpoints):
+    session = FakeSession(response=FakeResponse(200, {"uptime": 5}))
+    assert await XMRigWorkerClient(session).get_stats("172.28.0.30", "rig9") == {}
+    assert await XMRigWorkerClient(session).get_stats(GATEWAY, "rig9") == {}
+    assert session.calls == []
+
+
+@pytest.mark.asyncio
+async def test_unreachable_api_is_reported_as_such(local_endpoints):
+    session = FakeSession(exc=OSError("refused"))
+    result = await XMRigWorkerClient(session).get_stats(GATEWAY, "pithead")
+    assert result == {"api_ok": False, "adopted": False, "local_miner": True}
+    [w] = _merge_direct_stats(
+        [{"name": "pithead", "ip": GATEWAY, "status": "online", "uptime": 5}], [result], "3333"
+    )
+    assert w["mining"]["state"] == "api_unreachable"
+    assert w["local_miner"] is True and GATEWAY not in w["ip"]
+
+
+def test_merge_hides_the_bridge_address_on_a_healthy_row():
+    extra = {"api_ok": True, "adopted": False, "local_miner": True, "uptime": 9}
+    [w] = _merge_direct_stats(
+        [{"name": "pithead", "ip": GATEWAY, "status": "online", "uptime": 5}], [extra], "3333"
+    )
+    assert w["ip"] == "this machine" and w["local_miner"] is True
+
+
+def test_loader_accepts_only_loopback_and_a_valid_read_token(tmp_path):
+    path = tmp_path / "local-miner.json"
+    good = {"name": "pithead", "host": "127.0.0.1", "port": 8081, "read_token": TOKEN}
+    path.write_text(json.dumps(good))
+    assert load_local_miner(str(path)) == LOCAL
+    for bad in ({"host": "10.0.0.5"}, {"read_token": "x"}, {"port": 0}, {"name": ""}):
+        path.write_text(json.dumps({**good, **bad}))
+        assert load_local_miner(str(path)) is None
+    path.write_text("nope")
+    assert load_local_miner(str(path)) is None
+    assert load_local_miner(str(tmp_path / "missing.json")) is None
+
+
+def test_endpoints_include_the_local_miner_unless_a_named_entry_exists(tmp_path, monkeypatch):
+    config_path, local_path = tmp_path / "config.json", tmp_path / "local-miner.json"
+    config_path.write_text(json.dumps({}))
+    local_path.write_text(
+        json.dumps({"name": "pithead", "host": "127.0.0.1", "port": 8081, "read_token": TOKEN})
+    )
+    monkeypatch.setattr(cfg, "HOST_CONFIG_PATH", str(config_path))
+    monkeypatch.setattr(cfg, "WORKER_READ_TOKENS_PATH", str(tmp_path / "none.json"))
+    monkeypatch.setattr(cfg, "LOCAL_MINER_PATH", str(local_path))
+    monkeypatch.setattr(cfg, "DASHBOARD_WORKERS", None)
+    assert cfg.current_worker_endpoints() == [LOCAL]
+    config_path.write_text(json.dumps({"workers": {"list": [{"name": "pithead"}]}}))
+    assert cfg.current_worker_endpoints() == [{"name": "pithead"}]

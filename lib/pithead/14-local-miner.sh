@@ -180,6 +180,50 @@ local_miner_pool_ceiling_mb() {
     echo "$PITHEAD_HUGEPAGES_POOL_CEILING_MB"
 }
 
+PITHEAD_LOCAL_MINER_API_PORT=8081
+
+local_miner_worker_name() {
+    local name
+    name=$(hostname 2>/dev/null | cut -d. -f1 | tr -cd 'A-Za-z0-9_-')
+    printf '%s' "${name:-pithead}"
+}
+
+render_local_miner_endpoint() { # <masked-dir>
+    local mdir="$1" dir final tmp tok name read
+    final="$mdir/local-miner.json"
+    dir=$(rigforge_dir)
+    tok=$(jq -r '.ACCESS_TOKEN // ""' "$dir/config.json" 2>/dev/null || true)
+    if [ "$(config_bool '.local_miner.enabled' false 2>/dev/null || echo false)" != "true" ] ||
+        ! [[ "$tok" =~ ^[0-9a-f]{32}$ ]]; then
+        rm -f "$final"
+        return 0
+    fi
+    name=$(jq -r '.pools[0].user // ""' "$dir/config.json" 2>/dev/null || true)
+    [ -n "$name" ] || {
+        rm -f "$final"
+        return 0
+    }
+    read=$(hmac_sha256_hex "$tok" 'rigforge:api-read:v1') || {
+        rm -f "$final"
+        return 1
+    }
+    tmp=$(umask 077 && mktemp "$mdir/.local-miner.XXXXXX") || return 1
+    if jq -n --arg name "$name" --argjson port "$PITHEAD_LOCAL_MINER_API_PORT" --arg read "$read" \
+        '{name: $name, host: "127.0.0.1", port: $port, read_token: $read}' >"$tmp" &&
+        chmod 600 "$tmp" && mv -f "$tmp" "$final"; then
+        chown "${APP_UID:-1000}:${APP_GID:-1000}" "$final" 2>/dev/null ||
+            sudo chown "${APP_UID:-1000}:${APP_GID:-1000}" "$final" 2>/dev/null || true
+        return 0
+    fi
+    rm -f "$tmp" "$final"
+    return 1
+}
+
+refresh_local_miner_endpoint() {
+    [ -d "${CONTROL_DIR:-}/masked" ] || return 0
+    render_local_miner_endpoint "$CONTROL_DIR/masked" || warn "Could not render the built-in miner's probe endpoint — its Workers row will show no telemetry."
+}
+
 render_local_miner_config() {
     is_appliance || return 0
     # Not on a rig, ever. This function's "switched off" branch DELETES the miner's config, and
@@ -192,6 +236,7 @@ render_local_miner_config() {
         # Derived means derived: switched off, the config goes away — the boot leg then has
         # nothing to start, and a stale stratum password does not linger on /data.
         rm -f "$dir/config.json"
+        refresh_local_miner_endpoint
         return 0
     fi
     if local_miner_hugepages_blocked; then
@@ -199,21 +244,30 @@ render_local_miner_config() {
         # miner without double-counting the stack's own reservation. provision_local_miner is
         # the one that warns the operator; this only keeps the derived file from existing.
         rm -f "$dir/config.json"
+        refresh_local_miner_endpoint
         return 0
     fi
     if [ ! -d "$dir" ]; then
         warn "Local mining is on, but there is no RigForge tree at $dir — this image does not carry the built-in miner."
         return 0
     fi
-    local port secret ceiling
+    local port secret ceiling tok name
     port=$(stratum_port_effective)
     secret=$(env_get PROXY_STRATUM_PASSWORD 2>/dev/null || true)
     ceiling=$(local_miner_pool_ceiling_mb "$dir")
-    (tmp=$(mktemp "$dir/config.json.XXXXXX") && jq -n --arg url "127.0.0.1:$port" --arg pass "$secret" --argjson reserve "$(($(hugepages_decision_pages) * 2))" \
-        --argjson ceiling "$ceiling" \
-        '{pools: [({url: $url} + (if $pass != "" then {pass: $pass} else {} end))], hugepages_reserve_extra_mb: $reserve}
+    name=$(local_miner_worker_name)
+    tok=$(jq -r '.ACCESS_TOKEN // ""' "$dir/config.json" 2>/dev/null || true)
+    if ! [[ "$tok" =~ ^[0-9a-f]{32}$ ]]; then
+        tok=$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
+        [[ "$tok" =~ ^[0-9a-f]{32}$ ]] || return 1
+    fi
+    (umask 077 && tmp=$(mktemp "$dir/config.json.XXXXXX") && jq -n --arg url "127.0.0.1:$port" --arg pass "$secret" --argjson reserve "$(($(hugepages_decision_pages) * 2))" \
+        --argjson ceiling "$ceiling" --arg tok "$tok" --arg name "$name" --argjson apiport "$PITHEAD_LOCAL_MINER_API_PORT" \
+        '{pools: [({url: $url, user: $name} + (if $pass != "" then {pass: $pass} else {} end))], hugepages_reserve_extra_mb: $reserve,
+          ACCESS_TOKEN: $tok, api: "enabled", api_port: $apiport, api_bind: "127.0.0.1"}
          + (if $ceiling > 0 then {hugepages_pool_ceiling_mb: $ceiling} else {} end)' \
         >"$tmp" && mv -f "$tmp" "$dir/config.json")
+    refresh_local_miner_endpoint
     log "Local miner config rendered to $dir/config.json (pool 127.0.0.1:$port)."
 }
 

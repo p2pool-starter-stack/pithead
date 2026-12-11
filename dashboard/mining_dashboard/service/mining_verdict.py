@@ -8,6 +8,7 @@ HERE = "mining_here"
 BACKUP = "on_backup"
 NOT_CONNECTED = "not_connected"
 UNKNOWN = "unknown"
+API_UNREACHABLE = "api_unreachable"
 ELSEWHERE = (BACKUP, NOT_CONNECTED)
 
 _UNCONFIGURED_HOST = "Unknown Host"

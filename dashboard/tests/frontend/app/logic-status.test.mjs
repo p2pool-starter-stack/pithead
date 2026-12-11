@@ -108,6 +108,7 @@ test('miningNote: one explanation per verdict, and DOWN with telemetry is never 
     assert.equal(miningNote(w('on_backup', 'backup.example:3333')), 'on backup pool: backup.example:3333');
     assert.equal(miningNote(w('not_connected')), 'not connected to this Pithead');
     assert.equal(miningNote(w('unknown')), 'mining location unknown');
+    assert.equal(miningNote(w('api_unreachable')), 'built-in miner API unreachable');
     assert.equal(miningNote(w('mining_here')), null);
     assert.equal(
         miningNote(w('mining_here', null, { status: 'offline', telemetry_h60: 3100 })),
