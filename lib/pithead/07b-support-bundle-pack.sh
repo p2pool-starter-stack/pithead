@@ -57,7 +57,8 @@ def spool_lines(lines, spool_dir):
     for line in lines:
         if line.rstrip(b"\n") == NO_ENTRIES:
             continue
-        total_lines += 1
+        if not line.startswith(BOOT_STARTS):
+            total_lines += 1
         total_bytes += len(line)
         if not line.endswith(b"\n"):
             line += b"\n"
@@ -122,17 +123,17 @@ def cap_lines(lines, cap, spool_dir=None, keep_recent=True):
                 if stamp:
                     first = first or stamp
                     last = stamp
-        span = {"since": first, "until": last, "lines": lost_lines}
-        dropped.append(span)
-        dropped_lines += lost_lines
-        dropped_bytes += lost_bytes
         out.extend(kept_head)
-        out.append(
-            (
-                "[pithead support bundle: %d lines (%d bytes) omitted here%s to keep this file within its %d byte cap; the oldest and newest lines of each boot are kept]\n"
-                % (lost_lines, lost_bytes, " (%s to %s)" % (first, last) if first else "", cap)
-            ).encode()
-        )
+        if lost_lines:
+            dropped.append({"since": first, "until": last, "lines": lost_lines})
+            dropped_lines += lost_lines
+            dropped_bytes += lost_bytes
+            out.append(
+                (
+                    "[pithead support bundle: %d lines (%d bytes) omitted here%s to keep this file within its %d byte cap; the oldest and newest lines of each boot are kept]\n"
+                    % (lost_lines, lost_bytes, " (%s to %s)" % (first, last) if first else "", cap)
+                ).encode()
+            )
         out.extend(tail)
     spool.close()
     stamps = [s for s in map(stamp_of, out) if s]

@@ -280,6 +280,7 @@ assert_contains "container logs are redacted" "$(cat "$SW/x/bundle/containers/to
 assert_not_contains "container logs do not leak the login" "$(cat "$SW/x/bundle/containers/tor.log")" "podpassvalue"
 assert_contains "tor.txt is built from the Tor container log" "$(cat "$SW/x/bundle/tor.txt")" "tor: container output"
 assert_contains "the kernel log is read for the earlier boot" "$(cat "$SB/journal.log")" "-k -b -1"
+assert_contains "each boot of the kernel log starts at a boot line the cap can split on" "$(cat "$SW/x/bundle/journal/kernel.log")" "-- Boot -1 --"
 assert_eq "the manifest lists the kept range of the whole journal" \
     "$(jq -r '.files[] | select(.path == "journal/all.log") | .kept_range.since != null' "$SW/x/bundle/manifest.json")" "true"
 assert_eq "a unit that is not installed is reported as missing" \
