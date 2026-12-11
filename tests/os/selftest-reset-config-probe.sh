@@ -110,6 +110,7 @@ _monerod_height() { printf '100\n'; }
 _reboot_wait() {
     [ "$1" = 'umask 077; cd /data/pithead && bash .reset-config-probe.sh > .reset-config-output.log 2>&1' ]
 }
+_reset_reboot_audited() { _reboot_wait "$@"; }
 wait_unit_condition_evaluated() { return 1; }
 info() { :; }
 ok() { printf 'ok: %s\n' "$*"; }

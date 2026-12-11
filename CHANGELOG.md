@@ -19,6 +19,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 ### Fixed
 
 - The coordinator's built-in miner now shows its own telemetry and mining location in Workers. Pithead renders the miner's loopback API (port 8081, token kept across renders) and gives the dashboard that one trusted endpoint; the row is marked "this machine" instead of showing the Docker bridge gateway, and says "api unreachable" when the miner's API does not answer. Other miners on the bridge are still not probed (#4650).
+- The appliance stops its containers in order at shutdown and clears empty directories left
+  beneath a container's unmounted overlay `merged` directory at boot, so a reboot no longer
+  leaves a container that every later stop or removal rejects with "replacing mount point ...
+  directory not empty" (#3591).
 - The dashboard's **Earnings — Expected vs Actual** card no longer compares this stack's expected
   income with the whole wallet's payouts in silence. The payout side is now stated on the card as
   wallet-wide (every stack or rig paying your configured address counts), a percent computed while
