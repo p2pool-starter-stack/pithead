@@ -111,10 +111,6 @@ rm -rf "$MRSB"
 unset MRSB
 
 echo "== unit: the rig boot leg — a role=rig machine mines instead of coordinating (#797 R4) =="
-# A rig has no config.json, no .env, no containers and no dashboard: rig.json IS its whole
-# contract. Driven against a fake rigforge.sh, like the Both role's leg — the real one compiles
-# miners and tunes kernels. What this owns: the derived config (pool + worker + password), the
-# invocation contract, and the refusals.
 mk_tmpdir RIGL
 mkdir -p "$RIGL/rigforge" "$RIGL/bin" "$RIGL/run" "$RIGL/journal"
 cat >"$RIGL/rigforge/rigforge.sh" <<'EOF'
@@ -124,10 +120,13 @@ exit "${RF_RC:-0}"
 EOF
 chmod +x "$RIGL/rigforge/rigforge.sh"
 printf '#!/usr/bin/env bash\ncase "$*" in try-restart*) exit 0 ;; esac\necho "systemctl:$*" >>"${RF_LOG:?}"\n' >"$RIGL/bin/systemctl"
-for c in sudo findmnt python3 hostnamectl networkctl sleep; do printf '#!/usr/bin/env bash\n%s\n' "$(case $c in sudo) echo 'exec "$@"' ;; findmnt) echo 'echo overlay' ;; python3) echo 'exit 1' ;; *) echo 'exit 0' ;; esac)" >"$RIGL/bin/$c"; done
-chmod +x "$RIGL"/bin/*
-# The prebuilt XMRig the image bakes and pithead-sync seeds: present means no compile, which is
-# the whole no-clearnet-on-first-boot promise. Its absence is what narrates a build.
+for c in hostnamectl networkctl sleep; do
+    ln -s "$(command -v true)" "$RIGL/bin/$c"
+done
+ln -s "$(command -v false)" "$RIGL/bin/python3"
+printf '#!/usr/bin/env bash\nexec "$@"\n' >"$RIGL/bin/sudo"
+printf '#!/usr/bin/env bash\necho overlay\n' >"$RIGL/bin/findmnt"
+chmod +x "$RIGL/bin/sudo" "$RIGL/bin/findmnt" "$RIGL/bin/systemctl"
 mkdir -p "$RIGL/rigforge/data/worker/xmrig/build"
 : >"$RIGL/rigforge/data/worker/xmrig/build/xmrig"
 chmod +x "$RIGL/rigforge/data/worker/xmrig/build/xmrig"
