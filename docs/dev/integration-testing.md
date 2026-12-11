@@ -801,7 +801,7 @@ and `no_rig: true` for its bench-ci proof; the required safety backup runs autom
 - End-to-end mining. Workers are online (`proxy_workers >= --workers`), stratum has connections,
   and total hashes are accumulating ([#28](https://github.com/p2pool-starter-stack/pithead/issues/28)).
   A scenario that sets `p2pool.stratum_password` first has the controller write the generated password into
-  the borrowed rig's bench pool and restores the rig's config after the scenario's assertions, so the rig can log in
+  the borrowed rig's bench pool (only under the runner's recovery hold) and restores the rig's config after the scenario's assertions, so the rig can log in
   ([#4371](https://github.com/p2pool-starter-stack/pithead/issues/4371)).
 - Posture propagated. `MONERO_RPC_BIND`, `DASHBOARD_SECURE`, `XVB_ENABLED`, and `TARI_REQUIRED`
   in `.env` match the config; the Caddyfile uses the right scheme.
