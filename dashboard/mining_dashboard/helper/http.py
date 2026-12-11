@@ -76,6 +76,30 @@ class BoundedResponse:
 
 
 _CGNAT_V4 = ipaddress.ip_network("100.64.0.0/10")
+_PRIVATE_LITERAL_NETS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    _CGNAT_V4,
+    ipaddress.ip_network("fc00::/7"),
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("::1/128"),
+)
+
+
+def is_private_ip_literal_url(url) -> bool:
+    if not isinstance(url, str) or any(c == "\\" or c <= " " or c == "\x7f" for c in url):
+        return False
+    try:
+        host = urlsplit(url).hostname
+        addr = ipaddress.ip_address(host) if host else None
+    except ValueError:
+        return False
+    if addr is None:
+        return False
+    if addr.version == 6 and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    return any(addr.version == net.version and addr in net for net in _PRIVATE_LITERAL_NETS)
 
 
 class NoUsableProxy(requests.RequestException):

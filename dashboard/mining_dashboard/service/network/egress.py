@@ -6,6 +6,7 @@ import ipaddress
 from urllib.parse import urlsplit
 
 from mining_dashboard.config import config
+from mining_dashboard.helper.http import is_private_ip_literal_url
 from mining_dashboard.service.health import tari_health
 from mining_dashboard.service.network.clearnet_sync import tor_attested
 from mining_dashboard.service.network.egress_status import with_firewall_state
@@ -48,11 +49,10 @@ def _sinks_all_private(urls) -> bool:
         if not host:  # malformed URL (no scheme) — unknowable, assume public
             return False
         try:
-            if not ipaddress.ip_address(host).is_private:
-                return False
+            ipaddress.ip_address(host)
         except ValueError:  # not an IP literal — unknowable, assume public
             return False
-    return True
+    return all(is_private_ip_literal_url(u.strip()) for u in urls if u and u.strip())
 
 
 def compute_egress_posture(
@@ -255,10 +255,11 @@ def egress_posture_from_config():
 def _shared_knobs():
     """The knobs both from-config builders read: #380 alert sinks, #424 Tor probe, #2464 explorer."""
     urls = [*config.NOTIFY_WEBHOOK_URLS, config.NTFY_URL]
+    all_private = _sinks_all_private(urls)
     return {
         "notify_sinks_enabled": any(u.strip() for u in urls if u),
-        "notify_tor": config.NOTIFY_TOR,
-        "notify_sinks_private": _sinks_all_private(urls),
+        "notify_tor": not all_private,
+        "notify_sinks_private": all_private,
         "tor_auto_heal": config.TOR_AUTO_HEAL,
         "tari_explorer": bool(tari_health.TARI_EXPLORER_URL),  # the monitor's own value (#2464)
     }

@@ -112,7 +112,7 @@ other interface untouched. If a v6 subnet is present but the bridge interface ca
 
 - Needs root (the firewall rules), like the GRUB/HugePages steps; removed at `pithead down`. The
   DIY boot unit stays through `down` and is removed by `uninstall` or by opting out.
-- Opt out with `network.tor_egress_firewall: false` (then routing falls back to per-app config only).
+- Opt out with `network.tor_egress_firewall: false` on a DIY install (then routing falls back to per-app config only, and `doctor` says only Tor-routed commands are claimed). The appliance rejects the setting.
 - The accepted destinations are the private ranges only: `10.0.0.0/8`, `172.16.0.0/12`,
   `192.168.0.0/16`, and `100.64.0.0/10` (CGNAT, so Tailscale addresses work). A remote Monero or
   Tari node must sit in one of them — a node at a public IP is dropped with everything else, by
@@ -215,7 +215,7 @@ What the running stack sends to the internet, connection by connection.
 | Dashboard **price feed** (#520) | `api.coingecko.com` | nothing about you — CoinGecko sees a **Tor exit**, not your IP | ✅ **always** Tor (`socks5h`) | **off** | opt-in (`dashboard.energy.price_feed: true`); fetches the XMR + XTM spot prices every 15 min; fails silently, static config prices are the fallback |
 | Dashboard **Tor egress probe** (#424) | `www.google.com/generate_204` and `www.cloudflare.com/cdn-cgi/trace` | No account identifier; each endpoint sees a distinct Tor exit circuit, not your IP | ✅ **always** Tor (`socks5h` with a fresh SOCKS username) | **off** | Opt-in (`tor.auto_heal: true`); failed egress is corroborated on a second circuit and target. Bounded NEWNYM requests precede a host-gated state reset and then one possible Tor restart. The reset backs up state and resets guards only with a reset reason, corroborating evidence, onion identity checks, the mutation lock and a six-hour cooldown. DIY stays opt-in; appliances enable auto-heal when absent. |
 | Dashboard **Tari explorer reference** (#2464) | `textexplore.tari.com` (or `tari.explorer_url`) | nothing about you — the explorer sees a **Tor exit**, not your IP, and the request carries no address or height | ✅ **always** Tor (`socks5h`) | **on** while Tari is local or remote | once an hour; the explorer's tip is the one height that is not your node's own opinion, so it is what catches a node on a dead fork. A blank `tari.explorer_url` turns it off; a failed fetch keeps the last good tip for up to two intervals (then drops it), so a retained tip still contributes but never produces a false red |
-| **Webhook / ntfy** alert sinks (#380) | your configured URLs | alert texts; the endpoint sees a **Tor exit**, not your IP | ✅ Tor (`socks5h`) by default | opt-in (set `notifications.webhooks` / `notifications.ntfy.url`; off until set) | `notifications.tor: false` is the LAN carve-out (Tor exits can't reach private addresses) — with it, a **clearnet** endpoint sees your host IP on every alert |
+| **Webhook / ntfy** alert sinks (#380) | your configured URLs | alert texts; the endpoint sees a **Tor exit**, not your IP | ✅ Tor (`socks5h`), except a private IP literal host | opt-in (set `notifications.webhooks` / `notifications.ntfy.url`; off until set) | a URL whose host is a private IP literal (RFC 1918, `100.64/10`, `fc00::/7`) is posted directly because Tor exits can't reach private addresses; a LAN webhook given by hostname now goes through Tor and must be changed to its IP literal |
 
 `socks5h` (used for the XvB stats fetch) routes DNS resolution through Tor too, so the hostname isn't
 resolved on the clearnet either. The host-networked dashboard reaches the bridge's Tor SOCKS at
@@ -237,10 +237,9 @@ own resolver — same exposure as any of the closed clearnet DNS lookups above, 
 toggle. Use an IP literal instead if that lookup itself is a concern.
 
 The dashboard's egress panel classifies the alert-sink carve-out by what it can prove from the
-config alone: with `notifications.tor: false`, the sinks show as **local** — not a counted leak —
+config alone: the sinks show as **local** — not a counted leak —
 only when every configured endpoint is a private or loopback IP literal, since such a POST never
-leaves your network. A hostname can't be proven private without a DNS lookup, so a hostname
-endpoint with Tor off counts as **clearnet**, a real leak.
+leaves your network. Any other endpoint, hostnames included, is shown as **Tor**.
 
 The topology diagram moves a remote monerod or Tari node outside the host zone and shows both
 gRPC/RPC hops to it without expanding the internal mesh. A private, loopback or link-local IP
@@ -493,7 +492,7 @@ single-purpose appliance. One consequence is worth recording explicitly:
   host verifies the live Tor daemon and firewall rules.
 - [ ] Run the initial install/build behind a VPN or `torsocks`.
 - [ ] Telegram (#121) and Healthchecks (#79) both always run over Tor (Telegram sees only a Tor exit, #340), so either is safe to enable — for Healthchecks, make sure its ping URL is Tor-reachable (hosted `hc-ping.com`, or an onion/public self-hosted instance).
-- [ ] Webhook/ntfy alert sinks (#380) ride Tor by default too; leave `notifications.tor` on unless every configured endpoint is on your own network — with it off, clearnet endpoints see your host IP on every alert.
+- [ ] Webhook/ntfy alert sinks (#380) ride Tor too, except a URL whose host is a private IP literal; a LAN webhook given by hostname must be changed to its IP.
 - [ ] Run `./pithead doctor`; it surfaces the public-IP exposure check among its diagnostics.
 
 ---
