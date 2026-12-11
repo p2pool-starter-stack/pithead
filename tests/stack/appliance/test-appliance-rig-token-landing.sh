@@ -32,7 +32,7 @@ printf '{"local_miner":{"enabled":true}}' >"$LMA/config.json"
 printf 'STRATUM_PORT=3333\n' >"$LMA/.env"
 export PITHEAD_RIGFORGE_DIR="$LMA/rigforge"
 LMA_MARKER="$LMA/no-marker"
-lma_render() { PITHEAD_APPLIANCE=1 PITHEAD_HUGEPAGES_MARKER="$LMA_MARKER" CONTROL_DIR="$LMA/control" run_sourced "$LMA" render_local_miner_config >/dev/null 2>&1; }
+lma_render() { APP_UID="$(id -u)" APP_GID="$(id -g)" PITHEAD_APPLIANCE=1 PITHEAD_HUGEPAGES_MARKER="$LMA_MARKER" CONTROL_DIR="$LMA/control" run_sourced "$LMA" render_local_miner_config >/dev/null 2>&1; }
 lma_render
 assert_eq "the miner's API is enabled" "$(jq -r '.api' "$LMA/rigforge/config.json")" "enabled"
 assert_eq "the miner's API port is explicit, so dashboard and miner cannot disagree" \
