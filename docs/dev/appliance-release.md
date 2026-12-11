@@ -43,9 +43,9 @@ that is not the tagged one. Resolve it with
 and [CVE-2026-97054](https://github.com/p2pool-starter-stack/pithead/issues/4265)
 in both binaries' standard library. Cosign v3.1.4 declares `go 1.27`, so the builder is a Go 1.27 image.
 
-The rootfs install list names `apt`, `gzip`, `libpcre2-8-0`, `libsqlite3-0`, `perl-base` and
-`zlib1g` only to pull the distro's security build past the digest-pinned base
-(#1438, #2104, #3923); `xxd` stays out because the rootfs has no consumer (#1380).
+The rootfs install list names `apt`, `gzip`, `libc-bin`, `libc6`, `libpcre2-8-0`, `libsqlite3-0`,
+`perl-base` and `zlib1g` only to pull the distro's security build past the digest-pinned base
+(#1438, #2104, #3923, #4702); `xxd` stays out because the rootfs has no consumer (#1380).
 
 Compose builds at v5.7.2, whose containerd v2.4.2 clears
 [CVE-2026-95839](https://github.com/p2pool-starter-stack/pithead/issues/4291).
