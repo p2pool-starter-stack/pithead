@@ -296,7 +296,10 @@ render(html\`<section aria-label="uneditable"><\${RigUpgrade} name="rig1" update
 });
 
 for (const theme of ["light", "dark"]) {
-  test(`adopt and upgrade actions render as buttons in the ${theme} theme`, async ({ page, ui }) => {
+  test(`adopt and upgrade actions render as buttons in the ${theme} theme`, async ({
+    page,
+    ui,
+  }) => {
     await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
     const look = (locator) =>
       locator.evaluate((el) => {
