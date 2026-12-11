@@ -262,8 +262,8 @@ lg_hu="$(run_sourced "$LGD" render_lan_guard_hold_unit /usr/bin/docker /usr/sbin
 assert_contains "the hold needs the guard: a failed guard never starts the containers" "$lg_hu" \
     "Requires=pithead-lan-guard.service docker.service"
 assert_contains "...and runs after both" "$lg_hu" "After=pithead-lan-guard.service docker.service"
-assert_contains "the hold is pulled in by the boot, not by docker.service" "$lg_hu" "WantedBy=multi-user.target"
-assert_not_contains "docker.service never depends on the hold" "$lg_hu" "WantedBy=docker.service"
+assert_contains "the hold is pulled in by the boot and by every docker.service start (#4695)" "$lg_hu" "WantedBy=multi-user.target docker.service"
+assert_not_contains "docker.service only wants the hold, it never requires it" "$lg_hu" "RequiredBy=docker.service"
 assert_eq "it starts each publishing container once, a removed one no failure" \
     "$(grep '^ExecStart=' <<<"$lg_hu" | tr '\n' '|')" "ExecStart=-/usr/bin/docker start monerod|ExecStart=-/usr/bin/docker start tari|"
 assert_contains "...and the chain's live DROP, so a flushed chain behind a live jump fails it too" "$lg_hu" \
@@ -278,6 +278,10 @@ assert_eq "a live apply hands compose restart no for the container publishing a 
 assert_eq "...and writes the hold for that container" "$(cat "$LG_HOLD" 2>/dev/null)" \
     "$(run_sourced "$LGD" render_lan_guard_hold_unit "$LGD/bin/docker" "$LGD/bin/iptables" 18142)"
 assert_contains "...enabled for the next boot" "$(cat "$LG_SYSTEMCTL")" "enable pithead-lan-hold.service"
+assert_contains "...and started once compose is up, so a Docker restart before any reboot brings the nodes back (#4695)" "$(cat "$LG_SYSTEMCTL")" "start pithead-lan-hold.service"
+: >"$LG_SYSTEMCTL"
+lg 'rm -f "$LAN_GUARD_MARKER"; start_lan_guard_hold' >/dev/null
+assert_not_contains "...but not while the rule has no start marker (fail closed)" "$(cat "$LG_SYSTEMCTL")" "start pithead-lan-hold.service"
 rm -f "$LG_HOLD"
 : >"$LG_COMPOSE"
 : >"$LG_COMPOSE.restart"

@@ -18,6 +18,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- On a Docker install with a `*_lan_access` switch on, `monerod` and `tari` come back after a Docker
+  restart or a stop and start with no reboot in between: `pithead up` starts
+  `pithead-lan-hold.service`, and `docker.service` now wants it (#4695).
 - The appliance stops its containers in order at shutdown and clears empty directories left
   beneath a container's unmounted overlay `merged` directory at boot, so a reboot no longer
   leaves a container that every later stop or removal rejects with "replacing mount point ...
