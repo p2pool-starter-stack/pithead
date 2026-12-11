@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2034
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$HERE/../lib.sh"
+
+echo "== the borrow moves a root-run rig and the worker gate names it (#3972) =="
+reload_rc() {
+    (
+        source "$HERE/../lib/borrow-fixture.sh"
+        pid=100 restart_ok="$1" stopstart_ok="$2" moves="$3" user_ok="$4"
+        on_miner() { eval "$1"; }
+        sleep() { :; }
+        systemctl() {
+            case "$*" in
+            *"show -p MainPID"*) echo "$pid" ;;
+            "--user restart xmrig")
+                [ "$user_ok" != 0 ] && {
+                    [ "$user_ok" = 1 ] && pid=300
+                    true
+                }
+                ;;
+            esac
+        }
+        sudo() {
+            shift
+            case "$2" in
+            restart)
+                [ "$restart_ok" != 0 ] && {
+                    [ "$restart_ok" = 1 ] && pid=200
+                    true
+                }
+                ;;
+            stop) [ "$stopstart_ok" != 0 ] ;;
+            start)
+                [ "$stopstart_ok" = 3 ] && [ -z "${started_once:-}" ] && {
+                    started_once=1
+                    return 1
+                }
+                [ "$stopstart_ok" = 1 ] || [ "$stopstart_ok" = 3 ] && {
+                    [ "$moves" = 1 ] && pid=200
+                    [ "$moves" = 2 ] && pid=0
+                    true
+                }
+                ;;
+            esac
+        }
+        pkill() { return 0; }
+        miner_reload
+        echo $?
+    )
+}
+assert_eq "stop then start reloads a root-run xmrig when restart is refused" "$(reload_rc 0 1 1 0 0)" 0
+assert_eq "a start that leaves the same MainPID is not a reload" "$(reload_rc 0 1 0 0 0)" 1
+assert_eq "a stop that succeeds with a failed start fails loudly" "$(reload_rc 0 2 1 1 0)" 1
+assert_eq "one failed start after a stop is retried and reloads" "$(reload_rc 0 3 1 0)" 0
+assert_eq "a user unit restart that moves its MainPID is a reload" "$(reload_rc 0 0 0 1 0)" 0
+assert_eq "refused restart, refused stop and no user unit fail loudly" "$(reload_rc 0 0 0 0 0)" 1
+assert_eq "a permitted restart that moves the MainPID is a reload" "$(reload_rc 1 0 0 0)" 0
+assert_eq "a permitted restart that leaves the same MainPID is not a reload" "$(reload_rc 2 0 0 0)" 1
+assert_eq "a start that leaves the unit without a MainPID is not a reload" "$(reload_rc 0 1 2 0)" 1
+assert_eq "a user unit restart that leaves the same MainPID is not a reload" "$(reload_rc 0 0 0 2)" 1
+
+worker_gate() {
+    (
+        source "$HERE/../lib/borrow-fixture.sh"
+        rows="$1" gate_name="$2"
+        ok() { :; }
+        warn() { :; }
+        FAKE_NOW=0
+        sleep() { FAKE_NOW=$((FAKE_NOW + 100)); }
+        date() { echo "$FAKE_NOW"; }
+        curl() { printf '{"proxy_workers":1,"workers":%s}' "$rows"; }
+        on_bench() {
+            [ -z "$gate_name" ] || case "$1" in *"$gate_name"*) return 1 ;; esac
+            eval "$1"
+        }
+        wait_workers 1 5 "$2" >/dev/null
+        echo $?
+    )
+}
+assert_eq "every re-arm attempt waits for the borrowed rig by name" "$(
+    (
+        source "$HERE/../lib/borrow-fixture.sh"
+        seen="$(mktemp)"
+        cfg="$(mktemp)"
+        trap 'rm -f "$seen" "$cfg"' EXIT
+        printf '%s' '{"pools":[{"url":"bench.example:3333","rig-id":"rig7"}]}' >"$cfg"
+        BENCH_HOST=bench.example MINER_XMRIG_CONFIG="$cfg"
+        on_bench() { if [ "$1" = "cat 'req'" ]; then echo "run-1 rearm 1"; else cat >/dev/null; fi; }
+        on_miner() { eval "$1"; }
+        miner_reload() { :; }
+        step() { :; }
+        warn() { :; }
+        wait_workers() {
+            echo "$3" >>"$seen"
+            [ "$(wc -l <"$seen")" -ge 2 ]
+        }
+        WORKERS=1
+        handle_borrow_rearm req ack run-1 >/dev/null
+        sort -u "$seen" | tr '\n' ' '
+        wc -l <"$seen" | tr -d ' '
+    ) | tr '\n' ' '
+)" "rig7 2 "
+assert_eq "another online worker does not satisfy the named-rig gate" \
+    "$(worker_gate '[{"name":"other","status":"online"}]' pithead-e2e)" 1
+assert_eq "an offline worker of the borrowed name does not satisfy the gate" \
+    "$(worker_gate '[{"name":"pithead-e2e","status":"offline"}]' pithead-e2e)" 1
+assert_eq "the borrowed rig online satisfies the gate" \
+    "$(worker_gate '[{"name":"other","status":"online"},{"name":"pithead-e2e","status":"online"}]' pithead-e2e)" 0
+assert_eq "the borrowed rig online but mining on its backup pool does not satisfy the gate" \
+    "$(worker_gate '[{"name":"pithead-e2e","status":"online","mining":{"state":"on_backup"}}]' pithead-e2e)" 1
+assert_eq "the borrowed rig online but not connected to this stack does not satisfy the gate" \
+    "$(worker_gate '[{"name":"pithead-e2e","status":"online","mining":{"state":"not_connected"}}]' pithead-e2e)" 1
+assert_eq "the borrowed rig online and mining here satisfies the gate" \
+    "$(worker_gate '[{"name":"pithead-e2e","status":"online","mining":{"state":"mining_here"}}]' pithead-e2e)" 0
+assert_eq "without a name the gate counts proxy workers" "$(worker_gate '[]' '')" 0
+repoint_existing() {
+    source "$HERE/../lib/borrow-fixture.sh"
+    d2="$(mktemp -d)"
+    printf '%s' "$1" >"$d2/c.json"
+    BENCH_HOST=bench.example MINER_XMRIG_CONFIG="$d2/c.json"
+    on_miner() { eval "$1"; }
+    step() { :; }
+    warn() { :; }
+    miner_reload() { :; }
+    repoint_miner
+    printf '%s|%s' "$(jq -r '.pools[0]["rig-id"]' "$d2/c.json")" "$MINER_WORKER_NAME"
+    rm -rf "$d2"
+}
+assert_eq "the rig's own bench pool keeps its rig-id and the gate waits for that name" \
+    "$(repoint_existing '{"pools":[{"url":"bench.example:3333","user":"w","rig-id":"rig7"}]}')" "rig7|rig7"
+assert_eq "an untagged own bench pool stays untagged and the gate waits for its stratum user" \
+    "$(repoint_existing '{"pools":[{"url":"bench.example:3333","user":"rig7"}]}')" "null|rig7"
+assert_eq "an empty rig-id gates on the stratum user" \
+    "$(repoint_existing '{"pools":[{"url":"bench.example:3333","user":"rig7","rig-id":""}]}')" "|rig7"
+assert_eq "a bench pool with neither rig-id nor user falls back to the count" \
+    "$(repoint_existing '{"pools":[{"url":"bench.example:3333"}]}')" "null|"
+assert_eq "an inserted bench pool is tagged and the gate waits for pithead-e2e" \
+    "$(repoint_existing '{"pools":[{"url":"own.example:3333","user":"w","rig-id":"rig7"}]}')" "pithead-e2e|pithead-e2e"
+assert_eq "an unsafe rig-id is not used as the gate name" \
+    "$(repoint_existing '{"pools":[{"url":"bench.example:3333","rig-id":"a'"'"'b"}]}')" "a'b|"
+
+echo "selftest-borrow-reload: $IT_PASS passed, $IT_FAIL failed"
+[ "$IT_FAIL" -eq 0 ] || exit 1

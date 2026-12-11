@@ -205,12 +205,13 @@ _phase_provision_migration() {
         ok "the migration-pending marker was consumed"
     fi
     local recovered_since
+    CLEARNET_FIXTURE_DIAG=""
     recovered_since=$(_ssh 'date +%s' | tr -d '\r\n') || recovered_since=""
     if [ "$recovery_allowed" = 1 ] && [[ "$recovered_since" =~ ^[0-9]+$ ]] &&
         migration_remote_recovery && migration_wait_for_mining "$recovered_since"; then
         ok "after the recorded hold and unattended commit, reserved nodes are synced, mining services are healthy and hashes advance"
     else
-        bad "post-commit mining recovery was not proved; remote configuration cannot replace missing hold or commit evidence"
+        bad "post-commit mining recovery was not proved; remote configuration cannot replace missing hold or commit evidence${CLEARNET_FIXTURE_DIAG:+; clearnet fixture: $CLEARNET_FIXTURE_DIAG}"
     fi
     approval_restore_pending || {
         bad "the migration leg could not restore its original Tari configuration"
