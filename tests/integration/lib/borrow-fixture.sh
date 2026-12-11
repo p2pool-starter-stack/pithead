@@ -3,9 +3,6 @@
 FAILOVER_POOL_PORT=3399
 MINER_WORKER_NAME=
 
-# Reapply the temporary pool fixture without minting another restore anchor. RigForge correctly
-# regenerates xmrig's rendered config after bootstrap/control applies; e2e.sh's original backup
-# remains the one and only restore source (#1994).
 repoint_miner() {
     on_miner "
         jq --arg b '$BENCH_HOST' '
@@ -151,7 +148,7 @@ wait_workers() {
     local want="$1" deadline=$(($(date +%s) + ${2:-180})) name="${3:-}" got
     [ -z "$name" ] || want=1
     while :; do
-        got="$(on_bench "curl -fsS --max-time 8 http://127.0.0.1:8000/api/state 2>/dev/null | jq -r --arg n '$name' 'if \$n == \"\" then .proxy_workers // 0 else [.workers[]? | select(.name == \$n and .status == \"online\")] | length end' 2>/dev/null" || echo 0)"
+        got="$(printf '%s' "$name" | on_bench "n=\$(cat); curl -fsS --max-time 8 http://127.0.0.1:8000/api/state 2>/dev/null | n=\"\$n\" jq -r 'env.n as \$n | if \$n == \"\" then .proxy_workers // 0 else [.workers[]? | select(.name == \$n and .status == \"online\" and (.mining.state // \"\" | . != \"on_backup\" and . != \"not_connected\"))] | length end' 2>/dev/null" || echo 0)"
         [ -n "$got" ] && [ "$got" -ge "$want" ] 2>/dev/null && {
             ok "$got worker(s) mining through the test bench${name:+ (the borrowed rig)}"
             return 0

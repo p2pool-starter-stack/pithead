@@ -400,9 +400,14 @@ via an `EXIT` trap):
    there is no signal fallback, since a signal proves no reload. Every worker gate
    after a borrow or re-arm waits for an online worker named after the bench pool's `rig-id`, or its
    stratum `user` when that is empty (the name xmrig-proxy lists it under), so another worker on the
-   proxy cannot satisfy it. The gate's log lines never print that name, because a stratum `user` can
-   be a payout address. A bench pool with neither, or a name outside `[A-Za-z0-9._:@+-]`, falls back
-   to counting proxy workers, with a warning ([#3972](https://github.com/p2pool-starter-stack/pithead/issues/3972)).
+   proxy cannot satisfy it. A worker the dashboard reports on its backup pool or not connected to
+   this stack does not count, as in the dashboard's own online total. The gate's log lines never
+   print that name, and it reaches the bench on standard input, not a command line, because a
+   stratum `user` can be a payout address. A bench pool with neither, or a name outside
+   `[A-Za-z0-9._:@+-]`, falls back to counting proxy workers, with a warning
+   ([#3972](https://github.com/p2pool-starter-stack/pithead/issues/3972)). A re-arm reapplies the
+   pool fixture without taking another backup: the borrow's original backup stays the only restore
+   source ([#1994](https://github.com/p2pool-starter-stack/pithead/issues/1994)).
    With `--no-miner` nothing is borrowed, and the harness runs with `--no-mining-asserts`: the
    workers-online and stratum-hashes assertions skip with a logged notice while every other
    assertion stays binding ([#905](https://github.com/p2pool-starter-stack/pithead/issues/905)).

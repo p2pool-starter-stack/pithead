@@ -15,13 +15,23 @@ reload_rc() {
         systemctl() {
             case "$*" in
             *"show -p MainPID"*) echo "$pid" ;;
-            "--user restart xmrig") [ "$user_ok" = 1 ] && pid=300 ;;
+            "--user restart xmrig")
+                [ "$user_ok" != 0 ] && {
+                    [ "$user_ok" = 1 ] && pid=300
+                    true
+                }
+                ;;
             esac
         }
         sudo() {
             shift
             case "$2" in
-            restart) [ "$restart_ok" = 1 ] ;;
+            restart)
+                [ "$restart_ok" != 0 ] && {
+                    [ "$restart_ok" = 1 ] && pid=200
+                    true
+                }
+                ;;
             stop) [ "$stopstart_ok" != 0 ] ;;
             start)
                 [ "$stopstart_ok" = 3 ] && [ -z "${started_once:-}" ] && {
@@ -30,6 +40,7 @@ reload_rc() {
                 }
                 [ "$stopstart_ok" = 1 ] || [ "$stopstart_ok" = 3 ] && {
                     [ "$moves" = 1 ] && pid=200
+                    [ "$moves" = 2 ] && pid=0
                     true
                 }
                 ;;
@@ -46,6 +57,10 @@ assert_eq "a stop that succeeds with a failed start fails loudly" "$(reload_rc 0
 assert_eq "one failed start after a stop is retried and reloads" "$(reload_rc 0 3 1 0)" 0
 assert_eq "a user unit restart that moves its MainPID is a reload" "$(reload_rc 0 0 0 1 0)" 0
 assert_eq "refused restart, refused stop and no user unit fail loudly" "$(reload_rc 0 0 0 0 0)" 1
+assert_eq "a permitted restart that moves the MainPID is a reload" "$(reload_rc 1 0 0 0)" 0
+assert_eq "a permitted restart that leaves the same MainPID is not a reload" "$(reload_rc 2 0 0 0)" 1
+assert_eq "a start that leaves the unit without a MainPID is not a reload" "$(reload_rc 0 1 2 0)" 1
+assert_eq "a user unit restart that leaves the same MainPID is not a reload" "$(reload_rc 0 0 0 2)" 1
 
 worker_gate() {
     (
@@ -91,6 +106,13 @@ assert_eq "an offline worker of the borrowed name does not satisfy the gate" \
     "$(worker_gate '[{"name":"pithead-e2e","status":"offline"}]' pithead-e2e)" 1
 assert_eq "the borrowed rig online satisfies the gate" \
     "$(worker_gate '[{"name":"other","status":"online"},{"name":"pithead-e2e","status":"online"}]' pithead-e2e)" 0
+assert_eq "the borrowed rig online but mining on its backup pool does not satisfy the gate" \
+    "$(worker_gate '[{"name":"pithead-e2e","status":"online","mining":{"state":"on_backup"}}]' pithead-e2e)" 1
+assert_eq "the borrowed rig online but not connected to this stack does not satisfy the gate" \
+    "$(worker_gate '[{"name":"pithead-e2e","status":"online","mining":{"state":"not_connected"}}]' pithead-e2e)" 1
+assert_eq "the borrowed rig online and mining here satisfies the gate" \
+    "$(worker_gate '[{"name":"pithead-e2e","status":"online","mining":{"state":"mining_here"}}]' pithead-e2e)" 0
+assert_eq "without a name the gate counts proxy workers" "$(worker_gate '[]' '')" 0
 repoint_existing() {
     source "$HERE/../lib/borrow-fixture.sh"
     d2="$(mktemp -d)"

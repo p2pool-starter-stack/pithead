@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Confirm-gated Monero login edits and reserved-node runtime proof (#2333). Loaded by appliance-config-approval-leg.sh after the shared approval helpers.
 
 # shellcheck source=tests/os/appliance-clearnet-fixture.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/appliance-clearnet-fixture.sh"
@@ -134,7 +133,6 @@ local_node_login_edit() { # <config-path> <env-key> <value> <label>
     ok "standalone local $4 preserves the coupled node login and authenticated dashboard access"
 }
 
-# SC2034: dashboard_curl reads DASH_USER/DASH_PASS from this frame (dynamic scope; job 1182).
 # shellcheck disable=SC2034
 phase_provision_remote_node_regressions() { # <dashboard-user> <dashboard-password>
     local DASH_USER="$1" DASH_PASS="$2" rc=0 RESERVED_NODE_APPLIED=0
@@ -191,7 +189,6 @@ _reserved_node_regressions() {
         bad "reserved-node fixture could not set p2pool.clearnet host-side: ${CLEARNET_FIXTURE_DIAG:-no diagnostic captured}"
         return 1
     }
-    # Re-read after the fixture: a proposal built on the stale config would revert clearnet.
     live=$(sensitive_live_config) || {
         bad "dashboard config unreadable after the clearnet fixture"
         return 1

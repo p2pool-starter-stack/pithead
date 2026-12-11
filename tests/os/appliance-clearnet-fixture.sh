@@ -18,7 +18,7 @@ _control_apply_idle() {
 _clearnet_apply_once() {
     local dir rc=0 here nl=$'\n'
     here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-    dir=$(mktemp -d) || return 1
+    dir=$(mktemp -d "${TMPDIR:-/tmp}/clearnet-apply.XXXXXX") || return 1
     _ssh 'set -euo pipefail
 cd /data/pithead
 jq ".p2pool.clearnet = true" config.json >config.json.os2333-clearnet
@@ -28,7 +28,7 @@ mv config.json.os2333-clearnet config.json
 jq -e ".p2pool.clearnet == true" config.json >/dev/null' >"$dir/raw" 2>&1 || rc=$?
     if [ "$rc" -ne 0 ]; then
         [ ! -s "${SSH_ERR:-}" ] || cat -- "$SSH_ERR" >>"$dir/raw"
-        os_redact_addr <"$dir/raw" >"$dir/redacted" || echo "the apply output could not be redacted, so it is withheld" >"$dir/redacted"
+        sed -E '/^Warning: Permanently added /d; s/([0-9]{1,3}\.){3}[0-9]{1,3}/[redacted-ip]/g' "$dir/raw" | os_redact_addr >"$dir/redacted" || echo "the apply output could not be redacted, so it is withheld" >"$dir/redacted"
         CLEARNET_FIXTURE_DIAG="${CLEARNET_FIXTURE_DIAG:+$CLEARNET_FIXTURE_DIAG$nl}clearnet apply exit=$rc$nl$(bash "$here/../../scripts/sanitize-test-log.sh" --lines 12 --width 240 "$dir/redacted")"
     fi
     rm -rf "$dir"
@@ -46,6 +46,8 @@ reserved_node_clearnet_fixture() {
 
 _clearnet_fixture_self_test() (
     local idle_probes=0 now=0 f=0 count
+    TMPDIR=$(mktemp -d) && export TMPDIR || return 1
+    SSH_ERR="$TMPDIR/ssh.err"
     count=$(mktemp)
     date() { echo "$now"; }
     sleep() { now=$((now + 3)); }
@@ -64,6 +66,7 @@ _clearnet_fixture_self_test() (
         echo >>"$count"
         [ "$(wc -l <"$count")" -gt "$fail_calls" ] && return 0
         printf 'noise\n[ERROR] failed to apply the config: conflict for 4%s\n' "$(printf '%94s' '' | tr ' ' A)"
+        printf "Warning: Permanently added '192.0.2.7' (ED25519) to the list of known hosts.\nstderr cause at 192.0.2.9:18081\n" >"$SSH_ERR"
         return 7
     }
     fail_calls=1
@@ -77,11 +80,22 @@ _clearnet_fixture_self_test() (
     [ "$(printf '%s\n' "$CLEARNET_FIXTURE_DIAG" | grep -cx 'clearnet apply exit=7')" -eq 2 ] || f=$((f + 1))
     case "$CLEARNET_FIXTURE_DIAG" in *'[redacted-address]'*) ;; *) f=$((f + 1)) ;; esac
     case "$CLEARNET_FIXTURE_DIAG" in *4AAAAAAAAAA*) f=$((f + 1)) ;; esac
+    case "$CLEARNET_FIXTURE_DIAG" in *'stderr cause at [redacted-ip]:18081'*) ;; *) f=$((f + 1)) ;; esac
+    case "$CLEARNET_FIXTURE_DIAG" in *192.0.2.* | *'Permanently added'*) f=$((f + 1)) ;; esac
     fail_calls=5
     : >"$count"
     _control_apply_idle() { [ "$(wc -l <"$count")" -eq 0 ]; }
     reserved_node_clearnet_fixture && f=$((f + 1))
     case "$CLEARNET_FIXTURE_DIAG" in *'exit=7'*) ;; *) f=$((f + 1)) ;; esac
-    rm -f "$count"
+    [ "$(wc -l <"$count")" -eq 1 ] || f=$((f + 1))
+    : >"$count"
+    _control_apply_idle() { return 0; }
+    os_redact_addr() { return 1; }
+    reserved_node_clearnet_fixture && f=$((f + 1))
+    case "$CLEARNET_FIXTURE_DIAG" in *'exit=7'*'withheld'*) ;; *) f=$((f + 1)) ;; esac
+    case "$CLEARNET_FIXTURE_DIAG" in *'failed to apply'* | *'stderr cause'*) f=$((f + 1)) ;; esac
+    rm -f "$count" "$SSH_ERR"
+    [ -z "$(ls -A "$TMPDIR")" ] || f=$((f + 1))
+    rmdir "$TMPDIR"
     [ "$f" -eq 0 ]
 )
