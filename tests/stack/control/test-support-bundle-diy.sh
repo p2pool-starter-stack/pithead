@@ -208,7 +208,7 @@ for boot, (day, count) in enumerate((("24", 60000), ("25", 40000), ("26", 60000)
         out.append("%s host svc[1]: boot%d line %06d %s\n" % (stamp, boot, i, noise))
         if i % 10 == 0:
             out.append("%s host podman[2]: 2026-11-%s container health_status abc (name=tor, health_status=healthy, health_failing_streak=0)\n" % (stamp, day))
-            out.append('%s host podman[2]: @ - - [26/Nov/2026:12:00:00 +0000] "GET /v4.0.0/libpod/containers/abc/json HTTP/1.1" 200 1234\n' % stamp)
+            out.append('%s host podman[2]: @ - - [26/Nov/2026] "GET /v4.0.0/libpod/containers/abc/json HTTP/1.1" 200 1234\n' % stamp)
     out.append("2026-11-%sT23:59:58+0000 host podman[2]: container health_status def (name=tor, health_status=unhealthy, health_failing_streak=3)\n" % day)
     out.append("2026-11-%sT23:59:59+0000 host svc[1]: boot%d last message\n" % (day, boot))
     out.append('2026-11-%sT23:59:59+0000 host dashboard[1]: "GET /login?x=/_ping HTTP/1.1" 401\n' % day)
