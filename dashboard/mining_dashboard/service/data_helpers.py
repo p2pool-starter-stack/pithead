@@ -208,7 +208,7 @@ def _merge_direct_stats(workers, results, active_pool_port):
         w["mining"] = mv.mining_verdict(extra_stats, local_hosts, config.STRATUM_PORT)
         if extra_stats and extra_stats.get("local_miner"):
             w["local_miner"], w["ip"] = True, "this machine"
-            if not api_ok:
+            if api_ok is False:
                 w["mining"] = {"state": mv.API_UNREACHABLE, "pool": None}
 
         if api_ok:

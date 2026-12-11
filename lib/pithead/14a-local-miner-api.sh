@@ -29,9 +29,10 @@ render_local_miner_endpoint() {
     if jq -n --arg name "$name" --argjson port "$PITHEAD_LOCAL_MINER_API_PORT" --arg read "$read" \
         '{name: $name, host: "127.0.0.1", port: $port, read_token: $read}' >"$tmp" &&
         chmod 600 "$tmp" && mv -f "$tmp" "$final"; then
-        chown "${APP_UID:-1000}:${APP_GID:-1000}" "$final" 2>/dev/null ||
-            sudo chown "${APP_UID:-1000}:${APP_GID:-1000}" "$final" 2>/dev/null || true
-        return 0
+        if chown "${APP_UID:-1000}:${APP_GID:-1000}" "$final" 2>/dev/null ||
+            sudo chown "${APP_UID:-1000}:${APP_GID:-1000}" "$final" 2>/dev/null; then
+            return 0
+        fi
     fi
     rm -f "$tmp" "$final"
     return 1

@@ -1,4 +1,5 @@
 import json
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -106,3 +107,23 @@ def test_endpoints_include_the_local_miner_unless_a_named_entry_exists(tmp_path,
     assert cfg.current_worker_endpoints() == [LOCAL]
     config_path.write_text(json.dumps({"workers": {"list": [{"name": "pithead"}]}}))
     assert cfg.current_worker_endpoints() == [{"name": "pithead"}]
+
+
+@pytest.mark.asyncio
+async def test_an_unprobed_offline_row_is_still_tagged_and_hides_the_gateway(local_endpoints):
+    row = {"name": "pithead", "ip": GATEWAY, "status": "offline", "uptime": 0}
+    session = FakeSession(response=FakeResponse(200, {}))
+    [result] = await WorkerProber().probe(XMRigWorkerClient(session), [row])
+    assert result == {"local_miner": True} and session.calls == []
+    [w] = _merge_direct_stats([row], [result], "3333")
+    assert w["ip"] == "this machine" and w["mining"]["state"] == "unknown"
+
+
+def test_worker_inspect_never_treats_the_local_miner_as_an_editable_descriptor(monkeypatch):
+    from mining_dashboard.web.views import worker_detail
+
+    monkeypatch.setattr(worker_detail.config, "current_worker_endpoints", lambda: [LOCAL])
+    detail = worker_detail.build_worker_detail(
+        "pithead", {"workers": [{"name": "pithead"}]}, MagicMock()
+    )
+    assert detail["editable"] is False
