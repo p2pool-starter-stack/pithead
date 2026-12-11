@@ -160,13 +160,12 @@ rm -f "$C/Caddyfile.before-node-login"
 # On a remote chain, a password-only edit must authenticate with the STAGED login before config.json
 # moves: a deterministic 401 proves the shared trigger (without the login keys it commits, red).
 cp "$C/config.json" "$C/local.before-login-preflight.json"
-jq '.monero.mode="remote" | .monero.remote={host:"node.test",rpc_port:18081,zmq_port:18083}' \
+jq '.monero.mode="remote" | .monero.remote={host:"192.168.50.8",rpc_port:18081,zmq_port:18083}' \
     "$C/config.json" >"$C/remote.json"
 cp "$C/remote.json" "$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
-printf '#!/usr/bin/env bash\nprintf "192.168.50.8 STREAM node.test\\n"\n' >"$C/bin/getent"
 printf '#!/usr/bin/env bash\ncat >/dev/null\nprintf "{\\"status\\":\\"OK\\",\\"nettype\\":\\"mainnet\\",\\"height\\":1,\\"target_height\\":1}\\n401"\n' >"$C/bin/curl"
-chmod +x "$C/bin/getent" "$C/bin/curl"
+chmod +x "$C/bin/curl"
 jq '.monero.node_password="rejected-password" | .monero.node_username={"__secret__":true}' \
     "$C/config.json" >"$C/cand.json"
 gate_try "$C/cand.json" APPLY
