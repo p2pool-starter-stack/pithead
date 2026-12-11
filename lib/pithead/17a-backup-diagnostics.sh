@@ -9,7 +9,7 @@ backup_diagnose_tor() {
 # Isolate stack_up's exit-based failures so backup can retry and report both outcomes.
 backup_stack_up() (
     trap - ERR
-    stack_up
+    PITHEAD_DEFER_LOCAL_MINER=1 stack_up
 )
 
 # A saturated circuit history can leave Tor at 95% bootstrap after a stop/start (#2747).

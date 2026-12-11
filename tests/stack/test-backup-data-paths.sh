@@ -151,6 +151,16 @@ assert_eq "the lock-time rebuild archives the new live database bytes" \
     "$(tar -xOzf "$BDP_ARCHIVE" "${BDP_NEW_DASH#/}/mining_data.db")" "new-live-dashboard"
 bdp_assert_metadata "$BDP_ARCHIVE" "lock-time rebuilt archive"
 
+BDP_OUT=$(
+    cd "$BDP" || exit 1
+    bash -Eeuo pipefail -c '
+        source "$1"
+        stack_up() { printf "defer=%s\n" "${PITHEAD_DEFER_LOCAL_MINER:-unset}"; }
+        backup_stack_up
+    ' _ "$STACK" 2>&1
+)
+assert_eq "the backup restart leaves the local miner to the recovery watchdog (#4551)" "$BDP_OUT" "defer=1"
+
 unset BDP BDP_MONERO BDP_TARI BDP_P2POOL BDP_TOR BDP_DASH BDP_NEW_DASH BDP_I BDP_DESIRED
 unset BDP_OUT BDP_RC BDP_ARCHIVE BDP_LIST BDP_RESOLVER
 unset BDP_JSON_PATHS BDP_ENV_KEYS
