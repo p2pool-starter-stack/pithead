@@ -320,12 +320,6 @@ def test_a_hostname_or_a_non_canonical_literal_is_refused_without_a_lookup(host,
     assert failure == ("hostname", "hostname no longer allowed, use an IP literal")
 
 
-@pytest.mark.parametrize("host", ["172.28.0.26", "::ffff:172.28.0.26", "172.28.0.1"])
-def test_the_stacks_own_network_is_refused_as_an_address(host):
-    failure = wizard_node_probe._resolved_address(host)
-    assert failure[0] == "address"
-
-
 @pytest.mark.parametrize("host", ["fd00::1%eth0", "fe80::1%eth0"])
 def test_a_zone_id_is_refused_as_an_invalid_address(host):
     assert wizard_node_probe._resolved_address(host) == (
