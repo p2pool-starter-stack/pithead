@@ -1,4 +1,5 @@
 from mining_dashboard.config.config import monero_is_local
+from mining_dashboard.service.data_loop_watch import data_loop_age, data_loop_stale
 from mining_dashboard.service.mining_verdict import BACKUP
 
 
@@ -27,3 +28,15 @@ def paused_badges(data, metrics):
     if moved:
         text += f", {moved} rig{'' if moved == 1 else 's'} on backup pool"
     return [{"text": text, "variant": "bad"}]
+
+
+def stalled_badges(data):
+    if not data_loop_stale(data):
+        return []
+    return [
+        {
+            "text": "⚠ Data loop stalled",
+            "variant": "bad",
+            "title": f"No poll completed for {int(data_loop_age(data) // 60)} min",
+        }
+    ]

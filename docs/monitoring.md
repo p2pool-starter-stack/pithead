@@ -88,6 +88,9 @@ the whole host) and, once the period + grace elapses, Healthchecks.io alerts you
   both attempts are recorded. If the host
   dies, the dashboard dies with it, the pings stop, and the alert fires. If only the dashboard
   container restarts briefly, the **grace period** absorbs the gap.
+- **A stalled data loop is reported separately.** The ping keeps its rhythm whatever the data
+  loop does. A watcher task outside the loop alerts through the normal sinks and shows a badge when
+  no poll has completed for 15 minutes; see [Telegram](telegram.md#choosing-which-alerts-you-get).
 - **What the check means: host up and Tor egress working.** The ping travels over Tor, so the
   check goes red when the host is down, when the dashboard is not running, or when Tor egress
   stays broken. It does not mean the host alone is down.
