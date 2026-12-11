@@ -294,3 +294,28 @@ render(html\`<section aria-label="uneditable"><\${RigUpgrade} name="rig1" update
     page.getByRole("region", { name: "current" }).getByText(/New RigForge release/),
   ).toHaveCount(0);
 });
+
+for (const theme of ["light", "dark"]) {
+  test(`adopt and upgrade actions render as buttons in the ${theme} theme`, async ({ page, ui }) => {
+    await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
+    const look = (locator) =>
+      locator.evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { border: s.borderTopWidth, background: s.backgroundColor, filter: s.filter };
+      });
+    await mountAdopt(ui);
+    const adopt = page.getByRole("button", { name: "Adopt this rig" });
+    const resting = await look(adopt);
+    expect(resting.border).toBe("1px");
+    expect(resting.background).not.toBe("rgba(0, 0, 0, 0)");
+    await adopt.hover();
+    expect((await look(adopt)).filter).not.toBe(resting.filter);
+
+    await mountUpgrade(ui);
+    await page.getByRole("button", { name: "Upgrade rig…" }).click();
+    const confirm = await look(page.getByRole("button", { name: "Confirm upgrade" }));
+    const cancel = await look(page.getByRole("button", { name: "Cancel" }));
+    expect(cancel.border).toBe("1px");
+    expect(confirm.background).not.toBe(cancel.background);
+  });
+}
