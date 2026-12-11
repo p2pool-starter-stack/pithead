@@ -85,7 +85,7 @@ class TestWorkerRows:
         for state in ("on_backup", "not_connected", "unknown"):
             row = self._row(h60=0, h15=0, telemetry_h60=31000, mining={"state": state})
             assert (row["h60_str"], row["h15_str"]) == ("—", "—")
-            assert "31.00 kH/s but is not mining here" in row["h60_title"]
+            assert "31.00 kH/s but is not confirmed mining here" in row["h60_title"]
 
     def test_offline_rig_with_telemetry_does_not_fill_a_cell(self):
         row = self._row(
