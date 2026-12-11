@@ -13,7 +13,6 @@ export const WORKER_COLUMNS = [
   { label: "10m", key: "h15" },
   { label: "Accepted", key: "accepted" },
   { label: "Rejected", key: "rejected" },
-  { label: "Rig telemetry 1m", key: "telemetry_h60" },
 ];
 
 export function sortWorkers(workers, idx, asc) {

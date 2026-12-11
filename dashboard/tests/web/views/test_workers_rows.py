@@ -18,14 +18,65 @@ class TestWorkerRows:
         assert by_ip["10.0.0.7"]["name"] == "rig-a"
         assert by_ip["10.0.0.7"]["unnamed"] is False
 
-    def test_telemetry_hashrate_has_its_own_display_string(self):
-        row = build_workers(
-            [{"name": "a", "ip": "1.1.1.1", "status": "offline", "telemetry_h60": 31000}]
-        )[0]
-        assert row["telemetry_str"] == "31.00 kH/s"
-        assert row["h60_str"] == "0.00 H/s"
-        silent = build_workers([{"name": "b", "ip": "1.1.1.2", "status": "online"}])[0]
-        assert silent["telemetry_str"] == "—"
+    def _row(self, **kw):
+        base = {"name": "a", "ip": "1.1.1.1", "status": "online"}
+        return build_workers([{**base, **kw}])[0]
+
+    def test_fresh_rig_reading_replaces_a_zero_proxy_one_when_mining_here(self):
+        row = self._row(
+            h60=0, h15=0, telemetry_h60=36000, telemetry_h15=35000, mining={"state": "mining_here"}
+        )
+        assert (row["h60_str"], row["h15_str"]) == ("36.00 kH/s", "35.00 kH/s")
+        assert "Rig's own 60s" in row["h60_title"]
+        assert "Rig's own 15m" in row["h15_title"]
+
+    def test_rig_one_minute_wins_over_a_nonzero_proxy_one_but_proxy_ten_minute_wins(self):
+        row = self._row(
+            h60=30000,
+            h15=33000,
+            telemetry_h60=36000,
+            telemetry_h15=35000,
+            mining={"state": "mining_here"},
+        )
+        assert (row["h60"], row["h15"]) == (36000, 33000)
+        assert "Proxy 10m" in row["h15_title"]
+
+    def test_missing_rig_reading_falls_back_to_the_proxy(self):
+        row = self._row(h60=30000, h15=33000, mining={"state": "mining_here"})
+        assert (row["h60_str"], row["h15_str"]) == ("30.00 kH/s", "33.00 kH/s")
+        assert "Proxy 1m" in row["h60_title"]
+
+    def test_proxy_zero_without_a_rig_reading_is_a_dash_not_zero(self):
+        row = self._row(h60=0, h15=0)
+        assert (row["h60"], row["h60_str"], row["h15_str"]) == (None, "—", "—")
+        assert "No usable 1m" in row["h60_title"]
+
+    def test_young_connection_shows_one_minute_and_a_dash_for_ten(self):
+        row = self._row(h60=30000, h15=0, uptime=120)
+        assert (row["h60_str"], row["h15_str"]) == ("30.00 kH/s", "—")
+
+    def test_rig_that_truly_reports_zero_shows_zero(self):
+        row = self._row(
+            h60=5000, h15=0, telemetry_h60=0, telemetry_h15=0, mining={"state": "mining_here"}
+        )
+        assert (row["h60_str"], row["h15_str"]) == ("0.00 H/s", "0.00 H/s")
+
+    def test_offline_worker_is_labelled_offline(self):
+        row = self._row(status="offline", h60=0, h15=0)
+        assert row["h60_str"] == "—"
+        assert row["h60_title"] == "Worker is offline"
+
+    def test_rig_mining_elsewhere_never_fills_a_cell(self):
+        for state in ("on_backup", "not_connected", "unknown"):
+            row = self._row(h60=0, h15=0, telemetry_h60=31000, mining={"state": state})
+            assert (row["h60_str"], row["h15_str"]) == ("—", "—")
+            assert "31.00 kH/s but is not mining here" in row["h60_title"]
+
+    def test_offline_rig_with_telemetry_does_not_fill_a_cell(self):
+        row = self._row(
+            status="offline", h60=0, telemetry_h60=31000, mining={"state": "mining_here"}
+        )
+        assert row["h60_str"] == "—"
 
     def test_a_null_proxy_name_does_not_abort_the_table(self):
         rows = build_workers(

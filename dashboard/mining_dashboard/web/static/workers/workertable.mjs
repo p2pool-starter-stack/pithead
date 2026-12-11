@@ -134,15 +134,14 @@ function WorkersTable({ workers, summary, ui, onSort, hostIp, stratumPort, local
                             }</td>
                             <td>${w.ip}</td>
                             <td>${uptimeCell(w)}</td>
-                            <td>${w.h60_str}</td>
-                            <td>${w.h15_str}</td>
+                            <td title=${w.h60_title}>${w.h60_str}</td>
+                            <td title=${w.h15_title}>${w.h15_str}</td>
                             <td>${w.accepted_str}</td>
                             <td>${w.rejected_str}${
                               w.reject_flag
                                 ? html` <span class="badge badge-bad" title=${w.reject_flag.title}>${w.reject_flag.text}</span>`
                                 : null
                             }</td>
-                            <td class="text-muted" title="Hashrate the rig reports for itself, wherever it mines">${w.telemetry_str}</td>
                         </tr>`;
                     })}
                 </tbody>

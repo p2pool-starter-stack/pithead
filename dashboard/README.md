@@ -30,13 +30,18 @@ The server is a data API; the browser renders the UI. There is no server-side te
   Alive" (`proxy_workers`), the total hashrate, the per-window totals and the "Mining paused
   here" header's backup-rig count use these verdicts: the counters take only stratum-side values
   of online rows that are not `on_backup` or `not_connected`. The rig's own hashrate is the
-  separate `telemetry_h10`, `telemetry_h60` and `telemetry_h15` fields (H/s, `null` when not
-  probed); it is never summed into a total, and `h60`/`h15` stay the proxy's figures.
+  `telemetry_h10`, `telemetry_h60` and `telemetry_h15` fields (H/s, `null` when not
+  probed); it is never summed into a total.
   The Workers table (#4072) renders the verdict in each row as "on backup pool: <pool>", "not
   connected to this Pithead" or "mining location unknown", never lists a rig mining elsewhere as
   alive, and explains a `DOWN` row that still has telemetry as "telemetry only — not this
-  Pithead" (or "no live connection here" when only the proxy's decaying rate remains). `telemetry_str` is the formatted `telemetry_h60`, shown in its own "Rig telemetry 1m"
-  column. A proxy client with no rig name (`-` or empty) is a row named `unnamed proxy worker
+  Pithead" (or "no live connection here" when only the proxy's decaying rate remains). The 1m and 10m columns (`h60`/`h15`, with `h60_str`/`h15_str` and a `h60_title`/`h15_title`
+  tooltip naming source and window) pick one figure per window server-side (#4591). The rig's
+  own figure fills a cell only for an online rig whose verdict is `mining_here`: 1m is the rig's
+  60 s rate, else the proxy 1m when above 0; 10m is the proxy 10m when above 0, else the rig's 15m
+  rate (labelled 15m in the tooltip). With no usable reading the cell is `—` (`null`) with a
+  tooltip, so 0.00 H/s appears only when the rig itself reports 0. A rig mining elsewhere keeps
+  its note, and its own rate appears only in the tooltip. A proxy client with no rig name (`-` or empty) is a row named `unnamed proxy worker
   (<address>)` with `unnamed: true`, shown with its address and proxy hashrate and without a
   Worker Inspect link.
 - The client (`static/dashboard.js` + `components.mjs`) is a small Preact app, rendered with `htm`
