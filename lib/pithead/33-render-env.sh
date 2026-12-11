@@ -332,8 +332,6 @@ render_env() {
             error "Could not write $tari_secret_file owned by uid $APP_UID for the Tari payout wallet; the previous file is kept."
     fi
 
-    # Subshell umask (#368): secrets are owner-only from the first byte. Serialize each expansion
-    # before the heredoc so embedded line breaks become quoted escapes, not dotenv assignments.
     [[ ",$REMOTE_NODE_MIGRATION," != *,monero,* ]] || MONERO_USER="" MONERO_PASS=""
     (
         umask 077
