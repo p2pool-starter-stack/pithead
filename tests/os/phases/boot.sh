@@ -84,11 +84,13 @@ phase_boot() {
         bad "boot did not correct image media to internal on the virtio disk"
     fi
 
+    local uplink_v6
     if _ssh 'grep -qx "DHCP=ipv4" /etc/systemd/network/10-wired.network && grep -qx "IPv6AcceptRA=no" /etc/systemd/network/10-wired.network' &&
-        [ -z "$(_ssh 'ip -6 -o addr show scope global; ip -6 route show proto ra; ip -6 route show proto dhcp' 2>/dev/null | tr -d '\r\n ')" ]; then
+        uplink_v6=$(_ssh 'ip -6 -o addr show scope global; ip -6 route show proto ra; ip -6 route show proto dhcp; echo done') &&
+        [ "$(printf '%s' "$uplink_v6" | tr -d '\r\n ')" = done ]; then
         ok "uplink takes no global IPv6 address, RA route or DHCPv6 lease"
     else
-        bad "uplink carries a global IPv6 address, RA or DHCPv6 route, or the network file lacks DHCP=ipv4 and IPv6AcceptRA=no"
+        bad "uplink carries a global IPv6 address, RA or DHCPv6 route, or the network file lacks DHCP=ipv4 and IPv6AcceptRA=no (${uplink_v6:0:160})"
     fi
 
     phase_wizard_redirect
