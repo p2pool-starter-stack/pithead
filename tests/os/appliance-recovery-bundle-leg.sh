@@ -58,6 +58,12 @@ jq -e '.window.oldest_retained_entry and (.journald.disk_usage | length > 0) and
 quadlet=$(jq -r '[.files[] | select(.path | test("^logs/(monerod|p2pool|tor|dashboard|caddy)\\.service\\.log$")) | select(.lines > 0)] | length' "$ex/bundle/manifest.json")
 echo "recovery bundle leg: quadlet container units with journal lines: $quadlet" >/dev/ttyS0
 [ "$quadlet" -ge 3 ] || { echo "recovery bundle leg: only $quadlet of 5 container units have journal lines, want at least 3"; exit 1; }
+containers=$(podman ps -a --format '{{.Names}}')
+[ -n "$containers" ] || { echo "recovery bundle leg: podman lists no containers"; exit 1; }
+for c in $containers; do
+    [ -s "$ex/bundle/containers/$c.log" ] || { echo "recovery bundle leg: no container log for $c"; exit 1; }
+done
+jq -e '.files[] | select(.path == "journal/all.log") | .kept_range.since != null and .state == "ok"' "$ex/bundle/manifest.json" >/dev/null || { echo "recovery bundle leg: the journal file has no kept range in the manifest"; exit 1; }
 rm -rf "$arch" "$out" "$ex" /etc/systemd/system/$dummy.service
 systemctl daemon-reload
 echo "recovery bundle leg: PASS $arch"
