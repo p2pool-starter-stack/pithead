@@ -65,14 +65,17 @@ assert_eq "a user unit restart that leaves the same MainPID is not a reload" "$(
 worker_gate() {
     (
         source "$HERE/../lib/borrow-fixture.sh"
-        rows="$1"
+        rows="$1" gate_name="$2"
         ok() { :; }
         warn() { :; }
         FAKE_NOW=0
         sleep() { FAKE_NOW=$((FAKE_NOW + 100)); }
         date() { echo "$FAKE_NOW"; }
         curl() { printf '{"proxy_workers":1,"workers":%s}' "$rows"; }
-        on_bench() { eval "$1"; }
+        on_bench() {
+            [ -z "$gate_name" ] || case "$1" in *"$gate_name"*) return 1 ;; esac
+            eval "$1"
+        }
         wait_workers 1 5 "$2" >/dev/null
         echo $?
     )

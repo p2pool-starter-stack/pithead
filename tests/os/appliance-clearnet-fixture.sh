@@ -39,7 +39,10 @@ reserved_node_clearnet_fixture() {
     CLEARNET_FIXTURE_DIAG=""
     for _ in 1 2; do
         _control_requests_drained && _control_apply_idle || return 1
-        _clearnet_apply_once && return 0
+        _clearnet_apply_once && {
+            CLEARNET_FIXTURE_DIAG=""
+            return 0
+        }
     done
     return 1
 }
@@ -72,6 +75,7 @@ _clearnet_fixture_self_test() (
     fail_calls=1
     reserved_node_clearnet_fixture || f=$((f + 1))
     [ "$(wc -l <"$count")" -eq 2 ] || f=$((f + 1))
+    [ -z "$CLEARNET_FIXTURE_DIAG" ] || f=$((f + 1))
     fail_calls=5
     : >"$count"
     reserved_node_clearnet_fixture && f=$((f + 1))
