@@ -78,7 +78,7 @@ for ago, ident, kern, msg in entries:
         continue
     if unit and ident != unit:
         continue
-    print(datetime.fromtimestamp(t, timezone.utc).strftime("%b %d %H:%M:%S"), "host", msg)
+    print(datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+0000" if "--output=short-iso" in args else "%b %d %H:%M:%S"), "host", msg)
 PYSTUB
 chmod +x "$SB/bin/journalctl"
 cat >"$SB/bin/systemctl" <<'SYSCTL'

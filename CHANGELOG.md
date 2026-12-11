@@ -18,6 +18,14 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- The appliance support bundle keeps every boot of the journal when it is over its size cap (each
+  boot gets an equal share and the manifest lists the time ranges it dropped and kept), collapses
+  routine Podman health, API and exec events to a count per hour, collects every container's log
+  through the engine, reads the kernel log of earlier boots, and reports a unit that is not
+  installed as `missing` instead of a one-line `ok` file (#4595).
+- After a boot, the appliance waits up to a minute for an IPv4 address before rendering the
+  Caddyfile and certificate, and the address watch now runs while the boot unit is still starting,
+  so a late IPv4 address no longer stays out of the Caddyfile until the boot unit finishes (#4599).
 - The appliance stops its containers in order at shutdown and clears empty directories left
   beneath a container's unmounted overlay `merged` directory at boot, so a reboot no longer
   leaves a container that every later stop or removal rejects with "replacing mount point ...

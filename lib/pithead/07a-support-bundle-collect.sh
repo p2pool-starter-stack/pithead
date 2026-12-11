@@ -130,6 +130,22 @@ bundle_support_oldest_epoch() {
     printf '%s' "$epoch"
 }
 
+bundle_support_container_logs() {
+    local tmp="$1" cap="$2" since="$3" until="$4" engine name file
+    engine=$(container_engine)
+    command -v "$engine" >/dev/null 2>&1 || {
+        bundle_support_step_fail "$tmp" containers failed "container engine not found: $engine"
+        return 0
+    }
+    while read -r name; do
+        file=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')
+        [ -n "$file" ] || continue
+        bundle_support_capture "$tmp" "containers/$file.log" "$cap" 1 0 "$since" "$until" \
+            sh -c 'exec "$1" logs --timestamps --since "$2" --until "$3" "$4" 2>&1' sh "$engine" "$since" \
+            "$(date -u -d "$until + 1 second" +%Y-%m-%dT%H:%M:%SZ)" "$name" || true
+    done < <(bundle_support_t "$engine" ps -a --format '{{.Names}}' 2>/dev/null || true)
+}
+
 bundle_support_collect() {
     local outdir="$1" since="$2" until="$3" ts out tmp unit installed rc=0
     local file_cap="${PITHEAD_SUPPORT_MAX_BYTES_PER_FILE:-16777216}"
@@ -196,12 +212,12 @@ bundle_support_collect() {
         printf 'journal not readable by this user — no journal entries collected\n' >"$tmp/bundle/journal.txt"
         bundle_support_step_fail "$tmp" journal failed "journal not readable: $jwhy"
     elif [ "$jmode" = ok ]; then
-        local jargs=(--since "$jsince" --until "$juntil" --no-pager --utc)
+        local jargs=(--since "$jsince" --until "$juntil" --no-pager --utc --output=short-iso)
         if is_appliance; then
             bundle_support_capture "$tmp" journal/all.log "$file_cap" 1 "$short" "$eff_since" "$until" \
                 journalctl "${jargs[@]}" || true
             bundle_support_capture "$tmp" journal/kernel.log "$file_cap" 1 "$short" "$eff_since" "$until" \
-                journalctl -k "${jargs[@]}" || true
+                sh -c 'boots=$(journalctl --list-boots --no-pager 2>/dev/null | awk "{print \$1}"); for b in ${boots:-0}; do journalctl -k -b "$b" "$@" || exit 1; done' sh "${jargs[@]}" || true
             bundle_support_capture "$tmp" journal/boots.txt "$file_cap" 1 0 "$eff_since" "$until" \
                 journalctl --list-boots --no-pager || true
         fi
@@ -211,7 +227,10 @@ bundle_support_collect() {
                 journalctl -u "$unit" "${jargs[@]}" || true
         done < <(bundle_support_units)
         if is_appliance; then
-            grep -Ei 'bootstrap|circuit' "$tmp/bundle/logs/tor.service.log" >"$tmp/bundle/tor.txt" 2>/dev/null ||
+            bundle_support_container_logs "$tmp" "$file_cap" "$eff_since" "$until"
+            grep -hEi 'bootstrap|circuit' "$tmp/bundle/containers/tor.log" "$tmp/bundle/logs/tor.service.log" 2>/dev/null \
+                >"$tmp/bundle/tor.txt" || true
+            [ -s "$tmp/bundle/tor.txt" ] ||
                 printf 'no tor bootstrap or circuit lines in the window\n' >"$tmp/bundle/tor.txt"
         fi
     else
@@ -254,7 +273,7 @@ bundle_support_collect() {
             size_policy: {
                 per_file_cap_bytes: $fcap,
                 total_cap_bytes: $tcap,
-                keeps: "the oldest quarter and the newest three quarters of each capped file; a marker line names what was dropped"
+                keeps: "each boot of a capped journal file keeps its oldest quarter and newest three quarters of an equal share of the cap; routine podman health, API and exec lines are collapsed to a count per hour; a marker line names what was dropped and the manifest lists the dropped time ranges"
             }
         }' >"$tmp/info.json" || rc=1
     [ "$rc" -eq 0 ] &&

@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # pithead-boot's stack-health signal (#2383), split from pithead-boot at its file-budget ceiling,
-# and the URL helpers gate_url builds the dashboard probe with (#1140), split the same way.
+# the URL helpers gate_url builds the dashboard probe with (#1140), and the IPv4 wait and address record the Caddyfile render depends on (#4599), split the same way.
 # `status` prints credentials and the remote-access address, so its transient record is 0600.
 BOOT_STATUS_LOG=/run/pithead-boot-status.log
 boot_status_blocking() { # unhealthy/restarting rows as "container NAME: reason" (sync-held #31/#35 excluded)
@@ -195,5 +195,35 @@ gate_network_advisory_commit() {
         echo "pithead-boot: FAULT — the previous migration candidate remains protected" >&2
     [ "${hold_chain:-}" = 1 ] && { release_held_chain_services "${migration_fingerprint:-}" || true; }
     timeout 1800 ./pithead local-miner || true
+    return 0
+}
+boot_addresses() {
+    hostname -I 2>/dev/null | tr ' ' '\n' | sed '/^$/d' | sort | tr '\n' ' '
+}
+lan_ipv4_present() {
+    local a
+    for a in $(boot_addresses); do
+        case "$a" in
+        169.254.* | *:*) ;;
+        *.*.*.*) return 0 ;;
+        esac
+    done
+    return 1
+}
+wait_lan_ipv4() {
+    local limit="${PITHEAD_BOOT_IPV4_WAIT:-60}" waited=0
+    while ! lan_ipv4_present; do
+        if [ "$waited" -ge "$limit" ]; then
+            echo "pithead-boot: no IPv4 address after ${limit}s — rendering without it; the address watch adds it to the Caddyfile and certificate when it arrives"
+            return 0
+        fi
+        [ "$waited" -eq 0 ] && echo "pithead-boot: waiting up to ${limit}s for an IPv4 address before rendering the Caddyfile"
+        sleep 2
+        waited=$((waited + 2))
+    done
+}
+record_boot_addresses() {
+    local state="${PITHEAD_ADDRESS_WATCH_STATE:-/run/pithead-address-watch}"
+    [ -n "$1" ] && [ ! -f "$state" ] && printf '%s' "$1" >"$state"
     return 0
 }

@@ -118,8 +118,10 @@ assert_eq "the render runs once the lock is free" "$(_count render "$AW/log")" "
 assert_eq "…and its restart runs while the mutation lock is held" "$(tail -n 1 "$AW/lock-seen")" "held"
 assert_eq "…with no lock that was free underneath it" "$(tail -n 1 "$AW/restart-used")" "$AW/bin/_restart-ok"
 before=$(_count render "$AW/log")
+mv "$AW/state" "$AW/state.held"
 _run "192.168.1.5 fd1c::a" activating >/dev/null
-assert_eq "nothing renders while pithead-boot is still running" "$(_count render "$AW/log")" "$before"
+assert_eq "nothing renders while pithead-boot is still running and no address set is recorded" "$(_count render "$AW/log")" "$before"
+mv "$AW/state.held" "$AW/state"
 _run "192.168.1.5 fd1c::a" failed >/dev/null
 assert_eq "a failed pithead-boot (fallback boot) does not disable the watch" "$(_count render "$AW/log")" "$((before + 1))"
 printf 'apply-crt\n' >"$AW/dir/data/tls/wizard.crt"
@@ -173,6 +175,47 @@ assert_eq "the free tick on unchanged files is quiet" "$out" ""
 assert_eq "…and restarts nothing, Caddy already serving what the render produced" \
     "$(_count restart "$AW/restarts")" "$_x"
 assert_contains "…while recording the address set" "$(cat "$AW/state")" "192.168.1.5"
+echo "== unit: a boot that rendered without IPv4 gains it while pithead-boot is still activating (#4599) =="
+BOOT_HELPERS="$HERE/../../os/overlay/pithead-boot-stack-health"
+# shellcheck source=os/overlay/pithead-boot-stack-health
+source "$BOOT_HELPERS"
+printf '#!/bin/bash\ncat "$AW_ADDRS"\n' >"$AW/bin/hostname"
+printf '#!/bin/bash\nn=$(cat "$AW/sleeps" 2>/dev/null || echo 0)\necho $((n + 1)) >"$AW/sleeps"\n[ "$n" -lt "${AW_IPV4_AFTER:-99}" ] || echo "192.168.1.9 fd1c::a" >"$AW_ADDRS"\n' >"$AW/bin/sleep"
+chmod +x "$AW/bin/hostname" "$AW/bin/sleep"
+(
+    export AW_ADDRS="$AW/addrs" PATH="$AW/bin:$PATH"
+    rm -f "$AW/sleeps"
+    printf 'fd1c::a\n' >"$AW_ADDRS"
+    AW_IPV4_AFTER=3 PITHEAD_BOOT_IPV4_WAIT=60 wait_lan_ipv4 >"$AW/wait.out"
+    printf 'fd1c::a\n' >"$AW_ADDRS"
+    rm -f "$AW/sleeps"
+    PITHEAD_BOOT_IPV4_WAIT=6 wait_lan_ipv4 >"$AW/wait-none.out"
+    printf 'fd1c::a 169.254.3.4\n' >"$AW_ADDRS"
+    lan_ipv4_present && echo yes >"$AW/linklocal" || echo no >"$AW/linklocal"
+    rm -f "$AW/state" "$AW/state.served"
+    printf 'fd1c::a\n' >"$AW_ADDRS"
+    PITHEAD_ADDRESS_WATCH_STATE="$AW/state" record_boot_addresses "$(boot_addresses)"
+)
+assert_contains "the boot render waits for an IPv4 address that arrives late" "$(cat "$AW/wait.out")" "waiting up to 60s for an IPv4 address"
+assert_not_contains "…and does not give up once it arrives" "$(cat "$AW/wait.out")" "rendering without it"
+assert_contains "a boot with no lease at all stops waiting at the limit and says it renders without IPv4" "$(cat "$AW/wait-none.out")" "no IPv4 address after 6s — rendering without it"
+assert_eq "a link-local IPv4 address is not a lease" "$(cat "$AW/linklocal")" "no"
+assert_eq "the boot records the address set it rendered for the watch" "$(cat "$AW/state")" "fd1c::a "
+_render mints
+before=$(_count render "$AW/log")
+_x=$(_count restart "$AW/restarts")
+printf 'before-ipv4\n' >"$AW/dir/Caddyfile"
+cp "$AW/dir/Caddyfile" "$AW/dir/data/tls/wizard.crt"
+_run "fd1c::a" activating >/dev/null
+assert_eq "an unchanged address set renders nothing while pithead-boot is activating" "$(_count render "$AW/log")" "$before"
+out=$(_run "192.168.1.9 fd1c::a" activating)
+assert_eq "an IPv4 address gained while pithead-boot is activating renders" "$(_count render "$AW/log")" "$((before + 1))"
+assert_eq "…the Caddyfile now carries the IPv4 address" "$(cat "$AW/dir/Caddyfile")" "$(printf '192.168.1.9 fd1c::a')"
+assert_eq "…and Caddy is restarted onto it" "$(_count restart "$AW/restarts")" "$((_x + 1))"
+assert_contains "…and the log says so" "$out" "addresses changed"
+assert_not_contains "the watch unit is not ordered behind the boot unit" "$(cat "$HERE/../../os/overlay/pithead-address-watch.service")" "After=pithead-boot.service"
+unset BOOT_HELPERS
+
 unset AW _run _render _restart _count out before _x
 
 echo "== unit: address_watch_verdict — the KVM provision leg's discrimination (#2463) =="
