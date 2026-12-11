@@ -12,6 +12,7 @@ from google.protobuf import empty_pb2
 from requests.auth import HTTPDigestAuth
 
 from mining_dashboard.client.tari.generated import base_node_pb2_grpc
+from mining_dashboard.config.config import MINING_NET_CIDR
 from mining_dashboard.helper.http import bounded_get
 
 _TIMEOUT = 5
@@ -72,7 +73,9 @@ def _resolved_address(host: str) -> str | tuple[str, str]:
         return "hostname", "hostname no longer allowed, use an IP literal"
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
-    if not any(ip in network for network in _DIRECT_NETWORKS):
+    if not any(ip in network for network in _DIRECT_NETWORKS) or (
+        ip.version == 4 and ip in ipaddress.ip_network(MINING_NET_CIDR, strict=False)
+    ):
         return (
             "address",
             "Only a private address is accepted: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, "
