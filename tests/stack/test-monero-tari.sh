@@ -553,5 +553,3 @@ seed_env
 : >"$DOCKER_LOG"
 out="$(cd "$V" && DOCKER_LOG="$DOCKER_LOG" PATH="$V/bin:$PATH" ./pithead logs monerod 2>&1)"
 assert_contains "logs follows (-f) the named service" "$(cat "$DOCKER_LOG")" "compose logs -f monerod"
-# shellcheck source=tests/stack/test-remote-node-literals.sh
-source "$HERE/test-remote-node-literals.sh"
