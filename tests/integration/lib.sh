@@ -109,23 +109,14 @@ overrides_to_jq() {
     printf '%s' "$program"
 }
 
-# Render a scenario's config.json to stdout: start from the box's baseline config (real
-# wallets / data dirs / host preserved) and apply the scenario overrides. Requires jq.
 render_scenario_config() {
     local baseline_json="$1"
     shift
     local program
     program="$(overrides_to_jq "$@")"
-    printf '%s' "$baseline_json" | jq "$program"
+    printf '%s' "$baseline_json" | jq -f <(printf '%s' "$program")
 }
 
-# Decide whether a scenario can run on this box, augmenting its overrides where needed (an alt
-# data dir for the prune axis, a remote endpoint for remote mode). On success sets RESOLVED to
-# the final override string and returns 0; on a missing prerequisite sets SKIP_REASON and
-# returns 1 — no silent drops, and never a prune flip on the canonical synced DB (which would
-# invalidate it). Reads the globals BASELINE_PRUNE / PRUNED_DATA_DIR / FULL_DATA_DIR /
-# REMOTE_MONERO_HOST (+_RPC_PORT/_ZMQ_PORT) / REMOTE_TARI_HOST / IT_MONERO_VIEW_KEY / IT_TARI_VIEW_KEY /
-# IT_TARI_SPEND_PUBLIC_KEY (all optional). Pure given those globals, so the self-test exercises it.
 RESOLVED=""
 SKIP_REASON=""
 # shellcheck disable=SC2034  # RESOLVED/SKIP_REASON are output globals consumed by run.sh & selftest.sh
@@ -175,9 +166,10 @@ resolve_overrides() {
         }
         out="$out monero.remote.host=$REMOTE_MONERO_HOST"
         out="$out${REMOTE_MONERO_RPC_PORT:+ monero.remote.rpc_port=$REMOTE_MONERO_RPC_PORT}${REMOTE_MONERO_ZMQ_PORT:+ monero.remote.zmq_port=$REMOTE_MONERO_ZMQ_PORT}"
+        remote_login_overrides || return 1
+        out="$out$REMOTE_LOGIN_OVERRIDES"
     fi
 
-    # tari.mode remote (#103/#942) needs its own endpoint — same shape, its own global.
     if [ "$tari_mode" = "remote" ]; then
         [ -n "${REMOTE_TARI_HOST:-}" ] || {
             SKIP_REASON="needs --remote-tari-host"

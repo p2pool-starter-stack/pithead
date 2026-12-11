@@ -29,3 +29,17 @@ redact_remote_output() {
         printf '%s\n' "$line"
     done
 }
+
+REMOTE_LOGIN_OVERRIDES=""
+# shellcheck disable=SC2034
+remote_login_overrides() {
+    local half
+    REMOTE_LOGIN_OVERRIDES=""
+    [ -n "${IT_REMOTE_MONERO_USERNAME:-}${IT_REMOTE_MONERO_PASSWORD:-}" ] || return 0
+    for half in "${IT_REMOTE_MONERO_USERNAME:-}" "${IT_REMOTE_MONERO_PASSWORD:-}"; do
+        [[ -n "$half" && "$half" != *[[:space:][:cntrl:]\"\\*?[]* && "$half" == *[!0-9-]* && ! "$half" =~ ^(true|false|null)$ ]] && continue
+        SKIP_REASON="IT_REMOTE_MONERO_USERNAME and IT_REMOTE_MONERO_PASSWORD must both be set, not all digits, true, false or null, without whitespace, control characters, quotes, backslashes or glob characters (* ? [)"
+        return 1
+    done
+    REMOTE_LOGIN_OVERRIDES=" monero.node_username=$IT_REMOTE_MONERO_USERNAME monero.node_password=$IT_REMOTE_MONERO_PASSWORD"
+}
