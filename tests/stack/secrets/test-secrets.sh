@@ -154,8 +154,6 @@ assert_eq "webhook urls default empty" "$(run_sourced "$V" env_get_file "$V/.env
 assert_eq "ntfy url default empty" "$(run_sourced "$V" env_get_file "$V/.env" NTFY_URL)" ""
 assert_eq "ntfy token default empty" "$(run_sourced "$V" env_get_file "$V/.env" NTFY_TOKEN)" ""
 assert_eq "no NOTIFY_TOR is rendered (#4708)" "$(grep -c '^NOTIFY_TOR=' "$V/.env")" "0"
-# Configured block propagates: the webhook list joins to one space-separated value, ntfy url/token
-# land verbatim, the removed tor key is dropped — and apply never prints the URL/token secrets.
 seed_env
 printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"}, "notifications":{"webhooks":["https://hook.example/a","https://hook2.example/b?key=HOOKSECRET"],"ntfy":{"url":"https://ntfy.sh/PITTOPIC","token":"NTFYSECRET"},"tor":true} }\n' "$WALLET" >"$V/config.json"
 out="$(cd "$V" && DOCKER_LOG="$DOCKER_LOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
