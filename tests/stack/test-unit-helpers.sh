@@ -135,6 +135,32 @@ assert_eq "the 1.x alias is still moved to xvb.* with the NA value" "$(jq -r '.x
 run_sourced "$XN" migrate_xvb_na_endpoint >/dev/null 2>&1
 assert_eq "and the moved value then lands on EU" "$(jq -r '.xvb.url' "$XN/config.json")" "eu.xmrvsbeast.com:4247"
 
+echo "== unit: migrate_removed_config_keys drops a Tor-only key and refuses a clearnet one (#4708) =="
+RK="$SANDBOX/rk"
+mkdir -p "$RK"
+printf '{"notifications":{"webhooks":["https://h.example/x"],"tor":true},"p2pool":{"pool":"nano"}}' >"$RK/config.json"
+rk_out="$(run_sourced "$RK" eval 'PITHEAD_DRY_RUN=1; migrate_removed_config_keys' 2>&1)"
+assert_rc "a dry run accepts the Tor-only value" "$?" "0"
+assert_eq "a dry run leaves the key" "$(jq -r '.notifications | has("tor")' "$RK/config.json")" "true"
+rk_out="$(run_sourced "$RK" migrate_removed_config_keys 2>&1)"
+assert_rc "notifications.tor=true migrates" "$?" "0"
+assert_eq "the key is dropped, everything else kept" "$(jq -c . "$RK/config.json")" '{"notifications":{"webhooks":["https://h.example/x"]},"p2pool":{"pool":"nano"}}'
+assert_eq "one log line names the key" "$(printf '%s\n' "$rk_out" | grep -c 'notifications.tor was removed')" "1"
+rk_out="$(run_sourced "$RK" migrate_removed_config_keys 2>&1)"
+assert_not_contains "a second run is silent" "$rk_out" "notifications.tor"
+printf '{"notifications":{"tor":false}}' >"$RK/config.json"
+rk_out="$(run_sourced "$RK" migrate_removed_config_keys 2>&1)"
+assert_rc "notifications.tor=false is refused" "$?" "1"
+assert_contains "the refusal names the key" "$rk_out" "notifications.tor was removed"
+assert_contains "the refusal says why" "$rk_out" "always ride Tor"
+assert_contains "the refusal says what to do" "$rk_out" "IP address instead of a hostname"
+assert_eq "a refusal leaves the file alone" "$(jq -r '.notifications.tor' "$RK/config.json")" "false"
+rk_out="$(run_sourced "$RK" eval 'PITHEAD_DRY_RUN=1; migrate_removed_config_keys' 2>&1)"
+assert_rc "a dry run refuses it too" "$?" "1"
+printf '{"notifications":{"webhooks":[]}}' >"$RK/config.json"
+run_sourced "$RK" migrate_removed_config_keys >/dev/null 2>&1
+assert_rc "a config without the key is untouched" "$?" "0"
+
 # The XvB tier thresholds are hard-coded in config.py (TIER_DEFAULTS) and stated explicitly in
 # docs/architecture.md. Drift guard: each config value must match the doc's human form, so the
 # user-facing table can't silently fall out of sync if TIER_DEFAULTS ever changes.

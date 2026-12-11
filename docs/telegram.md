@@ -315,8 +315,7 @@ top-level `config.json` block:
     "ntfy": {
         "url": "https://ntfy.sh/your-topic",
         "token": ""
-    },
-    "tor": true
+    }
 }
 ```
 
@@ -331,7 +330,6 @@ top-level `config.json` block:
 - **`ntfy.url`** — one topic URL (`https://server/topic`; self-hosted servers work). Each alert's
   text is POSTed as the message body. Set `ntfy.token` for an access-protected topic — it's sent
   as an `Authorization: Bearer` header.
-- **`tor`** — keep the POSTs on Tor (the default; see below).
 
 Then `./pithead apply`. Sinks carry **every** event — the `telegram.events` toggles gate Telegram
 only. Like the Telegram alerter, sends **fail silently** (an unreachable endpoint never breaks the
@@ -339,12 +337,12 @@ stack), and the URLs and token are **secrets**: webhook URLs often embed a key i
 string, so they live only in the owner-only `.env` and are never printed by `apply` or written to
 a log line.
 
-**Tor and the LAN carve-out.** With `tor: true` (the default) every POST rides the bundled Tor
-SOCKS proxy, so the endpoint sees a **Tor exit, not your host IP** — same rule as Telegram. That
-also means the endpoint must be **Tor-reachable**: Tor exits cannot reach private (RFC1918)
-addresses, so a webhook or ntfy server on your LAN needs `tor: false`. Flipping it routes the
-POSTs directly — a **clearnet** endpoint then sees your host IP on every alert, so keep `tor:
-true` unless every configured endpoint is on your own network.
+**Tor and the LAN carve-out.** Every POST rides the bundled Tor SOCKS proxy, so the endpoint sees a
+**Tor exit, not your host IP** — same rule as Telegram. The one exception is a URL whose host is a
+private IP literal, which Tor exits cannot reach: it is POSTed directly and never leaves your
+network. A LAN webhook or ntfy server given by hostname goes through Tor and fails; use its IP
+address. The `notifications.tor` switch was removed (see
+[Configuration › Removed settings](configuration.md#removed-settings)).
 
 ### Setting up ntfy, step by step
 
@@ -360,7 +358,7 @@ topic name and subscribe to it.
 3. **Point the stack at it.** Add the topic URL to `config.json`, then `./pithead apply`:
 
    ```json
-   "notifications": { "ntfy": { "url": "https://ntfy.sh/pithead-a7f3k9x2-alerts" }, "tor": true }
+   "notifications": { "ntfy": { "url": "https://ntfy.sh/pithead-a7f3k9x2-alerts" } }
    ```
 
    The URL is the capability, so it is treated as a secret: it lives only in the owner-only `.env`

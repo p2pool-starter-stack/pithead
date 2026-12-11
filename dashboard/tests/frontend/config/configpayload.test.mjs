@@ -63,13 +63,13 @@ test("one dashboard.energy save leaves untouched default arrays and empty contai
   const served = {
     ...structuredClone(minimal),
     workers: { api_port: 8080, list: [] },
-    notifications: { webhooks: [], tor: true },
+    notifications: { webhooks: [], ntfy: { url: "" } },
   };
   const arrayDefaults = [
     "workers.api_port",
     "workers.list",
     "notifications.webhooks",
-    "notifications.tor",
+    "notifications.ntfy.url",
   ];
   const candidate = structuredClone(served);
   candidate.dashboard.energy.cost_per_kwh = 0.15;
