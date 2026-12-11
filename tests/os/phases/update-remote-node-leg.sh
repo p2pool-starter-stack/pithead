@@ -10,7 +10,7 @@ _update_remote_node_leg_body() {
         return
     fi
     local bundle brc tag srv srv_pid host_addr port=8932 aged out before serial_mark deadline marker journal
-    bundle=$(_build_bundle v3host)
+    bundle=$(_build_bundle v3wedge)
     brc=$?
     if [ "$brc" -ne 0 ] || [ -z "$bundle" ]; then
         bundle_build_evidence
@@ -74,14 +74,14 @@ _update_remote_node_leg_body() {
         journal=$(_ssh "journalctl -u pithead-boot -b 0 2>/dev/null" 2>/dev/null)
         grep -qF 'booted slot committed' <<<"$journal" && break
         marker=$(SSH_TIMEOUT=20 _ssh cat /etc/pithead-test-marker 2>/dev/null)
-        [ "$marker" = "v3host" ] || break
+        [ "$marker" = "v3wedge" ] || break
         sleep 15
     done
     marker=$(SSH_TIMEOUT=20 _ssh cat /etc/pithead-test-marker 2>/dev/null)
-    if [ "$marker" = "v3host" ] && grep -qF 'booted slot committed' <<<"$journal"; then
+    if [ "$marker" = "v3wedge" ] && grep -qF 'booted slot committed' <<<"$journal"; then
         ok "leg 6: the updated slot committed with a hostname remote node and did not fall back"
     else
-        bad "leg 6: expected the updated slot (v3host) committed, got marker '${marker:-none}' — the hostname config rolled the update back"
+        bad "leg 6: expected the updated slot (v3wedge) committed, got marker '${marker:-none}' — the hostname config rolled the update back"
         return
     fi
     if grep -qF 'remote node down (monero): hostname no longer allowed, use an IP literal' <<<"$journal"; then

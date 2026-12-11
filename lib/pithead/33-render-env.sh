@@ -332,7 +332,7 @@ render_env() {
             error "Could not write $tari_secret_file owned by uid $APP_UID for the Tari payout wallet; the previous file is kept."
     fi
 
-    [[ ",$REMOTE_NODE_MIGRATION," != *,monero,* ]] || MONERO_USER="" MONERO_PASS=""
+    [[ ",${REMOTE_NODE_MIGRATION:-}," != *,monero,* ]] || MONERO_USER="" MONERO_PASS=""
     (
         umask 077
         cat <<EOF >"$target"
