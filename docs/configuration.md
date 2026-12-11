@@ -233,7 +233,7 @@ the desired value is not presented as proof of what the still-running services u
 | `monero.clearnet_initial_sync` | `false` | Privacy-relevant, default off. Works with the default-on egress firewall: only this node gets a temporary IPv4 sync exception, removed and verified before its Tor restart. `true` makes monerod do its initial block download over clearnet (much faster than Tor) by dropping the Tor P2P `proxy=` and lowering `out-peers` to 32. Transaction broadcast stays on Tor and wallets are never exposed. Your node's IP becomes visible to the Monero P2P network while it's on, and `pithead` warns loudly (apply/status/doctor/up) the whole time. After sync, the host closes the exception, the daemon restarts on Tor, and the host verifies both live states before the warning clears (#234); you can leave this `true`. Applies to the bundled node only — with `monero.mode: remote` nothing here acts on it, so set it back to `false` before switching. Full threat model: [Privacy › Optional clearnet initial sync](privacy.md#optional-clearnet-initial-sync-off-by-default). |
 | `monero.rpc_lan_access` | `false` | `true` publishes the node's RPC on the LAN for wallets on other machines; default is localhost-only. LAN means the source address: see [LAN-only sources](#lan-only-sources). See [Connecting a Wallet](wallets.md) for the credentials, the address to use, and the security tradeoffs. |
 | `monero.zmq_lan_access` | `false` | `true` publishes the node's ZMQ block-notification feed (`18083`) on the LAN. With `rpc_lan_access`, this is the serving side of `monero.mode: remote` — a remote P2Pool needs both RPC and ZMQ. ZMQ has no authentication: trusted networks only, and only LAN sources can connect (see [LAN-only sources](#lan-only-sources)). In `local` mode the port is published either way — on `127.0.0.1` while this is `false` — so free `18083` on the host if something else holds it, or the container won't start. Ignored in `remote` mode (no bundled node runs). |
-| `monero.remote.host` / `rpc_port` / `zmq_port` | — / `18081` / `18083` | Remote node connection details (used when `mode` is `remote`). These fields and `node_username` / `node_password` are changeable from the dashboard's Configuration view behind a typed `APPLY`. Before committing an endpoint or login change, the host authenticates to the staged endpoint with the staged login ([#1888](https://github.com/p2pool-starter-stack/pithead/issues/1888)). On a local node, changing either login field preserves its masked partner and applies the pair together to monerod, P2Pool and the dashboard. Credentials stay masked in previews, and a changed endpoint needs an explicit replacement login. |
+| `monero.remote.host` / `rpc_port` / `zmq_port` | — / `18081` / `18083` | Remote node connection details (used when `mode` is `remote`). The host must be a private IP literal; see [Remote node addresses](#remote-node-addresses). These fields and `node_username` / `node_password` are changeable from the dashboard's Configuration view behind a typed `APPLY`. Before committing an endpoint or login change, the host authenticates to the staged endpoint with the staged login ([#1888](https://github.com/p2pool-starter-stack/pithead/issues/1888)). On a local node, changing either login field preserves its masked partner and applies the pair together to monerod, P2Pool and the dashboard. Credentials stay masked in previews, and a changed endpoint needs an explicit replacement login. |
 | **Tari node** |  | _Choose the Tari node and how Pithead reaches or exposes it._ |
 | `tari.mode` | `local` | **(beta in 2.0.0)** `local` runs the bundled Tari base node; `remote` merge-mines against an external one (see `tari.remote` and [Remote Tari node](#remote-tari-node)); `off` declines Tari altogether: no Tari container, no `--merge-mine` arguments to P2Pool, and no Tari payout address needed. Both setup wizards ask this outright and write the key explicitly whichever way it is answered ([#1916](https://github.com/p2pool-starter-stack/pithead/issues/1916)); Tari merge-mining is an opt-in beta, so both wizards offer `off` on Enter. The exception is a reinstall that keeps its data: when the data disk already holds a Tari chain (the CLI and the booted appliance wizard measure `./data/tari` against half the Tari budget; the installer treats the data-wipe option on a disk with an existing install as keeping its chains), Enter keeps `local`. A yes in a new-install wizard also writes `dashboard.tari_required: false`. The reference default stays `local`. Changeable from the dashboard's Configuration view behind a typed `APPLY` ([#1929](https://github.com/p2pool-starter-stack/pithead/issues/1929)) — switching to `off` stops the node and the merge-mining but **keeps the chain data on disk**, so switching back resumes instead of re-syncing. On an already-mining machine, enabling or re-pointing Tari keeps Monero mining while Tari syncs; merge-mining starts automatically when it is ready. First install still waits for both required chains. Switching a machine that has no `tari.wallet_address` to `local`/`remote` needs that address too, which is an approval-step change. A config that omits this key still means `local`, so upgrading never silently stops merge-mining. |
 | `tari.clearnet_initial_sync` | `false` | Privacy-relevant, default off. Works with the default-on egress firewall: only this node gets a temporary IPv4 sync exception, removed and verified before its Tor restart. `true` makes the Tari base node sync over clearnet instead of Tor: it switches the P2P transport to TCP, re-enables the `seeds.tari.com` DNS seed (the bundled onion `peer_seeds` are unreachable without Tor), and stops advertising its onion. Your node's IP becomes visible to the Tari P2P network while it's on, plus one DNS lookup of `seeds.tari.com`. `pithead` warns loudly (apply/status/doctor/up). After sync, the host closes the exception, Tari restarts on Tor, and the host verifies both live states before the warning clears (#234); you can leave this `true`. Applies to the bundled node only — with `tari.mode: remote` nothing here acts on it, so set it back to `false` before switching. Full threat model: [Privacy › Optional clearnet initial sync](privacy.md#optional-clearnet-initial-sync-off-by-default). |
@@ -731,14 +731,35 @@ To connect to an external Monero node instead of running one locally, set `moner
 - `apply` writes the selected local or remote endpoint to `.env` as `MONERO_RPC_URL`; scripts that
   need the active node's RPC should read that value instead of reconstructing it from `config.json`.
 - Before a dashboard endpoint change is committed, the trusted host repeats the Monero checks:
-  the name must resolve only to addresses allowed by `network.tor_egress_firewall`, `get_info`
-  must be a bounded, usable reply with that Digest login, and ZMQ must complete a ZMTP publisher
-  handshake. A name that produces no address at all, an address the firewall disallows, a refused
-  port and the wrong protocol are each reported as themselves — a hostname with a typo in it is
-  never reported as a firewall or LAN-access problem.
+  `get_info` must be a bounded, usable reply with that Digest login, and ZMQ must complete a ZMTP
+  publisher handshake. A refused port and the wrong protocol are each reported as themselves.
 - If the remote node is another Pithead stack, the serving side is two switches on that stack:
   `monero.rpc_lan_access: true` (RPC, digest-auth'd with its `node_username`/`node_password`)
   and `monero.zmq_lan_access: true` (the ZMQ feed).
+
+### Remote node addresses
+
+`monero.remote.host` and `tari.remote.host` accept only a private IP literal, so nothing on the
+machine looks a node name up:
+
+- IPv4: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and the carrier-grade NAT range
+  `100.64.0.0/10`.
+- IPv6: unique-local `fc00::/7`, and an IPv4-mapped address (`::ffff:10.1.2.3`) that unmaps into one of
+  the IPv4 ranges.
+- Refused: a hostname (including one that starts with a dotted-quad label, such as
+  `10.0.0.1.example.com`), loopback, link-local, unspecified, multicast and reserved addresses, every
+  public address, a short or octal form (`10.1`, `010.0.0.1`), and a zone id (`fd00::1%eth0`).
+
+`apply`, `setup`, the first-boot wizard and dashboard configuration commits refuse anything else. A
+hostname gets `hostname no longer allowed, use an IP literal`; any other literal that is not private
+is refused with `only a private IP literal is allowed`.
+
+**Migrating a node given by name.** Replace the name with the node's private IP address in
+`config.json`, or on the dashboard's Configuration view, then run `./pithead apply`. On the appliance,
+an update that finds a name or a public address still in the configuration is not rolled back: the
+boot shows `remote node down` with the same message on the console, in `./pithead status` and
+`./pithead doctor`, and in the dashboard's node health. The node stays unused (mining that needs it
+stays stopped) until the address is replaced. `config.json` keeps what you wrote.
 
 Switching between `local` and `remote` is a disruptive change, so `apply` will confirm before
 applying it.
@@ -765,7 +786,7 @@ To merge-mine against a Tari base node running elsewhere instead of the bundled 
 
 - The bundled `tari` container does not start in remote mode, and neither does `tari-wallet`
   (payout confirmation is unsupported in remote mode — see below).
-- `tari.remote.host` is required; `grpc_port` defaults to `18142`, the base node's standard gRPC
+- `tari.remote.host` is required and must be a private IP literal (see [Remote node addresses](#remote-node-addresses)); `grpc_port` defaults to `18142`, the base node's standard gRPC
   port.
 - The remote node must run Tari 6.0.1-pre.0 or newer. The bundled P2Pool (4.18.1) cannot
   merge-mine against a node older than 6.0.0, older nodes fork off mainnet at block 350,000, and a

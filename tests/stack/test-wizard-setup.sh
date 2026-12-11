@@ -59,11 +59,11 @@ echo "== unit: wizard — remote node branch is unchanged by the ask/write split
 # this catches the refactor breaking the variable handoff to wizard_write_config.
 W3="$SANDBOX/wizard-remote"
 mkdir -p "$W3"
-printf '%s\nn\nnode.example.com\n\n\ny\nremoteuser\nremotepass\n2\n%s\n\n\n\n\n\n\n\n' \
+printf '%s\nn\n192.168.1.50\n\n\ny\nremoteuser\nremotepass\n2\n%s\n\n\n\n\n\n\n\n' \
     "$WALLET" "$VALID_TARI" | run_sourced "$W3" run_wizard >/dev/null 2>&1
 w3_cfg="$(cat "$W3/config.json" 2>/dev/null)"
 assert_eq "remote path: monero.mode remote" "$(jq -r '.monero.mode' <<<"$w3_cfg")" "remote"
-assert_eq "remote path: remote host set" "$(jq -r '.monero.remote.host' <<<"$w3_cfg")" "node.example.com"
+assert_eq "remote path: remote host set" "$(jq -r '.monero.remote.host' <<<"$w3_cfg")" "192.168.1.50"
 assert_eq "remote path: RPC/ZMQ ports default 18081/18083" \
     "$(jq -rc '[.monero.remote.rpc_port, .monero.remote.zmq_port]' <<<"$w3_cfg")" "[18081,18083]"
 assert_eq "remote path: auth creds carried through" \
@@ -76,11 +76,11 @@ echo "== unit: wizard — remote node WITHOUT auth + an explicit nano pool tier 
 # the pool-tier case's "nano" arm. Same run_wizard helper, non-default answers on both axes.
 W4="$SANDBOX/wizard-remote-noauth-nano"
 mkdir -p "$W4"
-printf '%s\nn\nremote2.example.com\n\n\nn\n2\n%s\nnano\n\n\n\n\n\n\n' \
+printf '%s\nn\n192.168.1.64\n\n\nn\n2\n%s\nnano\n\n\n\n\n\n\n' \
     "$WALLET" "$VALID_TARI" | run_sourced "$W4" run_wizard >/dev/null 2>&1
 w4_cfg="$(cat "$W4/config.json" 2>/dev/null)"
 assert_eq "remote-noauth path: monero.mode remote" "$(jq -r '.monero.mode' <<<"$w4_cfg")" "remote"
-assert_eq "remote-noauth path: remote host set" "$(jq -r '.monero.remote.host' <<<"$w4_cfg")" "remote2.example.com"
+assert_eq "remote-noauth path: remote host set" "$(jq -r '.monero.remote.host' <<<"$w4_cfg")" "192.168.1.64"
 assert_eq "remote-noauth path: declining auth leaves creds empty, not auto-generated" \
     "$(jq -rc '[.monero.node_username, .monero.node_password]' <<<"$w4_cfg")" '["",""]'
 assert_eq "remote-noauth path: pool tier nano" "$(jq -r '.p2pool.pool' <<<"$w4_cfg")" "nano"
@@ -157,6 +157,22 @@ assert_rc "headless re-run on a deployed box refuses (nonzero, no silent success
 assert_contains "the refusal says how to proceed" "$su2_out" "run './pithead setup' from a terminal"
 assert_not_contains "the refusal never claims setup was skipped-as-success" "$su2_out" "Setup skipped"
 unset SU su_out su_rc su2_out su2_rc
+
+echo "== black-box: a hostname typed into the wizard is refused by setup, boot env or not (#4710) =="
+WH="$SANDBOX/setup-hostname"
+mkdir -p "$WH/build/tari" "$WH/dashboard"
+: >"$WH/dashboard/Dockerfile"
+cp "$STACK" "$WH/pithead"
+cp "$ROOT/docker-compose.yml" "$WH/docker-compose.yml"
+cp "$ROOT/build/tari/config.toml.template" "$WH/build/tari/"
+make_stubs "$WH/bin"
+printf '%s\nn\nnode.invalid\n\n\ny\nremoteuser\nremotepass\n2\n%s\n\n\n\n\n\n\n\n' "$WALLET" "$VALID_TARI" | run_sourced "$WH" run_wizard >/dev/null 2>&1
+assert_eq "the wizard stage keeps the typed hostname" "$(jq -r '.monero.remote.host' "$WH/config.json" 2>/dev/null)" "node.invalid"
+wh_out="$(cd "$WH" && printf '\nn\n' | PITHEAD_REMOTE_NODE_MIGRATION=1 DOCKER_LOG=/dev/null PATH="$WH/bin:$PATH" ./pithead setup --skip-deps --skip-optimize 2>&1)"
+assert_rc "setup refuses a hostname config even with the boot env" "$?" "1"
+assert_contains "setup names the migration message" "$wh_out" "hostname no longer allowed, use an IP literal"
+assert_eq "setup leaves the config.json hostname untouched" "$(jq -r '.monero.remote.host' "$WH/config.json" 2>/dev/null)" "node.invalid"
+unset WH wh_out
 
 echo "== black-box: a restored coordinator's carried DEPLOYMENT_COMPLETED does not strand headless setup (#1239) =="
 # Live-guest evidence (#1239): a restored coordinator's .env carries the SOURCE machine's own

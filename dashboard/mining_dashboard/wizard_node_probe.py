@@ -2,7 +2,6 @@
 
 import asyncio
 import ipaddress
-import socket
 import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -13,12 +12,13 @@ from google.protobuf import empty_pb2
 from requests.auth import HTTPDigestAuth
 
 from mining_dashboard.client.tari.generated import base_node_pb2_grpc
+from mining_dashboard.config.config import MINING_NET_CIDR
 from mining_dashboard.helper.http import bounded_get
 
 _TIMEOUT = 5
 _DIRECT_NETWORKS = tuple(
     ipaddress.ip_network(cidr)
-    for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10")
+    for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7")
 )
 _ZMTP_GREETING = b"\xff" + (b"\x00" * 8) + b"\x7f\x03\x01NULL" + (b"\x00" * 48)
 _ZMTP_READY = b"\x04\x19\x05READY\x0bSocket-Type\x00\x00\x00\x03SUB"
@@ -62,48 +62,26 @@ def _endpoint(cfg: dict, name: str, port_name: str, default_port: int) -> tuple[
     )
 
 
-def _firewall_enabled(cfg: dict) -> bool:
-    network = cfg.get("network")
-    value = network.get("tor_egress_firewall", True) if isinstance(network, dict) else True
-    return value is not False
-
-
-async def _resolved_address(host: str, port: int, firewall: bool) -> str | tuple[str, str]:
-    """Resolve once, returning an allowed address or a refusal reason."""
+def _resolved_address(host: str) -> str | tuple[str, str]:
     if not host or not all(c.isalnum() or c in ".:_-" for c in host) or len(host) > 253:
-        return "address", "The node address is not a valid hostname or IP literal."
+        return "address", "The node address is not a valid IP literal."
     try:
-        infos = await asyncio.wait_for(
-            asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM),
-            _TIMEOUT,
-        )
-    except TimeoutError:
-        return "dns", "The node name did not resolve within the time allowed."
-    except socket.gaierror:
-        return "dns", "The node name did not resolve to an address."
-    addresses = {ipaddress.ip_address(info[4][0].split("%", 1)[0]) for info in infos}
-    if not addresses:
-        return "dns", "The node name did not resolve to an address."
-    if any(
-        ip.is_loopback or ip.is_unspecified or ip.is_link_local or ip.is_multicast or ip.is_reserved
-        for ip in addresses
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return "hostname", "hostname no longer allowed, use an IP literal"
+    if isinstance(ip, ipaddress.IPv4Address) and str(ip) != host:
+        return "hostname", "hostname no longer allowed, use an IP literal"
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    if not any(ip in network for network in _DIRECT_NETWORKS) or (
+        ip.version == 4 and ip in ipaddress.ip_network(MINING_NET_CIDR, strict=False)
     ):
         return (
             "address",
-            "P2Pool runs in a container, so a loopback or host-only address points at the "
-            "container instead of this machine. Use the node machine's LAN or VPN address.",
+            "Only a private address is accepted: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, "
+            "100.64.0.0/10 or fc00::/7. Use the node machine's LAN or VPN address.",
         )
-    if firewall:
-        v4 = [ip for ip in addresses if isinstance(ip, ipaddress.IPv4Address)]
-        allowed = sorted(ip for ip in v4 if any(ip in network for network in _DIRECT_NETWORKS))
-        if not allowed or len(allowed) != len(v4):
-            return (
-                "address",
-                "The Tor egress firewall lets mining containers dial remote nodes only on private "
-                "LAN or VPN IPv4 ranges. Use that node's private address.",
-            )
-        return str(allowed[0])
-    return str(sorted(addresses, key=lambda address: (address.version, int(address)))[0])
+    return host
 
 
 def _host_for_url(host: str) -> str:
@@ -281,11 +259,10 @@ async def _probe(
 async def probe_remote_nodes(cfg: dict) -> dict:
     """Check every endpoint the candidate's real p2pool consumer will use."""
     checks = []
-    firewall = _firewall_enabled(cfg)
     if _mode(cfg, "monero") == "remote":
         host, rpc = _endpoint(cfg, "monero", "rpc_port", 18081)
         _, zmq = _endpoint(cfg, "monero", "zmq_port", 18083)
-        resolved = await _resolved_address(host, rpc or zmq or 0, firewall)
+        resolved = _resolved_address(host)
         checks.extend(
             (
                 _probe(
@@ -308,7 +285,7 @@ async def probe_remote_nodes(cfg: dict) -> dict:
         )
     if _mode(cfg, "tari") == "remote":
         host, port = _endpoint(cfg, "tari", "grpc_port", 18142)
-        resolved = await _resolved_address(host, port or 0, firewall)
+        resolved = _resolved_address(host)
         checks.append(
             _probe("tari", host, port, "grpc", resolved, lambda address: _tari_grpc(address, port))
         )

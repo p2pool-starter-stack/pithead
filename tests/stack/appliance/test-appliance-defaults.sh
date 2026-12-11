@@ -37,81 +37,74 @@ printf '{"monero":{"mode":"local"},"tari":{"mode":"local"}}' >"$PFSB/local.json"
 run_sourced "$PFSB" preflight_remote_nodes "$PFSB/local.json" >/dev/null 2>&1
 assert_rc "all-local config -> nothing to dial, rc 0" "$?" "0"
 # 127.0.0.1:1 — reliably closed; the dial must fail fast and NAME the endpoint.
-printf '{"monero":{"mode":"local"},"tari":{"mode":"remote","remote":{"host":"127.0.0.1","grpc_port":1}}}' >"$PFSB/bad.json"
-out=$(run_sourced "$PFSB" preflight_remote_nodes "$PFSB/bad.json" 2>/dev/null)
+printf '{"monero":{"mode":"local"},"tari":{"mode":"remote","remote":{"host":"192.168.254.254","grpc_port":1}}}' >"$PFSB/bad.json"
+out=$(
+    cd "$PFSB" || exit
+    # shellcheck disable=SC1090
+    source "$STACK"
+    set +e
+    timeout() { return 1; }
+    preflight_remote_nodes "$PFSB/bad.json" 2>/dev/null
+)
 assert_rc "unreachable remote Tari -> rc 1" "$?" "1"
-assert_contains "failure names host and port" "$out" "127.0.0.1:1"
+assert_contains "failure names host and port" "$out" "192.168.254.254:1"
 assert_contains "failure points at the LAN-access switch" "$out" "grpc_lan_access"
 
-# A name that yields no address and an address the egress policy refuses were ONE refusal, worded
-# as the policy one (#1913). "use an address allowed by network.tor_egress_firewall" sends an
-# operator whose hostname has a typo to check a firewall that is working, and the likeliest way to
-# reach here IS a typo. The resolver is the documented seam (`_resolve_host_ips`), so both causes
-# are stubbed rather than dialed — this asserts the DISCRIMINATION, so the policy leg is run as the
-# within-block control on the same config: change one stub, get the other verdict.
-printf '{"monero":{"mode":"remote","remote":{"host":"nodee.lan","rpc_port":18081,"zmq_port":18083}},"tari":{"mode":"local"}}' >"$PFSB/dns.json"
+printf '{"monero":{"mode":"remote","remote":{"host":"node.invalid","rpc_port":18081,"zmq_port":18083}},"tari":{"mode":"local"}}' >"$PFSB/dns.json"
+printf '#!/bin/sh\necho "$@" >>"%s/getent.log"\nexit 2\n' "$PFSB" >"$PFSB/getent"
+chmod +x "$PFSB/getent"
+: >"$PFSB/getent.log"
 out=$(
     cd "$PFSB" || exit
     # shellcheck disable=SC1090
     source "$STACK"
     set +e
-    _resolve_host_ips() { :; } # NXDOMAIN: the real pipeline exits 0 with no address
+    PATH="$PFSB:$PATH"
     preflight_remote_nodes "$PFSB/dns.json"
     printf '|%s|%s' "$?" "$NODE_PROBE_REASON"
 )
-assert_contains "an unresolvable Monero name -> rc 1, reason dns" "$out" "|1|dns"
-assert_contains "the refusal names the name that did not resolve" "$out" "nodee.lan does not resolve"
+assert_contains "a Monero hostname -> rc 1, reason hostname" "$out" "|1|hostname"
+assert_contains "the refusal carries the migration message" "$out" "hostname no longer allowed, use an IP literal"
 assert_not_contains "the refusal never blames the egress firewall" "$out" "tor_egress_firewall"
-out=$(
-    cd "$PFSB" || exit
-    # shellcheck disable=SC1090
-    source "$STACK"
-    set +e
-    _resolve_host_ips() { printf '8.8.8.8\n'; } # resolves, and the answer is outside the policy
-    preflight_remote_nodes "$PFSB/dns.json"
-    printf '|%s|%s' "$?" "$NODE_PROBE_REASON"
-)
-assert_contains "a name resolving outside the egress policy -> reason address, not dns" "$out" "|1|address"
-assert_contains "that refusal is the one that names the egress firewall" "$out" "tor_egress_firewall"
-out=$(
-    cd "$PFSB" || exit
-    # shellcheck disable=SC1090
-    source "$STACK"
-    set +e
-    _resolve_host_ips() { printf '169.254.169.254\n'; }
-    remote_node_addresses_allowed "$PFSB/dns.json"
-    printf '|%s|%s' "$?" "$NODE_PROBE_REASON"
-)
-assert_contains "the restore-safe address floor refuses a link-local remote node" "$out" "|1|address"
+assert_eq "no lookup ran for the hostname" "$(cat "$PFSB/getent.log")" ""
 rna() {
     (
         cd "$PFSB" || exit
         # shellcheck disable=SC1090
         source "$STACK"
         set +e
-        RNA_ANSWERS=$(printf '%s\n' "$@")
-        _resolve_host_ips() { printf '%s\n' "$RNA_ANSWERS"; }
-        a=$(remote_node_address "$PFSB/dns.json" nodee.lan)
+        PATH="$PFSB:$PATH"
+        a=$(remote_node_address "$PFSB/dns.json" "$1")
         printf '|%s|%s' "$?" "$a"
     )
 }
-assert_eq "a dual-stack private name is accepted and pinned to its IPv4" "$(rna 192.168.1.20 fd00::20)" "|0|192.168.1.20"
-assert_eq "a name answering only over IPv6 keeps the egress refusal" "$(rna fd00::20)" "|1|"
-assert_eq "a private plus public IPv4 mix keeps the egress refusal" "$(rna 192.168.1.20 8.8.8.8 fd00::20)" "|1|"
-assert_eq "a loopback AAAA beside a private A record is still refused" "$(rna 192.168.1.20 ::1)" "|1|"
-printf '{"monero":{"mode":"local"},"tari":{"mode":"remote","remote":{"host":"tarii.lan","grpc_port":18142}}}' >"$PFSB/dnstari.json"
+assert_eq "a private IPv4 literal is returned as is" "$(rna 192.168.1.20)" "|0|192.168.1.20"
+assert_eq "a unique-local IPv6 literal is returned as is" "$(rna fd00::20)" "|0|fd00::20"
+assert_eq "a CGNAT literal is returned as is" "$(rna 100.64.0.9)" "|0|100.64.0.9"
+assert_eq "a public literal is refused as not private" "$(rna 8.8.8.8)" "|1|"
+assert_eq "a loopback literal is refused" "$(rna 127.0.0.1)" "|1|"
+assert_eq "a link-local literal is refused" "$(rna 169.254.169.254)" "|1|"
+assert_eq "a mapped public literal is refused" "$(rna ::ffff:8.8.8.8)" "|1|"
+assert_eq "a hex IPv4-mapped docker-subnet literal is refused" "$(rna ::ffff:ac1c:1a)" "|1|"
+assert_eq "a dotted IPv4-mapped docker-subnet literal is refused" "$(rna ::ffff:172.28.0.26)" "|1|"
+assert_eq "a hostname starting with a dotted quad is refused" "$(rna 10.0.0.1.example.com)" "|2|"
+assert_eq "an octal form is refused" "$(rna 010.0.0.1)" "|2|"
+assert_eq "a zone id is refused" "$(rna fd00::1%eth0)" "|2|"
+assert_eq "no lookup ran for any literal either" "$(cat "$PFSB/getent.log")" ""
+printf '{"monero":{"mode":"local"},"tari":{"mode":"remote","remote":{"host":"tarii.invalid","grpc_port":18142}}}' >"$PFSB/dnstari.json"
 out=$(
     cd "$PFSB" || exit
     # shellcheck disable=SC1090
     source "$STACK"
     set +e
-    _resolve_host_ips() { return 1; }
+    PATH="$PFSB:$PATH"
     preflight_remote_nodes "$PFSB/dnstari.json"
     printf '|%s|%s' "$?" "$NODE_PROBE_REASON"
 )
-assert_contains "a resolver that failed outright -> rc 1, reason dns on the Tari leg too" "$out" "|1|dns"
-assert_contains "the Tari refusal names the name that did not resolve" "$out" "tarii.lan does not resolve"
+assert_contains "a Tari hostname -> rc 1, reason hostname" "$out" "|1|hostname"
+assert_contains "the Tari refusal carries the migration message" "$out" "hostname no longer allowed, use an IP literal"
 assert_not_contains "the Tari refusal never points at the LAN-access switch" "$out" "grpc_lan_access"
+assert_eq "no lookup ran for the Tari hostname" "$(cat "$PFSB/getent.log")" ""
 
 # The ZMQ half. A TCP connect proves reachability and NOTHING else, and on the ZMQ port that gap
 # is load-bearing: docker's userland proxy binds a published host port and accepts the connection
@@ -180,7 +173,7 @@ assert_rc "reachable ZMQ publisher -> rc 0" "$?" "0"
 
 # The host-side check is the trusted re-check used by firstboot and dashboard config commits.
 # It must match the newer Python wizard probe on auth, response bounds and get_info shape.
-printf '{"monero":{"mode":"remote","node_username":"remoteuser","node_password":"remotepass","remote":{"host":"node.example","rpc_port":18081,"zmq_port":18083}},"tari":{"mode":"local"}}' >"$PFSB/rpc.json"
+printf '{"monero":{"mode":"remote","node_username":"remoteuser","node_password":"remotepass","remote":{"host":"192.168.50.8","rpc_port":18081,"zmq_port":18083}},"tari":{"mode":"local"}}' >"$PFSB/rpc.json"
 out=$(
     cd "$PFSB" || exit
     # shellcheck disable=SC1090
@@ -191,7 +184,6 @@ out=$(
         cat >"$PFSB/curl.stdin"
         printf '{"status":"OK","nettype":"mainnet","height":10,"target_height":11}\n200'
     }
-    _resolve_host_ips() { printf '192.168.50.8\n'; }
     zmq_endpoint_is_publisher() {
         printf '%s' "$1" >"$PFSB/zmq.host"
         return 0
@@ -207,16 +199,6 @@ assert_contains "RPC re-check caps the response body" "$(cat "$PFSB/curl.args")"
 assert_contains "RPC re-check bypasses ambient HTTP proxies" "$(cat "$PFSB/curl.args")" "--noproxy *"
 assert_contains "RPC uses the resolved address" "$(cat "$PFSB/curl.args")" "http://192.168.50.8:18081/get_info"
 assert_eq "ZMQ uses that same resolved address" "$(cat "$PFSB/zmq.host")" "192.168.50.8"
-run_sourced "$PFSB" remote_node_ip_allowed 8.8.8.8 true
-assert_rc "default Tor-egress policy refuses a public node address" "$?" "1"
-run_sourced "$PFSB" remote_node_ip_allowed 192.168.50.8 true
-assert_rc "default Tor-egress policy accepts a LAN node address" "$?" "0"
-run_sourced "$PFSB" remote_node_ip_allowed 8.8.8.8 false
-assert_rc "an explicit Tor-egress opt-out accepts a public node address" "$?" "0"
-run_sourced "$PFSB" remote_node_ip_allowed ::ffff:127.0.0.1 false
-assert_rc "an IPv4-mapped loopback address is always refused" "$?" "1"
-run_sourced "$PFSB" remote_node_ip_allowed 100::1 false
-assert_rc "a reserved IPv6 address is always refused" "$?" "1"
 out=$(
     cd "$PFSB" || exit
     # shellcheck disable=SC1090
@@ -309,3 +291,88 @@ PITHEAD_CONFIG_FILE="$ADSB/config.json" run_sourced "$ADSB" apply_appliance_defa
 assert_eq "a generated login leaves the machine configurable" "$(jq -r '.dashboard.control.enabled' "$ADSB/config.json")" "true"
 rm -rf "$ADSB"
 unset ADSB
+
+echo "== private IP literals only for remote nodes (#4710) =="
+build_val_sandbox
+VALID_TARI="${VALID_TARI:-$PAYOUT_TARI1}"
+for h in 10.0.0.1 10.255.255.255 172.16.0.1 172.31.255.255 192.168.1.20 100.64.0.1 100.127.255.255 fc00::1 fd12:3456::1 ::ffff:10.1.2.3 ::ffff:192.168.1.5; do
+    run_sourced "$V" is_private_ip_literal "$h"
+    assert_rc "every private literal is accepted" "$?" "0"
+done
+for h in 127.0.0.1 127.1 0.0.0.0 169.254.169.254 224.0.0.1 255.255.255.255 8.8.8.8 11.0.0.1 172.15.0.1 172.32.0.1 192.169.0.1 100.63.255.255 100.128.0.1 \
+    ::1 :: fe80::1 fe80::1%eth0 fd00::1%eth0 ff02::1 2001:4860:4860::8888 fe00::1 fb00::1 ::ffff:8.8.8.8 ::ffff:127.0.0.1 ::ffff:169.254.1.1 ::ffff:0:10.0.0.1 \
+    010.0.0.1 10.0.0.01 10.1 10.0.0 167772161 0x0a000001 012.0.0.1 10.0.0.1/8 " 10.0.0.1" "10.0.0.1 " 10.0.0.1.example.com 192.168.1.1.nip.io localhost node.invalid node.example "" 1e3.0.0.1; do
+    run_sourced "$V" is_private_ip_literal "$h"
+    assert_rc "every non-private or non-literal host is refused" "$?" "1"
+done
+for node in monero tari; do
+    for h in node.invalid 10.0.0.1.example.com 8.8.8.8 127.0.0.1 169.254.169.254 fe80::1 ::ffff:8.8.8.8 fd00::1%eth0 010.0.0.1; do
+        seed_env
+        if [ "$node" = monero ]; then
+            printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"%s"}}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" "$h" >"$V/config.json"
+        else
+            printf '{ "monero": {"mode":"local","wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'","mode":"remote","remote":{"host":"%s"}}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" "$h" >"$V/config.json"
+        fi
+        out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
+        assert_rc "apply refuses a refused remote node host" "$?" "1"
+        assert_contains "the refusal names the field" "$out" "$node.remote.host"
+    done
+done
+seed_env
+printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"node.invalid"}}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
+assert_contains "a hostname is refused with the migration message" "$out" "hostname no longer allowed, use an IP literal"
+getent_log="$V/getent.log"
+printf '#!/bin/sh\necho "$@" >>"%s"\nexit 2\n' "$getent_log" >"$V/bin/getent"
+chmod +x "$V/bin/getent"
+: >"$getent_log"
+out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
+assert_eq "a hostname config never reaches getent" "$(cat "$getent_log")" ""
+printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"192.168.1.50"}}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
+assert_rc "a private literal is applied" "$?" "0"
+assert_eq "a private literal is rendered unchanged" "$(run_sourced "$V" env_get_file "$V/.env" MONERO_NODE_HOST)" "192.168.1.50"
+assert_eq "a private literal sets no migration flag" "$(run_sourced "$V" env_get_file "$V/.env" REMOTE_NODE_MIGRATION)" ""
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'","mode":"remote","remote":{"host":"fd12:3456::51"}}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
+assert_rc "a private IPv6 tari node is applied" "$?" "0"
+assert_eq "a private IPv6 tari node is bracketed in host:port" "$(run_sourced "$V" env_get_file "$V/.env" TARI_GRPC_ADDRESS)" "[fd12:3456::51]:18142"
+rm -f "$V/bin/getent"
+
+echo "== boot migration keeps a refused remote node down without rolling back (#4710) =="
+for h in node.invalid 8.8.8.8; do
+    seed_env
+    printf '{ "monero": {"mode":"remote","wallet_address":"%s","node_username":"nodeuser","node_password":"nodepass","remote":{"host":"%s"}}, "tari":{"wallet_address":"'"$VALID_TARI"'","mode":"remote","remote":{"host":"tari.invalid"}}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" "$h" >"$V/config.json"
+    out="$(cd "$V" && PITHEAD_REMOTE_NODE_MIGRATION=1 PATH="$V/bin:$PATH" ./pithead render 2>&1)"
+    assert_rc "boot tolerates a refused host" "$?" "0"
+    assert_contains "boot names the migration text" "$out" "hostname no longer allowed, use an IP literal"
+    assert_eq "boot renders the monero placeholder, never the host" "$(run_sourced "$V" env_get_file "$V/.env" MONERO_NODE_HOST)" "127.0.0.1"
+    assert_eq "boot renders no node login toward the placeholder" "$(run_sourced "$V" env_get_file "$V/.env" MONERO_NODE_USERNAME)$(run_sourced "$V" env_get_file "$V/.env" MONERO_NODE_PASSWORD)" ""
+    assert_eq "boot renders the tari placeholder" "$(run_sourced "$V" env_get_file "$V/.env" TARI_GRPC_ADDRESS)" "127.0.0.1:18142"
+    assert_eq "the explicit flag names both nodes" "$(run_sourced "$V" env_get_file "$V/.env" REMOTE_NODE_MIGRATION)" "monero,tari"
+    assert_eq "config.json keeps the original monero host" "$(jq -r '.monero.remote.host' "$V/config.json")" "$h"
+    assert_eq "config.json keeps the original tari host" "$(jq -r '.tari.remote.host' "$V/config.json")" "tari.invalid"
+    assert_contains "the doctor and status text names the nodes and the migration text" "$(cd "$V" && bash -c '. ./pithead; remote_node_migration_text')" "remote node down (monero, tari): hostname no longer allowed, use an IP literal"
+    assert_eq "doctor and status read no chain verdict for a migrated node" "$(cd "$V" && RED='{"monero":{"health":{"level":"red","reasons":["r"],"advice":"a"}},"tari":{"health":{"level":"red","reasons":["r"],"advice":"a"}}}' bash -c '. ./pithead; curl() { printf "%s" "$RED"; }; monero_chain_verdict; tari_chain_verdict')" ""
+done
+out="$(cd "$V" && bash -c '. "$1"; boot_remote_node_notice' _ "$ROOT/os/overlay/pithead-boot-stack-health" 2>&1)"
+assert_contains "the boot notice names the down node and the migration text" "$out" "pithead-boot: remote node down (monero, tari): hostname no longer allowed, use an IP literal"
+assert_contains "the boot notice says the slot is not rolled back for it" "$out" "the slot is not rolled back for this"
+seed_env
+rm -f "$V/.env"
+out="$(cd "$V" && bash -c '. "$1"; boot_remote_node_notice' _ "$ROOT/os/overlay/pithead-boot-stack-health" 2>&1)"
+assert_eq "no flag, no boot notice" "$out" ""
+assert_contains "without the flag doctor reads the red chain verdict" "$(cd "$V" && RED='{"monero":{"health":{"level":"red","reasons":["r"],"advice":"a"}}}' bash -c '. ./pithead; curl() { printf "%s" "$RED"; }; monero_chain_verdict')" "red"
+seed_env
+printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"node.invalid"}}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+out="$(cd "$V" && PITHEAD_REMOTE_NODE_MIGRATION=1 PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
+assert_rc "the boot env does not relax apply" "$?" "1"
+assert_contains "apply with the boot env still refuses with the migration message" "$out" "hostname no longer allowed, use an IP literal"
+seed_env
+printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"node.invalid"}}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"}, "remote_node_migration": true }\n' "$WALLET" >"$V/config.json"
+out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
+assert_rc "no config key can switch the tolerance on" "$?" "1"
+assert_contains "the key changes nothing: the migration message still comes back" "$out" "hostname no longer allowed, use an IP literal"
+out="$(cd "$V" && PITHEAD_REMOTE_NODE_MIGRATION=0 PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
+assert_rc "only the value 1 switches the tolerance on" "$?" "1"
+assert_contains "any other value still gets the migration message" "$out" "hostname no longer allowed, use an IP literal"

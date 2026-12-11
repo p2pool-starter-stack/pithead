@@ -199,8 +199,14 @@ check_release_verification() {
 # explorer fetched over Tor). The container healthcheck stays process liveness on purpose, and a READY
 # P2Pool merge-mine channel is no proof either. Prints "level<TAB>reasons — next: advice", or nothing
 # when the dashboard has no verdict (not running, Tari off, or the loop has not run yet).
+remote_node_migrated() {
+    case ",$(env_get REMOTE_NODE_MIGRATION 2>/dev/null)," in *",$1,"*) return 0 ;; esac
+    return 1
+}
+
 tari_chain_verdict() {
     command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 0
+    ! remote_node_migrated tari || return 0
     curl -fsS --max-time 5 "http://127.0.0.1:8000/api/state" 2>/dev/null |
         jq -r '.tari.health // empty | [.level, ((.reasons | join("; ")) + " — next: " + .advice)] | @tsv' 2>/dev/null || true
 }
@@ -240,6 +246,7 @@ tari_chain_status_line() {
 # remote node whose peers are not visible, or the loop has not run yet).
 monero_chain_verdict() {
     command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 0
+    ! remote_node_migrated monero || return 0
     curl -fsS --max-time 5 "http://127.0.0.1:8000/api/state" 2>/dev/null |
         jq -r '.monero.health // empty | select(.level == "green" or .level == "red") | [.level, ((.reasons | join("; ")) + " — next: " + .advice)] | @tsv' 2>/dev/null || true
 }
@@ -317,4 +324,18 @@ monerod_peers_and_tip() { # <user> <pass> <url>
     else
         dr_ok "monerod peers: ${out} out / ${inn:-?} in${note}."
     fi
+}
+
+remote_node_migration_text() {
+    local n
+    n=$(env_get REMOTE_NODE_MIGRATION)
+    [ -n "$n" ] || return 0
+    printf 'remote node down (%s): %s — set its private IP in config.json or on the dashboard setup page, then run ./pithead apply' "${n//,/, }" "$REMOTE_NODE_REFUSAL_TEXT"
+}
+
+check_remote_node_migration() {
+    local t
+    t=$(remote_node_migration_text)
+    [ -z "$t" ] || dr_warn "$t"
+    return 0
 }

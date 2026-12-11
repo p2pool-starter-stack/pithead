@@ -337,6 +337,7 @@ doctor() {
     fi
 
     check_data_wipe_note
+    check_remote_node_migration
 
     check_coreutils
 

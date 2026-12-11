@@ -1,0 +1,134 @@
+# shellcheck shell=bash
+# shellcheck source=tests/os/lib/redact-addr.sh
+source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
+: "${OS_RUN_SUITE:?source via the suite runner}"
+_update_remote_node_leg_body() {
+    info "leg 6 — a remote node given by hostname must not roll the update back (#4710)"
+    if [ "${LEG4_PITHEAD_BOOT_PROVED:-0}" != "1" ]; then
+        it_skip_leg "hostname remote node does not roll back an update (#4710)" \
+            "leg 4 did not reach a committed, provisioned guest on this run, so there is no live pithead-boot to update" missing
+        return
+    fi
+    local bundle brc tag srv srv_pid host_addr port=8932 aged out before serial_mark deadline marker journal
+    bundle=$(_build_bundle v3wedge)
+    brc=$?
+    if [ "$brc" -ne 0 ] || [ -z "$bundle" ]; then
+        bundle_build_evidence
+        bad "leg 6: the bundle build failed — read the build output above (/tmp/os-fault-bundle.log)"
+        return
+    fi
+    tag="v$(tr -d ' \t\r\n' <VERSION)"
+    srv=$(mktemp -d)
+    cp "$bundle" "$srv/pithead-os-$tag.raucb"
+    printf '{"tag_name":"%s","html_url":"http://bench.invalid/rel","assets":[{"name":"pithead-os-%s.raucb","size":%s}]}' \
+        "$tag" "$tag" "$(wc -c <"$srv/pithead-os-$tag.raucb" | tr -d ' ')" >"$srv/releases-latest.json"
+    host_addr=$(ip -4 -o addr show virbr0 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1)
+    [ -n "$host_addr" ] || host_addr="192.168.122.1"
+    if ! srv_pid=$(_serve_update_dir "$srv" "$port"); then
+        rm -rf "$srv"
+        bad "leg 6: the bench release server never answered on :$port — the harness, not the product"
+        return
+    fi
+    if ! aged=$(aged_version "${tag#v}") || ! _ssh "printf 'http://$host_addr:$port' > /data/pithead/os-update-test-base && printf '%s\n' '$aged' > /data/pithead/VERSION"; then
+        kill "$srv_pid" 2>/dev/null
+        rm -rf "$srv"
+        bad "leg 6: could not age the guest or plant the update-server seam"
+        return
+    fi
+    if ! _ssh "cd /data/pithead && cp config.json config.json.leg6 && jq '.monero.mode = \"remote\" | .monero.remote = {host: \"node.invalid\", rpc_port: 18081, zmq_port: 18083}' config.json.leg6 >config.json"; then
+        kill "$srv_pid" 2>/dev/null
+        rm -rf "$srv"
+        bad "leg 6: could not seed a hostname remote node into the guest's config"
+        return
+    fi
+    ok "leg 6: the guest's config names its Monero node by hostname"
+    _ssh 'rm -f /data/pithead/data/os-update/.check-stamp /data/pithead/data/os-update/.check-stamp-short'
+    out=$(_os_step '{"action":"check"}' 120)
+    if [ "$(printf '%s' "$out" | jq -r '.status')" = "checked" ]; then
+        out=$(_os_step "{\"action\":\"download\",\"version\":\"$tag\"}" 900)
+        [ "$(printf '%s' "$out" | jq -r '.status')" = "downloaded" ] && out=$(_os_step '{"action":"verify"}' 180)
+        [ "$(printf '%s' "$out" | jq -r '.status')" = "verified" ] && out=$(_os_step '{"action":"install"}' 900)
+    fi
+    kill "$srv_pid" 2>/dev/null
+    rm -rf "$srv"
+    if [ "$(printf '%s' "$out" | jq -r '.status')" != "installed" ]; then
+        bad "leg 6: the dashboard could not check, download, verify and install the bundle (got: $(printf '%s' "$out" | os_redact_addr | cut -c1-200))"
+        return
+    fi
+    serial_mark=$(wc -c <"$SERIAL") || {
+        bad "leg 6: could not mark the serial console before the reboot"
+        return
+    }
+    before=$(_boot_id) || {
+        bad "leg 6: could not read the boot id before the reboot intent"
+        return
+    }
+    _os_step '{"action":"reboot"}' 30 >/dev/null 2>&1 || true
+    _wait_new_boot "$before" 420 || {
+        bad "leg 6: guest never returned after booting the updated slot"
+        return
+    }
+    deadline=$(($(date +%s) + 1800))
+    journal=""
+    while [ "$(date +%s)" -lt "$deadline" ]; do
+        journal=$(_ssh "journalctl -u pithead-boot -b 0 2>/dev/null" 2>/dev/null)
+        grep -qF 'booted slot committed' <<<"$journal" && break
+        marker=$(SSH_TIMEOUT=20 _ssh cat /etc/pithead-test-marker 2>/dev/null)
+        [ "$marker" = "v3wedge" ] || break
+        sleep 15
+    done
+    marker=$(SSH_TIMEOUT=20 _ssh cat /etc/pithead-test-marker 2>/dev/null)
+    if [ "$marker" = "v3wedge" ] && grep -qF 'booted slot committed' <<<"$journal"; then
+        ok "leg 6: the updated slot committed with a hostname remote node and did not fall back"
+    else
+        bad "leg 6: expected the updated slot (v3wedge) committed, got marker '${marker:-none}' — the hostname config rolled the update back"
+        return
+    fi
+    if grep -qF 'remote node down (monero): hostname no longer allowed, use an IP literal' <<<"$journal"; then
+        ok "leg 6: the boot journal shows 'remote node down' with the migration message"
+    else
+        bad "leg 6: the boot journal has no 'remote node down' migration line"
+    fi
+    if tail -c "+$((serial_mark + 1))" "$SERIAL" | grep -qF 'remote node down (monero): hostname no longer allowed, use an IP literal'; then
+        ok "leg 6: the console shows 'remote node down' with the migration message"
+    else
+        bad "leg 6: the serial console has no 'remote node down' migration line"
+    fi
+    if _ssh 'cd /data/pithead && ./pithead status 2>&1' | grep -qF 'remote node down (monero): hostname no longer allowed, use an IP literal'; then
+        ok "leg 6: 'pithead status' shows the migration message"
+    else
+        bad "leg 6: 'pithead status' does not show the migration message"
+    fi
+    deadline=$(($(date +%s) + 300))
+    while [ "$(date +%s)" -lt "$deadline" ]; do
+        _ssh "curl -fsS --max-time 5 http://127.0.0.1:8000/api/state | jq -e '.monero.health.reasons[0] | startswith(\"hostname no longer allowed, use an IP literal\")'" >/dev/null 2>&1 && break
+        sleep 10
+    done
+    if _ssh "curl -fsS --max-time 5 http://127.0.0.1:8000/api/state | jq -e '.monero.health.level == \"red\" and (.monero.health.reasons[0] | startswith(\"hostname no longer allowed, use an IP literal\"))'" >/dev/null 2>&1; then
+        ok "leg 6: the dashboard state reports the Monero node down with the migration message"
+    else
+        bad "leg 6: the dashboard state carries no migration message for the Monero node (5 min bound)"
+    fi
+    out=$(_ssh 'cd /data/pithead && PITHEAD_REMOTE_NODE_MIGRATION=1 ./pithead apply -y 2>&1; echo "apply-rc=$?"')
+    if grep -qF 'hostname no longer allowed, use an IP literal' <<<"$out" && grep -qxF 'apply-rc=1' <<<"$out"; then
+        ok "leg 6: an operator 'apply' on the same config still refuses the hostname, boot env set or not"
+    else
+        bad "leg 6: an operator 'apply' did not refuse the hostname config"
+    fi
+}
+
+_update_remote_node_leg_restore() {
+    _ssh 'cd /data/pithead && { [ ! -f config.json.leg6 ] || { mv -f config.json.leg6 config.json && ./pithead apply -y >/dev/null 2>&1; }; }' ||
+        bad "leg 6: could not restore the guest's config and re-apply it"
+}
+
+phase_update_remote_node_leg() {
+    local fail_before=$FAIL
+    _update_remote_node_leg_body
+    _update_remote_node_leg_restore
+    if [ "$FAIL" -gt "$fail_before" ]; then
+        rollback_evidence "$SERIAL.leg6-evidence"
+        info "leg 6 failure evidence kept at $SERIAL.leg6-evidence"
+        bash scripts/sanitize-test-log.sh --lines 200 "$SERIAL.leg6-evidence"
+    fi
+}

@@ -76,6 +76,10 @@ def monero_is_local() -> bool:
     return MONERO_NODE_HOST == LOCAL_MONERO_HOST
 
 
+def remote_node_migrated(node: str) -> bool:
+    return node in os.environ.get("REMOTE_NODE_MIGRATION", "").split(",")
+
+
 # Real memory PRESSURE, from live usage: warn when MemAvailable stays under this. Capacity says
 # what the box could do; this says what is actually happening (operator ask, 2026-07-31).
 LOW_RAM_AVAILABLE_GB = float(os.environ.get("LOW_RAM_AVAILABLE_GB", 1.5))

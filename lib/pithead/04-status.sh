@@ -259,6 +259,9 @@ stack_status() {
     # A clearnet initial sync (#183) is a privacy-relevant state, not a fault — surface it
     # prominently every time the operator checks status, separate from the service verdict.
     print_clearnet_banner
+    local migration_text
+    migration_text=$(remote_node_migration_text)
+    [ -z "$migration_text" ] || printf '  %b⚠%b %s\n' "$C_YELLOW" "$C_RESET" "$migration_text"
     # When the remote-access onion (#343) is on, show its URL here too — `status` is where an operator
     # looks first, not just `doctor`. The client key stays behind 'onion-client-key'.
     local onion_line

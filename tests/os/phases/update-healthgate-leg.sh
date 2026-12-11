@@ -155,4 +155,5 @@ phase_update_healthgate_leg() {
     fi
     phase_update_signing_legs
     phase_update_wedged_tor_legs
+    phase_update_remote_node_leg
 }
