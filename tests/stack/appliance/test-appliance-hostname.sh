@@ -239,3 +239,5 @@ no allow-interfaces line'
 assert_eq "an auto-named appliance still refreshes Avahi" "$(md_run reconcile)" \
     'calls=overlay systemctl try-restart avahi-daemon.service '
 unset MD
+# shellcheck source=tests/stack/appliance/test-appliance-firewall-optout.sh
+source "$HERE/appliance/test-appliance-firewall-optout.sh" || return $?

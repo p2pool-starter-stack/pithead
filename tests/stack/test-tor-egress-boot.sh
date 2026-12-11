@@ -188,3 +188,6 @@ dr=$(SYSTEMCTL_ENABLED=1 eb_doctor)
 assert_contains "the live rules still read as installed" "$dr" "fail-closed via iptables"
 assert_contains "a missing boot unit WARNs that a reboot drops the rules" "$dr" "will NOT survive a reboot"
 assert_not_contains "no reboot WARN once the unit is enabled" "$(SYSTEMCTL_ENABLED=0 eb_doctor)" "will NOT survive a reboot"
+printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=false\n' >"$EB/.env"
+assert_contains "DIY opt-out: doctor claims only Tor-routed commands (#4709)" "$(eb_doctor)" "Only Tor-routed commands are claimed; the container fence is off"
+printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"

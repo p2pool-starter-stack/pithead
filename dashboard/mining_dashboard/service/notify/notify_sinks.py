@@ -4,7 +4,6 @@ import time
 import requests
 
 from mining_dashboard.config.config import (
-    NOTIFY_TOR,
     NOTIFY_WEBHOOK_URLS,
     NTFY_TOKEN,
     NTFY_URL,
@@ -12,6 +11,7 @@ from mining_dashboard.config.config import (
 )
 from mining_dashboard.helper.http import (
     PROXY_PURPOSE_NOTIFY,
+    is_private_ip_literal_url,
     purpose_proxy_map,
     raise_for_success,
     refuse_direct_public,
@@ -28,9 +28,9 @@ class _HttpSink:
 
     - **Disabled unless configured.** A blank URL keeps the sink off; :meth:`send` is a silent
       no-op, never an error.
-    - **Tor-routed by default.** POSTs ride the bridge Tor SOCKS proxy (``socks5h``, DNS included)
-      so the endpoint sees a Tor exit, not the host IP (#340 posture). ``notifications.tor: false``
-      passes an empty ``tor_proxy`` for LAN/self-hosted endpoints Tor can't reach.
+    - **Tor-routed unless the host is a private IP literal.** POSTs ride the bridge Tor SOCKS proxy
+      (``socks5h``, DNS included) so the endpoint sees a Tor exit, not the host IP (#340 posture).
+      RFC 1918, 100.64/10 and fc00::/7 literals are posted directly (#4709); hostnames never are.
     - **Fail silent.** Any network error is swallowed and logged at debug — an alerter must never
       crash the data loop or spam ERROR for the very condition it exists to report.
     - **Never logs the URL.** Webhook query strings and ntfy topic URLs are capability secrets; a
@@ -43,10 +43,14 @@ class _HttpSink:
 
     label = "sink"
 
-    def __init__(self, url, tor_proxy=TOR_SOCKS_PROXY, timeout=10, direct=False):
+    def __init__(self, url, tor_proxy=TOR_SOCKS_PROXY, timeout=10):
         self.url = (url or "").strip()
         self.timeout = timeout
-        self._proxies = None if direct else purpose_proxy_map(tor_proxy, PROXY_PURPOSE_NOTIFY)
+        self._proxies = (
+            None
+            if is_private_ip_literal_url(self.url)
+            else purpose_proxy_map(tor_proxy, PROXY_PURPOSE_NOTIFY)
+        )
         self.enabled = bool(self.url)
         self.last_failure = ""
 
@@ -94,8 +98,8 @@ class NtfySink(_HttpSink):
 
     label = "ntfy"
 
-    def __init__(self, url, token="", tor_proxy=TOR_SOCKS_PROXY, timeout=10, direct=False):
-        super().__init__(url, tor_proxy=tor_proxy, timeout=timeout, direct=direct)
+    def __init__(self, url, token="", tor_proxy=TOR_SOCKS_PROXY, timeout=10):
+        super().__init__(url, tor_proxy=tor_proxy, timeout=timeout)
         self._headers = {"Authorization": f"Bearer {token}"} if token else None
 
     def send(self, text, event=""):
@@ -105,8 +109,7 @@ class NtfySink(_HttpSink):
 
 def config_sinks():
     """The webhook/ntfy sinks the process config enables — ``[]`` on a default stack."""
-    direct = not NOTIFY_TOR
-    sinks = [WebhookSink(u, tor_proxy=TOR_SOCKS_PROXY, direct=direct) for u in NOTIFY_WEBHOOK_URLS]
+    sinks = [WebhookSink(u, tor_proxy=TOR_SOCKS_PROXY) for u in NOTIFY_WEBHOOK_URLS]
     if NTFY_URL:
-        sinks.append(NtfySink(NTFY_URL, token=NTFY_TOKEN, tor_proxy=TOR_SOCKS_PROXY, direct=direct))
+        sinks.append(NtfySink(NTFY_URL, token=NTFY_TOKEN, tor_proxy=TOR_SOCKS_PROXY))
     return sinks

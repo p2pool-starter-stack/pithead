@@ -331,7 +331,7 @@ top-level `config.json` block:
 - **`ntfy.url`** — one topic URL (`https://server/topic`; self-hosted servers work). Each alert's
   text is POSTed as the message body. Set `ntfy.token` for an access-protected topic — it's sent
   as an `Authorization: Bearer` header.
-- **`tor`** — keep the POSTs on Tor (the default; see below).
+- **`tor`** — no longer changes routing; see the rule below.
 
 Then `./pithead apply`. Sinks carry **every** event — the `telegram.events` toggles gate Telegram
 only. Like the Telegram alerter, sends **fail silently** (an unreachable endpoint never breaks the
@@ -339,12 +339,16 @@ stack), and the URLs and token are **secrets**: webhook URLs often embed a key i
 string, so they live only in the owner-only `.env` and are never printed by `apply` or written to
 a log line.
 
-**Tor and the LAN carve-out.** With `tor: true` (the default) every POST rides the bundled Tor
-SOCKS proxy, so the endpoint sees a **Tor exit, not your host IP** — same rule as Telegram. That
-also means the endpoint must be **Tor-reachable**: Tor exits cannot reach private (RFC1918)
-addresses, so a webhook or ntfy server on your LAN needs `tor: false`. Flipping it routes the
-POSTs directly — a **clearnet** endpoint then sees your host IP on every alert, so keep `tor:
-true` unless every configured endpoint is on your own network.
+**Tor and the LAN carve-out.** Outbound traffic is Tor only, so the rule follows the URL's host,
+not a switch. A URL whose host is a **private IP literal** (RFC 1918 `10/8`, `172.16/12`,
+`192.168/16`, carrier-grade NAT `100.64/10`, or unique-local `fc00::/7`) is POSTed directly,
+because Tor exits cannot reach private addresses. **Every other URL, hostnames included, rides
+the bundled Tor SOCKS proxy**, so the endpoint sees a Tor exit, not your host IP — same rule as
+Telegram. Loopback and link-local literals are not private literals here and go through Tor.
+
+**Migrating a hostname webhook.** A LAN webhook or ntfy server given by name (`http://nas.lan/hook`)
+now goes through Tor, which cannot resolve or reach LAN names, so its alerts stop arriving. Edit
+the URL to the server's private IP (`http://192.168.1.20/hook`) and run `./pithead apply`.
 
 ### Setting up ntfy, step by step
 

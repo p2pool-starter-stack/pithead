@@ -45,7 +45,7 @@ check_egress_firewall_installed() {
     enabled=$(env_get TOR_EGRESS_FIREWALL 2>/dev/null)
     [ -n "$enabled" ] || enabled=true
     if [ "$(normalize_bool "$enabled")" != "true" ]; then
-        dr_info "Tor-egress firewall check skipped — opted out (network.tor_egress_firewall=false)."
+        dr_info "Tor-egress firewall check skipped — opted out (network.tor_egress_firewall=false). Only Tor-routed commands are claimed; the container fence is off."
         return 0
     fi
     if ! container_is_running tor; then
