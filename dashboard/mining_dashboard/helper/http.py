@@ -23,8 +23,6 @@ import time
 from urllib.parse import urlsplit
 
 import requests
-from urllib3.exceptions import LocationParseError
-from urllib3.util import parse_url
 
 # Generous by orders of magnitude: the largest legitimate payload here (the XvB winners file) is
 # well under 100 KiB; the GitHub/CoinGecko JSON bodies are a few KiB.
@@ -90,14 +88,14 @@ _PRIVATE_LITERAL_NETS = (
 
 
 def is_private_ip_literal_url(url) -> bool:
-    try:
-        parts = urlsplit(url)
-        host = parts.hostname
-        addr = ipaddress.ip_address(host) if host else None
-        connect_host = (parse_url(url).host or "").strip("[]").lower()
-    except (ValueError, LocationParseError):
+    if not isinstance(url, str) or any(c == "\\" or c <= " " or c == "\x7f" for c in url):
         return False
-    if addr is None or "\\" in parts.netloc or connect_host != host:
+    try:
+        host = urlsplit(url).hostname
+        addr = ipaddress.ip_address(host) if host else None
+    except ValueError:
+        return False
+    if addr is None:
         return False
     if addr.version == 6 and addr.ipv4_mapped is not None:
         addr = addr.ipv4_mapped

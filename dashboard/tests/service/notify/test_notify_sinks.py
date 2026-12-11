@@ -117,6 +117,10 @@ class TestTorRouting:
                 WebhookSink(url).send("x")
             assert post.call_args.kwargs["proxies"] == _notify_proxies(ns_mod.TOR_SOCKS_PROXY), url
 
+    def test_whitespace_in_a_private_looking_url_rides_tor(self):
+        sink = WebhookSink("http://192.168.1.5\t/hook")
+        assert sink._proxies == _notify_proxies(ns_mod.TOR_SOCKS_PROXY)
+
     def test_backslash_userinfo_is_refused_not_posted_direct(self):
         sink = WebhookSink("http://8.8.8.8\\@192.168.1.5/hook")
         with patch.object(ns_mod.requests, "post") as post:
