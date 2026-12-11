@@ -4,18 +4,20 @@
 NODE_PROBE_REASON=""
 
 remote_node_address() {
-    local host="$2"
-    case "$(ip_literal_class "$host")" in
+    local class addr
+    class=$(ip_literal_class "$2")
+    addr=${class#* }
+    case "$class" in
     name) return 2 ;;
-    private) ;;
+    "private "*) ;;
     *) return 1 ;;
     esac
-    if _is_canonical_ipv4 "$host"; then
-        _ipv4_is_sensitive "$host" && return 1
+    if _is_canonical_ipv4 "$addr"; then
+        _ipv4_is_sensitive "$addr" && return 1
     else
-        _ipv6_is_sensitive "$host" && return 1
+        _ipv6_is_sensitive "$addr" && return 1
     fi
-    printf '%s' "$host"
+    printf '%s' "$2"
 }
 
 zmq_greeting_ok() { # <hex>; rc 0 only for a well-formed ZMTP >=3 greeting

@@ -46,17 +46,25 @@ rm -f "$V/bin/getent"
 echo "== boot migration keeps a refused remote node down without rolling back (#4710) =="
 for h in node.invalid 8.8.8.8; do
     seed_env
-    printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"%s"}}, "tari":{"wallet_address":"'"$VALID_TARI"'","mode":"remote","remote":{"host":"tari.invalid"}}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" "$h" >"$V/config.json"
+    printf '{ "monero": {"mode":"remote","wallet_address":"%s","node_username":"nodeuser","node_password":"nodepass","remote":{"host":"%s"}}, "tari":{"wallet_address":"'"$VALID_TARI"'","mode":"remote","remote":{"host":"tari.invalid"}}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" "$h" >"$V/config.json"
     out="$(cd "$V" && PITHEAD_REMOTE_NODE_MIGRATION=1 PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
     assert_rc "boot tolerates $h" "$?" "0"
     assert_contains "boot names the migration text for $h" "$out" "hostname no longer allowed, use an IP literal"
     assert_eq "boot renders the monero placeholder, never $h" "$(run_sourced "$V" env_get_file "$V/.env" MONERO_NODE_HOST)" "127.0.0.1"
+    assert_eq "boot renders no node login toward the placeholder" "$(run_sourced "$V" env_get_file "$V/.env" MONERO_NODE_USERNAME)$(run_sourced "$V" env_get_file "$V/.env" MONERO_NODE_PASSWORD)" ""
     assert_eq "boot renders the tari placeholder" "$(run_sourced "$V" env_get_file "$V/.env" TARI_GRPC_ADDRESS)" "127.0.0.1:18142"
     assert_eq "the explicit flag names both nodes" "$(run_sourced "$V" env_get_file "$V/.env" REMOTE_NODE_MIGRATION)" "monero,tari"
     assert_eq "config.json keeps the original monero host" "$(jq -r '.monero.remote.host' "$V/config.json")" "$h"
     assert_eq "config.json keeps the original tari host" "$(jq -r '.tari.remote.host' "$V/config.json")" "tari.invalid"
     assert_contains "the doctor and status text names the nodes and the migration text" "$(cd "$V" && bash -c '. ./pithead; remote_node_migration_text')" "remote node down (monero, tari): hostname no longer allowed, use an IP literal"
 done
+out="$(cd "$V" && bash -c '. "$1"; boot_remote_node_notice' _ "$ROOT/os/overlay/pithead-boot-stack-health" 2>&1)"
+assert_contains "the boot notice names the down node and the migration text" "$out" "pithead-boot: remote node down (monero, tari): hostname no longer allowed, use an IP literal"
+assert_contains "the boot notice says the slot is not rolled back for it" "$out" "the slot is not rolled back for this"
+seed_env
+rm -f "$V/.env"
+out="$(cd "$V" && bash -c '. "$1"; boot_remote_node_notice' _ "$ROOT/os/overlay/pithead-boot-stack-health" 2>&1)"
+assert_eq "no flag, no boot notice" "$out" ""
 seed_env
 printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"node.invalid"}}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
 out="$(cd "$V" && PITHEAD_REMOTE_NODE_MIGRATION=1 PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"

@@ -26,18 +26,18 @@ if a.version == 4 and str(a) != v:
 if a.version == 6 and a.ipv4_mapped is not None:
     a = a.ipv4_mapped
 nets = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7"]
-print("private" if any(a.version == ipaddress.ip_network(n).version and a in ipaddress.ip_network(n) for n in nets) else "other")
+print(("private " if any(a.version == ipaddress.ip_network(n).version and a in ipaddress.ip_network(n) for n in nets) else "other ") + str(a))
 ' "$1" 2>/dev/null || echo name
 }
 
-is_private_ip_literal() { [ "$(ip_literal_class "$1")" = private ]; }
+is_private_ip_literal() { [[ "$(ip_literal_class "$1")" == "private "* ]]; }
 
 REMOTE_NODE_REFUSAL_TEXT="hostname no longer allowed, use an IP literal"
 REMOTE_NODE_OTHER_TEXT="only a private IP literal is allowed, not a public or reserved address"
 
 remote_node_refusal() {
     local why="$REMOTE_NODE_REFUSAL_TEXT"
-    [ "$(ip_literal_class "$2")" != other ] || why="$REMOTE_NODE_OTHER_TEXT"
+    [[ "$(ip_literal_class "$2")" != "other "* ]] || why="$REMOTE_NODE_OTHER_TEXT"
     local msg="$1.remote.host \"$2\": $why — only a private address is accepted (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, fc00::/7). Set the node's private IP in $CONFIG_FILE or on the dashboard setup page, then run './pithead apply'."
     if [ "${PITHEAD_REMOTE_NODE_MIGRATION:-}" = 1 ]; then
         REMOTE_NODE_MIGRATION="${REMOTE_NODE_MIGRATION:+$REMOTE_NODE_MIGRATION,}$1"
