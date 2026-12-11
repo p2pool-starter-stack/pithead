@@ -124,7 +124,8 @@ exit "${RF_RC:-0}"
 EOF
 chmod +x "$RIGL/rigforge/rigforge.sh"
 printf '#!/usr/bin/env bash\ncase "$*" in try-restart*) exit 0 ;; esac\necho "systemctl:$*" >>"${RF_LOG:?}"\n' >"$RIGL/bin/systemctl"
-for c in sudo findmnt python3 hostnamectl networkctl sleep; do printf '#!/usr/bin/env bash\n%s\n' "$(case $c in sudo) echo 'exec "$@"' ;; findmnt) echo 'echo overlay' ;; python3) echo 'exit 1' ;; *) echo 'exit 0' ;; esac)" >"$RIGL/bin/$c"; done; chmod +x "$RIGL"/bin/*
+for c in sudo findmnt python3 hostnamectl networkctl sleep; do printf '#!/usr/bin/env bash\n%s\n' "$(case $c in sudo) echo 'exec "$@"' ;; findmnt) echo 'echo overlay' ;; python3) echo 'exit 1' ;; *) echo 'exit 0' ;; esac)" >"$RIGL/bin/$c"; done
+chmod +x "$RIGL"/bin/*
 # The prebuilt XMRig the image bakes and pithead-sync seeds: present means no compile, which is
 # the whole no-clearnet-on-first-boot promise. Its absence is what narrates a build.
 mkdir -p "$RIGL/rigforge/data/worker/xmrig/build"

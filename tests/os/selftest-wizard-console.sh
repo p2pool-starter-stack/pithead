@@ -9,6 +9,7 @@ source "${WIZARD_ADDRESSES_SOURCE:-$ROOT/lib/pithead/12a-wizard-addresses.sh}"
 source "$ROOT/tests/os/wizard-console-leg.sh"
 wizard_issue_file() { printf '%s/issue.d/pithead-setup.issue' "$work"; }
 hostname() { printf fixture; }
+appliance_published_name() { printf "%s.local" "$(hostname)"; }
 log() { printf '%s\n' "$*" >>"$work/journal"; }
 agetty() {
     [ "$1" = --reload ]
