@@ -3,7 +3,7 @@
 
 NODE_PROBE_REASON=""
 
-remote_node_address() { # <config-file> <host>; rc 2 = a hostname, rc 1 = an address this host must not dial
+remote_node_address() {
     local host="$2"
     case "$(ip_literal_class "$host")" in
     name) return 2 ;;

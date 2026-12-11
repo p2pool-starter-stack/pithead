@@ -9,7 +9,7 @@ fail() {
 # shellcheck disable=SC2016
 printf '#!/bin/sh\ncase "$2" in\nbench.example) echo "192.168.7.9 STREAM bench.example" ;;\nesac\n' >"$TMP/getent"
 chmod +x "$TMP/getent"
-resolve() ( # <env assignments...>
+resolve() (
     local a
     export PATH="$TMP:$PATH" OS_RUN_SUITE=1 PITHEAD_OS_PAYOUT_MONERO=m PITHEAD_OS_PAYOUT_TARI=t
     for a in "$@"; do export "${a%%=*}=${a#*=}"; done

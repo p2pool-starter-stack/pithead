@@ -1,5 +1,3 @@
-"""A node the boot migration refused reads red from the explicit flag, never from connectivity."""
-
 from unittest.mock import MagicMock, patch
 
 import pytest

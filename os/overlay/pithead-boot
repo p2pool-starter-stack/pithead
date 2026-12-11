@@ -262,6 +262,7 @@ commit_config_stamp() { rm -f config.json.stamp-deferred && bash -c '. ./pithead
 [ "${BASH_SOURCE[0]}" = "${0}" ] || return 0
 
 export PITHEAD_DEFER_LOCAL_MINER=1
+export PITHEAD_REMOTE_NODE_MIGRATION=1
 cd /data/pithead || exit 1
 
 hold_chain=0
@@ -328,6 +329,7 @@ fi
 /usr/local/sbin/pithead-media-config
 
 ./pithead render || fail_boot "the derived config could not be rendered"
+boot_remote_node_notice
 schema_hold_arm || fail_boot "the dashboard schema hold marker could not be written"
 if [ "$hold_chain" = 1 ]; then
     PITHEAD_HOLD_CHAIN=1 ./pithead up || boot_up_failed $?
