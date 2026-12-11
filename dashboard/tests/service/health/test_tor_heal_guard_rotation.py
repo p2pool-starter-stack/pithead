@@ -64,6 +64,34 @@ async def test_guard_rotation_on_saturated_history_still_requests_state_recovery
     healer._docker.stop.assert_not_awaited()
 
 
+async def test_refused_state_recovery_after_rotation_does_not_promise_a_restart():
+    now = [1000.0]
+    submits = []
+    notify = AsyncMock()
+    results = {
+        "tor-newnym": {"status": "applied", "action": "tor-dropguards"},
+        "tor-history": SATURATED,
+        "tor-recover": {"status": "rejected", "error": "cooldown"},
+    }
+    healer = TorEgressHealer(
+        AsyncMock(),
+        enabled=True,
+        probe=lambda: (False, "test probe"),
+        notify=notify,
+        clock=lambda: now[0],
+    )
+    p_submit, p_result = _heal_patches(results, submits)
+    with p_submit, p_result:
+        await healer.check()
+        now[0] += BROKEN_AFTER_SEC
+        await _run_rounds(healer, now, MAX_ATTEMPTS + 3)
+    messages = [call.args[0] for call in notify.await_args_list]
+    refused = [m for m in messages if "refused or failed: cooldown" in m]
+    assert refused
+    assert all("next heal round restarts Tor" not in m for m in refused)
+    assert "Tor is not restarted after a guard rotation." in refused[0]
+
+
 async def test_recovered_egress_after_rotation_clears_the_restart_ban():
     now = [1000.0]
     ok = [False]
