@@ -204,15 +204,15 @@ test('WorkersTable explains DOWN beside telemetry and has no telemetry column (#
         mining: { state: 'mining_here', pool: null },
         telemetry_h60: 31000,
         h60_str: '—',
-        h60_title: 'No usable 1m reading yet',
-        h15_str: '35.00 kH/s',
-        h15_title: "Rig's own 15m reading",
+        h60_title: 'Worker is offline',
+        h15_str: '33.00 kH/s',
+        h15_title: 'Worker is offline; last proxy 10m reading',
     });
     const row = rowOf(renderApp({ state: s }), 'rig-tele');
-    assert.match(row, /<td title="Rig's own 15m reading">35.00 kH\/s<\/td>/);
+    assert.match(row, /<td title="Worker is offline; last proxy 10m reading">33.00 kH\/s<\/td>/);
     assert.match(row, /DOWN/);
     assert.match(row, /telemetry only — not this Pithead/);
-    assert.match(row, /<td title="No usable 1m reading yet">—<\/td>/);
+    assert.match(row, /<td title="Worker is offline">—<\/td>/);
     assert.doesNotMatch(renderApp({ state: s }), /Rig telemetry/);
 });
 
