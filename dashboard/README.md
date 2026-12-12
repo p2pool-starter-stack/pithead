@@ -83,7 +83,8 @@ mining_dashboard/
 │                      #   window/range hub views.py re-exports), xvb_views.py (XvB, earnings
 │                      #   and top-bar badges), paused_badge.py (the "Mining paused here" line),
 │                      #   infra_views.py (host, rig, energy, proxy,
-│                      #   Tari and sync sections), series_views.py (share health, blocks,
+│                      #   Tari and sync sections; logs as "WebViews" like views.py),
+│                      #   worker_windows.py (Workers 1m/10m cells), series_views.py (share health, blocks,
 │                      #   payouts, disk growth, XvB history, hashrate and cadence),
 │                      #   templates/index.html (static shell),
 │                      #   static/ (Preact app + dashboard.css + vendored libs)

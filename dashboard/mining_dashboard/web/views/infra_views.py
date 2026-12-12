@@ -23,8 +23,6 @@ from mining_dashboard.web.views.rigforge_views import _num
 from mining_dashboard.web.views.rigforge_views import rigforge_display as _rigforge_display
 from mining_dashboard.web.views.worker_windows import worker_windows
 
-# Same logger name as views.py on purpose: these sections were emitting under "WebViews" before the
-# split and a rename would silently change every operator's log output.
 logger = logging.getLogger("WebViews")
 
 
