@@ -240,16 +240,7 @@ class TestStopStart:
     async def test_lock_held_by_another_process_times_out_without_acting(self, tmp_path, caplog):
         c = _control(tmp_path)
         session = _session_returning(_FakeResp(204))
-        holder = subprocess.Popen(  # noqa: ASYNC220, S603
-            [
-                sys.executable,
-                "-c",
-                "import fcntl,sys,time;f=open(sys.argv[1],'rb');"
-                "fcntl.flock(f,fcntl.LOCK_EX);print('held',flush=True);time.sleep(60)",
-                str(c.lock_file),
-            ],
-            stdout=subprocess.PIPE,
-        )
+        holder = _hold_lock(c.lock_file)
         try:
             assert holder.stdout.readline().strip() == b"held"
             with (
@@ -266,3 +257,38 @@ class TestStopStart:
             holder.kill()
             holder.wait()
             holder.stdout.close()
+
+    async def test_start_waiting_for_the_lock_outlasts_the_deadline(self, tmp_path):
+        c = _control(tmp_path)
+        session = _session_returning(_FakeResp(204))
+        holder = _hold_lock(c.lock_file)
+        try:
+            assert holder.stdout.readline().strip() == b"held"
+            with (
+                patch.object(dc_mod, "LOCK_WAIT_SECONDS", 0.1),
+                patch.object(dc_mod.aiohttp, "ClientSession", return_value=_AsyncCM(session)),
+            ):
+                task = asyncio.create_task(c.start("p2pool", wait_for_lock=True))
+                await asyncio.sleep(0.5)
+                assert not task.done()
+                holder.kill()
+                holder.wait()
+                assert await asyncio.wait_for(task, 5) is True
+            assert session.post.call_count == 1
+        finally:
+            holder.kill()
+            holder.wait()
+            holder.stdout.close()
+
+
+def _hold_lock(path):
+    return subprocess.Popen(  # noqa: S603
+        [
+            sys.executable,
+            "-c",
+            "import fcntl,sys,time;f=open(sys.argv[1],'rb');"
+            "fcntl.flock(f,fcntl.LOCK_EX);print('held',flush=True);time.sleep(60)",
+            str(path),
+        ],
+        stdout=subprocess.PIPE,
+    )

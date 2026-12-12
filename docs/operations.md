@@ -166,11 +166,14 @@ from changing a container while a CLI mutation is recreating the stack. The dash
 read-only bind mount of the same inode: it can hold the advisory lock, but it cannot alter the
 holder record. Each start or stop waits at most 30 seconds for the lock. If a CLI command still
 holds it then, the dashboard sends nothing for that request and logs `pithead lock still held after
-30s`. The sync gate and the clearnet-to-Tor transition try again on their next cycle. The Tor,
-P2Pool and monerod self-heals count a restart whose stop was never sent as not attempted: it uses
-no attempt, daily restart or cooldown, and they try again on a later cycle. While the CLI holds the
-lock, a dashboard cycle can still pause for 30 seconds per pending request, but it no longer stalls
-for the whole `apply`, upgrade or backup.
+30s`. The sync gate, node-down failover and the clearnet-to-Tor transition try again on their next
+cycle. The Tor, P2Pool and monerod self-heals count a restart whose stop was never sent as not
+attempted: it uses no attempt, daily restart or cooldown, and they try again on a later cycle. When
+the monerod restart that follows a Tor restart is not sent, the monerod watchdog restarts monerod
+instead if it stays peerless after the Tor start. Once a self-heal has stopped Tor or monerod, its
+start waits for the lock without a deadline, so a CLI command that takes the lock in between cannot
+leave the node stopped. While the CLI holds the lock, a dashboard cycle can still pause for 30
+seconds per pending request, but it no longer stalls for the whole `apply`, upgrade or backup.
 
 The control proxy is a separate `docker-control` socket proxy. Its only write calls are
 `POST /containers/<id>/start` and `POST /containers/<id>/stop`; it also answers the proxy's
@@ -994,7 +997,8 @@ per rolling 24 hours. After a guard rotation the heal never requests `tor-recove
 because both keep or re-pick the same refusing state at the cost of a new circuit burst: it logs a
 warning and waits for egress. A failed or timed-out stop/start response
 is an uncertain mutation: the restart attempt and cooldown remain spent, including when both
-responses are unconfirmed. The stop request waits up to two minutes (15 seconds of grace, then the
+responses are unconfirmed. A stop that was never sent because a CLI command held the lock spends
+nothing (see [Two commands at once](#two-commands-at-once)). The stop request waits up to two minutes (15 seconds of grace, then the
 kill), and the dashboard issues the start even when the stop times out, because an API stop is not
 undone by the restart policy. An unconfirmed stop is given up to 30 seconds to settle before the
 start, so a start cannot be answered "already running" by a Tor that is still going down, and an

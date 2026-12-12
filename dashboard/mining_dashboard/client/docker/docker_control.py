@@ -58,8 +58,7 @@ class DockerControl:
             defer_if_busy=defer_if_busy,
         )
 
-    async def start(self, container, quiet=False, request_timeout=None):
-        """Start a container. Returns True on success (incl. already-running)."""
+    async def start(self, container, quiet=False, request_timeout=None, wait_for_lock=False):
         return await self._post(
             f"/containers/{container}/start",
             params=None,
@@ -67,6 +66,7 @@ class DockerControl:
             container=container,
             quiet=quiet,
             request_timeout=request_timeout,
+            wait_for_lock=wait_for_lock,
         )
 
     async def _post(
@@ -78,14 +78,17 @@ class DockerControl:
         quiet=False,
         request_timeout=None,
         defer_if_busy=False,
+        wait_for_lock=False,
     ) -> bool:
         url = f"{self.base_url}{path}"
         try:
-            lock = await asyncio.wait_for(self._acquire_lock(), LOCK_WAIT_SECONDS)
+            lock = await asyncio.wait_for(
+                self._acquire_lock(), None if wait_for_lock else LOCK_WAIT_SECONDS
+            )
         except TimeoutError:
             logger.warning(
-                f"Container {container} {action} skipped: pithead lock still held after "
-                f"{LOCK_WAIT_SECONDS}s; retrying next cycle."
+                f"Container {container} {action} not sent: pithead lock still held after "
+                f"{LOCK_WAIT_SECONDS}s."
             )
             if defer_if_busy:
                 raise LockBusy(container, action) from None

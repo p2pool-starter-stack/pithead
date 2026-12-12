@@ -21,6 +21,7 @@ class _BusyDocker(_FakeDocker):
         super().__init__()
         self.busy = busy
         self.only = only
+        self.start_waits = []
 
     async def stop(self, container, **kwargs):
         if self.busy and (self.only is None or container == self.only):
@@ -31,8 +32,12 @@ class _BusyDocker(_FakeDocker):
             return False
         return await super().stop(container, **kwargs)
 
+    async def start(self, container, **kwargs):
+        self.start_waits.append(kwargs.get("wait_for_lock", False))
+        return await super().start(container, **kwargs)
 
-async def test_tor_restart_deferred_by_the_lock_keeps_its_attempt_and_retries():
+
+async def test_tor_restart_deferred_by_the_lock_keeps_its_attempt_and_retries(caplog):
     docker = _BusyDocker()
     clock = _Clock()
     h = TorEgressHealer(
@@ -49,14 +54,21 @@ async def test_tor_restart_deferred_by_the_lock_keeps_its_attempt_and_retries():
         patch(f"{TOR}.control_service.result", return_value={"status": "applied"}),
     ):
         await h.check()
-        for _ in range(MAX_ATTEMPTS + 1):
+        for _ in range(MAX_ATTEMPTS):
             clock.t += COOLDOWN_SEC
+            await h.check()
+        anchor, disruptive = h._last_attempt, list(h._disruptive)
+        clock.t += COOLDOWN_SEC
+        with caplog.at_level(logging.WARNING, logger="TorHeal"):
             await h.check()
         assert docker.calls == [("busy", "tor")]
         assert h._attempts == MAX_ATTEMPTS - 1
+        assert (h._last_attempt, h._disruptive, h._own_restart) == (anchor, disruptive, False)
+        assert "Restarting Tor" not in caplog.text
         clock.t += COOLDOWN_SEC
         await h.check()
     assert docker.calls == [("busy", "tor"), ("stop", "tor"), ("start", "tor")]
+    assert docker.start_waits == [True]
     assert h._attempts == MAX_ATTEMPTS
     assert h._recovery_step == "Tor restart"
 
@@ -71,13 +83,15 @@ async def test_p2pool_restart_deferred_by_the_lock_spends_nothing_and_retries(ca
         ),
         patch(f"{P2POOL}.asyncio.sleep", AsyncMock()),
     ):
-        await _peerless_for(healer, clock, ZERO_PEERS_AFTER_SEC)
-        assert docker.calls == [("busy", "p2pool")]
-        assert len(healer._restarts) == 0
-        audit.assert_not_awaited()
-        clock.t += 60
         with caplog.at_level(logging.WARNING, logger="P2PoolHeal"):
+            await _peerless_for(healer, clock, ZERO_PEERS_AFTER_SEC)
+            assert docker.calls == [("busy", "p2pool")]
+            assert len(healer._restarts) == 0
+            audit.assert_not_awaited()
+            assert "has had no peers" not in caplog.text
+            clock.t += 60
             await _peerless_for(healer, clock, 0)
+            assert "has had no peers" in caplog.text
     assert docker.calls == [("busy", "p2pool"), ("stop", "p2pool"), ("start", "p2pool")]
     assert len(healer._restarts) == 1
     audit.assert_awaited_once_with("restart", "applied", "p2pool")
@@ -98,12 +112,24 @@ async def test_monerod_redial_deferred_by_the_lock_spends_no_budget(monkeypatch)
     assert rig.docker.calls == [("busy", "monerod"), ("stop", "monerod"), ("start", "monerod")]
     assert budget.count() == 1
     assert rig.audits == [("tor-start", "applied")]
+    assert rig.docker.start_waits == [True]
 
 
-async def test_monerod_cycle_after_tor_restart_deferred_by_the_lock_spends_no_budget():
+async def test_monerod_cycle_after_tor_restart_deferred_by_the_lock_spends_no_budget(caplog):
     clock = _Clock()
     docker = _BusyDocker(only="monerod")
     budget = MonerodRestartBudget()
-    await _heal_to_the_restart(budget, docker, clock)
+    with caplog.at_level(logging.WARNING, logger="MonerodRedial"):
+        await _heal_to_the_restart(budget, docker, clock)
     assert docker.calls[-3:] == [("stop", "tor"), ("start", "tor"), ("busy", "monerod")]
     assert budget.count() == 0
+    assert "re-dial alongside tor is deferred" in caplog.text
+
+
+async def test_monerod_cycle_after_tor_restart_waits_for_the_lock_to_start():
+    clock = _Clock()
+    docker = _BusyDocker(busy=0)
+    budget = MonerodRestartBudget()
+    await _heal_to_the_restart(budget, docker, clock)
+    assert docker.calls[-2:] == [("stop", "monerod"), ("start", "monerod")]
+    assert docker.start_waits == [True, True]

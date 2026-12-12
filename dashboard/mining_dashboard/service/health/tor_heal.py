@@ -41,8 +41,6 @@ DISRUPTIVE_WINDOW_SEC = 24 * 3600
 RECOVERY_CONFIRM_PROBES = 2
 TOR_START_ATTEMPTS = 3
 TOR_START_RETRY_DELAY_SEC = 5
-# After an unconfirmed stop Docker may still be stopping Tor, and a start then answers 304 "already
-# running" while Tor goes down behind it. Wait (bounded: grace + kill + slack) for it to read down.
 TOR_SETTLE_SEC = 30
 TOR_SETTLE_POLL_SEC = 5
 
@@ -170,7 +168,7 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin, TorRestartMixin):
                 return None
             self._disruptive.append(now)
         self._attempts += 1
-        self._last_attempt = now
+        self._prev_attempt, self._last_attempt = self._last_attempt, now
         self._warned_exhausted = False
         self._exhausted_alerted_at = None
         self._past_cap = False
@@ -230,7 +228,7 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin, TorRestartMixin):
         for attempt in range(TOR_START_ATTEMPTS):
             if attempt:
                 await asyncio.sleep(TOR_START_RETRY_DELAY_SEC)
-            if await self._docker.start(self.CONTAINER, request_timeout=60):
+            if await self._docker.start(self.CONTAINER, request_timeout=60, wait_for_lock=True):
                 return True
         return False
 

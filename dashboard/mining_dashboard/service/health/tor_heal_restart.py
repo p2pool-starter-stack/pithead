@@ -11,12 +11,6 @@ TOR_STOP_REQUEST_TIMEOUT_SEC = 120
 
 class TorRestartMixin:
     async def _restart_tor(self, now, outage_minutes, evidence) -> None:
-        logger.warning(
-            "Tor clearnet egress failed for %.0f minutes after circuit "
-            "refresh: %s. Restarting Tor; mining connections will drop.",
-            outage_minutes,
-            evidence,
-        )
         self._own_restart = True
         try:
             stopped = await self._docker.stop(
@@ -27,9 +21,16 @@ class TorRestartMixin:
             )
         except LockBusy:
             self._own_restart = False
-            self.refund_attempt()
+            self._attempts -= 1
+            self._last_attempt = self._prev_attempt
             self._disruptive.pop()
             return
+        logger.warning(
+            "Tor clearnet egress failed for %.0f minutes after circuit "
+            "refresh: %s. Restarting Tor; mining connections will drop.",
+            outage_minutes,
+            evidence,
+        )
         started = await self._ensure_tor_running(stopped)
         self._recovery_step = (
             "Tor restart"
