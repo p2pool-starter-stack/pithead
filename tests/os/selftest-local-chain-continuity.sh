@@ -176,7 +176,11 @@ run_leg() {
         _local_chain_stage_guest() { :; }
         _image_upgrade_clear_guest_inputs() { :; }
         os_redact_addr_lines() { cat; }
-        _ssh() { [ "$MUTATE_SOURCE" = 0 ] || printf 'tampered' >>"$td/legroot/chain.img"; }
+        _image_upgrade_read_guest_failure() { printf 'stage=local-chain-after exit=1\n'; }
+        _ssh() {
+            [ "$MUTATE_SOURCE" = 0 ] || printf 'tampered' >>"$td/legroot/chain.img"
+            return "${GUEST_RC:-0}"
+        }
         _local_chain_read_results() { printf '%s\n' "$GUEST_PAYLOAD"; }
         image_upgrade_local_chain_leg
     ) >/dev/null 2>&1 || true
@@ -193,6 +197,10 @@ expect "a clone that cannot be detached is a failed row" "OK:BAD:OK:OK:OK:OK:OK"
 GUEST_PAYLOAD=$'sentinel=pass\nlmdb=pass\nresync=pass\nrollback=fail'
 MUTATE_SOURCE=0 DETACH_RC=0 run_leg
 expect "a failed rollback verdict is a failed row" "OK:OK:OK:OK:OK:BAD" "$(rows_summary)"
+
+GUEST_RC=1 MUTATE_SOURCE=0 DETACH_RC=0 GUEST_PAYLOAD='' run_leg
+expect "a guest failure names its stage in the failed row" "1" "$(grep -c 'stage=local-chain-after exit=1' "$td/rows")"
+unset GUEST_RC
 
 [ "$fails" -eq 0 ] || exit 1
 echo "selftest-local-chain-continuity: PASS"

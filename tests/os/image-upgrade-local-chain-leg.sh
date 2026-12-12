@@ -72,7 +72,7 @@ image_upgrade_local_chain_skip_unset() {
 }
 
 image_upgrade_local_chain_leg() {
-    local copy="" head rc=0 results="" source_before source_after ip=""
+    local copy="" head rc=0 results="" source_before source_after ip="" guest_failure=""
     [ -n "${PITHEAD_OS_LOCAL_CHAIN_ROOT:-}" ] || return 0
     info "image-upgrade local chain continuity (#2225)"
     _local_chain_root_usable || {
@@ -93,6 +93,7 @@ image_upgrade_local_chain_leg() {
         _ssh "bash /run/pithead-image-upgrade/image-upgrade-guest.sh $head" | os_redact_addr_lines
         rc=${PIPESTATUS[0]}
         results="$(_local_chain_read_results || true)"
+        [ "$rc" -eq 0 ] || guest_failure="$(_image_upgrade_read_guest_failure || true)"
     else
         rc=1
     fi
@@ -110,5 +111,5 @@ image_upgrade_local_chain_leg() {
     else
         bad "local chain guest run produced no verified results (exit $rc) (#2225)"
     fi
-    [ "$rc" -eq 0 ] || bad "local chain upgrade gate failed in the guest (exit $rc) (#2225)"
+    [ "$rc" -eq 0 ] || bad "local chain upgrade gate failed in the guest (${guest_failure:-stage=unattributed exit=$rc}) (#2225)"
 }

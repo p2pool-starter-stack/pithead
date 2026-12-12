@@ -391,7 +391,7 @@ fails when the image pin drifts from the locked library version.
 
 The image-upgrade phase ends with `tests/os/image-upgrade-local-chain-leg.sh` (#2225), the full local-chain
 gate. `PITHEAD_OS_LOCAL_CHAIN_ROOT` names a bench directory on a reflink filesystem that holds `chain.img`, a raw
-XFS image (reflink enabled) whose top level has a fully synced pruned `monero/` data directory, and an empty
+XFS image (reflink enabled) whose top level has a pruned `monero/` data directory synced to within the miner-share budget of the network tip, and an empty
 writable `copies/` directory. The leg clones `chain.img` with `cp --reflink=always`, attaches the clone to a fresh
 guest as the `pithead-chain` virtio disk, and runs `image-upgrade-guest.sh` in local-Monero mode with the clone as
 the Monero data directory. `local-chain-continuity.sh` plants a sentinel and fingerprints the directory. Before the
