@@ -186,6 +186,8 @@ test-spool-audit.sh|audit_size
 test-spool-audit.sh|entry
 test-suite-blocks.sh|1
 test-suite-blocks.sh|arg
+test-support-bundle-diy.sh|sw_b
+test-support-bundle-diy.sh|sw_c
 test-tor-network.sh|v
 test-tor-port-validation.sh|invalid_port
 test-unit-helpers.sh|t_human

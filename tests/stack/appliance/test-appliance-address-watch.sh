@@ -104,11 +104,11 @@ assert_eq "…the retry lands the moment Caddy can restart" "$(_count restart "$
 assert_eq "…and the pending marker clears with it" "$(cat "$AW/state.pending" 2>/dev/null)" ""
 _render mints
 before=$(_count render "$AW/log")
-out=$(flock -n "$AW/lock" true && (
+out=$(flock -n "$AW/lock" true && {
     exec 8>>"$AW/lock"
     flock 8
     _run "192.168.1.5 fd1c::b"
-) )
+})
 assert_eq "a held mutation lock defers the render" "$(_count render "$AW/log")" "$before"
 assert_contains "…and says it will retry" "$out" "retrying on the next tick"
 before=$(_count render "$AW/log")
