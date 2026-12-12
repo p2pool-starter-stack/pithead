@@ -31,7 +31,7 @@ for name, children in EXPECT.items():
         ["success", "failure", "cancelled", "skipped", ""], repeat=len(env_for)
     ):
         env = dict(zip(env_for, combo, strict=True))
-        rc = subprocess.run(
+        rc = subprocess.run(  # noqa: S603
             [BASH, "-c", step["run"]],
             env=env,
             capture_output=True,
