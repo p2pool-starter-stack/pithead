@@ -96,7 +96,6 @@ def test_price_feed_is_tor_when_enabled_inactive_otherwise(_posture):
 
 
 def test_alert_sinks_tor_when_configured_inactive_otherwise(_posture):
-    # Configuring a webhook/ntfy sink adds a dashboard Tor egress (#380); off → inactive.
     assert _conn(_posture(), "dashboard", "alert sinks")["route"] == INACTIVE
     on = _posture(notify_sinks_enabled=True)
     assert _conn(on, "dashboard", "alert sinks")["route"] == TOR
@@ -104,8 +103,6 @@ def test_alert_sinks_tor_when_configured_inactive_otherwise(_posture):
 
 
 def test_alert_sinks_clearnet_public_endpoint_leaks_despite_firewall(_posture):
-    # notifications.tor=false with a public endpoint: the dashboard is host-networked, so the #270
-    # firewall can't cover it — every alert POST exposes the host IP.
     p = _posture(notify_sinks_enabled=True, notify_tor=False, firewall=True)
     conn = _conn(p, "dashboard", "alert sinks")
     assert conn["route"] == CLEARNET
@@ -115,8 +112,6 @@ def test_alert_sinks_clearnet_public_endpoint_leaks_despite_firewall(_posture):
 
 
 def test_alert_sinks_lan_carveout_is_local_not_a_leak(_posture):
-    # The LAN carve-out: notifications.tor=false with every sink on a private IP. The POST never
-    # leaves your network — route is local, and it must NOT count toward the leak total.
     p = _posture(notify_sinks_enabled=True, notify_tor=False, notify_sinks_private=True)
     assert _conn(p, "dashboard", "alert sinks")["route"] == LOCAL
     assert p["summary"]["leaks"] == 0
