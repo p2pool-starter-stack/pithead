@@ -28,6 +28,8 @@ rm -f "$SERIAL.failed"
 HARNESS_WALLET="${PITHEAD_OS_PAYOUT_MONERO:-486aGn4qhH1MkaASjnEWMDN7stD1SVtPF5fvihmjffeBE5ACL1u1jU95KxiqmoiaPZMexi4R4W11MLXut66XWVVF8wjAE5R}"
 # shellcheck disable=SC2034  # shared through the assembled runner scope
 HARNESS_TARI="${PITHEAD_OS_PAYOUT_TARI:-122UBBqoZF1HPFbd1NMNfvCesDzhso9a8wDxVqQCkdUn9RCN8A1huPbyabT9W4o5bXzkxzYR2AC2kmgoLrbQKxQL4rG}"
+# shellcheck disable=SC2034
+HARNESS_SUBADDRESS=888tNkZrPN6JsEgekjMnABU4TBzc2Dt29EPAvkRxbANsAnjyPbb3iQ1YBRk1UXcdRsiKc9dhwMVgN5S9cQUiyoogDavup3H
 
 # Every remote call is bounded. CORRECTION (this comment used to claim Debian socket-activates sshd —
 # disproven): os/rootfs/Dockerfile only ever `systemctl enable`/`disable`s the plain ssh.service; no

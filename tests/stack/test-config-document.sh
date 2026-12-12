@@ -136,3 +136,36 @@ for sec in '"TRUE"' 1 '"yes"'; do
     (cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
     assert_eq "dashboard.secure $sec renders as true" "$(run_sourced "$V" env_get_file "$V/.env" DASHBOARD_SECURE)" "true"
 done
+
+echo "== pasted payout address: subaddress, trailing space and trailing newline (#4352) =="
+paste_config() {
+    jq -n --arg m "$1" --arg t "$VALID_TARI" \
+        '{monero:{mode:"local",wallet_address:$m,node_username:"u",node_password:"p"},
+          tari:{wallet_address:$t},p2pool:{pool:"main"},dashboard:{secure:true,host:"box.lan"}}' >"$V/config.json"
+}
+paste_apply() { (cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1); }
+
+seed_env
+paste_config "$VALID_SUBADDR"
+out="$(paste_apply)"
+assert_rc "a pasted subaddress is refused" "$?" 1
+assert_contains "the subaddress refusal names the type and the fix" "$out" "SUBADDRESS (starts with 8)"
+assert_contains "the subaddress refusal says to use the primary address" "$out" "PRIMARY/standard Monero address (starts with 4)"
+
+seed_env
+paste_config "$VALID_PRIMARY "
+out="$(paste_apply)"
+assert_rc "a primary address pasted with a trailing space is refused" "$?" 1
+assert_contains "the trailing-space refusal counts the extra character" "$out" "96 chars"
+assert_contains "the trailing-space refusal calls it not a valid primary address" "$out" "is not a valid Monero primary address"
+
+seed_env
+paste_config "$VALID_PRIMARY"$'\n'
+out="$(paste_apply)"
+assert_rc "a primary address pasted with a trailing newline is refused" "$?" 1
+assert_contains "the trailing-newline refusal names the control character" "$out" "control character or newline"
+
+seed_env
+paste_config "$VALID_PRIMARY"
+out="$(paste_apply)"
+assert_not_contains "a clean primary address raises no wallet complaint" "$out" "monero.wallet_address"

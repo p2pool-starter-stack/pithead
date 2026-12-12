@@ -274,7 +274,11 @@ the host's `/etc`.
   unreachable remote node must be refused by preflight with its safe form values retained, and
   a name resolving only to the bench's reserved node's private address must be accepted and
   pinned to that resolved address, not the name (#2351; skipped, missing, without a reserved
-  node configured). Because a configuration preview lists only changed values, the later
+  node configured). A pasted subaddress, a primary address with a trailing space and one
+  with a trailing newline are each accepted by the wizard's `/submit` and refused by the host with its
+  explanation, the pasted answer kept on the form, no `config.json` installed and no credentials
+  handoff (`tests/os/paste-address-refusal-leg.sh`, #4352; the page itself does not block the
+  submit, #4735; `selftest-paste-address-refusal.sh`). Because a configuration preview lists only changed values, the later
   reserved-node preview checks (`endpoint_shown` in `tests/os/preview-endpoint.sh`) count an
   endpoint as shown when the preview lists it, or when the live config already uses that host and
   the chain is or becomes remote; this covers the host the by-name leg leaves in place. A separate injected post-validation setup fault must open a recoverable
@@ -387,7 +391,8 @@ the host's `/etc`.
   until the worker reads adopted with a reachable API, pushes one reversible `watchdog_interval_min`
   change to `applied` by its exact `change_id` — never `DONATION`: the rig mines to the
   coordinator's stratum during this leg, and the only probe from a fleet-standard `DONATION` 0 is
-  upward, which donates the dev fee to XMRig (#4184) —, checks the pools sha256 unchanged, restores the
+  upward, which donates the dev fee to XMRig (#4184) —, checks the rig's pools, pool address, user and
+  password fingerprints unchanged (a mismatch names the field that moved, #4352), restores the
   original value, and proves the unpinned bench host still cannot reach the control port;
   `selftest-rig-adopt.sh` covers those paths without a guest.
 - **rigmedia** — M14, #1829/#2069: the other rig a user can have. Boots the image as removable
@@ -414,7 +419,12 @@ the host's `/etc`.
   `selftest-media-fixture.sh` exercises delayed and missing partitions, construction failures,
   cleanup refusal and both callers without a guest or root privileges.
 - **fault** — power cuts mid-write and mid-commit, plus a corrupt bundle. A brick is
-  disqualifying. A closing leg (the #1029 class, #2067) boots a FRESH guest and destroys it while
+  disqualifying. Fault F (#4352, `tests/os/fault-fresh-slot-reset-leg.sh`) boots the spare slot a
+  bundle was just installed into and `virsh reset`s the guest before anything commits, the window
+  where the hardware run read the fresh slot as bad (#2352). The guest must return on a bootable
+  slot (`v1` or `v2`), the booted slot must read committed in `rauc status` after a commit when it
+  stayed on the new slot or with none when it fell back, and the wizard must serve; the waits are
+  bounded polls. `selftest-fresh-slot-reset.sh` covers the verdict. A closing leg (the #1029 class, #2067) boots a FRESH guest and destroys it while
   its very first boot is loading the baked container images from the archive — the interrupted
   write a real USB stick produces, on a disk this harness can actually destroy mid-write. The bar
   is the same as #1029 itself: the next boot either repairs the image store or refuses with a

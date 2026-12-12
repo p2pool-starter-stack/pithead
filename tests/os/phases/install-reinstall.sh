@@ -271,21 +271,17 @@ _phase_install_reinstall() {
     else
         bad "no wizard on :80 after the reinstall"
     fi
-    # The keep-leg staleness assertions (#798): the dashboard image ID must have CHANGED — the
-    # boot-path loader keyed on the newer stick's archive digest, over a /data that already
-    # held the old image under the same tag — and the page actually served must come from the
-    # new image, not merely "some wizard answers".
     local new_dash_id dm
     new_dash_id=$(_ssh "podman images --format '{{.Repository}} {{.ID}}'" | awk '/pithead-dashboard/{print $2; exit}')
     if [ -n "$new_dash_id" ] && [ "$new_dash_id" != "$old_dash_id" ]; then
-        ok "KEEP-REINSTALL REFRESHED THE DASHBOARD IMAGE ($old_dash_id -> $new_dash_id)"
+        ok "KEEP-REINSTALL REFRESHED THE DASHBOARD IMAGE ($old_dash_id -> $new_dash_id) (#798)"
     else
-        bad "keep-reinstall left the old dashboard image in place (id: ${new_dash_id:-none}, was $old_dash_id)"
+        bad "keep-reinstall left the old dashboard image in place (id: ${new_dash_id:-none}, was $old_dash_id) (#798)"
     fi
     if dm=$(_dash_marker_served v2 300); then
-        ok "the served page comes from the NEWER stick's dashboard image"
+        ok "the served page comes from the NEWER stick's dashboard image (#798)"
     else
-        bad "the reinstalled machine still serves the old dashboard image (got: $dm)"
+        bad "the reinstalled machine still serves the old dashboard image (got: $dm) (#798)"
     fi
 
 }

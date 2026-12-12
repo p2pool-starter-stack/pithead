@@ -10,9 +10,9 @@ _phase_install_fresh_start() {
     # shellcheck disable=SC2016  # expanded by the guest shell
     seed=$(_ssh 'T=$(mktemp -d) && mount -o ro /dev/vda1 "$T" && grub-editenv "$T/grub/grubenv" list; rc=$?; umount "$T" 2>/dev/null; rmdir "$T"; exit $rc' 2>/dev/null | tr '\n' ' ')
     if [ "$(_genv_field "$seed" A_OK)" = 1 ] && [ "$(_genv_field "$seed" B_OK)" = 0 ]; then
-        ok "Fresh Start seeded the target grubenv before its first boot: $seed"
+        ok "Fresh Start seeded the target grubenv before its first boot (#2352, #2447): $seed"
     else
-        bad "Fresh Start target grubenv was not seeded: ${seed:-unreadable}"
+        bad "Fresh Start target grubenv was not seeded (#2352, #2447): ${seed:-unreadable}"
         return 1
     fi
 
@@ -88,10 +88,10 @@ _phase_install_fresh_start() {
     fi
     seed=$(_read_genv)
     [ "$(_genv_field "$seed" A_OK)" = 1 ] && [ "$(_genv_field "$seed" B_OK)" = 0 ] || {
-        bad "Fresh Start first boot lost the target's seeded slot: ${seed:-unreadable}"
+        bad "Fresh Start first boot lost the target's seeded slot (#2352, #2447): ${seed:-unreadable}"
         return 1
     }
-    ok "Fresh Start first boot retained the seeded slot"
+    ok "Fresh Start first boot retained the seeded slot (#2352, #2447)"
     _reboot_wait reboot 300 || {
         bad "Fresh Start second boot never returned"
         return 1
