@@ -92,6 +92,36 @@ Caddy stability and the dashboard response after the real CLI restore and `up`.
 `tests/os/selftest-wizard-startup.sh` drives the generated wizard through that window and
 round preparation, with retained-config retry and installer controls.
 
+## Proof manifest
+
+`tests/proof-manifest.json` is the versioned contract of what each required gate runs
+today. `scripts/lint/proof-manifest.py` generates it from the workflows, the `Makefile`
+and the bench drivers; nothing in it is written by hand.
+
+- `github_gates` has one entry per job of every workflow that triggers on `pull_request`:
+  the workflow and job, the job's `if:` condition, the pull-request path and branch filters (`"all"` when there is none), the
+  runner platforms, the matrix axes (the five Shell blocks with the suites each sources, the nine prerequisite
+  fragments), the Make targets the job reaches, the test files those commands name or glob,
+  and the coverage thresholds they enforce (80% total, 90% changed-line).
+- `bench_tiers` lists the `tier4-kvm` phases from `tests/os/run.sh` with the phase file that
+  defines each one and every `tests/os` script that file or its helpers name (sourced or called; the closure is by name, so it can list more than one run executes, never less) (`all` names the phases it runs), and the
+  `tier4-e2e` modes with the harness phase flags each one passes, plus the flags a borrowed
+  miner adds. Files come from `git ls-files`, so untracked local files never enter it.
+- `unknown_change_policy` keeps every gate required for a change no entry maps to or that
+  touches shared inputs. The manifest widens the proof a change gets; it never narrows it.
+
+`make test-tools` runs `python3 scripts/lint/proof-manifest.py --check`, so the Shell
+standalone job fails when the committed file differs from a fresh generation. A change that
+drops a test, a matrix leg, a phase or a threshold from a gate therefore shows up as a
+manifest diff in review. After an intended change, run
+`python3 scripts/lint/proof-manifest.py` and commit the result.
+`scripts/lint/test-proof-manifest.py` checks the required entries and that a manifest with a
+dropped test, or none, fails the check.
+
+This is the inventory only. It records files, blocks, phases and flags, not per-assertion
+identities, the release-only e2e modes (xvb, image-upgrade) or timing baselines. No bench-ci or release gate reads the manifest yet; those follow once consumers agree
+the contract (#3891).
+
 ## What a PR must prove
 
 The tier a change needs follows from the paths its diff touches, never from the size of the diff or
