@@ -1,12 +1,4 @@
 # shellcheck shell=bash
-#
-# Distinguishes "the guest never booted" from "the guest booted but the probe could not reach it"
-# in the fault-injection phase's power-cut legs (#2381). A bench run saw phase_fault's A1 leg
-# report BRICKED — the one disqualifying verdict — after a `phases: [all]` run, while the job's own
-# pithead-os-serial.log.failed showed GRUB naming the current slot, the kernel booting, and
-# "pithead login:" ten seconds later: the guest was up, and it was the SSH probe (not the boot)
-# that failed to reach it late in a long run. Only a serial log showing none of GRUB, kernel or
-# login evidence is a real brick; anything else is a probe failure and never disqualifying.
 
 # fault_power_cut <domain> — cut the guest's power and wait until the domain is really off. A
 # guest killed mid-write can outlive one `virsh destroy` (QEMU still flushing, "Device or resource

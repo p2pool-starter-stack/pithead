@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Self-test e2e.sh's --harness-arg (#2179): the bench forwards one hand-picked run.sh phase this
-# way. Standalone, same reasoning as selftest-e2e-phases.sh — kept off selftest-e2e-phases.sh's own
-# file-budget ceiling. Run directly, or via `make test-integration-selftest`. No server, no bench.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

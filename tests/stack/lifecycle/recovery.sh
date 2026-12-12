@@ -266,8 +266,6 @@ assert_contains "re-apply restarts caddy the failed run never restarted" "$(cat 
 assert_eq "markers cleared after a successful retry" "$(find "$A" -maxdepth 1 \( -name .env.apply-incomplete -o -name .env.caddy-restart-pending \) | wc -l)" "0"
 
 echo "== black-box: compose_up_checked retries a transient container-state race once (#2293) =="
-# A docker stub that fails `compose up` with the state-conflict shape seen on a bench run on the
-# FIRST call only, then succeeds — the retry happens inside a single apply, not a second commit.
 R2="$SANDBOX/racecompose"
 mkdir -p "$R2/build/tari" "$R2/dashboard" "$R2/bin" "$R2/data/monero" "$R2/data/tari" "$R2/data/p2pool/stats" "$R2/data/tor" "$R2/data/dashboard"
 : >"$R2/dashboard/Dockerfile"

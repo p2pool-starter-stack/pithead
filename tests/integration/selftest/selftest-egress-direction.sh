@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-#
-# Self-test for bench-verify-egress.sh naming each persistent public socket's DIRECTION (#2549).
-#
-# A bench run FAILed the Tor-down row with "tari: 2 PERSISTENT PUBLIC connection(s) — CLEARNET
-# LEAK" while Tari's own log read OFFLINE (0 peer connections) all phase. The verifier had dropped
-# both ports, so nothing could say whether Tari dialled out or a client reached its published
-# gRPC listener. It now labels each socket; these cases pin that the label never waives the FAIL.
-#
-# A separate file because selftest-live-gates.sh, which holds the verifier's other fixtures, sits
-# ON its lint-file-budget ceiling; the runner globs selftest/*.sh (Makefile:43).
-#
-# Run: tests/integration/selftest/selftest-egress-direction.sh
 set -uo pipefail
 
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

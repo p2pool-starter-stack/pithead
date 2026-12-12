@@ -1,9 +1,4 @@
 # shellcheck shell=bash
-# --harness-arg: the bench forwards a hand-picked run.sh phase selection this way. Allowlisted
-# ONLY — never built into a shell string from the raw value (#2179) — and refused up front, before
-# any bench work, exactly like the --scenario mode restriction next to its call site: --mode check
-# runs nothing but --check, so a destructive addition here would join a run the mode promises never
-# touches anything.
 validate_harness_args() { # reads HARNESS_ARGS[]; sets HARNESS_PHASE_ARGS, HARNESS_SCENARIO_ARGS, TARGETED_SCENARIO_ARGS
     HARNESS_PHASE_ARGS=""
     unset TARGETED_SCENARIO_ARGS
