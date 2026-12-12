@@ -27,6 +27,7 @@
 #   --skip-integration   Skip the #54 live integration matrix (still runs `make test`).
 #   --skip-smoke         Skip the staged-image smoke verification.
 #   --draft              Create the GitHub Release as a DRAFT (held for review; publish it by hand).
+#   --publish            Create the GitHub Release already published. A real cut refuses unless this or --draft is given.
 #   --allow-dirty        Permit a dirty tree for --dry-run only.
 #   --unsigned           Publish WITHOUT cosign signatures. One-click upgrades refuse an unsigned
 #                        release once cosign.pub is committed — deliberate, loud, and rarely right.
@@ -127,6 +128,7 @@ SKIP_SMOKE=0
 ALLOW_DIRTY=0
 ASSUME_YES=0
 DRAFT=0
+PUBLISH=0
 UNSIGNED=0
 
 while [ $# -gt 0 ]; do
@@ -141,6 +143,7 @@ while [ $# -gt 0 ]; do
     --skip-integration) SKIP_INTEGRATION=1 ;;
     --skip-smoke) SKIP_SMOKE=1 ;;
     --draft) DRAFT=1 ;;
+    --publish) PUBLISH=1 ;;
     --allow-dirty) ALLOW_DIRTY=1 ;;
     --unsigned) UNSIGNED=1 ;;
     -y | --yes) ASSUME_YES=1 ;;
@@ -154,6 +157,7 @@ while [ $# -gt 0 ]; do
 done
 
 [[ "$RC" =~ ^[0-9]+$ ]] || die "--rc must be a number (got '$RC')."
+[ "$DRAFT" -eq 0 ] || [ "$PUBLISH" -eq 0 ] || die "--draft and --publish are mutually exclusive."
 
 # --- State (filled by the stages) ----------------------------------------------------------------
 

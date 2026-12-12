@@ -138,9 +138,10 @@ assert_rc "debug box + release bundle, no --yes -> refused" "$rc" "1"
 assert_contains "the refusal names the SSH loss" "$out" "removes SSH"
 assert_not_contains "rauc install was NOT reached" "$(cat "$RAUC_LOG")" "install"
 : >"$RAUC_LOG"
-ourun "$OUSB/variant-debug" "$OUSB/info-release.txt" bundle.raucb --yes >/dev/null 2>&1
-assert_rc "--yes acknowledges the warning and proceeds" "$?" "0"
-assert_contains "rauc install ran with the bundle" "$(cat "$RAUC_LOG")" "install bundle.raucb"
+out=$(ourun "$OUSB/variant-debug" "$OUSB/info-release.txt" bundle.raucb --yes 2>&1)
+assert_rc "--yes across a debug -> release flip is refused" "$?" "1"
+assert_contains "the --yes refusal names the variant change" "$out" "Refusing --yes across a debug -> release variant change"
+assert_not_contains "rauc install was NOT reached under --yes across the flip" "$(cat "$RAUC_LOG")" "install"
 # The #854 direction: a hardened release box taking a debug bundle GAINS a root SSH backdoor. Non-
 # interactive stdin reads EOF -> refused, and rauc install must never be reached — the silent
 # install is exactly the backdoor this guards.
@@ -151,9 +152,10 @@ assert_rc "release box + debug bundle, no --yes -> refused" "$rc" "1"
 assert_contains "the refusal names the root SSH it would gain" "$out" "root SSH"
 assert_not_contains "rauc install was NOT reached on the gain-a-shell refusal" "$(cat "$RAUC_LOG")" "install"
 : >"$RAUC_LOG"
-ourun "$OUSB/variant-release" "$OUSB/info-debug.txt" bundle.raucb --yes >/dev/null 2>&1
-assert_rc "--yes acknowledges the backdoor warning and proceeds" "$?" "0"
-assert_contains "rauc install ran with the debug bundle after --yes" "$(cat "$RAUC_LOG")" "install bundle.raucb"
+out=$(ourun "$OUSB/variant-release" "$OUSB/info-debug.txt" bundle.raucb --yes 2>&1)
+assert_rc "--yes across a release -> debug flip is refused" "$?" "1"
+assert_contains "the --yes refusal names the reverse variant change" "$out" "Refusing --yes across a release -> debug variant change"
+assert_not_contains "rauc install was NOT reached under --yes on the gain-a-shell flip" "$(cat "$RAUC_LOG")" "install"
 : >"$RAUC_LOG"
 ourun "$OUSB/variant-release" "$OUSB/info-release.txt" bundle.raucb >/dev/null 2>&1
 assert_rc "release -> release installs with no prompt" "$?" "0"

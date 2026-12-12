@@ -363,7 +363,8 @@ verdict is printed as a warning and the rehearsal continues, so a preview still 
    generated CLI and top-level operator guides, but no source slices, appliance code, tests,
    developer docs, research, or image assets.
 
-   **When the version ships the appliance channel too, pass `--draft`.** Published release
+   **Pass `--draft`, or `--publish` to publish deliberately.** A real cut with neither is refused in
+   preflight (a `--dry-run` only warns), and the two flags are mutually exclusive. Published release
    assets are immutable — v1.18.0 shipped an asset that could not be amended and the whole
    version had to be withdrawn — and the appliance's `.img.xz`, `.raucb`, and checksum files are built,
    battery-tested and attached by hand *after* this stage (see
@@ -705,7 +706,8 @@ committed it ships in every bundle, so every install from that release on refuse
 — it produces one every one-click upgrade in the field rejects, and GitHub release assets are
 immutable, so the signature can never be attached afterwards. That is how v1.18.0 shipped unsigned
 and had to be withdrawn and re-cut. Preflight now aborts the cut instead, naming what is missing;
-`--unsigned` is the explicit, loud way to publish one anyway. The check runs on `--dry-run` too and
+`--unsigned` is the explicit, loud way to publish one anyway, with or without a committed
+`cosign.pub`. The check runs on `--dry-run` too and
 only the signing itself is skipped, so a rehearsal reports the decision the real cut will make —
 it used to sit inside the dry-run guard and could only ever print "signing OFF".
 

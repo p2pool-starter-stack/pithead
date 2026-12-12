@@ -214,17 +214,11 @@ resolve_signing() {
         return 0
     fi
     COSIGN_ENABLED=0
-    # No committed public key means no install has a verifier, so nothing in the field fails closed
-    # on a missing signature. Honest, and the state every release before v1.18.1 shipped in.
-    if [ ! -f cosign.pub ]; then
-        warn "Release signing OFF — no cosign.pub is committed, so installs have no key to verify against and will proceed unverified (${gaps//$'\n'/; })."
-        return 0
-    fi
     if [ "$UNSIGNED" -eq 1 ]; then
-        warn "Release signing OFF by --unsigned, with cosign.pub committed: this release will carry no pithead.tar.gz.sig, and every one-click upgrade in the field REFUSES a release that has none. Release assets are immutable — the signature cannot be added later."
+        warn "Release signing OFF by --unsigned: this release will carry no pithead.tar.gz.sig, and every one-click upgrade in the field REFUSES a release that has none. Release assets are immutable — the signature cannot be added later."
         return 0
     fi
-    die "Release signing is not configured on this box: ${gaps//$'\n'/; }. cosign.pub is committed, so the bundle this cut would publish is one every one-click upgrade refuses, and release assets are immutable — it could not be signed afterwards (#960). Configure the key (docs/dev/release-server.md § The release signing key), or pass --unsigned to publish an unsigned release deliberately."
+    die "Release signing is not configured on this box: ${gaps//$'\n'/; }. the bundle this cut would publish carries no signature, once cosign.pub is committed every one-click upgrade refuses such a release, and release assets are immutable — it could not be signed afterwards (#960). Configure the key (docs/dev/release-server.md § The release signing key), or pass --unsigned to publish an unsigned release deliberately."
 }
 
 # --- The release verifier image (#1084) -----------------------------------------------------------
@@ -323,6 +317,14 @@ check_release_tag_free() {
     fi
 }
 
+require_release_visibility() {
+    if [ "$DRAFT" -eq 1 ] || [ "$PUBLISH" -eq 1 ] || [ "${PITHEAD_REHEARSAL:-0}" = 1 ]; then
+        return 0
+    fi
+    [ "$DRY_RUN" -eq 1 ] || die "Refusing to cut without a stated release visibility: a published release burns its tag and its assets are immutable. Pass --draft to hold it for review, or --publish to publish it deliberately."
+    warn "No --draft or --publish given. [--dry-run: continuing]"
+}
+
 require_gated_commit() {
     [ "$(git rev-parse HEAD)" = "$GIT_COMMIT" ] ||
         die "HEAD moved since preflight: the gated commit is $GIT_COMMIT. Check it out again and rerun; nothing was tagged."
@@ -350,6 +352,7 @@ preflight() {
     require_release_toolchain
     apply_signing_defaults
     resolve_signing
+    require_release_visibility
     check_verifier_image
 
     bash "$REPO_ROOT/scripts/release/resolve-pins.sh" ||

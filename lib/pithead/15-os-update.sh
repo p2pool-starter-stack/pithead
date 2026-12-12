@@ -309,6 +309,9 @@ os_update() {
             # Unverified bundle onto a non-debug box: an unparseable stamp could hide a debug build.
             warn "The bundle carries no variant stamp — its shell/SSH posture can't be verified, and it may enable root SSH. Recovery may need a console on the box."
         fi
+        if [ "$assume_yes" -eq 1 ] && [ "$running" != unknown ] && [ "$target" != unknown ] && [ "$running" != "$target" ]; then
+            error "Refusing --yes across a $running -> $target variant change; run os-update without --yes and answer the prompt at the machine."
+        fi
         if [ "$assume_yes" -eq 0 ]; then
             read -r -p "Install it anyway? (y/N): " CONFIRM || true
             if [[ ! "$CONFIRM" =~ ^[Yy] ]]; then
