@@ -12,6 +12,10 @@ logger = logging.getLogger("DockerControl")
 LOCK_WAIT_SECONDS = 30
 
 
+class LockBusy(Exception):
+    pass
+
+
 class DockerControl:
     def __init__(
         self, proxy_url=DOCKER_CONTROL_URL, timeout=DOCKER_TIMEOUT, lock_file="/pithead-lock"
@@ -41,16 +45,9 @@ class DockerControl:
             lock.close()
             raise
 
-    async def stop(self, container, stop_timeout=10, quiet=False, request_timeout=None):
-        """Stop a container. Returns True on success (incl. already-stopped).
-
-        `quiet` logs success at debug instead of info — used by the sync-gate hold (#35),
-        which re-asserts the stop every cycle and would otherwise flood the log for hours.
-        `request_timeout` overrides the HTTP timeout: Docker holds the stop request open until
-        the container is down (up to `stop_timeout` seconds before SIGKILL), so a slow-stopping
-        daemon needs an HTTP timeout that OUTLASTS `stop_timeout` or the call gives up early and
-        wrongly reports failure (#234: Tari took >5s to stop, so the default timeout aborted it).
-        """
+    async def stop(
+        self, container, stop_timeout=10, quiet=False, request_timeout=None, defer_if_busy=False
+    ):
         return await self._post(
             f"/containers/{container}/stop",
             params={"t": stop_timeout},
@@ -58,6 +55,7 @@ class DockerControl:
             container=container,
             quiet=quiet,
             request_timeout=request_timeout,
+            defer_if_busy=defer_if_busy,
         )
 
     async def start(self, container, quiet=False, request_timeout=None):
@@ -72,7 +70,14 @@ class DockerControl:
         )
 
     async def _post(
-        self, path, params, action, container, quiet=False, request_timeout=None
+        self,
+        path,
+        params,
+        action,
+        container,
+        quiet=False,
+        request_timeout=None,
+        defer_if_busy=False,
     ) -> bool:
         url = f"{self.base_url}{path}"
         try:
@@ -82,6 +87,8 @@ class DockerControl:
                 f"Container {container} {action} skipped: pithead lock still held after "
                 f"{LOCK_WAIT_SECONDS}s; retrying next cycle."
             )
+            if defer_if_busy:
+                raise LockBusy(container, action) from None
             return False
         except OSError as e:
             logger.error(f"Container {container} {action} refused: pithead lock unavailable: {e}")

@@ -5,6 +5,8 @@ import sys
 import threading
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 import mining_dashboard.client.docker.docker_control as dc_mod
 from mining_dashboard.client.docker.docker_control import DockerControl
 from mining_dashboard.helper.http import MAX_RESPONSE_BYTES
@@ -256,6 +258,8 @@ class TestStopStart:
                 caplog.at_level(logging.WARNING, logger="DockerControl"),
             ):
                 assert await asyncio.wait_for(c.stop("p2pool"), 5) is False
+                with pytest.raises(dc_mod.LockBusy):
+                    await asyncio.wait_for(c.stop("p2pool", defer_if_busy=True), 5)
             assert session.post.call_count == 0
             assert "pithead lock still held" in caplog.text
         finally:

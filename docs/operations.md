@@ -164,16 +164,20 @@ The dashboard takes the same lock for each container start or stop it sends thro
 proxy. This keeps the sync gate, node-down failover, clearnet-to-Tor transition and Tor self-heal
 from changing a container while a CLI mutation is recreating the stack. The dashboard receives a
 read-only bind mount of the same inode: it can hold the advisory lock, but it cannot alter the
-holder record. The dashboard waits at most 30 seconds for the lock. If a CLI command still
-holds it then, the dashboard sends nothing, logs `pithead lock still held after 30s` and tries the
-start or stop again on its next cycle, so its state updates, alerts and mining guard keep running
-while a long `apply`, upgrade or backup runs.
+holder record. Each start or stop waits at most 30 seconds for the lock. If a CLI command still
+holds it then, the dashboard sends nothing for that request and logs `pithead lock still held after
+30s`. The sync gate and the clearnet-to-Tor transition try again on their next cycle. The Tor,
+P2Pool and monerod self-heals count a restart whose stop was never sent as not attempted: it uses
+no attempt, daily restart or cooldown, and they try again on a later cycle. While the CLI holds the
+lock, a dashboard cycle can still pause for 30 seconds per pending request, but it no longer stalls
+for the whole `apply`, upgrade or backup.
 
-The control proxy is a separate `docker-control` socket proxy that allows only
-`POST /containers/<id>/start` and `POST /containers/<id>/stop`; the read-only `docker-proxy` the
+The control proxy is a separate `docker-control` socket proxy. Its only write calls are
+`POST /containers/<id>/start` and `POST /containers/<id>/stop`; it also answers the proxy's
+read-only defaults such as `/_ping`, which its healthcheck uses. The read-only `docker-proxy` the
 dashboard uses for stats and logs accepts no POST at all. The dashboard stops containers rather
-than pausing them: a stopped container closes its published port, so miners disconnect cleanly
-and fail over to their backup pools, while a paused one leaves the port open and they stall.
+than pausing them: a stopped container closes its published port, so miners disconnect cleanly and
+fail over to their backup pools, while a paused one leaves the port open and they stall.
 
 The lock covers one stack, not one directory. A bundle install keeps each release in its own
 `pithead-vX.Y.Z` directory beside the one before it (see [The deploy-box

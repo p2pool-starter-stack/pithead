@@ -2,6 +2,7 @@ import asyncio
 import logging
 import time
 
+from mining_dashboard.client.docker.docker_control import LockBusy
 from mining_dashboard.collector.containers import get_container_health
 
 logger = logging.getLogger("MonerodRedial")
@@ -58,7 +59,7 @@ class MonerodRestartBudget:
                 DAILY_CAP,
             )
 
-    async def cycle_after_tor_restart(self, docker, now):
+    async def cycle_after_tor_restart(self, docker, now) -> None:
         if not self.allow(now):
             self.warn_cap()
             logger.info(
@@ -66,14 +67,18 @@ class MonerodRestartBudget:
                 "budget (#4076)."
             )
             return
+        try:
+            m_stopped = await docker.stop(
+                "monerod",
+                stop_timeout=MONEROD_STOP_GRACE_SEC,
+                request_timeout=MONEROD_STOP_REQUEST_TIMEOUT_SEC,
+                defer_if_busy=True,
+            )
+        except LockBusy:
+            return
         self.spend(now)
         logger.warning(
             "Restarting monerod alongside tor so it re-dials its peers through the fresh Tor (#972)."
-        )
-        m_stopped = await docker.stop(
-            "monerod",
-            stop_timeout=MONEROD_STOP_GRACE_SEC,
-            request_timeout=MONEROD_STOP_REQUEST_TIMEOUT_SEC,
         )
         m_started = await docker.start("monerod", request_timeout=MONEROD_START_REQUEST_TIMEOUT_SEC)
         if not (m_stopped and m_started):
@@ -222,6 +227,15 @@ class MonerodRedial:
         if not self._budget.allow(now):
             self._budget.warn_cap()
             return
+        try:
+            stopped = await self._docker.stop(
+                "monerod",
+                stop_timeout=MONEROD_STOP_GRACE_SEC,
+                request_timeout=MONEROD_STOP_REQUEST_TIMEOUT_SEC,
+                defer_if_busy=True,
+            )
+        except LockBusy:
+            return
         self._budget.spend(now)
         self._pending_tor_start = None
         self._reset_clocks()
@@ -230,11 +244,6 @@ class MonerodRedial:
             detail or _REASON_TEXT[reason],
             self._budget.count(),
             DAILY_CAP,
-        )
-        stopped = await self._docker.stop(
-            "monerod",
-            stop_timeout=MONEROD_STOP_GRACE_SEC,
-            request_timeout=MONEROD_STOP_REQUEST_TIMEOUT_SEC,
         )
         started = False
         for attempt in range(MONEROD_START_ATTEMPTS):

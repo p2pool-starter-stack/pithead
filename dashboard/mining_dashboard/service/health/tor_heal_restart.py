@@ -1,5 +1,7 @@
 import logging
 
+from mining_dashboard.client.docker.docker_control import LockBusy
+
 logger = logging.getLogger("TorHeal")
 
 MAX_ATTEMPTS = 4
@@ -16,11 +18,18 @@ class TorRestartMixin:
             evidence,
         )
         self._own_restart = True
-        stopped = await self._docker.stop(
-            self.CONTAINER,
-            stop_timeout=TOR_STOP_GRACE_SEC,
-            request_timeout=TOR_STOP_REQUEST_TIMEOUT_SEC,
-        )
+        try:
+            stopped = await self._docker.stop(
+                self.CONTAINER,
+                stop_timeout=TOR_STOP_GRACE_SEC,
+                request_timeout=TOR_STOP_REQUEST_TIMEOUT_SEC,
+                defer_if_busy=True,
+            )
+        except LockBusy:
+            self._own_restart = False
+            self.refund_attempt()
+            self._disruptive.pop()
+            return
         started = await self._ensure_tor_running(stopped)
         self._recovery_step = (
             "Tor restart"
