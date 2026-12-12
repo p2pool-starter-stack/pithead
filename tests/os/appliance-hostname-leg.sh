@@ -188,7 +188,7 @@ assert_appliance_hostname_identity() { # <label> <context> <dashboard-user> <das
     return 1
 }
 
-assert_rig_hostname_identity() { # <worker>
+assert_rig_hostname_identity() {
     local worker="$1" kernel static published
     kernel=$(_ssh 'hostname' 2>/dev/null | tr -d '\r\n')
     static=$(_ssh 'hostnamectl --static' 2>/dev/null | tr -d '\r\n')
