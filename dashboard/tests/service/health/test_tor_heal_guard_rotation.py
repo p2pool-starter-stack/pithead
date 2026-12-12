@@ -2,11 +2,13 @@ from unittest.mock import AsyncMock
 
 from mining_dashboard.service.health.tor_heal import (
     BROKEN_AFTER_SEC,
+    DISRUPTIVE_SPACING_SEC,
     MAX_ATTEMPTS,
     NEWNYM_ATTEMPTS,
     PROBE_INTERVAL_SEC,
     TorEgressHealer,
 )
+from tests.service.health.test_tor_heal_external_restart import _Rig
 from tests.service.health.test_tor_heal_refresh import SATURATED, _heal_patches, _run_rounds
 
 
@@ -90,6 +92,30 @@ async def test_refused_state_recovery_after_rotation_does_not_promise_a_restart(
     assert refused
     assert all("next heal round restarts Tor" not in m for m in refused)
     assert "Tor is not restarted after a guard rotation." in refused[0]
+
+
+async def test_failed_state_recovery_after_rotation_that_restarted_tor_does_not_restart_again():
+    rig = _Rig()
+    rig.saturated = True
+    rig.newnym_result = {"status": "applied", "action": "tor-dropguards"}
+    rig.recover_result = {"status": "failed", "error": "no outgoing peer"}
+    rig.healer._notify = AsyncMock(return_value=True)
+    await rig.spend_newnyms()
+    assert rig.healer._guard_rotated is True
+    await rig.step(False, DISRUPTIVE_SPACING_SEC)
+    assert rig.healer._pending_recovery == "tor-recover"
+    rig.tor_started += 3600
+    await rig.step(False)
+    message = rig.healer._notify.await_args.args[0]
+    assert "failed after the host restarted Tor: no outgoing peer" in message
+    assert "Tor is not restarted again after a guard rotation." in message
+    assert "next heal round restarts Tor" not in message
+    assert rig.healer._guard_rotated is True
+    for _ in range(3):
+        await rig.step(False, DISRUPTIVE_SPACING_SEC)
+    assert rig.docker.calls == []
+    assert rig.healer._guard_rotated is True
+    assert rig.healer._attempts > NEWNYM_ATTEMPTS + 1
 
 
 async def test_recovered_egress_after_rotation_clears_the_restart_ban():

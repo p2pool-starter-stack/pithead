@@ -975,7 +975,10 @@ NEWNYM refreshes, a host-gated `tor-recover` state reset, then one Tor container
 60 minutes after the reset. The
 reset runs the host's gates (a reset reason, onion identity checks, the mutation lock and the
 persistent six-hour cooldown) and backs up state before resetting guards. A refused or failed reset
-is logged and alerted, and the next round performs the restart (after a guard rotation it does not), which also re-dials
+is logged and alerted. When Docker reports Tor's start time, the alert says whether the host restarted Tor before it failed: a refused reset
+leaves Tor untouched, while a reset that fails its final Monero peer check has already restarted Tor
+with the new state. That host restart counts as the heal's own, so it does not open a fresh outage
+window. Unless a guard rotation preceded the reset, the next round performs the restart, which also re-dials
 a running local Monero once Tor's start is confirmed. The reset and the restart share a cap of four
 per rolling 24 hours. After a guard rotation the heal never restarts Tor, because that re-picks the same refusing state at
 the cost of a new circuit burst: it logs a warning and waits for egress. The one exception is the
