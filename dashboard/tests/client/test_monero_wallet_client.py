@@ -77,7 +77,7 @@ class TestGetConfirmedPayouts:
         with patch.object(
             wallet_mod.requests, "post", return_value=_resp(json_data=_transfers(rows))
         ):
-            out = self._client().get_confirmed_payouts(min_height=50)
+            out = self._client().scan(min_height=50)[0]
         assert [p["txid"] for p in out] == ["aa", "bb"]
         assert out[0]["amount_atomic"] == 250_000_000_000
         assert out[0]["amount_xmr"] == 0.25
@@ -89,7 +89,7 @@ class TestGetConfirmedPayouts:
         with patch.object(
             wallet_mod.requests, "post", return_value=_resp(json_data=_transfers([]))
         ) as post:
-            self._client().get_confirmed_payouts(min_height=777)
+            self._client().scan(min_height=777)
         params = post.call_args.kwargs["json"]["params"]
         assert params["in"] is True and params["coinbase"] is True
         assert params["filter_by_height"] is True and params["min_height"] == 777
@@ -101,7 +101,7 @@ class TestGetConfirmedPayouts:
         with patch.object(
             wallet_mod.requests, "post", return_value=_resp(json_data={"result": {}})
         ):
-            assert self._client().get_confirmed_payouts() == []
+            assert self._client().scan() == ([], True)
 
     def test_rows_without_txid_or_amount_are_skipped(self):
         rows = [
@@ -112,7 +112,7 @@ class TestGetConfirmedPayouts:
         with patch.object(
             wallet_mod.requests, "post", return_value=_resp(json_data=_transfers(rows))
         ):
-            out = self._client().get_confirmed_payouts()
+            out = self._client().scan()[0]
         assert [p["txid"] for p in out] == ["dd"]
 
     def test_malformed_numeric_fields_are_skipped(self):
@@ -128,23 +128,23 @@ class TestGetConfirmedPayouts:
         with patch.object(
             wallet_mod.requests, "post", return_value=_resp(json_data=_transfers(rows))
         ):
-            out = self._client().get_confirmed_payouts()
+            out = self._client().scan()[0]
         assert [p["txid"] for p in out] == ["dd"]
 
     def test_network_error_returns_empty(self):
         with patch.object(
             wallet_mod.requests, "post", side_effect=requests.RequestException("refused")
         ):
-            assert self._client().get_confirmed_payouts() == []
+            assert self._client().scan() == ([], False)
 
     def test_non_200_returns_empty(self):
         # A wallet still doing its first-run scan / briefly unreachable must degrade quietly.
         with patch.object(wallet_mod.requests, "post", return_value=_resp(status_code=401)):
-            assert self._client().get_confirmed_payouts() == []
+            assert self._client().scan() == ([], False)
 
     def test_non_json_returns_empty(self):
         with patch.object(wallet_mod.requests, "post", return_value=_resp(raise_json=True)):
-            assert self._client().get_confirmed_payouts() == []
+            assert self._client().scan() == ([], False)
 
     def test_an_oversized_body_is_refused_and_never_parsed(self):
         """``get_transfers`` is the one call here whose size the wallet, not us, decides: a wallet
@@ -153,12 +153,12 @@ class TestGetConfirmedPayouts:
         size and the caller's existing empty-list contract applies."""
         rows = [{"txid": "aa", "amount": 1, "height": 1, "timestamp": 1}]
         with patch.object(wallet_mod.requests, "post", return_value=_oversized(_transfers(rows))):
-            assert self._client().get_confirmed_payouts() == []
+            assert self._client().scan() == ([], False)
 
     def test_rpc_error_object_returns_empty(self):
         err = {"error": {"code": -1, "message": "no wallet file"}}
         with patch.object(wallet_mod.requests, "post", return_value=_resp(json_data=err)):
-            assert self._client().get_confirmed_payouts() == []
+            assert self._client().scan() == ([], False)
 
 
 # The bodies #1592 is about: each is valid JSON that `_rpc` handled past its own contract.
@@ -205,15 +205,15 @@ class TestRpcReturnShape:
         assert self._rpc(b'{"result": null}') == {}
 
 
-class TestGetConfirmedPayoutsNeverRaises:
-    """#1592's blast radius: ``get_confirmed_payouts``' docstring says *never raises*, and a
+class TestScanNeverRaises:
+    """#1592's blast radius: ``scan`` never raises, and a
     truthy non-dict ``result`` reached its ``result.get("in", [])`` and raised there."""
 
     @pytest.mark.parametrize(("label", "body"), _NOT_AN_OBJECT)
     def test_a_non_object_body_degrades_to_an_empty_list(self, label, body):
         client = MoneroWalletClient(username="wallet", password="p")
         with patch.object(wallet_mod.requests, "post", return_value=_resp(body=body)):
-            assert client.get_confirmed_payouts() == [], label
+            assert client.scan() == ([], False), label
 
     def test_a_well_formed_body_still_yields_its_payouts(self):
         """The control for the row above: degrading to ``[]`` must not be how this reads EVERY
@@ -223,7 +223,7 @@ class TestGetConfirmedPayoutsNeverRaises:
         with patch.object(
             wallet_mod.requests, "post", return_value=_resp(json_data=_transfers([row]))
         ):
-            assert [p["txid"] for p in client.get_confirmed_payouts()] == ["aa"]
+            assert [p["txid"] for p in client.scan()[0]] == ["aa"]
 
     @pytest.mark.parametrize(
         ("label", "body"),
@@ -246,7 +246,7 @@ class TestGetConfirmedPayoutsNeverRaises:
         """
         client = MoneroWalletClient(username="wallet", password="p")
         with patch.object(wallet_mod.requests, "post", return_value=_resp(body=body)):
-            assert client.get_confirmed_payouts() == [], label
+            assert client.scan()[0] == [], label
 
     @pytest.mark.parametrize(
         ("label", "body"),
@@ -261,7 +261,7 @@ class TestGetConfirmedPayoutsNeverRaises:
         ``in``: a wallet with nothing to report is an empty answer on the normal path."""
         client = MoneroWalletClient(username="wallet", password="p")
         with patch.object(wallet_mod.requests, "post", return_value=_resp(body=body)):
-            assert client.get_confirmed_payouts() == [], label
+            assert client.scan() == ([], True), label
 
     def test_one_bad_transfer_does_not_discard_its_good_siblings(self):
         """The narrowness control: a non-object transfer must SKIP, exactly as a transfer missing
@@ -272,4 +272,4 @@ class TestGetConfirmedPayoutsNeverRaises:
         with patch.object(
             wallet_mod.requests, "post", return_value=_resp(json_data=_transfers(rows))
         ):
-            assert [p["txid"] for p in client.get_confirmed_payouts()] == ["aa"]
+            assert [p["txid"] for p in client.scan()[0]] == ["aa"]

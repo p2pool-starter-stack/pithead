@@ -184,7 +184,7 @@ async def _tari_confirmed_payouts(transactions, min_height=0):
     server, bound = await start_wallet_server(0, state)
     client = TariWalletClient(grpc_address=f"127.0.0.1:{bound}")
     try:
-        return await client.get_confirmed_payouts(min_height=min_height)
+        return (await client.scan(min_height=min_height))[0]
     finally:
         await client.close()
         await server.stop(None)

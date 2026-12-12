@@ -128,8 +128,8 @@ def _shortfall(structure: Collection[str], floor: int) -> int:
 # it may never fall BELOW and a slice leaves them true. Keeping them tight as the population grows
 # is a convention and not a law — the reporting test prints the slack so it cannot drift unseen.
 _FLOORS: dict[str, tuple[Collection[str], int]] = {
-    "PINNED": (PINNED, 35),
-    "_ANCHORS": (_ANCHORS, 35),
+    "PINNED": (PINNED, 34),
+    "_ANCHORS": (_ANCHORS, 34),
     "_UNJUDGED_AND_READ": (_UNJUDGED_AND_READ, 11),  # 12 -> 11 (#2458), see annotation_readings
 }
 

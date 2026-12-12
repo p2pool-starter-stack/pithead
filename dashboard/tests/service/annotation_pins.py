@@ -262,8 +262,6 @@ moved the data, which is the failure the pin comment below records happening twi
 # here again". It is not. The gate sees exactly two doors — a `return` lexically inside an `except`
 # handler, and a return that is the whole body of a `self._conn` guard — and **14 unannotated
 # functions under `client/` hold collapse-shaped returns outside both of them**, measured.
-# `client/monero/monero_wallet_client.py:get_confirmed_payouts` is a genuine failure path among
-# them: it returns `[]` when `_rpc` returned `None`, which no caller can tell from "no payouts".
 # So the claim is scoped to the instrument that makes it — no unannotated failure return **that
 # this gate can see**. A pin is coverage of a mechanism, never a certificate about a package.
 #
@@ -305,7 +303,6 @@ PINNED = (
     "client/monero/monero_client.py",
     "client/monero/monero_wallet_client.py",
     "client/tari/tari_client.py",
-    "client/tari/tari_wallet_client.py",
     "client/xmrig_client.py",
     "client/xvb_client.py",
     "config/config.py",
@@ -359,9 +356,6 @@ _ANCHORS = {
     "client/monero/monero_client.py": "client/monero/monero_client.py:get_info",
     "client/monero/monero_wallet_client.py": "client/monero/monero_wallet_client.py:_rpc",
     "client/tari/tari_client.py": "client/tari/tari_client.py:_fetch_sync_status",
-    "client/tari/tari_wallet_client.py": (
-        "client/tari/tari_wallet_client.py:get_confirmed_payouts"
-    ),
     "client/xmrig_client.py": "client/xmrig_client.py:_safe_probe_host",
     "client/xvb_client.py": "client/xvb_client.py:get_stats",
     "config/config.py": "config/config.py:local_miner_enabled",
