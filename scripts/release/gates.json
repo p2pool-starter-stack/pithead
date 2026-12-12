@@ -1,0 +1,58 @@
+{
+  "gates": [
+    {
+      "name": "kvm-boot",
+      "suites": ["tier4-kvm"],
+      "phases": ["boot", "update", "install"],
+      "timeout_minutes": 240
+    },
+    {
+      "name": "kvm-rig",
+      "suites": ["tier4-kvm"],
+      "phases": ["rig", "rigmedia", "media"],
+      "timeout_minutes": 240,
+      "require_complete": true
+    },
+    {
+      "name": "kvm-fault",
+      "suites": ["tier4-kvm"],
+      "phases": ["fault", "reset"],
+      "timeout_minutes": 240
+    },
+    {
+      "name": "kvm-image-upgrade",
+      "suites": ["tier4-kvm"],
+      "phases": ["image-upgrade"],
+      "timeout_minutes": 240
+    },
+    {
+      "name": "kvm-stack",
+      "suites": ["tier4-kvm"],
+      "phases": ["stack"],
+      "timeout_minutes": 240
+    },
+    {
+      "name": "kvm-provision",
+      "suites": ["tier4-kvm"],
+      "phases": ["provision", "setup-defaults"],
+      "timeout_minutes": 240
+    },
+    {
+      "name": "kvm-crossupdate",
+      "suites": ["tier4-kvm"],
+      "phases": ["crossupdate"],
+      "timeout_minutes": 240
+    },
+    {
+      "name": "kvm-realupgrade",
+      "suites": ["tier4-kvm"],
+      "phases": ["realupgrade"],
+      "timeout_minutes": 240
+    },
+    {
+      "name": "e2e",
+      "suites": ["tier4-e2e"],
+      "after": ["kvm-boot", "kvm-rig", "kvm-fault", "kvm-image-upgrade", "kvm-stack", "kvm-realupgrade"]
+    }
+  ]
+}

@@ -64,6 +64,7 @@ test-tools: ## Build-tool contracts and CI workflow guards (no live services)
 	bash scripts/lint/test-sanitize-test-log.sh
 	bash scripts/lint/test-package-appliance.sh
 	bash scripts/release/capture-packages.sh --self-test
+	python3 -I scripts/release/test-gates.py
 	python3 scripts/watch/test-os-package-watch.py
 	python3 scripts/lint/test-ci-uv-install.py
 	python3 scripts/lint/test-dependabot-coverage.py
