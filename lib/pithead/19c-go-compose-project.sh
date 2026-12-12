@@ -8,7 +8,7 @@ _compose_project_name_go() {
     elif [ -e "$file" ]; then
         [ -f "$file" ] || return 125
         case "$file" in -*) return 125 ;; esac
-        mode=file
+        mode="file"
     fi
     {
         IFS= read -r -d '' project && IFS= read -r -d '' warning && IFS= read -r -d '' verdict &&

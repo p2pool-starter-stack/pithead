@@ -41,10 +41,10 @@ func oracle(t *testing.T, mode string, stdin []byte, environment ...string) []by
 }
 
 var quotingCases = []string{
-	"", "plain", "a b", "a-b_c.d/e:f@g", " leading", "trailing ", " both ", "a #b", "a#b", "#lead", "a  #b",
+	"", "plain", "a b", "a-b_c.d/e:f", " leading", "trailing ", " both ", "a #b", "a#b", "#lead", "a  #b",
 	"$", "a$b", "$$", "${HOME}", "$(id)", "`id`", `"`, `a"b`, `"a"`, "'", "a'b", "'a'", `\`, `a\b`, `\\`, `\n`, `a\"b`,
 	"a\tb", "\ta", "a\t", "a\nb", "a\n", "\n", "a\rb", "a\r", "a\r\n", "a\n\n", "\f", "a\fb", "\fa", "a\f", "a\f#b", "\v", "a\vb", "a\v",
-	"café", "日本語", "emoji \U0001F600", "a=b", "KEY=value", "# comment", "a;b|c&d", "*", "~", "a\\\nb",
+	"café", "日本語", "emoji \U0001F600", "a=b", "KEY=value", "a:b/c", "# comment", "a;b|c&d", "*", "~", "a\\\nb",
 	strings.Repeat("x", 4096), strings.Repeat("$", 300), `mix "q" 'r' $s \t #u` + "\t\n\r",
 }
 

@@ -244,7 +244,7 @@ out=$(env PITHEAD_IMPL=go PITHEAD_TEST_IMPL=help,doctor PITHEAD_GO_BINARY=/nonex
     source "$1/tests/stack/lib.sh" >/dev/null 2>&1 || exit 9
     printf "[%s]" "${PITHEAD_IMPL-unset}" "${PITHEAD_GO_BINARY-unset}"
 ' _ "$ROOT" 2>/dev/null || true)
-expected_binary=unset
+expected_binary="unset"
 [ ! -x "$ROOT/go/bin/pithead" ] || expected_binary="$ROOT/go/bin/pithead"
 check "the stack lib re-exports the test selection after the scrub" "$out" "[help,doctor][$expected_binary]"
 wf_impl=$(sed -n 's/^ *impl: \["", "\([^"]*\)"\]$/\1/p' "$ROOT/.github/workflows/shell.yml")

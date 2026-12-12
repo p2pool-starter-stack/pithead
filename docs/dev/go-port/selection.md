@@ -123,13 +123,13 @@ selected by `PITHEAD_GO_HELPER`, reads NUL-delimited fields on stdin, and
 writes only to stdout. Values travel on stdin and stdout, never in argv, and
 the helper writes no log.
 
-- `PITHEAD_GO_HELPER=config-env`: the input is `KEY NUL VALUE NUL` pairs in the
+- The `config-env` helper (`PITHEAD_GO_HELPER=config-env`): the input is `KEY NUL VALUE NUL` pairs in the
   order of the heredoc in `lib/pithead/33-render-env.sh`, then an empty field,
   the producer's exit status, and a final NUL. The output is the rendered
   bytes plus one terminal `.` byte, so command substitution cannot strip a
   trailing newline. The `PAYOUT_NODE_REMOTE` and `PAYOUT_NODE_PROXY` pairs end
   the list only when `PAYOUT_NODE_REMOTE=true`.
-- `PITHEAD_GO_HELPER=config-compose-project`: the input is the `.env` bytes, an
+- The `config-compose-project` helper: the input is the `.env` bytes, an
   override flag, the `COMPOSE_PROJECT_NAME` override, `file` or `missing`, and
   the producer's exit status. The output is the project, a warning, and a
   verdict, each NUL-terminated.
