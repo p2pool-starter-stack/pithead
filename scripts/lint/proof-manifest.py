@@ -41,6 +41,11 @@ TRACKED = tracked_files()
 TRACKED_SET = set(TRACKED)
 
 
+def is_helper_free(path):
+    parts = Path(path).parts
+    return not (Path(path).name.startswith("lib") or "lib" in parts or "fixtures" in parts)
+
+
 def is_test_file(path):
     name = Path(path).name
     parts = Path(path).parts
@@ -66,11 +71,14 @@ def load_makefile():
     return targets
 
 
-def expand_token(token):
+def expand_token(token, self_testing=False):
     token = token.removeprefix("./")
     if "*" in token:
         return [p for p in TRACKED if fnmatch.fnmatchcase(p, token) and is_test_file(p)]
-    if token in TRACKED_SET and is_test_file(token):
+    if token in TRACKED_SET and (
+        is_test_file(token)
+        or (self_testing and token.startswith("scripts/") and is_helper_free(token))
+    ):
         return [token]
     return []
 
@@ -90,12 +98,14 @@ def files_under(directory):
     return found
 
 
-def files_in_command(command):
+def files_in_command(command, directories=True):
     found = []
+    self_testing = "--self-test" in command or "--check" in command
     for token in FILE_RE.findall(command):
-        found.extend(expand_token(token))
-    for token in DIR_RE.findall(command):
-        found.extend(files_under(token))
+        found.extend(expand_token(token, self_testing))
+    if directories:
+        for token in DIR_RE.findall(command):
+            found.extend(files_under(token))
     return found
 
 
@@ -168,12 +178,11 @@ def job_gate(workflow_file, workflow, job_id, job, targets):
     closure = make_closure(targets, make_names)
     tests = []
     for command in commands:
-        tests.extend(files_in_command(command))
+        tests.extend(files_in_command(command, not command.startswith("make lint")))
     for name in closure:
-        if name.startswith("lint-"):
-            continue
         for command in targets[name]["recipe"]:
-            tests.extend(files_in_command(command))
+            if not name.startswith("lint-") or "self" in command:
+                tests.extend(files_in_command(command, not name.startswith("lint-")))
         for root in EXTRA_ROOTS.get(name, []):
             tests.extend(files_under(root))
     matrix = matrix_of(job)
@@ -185,6 +194,7 @@ def job_gate(workflow_file, workflow, job_id, job, targets):
         "workflow": workflow_file,
         "job": job_id,
         "name": job.get("name", job_id),
+        "condition": job.get("if"),
         "platforms": sorted(runs_on) if isinstance(runs_on, list) else [runs_on],
         "matrix": matrix,
         "make_targets": sorted(set(closure)),
@@ -210,20 +220,24 @@ def triggers_of(workflow):
         if pull in (None, "absent") or not isinstance(pull, dict)
         else pull.get("paths", "all")
     )
-    return sorted(on), paths, "pull_request" in on
+    branches = (
+        on["pull_request"].get("branches") if isinstance(on.get("pull_request"), dict) else None
+    )
+    return sorted(on), paths, branches, "pull_request" in on
 
 
 def ci_gates(targets):
     gates = []
     for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
         workflow = yaml.safe_load(path.read_text())
-        events, paths, on_pr = triggers_of(workflow)
+        events, paths, branches, on_pr = triggers_of(workflow)
         if not on_pr:
             continue
         for job_id, job in workflow["jobs"].items():
             gate = job_gate(path.name, workflow, job_id, job, targets)
             gate["events"] = events
             gate["pull_request_paths"] = paths
+            gate["pull_request_branches"] = branches or "all"
             gates.append(gate)
     return gates
 
@@ -238,9 +252,13 @@ def kvm_sources(start):
             continue
         seen.append(path)
         for line in (ROOT / path).read_text().splitlines():
-            if re.match(r"\s*(source|\.)\s", line):
+            if not line.lstrip().startswith("#"):
                 for token in re.findall(r"([\w-]+\.sh)", line):
-                    if token in names:
+                    if (
+                        token in names
+                        and names[token] != start
+                        and not token.startswith("selftest")
+                    ):
                         queue.append(names[token])
     return sorted(p for p in seen if p != start)
 

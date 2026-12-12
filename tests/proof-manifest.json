@@ -126,18 +126,25 @@
         {
           "phase": "boot",
           "tests": [
+            "tests/os/build-label-boot-leg.sh",
             "tests/os/phases/boot.sh"
           ]
         },
         {
           "phase": "update",
           "tests": [
+            "tests/os/build-label-boot-leg.sh",
+            "tests/os/lib/redact-addr.sh",
+            "tests/os/phases/provision-reboot.sh",
+            "tests/os/phases/update-healthgate-leg.sh",
             "tests/os/phases/update.sh"
           ]
         },
         {
           "phase": "install",
           "tests": [
+            "tests/os/build-label-boot-leg.sh",
+            "tests/os/install-keep-plant.sh",
             "tests/os/lib/redact-addr.sh",
             "tests/os/miner-connection-leg.sh",
             "tests/os/phases/install-commit.sh",
@@ -154,6 +161,8 @@
         {
           "phase": "provision",
           "tests": [
+            "tests/os/appliance-local-miner-leg.sh",
+            "tests/os/credential-journals.sh",
             "tests/os/lib/redact-addr.sh",
             "tests/os/migration-recovery.sh",
             "tests/os/migration-same-version-fallback.sh",
@@ -163,12 +172,17 @@
             "tests/os/phases/provision-power-cut.sh",
             "tests/os/phases/provision-reboot.sh",
             "tests/os/phases/provision.sh",
-            "tests/os/soak-record.sh"
+            "tests/os/soak-probe.sh",
+            "tests/os/soak-read.sh",
+            "tests/os/soak-record.sh",
+            "tests/os/soak-selftest.sh",
+            "tests/os/tor-recovery-refusal-guest.sh"
           ]
         },
         {
           "phase": "setup-defaults",
           "tests": [
+            "tests/os/credential-journals.sh",
             "tests/os/phases/setup-defaults.sh"
           ]
         },
@@ -176,7 +190,9 @@
           "phase": "rig",
           "tests": [
             "tests/os/lib/redact-addr.sh",
-            "tests/os/phases/rig.sh"
+            "tests/os/phases/rig.sh",
+            "tests/os/rig-control-off-leg.sh",
+            "tests/os/setup-again-leg.sh"
           ]
         },
         {
@@ -205,15 +221,155 @@
             "tests/os/phases/reset-config.sh",
             "tests/os/phases/reset-slot.sh",
             "tests/os/phases/reset-stack-stop.sh",
-            "tests/os/phases/reset.sh"
+            "tests/os/phases/reset.sh",
+            "tests/os/reset-config-probe.sh",
+            "tests/os/shutdown-order-guest.sh",
+            "tests/os/stack-dirt-guest.sh"
           ]
         },
         {
           "phase": "image-upgrade",
           "tests": [
+            "tests/os/aged-version.sh",
+            "tests/os/appliance-address-watch-leg.sh",
+            "tests/os/appliance-approval-verdict.sh",
+            "tests/os/appliance-chain-fault-leg.sh",
+            "tests/os/appliance-config-approval-leg.sh",
+            "tests/os/appliance-dashboard-exposure-leg.sh",
+            "tests/os/appliance-diagnostics-leg.sh",
+            "tests/os/appliance-earnings-leg.sh",
+            "tests/os/appliance-egress-leg.sh",
+            "tests/os/appliance-hostname-leg.sh",
+            "tests/os/appliance-lan-guard-leg.sh",
+            "tests/os/appliance-local-miner-leg.sh",
+            "tests/os/appliance-miner-recovery-leg.sh",
+            "tests/os/appliance-miner-recovery.sh",
+            "tests/os/appliance-monero-rpc-leg.sh",
+            "tests/os/appliance-node-runtime-leg.sh",
+            "tests/os/appliance-password-fixture.sh",
+            "tests/os/appliance-recovery-bundle-leg.sh",
+            "tests/os/appliance-support-bundle-leg.sh",
+            "tests/os/appliance-tari-mode-leg.sh",
+            "tests/os/appliance-tari-wallet-leg.sh",
+            "tests/os/appliance-xvb-gate-wait.sh",
+            "tests/os/appliance-xvb-proxy-diag.sh",
+            "tests/os/appliance-xvb-routing-leg.sh",
+            "tests/os/boot-label-serial-verdict.sh",
+            "tests/os/build-label-boot-leg.sh",
+            "tests/os/build-label-fixture.sh",
+            "tests/os/bundle-build-evidence.sh",
+            "tests/os/caddy-failure-evidence.sh",
+            "tests/os/chain-fault-timing.sh",
+            "tests/os/container-restart-leg.sh",
+            "tests/os/control-request-evidence.sh",
+            "tests/os/control-runner-recovery-leg.sh",
+            "tests/os/coordinator-setup-again-leg.sh",
+            "tests/os/credential-journals.sh",
+            "tests/os/data-floor-fallback-leg.sh",
+            "tests/os/failure-evidence.sh",
+            "tests/os/fault-boot-verdict.sh",
+            "tests/os/host-egress-audit-boot-verdict.sh",
+            "tests/os/hugepages-boot-verdict.sh",
+            "tests/os/image-upgrade-bundle.sh",
+            "tests/os/image-upgrade-certificate-leg.sh",
+            "tests/os/image-upgrade-guest.sh",
+            "tests/os/install-keep-plant.sh",
+            "tests/os/journal-boot-verdict.sh",
+            "tests/os/kvm-preflight.sh",
+            "tests/os/lib/core.sh",
             "tests/os/lib/input-failure.sh",
             "tests/os/lib/redact-addr.sh",
-            "tests/os/phases/image-upgrade.sh"
+            "tests/os/m10-height-verdict.sh",
+            "tests/os/migration-recovery.sh",
+            "tests/os/migration-same-version-fallback.sh",
+            "tests/os/miner-connection-leg.sh",
+            "tests/os/monero-quadlet-proof.sh",
+            "tests/os/monerod-redial-guest.sh",
+            "tests/os/netwatch-window.sh",
+            "tests/os/node-preflight-loopback-leg.sh",
+            "tests/os/package-appliance-verdict.sh",
+            "tests/os/phases/boot.sh",
+            "tests/os/phases/crossupdate.sh",
+            "tests/os/phases/fault.sh",
+            "tests/os/phases/image-upgrade.sh",
+            "tests/os/phases/install-commit.sh",
+            "tests/os/phases/install-fresh-start.sh",
+            "tests/os/phases/install-initial.sh",
+            "tests/os/phases/install-reinstall.sh",
+            "tests/os/phases/install-restore-preboot.sh",
+            "tests/os/phases/install-restore.sh",
+            "tests/os/phases/install-rig.sh",
+            "tests/os/phases/install.sh",
+            "tests/os/phases/media.sh",
+            "tests/os/phases/monerod-redial.sh",
+            "tests/os/phases/pool-heal.sh",
+            "tests/os/phases/provision-initial.sh",
+            "tests/os/phases/provision-migration.sh",
+            "tests/os/phases/provision-power-cut.sh",
+            "tests/os/phases/provision-reboot.sh",
+            "tests/os/phases/provision.sh",
+            "tests/os/phases/realupgrade.sh",
+            "tests/os/phases/reset-config.sh",
+            "tests/os/phases/reset-slot.sh",
+            "tests/os/phases/reset-stack-stop.sh",
+            "tests/os/phases/reset.sh",
+            "tests/os/phases/rig.sh",
+            "tests/os/phases/rigmedia.sh",
+            "tests/os/phases/setup-defaults.sh",
+            "tests/os/phases/stack.sh",
+            "tests/os/phases/tor-heal-dropcells.sh",
+            "tests/os/phases/tor-heal-exhausted.sh",
+            "tests/os/phases/tor-heal.sh",
+            "tests/os/phases/update-dashboard.sh",
+            "tests/os/phases/update-healthgate-leg.sh",
+            "tests/os/phases/update-signing-legs.sh",
+            "tests/os/phases/update-spare-slot.sh",
+            "tests/os/phases/update-wedged-tor-legs.sh",
+            "tests/os/phases/update.sh",
+            "tests/os/pool-heal-guest.sh",
+            "tests/os/preview-endpoint.sh",
+            "tests/os/provision-browser-submit.sh",
+            "tests/os/provisioning-settled.sh",
+            "tests/os/realupgrade-helpers.sh",
+            "tests/os/realupgrade-legs.sh",
+            "tests/os/reinstall-prefill-submit-leg.sh",
+            "tests/os/reinstall-prefill-verdict.sh",
+            "tests/os/require-complete-verdict.sh",
+            "tests/os/reserved-node-by-name-leg.sh",
+            "tests/os/reset-config-probe.sh",
+            "tests/os/restore-fixture-fingerprints.sh",
+            "tests/os/restore-live-state-verdict.sh",
+            "tests/os/rig-adopt-leg.sh",
+            "tests/os/rig-config-meta-wait.sh",
+            "tests/os/rig-control-off-leg.sh",
+            "tests/os/rig-failure-evidence.sh",
+            "tests/os/rig-share-leg.sh",
+            "tests/os/rollback-verdict.sh",
+            "tests/os/run.sh",
+            "tests/os/secure-boot-boot-verdict.sh",
+            "tests/os/setup-again-leg.sh",
+            "tests/os/setup-failure-recovery-leg.sh",
+            "tests/os/shutdown-order-guest.sh",
+            "tests/os/soak-probe.sh",
+            "tests/os/soak-read.sh",
+            "tests/os/soak-record.sh",
+            "tests/os/soak-selftest.sh",
+            "tests/os/stack-dirt-guest.sh",
+            "tests/os/staging-failure-evidence.sh",
+            "tests/os/tor-heal-dropcells-guest.sh",
+            "tests/os/tor-heal-exhausted-guest.sh",
+            "tests/os/tor-heal-guest.sh",
+            "tests/os/tor-health-evidence.sh",
+            "tests/os/tor-recovery-refusal-guest.sh",
+            "tests/os/verify-image-artifact-helpers.sh",
+            "tests/os/verify-image-boot-menu.sh",
+            "tests/os/verify-image-variant.sh",
+            "tests/os/verify-image.sh",
+            "tests/os/wizard-console-leg.sh",
+            "tests/os/wizard-console-writer.sh",
+            "tests/os/wizard-redirect-leg.sh",
+            "tests/os/xvb-selftest-clock.sh",
+            "tests/os/zero-container-evidence.sh"
           ]
         },
         {
@@ -250,40 +406,183 @@
         {
           "phase": "stack",
           "tests": [
+            "tests/os/aged-version.sh",
+            "tests/os/appliance-address-watch-leg.sh",
+            "tests/os/appliance-approval-verdict.sh",
+            "tests/os/appliance-chain-fault-leg.sh",
+            "tests/os/appliance-config-approval-leg.sh",
+            "tests/os/appliance-dashboard-exposure-leg.sh",
+            "tests/os/appliance-diagnostics-leg.sh",
+            "tests/os/appliance-earnings-leg.sh",
+            "tests/os/appliance-egress-leg.sh",
+            "tests/os/appliance-hostname-leg.sh",
+            "tests/os/appliance-lan-guard-leg.sh",
+            "tests/os/appliance-local-miner-leg.sh",
+            "tests/os/appliance-miner-recovery-leg.sh",
+            "tests/os/appliance-miner-recovery.sh",
+            "tests/os/appliance-monero-rpc-leg.sh",
+            "tests/os/appliance-node-runtime-leg.sh",
+            "tests/os/appliance-password-fixture.sh",
+            "tests/os/appliance-recovery-bundle-leg.sh",
+            "tests/os/appliance-support-bundle-leg.sh",
+            "tests/os/appliance-tari-mode-leg.sh",
+            "tests/os/appliance-tari-wallet-leg.sh",
+            "tests/os/appliance-xvb-gate-wait.sh",
+            "tests/os/appliance-xvb-proxy-diag.sh",
+            "tests/os/appliance-xvb-routing-leg.sh",
+            "tests/os/boot-label-serial-verdict.sh",
+            "tests/os/build-label-boot-leg.sh",
+            "tests/os/build-label-fixture.sh",
+            "tests/os/bundle-build-evidence.sh",
+            "tests/os/caddy-failure-evidence.sh",
+            "tests/os/chain-fault-timing.sh",
+            "tests/os/container-restart-leg.sh",
+            "tests/os/control-request-evidence.sh",
+            "tests/os/control-runner-recovery-leg.sh",
+            "tests/os/coordinator-setup-again-leg.sh",
+            "tests/os/credential-journals.sh",
+            "tests/os/data-floor-fallback-leg.sh",
+            "tests/os/failure-evidence.sh",
+            "tests/os/fault-boot-verdict.sh",
+            "tests/os/host-egress-audit-boot-verdict.sh",
+            "tests/os/hugepages-boot-verdict.sh",
+            "tests/os/image-upgrade-bundle.sh",
+            "tests/os/image-upgrade-certificate-leg.sh",
+            "tests/os/image-upgrade-guest.sh",
+            "tests/os/install-keep-plant.sh",
+            "tests/os/journal-boot-verdict.sh",
+            "tests/os/kvm-preflight.sh",
+            "tests/os/lib/core.sh",
+            "tests/os/lib/input-failure.sh",
             "tests/os/lib/redact-addr.sh",
-            "tests/os/phases/stack.sh"
+            "tests/os/m10-height-verdict.sh",
+            "tests/os/migration-recovery.sh",
+            "tests/os/migration-same-version-fallback.sh",
+            "tests/os/miner-connection-leg.sh",
+            "tests/os/monero-quadlet-proof.sh",
+            "tests/os/monerod-redial-guest.sh",
+            "tests/os/netwatch-window.sh",
+            "tests/os/node-preflight-loopback-leg.sh",
+            "tests/os/package-appliance-verdict.sh",
+            "tests/os/phases/boot.sh",
+            "tests/os/phases/crossupdate.sh",
+            "tests/os/phases/fault.sh",
+            "tests/os/phases/image-upgrade.sh",
+            "tests/os/phases/install-commit.sh",
+            "tests/os/phases/install-fresh-start.sh",
+            "tests/os/phases/install-initial.sh",
+            "tests/os/phases/install-reinstall.sh",
+            "tests/os/phases/install-restore-preboot.sh",
+            "tests/os/phases/install-restore.sh",
+            "tests/os/phases/install-rig.sh",
+            "tests/os/phases/install.sh",
+            "tests/os/phases/media.sh",
+            "tests/os/phases/monerod-redial.sh",
+            "tests/os/phases/pool-heal.sh",
+            "tests/os/phases/provision-initial.sh",
+            "tests/os/phases/provision-migration.sh",
+            "tests/os/phases/provision-power-cut.sh",
+            "tests/os/phases/provision-reboot.sh",
+            "tests/os/phases/provision.sh",
+            "tests/os/phases/realupgrade.sh",
+            "tests/os/phases/reset-config.sh",
+            "tests/os/phases/reset-slot.sh",
+            "tests/os/phases/reset-stack-stop.sh",
+            "tests/os/phases/reset.sh",
+            "tests/os/phases/rig.sh",
+            "tests/os/phases/rigmedia.sh",
+            "tests/os/phases/setup-defaults.sh",
+            "tests/os/phases/stack.sh",
+            "tests/os/phases/tor-heal-dropcells.sh",
+            "tests/os/phases/tor-heal-exhausted.sh",
+            "tests/os/phases/tor-heal.sh",
+            "tests/os/phases/update-dashboard.sh",
+            "tests/os/phases/update-healthgate-leg.sh",
+            "tests/os/phases/update-signing-legs.sh",
+            "tests/os/phases/update-spare-slot.sh",
+            "tests/os/phases/update-wedged-tor-legs.sh",
+            "tests/os/phases/update.sh",
+            "tests/os/pool-heal-guest.sh",
+            "tests/os/preview-endpoint.sh",
+            "tests/os/provision-browser-submit.sh",
+            "tests/os/provisioning-settled.sh",
+            "tests/os/realupgrade-helpers.sh",
+            "tests/os/realupgrade-legs.sh",
+            "tests/os/reinstall-prefill-submit-leg.sh",
+            "tests/os/reinstall-prefill-verdict.sh",
+            "tests/os/require-complete-verdict.sh",
+            "tests/os/reserved-node-by-name-leg.sh",
+            "tests/os/reset-config-probe.sh",
+            "tests/os/restore-fixture-fingerprints.sh",
+            "tests/os/restore-live-state-verdict.sh",
+            "tests/os/rig-adopt-leg.sh",
+            "tests/os/rig-config-meta-wait.sh",
+            "tests/os/rig-control-off-leg.sh",
+            "tests/os/rig-failure-evidence.sh",
+            "tests/os/rig-share-leg.sh",
+            "tests/os/rollback-verdict.sh",
+            "tests/os/run.sh",
+            "tests/os/secure-boot-boot-verdict.sh",
+            "tests/os/setup-again-leg.sh",
+            "tests/os/setup-failure-recovery-leg.sh",
+            "tests/os/shutdown-order-guest.sh",
+            "tests/os/soak-probe.sh",
+            "tests/os/soak-read.sh",
+            "tests/os/soak-record.sh",
+            "tests/os/soak-selftest.sh",
+            "tests/os/stack-dirt-guest.sh",
+            "tests/os/staging-failure-evidence.sh",
+            "tests/os/tor-heal-dropcells-guest.sh",
+            "tests/os/tor-heal-exhausted-guest.sh",
+            "tests/os/tor-heal-guest.sh",
+            "tests/os/tor-health-evidence.sh",
+            "tests/os/tor-recovery-refusal-guest.sh",
+            "tests/os/verify-image-artifact-helpers.sh",
+            "tests/os/verify-image-boot-menu.sh",
+            "tests/os/verify-image-variant.sh",
+            "tests/os/verify-image.sh",
+            "tests/os/wizard-console-leg.sh",
+            "tests/os/wizard-console-writer.sh",
+            "tests/os/wizard-redirect-leg.sh",
+            "tests/os/xvb-selftest-clock.sh",
+            "tests/os/zero-container-evidence.sh"
           ]
         },
         {
           "phase": "tor-heal",
           "tests": [
             "tests/os/lib/redact-addr.sh",
-            "tests/os/phases/tor-heal.sh"
+            "tests/os/phases/tor-heal.sh",
+            "tests/os/tor-heal-guest.sh"
           ]
         },
         {
           "phase": "tor-heal-exhausted",
           "tests": [
-            "tests/os/phases/tor-heal-exhausted.sh"
+            "tests/os/phases/tor-heal-exhausted.sh",
+            "tests/os/tor-heal-exhausted-guest.sh"
           ]
         },
         {
           "phase": "tor-heal-dropcells",
           "tests": [
-            "tests/os/phases/tor-heal-dropcells.sh"
+            "tests/os/phases/tor-heal-dropcells.sh",
+            "tests/os/tor-heal-dropcells-guest.sh"
           ]
         },
         {
           "phase": "p2pool-heal",
           "tests": [
             "tests/os/lib/redact-addr.sh",
-            "tests/os/phases/pool-heal.sh"
+            "tests/os/phases/pool-heal.sh",
+            "tests/os/pool-heal-guest.sh"
           ]
         },
         {
           "phase": "monerod-redial",
           "tests": [
             "tests/os/lib/redact-addr.sh",
+            "tests/os/monerod-redial-guest.sh",
             "tests/os/phases/monerod-redial.sh"
           ]
         },
@@ -311,6 +610,7 @@
   "generated_by": "scripts/lint/proof-manifest.py",
   "github_gates": [
     {
+      "condition": null,
       "events": [
         "pull_request",
         "push"
@@ -324,6 +624,9 @@
       "name": "Browser user journeys",
       "platforms": [
         "ubuntu-latest"
+      ],
+      "pull_request_branches": [
+        "develop"
       ],
       "pull_request_paths": "all",
       "tests": [
@@ -355,6 +658,7 @@
     },
     {
       "changed_line_coverage_percent": 90,
+      "condition": "github.event_name != 'schedule'",
       "events": [
         "pull_request",
         "push",
@@ -374,6 +678,7 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [
         "dashboard/tests/browser/backup-download.test.mjs",
@@ -792,6 +1097,7 @@
       "workflow": "ci.yml"
     },
     {
+      "condition": "github.event_name != 'schedule'",
       "events": [
         "pull_request",
         "push",
@@ -808,6 +1114,7 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [
         "dashboard/tests/frontend/app/badgebutton.test.mjs",
@@ -907,6 +1214,7 @@
       "workflow": "ci.yml"
     },
     {
+      "condition": "github.event_name != 'schedule'",
       "events": [
         "pull_request",
         "push",
@@ -920,11 +1228,13 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [],
       "workflow": "ci.yml"
     },
     {
+      "condition": null,
       "events": [
         "pull_request",
         "push",
@@ -946,6 +1256,7 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [
         "tests/stack/standalone/test_image_permissions.sh",
@@ -954,6 +1265,7 @@
       "workflow": "ci.yml"
     },
     {
+      "condition": "github.event_name == 'schedule'",
       "events": [
         "pull_request",
         "push",
@@ -976,11 +1288,13 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [],
       "workflow": "ci.yml"
     },
     {
+      "condition": "always() && github.event_name == 'schedule'",
       "events": [
         "pull_request",
         "push",
@@ -994,11 +1308,13 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [],
       "workflow": "ci.yml"
     },
     {
+      "condition": "github.event_name != 'schedule'",
       "events": [
         "pull_request",
         "push",
@@ -1012,11 +1328,13 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [],
       "workflow": "ci.yml"
     },
     {
+      "condition": "github.event_name != 'schedule'",
       "events": [
         "pull_request",
         "push",
@@ -1032,11 +1350,13 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [],
       "workflow": "ci.yml"
     },
     {
+      "condition": "github.event_name != 'schedule'",
       "events": [
         "pull_request",
         "push",
@@ -1050,6 +1370,7 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [
         "scripts/lint/selftest-gitleaks-history.sh"
@@ -1057,6 +1378,7 @@
       "workflow": "ci.yml"
     },
     {
+      "condition": "github.event_name != 'schedule'",
       "events": [
         "pull_request",
         "push",
@@ -1070,11 +1392,13 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [],
       "workflow": "ci.yml"
     },
     {
+      "condition": "github.event_name != 'schedule'",
       "events": [
         "pull_request",
         "push",
@@ -1091,6 +1415,7 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [
         "tests/stack/standalone/test_caddyfile.sh",
@@ -1100,6 +1425,7 @@
       "workflow": "ci.yml"
     },
     {
+      "condition": "github.event_name != 'schedule'",
       "events": [
         "pull_request",
         "push",
@@ -1127,11 +1453,23 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
-      "tests": [],
+      "tests": [
+        "scripts/build-pithead.sh",
+        "scripts/lint/lint-docs-voice.sh",
+        "scripts/lint/lint-file-budget.sh",
+        "scripts/lint/lint-operator-strings.sh",
+        "scripts/lint/lint-path-references.sh",
+        "scripts/lint/lint-topology-classes.sh",
+        "scripts/lint/lint-trivy-installer-cache.sh",
+        "scripts/lint/selftest-file-budget-release.sh",
+        "scripts/watch/trivyignore-watch.sh"
+      ],
       "workflow": "ci.yml"
     },
     {
+      "condition": null,
       "events": [
         "pull_request",
         "workflow_dispatch"
@@ -1144,6 +1482,7 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": [
         "tests/integration/**",
         "dashboard/**",
@@ -1158,6 +1497,7 @@
       "workflow": "integration-mini-stack.yml"
     },
     {
+      "condition": null,
       "events": [
         "pull_request",
         "schedule",
@@ -1171,6 +1511,7 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": [
         "os/**",
         ".github/workflows/os-rootfs.yml",
@@ -1343,6 +1684,7 @@
           "tests/stack/test-wizard-tari.sh"
         ]
       },
+      "condition": null,
       "events": [
         "pull_request",
         "push"
@@ -1365,6 +1707,7 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [
         "tests/stack/appliance/test-appliance-address-watch.sh",
@@ -1521,6 +1864,7 @@
       "workflow": "shell.yml"
     },
     {
+      "condition": null,
       "events": [
         "pull_request",
         "push"
@@ -1547,6 +1891,7 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [
         "tests/stack/control/test-control-add-only-ssrf.sh",
@@ -1562,6 +1907,7 @@
       "workflow": "shell.yml"
     },
     {
+      "condition": null,
       "events": [
         "pull_request",
         "push"
@@ -1576,6 +1922,7 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [
         "tests/integration/selftest/selftest-coreutils-fileops.sh"
@@ -1583,6 +1930,7 @@
       "workflow": "shell.yml"
     },
     {
+      "condition": "always()",
       "events": [
         "pull_request",
         "push"
@@ -1595,11 +1943,13 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [],
       "workflow": "shell.yml"
     },
     {
+      "condition": null,
       "events": [
         "pull_request",
         "push"
@@ -1616,14 +1966,19 @@
       "platforms": [
         "ubuntu-24.04"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [
+        "scripts/lint/proof-manifest.py",
         "scripts/lint/test-ci-uv-install.py",
         "scripts/lint/test-dependabot-coverage.py",
         "scripts/lint/test-package-appliance.sh",
         "scripts/lint/test-proof-manifest.py",
         "scripts/lint/test-sanitize-test-log.sh",
+        "scripts/release/capture-packages.sh",
+        "scripts/watch/pin-bump.sh",
         "scripts/watch/test-os-package-watch.py",
+        "scripts/watch/tor-bump.sh",
         "tests/integration/selftest/selftest-abort-traps.sh",
         "tests/integration/selftest/selftest-access-log-retention.sh",
         "tests/integration/selftest/selftest-alert-egress.sh",
@@ -1882,6 +2237,7 @@
       "workflow": "shell.yml"
     },
     {
+      "condition": null,
       "events": [
         "pull_request",
         "push"
@@ -1897,6 +2253,7 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [
         "scripts/test-container.sh",
@@ -1905,6 +2262,7 @@
       "workflow": "shell.yml"
     },
     {
+      "condition": null,
       "events": [
         "pull_request",
         "push"
@@ -1922,6 +2280,7 @@
       "platforms": [
         "macos-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [
         "tests/os/soak-probe.sh"
@@ -1929,6 +2288,7 @@
       "workflow": "shell.yml"
     },
     {
+      "condition": null,
       "events": [
         "pull_request",
         "push"
@@ -1946,11 +2306,13 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [],
       "workflow": "shell.yml"
     },
     {
+      "condition": null,
       "events": [
         "pull_request",
         "push"
@@ -1966,6 +2328,7 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [
         "tests/stack/standalone/test_tari_config_parse.sh"
@@ -1973,6 +2336,7 @@
       "workflow": "tari-config-parse.yml"
     },
     {
+      "condition": null,
       "events": [
         "pull_request",
         "push",
@@ -2004,6 +2368,7 @@
       "platforms": [
         "ubuntu-latest"
       ],
+      "pull_request_branches": "all",
       "pull_request_paths": [
         "tests/netwatch/**",
         "tests/integration/tor-client/**",

@@ -99,12 +99,12 @@ today. `scripts/lint/proof-manifest.py` generates it from the workflows, the `Ma
 and the bench drivers; nothing in it is written by hand.
 
 - `github_gates` has one entry per job of every workflow that triggers on `pull_request`:
-  the workflow and job, the pull-request path filter (`"all"` when there is none), the
+  the workflow and job, the job's `if:` condition, the pull-request path and branch filters (`"all"` when there is none), the
   runner platforms, the matrix axes (the five Shell blocks with the suites each sources, the nine prerequisite
   fragments), the Make targets the job reaches, the test files those commands name or glob,
   and the coverage thresholds they enforce (80% total, 90% changed-line).
 - `bench_tiers` lists the `tier4-kvm` phases from `tests/os/run.sh` with the phase file that
-  defines each one and the files it sources (`all` names the phases it runs), and the
+  defines each one and every `tests/os` script that file or its helpers name (sourced or called; the closure is by name, so it can list more than one run executes, never less) (`all` names the phases it runs), and the
   `tier4-e2e` modes with the harness phase flags each one passes, plus the flags a borrowed
   miner adds. Files come from `git ls-files`, so untracked local files never enter it.
 - `unknown_change_policy` keeps every gate required for a change no entry maps to or that
