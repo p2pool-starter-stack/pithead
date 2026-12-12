@@ -48,3 +48,6 @@ ff9e346a13f2d1e645aa6bc5b0ff5cd85d8f6e69:dashboard/tests/frontend/config/configd
 # PASSWORD= redaction with a low-entropy literal and carries no finding at these lines.
 b499f15e7cbec47749aa9ac25e71bc833287cf5c:tests/integration/selftest/selftest-restore-mining-ready.sh:generic-api-key:170
 2323f27127b3f71b0e463141482b304098dff763:tests/integration/selftest/selftest-restore-mining-ready.sh:generic-api-key:165
+# Synthetic secret fixtures in the first #4679 selftest commit; the current file builds them at run time and carries no finding.
+fcd646e108ddfe3828a6459337f2e573610d4395:tests/integration/selftest/selftest-sync-timeout-diagnostics.sh:generic-api-key:19
+fcd646e108ddfe3828a6459337f2e573610d4395:tests/integration/selftest/selftest-sync-timeout-diagnostics.sh:generic-api-key:22
