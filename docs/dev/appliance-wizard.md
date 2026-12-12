@@ -506,7 +506,7 @@ Five steps, each answering a hardware-validated failure:
    had just spawned.
 4. **Health-gated slot commit** — `rauc status mark-good` only once the slot passes three gates.
    First the dashboard must answer through Caddy on the vhost rendered in `.env`, with the
-   connection forced to loopback and the exact `/.pithead-boot-health` path rewritten to `/`.
+   connection forced to loopback and the exact `/.pithead-boot-health` path rewritten to `/` (`/api/state` when `dashboard.mode` is `api`).
    The probe sends a capability derived from the owner-only salted login hash on curl's stdin.
    Caddy requires the capability and removes it from logs and upstream requests; only this
    credential-free local request gets the boot marker in its access log. Its locked 401

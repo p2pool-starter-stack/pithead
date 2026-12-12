@@ -56,9 +56,9 @@ class TestUiRoutesPerMode:
     async def test_the_wizard_is_a_separate_app_that_ignores_the_mode(
         self, aiohttp_client, monkeypatch, tmp_path, mode
     ):
-        monkeypatch.setattr(config, "DASHBOARD_MODE", mode)
+        monkeypatch.setenv("DASHBOARD_MODE", mode)
         monkeypatch.setenv("WIZARD_SPOOL", str(tmp_path))
         monkeypatch.setenv("WIZARD_TOKEN", "pit-X7KM2Q")
         cli = await aiohttp_client(wizard.make_app())
-        assert (await cli.get("/setup", allow_redirects=False)).status in (200, 302, 303)
-        assert (await cli.get("/static/dashboard.css")).status != 500
+        assert (await cli.get("/setup", allow_redirects=False)).status == 200
+        assert (await cli.get("/static/dashboard.css")).status == 200

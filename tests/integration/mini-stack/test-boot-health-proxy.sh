@@ -76,7 +76,9 @@ run_driver "$name" auth-wire "$name-caddy"
 echo '  ✓ real Caddy enforces login, overwrites the audit actor, and logs two failed logins'
 
 docker rm -f "$name-dashboard" "$name-caddy" >/dev/null
-DASHBOARD_AUTH_HASH_B64="" DASHBOARD_MODE=api generate_caddyfile "$scratch/Caddyfile"
+DASHBOARD_AUTH_HASH_B64=""
+DASHBOARD_MODE=api
+generate_caddyfile "$scratch/Caddyfile"
 grep -qx '        rewrite @boot_health /api/state' "$scratch/Caddyfile"
 docker run -d --name "$name-caddy" --network "$name" \
     -v "$scratch/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$name-logs:/var/log/caddy" "$image" >/dev/null
