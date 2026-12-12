@@ -30,17 +30,17 @@ case "$code" in
     ;;
 esac
 
-asset=$(grep -o '"name": *"[^"]*"' "$scratch/release.json" | sed 's/.*: *"\(.*\)"/\1/' | grep -F "$triple" | grep -v 'SHA256SUMS' | head -n 1 || true)
+asset=$(grep -o '"name": *"[^"]*"' "$scratch/release.json" | sed 's/.*: *"\(.*\)"/\1/' | grep -F "$triple" | grep -E '^[A-Za-z0-9._-]+$' | grep -Ev '(SHA256SUMS|\.(sha256|sig|asc|pem|tar\.gz|tgz|tar\.xz|zip))$' | head -n 1 || true)
 if [ -z "$asset" ]; then
     echo "rigforge rust: skip: release $tag has no $triple asset"
     exit 0
 fi
 
-curl -fsS --retry 3 -o "$scratch/SHA256SUMS" "$download_base/$tag/SHA256SUMS" || {
+curl -fsSL --proto-redir =https --retry 3 -o "$scratch/SHA256SUMS" "$download_base/$tag/SHA256SUMS" || {
     echo "rigforge rust: SHA256SUMS for $tag could not be fetched" >&2
     exit 1
 }
-curl -fsS --retry 3 -o "$scratch/$asset" "$download_base/$tag/$asset" || {
+curl -fsSL --proto-redir =https --retry 3 -o "$scratch/$asset" "$download_base/$tag/$asset" || {
     echo "rigforge rust: asset $asset could not be fetched" >&2
     exit 1
 }

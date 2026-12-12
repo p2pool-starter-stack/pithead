@@ -49,6 +49,11 @@ want=$(printf 'fixture binary good' | sha256sum | cut -d' ' -f1)
 [ "$(cat "$T/out-good/.sha256")" = "$want" ] || fail "good asset: .sha256 does not record the digest"
 [ "$(cat "$T/out-good/.stamp")" = "ref=$ref version=1.19.0 asset=$asset sha256=$want" ] || fail "good asset: stamp is $(cat "$T/out-good/.stamp")"
 
+mkrelease archive "$asset.tar.gz" good
+out=$(run archive "$T/out-archive") || fail "archive-only release: exit $?: $out"
+case "$out" in *"skip:"*) ;; *) fail "archive-only release: no skip line: $out" ;; esac
+[ ! -e "$T/out-archive" ] || fail "archive-only release: something was installed"
+
 mkrelease absent "" good
 out=$(run absent "$T/out-absent") || fail "absent asset: exit $?: $out"
 case "$out" in *"skip: release v1.19.0 has no x86_64-unknown-linux-musl asset"*) ;; *) fail "absent asset: no skip line: $out" ;; esac
