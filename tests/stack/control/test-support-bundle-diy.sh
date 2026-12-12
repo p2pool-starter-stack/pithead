@@ -252,6 +252,13 @@ printf -- '-- No entries --\n' | python3 -I "$SW/cap.py" "$SW/none.log" 16777216
 assert_eq "a unit that is not installed and has no journal is missing, not ok" "$(jq -r .state "$SW/none.json")" "missing"
 printf -- '-- No entries --\n' | python3 -I "$SW/cap.py" "$SW/none.log" 16777216 "$SW/none.json" 1 0 a b
 assert_eq "an installed unit with no journal is empty, not ok" "$(jq -r .state "$SW/none.json")" "empty"
+(
+    ulimit -f 256
+    python3 -I "$SW/cap.py" "$SW/spool.log" 16777216 "$SW/spool.json" 1 0 a b <"$SW/fixture.log"
+)
+assert_eq "a spool that cannot be written marks the file failed, not absent" "$(jq -r .state "$SW/spool.json")" "failed"
+assert_contains "…with the reason in the meta" "$(jq -r .reason "$SW/spool.json")" "spool failed"
+assert_contains "…and a line in the file saying so" "$(cat "$SW/spool.log")" "was not collected"
 
 echo "== support bundle: container logs and earlier-boot kernel lines are collected on the appliance (#4595) =="
 cat >"$SW/bin/podman" <<'STUB'
@@ -265,10 +272,20 @@ logs*)
 esac
 STUB
 chmod +x "$SW/bin/podman"
+mkdir -p "$SW/kbin"
+cat >"$SW/kbin/journalctl" <<KSTUB
+#!/usr/bin/env bash
+case "\$*" in
+*--list-boots*) printf -- '-1 aaaa Mon 2026-11-10 00:00:00 UTC—Tue 2026-11-11 00:00:00 UTC\\n 0 bbbb Tue 2026-11-11 00:05:00 UTC—Wed 2026-11-12 00:00:00 UTC\\n' ;;
+*"-k -b 0"*) echo "\$*" >>"\${SB_JOURNAL_LOG:-/dev/null}"; echo "-- No entries --" ;;
+*) exec "$SB/bin/journalctl" "\$@" ;;
+esac
+KSTUB
+chmod +x "$SW/kbin/journalctl"
 sw_id="c403c403-0000-4000-8000-0000000000a1"
 rm -f "$SB/staged/.support-bundle-stamp" "$SB/journal.log"
 (
-    export PITHEAD_APPLIANCE=1 PITHEAD_ENGINE=podman PATH="$SW/bin:$SB/bin:$PATH"
+    export PITHEAD_APPLIANCE=1 PITHEAD_ENGINE=podman PATH="$SW/kbin:$SW/bin:$SB/bin:$PATH"
     run_sourced_e "$SANDBOX" control_process_request "$(sb_req "$sw_id" support-bundle)" "$SB"
 ) >/dev/null 2>&1
 assert_eq "the bundle applies" "$(jq -r .status "$SB/results/$sw_id.json")" "applied"
@@ -280,6 +297,7 @@ assert_contains "container logs are redacted" "$(cat "$SW/x/bundle/containers/to
 assert_not_contains "container logs do not leak the login" "$(cat "$SW/x/bundle/containers/tor.log")" "podpassvalue"
 assert_contains "tor.txt is built from the Tor container log" "$(cat "$SW/x/bundle/tor.txt")" "tor: container output"
 assert_contains "the kernel log is read for the earlier boot" "$(cat "$SB/journal.log")" "-k -b -1"
+assert_not_contains "a boot with no kernel lines leaves no empty header" "$(cat "$SW/x/bundle/journal/kernel.log")" "-- Boot 0 --"
 assert_contains "each boot of the kernel log starts at a boot line the cap can split on" "$(cat "$SW/x/bundle/journal/kernel.log")" "-- Boot -1 --"
 assert_eq "the manifest lists the kept range of the whole journal" \
     "$(jq -r '.files[] | select(.path == "journal/all.log") | .kept_range.since != null' "$SW/x/bundle/manifest.json")" "true"

@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # pithead-boot's stack-health signal (#2383), split from pithead-boot at its file-budget ceiling,
-# the URL helpers gate_url builds the dashboard probe with (#1140), and the IPv4 wait and address record the Caddyfile render depends on (#4599), split the same way.
+# and the URL helpers gate_url builds the dashboard probe with (#1140), split the same way.
 # `status` prints credentials and the remote-access address, so its transient record is 0600.
 BOOT_STATUS_LOG=/run/pithead-boot-status.log
 boot_status_blocking() { # unhealthy/restarting rows as "container NAME: reason" (sync-held #31/#35 excluded)

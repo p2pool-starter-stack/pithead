@@ -130,7 +130,7 @@ def cap_lines(lines, cap, spool_dir=None, keep_recent=True):
             dropped_bytes += lost_bytes
             out.append(
                 (
-                    "[pithead support bundle: %d lines (%d bytes) omitted here%s to keep this file within its %d byte cap; the oldest and newest lines of each boot are kept]\n"
+                    "[pithead support bundle: %d lines (%d bytes) omitted here%s to keep this file near its %d byte cap; the oldest and newest lines of each boot are kept]\n"
                     % (lost_lines, lost_bytes, " (%s to %s)" % (first, last) if first else "", cap)
                 ).encode()
             )
@@ -156,7 +156,28 @@ def state_for(lines, installed, short):
 
 
 def stream_cap(dest, cap, meta, installed, short, since, until):
-    r = cap_lines(sys.stdin.buffer, cap, os.path.dirname(os.path.abspath(dest)))
+    try:
+        r = cap_lines(sys.stdin.buffer, cap, os.path.dirname(os.path.abspath(dest)))
+    except OSError as err:
+        with open(dest, "wb") as fh:
+            fh.write(("[pithead support bundle: this file was not collected, the spool failed: %s]\n" % err.strerror).encode())
+        with open(meta, "w") as fh:
+            json.dump(
+                {
+                    "state": "failed",
+                    "reason": "spool failed: %s" % err.strerror,
+                    "lines": 0,
+                    "window": {"since": since, "until": until},
+                    "truncated": False,
+                    "dropped_lines": 0,
+                    "dropped_bytes": 0,
+                    "dropped_ranges": [],
+                    "kept_range": None,
+                    "collapsed": {},
+                },
+                fh,
+            )
+        return
     with open(dest, "wb") as fh:
         fh.writelines(r["out"])
     with open(meta, "w") as fh:
@@ -238,8 +259,12 @@ while total_size() > total_cap:
     target = max(FLOOR, size // 2)
     if target == FLOOR:
         stuck.add(rel)
-    with open(full, "rb") as fh:
-        r = cap.cap_lines(fh, target, os.path.dirname(full), False)
+    try:
+        with open(full, "rb") as fh:
+            r = cap.cap_lines(fh, target, os.path.dirname(full), False)
+    except OSError:
+        stuck.add(rel)
+        continue
     with open(full, "wb") as fh:
         fh.writelines(r["out"])
     if os.path.getsize(full) >= size:
@@ -266,6 +291,7 @@ for rel, full in files():
             dropped_lines=meta["dropped_lines"],
             dropped_bytes=meta["dropped_bytes"],
             lines=meta["lines"],
+            reason=meta.get("reason"),
             kept_range=meta.get("kept_range"),
             dropped_ranges=meta.get("dropped_ranges", []),
             collapsed=meta.get("collapsed", {}),
