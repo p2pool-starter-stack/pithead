@@ -19,14 +19,14 @@ This is the shared source for `AGENTS.md`, `CLAUDE.md`, and `.cursorrules`.
 - Branch from `develop`; `main` holds released commits. Security and bug fixes
   always target `develop`; a `develop-vX.Y.Z` line takes feature work only.
   Preserve other worktrees and uncommitted changes. Keep moves and behavior changes in separate commits.
-- Merge into `develop` only on green required checks plus the `adversarial-review`
-  status from a non-author session, human-driven or automated, with
+- Merge into `develop` only on green required checks plus a review of the head
+  SHA by a non-author session, human-driven or automated, with
   `gh pr merge --squash` once the branch is up to date with `develop`: never
   `--admin`, never auto-merge. Two merges are not squashed: a forward merge into a
   `develop-v*` line, and folding a line back into `develop`. Both merge with
   `--merge`; see [forward merges](docs/dev/releasing.md#forward-merges-into-release-line-branches)
   and [folding a line back](docs/dev/releasing.md#folding-a-release-line-back-into-develop).
-  Bench evidence goes in the PR first when the change needs it.
+  The result of any live test the change needs goes in the PR first.
 - Edit CLI sources in `lib/pithead/`, then run `make`. Root `pithead` is generated
   and ignored. Slice order is significant; do not rename or nest slices casually.
 - Keep a feature's implementation and tests in the corresponding feature folders.
@@ -39,7 +39,7 @@ This is the shared source for `AGENTS.md`, `CLAUDE.md`, and `.cursorrules`.
 - Keep distributed runtime filenames, module launch commands, and the public
   bootstrap URL stable. Release bundles and appliance images use explicit file lists.
   Developer tools may move with their Make, CI, documentation, and test consumers.
-- Keep credentials, local topology, and raw bench evidence out of public files.
+- Keep credentials, local topology, and raw test-host evidence out of public files.
   Live integration and appliance tests need a reserved test host; unit checks do
   not authorize changes to a running stack.
 
