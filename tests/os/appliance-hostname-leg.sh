@@ -188,6 +188,18 @@ assert_appliance_hostname_identity() { # <label> <context> <dashboard-user> <das
     return 1
 }
 
+assert_rig_hostname_identity() { # <worker>
+    local worker="$1" kernel static published
+    kernel=$(_ssh 'hostname' 2>/dev/null | tr -d '\r\n')
+    static=$(_ssh 'hostnamectl --static' 2>/dev/null | tr -d '\r\n')
+    published=$(_ssh 'busctl --system call org.freedesktop.Avahi / org.freedesktop.Avahi.Server GetHostNameFqdn' 2>/dev/null | tr -d '\r' | sed -n 's/^s "\(.*\)"$/\1/p')
+    if [ "$kernel" = "$worker" ] && [ "$static" = "$worker" ] && [ "$published" = "$worker.local" ]; then
+        ok "the rig took its worker name as its hostname and publishes $worker.local, not pithead (#4648)"
+    else
+        bad "the rig's names are kernel '${kernel:-none}', static '${static:-none}', published '${published:-none}'; expected $worker and $worker.local (#4648)"
+    fi
+}
+
 phase_provision_hostname_regressions() { # <dashboard-user> <dashboard-password>
     local DASH_USER="$1" DASH_PASS="$2" before after live proposed preview published
     # The card the operator actually read is the wizard's own handoff, and it exists only here —
