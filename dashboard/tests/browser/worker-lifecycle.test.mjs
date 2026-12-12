@@ -316,9 +316,9 @@ for (const theme of ["light", "dark"]) {
 
     await mountUpgrade(ui);
     await page.getByRole("button", { name: "Upgrade rig…" }).click();
-    const confirm = await look(page.getByRole("button", { name: "Confirm upgrade" }));
+    const confirm = page.getByRole("button", { name: "Confirm upgrade" });
     const cancel = await look(page.getByRole("button", { name: "Cancel" }));
     expect(cancel.border).toBe("1px");
-    expect(confirm.background).not.toBe(cancel.background);
+    await expect.poll(async () => (await look(confirm)).background).not.toBe(cancel.background);
   });
 }
