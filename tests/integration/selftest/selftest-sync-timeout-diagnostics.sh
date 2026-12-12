@@ -15,11 +15,11 @@ MONERO_MODE=real
 TOR_MODE=real
 CALLS="$WORK/calls"
 
-SECRET_PW=hunter2-secret-pw
-SECRET_COOKIE=00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff
+SECRET_PW="pw-$(printf 'q%.0s' $(seq 12))"
+SECRET_COOKIE="$(printf 'ab%.0s' $(seq 32))"
 SECRET_PEER=203.0.113.77
 SECRET_ONION="$(printf 'b%.0s' $(seq 56)).onion"
-SECRET_FP=ABCDEF0123456789ABCDEF0123456789ABCDEF01
+SECRET_FP="$(printf 'AB%.0s' $(seq 20))"
 SECRET_LAN=10.84.0.26
 
 monero_fixture() {
