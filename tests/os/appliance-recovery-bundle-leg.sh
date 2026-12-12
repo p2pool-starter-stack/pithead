@@ -52,7 +52,18 @@ grep -q recovery-leg-marker "$ex/bundle/logs/$unit.log" || { echo "recovery bund
 grep -q 'rpc-login \[redacted\]' "$ex/bundle/logs/$unit.log" || { echo "recovery bundle leg: the seeded --rpc-login was not redacted in the archive"; exit 1; }
 ! grep -rqF legsecretpass9 "$ex" || { echo "recovery bundle leg: a seeded secret survived in the archive"; exit 1; }
 grep -q recovery-leg-dummy-marker "$ex/bundle/logs/$dummy.service.log" || { echo "recovery bundle leg: the unit installed at run time was not collected"; exit 1; }
-grep -q recovery-leg-dummy-marker "$ex/bundle/journal/all.log" || { echo "recovery bundle leg: the whole-journal file lacks the dummy unit's line"; exit 1; }
+grep -q recovery-leg-dummy-marker "$ex/bundle/journal/all.log" || {
+    {
+        echo "recovery bundle leg: all.log $(wc -lc <"$ex/bundle/journal/all.log" | tr -s ' ')"
+        jq -c '.files[] | select(.path == "journal/all.log")' "$ex/bundle/manifest.json"
+        jq -c '.failures' "$ex/bundle/manifest.json"
+        head -n 3 "$ex/bundle/journal/all.log" | cut -c1-160
+        tail -n 3 "$ex/bundle/journal/all.log" | cut -c1-160
+        journalctl --no-pager --utc --output=short-iso | grep -c recovery-leg-dummy-marker
+    } >/dev/ttyS0 2>&1
+    echo "recovery bundle leg: the whole-journal file lacks the dummy unit's line"
+    exit 1
+}
 [ -s "$ex/bundle/journal/kernel.log" ] && [ -s "$ex/bundle/journal/boots.txt" ] || { echo "recovery bundle leg: kernel log or boot list is empty"; exit 1; }
 jq -e '.window.oldest_retained_entry and (.journald.disk_usage | length > 0) and (.files | length > 20)' "$ex/bundle/manifest.json" >/dev/null || { echo "recovery bundle leg: manifest lacks the journal facts"; exit 1; }
 quadlet=$(jq -r '[.files[] | select(.path | test("^logs/(monerod|p2pool|tor|dashboard|caddy)\\.service\\.log$")) | select(.lines > 0)] | length' "$ex/bundle/manifest.json")
