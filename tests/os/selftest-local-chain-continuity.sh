@@ -6,7 +6,7 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 td="$(mktemp -d)"
 trap 'rm -rf "$td"' EXIT
 fails=0
-expect() { # <label> <expected> <actual>
+expect() {
     if [ "$2" = "$3" ]; then
         printf '  ok   %s\n' "$1"
     else
@@ -19,7 +19,7 @@ verdict() { tr '\n' ' ' <<<"$1"; }
 # shellcheck source=tests/os/local-chain-continuity.sh
 source "$HERE/local-chain-continuity.sh"
 
-make_chain() { # <dir>
+make_chain() {
     rm -rf "$1"
     mkdir -p "$1/lmdb"
     head -c 3145728 /dev/urandom >"$1/lmdb/data.mdb"
