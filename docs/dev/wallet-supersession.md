@@ -39,7 +39,8 @@ these fields; both commits are full lowercase 40-hex SHAs:
 ```
 
 Job IDs must be distinct positive integers. Supply 1–16 distinct recovery
-references in `bench-ci#N` or `pithead#N` form. Duplicate or extra JSON fields,
+references as free-form audit text (1 to 200 printable ASCII characters, no leading or
+trailing space), such as `owner/repo#N`. Duplicate or extra JSON fields,
 invalid references, oversized input and unsafe evidence refuse the operation.
 
 ## Proof and transition

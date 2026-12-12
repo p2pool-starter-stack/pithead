@@ -15,7 +15,7 @@ python3 "$TEST_DIR/test-payout-pair-runtime.py" || exit 1
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-CI_JOB_DIR="$WORK"
+WALLET_FIXTURE_RECEIPT_DIR="$WORK"
 KEEP=0 BENCH_HOST=dummy-bench RESTORE_DIR=/dummy/baseline E2E_DIR=/dummy/branch
 SSH_OPTS=() FAIL_SCAN=0 FAIL_ADDRESS=0 FAIL_IMPORT=0 FAIL_CLEANUP=0 FAIL_CATCHUP=0
 ok() { printf ' ✓ %s\n' "$*"; }
@@ -48,6 +48,13 @@ wait_for() {
 echo "== wallet fixture: capture, import and readiness gates before cleanup =="
 KEEP=1 wallet_fixture_capture >"$WORK/log"
 assert_eq "keep mode does not capture a fixture" "$(cat "$WORK/log")" ""
+(
+    unset WALLET_FIXTURE_RECEIPT_DIR
+    export CI_JOB_DIR="$WORK"
+    wallet_fixture_capture >"$WORK/log"
+)
+assert_eq "an unset receipt dir skips the receipt even when CI_JOB_DIR is set" "$([ -e "$WORK/wallet-fixture-restore.state" ] && echo present || echo absent)" absent
+rm -f "$WORK/actions" "$WORK/log"
 wallet_fixture_capture >"$WORK/log"
 assert_eq "capture durably arms the job before deployment" "$(cat "$WORK/wallet-fixture-restore.state")" ARMED
 assert_contains "capture arms the binding runner protocol" "$(cat "$WORK/log")" " ✓ WALLET FIXTURE PRESERVATION ARMED"

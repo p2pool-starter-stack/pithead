@@ -7,7 +7,10 @@ retires it instead.
 ## When it applies
 
 `e2e.sh` snapshots the prepared Monero wallet cache before a destructive run and records an `ARMED`
-receipt in the job directory. Its EXIT restore imports the snapshot, runs the readiness gate, removes
+receipt in the directory named by `WALLET_FIXTURE_RECEIPT_DIR`. The variable is optional: when it is unset
+no receipt is written. The harness runs `chmod go-w` on that directory, because the receipt refuses a
+group- or world-writable parent. A runner that tracks receipts exports it as its per-job directory.
+Its EXIT restore imports the snapshot, runs the readiness gate, removes
 the archives and records `READY` then `VERIFIED`. A job cancelled or killed before that leaves the
 receipt `ARMED` (or `NOT_PROVEN` after a failed import) and the snapshot in the job's private scratch.
 The runner cannot finish the restore itself: the generic restore does not apply to a source-checkout
@@ -39,7 +42,8 @@ python3 tests/integration/lib/wallet_fixture_recovery.py \
 ```
 
 The job directory basename must equal `original_job`. Supply 1 to 16 distinct references in
-`bench-ci#N` or `pithead#N` form. Duplicate or extra fields refuse the request. The references are audit
+free-form audit text (1 to 200 printable ASCII characters, no leading or trailing space), such as
+`owner/repo#N`. Duplicate or extra fields refuse the request. The references are audit
 context only; they never stand in for wallet evidence.
 
 The caller owns the job and reservation predicates, as for supersession: a completed local job of the
