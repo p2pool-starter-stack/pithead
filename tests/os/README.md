@@ -588,7 +588,7 @@ and only on a credentialed bench.
 split is submitted with it (`options.require_complete`, `docs/dev/releasing.md`; bench-ci appends
 the flag to each phase of that split), and the run then prints a failed row and exits non-zero when
 any row skipped for a missing input, so the accepted-share row can never pass as a skip on the job
-that gates a release. Until bench-ci#2480 puts `node` on the tier4-kvm harness host, the rig
+that gates a release. Until the bench puts `node` on the tier4-kvm harness host, the rig
 phase's #1867 card-render row is itself one of those missing skips, so that split fails closed on
 it by design. `by-design` and `covered` skips stay accepted — the flag asks one question: did the
 job get every input it said it would run with? The verdict is the pure `require_complete_verdict`

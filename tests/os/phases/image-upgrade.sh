@@ -16,8 +16,6 @@ _image_upgrade_input_run() { # <sub-step> <redacted-command> <command...>
     _image_upgrade_input_failure "$step" "$display" "$rc"
 }
 
-# The same reserved-node inputs the stack phase passes on (#2057). The host is a name or an IPv4
-# literal; since bench-ci#386 the bench hands over its own name, resolved on this host below.
 _image_upgrade_inputs_valid() {
     local host port
     for host in "${PITHEAD_OS_MONERO_NODE_HOST:-}" "${PITHEAD_OS_TARI_NODE_HOST:-}"; do

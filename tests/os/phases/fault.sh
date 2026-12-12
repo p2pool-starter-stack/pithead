@@ -56,10 +56,6 @@ phase_fault() {
             bad "A$i: virsh start failed after the cut, so no boot was judged: $(tr -s '\n' ' ' <<<"$start_out" | cut -c1-200)"
             return
         }
-        # A hard power cycle can hand the guest a NEW DHCP lease; without re-reading it here,
-        # _wait_ssh spends its whole budget probing the address it held before the cut (#2381:
-        # bench-ci job 101 read a booted, unreachable guest as BRICKED — an "all"-phase run had let
-        # the lease this address was based on age out before the fault phase even started).
         _wait_dhcp_ip 60 || true
         if _wait_ssh 300; then
             marker=$(_marker)

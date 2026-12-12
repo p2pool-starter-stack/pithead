@@ -182,12 +182,6 @@ assert_eq "virt-install could not even define the guest: fails, names it unmeasu
 unset -f sbv
 
 echo "== unit: fault_boot_verdict — BRICKED only when the serial shows no GRUB, kernel or login (#2381) =="
-# bench-ci job 101's fault phase reported A1 as BRICKED (disqualifying) while its own
-# pithead-os-serial.log.failed showed GRUB naming the current slot and "pithead login:" ten
-# seconds later — the SSH probe failed, not the boot. tests/os/fault-boot-verdict.sh reads the
-# serial console from the byte offset the power cycle started at and tells the two apart.
-# Mutation run: drop the offset and let it scan the whole log -> the earlier boot's own GRUB/login
-# lines "prove" a boot that never happened after THIS power cut, silently hiding a real brick.
 FBV="$SANDBOX/fault-boot-verdict"
 mkdir -p "$FBV"
 # shellcheck source=tests/os/fault-boot-verdict.sh
@@ -312,10 +306,6 @@ unset -f fault_boot_verdict
 rm -rf "$FBV"
 
 echo "== unit: m10_height_verdict — a readable lower height is chain loss, apart from an unreadable RPC (#2557) =="
-# bench-ci job 840 failed M10.1 with "before: 56540, after: 56040" under one message that also
-# covered an unreadable RPC. The leg now flushes the guest after the pre-cut read, so the verdict
-# can hold the node to that persisted height and name which of the two failures it saw.
-# Mutation run: drop the lower-height branch -> job 840's readable 56040 passes as a recovery.
 mhv() { # <persisted-before> <after> -> "<rc> <verdict-text>"
     local out rc
     out=$(
