@@ -77,6 +77,7 @@ assert_not_contains "the LAN site never hides the log routes" "$LAW_LAN" "respon
 
 assert_contains "boot probe is rewritten to the UI root by default" "$LAW_LAN" "rewrite @boot_health /"$'\n'
 assert_not_contains "default mode never rewrites the boot probe to the state API" "$LAW_CADDY" "rewrite @boot_health /api/state"
+# shellcheck disable=SC1090
 LAW_API_CADDY="$(
     cd "$SANDBOX" && source "$STACK" 2>/dev/null
     set +e
