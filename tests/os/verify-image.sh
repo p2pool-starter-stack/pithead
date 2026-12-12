@@ -33,16 +33,6 @@ rigforge_ref_matches() { # <image-root> <dockerfile> — 0 iff the record matche
     [[ "$pin" =~ ^[0-9a-f]{40}$ ]] && [ -n "$rec" ] && [ "$rec" = "$pin" ] && [ -n "$version" ] &&
         [ "$(cat "$1/opt/rigforge/RIGFORGE_REF" 2>/dev/null)" = "ref=$pin version=$version" ]
 }
-rigforge_rust_seed_ok() {
-    local dir="$1/opt/rigforge/prebuilt/rust" want version
-    [ -e "$dir" ] || return 0
-    want=$(cat "$dir/.sha256" 2>/dev/null)
-    version=$(tr -d ' \t\r\n' 2>/dev/null <"$1/opt/rigforge/VERSION")
-    [ -x "$dir/rigforge" ] && [ -n "$version" ] && [[ "$want" =~ ^[0-9a-f]{64}$ ]] &&
-        [ "$(sha256sum "$dir/rigforge" | cut -d' ' -f1)" = "$want" ] &&
-        grep -q "^ref=[0-9a-f]\{40\} version=$version asset=.* sha256=$want\$" "$dir/.stamp" &&
-        [ "$(stat -c %a "$dir/rigforge")" = 755 ]
-}
 # shellcheck source=tests/os/verify-image-artifact-helpers.sh
 . "$SCRIPT_DIR/verify-image-artifact-helpers.sh"
 # Sourcing defines the helpers and runs nothing, so the self-tests drive the REAL comparisons.

@@ -77,3 +77,14 @@ wizard_server_matches() { # <container-archive> <expected-server.py>
     helper_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     python3 "$helper_dir/check-wizard-archive.py" "$1" "$2"
 }
+
+rigforge_rust_seed_ok() {
+    local dir="$1/opt/rigforge/prebuilt/rust" want version
+    [ -e "$dir" ] || return 0
+    want=$(cat "$dir/.sha256" 2>/dev/null)
+    version=$(tr -d ' \t\r\n' 2>/dev/null <"$1/opt/rigforge/VERSION")
+    [ -x "$dir/rigforge" ] && [ -n "$version" ] && [[ "$want" =~ ^[0-9a-f]{64}$ ]] &&
+        [ "$(sha256sum "$dir/rigforge" | cut -d' ' -f1)" = "$want" ] &&
+        grep -q "^ref=[0-9a-f]\{40\} version=$version asset=.* sha256=$want\$" "$dir/.stamp" &&
+        [ "$(stat -c %a "$dir/rigforge")" = 755 ]
+}
