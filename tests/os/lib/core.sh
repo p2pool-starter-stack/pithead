@@ -104,6 +104,16 @@ _reboot_wait() { # $1 = the command that reboots the guest, $2 = seconds to wait
     _ssh "$1" >/dev/null 2>&1 || true # the session dies with the reboot
     _wait_new_boot "$before" "$2"
 }
+_poweroff_wait() {
+    local deadline=$(($(date +%s) + ${1:-60})) state=''
+    _ssh 'systemctl poweroff' >/dev/null 2>&1 || true
+    while :; do
+        state=$(virsh domstate "$VM" 2>/dev/null) || state=''
+        [ "$state" = "shut off" ] && return 0
+        [ "$(date +%s)" -lt "$deadline" ] || break; sleep 1
+    done
+    info "guest reads '${state:-unreadable}' at its poweroff deadline — teardown forces it" && return 1
+}
 # Classify why _wait_ssh gave up, using only signals that do NOT need a working SSH session — the
 # guest either isn't running, isn't the one we're still probing, or is running and refusing the
 # connection (sshd not up yet, or genuinely dead) vs. not answering the network at all. $1 is the

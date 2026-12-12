@@ -21,8 +21,7 @@
 phase_install_prefill_submit_leg() { # <target-disk> <expected-wallet>
     local target_disk="$1" expected_wallet="$2" token="" tries=0 jar scode handoff="" page_err=""
     info "pre-fill submit leg (#1846) — the previous machine's answers, submitted as a browser does"
-    _ssh "systemctl poweroff" 2>/dev/null || true
-    sleep 8
+    _poweroff_wait 60 || true
     vm_destroy_or_refuse || return
     : >"$SERIAL"
     kvm_preflight || exit 1 # #1059: never boot a 16 GiB guest the host cannot back

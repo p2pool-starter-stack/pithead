@@ -152,8 +152,7 @@ _phase_install_restore() {
             ok "restore leg: staged the signed v1.20.0 encrypted fixture and planted target chain data"
             ;;
         esac
-        _ssh "systemctl poweroff" 2>/dev/null || true
-        sleep 8
+        _poweroff_wait 60 || true
         vm_destroy_or_refuse || return
 
         # The N-1 archive follows the source restore onto its now-provisioned disk, so keep has data to preserve.
