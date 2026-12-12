@@ -243,6 +243,7 @@ phase_image_upgrade() {
         bad "guest-local reflink volume teardown did not finish"
     fi
     if [ "$rc" -eq 0 ] && [ "$cleanup_rc" -eq 0 ]; then
+        _image_upgrade_rigforge_binary_row
         ok "deployed image upgrade and exact rollback passed in the disposable guest"
     else
         bad "deployed image upgrade gate failed (${guest_failure:-stage=unattributed exit=$rc})"
