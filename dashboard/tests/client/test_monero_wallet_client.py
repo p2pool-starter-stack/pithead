@@ -65,7 +65,7 @@ class TestConstruction:
         assert MoneroWalletClient(url="http://x", username="", password="")._auth is None
 
 
-class TestGetConfirmedPayouts:
+class TestScan:
     def _client(self):
         return MoneroWalletClient(username="wallet", password="p")
 
