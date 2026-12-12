@@ -40,3 +40,25 @@ notification and the real API probe, and verifies cleanup.
 The translation rules the spike established, with evidence, live in
 [`docs/dev/dual-distribution-plan.md`](../docs/dev/dual-distribution-plan.md)
 (Runtime architecture) and on issue #78.
+
+## RigForge Rust binary seed
+
+The image build bakes the pinned RigForge tree at `/opt/rigforge` and, next to it,
+the RigForge Rust release binary when the pinned release carries one.
+`os/rootfs/fetch-rigforge-rust.sh` reads the baked tree's `VERSION`, takes the release
+tag `v<VERSION>` (never `latest`), lists that release's assets and picks the one whose
+name contains `x86_64-unknown-linux-musl`. It downloads the asset and the release's
+`SHA256SUMS`, and installs the binary only when the asset's line in `SHA256SUMS` matches.
+
+| Outcome | Result |
+|---|---|
+| Asset present, checksum matches | Installed root-owned, mode 0755, at `/opt/rigforge/prebuilt/rust/rigforge`, with `.sha256` and a `.stamp` recording ref, version, asset and sha256 |
+| No release for the tag, or no matching asset | The build prints a `rigforge rust: skip:` line and continues; no seed is baked and the appliance keeps the Bash path |
+| Checksum mismatch, asset absent from `SHA256SUMS`, or a listing or download that fails | The build fails and nothing is installed |
+
+The seed lives under `prebuilt/` because `pithead-sync` does not sync a top-level
+`prebuilt` directory as a tree file, the same as the baked XMRig. `tests/os/verify-image.sh`
+passes when no seed is baked, or when the seed matches its recorded sha256 and the stamp's
+version equals the baked tree's `VERSION`. `RIGFORGE_RELEASE_API_BASE` and
+`RIGFORGE_RELEASE_DOWNLOAD_BASE` override the release URLs;
+`tests/os/selftest-rigforge-rust-bake.sh` uses them with `file://` fixtures and no network.
