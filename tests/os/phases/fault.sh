@@ -58,7 +58,7 @@ phase_fault() {
         }
         # A hard power cycle can hand the guest a NEW DHCP lease; without re-reading it here,
         # _wait_ssh spends its whole budget probing the address it held before the cut (#2381:
-        # bench-ci job 101 read a booted, unreachable guest as BRICKED — an "all"-phase run had let
+        # A bench run read a booted, unreachable guest as BRICKED — an "all"-phase run had let
         # the lease this address was based on age out before the fault phase even started).
         _wait_dhcp_ip 60 || true
         if _wait_ssh 300; then

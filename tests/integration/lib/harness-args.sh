@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# --harness-arg: bench-ci#46 forwards a hand-picked run.sh phase selection this way. Allowlisted
+# --harness-arg: the bench forwards a hand-picked run.sh phase selection this way. Allowlisted
 # ONLY — never built into a shell string from the raw value (#2179) — and refused up front, before
 # any bench work, exactly like the --scenario mode restriction next to its call site: --mode check
 # runs nothing but --check, so a destructive addition here would join a run the mode promises never

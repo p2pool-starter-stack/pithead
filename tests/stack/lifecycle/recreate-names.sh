@@ -4,7 +4,7 @@
 # "<12-hex>_<name>" (#2595). Sourced by tests/stack/test-lifecycle.sh.
 
 echo "== unit: an apply never ends with a service under compose's recreate name (#2595) =="
-# Replays bench job 840: the first pass creates 4556c4f42f1d_monerod, then aborts on p2pool's
+# Replays a bench run: the first pass creates 4556c4f42f1d_monerod, then aborts on p2pool's
 # state conflict before removing the old monerod; the #2293 retry removes the old monerod as
 # surplus and starts the replacement without renaming it. The stub's container list is a file.
 RN="$SANDBOX/recreate-names"
@@ -43,7 +43,7 @@ assert_eq "the rename waits until the old container is gone" "$(grep -c 'Renamed
 assert_not_contains "a rename blocked by the old container is not reported as a fault" "$rn_out" "should be named"
 
 echo "== unit: compose_up_checked retries once when the engine's stop API times out (#3300) =="
-# Replays bench job 267: the old dashboard outlived its grace period, was SIGKILLed, and Podman
+# Replays a bench run: the old dashboard outlived its grace period, was SIGKILLed, and Podman
 # answered the stop with a 500 about the exit file. The container is stopped on the second pass.
 ST="$SANDBOX/stop-timeout"
 mkdir -p "$ST"

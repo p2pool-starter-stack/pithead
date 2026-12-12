@@ -206,7 +206,7 @@ assert_not_contains "the docker render carries no podman pin" \
     "$(grep '^Environment=' "$PCE/units/pithead-control.service")" "podman"
 
 echo "== unit: the rendered control unit self-heals a transient failure instead of wedging until reboot (#2219) =="
-# #2219, measured on bench-ci job 186: control-run-pending exited 1 on a transient "not fully set
+# #2219, measured on a bench run: control-run-pending exited 1 on a transient "not fully set
 # up yet" read, several requests queued in the same window each re-fired the .path trigger, and
 # that burst tripped systemd's DEFAULT start-limit (5 starts / 10s — this unit carried no override).
 # Once tripped, the unit went start-limit-hit and nothing re-armed it — not the stack finishing

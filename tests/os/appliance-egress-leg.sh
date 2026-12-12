@@ -223,7 +223,7 @@ _egress_self_test() {
         f=$((f + 1))
     }
 
-    # bench-ci#532: a probe executable that cannot run is a counted failure, never a pass, on a
+    # A probe executable that cannot run is a counted failure, never a pass, on a
     # green phase and on an already-red one alike. Once for curl, once for the v6 guard's cat.
     local phase_rc
     for phase_rc in 0 1; do

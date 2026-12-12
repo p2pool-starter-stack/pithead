@@ -2,7 +2,7 @@
 #
 # Self-test for bench-verify-egress.sh naming each persistent public socket's DIRECTION (#2549).
 #
-# Bench job 814 FAILed the Tor-down row with "tari: 2 PERSISTENT PUBLIC connection(s) — CLEARNET
+# A bench run FAILed the Tor-down row with "tari: 2 PERSISTENT PUBLIC connection(s) — CLEARNET
 # LEAK" while Tari's own log read OFFLINE (0 peer connections) all phase. The verifier had dropped
 # both ports, so nothing could say whether Tari dialled out or a client reached its published
 # gRPC listener. It now labels each socket; these cases pin that the label never waives the FAIL.

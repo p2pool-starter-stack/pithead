@@ -5,7 +5,7 @@
 # Sourced by e2e.sh, which supplies on_bench/ok/warn and RESTORE_DIR. The restore re-arms the sync
 # gate (#35, #2763): "synced" and "healthy" can both read true before the dashboard's next poll
 # starts P2Pool and xmrig-proxy again, and grade_restore_identity then reports `not-running`, which
-# discards a correct restore (bench-ci#1277, #1298). Two consecutive running samples, as
+# discards a correct restore. Two consecutive running samples, as
 # assert_mining_probe_ready requires of the source-image fixture (#3130), reject a transient start.
 # The wait only delays the proof: the proof still fails for any service that is not running.
 

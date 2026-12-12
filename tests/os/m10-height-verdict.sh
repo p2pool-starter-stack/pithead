@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 #
-# Judges monerod's height across one M10 power cut (#2557). bench-ci job 840 failed M10.1 with
+# Judges monerod's height across one M10 power cut (#2557). A bench run failed M10.1 with
 # "before: 56540, after: 56040": a readable node exactly 500 blocks lower. The pre-cut height was
 # read from RPC with nothing flushed, and monerod's default db-sync-mode (fast:async, LMDB
 # MDB_NOSYNC) commits blocks it never fsyncs, so a cut legitimately discards whatever the guest

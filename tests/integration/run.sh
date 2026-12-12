@@ -211,7 +211,7 @@ main() {
             scratch_device=$(stat -c %d "$f") && parent_device=$(stat -c %d "$TMPDIR/..") &&
                 test -n "$scratch_device" && test "$scratch_device" = "$parent_device"
             rc=$?; rm -f "$f" || exit 1; exit "$rc"'
-        assert_rc "runner scratch usable in target rx shell (bench-ci#965)" "$?" 0
+        assert_rc "runner scratch usable in target rx shell" "$?" 0
         [ "$IT_FAIL" -eq 0 ] || return 1
     fi
     preflight

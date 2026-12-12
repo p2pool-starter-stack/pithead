@@ -68,7 +68,7 @@ run_support_bundle() { :; }
 run_cli_wizard_defaults() { :; }
 run_restore_dashboard_probe() { :; }
 run_tari_background_sync() { :; }
-assert_mining_probe_ready() { [ "$1" = "source image fixture (bench-ci#1276)" ]; }
+assert_mining_probe_ready() { [ "$1" = "source image fixture" ]; }
 service_state() { echo 'running none'; }
 svc_state_of() { printf '%s' "${1%% *}"; }
 run_lifecycle

@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 #
 # Distinguishes "the guest never booted" from "the guest booted but the probe could not reach it"
-# in the fault-injection phase's power-cut legs (#2381). bench-ci job 101 saw phase_fault's A1 leg
+# in the fault-injection phase's power-cut legs (#2381). A bench run saw phase_fault's A1 leg
 # report BRICKED — the one disqualifying verdict — after a `phases: [all]` run, while the job's own
 # pithead-os-serial.log.failed showed GRUB naming the current slot, the kernel booting, and
 # "pithead login:" ten seconds later: the guest was up, and it was the SSH probe (not the boot)
