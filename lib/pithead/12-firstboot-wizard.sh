@@ -118,7 +118,7 @@ firstboot_wizard() {
         warn "Running the stack from a USB stick is unsupported — it is too slow for the chain and the stick will wear out."
     fi
     load_baked_images "$image"
-    [ -f "$PWD/config.json" ] || [ -f "$PWD/machine-role" ] || reconcile_appliance_hostname wizard
+    [ -f "$PWD/config.json" ] || [ -f "$PWD/machine-role" ] || reconcile_appliance_hostname wizard || warn "The setup page keeps the machine's current local network name."
     local cert_fp=""
 
     # shellcheck disable=SC2064
@@ -174,7 +174,6 @@ firstboot_wizard() {
             fi
             if [ "$rrc" -eq 0 ]; then
                 log "Rig settings accepted."
-                (reconcile_appliance_hostname rig) || warn "The rig's local network name could not be set; it keeps its current name."
                 local rig_worker rig_pool rig_token
                 rig_worker=$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)
                 rig_pool=$(jq -r '.pool // ""' "$PWD/rig.json" 2>/dev/null)
@@ -225,6 +224,7 @@ firstboot_wizard() {
                 sleep 8 # long enough for the page's poll to show the saved state
                 "$engine" rm -f pithead-wizard >/dev/null 2>&1 || true
                 wizard_clear_submission_transaction "$spool" || return 1
+                (reconcile_appliance_hostname rig) || warn "The rig's local network name could not be set; it keeps its current name."
                 _console "Rig settings saved: $rig_worker ($(appliance_published_name)) -> stratum+tcp://$rig_pool."
                 # Mine now, on this boot. Every later boot goes through pithead-boot, whose own
                 # condition now covers the marker just written — there is no second wizard and no
@@ -290,8 +290,6 @@ firstboot_wizard() {
                     sleep 2
                     continue
                 fi
-                # Rename BEFORE the handoff below (#2350): `(setup)` further down applied it too
-                # late — after the operator had already seen and acked the card naming the OLD box.
                 local DASHBOARD_HOST stratum_addr dash_user dash_pass miner_connection
                 miner_connection=$(wizard_prepare_miner_connection "$candidate" "$installer" "$spool") || error "Could not prepare miner connection credentials safely."
                 DASHBOARD_HOST=$(resolve_default "$(jq -r '.dashboard.host // empty' "$candidate" 2>/dev/null)" "")

@@ -20,7 +20,10 @@ cl_run() {
             echo "$*" >&2
             exit 1
         }
-        appliance_mdns_taken() { [ -f "taken-$1" ]; }
+        appliance_mdns_taken() {
+            [ -z "${CL_PROBE_ERR:-}" ] || return 2
+            [ -f "taken-$1" ]
+        }
         appliance_mdns_settle() { :; }
         boot_is_removable() { [ -n "${CL_STICK:-}" ]; }
         appliance_mdns_interfaces() { :; }
@@ -30,7 +33,10 @@ cl_run() {
         hostnamectl() {
             case "$1" in
             --static) hostname ;;
-            hostname) printf '%s' "$2" >kernel-name ;;
+            hostname)
+                [ -z "${CL_HOSTNAME_FAIL:-}" ] || return 1
+                printf '%s' "$2" >kernel-name
+                ;;
             esac
         }
         sudo() {
@@ -81,7 +87,7 @@ cl_run() {
 }
 
 cl_reset() {
-    rm -f "$CL"/taken-* "$CL"/kernel-name "$CL"/machine-role "$CL"/rig.json "$CL"/machine-name
+    rm -f "$CL"/taken-* "$CL"/kernel-name "$CL"/machine-role "$CL"/rig.json "$CL"/machine-name "$CL"/config.json
 }
 
 cl_reset
@@ -107,6 +113,19 @@ cl_reset
 printf 'pithead pithead\n' >"$CL/machine-name"
 : >"$CL/taken-pithead"
 assert_eq "an established name is kept at boot, whatever answers for it on the LAN" "$(cl_run reconcile coordinator)" 'pithead'
+cl_reset
+: >"$CL/config.json"
+: >"$CL/taken-pithead"
+assert_eq "a coordinator installed before this change keeps pithead.local, whatever answers for it" "$(cl_run reconcile coordinator)" 'pithead'
+assert_eq "an upgraded coordinator's name is remembered as established" "$(cat "$CL/machine-name")" 'pithead pithead'
+cl_reset
+assert_eq "a probe that cannot run claims the name without remembering it" "$(
+    CL_PROBE_ERR=1 cl_run reconcile coordinator
+    [ -e "$CL/machine-name" ] && echo remembered || echo forgotten
+)" 'pitheadforgotten'
+cl_reset
+assert_eq "a coordinator whose hostname cannot be set fails the apply" "$(CL_HOSTNAME_FAIL=1 cl_run reconcile coordinator >/dev/null 2>&1 && echo ok || echo failed)" 'failed'
+assert_eq "the setup page carries on when its hostname cannot be set" "$(CL_HOSTNAME_FAIL=1 cl_run reconcile wizard >/dev/null 2>&1 && echo ok || echo failed)" 'ok'
 printf 'rack-2 rack-2\n' >"$CL/machine-name"
 assert_eq "renaming the machine drops the remembered claim of the old name" "$(cl_run settled rack coordinator)" 'rack'
 cl_reset

@@ -49,6 +49,10 @@ appliance_claim_mdns_label() {
         [ "$n" -eq 0 ] || candidate="$base-$n"
         rc=0
         appliance_mdns_taken "$candidate" || rc=$?
+        if [ "$rc" -eq 2 ]; then
+            printf '%s' "$base"
+            return 2
+        fi
         if [ "$rc" -ne 0 ]; then
             printf '%s' "$candidate"
             return 0
@@ -100,8 +104,13 @@ appliance_settled_mdns_label() {
         printf '%s' "$saved_label"
         return 0
     fi
+    if [ "$persist" -eq 1 ] && [ "$role" != rig ] && [ "$(machine_role)" != rig ] && [ -f "$PWD/config.json" ]; then
+        printf '%s %s\n' "$base" "$base" >"$file" 2>/dev/null || true
+        printf '%s' "$base"
+        return 0
+    fi
     label=$(appliance_claim_mdns_label "$base") || rc=$?
-    [ "$persist" -eq 0 ] || printf '%s %s\n' "$base" "$label" >"$file" 2>/dev/null || true
+    [ "$persist" -eq 0 ] || [ "$rc" -ne 0 ] || printf '%s %s\n' "$base" "$label" >"$file" 2>/dev/null || true
     printf '%s' "$label"
     return "$rc"
 }

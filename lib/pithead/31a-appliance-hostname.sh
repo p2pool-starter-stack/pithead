@@ -56,14 +56,16 @@ appliance_reconcile_mdns_interfaces() {
 # Resolution and preview use the pure label helper above, never this privileged step.
 reconcile_appliance_hostname() {
     [ "${PITHEAD_DRY_RUN:-0}" != 1 ] || return 0
-    local name refresh=0 ifaces nics
+    local name refresh=0 ifaces nics fail=error
+    case "${1:-}" in wizard | rig) fail=warn ;; esac
+    [ "$(machine_role)" != rig ] || fail=warn
     if appliance_reconcile_mdns_interfaces; then refresh=1; fi
     name=$(appliance_machine_name "${1:-}")
     if [ -n "$name" ]; then
-        name=$(appliance_settled_mdns_label "$name" "${1:-}") || warn "No free local network name was found; keeping ${name}.local."
+        name=$(appliance_settled_mdns_label "$name" "${1:-}") || warn "Could not confirm a free local network name; using ${name}.local."
         if [ "$(hostname)" != "$name" ] || [ "$(hostnamectl --static 2>/dev/null)" != "$name" ]; then
             ensure_etc_overlay &&
-                sudo hostnamectl hostname "$name" || warn "Could not set this appliance's hostname; it keeps its current name."
+                sudo hostnamectl hostname "$name" || "$fail" "Could not set this appliance's hostname. Retry apply."
             ifaces=$(appliance_mdns_interfaces) || ifaces=""
             if [ -n "$ifaces" ]; then
                 IFS=, read -ra nics <<<"$ifaces"
