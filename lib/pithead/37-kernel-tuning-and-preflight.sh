@@ -155,7 +155,7 @@ check_disk_grouped() {
         [ -n "$mount" ] || continue
         gib=$(disk_component_gib "$comp" "$prune")
         used_kb=$(du -sk "$dir" 2>/dev/null | awk '{print $1}' || true)
-        used_gib=$(( ${used_kb:-0} / 1048576 ))
+        used_gib=$((${used_kb:-0} / 1048576))
         [ "$used_gib" -le "$gib" ] || used_gib="$gib"
 
         idx=-1

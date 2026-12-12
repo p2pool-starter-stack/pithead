@@ -1,6 +1,8 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?run through tests/stack/run.sh}"
 echo "== unit: check_disk_grouped counts data already stored (#4597) =="
+md="$DM/monero" td="$DM/tari" pd="$DM/p2pool" dd="$DM/dashboard" rd="$DM/tor"
+one_map="$md=/data $td=/data $pd=/data $dd=/data $rd=/data /data=/data"
 cat >"$DISK/bin/du" <<'EOF2'
 #!/usr/bin/env bash
 path="${!#}"
