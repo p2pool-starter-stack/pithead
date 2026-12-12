@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 import argparse
-import glob
+import fnmatch
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
-import yaml
+try:
+    import yaml
+except ImportError:
+    sys.exit("proof-manifest.py needs PyYAML (python3-yaml)")
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "tests" / "proof-manifest.json"
@@ -27,8 +31,24 @@ UNKNOWN_CHANGE_POLICY = (
 )
 
 
-def rel(path):
-    return str(Path(path).relative_to(ROOT))
+def tracked_files():
+    command = ["git", "-C", str(ROOT), "ls-files", "-z"]  # noqa: S607
+    out = subprocess.run(command, check=True, capture_output=True, text=True).stdout  # noqa: S603
+    return sorted(name for name in out.split("\0") if name and (ROOT / name).is_file())
+
+
+TRACKED = tracked_files()
+TRACKED_SET = set(TRACKED)
+
+
+def is_test_file(path):
+    name = Path(path).name
+    parts = Path(path).parts
+    if name.startswith("lib") or "lib" in parts or "fixtures" in parts or "node_modules" in parts:
+        return False
+    if path.startswith("scripts/") and not name.startswith(("test", "selftest", "prove")):
+        return False
+    return path.endswith(TEST_SUFFIXES)
 
 
 def load_makefile():
@@ -49,28 +69,24 @@ def load_makefile():
 def expand_token(token):
     token = token.removeprefix("./")
     if "*" in token:
-        return sorted(rel(p) for p in glob.glob(str(ROOT / token)) if Path(p).is_file())
-    path = ROOT / token
-    if path.is_file():
+        return [p for p in TRACKED if fnmatch.fnmatchcase(p, token) and is_test_file(p)]
+    if token in TRACKED_SET and is_test_file(token):
         return [token]
     return []
 
 
 def files_under(directory):
-    base = ROOT / directory
-    if not base.is_dir():
-        return []
     found = []
-    for path in sorted(base.rglob("*")):
-        if not path.is_file() or "node_modules" in path.parts or "fixtures" in path.parts:
+    for path in TRACKED:
+        if not path.startswith(directory + "/") or not is_test_file(path):
             continue
-        name = path.name
+        name = Path(path).name
         if name.startswith("test_") and name.endswith(".py"):
-            found.append(rel(path))
+            found.append(path)
         elif name.endswith((".test.mjs", ".spec.mjs", ".spec.ts", ".spec.js")):
-            found.append(rel(path))
+            found.append(path)
         elif name.startswith(("test-", "test_", "selftest")) and name.endswith(".sh"):
-            found.append(rel(path))
+            found.append(path)
     return found
 
 
@@ -79,8 +95,7 @@ def files_in_command(command):
     for token in FILE_RE.findall(command):
         found.extend(expand_token(token))
     for token in DIR_RE.findall(command):
-        if (ROOT / token).is_dir():
-            found.extend(files_under(token))
+        found.extend(files_under(token))
     return found
 
 
@@ -130,6 +145,17 @@ def matrix_files(matrix):
     return found
 
 
+def stack_blocks():
+    text = (ROOT / "tests/stack/run.sh").read_text()
+    blocks = {}
+    for number, body in re.findall(r"^if in_block (\d+); then\n(.*?)^fi$", text, re.M | re.S):
+        names = re.findall(r'(?:source|bash) "\$HERE/([\w./-]+\.sh)"', body)
+        blocks[number] = sorted(
+            {f"tests/stack/{n}" for n in names if f"tests/stack/{n}" in TRACKED_SET}
+        )
+    return blocks
+
+
 def job_gate(workflow_file, workflow, job_id, job, targets):
     commands = []
     for step in job.get("steps") or []:
@@ -165,6 +191,10 @@ def job_gate(workflow_file, workflow, job_id, job, targets):
         "tests": sorted(set(tests)),
     }
     gate.update(thresholds(all_commands))
+    if any("tests/stack/run.sh" in c for c in commands):
+        blocks = stack_blocks()
+        gate["block_tests"] = blocks
+        gate["tests"] = sorted(set(gate["tests"]) | {t for v in blocks.values() for t in v})
     return gate
 
 
@@ -198,19 +228,46 @@ def ci_gates(targets):
     return gates
 
 
+def kvm_sources(start):
+    names = {Path(p).name: p for p in TRACKED if p.startswith("tests/os/") and p.endswith(".sh")}
+    seen = []
+    queue = [start]
+    while queue:
+        path = queue.pop()
+        if path in seen:
+            continue
+        seen.append(path)
+        for line in (ROOT / path).read_text().splitlines():
+            if re.match(r"\s*(source|\.)\s", line):
+                for token in re.findall(r"([\w-]+\.sh)", line):
+                    if token in names:
+                        queue.append(names[token])
+    return sorted(p for p in seen if p != start)
+
+
 def kvm_phases():
     text = (ROOT / "tests/os/run.sh").read_text()
+    functions = dict(re.findall(r"^([a-z0-9-]+)\) _run_phase [a-z0-9-]+ (phase_\w+)", text, re.M))
+    all_body = text[text.index("\nall)") :].split(";;")[0]
+    all_phases = re.findall(r"_run_phase ([a-z0-9-]+) ", all_body)
+    defining = {}
+    for path in TRACKED:
+        if path.startswith("tests/os/phases/") and path.endswith(".sh"):
+            for fn in re.findall(r"^(phase_\w+)\(\)", (ROOT / path).read_text(), re.M):
+                defining[fn] = path
     match = re.search(r"--phase ([a-z0-9|-]+)\]", text)
     phases = []
     for name in match.group(1).split("|"):
         entry = {"phase": name, "tests": []}
-        for candidate in (f"tests/os/phases/{name}.sh",):
-            if (ROOT / candidate).is_file():
-                entry["tests"].append(candidate)
+        if name == "all":
+            entry["runs"] = all_phases
+        elif functions.get(name) in defining:
+            start = defining[functions[name]]
+            entry["tests"] = sorted({start, *kvm_sources(start)})
         phases.append(entry)
     return {
         "driver": "tests/os/run.sh",
-        "driver_tests": sorted(rel(p) for p in (ROOT / "tests/os").glob("selftest*.sh")),
+        "driver_tests": [p for p in TRACKED if re.fullmatch(r"tests/os/selftest[^/]*\.sh", p)],
         "phases": phases,
     }
 
@@ -221,10 +278,14 @@ def e2e_modes():
     for name, body in re.findall(r"^\s+(check|targeted|matrix)\) phases=(.+?)(?:;;)?$", text, re.M):
         flags = sorted(set(re.findall(r"--[a-z][a-z0-9-]*", body)))
         modes[name] = flags
+    borrowed = re.search(r'HARNESS_PHASE_ARGS:-\}" \] \|\| phases="\$phases([^"]*)"', text)
     return {
         "driver": "tests/integration/e2e.sh",
         "harness": "tests/integration/run.sh",
         "modes": modes,
+        "borrowed_miner_flags": sorted(set(re.findall(r"--[a-z][a-z0-9-]*", borrowed.group(1))))
+        if borrowed
+        else [],
     }
 
 

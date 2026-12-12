@@ -100,11 +100,13 @@ and the bench drivers; nothing in it is written by hand.
 
 - `github_gates` has one entry per job of every workflow that triggers on `pull_request`:
   the workflow and job, the pull-request path filter (`"all"` when there is none), the
-  runner platforms, the matrix axes (the five Shell blocks, the nine prerequisite
+  runner platforms, the matrix axes (the five Shell blocks with the suites each sources, the nine prerequisite
   fragments), the Make targets the job reaches, the test files those commands name or glob,
   and the coverage thresholds they enforce (80% total, 90% changed-line).
-- `bench_tiers` lists the `tier4-kvm` phases from `tests/os/run.sh` with the phase file each
-  runs, and the `tier4-e2e` modes with the harness phase flags each one passes.
+- `bench_tiers` lists the `tier4-kvm` phases from `tests/os/run.sh` with the phase file that
+  defines each one and the files it sources (`all` names the phases it runs), and the
+  `tier4-e2e` modes with the harness phase flags each one passes, plus the flags a borrowed
+  miner adds. Files come from `git ls-files`, so untracked local files never enter it.
 - `unknown_change_policy` keeps every gate required for a change no entry maps to or that
   touches shared inputs. The manifest widens the proof a change gets; it never narrows it.
 
@@ -116,8 +118,8 @@ manifest diff in review. After an intended change, run
 `scripts/lint/test-proof-manifest.py` checks the required entries and that a manifest with a
 dropped test, or none, fails the check.
 
-This is the inventory only. No bench-ci or release gate reads the manifest yet, and it does
-not record per-assertion identities or timing baselines; those follow once consumers agree
+This is the inventory only. It records files, blocks, phases and flags, not per-assertion
+identities, the release-only e2e modes (xvb, image-upgrade) or timing baselines. No bench-ci or release gate reads the manifest yet; those follow once consumers agree
 the contract (#3891).
 
 ## What a PR must prove

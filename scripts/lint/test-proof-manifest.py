@@ -48,6 +48,21 @@ if (
     not in gates["integration-mini-stack/mini-stack"]["tests"]
 ):
     fail("mini-stack real-wallet witness missing")
+if sorted(gates["shell/shell-block"]["block_tests"]) != ["1", "2", "3", "4", "5"]:
+    fail("per-block stack suites not recorded")
+if "tests/stack/doctor/test-doctor.sh" not in gates["shell/shell-block"]["tests"]:
+    fail("stack domain suite missing from the block gate")
+if any(t.endswith(("/lib.sh", "build-pithead.sh")) for g in gates.values() for t in g["tests"]):
+    fail("a helper is listed as a test")
+if "--rigforge" not in committed["bench_tiers"]["tier4-e2e"]["borrowed_miner_flags"]:
+    fail("borrowed-miner e2e flags missing")
+if "tests/os/phases/pool-heal.sh" not in [
+    t
+    for p in committed["bench_tiers"]["tier4-kvm"]["phases"]
+    if p["phase"] == "p2pool-heal"
+    for t in p["tests"]
+]:
+    fail("p2pool-heal phase file not mapped")
 if "tests/os/selftest-tls-continuity.sh" not in gates["shell/shell-standalone"]["tests"]:
     fail("globbed OS selftests missing from the standalone gate")
 

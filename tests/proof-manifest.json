@@ -1,6 +1,10 @@
 {
   "bench_tiers": {
     "tier4-e2e": {
+      "borrowed_miner_flags": [
+        "--rigforge",
+        "--rigforge-control"
+      ],
       "driver": "tests/integration/e2e.sh",
       "harness": "tests/integration/run.sh",
       "modes": {
@@ -134,13 +138,32 @@
         {
           "phase": "install",
           "tests": [
-            "tests/os/phases/install.sh"
+            "tests/os/lib/redact-addr.sh",
+            "tests/os/miner-connection-leg.sh",
+            "tests/os/phases/install-commit.sh",
+            "tests/os/phases/install-fresh-start.sh",
+            "tests/os/phases/install-initial.sh",
+            "tests/os/phases/install-reinstall.sh",
+            "tests/os/phases/install-restore-preboot.sh",
+            "tests/os/phases/install-restore.sh",
+            "tests/os/phases/install-rig.sh",
+            "tests/os/phases/install.sh",
+            "tests/os/restore-fixture-fingerprints.sh"
           ]
         },
         {
           "phase": "provision",
           "tests": [
-            "tests/os/phases/provision.sh"
+            "tests/os/lib/redact-addr.sh",
+            "tests/os/migration-recovery.sh",
+            "tests/os/migration-same-version-fallback.sh",
+            "tests/os/miner-connection-leg.sh",
+            "tests/os/phases/provision-initial.sh",
+            "tests/os/phases/provision-migration.sh",
+            "tests/os/phases/provision-power-cut.sh",
+            "tests/os/phases/provision-reboot.sh",
+            "tests/os/phases/provision.sh",
+            "tests/os/soak-record.sh"
           ]
         },
         {
@@ -152,6 +175,7 @@
         {
           "phase": "rig",
           "tests": [
+            "tests/os/lib/redact-addr.sh",
             "tests/os/phases/rig.sh"
           ]
         },
@@ -170,50 +194,70 @@
         {
           "phase": "fault",
           "tests": [
+            "tests/os/lib/redact-addr.sh",
             "tests/os/phases/fault.sh"
           ]
         },
         {
           "phase": "reset",
           "tests": [
+            "tests/os/coordinator-setup-again-leg.sh",
+            "tests/os/phases/reset-config.sh",
+            "tests/os/phases/reset-slot.sh",
+            "tests/os/phases/reset-stack-stop.sh",
             "tests/os/phases/reset.sh"
           ]
         },
         {
           "phase": "image-upgrade",
           "tests": [
+            "tests/os/lib/input-failure.sh",
+            "tests/os/lib/redact-addr.sh",
             "tests/os/phases/image-upgrade.sh"
           ]
         },
         {
           "phase": "crossupdate",
           "tests": [
+            "tests/os/lib/redact-addr.sh",
             "tests/os/phases/crossupdate.sh"
           ]
         },
         {
           "phase": "realupgrade",
           "tests": [
-            "tests/os/phases/realupgrade.sh"
+            "tests/os/phases/realupgrade.sh",
+            "tests/os/realupgrade-helpers.sh",
+            "tests/os/realupgrade-legs.sh"
           ]
         },
         {
           "phase": "realupgrade-main",
-          "tests": []
+          "tests": [
+            "tests/os/phases/realupgrade.sh",
+            "tests/os/realupgrade-helpers.sh",
+            "tests/os/realupgrade-legs.sh"
+          ]
         },
         {
           "phase": "realupgrade-negctl",
-          "tests": []
+          "tests": [
+            "tests/os/phases/realupgrade.sh",
+            "tests/os/realupgrade-helpers.sh",
+            "tests/os/realupgrade-legs.sh"
+          ]
         },
         {
           "phase": "stack",
           "tests": [
+            "tests/os/lib/redact-addr.sh",
             "tests/os/phases/stack.sh"
           ]
         },
         {
           "phase": "tor-heal",
           "tests": [
+            "tests/os/lib/redact-addr.sh",
             "tests/os/phases/tor-heal.sh"
           ]
         },
@@ -231,16 +275,34 @@
         },
         {
           "phase": "p2pool-heal",
-          "tests": []
+          "tests": [
+            "tests/os/lib/redact-addr.sh",
+            "tests/os/phases/pool-heal.sh"
+          ]
         },
         {
           "phase": "monerod-redial",
           "tests": [
+            "tests/os/lib/redact-addr.sh",
             "tests/os/phases/monerod-redial.sh"
           ]
         },
         {
           "phase": "all",
+          "runs": [
+            "boot",
+            "update",
+            "install",
+            "provision",
+            "setup-defaults",
+            "rig",
+            "rigmedia",
+            "media",
+            "fault",
+            "reset",
+            "image-upgrade",
+            "stack"
+          ],
           "tests": []
         }
       ]
@@ -719,8 +781,6 @@
         "dashboard/tests/web/views/test_xvb_views_xvb_forecast_tier_key.py",
         "dashboard/tests/web/views/test_xvb_views_xvb_realization.py",
         "dashboard/tests/web/views/test_xvb_views_xvb_tempered_day.py",
-        "scripts/build-pithead.sh",
-        "scripts/lint/patch-coverage.sh",
         "tests/integration/fakes/test_contract.py",
         "tests/integration/fakes/test_contract_freshness.py",
         "tests/integration/fakes/test_fake_donation_stratum.py",
@@ -842,8 +902,7 @@
         "dashboard/tests/frontend/xvb/xvb_missing_inputs.test.mjs",
         "dashboard/tests/frontend/xvb/xvbodds.test.mjs",
         "dashboard/tests/frontend/xvb/xvbview-render.test.mjs",
-        "dashboard/tests/frontend/xvb/xvbview.test.mjs",
-        "scripts/build-pithead.sh"
+        "dashboard/tests/frontend/xvb/xvbview.test.mjs"
       ],
       "workflow": "ci.yml"
     },
@@ -936,10 +995,7 @@
         "ubuntu-latest"
       ],
       "pull_request_paths": "all",
-      "tests": [
-        "scripts/watch/find-open-issue.sh",
-        "scripts/watch/shipped-image-sweep-report.sh"
-      ],
+      "tests": [],
       "workflow": "ci.yml"
     },
     {
@@ -1037,7 +1093,6 @@
       ],
       "pull_request_paths": "all",
       "tests": [
-        "scripts/build-pithead.sh",
         "tests/stack/standalone/test_caddyfile.sh",
         "tests/stack/standalone/test_compose.sh",
         "tests/stack/standalone/test_tari_wallet_permissions.sh"
@@ -1073,9 +1128,7 @@
         "ubuntu-latest"
       ],
       "pull_request_paths": "all",
-      "tests": [
-        "scripts/build-pithead.sh"
-      ],
+      "tests": [],
       "workflow": "ci.yml"
     },
     {
@@ -1129,6 +1182,167 @@
       "workflow": "os-rootfs.yml"
     },
     {
+      "block_tests": {
+        "1": [
+          "tests/stack/appliance/test-appliance-restore-commit.sh",
+          "tests/stack/appliance/test-appliance-restore-legacy.sh",
+          "tests/stack/appliance/test-appliance-restore-publish.sh",
+          "tests/stack/appliance/test-appliance-restore-reject.sh",
+          "tests/stack/appliance/test-appliance-restore.sh",
+          "tests/stack/appliance/test-appliance-setup.sh",
+          "tests/stack/control/test-control-upgrade-lock.sh",
+          "tests/stack/control/test-control-upgrade.sh",
+          "tests/stack/dashboard/test-dashboard-bridge-bind.sh",
+          "tests/stack/dashboard/test-dashboard-exposure-live.sh",
+          "tests/stack/dashboard/test-dashboard-login.sh",
+          "tests/stack/dashboard/test-dashboard-onion.sh",
+          "tests/stack/dashboard/test-dashboard.sh",
+          "tests/stack/dashboard/test-onion-apply-password.sh",
+          "tests/stack/dashboard/test-sync-progress-hold.sh",
+          "tests/stack/doctor/test-doctor-appliance.sh",
+          "tests/stack/doctor/test-doctor-onions.sh",
+          "tests/stack/doctor/test-doctor-wallet.sh",
+          "tests/stack/doctor/test-doctor.sh",
+          "tests/stack/release/test-release-notes.sh",
+          "tests/stack/release/test-release-publish.sh",
+          "tests/stack/release/test-release-registry.sh",
+          "tests/stack/release/test-release-rehearsal.sh",
+          "tests/stack/release/test-release-rootfs-publish.sh",
+          "tests/stack/release/test-release-signing.sh",
+          "tests/stack/release/test-release-toolchain.sh",
+          "tests/stack/release/test-release-verify.sh",
+          "tests/stack/release/test-release.sh",
+          "tests/stack/test-backup-data-paths.sh",
+          "tests/stack/test-backup-recovery.sh",
+          "tests/stack/test-backup-stop-scope.sh",
+          "tests/stack/test-backup.sh",
+          "tests/stack/test-cli-restore-hardening.sh",
+          "tests/stack/test-cli-restore-sqlite.sh",
+          "tests/stack/test-cli.sh",
+          "tests/stack/test-config-document.sh",
+          "tests/stack/test-config.sh",
+          "tests/stack/test-deps-python.sh",
+          "tests/stack/test-harness-tooling.sh",
+          "tests/stack/test-install-verify.sh",
+          "tests/stack/test-render-quadlet.sh",
+          "tests/stack/test-restore-configless.sh",
+          "tests/stack/test-status-sync-hold.sh",
+          "tests/stack/test-suite-blocks.sh",
+          "tests/stack/test-unit-helpers.sh",
+          "tests/stack/test_control_audit_order.sh"
+        ],
+        "2": [
+          "tests/stack/control/test-control-core.sh",
+          "tests/stack/control/test-control-status-vocabulary.sh",
+          "tests/stack/secrets/test-apply-sidecar.sh",
+          "tests/stack/secrets/test-secrets-masking.sh",
+          "tests/stack/secrets/test-secrets.sh",
+          "tests/stack/test-clearnet-firewall.sh",
+          "tests/stack/test-connection-announce.sh",
+          "tests/stack/test-egress-map.sh",
+          "tests/stack/test-host-firewall.sh",
+          "tests/stack/test-monero-chain.sh",
+          "tests/stack/test-monero-entrypoint.sh",
+          "tests/stack/test-monero-tari.sh",
+          "tests/stack/test-monero-wallet-scan.sh",
+          "tests/stack/test-p2pool-tari-off.sh",
+          "tests/stack/test-payout-wallet-pairs.sh",
+          "tests/stack/test-recovery-address-gates.sh",
+          "tests/stack/test-rig-worker.sh",
+          "tests/stack/test-sync-gate-rearm.sh",
+          "tests/stack/test-tari-chain.sh",
+          "tests/stack/test-tari-fork-rewind.sh",
+          "tests/stack/test-tari-lmdb.sh",
+          "tests/stack/test-tari-mode-off.sh",
+          "tests/stack/test-tari-wallet.sh",
+          "tests/stack/test-tor-egress-boot.sh",
+          "tests/stack/test-tor-egress-check.sh",
+          "tests/stack/test-tor-egress-direction.sh",
+          "tests/stack/test-tor-network.sh",
+          "tests/stack/test-tor-port-validation.sh",
+          "tests/stack/test-xmrig-proxy-entrypoint.sh"
+        ],
+        "3": [
+          "tests/stack/control/test-control-add-only-ssrf.sh",
+          "tests/stack/control/test-control-perimeter-tier3.sh",
+          "tests/stack/control/test-control-secret-and-dial-guards.sh",
+          "tests/stack/control/test-control-ssrf-host-local.sh"
+        ],
+        "4": [
+          "tests/stack/control/test-control-editable-allowlist.sh",
+          "tests/stack/test-spool-audit.sh",
+          "tests/stack/test-worker-config.sh"
+        ],
+        "5": [
+          "tests/stack/appliance/test-appliance-address-watch.sh",
+          "tests/stack/appliance/test-appliance-boot-labels.sh",
+          "tests/stack/appliance/test-appliance-boot-network-advisory.sh",
+          "tests/stack/appliance/test-appliance-boot-release.sh",
+          "tests/stack/appliance/test-appliance-boot-remint.sh",
+          "tests/stack/appliance/test-appliance-boot-stack-health.sh",
+          "tests/stack/appliance/test-appliance-boot-verdicts.sh",
+          "tests/stack/appliance/test-appliance-boot.sh",
+          "tests/stack/appliance/test-appliance-build-compose-source.sh",
+          "tests/stack/appliance/test-appliance-caddyfile-optional-env.sh",
+          "tests/stack/appliance/test-appliance-cert-advisory.sh",
+          "tests/stack/appliance/test-appliance-data-floor.sh",
+          "tests/stack/appliance/test-appliance-defaults.sh",
+          "tests/stack/appliance/test-appliance-firstboot-install-lock.sh",
+          "tests/stack/appliance/test-appliance-hostname.sh",
+          "tests/stack/appliance/test-appliance-identity-boot.sh",
+          "tests/stack/appliance/test-appliance-identity.sh",
+          "tests/stack/appliance/test-appliance-install.sh",
+          "tests/stack/appliance/test-appliance-kernel-boot.sh",
+          "tests/stack/appliance/test-appliance-machine-id-journal.sh",
+          "tests/stack/appliance/test-appliance-media-console.sh",
+          "tests/stack/appliance/test-appliance-media.sh",
+          "tests/stack/appliance/test-appliance-os-update-lock.sh",
+          "tests/stack/appliance/test-appliance-os-update-reboot.sh",
+          "tests/stack/appliance/test-appliance-os-update-verbs.sh",
+          "tests/stack/appliance/test-appliance-os-update.sh",
+          "tests/stack/appliance/test-appliance-overlay-heal.sh",
+          "tests/stack/appliance/test-appliance-reset-lock.sh",
+          "tests/stack/appliance/test-appliance-reset-slot-boot.sh",
+          "tests/stack/appliance/test-appliance-reset-slot.sh",
+          "tests/stack/appliance/test-appliance-reset.sh",
+          "tests/stack/appliance/test-appliance-rig-config-merge.sh",
+          "tests/stack/appliance/test-appliance-rig-miner.sh",
+          "tests/stack/appliance/test-appliance-rig-token-landing.sh",
+          "tests/stack/appliance/test-appliance-rootfs-apt.sh",
+          "tests/stack/appliance/test-appliance-rotate-secrets-lock.sh",
+          "tests/stack/appliance/test-appliance-serial-getty.sh",
+          "tests/stack/appliance/test-appliance-setup-again.sh",
+          "tests/stack/appliance/test-appliance-stack-stop.sh",
+          "tests/stack/appliance/test-appliance-wizard-spool.sh",
+          "tests/stack/control/test-apply-retry.sh",
+          "tests/stack/control/test-control-backup.sh",
+          "tests/stack/control/test-control-deploy-layout.sh",
+          "tests/stack/control/test-control-deploy.sh",
+          "tests/stack/control/test-control-diagnostics.sh",
+          "tests/stack/control/test-control-export-only.sh",
+          "tests/stack/control/test-control-lifecycle-verbs.sh",
+          "tests/stack/control/test-control-provisioning.sh",
+          "tests/stack/control/test-control-runner-drain.sh",
+          "tests/stack/control/test-control-support-bundle.sh",
+          "tests/stack/control/test-dashboard-carry.sh",
+          "tests/stack/control/test-support-bundle-diy.sh",
+          "tests/stack/control/test-support-bundle-snapshots.sh",
+          "tests/stack/doctor/test-doctor-exposure.sh",
+          "tests/stack/doctor/test-doctor-memory.sh",
+          "tests/stack/doctor/test-doctor-surface.sh",
+          "tests/stack/test-cli-verb-ledger-lock.sh",
+          "tests/stack/test-confirm-approval.sh",
+          "tests/stack/test-dashboard-host-prompt.sh",
+          "tests/stack/test-data-management.sh",
+          "tests/stack/test-grub-hugepages.sh",
+          "tests/stack/test-lifecycle.sh",
+          "tests/stack/test-lock-reinvoke-wiring.sh",
+          "tests/stack/test-rauc-loop-wait.sh",
+          "tests/stack/test-readonly-verbs-lock.sh",
+          "tests/stack/test-wizard-setup.sh",
+          "tests/stack/test-wizard-tari.sh"
+        ]
+      },
       "events": [
         "pull_request",
         "push"
@@ -1153,8 +1367,156 @@
       ],
       "pull_request_paths": "all",
       "tests": [
-        "scripts/build-pithead.sh",
-        "tests/stack/run.sh"
+        "tests/stack/appliance/test-appliance-address-watch.sh",
+        "tests/stack/appliance/test-appliance-boot-labels.sh",
+        "tests/stack/appliance/test-appliance-boot-network-advisory.sh",
+        "tests/stack/appliance/test-appliance-boot-release.sh",
+        "tests/stack/appliance/test-appliance-boot-remint.sh",
+        "tests/stack/appliance/test-appliance-boot-stack-health.sh",
+        "tests/stack/appliance/test-appliance-boot-verdicts.sh",
+        "tests/stack/appliance/test-appliance-boot.sh",
+        "tests/stack/appliance/test-appliance-build-compose-source.sh",
+        "tests/stack/appliance/test-appliance-caddyfile-optional-env.sh",
+        "tests/stack/appliance/test-appliance-cert-advisory.sh",
+        "tests/stack/appliance/test-appliance-data-floor.sh",
+        "tests/stack/appliance/test-appliance-defaults.sh",
+        "tests/stack/appliance/test-appliance-firstboot-install-lock.sh",
+        "tests/stack/appliance/test-appliance-hostname.sh",
+        "tests/stack/appliance/test-appliance-identity-boot.sh",
+        "tests/stack/appliance/test-appliance-identity.sh",
+        "tests/stack/appliance/test-appliance-install.sh",
+        "tests/stack/appliance/test-appliance-kernel-boot.sh",
+        "tests/stack/appliance/test-appliance-machine-id-journal.sh",
+        "tests/stack/appliance/test-appliance-media-console.sh",
+        "tests/stack/appliance/test-appliance-media.sh",
+        "tests/stack/appliance/test-appliance-os-update-lock.sh",
+        "tests/stack/appliance/test-appliance-os-update-reboot.sh",
+        "tests/stack/appliance/test-appliance-os-update-verbs.sh",
+        "tests/stack/appliance/test-appliance-os-update.sh",
+        "tests/stack/appliance/test-appliance-overlay-heal.sh",
+        "tests/stack/appliance/test-appliance-reset-lock.sh",
+        "tests/stack/appliance/test-appliance-reset-slot-boot.sh",
+        "tests/stack/appliance/test-appliance-reset-slot.sh",
+        "tests/stack/appliance/test-appliance-reset.sh",
+        "tests/stack/appliance/test-appliance-restore-commit.sh",
+        "tests/stack/appliance/test-appliance-restore-legacy.sh",
+        "tests/stack/appliance/test-appliance-restore-publish.sh",
+        "tests/stack/appliance/test-appliance-restore-reject.sh",
+        "tests/stack/appliance/test-appliance-restore.sh",
+        "tests/stack/appliance/test-appliance-rig-config-merge.sh",
+        "tests/stack/appliance/test-appliance-rig-miner.sh",
+        "tests/stack/appliance/test-appliance-rig-token-landing.sh",
+        "tests/stack/appliance/test-appliance-rootfs-apt.sh",
+        "tests/stack/appliance/test-appliance-rotate-secrets-lock.sh",
+        "tests/stack/appliance/test-appliance-serial-getty.sh",
+        "tests/stack/appliance/test-appliance-setup-again.sh",
+        "tests/stack/appliance/test-appliance-setup.sh",
+        "tests/stack/appliance/test-appliance-stack-stop.sh",
+        "tests/stack/appliance/test-appliance-wizard-spool.sh",
+        "tests/stack/control/test-apply-retry.sh",
+        "tests/stack/control/test-control-add-only-ssrf.sh",
+        "tests/stack/control/test-control-backup.sh",
+        "tests/stack/control/test-control-core.sh",
+        "tests/stack/control/test-control-deploy-layout.sh",
+        "tests/stack/control/test-control-deploy.sh",
+        "tests/stack/control/test-control-diagnostics.sh",
+        "tests/stack/control/test-control-editable-allowlist.sh",
+        "tests/stack/control/test-control-export-only.sh",
+        "tests/stack/control/test-control-lifecycle-verbs.sh",
+        "tests/stack/control/test-control-perimeter-tier3.sh",
+        "tests/stack/control/test-control-provisioning.sh",
+        "tests/stack/control/test-control-runner-drain.sh",
+        "tests/stack/control/test-control-secret-and-dial-guards.sh",
+        "tests/stack/control/test-control-ssrf-host-local.sh",
+        "tests/stack/control/test-control-status-vocabulary.sh",
+        "tests/stack/control/test-control-support-bundle.sh",
+        "tests/stack/control/test-control-upgrade-lock.sh",
+        "tests/stack/control/test-control-upgrade.sh",
+        "tests/stack/control/test-dashboard-carry.sh",
+        "tests/stack/control/test-support-bundle-diy.sh",
+        "tests/stack/control/test-support-bundle-snapshots.sh",
+        "tests/stack/dashboard/test-dashboard-bridge-bind.sh",
+        "tests/stack/dashboard/test-dashboard-exposure-live.sh",
+        "tests/stack/dashboard/test-dashboard-login.sh",
+        "tests/stack/dashboard/test-dashboard-onion.sh",
+        "tests/stack/dashboard/test-dashboard.sh",
+        "tests/stack/dashboard/test-onion-apply-password.sh",
+        "tests/stack/dashboard/test-sync-progress-hold.sh",
+        "tests/stack/doctor/test-doctor-appliance.sh",
+        "tests/stack/doctor/test-doctor-exposure.sh",
+        "tests/stack/doctor/test-doctor-memory.sh",
+        "tests/stack/doctor/test-doctor-onions.sh",
+        "tests/stack/doctor/test-doctor-surface.sh",
+        "tests/stack/doctor/test-doctor-wallet.sh",
+        "tests/stack/doctor/test-doctor.sh",
+        "tests/stack/release/test-release-notes.sh",
+        "tests/stack/release/test-release-publish.sh",
+        "tests/stack/release/test-release-registry.sh",
+        "tests/stack/release/test-release-rehearsal.sh",
+        "tests/stack/release/test-release-rootfs-publish.sh",
+        "tests/stack/release/test-release-signing.sh",
+        "tests/stack/release/test-release-toolchain.sh",
+        "tests/stack/release/test-release-verify.sh",
+        "tests/stack/release/test-release.sh",
+        "tests/stack/run.sh",
+        "tests/stack/secrets/test-apply-sidecar.sh",
+        "tests/stack/secrets/test-secrets-masking.sh",
+        "tests/stack/secrets/test-secrets.sh",
+        "tests/stack/test-backup-data-paths.sh",
+        "tests/stack/test-backup-recovery.sh",
+        "tests/stack/test-backup-stop-scope.sh",
+        "tests/stack/test-backup.sh",
+        "tests/stack/test-clearnet-firewall.sh",
+        "tests/stack/test-cli-restore-hardening.sh",
+        "tests/stack/test-cli-restore-sqlite.sh",
+        "tests/stack/test-cli-verb-ledger-lock.sh",
+        "tests/stack/test-cli.sh",
+        "tests/stack/test-config-document.sh",
+        "tests/stack/test-config.sh",
+        "tests/stack/test-confirm-approval.sh",
+        "tests/stack/test-connection-announce.sh",
+        "tests/stack/test-dashboard-host-prompt.sh",
+        "tests/stack/test-data-management.sh",
+        "tests/stack/test-deps-python.sh",
+        "tests/stack/test-egress-map.sh",
+        "tests/stack/test-grub-hugepages.sh",
+        "tests/stack/test-harness-tooling.sh",
+        "tests/stack/test-host-firewall.sh",
+        "tests/stack/test-install-verify.sh",
+        "tests/stack/test-lifecycle.sh",
+        "tests/stack/test-lock-reinvoke-wiring.sh",
+        "tests/stack/test-monero-chain.sh",
+        "tests/stack/test-monero-entrypoint.sh",
+        "tests/stack/test-monero-tari.sh",
+        "tests/stack/test-monero-wallet-scan.sh",
+        "tests/stack/test-p2pool-tari-off.sh",
+        "tests/stack/test-payout-wallet-pairs.sh",
+        "tests/stack/test-rauc-loop-wait.sh",
+        "tests/stack/test-readonly-verbs-lock.sh",
+        "tests/stack/test-recovery-address-gates.sh",
+        "tests/stack/test-render-quadlet.sh",
+        "tests/stack/test-restore-configless.sh",
+        "tests/stack/test-rig-worker.sh",
+        "tests/stack/test-spool-audit.sh",
+        "tests/stack/test-status-sync-hold.sh",
+        "tests/stack/test-suite-blocks.sh",
+        "tests/stack/test-sync-gate-rearm.sh",
+        "tests/stack/test-tari-chain.sh",
+        "tests/stack/test-tari-fork-rewind.sh",
+        "tests/stack/test-tari-lmdb.sh",
+        "tests/stack/test-tari-mode-off.sh",
+        "tests/stack/test-tari-wallet.sh",
+        "tests/stack/test-tor-egress-boot.sh",
+        "tests/stack/test-tor-egress-check.sh",
+        "tests/stack/test-tor-egress-direction.sh",
+        "tests/stack/test-tor-network.sh",
+        "tests/stack/test-tor-port-validation.sh",
+        "tests/stack/test-unit-helpers.sh",
+        "tests/stack/test-wizard-setup.sh",
+        "tests/stack/test-wizard-tari.sh",
+        "tests/stack/test-worker-config.sh",
+        "tests/stack/test-xmrig-proxy-entrypoint.sh",
+        "tests/stack/test_control_audit_order.sh"
       ],
       "workflow": "shell.yml"
     },
@@ -1187,10 +1549,8 @@
       ],
       "pull_request_paths": "all",
       "tests": [
-        "scripts/build-pithead.sh",
         "tests/stack/control/test-control-add-only-ssrf.sh",
         "tests/stack/control/test-control-editable-allowlist.sh",
-        "tests/stack/lib.sh",
         "tests/stack/secrets/test-secrets-masking.sh",
         "tests/stack/test-backup-recovery.sh",
         "tests/stack/test-cli-restore-hardening.sh",
@@ -1218,7 +1578,6 @@
       ],
       "pull_request_paths": "all",
       "tests": [
-        "scripts/build-pithead.sh",
         "tests/integration/selftest/selftest-coreutils-fileops.sh"
       ],
       "workflow": "shell.yml"
@@ -1259,17 +1618,12 @@
       ],
       "pull_request_paths": "all",
       "tests": [
-        "scripts/build-pithead.sh",
-        "scripts/lint/proof-manifest.py",
         "scripts/lint/test-ci-uv-install.py",
         "scripts/lint/test-dependabot-coverage.py",
         "scripts/lint/test-package-appliance.sh",
         "scripts/lint/test-proof-manifest.py",
         "scripts/lint/test-sanitize-test-log.sh",
-        "scripts/release/capture-packages.sh",
-        "scripts/watch/pin-bump.sh",
         "scripts/watch/test-os-package-watch.py",
-        "scripts/watch/tor-bump.sh",
         "tests/integration/selftest/selftest-abort-traps.sh",
         "tests/integration/selftest/selftest-access-log-retention.sh",
         "tests/integration/selftest/selftest-alert-egress.sh",
@@ -1545,7 +1899,6 @@
       ],
       "pull_request_paths": "all",
       "tests": [
-        "scripts/build-pithead.sh",
         "scripts/test-container.sh",
         "tests/stack/standalone/test_bridge_awk.sh"
       ],
@@ -1594,9 +1947,7 @@
         "ubuntu-latest"
       ],
       "pull_request_paths": "all",
-      "tests": [
-        "scripts/build-pithead.sh"
-      ],
+      "tests": [],
       "workflow": "shell.yml"
     },
     {
@@ -1617,7 +1968,6 @@
       ],
       "pull_request_paths": "all",
       "tests": [
-        "scripts/build-pithead.sh",
         "tests/stack/standalone/test_tari_config_parse.sh"
       ],
       "workflow": "tari-config-parse.yml"
