@@ -240,8 +240,8 @@ that node's container from the stack: it is never started, its data directory is
 disk budget, and its chain is never synced here. Everything else — P2Pool, the XMRig proxy, the
 dashboard, and Tor — still runs locally in every combination.
 
-Monero is the larger current disk saving (320 GiB, against Tari's 200 GiB). Free disk `setup` and
-`doctor` ask for, by combination:
+Monero is the larger current disk saving (320 GiB, against Tari's 200 GiB). Disk budget `setup` and
+`doctor` start from, by combination:
 
 | Monero | Tari | Disk budget on this host |
 |---|---|---|
@@ -252,7 +252,13 @@ Monero is the larger current disk saving (320 GiB, against Tari's 200 GiB). Free
 | **remote** | local | 208 GiB |
 | **remote** | **remote** | 8 GiB (P2Pool, dashboard, Tor, Docker images) |
 
-Those are free-space checks, not SSD label sizes: 528 GiB is about 567 GB, and 328 GiB is about
+`doctor` and `setup` subtract what each data directory already stores (read with `du`, capped at that
+component's share) from the budget and compare free space with what is still to come. A synced stack on
+a volume smaller than the budget reports ok while free space covers the remaining growth. Free space
+under 20 GiB warns regardless of the budget. The line states the free space, the amount already
+stored, and the remaining need.
+
+The budget figures are free-space checks, not SSD label sizes: 528 GiB is about 567 GB, and 328 GiB is about
 352 GB. Buy at least 600 GB for both nodes local, or 370 GB with Tari remote and Monero local.
 
 What a remote Tari node changes beyond disk:
