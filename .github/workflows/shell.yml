@@ -115,26 +115,27 @@ jobs:
     # The required status check. Branch protection names this context, so it stays one job that is
     # green only when every block and independent prerequisite passes.
     name: Shell tests (pithead suite)
-    needs: [shell-block, shell-fragment, coreutils-fileops]
+    needs: [shell-block, shell-fragment, coreutils-fileops, shell-standalone]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Every block passed
-        run: '[ "$RESULT" = success ] && [ "$FRAGMENTS" = success ] && [ "$FILEOPS" = success ] || { echo "the pithead suite ended: blocks=$RESULT prerequisites=$FRAGMENTS fileops=$FILEOPS"; exit 1; }'
+        run: '[ "$RESULT" = success ] && [ "$FRAGMENTS" = success ] && [ "$FILEOPS" = success ] && [ "$STANDALONE" = success ] || { echo "the pithead suite ended: blocks=$RESULT prerequisites=$FRAGMENTS fileops=$FILEOPS standalone=$STANDALONE"; exit 1; }'
         env:
           RESULT: ${{ needs.shell-block.result }}
           FRAGMENTS: ${{ needs.shell-fragment.result }}
           FILEOPS: ${{ needs.coreutils-fileops.result }}
+          STANDALONE: ${{ needs.shell-standalone.result }}
 
-  shell-standalone:
-    name: Shell tests (standalone suites + tooling)
+  shell-standalone-shard:
+    name: Shell standalone shard (${{ matrix.shard }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 15 # ~110 s of the old `shell` job, the first-boot journal suite being 60 s of it (#2048)
-    # Each suite is named outright rather than globbed: standalone/ also holds test_compose.sh,
-    # which belongs to the `compose` job and which sources test_dotenv.sh itself, so a glob would
-    # run both twice. `make test-stack` names these suites and never runs in CI — a suite added
-    # to standalone/ must be wired here as well, or it runs nowhere.
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [recovery-contracts, integration-selftest, os-selftest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -142,6 +143,7 @@ jobs:
       - name: Build the generated CLI
         run: make pithead
       - name: Run Tor recovery contracts
+        if: matrix.shard == 'recovery-contracts'
         env:
           TMPDIR: ${{ runner.temp }}
         run: |
@@ -151,32 +153,53 @@ jobs:
           bash tests/stack/standalone/test_tor_unsaturated_reset.sh
           bash tests/stack/standalone/test_tor_reset.sh
       - name: Run real-image data-reset suite
-        # Real ext4 damage against the product's own repair escalation (#1062). Unprivileged —
-        # e2fsprogs on plain files — and it hard-fails rather than skips when CI lacks the tools.
+        if: matrix.shard == 'recovery-contracts'
         run: bash tests/stack/standalone/test_data_reset.sh
       - name: Run directory line-break regression
+        if: matrix.shard == 'recovery-contracts'
         run: bash tests/stack/standalone/test_directory_linebreaks.sh
       - name: Run OS-update recovery suite
-        # #1050 dead-end states re-arm and report.
+        if: matrix.shard == 'recovery-contracts'
         run: bash tests/stack/standalone/test_os_update_recovery.sh
       - name: Run first-boot journal suite
-        # #1030 journal persistence across interrupts.
+        if: matrix.shard == 'recovery-contracts'
         run: bash tests/stack/standalone/test_firstboot_journal.sh
       - name: Run appliance hugepages suite
-        # #1103 co-location refusal on the reduced tier.
+        if: matrix.shard == 'recovery-contracts'
         run: bash tests/stack/standalone/test_appliance_hugepages.sh
       - name: Run clearnet marker attestation contract
+        if: matrix.shard == 'recovery-contracts'
         run: python3 tests/stack/standalone/test_clearnet_attestation.py
       - name: Run stratum port preflight contract
+        if: matrix.shard == 'recovery-contracts'
         run: python3 tests/stack/standalone/test_stratum_port.py
       - name: Run Quadlet image provenance contract
+        if: matrix.shard == 'recovery-contracts'
         run: python3 tests/stack/standalone/test_quadlet_provenance.py
       - name: Test-inventory drift check
+        if: matrix.shard == 'recovery-contracts'
         run: bash tests/inventory.sh > /dev/null
-      - name: Run integration harness self-test
-        run: make test-integration-selftest
       - name: Run repository tooling checks
+        if: matrix.shard == 'recovery-contracts'
         run: make test-tools
+      - name: Run integration harness self-test
+        if: matrix.shard == 'integration-selftest'
+        run: make test-integration-harness-selftest
+      - name: Run OS self-test
+        if: matrix.shard == 'os-selftest'
+        run: make test-os-selftest
+
+  shell-standalone:
+    name: Shell tests (standalone suites + tooling)
+    needs: [shell-standalone-shard]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every standalone shard passed
+        run: '[ "$SHARDS" = success ] || { echo "the standalone suites ended: shards=$SHARDS"; exit 1; }'
+        env:
+          SHARDS: ${{ needs.shell-standalone-shard.result }}
 
   bridge-awk:
     name: Container bridge awk portability (Debian 12)

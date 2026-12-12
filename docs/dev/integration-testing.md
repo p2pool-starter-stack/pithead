@@ -1567,8 +1567,16 @@ tree unnoticed.
 `tests/integration/selftest/selftest.sh` exercises the harness's pure logic with no server: config
 rendering and value typing, expectation derivation (profile gating), secret redaction, the
 SSH/local exec wrapper, JSON parsing, and matrix axis coverage. It runs in CI on every PR (the
-`shell-standalone` job in `.github/workflows/shell.yml`) and via `make test-integration-selftest`,
+`integration-selftest` and `os-selftest` legs of the `shell-standalone-shard` matrix in
+`.github/workflows/shell.yml`, aggregated by the required `shell-standalone` job and the `shell` job) and
+via `make test-integration-selftest`, which runs `test-integration-harness-selftest` and
+`test-os-selftest` in series,
 so the harness itself is held to the same lint/test standard as the rest of the stack.
+
+A suite under `tests/stack/standalone/` is globbed by no CI job and `make test-stack` never runs in CI, so a new
+suite must be added by name as a step of the `recovery-contracts` leg of `shell-standalone-shard`; the
+guard `scripts/lint/test-shell-aggregate.py` (run by `make test-tools`) pins the legs, their step selectors and
+the aggregates' needs sets.
 
 Several self-tests sit beside it as standalone files, picked up by the same globbed target.
 `selftest-e2e-forwarded-env.sh` waits for the fake detached writer's completion marker
