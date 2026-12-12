@@ -140,14 +140,14 @@ capture_sync_timeout_diagnostics() {
     case " ${SYNC_TIMEOUT_DIAG_DONE:-} " in *" $key "*) return 0 ;; esac
     SYNC_TIMEOUT_DIAG_DONE="${SYNC_TIMEOUT_DIAG_DONE:-} $key"
     local file="${OUT_DIR:-}/sync-timeout-diagnostics-$key.txt"
-    if [ -z "${OUT_DIR:-}" ] || ! mkdir -p "$OUT_DIR" 2>/dev/null; then
+    if [ -n "${OUT_DIR:-}" ] && mkdir -p "$OUT_DIR" 2>/dev/null; then
+        (
+            set +e +u
+            sync_diag_collect "$1" | redact | head -c "$SYNC_DIAG_MAX_BYTES"
+        ) >"$file" 2>/dev/null || true
+        it_warn "sync-timeout diagnostics retained in $file"
+    else
         it_warn "sync-timeout diagnostics could not be retained (no output directory)"
-        return 0
     fi
-    (
-        set +e +u
-        sync_diag_collect "$1" | redact | head -c "$SYNC_DIAG_MAX_BYTES"
-    ) >"$file" 2>/dev/null || true
-    it_warn "sync-timeout diagnostics retained in $file"
     return 0
 }
