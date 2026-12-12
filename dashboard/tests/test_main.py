@@ -60,7 +60,7 @@ async def test_ping_task_keeps_pinging_while_the_data_loop_is_dead():
     assert len(pings) >= 2
 
 
-async def _get_while_storage_is_locked(cli, state_manager):
+async def _get_while_storage_is_locked(cli, state_manager, query=""):
     held, done = threading.Event(), threading.Event()
 
     def _hold():
@@ -73,7 +73,7 @@ async def _get_while_storage_is_locked(cli, state_manager):
     held.wait(5)
     started = time.monotonic()
     try:
-        resp = await cli.get("/api/state")
+        resp = await cli.get("/api/state" + query)
         return resp.status, await resp.json(), time.monotonic() - started
     finally:
         done.set()
@@ -98,6 +98,7 @@ async def test_state_reports_a_dead_data_loop_even_while_storage_is_locked(aioht
         now[0] = dlw.STALE_AFTER_SEC + 1
         stalled = await (await cli.get("/api/state")).json()
         locked = await _get_while_storage_is_locked(cli, sm)
+        other_range = await _get_while_storage_is_locked(cli, sm, "?range=24h")
     assert app["data_task"].done()
     assert cold[0] == 503 and cold[1]["badges"] == [] and cold[2] < 2
     assert "⚠ Data loop stalled" not in _texts(healthy)
@@ -107,3 +108,5 @@ async def test_state_reports_a_dead_data_loop_even_while_storage_is_locked(aioht
     assert locked[0] == 200 and locked[2] < 2
     assert _texts(locked[1]) == _texts(stalled)
     assert locked[1]["page_title"] == stalled["page_title"]
+    assert other_range[0] == 503 and other_range[2] < 2
+    assert _texts(other_range[1]) == ["⚠ Data loop stalled"]

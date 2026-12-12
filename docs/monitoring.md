@@ -244,12 +244,16 @@ neither raises nor clears the badge.
 Time the loop spends waiting for the host operation lock does not count. `apply`, restore and the
 other `./pithead` commands that change containers hold that lock while they work, and the loop
 waits for it before it stops or starts a container, so a long `apply` does not raise the badge.
+At most one hour of that wait is left out, so a host operation that never releases the lock still
+raises the badge after an hour and 15 minutes.
 `backup` stops the dashboard with the rest of the stack, and an upgrade recreates it; either one
 starts the count again.
 
 While the dashboard's database lock is held, `/api/state` does not wait for it. It answers with the
-last state it built, with the badge added when the loop is stalled. Before the first state is
-built it answers `503` with `Dashboard storage is busy.` and the badge, if any.
+last state it built for the same range, window and average, with the badge added when the loop is
+stalled. It keeps that state for the eight most recent such requests. With none for the request, it
+answers `503` with `Dashboard storage is busy.` and the dashboard shows itself as disconnected until
+the lock is released.
 
 The badge is not sent to Telegram, webhook or ntfy, and it does not change the Healthchecks.io ping.
 If the badge stays, check `./pithead logs dashboard` for `Data Collection Error` lines and restart

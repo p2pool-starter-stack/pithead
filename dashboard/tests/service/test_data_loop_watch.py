@@ -62,6 +62,19 @@ def test_time_waiting_for_a_host_operation_does_not_count():
     assert poll_clock.badges()[0]["text"] == "⚠ Data loop stalled"
 
 
+def test_a_host_operation_that_never_ends_raises_the_badge_after_the_cap():
+    clock = _Clock()
+    waited = [0.0]
+    poll_clock = dlw.PollClock(clock, waited=lambda: waited[0])
+    hold = dlw.HOST_HOLD_MAX_SEC + dlw.STALE_AFTER_SEC
+    clock.now += hold
+    waited[0] += hold
+    assert poll_clock.badges() == []
+    clock.now += 1
+    waited[0] += 1
+    assert poll_clock.badges()[0]["text"] == "⚠ Data loop stalled"
+
+
 def test_default_clock_is_monotonic():
     assert dlw.PollClock()._clock is time.monotonic
 
@@ -88,7 +101,7 @@ def test_serve_state_builds_and_caches_while_healthy():
     poll_clock = dlw.PollClock(_Clock())
     state, status = dlw.serve_state(poll_clock, object(), lambda: {"badges": [{"text": "ok"}]})
     assert (state, status) == ({"badges": [{"text": "ok"}]}, 200)
-    assert poll_clock.last_state == state
+    assert poll_clock.states[None] == state
     assert dlw.serve_state(None, object(), lambda: {"x": 1}) == ({"x": 1}, 200)
 
 
@@ -96,7 +109,7 @@ def test_serve_state_prepends_the_badge_without_mutating_the_cache():
     _clock, poll_clock = _stalled_clock()
     state, _ = dlw.serve_state(poll_clock, object(), lambda: {"badges": [{"text": "ok"}]})
     assert [b["text"] for b in state["badges"]] == ["⚠ Data loop stalled", "ok"]
-    assert poll_clock.last_state == {"badges": [{"text": "ok"}]}
+    assert poll_clock.states[None] == {"badges": [{"text": "ok"}]}
 
 
 def test_serve_state_never_builds_while_storage_is_locked(monkeypatch):
@@ -106,9 +119,9 @@ def test_serve_state_never_builds_while_storage_is_locked(monkeypatch):
         {"error": "Dashboard storage is busy.", "badges": []},
         503,
     )
-    poll_clock.last_state = {"page_title": "Pithead Dashboard", "badges": [{"text": "ok"}]}
+    poll_clock.states[None] = {"page_title": "Pithead Dashboard", "badges": [{"text": "ok"}]}
     state, status = dlw.serve_state(poll_clock, object(), _blocked)
-    assert (state, status) == (poll_clock.last_state, 200)
+    assert (state, status) == (poll_clock.states[None], 200)
 
 
 def test_serve_state_adds_the_badge_to_the_cached_state_when_stalled_and_locked(monkeypatch):
@@ -119,11 +132,32 @@ def test_serve_state_adds_the_badge_to_the_cached_state_when_stalled_and_locked(
         {"error": "Dashboard storage is busy.", "badges": stall},
         503,
     )
-    poll_clock.last_state = {"page_title": "Pithead Dashboard", "badges": [{"text": "ok"}]}
+    poll_clock.states[None] = {"page_title": "Pithead Dashboard", "badges": [{"text": "ok"}]}
     state, status = dlw.serve_state(poll_clock, object(), _blocked)
     assert status == 200
     assert state["page_title"] == "Pithead Dashboard"
     assert [b["text"] for b in state["badges"]] == ["⚠ Data loop stalled", "ok"]
+
+
+def test_serve_state_never_serves_another_range_from_the_cache(monkeypatch):
+    poll_clock = dlw.PollClock(_Clock())
+    dlw.serve_state(poll_clock, object(), lambda: {"range": "all"}, key="all")
+    monkeypatch.setattr(dlw, "storage_busy", lambda _store: True)
+    assert dlw.serve_state(poll_clock, object(), _blocked, key="all") == (
+        {"range": "all", "badges": []},
+        200,
+    )
+    assert dlw.serve_state(poll_clock, object(), _blocked, key="24h")[1] == 503
+
+
+def test_the_cache_keeps_only_the_most_recent_requests():
+    poll_clock = dlw.PollClock(_Clock())
+    for key in range(dlw.CACHED_STATES + 3):
+        dlw.serve_state(poll_clock, object(), lambda key=key: {"k": key}, key=key)
+    dlw.serve_state(poll_clock, object(), lambda: {"k": 3}, key=3)
+    assert len(poll_clock.states) == dlw.CACHED_STATES
+    assert list(poll_clock.states)[-1] == 3
+    assert 0 not in poll_clock.states
 
 
 async def test_a_poll_held_in_a_healer_after_publishing_its_snapshot_does_not_count():
