@@ -16,9 +16,6 @@
 #                  stop before docker: the CI rootfs scan runs the Dockerfile itself and needs
 #                  exactly this step first, since the Dockerfile COPYs from that directory.
 #   PITHEAD_RIGFORGE_REF=<40-hex-commit> temporarily tests an unreleased immutable RigForge tree.
-#   The build also bakes the RigForge Rust release binary for the baked tree's VERSION into
-#   /opt/rigforge/prebuilt/rust/ when that release carries an x86_64-unknown-linux-musl asset listed
-#   in its SHA256SUMS, and skips with a printed line when it does not (os/README.md).
 # The compose file is NOT taken from the working tree when the release it names already exists:
 # stage_compose below copies it from the tag STACK_VERSION resolves to, and falls back to the tree
 # only while that tag does not exist yet (mid release-prep). See the function for why.
