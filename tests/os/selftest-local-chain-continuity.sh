@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+td="$(mktemp -d)"
+trap 'rm -rf "$td"' EXIT
+fails=0
+expect() { # <label> <expected> <actual>
+    if [ "$2" = "$3" ]; then
+        printf '  ok   %s\n' "$1"
+    else
+        printf '  FAIL %s: expected [%s] got [%s]\n' "$1" "$2" "$3" >&2
+        fails=$((fails + 1))
+    fi
+}
+verdict() { tr '\n' ' ' <<<"$1"; }
+
+# shellcheck source=tests/os/local-chain-continuity.sh
+source "$HERE/local-chain-continuity.sh"
+
+make_chain() { # <dir>
+    rm -rf "$1"
+    mkdir -p "$1/lmdb"
+    head -c 3145728 /dev/urandom >"$1/lmdb/data.mdb"
+    printf 'lock' >"$1/lmdb/lock.mdb"
+    local_chain_plant_sentinel "$1" nonce-0123456789
+}
+
+chain="$td/monero"
+make_chain "$chain"
+before="$(local_chain_fingerprint "$chain")"
+
+head -c 65536 /dev/urandom >>"$chain/lmdb/data.mdb"
+printf 'changed' >"$chain/lmdb/lock.mdb"
+expect "a node that kept syncing passes every continuity check" \
+    "sentinel=pass lmdb=pass resync=pass " "$(verdict "$(local_chain_verdicts "$before" "$(local_chain_fingerprint "$chain")")")"
+
+rm -f "$chain/$LOCAL_CHAIN_SENTINEL"
+expect "a replaced data dir (sentinel gone) fails the sentinel check" \
+    "sentinel=fail lmdb=pass resync=pass " "$(verdict "$(local_chain_verdicts "$before" "$(local_chain_fingerprint "$chain")")")"
+
+make_chain "$chain"
+before="$(local_chain_fingerprint "$chain")"
+printf 'other' >"$chain/$LOCAL_CHAIN_SENTINEL"
+expect "a rewritten sentinel fails the sentinel check" \
+    "sentinel=fail lmdb=pass resync=pass " "$(verdict "$(local_chain_verdicts "$before" "$(local_chain_fingerprint "$chain")")")"
+
+make_chain "$chain"
+before="$(local_chain_fingerprint "$chain")"
+rm -rf "$chain/lmdb"
+expect "a deleted LMDB directory fails the LMDB and resync checks" \
+    "sentinel=pass lmdb=fail resync=fail " "$(verdict "$(local_chain_verdicts "$before" "$(local_chain_fingerprint "$chain")")")"
+
+make_chain "$chain"
+before="$(local_chain_fingerprint "$chain")"
+: >"$chain/lmdb/data.mdb"
+expect "an emptied data.mdb (a resync from zero) fails the resync check" \
+    "sentinel=pass lmdb=pass resync=fail " "$(verdict "$(local_chain_verdicts "$before" "$(local_chain_fingerprint "$chain")")")"
+
+make_chain "$chain"
+before="$(local_chain_fingerprint "$chain")"
+rm -f "$chain/lmdb/data.mdb"
+printf 'x' >"$chain/lmdb/other.mdb"
+expect "a swapped LMDB file set fails the LMDB check" \
+    "sentinel=pass lmdb=fail resync=fail " "$(verdict "$(local_chain_verdicts "$before" "$(local_chain_fingerprint "$chain")")")"
+
+expect "a sentinel with an unsafe nonce is refused" "refused" "$(local_chain_plant_sentinel "$chain" 'a b' && echo planted || echo refused)"
+expect "an unplanted chain has no baseline to pass against" \
+    "sentinel=fail " "$(verdict "$(local_chain_verdicts "sentinel=missing
+lmdb-files=data.mdb,
+lmdb-size=10
+lmdb-sample=x" "sentinel=missing
+lmdb-files=data.mdb,
+lmdb-size=10
+lmdb-sample=x" | head -n1)")"
+
+sudo() {
+    [ "$1" = -n ] && shift
+    "$@"
+}
+cp() {
+    local args=() arg
+    for arg in "$@"; do args+=("${arg/--reflink=always/--reflink=auto}"); done
+    command cp "${args[@]}"
+}
+rx() { bash -c "$1"; }
+quote_arg() { printf '%q' "$1"; }
+export -f sudo cp
+# shellcheck source=tests/integration/lib/live-state-support.sh
+source "$ROOT/tests/integration/lib/live-state-support.sh"
+
+make_chain "$chain"
+expect "a forced corruption is restored to the exact pre-upgrade chain directory" \
+    "rollback=pass" "$(local_chain_rollback_proof "$chain")"
+expect "...and the restored directory still has its sentinel and data" \
+    "ok" "$([ -f "$chain/$LOCAL_CHAIN_SENTINEL" ] && [ -s "$chain/lmdb/data.mdb" ] && echo ok || echo lost)"
+expect "no snapshot is left beside the chain directory" "0" "$(find "$td" -maxdepth 1 -name '.pithead-live-*' | wc -l | tr -d ' ')"
+
+make_chain "$chain"
+restore_state_snapshots() { return 0; }
+expect "a rollback that restores nothing is reported as failed" \
+    "rollback=fail" "$(local_chain_rollback_proof "$chain")"
+unset -f restore_state_snapshots
+# shellcheck source=tests/integration/lib/live-state-support.sh
+source "$ROOT/tests/integration/lib/live-state-support.sh"
+
+capture_state_snapshots() { return 1; }
+make_chain "$chain"
+expect "a snapshot that cannot be taken is reported as failed" \
+    "rollback=fail" "$(local_chain_rollback_proof "$chain")"
+unset -f capture_state_snapshots
+
+# shellcheck source=tests/os/image-upgrade-local-chain-leg.sh
+source "$HERE/image-upgrade-local-chain-leg.sh"
+ok() { printf 'OK %s\n' "$1" >>"$td/rows"; }
+bad() { printf 'BAD %s\n' "$1" >>"$td/rows"; }
+info() { :; }
+it_skip_leg() { printf 'SKIP %s | %s | %s\n' "$1" "$2" "$3" >>"$td/rows"; }
+unset -f cp sudo
+
+: >"$td/rows"
+(unset PITHEAD_OS_LOCAL_CHAIN_ROOT && image_upgrade_local_chain_leg)
+expect "an unset key is one counted by-design skip naming the issue" \
+    "SKIP local chain continuity across the image upgrade (#2225) | PITHEAD_OS_LOCAL_CHAIN_ROOT is not set on this bench; the prepared copy-on-write chain root does not exist here | by-design" "$(cat "$td/rows")"
+
+: >"$td/rows"
+(PITHEAD_OS_LOCAL_CHAIN_ROOT="$td/missing" image_upgrade_local_chain_leg)
+expect "a set key with no usable root fails loudly, never skips" \
+    "BAD" "$(cut -d' ' -f1 "$td/rows")"
+
+mkdir -p "$td/root/copies"
+: >"$td/root/chain.img"
+expect "a root with chain.img and a copies directory is usable" "usable" \
+    "$(PITHEAD_OS_LOCAL_CHAIN_ROOT="$td/root" _local_chain_root_usable && echo usable || echo refused)"
+ln -s "$td/root/chain.img" "$td/root/link.img"
+mv "$td/root/chain.img" "$td/root/real.img" && ln -s "$td/root/real.img" "$td/root/chain.img"
+expect "a symlinked chain.img is refused" "refused" \
+    "$(PITHEAD_OS_LOCAL_CHAIN_ROOT="$td/root" _local_chain_root_usable && echo usable || echo refused)"
+expect "a relative root is refused" "refused" \
+    "$(PITHEAD_OS_LOCAL_CHAIN_ROOT="root" _local_chain_root_usable && echo usable || echo refused)"
+
+_ssh() { printf '%s\n' "$GUEST_PAYLOAD"; }
+GUEST_PAYLOAD=$'sentinel=pass\nlmdb=pass\nresync=pass\nrollback=pass'
+expect "a complete guest result is accepted" "4" "$(_local_chain_read_results | wc -l | tr -d ' ')"
+GUEST_PAYLOAD=$'sentinel=pass\nlmdb=pass\nresync=pass'
+expect "a result missing the rollback verdict is refused" "refused" "$(_local_chain_read_results >/dev/null && echo accepted || echo refused)"
+GUEST_PAYLOAD=$'sentinel=pass\nlmdb=pass\nresync=pass\nrollback=pass\nsecret=pass'
+expect "a result with an unknown field is refused" "refused" "$(_local_chain_read_results >/dev/null && echo accepted || echo refused)"
+GUEST_PAYLOAD=$'sentinel=pass\nlmdb=pass\nresync=pass\nrollback=maybe'
+expect "a result with an unknown verdict is refused" "refused" "$(_local_chain_read_results >/dev/null && echo accepted || echo refused)"
+
+: >"$td/rows"
+_local_chain_report $'sentinel=pass\nlmdb=pass\nresync=fail\nrollback=pass'
+expect "each verdict becomes one row citing the issue, a failed one is bad" \
+    "OK:OK:BAD:OK" "$(cut -d' ' -f1 "$td/rows" | tr '\n' : | sed 's/:$//')"
+expect "the rows name sentinel, LMDB, resync and rollback" "4" \
+    "$(grep -c -e sentinel -e LMDB -e resync -e 'rollback net' "$td/rows")"
+
+[ "$fails" -eq 0 ] || exit 1
+echo "selftest-local-chain-continuity: PASS"

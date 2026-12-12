@@ -5,6 +5,8 @@ set -euo pipefail
 INPUT=/run/pithead-image-upgrade
 MOUNT=/data/pithead-image-upgrade-mount
 LOOP=/data/pithead-image-upgrade.xfs
+CHAIN_MOUNT=/data/pithead-local-chain-mount
+CHAIN_DEVICE=/dev/disk/by-id/virtio-pithead-chain
 OLD_SHA=296fe6af551b773bae49486e98517ac274b896cd
 # Measurement ceiling for the built-in miner's first accepted share (#2057). The deployed run
 # reports the figure it actually took; this bound exists so a miner that never mines fails the
@@ -35,7 +37,7 @@ stage() { # <next-stage>
 record_failure() { # <exit-status>
     local rc="$1"
     case "$GUEST_STAGE" in
-    guest-preflight | remote-node-reachable | reflink-file | reflink-format | reflink-mountpoint | reflink-mount-loop | reflink-verify | bundle-trust | baseline-install | baseline-compat | baseline-setup | local-miner-tree | local-miner-role | local-miner-render | local-miner-rigforge | local-miner-unit | miner-share | upgrade-gate | unattributed) ;;
+    guest-preflight | remote-node-reachable | reflink-file | reflink-format | reflink-mountpoint | reflink-mount-loop | reflink-verify | local-chain-mount | local-chain-before | local-chain-after | local-chain-rollback | bundle-trust | baseline-install | baseline-compat | baseline-setup | local-miner-tree | local-miner-role | local-miner-render | local-miner-rigforge | local-miner-unit | miner-share | upgrade-gate | unattributed) ;;
     *) GUEST_STAGE=unattributed ;;
     esac
     printf 'stage=%s exit=%d\n' "$GUEST_STAGE" "$rc" >"$INPUT/guest-stage"
@@ -56,7 +58,7 @@ if [ "$NEW_SHA" = --self-test ]; then
     INPUT="$(mktemp -d)"
     SERIAL_CONSOLE=/dev/null
     trap 'rm -rf "$INPUT"' EXIT
-    for GUEST_STAGE in remote-node-reachable reflink-file reflink-format reflink-mountpoint reflink-mount-loop reflink-verify baseline-compat local-miner-tree local-miner-role local-miner-render local-miner-rigforge local-miner-unit miner-share baseline-setup; do
+    for GUEST_STAGE in local-chain-mount local-chain-before local-chain-after local-chain-rollback remote-node-reachable reflink-file reflink-format reflink-mountpoint reflink-mount-loop reflink-verify baseline-compat local-miner-tree local-miner-role local-miner-render local-miner-rigforge local-miner-unit miner-share baseline-setup; do
         if (record_failure 17 >/dev/null); then
             exit 1
         else
@@ -81,6 +83,9 @@ if [ "$NEW_SHA" = --self-test ]; then
 fi
 
 cleanup() {
+    if mountpoint -q "$CHAIN_MOUNT" 2>/dev/null; then
+        umount "$CHAIN_MOUNT" || umount -l "$CHAIN_MOUNT" || true
+    fi
     if mountpoint -q "$MOUNT"; then
         [ ! -x "$MOUNT/current/pithead" ] || (cd "$MOUNT/current" && ./pithead down >/dev/null 2>&1) || true
         cd /
@@ -92,6 +97,9 @@ cleanup() {
 trap 'record_failure $?' ERR
 trap cleanup EXIT
 
+LOCAL_CHAIN=0
+[ ! -e "$INPUT/local-chain" ] || LOCAL_CHAIN=1
+
 # Jobs 639/642/657/672/688 all reached `miner-share` and stuck at the same unmet predicates
 # (monero sync, hashes); job 672 found p2pool never healthy the whole run (its healthcheck is a
 # bare TCP connect to its OWN stratum port — nothing about the remote node) and its network-stats
@@ -102,17 +110,17 @@ trap cleanup EXIT
 # response, not just the handshake, before the ~15 minutes of image pulls and setup. A boolean is
 # neither raw state nor topology; the host/ports themselves are never printed (#2057).
 stage remote-node-reachable
-_remote_monero_host="$(jq -r '.monero.remote.host' "$INPUT/config.json")"
-_remote_monero_rpc="$(jq -r '.monero.remote.rpc_port' "$INPUT/config.json")"
-_remote_monero_zmq="$(jq -r '.monero.remote.zmq_port' "$INPUT/config.json")"
-GUEST_PRIMITIVE="tcp zmq"
-timeout 5 bash -c "echo >/dev/tcp/$_remote_monero_host/$_remote_monero_zmq" 2>/dev/null
-GUEST_PRIMITIVE="rpc http"
-# Any HTTP status (even a 401 the remote's own auth policy returns) proves the RPC service is
-# there and answering; only curl's own exit code (connection refused/timed out) means unreachable.
-_remote_get_info="$(curl -sS --max-time 5 -w '\n%{http_code}' "http://$_remote_monero_host:$_remote_monero_rpc/get_info" 2>/dev/null)"
-_remote_rpc_status="${_remote_get_info##*$'\n'}"
-[ -n "$_remote_rpc_status" ]
+if [ "$LOCAL_CHAIN" = 0 ]; then
+    _remote_monero_host="$(jq -r '.monero.remote.host' "$INPUT/config.json")"
+    _remote_monero_rpc="$(jq -r '.monero.remote.rpc_port' "$INPUT/config.json")"
+    _remote_monero_zmq="$(jq -r '.monero.remote.zmq_port' "$INPUT/config.json")"
+    GUEST_PRIMITIVE="tcp zmq"
+    timeout 5 bash -c "echo >/dev/tcp/$_remote_monero_host/$_remote_monero_zmq" 2>/dev/null
+    GUEST_PRIMITIVE="rpc http"
+    _remote_get_info="$(curl -sS --max-time 5 -w '\n%{http_code}' "http://$_remote_monero_host:$_remote_monero_rpc/get_info" 2>/dev/null)"
+    _remote_rpc_status="${_remote_get_info##*$'\n'}"
+    [ -n "$_remote_rpc_status" ]
+fi
 GUEST_PRIMITIVE="tari grpc tcp"
 _remote_tari_host="$(jq -r '.tari.remote.host' "$INPUT/config.json")"
 _remote_tari_grpc="$(jq -r '.tari.remote.grpc_port // 18142' "$INPUT/config.json")"
@@ -122,8 +130,10 @@ unset _remote_tari_host _remote_tari_grpc
 # get_info's own status/nettype/height/target_height are public monerod facts (its `status` field,
 # network type and chain heights), not this box's state or topology — worth knowing whether p2pool
 # and the remote node even agree on which network they're both on.
-echo "[diag] get_info http=$_remote_rpc_status body=$(head -c 400 <<<"${_remote_get_info%$'\n'*}" | jq -c '{status,nettype,height,target_height}' 2>/dev/null || echo unparseable) (#2057)"
-unset _remote_monero_host _remote_monero_rpc _remote_monero_zmq _remote_get_info _remote_rpc_status
+if [ "$LOCAL_CHAIN" = 0 ]; then
+    echo "[diag] get_info http=$_remote_rpc_status body=$(head -c 400 <<<"${_remote_get_info%$'\n'*}" | jq -c '{status,nettype,height,target_height}' 2>/dev/null || echo unparseable) (#2057)"
+    unset _remote_monero_host _remote_monero_rpc _remote_monero_zmq _remote_get_info _remote_rpc_status
+fi
 
 systemctl stop pithead-firstboot.service
 podman rm -f pithead-wizard >/dev/null 2>&1 || true
@@ -138,6 +148,21 @@ mount -o loop "$LOOP" "$MOUNT"
 stage reflink-verify
 xfs_info "$MOUNT" | grep -q 'reflink=1'
 
+MONERO_DATA_DIR="$MOUNT/data/monero"
+if [ "$LOCAL_CHAIN" = 1 ]; then
+    # shellcheck source=tests/os/local-chain-continuity.sh
+    source "$INPUT/local-chain-continuity.sh"
+    stage local-chain-mount
+    mkdir -p "$CHAIN_MOUNT"
+    mount -t xfs "$CHAIN_DEVICE" "$CHAIN_MOUNT"
+    grep -q "reflink=1" <<<"$(xfs_info "$CHAIN_MOUNT")"
+    MONERO_DATA_DIR="$CHAIN_MOUNT/monero"
+    stage local-chain-before
+    local_chain_plant_sentinel "$MONERO_DATA_DIR" "gate-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+    CHAIN_BEFORE="$(local_chain_fingerprint "$MONERO_DATA_DIR")"
+    [ "$(sed -n 's/^lmdb-size=//p' <<<"$CHAIN_BEFORE")" -gt 0 ]
+fi
+
 stage bundle-trust
 verify_bundle_trust
 
@@ -150,8 +175,9 @@ ln -s pithead-v1.20.0 "$MOUNT/current"
 # fresh version dir when every data dir resolves outside the running one, and the gate stages
 # exactly that layout. With v1.20.0's `auto` defaults the data sat in pithead-v1.20.0/data and the
 # candidate came up beside it on empty dirs (job 158). Same reflink volume, so snapshots stay CoW.
-(umask 077 && jq --arg root "$MOUNT/data" '
-    .monero.data_dir = ($root + "/monero") | .tari.data_dir = ($root + "/tari") |
+(umask 077 && jq --arg root "$MOUNT/data" --arg monero_dir "$MONERO_DATA_DIR" --argjson local_chain "$([ "$LOCAL_CHAIN" = 1 ] && echo true || echo false)" '
+    (if $local_chain then .monero.mode = "local" | .monero.prune = true else . end) |
+    .monero.data_dir = $monero_dir | .tari.data_dir = ($root + "/tari") |
     .p2pool.data_dir = ($root + "/p2pool") | .tor.data_dir = ($root + "/tor") |
     .dashboard.data_dir = ($root + "/dashboard")
 ' "$INPUT/config.json" >"$MOUNT/config.shared-data.json")
@@ -278,12 +304,34 @@ monero_host="$(jq -r '.monero.remote.host' "$INPUT/config.json")"
 monero_rpc="$(jq -r '.monero.remote.rpc_port' "$INPUT/config.json")"
 monero_zmq="$(jq -r '.monero.remote.zmq_port' "$INPUT/config.json")"
 tari_host="$(jq -r '.tari.remote.host' "$INPUT/config.json")"
+if [ "$LOCAL_CHAIN" = 1 ]; then
+    GATE_NODE_ARGS=(--remote-tari-host "$tari_host")
+    GATE_SCENARIO=remote-tari-main-secure
+else
+    GATE_NODE_ARGS=(--remote-monero-host "$monero_host" --remote-monero-rpc-port "$monero_rpc"
+        --remote-monero-zmq-port "$monero_zmq" --remote-tari-host "$tari_host")
+    GATE_SCENARIO=remote-main-secure-tari
+fi
 PITHEAD_APPLIANCE=0 env -u PITHEAD_REGISTRY -u PITHEAD_REGISTRY_CA \
     "$MOUNT/harness/tests/integration/run.sh" --local --dir "$MOUNT/current" --workers 1 \
-    --remote-monero-host "$monero_host" --remote-monero-rpc-port "$monero_rpc" \
-    --remote-monero-zmq-port "$monero_zmq" --remote-tari-host "$tari_host" \
-    --scenario remote-main-secure-tari --safety-backup \
+    "${GATE_NODE_ARGS[@]}" \
+    --scenario "$GATE_SCENARIO" --safety-backup \
     --image-upgrade "$OLD_SHA" "$NEW_SHA" \
     --candidate-bundle "$INPUT/candidate.tar.gz" "$INPUT/candidate.tar.gz.sig" "$INPUT/bundle.pub" \
     --candidate-image-key "$INPUT/image.pub" --out "$MOUNT/results" 2>&1
 console "stage=$GUEST_STAGE passed"
+
+if [ "$LOCAL_CHAIN" = 1 ]; then
+    stage local-chain-after
+    (cd "$MOUNT/current" && ./pithead down >/dev/null 2>&1)
+    CHAIN_AFTER="$(local_chain_fingerprint "$MONERO_DATA_DIR")"
+    CHAIN_RESULT="$(local_chain_verdicts "$CHAIN_BEFORE" "$CHAIN_AFTER")"
+    stage local-chain-rollback
+    rx() { bash -c "$1"; }
+    quote_arg() { printf '%q' "$1"; }
+    # shellcheck source=tests/integration/lib/live-state-support.sh
+    source "$MOUNT/harness/tests/integration/lib/live-state-support.sh"
+    CHAIN_RESULT+=$'\n'"$(local_chain_rollback_proof "$MONERO_DATA_DIR")"
+    printf '%s\n' "$CHAIN_RESULT" >"$INPUT/local-chain-result"
+    console "stage=$GUEST_STAGE passed"
+fi
