@@ -208,7 +208,9 @@ check_disk_grouped() {
             else
                 dr_ok "Data on $mount ($comps): ${avail_h:-?} free — needs ~$rem_gib GiB more ($detail)."
             fi
-        elif [ "$low" = 1 ] || [ "$floored" = 1 ]; then
+        elif [ "$floored" = 1 ]; then
+            warn "Low disk on $mount (hosts $comps): ${avail_h:-?} free, below the $DISK_FLOOR_GIB GiB floor ($detail) — free space or move a data_dir to a larger volume."
+        elif [ "$low" = 1 ]; then
             warn "Low disk on $mount (hosts $comps): ${avail_h:-?} free, below the ~$rem_gib GiB the stack still needs there ($detail) — free space or move a data_dir to a larger volume."
         fi
     done

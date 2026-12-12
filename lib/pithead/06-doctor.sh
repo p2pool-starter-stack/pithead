@@ -184,12 +184,6 @@ doctor() {
     # --- Disk: free space per underlying filesystem ---
     echo ""
     echo "Disk:"
-    # Treat the stack as one unit: group the five data dirs by the filesystem they live on and check
-    # each filesystem ONCE against the combined requirement of the dirs sharing it (so dirs on the
-    # same volume yield a single line, not one redundant "N GB free" line per dir). Dirs come from
-    # .env when present, else the default ./data layout. check_disk_grouped is read-only (df -P only,
-    # on existing ancestors) and never creates anything. The component order MUST match its arg list:
-    # monero, tari, p2pool, dashboard, tor.
     local mono_dir tari_dir p2pool_dir dash_dir tor_dir doctor_prune
     if [ -f "$ENV_FILE" ]; then
         mono_dir=$(env_get MONERO_DATA_DIR)
