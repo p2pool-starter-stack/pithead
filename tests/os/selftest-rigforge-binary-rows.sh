@@ -42,14 +42,31 @@ grep -Fq 'bad could not read the installed RigForge binary state' "$td/log" || {
 }
 : >"$td/log" && fx_inst="absent"
 _image_upgrade_rigforge_binary_row
-grep -Fq 'ok the upgraded slot' "$td/log" || {
+grep -Fq 'ok the booted candidate image' "$td/log" || {
     echo "rigforge-binary-rows self-test failed at line $LINENO" >&2
     exit 1
 }
 : >"$td/log" && fx_inst="aa11 rigforge-v1.19.0-x86_64-unknown-linux-musl"
 _image_upgrade_rigforge_binary_row
-grep -Fq 'bad the upgraded slot' "$td/log" || {
+grep -Fq 'bad the booted candidate image' "$td/log" || {
     echo "rigforge-binary-rows self-test failed at line $LINENO" >&2
+    exit 1
+}
+: >"$td/log" && fx_inst="aa11 rigforge-v1.19.0-x86_64-unknown-linux-musl" fx_baked="aa11 rigforge-v1.19.0-x86_64-unknown-linux-musl"
+_image_upgrade_rigforge_binary_row
+grep -Fq 'ok the booted candidate image' "$td/log" || {
+    echo "rigforge-binary-rows self-test: equal present states not accepted" >&2
+    exit 1
+}
+mkdir -p "$td/root/bin"
+printf 'x' >"$td/root/bin/rigforge-v1.0.0-x86_64-unknown-linux-musl"
+_ssh() { sh -c "$1"; }
+[ "$(_rigforge_binary_state "$td/root")" = "$(printf x | sha256sum | cut -d' ' -f1) rigforge-v1.0.0-x86_64-unknown-linux-musl" ] || {
+    echo "rigforge-binary-rows self-test: real state read failed" >&2
+    exit 1
+}
+[ "$(_rigforge_binary_state "$td/none")" = "absent" ] || {
+    echo "rigforge-binary-rows self-test: absent state read failed" >&2
     exit 1
 }
 echo "rigforge-binary-rows self-test: PASS"

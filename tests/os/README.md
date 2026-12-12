@@ -416,7 +416,7 @@ the configured test registry fail before the image build. Release builds do not 
   `pithead` role marker, coordinator config creation and removal of rig data.
   `selftest-setup-again-coordinator.sh` exercises that POST and rejects a `both`
   marker with fake transport; the real transition runs in the `rig` phase.
-  One Rust-implementation row follows the baked-binary check, every boot: when
+  One Rust-implementation row follows the baked-binary check, once after the first boot: when
   `/data/rigforge/bin/rigforge-*-unknown-linux-musl` exists, it runs `RIGFORGE_IMPL=rust
   rigforge.sh version` and passes only on exit 0 with the binary's `--version` recorded; when the
   binary is absent, it prints a passing line that says RigForge's Rust path did not run and names
@@ -528,9 +528,10 @@ the configured test registry fail before the image build. Release builds do not 
   mountpoint or loop-mount half of reflink setup) and integer exit status; command output, tokens,
   keys, signature material, and topology stay hidden. Its EXIT trap stops the stack, unmounts the
   XFS, and removes the sparse file.
-  After the upgrade and rollback pass, one row compares the booted slot's installed RigForge
-  binary state (`/data/rigforge/bin`) with what its image baked (`/opt/rigforge/bin`): both a
-  checksum and file name, or both absent. Absent against absent is today's recorded state.
+  After the upgrade and rollback pass, one row compares the booted candidate image's installed
+  RigForge binary state (`/data/rigforge/bin`) with what that image baked (`/opt/rigforge/bin`):
+  both a checksum and file name, or both absent. It does not move the OS slot; absent against
+  absent is today's recorded state.
 - **stack** — one stack suite, two channel harnesses (#2062, `docs/dev/testing-strategy.md` § J):
   provisions a guest in remote-node mode from the first wizard submit (`monero.mode=remote` at an
   already-synced bench node; `tari.mode=remote`, or `off` per #1855 when no reserved Tari node is

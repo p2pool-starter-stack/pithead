@@ -35,8 +35,8 @@ _image_upgrade_rigforge_binary_row() {
     baked=$(_rigforge_binary_state /opt/rigforge)
     installed=$(_rigforge_binary_state /data/rigforge)
     if [ -n "$baked" ] && [ "$baked" = "$installed" ]; then
-        ok "the upgraded slot's installed RigForge binary state matches its image's baked state (${baked%% *})"
+        ok "the booted candidate image's installed RigForge binary state matches its baked state (${baked%% *})"
     else
-        bad "the upgraded slot's installed RigForge binary state '${installed:-unreadable}' differs from its image's baked state '${baked:-unreadable}'"
+        bad "the booted candidate image's installed RigForge binary state '${installed:-unreadable}' differs from its baked state '${baked:-unreadable}'"
     fi
 }
