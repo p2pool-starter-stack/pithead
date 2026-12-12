@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Dependency-free pithead suite (no bats): unit tests that source pithead plus black-box CLI tests on a sandboxed copy.
 # Usage: tests/stack/run.sh [BLOCK]
 #   (none)  every block in turn, each in its own bash process, then the summed verdict
 #   BLOCK   one block, 1..STACK_BLOCKS: what each leg of the Shell workflow's matrix runs
