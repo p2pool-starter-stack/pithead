@@ -16,10 +16,22 @@ _rig_adopt_state() {
 }
 
 _rig_adopt_snapshot() {
-    local interval pools ip="${rig_address:-$ip}"
+    local interval fields ip="${rig_address:-$ip}"
     interval=$(_ssh "jq -er 'if has(\"watchdog_interval_min\") then .watchdog_interval_min | select(type == \"number\" and . >= 1 and . <= 1440) else \"unset\" end' /data/rigforge/config.json") || return 1
-    pools=$(_ssh "set -o pipefail; jq -ceS '.pools | select(type == \"array\" and length > 0)' /data/rigforge/config.json | sha256sum") || return 1
-    printf '%s %s\n' "$interval" "${pools%% *}"
+    fields=$(_ssh "set -o pipefail; for key in all url user pass; do jq -ceS --arg key \"\$key\" '.pools | select(type == \"array\" and length > 0) | if \$key == \"all\" then . else map(.[\$key]) end' /data/rigforge/config.json | sha256sum | cut -d' ' -f1; done") || return 1
+    [ "$(printf '%s\n' "$fields" | wc -l)" -eq 4 ] || return 1
+    printf '%s %s\n' "$interval" "$(printf '%s' "$fields" | paste -sd' ' -)"
+}
+
+_rig_adopt_changed_fields() {
+    local -a want got
+    local names=(pools pool user password) i out=""
+    read -r -a want <<<"$1"
+    read -r -a got <<<"$2"
+    for i in 0 1 2 3; do
+        [ "${want[$i]:-}" = "${got[$i]:-}" ] || out="$out ${names[$i]}"
+    done
+    printf '%s' "${out# }"
 }
 
 _rig_adopt_apply() {
@@ -55,6 +67,11 @@ _rig_adopt_apply() {
         [ "$snapshot" = "$value $pools" ] && return 0
         sleep 3
     done
+    if [ -n "$snapshot" ]; then
+        read -r snapshot detail <<<"$snapshot"
+        printf '  M12 rig config check: interval=%s changed rig fields: %s\n' "$snapshot" \
+            "$(_rig_adopt_changed_fields "$pools" "$detail")" >&2
+    fi
     return 1
 }
 
@@ -124,9 +141,9 @@ mv "$staging" config.json
     case "$flags" in *changed*) changed=1 ;; esac
     case "$flags" in *restored*) restored=1 ;; esac
     ip="$rig_address"
-    [ "$changed" = 1 ] && ok "M12: coordinator watchdog_interval_min write applied on the rig with unchanged pools (#3069/#4184)" ||
-        bad "M12: coordinator watchdog_interval_min write or unchanged pools assertion failed (#3069/#4184)"
-    [ "$restored" = 1 ] && ok "M12: original watchdog_interval_min restored with unchanged pools (#3069)" ||
+    [ "$changed" = 1 ] && ok "M12: coordinator watchdog_interval_min write applied on the rig with its pool, user and password unchanged (#3069/#4184/#4352)" ||
+        bad "M12: coordinator watchdog_interval_min write failed or changed the rig pool, user or password (#3069/#4184/#4352)"
+    [ "$restored" = 1 ] && ok "M12: original watchdog_interval_min restored with pool, user and password unchanged (#3069/#4352)" ||
         bad "M12: original watchdog_interval_min restoration failed (#3069)"
     local code
     code=$(curl -sS -m 5 -o /dev/null -w '%{http_code}' "http://$rig_address:8082/status" 2>/dev/null) || true

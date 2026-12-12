@@ -196,6 +196,8 @@ phase_fault() {
         printf '%s\n' "$out" | os_redact_addr | tail -12 | sed 's/^/       /'
     fi
 
+    phase_fault_fresh_slot_reset || return
+
     info "fault E — recovery-bundle with the stack down (#4038)"
     phase_fault_recovery_bundle
 

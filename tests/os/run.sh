@@ -93,6 +93,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/aged-version.sh"
 # shellcheck source=tests/os/rollback-verdict.sh
 . "$SCRIPT_DIR/rollback-verdict.sh"
+# shellcheck source=tests/os/healthgate-serial-verdict.sh
+. "$SCRIPT_DIR/healthgate-serial-verdict.sh"
 # shellcheck source=tests/os/require-complete-verdict.sh
 . "$SCRIPT_DIR/require-complete-verdict.sh"
 # shellcheck source=tests/os/provision-browser-submit.sh
@@ -104,6 +106,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/appliance-diagnostics-leg.sh"
 # shellcheck source=tests/os/appliance-recovery-bundle-leg.sh
 . "$SCRIPT_DIR/appliance-recovery-bundle-leg.sh"
+# shellcheck source=tests/os/paste-address-refusal-leg.sh
+. "$SCRIPT_DIR/paste-address-refusal-leg.sh"
+# shellcheck source=tests/os/fault-fresh-slot-reset-leg.sh
+. "$SCRIPT_DIR/fault-fresh-slot-reset-leg.sh"
 # shellcheck source=tests/os/appliance-config-approval-leg.sh
 . "$SCRIPT_DIR/appliance-config-approval-leg.sh"
 # shellcheck source=tests/os/appliance-earnings-leg.sh

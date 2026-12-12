@@ -58,7 +58,7 @@ _ssh() {
         ;;
     *sha256sum*)
         [ "$ip" = "$rig_ip" ] || fail 'read pools from the coordinator'
-        printf '%s  -\n' "$(cat "$scratch/pools")"
+        cat "$scratch/pools" "$scratch/pool-url" "$scratch/pool-user" "$scratch/pool-pass"
         ;;
     *) fail 'unexpected SSH command' ;;
     esac
@@ -130,6 +130,9 @@ dashboard_control_request() {
         else
             [ "$scenario" != write-fails ] || return 1
             [ "$scenario" != changed-pools ] || printf 'changed\n' >"$scratch/pools"
+            [ "$scenario" != changed-pool ] || printf 'changed\n' >"$scratch/pool-url"
+            [ "$scenario" != changed-user ] || printf 'changed\n' >"$scratch/pool-user"
+            [ "$scenario" != changed-password ] || printf 'changed\n' >"$scratch/pool-pass"
         fi
         if [ "$scenario" != false-applied ]; then printf '%s\n' "$value" >"$scratch/interval"; fi
         local id=0000000000000001
@@ -159,6 +162,9 @@ run_case() {
     printf '0\n' >"$scratch/tick"
     printf '%s\n' "$stored_value" >"$scratch/interval"
     printf 'original\n' >"$scratch/pools"
+    printf 'original-url\n' >"$scratch/pool-url"
+    printf 'original-user\n' >"$scratch/pool-user"
+    printf 'original-pass\n' >"$scratch/pool-pass"
     : >"$scratch/requests"
     rig_adopt_leg >"$scratch/output" 2>&1 || rc=$?
     [ "$rc" = "$expected" ] || fail "$scenario returned $rc, expected $expected"
@@ -167,12 +173,20 @@ run_case() {
     if [ "$expected" = 0 ]; then
         [ "$(cat "$scratch/interval")" = "$original_value" ] || fail 'interval was not restored'
         [ "$(cat "$scratch/pools")" = original ] || fail 'pools were changed'
+        [ "$(cat "$scratch/pool-url" "$scratch/pool-user" "$scratch/pool-pass" | tr '\n' ' ')" = 'original-url original-user original-pass ' ] ||
+            fail 'rig pool, user or password was changed'
         [ "$(wc -l <"$scratch/writes")" -eq 2 ] || fail 'missing write or restore'
         [ "$(cat "$scratch/history-polls")" -ge 3 ] || fail 'accepted response bypassed history completion'
         grep -q 'added .* seconds' "$scratch/output" || fail 'missing elapsed time'
     fi
     case "$scenario" in
-    write-fails | false-applied | changed-pools | restore-fails)
+    changed-pools) grep -Fq 'changed rig fields: pools' "$scratch/output" || fail "$scenario did not name the pools" ;;
+    changed-pool) grep -Fq 'changed rig fields: pool' "$scratch/output" || fail "$scenario did not name the pool" ;;
+    changed-user) grep -Fq 'changed rig fields: user' "$scratch/output" || fail "$scenario did not name the user" ;;
+    changed-password) grep -Fq 'changed rig fields: password' "$scratch/output" || fail "$scenario did not name the password" ;;
+    esac
+    case "$scenario" in
+    write-fails | false-applied | changed-pools | changed-pool | changed-user | changed-password | restore-fails)
         [ "$(tail -1 "$scratch/writes")" = "$original_value" ] || fail "$scenario did not attempt restore"
         ;;
     esac
@@ -182,7 +196,7 @@ run_case success 0
 run_case ceiling-original 0 1440
 run_case absent-original 0
 for scenario in already-adopted malformed-state missing-worker unavailable-state missing-original undrained provisioning-busy provisioning-failed \
-    enable-fails preview-fails commit-fails stale-adoption api-down missing-effective write-fails false-applied changed-pools restore-fails exposed-port \
+    enable-fails preview-fails commit-fails stale-adoption api-down missing-effective write-fails false-applied changed-pools changed-pool changed-user changed-password restore-fails exposed-port \
     history-stuck history-rejected history-wrong-id history-unavailable history-malformed history-secret-status malformed-change-id; do
     run_case "$scenario" 1
 done
