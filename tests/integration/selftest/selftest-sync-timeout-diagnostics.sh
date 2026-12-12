@@ -37,6 +37,12 @@ monero_fixture() {
 
 tor_fixture() {
     printf '##control\n250 OK\r\n250-status/circuit-established=1\r\n250 OK\r\n250-status/bootstrap-phase=NOTICE BOOTSTRAP PROGRESS=100 TAG=done SUMMARY="Done"\r\n250 OK\r\n'
+    case "$TOR_MODE" in
+    single)
+        printf '250-circuit-status=7 LAUNCHED PURPOSE=GENERAL\r\n250 OK\r\n250-stream-status=9 NEW 0 %s:18083\r\n250 OK\r\n250 closing connection\r\n##state\nbins 0\n' "$SECRET_ONION"
+        return
+        ;;
+    esac
     printf '250+circuit-status=\r\n1 LAUNCHED BUILD_FLAGS=NEED_CAPACITY PURPOSE=GENERAL\r\n2 EXTENDED $%s~relay BUILD_FLAGS=NEED_CAPACITY\r\n3 BUILT $%s~relay,$%s~r2 PURPOSE=HS_CLIENT_REND REND_QUERY=%s\r\n4 LAUNCHED PURPOSE=GENERAL\r\n.\r\n250 OK\r\n' "$SECRET_FP" "$SECRET_FP" "$SECRET_FP" "$SECRET_ONION"
     printf '250+stream-status=\r\n10 NEW 0 %s:18083 SOCKS_USERNAME=%s\r\n11 SUCCEEDED 3 %s:9050\r\n.\r\n250 OK\r\n250 closing connection\r\n' "$SECRET_ONION" "$SECRET_PW" "$SECRET_PEER"
     printf '##state\nCircuitBuildAbandonedCount 412\nTotalBuildTimes 1000\nbins 3\n'
@@ -68,7 +74,7 @@ fresh() {
     : >"$CALLS"
 }
 
-OUT_FILE() { echo "$OUT_DIR/sync-timeout-diagnostics.txt"; }
+OUT_FILE() { echo "$OUT_DIR/sync-timeout-diagnostics-${1:-subnet}.txt"; }
 
 fresh full
 capture_sync_timeout_diagnostics subnet 2>/dev/null
@@ -91,9 +97,11 @@ assert_eq "the collector only talks to monerod and tor containers" "$(grep -vc '
 assert_eq "both probes are bounded by timeout" "$(grep -c '^timeout 25 docker exec' "$CALLS")" 2
 assert_eq "no mutating tor control verb is sent" "$(grep -c 'SETCONF\|SIGNAL\|DisableNetwork' "$CALLS")" 0
 
-capture_sync_timeout_diagnostics later 2>/dev/null
-assert_eq "only the first timeout is captured" "$(wc -l <"$CALLS")" 2
-assert_contains "the first capture is kept" "$(cat "$(OUT_FILE)")" "trigger: subnet"
+capture_sync_timeout_diagnostics subnet 2>/dev/null
+assert_eq "only the first timeout of a phase is captured" "$(wc -l <"$CALLS")" 2
+capture_sync_timeout_diagnostics scenario-two 2>/dev/null
+assert_eq "a different phase gets its own capture" "$(wc -l <"$CALLS")" 4
+assert_contains "the second phase file is labelled" "$(cat "$(OUT_FILE scenario-two)")" "trigger: scenario-two"
 
 fresh restricted
 MONERO_MODE=restricted capture_sync_timeout_diagnostics subnet 2>/dev/null
@@ -114,7 +122,14 @@ assert_contains "tor probe error is named" "$text" "probe-error: tor exited 255"
 fresh huge
 MONERO_MODE=huge capture_sync_timeout_diagnostics subnet 2>/dev/null
 size="$(wc -c <"$(OUT_FILE)")"
+assert_eq "truncating an oversized probe is not reported as a probe error" "$(grep -c 'probe-error' "$(OUT_FILE)")" 0
 assert_num_ge "oversized probe output stays within the retention bound" "$((SYNC_DIAG_MAX_BYTES - size))" 0
+
+fresh single
+TOR_MODE=single capture_sync_timeout_diagnostics subnet 2>/dev/null
+text="$(cat "$(OUT_FILE)")"
+assert_contains "a lone circuit in the single-line reply is counted" "$text" "LAUNCHED=1 pending=1 total=1"
+assert_contains "a lone stream in the single-line reply is counted" "$text" "tor.streams: NEW=1 total=1"
 
 fresh nodir
 OUT_DIR=""

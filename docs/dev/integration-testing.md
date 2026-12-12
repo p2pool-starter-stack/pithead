@@ -1380,9 +1380,9 @@ probe output. The harness collects `results/`, so a worker reads the file from t
 artifacts (`bench-ci artifacts <id>@<sha>`). `selftest-onion-baseline-diagnostics.sh` covers each stage.
 When the running-state battery's 1500-second wait for `p2pool` and `xmrig-proxy` to release after
 the sync gate times out (the moved-subnet phase restarts the stack, so it is the usual case), the
-first timeout of the run saves `results/sync-timeout-diagnostics.txt` before the container rows
-are judged. It is read-only and bounded: a 25-second limit per probe, 16 KiB retained and one capture per
-run. It holds a UTC collection timestamp, Monero height, target height, `synchronized` and
+first timeout of each phase or scenario saves `results/sync-timeout-diagnostics-<phase>.txt`
+(`-subnet` for the moved-subnet phase) before the container rows are judged. It is read-only and bounded: a 25-second limit per probe, 16 KiB retained and one capture per
+phase. It holds a UTC collection timestamp, Monero height, target height, `synchronized` and
 `busy_syncing`, and the peer and transfer summary (peers ahead of the local height, highest peer
 height, transfer byte totals) from monerod's loopback admin RPC. The published RPC is restricted and
 answers zero for every count, so its line says `peer_counts=not-a-reading`; only an answer with

@@ -79,12 +79,24 @@ sync_diag_tor_summary() {
         bootstrap="$(sed -n 's/^250-status\/bootstrap-phase=.*PROGRESS=\([0-9]*\) TAG=\([a-z_]*\).*/progress=\1 tag=\2/p' <<<"$control" | head -n 1)"
         echo "tor.bootstrap: ${bootstrap:-n/a}"
         echo "tor.circuits: $(awk '
-            /^250\+circuit-status=/ { on = 1; next }
+            /^250[-+]circuit-status=/ {
+                plus = ($0 ~ /^250\+/)
+                sub(/^250[-+]circuit-status=/, "")
+                if (NF >= 2 && $2 ~ /^[A-Z]+$/) { c[$2]++; t++ }
+                on = plus
+                next
+            }
             on && /^\.$/ { on = 0 }
             on && $2 ~ /^[A-Z]+$/ { c[$2]++; t++ }
             END { for (k in c) printf "%s=%d\n", k, c[k]; printf "total=%d\npending=%d\n", t, c["LAUNCHED"] + c["EXTENDED"] }' <<<"$control" | sort | tr '\n' ' ')"
         echo "tor.streams: $(awk '
-            /^250\+stream-status=/ { on = 1; next }
+            /^250[-+]stream-status=/ {
+                plus = ($0 ~ /^250\+/)
+                sub(/^250[-+]stream-status=/, "")
+                if (NF >= 2 && $2 ~ /^[A-Z]+$/) { c[$2]++; t++ }
+                on = plus
+                next
+            }
             on && /^\.$/ { on = 0 }
             on && $2 ~ /^[A-Z]+$/ { c[$2]++; t++ }
             END { for (k in c) printf "%s=%d\n", k, c[k]; printf "total=%d\n", t }' <<<"$control" | sort | tr '\n' ' ')"
@@ -100,6 +112,7 @@ sync_diag_probe() {
     out="$(
         rx "$2" 2>/dev/null | head -c "$SYNC_DIAG_RAW_BYTES"; exit "${PIPESTATUS[0]}"
     )" || rc=$?
+    [ "$rc" -ne 141 ] || rc=0
     [ "$rc" -eq 0 ] || echo "probe-error: $1 exited $rc" >&2
     printf '%s\n' "$out"
     return "$rc"
@@ -123,9 +136,10 @@ sync_diag_collect() {
 }
 
 capture_sync_timeout_diagnostics() {
-    [ "${SYNC_TIMEOUT_DIAG_DONE:-0}" = 1 ] && return 0
-    SYNC_TIMEOUT_DIAG_DONE=1
-    local file="${OUT_DIR:-}/sync-timeout-diagnostics.txt"
+    local key="${1//[^A-Za-z0-9_-]/_}"
+    case " ${SYNC_TIMEOUT_DIAG_DONE:-} " in *" $key "*) return 0 ;; esac
+    SYNC_TIMEOUT_DIAG_DONE="${SYNC_TIMEOUT_DIAG_DONE:-} $key"
+    local file="${OUT_DIR:-}/sync-timeout-diagnostics-$key.txt"
     if [ -z "${OUT_DIR:-}" ] || ! mkdir -p "$OUT_DIR" 2>/dev/null; then
         it_warn "sync-timeout diagnostics could not be retained (no output directory)"
         return 0
