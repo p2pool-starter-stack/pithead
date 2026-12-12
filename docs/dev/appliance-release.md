@@ -58,6 +58,10 @@ klauspost/compress v1.20.1 (past the fix for
 and go-jose/v4 v4.1.6 (the fix for
 [CVE-2026-116587](https://github.com/p2pool-starter-stack/pithead/issues/3761)),
 and a raise below a selected version would downgrade it.
+Upstream's v1.20.1 is not past the fix for
+[CVE-2026-116591](https://github.com/p2pool-starter-stack/pithead/issues/4713), so the tools
+manifest keeps a v1.20.2 floor on klauspost/compress and
+`tests/stack/test-harness-tooling.sh` pins it.
 Compose already selects compress v1.19.2 from its pinned upstream source.
 The build asserts the compiled Go version of both binaries and Cosign's
 compiled compress and go-jose versions before copying them into the rootfs.
