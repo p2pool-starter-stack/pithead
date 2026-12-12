@@ -31,6 +31,7 @@ _ssh() {
 }
 _genv_field() { printf '%s' "$1" | tr ' ' '\n' | sed -n "s/^$2=//p"; }
 _read_genv() { printf 'A_OK=1 B_OK=0\n'; }
+_poweroff_wait() { :; }
 vm_destroy_or_refuse() { :; }
 kvm_preflight() { :; }
 virt-install() { printf 'boot\n' >>"$work/trace"; }
