@@ -184,7 +184,7 @@ _image_upgrade_read_guest_failure() {
     guest_stage="${guest_stage%% exit=*}"
     exit_status="${marker##* exit=}"
     case "$guest_stage" in
-    guest-preflight | remote-node-reachable | reflink-file | reflink-format | reflink-mountpoint | reflink-mount-loop | reflink-verify | bundle-trust | baseline-install | baseline-compat | baseline-setup | local-miner-tree | local-miner-role | local-miner-render | local-miner-rigforge | local-miner-unit | miner-share | upgrade-gate | unattributed) ;;
+    guest-preflight | remote-node-reachable | reflink-file | reflink-format | reflink-mountpoint | reflink-mount-loop | reflink-verify | local-chain-mount | local-chain-before | local-chain-after | local-chain-rollback | bundle-trust | baseline-install | baseline-compat | baseline-setup | local-miner-tree | local-miner-role | local-miner-render | local-miner-rigforge | local-miner-unit | miner-share | upgrade-gate | unattributed) ;;
     *) return 1 ;;
     esac
     [[ "$exit_status" =~ ^[0-9]+$ ]] && [ "$marker" = "stage=$guest_stage exit=$exit_status" ] || return 1
@@ -209,6 +209,7 @@ _image_upgrade_read_miner_readiness() {
 phase_image_upgrade() {
     info "phase: image-upgrade (signed v1.20.0 -> candidate on guest-local reflink XFS)"
     local ip="" rc=0 cleanup_rc=0 head guest_failure="" miner_readiness=""
+    image_upgrade_local_chain_skip_unset
     _image_upgrade_inputs_valid || {
         bad "image-upgrade requires PITHEAD_OS_MONERO_NODE_HOST, PITHEAD_OS_MONERO_RPC_PORT, PITHEAD_OS_MONERO_ZMQ_PORT, PITHEAD_OS_TARI_NODE_HOST, and PITHEAD_REGISTRY"
         return
@@ -255,4 +256,5 @@ phase_image_upgrade() {
         bad "deployed image upgrade gate failed (${guest_failure:-stage=unattributed exit=$rc})"
     fi
     image_upgrade_certificate_continuity_leg
+    image_upgrade_local_chain_leg
 }
