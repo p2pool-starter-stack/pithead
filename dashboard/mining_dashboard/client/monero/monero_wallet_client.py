@@ -76,9 +76,6 @@ class MoneroWalletClient:
         if result is None:
             return {}  # the call succeeded and carried no result — an empty answer, not an error.
         if not isinstance(result, dict):
-            # A truthy non-dict `result` used to be handed straight back, escaping the annotation
-            # above as a returned VALUE rather than as an exception — and then raising one level up
-            # in `scan`, which never raises (#1592).
             logger.warning(
                 f"wallet-rpc {method} returned a {type(result).__name__} result, not an object"
             )

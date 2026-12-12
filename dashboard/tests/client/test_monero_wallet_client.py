@@ -204,9 +204,7 @@ class TestRpcReturnShape:
         assert self._rpc(b'{"id": "0"}') == {}
         assert self._rpc(b'{"result": null}') == {}
 
-    """#1592's blast radius: ``scan`` never raises, and a
-    truthy non-dict ``result`` reached its ``result.get("in", [])`` and raised there."""
-
+class TestScanNeverRaises:
     @pytest.mark.parametrize(("label", "body"), _NOT_AN_OBJECT)
     def test_a_non_object_body_degrades_to_an_empty_list(self, label, body):
         client = MoneroWalletClient(username="wallet", password="p")
