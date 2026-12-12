@@ -1,11 +1,12 @@
 from mining_dashboard.helper.utils import format_hashrate
 
 
+def verdict_here(worker):
+    return (worker.get("mining") or {}).get("state") == "mining_here"
+
+
 def rig_figure(worker):
-    return (
-        worker.get("status") == "online"
-        and (worker.get("mining") or {}).get("state") == "mining_here"
-    )
+    return worker.get("status") == "online" and verdict_here(worker)
 
 
 def window_cell(worker, rig_key, proxy_key, rig_label, proxy_label, prefer_rig):
@@ -22,7 +23,7 @@ def window_cell(worker, rig_key, proxy_key, rig_label, proxy_label, prefer_rig):
         value, title = None, f"No usable {proxy_label} reading yet"
     if value is not None and worker.get("status") != "online":
         title = f"Worker is offline; last {title.lower()}"
-    if rig is not None and not mines_here:
+    if rig is not None and not verdict_here(worker):
         title += f"; rig reports {format_hashrate(rig)} but is not confirmed mining here"
     return value, "—" if value is None else format_hashrate(value), title
 

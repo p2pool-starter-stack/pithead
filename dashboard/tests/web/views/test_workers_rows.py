@@ -87,11 +87,19 @@ class TestWorkerRows:
             assert (row["h60_str"], row["h15_str"]) == ("—", "—")
             assert "31.00 kH/s but is not confirmed mining here" in row["h60_title"]
 
+    def test_rig_mining_elsewhere_keeps_the_proxy_figure_and_its_own_rate_in_the_tooltip(self):
+        for state in ("on_backup", "not_connected"):
+            row = self._row(h60=900, h15=0, telemetry_h60=31000, mining={"state": state})
+            assert (row["h60"], row["h60_str"]) == (900, "900.00 H/s")
+            assert row["h60_title"].startswith("Proxy 1m reading")
+            assert "31.00 kH/s but is not confirmed mining here" in row["h60_title"]
+
     def test_offline_rig_with_telemetry_does_not_fill_a_cell(self):
         row = self._row(
             status="offline", h60=0, telemetry_h60=31000, mining={"state": "mining_here"}
         )
         assert row["h60_str"] == "—"
+        assert row["h60_title"] == "Worker is offline"
 
     def test_a_null_proxy_name_does_not_abort_the_table(self):
         rows = build_workers(
