@@ -9,7 +9,7 @@ fail() {
     exit 1
 }
 
-mkconf() { # <dir>
+mkconf() {
     local d="$1"
     mkdir -p "$d"
     echo on >"$d/outlet"
@@ -43,7 +43,7 @@ CONF
     printf '# model hashrate\nm1 1000\n' >"$d/baseline"
 }
 
-run() { # <mode> <command> -> sets RC, OUT
+run() {
     local mode="$1" cmd="$2" d="$TMP/$1-$2"
     rm -rf "$d"
     mkconf "$d"
@@ -79,7 +79,7 @@ run() { # <mode> <command> -> sets RC, OUT
     ) && RC=0 || RC=$?
 }
 
-expect() { # <mode> <command> <rc> <text>
+expect() {
     run "$1" "$2"
     [ "$RC" = "$3" ] || fail "$1/$2: rc=$RC want $3: $OUT"
     grep -qF -- "$4" <<<"$OUT" || fail "$1/$2: output lacks '$4': $OUT"
