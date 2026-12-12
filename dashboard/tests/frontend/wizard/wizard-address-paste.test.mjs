@@ -32,13 +32,17 @@ test("a pasted subaddress shows its explanation before any submit is sent (#4352
     sent.push(String(url));
     return { ok: true, status: 200, json: async () => ({}), text: async () => "" };
   };
-  paste(inst, SUBADDRESS);
-  globalThis.fetch = real;
-  const out = renderToString(inst.render());
-  assert.ok(out.includes(SUBADDRESS_EXPLANATION), "the page names the subaddress mistake");
-  assert.match(out, /c-bad/);
-  assert.deepEqual(sent, [], "pasting alone sends nothing");
-  restore();
+  try {
+    paste(inst, SUBADDRESS);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const out = renderToString(inst.render());
+    assert.ok(out.includes(SUBADDRESS_EXPLANATION), "the page names the subaddress mistake");
+    assert.match(out, /c-bad/);
+    assert.deepEqual(sent, [], "pasting alone sends nothing");
+  } finally {
+    globalThis.fetch = real;
+    restore();
+  }
 });
 
 test("the page does not stop a subaddress submit: the host refuses it after the request (#4352, #4735)", async () => {

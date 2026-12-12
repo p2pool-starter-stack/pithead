@@ -41,7 +41,10 @@ provision_browser_config() { printf '%s' "$1"; }
 curl() {
     case "$*" in
     *submit*) printf '%s' "$submit_code" ;;
-    *api/handoff*) printf '%s' "$handoff" ;;
+    *api/handoff*)
+        [ "$handoff_reply" != unreadable ] || return 7
+        printf '%s' "$handoff_reply"
+        ;;
     *wizard-state*) printf '%s' "$refused" ;;
     *) fail "unexpected curl: $*" ;;
     esac
@@ -60,7 +63,7 @@ flow_case() {
     [ "$rc" = "$1" ] || fail "$2: returned $rc, expected $1: $(cat "$scratch/out")"
     printf 'PASS: %s\n' "$2"
 }
-submit_code=200 handoff='{}' config_exists=0
+submit_code=200 handoff_reply='{}' config_exists=0
 flow_case 0 'a refused paste with nothing provisioned'
 submit_code=500
 flow_case 1 'a submit the wizard did not accept'
@@ -68,5 +71,9 @@ submit_code=200 refused=$(state setup "" "$sub")
 flow_case 1 'a paste the host never refused'
 refused=$good config_exists=1
 flow_case 1 'a refusal that still installed a config'
-config_exists=0 handoff='{"password":"x"}'
+config_exists=0 handoff_reply='{"password":"x"}'
 flow_case 1 'a refusal that still published a handoff'
+handoff_reply=unreadable
+flow_case 1 'a handoff that could not be read'
+handoff_reply='{}' submit_code=409
+flow_case 1 'a submit that stays in conflict'

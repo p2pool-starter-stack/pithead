@@ -3,6 +3,16 @@ fresh_slot_booted_good() {
     printf '%s' "$1" | grep -q '^Activated: *rootfs\.' &&
         printf '%s' "$1" | grep -A2 -F ', booted)' | grep -q 'boot status: good'
 }
+fresh_slot_booted_from() {
+    printf '%s' "$1" | sed -n 's/^Booted from: *\(rootfs\.[0-9]*\).*/\1/p' | head -1
+}
+fresh_slot_reset_path() {
+    local before after
+    before=$(fresh_slot_booted_from "$1")
+    after=$(fresh_slot_booted_from "$2")
+    [ -n "$before" ] && [ -n "$after" ] || return 1
+    if [ "$before" = "$after" ]; then printf 'stayed'; else printf 'fell-back'; fi
+}
 fresh_slot_reset_verdict() {
     case "$1" in
     v1 | v2) ;;
@@ -18,7 +28,7 @@ fresh_slot_reset_verdict() {
 }
 _fresh_slot_rauc_status() { _ssh "rauc status 2>&1" 2>/dev/null | sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g'; }
 phase_fault_fresh_slot_reset() {
-    local before marker status mark verdict reset_out path=""
+    local before marker status pre mark verdict reset_out path="" route
     info "fault F — reset the guest inside the fresh slot's bad window (#4352, #2352)"
     _reboot_wait "$(_boot_spare_cmd)" 300 || {
         bad "F: the guest never returned on the freshly installed slot (#4352)"
@@ -29,8 +39,12 @@ phase_fault_fresh_slot_reset() {
         bad "F: expected the fresh slot to boot v2 before the reset, got '${marker:-none}' (#4352)"
         return 1
     }
-    ok "F: the fresh slot booted v2 and has not committed (#4352)"
-    info "F: rauc status before the reset: $(_fresh_slot_rauc_status | tr '\n' ' ' | cut -c1-400)"
+    pre=$(_fresh_slot_rauc_status)
+    if fresh_slot_booted_good "$pre"; then
+        bad "F: the fresh slot already reads committed, so a reset now is outside the window: $(printf '%s' "$pre" | tr '\n' ' ' | cut -c1-400) (#4352)"
+        return 1
+    fi
+    ok "F: the fresh slot booted v2 and does not read committed yet (#4352)"
     before=$(_boot_id) || {
         bad "F: could not read the boot id before the reset (#4352)"
         return 1
@@ -56,15 +70,19 @@ phase_fault_fresh_slot_reset() {
     fi
     marker=$(_marker)
     status=$(_fresh_slot_rauc_status)
-    if ! fresh_slot_booted_good "$status"; then
+    route=$(fresh_slot_reset_path "$pre" "$status") || {
+        bad "F: could not tell which slot booted before and after the reset (#4352)"
+        return 1
+    }
+    if [ "$route" = stayed ]; then
         _ssh "$(_commit_cmd)" >/dev/null 2>&1 || {
-            bad "F: the slot that booted after the reset ($marker) could not be committed (#4352, #2352)"
+            bad "F: the fresh slot that booted again after the reset ($marker) could not be committed (#4352, #2352)"
             return 1
         }
-        path="stayed on $marker and committed"
+        path="stayed on the fresh slot ($marker) and committed"
         status=$(_fresh_slot_rauc_status)
     else
-        path="fell back to $marker, already committed"
+        path="fell back to the previous slot ($marker), already committed"
     fi
     if verdict=$(fresh_slot_reset_verdict "$marker" "$status"); then
         ok "F: a reset inside the fresh slot's bad window recovered cleanly — $path (#4352, #2352)"

@@ -12,6 +12,7 @@ rauc_status() {
     printf 'x [rootfs.0] (/dev/disk/by-partlabel/system-a, ext4, inactive)\n\tbootname: A\n\tboot status: %s\n' "$2"
     printf 'o [rootfs.1] (/dev/disk/by-partlabel/system-b, ext4, booted)\n\tbootname: B\n\tboot status: %s\n' "$1"
 }
+rauc_booted() { rauc_status "$@" | sed "s/^Booted from: .*/Booted from: $4/"; }
 committed=$(rauc_status good bad 'rootfs.1 (B)')
 fresh_slot_reset_verdict v2 "$committed" >/dev/null || fail 'a committed booted slot was refused'
 printf 'PASS: a committed booted slot after the reset passes\n'
@@ -28,3 +29,12 @@ out=$(fresh_slot_reset_verdict v3fault "$committed") && fail 'a foreign marker p
 printf 'PASS: a missing or foreign slot marker fails\n'
 out=$(fresh_slot_reset_verdict v2 'Failed getting primary slot: No bootable slot found') && fail 'the no-bootable-slot warning passed'
 printf 'PASS: the no-bootable-slot warning fails\n'
+stay_before=$(rauc_booted bad good 'rootfs.1 (B)' 'rootfs.1 (B)')
+stay_after=$(rauc_booted bad good 'rootfs.1 (B)' 'rootfs.1 (B)')
+back_after=$(rauc_booted good good 'rootfs.0 (A)' 'rootfs.0 (A)')
+[ "$(fresh_slot_reset_path "$stay_before" "$stay_after")" = stayed ] || fail 'the same booted slot was not read as stayed'
+[ "$(fresh_slot_reset_path "$stay_before" "$back_after")" = fell-back ] || fail 'a different booted slot was not read as a fallback'
+fresh_slot_reset_path "$stay_before" 'no slot lines here' >/dev/null && fail 'an unreadable booted slot gave a route'
+printf 'PASS: stayed, fell back and unreadable booted slots are told apart\n'
+fresh_slot_booted_good "$stay_before" && fail 'an uncommitted booted slot read committed before the reset'
+printf 'PASS: an uncommitted booted slot does not read committed\n'

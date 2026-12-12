@@ -180,10 +180,10 @@ run_case() {
         grep -q 'added .* seconds' "$scratch/output" || fail 'missing elapsed time'
     fi
     case "$scenario" in
-    changed-pools) grep -Fq 'changed rig fields: pools' "$scratch/output" || fail "$scenario did not name the pools" ;;
-    changed-pool) grep -Fq 'changed rig fields: pool' "$scratch/output" || fail "$scenario did not name the pool" ;;
-    changed-user) grep -Fq 'changed rig fields: user' "$scratch/output" || fail "$scenario did not name the user" ;;
-    changed-password) grep -Fq 'changed rig fields: password' "$scratch/output" || fail "$scenario did not name the password" ;;
+    changed-pools) grep -Eq 'changed rig fields: pools$' "$scratch/output" || fail "$scenario did not name the pools" ;;
+    changed-pool) grep -Eq 'changed rig fields: pool$' "$scratch/output" || fail "$scenario did not name the pool" ;;
+    changed-user) grep -Eq 'changed rig fields: user$' "$scratch/output" || fail "$scenario did not name the user" ;;
+    changed-password) grep -Eq 'changed rig fields: password$' "$scratch/output" || fail "$scenario did not name the password" ;;
     esac
     case "$scenario" in
     write-fails | false-applied | changed-pools | changed-pool | changed-user | changed-password | restore-fails)
