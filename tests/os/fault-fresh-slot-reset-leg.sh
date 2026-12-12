@@ -1,4 +1,4 @@
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2154
 fresh_slot_booted_good() {
     printf '%s' "$1" | grep -q '^Activated: *rootfs\.' &&
         printf '%s' "$1" | grep -A2 -F ', booted)' | grep -q 'boot status: good'
