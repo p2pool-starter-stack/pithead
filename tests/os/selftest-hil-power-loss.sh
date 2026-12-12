@@ -140,6 +140,11 @@ guard() {
         echo "HIL_SSH_OPTS=\"-F $d/sshcfg\"" >>"$d/conf"
         want="ssh resolves the target"
         ;;
+    proxied)
+        printf 'Host fake-target\n  ProxyJump jump.test\n' >"$d/sshcfg"
+        echo "HIL_SSH_OPTS=\"-F $d/sshcfg\"" >>"$d/conf"
+        want="through a proxy"
+        ;;
     nocuts)
         echo 'HIL_CUT_PERCENTS=""' >>"$d/conf"
         want="HIL_CUT_PERCENTS"
@@ -162,7 +167,7 @@ guard() {
     [ ! -e "$d/touched" ] || fail "guard $variant touched the outlet"
     printf 'PASS: guard %s refused\n' "$variant"
 }
-for v in control notlisted otheroutlet prefix noack noallow badopts aliased nocuts missingvar; do guard "$v"; done
+for v in control notlisted otheroutlet prefix noack noallow badopts aliased proxied nocuts missingvar; do guard "$v"; done
 
 wait_back() {
     env LIB="$LIB" CODE="$1" bash -c '

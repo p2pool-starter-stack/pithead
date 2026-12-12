@@ -36,15 +36,19 @@ hil_outlet_key() {
 }
 
 hil_check_ssh_route() {
-    local host resolved
+    local host resolved g
     case "$HIL_TARGET" in -* | '') hil_die "invalid HIL_TARGET" ;; esac
-    case "$HIL_SSH_OPTS ${HIL_SSH_EXTRA:-}" in
+    case " $HIL_SSH_OPTS" in
     *[Pp]roxy* | *[Hh]ost[Nn]ame* | *' -J'*) hil_die "HIL_SSH_OPTS may not redirect the connection" ;;
     esac
-    host="${HIL_TARGET##*@}"
+    host=$(printf '%s' "${HIL_TARGET##*@}" | tr '[:upper:]' '[:lower:]')
     # shellcheck disable=SC2086
-    resolved=$(ssh -G $HIL_SSH_OPTS -- "$HIL_TARGET" 2>/dev/null | awk '$1 == "hostname" {print $2; exit}')
+    g=$(ssh -G $HIL_SSH_OPTS -- "$HIL_TARGET" 2>/dev/null) || hil_die "ssh -G failed for the target"
+    resolved=$(awk '$1 == "hostname" {print $2; exit}' <<<"$g")
     [ "$resolved" = "$host" ] || hil_die "ssh resolves the target to '${resolved:-nothing}', not '$host'; refusing"
+    awk 'tolower($1) ~ /^proxy(jump|command)$/ && tolower($2) != "none" {f = 1} END {exit !f}' <<<"$g" &&
+        hil_die "ssh config routes the target through a proxy; refusing"
+    return 0
 }
 
 hil_check_target() {
@@ -291,6 +295,7 @@ hil_main() {
     HIL_ACK_ENV="${HIL_ACK_TEST_HARDWARE:-}"
     # shellcheck disable=SC1090
     . "$conf"
+    HIL_SSH_EXTRA=""
     hil_check_target
     local v
     for v in $(hil_required_vars "$cmd"); do
