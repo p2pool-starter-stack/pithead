@@ -17,7 +17,7 @@ mkdir -p "$tree"
 printf '1.19.0\n' >"$tree/VERSION"
 printf 'ref=%s version=1.19.0\n' "$ref" >"$tree/RIGFORGE_REF"
 
-mkrelease() { # <name> <listing-asset-or-empty> <sums-mode: good|bad|missing>
+mkrelease() {
     local d="$T/$1" payload="fixture binary $1"
     mkdir -p "$d/api" "$d/dl/v1.19.0"
     if [ -n "$2" ]; then
@@ -36,7 +36,7 @@ mkrelease() { # <name> <listing-asset-or-empty> <sums-mode: good|bad|missing>
         esac
     } >"$d/dl/v1.19.0/SHA256SUMS"
 }
-run() { # <name> <target>
+run() {
     RIGFORGE_RELEASE_API_BASE="file://$T/$1/api" RIGFORGE_RELEASE_DOWNLOAD_BASE="file://$T/$1/dl" \
         sh "$SCRIPT" "$tree" "$2" 2>&1
 }
