@@ -157,6 +157,7 @@ for image in monero p2pool xmrig-proxy; do assert_contains "ubuntu image build l
 for alpine_image in build/tor tests/integration/tor-client tests/netwatch; do assert_contains "alpine image build pulls the base's musl past the digest pin with the openssl libs (#3929)" "$(cat "$ROOT/$alpine_image/Dockerfile")" 'apk add --no-cache --upgrade libcrypto3 libssl3 musl musl-utils'; done
 assert_contains "netwatch build pulls the base's zlib with the rest (#3929)" "$(cat "$ROOT/tests/netwatch/Dockerfile")" 'musl musl-utils zlib'
 for debian_image in build/monero build/p2pool build/xmrig-proxy dashboard os/rootfs; do assert_contains "debian image build lists apt to pull its security build (#3923)" "$(cat "$ROOT/$debian_image/Dockerfile")" 'apt \'; done
+assert_contains "tor image build upgrades busybox, busybox-binsh and ssl_client past the digest pin (#4743)" "$(cat "$ROOT/build/tor/Dockerfile")" 'busybox busybox-binsh ssl_client tor'
 for deb_pkg in libc-bin libc6 libzstd1; do assert_contains "dashboard image build lists the glibc and zstd packages to pull their security builds (#4743)" "$(cat "$ROOT/dashboard/Dockerfile")" "    $deb_pkg \\"; done
 for debian_image in dashboard os/rootfs; do assert_contains "debian image build lists zlib1g to pull its security build (#3923)" "$(cat "$ROOT/$debian_image/Dockerfile")" 'zlib1g'; done
 echo "== unit: patch-coverage overlap self-test (#1000) =="

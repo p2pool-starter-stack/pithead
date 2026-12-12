@@ -2,7 +2,7 @@
 # names the Alpine minor line (3.24) so Dependabot's patch-update policy has a real version to track.
 FROM alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6
 
-RUN apk add --no-cache --upgrade libcrypto3 libssl3 musl musl-utils tor netcat-openbsd
+RUN apk add --no-cache --upgrade libcrypto3 libssl3 musl musl-utils busybox busybox-binsh ssl_client tor netcat-openbsd
 
 COPY torrc.template /etc/tor/torrc.template
 COPY entrypoint.sh /usr/local/bin/tor-entrypoint.sh
