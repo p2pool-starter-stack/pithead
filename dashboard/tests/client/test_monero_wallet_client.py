@@ -204,8 +204,6 @@ class TestRpcReturnShape:
         assert self._rpc(b'{"id": "0"}') == {}
         assert self._rpc(b'{"result": null}') == {}
 
-
-class TestScanNeverRaises:
     """#1592's blast radius: ``scan`` never raises, and a
     truthy non-dict ``result`` reached its ``result.get("in", [])`` and raised there."""
 
