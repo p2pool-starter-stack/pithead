@@ -1573,6 +1573,11 @@ via `make test-integration-selftest`, which runs `test-integration-harness-selft
 `test-os-selftest` in series,
 so the harness itself is held to the same lint/test standard as the rest of the stack.
 
+A suite under `tests/stack/standalone/` is globbed by no CI job and `make test-stack` never runs in CI, so a new
+suite must be added by name as a step of the `recovery-contracts` leg of `shell-standalone-shard`; the
+guard `scripts/lint/test-shell-aggregate.py` (run by `make test-tools`) pins the legs, their step selectors and
+the aggregates' needs sets.
+
 Several self-tests sit beside it as standalone files, picked up by the same globbed target.
 `selftest-e2e-forwarded-env.sh` waits for the fake detached writer's completion marker
 after its payout-confirm record, using the launcher's bounded readiness loop. A delayed

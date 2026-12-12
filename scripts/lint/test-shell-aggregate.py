@@ -1,50 +1,49 @@
 import itertools
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
-import yaml
-
 BASH = shutil.which("bash") or "/bin/bash"
-
-jobs = yaml.safe_load(Path(".github/workflows/shell.yml").read_text())["jobs"]
+text = Path(".github/workflows/shell.yml").read_text()
+head, _, body = text.partition("\njobs:\n")
+chunks = re.split(r"(?m)^  ([a-z][a-z0-9-]*):\n", body)
+jobs = dict(zip(chunks[1::2], chunks[2::2], strict=True))
 
 EXPECT = {
-    "shell": {"shell-block", "shell-fragment", "coreutils-fileops", "shell-standalone"},
-    "shell-standalone": {"shell-standalone-shard"},
+    "shell": ["shell-block", "shell-fragment", "coreutils-fileops", "shell-standalone"],
+    "shell-standalone": ["shell-standalone-shard"],
 }
+SHARDS = ["recovery-contracts", "integration-selftest", "os-selftest"]
 failures = []
 for name, children in EXPECT.items():
     job = jobs[name]
-    if set(job["needs"]) != children:
-        failures.append(f"{name}: needs {job['needs']}, expected {sorted(children)}")
-    if job.get("if") != "always()":
+    needs = re.search(r"(?m)^    needs: \[([^\]]*)\]$", job)
+    if not needs or sorted(x.strip() for x in needs.group(1).split(",")) != sorted(children):
+        failures.append(f"{name}: needs must be exactly {children}")
+    if not re.search(r"(?m)^    if: always\(\)$", job):
         failures.append(f"{name}: must report with if: always()")
-    step = job["steps"][0]
-    env_for = {var: ref for var, ref in step["env"].items()}
-    for var, ref in env_for.items():
-        if not ref.startswith("${{ needs.") or not ref.endswith(".result }}"):
-            failures.append(f"{name}: {var} is not a needs result")
-    if {r.split(".")[1] for r in env_for.values()} != children:
-        failures.append(f"{name}: env does not cover every needed job")
+    run = re.search(r"(?m)^        run: '(.*)'$", job)
+    env = dict(re.findall(r"(?m)^          ([A-Z]+): \$\{\{ needs\.([a-z-]+)\.result \}\}$", job))
+    if not run or sorted(env.values()) != sorted(children):
+        failures.append(f"{name}: the run script or its env does not cover {children}")
+        continue
     for combo in itertools.product(
-        ["success", "failure", "cancelled", "skipped", ""], repeat=len(env_for)
+        ["success", "failure", "cancelled", "skipped", ""], repeat=len(env)
     ):
-        env = dict(zip(env_for, combo, strict=True))
+        results = dict(zip(env, combo, strict=True))
         rc = subprocess.run(  # noqa: S603
-            [BASH, "-c", step["run"]],
-            env=env,
-            capture_output=True,
+            [BASH, "-c", run.group(1)], env=results, capture_output=True, check=False
         ).returncode
-        ok = all(v == "success" for v in combo)
-        if (rc == 0) != ok:
-            failures.append(f"{name}: results {env} gave exit {rc}")
+        if (rc == 0) != all(v == "success" for v in combo):
+            failures.append(f"{name}: results {results} gave exit {rc}")
+
 shard = jobs["shell-standalone-shard"]
-if shard["strategy"]["matrix"]["shard"] != [
-    "recovery-contracts",
-    "integration-selftest",
-    "os-selftest",
-]:
-    failures.append("shell-standalone-shard: matrix changed")
+matrix = re.search(r"(?m)^        shard: \[([^\]]*)\]$", shard)
+if not matrix or [x.strip() for x in matrix.group(1).split(",")] != SHARDS:
+    failures.append(f"shell-standalone-shard: matrix must be {SHARDS}")
+used = set(re.findall(r"(?m)^        if: matrix\.shard == '([a-z-]+)'$", shard))
+if used - set(SHARDS) or set(SHARDS) - used:
+    failures.append(f"shell-standalone-shard: steps select {sorted(used)}, matrix runs {SHARDS}")
 if failures:
     raise SystemExit("\n".join(failures))
