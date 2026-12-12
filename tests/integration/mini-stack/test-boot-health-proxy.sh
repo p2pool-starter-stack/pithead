@@ -74,3 +74,13 @@ docker run -d --name "$name-dashboard" --network "container:$name-caddy" \
     --entrypoint python pithead-dashboard:itest /fixture.py >/dev/null
 run_driver "$name" auth-wire "$name-caddy"
 echo '  ✓ real Caddy enforces login, overwrites the audit actor, and logs two failed logins'
+
+docker rm -f "$name-dashboard" "$name-caddy" >/dev/null
+DASHBOARD_AUTH_HASH_B64="" DASHBOARD_MODE=api generate_caddyfile "$scratch/Caddyfile"
+grep -qx '        rewrite @boot_health /api/state' "$scratch/Caddyfile"
+docker run -d --name "$name-caddy" --network "$name" \
+    -v "$scratch/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$name-logs:/var/log/caddy" "$image" >/dev/null
+docker run -d --name "$name-dashboard" --network "container:$name-caddy" \
+    -v "$name-logs:/access-log:ro" -e UPDATE_INTERVAL=2 -e DASHBOARD_MODE=api pithead-dashboard:itest >/dev/null
+run_driver "container:$name-caddy" api-unlocked 127.0.0.1
+echo '  ✓ with dashboard.mode=api the boot probe is answered from /api/state and the UI paths 404 through Caddy'

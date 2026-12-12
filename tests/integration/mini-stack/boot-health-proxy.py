@@ -164,5 +164,19 @@ elif mode == "auth-wire":
 elif mode == "unlocked":
     status, body = request(PROBE, headers={"X-Pithead-Boot-Probe": CAPABILITY})
     require(status == 200 and b"<html" in body.lower(), (status, body[:200]))
+elif mode == "api-unlocked":
+    for _ in range(60):
+        try:
+            if request("/api/state")[0] == 200:
+                break
+        except (urllib.error.URLError, TimeoutError):
+            pass
+        time.sleep(1)
+    else:
+        raise AssertionError("api-mode dashboard did not serve through Caddy")
+    status, body = request(PROBE, headers={"X-Pithead-Boot-Probe": CAPABILITY})
+    require(status == 200 and body.lstrip().startswith(b"{"), (status, body[:200]))
+    for path in ["/", "/ui-preview", "/static/dashboard.css"]:
+        require(request(path)[0] == 404, path)
 else:
     raise AssertionError(mode)
