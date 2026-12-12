@@ -38,13 +38,14 @@ HIL_BOOT_TIMEOUT=2
 HIL_CUT_SECONDS=0
 HIL_WRITE_TIMEOUT=2
 CONF
-    printf '# model hashrate\nm1 1000\n' >"$d/baseline"
+    printf '# model hashrate\nm1 1000\nm0 0\n' >"$d/baseline"
 }
 
 run() {
     local mode="$1" cmd="$2" d="$TMP/$1-$2"
     rm -rf "$d"
     mkconf "$d"
+    [ "$mode" != zerobase ] || sed -i 's/^HIL_RIG_MODEL=.*/HIL_RIG_MODEL=m0/' "$d/conf"
     OUT=$(
         env HIL_ALLOWLIST="$d/allow" HIL_ACK_TEST_HARDWARE=yes LIB="$LIB" FAKE_MODE="$mode" FAKE_DIR="$d" bash -c '
             . "$LIB"
@@ -62,7 +63,7 @@ run() {
                 case "$1" in
                 true) return 0 ;;
                 slot) if [ "$FAKE_MODE" = wrongslot ] && [ -s "$FAKE_DIR/cut" ]; then echo B; else cat "$FAKE_DIR/slot"; fi ;;
-                update) return 0 ;;
+                update) [ "$FAKE_MODE" = fastupdate ] || sleep 5 ;;
                 progress)
                     [ "$FAKE_MODE" = stuck ] && { echo "1 100"; return 0; }
                     p=$(cat "$FAKE_DIR/progress")
@@ -99,6 +100,7 @@ expect norestore update-cuts 1 'no SSH after power restore'
 expect wrongslot update-cuts 1 'booted slot changed'
 expect nodash update-cuts 1 'dashboard did not serve'
 expect stuck update-cuts 1 'never reached 60 percent'
+expect fastupdate update-cuts 1 'update finished before the cut point'
 expect onfail update-cuts 2 'OUTLET STILL OFF'
 expect good mining-cut 0 'height 100 -> 100'
 expect nomining mining-cut 1 'not mining again'
@@ -107,6 +109,7 @@ expect good rig-check 0 'RESULT: PASS (rig-check)'
 expect nohuge rig-check 1 'HugePages reserved'
 expect nomsr rig-check 1 'MSR probe failed'
 expect slow rig-check 1 'outside'
+expect zerobase rig-check 1 'no positive baseline'
 
 guard() {
     local variant="$1" d="$TMP/guard-$1" rc=0 out key
@@ -115,26 +118,51 @@ guard() {
     printf "HIL_OUTLET_OFF_CMD='touch %s/touched'\nHIL_OUTLET_ON_CMD=true\n" "$d" >>"$d/conf"
     key=$(env HIL_OUTLET_BACKEND=cmd HIL_OUTLET_OFF_CMD="touch $d/touched" HIL_OUTLET_ON_CMD=true bash -c '. "$0"; hil_outlet_key' "$LIB")
     printf 'fake-target %s\n' "$key" >"$d/allow"
-    local ack=yes allow="$d/allow"
+    local ack=yes allow="$d/allow" want="allowlist pair"
     case "$variant" in
     notlisted) echo 'HIL_TARGET=prod-box' >>"$d/conf" ;;
     otheroutlet) printf 'fake-target cmd:0000000000000000\n' >"$d/allow" ;;
     prefix) printf 'fake-target-2 %s\n' "$key" >"$d/allow" ;;
-    noack) ack="" ;;
-    noallow) allow="" ;;
-    badopts) echo 'HIL_SSH_OPTS="-o HostName=prod-box"' >>"$d/conf" ;;
+    noack)
+        ack=""
+        want=HIL_ACK_TEST_HARDWARE
+        ;;
+    noallow)
+        allow=""
+        want=HIL_ALLOWLIST
+        ;;
+    badopts)
+        echo 'HIL_SSH_OPTS="-o HostName=prod-box"' >>"$d/conf"
+        want="may not redirect"
+        ;;
     aliased)
         printf 'Host fake-target\n  HostName prod-box\n' >"$d/sshcfg"
         echo "HIL_SSH_OPTS=\"-F $d/sshcfg\"" >>"$d/conf"
+        want="ssh resolves the target"
         ;;
-    nocuts) echo 'HIL_CUT_PERCENTS=""' >>"$d/conf" ;;
+    nocuts)
+        echo 'HIL_CUT_PERCENTS=""' >>"$d/conf"
+        want="HIL_CUT_PERCENTS"
+        ;;
+    missingvar)
+        sed -i '/^HIL_PROGRESS_CMD=/d' "$d/conf"
+        want="HIL_PROGRESS_CMD is not set"
+        ;;
+    control)
+        out=$(env HIL_ALLOWLIST="$allow" HIL_ACK_TEST_HARDWARE=yes LIB="$LIB" CONF="$d/conf" bash -c '. "$LIB"; . "$CONF"; HIL_ALLOWLIST_ENV="$HIL_ALLOWLIST"; HIL_ACK_ENV=yes; hil_check_target' 2>&1) ||
+            fail "guard control refused a valid cmd-backend pair: $out"
+        [ ! -e "$d/touched" ] || fail "guard control touched the outlet"
+        printf 'PASS: guard control accepted a valid pair\n'
+        return
+        ;;
     esac
     out=$(env HIL_ALLOWLIST="$allow" HIL_ACK_TEST_HARDWARE="$ack" bash "$DRIVER" update-cuts "$d/conf" 2>&1) || rc=$?
     [ "$rc" = 2 ] || fail "guard $variant: rc=$rc want 2: $out"
+    grep -qF -- "$want" <<<"$out" || fail "guard $variant refused for the wrong reason (want '$want'): $out"
     [ ! -e "$d/touched" ] || fail "guard $variant touched the outlet"
-    printf "PASS: guard %s refused (%s)\n" "$variant" "$(tail -1 <<<"$out")"
+    printf 'PASS: guard %s refused\n' "$variant"
 }
-for v in notlisted otheroutlet prefix noack noallow badopts aliased nocuts; do guard "$v"; done
+for v in control notlisted otheroutlet prefix noack noallow badopts aliased nocuts missingvar; do guard "$v"; done
 
 wait_back() {
     env LIB="$LIB" CODE="$1" bash -c '

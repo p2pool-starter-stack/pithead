@@ -30,7 +30,8 @@ hil_outlet_key() {
     case "${HIL_OUTLET_BACKEND:-}" in
     shelly) printf '%s/%s\n' "${HIL_OUTLET_HOST:-}" "${HIL_OUTLET_CHANNEL:-0}" ;;
     cmd) printf 'cmd:%s\n' "$(printf '%s\n%s\n' "${HIL_OUTLET_OFF_CMD:-}" "${HIL_OUTLET_ON_CMD:-}" | sha256sum | cut -c1-16)" ;;
-    *) printf '%s\n' "${HIL_OUTLET_BACKEND:-}" ;;
+    fake) printf 'fake\n' ;;
+    *) if declare -F "outlet_${HIL_OUTLET_BACKEND:-}_key" >/dev/null; then "outlet_${HIL_OUTLET_BACKEND}_key"; fi ;;
     esac
 }
 
@@ -53,6 +54,7 @@ hil_check_target() {
     [ -n "$allowlist" ] && [ -r "$allowlist" ] || hil_die "set HIL_ALLOWLIST in the environment to a readable allowlist file"
     [ -n "${HIL_OUTLET_BACKEND:-}" ] || hil_die "HIL_OUTLET_BACKEND is not set"
     key=$(hil_outlet_key)
+    [ -n "$key" ] || hil_die "outlet backend '$HIL_OUTLET_BACKEND' defines no outlet key"
     grep -v '^[[:space:]]*#' "$allowlist" | awk -v t="$HIL_TARGET" -v k="$key" '$1 == t && $2 == k {f = 1} END {exit !f}' ||
         hil_die "target and outlet '$key' are not an allowlist pair; refusing"
     case "$HIL_CUT_PERCENTS" in '' | *[!0-9\ ]*) hil_die "HIL_CUT_PERCENTS must be a list of integers" ;; esac
@@ -139,6 +141,10 @@ hil_run_update_cut() {
         hil_fail "cut@$pct: the slot write never reached $pct percent; no cut made; check the slot state before another run"
         return
     fi
+    kill -0 "$upid" 2>/dev/null || {
+        hil_fail "cut@$pct: the update finished before the cut point; no mid-write cut was made"
+        return
+    }
     hil_cut_and_restore || {
         hil_fail "cut@$pct: the outlet did not switch off and on"
         return
@@ -251,10 +257,10 @@ hil_cmd_rig_check() {
         return
     }
     base=$(hil_baseline_for "${HIL_RIG_MODEL:-}")
-    case "$base" in '' | *[!0-9.]*)
-        hil_fail "rig-check: no baseline recorded for model '${HIL_RIG_MODEL:-}'"; return
-        ;;
-    esac
+    awk -v b="$base" 'BEGIN{exit !(b ~ /^[0-9]+(\.[0-9]+)?$/ && b + 0 > 0)}' || {
+        hil_fail "rig-check: no positive baseline recorded for model '${HIL_RIG_MODEL:-}'"
+        return
+    }
     rate=$(hil_ssh "$HIL_HASHRATE_CMD" 2>/dev/null)
     case "$rate" in '' | *[!0-9.]*)
         hil_fail "rig-check: cannot read the hashrate"; return
@@ -269,6 +275,14 @@ hil_cmd_rig_check() {
     fi
 }
 
+hil_required_vars() {
+    case "$1" in
+    update-cuts) echo HIL_DASHBOARD_URL HIL_SLOT_CMD HIL_UPDATE_CMD HIL_PROGRESS_CMD ;;
+    mining-cut) echo HIL_MINING_CMD ;;
+    rig-check) echo HIL_DOCTOR_CMD HIL_MSR_CMD HIL_HASHRATE_CMD HIL_BASELINE_FILE HIL_RIG_MODEL ;;
+    esac
+}
+
 hil_main() {
     local cmd="${1:-}" conf="${2:-}"
     case "$cmd" in update-cuts | mining-cut | rig-check) ;; *) hil_die "usage: power-loss.sh update-cuts|mining-cut|rig-check CONFIG" ;; esac
@@ -278,6 +292,10 @@ hil_main() {
     # shellcheck disable=SC1090
     . "$conf"
     hil_check_target
+    local v
+    for v in $(hil_required_vars "$cmd"); do
+        [ -n "${!v:-}" ] || hil_die "$v is not set in the config"
+    done
     "hil_cmd_${cmd//-/_}"
     if [ "$HIL_FAILED" != 0 ]; then
         printf 'RESULT: FAIL (%s)\n' "$cmd"

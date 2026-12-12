@@ -20,13 +20,13 @@ until an operator wires hardware and records a run.
 | `tests/os/selftest-hil-power-loss.sh` | Tier-1 selftest against a fake outlet and fake target. Runs in `make test-os`. |
 
 ```sh
-HIL_ACK_TEST_HARDWARE=yes HIL_ALLOWLIST=/path/to/private/allowlist.txt \
-  bash tests/os/hil/power-loss.sh update-cuts /path/to/private/appliance.conf
-bash tests/os/hil/power-loss.sh mining-cut  /path/to/private/appliance.conf
+export HIL_ACK_TEST_HARDWARE=yes HIL_ALLOWLIST=/path/to/private/allowlist.txt
+bash tests/os/hil/power-loss.sh update-cuts /path/to/private/appliance.conf
+bash tests/os/hil/power-loss.sh mining-cut /path/to/private/appliance.conf
 bash tests/os/hil/power-loss.sh rig-check   /path/to/private/rig.conf
 ```
 
-Exit 0 is a pass, 1 a failed check, 2 a refused or misconfigured run. Keep one config per
+Exit 0 is a pass, 1 a failed check, 2 a refused run or a missing config value. Keep one config per
 role (appliance and rig). Save the full output to an ignored private log.
 
 ## What each subcommand checks
@@ -34,8 +34,9 @@ role (appliance and rig). Save the full output to an ignored private log.
 - **`update-cuts`**: starts `HIL_UPDATE_CMD` on the target, polls `HIL_PROGRESS_CMD`
   (it prints `written total` bytes of the slot write) and cuts the outlet at each of
   `HIL_CUT_PERCENTS` (default 60, 85 and 99 percent). After each restore it waits for SSH and the
-  dashboard URL, then requires `HIL_SLOT_CMD` to print what it printed before the update:
-  the old slot booted. No SSH, no dashboard or a different slot fails the run, and the run
+  dashboard URL, then requires `HIL_SLOT_CMD` (the template prints the booted root device) to print the same
+  non-empty value as before the update: the old slot booted. A cut is made only while the update
+  process is still running. No SSH, no dashboard or a different slot fails the run, and the run
   stops at the first failure.
 - **`mining-cut`**: requires `HIL_MINING_CMD` to succeed, cuts power, and requires it to
   succeed again within `HIL_BOOT_TIMEOUT` with no human action. When `HIL_HEIGHT_CMD` is set
@@ -56,7 +57,8 @@ only when the tuning is applied and a command that prints the hashrate. A baseli
 - The run refuses (exit 2), before it touches the outlet, unless all of these hold:
   `HIL_ACK_TEST_HARDWARE=yes` and `HIL_ALLOWLIST` come from the environment, not the config; the
   allowlist has a line `<target> <outlet key>` that matches both `HIL_TARGET` and the outlet
-  (`host/channel` for `shelly`, a short hash of the off and on commands for `cmd`; print it with
+  (`host/channel` for `shelly`, a short hash of the off and on commands for `cmd`, or whatever an
+  `outlet_<backend>_key` function prints for a custom backend, which is required; print it with
   `. tests/os/hil/lib.sh; hil_outlet_key` after setting the outlet variables); `HIL_SSH_OPTS` does
   not redirect the connection and `ssh -G` resolves the target to its own host name; and
   `HIL_CUT_PERCENTS` lists at least one integer. Never list a production host or its outlet.
