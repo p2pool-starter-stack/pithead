@@ -71,4 +71,4 @@ _exec_quiet() {
     exit "$_qr_rc"
 }
 
-_exec_quiet 'connect error: "connection refused"' xmrig-proxy xmrig-proxy "$@"
+_exec_quiet '"connection refused"' xmrig-proxy xmrig-proxy "$@"

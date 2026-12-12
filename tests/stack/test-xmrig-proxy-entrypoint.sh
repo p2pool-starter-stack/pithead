@@ -58,11 +58,16 @@ exit "${RL_EXIT:-0}"
 STUB
 chmod +x "$RL_BIN/emit"
 rl_once="" rl_hidden="" rl_err="" rl_tail="" rl_rc="" rl_term=""
+rl_esc=$(printf '\033')
 for svc in p2pool xmrig-proxy; do
     cp "$RL_BIN/emit" "$RL_BIN/$svc"
     case $svc in
-    p2pool) retry="NOTICE monerod is not synchronized, trying again in 1 second" ;;
-    *) retry='net 10.0.0.1:3333 connect error: "connection refused"' ;;
+    p2pool)
+        retry="NOTICE  ${rl_esc}[0;36m2026-12-12 10:00:00.0000${rl_esc}[0m ${rl_esc}[0;90mP2Pool ${rl_esc}[0mmonerod is busy syncing, trying again in 1 second${rl_esc}[0m
+NOTICE  ${rl_esc}[0;36m2026-12-12 10:00:01.0000${rl_esc}[0m ${rl_esc}[0;90mP2Pool ${rl_esc}[0mmonerod is not synchronized, trying again in 1 second${rl_esc}[0m
+WARNING ${rl_esc}[0;36m2026-12-12 10:00:02.0000${rl_esc}[0m ${rl_esc}[0;90mP2Pool ${rl_esc}[1;33mget_info RPC request to host 172.28.0.25:18081 failed: connection refused, trying again in 1 second${rl_esc}[0m"
+        ;;
+    *) retry="[2026-12-12 10:00:00.000]  ${rl_esc}[1;37mnet     ${rl_esc}[0m 10.0.0.1:3333 ${rl_esc}[0;31mconnect error: ${rl_esc}[0m${rl_esc}[1;31m\"connection refused\"${rl_esc}[0m" ;;
     esac
     rl_sh='bash'
     [ "$svc" != xmrig-proxy ] || rl_sh='sh'

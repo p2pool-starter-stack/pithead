@@ -263,6 +263,10 @@ class TestP2PoolLogSignals:
         lines = ["WARNING monerod is not synchronized, trying again in 1 second"]
         assert (await self._signals(lines))[0] == {"lag": 0, "monerod_unsynced": True}
 
+    async def test_monerod_busy_syncing_line_is_seen(self):
+        lines = ["NOTICE  P2Pool monerod is busy syncing, trying again in 1 second"]
+        assert (await self._signals(lines))[0] == {"lag": 0, "monerod_unsynced": True}
+
     async def test_quiet_log_is_a_clean_reading(self):
         assert (await self._signals([]))[0] == {"lag": 0, "monerod_unsynced": False}
 
@@ -303,3 +307,12 @@ class TestP2PoolLogSignals:
         stream = [1000.0 + i for i in range(600)]
         stop = await self._first_stop(stream, range(1005, 1400, 10))
         assert stop is not None and stop - 1005 >= NODE_DOWN_AFTER_SEC
+
+    async def test_a_once_a_minute_unsynced_line_still_stops_the_proxy(self):
+        stream = [1000.0 + 62 * i for i in range(12)]
+        stop = await self._first_stop(stream, range(1005, 1800, 10))
+        assert stop is not None and stop - 1005 >= NODE_DOWN_AFTER_SEC
+
+    @pytest.mark.parametrize("poll_every", [10, 30])
+    async def test_one_rate_limited_line_does_not_stop_the_proxy(self, poll_every):
+        assert await self._first_stop([1000.0], range(1000, 1400, poll_every)) is None

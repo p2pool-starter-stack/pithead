@@ -217,4 +217,4 @@ _exec_quiet() {
     exit "$_qr_rc"
 }
 
-_exec_quiet 'monerod is not synchronized, trying again in 1 second' p2pool p2pool "$@"
+_exec_quiet ', trying again in 1 second' p2pool p2pool "$@"
