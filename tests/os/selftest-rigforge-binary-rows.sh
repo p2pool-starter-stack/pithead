@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck disable=SC2034 # sourced phase functions read this runner global dynamically.
-OS_RUN_SUITE=1
+export OS_RUN_SUITE=1
 source "$HERE/phases/rigforge-binary.sh" || exit $?
 td="$(mktemp -d)" && trap 'rm -rf "$td"' EXIT
 fx_inst="absent" fx_rc=0 fx_baked="absent"
