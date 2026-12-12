@@ -13,20 +13,6 @@ LOCK_WAIT_SECONDS = 30
 
 
 class DockerControl:
-    """
-    Narrow start/stop control of stack containers (Issue #31).
-
-    Goes through a dedicated `docker-control` socket proxy whose ruleset allows exactly
-    `POST /containers/<id>/{start,stop}` and nothing else — not the read-only `docker-proxy`
-    the dashboard uses for stats/logs. (tecnativa/docker-socket-proxy v0.5.0 denies all POST
-    unless POST=1, and POST=1 on the read proxy would also open create/kill/exec via its
-    CONTAINERS grant — so container control lives on its own minimal proxy instead.)
-
-    Stopping (not pausing) is deliberate: a stopped container closes its published port,
-    so miners get a clean disconnect and fail over to their backup pools; a paused one
-    leaves the port open-but-dead and they stall instead.
-    """
-
     def __init__(
         self, proxy_url=DOCKER_CONTROL_URL, timeout=DOCKER_TIMEOUT, lock_file="/pithead-lock"
     ):
@@ -90,8 +76,6 @@ class DockerControl:
     ) -> bool:
         url = f"{self.base_url}{path}"
         try:
-            # Every dashboard start/stop routes here. The CLI takes the same inode before config
-            # writes and compose; both sides therefore acquire lock→engine and never nest the lock.
             lock = await asyncio.wait_for(self._acquire_lock(), LOCK_WAIT_SECONDS)
         except TimeoutError:
             logger.warning(
