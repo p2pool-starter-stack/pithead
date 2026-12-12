@@ -52,8 +52,8 @@ async def handle_state(request):
 
     try:
         build = partial(build_state, data, state_mgr, range_arg, window, avg_window)
-        state = data_loop_watch.serve_state(app.get("poll_clock"), state_mgr, build)
-        return web.json_response(auth.annotate(request, state))
+        state, status = data_loop_watch.serve_state(app.get("poll_clock"), state_mgr, build)
+        return web.json_response(auth.annotate(request, state), status=status)
     except Exception:
         logger.exception("Error building dashboard state")
         return web.json_response({"error": "Failed to build dashboard state."}, status=500)

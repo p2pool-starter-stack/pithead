@@ -1,11 +1,12 @@
 import asyncio
 import threading
 import time
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from mining_dashboard.service import data_loop_watch as dlw
+from mining_dashboard.service.data_service import DataService
 from tests.service.test_data_loop_counter import _driven_loop, _service_with_payout_gate_open
 
 
@@ -48,11 +49,17 @@ def test_age_counts_from_process_start_before_the_first_poll():
     assert poll_clock.age() == 60
 
 
-def test_wall_clock_steps_do_not_move_the_age(monkeypatch):
-    _clock, poll_clock = _stalled_clock()
-    for wall in (time.time() - 86400, time.time() + 86400):
-        monkeypatch.setattr(time, "time", lambda wall=wall: wall)
-        assert poll_clock.badges()[0]["text"] == "⚠ Data loop stalled"
+def test_time_waiting_for_a_host_operation_does_not_count():
+    clock = _Clock()
+    waited = [0.0]
+    poll_clock = dlw.PollClock(clock, waited=lambda: waited[0])
+    clock.now += 3600
+    waited[0] += 3600 - 60
+    assert poll_clock.badges() == []
+    assert poll_clock.age() == 60
+    poll_clock.completed()
+    clock.now += dlw.STALE_AFTER_SEC + 1
+    assert poll_clock.badges()[0]["text"] == "⚠ Data loop stalled"
 
 
 def test_default_clock_is_monotonic():
@@ -73,33 +80,48 @@ def test_storage_busy_reads_a_held_lock_without_waiting():
     assert dlw.storage_busy(object()) is False
 
 
+def _blocked():
+    raise AssertionError("built state while storage was locked")
+
+
 def test_serve_state_builds_and_caches_while_healthy():
     poll_clock = dlw.PollClock(_Clock())
-    state = dlw.serve_state(poll_clock, object(), lambda: {"badges": [{"text": "ok"}]})
-    assert state == {"badges": [{"text": "ok"}]}
+    state, status = dlw.serve_state(poll_clock, object(), lambda: {"badges": [{"text": "ok"}]})
+    assert (state, status) == ({"badges": [{"text": "ok"}]}, 200)
     assert poll_clock.last_state == state
-    assert dlw.serve_state(None, object(), lambda: {"x": 1}) == {"x": 1}
+    assert dlw.serve_state(None, object(), lambda: {"x": 1}) == ({"x": 1}, 200)
 
 
 def test_serve_state_prepends_the_badge_without_mutating_the_cache():
     _clock, poll_clock = _stalled_clock()
-    state = dlw.serve_state(poll_clock, object(), lambda: {"badges": [{"text": "ok"}]})
+    state, _ = dlw.serve_state(poll_clock, object(), lambda: {"badges": [{"text": "ok"}]})
     assert [b["text"] for b in state["badges"]] == ["⚠ Data loop stalled", "ok"]
     assert poll_clock.last_state == {"badges": [{"text": "ok"}]}
 
 
-def test_serve_state_skips_the_build_when_stalled_and_storage_is_locked(monkeypatch):
+def test_serve_state_never_builds_while_storage_is_locked(monkeypatch):
+    monkeypatch.setattr(dlw, "storage_busy", lambda _store: True)
+    poll_clock = dlw.PollClock(_Clock())
+    assert dlw.serve_state(poll_clock, object(), _blocked) == (
+        {"error": "Dashboard storage is busy.", "badges": []},
+        503,
+    )
+    poll_clock.last_state = {"page_title": "Pithead Dashboard", "badges": [{"text": "ok"}]}
+    state, status = dlw.serve_state(poll_clock, object(), _blocked)
+    assert (state, status) == (poll_clock.last_state, 200)
+
+
+def test_serve_state_adds_the_badge_to_the_cached_state_when_stalled_and_locked(monkeypatch):
     _clock, poll_clock = _stalled_clock()
     monkeypatch.setattr(dlw, "storage_busy", lambda _store: True)
-
-    def _blocked():
-        raise AssertionError("built state while storage was locked")
-
-    assert dlw.serve_state(poll_clock, object(), _blocked) == {
-        "badges": poll_clock.badges(),
-    }
+    stall = poll_clock.badges()
+    assert dlw.serve_state(poll_clock, object(), _blocked) == (
+        {"error": "Dashboard storage is busy.", "badges": stall},
+        503,
+    )
     poll_clock.last_state = {"page_title": "Pithead Dashboard", "badges": [{"text": "ok"}]}
-    state = dlw.serve_state(poll_clock, object(), _blocked)
+    state, status = dlw.serve_state(poll_clock, object(), _blocked)
+    assert status == 200
     assert state["page_title"] == "Pithead Dashboard"
     assert [b["text"] for b in state["badges"]] == ["⚠ Data loop stalled", "ok"]
 
@@ -138,3 +160,13 @@ async def test_a_poll_that_raises_does_not_count_as_completed():
         with pytest.raises(StopAsyncIteration):
             await svc.run()
     assert svc.poll_clock.badges()[0]["text"] == "⚠ Data loop stalled"
+
+
+def test_the_service_clock_excludes_its_own_docker_control_lock_waits():
+    svc = DataService(MagicMock(**{"load_snapshot.return_value": None}), MagicMock(), MagicMock())
+    svc.docker_control._clock = lambda: 0.0
+    svc.docker_control._start_wait()
+    svc.poll_clock._clock = lambda: dlw.STALE_AFTER_SEC * 4
+    svc.poll_clock._completed = 0.0
+    svc.docker_control._clock = lambda: dlw.STALE_AFTER_SEC * 4
+    assert svc.poll_clock.badges() == []

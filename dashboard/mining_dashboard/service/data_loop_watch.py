@@ -4,16 +4,20 @@ STALE_AFTER_SEC = 900
 
 
 class PollClock:
-    def __init__(self, clock=time.monotonic):
+    def __init__(self, clock=time.monotonic, waited=lambda: 0.0):
         self._clock = clock
+        self._waited = waited
         self._completed = clock()
+        self._waited_at = waited()
         self.last_state = None
 
     def completed(self):
         self._completed = self._clock()
+        self._waited_at = self._waited()
 
     def age(self):
-        return max(0.0, self._clock() - self._completed)
+        held = self._waited() - self._waited_at
+        return max(0.0, self._clock() - self._completed - held)
 
     def badges(self):
         age = self.age()
@@ -40,11 +44,13 @@ def storage_busy(state_mgr):
 
 def serve_state(poll_clock, state_mgr, build):
     if poll_clock is None:
-        return build()
+        return build(), 200
     stall = poll_clock.badges()
-    if stall and storage_busy(state_mgr):
-        state = poll_clock.last_state or {}
+    if storage_busy(state_mgr):
+        if poll_clock.last_state is None:
+            return {"error": "Dashboard storage is busy.", "badges": stall}, 503
+        state = poll_clock.last_state
     else:
         state = build()
         poll_clock.last_state = state
-    return {**state, "badges": [*stall, *state.get("badges", [])]}
+    return {**state, "badges": [*stall, *state.get("badges", [])]}, 200

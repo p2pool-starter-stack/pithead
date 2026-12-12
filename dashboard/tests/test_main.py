@@ -60,6 +60,30 @@ async def test_ping_task_keeps_pinging_while_the_data_loop_is_dead():
     assert len(pings) >= 2
 
 
+async def _get_while_storage_is_locked(cli, state_manager):
+    held, done = threading.Event(), threading.Event()
+
+    def _hold():
+        with state_manager._db_lock:
+            held.set()
+            done.wait(3)
+
+    writer = threading.Thread(target=_hold)
+    writer.start()
+    held.wait(5)
+    started = time.monotonic()
+    try:
+        resp = await cli.get("/api/state")
+        return resp.status, await resp.json(), time.monotonic() - started
+    finally:
+        done.set()
+        writer.join()
+
+
+def _texts(body):
+    return [b["text"] for b in body["badges"]]
+
+
 async def test_state_reports_a_dead_data_loop_even_while_storage_is_locked(aiohttp_client):
     now = [0.0]
     with mock.patch.object(DataService, "run", side_effect=RuntimeError("loop dead")):
@@ -67,29 +91,19 @@ async def test_state_reports_a_dead_data_loop_even_while_storage_is_locked(aioht
         app["poll_clock"]._clock = lambda: now[0]
         app["poll_clock"].completed()
         cli = await aiohttp_client(app)
+        sm = app["state_manager"]
+        cold = await _get_while_storage_is_locked(cli, sm)
         healthy = await (await cli.get("/api/state")).json()
-        assert "⚠ Data loop stalled" not in [b["text"] for b in healthy["badges"]]
+        warm = await _get_while_storage_is_locked(cli, sm)
         now[0] = dlw.STALE_AFTER_SEC + 1
         stalled = await (await cli.get("/api/state")).json()
-        assert stalled["badges"][0]["text"] == "⚠ Data loop stalled"
-        held, done = threading.Event(), threading.Event()
-
-        def _hold():
-            with app["state_manager"]._db_lock:
-                held.set()
-                done.wait(3)
-
-        writer = threading.Thread(target=_hold)
-        writer.start()
-        held.wait(5)
-        started = time.monotonic()
-        locked = await cli.get("/api/state")
-        elapsed = time.monotonic() - started
-        body = await locked.json()
-        done.set()
-        writer.join()
+        locked = await _get_while_storage_is_locked(cli, sm)
     assert app["data_task"].done()
-    assert locked.status == 200
-    assert elapsed < 2
-    assert body["badges"][0]["text"] == "⚠ Data loop stalled"
-    assert body["page_title"] == stalled["page_title"]
+    assert cold[0] == 503 and cold[1]["badges"] == [] and cold[2] < 2
+    assert "⚠ Data loop stalled" not in _texts(healthy)
+    assert warm[0] == 200 and warm[2] < 2
+    assert _texts(warm[1]) == _texts(healthy)
+    assert _texts(stalled)[0] == "⚠ Data loop stalled"
+    assert locked[0] == 200 and locked[2] < 2
+    assert _texts(locked[1]) == _texts(stalled)
+    assert locked[1]["page_title"] == stalled["page_title"]

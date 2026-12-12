@@ -239,15 +239,21 @@ completed only when it reaches its end without an error, after the healers have 
 completed for 15 minutes, `/api/state` puts a **Data loop stalled** badge first in the header, with
 the minutes since the last completed poll in its tooltip. Until the first poll completes, the time
 counts from the dashboard's start. The age uses a monotonic clock, so a wall-clock correction
-neither raises nor clears the badge. If the dashboard's database is locked at that moment, the
-dashboard serves the last state it built with the badge added, rather than waiting for the lock.
+neither raises nor clears the badge.
+
+Time the loop spends waiting for the host operation lock does not count. `apply`, restore and the
+other `./pithead` commands that change containers hold that lock while they work, and the loop
+waits for it before it stops or starts a container, so a long `apply` does not raise the badge.
+`backup` stops the dashboard with the rest of the stack, and an upgrade recreates it; either one
+starts the count again.
+
+While the dashboard's database lock is held, `/api/state` does not wait for it. It answers with the
+last state it built, with the badge added when the loop is stalled. Before the first state is
+built it answers `503` with `Dashboard storage is busy.` and the badge, if any.
 
 The badge is not sent to Telegram, webhook or ntfy, and it does not change the Healthchecks.io ping.
-A `backup` and an upgrade stop or recreate the dashboard container, which restarts the count. An
-`apply` that leaves the dashboard running only makes the loop's calls to recreated services fail
-or time out within their own limits, the longest of them 120 seconds. Check
-`./pithead logs dashboard` for `Data Collection Error` lines and restart the dashboard if the badge
-stays.
+If the badge stays, check `./pithead logs dashboard` for `Data Collection Error` lines and restart
+the dashboard.
 
 ---
 

@@ -135,7 +135,6 @@ class DataSetupMixin:
         self._xvb_register_failures = 0
         self._xvb_invalid_wallet = False
 
-        self.poll_clock = PollClock()
         self.latest_data = {
             "workers": [],
             "proxy_summary": {},
@@ -159,6 +158,7 @@ class DataSetupMixin:
 
         # Node-down detection + optional worker rejection (Issue #31).
         self.docker_control = DockerControl()
+        self.poll_clock = PollClock(waited=self.docker_control.lock_waited)
         self.monero_health = NodeHealthMonitor()
         self.tari_health = NodeHealthMonitor(
             down_after=TARI_NODE_DOWN_AFTER_SEC, ever_up=TARI_MODE != "off"
