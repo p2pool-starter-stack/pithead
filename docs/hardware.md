@@ -252,6 +252,12 @@ Monero is the larger current disk saving (320 GiB, against Tari's 200 GiB). Free
 | **remote** | local | 208 GiB |
 | **remote** | **remote** | 8 GiB (P2Pool, dashboard, Tor, Docker images) |
 
+`doctor` and `setup` subtract what each data directory already stores (read with `du`, capped at that
+component's share) from the budget and compare free space with what is still to come. A synced stack on
+a volume smaller than the budget reports ok while free space covers the remaining growth. Free space
+under 20 GiB warns regardless of the budget. The line states the free space, the amount already
+stored, and the remaining need.
+
 Those are free-space checks, not SSD label sizes: 528 GiB is about 567 GB, and 328 GiB is about
 352 GB. Buy at least 600 GB for both nodes local, or 370 GB with Tari remote and Monero local.
 

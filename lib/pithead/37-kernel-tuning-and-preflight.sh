@@ -97,6 +97,8 @@ prompt_start_stack() {
     fi
 }
 
+DISK_FLOOR_GIB=20
+
 # Per-component free-disk requirement in GiB — the single source of truth for the stack's disk
 # budget, shared by setup's preflight_resources and doctor's Disk check. Monero (the blockchain) is
 # ~320 GiB for Monero in either prune mode. A node synced from genesis with pruning enabled consumed
@@ -143,11 +145,8 @@ check_disk_grouped() {
     local components=(monero tari p2pool dashboard tor)
     local dirs=("$@")
 
-    # Group by mount point: accumulate required GiB and the component list per mount, and remember
-    # one representative path per mount so we can read its free space once. Parallel arrays keyed by
-    # a positional index (portable to Bash 3.2 on macOS — no associative arrays).
-    local mounts=() req_gib=() comp_list=()
-    local i mount comp gib idx
+    local mounts=() req_gib=() stored_gib=() comp_list=()
+    local i mount comp gib idx used_kb used_gib
     for i in "${!components[@]}"; do
         comp="${components[$i]}"
         local dir="${dirs[$i]:-}"
@@ -155,8 +154,10 @@ check_disk_grouped() {
         mount=$(disk_fs_mount "$dir") || continue
         [ -n "$mount" ] || continue
         gib=$(disk_component_gib "$comp" "$prune")
+        used_kb=$(du -sk "$dir" 2>/dev/null | awk '{print $1}' || true)
+        used_gib=$(( ${used_kb:-0} / 1048576 ))
+        [ "$used_gib" -le "$gib" ] || used_gib="$gib"
 
-        # Find an existing group for this mount.
         idx=-1
         local j
         for j in "${!mounts[@]}"; do
@@ -168,9 +169,11 @@ check_disk_grouped() {
         if [ "$idx" -lt 0 ]; then
             mounts+=("$mount")
             req_gib+=("$gib")
+            stored_gib+=("$used_gib")
             comp_list+=("$comp")
         else
             req_gib[idx]=$((req_gib[idx] + gib))
+            stored_gib[idx]=$((stored_gib[idx] + used_gib))
             comp_list[idx]="${comp_list[idx]}, $comp"
         fi
     done
@@ -180,26 +183,33 @@ check_disk_grouped() {
         return 0
     fi
 
-    # One result line per DISTINCT filesystem: read free space once, compare to the summed need.
-    local need_kb avail_kb avail_h comps
+    local need_kb avail_kb avail_h comps rem_gib floor_kb
+    floor_kb=$((DISK_FLOOR_GIB * 1048576))
     for i in "${!mounts[@]}"; do
         mount="${mounts[$i]}"
         comps="${comp_list[$i]}"
-        need_kb=$((req_gib[i] * 1048576)) # GiB -> KiB (df -P is 1K-blocks)
-        # df the resolved MOUNT POINT (always exists), not the data dir — on first run the dir isn't
-        # created yet and `df` on a missing path fails the pipe, tripping `set -Eeuo pipefail` (#179).
+        rem_gib=$((req_gib[i] - stored_gib[i]))
+        need_kb=$((rem_gib * 1048576))
         avail_kb=$(df -P "$mount" 2>/dev/null | awk 'NR==2{print $4}')
         avail_h=$(df -Ph "$mount" 2>/dev/null | awk 'NR==2{print $4}')
+        local detail="${stored_gib[i]} GiB of the ${req_gib[i]} GiB budget already stored"
+        local low=0 floored=0
+        if [ -n "$avail_kb" ] && [ "$avail_kb" -lt "$need_kb" ] 2>/dev/null; then
+            low=1
+        fi
+        if [ -n "$avail_kb" ] && [ "$avail_kb" -lt "$floor_kb" ] 2>/dev/null; then
+            floored=1
+        fi
         if [ "$mode" = "doctor" ]; then
-            if [ -n "$avail_kb" ] && [ "$avail_kb" -ge "$need_kb" ] 2>/dev/null; then
-                dr_ok "Data on $mount ($comps): ${avail_h:-?} free — needs ~${req_gib[i]} GiB."
+            if [ "$floored" = 1 ]; then
+                dr_warn "Data on $mount ($comps): ${avail_h:-?} free — below the $DISK_FLOOR_GIB GiB floor ($detail, ~$rem_gib GiB still needed)."
+            elif [ "$low" = 1 ]; then
+                dr_warn "Data on $mount ($comps): ${avail_h:-?} free — below the ~$rem_gib GiB the stack still needs there ($detail)."
             else
-                dr_warn "Data on $mount ($comps): ${avail_h:-?} free — below the ~${req_gib[i]} GiB the stack needs there."
+                dr_ok "Data on $mount ($comps): ${avail_h:-?} free — needs ~$rem_gib GiB more ($detail)."
             fi
-        else
-            if [ -n "$avail_kb" ] && [ "$avail_kb" -lt "$need_kb" ] 2>/dev/null; then
-                warn "Low disk on $mount (hosts $comps): ${avail_h:-?} free, below the ~${req_gib[i]} GiB the stack needs there — free space or move a data_dir to a larger volume."
-            fi
+        elif [ "$low" = 1 ] || [ "$floored" = 1 ]; then
+            warn "Low disk on $mount (hosts $comps): ${avail_h:-?} free, below the ~$rem_gib GiB the stack still needs there ($detail) — free space or move a data_dir to a larger volume."
         fi
     done
     return 0
