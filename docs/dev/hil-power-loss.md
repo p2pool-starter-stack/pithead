@@ -17,13 +17,13 @@ until an operator wires hardware and records a run.
 | `tests/os/hil/power-loss.sh` | Entry point with three subcommands: `update-cuts`, `mining-cut`, `rig-check`. |
 | `tests/os/hil/lib.sh` | The guard, outlet backends and checks it uses. |
 | `tests/os/hil/power-loss.example.conf` | Config template. Copy it to a private file outside the repository. |
-| `tests/os/selftest-hil-power-loss.sh` | Tier-1 selftest against a fake outlet and fake target. Runs in `make test-os`. |
+| `tests/os/selftest-hil-power-loss.sh` | Tier-1 selftest against a fake outlet and fake target. Runs in `make test-integration-selftest`. |
 
 ```sh
 export HIL_ACK_TEST_HARDWARE=yes HIL_ALLOWLIST=/path/to/private/allowlist.txt
 bash tests/os/hil/power-loss.sh update-cuts /path/to/private/appliance.conf
 bash tests/os/hil/power-loss.sh mining-cut /path/to/private/appliance.conf
-bash tests/os/hil/power-loss.sh rig-check   /path/to/private/rig.conf
+bash tests/os/hil/power-loss.sh rig-check /path/to/private/rig.conf
 ```
 
 Exit 0 is a pass, 1 a failed check, 2 a refused run or a missing config value. Keep one config per
