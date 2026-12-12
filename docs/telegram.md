@@ -364,7 +364,7 @@ topic name and subscribe to it.
 3. **Point the stack at it.** Add the topic URL to `config.json`, then `./pithead apply`:
 
    ```json
-   "notifications": { "ntfy": { "url": "https://ntfy.sh/pithead-a7f3k9x2-alerts" }, "tor": true }
+   "notifications": { "ntfy": { "url": "https://ntfy.sh/pithead-a7f3k9x2-alerts" } }
    ```
 
    The URL is the capability, so it is treated as a secret: it lives only in the owner-only `.env`
@@ -374,10 +374,12 @@ topic name and subscribe to it.
 **Protected topics.** For a self-hosted ntfy with access control, add `"token": "tk_..."` to the
 `ntfy` block; it is sent as an `Authorization: Bearer` header (also a secret).
 
-**Over Tor (the default).** With `tor: true`, alerts reach the ntfy server through a Tor exit, so
-it never sees your home IP — public `ntfy.sh` works fine this way. A self-hosted ntfy on your own
-**LAN** is not Tor-reachable (Tor exits cannot reach private addresses), so set `tor: false` for
-it; that sends directly, and the LAN server seeing your host IP is expected on your own network.
+**Over Tor (the default).** Alerts reach a public ntfy server through a Tor exit, so it never sees
+your home IP; `ntfy.sh` works fine this way. A self-hosted ntfy on your own **LAN** is not
+Tor-reachable (Tor exits cannot reach private addresses), so give its URL as a private IP literal
+(`http://192.168.1.20/alerts`): that posts directly, and the LAN server seeing your host IP is
+expected on your own network. There is no per-sink switch; see
+[Tor and the LAN carve-out](#webhook-and-ntfy-sinks).
 
 ---
 
