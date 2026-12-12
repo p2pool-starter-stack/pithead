@@ -339,7 +339,7 @@ openssl x509 -in /etc/rauc/keyring.pem -noout -fingerprint -sha256
 ```
 
 Check the variant first as well: an update from a debug build to a release bundle removes the SSH
-channel you are driving it over, and `--yes` skips the guard that would have asked.
+channel you are driving it over, and `--yes` is refused across a variant change, so answer the prompt.
 
 The rootfs Dockerfile installs the OS, RigForge toolchain, and selected updater in one layer,
 then removes apt lists and downloaded packages before committing it. Marker changes reuse that
@@ -592,7 +592,7 @@ channels share the final cut commit, one version and one GitHub Release.
    The compose file the image ships comes from that tag whenever it already exists and from the tree only while it does not;
    at this step it does not, so the release build bakes the tree's copy, and the tag `release.sh`
    then creates on this commit names those same bytes.
-3. Run the release pipeline with `--draft` first. It builds and publishes `pithead-os-rootfs:vX.Y.Z` by
+3. Run the release pipeline with `--draft` first (a real cut without `--draft` or `--publish` is refused). It builds and publishes `pithead-os-rootfs:vX.Y.Z` by
    digest, refuses a rootfs carrying the debug SSH key or `BUILD_LABEL`, and leaves the exact exported bytes in
    `os/build/pithead-root.tar` with its `.sha256` handoff. The production image and bundle builders
    require that digest and refuse a changed or debug-keyed tar. Do not run `os/build-image.sh`

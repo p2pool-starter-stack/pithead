@@ -153,11 +153,13 @@ sg="$(signing_decide "$ROOT" "${SGN_OK/COSIGN_KEY=$SGN\/cosign.key/unset COSIGN_
 assert_contains "--unsigned publishes anyway" "$sg" "rc=0"
 assert_contains "--unsigned leaves signing genuinely off" "$sg" "enabled=0"
 assert_contains "--unsigned warns the fleet will refuse this release" "$sg" "REFUSES a release that has none"
-# No committed public key means nothing in the field fails closed — warn and proceed, as before.
+# With no committed public key the cut still refuses to run unsigned unless --unsigned is explicit.
 sg="$(signing_decide "$SGN/nopub" "${SGN_OK/COSIGN_KEY=$SGN\/cosign.key/unset COSIGN_KEY}" bundle)"
-assert_contains "no committed cosign.pub still publishes unsigned" "$sg" "rc=0"
-assert_contains "no committed cosign.pub leaves signing off" "$sg" "enabled=0"
-assert_contains "no committed cosign.pub says installs will not verify" "$sg" "proceed unverified"
+assert_contains "no committed cosign.pub with signing off aborts the cut" "$sg" "rc=1"
+assert_contains "the no-cosign.pub abort names the missing key" "$sg" "COSIGN_KEY is unset"
+sg="$(signing_decide "$SGN/nopub" "${SGN_OK/COSIGN_KEY=$SGN\/cosign.key/unset COSIGN_KEY}; UNSIGNED=1" bundle)"
+assert_contains "--unsigned with no committed cosign.pub still builds" "$sg" "rc=0"
+assert_contains "--unsigned with no committed cosign.pub leaves signing off" "$sg" "enabled=0"
 sg="$(signing_decide "$SGN/nopub" "$SGN_OK" bundle)"
 assert_contains "signing enabled without cosign.pub refuses the bundle" "$sg" "rc=1"
 assert_contains "the refusal names the missing public key" "$sg" "signing is enabled but cosign.pub is missing"
@@ -350,3 +352,34 @@ printf 'readonly COSIGN_IMAGE="ghcr.io/sigstore/cosign/cosign@sha256:d1ge57"\n' 
 vc="$(verifier_check "$VER/box" "${VER_OK/COSIGN_ENABLED=1/COSIGN_ENABLED=0}")"
 assert_contains "signing off still proves the pin pulls and runs" "$vc" "rc=0"
 assert_contains "signing off says the round trip was skipped" "$vc" "round trip was skipped"
+
+echo "== unit: release.sh refuses a cut with no stated release visibility =="
+assert_contains "release --help documents --publish" "$(bash "$REL" --help 2>&1)" "--publish"
+visibility_decide() { # <env-assignments>
+    local out envs="$1"
+    out="$(
+        cd "$ROOT" || exit
+        set --
+        # shellcheck disable=SC1090
+        source "$REL" 2>/dev/null
+        set +eu
+        eval "$envs"
+        require_release_visibility 2>&1
+        echo "reached"
+    )"
+    printf 'rc=%s %s' "$?" "$out"
+}
+vd="$(visibility_decide 'DRAFT=0; PUBLISH=0; DRY_RUN=0')"
+assert_not_contains "a real cut with neither --draft nor --publish never proceeds" "$vd" "reached"
+assert_contains "the refusal names both ways out" "$vd" "Pass --draft"
+vd="$(visibility_decide 'DRAFT=1; PUBLISH=0; DRY_RUN=0')"
+assert_contains "--draft passes the visibility guard" "$vd" "reached"
+vd="$(visibility_decide 'DRAFT=0; PUBLISH=1; DRY_RUN=0')"
+assert_contains "--publish passes the visibility guard" "$vd" "reached"
+vd="$(visibility_decide 'DRAFT=0; PUBLISH=0; DRY_RUN=1')"
+assert_contains "a dry run only warns about the missing visibility" "$vd" "reached"
+assert_contains "the dry-run warning names the missing flags" "$vd" "No --draft or --publish given"
+vd="$(visibility_decide 'DRAFT=0; PUBLISH=0; DRY_RUN=0; PITHEAD_REHEARSAL=1')"
+assert_contains "a rehearsal never publishes, so it needs no visibility flag" "$vd" "reached"
+vd="$(bash "$REL" --draft --publish 2>&1)"
+assert_contains "--draft and --publish together are refused" "$vd" "mutually exclusive"
