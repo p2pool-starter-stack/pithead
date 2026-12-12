@@ -141,8 +141,12 @@ After setup the machine renames itself:
   `-`), so the router's client list shows the rig under its worker name and not under
   `pithead`. It never announces `pithead.local`.
 
-The worker name the setup page suggests for a rig is `rig-` and six characters derived from
-that machine's own ID, so two fresh rigs do not suggest the same name. Known limit: the page
+A name the machine claims after setup is remembered, so a later boot keeps it without asking
+the network again; a coordinator set up before this behaviour keeps its current name the same
+way. When the network cannot be asked, the machine uses the name without remembering it.
+
+The worker name the setup page suggests for a rig is `rig-` and six random hexadecimal
+characters, so two fresh rigs are very unlikely to suggest the same name. Known limit: the page
 does not check the name against the workers the coordinator already knows; a rig set up
 again under an existing worker name is deliberately treated as that same rig.
 
