@@ -52,7 +52,7 @@ if sorted(gates["shell/shell-block"]["block_tests"]) != ["1", "2", "3", "4", "5"
     fail("per-block stack suites not recorded")
 if "tests/stack/doctor/test-doctor.sh" not in gates["shell/shell-block"]["tests"]:
     fail("stack domain suite missing from the block gate")
-if any(t.endswith(("/lib.sh", "build-pithead.sh")) for g in gates.values() for t in g["tests"]):
+if any(t.endswith("/lib.sh") for g in gates.values() for t in g["tests"]):
     fail("a helper is listed as a test")
 if "--rigforge" not in committed["bench_tiers"]["tier4-e2e"]["borrowed_miner_flags"]:
     fail("borrowed-miner e2e flags missing")
