@@ -76,17 +76,11 @@ class MoneroWalletClient:
         if result is None:
             return {}  # the call succeeded and carried no result — an empty answer, not an error.
         if not isinstance(result, dict):
-            # A truthy non-dict `result` used to be handed straight back, escaping the annotation
-            # above as a returned VALUE rather than as an exception — and then raising one level up
-            # in `get_confirmed_payouts`, whose own docstring says it never raises (#1592).
             logger.warning(
                 f"wallet-rpc {method} returned a {type(result).__name__} result, not an object"
             )
             return None
         return result
-
-    def get_confirmed_payouts(self, min_height=0):
-        return self.scan(min_height)[0]
 
     def scan(self, min_height=0):
         """Return confirmed incoming transfers at or above ``min_height`` as normalized dicts.

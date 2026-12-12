@@ -46,10 +46,9 @@ class TariWalletClient:
     large event worth an alert).
 
     Async (grpc.aio), mirroring :class:`TariClient`; the wallet gRPC is unauthenticated (insecure
-    channel), same as the base node. The compatibility payout method returns ``[]`` on a failed
-    scan; ``scan`` itself reports whether the wallet answered.
+    channel), same as the base node. ``scan`` reports whether the wallet answered.
 
-    ``get_confirmed_payouts`` delegates the scan to ``_scan_completed_transactions``; if tier-4
+    ``scan`` delegates to ``_scan_completed_transactions``; if tier-4
     shows the coinbase surfaces only via ``GetBalance``/``GetUnspentAmounts`` and not the completed-
     transactions stream, swapping the scan source is a one-method change here.
     """
@@ -72,13 +71,6 @@ class TariWalletClient:
             await self._channel.close()
         self._channel = None
         self._stub = None
-
-    async def get_confirmed_payouts(self, min_height=0) -> list[dict]:
-        try:
-            return (await self.scan(min_height))[0]
-        except Exception as e:  # noqa: BLE001 — compatibility callers expect a quiet empty result
-            logger.warning("Tari wallet payout normalization failed: %s", e)
-            return []
 
     async def scan(self, min_height=0):
         """Return confirmed incoming payouts at or above ``min_height`` as normalized dicts.
