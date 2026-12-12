@@ -1209,7 +1209,7 @@ Each row below is a decision from the log triage (#4047, #4159).
 
 | Service | Message | Decision |
 | --- | --- | --- |
-| tor | IP-only SOCKS warnings, public `0.0.0.0:9050` SocksPort | Fixed in 2.0.4 (#4047): the SocksPort binds the compose address and `WarnUnsafeSocks 0` is set. |
+| tor | IP-only SOCKS warnings, public `0.0.0.0:9050` SocksPort | The SocksPort binds the compose address since 2.0.4 (#4047). The IP-only warnings are back with Tor 0.4.9, which ignores `WarnUnsafeSocks 0` as obsolete and warns about it at start; tracked in #4755. |
 | tor | "ControlPort set to accept connections from a non-local address" | Expected for now: the extra listener is the compose network address and `CookieAuthentication 1` is set. Removal is tracked in #4152. |
 | tari | "Timeout fetching DNS checkpoints" every 2 minutes | Expected: DNS seeds are off and plain DNS is blocked by the Tor-only egress firewall. Disabling the fetch drops a reorg safeguard, so it is decided with DNS through Tor in #4148. |
 | haproxy (docker-proxy, docker-control) | "missing timeouts for backend 'docker-events'" | Fixed: the pinned `tecnativa/docker-socket-proxy` image sets `timeout server 0` on its event-stream backend. Both proxies, in Compose and in the appliance's Quadlet units, rewrite that line to `timeout server 10m`, the image's default server timeout, before HAProxy starts. The dashboard never reads events. |

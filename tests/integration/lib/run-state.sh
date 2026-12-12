@@ -247,6 +247,10 @@ assert_running_state() {
             uid_got="$(rx "docker exec $svc id -u" 2>/dev/null)"
             assert_eq "runtime uid of $svc is $uid_want (#255/#91)" "$uid_got" "$uid_want"
         done
+        for svc in docker-proxy docker-control; do
+            assert_eq "$svc started with explicit backend timeouts, no 'missing timeouts' warning (#4159)" \
+                "$(rx "docker logs $svc 2>&1 | awk '/Loading success/ {l++} /missing timeouts/ {m++} END {print (l > 0) \":\" (m + 0)}'" 2>/dev/null)" "1:0"
+        done
         [ "$tmode" = "local" ] && assert_eq "runtime uid of tari is 1000 (#255/#91)" "$(rx "docker exec tari id -u" 2>/dev/null)" "1000" || it_skip_leg "runtime uid of tari is 1000 (#255/#91)" "tari.mode=$tmode (#1855) — no tari container to inspect" by-design
         assert_num_ge "monerod DNS checkpoints disabled (#161)" \
             "$(rx "docker exec monerod grep -c '^disable-dns-checkpoints=1' /home/ubuntu/.bitmonero/bitmonero.conf 2>/dev/null")" 1
