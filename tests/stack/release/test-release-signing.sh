@@ -153,7 +153,6 @@ sg="$(signing_decide "$ROOT" "${SGN_OK/COSIGN_KEY=$SGN\/cosign.key/unset COSIGN_
 assert_contains "--unsigned publishes anyway" "$sg" "rc=0"
 assert_contains "--unsigned leaves signing genuinely off" "$sg" "enabled=0"
 assert_contains "--unsigned warns the fleet will refuse this release" "$sg" "REFUSES a release that has none"
-# With no committed public key the cut still refuses to run unsigned unless --unsigned is explicit.
 sg="$(signing_decide "$SGN/nopub" "${SGN_OK/COSIGN_KEY=$SGN\/cosign.key/unset COSIGN_KEY}" bundle)"
 assert_contains "no committed cosign.pub with signing off aborts the cut" "$sg" "rc=1"
 assert_contains "the no-cosign.pub abort names the missing key" "$sg" "COSIGN_KEY is unset"
@@ -355,7 +354,7 @@ assert_contains "signing off says the round trip was skipped" "$vc" "round trip 
 
 echo "== unit: release.sh refuses a cut with no stated release visibility =="
 assert_contains "release --help documents --publish" "$(bash "$REL" --help 2>&1)" "--publish"
-visibility_decide() { # <env-assignments>
+visibility_decide() {
     local out envs="$1"
     out="$(
         cd "$ROOT" || exit
