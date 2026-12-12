@@ -970,8 +970,9 @@ Doctor reports this configuration as INFO and names the login and control prereq
 A failed request is corroborated against a second target before it counts toward the outage
 window: 5 minutes to the first NEWNYM, 15 minutes to any later one. A Healthchecks ping that has failed on two circuits makes the healer probe every minute until its first action, and the window counts from that ping's first failure once a probe fails too; a ping failure alone never acts. The host control runner permits NEWNYM at most twice per 24 hours, 30 minutes apart.
 When Tor has run for at least five minutes, bootstrap sits at 95% (`circuit_create`), `status/circuit-established` is 0 and a guard reads `up` (the first-hop refusal a relay's circuit-creation defence causes, #4121), the host sends `DROPGUARDS` over the control port instead of NEWNYM, draws on the same budget and audits it as `tor-dropguards`.
-The ladder has four rungs, one per 30-minute cooldown and each only while the probes still fail:
-two NEWNYM refreshes, a host-gated `tor-recover` state reset, then one Tor container restart. The
+The ladder has four rungs, each taken one per cooldown and only while the probes still fail: two
+NEWNYM refreshes, a host-gated `tor-recover` state reset, then one Tor container restart at least
+60 minutes after the reset. The
 reset runs the host's gates (a reset reason, onion identity checks, the mutation lock and the
 persistent six-hour cooldown) and backs up state before resetting guards. A refused or failed reset
 is logged and alerted, and the next round performs the restart, which also re-dials
@@ -1002,7 +1003,12 @@ on each such round, sent once per outage to the alert sinks (failed delivery ret
 Tor (`status/circuit-established` and the number of pending circuits). No established circuit, or
 64 or more pending circuits (the `MaxClientCircuitsPending` Pithead sets), is named in the failed-probe
 evidence and is one of the reasons the host accepts a state reset; an answering probe is never
-overridden by it, because a busy Tor can sit at that ceiling while egress works. The action budget is four per outage, and the reset and
+overridden by it, because a busy Tor can sit at that ceiling while egress works. The reading also lists the circuits that are built;
+a circuit that was not in the previous reading means circuits are completing, and the state reset and the restart are held until a
+reading shows none, for at most two hours after the last action. The reset and the restart are at least 60 minutes apart. When the host's mutation lock is held, the reading
+comes back as `lock_refused` and is logged as such; the monitor does not request a reading in a round that restarts Tor. A refused
+NEWNYM submit is refunded once per outage, so an unwritable control spool still reaches the exhausted alert, and the Docker restart
+does not need the spool. The action budget is four per outage, and the reset and
 restart together are capped at four per rolling 24 hours, a count held in the dashboard's memory
 (a dashboard restart clears it; the host's six-hour reset cooldown persists); at either limit the monitor logs once,
 asks the host to write a `tor-heal-exhausted` entry to its audit log, then keeps probing at most
