@@ -51,8 +51,10 @@ assert_eq "keep mode does not capture a fixture" "$(cat "$WORK/log")" ""
 (
     unset WALLET_FIXTURE_RECEIPT_DIR
     export CI_JOB_DIR="$WORK"
-    wallet_fixture_capture >"$WORK/log"
+    wallet_fixture_capture >"$WORK/log" || exit 1
 )
+assert_eq "the unset-dir capture still reached its deployment gate" "$?" 0
+assert_contains "the unset-dir capture still snapshots the fixture" "$(cat "$WORK/actions")" capture
 assert_eq "an unset receipt dir skips the receipt even when CI_JOB_DIR is set" "$([ -e "$WORK/wallet-fixture-restore.state" ] && echo present || echo absent)" absent
 rm -f "$WORK/actions" "$WORK/log"
 wallet_fixture_capture >"$WORK/log"
@@ -65,7 +67,7 @@ assert_eq "successful capture/import/gates removes the private archives" "$(cat 
 assert_eq "the original catch-up and dashboard waits are reused" "$(cat "$WORK/waits")" $'1200/15\n420/10'
 assert_contains "proved restore emits the exact runner marker" "$(cat "$WORK/log")" " ✓ WALLET FIXTURE RESTORE VERIFIED"
 
-echo "== wallet fixture: a bench-ci job directory (0775) still takes a private receipt =="
+echo "== wallet fixture: a group-writable job directory (0775) still takes a private receipt =="
 chmod 775 "$WORK"
 rm -f "$WORK/wallet-fixture-restore.state"
 wallet_fixture_receipt ARMED >"$WORK/log" 2>&1
