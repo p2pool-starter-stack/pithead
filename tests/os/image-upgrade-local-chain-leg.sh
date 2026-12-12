@@ -59,19 +59,21 @@ _local_chain_report() {
         case "$name" in
         sentinel) label="chain-data sentinel unchanged after the upgrade (#2225)" ;;
         lmdb) label="LMDB directory intact after the upgrade, data.mdb present with the same files (#2225)" ;;
-        resync) label="no resync: data.mdb did not shrink below its pre-upgrade size (#2225)" ;;
-        rollback) label="rollback net: a forced corruption was restored to the exact pre-upgrade chain directory (#2225)" ;;
+        resync) label="no resync: data.mdb did not shrink and the gate's Monero height-prefix assertions passed (#2225)" ;;
+        rollback) label="rollback net: a forced corruption of the stopped chain directory was restored to the exact pre-upgrade state (#2225)" ;;
         esac
         if [ "$value" = pass ]; then ok "$label"; else bad "$label"; fi
     done <<<"$results"
 }
 
+image_upgrade_local_chain_skip_unset() {
+    [ -z "${PITHEAD_OS_LOCAL_CHAIN_ROOT:-}" ] || return 0
+    it_skip_leg "$LOCAL_CHAIN_LEG_NAME" "PITHEAD_OS_LOCAL_CHAIN_ROOT is not set on this bench; the prepared copy-on-write chain root does not exist here" by-design
+}
+
 image_upgrade_local_chain_leg() {
     local copy="" head rc=0 results="" source_before source_after ip=""
-    if [ -z "${PITHEAD_OS_LOCAL_CHAIN_ROOT:-}" ]; then
-        it_skip_leg "$LOCAL_CHAIN_LEG_NAME" "PITHEAD_OS_LOCAL_CHAIN_ROOT is not set on this bench; the prepared copy-on-write chain root does not exist here" by-design
-        return
-    fi
+    [ -n "${PITHEAD_OS_LOCAL_CHAIN_ROOT:-}" ] || return 0
     info "image-upgrade local chain continuity (#2225)"
     _local_chain_root_usable || {
         bad "PITHEAD_OS_LOCAL_CHAIN_ROOT is not a directory holding chain.img and a writable copies directory (#2225)"
@@ -95,7 +97,7 @@ image_upgrade_local_chain_leg() {
         rc=1
     fi
     _image_upgrade_clear_guest_inputs >/dev/null 2>&1 || true
-    _local_chain_detach || true
+    _local_chain_detach || bad "the chain clone could not be detached from the guest (#2225)"
     rm -f -- "$copy"
     source_after="$(_local_chain_source_stat)"
     if [ "$source_before" = "$source_after" ]; then

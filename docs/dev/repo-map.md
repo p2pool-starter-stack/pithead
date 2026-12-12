@@ -394,13 +394,15 @@ gate. `PITHEAD_OS_LOCAL_CHAIN_ROOT` names a bench directory on a reflink filesys
 XFS image (reflink enabled) whose top level has a fully synced pruned `monero/` data directory, and an empty
 writable `copies/` directory. The leg clones `chain.img` with `cp --reflink=always`, attaches the clone to a fresh
 guest as the `pithead-chain` virtio disk, and runs `image-upgrade-guest.sh` in local-Monero mode with the clone as
-the Monero data directory. `local-chain-continuity.sh` plants a sentinel, fingerprints the directory before and after
-the upgrade, and then proves the rollback net by corrupting the stopped chain directory and restoring it through
-`capture_state_snapshots` and `restore_state_snapshots`. The leg emits one row each for the sentinel, the LMDB
-directory, the absent resync (`data.mdb` never shrinks) and the restore, and a row that the source image was
-not modified. With the key unset the leg records one counted `by-design` skip, so the proof exists only on a bench
-that carries the root. `selftest-local-chain-continuity.sh` injects each fault and shows the matching check go red
-without a guest.
+the Monero data directory. `local-chain-continuity.sh` plants a sentinel and fingerprints the directory. Before the
+baseline starts it proves the rollback net by corrupting the stopped directory and restoring it through
+`capture_state_snapshots` and `restore_state_snapshots`. While the candidate runs, the gate's
+`IMAGE_UPGRADE_CHAIN_PROBE` hook (read in `tests/integration/lib/live-gates.sh`) fingerprints the directory again, because the
+gate restores the baseline when it ends. The leg emits one row each for the sentinel, the LMDB
+directory, the absent resync (`data.mdb` never shrinks, beside the gate's own height-prefix assertions) and the restore,
+and a row that the source image was not modified. With the key unset the phase records one counted `by-design` skip at its
+start, so the proof exists only on a bench that carries the root. `selftest-local-chain-continuity.sh` injects each fault and
+shows the matching check go red without a guest.
 
 The lifecycle phase uses `tests/integration/lib/run-tari-background-sync.sh` to prove
 continued Monero hashing through a Tari off-to-local apply and warm-chain catch-up.

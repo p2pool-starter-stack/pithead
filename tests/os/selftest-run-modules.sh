@@ -60,7 +60,7 @@ source "$HERE/phases/fault.sh" || exit $?
 # shellcheck source=tests/os/phases/reset.sh
 source "$HERE/phases/reset.sh" || exit $?
 source "$HERE/phases/image-upgrade.sh" || exit $?
-for _leg in image_upgrade_certificate_continuity_leg image_upgrade_local_chain_leg; do eval "$_leg() { :; }"; done
+for _leg in image_upgrade_certificate_continuity_leg image_upgrade_local_chain_leg image_upgrade_local_chain_skip_unset; do eval "$_leg() { :; }"; done
 # shellcheck source=/dev/null
 source "$HERE/phases/crossupdate.sh" && source "$HERE/phases/realupgrade.sh" || exit $?
 # shellcheck source=tests/os/phases/stack.sh

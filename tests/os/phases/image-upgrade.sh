@@ -209,6 +209,7 @@ _image_upgrade_read_miner_readiness() {
 phase_image_upgrade() {
     info "phase: image-upgrade (signed v1.20.0 -> candidate on guest-local reflink XFS)"
     local ip="" rc=0 cleanup_rc=0 head guest_failure="" miner_readiness=""
+    image_upgrade_local_chain_skip_unset
     _image_upgrade_inputs_valid || {
         bad "image-upgrade requires PITHEAD_OS_MONERO_NODE_HOST, PITHEAD_OS_MONERO_RPC_PORT, PITHEAD_OS_MONERO_ZMQ_PORT, PITHEAD_OS_TARI_NODE_HOST, and PITHEAD_REGISTRY"
         return

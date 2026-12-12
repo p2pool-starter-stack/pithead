@@ -120,11 +120,13 @@ it_skip_leg() { printf 'SKIP %s | %s | %s\n' "$1" "$2" "$3" >>"$td/rows"; }
 unset -f cp sudo
 
 : >"$td/rows"
-(unset PITHEAD_OS_LOCAL_CHAIN_ROOT && image_upgrade_local_chain_leg)
+(unset PITHEAD_OS_LOCAL_CHAIN_ROOT && image_upgrade_local_chain_skip_unset && image_upgrade_local_chain_leg)
 expect "an unset key is one counted by-design skip naming the issue" \
     "SKIP local chain continuity across the image upgrade (#2225) | PITHEAD_OS_LOCAL_CHAIN_ROOT is not set on this bench; the prepared copy-on-write chain root does not exist here | by-design" "$(cat "$td/rows")"
 
 : >"$td/rows"
+(PITHEAD_OS_LOCAL_CHAIN_ROOT="$td/missing" image_upgrade_local_chain_skip_unset)
+expect "a set key records no skip" "0" "$(wc -l <"$td/rows" | tr -d ' ')"
 (PITHEAD_OS_LOCAL_CHAIN_ROOT="$td/missing" image_upgrade_local_chain_leg)
 expect "a set key with no usable root fails loudly, never skips" \
     "BAD" "$(cut -d' ' -f1 "$td/rows")"
@@ -156,6 +158,41 @@ expect "each verdict becomes one row citing the issue, a failed one is bad" \
     "OK:OK:BAD:OK" "$(cut -d' ' -f1 "$td/rows" | tr '\n' : | sed 's/:$//')"
 expect "the rows name sentinel, LMDB, resync and rollback" "4" \
     "$(grep -c -e sentinel -e LMDB -e resync -e 'rollback net' "$td/rows")"
+
+run_leg() {
+    rm -rf "$td/legroot" && mkdir -p "$td/legroot/copies"
+    head -c 4096 /dev/urandom >"$td/legroot/chain.img"
+    : >"$td/rows"
+    (
+        export PITHEAD_OS_LOCAL_CHAIN_ROOT="$td/legroot"
+        HOST_SCRATCH="$td/scratch" VM=vm IMAGE=img KEY=k
+        git() { printf '%s\n' 0123456789abcdef0123456789abcdef01234567; }
+        cp() { command cp "${@/--reflink=always/--reflink=auto}"; }
+        _vm_boot_disk() { :; }
+        _wait_ssh() { :; }
+        _local_chain_attach() { [ -s "$1" ]; }
+        _local_chain_detach() { return "$DETACH_RC"; }
+        _image_upgrade_stage_guest() { :; }
+        _local_chain_stage_guest() { :; }
+        _image_upgrade_clear_guest_inputs() { :; }
+        os_redact_addr_lines() { cat; }
+        _ssh() { [ "$MUTATE_SOURCE" = 0 ] || printf 'tampered' >>"$td/legroot/chain.img"; }
+        _local_chain_read_results() { printf '%s\n' "$GUEST_PAYLOAD"; }
+        image_upgrade_local_chain_leg
+    ) >/dev/null 2>&1 || true
+}
+rows_summary() { cut -d' ' -f1 "$td/rows" | tr '\n' : | sed 's/:$//'; }
+GUEST_PAYLOAD=$'sentinel=pass\nlmdb=pass\nresync=pass\nrollback=pass'
+MUTATE_SOURCE=0 DETACH_RC=0 run_leg
+expect "a clean run leaves one clone row, the source row and four verdict rows, all ok" "OK:OK:OK:OK:OK:OK" "$(rows_summary)"
+expect "the clone is removed from the root's copies directory" "0" "$(find "$td/legroot/copies" -type f | wc -l | tr -d ' ')"
+MUTATE_SOURCE=1 DETACH_RC=0 run_leg
+expect "a gate that writes the source root fails its source row" "OK:BAD:OK:OK:OK:OK" "$(rows_summary)"
+MUTATE_SOURCE=0 DETACH_RC=1 run_leg
+expect "a clone that cannot be detached is a failed row" "OK:BAD:OK:OK:OK:OK:OK" "$(rows_summary)"
+GUEST_PAYLOAD=$'sentinel=pass\nlmdb=pass\nresync=pass\nrollback=fail'
+MUTATE_SOURCE=0 DETACH_RC=0 run_leg
+expect "a failed rollback verdict is a failed row" "OK:OK:OK:OK:OK:BAD" "$(rows_summary)"
 
 [ "$fails" -eq 0 ] || exit 1
 echo "selftest-local-chain-continuity: PASS"

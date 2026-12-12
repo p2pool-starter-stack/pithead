@@ -83,15 +83,15 @@ if [ "$NEW_SHA" = --self-test ]; then
 fi
 
 cleanup() {
-    if mountpoint -q "$CHAIN_MOUNT" 2>/dev/null; then
-        umount "$CHAIN_MOUNT" || umount -l "$CHAIN_MOUNT" || true
-    fi
     if mountpoint -q "$MOUNT"; then
         [ ! -x "$MOUNT/current/pithead" ] || (cd "$MOUNT/current" && ./pithead down >/dev/null 2>&1) || true
         cd /
         umount "$MOUNT" || umount -l "$MOUNT" || true
     fi
     rmdir "$MOUNT" 2>/dev/null || true
+    if mountpoint -q "$CHAIN_MOUNT" 2>/dev/null; then
+        umount "$CHAIN_MOUNT" || umount -l "$CHAIN_MOUNT" || true
+    fi
     rm -f "$LOOP"
 }
 trap 'record_failure $?' ERR
@@ -150,9 +150,14 @@ xfs_info "$MOUNT" | grep -q 'reflink=1'
 
 MONERO_DATA_DIR="$MOUNT/data/monero"
 if [ "$LOCAL_CHAIN" = 1 ]; then
+    stage local-chain-mount
+    for _wait in $(seq 1 60); do
+        [ -b "$CHAIN_DEVICE" ] && break
+        sleep 1
+    done
+    [ -b "$CHAIN_DEVICE" ]
     # shellcheck source=tests/os/local-chain-continuity.sh
     source "$INPUT/local-chain-continuity.sh"
-    stage local-chain-mount
     mkdir -p "$CHAIN_MOUNT"
     mount -t xfs "$CHAIN_DEVICE" "$CHAIN_MOUNT"
     grep -q "reflink=1" <<<"$(xfs_info "$CHAIN_MOUNT")"
@@ -185,6 +190,15 @@ install -m 0600 "$MOUNT/config.shared-data.json" "$MOUNT/pithead-v1.20.0/config.
 rm -f "$MOUNT/config.shared-data.json"
 mkdir "$MOUNT/harness"
 tar -xzf "$INPUT/harness.tar.gz" -C "$MOUNT/harness"
+
+if [ "$LOCAL_CHAIN" = 1 ]; then
+    stage local-chain-rollback
+    rx() { bash -c "$1"; }
+    quote_arg() { printf '%q' "$1"; }
+    # shellcheck source=tests/integration/lib/live-state-support.sh
+    source "$MOUNT/harness/tests/integration/lib/live-state-support.sh"
+    CHAIN_ROLLBACK="$(local_chain_rollback_proof "$MONERO_DATA_DIR")"
+fi
 
 # v1.20.0's docker-compose.yml sets tmpfs `uid=1000,gid=1000` on wallet-rpc, tari-wallet and
 # xmrig-proxy; Docker accepts it but this appliance's Podman-compatible API rejects it as an
@@ -312,7 +326,9 @@ else
         --remote-monero-zmq-port "$monero_zmq" --remote-tari-host "$tari_host")
     GATE_SCENARIO=remote-main-secure-tari
 fi
-PITHEAD_APPLIANCE=0 env -u PITHEAD_REGISTRY -u PITHEAD_REGISTRY_CA \
+GATE_PROBE=""
+[ "$LOCAL_CHAIN" = 0 ] || GATE_PROBE="source $INPUT/local-chain-continuity.sh; local_chain_fingerprint $MONERO_DATA_DIR >$INPUT/chain-after"
+PITHEAD_APPLIANCE=0 IMAGE_UPGRADE_CHAIN_PROBE="$GATE_PROBE" env -u PITHEAD_REGISTRY -u PITHEAD_REGISTRY_CA \
     "$MOUNT/harness/tests/integration/run.sh" --local --dir "$MOUNT/current" --workers 1 \
     "${GATE_NODE_ARGS[@]}" \
     --scenario "$GATE_SCENARIO" --safety-backup \
@@ -323,15 +339,8 @@ console "stage=$GUEST_STAGE passed"
 
 if [ "$LOCAL_CHAIN" = 1 ]; then
     stage local-chain-after
-    (cd "$MOUNT/current" && ./pithead down >/dev/null 2>&1)
-    CHAIN_AFTER="$(local_chain_fingerprint "$MONERO_DATA_DIR")"
-    CHAIN_RESULT="$(local_chain_verdicts "$CHAIN_BEFORE" "$CHAIN_AFTER")"
-    stage local-chain-rollback
-    rx() { bash -c "$1"; }
-    quote_arg() { printf '%q' "$1"; }
-    # shellcheck source=tests/integration/lib/live-state-support.sh
-    source "$MOUNT/harness/tests/integration/lib/live-state-support.sh"
-    CHAIN_RESULT+=$'\n'"$(local_chain_rollback_proof "$MONERO_DATA_DIR")"
+    CHAIN_AFTER="$(cat "$INPUT/chain-after")"
+    CHAIN_RESULT="$(local_chain_verdicts "$CHAIN_BEFORE" "$CHAIN_AFTER")"$'\n'"$CHAIN_ROLLBACK"
     printf '%s\n' "$CHAIN_RESULT" >"$INPUT/local-chain-result"
     console "stage=$GUEST_STAGE passed"
 fi
