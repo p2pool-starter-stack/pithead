@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LIB="$HERE/hil/lib.sh"
 DRIVER="$HERE/hil/power-loss.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -17,13 +18,10 @@ mkconf() {
     echo 100 >"$d/height"
     echo 0 >"$d/progress"
     : >"$d/cut"
-    printf 'fake-target\n' >"$d/allow"
+    printf 'fake-target fake\n' >"$d/allow"
     cat >"$d/conf" <<CONF
 HIL_TARGET=fake-target
-HIL_ACK_TEST_HARDWARE=yes
-HIL_ALLOWLIST=$d/allow
 HIL_OUTLET_BACKEND=fake
-HIL_FAKE_DIR=$d
 HIL_DASHBOARD_URL=http://127.0.0.1:9/
 HIL_SLOT_CMD=slot
 HIL_UPDATE_CMD=update
@@ -48,13 +46,17 @@ run() {
     rm -rf "$d"
     mkconf "$d"
     OUT=$(
-        env HIL_SOURCE_ONLY=1 DRIVER="$DRIVER" FAKE_MODE="$mode" FAKE_DIR="$d" bash -c '
-            . "$DRIVER"
+        env HIL_ALLOWLIST="$d/allow" HIL_ACK_TEST_HARDWARE=yes LIB="$LIB" FAKE_MODE="$mode" FAKE_DIR="$d" bash -c '
+            . "$LIB"
             outlet_fake_off() { echo off >"$FAKE_DIR/outlet"; echo cut >>"$FAKE_DIR/cut"; }
-            outlet_fake_on() { [ "$FAKE_MODE" = norestore ] || echo on >"$FAKE_DIR/outlet"; }
+            outlet_fake_on() {
+                [ "$FAKE_MODE" = onfail ] && return 1
+                [ "$FAKE_MODE" = norestore ] || echo on >"$FAKE_DIR/outlet"
+            }
             hil_wait_back() { [ "$(cat "$FAKE_DIR/outlet")" = on ] && [ "$FAKE_MODE" != nodash ]; }
             hil_ssh() {
-                local o; o=$(cat "$FAKE_DIR/outlet")
+                local o
+                o=$(cat "$FAKE_DIR/outlet")
                 [ "$o" = on ] || return 255
                 [ "$FAKE_MODE" = brick ] && [ -s "$FAKE_DIR/cut" ] && return 255
                 case "$1" in
@@ -63,7 +65,10 @@ run() {
                 update) return 0 ;;
                 progress)
                     [ "$FAKE_MODE" = stuck ] && { echo "1 100"; return 0; }
-                    p=$(cat "$FAKE_DIR/progress"); echo $((p + 20)) >"$FAKE_DIR/progress"; echo "$p 100" ;;
+                    p=$(cat "$FAKE_DIR/progress")
+                    echo $((p + 20)) >"$FAKE_DIR/progress"
+                    echo "$p 100"
+                    ;;
                 mining) [ "$FAKE_MODE" = nomining ] && [ -s "$FAKE_DIR/cut" ] && return 1; return 0 ;;
                 height) if [ "$FAKE_MODE" = regress ] && [ -s "$FAKE_DIR/cut" ]; then echo 50; else cat "$FAKE_DIR/height"; fi ;;
                 doctor) case "$FAKE_MODE" in
@@ -75,7 +80,7 @@ run() {
                 esac
             }
             hil_main "$1" "$2"
-        ' "$DRIVER" "$cmd" "$d/conf" 2>&1
+        ' fake "$cmd" "$d/conf" 2>&1
     ) && RC=0 || RC=$?
 }
 
@@ -94,6 +99,7 @@ expect norestore update-cuts 1 'no SSH after power restore'
 expect wrongslot update-cuts 1 'booted slot changed'
 expect nodash update-cuts 1 'dashboard did not serve'
 expect stuck update-cuts 1 'never reached 60 percent'
+expect onfail update-cuts 2 'OUTLET STILL OFF'
 expect good mining-cut 0 'height 100 -> 100'
 expect nomining mining-cut 1 'not mining again'
 expect regress mining-cut 1 'height regressed'
@@ -102,36 +108,54 @@ expect nohuge rig-check 1 'HugePages reserved'
 expect nomsr rig-check 1 'MSR probe failed'
 expect slow rig-check 1 'outside'
 
-d="$TMP/guard"
-mkconf "$d"
-for variant in notlisted noack noallow; do
-    cp "$d/conf" "$d/conf.$variant"
+guard() {
+    local variant="$1" d="$TMP/guard-$1" rc=0 out key
+    mkconf "$d"
+    sed -i 's/^HIL_OUTLET_BACKEND=.*/HIL_OUTLET_BACKEND=cmd/' "$d/conf"
+    printf "HIL_OUTLET_OFF_CMD='touch %s/touched'\nHIL_OUTLET_ON_CMD=true\n" "$d" >>"$d/conf"
+    key=$(env HIL_OUTLET_BACKEND=cmd HIL_OUTLET_OFF_CMD="touch $d/touched" HIL_OUTLET_ON_CMD=true bash -c '. "$0"; hil_outlet_key' "$LIB")
+    printf 'fake-target %s\n' "$key" >"$d/allow"
+    local ack=yes allow="$d/allow"
     case "$variant" in
-    notlisted) echo 'HIL_TARGET=prod-box' >>"$d/conf.$variant" ;;
-    noack) echo 'HIL_ACK_TEST_HARDWARE=' >>"$d/conf.$variant" ;;
-    noallow) echo 'HIL_ALLOWLIST=' >>"$d/conf.$variant" ;;
+    notlisted) echo 'HIL_TARGET=prod-box' >>"$d/conf" ;;
+    otheroutlet) printf 'fake-target cmd:0000000000000000\n' >"$d/allow" ;;
+    prefix) printf 'fake-target-2 %s\n' "$key" >"$d/allow" ;;
+    noack) ack="" ;;
+    noallow) allow="" ;;
+    badopts) echo 'HIL_SSH_OPTS="-o HostName=prod-box"' >>"$d/conf" ;;
+    aliased)
+        printf 'Host fake-target\n  HostName prod-box\n' >"$d/sshcfg"
+        echo "HIL_SSH_OPTS=\"-F $d/sshcfg\"" >>"$d/conf"
+        ;;
+    nocuts) echo 'HIL_CUT_PERCENTS=""' >>"$d/conf" ;;
     esac
-    rc=0
-    out=$(bash "$DRIVER" update-cuts "$d/conf.$variant" 2>&1) || rc=$?
+    out=$(env HIL_ALLOWLIST="$allow" HIL_ACK_TEST_HARDWARE="$ack" bash "$DRIVER" update-cuts "$d/conf" 2>&1) || rc=$?
     [ "$rc" = 2 ] || fail "guard $variant: rc=$rc want 2: $out"
-    [ "$(cat "$d/outlet")" = on ] || fail "guard $variant touched the outlet"
-    printf 'PASS: guard %s refused\n' "$variant"
-done
-printf 'fake-target-2\n' >"$d/allow"
-cp "$d/conf" "$d/conf.prefix"
-echo 'HIL_TARGET=fake' >>"$d/conf.prefix"
-rc=0
-bash "$DRIVER" update-cuts "$d/conf.prefix" >/dev/null 2>&1 || rc=$?
-[ "$rc" = 2 ] || fail "allowlist matched a prefix"
-printf 'PASS: guard exact-match only\n'
+    [ ! -e "$d/touched" ] || fail "guard $variant touched the outlet"
+    printf "PASS: guard %s refused (%s)\n" "$variant" "$(tail -1 <<<"$out")"
+}
+for v in notlisted otheroutlet prefix noack noallow badopts aliased nocuts; do guard "$v"; done
+
+wait_back() {
+    env LIB="$LIB" CODE="$1" bash -c '
+        . "$LIB"
+        curl() { printf "%s" "$CODE"; }
+        HIL_DASHBOARD_URL=http://x HIL_BOOT_TIMEOUT=1 HIL_POLL_SLEEP=0
+        hil_wait_back
+    '
+}
+wait_back 200 || fail "hil_wait_back refused a 200"
+! wait_back 503 || fail "hil_wait_back accepted a 503"
+printf 'PASS: dashboard probe\n'
 
 shelly_log="$TMP/shelly.log"
-HIL_SOURCE_ONLY=1 SHELLY_LOG="$shelly_log" DRIVER="$DRIVER" bash -c '
-    . "$DRIVER"
+env SHELLY_LOG="$shelly_log" LIB="$LIB" bash -c '
+    . "$LIB"
     curl() { printf "%s\n" "${@: -1}" >>"$SHELLY_LOG"; }
     HIL_OUTLET_BACKEND=shelly HIL_OUTLET_HOST=outlet.test HIL_OUTLET_CHANNEL=1
-    outlet_off; outlet_on
-' fake 2>/dev/null || fail "shelly adapter failed"
+    outlet_off
+    outlet_on
+' || fail "shelly adapter failed"
 printf '%s\n' 'http://outlet.test/relay/1?turn=off' 'http://outlet.test/relay/1?turn=on' | cmp -s - "$shelly_log" ||
     fail "shelly adapter URLs wrong: $(cat "$shelly_log")"
 printf 'PASS: shelly adapter\n'

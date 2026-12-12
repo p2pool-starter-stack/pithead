@@ -14,12 +14,14 @@ until an operator wires hardware and records a run.
 
 | File | Role |
 |---|---|
-| `tests/os/hil/power-loss.sh` | Driver with three subcommands: `update-cuts`, `mining-cut`, `rig-check`. |
+| `tests/os/hil/power-loss.sh` | Entry point with three subcommands: `update-cuts`, `mining-cut`, `rig-check`. |
+| `tests/os/hil/lib.sh` | The guard, outlet backends and checks it uses. |
 | `tests/os/hil/power-loss.example.conf` | Config template. Copy it to a private file outside the repository. |
 | `tests/os/selftest-hil-power-loss.sh` | Tier-1 selftest against a fake outlet and fake target. Runs in `make test-os`. |
 
 ```sh
-bash tests/os/hil/power-loss.sh update-cuts /path/to/private/appliance.conf
+HIL_ACK_TEST_HARDWARE=yes HIL_ALLOWLIST=/path/to/private/allowlist.txt \
+  bash tests/os/hil/power-loss.sh update-cuts /path/to/private/appliance.conf
 bash tests/os/hil/power-loss.sh mining-cut  /path/to/private/appliance.conf
 bash tests/os/hil/power-loss.sh rig-check   /path/to/private/rig.conf
 ```
@@ -43,20 +45,30 @@ role (appliance and rig). Save the full output to an ignored private log.
   compares `HIL_HASHRATE_CMD` with the recorded baseline for `HIL_RIG_MODEL` in
   `HIL_BASELINE_FILE` (`model hashrate` per line) within `HIL_TOLERANCE_PCT` (default 10).
 
-The default progress and MSR commands in the template are starting points: confirm them on the
-chosen board before relying on a run.
+The progress, MSR and hashrate commands in the template are unverified on real hardware. The
+progress command reads the written-sector counter of the inactive slot's partition, which is
+cumulative since boot, and assumes slot B is the target: set it for the booted slot. `HIL_MSR_CMD`
+and `HIL_HASHRATE_CMD` ship as `false`, so a run fails until you supply an MSR probe that exits 0
+only when the tuning is applied and a command that prints the hashrate. A baseline of 0 is refused.
 
 ## Safety
 
-- The target must appear, as an exact line, in the file named by `HIL_ALLOWLIST`, and
-  `HIL_ACK_TEST_HARDWARE=yes` must be set. Otherwise the run refuses (exit 2) before it
-  touches the outlet. Never list a production host.
+- The run refuses (exit 2), before it touches the outlet, unless all of these hold:
+  `HIL_ACK_TEST_HARDWARE=yes` and `HIL_ALLOWLIST` come from the environment, not the config; the
+  allowlist has a line `<target> <outlet key>` that matches both `HIL_TARGET` and the outlet
+  (`host/channel` for `shelly`, a short hash of the off and on commands for `cmd`; print it with
+  `. tests/os/hil/lib.sh; hil_outlet_key` after setting the outlet variables); `HIL_SSH_OPTS` does
+  not redirect the connection and `ssh -G` resolves the target to its own host name; and
+  `HIL_CUT_PERCENTS` lists at least one integer. Never list a production host or its outlet.
 - Put the hardware on an isolated network segment with test wallets and a test pool only.
 - Outlet backends: `shelly` (Shelly Gen1 HTTP relay) and `cmd` (your own off and on commands).
   The outlet is an interface (`outlet_<backend>_off` and `_on`); add a backend as one pair of
   functions. The hardware choice is not fixed by the code.
-- A run that stops before restoring power switches the outlet back on only when the slot write
-  never reached its cut point. After any other failure, check the outlet state first.
+- Once a cut starts, the script switches the outlet back on at exit, on interrupt and after any
+  failure, retrying three times. If that fails it exits 2 with `OUTLET STILL OFF`: switch the
+  outlet on by hand before anything else.
+- The update runs under `ssh -tt`, so ending the run hangs up the remote update. After a run that
+  reports "never reached", still check the slot state before the next run.
 
 ## Reflash after a failed run
 

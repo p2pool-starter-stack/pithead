@@ -64,7 +64,7 @@ guards. Sources are excluded from release bundles.
 Apply revision checks are covered by `tests/stack/lifecycle/apply-config-revision.sh`;
 dashboard publication and child-apply locking by `tests/stack/control/commit-lock.sh`.
 
-The hardware power-loss harness (`tests/os/hil/power-loss.sh`, [guide](hil-power-loss.md)) is operator-run on real test hardware; `tests/os/selftest-hil-power-loss.sh` runs it against a fake outlet and target.
+The hardware power-loss harness (`tests/os/hil/power-loss.sh`, `lib.sh`, [guide](hil-power-loss.md)) is operator-run on real test hardware; `tests/os/selftest-hil-power-loss.sh` runs it against a fake outlet and target.
 
 Container restart observation is shared by status and doctor in
 `lib/pithead/04a-container-restarts.sh`; its Docker and Podman fixtures are in
