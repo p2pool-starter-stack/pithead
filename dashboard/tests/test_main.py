@@ -1,10 +1,13 @@
 import asyncio
+import threading
+import time
 from unittest import mock
 
 from aiohttp import web
 
 from mining_dashboard import main as dashboard_main
 from mining_dashboard.main import build_app
+from mining_dashboard.service import data_loop_watch as dlw
 from mining_dashboard.service.data_service import DataService
 from mining_dashboard.service.notify import healthchecks as hc_mod
 
@@ -57,12 +60,36 @@ async def test_ping_task_keeps_pinging_while_the_data_loop_is_dead():
     assert len(pings) >= 2
 
 
-async def test_data_loop_watch_runs_beside_the_data_loop_and_stops_at_cleanup():
+async def test_state_reports_a_dead_data_loop_even_while_storage_is_locked(aiohttp_client):
+    now = [0.0]
     with mock.patch.object(DataService, "run", side_effect=RuntimeError("loop dead")):
         app = build_app()
-        for hook in app.on_startup:
-            await hook(app)
-        assert not app["data_watch_task"].done()
-        for hook in app.on_cleanup:
-            await hook(app)
-    assert app["data_watch_task"].done()
+        app["poll_clock"]._clock = lambda: now[0]
+        app["poll_clock"].completed()
+        cli = await aiohttp_client(app)
+        healthy = await (await cli.get("/api/state")).json()
+        assert "⚠ Data loop stalled" not in [b["text"] for b in healthy["badges"]]
+        now[0] = dlw.STALE_AFTER_SEC + 1
+        stalled = await (await cli.get("/api/state")).json()
+        assert stalled["badges"][0]["text"] == "⚠ Data loop stalled"
+        held, done = threading.Event(), threading.Event()
+
+        def _hold():
+            with app["state_manager"]._db_lock:
+                held.set()
+                done.wait(3)
+
+        writer = threading.Thread(target=_hold)
+        writer.start()
+        held.wait(5)
+        started = time.monotonic()
+        locked = await cli.get("/api/state")
+        elapsed = time.monotonic() - started
+        body = await locked.json()
+        done.set()
+        writer.join()
+    assert app["data_task"].done()
+    assert locked.status == 200
+    assert elapsed < 2
+    assert body["badges"][0]["text"] == "⚠ Data loop stalled"
+    assert body["page_title"] == stalled["page_title"]

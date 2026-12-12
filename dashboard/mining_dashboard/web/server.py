@@ -5,13 +5,14 @@ import mimetypes
 import os
 import re
 import uuid
+from functools import partial
 
 from aiohttp import web
 
 from mining_dashboard.client.rigforge_freshness import feed_stale
 from mining_dashboard.client.xmrig_client import strip_sentinel_credentials
 from mining_dashboard.config import config, documents
-from mining_dashboard.service import audit_service, control_service
+from mining_dashboard.service import audit_service, control_service, data_loop_watch
 from mining_dashboard.service.health.update_checker import parse_semver
 from mining_dashboard.service.metrics import build_metrics, share_reject_pct
 from mining_dashboard.service.workers import worker_adopt, worker_refresh
@@ -50,9 +51,9 @@ async def handle_state(request):
     avg_window = canonical_window(request.query.get("avg"))
 
     try:
-        return web.json_response(
-            auth.annotate(request, build_state(data, state_mgr, range_arg, window, avg_window))
-        )
+        build = partial(build_state, data, state_mgr, range_arg, window, avg_window)
+        state = data_loop_watch.serve_state(app.get("poll_clock"), state_mgr, build)
+        return web.json_response(auth.annotate(request, state))
     except Exception:
         logger.exception("Error building dashboard state")
         return web.json_response({"error": "Failed to build dashboard state."}, status=500)

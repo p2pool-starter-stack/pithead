@@ -88,9 +88,9 @@ the whole host) and, once the period + grace elapses, Healthchecks.io alerts you
   both attempts are recorded. If the host
   dies, the dashboard dies with it, the pings stop, and the alert fires. If only the dashboard
   container restarts briefly, the **grace period** absorbs the gap.
-- **A stalled data loop is reported separately.** The ping keeps its rhythm whatever the data
-  loop does. A watcher task outside the loop alerts through the normal sinks and shows a badge when
-  no poll has completed for 15 minutes; see [Telegram](telegram.md#choosing-which-alerts-you-get).
+- **A stalled data loop shows on the dashboard instead.** The ping keeps its rhythm whatever the
+  data loop does. When the loop has completed no poll for 15 minutes, the dashboard header shows a
+  **Data loop stalled** badge; see [Data loop stalled](#data-loop-stalled).
 - **What the check means: host up and Tor egress working.** The ping travels over Tor, so the
   check goes red when the host is down, when the dashboard is not running, or when Tor egress
   stays broken. It does not mean the host alone is down.
@@ -231,6 +231,23 @@ Use a **separate** check for the host timer if you want to tell "the host is up"
   elapse — you should get the alert. Start it again and the check recovers. `./pithead test-alert`
   deliberately excludes Healthchecks because sending a ping would move the dead-man switch.
 - **Too many false alarms.** Increase the **period** and/or **grace** on Healthchecks.io.
+
+### Data loop stalled
+
+The dashboard's data loop runs the mining guard, the healers and every alert. A poll counts as
+completed only when it reaches its end without an error, after the healers have run. When none has
+completed for 15 minutes, `/api/state` puts a **Data loop stalled** badge first in the header, with
+the minutes since the last completed poll in its tooltip. Until the first poll completes, the time
+counts from the dashboard's start. The age uses a monotonic clock, so a wall-clock correction
+neither raises nor clears the badge. If the dashboard's database is locked at that moment, the
+dashboard serves the last state it built with the badge added, rather than waiting for the lock.
+
+The badge is not sent to Telegram, webhook or ntfy, and it does not change the Healthchecks.io ping.
+A `backup` and an upgrade stop or recreate the dashboard container, which restarts the count. An
+`apply` that leaves the dashboard running only makes the loop's calls to recreated services fail
+or time out within their own limits, the longest of them 120 seconds. Check
+`./pithead logs dashboard` for `Data Collection Error` lines and restart the dashboard if the badge
+stays.
 
 ---
 

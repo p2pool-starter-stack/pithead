@@ -23,6 +23,7 @@ from mining_dashboard.config.config import (
 from mining_dashboard.service.data_helpers import (
     WorkerLifecycle,
 )
+from mining_dashboard.service.data_loop_watch import PollClock
 from mining_dashboard.service.health.degradation import DegradationMonitor
 from mining_dashboard.service.health.mining_guard import MiningGuard
 from mining_dashboard.service.health.monero_health import MoneroChainHealth
@@ -134,6 +135,7 @@ class DataSetupMixin:
         self._xvb_register_failures = 0
         self._xvb_invalid_wallet = False
 
+        self.poll_clock = PollClock()
         self.latest_data = {
             "workers": [],
             "proxy_summary": {},
