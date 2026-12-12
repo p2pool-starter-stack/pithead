@@ -316,9 +316,20 @@ for (const theme of ["light", "dark"]) {
 
     await mountUpgrade(ui);
     await page.getByRole("button", { name: "Upgrade rig…" }).click();
+    await page.mouse.move(0, 0);
     const confirm = page.getByRole("button", { name: "Confirm upgrade" });
-    const cancel = await look(page.getByRole("button", { name: "Cancel" }));
-    expect(cancel.border).toBe("1px");
-    await expect.poll(async () => (await look(confirm)).background).not.toBe(cancel.background);
+    const cancel = page.getByRole("button", { name: "Cancel" });
+    const accent = await page.evaluate(() => {
+      const probe = document.createElement("div");
+      probe.style.backgroundColor = "var(--accent-emphasis)";
+      document.body.append(probe);
+      const value = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return value;
+    });
+    expect(accent).not.toBe("rgba(0, 0, 0, 0)");
+    await expect(confirm).toHaveCSS("background-color", accent);
+    await expect(cancel).toHaveCSS("border-top-width", "1px");
+    expect((await look(cancel)).background).not.toBe(accent);
   });
 }
