@@ -48,7 +48,12 @@ def check_schema(value, schema, path, errors):
                 check_schema(item, schema["items"], f"{path}[{index}]", errors)
 
 
-def check_order(gates, errors):
+def check_gates(gates, errors):
+    for gate in gates:
+        if "tier4-kvm" in gate["suites"]:
+            for key in ("phases", "timeout_minutes"):
+                if key not in gate:
+                    errors.append(f"gate {gate['name']} runs tier4-kvm and needs {key}")
     names = [g["name"] for g in gates]
     for name in {n for n in names if names.count(n) > 1}:
         errors.append(f"duplicate gate name {name}")
@@ -81,7 +86,7 @@ def validate(document, schema):
     errors = []
     check_schema(document, schema, "$", errors)
     if not errors:
-        check_order(document["gates"], errors)
+        check_gates(document["gates"], errors)
     return errors
 
 

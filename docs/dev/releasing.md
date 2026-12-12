@@ -553,23 +553,23 @@ context comes from `RELEASE_REQUIRED_STATUS_CONTEXT`. A single `phases=["all"]` 
   unmodified signed-release boot is proved by the provision and crossupdate jobs on signed
   artefacts. It ages the guest through the dashboard, upgrades it through the dashboard to the exact-SHA
   candidate, then soaks for 10 minutes with one extra reboot and runs the hard-reset negative
-  control. It is one job (62 minutes in bench job 787, under the 240-minute cap); it is the single payload the recipe submits (the candidate is built once; the guest is
+  control. It is one job (62 minutes in bench job 787, under the 240-minute cap); it is the single `kvm-realupgrade` gate (the candidate is built once; the guest is
   provisioned twice, for the upgrade/soak and for the negative control); if a measured run needs more, submit
   `realupgrade-main` (upgrade and soak) and `realupgrade-negctl` (the negative control) as two
-  jobs, which makes nine KVM jobs and nine payloads in this recipe; list both job IDs in the e2e
+  jobs, which makes nine KVM jobs; list both job IDs in the e2e
   job's `after` and read ten jobs, not nine, at the e2e gate.
 
 Provision and crossupdate are the two gates with extra inputs. Provision needs the seeded
 baseline's SHA and the API base of the bench that pins it; crossupdate needs the previous release's
 SHA, from `git rev-parse "vX.Y.Z^{commit}"`, and the API base of a bench that keeps that release's
-image. Both run pinned to those benches. Keep the SHA, ref and returned job IDs of every gate for
+image. Both are submitted `local_only` to those benches. Keep the SHA, ref and returned job IDs of every gate for
 the final e2e submission, and retain each submission's idempotency key for a retry.
 
 Read all eight completed KVM jobs' full status, logs, artifacts and evidence. Require `success`, zero failed
 rows and a reason for every skip. These jobs run before e2e, so an e2e failure cannot cancel their
 battery proof. A failed KVM group prevents the final e2e gate from running.
 
-Every KVM job is bound to the exact tag SHA. `SHA` is the commit that will be tagged; a job whose
+Every KVM job is bound to the exact tag SHA. The release SHA is the commit that will be tagged; a job whose
 `commit` differs from it is not evidence for the release, however recently it passed. Any change
 after the battery, including a digest re-pin or a version bump, makes the whole KVM set stale:
 rerun the boot group, the four rig-group splits, provision, crossupdate and realupgrade on the new
