@@ -2,7 +2,6 @@
 
 import asyncio
 import ipaddress
-import os
 import time
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -16,6 +15,7 @@ from mining_dashboard.client.tari.generated import base_node_pb2_grpc
 from mining_dashboard.helper.http import bounded_get
 
 _TIMEOUT = 5
+_DEFAULT_STACK_SUBNET = "172.28.0.0/24"
 _DIRECT_NETWORKS = tuple(
     ipaddress.ip_network(cidr)
     for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7")
@@ -62,7 +62,16 @@ def _endpoint(cfg: dict, name: str, port_name: str, default_port: int) -> tuple[
     )
 
 
-def _resolved_address(host: str) -> str | tuple[str, str]:
+def _stack_network(cfg: dict | None) -> ipaddress.IPv4Network:
+    network = (cfg or {}).get("network")
+    subnet = network.get("subnet") if isinstance(network, dict) else None
+    if isinstance(subnet, str) and subnet.endswith(".0/24"):
+        with suppress(ValueError):
+            return ipaddress.IPv4Network(subnet)
+    return ipaddress.IPv4Network(_DEFAULT_STACK_SUBNET)
+
+
+def _resolved_address(host: str, cfg: dict | None = None) -> str | tuple[str, str]:
     if not host or not all(c.isalnum() or c in ".:_-" for c in host) or len(host) > 253:
         return "address", "The node address is not a valid IP literal."
     try:
@@ -73,12 +82,7 @@ def _resolved_address(host: str) -> str | tuple[str, str]:
         return "hostname", "hostname no longer allowed, use an IP literal"
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
-    stack_network = ipaddress.ip_network(
-        os.environ.get("MINING_NET_CIDR", "172.28.0.0/16"), strict=False
-    )
-    if not any(ip in network for network in _DIRECT_NETWORKS) or (
-        ip.version == 4 and ip in stack_network
-    ):
+    if not any(ip in network for network in _DIRECT_NETWORKS) or ip in _stack_network(cfg):
         return (
             "address",
             "Only a private address is accepted: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, "
@@ -265,7 +269,7 @@ async def probe_remote_nodes(cfg: dict) -> dict:
     if _mode(cfg, "monero") == "remote":
         host, rpc = _endpoint(cfg, "monero", "rpc_port", 18081)
         _, zmq = _endpoint(cfg, "monero", "zmq_port", 18083)
-        resolved = _resolved_address(host)
+        resolved = _resolved_address(host, cfg)
         checks.extend(
             (
                 _probe(
@@ -288,7 +292,7 @@ async def probe_remote_nodes(cfg: dict) -> dict:
         )
     if _mode(cfg, "tari") == "remote":
         host, port = _endpoint(cfg, "tari", "grpc_port", 18142)
-        resolved = _resolved_address(host)
+        resolved = _resolved_address(host, cfg)
         checks.append(
             _probe("tari", host, port, "grpc", resolved, lambda address: _tari_grpc(address, port))
         )
