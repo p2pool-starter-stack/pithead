@@ -118,8 +118,8 @@ echo "== unit: #2879 rootfs dependency refresh =="
 dockerfile="$ROOT/os/rootfs/Dockerfile"
 assert_eq "Compose release pin" "$(sed -n 's/^ARG COMPOSE_VERSION=//p' "$dockerfile")" "v5.7.2"
 assert_eq "Compose commit pin" "$(sed -n 's/^ARG COMPOSE_COMMIT=//p' "$dockerfile")" "ed25575984c8dbd1ad137c93002d782f52478809"
-assert_eq "Compose keeps only the x/net floor" "$(sed -n 's/^ARG COMPOSE_GO_RAISES=//p' "$dockerfile")" '"golang.org/x/net@v0.62.0"'
-assert_eq "Cosign keeps the x/mod, x/net, grpc, compress and go-jose floors" "$(sed -n 's/^ARG COSIGN_GO_RAISES=//p' "$dockerfile")" '"golang.org/x/mod@v0.41.0 golang.org/x/net@v0.62.0 google.golang.org/grpc@v1.83.2 github.com/klauspost/compress@v1.18.7 github.com/go-jose/go-jose/v4@v4.1.6"'
+assert_eq "Compose keeps the x/net and klauspost/compress floors" "$(sed -n 's/^ARG COMPOSE_GO_RAISES=//p' "$dockerfile")" '"golang.org/x/net@v0.62.0 github.com/klauspost/compress@v1.20.2"'
+assert_eq "Cosign keeps the x/mod, x/net, grpc, compress and go-jose floors" "$(sed -n 's/^ARG COSIGN_GO_RAISES=//p' "$dockerfile")" '"golang.org/x/mod@v0.41.0 golang.org/x/net@v0.62.0 google.golang.org/grpc@v1.83.2 github.com/klauspost/compress@v1.20.2 github.com/go-jose/go-jose/v4@v4.1.6"'
 assert_eq "only the two live Trivy exceptions remain" \
     "$(grep -E '^CVE-' "$ROOT/.config/trivyignore")" \
     $'CVE-2026-23949\nCVE-2026-24049'
@@ -164,10 +164,11 @@ assert_contains "netwatch build pulls the base's zlib with the rest (#3929)" "$(
 for debian_image in build/monero build/p2pool build/xmrig-proxy dashboard os/rootfs; do assert_contains "debian image build lists apt to pull its security build (#3923)" "$(cat "$ROOT/$debian_image/Dockerfile")" 'apt \'; done
 for deb_pkg in libc-bin libc6 libzstd1; do assert_contains "dashboard image build lists the glibc and zstd packages to pull their security builds (#4743)" "$(cat "$ROOT/dashboard/Dockerfile")" "    $deb_pkg \\"; done
 for debian_image in dashboard os/rootfs; do assert_contains "debian image build lists zlib1g to pull its security build (#3923)" "$(cat "$ROOT/$debian_image/Dockerfile")" 'zlib1g'; done
+for glibc_image in dashboard build/monero build/p2pool build/xmrig-proxy os/rootfs; do
+    assert_contains "glibc image build lists libc-bin to pull its security build past the digest pin" "$(cat "$ROOT/$glibc_image/Dockerfile")" 'libc-bin'
+    assert_contains "glibc image build lists libc6 to pull its security build past the digest pin" "$(cat "$ROOT/$glibc_image/Dockerfile")" 'libc6'
+done
 echo "== unit: patch-coverage overlap self-test (#1000) =="
-# diff-cover exits 0 on "No lines with coverage information" — a vacuous pass. The wrapper's
-# overlap check is what turns that into a loud not-applicable pass or a real failure; its
-# --self-test drives fixtures through both branches plus the file-present quiet pass.
 bash "$ROOT/scripts/lint/patch-coverage.sh" --self-test >/dev/null 2>&1
 assert_rc "patch-coverage wrapper self-test passes" "$?" "0"
 
