@@ -71,6 +71,11 @@ expect(
     mutated(lambda g: g[0].__setitem__("after", ["kvm-boot"])) != [],
 )
 expect("an after cycle is refused", mutated(lambda g: g[0].__setitem__("after", ["e2e"])) != [])
+expect("a KVM gate without phases is refused", mutated(lambda g: g[0].pop("phases")) != [])
+expect(
+    "a KVM gate without a timeout is refused",
+    mutated(lambda g: g[0].pop("timeout_minutes")) != [],
+)
 expect(
     "an unknown suite is refused", mutated(lambda g: g[0].__setitem__("suites", ["tier1"])) != []
 )
