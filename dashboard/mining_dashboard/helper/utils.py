@@ -52,7 +52,9 @@ def parse_hashrate(val_str, unit_str=None):
 
 
 def live_hashrate(worker):
-    return worker.get("telemetry_live") or worker.get("h10") or effective_hashrate(worker)
+    if worker.get("telemetry_live") is not None:
+        return worker["telemetry_live"]
+    return worker.get("h10") or effective_hashrate(worker)
 
 
 def effective_hashrate(worker):

@@ -52,6 +52,15 @@ class TestLiveHashrateTotal:
         assert a["telemetry_live"] == 123
         assert "telemetry_live" not in b
 
+    def test_rig_reporting_zero_counts_zero_and_null_falls_back(self):
+        stopped = {"api_ok": True, "hashrate": {"total": [0, 5000, 5000]}}
+        warming = {"api_ok": True, "hashrate": {"total": [None, None, None]}}
+        base = {"name": "r", "status": "online", "uptime": 0, "h10": 4000, "h60": 1, "h15": 1}
+        a, b = _merge_direct_stats([dict(base), dict(base)], [stopped, warming], "3333")
+        assert a["telemetry_live"] == 0
+        assert "telemetry_live" not in b
+        assert _aggregate_live_now([a, b]) == 4000
+
 
 class TestShareDifficultyPlausible:
     NOW = 1_000_000.0
