@@ -262,9 +262,20 @@ render_env() {
             error "Could not write $tari_secret_file owned by uid $APP_UID for the Tari payout wallet; the previous file is kept."
     fi
 
-    (
-        umask 077
-        cat <<EOF >"$target"
+    local rendered_env="" env_backup_args env_backup_nodes env_fingerprint env_tls_dir
+    env_backup_args=$(monero_backup_args) || true
+    env_backup_nodes=$(jq -c '.monero.backup_nodes // []' "$CONFIG_FILE") || true
+    env_fingerprint=$(stratum_tls_fingerprint) || true
+    env_tls_dir=$(appliance_tls_dir) || true
+    if _pithead_impl_selected env-render && rendered_env=$(_render_env_go "$target") && [ "${rendered_env: -1}" = . ]; then
+        (
+            umask 077
+            printf '%s' "${rendered_env%.}" >"$target"
+        )
+    else
+        (
+            umask 077
+            cat <<EOF >"$target"
 MONERO_DATA_DIR=$(dotenv_render_value "$MONERO_DIR")
 TARI_DATA_DIR=$(dotenv_render_value "$TARI_DIR")
 P2POOL_DATA_DIR=$(dotenv_render_value "$P2POOL_DIR")
@@ -272,8 +283,8 @@ DASHBOARD_DATA_DIR=$(dotenv_render_value "$DASHBOARD_DIR")
 TOR_DATA_DIR=$(dotenv_render_value "$TOR_DATA_DIR")
 MONERO_NODE_USERNAME=$(dotenv_render_value "$MONERO_USER")
 MONERO_NODE_PASSWORD=$(dotenv_render_value "$MONERO_PASS")
-P2POOL_BACKUP_ARGS_B64=$(dotenv_render_value "$(monero_backup_args)")
-MONERO_BACKUP_NODES=$(dotenv_render_value "$(jq -c '.monero.backup_nodes // []' "$CONFIG_FILE")")
+P2POOL_BACKUP_ARGS_B64=$(dotenv_render_value "$env_backup_args")
+MONERO_BACKUP_NODES=$(dotenv_render_value "$env_backup_nodes")
 MONERO_WALLET_ADDRESS=$(dotenv_render_value "$MONERO_WALLET")
 MONERO_VIEW_KEY=$(dotenv_render_value "$MONERO_VIEW_KEY")
 PAYOUT_SCAN_HEIGHT=$(dotenv_render_value "$PAYOUT_SCAN_HEIGHT")
@@ -302,7 +313,7 @@ STRATUM_BIND=$(dotenv_render_value "$STRATUM_BIND")
 STRATUM_PORT=$(dotenv_render_value "$STRATUM_PORT")
 PROXY_STRATUM_PASSWORD=$(dotenv_render_value "$STRATUM_PASSWORD")
 PROXY_STRATUM_TLS=$(dotenv_render_value "$STRATUM_TLS")
-STRATUM_TLS_FINGERPRINT=$(dotenv_render_value "$(stratum_tls_fingerprint)")
+STRATUM_TLS_FINGERPRINT=$(dotenv_render_value "$env_fingerprint")
 PROXY_TLS_DIR=$(dotenv_render_value "$PROXY_TLS_DIR")
 XVB_POOL_URL=$(dotenv_render_value "$xvb_url")
 XVB_DONOR_ID=$(dotenv_render_value "$xvb_donor")
@@ -376,12 +387,13 @@ PITHEAD_DIAG_CONTAINERS=$(dotenv_render_value "${PITHEAD_DIAG_CONTAINERS// /,}")
 CONTROL_DIR=$(dotenv_render_value "$CONTROL_DIR")
 CADDY_LOG_DIR=$(dotenv_render_value "$CADDY_LOG_DIR")
 HOST_IP=$(dotenv_render_value "$HOST_IP")
-PITHEAD_TLS_DIR=$(dotenv_render_value "$(appliance_tls_dir)")
+PITHEAD_TLS_DIR=$(dotenv_render_value "$env_tls_dir")
 HOST_PORT=$(dotenv_render_value "$HOST_PORT")
 DEPLOYMENT_COMPLETED=$(dotenv_render_value "${DEPLOYMENT_COMPLETED:-false}")
 EOF
-        [ "${PAYOUT_NODE_REMOTE:-false}" != true ] ||
-            printf 'PAYOUT_NODE_REMOTE=true\nPAYOUT_NODE_PROXY=%s\n' "$(dotenv_render_value "${PAYOUT_NODE_PROXY:-}")" >>"$target"
-    )
+            [ "${PAYOUT_NODE_REMOTE:-false}" != true ] ||
+                printf 'PAYOUT_NODE_REMOTE=true\nPAYOUT_NODE_PROXY=%s\n' "$(dotenv_render_value "${PAYOUT_NODE_PROXY:-}")" >>"$target"
+        )
+    fi
     chmod 600 "$target"
 }

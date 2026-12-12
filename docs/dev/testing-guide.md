@@ -32,8 +32,10 @@ would otherwise assert whatever the operator set (`release.sh` reads its registr
 sourced). A test that wants a knob sets it in its own subshell. The scrub keeps two: `PITHEAD_UNTRUSTED_MACOS_RUN`, and
 `PITHEAD_TEST_IMPL`, which it re-exports as `PITHEAD_IMPL` so the unchanged suites run under a
 per-piece implementation selection (#4214). The Shell workflow runs every `run.sh` block twice,
-once with no selection and once with every piece selected; see
-[selection](go-port/selection.md#testing-both-modes).
+once with no selection and once with every piece selected, after building `go/bin/pithead`,
+and exports `PITHEAD_GO_BINARY` for the sourced suites when that binary exists; see
+[selection](go-port/selection.md#testing-both-modes). `make test-go` runs the Go unit tests and
+`make test-go-parity` the Go-versus-Bash comparisons; both need the Go toolchain pinned in `go/go.mod`.
 
 `make test-container` is the answer to that refusal rather than a way around it: it runs the same
 targets in `tests/runner/Dockerfile`, a pinned Debian image carrying the toolchain at the versions

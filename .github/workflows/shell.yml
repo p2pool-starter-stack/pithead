@@ -43,6 +43,20 @@ jobs:
         # run.sh sources the generated root `pithead` (git-ignored). Until #2048 split `lint-sh`
         # off, the build came in free as that target's prerequisite.
         run: make pithead
+      - name: Set up Go
+        if: matrix.impl != ''
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache: false
+      - name: Build the Go binary beside the generated CLI
+        if: matrix.impl != ''
+        run: make go-build
+      - name: Fail when the every-piece leg falls back to Bash
+        if: matrix.impl != ''
+        run: bash tests/go-parity/leg_reach.sh
+        env:
+          PITHEAD_TEST_IMPL: ${{ matrix.impl }}
       - name: Hold the default stratum port
         run: |
           nohup python3 -c 'import socket,time; s=socket.socket(); s.bind(("0.0.0.0",3333)); s.listen(1); time.sleep(3600)' >"$RUNNER_TEMP/hold-3333.log" 2>&1 &
