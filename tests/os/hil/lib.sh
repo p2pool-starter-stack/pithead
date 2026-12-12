@@ -267,7 +267,8 @@ hil_cmd_rig_check() {
     }
     rate=$(hil_ssh "$HIL_HASHRATE_CMD" 2>/dev/null)
     case "$rate" in '' | *[!0-9.]*)
-        hil_fail "rig-check: cannot read the hashrate"; return
+        hil_fail "rig-check: cannot read the hashrate"
+        return
         ;;
     esac
     lo=$(awk -v b="$base" -v t="$HIL_TOLERANCE_PCT" 'BEGIN{print b*(100-t)/100}')
