@@ -258,7 +258,7 @@ class TestStopStart:
             holder.wait()
             holder.stdout.close()
 
-    async def test_start_waiting_for_the_lock_outlasts_the_deadline(self, tmp_path):
+    async def test_busy_start_is_sent_in_the_background_once_the_lock_is_free(self, tmp_path):
         c = _control(tmp_path)
         session = _session_returning(_FakeResp(204))
         holder = _hold_lock(c.lock_file)
@@ -268,13 +268,16 @@ class TestStopStart:
                 patch.object(dc_mod, "LOCK_WAIT_SECONDS", 0.1),
                 patch.object(dc_mod.aiohttp, "ClientSession", return_value=_AsyncCM(session)),
             ):
-                task = asyncio.create_task(c.start("p2pool", wait_for_lock=True))
-                await asyncio.sleep(0.5)
-                assert not task.done()
+                assert await asyncio.wait_for(c.start("tor", queue_if_busy=True), 5) is False
+                pending = c._pending_starts["tor"]
+                assert await asyncio.wait_for(c.start("tor", queue_if_busy=True), 5) is False
+                assert await asyncio.wait_for(c.start("tor"), 5) is False
+                assert session.post.call_count == 0
                 holder.kill()
                 holder.wait()
-                assert await asyncio.wait_for(task, 5) is True
+                assert await asyncio.wait_for(pending, 5) is True
             assert session.post.call_count == 1
+            assert c._pending_starts == {}
         finally:
             holder.kill()
             holder.wait()

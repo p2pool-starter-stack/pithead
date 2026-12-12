@@ -27,6 +27,7 @@ class DockerControl:
         self.base_url = base.rstrip("/")
         self.timeout = timeout
         self.lock_file = lock_file
+        self._pending_starts = {}
 
     def _open_lock(self):
         lock = open(self.lock_file, "rb")
@@ -58,7 +59,7 @@ class DockerControl:
             defer_if_busy=defer_if_busy,
         )
 
-    async def start(self, container, quiet=False, request_timeout=None, wait_for_lock=False):
+    async def start(self, container, quiet=False, request_timeout=None, queue_if_busy=False):
         return await self._post(
             f"/containers/{container}/start",
             params=None,
@@ -66,7 +67,7 @@ class DockerControl:
             container=container,
             quiet=quiet,
             request_timeout=request_timeout,
-            wait_for_lock=wait_for_lock,
+            queue_if_busy=queue_if_busy,
         )
 
     async def _post(
@@ -78,12 +79,15 @@ class DockerControl:
         quiet=False,
         request_timeout=None,
         defer_if_busy=False,
-        wait_for_lock=False,
+        queue_if_busy=False,
+        queued=False,
     ) -> bool:
+        if action == "start" and not queued and container in self._pending_starts:
+            return False
         url = f"{self.base_url}{path}"
         try:
             lock = await asyncio.wait_for(
-                self._acquire_lock(), None if wait_for_lock else LOCK_WAIT_SECONDS
+                self._acquire_lock(), None if queued else LOCK_WAIT_SECONDS
             )
         except TimeoutError:
             logger.warning(
@@ -92,6 +96,8 @@ class DockerControl:
             )
             if defer_if_busy:
                 raise LockBusy(container, action) from None
+            if queue_if_busy:
+                self._queue(path, params, action, container, quiet, request_timeout)
             return False
         except OSError as e:
             logger.error(f"Container {container} {action} refused: pithead lock unavailable: {e}")
@@ -121,3 +127,13 @@ class DockerControl:
             return False
         finally:
             lock.close()
+
+    def _queue(self, path, params, action, container, quiet, request_timeout):
+        logger.warning(
+            f"Container {container} {action} will be sent once the pithead lock is free."
+        )
+        task = asyncio.create_task(
+            self._post(path, params, action, container, quiet, request_timeout, queued=True)
+        )
+        self._pending_starts[container] = task
+        task.add_done_callback(lambda _task: self._pending_starts.pop(container, None))

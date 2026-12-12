@@ -33,7 +33,7 @@ class _BusyDocker(_FakeDocker):
         return await super().stop(container, **kwargs)
 
     async def start(self, container, **kwargs):
-        self.start_waits.append(kwargs.get("wait_for_lock", False))
+        self.start_waits.append(kwargs.get("queue_if_busy", False))
         return await super().start(container, **kwargs)
 
 
@@ -57,13 +57,13 @@ async def test_tor_restart_deferred_by_the_lock_keeps_its_attempt_and_retries(ca
         for _ in range(MAX_ATTEMPTS):
             clock.t += COOLDOWN_SEC
             await h.check()
-        anchor, disruptive = h._last_attempt, list(h._disruptive)
+        before = (h._last_attempt, list(h._disruptive), h._own_restart)
         clock.t += COOLDOWN_SEC
         with caplog.at_level(logging.WARNING, logger="TorHeal"):
             await h.check()
         assert docker.calls == [("busy", "tor")]
         assert h._attempts == MAX_ATTEMPTS - 1
-        assert (h._last_attempt, h._disruptive, h._own_restart) == (anchor, disruptive, False)
+        assert (h._last_attempt, h._disruptive, h._own_restart) == before
         assert "Restarting Tor" not in caplog.text
         clock.t += COOLDOWN_SEC
         await h.check()
@@ -95,6 +95,7 @@ async def test_p2pool_restart_deferred_by_the_lock_spends_nothing_and_retries(ca
     assert docker.calls == [("busy", "p2pool"), ("stop", "p2pool"), ("start", "p2pool")]
     assert len(healer._restarts) == 1
     audit.assert_awaited_once_with("restart", "applied", "p2pool")
+    assert docker.start_waits == [True]
 
 
 async def test_monerod_redial_deferred_by_the_lock_spends_no_budget(monkeypatch):

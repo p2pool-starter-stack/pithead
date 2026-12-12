@@ -228,7 +228,7 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin, TorRestartMixin):
         for attempt in range(TOR_START_ATTEMPTS):
             if attempt:
                 await asyncio.sleep(TOR_START_RETRY_DELAY_SEC)
-            if await self._docker.start(self.CONTAINER, request_timeout=60, wait_for_lock=True):
+            if await self._docker.start(self.CONTAINER, request_timeout=60, queue_if_busy=True):
                 return True
         return False
 

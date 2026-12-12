@@ -11,7 +11,7 @@ TOR_STOP_REQUEST_TIMEOUT_SEC = 120
 
 class TorRestartMixin:
     async def _restart_tor(self, now, outage_minutes, evidence) -> None:
-        self._own_restart = True
+        own_restart, self._own_restart = self._own_restart, True
         try:
             stopped = await self._docker.stop(
                 self.CONTAINER,
@@ -20,7 +20,7 @@ class TorRestartMixin:
                 defer_if_busy=True,
             )
         except LockBusy:
-            self._own_restart = False
+            self._own_restart = own_restart
             self._attempts -= 1
             self._last_attempt = self._prev_attempt
             self._disruptive.pop()

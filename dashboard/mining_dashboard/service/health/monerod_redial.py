@@ -85,7 +85,7 @@ class MonerodRestartBudget:
             "Restarting monerod alongside tor so it re-dials its peers through the fresh Tor (#972)."
         )
         m_started = await docker.start(
-            "monerod", request_timeout=MONEROD_START_REQUEST_TIMEOUT_SEC, wait_for_lock=True
+            "monerod", request_timeout=MONEROD_START_REQUEST_TIMEOUT_SEC, queue_if_busy=True
         )
         if not (m_stopped and m_started):
             logger.warning(
@@ -256,7 +256,7 @@ class MonerodRedial:
             if attempt:
                 await asyncio.sleep(MONEROD_START_RETRY_DELAY_SEC)
             started = await self._docker.start(
-                "monerod", request_timeout=MONEROD_START_REQUEST_TIMEOUT_SEC, wait_for_lock=True
+                "monerod", request_timeout=MONEROD_START_REQUEST_TIMEOUT_SEC, queue_if_busy=True
             )
             if started:
                 break

@@ -98,7 +98,7 @@ class P2PoolPeerHealer:
             self._late_starts = 0
             return
         self._late_starts -= 1
-        if await self._docker.start(self.CONTAINER, request_timeout=60):
+        if await self._docker.start(self.CONTAINER, request_timeout=60, queue_if_busy=True):
             self._late_starts = 0
             logger.warning(
                 "P2Pool started on a later cycle after the restart's start was unconfirmed."
@@ -151,7 +151,7 @@ class P2PoolPeerHealer:
         for attempt in range(P2POOL_START_ATTEMPTS):
             if attempt:
                 await asyncio.sleep(P2POOL_START_RETRY_DELAY_SEC)
-            if await self._docker.start(self.CONTAINER, request_timeout=60):
+            if await self._docker.start(self.CONTAINER, request_timeout=60, queue_if_busy=True):
                 started = True
                 break
         logger.warning(

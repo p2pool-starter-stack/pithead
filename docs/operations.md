@@ -170,10 +170,12 @@ holds it then, the dashboard sends nothing for that request and logs `pithead lo
 cycle. The Tor, P2Pool and monerod self-heals count a restart whose stop was never sent as not
 attempted: it uses no attempt, daily restart or cooldown, and they try again on a later cycle. When
 the monerod restart that follows a Tor restart is not sent, the monerod watchdog restarts monerod
-instead if it stays peerless after the Tor start. Once a self-heal has stopped Tor or monerod, its
-start waits for the lock without a deadline, so a CLI command that takes the lock in between cannot
-leave the node stopped. While the CLI holds the lock, a dashboard cycle can still pause for 30
-seconds per pending request, but it no longer stalls for the whole `apply`, upgrade or backup.
+instead if it stays peerless after the Tor start. Once a self-heal has stopped Tor, monerod or
+P2Pool, a start the lock still holds up after 30 seconds is handed to a background task that sends
+it as soon as the lock is free, so a CLI command that takes the lock between the stop and the start
+cannot leave the container stopped. Until that start is sent, further starts of the same container
+return at once without waiting. While the CLI holds the lock, a dashboard cycle can still pause for
+30 seconds per pending request, but it does not stall for the whole `apply`, upgrade or backup.
 
 The control proxy is a separate `docker-control` socket proxy. Its only write calls are
 `POST /containers/<id>/start` and `POST /containers/<id>/stop`; it also answers the proxy's
