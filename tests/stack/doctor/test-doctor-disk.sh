@@ -9,7 +9,7 @@ echo "0	$path"
 EOF2
 chmod +x "$DISK/bin/du"
 gib() { echo $(($1 * 1048576)); }
-disk_doctor() { # $1 = DU_MAP, $2 = free GiB, $3 = mode
+disk_doctor() {
     PATH="$DISK/bin:$PATH" DU_MAP="$1" DF_MAP="$one_map" DF_AVAIL_KB=$(gib "$2") DF_AVAIL_H="${2}G" \
         run_sourced "$SANDBOX" check_disk_grouped "${3:-doctor}" 1 "$md" "$td" "$pd" "$dd" "$rd" 2>&1
 }
