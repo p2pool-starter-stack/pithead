@@ -105,7 +105,7 @@ def _candidate(**overrides):
 
 @pytest.fixture
 def allow_test_loopback(monkeypatch):
-    def allowed(host):
+    def allowed(host, _cfg=None):
         return host
 
     monkeypatch.setattr(wizard_node_probe, "_resolved_address", allowed)
@@ -192,7 +192,7 @@ async def test_zmtp_ready_requires_a_publication_capable_peer():
 async def test_success_binds_the_candidate_to_the_address_that_was_probed(monkeypatch):
     calls = []
 
-    def resolved(_host):
+    def resolved(_host, _cfg=None):
         calls.append(_host)
         return "10.20.30.40"
 
