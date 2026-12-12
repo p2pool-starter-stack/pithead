@@ -127,7 +127,7 @@ async def test_monerod_cycle_after_tor_restart_deferred_by_the_lock_spends_no_bu
     assert "re-dial alongside tor is deferred" in caplog.text
 
 
-async def test_monerod_cycle_after_tor_restart_waits_for_the_lock_to_start():
+async def test_monerod_cycle_after_tor_restart_queues_its_start_if_busy():
     clock = _Clock()
     docker = _BusyDocker(busy=0)
     budget = MonerodRestartBudget()
