@@ -35,6 +35,7 @@ run_case() (
         case "$STAGE" in ready) printf 'p2pool\nxmrig-proxy\n' ;; one) echo p2pool ;; esac
     }
     rx() { eval "$1"; }
+    capture_sync_timeout_diagnostics() { echo "diagnostics $1" >>"$WAIT_LOG"; }
     running_services() { rx 'docker compose ps --services --status running'; }
     expected_services() { printf 'p2pool\nxmrig-proxy\n'; }
     wait_for() {
@@ -74,11 +75,12 @@ run_case never
 assert_eq "a persistent hold still fails a binding container row" "$?" 9
 assert_eq "persistent hold gets the same bounded wait" "$(cat "$WAIT_LOG")" \
     "1500 5 rx
-timeout"
+timeout
+diagnostics subnet"
 
 : >"$WAIT_LOG"
 run_case one
 assert_eq "one released miner does not satisfy the wait" "$?" 9
-assert_eq "both miners are required to finish the wait" "$(tail -1 "$WAIT_LOG")" timeout
+assert_eq "both miners are required to finish the wait" "$(sed -n 2p "$WAIT_LOG")" timeout
 
 [ "$IT_FAIL" -eq 0 ]

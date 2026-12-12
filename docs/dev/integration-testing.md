@@ -1378,6 +1378,23 @@ exit status, the numeric HTTP status (0 for no response) and elapsed seconds; un
 `null` and an unknown stage is `error`. It omits onion addresses, authorization keys, topology and
 probe output. The harness collects `results/`, so a worker reads the file from the job's bench-ci
 artifacts (`bench-ci artifacts <id>@<sha>`). `selftest-onion-baseline-diagnostics.sh` covers each stage.
+When the running-state battery's 1500-second wait for `p2pool` and `xmrig-proxy` to release after
+the sync gate times out (the moved-subnet phase restarts the stack, so it is the usual case), the
+first timeout of the run saves `results/sync-timeout-diagnostics.txt` before the container rows
+are judged. It is read-only and bounded: a 25-second limit per probe, 16 KiB retained and one capture per
+run. It holds a UTC collection timestamp, Monero height, target height, `synchronized` and
+`busy_syncing`, and the peer and transfer summary (peers ahead of the local height, highest peer
+height, transfer byte totals) from monerod's loopback admin RPC. The published RPC is restricted and
+answers zero for every count, so its line says `peer_counts=not-a-reading`; only an answer with
+`restricted=false` prints `peer_counts=real`. For Tor it records bootstrap progress, circuit and
+stream counts by status (`pending` is `LAUNCHED` plus `EXTENDED`) from the control port, and the
+`CircuitBuildAbandonedCount`, `TotalBuildTimes` and `CircuitBuildTimeBin` line counters from the state
+file. Only counts and booleans are printed, so peer addresses, circuit paths, onion addresses, the
+control cookie and RPC logins never reach the file, and the harness redaction filter runs over it
+too. A probe that fails is named as `probe-error` with an explicit `unavailable` line. The capture
+always returns success, so the deadline, the assertions, the sync holds and the restore are
+unchanged. `selftest-sync-timeout-diagnostics.sh` covers invocation, bounds, restricted and
+unavailable RPC and redaction; `selftest-mining-release.sh` checks that only a timeout invokes it.
 The shared Tor-egress control also records each SOCKS request in
 `results/tor-egress-probes/probe-<sequence>.txt` and the harness transcript, before the
 caller reports its verdict or restores the stack. Each record contains the per-run
