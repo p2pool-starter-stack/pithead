@@ -585,8 +585,7 @@ by-design row (`4 legs`, `3 missing, 0 by-design, 1 covered`), which is the rig 
 and only on a credentialed bench.
 
 `--require-complete` (#3996) turns `missing` into failure material: the release rig/rigmedia/media
-split is submitted with it (`options.require_complete`, `docs/dev/releasing.md`; bench-ci appends
-the flag to each phase of that split), and the run then prints a failed row and exits non-zero when
+split is submitted with it (`docs/dev/releasing.md`; the flag goes to each phase of that split), and the run then prints a failed row and exits non-zero when
 any row skipped for a missing input, so the accepted-share row can never pass as a skip on the job
 that gates a release. Until bench-ci#2480 puts `node` on the tier4-kvm harness host, the rig
 phase's #1867 card-render row is itself one of those missing skips, so that split fails closed on
