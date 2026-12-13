@@ -22,8 +22,6 @@ const types = {
 
 export { expect };
 
-// Every test gets a real production page, its own state, and a loopback-only server.
-// API routes in a test model the host response; they never invoke host control commands.
 export const test = base.extend({
   warmBrowser: [
     async ({ browser }, use) => {
