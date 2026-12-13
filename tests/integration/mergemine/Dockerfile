@@ -15,7 +15,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 COPY fake_tari_node.py localnet_probe.py /usr/local/bin/
 
-# rust 1.90.0 is the version Tari v6.0.0's own tarilabs.Dockerfile builds with.
 FROM rust:1.100.1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS builder
 
 # Tari v6.0.0: the tag object e817c0ab… points at this commit.
