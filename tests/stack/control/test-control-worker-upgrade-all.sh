@@ -138,7 +138,7 @@ exit \${WR_CURL_EXIT:-0}
 EOF2
 printf '#!/usr/bin/env bash\n:\n' >"$WR/bin/sleep"
 chmod +x "$WR/bin/curl" "$WR/bin/sleep"
-wr_run() { # <uuid> <worker> [budget]
+wr_run() {
     local dir="$WR/$1"
     mkdir -p "$dir/staged" "$dir/results" "$dir/audit"
     printf '{"id":"%s","action":"worker-restart","actor":"admin","worker":"%s"}\n' "$1" "$2" >"$dir/req.json"

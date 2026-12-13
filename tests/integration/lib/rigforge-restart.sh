@@ -1,22 +1,22 @@
 # shellcheck shell=bash
 IT_RESTART_SETTLE_TIMEOUT="${IT_RESTART_SETTLE_TIMEOUT:-300}"
 
-_worker_restart_supported() { # <rig>
+_worker_restart_supported() {
     rx "curl -fsS --max-time 10 $(quote_arg "http://127.0.0.1:8000/api/worker?name=$1")" 2>/dev/null |
         jq -r '.restart_supported // false' 2>/dev/null
 }
 
-_post_worker_restart() { # <rig> -> response body
+_post_worker_restart() {
     rx "curl -sS --max-time 15 -X POST -H 'Content-Type: application/json' -H 'X-Pithead-Control: 1' \
         --data $(quote_arg "$(jq -nc --arg w "$1" '{worker:$w}')") \
         http://127.0.0.1:8000/api/control/worker-restart" 2>/dev/null
 }
 
-_pred_rig_online() { # <rig>
+_pred_rig_online() {
     [ "$(api_state | jq -r --arg n "$1" 'first(.workers[]? | select(.name==$n) | .status) // empty' 2>/dev/null)" = "online" ]
 }
 
-run_rigforge_restart() { # <rig-name>
+run_rigforge_restart() {
     local rig="$1" ver body status id
     it_log "   #3825: the one-click RigForge restart path"
     ver="$(_rig_reported_version "$(api_state)" "$rig")"

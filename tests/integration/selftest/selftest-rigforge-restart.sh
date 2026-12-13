@@ -73,7 +73,7 @@ want() {
             "$d" "$2" "$3" "$4" "$5" "$6" "$gp" "$gf" "$gs" "$gm" "$gd"
     fi
 }
-check_posts() { # <desc> <expected-count>
+check_posts() {
     CASES=$((CASES + 1))
     local n
     n="$(grep -c . "$POST_LOG")"

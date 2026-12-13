@@ -1,4 +1,4 @@
-control_worker_restart() { # <claimed-file> <id> <actor> <control-dir>
+control_worker_restart() {
     local file="$1" id="$2" actor="$3" cdir="$4"
     local results="$cdir/results" auditf="$cdir/audit/control.log"
     control_audit "$auditf" "$id" "$actor" "worker-restart" "started"
