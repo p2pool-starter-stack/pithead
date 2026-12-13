@@ -47,16 +47,17 @@ test("accepting a terminal verdict discards the populated pre-reboot check (#343
     [{ step: "idle", verdict: verdict("rolled_back", 2) }, true],
     [{ step: "reboot-pending", version: "2.0.0" }, false],
   ];
+  const progress = { bytes: 1 };
   for (const [os, cleared] of cases) {
     const props = { os, enabled: true };
     const c = new OsUpdateControl(props);
     c.props = props;
-    Object.assign(c.state, { phase: "rebooting", check, progress: { bytes: 1 }, result: check });
+    Object.assign(c.state, { phase: "rebooting", check, progress, result: check });
     c.setState = (patch) => Object.assign(c.state, patch);
     c.componentDidUpdate();
     assert.equal(c.state.check, cleared ? null : check, JSON.stringify(os));
     assert.equal(c.state.result, cleared ? null : check, JSON.stringify(os));
-    assert.equal(c.state.progress, cleared ? null : c.state.progress, JSON.stringify(os));
+    assert.equal(c.state.progress, cleared ? null : progress, JSON.stringify(os));
     assert.equal(c.targetVersion(), cleared ? null : "v2.0.0", JSON.stringify(os));
   }
 });
