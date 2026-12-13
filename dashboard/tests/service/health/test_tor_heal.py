@@ -7,6 +7,7 @@ import pytest
 from mining_dashboard.service.health.tor_heal import (
     BROKEN_AFTER_SEC,
     COOLDOWN_SEC,
+    EXHAUSTED_PROBE_SEC,
     FIRST_ACTION_AFTER_SEC,
     MAX_ATTEMPTS,
     PROBE_INTERVAL_SEC,
@@ -113,7 +114,7 @@ class TestDecide:
         _break_egress(h, clock)
         for _ in range(MAX_ATTEMPTS):
             assert h.decide(False, clock.t) == "heal"
-            clock.t += COOLDOWN_SEC
+            clock.t += 2 * COOLDOWN_SEC
         # Budget spent: from here on it's warn-only, forever, no matter how much time passes.
         assert h.decide(False, clock.t) == "exhausted"
         clock.t += 100 * COOLDOWN_SEC
@@ -149,7 +150,7 @@ class TestDecide:
             clock.t += PROBE_INTERVAL_SEC
             # One lucky probe succeeds, then egress drops again before recovery is confirmed.
             assert h.decide(True, clock.t) is None  # provisional, budget preserved
-            clock.t += COOLDOWN_SEC
+            clock.t += 2 * COOLDOWN_SEC
         # Budget is spent and a lone OK never refilled it: warn-only, not another heal.
         assert h.decide(False, clock.t) == "exhausted"
 
@@ -186,7 +187,7 @@ class TestDecide:
             assert docker.start.await_count == (2 if started else 3)
             h._probe = lambda: (True, "fresh circuit answered")
             for _ in range(RECOVERY_CONFIRM_PROBES):
-                clock.t += PROBE_INTERVAL_SEC
+                clock.t += EXHAUSTED_PROBE_SEC
                 await h.check()
         assert any(f"recovered following {expected}:" in r.message for r in caplog.records)
         assert not any("refunded" in r.message for r in caplog.records)
@@ -238,7 +239,7 @@ class TestCheck:
             caplog.at_level("WARNING", logger="TorHeal"),
         ):
             await h.check()
-            for _ in range(MAX_ATTEMPTS):
+            for _ in range(MAX_ATTEMPTS + 1):
                 clock.t += COOLDOWN_SEC
                 await h.check()
         assert docker.calls == [
@@ -269,7 +270,7 @@ class TestCheck:
             ),
         ):
             await h.check()
-            for _ in range(MAX_ATTEMPTS):
+            for _ in range(MAX_ATTEMPTS + 1):
                 clock.t += COOLDOWN_SEC
                 await h.check()
         assert docker.calls == [("stop", "tor"), ("start", "tor")]
@@ -291,7 +292,7 @@ class TestCheck:
             ),
         ):
             await h.check()
-            for _ in range(MAX_ATTEMPTS):
+            for _ in range(MAX_ATTEMPTS + 1):
                 clock.t += COOLDOWN_SEC
                 await h.check()
         assert docker.calls == [("stop", "tor"), ("start", "tor")]
@@ -318,7 +319,7 @@ class TestCheck:
             caplog.at_level("WARNING", logger="TorHeal"),
         ):
             await h.check()
-            for _ in range(MAX_ATTEMPTS):
+            for _ in range(MAX_ATTEMPTS + 1):
                 clock.t += COOLDOWN_SEC
                 await h.check()
         assert ("stop", "monerod") in docker.calls
@@ -339,7 +340,7 @@ class TestCheck:
             ),
         ):
             await h.check()
-            for _ in range(MAX_ATTEMPTS):
+            for _ in range(MAX_ATTEMPTS + 1):
                 clock.t += max(BROKEN_AFTER_SEC, COOLDOWN_SEC)
                 await h.check()
             assert len(docker.calls) == 4  # two circuit refreshes and one container restart

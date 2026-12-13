@@ -1,3 +1,8 @@
+control_power_reset() {
+    CONTROL_POWER_BUDGET=1
+    CONTROL_POWER_ORDERED=0
+}
+
 control_power_inflight_result() {
     local f window up
     window=5

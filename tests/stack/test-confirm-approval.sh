@@ -8,6 +8,7 @@ ensure_control_fixture
 echo "== black-box: confirm-gate — an in-scope disruptive change needs a typed APPLY (#719) =="
 assert_eq "reference default enables XvB" "$(jq -r '.xvb.enabled' "$ROOT/config.reference.json")" "true"
 assert_eq "a config without xvb.enabled renders the same enabled state" "$(grep '^XVB_ENABLED=' "$C/.env" | cut -d= -f2-)" "true"
+assert_eq "a config without xvb.url renders the EU endpoint" "$(grep '^XVB_POOL_URL=' "$C/.env" | cut -d= -f2-)" "eu.xmrvsbeast.com:4247"
 UUID3="33333333-3333-4333-8333-333333333333"
 # Clean baseline: pool mini, clearnet off, the host's egress firewall off (only then does a clearnet flag reach .env, #2649), applied.
 control_config mini && jq '.network.tor_egress_firewall=false' "$C/config.json" >"$C/cand.json" && mv "$C/cand.json" "$C/config.json"
@@ -320,7 +321,7 @@ fi
     bad "successful target setup records wizard provenance" "audit was not called"
 [ ! -f "$PROV/setup-wizard" ] && ok "successful audit consumes installer provenance marker" ||
     bad "successful audit consumes installer provenance marker" "marker remains"
-assert_contains "installer stages explicit provenance for the target" "$(grep 'install -m 600 /dev/null /boot/efi/pithead-setup-wizard' "$ROOT/lib/pithead/12-firstboot-wizard.sh")" "pithead-setup-wizard"
+assert_contains "installer stages explicit provenance for the target" "$(grep 'install_file /dev/null /boot/efi/pithead-setup-wizard' "$ROOT/lib/pithead/12-firstboot-wizard.sh")" "pithead-setup-wizard"
 assert_contains "installer carries the explicit provenance marker onto the target ESP" \
     "$(sed -n '/for seed in pithead-config.json/,/done/p' "$ROOT/os/installer/pithead-install")" "pithead-setup-wizard"
 assert_contains "direct wizard success records provenance" "$(grep 'control_audit_provisioned.*PWD/data/control' "$ROOT/lib/pithead/12-firstboot-wizard.sh")" "control_audit_provisioned"
