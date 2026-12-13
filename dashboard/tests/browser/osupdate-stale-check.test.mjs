@@ -1,5 +1,3 @@
-// #3430: after a terminal reboot verdict the control must drop its pre-reboot check, so
-// reopening it in the same tab never offers the version just installed.
 import { expect, test } from "./fixtures.mjs";
 
 const terminalVerdicts = [
