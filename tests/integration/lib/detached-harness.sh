@@ -140,7 +140,6 @@ harness_launch_records() {
         [[ "$record" != *$'\n'* ]] || die "A harness launch record contains a newline."
         HARNESS_RECORDS+="$record"$'\n'
     done
-    # Names only, never a value: a payout-confirm SKIP then says whether the wrapper had the keys.
     local name supplied=""
     for name in IT_MONERO_VIEW_KEY IT_TARI_VIEW_KEY IT_TARI_SPEND_PUBLIC_KEY; do
         supplied+=" $name=$([ -n "${!name:-}" ] && echo set || echo unset)"

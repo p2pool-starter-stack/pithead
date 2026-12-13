@@ -17,7 +17,6 @@ assert_eq "the extraction is the whole run_harness function" \
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 LAUNCH_FILE="$WORK/launch" STDIN_FILE="$WORK/stdin" PREPARE_FILE="$WORK/prepare" STEP_FILE="$WORK/steps"
-# The payout-confirm keys come from the caller's environment; start from none, whatever CI exports.
 unset IT_MONERO_VIEW_KEY IT_TARI_VIEW_KEY IT_TARI_SPEND_PUBLIC_KEY IT_REMOTE_MONERO_USERNAME IT_REMOTE_MONERO_PASSWORD
 
 capture_launch() { # <rollback> <pools> [rig-lock-wait]; the IT_*_VIEW_KEY globals pass through
@@ -68,7 +67,6 @@ capture_launch() { # <rollback> <pools> [rig-lock-wait]; the IT_*_VIEW_KEY globa
 }
 
 execute_launch() { # <stdin-file> <capture-file>
-    # env -u: the launched runner must see only what the stream carried, never this shell's exports.
     CAPTURE_FILE="$2" CAPTURE_MODE="${3:-complete}" LIB="$HERE/../lib.sh" env -u IT_MONERO_VIEW_KEY -u IT_TARI_VIEW_KEY -u IT_TARI_SPEND_PUBLIC_KEY -u IT_REMOTE_MONERO_USERNAME -u IT_REMOTE_MONERO_PASSWORD bash -c '
         rm() { :; }; cd() { :; }
         grep() {
@@ -84,7 +82,6 @@ execute_launch() { # <stdin-file> <capture-file>
                 "$IT_RIG_ROLLBACK_CHANGES" "$IT_RIG_POOLS_PROBE" "$RIG_LOCK_WAIT" "$IT_MONERO_VIEW_KEY" "$IT_TARI_VIEW_KEY" "$IT_TARI_SPEND_PUBLIC_KEY" "$IT_REMOTE_MONERO_USERNAME" "$IT_REMOTE_MONERO_PASSWORD" "$IT_ROTATE_ONION_FIXTURE_ATTESTATION" "$*" >"$CAPTURE_FILE"
             [ "$CAPTURE_MODE" != incomplete ] || return 0
             [ "$CAPTURE_MODE" != delayed ] || sleep .3
-            # The harness-side consumer, fed the environment the runner received.
             # shellcheck source=tests/integration/lib.sh
             source "$LIB"
             if resolve_overrides "payout_confirm=env"; then

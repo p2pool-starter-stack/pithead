@@ -133,9 +133,9 @@ unset IT_REMOTE_MONERO_USERNAME IT_REMOTE_MONERO_PASSWORD
 
 echo "== external node RPC login is redacted wherever config or argv is printed =="
 IT_REMOTE_MONERO_USERNAME=rpcuser IT_REMOTE_MONERO_PASSWORD=hunter2x
-LEAK_ARGV="$(printf 'IT_REMOTE_MONERO_PASSWORD=hunter2x\nIT_REMOTE_MONERO_USERNAME=rpcuser\nMONERO_NODE_USERNAME=rpcuser\nmonero.node_password=hunter2x\n{"node_password": "hunter2x", "node_username": "rpcuser"}\n--rpc-login rpcuser:hunter2x\n' | redact)"
+LEAK_ARGV="$(printf 'IT_REMOTE_MONERO_PASSWORD=hunter2x\nIT_REMOTE_MONERO_USERNAME=rpcuser\nMONERO_NODE_USERNAME=rpcuser\nmonero.node_username=rpcuser monero.node_password=hunter2x\n{"node_password": "hunter2x", "node_username": "rpcuser"}\n--rpc-login rpcuser:hunter2x\n' | redact)"
 assert_absent "redact drops the password value" "$LEAK_ARGV" "hunter2x"
-assert_absent "redact drops the username from its key, JSON and flag shapes" "$LEAK_ARGV" "rpcuser"
+assert_absent "redact drops the username from its key, override, JSON and flag shapes" "$LEAK_ARGV" "rpcuser"
 IT_REMOTE_MONERO_USERNAME=monero
 assert_eq "a common-word username leaves harness text intact" \
     "$(printf '%s\n' '✓ monerod running (healthy) monero.mode=remote' | redact)" '✓ monerod running (healthy) monero.mode=remote'
