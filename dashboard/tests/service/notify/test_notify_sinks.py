@@ -112,6 +112,7 @@ class TestTorRouting:
             "http://[::ffff:8.8.8.8]/hook",
             "http://192.168.1.5@8.8.8.8/hook",
             "http://[fe80::1]/hook",
+            "http://[fd00::1%25eth0]/hook",
         ):
             with patch.object(ns_mod.requests, "post", return_value=_ok_resp()) as post:
                 WebhookSink(url).send("x")

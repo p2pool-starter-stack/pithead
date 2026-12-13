@@ -39,20 +39,8 @@ def _xvb_standby_route(source):
 
 
 def _sinks_all_private(urls) -> bool:
-    """True when every configured sink URL targets a private/loopback IP literal — the LAN
-    carve-out proof. A hostname can't be verified without a DNS lookup (which a pure config
-    derivation must never do), so any hostname makes this False."""
-    hosts = [urlsplit(u).hostname for u in urls if u and u.strip()]
-    if not hosts:
-        return False
-    for host in hosts:
-        if not host:  # malformed URL (no scheme) — unknowable, assume public
-            return False
-        try:
-            ipaddress.ip_address(host)
-        except ValueError:  # not an IP literal — unknowable, assume public
-            return False
-    return all(is_private_ip_literal_url(u.strip()) for u in urls if u and u.strip())
+    urls = [u.strip() for u in urls if u and u.strip()]
+    return bool(urls) and all(map(is_private_ip_literal_url, urls))
 
 
 def compute_egress_posture(

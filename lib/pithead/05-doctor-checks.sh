@@ -111,6 +111,12 @@ check_hugepages_degraded() {
     dr_warn "$(head -n 1 "$marker" | tr '\t' ' ')"
 }
 
+check_appliance_firewall_optout() {
+    is_appliance || return 0
+    [ "$(normalize_bool "$(config_bool '.network.tor_egress_firewall' true 2>/dev/null || echo true)")" = "true" ] && return 0
+    dr_warn "config.json sets network.tor_egress_firewall=false, which the appliance does not allow: the firewall is enforced anyway. Remove the key or set it to true."
+}
+
 # The Memory section's HugePages verdict. A pool counts as reserved only when it holds this
 # machine's budget (hugepages_decision_pages: the full 3072 pages, or the appliance's recorded
 # reduced pool), and never less than P2Pool's own RandomX pages — any non-zero pool used to read

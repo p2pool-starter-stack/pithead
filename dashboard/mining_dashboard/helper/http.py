@@ -92,7 +92,7 @@ def is_private_ip_literal_url(url) -> bool:
         return False
     try:
         host = urlsplit(url).hostname
-        addr = ipaddress.ip_address(host) if host else None
+        addr = ipaddress.ip_address(host) if host and "%" not in host else None
     except ValueError:
         return False
     if addr is None:

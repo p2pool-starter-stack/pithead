@@ -147,6 +147,7 @@ doctor() {
     check_stratum_exposure doctor
     check_stratum_listening
     check_tor_running
+    check_appliance_firewall_optout
     check_egress_firewall_installed
     check_host_egress_audit
     check_lan_guard
