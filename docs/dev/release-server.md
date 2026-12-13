@@ -1,6 +1,6 @@
 # The Release / Validation Server
 
-How a build is validated end-to-end before release, why that needs a dedicated server, what
+What a validation host needs: how a build is validated end-to-end before release, why that needs a dedicated server, what
 GitHub Actions runs on every PR, and how to harden the server. Operational companion to
 [Releasing](releasing.md) (the version/promote pipeline) and
 [Integration Testing](integration-testing.md) (the harness it runs).
@@ -47,11 +47,10 @@ through `RELEASE_REQUIRED_STATUS_CONTEXT`, `RELEASE_REQUIRED_STATUS_APP_ID` and
 environment). The gate is optional — with all three unset it logs a skip and the cut relies on
 the operator's manual attestation
 ([Releasing](releasing.md#which-gates-are-automated-and-which-are-not)). This repo's lane sets
-them to the `bench-ci/tier4` context published by the `pithead-bench-ci` App: the dedicated
-server is not a GitHub Actions self-hosted runner, so tier 4 runs through bench-ci, which owns
-the reservation, runs the full suite against an exact SHA, and publishes that status through its
-dedicated GitHub App. The `main` ruleset requires the same context pinned to that App's
-`integration_id`; both were provisioned under
+them to the status the validation host publishes: the dedicated server is not a GitHub Actions
+self-hosted runner, so a separate service reserves the host, runs the full suite against an
+exact SHA, and publishes that status through its own dedicated GitHub App. The `main` ruleset
+requires the same context pinned to that App's `integration_id`; both were provisioned under
 [#2237](https://github.com/p2pool-starter-stack/pithead/issues/2237); an identical context from
 any other App does not satisfy a pinned entry.
 
@@ -80,7 +79,7 @@ Target an LTS Ubuntu (22.04 / 24.04). One-time:
    `cp --reflink=always` snapshots of every bind mount (chain, data dirs and the install dir's own
    `data/`) while the stack is stopped and refuses on a filesystem that cannot clone them, so the
    install dir and every data dir need one reflink-capable filesystem (only the small named volumes
-   are copied, #2057). The `tier4-kvm` `image-upgrade` phase instead creates and removes a sparse reflink
+   are copied, #2057). The appliance `image-upgrade` phase instead creates and removes a sparse reflink
    XFS inside its disposable guest; it does not require reflinks on the bench filesystem. On plain
    ext4-on-SSD
    the matrix only edits `config.json` and reuses one chain, with `--safety-backup` isolating
@@ -102,7 +101,7 @@ for up to 240 s (chains reusable). Monero expiry distinguishes a node that answe
 axis is exercisable (the live chain FS is snapshot-capable
 **or** a pre-built variant chain is supplied), disk headroom, `.env` is owner-only, the dashboard
 is bound to localhost, and the backup/rollback net is usable. A Tari-only timeout is reported to
-bench-ci as a retryable environment wait after baseline restore.
+the test service as a retryable environment wait after baseline restore.
 
 ### The lint/release toolchain
 
@@ -366,7 +365,7 @@ Keep the chain monerod runs against on an SSD/NVMe. A spare HDD is fine for cold
 A CoW filesystem (btrfs/zfs/xfs-reflink) is a bonus for the config matrix and a requirement for a
 direct `tests/integration/run.sh --image-upgrade` run, which cannot take its rollback snapshots of
 the data-dir bind mounts without `cp --reflink=always` and refuses rather than fully copying a
-chain (#2057). The `tier4-kvm` `image-upgrade` phase supplies its own guest-local reflink XFS and
+chain (#2057). The appliance `image-upgrade` phase supplies its own guest-local reflink XFS and
 does not depend on the bench filesystem. On a CoW
 volume the harness can snapshot/restore a chain cheaply for per-scenario isolation, but only if
 it's on fast storage. A
@@ -481,7 +480,7 @@ Treat the box as production-sensitive. It holds keys and it's the thing that sig
   stratum port scoped to the LAN ([workers › firewall](../workers.md#firewall)); the dashboard
   stays on localhost behind Caddy and the monerod RPC on localhost (both asserted by
   `--readiness`). Nothing else should be reachable from the internet.
-- Untrusted code. Keep GitHub Actions off this box. Bench-ci runs only the exact SHA selected for
+- Untrusted code. Keep GitHub Actions off this box. The test service runs only the exact SHA selected for
   the release gate and owns the reservation and cleanup.
 - Least privilege. A dedicated unprivileged user; the stack already runs least-privilege
   containers (`no-new-privileges`, `cap_drop`, read-only roots, scoped Docker socket proxies,
@@ -529,7 +528,7 @@ compose hardening, config rendering, dashboard tests.
 | Gap (not tested live) | Worth filling before release? |
 |---|---|
 | Full (unpruned) Monero live, which a pruned box can't exercise | Low. Stack paths don't differ by prune mode; fakes/config cover it. A multi-day full sync isn't justified. |
-| Protected pre-release gate | Wired: the release status gate requires the configured status (here `bench-ci/tier4`, from the pinned App id provisioned under [#2237](https://github.com/p2pool-starter-stack/pithead/issues/2237)) on the exact release SHA before stage 1, and the `main` ruleset pins the same context. |
+| Protected pre-release gate | Wired: the release status gate requires the configured status (from the pinned App id provisioned under [#2237](https://github.com/p2pool-starter-stack/pithead/issues/2237)) on the exact release SHA before stage 1, and the `main` ruleset pins the same context. |
 | Cross-version self-deploy upgrade | Medium. Run the upgrade proof tracked by [#1997](https://github.com/p2pool-starter-stack/pithead/issues/1997), which is blocked by its runnable-environment issue [#2057](https://github.com/p2pool-starter-stack/pithead/issues/2057). It proves authenticated manifest/image identity, mounts, captured chain anchors, durable state, secrets, workers/mining, derived state, and old-baseline restoration. |
 | Cross-version appliance/RAUC upgrade | Medium. The current KVM update builds both slots from one tree; [#2056](https://github.com/p2pool-starter-stack/pithead/issues/2056) tracks an upgrade from a real previous appliance release with provisioned state. |
 | N-1 encrypted backup restore on the appliance | Medium. Same-version restore is covered; [#2001](https://github.com/p2pool-starter-stack/pithead/issues/2001) tracks restoring a supported prior-release backup through the current wizard without a forced resync. |
