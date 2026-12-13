@@ -1047,9 +1047,10 @@ and identity keys.
 
 Tor runs with `AvoidDiskWrites 1` ([#4445](https://github.com/p2pool-starter-stack/pithead/issues/4445)), so the
 `state` file that `tor-recover`, `doctor` and the dashboard's history observation read can lag the running Tor's own
-circuit history. Tor saves a guard change within 10 minutes and its own repair of a saturated history within an hour,
-instead of at once. A history that saturates while Tor runs can therefore read unsaturated for up to an hour, and a
-history Tor has already repaired can still read saturated for up to an hour. A clean Tor stop always writes the current
+circuit history. Tor 0.4.9 repairs a saturated circuit-build history itself, both when it loads one and while it runs.
+Without the setting it writes that repair to the file at once; with it, the repair reaches the file within an hour, and
+a guard change within 10 minutes instead of 30 seconds. Until then the file can still read saturated although the
+running Tor has already repaired its history. A clean Tor stop always writes the current
 state, so `tor-recover apply` reads the file again after stopping Tor and, when that write shows the history is no longer
 saturated, keeps the state, starts Tor again and reports failure. The offline image test
 (`tests/stack/standalone/test_tor_saturated_image.sh`) runs the saturated-history fixture with the shipped
