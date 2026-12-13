@@ -32,7 +32,7 @@ For a transitive security fix, update only the affected package with
 verified fixed version). Review the lockfile diff, run the dashboard tests, and require the
 built dashboard image's Trivy scan to pass without adding an ignore entry.
 `dashboard/tests/test_dependency_security.py` checks the locked and loaded runtime security
-floors, requires locked virtualenv 21.14.13 and filelock 4.2.1 or newer for pre-commit's
+floors, requires locked virtualenv 21.14.13 and filelock 4.3.0 or newer for pre-commit's
 dev-only environments, and verifies that Requests' CA bundle excludes the compromised
 emSign ECC Root CA - G3.
 
