@@ -61,9 +61,10 @@ provision_paste_refusal() {
         return 1
     fi
 }
+PASTE_SUBADDRESS=888tNkZrPN6JsEgekjMnABU4TBzc2Dt29EPAvkRxbANsAnjyPbb3iQ1YBRk1UXcdRsiKc9dhwMVgN5S9cQUiyoogDavup3H
 provision_paste_address_refusals() {
     local ip="$1" jar="$2"
-    provision_paste_refusal "$ip" "$jar" "a pasted subaddress" "$HARNESS_SUBADDRESS" "SUBADDRESS (starts with 8)" || return 1
+    provision_paste_refusal "$ip" "$jar" "a pasted subaddress" "$PASTE_SUBADDRESS" "SUBADDRESS (starts with 8)" || return 1
     provision_paste_refusal "$ip" "$jar" "a primary address pasted with a trailing space" "$HARNESS_WALLET " "96 chars" || return 1
     provision_paste_refusal "$ip" "$jar" "a primary address pasted with a trailing newline" "$HARNESS_WALLET"$'\n' "control character or newline" || return 1
 }
