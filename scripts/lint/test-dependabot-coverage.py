@@ -1,4 +1,3 @@
-import fnmatch
 import glob
 import pathlib
 import posixpath
@@ -38,7 +37,10 @@ def repeated_key(node, seen):
         return None
     seen.add(id(node))
     if isinstance(node, yaml.MappingNode):
-        if any(key.tag == "tag:yaml.org,2002:merge" for key, _ in node.value):
+        if any(
+            key.tag == "tag:yaml.org,2002:merge" or getattr(key, "value", None) == "<<"
+            for key, _ in node.value
+        ):
             return "<<"
         keys = [key.value for key, _ in node.value if isinstance(key, yaml.ScalarNode)]
         for index, key in enumerate(keys):
@@ -60,7 +62,7 @@ def parsed_updates(text, problems):
     try:
         repeated = repeated_key(yaml.compose(text, Loader=yaml.SafeLoader), set())
         config = yaml.safe_load(text)
-    except yaml.YAMLError as error:
+    except (yaml.YAMLError, ValueError, RecursionError) as error:
         problems.append(f"dependabot.yml does not parse: {error}")
         return []
     if repeated is not None:
@@ -84,10 +86,7 @@ def normalised(directory):
 
 
 def covers(update, target):
-    return any(
-        d is not None and fnmatch.fnmatchcase(target, d)
-        for d in map(normalised, parsed_directories(update))
-    )
+    return target in map(normalised, parsed_directories(update))
 
 
 def narrowed(update):
@@ -99,6 +98,13 @@ def check_guarded(text, problems):
     if not updates:
         return
 
+    for update in updates:
+        if update.get("package-ecosystem") in ("docker", "docker-compose") and any(
+            not isinstance(d, str) or any(c in d for c in "*?[]{}")
+            for d in parsed_directories(update)
+        ):
+            problems.append("docker and docker-compose entries must list literal directories")
+
     def covering(ecosystem, target):
         return [u for u in updates if u.get("package-ecosystem") == ecosystem and covers(u, target)]
 
@@ -108,17 +114,12 @@ def check_guarded(text, problems):
     mergemine = covering("docker", "/tests/integration/mergemine")
     if len(mergemine) != 1 or not all(
         not narrowed(u)
-        and (
-            "ignore" not in u
-            or (
-                [normalised(d) for d in parsed_directories(u)] == ["/tests/integration/mergemine"]
-                and u["ignore"] == [{"dependency-name": "rust"}]
-            )
-        )
+        and [normalised(d) for d in parsed_directories(u)] == ["/tests/integration/mergemine"]
+        and u.get("ignore", [{"dependency-name": "rust"}]) == [{"dependency-name": "rust"}]
         for u in mergemine
     ):
         problems.append(
-            "/tests/integration/mergemine must sit in one docker entry that ignores at most the rust builder"
+            "/tests/integration/mergemine must sit alone in one docker entry that ignores at most the rust builder"
         )
     mini = covering("docker-compose", "/tests/integration/mini-stack")
     if len(mini) != 1:

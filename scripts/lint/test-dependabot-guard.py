@@ -170,6 +170,43 @@ cases = [
         '    schedule:\n      interval: "weekly"\n    ignore:\n      - dependency-name: "*"\n',
         1,
     ),
+    (
+        "mergemine: moved into the shared entry without an ignore",
+        H
+        + '\n    schedule:\n      interval: "weekly"\n    groups:\n      test-harness:\n        patterns: ["*"]\n\n'
+        '  - package-ecosystem: "docker"\n    directory: "/tests/integration/mergemine"\n'
+        '    schedule:\n      interval: "weekly"\n    groups:\n      test-harness-mergemine:\n'
+        '        patterns: ["*"]\n    ignore:\n      - dependency-name: "rust"\n',
+        '      - "/tests/runner"\n      - "/tests/integration/mergemine"\n      - "/.config/hadolint"\n'
+        '    schedule:\n      interval: "weekly"\n    groups:\n      test-harness:\n        patterns: ["*"]\n',
+        1,
+    ),
+    ("runner: glob directory", '      - "/tests/runner"\n', "      - /tests*runner\n", 1),
+    (
+        "runner: extra globstar entry ignoring *",
+        T,
+        TT.format(
+            '\n  - package-ecosystem: "docker"\n    directories: [/tests/**/runner]\n'
+            '    schedule:\n      interval: "weekly"\n    ignore:\n      - dependency-name: "*"\n'
+        ),
+        1,
+    ),
+    (
+        "runner: quoted merge key entry ignoring *",
+        T,
+        TT.format(
+            '\n  - package-ecosystem: "docker"\n    "<<": {directory: "/tests/runner"}\n'
+            '    schedule:\n      interval: "weekly"\n    ignore:\n      - dependency-name: "*"\n'
+        ),
+        1,
+    ),
+    (
+        "mini-stack: glob directory",
+        '    directory: "/tests/integration/mini-stack"\n',
+        "    directory: /tests*mini-stack\n",
+        1,
+    ),
+    ("file: invalid date scalar", R, R[:-1] + "    x-note: 2020-02-30\n\n", 1),
     ("mini-stack: cooldown", M, M + "    cooldown:\n      default-days: 3650\n", 1),
 ]
 

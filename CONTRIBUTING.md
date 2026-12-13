@@ -255,14 +255,16 @@ merge-mining validator fixture inside Tari's workspace at the pinned tag, so it 
 toolchain Tari's own `tarilabs.Dockerfile` uses for that tag. The directory has its own Dependabot
 entry, which ignores `rust` and still takes the `debian` base updates.
 `scripts/lint/test-dependabot-coverage.py` parses `.github/dependabot.yml` and holds the entries for
-`tests/runner`, `tests/integration/mergemine` and `tests/integration/mini-stack` to that policy. It
-counts every entry that covers one of those directories, through a glob or another spelling of the
-path. Those entries use only the `package-ecosystem`, `directory`, `directories`, `schedule`, `groups`
-and `ignore` keys, and no runner entry has `ignore`. Mergemine sits in exactly one entry, which covers
-that directory alone; its ignore, if any, is exactly `rust`. Mini-stack sits in exactly one entry,
-which ignores only `pithead-dashboard`. The file may not repeat a key or use a YAML merge key.
-`scripts/lint/test-dependabot-guard.py` feeds the lint variants of each rule in quoted, unquoted,
-flow, tagged, escaped and explicit-key spellings. Move the builder when the Tari pin moves.
+`tests/runner`, `tests/integration/mergemine` and `tests/integration/mini-stack` to that policy.
+Docker and docker-compose entries list literal directories, no globs, so every entry covering one of
+those paths is counted under any spelling of it. Those entries use only the `package-ecosystem`,
+`directory`, `directories`, `schedule`, `groups` and `ignore` keys, and no runner entry has `ignore`.
+Mergemine sits alone in exactly one entry, whose ignore, if any, is exactly `rust`. Mini-stack sits in
+exactly one entry, which ignores only `pithead-dashboard`. The file may not repeat a key or use a
+`<<` merge key, and a file that does not parse is reported, not raised.
+`scripts/lint/test-dependabot-guard.py` feeds the lint variants of these rules, including unquoted,
+single-quoted, flow, tagged, escaped and explicit-key spellings. Move the builder when the Tari pin
+moves.
 
 ## Opening a pull request
 
