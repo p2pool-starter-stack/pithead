@@ -184,20 +184,20 @@ async def _tari_confirmed_payouts(transactions, min_height=0):
     server, bound = await start_wallet_server(0, state)
     client = TariWalletClient(grpc_address=f"127.0.0.1:{bound}")
     try:
-        return await client.get_confirmed_payouts(min_height=min_height)
+        return (await client.scan(min_height=min_height))[0]
     finally:
         await client.close()
         await server.stop(None)
 
 
-def test_tari_wallet_confirmed_payouts_parse_and_convert():
+def test_tari_wallet_confirmed_payouts_parse():
     txs = [
         {"tx_id": 11, "amount": 250_000, "mined_in_block_height": 100, "timestamp": 1000},
         {"tx_id": 22, "amount": 500_000, "mined_in_block_height": 200, "timestamp": 2000},
     ]
     out = asyncio.run(_tari_confirmed_payouts(txs))
     assert [p["txid"] for p in out] == ["11", "22"]
-    assert out[0]["amount_atomic"] == 250_000 and out[0]["amount_xtm"] == 0.25  # µT ÷ 1e6
+    assert out[0] == {"txid": "11", "height": 100, "ts": 1000.0, "amount_atomic": 250_000}
 
 
 def test_tari_wallet_min_height_filters_the_tip():
