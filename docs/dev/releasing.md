@@ -500,7 +500,7 @@ commit. Tiers 1 to 3 remain GitHub checks.
   ([#3260](https://github.com/p2pool-starter-stack/pithead/issues/3260),
   [#3267](https://github.com/p2pool-starter-stack/pithead/issues/3267)) need an old image with
   the same `VERSION` as the candidate: an earlier `develop` build of this release, never the
-  previous release. Use the first `develop` commit that carries the new `VERSION`, keep that
+  previous release. Use the first `develop` commit that carries the new `VERSION`, and keep that
   build protected from cache eviction on one validation host: the hold is refused while that
   host is short of disk headroom, which includes any running appliance job, so keep other
   appliance runs off it until the hold is confirmed, and confirm the build is still there right
@@ -510,8 +510,8 @@ commit. Tiers 1 to 3 remain GitHub checks.
 - [ ] **Appliance phases** pass on the exact commit to be tagged, each run within a 240-minute
   limit (one run of every phase exceeds it, and so does the boot group with provision):
   - boot, update, install;
-  - rig, rigmedia, media, run so that a phase that skipped a required input fails instead of
-    concluding success (the rig phase skips its card-render leg on a host without `node`;
+  - rig, rigmedia, media, each run with the harness's `--require-complete` flag so that a phase
+    that skipped a required input fails instead of concluding success (the rig phase skips its card-render leg on a host without `node`;
     read that row before blaming the tree, [#1867](https://github.com/p2pool-starter-stack/pithead/issues/1867),
     [#3996](https://github.com/p2pool-starter-stack/pithead/issues/3996));
   - fault and reset;
@@ -530,7 +530,8 @@ commit. Tiers 1 to 3 remain GitHub checks.
     (the negative control), and read both at the e2e step. It never boots the published image unmodified; the
     signed-release boot is proved by provision and crossupdate on signed artefacts.
 - [ ] **Read every phase result in full**: status, log, artifacts, zero failed rows, and a reason
-  for every skip. Each result is bound to the exact tag SHA: a result for any other commit is
+  for every skip. A failed or cancelled phase cannot count toward a passing gate, and the phases
+  run before e2e so that an e2e failure cannot cancel them. Each result is bound to the exact tag SHA: a result for any other commit is
   not evidence, however recently it passed.
 - [ ] **Rerun after any change.** A digest re-pin or version bump after the phases makes the whole
   set stale: rerun every phase on the new commit and read it again before the e2e step.

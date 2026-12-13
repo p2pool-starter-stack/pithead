@@ -1,6 +1,7 @@
 # Code owners — a PR into main requires review from the owner(s) below; that is
 # the "Main Branch" ruleset's code-owner rule. develop does not require an
-# approval: it requires the required status checks (see CONTRIBUTING.md).
+# approval: it requires green required checks and a non-author review of the
+# head SHA recorded on the PR (see CONTRIBUTING.md).
 # https://docs.github.com/articles/about-code-owners
 
 * @VijitSingh97
