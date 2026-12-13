@@ -109,7 +109,7 @@ the host control results) and then stops Tor itself; the recovery's stop is then
 poisoned file survives into the backup. The disabled leg still proves the product leaves a
 saturated state alone: no backup may ever appear in that window.
 
-Both heal phases reuse the initial-provision prelude but consume no reserved-node proof, so they
+The heal phases and the `power` phase reuse the initial-provision prelude but consume no reserved-node proof, so they
 declare themselves non-consumers and the prelude selects neither the reserved-node consumer legs
 nor the XvB routing leg (#4123); `selftest-provision-legs.sh` pins that selection. The full
 `provision` phase keeps running both legs and still fails them when the bench provides no

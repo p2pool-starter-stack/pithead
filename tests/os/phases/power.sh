@@ -3,7 +3,7 @@
 : "${OS_RUN_SUITE:?source via the suite runner}"
 phase_power() {
     # shellcheck disable=SC2034
-    local token="" jar="" scode="" marker="" tries=0 code="" pv_user="" pv_pass="" PROVISION_DASHBOARD_HOST=fixture-box
+    local token="" jar="" scode="" marker="" tries=0 code="" pv_user="" pv_pass="" PROVISION_DASHBOARD_HOST=fixture-box OS_RESERVED_NODE_CONSUMER=0
     _phase_provision_initial || {
         bad "power: guest provisioning failed before the power verbs"
         return 1
