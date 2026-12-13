@@ -73,8 +73,9 @@ grep -q recovery-leg-dummy-marker "$ex/bundle/journal/all.log" || {
 jq -e '.window.oldest_retained_entry and (.journald.disk_usage | length > 0) and (.files | length > 20)' "$ex/bundle/manifest.json" >/dev/null || { echo "recovery bundle leg: manifest lacks the journal facts"; exit 1; }
 for q in monerod p2pool tor dashboard caddy; do
     qstate=$(jq -r --arg p "logs/$q.service.log" '.files[] | select(.path == $p) | .state' "$ex/bundle/manifest.json")
-    echo "recovery bundle leg: $q.service load=$(systemctl show -p LoadState --value "$q.service") bundle state=$qstate" >/dev/ttyS0
-    if [ "$(systemctl show -p LoadState --value "$q.service")" = not-found ]; then
+    qload=$(systemctl show -p LoadState --value "$q.service")
+    echo "recovery bundle leg: $q.service load=$qload bundle state=$qstate" >/dev/ttyS0
+    if [ "$qload" = not-found ] || [ "$qload" = masked ]; then
         [ "$qstate" = missing ] || [ "$q.service" = "$unit" ] || { echo "recovery bundle leg: $q.service is not installed but the bundle reports '$qstate', want missing"; exit 1; }
     else
         [ -n "$qstate" ] && [ "$qstate" != missing ] || { echo "recovery bundle leg: $q.service is installed but the bundle reports '$qstate'"; exit 1; }
