@@ -160,8 +160,6 @@ class TestScan:
             assert self._client().scan() == ([], False)
 
 
-# `result` cases escaped as a returned VALUE; the top-level cases raised. Kept as one table so the
-# two claims below — the annotation's, and the docstring's — are graded over the same population.
 _NOT_AN_OBJECT = [
     ("result is an array", b'{"result": [1, 2, 3]}'),
     ("result is a string", b'{"result": "wat"}'),

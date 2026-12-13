@@ -140,7 +140,6 @@ class TestScan:
         assert [p["txid"] for p in out] == ["2"]
 
     async def test_outbound_non_coinbase_is_skipped(self):
-        # An OUTBOUND transfer that isn't a coinbase status is not an incoming payout.
         client, _ = _client_with_stub(
             _tx(tx_id=1, direction=2, status=0),
             _tx(tx_id=2, direction=1),
@@ -173,8 +172,6 @@ class TestScan:
         assert [p["txid"] for p in out] == ["2"]
 
     async def test_out_of_range_amount_is_skipped_not_aborting_scan(self):
-        # A poison amount (>= 2**63) must skip just that row, not abort the whole scan — otherwise
-        # min_height never advances and the bad row is re-fetched forever (#381 hardening).
         client, _ = _client_with_stub(
             _tx(tx_id=1, amount=2**63, height=10),
             _tx(tx_id=2, amount=42, height=11),
