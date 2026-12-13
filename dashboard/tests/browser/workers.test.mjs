@@ -150,3 +150,65 @@ test("the Workers table labels each mining verdict and lists an unnamed proxy cl
   await expect(unnamed).toContainText("10.0.0.9");
   await expect(unnamed.locator(".worker-name-link")).toHaveCount(0);
 });
+
+test("sorting the Workers table by Uptime descending lists every DOWN row after the live rows", async ({
+  page,
+  ui,
+}) => {
+  const base = ui.state.workers[0];
+  const row = (name, ip, uptime, extra) => ({
+    ...base,
+    name,
+    ip,
+    uptime,
+    uptime_str: `${uptime}s`,
+    ...extra,
+  });
+  ui.state.workers = [
+    row("rig-old-a", "10.0.0.1", 301, {
+      status: "offline",
+      mining: { state: "not_connected", pool: null },
+    }),
+    row("rig-a", "10.0.0.1", 300, {
+      status: "online",
+      mining: { state: "mining_here", pool: "h:3333" },
+    }),
+    row("rig-away", "10.0.0.2", 201, {
+      status: "online",
+      mining: { state: "on_backup", pool: "backup.example:3333" },
+    }),
+    row("rig-b", "10.0.0.2", 200, {
+      status: "online",
+      mining: { state: "mining_here", pool: "h:3333" },
+    }),
+    row("rig-old-c", "10.0.0.3", 101, {
+      status: "offline",
+      mining: { state: "mining_here", pool: null },
+    }),
+    row("rig-c", "10.0.0.3", 100, {
+      status: "online",
+      mining: { state: "mining_here", pool: "h:3333" },
+    }),
+  ];
+  await ui.open();
+  await page
+    .getByRole("group", { name: "Dashboard view" })
+    .getByRole("button", { name: "Advanced", exact: true })
+    .click();
+
+  const table = page.locator("#workers-table");
+  const header = table.getByRole("columnheader", { name: /Uptime/ });
+  const sortButton = header.getByRole("button");
+  await sortButton.click();
+  await expect(header).toHaveAttribute("aria-sort", "ascending");
+  await sortButton.click();
+  await expect(header).toHaveAttribute("aria-sort", "descending");
+  await expect(table.locator("tbody tr td:nth-child(3)")).toHaveText([
+    "300s",
+    "200s",
+    "100s",
+    "DOWN",
+    "DOWN",
+    "DOWN",
+  ]);
+});
