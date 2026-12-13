@@ -131,10 +131,14 @@ bundle_support_oldest_epoch() {
 }
 
 bundle_support_container_logs() {
-    local tmp="$1" cap="$2" since="$3" until="$4" engine name file
+    local tmp="$1" cap="$2" since="$3" until="$4" engine name file names
     engine=$(container_engine)
     command -v "$engine" >/dev/null 2>&1 || {
         bundle_support_step_fail "$tmp" containers failed "container engine not found: $engine"
+        return 0
+    }
+    names=$(bundle_support_t "$engine" ps -a --format '{{.Names}}' 2>"$tmp/err") || {
+        bundle_support_step_fail "$tmp" containers failed "$engine ps exit $?: $(head -n1 "$tmp/err" 2>/dev/null)"
         return 0
     }
     while read -r name; do
@@ -143,7 +147,7 @@ bundle_support_container_logs() {
         bundle_support_capture "$tmp" "containers/$file.log" "$cap" 1 0 "$since" "$until" \
             sh -c 'exec "$1" logs --timestamps --since "$2" --until "$3" "$4" 2>&1' sh "$engine" "$since" \
             "$(date -u -d "$until + 1 second" +%Y-%m-%dT%H:%M:%SZ)" "$name" || true
-    done < <(bundle_support_t "$engine" ps -a --format '{{.Names}}' 2>/dev/null || true)
+    done <<<"$names"
 }
 
 bundle_support_collect() {

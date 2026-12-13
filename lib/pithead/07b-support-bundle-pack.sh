@@ -7,12 +7,47 @@ MARKER_ROOM = 512
 STAMP = re.compile(rb"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)")
 NO_ENTRIES = b"-- No entries --"
 BOOT_STARTS = (b"-- Boot ", b"-- Reboot --")
-PODMAN = rb" podman\[\d+\]: "
+PODMAN = re.compile(rb" podman\[\d+\]: ")
+API_REQUEST = re.compile(rb'"(?:GET|HEAD) /[^"]*')
+API_CONTAINER = re.compile(rb'/containers/[^"/ ]+/json')
+EXEC_EVENT = re.compile(rb" container exec(?:_died)? ")
+FAILED_EXIT = re.compile(rb"exitCode=[1-9]")
+
+
+def is_health(line, at):
+    i = line.find(b" container health_status ", at)
+    return i >= 0 and line.find(b"health_status=healthy", i + 25) >= 0
+
+
+def is_api(line, at):
+    for m in API_REQUEST.finditer(line, at):
+        seg = m.group(0)
+        if b"/_ping" in seg or API_CONTAINER.search(seg):
+            return True
+    return False
+
+
+def is_exec(line, at):
+    m = EXEC_EVENT.search(line, at)
+    if not m:
+        return False
+    name = max(line.rfind(b"name=dashboard,"), line.rfind(b"name=dashboard)"))
+    return name >= m.end() and not FAILED_EXIT.search(line, name)
+
+
 ROUTINE = (
-    ("podman health checks", re.compile(PODMAN + rb".* container health_status .*health_status=healthy")),
-    ("podman API requests", re.compile(PODMAN + rb'.*"(?:GET|HEAD) /[^"]*(?:/_ping|/containers/[^"/ ]+/json)')),
-    ("podman exec events", re.compile(PODMAN + rb".* container exec(?:_died)? .*name=dashboard[,)](?!.*exitCode=[1-9])")),
+    ("podman health checks", is_health),
+    ("podman API requests", is_api),
+    ("podman exec events", is_exec),
 )
+
+
+def routine_kind(line):
+    m = PODMAN.search(line)
+    if not m:
+        return None
+    at = m.end()
+    return next((name for name, test in ROUTINE if test(line, at)), None)
 RECENT = datetime.timedelta(hours=1)
 
 
@@ -71,7 +106,7 @@ def spool_lines(lines, spool_dir):
         if stamp and stamp[:13] != hour:
             flush()
             hour = stamp[:13]
-        kind = next((name for name, rx in ROUTINE if rx.search(line)), None)
+        kind = routine_kind(line)
         if kind:
             pending[kind] += 1
             counts[kind] += 1
@@ -94,7 +129,10 @@ def cap_lines(lines, cap, spool_dir=None, keep_recent=True):
     out, dropped, dropped_lines, dropped_bytes = [], [], 0, 0
     cutoff = None
     if latest and keep_recent:
-        cutoff = (datetime.datetime.strptime(latest, "%Y-%m-%dT%H:%M:%S") - RECENT).strftime("%Y-%m-%dT%H:%M:%S")
+        try:
+            cutoff = (datetime.datetime.strptime(latest, "%Y-%m-%dT%H:%M:%S") - RECENT).strftime("%Y-%m-%dT%H:%M:%S")
+        except ValueError:
+            cutoff = None
     for n, ((nlines, size), budget) in enumerate(zip(segs, budgets)):
         if size <= budget:
             out.extend(read_segment(spool, nlines))

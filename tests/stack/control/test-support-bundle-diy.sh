@@ -188,6 +188,18 @@ assert_contains "the control zip carries a DIY unit journal" "$(cat "$DB/x3/bund
 SW="$SANDBOX/bundlewindow"
 mkdir -p "$SW/bin"
 
+echo "== support bundle: an engine that cannot list containers is a failure in the manifest (#4595) =="
+mkdir -p "$SW/eng/bin" "$SW/eng/tmp"
+printf '#!/bin/sh\necho "cannot connect to the podman socket" >&2\nexit 125\n' >"$SW/eng/bin/podman"
+chmod +x "$SW/eng/bin/podman"
+(
+    # shellcheck disable=SC1090
+    source "$ROOT/pithead" >/dev/null 2>&1
+    container_engine() { echo podman; }
+    PATH="$SW/eng/bin:$PATH" bundle_support_container_logs "$SW/eng/tmp" 1024 "2026-11-26T00:00:00Z" "2026-11-26T23:59:59Z"
+)
+assert_contains "the failed container listing is a containers step failure" "$(cat "$SW/eng/tmp/steps.tsv" 2>/dev/null)" "containers	failed	podman ps exit 125: cannot connect to the podman socket"
+
 echo "== support bundle: a journal over the cap keeps every boot and names what it dropped (#4595) =="
 (
     # shellcheck disable=SC1090
@@ -234,6 +246,39 @@ assert_eq "the meta lists a dropped range per boot with dropped lines" \
     "$(jq -r '[.dropped_ranges[] | select(.since != null and .until != null and .lines > 0)] | length >= 2' "$SW/meta.json")" "true"
 assert_eq "the meta lists the kept range" "$(jq -r '.kept_range.since < .kept_range.until' "$SW/meta.json")" "true"
 assert_eq "the meta counts the collapsed health checks" "$(jq -r '.collapsed["podman health checks"] > 0' "$SW/meta.json")" "true"
+
+printf '2026-11-26T10:00:00+0000 host a[1]: first\n2026-13-45T00:00:00+0000 host a[1]: badstamp\n' >"$SW/bad.log"
+python3 -I "$SW/cap.py" "$SW/bad-out.log" 16777216 "$SW/bad-meta.json" 1 0 "2026-11-26T00:00:00Z" "2026-11-26T23:59:59Z" <"$SW/bad.log"
+assert_contains "a last line with an impossible date does not lose the file" "$(cat "$SW/bad-out.log" 2>/dev/null)" "badstamp"
+assert_eq "…and the meta reads ok" "$(jq -r .state "$SW/bad-meta.json" 2>/dev/null)" "ok"
+
+python3 -I - "$SW/exec.log" <<'PYEXEC'
+import sys
+
+lines = [
+    "2026-11-26T10:00:00+0000 host podman[3]: 2026-11-26 container exec abc (image=x, name=dashboard, exitCode=0)\n",
+    "2026-11-26T10:00:01+0000 host podman[3]: 2026-11-26 container exec_died abc (image=x, name=dashboard)\n",
+    "2026-11-26T10:00:02+0000 host podman[3]: 2026-11-26 container exec_died abc (image=x, name=dashboard, exitCode=1) failedexec\n",
+    "2026-11-26T10:00:03+0000 host podman[3]: 2026-11-26 container exec abc (image=x, name=tor, exitCode=0) torexec\n",
+] + [
+    "2026-11-26T10:00:04+0000 host podman[3]: " + " container exec " * 1550 + "name=dashboard," * 1550 + "exitCode=1 craftedexec\n"
+] * 3 + [
+    "2026-11-26T10:00:05+0000 host podman[3]: " + '"GET /' * 8000 + "/containers/" + "a" * 8000 + " craftedapi\n",
+    "2026-11-26T10:00:06+0000 host podman[3]: " + " container health_status " * 1900 + "craftedhealth\n",
+]
+with open(sys.argv[1], "w") as fh:
+    fh.writelines(lines)
+PYEXEC
+sw_rc=0
+timeout 5 python3 -I "$SW/cap.py" "$SW/exec-out.log" 16777216 "$SW/exec-meta.json" 1 0 "2026-11-26T00:00:00Z" "2026-11-26T23:59:59Z" <"$SW/exec.log" || sw_rc=$?
+assert_eq "three 48 KB crafted podman lines are capped within 5 seconds" "$sw_rc" "0"
+sw_out=$(cat "$SW/exec-out.log")
+assert_eq "the meta counts two collapsed dashboard exec events" "$(jq -r '.collapsed["podman exec events"]' "$SW/exec-meta.json")" "2"
+assert_contains "a failed dashboard exec is kept" "$sw_out" "failedexec"
+assert_contains "an exec in another container is kept" "$sw_out" "torexec"
+assert_contains "a crafted exec line with a failed exit is kept" "$sw_out" "craftedexec"
+assert_contains "a crafted request line is kept" "$sw_out" "craftedapi"
+assert_contains "a crafted health line is kept" "$sw_out" "craftedhealth"
 
 python3 -I - "$SW/recent.log" <<'PYRECENT'
 import sys
