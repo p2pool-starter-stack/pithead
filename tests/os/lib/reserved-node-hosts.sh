@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+: "${OS_RUN_SUITE:?source via the suite runner}"
 resolve_reserved_node_hosts() {
     local v addr ip4='^[0-9]{1,3}(\.[0-9]{1,3}){3}$'
     for v in PITHEAD_OS_MONERO_NODE_HOST PITHEAD_OS_TARI_NODE_HOST; do
