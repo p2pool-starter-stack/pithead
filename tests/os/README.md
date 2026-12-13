@@ -559,7 +559,7 @@ gives the guest only the first IPv4 address; a host with no IPv4 address fails a
 script prints `stage=<name> passed` or `stage=<name> failed` (with `primitive=tcp zmq` or
 `primitive=rpc http` for the remote-node probe) to its serial console and the harness log. These
 lines never include a host or port. During the gate the script runs the shipped
-`pithead-miner-recovery` agent every 30 seconds against the baseline directory, because the guest has
+`pithead-miner-recovery` agent every 30 seconds against the install directory (`current`), because the guest has
 no `/data/pithead` for the appliance timer, and prints `miner recovery agent restarts during the gate: N`
 (#4783). Local-chain directory
 continuity runs as the phase's last leg (#2225) when `PITHEAD_OS_LOCAL_CHAIN_ROOT` names a bench
@@ -568,7 +568,7 @@ directory. The leg clones `chain.img` into `copies/` with `cp --reflink=always`,
 to a fresh guest, runs the gate in local-Monero mode and removes the clone when the run ends. An
 aborted run removes it in the EXIT cleanup after the guest is destroyed, and a `--keep` run leaves it
 for the kept guest. Each run first deletes `gate-*.img` clones older than 12 hours from `copies/`,
-which bounds what a killed run or a host reboot leaves behind. The source image is never written;
+which bounds what a killed run or a host reboot leaves behind, and a `--keep` clone goes the same way once it is that old. The source image is never written;
 the leg fails if its size, mtime or inode changes. The root path may use only letters, digits and `/ . _ -`. With the variable unset the leg
 records one counted `by-design` skip.
 

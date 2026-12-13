@@ -24,8 +24,8 @@ upgrade_miner_stall_diagnostic() {
     local pid sockets journal
     pid="$(rx 'systemctl show xmrig.service -p MainPID --value' 2>/dev/null)" || pid=unavailable
     sockets="$(rx "ss -Hnt state established | awk '\$3 ~ /:3333\$/ || \$4 ~ /:3333\$/ {n++; if (\$1 + 0 > m) m = \$1 + 0} END {print n + 0, m + 0}'" 2>/dev/null)" || sockets=unavailable
-    journal="$(rx 'journalctl -u xmrig.service -n 4 --no-pager -o cat' 2>/dev/null | cut -c1-120 | tr '\n' '|')" || journal=unavailable
-    it_log "miner stall diagnostic: xmrig MainPID=${pid:-unavailable}; stratum connections and largest Recv-Q=${sockets:-unavailable}; xmrig journal tail=${journal:-unavailable}"
+    journal="$(rx 'journalctl -u xmrig.service -n 4 --no-pager -o cat' 2>/dev/null | cut -c1-120 | redact | tr '\n' '|')" || journal=unavailable
+    it_log "miner stall diagnostic: xmrig MainPID=${pid:-unavailable}; connections on :3333 and largest Recv-Q=${sockets:-unavailable}; xmrig journal tail=${journal:-unavailable}"
 }
 
 upgrade_workers_not_returned() {

@@ -55,7 +55,7 @@ start_miner_recovery() {
     (
         while :; do
             sleep "$MINER_RECOVERY_INTERVAL"
-            HOME=/root USER=root PITHEAD_DIR="$MOUNT/current" timeout 25 "$MINER_RECOVERY_BIN" || true
+            HOME=/root USER=root PITHEAD_DIR="$MOUNT/current" PITHEAD_LOCK_FILE="$MOUNT/.pithead.lock" timeout 25 "$MINER_RECOVERY_BIN" || true
         done
     ) >>"$MINER_RECOVERY_LOG" 2>&1 &
     MINER_RECOVERY_PID=$!
@@ -107,7 +107,7 @@ if [ "$NEW_SHA" = --self-test ]; then
     export RECOVERY_SEEN="$INPUT/recovery-seen"
     cat >"$MINER_RECOVERY_BIN" <<'STUB'
 #!/bin/sh
-printf '%s %s %s\n' "$PITHEAD_DIR" "$HOME" "$USER" >>"$RECOVERY_SEEN"
+printf '%s %s %s %s\n' "$PITHEAD_DIR" "$PITHEAD_LOCK_FILE" "$HOME" "$USER" >>"$RECOVERY_SEEN"
 echo "pithead-miner-recovery: local miner proxy was recreated while the miner was disconnected; restarting xmrig"
 STUB
     chmod +x "$MINER_RECOVERY_BIN"
@@ -117,12 +117,14 @@ STUB
     [ -z "$MINER_RECOVERY_PID" ] || exit 1
     seen="$(wc -l <"$INPUT/recovery-seen")"
     [ "$seen" -ge 2 ] || exit 1
-    [ "$(sort -u "$INPUT/recovery-seen")" = "$INPUT/mount/current /root root" ] || exit 1
+    [ "$(sort -u "$INPUT/recovery-seen")" = "$INPUT/mount/current $INPUT/mount/.pithead.lock /root root" ] || exit 1
     [ "$(cat "$INPUT/recovery-console")" = "image-upgrade guest: miner recovery agent restarts during the gate: $(grep -c 'restarting xmrig' "$MINER_RECOVERY_LOG")" ] || exit 1
     grep -Fq 'restarting xmrig' "$MINER_RECOVERY_LOG" || exit 1
     sleep 0.5
     [ "$(wc -l <"$INPUT/recovery-seen")" -le "$((seen + 1))" ] || exit 1
     [ -z "$(stop_miner_recovery)" ] || exit 1
+    guard="$(awk '/^start_miner_recovery$/ {a = NR} /--image-upgrade "\$OLD_SHA"/ {r = NR} /^stop_miner_recovery$/ {z = NR} END {print (a && r && z && a < r && r < z) ? "ordered" : "unordered"}' "${BASH_SOURCE[0]}")"
+    [ "$guard" = ordered ] || exit 1
     echo "image-upgrade-guest self-test: PASS"
     exit
 fi
