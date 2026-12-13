@@ -88,6 +88,7 @@ control_process_request() { # <claimed-file> <control-dir>
     # writes the file, so re-validate it against the basic_auth username charset.
     [[ -n "$actor" && "$actor" =~ ^[A-Za-z0-9._@-]{0,64}$ ]] || actor="untrusted"
     action=$(jq -r '.action // ""' "$file")
+    ! control_power_after_order "$cdir" "$id" "$actor" "${action:-none}" || return 0
     if [ "${CONTROL_EXPORT_ONLY:-0}" = 1 ] && [ "$action" != support-bundle ] && [ "$action" != support-bundle-range ]; then
         control_write_result "$cdir/results" "$id" "$(jq -n '{status:"rejected",error:"the dashboard control channel is off (dashboard.control.enabled); only the support bundle export is available",ts:(now|floor)}')"
         control_audit "$cdir/audit/control.log" "$id" "$actor" "${action:-none}" "rejected"
@@ -394,7 +395,6 @@ control_run_pending() {
         rm -f "$claim"
         control_prune_results "$cdir"
         n=$((n + 1))
-        [ "$CONTROL_POWER_ORDERED" -eq 0 ] || break
     done <<<"$names"
     log "Processed $n control request(s)."
 }

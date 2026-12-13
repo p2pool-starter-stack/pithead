@@ -30,6 +30,7 @@ cat >"$PWC/bin/docker" <<'EOT'
 echo "[docker] $*" >>"${PW_ORDER_LOG:?}"
 case "$*" in
 "compose stop") [ "${PW_STOP_FAIL:-}" != 1 ] ;;
+"compose start") [ "${PW_START_FAIL:-}" != 1 ] ;;
 esac
 EOT
 chmod +x "$PWC/bin/systemctl" "$PWC/bin/docker"
@@ -54,6 +55,7 @@ pwreset() {
 }
 UP1="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 UP2="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+UP3="dddddddd-dddd-4ddd-8ddd-dddddddddddd"
 pwreset
 
 pwintent "$UP1" power-reboot REBOOT
@@ -99,9 +101,9 @@ assert_eq "the stack is stopped first, then systemctl poweroff" "$(tr '\n' '|' <
 assert_contains "the shutdown audit line is lowercase-dashed" "$(cat "$PWAUDIT")" '"action":"power-shutdown","status":"shutting-down"'
 printf '{"id":"%s","action":"power-reboot","actor":"admin","confirm":"REBOOT"}\n' "$UP2" >"$PWREQS/$UP2.json"
 pwrun >/dev/null
-assert_eq "a second power verb inside the cooldown is rejected" "$(pwstatus "$UP2")" "rejected"
-assert_contains "the cooldown refusal carries a retry hint" "$(pwerror "$UP2")" "retry"
-assert_eq "the cooldown ordered no second power command" "$(pwpower)" "1"
+assert_eq "a second power verb while the first is in flight is rejected" "$(pwstatus "$UP2")" "rejected"
+assert_contains "the in-flight refusal carries a retry hint" "$(pwerror "$UP2")" "retry"
+assert_eq "the in-flight refusal ordered no second power command" "$(pwpower)" "1"
 printf '%s\n' "$(($(date +%s) - 400))" >"$PWC/data/control/power-cooldown"
 rm -f "$PWRES/$UP1.json" "$PWRES/$UP2.json"
 pwintent "$UP2" power-reboot REBOOT
@@ -144,10 +146,19 @@ assert_contains "the in-flight refusal says so" "$(pwerror "$UP1")" "in flight"
 assert_eq "no power command with a result in flight" "$(pwpower)" "0"
 pwreset
 
-printf '{"checking":true,"id":"x","status":"checking","ts":1}\n' >"$PWRES/cccccccc-cccc-4ccc-8ccc-cccccccccccc.json"
+printf '{"id":"%s","status":"rebooting","ts":1}\n' "cccccccc-cccc-4ccc-8ccc-cccccccccccc" >"$PWRES/cccccccc-cccc-4ccc-8ccc-cccccccccccc.json"
+touch -d '+1 day' "$PWRES/cccccccc-cccc-4ccc-8ccc-cccccccccccc.json"
 pwintent "$UP1" power-shutdown SHUTDOWN
 pwrun >/dev/null
-assert_eq "an OS check in flight rejects the verb" "$(pwstatus "$UP1")" "rejected"
+assert_eq "a power result dated in the future is not read as in flight" "$(pwstatus "$UP1")" "shutting-down"
+pwreset
+
+printf '%s\n' "$(date +%s)" >"$PWC/data/control/power-cooldown"
+pwintent "$UP1" power-reboot REBOOT
+pwrun >/dev/null
+assert_eq "a power verb inside the cooldown with no result in flight is rejected" "$(pwstatus "$UP1")" "rejected"
+assert_contains "the cooldown refusal names the cooldown" "$(pwerror "$UP1")" "ran less than 5 minutes ago"
+assert_eq "the cooldown ordered no power command" "$(pwpower)" "0"
 pwreset
 
 printf '{"to":"1.3.1","ts":%s}\n' "$(date +%s)" >"$PWOS/in-flight.json"
@@ -184,9 +195,15 @@ pwreset
 pwintent "$UP1" power-reboot REBOOT
 sleep 1
 pwintent "$UP2" restart
+sleep 1
+pwintent "$UP3" power-shutdown SHUTDOWN
 pwrun >/dev/null
-assert_eq "an ordered power command ends the drain" "$([ -f "$PWREQS/$UP2.json" ] && echo waiting || echo processed)" "waiting"
-rm -f "$PWREQS/$UP2.json"
+assert_eq "no request is left queued after an ordered power command" "$(find "$PWREQS" -name '*.json' | wc -l)" "0"
+assert_eq "a queued verb after an ordered power command is rejected" "$(pwstatus "$UP2")" "rejected"
+assert_contains "the queued verb refusal says the machine is going down" "$(pwerror "$UP2")" "already ordered"
+assert_eq "a queued power verb after an ordered one is rejected" "$(pwstatus "$UP3")" "rejected"
+assert_contains "the queued power refusal says the machine is going down" "$(pwerror "$UP3")" "already ordered"
+assert_eq "no other verb ran after the ordered power command" "$(tr '\n' '|' <"$PWC/order.log")" "[docker] compose stop|[systemctl] reboot|"
 pwreset
 
 printf '%s\n' "$(($(date +%s) + 86400))" >"$PWC/data/control/power-cooldown"
@@ -208,6 +225,14 @@ pwintent "$UP1" power-reboot REBOOT
 pwrun PW_SYSTEMCTL_FAIL=1 >/dev/null
 assert_eq "a failed systemctl writes a failed result" "$(pwstatus "$UP1")" "failed"
 assert_contains "the failed audit line is written" "$(cat "$PWAUDIT")" '"action":"power-reboot","status":"failed"'
+assert_eq "the stack is started again after a failed systemctl" "$(tr '\n' '|' <"$PWC/order.log")" "[docker] compose stop|[systemctl] reboot|[docker] compose start|"
+assert_contains "the failed result says the stack was not left stopped" "$(pwerror "$UP1")" "not left stopped"
+pwreset
+
+pwintent "$UP1" power-shutdown SHUTDOWN
+pwrun PW_SYSTEMCTL_FAIL=1 PW_START_FAIL=1 >/dev/null
+assert_eq "a failed systemctl and a failed restart write a failed result" "$(pwstatus "$UP1")" "failed"
+assert_contains "the failed result says the stack did not start again" "$(pwerror "$UP1")" "did not start again"
 pwreset
 
 pwintent "$UP1" power-shutdown SHUTDOWN
@@ -218,4 +243,4 @@ assert_eq "the power command was ordered after the stop error" "$(pwpower)" "1"
 
 unset -f pwrun pwintent pwstatus pwerror pwpower pwreset
 rm -rf "$PWC"
-unset PWC PWREQS PWRES PWAUDIT PWOS UP1 UP2 PWHOLDER bad_confirm step
+unset PWC PWREQS PWRES PWAUDIT PWOS UP1 UP2 UP3 PWHOLDER bad_confirm step

@@ -5,13 +5,15 @@ control_power_reset() {
 }
 
 control_power_inflight_result() {
-    local f window up
+    local f window up now
     window=5
+    now=$(date +%s)
     up=$(awk '{print int($1 / 60)}' /proc/uptime 2>/dev/null) || up=""
     [[ "$up" =~ ^[0-9]+$ ]] && [ "$up" -lt "$window" ] && window=$((up > 0 ? up : 1))
     while IFS= read -r f; do
+        [ "$(stat -c %Y -- "$f" 2>/dev/null || echo "$now")" -le "$now" ] || continue
         case "$(jq -r '.status // ""' "$f" 2>/dev/null || true)" in
-        checking | rebooting | shutting-down) return 0 ;;
+        rebooting | shutting-down) return 0 ;;
         esac
     done < <(find "$1/results" -maxdepth 1 -type f -name '*.json' -mmin -"$window" 2>/dev/null)
     return 1
@@ -31,7 +33,7 @@ control_power_refusal() {
         ;;
     esac
     if control_power_inflight_result "$cdir"; then
-        printf '%s' "an OS check or a power action is already in flight — retry in a few minutes."
+        printf '%s' "a power action is already in flight — retry in a few minutes."
         return 0
     fi
     if [ -f "$(os_update_inflight_file)" ]; then
@@ -57,6 +59,17 @@ control_power_stop_stack() {
         warn "Stack stop before $1 reported an error (attempt $try): $(printf '%s' "$out" | tail -n 5 | tr '\n' ' ' | cut -c1-400)"
     done
     warn "Stack stop before $1 did not complete; systemd stops the remaining services during the power-off."
+}
+
+control_power_after_order() {
+    [ "${CONTROL_POWER_ORDERED:-0}" = 1 ] || return 1
+    control_os_refuse "$1" "$2" "$3" "$4" rejected "a power action was already ordered — the machine is going down; nothing was changed. Submit it again once the machine is back."
+}
+
+control_power_start_stack() {
+    [ -f "$ENV_FILE" ] || return 0
+    log "Starting the stack again after a failed $1..."
+    timeout "${CONTROL_POWER_STOP_TIMEOUT_S:-300}" docker compose start >/dev/null 2>&1
 }
 
 control_power() {
@@ -104,7 +117,11 @@ control_power_run() (
     control_audit "$cdir/audit/control.log" "$id" "$actor" "$action" "$result"
     control_power_stop_stack "$action"
     if ! systemctl "$target" >/dev/null 2>&1; then
-        control_os_refuse "$cdir" "$id" "$actor" "$action" failed "systemctl $target failed — the machine is still running with its stack stopped; restart the stack from the dashboard."
+        if control_power_start_stack "$action"; then
+            control_os_refuse "$cdir" "$id" "$actor" "$action" failed "systemctl $target failed — the machine is still running and its stack was not left stopped."
+        else
+            control_os_refuse "$cdir" "$id" "$actor" "$action" failed "systemctl $target failed and the stack did not start again — power-cycle the machine to bring it back."
+        fi
         return 0
     fi
     return 3
