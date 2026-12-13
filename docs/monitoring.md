@@ -259,10 +259,14 @@ container healthcheck (`HEAD /api/state`), `./pithead status`, `doctor`, and a p
 saved state; the page shows itself as disconnected in that last case. So a database write that
 never finishes still marks the container unhealthy.
 
-The lock can still be taken between that check and the build, and other parts of the dashboard, the
-data loop among them, read the database without such a limit. A write that never finishes can
-therefore still hold up the whole dashboard; the container healthcheck and the Healthchecks.io ping
-then report it down.
+On a dashboard behind its login, every page request first passes the login check, which waits for
+the same lock without a limit. While the lock is held, the page therefore shows itself as
+disconnected instead of the cached state.
+
+The build reads the database several times, and a write can take the lock after the check and before
+any of those reads. Other parts of the dashboard, the data loop among them, also read the database
+without a limit. A write that never finishes can therefore still hold up the whole dashboard; the
+container healthcheck and the Healthchecks.io ping then report it down.
 
 The badge is not sent to Telegram, webhook or ntfy, and it does not change the Healthchecks.io ping.
 If the badge stays, check `./pithead logs dashboard` for `Data Collection Error` lines and restart

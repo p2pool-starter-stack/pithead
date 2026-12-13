@@ -11,6 +11,7 @@ from mining_dashboard.web import state_cache
 from mining_dashboard.web.server import create_app
 
 PAGE = {"X-Requested-With": "fetch"}
+DEFAULT_WAIT = state_cache.STORAGE_WAIT_SEC
 BUSY = "⚠ Dashboard storage busy"
 STALLED = "⚠ Data loop stalled"
 
@@ -60,6 +61,9 @@ def test_the_cache_keeps_the_most_recent_requests_with_their_age():
     assert cache.get(3) == (30, {"k": 3})
     assert cache.get(10) == (120, {"k": 10})
     assert len(cache._states) == state_cache.CACHED_STATES
+    cache.put(11, {"k": 11})
+    assert cache.get(4) == (None, None)
+    assert cache.get(3) == (30, {"k": 3})
 
 
 async def test_storage_free_waits_out_a_short_write_without_blocking_the_loop():
@@ -127,6 +131,25 @@ async def test_a_healthy_request_builds_and_adds_no_badge(locked_app):
     body = await resp.json()
     assert resp.status == 200
     assert STALLED not in _texts(body) and BUSY not in _texts(body)
+
+
+async def test_a_short_write_is_waited_out_and_builds_a_fresh_state(locked_app, monkeypatch):
+    assert DEFAULT_WAIT == 2.0
+    monkeypatch.setattr(state_cache, "STORAGE_WAIT_SEC", DEFAULT_WAIT)
+    cli, sm, clock = locked_app
+    assert (await cli.get("/api/state", headers=PAGE)).status == 200
+    clock.now += 60
+    for method, headers in (("GET", PAGE), ("HEAD", {})):
+        with _Holder(sm._db_lock, 0.5):
+            started = time.monotonic()
+            resp = await cli.request(method, "/api/state", headers=headers)
+            elapsed = time.monotonic() - started
+            body = await resp.json() if method == "GET" else None
+        assert resp.status == 200
+        assert 0.3 < elapsed < DEFAULT_WAIT
+        if body is not None:
+            assert BUSY not in _texts(body)
+    assert cli.app["state_cache"].get("")[0] == 0
 
 
 async def test_the_page_poll_gets_its_cached_state_marked_while_storage_is_locked(locked_app):
