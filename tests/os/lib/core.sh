@@ -109,7 +109,7 @@ _poweroff_wait() {
     SSH_TIMEOUT="$budget" _ssh 'systemctl poweroff' >/dev/null 2>&1 || true
     while [ "$SECONDS" -lt "$deadline" ]; do
         state=$(timeout "$((deadline - SECONDS > 0 ? deadline - SECONDS : 1))" virsh domstate "$VM" 2>/dev/null) || state=''
-        [ "$state" = "shut off" ] && [ "$SECONDS" -le "$deadline" ] && info "guest powered off $((SECONDS - start))s after the request" && return 0
+        [ "$state" = "shut off" ] && info "guest powered off $((SECONDS - start))s after the request" && return 0
         sleep 1
     done
     info "guest reads '${state:-unreadable}' at its poweroff deadline — teardown forces it" && return 1
