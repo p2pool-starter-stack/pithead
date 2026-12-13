@@ -1,7 +1,7 @@
 import { Component, html } from "../app/preact.mjs";
 import { CONTROL_HEADERS, pollWorkerResult, StatusLine } from "../workers/workerupgrade.mjs";
 
-const RESTART_POLL_MAX = 60;
+const RESTART_POLL_MAX = 150;
 
 export class RigRestart extends Component {
   constructor(props) {
