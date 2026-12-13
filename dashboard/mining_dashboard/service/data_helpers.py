@@ -192,6 +192,10 @@ def _merge_proxy_summary(last_good, summary_data):
     return parsed if parsed else last_good
 
 
+def _scaled(value, scale):
+    return None if value is None else value * scale
+
+
 def _merge_direct_stats(workers, results, active_pool_port):
     local_hosts = mv.local_stratum_hosts()
     final_workers = []
@@ -199,6 +203,7 @@ def _merge_direct_stats(workers, results, active_pool_port):
         api_ok = extra_stats.get("api_ok") if extra_stats else None
         if api_ok is not None:
             w["api_ok"], w["adopted"] = api_ok, bool(extra_stats.get("adopted"))
+            w["identity_change"] = bool(extra_stats.get("identity_change"))
 
         rf = parse_rigforge(extra_stats) if extra_stats else None
         if rf is not None:
@@ -214,9 +219,9 @@ def _merge_direct_stats(workers, results, active_pool_port):
 
             hr_total = extra_stats.get("hashrate", {}).get("total", [])
             if isinstance(hr_total, list) and len(hr_total) >= 3:
-                w["telemetry_h10"] = (hr_total[0] or 0) * hr_scale
-                w["telemetry_h60"] = (hr_total[1] or 0) * hr_scale
-                w["telemetry_h15"] = (hr_total[2] or 0) * hr_scale
+                w["telemetry_h10"] = _scaled(hr_total[0], hr_scale)
+                w["telemetry_h60"] = _scaled(hr_total[1], hr_scale)
+                w["telemetry_h15"] = _scaled(hr_total[2], hr_scale)
 
         w["active_pool"] = active_pool_port
         final_workers.append(w)
