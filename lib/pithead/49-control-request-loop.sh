@@ -343,6 +343,7 @@ control_run_pending() {
     # hint). control_worker_apply reads + decrements this in the same shell.
     CONTROL_WA_BUDGET=5
     CONTROL_WU_BUDGET=1
+    # shellcheck disable=SC2034
     CONTROL_OS_BUDGET=1
     control_power_reset
     for req in "$cdir/requests/"*$'\n'*.json; do [ $((SECONDS - start)) -lt "$max_s" ] && mv -T -- "$req" "$cdir/.claim.$$" 2>/dev/null && rm -rf -- "$cdir/.claim.$$" && control_audit "$cdir/audit/control.log" "" "" "invalid" "refused-nonregular" || continue; done

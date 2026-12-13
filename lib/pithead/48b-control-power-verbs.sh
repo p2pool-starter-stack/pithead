@@ -1,4 +1,5 @@
 control_power_reset() {
+    # shellcheck disable=SC2034
     CONTROL_POWER_BUDGET=1
     CONTROL_POWER_ORDERED=0
 }
