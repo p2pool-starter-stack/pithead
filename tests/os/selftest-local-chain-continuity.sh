@@ -163,6 +163,12 @@ run_leg() {
     rm -rf "$td/legroot" && mkdir -p "$td/legroot/copies"
     head -c 4096 /dev/urandom >"$td/legroot/chain.img"
     : >"$td/rows"
+    if [ -n "${PRESEED:-}" ]; then
+        : >"$td/legroot/copies/gate-stale.img" && touch -d '2 days ago' "$td/legroot/copies/gate-stale.img"
+        : >"$td/legroot/copies/gate-fresh.img"
+        : >"$td/legroot/copies/keep-old.img" && touch -d '2 days ago' "$td/legroot/copies/keep-old.img"
+        ln -s "$td/legroot/chain.img" "$td/legroot/copies/gate-link.img"
+    fi
     (
         export PITHEAD_OS_LOCAL_CHAIN_ROOT="$td/legroot"
         HOST_SCRATCH="$td/scratch" VM=vm IMAGE=img KEY=k
@@ -190,6 +196,9 @@ GUEST_PAYLOAD=$'sentinel=pass\nlmdb=pass\nresync=pass\nrollback=pass'
 MUTATE_SOURCE=0 DETACH_RC=0 run_leg
 expect "a clean run leaves one clone row, the source row and four verdict rows, all ok" "OK:OK:OK:OK:OK:OK" "$(rows_summary)"
 expect "the clone is removed from the root's copies directory" "0" "$(find "$td/legroot/copies" -type f | wc -l | tr -d ' ')"
+PRESEED=1 MUTATE_SOURCE=0 DETACH_RC=0 run_leg
+expect "a start-of-leg sweep removes only stale gate clones" "gate-fresh.img gate-link.img keep-old.img" \
+    "$(ls "$td/legroot/copies" | tr '\n' ' ' | sed 's/ $//')"
 MUTATE_SOURCE=1 DETACH_RC=0 run_leg
 expect "a gate that writes the source root fails its source row" "OK:BAD:OK:OK:OK:OK" "$(rows_summary)"
 MUTATE_SOURCE=0 DETACH_RC=1 run_leg
@@ -202,19 +211,31 @@ GUEST_RC=1 MUTATE_SOURCE=0 DETACH_RC=0 GUEST_PAYLOAD='' run_leg
 expect "a guest failure names its stage in the failed row" "1" "$(grep -c 'stage=local-chain-after exit=1' "$td/rows")"
 unset GUEST_RC
 
-rm -rf "$td/legroot" && mkdir -p "$td/legroot/copies"
-head -c 4096 /dev/urandom >"$td/legroot/chain.img"
-(
-    export PITHEAD_OS_LOCAL_CHAIN_ROOT="$td/legroot"
-    HOST_SCRATCH="$td/scratch" VM=vm IMAGE=img KEY=k
-    git() { printf '%s\n' 0123456789abcdef0123456789abcdef01234567; }
-    cp() { command cp "${@/--reflink=always/--reflink=auto}"; }
-    _vm_boot_disk() { exit 1; }
-    trap local_chain_copy_cleanup EXIT
-    image_upgrade_local_chain_leg
-) >/dev/null 2>&1 || true
+eval "$(sed -n '/^cleanup() {$/,/^}$/p' "$HERE/lib/core.sh")"
+abort_run() {
+    rm -rf "$td/legroot" && mkdir -p "$td/legroot/copies"
+    head -c 4096 /dev/urandom >"$td/legroot/chain.img"
+    : >"$td/order"
+    (
+        export PITHEAD_OS_LOCAL_CHAIN_ROOT="$td/legroot"
+        HOST_SCRATCH="$td/scratch" VM=vm IMAGE=img KEY=k
+        export KEEP="$1" FAIL=0 DISK="$td/disk" SERIAL="$td/serial" SSH_ERR="$td/sshe"
+        git() { printf '%s\n' 0123456789abcdef0123456789abcdef01234567; }
+        cp() { command cp "${@/--reflink=always/--reflink=auto}"; }
+        package_appliance_cleanup() { :; }
+        info() { printf 'info %s\n' "$1" >>"$td/order"; }
+        vm_destroy() { [ ! -f "$LOCAL_CHAIN_COPY" ] || echo clone-present-at-vm-destroy >>"$td/order"; }
+        _vm_boot_disk() { exit 1; }
+        trap cleanup EXIT
+        image_upgrade_local_chain_leg
+    ) >/dev/null 2>&1 || true
+}
+abort_run 0
 expect "a boot step that exits leaves no clone behind" "0" "$(find "$td/legroot/copies" -type f | wc -l | tr -d ' ')"
-expect "the EXIT cleanup calls the clone cleanup" "1" "$(grep -c 'local_chain_copy_cleanup' "$HERE/lib/core.sh")"
+expect "the EXIT cleanup removes the clone only after the VM is destroyed" "clone-present-at-vm-destroy" "$(grep -v '^info' "$td/order")"
+abort_run 1
+expect "a --keep run keeps the clone its VM still references" "1" "$(find "$td/legroot/copies" -type f | wc -l | tr -d ' ')"
+expect "a --keep run names the clone it left" "1" "$(grep -c "^info left VM 'vm', .* and $td/legroot/copies/gate-" "$td/order")"
 expect "a root path outside the safe character set is refused" "refused" \
     "$(mkdir -p "$td/ro ot/copies" && : >"$td/ro ot/chain.img" && PITHEAD_OS_LOCAL_CHAIN_ROOT="$td/ro ot" _local_chain_root_usable && echo usable || echo refused)"
 

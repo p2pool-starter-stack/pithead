@@ -45,6 +45,31 @@ record_failure() { # <exit-status>
     exit "$rc"
 }
 
+MINER_RECOVERY_BIN=/usr/local/sbin/pithead-miner-recovery
+MINER_RECOVERY_INTERVAL=30
+MINER_RECOVERY_PID=""
+
+start_miner_recovery() {
+    MINER_RECOVERY_LOG="$INPUT/miner-recovery.log"
+    : >"$MINER_RECOVERY_LOG"
+    (
+        while :; do
+            sleep "$MINER_RECOVERY_INTERVAL"
+            HOME=/root USER=root PITHEAD_DIR="$MOUNT/current" timeout 25 "$MINER_RECOVERY_BIN" || true
+        done
+    ) >>"$MINER_RECOVERY_LOG" 2>&1 &
+    MINER_RECOVERY_PID=$!
+}
+
+stop_miner_recovery() {
+    [ -n "$MINER_RECOVERY_PID" ] || return 0
+    pkill -P "$MINER_RECOVERY_PID" 2>/dev/null || true
+    kill "$MINER_RECOVERY_PID" 2>/dev/null || true
+    wait "$MINER_RECOVERY_PID" 2>/dev/null || true
+    MINER_RECOVERY_PID=""
+    console "miner recovery agent restarts during the gate: $(grep -c 'restarting xmrig' "$MINER_RECOVERY_LOG" 2>/dev/null || true)"
+}
+
 verify_bundle_trust() {
     cosign verify-blob --key "$INPUT/project.pub" --signature "$INPUT/v1.20.0.sig" \
         --insecure-ignore-tlog=true "$INPUT/v1.20.0.tar.gz" >/dev/null
@@ -78,11 +103,32 @@ if [ "$NEW_SHA" = --self-test ]; then
         rc=$?
     fi
     [ "$rc" -eq 1 ] && [ "$(cat "$INPUT/guest-stage")" = 'stage=bundle-trust exit=1' ]
+    MOUNT="$INPUT/mount" MINER_RECOVERY_INTERVAL=0.1 MINER_RECOVERY_BIN="$INPUT/recovery-stub"
+    export RECOVERY_SEEN="$INPUT/recovery-seen"
+    cat >"$MINER_RECOVERY_BIN" <<'STUB'
+#!/bin/sh
+printf '%s %s %s\n' "$PITHEAD_DIR" "$HOME" "$USER" >>"$RECOVERY_SEEN"
+echo "pithead-miner-recovery: local miner proxy was recreated while the miner was disconnected; restarting xmrig"
+STUB
+    chmod +x "$MINER_RECOVERY_BIN"
+    start_miner_recovery
+    sleep 1
+    stop_miner_recovery >"$INPUT/recovery-console"
+    [ -z "$MINER_RECOVERY_PID" ] || exit 1
+    seen="$(wc -l <"$INPUT/recovery-seen")"
+    [ "$seen" -ge 2 ] || exit 1
+    [ "$(sort -u "$INPUT/recovery-seen")" = "$INPUT/mount/current /root root" ] || exit 1
+    [ "$(cat "$INPUT/recovery-console")" = "image-upgrade guest: miner recovery agent restarts during the gate: $(grep -c 'restarting xmrig' "$MINER_RECOVERY_LOG")" ] || exit 1
+    grep -Fq 'restarting xmrig' "$MINER_RECOVERY_LOG" || exit 1
+    sleep 0.5
+    [ "$(wc -l <"$INPUT/recovery-seen")" -le "$((seen + 1))" ] || exit 1
+    [ -z "$(stop_miner_recovery)" ] || exit 1
     echo "image-upgrade-guest self-test: PASS"
     exit
 fi
 
 cleanup() {
+    stop_miner_recovery
     if mountpoint -q "$MOUNT"; then
         [ ! -x "$MOUNT/current/pithead" ] || (cd "$MOUNT/current" && ./pithead down >/dev/null 2>&1) || true
         cd /
@@ -295,9 +341,6 @@ while :; do
 done
 
 stage upgrade-gate
-# The harness writes its warnings, its "did NOT run" list (#1365) and its failure names to
-# stderr, and the phase's _ssh sends a guest's stderr to its private SSH_ERR file: merge them, or
-# a passing gate's log cannot say which legs it skipped (job 1258 counted 3, named none).
 monero_host="$(jq -r '.monero.remote.host' "$INPUT/config.json")"
 monero_rpc="$(jq -r '.monero.remote.rpc_port' "$INPUT/config.json")"
 monero_zmq="$(jq -r '.monero.remote.zmq_port' "$INPUT/config.json")"
@@ -312,6 +355,7 @@ else
 fi
 GATE_PROBE=""
 [ "$LOCAL_CHAIN" = 0 ] || GATE_PROBE="source $INPUT/local-chain-continuity.sh; local_chain_fingerprint $MONERO_DATA_DIR >$INPUT/chain-after"
+start_miner_recovery
 PITHEAD_APPLIANCE=0 IMAGE_UPGRADE_CHAIN_PROBE="$GATE_PROBE" env -u PITHEAD_REGISTRY -u PITHEAD_REGISTRY_CA \
     "$MOUNT/harness/tests/integration/run.sh" --local --dir "$MOUNT/current" --workers 1 \
     "${GATE_NODE_ARGS[@]}" \
@@ -319,6 +363,7 @@ PITHEAD_APPLIANCE=0 IMAGE_UPGRADE_CHAIN_PROBE="$GATE_PROBE" env -u PITHEAD_REGIS
     --image-upgrade "$OLD_SHA" "$NEW_SHA" \
     --candidate-bundle "$INPUT/candidate.tar.gz" "$INPUT/candidate.tar.gz.sig" "$INPUT/bundle.pub" \
     --candidate-image-key "$INPUT/image.pub" --out "$MOUNT/results" 2>&1
+stop_miner_recovery
 console "stage=$GUEST_STAGE passed"
 
 if [ "$LOCAL_CHAIN" = 1 ]; then

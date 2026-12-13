@@ -373,17 +373,17 @@ cleanup() {
     if [ "$FAIL" -gt 0 ] && [ -s "$SERIAL" ] && [ ! -f "$SERIAL.failed" ]; then # Preserve the console on failure.
         cp "$SERIAL" "$SERIAL.failed" 2>/dev/null && info "console from the failed run kept at $SERIAL.failed"
     fi
-    declare -F local_chain_copy_cleanup >/dev/null && { local_chain_copy_cleanup || approval_cleanup_rc=1; }
     rm -rf -- "$HOST_SCRATCH" || approval_cleanup_rc=1
     case "${IMAGE_UPGRADE_HOST_STAGE:-}" in
     /tmp/pithead-os-image-upgrade.*) rm -rf -- "$IMAGE_UPGRADE_HOST_STAGE" || approval_cleanup_rc=1 ;;
     esac
     if [ "$KEEP" -eq 1 ]; then
-        info "left VM '$VM' and $DISK in place (--keep)"
+        info "left VM '$VM', $DISK${LOCAL_CHAIN_COPY:+ and $LOCAL_CHAIN_COPY} in place (--keep)"
         [ "$approval_cleanup_rc" -eq 0 ] || exit "$approval_cleanup_rc"
         return
     fi
     vm_destroy && rm -f "$DISK" "$SERIAL" "$SSH_ERR" || approval_cleanup_rc=1
+    declare -F local_chain_copy_cleanup >/dev/null && { local_chain_copy_cleanup || approval_cleanup_rc=1; }
     [ "$approval_cleanup_rc" -eq 0 ] || exit "$approval_cleanup_rc"
 }
 trap cleanup EXIT

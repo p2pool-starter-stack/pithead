@@ -20,6 +20,19 @@ run_image_upgrade_chain_probe() {
         it_fail "the local-chain probe read the chain directory while the candidate ran" "the probe command failed"
 }
 
+upgrade_miner_stall_diagnostic() {
+    local pid sockets journal
+    pid="$(rx 'systemctl show xmrig.service -p MainPID --value' 2>/dev/null)" || pid=unavailable
+    sockets="$(rx "ss -Hnt state established | awk '\$3 ~ /:3333\$/ || \$4 ~ /:3333\$/ {n++; if (\$1 + 0 > m) m = \$1 + 0} END {print n + 0, m + 0}'" 2>/dev/null)" || sockets=unavailable
+    journal="$(rx 'journalctl -u xmrig.service -n 4 --no-pager -o cat' 2>/dev/null | cut -c1-120 | tr '\n' '|')" || journal=unavailable
+    it_log "miner stall diagnostic: xmrig MainPID=${pid:-unavailable}; stratum connections and largest Recv-Q=${sockets:-unavailable}; xmrig journal tail=${journal:-unavailable}"
+}
+
+upgrade_workers_not_returned() {
+    it_fail "workers returned after image upgrade" "the exact pre-upgrade worker set did not return"
+    upgrade_miner_stall_diagnostic
+}
+
 run_image_upgrade() {
     # shellcheck disable=SC2034 # read by lib.sh's reporters to label assertions and artifacts
     IT_CURRENT_SCENARIO="image-upgrade"
@@ -206,7 +219,7 @@ run_image_upgrade() {
         after_workers="$(worker_names)"
     else
         wait_for "${BOUND_RECONNECT:-480}" 5 "the exact pre-upgrade worker set" _pred_worker_set_capture "$before_workers" after_workers ||
-            it_fail "workers returned after image upgrade" "the exact pre-upgrade worker set did not return"
+            upgrade_workers_not_returned
     fi
     [ "$SKIP_MINING_ASSERTS" = "1" ] || wait_hashes_flowing 360 || it_fail "hashes resumed after image upgrade" "stratum hashes stayed idle"
 

@@ -15,6 +15,10 @@ local_chain_copy_cleanup() {
     LOCAL_CHAIN_COPY=""
 }
 
+_local_chain_sweep_stale() {
+    find "$PITHEAD_OS_LOCAL_CHAIN_ROOT/copies" -maxdepth 1 -type f -name 'gate-*.img' -mmin +720 -delete
+}
+
 _local_chain_source_stat() {
     stat -c '%s %Y %i' -- "${PITHEAD_OS_LOCAL_CHAIN_ROOT}/chain.img"
 }
@@ -85,6 +89,7 @@ image_upgrade_local_chain_leg() {
         bad "PITHEAD_OS_LOCAL_CHAIN_ROOT is not a directory holding chain.img and a writable copies directory (#2225)"
         return
     }
+    _local_chain_sweep_stale || info "stale chain clones in the copies directory could not be swept (#2225)"
     head="$(git rev-parse HEAD)"
     source_before="$(_local_chain_source_stat)"
     copy="$PITHEAD_OS_LOCAL_CHAIN_ROOT/copies/gate-$$-$RANDOM.img"
