@@ -931,7 +931,9 @@ Everything above is a **model**. The earnings card also shows what actually land
 when you give the stack a way to check the chain. Set `monero.view_key` (the private **view** key
 for your payout address) and the stack runs a **view-only** `monero-wallet-rpc` against your local
 node, scanning for confirmed incoming payouts. P2Pool pays each miner's share directly in a Monero
-block's coinbase, so the wallet is the only ground truth that a payout arrived. The Monero tab of
+block's coinbase, so the wallet is the only ground truth that a payout arrived. A payout counts as
+confirmed once its block is mined, not when the coinbase output becomes spendable 60 blocks later,
+so a payout that cannot be spent yet is recorded and alerted once. The Monero tab of
 the earnings card then shows a **Confirmed on-chain** block under the estimate — and a
 `payout_confirmed` alert fires once per payout (Telegram and the other sinks). If every channel fails, the dashboard keeps the alert queued, retries it each five-minute payout scan, and stops after one channel accepts it or seven days. The Tari tab carries
 the same **Confirmed on-chain** block in XTM once Tari payout confirmation is on (see the Tari note
