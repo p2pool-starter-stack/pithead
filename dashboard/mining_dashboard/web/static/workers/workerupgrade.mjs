@@ -105,11 +105,11 @@ export class RigUpgrade extends Component {
                      >New RigForge release ${update.latest} available ↗</a>${
                        canEdit && !upgBusy
                          ? upgArmed
-                           ? html` <button class="btn-toggle" disabled=${busy}
+                           ? html` <button class="btn btn-primary" disabled=${busy}
                                  title=${"Ask the rig to upgrade itself to " + update.latest + " now"}
                                  onClick=${() => this.upgrade()}>Confirm upgrade</button>
-                               <button class="btn-toggle" onClick=${() => this.setState({ upgArmed: false })}>Cancel</button>`
-                           : html` <button class="btn-toggle" disabled=${busy}
+                               <button class="btn" onClick=${() => this.setState({ upgArmed: false })}>Cancel</button>`
+                           : html` <button class="btn" disabled=${busy}
                                  title="Upgrade this rig's RigForge to the latest release (its miner may rebuild, ~10 min)"
                                  onClick=${() => this.setState({ upgArmed: true, upgResult: null })}>Upgrade rig…</button>`
                          : null
