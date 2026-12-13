@@ -61,12 +61,13 @@ bumps on the component pins for the same reason.
 
 Four pins that no Dependabot ecosystem can read are bumped by `.github/workflows/pin-bump.yml`, which runs
 daily and on `workflow_dispatch` (a dispatch defaults to a dry run that only reports). For each of the
-`monero`, `p2pool` and `xmrig-proxy` ARG pairs and the appliance's `RIGFORGE_VERSION`/`RIGFORGE_REF`
-pair, `scripts/watch/pin-bump.sh` reads the latest stable upstream release, downloads the asset and
-refuses to go on unless its sha256 equals the digest GitHub publishes for it (Monero: the entry in
-`hashes.txt`, whose signature is not verified), then opens one `dependencies`-labelled PR per upstream
-version that moves the version and hash together, so a stale hash never lands. `RIGFORGE_REF` is
-resolved from the release tag to its commit. Monero only moves within its pinned minor: a release in
+`monero`, `p2pool` and `xmrig-proxy` ARG pairs, `scripts/watch/pin-bump.sh` reads the latest stable
+upstream release, downloads the asset and refuses to go on unless its sha256 equals the digest GitHub
+publishes for it (Monero: the entry in `hashes.txt`, whose signature is not verified), then opens one
+`dependencies`-labelled PR per upstream version that moves the version and hash together, so a stale
+hash never lands. The appliance's `RIGFORGE_VERSION`/`RIGFORGE_REF` pair has no asset to download: the
+script resolves the latest release tag to the commit it names, and the pin is that commit, which the
+rootfs build fetches as a commit-pinned archive. Monero only moves within its pinned minor: a release in
 a new minor is reported and never proposed, because that move stays a human decision (#1129). The Actions token
 opens these PRs, so they trigger no checks of their own: a maintainer pushes to the branch to start
 tiers 1 to 3, and the PR body names the live proof (a deployed stack, or an appliance boot) it needs before merge. A newer

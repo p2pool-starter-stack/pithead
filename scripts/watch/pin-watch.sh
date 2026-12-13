@@ -366,15 +366,7 @@ printf '%s\n' "Not watched here, because they publish no GitHub release feed: th
 # Both arms stay: the else-arm is what a checkout without `os/` reports (a branch cut before the
 # appliance tree existed), and it says so instead of printing a table that silently lacks two rows.
 if [ -f "$ROOT/os/rootfs/Dockerfile" ]; then
-    # The rootfs COMPILES these two from source on a pinned Go toolchain rather than downloading a
-    # release binary, so each carries a paired _COMMIT ARG and the VERSION alone decides nothing.
-    # Bumping the version and leaving the commit still builds the old code — the same half-done bump
-    # #1137 describes for image digests. (This warning came from the appliance-lane watcher this
-    # script replaced; the fact outlived the file.)
     printf '%s\n' "\`compose\` and \`cosign\` are compiled from source in \`os/rootfs/Dockerfile\`, so each bump is TWO ARGs — the version AND its paired \`_COMMIT\`. Resolve the commit with \`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha\`; bumping the version alone still builds the old code."
-    # RIGFORGE_REF is the opposite spelling and needs the same idiom pointed the other way: the
-    # table resolves the tag to a commit to reach its verdict, and whoever acts on a stale row has
-    # to write that commit into the ARG. Saying which commit here saves them repeating the lookup.
     printf '%s\n' "\`RIGFORGE_REF\` pins a COMMIT, not a tag, so a moved tag cannot change the bake. The row above compares it against the commit its latest release points at; to bump it, write that commit — \`gh api repos/p2pool-starter-stack/rigforge/commits/<tag> --jq .sha\` — into \`ARG RIGFORGE_REF\` together with its release in \`ARG RIGFORGE_VERSION\`, release by release."
 else
     printf '%s\n' "The appliance rootfs's own pins (its docker-compose, cosign and baked RigForge tree, all built from \`ARG\` values that no dependabot ecosystem can read) are NOT in this table because this checkout has no \`os/rootfs/Dockerfile\`. A run on \`develop\`, which carries the appliance tree, lists them (#1146)."
