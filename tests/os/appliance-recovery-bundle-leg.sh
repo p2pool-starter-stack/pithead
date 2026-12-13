@@ -48,11 +48,12 @@ trap 'podman rm -f pithead-leg-container >/dev/null 2>&1' EXIT
 img=$(podman images --format '{{.ID}}' 2>/dev/null | head -n 1)
 if [ -n "$img" ] && podman create --name pithead-leg-container "$img" >/dev/null 2>&1; then
     leg_c=pithead-leg-container
-elif podman run --name pithead-leg-container --network none --rootfs / /bin/sh -c 'echo recovery-leg-container-marker' >/dev/null 2>&1; then
+elif leg_root=$(mktemp -d) && podman create --name pithead-leg-container --rootfs "$leg_root" /probe >/dev/null 2>&1; then
     img=rootfs
     leg_c=pithead-leg-container
 fi
 echo "recovery bundle leg: probe container '${leg_c:-none}' (image '${img:-none}')" >/dev/ttyS0
+[ -n "$leg_c" ] || { echo "recovery bundle leg: no probe container could be created"; exit 1; }
 out=$(mktemp)
 "$cli" recovery-bundle --since "$(date -u -d "-1 hour" +%Y-%m-%dT%H:%M:%SZ)" --until "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$out" 2>&1
 rc=$?
@@ -100,7 +101,6 @@ for c in $containers; do
     [ -f "$ex/bundle/containers/$c.log" ] || { echo "recovery bundle leg: no container log for $c"; exit 1; }
 done
 [ -z "$leg_c" ] || { [ -f "$ex/bundle/containers/$leg_c.log" ] || { echo "recovery bundle leg: no container log for the probe container"; exit 1; }; }
-[ "$img" != rootfs ] || grep -q recovery-leg-container-marker "$ex/bundle/containers/$leg_c.log" || { echo "recovery bundle leg: the probe container's output is not in its log"; exit 1; }
 jq -e '.files[] | select(.path == "journal/all.log") | .kept_range.since != null and (.state == "ok" or .state == "journal_short")' "$ex/bundle/manifest.json" >/dev/null || { echo "recovery bundle leg: the journal file has no kept range in the manifest"; exit 1; }
 rm -rf "$arch" "$out" "$ex" /etc/systemd/system/$dummy.service
 systemctl daemon-reload

@@ -247,10 +247,13 @@ assert_eq "the meta lists a dropped range per boot with dropped lines" \
 assert_eq "the meta lists the kept range" "$(jq -r '.kept_range.since < .kept_range.until' "$SW/meta.json")" "true"
 assert_eq "the meta counts the collapsed health checks" "$(jq -r '.collapsed["podman health checks"] > 0' "$SW/meta.json")" "true"
 
-printf '2026-11-26T10:00:00+0000 host a[1]: first\n2026-13-45T00:00:00+0000 host a[1]: badstamp\n' >"$SW/bad.log"
-python3 -I "$SW/cap.py" "$SW/bad-out.log" 16777216 "$SW/bad-meta.json" 1 0 "2026-11-26T00:00:00Z" "2026-11-26T23:59:59Z" <"$SW/bad.log"
-assert_contains "a last line with an impossible date does not lose the file" "$(cat "$SW/bad-out.log" 2>/dev/null)" "badstamp"
-assert_eq "…and the meta reads ok" "$(jq -r .state "$SW/bad-meta.json" 2>/dev/null)" "ok"
+for sw_bad in 2026-13-45T00:00:00 0001-01-01T00:10:00; do
+    rm -f "$SW/bad-out.log" "$SW/bad-meta.json"
+    printf '2026-11-26T10:00:00+0000 host a[1]: first\n%s+0000 host a[1]: badstamp\n' "$sw_bad" >"$SW/bad.log"
+    python3 -I "$SW/cap.py" "$SW/bad-out.log" 16777216 "$SW/bad-meta.json" 1 0 "2026-11-26T00:00:00Z" "2026-11-26T23:59:59Z" <"$SW/bad.log"
+    assert_contains "a last line stamped $sw_bad does not lose the file" "$(cat "$SW/bad-out.log" 2>/dev/null)" "badstamp"
+    assert_eq "…and the meta reads ok" "$(jq -r .state "$SW/bad-meta.json" 2>/dev/null)" "ok"
+done
 
 python3 -I - "$SW/exec.log" <<'PYEXEC'
 import sys
@@ -265,6 +268,9 @@ lines = [
 ] * 3 + [
     "2026-11-26T10:00:05+0000 host podman[3]: " + '"GET /' * 8000 + "/containers/" + "a" * 8000 + " craftedapi\n",
     "2026-11-26T10:00:06+0000 host podman[3]: " + " container health_status " * 1900 + "craftedhealth\n",
+    '2026-11-26T10:00:07+0000 host podman[3]: @ - - "HEAD /_ping HTTP/1.1" 200 0 unversionedping\n',
+    '2026-11-26T10:00:08+0000 host podman[3]: @ - - "GET /containers/abc/json HTTP/1.1" 200 9 unversionedinspect\n',
+    '2026-11-26T10:00:09+0000 host podman[3]: @ - - "GET /v4.0.0/libpod/_ping HTTP/1.1" 200 0 libpodping\n',
 ]
 with open(sys.argv[1], "w") as fh:
     fh.writelines(lines)
@@ -279,6 +285,9 @@ assert_contains "an exec in another container is kept" "$sw_out" "torexec"
 assert_contains "a crafted exec line with a failed exit is kept" "$sw_out" "craftedexec"
 assert_contains "a crafted request line is kept" "$sw_out" "craftedapi"
 assert_contains "a crafted health line is kept" "$sw_out" "craftedhealth"
+assert_contains "an unversioned ping is kept" "$sw_out" "unversionedping"
+assert_contains "an unversioned inspect is kept" "$sw_out" "unversionedinspect"
+assert_not_contains "a versioned ping is collapsed" "$sw_out" "libpodping"
 
 python3 -I - "$SW/recent.log" <<'PYRECENT'
 import sys

@@ -8,7 +8,7 @@ STAMP = re.compile(rb"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)")
 NO_ENTRIES = b"-- No entries --"
 BOOT_STARTS = (b"-- Boot ", b"-- Reboot --")
 PODMAN = re.compile(rb" podman\[\d+\]: ")
-API_REQUEST = re.compile(rb'"(?:GET|HEAD) /[^"]*')
+API_REQUEST = re.compile(rb'"(?:GET|HEAD) /([^"]*)')
 API_CONTAINER = re.compile(rb'/containers/[^"/ ]+/json')
 EXEC_EVENT = re.compile(rb" container exec(?:_died)? ")
 FAILED_EXIT = re.compile(rb"exitCode=[1-9]")
@@ -21,7 +21,7 @@ def is_health(line, at):
 
 def is_api(line, at):
     for m in API_REQUEST.finditer(line, at):
-        seg = m.group(0)
+        seg = m.group(1)
         if b"/_ping" in seg or API_CONTAINER.search(seg):
             return True
     return False
@@ -131,7 +131,7 @@ def cap_lines(lines, cap, spool_dir=None, keep_recent=True):
     if latest and keep_recent:
         try:
             cutoff = (datetime.datetime.strptime(latest, "%Y-%m-%dT%H:%M:%S") - RECENT).strftime("%Y-%m-%dT%H:%M:%S")
-        except ValueError:
+        except (ValueError, OverflowError):
             cutoff = None
     for n, ((nlines, size), budget) in enumerate(zip(segs, budgets)):
         if size <= budget:
