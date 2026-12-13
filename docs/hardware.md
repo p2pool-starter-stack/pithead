@@ -168,7 +168,8 @@ A node running elsewhere is left out of this budget entirely — see
 > not: it warns below 16 GB whatever the modes, so a deliberately small remote-node host sees that
 > warning and can ignore it.
 >
-> `./pithead doctor` re-runs the same disk check on demand, and adds a live memory check rather than
+> `./pithead doctor` re-runs the disk check on demand, with the synced-node growth reserve described in
+> [Running a node elsewhere](#running-a-node-elsewhere) that setup does not use, and adds a live memory check rather than
 > repeating setup's: it warns when the HugePages reservation is missing or smaller than this
 > machine's budget (3072 pages, or the appliance's reduced pool on a low-RAM machine, never less
 > than the 1296 pages of P2Pool's RandomX dataset and its two caches), and when free memory is under
@@ -253,10 +254,19 @@ Monero is the larger current disk saving (320 GiB, against Tari's 200 GiB). Disk
 | **remote** | **remote** | 8 GiB (P2Pool, dashboard, Tor, Docker images) |
 
 `doctor` and `setup` subtract what each data directory already stores (read with `du`, capped at that
-component's share) from the budget and compare free space with what is still to come, so the check passes once free space plus stored data
-reaches the budget. A volume smaller than the budget still warns. Free space
-under 20 GiB warns regardless of the budget. The line states the free space, the amount already
-stored, and the remaining need.
+component's share) from the budget, and compare free space with the rest.
+
+`doctor` also checks whether each local node has synced. A node counts as synced when its container
+is running and the dashboard reports its chain sync as done. For a synced node, `doctor` replaces that
+node's remaining budget with a fixed growth reserve: 60 GiB for Monero and 40 GiB for Tari. Each
+reserve is a rough estimate of one year of chain growth. A node that is still syncing, stopped, or
+whose sync state `doctor` cannot read keeps its budget minus stored data. So a synced stack on a volume
+smaller than 528 GiB reports ok when free space covers the reserves plus what P2Pool, the dashboard
+and Tor have not stored yet, and stays above the 20 GiB floor. `setup` does not use the
+reserves: on a fresh install nothing is stored and the nodes are not running yet.
+
+Free space under 20 GiB warns in both commands regardless of the budget. Each line states the free
+space, the amount already stored, and the remaining need.
 
 The budget figures are free-space checks, not SSD label sizes: 528 GiB is about 567 GB, and 328 GiB is about
 352 GB. Buy at least 600 GB for both nodes local, or 370 GB with Tari remote and Monero local.

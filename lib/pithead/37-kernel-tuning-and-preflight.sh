@@ -98,6 +98,30 @@ prompt_start_stack() {
 }
 
 DISK_FLOOR_GIB=20
+DISK_RESERVE_MONERO_GIB=60
+DISK_RESERVE_TARI_GIB=40
+
+disk_component_reserve_gib() {
+    case "$1" in
+    monero) echo "$DISK_RESERVE_MONERO_GIB" ;;
+    tari) echo "$DISK_RESERVE_TARI_GIB" ;;
+    *) return 1 ;;
+    esac
+}
+
+disk_synced_chains() {
+    command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 0
+    local body chain container
+    body=$(curl -fsS --max-time 3 "http://127.0.0.1:8000/api/state" 2>/dev/null) || return 0
+    for chain in monero tari; do
+        container=$chain
+        [ "$chain" = monero ] && container=monerod
+        container_is_running "$container" || continue
+        printf '%s' "$body" | jq -e --arg c "$chain" '.sync[$c].state == "done"' >/dev/null 2>&1 &&
+            printf '%s\n' "$chain"
+    done
+    return 0
+}
 
 # Per-component free-disk requirement in GiB — the single source of truth for the stack's disk
 # budget, shared by setup's preflight_resources and doctor's Disk check. Monero (the blockchain) is
@@ -130,23 +154,15 @@ disk_fs_mount() {
     df -P "$p" 2>/dev/null | awk 'NR==2{print $6}'
 }
 
-# Shared per-filesystem disk check used by BOTH preflight_resources and doctor. Treats the stack as
-# ONE unit: groups the five data dirs by the filesystem they live on and checks each filesystem ONCE
-# against the COMBINED requirement of the components that share it — so dirs on the same volume yield
-# a single line (not one misleading "N GB free" line per dir). Read-only / never exits; a dir whose
-# ancestor can't be resolved is skipped.
-#
-# Args: <mode> <prune> <monero_dir> <tari_dir> <p2pool_dir> <dashboard_dir> <tor_dir>
-#   mode  = "doctor" (emit dr_ok/dr_warn) or "preflight" (emit warn only when under requirement)
-#   prune = accepted for call compatibility; both Monero modes currently budget 320 GiB.
 check_disk_grouped() {
     local mode="$1" prune="$2"
     shift 2
     local components=(monero tari p2pool dashboard tor)
     local dirs=("$@")
 
-    local mounts=() req_gib=() stored_gib=() comp_list=()
-    local i mount comp gib idx used_kb used_gib
+    local mounts=() req_gib=() stored_gib=() rem_list=() comp_list=() reserved_list=()
+    local i mount comp gib idx used_kb used_gib comp_rem reserve synced=""
+    [ "$mode" = "doctor" ] && synced=" $(disk_synced_chains | tr '\n' ' ')"
     for i in "${!components[@]}"; do
         comp="${components[$i]}"
         local dir="${dirs[$i]:-}"
@@ -154,9 +170,14 @@ check_disk_grouped() {
         mount=$(disk_fs_mount "$dir") || continue
         [ -n "$mount" ] || continue
         gib=$(disk_component_gib "$comp" "$prune")
-        used_kb=$(du -sk "$dir" 2>/dev/null | awk '{print $1}' || true)
+        used_kb=$(du -sk "$dir/" 2>/dev/null | awk '{print $1}' || true)
         used_gib=$((${used_kb:-0} / 1048576))
         [ "$used_gib" -le "$gib" ] || used_gib="$gib"
+        comp_rem=$((gib - used_gib))
+        reserve=""
+        if [[ "$synced" == *" $comp "* ]]; then
+            reserve=$(disk_component_reserve_gib "$comp") && comp_rem="$reserve"
+        fi
 
         idx=-1
         local j
@@ -170,10 +191,14 @@ check_disk_grouped() {
             mounts+=("$mount")
             req_gib+=("$gib")
             stored_gib+=("$used_gib")
+            rem_list+=("$comp_rem")
             comp_list+=("$comp")
+            reserved_list+=("${reserve:+$comp}")
         else
             req_gib[idx]=$((req_gib[idx] + gib))
             stored_gib[idx]=$((stored_gib[idx] + used_gib))
+            rem_list[idx]=$((rem_list[idx] + comp_rem))
+            [ -z "$reserve" ] || reserved_list[idx]="${reserved_list[idx]:+${reserved_list[idx]}, }$comp"
             comp_list[idx]="${comp_list[idx]}, $comp"
         fi
     done
@@ -188,12 +213,14 @@ check_disk_grouped() {
     for i in "${!mounts[@]}"; do
         mount="${mounts[$i]}"
         comps="${comp_list[$i]}"
-        rem_gib=$((req_gib[i] - stored_gib[i]))
+        rem_gib="${rem_list[i]}"
         need_kb=$((rem_gib * 1048576))
         avail_kb=$(df -P "$mount" 2>/dev/null | awk 'NR==2{print $4}')
         avail_h=$(df -Ph "$mount" 2>/dev/null | awk 'NR==2{print $4}')
         local detail="${stored_gib[i]} GiB of the ${req_gib[i]} GiB budget already stored"
-        local low=0 floored=0
+        [ -z "${reserved_list[i]}" ] || detail="$detail; synced ${reserved_list[i]} counted at the one-year growth reserve"
+        local low=0 floored=0 unread=0
+        [[ "$avail_kb" =~ ^[0-9]+$ ]] || unread=1
         if [ -n "$avail_kb" ] && [ "$avail_kb" -lt "$need_kb" ] 2>/dev/null; then
             low=1
         fi
@@ -201,7 +228,9 @@ check_disk_grouped() {
             floored=1
         fi
         if [ "$mode" = "doctor" ]; then
-            if [ "$floored" = 1 ]; then
+            if [ "$unread" = 1 ]; then
+                dr_warn "Data on $mount ($comps): free space could not be read — ~$rem_gib GiB still needed ($detail)."
+            elif [ "$floored" = 1 ]; then
                 dr_warn "Data on $mount ($comps): ${avail_h:-?} free — below the $DISK_FLOOR_GIB GiB floor ($detail, ~$rem_gib GiB still needed)."
             elif [ "$low" = 1 ]; then
                 dr_warn "Data on $mount ($comps): ${avail_h:-?} free — below the ~$rem_gib GiB the stack still needs there ($detail)."
