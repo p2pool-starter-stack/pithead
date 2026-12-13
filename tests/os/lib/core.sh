@@ -105,11 +105,11 @@ _reboot_wait() { # $1 = the command that reboots the guest, $2 = seconds to wait
     _wait_new_boot "$before" "$2"
 }
 _poweroff_wait() {
-    local start=$SECONDS budget="${1:-60}" state=''
+    local start=$SECONDS budget="${1:-60}" state='' deadline=$((SECONDS + ${1:-60}))
     SSH_TIMEOUT="$budget" _ssh 'systemctl poweroff' >/dev/null 2>&1 || true
-    while [ "$SECONDS" -lt $((start + budget)) ]; do
-        state=$(virsh domstate "$VM" 2>/dev/null) || state=''
-        [ "$state" = "shut off" ] && info "guest powered off $((SECONDS - start))s after the request" && return 0
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        state=$(timeout "$((deadline - SECONDS > 0 ? deadline - SECONDS : 1))" virsh domstate "$VM" 2>/dev/null) || state=''
+        [ "$state" = "shut off" ] && [ "$SECONDS" -le "$deadline" ] && info "guest powered off $((SECONDS - start))s after the request" && return 0
         sleep 1
     done
     info "guest reads '${state:-unreadable}' at its poweroff deadline — teardown forces it" && return 1
