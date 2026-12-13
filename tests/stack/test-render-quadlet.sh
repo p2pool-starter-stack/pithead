@@ -195,10 +195,12 @@ for f in mining.network proxy.network tor.container monerod.container tari.conta
 done
 compose_control_env=$(awk '/^  docker-control:/{f=1;next} f&&/^  [a-z]/{f=0} f&&/^    environment:/{e=1;next} e&&/^      - /{sub(/^      - /,"");print;next} e{exit}' "$ROOT/docker-compose.yml" | sort | tr '\n' ' ')
 assert_eq "compose parse finds the docker-control environment (control)" "$compose_control_env" "ALLOW_START=1 ALLOW_STOP=1 POST=1 "
-for qset in "remote:$QOUT" "local:$QLOCAL" "payout:$QPAY"; do
-    assert_eq "quadlet ${qset%%:*} docker-control Environment matches compose's (#4769)" \
-        "$(sed -n 's/^Environment=//p' "${qset#*:}/docker-control.container" | tr ' ' '\n' | sort | tr '\n' ' ')" "$compose_control_env"
-done
+assert_eq "quadlet remote docker-control Environment matches compose's (#4769)" \
+    "$(sed -n 's/^Environment=//p' "$QOUT/docker-control.container" | tr ' ' '\n' | sort | tr '\n' ' ')" "$compose_control_env"
+assert_eq "quadlet local docker-control Environment matches compose's (#4769)" \
+    "$(sed -n 's/^Environment=//p' "$QLOCAL/docker-control.container" | tr ' ' '\n' | sort | tr '\n' ' ')" "$compose_control_env"
+assert_eq "quadlet payout docker-control Environment matches compose's (#4769)" \
+    "$(sed -n 's/^Environment=//p' "$QPAY/docker-control.container" | tr ' ' '\n' | sort | tr '\n' ' ')" "$compose_control_env"
 # #2657: the console wallet must not be PID 1: a zombie PID 1 cannot be signalled, so a stop fails.
 assert_eq "#2657: tari-wallet runs under podman's init (RunInit)" "$(grep -c '^RunInit=true$' "$QPAY/tari-wallet.container")" "1"
 assert_eq "#2899: tari-wallet has the same 10 s container stop timeout as Compose" "$(awk '/^\[Container\]$/{in_container=1;next} /^\[/{in_container=0} in_container && /^StopTimeout=10$/{n++} END{print n+0}' "$QPAY/tari-wallet.container")" "1"
