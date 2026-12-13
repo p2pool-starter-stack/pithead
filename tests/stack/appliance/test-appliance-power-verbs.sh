@@ -33,12 +33,12 @@ case "$*" in
 esac
 EOT
 chmod +x "$PWC/bin/systemctl" "$PWC/bin/docker"
-pwrun() { # [env pairs...] — drain the spool inside the appliance sandbox
+pwrun() {
     (cd "$PWC" && PATH="$PWC/bin:$PATH" PW_ORDER_LOG="$PWC/order.log" PITHEAD_APPLIANCE=1 \
         PITHEAD_OS_UPDATE_DIR="$PWOS" PITHEAD_RAUC_SYSTEM_CONF="$PWC/system.conf" \
         env "$@" ./pithead control-run-pending 2>&1)
 }
-pwintent() { # <id> <action> [confirm] — a well-formed request; no confirm key when omitted
+pwintent() {
     if [ "$#" -ge 3 ]; then
         printf '{"id":"%s","action":"%s","actor":"admin","confirm":"%s"}\n' "$1" "$2" "$3" >"$PWREQS/$1.json"
     else

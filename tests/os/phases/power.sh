@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# shellcheck disable=SC2154 # guest address shared by the suite runner
+# shellcheck disable=SC2154
 : "${OS_RUN_SUITE:?source via the suite runner}"
 phase_power() {
     # shellcheck disable=SC2034

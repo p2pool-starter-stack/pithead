@@ -1,4 +1,4 @@
-control_power_inflight_result() { # <control-dir> — rc 0 = an OS check or power result is still in flight
+control_power_inflight_result() {
     local f window up
     window=5
     up=$(awk '{print int($1 / 60)}' /proc/uptime 2>/dev/null) || up=""
@@ -11,7 +11,7 @@ control_power_inflight_result() { # <control-dir> — rc 0 = an OS check or powe
     return 1
 }
 
-control_power_refusal() { # <control-dir> — echoes the reason a power verb must not run now; empty = clear
+control_power_refusal() {
     local cdir="$1" running to step
     step=$(jq -r '.step // ""' "$cdir/results/os-update-state.json" 2>/dev/null) || step=""
     if [ -f "$(os_update_inflight_file)" ] && ! jq -e . "$cdir/results/os-update-state.json" >/dev/null 2>&1; then
@@ -39,7 +39,7 @@ control_power_refusal() { # <control-dir> — echoes the reason a power verb mus
     return 0
 }
 
-control_power_stop_stack() { # <action>
+control_power_stop_stack() {
     [ -f "$ENV_FILE" ] || return 0
     local out try
     log "Stopping the stack before $1..."
@@ -53,7 +53,7 @@ control_power_stop_stack() { # <action>
     warn "Stack stop before $1 did not complete; systemd stops the remaining services during the power-off."
 }
 
-control_power() { # <claimed-file> <id> <actor> <control-dir> <action>
+control_power() {
     local file="$1" id="$2" actor="$3" cdir="$4" action="$5" word=SHUTDOWN
     [ "$action" != power-reboot ] || word=REBOOT
     if [ "$(jq -r 'keys | sort == ["action","actor","confirm","id"]' "$file")" != true ] ||
@@ -71,7 +71,7 @@ control_power() { # <claimed-file> <id> <actor> <control-dir> <action>
     esac
 }
 
-control_power_run() ( # <control-dir> <id> <actor> <action> — isolate the lock's exit-on-contention path
+control_power_run() (
     local cdir="$1" id="$2" actor="$3" action="$4" target=poweroff result=shutting-down busy stamp="$1/power-cooldown" last=0 now
     [ "$action" != power-reboot ] || { target=reboot result=rebooting; }
     command -v flock >/dev/null || return 1
