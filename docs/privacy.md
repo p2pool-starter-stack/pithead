@@ -95,7 +95,9 @@ without it, a missing file, or a check older than six minutes) `unmonitored` is 
 host traffic is not observed. On the appliance a boot unit loads the table on every boot from the
 map rows of the machine's role: the rig rows when `/data/pithead/machine-role` reads `rig`, the
 appliance rows otherwise. A rig's first boot runs before the wizard writes that file, so it loads the
-appliance rows until the rig's setup pass reloads the rig rows. The **Stack Topology & Egress** panel draws three host-OS nodes (time
+appliance rows; the rig's setup pass then reloads the table only when the rig rows render a different
+table. With the shipped map both roles render the same table, so the setup pass leaves it and its
+counters as they are. The **Stack Topology & Egress** panel draws three host-OS nodes (time
 sync, OS and release fetches, image pulls) outside the stack. Their edges show as allowlisted clearnet
 when the audit is loaded and as Unverified otherwise, never as Tor. A violation count above zero shows a
 warning and does not change the summary line.

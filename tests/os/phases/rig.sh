@@ -297,12 +297,10 @@ phase_rig() {
     [ -n "$meta0" ] && [ "$meta1" = "$meta0" ] &&
         ok "no drift across the reboot: config_meta revision and last_change_id are unchanged" ||
         bad "config_meta changed across the reboot (Pithead would flag drift): $meta0 -> ${meta1:-unreadable}"
-    # XMRig starts before pithead-boot finishes its final mark-good and exit, so its active state
-    # alone is not proof that this RemainAfterExit unit has settled. The shared wait also proves
-    # that the boot unit, rather than the condition-skipped wizard, ran this boot.
     provisioning_settled 60 && [ "$(_ssh 'systemctl is-active pithead-boot' | tr -d '\r\n')" = "active" ] &&
         ok "pithead-boot owns a provisioned rig's boot" ||
         bad "pithead-boot did not finish active on the provisioned rig boot"
+    rig_egress_audit_unit_check "after the reboot"
     unit_ran_this_boot pithead-firstboot &&
         bad "the first-boot wizard ran again on a provisioned rig" ||
         ok "the wizard window is closed on a provisioned rig (no setup page on every boot)"

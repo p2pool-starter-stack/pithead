@@ -206,7 +206,7 @@ printf 'rig\n' >"$EAL/role-rig"
 printf 'pithead\n' >"$EAL/role-pithead"
 out=$(eal_boot "$EAL/role-rig")
 assert_contains "a rig boot loads the audit table" "$out" "Log-only host egress audit table loaded"
-assert_not_contains "a rig boot loads the rig rows, which carry no LAN route" "$out" 'comment "lan"'
+assert_not_contains "a rig boot renders the rig rows, which this test map gives no LAN route" "$out" 'comment "lan"'
 out=$(eal_boot "$EAL/role-pithead")
 assert_contains "a coordinator boot loads the appliance rows, with their LAN route" "$out" 'comment "lan"'
 out=$(eal_boot "$EAL/no-role")
