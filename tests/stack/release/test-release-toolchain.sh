@@ -25,7 +25,7 @@ rt_drive() {
     ' 2>&1
 }
 
-for t in shellcheck shfmt node npx uv uvx go; do
+for t in shellcheck shfmt node npm uv uvx go; do
     printf '#!/bin/sh\nexit 0\n' >"$RT_TOOLS/$t"
     chmod +x "$RT_TOOLS/$t"
 done
@@ -44,10 +44,9 @@ SH
         rt_rc=$?
         assert_rc "toolchain guard honors skip in real and dry runs" "$rt_rc" "$((1 - skip))"
         if [ "$skip" -eq 0 ]; then
-            for t in shellcheck shfmt node npx uv uvx go; do
+            for t in shellcheck shfmt node npm uv uvx go; do
                 assert_contains "every missing tool is named" "$rt_out" "$t"
             done
-            # MUTATION PROOF: remove the effective PATH diagnostic.
             assert_contains "failure prints effective PATH" "$rt_out" "Effective PATH: $RTB"
             # MUTATION PROOF: restore the bypass hint in the error text.
             assert_not_contains "missing-tool error has no bypass hint" "$rt_out" "--skip-tests"
@@ -65,10 +64,9 @@ printf 'FIRST=%s\n' "\${PATH%%:*}"
 SH
     )"
     assert_rc "full toolchain present -> preflight passes" "$?" "0"
-    for t in shellcheck shfmt node npx uv uvx go; do
+    for t in shellcheck shfmt node npm uv uvx go; do
         assert_contains "every resolved tool path is logged" "$rt_out" "$RT_TOOLS/$t"
     done
-    # MUTATION PROOF: append RELEASE_TOOL_PATH rather than prepend it.
     assert_contains "tool directory is first on PATH" "$rt_out" "FIRST=$RT_TOOLS"
 done
 rt_out="$(
@@ -100,10 +98,9 @@ SH
 assert_rc "real preflight rejects missing shfmt in dry run" "$?" "1"
 # MUTATION PROOF: remove the missing-tool diagnostic.
 assert_contains "missing tool -> preflight fails fast (#426)" "$rt_out" "Missing lint/test tool(s)"
-# MUTATION PROOF: omit shfmt from LINT_TOOLCHAIN.
 assert_contains "the missing tool is named (#426)" "$rt_out" "shfmt"
 assert_contains "error points at the provisioning doc (#426)" "$rt_out" "release-server.md"
-for t in shellcheck shfmt node npx uv uvx go; do rm -f "$RTB/$t"; done
+for t in shellcheck shfmt node npm uv uvx go; do rm -f "$RTB/$t"; done
 
 echo "== unit: a real cut's preflight refuses without --draft or --publish (#4353) =="
 rt_out="$(
@@ -168,7 +165,7 @@ SH
     assert_contains "the old go is diagnosed with its version output" "$rt_out" "go 1.21 or newer is required"
     assert_contains "the found go version is reported" "$rt_out" "found: $rt_go"
 done
-for t in shellcheck shfmt node npx uv uvx go; do rm -f "$RTB/$t"; done
+for t in shellcheck shfmt node npm uv uvx go; do rm -f "$RTB/$t"; done
 
 mkdir -p "$RT_KEYS/writable"
 chmod 0777 "$RT_KEYS/writable"
