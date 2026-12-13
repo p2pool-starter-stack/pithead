@@ -271,7 +271,7 @@ tor_recovery_healthy_probe() {
 
 _pred_tor_bootstrapped() { rx 'docker exec tor /usr/local/bin/tor-healthcheck.sh' >/dev/null 2>&1; }
 
-_tor_cache_backdate() { # <tor data dir>
+_tor_cache_backdate() {
     rx "sudo -n touch -d @\$((\$(date +%s) - 50000)) $(quote_arg "$1/cached-microdesc-consensus")" >/dev/null 2>&1
 }
 

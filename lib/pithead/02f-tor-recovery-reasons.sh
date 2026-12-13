@@ -37,7 +37,7 @@ tor_recovery_consensus_stale() {
     [ "$age" -gt "$TOR_RECOVERY_CONSENSUS_STALE_SEC" ]
 }
 
-tor_recovery_backup_state() { # <state> <backup> <reason>
+tor_recovery_backup_state() {
     if [ "$3" != saturated ] && ! sudo test -e "$1" && ! sudo test -L "$1"; then
         return 0
     fi
