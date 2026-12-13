@@ -92,6 +92,70 @@ Caddy stability and the dashboard response after the real CLI restore and `up`.
 `tests/os/selftest-wizard-startup.sh` drives the generated wizard through that window and
 round preparation, with retained-config retry and installer controls.
 
+## Proof manifest
+
+`tests/proof-manifest.json` is the versioned contract of what each required gate runs
+today. `scripts/lint/proof-manifest.py` generates it from the workflows, the `Makefile`
+and the bench drivers; nothing in it is written by hand. Files come from `git ls-files`,
+so untracked local files never enter it.
+
+- `github_gates` has one entry per job of every workflow that triggers on `pull_request`:
+  the workflow and job, the job's `if:` condition, the pull-request path and branch filters
+  (`"all"` when there is none), the runner platforms, the matrix axes (the five Shell blocks
+  with the suites each sources, the nine prerequisite fragments), the Make targets the job
+  reaches, the test files those commands name or glob, and the coverage thresholds they
+  enforce (80% total, 90% changed-line). A test script a step names directly under
+  `tests/<area>/` is a harness when it names other scripts in its directory: the entry adds
+  every script there that it, or a script it pulls in, names. Per harness, `harness_sources`
+  lists the scripts the harness names itself, and `harness_calls` the top-level shell functions
+  defined in that closure whose names appear in the harness outside comments and definition
+  lines, the same word rule the KVM entries use.
+- `bench_tiers` lists the `tier4-kvm` phases from `tests/os/run.sh` (`all` names the phases it
+  runs). Each phase entry follows the shell call graph from the phase function across every
+  top-level function defined in a `tests/os` script. Any word in a reached function body that
+  names a defined function counts as a call, whether it sits in an `if`, a `case` arm, after
+  an environment assignment or as an argument. The entry adds the scripts a reached function
+  names, and the scripts each reached file sources at top level. A script named with a
+  directory part (`$SCRIPT_DIR/../integration/run.sh`, `tests/os/lib/core.sh`) resolves only to the
+  tracked file at that path, so the e2e harness a phase runs is never mistaken for the KVM
+  driver `tests/os/run.sh`. An absolute path outside the repository, such as a file copied into
+  a container, falls back to the file's name. A column-0 `}` inside a heredoc does not end the
+  function around it. `tests` lists those files,
+  and `calls` the reached functions. `tier4-e2e` lists the modes with the harness phase flags each passes, the
+  flags a borrowed miner adds, and for `tests/integration/run.sh` the same harness record:
+  `harness_tests`, `harness_sources` and `harness_calls`.
+- `unknown_change_policy` keeps every gate required for a change no entry maps to or that
+  touches shared inputs. The manifest widens the proof a change gets; it never narrows it.
+
+`make test-tools` runs `python3 scripts/lint/proof-manifest.py --check`, so the Shell
+standalone job fails when the committed file differs from a fresh generation. Dropping a
+Make test, a threshold, a matrix leg, a stack-block suite, a KVM phase, a KVM leg call, a
+module the harness sources itself or a harness call to one of its functions shows up as a
+manifest diff in review. After an intended
+change, run `python3 scripts/lint/proof-manifest.py` and commit the result.
+`scripts/lint/test-proof-manifest.py` checks the required entries, that a stale or missing
+manifest fails the check, that an untracked workflow file changes nothing, and that deleting
+one source line regenerates a different entry: a stack-block suite, a KVM phase dispatch, the
+`phase_update_dashboard`, `rig_update_leg`, `_phase_reset_config` (in an `if`), the stack
+phase's `miner_backup_trial`,
+`rig_adopt_leg` (nested in a leg) and `provision_setup_failure_recovery` KVM leg calls, the e2e `run_lifecycle` call and
+the `run-svc-restart.sh` and `run-tari-wallet.sh` sources, the mini-stack payout scenario
+source, the macOS soak probe's `soak-record.sh` source and the stack suite's
+`tests/stack/lib/suite-blocks.sh` source.
+
+Closures are static: they follow file names and shell function calls, so an entry can list
+code a given run skips. The manifest does not see a removed assertion inside a file, a
+removed call to a function that reached code still names elsewhere (a mention in a quoted
+string, a `grep` pattern or a self-test helper counts), or a module dropped by a nested
+script when another script in the closure still names it. The `test-dashboard`,
+`test-frontend` and `test-browser` recipes are not read for files: their entries list every
+test file under the directory each one runs, so a recipe that stops running them is not a
+diff. Step-level `if:` conditions are not recorded, so the Shell standalone shard entry lists
+the union of its shards' tests; `scripts/lint/test-shell-aggregate.py` checks the shard
+selectors. It records no per-assertion identities, release-only e2e modes
+(xvb, image-upgrade) or timing baselines. No bench-ci or release gate reads it yet; those
+follow once consumers agree the contract (#3891).
+
 ## What a PR must prove
 
 The tier a change needs follows from the paths its diff touches, never from the size of the diff or

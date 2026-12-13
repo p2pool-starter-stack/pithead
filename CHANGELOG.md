@@ -23,7 +23,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
-- The coordinator's built-in miner now shows its own telemetry and mining location in Workers. Pithead renders the miner's loopback API (port 8081, token kept across renders) and gives the dashboard that one trusted endpoint; the row is marked "this machine" instead of showing the Docker bridge gateway, and says "api unreachable" when the miner's API does not answer. Other miners on the bridge are still not probed (#4650).
+- On a Docker install with a `*_lan_access` switch on, `monerod` and `tari` come back after a Docker
+  restart or a stop and start with no reboot in between: `pithead up` starts
+  `pithead-lan-hold.service`, and `docker.service` now wants it (#4695).
 - After an update from System update, the control discards its pre-reboot check once the host reports the `updated` or `rolled_back` verdict, so reopening it in the same tab no longer offers the version you just installed with Download. The fix runs from the update after the one that ships it, because the page runs the code of the release it is updating from (#3430).
 - **Adopt this rig**, the typed-APPLY confirmation and the worker upgrade controls now look like buttons (a border, a fill for the primary action, a hover state) in both themes, so the adopt form's one action is easy to find (#4649).
 - The appliance stops its containers in order at shutdown and clears empty directories left
@@ -40,6 +42,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - The egress panel no longer calls Caddy firewalled. Caddy runs on the host network, so the
   container egress fence never covered it; its per-service posture now says so, like the
   host-networked dashboard's already did (#4197).
+- The coordinator's built-in miner now shows its own telemetry and mining location in Workers. Pithead renders the miner's loopback API (port 8081, token kept across renders) and gives the dashboard that one trusted endpoint; the row is marked "this machine" instead of showing the Docker bridge gateway, and says "api unreachable" when the miner's API does not answer. Other miners on the bridge are still not probed (#4650).
 
 ### Security
 
