@@ -6732,6 +6732,7 @@
         "lint-file-budget",
         "lint-js",
         "lint-md",
+        "lint-npm-install",
         "lint-operator-strings",
         "lint-path-references",
         "lint-pithead-build",
