@@ -42,8 +42,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - The egress panel no longer calls Caddy firewalled. Caddy runs on the host network, so the
   container egress fence never covered it; its per-service posture now says so, like the
   host-networked dashboard's already did (#4197).
-- Tor's `torrc` now sets `AvoidDiskWrites 1`, so Tor stops rewriting its state file every few
-  seconds; a DIY test server saw the Tor container write 1.2 to 1.5 GB a day (#4445).
+- Tor's `torrc` now sets `AvoidDiskWrites 1`, which tells Tor to write its state file less often.
+  Tor saves its own repair of a saturated circuit history within an hour instead of at once, and
+  `tor-recover apply` re-reads the file after stopping Tor (#4445).
 
 ### Security
 
