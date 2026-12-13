@@ -153,7 +153,10 @@ Maintenance:
                             running the current version until it reboots, and the exact reboot
                             command.
                               -y, --yes          skip the confirmation prompt; with --reboot,
-                                                 also skip the reboot confirmation.
+                                                 also skip the reboot confirmation. Refused
+                                                 across a debug/release variant change and for
+                                                 a bundle with no variant stamp: that install
+                                                 must be confirmed at the prompt.
                               --allow-downgrade  install an older bundle on purpose (does not
                                                  override the /data migration floor).
                               --reboot           reboot to finish the update once it is
