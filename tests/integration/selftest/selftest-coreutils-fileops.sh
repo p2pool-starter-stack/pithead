@@ -116,9 +116,9 @@ cfo_banner_case() { coreutils_banner | grep -qiE 'coreutils|stat'; }
 
 cfo_probe_case() {
     local rc=0
-    TMPDIR="$ROOT" detect_coreutils || rc=$?
+    detect_coreutils || rc=$?
     if [ "$rc" -ne 0 ]; then
-        printf '    detect_coreutils returned %s: its probe directory could not be created (TMPDIR=%s)\n' "$rc" "$ROOT"
+        printf '    detect_coreutils returned %s before probing: its probe directory or first probe file could not be created (TMPDIR=%s)\n' "$rc" "${TMPDIR:-unset}"
         return 1
     fi
     [ "${#GNU_FEATURES[@]}" -eq 0 ] || {
@@ -132,7 +132,7 @@ cfo_probe_detects_case() {
     mkdir -p "$shim" || return 1
     printf '#!/bin/sh\nexit 1\n' >"$shim/$tool"
     chmod +x "$shim/$tool"
-    TMPDIR="$ROOT" PATH="$shim:$PATH" detect_coreutils || return 1
+    PATH="$shim:$PATH" detect_coreutils || return 1
     printf '%s\n' "${GNU_FEATURES[@]}" | grep -qx -- "$want"
 }
 
