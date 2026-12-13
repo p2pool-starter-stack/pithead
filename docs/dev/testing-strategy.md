@@ -92,6 +92,70 @@ Caddy stability and the dashboard response after the real CLI restore and `up`.
 `tests/os/selftest-wizard-startup.sh` drives the generated wizard through that window and
 round preparation, with retained-config retry and installer controls.
 
+## Proof manifest
+
+`tests/proof-manifest.json` is the versioned contract of what each required gate runs
+today. `scripts/lint/proof-manifest.py` generates it from the workflows, the `Makefile`
+and the bench drivers; nothing in it is written by hand. Files come from `git ls-files`,
+so untracked local files never enter it.
+
+- `github_gates` has one entry per job of every workflow that triggers on `pull_request`:
+  the workflow and job, the job's `if:` condition, the pull-request path and branch filters
+  (`"all"` when there is none), the runner platforms, the matrix axes (the five Shell blocks
+  with the suites each sources, the nine prerequisite fragments), the Make targets the job
+  reaches, the test files those commands name or glob, and the coverage thresholds they
+  enforce (80% total, 90% changed-line). A test script a step names directly under
+  `tests/<area>/` is a harness when it names other scripts in its directory: the entry adds
+  every script there that it, or a script it pulls in, names. Per harness, `harness_sources`
+  lists the scripts the harness names itself, and `harness_calls` the top-level shell functions
+  defined in that closure whose names appear in the harness outside comments and definition
+  lines, the same word rule the KVM entries use.
+- `bench_tiers` lists the `tier4-kvm` phases from `tests/os/run.sh` (`all` names the phases it
+  runs). Each phase entry follows the shell call graph from the phase function across every
+  top-level function defined in a `tests/os` script. Any word in a reached function body that
+  names a defined function counts as a call, whether it sits in an `if`, a `case` arm, after
+  an environment assignment or as an argument. The entry adds the scripts a reached function
+  names, and the scripts each reached file sources at top level. A script named with a
+  directory part (`$SCRIPT_DIR/../integration/run.sh`, `tests/os/lib/core.sh`) resolves only to the
+  tracked file at that path, so the e2e harness a phase runs is never mistaken for the KVM
+  driver `tests/os/run.sh`. An absolute path outside the repository, such as a file copied into
+  a container, falls back to the file's name. A column-0 `}` inside a heredoc does not end the
+  function around it. `tests` lists those files,
+  and `calls` the reached functions. `tier4-e2e` lists the modes with the harness phase flags each passes, the
+  flags a borrowed miner adds, and for `tests/integration/run.sh` the same harness record:
+  `harness_tests`, `harness_sources` and `harness_calls`.
+- `unknown_change_policy` keeps every gate required for a change no entry maps to or that
+  touches shared inputs. The manifest widens the proof a change gets; it never narrows it.
+
+`make test-tools` runs `python3 scripts/lint/proof-manifest.py --check`, so the Shell
+standalone job fails when the committed file differs from a fresh generation. Dropping a
+Make test, a threshold, a matrix leg, a stack-block suite, a KVM phase, a KVM leg call, a
+module the harness sources itself or a harness call to one of its functions shows up as a
+manifest diff in review. After an intended
+change, run `python3 scripts/lint/proof-manifest.py` and commit the result.
+`scripts/lint/test-proof-manifest.py` checks the required entries, that a stale or missing
+manifest fails the check, that an untracked workflow file changes nothing, and that deleting
+one source line regenerates a different entry: a stack-block suite, a KVM phase dispatch, the
+`phase_update_dashboard`, `rig_update_leg`, `_phase_reset_config` (in an `if`), the stack
+phase's `miner_backup_trial`,
+`rig_adopt_leg` (nested in a leg) and `provision_setup_failure_recovery` KVM leg calls, the e2e `run_lifecycle` call and
+the `run-svc-restart.sh` and `run-tari-wallet.sh` sources, the mini-stack payout scenario
+source, the macOS soak probe's `soak-record.sh` source and the stack suite's
+`tests/stack/lib/suite-blocks.sh` source.
+
+Closures are static: they follow file names and shell function calls, so an entry can list
+code a given run skips. The manifest does not see a removed assertion inside a file, a
+removed call to a function that reached code still names elsewhere (a mention in a quoted
+string, a `grep` pattern or a self-test helper counts), or a module dropped by a nested
+script when another script in the closure still names it. The `test-dashboard`,
+`test-frontend` and `test-browser` recipes are not read for files: their entries list every
+test file under the directory each one runs, so a recipe that stops running them is not a
+diff. Step-level `if:` conditions are not recorded, so the Shell standalone shard entry lists
+the union of its shards' tests; `scripts/lint/test-shell-aggregate.py` checks the shard
+selectors. It records no per-assertion identities, release-only e2e modes
+(xvb, image-upgrade) or timing baselines. No bench-ci or release gate reads it yet; those
+follow once consumers agree the contract (#3891).
+
 ## What a PR must prove
 
 The tier a change needs follows from the paths its diff touches, never from the size of the diff or
@@ -134,7 +198,8 @@ initial-load failure. `dashboard/tests/browser/osupdate-close.test.mjs` serves t
 clicks Close once after a refused update check, and asserts the native dialog is removed and
 `document.activeElement` is its actual OS-updates trigger. `osupdate-reboot-verdict.test.mjs` exhausts the
 300-attempt reconnect loop after a confirmed reboot, then delivers a terminal `updated` or `rolled_back` verdict to the
-same mounted component and asserts the Rebooting dialog clears. The [browser suite](browser-testing.md) runs production-page and component journeys through
+same mounted component and asserts the Rebooting dialog clears. `osupdate-stale-check.test.mjs` starts from a populated Check result,
+reboots, delivers each verdict and asserts that reopening the control shows only the running version (#3430). The [browser suite](browser-testing.md) runs production-page and component journeys through
 `make test-browser` in `browser.yml`, across Chromium, Firefox, WebKit and mobile Chromium.
 `backup-download.test.mjs` uses the production backup
 component over self-signed HTTPS, accepts the certificate interstitial without bypass flags,
@@ -358,6 +423,7 @@ the situations above; `missing` means nothing does yet, with the issue that owns
 | `firstboot-wizard` | covered | KVM (`pithead-firstboot.service`) |
 | `local-miner` | covered | KVM rig phase, via `pithead-boot` |
 | `os-update` | covered | KVM (appliance-only verb) |
+| `rig-update` | covered | KVM rig phase, its own leg (#4013) |
 | `factory-reset` | covered | KVM (appliance-only verb) |
 | `control-run-pending` | covered | DIY bench |
 | `egress-run-pending` | covered | firewall-on clearnet sync on the DIY bench |
@@ -568,7 +634,7 @@ the failure means.
 | Release signing chain and clock (#4012): a rig verifies only against its baked root, so the policy in `release-server.md` is tested at the real RAUC. A clock earlier than the newest `notBefore` in the baked keyring is refused by `os-update` and by the dashboard's verify and install verbs before RAUC runs, and the dashboard keeps the staged download; RAUC's `certificate has expired` and `not yet valid` verdicts are reported with the clock reading and a pointer to the policy, never as a bad signature; certificate time checks stay on. Tier 4 builds real bundles on the guest: a leaf under a new root is refused by the old keyring and verifies under the transition keyring, the old leaf still verifies, an expired leaf is refused with a correct clock in the text the updater matches, and a guest clock set to 2001 is refused with the clock named and then restored | `tests/os/selftest-os-update-clock.sh` (real `openssl` keyring, stubbed `rauc`) + battery `--phase update` legs 8 and 9 (`tests/os/phases/update-signing-legs.sh`) | 1 ✅ · 4 |
 | Cross-version update (#2056): `--phase update` builds both A/B slots from the SAME tree with different markers, so it proves the updater mechanism but nothing that only differs between two real releases. `--phase crossupdate` instead provisions a guest booted from a REAL prior build — bench-ci's tier4-kvm `options.old_image` resolves the newest appliance image cached for a commit strictly older than the one under test (a nightly `develop` run leaves one behind daily; once 2.0.0 exists this becomes the published release image) — and upgrades it to the candidate built from HEAD, waiting out pithead-boot's OWN commit gate (serving + doctor + status) rather than committing by hand, then asserting host identity survival, that the config the old version wrote is still honoured in LIVE runtime state (not just on disk), the complete stack via `pithead doctor`, no unit left failed, and the new dashboard image actually serves | battery `--phase crossupdate` (needs `$PITHEAD_OLD_IMAGE`; not in `--phase all`) | 4 ✅ (job 402 at `936a86c2`) |
 | Owner-level OS upgrade (#3911, #4193): a published appliance image, patched offline to also trust the dev-signed candidate, aged through the dashboard API and upgraded through the dashboard; `outcome=updated` within the boot-gate timeout plus 50%, a 10-minute soak with one extra reboot, and a hard-reset negative control that must roll back with a recorded cause | opt-in battery `--phase realupgrade` (or `realupgrade-main` and `realupgrade-negctl`); guest-less logic in `tests/os/selftest-realupgrade.sh` | 4 (KVM) |
-| Dashboard OS-update verbs: appliance-only refusals, host-derived target, resumable download (partial kept, `-C -` resume, headroom refusal), verify refusals (signature, compatible, variant, floor/downgrade, tag mismatch — bundle deleted), install writes the in-flight flag via the shared `os_update` path, an install that arrives while another pithead operation holds the machine comes back `rejected` rather than as a failed install — with the staged bundle kept for the retry and `rauc install` never reached (#1482) — reboot gated on an installed update, one verb per drain | `tests/stack/appliance/test-appliance-os-update-verbs.sh` (stubbed rauc/curl/systemctl/df) + `test_server.py`/`test_views.py`/`test_update_checker.py` + `osupdate.test.mjs` (resume chain, verdict banner, render gates) and `osupdate-close.test.mjs` (check-error Close reaches native dialog close in one click) and `osupdate-reboot-verdict.test.mjs` (a terminal verdict supersedes a stale Rebooting phase) | 1 ✅ |
+| Dashboard OS-update verbs: appliance-only refusals, host-derived target, resumable download (partial kept, `-C -` resume, headroom refusal), verify refusals (signature, compatible, variant, floor/downgrade, tag mismatch — bundle deleted), install writes the in-flight flag via the shared `os_update` path, an install that arrives while another pithead operation holds the machine comes back `rejected` rather than as a failed install — with the staged bundle kept for the retry and `rauc install` never reached (#1482) — reboot gated on an installed update, one verb per drain | `tests/stack/appliance/test-appliance-os-update-verbs.sh` (stubbed rauc/curl/systemctl/df) + `test_server.py`/`test_views.py`/`test_update_checker.py` + `osupdate.test.mjs` (resume chain, verdict banner, render gates) and `osupdate-close.test.mjs` (check-error Close reaches native dialog close in one click) and `osupdate-reboot-verdict.test.mjs` (a terminal verdict supersedes a stale Rebooting phase and discards the populated pre-reboot check, #3430) and the browser `osupdate-stale-check.test.mjs` (reopening after an `updated` or `rolled_back` verdict offers no stale update or Download) | 1 ✅ |
 | `os_bundle_meta`'s `[meta.pithead]` parse (#1093), pinned against a REAL `rauc info` capture, not a hand-written stand-in: `tests/stack/fixtures/rauc-info/` holds genuine `--output-format=shell` and `--output-format=json` output off one bundle built from the production `render_bundle_manifest` (recipe + refresh instructions in `capture.sh`, refresh when the RAUC package pin moves). The fake `rauc` in `tests/stack/appliance/test-appliance-os-update.sh` now answers format-honestly instead of returning the same fixture regardless of `--output-format`, so a caller that regressed to `json` — the shape RAUC 1.11 ships, which omits `[meta.*]` entirely — degrades to fail-closed "unstamped" for real in the suite, and `os_raise_data_floor` records the real bundle's own declared floor end to end through `os_update` | `tests/stack/appliance/test-appliance-os-update.sh` (real fixtures) | 1 ✅ |
 | Dashboard OS-update end-to-end: provision, check against a bench-local release server (root-owned test seam, honoured only when the harness build marker `/etc/pithead-test-marker` is present), download RESUMES from an interrupted transfer — proven by an independent witness (#1051: the server's own request log, not just the `resumed_from` field the test staged itself and which would hold even if curl silently restarted from zero), a floor above the running version refused with the #1393 premise (the plain below-floor door needs a downgrade bundle the leg does not build and is tier 1's, #1694) and a bad-signature refusal, both with honest errors, install + explicit reboot intent + boot-gated commit lands the new slot, persisted verdict reaches `/api/state`. The initial authenticated `/api/state` read waits up to 120 s for HTTP 200 and valid JSON, polling at 5 s intervals with requests capped at 8 s and the remaining deadline; timeout names the last HTTP code and at most 200 body bytes. A ready JSON body without `os_update` still fails immediately. | `tests/os/selftest-update-dashboard-readiness.sh` (transport/JSON retries, timeout diagnostics and unchanged state assertion) + battery `--phase update` leg 4 (+ the `provision` os_update presence check) | 1 (readiness fixtures) · 4 (current-head update phase required) |
 | Update-channel hardening (#4011): a tainted release tag, a release publishing no OS bundle, a bundle URL resolving off the release-host allowlist, more than five redirect hops, and a listing over the size cap or timed out are each refused with the refusal naming its reason and no partial bytes kept; the asset-host hop resolves and bytes are fetched only from the terminal URL; a final non-2xx answer discards the partial; version comparison is semantic (2.0.10 above 2.0.9); the check reports the channel's last advance and flags a non-advancing channel stale/frozen and an older offer a possible replay, keeping the high-water mark. | `tests/os/selftest-os-update-channel.sh` (stubbed curl drives every refusal through the real verbs) + battery `--phase update` leg 4 hostile listings (bench release server behind the guest seam: tainted tag, frozen channel, oversized listing, and recovery) | 1 · 4 (current-head update phase required) |

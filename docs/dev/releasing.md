@@ -61,12 +61,13 @@ bumps on the component pins for the same reason.
 
 Four pins that no Dependabot ecosystem can read are bumped by `.github/workflows/pin-bump.yml`, which runs
 daily and on `workflow_dispatch` (a dispatch defaults to a dry run that only reports). For each of the
-`monero`, `p2pool` and `xmrig-proxy` ARG pairs and the appliance's `RIGFORGE_REF`,
-`scripts/watch/pin-bump.sh` reads the latest stable upstream release, downloads the asset and
-refuses to go on unless its sha256 equals the digest GitHub publishes for it (Monero: the entry in
-`hashes.txt`, whose signature is not verified), then opens one `dependencies`-labelled PR per upstream
-version that moves the version and hash together, so a stale hash never lands. `RIGFORGE_REF` is
-resolved from the release tag to its commit. Monero only moves within its pinned minor: a release in
+`monero`, `p2pool` and `xmrig-proxy` ARG pairs, `scripts/watch/pin-bump.sh` reads the latest stable
+upstream release, downloads the asset and refuses to go on unless its sha256 equals the digest GitHub
+publishes for it (Monero: the entry in `hashes.txt`, whose signature is not verified), then opens one
+`dependencies`-labelled PR per upstream version that moves the version and hash together, so a stale
+hash never lands. The appliance's `RIGFORGE_VERSION`/`RIGFORGE_REF` pair has no asset to download: the
+script resolves the latest release tag to the commit it names, and the pin is that commit, which the
+rootfs build fetches as a commit-pinned archive. Monero only moves within its pinned minor: a release in
 a new minor is reported and never proposed, because that move stays a human decision (#1129). The Actions token
 opens these PRs, so they trigger no checks of their own: a maintainer pushes to the branch to start
 tiers 1 to 3, and the PR body names the live proof (a deployed stack, or an appliance boot) it needs before merge. A newer
@@ -95,8 +96,9 @@ The release ingredients manifest records the appliance's baked RigForge commit f
 The built-in miner's RigForge tree is baked at image build because nothing can be installed later: apt cannot
 run on the read-only root, and a read-write-remount install leaves its `/etc` state on the volatile overlay,
 where the first reboot breaks the compiler.
-One pin is not spelled as a version. The appliance pins RigForge by commit, so that a moved tag
-cannot change what is baked; the pin watcher resolves the latest release tag to the commit it names and
+The appliance pins RigForge by commit, so that a moved tag cannot change what is baked.
+`ARG RIGFORGE_VERSION` names the release that commit is, and a bump or a bake writes the version and
+the commit together; the pin watcher resolves the latest release tag to the commit it names and
 compares the two commits. Comparing the commit against the tag directly would read stale for ever,
 including straight after a correct bump.
 
@@ -362,7 +364,8 @@ verdict is printed as a warning and the rehearsal continues, so a preview still 
    generated CLI and top-level operator guides, but no source slices, appliance code, tests,
    developer docs, research, or image assets.
 
-   **When the version ships the appliance channel too, pass `--draft`.** Published release
+   **Pass `--draft`, or `--publish` to publish deliberately.** A real cut with neither is refused in
+   preflight (a `--dry-run` only warns), and the two flags are mutually exclusive. Published release
    assets are immutable — v1.18.0 shipped an asset that could not be amended and the whole
    version had to be withdrawn — and the appliance's `.img.xz`, `.raucb`, and checksum files are built,
    battery-tested and attached by hand *after* this stage (see
@@ -601,7 +604,8 @@ committed it ships in every bundle, so every install from that release on refuse
 — it produces one every one-click upgrade in the field rejects, and GitHub release assets are
 immutable, so the signature can never be attached afterwards. That is how v1.18.0 shipped unsigned
 and had to be withdrawn and re-cut. Preflight now aborts the cut instead, naming what is missing;
-`--unsigned` is the explicit, loud way to publish one anyway. The check runs on `--dry-run` too and
+`--unsigned` is the explicit, loud way to publish one anyway, with or without a committed
+`cosign.pub`. The check runs on `--dry-run` too and
 only the signing itself is skipped, so a rehearsal reports the decision the real cut will make —
 it used to sit inside the dry-run guard and could only ever print "signing OFF".
 
