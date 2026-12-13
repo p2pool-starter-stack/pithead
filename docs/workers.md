@@ -465,6 +465,24 @@ target version; the upgrade result line and any unsaved edits stay put, and a "w
 to report" note shows meanwhile. If the rig has not reported by then the note says so and asks for a
 reload. A rejected or failed upgrade is re-read once and shows its message without waiting.
 
+#### Restart a rig
+
+With the control channel on and the rig editable, Worker Inspect's **Restart rig…** (Advanced)
+restarts that rig's miner through the rig's own `POST /restart` on its control port. RigForge added
+the verb in v1.21.0 ([rigforge#874](https://github.com/p2pool-starter-stack/rigforge/issues/874)),
+so the dashboard offers it only for a rig whose fresh feed reports v1.21.0 or newer, and
+`POST /api/control/worker-restart` answers `409` for any other. The request carries the rig's name
+only; the host-side `worker-restart` action resolves the address and bearer from `config.json`, like
+`worker-apply`, and one restart runs per drain. The rig's token needs the restart grant
+(`ACCESS_TOKENS_RESTART` on the rig, or the main `ACCESS_TOKEN`).
+
+The runner polls the rig's `/status?change_id=…` for about 90 seconds. `applied` means the miner
+reports a live hashrate again; `failed` means it restarted and never went live; `rejected` carries
+the rig's reason (a thermal hold, or another apply or upgrade in flight, which the rig answers with
+`409`); `throttled` means the rig's own 60-second window. A restart still running at the cap is
+recorded as `accepted`. A rig that answers `404` predates the verb. Poll the outcome with
+`GET /api/control/result?id=…` like any control request.
+
 #### Update all rigs
 
 `GET /api/control/worker-upgrade-all` lists what an update-all run would do, and `POST` starts it.

@@ -6,6 +6,7 @@ import { WorkerField, WorkerInspect } from "../workers/workerview.mjs";
 import { rigDonation } from "./donation-model.mjs";
 import { DonationControl } from "./machines-donation.mjs";
 import { rigHealth, rigView } from "./machines-model.mjs";
+import { RigRestart } from "./machines-restart.mjs";
 
 export class RigInspector extends WorkerInspect {
   constructor(props) {
@@ -130,6 +131,12 @@ export class RigInspector extends WorkerInspect {
         detail.writable_keys?.includes("DONATION")
           ? html`<${DonationControl} name=${this.props.name} worker=${this.props.worker} rigConfig=${detail.rig_config}
         earnings=${this.props.earnings} canEdit=${!blocked && !busy} onDone=${() => this.load()} />`
+          : null
+      }
+      ${
+        detail.restart_supported
+          ? html`<${RigRestart} name=${this.props.name} canEdit=${!blocked && !busy}
+        onDone=${() => this.load()} />`
           : null
       }
       <h3>Configuration</h3>

@@ -14,7 +14,7 @@ from mining_dashboard.service import audit_service, control_service
 from mining_dashboard.service.health.update_checker import parse_semver
 from mining_dashboard.service.metrics import build_metrics, share_reject_pct
 from mining_dashboard.service.workers import worker_adopt, worker_refresh
-from mining_dashboard.web import fleet_upgrade_views
+from mining_dashboard.web import fleet_upgrade_views, worker_restart_views
 from mining_dashboard.web.config_commit import approval_envelope, config_request
 from mining_dashboard.web.miner_connection import handle_miner_connection
 from mining_dashboard.web.views import diagnostics_views, download_views, log_views, sovereign_views
@@ -596,8 +596,6 @@ def create_app(state_manager, latest_data_ref, notify=None):
             web.get("/api/access", handle_access_log),
         ]
     )
-    # Control channel (#33): routes exist only when the feature is on — off means 404, not 403.
-    # Read at call time (not import) so tests can flip the flag per-app.
     if config.DASHBOARD_CONTROL_ENABLED:
         app.add_routes(
             [
@@ -611,6 +609,7 @@ def create_app(state_manager, latest_data_ref, notify=None):
                 web.post("/api/control/worker-apply", handle_worker_apply),
                 web.post("/api/control/worker-upgrade", handle_worker_upgrade),
                 *fleet_upgrade_views.routes(),
+                *worker_restart_views.routes(),
                 web.post("/api/control/backup", handle_control_backup),
                 web.get("/api/control/backup-download", download_views.handle_backup_download),
                 web.post("/api/control/os-update", handle_control_os_update),

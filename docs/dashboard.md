@@ -165,8 +165,13 @@ inspector when the page loads; a name no rig reports shows the list as normal. C
 that a destination link opened returns focus to the page title, and navigating away closes it —
 but while an edit is unsaved or an apply runs, the inspector counts as an unsaved change, so
 browser Back asks first and keeps the dialog, exactly like the inspector's own Close guards.
-The inspector shows no chart ranges and no per-rig change history. **Restart** is not offered:
-no rig restart verb exists yet ([#3825](https://github.com/p2pool-starter-stack/pithead/issues/3825)).
+**Restart** appears in Advanced for an adopted rig that reports a fresh RigForge feed from
+v1.21.0 or newer, the first release with a restart verb; a rig on an older release, or one whose
+feed has gone stale, shows no Restart. **Restart rig…** asks for a confirmation, and the miner
+then stops hashing for about a minute. The panel shows the rig's settled answer (applied, failed,
+rejected or throttled), not that the request was accepted; past the host runner's 90-second poll
+it says the restart is still running on the rig. Close is not held while a restart runs. The
+inspector shows no chart ranges and no per-rig change history.
 
 ## Overview in the lean preview
 
