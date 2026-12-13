@@ -26,12 +26,6 @@ source "${BASH_SOURCE[0]%/*}/lib/redact-addr.sh"
 # rig again — a single-threaded battery script, so the swap is safe exactly as long as nothing
 # reads the globals mid-swap, which nothing here does.
 
-# How long to wait for BOTH the rig's and the coordinator's own accepted counters to move off zero,
-# once the rig is mining at the coordinator. Measured, not inferred (the issue's own "measure
-# first" ask): job 720 (#2063) had BOTH counters at accepted=1 within ~106s of the rig resuming
-# mining at the coordinator, on a 4-vCPU guest with no hugepages and no MSR tuning. 600s is that
-# measurement with a ~5.5x margin, not the original 1800s guess. PITHEAD_OS_RIG_SHARE_WINDOW_SEC
-# overrides it if a slower bench needs more.
 RIG_SHARE_WINDOW_SEC="${PITHEAD_OS_RIG_SHARE_WINDOW_SEC:-600}"
 
 # Destroy the coordinator guest by name, independent of whatever the global $VM/$DISK/$SERIAL
@@ -90,12 +84,6 @@ rig_share_leg() { # <image> <mh> <rpc> <zmq> <mu> <mp> <th> <grpc> <rig-ip>
     local coord_vm="${rig_vm}-coord" coord_disk="${rig_disk%.img}-coord.img" coord_serial="${rig_serial%.log}-coord.log"
 
     info "share leg (#2063) — the rig mines against a coordinator this battery itself boots, not its own sshd"
-    # kvm_preflight's default 20480 MiB bar (#1059) is sized for ONE more 16 GiB guest, which is
-    # exactly what's being booted here — the rig guest is ALREADY running at this point, so the
-    # live MemAvailable reading already nets its usage out. Doubling the bar (job 719, #2063: host
-    # MemAvailable=31089 MiB with the rig guest already up, comfortably enough for a second 16 GiB
-    # guest) double-counted memory the rig guest already holds and refused a boot the host could
-    # in fact back.
     kvm_preflight || return 1
 
     VM="$coord_vm" DISK="$coord_disk" SERIAL="$coord_serial" ip=""

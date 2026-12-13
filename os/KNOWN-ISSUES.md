@@ -281,7 +281,7 @@ stack does neither (#2681).
 
 The reduced pool's 2048 pages are MEASURED (#2685), not derived: a tier4-e2e run samples each
 daemon's own `/proc/<pid>/smaps_rollup` every 10 s across a synced local-node scenario, lifecycle
-and auth-fail-closed, and takes the peak — job 1115@701013bb1faaea1a9a337cde16dbe79fbca797d1 measured p2pool at 1305 pages and
+and auth-fail-closed, and takes the peak. One such run measured p2pool at 1305 pages and
 monerod at 129 (an upper bound: its per-thread verification scratchpads scale with the measuring
 bench's own thread count, above a reduced-tier appliance's). Combined peak 1434, +256 for the two
 processes' second-seed caches (a seed switch is roughly every 2.8 days, so a normal run does not

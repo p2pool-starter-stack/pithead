@@ -89,8 +89,6 @@ if ! (
     echo "image-upgrade rejected the complete remote-node contract" >&2
     exit 1
 fi
-# #2057 job 978: the guest gets the node as an IPv4 literal resolved on the bench host; a name
-# with no IPv4 address fails with the sub-step alone, never the name.
 if (
     getent() {
         case "$2" in

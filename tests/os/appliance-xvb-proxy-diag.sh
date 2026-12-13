@@ -3,12 +3,6 @@
 source "${BASH_SOURCE[0]%/*}/lib/redact-addr.sh"
 # Sourced by appliance-xvb-routing-leg.sh; kept apart to hold that file under its budget.
 
-# #2733 (jobs 1211, 1863, 1920, 2183): the restore died to a ConnectTimeout / "No route to host" on
-# the proxy API while the journal showed the container running for most of the window, and the
-# retained evidence could not say whether the container was down or its address was unreachable
-# from the dashboard. Bounded read-only diagnostics name the container's state, a plain TCP connect
-# from the dashboard to the same address the actuator dials, and the proxy's last log lines.
-# Never restart the proxy for diagnostics: the sync gate owns its lifecycle.
 _xvb_proxy_diag_payload() {
     printf '%s\n' "import socket" \
         "from mining_dashboard.config.config import PROXY_API_PORT, PROXY_HOST" \

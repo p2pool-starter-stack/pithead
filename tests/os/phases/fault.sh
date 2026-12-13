@@ -50,8 +50,6 @@ phase_fault() {
             bad "A$i: could not set the console aside before restarting the guest — its boot could not be judged, so the leg stops here"
             return
         }
-        # A start that fails leaves no guest to judge: that is the harness, not a brick (#2746:
-        # jobs 220 and 129 read an A1 console with not one byte after the cut).
         start_out=$(virsh start "$VM" 2>&1) || {
             bad "A$i: virsh start failed after the cut, so no boot was judged: $(tr -s '\n' ' ' <<<"$start_out" | cut -c1-200)"
             return
@@ -141,8 +139,6 @@ phase_fault() {
         bad "B: could not set the console aside before restarting the guest — its boot could not be judged, so the leg stops here"
         return
     }
-    # A start that fails leaves no guest to judge: that is the harness, not a brick (#2746:
-    # jobs 220 and 129 read an A1 console with not one byte after the cut).
     start_out=$(virsh start "$VM" 2>&1) || {
         bad "B: virsh start failed after the cut, so no boot was judged: $(tr -s '\n' ' ' <<<"$start_out" | cut -c1-200)"
         return

@@ -31,20 +31,11 @@ _pred_settles_now() { return 0; }
 res='{"status":"accepted","change_id":"c-banner"}'
 out="$(_settle_worker_apply max_temp_c "the rig to report max_temp_c=101 applied" "$res" _pred_settles_now)"
 assert_eq "the settle's stdout is the result and nothing else" "$out" "applied|max_temp_c|c-banner"
-# Second conjunct, and a DIFFERENT mechanism on purpose: the wrong fix for the above is to delete
-# the banner from wait_for, which would silence progress reporting for every other wait in the
-# harness. Assert it is still emitted — on stderr, where wait_for's own timeout warning goes.
 err="$(_settle_worker_apply max_temp_c "the rig to report max_temp_c=101 applied" "$res" _pred_settles_now 2>&1 >/dev/null)"
 assert_contains "the progress banner is redirected, not deleted" "$err" "waiting for the rig to report max_temp_c=101 applied"
 assert_contains "the accepted request's ID is in the wait banner" "$err" "change_id=c-banner"
 
 echo "== _history_row_status: the row is read by change_id, never 'the newest' (#1471) =="
-# _worker_detail is the CALLER's, injected exactly like the readback predicates this module already
-# takes as arguments; these cases supply it directly rather than through a rig or a server.
-# The wanted row is deliberately NOT first, and the ordering is the whole case: with c-mine first
-# a `first(.history[]?)` mutation — matching the newest row instead of the change_id — returns it
-# anyway, and this assertion goes green against the very defect it names. The status values differ
-# too, so the mutation is caught on the VALUE and not only on the row's absence.
 STUB_HIST='[{"change_id":"c-newer","status":"failed"},{"change_id":"c-mine","status":"applied"}]'
 _worker_detail() { printf '{"history":%s}' "$STUB_HIST"; }
 assert_eq "the row for THIS change_id is read, not the newest one" \

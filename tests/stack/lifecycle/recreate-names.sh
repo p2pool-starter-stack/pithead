@@ -1,7 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# compose_up_checked renames a container an interrupted recreate left under compose's temporary
-# "<12-hex>_<name>" (#2595). Sourced by tests/stack/test-lifecycle.sh.
 
 echo "== unit: an apply never ends with a service under compose's recreate name (#2595) =="
 RN="$SANDBOX/recreate-names"

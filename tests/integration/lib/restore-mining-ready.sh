@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 
-_restore_mining_running() { # -> 0 when p2pool and xmrig-proxy are both running now
+_restore_mining_running() {
     on_bench "cd '$RESTORE_DIR' && running=\$(timeout --kill-after=2 10 docker compose ps --services --status running) && grep -Fxq p2pool <<<\"\$running\" && grep -Fxq xmrig-proxy <<<\"\$running\""
 }
 

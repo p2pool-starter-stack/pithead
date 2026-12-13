@@ -166,10 +166,6 @@ case "$MM_RX_LOG" in
 *) it_pass "no log is read when the start time is unknown" ;;
 esac
 
-# podman's StartedAt (#2326). The appliance answers `docker inspect` through the podman-docker shim,
-# which prints Go's time.String(); docker-compose refuses that as `--since` before sending any
-# request, so the capture was empty on every appliance run. Captured shape, from the guest journal
-# of job 69@90f47ed631 (podman's own event lines carry the same rendering).
 MM_RX_STARTED="2026-09-20 05:54:04.957178532 +0000 UTC"
 : >"$MM_RX_LOG_FILE"
 mm_capture_startup >/dev/null

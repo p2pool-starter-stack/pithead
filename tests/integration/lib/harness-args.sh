@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-validate_harness_args() { # reads HARNESS_ARGS[]; sets HARNESS_PHASE_ARGS, HARNESS_SCENARIO_ARGS, TARGETED_SCENARIO_ARGS
+validate_harness_args() {
     HARNESS_PHASE_ARGS=""
     unset TARGETED_SCENARIO_ARGS
     ROTATE_FIXTURE_ATTESTATION=""

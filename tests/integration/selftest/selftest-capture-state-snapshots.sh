@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# capture_state_snapshots (#2057, job 1190): a failure names which mount and which of the four
-# checks it stopped at, in $UPGRADE_SNAPSHOT_REASON, never a full source path; a data-dir bind
-# mount must reflink or be refused, and only a named volume may be fully copied.
 set -euo pipefail
 
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

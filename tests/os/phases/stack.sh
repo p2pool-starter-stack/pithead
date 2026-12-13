@@ -31,17 +31,6 @@ source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
 # password, $7 tari host (empty means tari.mode=off, #1855), $8 tari grpc port.
 stack_browser_config() {
     local cfg th="${7:-}" grpc="${8:-0}"
-    # local_miner is left untouched at the wizard's own served default (enabled: true,
-    # dashboard/mining_dashboard/wizard_config.py) rather than forced — a real appliance mines
-    # with its own CPU by default, remote-node or not. Job 397 measured that default adding a
-    # "local-miner" topology node the DIY gate's canonical-node-set assertion has never seen,
-    # because the DIY bench's own persistent config happens to carry it disabled; that is a gap
-    # in the assertion's expected list, filed separately, not a config choice for this phase to
-    # suppress by diverging from the wizard's default.
-    # xvb.enabled stays true even though no invocation here drives XvB routing today: it is the
-    # baseline the #2444 row will need the moment that probe is readable enough to run from this
-    # phase, and holding it keeps this guest byte-identical to the one job 633 passed against, so
-    # that job stays a valid comparison for the next run rather than a differently-configured one.
     cfg=$(printf '%s' "$1" | jq -c --arg m "$HARNESS_WALLET" --arg t "$HARNESS_TARI" \
         '.monero.wallet_address = $m | .tari.wallet_address = $t | .p2pool.pool = "mini" |
          .xvb.enabled = true') || return 1
@@ -91,12 +80,6 @@ _stack_run_integration() { # <label> <extra args...>
         # rest of the battery already writes through, so it costs nothing to keep.
         bad "DIY gate vs. appliance channel: $label (exit $rc)"
         os_redact_addr <"$out" | sed 's/\x1b\[[0-9;]*m//g'
-        # The DIY gate's own per-scenario capture (lib.sh:capture_artifacts) writes status/doctor/
-        # compose/api-state into results/<scenario>/ on THIS host, and bench-ci collects fixed paths
-        # only — so job 497 could not answer "what did `pithead status` actually say" for a leg that
-        # failed on a status wait (#2062). Route them through this phase's own stdout, which already
-        # tees into the collected kvm-<phase>.log. Already redacted at the point they were written;
-        # logs.txt is skipped (200 container-log lines) and each file is bounded.
         local f
         for f in "$SCRIPT_DIR/../integration/results"/*/{status,doctor,compose-ps}.txt \
             "$SCRIPT_DIR/../integration/results"/*/api-state.json; do
@@ -221,12 +204,6 @@ _provision_remote_node_coordinator() { # <image> <monero-host> <rpc> <zmq> <user
     }
     ok "coordinator: /api/state answers — provisioning released the stack"
 
-    # p2pool takes noticeably longer than dashboard+caddy to report ready (image pull, its own
-    # startup sequence) — job 454 (#2062) measured --check running against a guest whose p2pool
-    # container hadn't started yet, six minutes after dashboard+caddy both had, failing every
-    # p2pool-dependent assertion (container up, workers online, stratum hashes, merge-mining) for
-    # a reason that had nothing to do with any of them. Wait for it explicitly rather than let the
-    # DIY gate's own first invocation discover it missing.
     local deadline2=$(($(date +%s) + 1500)) names=""
     while [ "$(date +%s)" -lt "$deadline2" ]; do
         names=$(SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}" _ssh "podman ps --format '{{.Names}}'" 2>/dev/null | tr '\n' ' ')
@@ -289,13 +266,4 @@ phase_stack() {
     _stack_run_integration "lifecycle, fault-injection, hardening, auth-fail-closed" \
         --scenario remote-main-secure-tari "${remote_extra[@]}" \
         --lifecycle --fault-injection --hardening --auth-fail-closed
-    # Two more parity rows from #2062's table are deliberately NOT driven here, because this guest
-    # cannot satisfy their inputs and a row that cannot pass proves nothing where it sits:
-    #   * remote-tari-main-secure sets monero.mode=local (tests/integration/scenarios.sh), so it
-    #     starts a local monerod with an empty database on a scratch virtual disk. Job 510 measured
-    #     the whole sync-gated half of that scenario red for that one reason — synced, both ZMQ
-    #     rows, the sync panel, stratum hashes — while the SAME job's remote-node invocations
-    #     passed all of them minutes earlier. Needs a guest with a seeded chain: #2443.
-    #   * --xvb-routing-smoke's Tor-isolation probe fails on this channel and discards its own
-    #     output, so the red is unreadable and cannot be acted on from here: #2444.
 }

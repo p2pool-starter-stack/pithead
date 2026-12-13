@@ -158,7 +158,7 @@ own healthcheck verdict, tor's bootstrap and warning lines from its whole log, a
 A dump whose `ssh` fails says so, with the ssh error, instead of printing an empty section. The
 restore leg reds its row and dumps as soon as a provisioning unit ends `failed`, before it takes the
 backup (#2725). The backup restarts the stack through `pithead-boot`, and on an unhealthy tor
-`pithead-boot` reboots the guest, which erased job 1194's evidence. The provision phase's onion-exposure leg calls the same dump,
+`pithead-boot` reboots the guest, which erased the evidence of an earlier bench run. The provision phase's onion-exposure leg calls the same dump,
 after the tail of the refused `./pithead apply -y` output, when that apply fails (#2680).
 
 Keep the registry host, port and CA path out of this repo: they are bench topology. The working
