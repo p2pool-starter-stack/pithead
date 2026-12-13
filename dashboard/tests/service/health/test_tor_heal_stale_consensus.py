@@ -267,3 +267,15 @@ def test_only_local_nodes_can_trigger_a_peerless_reset():
     assert local_peer_health(tari, True, monero, True) == {"tari": tari, "monerod": monero}
     assert local_peer_health(tari, False, monero, True) == {"monerod": monero}
     assert local_peer_health(tari, None, monero, False) == {}
+
+
+async def test_a_held_host_lock_defers_the_peerless_reset():
+    host = Host(stale=False)
+    healer, now, patches = make(host, peerless={"tari": Peers(since=0.0, peers=0)})
+    healer._host_lock_free = lambda: False
+    with patches[0], patches[1], patches[2]:
+        await cycle(healer, now, 2)
+        assert host.submits == []
+        healer._host_lock_free = lambda: True
+        await cycle(healer, now, 1)
+    assert host.submits == ["tor-recover:tari"]

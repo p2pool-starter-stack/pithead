@@ -257,6 +257,8 @@ class TorHistoryMixin:
         self._disruptive = [t for t in self._disruptive if now - t < DISRUPTIVE_WINDOW_SEC]
         if now < self._stale_due or len(self._disruptive) >= MAX_DISRUPTIVE_PER_DAY:
             return False
+        if not self._host_lock_free():
+            return False
         if self.consensus_stale:
             evidence = f"cached consensus {self.consensus_age_sec} s old while clearnet probes pass"
         else:

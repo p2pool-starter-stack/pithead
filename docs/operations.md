@@ -1059,7 +1059,8 @@ cooldown. A routine reading is written to the control audit only when it finds a
 
 A Tari node or local monerod with no peers for 20 minutes while probes pass is the reason
 `peerless-tari` or `peerless-monerod`. The heal logs it with the cache age, then requests
-`tor-recover` naming the service, under the same jitter, daily cap and six-hour retry. The host
+`tor-recover` naming the service, under the same jitter, daily cap and six-hour retry, and never
+while a host operation holds the pithead lock. The host
 accepts `peerless-tari` only while the Tari container runs, and `peerless-monerod` only when its
 own Monero RPC reading shows no outgoing peers. After an applied reset the heal waits up to
 15 minutes for every peerless service to report peers again: it alerts that the service
