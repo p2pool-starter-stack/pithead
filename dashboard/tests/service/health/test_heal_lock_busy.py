@@ -4,11 +4,12 @@ from unittest.mock import AsyncMock, patch
 from mining_dashboard.client.docker.docker_control import LockBusy
 from mining_dashboard.service.health import monerod_redial as mr
 from mining_dashboard.service.health.monerod_redial import MonerodRestartBudget
-from mining_dashboard.service.health.p2pool_heal import ZERO_PEERS_AFTER_SEC
+from mining_dashboard.service.health.p2pool_heal import P2POOL_START_ATTEMPTS, ZERO_PEERS_AFTER_SEC
 from mining_dashboard.service.health.tor_heal import COOLDOWN_SEC, MAX_ATTEMPTS, TorEgressHealer
 from tests.service.health.test_monerod_redial import _Rig
 from tests.service.health.test_p2pool_heal import _healer as _p2pool_healer
 from tests.service.health.test_p2pool_heal import _peerless_for
+from tests.service.health.test_p2pool_heal import _stats as _p2pool_stats
 from tests.service.health.test_tor_heal import _Clock, _FakeDocker
 from tests.service.health.test_tor_heal_monerod_budget import _heal_to_the_restart
 
@@ -49,7 +50,10 @@ async def test_tor_restart_deferred_by_the_lock_keeps_its_attempt_and_retries(ca
     )
     with (
         patch(f"{TOR}.asyncio.sleep", AsyncMock()),
-        patch(f"{TOR}.get_container_health", AsyncMock(return_value={})),
+        patch(
+            f"{TOR}.get_container_health",
+            AsyncMock(return_value={"tor": {"started_at": 100.0}}),
+        ),
         patch(f"{TOR}.control_service.submit", return_value="i"),
         patch(f"{TOR}.control_service.result", return_value={"status": "applied"}),
     ):
@@ -57,13 +61,14 @@ async def test_tor_restart_deferred_by_the_lock_keeps_its_attempt_and_retries(ca
         for _ in range(MAX_ATTEMPTS):
             clock.t += COOLDOWN_SEC
             await h.check()
-        before = (h._last_attempt, list(h._disruptive), h._own_restart)
+        before = (h._last_attempt, list(h._disruptive))
         clock.t += COOLDOWN_SEC
         with caplog.at_level(logging.WARNING, logger="TorHeal"):
             await h.check()
         assert docker.calls == [("busy", "tor")]
         assert h._attempts == MAX_ATTEMPTS - 1
-        assert (h._last_attempt, h._disruptive, h._own_restart) == before
+        assert (h._last_attempt, h._disruptive) == before
+        assert h._own_restart is False
         assert "Restarting Tor" not in caplog.text
         clock.t += COOLDOWN_SEC
         await h.check()
@@ -96,6 +101,27 @@ async def test_p2pool_restart_deferred_by_the_lock_spends_nothing_and_retries(ca
     assert len(healer._restarts) == 1
     audit.assert_awaited_once_with("restart", "applied", "p2pool")
     assert docker.start_waits == [True]
+
+
+async def test_p2pool_late_start_queues_its_start_if_busy():
+    class _Unconfirmed(_BusyDocker):
+        async def start(self, container, **kwargs):
+            await super().start(container, **kwargs)
+            return len(self.start_waits) > P2POOL_START_ATTEMPTS
+
+    docker = _Unconfirmed(busy=0)
+    healer, clock = _p2pool_healer(docker)
+    health = AsyncMock(return_value={"p2pool": {"running": True}})
+    with (
+        patch(f"{P2POOL}.get_container_health", health),
+        patch(f"{P2POOL}.asyncio.sleep", AsyncMock()),
+    ):
+        await _peerless_for(healer, clock, ZERO_PEERS_AFTER_SEC)
+        assert docker.start_waits == [True] * P2POOL_START_ATTEMPTS
+        health.return_value = {"p2pool": {"running": False}}
+        await healer.check(_p2pool_stats())
+    assert docker.start_waits == [True] * (P2POOL_START_ATTEMPTS + 1)
+    assert healer._late_starts == 0
 
 
 async def test_monerod_redial_deferred_by_the_lock_spends_no_budget(monkeypatch):
