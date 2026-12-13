@@ -318,6 +318,7 @@
         "tests/os/selftest-rig-config-meta-wait.sh",
         "tests/os/selftest-rig-control-readiness.sh",
         "tests/os/selftest-rig-failure-evidence.sh",
+        "tests/os/selftest-rig-update.sh",
         "tests/os/selftest-rollback-verdict.sh",
         "tests/os/selftest-row-payloads.sh",
         "tests/os/selftest-run-modules.sh",
@@ -573,6 +574,7 @@
             "tests/os/rig-control-off-leg.sh",
             "tests/os/rig-failure-evidence.sh",
             "tests/os/rig-share-leg.sh",
+            "tests/os/rig-update-leg.sh",
             "tests/os/rollback-verdict.sh",
             "tests/os/run.sh",
             "tests/os/secure-boot-boot-verdict.sh",
@@ -756,6 +758,7 @@
             "tests/os/rig-control-off-leg.sh",
             "tests/os/rig-failure-evidence.sh",
             "tests/os/rig-share-leg.sh",
+            "tests/os/rig-update-leg.sh",
             "tests/os/rollback-verdict.sh",
             "tests/os/run.sh",
             "tests/os/secure-boot-boot-verdict.sh",
@@ -884,6 +887,7 @@
         "dashboard/tests/browser/onion.test.mjs",
         "dashboard/tests/browser/osupdate-close.test.mjs",
         "dashboard/tests/browser/osupdate-reboot-verdict.test.mjs",
+        "dashboard/tests/browser/osupdate-stale-check.test.mjs",
         "dashboard/tests/browser/restore.test.mjs",
         "dashboard/tests/browser/security.test.mjs",
         "dashboard/tests/browser/support-bundle.test.mjs",
@@ -935,6 +939,7 @@
         "dashboard/tests/browser/onion.test.mjs",
         "dashboard/tests/browser/osupdate-close.test.mjs",
         "dashboard/tests/browser/osupdate-reboot-verdict.test.mjs",
+        "dashboard/tests/browser/osupdate-stale-check.test.mjs",
         "dashboard/tests/browser/restore.test.mjs",
         "dashboard/tests/browser/security.test.mjs",
         "dashboard/tests/browser/support-bundle.test.mjs",
@@ -1847,7 +1852,6 @@
           "tests/stack/test-clearnet-firewall.sh",
           "tests/stack/test-connection-announce.sh",
           "tests/stack/test-egress-map.sh",
-          "tests/stack/test-host-firewall.sh",
           "tests/stack/test-monero-chain.sh",
           "tests/stack/test-monero-entrypoint.sh",
           "tests/stack/test-monero-tari.sh",
@@ -1855,7 +1859,6 @@
           "tests/stack/test-p2pool-tari-off.sh",
           "tests/stack/test-payout-wallet-pairs.sh",
           "tests/stack/test-recovery-address-gates.sh",
-          "tests/stack/test-rig-worker.sh",
           "tests/stack/test-sync-gate-rearm.sh",
           "tests/stack/test-tari-chain.sh",
           "tests/stack/test-tari-fork-rewind.sh",
@@ -1877,6 +1880,8 @@
         ],
         "4": [
           "tests/stack/control/test-control-editable-allowlist.sh",
+          "tests/stack/test-host-firewall.sh",
+          "tests/stack/test-rig-worker.sh",
           "tests/stack/test-spool-audit.sh",
           "tests/stack/test-worker-config.sh"
         ],
@@ -2432,15 +2437,22 @@
         "pull_request",
         "push"
       ],
-      "id": "shell/shell-standalone",
-      "job": "shell-standalone",
+      "id": "shell/shell-standalone-shard",
+      "job": "shell-standalone-shard",
       "make_targets": [
         "pithead",
-        "test-integration-selftest",
+        "test-integration-harness-selftest",
+        "test-os-selftest",
         "test-tools"
       ],
-      "matrix": {},
-      "name": "Shell tests (standalone suites + tooling)",
+      "matrix": {
+        "shard": [
+          "recovery-contracts",
+          "integration-selftest",
+          "os-selftest"
+        ]
+      },
+      "name": "Shell standalone shard (${{ matrix.shard }})",
       "platforms": [
         "ubuntu-24.04"
       ],
@@ -2453,6 +2465,7 @@
         "scripts/lint/test-package-appliance.sh",
         "scripts/lint/test-proof-manifest.py",
         "scripts/lint/test-sanitize-test-log.sh",
+        "scripts/lint/test-shell-aggregate.py",
         "scripts/release/capture-packages.sh",
         "scripts/watch/pin-bump.sh",
         "scripts/watch/test-os-package-watch.py",
@@ -2672,6 +2685,7 @@
         "tests/os/selftest-rig-config-meta-wait.sh",
         "tests/os/selftest-rig-control-readiness.sh",
         "tests/os/selftest-rig-failure-evidence.sh",
+        "tests/os/selftest-rig-update.sh",
         "tests/os/selftest-rollback-verdict.sh",
         "tests/os/selftest-row-payloads.sh",
         "tests/os/selftest-run-modules.sh",
@@ -2709,8 +2723,28 @@
         "tests/stack/standalone/test_tor_reset.sh",
         "tests/stack/standalone/test_tor_saturated_fixture.py",
         "tests/stack/standalone/test_tor_unsaturated_reset.sh",
-        "tests/watch/test-find-open-issue.sh"
+        "tests/watch/test-find-open-issue.sh",
+        "tests/watch/test-trivyignore-publish.sh"
       ],
+      "workflow": "shell.yml"
+    },
+    {
+      "condition": "always()",
+      "events": [
+        "pull_request",
+        "push"
+      ],
+      "id": "shell/shell-standalone",
+      "job": "shell-standalone",
+      "make_targets": [],
+      "matrix": {},
+      "name": "Shell tests (standalone suites + tooling)",
+      "platforms": [
+        "ubuntu-24.04"
+      ],
+      "pull_request_branches": "all",
+      "pull_request_paths": "all",
+      "tests": [],
       "workflow": "shell.yml"
     },
     {

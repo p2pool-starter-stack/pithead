@@ -66,7 +66,7 @@ if "tests/os/phases/pool-heal.sh" not in [
     for t in p["tests"]
 ]:
     fail("p2pool-heal phase file not mapped")
-if "tests/os/selftest-tls-continuity.sh" not in gates["shell/shell-standalone"]["tests"]:
+if "tests/os/selftest-tls-continuity.sh" not in gates["shell/shell-standalone-shard"]["tests"]:
     fail("globbed OS selftests missing from the standalone gate")
 
 phases = [p["phase"] for p in committed["bench_tiers"]["tier4-kvm"]["phases"]]
