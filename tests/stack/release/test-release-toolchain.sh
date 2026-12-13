@@ -47,7 +47,6 @@ SH
             for t in shellcheck shfmt node npm uv uvx go; do
                 assert_contains "every missing tool is named" "$rt_out" "$t"
             done
-            # MUTATION PROOF: remove the effective PATH diagnostic.
             assert_contains "failure prints effective PATH" "$rt_out" "Effective PATH: $RTB"
             # MUTATION PROOF: restore the bypass hint in the error text.
             assert_not_contains "missing-tool error has no bypass hint" "$rt_out" "--skip-tests"
@@ -68,7 +67,6 @@ SH
     for t in shellcheck shfmt node npm uv uvx go; do
         assert_contains "every resolved tool path is logged" "$rt_out" "$RT_TOOLS/$t"
     done
-    # MUTATION PROOF: append RELEASE_TOOL_PATH rather than prepend it.
     assert_contains "tool directory is first on PATH" "$rt_out" "FIRST=$RT_TOOLS"
 done
 rt_out="$(
@@ -100,7 +98,6 @@ SH
 assert_rc "real preflight rejects missing shfmt in dry run" "$?" "1"
 # MUTATION PROOF: remove the missing-tool diagnostic.
 assert_contains "missing tool -> preflight fails fast (#426)" "$rt_out" "Missing lint/test tool(s)"
-# MUTATION PROOF: omit shfmt from LINT_TOOLCHAIN.
 assert_contains "the missing tool is named (#426)" "$rt_out" "shfmt"
 assert_contains "error points at the provisioning doc (#426)" "$rt_out" "release-server.md"
 for t in shellcheck shfmt node npm uv uvx go; do rm -f "$RTB/$t"; done

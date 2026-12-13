@@ -177,7 +177,7 @@ lint-py: ## ruff lint + format check on all repo Python (ruff runs via uv from t
 	uv run --locked --project dashboard --extra dev ruff format --check .
 
 lint-npm-install:
-	cd .config && npm ci --prefer-offline
+	cd .config && npm ci --prefer-offline --ignore-scripts
 
 lint-js: lint-npm-install ## Biome lint + format check on the static frontend (config: biome.json)
 	.config/node_modules/.bin/biome check .
