@@ -105,6 +105,51 @@ assert_contains "the missing tool is named (#426)" "$rt_out" "shfmt"
 assert_contains "error points at the provisioning doc (#426)" "$rt_out" "release-server.md"
 for t in shellcheck shfmt node npx uv uvx go; do rm -f "$RTB/$t"; done
 
+echo "== unit: a real cut's preflight refuses without --draft or --publish (#4353) =="
+rt_out="$(
+    rt_drive <<'SH'
+DRY_RUN=0
+DRAFT=0
+PUBLISH=0
+unset PITHEAD_REHEARSAL
+bash() { :; }
+git() { printf '%s\n' "$ROOT_FOR_PREFLIGHT"; }
+docker() { :; }
+require_clean_release_tree() { :; }
+require_release_toolchain() { :; }
+apply_signing_defaults() { :; }
+resolve_signing() { :; }
+check_verifier_image() { echo "VERIFIER-REACHED"; }
+ROOT_FOR_PREFLIGHT="$PWD"
+preflight
+SH
+)"
+assert_rc "preflight refuses a real cut with no visibility flag" "$?" "1"
+assert_contains "the refusal names the missing visibility" "$rt_out" "Refusing to cut without a stated release visibility"
+assert_not_contains "the cut stops before the verifier image check" "$rt_out" "VERIFIER-REACHED"
+for rt_flag in DRAFT PUBLISH; do
+    rt_out="$(
+        rt_drive <<SH
+DRY_RUN=0
+DRAFT=0
+PUBLISH=0
+$rt_flag=1
+unset PITHEAD_REHEARSAL
+bash() { :; }
+git() { printf '%s\n' "\$ROOT_FOR_PREFLIGHT"; }
+docker() { :; }
+require_clean_release_tree() { :; }
+require_release_toolchain() { :; }
+apply_signing_defaults() { :; }
+resolve_signing() { :; }
+check_verifier_image() { echo "VERIFIER-REACHED"; exit 0; }
+ROOT_FOR_PREFLIGHT="\$PWD"
+preflight
+SH
+    )"
+    assert_contains "a stated visibility ($rt_flag) passes the guard" "$rt_out" "VERIFIER-REACHED"
+done
+
 echo "== unit: release.sh rejects a Go older than the raise-watch self-test needs (#3442) =="
 cp "$RT_TOOLS/"* "$RTB/"
 for rt_go in "go version go1.19.8 linux/amd64" "no output"; do
