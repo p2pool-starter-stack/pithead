@@ -256,9 +256,8 @@ The Dependabot equivalent of the first check is to group its PRs by `baseRefName
   green unless repository rules block it. Track that separate enforcement work in
   [issue #2237](https://github.com/p2pool-starter-stack/pithead/issues/2237).
 
-- A PR into `develop` merges on green required checks plus the `adversarial-review`
-  status recorded on its head SHA by a session that did not author it, human-driven
-  or automated; see [AI workflow](docs/dev/ai-workflow.md#review-and-handoff). The
+- A PR into `develop` merges on green required checks plus a review of its head
+  SHA by a session that did not author it, human-driven or automated; see [AI workflow](docs/dev/ai-workflow.md#review-and-handoff). The
   merge is a squash, and only the owner's account performs it. Two merges are not
   squashed: a forward merge into a `develop-v*` line, and folding a line back into `develop`;
   see [Releasing](docs/dev/releasing.md#forward-merges-into-release-line-branches). A PR into
