@@ -23,7 +23,7 @@ _quiet_repeats() {
     _qr_last=0 _qr_hidden=0
     while IFS= read -r _qr_line || [ -n "$_qr_line" ]; do
         case $_qr_line in
-        *"$1"*) ;;
+        *"$1"*"$2"*) ;;
         *)
             printf '%s\n' "$_qr_line"
             continue
@@ -32,19 +32,19 @@ _quiet_repeats() {
         _qr_now=$(date +%s 2>/dev/null) || _qr_now=$((_qr_last + 60))
         [ "$_qr_now" -ge "$_qr_last" ] || _qr_last=$((_qr_now - 60))
         if [ $((_qr_now - _qr_last)) -ge 60 ]; then
-            [ "$_qr_hidden" -eq 0 ] || printf '[%s] %s similar lines hidden in the last minute\n' "$2" "$_qr_hidden"
+            [ "$_qr_hidden" -eq 0 ] || printf '[%s] %s similar lines hidden in the last minute\n' "$3" "$_qr_hidden"
             printf '%s\n' "$_qr_line"
             _qr_last=$_qr_now _qr_hidden=0
         else
             _qr_hidden=$((_qr_hidden + 1))
         fi
     done
-    [ "$_qr_hidden" -eq 0 ] || printf '[%s] %s similar lines hidden in the last minute\n' "$2" "$_qr_hidden"
+    [ "$_qr_hidden" -eq 0 ] || printf '[%s] %s similar lines hidden in the last minute\n' "$3" "$_qr_hidden"
 }
 
 _exec_quiet() {
-    _qr_pat=$1 _qr_name=$2
-    shift 2
+    _qr_pat=$1 _qr_end=$2 _qr_name=$3
+    shift 3
     _qr_fifo="/tmp/$_qr_name-log.fifo"
     rm -f "$_qr_fifo"
     mkfifo "$_qr_fifo" 2>/dev/null || {
@@ -54,7 +54,7 @@ _exec_quiet() {
     }
     _qr_pid='' _qr_stop=''
     trap '_qr_stop=1; [ -z "$_qr_pid" ] || kill -TERM "$_qr_pid" 2>/dev/null' TERM INT
-    _quiet_repeats "$_qr_pat" "$_qr_name" <"$_qr_fifo" &
+    _quiet_repeats "$_qr_pat" "$_qr_end" "$_qr_name" <"$_qr_fifo" &
     _qr_filter=$!
     "$@" >"$_qr_fifo" 2>&1 &
     _qr_pid=$!
@@ -71,4 +71,4 @@ _exec_quiet() {
     exit "$_qr_rc"
 }
 
-_exec_quiet '"connection refused"' xmrig-proxy xmrig-proxy "$@"
+_exec_quiet 'connect error: ' '"connection refused"' xmrig-proxy xmrig-proxy "$@"

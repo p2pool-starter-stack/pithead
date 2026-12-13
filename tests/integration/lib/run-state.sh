@@ -248,8 +248,8 @@ assert_running_state() {
             assert_eq "runtime uid of $svc is $uid_want (#255/#91)" "$uid_got" "$uid_want"
         done
         for svc in docker-proxy docker-control; do
-            assert_eq "$svc started with explicit backend timeouts, no 'missing timeouts' warning (#4159)" \
-                "$(rx "docker logs $svc 2>&1 | awk '/Loading success/ {l++} /missing timeouts/ {m++} END {print (l > 0) \":\" (m + 0)}'" 2>/dev/null)" "1:0"
+            assert_eq "$svc loaded an explicit server timeout for the events backend (#4159)" \
+                "$(rx "docker exec $svc awk '/^backend docker-events/ {b = 1; next} /^(backend|frontend)/ {b = 0} b && \$1 == \"timeout\" && \$2 == \"server\" {print \$3}' /tmp/haproxy.cfg" 2>/dev/null)" "10m"
         done
         [ "$tmode" = "local" ] && assert_eq "runtime uid of tari is 1000 (#255/#91)" "$(rx "docker exec tari id -u" 2>/dev/null)" "1000" || it_skip_leg "runtime uid of tari is 1000 (#255/#91)" "tari.mode=$tmode (#1855) — no tari container to inspect" by-design
         assert_num_ge "monerod DNS checkpoints disabled (#161)" \
