@@ -1,15 +1,19 @@
 import glob
 import pathlib
 import re
+import sys
+
+try:
+    import yaml
+except ImportError:
+    sys.exit("test-dependabot-coverage.py needs PyYAML (python3-yaml)")
 
 ROOT = pathlib.Path(".")
 ENTRY = re.compile(r'(?m)^  - package-ecosystem: "([a-z-]+)"\n')
 DIR_LIST_ITEM = re.compile(r'^\s{6}- "(/[^"]+)"$', re.M)
 DIR_SINGLE = re.compile(r'^\s*directory: "(/[^"]*)"$', re.M)
 COPY_FROM = re.compile(r"--from=([^\s]+)")
-IGNORE_KEY = re.compile(r"(?m)^    ignore:$")
 LABELS_KEY = re.compile(r"(?m)^    labels:")
-DEPENDENCY_NAME = re.compile(r'dependency-name: "([^"]+)"')
 UV_STAGE = re.compile(r"(?m)^FROM ghcr\.io/astral-sh/uv:[0-9][^\s]* AS uv$")
 
 
@@ -24,6 +28,26 @@ def entries(text):
 
 def directories(body):
     return DIR_SINGLE.findall(body) + DIR_LIST_ITEM.findall(body)
+
+
+def parsed_entries(text, ecosystem):
+    return [
+        update
+        for update in yaml.safe_load(text)["updates"]
+        if update.get("package-ecosystem") == ecosystem
+    ]
+
+
+def parsed_directories(update):
+    single = [update["directory"]] if "directory" in update else []
+    return single + list(update.get("directories") or [])
+
+
+def ignored_names(update):
+    rules = update.get("ignore") or []
+    if not isinstance(rules, list) or not all(isinstance(rule, dict) for rule in rules):
+        return None
+    return [rule.get("dependency-name") for rule in rules]
 
 
 def manifest_ok(ecosystem, directory):
@@ -68,28 +92,24 @@ def check_entries(text, problems):
     if not any("/.github/actions/*" in directories(body) for body in actions):
         problems.append("github-actions must cover the composite actions via /.github/actions/*")
     dockers = by_eco.get("docker", [])
-    if not any(
-        "/tests/runner" in directories(body) and not IGNORE_KEY.search(body) for body in dockers
-    ):
+    docker_updates = parsed_entries(text, "docker")
+    runner = [u for u in docker_updates if "/tests/runner" in parsed_directories(u)]
+    if not runner or any("ignore" in u for u in runner):
         problems.append("/tests/runner must sit in a docker entry without an ignore block")
-    mergemine = [body for body in dockers if "/tests/integration/mergemine" in directories(body)]
+    mergemine = [
+        u for u in docker_updates if "/tests/integration/mergemine" in parsed_directories(u)
+    ]
     if len(mergemine) != 1 or not all(
-        not IGNORE_KEY.search(body)
+        "ignore" not in u
         or (
-            directories(body) == ["/tests/integration/mergemine"]
-            and DEPENDENCY_NAME.findall(body) == ["rust"]
-            and "update-types" not in body
+            parsed_directories(u) == ["/tests/integration/mergemine"]
+            and u["ignore"] == [{"dependency-name": "rust"}]
         )
-        for body in mergemine
+        for u in mergemine
     ):
         problems.append(
             "/tests/integration/mergemine must sit in one docker entry that ignores at most the rust builder"
         )
-    for body in dockers:
-        if IGNORE_KEY.search(body) and "/tests/runner" in directories(body):
-            problems.append(
-                "/tests/runner must not sit in the ignore-blocked shipped-image docker entry"
-            )
     if not any("/build/cosign" in directories(body) for body in dockers):
         problems.append("/build/cosign must sit in a docker entry: it is the verifier image's pin")
     gomods = [d for body in by_eco.get("gomod", []) for d in directories(body)]
@@ -97,10 +117,16 @@ def check_entries(text, problems):
         if name not in gomods:
             problems.append(f"{name} must sit in a gomod entry")
     compose = by_eco.get("docker-compose", [])
-    mini = [body for body in compose if "/tests/integration/mini-stack" in directories(body)]
-    if not mini:
-        problems.append("a docker-compose entry for /tests/integration/mini-stack must exist")
-    elif not set(DEPENDENCY_NAME.findall(mini[0])) <= {"pithead-dashboard"}:
+    mini = [
+        u
+        for u in parsed_entries(text, "docker-compose")
+        if "/tests/integration/mini-stack" in parsed_directories(u)
+    ]
+    if len(mini) != 1:
+        problems.append(
+            "exactly one docker-compose entry for /tests/integration/mini-stack must exist"
+        )
+    elif (names := ignored_names(mini[0])) is None or not set(names) <= {"pithead-dashboard"}:
         problems.append(
             "the mini-stack docker-compose entry may ignore only the locally built pithead-dashboard image"
         )
