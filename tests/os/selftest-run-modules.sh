@@ -29,8 +29,6 @@ OS_RUN_SUITE=1 SCRIPT_DIR="$HERE" SERIAL="$(mktemp)" PASS=0 FAIL=0 KEEP=1
 VM=selftest DISK="$SERIAL.disk" SSH_ERR="$SERIAL.ssh-error"
 # shellcheck source=tests/os/lib/core.sh
 source "$HERE/lib/core.sh" || exit $?
-# shellcheck source=tests/os/lib/reserved-node-hosts.sh
-source "$HERE/lib/reserved-node-hosts.sh" || exit $?
 SSH_ERR="$SERIAL.ssh-error"
 bash "$HERE/selftest-control-drain.sh" || exit $?
 # shellcheck source=tests/os/wizard-redirect-leg.sh
@@ -46,7 +44,7 @@ source "$HERE/phases/update-dashboard.sh" || exit $?
 # shellcheck source=tests/os/phases/update-healthgate-leg.sh
 source "$HERE/phases/update-healthgate-leg.sh" || exit $?
 # shellcheck source=/dev/null
-source "$HERE/phases/update-wedged-tor-legs.sh" && source "$HERE/phases/update-signing-legs.sh" && source "$HERE/phases/update-remote-node-leg.sh" || exit $?
+source "$HERE/phases/update-wedged-tor-legs.sh" && source "$HERE/phases/update-signing-legs.sh" && source "$HERE/phases/update-remote-node-leg.sh" && source "$HERE/lib/reserved-node-hosts.sh" || exit $?
 # shellcheck source=tests/os/phases/install.sh
 source "$HERE/phases/install.sh" || exit $?
 source "$HERE/phases/provision.sh" || exit $?
