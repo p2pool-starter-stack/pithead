@@ -32,7 +32,7 @@ For a transitive security fix, update only the affected package with
 verified fixed version). Review the lockfile diff, run the dashboard tests, and require the
 built dashboard image's Trivy scan to pass without adding an ignore entry.
 `dashboard/tests/test_dependency_security.py` checks the locked and loaded runtime security
-floors, requires locked virtualenv 21.14.13 and filelock 4.2.1 or newer for pre-commit's
+floors, requires locked virtualenv 21.14.13 and filelock 4.3.0 or newer for pre-commit's
 dev-only environments, and verifies that Requests' CA bundle excludes the compromised
 emSign ECC Root CA - G3.
 
@@ -42,7 +42,7 @@ not the generated file.
 
 The full shell and appliance selftest suite expects **Linux and a non-root user**, as in
 CI. It uses GNU utilities and tests permission failures that root would bypass. On Linux,
-install Bash, Git, Make, jq, Node, Python 3, e2fsprogs, xxd, and the shellcheck/shfmt
+install Bash, Git, Make, jq, Node, Python 3 with PyYAML (`python3-yaml`), e2fsprogs, xxd, and the shellcheck/shfmt
 versions pinned in `Makefile`, and run under a UTF-8 locale. Missing system Python, xxd, or a
 UTF-8 locale does not error — it changes a verdict; see
 [what each tier needs](docs/dev/testing-strategy.md#what-each-tier-needs-from-its-host).
@@ -111,8 +111,10 @@ on Linux or macOS with Bash 3.2 or newer, Python 3 and jq; it does not require G
      so the cached installer keeps a transient GitHub Releases outage from redding every scan,
      issue #2214),
      `lint-proto` (buf),
-     `lint-toml` (taplo). The
-     non-Python tools run via `npx`/`uvx`/`docker`, so a contributor needs **Node, uv, and Docker**
+     `lint-toml` (taplo, over tracked files only: its directory walker panics on any unreadable
+     directory, such as root-owned artifacts in an agent worktree). Biome, markdownlint-cli2 and
+     taplo are pinned in `.config/package.json` and its lockfile, installed by `npm ci` once per `make` invocation into
+     `.config/node_modules`. The other non-Python tools run via `uvx`/`docker`, so a contributor needs **Node, uv, and Docker**
      on PATH (plus `shfmt`); `pre-commit` runs the same checks on changed files. Link-checking
      (`lychee`) runs on a weekly schedule, not per-PR.
    - **test-dashboard** — the dashboard `pytest` suite (must stay ≥ the **80% total coverage gate**).
