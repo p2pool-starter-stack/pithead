@@ -63,6 +63,7 @@ test-os-selftest: pithead
 	for t in tests/os/selftest*.sh; do bash "$$t" || exit 1; done
 
 test-tools: ## Build-tool contracts and CI workflow guards (no live services)
+	python3 tests/stack/standalone/test_donation_destination.py
 	bash scripts/lint/test-sanitize-test-log.sh
 	bash scripts/lint/test-package-appliance.sh
 	bash scripts/release/capture-packages.sh --self-test
