@@ -218,7 +218,6 @@ saturated "$data/state.backup.$stamp"
 identities >"$work/after-identities"
 cmp "$work/identities" "$work/after-identities"
 docker exec tor /usr/local/bin/tor-healthcheck.sh
-# Both diagnosis and confirmed-reset notes must be delivered once for this outage.
 deadline=$(($(date +%s) + 10 * 60))
 while [ "$(date +%s)" -lt "$deadline" ]; do
     if jq -e 'select(.text | contains("reset circuit state and guards"))' "$work/alerts.jsonl" >/dev/null; then

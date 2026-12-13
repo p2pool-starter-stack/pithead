@@ -102,7 +102,7 @@ class TorHistoryMixin:
             else:
                 before = self._tor_started
                 await self._observe_tor_start()
-                restarted = before is not None and (self._tor_started or before) > before
+                restarted = before is not None and self._tor_started > before
                 detail = (result or {}).get("error", "host result unconfirmed")
                 self._recovery_step = "Tor state recovery unconfirmed"
                 outcome = (
