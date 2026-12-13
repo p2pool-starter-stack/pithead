@@ -1573,7 +1573,7 @@ via `make test-integration-selftest`, which runs `test-integration-harness-selft
 `test-os-selftest` in series,
 so the harness itself is held to the same lint/test standard as the rest of the stack.
 
-A suite under `tests/stack/standalone/` is globbed by no CI job and `make test-stack` never runs in CI, so a new
+The `shell` and `shell-standalone` jobs are the required status contexts that branch protection names; each stays one job that is green only when every child it needs passed. A suite under `tests/stack/standalone/` is globbed by no CI job and `make test-stack` never runs in CI, so a new
 suite must be added by name as a step of the `recovery-contracts` leg of `shell-standalone-shard`; the
 guard `scripts/lint/test-shell-aggregate.py` (run by `make test-tools`) pins the legs, their step selectors and
 the aggregates' needs sets.

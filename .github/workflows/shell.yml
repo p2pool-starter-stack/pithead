@@ -112,8 +112,6 @@ jobs:
         run: bash tests/integration/selftest/selftest-coreutils-fileops.sh
 
   shell:
-    # The required status check. Branch protection names this context, so it stays one job that is
-    # green only when every block and independent prerequisite passes.
     name: Shell tests (pithead suite)
     needs: [shell-block, shell-fragment, coreutils-fileops, shell-standalone]
     if: always()
