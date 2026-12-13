@@ -53,6 +53,29 @@ phase_monerod_redial >>"$work/out" 2>&1 || true
 grep -qx 0 "$work/flag"
 rm "$work/flag"
 
+# shellcheck source=tests/os/phases/provision-local-miner-api.sh
+source "$ROOT/tests/os/phases/provision-local-miner-api.sh"
+_ssh() {
+    case "$*" in
+    *api_port*) printf '8081' ;;
+    *) printf '{"hashrate":{"total":[1.0,1.0,1.0]}}' ;;
+    esac
+}
+curl() {
+    printf '%s\n' "$*" >"$work/curl-args"
+    case "$*" in
+    *"-u admin:secret"*) printf '{"workers":[{"name":"rig","local_miner":true,"api_ok":true,"ip":"this machine","mining":{"state":"mining_here"}}]}' ;;
+    *) printf '<html>login</html>' ;;
+    esac
+}
+: >"$work/pass"
+: >"$work/fail"
+ip=203.0.113.9 jar="" pv_user=admin pv_pass=secret _phase_provision_local_miner_api
+[ ! -s "$work/fail" ]
+[ "$(wc -l <"$work/pass" | tr -d ' ')" = 4 ]
+grep -Fq -- '-u admin:secret' "$work/curl-args"
+unset -f curl _ssh
+
 if grep -q 'OS_RESERVED_NODE_CONSUMER' "$ROOT/tests/os/phases/provision.sh"; then exit 1; fi
 grep -Fq '    phase_provision_reserved_node_legs' "$ROOT/tests/os/phases/provision-initial.sh"
 bash -n "$ROOT/tests/os/phases/provision-initial.sh"

@@ -13,7 +13,7 @@ _phase_provision_local_miner_api() {
     fi
     row=""
     for _ in $(seq 1 30); do
-        row=$(curl -sSk -b "$jar" -m 5 "https://$ip/api/state" 2>/dev/null | jq -c '[.workers[]? | select(.local_miner == true)][0] // empty' 2>/dev/null)
+        row=$(curl -sSk -u "$pv_user:$pv_pass" -m 5 "https://$ip/api/state" 2>/dev/null | jq -c '[.workers[]? | select(.local_miner == true)][0] // empty' 2>/dev/null)
         state=$(jq -r '.mining.state // empty' <<<"$row" 2>/dev/null)
         [ -n "$row" ] && [ "$(jq -r '.api_ok' <<<"$row")" = true ] && [ "$state" = mining_here ] && break
         sleep 6
