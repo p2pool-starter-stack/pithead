@@ -39,6 +39,17 @@ def tracked_files():
 
 TRACKED = tracked_files()
 TRACKED_SET = set(TRACKED)
+CACHE = {}
+
+
+def cached(key, compute):
+    if key not in CACHE:
+        CACHE[key] = compute()
+    return CACHE[key]
+
+
+def read(path):
+    return cached(("read", path), lambda: (ROOT / path).read_text())
 
 
 def is_helper_free(path):
@@ -173,10 +184,19 @@ FUNCTION_RE = re.compile(r"^(?:function\s+)?([A-Za-z_]\w*)\s*\(\)", re.M)
 
 
 def script_closure(start, prefix, depth=None):
+    return cached(("closure", start, prefix, depth), lambda: walk_names(start, prefix, depth))
+
+
+def name_index(prefix):
     names = {}
     for path in TRACKED:
         if path.startswith(prefix) and path.endswith((".sh", ".py")):
             names.setdefault(Path(path).name, []).append(path)
+    return names
+
+
+def walk_names(start, prefix, depth):
+    names = cached(("names", prefix), lambda: name_index(prefix))
     seen = []
     queue = [start]
     while queue:
@@ -186,7 +206,7 @@ def script_closure(start, prefix, depth=None):
         seen.append(path)
         if depth == 1 and path != start:
             continue
-        for line in (ROOT / path).read_text().splitlines():
+        for line in read(path).splitlines():
             if line.lstrip().startswith("#"):
                 continue
             for token in re.findall(r"([\w-]+\.(?:sh|py))", line):
@@ -195,17 +215,84 @@ def script_closure(start, prefix, depth=None):
     return sorted(p for p in seen if p != start)
 
 
+def calls_in(path):
+    return cached(("calls", path), lambda: scan_calls(path))
+
+
+def scan_calls(path):
+    calls = set()
+    for line in read(path).splitlines():
+        stripped = re.sub(r"\s#.*$", "", line.strip())
+        if not stripped.startswith("#") and not FUNCTION_RE.match(line):
+            calls.update(CALL_RE.findall(stripped))
+    return calls
+
+
 def harness_calls(start, closure):
     defined = set()
     for path in (p for p in closure if p.endswith(".sh")):
         defined.update(FUNCTION_RE.findall((ROOT / path).read_text()))
-    calls = set()
-    for line in (ROOT / start).read_text().splitlines():
+    return sorted(calls_in(start) & defined)
+
+
+def body_refs(lines):
+    calls, names = set(), set()
+    for line in lines:
         stripped = re.sub(r"\s#.*$", "", line.strip())
-        if stripped.startswith("#") or FUNCTION_RE.match(line):
+        if not stripped.startswith("#"):
+            calls.update(CALL_RE.findall(stripped))
+            names.update(re.findall(r"([\w-]+\.(?:sh|py))", stripped))
+    return calls, names
+
+
+def parse_functions(path):
+    functions, top, current, body = {}, [], None, []
+    for line in read(path).splitlines():
+        match = FUNCTION_RE.match(line) if current is None else None
+        if match and line.rstrip().endswith("}"):
+            functions[match.group(1)] = body_refs([line[match.end() :]])
+        elif match:
+            current, body = match.group(1), [line[match.end() :]]
+        elif current is not None and line.rstrip() == "}":
+            functions[current], current = body_refs(body), None
+        elif current is not None:
+            body.append(line)
+        else:
+            top.append(line)
+    return functions, body_refs(top)
+
+
+def function_graph(prefix):
+    graph, tops = {}, {}
+    for path in TRACKED:
+        if path.startswith(prefix) and path.endswith(".sh") and "selftest" not in path:
+            functions, tops[path] = parse_functions(path)
+            for fn, refs in functions.items():
+                graph.setdefault(fn, []).append((path, *refs))
+    return graph, tops
+
+
+def call_closure(start_fn, prefix):
+    graph, tops = cached(("graph", prefix), lambda: function_graph(prefix))
+    names = cached(("names", prefix), lambda: name_index(prefix))
+    files, reached, scanned, queue = set(), set(), set(), [("fn", start_fn)]
+    while queue:
+        kind, item = queue.pop()
+        if (kind == "fn" and item in reached) or (kind == "file" and item in scanned):
             continue
-        calls.update(t for t in CALL_RE.findall(stripped) if t in defined)
-    return sorted(calls)
+        if kind == "fn":
+            reached.add(item)
+            refs = graph.get(item, [])
+        else:
+            scanned.add(item)
+            refs = [(item, *tops.get(item, (set(), set())))]
+        for path, calls, named in refs:
+            files.add(path)
+            queue.extend(("fn", fn) for fn in calls if fn in graph)
+            for token in named:
+                if not token.startswith("selftest"):
+                    queue.extend(("file", t) for t in names.get(token, []))
+    return sorted(files), sorted(reached)
 
 
 def harness_record(start):
@@ -296,7 +383,8 @@ def triggers_of(workflow):
 
 def ci_gates(targets):
     gates = []
-    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+    for name in (p for p in TRACKED if fnmatch.fnmatchcase(p, ".github/workflows/*.yml")):
+        path = ROOT / name
         workflow = yaml.safe_load(path.read_text())
         events, paths, branches, on_pr = triggers_of(workflow)
         if not on_pr:
@@ -327,8 +415,7 @@ def kvm_phases():
         if name == "all":
             entry["runs"] = all_phases
         elif functions.get(name) in defining:
-            start = defining[functions[name]]
-            entry["tests"] = sorted({start, *script_closure(start, "tests/os/")})
+            entry["tests"], entry["calls"] = call_closure(functions[name], "tests/os/")
         phases.append(entry)
     return {
         "driver": "tests/os/run.sh",
@@ -359,6 +446,7 @@ def e2e_modes():
 
 
 def build():
+    CACHE.clear()
     targets = load_makefile()
     return {
         "version": VERSION,

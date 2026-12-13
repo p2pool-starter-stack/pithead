@@ -125,7 +125,7 @@ comparing.
 ```bash
 # node 20 (brings npx) + the basics the harness also needs (golang-go: the go-raise-watch self-test)
 curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-sudo apt-get install -y nodejs jq curl git tar make golang-go
+sudo apt-get install -y nodejs jq curl git tar make golang-go python3-yaml
 
 # shellcheck + shfmt, read from the Makefile pins instead of copied. This block reads the repo, so
 # it needs a checkout and runs from its root. If it does not, the two guards name that as the cause.

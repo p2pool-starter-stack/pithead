@@ -109,9 +109,11 @@ so untracked local files never enter it.
   every script there that it, or a script it pulls in, names. Per harness, `harness_sources`
   lists the scripts the harness names itself, and `harness_calls` the top-level shell functions
   defined in that closure that the harness calls in command position.
-- `bench_tiers` lists the `tier4-kvm` phases from `tests/os/run.sh` with the phase file that
-  defines each one and every `tests/os` script that file or its helpers name (`all` names the
-  phases it runs). `tier4-e2e` lists the modes with the harness phase flags each passes, the
+- `bench_tiers` lists the `tier4-kvm` phases from `tests/os/run.sh` (`all` names the phases it
+  runs). Each phase entry follows the shell call graph from the phase function across every
+  top-level function defined in a `tests/os` script, and adds the scripts a reached function
+  names. `tests` lists the files that define or are named by a reached function, and `calls`
+  lists the reached functions. `tier4-e2e` lists the modes with the harness phase flags each passes, the
   flags a borrowed miner adds, and for `tests/integration/run.sh` the same harness record:
   `harness_tests`, `harness_sources` and `harness_calls`.
 - `unknown_change_policy` keeps every gate required for a change no entry maps to or that
@@ -119,20 +121,27 @@ so untracked local files never enter it.
 
 `make test-tools` runs `python3 scripts/lint/proof-manifest.py --check`, so the Shell
 standalone job fails when the committed file differs from a fresh generation. Dropping a
-Make test, a threshold, a matrix leg, a stack-block suite, a KVM phase, a module the harness
-sources itself or a harness call to one of its functions shows up as a manifest diff in review. After an intended
+Make test, a threshold, a matrix leg, a stack-block suite, a KVM phase, a KVM leg call, a
+module the harness sources itself or a harness call to one of its functions shows up as a
+manifest diff in review. After an intended
 change, run `python3 scripts/lint/proof-manifest.py` and commit the result.
 `scripts/lint/test-proof-manifest.py` checks the required entries, that a stale or missing
-manifest fails the check, and that deleting one source line regenerates a different entry:
-a stack-block suite, a KVM phase dispatch, the e2e `run_lifecycle` call and
+manifest fails the check, that an untracked workflow file changes nothing, and that deleting
+one source line regenerates a different entry: a stack-block suite, a KVM phase dispatch, the
+`phase_update_dashboard` and `rig_update_leg` KVM leg calls, the e2e `run_lifecycle` call and
 the `run-svc-restart.sh` and `run-tari-wallet.sh` sources, the mini-stack payout scenario
 source, the macOS soak probe's `soak-record.sh` source and the stack suite's
 `tests/stack/lib/suite-blocks.sh` source.
 
-Closures follow file names, so an entry can list more than a run executes, never less. The
-manifest does not see a removed assertion inside a file, a removed call to a function the
-harness still calls elsewhere, or a module dropped by a nested script when another script in
-the closure still names it. It records no per-assertion identities, release-only e2e modes
+Closures are static: they follow file names and shell function calls, so an entry can list
+code a given run skips. The manifest does not see a removed assertion inside a file, a
+removed call to a function that is still reached another way, or a module dropped by a nested
+script when another script in the closure still names it. The `test-dashboard`,
+`test-frontend` and `test-browser` recipes are not read for files: their entries list every
+test file under the directory each one runs, so a recipe that stops running them is not a
+diff. Step-level `if:` conditions are not recorded, so the Shell standalone shard entry lists
+the union of its shards' tests; `scripts/lint/test-shell-aggregate.py` checks the shard
+selectors. It records no per-assertion identities, release-only e2e modes
 (xvb, image-upgrade) or timing baselines. No bench-ci or release gate reads it yet; those
 follow once consumers agree the contract (#3891).
 

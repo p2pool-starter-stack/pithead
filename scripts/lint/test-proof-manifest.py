@@ -91,6 +91,8 @@ with tempfile.TemporaryDirectory() as tmp:
 SOURCE_DROPS = (
     ("tests/stack/run.sh", 'source "$HERE/doctor/test-doctor.sh"', "shell/shell-block"),
     ("tests/os/run.sh", "p2pool-heal) _run_phase p2pool-heal", "tier4-kvm"),
+    ("tests/os/phases/update.sh", 'phase_update_dashboard "$bundle"', "tier4-kvm"),
+    ("tests/os/phases/rig.sh", "    rig_update_leg", "tier4-kvm"),
     ("tests/integration/run.sh", "run_lifecycle || lifecycle_ok=0", "tier4-e2e"),
     ("tests/integration/run.sh", 'source "$HERE/lib/run-svc-restart.sh"', "tier4-e2e"),
     ("tests/integration/run.sh", 'source "$HERE/lib/run-tari-wallet.sh"', "tier4-e2e"),
@@ -121,6 +123,11 @@ with tempfile.TemporaryDirectory() as tmp:
     baseline = pm.build()
     if pm.render(baseline) != pm.render(committed):
         fail("generation from the copied sources differs from the committed manifest")
+    untracked = copy / ".github/workflows/local-proof.yml"
+    untracked.write_text((copy / ".github/workflows/browser.yml").read_text())
+    if pm.render(pm.build()) != pm.render(baseline):
+        fail("an untracked workflow entered the manifest")
+    untracked.unlink()
     for path, needle, key in SOURCE_DROPS:
         original = (copy / path).read_text()
         kept = [line for line in original.splitlines(keepends=True) if needle not in line]
