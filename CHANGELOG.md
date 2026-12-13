@@ -24,6 +24,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 ### Fixed
 
 - A second appliance on a network no longer announces `pithead.local`. Images start as `pithead-wizard.local`, probe the network and take the first free `-N` name, and a rig takes its worker name as its hostname and DHCP name after setup. The console, setup page and certificate show the name Avahi actually announces, and a rig's suggested worker name is derived from its own machine ID (#4648).
+- On a Docker install with a `*_lan_access` switch on, `monerod` and `tari` come back after a Docker
+  restart or a stop and start with no reboot in between: `pithead up` starts
+  `pithead-lan-hold.service`, and `docker.service` now wants it (#4695).
 - After an update from System update, the control discards its pre-reboot check once the host reports the `updated` or `rolled_back` verdict, so reopening it in the same tab no longer offers the version you just installed with Download. The fix runs from the update after the one that ships it, because the page runs the code of the release it is updating from (#3430).
 - **Adopt this rig**, the typed-APPLY confirmation and the worker upgrade controls now look like buttons (a border, a fill for the primary action, a hover state) in both themes, so the adopt form's one action is easy to find (#4649).
 - The appliance stops its containers in order at shutdown and clears empty directories left

@@ -42,7 +42,7 @@ not the generated file.
 
 The full shell and appliance selftest suite expects **Linux and a non-root user**, as in
 CI. It uses GNU utilities and tests permission failures that root would bypass. On Linux,
-install Bash, Git, Make, jq, Node, Python 3, e2fsprogs, xxd, and the shellcheck/shfmt
+install Bash, Git, Make, jq, Node, Python 3 with PyYAML (`python3-yaml`), e2fsprogs, xxd, and the shellcheck/shfmt
 versions pinned in `Makefile`, and run under a UTF-8 locale. Missing system Python, xxd, or a
 UTF-8 locale does not error — it changes a verdict; see
 [what each tier needs](docs/dev/testing-strategy.md#what-each-tier-needs-from-its-host).

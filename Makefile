@@ -63,12 +63,15 @@ test-os-selftest: pithead
 	for t in tests/os/selftest*.sh; do bash "$$t" || exit 1; done
 
 test-tools: ## Build-tool contracts and CI workflow guards (no live services)
+	python3 tests/stack/standalone/test_donation_destination.py
 	bash scripts/lint/test-sanitize-test-log.sh
 	bash scripts/lint/test-package-appliance.sh
 	bash scripts/release/capture-packages.sh --self-test
 	python3 scripts/watch/test-os-package-watch.py
 	python3 scripts/lint/test-ci-uv-install.py
 	python3 scripts/lint/test-dependabot-coverage.py
+	python3 scripts/lint/proof-manifest.py --check
+	python3 scripts/lint/test-proof-manifest.py
 	python3 tests/stack/standalone/test_tor_saturated_fixture.py
 	python3 tests/stack/standalone/test_monero_download.py
 	python3 tests/stack/standalone/test_appliance_release_docs.py
