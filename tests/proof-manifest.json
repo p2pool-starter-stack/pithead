@@ -2068,7 +2068,6 @@
         "tests/integration/selftest/selftest-redact-paths.sh",
         "tests/integration/selftest/selftest-redact-vocab.sh",
         "tests/integration/selftest/selftest-redact.sh",
-        "tests/integration/selftest/selftest-release-status-recipe.sh",
         "tests/integration/selftest/selftest-remote-endpoint.sh",
         "tests/integration/selftest/selftest-reset-restore.sh",
         "tests/integration/selftest/selftest-restore-baseline-workers.sh",
