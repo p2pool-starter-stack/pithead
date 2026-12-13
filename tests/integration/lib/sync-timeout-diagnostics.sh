@@ -110,7 +110,8 @@ sync_diag_tor_summary() {
 sync_diag_probe() {
     local out rc=0
     out="$(
-        rx "$2" 2>/dev/null | head -c "$SYNC_DIAG_RAW_BYTES"; exit "${PIPESTATUS[0]}"
+        rx "$2" 2>/dev/null | head -c "$SYNC_DIAG_RAW_BYTES"
+        exit "${PIPESTATUS[0]}"
     )" || rc=$?
     [ "$rc" -ne 141 ] || rc=0
     [ "$rc" -eq 0 ] || echo "probe-error: $1 exited $rc" >&2
