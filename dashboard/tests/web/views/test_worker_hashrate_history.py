@@ -85,11 +85,13 @@ def test_no_gap_marker_under_two_capture_intervals(monkeypatch):
 
 def _bucket_sample_source(i):
     bucket, position = divmod(i, 3)
-    if bucket < 250:
+    if bucket < 200:
         return "rig"
-    if bucket < 500:
+    if bucket < 400:
         return "proxy" if position == 2 else "rig"
-    return None if position == 0 else "rig"
+    if bucket < 550:
+        return None if position == 0 else "rig"
+    return "proxy" if position == 0 else None
 
 
 def test_a_downsampled_bucket_is_rig_reported_only_when_every_sample_was(monkeypatch):
@@ -115,6 +117,7 @@ def test_a_downsampled_bucket_is_rig_reported_only_when_every_sample_was(monkeyp
         sm.close()
     series = d["hashrate_history"]["hashrate"]
     assert len(series) == 700
-    assert {p["source"] for p in series[:250]} == {"rig"}
-    assert {p["source"] for p in series[250:500]} == {"proxy"}
-    assert {p["source"] for p in series[500:]} == {None}
+    assert {p["source"] for p in series[:200]} == {"rig"}
+    assert {p["source"] for p in series[200:400]} == {"proxy"}
+    assert {p["source"] for p in series[400:550]} == {None}
+    assert {p["source"] for p in series[550:]} == {"proxy"}
