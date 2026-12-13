@@ -39,7 +39,11 @@ run_step() {
     mkdir -p "$tmp/work/scripts"
     rm -rf "$tmp/work/scripts/watch"
     cp -R "$root/scripts/watch" "$tmp/work/scripts/watch"
-    printf '| row |\n\n<!-- trivyignore-watch: obsolete=%s checked=2 -->\n' "$2" >"$tmp/work/report.md"
+    if [ "$2" = none ]; then
+        printf '| row |\n' >"$tmp/work/report.md"
+    else
+        printf '| row |\n\n<!-- trivyignore-watch: obsolete=%s checked=2 -->\n' "$2" >"$tmp/work/report.md"
+    fi
     : >"$tmp/gh.log"
     (
         cd "$tmp/work"
@@ -55,4 +59,5 @@ check "obsolete mutes with an open issue only update it" "$(run_step 0 2 7)" "is
 check "obsolete mutes with no open issue open one" "$(run_step 0 2 '')" "issue create,"
 check "a failed scan never closes the open issue" "$(run_step 1 0 7)" "issue edit,"
 check "a failed scan with no open issue opens one" "$(run_step 1 0 '')" "issue create,"
+check "a clean exit without the marker never closes the issue" "$(run_step 0 none 7)" "issue edit,"
 exit "$fail"
