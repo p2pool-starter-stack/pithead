@@ -58,23 +58,30 @@ source "$ROOT/tests/os/phases/provision-local-miner-api.sh"
 _ssh() {
     case "$*" in
     *api_port*) printf '8081' ;;
+    *"podman exec"*)
+        cat >"$work/probe-script"
+        printf '%s' "$LM_PROBE_OUT"
+        ;;
     *) printf '{"hashrate":{"total":[1.0,1.0,1.0]}}' ;;
-    esac
-}
-curl() {
-    printf '%s\n' "$*" >"$work/curl-args"
-    case "$*" in
-    *"-u admin:secret"*) printf '{"workers":[{"name":"rig","local_miner":true,"api_ok":true,"ip":"this machine","mining":{"state":"mining_here"}}]}' ;;
-    *) printf '<html>login</html>' ;;
     esac
 }
 : >"$work/pass"
 : >"$work/fail"
-ip=203.0.113.9 jar="" pv_user=admin pv_pass=secret _phase_provision_local_miner_api
+LM_PROBE_TRIES=2 LM_PROBE_PAUSE=0 LM_PROBE_OUT='{"entry":true,"offered":true,"api_ok":true}' _phase_provision_local_miner_api
 [ ! -s "$work/fail" ]
 [ "$(wc -l <"$work/pass" | tr -d ' ')" = 4 ]
-grep -Fq -- '-u admin:secret' "$work/curl-args"
-unset -f curl _ssh
+grep -Fq 'is_local_miner' "$work/probe-script"
+grep -Fq 'get_stats' "$work/probe-script"
+python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$work/probe-script"
+: >"$work/pass"
+: >"$work/fail"
+LM_PROBE_TRIES=2 LM_PROBE_PAUSE=0 LM_PROBE_OUT='{"entry":true,"offered":false,"api_ok":false}' _phase_provision_local_miner_api
+[ "$(wc -l <"$work/fail" | tr -d ' ')" = 2 ]
+[ "$(wc -l <"$work/pass" | tr -d ' ')" = 2 ]
+: >"$work/fail"
+LM_PROBE_TRIES=2 LM_PROBE_PAUSE=0 LM_PROBE_OUT='' _phase_provision_local_miner_api
+[ "$(wc -l <"$work/fail" | tr -d ' ')" = 2 ]
+unset -f _ssh
 
 if grep -q 'OS_RESERVED_NODE_CONSUMER' "$ROOT/tests/os/phases/provision.sh"; then exit 1; fi
 grep -Fq '    phase_provision_reserved_node_legs' "$ROOT/tests/os/phases/provision-initial.sh"
