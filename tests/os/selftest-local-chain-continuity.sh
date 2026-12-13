@@ -202,5 +202,32 @@ GUEST_RC=1 MUTATE_SOURCE=0 DETACH_RC=0 GUEST_PAYLOAD='' run_leg
 expect "a guest failure names its stage in the failed row" "1" "$(grep -c 'stage=local-chain-after exit=1' "$td/rows")"
 unset GUEST_RC
 
+rm -rf "$td/legroot" && mkdir -p "$td/legroot/copies"
+head -c 4096 /dev/urandom >"$td/legroot/chain.img"
+(
+    export PITHEAD_OS_LOCAL_CHAIN_ROOT="$td/legroot"
+    HOST_SCRATCH="$td/scratch" VM=vm IMAGE=img KEY=k
+    git() { printf '%s\n' 0123456789abcdef0123456789abcdef01234567; }
+    cp() { command cp "${@/--reflink=always/--reflink=auto}"; }
+    _vm_boot_disk() { exit 1; }
+    trap local_chain_copy_cleanup EXIT
+    image_upgrade_local_chain_leg
+) >/dev/null 2>&1 || true
+expect "a boot step that exits leaves no clone behind" "0" "$(find "$td/legroot/copies" -type f | wc -l | tr -d ' ')"
+expect "the EXIT cleanup calls the clone cleanup" "1" "$(grep -c 'local_chain_copy_cleanup' "$HERE/lib/core.sh")"
+expect "a root path outside the safe character set is refused" "refused" \
+    "$(mkdir -p "$td/ro ot/copies" && : >"$td/ro ot/chain.img" && PITHEAD_OS_LOCAL_CHAIN_ROOT="$td/ro ot" _local_chain_root_usable && echo usable || echo refused)"
+
+eval "$(sed -n '/^run_image_upgrade_chain_probe() {$/,/^}$/p' "$ROOT/tests/integration/lib/live-gates.sh")"
+it_fail() { printf 'FAIL %s\n' "$1" >>"$td/probe"; }
+: >"$td/probe"
+IMAGE_UPGRADE_CHAIN_PROBE="" run_image_upgrade_chain_probe
+expect "an unset chain probe runs nothing and fails nothing" "0" "$(wc -l <"$td/probe" | tr -d ' ')"
+IMAGE_UPGRADE_CHAIN_PROBE="echo ran >$td/probe-ran" run_image_upgrade_chain_probe
+expect "a set chain probe is executed" "ran" "$(cat "$td/probe-ran")"
+expect "a passing chain probe fails nothing" "0" "$(wc -l <"$td/probe" | tr -d ' ')"
+IMAGE_UPGRADE_CHAIN_PROBE="false" run_image_upgrade_chain_probe
+expect "a failing chain probe is a failed row" "1" "$(wc -l <"$td/probe" | tr -d ' ')"
+
 [ "$fails" -eq 0 ] || exit 1
 echo "selftest-local-chain-continuity: PASS"

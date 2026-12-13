@@ -100,15 +100,6 @@ trap cleanup EXIT
 LOCAL_CHAIN=0
 [ ! -e "$INPUT/local-chain" ] || LOCAL_CHAIN=1
 
-# Jobs 639/642/657/672/688 all reached `miner-share` and stuck at the same unmet predicates
-# (monero sync, hashes); job 672 found p2pool never healthy the whole run (its healthcheck is a
-# bare TCP connect to its OWN stratum port — nothing about the remote node) and its network-stats
-# file never created, i.e. p2pool never got past its own startup. Job 688 proved a bare TCP
-# connect to the RPC port alone is not the gap: it passed, the run proceeded normally for the
-# full budget, and p2pool's stats dir was STILL empty — p2pool needs the ZMQ port too (real-time
-# block notifications), never checked before. Check both, and the RPC port's actual `get_info`
-# response, not just the handshake, before the ~15 minutes of image pulls and setup. A boolean is
-# neither raw state nor topology; the host/ports themselves are never printed (#2057).
 stage remote-node-reachable
 if [ "$LOCAL_CHAIN" = 0 ]; then
     _remote_monero_host="$(jq -r '.monero.remote.host' "$INPUT/config.json")"
@@ -127,9 +118,6 @@ _remote_tari_grpc="$(jq -r '.tari.remote.grpc_port // 18142' "$INPUT/config.json
 timeout 5 bash -c "echo >/dev/tcp/$_remote_tari_host/$_remote_tari_grpc" 2>/dev/null
 GUEST_PRIMITIVE=""
 unset _remote_tari_host _remote_tari_grpc
-# get_info's own status/nettype/height/target_height are public monerod facts (its `status` field,
-# network type and chain heights), not this box's state or topology — worth knowing whether p2pool
-# and the remote node even agree on which network they're both on.
 if [ "$LOCAL_CHAIN" = 0 ]; then
     echo "[diag] get_info http=$_remote_rpc_status body=$(head -c 400 <<<"${_remote_get_info%$'\n'*}" | jq -c '{status,nettype,height,target_height}' 2>/dev/null || echo unparseable) (#2057)"
     unset _remote_monero_host _remote_monero_rpc _remote_monero_zmq _remote_get_info _remote_rpc_status
@@ -176,10 +164,6 @@ tar -xzf "$INPUT/v1.20.0.tar.gz" -C "$MOUNT"
 mv "$MOUNT/pithead" "$MOUNT/pithead-v1.20.0"
 [ "$(tr -d '[:space:]' <"$MOUNT/pithead-v1.20.0/VERSION")" = "1.20.0" ]
 ln -s pithead-v1.20.0 "$MOUNT/current"
-# Data on a shared root beside the version dirs, never inside one: `pithead upgrade` only deploys a
-# fresh version dir when every data dir resolves outside the running one, and the gate stages
-# exactly that layout. With v1.20.0's `auto` defaults the data sat in pithead-v1.20.0/data and the
-# candidate came up beside it on empty dirs (job 158). Same reflink volume, so snapshots stay CoW.
 (umask 077 && jq --arg root "$MOUNT/data" --arg monero_dir "$MONERO_DATA_DIR" --argjson local_chain "$([ "$LOCAL_CHAIN" = 1 ] && echo true || echo false)" '
     (if $local_chain then .monero.mode = "local" | .monero.prune = true else . end) |
     .monero.data_dir = $monero_dir | .tari.data_dir = ($root + "/tari") |

@@ -4,9 +4,15 @@ LOCAL_CHAIN_LEG_NAME="local chain continuity across the image upgrade (#2225)"
 
 _local_chain_root_usable() {
     local root="${PITHEAD_OS_LOCAL_CHAIN_ROOT:-}"
-    [[ "$root" == /* ]] && [ -d "$root" ] && [ ! -L "$root" ] &&
+    [[ "$root" == /* ]] && [[ "$root" =~ ^[A-Za-z0-9/._-]+$ ]] && [ -d "$root" ] && [ ! -L "$root" ] &&
         [ -f "$root/chain.img" ] && [ ! -L "$root/chain.img" ] && [ -r "$root/chain.img" ] &&
         [ -d "$root/copies" ] && [ ! -L "$root/copies" ] && [ -w "$root/copies" ]
+}
+
+local_chain_copy_cleanup() {
+    [ -n "${LOCAL_CHAIN_COPY:-}" ] || return 0
+    rm -f -- "$LOCAL_CHAIN_COPY" || return 1
+    LOCAL_CHAIN_COPY=""
 }
 
 _local_chain_source_stat() {
@@ -82,8 +88,9 @@ image_upgrade_local_chain_leg() {
     head="$(git rev-parse HEAD)"
     source_before="$(_local_chain_source_stat)"
     copy="$PITHEAD_OS_LOCAL_CHAIN_ROOT/copies/gate-$$-$RANDOM.img"
+    LOCAL_CHAIN_COPY="$copy"
     cp --reflink=always -- "$PITHEAD_OS_LOCAL_CHAIN_ROOT/chain.img" "$copy" || {
-        rm -f -- "$copy"
+        local_chain_copy_cleanup
         bad "the gate root could not be cloned with copy-on-write (#2225)"
         return
     }
@@ -99,7 +106,7 @@ image_upgrade_local_chain_leg() {
     fi
     _image_upgrade_clear_guest_inputs >/dev/null 2>&1 || true
     _local_chain_detach || bad "the chain clone could not be detached from the guest (#2225)"
-    rm -f -- "$copy"
+    local_chain_copy_cleanup || bad "the chain clone could not be removed (#2225)"
     source_after="$(_local_chain_source_stat)"
     if [ "$source_before" = "$source_after" ]; then
         ok "the source gate root was not modified (#2225)"
