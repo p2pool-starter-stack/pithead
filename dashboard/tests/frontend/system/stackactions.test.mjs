@@ -165,7 +165,9 @@ test("Restart all reports a submit failure", async () => {
 test("Reset Tor state has its own confirmation naming what it discards and that it can refuse", () => {
   const c = inst(TorResetControl, { run: async () => ({}) }, { phase: "confirming" });
   const out = view(c);
-  assert.match(out, /discards Tor's circuit history/);
+  assert.match(out, /discards Tor's circuit history and directory cache/);
+  assert.match(out, /monerod and Tari re-dial/);
+  assert.match(out, /cached consensus more than 12 hours old/);
   assert.match(out, /host can refuse/);
   assert.match(out, /Cancel/);
 });

@@ -268,3 +268,63 @@ tor_recovery_healthy_probe() {
         it_pass "healthy Tor recovery refusal omits unexpected-abort advice (#3262)"
     fi
 }
+
+_pred_tor_bootstrapped() { rx 'docker exec tor /usr/local/bin/tor-healthcheck.sh' >/dev/null 2>&1; }
+
+_tor_cache_backdate() { # <tor data dir>
+    rx "sudo -n touch -d @\$((\$(date +%s) - 50000)) $(quote_arg "$1/cached-microdesc-consensus")" >/dev/null 2>&1
+}
+
+fault_tor_stale_consensus() {
+    local dir stamp saved epoch output rc=0 identities after age snippet
+    dir=$(rx 'bash -c "source ./pithead; tor_recovery_mount"' 2>/dev/null)
+    identities=$(rx 'bash -c "source ./pithead; dir=\$(tor_recovery_mount) && tor_recovery_identities \"\$dir\""' 2>/dev/null)
+    if [ -z "$dir" ] || [ -z "$identities" ]; then
+        it_fail "Tor data mount and onion identities resolve for the stale-consensus fault" "dir=[$dir]"
+        return
+    fi
+    stamp="$(env_on_box CONTROL_DIR)/tor-recovery-at"
+    saved=$(rx "sudo -n cat $(quote_arg "$stamp") 2>/dev/null")
+    it_step "fault: backdate Tor's cached consensus past 12 hours and restart Tor…"
+    rx "sudo -n rm -rf $(quote_arg "$dir/stale-directory-cache")" >/dev/null 2>&1
+    _tor_cache_backdate "$dir"
+    assert_rc "cached consensus backdated past the stale threshold" "$?" "0"
+    epoch=$(rx 'date +%s')
+    rx "docker compose restart tor" >/dev/null 2>&1
+    assert_contains "Tor entrypoint moved the stale directory cache aside at start" "$(rx "docker logs --since $epoch tor 2>&1")" "moved aside"
+    rx "sudo -n test -f $(quote_arg "$dir/stale-directory-cache/cached-microdesc-consensus")" >/dev/null 2>&1
+    assert_rc "stale consensus sits in stale-directory-cache" "$?" "0"
+    if wait_for 300 5 "Tor bootstrapped after the start-time move" _pred_tor_bootstrapped; then
+        it_pass "Tor bootstraps to 100% after the start-time cache move"
+    else
+        it_fail "Tor bootstraps to 100% after the start-time cache move" "healthcheck never reported bootstrap done"
+    fi
+    it_step "fault: backdate the consensus again and run tor-recover apply…"
+    rx "sudo -n rm -f $(quote_arg "$stamp")" >/dev/null 2>&1
+    _tor_cache_backdate "$dir"
+    output=$(pithead tor-recover apply 2>&1) || rc=$?
+    assert_rc "tor-recover apply recovers a stale consensus" "$rc" "0"
+    assert_contains "tor-recover apply names the stale-consensus reason" "$output" "reset reason: stale-consensus"
+    snippet="ls $(quote_arg "$dir")/directory-cache.backup.*/cached-microdesc-consensus"
+    rx "sudo -n sh -c $(quote_arg "$snippet")" >/dev/null 2>&1
+    assert_rc "tor-recover apply moved the stale consensus into its backup" "$?" "0"
+    if wait_for 300 5 "Tor bootstrapped after tor-recover apply" _pred_tor_bootstrapped; then
+        it_pass "Tor bootstraps to 100% after the stale-consensus reset"
+    else
+        it_fail "Tor bootstraps to 100% after the stale-consensus reset" "healthcheck never reported bootstrap done"
+    fi
+    age=$(rx "bash -c $(quote_arg "source ./pithead; tor_recovery_consensus_age $(quote_arg "$dir")")" 2>/dev/null)
+    if [ -n "$age" ] && [ "$age" -lt 3600 ] 2>/dev/null; then
+        it_pass "Tor fetched a fresh consensus after the reset"
+    else
+        it_fail "Tor fetched a fresh consensus after the reset" "consensus age [$age]"
+    fi
+    after=$(rx 'bash -c "source ./pithead; dir=\$(tor_recovery_mount) && tor_recovery_identities \"\$dir\""' 2>/dev/null)
+    assert_eq "Tor onion identities survived the stale-consensus reset" "$after" "$identities"
+    if [ -n "$saved" ]; then
+        rx "printf '%s\n' $(quote_arg "$saved") | sudo -n tee $(quote_arg "$stamp") >/dev/null" >/dev/null 2>&1
+    else
+        rx "sudo -n rm -f $(quote_arg "$stamp")" >/dev/null 2>&1
+    fi
+    rx "sudo -n rm -rf $(quote_arg "$dir/stale-directory-cache")" >/dev/null 2>&1
+}

@@ -167,12 +167,15 @@ export class TorResetControl extends Component {
       ${
         phase === "confirming"
           ? html`<div class="tor-reset-confirm">
-          <p>This discards Tor's circuit history: the saved state file is moved aside as a backup,
-          Tor restarts and every Tor circuit rebuilds, and monerod re-dials its peers. Onion
+          <p>This discards Tor's circuit history and directory cache: the saved state file and the
+          cached consensus, microdescriptor and certificate files are moved aside as a backup, Tor
+          restarts and every Tor circuit rebuilds, and monerod and Tari re-dial their peers. Onion
           addresses are kept.</p>
-          <p>The host can refuse. It resets only when the history is saturated and Tor or monerod
-          is stalled, Tor auto-heal is on, no other host operation is running, and the cooldown has
-          passed; the reason is shown here.</p>
+          <p>The host can refuse. It resets only with a reason: a saturated history with Tor or
+          monerod stalled, a cached consensus more than 12 hours old, or clearnet egress through
+          Tor down with a sustained outage, wedged circuits or a stalled bootstrap. Tor auto-heal
+          must be on, no other host operation may be running, and the cooldown must have passed;
+          the reason is shown here.</p>
           <div class="config-modal-actions">
             <button class="btn-toggle" onClick=${() => this.setState({ phase: "idle" })}>Cancel</button>
             <button class="btn-toggle active" onClick=${() => this.reset()}>Reset Tor state</button>

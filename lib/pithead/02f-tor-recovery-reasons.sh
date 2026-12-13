@@ -37,6 +37,15 @@ tor_recovery_consensus_stale() {
     [ "$age" -gt "$TOR_RECOVERY_CONSENSUS_STALE_SEC" ]
 }
 
+tor_recovery_backup_state() { # <state> <backup> <reason>
+    if [ "$3" != saturated ] && ! sudo test -e "$1" && ! sudo test -L "$1"; then
+        return 0
+    fi
+    sudo test -f "$1" && ! sudo test -L "$1" || return 1
+    [ "$3" != saturated ] || tor_recovery_state_saturated "$1" || return 1
+    sudo mv -n -- "$1" "$2" && ! sudo test -e "$1" && sudo test -f "$2"
+}
+
 tor_recovery_move_cache() {
     local name
     for name in $TOR_RECOVERY_CACHE_FILES; do
@@ -53,10 +62,25 @@ tor_recovery_redial_tari() {
     fi
 }
 
+tor_recovery_peerless_reason() {
+    case "${TOR_RECOVERY_PEERLESS:-}" in
+    tari)
+        [ "$(docker inspect tari --format '{{.State.Running}}' 2>/dev/null)" = true ] || return 1
+        ;;
+    monerod)
+        tor_recovery_info | jq -e '.status == "OK" and .outgoing_connections_count == 0' >/dev/null 2>&1 || return 1
+        ;;
+    *) return 1 ;;
+    esac
+    printf 'peerless-%s\n' "$TOR_RECOVERY_PEERLESS"
+}
+
 tor_recovery_unsaturated_reason() {
     local reason
     if tor_recovery_consensus_stale "$1"; then
         printf 'stale-consensus\n'
+        return 0
+    elif tor_recovery_peerless_reason; then
         return 0
     elif tor_recovery_heal_outage "$(env_get CONTROL_DIR)"; then
         reason=sustained-outage

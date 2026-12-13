@@ -1048,21 +1048,29 @@ instance, three minutes apart, so a Tor stuck at 45% qualifies as well as one at
 A stale directory cache is its own reason, `stale-consensus`, and needs no egress failure: Tor
 refreshes `cached-microdesc-consensus` about hourly, so one more than 12 hours old means the
 directory is not refreshing even when clearnet probes pass and only onion peers (Tari, monerod)
-suffer. The Tor container applies the same 12-hour test at start (`TOR_STALE_CONSENSUS_SEC`) and
+suffer. The Tor container applies the same fixed 12-hour test at start and
 moves `cached-microdesc-consensus`, `cached-microdescs`, `cached-microdescs.new` and `cached-certs`
-to `stale-directory-cache/` before Tor starts, after a random wait of up to
-`TOR_CACHE_JITTER_SEC` (30 s) so a fleet does not reach the directory authorities together. While
+to `stale-directory-cache/` before Tor starts, after a random wait of up to 30 seconds so a fleet
+does not reach the directory authorities together. Neither value is a setting. While
 probes pass, the dashboard heal reads the cache age from the host every 30 minutes, first 30 minutes after it starts and never while a host operation holds the pithead lock (so it cannot collide with `setup` or `apply`); a stale
 consensus requests `tor-recover` after a random delay of up to 30 minutes, counts as one
 disruptive action under the daily cap above, and is retried no sooner than the six-hour
-cooldown. A Tari node with no peers for 10 minutes while probes pass is logged with the cache
-age; it does not request a reset by itself. A peerless local monerod keeps its own
-Tor-proven restart budget. It uses sudo for read-only access to Tor-owned state
-and identity keys.
+cooldown. Only a routine reading that finds a stale consensus is written to the control audit.
+
+A Tari node or local monerod with no peers for 20 minutes while probes pass is the reason
+`peerless-tari` or `peerless-monerod`. The heal logs it with the cache age, then requests
+`tor-recover` naming the service, under the same jitter, daily cap and six-hour retry. The host
+accepts `peerless-tari` only while the Tari container runs, and `peerless-monerod` only when its
+own Monero RPC reading shows no outgoing peers. After an applied reset the heal waits up to
+15 minutes for every peerless service to report peers again: it alerts that the service
+reconnected, or names the one still without peers and the command to restart it. A refused or
+failed reset raises an alert with the host's reason; no heal round follows while probes pass.
+The host uses sudo for read-only access to Tor-owned state and identity keys.
 
 `./pithead tor-recover apply` rechecks the evidence under the mutation lock, verifies onion
-identity keys, backs up Tor's `state` and the four directory-cache files above (an explicit
-list, never a glob), and restarts Tor. It re-dials a running local Monero
+identity keys, backs up Tor's `state` (when one exists, for a reason other than a saturated
+history) and the four directory-cache files above (an explicit list, never a glob), and restarts
+Tor. It re-dials a running local Monero
 and Tari after the actual restart. If Compose left Monero Created behind unhealthy Tor, recovery starts
 that existing node once Tor is healthy. The command verifies Tor health and Monero peers and
 records the attempt in the control audit; this connectivity result does not prove chain sync.

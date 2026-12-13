@@ -102,6 +102,7 @@ class TariChainHealth:
         self._tip_expired = False
         self._best = None  # highest height seen: only a rise past it is progress
         self._was_red = False  # a red alert was delivered during the current stretch of red
+        self.peers = None
         self.verdict = {"level": "green", "reasons": [], "advice": ""}
 
     @property
@@ -120,6 +121,7 @@ class TariChainHealth:
             if self._best is None or height > self._best:
                 self._best, self._height_since = height, now
             self._height = height
+        self.peers = connections if sync.get("reachable") else None
         if not sync.get("reachable") or connections is None or connections:
             self._zero_since = None  # a missing reading is no evidence of zero peers
         elif self._zero_since is None:

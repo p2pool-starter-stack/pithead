@@ -61,7 +61,9 @@ control_tor_history() ( # <control-dir> <id> <actor> <outage> <observed-at>
         if [ "${status#* built=}" = "$status" ]; then built='@'; else built=${status#* built=}; fi
     fi
     control_write_result "$cdir/results" "$id" "$(jq -n --argjson s "$saturated" --arg est "$est" --arg pend "$pend" --arg built "$built" --arg age "$age" --argjson stale_after "$TOR_RECOVERY_CONSENSUS_STALE_SEC" '{status:"applied",action:"tor-history",saturated:$s,consensus_age_sec:(if $age == "" then null else ($age | tonumber) end),consensus_stale:(if $age == "" then false else ($age | tonumber) > $stale_after end),circuit_established:(if $est == "" then null else $est == "1" end),pending_circuits:(if $pend == "" then null else ($pend | tonumber) end),built_circuits:(if $built == "@" then null else ($built | split(",") | map(select(. != "") | tonumber)) end),ts:(now|floor)}')"
-    control_audit "$cdir/audit/control.log" "$id" "$actor" tor-history applied
+    if [ -n "$4" ] || [ "$saturated" = true ] || { [ -n "$age" ] && [ "$age" -gt "$TOR_RECOVERY_CONSENSUS_STALE_SEC" ]; }; then
+        control_audit "$cdir/audit/control.log" "$id" "$actor" tor-history applied
+    fi
 )
 
 control_tor_history_refusal() {
@@ -329,6 +331,7 @@ tor_recover() { # check | apply; explicit operator action only
                     warn "Tor start time is unknown; check Monero peers before retrying recovery."
                 elif [ "$started_before" != "$started_after" ]; then
                     tor_recovery_redial_monerod
+                    tor_recovery_redial_tari
                 fi
                 ;;
             *) warn "Tor stop status is unknown; check Tor before retrying recovery." ;;
@@ -338,9 +341,7 @@ tor_recover() { # check | apply; explicit operator action only
         mutation_lock_release
         return 1
     fi
-    if [ "$(tor_recovery_mount)" != "$dir" ] || ! sudo test -f "$state" || sudo test -L "$state" ||
-        { [ "$reason" = saturated ] && ! tor_recovery_state_saturated "$state"; } ||
-        ! sudo mv -n -- "$state" "$backup" || sudo test -e "$state" || ! sudo test -f "$backup" ||
+    if [ "$(tor_recovery_mount)" != "$dir" ] || ! tor_recovery_backup_state "$state" "$backup" "$reason" ||
         ! tor_recovery_move_cache "$dir" "$dir/directory-cache.backup.$now"; then
         warn "Tor recovery could not back up circuit state; starting Tor again."
         tor_recovery_restore_start "$dir" "$identities" || true

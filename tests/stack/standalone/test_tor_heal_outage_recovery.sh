@@ -150,6 +150,17 @@ control_process_request "$WORK/request.json" "$WORK/control"
 touch -d "@$(($(date +%s) - TOR_RECOVERY_CONSENSUS_STALE_SEC - 60))" "$WORK/tor/cached-microdesc-consensus"
 control_process_request "$WORK/request.json" "$WORK/control"
 [ "$(jq -r .consensus_stale "$WORK/result")" = true ]
+echo "== a routine observation is audited only when it finds a stale consensus =="
+jq -n --arg id "$id" --argjson now "$(date +%s)" '{id:$id,action:"tor-history",actor:"tor-heal",outage:"",observed_at:$now}' >"$WORK/observe.json"
+rm -f "$WORK/audit"
+control_process_request "$WORK/observe.json" "$WORK/control"
+[ "$(jq -r .consensus_stale "$WORK/result")" = true ]
+[ "$(cat "$WORK/audit")" = applied ]
+touch -d "@$(($(date +%s) - 600))" "$WORK/tor/cached-microdesc-consensus"
+rm -f "$WORK/audit"
+control_process_request "$WORK/observe.json" "$WORK/control"
+[ "$(jq -r .status "$WORK/result")" = applied ]
+[ ! -e "$WORK/audit" ]
 rm "$WORK/tor/cached-microdesc-consensus"
 tor_recovery_circuit_status() { printf 'circuit-established=0 pending=65\n'; }
 control_process_request "$WORK/request.json" "$WORK/control"
