@@ -208,10 +208,11 @@ assert_not_contains "…and does not give up once it arrives" "$(cat "$AW/wait.o
 assert_contains "a boot with no lease at all stops waiting at the limit and says it renders without IPv4" "$(cat "$AW/wait-none.out")" "no IPv4 address after 6s — rendering without it"
 assert_eq "a link-local IPv4 address is not a lease" "$(cat "$AW/linklocal")" "no"
 assert_eq "a container bridge gateway is not a lease" "$(cat "$AW/bridge")" "no"
-assert_eq "the boot lease wait filters bridges with the CLI's own interface pattern" \
-    "$(sed -n '/^boot_bridge_addrs() {/,/^}/{/ip -o addr show/p}' "$BOOT_HELPERS" | sed 's/^ *//')" \
-    "$(sed -n '/^container_bridge_addrs() {/,/^}/{/ip -o addr show/p}' "$HERE/../../lib/pithead/19-small-utilities.sh" | sed 's/^ *//')"
 assert_eq "…while a LAN address beside a bridge is" "$(cat "$AW/bridge-lan")" "yes"
+aw_boot_filter=$(sed -n '/^boot_bridge_addrs() {/,/^}/{/ip -o addr show/p}' "$BOOT_HELPERS" | sed 's/^ *//')
+aw_cli_filter=$(sed -n '/^container_bridge_addrs() {/,/^}/{/ip -o addr show/p}' "$HERE/../../lib/pithead/19-small-utilities.sh" | sed 's/^ *//')
+assert_contains "the boot lease wait has a bridge filter" "$aw_boot_filter" "podman[0-9]+"
+assert_eq "…and it is the CLI's own interface pattern" "$aw_boot_filter" "$aw_cli_filter"
 assert_eq "the boot records the address set it rendered for the watch" "$(cat "$AW/state")" "fd1c::a "
 rm -f "$AW/state"
 (

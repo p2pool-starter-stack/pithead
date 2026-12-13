@@ -46,7 +46,7 @@ leg_c=
 leg_root=
 podman rm -f pithead-leg-container >/dev/null 2>&1
 trap 'podman rm -f pithead-leg-container >/dev/null 2>&1; [ -z "$leg_root" ] || rm -rf "$leg_root"' EXIT
-leg_root=$(mktemp -d)
+leg_root=$(mktemp -d) || { echo "recovery bundle leg: mktemp could not create the probe rootfs"; exit 1; }
 if podman create --name pithead-leg-container --rootfs "$leg_root" /probe >"$leg_root.create" 2>&1; then
     leg_c=pithead-leg-container
 else
