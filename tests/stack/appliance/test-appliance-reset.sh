@@ -86,19 +86,20 @@ seed_cr
 rm -f "$rebooted"
 out=$(cd "$CR" && PITHEAD_APPLIANCE=1 PITHEAD_REBOOT_CMD="touch $rebooted" PATH="$CR/bin:$PATH" ./pithead config-reset -y 2>&1)
 assert_eq "config-reset on the appliance reboots into firstboot" "$([ -f "$rebooted" ] && echo yes)" "yes"
-# A failed shutdown remains best-effort, but its real stderr and continuation must be visible.
 seed_cr
-rm -f "$rebooted"
+rm -f "$rebooted" "$CR/down.log"
 cat >"$CR/bin/docker" <<'EOF'
 #!/usr/bin/env bash
+echo "$*" >>"$CR_DOCKER_LOG"
 if [ "$*" = "compose down --remove-orphans" ]; then
     echo "compose: synthetic shutdown failure" >&2
     exit 125
 fi
 exit 0
 EOF
-out=$(cd "$CR" && PITHEAD_APPLIANCE=1 PITHEAD_REBOOT_CMD="touch $rebooted" PATH="$CR/bin:$PATH" ./pithead config-reset -y 2>&1)
+out=$(cd "$CR" && CR_DOCKER_LOG="$CR/down.log" PITHEAD_APPLIANCE=1 PITHEAD_REBOOT_CMD="touch $rebooted" PATH="$CR/bin:$PATH" ./pithead config-reset -y 2>&1)
 assert_rc "config-reset continues after a failed shutdown" "$?" "0"
+assert_eq "config-reset tries the Compose shutdown exactly once" "$(grep -cxF 'compose down --remove-orphans' "$CR/down.log")" "1"
 assert_contains "config-reset exposes the Compose stderr" "$out" "compose: synthetic shutdown failure"
 assert_contains "config-reset identifies the failed shutdown and intentional wipe" "$out" "Stack shutdown failed — continuing with the config wipe."
 assert_contains "config-reset warns that containers may still run" "$out" "Containers may still be running"

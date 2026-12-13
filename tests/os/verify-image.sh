@@ -135,6 +135,8 @@ chk "serial getty condition shipped as a drop-in" 'test -s "$ROOT/etc/systemd/sy
 chk "pithead-media-config script present and executable" 'test -x "$ROOT/usr/local/sbin/pithead-media-config"'
 chk "pithead-boot calls the media-config channel before render" \
     'grep -q "pithead-media-config" "$ROOT/usr/local/sbin/pithead-boot"'
+chk "early CPU microcode for Intel and AMD in the initrd" \
+    'LC_ALL=C grep -aq kernel/x86/microcode/GenuineIntel.bin "$ROOT/initrd.img" && LC_ALL=C grep -aq kernel/x86/microcode/AuthenticAMD.bin "$ROOT/initrd.img"'
 chk "podman-restart retired (it killed the stack it started)" '[ ! -e "$ROOT/etc/systemd/system/multi-user.target.wants/podman-restart.service" ] && [ ! -e "$ROOT/etc/systemd/system/podman-restart.service.d" ]'
 chk "kernel + initrd in the slot" '[ -s "$ROOT/vmlinuz" ] || [ -L "$ROOT/vmlinuz" ]'
 

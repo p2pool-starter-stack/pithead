@@ -285,15 +285,9 @@ services:
       - /tmp:size=64m,mode=1777
     volumes:
       - ${TARI_DATA_DIR}:/var/tari/node
-      - ./build/tari:/var/tari/config
-      # pithead's "LAN-only source rule is live" marker (#2749), as for monerod.
+      - ./build/tari:/var/tari/config:ro
       - ./data/lan-guard:/lan-guard:ro
-      # Read-only view of the shared clearnet-state dir (#234): the wrapper entrypoint reads the
-      # dashboard-written "sync complete" marker to decide clearnet-vs-Tor at startup.
       - ${CLEARNET_STATE_DIR:-./data/clearnet-state}:/clearnet-state:ro
-    # Pithead wrapper (#183/#234): renders the runtime config (clearnet-vs-Tor, marker-gated) from
-    # pithead's canonical Tor config, then runs and supervises minotari_node, rewinding a database
-    # left on the dead 5.3.1 branch past the 350,000 fork first (#2618).
     entrypoint:
       - /var/tari/config/entrypoint.sh
     command:
@@ -1027,21 +1021,10 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
-      # JSON access log (#349): Caddy rolls it natively (4 MiB × 3 files, see generate_caddyfile);
-      # the dashboard mounts the same dir read-only to show recent accesses and failed logins.
       - ${CADDY_LOG_DIR:-./data/caddy-logs}:/var/log/caddy
-      # The appliance's own certificate — the same one its setup page served, so the browser
-      # that trusted it there is not asked again by the dashboard. Empty on DIY, where Caddy
-      # keeps managing its internal CA (`tls internal`) and this mount is simply unused.
       - ${PITHEAD_TLS_DIR:-./data/tls}:/pithead-tls:ro
     healthcheck:
-      # Config-loaded liveness (#904): probe Caddy's admin API on its default localhost:2019 bind
-      # (the host loopback under network_mode: host; the generated Caddyfile never disables it).
-      # /config/ answers 200 only from a running Caddy with its config loaded — more than
-      # process-up, but deliberately not a vhost probe: the LAN vhost's scheme, port and auth all
-      # vary with config, and busybox wget can't speak the internal-CA TLS. wget ships in the
-      # alpine-based image (curl does not).
-      test: ["CMD", "wget", "-q", "--spider", "-T", "5", "http://127.0.0.1:2019/config/"]
+      test: ["CMD", "wget", "-q", "--spider", "-T", "5", "http://127.0.0.1:2019/"]
       interval: 30s
       timeout: 5s
       retries: 3

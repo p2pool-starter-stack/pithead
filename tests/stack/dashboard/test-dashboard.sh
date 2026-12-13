@@ -138,8 +138,7 @@ assert_contains "the LAN address is still published" "$caddy_default" "192.168.1
 assert_contains "the ULA is still published — private scope, not routable" "$caddy_default" "fd00::1"
 assert_contains "a bind line closes the wildcard listener" "$caddy_default" "    bind "
 assert_contains "bind keeps loopback for the host-networked dashboard" "$caddy_default" "127.0.0.1 ::1"
-# The bind line is the boundary — it specifically must not carry the global address.
-bindline=$(printf '%s' "$caddy_default" | grep '^    bind ')
+bindline=$(printf '%s' "$caddy_default" | grep '^    bind ' | grep -vx '    bind 127.0.0.1')
 case "$bindline" in
 *2001:db8:*) bad "the bind line excludes the global v6" "global address present in: $bindline" ;;
 *) ok "the bind line excludes the global v6" ;;
@@ -156,16 +155,10 @@ esac
 # shellcheck disable=SC1090  # STACK path is dynamic by design
 caddy_optin="$(_caddy_appliance true)"
 assert_contains "the opt-in publishes the global v6 again" "$caddy_optin" "2001:db8::1"
-case "$caddy_optin" in
-*"    bind "*) bad "the opt-in leaves the listener open" "a bind line was still emitted" ;;
-*) ok "the opt-in leaves the listener open" ;;
+case "$(printf '%s\n' "$caddy_optin" | grep '^    bind ' | grep -vx '    bind 127.0.0.1')" in
+"") ok "the opt-in leaves the listener open" ;;
+*) bad "the opt-in leaves the listener open" "a bind line was still emitted" ;;
 esac
-# An operator who PINS dashboard.host is the most deliberately-configured box there is, and the
-# first cut of this fix left exactly those boxes wide open: the bind was derived from the
-# auto-expanded site list, so pinning the host produced a single-host site list and NO bind — the
-# wildcard listener, and the whole exposure, back again. The bind is built from the BOX's
-# addresses now, never from the site list, because they answer different questions: which Host
-# values Caddy matches, versus which sockets it opens.
 # shellcheck disable=SC1090  # STACK path is dynamic by design
 caddy_pinned="$(
     # shellcheck disable=SC1090
@@ -233,7 +226,7 @@ caddy_onion="$(
     cat Caddyfile
 )"
 assert_eq "insecure+onion: both vhosts bind, never one wildcard and one specific" \
-    "$(printf '%s' "$caddy_onion" | grep -c '^    bind ')" "3"
+    "$(printf '%s' "$caddy_onion" | grep -c '^    bind ')" "4"
 
 _site_count() { printf '%s' "$1" | grep -cE '^[^[:space:]{].*\{[[:space:]]*$'; }
 _bind_count() { printf '%s' "$1" | grep -c '^    bind '; }
@@ -253,8 +246,8 @@ caddy_onion_https="$(
         generate_caddyfile >/dev/null 2>&1
     cat Caddyfile
 )"
-assert_eq "secure+onion+provisioned: the HTTPS onion vhost renders (7 site blocks)" \
-    "$(_site_count "$caddy_onion_https")" "7"
+assert_eq "secure+onion+provisioned: the HTTPS onion vhost renders (8 site blocks)" \
+    "$(_site_count "$caddy_onion_https")" "8"
 assert_eq "secure+onion+provisioned: every site block binds — no unbound wildcard on :443" \
     "$(_bind_count "$caddy_onion_https")" "$(_site_count "$caddy_onion_https")"
 
@@ -282,8 +275,8 @@ caddy_onion_https_diy="$(
         generate_caddyfile >/dev/null 2>&1
     cat Caddyfile
 )"
-assert_eq "DIY secure+onion+provisioned: only the loopback verifier binds" \
-    "$(_bind_count "$caddy_onion_https_diy")" "1"
+assert_eq "DIY secure+onion+provisioned: only the loopback verifier and health site bind" \
+    "$(_bind_count "$caddy_onion_https_diy")" "2"
 
 _dupe_sites() {
     printf '%s' "$1" | grep -E '^[^[:space:]{].*\{[[:space:]]*$' |
@@ -326,8 +319,8 @@ caddy_onion_off="$(
         generate_caddyfile >/dev/null 2>&1
     cat Caddyfile
 )"
-assert_eq "DIY insecure+onion: neither vhost binds — only the loopback verifier does" \
-    "$(printf '%s' "$caddy_onion_off" | grep -c '^    bind ')" "1"
+assert_eq "DIY insecure+onion: neither vhost binds — only the loopback verifier and health site do" \
+    "$(printf '%s' "$caddy_onion_off" | grep -c '^    bind ')" "2"
 unset -f _caddy_appliance
 unset -f _site_count _bind_count
 unset -f _dupe_sites

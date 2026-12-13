@@ -166,11 +166,10 @@ install_lan_guard_unit() { # <unit dir> <unit> <text>
         sudo systemctl daemon-reload && sudo systemctl enable "$2" >/dev/null 2>&1
 }
 
-# Install both units for <port>... and hand compose restart "no"; 1 when either fails. Not --now.
-provision_lan_guard_boot_unit() { # <port>...
+provision_lan_guard_boot_unit() {
     tor_egress_boot_unit_applies || return 0
     local ipt docker unit_dir p c containers=()
-    ipt=$(command -v iptables) || return 1
+    ipt=$(system_binary iptables) || return 1
     docker=$(command -v docker) || return 1
     unit_dir=$(control_unit_dir)
     for p in "$@"; do

@@ -55,7 +55,12 @@ generate_caddyfile() {
     if [ -n "${DASHBOARD_AUTH_HASH_B64:-}" ]; then
         local hash
         hash=$(printf '%s' "$DASHBOARD_AUTH_HASH_B64" | openssl base64 -d -A)
-        auth=$(printf '        basic_auth {\n            %s %s\n        }' "$DASHBOARD_AUTH_USER" "$hash")
+        auth=$(printf '%s\n' \
+            '        forward_auth 127.0.0.1:8000 {' \
+            '            uri /api/auth/basic' \
+            '            header_up X-Forwarded-For {http.request.remote.host}' \
+            '            copy_headers X-Auth-User' \
+            '        }')
         epoch=$(printf 'pithead-session-epoch-v1:%s:%s' "$DASHBOARD_AUTH_USER" "$DASHBOARD_AUTH_HASH_B64" | sha256_hex)
         gate=$(printf '%s\n' \
             '    request_header -X-Auth-User' \
@@ -79,7 +84,6 @@ generate_caddyfile() {
             '        vars pithead_basic 1' \
             '        redir @pithead_page /login 303' \
             "$auth" \
-            '        request_header X-Auth-User {http.auth.user.id}' \
             '    }' \
             '    @pithead_session not vars pithead_basic 1' \
             '    forward_auth @pithead_session 127.0.0.1:8000 {' \
@@ -107,40 +111,14 @@ generate_caddyfile() {
             }
         }
     }'
-    # Caddy LAN listen port (#740). An empty HOST_PORT — or a value that equals the scheme's own
-    # default (443 for HTTPS, 80 for HTTP) — keeps the standard port and renders today's Caddyfile
-    # verbatim. A custom port is appended to the site address so an existing reverse proxy on the
-    # host can keep 80/443 (co-hosting, #181). In HTTPS mode a custom port also disables Caddy's
-    # automatic :80 -> HTTPS redirect (a global option emitted once at the top of the file) so port
-    # 80 is left free for that proxy; the fronting proxy owns any http->https bounce instead.
-    local dport="${HOST_PORT:-}" port_suffix="" global_block="" own_plain_port=0
+    local dport="${HOST_PORT:-}" port_suffix="" global_block=$'{\n    admin off\n}\n\n' own_plain_port=0
     if [ "$DASHBOARD_SECURE" == "true" ]; then
         [ "$dport" == "443" ] && dport=""
+        global_block=$'{\n    admin off\n    auto_https disable_redirects\n}\n\n'
         if [ -n "$dport" ]; then
             port_suffix=":$dport"
-            global_block='{
-    auto_https disable_redirects
-}
-
-'
         else
-            # Caddy's own HTTP->HTTPS redirect is a CATCH-ALL, and its target is the Host header the
-            # request carried: :80 answered `Host: evil.example` with `308 -> https://evil.example`
-            # (#1123, measured against the running bench appliance, not read off the config). Same
-            # open redirector #1118 closed in the setup wizard, except this one is the state the
-            # machine spends its life in, and it lands the operator on the dashboard login — the
-            # screen where they type the dashboard password.
-            #
-            # So take :80 over rather than leaving it to auto_https. The site is built below, once
-            # $site_hosts and the bind list exist: this is the port decision, that is the address
-            # decision, and the bind list is what keeps the new block from reopening the addresses
-            # #1021 closed.
             own_plain_port=1
-            global_block='{
-    auto_https disable_redirects
-}
-
-'
         fi
     else
         [ "$dport" == "80" ] && dport=""
@@ -345,6 +323,7 @@ $proxy_user_hdr
 }
 EOF
     [ -z "$verify_site" ] || printf '\n%s' "$verify_site" >>"$target"
+    printf '\nhttp://:2019 {\n    bind 127.0.0.1\n    respond / 204\n    respond /config/ 204\n    respond 404\n}\n' >>"$target"
 
     if [ "${DASHBOARD_ONION_ENABLED:-false}" == "true" ]; then
         if [ -z "$auth" ]; then

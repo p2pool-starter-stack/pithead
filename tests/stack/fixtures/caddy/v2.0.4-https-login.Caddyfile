@@ -1,0 +1,92 @@
+{
+    auto_https disable_redirects
+}
+
+http://box.lan {
+
+    redir https://{host}{uri} 308
+}
+
+http:// {
+
+    redir https://box.lan{uri} 308
+}
+
+https:// {
+
+    redir https://box.lan{uri} 308
+}
+
+https://box.lan {
+    tls internal
+
+    log {
+        output file /var/log/caddy/access.log {
+            roll_size 4MiB
+            roll_keep 2
+            mode 0644
+        }
+        format filter {
+            wrap json
+            fields {
+                request>headers>X-Pithead-Boot-Probe delete
+            }
+        }
+    }
+    @boot_health {
+        remote_ip 127.0.0.1 ::1
+        method GET
+        expression {http.request.uri} == "/.pithead-boot-health"
+        not header Authorization *
+        header X-Pithead-Boot-Probe "cf0a708db78d1f2d269d4f0508fc9ba6153c30e7505c2062b4df30d8135d4732"
+    }
+    route {
+        log_append @boot_health <pithead_probe boot-health-v1
+        rewrite @boot_health /
+    request_header -X-Auth-User
+    request_header -X-Pithead-Session-Refresh
+    @pithead_public path /login /api/auth/login /api/auth/logout /static/login.js /static/dashboard.css /static/styles/* /static/theme-init.js /static/pithead-mark.svg
+    reverse_proxy @pithead_public 127.0.0.1:8000 {
+        header_up X-Pithead-Auth-Epoch "ca12ce2aeecca39e0d752bab5625202d9998ed32c470bb152d39b553fa62decf"
+        header_up X-Forwarded-For {http.request.remote.host}
+        header_up -X-Pithead-Boot-Probe
+    }
+    @pithead_basic {
+        header_regexp Authorization (?i)^basic\s
+        not header_regexp Cookie (^|;\s*)pithead_session=
+    }
+    @pithead_page {
+        method GET
+        header Accept *text/html*
+        not path /api/*
+    }
+    route @pithead_basic {
+        vars pithead_basic 1
+        redir @pithead_page /login 303
+        basic_auth {
+            admin $2y$14$UNITTESTbcrypthashvalue000000000000000000000000000000
+        }
+        request_header X-Auth-User {http.auth.user.id}
+    }
+    @pithead_session not vars pithead_basic 1
+    forward_auth @pithead_session 127.0.0.1:8000 {
+        uri /api/auth/check
+        header_up X-Pithead-Auth-Epoch "ca12ce2aeecca39e0d752bab5625202d9998ed32c470bb152d39b553fa62decf"
+        copy_headers X-Auth-User X-Pithead-Session-Refresh
+    }
+        reverse_proxy 127.0.0.1:8000 {
+
+            header_up -X-Pithead-Boot-Probe
+        }
+    }
+}
+
+http://127.0.0.1:8001 {
+    bind 127.0.0.1
+    route {
+        basic_auth {
+            admin $2y$14$UNITTESTbcrypthashvalue000000000000000000000000000000
+        }
+        respond 204
+    }
+}

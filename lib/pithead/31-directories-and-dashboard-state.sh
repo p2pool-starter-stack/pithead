@@ -104,6 +104,14 @@ ensure_stratum_tls_cert() {
     chmod 600 "$PROXY_TLS_DIR/key.pem" 2>/dev/null || sudo chmod 600 "$PROXY_TLS_DIR/key.pem"
     chmod 644 "$PROXY_TLS_DIR/cert.pem" 2>/dev/null || sudo chmod 644 "$PROXY_TLS_DIR/cert.pem"
     announce_stratum_tls
+    restart_proxy_for_new_stratum_cert
+}
+
+restart_proxy_for_new_stratum_cert() {
+    [ "$(docker inspect xmrig-proxy --format '{{.State.Running}}' 2>/dev/null || true)" = true ] || return 0
+    log "xmrig-proxy is running without the new key pair; restarting it so it serves TLS..."
+    docker compose restart xmrig-proxy ||
+        warn "xmrig-proxy could not be restarted; run './pithead restart' so it picks up the new key pair."
 }
 
 # Surface the stratum TLS state + the fingerprint rigs must pin (#261) — the companion to
