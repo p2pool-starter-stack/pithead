@@ -46,14 +46,14 @@ leg_c=
 leg_root=
 podman rm -f pithead-leg-container >/dev/null 2>&1
 trap 'podman rm -f pithead-leg-container >/dev/null 2>&1; [ -z "$leg_root" ] || rm -rf "$leg_root"' EXIT
-img=$(podman images --format '{{.ID}}' 2>/dev/null | head -n 1)
-if [ -n "$img" ] && podman create --name pithead-leg-container "$img" >/dev/null 2>&1; then
+leg_root=$(mktemp -d)
+if podman create --name pithead-leg-container --rootfs "$leg_root" /probe >"$leg_root.create" 2>&1; then
     leg_c=pithead-leg-container
-elif leg_root=$(mktemp -d) && podman create --name pithead-leg-container --rootfs "$leg_root" /probe >/dev/null 2>&1; then
-    img=rootfs
-    leg_c=pithead-leg-container
+else
+    head -n 3 "$leg_root.create" >/dev/ttyS0 2>&1
 fi
-echo "recovery bundle leg: probe container '${leg_c:-none}' (image '${img:-none}')" >/dev/ttyS0
+rm -f "$leg_root.create"
+echo "recovery bundle leg: probe container '${leg_c:-none}' (image 'rootfs')" >/dev/ttyS0
 [ -n "$leg_c" ] || { echo "recovery bundle leg: no probe container could be created"; exit 1; }
 out=$(mktemp)
 "$cli" recovery-bundle --since "$(date -u -d "-1 hour" +%Y-%m-%dT%H:%M:%SZ)" --until "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$out" 2>&1
@@ -95,9 +95,6 @@ for q in monerod p2pool tor dashboard caddy; do
     fi
 done
 containers=$(podman ps -a --format '{{.Names}}')
-if [ -z "$containers" ]; then
-    echo "recovery bundle leg: podman lists no containers and no image exists to create one, container logs not exercised" >/dev/ttyS0
-fi
 for c in $containers; do
     [ -f "$ex/bundle/containers/$c.log" ] || { echo "recovery bundle leg: no container log for $c"; exit 1; }
 done
