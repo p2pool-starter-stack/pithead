@@ -12,7 +12,10 @@ awk '
     in_step && /^        run: \|$/ { in_run = 1; next }
     in_step && in_run { sub(/^          /, ""); print }
 ' "$root/.github/workflows/trivyignore-watch.yml" >"$tmp/step.sh"
-[ -s "$tmp/step.sh" ] || { echo "FAIL: publish step not found in the workflow"; exit 1; }
+if [ ! -s "$tmp/step.sh" ]; then
+    echo "FAIL: publish step not found in the workflow"
+    exit 1
+fi
 
 cat >"$tmp/bin/gh" <<'GH'
 #!/usr/bin/env bash
