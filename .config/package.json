@@ -5,7 +5,7 @@
   "description": "Pinned npm tools for pithead CI (biome, markdownlint-cli2, taplo)",
   "dependencies": {
     "@biomejs/biome": "2.6.10",
-    "markdownlint-cli2": "0.18.1",
+    "markdownlint-cli2": "0.24.2",
     "@taplo/cli": "0.7.0"
   }
 }

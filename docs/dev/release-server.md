@@ -123,8 +123,8 @@ upstream release builds while some distro builds print a bare number, so the gat
 comparing.
 
 ```bash
-# node 20 (brings npm) + the basics the harness also needs (golang-go: the go-raise-watch self-test)
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
+# node 22 (brings npm) + the basics the harness also needs (golang-go: the go-raise-watch self-test)
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt-get install -y nodejs jq curl git tar make golang-go python3-yaml
 
 # shellcheck + shfmt, read from the Makefile pins instead of copied. This block reads the repo, so
