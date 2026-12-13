@@ -195,13 +195,67 @@ case "$stopped" in
 esac
 case "$stopped" in *not-reached*) exit 1 ;; esac
 echo 'selftest-monero-rpc: a failing proof step names its line and command'
-socks=$(sed -n '/^observation() {/,/^}/p' "$SCRIPT_DIR/monero-quadlet-proof.sh" | sed -nE 's/^[[:space:]]*snapshot [|] podman run .* -e (TOR_SOCKS_PROXY=[^ ]+) .*--entrypoint python3 "[$]client_image" .*/\1/p')
-[ -n "$socks" ] || {
+observation_env() (
+    unset TOR_SOCKS_PROXY
+    export proof_name=fixture-name network=fixture-net client_image=fixture-client-image
+    snapshot() { :; }
+    podman() {
+        local assignment='' option
+        [ "$1" = run ] || return 1
+        shift
+        while [ "$#" -gt 0 ] && [ "$1" != "$client_image" ]; do
+            option=''
+            case "$1" in
+            -e | --env)
+                shift
+                option=${1-}
+                ;;
+            --env=*) option=${1#--env=} ;;
+            -e?*) option=${1#-e} ;;
+            esac
+            case "$option" in
+            TOR_SOCKS_PROXY=*) assignment=$option ;;
+            TOR_SOCKS_PROXY) assignment='' ;;
+            esac
+            [ "$#" -eq 0 ] || shift
+        done
+        [ "$#" -gt 0 ] && [ -n "$assignment" ] && printf '%s\n' "$assignment"
+    }
+    eval "$1"
+    observation
+)
+config_imports() {
+    (cd "$SCRIPT_DIR/../../dashboard" && env -u TOR_SOCKS_PROXY "$1" python3 -c 'import mining_dashboard.config.config' >/dev/null 2>&1)
+}
+socks=$(observation_env "$(sed -n '/^observation() {/,/^}/p' "$SCRIPT_DIR/monero-quadlet-proof.sh")") || {
     echo 'FAIL: the observation podman run passes no TOR_SOCKS_PROXY before its image (#4146)' >&2
     exit 1
 }
-(cd "$SCRIPT_DIR/../../dashboard" && env -u TOR_SOCKS_PROXY "$socks" python3 -c 'import mining_dashboard.config.config' >/dev/null 2>&1) || {
+config_imports "$socks" || {
     echo 'FAIL: the observation container env cannot import the dashboard config (#4146)' >&2
     exit 1
 }
 echo 'selftest-monero-rpc: the observation container env imports the dashboard config'
+for run in \
+    '--rm -i --entrypoint python3 "$client_image" -c probe' \
+    '--rm -i --entrypoint python3 "$client_image" -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050 -c probe' \
+    '--rm -i -e TOR_SOCKS_PROXY= --entrypoint python3 "$client_image" -c probe' \
+    '--rm -i -e TOR_SOCKS_PROXY --entrypoint python3 "$client_image" -c probe' \
+    '--rm -i -e TOR_SOCKS_PROXY="$TOR_SOCKS_PROXY" --entrypoint python3 "$client_image" -c probe' \
+    '--rm -i -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050 -e TOR_SOCKS_PROXY= --entrypoint python3 "$client_image" -c probe'; do
+    if socks=$(observation_env "observation() { snapshot | podman run $run; }" 2>/dev/null) && config_imports "$socks"; then
+        echo "FAIL: the observation env check accepts podman run $run" >&2
+        exit 1
+    fi
+done
+if socks=$(observation_env 'observation() { : -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050; snapshot | podman run --rm -i --entrypoint python3 "$client_image" -c probe; }' 2>/dev/null) && config_imports "$socks"; then
+    echo 'FAIL: the observation env check accepts a proxy flag outside the podman run' >&2
+    exit 1
+fi
+for spelling in '--env TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050' '--env=TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050' '-e "TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050"'; do
+    if ! socks=$(observation_env "observation() { snapshot | podman run $spelling --rm -i --entrypoint python3 \"\$client_image\" -c probe; }") || ! config_imports "$socks"; then
+        echo "FAIL: the observation env check rejects podman run $spelling" >&2
+        exit 1
+    fi
+done
+echo 'selftest-monero-rpc: the observation env check rejects 7 unusable runs and accepts 3 podman spellings'
