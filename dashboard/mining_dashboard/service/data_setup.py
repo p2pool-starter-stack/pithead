@@ -156,7 +156,6 @@ class DataSetupMixin:
             "timestamp": 0,
         }
 
-        # Node-down detection + optional worker rejection (Issue #31).
         self.docker_control = DockerControl()
         self.poll_clock = PollClock(waited=self.docker_control.lock_waited)
         self.monero_health = NodeHealthMonitor()

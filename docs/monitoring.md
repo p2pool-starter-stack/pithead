@@ -249,11 +249,20 @@ raises the badge after an hour and 15 minutes.
 `backup` stops the dashboard with the rest of the stack, and an upgrade recreates it; either one
 starts the count again.
 
-While the dashboard's database lock is held, `/api/state` does not wait for it. It answers with the
-last state it built for the same range, window and average, with the badge added when the loop is
-stalled. It keeps that state for the eight most recent such requests. With none for the request, it
-answers `503` with `Dashboard storage is busy.` and the dashboard shows itself as disconnected until
-the lock is released.
+`/api/state` waits up to two seconds for the dashboard's database lock before it builds the state,
+and the rest of the dashboard keeps running during that wait. If the lock is still held after two
+seconds, the dashboard page's own poll gets the last state built for the same query, with a
+**Dashboard storage busy** badge whose tooltip gives that state's age, after the stall badge when
+the loop is stalled. The dashboard keeps that state for the eight most recent queries. Every other
+reader gets `503` with `Dashboard storage is busy.` and the stall badge, if any. That includes the
+container healthcheck (`HEAD /api/state`), `./pithead status`, `doctor`, and a page query with no
+saved state; the page shows itself as disconnected in that last case. So a database write that
+never finishes still marks the container unhealthy.
+
+The lock can still be taken between that check and the build, and other parts of the dashboard, the
+data loop among them, read the database without such a limit. A write that never finishes can
+therefore still hold up the whole dashboard; the container healthcheck and the Healthchecks.io ping
+then report it down.
 
 The badge is not sent to Telegram, webhook or ntfy, and it does not change the Healthchecks.io ping.
 If the badge stays, check `./pithead logs dashboard` for `Data Collection Error` lines and restart

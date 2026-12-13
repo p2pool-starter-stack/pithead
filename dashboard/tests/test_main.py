@@ -10,6 +10,7 @@ from mining_dashboard.main import build_app
 from mining_dashboard.service import data_loop_watch as dlw
 from mining_dashboard.service.data_service import DataService
 from mining_dashboard.service.notify import healthchecks as hc_mod
+from tests.test_healthcheck_script import _run as run_healthcheck
 
 
 def test_build_app_returns_wired_application():
@@ -60,24 +61,31 @@ async def test_ping_task_keeps_pinging_while_the_data_loop_is_dead():
     assert len(pings) >= 2
 
 
-async def _get_while_storage_is_locked(cli, state_manager, query=""):
+PAGE = {"X-Requested-With": "fetch"}
+
+
+async def _while_storage_is_locked(state_manager, call):
     held, done = threading.Event(), threading.Event()
 
     def _hold():
         with state_manager._db_lock:
             held.set()
-            done.wait(3)
+            done.wait(10)
 
     writer = threading.Thread(target=_hold)
     writer.start()
-    held.wait(5)
+    assert held.wait(5)
     started = time.monotonic()
     try:
-        resp = await cli.get("/api/state" + query)
-        return resp.status, await resp.json(), time.monotonic() - started
+        return await call(), time.monotonic() - started
     finally:
         done.set()
         writer.join()
+
+
+async def _get(cli, query="", headers=PAGE):
+    resp = await cli.get("/api/state" + query, headers=headers)
+    return resp.status, await resp.json()
 
 
 def _texts(body):
@@ -92,21 +100,37 @@ async def test_state_reports_a_dead_data_loop_even_while_storage_is_locked(aioht
         app["poll_clock"].completed()
         cli = await aiohttp_client(app)
         sm = app["state_manager"]
-        cold = await _get_while_storage_is_locked(cli, sm)
-        healthy = await (await cli.get("/api/state")).json()
-        warm = await _get_while_storage_is_locked(cli, sm)
+        healthy = await _get(cli)
         now[0] = dlw.STALE_AFTER_SEC + 1
-        stalled = await (await cli.get("/api/state")).json()
-        locked = await _get_while_storage_is_locked(cli, sm)
-        other_range = await _get_while_storage_is_locked(cli, sm, "?range=24h")
+        stalled = await _get(cli)
+        locked, elapsed = await _while_storage_is_locked(sm, lambda: _get(cli))
+        other_range, _ = await _while_storage_is_locked(sm, lambda: _get(cli, "?range=24h"))
+        cli_read, _ = await _while_storage_is_locked(sm, lambda: _get(cli, headers={}))
     assert app["data_task"].done()
-    assert cold[0] == 503 and cold[1]["badges"] == [] and cold[2] < 2
-    assert "⚠ Data loop stalled" not in _texts(healthy)
-    assert warm[0] == 200 and warm[2] < 2
-    assert _texts(warm[1]) == _texts(healthy)
-    assert _texts(stalled)[0] == "⚠ Data loop stalled"
-    assert locked[0] == 200 and locked[2] < 2
-    assert _texts(locked[1]) == _texts(stalled)
-    assert locked[1]["page_title"] == stalled["page_title"]
-    assert other_range[0] == 503 and other_range[2] < 2
-    assert _texts(other_range[1]) == ["⚠ Data loop stalled"]
+    assert healthy[0] == 200 and "⚠ Data loop stalled" not in _texts(healthy[1])
+    assert stalled[0] == 200 and _texts(stalled[1])[0] == "⚠ Data loop stalled"
+    assert locked[0] == 200 and elapsed < 4
+    assert _texts(locked[1]) == [
+        "⚠ Data loop stalled",
+        "⚠ Dashboard storage busy",
+        *_texts(stalled[1])[1:],
+    ]
+    assert locked[1]["page_title"] == stalled[1]["page_title"]
+    assert other_range[0] == 503 and _texts(other_range[1]) == ["⚠ Data loop stalled"]
+    assert cli_read[0] == 503 and _texts(cli_read[1]) == ["⚠ Data loop stalled"]
+
+
+async def test_container_healthcheck_fails_while_storage_is_locked(aiohttp_client):
+    with mock.patch.object(DataService, "run", side_effect=RuntimeError("loop dead")):
+        app = build_app()
+        cli = await aiohttp_client(app)
+        port = cli.server.port
+        assert (await cli.get("/api/state", headers=PAGE)).status == 200
+        healthy = await asyncio.to_thread(run_healthcheck, port)
+        locked, _ = await _while_storage_is_locked(
+            app["state_manager"], lambda: asyncio.to_thread(run_healthcheck, port)
+        )
+        released = await asyncio.to_thread(run_healthcheck, port)
+    assert healthy == 0
+    assert locked != 0
+    assert released == 0

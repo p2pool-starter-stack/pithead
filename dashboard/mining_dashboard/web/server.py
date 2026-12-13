@@ -12,11 +12,11 @@ from aiohttp import web
 from mining_dashboard.client.rigforge_freshness import feed_stale
 from mining_dashboard.client.xmrig_client import strip_sentinel_credentials
 from mining_dashboard.config import config, documents
-from mining_dashboard.service import audit_service, control_service, data_loop_watch
+from mining_dashboard.service import audit_service, control_service
 from mining_dashboard.service.health.update_checker import parse_semver
 from mining_dashboard.service.metrics import build_metrics, share_reject_pct
 from mining_dashboard.service.workers import worker_adopt, worker_refresh
-from mining_dashboard.web import auth
+from mining_dashboard.web import auth, state_cache
 from mining_dashboard.web.config_commit import approval_envelope, config_request
 from mining_dashboard.web.miner_connection import handle_miner_connection
 from mining_dashboard.web.views import diagnostics_views, download_views, egress_audit_views
@@ -52,8 +52,7 @@ async def handle_state(request):
 
     try:
         build = partial(build_state, data, state_mgr, range_arg, window, avg_window)
-        key = (range_arg, repr(window), avg_window)
-        state, status = data_loop_watch.serve_state(app.get("poll_clock"), state_mgr, build, key)
+        state, status = await state_cache.serve(request, build)
         return web.json_response(auth.annotate(request, state), status=status)
     except Exception:
         logger.exception("Error building dashboard state")
@@ -578,6 +577,7 @@ def create_app(state_manager, latest_data_ref):
     app["state_manager"] = state_manager
     app["latest_data"] = latest_data_ref
     app["_bg_tasks"] = set()
+    app["state_cache"] = state_cache.StateCache()
     app.on_cleanup.append(_cancel_bg_tasks)
     auth.setup(app)
 
