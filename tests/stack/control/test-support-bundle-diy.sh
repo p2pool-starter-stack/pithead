@@ -190,7 +190,7 @@ mkdir -p "$SW/bin"
 
 echo "== support bundle: an engine that cannot list containers is a failure in the manifest (#4595) =="
 mkdir -p "$SW/eng/bin" "$SW/eng/tmp"
-printf '#!/bin/sh\necho "cannot connect to the podman socket" >&2\nexit 125\n' >"$SW/eng/bin/podman"
+printf '#!/bin/sh\necho "cannot connect to the podman socket at tcp://192.168.77.5:2376" >&2\nexit 125\n' >"$SW/eng/bin/podman"
 chmod +x "$SW/eng/bin/podman"
 (
     # shellcheck disable=SC1090
@@ -199,6 +199,7 @@ chmod +x "$SW/eng/bin/podman"
     PATH="$SW/eng/bin:$PATH" bundle_support_container_logs "$SW/eng/tmp" 1024 "2026-11-26T00:00:00Z" "2026-11-26T23:59:59Z"
 )
 assert_contains "the failed container listing is a containers step failure" "$(cat "$SW/eng/tmp/steps.tsv" 2>/dev/null)" "containers	failed	podman ps exit 125: cannot connect to the podman socket"
+assert_not_contains "…with the engine's address redacted" "$(cat "$SW/eng/tmp/steps.tsv" 2>/dev/null)" "192.168.77.5"
 
 echo "== support bundle: a journal over the cap keeps every boot and names what it dropped (#4595) =="
 (

@@ -138,7 +138,7 @@ bundle_support_container_logs() {
         return 0
     }
     names=$(bundle_support_t "$engine" ps -a --format '{{.Names}}' 2>"$tmp/err") || {
-        bundle_support_step_fail "$tmp" containers failed "$engine ps exit $?: $(head -n1 "$tmp/err" 2>/dev/null)"
+        bundle_support_step_fail "$tmp" containers failed "$engine ps exit $?: $(head -n1 "$tmp/err" 2>/dev/null | bundle_redact_addrs)"
         return 0
     }
     while read -r name; do
