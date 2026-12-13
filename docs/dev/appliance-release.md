@@ -57,6 +57,10 @@ from v1.20.0 to v1.20.2 (#4713); Compose v5.7.2 already selects x/mod v0.41.0 an
 and go-jose/v4 v4.1.6 (the fix for
 [CVE-2026-116587](https://github.com/p2pool-starter-stack/pithead/issues/3761)),
 and a raise below a selected version would downgrade it.
+The build raises compress to v1.20.2 in both binaries, past the fix for
+[CVE-2026-116591](https://github.com/p2pool-starter-stack/pithead/issues/4713), and the
+tools manifest keeps the same v1.20.2 floor on klauspost/compress so the manifest
+Dependabot reads matches the build; `tests/stack/test-harness-tooling.sh` pins it.
 The build asserts the compiled Go version and compress version of both binaries and Cosign's
 compiled go-jose version before copying them into the rootfs.
 
@@ -337,7 +341,7 @@ openssl x509 -in /etc/rauc/keyring.pem -noout -fingerprint -sha256
 ```
 
 Check the variant first as well: an update from a debug build to a release bundle removes the SSH
-channel you are driving it over, and `--yes` skips the guard that would have asked.
+channel you are driving it over, and `--yes` is refused across a variant change, so answer the prompt.
 
 The rootfs Dockerfile installs the OS, RigForge toolchain, and selected updater in one layer,
 then removes apt lists and downloaded packages before committing it. Marker changes reuse that
@@ -575,12 +579,12 @@ channels share the final cut commit, one version and one GitHub Release.
    operator-visible change included since prep and set its heading to the current UTC date.
    `release.sh` publishes that heading verbatim. Every gate, build and tag below uses that final
    cut commit. Run `make lint && make test`. Do not hand-run the KVM battery on this commit:
-   submit the eight bench-ci `tier4-kvm` jobs on this exact SHA from
+   run the eight appliance phase groups on this exact SHA from
    [Releasing § Which gates are automated](releasing.md#which-gates-are-automated-and-which-are-not):
-   the boot group, the rig group as its four splits, the provision job against the seeded baseline,
-   the crossupdate job from the previous release and the realupgrade job. Record every job ID in the release issue.
-   Follow the same section for wallet preparation and the final status-gated e2e leg. An e2e failure must not cancel any KVM
-   job. Stage 1 requires a green `bench-ci/tier4` status on this SHA. `make lint-sh`
+   the boot group, the rig group as its four splits, provision against the seeded baseline,
+   crossupdate from the previous release and realupgrade. Record every result in the release issue.
+   Follow the same section for wallet preparation and the final status-gated e2e leg. An e2e failure must not cancel any appliance
+   phase result. Stage 1 requires the configured full-suite status, green, on this SHA. `make lint-sh`
    refuses to run on any shellcheck but the pinned one and names the
    version it found alongside the one it wants; `make -s print-shellcheck-version` prints the pin.
    A distro build reports different findings over the same files, so a skew reds the cut for
@@ -590,7 +594,7 @@ channels share the final cut commit, one version and one GitHub Release.
    The compose file the image ships comes from that tag whenever it already exists and from the tree only while it does not;
    at this step it does not, so the release build bakes the tree's copy, and the tag `release.sh`
    then creates on this commit names those same bytes.
-3. Run the release pipeline with `--draft` first. It builds and publishes `pithead-os-rootfs:vX.Y.Z` by
+3. Run the release pipeline with `--draft` first (a real cut without `--draft` or `--publish` is refused). It builds and publishes `pithead-os-rootfs:vX.Y.Z` by
    digest, refuses a rootfs carrying the debug SSH key or `BUILD_LABEL`, and leaves the exact exported bytes in
    `os/build/pithead-root.tar` with its `.sha256` handoff. The production image and bundle builders
    require that digest and refuse a changed or debug-keyed tar. Do not run `os/build-image.sh`

@@ -3,7 +3,6 @@ import logging
 import grpc
 
 from mining_dashboard.config.config import TARI_WALLET_GRPC_ADDRESS
-from mining_dashboard.service.xvb.earnings import MICRO_PER_XTM
 
 from .address import address_key, decode_address
 
@@ -35,25 +34,6 @@ _COINBASE_STATUSES = frozenset(
 
 
 class TariWalletClient:
-    """
-    Reads confirmed incoming payouts from a view-only ``minotari_console_wallet`` (#462).
-
-    The Tari sibling of :class:`MoneroWalletClient` (#381). The stack runs a view-only console
-    wallet — created from the operator's PRIVATE VIEW KEY + PUBLIC SPEND KEY — against the LOCAL
-    Tari node; it can SCAN but never spend. This client streams ``GetCompletedTransactions`` on a
-    slow cadence to confirm a Tari merge-mine coinbase actually landed (solo merge-mining pays the
-    whole block reward at once, ~72 days apart at prod hashrate, so a confirmed payout is a rare,
-    large event worth an alert).
-
-    Async (grpc.aio), mirroring :class:`TariClient`; the wallet gRPC is unauthenticated (insecure
-    channel), same as the base node. The compatibility payout method returns ``[]`` on a failed
-    scan; ``scan`` itself reports whether the wallet answered.
-
-    ``get_confirmed_payouts`` delegates the scan to ``_scan_completed_transactions``; if tier-4
-    shows the coinbase surfaces only via ``GetBalance``/``GetUnspentAmounts`` and not the completed-
-    transactions stream, swapping the scan source is a one-method change here.
-    """
-
     def __init__(self, grpc_address=TARI_WALLET_GRPC_ADDRESS, timeout=15):
         self.grpc_address = grpc_address
         self.timeout = timeout
@@ -73,22 +53,7 @@ class TariWalletClient:
         self._channel = None
         self._stub = None
 
-    async def get_confirmed_payouts(self, min_height=0) -> list[dict]:
-        try:
-            return (await self.scan(min_height))[0]
-        except Exception as e:  # noqa: BLE001 — compatibility callers expect a quiet empty result
-            logger.warning("Tari wallet payout normalization failed: %s", e)
-            return []
-
     async def scan(self, min_height=0):
-        """Return confirmed incoming payouts at or above ``min_height`` as normalized dicts.
-
-        The caller seeds ``min_height`` from the highest stored Tari payout height, so a restart
-        re-scans only the tip (idempotent storage drops the overlap). Each row is
-        ``{"txid", "height", "ts", "amount_atomic", "amount_xtm"}`` — ``amount_atomic`` is native
-        microTari, kept in the shared ``payouts`` table's atomic column and converted to XTM only at
-        the display/alert edge. Returns ``(payouts, answered)``: an empty successful scan has
-        ``answered=True``; an RPC failure has ``answered=False``."""
         try:
             stub = self._ensure_channel()
             transactions = await self._scan_completed_transactions(stub)
@@ -172,7 +137,6 @@ class TariWalletClient:
                     "height": height,
                     "ts": ts,
                     "amount_atomic": amount_atomic,
-                    "amount_xtm": amount_atomic / MICRO_PER_XTM,
                 }
             )
         return payouts
