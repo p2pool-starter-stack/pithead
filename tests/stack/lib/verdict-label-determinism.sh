@@ -123,6 +123,8 @@ test-appliance-identity.sh|1
 test-appliance-identity.sh|f
 test-appliance-os-update.sh|RIJ
 test-appliance-os-update.sh|RIS
+test-appliance-os-update.sh|ou_box
+test-appliance-os-update.sh|ou_bundle
 test-appliance-reset-slot.sh|rs_case
 test-appliance-rig-config-merge.sh|rcm_invalid
 test-apply-retry.sh|label
@@ -167,6 +169,7 @@ test-payout-wallet-pairs.sh|signal
 test-payout-wallet-pairs.sh|state
 test-recovery-address-gates.sh|_rag_v
 test-recovery-address-gates.sh|label
+test-release-toolchain.sh|rt_flag
 test-release-verify.sh|pin_case
 test-release.sh|comp
 test-release.sh|pin_rel

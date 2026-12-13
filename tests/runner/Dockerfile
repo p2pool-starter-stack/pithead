@@ -64,7 +64,7 @@ ARG SHELLCHECK_SHA256_aarch64=12b331c1d2db6b9eb13cfca64306b1b157a86eb69db83023e2
 # hadolint ignore=DL3008,DL3009
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bash ca-certificates coreutils curl e2fsprogs findutils git gnupg make \
-    openssh-client python3 sudo xxd \
+    openssh-client python3 python3-yaml sudo xxd \
     procps tar xz-utils \
     && install -m 0755 -d /etc/apt/keyrings \
     && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
