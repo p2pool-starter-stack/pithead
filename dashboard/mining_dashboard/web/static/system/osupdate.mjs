@@ -34,6 +34,7 @@ const OS_POLL_MAX = 450;
 // Resume attempts chained per Download/Retry click: 48 x ~10 min covers a very slow Tor night
 // while a genuinely dead route still terminates.
 const OS_RESUME_MAX = 48;
+const BLANK = { check: null, progress: null, result: null, confirmText: "" };
 const BUSY_PHASES = ["checking", "downloading", "verifying", "installing", "rebooting"];
 
 export const fmtMiB = (bytes) =>
@@ -133,14 +134,7 @@ export const OsVerdictBanner = ({ os }) => {
 export class OsUpdateControl extends Component {
   constructor(props) {
     super(props);
-    this.state = {
-      phase: "closed",
-      check: null,
-      progress: null,
-      result: null,
-      error: "",
-      confirmText: "",
-    };
+    this.state = { phase: "closed", error: "", ...BLANK };
     this.cancelled = false;
     this.modalRef = createRef();
   }
@@ -150,7 +144,7 @@ export class OsUpdateControl extends Component {
   componentDidUpdate() {
     holdWhile(this, BUSY_PHASES.includes(this.state.phase));
     if (this.state.phase === "rebooting" && hostAnswered(this.props.os, this.rebootVerdictTs))
-      this.setState({ phase: "closed", confirmText: "" });
+      this.setState({ phase: "closed", ...BLANK });
   }
   cancel() {
     if (BUSY_PHASES.includes(this.state.phase)) return;
