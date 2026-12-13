@@ -109,6 +109,7 @@ stack_uninstall() {
     fi
     mutation_lock_acquire uninstall
     remove_tor_egress_boot_unit
+    remove_host_egress_audit
     for unit in remove_egress_check_units remove_lan_guard_check_units; do "$unit" || units_left=1; done
     if down_out=$(docker compose down --remove-orphans -v 2>&1); then
         remove_deactivated_profile_containers
@@ -200,10 +201,8 @@ firstboot_consume_spool() ( # <spool-dir> [<config-dest>]
     [ "$rc" = 0 ] || return "$rc"
     trap 'rm -f "${snap}.bak-1x"; wizard_spool_clean "${snap%/*}"' EXIT
     cand="$snap"
-    # CONFIG_FILE is readonly after sourcing; validate the candidate in a fresh process via the
-    # PITHEAD_CONFIG_FILE override (the same parser setup/apply run, against the same file).
     if err=$(PITHEAD_CONFIG_FILE="$cand" PITHEAD_CONFIG_SET=1 bash -c "source '${BASH_SOURCE[0]}' && parse_and_validate_config" 2>&1); then
-        install -m 600 "$cand" "$dest" || {
+        install_file "$cand" "$dest" || {
             wizard_clear_submission_transaction "$spool" || true
             return 1
         }
@@ -232,40 +231,12 @@ record_machine_role() { # <pithead|both|rig>
     [ "$1" = rig ] || rm -f "$PWD/rig.json"
 }
 
-# The wizard's response to a failed (setup), as one step so it can be driven directly (#1059).
-#
-# It KEEPS the machine's configuration. A non-zero (setup) says something went wrong, never that
-# the submitted config is what went wrong — the capture that found this was a concurrent `backup`
-# calling stack_down out from under setup's in-flight `compose up`, on a config valid enough to
-# have rendered .env, provisioned Tor and started containers.
-#
-# This used to MOVE the file, to re-arm the setup wizard. It cannot, on any path that reaches it:
-# pithead-firstboot.service ANDs !config.json with !machine-role, and record_machine_role above
-# has already run, so the second condition holds the window shut whatever this does with the
-# first. Keeping the file also keeps the next boot working — pithead-boot.service's conditions
-# are ORed so it runs regardless, and os/overlay/pithead-boot's `./pithead render` reads exactly
-# the file the move used to take away.
-#
-# The removal therefore happens only where it can still buy something: a machine-role that never
-# landed (record_machine_role is best-effort). It lives INSIDE the success branch on purpose —
-# the defect this replaced was `mv ... 2>/dev/null || rm -f config.json`, which deleted the
-# operator's configuration outright whenever the mv failed, for a reason it had already
-# discarded. Structurally, nothing here can remove the file without a copy already on disk.
-#
-# install -m 600, not cp: config.json holds the dashboard password and the wallet address, and
-# the copy must not widen its mode.
-#
-# rc 0 = a copy was kept, 1 = it could not be.
 wizard_keep_failed_config() {
-    # #2050: setup sets DEPLOYMENT_COMPLETED=true a third of the way in, so a failure past that
-    # point leaves the marker on a machine that is NOT deployed and setup's is_deployed guard
-    # (#924) refuses every retry headless — the reopened page was unusable. Same clear, same
-    # reason, as restore_apply makes on a carried .env (#1239): one marker, two doors.
     if [ -f "$PWD/$ENV_FILE" ]; then
         safe_sed 's/^DEPLOYMENT_COMPLETED=.*/DEPLOYMENT_COMPLETED=false/' "$PWD/$ENV_FILE" ||
             warn "Could not clear the deployment marker — a retry from the setup page will refuse as already provisioned."
     fi
-    if install -m 600 "$PWD/config.json" "$PWD/config.json.failed" 2>/dev/null; then
+    if install_file "$PWD/config.json" "$PWD/config.json.failed" 2>/dev/null; then
         [ -f "$PWD/machine-role" ] || rm -f "$PWD/config.json"
         return 0
     fi

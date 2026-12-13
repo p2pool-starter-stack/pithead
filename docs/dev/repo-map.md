@@ -39,7 +39,9 @@ cycle planner, simulator and provisional policy for the dark feature.
 | Dashboard | `dashboard/mining_dashboard/main.py`, `dashboard/README.md` | Python services and HTTP routes; `make test-dashboard`. |
 | Browser UI | `dashboard/mining_dashboard/web/static/dashboard.js` | Feature modules and styles below; `make test-frontend`. |
 | Compose | `docker-compose.yml`, `config.reference.json` | Runtime service graph and configuration contract; `make test-compose`. |
-| Containers | `build/<daemon>/` | Dockerfiles, entrypoints, healthchecks, and Monero's bounded archive downloader; CI builds the images, and `make test-tools` checks download recovery. |
+| Egress map | `data/egress-map.tsv` | One row per outbound path, both roles; the single input the egress firewall generation, proof gate and docs are being built against. `tests/stack/test-egress-map.sh` checks shape and anchors. |
+| Host egress audit | `lib/pithead/02f-host-egress-audit.sh` | Log-only `inet` output table rendered role-filtered from the egress map: counts and logs would-be-dropped host flows, drops nothing; loaded by apply, by `pithead-egress-audit.service` on the appliance image and by the boot unit on DIY hosts; counters via `pithead egress-status` and doctor. |
+| Containers | `build/<daemon>/` | `build/cosign/Dockerfile` is the release verifier's single image pin; Dockerfiles, entrypoints, healthchecks, and Monero's bounded archive downloader; CI builds the images, and `make test-tools` checks download recovery. |
 | Appliance | `os/README.md`, `os/build-image.sh` | Rootfs, RAUC slots, installer, and host services; `tests/os/run.sh`. The rig share leg (`tests/os/rig-share-leg.sh`) adds the M11 hashrate floor and calls the adopt leg (`tests/os/rig-adopt-leg.sh`, `selftest-rig-adopt.sh`), which pushes a reversible config change through the coordinator control routes; `tests/os/require-complete-verdict.sh` (`selftest-require-complete.sh`) fails a `--require-complete` run on any missing-input skip. `os/rootfs/fetch-archive.sh` bounds the baked RigForge archive fetch; `tests/os/selftest-archive-fetch.sh` runs its local transport regression. |
 | Release | `scripts/release/release.sh`, [release guide](releasing.md) | Stage, verify, promote, and publish; `make release ARGS="--dry-run"` previews the plan. |
 | Manual QA | [Start here](manual-qa/README.md), `docs/dev/manual-qa/` | DIY, appliance and release guides retain the checklist step IDs; the start page holds the run sheet, result rules and glossary. |
@@ -79,6 +81,10 @@ Appliance startup and source upgrades share `reconcile_compose_images` in
 `lib/pithead/03-release-verify.sh`. `tests/os/selftest-image-convergence.sh` checks same-tag
 archive replacement, recreation failures and migration holds through the real startup functions.
 The crossupdate phase compares the running dashboard ID with the candidate slot archive.
+The opt-in `realupgrade` phase (`tests/os/phases/realupgrade.sh`, helpers in
+`tests/os/realupgrade-helpers.sh`, the soak and negative-control legs in
+`tests/os/realupgrade-legs.sh`, selftest `tests/os/selftest-realupgrade.sh`) upgrades an aged,
+published appliance image through the dashboard; it is not part of `--phase all`.
 `tests/os/dashboard-markers.json` declares signed test-image variants;
 `tests/os/selftest-marker-images.sh` checks the build-time manifest and shared archive reference.
 
@@ -171,7 +177,8 @@ reasons that need no saturated history (sustained outage, wedged control port, s
 are in `02f-tor-recovery-reasons.sh`;
 its read-only authenticated bootstrap probe is `build/tor/recovery-diagnose.sh`;
 the dashboard's clearnet healer stays in `service/health/tor_heal.py`, with host
-history observations and recovery results in `service/health/tor_heal_history.py`.
+history observations and recovery results in `service/health/tor_heal_history.py`, and the
+past-cap report in `service/health/tor_heal_exhausted.py`.
 The P2Pool zero-peer watchdog is `service/health/p2pool_heal.py`. The peerless-monerod watchdog and the re-dial after any Tor start are `service/health/monerod_redial.py`.
 The automatic `tor-recover` control wrapper is `48b-control-tor-recover.sh`; it calls
 the same host-gated recovery as the CLI.
@@ -207,6 +214,13 @@ Linux/ext4 identification and all 100 case verdicts in its output.
 Keep polling order, database locks, and transaction scopes intact when extracting
 helpers. The storage mixins share `StateManager`'s connection and lock; the
 atomicity and annotation tests in `tests/service/` check those boundaries.
+
+`tests/service/test_annotation_coverage.py` keeps a recorded floor for each pin structure in
+`_FLOORS` (#1614). A floor is a minimum, not a count: adding a module leaves it true, and only a
+deletion can fail it. Lower a floor only when a change intentionally takes `PINNED`, `_ANCHORS` or
+`_UNJUDGED_AND_READ` below its recorded floor, and do it in that same diff so the narrowing is
+visible in review. A removal that leaves the structure at or above its floor needs no edit. The
+reporting test prints the slack between each floor and its structure.
 
 `lib/pithead/31a-miner-connection.sh` resolves wizard connection credentials, carries the
 installer's TLS identity to target data and computes the public fingerprint. The dashboard's
@@ -396,10 +410,20 @@ through `caddy-failure-evidence.sh` for a bounded, allowlisted guest snapshot;
 The opt-in KVM `tor-heal` phase streams `tor-heal-guest.sh` into an isolated guest
 to prove saturated-history recovery and the disabled control with production timers. The
 opt-in KVM `tor-heal-exhausted` phase streams `tor-heal-exhausted-guest.sh` into its own guest
-to prove a spent NEWNYM budget still reaches the state reset on an unsaturated history.
+to prove a spent NEWNYM budget still reaches the state reset on an unsaturated history. The opt-in
+KVM `tor-heal-dropcells` phase streams `tor-heal-dropcells-guest.sh` into its own guest to prove the
+ladder's 60-minute disruptive spacing while circuit-create cells are dropped on an open channel.
 The opt-in KVM `p2pool-heal` phase streams `pool-heal-guest.sh` into a guest to prove the dashboard's
 zero-peer P2Pool restart through the appliance control path; `run-pool-peer-loss.sh` is the `fault-injection` leg that
 cuts a live P2Pool's peers.
+`tests/os/netwatch-window.sh` wraps the battery's passive netwatch capture windows (#4196) around first boot
+and reboot, the update cycle, one hour of mining per role and both set-up-again legs; the recorder runs on
+the KVM host at the virbr0 vantage and the `tests/netwatch/` classifier's verdict lands as a non-required
+row, so a silent or dead capture reads as a failure without ever gating a phase. A phase that returns
+before its window closes leaves nothing running: the run's `cleanup` calls `netwatch_window_abort`, which
+tears the recorder container down and prints a red row for the unclosed window.
+The opt-in KVM `monerod-redial` phase streams `monerod-redial-guest.sh` into a guest to prove the dashboard's
+monerod re-dial after a Tor restart, the peerless restart, its cooldown and daily cap through the appliance control path.
 The restrictive-checkout image probe is `tests/stack/standalone/test_image_permissions.sh`,
 run by image CI and the lifecycle phase through `run-source-image.sh`.
 The offline image assertion is `tests/stack/standalone/test_tor_saturated_image.sh`,
@@ -454,6 +478,7 @@ For test tiers and placement, read [testing strategy](testing-strategy.md) and
 
 Dashboard receipt identities live in `dashboard/mining_dashboard/service/payout_identity.py`.
 `dashboard/mining_dashboard/service/mining_store.py` scopes receipt reads, inserts and cursors;
+`dashboard/mining_dashboard/service/payout_alert_store.py` queues failed payout alerts for retry, driven by `payout_sync.py`.
 `dashboard/mining_dashboard/service/storage_schema.py` migrates legacy receipts to `unknown`.
 The wallet-switch regressions are
 `dashboard/tests/service/test_payout_wallet_identity.py` and
