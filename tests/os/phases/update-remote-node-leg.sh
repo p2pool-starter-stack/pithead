@@ -10,19 +10,25 @@ data=$(sed -n 's/^TOR_DATA_DIR=//p' .env)
 rm -f docker-compose.override.yml
 docker compose stop tor >/dev/null 2>&1 || true
 if [ -f "$data/state" ]; then
-    grep -vx -e 'CircuitBuildAbandonedCount 1000' -e 'TotalBuildTimes 1000' "$data/state" >"$data/state.leg6" || true
+    rc=0
+    grep -vx -e 'CircuitBuildAbandonedCount 1000' -e 'TotalBuildTimes 1000' "$data/state" >"$data/state.leg6" || rc=$?
+    [ "$rc" -le 1 ] || { echo "tor state unreadable (grep rc=$rc)"; exit 1; }
     cat "$data/state.leg6" >"$data/state"
     rm -f "$data/state.leg6"
 fi
-docker compose up -d --no-deps --force-recreate tor >/dev/null 2>&1
+docker compose up -d --no-deps --force-recreate tor >/dev/null 2>&1 || { echo "tor could not be recreated"; exit 1; }
 for _ in $(seq 90); do
-    s=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$(docker compose ps -aq tor | head -n 1)" 2>/dev/null)
+    s=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$(docker compose ps -aq tor | head -n 1)" 2>/dev/null) || s=unreadable
     [ "$s" = healthy ] && exit 0
     sleep 10
 done
 echo "tor health after 15 min: ${s:-unreadable}"
 exit 1
 GUEST
+}
+
+_update_remote_node_booted_slot() {
+    SSH_TIMEOUT=20 _ssh "sed -n 's/.*rauc\.slot=\([AB]\).*/\1/p' /proc/cmdline" 2>/dev/null
 }
 
 _update_remote_node_leg_body() {
@@ -32,7 +38,7 @@ _update_remote_node_leg_body() {
             "leg 4 did not reach a committed, provisioned guest on this run, so there is no live pithead-boot to update" missing
         return
     fi
-    local bundle brc tag srv srv_pid host_addr port=8932 aged out before serial_mark deadline marker journal
+    local bundle brc tag srv srv_pid host_addr port=8932 aged out before serial_mark deadline slot_before slot journal
     bundle=$(_build_bundle v3wedge)
     brc=$?
     if [ "$brc" -ne 0 ] || [ -z "$bundle" ]; then
@@ -89,6 +95,12 @@ _update_remote_node_leg_body() {
         bad "leg 6: could not mark the serial console before the reboot"
         return
     }
+    slot_before=$(_update_remote_node_booted_slot)
+    case "$slot_before" in A | B) ;; *)
+        bad "leg 6: could not read the booted RAUC slot before the reboot (got '${slot_before:-none}')"
+        return
+        ;;
+    esac
     before=$(_boot_id) || {
         bad "leg 6: could not read the boot id before the reboot intent"
         return
@@ -103,15 +115,15 @@ _update_remote_node_leg_body() {
     while [ "$(date +%s)" -lt "$deadline" ]; do
         journal=$(_ssh "journalctl -u pithead-boot -b 0 2>/dev/null" 2>/dev/null)
         grep -qF 'booted slot committed' <<<"$journal" && break
-        marker=$(SSH_TIMEOUT=20 _ssh cat /etc/pithead-test-marker 2>/dev/null)
-        [ "$marker" = "v3wedge" ] || break
+        slot=$(_update_remote_node_booted_slot)
+        [ -n "$slot" ] && [ "$slot" != "$slot_before" ] || break
         sleep 15
     done
-    marker=$(SSH_TIMEOUT=20 _ssh cat /etc/pithead-test-marker 2>/dev/null)
-    if [ "$marker" = "v3wedge" ] && grep -qF 'booted slot committed' <<<"$journal"; then
+    slot=$(_update_remote_node_booted_slot)
+    if [ -n "$slot" ] && [ "$slot" != "$slot_before" ] && grep -qF 'booted slot committed' <<<"$journal"; then
         ok "leg 6: the updated slot committed with a hostname remote node and did not fall back"
     else
-        bad "leg 6: expected the updated slot (v3wedge) committed, got marker '${marker:-none}' — the hostname config rolled the update back"
+        bad "leg 6: expected the updated slot (not $slot_before) committed, got slot '${slot:-none}' — the hostname config rolled the update back"
         return
     fi
     if grep -qF 'remote node down (monero): hostname no longer allowed, use an IP literal' <<<"$journal"; then
