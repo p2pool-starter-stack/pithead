@@ -6,7 +6,6 @@ backup_diagnose_tor() {
     docker logs --tail 40 --timestamps tor 2>&1 | bundle_redact_log || true
 }
 
-# Isolate stack_up's exit-based failures so backup can retry and report both outcomes.
 backup_stack_up() (
     trap - ERR
     PITHEAD_DEFER_LOCAL_MINER=1 stack_up
