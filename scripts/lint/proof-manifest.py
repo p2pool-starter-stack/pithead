@@ -178,7 +178,8 @@ def stack_blocks():
 
 
 CALL_RE = re.compile(
-    r"(?:^|[;&|(!{]|\$\(|\b(?:if|then|do|else|elif|while|until|time)\s)\s*([A-Za-z_]\w*)"
+    r"(?:\b(?:if|then|do|else|elif|while|until|time|!)\s+|^|[;&|(!{]|\$\(|\)\s)\s*"
+    r"(?:\w+=\S*\s+)*([A-Za-z_]\w*)"
 )
 FUNCTION_RE = re.compile(r"^(?:function\s+)?([A-Za-z_]\w*)\s*\(\)", re.M)
 
@@ -236,25 +237,30 @@ def harness_calls(start, closure):
 
 
 def body_refs(lines):
-    calls, names = set(), set()
+    words, names, sources = set(), set(), set()
     for line in lines:
-        stripped = re.sub(r"\s#.*$", "", line.strip())
-        if not stripped.startswith("#"):
-            calls.update(CALL_RE.findall(stripped))
-            names.update(re.findall(r"([\w-]+\.(?:sh|py))", stripped))
-    return calls, names
+        stripped = re.sub(r"(^|\s)#.*$", "", line.strip())
+        words.update(re.findall(r"[A-Za-z_]\w*", stripped))
+        found = re.findall(r"([\w-]+\.(?:sh|py))", stripped)
+        names.update(found)
+        if re.match(r"(source|\.)\s", stripped):
+            sources.update(found)
+    return words, names, sources
 
 
 def parse_functions(path):
     functions, top, current, body = {}, [], None, []
-    for line in read(path).splitlines():
-        match = FUNCTION_RE.match(line) if current is None else None
-        if match and line.rstrip().endswith("}"):
+    for line in [*read(path).splitlines(), "}"]:
+        match = FUNCTION_RE.match(line)
+        closing = current is not None and line.rstrip() in ("}", ")")
+        if current is not None and (match or closing):
+            functions[current], current = body_refs(body), None
+            if closing:
+                continue
+        if match and re.sub(r"\s#.*$", "", line).rstrip().endswith(("}", ")")):
             functions[match.group(1)] = body_refs([line[match.end() :]])
         elif match:
             current, body = match.group(1), [line[match.end() :]]
-        elif current is not None and line.rstrip() == "}":
-            functions[current], current = body_refs(body), None
         elif current is not None:
             body.append(line)
         else:
@@ -275,20 +281,23 @@ def function_graph(prefix):
 def call_closure(start_fn, prefix):
     graph, tops = cached(("graph", prefix), lambda: function_graph(prefix))
     names = cached(("names", prefix), lambda: name_index(prefix))
+    empty = (set(), set(), set())
     files, reached, scanned, queue = set(), set(), set(), [("fn", start_fn)]
     while queue:
         kind, item = queue.pop()
-        if (kind == "fn" and item in reached) or (kind == "file" and item in scanned):
+        if (kind == "fn" and item in reached) or (kind != "fn" and (kind, item) in scanned):
             continue
         if kind == "fn":
             reached.add(item)
-            refs = graph.get(item, [])
+            refs = [(path, words, named) for path, words, named, _ in graph.get(item, [])]
         else:
-            scanned.add(item)
-            refs = [(item, *tops.get(item, (set(), set())))]
-        for path, calls, named in refs:
+            scanned.add((kind, item))
+            words, named, sourced = tops.get(item, empty)
+            refs = [(item, words, named) if kind == "file" else (item, set(), sourced)]
+        for path, words, named in refs:
             files.add(path)
-            queue.extend(("fn", fn) for fn in calls if fn in graph)
+            queue.append(("source", path))
+            queue.extend(("fn", fn) for fn in words if fn in graph)
             for token in named:
                 if not token.startswith("selftest"):
                     queue.extend(("file", t) for t in names.get(token, []))
