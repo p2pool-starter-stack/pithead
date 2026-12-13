@@ -55,7 +55,7 @@ and the run fails.
   above 0 before the cut and again, after a new boot, within `HIL_BOOT_TIMEOUT`, with no human
   action. For `appliance`, `HIL_HEIGHT_CMD` is required and prints the chain height; the height
   after recovery must not be lower.
-- **`rig-check`**: runs `HIL_DOCTOR_CMD` (`pithead doctor --json`) on the rig and requires an
+- **`rig-check`**: runs `HIL_DOCTOR_CMD` on the rig (the template runs `./pithead doctor --json` from `/data/pithead` with the Podman engine) and requires an
   `ok` HugePages-reserved check and no failing check. It also requires `HIL_MSR_CMD` to succeed,
   and `HIL_HASHRATE_CMD` to succeed and print a number. It compares that number with the recorded
   baseline for `HIL_RIG_MODEL` in `HIL_BASELINE_FILE` (`model hashrate [tolerance_pct]` per line;
@@ -64,7 +64,7 @@ and the run fails.
 The template's commands are unverified on real hardware. The progress command reads the
 written-sector counter of the slot that is not booted. The writing check reads RAUC's D-Bus
 `Operation` property. The mining and hashrate commands read the RigForge miner's local summary
-API. The height command reads monerod's `get_info` without RPC login: if the node requires a
+API. The doctor command follows the appliance phases' form in `tests/os/phases/reset.sh`. The height command reads monerod's `get_info` without RPC login: if the node requires a
 login, use the authenticated form from `tests/os/phases/provision-power-cut.sh`. `HIL_MSR_CMD`
 ships as `false`, so a rig check fails until you supply an MSR probe that exits 0 only when the
 tuning is applied.
@@ -86,13 +86,14 @@ tuning is applied.
     `tests/os/hil/lib.sh` and the config, then run `hil_outlet_key`.
   - `HIL_SSH_OPTS` does not redirect the connection, and `ssh -G` resolves the target to its own
     host name with no proxy.
-  - `HIL_CUT_PERCENTS` lists at least one integer, each from 1 to 99 with no leading zero; the timeouts, `HIL_CUT_SLACK`, `HIL_RESTORE_TRIES` and `HIL_CUT_SECONDS` are whole numbers; `HIL_POLL_SLEEP` and `HIL_TOLERANCE_PCT` are numbers; and every value the subcommand needs is set.
+  - `HIL_CUT_PERCENTS` lists at least one integer, each from 1 to 99 with no leading zero; `HIL_CUT_SLACK` and `HIL_CUT_SECONDS` are whole numbers; the timeouts and `HIL_RESTORE_TRIES` are whole numbers of at least 1; `HIL_POLL_SLEEP` and `HIL_TOLERANCE_PCT` are numbers; and every value the subcommand needs is set.
 
   Never list a production host or its outlet.
 - Put the hardware on an isolated network segment with test wallets and a test pool only.
 - Outlet backends: `shelly` (Shelly Gen1 HTTP relay) and `cmd` (your own off and on commands).
   The outlet is an interface (`outlet_<backend>_off` and `_on`); add a backend as one pair of
-  functions plus its key function. The hardware choice is not fixed by the code.
+  functions plus its key function; a backend missing its off or on function is refused before
+  any cut. The hardware choice is not fixed by the code.
 - Once a cut starts, the script switches the outlet back on at exit, on interrupt and after any
   failure. It tries `HIL_RESTORE_TRIES` times (default 3); each `cmd` outlet command is killed
   after `HIL_OUTLET_TIMEOUT` seconds (default 30). An INT or TERM that arrives during

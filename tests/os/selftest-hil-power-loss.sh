@@ -241,6 +241,27 @@ guard() {
         echo 'HIL_CUT_SLACK=2.5' >>"$d/conf"
         want="HIL_CUT_SLACK must be"
         ;;
+    zerotries)
+        echo 'HIL_RESTORE_TRIES=0' >>"$d/conf"
+        want="HIL_RESTORE_TRIES must be a whole number of at least 1"
+        ;;
+    zerooutlet)
+        echo 'HIL_OUTLET_TIMEOUT=0' >>"$d/conf"
+        want="HIL_OUTLET_TIMEOUT must be a whole number of at least 1"
+        ;;
+    badpoll)
+        echo 'HIL_POLL_SLEEP=abc' >>"$d/conf"
+        want="HIL_POLL_SLEEP must be a number"
+        ;;
+    badtolpct)
+        echo 'HIL_TOLERANCE_PCT=x' >>"$d/conf"
+        want="HIL_TOLERANCE_PCT must be a number"
+        ;;
+    halfbackend)
+        printf '%s\n' 'HIL_OUTLET_BACKEND=half' 'outlet_half_key() { echo half:1; }' 'outlet_half_off() { fake-outlet off; }' >>"$d/conf"
+        printf 'fake-target half:1\n' >"$d/allow"
+        want="defines no outlet_half_on"
+        ;;
     badwrite)
         echo 'HIL_WRITE_TIMEOUT=30m' >>"$d/conf"
         want="HIL_WRITE_TIMEOUT must be"
@@ -292,7 +313,7 @@ guard() {
     [ ! -e "$d/updpid" ] || fail "guard $variant started the update"
     printf 'PASS: guard %s refused\n' "$variant"
 }
-for v in notlisted otheroutlet prefix noack noallow badopts aliased proxied nocuts leadzero badslack badwrite zerocut fullcut writabledir missingvar emptyon noon noroleset writableconf writableallow; do
+for v in notlisted otheroutlet prefix noack noallow badopts aliased proxied nocuts leadzero badslack badwrite zerotries zerooutlet badpoll badtolpct halfbackend zerocut fullcut writabledir missingvar emptyon noon noroleset writableconf writableallow; do
     guard "$v"
 done
 

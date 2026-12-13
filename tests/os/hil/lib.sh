@@ -91,6 +91,10 @@ hil_check_target() {
     [ -n "${HIL_OUTLET_BACKEND:-}" ] || hil_die "HIL_OUTLET_BACKEND is not set"
     key=$(hil_outlet_key)
     [ -n "$key" ] || hil_die "outlet backend '$HIL_OUTLET_BACKEND' has an incomplete outlet configuration"
+    local f
+    for f in off on; do
+        declare -F "outlet_${HIL_OUTLET_BACKEND}_$f" >/dev/null || hil_die "outlet backend '$HIL_OUTLET_BACKEND' defines no outlet_${HIL_OUTLET_BACKEND}_$f"
+    done
     grep -v '^[[:space:]]*#' "$HIL_ALLOWLIST_PATH" | awk -v t="$HIL_TARGET" -v k="$key" '$1 == t && $2 == k {f = 1} END {exit !f}' ||
         hil_die "target and outlet '$key' are not an allowlist pair; refusing"
     case "$HIL_CUT_PERCENTS" in '' | *[!0-9\ ]*) hil_die "HIL_CUT_PERCENTS must be a list of integers from 1 to 99" ;; esac
@@ -234,8 +238,11 @@ hil_main() {
     # shellcheck disable=SC1090
     . "$conf"
     hil_defaults
-    for v in HIL_BOOT_TIMEOUT HIL_PROBE_TIMEOUT HIL_CUT_SECONDS HIL_WRITE_TIMEOUT HIL_CUT_SLACK HIL_RESTORE_TRIES HIL_OUTLET_TIMEOUT; do
-        [[ "${!v}" =~ ^(0|[1-9][0-9]*)$ ]] || hil_die "$v must be a whole number of seconds or points"
+    for v in HIL_CUT_SECONDS HIL_CUT_SLACK; do
+        [[ "${!v}" =~ ^(0|[1-9][0-9]*)$ ]] || hil_die "$v must be a whole number"
+    done
+    for v in HIL_BOOT_TIMEOUT HIL_PROBE_TIMEOUT HIL_WRITE_TIMEOUT HIL_RESTORE_TRIES HIL_OUTLET_TIMEOUT; do
+        [[ "${!v}" =~ ^[1-9][0-9]*$ ]] || hil_die "$v must be a whole number of at least 1"
     done
     for v in HIL_POLL_SLEEP HIL_TOLERANCE_PCT; do
         hil_is_number "${!v}" || hil_die "$v must be a number"
