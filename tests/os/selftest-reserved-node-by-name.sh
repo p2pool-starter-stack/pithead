@@ -15,6 +15,8 @@ resolve() (
     for a in "$@"; do export "${a%%=*}=${a#*=}"; done
     # shellcheck source=tests/os/lib/core.sh
     source "$HERE/lib/core.sh" || exit 99
+    # shellcheck source=tests/os/lib/reserved-node-hosts.sh
+    source "$HERE/lib/reserved-node-hosts.sh" || exit 99
     trap - EXIT
     resolve_reserved_node_hosts || exit $?
     printf '%s %s' "${PITHEAD_OS_MONERO_NODE_HOST:-}" "${PITHEAD_OS_TARI_NODE_HOST:-}"

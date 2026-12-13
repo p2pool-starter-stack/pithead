@@ -104,6 +104,16 @@ _reboot_wait() { # $1 = the command that reboots the guest, $2 = seconds to wait
     _ssh "$1" >/dev/null 2>&1 || true # the session dies with the reboot
     _wait_new_boot "$before" "$2"
 }
+_poweroff_wait() {
+    local start=$SECONDS budget="${1:-60}" state='' deadline=$((SECONDS + ${1:-60}))
+    SSH_TIMEOUT="$budget" _ssh 'systemctl poweroff' >/dev/null 2>&1 || true
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        state=$(timeout "$((deadline - SECONDS > 0 ? deadline - SECONDS : 1))" virsh domstate "$VM" 2>/dev/null) || state=''
+        [ "$state" = "shut off" ] && info "guest powered off $((SECONDS - start))s after the request" && return 0
+        sleep 1
+    done
+    info "guest reads '${state:-unreadable}' at its poweroff deadline — teardown forces it" && return 1
+}
 # Classify why _wait_ssh gave up, using only signals that do NOT need a working SSH session — the
 # guest either isn't running, isn't the one we're still probing, or is running and refusing the
 # connection (sshd not up yet, or genuinely dead) vs. not answering the network at all. $1 is the
@@ -277,16 +287,6 @@ require_owner_payouts() {
         echo "refusing to run: node inputs are set but the owner payout variable(s) are empty:$missing" >&2
         exit 2
     }
-}
-resolve_reserved_node_hosts() {
-    local v addr ip4='^[0-9]{1,3}(\.[0-9]{1,3}){3}$'
-    for v in PITHEAD_OS_MONERO_NODE_HOST PITHEAD_OS_TARI_NODE_HOST; do
-        [ -n "${!v:-}" ] && ! [[ "${!v}" =~ $ip4 ]] || continue
-        addr=$(getent ahostsv4 "${!v}" 2>/dev/null | awk 'NR == 1 { print $1 }')
-        [[ "$addr" =~ $ip4 ]] || echo "refusing to run: $v does not resolve to an IPv4 address on this host, and the product accepts only a private IP literal" >&2
-        [[ "$addr" =~ $ip4 ]] || exit 2
-        export "$v=$addr"
-    done
 }
 require_host() {
     # timeout bounds every remote call (see _ssh) — without it each one dies 127 and the whole
