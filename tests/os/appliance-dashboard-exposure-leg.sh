@@ -72,10 +72,10 @@ dashboard_exposure_verdict() { # <Caddyfile> <ss> <curl-rc> <doctor-json> <lan-v
 }
 
 stage_dashboard_exposure_networkd_addresses() {
-    local iface="$1" ula="$2" with_ula="$3" body
+    local ula="$1" with_ula="$2" body
     body=$(printf '[Address]\nAddress=%s/128\nDuplicateAddressDetection=none\n' "$DASHBOARD_TEST_GLOBAL_V6")
     [ "$with_ula" != 1 ] || body=$(printf '%s\n\n[Address]\nAddress=%s/128\nDuplicateAddressDetection=none\n' "$body" "$ula")
-    _ssh "install -d /run/systemd/network/10-wired.network.d && printf '%s\n' '$body' >/run/systemd/network/10-wired.network.d/90-test-addresses.conf && networkctl reload && ip -6 -o addr show dev '$iface' | grep -qF '$DASHBOARD_TEST_GLOBAL_V6'"
+    _ssh "install -d /run/systemd/network/10-wired.network.d && printf '%s\n' '$body' >/run/systemd/network/10-wired.network.d/90-test-addresses.conf && networkctl reload && networkctl cat 10-wired.network | grep -qF '$DASHBOARD_TEST_GLOBAL_V6'"
 }
 
 stage_dashboard_exposure_addresses() {
@@ -97,7 +97,7 @@ stage_dashboard_exposure_addresses() {
         bad "could not stage documentation-range global v6 + ULA on the guest LAN interface"
         return 1
     }
-    stage_dashboard_exposure_networkd_addresses "$iface" "$ula" "$staged_ula" || {
+    stage_dashboard_exposure_networkd_addresses "$ula" "$staged_ula" || {
         bad "could not hand the staged v6 addresses to systemd-networkd, so a renaming reconfigure would drop them"
         return 1
     }

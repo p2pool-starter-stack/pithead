@@ -118,7 +118,7 @@ firstboot_wizard() {
         warn "Running the stack from a USB stick is unsupported — it is too slow for the chain and the stick will wear out."
     fi
     load_baked_images "$image"
-    [ -f "$PWD/config.json" ] || [ -f "$PWD/machine-role" ] || reconcile_appliance_hostname wizard || warn "The setup page keeps the machine's current local network name."
+    [ -f "$PWD/config.json" ] || [ -f "$PWD/machine-role" ] || (reconcile_appliance_hostname wizard) || warn "The setup page keeps the machine's current local network name."
     local cert_fp=""
 
     # shellcheck disable=SC2064

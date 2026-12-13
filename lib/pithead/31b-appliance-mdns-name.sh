@@ -104,7 +104,7 @@ appliance_settled_mdns_label() {
         printf '%s' "$saved_label"
         return 0
     fi
-    if [ "$persist" -eq 1 ] && [ "$role" != rig ] && [ "$(machine_role)" != rig ] && [ -f "$PWD/config.json" ]; then
+    if [ "$persist" -eq 1 ] && [ "$role" != rig ] && [ "$(machine_role)" != rig ] && [ ! -e "$file" ] && is_deployed; then
         printf '%s %s\n' "$base" "$base" >"$file" 2>/dev/null || true
         printf '%s' "$base"
         return 0

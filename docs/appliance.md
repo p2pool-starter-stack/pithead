@@ -142,8 +142,8 @@ After setup the machine renames itself:
   `pithead`. It never announces `pithead.local`.
 
 A name the machine claims after setup is remembered, so a later boot keeps it without asking
-the network again; a coordinator set up before this behaviour keeps its current name the same
-way. When the network cannot be asked, the machine uses the name without remembering it.
+the network again; a coordinator that was already deployed when it took this behaviour keeps its
+current name the same way. When the network cannot be asked, the machine uses the name without remembering it.
 
 The worker name the setup page suggests for a rig is `rig-` and six random hexadecimal
 characters, so two fresh rigs are very unlikely to suggest the same name. Known limit: the page

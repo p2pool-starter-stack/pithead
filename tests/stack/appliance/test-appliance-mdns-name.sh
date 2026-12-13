@@ -87,7 +87,7 @@ cl_run() {
 }
 
 cl_reset() {
-    rm -f "$CL"/taken-* "$CL"/kernel-name "$CL"/machine-role "$CL"/rig.json "$CL"/machine-name "$CL"/config.json
+    rm -f "$CL"/taken-* "$CL"/kernel-name "$CL"/machine-role "$CL"/rig.json "$CL"/machine-name "$CL"/config.json "$CL"/.env
 }
 
 cl_reset
@@ -114,10 +114,20 @@ printf 'pithead pithead\n' >"$CL/machine-name"
 : >"$CL/taken-pithead"
 assert_eq "an established name is kept at boot, whatever answers for it on the LAN" "$(cl_run reconcile coordinator)" 'pithead'
 cl_reset
+printf 'DEPLOYMENT_COMPLETED=true\n' >"$CL/.env"
 : >"$CL/config.json"
 : >"$CL/taken-pithead"
 assert_eq "a coordinator installed before this change keeps pithead.local, whatever answers for it" "$(cl_run reconcile coordinator)" 'pithead'
 assert_eq "an upgraded coordinator's name is remembered as established" "$(cat "$CL/machine-name")" 'pithead pithead'
+cl_reset
+: >"$CL/config.json"
+: >"$CL/taken-pithead"
+assert_eq "a coordinator being set up for the first time probes even though its config is in place" "$(cl_run reconcile coordinator)" 'pithead-1'
+cl_reset
+printf 'DEPLOYMENT_COMPLETED=true\n' >"$CL/.env"
+: >"$CL/taken-rack"
+printf 'pithead pithead\n' >"$CL/machine-name"
+assert_eq "renaming a deployed coordinator probes the new name" "$(cl_run settled rack coordinator)" 'rack-1'
 cl_reset
 assert_eq "a probe that cannot run claims the name without remembering it" "$(
     CL_PROBE_ERR=1 cl_run reconcile coordinator
