@@ -22,6 +22,7 @@ budget = float(re.search(r"serial_wallet_timeouts = (\d+(?:\.\d+)?)", scenario).
 bound = re.search(r"down_bound = (.+)", scenario).group(1)
 assert monero_timeout + tari_timeout == budget, (monero_timeout, tari_timeout, budget)
 assert "debounce + 2 * serial_wallet_timeouts" in bound, bound
+assert 'if wallet["reachable"] is False and not wallet["down"]:' in scenario, "stayed-up check must skip a chain already down"
 print(f"PASS: stopped-wallets serial timeout budget {budget:g}s matches wallet client deadlines "
       f"{monero_timeout}s + {tari_timeout}s and the bound derives from debounce + 2 * serial_wallet_timeouts")
 PY

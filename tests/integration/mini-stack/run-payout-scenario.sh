@@ -194,7 +194,7 @@ while time.monotonic() < deadline:
     wallets = {"monero": state["earnings"]["confirmed"], "tari": state["earnings"]["tari_confirmed"]}
     now = time.time()
     for chain, wallet in wallets.items():
-        if wallet["reachable"] is False:
+        if wallet["reachable"] is False and not wallet["down"]:
             if now - wallet["since"] > down_bound:
                 raise SystemExit(f"{chain} stayed up over {down_bound:.0f}s after unreachable")
     if all(w["reachable"] is False and w["down"] for w in wallets.values()):
