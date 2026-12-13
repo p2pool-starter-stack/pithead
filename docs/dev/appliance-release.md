@@ -57,6 +57,10 @@ from v1.20.0 to v1.20.2 (#4713); Compose v5.7.2 already selects x/mod v0.41.0 an
 and go-jose/v4 v4.1.6 (the fix for
 [CVE-2026-116587](https://github.com/p2pool-starter-stack/pithead/issues/3761)),
 and a raise below a selected version would downgrade it.
+The build raises compress to v1.20.2 in both binaries, past the fix for
+[CVE-2026-116591](https://github.com/p2pool-starter-stack/pithead/issues/4713), and the
+tools manifest keeps the same v1.20.2 floor on klauspost/compress so the manifest
+Dependabot reads matches the build; `tests/stack/test-harness-tooling.sh` pins it.
 The build asserts the compiled Go version and compress version of both binaries and Cosign's
 compiled go-jose version before copying them into the rootfs.
 
