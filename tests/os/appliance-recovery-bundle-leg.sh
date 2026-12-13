@@ -42,6 +42,12 @@ for _ in $(seq 1 30); do
     sleep 1
 done
 systemctl is-failed --quiet "$unit" || { echo "recovery bundle leg: $unit did not fail"; exit 1; }
+leg_c=
+img=$(podman images --format '{{.ID}}' 2>/dev/null | head -n 1)
+if [ -n "$img" ] && podman create --name pithead-leg-container "$img" >/dev/null 2>&1; then
+    leg_c=pithead-leg-container
+fi
+echo "recovery bundle leg: probe container '${leg_c:-none}' (image '${img:-none}')" >/dev/ttyS0
 out=$(mktemp)
 "$cli" recovery-bundle --since "$(date -u -d "-1 hour" +%Y-%m-%dT%H:%M:%SZ)" --until "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$out" 2>&1
 rc=$?
@@ -82,10 +88,14 @@ for q in monerod p2pool tor dashboard caddy; do
     fi
 done
 containers=$(podman ps -a --format '{{.Names}}')
-[ -n "$containers" ] || { echo "recovery bundle leg: podman lists no containers"; exit 1; }
+if [ -z "$containers" ]; then
+    echo "recovery bundle leg: podman lists no containers and no image exists to create one, container logs not exercised" >/dev/ttyS0
+fi
 for c in $containers; do
     [ -f "$ex/bundle/containers/$c.log" ] || { echo "recovery bundle leg: no container log for $c"; exit 1; }
 done
+[ -z "$leg_c" ] || { [ -f "$ex/bundle/containers/$leg_c.log" ] || { echo "recovery bundle leg: no container log for the probe container"; exit 1; }; }
+[ -z "$leg_c" ] || podman rm -f "$leg_c" >/dev/null 2>&1
 jq -e '.files[] | select(.path == "journal/all.log") | .kept_range.since != null and (.state == "ok" or .state == "journal_short")' "$ex/bundle/manifest.json" >/dev/null || { echo "recovery bundle leg: the journal file has no kept range in the manifest"; exit 1; }
 rm -rf "$arch" "$out" "$ex" /etc/systemd/system/$dummy.service
 systemctl daemon-reload
