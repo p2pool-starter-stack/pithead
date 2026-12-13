@@ -77,7 +77,8 @@ class TestScan:
         with patch.object(
             wallet_mod.requests, "post", return_value=_resp(json_data=_transfers(rows))
         ):
-            out = self._client().scan(min_height=50)[0]
+            out, answered = self._client().scan(min_height=50)
+        assert answered is True
         assert [p["txid"] for p in out] == ["aa", "bb"]
         assert out[0] == {
             "txid": "aa",
@@ -214,24 +215,26 @@ class TestScanNeverRaises:
         with patch.object(
             wallet_mod.requests, "post", return_value=_resp(json_data=_transfers([row]))
         ):
-            assert [p["txid"] for p in client.scan()[0]] == ["aa"]
+            out, answered = client.scan()
+        assert answered is True
+        assert [p["txid"] for p in out] == ["aa"]
 
     @pytest.mark.parametrize(
-        ("label", "body"),
+        ("label", "body", "answered"),
         [
-            ("in is a string", b'{"result": {"in": "abc"}}'),
-            ("in is an object", b'{"result": {"in": {"a": 1}}}'),
-            ("in is a number", b'{"result": {"in": 7}}'),
-            ("in holds numbers", b'{"result": {"in": [1, 2, 3]}}'),
-            ("in holds strings", b'{"result": {"in": ["a", "b"]}}'),
-            ("in holds nulls", b'{"result": {"in": [null]}}'),
-            ("in holds arrays", b'{"result": {"in": [[1]]}}'),
+            ("in is a string", b'{"result": {"in": "abc"}}', False),
+            ("in is an object", b'{"result": {"in": {"a": 1}}}', False),
+            ("in is a number", b'{"result": {"in": 7}}', False),
+            ("in holds numbers", b'{"result": {"in": [1, 2, 3]}}', True),
+            ("in holds strings", b'{"result": {"in": ["a", "b"]}}', True),
+            ("in holds nulls", b'{"result": {"in": [null]}}', True),
+            ("in holds arrays", b'{"result": {"in": [[1]]}}', True),
         ],
     )
-    def test_a_malformed_in_payload_degrades_rather_than_raising(self, label, body):
+    def test_a_malformed_in_payload_degrades_rather_than_raising(self, label, body, answered):
         client = MoneroWalletClient(username="wallet", password="p")
         with patch.object(wallet_mod.requests, "post", return_value=_resp(body=body)):
-            assert client.scan()[0] == [], label
+            assert client.scan() == ([], answered), label
 
     @pytest.mark.parametrize(
         ("label", "body"),

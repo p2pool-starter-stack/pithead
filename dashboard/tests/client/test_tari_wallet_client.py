@@ -116,7 +116,8 @@ class TestScan:
             _tx(tx_id=11, amount=250_000, height=100, ts=1000),
             _tx(tx_id=22, amount=500_000, height=101, ts=2000),
         )
-        out = (await client.scan(min_height=0))[0]
+        out, answered = await client.scan(min_height=0)
+        assert answered is True
         assert [p["txid"] for p in out] == ["11", "22"]
         assert out[0] == {"txid": "11", "height": 100, "ts": 1000.0, "amount_atomic": 250_000}
         assert out[1]["height"] == 101 and out[1]["ts"] == 2000.0
