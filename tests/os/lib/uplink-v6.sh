@@ -9,6 +9,6 @@ uplink_v6_row() {
     if [ "$file_ok" = 1 ] && [ "$read_ok" = 1 ]; then
         ok "uplink takes no global IPv6 address, RA route or DHCPv6 lease"
     else
-        bad "uplink IPv6 row failed (network file has DHCP=ipv4 and IPv6AcceptRA=no: $file_ok; guest read clean: $read_ok; read: ${out:0:160})"
+        bad "uplink IPv6 row failed (network file has DHCP=ipv4 and IPv6AcceptRA=no: $file_ok; guest read clean: $read_ok; IPv6 address or route lines read: $(printf '%s\n' "$out" | grep -cv -e '^[[:space:]]*$' -e '^v6-read-end'))"
     fi
 }
