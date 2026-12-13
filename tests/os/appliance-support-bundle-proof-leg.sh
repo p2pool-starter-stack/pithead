@@ -11,13 +11,13 @@ _sb_export() {
     SB_ERR=""
     while :; do
         attempt=$((attempt + 1))
+        deadline=$(($(date +%s) + SB_PROOF_LIMIT))
         resp=$(dashboard_control_post support-bundle "$(jq -nc --arg s "$1" --arg u "$2" '{since:$s,until:$u}')" 45)
         SB_RID=$(printf '%s' "$resp" | sed '$d' | jq -r '.id // ""' 2>/dev/null)
         if [ -z "$SB_RID" ] || [ "$(printf '%s' "$resp" | tail -n1)" != 202 ]; then
             SB_ERR="the request was not accepted ($(printf '%s' "$resp" | tail -n1))"
             return 1
         fi
-        deadline=$(($(date +%s) + SB_PROOF_LIMIT))
         status=pending
         while [ "$(date +%s)" -lt "$deadline" ]; do
             body=$(dashboard_curl -sSk -m 8 "https://$ip/api/control/support-bundle-result?id=$SB_RID" 2>/dev/null)
@@ -108,12 +108,12 @@ phase_provision_support_bundle_proof() {
         info "support bundle listing: $(python3 -I -m zipfile -l "$dir/baseline/bundle.zip" 2>/dev/null | awk 'NR > 1 {print $1}' | tr '\n' ' ')"
         code=$(curl -sSk -m 15 -o /dev/null -w '%{http_code}' "https://$ip/api/control/support-bundle-download?id=$SB_RID")
         case "$code" in
-        401 | 403) ok "an unauthenticated download of the support bundle is refused (HTTP $code)" ;;
+        401) ok "an unauthenticated download of the support bundle is refused (HTTP $code)" ;;
         *) bad "an unauthenticated download of the support bundle answered HTTP ${code:-none}" ;;
         esac
         code=$(curl -sSk -m 15 -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H 'X-Pithead-Control: 1' --data '{}' "https://$ip/api/control/support-bundle")
         case "$code" in
-        401 | 403) ok "an unauthenticated support bundle request is refused (HTTP $code)" ;;
+        401) ok "an unauthenticated support bundle request is refused (HTTP $code)" ;;
         *) bad "an unauthenticated support bundle request answered HTTP ${code:-none}" ;;
         esac
         _sb_guest "$tag" wedge-tor || bad "support bundle proof: could not wedge Tor on the guest"
@@ -127,7 +127,7 @@ phase_provision_support_bundle_proof() {
             fi
             _sb_guest "$tag" start-monerod || bad "support bundle proof: monerod did not start again"
         else
-            info "support bundle proof: no local monerod on this guest; the monerod-stopped round is skipped"
+            bad "support bundle proof: no local monerod runs on this guest, so the monerod-stopped round could not run"
         fi
     fi
     [ "$off" = 0 ] || _sb_guest "$tag" cleanup || bad "support bundle proof: cleanup of the seeded fixtures failed"

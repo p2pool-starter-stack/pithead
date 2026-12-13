@@ -17,6 +17,9 @@ fixture() {
     done
     printf 'line one\nsbproof-in-T\nline three\n' >"$d/journal/all.log"
     printf '{"service":"monerod","reachable":false}\n' >"$d/status/monerod.json"
+    printf 'sbproof container --rpc-login [redacted]\n' >"$d/containers/ps-a.txt"
+    printf 'Guard in=sbproof bridge_addr=[redacted]\n' >"$d/tor/state-guards.txt"
+    printf '{"request": {"headers": {"User-Agent": ["sbproof"]}}}\n' >"$d/caddy/access.log"
     printf '%s\n' "$SB_PROOF_REQUIRED" | tr ' ' '\n' | jq -R '{path: .}' | jq -s \
         '{manifest_version: 1, files: ., failures: [{step: "tor/control.txt", status: "timeout"}, {step: "status/monerod.json", status: "failed"}]}' >"$d/manifest.json"
 }
@@ -75,6 +78,18 @@ fixture "$td/notor"
 jq '.failures |= map(select(.step != "tor/control.txt"))' "$td/notor/manifest.json" >"$td/m" && mv "$td/m" "$td/notor/manifest.json"
 expect "a wedged-Tor bundle whose manifest has no Tor failure" fail "$td/notor" tor-wedged
 expect "the same bundle in baseline mode" pass "$td/notor" baseline
+
+fixture "$td/nocontainer"
+printf 'content\n' >"$td/nocontainer/containers/ps-a.txt"
+expect "a bundle without the seeded container log line" fail "$td/nocontainer" baseline
+
+fixture "$td/notorstate"
+printf 'Guard in=other\n' >"$td/notorstate/tor/state-guards.txt"
+expect "a bundle without the seeded Tor state line" fail "$td/notorstate" baseline
+
+fixture "$td/nocaddy"
+printf '{"request": {}}\n' >"$td/nocaddy/caddy/access.log"
+expect "a bundle without the seeded Caddy entry" fail "$td/nocaddy" baseline
 
 fixture "$td/nomonero"
 jq '.failures |= map(select(.step != "status/monerod.json"))' "$td/nomonero/manifest.json" >"$td/m" && mv "$td/m" "$td/nomonero/manifest.json"

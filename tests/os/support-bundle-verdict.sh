@@ -25,6 +25,18 @@ support_bundle_verdict() {
         echo "the seeded line inside the window is absent from journal/all.log"
         rc=1
     }
+    grep -rqF -- "sbproof container --rpc-login" "$dir" 2>/dev/null || {
+        echo "the seeded container log line is absent from the bundle"
+        rc=1
+    }
+    grep -qF -- "Guard in=sbproof bridge_addr=[redacted]" "$dir/tor/state-guards.txt" 2>/dev/null || {
+        echo "the seeded Tor state guard line is absent from tor/state-guards.txt"
+        rc=1
+    }
+    grep -qF -- '"sbproof"' "$dir/caddy/access.log" 2>/dev/null || {
+        echo "the seeded Caddy access entry is absent from caddy/access.log"
+        rc=1
+    }
     for line in "$before" "$after"; do
         ! grep -rqF -- "$line" "$dir" 2>/dev/null || {
             echo "a seeded line outside the window is present in the bundle"
