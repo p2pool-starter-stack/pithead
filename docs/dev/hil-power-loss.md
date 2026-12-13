@@ -44,7 +44,8 @@ role (appliance and rig). Save the full output to an ignored private log.
 - **`rig-check`**: runs `HIL_DOCTOR_CMD` (`pithead doctor --json`) on the rig and requires an
   `ok` HugePages-reserved check and no failing check, requires `HIL_MSR_CMD` to succeed, and
   compares `HIL_HASHRATE_CMD` with the recorded baseline for `HIL_RIG_MODEL` in
-  `HIL_BASELINE_FILE` (`model hashrate` per line) within `HIL_TOLERANCE_PCT` (default 10).
+  `HIL_BASELINE_FILE` (`model hashrate [tolerance_pct]` per line; the optional column overrides
+  `HIL_TOLERANCE_PCT`, default 10) within that tolerance.
 
 The progress, MSR and hashrate commands in the template are unverified on real hardware. The
 progress command reads the written-sector counter of the inactive slot's partition, which is
@@ -69,8 +70,12 @@ only when the tuning is applied and a command that prints the hashrate. A baseli
 - Once a cut starts, the script switches the outlet back on at exit, on interrupt and after any
   failure, retrying three times. If that fails it exits 2 with `OUTLET STILL OFF`: switch the
   outlet on by hand before anything else.
-- The update runs under `ssh -tt`, so ending the run hangs up the remote update. After a run that
-  reports "never reached", still check the slot state before the next run.
+- The update runs as its own `ssh -tt` process, which the harness ends on every exit path,
+  including an interrupt, so the remote update gets a hangup. A hangup is not a guarantee that
+  the remote `rauc install` stops: after a run that reports "never reached", still check the slot
+  state before the next run.
+- The allowlist path and the acknowledgement are read from the environment and made read-only
+  before the config is sourced, so the config cannot override them.
 
 ## Reflash after a failed run
 

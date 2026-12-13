@@ -33,19 +33,24 @@ HIL_MSR_CMD=msr
 HIL_HASHRATE_CMD=hashrate
 HIL_RIG_MODEL=m1
 HIL_BASELINE_FILE=$d/baseline
+HIL_SSH_OPTS="-F /dev/null"
 HIL_POLL_SLEEP=0
 HIL_BOOT_TIMEOUT=2
 HIL_CUT_SECONDS=0
 HIL_WRITE_TIMEOUT=2
 CONF
-    printf '# model hashrate\nm1 1000\nm0 0\n' >"$d/baseline"
+    printf '# model hashrate\nm1 1000\nm0 0\nm2 1000 1\nm3 1000 x\n' >"$d/baseline"
 }
 
 run() {
     local mode="$1" cmd="$2" d="$TMP/$1-$2"
     rm -rf "$d"
     mkconf "$d"
-    [ "$mode" != zerobase ] || sed -i 's/^HIL_RIG_MODEL=.*/HIL_RIG_MODEL=m0/' "$d/conf"
+    case "$mode" in
+    zerobase) sed -i 's/^HIL_RIG_MODEL=.*/HIL_RIG_MODEL=m0/' "$d/conf" ;;
+    tight) sed -i 's/^HIL_RIG_MODEL=.*/HIL_RIG_MODEL=m2/' "$d/conf" ;;
+    badtol) sed -i 's/^HIL_RIG_MODEL=.*/HIL_RIG_MODEL=m3/' "$d/conf" ;;
+    esac
     OUT=$(
         env HIL_ALLOWLIST="$d/allow" HIL_ACK_TEST_HARDWARE=yes LIB="$LIB" FAKE_MODE="$mode" FAKE_DIR="$d" bash -c '
             . "$LIB"
@@ -53,6 +58,11 @@ run() {
             outlet_fake_on() {
                 [ "$FAKE_MODE" = onfail ] && return 1
                 [ "$FAKE_MODE" = norestore ] || echo on >"$FAKE_DIR/outlet"
+            }
+            hil_start_update() {
+                if [ "$FAKE_MODE" = fastupdate ]; then (exit 0) & else (exec sleep 30) & fi
+                HIL_UPDATE_PID=$!
+                echo "$HIL_UPDATE_PID" >"$FAKE_DIR/updpid"
             }
             hil_wait_back() { [ "$(cat "$FAKE_DIR/outlet")" = on ] && [ "$FAKE_MODE" != nodash ]; }
             hil_ssh() {
@@ -63,7 +73,6 @@ run() {
                 case "$1" in
                 true) return 0 ;;
                 slot) if [ "$FAKE_MODE" = wrongslot ] && [ -s "$FAKE_DIR/cut" ]; then echo B; else cat "$FAKE_DIR/slot"; fi ;;
-                update) [ "$FAKE_MODE" = fastupdate ] || sleep 5 ;;
                 progress)
                     [ "$FAKE_MODE" = stuck ] && { echo "1 100"; return 0; }
                     p=$(cat "$FAKE_DIR/progress")
@@ -100,6 +109,9 @@ expect norestore update-cuts 1 'no SSH after power restore'
 expect wrongslot update-cuts 1 'booted slot changed'
 expect nodash update-cuts 1 'dashboard did not serve'
 expect stuck update-cuts 1 'never reached 60 percent'
+for m in good stuck; do
+    if kill -0 "$(cat "$TMP/$m-update-cuts/updpid")" 2>/dev/null; then fail "$m: the update process was left running"; fi
+done
 expect fastupdate update-cuts 1 'update finished before the cut point'
 expect onfail update-cuts 2 'OUTLET STILL OFF'
 expect good mining-cut 0 'height 100 -> 100'
@@ -110,6 +122,8 @@ expect nohuge rig-check 1 'HugePages reserved'
 expect nomsr rig-check 1 'MSR probe failed'
 expect slow rig-check 1 'outside'
 expect zerobase rig-check 1 'no positive baseline'
+expect tight rig-check 1 'outside'
+expect badtol rig-check 1 'invalid tolerance'
 
 guard() {
     local variant="$1" d="$TMP/guard-$1" rc=0 out key

@@ -67,6 +67,7 @@ hil_check_target() {
 }
 
 hil_restore_outlet() {
+    hil_stop_update
     trap - EXIT INT TERM
     for _ in 1 2 3; do
         outlet_on 2>/dev/null && return 0
@@ -116,11 +117,26 @@ hil_progress_pct() {
 hil_cut_and_restore() {
     local rc=0
     trap hil_restore_outlet EXIT
-    trap 'hil_restore_outlet; exit 130' INT TERM
+    trap 'hil_stop_update; hil_restore_outlet; exit 130' INT TERM
     outlet_off || rc=1
     sleep "$HIL_CUT_SECONDS"
     hil_restore_outlet
     return "$rc"
+}
+
+hil_start_update() {
+    # shellcheck disable=SC2086,SC2029
+    (exec ssh $HIL_SSH_OPTS -tt -- "$HIL_TARGET" "$HIL_UPDATE_CMD") >/dev/null 2>&1 &
+    HIL_UPDATE_PID=$!
+}
+
+hil_stop_update() {
+    if [ -n "${HIL_UPDATE_PID:-}" ]; then
+        kill "$HIL_UPDATE_PID" 2>/dev/null
+        wait "$HIL_UPDATE_PID" 2>/dev/null
+    fi
+    HIL_UPDATE_PID=""
+    trap - INT TERM
 }
 
 hil_run_update_cut() {
@@ -129,8 +145,8 @@ hil_run_update_cut() {
         hil_fail "cut@$pct: cannot read the booted slot before the update"
         return
     }
-    HIL_SSH_EXTRA=-tt hil_ssh "$HIL_UPDATE_CMD" >/dev/null 2>&1 &
-    local upid=$!
+    hil_start_update
+    trap 'hil_stop_update; exit 130' INT TERM
     deadline=$(($(date +%s) + HIL_WRITE_TIMEOUT))
     while [ "$(date +%s)" -lt "$deadline" ]; do
         pc=$(hil_progress_pct) && [ "$pc" -ge "$pct" ] && {
@@ -140,21 +156,21 @@ hil_run_update_cut() {
         sleep "$HIL_POLL_SLEEP"
     done
     if [ "$got" != 1 ]; then
-        kill "$upid" 2>/dev/null
-        wait "$upid" 2>/dev/null
+        hil_stop_update
         hil_fail "cut@$pct: the slot write never reached $pct percent; no cut made; check the slot state before another run"
         return
     fi
-    kill -0 "$upid" 2>/dev/null || {
+    kill -0 "$HIL_UPDATE_PID" 2>/dev/null || {
+        hil_stop_update
         hil_fail "cut@$pct: the update finished before the cut point; no mid-write cut was made"
         return
     }
     hil_cut_and_restore || {
+        hil_stop_update
         hil_fail "cut@$pct: the outlet did not switch off and on"
         return
     }
-    kill "$upid" 2>/dev/null
-    wait "$upid" 2>/dev/null
+    hil_stop_update
     hil_wait_ssh || {
         hil_fail "cut@$pct: no SSH after power restore within ${HIL_BOOT_TIMEOUT}s (brick or no power-on-by-itself)"
         return
@@ -233,7 +249,7 @@ hil_cmd_mining_cut() {
 }
 
 hil_baseline_for() {
-    awk -v m="$1" '$0 !~ /^[[:space:]]*#/ && $1 == m {print $2; exit}' "$HIL_BASELINE_FILE"
+    awk -v m="$1" -v d="$HIL_TOLERANCE_PCT" '$0 !~ /^[[:space:]]*#/ && $1 == m {print $2, ($3 == "" ? d : $3); exit}' "$HIL_BASELINE_FILE"
 }
 
 hil_cmd_rig_check() {
@@ -260,7 +276,11 @@ hil_cmd_rig_check() {
         hil_fail "rig-check: HIL_BASELINE_FILE is not readable"
         return
     }
-    base=$(hil_baseline_for "${HIL_RIG_MODEL:-}")
+    read -r base tol <<<"$(hil_baseline_for "${HIL_RIG_MODEL:-}")"
+    awk -v t="${tol:-}" 'BEGIN{exit !(t ~ /^[0-9]+(\.[0-9]+)?$/ && t + 0 < 100)}' || {
+        hil_fail "rig-check: invalid tolerance '${tol:-}' for model '${HIL_RIG_MODEL:-}'"
+        return
+    }
     awk -v b="$base" 'BEGIN{exit !(b ~ /^[0-9]+(\.[0-9]+)?$/ && b + 0 > 0)}' || {
         hil_fail "rig-check: no positive baseline recorded for model '${HIL_RIG_MODEL:-}'"
         return
@@ -271,10 +291,10 @@ hil_cmd_rig_check() {
         return
         ;;
     esac
-    lo=$(awk -v b="$base" -v t="$HIL_TOLERANCE_PCT" 'BEGIN{print b*(100-t)/100}')
-    hi=$(awk -v b="$base" -v t="$HIL_TOLERANCE_PCT" 'BEGIN{print b*(100+t)/100}')
+    lo=$(awk -v b="$base" -v t="$tol" 'BEGIN{print b*(100-t)/100}')
+    hi=$(awk -v b="$base" -v t="$tol" 'BEGIN{print b*(100+t)/100}')
     if awk -v r="$rate" -v l="$lo" -v h="$hi" 'BEGIN{exit !(r>=l && r<=h)}'; then
-        hil_pass "rig-check: hashrate $rate within ${HIL_TOLERANCE_PCT}% of baseline $base"
+        hil_pass "rig-check: hashrate $rate within ${tol}% of baseline $base"
     else
         hil_fail "rig-check: hashrate $rate outside [$lo, $hi] (baseline $base)"
     fi
@@ -294,6 +314,7 @@ hil_main() {
     [ -r "$conf" ] || hil_die "config file not readable: $conf"
     HIL_ALLOWLIST_ENV="${HIL_ALLOWLIST:-}"
     HIL_ACK_ENV="${HIL_ACK_TEST_HARDWARE:-}"
+    readonly HIL_ALLOWLIST_ENV HIL_ACK_ENV
     # shellcheck disable=SC1090
     . "$conf"
     HIL_SSH_EXTRA=""
