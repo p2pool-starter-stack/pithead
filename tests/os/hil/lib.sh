@@ -1,38 +1,60 @@
 #!/usr/bin/env bash
+# shellcheck source=tests/os/hil/subcommands.sh
+. "$(dirname "${BASH_SOURCE[0]}")/subcommands.sh"
 
 hil_die() {
     printf 'hil: %s\n' "$*" >&2
     exit 2
 }
-hil_log() { printf 'hil: %s\n' "$*"; }
 hil_fail() {
     printf 'FAIL: %s\n' "$*" >&2
     HIL_FAILED=1
 }
 hil_pass() { printf 'PASS: %s\n' "$*"; }
 HIL_FAILED=0
+HIL_UPDATE_PID=""
 
-HIL_POLL_SLEEP="${HIL_POLL_SLEEP:-2}"
-HIL_BOOT_TIMEOUT="${HIL_BOOT_TIMEOUT:-600}"
-HIL_CUT_SECONDS="${HIL_CUT_SECONDS:-10}"
-HIL_WRITE_TIMEOUT="${HIL_WRITE_TIMEOUT:-1800}"
-HIL_CUT_PERCENTS="${HIL_CUT_PERCENTS:-60 85 99}"
-HIL_TOLERANCE_PCT="${HIL_TOLERANCE_PCT:-10}"
-HIL_SSH_OPTS="${HIL_SSH_OPTS:--o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=yes}"
+hil_defaults() {
+    HIL_POLL_SLEEP="${HIL_POLL_SLEEP:-2}"
+    HIL_BOOT_TIMEOUT="${HIL_BOOT_TIMEOUT:-600}"
+    HIL_PROBE_TIMEOUT="${HIL_PROBE_TIMEOUT:-60}"
+    HIL_CUT_SECONDS="${HIL_CUT_SECONDS:-10}"
+    HIL_WRITE_TIMEOUT="${HIL_WRITE_TIMEOUT:-1800}"
+    HIL_CUT_PERCENTS="${HIL_CUT_PERCENTS-60 85 99}"
+    HIL_CUT_SLACK="${HIL_CUT_SLACK:-5}"
+    HIL_RESTORE_TRIES="${HIL_RESTORE_TRIES:-3}"
+    HIL_TOLERANCE_PCT="${HIL_TOLERANCE_PCT:-10}"
+    HIL_SSH_OPTS="${HIL_SSH_OPTS:--o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=yes}"
+}
 
-hil_ssh() {
-    # shellcheck disable=SC2086
-    # shellcheck disable=SC2029
-    ssh $HIL_SSH_OPTS ${HIL_SSH_EXTRA:-} -- "$HIL_TARGET" "$@"
+hil_probe() {
+    local deadline="$1" rem out rc=0
+    shift
+    rem=$((deadline - $(date +%s)))
+    [ "$rem" -gt 0 ] || return 124
+    # shellcheck disable=SC2086,SC2029
+    out=$(timeout -k 2 "$rem" ssh $HIL_SSH_OPTS -- "$HIL_TARGET" "$@" 2>/dev/null) || rc=$?
+    [ "$(date +%s)" -le "$deadline" ] || return 124
+    printf '%s' "$out"
+    return "$rc"
+}
+
+hil_probe_once() { hil_probe "$(($(date +%s) + HIL_PROBE_TIMEOUT))" "$@"; }
+
+hil_is_number() { [[ "${1:-}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; }
+hil_positive() { hil_is_number "${1:-}" && awk -v v="$1" 'BEGIN{exit !(v + 0 > 0)}'; }
+
+hil_cmd_key() {
+    printf '%d:%s%d:%s' "${#HIL_OUTLET_OFF_CMD}" "$HIL_OUTLET_OFF_CMD" "${#HIL_OUTLET_ON_CMD}" "$HIL_OUTLET_ON_CMD" | sha256sum | cut -c1-16
 }
 
 hil_outlet_key() {
     case "${HIL_OUTLET_BACKEND:-}" in
-    shelly) printf '%s/%s\n' "${HIL_OUTLET_HOST:-}" "${HIL_OUTLET_CHANNEL:-0}" ;;
-    cmd) printf 'cmd:%s\n' "$(printf '%s\n%s\n' "${HIL_OUTLET_OFF_CMD:-}" "${HIL_OUTLET_ON_CMD:-}" | sha256sum | cut -c1-16)" ;;
-    fake) printf 'fake\n' ;;
+    shelly) [ -n "${HIL_OUTLET_HOST:-}" ] && printf '%s/%s\n' "$HIL_OUTLET_HOST" "${HIL_OUTLET_CHANNEL:-0}" ;;
+    cmd) [ -n "${HIL_OUTLET_OFF_CMD:-}" ] && [ -n "${HIL_OUTLET_ON_CMD:-}" ] && printf 'cmd:%s\n' "$(hil_cmd_key)" ;;
     *) if declare -F "outlet_${HIL_OUTLET_BACKEND:-}_key" >/dev/null; then "outlet_${HIL_OUTLET_BACKEND}_key"; fi ;;
     esac
+    return 0
 }
 
 hil_check_ssh_route() {
@@ -51,30 +73,28 @@ hil_check_ssh_route() {
     return 0
 }
 
+hil_check_private_file() {
+    local f="$1" what="$2" uid mode dir
+    uid=$(stat -c '%u' -- "$f") && mode=$(stat -c '%a' -- "$f") || hil_die "cannot stat the $what"
+    [ "$uid" = "$(id -u)" ] || [ "$uid" = 0 ] || hil_die "the $what is owned by another user; refusing"
+    [ $((8#$mode & 8#022)) = 0 ] || hil_die "the $what is writable by group or others; refusing"
+    dir=$(dirname -- "$f")
+    uid=$(stat -c '%u' -- "$dir") && mode=$(stat -c '%a' -- "$dir") || hil_die "cannot stat the $what directory"
+    [ "$uid" = "$(id -u)" ] || [ "$uid" = 0 ] || hil_die "the $what directory is owned by another user; refusing"
+    [ $((8#$mode & 8#022)) = 0 ] || hil_die "the $what directory is writable by group or others; refusing"
+}
+
 hil_check_target() {
-    local allowlist="${HIL_ALLOWLIST_ENV:-}" key
+    local key
     [ -n "${HIL_TARGET:-}" ] || hil_die "HIL_TARGET is not set"
-    [ "${HIL_ACK_ENV:-}" = yes ] || hil_die "set HIL_ACK_TEST_HARDWARE=yes in the environment: this run cuts power"
-    [ -n "$allowlist" ] && [ -r "$allowlist" ] || hil_die "set HIL_ALLOWLIST in the environment to a readable allowlist file"
     [ -n "${HIL_OUTLET_BACKEND:-}" ] || hil_die "HIL_OUTLET_BACKEND is not set"
     key=$(hil_outlet_key)
-    [ -n "$key" ] || hil_die "outlet backend '$HIL_OUTLET_BACKEND' defines no outlet key"
-    grep -v '^[[:space:]]*#' "$allowlist" | awk -v t="$HIL_TARGET" -v k="$key" '$1 == t && $2 == k {f = 1} END {exit !f}' ||
+    [ -n "$key" ] || hil_die "outlet backend '$HIL_OUTLET_BACKEND' has an incomplete outlet configuration"
+    grep -v '^[[:space:]]*#' "$HIL_ALLOWLIST_PATH" | awk -v t="$HIL_TARGET" -v k="$key" '$1 == t && $2 == k {f = 1} END {exit !f}' ||
         hil_die "target and outlet '$key' are not an allowlist pair; refusing"
     case "$HIL_CUT_PERCENTS" in '' | *[!0-9\ ]*) hil_die "HIL_CUT_PERCENTS must be a list of integers" ;; esac
     [ -n "${HIL_CUT_PERCENTS// /}" ] || hil_die "HIL_CUT_PERCENTS is empty"
     hil_check_ssh_route
-}
-
-hil_restore_outlet() {
-    hil_stop_update
-    trap - EXIT INT TERM
-    for _ in 1 2 3; do
-        outlet_on 2>/dev/null && return 0
-        sleep "$HIL_POLL_SLEEP"
-    done
-    printf 'hil: OUTLET STILL OFF: switch it on by hand before anything else\n' >&2
-    exit 2
 }
 
 outlet_off() { "outlet_${HIL_OUTLET_BACKEND}_off"; }
@@ -86,44 +106,6 @@ outlet_shelly_on() { curl -fsS --max-time 10 "http://${HIL_OUTLET_HOST}/relay/${
 outlet_cmd_off() { bash -c "$HIL_OUTLET_OFF_CMD"; }
 outlet_cmd_on() { bash -c "$HIL_OUTLET_ON_CMD"; }
 
-hil_wait_back() {
-    local deadline=$(($(date +%s) + HIL_BOOT_TIMEOUT)) code
-    while [ "$(date +%s)" -lt "$deadline" ]; do
-        code=$(curl -ksS -o /dev/null -w '%{http_code}' --max-time 10 "$HIL_DASHBOARD_URL" 2>/dev/null || true)
-        [ "$code" = 200 ] && return 0
-        sleep "$HIL_POLL_SLEEP"
-    done
-    return 1
-}
-
-hil_wait_ssh() {
-    local deadline=$(($(date +%s) + HIL_BOOT_TIMEOUT))
-    while [ "$(date +%s)" -lt "$deadline" ]; do
-        hil_ssh true 2>/dev/null && return 0
-        sleep "$HIL_POLL_SLEEP"
-    done
-    return 1
-}
-
-hil_progress_pct() {
-    local out written total
-    out=$(hil_ssh "$HIL_PROGRESS_CMD" 2>/dev/null) || return 1
-    read -r written total <<<"$out"
-    case "$written$total" in '' | *[!0-9]*) return 1 ;; esac
-    [ "$total" -gt 0 ] || return 1
-    echo $((written * 100 / total))
-}
-
-hil_cut_and_restore() {
-    local rc=0
-    trap hil_restore_outlet EXIT
-    trap 'hil_stop_update; hil_restore_outlet; exit 130' INT TERM
-    outlet_off || rc=1
-    sleep "$HIL_CUT_SECONDS"
-    hil_restore_outlet
-    return "$rc"
-}
-
 hil_start_update() {
     # shellcheck disable=SC2086,SC2029
     (exec ssh $HIL_SSH_OPTS -tt -- "$HIL_TARGET" "$HIL_UPDATE_CMD") >/dev/null 2>&1 &
@@ -131,198 +113,124 @@ hil_start_update() {
 }
 
 hil_stop_update() {
-    if [ -n "${HIL_UPDATE_PID:-}" ]; then
+    if [ -n "$HIL_UPDATE_PID" ]; then
         kill "$HIL_UPDATE_PID" 2>/dev/null
         wait "$HIL_UPDATE_PID" 2>/dev/null
     fi
     HIL_UPDATE_PID=""
-    trap - INT TERM
 }
 
-hil_run_update_cut() {
-    local pct="$1" slot_before slot_after pc deadline got=0
-    slot_before=$(hil_ssh "$HIL_SLOT_CMD" 2>/dev/null) && [ -n "$slot_before" ] || {
-        hil_fail "cut@$pct: cannot read the booted slot before the update"
-        return
-    }
-    hil_start_update
-    trap 'hil_stop_update; exit 130' INT TERM
-    deadline=$(($(date +%s) + HIL_WRITE_TIMEOUT))
-    while [ "$(date +%s)" -lt "$deadline" ]; do
-        pc=$(hil_progress_pct) && [ "$pc" -ge "$pct" ] && {
-            got=1
-            break
-        }
+hil_restore_outlet() {
+    local i
+    trap '' INT TERM
+    trap - EXIT
+    hil_stop_update
+    for ((i = 1; i <= HIL_RESTORE_TRIES; i++)); do
+        if outlet_on 2>/dev/null; then
+            trap - INT TERM
+            return 0
+        fi
         sleep "$HIL_POLL_SLEEP"
     done
-    if [ "$got" != 1 ]; then
-        hil_stop_update
-        hil_fail "cut@$pct: the slot write never reached $pct percent; no cut made; check the slot state before another run"
-        return
-    fi
-    kill -0 "$HIL_UPDATE_PID" 2>/dev/null || {
-        hil_stop_update
-        hil_fail "cut@$pct: the update finished before the cut point; no mid-write cut was made"
-        return
-    }
-    hil_cut_and_restore || {
-        hil_stop_update
-        hil_fail "cut@$pct: the outlet did not switch off and on"
-        return
-    }
-    hil_stop_update
-    hil_wait_ssh || {
-        hil_fail "cut@$pct: no SSH after power restore within ${HIL_BOOT_TIMEOUT}s (brick or no power-on-by-itself)"
-        return
-    }
-    hil_wait_back || {
-        hil_fail "cut@$pct: dashboard did not serve within ${HIL_BOOT_TIMEOUT}s of restore"
-        return
-    }
-    slot_after=$(hil_ssh "$HIL_SLOT_CMD" 2>/dev/null) || slot_after=""
-    [ -n "$slot_after" ] && [ "$slot_after" = "$slot_before" ] || {
-        hil_fail "cut@$pct: booted slot changed from '$slot_before' to '${slot_after:-unreadable}'"
-        return
-    }
-    hil_pass "cut@$pct: old slot '$slot_after' booted and the dashboard serves"
+    printf 'hil: OUTLET STILL OFF after %s attempts: switch it on by hand before anything else\n' "$HIL_RESTORE_TRIES" >&2
+    exit 2
 }
 
-hil_cmd_update_cuts() {
-    local pct
-    for pct in $HIL_CUT_PERCENTS; do
-        hil_run_update_cut "$pct"
-        [ "$HIL_FAILED" = 0 ] || break
-    done
+hil_cut_and_restore() {
+    local rc=0
+    trap hil_restore_outlet EXIT
+    trap 'hil_restore_outlet; exit 130' INT TERM
+    outlet_off || rc=1
+    sleep "$HIL_CUT_SECONDS"
+    hil_restore_outlet
+    return "$rc"
 }
 
-hil_height() {
-    local h
-    h=$(hil_ssh "$HIL_HEIGHT_CMD" 2>/dev/null) || return 1
-    case "$h" in '' | *[!0-9]*) return 1 ;; esac
-    echo "$h"
+hil_boot_id() {
+    local b
+    b=$(hil_probe "$1" 'cat /proc/sys/kernel/random/boot_id') || return 1
+    b=$(printf '%s' "$b" | tr -d '\r\n')
+    [ -n "$b" ] || return 1
+    printf '%s' "$b"
 }
 
-hil_wait_mining() {
-    local deadline=$(($(date +%s) + HIL_BOOT_TIMEOUT))
+hil_wait_new_boot() {
+    local before="$1" deadline=$(($(date +%s) + HIL_BOOT_TIMEOUT)) b
+    HIL_OLD_BOOT_SEEN=0
     while [ "$(date +%s)" -lt "$deadline" ]; do
-        hil_ssh "$HIL_MINING_CMD" >/dev/null 2>&1 && return 0
+        if b=$(hil_boot_id "$deadline"); then
+            [ "$b" != "$before" ] && return 0
+            HIL_OLD_BOOT_SEEN=1
+        fi
         sleep "$HIL_POLL_SLEEP"
     done
     return 1
 }
 
-hil_cmd_mining_cut() {
-    local before="" after=""
-    hil_wait_mining || {
-        hil_fail "mining-cut: the target was not mining before the cut"
-        return
-    }
-    if [ -n "${HIL_HEIGHT_CMD:-}" ]; then
-        before=$(hil_height) || {
-            hil_fail "mining-cut: cannot read the height before the cut"
-            return
-        }
+hil_no_new_boot() {
+    if [ "$HIL_OLD_BOOT_SEEN" = 1 ]; then
+        hil_fail "$1: the target answered with its old boot id: it never lost power"
+    else
+        hil_fail "$1: no new boot answered within ${HIL_BOOT_TIMEOUT}s (brick or no power-on-by-itself)"
     fi
-    hil_cut_and_restore || {
-        hil_fail "mining-cut: the outlet did not switch off and on"
-        return
-    }
-    hil_wait_ssh || {
-        hil_fail "mining-cut: no SSH after power restore within ${HIL_BOOT_TIMEOUT}s"
-        return
-    }
-    hil_wait_mining || {
-        hil_fail "mining-cut: not mining again within ${HIL_BOOT_TIMEOUT}s of restore"
-        return
-    }
-    if [ -n "$before" ]; then
-        after=$(hil_height) || {
-            hil_fail "mining-cut: cannot read the height after recovery"
-            return
-        }
-        [ "$after" -ge "$before" ] || {
-            hil_fail "mining-cut: height regressed from $before to $after"
-            return
-        }
-    fi
-    hil_pass "mining-cut: mining again unaided${before:+, height $before -> $after}"
 }
 
-hil_baseline_for() {
-    awk -v m="$1" -v d="$HIL_TOLERANCE_PCT" '$0 !~ /^[[:space:]]*#/ && $1 == m {print $2, ($3 == "" ? d : $3); exit}' "$HIL_BASELINE_FILE"
+hil_wait_back() {
+    local deadline=$(($(date +%s) + HIL_BOOT_TIMEOUT)) code rem
+    while :; do
+        rem=$((deadline - $(date +%s)))
+        [ "$rem" -gt 0 ] || return 1
+        [ "$rem" -le 10 ] || rem=10
+        code=$(curl -ksS -o /dev/null -w '%{http_code}' --max-time "$rem" "$HIL_DASHBOARD_URL" 2>/dev/null || true)
+        [ "$(date +%s)" -le "$deadline" ] || return 1
+        case "$code" in 2?? | 3?? | 401 | 403) return 0 ;; esac
+        sleep "$HIL_POLL_SLEEP"
+    done
 }
 
-hil_cmd_rig_check() {
-    local json hp bad base rate lo hi
-    json=$(hil_ssh "$HIL_DOCTOR_CMD" 2>/dev/null) || true
-    printf '%s' "$json" | jq -e '.checks' >/dev/null 2>&1 || {
-        hil_fail "rig-check: doctor --json produced no checks"
-        return
-    }
-    hp=$(printf '%s' "$json" | jq -r '[.checks[] | select(.status == "ok" and (.message | test("HugePages reserved")))] | length')
-    if [ "$hp" -ge 1 ]; then
-        hil_pass "rig-check: doctor reports HugePages reserved"
-    else
-        hil_fail "rig-check: doctor does not report HugePages reserved"
-    fi
-    bad=$(printf '%s' "$json" | jq -r '.summary.fail')
-    [ "$bad" = 0 ] || hil_fail "rig-check: doctor reports $bad failing check(s)"
-    if hil_ssh "$HIL_MSR_CMD" >/dev/null 2>&1; then
-        hil_pass "rig-check: the MSR probe succeeded"
-    else
-        hil_fail "rig-check: the MSR probe failed"
-    fi
-    [ -r "${HIL_BASELINE_FILE:-}" ] || {
-        hil_fail "rig-check: HIL_BASELINE_FILE is not readable"
-        return
-    }
-    read -r base tol <<<"$(hil_baseline_for "${HIL_RIG_MODEL:-}")"
-    awk -v t="${tol:-}" 'BEGIN{exit !(t ~ /^[0-9]+(\.[0-9]+)?$/ && t + 0 < 100)}' || {
-        hil_fail "rig-check: invalid tolerance '${tol:-}' for model '${HIL_RIG_MODEL:-}'"
-        return
-    }
-    awk -v b="$base" 'BEGIN{exit !(b ~ /^[0-9]+(\.[0-9]+)?$/ && b + 0 > 0)}' || {
-        hil_fail "rig-check: no positive baseline recorded for model '${HIL_RIG_MODEL:-}'"
-        return
-    }
-    rate=$(hil_ssh "$HIL_HASHRATE_CMD" 2>/dev/null)
-    case "$rate" in '' | *[!0-9.]*)
-        hil_fail "rig-check: cannot read the hashrate"
-        return
-        ;;
-    esac
-    lo=$(awk -v b="$base" -v t="$tol" 'BEGIN{print b*(100-t)/100}')
-    hi=$(awk -v b="$base" -v t="$tol" 'BEGIN{print b*(100+t)/100}')
-    if awk -v r="$rate" -v l="$lo" -v h="$hi" 'BEGIN{exit !(r>=l && r<=h)}'; then
-        hil_pass "rig-check: hashrate $rate within ${tol}% of baseline $base"
-    else
-        hil_fail "rig-check: hashrate $rate outside [$lo, $hi] (baseline $base)"
-    fi
+hil_progress_raw() {
+    local out written total
+    out=$(hil_probe "$1" "$HIL_PROGRESS_CMD") || return 1
+    read -r written total <<<"$out"
+    [[ "$written" =~ ^[0-9]+$ && "$total" =~ ^[0-9]+$ ]] || return 1
+    [ "$total" -gt 0 ] || return 1
+    printf '%s %s' "$written" "$total"
 }
 
 hil_required_vars() {
     case "$1" in
-    update-cuts) echo HIL_DASHBOARD_URL HIL_SLOT_CMD HIL_UPDATE_CMD HIL_PROGRESS_CMD ;;
-    mining-cut) echo HIL_MINING_CMD ;;
+    update-cuts) echo HIL_DASHBOARD_URL HIL_SLOT_CMD HIL_UPDATE_CMD HIL_PROGRESS_CMD HIL_WRITING_CMD ;;
+    mining-cut)
+        echo HIL_ROLE HIL_MINING_CMD
+        [ "${HIL_ROLE:-}" != appliance ] || echo HIL_HEIGHT_CMD
+        ;;
     rig-check) echo HIL_DOCTOR_CMD HIL_MSR_CMD HIL_HASHRATE_CMD HIL_BASELINE_FILE HIL_RIG_MODEL ;;
     esac
 }
 
 hil_main() {
-    local cmd="${1:-}" conf="${2:-}"
+    local cmd="${1:-}" conf="${2:-}" v
     case "$cmd" in update-cuts | mining-cut | rig-check) ;; *) hil_die "usage: power-loss.sh update-cuts|mining-cut|rig-check CONFIG" ;; esac
-    [ -r "$conf" ] || hil_die "config file not readable: $conf"
-    HIL_ALLOWLIST_ENV="${HIL_ALLOWLIST:-}"
-    HIL_ACK_ENV="${HIL_ACK_TEST_HARDWARE:-}"
-    readonly HIL_ALLOWLIST_ENV HIL_ACK_ENV
+    [ "${HIL_ACK_TEST_HARDWARE:-}" = yes ] || hil_die "set HIL_ACK_TEST_HARDWARE=yes in the environment: this run cuts power"
+    [ -n "${HIL_ALLOWLIST:-}" ] || hil_die "set HIL_ALLOWLIST in the environment to a readable allowlist file"
+    HIL_ALLOWLIST_PATH=$(realpath -e -- "$HIL_ALLOWLIST" 2>/dev/null) && [ -f "$HIL_ALLOWLIST_PATH" ] && [ -r "$HIL_ALLOWLIST_PATH" ] ||
+        hil_die "set HIL_ALLOWLIST in the environment to a readable allowlist file"
+    readonly HIL_ALLOWLIST_PATH
+    hil_check_private_file "$HIL_ALLOWLIST_PATH" "allowlist"
+    [ -n "$conf" ] || hil_die "no config file given"
+    conf=$(realpath -e -- "$conf" 2>/dev/null) && [ -f "$conf" ] && [ -r "$conf" ] || hil_die "config file not readable: ${2:-}"
+    hil_check_private_file "$conf" "config file"
     # shellcheck disable=SC1090
     . "$conf"
-    HIL_SSH_EXTRA=""
-    hil_check_target
-    local v
+    hil_defaults
+    case "$cmd" in mining-cut)
+        case "${HIL_ROLE:-}" in appliance | rig) ;; *) hil_die "HIL_ROLE must be appliance or rig" ;; esac
+        ;;
+    esac
     for v in $(hil_required_vars "$cmd"); do
         [ -n "${!v:-}" ] || hil_die "$v is not set in the config"
     done
+    hil_check_target
     "hil_cmd_${cmd//-/_}"
     if [ "$HIL_FAILED" != 0 ]; then
         printf 'RESULT: FAIL (%s)\n' "$cmd"
