@@ -25,6 +25,15 @@ export { expect };
 // Every test gets a real production page, its own state, and a loopback-only server.
 // API routes in a test model the host response; they never invoke host control commands.
 export const test = base.extend({
+  warmBrowser: [
+    async ({ browser }, use) => {
+      const context = await browser.newContext();
+      await (await context.newPage()).goto("about:blank");
+      await context.close();
+      await use();
+    },
+    { scope: "worker", auto: true, timeout: 120000 },
+  ],
   ui: async ({ page, context }, use) => {
     const state = structuredClone(initialState);
     const responses = new Map();
