@@ -167,7 +167,7 @@ test("sorting the Workers table by Uptime descending lists every DOWN row after 
     ...extra,
   });
   ui.state.workers = [
-    row("rig-old-a", "10.0.0.1", 90000, {
+    row("rig-old-a", "10.0.0.1", 301, {
       status: "offline",
       mining: { state: "not_connected", pool: null },
     }),
@@ -175,7 +175,7 @@ test("sorting the Workers table by Uptime descending lists every DOWN row after 
       status: "online",
       mining: { state: "mining_here", pool: "h:3333" },
     }),
-    row("rig-away", "10.0.0.2", 80000, {
+    row("rig-away", "10.0.0.2", 201, {
       status: "online",
       mining: { state: "on_backup", pool: "backup.example:3333" },
     }),
@@ -183,7 +183,7 @@ test("sorting the Workers table by Uptime descending lists every DOWN row after 
       status: "online",
       mining: { state: "mining_here", pool: "h:3333" },
     }),
-    row("rig-old-c", "10.0.0.3", 70000, {
+    row("rig-old-c", "10.0.0.3", 101, {
       status: "offline",
       mining: { state: "mining_here", pool: null },
     }),
