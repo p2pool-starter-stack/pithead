@@ -9,7 +9,6 @@ from mining_dashboard.config.config import (
     WALLET_RPC_USERNAME,
 )
 from mining_dashboard.helper.http import bounded_request
-from mining_dashboard.service.xvb.earnings import ATOMIC_PER_XMR
 
 logger = logging.getLogger("MoneroWalletClient")
 
@@ -74,34 +73,15 @@ class MoneroWalletClient:
             return None
         result = data.get("result")
         if result is None:
-            return {}  # the call succeeded and carried no result — an empty answer, not an error.
+            return {}
         if not isinstance(result, dict):
-            # A truthy non-dict `result` used to be handed straight back, escaping the annotation
-            # above as a returned VALUE rather than as an exception — and then raising one level up
-            # in `get_confirmed_payouts`, whose own docstring says it never raises (#1592).
             logger.warning(
                 f"wallet-rpc {method} returned a {type(result).__name__} result, not an object"
             )
             return None
         return result
 
-    def get_confirmed_payouts(self, min_height=0):
-        return self.scan(min_height)[0]
-
     def scan(self, min_height=0):
-        """Return confirmed incoming transfers at or above ``min_height`` as normalized dicts.
-
-        Seeds ``min_height`` from the highest payout already stored so a restart re-fetches only
-        the tip (and idempotent storage drops the overlap) rather than replaying history. Each row
-        is ``{"txid", "height", "ts", "amount_atomic", "amount_xmr"}``; the caller records atomic
-        and converts to XMR only at the display edge. Returns ``(transfers, answered)``:
-        an empty successful scan has ``answered=True``; an RPC failure has ``answered=False``.
-
-        ``coinbase: true`` includes the P2Pool coinbase payouts (each miner's PPLNS share is paid
-        directly in a Monero block's coinbase). ``filter_by_height`` + ``min_height`` bound the
-        scan server-side. Coinbase outputs unlock only after 60 blocks; we record on CONFIRMATION
-        (in a block), not on unlock, so a still-locked payout is captured once and never re-alerted.
-        """
         result = self._rpc(
             "get_transfers",
             {
@@ -150,7 +130,6 @@ class MoneroWalletClient:
                     "height": height,
                     "ts": ts,
                     "amount_atomic": amount_atomic,
-                    "amount_xmr": amount_atomic / ATOMIC_PER_XMR,
                 }
             )
         return payouts, True
