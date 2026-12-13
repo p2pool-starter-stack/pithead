@@ -1,17 +1,3 @@
-# First-run wizard (#502/#529). Split ask/write/pointer into their own functions so the tier-1
-# suite can drive the Q&A directly (piped stdin) without ensure_config_exists's tty gate below —
-# that gate exists to refuse a non-interactive run, not to block testing the prompts themselves.
-# Scope is deliberately narrow: the CORE_KEYS_CONFIG shortlist (wallet addresses, monero.mode,
-# p2pool.pool, dashboard auth) plus a few high-level "how should this run" shape questions —
-# tari.mode among them (#1916), asked by wizard_ask_tari in the same place and the same three-way
-# shape the browser wizard asks it, so the two setup paths cannot answer it differently.
-# New installs write XvB off and private initial sync explicitly; other defaults are inherited.
-# workers.list (also in the shortlist, #529) isn't asked inline: it's a variable-length list of
-# per-rig objects, not a single answer, and the standard fleet needs no entries at all (see
-# docs/workers.md) — so it's covered by the closing pointer instead of a prompt, matching the
-# treatment #502 already prescribes for monero.view_key / dashboard.energy.cost_per_kwh.
-# dashboard.host is asked separately, by resolve_dashboard_host "interactive" (setup(), after this
-# function returns) — not duplicated here.
 ensure_config_exists() {
     [ -f "$CONFIG_FILE" ] && return 0
 
@@ -32,17 +18,11 @@ ensure_config_exists() {
     wizard_write_config
     chmod 600 "$CONFIG_FILE"
     log "$CONFIG_FILE created successfully."
-    wizard_print_pointer
 }
 
-# Stage 1 (required — only the operator can answer these): the Monero payout address, local/remote
-# node (+ remote details), the Tari merge-mining question (delegated to wizard_ask_tari), pool tier,
-# and a generated dashboard login (with an explicit opt-out). Sets globals consumed by wizard_write_config: IN_MONERO_WALLET,
-# MONERO_MODE_WIZ, REMOTE_HOST, REMOTE_RPC, REMOTE_ZMQ, IN_MONERO_USER, IN_MONERO_PASS, POOL_TIER,
-# IN_DASH_USER, IN_DASH_PASS — plus wizard_ask_tari's own.
 wizard_ask_core() {
     while :; do
-        read -r -p "Enter Monero Wallet Address (primary — starts with 4): " IN_MONERO_WALLET || break
+        read -r -p "Enter Monero Wallet Address (primary — starts with 4): " IN_MONERO_WALLET || error "End of input while reading the Monero payout address. Aborting."
         case "$(monero_address_type "$IN_MONERO_WALLET")" in
         primary) break ;;
         subaddress) echo "  ✗ That's a subaddress (8…) — p2pool can't pay it. Use your PRIMARY address (starts with 4)." >&2 ;;
@@ -87,54 +67,12 @@ wizard_ask_core() {
 
     wizard_ask_tari
 
-    # Pool tier (#502's highest-value gap): p2pool's three sidechains are sized by hashrate, so
-    # picking the wrong one is silently suboptimal (a small miner on "main" waits days between
-    # shares). The old wizard hardcoded "main" and never asked; now it asks, and "mini" is the
-    # global default — the reference, the code fallback (`.p2pool.pool // "mini"`), and this
-    # Enter-through all agree — because a typical home rig is the common case for this stack.
-    echo ""
-    echo "--- Pool Tier ---"
-    echo "p2pool has three sidechains sized by hashrate, so miners find shares at a similar cadence:"
-    echo "  main — high hashrate (large farms); mini — typical home rig; nano — a single low-power rig"
-    read -r -p "Pool tier [mini]: " IN_POOL_TIER || true
-    case "$(printf '%s' "$IN_POOL_TIER" | tr 'A-Z' 'a-z')" in
-    main) POOL_TIER="main" ;;
-    nano) POOL_TIER="nano" ;;
-    "" | mini) POOL_TIER="mini" ;;
-    *)
-        echo "  Not main/mini/nano — defaulting to mini (the default for a typical rig)." >&2
-        POOL_TIER="mini"
-        ;;
-    esac
+    IN_DASH_USER="admin"
+    IN_DASH_PASS=$(generate_node_password) || error "Could not generate a dashboard password. Setup aborted."
+    [[ "$IN_DASH_PASS" =~ ^[A-Za-z0-9]{32}$ ]] || error "Could not generate a dashboard password. Setup aborted."
 
-    echo ""
-    echo "--- Dashboard Login ---"
-    read -r -p "Dashboard username [admin]: " IN_DASH_USER || true
-    IN_DASH_USER="${IN_DASH_USER:-admin}"
-    while :; do
-        read -r -s -p "Dashboard password (8+ chars, Enter to generate, 'none' for no login): " IN_DASH_PASS || true
-        echo ""
-        [ "$IN_DASH_PASS" == "none" ] && {
-            IN_DASH_PASS=""
-            break
-        }
-        if [ -z "$IN_DASH_PASS" ]; then
-            IN_DASH_PASS=$(generate_node_password) || error "Could not generate a dashboard password. Setup aborted."
-            [[ "$IN_DASH_PASS" =~ ^[A-Za-z0-9]{32}$ ]] || error "Could not generate a dashboard password. Setup aborted."
-            echo "Dashboard login: $IN_DASH_USER"
-            echo "Generated dashboard password: $IN_DASH_PASS"
-            echo "Save it now — it is also stored in your owner-only config.json."
-            break
-        fi
-        [ "${#IN_DASH_PASS}" -ge 8 ] && break
-        echo "  ✗ Must be at least 8 characters. Try again." >&2
-    done
 }
 
-# A port answer, or the default when the answer is blank or is not a port. Every port prompt here
-# feeds `jq --argjson`, which aborts the whole wizard on anything that is not a number — after the
-# operator has already answered every other question. Same shape as the browser wizard's own
-# build_config port() helper, and used by all three prompts, not just the new one.
 wizard_port() {
     is_valid_port "$1" && printf '%s' "$1" || printf '%s' "$2"
 }
@@ -225,8 +163,8 @@ wizard_ask_tari() {
     fi
 
     while :; do
-        read -r -p "Enter Tari Wallet Address (base58 or emoji form): " IN_TARI_WALLET || break
-        [ -z "$IN_TARI_WALLET" ] && break # the required-field check below owns this
+        read -r -p "Enter Tari Wallet Address (base58 or emoji form): " IN_TARI_WALLET || error "End of input while reading the Tari payout address. Aborting."
+        [ -z "$IN_TARI_WALLET" ] && break
         case "$(tari_address_type "$IN_TARI_WALLET")" in
         ok | unchecked) break ;;
         checksum) echo "  ✗ Checksum failed — at least one character is mistyped. Re-copy the address from your Tari wallet." >&2 ;;
@@ -308,11 +246,10 @@ wizard_write_config() {
         --arg mu "$IN_MONERO_USER" \
         --arg mp "$IN_MONERO_PASS" \
         --arg tmode "$TARI_MODE_WIZ" \
-        --arg pool "$POOL_TIER" \
         --arg stratum_password "${WIZ_STRATUM_PASSWORD:-}" \
         '$defaults * {monero: {mode: $mode, wallet_address: $mwallet, node_username: $mu, node_password: $mp},
           tari: {mode: $tmode},
-          p2pool: {pool: $pool, stratum_password: $stratum_password},
+          p2pool: {stratum_password: $stratum_password},
           dashboard: {secure: true}}')
 
     if [ "$TARI_MODE_WIZ" != "off" ]; then
@@ -344,7 +281,7 @@ wizard_write_config() {
     fi
 
     if [ -n "$TELEGRAM_BOT_TOKEN" ]; then
-        cfg=$(jq --arg t "$TELEGRAM_BOT_TOKEN" --arg c "$TELEGRAM_CHAT_ID" '.telegram = {enabled: true, bot_token: $t, chat_id: $c}' <<<"$cfg")
+        cfg=$(jq --arg t "$TELEGRAM_BOT_TOKEN" --arg c "$TELEGRAM_CHAT_ID" '.telegram = {bot_token: $t, chat_id: $c}' <<<"$cfg")
     fi
 
     cfg=$(jq --argjson enabled "${LOCAL_MINER:-$(default_of local_miner.enabled)}" \
@@ -353,13 +290,28 @@ wizard_write_config() {
     (
         umask 077
         printf '%s\n' "$cfg" >"$CONFIG_FILE"
+        if [ -n "${WIZ_PROFILE:-}" ]; then
+            profile_select "$CONFIG_FILE" "$WIZ_PROFILE"
+        else
+            local tmp
+            tmp=$(mktemp) || return 1
+            jq '
+                .profile="balance"
+                | if .p2pool.stratum_password == "" then del(.p2pool.stratum_password) else . end
+                | if .monero.clearnet_initial_sync == false then del(.monero.clearnet_initial_sync) else . end
+                | if .tari.clearnet_initial_sync == false then del(.tari.clearnet_initial_sync) else . end' "$CONFIG_FILE" >"$tmp" && cat "$tmp" >"$CONFIG_FILE"
+            rm -f "$tmp"
+        fi
     )
 }
 
-# Closing pointer (#502): names what the wizard deliberately didn't ask, so an operator who wants
-# it knows where to look instead of hunting config.reference.json cold.
 wizard_print_pointer() {
     echo ""
+    if [ -n "${IN_DASH_PASS:-}" ]; then
+        echo "Dashboard login: $IN_DASH_USER"
+        echo "Generated dashboard password: $IN_DASH_PASS"
+        echo "Save it now — it is also stored in your owner-only config.json."
+    fi
     echo "That's the core config — everything else (ports, XvB, alerts, energy pricing, per-worker"
     echo "overrides, ...) keeps its default. Want on-chain payout confirmation, a per-kWh cost, or"
     echo "per-worker overrides? Set monero.view_key / dashboard.energy.cost_per_kwh / workers.list in"

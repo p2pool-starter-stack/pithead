@@ -187,6 +187,9 @@ mkdir -p "$NOPY"
 printf '#!/usr/bin/env bash\nexit 127\n' >"$NOPY/python3"
 chmod +x "$NOPY/python3"
 assert_eq "monero_address_type: python3 unusable => shape-only primary" "$(PATH="$NOPY:$PATH" run_sourced "$SANDBOX" monero_address_type "4$_h94")" "primary"
+while read -r _vp _vn _vbash _vjs; do
+    assert_eq "monero_address_type: shared vector $_vp x$_vn ($_vjs in the browser)" "$(run_sourced "$SANDBOX" monero_address_type "$_vp$(printf 'A%.0s' $(seq $((_vn - 1))))" </dev/null)" "$_vbash"
+done <"$ROOT/dashboard/tests/fixtures/rule-vectors/monero-address-shape.txt"
 
 echo "== unit: tari_address_type — DammSum over both address forms (#845) =="
 assert_eq "tari_address_type: reference dual base58 => ok" "$(run_sourced "$SANDBOX" tari_address_type "$VALID_TARI")" "ok"
@@ -262,13 +265,6 @@ esac
 pw1="$(run_sourced "$V" env_get_file "$V/.env" WALLET_RPC_PASSWORD)"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_eq "wallet-rpc password preserved across apply" "$(run_sourced "$V" env_get_file "$V/.env" WALLET_RPC_PASSWORD)" "$pw1"
-# (3) REMOTE node + view key -> refused loudly (Phase 1 is local-only; scanning a third-party node
-# changes the trust story).
-seed_env
-printf '{ "monero": {"mode":"remote","remote":{"host":"node.example"},"wallet_address":"%s","node_username":"u","node_password":"p","view_key":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" "$VIEWKEY" >"$V/config.json"
-out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
-assert_rc "view key on a remote node rejected" "$?" "1"
-assert_contains "remote view-key message names the mode" "$out" "monero.view_key"
 # (4) A malformed view key (not 64 hex) is rejected before it reaches the wallet.
 seed_env
 printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p","view_key":"not-a-view-key"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"

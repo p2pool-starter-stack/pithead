@@ -26,15 +26,16 @@ concurrency:
 
 jobs:
   shell-block:
-    name: Shell tests (pithead suite, block ${{ matrix.block }})
+    name: Shell tests (pithead suite, block ${{ matrix.block }}${{ matrix.impl != '' && ', every piece selected' || '' }})
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     strategy:
-      fail-fast: false # a red block should not hide the verdicts of the other blocks
+      fail-fast: false
       matrix:
-        block: [1, 2, 3, 4, 5] # run.sh's STACK_BLOCKS; stack_blocks_audit holds the two equal
+        block: [1, 2, 3, 4, 5]
+        impl: ["", "help,status,payout-keys,config-document,caddy-render,env-render,doctor"]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: ./.github/actions/docker-registry-mirror
@@ -42,10 +43,18 @@ jobs:
         # run.sh sources the generated root `pithead` (git-ignored). Until #2048 split `lint-sh`
         # off, the build came in free as that target's prerequisite.
         run: make pithead
+      - name: Hold the default stratum port
+        run: |
+          nohup python3 -c 'import socket,time; s=socket.socket(); s.bind(("0.0.0.0",3333)); s.listen(1); time.sleep(3600)' >"$RUNNER_TEMP/hold-3333.log" 2>&1 &
+          for _ in $(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/3333) 2>/dev/null && exit 0; sleep 0.1; done
+          cat "$RUNNER_TEMP/hold-3333.log" >&2
+          echo "nothing listens on 3333" >&2
+          exit 1
       - name: Run pithead test suite block
         run: bash tests/stack/run.sh "$BLOCK"
         env:
           BLOCK: ${{ matrix.block }}
+          PITHEAD_TEST_IMPL: ${{ matrix.impl }}
 
   shell-fragment:
     name: Shell prerequisite (${{ matrix.fragment }})
@@ -70,6 +79,13 @@ jobs:
           persist-credentials: false
       - name: Build the generated CLI
         run: make pithead
+      - name: Hold the default stratum port
+        run: |
+          nohup python3 -c 'import socket,time; s=socket.socket(); s.bind(("0.0.0.0",3333)); s.listen(1); time.sleep(3600)' >"$RUNNER_TEMP/hold-3333.log" 2>&1 &
+          for _ in $(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/3333) 2>/dev/null && exit 0; sleep 0.1; done
+          cat "$RUNNER_TEMP/hold-3333.log" >&2
+          echo "nothing listens on 3333" >&2
+          exit 1
       - name: Run prerequisite fragment in a fresh process
         shell: bash
         run: |
@@ -101,12 +117,8 @@ jobs:
 
   shell-standalone:
     name: Shell tests (standalone suites + tooling)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15 # ~110 s of the old `shell` job, the first-boot journal suite being 60 s of it (#2048)
-    # Each suite is named outright rather than globbed: standalone/ also holds test_compose.sh,
-    # which belongs to the `compose` job and which sources test_dotenv.sh itself, so a glob would
-    # run both twice. `make test-stack` names these suites and never runs in CI — a suite added
-    # to standalone/ must be wired here as well, or it runs nowhere.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -120,12 +132,64 @@ jobs:
           bash tests/stack/standalone/test_tor_recovery.sh
           bash tests/stack/standalone/test_tor_bootstrap_recovery.sh
           bash tests/stack/standalone/test_tor_heal_outage_recovery.sh
+          bash tests/stack/standalone/test_tor_lifecycle_receipts.sh
+      - name: Run onion runtime convergence contract
+        run: bash tests/stack/standalone/test_onion_runtime.sh
+      - name: Prove the interrupted-build diagnostic fails on RC3
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          git fetch --no-tags origin 723b1d7200543c09ac8ad1201b213a4625ba66ec
+          historical=$(mktemp -d "$TMPDIR/interrupt-rc3.XXXXXX")
+          git archive 723b1d7200543c09ac8ad1201b213a4625ba66ec | tar -x -C "$historical"
+          (cd "$historical" && bash scripts/build-pithead.sh)
+          if bash tests/stack/test_setup_build_interrupt.sh "$historical/pithead" >"$historical/red.log" 2>&1; then
+            cat "$historical/red.log"
+            echo 'RC3 unexpectedly passed the interrupted-build diagnostic regression'
+            exit 1
+          fi
+          cat "$historical/red.log"
+          grep -Fq 'missing [Tor image build or startup failed (exit 130)]' "$historical/red.log"
+          grep -Eq '^setup build interruption: [0-9]+ passed, 8 failed$' "$historical/red.log"
+      - name: Install real GRUB tooling and a host kernel
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends grub-common grub-pc-bin
+          if ! find /boot -maxdepth 1 -type f -name 'vmlinuz-*' -print -quit | grep -q .; then
+            sudo apt-get install -y --no-install-recommends linux-image-virtual
+          fi
+          sudo mkdir -p /boot/grub
+          dpkg-query -W grub-common grub-pc-bin
+          find /boot -maxdepth 1 -type f -name 'vmlinuz-*' -printf '%f\n'
+      - name: Run Monero backup contracts
+        run: python3 tests/stack/standalone/test_monero_backups.py
+      - name: Run real GRUB cloud-default regression
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: bash tests/stack/standalone/test_grub_hugepages_real.sh
+      - name: Prove the real GRUB regression fails on RC2
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          git fetch --no-tags origin f5a5ad096c7a5345609a2eed4f600fd750a425ab
+          historical=$(mktemp -d "$TMPDIR/grub-rc2.XXXXXX")
+          git archive f5a5ad096c7a5345609a2eed4f600fd750a425ab | tar -x -C "$historical"
+          (cd "$historical" && bash scripts/build-pithead.sh)
+          if bash tests/stack/standalone/test_grub_hugepages_real.sh "$historical/pithead" >"$historical/red.log" 2>&1; then
+            cat "$historical/red.log"
+            echo 'RC2 unexpectedly passed the real GRUB regression'
+            exit 1
+          fi
+          cat "$historical/red.log"
+          grep -Fq 'GRUB entries missing HugePages parameters exactly once' "$historical/red.log"
       - name: Run real-image data-reset suite
         # Real ext4 damage against the product's own repair escalation (#1062). Unprivileged —
         # e2fsprogs on plain files — and it hard-fails rather than skips when CI lacks the tools.
         run: bash tests/stack/standalone/test_data_reset.sh
       - name: Run directory line-break regression
         run: bash tests/stack/standalone/test_directory_linebreaks.sh
+      - name: Run per-piece implementation launcher suite
+        run: bash tests/stack/standalone/test_impl_launcher.sh
       - name: Run OS-update recovery suite
         # #1050 dead-end states re-arm and report.
         run: bash tests/stack/standalone/test_os_update_recovery.sh
@@ -145,6 +209,25 @@ jobs:
         run: make test-integration-selftest
       - name: Run repository tooling checks
         run: make test-tools
+
+  bridge-awk:
+    name: Container bridge awk portability (Debian 12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/docker-registry-mirror
+      - name: Run bridge and Caddy regressions in the pinned test runner
+        run: |
+          bash scripts/test-container.sh true
+          docker run --rm --user root -v "$PWD:$PWD" -w "$PWD" \
+            pithead-test-runner:local bash -euc '
+              apt-get update
+              apt-get install -y --no-install-recommends mawk gawk busybox
+              make test-bridge-awk
+            '
 
   soak-macos:
     name: Soak self-test (macOS, ${{ matrix.bash }})
@@ -177,6 +260,26 @@ jobs:
           export PATH="$tools:/usr/bin:/bin:/usr/sbin:/sbin"
           bash --version
           bash tests/os/soak-probe.sh --self-test
+
+  backup-window-python:
+    name: Backup-window contracts (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Run backup-window fixtures with the selected interpreter
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: bash tests/integration/selftest/selftest-backup-window.sh
 
   shell-lint:
     name: Shell lint (shellcheck + shfmt)

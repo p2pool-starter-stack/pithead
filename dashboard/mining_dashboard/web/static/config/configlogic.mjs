@@ -34,12 +34,9 @@ export const editableCandidate = (cfg) =>
     ),
   );
 
-// Fixed-choice fields; everything else renders from its JSON type.
 const FIELD_OPTIONS = {
+  profile: ["performance", "balance", "privacy"],
   "monero.mode": ["local", "remote"],
-  // Mirrors the host parser's own enum (28-parse-and-validate-config.sh), "off" included
-  // (#1855/#1929) — an off machine must see its real state, not a select matching none of its
-  // options. Drift-guarded by configlogic.test.mjs against that validator's `case` arm.
   "tari.mode": ["local", "remote", "off"],
   "p2pool.pool": ["main", "mini", "nano"],
   "workers.api_auth": ["none", "name", "token"],
@@ -108,6 +105,7 @@ export const LOGICAL_GROUPS = [
       "p2pool.clearnet",
       "proxy",
       "xvb",
+      "donation",
       "local_miner",
       "dashboard.tari_required",
       "dashboard.fail_closed",
@@ -170,6 +168,7 @@ export const LOGICAL_GROUPS = [
       "dashboard.auth",
       "dashboard.onion",
       "dashboard.control",
+      "dashboard.mode",
     ],
   },
   {
@@ -266,16 +265,8 @@ export function regroupCore(sections, coreKeys) {
   return { core, sections: rest };
 }
 
-// Nested sub-groups within a logical section (#612): a noisy cluster of fields — telegram.events'
-// 26 toggles, the notification sinks, healthchecks — collapses into its own one-level-deep
-// <details>, collapsed by default, instead of dominating the section's flat field list. Keyed by
-// the OWNING SECTION's name so only sections listed here get sub-grouping; everything else's
-// fields stay flat, unchanged from before. A field matches a subgroup the same way classifyGroup
-// matches a logical group (exact key or `prefix + "."`); fields claimed by a subgroup are removed
-// from the section's own `fields` so they render exactly once.
 const SUBGROUPS = {
   Notifications: [
-    { label: "Telegram events", prefix: "telegram.events" },
     { label: "ntfy / webhook", prefix: "notifications" },
     { label: "Healthchecks", prefix: "healthchecks" },
   ],

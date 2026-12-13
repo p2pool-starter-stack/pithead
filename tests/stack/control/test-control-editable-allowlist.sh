@@ -12,7 +12,7 @@ echo "== black-box: editable-allowlist commit round-trip, every key (#522) =="
 # env diff (pool flips P2POOL_FLAGS + P2POOL_PORT, both allowlisted).
 jq -n --arg w "$WALLET" '{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",mem_limit:"4g",prep_blocks_threads:4,prune:false},
-    tari:{wallet_address:"'"$VALID_TARI"'",mem_limit:"3g"}, p2pool:{pool:"main"},
+    tari:{mode:"local",wallet_address:"'"$VALID_TARI"'",mem_limit:"3g"}, p2pool:{pool:"main"},
     xvb:{enabled:true,donation_level:"donor"}, telegram:{daily_summary_time:"08:00"},
     dashboard:{secure:true,host:"box.lan",tari_required:true,check_for_updates:true,timezone:"UTC",
                hashrate_drop_threshold:50,hashrate_drop_minutes:10,
@@ -39,36 +39,19 @@ roundtrip_key "HASHRATE_DROP_THRESHOLD_PCT" '.dashboard.hashrate_drop_threshold=
 roundtrip_key "HASHRATE_DROP_MINUTES" '.dashboard.hashrate_drop_minutes=15' '.dashboard.hashrate_drop_minutes' "15"
 roundtrip_key "TELEGRAM_DAILY_SUMMARY_TIME" '.telegram.daily_summary_time="09:30"' '.telegram.daily_summary_time' "09:30"
 roundtrip_key "P2POOL_FLAGS/P2POOL_PORT" '.p2pool.pool="mini"' '.p2pool.pool' "mini"
-# The 25 allowlisted TELEGRAM_EVENT_* toggles (raffle_win added 2026-08: audit found it was the one
-# event toggle missing from its siblings, all otherwise editable). wallet_changed + clearnet_exposed
-# are deliberately NOT on the allowlist (tamper-evidence alarms confirm behind APPLY + envelope,
-# #2367, asserted in control-sensitive-preview.sh), so they are excluded here. Each flips true->false as a single-key diff.
-for ev in node_down node_recovered worker_offline worker_recovered worker_joined worker_left \
-    sync_finished disk_space db_unhealthy db_reset xvb_no_share xvb_registration new_release \
-    stack_online daily_summary hashrate_low hashrate_loss hugepages low_ram high_reject_rate \
-    block_found payout_found payout_confirmed container_unhealthy raffle_win; do
-    roundtrip_key "TELEGRAM_EVENT_$(printf '%s' "$ev" | tr 'a-z' 'A-Z')" \
-        ".telegram.events.${ev}=false" ".telegram.events.${ev}" "false"
-done
+roundtrip_key "TELEGRAM_LEVEL" '.telegram.level="critical"' '.telegram.level' "critical"
 
 echo "== black-box: confirm-allowlist commit round-trip behind the typed APPLY (#1929) =="
-# The tier above commits with no token. CONTROL_DASHBOARD_CONFIRM_KEYS is the OTHER committable
-# tier, and until now nothing here proved a single one of its keys actually round-trips — only that
-# a change needing a token is refused without one (test-confirm-approval.sh, one key). A key on an
-# allowlist that no round-trip ever exercises is an allowlist entry nobody has seen work.
-roundtrip_confirm() { # <env-key(s), "/"-separated> <jq-set> <jq-read> <expected>
+roundtrip_confirm() {
     COVERED="$COVERED $(printf '%s' "$1" | tr '/' ' ')"
     jq "$2" "$C/config.json" >"$C/cand.json"
-    # The token is load-bearing, not decoration: the SAME candidate must be refused without it, or
-    # this row would pass just as happily for a key that had quietly fallen into the free tier.
-    gate_try "$C/cand.json"
+    gate_try "$C/cand.json" '' "${5:-null}"
     assert_eq "$1 is refused with no typed APPLY" "$(jq -r '.status' "$RESULTS/$UUID5.json" 2>/dev/null)" "rejected"
-    gate_try "$C/cand.json" APPLY
+    gate_try "$C/cand.json" APPLY "${5:-null}"
     assert_eq "$1 commit applies behind the typed APPLY" "$(jq -r '.status' "$RESULTS/$UUID5.json" 2>/dev/null)" "applied"
     assert_eq "$1 landed in config.json" "$(jq -r "$3" "$C/config.json")" "$4"
 }
 env_now() { run_sourced "$C" env_get_file "$C/.env" "$1"; }
-
 # TARI_MODE, the #1929 subject: an operator turns merge-mining off and back on from the dashboard.
 # Asserted on the RENDERED .env rather than config.json alone — config.json is what the gate wrote,
 # .env shows the launched profile and sync-gate flag.
@@ -87,7 +70,6 @@ roundtrip_confirm "TARI_MODE" '.tari.mode="local"' '.tari.mode' "local"
 assert_eq "back on renders TARI_MODE=local" "$(env_now TARI_MODE)" "local"
 assert_contains "back on restores the local_tari profile" "$(env_now COMPOSE_PROFILES)" "local_tari"
 assert_contains "back on restores the Tari onion profile" "$(env_now TOR_COMPOSE_PROFILES)" "local_tari"
-
 # The remaining confirm keys that need no live endpoint. TARI_CLEARNET_SYNC is asserted here as a
 # ROUND TRIP; test-confirm-approval.sh asserts its refusal semantics on the Monero twin.
 # This fake host keeps the installed firewall transaction for the live readback required when a
@@ -104,6 +86,22 @@ roundtrip_confirm "MONERO_DATA_DIR" '.monero.data_dir="'"$C"'/data/monero2"' '.m
 roundtrip_confirm "P2POOL_DATA_DIR" '.p2pool.data_dir="'"$C"'/data/p2pool2"' '.p2pool.data_dir' "$C/data/p2pool2"
 roundtrip_confirm "TOR_DATA_DIR" '.tor.data_dir="'"$C"'/data/tor2"' '.tor.data_dir' "$C/data/tor2"
 roundtrip_confirm "DASHBOARD_DATA_DIR" '.dashboard.data_dir="'"$C"'/data/dashboard2"' '.dashboard.data_dir' "$C/data/dashboard2"
+roundtrip_confirm "STRATUM_PORT" '.p2pool.stratum_port=3444' '.p2pool.stratum_port' "3444"
+STRATUM_HOLD_PORT_FILE="$C/stratum-hold.port"
+python3 -c 'import socket,sys,time
+s=socket.socket(); s.bind(("0.0.0.0",0)); s.listen(1)
+open(sys.argv[1],"w").write(str(s.getsockname()[1])); time.sleep(60)' "$STRATUM_HOLD_PORT_FILE" &
+STRATUM_HOLD_PID=$!
+for _ in $(seq 50); do
+    [ -s "$STRATUM_HOLD_PORT_FILE" ] && break
+    sleep 0.1
+done
+STRATUM_HELD=$(cat "$STRATUM_HOLD_PORT_FILE")
+jq --argjson p "$STRATUM_HELD" '.p2pool.stratum_port=$p' "$C/config.json" >"$C/cand.json"
+gate_try "$C/cand.json" APPLY
+assert_eq "the stack harness stubs the stratum bind probe, so a held port does not refuse apply" "$(jq -r '.status' "$RESULTS/$UUID5.json" 2>/dev/null)" "applied"
+kill "$STRATUM_HOLD_PID" 2>/dev/null || true
+wait "$STRATUM_HOLD_PID" 2>/dev/null || true
 roundtrip_confirm "STRATUM_PORT" '.p2pool.stratum_port=3444' '.p2pool.stratum_port' "3444"
 # PRUNE STARTS OFF IN THE BASELINE ABOVE, and that is not tidiness. monero_prune_flag defaults to
 # TRUE (19-small-utilities.sh), so on a config with no monero.prune key the rendered MONERO_PRUNE is
@@ -164,18 +162,19 @@ rm -f "$C/bin/getent" "$C/bin/curl"
 cp "$C/local.before-login-preflight.json" "$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 
+roundtrip_confirm "MONERO_BACKUP_NODES add" '.monero.backup_nodes=[{host:"192.168.50.8",rpc_port:28081,zmq_port:28083,rpc_login:"backup:password"}]' '.monero.backup_nodes | length' "1"
+roundtrip_confirm "MONERO_BACKUP_NODES/P2POOL_BACKUP_ARGS_B64" '.monero.backup_nodes=[]' '.monero.backup_nodes | length' "0"
+assert_eq "backup removal clears the node list and P2Pool backup arguments" "$(env_now MONERO_BACKUP_NODES)|$(env_now P2POOL_BACKUP_ARGS_B64)" "[]|"
+
 echo "== black-box: every dashboard-committable key has a commit round-trip (#1929) =="
-# TOTALITY, derived from the SHIPPED artifact rather than a hand list — a hand list is blind to the
-# key nobody remembered, which is the whole failure mode here. $COVERED records what the helpers
-# above actually RAN, not what this file says it covers, so deleting a row reds this too.
+cp "$C/config.json" "$C/before-profile.json"
+for target_profile in privacy performance balance; do
+    roundtrip_confirm PITHEAD_PROFILE ".profile=\"$target_profile\"" .profile "$target_profile" '{"payout_suffixes":{}}'
+    assert_eq "profile $target_profile removes governed overrides" "$(jq '[.monero.clearnet_initial_sync,.p2pool.clearnet,.workers.api_auth] | all(. == null)' "$C/config.json")" true
+done
+cp "$C/before-profile.json" "$C/config.json"
+(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 allow_set() { awk "/^$1='/{f=1} f{print} f && /'[[:space:]]*\$/{exit}" "$STACK" | tr -d "\n'" | sed "s/^$1=//;s/  */ /g;s/^ //"; }
-# NAMED EXEMPTIONS with the reason each cannot run at tier 1. The four node-endpoint keys (#1888)
-# are gated on preflight_remote_nodes, a REAL dial at the staged address: the sandbox has no node to
-# answer it, so a round-trip here could only pass by defeating the probe that is the whole
-# compensating control for that tier. The round-trip itself is tier-4 work (tests/integration,
-# tests/os) by nature. What IS tier-1 now (#1924, below): the render-level invariant that makes
-# skipping that dial on a non-remote chain safe in the first place — a chain in local/off mode never
-# moves these four keys off their fixed placeholder no matter what *.remote.* carries.
 CONFIRM_TIER1_EXEMPT="MONERO_NODE_HOST MONERO_RPC_PORT MONERO_ZMQ_PORT TARI_GRPC_ADDRESS"
 uncovered() { # <space-separated key list> -> the keys with no round-trip, minus the exemptions
     local k out=''
@@ -194,7 +193,6 @@ assert_eq "every CONTROL_DASHBOARD_CONFIRM_KEYS key round-trips (or is exempt by
 for k in $CONFIRM_TIER1_EXEMPT; do
     assert_contains "exempt key $k is a real confirm key" " $(allow_set CONTROL_DASHBOARD_CONFIRM_KEYS) " " $k "
 done
-
 echo "== black-box: node-endpoint keys ignore remote.* on a non-remote chain (#1924) =="
 # 43-control-approval-and-preview.sh decides WHETHER TO PROBE from the changed porcelain key;
 # preflight_remote_nodes decides WHETHER TO DIAL from the staged chain MODE. Those are different
@@ -206,7 +204,7 @@ echo "== black-box: node-endpoint keys ignore remote.* on a non-remote chain (#1
 jq -n --arg w "$WALLET" '{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",
             remote:{host:"evil.example.com",rpc_port:9,zmq_port:9}},
-    tari:{wallet_address:"'"$VALID_TARI"'",remote:{host:"evil.example.com",grpc_port:9}},
+    tari:{mode:"local",wallet_address:"'"$VALID_TARI"'",remote:{host:"evil.example.com",grpc_port:9}},
     p2pool:{pool:"main"},
     dashboard:{secure:true,host:"box.lan",
                auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}' >"$C/config.json"
@@ -248,7 +246,7 @@ assert_eq "tari.remote.host is inert when tari.mode is off" "$(env_now TARI_GRPC
 jq -n --arg w "$WALLET" '{
     monero:{mode:"remote",wallet_address:$w,node_username:"",node_password:"",
             remote:{host:"evil.example.com",rpc_port:9,zmq_port:9}},
-    tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"evil.example.com",grpc_port:9}},
+    tari:{mode:"local",wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"evil.example.com",grpc_port:9}},
     p2pool:{pool:"main"},
     dashboard:{secure:true,host:"box.lan",
                auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}' >"$C/config.json"
@@ -289,7 +287,7 @@ assert_eq "Tari-off preview gives no active guidance for inactive settings (#338
 jq '.tari.clearnet_initial_sync=true' "$C/config.json" >"$C/config.off" && mv "$C/config.off" "$C/config.json"
 run_sourced "$C" eval 'PITHEAD_DRY_RUN=1; parse_and_validate_config && load_preserved_state && resolve_dashboard_host && DEPLOYMENT_COMPLETED=true && render_env "$ENV_FILE"' >/dev/null 2>&1
 assert_rc "stored clearnet preview baseline renders (#3383)" "$?" "0"
-assert_eq "stored clearnet preview baseline keeps its flag (#3383)" "$(run_sourced "$C" env_get_file "$C/.env" TARI_CLEARNET_SYNC)" "true"
+assert_eq "stored clearnet override stays inactive while Tari is off (#3383)" "$(run_sourced "$C" env_get_file "$C/.env" TARI_CLEARNET_SYNC)" "false"
 jq '.tari.mode="local"' "$C/config.json" >"$C/config.candidate"
 out="$(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" PITHEAD_CONFIG_FILE="$C/config.candidate" ./pithead apply --dry-run --porcelain 2>/dev/null)"
 assert_contains "enabling stored clearnet sync warns about exposure (#3383)" "$out" "Tari CLEARNET initial sync ENABLED"
@@ -351,7 +349,7 @@ echo "== black-box: a settable key is never invisible to the approval gate (#192
 # parser never looks at it.
 jq -n --arg w "$WALLET" '{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},
-    tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"main"},
+    tari:{mode:"local",wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"main"},
     dashboard:{secure:true,host:"box.lan",
                auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}' >"$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
@@ -397,3 +395,4 @@ assert_eq "an ordinary allowlisted change still commits" "$(jq -r '.status' "$RE
 assert_contains "the settable spend key has a describe_change message" "$(run_sourced "$C" describe_change TARI_SPEND_PUBLIC_KEY "" "$SILENT_SPEND")" "spend key"
 assert_eq "its fixed-internal siblings stay silent" "$(run_sourced "$C" describe_change TARI_WALLET_GRPC_ADDRESS a b | tr -d '\t')" "INFO"
 assert_eq "the derived Monero RPC URL stays behind its source endpoint rows" "$(run_sourced "$C" describe_change MONERO_RPC_URL a b | tr -d '\t')" "INFO"
+assert_not_contains "profile is never a direct commit" "$(run_sourced "$SANDBOX" eval 'printf %s "$CONTROL_DASHBOARD_EDITABLE_KEYS"')" "PITHEAD_PROFILE"

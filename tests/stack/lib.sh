@@ -27,6 +27,8 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/doctor-stubs.sh" || ex
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/backup-fixtures.sh" || exit 1
 # shellcheck source=tests/stack/lib/control-fixtures.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/control-fixtures.sh" || exit 1
+# shellcheck source=tests/stack/lib/host-fence.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/host-fence.sh" || exit 1
 # shellcheck source=tests/stack/lib/config-read-sites.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/config-read-sites.sh"
 
@@ -44,18 +46,16 @@ if [ "$(uname -s)" = "Darwin" ] && [ "${PITHEAD_UNTRUSTED_MACOS_RUN:-0}" != "1" 
     exit 1
 fi
 
-# The operator's PITHEAD_* knobs must not reach the assertions (#1922). Scripts the suite SOURCES read
-# them at source time -- release.sh:52-53 sets REGISTRY/IMAGE_PREFIX before any function runs -- so a
-# test that asserts a default was really asserting whatever the caller exported. That made release.sh's
-# own blocking `make test` gate red exactly when release.sh was used the way its PITHEAD_REGISTRY knob
-# documents: a LAN-registry RC cut. Derived from the live environment rather than a hand-kept list, so a
-# knob added to release.sh tomorrow is scrubbed without touching this line. A test that WANTS a knob set
-# assigns it in its own subshell, which still works. PITHEAD_UNTRUSTED_MACOS_RUN is kept: it is the
-# operator's answer to the refusal above, and run.sh re-sources this file in nested `bash` (#1330).
 for _knob in $(compgen -e -X '!PITHEAD_*'); do
-    [ "$_knob" = PITHEAD_UNTRUSTED_MACOS_RUN ] || unset "$_knob"
+    case "$_knob" in
+    PITHEAD_UNTRUSTED_MACOS_RUN | PITHEAD_TEST_IMPL) ;;
+    *) unset "$_knob" ;;
+    esac
 done
 unset _knob
+if [ -n "${PITHEAD_TEST_IMPL:-}" ]; then
+    export PITHEAD_IMPL="$PITHEAD_TEST_IMPL"
+fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 STACK="$ROOT/pithead"
@@ -177,11 +177,12 @@ mk_tmpdir _sbx
 # shellcheck disable=SC2154
 SANDBOX="$(cd "$_sbx" && pwd -P)"
 trap 'rm -rf "$SANDBOX"' EXIT
-# The restore handoff roots default to root-only /run paths; a non-root suite must never reach them.
 export PITHEAD_RESTORE_SUBMISSION_DIR="$SANDBOX/.run/restore-submit" PITHEAD_RESTORE_STAGE_ROOT="$SANDBOX/.run/restore-stage" \
     PITHEAD_RESTORE_CARRY_DIR="$SANDBOX/.run/restore-carry"
+export PITHEAD_UNIT_DIR="$SANDBOX/.run/units"
+mkdir -p "$PITHEAD_UNIT_DIR"
+install_host_fence
 
-# A fake docker that records calls and answers the few queries setup/apply make.
 make_stubs() {
     local bin="$1"
     mkdir -p "$bin"
@@ -215,12 +216,15 @@ case "$*" in
       echo "-A DOCKER-USER -p tcp -m tcp --dport $port -m conntrack --ctstate NEW -m comment --comment pithead-lan-guard -j PITHEAD-LAN"
     done ;;
   'iptables -S FORWARD') echo '-A FORWARD -j DOCKER-USER' ;;
+  # Drain piped input like the real command, so a writer under pipefail never takes SIGPIPE.
+  iptables-restore* | ip6tables-restore* | 'nft -f -'* | tee\ * | chpasswd*) cat >/dev/null ;;
 esac
 exit 0
 EOF
     printf '#!/usr/bin/env bash\nexit 0\n' >"$bin/iptables"
     printf '#!/usr/bin/env bash\ncat >/dev/null\n' >"$bin/iptables-restore"
     chmod +x "$bin/docker" "$bin/sudo" "$bin/iptables" "$bin/iptables-restore"
+    ! command -v python3 >/dev/null 2>&1 || install -m 755 "$ROOT/tests/stack/fixtures/python3-shim" "$bin/python3"
 }
 
 # --- shared test fixtures hoisted from run.sh (#1105 Phase 1, module 1b), verbatim ---------
@@ -249,7 +253,12 @@ VALID_TARI="126J92Yow5y9UoRFd1DNujPmVFq9C1ZeiYWT95UKxz5Y1rzbfjtHg4SCZS1dk83ivzt3
 VALID_TARI_EMOJI="🐢📟🍼🌈🍓🚓➕🎸🍆🍷🎣🍗📿😂🥊⏰🍯👾🤔👒🍾👀🍼🌊🎷📟😈🚨👙🍈🌈🛵🤢🍔🔋👙🚽🤑🎽🎓🎓🐀🐜🐴🥄🚿📷💰👶👍🎉🍄🎢🔌🐋🚰🚑💅👢🦂🐬🐋🍗🍸🎹🏀🍄"
 VALID_TARI_SINGLE="1224yPceFvbksLKQ8JE6APDzVY2D6P3SpXwB5LLC3BH4F7oF"
 
-# Order-of-two-ops extractor for the firewall-before-compose regressions (#291).
+stub_host_addrs() {
+    HOST_ADDRS_STUB=$1 HOST_NAME_STUB=${2-$1}
+    hostname() { if [ "${1:-}" = -I ]; then printf '%s\n' "$HOST_ADDRS_STUB"; else printf '%s\n' "$HOST_NAME_STUB"; fi; }
+    container_bridge_addrs() { :; }
+}
+
 fw_then_compose() { printf '%s\n' "$1" | grep -xE 'firewall|compose' | tr '\n' ','; }
 
 write_fake_docker() { # <bin-dir> — the containerized verifier's stand-in (#1072)
@@ -362,7 +371,7 @@ EOF
     }
     control_config() { # <pool> [extra dashboard keys...] -> writes $C/config.json
         printf '{ "monero":{"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"},
-              "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"%s"},
+              "tari":{"mode":"local","wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"%s"}, "profile":"balance",
               "dashboard":{"secure":true,"host":"box.lan",
                            "auth":{"username":"admin","password":"a control passphrase"},
                            "control":{"enabled":true}} }\n' "$WALLET" "$1" >"$C/config.json"
@@ -378,4 +387,5 @@ run_wizard() {
     wizard_ask_core
     wizard_ask_shape
     wizard_write_config
+    wizard_print_pointer
 }

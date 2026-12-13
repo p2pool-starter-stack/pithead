@@ -26,6 +26,15 @@ scored 3708 passed / 148 failed, so a result from there is not evidence either w
 `PITHEAD_UNTRUSTED_MACOS_RUN=1` overrides the refusal for portability debugging, and is named for
 what the result is worth.
 
+`tests/stack/lib.sh` unsets every `PITHEAD_*` variable the caller exported before a suite runs
+(#1922): scripts the suite sources read those knobs at source time, so a test asserting a default
+would otherwise assert whatever the operator set (`release.sh` reads its registry knobs when
+sourced). A test that wants a knob sets it in its own subshell. The scrub keeps two: `PITHEAD_UNTRUSTED_MACOS_RUN`, and
+`PITHEAD_TEST_IMPL`, which it re-exports as `PITHEAD_IMPL` so the unchanged suites run under a
+per-piece implementation selection (#4214). The Shell workflow runs every `run.sh` block twice,
+once with no selection and once with every piece selected; see
+[selection](go-port/selection.md#testing-both-modes).
+
 `make test-container` is the answer to that refusal rather than a way around it: it runs the same
 targets in `tests/runner/Dockerfile`, a pinned Debian image carrying the toolchain at the versions
 the `Makefile` pins, as a non-root user. It needs Docker on the host and nothing else, so the
@@ -128,8 +137,9 @@ cd dashboard
 uv run --extra test python tests/frontend/fixtures/_gen_state.py
 ```
 
-The drift guard in `tests/web/views/test_views.py` compares the generated payload structure
-with the checked-in fixture, including nested keys. See [browser testing](browser-testing.md)
+The drift guard in `dashboard/tests/web/views/test_xvb_views_earnings_vs_actual.py` compares the
+generated payload structure with the checked-in fixture, including nested keys. New state blocks
+need representative readings in the generator as well as a regenerated fixture. See [browser testing](browser-testing.md)
 for the shared fixture's API and live-acceptance limits.
 
 ## Conventions
@@ -141,6 +151,21 @@ for the shared fixture's API and live-acceptance limits.
 - Shell: pure logic goes in `lib.sh`/`scenarios.sh` and is tested by `selftest.sh`. I/O (ssh,
   docker, RPC) is thin wrappers that aren't unit-tested. Everything stays
   `shellcheck --severity=warning` clean.
+- Hermetic against the host. The release gate runs `make test` on a box that has a live stack, no
+  `TMPDIR`/`RUNNER_TEMP` and no GitHub runner image, so a shell test takes its inputs from its
+  fixture, not the host. The harness covers scratch under `${TMPDIR:-${RUNNER_TEMP:-/tmp}}`,
+  addresses and bridges through `stub_host_addrs`, systemd units through the sandboxed
+  `PITHEAD_UNIT_DIR`, and the iptables, nft and systemctl verbs: `tests/stack/lib/host-fence.sh` puts a
+  `sudo` and a recording no-op for each of those tools first on PATH, so a fixture that stubs only docker
+  cannot rewrite the host's Tor-only egress fence, and neither can a fixture's own pass-through `sudo`
+  or a `sudo env PATH=...` that keeps the inherited PATH. Run no such tool by absolute path, and never
+  build a PATH that drops the inherited one. `test-harness-tooling.sh` runs a canary down each route and
+  every block ends by checking the stubs still lead PATH. A fixture stubs everything else it reaches:
+  other `sudo` commands, read-only `systemctl` queries, the dashboard on `127.0.0.1:8000`, the Avahi
+  config (`PITHEAD_AVAHI_CONF`). A fixture whose path reaches `apply_tor_egress_firewall` stubs it too:
+  the fenced `iptables -S` reads as an absent rule and warns.
+  A test that genuinely needs a tool (Go 1.21 or newer for the raise-watch self-test) fails by
+  naming it and its version, and the release preflight requires it; it never skips.
 - `make test-inventory` writes a generated (git-ignored) coverage list you can read locally — handy
   for seeing what already exists before you add a test.
 - Secrets: never print tokens, creds, or onions. The harness redacts artifacts and hashes secrets
@@ -184,7 +209,7 @@ make test-browser
 ```
 
 On Linux, add `--with-deps` to the local install command. The separate `browser.yml` workflow
-runs Chromium, Firefox, WebKit and mobile Chromium in the digest-pinned Playwright 1.64.0
+runs Chromium, Firefox, WebKit and mobile Chromium in the digest-pinned Playwright 1.64.1
 Noble image, matching the npm lockfile. The image supplies browsers and their system libraries;
 CI installs only Make, unzip and the locked npm packages before running `make test-browser`.
 This job uses the image's Node 24 and a root-owned `HOME` so Firefox can launch as the container user.

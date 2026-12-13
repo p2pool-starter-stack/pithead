@@ -1,48 +1,36 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Quadlet-render parity domain (#1105 Phase 1, appliance lane): the one section that pins
-# render_quadlet_units against the os/quadlet fixtures committed from the #78 spike. It renders
-# each of its three modes off that mode's fixture env file — the default remote-node set, the
-# local-node set, and the payout-confirm set — and diffs every emitted unit against the
-# checked-in file byte-for-byte. Two negative assertions pin what each mode must NOT emit: the
-# remote render carries no node units, and the local render carries no wallet units. The rendered
-# Tari node and wallet images must equal the compose stack's pins (#2624). The fixtures ran live on the bench, so a
-# diff here means the renderer drifted from something proven, not that a fixture went stale
-# (#77 phase 1).
-# Sourced by tests/stack/run.sh.
-#
-# The block is contiguous and its source stanza sits at its exact former position, so execution
-# order is unchanged — a pure relocation, not a regrouping.
-#
-# Re-derivations. $ROOT and $SANDBOX come from lib.sh, where both are assigned at COLUMN 1 at top
-# level, outside every function body — so neither is the ordering dependency the $WALLET case
-# turned out to be. (Re-derive by grepping lib.sh for the assignment and reading the indent, not
-# by line number: a citation into another file is the perishable part of any claim here.) Every other name is assigned here: $QOUT, $QLOCAL, $QPAY, the loops'
-# own $f and $svc, and $compose_tari. The only provider functions called are run_sourced, assert_eq
-# and assert_contains. Every write lands in
-# the three $SANDBOX/quadlet-*-out trees, and a sweep of all of tests/stack/ finds those three
-# paths named ONLY in this block — nothing else in the suite reads what this file creates, so it
-# carries no ambient-fixture coupling in either direction.
-
 : "${ROOT:?}" "${SANDBOX:?}"
 
 echo "== unit: render-quadlet parity vs os/quadlet fixtures (#77 phase 1) =="
-# The renderer must reproduce the spike-proven unit set byte-for-byte from the fixture env — the
-# os/quadlet files ran live in the #78 spike, so any drift here needs a bench re-proof, not just
-# an updated fixture.
+assert_quadlet_parity() {
+    local profile="$1" fixture_dir="$2" output="$3" f expected
+    shift 3
+    assert_eq "quadlet $profile complete unit set" \
+        "$(find "$output" -mindepth 1 -maxdepth 1 -exec basename {} \; | LC_ALL=C sort)" \
+        "$(printf '%s\n' "$@" | LC_ALL=C sort)"
+    for f in "$@"; do
+        expected="$fixture_dir/$f"
+        if [ ! -f "$expected" ]; then
+            expected="$ROOT/os/quadlet/common/$f"
+        fi
+        assert_eq "quadlet $profile parity: $f" "$(diff -u "$expected" "$output/$f" 2>&1 | head -c 300)" ""
+    done
+}
+
+assert_eq "Quadlet fixtures store identical units once" \
+    "$(find "$ROOT/os/quadlet" -type f \( -name '*.container' -o -name '*.network' \) -exec sha256sum {} + | cut -d ' ' -f 1 | sort | uniq -d)" ""
+
 QOUT="$SANDBOX/quadlet-out"
 run_sourced "$SANDBOX" render_quadlet_units "$ROOT/os/quadlet/fixture.env" "$QOUT" >/dev/null
 assert_contains "remote Quadlet Tor receives P2Pool onion port (#2936)" \
     "$(sed -n 's/^Environment=//p' "$QOUT/tor.container")" '"P2POOL_PORT=37888"'
-for f in mining.network proxy.network tor.container p2pool.container xmrig-proxy.container \
-    caddy.container docker-proxy.container docker-control.container dashboard.container; do
-    assert_eq "quadlet parity: $f" "$(diff -u "$ROOT/os/quadlet/$f" "$QOUT/$f" 2>&1 | head -c 300)" ""
-done
+assert_quadlet_parity remote "$ROOT/os/quadlet" "$QOUT" \
+    mining.network proxy.network tor.container p2pool.container xmrig-proxy.container \
+    caddy.container docker-proxy.container docker-control.container dashboard.container
+python3 "$ROOT/tests/stack/standalone/test_quadlet_health.py" "$QOUT/xmrig-proxy.container" "$ROOT/docker-compose.yml"
+assert_rc "quadlet proxy healthcheck matches Compose and preserves degradation (#1217)" "$?" "0"
 assert_eq "quadlet p2pool disables its persistent file log (#1989)" "$(grep -c '^Exec=--no-log-file ' "$QOUT/p2pool.container")" "1"
-# The appliance must run the Caddy the Compose stack was proven with (#2630): a tag-only Image=
-# lets podman pull whatever the tag points at that day. Compare the rendered ref, less podman's
-# docker.io/library/ qualifier, with compose's pin; the parity loops carry it to all three
-# fixture sets. The first row is the parse's control: an empty parse must not pass vacuously.
 compose_caddy=$(awk '/^  caddy:/{f=1;next} f&&/^  [a-z]/{f=0} f&&/^    image:/{print $2; exit}' "$ROOT/docker-compose.yml")
 assert_eq "compose parse finds a digest-pinned caddy image (control)" \
     "$(printf '%s\n' "$compose_caddy" | grep -cE '^caddy:[0-9.]+@sha256:[0-9a-f]{64}$')" "1"
@@ -100,55 +88,64 @@ QFLAGS="$SANDBOX/quadlet-flags-out"
 sed -E 's|^P2POOL_FLAGS=.*|P2POOL_FLAGS=--mini --socks5-proxy-type tor|' \
     "$ROOT/os/quadlet/fixture.env" >"$SANDBOX/flags.env"
 run_sourced "$SANDBOX" render_quadlet_units "$SANDBOX/flags.env" "$QFLAGS" >/dev/null
-qflags_line=$(sed -n 's/^Environment=//p' "$QFLAGS/p2pool.container")
-# Arming: without a genuinely multi-token value in the .env the row below passes on a value that
-# never had a space in it, which is the shape this whole test exists to catch.
+qflags_line=$(sed -n 's/^Environment=\("P2POOL_FLAGS=.*\)$/\1/p' "$QFLAGS/p2pool.container")
 assert_eq "#2040 arming: the rendered value really carries three tokens" \
     "$(grep -c '^P2POOL_FLAGS=--mini --socks5-proxy-type tor$' "$SANDBOX/flags.env")" "1"
 assert_eq "#2040: a P2POOL_FLAGS holding spaces renders ONE quoted assignment, not three" \
-    "$qflags_line" '"P2POOL_FLAGS=--mini --socks5-proxy-type tor"'
-# The counter-control: systemd only strips quotes it sees, so the assignment has to be quoted as a
-# WHOLE — Environment=P2POOL_FLAGS="--mini ..." would leave the trailing tokens loose again.
+    "$qflags_line" '"P2POOL_FLAGS=--mini --socks5-proxy-type tor" "P2POOL_PORT=37888" NETWORK_PREFIX=172.28.0'
 assert_contains "#2040: the quotes wrap the whole assignment, key included" \
     "$qflags_line" '"P2POOL_FLAGS='
-# systemd expands % specifiers inside unit files, so a literal % has to be doubled or it is
 # rewritten: %H becomes the hostname. An operator-supplied flag or password is where this lands.
 QPCT="$SANDBOX/quadlet-pct-out"
 sed -E 's|^P2POOL_FLAGS=.*|P2POOL_FLAGS=--x 50% --host %H|' \
     "$ROOT/os/quadlet/fixture.env" >"$SANDBOX/pct.env"
 run_sourced "$SANDBOX" render_quadlet_units "$SANDBOX/pct.env" "$QPCT" >/dev/null
-qpct_line=$(sed -n 's/^Environment=//p' "$QPCT/p2pool.container")
+qpct_line=$(sed -n 's/^Environment=\("P2POOL_FLAGS=.*\)$/\1/p' "$QPCT/p2pool.container")
 assert_eq "#2040 arming: the fixture really carries a literal % and a %H specifier" \
     "$(grep -c '^P2POOL_FLAGS=--x 50% --host %H$' "$SANDBOX/pct.env")" "1"
 assert_eq "#2040: literal % is doubled so systemd does not expand %H to the hostname" \
-    "$qpct_line" '"P2POOL_FLAGS=--x 50%% --host %%H"'
+    "$qpct_line" '"P2POOL_FLAGS=--x 50%% --host %%H" "P2POOL_PORT=37888" NETWORK_PREFIX=172.28.0'
 
-# The local-node variant (bench-proven 2026-07-24): profiles on, 11 files, node units included.
 QLOCAL="$SANDBOX/quadlet-local-out"
 run_sourced "$SANDBOX" render_quadlet_units "$ROOT/os/quadlet/local/fixture.env" "$QLOCAL" >/dev/null
 assert_contains "local Quadlet Tor receives P2Pool onion port (#2936)" \
     "$(sed -n 's/^Environment=//p' "$QLOCAL/tor.container")" '"P2POOL_PORT=37888"'
-for f in mining.network proxy.network tor.container monerod.container tari.container \
+assert_quadlet_parity local "$ROOT/os/quadlet/local" "$QLOCAL" \
+    mining.network proxy.network tor.container monerod.container tari.container \
     p2pool.container xmrig-proxy.container caddy.container docker-proxy.container \
-    docker-control.container dashboard.container; do
-    assert_eq "quadlet local parity: $f" "$(diff -u "$ROOT/os/quadlet/local/$f" "$QLOCAL/$f" 2>&1 | head -c 300)" ""
+    docker-control.container dashboard.container
+QPERF="$SANDBOX/quadlet-performance-out"
+sed '/^PITHEAD_PROFILE=/d' "$ROOT/os/quadlet/local/fixture.env" >"$SANDBOX/performance.env"
+printf 'PITHEAD_PROFILE=performance\n' >>"$SANDBOX/performance.env"
+run_sourced "$SANDBOX" render_quadlet_units "$SANDBOX/performance.env" "$QPERF" >/dev/null
+for qnode in monerod tari; do
+    assert_contains "generated $qnode preserves persistent Performance routing" \
+        "$(sed -n 's/^Environment=//p' "$QPERF/$qnode.container")" '"PITHEAD_PROFILE=performance"'
 done
-# #2627: the node must not be PID 1 — a zombie PID 1 cannot be signalled, so a stop fails.
 assert_eq "#2627: tari runs under podman's init (RunInit)" "$(grep -c '^RunInit=true$' "$QLOCAL/tari.container")" "1"
 assert_contains "local render passes TARI_MODE to the dashboard" \
     "$(sed -n 's/^Environment=//p' "$QLOCAL/dashboard.container")" '"TARI_MODE=local"'
-# The payout-confirm variant (bench-proven 2026-07-24): both wallet profiles, 13 files, the
-# dashboard gains the payout env keys only in this set (the others stay byte-identical).
 QPAY="$SANDBOX/quadlet-payout-out"
 run_sourced "$SANDBOX" render_quadlet_units "$ROOT/os/quadlet/payout/fixture.env" "$QPAY" >/dev/null
-for f in mining.network proxy.network tor.container monerod.container tari.container \
+assert_quadlet_parity payout "$ROOT/os/quadlet/payout" "$QPAY" \
+    mining.network proxy.network tor.container monerod.container tari.container \
     wallet-rpc.container tari-wallet.container p2pool.container xmrig-proxy.container \
-    caddy.container docker-proxy.container docker-control.container dashboard.container; do
-    assert_eq "quadlet payout parity: $f" "$(diff -u "$ROOT/os/quadlet/payout/$f" "$QPAY/$f" 2>&1 | head -c 300)" ""
-done
-# #2657: the console wallet must not be PID 1: a zombie PID 1 cannot be signalled, so a stop fails.
+    caddy.container docker-proxy.container docker-control.container dashboard.container
 assert_eq "#2657: tari-wallet runs under podman's init (RunInit)" "$(grep -c '^RunInit=true$' "$QPAY/tari-wallet.container")" "1"
 assert_eq "#2899: tari-wallet has the same 10 s container stop timeout as Compose" "$(awk '/^\[Container\]$/{in_container=1;next} /^\[/{in_container=0} in_container && /^StopTimeout=10$/{n++} END{print n+0}' "$QPAY/tari-wallet.container")" "1"
+sed -e 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=payout_confirm/' -e 's/^TOR_COMPOSE_PROFILES=.*/TOR_COMPOSE_PROFILES=/' \
+    -e 's/^MONERO_NODE_HOST=.*/MONERO_NODE_HOST=192.0.2.10/' -e 's/^MONERO_RPC_PORT=.*/MONERO_RPC_PORT=28081/' \
+    "$ROOT/os/quadlet/payout/fixture.env" >"$SANDBOX/remote-payout.env"
+printf 'PAYOUT_NODE_REMOTE=true\nPAYOUT_NODE_PROXY=172.28.0.25:9050\n' >>"$SANDBOX/remote-payout.env"
+QREMOTE="$SANDBOX/quadlet-remote-payout-out"
+run_sourced "$SANDBOX" render_quadlet_units "$SANDBOX/remote-payout.env" "$QREMOTE" >/dev/null
+assert_eq "#2866: a remote node renders no local Monero unit" "$([ -e "$QREMOTE/monerod.container" ] && echo present || echo absent)" "absent"
+assert_eq "#2866: the remote wallet unit does not wait for a local Monero unit" "$(grep -cE '^(After|Requires)=monerod.service$' "$QREMOTE/wallet-rpc.container")" "0"
+assert_contains "#2866: the remote wallet unit scans the configured node through the rendered proxy" \
+    "$(sed -n 's/^Environment=//p' "$QREMOTE/wallet-rpc.container")" \
+    '"MONERO_NODE_HOST=192.0.2.10" "MONERO_RPC_PORT=28081" PAYOUT_NODE_REMOTE=true "PAYOUT_NODE_PROXY=172.28.0.25:9050"'
+assert_contains "#2866: the local wallet unit keeps its bundled node endpoint" \
+    "$(sed -n 's/^Environment=//p' "$QPAY/wallet-rpc.container")" 'MONERO_NODE_HOST=172.28.0.26 MONERO_RPC_PORT=18081'
 assert_eq "payout profiles keep Tor's quadlet unchanged (#2859)" "$(diff -u "$QLOCAL/tor.container" "$QPAY/tor.container" 2>&1)" ""
 # The appliance must run the Tari the compose stack runs: #2604 moved compose to v6.0.1-pre.0 and
 # the quadlet pins stayed on 6.0.0 with an amd64-only wallet digest (#2624). Read each compose

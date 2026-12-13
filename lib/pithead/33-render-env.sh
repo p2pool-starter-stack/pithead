@@ -1,5 +1,6 @@
 render_env() {
-    local target="${1:-$ENV_FILE}" project
+    local target="${1:-$ENV_FILE}" project profile
+    profile=$(profile_name)
     project=$(compose_project_name) || return 1
     log "Rendering environment configuration ($target)..."
 
@@ -38,10 +39,6 @@ render_env() {
     tari_grpc_lan=$(jq -r '.tari.grpc_lan_access // false' "$CONFIG_FILE")
     if [ "$tari_grpc_lan" == "true" ]; then tari_grpc_bind="0.0.0.0"; else tari_grpc_bind="127.0.0.1"; fi
 
-    # On-chain payout confirmation (#381): the view-only wallet-rpc service only starts when its
-    # compose profile is active, which is only when a view key is set on a local node. Off = no
-    # container, dashboard unchanged. PAYOUT_CONFIRM_ENABLED is set by parse_and_validate_config
-    # (which also refuses a view key on a remote node and validates the key/height).
     if [ "${PAYOUT_CONFIRM_ENABLED:-false}" == "true" ]; then
         profiles="${profiles:+$profiles,}payout_confirm"
     fi
@@ -66,9 +63,9 @@ render_env() {
     monero_clearnet=$(normalize_bool "$(config_bool '.monero.clearnet_initial_sync' false)")
     tari_clearnet=$(normalize_bool "$(config_bool '.tari.clearnet_initial_sync' false)")
 
-    # Block-verification threads — hardware-dependent, so derive from THIS host's core count
-    # rather than hardcoding (more cores = faster initial-sync verification). Reserve 2 cores
-    # and cap at 8 (diminishing returns past that). Override with monero.prep_blocks_threads.
+    [ "$MONERO_MODE" = local ] || monero_clearnet=false
+    [ "$TARI_MODE" = local ] || tari_clearnet=false
+
     local prep_threads cores
     prep_threads=$(jq -r '.monero.prep_blocks_threads // "auto"' "$CONFIG_FILE")
     if ! [[ "$prep_threads" =~ ^[0-9]+$ ]]; then
@@ -95,16 +92,10 @@ render_env() {
     rpc_lan=$(jq -r '.monero.rpc_lan_access // false' "$CONFIG_FILE")
     if [ "$rpc_lan" == "true" ]; then rpc_bind="0.0.0.0"; else rpc_bind="127.0.0.1"; fi
 
-    # monerod ZMQ LAN exposure (#760). A separate key from rpc_lan_access on purpose: that key's
-    # documented use is wallets (RPC only), and widening it to also open ZMQ would change the
-    # exposure of existing deployments. A node SERVING remote stacks (#103's other half) needs
-    # both: rpc_lan_access for the RPC, zmq_lan_access for the block-notification feed p2pool
-    # requires. ZMQ pub has no auth — trusted LAN only.
     local zmq_bind zmq_lan
     zmq_lan=$(jq -r '.monero.zmq_lan_access // false' "$CONFIG_FILE")
     if [ "$zmq_lan" == "true" ]; then zmq_bind="0.0.0.0"; else zmq_bind="127.0.0.1"; fi
 
-    # P2Pool pool type → flags + p2p port
     local pool_type p2pool_flags p2pool_port
     pool_type=$(jq -r '.p2pool.pool // "mini"' "$CONFIG_FILE")
     p2pool_flags=""
@@ -117,12 +108,18 @@ render_env() {
         p2pool_port="37890"
     fi
 
-    # Route outbound sidechain P2P through Tor by default (#165); p2pool.clearnet opts out for yield.
-    # See p2pool_outbound_flags + docs/privacy.md. Uses the configured subnet so a custom NETWORK_PREFIX
-    # (#180) still points at the Tor container (.25).
+    if p2pool_needs_light_mode; then
+        p2pool_flags="${p2pool_flags:+$p2pool_flags }--light-mode"
+    fi
+
     local p2pool_socks
-    p2pool_socks=$(p2pool_outbound_flags "$(jq -r '.p2pool.clearnet // false' "$CONFIG_FILE")" "$NETWORK_PREFIX")
+    p2pool_socks=$(p2pool_outbound_flags "$(config_bool '.p2pool.clearnet' false)" "$NETWORK_PREFIX")
     [ -n "$p2pool_socks" ] && p2pool_flags="${p2pool_flags:+$p2pool_flags }$p2pool_socks"
+
+    p2pool_flags="${p2pool_flags:+$p2pool_flags }--no-upnp"
+    if [ "$profile" = privacy ] && [ "$P2POOL_CLEARNET" != true ]; then
+        p2pool_flags+=" --no-clearnet-p2p"
+    fi
 
     local xvb_enabled xvb_url xvb_donor xvb_donation_level xvb_tor
     xvb_enabled=$(config_get .xvb.enabled)
@@ -133,9 +130,13 @@ render_env() {
     case "$xvb_donor" in
     "" | auto | DYNAMIC_ID) xvb_donor="${MONERO_WALLET:0:8}" ;;
     esac
-    # Donation tier target: auto (default) / donor|vip|whale|mega
     xvb_donation_level=$(jq -r '.xvb.donation_level // empty' "$CONFIG_FILE")
     [ -z "$xvb_donation_level" ] && xvb_donation_level="auto"
+
+    local donation_enabled donation_percent donation_tor
+    donation_enabled=$(config_get .donation.enabled)
+    donation_percent=$(config_get .donation.percent)
+    donation_tor=$(config_get .donation.tor)
 
     local tari_required
     tari_required=$(config_get .dashboard.tari_required)
@@ -165,66 +166,22 @@ render_env() {
     local check_for_updates
     check_for_updates=$(jq -r 'if .dashboard.check_for_updates == false then "false" else "true" end' "$CONFIG_FILE")
 
-    # Per-worker xmrig API probe (#171/#172). The dashboard enriches each proxy-reported worker by
-    # reading that miner's own xmrig /1/summary for uptime + per-miner hashrate — ONE configured
-    # way, no auto-detection. Defaults match the stock RigForge worker: an open, read-only API
-    # (xmrig http.restricted, no access-token) on port 8080, so the standard stack needs no config.
-    #   workers.api_auth: none (default) | name (Bearer=worker's stratum name) | token (Bearer=workers.api_token, one shared token for every worker).
-    # Upgrade note: a stack whose miners still set an xmrig access-token should set api_auth "name", else the no-auth probe 401s and those workers read api_ok=false (see docs/configuration.md).
     local worker_api_port worker_api_auth worker_api_token worker_api_tokens_json
     worker_api_port=$(jq -r '.workers.api_port // 8080' "$CONFIG_FILE")
-    worker_api_auth=$(jq -r '.workers.api_auth // "none"' "$CONFIG_FILE")
-    worker_api_token=$(jq -r '.workers.api_token // ""' "$CONFIG_FILE")
+    worker_api_auth=$(config_get .workers.api_auth)
+    worker_api_token=$(config_get .workers.api_token)
+    if [ "$worker_api_token" = auto ]; then
+        worker_api_token=$(env_get XMRIG_API_TOKEN)
+        [ -n "$worker_api_token" ] || worker_api_token=$(openssl rand -hex 24)
+    fi
     worker_api_tokens_json=$(jq -c '(.workers.api_port // 8080) as $port | reduce ((.workers.list // [])[] | select((.name // "") != "" and (.host // "") != "" and (.api_token // "") != "")) as $worker ({}; .[$worker.name] //= {host: $worker.host, port: ($worker.port // $port), token: $worker.api_token})' "$CONFIG_FILE") # read-only probe tokens only; control tokens stay host-only
 
-    # Telegram operator bot (#121 alerts, #45 commands). Disabled by default. bot_token is a
-    # secret: it lives only in this owner-only .env (chmod 600 below) and the dashboard never logs
-    # it. Per-event toggles default to on, so enabling Telegram turns on the full set and an
-    # operator only opts *out* of the noisy ones. The interactive command interface is a separate
-    # opt-in (telegram.commands.enabled, default false). A blank chat_id/bot_token keeps everything
-    # off even if enabled=true (the dashboard guards that too). See docs/telegram.md.
-    local tg_enabled tg_token tg_chat tg_commands
-    tg_enabled=$(jq -r 'if .telegram.enabled != null then .telegram.enabled | tostring else "false" end' "$CONFIG_FILE")
+    local tg_level tg_token tg_chat tg_commands tg_summary_time
+    tg_level=$(jq -r '.telegram.level // "off"' "$CONFIG_FILE")
     tg_token=$(jq -r '.telegram.bot_token // empty' "$CONFIG_FILE")
     tg_chat=$(jq -r '.telegram.chat_id // empty' "$CONFIG_FILE")
     tg_commands=$(jq -r 'if .telegram.commands.enabled != null then .telegram.commands.enabled | tostring else "false" end' "$CONFIG_FILE")
-    # One toggle per event, defaulting to true when the key is absent.
-    tg_event() { jq -r --arg k "$1" 'if .telegram.events[$k] != null then .telegram.events[$k] | tostring else "true" end' "$CONFIG_FILE"; }
-    local tg_ev_node_down tg_ev_node_recovered tg_ev_worker_offline tg_ev_worker_recovered
-    local tg_ev_worker_joined tg_ev_worker_left tg_ev_sync_finished tg_ev_disk_space tg_ev_db_unhealthy tg_ev_db_reset
-    local tg_ev_xvb_no_share tg_ev_clearnet_exposed tg_ev_xvb_registration tg_ev_new_release tg_ev_stack_online
-    local tg_ev_daily_summary tg_summary_time tg_ev_hashrate_low tg_ev_hashrate_loss
-    local tg_ev_hugepages tg_ev_low_ram tg_ev_wallet_changed tg_ev_high_reject_rate
-    local tg_ev_block_found tg_ev_payout_found tg_ev_payout_confirmed tg_ev_container_unhealthy
-    local tg_ev_raffle_win
     local hr_drop_threshold hr_drop_minutes
-    tg_ev_node_down=$(tg_event node_down)
-    tg_ev_node_recovered=$(tg_event node_recovered)
-    tg_ev_worker_offline=$(tg_event worker_offline)
-    tg_ev_worker_recovered=$(tg_event worker_recovered)
-    tg_ev_worker_joined=$(tg_event worker_joined)
-    tg_ev_worker_left=$(tg_event worker_left)
-    tg_ev_sync_finished=$(tg_event sync_finished)
-    tg_ev_disk_space=$(tg_event disk_space)
-    tg_ev_db_unhealthy=$(tg_event db_unhealthy)
-    tg_ev_db_reset=$(tg_event db_reset)
-    tg_ev_xvb_no_share=$(tg_event xvb_no_share)
-    tg_ev_clearnet_exposed=$(tg_event clearnet_exposed)
-    tg_ev_xvb_registration=$(tg_event xvb_registration)
-    tg_ev_new_release=$(tg_event new_release)
-    tg_ev_stack_online=$(tg_event stack_online)
-    tg_ev_daily_summary=$(tg_event daily_summary)
-    tg_ev_hashrate_low=$(tg_event hashrate_low)
-    tg_ev_hashrate_loss=$(tg_event hashrate_loss)
-    tg_ev_hugepages=$(tg_event hugepages)
-    tg_ev_low_ram=$(tg_event low_ram)
-    tg_ev_wallet_changed=$(tg_event wallet_changed)
-    tg_ev_high_reject_rate=$(tg_event high_reject_rate)
-    tg_ev_block_found=$(tg_event block_found)
-    tg_ev_payout_found=$(tg_event payout_found)
-    tg_ev_payout_confirmed=$(tg_event payout_confirmed)
-    tg_ev_container_unhealthy=$(tg_event container_unhealthy)
-    tg_ev_raffle_win=$(tg_event raffle_win)
     # Degradation detector (#99): drop-below-% and sustained-minutes; defaults 50 / 10.
     hr_drop_threshold=$(jq -r '.dashboard.hashrate_drop_threshold // 50' "$CONFIG_FILE")
     hr_drop_minutes=$(jq -r '.dashboard.hashrate_drop_minutes // 10' "$CONFIG_FILE")
@@ -241,19 +198,8 @@ render_env() {
     notify_webhooks=$(jq -r '(.notifications.webhooks // []) | join(" ")' "$CONFIG_FILE")
     ntfy_url=$(jq -r '.notifications.ntfy.url // empty' "$CONFIG_FILE")
     ntfy_token=$(jq -r '.notifications.ntfy.token // empty' "$CONFIG_FILE")
-    notify_tor=$(jq -r 'if .notifications.tor != null then .notifications.tor | tostring else "true" end' "$CONFIG_FILE")
+    notify_tor=$(config_bool '.notifications.tor' true)
 
-    # Tari memory cap (#55). Tari officially needs only a few GB (min 4 GB host, 8 GB+ recommended),
-    # but its memory grows unbounded over time — one 32 GB host was seen at ~11 GB while staying
-    # healthy. Uncapped, that growth can OOM the whole host on small machines. So the cap is a SAFETY
-    # CEILING, not a tight leash: it lets Tari use what it wants and only OOM-restarts it (cleanly,
-    # since memswap_limit in compose disables swap) on a genuine runaway that would otherwise take the
-    # host down.
-    #
-    # "auto" sizes the ceiling from RAM that is actually free for normal use. Two big chunks are NOT:
-    #   - HugePages: this stack reserves vm.nr_hugepages=3072 (~6 GB) for RandomX (used by p2pool).
-    #     That RAM is carved out of the buddy allocator and is invisible to container memory stats,
-    #     so we subtract it up front — otherwise Tari's cap + HugePages + the rest of the stack can
     #     exceed physical RAM and the host OOMs before Tari's own limit ever fires.
     #   - a ~25% reserve (>=2 GB) of what's left, for monerod/p2pool/Tor/the dashboard/the OS/page
     #     cache. Tari gets the remainder, floored at 2 GB. Those other services now also carry their
@@ -277,9 +223,8 @@ render_env() {
             if [ "$OS_TYPE" == "Darwin" ]; then
                 ram_mb=$(($(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1048576))
             else
-                ram_mb=$(awk '/MemTotal/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)
-                # HugePages_Total (pages) * Hugepagesize (kB) -> MiB reserved out of RAM.
-                huge_mb=$(awk '/HugePages_Total/{t=$2} /Hugepagesize/{s=$2} END{print int(t*s/1024)}' /proc/meminfo 2>/dev/null || echo 0)
+                ram_mb=$(awk '/MemTotal/ {print int($2/1024)}' "${PITHEAD_MEMINFO:-/proc/meminfo}" 2>/dev/null || echo 0)
+                huge_mb=$(hugepages_carveout_mb)
             fi
             [ "${ram_mb:-0}" -gt 0 ] 2>/dev/null || ram_mb=16384 # unknown host => assume 16 GB
             [ "${huge_mb:-0}" -ge 0 ] 2>/dev/null || huge_mb=0
@@ -302,11 +247,8 @@ render_env() {
 
     log "Monero block-prep threads: $prep_threads | pool: $pool_type | mode: $MONERO_MODE"
 
-    # Tari view-only wallet secret delivery (#462): the view key, spend key and wallet password ride an
-    # owner-only data/ file bind-mounted at /run/secrets (never `environment:`, which `docker inspect`
-    # shows). The mount keeps its owner, so it must be the container's APP_UID (#2731). Built as a temp
-    # file then renamed, so a planted symlink is replaced, not followed. REAL .env target only.
     local tari_secret_file="$PWD/data/tari-wallet-secret.env" tari_secret_tmp tari_foreign tari_secret_ok=false
+    local tari_secret_target="${2:-$tari_secret_file}"
     if [ "$target" != "$PITHEAD_ENV_DRYRUN" ]; then
         mkdir -p "$PWD/data"
         tari_secret_tmp=$(umask 077 && mktemp "$PWD/data/.tari-wallet-secret.XXXXXX") || error "Could not create a temp file in $PWD/data."
@@ -314,14 +256,12 @@ render_env() {
             "$TARI_VIEW_KEY" "$TARI_SPEND_PUBLIC_KEY" "$TARI_WALLET_PASSWORD" >"$tari_secret_tmp" &&
             tari_foreign=$(find "$tari_secret_tmp" -maxdepth 0 ! -uid "$APP_UID" -print) &&
             { [ -z "$tari_foreign" ] || chown "$APP_UID:$APP_GID" "$tari_secret_tmp" 2>/dev/null || sudo chown "$APP_UID:$APP_GID" "$tari_secret_tmp"; } &&
-            mv -f "$tari_secret_tmp" "$tari_secret_file" && tari_secret_ok=true
+            mv -fT -- "$tari_secret_tmp" "$tari_secret_target" && tari_secret_ok=true
         # An owner that cannot be checked or corrected keeps the previous file, and fails an enabled wallet.
-        [ "$tari_secret_ok" = true ] || { rm -f "$tari_secret_tmp" && [ "${TARI_PAYOUT_CONFIRM_ENABLED:-false}" != true ]; } ||
+        [ "$tari_secret_ok" = true ] || { rm -f "$tari_secret_tmp" && [ "$tari_secret_target" = "$tari_secret_file" ] && [ "${TARI_PAYOUT_CONFIRM_ENABLED:-false}" != true ]; } ||
             error "Could not write $tari_secret_file owned by uid $APP_UID for the Tari payout wallet; the previous file is kept."
     fi
 
-    # Subshell umask (#368): secrets are owner-only from the first byte. Serialize each expansion
-    # before the heredoc so embedded line breaks become quoted escapes, not dotenv assignments.
     (
         umask 077
         cat <<EOF >"$target"
@@ -332,6 +272,8 @@ DASHBOARD_DATA_DIR=$(dotenv_render_value "$DASHBOARD_DIR")
 TOR_DATA_DIR=$(dotenv_render_value "$TOR_DATA_DIR")
 MONERO_NODE_USERNAME=$(dotenv_render_value "$MONERO_USER")
 MONERO_NODE_PASSWORD=$(dotenv_render_value "$MONERO_PASS")
+P2POOL_BACKUP_ARGS_B64=$(dotenv_render_value "$(monero_backup_args)")
+MONERO_BACKUP_NODES=$(dotenv_render_value "$(jq -c '.monero.backup_nodes // []' "$CONFIG_FILE")")
 MONERO_WALLET_ADDRESS=$(dotenv_render_value "$MONERO_WALLET")
 MONERO_VIEW_KEY=$(dotenv_render_value "$MONERO_VIEW_KEY")
 PAYOUT_SCAN_HEIGHT=$(dotenv_render_value "$PAYOUT_SCAN_HEIGHT")
@@ -353,6 +295,7 @@ P2POOL_ONION_ADDRESS=$(dotenv_render_value "$P2POOL_ONION")
 DASHBOARD_ONION_ADDRESS=$(dotenv_render_value "$DASHBOARD_ONION")
 DASHBOARD_ONION_CLIENT_PUBKEY=$(dotenv_render_value "$DASHBOARD_ONION_CLIENT_PUBKEY")
 DASHBOARD_ONION_CLIENT_PRIVKEY=$(dotenv_render_value "$DASHBOARD_ONION_CLIENT_PRIVKEY")
+PITHEAD_PROFILE=$(dotenv_render_value "$profile")
 P2POOL_FLAGS=$(dotenv_render_value "$p2pool_flags")
 P2POOL_PORT=$(dotenv_render_value "$p2pool_port")
 STRATUM_BIND=$(dotenv_render_value "$STRATUM_BIND")
@@ -365,6 +308,9 @@ XVB_POOL_URL=$(dotenv_render_value "$xvb_url")
 XVB_DONOR_ID=$(dotenv_render_value "$xvb_donor")
 XVB_ENABLED=$(dotenv_render_value "$xvb_enabled")
 XVB_TOR_ENABLED=$(dotenv_render_value "$xvb_tor")
+DONATION_ENABLED=$(dotenv_render_value "$donation_enabled")
+DONATION_PERCENT=$(dotenv_render_value "$donation_percent")
+DONATION_TOR_ENABLED=$(dotenv_render_value "$donation_tor")
 XVB_DONATION_LEVEL=$(dotenv_render_value "$xvb_donation_level")
 TARI_REQUIRED=$(dotenv_render_value "$tari_required")
 DASHBOARD_FAIL_CLOSED=$(dotenv_render_value "$fail_closed")
@@ -372,37 +318,10 @@ DASHBOARD_CHECK_UPDATES=$(dotenv_render_value "$check_for_updates")
 TARI_MEM_LIMIT=$(dotenv_render_value "$tari_mem_limit")
 HEALTHCHECKS_PING_URL=$(dotenv_render_value "$hc_ping_url")
 XVB_STANDBY_SOURCE=$(dotenv_render_value "$xvb_standby_source")
-TELEGRAM_ENABLED=$(dotenv_render_value "$tg_enabled")
+TELEGRAM_LEVEL=$(dotenv_render_value "$tg_level")
 TELEGRAM_BOT_TOKEN=$(dotenv_render_value "$tg_token")
 TELEGRAM_CHAT_ID=$(dotenv_render_value "$tg_chat")
 TELEGRAM_COMMANDS_ENABLED=$(dotenv_render_value "$tg_commands")
-TELEGRAM_EVENT_NODE_DOWN=$(dotenv_render_value "$tg_ev_node_down")
-TELEGRAM_EVENT_NODE_RECOVERED=$(dotenv_render_value "$tg_ev_node_recovered")
-TELEGRAM_EVENT_WORKER_OFFLINE=$(dotenv_render_value "$tg_ev_worker_offline")
-TELEGRAM_EVENT_WORKER_RECOVERED=$(dotenv_render_value "$tg_ev_worker_recovered")
-TELEGRAM_EVENT_WORKER_JOINED=$(dotenv_render_value "$tg_ev_worker_joined")
-TELEGRAM_EVENT_WORKER_LEFT=$(dotenv_render_value "$tg_ev_worker_left")
-TELEGRAM_EVENT_SYNC_FINISHED=$(dotenv_render_value "$tg_ev_sync_finished")
-TELEGRAM_EVENT_DISK_SPACE=$(dotenv_render_value "$tg_ev_disk_space")
-TELEGRAM_EVENT_DB_UNHEALTHY=$(dotenv_render_value "$tg_ev_db_unhealthy")
-TELEGRAM_EVENT_DB_RESET=$(dotenv_render_value "$tg_ev_db_reset")
-TELEGRAM_EVENT_XVB_NO_SHARE=$(dotenv_render_value "$tg_ev_xvb_no_share")
-TELEGRAM_EVENT_CLEARNET_EXPOSED=$(dotenv_render_value "$tg_ev_clearnet_exposed")
-TELEGRAM_EVENT_XVB_REGISTRATION=$(dotenv_render_value "$tg_ev_xvb_registration")
-TELEGRAM_EVENT_NEW_RELEASE=$(dotenv_render_value "$tg_ev_new_release")
-TELEGRAM_EVENT_STACK_ONLINE=$(dotenv_render_value "$tg_ev_stack_online")
-TELEGRAM_EVENT_DAILY_SUMMARY=$(dotenv_render_value "$tg_ev_daily_summary")
-TELEGRAM_EVENT_HASHRATE_LOW=$(dotenv_render_value "$tg_ev_hashrate_low")
-TELEGRAM_EVENT_HASHRATE_LOSS=$(dotenv_render_value "$tg_ev_hashrate_loss")
-TELEGRAM_EVENT_HUGEPAGES=$(dotenv_render_value "$tg_ev_hugepages")
-TELEGRAM_EVENT_LOW_RAM=$(dotenv_render_value "$tg_ev_low_ram")
-TELEGRAM_EVENT_WALLET_CHANGED=$(dotenv_render_value "$tg_ev_wallet_changed")
-TELEGRAM_EVENT_HIGH_REJECT_RATE=$(dotenv_render_value "$tg_ev_high_reject_rate")
-TELEGRAM_EVENT_BLOCK_FOUND=$(dotenv_render_value "$tg_ev_block_found")
-TELEGRAM_EVENT_PAYOUT_FOUND=$(dotenv_render_value "$tg_ev_payout_found")
-TELEGRAM_EVENT_PAYOUT_CONFIRMED=$(dotenv_render_value "$tg_ev_payout_confirmed")
-TELEGRAM_EVENT_CONTAINER_UNHEALTHY=$(dotenv_render_value "$tg_ev_container_unhealthy")
-TELEGRAM_EVENT_RAFFLE_WIN=$(dotenv_render_value "$tg_ev_raffle_win")
 HASHRATE_DROP_THRESHOLD_PCT=$(dotenv_render_value "$hr_drop_threshold")
 HASHRATE_DROP_MINUTES=$(dotenv_render_value "$hr_drop_minutes")
 TELEGRAM_DAILY_SUMMARY_TIME=$(dotenv_render_value "$tg_summary_time")
@@ -452,6 +371,8 @@ DASHBOARD_AUTH_USER=$(dotenv_render_value "$DASHBOARD_AUTH_USER")
 DASHBOARD_AUTH_HASH_B64=$(dotenv_render_value "$DASHBOARD_AUTH_HASH_B64")
 DASHBOARD_AUTH_PW_FP=$(dotenv_render_value "$DASHBOARD_AUTH_PW_FP")
 DASHBOARD_CONTROL_ENABLED=$(dotenv_render_value "$DASHBOARD_CONTROL_ENABLED")
+DASHBOARD_MODE=$(dotenv_render_value "$DASHBOARD_MODE")
+PITHEAD_DIAG_CONTAINERS=$(dotenv_render_value "${PITHEAD_DIAG_CONTAINERS// /,}")
 CONTROL_DIR=$(dotenv_render_value "$CONTROL_DIR")
 CADDY_LOG_DIR=$(dotenv_render_value "$CADDY_LOG_DIR")
 HOST_IP=$(dotenv_render_value "$HOST_IP")
@@ -459,8 +380,8 @@ PITHEAD_TLS_DIR=$(dotenv_render_value "$(appliance_tls_dir)")
 HOST_PORT=$(dotenv_render_value "$HOST_PORT")
 DEPLOYMENT_COMPLETED=$(dotenv_render_value "${DEPLOYMENT_COMPLETED:-false}")
 EOF
+        [ "${PAYOUT_NODE_REMOTE:-false}" != true ] ||
+            printf 'PAYOUT_NODE_REMOTE=true\nPAYOUT_NODE_PROXY=%s\n' "$(dotenv_render_value "${PAYOUT_NODE_PROXY:-}")" >>"$target"
     )
-    # Contains the node RPC password; keep it owner-only (belt-and-braces — the umask above
-    # already created it 600; a chmod failure now aborts loudly instead of passing silently).
     chmod 600 "$target"
 }

@@ -25,20 +25,22 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # lib.sh: rig_lock/rig_lock_remote (#430) from rigforge#183. rig-supply.sh: the write phase's rig host + token (#1378).
 # shellcheck source=tests/integration/lib.sh
 source "$HERE/lib.sh" || exit $?
+source "$HERE/e2e-sync-sample.sh" || exit $?
 # shellcheck source=tests/integration/lib/rig-supply.sh
 source "$HERE/lib/rig-supply.sh" || exit $?
 source "$HERE/lib/borrow-fixture.sh" || exit $?
-# restore-proof.sh: verify_restore_proof + the image-identity check the restore is graded on (#272).
 # shellcheck source=tests/integration/lib/restore-proof.sh
-source "$HERE/lib/restore-proof.sh" && source "$HERE/lib/chain-keep.sh" && source "$HERE/lib/restore-mining-ready.sh" || exit $? # chain-keep: #2639; mining-ready: #3152
+source "$HERE/lib/restore-proof.sh" && source "$HERE/lib/chain-keep.sh" && source "$HERE/lib/restore-mining-ready.sh" && source "$HERE/lib/backup-prune.sh" || exit $?
 # shellcheck source=tests/integration/lib/detached-harness.sh
 source "$HERE/lib/detached-harness.sh" && source "$HERE/lib/harness-args.sh" && source "$HERE/lib/wallet-fixture.sh" || exit $?
+source "$HERE/lib/backup-window.sh" && backup_window_init || exit $?
 # --- Config (override via env or flags) -------------------------------------
 BENCH_HOST="${BENCH_HOST:-}"
 MINER_HOST="${MINER_HOST:-}"
 CANONICAL_DIR="${CANONICAL_DIR:-/srv/code/pithead}"
 E2E_DIR="${E2E_DIR:-/srv/code/pithead-e2e}"
 MINER_XMRIG_CONFIG="${MINER_XMRIG_CONFIG:-/opt/rigforge/data/worker/xmrig/build/config.json}"
+MINER_E2E_BACKUP_DIR="${MINER_E2E_BACKUP_DIR:-/opt/rigforge/data/e2e-backups}"
 GIT_REMOTE_URL="${GIT_REMOTE_URL:-https://github.com/p2pool-starter-stack/pithead.git}"
 MODE="targeted" # targeted (default, lean) | check | matrix (full sweep, opt-in)
 WORKERS=1
@@ -85,8 +87,8 @@ OPTIONS:
                       targeted — one canonical scenario, lifecycle, auth and RigForge.
                       check — readiness/current-state reads. matrix — all destructive phases.
   --scenario <name> with --mode matrix, run only this existing scenario plus the matrix-only phases
-  --harness-arg <f> run this run.sh phase instead of the mode's (repeatable, allowlisted; --sweep = every scenario)
-  --workers <n>     positive workers expected mining through the stack (default: 1 — the borrowed miner)
+  --harness-arg <f> run this run.sh phase instead of the mode's (repeatable, allowlisted; incl. --fault-injection-ssh; --sweep = every scenario)
+  --workers <n>     workers expected mining (default: 1; zero allowed with check or --no-miner)
   --bench <host>    SSH host of the test bench to deploy onto (or set BENCH_HOST)
   --miner <host>    SSH host of the miner to borrow (or set MINER_HOST)
   --no-miner        do not borrow a miner; skip its two mining assertions
@@ -96,7 +98,7 @@ OPTIONS:
   --keep            don't restore at the end (leave the branch deployed + miner repointed — debugging)
   -h, --help        this help
 
-ENV OVERRIDES: BENCH_HOST, MINER_HOST, CANONICAL_DIR, E2E_DIR, MINER_XMRIG_CONFIG, GIT_REMOTE_URL, and
+ENV OVERRIDES: BENCH_HOST, MINER_HOST, CANONICAL_DIR, E2E_DIR, MINER_XMRIG_CONFIG, MINER_E2E_BACKUP_DIR, GIT_REMOTE_URL, and
   RIG_HOST, RIG_NAME, IT_RIG_TOKEN, IT_RIG_ROLLBACK_CHANGES, IT_RIG_POOLS_PROBE, RIG_CONTROL_PORT, RIGFORGE_CONFIG, RIGFORGE_BOOTSTRAP_VERSION,
   IT_MONERO_VIEW_KEY, IT_TARI_VIEW_KEY, IT_TARI_SPEND_PUBLIC_KEY (payout-confirm row; sent to the harness on stdin)
   IT_SCRATCH_DIR (existing target scratch directory; inherited as TMPDIR by target commands and the detached harness)
@@ -168,9 +170,11 @@ case "$MODE" in check | targeted | matrix) ;; *) die "--mode must be check|targe
 [[ -z "$RIGFORGE_BOOTSTRAP_VERSION" || "$RIGFORGE_BOOTSTRAP_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "RIGFORGE_BOOTSTRAP_VERSION must be a vX.Y.Z tag."
 [[ -z "$RIG_NAME" || "$RIG_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || die "RIG_NAME contains unsupported characters."
 [[ "$RIG_CONTROL_PORT" =~ ^[0-9]{1,5}$ ]] && [ "$RIG_CONTROL_PORT" -ge 1 ] && [ "$RIG_CONTROL_PORT" -le 65535 ] || die "RIG_CONTROL_PORT must be a TCP port 1-65535."
-[[ "$WORKERS" =~ ^[1-9][0-9]*$ ]] || die "--workers must be a positive integer (got '$WORKERS')."
-# --- SSH helpers ------------------------------------------------------------
-# Keepalives so a quiet (but live) connection isn't dropped; BatchMode so we never hang on a prompt.
+if [ "$MODE" = check ] || [ "$BORROW_MINER" != 1 ]; then
+    [[ "$WORKERS" =~ ^[0-9]+$ ]] || die "--workers must be a nonnegative integer (got '$WORKERS')."
+else
+    [[ "$WORKERS" =~ ^[1-9][0-9]*$ ]] || die "--workers must be a positive integer (got '$WORKERS')."
+fi
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30 -o ServerAliveCountMax=8 -o StrictHostKeyChecking=accept-new)
 # NOTE (testbench README): avoid literal shell parens '()' in remote command strings — they break the
 # non-interactive remote shell. jq filters (quoted) are fine; shell subshells are not.
@@ -323,13 +327,12 @@ wait_bench_healthy() { # <timeout_s>
         sleep 10
     done
 }
-# Tari rebuilds its Tor circuits after a deploy (>18min, #2455), so the readiness row waits for a synced chain.
-wait_synced() { # <timeout_s>
-    local deadline=$(($(date +%s) + ${1:-300})) st refusal="destructive phases"
+wait_synced() {
+    local deadline=$(($(date +%s) + ${1:-300})) st freshness refusal="destructive phases"
     [ "${2:-}" = restore ] && refusal="baseline proof"
     while :; do
-        st="$(on_bench "curl -fsS --max-time 8 http://127.0.0.1:8000/api/state 2>/dev/null | jq -r '\"\(.sync.monero.state)/\(.sync.tari.state)\"' 2>/dev/null" || true)"
-        [ "$st" = "done/done" ] && {
+        read -r st freshness <<<"$(e2e_sync_sample || true)"
+        [ "$st" = "done/done" ] && [ "$freshness" = live ] && {
             ok "monero + tari re-confirmed synced ($st) — existing chains reused, no re-sync"
             return 0
         }
@@ -373,7 +376,7 @@ preflight() {
     parent_lock_checkpoint "the first bench touch" || die "Parent-held bench lock is not continuous."
     on_bench 'echo ok >/dev/null' || die "Cannot SSH to test-bench host '$BENCH_HOST'."
     ok "SSH to $BENCH_HOST"
-    harness_clear_check_evidence || die "Cannot clear prior doctor check evidence."
+    harness_clear_pregate_evidence || die "Cannot clear prior pregate evidence."
     on_bench "test -x '$CANONICAL_DIR/pithead'" || die "No pithead at $CANONICAL_DIR on $BENCH_HOST."
     on_bench "cd '$CANONICAL_DIR' && ./pithead status >/dev/null 2>&1" &&
         ok "canonical stack is currently healthy" ||
@@ -394,12 +397,11 @@ preflight() {
     else
         warn "couldn't resolve the live stack's working dir — restore will use CANONICAL_DIR=$CANONICAL_DIR."
     fi
-    # The images the baseline is on (and whether it has the #2460/#2599 egress units), captured before
-    # deploy_branch rebuilds the first-party images — on a source-checkout box under the very tag the
-    # baseline resolves to — and installs that unit. Neither can be told apart afterwards, so the
-    # record is taken here or not at all. Read by verify_restore_proof.
-    EGRESS_UNIT_BEFORE="$(egress_boot_unit_state)" EGRESS_CHECK_BEFORE="$(egress_boot_unit_state pithead-egress.timer)"
-    LAN_UNIT_BEFORE="$(egress_boot_unit_state pithead-lan-guard.service)" HOLD_UNIT_BEFORE="$(egress_boot_unit_state pithead-lan-hold.service)" LAN_CHECK_BEFORE="$(egress_boot_unit_state pithead-lan.timer)"
+    RESTORED=1
+    if ! capture_restore_unit_states && [ "$MODE" != check ]; then
+        die "Required pre-run unit state is unknown; refusing before backup, wallet capture or deployment."
+    fi
+    RESTORED=0
     if BASELINE_IMAGES="$(stack_image_census)" && [ -n "$BASELINE_IMAGES" ]; then
         ok "baseline image census: $(printf '%s\n' "$BASELINE_IMAGES" | grep -c .) service(s) recorded"
     else
@@ -494,21 +496,7 @@ provision() {
     fi
 }
 # --- Phase 2: safety backup of the live stack -------------------------------
-backup_stack() {
-    command -v python3 >/dev/null || die "python3 is required before the safety backup can run."
-    log "Taking a safety backup of the live stack (the rollback anchor)"
-    # ponytail: --no-encrypt, as v1.4 refuses plaintext unattended without PITHEAD_BACKUP_PASSPHRASE; the anchor stays on the bench. Output kept for the die reason (#2757).
-    local out rc=0 && out="$(on_bench "cd '$CANONICAL_DIR' && ./pithead backup -y --no-encrypt 2>&1")" || rc=$?
-    [ "$rc" -eq 0 ] || {
-        out="$(printf '%s\n' "$out" | python3 -c 'import sys; s = sys.stdin.buffer.read().decode("utf-8", "ignore"); sys.stdout.write("".join(c for c in s if c in "\n\t" or c.isprintable()))' | redact_remote_output)"
-        printf '%s\n' "$out" >&2
-        die "pithead backup failed (exit $rc): $(printf '%s\n' "$out" | tail -n 20 | paste -sd'|' -)"
-    }
-    SAFETY_ARCHIVE="$(on_bench "ls -t '$CANONICAL_DIR'/backups/pithead-backup-*.tar.gz 2>/dev/null | head -n1")"
-    [ -n "$SAFETY_ARCHIVE" ] || die "Backup ran but produced no archive."
-    ok "safety backup: $SAFETY_ARCHIVE"
-}
-
+source "$HERE/lib/safety-backup.sh" || exit $?
 # --- Phase 3: borrow the miner ----------------------------------------------
 borrow_miner() {
     [ "$BORROW_MINER" = "1" ] || {
@@ -528,22 +516,20 @@ borrow_miner() {
     # Without one the pre-borrow state is gone — strip the tag, and say plainly that a pure reorder
     # cannot be undone. Not borrowed but leftovers present means RigForge regenerated the file since
     # (rigforge.sh:3979, on every apply — but NOT on a fast-path control-apply of watchdog_interval_min or max_temp_c, which skips _apply_runtime outright, rigforge.sh:4203/:4228): clear them, which keeps "oldest" meaning the original.
-    # Unreadable clears and restores NOTHING — a config half-written by a run that died mid-restore
-    # looks exactly like this, and must not cost the only copy of the original.
     local leftover borrowed verdict="the recovery above found no un-restored borrow to undo. Read as the rig's own permanent bench pool: the backup taken next records it and the restore returns to it."
-    leftover="$(on_miner "ls -1 '$MINER_XMRIG_CONFIG'.e2e-orig.* 2>/dev/null | sort | head -n1" || true)"
+    leftover="$(on_miner "ls -1 -- '$MINER_E2E_BACKUP_DIR'/*.e2e-orig.* '$MINER_XMRIG_CONFIG'.e2e-orig.* 2>/dev/null | awk '{k=\$0; sub(/^.*\\.e2e-orig\\./,\"\",k); print k \"\\t\" \$0}' | sort | cut -f2- | head -n1" || true)"
     borrowed="$(on_miner "jq -r --arg b '$BENCH_HOST' 'if (((.pools[0].url // \"\") | ascii_downcase | contains(\$b | ascii_downcase)) or any(.pools[]?; .[\"rig-id\"]? == \"pithead-e2e\")) then \"yes\" else \"no\" end' '$MINER_XMRIG_CONFIG' 2>/dev/null" || true)"
     if [ "$borrowed" = "yes" ] && [ -n "$leftover" ]; then
         verdict="it survived the recovery above, which restored this rig from its OLDEST backup, so it predates THIS run's borrow. If an earlier run reported HAND-REPAIR, that ambiguity is still unresolved."
         warn "$MINER_HOST is still borrowed by an earlier e2e run that never restored it; $leftover holds its pre-borrow config. Restoring from it now, BEFORE this run's backup is minted (#1178)."
-        on_miner "cp -a '$leftover' '$MINER_XMRIG_CONFIG' && chmod 600 '$MINER_XMRIG_CONFIG' && rm -f '$MINER_XMRIG_CONFIG'.e2e-orig.*" || die "Failed to restore $MINER_HOST from $leftover."
+        on_miner "cp -a '$leftover' '$MINER_XMRIG_CONFIG' && chmod 600 '$MINER_XMRIG_CONFIG' && rm -f '$MINER_XMRIG_CONFIG'.e2e-orig.* '$MINER_E2E_BACKUP_DIR'/*.e2e-orig.*" || die "Failed to restore $MINER_HOST from $leftover."
     elif [ "$borrowed" = "yes" ]; then
         verdict="the recovery above could NOT undo the borrow it found — no .e2e-orig.* survived, so this is EITHER the rig's own permanent bench pool OR that un-undoable REORDER, and nothing on the rig tells them apart. HAND-REPAIR before trusting this run's restore."
         warn "$MINER_HOST looks borrowed but NO .e2e-orig.* backup survives, so the pre-borrow state is unrecoverable. Stripping any tagged pool; a pure REORDER cannot be undone and this run's backup will record it."
         on_miner "jq '.pools |= [.[] | select(.[\"rig-id\"]? != \"pithead-e2e\")]' '$MINER_XMRIG_CONFIG' > '$MINER_XMRIG_CONFIG.e2e.tmp' && mv '$MINER_XMRIG_CONFIG.e2e.tmp' '$MINER_XMRIG_CONFIG' && chmod 600 '$MINER_XMRIG_CONFIG'" || die "Failed to strip leftover tagged pool(s) from $MINER_HOST config."
     elif [ "$borrowed" = "no" ] && [ -n "$leftover" ]; then
         warn "$MINER_HOST carries leftover e2e backup(s) but does not look borrowed — RigForge regenerates this file on every apply. Clearing them as stale, so 'oldest' keeps meaning the original."
-        on_miner "rm -f '$MINER_XMRIG_CONFIG'.e2e-orig.*" || die "Failed to clear stale e2e backups on $MINER_HOST."
+        on_miner "rm -f '$MINER_XMRIG_CONFIG'.e2e-orig.* '$MINER_E2E_BACKUP_DIR'/*.e2e-orig.*" || die "Failed to clear stale e2e backups on $MINER_HOST."
     elif [ "$borrowed" != "no" ]; then
         warn "could not read $MINER_HOST's pool list, so it cannot be judged borrowed or clean — leaving the config AND any backup(s) untouched. A half-written config looks exactly like this."
     fi
@@ -567,7 +553,8 @@ borrow_miner() {
         warn "  Verify by hand if that surprises you: jq '.pools[].url' $MINER_XMRIG_CONFIG on $MINER_HOST"
         ;;
     esac
-    MINER_CFG_BACKUP="$MINER_XMRIG_CONFIG.e2e-orig.$(on_miner 'date +%Y%m%d-%H%M%S')"
+    on_miner "install -d -m 700 '$MINER_E2E_BACKUP_DIR' 2>/dev/null || sudo -n install -d -m 700 -o \"\$(id -un)\" -g \"\$(id -gn)\" '$MINER_E2E_BACKUP_DIR'" || die "Failed to create the e2e miner backup dir $MINER_E2E_BACKUP_DIR on $MINER_HOST (mode 700, owned by the SSH user)."
+    MINER_CFG_BACKUP="$MINER_E2E_BACKUP_DIR/$(basename "$MINER_XMRIG_CONFIG").e2e-orig.$(on_miner 'date +%Y%m%d-%H%M%S')"
     on_miner "cp -a '$MINER_XMRIG_CONFIG' '$MINER_CFG_BACKUP'" || die "Failed to back up the miner config."
     step "miner config backed up → $MINER_CFG_BACKUP"
     repoint_miner || die "Failed to repoint the miner config."
@@ -600,7 +587,7 @@ run_harness() {
     case "$MODE" in
     check) phases="--check" ;;
     targeted) phases="${TARGETED_SCENARIO_ARGS---scenario local-pruned-main-secure-tari}${HARNESS_PHASE_ARGS:- --auth-fail-closed --lifecycle}" ;; # readiness/check run inline first (below); NOT here — run.sh returns after --readiness
-    matrix) phases="${SCENARIO:+--scenario $(quote_arg "$SCENARIO")}${HARNESS_PHASE_ARGS:- --safety-backup --lifecycle --fault-injection --auth-fail-closed --hardening --subnet}" ;;
+    matrix) phases="${SCENARIO:+--scenario $(quote_arg "$SCENARIO")}${HARNESS_PHASE_ARGS:- --safety-backup --lifecycle --reset-dashboard --fault-injection --auth-fail-closed --hardening --subnet}" ;;
     esac
     [ "${#REMOTE_NODE_ARGS[@]}" -eq 0 ] || printf -v remote_args ' %q' "${REMOTE_NODE_ARGS[@]}"
     # RigForge read (#185/#235/#260) + the WRITE paths (#513/#514/#516/#517/#1002b/#1236): both need a
@@ -616,13 +603,12 @@ run_harness() {
     local no_mining=""
     [ "$BORROW_MINER" = "1" ] || no_mining="--no-mining-asserts"
     phases="$phases${HARNESS_SCENARIO_ARGS:-}$remote_args $no_mining"
+    [[ " ${HARNESS_PHASE_ARGS:-} " != *" --fault-injection-ssh "* ]] || phases="$phases --fault-ssh-dest $(quote_arg "$BENCH_HOST")"
     log "Running the live harness on $BENCH_HOST (mode=$MODE, detached so an SSH drop can't kill it)"
     printf '%s\n' "  → phases: $phases  (workers=$WORKERS)" | redact_remote_output
     harness_install_runner || die "Failed to install the detached harness runner."
-    # Safe readiness/current-state assertions run inline first and are BINDING: an unfit bench
-    # must not reach the destructive phases (see harness_pregate).
     if [ "$MODE" != "check" ]; then
-        harness_pregate "$WORKERS" "$remote_args $no_mining" > >(redact_remote_output) 2> >(redact_remote_output >&2) || return 1
+        run_inline_pregate "$WORKERS" "$remote_args $no_mining" || return 1
     fi
     harness_launch_records
     harness_prepare "$rearm_id" || die "Failed to record harness launch intent."

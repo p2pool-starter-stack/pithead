@@ -1,18 +1,3 @@
-"""Dashboard side of the host-mutation control channel (#33).
-
-The container can only ASK. This module reads the host-rendered PRE-MASKED config copy (#440) to
-prefill the editor form, writes typed JSON intents into the requests/ spool — the container's
-single writable leg — and reads results back from the read-only results/ mount. The host-side
-runner (``pithead control-run-pending``) re-validates and executes; nothing here runs a command.
-
-Existing secret values never enter the editor/browser through this path: the host masks every set
-secret to the ``{"__secret__": true}`` sentinel before the copy is mounted (the raw config.json is
-not mounted at all), a proposal carries the sentinel back for an untouched secret, and the host
-swaps it for the live value when it stages the intent. The running dashboard still receives the
-runtime credentials it consumes through its environment, including read-only worker probe tokens.
-``read_config`` masks again before serving configuration.
-"""
-
 import asyncio
 import json
 import logging
@@ -21,6 +6,7 @@ import time
 import uuid
 
 from mining_dashboard.config import config, documents
+from mining_dashboard.config.defaults import profile_config, select_profile
 from mining_dashboard.service import audit_service, config_operations, request_spool
 
 logger = logging.getLogger("ControlService")
@@ -80,9 +66,6 @@ def _set(cfg, path, value):
 
 
 def mask_secrets(cfg):
-    """Mask fixed secret leaves, webhook URLs, and per-worker tokens in place. Mirrors
-    pithead's ``render_masked_config``; shared by ``read_config`` and ``data_service`` so masks
-    never drift between the two defense-in-depth passes. An empty secret stays empty."""
     for path in SECRET_PATHS:
         found, value = _get(cfg, path)
         if found and value:
@@ -90,13 +73,17 @@ def mask_secrets(cfg):
     found, hooks = _get(cfg, WEBHOOKS_PATH)
     if found and isinstance(hooks, list):
         _set(cfg, WEBHOOKS_PATH, [h and dict(SECRET_SENTINEL, slot=i) for i, h in enumerate(hooks)])
-    workers = cfg.get("workers")
-    if isinstance(workers, dict) and isinstance(workers.get("list"), list):
-        for worker in workers["list"]:
-            if isinstance(worker, dict):
-                for key in ("token", "api_token"):
-                    if worker.get(key):
-                        worker[key] = dict(SECRET_SENTINEL)
+    for path, keys in (
+        (("workers", "list"), ("token", "api_token")),
+        (("monero", "backup_nodes"), ("rpc_login",)),
+    ):
+        _, entries = _get(cfg, path)
+        if isinstance(entries, list):
+            for entry in entries:
+                if isinstance(entry, dict):
+                    for key in keys:
+                        if entry.get(key):
+                            entry[key] = dict(SECRET_SENTINEL)
     return cfg
 
 
@@ -138,44 +125,7 @@ EDITABLE_ENV_KEY_PATHS = {
     "HASHRATE_DROP_THRESHOLD_PCT": ("dashboard.hashrate_drop_threshold",),
     "HASHRATE_DROP_MINUTES": ("dashboard.hashrate_drop_minutes",),
     "TELEGRAM_DAILY_SUMMARY_TIME": ("telegram.daily_summary_time",),
-    # TELEGRAM_EVENT_<NAME> -> telegram.events.<name> is a mechanical rename (pithead's tg_event()
-    # helper and render_env do the same thing per event), so it's generated below rather than
-    # hand-typed 25 times. wallet_changed / clearnet_exposed are the two events NOT in this list:
-    # they are the tamper-evidence alarms, so they are not free-commit. Since #2367 they take the
-    # unlisted route instead (typed APPLY + envelope, a DEST row when switched off).
-    # NOTE (2026-08 audit): raffle_win was missing from this generated set for a while — the one
-    # event toggle out of step with its siblings. Add a new event toggle here AND in pithead's
-    # CONTROL_DASHBOARD_EDITABLE_KEYS: the drift guard catches a mismatch, not an omission from both.
-    **{
-        f"TELEGRAM_EVENT_{name.upper()}": (f"telegram.events.{name}",)
-        for name in (
-            "node_down",
-            "node_recovered",
-            "worker_offline",
-            "worker_recovered",
-            "worker_joined",
-            "worker_left",
-            "sync_finished",
-            "disk_space",
-            "db_unhealthy",
-            "db_reset",
-            "xvb_no_share",
-            "xvb_registration",
-            "new_release",
-            "stack_online",
-            "daily_summary",
-            "hashrate_low",
-            "hashrate_loss",
-            "hugepages",
-            "low_ram",
-            "high_reject_rate",
-            "block_found",
-            "payout_found",
-            "payout_confirmed",
-            "container_unhealthy",
-            "raffle_win",
-        )
-    },
+    "TELEGRAM_LEVEL": ("telegram.level",),
 }
 
 # These paths are config.json-only, so they never appear in the env-var map above, but the host
@@ -210,19 +160,17 @@ CONFIRM_ENV_KEY_PATHS = {
     "TOR_DATA_DIR": ("tor.data_dir",),
     "DASHBOARD_DATA_DIR": ("dashboard.data_dir",),
     "STRATUM_PORT": ("p2pool.stratum_port",),
+    "PITHEAD_PROFILE": ("profile",),
     "MONERO_CLEARNET_SYNC": ("monero.clearnet_initial_sync",),
     "TARI_CLEARNET_SYNC": ("tari.clearnet_initial_sync",),
     "MONERO_PRUNE": ("monero.prune",),
-    # Bounded (8-1024) and reversible, but the biggest steady-state knob on the shared Tor daemon.
     "MONERO_OUT_PEERS": ("monero.out_peers",),
-    # Node endpoints (#1888) are confirm-gated and host-probed.
+    "MONERO_BACKUP_NODES": ("monero.backup_nodes",),
+    "P2POOL_BACKUP_ARGS_B64": ("monero.backup_nodes",),
     "MONERO_NODE_HOST": ("monero.remote.host",),
     "MONERO_RPC_PORT": ("monero.remote.rpc_port",),
     "MONERO_ZMQ_PORT": ("monero.remote.zmq_port",),
     "TARI_GRPC_ADDRESS": ("tari.remote.host", "tari.remote.grpc_port"),
-    # Whether this host merge-mines at all (#1929), plus the full and Tor-only node profiles.
-    # Mapped to tari.mode ALONE, narrower than their real derivation on
-    # purpose: monero.mode and the view keys also move it and keep their own classification.
     "TARI_MODE": ("tari.mode",),
     "COMPOSE_PROFILES": ("tari.mode",),
     "TOR_COMPOSE_PROFILES": ("tari.mode",),
@@ -289,7 +237,7 @@ def read_config():
         with open(config.HOST_REFERENCE_PATH) as f:
             reference = json.load(f)
         reference.pop("_docs", None)
-        cfg = _deep_merge(reference, cfg)
+        cfg = _deep_merge(reference, profile_config(cfg))
     except (OSError, ValueError):
         logger.warning("config.reference.json unavailable — serving the host config alone.")
     mask_secrets(cfg)
@@ -318,12 +266,12 @@ def submit(action, cfg=None, actor="", intent_id=None, version=None, confirm=Non
     rid = str(uuid.UUID(intent_id)) if intent_id else str(uuid.uuid4())
     request = {"id": rid, "action": action, "actor": actor}
     if cfg is not None:
-        # Both editor modes round-trip response metadata; shed it at this choke point so the host's
-        # closed-schema check still rejects every other unknown key (#679).
-        # A non-dict cfg passes through untouched: the host runner already rejects it with its
-        # own "config must be a JSON object" result, which the UI knows how to surface.
         if isinstance(cfg, dict):
             cfg = config_operations.strip_editor_metadata(cfg)
+            if cfg.get("profile") in ("performance", "balance", "privacy") and cfg[
+                "profile"
+            ] != _load_host_config().get("profile", "balance"):
+                cfg = select_profile(cfg, cfg["profile"])
         request["config"] = cfg
     if version is not None:
         request["version"] = version
@@ -351,12 +299,7 @@ def submit_worker_apply(worker, changes, actor="", intent_id=None):
     return request_spool.write(request)
 
 
-def submit_worker_upgrade(worker, version, actor="", intent_id=None):
-    """Spool a worker RigForge-upgrade intent (#597). Carries ONLY the worker NAME and the version
-    the operator confirmed seeing — never a host, port, or token (the host runner resolves the
-    rig's real address and bearer from workers.list[], exactly like worker-apply), and the version
-    is a proposal, never a target: the host re-derives the real latest RigForge release over Tor
-    and refuses a mismatch. Returns the request id (always a UUID)."""
+def submit_worker_upgrade(worker, version, actor="", intent_id=None, appliance=False):
     rid = str(uuid.UUID(intent_id)) if intent_id else str(uuid.uuid4())
     request = {
         "id": rid,
@@ -365,6 +308,8 @@ def submit_worker_upgrade(worker, version, actor="", intent_id=None):
         "worker": worker,
         "version": version,
     }
+    if appliance:
+        request["appliance"] = True
     return request_spool.write(request)
 
 

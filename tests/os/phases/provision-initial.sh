@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 : "${OS_RUN_SUITE:?source via the suite runner}"
 source "$SCRIPT_DIR/miner-connection-leg.sh" || return $?
+source "$SCRIPT_DIR/registry-cut-leg.sh" || return $?
 # The provision leg proper, plus the one assertion that must survive its aborts.
 #
 # #2059: the Tor-only egress ENFORCEMENT backstop used to be the last ~55 lines of the body below,
@@ -14,15 +15,9 @@ _phase_provision_initial() {
     _phase_provision_initial_body || rc=$?
     phase_provision_egress_backstop "$rc"
     phase_provision_monero_rpc
-    # Same placement and the same reason as the backstop above (#2059), learned the same way: this
-    # leg first ran inside the body, downstream of the hostname and approval legs, and #2060's
-    # known mDNS failures left the dashboard unreadable — so it reported its own precondition
-    # failure as if day-two tari switching were broken. Out here it runs on every path and, when
-    # the phase is already red, says it was NOT EXERCISED instead of blaming the wrong subject.
+    phase_provision_proxy_health
     phase_provision_tari_mode_switch "$pv_user" "$pv_pass" "$rc"
-    # After the switch leg restores tari.mode, and before the LAN guard recreates the nodes (#2731).
     phase_provision_tari_wallet "$rc"
-    # Last, and on every path like the two above: it recreates the node containers (#2616).
     phase_provision_lan_guard "$rc"
     return "$rc"
 }
@@ -39,6 +34,7 @@ _phase_provision_initial_body() {
         return 1
     }
     ok "image boots ($ip)"
+    phase_provision_registry_cut || return 1
 
     # The wizard's one-time token, exactly where a human gets it: the console.
     tries=0
@@ -80,6 +76,10 @@ _phase_provision_initial_body() {
         return 1
     }
     provision_node_preflight "$ip" "$jar" 127.0.0.1 address container "a loopback Tari endpoint" || {
+        rm -f "$jar"
+        return 1
+    }
+    provision_node_preflight_accepts_reserved_name "$ip" "$jar" || {
         rm -f "$jar"
         return 1
     }
@@ -158,6 +158,9 @@ _phase_provision_initial_body() {
     case "$names" in
     *dashboard*caddy* | *caddy*dashboard*)
         ok "stack containers are running (podman: $names)"
+        phase_provision_registry_untouched
+        phase_provision_baked_stack
+        phase_provision_no_pull_before_load
         ;;
     *)
         bad "stack never came up within 25m — running: '${names:-none}'"
@@ -262,7 +265,7 @@ _phase_provision_initial_body() {
     fi
     phase_provision_control_regressions "$pv_user" "$pv_pass"
     phase_provision_control_recovery "$ip" "$pv_user" "$pv_pass"
-    phase_provision_dashboard_onion_exposure
+    phase_provision_dashboard_onion_exposure "$pv_user" "$pv_pass"
     phase_provision_hostname_regressions "$pv_user" "$pv_pass"
     phase_provision_sensitive_regressions "$pv_user" "$pv_pass" || bad "sensitive appliance regression phase aborted before completing required checks"
     # ---- local-miner leg (#796): enable -> xmrig up -> wired to the machine's own stratum ---

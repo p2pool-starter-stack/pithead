@@ -1,5 +1,5 @@
 firstboot_wizard() {
-    local arg setup_rc preseed_restore_rc=0 spool="$PWD/data/firstboot" restore_spool
+    local arg setup_rc preseed_restore_rc=0 had_config=0 round=0 spool="$PWD/data/firstboot" restore_spool
     restore_spool=$(restore_submission_dir)
     clear_legacy_wizard_snapshots "$spool" || error "Could not clear legacy private wizard snapshots."
     clear_legacy_wizard_snapshots "$restore_spool" || error "Could not clear temporary restore snapshots safely."
@@ -25,10 +25,6 @@ firstboot_wizard() {
         *) error "Unknown option for firstboot-wizard: $arg. Run '$0 help'." ;;
         esac
     done
-    # A rig install staged its answers on this ESP (the disk-install leg below): land them on
-    # /data, the same one-move consumption as the config pre-seed — never on the installation
-    # medium, where staged files are cleaned up by the installer itself. Then fall through to
-    # the rig leg below, exactly as a pre-seeded coordinator falls through to setup.
     if [ -f "$PRESEED_DIR/pithead-rig.json" ] && ! installer_mode_available && [ ! -f "$PWD/rig.json" ]; then
         if jq -e 'type == "object" and ((.pool // "") | length > 0) and ((.access_token // "") | test("^[0-9a-f]{32}$"))' "$PRESEED_DIR/pithead-rig.json" >/dev/null 2>&1 &&
             install -m 600 "$PRESEED_DIR/pithead-rig.json" "$PWD/rig.json" 2>/dev/null; then
@@ -50,11 +46,6 @@ firstboot_wizard() {
         provision_rig_miner || true
         return 0
     fi
-    # A configuration dropped on the medium beats opening a browser at all — but never on the
-    # INSTALLATION medium: pre-seeding covers configuration, not the erase decision (the docs'
-    # exact promise), and a fleet stick that provisioned ITSELF instead of offering the
-    # installer would burn out running a chain it can never hold. There, the pre-seed becomes
-    # the pre-filled combined page instead (below).
     if ! installer_mode_available; then
         # The carried restore first: it holds MORE than a config (keys, database), and once it
         # lands the config pre-seed guard below sees config.json and stands down. Unconditional —
@@ -74,9 +65,9 @@ firstboot_wizard() {
                     warn "Could not remove the consumed pre-seed from $PRESEED_DIR — it holds credentials; delete it."
             fi
         fi
-        if [ -f "$PWD/config.json" ] && ! setup_again_mode; then
+        [ ! -f "$PWD/config.json" ] || had_config=1
+        if [ "$had_config" -eq 1 ] && ! setup_again_mode; then
             log "config.json already present (pre-seeded) — skipping the wizard and running setup."
-            # A pre-seeded config that names no password still gets a login.
             ensure_appliance_dashboard_password || error "Could not prepare the dashboard login — provisioning stopped."
             apply_appliance_defaults || true
             record_machine_role "$(machine_role_from_config "$PWD/config.json")"
@@ -85,15 +76,14 @@ firstboot_wizard() {
                 warn "Provisioning succeeded, but its setup-wizard history marker could not be recorded; it was kept for retry."
             return
         fi
+    elif ! setup_again_mode && headless_install "$spool"; then
+        return
     fi
     _console "" "Pithead is starting up — preparing the setup page." \
         "This takes a minute or two on first boot. Nothing to do yet."
 
-    local engine image token host_addresses had_config
+    local engine image token
     engine=$(container_engine)
-    # STACK_VERSION is the ONE place the registry tag is derived (a release is v<VERSION>, a
-    # source checkout is dev) — deriving it here instead cost a boot: the archive holds
-    # :vX.Y.Z while a hand-rolled ":$VERSION" looks for a tag that was never published.
     export_build_provenance
     image="${PITHEAD_REGISTRY}/pithead-dashboard:${STACK_VERSION}"
     stage_wizard_spool "$spool" >/dev/null || error "Could not prepare the setup page files."
@@ -123,32 +113,14 @@ firstboot_wizard() {
         warn "Booted from removable media with no internal disk to install onto."
         warn "Running the stack from a USB stick is unsupported — it is too slow for the chain and the stick will wear out."
     fi
-    # Offline first boot: the appliance carries the wizard image as an archive (os/rootfs/images),
-    # because at this point the operator may have no working network yet — that is what they are
-    # here to configure. The loader is the boot path's own (see load_baked_images): naming the
-    # image forces a load when the tag is missing entirely, whatever the digest record says.
-    load_baked_images "$image"
-    # Double quotes on purpose: $engine expands NOW, at trap definition. It is a local, and the
-    # trap also fires after this function's locals are gone — where set -u would turn the trap
-    # itself into the crash that masks whatever actually failed. The spool paths expand now for
-    # the same reason, so the trap can still clear this session's restore and setup secrets.
+    PITHEAD_LOAD_ONLY="dashboard caddy" load_baked_images "$image"
     local cert_fp=""
 
-    # shellcheck disable=SC2064  # expand-now is the point (see above)
-    trap "'$engine' rm -f pithead-wizard >/dev/null 2>&1 || true; clear_restore_submission '$spool' '$restore_spool' || true; clear_setup_candidate '$restore_spool/config.json' '$restore_spool/handoff.json' || true; clear_restore_carry || true" EXIT
+    # shellcheck disable=SC2064
+    trap "wizard_clear_announcement || true; '$engine' rm -f pithead-wizard >/dev/null 2>&1 || true; clear_restore_submission '$spool' '$restore_spool' || true; clear_setup_candidate '$restore_spool/config.json' '$restore_spool/handoff.json' || true; clear_restore_carry || true" EXIT
     while :; do
-        # Re-stage per session, and re-derive the fingerprint with it: the accept path removes the
-        # spool, so a retry that reused a cert_fp computed once would advertise HTTPS and a
-        # fingerprint for a certificate the container can no longer read (#1063).
         cert_fp=$(stage_wizard_spool "$spool") || error "Could not prepare the setup page files."
         [ -n "$cert_fp" ] || warn "Could not generate a setup certificate — the setup page will be plain HTTP."
-        # Every wizard session starts with CLEAN flow state. The spool lives on this medium's
-        # /data, which survives reboots — so a fleet stick that installed machine 1 still
-        # carries its handoff.json, ack and installed markers, and machine 2's boot would open
-        # on the switch-off page with machine 1's stale credentials card still answering.
-        # error.txt and last-attempt.json survive on purpose: they are the retry context the
-        # failed-provisioning path just wrote for the reopened page. The restore passphrase and
-        # an installer's config candidate live in the volatile restore spool and go every round.
         rm -f "$spool/handoff.json" "$spool/handoff-ack" "$spool/installing" \
             "$spool/installed" "$spool/applied" "$spool/install-request" \
             "$spool/rig-request.json" "$spool/role" \
@@ -156,51 +128,21 @@ firstboot_wizard() {
         wizard_clear_submission_transaction "$spool" || error "Could not clear the previous setup transaction."
         clear_restore_submission "$spool" "$restore_spool" || error "Could not clear the previous restore submission."
         clear_setup_candidate "$restore_spool/config.json" "$restore_spool/handoff.json" || error "Could not clear private setup credentials."
-        # Keep an operator's pre-seeded token; otherwise mint a fresh one every round.
         token=$(preseed_token) || token=$(wizard_mint_token)
-        # Whether a configuration already stood when this round opened: a failed provisioning
-        # keeps its config.json under the reopened page (#1059), so only one that APPEARS while
-        # the page is open came from somewhere else.
-        had_config=0
-        [ ! -f "$PWD/config.json" ] || had_config=1
-        "$engine" rm -f pithead-wizard >/dev/null 2>&1 || true
-        host_addresses=$(wizard_host_addresses) || host_addresses=""
-        "$engine" run -d --name pithead-wizard --entrypoint python3 \
-            -p 80:8000 -p 443:8443 -e WIZARD_TOKEN="$token" \
-            -e WIZARD_TLS_CERT="${cert_fp:+/wizard-spool/wizard.crt}" \
-            -e WIZARD_TLS_KEY="${cert_fp:+/wizard-spool/wizard.key}" \
-            -e WIZARD_HOST_ADDRESSES="$host_addresses" \
-            -e WIZARD_RESTORE=/wizard-restore \
-            -e TMPDIR=/wizard-restore \
-            -e WIZARD_HANDOFF="$card_mount" \
-            -v "$spool":/wizard-spool -v "$restore_spool":/wizard-restore \
-            "$image" -m mining_dashboard.wizard >/dev/null || {
-            # `error` writes to stderr = /dev/console, ONE device (whichever the cmdline named
-            # LAST); on a box whose monitor is the other one the failure is invisible and a STOPPED
-            # box reads as a slow one — a three-minute failure was once taken for an hour of
-            # progress. _console reaches every physical console, which is the whole point here.
-            _console "" "Setup has STOPPED — this box is no longer preparing a page." \
-                "The container engine could not start the setup page." \
-                "Diagnose with: journalctl -u pithead-firstboot -b"
-            error "Could not start the wizard container ($engine, $image). Pre-seed config.json or run '$0 firstboot-wizard --cli'."
-        }
-        [ "$installer" -eq 1 ] || reset_slot_restore_good "$engine" || warn "Could not restore the reset slot's good state; reboot may fall back."
-        wizard_announce_setup "$host_addresses" "$token" "$cert_fp"
+        if [ "$round" -gt 0 ]; then
+            had_config=0
+            [ ! -f "$PWD/config.json" ] || had_config=1
+        fi
+        round=$((round + 1))
+        wizard_start_page "$engine" "$image" "$spool" "$restore_spool" "$card_mount" "$installer" "$token" "$cert_fp"
         while :; do
-            # #1318 "Keep it": the page wrote keep-role — nothing on /data was touched; return.
             wizard_keep_requested "$spool" && return 0
-            # A keep-everything reinstall arrives as a bare install-request with no config
-            # candidate: the preserved /data keeps config, login and chains, so there is
-            # nothing to validate and no credentials to hand off — install and switch off.
-            # BARE means bare: a staged restore archive (#909) rides the same install-request
-            # with keep as its erase policy (restore the config, keep the synced chains), and
-            # this shortcut once swallowed it — the machine "keep"-installed a blank disk and
-            # the operator's backup never reached it. The archive must be consumed first, and
-            # the checks cover the volatile restore spool as well as the persistent one.
             if [ "$installer" -eq 1 ] && wizard_submission_ready "$spool" &&
                 wizard_spool_has "$spool" install-request &&
                 [ "$(wizard_spool_read "$spool" install-request 2>/dev/null | cut -f2)" = "keep" ] &&
                 [ ! -e "$spool/config.json" ] && [ ! -L "$spool/config.json" ] &&
+                [ ! -e "$spool/role" ] && [ ! -L "$spool/role" ] &&
+                [ ! -e "$spool/rig-request.json" ] && [ ! -L "$spool/rig-request.json" ] &&
                 [ ! -e "$restore_spool/restore-passphrase" ] && [ ! -L "$restore_spool/restore-passphrase" ] &&
                 [ ! -e "$restore_spool/restore-archive" ] && [ ! -L "$restore_spool/restore-archive" ] &&
                 [ ! -e "$spool/restore-archive" ] && [ ! -L "$spool/restore-archive" ]; then
@@ -233,8 +175,11 @@ firstboot_wizard() {
                 rig_token=$(rig_access_token) || rig_token="" # empty here = the render leg refuses below
                 # The rig's card: worker, pool, the control token (#1836 — minted once, shown ONCE, no login) and
                 # this box's address; an unresolvable pool host (#1867) adds control:"off" and why instead.
+                local rig_warning
+                rig_warning=$(machine_name_warning "$rig_worker" rig)
+                [ -z "$rig_warning" ] || _console "" "Warning: $rig_warning"
                 jq -n --arg w "$rig_worker" --arg s "stratum+tcp://$rig_pool" --arg t "$rig_token" --arg a "$(hostname -I 2>/dev/null | awk '{print $1}')" --arg allow "$(rig_coordinator_ip)" \
-                    --arg reason "the pool host does not resolve to an IPv4 address to pin it to" '{role: "rig", worker: $w, stratum: $s, token: $t, address: $a} + (if $allow == "" then {control: "off", reason: $reason} else {} end)' | write_handoff_card "$card_spool"
+                    --arg reason "the pool host does not resolve to an IPv4 address to pin it to" --arg warn "$rig_warning" '{role: "rig", worker: $w, stratum: $s, token: $t, address: $a} + (if $allow == "" then {control: "off", reason: $reason} else {} end) + (if $warn == "" then {} else {warning: $warn} end)' | write_handoff_card "$card_spool"
                 local hwait=0
                 while ! wizard_spool_has "$spool" handoff-ack && [ "$hwait" -lt 600 ]; do
                     sleep 2
@@ -351,6 +296,9 @@ firstboot_wizard() {
                 local DASHBOARD_HOST stratum_addr dash_user dash_pass miner_connection
                 miner_connection=$(wizard_prepare_miner_connection "$candidate" "$installer" "$spool") || error "Could not prepare miner connection credentials safely."
                 DASHBOARD_HOST=$(resolve_default "$(config_get .dashboard.host "$candidate" 2>/dev/null)" "")
+                local name_warning
+                name_warning=$(machine_name_warning "$DASHBOARD_HOST" machine)
+                [ -z "$name_warning" ] || _console "" "Warning: $name_warning"
                 reconcile_appliance_hostname
                 stratum_addr="stratum+$(jq -r 'if .p2pool.stratum_tls == true then "ssl" else "tcp" end' "$candidate")://$(hostname).local:$(jq -r '.p2pool.stratum_port // 3333' "$candidate" 2>/dev/null || echo 3333)"
                 dash_user=$(jq -r '.dashboard.auth.username // "admin"' "$candidate")
@@ -362,8 +310,8 @@ firstboot_wizard() {
                 # credentials must not vanish with it.
                 jq -n --arg u "$dash_user" --arg p "$dash_pass" \
                     --arg d "https://$(hostname).local" --arg s "$stratum_addr" \
-                    --argjson miner "$miner_connection" \
-                    '{username:$u,password:$p,dashboard:$d,stratum:$s} + $miner' | write_handoff_card "$card_spool"
+                    --arg w "$name_warning" --argjson miner "$miner_connection" \
+                    '{username:$u,password:$p,dashboard:$d,stratum:$s} + $miner + (if $w != "" then {warning:$w} else {} end)' | write_handoff_card "$card_spool"
                 local hwait=0
                 while ! wizard_spool_has "$spool" handoff-ack && [ "$hwait" -lt 600 ]; do
                     sleep 2
@@ -447,20 +395,9 @@ firstboot_wizard() {
                 sleep 2
                 "$engine" rm -f pithead-wizard >/dev/null 2>&1 || true
                 rm -rf "$spool"
-                # Subshell on purpose: error() exits. Without this, config.json exists, the wizard's condition
-                # never re-arms, and a box with no shell has no recovery path at all. Output is
-                # teed: the console keeps its live narration, and the tail becomes the reopened
-                # page's error — a refusal that lives only in console scrollback cost a bench
-                # session an hour of believing the machine had crashed.
                 local setup_log setup_rc=0
                 setup_log=$(mktemp)
-                # The STATUS is captured, not just its truthiness: `if (setup) | tee` collapses
-                # every failure to one, and a lock timeout (PITHEAD_EX_LOCK_TIMEOUT) has to be
-                # told apart from a bad configuration — see wizard_setup_failed. PIPESTATUS is not
-                # needed here because `pipefail` is set, so the pipeline carries setup's own
-                # non-zero status; `|| setup_rc=$?` is what keeps `set -e` from taking the branch
-                # away before it can be read.
-                { (setup) 2>&1 | tee "$setup_log"; } || setup_rc=$?
+                { (setup_confirmed) 2>&1 | tee "$setup_log"; } || setup_rc=$?
                 if [ "$setup_rc" -eq 0 ]; then
                     if control_audit_provisioned "$PWD/data/control"; then
                         rm -f "$setup_log"
@@ -500,7 +437,7 @@ firstboot_wizard() {
                 return 0
             fi
             if ! "$engine" inspect -f '{{.State.Running}}' pithead-wizard 2>/dev/null | grep -q true; then
-                warn "Wizard stopped (token lockout or crash) — minting a fresh token and restarting it."
+                warn "Wizard stopped — restarting the setup page."
                 break
             fi
             sleep 2

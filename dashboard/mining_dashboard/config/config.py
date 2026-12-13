@@ -2,7 +2,7 @@ import json
 import logging
 import os
 
-from mining_dashboard.config.defaults import default_of
+from mining_dashboard.config.defaults import TABLE, default_of
 from mining_dashboard.config.worker_endpoints import load_energy_config, load_worker_endpoints
 
 logger = logging.getLogger("Config")
@@ -15,33 +15,15 @@ BASE_STATS_DIR = "/app/stats"
 DISK_PATH = "/data"
 DB_FILE_PATH = os.path.join(DISK_PATH, "mining_data.db")
 
-# Low-disk warning thresholds (% used of the data filesystem), surfaced as a top-bar badge (#138):
-# a heads-up at WARN, a prominent critical alert near full. The chains keep growing and a full data
-# disk corrupts monerod's DB mid-write, so this is a runtime guard distinct from the setup-time
-# pre-flight estimate. (The disk *bar* uses its own colour thresholds; these gate the badge.)
 DISK_WARN_PERCENT = 85
 DISK_CRITICAL_PERCENT = 95
 
-# Minimum host RAM (GB) below which the dashboard flags a low-RAM badge/alert (#104). Mirrors the
-# setup/doctor pre-flight threshold; a code-level default (not a config.json knob).
-# The capacity floor is MODE-AWARE: what this machine runs locally decides how much RAM it
-# honestly needs (operator observation, 2026-07-31 — the old flat floor predates remote
-# Monero/Tari modes). Local Tari is the famous OOM appetite; local monerod syncs heavy too; a
-# coordinator with both remote is a light box. The full-local floor is 14, not 16: a nominal
-# "16 GB" machine reports ~15.x usable (reserved memory, GiB-vs-GB), and the documented
-# minimum spec must never wear a permanent warning. Setting LOW_RAM_GB pins a flat floor.
 _LOW_RAM_ENV = os.environ.get("LOW_RAM_GB")
-LOW_RAM_BASE_GB = 3  # p2pool + proxy + tor + caddy + dashboard
-LOW_RAM_LOCAL_MONERO_GB = 5
-LOW_RAM_LOCAL_TARI_GB = 6
-# The built-in miner's own footprint, counted only when local_miner.enabled: its RandomX
-# dataset is 3 GB outright as 3×1 GB pages (the unfragmented-pool case), or ~2.4 GB as 2 MB
-# pages plus per-thread scratchpads and process overhead — bench-measured via smaps while both
-# sides mined. 3 GB covers the reservation either way. Deliberately NOT the 6 GB headroom the
-# miner's rendered config declares (hugepages_reserve_extra_mb): that is the stack's OWN
-# hugepage budget, which the container floors above already count — adding it here would count
-# p2pool's dataset twice.
-LOW_RAM_LOCAL_MINER_GB = 3
+LOW_RAM_GB = TABLE["runtime"]["low_ram_gb"]
+LOW_RAM_BASE_GB = LOW_RAM_GB["base"]
+LOW_RAM_LOCAL_MONERO_GB = LOW_RAM_GB["monero"]
+LOW_RAM_LOCAL_TARI_GB = LOW_RAM_GB["tari"]
+LOW_RAM_LOCAL_MINER_GB = LOW_RAM_GB["miner"]
 
 
 def local_miner_enabled(path=None) -> bool:
@@ -50,7 +32,7 @@ def local_miner_enabled(path=None) -> bool:
             return (
                 json.load(f)
                 .get("local_miner", {})
-                .get("enabled", default_of("local_miner.enabled", legacy=True))
+                .get("enabled", default_of("local_miner.enabled"))
                 is True
             )
     except (OSError, ValueError, AttributeError):
@@ -58,7 +40,6 @@ def local_miner_enabled(path=None) -> bool:
 
 
 def low_ram_floor_gb(monero_local: bool, tari_local: bool | None) -> float:
-    """The least usable RAM this machine's actual workload wants, in GB."""
     if _LOW_RAM_ENV is not None:
         return float(_LOW_RAM_ENV)
     return (
@@ -163,35 +144,23 @@ WALLET_RPC_PASSWORD = os.environ.get("WALLET_RPC_PASSWORD", "")
 # Unique Donor ID for the XMRvsBeast pool
 XVB_DONOR_ID = os.environ.get("XVB_DONOR_ID", "")
 
-ENABLE_XVB = (
-    os.environ.get("XVB_ENABLED", str(default_of("xvb.enabled", legacy=True))).lower() == "true"
-)
+ENABLE_XVB = os.environ.get("XVB_ENABLED", str(default_of("xvb.enabled"))).lower() == "true"
 
+PITHEAD_PROFILE = os.environ.get("PITHEAD_PROFILE", "balance")
 TOR_SOCKS_PROXY = os.environ.get("TOR_SOCKS_PROXY", "socks5h://172.28.0.25:9050")
 
-# Route XvB DONATION MINING through Tor by default too (#166), not just the stats fetch (#163): while
-# donating, the proxy connects to na.xmrvsbeast.com, which would otherwise expose the host IP. The
-# algo controller sets this host:port as the XvB pool's per-pool `socks5` field (xmrig-proxy resolves
-# that pool's DNS proxy-side). `xvb.tor: false` opts out (direct, for max yield). The host:port is
-# derived from TOR_SOCKS_PROXY (so a custom subnet, #180, carries through) with the scheme stripped —
-# xmrig wants a bare host:port.
 XVB_TOR_ENABLED = os.environ.get("XVB_TOR_ENABLED", "true").lower() == "true"
+DONATION_ENABLED = (
+    os.environ.get("DONATION_ENABLED", str(default_of("donation.enabled"))).lower() == "true"
+)
+DONATION_PERCENT = float(os.environ.get("DONATION_PERCENT", default_of("donation.percent")))
+DONATION_TOR_ENABLED = (
+    os.environ.get("DONATION_TOR_ENABLED", str(default_of("donation.tor"))).lower() == "true"
+)
 XVB_TOR_SOCKS5 = TOR_SOCKS_PROXY.split("://", 1)[-1]
+OUTBOUND_TOR_PROXY = "" if PITHEAD_PROFILE == "performance" else TOR_SOCKS_PROXY
+XVB_HTTP_PROXY = TOR_SOCKS_PROXY if XVB_TOR_ENABLED else ""
 
-# XvB raffle-registration endpoint (#263). Mining to the XvB pool isn't enough to enter the raffle —
-# a wallet is only entered once it's registered against this endpoint (and only if it already has a
-# share in the P2Pool PPLNS window). Same host as the XvB stats fetch above. The operator asked us
-# not to *advertise* this API ("to mitigate abuse"), so don't surface the bare URL in user-facing
-# docs/README — but it ships here as the working default. Override with XVB_SUBMIT_URL (e.g. a test
-# server); set it to a disable sentinel (off/none/false/disabled/0) to turn auto-registration off
-# while keeping XvB on. The call ALWAYS rides Tor (TOR_SOCKS_PROXY) like the stats fetch (#163) since it
-# carries the full wallet — it is NOT subject to the xvb.tor donation opt-out.
-#
-# Contract — GET ?address=<full wallet>, verified live 2026-06-28:
-#   2xx                                              => freshly registered
-#   422 "ERROR: Wallet Address Already Registered"   => already in (idempotent success)
-#   422 "ERROR: Invalid Wallet Address"              => bad wallet (permanent — stop retrying)
-#   no-share / 5xx / other                           => transient, retry on the next poll
 _XVB_SUBMIT_DEFAULT = "https://xmrvsbeast.com/cgi-bin/p2pool_bonus_submit_api.cgi"
 _XVB_SUBMIT_DISABLE_SENTINELS = {"off", "none", "false", "disabled", "0"}
 _xvb_submit_env = os.environ.get("XVB_SUBMIT_URL", "").strip()
@@ -231,6 +200,8 @@ CHECK_FOR_UPDATES = os.environ.get("DASHBOARD_CHECK_UPDATES", "true").strip().lo
 DASHBOARD_CONTROL_ENABLED = (
     os.environ.get("DASHBOARD_CONTROL_ENABLED", "false").strip().lower() == "true"
 )
+DASHBOARD_MODE = os.environ.get("DASHBOARD_MODE", "dashboard").strip().lower()
+LOG_API_SERVICES = tuple(os.environ.get("PITHEAD_DIAG_CONTAINERS", "").replace(",", " ").split())
 CONTROL_REQUESTS_DIR = os.environ.get("CONTROL_REQUESTS_DIR", "/control/requests")
 CONTROL_RESULTS_DIR = os.environ.get("CONTROL_RESULTS_DIR", "/control/results")
 # Host-written security logs, surfaced read-only (#349). control.log is the #33 audit trail
@@ -312,11 +283,9 @@ DOCKER_CONTROL_URL = os.environ.get("DOCKER_CONTROL_URL", "tcp://127.0.0.1:12376
 LOG_TAIL_LINES = int(os.environ.get("LOG_TAIL_LINES", 100))
 DOCKER_TIMEOUT = int(os.environ.get("DOCKER_TIMEOUT", 5))
 
-TARI_MODE = os.environ.get("TARI_MODE", default_of("tari.mode", legacy=True)).strip().lower()
+TARI_MODE = os.environ.get("TARI_MODE", default_of("tari.mode")).strip().lower()
 TARI_REQUIRED = (
-    os.environ.get("TARI_REQUIRED", str(default_of("dashboard.tari_required", legacy=True)))
-    .strip()
-    .lower()
+    os.environ.get("TARI_REQUIRED", str(default_of("dashboard.tari_required"))).strip().lower()
     == "true"
 )
 
@@ -371,16 +340,13 @@ TOR_AUTO_HEAL = os.environ.get("TOR_AUTO_HEAL", "false").strip().lower() == "tru
 # --- Operator alerts: Telegram (Issue #121) ---
 # Notifications-only Telegram pusher: a thin notifier that pushes a small, high-value set of
 # operational edges (node down/recovered, worker offline/back, sync finished) to one chat.
-# Disabled by default — with TELEGRAM_ENABLED unset/false the stack runs with no Telegram
-# config and never sends or errors. The interactive bot / command interface is a separate
-# feature (#45); this is the notifications-only split.
-#
 # `bot_token` is a secret: the pithead CLI renders it into the owner-only .env (like the node
 # RPC password), and the notifier never writes it to a log line. On a Tor-only / no-clearnet
 # host the Telegram API is unreachable and sends fail silently (consistent with #59).
-TELEGRAM_ENABLED = os.environ.get("TELEGRAM_ENABLED", "false").strip().lower() == "true"
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+TELEGRAM_CONFIGURED = bool(TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID)
+TELEGRAM_LEVEL = os.environ.get("TELEGRAM_LEVEL", "").strip()
 
 # Interactive command interface (#45), separate opt-in from the alerts above. When on, the
 # dashboard long-polls Telegram (getUpdates — outbound only, no inbound port) and answers
@@ -390,54 +356,6 @@ TELEGRAM_COMMANDS_ENABLED = (
     os.environ.get("TELEGRAM_COMMANDS_ENABLED", "false").strip().lower() == "true"
 )
 
-
-def _telegram_event_enabled(name, default=True):
-    """Read one per-event toggle from TELEGRAM_EVENT_<NAME> (rendered from config.json's
-    telegram.events by pithead). Any toggle left unset defaults to on, so enabling Telegram
-    turns on the full set and an operator only has to opt *out* of the noisy ones."""
-    raw = os.environ.get(f"TELEGRAM_EVENT_{name.upper()}")
-    if raw is None or raw.strip() == "":
-        return default
-    return raw.strip().lower() == "true"
-
-
-# Per-event delivery toggles. Keys here are the canonical event names used throughout the
-# alerter (AlertService.EVT_*) and must match the config.json telegram.events block.
-TELEGRAM_EVENTS = {
-    "node_down": _telegram_event_enabled("node_down"),
-    "node_recovered": _telegram_event_enabled("node_recovered"),
-    "worker_offline": _telegram_event_enabled("worker_offline"),
-    "worker_recovered": _telegram_event_enabled("worker_recovered"),
-    "worker_joined": _telegram_event_enabled("worker_joined"),
-    "worker_left": _telegram_event_enabled("worker_left"),
-    "sync_finished": _telegram_event_enabled("sync_finished"),
-    "disk_space": _telegram_event_enabled("disk_space"),
-    "db_unhealthy": _telegram_event_enabled("db_unhealthy"),
-    "db_reset": _telegram_event_enabled("db_reset"),
-    "xvb_no_share": _telegram_event_enabled("xvb_no_share"),
-    "clearnet_exposed": _telegram_event_enabled("clearnet_exposed"),
-    "xvb_registration": _telegram_event_enabled("xvb_registration"),
-    "new_release": _telegram_event_enabled("new_release"),
-    "stack_online": _telegram_event_enabled("stack_online"),
-    "daily_summary": _telegram_event_enabled("daily_summary"),
-    "hashrate_low": _telegram_event_enabled("hashrate_low"),
-    "hashrate_loss": _telegram_event_enabled("hashrate_loss"),
-    "hugepages": _telegram_event_enabled("hugepages"),
-    "low_ram": _telegram_event_enabled("low_ram"),
-    "wallet_changed": _telegram_event_enabled("wallet_changed"),
-    "high_reject_rate": _telegram_event_enabled("high_reject_rate"),
-    "block_found": _telegram_event_enabled("block_found"),
-    "payout_found": _telegram_event_enabled("payout_found"),
-    "payout_confirmed": _telegram_event_enabled("payout_confirmed"),
-    "container_unhealthy": _telegram_event_enabled("container_unhealthy"),
-    "raffle_win": _telegram_event_enabled("raffle_win"),
-}
-# ponytail: daily_summary is a scheduled push, not an edge — it lives in the events dict only so it
-# gets a per-event on/off toggle like the rest; its time is TELEGRAM_DAILY_SUMMARY_TIME below.
-
-# Local time (HH:MM, 24-hour) to push the once-daily status digest, when the daily_summary event is
-# on. Uses the dashboard container's timezone (dashboard.timezone), so "08:00" means 8am wherever
-# the box is. Rendered from config.json telegram.daily_summary_time.
 TELEGRAM_DAILY_SUMMARY_TIME = os.environ.get("TELEGRAM_DAILY_SUMMARY_TIME", "08:00").strip()
 
 # --- Operator alerts: webhook + ntfy sinks (#380) ---
@@ -449,16 +367,9 @@ TELEGRAM_DAILY_SUMMARY_TIME = os.environ.get("TELEGRAM_DAILY_SUMMARY_TIME", "08:
 NOTIFY_WEBHOOK_URLS = os.environ.get("NOTIFY_WEBHOOK_URLS", "").split()
 NTFY_URL = os.environ.get("NTFY_URL", "").strip()
 NTFY_TOKEN = os.environ.get("NTFY_TOKEN", "").strip()
-# Route the webhook/ntfy POSTs over Tor (default), so the endpoint sees a Tor exit, not the host
-# IP — the same egress rule as Telegram (#340). notifications.tor:false opts out for LAN /
-# self-hosted endpoints (Tor exits can't reach RFC1918 addresses); flipping it makes clearnet
-# endpoints see the host IP.
 NOTIFY_TOR = os.environ.get("NOTIFY_TOR", "true").strip().lower() == "true"
+NOTIFICATION_PROXY = TOR_SOCKS_PROXY if NOTIFY_TOR else ""
 
-# Hashrate-degradation detector (Issue #99). Flags a sustained drop in total hashrate below
-# HASHRATE_DROP_THRESHOLD_PCT of its trailing baseline for HASHRATE_DROP_MINUTES minutes — surfaced
-# as a chart event marker (always on) and, when telegram.events.hashrate_loss is on, an alert.
-# Rendered from config.json dashboard.hashrate_drop_threshold / dashboard.hashrate_drop_minutes.
 HASHRATE_DROP_THRESHOLD_PCT = int(float(os.environ.get("HASHRATE_DROP_THRESHOLD_PCT", 50)))
 HASHRATE_DROP_MINUTES = int(float(os.environ.get("HASHRATE_DROP_MINUTES", 10)))
 

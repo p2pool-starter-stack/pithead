@@ -17,7 +17,7 @@ For a new worker, use [RigForge's supported installation](workers.md#new-to-mini
 or the appliance's **RigForge** role. Released RigForge supports Ubuntu 22.04+ or Debian 12
 on x86-64 with AVX2; allow about 2.3 GB free RAM for RandomX fast mode plus OS headroom and
 about 2 MB L3 cache per mining thread. Check its
-[worker requirements](https://github.com/p2pool-starter-stack/rigforge/blob/v1.18.0/docs/hardware.md#requirements).
+[worker requirements](https://github.com/p2pool-starter-stack/rigforge/blob/v1.18.1/docs/hardware.md#requirements).
 For a coordinator that also mines, read
 [local-worker setup](workers.md#mine-on-the-stack-host-itself) before enabling it: CPU, RAM,
 cache and memory bandwidth are shared with the nodes and other applications. Coordinator-only
@@ -113,6 +113,39 @@ numbered sources, so `make` builds the executable before the first `./pithead` c
 > Changed your mind later? You can convert a clone to the published images in place. See
 > [Switching a source checkout to release images](operations.md#switching-a-source-checkout-to-release-images).
 
+#### Interrupted source build
+
+If setup is interrupted while building Tor, it returns a nonzero status and retains `config.json`.
+A Tor build or startup failure preserves Docker's error output and exit status, names the failed
+phase and points here. Keep the configuration; the next `./pithead setup` uses it again.
+
+The BuildKit error `failed to stat active key during commit: snapshot ... does not exist: not found`
+is a Docker build-state failure, not evidence that `config.json` is damaged. Inspect the daemon,
+containers and build cache before retrying:
+
+```bash
+docker info
+docker ps -a
+docker system df
+docker buildx du
+sudo journalctl -u docker.service -n 100 --no-pager
+```
+
+The build-cache command requires the Buildx plugin; see [Docker's disk-usage reference](https://docs.docker.com/reference/cli/docker/buildx/du/).
+The journal command applies to Linux hosts running Docker under systemd. Review logs locally;
+they can contain private configuration. Then retry from the unchanged checkout:
+
+```bash
+./pithead setup
+```
+
+Pithead does not restart Docker or prune its cache. If the same snapshot error persists, arrange
+operator recovery after inspecting the logs and other workloads. A Docker daemon restart affects
+other containers on the host; it is an explicit operator action, not a default setup repair.
+Do not delete `config.json`, containers, volumes or broad build caches to retry setup.
+Keep destructive recovery experiments on a disposable isolated host. A retry that succeeds only
+after operator assistance must be recorded as assisted recovery, not an unattended retry pass.
+
 ---
 
 ## 3. Run setup
@@ -131,11 +164,16 @@ Setup walks through five stages. It's interactive on the first run and safe to r
    fills in the rest and writes a minimal `config.json`, locked down to owner-only (`chmod 600`).
    Use a dedicated Monero mining wallet: P2Pool payout addresses are public
    ([P2Pool's guidance](https://github.com/SChernykh/p2pool/releases/tag/v4.18.1)).
-   - **Required:** your Monero wallet address; whether you're running a local Monero node (the
-     default — the stack runs its own) or connecting to a remote one, with a local node's RPC
-     credentials auto-generated; and your P2Pool pool tier (`main`/`mini`/`nano` — pick low if
-     you're not sure, a high-hashrate default silently starves a small rig of shares). An
-     dashboard login, generated on Enter and printed once; enter `none` to opt out.
+   - **Required:** your Monero wallet address and whether you're running a local Monero node (the
+     default — the stack runs its own) or connecting to a remote one. Local-node RPC credentials
+     are generated automatically. Setup inherits the `mini` P2Pool sidechain default. It generates
+     a random 32-character alphanumeric dashboard password and shows it once in the final handoff; if setup stops before then, read
+     `dashboard.auth.password` from the owner-only `config.json`.
+     To disable dashboard login, explicitly set `dashboard.auth.password` to an empty string in
+     **Advanced** or `config.json`; there is no no-login prompt. That login also turns on the
+     dashboard's [Configuration view](dashboard.md#configuration-view) — every logged-in machine
+     is configurable from the browser; set `dashboard.control.enabled` to `false` to keep
+     configuration on the command line.
    - **Merge-mine Tari? (beta)** Three answers: no, run the bundled Tari node here, or use a Tari
      node you already run. Tari runs on pre-release upstream software, so Enter means no. Yes
      downloads and syncs a Tari chain over Tor, which takes days. A yes asks for your Tari payout address, and "a node I already run" asks
@@ -149,8 +187,10 @@ Setup walks through five stages. It's interactive on the first run and safe to r
      install also writes `dashboard.tari_required: false`, so Tari cannot hold or reject Monero
      mining. Changeable later from the
      dashboard's Configuration view, or by editing `tari.mode` and running `./pithead apply`.
-   - Once the config is written, setup asks one more thing: the hostname you'll use to reach the
-     dashboard in a browser. Enter accepts this machine's hostname.
+   - On an appliance, setup then asks one optional thing: this machine's name. Enter accepts the
+     default; anything you type is checked against the name rule in
+     [Appliance name](appliance-hostname.md). On a DIY install setup asks no hostname question at
+     all — the dashboard is reached by this machine's hostname.
    - **A few more, Enter for the default:** a faster clearnet initial sync (hours instead of days,
      for every local chain, exposing your IP address to the Monero network and, when Tari runs
      locally, the Tari network until initial sync finishes) instead of
@@ -239,8 +279,10 @@ The dashboard is served over HTTPS by Caddy:
 https://<your-hostname>
 ```
 
-`<your-hostname>` is the host you set during setup (the script prints the exact URL when it
-starts the stack). Caddy uses a local certificate authority (`tls internal`).
+`<your-hostname>` is the address printed by setup: this machine's hostname, or the name you gave an
+appliance during setup. A DIY install derives it from the machine hostname through
+`dashboard.host: auto`; an existing explicit `dashboard.host` override remains in effect. Caddy uses a
+local certificate authority (`tls internal`).
 [Verify and trust its root CA](configuration.md#exposing-the-dashboard-safely) to avoid repeated
 browser warnings after certificate renewal. Prefer plain HTTP on your LAN? Set
 `dashboard.secure: false` in `config.json` and run `./pithead apply`.
@@ -268,13 +310,13 @@ Management is a separate opt-in:
   control port and write-capable token, plus Pithead's authenticated dashboard control channel.
   Keep read probe credentials separate from the control token. Use an isolated trusted LAN or
   protected tunnel: the RigForge control API uses plaintext HTTP.
-- **Adopt this rig** can append a new descriptor after host-side target validation and typed
-  `APPLY`. It cannot repoint, reorder or remove an existing descriptor. Saving a descriptor is
-  followed by the next successful telemetry poll; it is not proof that work was accepted.
+- **Adopt this rig** appends a descriptor, and the inspector's Connection section repoints or
+  removes one. Each runs host-side target validation and needs typed `APPLY`; the confirmation
+  names every added, repointed and removed rig. Saving a descriptor is followed by the next
+  successful telemetry poll; it is not proof that work was accepted.
   See [Worker Inspect](dashboard.md#worker-inspect) and
   [per-worker prerequisites](workers.md#per-worker-overrides).
-  Broader descriptor editing belongs to [pithead#912](https://github.com/p2pool-starter-stack/pithead/issues/912);
-  the enrollment redesign belongs to [pithead#2533](https://github.com/p2pool-starter-stack/pithead/issues/2533).
+  The enrollment redesign belongs to [pithead#2533](https://github.com/p2pool-starter-stack/pithead/issues/2533).
 
 ## 7. Check progress and first accepted work
 
@@ -306,7 +348,7 @@ No hashrate or accepted-share count establishes profit; electricity, fees and ac
 ## 8. Limit, stop, disable or remove
 
 - **Limit a worker:** use your miner's released thread controls. For RigForge, follow its released
-  [thread ceiling](https://github.com/p2pool-starter-stack/rigforge/blob/v1.18.0/docs/configuration.md#configuration-reference). A thread count is not an enforced CPU percentage or memory budget;
+  [thread ceiling](https://github.com/p2pool-starter-stack/rigforge/blob/v1.18.1/docs/configuration.md#configuration-reference). A thread count is not an enforced CPU percentage or memory budget;
   leave headroom for RandomX and other workloads. RigForge's dedicated-host tuning can alter
   HugePages, GRUB, MSR and the governor; review [local-miner ownership](workers.md#mine-on-the-stack-host-itself).
 - **Stop mining:** stop the miner on each worker, including any local worker. Stopping the
@@ -314,7 +356,7 @@ No hashrate or accepted-share count establishes profit; electricity, fees and ac
 - **Stop or disable a DIY RigForge worker:** from its installed kit, run `sudo ./rigforge.sh stop`.
   Run `sudo ./rigforge.sh disable` to prevent boot startup; use both when you want it stopped now
   and after reboot. `sudo ./rigforge.sh start` starts it again and `sudo ./rigforge.sh enable`
-  restores boot startup. Review the released [service commands and uninstall](https://github.com/p2pool-starter-stack/rigforge/blob/v1.18.0/docs/operations.md#commands)
+  restores boot startup. Review the released [service commands and uninstall](https://github.com/p2pool-starter-stack/rigforge/blob/v1.18.1/docs/operations.md#commands)
   before removing a worker; these commands do not remove the appliance OS.
 - **Stop a DIY coordinator:** run `./pithead down`; run `./pithead up` to start it again.
   This preserves its configuration and chain data.

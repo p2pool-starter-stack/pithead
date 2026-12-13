@@ -14,15 +14,18 @@ from mining_dashboard.config.config import (
     HASHRATE_DROP_THRESHOLD_PCT,
     NODE_STALE_AFTER_SEC,
     TARI_MODE,
-    TOR_SOCKS_PROXY,
     UPDATE_CHECK_INTERVAL,
     WORKER_FALLOFF_SEC,
     monero_is_local,
+)
+from mining_dashboard.config.config import (
+    OUTBOUND_TOR_PROXY as TOR_SOCKS_PROXY,
 )
 from mining_dashboard.service.data_helpers import (
     WorkerLifecycle,
 )
 from mining_dashboard.service.health.degradation import DegradationMonitor
+from mining_dashboard.service.health.monero_backups import MoneroBackups
 from mining_dashboard.service.health.monero_health import MoneroChainHealth
 from mining_dashboard.service.health.node_health import NodeHealthMonitor
 from mining_dashboard.service.health.tari_health import TariChainHealth
@@ -31,6 +34,7 @@ from mining_dashboard.service.health.update_checker import GitHubReleaseClient, 
 from mining_dashboard.service.network.clearnet_sync import ClearnetSyncSupervisor
 from mining_dashboard.service.notify.alert_service import AlertService
 from mining_dashboard.service.notify.healthchecks import HealthchecksClient
+from mining_dashboard.service.sync_status import SyncStatus
 from mining_dashboard.service.worker_probe import WorkerProber
 from mining_dashboard.service.xvb.price_feed import CoinGeckoClient, PriceFeed
 
@@ -49,12 +53,10 @@ def _runtime():
 class DataSetupMixin:
     def __init__(self, state_manager, proxy_client, xvb_client):
         self.state_manager = state_manager
+        self.sync_status = SyncStatus()
         self.proxy_client = proxy_client
         self.xvb_client = xvb_client
-        # Per-worker connection tracking for true uptime (#169) + stale-row fall-off (#182).
         self._lifecycle = WorkerLifecycle(WORKER_FALLOFF_SEC)
-        # New-release check (#224): off unless dashboard.check_for_updates is set. Routed over the
-        # bridge Tor SOCKS (reusing TOR_SOCKS_PROXY) so it can't reveal the host IP to GitHub.
         self.update_checker = UpdateChecker(
             GitHubReleaseClient(GITHUB_RELEASES_API, TOR_SOCKS_PROXY),
             (os.environ.get("PITHEAD_VERSION") or "").strip(),
@@ -150,9 +152,10 @@ class DataSetupMixin:
             "timestamp": 0,
         }
 
-        # Node-down detection + optional worker rejection (Issue #31).
         self.docker_control = DockerControl()
         self.monero_health = NodeHealthMonitor()
+        self.monero_backups = MoneroBackups()
+        self.monero_pool_health = NodeHealthMonitor()
         self.tari_health = NodeHealthMonitor(
             down_after=TARI_NODE_DOWN_AFTER_SEC, ever_up=TARI_MODE != "off"
         )
@@ -185,12 +188,6 @@ class DataSetupMixin:
         # Per-chain "currently exposed on clearnet" flags, surfaced in the snapshot for the UI/banner.
         self.clearnet_sync_state = {"monero": False, "tari": False, "active": False}
 
-        # Notifications-only Telegram alerter (Issue #121). Consumes the loop's existing edges
-        # (node down/recovered, sync gate open) plus a debounced per-worker presence tracker.
-        # Disabled unless telegram.enabled + bot_token + chat_id are configured, so this is a
-        # cheap no-op for the default stack. The payout-wallet tripwire baseline (#375) is backed
-        # by the SQLite kv_store, not AlertService memory — `apply` recreates this container, and
-        # an in-memory baseline would silently re-seed to a tampered wallet.
         self.alert_service = AlertService(
             kv_get=self.state_manager.get_kv, kv_set=self.state_manager.set_kv
         )

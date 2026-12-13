@@ -41,16 +41,27 @@ A tag mismatch fails immediately; exhausted transfers or unavailable commits
 fail the image build before any appliance assertion can execute. These limits
 do not bound module downloads or compilation.
 
-The Go builder is pinned by digest at [1.26.10](https://go.dev/doc/devel/release#go1.26.0) to clear
+The Go builder is pinned by digest at [1.26.11](https://go.dev/doc/devel/release#go1.26.0) to clear
 [CVE-2026-111943](https://github.com/p2pool-starter-stack/pithead/issues/3585)
+and [CVE-2026-97054](https://github.com/p2pool-starter-stack/pithead/issues/4265)
 in both binaries' standard library.
 
-`COMPOSE_GO_RAISES` and `COSIGN_GO_RAISES` raise x/mod to v0.41.0, x/net to
-v0.60.0 and grpc to v1.83.2. Cosign also raises klauspost/compress to v1.18.7
-for [CVE-2026-63209](https://github.com/p2pool-starter-stack/pithead/issues/3585).
+The rootfs install list names `apt`, `gzip`, `libpcre2-8-0`, `libsqlite3-0`, `perl-base` and
+`zlib1g` only to pull the distro's security build past the digest-pinned base
+(#1438, #2104, #3923); `xxd` stays out because the rootfs has no consumer (#1380).
+
+Compose builds at v5.7.2, whose containerd v2.4.2 clears
+[CVE-2026-95839](https://github.com/p2pool-starter-stack/pithead/issues/4291).
+`COMPOSE_GO_RAISES` raises x/net to v0.62.0 for
+[CVE-2026-78661](https://github.com/p2pool-starter-stack/pithead/issues/3931); Compose v5.7.2 already
+selects x/mod v0.41.0 and grpc v1.85.0. `COSIGN_GO_RAISES` raises x/mod to v0.41.0, x/net to
+v0.62.0 and grpc to v1.83.2. Cosign also raises klauspost/compress to v1.18.7
+for [CVE-2026-63209](https://github.com/p2pool-starter-stack/pithead/issues/3585),
+and go-jose/v4 to v4.1.6 for
+[CVE-2026-116587](https://github.com/p2pool-starter-stack/pithead/issues/3761).
 Compose already selects compress v1.19.2 from its pinned upstream source.
 The build asserts the compiled Go version of both binaries and Cosign's
-compiled compress version before copying them into the rootfs.
+compiled compress and go-jose versions before copying them into the rootfs.
 
 Module raises modify upstream's module graph, including transitive dependencies
 selected by Go's minimum-version selection. Upstream `go.sum` authenticates its
@@ -227,12 +238,15 @@ PITHEAD_REGISTRY=<host:port> PITHEAD_REGISTRY_CA=<ca.crt> PITHEAD_REGISTRY_COSIG
     sudo os/rauc/mkimage.sh --dev
 ```
 
-**A dev image pulls its services; only the wizard image is baked.** At first boot the appliance
-pulls `pithead-<service>:v$(cat VERSION)` for all five first-party services, and while VERSION
-leads the last release those tags exist nowhere public. Build without `PITHEAD_REGISTRY` and the
-appliance provisions, publishes dashboard credentials, and then runs ZERO containers — five
-battery legs report it and each waits up to 25 minutes (#2043). `build-image.sh` refuses such a
-build; publish the five images to a registry the builder and the guest can both reach first.
+**The image bakes the always-on services from the registry at build time.** `build-image.sh`
+pulls `pithead-<service>:v$(cat VERSION)` for the five first-party services, plus caddy and the
+docker-socket-proxy at the digests the staged compose pins, and saves each as an archive under
+`/opt/pithead/images` (#978). The build prints every archive's size. While VERSION leads the last
+release those tags exist nowhere public, so a build without `PITHEAD_REGISTRY` has nothing to
+bake; `build-image.sh` refuses it up front (#2043). Publish the five images to a registry the
+builder can reach first. The guest never contacts that registry: first boot loads the archives.
+A release build verifies each first-party image it takes from the registry against `cosign.pub`
+before it is archived; a debug build against a private registry does not. The opt-in Tari images are not baked.
 
 **A dev image ships the last release's compose file, not the tree's.** Every `image:` in
 `docker-compose.yml` is pinned by `STACK_VERSION`, and the appliance derives that from its baked
@@ -331,7 +345,7 @@ The update phase also packages its built v1 `system.img` and dev-signed v2 bundl
 asset sizes and checksums, and compares the decompressed image with the original.
 Its phase log retains the sizes and hashes; harness cleanup removes the packaged copies.
 This checks the release packaging path with test signing, not the final release-key artifacts.
-`--phase all` runs all eight — boot, update, install, provision, rig, media, fault and reset.
+Standalone `--phase all` runs the whole battery except crossupdate and tor-heal; bench-ci refuses it as a capped job, so the release cut submits phase groups instead.
 Expect roughly 25 minutes per phase, most of it image builds, so budget an evening rather
 than a coffee break. It ran five of the eight until #1064, which meant a cut that followed
 this page ran none of the destructive phases: the power cuts, the corrupt-bundle refusal, the
@@ -365,8 +379,8 @@ is the only thing standing between the hand-written boot path and a fleet.
 | Phase | Asserts | Count |
 |---|---|---|
 | `boot` | EFI boot to userspace; first-boot wizard announces itself with a console token; wizard serves the token gate on `:80`; machine-id is STABLE across a plain reboot (#895 — an empty-baked id with no restore mechanism regenerates on every boot, worse than the bug it fixes) | 4 |
-| `update` | `/data` grew to the disk and slots did not (#784); bundle installs into the spare; spare boots; **an uncommitted update reverts on reboot**; a committed update persists; **after the commit, the page served comes from the NEW dashboard image** (marker baked into the image and read back over HTTP — the tag never changes, so "containers run" proves nothing about staleness, #798); an operator can roll back off a committed version; **host identity (SSH host-key fingerprint, machine-id) survives the A/B swap** (#894/#895 — both live on `/data`, untouched by a slot swap). Then leg 4, **the dashboard OS-update action end-to-end** (#976): the machine is provisioned through the wizard's real HTTP flow, the release lookup is pointed at a bench-local server through the root-owned test seam, and the flow runs check → download (a pre-staged partial must RESUME, not restart) → verify — with the `/data`-floor and **bad-signature refusals proven against RAUC's real keyring**, refused bundles deleted — → install (in-flight flag armed, state says reboot-pending — **and the header badge carries reboot-pending plus the target version, so a reboot stays owed even with the modal closed** — nothing auto-reboots) → the explicit reboot intent → the new slot boots, the health gate commits, and the persisted **"updated" verdict reaches `/api/state`** | 15 + leg 4 |
-| `provision` | A config submitted through the wizard's real HTTP flow provisions the stack: validation, cosign-verified image pulls, containers running under podman, the provisioning units finished, dashboard served through caddy. Before the successful submission, an unreachable remote node must be refused by preflight with its safe form values retained; a separate injected post-validation setup fault must return to the setup page with a useful error and the retained values for an ordinary corrected submit (#1955). The submitted config also enables the on-box miner, so the **built-in RigForge worker** must come up on its own, wired to the machine's own stratum, with mining held behind the sync gate cleanly. A local-miner-only apply must stop the unit and remove its derived config when disabled, then start the process and render its pool when enabled again; both directions must leave the rendered environment and boot ID unchanged and restore the original configuration. After provisioning, dashboard control applies a benign setting, refuses a disruptive setting without `APPLY`, accepts it with `APPLY`, returns doctor and log-tail reports, and creates a downloadable encrypted backup; the stack and dashboard must recover after that backup (#1931/#1965). Then a **reboot with no hands on it** must return the stack unaided through `pithead-boot`. M10 cuts that live stack three times and after EVERY cut requires every pre-cut container, image digest, non-regressing monerod height, miner, Caddy, and committed slot to survive. Finally the **commit gate's honesty** (#852) requires the real `cd /data/pithead && ./pithead doctor --json` gate to PASS on the healthy still-syncing stack yet REFUSE once a revenue service is crashed. The provisioned boot also pins hugepages sizing, migration and floor-fallback behavior, and a Tari node that dies after the migrating slot commits: status, doctor and the dashboard must report it, and `./pithead up` must recover it. | Printed by the run |
+| `update` | `/data` grew to the disk and slots did not (#784); bundle installs into the spare; spare boots; **an uncommitted update reverts on reboot**; a committed update persists; **after the commit, the page served comes from the NEW dashboard image** (marker baked into the image and read back over HTTP — the tag never changes, so "containers run" proves nothing about staleness, #798); an operator can roll back off a committed version; **host identity (SSH host-key fingerprint, machine-id) survives the A/B swap** (#894/#895 — both live on `/data`, untouched by a slot swap). Then leg 4, **the dashboard OS-update action end-to-end** (#976): the machine is provisioned through the wizard's real HTTP flow, the release lookup is pointed at a bench-local server through the root-owned test seam, and the flow runs check → download (a pre-staged partial must RESUME, not restart) → verify — with the `/data`-floor and **bad-signature refusals proven against RAUC's real keyring**, refused bundles deleted — → install (in-flight flag armed, state says reboot-pending — **and the header badge carries reboot-pending plus the target version, so a reboot stays owed even with the modal closed** — nothing auto-reboots) → the explicit reboot intent → the new slot boots and **moves the persisted step to verifying before its gate decides** (#3909: a planted `os-reboot` intent in that window is REFUSED with the "already running" reason and an audit entry, and the boot id does not change) → the health gate commits, and the persisted **"updated" verdict reaches `/api/state`** | 15 + leg 4 |
+| `provision` | A config submitted through the wizard's real HTTP flow provisions the stack: validation, provisioning from the baked image set with the test registry cut off from the guest and no image pulled before its archive loaded (#978), containers running under podman, the provisioning units finished, dashboard served through caddy. Before the successful submission, an unreachable remote node must be refused by preflight with its safe form values retained; a separate injected post-validation setup fault must return to the setup page with a useful error and the retained values for an ordinary corrected submit (#1955). The submitted config also enables the on-box miner, so the **built-in RigForge worker** must come up on its own, wired to the machine's own stratum, with mining held behind the sync gate cleanly. A local-miner-only apply must stop the unit and remove its derived config when disabled, then start the process and render its pool when enabled again; both directions must leave the rendered environment and boot ID unchanged and restore the original configuration. After provisioning, dashboard control applies a benign setting, refuses a disruptive setting without `APPLY`, accepts it with `APPLY`, returns doctor and log-tail reports, and creates a downloadable encrypted backup; the stack and dashboard must recover after that backup (#1931/#1965). Then a **reboot with no hands on it** must return the stack unaided through `pithead-boot`. M10 cuts that live stack three times and after EVERY cut requires every pre-cut container, image digest, non-regressing monerod height, miner, Caddy, and committed slot to survive. Finally the **commit gate's honesty** (#852) requires the real `cd /data/pithead && ./pithead doctor --json` gate to PASS on the healthy still-syncing stack yet REFUSE once a revenue service is crashed. The provisioned boot also pins hugepages sizing, migration and floor-fallback behavior, and a Tari node that dies after the migrating slot commits: status, doctor and the dashboard must report it, and `./pithead up` must recover it. | Printed by the run |
 | `install` | The image boots as **removable** media (usb bus — the gate keys on it); the inventory offers the internal disk and never the boot medium; the real installer runs; the machine then boots from the target alone with a **complete** copy (`/var/lib/dpkg` — the overlay made an incomplete copy easy and invisible), a fresh machine-id, `/data` sized to the target, and the wizard serving. Then the **reinstall leg** plants a sentinel in `/data`, installs over the same disk, and requires the sentinel afterwards. After Fresh Start returns to removable media, the harness waits up to 180 seconds for the setup page before the remaining wipe and plant writes, so firstboot's read-only target probes finish first. The keep leg reinstalls from a **newer stick** over `/data` that holds the old dashboard image and digest record; the image ID and served page must change (#798). Its setup reports the mount, load, digest, image-lookup, database-cleanup and unmount sub-steps; a failure retains captured stderr privately beside the harness's existing SSH scratch file, without requiring an exported `TMPDIR`, and prints at most 20 source lines plus summary metadata, clipped to 240 columns, with terminal controls removed. Database cleanup and unmount are attempted after a mounted setup fails, and either cleanup failure rejects the plant even if an image ID was found. A 1.x `xmrig_proxy` pre-fill must migrate to `xvb` without carrying the removed key (#1954). The restore leg uploads the checked-in encrypted v1.20.0 fixture to an existing appliance disk, then proves the created P2Pool container carries its configured wallet, Tor identity, opaque RPC/onion secrets, and both fixture and target chain-data sentinels without a resync; its dashboard password survives with the archived bcrypt and fingerprint kept exactly, and authenticates with them (#2001/#2230/#2579). The startup probe requires the fresh sync-gate hold first. Before its one start, it rejects prior crashes, restarts and OOM kills; a stopped exit 137 is eligible only when bounded logs from that container start show both SIGTERM and stopping. After proving the sync-gate hold, the harness pauses the dashboard, starts the restored P2Pool container once, and samples its identity, running state, exit code and restart count four times over 30 seconds. Every sample must report the same container, running with exit code zero and zero restarts. The harness then stops P2Pool, restores the dashboard and rechecks its hold; failures name the probe checkpoint and include bounded daemon and kernel diagnostics. Prior stop evidence is escaped and limited to 30 lines of 240 columns; the start bound uses the shared Go-time-to-RFC3339 converter. This is startup proof without synced mining. The fixture's removed 1.x keys migrate as [configuration](../configuration.md) documents: `xmrig_proxy.*` moves unchanged to `xvb.*`, the rendered XvB endpoint and donor id use them, `telegram.control` is dropped, and no `config.json.bak-1x` is left on `/data` because the archive is the pre-migration copy. | 38 |
 | `rig` | The removable image installs the RigForge role, which mines from the baked binary with no stack containers and follows the A/B update contract. M13 cuts power while it mines, then requires a new boot, unattended mining, and the committed slot to return. | Printed by the run |
 | `media` | Checked host construction must finish before attachment: readiness is bounded to 5 seconds, and formatting, mount or cleanup failure ends the phase before its product assertions. Cleanup verifies loop and mount ownership and retains resources when unmount is unproved. A valid physical-presence config stick shows the exact diff, applies after its countdown, is consumed, and cancels when removed mid-countdown. | Printed by the run |
@@ -386,8 +400,9 @@ Hardware: one x86-64 machine with UEFI, ≥ 16 GiB RAM, an internal SSD/NVMe, wi
 ethernet, and a USB stick. A second disk makes M4 and M5 meaningful.
 
 **M1 — flash and boot.** Write the image to the USB stick. Disable Secure Boot in firmware,
-then boot the target from it. Expected: reaches userspace. Secure Boot support is deferred past
-2.0.0 to `v2.x - post-GA` (#2187); the KVM boot row records the current failure.
+then boot the target from it. Expected: reaches userspace. Secure Boot is unsupported by design
+(#2187); follow the [install guide's firmware instructions](../appliance.md#2-boot-the-machine-from-the-stick).
+The KVM boot row records a measured non-boot as the expected state for every image version.
 
 **M2 — discovery.** Read the token from the console, then find the box from another machine
 at `http://pithead.local` and at the IP it printed. Expected: both load the token gate, and
@@ -488,6 +503,11 @@ that archive with the kit's passphrase, and finish installation. Expected: the n
 the restored config, its payout wallet and onion address exactly match the recorded values, and
 the dashboard answers. Keep the timestamp with the release evidence so the archive is unambiguous.
 
+**M17 — dashboard power-off and physical-button restart.** Follow the
+[M17 hardware check](manual-qa/appliance/13b-updates-restore-and-media.md#m17--clean-shutdown-and-physical-button-restart).
+The appliance must power off on its own, then boot and resume mining after a physical button press.
+KVM verifies the software round trip; the button and firmware remain hardware evidence.
+
 **M16 — change settings after provisioning.** In Configuration, change one benign energy value,
 preview it, apply it, reload, and confirm it persisted. Then point one node endpoint at a reachable
 test node: confirm the preview warns, verify a commit without the literal `APPLY` is refused, type
@@ -549,12 +569,12 @@ channels share the final cut commit, one version and one GitHub Release.
    operator-visible change included since prep and set its heading to the current UTC date.
    `release.sh` publishes that heading verbatim. Every gate, build and tag below uses that final
    cut commit. Run `make lint && make test`. Do not hand-run the KVM battery on this commit:
-   submit two independent bench-ci `tier4-kvm` jobs on this exact SHA, with
-   `timeout_minutes=240` each: `boot,update,install,provision` and
-   `rig,rigmedia,media,fault,reset,image-upgrade,stack`. Record both job IDs in the release issue.
-   Follow [Releasing § Which gates are automated](releasing.md#which-gates-are-automated-and-which-are-not)
-   for wallet preparation and the final status-gated e2e leg. An e2e failure must not cancel
-   either KVM group. Stage 1 requires a green `bench-ci/tier4` status on this SHA. `make lint-sh`
+   submit the four bench-ci `tier4-kvm` jobs on this exact SHA from
+   [Releasing § Which gates are automated](releasing.md#which-gates-are-automated-and-which-are-not):
+   the boot and rig groups, the provision job against the seeded baseline and the crossupdate job
+   from the previous release. Record every job ID in the release issue. Follow the same section for
+   wallet preparation and the final status-gated e2e leg. An e2e failure must not cancel any KVM
+   job. Stage 1 requires a green `bench-ci/tier4` status on this SHA. `make lint-sh`
    refuses to run on any shellcheck but the pinned one and names the
    version it found alongside the one it wants; `make -s print-shellcheck-version` prints the pin.
    A distro build reports different findings over the same files, so a skew reds the cut for
@@ -668,7 +688,7 @@ channels share the final cut commit, one version and one GitHub Release.
    ```
 
    Record both sizes and checksums in the release issue. Stop if either asset reaches 2 GiB.
-   Run the manual battery (M1–M10, M11–M13 for any release touching the rig role, M15 and M16) on
+   Run the manual battery (M1–M10, M11–M13 for any release touching the rig role, M15, M16 and M17) on
    real hardware by flashing `pithead-os-${tag}.img.xz` with the command in
    [the appliance guide](../appliance.md#1-write-the-image-to-a-usb-stick). The soak starts from
    that same compressed artifact. Record results. The human half of a

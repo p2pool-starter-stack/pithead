@@ -74,13 +74,16 @@ nodes it runs itself, so inbound connections need no port forwarding and do not 
 node set to `remote` publishes no onion here — it accepts its own peers where it runs. Monero and Tari route P2P and transaction
 traffic over Tor, and their old clearnet DNS lookups are closed.
 
-The two former clearnet yield paths are Tor-by-default as of v1.1, each with a yield-vs-privacy opt-out:
+P2Pool and XvB yield paths are Tor-by-default as of v1.1, each with a yield-vs-privacy opt-out:
 
 - P2Pool's outbound sidechain peers (#165) are Tor-routed by default. You may opt into clearnet
   (`p2pool.clearnet: true`) for ~10 % more yield on `mini`, at the cost of exposing your IP; see the
   [Tor-vs-clearnet benchmark](benchmarks/tor-vs-clearnet.md).
 - XvB donation mining (#166), only if XvB is enabled: the donation connection to `xmrvsbeast.com`
   is Tor-routed by default (opt out with `xvb.tor: false`). The XvB *stats* fetch is Tor-routed too.
+- The [project donation](donation.md#route-and-privacy), once a release publishes its destination,
+  also defaults to Tor. Direct routing (`donation.tor: false`) exposes your IP for a clearnet
+  endpoint; an onion endpoint still requires Tor. The feature ships off and hidden.
 
 What still touches clearnet, and so can reveal your IP:
 
@@ -107,6 +110,14 @@ else to P2Pool. Because the XvB raffle picks winners at random, donating above a
 earns nothing extra. See
 [Architecture › Algorithmic switching](architecture.md#algorithmic-switching) and the `xvb.*`
 keys in [Configuration](configuration.md#configuration-reference).
+
+### Is the project donation mandatory?
+
+No. It is off by default and hidden until a release publishes the project destination.
+It sends a chosen time slice of hashrate to the project, reducing the time earning your
+own P2Pool payouts. It is separate from XvB, XMRig's developer fee and `proxy.donate_level`.
+See [Project donation](donation.md) for cost estimates, receipt verification and how to stop
+it, and [Privacy](privacy.md#project-donation-mining) for the route disclosure.
 
 ### Do I have to sign up for the XvB raffle?
 
@@ -163,12 +174,12 @@ HugePages and P2Pool don't shrink. Full sizing and the per-mode totals are in
 ### How do I know a payout actually arrived?
 
 Give the stack a private view key and it confirms payouts on-chain. Set `monero.view_key` (and for
-Tari, `tari.view_key` with a dual-key payout address) and a view-only wallet scans your local node for
+Tari, `tari.view_key` with a dual-key payout address) and a view-only wallet scans your node (the local one, or the remote Monero node you configured) for
 incoming payouts; the dashboard's earnings card then shows confirmed totals beside the estimate,
 and a `payout_confirmed` alert fires once per payout. A view key can see incoming amounts but never
-spend. Payout confirmation needs the local node for that chain: a view key set alongside
-`monero.mode: remote` or `tari.mode: remote` is refused at `apply`, since scanning through someone
-else's daemon changes the trust story. See
+spend. Through a remote node only Monero is supported: that node's operator sees the scan requests and can
+hide or misreport payouts, and a `tari.view_key` set alongside `tari.mode: remote` is refused at
+`apply`. See
 [Dashboard › Payout confirmation](dashboard.md#payout-confirmation) — including
 [how to get the view keys](dashboard.md#getting-your-view-keys) from your wallets.
 

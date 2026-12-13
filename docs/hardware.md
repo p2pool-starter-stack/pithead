@@ -54,7 +54,7 @@ plus headroom for the OS. Per-component breakdown, from each project's own guida
 | **[Tari base node](https://www.tari.com/integration-guide)** (`minotari_node`) | **4 GB** minimum, **8 GB+** recommended; grows over time | auto (`tari.mem_limit`) | **~150 GB estimate** SSD — and growing | Budget for it whenever it runs here. The stack caps its memory so growth can't take the host down. Not run at all with `tari.mode: remote` or `off`. |
 | **XMRig proxy · Tor · dashboard** | a few hundred MB combined | 512 MB each | a few GB (Docker images) | These coordinate and serve the UI. They don't mine, so no special CPU. |
 | **Caddy · Docker socket proxies** | small | 128 MB each | — | Serve the dashboard and mediate its Docker access. |
-| **Payout confirmation** (`wallet-rpc`, `tari-wallet`) | only when enabled | 2 GB · 512 MB | small (view-only wallet state) | Started only when `monero.view_key` / `tari.view_key` are set — and both are refused in that node's `remote` mode, since the scan needs a local node. |
+| **Payout confirmation** (`wallet-rpc`, `tari-wallet`) | only when enabled | 2 GB · 512 MB | small (view-only wallet state) | Started only when `monero.view_key` / `tari.view_key` are set — and `tari.view_key` is refused in `remote` mode, since the Tari scan needs a local node. A remote Monero node is supported with its own trust and routing rules. |
 
 Add the three heavy services' RAM (Monero 4 GB, P2Pool ~2.3 GB, Tari 4 GB) plus a couple of GB for
 the OS, page cache, and supporting containers, and you reach the 16 GB minimum above.
@@ -70,7 +70,7 @@ Both chains keep growing; ~100+ GB/year combined is a planning estimate, not a m
 That's why the table lists a 600 GB minimum and
 recommends more: for a set-and-forget host, put it on a 2–4 TB SSD. In September 2026, a Monero node
 synced from genesis with pruning enabled consumed 285.8 GB. Its first startup logged the branch that
-Monero 0.18.5.1 enters only when the database has no pruning seed; that branch runs the prune
+The Monero 0.18.5.1 then running enters only when the database has no pruning seed; that branch runs the prune
 operation, which writes the seed, before synchronization starts
 ([core](https://github.com/monero-project/monero/blob/v0.18.5.1/src/cryptonote_core/cryptonote_core.cpp#L723-L734),
 [LMDB](https://github.com/monero-project/monero/blob/v0.18.5.1/src/blockchain_db/lmdb/db_lmdb.cpp#L2049-L2101)).
@@ -273,9 +273,10 @@ Either way it must be a node you control, and the requirements differ per chain.
 [Remote Tari node](configuration.md#remote-tari-node) — including how to make *this* stack the
 serving side for another one.
 
-> NOTE: on-chain payout confirmation scans against local nodes only, so `monero.view_key` is refused
-> with `monero.mode: remote` and `tari.view_key` with `tari.mode: remote`. Setup fails with that
-> reason rather than scanning through someone else's daemon.
+> NOTE: on-chain payout confirmation through a remote node is supported for Monero only, with the
+> trust and routing rules in [Dashboard › Payout confirmation through a remote Monero node](dashboard.md#payout-confirmation-through-a-remote-monero-node).
+> `tari.view_key` is refused with `tari.mode: remote`. Setup fails with that reason rather than
+> scanning through someone else's daemon.
 
 ---
 

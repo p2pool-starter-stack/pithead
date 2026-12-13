@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export TMPDIR="${TMPDIR:-${RUNNER_TEMP:?set TMPDIR or RUNNER_TEMP}}"
+export TMPDIR="${TMPDIR:-${RUNNER_TEMP:-/tmp}}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 python3 "$HERE/selftest-migration-recovery.py"
 # shellcheck source=tests/os/migration-recovery.sh
@@ -124,6 +124,13 @@ fail() {
     }
     provisioning_settled() { :; }
     provisioning_setup_failed() { return 1; }
+    (
+        bad() { printf '%s' "$*" >"$T/bad"; }
+        _wizard_provision_capture() { fail 'version mismatch reached provisioning'; }
+        _ssh() { if [ "$1" = 'cat /opt/pithead/VERSION' ]; then echo 0.0.0; else git rev-parse origin/develop; fi; }
+        if migration_prepare_old; then fail 'unequal baseline version accepted'; fi
+        grep -Fq "old=0.0.0 candidate=$(tr -d '[:space:]' <VERSION)" "$T/bad" || fail 'version refusal does not name both versions'
+    )
     sensitive_live_config() {
         python3 - "$HERE" "$T/form" <<'PYFIX'
 import importlib.util, json, sys
@@ -208,13 +215,13 @@ source "$HERE/phases/provision-migration.sh"
 monero_container=$(awk '$0 == "  monerod:" {service=1} service && /container_name:/ {print $2; exit}' "$HERE/../../docker-compose.yml")
 tari_container=$(awk '$0 == "  tari:" {service=1} service && /container_name:/ {print $2; exit}' "$HERE/../../docker-compose.yml")
 [ -n "$monero_container" ] && [ -n "$tari_container" ] || fail 'chain container names missing from Compose'
-for missing in none candidate commit hold claim stopped startup startup_monerod startup_tari marker; do
+for missing in none candidate commit hold claim stopped startup startup_monerod startup_tari marker fallback_fail; do
     (
         pv_user=user pv_pass=pass marker=""
         calls="$T/calls"
         : >"$calls"
         ok() { :; }
-        bad() { :; }
+        bad() { echo "$1" >>"$T/bad"; }
         info() { :; }
         sleep() { :; }
         migration_prepare_old() { :; }
@@ -266,15 +273,52 @@ for missing in none candidate commit hold claim stopped startup startup_monerod 
         migration_wait_for_mining() { grep -qx remote "$calls" || fail 'recovery without configuration'; }
         approval_restore_pending() { echo restore >>"$calls"; }
         phase_provision_chain_fault_after_release() { grep -qx restore "$calls" || fail 'fault before restore'; }
-        phase_provision_same_version_fallback() { echo same-version >>"$calls"; }
+        phase_provision_same_version_fallback() {
+            echo same-version >>"$calls"
+            [ "$missing" != fallback_fail ]
+        }
         phase_provision_floor_fallback_leg() { echo floor >>"$calls"; }
-        _phase_provision_migration
+        rm -f "$T/bad"
+        if _phase_provision_migration; then rc=0; else rc=$?; fi
+        if [ "$missing" = fallback_fail ]; then
+            [ "$rc" -ne 0 ] || fail 'failed same-version fallback did not fail the phase'
+            grep -qx same-version "$calls" || fail 'same-version leg did not run'
+            ! grep -qx floor "$calls" || fail 'floor install started on an unverified guest'
+            grep -q 'data-floor fallback leg was not exercised' "$T/bad" || fail 'unexercised floor leg not reported'
+            exit 0
+        fi
         if [ "$missing" = none ]; then
             grep -qx remote "$calls" || fail 'complete commit proof did not recover'
         elif grep -qx remote "$calls"; then
             fail "$missing proof was replaced by remote readiness"
         fi
         grep -qx same-version "$calls" && grep -qx floor "$calls" || fail 'fallback coverage lost'
+    )
+done
+for case in clean gate state hold; do
+    (
+        cd "$HERE/../.." || exit 1
+        : >"$T/bad"
+        ok() { :; }
+        bad() { echo "$1" >>"$T/bad"; }
+        _build_bundle() { echo "$T/fault"; }
+        _floor_stage() { :; }
+        _floor_os_update() { :; }
+        _floor_fallback_wait() { :; }
+        _floor_state() { if [ "$case" = state ]; then echo wrong; else echo "9||"; fi; }
+        _ssh() {
+            case "$1" in
+            'cat /data/pithead/.os-data-floor') echo 9 ;;
+            *'fallback stays armed'*) [ "$case" != gate ] ;;
+            *'holding chain services'*) [ "$case" = hold ] ;;
+            esac
+        }
+        if phase_provision_same_version_fallback; then rc=0; else rc=$?; fi
+        if [ "$case" = clean ]; then
+            [ "$rc" -eq 0 ] && [ ! -s "$T/bad" ] || fail 'clean fallback was reported unsettled'
+        else
+            [ "$rc" -ne 0 ] && [ -s "$T/bad" ] || fail "$case fallback failure returned success"
+        fi
     )
 done
 echo 'selftest-migration-recovery: PASS'

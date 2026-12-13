@@ -33,9 +33,25 @@ DIY steps that apply there.
 | Backup and restore | [11.1–11.4](diy/11-backup-restore-resets.md), [S5](release/scenarios.md) | [13.13, 13.14, 13.14a](appliance/13b-updates-restore-and-media.md) |
 | Resets and removal | [11.5–11.7](diy/11-backup-restore-resets.md) | [15.2, 15.3](appliance/15-rename-and-resets.md) |
 | Power loss | [S3](release/scenarios.md) | [13.19](appliance/13b-updates-restore-and-media.md) |
+| Dashboard reboot and clean power-off | Hidden; use the host shell | [M17 physical-button restart](appliance/13b-updates-restore-and-media.md#m17--clean-shutdown-and-physical-button-restart) |
 | Machine name | [1.4](diy/01-fresh-install.md) (the hostname prompt) | [15.1](appliance/15-rename-and-resets.md) |
 | Headless setup and recovery | Not applicable: a DIY host has its own shell. | [13.16, 13.17, 13.23](appliance/13b-updates-restore-and-media.md) |
 | [Rigs](README.md#glossary) | Not applicable: a DIY rig is a RigForge install, tested in that project. | [14.1–14.4](appliance/14-rigforge-rig.md) |
+
+## Automated checklist coverage
+
+`tests/stack/test_checklist.sh`, run by block 1 of `tests/stack/run.sh`, validates all four
+[sample configs](sample-configs.md) with synthetic fixture credentials. It checks all 17
+[Broken configs](sample-configs.md#broken-configs) rows through dry-run and normal apply,
+except the final onion-without-login row, which is dry-run only. Each refusal checks the
+message, nonzero exit, unchanged rendered `.env` and absence of Compose startup; dry runs
+also preserve the candidate config. Placeholder values must stay out of the output.
+The table's mutations and their order must match the test cases.
+`tests/stack/test_checklist_cases.py`, called by the checklist test, checks table-cell
+whitespace and rejects added rows without matching mutations.
+
+Step [6.5](diy/06-settings-command-line.md) keeps the normal-apply onion-password generation,
+cancellation, login and restoration checks manual.
 
 ## Re-cut coverage
 
@@ -44,9 +60,9 @@ Which steps prove each issue the 2.0.0 re-cut fixed or added. **Shipped** means 
 
 | Issue | What it requires | Steps | Wording |
 |---|---|---|---|
-| [#3090](https://github.com/p2pool-starter-stack/pithead/issues/3090) | `setup`, `up` and [`apply`](README.md#glossary) always print the pool URL and the [stratum](README.md#glossary) password (`none set` when there is none); a toggle-only `apply` still converges the local miner | [1.4, 1.5](diy/01-fresh-install.md), [6.9](diy/06-settings-command-line.md), [13.8a](appliance/13a-install-and-first-boot.md) | Shipped (#3101) |
+| [#3090](https://github.com/p2pool-starter-stack/pithead/issues/3090) | `setup`, `up` and [`apply`](README.md#glossary) always print the pool URL and [stratum](README.md#glossary) authentication state (`none set` when there is none) without printing a configured password; a toggle-only `apply` still converges the local miner | [1.4, 1.5](diy/01-fresh-install.md), [6.9](diy/06-settings-command-line.md), [13.8a](appliance/13a-install-and-first-boot.md) | Shipped (#3101) |
 | [#3091](https://github.com/p2pool-starter-stack/pithead/issues/3091) | A required Tari rejects workers only after its RPC has been unreachable 10–15 minutes (15 shipped); migrating, starting and syncing only alert; Tari alerts ignore `tari_required`; an unreachable Monero node, local or remote, always rejects | [1.12](diy/01-fresh-install.md), [2.3a](diy/02-upgrade.md), [8.5](diy/08-alerts-telegram.md), [10.5, 10.6](diy/10-node-and-pool-modes.md) | Shipped (#3093) |
-| [#3092](https://github.com/p2pool-starter-stack/pithead/issues/3092) | The stratum password is opt-in (default off) in both [wizards](README.md#glossary) and shows on the hand-off card, in **Connect a miner** and in CLI output, also on a LAN dashboard with no login; an [onion](README.md#glossary) dashboard always has a login | [1.4, 1.4a](diy/01-fresh-install.md), [5.12](diy/05-dashboard-tour.md), [10.7](diy/10-node-and-pool-modes.md), [13.6, 13.6a, 13.8](appliance/13a-install-and-first-boot.md), last row of [Broken configs](sample-configs.md#broken-configs) | Shipped (#3107) |
+| [#3092](https://github.com/p2pool-starter-stack/pithead/issues/3092) | The stratum password is opt-in (default off) in both [wizards](README.md#glossary) and shows on the hand-off card and in **Connect a miner**, also on a LAN dashboard with no login; an [onion](README.md#glossary) dashboard always has a login | [1.4, 1.4a](diy/01-fresh-install.md), [5.12](diy/05-dashboard-tour.md), [10.7](diy/10-node-and-pool-modes.md), [13.6, 13.6a, 13.8](appliance/13a-install-and-first-boot.md), last row of [Broken configs](sample-configs.md#broken-configs) | Shipped (#3107) |
 | [#3094](https://github.com/p2pool-starter-stack/pithead/issues/3094) | Enabling Tari on a box that is already mining keeps Monero mining while Tari syncs | [10.2](diy/10-node-and-pool-modes.md), [13.22](appliance/13b-updates-restore-and-media.md) | Shipped (#3102) |
 | [#3096](https://github.com/p2pool-starter-stack/pithead/issues/3096) and [#2732](https://github.com/p2pool-starter-stack/pithead/issues/2732) | One view-only wallet per (address, [view key](README.md#glossary)), adopted on upgrade; a fresh wallet starts near the tip; a key that does not match the address is refused; Tari confirmation needs a dual-key address and asks for the view key only | [2.3](diy/02-upgrade.md), [6.4a, 6.4b](diy/06-settings-command-line.md), [7.5](diy/07-settings-dashboard.md) | Shipped (#3113) |
 | [#3097](https://github.com/p2pool-starter-stack/pithead/issues/3097) | A payout-address change is confirmed by typing its last 8 characters, everywhere | [6.4](diy/06-settings-command-line.md), [7.5](diy/07-settings-dashboard.md), [13.8](appliance/13a-install-and-first-boot.md) | Shipped (#3105) |

@@ -346,6 +346,12 @@ esac
 exit 0
 EOF
     chmod +x "$bin/docker"
+    cat >"$bin/curl" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >>"${0%/*}/curl.log"
+exit 7
+EOF
+    chmod +x "$bin/curl"
 }
 ST="$SANDBOX/status"
 mkdir -p "$ST/bin"
@@ -366,12 +372,17 @@ rc=$?
 assert_rc "status: node down exits 1" "$rc" "1"
 assert_contains "status: proxy stop is intentional" "$out" "likely intentional"
 
-# A genuinely stopped miner is the intentional #35 sync hold, so status exits 0.
 PROXY_ONLY="${ALL_UP/xmrig-proxy=running:none/xmrig-proxy=exited:none}"
+: >"$ST/bin/curl.log"
 out="$(cd "$ST" && FAKE_STATES="$PROXY_ONLY" PATH="$ST/bin:$PATH" ./pithead status 2>&1)"
 rc=$?
 assert_rc "status: proxy stop under sync hold exits 0" "$rc" "0"
 assert_contains "status: proxy stop notes sync hold" "$out" "finish syncing"
+if command -v jq >/dev/null 2>&1; then
+    assert_contains "status: the sync probe reached the stub, not a live dashboard" "$(cat "$ST/bin/curl.log" 2>/dev/null)" "http://127.0.0.1:8000/api/state"
+else
+    bad "status: the sync probe reached the stub, not a live dashboard" "jq is not on PATH, so status never probes /api/state; install jq"
+fi
 
 P2POOL_ONLY="${ALL_UP/p2pool=running:none/p2pool=exited:none}"
 out="$(cd "$ST" && FAKE_STATES="$P2POOL_ONLY" PATH="$ST/bin:$PATH" ./pithead status 2>&1)"
@@ -421,3 +432,24 @@ assert_contains "doctor runs to the summary" "$out" "Diagnostics summary"
 assert_contains "doctor flags the unreachable daemon" "$out" "Docker daemon is not reachable"
 assert_rc "doctor exits 1 on a critical FAIL" "$rc" "1"
 assert_contains "doctor header carries the version (#386)" "$out" "Version: pithead v9.9.9"
+
+echo "== unit: DIY dashboard-host drift warning (#3810) =="
+drift_run() {
+    (
+        cd "$SANDBOX" || exit 1
+        # shellcheck source=/dev/null  # CLI is its own lint root (#2632)
+        source "$STACK"
+        set +e
+        is_appliance() { [ "${FAKE_APPLIANCE:-0}" = 1 ]; }
+        config_get() { printf '%s' "${FAKE_CFG_HOST-auto}"; }
+        env_get() { printf '%s' "${FAKE_ENV_HOST-old-box}"; }
+        hostname() { printf '%s' "${FAKE_OS_HOST-new-box}"; }
+        check_dashboard_host_drift
+    ) 2>&1
+}
+out="$(drift_run)"
+assert_contains "auto + drift warns with the apply hint" "$out" "run './pithead apply'"
+assert_contains "the warning names both the hostname and the stale address" "$out" "'new-box' but .env still advertises 'old-box'"
+assert_eq "an explicit dashboard.host pin stays quiet" "$(FAKE_CFG_HOST=garden-box drift_run)" ""
+assert_eq "no drift stays quiet" "$(FAKE_ENV_HOST=new-box drift_run)" ""
+assert_eq "the appliance reconciles instead of warning" "$(FAKE_APPLIANCE=1 drift_run)" ""

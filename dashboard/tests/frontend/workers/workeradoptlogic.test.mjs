@@ -9,10 +9,12 @@
 // error) if its guard were removed or its regex/range check inverted — the paired "accepted" tests
 // on well-formed input catch the opposite direction (a guard so tight it refuses everything).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import {
   buildAdoptedConfig,
+  buildRemovedConfig,
   DEFAULT_API_PORT,
   DEFAULT_CONTROL_PORT,
   hostIsInternal,
@@ -161,6 +163,15 @@ test("hostIsInternal: a hostname that would resolve elsewhere is not caught here
   assert.equal(hostIsInternal("a-hostname-that-is-not-a-known-alias"), false);
 });
 
+test("hostIsInternal agrees with the shared internal-host vectors", () => {
+  const url = new URL("../../fixtures/rule-vectors/internal-host.txt", import.meta.url);
+  for (const line of readFileSync(url, "utf8").trim().split("\n")) {
+    const [host, subnet, expected] = line.split(" ");
+    const got = hostIsInternal(host, subnet === "-" ? undefined : subnet);
+    assert.equal(got, expected === "internal", line);
+  }
+});
+
 // --- buildAdoptedConfig ----------------------------------------------------------------------
 
 test("buildAdoptedConfig: appends the new descriptor to an empty workers.list[]", () => {
@@ -207,4 +218,30 @@ test("buildAdoptedConfig: trims stray whitespace off host and token", () => {
   const cfg = buildAdoptedConfig({}, "rig1", " 10.0.0.9 ", "8081", "8082", " tok \n");
   assert.equal(cfg.workers.list[0].host, "10.0.0.9");
   assert.equal(cfg.workers.list[0].token, "tok");
+});
+
+test("validateAdoptFields: a blank token is allowed only when optional", () => {
+  assert.equal(validateAdoptFields("10.0.0.9", "8081", "8082", "", true), "");
+  assert.notEqual(validateAdoptFields("10.0.0.9", "8081", "8082", ""), "");
+  assert.notEqual(validateAdoptFields("10.0.0.9", "8081", "8082", "short", true), "");
+});
+
+test("buildAdoptedConfig: an existing name is replaced in place and keeps its masked token", () => {
+  const live = { workers: { list: [
+    { name: "rig1", host: "10.0.0.9", token: { __secret__: true } },
+    { name: "rig2", host: "10.0.0.10", token: { __secret__: true } },
+  ] } };
+  const cfg = buildAdoptedConfig(live, "rig1", "10.0.0.77", "8081", "8082", "");
+  assert.deepEqual(cfg.workers.list[0], {
+    name: "rig1", host: "10.0.0.77", port: 8081, control_port: 8082, token: { __secret__: true },
+  });
+  assert.deepEqual(cfg.workers.list[1], live.workers.list[1]);
+});
+
+test("buildRemovedConfig: drops only the named descriptor", () => {
+  const live = { p2pool: { pool: "mini" }, workers: { list: [{ name: "rig1" }, { name: "rig2" }] } };
+  const cfg = buildRemovedConfig(live, "rig1");
+  assert.deepEqual(cfg.workers.list, [{ name: "rig2" }]);
+  assert.equal(cfg.p2pool.pool, "mini");
+  assert.equal(live.workers.list.length, 2);
 });

@@ -12,6 +12,8 @@ specific broken test, not a vague coverage drop:
     kill that.
 """
 
+from pathlib import Path
+
 import pytest
 
 from mining_dashboard.service.workers.worker_adopt import (
@@ -29,6 +31,9 @@ from mining_dashboard.service.workers.worker_adopt import (
 )
 
 VALID_ENTRY = {"name": "rig1", "host": "10.0.0.9", "control_port": 8082, "token": "tok-123"}
+_INTERNAL_HOST_VECTORS = (
+    Path(__file__).parents[2] / "fixtures" / "rule-vectors" / "internal-host.txt"
+)
 
 
 def test_regexes_have_no_intra_repo_drift():
@@ -150,13 +155,19 @@ class TestNewWorkerEntries:
         live = {"workers": {"list": [VALID_ENTRY]}}
         assert new_worker_entries(live, dict(live)) == []
 
-    def test_edited_existing_entry_is_not_new(self):
-        # A repoint of rig1's host is NOT a "new entry" to validate — it's a non-append change the
-        # host's own add-only gate refuses outright. Misclassifying it as "new" would validate its
-        # SHAPE (which can pass) and never flag that it touches an existing descriptor at all.
+    def test_repointed_existing_entry_is_returned_for_validation(self):
         live = {"workers": {"list": [VALID_ENTRY]}}
-        staged = {"workers": {"list": [{**VALID_ENTRY, "host": "ATTACKER"}]}}
+        repointed = {**VALID_ENTRY, "host": "10.0.0.77"}
+        assert new_worker_entries(live, {"workers": {"list": [repointed]}}) == [repointed]
+
+    def test_credential_only_edit_is_not_returned(self):
+        live = {"workers": {"list": [VALID_ENTRY]}}
+        staged = {"workers": {"list": [{**VALID_ENTRY, "token": "other-token"}]}}
         assert new_worker_entries(live, staged) == []
+
+    def test_non_object_staged_entry_is_returned_for_validation(self):
+        live = {"workers": {"list": [VALID_ENTRY]}}
+        assert new_worker_entries(live, {"workers": {"list": ["junk"]}}) == ["junk"]
 
     def test_removed_entry_is_not_new(self):
         rig2 = {"name": "rig2", "host": "10.0.0.10", "token": "tok-456"}
@@ -214,6 +225,16 @@ class TestValidateNewWorkerEntries:
             "network": {"subnet": "172.28.0.0/24"},
         }
         assert validate_new_worker_entries(live, staged) != ""
+
+    def test_repoint_onto_loopback_refused(self):
+        live = {"workers": {"list": [VALID_ENTRY]}}
+        staged = {"workers": {"list": [{**VALID_ENTRY, "host": "127.0.0.1"}]}}
+        assert "resolves inside" in validate_new_worker_entries(live, staged)
+
+    def test_repoint_with_a_masked_token_is_refused(self):
+        live = {"workers": {"list": [VALID_ENTRY]}}
+        masked = {**VALID_ENTRY, "host": "10.0.0.77", "token": {"__secret__": True}}
+        assert "token" in validate_new_worker_entries(live, {"workers": {"list": [masked]}})
 
     def test_new_entry_on_ordinary_lan_address_is_unaffected(self):
         # The fix must not break the feature: a real rig at a real LAN address still adopts fine.
@@ -344,6 +365,12 @@ class TestHostIsInternal:
         # returned address — lives in pithead's `_control_host_is_internal` and runs at commit
         # time on the host; see tests/stack/control/test-control-add-only-ssrf.sh for that coverage.
         assert host_is_internal("a-hostname-that-is-not-a-known-alias", {}) is False
+
+    @pytest.mark.parametrize("row", _INTERNAL_HOST_VECTORS.read_text().splitlines())
+    def test_agrees_with_the_shared_internal_host_vectors(self, row):
+        host, subnet, expected = row.split(" ")
+        live = {} if subnet == "-" else {"network": {"subnet": subnet}}
+        assert host_is_internal(host, live) is (expected == "internal")
 
 
 class TestFleetApiPort:

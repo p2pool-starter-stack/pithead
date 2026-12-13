@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # A failed backup restore must stop later faults before they touch an unhealthy stack (#2501).
 set -uo pipefail
+lifecycle_mining_step() {
+    shift
+    "$@"
+}
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tests/integration/lib.sh
@@ -8,7 +12,7 @@ source "$HERE/../lib.sh"
 
 echo "== lifecycle restore health gates fault injection (#2501) =="
 
-LIFECYCLE_SRC="$(sed -n '/^run_lifecycle() {$/,/^}$/p' "$HERE/../lib/run-lifecycle.sh")"
+LIFECYCLE_SRC="$(sed -n '/^_run_lifecycle() {$/,/^}$/p' "$HERE/../lib/run-lifecycle.sh" | sed '1s/^_run_lifecycle/run_lifecycle/')"
 assert_eq "the extraction is the whole lifecycle function" \
     "$(printf '%s\n' "$LIFECYCLE_SRC" | sed -n '1p;$p' | tr '\n' ' ')" "run_lifecycle() { } "
 
@@ -18,6 +22,8 @@ drive_restore() { # <healthy: yes|no> [*-fails|archive-missing|verify-fails] -> 
         IT_FAIL=0 BASELINE_CONFIG='{}' RESTORE_HEALTHY="$1" RESTORE_CASE="${2:-}" PUSH_COUNT=0 RESTORED=no
         OUT_DIR="$(mktemp -d)"
         trap 'rm -rf "$OUT_DIR"' EXIT
+        mkdir -p "$OUT_DIR/backups/.pithead-e2e-safety"
+        touch "$OUT_DIR/backups/pithead-backup-test.tar.gz" "$OUT_DIR/backups/.pithead-e2e-safety/pithead-backup-test.tar.gz"
         # A file carries failures out of command substitutions and redirected/conditional calls.
         command_not_found_handle() {
             printf 'restore fixture: command not found: %s\n' "$1" >>"$OUT_DIR/missing-command"
@@ -26,23 +32,35 @@ drive_restore() { # <healthy: yes|no> [*-fails|archive-missing|verify-fails] -> 
         }
         it_log() { :; }
         it_step() { :; }
+        backup_prune() { :; }
         it_pass() { :; }
         it_skip_leg() { :; }
         it_fail() { IT_FAIL=$((IT_FAIL + 1)); }
         trace_lifecycle() { [ -z "${LIFECYCLE_TRACE_OUT:-}" ] || printf '%s\n' "$1" >>"$LIFECYCLE_TRACE_OUT"; }
+        trace_restore_order() { [ -z "${RESTORE_ORDER_TRACE_OUT:-}" ] || printf '%s\n' "$1" >>"$RESTORE_ORDER_TRACE_OUT"; }
         capture_artifacts() {
             printf 'CAPTURE:%s\n' "$1"
             trace_lifecycle "capture:$1"
         }
         pithead() {
             [ "$RESTORE_CASE:$1:$PUSH_COUNT" != carry-apply-fails:down:3 ] || trace_lifecycle carry-cleanup-down
+            [ "$RESTORE_CASE:$1" = archive-missing:backup ] || [ "$1" != backup ] || printf '[pithead] Backup written to: backups/pithead-backup-test.tar.gz\n'
             case "$RESTORE_CASE:$1" in
             carry-apply-fails:apply) [ "$PUSH_COUNT" -ne 3 ] || {
                 echo 'carry apply failed before health wait'
                 return 1
-            } ;; # the third push is the carry
+            } ;;
             backup-fails:backup | apply-fails:apply | down-fails:down | restore-fails:restore) return 1 ;;
             up-fails:up) echo "Error response from daemon: pull access denied" && return 1 ;;
+            up-long-fails:up)
+                echo 'Stratum password: fixture-secret'
+                echo 'Stratum authentication is ON: every rig must connect with pass "fixture-secret" (set it as the xmrig/RigForge stratum password).'
+                echo 'No such image: tecnativa/docker-socket-proxy:v0.5.0@sha256:x' >&2
+                printf 'compose output %s\n' {1..30}
+                echo 'PROXY_AUTH_TOKEN=fixture-secret' >&2
+                echo 'final up diagnostic'
+                return 1
+                ;;
             esac
             [ "$1" != restore ] || RESTORED=yes
         }
@@ -52,22 +70,46 @@ drive_restore() { # <healthy: yes|no> [*-fails|archive-missing|verify-fails] -> 
         has_compose_profile() { case "$RESTORE_CASE" in carry-*) return 0 ;; *) return 1 ;; esac }
         wait_for() { :; }
         assert_rc() { :; }
-        dashboard_durable_rows() { printf 'blocks -'; }
+        dashboard_durable_rows() { [ "$RESTORE_CASE" = carry-rows-unreadable ] || printf 'blocks -'; }
         telemetry_rows_continue() { [ "$RESTORE_CASE" != carry-rows-diverge ]; }
         telemetry_rows_diff() { :; }
         run_cli_wizard_defaults() { [ "$RESTORE_CASE" != wizard-defaults-fails ] || {
             it_fail
             return 1
         }; }
+        post_op_begin() { [ -z "${POST_OP_TRACE_OUT:-}" ] || echo post-op-begin >>"$POST_OP_TRACE_OUT"; }
+        post_op_invariants() { [ -z "${POST_OP_TRACE_OUT:-}" ] || echo "post-op:$1" >>"$POST_OP_TRACE_OUT"; }
         lifecycle_gate_sample() { :; }
+        run_support_bundle() { :; }
         run_source_image_reconcile() { :; }
+        lifecycle_pool_start() { printf main; }
+        lifecycle_pool_config() { [ "$RESTORE_CASE" != pool-state-fails ] && printf mini; }
+        lifecycle_pool_apply() {
+            push_config "$(render_scenario_config "$BASELINE_CONFIG" "p2pool.pool=$1")"
+            pithead apply -y >/dev/null 2>&1
+            wait_status_ok 180 || true
+        }
+        run_image_permissions() { :; }
+        run_restore_dashboard_probe() {
+            trace_restore_order dashboard-probe
+            [ "$RESTORE_CASE" != dashboard-probe-fails ] || {
+                it_fail
+                return 1
+            }
+        }
+        run_tari_background_sync() {
+            trace_restore_order tari
+            [ "$RESTORE_CASE" != tari-fails ] || {
+                it_fail
+                return 1
+            }
+        }
         dashboard_tls_identity() { printf identity; }
         assert_dashboard_tls_continuity() { [ "$RESTORE_CASE" != tls-changed ] || {
             it_fail
             return 1
         }; }
         run_password_tls_continuity() { :; }
-        run_tari_background_sync() { :; }
         sync_gate_marker_state() {
             case "$RESTORE_CASE:$RESTORED" in
             marker-before-fails:* | marker-after-fails:yes) return 1 ;;
@@ -75,12 +117,14 @@ drive_restore() { # <healthy: yes|no> [*-fails|archive-missing|verify-fails] -> 
             *) printf absent ;;
             esac
         }
-        prove_wallet_supersession() { :; }    # Identity proof has its own selftest.
-        prove_wallet_recovery() { :; }        # Recovery proof has its own selftest.
-        tor_recovery_healthy_probe() { :; }   # Live Tor proof is outside this restore fixture.
-        run_connection_announcements() { :; } # Box-output proof is covered by its own selftest.
+        prove_wallet_supersession() { :; }
+        prove_wallet_recovery() { :; }
+        tor_recovery_healthy_probe() { :; }
+        tor_diagnostics_live_probe() { :; }
+        run_connection_announcements() { :; }
         # shellcheck disable=SC2034 # RESET_RESTORE_STACK_INTACT is read by the extracted lifecycle function
-        run_reset_restore() { # the leg is driven by selftest-reset-restore.sh
+        run_reset_restore() {
+            trace_restore_order reset-restore
             case "$RESTORE_CASE" in
             reset-refused-intact)
                 RESET_RESTORE_STACK_INTACT=1
@@ -120,22 +164,43 @@ drive_restore() { # <healthy: yes|no> [*-fails|archive-missing|verify-fails] -> 
             *"image inspect --format"*) printf 'sha256:id' ;;
             "docker image inspect "*) [ "$RESTORE_CASE" != up-fails ] || trace_lifecycle post-up-image-inspect ;;
             ls*) [ "$RESTORE_CASE" != archive-missing ] && printf 'backups/pithead-backup-test.tar.gz' ;;
+            "rm -f backups/pithead-backup-test.tar.gz"*) (cd "$OUT_DIR" && bash -c "$1") ;;
             "rm -rf -- "*) [ "$RESTORE_CASE" != carry-cleanup-fails ] ;;
             esac
         }
         eval "$LIFECYCLE_SRC"
         run_lifecycle >"${LIFECYCLE_OUT:-/dev/null}"
         local lifecycle_rc=$?
+        [ -z "${LIFECYCLE_ARTIFACT_OUT:-}" ] || cp "$OUT_DIR/lifecycle-up/up.log" "$LIFECYCLE_ARTIFACT_OUT"
         if [ -s "$OUT_DIR/missing-command" ]; then
             printf '127|%s' "$((IT_FAIL + 1))"
             exit 127
         fi
         printf '%s|%s' "$lifecycle_rc" "$IT_FAIL"
         [ "$RESTORE_CASE" != carry-apply-fails ] || printf '|%s' "$(cat "$OUT_DIR/dashboard-carry.apply.log")"
+        if [ "$RESTORE_CASE" = cleanup-record ]; then
+            printf '|archive=%s|marker=%s' "$([ -e "$OUT_DIR/backups/pithead-backup-test.tar.gz" ] && echo yes || echo no)" "$([ -e "$OUT_DIR/backups/.pithead-e2e-safety/pithead-backup-test.tar.gz" ] && echo yes || echo no)"
+        fi
+        [ "$RESTORE_CASE" != carry-rows-unreadable ] || printf '|applied=%s' "$([ -e "$OUT_DIR/dashboard-carry.apply.log" ] && echo yes || echo no)"
         case "$RESTORE_CASE" in reset-*) printf '|intact=%s|uninstall=%s' "${LIFECYCLE_STACK_INTACT:-0}" "$([ -e "$OUT_DIR/uninstall" ] && echo yes || echo no)" ;; esac
     )
 }
 
+ORDER_TRACE=$(mktemp) || exit 1
+assert_eq "the dashboard probe runs before a failing Tari trial" \
+    "$(RESTORE_ORDER_TRACE_OUT="$ORDER_TRACE" drive_restore yes tari-fails)" "1|1"
+assert_eq "Tari failure stops the later reset recovery" "$(cat "$ORDER_TRACE")" $'dashboard-probe\ntari'
+: >"$ORDER_TRACE"
+assert_eq "a dashboard probe failure prevents the Tari trial" \
+    "$(RESTORE_ORDER_TRACE_OUT="$ORDER_TRACE" drive_restore yes dashboard-probe-fails)" "1|1"
+assert_eq "a failed dashboard probe stops before Tari and reset" "$(cat "$ORDER_TRACE")" dashboard-probe
+: >"$ORDER_TRACE"
+assert_eq "healthy dashboard and Tari probes still reach reset recovery" \
+    "$(RESTORE_ORDER_TRACE_OUT="$ORDER_TRACE" drive_restore yes)" "0|0"
+assert_eq "healthy probes keep the full recovery order" "$(cat "$ORDER_TRACE")" $'dashboard-probe\ntari\nreset-restore'
+rm -f "$ORDER_TRACE"
+
+assert_eq "lifecycle removes the archive and its provenance record" "$(drive_restore yes cleanup-record)" "0|0|archive=no|marker=no"
 assert_eq "restore TLS divergence fails lifecycle" "$(drive_restore yes tls-changed)" "1|1"
 assert_eq "restore preserves an existing Tari background policy" "$(drive_restore yes marker-preserved)" "0|0"
 assert_eq "restore rejects a newly introduced marker" "$(drive_restore yes marker-introduced)" "1|1"
@@ -177,16 +242,34 @@ assert_eq "a healthy dashboard carry keeps lifecycle passing (#2360)" "$(drive_r
 assert_eq "a failed dashboard carry apply fails lifecycle and retains its diagnostic (#2785)" "$(drive_restore yes carry-apply-fails)" "1|1|carry apply failed before health wait"
 assert_eq "a healthy apply whose carry never becomes healthy fails lifecycle (#2785)" "$(drive_restore yes carry-health-fails)" "1|1"
 assert_eq "lost durable rows across the carry fail lifecycle (#2360)" "$(drive_restore yes carry-rows-diverge)" "1|1"
+assert_eq "an unreadable pre-move dashboard probe fails lifecycle and skips the carry apply (#3664)" "$(drive_restore yes carry-rows-unreadable)" "1|1|applied=no"
 assert_eq "a failed dashboard carry cleanup fails lifecycle (#2360)" "$(drive_restore yes carry-cleanup-fails)" "1|1"
 assert_eq "a source checkout's missing-image leg keeps lifecycle passing (#2654)" "$(SRC_CHECKOUT=yes drive_restore yes)" "0|0"
 assert_eq "an unarmed missing-image fixture fails lifecycle (#2654)" "$(SRC_CHECKOUT=yes drive_restore yes no-proxy-image)" "1|1"
 assert_eq "an unhealthy stack after the missing-image up fails lifecycle (#2654)" "$(SRC_CHECKOUT=yes drive_restore no)" "1|2"
 LIFECYCLE_OUT="$(mktemp)"
 LIFECYCLE_TRACE_OUT="$(mktemp)"
+LIFECYCLE_UP_LOG="$(mktemp)"
+POST_OP_TRACE_OUT="$(mktemp)"
+POST_OP_TRACE_OUT="$POST_OP_TRACE_OUT" drive_restore yes >/dev/null
+assert_eq "lifecycle baselines before each step and checks user-visible health after it (#3402)" "$(cat "$POST_OP_TRACE_OUT")" $'post-op-begin\npost-op:after restart\npost-op-begin\npost-op:after restore'
+rm -f "$POST_OP_TRACE_OUT"
+unset POST_OP_TRACE_OUT
 SRC_CHECKOUT=yes LIFECYCLE_OUT="$LIFECYCLE_OUT" drive_restore yes up-fails >/dev/null || it_fail "missing-image diagnostic fixture executes"
 assert_contains "a failed missing-image up prints why (#2755)" "$(cat "$LIFECYCLE_OUT")" "pull access denied"
 assert_contains "a failed missing-image up captures Tor's first unhealthy state (#2785)" "$(cat "$LIFECYCLE_OUT")" "CAPTURE:lifecycle-up"
 assert_eq "missing-image up captures Tor before the next image operation (#2785)" "$(cat "$LIFECYCLE_TRACE_OUT")" $'capture:lifecycle-up\npost-up-image-inspect'
+assert_eq "a long failed missing-image up fails lifecycle (#3345)" "$(SRC_CHECKOUT=yes LIFECYCLE_OUT="$LIFECYCLE_OUT" LIFECYCLE_ARTIFACT_OUT="$LIFECYCLE_UP_LOG" drive_restore yes up-long-fails)" "1|1"
+assert_contains "a long failed missing-image up keeps its early cause (#3345)" "$(cat "$LIFECYCLE_OUT")" "No such image"
+assert_contains "a long failed missing-image up keeps its final line (#3345)" "$(cat "$LIFECYCLE_OUT")" "final up diagnostic"
+assert_contains "a long failed missing-image up redacts credentials (#3345)" "$(cat "$LIFECYCLE_OUT")" "PROXY_AUTH_TOKEN=<redacted>"
+assert_contains "a long failed missing-image up redacts the password announcement (#3345)" "$(cat "$LIFECYCLE_OUT")" "Stratum password: <redacted>"
+assert_contains "a long failed missing-image up redacts the rig instructions (#3345)" "$(cat "$LIFECYCLE_OUT")" "connect with pass <redacted>"
+assert_eq "a long failed missing-image up never prints credentials (#3345)" "$(grep -c fixture-secret "$LIFECYCLE_OUT" || true)" "0"
+for expected in "No such image" "final up diagnostic" "PROXY_AUTH_TOKEN=<redacted>" "Stratum password: <redacted>" "connect with pass <redacted>"; do
+    assert_contains "missing-image artifact retains $expected (#3345)" "$(cat "$LIFECYCLE_UP_LOG")" "$expected"
+done
+assert_eq "missing-image artifact never saves credentials (#3345)" "$(grep -c fixture-secret "$LIFECYCLE_UP_LOG" || true)" "0"
 : >"$LIFECYCLE_TRACE_OUT"
 LIFECYCLE_OUT="$LIFECYCLE_OUT" drive_restore yes carry-apply-fails >/dev/null || it_fail "carry apply diagnostic fixture executes"
 assert_contains "a failed carry captures Tor before cleanup (#2785)" "$(cat "$LIFECYCLE_OUT")" "CAPTURE:lifecycle-carry"
@@ -196,7 +279,7 @@ LIFECYCLE_OUT="$LIFECYCLE_OUT" drive_restore yes carry-health-fails >/dev/null |
 assert_contains "a carry health timeout captures Tor (#2785)" "$(cat "$LIFECYCLE_OUT")" "CAPTURE:lifecycle-carry"
 SRC_CHECKOUT=yes LIFECYCLE_OUT="$LIFECYCLE_OUT" drive_restore no >/dev/null || it_fail "missing-image health diagnostic fixture executes"
 assert_contains "a later missing-image health failure captures Tor (#2785)" "$(cat "$LIFECYCLE_OUT")" "CAPTURE:lifecycle-up"
-rm -f "$LIFECYCLE_OUT" "$LIFECYCLE_TRACE_OUT"
+rm -f "$LIFECYCLE_OUT" "$LIFECYCLE_TRACE_OUT" "$LIFECYCLE_UP_LOG"
 
 eval "$(grep '^carried_rows()' "$HERE/../lib/live-state-support.sh")"
 eval "$(sed -n '/^telemetry_rows_diff() {/,/^}$/p' "$HERE/../lib/run-lifecycle.sh")"
@@ -233,19 +316,28 @@ assert_contains "the extracted gate includes lifecycle and fault injection" "$MA
 
 drive_gate() {
     (
-        # shellcheck disable=SC2034 # read by the extracted run.sh gate via eval
-        RUN_LIFECYCLE=1 RUN_ROTATE_SECRETS=1 RUN_FAULTS=1 RUN_AUTH_FAIL_CLOSED=0 RUN_HARDENING=0 RUN_XVB_ROUTING=0 RUN_ALERT_EGRESS=0 \
-            RUN_MERGEMINE_SUBMIT=0 RUN_MERGEMINE_LOCALNET=0 RUN_SUBNET=0 rig_control_ok="${2:-1}" fault_ran=no lifecycle_rc="$1" preview_rc="${3:-0}"
+        # shellcheck disable=SC2034
+        RUN_LIFECYCLE=1 RUN_RESET_DASHBOARD=0 RUN_ROTATE_SECRETS=1 RUN_FAULTS=1 RUN_AUTH_FAIL_CLOSED=0 RUN_HARDENING=0 RUN_XVB_ROUTING=0 RUN_ALERT_EGRESS=0 \
+            RUN_MERGEMINE_SUBMIT=0 RUN_MERGEMINE_LOCALNET=0 RUN_SUBNET=0 \
+            RUN_ROTATE_ONION="${4:-0}" RUN_TARI_STRANDED="${4:-0}" RUN_MONERO_STRANDED="${4:-0}" \
+            rig_control_ok="${2:-1}" fault_ran=no lifecycle_rc="$1" preview_rc="${3:-0}"
         run_p2pool_preview() { return "$preview_rc"; }
         run_lifecycle() {
             LIFECYCLE_STACK_INTACT="${intact:-0}"
             return "$lifecycle_rc"
         }
         run_fault_injection() { fault_ran=yes; }
-        it_skip_phase() { fault_ran="${fault_ran#no}skipped:$1 "; }
+        run_fault_injection_maybe() { run_fault_injection; }
+        if [ "${5:-}" != summary ]; then
+            it_skip_phase() { fault_ran="${fault_ran#no}skipped:$1 "; }
+        fi
         gate() { eval "$MAIN_SRC"; }
         gate >/dev/null 2>&1 || true
-        printf '%s' "$fault_ran"
+        if [ "${5:-}" = summary ]; then
+            printf '%s|%b' "$IT_SKIPPED_PHASES" "$IT_SKIPPED_NAMES"
+        else
+            printf '%s' "$fault_ran"
+        fi
     )
 }
 
@@ -254,6 +346,48 @@ assert_eq "fault injection is reported skipped after a failed P2Pool preview (#3
 assert_eq "fault injection is reported skipped after a failed lifecycle (#2755)" "$(drive_gate 1)" "skipped:fault-injection "
 assert_eq "fault injection runs after a lifecycle row failed with the stack intact (#3342)" "$(intact=1 drive_gate 1)" "yes"
 assert_eq "a failed rigforge-control names the requested phases it gates off (#2755)" "$(drive_gate 0 0)" "skipped:lifecycle skipped:rotate-secrets skipped:fault-injection "
+
+assert_eq "a failed rigforge-control names onion rotation and stranded-node phases (#2771)" "$(drive_gate 0 0 0 1)" \
+    "skipped:lifecycle skipped:rotate-secrets skipped:fault-injection skipped:rotate-onion skipped:tari-stranded skipped:monero-stranded "
+
+GATED_SUMMARY="$(drive_gate 0 0 0 1 summary)"
+assert_eq "all six requested phases are counted after rigforge-control failure" "${GATED_SUMMARY%%|*}" "6"
+for phase in rotate-onion tari-stranded monero-stranded; do
+    assert_contains "$phase has a named missing-phase record and reason" "$GATED_SUMMARY" \
+        "[missing] PHASE    $phase — the rigforge-control phase failed, so the rig is not back on its baseline"
+done
+GATED_SUMMARY="$(drive_gate 0 0 0 0 summary)"
+assert_eq "unrequested phases do not inflate the skip count" "${GATED_SUMMARY%%|*}" "3"
+GATED_SUMMARY="$(drive_gate 0 1 0 1 summary)"
+assert_eq "successful rigforge-control does not report phases skipped" "${GATED_SUMMARY%%|*}" "0"
+
+drive_abort() {
+    (
+        # shellcheck disable=SC2034
+        RUN_LIFECYCLE=1 RUN_RESET_DASHBOARD=0 RUN_ROTATE_SECRETS=0 RUN_FAULTS=0 RUN_AUTH_FAIL_CLOSED=0 RUN_HARDENING=0 RUN_XVB_ROUTING=0 RUN_ALERT_EGRESS=0 \
+            RUN_MERGEMINE_SUBMIT=0 RUN_MERGEMINE_LOCALNET=0 RUN_SUBNET=0 RUN_ROTATE_ONION=0 RUN_TARI_STRANDED=0 RUN_MONERO_STRANDED=0 rig_control_ok=1 IT_FAIL=0 rows="" lc_rc="$1" lc_step="$2" lc_own="$3"
+        # shellcheck disable=SC2034
+        run_lifecycle() {
+            [ -z "$lc_step" ] || IT_LC_STEP="$lc_step"
+            [ "$lc_own" = 0 ] || it_fail "own row"
+            return "$lc_rc"
+        }
+        run_p2pool_preview() { return 0; }
+        it_fail() {
+            IT_FAIL=$((IT_FAIL + 1))
+            rows="$rows$1|"
+        }
+        it_skip_phase() { :; }
+        gate() { eval "$MAIN_SRC"; }
+        gate >/dev/null 2>&1 || true
+        printf '%s' "$rows"
+    )
+}
+
+assert_eq "a lifecycle that stops silently gets a failure row naming the step (#3986)" "$(drive_abort 1 run_support_bundle 0)" "lifecycle phase stopped at run_support_bundle without recording a failure|"
+assert_eq "a lifecycle that fails its verdict silently still gets a failure row (#3986)" "$(drive_abort 1 '' 0)" "lifecycle phase stopped without recording a failure|"
+assert_eq "a lifecycle that recorded its own failure gets no second row (#3986)" "$(drive_abort 1 run_support_bundle 1)" "own row|"
+assert_eq "a passing lifecycle adds no failure row (#3986)" "$(drive_abort 0 '' 0)" ""
 
 echo "selftest-lifecycle-restore-health: $IT_PASS passed, $IT_FAIL failed"
 [ "$IT_FAIL" -eq 0 ] || exit 1

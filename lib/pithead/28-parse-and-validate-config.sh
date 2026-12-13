@@ -1,7 +1,12 @@
 parse_and_validate_config() {
     log "Parsing configuration..."
     validate_config_document
+    migrate_config_to_2_1
     validate_webhook_config
+    case "$(profile_name)" in
+    performance | balance | privacy) ;;
+    *) error 'profile must be "performance", "balance" or "privacy".' ;;
+    esac
 
     validate_config_control_characters
 
@@ -60,21 +65,10 @@ parse_and_validate_config() {
     *) error "monero.mode must be \"local\" or \"remote\" (got \"$MONERO_MODE\")." ;;
     esac
 
-    # On-chain payout confirmation (#381). The operator supplies the PRIVATE VIEW KEY for
-    # monero.wallet_address; the stack runs a view-only monero-wallet-rpc against the LOCAL node to
-    # confirm payouts actually landed. The view key is a SECRET (it reveals all incoming amounts and
-    # timing to anyone who can read config.json/.env) — handled like node_password: never logged or
-    # echoed. Empty (the default) = feature off, nothing new runs. Phase 1 is LOCAL NODE ONLY:
-    # scanning through a third-party daemon changes the trust story, so a view key set on a remote
-    # node is refused, loudly — the wrong way to fail is silent.
     MONERO_VIEW_KEY=$(jq -r '.monero.view_key // empty' "$CONFIG_FILE")
     PAYOUT_SCAN_HEIGHT=$(jq -r '.monero.payout_scan_height // "auto"' "$CONFIG_FILE")
     PAYOUT_CONFIRM_ENABLED=false
     if [ -n "$MONERO_VIEW_KEY" ]; then
-        if [ "$MONERO_MODE" != "local" ]; then
-            error "monero.view_key is set but monero.mode is \"$MONERO_MODE\". On-chain payout confirmation scans against the LOCAL node only — a remote/third-party daemon changes the trust story. Unset monero.view_key, or switch to a local node."
-        fi
-        # A view key is 64 lowercase hex chars. Reject a malformed value before it reaches the wallet.
         if ! printf '%s' "$MONERO_VIEW_KEY" | grep -qE '^[0-9a-f]{64}$'; then
             error "monero.view_key must be the 64-character hex SECRET VIEW KEY for monero.wallet_address (Monero GUI: Settings › Wallet › Show seed & keys › 'Secret view key'; monero-wallet-cli: viewkey). See $DOCS_URL/docs/dashboard.md#getting-your-view-keys. Got ${#MONERO_VIEW_KEY} chars."
         fi
@@ -86,25 +80,14 @@ parse_and_validate_config() {
         PAYOUT_CONFIRM_ENABLED=true
     fi
 
-    # Tari on-chain payout confirmation (#462), the sibling of #381 for the merge-mine half. The
-    # operator supplies the PRIVATE VIEW KEY plus the PUBLIC SPEND KEY for the Tari payout address;
-    # the stack runs a view-only minotari_console_wallet against the LOCAL Tari node to confirm a
-    # merge-mine coinbase actually landed. The view key is a SECRET (reveals all incoming amounts and
-    # timing) — handled like node_password: never logged or echoed, delivered to the container in a
-    # read-only bind-mounted owner-only file, never the command line or `docker inspect`. Empty =
-    # feature off. Phase 1 is LOCAL NODE ONLY: a view key with a remote Tari node (#103) is refused,
-    # mirroring monero.mode — scanning through a third-party node changes the trust story.
-    # tari.payout_scan_birthday is Tari's restore point: DAYS SINCE 2022-01-01 (#2731), so a fresh
-    # wallet doesn't rescan from genesis. TARI_MODE was already parsed and validated above.
     TARI_VIEW_KEY=$(jq -r '.tari.view_key // empty' "$CONFIG_FILE")
     TARI_SPEND_PUBLIC_KEY=$(jq -r '.tari.spend_public_key // empty' "$CONFIG_FILE")
     TARI_WALLET_BIRTHDAY=$(jq -r '.tari.payout_scan_birthday // "auto"' "$CONFIG_FILE")
     TARI_PAYOUT_CONFIRM_ENABLED=false
     if [ -n "$TARI_VIEW_KEY" ]; then
         if [ "$TARI_MODE" != "local" ]; then
-            error "tari.view_key is set but tari.mode is \"$TARI_MODE\". Payout confirmation scans the LOCAL Tari node, so it needs tari.mode: local — unset tari.view_key, or use a local Tari node."
+            error "tari.view_key is set but tari.mode is \"$TARI_MODE\". Payout confirmation through a remote node is supported for Monero only; the Tari wallet scans through the local Tari node, so it needs tari.mode: local — unset tari.view_key, or use a local Tari node."
         fi
-        # Tari view / public-spend keys are 64 lowercase hex chars (32-byte Ristretto scalar / point).
         if ! printf '%s' "$TARI_VIEW_KEY" | grep -qE '^[0-9a-f]{64}$'; then
             error "tari.view_key must be the 64-character hex PRIVATE VIEW KEY for the Tari payout address (Tari Universe: 'view_private_key_hex' in config_wallet.json; minotari_console_wallet: export-view-key-and-spend-key). See $DOCS_URL/docs/dashboard.md#getting-your-view-keys. Got ${#TARI_VIEW_KEY} chars."
         fi
@@ -132,8 +115,11 @@ parse_and_validate_config() {
     *) error "network.subnet must be an X.Y.Z.0/24 block (got \"$NETWORK_SUBNET\")." ;;
     esac
     is_ipv4 "${NETWORK_PREFIX}.0" || error "network.subnet is not a valid IPv4 /24 (got \"$NETWORK_SUBNET\")."
-    # Fail-closed Tor-only egress firewall (#270); default on. Renders to .env so `up` can read it.
-    # config_bool (not a plain `// true`) so an explicit false actually disables it — see #294.
+    PAYOUT_NODE_REMOTE=false PAYOUT_NODE_PROXY=""
+    if [ "$PAYOUT_CONFIRM_ENABLED" = true ] && [ "$MONERO_MODE" = remote ]; then
+        PAYOUT_NODE_REMOTE=true
+        [ "$(profile_name)" != privacy ] || PAYOUT_NODE_PROXY="${NETWORK_PREFIX}.25:9050"
+    fi
     TOR_EGRESS_FIREWALL=$(normalize_bool "$(config_bool '.network.tor_egress_firewall' true)")
     # Tor guard self-heal (#424); OPT-IN, default off — a tor restart drops all circuits, so the
     # stack never restarts its privacy boundary unbidden. Renders to .env for the dashboard,
@@ -164,10 +150,11 @@ parse_and_validate_config() {
         is_valid_port "$MONERO_REMOTE_RPC_PORT" || error "monero.remote.rpc_port must be a TCP port 1–65535. Got \"$MONERO_REMOTE_RPC_PORT\"."
         MONERO_REMOTE_ZMQ_PORT=$(jq -r '.monero.remote.zmq_port // 18083' "$CONFIG_FILE")
         is_valid_port "$MONERO_REMOTE_ZMQ_PORT" || error "monero.remote.zmq_port must be a TCP port 1–65535. Got \"$MONERO_REMOTE_ZMQ_PORT\"."
+        if [ "$PAYOUT_CONFIRM_ENABLED" = true ] && [ "$(profile_name)" = privacy ] && payout_host_off_tor "$MONERO_REMOTE_HOST"; then
+            error "monero.view_key is set but the Privacy profile scans payouts only through Tor, and Tor cannot reach monero.remote.host \"$MONERO_REMOTE_HOST\" (private or local address). Use a publicly reachable node, switch profile, or unset monero.view_key."
+        fi
     fi
-    # tari.mode remote (#103), mirroring monero.mode above: a third-party (or fleet-shared) Tari
-    # base node needs a host — an empty one would render an empty TARI_GRPC_ADDRESS and mining can't
-    # merge-mine, so abort at validation rather than let that reach the containers silently.
+    validate_monero_backups
     if [ "$TARI_MODE" == "remote" ]; then
         TARI_REMOTE_HOST=$(jq -r '.tari.remote.host // empty' "$CONFIG_FILE")
         [ -n "$TARI_REMOTE_HOST" ] || error "tari.mode is \"remote\" but tari.remote.host is not set in $CONFIG_FILE."
@@ -186,19 +173,11 @@ parse_and_validate_config() {
 
     migrate_legacy_workers
     migrate_removed_telegram_control
+    migrate_telegram_alert_level
     validate_worker_endpoints
     validate_energy_config
 
-    # Optional miner authentication on the stratum port (#152). xmrig-proxy's --access-password
-    # rejects rigs whose stratum 'pass' doesn't match, so only devices that know the secret can
-    # mine through the proxy (this also shrinks the #122 SSRF surface). Three modes:
-    #   ""/absent → disabled (default): any rig that can reach :3333 may mine; 'pass' is ignored.
-    #   "auto"    → generate a secret once and PERSIST it in .env (reused across apply, exactly like
-    #               PROXY_AUTH_TOKEN); set the same value as every rig's stratum 'pass'.
-    #   <literal> → use exactly this password.
-    # Rendered to PROXY_STRATUM_PASSWORD. The password travels CLEARTEXT over stratum, so this is
-    # access control ("who may mine"), not encryption — pair it with a LAN-only bind / firewall.
-    STRATUM_PASSWORD=$(jq -r '.p2pool.stratum_password // ""' "$CONFIG_FILE")
+    STRATUM_PASSWORD=$(config_get .p2pool.stratum_password)
     if [ "$STRATUM_PASSWORD" = "auto" ]; then
         STRATUM_PASSWORD=$(env_get PROXY_STRATUM_PASSWORD) # reuse a previously generated one
         [ -n "$STRATUM_PASSWORD" ] || STRATUM_PASSWORD=$(openssl rand -hex 12)
@@ -220,16 +199,12 @@ parse_and_validate_config() {
     # flip later — the same discipline as the #208 default).
     STRATUM_TLS=$(normalize_bool "$(config_bool '.p2pool.stratum_tls' false)")
 
-    # xmrig-proxy dev-fee donation level (#173). xmrig-proxy's own compiled default is 0% (no
-    # donation) — which the stack inherited silently; expose it so operators can both SEE it and
-    # opt in. Default 0 (off); set N to donate N% of submitted hashrate to the xmrig developers
-    # (integer 0–99). Rendered to PROXY_DONATE_LEVEL and passed verbatim as --donate-level so the
-    # effective level is always visible. NOTE: this is NOT the XvB donation — that is xvb.* steered
-    # by the decision engine, never the proxy dev fee.
     DONATE_LEVEL=$(jq -r '.proxy.donate_level // 0' "$CONFIG_FILE")
     if ! printf '%s' "$DONATE_LEVEL" | grep -qE '^[0-9]+$' || [ "$DONATE_LEVEL" -gt 99 ]; then
         error "proxy.donate_level must be an integer 0–99 (percent); default 0 (got \"$DONATE_LEVEL\")."
     fi
+
+    validate_donation_config
 
     MONERO_USER=$(jq -r '.monero.node_username // empty' "$CONFIG_FILE")
     MONERO_PASS=$(jq -r '.monero.node_password // empty' "$CONFIG_FILE")
@@ -390,11 +365,12 @@ parse_and_validate_config() {
         esac
     fi
 
-    # Dashboard control channel (#33). Opt-in, default off. When on, the dashboard's Configuration
-    # view can stage config changes that the host-side runner (control-run-pending) validates and
-    # applies. That is a host-mutation channel that can change the payout wallet, so FAIL CLOSED:
-    # refuse to enable it on a dashboard with no login (mirrors the onion-without-password refusal).
-    DASHBOARD_CONTROL_ENABLED=$(normalize_bool "$(config_bool '.dashboard.control.enabled' false)")
+    DASHBOARD_MODE=$(jq -r '.dashboard.mode // "dashboard"' "$CONFIG_FILE")
+    case "$DASHBOARD_MODE" in
+    dashboard | api | both) ;;
+    *) error "dashboard.mode must be \"dashboard\", \"api\" or \"both\" (got \"$DASHBOARD_MODE\")." ;;
+    esac
+    DASHBOARD_CONTROL_ENABLED=$(normalize_bool "$(config_bool '.dashboard.control.enabled' "$(control_enabled_default)")")
     if [ "$DASHBOARD_CONTROL_ENABLED" == "true" ] && [ -z "$dash_pw" ]; then
         error "dashboard.control.enabled is true but dashboard.auth.password is empty. Config editing from the dashboard can change the payout wallet and run '$0 apply' — it must sit behind a login. Set dashboard.auth.password and re-run."
     fi

@@ -17,9 +17,9 @@ separately, [below](#appliance-only-commands).
 | `./pithead logs [service]` | Follow logs for all containers, or a single service (e.g. `logs p2pool`). |
 | `./pithead status` | Show container status and health-check every expected service. Warns about anything down/unhealthy and exits non-zero if so (handy for cron/monitoring). Profile-aware, and treats a stopped `p2pool`/`xmrig-proxy` as intentional during a node-down failover or while the miner is held until the chains sync. |
 | `./pithead test-alert` | Send one marked test message through every configured Telegram, webhook, and ntfy sink. Prints one result per sink without exposing URLs or tokens and exits non-zero if any configured sink fails. Healthchecks is reported as excluded because a ping would move the dead-man switch. |
-| `./pithead doctor` | Read-only diagnostics: deps, Docker, AVX2, HugePages, RAM/disk, `.env`/onion state, and container status — plus runtime checks: the Tor container is actually running while the mining stack runs (a loud FAIL when it's down — the privacy backbone is dead), the Tor-egress firewall rules are actually installed (a reboot silently drops them while the containers auto-restart), something is listening on the stratum port (`p2pool.stratum_port`, default `3333`, and whether that port sits on a public IP), the dashboard app answers behind its container, a clearnet request through Tor's SOCKS succeeds (a failing Tor guard breaks Healthchecks/Telegram/XvB while mining still works — fix with `./pithead restart tor`, or set `tor.auto_heal: true` to automate it), a local monerod reports `synchronized` from its own RPC (a node stranded at 0 peers by a Tor restart keeps a green healthcheck while mining sits on a stale tip — fix with `./pithead restart monerod`, #972), and, on the appliance, Caddy has no wildcard or public-address dashboard listener and the served certificate covers every name Caddy answers on without expiring within 30 days (fix either with `./pithead apply`; an unreadable certificate file warns instead of failing, so a read hiccup can't reboot-loop the box). A paste-able health report. |
+| `./pithead doctor` | `--json` returns `checks[]` rows with `id`, `status` and `message`. Ids are lowercase kebab-case slugs; a released id is never renamed. Repeated rows for containers, mounts or ports share their check's id. This is additive for consumers reading `status` and `message`; exit codes and the report envelope are unchanged. Read-only diagnostics: deps, Docker, AVX2, HugePages, RAM/disk, `.env`/onion state, and container status — plus runtime checks: the Tor container is actually running while the mining stack runs (a loud FAIL when it's down — the privacy backbone is dead), the Tor-egress firewall rules are actually installed (a reboot silently drops them while the containers auto-restart), something is listening on the stratum port (`p2pool.stratum_port`, default `3333`, and whether that port sits on a public IP), the dashboard app answers behind its container, a clearnet request through Tor's SOCKS succeeds (a failing Tor guard breaks Healthchecks/Telegram/XvB while mining still works — fix with `./pithead restart tor`, or set `tor.auto_heal: true` to automate it), a local monerod reports `synchronized` from its own RPC (a node stranded at 0 peers by a Tor restart keeps a green healthcheck while mining sits on a stale tip — fix with `./pithead restart monerod`, #972), and, on the appliance, Caddy has no wildcard or public-address dashboard listener and the served certificate covers every name Caddy answers on without expiring within 30 days (fix either with `./pithead apply`; an unreadable certificate file warns instead of failing, so a read hiccup can't reboot-loop the box). A paste-able health report. |
 | `./pithead backup` | Save `config.json`, `.env`, `Caddyfile`, the Tor onion keys, and the dashboard's database (your hashrate history & settings) to a timestamped, passphrase-encrypted archive under `backups/` (checks free space first; stops a running stack, except caddy, for a clean copy, then restarts everything). If startup fails with unhealthy Tor and its circuit history has the saturated signature, backup discards only Tor's `state` file before retrying; onion keys remain. Other startup failures retain their original error and diagnostics. `--with-chains` also includes the blockchain data; `--no-encrypt` writes a plaintext `tar.gz`; `-y` / `--yes` skips the prompts (low free space and stopping the stack). |
-| `./pithead restore <archive>` | Restore configuration, data, and validated generated secrets from an encrypted or plaintext backup; regenerate `.env` and `Caddyfile` from the configuration (asks before overwriting; fixes Tor key ownership). `-y` / `--yes` skips the prompt. |
+| `./pithead restore <archive>` | Restore configuration, data, and validated generated secrets from an encrypted or plaintext backup; regenerate `.env`, `Caddyfile`, and the masked dashboard configuration from the configuration (asks before overwriting; fixes Tor key ownership). `-y` / `--yes` skips the prompt. |
 | `./pithead reset-dashboard` | **DESTRUCTIVE**. Wipes and recreates the dashboard and P2Pool data. `-y` / `--yes` skips the prompt. |
 | `./pithead rotate-secrets` | Regenerate the stack's internal credentials after a suspected leak: the local Monero RPC password, the stratum access-password (only when `p2pool.stratum_password` is `"auto"`), and the xmrig-proxy control-API token. Recreates the affected containers. `-y` / `--yes` skips the prompt. See [Rotating the internal secrets](#rotating-the-internal-secrets). |
 | `./pithead onion-client-key` | Print the Tor client-auth line for the dashboard onion. This is the client *private* key, deliberately kept out of `status` — add it to your Tor client's `ClientOnionAuthDir`. With the config editor on, the dashboard header's **Show client key** button gets the same line without a shell, which is how an appliance operator gets it. See [Remote access over Tor](configuration.md#remote-access-over-tor-onion-service). |
@@ -28,7 +28,7 @@ separately, [below](#appliance-only-commands).
 | `./pithead egress-status` | Check the Tor-only egress firewall the way `doctor` does and write the verdict to `data/control/results/egress-status.json` for the dashboard. Read-only. Fired every two minutes by `pithead-egress.timer`; `up`, `apply` and `upgrade` install the timer, and `network.tor_egress_firewall: false` or `uninstall` removes it. |
 | `./pithead lan-guard-check` | Check the live LAN-only source rule. If it is missing, remove the node start marker and stop the nodes that publish LAN ports; if a stop cannot be verified, try restoring the rule on all three fixed node ports and keep reporting failure until the stop is verified. Fired every two minutes by `pithead-lan.timer`; `up`, `apply` and `upgrade` install the timer while a LAN port is configured or still published by a node. Run `./pithead up` after fixing the firewall to restore access. |
 | `./pithead render` | Regenerate every derived file (`.env`, the Caddyfile, service configs, host units) from `config.json` without touching containers. The appliance runs this every boot; run it by hand after replacing the program under an existing config. |
-| `./pithead support-bundle` | Collect a `chmod 600` diagnostics tarball for a bug report: host facts, `doctor` in prose and JSON, a masked config, a redacted `.env`, and the last 200 log lines per container with launch-line credentials, wallet addresses and the service onion scrubbed — as is any Monero address or onion written anywhere else in the log text. Read-only, and nothing leaves the box — review it, then share it. |
+| `./pithead support-bundle` | Collect a `chmod 600` diagnostics tarball for a bug report: host facts, `doctor` in prose and JSON, the redacted Tor snapshot as `tor-diagnostics.json` (counts only, see [Tor diagnostics in the lean preview](dashboard.md#tor-diagnostics-in-the-lean-preview)), a masked config, a redacted `.env`, and the last 200 log lines per container with launch-line credentials, wallet addresses and the service onion scrubbed — as is any Monero address or onion written anywhere else in the log text. Read-only, and nothing leaves the box — review it, then share it. |
 | `./pithead config-reset` | **DESTRUCTIVE**. Clear the configuration and reopen the setup wizard, keeping every data directory — chains, wallets, Tor onion keys and dashboard history all stay, so reconfiguring costs no resync. Type-to-confirm unless `-y` / `--yes`. If Compose shutdown fails, print its error and warn that containers may still be running, then continue the wipe (exit 0 on completion). |
 | `./pithead uninstall` | **DESTRUCTIVE**. The clean exit: removes everything pithead put on this host, including the egress firewall rules with their `pithead-egress.service` boot unit and `pithead-egress.timer` check, the LAN-only source rule and its `pithead-lan.timer` check, and deletes NO data, on any flag. Prints the three-column inventory below, resolved for this box, and the exact command to delete the rest. Refuses in a `pithead-vX.Y.Z` directory that `current` does not point at, because every version directory drives the same live stack: run it in the live directory, and delete an old version directory by hand. Type-to-confirm unless `-y` / `--yes`. |
 | `./pithead version` | Print the installed stack version on one line (also `-V` / `--version`). Offline; no update check. `doctor` repeats it in its header. |
@@ -56,7 +56,7 @@ boot path drives most of them for you:
 |---|---|
 | `./pithead os-update BUNDLE` | Install an OS update bundle into the spare A/B slot (`rauc install`). Refuses a bundle older than the running OS — a signed downgrade re-opens fixed holes — and refuses one below the `/data` migration floor outright. `--allow-downgrade` overrides the first, never the second. A bundle that declares `data_migration` is refused when a local Tari node's data volume lacks free space of `data.mdb`'s size plus 5 GiB, the room its migration needs for the compacted copy; the refusal names the volume, the size needed and the size free, the same check `upgrade` makes (#2645). A floor above the running OS is a migrating update that fell back before its migration ran, not migrated data: the next boot of a fixed slot restores the floor, and the refusal says so and names the open route (the floor version or newer) rather than a reset. On a debug build (SSH baked in) installing a non-debug bundle, it warns first: that install removes the SSH channel you're driving it over. `-y` / `--yes` skips the prompt. On success it says the update is written to the spare slot, that this machine keeps running the current version until it reboots, that the reboot boots the new slot and commits it only if the stack comes up healthy (otherwise the next boot falls back), and the exact reboot command. `--reboot` reboots to finish the update once installed — it asks first unless `-y` is also given. |
 | `./pithead factory-reset` | **DESTRUCTIVE**, appliance only. Erase the whole data partition back to a blank machine — chains, wallets, Tor keys and settings all go — then reboot into the setup wizard. The resync that follows costs days, so reach for `config-reset` first. Type-to-confirm unless `-y`. |
-| `./pithead firstboot-wizard` | Browser-first setup for an unconfigured install: serves a token-gated form on `http://<this-host>/`, validates the answers host-side, then runs setup. A pre-seeded `config.json` skips the form; `--cli` runs the terminal wizard instead. The one-time token prints to the console, and five wrong tries mint a fresh one. |
+| `./pithead firstboot-wizard` | Browser-first setup for an unconfigured install: serves a token-gated form on `http://<this-host>/`, validates the answers host-side, then runs setup. A pre-seeded `config.json` skips the form; `--cli` runs the terminal wizard instead. The one-time token prints to the console. Five wrong tries from one network peer start a 60-second cooldown for that peer; retry the same token afterwards. |
 | `./pithead load-images` | Load the baked container-image archives from `/opt/pithead/images` into the engine when their content changed since the last load. The boot path runs this every boot, so a reinstall or update that ships new images converges with no wizard involvement. |
 | `./pithead local-miner` | Converge this machine's RigForge worker to what the machine is: on a coordinator it follows `local_miner.enabled` (RigForge setup in appliance mode when on, the miner stopped when off); on a rig it follows `rig.json`. Run every boot; a no-op outside the appliance. |
 | `./pithead render-quadlet` | Render Podman Quadlet units — the appliance runtime — from a rendered `.env`. Defaults to `--env .env` and `--out ./quadlet`. The `os/quadlet/` fixtures pin its output byte for byte. |
@@ -130,6 +130,12 @@ another command is running comes back refused with nothing changed, instead of o
 install underneath it. Read-only commands — `status`, `doctor` and `logs` among them — never take
 it and never wait.
 
+`apply` holds the lock while it reads and renders the configuration, releases it for
+confirmation, then checks the configuration and live `.env` again after reacquiring it.
+If either changed, it discards the staged render and stops before publishing it or
+changing services. Re-run `./pithead apply` to review the current changes and confirm
+any payout-wallet redirect again. `apply -y` also rejects a stale render.
+
 The dashboard takes the same lock for each container start or stop it sends through its control
 proxy. This keeps the sync gate, node-down failover, clearnet-to-Tor transition and Tor self-heal
 from changing a container while a CLI mutation is recreating the stack. The dashboard receives a
@@ -200,6 +206,9 @@ A miner deliberately created/exited/stopped by the sync gate or node failover is
 exception during normal operation. A pending appliance data migration also withholds its chain
 services until the slot commits. Restarting or unhealthy services always make `status` exit non-zero;
 `doctor` applies the same observed-restart check to every Compose service, including Caddy.
+The appliance boot health gate runs both commands with the internal `PITHEAD_BOOT_GATE=1`, which
+skips the three-second restart window so its 10-second poll keeps the 2.0.0 pace. Like 2.0.0, the
+gate does not look for restart loops between reads; do not set the variable in a shell.
 Every container carries its own healthcheck — including the dashboard, Caddy, xmrig-proxy and the
 two Docker-socket proxies — so a ✓ usually means the service answered its probe, not merely that a
 process exists. xmrig-proxy is the one exception: its healthcheck script ships in the same image
@@ -245,7 +254,13 @@ nothing is written or recreated. `--porcelain` makes the output machine-readable
 **Changing the payout wallet:** `apply` asks you to type the last 8 characters of the new address
 (a bare `y` is not enough for the one change that redirects every future reward; `apply -y` skips
 the prompt for automation). Changing both the Monero and Tari addresses in one `apply` prompts
-once per address. The dashboard also watches the wallet p2pool actually mines to: any
+once per address. Cancelling keeps the live environment and Tari wallet secret file unchanged;
+unpublished staged files are removed. After confirmation, apply checks that the configuration
+and live environment still match the preview, then publishes under the mutation lock.
+If either changed while waiting, re-run `apply` to review the current changes.
+If sidecar publication fails, apply restores the previous environment; a failed restoration
+reports the saved environment file to use for recovery.
+The dashboard also watches the wallet p2pool actually mines to: any
 change raises a `wallet_changed` [Telegram alert](telegram.md) and a 72-hour top-bar banner —
 including a change you made yourself. Treat that pair as confirmation; if you didn't change it,
 your rewards are being redirected — check `config.json` and re-apply the correct address.
@@ -268,8 +283,8 @@ every two minutes, and alerts when the rules go missing while the stack runs. Se
 
 ## Editing config from the dashboard
 
-With `dashboard.control.enabled: true` (default off; needs a `dashboard.auth.password`), the
-dashboard gains a [Configuration view](dashboard.md#configuration-view) that stages config changes
+With `dashboard.control.enabled` on (the default whenever a `dashboard.auth.password` is set and any
+onion is client-authorized; set it to `false` to opt out), the dashboard gains a [Configuration view](dashboard.md#configuration-view) that stages config changes
 for a host-side runner. `apply` (and `setup`/`upgrade`) install two systemd units when dashboard
 control or `tor.auto_heal` is on, and remove them when both are off. With only auto-heal on,
 the host accepts only the three Tor healing requests; the Configuration view stays disabled:
@@ -321,8 +336,8 @@ takeover.
 The runner dispatches a fixed set of actions and rejects everything else: `apply --dry-run
 --porcelain` (preview), `apply -y` (commit), a release upgrade — the dashboard's
 [Upgrade button](dashboard.md#upgrading-from-the-dashboard), for which the runner re-derives the
-target from the GitHub release API itself and refuses any other version — the two worker actions
-(`worker-apply`, `worker-upgrade`), which forward a config change or an upgrade to a rig's own
+target from the GitHub release API itself and refuses any other version — the worker actions
+(`worker-apply`, `worker-upgrade`, and `worker-upgrade-all`, which runs `worker-upgrade` over up to 20 rigs in turn), which forward a config change or an upgrade to a rig's own
 control API rather than touching this host, and the `restart` / `apply` lifecycle pair. An
 unrecognized action is rejected and audited, never run.
 
@@ -343,8 +358,14 @@ the routes disappear from the dashboard (404), and the spool directory is left i
 The units remain for Tor healing while `tor.auto_heal` is on; setting both flags off disables
 and removes the units. To inspect or drain the queue by hand, run
 `./pithead control-run-pending`. A commit keeps the previous config at `config.json.bak-control`;
-a failed apply names it in the result and retries container recreation on the next apply, same as
-the CLI.
+a failed apply names it in the result. Before publishing changed configuration, `apply` records
+a retry marker. If service configuration or container recreation fails, fix the reported error
+and re-run `./pithead apply`: it regenerates service configuration and retries container recreation
+even when the environment already matches. The marker and any pending sync-gate reset scope
+remain until apply succeeds. The dashboard and CLI use the same recovery path. The commit checks
+preview freshness and approval, publishes `config.json`, and runs its child `apply -y` under one
+mutation lock. A preview made against an older configuration is rejected after the wait, as is a
+commit that times out waiting for the lock; make a fresh preview before committing again.
 
 ---
 
@@ -671,6 +692,21 @@ can refuse before the running stack is stopped for an archive that would fail an
 source checkout, `backups/` is git-ignored — the archive carries `.env` and the onion private keys,
 and secret scanners can't see inside a tarball.
 
+Backup refuses when the resolved data directories in `config.json` disagree with the applied
+paths recorded in `.env`, even when blockchains are excluded. Revert an unapplied data-path edit
+to take a safety backup, or complete the intended apply before retrying. Backup checks again and
+rebuilds its file list under the mutation lock, before stopping services or creating an archive.
+
+The file list uses absolute paths, so a `PITHEAD_CONFIG_FILE` override that already names an
+absolute path is archived as given. The free-space estimate reads every item with `sudo du`
+(the Tor data directory is owned by UID 100) and adds a 5% margin. If `du` cannot read part of a
+tree, or the size or free space cannot be read at all, backup warns and proceeds without the
+check instead of aborting. The estimate covers the file list built before the prompts, because
+the space prompt must not wait for an answer while holding the mutation lock. `tar` gets one
+retry after five seconds, so a container finishing its last write during the stop does not fail
+the backup. Each failed attempt removes its partial archive. A second failure is fatal: backup
+prints the resolved state of every archived path, then starts the stack again if it stopped it.
+
 Encryption is `openssl enc -aes-256-cbc -pbkdf2` with 600,000 PBKDF2 iterations (`openssl` is
 already a stack dependency; AEAD modes like GCM are not available through `openssl enc`, so CBC is
 the portable choice). The tar stream pipes straight into `openssl` — no plaintext archive ever
@@ -693,7 +729,10 @@ failed backup (disk full mid-archive, for example) removes the partial archive a
 the stack before reporting the error. If startup fails, it prints Tor's health-check history and
 last 40 container log lines before retrying, while retaining the original startup error. Failed
 Tor health checks record bootstrap progress and tag, or a cookie, control-query, authentication,
-or invalid-reply failure. Raw control replies and relay summaries are omitted. Pass `-y` / `--yes`
+or invalid-reply failure. Raw control replies and relay summaries are omitted. The integration
+wrapper can opt into bounded machine-readable observations of these startup boundaries; its
+[backup-window contract](dev/backup-window-results.md) keeps command outcome and restoration
+separate and leaves unobserved healthcheck execution unknown. Pass `-y` / `--yes`
 to skip both prompts (low-space warning, stop-the-stack question).
 
 Include the blockchains (larger, slower) with:
@@ -715,9 +754,14 @@ starts, firstboot restores that same slot's good state on each configless boot, 
 reboot while setup is still open. The record remains until a provisioned boot passes its health
 gate, so reset, CLI restore and setup followed by a normal reboot keep the intended slot. An
 unverified slot keeps its normal fallback; the next provisioned boot still requires the stack
-health gate. If you restore from the shell instead of the wizard page, the wizard closes its
-page within seconds of `config.json` returning, which frees ports 80 and 443 for Caddy; run
-`./pithead up` after that.
+health gate. If you restore from the shell instead of the wizard page, firstboot detects a
+configuration that appears after its entry check, including while it prepares the page.
+It closes the page and frees ports 80 and 443 for Caddy; run `./pithead up` after that.
+A retry round that opened with a retained configuration does not automatically detect its
+replacement by a CLI restore. On the appliance, `up` re-renders the miner's derived config
+from the restored stratum port and password and reinstates the enabled built-in miner; disabled
+local mining stays stopped. Boot-owned startup leaves miner provisioning to its bounded
+post-commit step, so miner setup cannot delay the A/B commit gate.
 
 Copy the archive back and run:
 
@@ -737,7 +781,9 @@ volumes. Networks remain until a configured Compose shutdown. The pinned `pithea
 this directory's legacy project are checked; legacy containers must also carry this directory's
 working-directory label. It stages the archive privately, accepts only the configured files and data
 directories, rejects redirected destinations, and clamps restored secrets to owner-only modes
-before committing them. `.env` and `Caddyfile` are regenerated from validated `config.json`;
+before committing them. `.env`, `Caddyfile`, and the masked dashboard configuration are regenerated
+from validated `config.json`. The next `up` serves the restored configuration and energy cost
+without an intervening `apply` or another restart;
 the validated proxy token, wallet RPC and database passwords, and Tor identities are retained
 exactly from the archived environment. The dashboard login hash and fingerprint are retained with
 them while the fingerprint matches `dashboard.auth.password` and the hash is well-formed bcrypt;
@@ -757,6 +803,11 @@ the archive replaces the destination's file. The appliance wizard's restore-at-s
 preserves the destination's file in `data/monero`, `data/tari`, and `data/p2pool`: a `wipe=keep`
 install may already have synced chain data, and replacing it would force a resync. It still adds
 files that only the archive has. The wizard replaces its Tor and dashboard directories normally.
+
+When the administrative archive contains `mining_data.db`, restore removes the destination's
+WAL, shared-memory and rollback-journal sidecars before copying the archived database and its
+sidecars. A crashed destination writer's committed rows cannot override the archived rows.
+Without an archived database, restore does not perform this sidecar cleanup.
 
 > NOTE: The archive stores the source box's absolute paths, and `restore` puts every file back
 > exactly where it came from, after validating the destinations. A different installation path
@@ -792,8 +843,8 @@ them (a brief restart; chain data and dashboard history are untouched):
   the stack, no follow-up needed. With `monero.mode: "remote"` the credential belongs to the
   remote node and is skipped.
 - **Stratum access-password** (`PROXY_STRATUM_PASSWORD`) — rotated only when
-  `p2pool.stratum_password` is `"auto"`. The new value is printed at the end. Every rig is
-  rejected until its stratum `pass` is updated to it — see
+  `p2pool.stratum_password` is `"auto"`. Get the new value from the dashboard's **Connect a miner**
+  block. Every rig is rejected until its stratum `pass` is updated to it — see
   [Workers › Authentication](workers.md#authentication). A literal password lives in
   `config.json`: change it there and run `./pithead apply`. When stratum auth is off there is
   nothing to rotate.

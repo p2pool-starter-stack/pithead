@@ -37,16 +37,16 @@ sys.exit(0 if valid else 1)
 PY
 }
 clearnet_sync_active() { monero_clearnet_exposed || tari_clearnet_exposed; }
+performance_clearnet_active() { tor_egress_choice_active monero || tor_egress_choice_active tari; }
 
 container_state_is_stopped() { # <state> [status]; the only states a deliberate hold can produce
     case "$1" in created | exited | stopped) return 0 ;; "") case "${2:-}" in Created* | Exited* | Stopped*) return 0 ;; esac ;; esac
     return 1
 }
 
-# Loud, persistent CLEARNET-SYNC banner (#183). Names the daemon(s) whose chosen clearnet sync
-# has not yet been attested on Tor. Prints nothing once both have host verification.
 print_clearnet_banner() {
     local who=""
+    performance_clearnet_active && return 0
     monero_clearnet_exposed && who="Monero"
     tari_clearnet_exposed && who="${who:+$who + }Tari"
     [ -n "$who" ] || return 0
@@ -256,18 +256,12 @@ stack_status() {
     dashboard_sync_progress || true
 
     echo ""
-    # A clearnet initial sync (#183) is a privacy-relevant state, not a fault — surface it
-    # prominently every time the operator checks status, separate from the service verdict.
+    profile_status
     print_clearnet_banner
-    # When the remote-access onion (#343) is on, show its URL here too — `status` is where an operator
-    # looks first, not just `doctor`. The client key stays behind 'onion-client-key'.
     local onion_line
     if onion_line=$(dashboard_onion_status); then
         log "Dashboard onion (remote access): $onion_line"
     fi
-    # #208: RigForge's setup prompt (and docs/workers.md) tell the operator the stratum
-    # access-password is "shown by 'pithead status'" — honor that contract here. No-op when
-    # auth is off; the same secret already lives in the owner-only .env.
     announce_stratum_auth
     announce_stratum_tls # #261: same contract for the TLS pin — status repeats the fingerprint
     if [ "$problems" -eq 0 ]; then

@@ -11,8 +11,10 @@ from mining_dashboard.config.config import (
     TELEGRAM_BOT_TOKEN,
     TELEGRAM_CHAT_ID,
     TELEGRAM_COMMANDS_ENABLED,
-    TELEGRAM_ENABLED,
-    TOR_SOCKS_PROXY,
+    TELEGRAM_CONFIGURED,
+)
+from mining_dashboard.config.config import (
+    NOTIFICATION_PROXY as TOR_SOCKS_PROXY,
 )
 from mining_dashboard.helper.http import bounded_get
 from mining_dashboard.service.metrics import build_metrics
@@ -39,6 +41,7 @@ from mining_dashboard.service.notify.telegram_formatters import (
     status_warnings,
 )
 from mining_dashboard.service.notify.telegram_notifier import TELEGRAM_API_BASE
+from mining_dashboard.service.payout_identity import configured_wallet_id
 from mining_dashboard.service.xvb.earnings import (
     MICRO_PER_XTM,
     confirmed_payouts_summary,
@@ -188,7 +191,7 @@ class TelegramCommandBot:
         # exposes the host IP (same discipline as the notifier / Healthchecks pinger).
         self._proxies = {"http": tor_proxy, "https": tor_proxy} if tor_proxy else None
         if enabled is None:
-            enabled = bool(TELEGRAM_ENABLED and TELEGRAM_COMMANDS_ENABLED)
+            enabled = bool(TELEGRAM_CONFIGURED and TELEGRAM_COMMANDS_ENABLED)
         self.enabled = bool(enabled and self._token and self.chat_id)
         self._offset = None
 
@@ -209,7 +212,7 @@ class TelegramCommandBot:
         )
         if not enabled:
             return None
-        payouts = self.data_service.state_manager.get_payouts(chain)
+        payouts = self.data_service.state_manager.get_payouts(chain, configured_wallet_id(chain))
         if chain == "tari":
             return confirmed_payouts_summary(payouts, divisor=MICRO_PER_XTM, unit="xtm")
         return confirmed_payouts_summary(payouts)

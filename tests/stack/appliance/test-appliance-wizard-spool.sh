@@ -93,7 +93,8 @@ rm -f "$WSS/restart-stage/.restore.escape"
 
 mk_tmpdir WBK
 mkdir -p "$WBK/preseed"
-WBK_STUBS='machine_role() { echo pithead; }; setup_again_mode() { return 1; }
+WBK_STUBS='wizard_issue_file() { printf "%s/console.issue" "$PWD"; }; agetty() { [ "$1" = --reload ]; }
+machine_role() { echo pithead; }; setup_again_mode() { return 1; }
 installer_mode_available() { return 1; }; consume_preseed_restore() { return 1; }; consume_preseed_config() { return 2; }
 boot_is_removable() { return 1; }; _console() { :; }; container_engine() { echo true; }
 export_build_provenance() { PITHEAD_REGISTRY=fixture; STACK_VERSION=dev; }; load_baked_images() { :; }
@@ -105,6 +106,7 @@ wizard_spool_publish() { :; }; warn() { :; }; log() { :; }; bash() { cp config.j
 sleep() { exit 7; }'
 PITHEAD_PRESEED_DIR="$WBK/preseed" run_sourced "$WBK" eval "$WBK_STUBS; firstboot_wizard" >/dev/null 2>&1
 assert_rc "post-validation refusal reaches candidate cleanup" "$?" 7
+assert_eq "a refused setup round clears its console banner" "$([ -e "$WBK/console.issue" ] || echo gone)" gone
 assert_eq "post-validation refusal leaves no migration backup" "$([ -e "$WBK/config.json.bak-1x" ] || echo gone)" gone
 mkdir -p "$WBK/installed/preseed" "$WBK/installed/data/firstboot"
 printf live-config-sentinel >"$WBK/installed/config.json"
@@ -143,7 +145,7 @@ for credential_path in preseed browser; do
         if [ "$credential_fault" = openssl ]; then
             credential_stub='openssl() { return 9; }'
         else
-            credential_stub='jq() { case "$*" in *".dashboard.auth.password = "*) return 9 ;; *) command jq "$@" ;; esac; }'
+            credential_stub='jq() { case "$*" in *".dashboard.auth = "*) return 9 ;; *) command jq "$@" ;; esac; }'
         fi
         echo "== firstboot credential failure: $credential_path / $credential_fault =="
         out=$(PITHEAD_PRESEED_DIR="$WBK/credentials/preseed" run_sourced "$WBK/credentials" \
@@ -163,6 +165,14 @@ PITHEAD_PRESEED_DIR="$WBK/credentials/preseed" run_sourced "$WBK/credentials" \
     eval "$WBC_STUBS; openssl() { return 9; }; firstboot_consume_spool() { printf '{}' >config.json; printf none >data/firstboot/auth-mode; }; firstboot_wizard" >/dev/null 2>&1
 assert_rc "explicit no-login reaches handoff without generating a password" "$?" 7
 assert_eq "explicit no-login publishes a handoff" "$([ -f "$WBK/credentials/handoff-reached" ] && echo yes)" yes
+for wb_collision in 'fixture collision' ''; do
+    rm -f "$WBK/credentials/config.json" "$WBK/credentials/card.json"
+    PITHEAD_PRESEED_DIR="$WBK/credentials/preseed" run_sourced "$WBK/credentials" \
+        eval "$WBC_STUBS; openssl() { return 9; }; firstboot_consume_spool() { printf '{}' >config.json; printf none >data/firstboot/auth-mode; }; machine_name_warning() { printf '%s' '$wb_collision'; }; write_handoff_card() { cat >card.json; exit 7; }; firstboot_wizard" >/dev/null 2>&1
+    assert_eq "the coordinator card carries the collision warning only when the name is in use (#3810)" \
+        "$(jq -r '.warning // "none"' "$WBK/credentials/card.json")" "${wb_collision:-none}"
+done
+unset wb_collision
 printf '{"dashboard":{"auth":{"password":"existing-password-kept"}}}' >"$WBK/credentials/config.json"
 PITHEAD_PRESEED_DIR="$WBK/credentials/preseed" run_sourced "$WBK/credentials" \
     eval "$WBC_STUBS; openssl() { return 9; }; firstboot_wizard" >/dev/null 2>&1
@@ -207,7 +217,7 @@ run_sourced "$WSS" eval 'install() { return 99; }; rm() { return 99; }; wizard_r
 assert_rc "restore cleanup leaves installer pre-seeds untouched" "$?" 0
 run_sourced "$WSS" eval 'wizard_restore_installer_preseeds() { :; }; clear_setup_candidate() { :; }; clear_legacy_restore_carry() { return 1; }; wizard_clear_restore_state() { :; }; wizard_cleanup_installer_credentials a b c 0 d e f'
 assert_rc "legacy credential cleanup failure stops installer cleanup" "$?" 1
-fb_restore_paths=$(sed -n '/^firstboot_wizard() {/,/^}$/p' "$STACK")
+fb_restore_paths=$(sed -n '/^firstboot_wizard() {/,/^}$/p; /^wizard_start_page() {/,/^}$/p' "$STACK")
 assert_eq "every retry snapshot uses the secret-stripping publisher" "$(grep -c wizard_publish_retry_config <<<"$fb_restore_paths")" 3
 assert_eq "every accepted-restore exit clears its marker and carry" "$(grep -c 'wizard_clear_restore_state "$rec"' <<<"$fb_restore_paths")" 5
 assert_eq "both installer exits check the shared credential cleanup" "$(grep -c wizard_cleanup_installer_credentials <<<"$fb_restore_paths")" 2
@@ -224,6 +234,12 @@ printf '{"pool":"invalid host:3333","worker":"fixture"}' >"$WSS/spool/rig-reques
 run_sourced "$WSS" eval 'timeout() { : >"$WSS/dialed"; return 0; }; firstboot_consume_rig "$WSS/spool"' >/dev/null
 assert_rc "invalid rig host syntax is refused before the dial" "$?" 1
 [ ! -e "$WSS/dialed" ] && ok "invalid host never reaches the network command" || bad "invalid host never reaches the network command" "dialed"
+rm -f "$WSS/dialed"
+printf '{"pool":"example.test:3333","worker":"Bad_Name"}' >"$WSS/spool/rig-request.json"
+run_sourced "$WSS" eval 'timeout() { : >"$WSS/dialed"; return 0; }; firstboot_consume_rig "$WSS/spool"' >/dev/null
+assert_rc "a rig name that breaks the machine-name rule is refused (#3810)" "$?" 1
+[ ! -e "$WSS/dialed" ] && ok "a refused rig name never reaches the network command" || bad "a refused rig name never reaches the network command" "dialed"
+assert_contains "the refusal is the shared machine-name message" "$(cat "$WSS/spool/error.txt")" 'lowercase letters, digits or hyphens'
 printf '{"pool":"example.test:3333","worker":"fixture"}' >"$WSS/spool/rig-request.json"
 run_sourced "$WSS" eval 'timeout() { [ "$#" = 7 ] && [ "$5" = _ ] && [ "$6" = example.test ] && [ "$7" = 3333 ]; }; firstboot_consume_rig "$WSS/spool"' >/dev/null
 assert_rc "rig host and port travel as command arguments" "$?" 0
