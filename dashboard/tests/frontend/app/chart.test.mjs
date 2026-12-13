@@ -122,7 +122,7 @@ test('workerMarkerStyle: tolerates a missing marker list', () => {
 test('workerPointLabel names each sample\'s source and marks proxy samples approximate (#4520)', () => {
     assert.equal(workerPointLabel({ x: 1000, y: 36420, source: 'rig' }), '36.42 kH/s · rig-reported');
     assert.equal(workerPointLabel({ x: 2000, y: 35000, source: 'proxy' }), '35.00 kH/s · proxy (approximate)');
-    assert.equal(workerPointLabel({ x: 3000, y: 1200 }), '1.20 kH/s · source not recorded');
+    assert.equal(workerPointLabel({ x: 3000, y: 1200, source: null }), '1.20 kH/s · source not recorded');
     assert.equal(workerPointLabel({ x: 4000, y: null, source: null }), '');
 });
 
@@ -141,6 +141,7 @@ test('WorkerChartCard hands Chart.js a gap as a break and labels each tooltip by
             { x: 1000, y: 36420, source: 'rig' },
             { x: 2000, y: null, source: null },
             { x: 3000, y: 35000, source: 'proxy' },
+            { x: 4000, y: 1200, source: null },
         ];
         const card = new WorkerChartCard({ chart: { hashrate, markers: [] } });
         card.canvasRef.current = {};
@@ -148,10 +149,10 @@ test('WorkerChartCard hands Chart.js a gap as a break and labels each tooltip by
         const [line] = configs[0].data.datasets;
         const { label } = configs[0].options.plugins.tooltip.callbacks;
         assert.equal(line.spanGaps, false);
-        assert.deepEqual(line.data.map((p) => p.y), [36420, null, 35000]);
+        assert.deepEqual(line.data.map((p) => p.y), [36420, null, 35000, 1200]);
         assert.deepEqual(
             line.data.map((raw, dataIndex) => label({ dataset: line, raw, dataIndex, parsed: { x: raw.x, y: raw.y } })),
-            ['36.42 kH/s · rig-reported', '', '35.00 kH/s · proxy (approximate)'],
+            ['36.42 kH/s · rig-reported', '', '35.00 kH/s · proxy (approximate)', '1.20 kH/s · source not recorded'],
         );
     } finally {
         for (const [key, value] of Object.entries(saved)) {

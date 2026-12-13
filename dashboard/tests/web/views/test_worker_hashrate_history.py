@@ -83,20 +83,31 @@ def test_no_gap_marker_under_two_capture_intervals(monkeypatch):
     assert all(p["source"] is None for p in series)
 
 
+def _bucket_sample_source(i):
+    bucket, position = divmod(i, 3)
+    if bucket < 250:
+        return "rig"
+    if bucket < 500:
+        return "proxy" if position == 2 else "rig"
+    return None if position == 0 else "rig"
+
+
 def test_a_downsampled_bucket_is_rig_reported_only_when_every_sample_was(monkeypatch):
     sm, data, range_arg, window = _shared._detail(monkeypatch)
-    rows = [
-        {
-            "ts": 1000.0 + 300 * i,
-            "name": "rig1",
-            "h15": 0.0,
-            "accepted": 0,
-            "rejected": 0,
-            "rate": 100.0,
-            "source": "rig" if i < 700 or i % 2 else "proxy",
-        }
-        for i in range(1400)
-    ]
+    rows = []
+    for i in range(2100):
+        source = _bucket_sample_source(i)
+        rows.append(
+            {
+                "ts": 1000.0 + 300 * i,
+                "name": "rig1",
+                "h15": 50.0,
+                "accepted": 0,
+                "rejected": 0,
+                "rate": None if source is None else 100.0,
+                "source": source,
+            }
+        )
     try:
         sm.add_worker_history(rows)
         d = build_worker_detail("rig1", data, sm, range_arg, window)
@@ -104,5 +115,6 @@ def test_a_downsampled_bucket_is_rig_reported_only_when_every_sample_was(monkeyp
         sm.close()
     series = d["hashrate_history"]["hashrate"]
     assert len(series) == 700
-    assert {p["source"] for p in series[:350]} == {"rig"}
-    assert {p["source"] for p in series[350:]} == {"proxy"}
+    assert {p["source"] for p in series[:250]} == {"rig"}
+    assert {p["source"] for p in series[250:500]} == {"proxy"}
+    assert {p["source"] for p in series[500:]} == {None}
