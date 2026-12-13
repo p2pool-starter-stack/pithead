@@ -74,16 +74,17 @@ phase_fault_fresh_slot_reset() {
         bad "F: could not tell which slot booted before and after the reset (#4352)"
         return 1
     }
+    info "F: rauc status right after the reset, before any commit: $(printf '%s' "$status" | tr '\n' ' ' | cut -c1-500)"
+    _ssh "$(_commit_cmd)" >/dev/null 2>&1 || {
+        bad "F: the slot that booted after the reset ($marker) could not be committed (#4352, #2352)"
+        return 1
+    }
     if [ "$route" = stayed ]; then
-        _ssh "$(_commit_cmd)" >/dev/null 2>&1 || {
-            bad "F: the fresh slot that booted again after the reset ($marker) could not be committed (#4352, #2352)"
-            return 1
-        }
         path="stayed on the fresh slot ($marker) and committed"
-        status=$(_fresh_slot_rauc_status)
     else
-        path="fell back to the previous slot ($marker), already committed"
+        path="fell back to the previous slot ($marker) and committed"
     fi
+    status=$(_fresh_slot_rauc_status)
     if verdict=$(fresh_slot_reset_verdict "$marker" "$status"); then
         ok "F: a reset inside the fresh slot's bad window recovered cleanly — $path (#4352, #2352)"
     else

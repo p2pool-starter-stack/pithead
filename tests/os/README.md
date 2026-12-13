@@ -422,9 +422,10 @@ the host's `/etc`.
   disqualifying. Fault F (#4352, `tests/os/fault-fresh-slot-reset-leg.sh`) boots the spare slot a
   bundle was just installed into and `virsh reset`s the guest before anything commits, the window
   where the hardware run read the fresh slot as bad (#2352). The guest must return on a bootable
-  slot (`v1` or `v2`), the booted slot must read committed in `rauc status` after a commit when it
-  stayed on the new slot or with none when it fell back, and the wizard must serve; the waits are
-  bounded polls. `selftest-fresh-slot-reset.sh` covers the verdict. A closing leg (the #1029 class, #2067) boots a FRESH guest and destroys it while
+  slot (`v1` or `v2`), the booted slot must accept a commit and then read committed in `rauc status`
+  (the first bench run showed a reset in this window leaves the guest on the previous slot with
+  both slots reading bad and no activated slot until a commit, the hardware observation), and the
+  wizard must serve; the waits are bounded polls. `selftest-fresh-slot-reset.sh` covers the verdict. A closing leg (the #1029 class, #2067) boots a FRESH guest and destroys it while
   its very first boot is loading the baked container images from the archive — the interrupted
   write a real USB stick produces, on a disk this harness can actually destroy mid-write. The bar
   is the same as #1029 itself: the next boot either repairs the image store or refuses with a
