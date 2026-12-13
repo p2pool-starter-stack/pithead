@@ -1,7 +1,7 @@
 #!/bin/bash
 set -Eeuo pipefail
-SLICE=/data/pithead/lib/pithead/02f-host-egress-audit.sh
-MAP=/data/pithead/data/egress-map.tsv
+SLICE="${PITHEAD_EGRESS_AUDIT_SLICE:-/data/pithead/lib/pithead/02f-host-egress-audit.sh}"
+MAP="${PITHEAD_EGRESS_AUDIT_MAP:-/data/pithead/data/egress-map.tsv}"
 [ -r "$SLICE" ] || SLICE=/usr/local/share/pithead/02f-host-egress-audit.sh
 [ -r "$MAP" ] || MAP=/usr/share/pithead/egress-map.tsv
 if [ ! -r "$SLICE" ]; then

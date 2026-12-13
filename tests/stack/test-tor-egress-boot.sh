@@ -188,6 +188,26 @@ dr=$(SYSTEMCTL_ENABLED=1 eb_doctor)
 assert_contains "the live rules still read as installed" "$dr" "fail-closed via iptables"
 assert_contains "a missing boot unit WARNs that a reboot drops the rules" "$dr" "will NOT survive a reboot"
 assert_not_contains "no reboot WARN once the unit is enabled" "$(SYSTEMCTL_ENABLED=0 eb_doctor)" "will NOT survive a reboot"
-EAB=$(cat "$ROOT/os/overlay/pithead-egress-audit")
-assert_contains "the appliance boot loader reads the machine role marker" "$EAB" 'ROLE_FILE="${PITHEAD_MACHINE_ROLE_FILE:-/data/pithead/machine-role}"'
-assert_contains "a rig boots the rig render, not the appliance one" "$EAB" 'PITHEAD_EGRESS_ROLE=rig'
+EAL="$SANDBOX/egress-audit-boot"
+mkdir -p "$EAL/bin"
+printf '#!/usr/bin/env bash\nexec "$@"\n' >"$EAL/bin/sudo"
+printf '#!/usr/bin/env bash\necho Linux\n' >"$EAL/bin/uname"
+printf '#!/usr/bin/env bash\n[ "$1" = -f ] || exit 1\ncat >"%s/loaded.nft"\n' "$EAL" >"$EAL/bin/nft"
+chmod +x "$EAL"/bin/*
+printf 'role\tdestination\ttoday\ttarget\troute\tenforcer\ttest\nappliance\tpublished node ports\tlan\tlan\tlan\tnone\tnone\nrig\tpool\tallow\tallow\thost\tnone\tnone\n' >"$EAL/map.tsv"
+eal_boot() {
+    rm -f "$EAL/loaded.nft" "$EAL/state"
+    PATH="$EAL/bin:$PATH" PITHEAD_EGRESS_AUDIT_SLICE="$ROOT/lib/pithead/02f-host-egress-audit.sh" \
+        PITHEAD_EGRESS_AUDIT_MAP="$EAL/map.tsv" PITHEAD_EGRESS_AUDIT_STATE="$EAL/state" \
+        PITHEAD_MACHINE_ROLE_FILE="$1" bash "$ROOT/os/overlay/pithead-egress-audit" 2>&1
+    cat "$EAL/loaded.nft" 2>/dev/null
+}
+printf 'rig\n' >"$EAL/role-rig"
+printf 'pithead\n' >"$EAL/role-pithead"
+out=$(eal_boot "$EAL/role-rig")
+assert_contains "a rig boot loads the audit table" "$out" "Log-only host egress audit table loaded"
+assert_not_contains "a rig boot loads the rig rows, which carry no LAN route" "$out" 'comment "lan"'
+out=$(eal_boot "$EAL/role-pithead")
+assert_contains "a coordinator boot loads the appliance rows, with their LAN route" "$out" 'comment "lan"'
+out=$(eal_boot "$EAL/no-role")
+assert_contains "a boot before the wizard writes a role loads the appliance rows" "$out" 'comment "lan"'
