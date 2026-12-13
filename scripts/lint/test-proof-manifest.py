@@ -54,6 +54,9 @@ if "tests/stack/doctor/test-doctor.sh" not in gates["shell/shell-block"]["tests"
     fail("stack domain suite missing from the block gate")
 if len(gates["shell/shell-fragment"]["tests"]) != 9:
     fail("a helper is listed beside the nine prerequisite fragments")
+for gate in gates.values():
+    if "harness_calls" not in gate and any("/lib" in t for t in gate["tests"]):
+        fail(f"{gate['id']} lists a helper without a harness that sources it")
 if "--rigforge" not in committed["bench_tiers"]["tier4-e2e"]["borrowed_miner_flags"]:
     fail("borrowed-miner e2e flags missing")
 if "tests/os/phases/pool-heal.sh" not in [
@@ -90,6 +93,7 @@ SOURCE_DROPS = (
     ("tests/os/run.sh", "p2pool-heal) _run_phase p2pool-heal", "tier4-kvm"),
     ("tests/integration/run.sh", "run_lifecycle || lifecycle_ok=0", "tier4-e2e"),
     ("tests/integration/run.sh", 'source "$HERE/lib/run-svc-restart.sh"', "tier4-e2e"),
+    ("tests/integration/run.sh", 'source "$HERE/lib/run-tari-wallet.sh"', "tier4-e2e"),
     (
         "tests/integration/mini-stack/run-mini-stack.sh",
         'source "$HERE/run-payout-scenario.sh"',

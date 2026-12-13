@@ -106,29 +106,31 @@ so untracked local files never enter it.
   reaches, the test files those commands name or glob, and the coverage thresholds they
   enforce (80% total, 90% changed-line). A test script a step names directly under
   `tests/<area>/` is a harness: the entry adds every script in its directory that it, or a
-  script it pulls in, names, and `harness_calls` lists the functions defined there that the
-  harness itself calls.
+  script it pulls in, names. `harness_sources` lists the scripts the harness names itself, and
+  `harness_calls` the functions defined in that closure that the harness calls in command
+  position.
 - `bench_tiers` lists the `tier4-kvm` phases from `tests/os/run.sh` with the phase file that
   defines each one and every `tests/os` script that file or its helpers name (`all` names the
   phases it runs). `tier4-e2e` lists the modes with the harness phase flags each passes, the
   flags a borrowed miner adds, and for `tests/integration/run.sh` the same harness record:
-  `harness_tests` and `harness_calls`.
+  `harness_tests`, `harness_sources` and `harness_calls`.
 - `unknown_change_policy` keeps every gate required for a change no entry maps to or that
   touches shared inputs. The manifest widens the proof a change gets; it never narrows it.
 
 `make test-tools` runs `python3 scripts/lint/proof-manifest.py --check`, so the Shell
 standalone job fails when the committed file differs from a fresh generation. Dropping a
-Make test, a threshold, a matrix leg, a stack-block suite, a KVM phase, a sourced harness
-module or a harness call to one of its modules shows up as a manifest diff in review. After an intended
+Make test, a threshold, a matrix leg, a stack-block suite, a KVM phase, a module the harness
+sources itself or a harness call to one of its functions shows up as a manifest diff in review. After an intended
 change, run `python3 scripts/lint/proof-manifest.py` and commit the result.
 `scripts/lint/test-proof-manifest.py` checks the required entries, that a stale or missing
 manifest fails the check, and that deleting one source line regenerates a different entry:
 a stack-block suite, a KVM phase dispatch, the e2e `run_lifecycle` call and
-`run-svc-restart.sh` source, and the mini-stack payout scenario source.
+the `run-svc-restart.sh` and `run-tari-wallet.sh` sources, and the mini-stack payout scenario source.
 
 Closures follow file names, so an entry can list more than a run executes, never less. The
-manifest does not see a removed assertion inside a file, or a removed call to a function the
-harness still calls elsewhere. It records no per-assertion identities, release-only e2e modes
+manifest does not see a removed assertion inside a file, a removed call to a function the
+harness still calls elsewhere, or a module dropped by a nested script when another script in
+the closure still names it. It records no per-assertion identities, release-only e2e modes
 (xvb, image-upgrade) or timing baselines. No bench-ci or release gate reads it yet; those
 follow once consumers agree the contract (#3891).
 

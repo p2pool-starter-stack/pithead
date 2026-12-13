@@ -166,10 +166,13 @@ def stack_blocks():
     return blocks
 
 
+CALL_RE = re.compile(
+    r"(?:^|[;&|(!{]|\$\(|\b(?:if|then|do|else|elif|while|until|time)\s)\s*([A-Za-z_]\w*)"
+)
 FUNCTION_RE = re.compile(r"^\s*(?:function\s+)?([A-Za-z_]\w*)\s*\(\)", re.M)
 
 
-def script_closure(start, prefix):
+def script_closure(start, prefix, depth=None):
     names = {}
     for path in TRACKED:
         if path.startswith(prefix) and path.endswith((".sh", ".py")):
@@ -181,6 +184,8 @@ def script_closure(start, prefix):
         if path in seen:
             continue
         seen.append(path)
+        if depth == 1 and path != start:
+            continue
         for line in (ROOT / path).read_text().splitlines():
             if line.lstrip().startswith("#"):
                 continue
@@ -196,17 +201,21 @@ def harness_calls(start, closure):
         defined.update(FUNCTION_RE.findall((ROOT / path).read_text()))
     calls = set()
     for line in (ROOT / start).read_text().splitlines():
-        stripped = line.lstrip()
+        stripped = re.sub(r"\s#.*$", "", line.strip())
         if stripped.startswith("#") or FUNCTION_RE.match(line):
             continue
-        calls.update(t for t in re.findall(r"[A-Za-z_]\w*", stripped) if t in defined)
+        calls.update(t for t in CALL_RE.findall(stripped) if t in defined)
     return sorted(calls)
 
 
 def harness_record(start):
     prefix = str(Path(start).parent) + "/"
     closure = script_closure(start, prefix)
-    return {"tests": closure, "calls": harness_calls(start, closure)}
+    return {
+        "tests": closure,
+        "sources": script_closure(start, prefix, depth=1),
+        "calls": harness_calls(start, closure),
+    }
 
 
 def job_gate(workflow_file, workflow, job_id, job, targets):
@@ -340,6 +349,7 @@ def e2e_modes():
         "harness": "tests/integration/run.sh",
         "harness_tests": harness["tests"],
         "harness_calls": harness["calls"],
+        "harness_sources": harness["sources"],
         "modes": modes,
         "borrowed_miner_flags": sorted(set(re.findall(r"--[a-z][a-z0-9-]*", borrowed.group(1))))
         if borrowed
