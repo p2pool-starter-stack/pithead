@@ -34,24 +34,6 @@ _COINBASE_STATUSES = frozenset(
 
 
 class TariWalletClient:
-    """
-    Reads confirmed incoming payouts from a view-only ``minotari_console_wallet`` (#462).
-
-    The Tari sibling of :class:`MoneroWalletClient` (#381). The stack runs a view-only console
-    wallet — created from the operator's PRIVATE VIEW KEY + PUBLIC SPEND KEY — against the LOCAL
-    Tari node; it can SCAN but never spend. This client streams ``GetCompletedTransactions`` on a
-    slow cadence to confirm a Tari merge-mine coinbase actually landed (solo merge-mining pays the
-    whole block reward at once, ~72 days apart at prod hashrate, so a confirmed payout is a rare,
-    large event worth an alert).
-
-    Async (grpc.aio), mirroring :class:`TariClient`; the wallet gRPC is unauthenticated (insecure
-    channel), same as the base node. ``scan`` reports whether the wallet answered.
-
-    ``scan`` delegates to ``_scan_completed_transactions``; if tier-4
-    shows the coinbase surfaces only via ``GetBalance``/``GetUnspentAmounts`` and not the completed-
-    transactions stream, swapping the scan source is a one-method change here.
-    """
-
     def __init__(self, grpc_address=TARI_WALLET_GRPC_ADDRESS, timeout=15):
         self.grpc_address = grpc_address
         self.timeout = timeout

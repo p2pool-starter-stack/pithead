@@ -130,8 +130,6 @@ class TestScan:
         assert [p["txid"] for p in out] == ["2"]
 
     async def test_unmined_transactions_are_skipped(self):
-        # A payout is confirmed only once mined into a block (height > 0). A pending tx (height 0)
-        # must not be recorded — it isn't ground truth yet.
         client, _ = _client_with_stub(_tx(tx_id=1, height=0), _tx(tx_id=2, height=5))
         out = (await client.scan())[0]
         assert [p["txid"] for p in out] == ["2"]
@@ -144,14 +142,13 @@ class TestScan:
     async def test_outbound_non_coinbase_is_skipped(self):
         # An OUTBOUND transfer that isn't a coinbase status is not an incoming payout.
         client, _ = _client_with_stub(
-            _tx(tx_id=1, direction=2, status=0),  # OUTBOUND, plain
-            _tx(tx_id=2, direction=1),  # INBOUND
+            _tx(tx_id=1, direction=2, status=0),
+            _tx(tx_id=2, direction=1),
         )
         out = (await client.scan())[0]
         assert [p["txid"] for p in out] == ["2"]
 
     async def test_coinbase_status_counts_even_if_direction_unknown(self):
-        # A coinbase reported with an UNKNOWN direction still counts via the coinbase-status set.
         client, _ = _client_with_stub(_tx(tx_id=9, direction=0, status=5))
         out = (await client.scan())[0]
         assert [p["txid"] for p in out] == ["9"]
@@ -179,8 +176,8 @@ class TestScan:
         # A poison amount (>= 2**63) must skip just that row, not abort the whole scan — otherwise
         # min_height never advances and the bad row is re-fetched forever (#381 hardening).
         client, _ = _client_with_stub(
-            _tx(tx_id=1, amount=2**63, height=10),  # overflows INTEGER
-            _tx(tx_id=2, amount=42, height=11),  # good
+            _tx(tx_id=1, amount=2**63, height=10),
+            _tx(tx_id=2, amount=42, height=11),
         )
         out = (await client.scan())[0]
         assert [p["txid"] for p in out] == ["2"]
@@ -197,7 +194,6 @@ class TestScan:
         client._channel.close = AsyncMock()
         client._stub = stub
         assert await client.scan() == ([], False)
-        # The channel is reset so the next call reconnects.
         assert client._channel is None
 
     async def test_no_transactions_reads_empty(self):

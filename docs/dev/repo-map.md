@@ -215,6 +215,12 @@ Keep polling order, database locks, and transaction scopes intact when extractin
 helpers. The storage mixins share `StateManager`'s connection and lock; the
 atomicity and annotation tests in `tests/service/` check those boundaries.
 
+`tests/service/test_annotation_coverage.py` keeps a recorded floor for each pin structure in
+`_FLOORS` (#1614). A floor is a minimum, not a count: adding a module leaves it true, and only a
+deletion fails it. A change that removes an entry from `PINNED`, `_ANCHORS` or
+`_UNJUDGED_AND_READ` lowers the matching floor in the same diff, so the narrowing is visible in
+review. The reporting test prints the slack between each floor and its structure.
+
 `lib/pithead/31a-miner-connection.sh` resolves wizard connection credentials, carries the
 installer's TLS identity to target data and computes the public fingerprint. The dashboard's
 `web/miner_connection.py` exposes rendered connection values through a separate uncached route;

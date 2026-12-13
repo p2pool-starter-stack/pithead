@@ -142,7 +142,6 @@ class TestScan:
             assert self._client().scan() == ([], False)
 
     def test_non_200_returns_empty(self):
-        # A wallet still doing its first-run scan / briefly unreachable must degrade quietly.
         with patch.object(wallet_mod.requests, "post", return_value=_resp(status_code=401)):
             assert self._client().scan() == ([], False)
 
@@ -151,10 +150,6 @@ class TestScan:
             assert self._client().scan() == ([], False)
 
     def test_an_oversized_body_is_refused_and_never_parsed(self):
-        """``get_transfers`` is the one call here whose size the wallet, not us, decides: a wallet
-        with a long history answers with every incoming transfer it has. Unbounded, the fake's
-        ``json()`` payload comes straight back as two payouts; bounded, the read is refused on its
-        size and the caller's existing empty-list contract applies."""
         rows = [{"txid": "aa", "amount": 1, "height": 1, "timestamp": 1}]
         with patch.object(wallet_mod.requests, "post", return_value=_oversized(_transfers(rows))):
             assert self._client().scan() == ([], False)
@@ -165,7 +160,6 @@ class TestScan:
             assert self._client().scan() == ([], False)
 
 
-# The bodies #1592 is about: each is valid JSON that `_rpc` handled past its own contract.
 # `result` cases escaped as a returned VALUE; the top-level cases raised. Kept as one table so the
 # two claims below — the annotation's, and the docstring's — are graded over the same population.
 _NOT_AN_OBJECT = [
@@ -217,8 +211,6 @@ class TestScanNeverRaises:
             assert client.scan() == ([], False), label
 
     def test_a_well_formed_body_still_yields_its_payouts(self):
-        """The control for the row above: degrading to ``[]`` must not be how this reads EVERY
-        body. Same call, same path, a real transfer — and it still comes back."""
         row = {"txid": "aa", "amount": 250_000_000_000, "height": 100, "timestamp": 1000}
         client = MoneroWalletClient(username="wallet", password="p")
         with patch.object(
@@ -239,12 +231,6 @@ class TestScanNeverRaises:
         ],
     )
     def test_a_malformed_in_payload_degrades_rather_than_raising(self, label, body):
-        """The SECOND layer, past what #1592 filed: a well-formed ``result`` whose ``in`` is not a
-        list of objects. Fixing ``_rpc`` alone does not reach here — iterating an object yields its
-        KEYS and a string its CHARACTERS, so both still died at ``t.get``, and a number raised on
-        the ``for`` itself. The docstring's *never raises* covers this payload too, so the guard
-        belongs here rather than in a narrowed docstring.
-        """
         client = MoneroWalletClient(username="wallet", password="p")
         with patch.object(wallet_mod.requests, "post", return_value=_resp(body=body)):
             assert client.scan()[0] == [], label
@@ -258,16 +244,11 @@ class TestScanNeverRaises:
         ],
     )
     def test_an_empty_in_payload_is_still_no_payouts_not_an_error(self, label, body):
-        """Unchanged by the guard above, and pinned because the guard rewrote the line that read
-        ``in``: a wallet with nothing to report is an empty answer on the normal path."""
         client = MoneroWalletClient(username="wallet", password="p")
         with patch.object(wallet_mod.requests, "post", return_value=_resp(body=body)):
             assert client.scan() == ([], True), label
 
     def test_one_bad_transfer_does_not_discard_its_good_siblings(self):
-        """The narrowness control: a non-object transfer must SKIP, exactly as a transfer missing
-        its txid already does — not abort the scan. Without this, a guard that returned ``[]`` on
-        the first bad row would pass every assertion in the malformed test above."""
         rows = [{"txid": "aa", "amount": 1, "height": 1, "timestamp": 1}, "junk", None]
         client = MoneroWalletClient(username="wallet", password="p")
         with patch.object(
