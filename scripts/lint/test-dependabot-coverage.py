@@ -1,6 +1,7 @@
 import fnmatch
 import glob
 import pathlib
+import posixpath
 import re
 import sys
 
@@ -15,6 +16,7 @@ DIR_LIST_ITEM = re.compile(r'^\s{6}- "(/[^"]+)"$', re.M)
 DIR_SINGLE = re.compile(r'^\s*directory: "(/[^"]*)"$', re.M)
 COPY_FROM = re.compile(r"--from=([^\s]+)")
 LABELS_KEY = re.compile(r"(?m)^    labels:")
+GUARDED_KEYS = {"package-ecosystem", "directory", "directories", "schedule", "groups", "ignore"}
 UV_STAGE = re.compile(r"(?m)^FROM ghcr\.io/astral-sh/uv:[0-9][^\s]* AS uv$")
 
 
@@ -36,6 +38,8 @@ def repeated_key(node, seen):
         return None
     seen.add(id(node))
     if isinstance(node, yaml.MappingNode):
+        if any(key.tag == "tag:yaml.org,2002:merge" for key, _ in node.value):
+            return "<<"
         keys = [key.value for key, _ in node.value if isinstance(key, yaml.ScalarNode)]
         for index, key in enumerate(keys):
             if key in keys[:index]:
@@ -60,7 +64,7 @@ def parsed_updates(text, problems):
         problems.append(f"dependabot.yml does not parse: {error}")
         return []
     if repeated is not None:
-        problems.append(f"dependabot.yml repeats the key {repeated!r} in one mapping")
+        problems.append(f"dependabot.yml repeats or merges the key {repeated!r} in one mapping")
         return []
     updates = config.get("updates") if isinstance(config, dict) else None
     if not isinstance(updates, list) or not all(isinstance(u, dict) for u in updates):
@@ -75,20 +79,19 @@ def parsed_directories(update):
     return single + (listed if isinstance(listed, list) else [listed])
 
 
+def normalised(directory):
+    return "/" + posixpath.normpath(directory).lstrip("/") if isinstance(directory, str) else None
+
+
 def covers(update, target):
     return any(
-        isinstance(d, str)
-        and (d.rstrip("/") == target or fnmatch.fnmatchcase(target, d.rstrip("/")))
-        for d in parsed_directories(update)
+        d is not None and fnmatch.fnmatchcase(target, d)
+        for d in map(normalised, parsed_directories(update))
     )
 
 
 def narrowed(update):
-    return (
-        "allow" in update
-        or "exclude-paths" in update
-        or update.get("open-pull-requests-limit") == 0
-    )
+    return not set(update) <= GUARDED_KEYS
 
 
 def check_guarded(text, problems):
@@ -108,7 +111,7 @@ def check_guarded(text, problems):
         and (
             "ignore" not in u
             or (
-                parsed_directories(u) == ["/tests/integration/mergemine"]
+                [normalised(d) for d in parsed_directories(u)] == ["/tests/integration/mergemine"]
                 and u["ignore"] == [{"dependency-name": "rust"}]
             )
         )

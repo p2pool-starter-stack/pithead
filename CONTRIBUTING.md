@@ -254,11 +254,15 @@ The one exception is the Rust builder in `tests/integration/mergemine`. That sta
 merge-mining validator fixture inside Tari's workspace at the pinned tag, so it stays on the
 toolchain Tari's own `tarilabs.Dockerfile` uses for that tag. The directory has its own Dependabot
 entry, which ignores `rust` and still takes the `debian` base updates.
-`scripts/lint/test-dependabot-coverage.py` parses `.github/dependabot.yml` and allows that ignore and
-nothing wider: no other ignored name, no `versions` or `update-types`, no `allow`, `exclude-paths` or
-zero pull-request limit, no second entry covering the directory, and no repeated key.
-`scripts/lint/test-dependabot-guard.py` feeds it those variants in quoted, unquoted, flow, tagged,
-escaped and explicit-key spellings. Move the builder when the Tari pin moves.
+`scripts/lint/test-dependabot-coverage.py` parses `.github/dependabot.yml` and holds the entries for
+`tests/runner`, `tests/integration/mergemine` and `tests/integration/mini-stack` to that policy. It
+counts every entry that covers one of those directories, through a glob or another spelling of the
+path. Those entries use only the `package-ecosystem`, `directory`, `directories`, `schedule`, `groups`
+and `ignore` keys, and no runner entry has `ignore`. Mergemine sits in exactly one entry, which covers
+that directory alone; its ignore, if any, is exactly `rust`. Mini-stack sits in exactly one entry,
+which ignores only `pithead-dashboard`. The file may not repeat a key or use a YAML merge key.
+`scripts/lint/test-dependabot-guard.py` feeds the lint variants of each rule in quoted, unquoted,
+flow, tagged, escaped and explicit-key spellings. Move the builder when the Tari pin moves.
 
 ## Opening a pull request
 

@@ -128,6 +128,49 @@ cases = [
     ("mini-stack: list name", M, '      - dependency-name: ["a", "b"]\n', 1),
     ("mini-stack: allow", M, M + '    allow:\n      - dependency-name: "no-such-image"\n', 1),
     ("file: scalar update item", "updates:\n", "updates:\n  - just-a-string\n", 1),
+    (
+        "mergemine: merge key injects ignore *",
+        R,
+        R[:-1] + '    <<: {ignore: [{dependency-name: "*"}]}\n\n',
+        1,
+    ),
+    ("mergemine: cooldown", R, R[:-1] + "    cooldown:\n      semver-major-days: 3650\n\n", 1),
+    ("mergemine: target-branch", R, R[:-1] + '    target-branch: "no-such-branch"\n\n', 1),
+    (
+        "mergemine: second entry via ./ path",
+        T,
+        TT.format(
+            '\n  - package-ecosystem: "docker"\n    directory: "/tests/integration/./mergemine"\n'
+            '    schedule:\n      interval: "weekly"\n    ignore:\n      - dependency-name: "*"\n'
+        ),
+        1,
+    ),
+    (
+        "mergemine: second entry via relative path",
+        T,
+        TT.format(
+            '\n  - package-ecosystem: "docker"\n    directory: "tests/integration/mergemine"\n'
+            '    schedule:\n      interval: "weekly"\n    ignore:\n      - dependency-name: "*"\n'
+        ),
+        1,
+    ),
+    (
+        "mergemine: rust ignore on a multi-directory entry",
+        '    directory: "/tests/integration/mergemine"\n',
+        '    directories:\n      - "/tests/integration/mergemine"\n      - "/tests/netwatch-extra"\n',
+        1,
+    ),
+    ("runner: target-branch", T, TT.format('    target-branch: "no-such-branch"\n'), 1),
+    ("runner: cooldown", T, TT.format("    cooldown:\n      default-days: 3650\n"), 1),
+    (
+        "mini-stack: second entry ignoring *",
+        M,
+        M
+        + '\n  - package-ecosystem: "docker-compose"\n    directory: "tests/integration/mini-stack/"\n'
+        '    schedule:\n      interval: "weekly"\n    ignore:\n      - dependency-name: "*"\n',
+        1,
+    ),
+    ("mini-stack: cooldown", M, M + "    cooldown:\n      default-days: 3650\n", 1),
 ]
 
 
