@@ -169,7 +169,7 @@ def stack_blocks():
 CALL_RE = re.compile(
     r"(?:^|[;&|(!{]|\$\(|\b(?:if|then|do|else|elif|while|until|time)\s)\s*([A-Za-z_]\w*)"
 )
-FUNCTION_RE = re.compile(r"^\s*(?:function\s+)?([A-Za-z_]\w*)\s*\(\)", re.M)
+FUNCTION_RE = re.compile(r"^(?:function\s+)?([A-Za-z_]\w*)\s*\(\)", re.M)
 
 
 def script_closure(start, prefix, depth=None):
@@ -197,7 +197,7 @@ def script_closure(start, prefix, depth=None):
 
 def harness_calls(start, closure):
     defined = set()
-    for path in closure:
+    for path in (p for p in closure if p.endswith(".sh")):
         defined.update(FUNCTION_RE.findall((ROOT / path).read_text()))
     calls = set()
     for line in (ROOT / start).read_text().splitlines():
@@ -240,8 +240,10 @@ def job_gate(workflow_file, workflow, job_id, job, targets):
                 and len(Path(path).parts) > 2
                 and path in FILE_RE.findall(command)
             ):
-                harnesses[path] = harness_record(path)
-                tests.extend(harnesses[path]["tests"])
+                record = harness_record(path)
+                if record["tests"]:
+                    harnesses[path] = record
+                    tests.extend(record["tests"])
     for name in closure:
         for command in targets[name]["recipe"]:
             if not name.startswith("lint-") or "self" in command:
@@ -264,9 +266,8 @@ def job_gate(workflow_file, workflow, job_id, job, targets):
         "tests": sorted(set(tests)),
     }
     if harnesses:
-        gate["harness_calls"] = {
-            path: record["calls"] for path, record in sorted(harnesses.items())
-        }
+        for key in ("calls", "sources"):
+            gate[f"harness_{key}"] = {path: r[key] for path, r in sorted(harnesses.items())}
     gate.update(thresholds(all_commands))
     if any("tests/stack/run.sh" in c for c in commands):
         blocks = stack_blocks()

@@ -105,10 +105,10 @@ so untracked local files never enter it.
   with the suites each sources, the nine prerequisite fragments), the Make targets the job
   reaches, the test files those commands name or glob, and the coverage thresholds they
   enforce (80% total, 90% changed-line). A test script a step names directly under
-  `tests/<area>/` is a harness: the entry adds every script in its directory that it, or a
-  script it pulls in, names. `harness_sources` lists the scripts the harness names itself, and
-  `harness_calls` the functions defined in that closure that the harness calls in command
-  position.
+  `tests/<area>/` is a harness when it names other scripts in its directory: the entry adds
+  every script there that it, or a script it pulls in, names. Per harness, `harness_sources`
+  lists the scripts the harness names itself, and `harness_calls` the top-level shell functions
+  defined in that closure that the harness calls in command position.
 - `bench_tiers` lists the `tier4-kvm` phases from `tests/os/run.sh` with the phase file that
   defines each one and every `tests/os` script that file or its helpers name (`all` names the
   phases it runs). `tier4-e2e` lists the modes with the harness phase flags each passes, the
@@ -125,7 +125,9 @@ change, run `python3 scripts/lint/proof-manifest.py` and commit the result.
 `scripts/lint/test-proof-manifest.py` checks the required entries, that a stale or missing
 manifest fails the check, and that deleting one source line regenerates a different entry:
 a stack-block suite, a KVM phase dispatch, the e2e `run_lifecycle` call and
-the `run-svc-restart.sh` and `run-tari-wallet.sh` sources, and the mini-stack payout scenario source.
+the `run-svc-restart.sh` and `run-tari-wallet.sh` sources, the mini-stack payout scenario
+source, the macOS soak probe's `soak-record.sh` source and the stack suite's
+`tests/stack/lib/suite-blocks.sh` source.
 
 Closures follow file names, so an entry can list more than a run executes, never less. The
 manifest does not see a removed assertion inside a file, a removed call to a function the

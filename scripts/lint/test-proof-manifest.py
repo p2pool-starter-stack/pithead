@@ -94,6 +94,8 @@ SOURCE_DROPS = (
     ("tests/integration/run.sh", "run_lifecycle || lifecycle_ok=0", "tier4-e2e"),
     ("tests/integration/run.sh", 'source "$HERE/lib/run-svc-restart.sh"', "tier4-e2e"),
     ("tests/integration/run.sh", 'source "$HERE/lib/run-tari-wallet.sh"', "tier4-e2e"),
+    ("tests/os/soak-probe.sh", 'source "$(dirname "$0")/soak-record.sh"', "shell/soak-macos"),
+    ("tests/stack/run.sh", 'source "$HERE/lib/suite-blocks.sh"', "shell/shell-block"),
     (
         "tests/integration/mini-stack/run-mini-stack.sh",
         'source "$HERE/run-payout-scenario.sh"',
