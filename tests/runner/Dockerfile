@@ -13,9 +13,9 @@
 # Nothing here reaches a user. The release bundle (scripts/release/bundle.sh) and the appliance
 # image (os/rootfs/Dockerfile) are strict allowlists of named paths, and no tests/ path can enter
 # either — tests/stack/release asserts that rather than trusting it.
-FROM ghcr.io/astral-sh/uv:0.12.13@sha256:b485bd65cc2cf1c9a93b3554012c9c3778cf7b1b5fd3d3096ce9e1226c97e1e6 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
 
-FROM node:20-bookworm-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0
+FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f
 
 # The versions come from the Makefile — it is the one place either is written (#1679, #1688) — and
 # are passed in by scripts/test-container.sh via `make -s print-*-version`. The sha256s are tied to
