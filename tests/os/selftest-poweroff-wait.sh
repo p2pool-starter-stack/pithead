@@ -11,7 +11,9 @@ VM=selftest-vm
     info() { :; }
     count=$(mktemp)
     sleep() { echo s >>"$count"; }
-    _ssh() { return 255; }
+    _ssh() {
+        echo "$SSH_TIMEOUT:$*" >"$count.ssh"; return 255
+    }
     virsh() {
         echo p >>"$count"
         [ "$(grep -c p "$count")" -ge 3 ] && echo "shut off" || echo running
@@ -19,11 +21,12 @@ VM=selftest-vm
     _poweroff_wait 30 || exit 1
     [ "$(grep -c p "$count")" -eq 3 ] || exit 1
     [ "$(grep -c s "$count")" -eq 2 ] || exit 1
+    [ "$(cat "$count.ssh")" = "30:systemctl poweroff" ] || exit 1
     : >"$count"
     virsh() { echo "shut off"; }
     _poweroff_wait 30 || exit 1
     [ ! -s "$count" ] || exit 1
-    rm -f "$count"
+    rm -f "$count" "$count.ssh"
     virsh() { echo running; }
     sleep() { command sleep 0.3; }
     start=$(date +%s)
