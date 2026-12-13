@@ -202,6 +202,7 @@ Python code is rooted at `dashboard/mining_dashboard/`; its tests are rooted at
 | `service/xvb/` | XvB switching, calculations, and outcomes | `tests/service/xvb/` |
 | `web/views/` | HTTP views and response construction | `tests/web/views/` |
 | `web/server.py` | HTTP application setup and route registration | `tests/web/` |
+| `web/state_cache.py` | `/api/state` storage-lock wait, per-query state cache and the data-loop stall badge | `tests/web/test_state_cache.py` |
 | `wizard/server.py`, `wizard/form.py`, `wizard/defaults.py` | Appliance wizard server, disk-based defaults, form translation, and install handoff | `tests/web/test_wizard*.py` |
 | `wizard_*.py` | Wizard config shaping, install validation, node probe, recovery, submission transaction and cleanup, plain-port redirect | `tests/web/test_wizard*.py` |
 
@@ -358,7 +359,9 @@ Its diagnostic, readiness and image selftests use fake Docker I/O.
 The provision phase streams `tests/os/appliance-local-miner-leg.sh` to the guest to prove
 both local-miner toggles converge without rebooting.
 The appliance-only `os/overlay/pithead-miner-recovery` timer recovers a disconnected active
-local miner, restarting at once when the proxy container was recreated since its last reading;
+local miner, restarting at once when the proxy container was recreated since its last reading. An unreadable
+workers reading leaves its state untouched, and the backup restart defers local-miner provisioning so the timer
+alone restarts the miner;
 `tests/os/selftest-miner-recovery.sh` covers its decision window, recreation fast restart and refusals.
 On a rig the same timer reads the rig's own XMRig `/2/summary` and restarts `xmrig.service` after 120 seconds
 without a pool connection or with zero hashrate and no share progress, at most once per 300 seconds;
