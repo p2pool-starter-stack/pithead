@@ -16,7 +16,7 @@ window)
     sleep 2
     since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     sleep 1
-    printf 'sbproof-in-%s wallet %s --http-access-token %s onion %s\n' "$tag" "$wallet" "$token" "$onion" | systemd-cat -t sbproof
+    printf 'sbproof-in-%s wallet %s --http-access-token %s --rpc-login %s onion %s\n' "$tag" "$wallet" "$token" "$login" "$onion" | systemd-cat -t sbproof
     podman exec tor sh -c "echo 'sbproof container --rpc-login $login' >/proc/1/fd/1"
     printf 'TorKey %s\nGuard in=sbproof bridge_addr=%s\n' "$torkey" "$torkey" >>"$tordir/state"
     printf '{"ts":%s,"request":{"uri":"/api/%s","headers":{"Cookie":["%s"],"User-Agent":["sbproof"]}},"resp_headers":{"Set-Cookie":["%s"]}}\n' \
@@ -58,6 +58,9 @@ cleanup)
         cat "$tordir/state.sbproof" >"$tordir/state"
         rm -f "$tordir/state.sbproof"
     fi
+    ;;
+reseed-tor-state)
+    grep -qF -- "sbproofkey-$tag" "$tordir/state" || printf 'TorKey sbproofkey-%s\nGuard in=sbproof bridge_addr=sbproofkey-%s\n' "$tag" "$tag" >>"$tordir/state"
     ;;
 wedge-tor) podman kill -s STOP tor ;;
 release-tor)

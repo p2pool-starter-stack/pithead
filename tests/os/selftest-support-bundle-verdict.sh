@@ -15,9 +15,8 @@ fixture() {
         mkdir -p "$d/$(dirname "$rel")"
         printf 'content of %s\n' "$rel" >"$d/$rel"
     done
-    printf 'line one\nsbproof-in-T\nline three\n' >"$d/journal/all.log"
+    printf 'line one\nsbproof-in-T x --rpc-login [redacted] y\nline three\n' >"$d/journal/all.log"
     printf '{"service":"monerod","reachable":false}\n' >"$d/status/monerod.json"
-    printf 'sbproof container --rpc-login [redacted]\n' >"$d/containers/ps-a.txt"
     printf 'Guard in=sbproof bridge_addr=[redacted]\n' >"$d/tor/state-guards.txt"
     printf '{"request": {"headers": {"User-Agent": ["sbproof"]}}}\n' >"$d/caddy/access.log"
     printf '%s\n' "$SB_PROOF_REQUIRED" | tr ' ' '\n' | jq -R '{path: .}' | jq -s \
@@ -79,9 +78,9 @@ jq '.failures |= map(select(.step != "tor/control.txt"))' "$td/notor/manifest.js
 expect "a wedged-Tor bundle whose manifest has no Tor failure" fail "$td/notor" tor-wedged
 expect "the same bundle in baseline mode" pass "$td/notor" baseline
 
-fixture "$td/nocontainer"
-printf 'content\n' >"$td/nocontainer/containers/ps-a.txt"
-expect "a bundle without the seeded container log line" fail "$td/nocontainer" baseline
+fixture "$td/unredacted"
+printf 'sbproof-in-T x --rpc-login raw y\n' >"$td/unredacted/journal/all.log"
+expect "a bundle whose in-window line keeps the login" fail "$td/unredacted" baseline
 
 fixture "$td/notorstate"
 printf 'Guard in=other\n' >"$td/notorstate/tor/state-guards.txt"

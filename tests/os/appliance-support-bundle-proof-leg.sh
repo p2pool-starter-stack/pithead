@@ -50,6 +50,7 @@ _sb_export() {
 _sb_round() {
     local t0=$SECONDS reasons
     mkdir -p "$7/$2"
+    _sb_guest "$5" reseed-tor-state || true
     if ! _sb_export "$3" "$4" "$7/$2"; then
         bad "support bundle ($1): $SB_ERR"
         return 1
@@ -58,6 +59,9 @@ _sb_round() {
         ok "support bundle ($1): complete, window-bounded and redacted in $((SECONDS - t0))s (limit ${SB_PROOF_LIMIT}s)"
     else
         bad "support bundle ($1): $(printf '%s' "$reasons" | tr '\n' ';')"
+        info "support bundle ($1) manifest failures: $(jq -r '[.failures[]? | "\(.step)=\(.status)"] | join(",")' "$SB_ROOT/manifest.json" 2>/dev/null)"
+        info "support bundle ($1) files carrying the seeded markers: $(grep -rlF sbproof "$SB_ROOT" 2>/dev/null | sed "s#^$SB_ROOT/##" | tr '\n' ' ')"
+        info "support bundle ($1) tor/state-guards.txt begins: $(head -c 80 "$SB_ROOT/tor/state-guards.txt" 2>/dev/null | tr '\r\n' '  ')"
         return 1
     fi
 }

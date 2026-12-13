@@ -25,8 +25,8 @@ support_bundle_verdict() {
         echo "the seeded line inside the window is absent from journal/all.log"
         rc=1
     }
-    grep -rqF -- "sbproof container --rpc-login" "$dir" 2>/dev/null || {
-        echo "the seeded container log line is absent from the bundle"
+    grep -F -- "$in_mark" "$dir/journal/all.log" 2>/dev/null | grep -qF -- "--rpc-login [redacted]" || {
+        echo "the seeded login in the in-window journal line was not redacted in place"
         rc=1
     }
     grep -qF -- "Guard in=sbproof bridge_addr=[redacted]" "$dir/tor/state-guards.txt" 2>/dev/null || {
