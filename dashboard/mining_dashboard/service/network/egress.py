@@ -39,8 +39,17 @@ def _xvb_standby_route(source):
 
 
 def _sinks_all_private(urls) -> bool:
-    urls = [u.strip() for u in urls if u and u.strip()]
-    return bool(urls) and all(map(is_private_ip_literal_url, urls))
+    hosts = [urlsplit(u).hostname for u in urls if u and u.strip()]
+    if not hosts:
+        return False
+    for host in hosts:
+        if not host:
+            return False
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            return False
+    return all(is_private_ip_literal_url(u.strip()) for u in urls if u and u.strip())
 
 
 def compute_egress_posture(
