@@ -18,6 +18,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- After an update from System update, the control discards its pre-reboot check once the host reports the `updated` or `rolled_back` verdict, so reopening it in the same tab no longer offers the version you just installed with Download. The fix runs from the update after the one that ships it, because the page runs the code of the release it is updating from (#3430).
 - **Adopt this rig**, the typed-APPLY confirmation and the worker upgrade controls now look like buttons (a border, a fill for the primary action, a hover state) in both themes, so the adopt form's one action is easy to find (#4649).
 - The appliance stops its containers in order at shutdown and clears empty directories left
   beneath a container's unmounted overlay `merged` directory at boot, so a reboot no longer

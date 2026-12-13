@@ -39,3 +39,24 @@ test("componentDidUpdate closes a Rebooting modal only once the host has answere
     assert.equal(next, want, JSON.stringify([os, phase]));
   }
 });
+
+test("accepting a terminal verdict discards the populated pre-reboot check (#3430)", () => {
+  const check = { status: "checked", version: "v2.0.0", newer: true, size: 1048576 };
+  const cases = [
+    [{ step: "idle", verdict: verdict("updated", 1) }, true],
+    [{ step: "idle", verdict: verdict("rolled_back", 2) }, true],
+    [{ step: "reboot-pending", version: "2.0.0" }, false],
+  ];
+  for (const [os, cleared] of cases) {
+    const props = { os, enabled: true };
+    const c = new OsUpdateControl(props);
+    c.props = props;
+    Object.assign(c.state, { phase: "rebooting", check, progress: { bytes: 1 }, result: check });
+    c.setState = (patch) => Object.assign(c.state, patch);
+    c.componentDidUpdate();
+    assert.equal(c.state.check, cleared ? null : check, JSON.stringify(os));
+    assert.equal(c.state.result, cleared ? null : check, JSON.stringify(os));
+    assert.equal(c.state.progress, cleared ? null : c.state.progress, JSON.stringify(os));
+    assert.equal(c.targetVersion(), cleared ? null : "v2.0.0", JSON.stringify(os));
+  }
+});
