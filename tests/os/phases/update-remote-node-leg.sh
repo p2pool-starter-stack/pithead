@@ -2,6 +2,29 @@
 # shellcheck source=tests/os/lib/redact-addr.sh
 source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
+_update_remote_node_unwedge_tor() {
+    _ssh bash -s <<'GUEST'
+set -e
+cd /data/pithead
+data=$(sed -n 's/^TOR_DATA_DIR=//p' .env)
+rm -f docker-compose.override.yml
+docker compose stop tor >/dev/null 2>&1 || true
+if [ -f "$data/state" ]; then
+    grep -vx -e 'CircuitBuildAbandonedCount 1000' -e 'TotalBuildTimes 1000' "$data/state" >"$data/state.leg6" || true
+    cat "$data/state.leg6" >"$data/state"
+    rm -f "$data/state.leg6"
+fi
+docker compose up -d --no-deps --force-recreate tor >/dev/null 2>&1
+for _ in $(seq 90); do
+    s=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$(docker compose ps -aq tor | head -n 1)" 2>/dev/null)
+    [ "$s" = healthy ] && exit 0
+    sleep 10
+done
+echo "tor health after 15 min: ${s:-unreadable}"
+exit 1
+GUEST
+}
+
 _update_remote_node_leg_body() {
     info "leg 6 — a remote node given by hostname must not roll the update back (#4710)"
     if [ "${LEG4_PITHEAD_BOOT_PROVED:-0}" != "1" ]; then
@@ -35,6 +58,13 @@ _update_remote_node_leg_body() {
         bad "leg 6: could not age the guest or plant the update-server seam"
         return
     fi
+    if ! _update_remote_node_unwedge_tor; then
+        kill "$srv_pid" 2>/dev/null
+        rm -rf "$srv"
+        bad "leg 6: the wedged Tor left by the earlier legs did not come back healthy (15 min bound), so this update could only commit through the network advisory"
+        return
+    fi
+    ok "leg 6: Tor is healthy again before the update, so the boot gate judges the remote node, not a network fault"
     if ! _ssh "cd /data/pithead && cp config.json config.json.leg6 && jq '.monero.mode = \"remote\" | .monero.remote = {host: \"node.invalid\", rpc_port: 18081, zmq_port: 18083}' config.json.leg6 >config.json"; then
         kill "$srv_pid" 2>/dev/null
         rm -rf "$srv"

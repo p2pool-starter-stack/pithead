@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := pithead
-.PHONY: pithead test test-dashboard test-clearnet-replay-proof test-frontend test-browser test-patch-coverage test-stack test-netwatch test-compose test-integration test-integration-selftest test-tools test-inventory test-bridge-awk test-fakes test-mini-stack test-tari-config-parse test-container lint lint-sh lint-py lint-path-references lint-js lint-yaml lint-md lint-proto lint-toml lint-topology lint-file-budget lint-pithead-build lint-trivy-parity print-shellcheck-version print-shfmt-version release release-smoke
+.PHONY: pithead test test-dashboard test-clearnet-replay-proof test-frontend test-browser test-patch-coverage test-stack test-netwatch test-compose test-integration test-integration-selftest test-integration-harness-selftest test-os-selftest test-tools test-inventory test-bridge-awk test-fakes test-mini-stack test-tari-config-parse test-container lint lint-sh lint-py lint-path-references lint-js lint-yaml lint-md lint-proto lint-toml lint-topology lint-file-budget lint-pithead-build lint-trivy-parity print-shellcheck-version print-shfmt-version release release-smoke
 
 pithead: scripts/build-pithead.sh $(wildcard lib/pithead/*.sh) ## Build the generated CLI
 	bash scripts/build-pithead.sh
@@ -54,13 +54,16 @@ test-compose: pithead ## Validate Compose hardening and generated Caddyfiles
 	bash tests/stack/standalone/test_tari_wallet_permissions.sh
 	bash tests/stack/standalone/test_caddyfile.sh
 
-test-integration-selftest: pithead ## Integration harness logic and local transport fixtures (no live host needed)
-	# Globbed, not enumerated — the same reason as ci.yml: an enumerated list silently omits
-	# any self-test added later, and a check that never runs reads exactly like one that passed.
+test-integration-selftest: test-integration-harness-selftest test-os-selftest ## Integration harness logic and local transport fixtures (no live host needed)
+
+test-integration-harness-selftest: pithead
 	for t in tests/integration/selftest/*.sh; do bash "$$t" || exit 1; done
+
+test-os-selftest: pithead
 	for t in tests/os/selftest*.sh; do bash "$$t" || exit 1; done
 
 test-tools: ## Build-tool contracts and CI workflow guards (no live services)
+	python3 tests/stack/standalone/test_donation_destination.py
 	bash scripts/lint/test-sanitize-test-log.sh
 	bash scripts/lint/test-package-appliance.sh
 	bash scripts/release/capture-packages.sh --self-test
@@ -73,9 +76,11 @@ test-tools: ## Build-tool contracts and CI workflow guards (no live services)
 	bash scripts/watch/tor-bump.sh --self-test
 	bash scripts/watch/pin-bump.sh --self-test
 	bash tests/watch/test-find-open-issue.sh
+	bash tests/watch/test-trivyignore-publish.sh
 	sed -n '/^  shell-block:$$/,/^  shell-fragment:$$/p' .github/workflows/shell.yml | grep -Eq '^    timeout-minutes: 12( |$$)'
 	sed -n '/^  shell-fragment:$$/,/^  shell:$$/p' .github/workflows/shell.yml | grep -Eq '^    timeout-minutes: 12( |$$)'
 	sed -n '/^  shell:$$/,/^  shell-standalone:$$/p' .github/workflows/shell.yml | grep -Eq '^    timeout-minutes: 5( |$$)'
+	python3 scripts/lint/test-shell-aggregate.py
 	sed -n '/^  pull_request:$$/,/^permissions:$$/p' .github/workflows/integration-mini-stack.yml | grep -Fqx '      - "lib/pithead/**"'
 
 test-bridge-awk: pithead
