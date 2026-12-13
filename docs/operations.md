@@ -1045,6 +1045,16 @@ or 64 or more pending circuits; or the bootstrap observations above (95% at `cir
 established circuit, the same Tor instance, three minutes apart). It uses sudo for read-only access to Tor-owned state
 and identity keys.
 
+Tor runs with `AvoidDiskWrites 1` ([#4445](https://github.com/p2pool-starter-stack/pithead/issues/4445)), so the
+`state` file that `tor-recover`, `doctor` and the dashboard's history observation read can lag the running Tor's own
+circuit history. Tor saves a guard change within 10 minutes and its own repair of a saturated history within an hour,
+instead of at once. A history that saturates while Tor runs can therefore read unsaturated for up to an hour, and a
+history Tor has already repaired can still read saturated for up to an hour. A clean Tor stop always writes the current
+state, so `tor-recover apply` reads the file again after stopping Tor and, when that write shows the history is no longer
+saturated, keeps the state, starts Tor again and reports failure. The offline image test
+(`tests/stack/standalone/test_tor_saturated_image.sh`) runs the saturated-history fixture with the shipped
+`AvoidDiskWrites` setting.
+
 `./pithead tor-recover apply` rechecks the evidence under the mutation lock, verifies onion
 identity keys, backs up only Tor's `state`, and restarts Tor. It re-dials a running local Monero
 after the actual restart. If Compose left Monero Created behind unhealthy Tor, recovery starts
