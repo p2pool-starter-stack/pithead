@@ -3,6 +3,7 @@ import importlib.util
 import json
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -94,6 +95,10 @@ expect(
     "a string require_complete is refused",
     mutated(lambda g: g[0].__setitem__("require_complete", "yes")) != [],
 )
+expect(
+    "a phase with a trailing newline is refused",
+    mutated(lambda g: g[0].__setitem__("phases", ["boot\n"])) != [],
+)
 expect("an empty declaration is refused", vg.validate({"gates": []}, schema) != [])
 
 doc = (ROOT / "docs/dev/releasing.md").read_text()
@@ -101,10 +106,29 @@ rows = set(re.findall(r"(?m)^\| `([a-z0-9-]+)` \|", doc))
 names = {g["name"] for g in shipped["gates"]}
 expect("the release doc table lists every declared gate name", names <= rows)
 expect("the release doc links the declaration", "scripts/release/gates.json" in doc)
-for token in ("status_gate", "submitted_by", "BENCH_CI_URL", "/jobs"):
+for token in ("status_gate", "submitted_by", "BENCH_CI_URL"):
     expect(
         f"the release doc carries no {token} request body",
         re.search(r"(?<![A-Za-z_])" + re.escape(token), doc) is None,
     )
+expect("the release doc carries no /jobs request URL", "/jobs" not in doc)
+expect(
+    "the /jobs check catches a URL-variable form",
+    "/jobs" in 'curl -X POST "$BENCH_CI_URL/jobs"',
+)
+
+tmp = Path(tempfile.mkdtemp())
+bad = copy.deepcopy(shipped)
+bad["gates"][0]["sha"] = "0" * 40
+(tmp / "bad.json").write_text(json.dumps(bad))
+expect("the validator exits 0 on the shipped declaration", vg.main(["validate-gates"]) == 0)
+expect(
+    "the validator exits 1 on a declaration with a forbidden field",
+    vg.main(["validate-gates", str(tmp / "bad.json")]) == 1,
+)
+expect(
+    "the validator exits 1 on a missing declaration",
+    vg.main(["validate-gates", str(tmp / "missing.json")]) == 1,
+)
 
 sys.exit(1 if failures else 0)

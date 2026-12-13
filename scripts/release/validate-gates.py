@@ -24,7 +24,7 @@ def check_schema(value, schema, path, errors):
             return
     if "enum" in schema and value not in schema["enum"]:
         errors.append(f"{path}: {value!r} is not one of {schema['enum']}")
-    if "pattern" in schema and not re.search(schema["pattern"], value):
+    if "pattern" in schema and not re.fullmatch(schema["pattern"], value):
         errors.append(f"{path}: {value!r} does not match {schema['pattern']}")
     if "minimum" in schema and value < schema["minimum"]:
         errors.append(f"{path}: must be at least {schema['minimum']}")
