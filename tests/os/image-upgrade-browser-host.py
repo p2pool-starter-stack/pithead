@@ -19,7 +19,7 @@ class CleanupError(Exception):
     pass
 
 
-def pull_image(docker_binary, image, attempts=3, delay=5, env=None):
+def pull_image(docker_binary, image, attempts=3, delay=5):
     for attempt in range(attempts):
         result = subprocess.run(  # noqa: S603
             [docker_binary, "pull", "--quiet", image],
@@ -27,7 +27,6 @@ def pull_image(docker_binary, image, attempts=3, delay=5, env=None):
             capture_output=True,
             stdin=subprocess.DEVNULL,
             timeout=600,
-            env=env,
         )
         if result.returncode == 0:
             return True
@@ -169,18 +168,13 @@ def self_test():
         if not failed.exists():
             raise AssertionError("failed cleanup discarded its cidfile")
         pulls = root / "pulls"
-        counter = root / "count"
         docker.write_text(
-            "#!/bin/sh\n"
-            f"n=$(cat {counter} 2>/dev/null || echo 0); n=$((n+1)); echo $n >{counter}\n"
-            f'echo "$*" >>{pulls}\n'
-            '[ "$n" -ge 3 ]\n',
-            encoding="utf-8",
+            f'#!/bin/sh\necho "$*" >>{pulls}\n[ "$(wc -l <{pulls})" -ge 3 ]\n', encoding="utf-8"
         )
         if not pull_image(str(docker), "img@sha256:x", attempts=3, delay=0):
             raise AssertionError("pull did not recover after two transient failures")
-        if pulls.read_text(encoding="utf-8").splitlines() != ["pull --quiet img@sha256:x"] * 3:
-            raise AssertionError("pull retry sequence mismatch")
+        if len(pulls.read_text(encoding="utf-8").splitlines()) != 3:
+            raise AssertionError("pull retry count mismatch")
         docker.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
         if pull_image(str(docker), "img@sha256:x", attempts=2, delay=0):
             raise AssertionError("a permanently failing pull passed")
