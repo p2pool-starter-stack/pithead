@@ -216,7 +216,11 @@ observation_env() (
             --*) ;;
             -*e*) return 1 ;;
             esac
-            case "$option" in TOR_SOCKS_PROXY=*) assignment=$option ;; esac
+            case "$option" in
+            TOR_SOCKS_PROXY=*) assignment=$option ;;
+            TOR_SOCKS_PROXY) [ -z "${TOR_SOCKS_PROXY+x}" ] || assignment=TOR_SOCKS_PROXY=$TOR_SOCKS_PROXY ;;
+            [[:space:]]*) return 1 ;;
+            esac
             [ "$#" -eq 0 ] || shift
         done
         [ "$#" -gt 0 ] && [ -n "$assignment" ] && printf '%s\n' "$assignment"
@@ -251,16 +255,22 @@ for run in \
     '--rm -i -e "$(cat <<<TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050)" --entrypoint python3 "$client_image" -c probe' \
     '--rm -i -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050 -e TOR_SOCKS_PROXY= --entrypoint python3 "$client_image" -c probe' \
     '--rm -i -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050 -e=TOR_SOCKS_PROXY= --entrypoint python3 "$client_image" -c probe' \
-    '--rm -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050 -ie TOR_SOCKS_PROXY= --entrypoint python3 "$client_image" -c probe'; do
+    '--rm -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050 -ie TOR_SOCKS_PROXY= --entrypoint python3 "$client_image" -c probe' \
+    '--rm -i -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050 -e " TOR_SOCKS_PROXY=" --entrypoint python3 "$client_image" -c probe'; do
     if accepts "observation() { snapshot | podman run $run; }"; then
         echo "FAIL: the observation env check accepts podman run $run" >&2
         exit 1
     fi
 done
-if accepts 'observation() { : -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050; snapshot | podman run --rm -i --entrypoint python3 "$client_image" -c probe; }'; then
-    echo 'FAIL: the observation env check accepts a proxy flag outside the podman run' >&2
-    exit 1
-fi
+for body in \
+    ': -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050; snapshot | podman run --rm -i --entrypoint python3 "$client_image" -c probe' \
+    'snapshot | podman create --rm -i -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050 --entrypoint python3 "$client_image" -c probe' \
+    'snapshot | TOR_SOCKS_PROXY= podman run --rm -i -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050 -e TOR_SOCKS_PROXY --entrypoint python3 "$client_image" -c probe'; do
+    if accepts "observation() { $body; }"; then
+        echo "FAIL: the observation env check accepts $body" >&2
+        exit 1
+    fi
+done
 for spelling in \
     '--env TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050' \
     '--env=TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050' \
@@ -273,4 +283,4 @@ for spelling in \
         exit 1
     fi
 done
-echo 'selftest-monero-rpc: the observation env check rejects 10 unusable runs and accepts 6 podman spellings'
+echo 'selftest-monero-rpc: the observation env check rejects 13 unusable runs and accepts 6 podman spellings'
