@@ -23,9 +23,16 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   error, the Access log view no longer lists the trusted boot-health probe, and both Docker socket proxies give
   their event-stream backend a 10-minute server timeout. `docs/operations.md` records the decision for every other
   warning row; the Tari checkpoint and Tor ControlPort rows are deferred there.
+- Rigs take OS updates themselves: `pithead rig-update check` reads the release channel through the
+  image's on-demand Tor client, and `pithead rig-update install` downloads the signed bundle over Tor,
+  verifies it against the baked keyring with every shared refusal, writes the spare slot and reboots;
+  the intent lands in `rig-update.json` on `/data` and the boot settles the verdict — self-commit and
+  `updated`, or fallback with the failed slot marked bad and a `rolled_back` record (#4013).
 
 ### Fixed
 
+- After an update from System update, the control discards its pre-reboot check once the host reports the `updated` or `rolled_back` verdict, so reopening it in the same tab no longer offers the version you just installed with Download. The fix runs from the update after the one that ships it, because the page runs the code of the release it is updating from (#3430).
+- **Adopt this rig**, the typed-APPLY confirmation and the worker upgrade controls now look like buttons (a border, a fill for the primary action, a hover state) in both themes, so the adopt form's one action is easy to find (#4649).
 - The appliance stops its containers in order at shutdown and clears empty directories left
   beneath a container's unmounted overlay `merged` directory at boot, so a reboot no longer
   leaves a container that every later stop or removal rejects with "replacing mount point ...
