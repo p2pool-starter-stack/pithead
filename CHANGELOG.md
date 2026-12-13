@@ -18,6 +18,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- **Adopt this rig**, the typed-APPLY confirmation and the worker upgrade controls now look like buttons (a border, a fill for the primary action, a hover state) in both themes, so the adopt form's one action is easy to find (#4649).
 - The appliance stops its containers in order at shutdown and clears empty directories left
   beneath a container's unmounted overlay `merged` directory at boot, so a reboot no longer
   leaves a container that every later stop or removal rejects with "replacing mount point ...
