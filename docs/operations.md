@@ -1055,7 +1055,7 @@ does not reach the directory authorities together. Neither value is a setting. W
 probes pass, the dashboard heal reads the cache age from the host every 30 minutes, first 30 minutes after it starts and never while a host operation holds the pithead lock (so it cannot collide with `setup` or `apply`); a stale
 consensus requests `tor-recover` after a random delay of up to 30 minutes, counts as one
 disruptive action under the daily cap above, and is retried no sooner than the six-hour
-cooldown. Only a routine reading that finds a stale consensus is written to the control audit.
+cooldown. A routine reading is written to the control audit only when it finds a stale consensus or a saturated history.
 
 A Tari node or local monerod with no peers for 20 minutes while probes pass is the reason
 `peerless-tari` or `peerless-monerod`. The heal logs it with the cache age, then requests
@@ -1072,7 +1072,7 @@ identity keys, backs up Tor's `state` (when one exists, for a reason other than 
 history) and the four directory-cache files above (an explicit list, never a glob), and restarts
 Tor. It re-dials a running local Monero
 and Tari after the actual restart. If Compose left Monero Created behind unhealthy Tor, recovery starts
-that existing node once Tor is healthy. The command verifies Tor health and Monero peers and
+that existing node once Tor is healthy. The command verifies Tor health and, when a local monerod exists, Monero peers, and
 records the attempt in the control audit; this connectivity result does not prove chain sync.
 Restore the remaining baseline services through the caller's normal workflow and independently
 verify baseline health and authenticated Monero and Tari sync before admitting new work.

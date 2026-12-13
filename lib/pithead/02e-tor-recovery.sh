@@ -373,10 +373,12 @@ tor_recover() { # check | apply; explicit operator action only
     tor_recovery_redial_tari
     for ((i = 0; i < 60; i++)); do
         if [ "$(docker inspect tor --format '{{.State.Health.Status}}' 2>/dev/null)" = healthy ]; then
-            # Compose left the local node Created when Tor could not become healthy.
-            # Start only that existing node; the caller restores the remaining baseline.
             if [ "$(docker inspect monerod --format '{{.State.Status}}' 2>/dev/null)" = created ]; then
                 docker compose start monerod || break
+            fi
+            if ! docker inspect monerod >/dev/null 2>&1; then
+                healthy=1
+                break
             fi
             info=$(tor_recovery_info) || info='{}'
             if jq -e '.status == "OK" and .outgoing_connections_count > 0' <<<"$info" >/dev/null; then
@@ -387,7 +389,7 @@ tor_recover() { # check | apply; explicit operator action only
         sleep 10
     done
     if [ "$healthy" -eq 1 ]; then
-        log "Tor healthy; Monero has outgoing peers. Circuit-state backup retained."
+        log "Tor healthy; a local Monero, if present, has outgoing peers. Circuit-state backup retained."
         control_audit "$(env_get CONTROL_DIR)/audit/control.log" "" "operator" "tor-recover" "applied"
     else
         warn "Tor or Monero connectivity is not verified; backup retained and Tor left running."

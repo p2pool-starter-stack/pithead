@@ -8,6 +8,7 @@ from mining_dashboard.service.health.tor_heal_history import (
     OBSERVE_INTERVAL_SEC,
     RECONNECT_SEC,
     STALE_RETRY_SEC,
+    local_peer_health,
 )
 
 
@@ -259,3 +260,10 @@ async def test_a_held_host_lock_defers_the_observation(tmp_path):
         held.close()
         await cycle(healer, now, 1)
     assert len(host.requests) == 1
+
+
+def test_only_local_nodes_can_trigger_a_peerless_reset():
+    tari, monero = Peers(), Peers()
+    assert local_peer_health(tari, True, monero, True) == {"tari": tari, "monerod": monero}
+    assert local_peer_health(tari, False, monero, True) == {"monerod": monero}
+    assert local_peer_health(tari, None, monero, False) == {}

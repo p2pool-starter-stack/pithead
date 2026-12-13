@@ -48,6 +48,7 @@ docker() {
     'compose restart monerod') printf 'monerod\n' >>"$WORK/redials" ;;
     'compose restart tari') printf 'tari\n' >>"$WORK/redials" ;;
     'inspect tari --format {{.State.Running}}') printf '%s\n' "${TARI_RUNNING:-true}" ;;
+    'inspect monerod') [ "${MONEROD_ABSENT:-0}" = 0 ] ;;
     *'.State.Running'*) if [ -e "$WORK/stopped" ]; then printf 'false\n'; else printf 'true\n'; fi ;;
     *'.State.Health.Status'*) printf 'healthy\n' ;;
     esac
@@ -219,6 +220,21 @@ grep -qx tari "$WORK/redials"
 jq -n --arg id "$id" '{id:$id,action:"tor-recover",actor:"tor-heal",peerless:"p2pool"}' >"$WORK/bad.json"
 control_process_request "$WORK/bad.json" "$WORK/control"
 [ "$(jq -r .status "$WORK/result")" = rejected ]
+
+echo "== without a local monerod a peerless-Tari reset is verified by Tor health alone =="
+rm -f "$WORK/control/tor-recovery-at" "$WORK/stopped" "$WORK/redials"
+rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
+seed_cache 600
+tor_recovery_info() { return 1; }
+MONEROD_ABSENT=1 control_process_request "$WORK/peerless.json" "$WORK/control"
+[ "$(jq -r .status "$WORK/result")" = applied ]
+if control_process_request "$WORK/peerless.json" "$WORK/control" && [ "$(jq -r .status "$WORK/result")" = applied ]; then exit 1; fi
+rm -f "$WORK/control/tor-recovery-at" "$WORK/stopped"
+rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
+seed_cache 600
+control_process_request "$WORK/peerless.json" "$WORK/control"
+[ "$(jq -r .status "$WORK/result")" = failed ]
+tor_recovery_info() { printf '{"status":"OK","synchronized":true,"height":42,"outgoing_connections_count":3}\n'; }
 
 echo "== a peerless monerod reason needs the host's own zero-peer reading =="
 if TOR_RECOVERY_PEERLESS=monerod tor_recover check; then exit 1; fi

@@ -21,6 +21,15 @@ OBSERVE_INTERVAL_SEC = 30 * 60
 HOST_LOCK_FILE = "/pithead-lock"
 
 
+def local_peer_health(tari, tari_local, monero, monero_local):
+    services = {}
+    if tari_local:
+        services["tari"] = tari
+    if monero_local:
+        services["monerod"] = monero
+    return services
+
+
 class TorHistoryMixin:
     """Keep the read-only history request and outage alert lifecycle together."""
 
