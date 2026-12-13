@@ -201,7 +201,7 @@ observation_env() (
     snapshot() { :; }
     podman() {
         local assignment='' option
-        [ "$1" = run ] || return 1
+        [ "${1-}" = run ] || return 1
         shift
         while [ "$#" -gt 0 ] && [ "$1" != "$client_image" ]; do
             option=''
@@ -211,22 +211,28 @@ observation_env() (
                 option=${1-}
                 ;;
             --env=*) option=${1#--env=} ;;
+            -e=*) option=${1#-e=} ;;
             -e?*) option=${1#-e} ;;
+            --*) ;;
+            -*e*) return 1 ;;
             esac
-            case "$option" in
-            TOR_SOCKS_PROXY=*) assignment=$option ;;
-            TOR_SOCKS_PROXY) assignment='' ;;
-            esac
+            case "$option" in TOR_SOCKS_PROXY=*) assignment=$option ;; esac
             [ "$#" -eq 0 ] || shift
         done
         [ "$#" -gt 0 ] && [ -n "$assignment" ] && printf '%s\n' "$assignment"
     }
+    export PATH=/nonexistent
     eval "$1"
     observation
 )
 config_imports() {
     (cd "$SCRIPT_DIR/../../dashboard" && env -u TOR_SOCKS_PROXY "$1" python3 -c 'import mining_dashboard.config.config' >/dev/null 2>&1)
 }
+accepts() {
+    local socks
+    socks=$(observation_env "$1" 2>/dev/null) && config_imports "$socks"
+}
+export TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050
 socks=$(observation_env "$(sed -n '/^observation() {/,/^}/p' "$SCRIPT_DIR/monero-quadlet-proof.sh")") || {
     echo 'FAIL: the observation podman run passes no TOR_SOCKS_PROXY before its image (#4146)' >&2
     exit 1
@@ -242,20 +248,29 @@ for run in \
     '--rm -i -e TOR_SOCKS_PROXY= --entrypoint python3 "$client_image" -c probe' \
     '--rm -i -e TOR_SOCKS_PROXY --entrypoint python3 "$client_image" -c probe' \
     '--rm -i -e TOR_SOCKS_PROXY="$TOR_SOCKS_PROXY" --entrypoint python3 "$client_image" -c probe' \
-    '--rm -i -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050 -e TOR_SOCKS_PROXY= --entrypoint python3 "$client_image" -c probe'; do
-    if socks=$(observation_env "observation() { snapshot | podman run $run; }" 2>/dev/null) && config_imports "$socks"; then
+    '--rm -i -e "$(cat <<<TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050)" --entrypoint python3 "$client_image" -c probe' \
+    '--rm -i -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050 -e TOR_SOCKS_PROXY= --entrypoint python3 "$client_image" -c probe' \
+    '--rm -i -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050 -e=TOR_SOCKS_PROXY= --entrypoint python3 "$client_image" -c probe' \
+    '--rm -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050 -ie TOR_SOCKS_PROXY= --entrypoint python3 "$client_image" -c probe'; do
+    if accepts "observation() { snapshot | podman run $run; }"; then
         echo "FAIL: the observation env check accepts podman run $run" >&2
         exit 1
     fi
 done
-if socks=$(observation_env 'observation() { : -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050; snapshot | podman run --rm -i --entrypoint python3 "$client_image" -c probe; }' 2>/dev/null) && config_imports "$socks"; then
+if accepts 'observation() { : -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050; snapshot | podman run --rm -i --entrypoint python3 "$client_image" -c probe; }'; then
     echo 'FAIL: the observation env check accepts a proxy flag outside the podman run' >&2
     exit 1
 fi
-for spelling in '--env TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050' '--env=TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050' '-e "TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050"'; do
-    if ! socks=$(observation_env "observation() { snapshot | podman run $spelling --rm -i --entrypoint python3 \"\$client_image\" -c probe; }") || ! config_imports "$socks"; then
+for spelling in \
+    '--env TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050' \
+    '--env=TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050' \
+    '-e "TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050"' \
+    '-eTOR_SOCKS_PROXY=socks5h://127.0.0.1:9050' \
+    '-e=TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050' \
+    '-e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050 -e TOR_SOCKS_PROXY'; do
+    if ! accepts "observation() { snapshot | podman run $spelling --rm -i --entrypoint python3 \"\$client_image\" -c probe; }"; then
         echo "FAIL: the observation env check rejects podman run $spelling" >&2
         exit 1
     fi
 done
-echo 'selftest-monero-rpc: the observation env check rejects 7 unusable runs and accepts 3 podman spellings'
+echo 'selftest-monero-rpc: the observation env check rejects 10 unusable runs and accepts 6 podman spellings'
