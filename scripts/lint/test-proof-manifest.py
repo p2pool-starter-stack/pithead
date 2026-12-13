@@ -52,8 +52,8 @@ if sorted(gates["shell/shell-block"]["block_tests"]) != ["1", "2", "3", "4", "5"
     fail("per-block stack suites not recorded")
 if "tests/stack/doctor/test-doctor.sh" not in gates["shell/shell-block"]["tests"]:
     fail("stack domain suite missing from the block gate")
-if any(t.endswith("/lib.sh") for g in gates.values() for t in g["tests"]):
-    fail("a helper is listed as a test")
+if len(gates["shell/shell-fragment"]["tests"]) != 9:
+    fail("a helper is listed beside the nine prerequisite fragments")
 if "--rigforge" not in committed["bench_tiers"]["tier4-e2e"]["borrowed_miner_flags"]:
     fail("borrowed-miner e2e flags missing")
 if "tests/os/phases/pool-heal.sh" not in [
@@ -84,5 +84,45 @@ with tempfile.TemporaryDirectory() as tmp:
     stale.unlink()
     if pm.main(["--check"]) != 1:
         fail("a missing manifest passed the check")
+
+SOURCE_DROPS = (
+    ("tests/stack/run.sh", 'source "$HERE/doctor/test-doctor.sh"', "shell/shell-block"),
+    ("tests/os/run.sh", "p2pool-heal) _run_phase p2pool-heal", "tier4-kvm"),
+    ("tests/integration/run.sh", "run_lifecycle || lifecycle_ok=0", "tier4-e2e"),
+    ("tests/integration/run.sh", 'source "$HERE/lib/run-svc-restart.sh"', "tier4-e2e"),
+    (
+        "tests/integration/mini-stack/run-mini-stack.sh",
+        'source "$HERE/run-payout-scenario.sh"',
+        "integration-mini-stack/mini-stack",
+    ),
+)
+
+
+def entry(manifest, key):
+    if key in manifest["bench_tiers"]:
+        return manifest["bench_tiers"][key]
+    return next(g for g in manifest["github_gates"] if g["id"] == key)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    copy = Path(tmp)
+    for path in pm.TRACKED:
+        if path == "Makefile" or path.startswith((".github/", "scripts/", "tests/")):
+            target = copy / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((ROOT / path).read_bytes())
+    pm.ROOT = copy
+    baseline = pm.build()
+    if pm.render(baseline) != pm.render(committed):
+        fail("generation from the copied sources differs from the committed manifest")
+    for path, needle, key in SOURCE_DROPS:
+        original = (copy / path).read_text()
+        kept = [line for line in original.splitlines(keepends=True) if needle not in line]
+        if len(kept) != len(original.splitlines()) - 1:
+            fail(f"{needle!r} is not exactly one line of {path}")
+        (copy / path).write_text("".join(kept))
+        if entry(pm.build(), key) == entry(baseline, key):
+            fail(f"dropping {needle!r} from {path} left the {key} entry unchanged")
+        (copy / path).write_text(original)
 
 print("proof manifest self-test passed")

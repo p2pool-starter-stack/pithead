@@ -166,6 +166,49 @@ def stack_blocks():
     return blocks
 
 
+FUNCTION_RE = re.compile(r"^\s*(?:function\s+)?([A-Za-z_]\w*)\s*\(\)", re.M)
+
+
+def script_closure(start, prefix):
+    names = {}
+    for path in TRACKED:
+        if path.startswith(prefix) and path.endswith((".sh", ".py")):
+            names.setdefault(Path(path).name, []).append(path)
+    seen = []
+    queue = [start]
+    while queue:
+        path = queue.pop()
+        if path in seen:
+            continue
+        seen.append(path)
+        for line in (ROOT / path).read_text().splitlines():
+            if line.lstrip().startswith("#"):
+                continue
+            for token in re.findall(r"([\w-]+\.(?:sh|py))", line):
+                if not token.startswith("selftest"):
+                    queue.extend(names.get(token, []))
+    return sorted(p for p in seen if p != start)
+
+
+def harness_calls(start, closure):
+    defined = set()
+    for path in closure:
+        defined.update(FUNCTION_RE.findall((ROOT / path).read_text()))
+    calls = set()
+    for line in (ROOT / start).read_text().splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith("#") or FUNCTION_RE.match(line):
+            continue
+        calls.update(t for t in re.findall(r"[A-Za-z_]\w*", stripped) if t in defined)
+    return sorted(calls)
+
+
+def harness_record(start):
+    prefix = str(Path(start).parent) + "/"
+    closure = script_closure(start, prefix)
+    return {"tests": closure, "calls": harness_calls(start, closure)}
+
+
 def job_gate(workflow_file, workflow, job_id, job, targets):
     commands = []
     for step in job.get("steps") or []:
@@ -177,8 +220,19 @@ def job_gate(workflow_file, workflow, job_id, job, targets):
             make_names.extend(group.replace("-s ", "").split())
     closure = make_closure(targets, make_names)
     tests = []
+    harnesses = {}
     for command in commands:
-        tests.extend(files_in_command(command, not command.startswith("make lint")))
+        direct = files_in_command(command, not command.startswith("make lint"))
+        tests.extend(direct)
+        for path in direct:
+            if (
+                path.endswith(".sh")
+                and path.startswith("tests/")
+                and len(Path(path).parts) > 2
+                and path in FILE_RE.findall(command)
+            ):
+                harnesses[path] = harness_record(path)
+                tests.extend(harnesses[path]["tests"])
     for name in closure:
         for command in targets[name]["recipe"]:
             if not name.startswith("lint-") or "self" in command:
@@ -200,6 +254,10 @@ def job_gate(workflow_file, workflow, job_id, job, targets):
         "make_targets": sorted(set(closure)),
         "tests": sorted(set(tests)),
     }
+    if harnesses:
+        gate["harness_calls"] = {
+            path: record["calls"] for path, record in sorted(harnesses.items())
+        }
     gate.update(thresholds(all_commands))
     if any("tests/stack/run.sh" in c for c in commands):
         blocks = stack_blocks()
@@ -242,27 +300,6 @@ def ci_gates(targets):
     return gates
 
 
-def kvm_sources(start):
-    names = {Path(p).name: p for p in TRACKED if p.startswith("tests/os/") and p.endswith(".sh")}
-    seen = []
-    queue = [start]
-    while queue:
-        path = queue.pop()
-        if path in seen:
-            continue
-        seen.append(path)
-        for line in (ROOT / path).read_text().splitlines():
-            if not line.lstrip().startswith("#"):
-                for token in re.findall(r"([\w-]+\.sh)", line):
-                    if (
-                        token in names
-                        and names[token] != start
-                        and not token.startswith("selftest")
-                    ):
-                        queue.append(names[token])
-    return sorted(p for p in seen if p != start)
-
-
 def kvm_phases():
     text = (ROOT / "tests/os/run.sh").read_text()
     functions = dict(re.findall(r"^([a-z0-9-]+)\) _run_phase [a-z0-9-]+ (phase_\w+)", text, re.M))
@@ -281,7 +318,7 @@ def kvm_phases():
             entry["runs"] = all_phases
         elif functions.get(name) in defining:
             start = defining[functions[name]]
-            entry["tests"] = sorted({start, *kvm_sources(start)})
+            entry["tests"] = sorted({start, *script_closure(start, "tests/os/")})
         phases.append(entry)
     return {
         "driver": "tests/os/run.sh",
@@ -296,10 +333,13 @@ def e2e_modes():
     for name, body in re.findall(r"^\s+(check|targeted|matrix)\) phases=(.+?)(?:;;)?$", text, re.M):
         flags = sorted(set(re.findall(r"--[a-z][a-z0-9-]*", body)))
         modes[name] = flags
+    harness = harness_record("tests/integration/run.sh")
     borrowed = re.search(r'HARNESS_PHASE_ARGS:-\}" \] \|\| phases="\$phases([^"]*)"', text)
     return {
         "driver": "tests/integration/e2e.sh",
         "harness": "tests/integration/run.sh",
+        "harness_tests": harness["tests"],
+        "harness_calls": harness["calls"],
         "modes": modes,
         "borrowed_miner_flags": sorted(set(re.findall(r"--[a-z][a-z0-9-]*", borrowed.group(1))))
         if borrowed
