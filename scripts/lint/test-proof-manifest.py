@@ -69,6 +69,14 @@ if "tests/os/phases/pool-heal.sh" not in [
 if "tests/os/selftest-tls-continuity.sh" not in gates["shell/shell-standalone-shard"]["tests"]:
     fail("globbed OS selftests missing from the standalone gate")
 
+kvm = {p["phase"]: p for p in committed["bench_tiers"]["tier4-kvm"]["phases"]}
+if kvm["stack"]["tests"] == kvm["image-upgrade"]["tests"]:
+    fail("stack and image-upgrade resolve to the same files")
+if "tests/os/run.sh" in kvm["stack"]["tests"]:
+    fail("the e2e harness named by the stack phase resolved to the KVM driver")
+signing = pm.parse_functions("tests/os/phases/update-signing-legs.sh")[0]
+if "SIGNING_MAPPED" not in signing["_update_signing_chain_leg"][0]:
+    fail("a column-0 brace inside a heredoc closed the function body")
 phases = [p["phase"] for p in committed["bench_tiers"]["tier4-kvm"]["phases"]]
 for phase in ("boot", "update", "install", "reset", "image-upgrade", "stack"):
     if phase not in phases:
@@ -94,6 +102,7 @@ SOURCE_DROPS = (
     ("tests/os/phases/update.sh", 'phase_update_dashboard "$bundle"', "tier4-kvm"),
     ("tests/os/phases/rig.sh", "    rig_update_leg", "tier4-kvm"),
     ("tests/os/phases/reset.sh", "if _phase_reset_config; then", "tier4-kvm"),
+    ("tests/os/phases/stack.sh", "miner_backup_trial || miner_rc=$?", "tier4-kvm"),
     ("tests/os/rig-share-leg.sh", "rig_adopt_leg || _rig_share_abort", "tier4-kvm"),
     ("tests/os/phases/provision-initial.sh", 'provision_setup_failure_recovery "$ip"', "tier4-kvm"),
     ("tests/integration/run.sh", "run_lifecycle || lifecycle_ok=0", "tier4-e2e"),

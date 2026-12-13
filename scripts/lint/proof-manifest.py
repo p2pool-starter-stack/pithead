@@ -192,6 +192,21 @@ def name_index(prefix):
     return names
 
 
+SCRIPT_RE = re.compile(r"((?:\$\{?\w+\}?)?[\w./-]*[\w-]\.(?:sh|py))\b")
+
+
+def resolve(token, names):
+    bare = re.sub(r"^\$\{?\w+\}?", "", token)
+    tail = re.sub(r"^(\.{0,2}/)+", "", bare)
+    name = Path(tail).name
+    if name.startswith("selftest"):
+        return []
+    if "/" not in tail:
+        return names.get(name, [])
+    found = [p for p in names.get(name, []) if ("/" + p).endswith("/" + tail.lstrip("/"))]
+    return found or (names.get(name, []) if bare == token and token.startswith("/") else [])
+
+
 def walk_names(start, prefix, depth):
     names = cached(("names", prefix), lambda: name_index(prefix))
     seen = []
@@ -206,9 +221,8 @@ def walk_names(start, prefix, depth):
         for line in read(path).splitlines():
             if line.lstrip().startswith("#"):
                 continue
-            for token in re.findall(r"([\w-]+\.(?:sh|py))", line):
-                if not token.startswith("selftest"):
-                    queue.extend(names.get(token, []))
+            for token in re.findall(SCRIPT_RE, line):
+                queue.extend(resolve(token, names))
     return sorted(p for p in seen if p != start)
 
 
@@ -229,7 +243,7 @@ def body_refs(lines):
     for line in lines:
         stripped = re.sub(r"(^|\s)#.*$", "", line.strip())
         words.update(re.findall(r"[A-Za-z_]\w*", stripped))
-        found = re.findall(r"([\w-]+\.(?:sh|py))", stripped)
+        found = re.findall(SCRIPT_RE, stripped)
         names.update(found)
         if re.match(r"(source|\.)\s", stripped):
             sources.update(found)
@@ -237,8 +251,14 @@ def body_refs(lines):
 
 
 def parse_functions(path):
-    functions, top, current, body = {}, [], None, []
+    functions, top, current, body, heredoc = {}, [], None, [], None
     for line in [*read(path).splitlines(), "}"]:
+        if heredoc is not None and not FUNCTION_RE.match(line):
+            heredoc = None if line.strip() == heredoc else heredoc
+            (body if current is not None else top).append(line)
+            continue
+        opened = re.search(r"<<-?\s*['\"]?([A-Za-z_]\w*)['\"]?", line.replace("<<<", ""))
+        heredoc = opened.group(1) if opened else None
         match = FUNCTION_RE.match(line)
         closing = current is not None and line.rstrip() in ("}", ")")
         if current is not None and (match or closing):
@@ -287,8 +307,7 @@ def call_closure(start_fn, prefix):
             queue.append(("source", path))
             queue.extend(("fn", fn) for fn in words if fn in graph)
             for token in named:
-                if not token.startswith("selftest"):
-                    queue.extend(("file", t) for t in names.get(token, []))
+                queue.extend(("file", t) for t in resolve(token, names))
     return sorted(files), sorted(reached)
 
 

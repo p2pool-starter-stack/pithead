@@ -115,7 +115,12 @@ so untracked local files never enter it.
   top-level function defined in a `tests/os` script. Any word in a reached function body that
   names a defined function counts as a call, whether it sits in an `if`, a `case` arm, after
   an environment assignment or as an argument. The entry adds the scripts a reached function
-  names, and the scripts each reached file sources at top level. `tests` lists those files,
+  names, and the scripts each reached file sources at top level. A script named with a
+  directory part (`$SCRIPT_DIR/../integration/run.sh`, `tests/os/lib/core.sh`) resolves only to the
+  tracked file at that path, so the e2e harness a phase runs is never mistaken for the KVM
+  driver `tests/os/run.sh`. An absolute path outside the repository, such as a file copied into
+  a container, falls back to the file's name. A column-0 `}` inside a heredoc does not end the
+  function around it. `tests` lists those files,
   and `calls` the reached functions. `tier4-e2e` lists the modes with the harness phase flags each passes, the
   flags a borrowed miner adds, and for `tests/integration/run.sh` the same harness record:
   `harness_tests`, `harness_sources` and `harness_calls`.
@@ -131,7 +136,8 @@ change, run `python3 scripts/lint/proof-manifest.py` and commit the result.
 `scripts/lint/test-proof-manifest.py` checks the required entries, that a stale or missing
 manifest fails the check, that an untracked workflow file changes nothing, and that deleting
 one source line regenerates a different entry: a stack-block suite, a KVM phase dispatch, the
-`phase_update_dashboard`, `rig_update_leg`, `_phase_reset_config` (in an `if`),
+`phase_update_dashboard`, `rig_update_leg`, `_phase_reset_config` (in an `if`), the stack
+phase's `miner_backup_trial`,
 `rig_adopt_leg` (nested in a leg) and `provision_setup_failure_recovery` KVM leg calls, the e2e `run_lifecycle` call and
 the `run-svc-restart.sh` and `run-tari-wallet.sh` sources, the mini-stack payout scenario
 source, the macOS soak probe's `soak-record.sh` source and the stack suite's
@@ -139,7 +145,8 @@ source, the macOS soak probe's `soak-record.sh` source and the stack suite's
 
 Closures are static: they follow file names and shell function calls, so an entry can list
 code a given run skips. The manifest does not see a removed assertion inside a file, a
-removed call to a function that reached code still names elsewhere, or a module dropped by a nested
+removed call to a function that reached code still names elsewhere (a mention in a quoted
+string, a `grep` pattern or a self-test helper counts), or a module dropped by a nested
 script when another script in the closure still names it. The `test-dashboard`,
 `test-frontend` and `test-browser` recipes are not read for files: their entries list every
 test file under the directory each one runs, so a recipe that stops running them is not a
