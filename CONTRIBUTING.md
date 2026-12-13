@@ -241,6 +241,22 @@ gh run view <run-id> --json jobs \
 
 The Dependabot equivalent of the first check is to group its PRs by `baseRefName`.
 
+### Dependabot and the test-harness images
+
+The test-harness images (`tests/netwatch`, `tests/integration/tor-client`, `tests/runner`,
+`tests/integration/mergemine` and `.config/hadolint`) never reach a release bundle or a flashed
+image: both are allowlists of named paths. Dependabot still tracks them, because the benches they
+run on handle real keys and chain data. Unlike the shipped images, which stay on digest and patch
+updates within their pinned tag, the test-harness entry has no `ignore:` block and takes major and
+minor bumps too. A broken bump costs a rebuild on a bench.
+
+The one exception is the Rust builder in `tests/integration/mergemine`. That stage compiles the
+merge-mining validator fixture inside Tari's workspace at the pinned tag, so it stays on the
+toolchain Tari's own `tarilabs.Dockerfile` uses for that tag. The directory has its own Dependabot
+entry, which ignores `rust` and still takes the `debian` base updates.
+`scripts/lint/test-dependabot-coverage.py` allows that ignore and nothing wider. Move the builder
+when the Tari pin moves.
+
 ## Opening a pull request
 
 - Target the `develop` branch and fill out the PR template. Security and bug fixes always

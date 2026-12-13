@@ -68,14 +68,23 @@ def check_entries(text, problems):
     if not any("/.github/actions/*" in directories(body) for body in actions):
         problems.append("github-actions must cover the composite actions via /.github/actions/*")
     dockers = by_eco.get("docker", [])
-    tracked = [
-        d
-        for d in ("/tests/runner", "/tests/integration/mergemine")
-        if any(d in directories(body) and not IGNORE_KEY.search(body) for body in dockers)
-    ]
-    for name in ("/tests/runner", "/tests/integration/mergemine"):
-        if name not in tracked:
-            problems.append(f"{name} must sit in a docker entry without an ignore block")
+    if not any(
+        "/tests/runner" in directories(body) and not IGNORE_KEY.search(body) for body in dockers
+    ):
+        problems.append("/tests/runner must sit in a docker entry without an ignore block")
+    mergemine = [body for body in dockers if "/tests/integration/mergemine" in directories(body)]
+    if len(mergemine) != 1 or not all(
+        not IGNORE_KEY.search(body)
+        or (
+            directories(body) == ["/tests/integration/mergemine"]
+            and DEPENDENCY_NAME.findall(body) == ["rust"]
+            and "update-types" not in body
+        )
+        for body in mergemine
+    ):
+        problems.append(
+            "/tests/integration/mergemine must sit in one docker entry that ignores at most the rust builder"
+        )
     for body in dockers:
         if IGNORE_KEY.search(body) and "/tests/runner" in directories(body):
             problems.append(
