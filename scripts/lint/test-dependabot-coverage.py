@@ -62,16 +62,16 @@ def parsed_updates(text, problems):
     try:
         repeated = repeated_key(yaml.compose(text, Loader=yaml.SafeLoader), set())
         config = yaml.safe_load(text)
-    except (yaml.YAMLError, ValueError, RecursionError) as error:
+    except Exception as error:
         problems.append(f"dependabot.yml does not parse: {error}")
-        return []
+        return None
     if repeated is not None:
         problems.append(f"dependabot.yml repeats or merges the key {repeated!r} in one mapping")
-        return []
+        return None
     updates = config.get("updates") if isinstance(config, dict) else None
     if not isinstance(updates, list) or not all(isinstance(u, dict) for u in updates):
         problems.append("dependabot.yml must hold an `updates` list of mappings")
-        return []
+        return None
     return updates
 
 
@@ -95,7 +95,7 @@ def narrowed(update):
 
 def check_guarded(text, problems):
     updates = parsed_updates(text, problems)
-    if not updates:
+    if updates is None:
         return
 
     for update in updates:

@@ -207,6 +207,8 @@ cases = [
         1,
     ),
     ("file: invalid date scalar", R, R[:-1] + "    x-note: 2020-02-30\n\n", 1),
+    ("file: empty updates list", "updates:\n", "updates: []\nx-updates:\n", 1),
+    ("file: unloadable bool tag", R, R[:-1] + "    x-note: !!bool maybe\n\n", 1),
     ("mini-stack: cooldown", M, M + "    cooldown:\n      default-days: 3650\n", 1),
 ]
 
