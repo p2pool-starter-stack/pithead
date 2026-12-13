@@ -12,7 +12,8 @@ VM=selftest-vm
     count=$(mktemp)
     sleep() { echo s >>"$count"; }
     _ssh() {
-        echo "$SSH_TIMEOUT:$*" >"$count.ssh"; return 255
+        echo "$SSH_TIMEOUT:$*" >"$count.ssh"
+        return 255
     }
     virsh() {
         echo p >>"$count"
