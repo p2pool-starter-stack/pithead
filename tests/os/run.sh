@@ -214,6 +214,8 @@ FAIL=0
 OS_RUN_SUITE=1
 # shellcheck source=tests/os/lib/core.sh
 source "$SCRIPT_DIR/lib/core.sh" || exit $?
+# shellcheck source=tests/os/lib/reserved-node-hosts.sh
+source "$SCRIPT_DIR/lib/reserved-node-hosts.sh" || exit $?
 # shellcheck source=tests/os/wizard-redirect-leg.sh
 source "$SCRIPT_DIR/wizard-redirect-leg.sh" || exit $?
 # shellcheck source=tests/os/phases/boot.sh

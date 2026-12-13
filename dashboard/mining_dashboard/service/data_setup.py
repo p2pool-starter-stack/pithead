@@ -24,6 +24,7 @@ from mining_dashboard.config.config import (
 from mining_dashboard.service.data_helpers import (
     WorkerLifecycle,
 )
+from mining_dashboard.service.data_loop_watch import PollClock
 from mining_dashboard.service.health.degradation import DegradationMonitor
 from mining_dashboard.service.health.mining_guard import MiningGuard
 from mining_dashboard.service.health.monero_health import MoneroChainHealth
@@ -162,8 +163,8 @@ class DataSetupMixin:
             "timestamp": 0,
         }
 
-        # Node-down detection + optional worker rejection (Issue #31).
         self.docker_control = DockerControl()
+        self.poll_clock = PollClock(waited=self.docker_control.lock_waited)
         self.monero_health = NodeHealthMonitor()
         self.tari_health = NodeHealthMonitor(
             down_after=TARI_NODE_DOWN_AFTER_SEC, ever_up=TARI_MODE != "off"
