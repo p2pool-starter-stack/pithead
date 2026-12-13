@@ -19,6 +19,7 @@
         "it_skip_phase",
         "main",
         "parse_args",
+        "pithead",
         "preflight",
         "restore_baseline",
         "restore_upgrade_baseline",
@@ -52,6 +53,8 @@
         "scenario_matrix",
         "scenario_overrides",
         "summary",
+        "svc",
+        "usage",
         "wait_borrow_rearm"
       ],
       "harness_sources": [
@@ -8102,11 +8105,15 @@
           "assert_rc",
           "bad",
           "bash",
+          "bundle",
           "domain_ran",
           "echo",
+          "gate",
           "host_fence_final_check",
           "ok",
+          "producer",
           "run_sourced",
+          "setup",
           "stack_blocks_audit",
           "stack_blocks_sum"
         ]

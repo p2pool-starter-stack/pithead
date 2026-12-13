@@ -177,10 +177,6 @@ def stack_blocks():
     return blocks
 
 
-CALL_RE = re.compile(
-    r"(?:\b(?:if|then|do|else|elif|while|until|time|!)\s+|^|[;&|(!{]|\$\(|\)\s)\s*"
-    r"(?:\w+=\S*\s+)*([A-Za-z_]\w*)"
-)
 FUNCTION_RE = re.compile(r"^(?:function\s+)?([A-Za-z_]\w*)\s*\(\)", re.M)
 
 
@@ -217,16 +213,8 @@ def walk_names(start, prefix, depth):
 
 
 def calls_in(path):
-    return cached(("calls", path), lambda: scan_calls(path))
-
-
-def scan_calls(path):
-    calls = set()
-    for line in read(path).splitlines():
-        stripped = re.sub(r"\s#.*$", "", line.strip())
-        if not stripped.startswith("#") and not FUNCTION_RE.match(line):
-            calls.update(CALL_RE.findall(stripped))
-    return calls
+    lines = [line for line in read(path).splitlines() if not FUNCTION_RE.match(line)]
+    return cached(("calls", path), lambda: body_refs(lines)[0])
 
 
 def harness_calls(start, closure):

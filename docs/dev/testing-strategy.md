@@ -108,7 +108,8 @@ so untracked local files never enter it.
   `tests/<area>/` is a harness when it names other scripts in its directory: the entry adds
   every script there that it, or a script it pulls in, names. Per harness, `harness_sources`
   lists the scripts the harness names itself, and `harness_calls` the top-level shell functions
-  defined in that closure that the harness calls in command position.
+  defined in that closure whose names appear in the harness outside comments and definition
+  lines, the same word rule the KVM entries use.
 - `bench_tiers` lists the `tier4-kvm` phases from `tests/os/run.sh` (`all` names the phases it
   runs). Each phase entry follows the shell call graph from the phase function across every
   top-level function defined in a `tests/os` script. Any word in a reached function body that
