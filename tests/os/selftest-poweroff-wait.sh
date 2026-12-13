@@ -36,7 +36,7 @@ reset() {
     printf '%s' "$1" >"$D/mode"
 }
 calls() { wc -l <"$D/calls"; }
-elapsed() { # command...
+elapsed() {
     local t=$SECONDS rc=0
     "$@" || rc=$?
     elapsed_s=$((SECONDS - t))
