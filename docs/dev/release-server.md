@@ -106,7 +106,7 @@ the test service as a retryable environment wait after baseline restore.
 ### The lint/release toolchain
 
 `make release`'s blocking test gate runs `make lint`, which shells out to `shellcheck`, `shfmt`,
-`node`/`npx`, and `uv`/`uvx`; its `test-stack` leg also runs the Go module raise watch self-test, which
+`node`/`npm`, and `uv`/`uvx`; its `test-stack` leg also runs the Go module raise watch self-test, which
 needs Go 1.21 or newer on PATH (offline, against a fixture module graph; the preflight checks the version; Ubuntu 24.04's `golang-go` is 1.22, Debian 12's is 1.19 and fails the check).
 A reimaged box loses these, so the release preflight
 ([#426](https://github.com/p2pool-starter-stack/pithead/issues/426)) stops early and names the
@@ -123,7 +123,7 @@ upstream release builds while some distro builds print a bare number, so the gat
 comparing.
 
 ```bash
-# node 20 (brings npx) + the basics the harness also needs (golang-go: the go-raise-watch self-test)
+# node 20 (brings npm) + the basics the harness also needs (golang-go: the go-raise-watch self-test)
 curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
 sudo apt-get install -y nodejs jq curl git tar make golang-go python3-yaml
 

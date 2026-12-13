@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-LINT_TOOLCHAIN=(shellcheck shfmt node npx uv uvx go)
+LINT_TOOLCHAIN=(shellcheck shfmt node npm uv uvx go)
 GO_MIN_MINOR=21
 
 fail_release_status_gate() {
