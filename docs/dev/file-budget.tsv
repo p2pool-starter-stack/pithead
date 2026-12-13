@@ -7,7 +7,7 @@ dashboard/mining_dashboard/config/config.py	689
 dashboard/mining_dashboard/service/control_service.py	414
 dashboard/mining_dashboard/service/data_helpers.py	430
 dashboard/mining_dashboard/service/data_service.py	635
-dashboard/mining_dashboard/service/health/tor_heal.py	434
+dashboard/mining_dashboard/service/health/tor_heal.py	406
 dashboard/mining_dashboard/service/notify/alert_edges.py	453
 dashboard/mining_dashboard/service/notify/alert_service.py	518
 dashboard/mining_dashboard/service/notify/telegram_formatters.py	501
@@ -19,8 +19,6 @@ dashboard/mining_dashboard/web/server.py	627
 dashboard/mining_dashboard/web/static/app/chart.mjs	663
 dashboard/mining_dashboard/web/static/app/logic.mjs	534
 dashboard/mining_dashboard/web/static/config/configview.mjs	555
-dashboard/mining_dashboard/web/static/system/osupdate.mjs	404
-dashboard/mining_dashboard/web/views/infra_views.py	401
 dashboard/mining_dashboard/web/views/views.py	403
 dashboard/mining_dashboard/web/views/xvb_views.py	682
 dashboard/mining_dashboard/wizard/server.py	664
@@ -53,8 +51,8 @@ lib/pithead/28-parse-and-validate-config.sh	464
 lib/pithead/33-render-env.sh	481
 lib/pithead/36-quadlet-units.sh	418
 lib/pithead/48-os-update-verbs.sh	404
-lib/pithead/49-control-request-loop.sh	402
 scripts/build-pithead-selftest.sh	416
+scripts/lint/proof-manifest.py	501
 scripts/watch/scheduled-run-watch.sh	416
 scripts/watch/trivyignore-watch.sh	599
 tests/integration/e2e.sh	684
@@ -85,7 +83,7 @@ tests/stack/appliance/test-appliance-identity.sh	483
 tests/stack/appliance/test-appliance-install.sh	449
 tests/stack/appliance/test-appliance-media.sh	407
 tests/stack/appliance/test-appliance-os-update-verbs.sh	454
-tests/stack/appliance/test-appliance-os-update.sh	457
+tests/stack/appliance/test-appliance-os-update.sh	456
 tests/stack/appliance/test-appliance-restore.sh	404
 tests/stack/appliance/test-appliance-rig-miner.sh	466
 tests/stack/control/test-control-add-only-ssrf.sh	447
