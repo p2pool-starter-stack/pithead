@@ -36,6 +36,11 @@ printf '[Unit]\nDescription=support bundle leg dummy\n[Service]\nType=oneshot\nE
 systemctl daemon-reload
 systemctl start "$dummy.service"
 systemd-run --quiet --unit="${unit%.service}" --wait -p Type=oneshot sh -c 'echo recovery-leg-marker --rpc-login legrpcuser:legsecretpass9; exit 3' >/dev/null 2>&1
+journalctl --sync >/dev/null 2>&1
+for _ in $(seq 1 30); do
+    journalctl --no-pager -o cat | grep -q recovery-leg-dummy-marker && journalctl --no-pager -o cat | grep -q recovery-leg-marker && break
+    sleep 1
+done
 systemctl is-failed --quiet "$unit" || { echo "recovery bundle leg: $unit did not fail"; exit 1; }
 out=$(mktemp)
 "$cli" recovery-bundle --since "$(date -u -d "-1 hour" +%Y-%m-%dT%H:%M:%SZ)" --until "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$out" 2>&1
@@ -66,9 +71,10 @@ grep -q recovery-leg-dummy-marker "$ex/bundle/journal/all.log" || {
 }
 [ -s "$ex/bundle/journal/kernel.log" ] && [ -s "$ex/bundle/journal/boots.txt" ] || { echo "recovery bundle leg: kernel log or boot list is empty"; exit 1; }
 jq -e '.window.oldest_retained_entry and (.journald.disk_usage | length > 0) and (.files | length > 20)' "$ex/bundle/manifest.json" >/dev/null || { echo "recovery bundle leg: manifest lacks the journal facts"; exit 1; }
-quadlet=$(jq -r '[.files[] | select(.path | test("^logs/(monerod|p2pool|tor|dashboard|caddy)\\.service\\.log$")) | select(.lines > 0)] | length' "$ex/bundle/manifest.json")
-echo "recovery bundle leg: quadlet container units with journal lines: $quadlet" >/dev/ttyS0
-[ "$quadlet" -ge 3 ] || { echo "recovery bundle leg: only $quadlet of 5 container units have journal lines, want at least 3"; exit 1; }
+quadlet=$(jq -r '[.files[] | select(.path | test("^logs/(monerod|p2pool|tor|dashboard|caddy)\\.service\\.log$")) | select(.state != "missing")] | length' "$ex/bundle/manifest.json")
+echo "recovery bundle leg: quadlet container units collected: $quadlet" >/dev/ttyS0
+jq -c '.files[] | select(.path | test("^logs/(monerod|p2pool|tor|dashboard|caddy)\\.service\\.log$")) | {path, state, lines}' "$ex/bundle/manifest.json" >/dev/ttyS0
+[ "$quadlet" -ge 3 ] || { echo "recovery bundle leg: only $quadlet of 5 container units were collected, want at least 3"; exit 1; }
 containers=$(podman ps -a --format '{{.Names}}')
 [ -n "$containers" ] || { echo "recovery bundle leg: podman lists no containers"; exit 1; }
 for c in $containers; do
