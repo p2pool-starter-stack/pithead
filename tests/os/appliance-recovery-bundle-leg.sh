@@ -43,8 +43,9 @@ for _ in $(seq 1 30); do
 done
 systemctl is-failed --quiet "$unit" || { echo "recovery bundle leg: $unit did not fail"; exit 1; }
 leg_c=
+leg_root=
 podman rm -f pithead-leg-container >/dev/null 2>&1
-trap 'podman rm -f pithead-leg-container >/dev/null 2>&1' EXIT
+trap 'podman rm -f pithead-leg-container >/dev/null 2>&1; [ -z "$leg_root" ] || rm -rf "$leg_root"' EXIT
 img=$(podman images --format '{{.ID}}' 2>/dev/null | head -n 1)
 if [ -n "$img" ] && podman create --name pithead-leg-container "$img" >/dev/null 2>&1; then
     leg_c=pithead-leg-container
@@ -100,7 +101,12 @@ fi
 for c in $containers; do
     [ -f "$ex/bundle/containers/$c.log" ] || { echo "recovery bundle leg: no container log for $c"; exit 1; }
 done
-[ -z "$leg_c" ] || { [ -f "$ex/bundle/containers/$leg_c.log" ] || { echo "recovery bundle leg: no container log for the probe container"; exit 1; }; }
+[ -f "$ex/bundle/containers/$leg_c.log" ] || { echo "recovery bundle leg: no container log for the probe container"; exit 1; }
+jq -e --arg p "containers/$leg_c.log" '([.failures[] | select(.step == $p)] | length == 0) and ([.files[] | select(.path == $p and .state != "failed")] | length == 1)' "$ex/bundle/manifest.json" >/dev/null || {
+    jq -c --arg p "containers/$leg_c.log" '[.failures[] | select(.step == $p)], [.files[] | select(.path == $p)]' "$ex/bundle/manifest.json" >/dev/ttyS0 2>&1
+    echo "recovery bundle leg: the probe container's log was not captured cleanly"
+    exit 1
+}
 jq -e '.files[] | select(.path == "journal/all.log") | .kept_range.since != null and (.state == "ok" or .state == "journal_short")' "$ex/bundle/manifest.json" >/dev/null || { echo "recovery bundle leg: the journal file has no kept range in the manifest"; exit 1; }
 rm -rf "$arch" "$out" "$ex" /etc/systemd/system/$dummy.service
 systemctl daemon-reload
