@@ -46,7 +46,7 @@ progress)
     [ "$m" = hang ] && alive && exec sleep 300
     w=$(cat "$d/written")
     if alive && [ "$m" != stall ]; then
-        case "$m" in overshoot) step=350 ;; completed) step=1000 ;; *) step=10 ;; esac
+        case "$m" in overshoot) step=330 ;; completed) step=1000 ;; *) step=5 ;; esac
         w=$((w + step))
         [ "$w" -le 1000 ] || w=1000
         echo "$w" >"$d/written"
@@ -93,6 +93,12 @@ off)
 on)
     case "$m" in
     onfail) exit 1 ;;
+    onhang)
+        if [ ! -e "$d/hung" ]; then
+            touch "$d/hung"
+            exec sleep 300
+        fi
+        ;;
     onterm)
         if [ ! -e "$d/termed" ]; then
             touch "$d/termed"
@@ -154,7 +160,8 @@ HIL_POLL_SLEEP=0
 HIL_BOOT_TIMEOUT=2
 HIL_PROBE_TIMEOUT=5
 HIL_CUT_SECONDS=0
-HIL_WRITE_TIMEOUT=3
+HIL_WRITE_TIMEOUT=5
+HIL_OUTLET_TIMEOUT=1
 CONF
     printf '# model hashrate\nm1 1000\nm0 0\nm2 1000 1\nm3 1000 x\n' >"$d/baseline"
     printf 'fake-target %s\n' "$(key_of "$d/conf")" >"$d/allow"
@@ -212,9 +219,11 @@ expect nodash update-cuts 1 'dashboard did not answer'
 expect stall update-cuts 1 'never reached 60 percent'
 update_gone "$D" stall
 expect hang update-cuts 1 'never reached 60 percent'
-expect overshoot update-cuts 1 'missed the cut point (observed 70%'
+expect overshoot update-cuts 1 'missed the cut point (observed 99%'
 expect completed update-cuts 1 'had completed (observed 100%)'
 expect idle update-cuts 1 'no longer writing'
+expect onhang update-cuts 0 'RESULT: PASS (update-cuts)'
+[ -e "$D/hung" ] || fail "onhang: the fixture never hung"
 expect onfail update-cuts 2 'OUTLET STILL OFF after 3 attempts'
 [ "$(cat "$D/outlet")" = off ] || fail "onfail: fixture outlet should still be off"
 update_gone "$D" onfail
@@ -227,9 +236,11 @@ echo "$!" >"$d/driverpid"
 rc=0
 wait "$!" || rc=$?
 [ -e "$d/termed" ] || fail "onterm: the fixture never sent TERM"
-[ "$rc" = 0 ] || fail "onterm: TERM during restore ended the run (rc=$rc): $(cat "$d/out")"
+[ "$rc" = 130 ] || fail "onterm: rc=$rc want 130: $(cat "$d/out")"
 [ "$(cat "$d/outlet")" = on ] || fail "onterm: the outlet was left off"
-printf 'PASS: onterm update-cuts -> 0 (TERM during restore ignored)\n'
+[ "$(wc -l <"$d/cuts")" = 1 ] || fail "onterm: the run cut power again after the interrupt"
+grep -q 'outlet is back on' "$d/out" || fail "onterm: no interrupt notice: $(cat "$d/out")"
+printf 'PASS: onterm update-cuts -> 130 (TERM during restore deferred until power is back)\n'
 
 prep stall update-cuts
 d="$D"
@@ -277,6 +288,7 @@ guard() {
     prefix) sed -i 's/^fake-target /fake-target-2 /' "$d/allow" ;;
     noack)
         ack=""
+        echo 'HIL_ACK_TEST_HARDWARE=yes' >>"$d/conf"
         want=HIL_ACK_TEST_HARDWARE
         ;;
     noallow)
@@ -300,6 +312,18 @@ guard() {
     nocuts)
         echo 'HIL_CUT_PERCENTS=""' >>"$d/conf"
         want="HIL_CUT_PERCENTS"
+        ;;
+    zerocut)
+        echo 'HIL_CUT_PERCENTS="0 60"' >>"$d/conf"
+        want="from 1 to 99"
+        ;;
+    fullcut)
+        echo 'HIL_CUT_PERCENTS="60 100"' >>"$d/conf"
+        want="from 1 to 99"
+        ;;
+    writabledir)
+        chmod 770 "$d"
+        want="directory is writable by group or others"
         ;;
     missingvar)
         sed -i '/^HIL_PROGRESS_CMD=/d' "$d/conf"
@@ -335,7 +359,7 @@ guard() {
     [ ! -e "$d/cuts" ] && [ "$(cat "$d/outlet")" = on ] || fail "guard $variant touched the outlet"
     printf 'PASS: guard %s refused\n' "$variant"
 }
-for v in notlisted otheroutlet prefix noack noallow badopts aliased proxied nocuts missingvar emptyon noon noroleset writableconf writableallow; do
+for v in notlisted otheroutlet prefix noack noallow badopts aliased proxied nocuts zerocut fullcut writabledir missingvar emptyon noon noroleset writableconf writableallow; do
     guard "$v"
 done
 

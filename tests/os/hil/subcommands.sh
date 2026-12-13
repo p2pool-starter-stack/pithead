@@ -40,6 +40,20 @@ hil_run_update_cut() {
         hil_fail "cut@$pct: the slot write never reached $pct percent; no cut made; check the slot state before another run"
         return
     fi
+    if ! kill -0 "$HIL_UPDATE_PID" 2>/dev/null || ! hil_probe_once "$HIL_WRITING_CMD" >/dev/null; then
+        hil_stop_update
+        trap - INT TERM
+        hil_fail "cut@$pct: the install is no longer writing (observed ${pc}%); no mid-write cut was made"
+        return
+    fi
+    raw=$(hil_progress_raw "$(($(date +%s) + HIL_PROBE_TIMEOUT))") || raw=""
+    if [ -z "$raw" ] || [ "${raw%% *}" -lt "$base" ]; then
+        hil_stop_update
+        trap - INT TERM
+        hil_fail "cut@$pct: cannot re-read the slot write counter before the cut; no cut made"
+        return
+    fi
+    pc=$(((${raw%% *} - base) * 100 / ${raw##* }))
     if [ "$pc" -ge 100 ]; then
         hil_stop_update
         trap - INT TERM
@@ -50,12 +64,6 @@ hil_run_update_cut() {
         hil_stop_update
         trap - INT TERM
         hil_fail "cut@$pct: missed the cut point (observed ${pc}%, slack ${HIL_CUT_SLACK}); no cut made"
-        return
-    fi
-    if ! kill -0 "$HIL_UPDATE_PID" 2>/dev/null || ! hil_probe_once "$HIL_WRITING_CMD" >/dev/null; then
-        hil_stop_update
-        trap - INT TERM
-        hil_fail "cut@$pct: the install is no longer writing (observed ${pc}%); no mid-write cut was made"
         return
     fi
     hil_cut_and_restore || {

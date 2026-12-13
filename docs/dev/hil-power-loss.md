@@ -43,7 +43,9 @@ and the run fails.
   written since that first read. It cuts the outlet once progress reaches each of
   `HIL_CUT_PERCENTS` (default 60, 85 and 99 percent), and only if the observed value is below
   100 percent, at most `HIL_CUT_SLACK` points (default 5) past the cut point, and
-  `HIL_WRITING_CMD` still reports the install running. Otherwise it makes no cut and fails. After
+  `HIL_WRITING_CMD` still reports the install running. The counter is read again right after
+  that check, and the limits apply to that last reading, which is the percentage reported.
+  Otherwise it makes no cut and fails. After
   each restore it requires a new boot, a dashboard answer, and `HIL_SLOT_CMD` (the template
   prints the booted root device) to print the same non-empty value as before the update: the old
   slot booted. The dashboard counts as up on any 2xx or 3xx answer, or 401 or 403 when login is
@@ -83,7 +85,7 @@ tuning is applied.
     `tests/os/hil/lib.sh` and the config, then run `hil_outlet_key`.
   - `HIL_SSH_OPTS` does not redirect the connection, and `ssh -G` resolves the target to its own
     host name with no proxy.
-  - `HIL_CUT_PERCENTS` lists at least one integer, and every value the subcommand needs is set.
+  - `HIL_CUT_PERCENTS` lists at least one integer, each from 1 to 99, and every value the subcommand needs is set.
 
   Never list a production host or its outlet.
 - Put the hardware on an isolated network segment with test wallets and a test pool only.
@@ -91,9 +93,11 @@ tuning is applied.
   The outlet is an interface (`outlet_<backend>_off` and `_on`); add a backend as one pair of
   functions plus its key function. The hardware choice is not fixed by the code.
 - Once a cut starts, the script switches the outlet back on at exit, on interrupt and after any
-  failure. It tries `HIL_RESTORE_TRIES` times (default 3) and ignores INT and TERM until it
-  succeeds or gives up. If every attempt fails it exits 2 with `OUTLET STILL OFF`: switch the
-  outlet on by hand before anything else.
+  failure. It tries `HIL_RESTORE_TRIES` times (default 3); each `cmd` outlet command is killed
+  after `HIL_OUTLET_TIMEOUT` seconds (default 30). An INT or TERM that arrives during
+  restoration is held until power is back on, then ends the run with exit 130 and no further cut.
+  If every attempt fails it exits 2 with `OUTLET STILL OFF`: switch the outlet on by hand before
+  anything else.
 - The update runs as its own `ssh -tt` process. The harness ends that process on every exit path,
   including an interrupt, so the remote update gets a hangup. A hangup does not guarantee that the
   remote `rauc install` stops: after a run that makes no cut, check the slot state before the

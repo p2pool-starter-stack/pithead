@@ -23,6 +23,7 @@ hil_defaults() {
     HIL_CUT_PERCENTS="${HIL_CUT_PERCENTS-60 85 99}"
     HIL_CUT_SLACK="${HIL_CUT_SLACK:-5}"
     HIL_RESTORE_TRIES="${HIL_RESTORE_TRIES:-3}"
+    HIL_OUTLET_TIMEOUT="${HIL_OUTLET_TIMEOUT:-30}"
     HIL_TOLERANCE_PCT="${HIL_TOLERANCE_PCT:-10}"
     HIL_SSH_OPTS="${HIL_SSH_OPTS:--o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=yes}"
 }
@@ -92,8 +93,12 @@ hil_check_target() {
     [ -n "$key" ] || hil_die "outlet backend '$HIL_OUTLET_BACKEND' has an incomplete outlet configuration"
     grep -v '^[[:space:]]*#' "$HIL_ALLOWLIST_PATH" | awk -v t="$HIL_TARGET" -v k="$key" '$1 == t && $2 == k {f = 1} END {exit !f}' ||
         hil_die "target and outlet '$key' are not an allowlist pair; refusing"
-    case "$HIL_CUT_PERCENTS" in '' | *[!0-9\ ]*) hil_die "HIL_CUT_PERCENTS must be a list of integers" ;; esac
+    case "$HIL_CUT_PERCENTS" in '' | *[!0-9\ ]*) hil_die "HIL_CUT_PERCENTS must be a list of integers from 1 to 99" ;; esac
     [ -n "${HIL_CUT_PERCENTS// /}" ] || hil_die "HIL_CUT_PERCENTS is empty"
+    local c
+    for c in $HIL_CUT_PERCENTS; do
+        [ "$((10#$c))" -ge 1 ] && [ "$((10#$c))" -le 99 ] || hil_die "HIL_CUT_PERCENTS must be a list of integers from 1 to 99"
+    done
     hil_check_ssh_route
 }
 
@@ -103,8 +108,8 @@ outlet_on() { "outlet_${HIL_OUTLET_BACKEND}_on"; }
 outlet_shelly_off() { curl -fsS --max-time 10 "http://${HIL_OUTLET_HOST}/relay/${HIL_OUTLET_CHANNEL:-0}?turn=off" >/dev/null; }
 outlet_shelly_on() { curl -fsS --max-time 10 "http://${HIL_OUTLET_HOST}/relay/${HIL_OUTLET_CHANNEL:-0}?turn=on" >/dev/null; }
 
-outlet_cmd_off() { bash -c "$HIL_OUTLET_OFF_CMD"; }
-outlet_cmd_on() { bash -c "$HIL_OUTLET_ON_CMD"; }
+outlet_cmd_off() { timeout -k 2 "$HIL_OUTLET_TIMEOUT" bash -c "$HIL_OUTLET_OFF_CMD"; }
+outlet_cmd_on() { timeout -k 2 "$HIL_OUTLET_TIMEOUT" bash -c "$HIL_OUTLET_ON_CMD"; }
 
 hil_start_update() {
     # shellcheck disable=SC2086,SC2029
@@ -122,12 +127,17 @@ hil_stop_update() {
 
 hil_restore_outlet() {
     local i
-    trap '' INT TERM
+    HIL_SIGNAL_PENDING=""
+    trap 'HIL_SIGNAL_PENDING=130' INT TERM
     trap - EXIT
     hil_stop_update
     for ((i = 1; i <= HIL_RESTORE_TRIES; i++)); do
         if outlet_on 2>/dev/null; then
             trap - INT TERM
+            if [ -n "$HIL_SIGNAL_PENDING" ]; then
+                printf 'hil: interrupted; the outlet is back on\n' >&2
+                exit "$HIL_SIGNAL_PENDING"
+            fi
             return 0
         fi
         sleep "$HIL_POLL_SLEEP"
