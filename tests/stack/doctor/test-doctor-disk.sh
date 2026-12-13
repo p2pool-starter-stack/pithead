@@ -1,6 +1,20 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?run through tests/stack/run.sh}"
 echo "== unit: check_disk_grouped counts data already stored (#4597) =="
+DISK="$SANDBOX/disk-stored"
+DM="$DISK/data"
+mkdir -p "$DISK/bin" "$DM/monero" "$DM/tari" "$DM/p2pool" "$DM/dashboard" "$DM/tor"
+cat >"$DISK/bin/df" <<'EOF2'
+#!/usr/bin/env bash
+human=0 path=""
+for a in "$@"; do case "$a" in -Ph) human=1 ;; -*) : ;; *) path="$a" ;; esac; done
+mount=""
+for kv in ${DF_MAP:-}; do [ "${kv%%=*}" = "$path" ] && mount="${kv#*=}"; done
+[ -n "$mount" ] || exit 1
+echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+if [ "$human" = 1 ]; then echo "src 9 9 ${DF_AVAIL_H} 1% $mount"; else echo "src 9 9 ${DF_AVAIL_KB} 1% $mount"; fi
+EOF2
+chmod +x "$DISK/bin/df"
 md="$DM/monero" td="$DM/tari" pd="$DM/p2pool" dd="$DM/dashboard" rd="$DM/tor"
 one_map="$md=/data $td=/data $pd=/data $dd=/data $rd=/data /data=/data"
 cat >"$DISK/bin/du" <<'EOF2'
@@ -37,4 +51,4 @@ out="$(disk_doctor "" 286 preflight)"
 assert_contains "fresh preflight still warns on a small volume" "$out" "Low disk on /data"
 du_near="$md=$(gib 320) $td=$(gib 200) $pd=$(gib 4) $dd=$(gib 2) $rd=$(gib 1)"
 out="$(disk_doctor "$du_near" 15 preflight)"
-assert_contains "preflight names the floor when only the floor trips" "$out" "15G free, below the 20 GiB floor"
+assert_contains "preflight names the floor when only the floor trips" "$out" "15G free, below the 20 GiB floor (527 GiB of the 528 GiB budget already stored, ~1 GiB still needed)"
