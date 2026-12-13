@@ -218,8 +218,8 @@ observation_env() (
             esac
             case "$option" in
             TOR_SOCKS_PROXY=*) assignment=$option ;;
-            TOR_SOCKS_PROXY) [ -z "${TOR_SOCKS_PROXY+x}" ] || assignment=TOR_SOCKS_PROXY=$TOR_SOCKS_PROXY ;;
-            [[:space:]]*) return 1 ;;
+            TOR_SOCKS_PROXY) [[ $(declare -p TOR_SOCKS_PROXY 2>/dev/null) =~ ^declare\ -[a-zA-Z]*x ]] && assignment=TOR_SOCKS_PROXY=$TOR_SOCKS_PROXY ;;
+            [[:space:]]* | *\**) return 1 ;;
             esac
             [ "$#" -eq 0 ] || shift
         done
@@ -265,7 +265,9 @@ done
 for body in \
     ': -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050; snapshot | podman run --rm -i --entrypoint python3 "$client_image" -c probe' \
     'snapshot | podman create --rm -i -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050 --entrypoint python3 "$client_image" -c probe' \
-    'snapshot | TOR_SOCKS_PROXY= podman run --rm -i -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050 -e TOR_SOCKS_PROXY --entrypoint python3 "$client_image" -c probe'; do
+    'snapshot | TOR_SOCKS_PROXY= podman run --rm -i -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050 -e TOR_SOCKS_PROXY --entrypoint python3 "$client_image" -c probe' \
+    'local TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050; snapshot | podman run --rm -i -e TOR_SOCKS_PROXY --entrypoint python3 "$client_image" -c probe' \
+    'snapshot | TOR_SOCKS_PROXY= podman run --rm -i -e TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050 -e "TOR_SOCKS_*" --entrypoint python3 "$client_image" -c probe'; do
     if accepts "observation() { $body; }"; then
         echo "FAIL: the observation env check accepts $body" >&2
         exit 1
@@ -283,4 +285,8 @@ for spelling in \
         exit 1
     fi
 done
-echo 'selftest-monero-rpc: the observation env check rejects 13 unusable runs and accepts 6 podman spellings'
+if ! accepts 'observation() { export TOR_SOCKS_PROXY=socks5h://127.0.0.1:9050; snapshot | podman run --rm -i -e TOR_SOCKS_PROXY --entrypoint python3 "$client_image" -c probe; }'; then
+    echo 'FAIL: the observation env check rejects an exported passthrough' >&2
+    exit 1
+fi
+echo 'selftest-monero-rpc: the observation env check rejects 15 unusable runs and accepts 7 podman spellings'
