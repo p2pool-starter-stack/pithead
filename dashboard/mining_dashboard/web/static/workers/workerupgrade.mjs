@@ -113,11 +113,11 @@ export class RigUpgrade extends Component {
                                  title="Upgrade this rig's RigForge to the latest release (its miner may rebuild, ~10 min)"
                                  onClick=${() => this.setState({ upgArmed: true, upgResult: null })}>Upgrade rig…</button>`
                          : null
-}${
+                     }${
                        upgBusy
                          ? html` <span class="text-muted text-small">upgrading — a rebuild can take minutes…</span>`
                          : null
-}</p>`
+                     }</p>`
             : null
         }
         <${StatusLine} result=${upgResult} />`;
