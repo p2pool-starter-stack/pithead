@@ -29,6 +29,8 @@ OS_RUN_SUITE=1 SCRIPT_DIR="$HERE" SERIAL="$(mktemp)" PASS=0 FAIL=0 KEEP=1
 VM=selftest DISK="$SERIAL.disk" SSH_ERR="$SERIAL.ssh-error"
 # shellcheck source=tests/os/lib/core.sh
 source "$HERE/lib/core.sh" || exit $?
+# shellcheck source=tests/os/lib/reserved-node-hosts.sh
+source "$HERE/lib/reserved-node-hosts.sh" || exit $?
 SSH_ERR="$SERIAL.ssh-error"
 bash "$HERE/selftest-control-drain.sh" || exit $?
 # shellcheck source=tests/os/wizard-redirect-leg.sh
