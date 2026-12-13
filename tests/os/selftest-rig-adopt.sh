@@ -51,14 +51,13 @@ _ssh() {
         [ "$scenario" != enable-fails ] || return 1
         touch "$scratch/enabled"
         ;;
-    *watchdog_interval_min*)
-        [ "$ip" = "$rig_ip" ] || fail 'read the watchdog interval from the coordinator'
+    'cat /data/rigforge/config.json')
+        [ "$ip" = "$rig_ip" ] || fail 'read the rig config from the coordinator'
         [ "$scenario" != missing-original ] || return 1
-        cat "$scratch/interval"
-        ;;
-    *sha256sum*)
-        [ "$ip" = "$rig_ip" ] || fail 'read pools from the coordinator'
-        cat "$scratch/pools" "$scratch/pool-url" "$scratch/pool-user" "$scratch/pool-pass"
+        jq -nc --arg interval "$(cat "$scratch/interval")" --arg extra "$(cat "$scratch/pools")" \
+            --arg url "$(cat "$scratch/pool-url")" --arg user "$(cat "$scratch/pool-user")" --arg pass "$(cat "$scratch/pool-pass")" '
+            (if $interval == "unset" then {} else {watchdog_interval_min: ($interval | tonumber)} end) +
+            {pools: [{url: $url, user: $user, pass: $pass, extra: $extra}]}'
         ;;
     *) fail 'unexpected SSH command' ;;
     esac
@@ -181,9 +180,9 @@ run_case() {
     fi
     case "$scenario" in
     changed-pools) grep -Eq 'changed rig fields: pools$' "$scratch/output" || fail "$scenario did not name the pools" ;;
-    changed-pool) grep -Eq 'changed rig fields: pool$' "$scratch/output" || fail "$scenario did not name the pool" ;;
-    changed-user) grep -Eq 'changed rig fields: user$' "$scratch/output" || fail "$scenario did not name the user" ;;
-    changed-password) grep -Eq 'changed rig fields: password$' "$scratch/output" || fail "$scenario did not name the password" ;;
+    changed-pool) grep -Eq 'changed rig fields: pools pool$' "$scratch/output" || fail "$scenario did not name the pool" ;;
+    changed-user) grep -Eq 'changed rig fields: pools user$' "$scratch/output" || fail "$scenario did not name the user" ;;
+    changed-password) grep -Eq 'changed rig fields: pools password$' "$scratch/output" || fail "$scenario did not name the password" ;;
     esac
     case "$scenario" in
     write-fails | false-applied | changed-pools | changed-pool | changed-user | changed-password | restore-fails)
@@ -236,3 +235,12 @@ printf 'PASS: immediate and delayed worker acknowledgment handoff\n'
     [ "$flags" = restored ] && [ -f "$scratch/signal-restored" ] || fail 'SIGTERM skipped restoration'
 )
 printf 'PASS: SIGTERM restoration\n'
+good='{"watchdog_interval_min":5,"pools":[{"url":"u","user":"w","pass":"x"}]}'
+fp=$(rig_adopt_fingerprint "$good") || fail 'a valid rig config gave no fingerprint'
+[ "$(wc -w <<<"$fp")" -eq 5 ] && [ "${fp%% *}" = 5 ] || fail "a valid rig config gave a wrong fingerprint: $fp"
+[ "$(rig_adopt_fingerprint '{"pools":[{"url":"u","user":"w","pass":"x"}]}' | cut -d' ' -f1)" = unset ] || fail 'an absent interval did not read unset'
+for broken in '' '{"watchdog_interval_min":5,"pools":[{"url":"u"' '{"watchdog_interval_min":5,"pools":[]}' \
+    '{"watchdog_interval_min":0,"pools":[{"url":"u"}]}' '{"watchdog_interval_min":5}' 'not json'; do
+    rig_adopt_fingerprint "$broken" >/dev/null 2>&1 && fail "an unusable rig config gave a fingerprint: $broken"
+done
+printf 'PASS: every rig fingerprint comes from one validated config read, and a truncated or unusable read fails\n'

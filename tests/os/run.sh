@@ -108,8 +108,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/appliance-recovery-bundle-leg.sh"
 # shellcheck source=tests/os/paste-address-refusal-leg.sh
 . "$SCRIPT_DIR/paste-address-refusal-leg.sh"
-# shellcheck source=tests/os/fault-fresh-slot-reset-leg.sh
-. "$SCRIPT_DIR/fault-fresh-slot-reset-leg.sh"
+# shellcheck source=tests/os/fresh-slot-reset-leg.sh
+. "$SCRIPT_DIR/fresh-slot-reset-leg.sh"
 # shellcheck source=tests/os/appliance-config-approval-leg.sh
 . "$SCRIPT_DIR/appliance-config-approval-leg.sh"
 # shellcheck source=tests/os/appliance-earnings-leg.sh

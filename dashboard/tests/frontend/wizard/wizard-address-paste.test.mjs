@@ -9,8 +9,17 @@ const SUBADDRESS_EXPLANATION =
   "That is a subaddress (8…). p2pool cannot pay it — use your primary address.";
 const PRIMARY_OK = "Looks like a valid primary address.";
 
-const paste = (inst, value) =>
-  inst.edit("monero.wallet_address")({ target: { type: "text", value } });
+const PAYOUT_INPUT = /<(input|textarea)\b[^>]*placeholder="4… \(95 characters\)"[^>]*>/;
+
+function paste(inst, raw) {
+  const field = renderToString(inst.render()).match(PAYOUT_INPUT);
+  assert.ok(field, "the page renders the payout field");
+  assert.equal(field[1], "input", "the payout field is a single-line input");
+  const type = field[0].match(/\btype="([^"]*)"/)?.[1] ?? "text";
+  assert.equal(type, "text", "the payout field is a text input");
+  const value = raw.replace(/[\r\n]/g, "");
+  inst.edit("monero.wallet_address")({ target: { type, value } });
+}
 
 async function submitted(inst) {
   const calls = [];
@@ -64,11 +73,12 @@ test("a primary address pasted clean shows no complaint (#4352)", async () => {
   restore();
 });
 
-for (const [label, suffix] of [
-  ["a trailing space", " "],
-  ["a trailing newline", "\n"],
+for (const [label, suffix, sent] of [
+  ["a trailing space", " ", `${PRIMARY} `],
+  ["a trailing newline", "\n", PRIMARY],
+  ["a trailing CRLF", "\r\n", PRIMARY],
 ]) {
-  test(`${label} after a primary address reads valid on the page and is submitted untrimmed (#4352, #4735)`, async () => {
+  test(`${label} pasted after a primary address reads valid on the page and submits what the field holds (#4352, #4735)`, async () => {
     const { inst, restore } = await appOn([stateFor("setup")]);
     paste(inst, `${PRIMARY}${suffix}`);
     const out = renderToString(inst.render());
@@ -76,7 +86,7 @@ for (const [label, suffix] of [
     const requests = await submitted(inst);
     assert.equal(requests.length, 1);
     const config = JSON.parse(new URLSearchParams(requests[0].body).get("config"));
-    assert.equal(config.monero.wallet_address, `${PRIMARY}${suffix}`);
+    assert.equal(config.monero.wallet_address, sent);
     restore();
   });
 }

@@ -34,3 +34,10 @@ rc=0
 healthgate_serial_progress_seen "$scratch/progress" "" || rc=$?
 [ "$rc" = 2 ] || fail 'a missing byte offset was not reported'
 printf 'PASS: an unreadable log or missing offset is not a verdict\n'
+cp "$scratch/before" "$scratch/long"
+for _ in $(seq 3000); do printf '%s\n' "$line"; done >>"$scratch/long"
+[ "$(wc -c <"$scratch/long")" -gt 262144 ] || fail 'the long console is not larger than a pipe buffer'
+rc=0
+healthgate_serial_progress_seen "$scratch/long" "$mark" || rc=$?
+[ "$rc" = 0 ] || fail "a progress suffix larger than a pipe buffer returned $rc"
+printf 'PASS: a progress suffix larger than a pipe buffer is read to the end and seen\n'

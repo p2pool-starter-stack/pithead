@@ -6,8 +6,18 @@ paste_refusal_verdict() {
         .stage == "setup" and (.error | type == "string" and contains($fragment)) and
         .config.monero.wallet_address == $address' >/dev/null
 }
+paste_handoff_not_ready() {
+    [ "$1" = 404 ] && printf '%s' "$2" | jq -e 'type == "object" and keys == ["error"] and .error == "not ready"' >/dev/null 2>&1
+}
+paste_refusal_diag() {
+    local stage error
+    stage=$(printf '%s' "$1" | jq -r '.stage | select(IN("setup", "failed", "handoff", "installer", "installing"))' 2>/dev/null) || stage=""
+    [ -n "$stage" ] || stage=unknown
+    error=$(printf '%s' "$1" | jq -r '.error | strings' 2>/dev/null | LC_ALL=C tr -c '[:print:]' ' ' | os_redact_addr | cut -c1-160)
+    printf 'stage=%s error=%s' "$stage" "$error"
+}
 provision_paste_refusal() {
-    local ip="$1" jar="$2" label="$3" address="$4" fragment="$5" cfg code state="" deadline handoff tries=0
+    local ip="$1" jar="$2" label="$3" address="$4" fragment="$5" cfg code state="" deadline reply hcode hbody tries=0
     wizard_state_poll "$ip" "$jar" '.config // empty' || {
         bad "paste leg: no served config to submit $label ($WIZ_STATE_WHY) (#4352)"
         return 1
@@ -34,14 +44,20 @@ provision_paste_refusal() {
         sleep 3
     done
     if ! paste_refusal_verdict "$state" "$address" "$fragment"; then
-        bad "paste leg: $label was not refused with the expected explanation (stage=$(printf '%s' "$state" | jq -rc '.stage // "none"' 2>/dev/null) error=$(printf '%s' "$state" | jq -rc '.error // ""' 2>/dev/null | os_redact_addr | cut -c1-160)) (#4352)"
+        bad "paste leg: $label was not refused with the expected explanation ($(paste_refusal_diag "$state")) (#4352)"
         return 1
     fi
-    handoff=$(curl -sSk -b "$jar" -m 5 "https://$ip/api/handoff" 2>/dev/null) || handoff='{"password":"unreadable"}'
-    if _ssh 'test ! -e /data/pithead/config.json' && ! printf '%s' "$handoff" | grep -q '"password"'; then
+    reply=$(curl -sSk -b "$jar" -m 5 -w '\n%{http_code}' "https://$ip/api/handoff" 2>/dev/null) || reply=""
+    hcode=${reply##*$'\n'}
+    hbody=${reply%$'\n'*}
+    paste_handoff_not_ready "$hcode" "$hbody" || {
+        bad "paste leg: after refusing $label the authenticated handoff read did not answer 404 not ready (HTTP ${hcode:-none}) (#4352)"
+        return 1
+    }
+    if _ssh 'test ! -e /data/pithead/config.json'; then
         ok "paste leg: $label is refused by the host with its explanation, the form keeps the answer and nothing is provisioned (#4352)"
     else
-        bad "paste leg: $label was refused but a config or a credentials handoff exists (#4352)"
+        bad "paste leg: $label was refused but a config was installed (#4352)"
         return 1
     fi
 }

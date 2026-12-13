@@ -15,12 +15,22 @@ _rig_adopt_state() {
     return 1
 }
 
+rig_adopt_fingerprint() {
+    local cfg="$1" interval key digest out=""
+    interval=$(printf '%s' "$cfg" | jq -er 'if has("watchdog_interval_min") then .watchdog_interval_min | select(type == "number" and . >= 1 and . <= 1440) else "unset" end') || return 1
+    [ "$(printf '%s\n' "$interval" | wc -l)" -eq 1 ] || return 1
+    for key in all url user pass; do
+        digest=$(printf '%s' "$cfg" | jq -ceS --arg key "$key" '.pools | select(type == "array" and length > 0) | if $key == "all" then . else map(.[$key]) end') || return 1
+        digest=$(printf '%s\n' "$digest" | sha256sum) || return 1
+        out="$out ${digest%% *}"
+    done
+    printf '%s%s\n' "$interval" "$out"
+}
+
 _rig_adopt_snapshot() {
-    local interval fields ip="${rig_address:-$ip}"
-    interval=$(_ssh "jq -er 'if has(\"watchdog_interval_min\") then .watchdog_interval_min | select(type == \"number\" and . >= 1 and . <= 1440) else \"unset\" end' /data/rigforge/config.json") || return 1
-    fields=$(_ssh "set -o pipefail; for key in all url user pass; do jq -ceS --arg key \"\$key\" '.pools | select(type == \"array\" and length > 0) | if \$key == \"all\" then . else map(.[\$key]) end' /data/rigforge/config.json | sha256sum | cut -d' ' -f1; done") || return 1
-    [ "$(printf '%s\n' "$fields" | wc -l)" -eq 4 ] || return 1
-    printf '%s %s\n' "$interval" "$(printf '%s' "$fields" | paste -sd' ' -)"
+    local cfg ip="${rig_address:-$ip}"
+    cfg=$(_ssh 'cat /data/rigforge/config.json') || return 1
+    rig_adopt_fingerprint "$cfg"
 }
 
 _rig_adopt_changed_fields() {

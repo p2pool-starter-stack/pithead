@@ -168,4 +168,5 @@ assert_contains "the trailing-newline refusal names the control character" "$out
 seed_env
 paste_config "$VALID_PRIMARY"
 out="$(paste_apply)"
+assert_rc "a clean primary address applies" "$?" 0
 assert_not_contains "a clean primary address raises no wallet complaint" "$out" "monero.wallet_address"

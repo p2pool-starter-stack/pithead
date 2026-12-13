@@ -96,11 +96,13 @@ _update_healthgate_leg_body() {
         bad "leg 5: expected the guest back on v2 after the fault boot's gate refusal, got '${fmarker:-none}' (30 min bound) (#2383)"
         return
     fi
-    if healthgate_serial_progress_seen "$SERIAL" "$fserial_mark"; then
-        ok "leg 5: the fault boot's serial console reports health-gate progress and automatic update fallback (#2436, #3203)"
-    else
-        bad "leg 5: the fault boot's serial console has no health-gate progress and automatic update fallback line — the console was silent for the whole gate wait (#2436, #3203)"
-    fi
+    local serial_rc=0
+    healthgate_serial_progress_seen "$SERIAL" "$fserial_mark" || serial_rc=$?
+    case "$serial_rc" in
+    0) ok "leg 5: the fault boot's serial console reports health-gate progress and automatic update fallback (#2436, #3203)" ;;
+    2) bad "leg 5: the fault boot's serial console log could not be read from its mark, so the gate wait's console was not judged (#2436, #3203)" ;;
+    *) bad "leg 5: the fault boot's serial console has no line carrying both the health-gate progress and the automatic update fallback text during the gate wait (#2436, #3203)" ;;
+    esac
     if _ssh "journalctl -u pithead-boot -b -1 2>/dev/null | grep -F 'Pithead is still starting (' | grep -F 'of about 16 minutes). Leave it powered on: if an update never becomes healthy, the machine goes back to the previous version by itself.' >/dev/null"; then
         ok "leg 5: the fault boot's journal reports health-gate progress and automatic update fallback (#2436, #3203)"
     else
@@ -150,6 +152,13 @@ phase_update_healthgate_leg() {
         rollback_evidence "$SERIAL.leg5-evidence"
         info "leg 5 failure evidence (boot journal, verdict, grubenv, doctor) kept at $SERIAL.leg5-evidence"
         bash scripts/sanitize-test-log.sh --lines 200 "$SERIAL.leg5-evidence"
+    fi
+    fail_before=$FAIL
+    update_fresh_slot_reset_leg "$1" || true
+    if [ "$FAIL" -gt "$fail_before" ]; then
+        rollback_evidence "$SERIAL.legF-evidence"
+        info "leg F failure evidence (boot journal, verdict, grubenv, doctor) kept at $SERIAL.legF-evidence"
+        bash scripts/sanitize-test-log.sh --lines 200 "$SERIAL.legF-evidence"
     fi
     phase_update_signing_legs
     phase_update_wedged_tor_legs

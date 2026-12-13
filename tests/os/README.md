@@ -213,7 +213,16 @@ the host's `/etc`.
   stick across a reboot, and `rauc status mark-bad booted` still rolls off a committed version.
   Also asserts `/data` grew to fill the disk, and that host identity (SSH host-key fingerprint,
   machine-id) survives the A/B swap (#894/#895) — both live on `/data`, untouched by the slot
-  swap.
+  swap. Leg F (#4352, `tests/os/fresh-slot-reset-leg.sh`) runs after leg 5 on leg 4's
+  provisioned guest: it installs the v2 bundle into the spare slot, boots it, requires a complete
+  `rauc status --output-format=json` read naming the booted fresh slot `bad`, then `virsh reset`s
+  the guest (bounded to 60 seconds) inside that uncommitted window, the hardware run's
+  fresh-slot-bad window (#2352). The harness never commits: within 30 minutes `pithead-boot` must
+  leave the booted slot `good` and `boot_primary`, and the dashboard must serve that slot's marker.
+  The GRUB try-counter makes a fallback to the previous slot the expected route. On an
+  unprovisioned guest nothing commits a slot, so a reset there leaves both slots `bad` with no
+  primary; that is why the leg needs leg 4's guest and is skipped, missing, without it.
+  `selftest-fresh-slot-reset.sh` covers the verdicts, a truncated read and a stalled reset.
 - **install** — first submit RigForge with a blank internal disk, acknowledge its card and boot
   from that disk alone. Poll for the same token in the installed rig and miner configurations,
   an active XMRig process, no coordinator configuration or containers, and a scrubbed seed on the target’s mounted FAT ESP.
@@ -276,8 +285,8 @@ the host's `/etc`.
   pinned to that resolved address, not the name (#2351; skipped, missing, without a reserved
   node configured). A pasted subaddress, a primary address with a trailing space and one
   with a trailing newline are each accepted by the wizard's `/submit` and refused by the host with its
-  explanation, the pasted answer kept on the form, no `config.json` installed and no credentials
-  handoff (`tests/os/paste-address-refusal-leg.sh`, #4352; the page itself does not block the
+  explanation, the pasted answer kept on the form, no `config.json` installed, and the
+  authenticated handoff read answering 404 `not ready` (`tests/os/paste-address-refusal-leg.sh`, #4352; the page itself does not block the
   submit, #4735; `selftest-paste-address-refusal.sh`). Because a configuration preview lists only changed values, the later
   reserved-node preview checks (`endpoint_shown` in `tests/os/preview-endpoint.sh`) count an
   endpoint as shown when the preview lists it, or when the live config already uses that host and
@@ -419,13 +428,7 @@ the host's `/etc`.
   `selftest-media-fixture.sh` exercises delayed and missing partitions, construction failures,
   cleanup refusal and both callers without a guest or root privileges.
 - **fault** — power cuts mid-write and mid-commit, plus a corrupt bundle. A brick is
-  disqualifying. Fault F (#4352, `tests/os/fault-fresh-slot-reset-leg.sh`) boots the spare slot a
-  bundle was just installed into and `virsh reset`s the guest before anything commits, the window
-  where the hardware run read the fresh slot as bad (#2352). The guest must return on a bootable
-  slot (`v1` or `v2`), the booted slot must accept a commit and then read committed in `rauc status`
-  (the first bench run showed a reset in this window leaves the guest on the previous slot with
-  both slots reading bad and no activated slot until a commit, the hardware observation), and the
-  wizard must serve; the waits are bounded polls. `selftest-fresh-slot-reset.sh` covers the verdict. A closing leg (the #1029 class, #2067) boots a FRESH guest and destroys it while
+  disqualifying. A closing leg (the #1029 class, #2067) boots a FRESH guest and destroys it while
   its very first boot is loading the baked container images from the archive — the interrupted
   write a real USB stick produces, on a disk this harness can actually destroy mid-write. The bar
   is the same as #1029 itself: the next boot either repairs the image store or refuses with a
