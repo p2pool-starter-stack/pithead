@@ -71,8 +71,15 @@ dashboard_exposure_verdict() { # <Caddyfile> <ss> <curl-rc> <doctor-json> <lan-v
     echo "dashboard keeps the pinned site and excludes the guest's global v6 from its binds and live listeners; LAN v4 and ULA remain served, the global curl is refused, and doctor agrees"
 }
 
+stage_dashboard_exposure_networkd_addresses() {
+    local iface="$1" ula="$2" with_ula="$3" body
+    body=$(printf '[Address]\nAddress=%s/128\nDuplicateAddressDetection=none\n' "$DASHBOARD_TEST_GLOBAL_V6")
+    [ "$with_ula" != 1 ] || body=$(printf '%s\n\n[Address]\nAddress=%s/128\nDuplicateAddressDetection=none\n' "$body" "$ula")
+    _ssh "install -d /run/systemd/network/10-wired.network.d && printf '%s\n' '$body' >/run/systemd/network/10-wired.network.d/90-test-addresses.conf && networkctl reload && ip -6 -o addr show dev '$iface' | grep -qF '$DASHBOARD_TEST_GLOBAL_V6'"
+}
+
 stage_dashboard_exposure_addresses() {
-    local iface ula
+    local iface ula staged_ula=0
     # shellcheck disable=SC2154 # set by tests/os/lib/core.sh after the guest gets DHCP.
     iface=$(_ssh "ip -o -4 addr show | awk -v a='$ip/' 'index(\$4,a)==1 {print \$2; exit}'" | tr -d '\r\n')
     [ -n "$iface" ] || {
@@ -84,9 +91,14 @@ stage_dashboard_exposure_addresses() {
         _ssh "ip -6 addr replace '$DASHBOARD_TEST_GLOBAL_V6/128' dev '$iface' nodad"
     else
         ula="$DASHBOARD_TEST_FALLBACK_ULA"
+        staged_ula=1
         _ssh "ip -6 addr replace '$DASHBOARD_TEST_GLOBAL_V6/128' dev '$iface' nodad && ip -6 addr replace '$ula/128' dev '$iface' nodad"
     fi || {
         bad "could not stage documentation-range global v6 + ULA on the guest LAN interface"
+        return 1
+    }
+    stage_dashboard_exposure_networkd_addresses "$iface" "$ula" "$staged_ula" || {
+        bad "could not hand the staged v6 addresses to systemd-networkd, so a renaming reconfigure would drop them"
         return 1
     }
     DASHBOARD_TEST_LAN_V4="$ip"
