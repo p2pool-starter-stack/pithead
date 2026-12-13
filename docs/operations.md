@@ -946,6 +946,16 @@ Setup automatically repairs its managed drop-in and recognizable legacy Pithead 
 Other reservations, including differently ordered legacy flags or a plural THP typo, require
 interactive confirmation; setup preserves the main defaults rather than rewriting the typo there.
 
+**Tor logs "giving Tor only an IP address" warnings.**
+Expected in the Tor-only stack: `monerod` and Tari resolve peer addresses themselves and dial
+those literals through Tor's SOCKS port, and the Tor 0.4.9 in the image logs
+`Your application (using socks5 to port 18080) is giving Tor only an IP address` for such a
+client, rate-limited, with no torrc switch that silences it. The old `WarnUnsafeSocks` option
+was removed upstream long before 0.4.9; setting it today only adds a `Skipping obsolete
+configuration option` line at every start (#4755). The warning costs no privacy: the dials it
+describes still leave through Tor, and the name-based lookups that could leak are disabled per
+[Privacy](privacy.md).
+
 **Tor egress broken while mining works.**
 Healthchecks reports the host down and Telegram commands go quiet, yet workers keep hashing.
 Tor can bootstrap to 100% and then sit on a **failing guard**: new circuits time out, so every
