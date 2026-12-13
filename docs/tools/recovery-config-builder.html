@@ -276,7 +276,7 @@ function checkAuth(user, pass, onion) {
   if (pass.indexOf('"') >= 0) return ["err", "The password cannot contain a double-quote."];
   if (chars.length < 8 || chars.length > 128) return ["err", "The password must be 8–128 characters (this one is " + chars.length + ")."];
   if (onion) {
-    if (pass.length < 16)
+    if (chars.length < 16)
       return ["err", "This machine publishes the dashboard as an onion, so the password must be at least 16 characters. Use a passphrase."];
     if (new Set(Array.from(pass)).size === 1)
       return ["err", "That is a single repeated character — choose a real passphrase."];
@@ -284,7 +284,7 @@ function checkAuth(user, pass, onion) {
     for (var i = 0; i < WEAK.length; i++)
       if (low.indexOf(WEAK[i]) >= 0)
         return ["err", "That contains a well-known weak pattern — choose a real passphrase."];
-  } else if (pass.length < 16) {
+  } else if (chars.length < 16) {
     return ["warn", "Accepted. If this machine publishes the dashboard as an onion, tick the box above — the machine then requires 16 characters or more."];
   }
   return ["ok", "Looks good."];

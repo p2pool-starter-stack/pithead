@@ -24,6 +24,12 @@ dash_pw_cases() {
     assert_contains "a double-quote is rejected" "$out" "dashboard.auth.password must be 8–128 characters"
     out=$(dash_pw_apply "$loc" "$(printf 'ä%.0s' $(seq 16))" onion)
     assert_contains "onion: 16 identical two-byte characters are a repeated character" "$out" "single repeated character"
+    out=$(dash_pw_apply "$loc" "äöüäöüäö" onion)
+    assert_contains "onion: 8 two-byte characters are under the 16-character floor" "$out" "must be at least 16 characters when dashboard.onion.enabled"
+    out=$(dash_pw_apply "$loc" "парольпароль" onion)
+    assert_contains "onion: 12 Cyrillic characters are under the 16-character floor" "$out" "must be at least 16 characters when dashboard.onion.enabled"
+    out=$(dash_pw_apply "$loc" "пароль-пароль-äö" onion)
+    assert_not_contains "onion: 16 non-ASCII characters meet the floor" "$out" "must be at least 16 characters"
 }
 dash_pw_cases C
 dash_pw_cases C.UTF-8

@@ -391,7 +391,7 @@ parse_and_validate_config() {
         if [ -z "$dash_pw" ]; then
             error "dashboard.onion.enabled is true but dashboard.auth.password is empty. Publishing the dashboard as a Tor onion exposes a control panel at a stable address — it must sit behind a login. Set a strong dashboard.auth.password (16+ characters) and re-run."
         fi
-        if [ "$(printf '%s' "$dash_pw" | wc -c)" -lt 16 ]; then
+        if ! printf '%s' "$dash_pw" | jq -Rse 'length >= 16' >/dev/null; then
             error "dashboard.auth.password must be at least 16 characters when dashboard.onion.enabled is true (a published .onion is online-brute-forceable and per-IP throttling is meaningless over Tor). Use a passphrase."
         fi
         if printf '%s' "$dash_pw" | jq -Rse 'explode | unique | length == 1' >/dev/null; then
