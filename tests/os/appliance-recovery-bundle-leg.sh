@@ -71,10 +71,15 @@ grep -q recovery-leg-dummy-marker "$ex/bundle/journal/all.log" || {
 }
 [ -s "$ex/bundle/journal/kernel.log" ] && [ -s "$ex/bundle/journal/boots.txt" ] || { echo "recovery bundle leg: kernel log or boot list is empty"; exit 1; }
 jq -e '.window.oldest_retained_entry and (.journald.disk_usage | length > 0) and (.files | length > 20)' "$ex/bundle/manifest.json" >/dev/null || { echo "recovery bundle leg: manifest lacks the journal facts"; exit 1; }
-quadlet=$(jq -r '[.files[] | select(.path | test("^logs/(monerod|p2pool|tor|dashboard|caddy)\\.service\\.log$")) | select(.state != "missing")] | length' "$ex/bundle/manifest.json")
-echo "recovery bundle leg: quadlet container units collected: $quadlet" >/dev/ttyS0
-jq -c '.files[] | select(.path | test("^logs/(monerod|p2pool|tor|dashboard|caddy)\\.service\\.log$")) | {path, state, lines}' "$ex/bundle/manifest.json" >/dev/ttyS0
-[ "$quadlet" -ge 3 ] || { echo "recovery bundle leg: only $quadlet of 5 container units were collected, want at least 3"; exit 1; }
+for q in monerod p2pool tor dashboard caddy; do
+    qstate=$(jq -r --arg p "logs/$q.service.log" '.files[] | select(.path == $p) | .state' "$ex/bundle/manifest.json")
+    echo "recovery bundle leg: $q.service load=$(systemctl show -p LoadState --value "$q.service") bundle state=$qstate" >/dev/ttyS0
+    if [ "$(systemctl show -p LoadState --value "$q.service")" = not-found ]; then
+        [ "$qstate" = missing ] || [ "$q.service" = "$unit" ] || { echo "recovery bundle leg: $q.service is not installed but the bundle reports '$qstate', want missing"; exit 1; }
+    else
+        [ -n "$qstate" ] && [ "$qstate" != missing ] || { echo "recovery bundle leg: $q.service is installed but the bundle reports '$qstate'"; exit 1; }
+    fi
+done
 containers=$(podman ps -a --format '{{.Names}}')
 [ -n "$containers" ] || { echo "recovery bundle leg: podman lists no containers"; exit 1; }
 for c in $containers; do
