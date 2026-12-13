@@ -79,11 +79,7 @@ on Linux or macOS with Bash 3.2 or newer, Python 3 and jq; it does not require G
 
    - **lint** — every file surface gets a linter/formatter check (`make lint` runs them all; run one
      with `make lint-<surface>`): `lint-sh` (shellcheck + shfmt), `lint-py` (ruff), `lint-js` (Biome),
-     `lint-yaml` (yamllint), `lint-md` (markdownlint; `.config/.markdownlint-cli2.jsonc` turns off
-     MD040 because some fenced blocks are plain console output, MD028 because consecutive `>`
-     callouts are intentional, MD001 because the README opens `# title` then an `###` tagline, and
-     MD060 because tables are not column-aligned; MD024 checks siblings only because the changelog
-     repeats "Fixed" and "Added" under each version), `lint-docs-voice` (banned-word check),
+     `lint-yaml` (yamllint), `lint-md` (markdownlint), `lint-docs-voice` (banned-word check),
      `lint-path-references` (every repo path named in a comment, docstring or doc has to resolve, and
      so does every statically resolvable `source` target — a reorganization moves the target and leaves
      the pointer, and nothing else here notices; the run prints how many `source` expressions it could

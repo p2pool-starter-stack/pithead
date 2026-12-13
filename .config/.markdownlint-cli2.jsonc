@@ -6,11 +6,11 @@
     "MD013": false, // line-length: prose/tables/URLs run long — not worth gating
     "MD033": false, // inline HTML: intentional in docs (<details>, <img>, <br>, badges)
     "MD041": false, // first-line h1: some docs open with badges/intro before the heading
-    "MD040": false,
-    "MD028": false,
+    "MD040": false, // fenced-code-language: some blocks are plain console output
+    "MD028": false, // we place consecutive `>` admonition callouts intentionally
     "MD001": false,
-    "MD060": false,
-    "MD024": { "siblings_only": true }
+    "MD024": { "siblings_only": true },
+    "MD060": false
   },
   "globs": ["**/*.md"],
   "ignores": [
