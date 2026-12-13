@@ -11,7 +11,7 @@ paste_handoff_not_ready() {
 }
 paste_refusal_diag() {
     local stage error
-    stage=$(printf '%s' "$1" | jq -r '.stage | select(IN("setup", "failed", "handoff", "installer", "installing"))' 2>/dev/null) || stage=""
+    stage=$(printf '%s' "$1" | jq -r '.stage | select(IN("setup", "failed", "handoff", "done", "installer", "installing"))' 2>/dev/null) || stage=""
     [ -n "$stage" ] || stage=unknown
     error=$(printf '%s' "$1" | jq -r '.error | strings' 2>/dev/null | LC_ALL=C tr -c '[:print:]' ' ' | os_redact_addr | cut -c1-160)
     printf 'stage=%s error=%s' "$stage" "$error"

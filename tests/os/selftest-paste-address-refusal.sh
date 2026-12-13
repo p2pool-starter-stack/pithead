@@ -96,3 +96,5 @@ printf 'PASS: an unrecognised stage prints as unknown and the error prints as on
 long=$(jq -nc --arg e "$(printf 'x%.0s' $(seq 400))" '{stage:"setup",error:$e}')
 [ "$(paste_refusal_diag "$long" | wc -c)" -le 190 ] || fail 'a long error was not bounded'
 printf 'PASS: a long error is bounded\n'
+case "$(paste_refusal_diag '{"stage":"done","error":""}')" in 'stage=done error='*) ;; *) false ;; esac || fail 'a provisioned stage was hidden as unknown'
+printf 'PASS: a provisioned wizard prints its done stage\n'

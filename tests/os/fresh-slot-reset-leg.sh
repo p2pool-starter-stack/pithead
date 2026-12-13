@@ -34,6 +34,10 @@ update_fresh_slot_reset_leg() {
             "leg 4 did not reach a committed, provisioned guest on this run, so no pithead-boot can commit the recovered slot" missing
         return 1
     fi
+    status=$(_fresh_slot_rauc_json) && fresh_slot_recovered "$status" || {
+        bad "leg F: the guest leg 5 left does not boot a committed slot selected for the next boot, so an install would overwrite the only good slot: $(printf '%s' "${status:-unreadable}" | tr -s '\n' ' ' | cut -c1-400) (#4352)"
+        return 1
+    }
     _stage_bundle "$bundle" && _ssh "$(_install_cmd /data/update.bundle)" >/dev/null 2>&1 || {
         bad "leg F: the bundle could not be staged and installed into the spare slot (#4352)"
         return 1
@@ -77,12 +81,11 @@ update_fresh_slot_reset_leg() {
     fi
     route=$(fresh_slot_reset_route "$pre" "$status") || route=unknown
     marker=$(_marker)
-    case "$route" in
-    stayed) why="stayed on the fresh slot ($marker)" ;;
-    fell-back) why="fell back to the previous slot ($marker)" ;;
-    *) why="booted an unidentified slot ($marker)" ;;
-    esac
-    ok "leg F: after the reset the guest $why and pithead-boot committed it and selected it for the next boot, with no harness commit (#4352, #2352)"
+    if [ "$route" != fell-back ]; then
+        bad "leg F: the reset did not fall back to the previous slot (route $route, marker '${marker:-none}'), so the fresh slot was committed before the reset or the booted slot is unidentified (#4352, #2352)"
+        return 1
+    fi
+    ok "leg F: after the reset the guest fell back to the previous slot ($marker) and pithead-boot committed it and selected it for the next boot, with no harness commit (#4352, #2352)"
     if _dash_marker_served "$marker" 300 >/dev/null; then
         ok "leg F: the dashboard serves the recovered slot's page (#4352)"
     else
