@@ -114,14 +114,25 @@ cfo_boot_case() {
 
 cfo_banner_case() { coreutils_banner | grep -qiE 'coreutils|stat'; }
 
-cfo_probe_case() { detect_coreutils && [ "${#GNU_FEATURES[@]}" -eq 0 ]; }
+cfo_probe_case() {
+    local rc=0
+    TMPDIR="$ROOT" detect_coreutils || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        printf '    detect_coreutils returned %s: its probe directory could not be created (TMPDIR=%s)\n' "$rc" "$ROOT"
+        return 1
+    fi
+    [ "${#GNU_FEATURES[@]}" -eq 0 ] || {
+        printf '    detect_coreutils missing behaviors: %s\n' "${GNU_FEATURES[*]}"
+        return 1
+    }
+}
 
 cfo_probe_detects_case() {
     local shim="$1" want="$2" tool="$3"
     mkdir -p "$shim" || return 1
     printf '#!/bin/sh\nexit 1\n' >"$shim/$tool"
     chmod +x "$shim/$tool"
-    PATH="$shim:$PATH" detect_coreutils || return 1
+    TMPDIR="$ROOT" PATH="$shim:$PATH" detect_coreutils || return 1
     printf '%s\n' "${GNU_FEATURES[@]}" | grep -qx -- "$want"
 }
 
