@@ -138,24 +138,27 @@ assert_rc "debug box + release bundle, no --yes -> refused" "$rc" "1"
 assert_contains "the refusal names the SSH loss" "$out" "removes SSH"
 assert_not_contains "rauc install was NOT reached" "$(cat "$RAUC_LOG")" "install"
 : >"$RAUC_LOG"
-out=$(ourun "$OUSB/variant-debug" "$OUSB/info-release.txt" bundle.raucb --yes 2>&1)
-assert_rc "--yes across a debug -> release flip is refused" "$?" "1"
-assert_contains "the --yes refusal names the variant change" "$out" "Refusing --yes across a debug -> release variant change"
-assert_not_contains "rauc install was NOT reached under --yes across the flip" "$(cat "$RAUC_LOG")" "install"
-# The #854 direction: a hardened release box taking a debug bundle GAINS a root SSH backdoor. Non-
-# interactive stdin reads EOF -> refused, and rauc install must never be reached — the silent
-# install is exactly the backdoor this guards.
-: >"$RAUC_LOG"
 out=$(ourun "$OUSB/variant-release" "$OUSB/info-debug.txt" bundle.raucb 2>&1)
 rc=$?
 assert_rc "release box + debug bundle, no --yes -> refused" "$rc" "1"
 assert_contains "the refusal names the root SSH it would gain" "$out" "root SSH"
 assert_not_contains "rauc install was NOT reached on the gain-a-shell refusal" "$(cat "$RAUC_LOG")" "install"
+assert_contains "pithead help states the --yes variant-change refusal" "$(bash "$STACK" help 2>&1)" "Refused
+                                                 across a debug/release variant change and for
+                                                 a bundle with no variant stamp"
+for ou_flip in debug:release release:debug debug:unknown release:unknown; do
+    ou_box=${ou_flip%%:*} ou_bundle=${ou_flip#*:} ou_info="$OUSB/info-${ou_flip#*:}.txt"
+    [ "$ou_bundle" = unknown ] && ou_info=""
+    : >"$RAUC_LOG"
+    out=$(ourun "$OUSB/variant-$ou_box" "$ou_info" bundle.raucb --yes 2>&1)
+    assert_rc "--yes across a $ou_box -> $ou_bundle variant change is refused" "$?" "1"
+    assert_contains "the $ou_box -> $ou_bundle refusal names the change" "$out" "Refusing --yes across a $ou_box -> $ou_bundle variant change"
+    assert_not_contains "rauc install was NOT reached under --yes for $ou_box -> $ou_bundle" "$(cat "$RAUC_LOG")" "install"
+done
 : >"$RAUC_LOG"
-out=$(ourun "$OUSB/variant-release" "$OUSB/info-debug.txt" bundle.raucb --yes 2>&1)
-assert_rc "--yes across a release -> debug flip is refused" "$?" "1"
-assert_contains "the --yes refusal names the reverse variant change" "$out" "Refusing --yes across a release -> debug variant change"
-assert_not_contains "rauc install was NOT reached under --yes on the gain-a-shell flip" "$(cat "$RAUC_LOG")" "install"
+ourun "$OUSB/variant-release" "$OUSB/info-release.txt" bundle.raucb --yes >/dev/null 2>&1
+assert_rc "--yes with no variant change still installs" "$?" "0"
+assert_contains "rauc install ran under --yes with no variant change" "$(cat "$RAUC_LOG")" "install bundle.raucb"
 : >"$RAUC_LOG"
 ourun "$OUSB/variant-release" "$OUSB/info-release.txt" bundle.raucb >/dev/null 2>&1
 assert_rc "release -> release installs with no prompt" "$?" "0"

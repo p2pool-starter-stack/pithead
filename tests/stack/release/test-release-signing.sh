@@ -92,7 +92,6 @@ echo "== unit: release.sh refuses to publish unsigned (#960/#1108) =="
 # never be added afterwards. That is how v1.18.0 shipped unsigned and had to be withdrawn (#960).
 # resolve_signing must therefore ABORT the cut. MUTATION PROOF: change its final die() to warn() and
 # "an unconfigured signing box aborts the cut" goes red (verified — see the PR).
-# Without a committed public key the legacy unsigned path still works, which is the case below it.
 SGN="$SANDBOX/signing960"
 mkdir -p "$SGN/bin" "$SGN/v3" "$SGN/nopub"
 for f in pithead pithead-completion.bash VERSION docker-compose.yml config.minimal.json config.reference.json config.core-keys.json docs build; do ln -s "$ROOT/$f" "$SGN/nopub/$f"; done

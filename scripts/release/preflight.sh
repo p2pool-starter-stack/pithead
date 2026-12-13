@@ -218,7 +218,7 @@ resolve_signing() {
         warn "Release signing OFF by --unsigned: this release will carry no pithead.tar.gz.sig, and every one-click upgrade in the field REFUSES a release that has none. Release assets are immutable — the signature cannot be added later."
         return 0
     fi
-    die "Release signing is not configured on this box: ${gaps//$'\n'/; }. the bundle this cut would publish carries no signature, once cosign.pub is committed every one-click upgrade refuses such a release, and release assets are immutable — it could not be signed afterwards (#960). Configure the key (docs/dev/release-server.md § The release signing key), or pass --unsigned to publish an unsigned release deliberately."
+    die "Release signing is not configured on this box: ${gaps//$'\n'/; }. The bundle this cut would publish would carry no signature. Once cosign.pub is committed, every one-click upgrade refuses such a release, and release assets are immutable, so it could not be signed afterwards (#960). Configure the key (docs/dev/release-server.md § The release signing key), or pass --unsigned to publish an unsigned release deliberately."
 }
 
 # --- The release verifier image (#1084) -----------------------------------------------------------
