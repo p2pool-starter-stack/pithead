@@ -159,17 +159,26 @@ def _has_unsettled_apply(history):
 _HISTORY_GAP_SEC = _WORKER_HISTORY_CAPTURE_SEC * 2
 
 
+def _bucket_source(point):
+    if point["rig"] == 1:
+        return "rig"
+    return "proxy" if point["proxy"] else None
+
+
 def build_worker_hashrate_history(state_mgr, worker, range_arg, window=None):
     rows = _filter_events(state_mgr.get_worker_history(name=worker), range_arg, window)
-    sources = {}
-    values = []
-    for row in rows:
-        rate = row.get("rate")
-        values.append({"ts": row["ts"], "value": rate if rate is not None else row.get("h15") or 0})
-        sources[int(row["ts"] * 1000)] = row.get("source")
+    values = [
+        {
+            "ts": row["ts"],
+            "value": row["rate"] if row.get("rate") is not None else row.get("h15") or 0,
+            "rig": row.get("source") == "rig",
+            "proxy": row.get("source") == "proxy",
+        }
+        for row in rows
+    ]
     points = [
-        {"x": p["x"], "y": p["value"], "source": sources.get(p["x"])}
-        for p in _gauge_series(values, range_arg, window, ("value",))
+        {"x": p["x"], "y": p["value"], "source": _bucket_source(p)}
+        for p in _gauge_series(values, range_arg, window, ("value", "rig", "proxy"))
     ]
     gap_points = [
         {"x": int((prev["ts"] + cur["ts"]) / 2 * 1000), "y": None, "source": None}

@@ -712,12 +712,16 @@ A **hashrate** chart sits above the editor: the rig's own `worker_history` sampl
 cadence) as a line, with **24 Hr / 1 Wk / All** range buttons — no "1 Mo" button, since at the
 30-day retention it would show the same thing "All" already does. Each sample records the value
 the dashboard could actually stand behind at capture time — the rig's own reported hashrate while
-its feed is fresh, the proxy's 10-minute window otherwise — and remembers which it was; a
-connection too young to fill that window plots its own ~1-minute reading instead of a bogus
+its feed is fresh, the proxy's 10-minute window otherwise — and remembers which it was. Hovering
+a point shows its value and that source: **rig-reported**, or **proxy (approximate)**. On a range
+long enough that one point averages several samples, it reads rig-reported only when every one of
+them was, and proxy (approximate) when any was the proxy's. A sample stored before sources were
+recorded plots its recorded `h15` and reads **source not recorded**. A
+connection too young to fill the proxy's window plots its own ~1-minute reading instead of a bogus
 zero, and an interval with no sample at all (two capture cycles or more, a rig that
 was offline or a dashboard that was down) leaves a gap in the line rather than a false 0. There's
 no averaging-window toggle here (unlike the [main chart](#hashrate-chart)) — each sample stores
-one recorded value. Samples stored before this existed keep plotting their recorded `h15`.
+one recorded value.
 Every config apply and rig upgrade in the change history below also marks the chart, so a step in
 the line has a visible cause; hover a marker for what changed. A rejected or rolled-back attempt
 still gets a marker, muted rather than dropped, since it tried but nothing on the rig actually

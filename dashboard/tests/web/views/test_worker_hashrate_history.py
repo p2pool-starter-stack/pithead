@@ -81,3 +81,28 @@ def test_no_gap_marker_under_two_capture_intervals(monkeypatch):
     series = d["hashrate_history"]["hashrate"]
     assert [p["y"] for p in series] == [100.0, 200.0]
     assert all(p["source"] is None for p in series)
+
+
+def test_a_downsampled_bucket_is_rig_reported_only_when_every_sample_was(monkeypatch):
+    sm, data, range_arg, window = _shared._detail(monkeypatch)
+    rows = [
+        {
+            "ts": 1000.0 + 300 * i,
+            "name": "rig1",
+            "h15": 0.0,
+            "accepted": 0,
+            "rejected": 0,
+            "rate": 100.0,
+            "source": "rig" if i < 700 or i % 2 else "proxy",
+        }
+        for i in range(1400)
+    ]
+    try:
+        sm.add_worker_history(rows)
+        d = build_worker_detail("rig1", data, sm, range_arg, window)
+    finally:
+        sm.close()
+    series = d["hashrate_history"]["hashrate"]
+    assert len(series) == 700
+    assert {p["source"] for p in series[:350]} == {"rig"}
+    assert {p["source"] for p in series[350:]} == {"proxy"}
