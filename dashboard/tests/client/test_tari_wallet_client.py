@@ -118,8 +118,7 @@ class TestScan:
         )
         out = (await client.scan(min_height=0))[0]
         assert [p["txid"] for p in out] == ["11", "22"]
-        assert out[0]["amount_atomic"] == 250_000
-        assert out[0]["amount_xtm"] == 0.25  # 250_000 µT / 1e6
+        assert out[0] == {"txid": "11", "height": 100, "ts": 1000.0, "amount_atomic": 250_000}
         assert out[1]["height"] == 101 and out[1]["ts"] == 2000.0
 
     async def test_min_height_filters_below_the_tip(self):

@@ -3,7 +3,6 @@ import logging
 import grpc
 
 from mining_dashboard.config.config import TARI_WALLET_GRPC_ADDRESS
-from mining_dashboard.service.xvb.earnings import MICRO_PER_XTM
 
 from .address import address_key, decode_address
 
@@ -73,14 +72,6 @@ class TariWalletClient:
         self._stub = None
 
     async def scan(self, min_height=0):
-        """Return confirmed incoming payouts at or above ``min_height`` as normalized dicts.
-
-        The caller seeds ``min_height`` from the highest stored Tari payout height, so a restart
-        re-scans only the tip (idempotent storage drops the overlap). Each row is
-        ``{"txid", "height", "ts", "amount_atomic", "amount_xtm"}`` — ``amount_atomic`` is native
-        microTari, kept in the shared ``payouts`` table's atomic column and converted to XTM only at
-        the display/alert edge. Returns ``(payouts, answered)``: an empty successful scan has
-        ``answered=True``; an RPC failure has ``answered=False``."""
         try:
             stub = self._ensure_channel()
             transactions = await self._scan_completed_transactions(stub)
@@ -164,7 +155,6 @@ class TariWalletClient:
                     "height": height,
                     "ts": ts,
                     "amount_atomic": amount_atomic,
-                    "amount_xtm": amount_atomic / MICRO_PER_XTM,
                 }
             )
         return payouts

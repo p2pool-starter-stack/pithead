@@ -79,8 +79,12 @@ class TestScan:
         ):
             out = self._client().scan(min_height=50)[0]
         assert [p["txid"] for p in out] == ["aa", "bb"]
-        assert out[0]["amount_atomic"] == 250_000_000_000
-        assert out[0]["amount_xmr"] == 0.25
+        assert out[0] == {
+            "txid": "aa",
+            "height": 100,
+            "ts": 1000.0,
+            "amount_atomic": 250_000_000_000,
+        }
         assert out[1]["height"] == 101 and out[1]["ts"] == 2000.0
 
     def test_request_params_filter_by_height_and_coinbase(self):

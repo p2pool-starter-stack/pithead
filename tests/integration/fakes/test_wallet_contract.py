@@ -14,7 +14,7 @@ from mining_dashboard.client.monero.monero_wallet_client import MoneroWalletClie
 
 
 # --- Monero payout wallet (view-only monero-wallet-rpc, #381) ----------------
-def test_wallet_confirmed_payouts_parse_and_convert():
+def test_wallet_confirmed_payouts_parse():
     rows = [
         {"txid": "a1", "amount": 250_000_000_000, "height": 100, "timestamp": 1000},
         {"txid": "b2", "amount": 500_000_000_000, "height": 200, "timestamp": 2000},
@@ -23,7 +23,7 @@ def test_wallet_confirmed_payouts_parse_and_convert():
         client = MoneroWalletClient(url=w.url, username="")  # fake serves no digest auth
         out = client.scan(min_height=0)[0]
     assert [p["txid"] for p in out] == ["a1", "b2"]
-    assert out[0]["amount_atomic"] == 250_000_000_000 and out[0]["amount_xmr"] == 0.25
+    assert out[0] == {"txid": "a1", "height": 100, "ts": 1000.0, "amount_atomic": 250_000_000_000}
 
 
 def test_wallet_min_height_filters_server_side():
