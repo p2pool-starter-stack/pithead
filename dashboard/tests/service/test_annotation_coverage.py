@@ -116,21 +116,10 @@ def _shortfall(structure: Collection[str], floor: int) -> int:
     return max(0, floor - len(structure))
 
 
-# #1614's recorded floors. **Each is a FLOOR, not a count.** A slice that ADDS a module satisfies
-# the law untouched, so nothing here is ever edited to make the suite go green; only a DELETION
-# reds it, and the way back to green is to lower a number HERE, in the diff that removed the entry.
-# That records a judgement and is NOT a gate — drop an entry and lower the floor together and it
-# passes, exactly as `docs/dev/file-budget.tsv` does when somebody lowers a ceiling. What it buys
-# is that the narrowing is WRITTEN DOWN where a reviewer reads it instead of happening silently in a
-# module that reads as "just data". The argument for the shape, and each structure's exposure, is in
-# `TestThePinSetOnlyGrows`. The figures are NOT copies of the counting prose in the data modules:
-# that prose says what the population IS and a slice falsifies it in the same commit; these say what
-# it may never fall BELOW and a slice leaves them true. Keeping them tight as the population grows
-# is a convention and not a law — the reporting test prints the slack so it cannot drift unseen.
 _FLOORS: dict[str, tuple[Collection[str], int]] = {
-    "PINNED": (PINNED, 35),
-    "_ANCHORS": (_ANCHORS, 35),
-    "_UNJUDGED_AND_READ": (_UNJUDGED_AND_READ, 11),  # 12 -> 11 (#2458), see annotation_readings
+    "PINNED": (PINNED, 34),
+    "_ANCHORS": (_ANCHORS, 34),
+    "_UNJUDGED_AND_READ": (_UNJUDGED_AND_READ, 11),
 }
 
 

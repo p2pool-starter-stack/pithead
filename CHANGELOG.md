@@ -19,6 +19,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 ### Fixed
 
 - The coordinator's built-in miner now shows its own telemetry and mining location in Workers. Pithead renders the miner's loopback API (port 8081, token kept across renders) and gives the dashboard that one trusted endpoint; the row is marked "this machine" instead of showing the Docker bridge gateway, and says "api unreachable" when the miner's API does not answer. Other miners on the bridge are still not probed (#4650).
+- **Adopt this rig**, the typed-APPLY confirmation and the worker upgrade controls now look like buttons (a border, a fill for the primary action, a hover state) in both themes, so the adopt form's one action is easy to find (#4649).
 - The appliance stops its containers in order at shutdown and clears empty directories left
   beneath a container's unmounted overlay `merged` directory at boot, so a reboot no longer
   leaves a container that every later stop or removal rejects with "replacing mount point ...
