@@ -5,7 +5,7 @@ rig_egress_audit_unit_check() {
     ea_act=$(_ssh "systemctl is-active pithead-egress-audit" 2>/dev/null | tr -d '\r\n') || ea_act=""
     [ "$ea_act" = active ] && ok "the egress audit boot unit is active on the rig $when" ||
         bad "the egress audit boot unit is not active on the rig $when (is-active: ${ea_act:-unreadable})"
-    ea_log=$(_ssh "journalctl -b -u pithead-egress-audit --no-pager -o cat 2>/dev/null | grep -iF 'egress audit table'" 2>/dev/null | tr -d '\r' | sort -u | tr '\n' '|') || ea_log=""
+    ea_log=$(_ssh "journalctl -b -t pithead-egress-audit + -u pithead-egress-audit --no-pager -o cat 2>/dev/null | grep -iF 'egress audit table'" 2>/dev/null | tr -d '\r' | sort -u | tr '\n' '|') || ea_log=""
     info "  rig egress audit unit journal $when: ${ea_log:0:300}"
     case "$ea_log" in
     *"Log-only host egress audit table loaded (inet pithead_egress_audit)"*) ok "the egress audit boot unit's journal names the table load $when" ;;
