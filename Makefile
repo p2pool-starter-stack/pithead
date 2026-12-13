@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := pithead
-.PHONY: pithead test test-dashboard test-clearnet-replay-proof test-frontend test-browser test-patch-coverage test-stack test-netwatch test-compose test-integration test-integration-selftest test-tools test-inventory test-bridge-awk test-fakes test-mini-stack test-tari-config-parse test-container lint lint-sh lint-py lint-path-references lint-js lint-yaml lint-md lint-proto lint-toml lint-topology lint-file-budget lint-pithead-build lint-trivy-parity print-shellcheck-version print-shfmt-version release release-smoke
+.PHONY: pithead test test-dashboard test-clearnet-replay-proof test-frontend test-browser test-patch-coverage test-stack test-netwatch test-compose test-integration test-integration-selftest test-tools test-inventory test-bridge-awk test-fakes test-mini-stack test-tari-config-parse test-container lint lint-sh lint-py lint-path-references lint-js lint-npm-install lint-yaml lint-md lint-proto lint-toml lint-topology lint-file-budget lint-pithead-build lint-trivy-parity print-shellcheck-version print-shfmt-version release release-smoke
 
 pithead: scripts/build-pithead.sh $(wildcard lib/pithead/*.sh) ## Build the generated CLI
 	bash scripts/build-pithead.sh
@@ -171,16 +171,16 @@ lint-py: ## ruff lint + format check on all repo Python (ruff runs via uv from t
 	uv run --locked --project dashboard --extra dev ruff check .
 	uv run --locked --project dashboard --extra dev ruff format --check .
 
-.config/node_modules/.package-lock.json: .config/package-lock.json .config/package.json
+lint-npm-install:
 	cd .config && npm ci --prefer-offline
 
-lint-js: .config/node_modules/.package-lock.json ## Biome lint + format check on the static frontend (config: biome.json)
+lint-js: lint-npm-install ## Biome lint + format check on the static frontend (config: biome.json)
 	.config/node_modules/.bin/biome check .
 
 lint-yaml: ## yamllint over all tracked YAML (config: .config/yamllint.yml)
 	uvx yamllint -c .config/yamllint.yml $(shell git ls-files '*.yml' '*.yaml')
 
-lint-md: .config/node_modules/.package-lock.json ## markdownlint over all Markdown (config: .config/.markdownlint-cli2.jsonc)
+lint-md: lint-npm-install ## markdownlint over all Markdown (config: .config/.markdownlint-cli2.jsonc)
 	.config/node_modules/.bin/markdownlint-cli2 --config .config/.markdownlint-cli2.jsonc
 
 lint-docs-voice: ## Fail if banned marketing words appear in prose docs (house voice: docs/dev/STYLE.md)
@@ -218,7 +218,7 @@ lint-proto: ## buf lint + build on the vendored Tari protos (config: .../tari/pr
 		docker run --rm -v "$$PWD":/workspace --workdir /workspace bufbuild/buf:1.71.0 lint && \
 		docker run --rm -v "$$PWD":/workspace --workdir /workspace bufbuild/buf:1.71.0 build
 
-lint-toml: .config/node_modules/.package-lock.json ## taplo TOML format check (config: .config/taplo.toml)
+lint-toml: lint-npm-install ## taplo TOML format check (config: .config/taplo.toml)
 	@test -n "$$(git ls-files '*.toml')" || { echo "lint-toml: zero tracked TOML files — refusing a vacuous pass"; exit 1; }
 	git ls-files -z '*.toml' | xargs -0 .config/node_modules/.bin/taplo fmt --check --config .config/taplo.toml
 
