@@ -184,12 +184,12 @@ hil_cmd_rig_check() {
         return
     }
     read -r base tol <<<"$(hil_baseline_for "$HIL_RIG_MODEL")"
-    hil_is_number "${tol:-}" && awk -v t="$tol" 'BEGIN{exit !(t + 0 < 100)}' || {
-        hil_fail "rig-check: invalid tolerance '${tol:-}' for model '$HIL_RIG_MODEL'"
-        return
-    }
     hil_positive "${base:-}" || {
         hil_fail "rig-check: no positive baseline recorded for model '$HIL_RIG_MODEL'"
+        return
+    }
+    hil_is_number "${tol:-}" && awk -v t="$tol" 'BEGIN{exit !(t + 0 < 100)}' || {
+        hil_fail "rig-check: invalid tolerance '${tol:-}' for model '$HIL_RIG_MODEL'"
         return
     }
     rate=$(hil_probe_once "$HIL_HASHRATE_CMD") || {

@@ -18,6 +18,7 @@ until an operator wires hardware and records a run.
 | `tests/os/hil/lib.sh` | The guard, bounded probes, outlet backends and restore. |
 | `tests/os/hil/subcommands.sh` | The three subcommands' checks. |
 | `tests/os/hil/power-loss.example.conf` | Config template. Copy it to a private file outside the repository. |
+| `tests/os/hil/fake-ssh.sh`, `fake-curl.sh`, `fake-outlet.sh` | The selftest's fake target, dashboard and outlet. |
 | `tests/os/selftest-hil-power-loss.sh` | Tier-1 selftest: runs the real driver against fake `ssh`, `curl` and outlet executables on `PATH`. Runs in `make test-integration-selftest`. |
 
 ```sh
@@ -85,7 +86,7 @@ tuning is applied.
     `tests/os/hil/lib.sh` and the config, then run `hil_outlet_key`.
   - `HIL_SSH_OPTS` does not redirect the connection, and `ssh -G` resolves the target to its own
     host name with no proxy.
-  - `HIL_CUT_PERCENTS` lists at least one integer, each from 1 to 99, and every value the subcommand needs is set.
+  - `HIL_CUT_PERCENTS` lists at least one integer, each from 1 to 99 with no leading zero; the timeouts, `HIL_CUT_SLACK`, `HIL_RESTORE_TRIES` and `HIL_CUT_SECONDS` are whole numbers; `HIL_POLL_SLEEP` and `HIL_TOLERANCE_PCT` are numbers; and every value the subcommand needs is set.
 
   Never list a production host or its outlet.
 - Put the hardware on an isolated network segment with test wallets and a test pool only.
@@ -99,7 +100,7 @@ tuning is applied.
   If every attempt fails it exits 2 with `OUTLET STILL OFF`: switch the outlet on by hand before
   anything else.
 - The update runs as its own `ssh -tt` process. The harness ends that process on every exit path,
-  including an interrupt, so the remote update gets a hangup. A hangup does not guarantee that the
+  including an interrupt and an unexpected abort (an EXIT trap is set when the update starts), so the remote update gets a hangup. A hangup does not guarantee that the
   remote `rauc install` stops: after a run that makes no cut, check the slot state before the
   next run.
 

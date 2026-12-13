@@ -97,7 +97,7 @@ hil_check_target() {
     [ -n "${HIL_CUT_PERCENTS// /}" ] || hil_die "HIL_CUT_PERCENTS is empty"
     local c
     for c in $HIL_CUT_PERCENTS; do
-        [ "$((10#$c))" -ge 1 ] && [ "$((10#$c))" -le 99 ] || hil_die "HIL_CUT_PERCENTS must be a list of integers from 1 to 99"
+        [[ "$c" =~ ^[1-9][0-9]?$ ]] || hil_die "HIL_CUT_PERCENTS must be a list of integers from 1 to 99"
     done
     hil_check_ssh_route
 }
@@ -115,6 +115,7 @@ hil_start_update() {
     # shellcheck disable=SC2086,SC2029
     (exec ssh $HIL_SSH_OPTS -tt -- "$HIL_TARGET" "$HIL_UPDATE_CMD") >/dev/null 2>&1 &
     HIL_UPDATE_PID=$!
+    trap hil_stop_update EXIT
 }
 
 hil_stop_update() {
@@ -233,6 +234,12 @@ hil_main() {
     # shellcheck disable=SC1090
     . "$conf"
     hil_defaults
+    for v in HIL_BOOT_TIMEOUT HIL_PROBE_TIMEOUT HIL_CUT_SECONDS HIL_WRITE_TIMEOUT HIL_CUT_SLACK HIL_RESTORE_TRIES HIL_OUTLET_TIMEOUT; do
+        [[ "${!v}" =~ ^(0|[1-9][0-9]*)$ ]] || hil_die "$v must be a whole number of seconds or points"
+    done
+    for v in HIL_POLL_SLEEP HIL_TOLERANCE_PCT; do
+        hil_is_number "${!v}" || hil_die "$v must be a number"
+    done
     case "$cmd" in mining-cut)
         case "${HIL_ROLE:-}" in appliance | rig) ;; *) hil_die "HIL_ROLE must be appliance or rig" ;; esac
         ;;

@@ -22,108 +22,9 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir -p "$BIN"
-cat >"$BIN/ssh" <<'EOF'
-#!/usr/bin/env bash
-for a in "$@"; do [ "$a" = -G ] && exec "$REAL_SSH" "$@"; done
-while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done
-shift 2
-cmd="$*"
-d="$FAKE_DIR"
-m="$FAKE_MODE"
-[ "$(cat "$d/outlet")" = on ] || exit 255
-reb=0
-[ "$(cat "$d/boots")" -gt 0 ] && reb=1
-[ "$m" = brick ] && [ "$reb" = 1 ] && exit 255
-alive() { [ -s "$d/updpid" ] && kill -0 "$(cat "$d/updpid")" 2>/dev/null; }
-case "$cmd" in
-'cat /proc/sys/kernel/random/boot_id') echo "boot-$(cat "$d/boots")" ;;
-slot) if [ "$m" = wrongslot ] && [ "$reb" = 1 ]; then echo B; else echo A; fi ;;
-update)
-    echo "$$" >"$d/updpid"
-    exec sleep 300
-    ;;
-progress)
-    [ "$m" = hang ] && alive && exec sleep 300
-    w=$(cat "$d/written")
-    if alive && [ "$m" != stall ]; then
-        case "$m" in overshoot) step=330 ;; completed) step=1000 ;; *) step=5 ;; esac
-        w=$((w + step))
-        [ "$w" -le 1000 ] || w=1000
-        echo "$w" >"$d/written"
-    fi
-    echo "$((3000 + w)) 1000"
-    ;;
-writing) [ "$m" != idle ] && alive ;;
-mining)
-    [ "$m" = slowprobe ] && [ "$reb" = 1 ] && sleep 3
-    if [ "$m" = nomining ] && [ "$reb" = 1 ]; then echo 0; else echo 1000.5; fi
-    ;;
-height) if [ "$m" = regress ] && [ "$reb" = 1 ]; then echo 50; else echo 100; fi ;;
-doctor)
-    if [ "$m" = nohuge ]; then
-        echo '{"summary":{"fail":0},"checks":[{"status":"warn","message":"HugePages_Total is 0"}]}'
-    else
-        echo '{"summary":{"fail":0},"checks":[{"status":"ok","message":"HugePages reserved: 3072 total"}]}'
-    fi
-    ;;
-msr) [ "$m" != nomsr ] ;;
-hashrate)
-    case "$m" in
-    slow) echo 800 ;;
-    hashfail)
-        echo 1050
-        exit 1
-        ;;
-    *) echo 1050 ;;
-    esac
-    ;;
-*) exit 127 ;;
-esac
-EOF
-cat >"$BIN/fake-outlet" <<'EOF'
-#!/usr/bin/env bash
-d="$FAKE_DIR"
-m="$FAKE_MODE"
-case "$1" in
-off)
-    [ "$m" = noreboot ] && exit 0
-    echo off >"$d/outlet"
-    echo cut >>"$d/cuts"
-    ;;
-on)
-    case "$m" in
-    onfail) exit 1 ;;
-    onhang)
-        if [ ! -e "$d/hung" ]; then
-            touch "$d/hung"
-            exec sleep 300
-        fi
-        ;;
-    onterm)
-        if [ ! -e "$d/termed" ]; then
-            touch "$d/termed"
-            kill -TERM "$(cat "$d/driverpid")"
-            exit 1
-        fi
-        ;;
-    noreboot | norestore) exit 0 ;;
-    esac
-    if [ "$(cat "$d/outlet")" = off ]; then
-        echo on >"$d/outlet"
-        echo $(($(cat "$d/boots") + 1)) >"$d/boots"
-        echo 0 >"$d/written"
-    fi
-    ;;
-esac
-EOF
-cat >"$BIN/curl" <<'EOF'
-#!/usr/bin/env bash
-if [ "$(cat "$FAKE_DIR/outlet")" != on ]; then
-    printf '000'
-    exit 7
-fi
-case "$FAKE_MODE" in nodash) printf '502' ;; login) printf '401' ;; *) printf '200' ;; esac
-EOF
+cp "$HERE/hil/fake-ssh.sh" "$BIN/ssh"
+cp "$HERE/hil/fake-outlet.sh" "$BIN/fake-outlet"
+cp "$HERE/hil/fake-curl.sh" "$BIN/curl"
 chmod +x "$BIN/ssh" "$BIN/fake-outlet" "$BIN/curl"
 
 key_of() {
@@ -183,6 +84,7 @@ prep() {
     zerobase) sed -i 's/^HIL_RIG_MODEL=.*/HIL_RIG_MODEL=m0/' "$d/conf" ;;
     tight) sed -i 's/^HIL_RIG_MODEL=.*/HIL_RIG_MODEL=m2/' "$d/conf" ;;
     badtol) sed -i 's/^HIL_RIG_MODEL=.*/HIL_RIG_MODEL=m3/' "$d/conf" ;;
+    absentmodel) sed -i 's/^HIL_RIG_MODEL=.*/HIL_RIG_MODEL=absent/' "$d/conf" ;;
     rigrole) sed -i 's/^HIL_ROLE=.*/HIL_ROLE=rig/; /^HIL_HEIGHT_CMD=/d' "$d/conf" ;;
     noheight) sed -i '/^HIL_HEIGHT_CMD=/d' "$d/conf" ;;
     esac
@@ -260,6 +162,23 @@ wait "$dpid" || rc=$?
 update_gone "$d" interrupt
 printf 'PASS: interrupt during the progress poll ends the update ssh\n'
 
+d="$TMP/abort"
+mkconf "$d"
+env PATH="$BIN:$PATH" FAKE_DIR="$d" FAKE_MODE=good LIB="$LIB" CONF="$d/conf" bash -c '
+    . "$LIB"
+    . "$CONF"
+    hil_defaults
+    hil_start_update
+    for _ in $(seq 100); do
+        [ -s "$FAKE_DIR/updpid" ] && break
+        sleep 0.1
+    done
+    exit 3
+' || true
+[ -s "$d/updpid" ] || fail "abort: the update never started"
+update_gone "$d" abort
+printf 'PASS: an abort after the update starts ends the update ssh\n'
+
 expect good mining-cut 0 'height 100 -> 100'
 expect rigrole mining-cut 0 'hashing again unaided'
 grep -q height <<<"$OUT" && fail "rigrole: a rig run reported a height"
@@ -276,6 +195,7 @@ expect hashfail rig-check 1 'hashrate command failed'
 expect zerobase rig-check 1 'no positive baseline'
 expect tight rig-check 1 'outside'
 expect badtol rig-check 1 'invalid tolerance'
+expect absentmodel rig-check 1 'no positive baseline recorded'
 
 guard() {
     local variant="$1" d="$TMP/guard-$1" rc=0 out ack=yes allow want="allowlist pair"
@@ -312,6 +232,18 @@ guard() {
     nocuts)
         echo 'HIL_CUT_PERCENTS=""' >>"$d/conf"
         want="HIL_CUT_PERCENTS"
+        ;;
+    leadzero)
+        echo 'HIL_CUT_PERCENTS="08 60"' >>"$d/conf"
+        want="from 1 to 99"
+        ;;
+    badslack)
+        echo 'HIL_CUT_SLACK=2.5' >>"$d/conf"
+        want="HIL_CUT_SLACK must be"
+        ;;
+    badwrite)
+        echo 'HIL_WRITE_TIMEOUT=30m' >>"$d/conf"
+        want="HIL_WRITE_TIMEOUT must be"
         ;;
     zerocut)
         echo 'HIL_CUT_PERCENTS="0 60"' >>"$d/conf"
@@ -357,9 +289,10 @@ guard() {
     [ "$rc" = 2 ] || fail "guard $variant: rc=$rc want 2: $out"
     grep -qF -- "$want" <<<"$out" || fail "guard $variant refused for the wrong reason (want '$want'): $out"
     [ ! -e "$d/cuts" ] && [ "$(cat "$d/outlet")" = on ] || fail "guard $variant touched the outlet"
+    [ ! -e "$d/updpid" ] || fail "guard $variant started the update"
     printf 'PASS: guard %s refused\n' "$variant"
 }
-for v in notlisted otheroutlet prefix noack noallow badopts aliased proxied nocuts zerocut fullcut writabledir missingvar emptyon noon noroleset writableconf writableallow; do
+for v in notlisted otheroutlet prefix noack noallow badopts aliased proxied nocuts leadzero badslack badwrite zerocut fullcut writabledir missingvar emptyon noon noroleset writableconf writableallow; do
     guard "$v"
 done
 
