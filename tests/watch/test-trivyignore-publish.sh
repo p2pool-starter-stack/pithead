@@ -35,7 +35,7 @@ check() {
     fi
 }
 
-run_step() { # <rc> <obsolete> <open issue or empty>
+run_step() {
     mkdir -p "$tmp/work/scripts"
     rm -rf "$tmp/work/scripts/watch"
     cp -R "$root/scripts/watch" "$tmp/work/scripts/watch"
