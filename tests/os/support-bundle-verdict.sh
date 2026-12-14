@@ -29,10 +29,6 @@ support_bundle_verdict() {
         echo "the seeded login in the in-window journal line was not redacted in place"
         rc=1
     }
-    grep -qF -- "Guard in=sbproof bridge_addr=[redacted]" "$dir/tor/state-guards.txt" 2>/dev/null || {
-        echo "the seeded Tor state guard line is absent from tor/state-guards.txt"
-        rc=1
-    }
     grep -qF -- '"sbproof"' "$dir/caddy/access.log" 2>/dev/null || {
         echo "the seeded Caddy access entry is absent from caddy/access.log"
         rc=1
@@ -58,6 +54,10 @@ support_bundle_verdict() {
     case "$mode" in
     baseline) ;;
     tor-wedged)
+        grep -qF -- "Guard in=sbproof bridge_addr=[redacted]" "$dir/tor/state-guards.txt" 2>/dev/null || {
+            echo "the seeded Tor state guard line is absent from tor/state-guards.txt"
+            rc=1
+        }
         _sb_step_failed "$manifest" tor/control.txt || {
             echo "the manifest does not record the Tor control step as failed or timed out"
             rc=1

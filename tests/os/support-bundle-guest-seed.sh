@@ -62,6 +62,9 @@ cleanup)
 reseed-tor-state)
     grep -qF -- "sbproofkey-$tag" "$tordir/state" || printf 'TorKey sbproofkey-%s\nGuard in=sbproof bridge_addr=sbproofkey-%s\n' "$tag" "$tag" >>"$tordir/state"
     ;;
+tor-state-probe)
+    printf 'state modified %s, now %s, seeded lines %s, size %s, tor %s\n' "$(stat -c %y "$tordir/state")" "$(date '+%F %T.%N %z')" "$(grep -c "sbproofkey-$tag" "$tordir/state" || true)" "$(stat -c %s "$tordir/state")" "$(podman inspect tor --format '{{.State.Status}}')"
+    ;;
 wedge-tor) podman kill -s STOP tor ;;
 release-tor)
     podman kill -s CONT tor

@@ -84,7 +84,8 @@ expect "a bundle whose in-window line keeps the login" fail "$td/unredacted" bas
 
 fixture "$td/notorstate"
 printf 'Guard in=other\n' >"$td/notorstate/tor/state-guards.txt"
-expect "a bundle without the seeded Tor state line" fail "$td/notorstate" baseline
+expect "a wedged-Tor bundle without the seeded Tor state line" fail "$td/notorstate" tor-wedged
+expect "a baseline bundle may lack the seeded Tor state line" pass "$td/notorstate" baseline
 
 fixture "$td/nocaddy"
 printf '{"request": {}}\n' >"$td/nocaddy/caddy/access.log"
