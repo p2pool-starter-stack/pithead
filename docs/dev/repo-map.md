@@ -64,6 +64,8 @@ guards. Sources are excluded from release bundles.
 Apply revision checks are covered by `tests/stack/lifecycle/apply-config-revision.sh`;
 dashboard publication and child-apply locking by `tests/stack/control/commit-lock.sh`.
 
+The hardware power-loss harness (`tests/os/hil/power-loss.sh`, `lib.sh`, `subcommands.sh`, [guide](hil-power-loss.md)) is operator-run on real test hardware; `tests/os/selftest-hil-power-loss.sh` runs it against a fake outlet and target.
+
 Container restart observation is shared by status and doctor in
 `lib/pithead/04a-container-restarts.sh`; its Docker and Podman fixtures are in
 `tests/os/selftest-container-restarts.sh`, and the appliance Caddy crash-loop proof runs in the
@@ -203,6 +205,7 @@ Python code is rooted at `dashboard/mining_dashboard/`; its tests are rooted at
 | `service/xvb/` | XvB switching, calculations, and outcomes | `tests/service/xvb/` |
 | `web/views/` | HTTP views and response construction | `tests/web/views/` |
 | `web/server.py` | HTTP application setup and route registration | `tests/web/` |
+| `web/state_cache.py` | `/api/state` storage-lock wait, per-query state cache and the data-loop stall badge | `tests/web/test_state_cache.py` |
 | `wizard/server.py`, `wizard/form.py`, `wizard/defaults.py` | Appliance wizard server, disk-based defaults, form translation, and install handoff | `tests/web/test_wizard*.py` |
 | `wizard_*.py` | Wizard config shaping, install validation, node probe, recovery, submission transaction and cleanup, plain-port redirect | `tests/web/test_wizard*.py` |
 
@@ -286,7 +289,7 @@ Keep local code out of `vendor/`.
 | `tests/os/lib/`, `phases/` | Shared appliance harness functions and ordered boot/install/update/fault phases. `rig-config-meta-wait.sh` waits for refreshed provenance before the rig reboot comparison; `selftest-rig-config-meta-wait.sh` covers stale, absent and invalid feeds without a guest. |
 | `tests/os/appliance-*-leg.sh` | Self-contained assertion legs the phases call (hostname, diagnostics, config approval, Tor-egress enforcement, post-commit chain fault). Monero RPC visibility uses `monero-quadlet-proof.sh` during provision, with isolated fixture resource rewrites in `monero-quadlet-unit.awk` and wrapper regressions in `selftest-monero-rpc.sh`. The installer restore uses `restore-live-state-verdict.sh` for the configured-wallet comparison and bounded P2Pool startup window, with controller restoration and crash cases checked by `selftest-restore-p2pool-startup.sh`. The post-commit fault leg uses `chain-fault-timing.sh` to read the live dashboard debounce and prove the before/after window; `selftest-chain-fault-timing.sh` covers its deadlines and negative controls. The XvB stubbed polling fixtures share `tests/os/xvb-selftest-clock.sh`; `tests/os/selftest-xvb-poll-clock.sh` checks independence from host scheduling. Other legs carry a `--self-test` driven from tier 1 by `tests/stack/test-harness-tooling.sh` or `tests/os/selftest-row-payloads.sh`, so its logic is provable without a KVM. |
 | `tests/runner/` | The pinned Linux image `make test-container` runs the other tiers inside, so a macOS or Windows host reaches CI's verdict. Built and CVE-scanned by `test-images.yml`; reaches no user. |
-| `scripts/lint/` | Gates invoked by `make lint`; selftests live beside the gate they exercise. |
+| `scripts/lint/` | Gates invoked by `make lint`; selftests live beside the gate they exercise. `proof-manifest.py` generates `tests/proof-manifest.json`, the gate-to-test contract described in [testing-strategy.md](testing-strategy.md#proof-manifest). |
 | `scripts/watch/` | Scheduled checks invoked by `.github/workflows/`. |
 
 `tests/os/install-keep-plant.sh` stages the reinstall dashboard image in the guest,
@@ -356,7 +359,9 @@ Its diagnostic, readiness and image selftests use fake Docker I/O.
 The provision phase streams `tests/os/appliance-local-miner-leg.sh` to the guest to prove
 both local-miner toggles converge without rebooting.
 The appliance-only `os/overlay/pithead-miner-recovery` timer recovers a disconnected active
-local miner, restarting at once when the proxy container was recreated since its last reading;
+local miner, restarting at once when the proxy container was recreated since its last reading. An unreadable
+workers reading leaves its state untouched, and the backup restart defers local-miner provisioning so the timer
+alone restarts the miner;
 `tests/os/selftest-miner-recovery.sh` covers its decision window, recreation fast restart and refusals.
 On a rig the same timer reads the rig's own XMRig `/2/summary` and restarts `xmrig.service` after 120 seconds
 without a pool connection or with zero hashrate and no share progress, at most once per 300 seconds;

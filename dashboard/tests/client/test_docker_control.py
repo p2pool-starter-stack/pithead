@@ -164,6 +164,38 @@ class TestStopStart:
             real_flock(holder, dc_mod.fcntl.LOCK_UN)
             holder.close()
 
+    async def test_lock_wait_is_counted_only_while_a_host_operation_holds_the_lock(self, tmp_path):
+        c = _control(tmp_path)
+        now = [100.0]
+        c._clock = lambda: now[0]
+        session = _session_returning(_FakeResp(204))
+        both_waiting = asyncio.Event()
+        start_wait = c._start_wait
+
+        def _counted_start():
+            start_wait()
+            if c._waiters == 2:
+                both_waiting.set()
+
+        c._start_wait = _counted_start
+        with patch.object(dc_mod.aiohttp, "ClientSession", return_value=_AsyncCM(session)):
+            assert await c.start("p2pool") is True
+            assert c.lock_waited() == 0.0
+            holder = _open_lock(c.lock_file)
+            dc_mod.fcntl.flock(holder, dc_mod.fcntl.LOCK_EX)
+            try:
+                tasks = [asyncio.create_task(c.start(name)) for name in ("p2pool", "tor")]
+                await asyncio.wait_for(both_waiting.wait(), 5)
+                now[0] += 600
+                assert c.lock_waited() == 600
+            finally:
+                dc_mod.fcntl.flock(holder, dc_mod.fcntl.LOCK_UN)
+                holder.close()
+            assert await asyncio.gather(*tasks) == [True, True]
+        now[0] += 300
+        assert c.lock_waited() == 600
+        assert c._waiters == 0
+
     async def test_dashboard_hold_delays_cli_mutation(self, tmp_path):
         """A dashboard request holds the inode until the engine has answered, blocking apply."""
         c = _control(tmp_path)
@@ -215,6 +247,7 @@ class TestStopStart:
             except asyncio.CancelledError:
                 pass
         lock.close.assert_called_once()
+        assert c._waiters == 0
 
     async def test_flock_error_closes_file(self, tmp_path):
         c = _control(tmp_path)
