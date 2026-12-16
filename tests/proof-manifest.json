@@ -6677,6 +6677,7 @@
       "id": "ci/lint-surfaces",
       "job": "lint-surfaces",
       "make_targets": [
+        "lint-bench-refs",
         "lint-docs-voice",
         "lint-file-budget",
         "lint-js",
@@ -6701,6 +6702,7 @@
       "pull_request_paths": "all",
       "tests": [
         "scripts/build-pithead.sh",
+        "scripts/lint/lint-bench-refs.sh",
         "scripts/lint/lint-docs-voice.sh",
         "scripts/lint/lint-file-budget.sh",
         "scripts/lint/lint-operator-strings.sh",
@@ -7470,6 +7472,7 @@
         "scripts/lint/proof-manifest.py",
         "scripts/lint/test-ci-uv-install.py",
         "scripts/lint/test-dependabot-coverage.py",
+        "scripts/lint/test-dependabot-guard.py",
         "scripts/lint/test-package-appliance.sh",
         "scripts/lint/test-proof-manifest.py",
         "scripts/lint/test-sanitize-test-log.sh",
