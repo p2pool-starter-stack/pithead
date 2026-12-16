@@ -377,7 +377,9 @@ class XMRigWorkerClient:
         )
 
     def is_local_miner(self, ip, name):
-        entry = _worker_override(name.split("+")[0].strip()[:_MAX_NAME_TOKEN], None, source_ip=ip)
+        entry = _worker_override(
+            (name or "").split("+")[0].strip()[:_MAX_NAME_TOKEN], None, source_ip=ip
+        )
         return bool(entry and entry.get("local_miner"))
 
     async def get_stats(self, ip, name):

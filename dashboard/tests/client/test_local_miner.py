@@ -50,9 +50,9 @@ async def test_own_miner_is_probed_at_the_rendered_host_and_port(local_endpoints
 @pytest.mark.parametrize("source", ["172.28.0.30", "172.28.0.1:5000x", "10.0.0.7", "127.0.0.1"])
 async def test_same_name_from_anywhere_but_the_gateway_is_not_probed(local_endpoints, source):
     session = FakeSession(response=FakeResponse(200, {"uptime": 5}))
-    result = await XMRigWorkerClient(session).get_stats(source, "pithead")
+    await XMRigWorkerClient(session).get_stats(source, "pithead")
     assert session.calls == [] or "127.0.0.1" not in session.calls[0][0]
-    assert not result.get("local_miner")
+    assert not XMRigWorkerClient(session).is_local_miner(source, "pithead")
 
 
 @pytest.mark.asyncio
@@ -127,3 +127,12 @@ def test_worker_inspect_never_treats_the_local_miner_as_an_editable_descriptor(m
         "pithead", {"workers": [{"name": "pithead"}]}, MagicMock()
     )
     assert detail["editable"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", [None, ""])
+async def test_a_row_without_a_name_is_probed_without_raising(local_endpoints, name):
+    session = FakeSession(response=FakeResponse(200, {"uptime": 5}))
+    row = {"name": name, "ip": "8.8.8.8", "status": "offline"}
+    assert XMRigWorkerClient(session).is_local_miner(GATEWAY, name) is False
+    assert await WorkerProber().probe(XMRigWorkerClient(session), [row]) == [{}]

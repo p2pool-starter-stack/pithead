@@ -337,6 +337,7 @@ export class WorkerInspect extends Component {
             </div>
             ${!busy && this.isDirty() ? html`<p class="text-muted text-xs">Unsaved — Apply before closing, or the change is lost.</p>` : null}
             <${StatusLine} result=${result} />`
+                : detail.local_miner ? html`<p class="text-muted text-small">This is the built-in miner on this machine. The dashboard reads it over loopback, so it is not adopted or edited here.</p>`
                 : detail.control_enabled
                   ? html`<${AdoptRigForm} name=${this.props.name} ip=${detail.ip} rigId=${detail.rig_id} onAdopted=${() => this.load()} />`
                   : html`<p class="text-muted text-small">Config editing is off. Enable dashboard.control (which needs a dashboard password) to edit a rig's config.</p>`

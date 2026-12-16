@@ -257,6 +257,7 @@ def build_worker_detail(name, data, state_mgr, range_arg="all", window=None):
         # Editable needs an operator-pinned host in config.json, never a miner-advertised one (#122).
         "editable": bool(descriptor and descriptor.get("host")),
         "control_enabled": config.DASHBOARD_CONTROL_ENABLED,
+        "local_miner": bool(worker and worker.get("local_miner")),
         "ip": worker.get("ip") if worker else None,  # OBSERVED only — the adopt-form prefill (#893)
         "status": worker.get("status") if worker else None,
         "hashrate": format_hashrate(worker.get("h60", 0)) if worker else None,
