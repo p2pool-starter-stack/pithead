@@ -5,6 +5,7 @@ ROOT = pathlib.Path(".")
 HADOLINT_FROM = re.compile(r"(?m)^FROM (\S+)$")
 HADOLINT_PIN = re.compile(r"hadolint/hadolint:[\w.-]+@sha256:[0-9a-f]{64}")
 HADOLINT_JOB = re.compile(r"(?ms)^  hadolint:\n.*?(?=^  [a-z][\w-]*:|\Z)")
+HADOLINT_IMAGE = re.compile(r"(?m)^\s*image=(.+)$")
 BUF_REF = re.compile(r"[A-Za-z0-9._/-]*bufbuild/buf:[A-Za-z0-9._-]+(?:@sha256:[0-9a-f]{64})?")
 LINT_PROTO = re.compile(r"(?ms)^lint-proto:.*?(?=^[A-Za-z][\w-]*:|\Z)")
 MIRRORS = ("mirror.gcr.io/", "ghcr.io/")
@@ -36,8 +37,20 @@ def check_hadolint_job(problems):
         problems.append("the hadolint job must pull its image as its own step before linting")
     elif run_at != -1 and pull_at > run_at:
         problems.append("the hadolint job's image pull must come before its docker run")
-    if not any(mirror in body for mirror in MIRRORS):
-        problems.append("the hadolint job must pull through a mirror or ghcr, not Docker Hub")
+    values = HADOLINT_IMAGE.findall(body)
+    if not values:
+        problems.append("the hadolint job must derive its image from .config/hadolint/Dockerfile")
+    for value in values:
+        if not value.lstrip('"').startswith(MIRRORS):
+            problems.append(
+                "the hadolint job's image must pull through a mirror or ghcr, not Docker Hub: "
+                + value
+            )
+        elif ".config/hadolint/Dockerfile" not in value:
+            problems.append(
+                "the hadolint job's image must be derived from .config/hadolint/Dockerfile: "
+                + value
+            )
     if "::error::" not in body:
         problems.append("a failed hadolint image pull must be annotated as a pull failure")
 
