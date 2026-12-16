@@ -273,7 +273,14 @@ Both the forward worker-set wait and the rollback worker-set/proxy-count wait us
 and compares both worker readings from the same response; a persistent wrong worker set or
 insufficient proxy count still fails restoration after the bound. An informational row records
 whether the host miner MainPID changed and whether the miner recovery agent logged a restart
-during rollback; unavailable observations do not establish recovery. The pure
+during rollback from the appliance unit's journal only; unavailable observations do not establish recovery. The guest's own
+`/data/pithead` layout is absent, so the shipped `pithead-miner-recovery.timer` skips its checks
+there. The guest script therefore runs the shipped `pithead-miner-recovery` agent every 30 seconds
+against the install directory (`current`) and its version-directory lock from the start of the gate until it ends and prints the number of
+miner restarts it made, so a miner left on a connection the recreated proxy never consumes (the
+shape of #3375, seen in job 5107, #4783) is restarted the way the appliance restarts it. When the forward
+worker-set wait still times out, the gate logs the miner's MainPID, the stratum connections with
+their largest receive queue and the last xmrig journal lines. The pure
 `selftest-restore-baseline-workers.sh` covers delayed convergence, timeout, wrong names and an
 earlier healthy reading followed by disconnection, and runs in the tier-1 selftest glob.
 The phase reports the seconds the miner took to reach the four states the gate reads, and bounds
