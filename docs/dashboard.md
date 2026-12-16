@@ -296,7 +296,7 @@ clear before it releases:
 | Monero node has 0 outgoing peers | the current reading shows 0 outgoing peers | `MINING_GUARD_GRACE_SEC`, default 600 s |
 | Monero node not synchronized | monerod's own `synchronized` flag is false | `MINING_GUARD_GRACE_SEC` |
 | Monero node behind P2Pool's peers | at least two different peers appear in P2Pool's log in the last 2 minutes as at least `P2POOL_LAG_BLOCKS` (default 5) blocks ahead, and monerod's height has not moved for 15 minutes | `NODE_DOWN_AFTER_SEC`, default 90 s |
-| P2Pool reports monerod is not synchronized | P2Pool logged `monerod is not synchronized` in the last 30 seconds (it repeats the line every second while it waits, so a burst that has ended stops holding) | `NODE_DOWN_AFTER_SEC` |
+| P2Pool reports monerod is not synchronized | P2Pool logged `monerod is not synchronized` or `monerod is busy syncing` in the last 80 seconds. P2Pool retries every second while it waits, and its entrypoint shows the retry line once a minute, so the line stays inside the window while the wait lasts. One line alone holds for 80 seconds, less than the default 90-second wait, so a burst shorter than a minute does not stop the proxy; with `NODE_DOWN_AFTER_SEC` at 80 or less it does. Once P2Pool stops retrying, the trigger can hold up to 80 seconds after the last line it showed, which delays readmission by as much | `NODE_DOWN_AFTER_SEC` |
 | P2Pool has no sidechain peers | P2Pool reports 0 outgoing and 0 incoming connections | `MINING_GUARD_GRACE_SEC` |
 | P2Pool has no ZMQ messages | P2Pool's last ZMQ message is older than `P2POOL_ZMQ_STALE_SEC`, default 600 s | `NODE_DOWN_AFTER_SEC` |
 | `monerod`, `p2pool` or `tor` container down | the container is not running, is restarting, or its healthcheck is `starting` or `unhealthy` (Tor's check is bootstrap complete); a container the stack does not run is skipped | `NODE_DOWN_AFTER_SEC` |
@@ -1500,8 +1500,8 @@ Below the form, the Configuration view shows two read-only security panels
   more in a day shows a warning to rotate the dashboard password (set a new
   `dashboard.auth.password`, run `./pithead apply`) and, if the onion address may have leaked,
   `./pithead rotate-dashboard-onion`. The log is always on; entries appear once Caddy has handled
-  a request on this version. The exact credential-free appliance boot probe stays visible in
-  the table but is excluded from the failure count and warning. Caddy marks it only on a
+  a request on this version. The exact credential-free appliance boot probe is hidden from
+  the table and excluded from the failure count and warning. Caddy marks it only on a
   loopback connection to `/.pithead-boot-health` carrying the private boot capability.
   The capability is derived from the owner-only salted login hash and removed from logs
   and upstream requests. Ordinary requests, wrong passwords, and network clients requesting

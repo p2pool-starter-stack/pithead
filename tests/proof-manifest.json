@@ -6551,6 +6551,7 @@
       "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [
+        "tests/stack/standalone/test_entrypoint_drain.sh",
         "tests/stack/standalone/test_image_permissions.sh",
         "tests/stack/standalone/test_tor_saturated_image.sh"
       ],
