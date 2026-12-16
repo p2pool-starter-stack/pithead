@@ -41,9 +41,6 @@ render_quadlet_units() {
     _qcompose_require() {
         _qcompose_image "$1" >/dev/null || error "render-quadlet: $composef has no image for service $1. Refusing to render; no output was created."
     }
-    _qcompose_require caddy
-    _qcompose_require docker-proxy
-    _qcompose_require docker-control
     case ",$profiles," in *,local_tari,*) _qcompose_require tari ;; esac
     case ",$profiles," in *,tari_payout_confirm,*) _qcompose_require tari-wallet ;; esac
     mkdir -p "$outdir"
@@ -310,7 +307,7 @@ EOF
 Description=pithead caddy
 [Container]
 ContainerName=caddy
-Image=$(_qcompose_image caddy)
+Image=$reg/pithead-caddy:$ver
 Network=host
 Volume=$(_qenv QUADLET_CADDYFILE):/etc/caddy/Caddyfile:ro
 Volume=pithead-caddy-data:/data
@@ -335,7 +332,7 @@ EOF
 Description=pithead read socket proxy
 [Container]
 ContainerName=docker-proxy
-Image=$(_qcompose_image docker-proxy)
+Image=$reg/pithead-socket-proxy:$ver
 Network=proxy.network
 Environment=CONTAINERS=1 LOGS=1
 Volume=$proxy_sock:/var/run/docker.sock:ro
@@ -356,7 +353,7 @@ EOF
 Description=pithead control socket proxy
 [Container]
 ContainerName=docker-control
-Image=$(_qcompose_image docker-control)
+Image=$reg/pithead-socket-proxy:$ver
 Network=proxy.network
 Environment=CONTAINERS=1 POST=1 ALLOW_START=1 ALLOW_STOP=1
 Volume=$proxy_sock:/var/run/docker.sock:ro

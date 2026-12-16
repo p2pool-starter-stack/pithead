@@ -129,30 +129,13 @@ expect_present "monerod healthcheck via script" "monerod-healthcheck.sh"
 expect_present "p2pool healthcheck via script" "p2pool-healthcheck.sh"
 expect_absent "no get_info (creds) in compose healthcheck" "get_info"
 
-# Log rotation (#123): every service must carry the json-file size cap, including caddy and the two
-# socket proxies that previously fell back to Docker's uncapped default. All 9 services (monerod is
-# present under the local_node profile in this env) render one `max-size` line each.
 expect_min "log rotation on every service" "max-size:" 9
-# Image digest pinning (#135): the externally-pulled images must reference an immutable @sha256
-# digest, not just a mutable tag, so a re-pushed tag can't silently change the running image.
-#
-# The WHOLE reference, not the `tag@sha256:` prefix (#1137). In a `tag@digest` reference the digest
-# is authoritative and the tag is decoration — that is the point of the pin, per the comment on
-# these images in docker-compose.yml. A prefix match therefore passes on the half-done bump that
-# matters: move the tag here and in the compose file, leave the digest, and the stack keeps pulling
-# the old image while the file, this test, the release notes and the docs all announce the new
-# version. Spelling the digest out makes the value a reviewable part of the diff at bump time.
-# A COUNT, not a presence check (#1137's residual). This image runs TWICE — docker-proxy and
-# docker-control — and expect_present is a grep -q, so it matches either line: bumping one proxy and
-# leaving the other was green. The two would then run different socket-proxy builds, which is exactly
-# the split the separate-proxy design exists to prevent.
-expect_min "tecnativa socket-proxy pinned by digest (both proxies)" "tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459" 2
-expect_present "caddy pinned by digest" "caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b"
+expect_min "socket proxies run the pithead-built image" "ghcr.io/p2pool-starter-stack/pithead-socket-proxy:dev" 2
+expect_present "caddy runs the pithead-built image" "ghcr.io/p2pool-starter-stack/pithead-caddy:dev"
 expect_present "tari node pinned by digest" "minotari_node:v6.0.1-pre.0-mainnet@sha256:23ce381b74e48cf67677dfe85c800daf54a155a610c595c94b16db6b186950ec"
 
-# Per-service precision checks via the JSON render.
 JSON="$(docker compose --env-file "$ENV_FILE" -f "$ROOT/docker-compose.yml" config --format json 2>/dev/null)"
-jq_assert() { # <label> <filter> [json, default $JSON]
+jq_assert() {
     if jq -e "$2" <<<"${3-$JSON}" >/dev/null 2>&1; then echo "  ✓ $1"; else
         echo "  ✗ $1: failed [$2]"
         fails=$((fails + 1))

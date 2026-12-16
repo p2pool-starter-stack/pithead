@@ -1,6 +1,3 @@
-# The @sha256 digest the bundled compose pins pithead-<suffix> to (#461 writes these into the
-# released compose). Empty if the image line carries no digest (an un-pinned/dev compose). Mirrors
-# the caddy-digest read at bcrypt-hash time (grep straight from docker-compose.yml at cwd).
 compose_pinned_digest() {
     grep -oE "pithead-$1:[^[:space:]]*@sha256:[0-9a-f]+" docker-compose.yml |
         grep -oE 'sha256:[0-9a-f]+' | head -1
@@ -79,20 +76,15 @@ verify_release_images() {
     fi
     cosign_available ||
         error "cosign.pub is present but docker is not available to run the verifier — refusing an unverified pull. Install Docker ($DOCS_URL/docs/getting-started.md#1-prerequisites) and re-run '$0'."
-    # The 5 first-party images, verified by the exact digest compose pins them to (#451/#461).
     local suffix repo sha image out said cosign_registry_args=()
-    # A debug build's private-registry CA is program material beside cosign.pub, so the install-dir
-    # mount already carries it into the container — a relative name, like --key on the same command.
     if [ -f cosign.registry-ca.crt ]; then
         cosign_registry_args=(--registry-cacert cosign.registry-ca.crt)
     elif [ -n "${PITHEAD_REGISTRY:-}" ] && [ "$PITHEAD_REGISTRY" != "ghcr.io/p2pool-starter-stack" ] &&
         [ "$(tr -d ' \t\r\n' <"${PITHEAD_VARIANT_FILE:-/etc/pithead-variant}" 2>/dev/null || true)" = debug ]; then
         cosign_registry_args=(--allow-http-registry)
     fi
-    for suffix in tor monero p2pool xmrig-proxy dashboard; do
+    for suffix in tor monero p2pool xmrig-proxy caddy socket-proxy dashboard; do
         repo="${PITHEAD_REGISTRY:-ghcr.io/p2pool-starter-stack}/pithead-${suffix}"
-        # #557: plain `sha="$(...)"` aborts under errexit on a no-match grep BEFORE this error()
-        # fires — `if !` suspends errexit for the assignment so the crafted diagnostic is reachable.
         if ! sha="$(compose_pinned_digest "$suffix")" || [ -z "$sha" ]; then
             error "cosign.pub is present but pithead-${suffix} is not digest-pinned in docker-compose.yml — cannot bind verification to the bytes compose pulls; refusing. A signed release bundle pins every first-party image by @sha256."
         fi
@@ -110,7 +102,7 @@ verify_release_images() {
             error "Signature verification FAILED for $image — the published image does not match the release key; refusing to pull or restart, nothing was changed. cosign said: $said"
         fi
     done
-    log "All 5 release images verify against their pinned digest (cosign.pub)."
+    log "All release images verify against their pinned digest (cosign.pub)."
 }
 
 reconcile_compose_images() {

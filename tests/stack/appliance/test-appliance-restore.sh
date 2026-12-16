@@ -31,7 +31,7 @@ mkdir -p "$RS/build/tari" "$RS/data/tor" "$RS/data/dashboard" "$RS/bin" "$RS/vol
 export PITHEAD_RESTORE_STAGE_ROOT="$RS/stage"
 cp "$STACK" "$RS/pithead"
 cp "$ROOT/build/tari/config.toml.template" "$RS/build/tari/"
-cp "$ROOT/docker-compose.yml" "$RS/docker-compose.yml" # caddy_hash_password_b64 reads the pinned image from here
+cp "$ROOT/docker-compose.yml" "$RS/docker-compose.yml"
 cat >"$RS/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in

@@ -4,7 +4,7 @@ echo "== non-root image access from a restrictive checkout =="
 service=${1:?service required}
 image=${2:?isolated image tag required}
 case "$service" in
-tor | monero | p2pool | xmrig-proxy) context="build/$service" ;;
+tor | monero | p2pool | xmrig-proxy | caddy | socket-proxy) context="build/$service" ;;
 dashboard) context=dashboard ;;
 *)
     echo "Unknown image service: $service" >&2
@@ -20,6 +20,13 @@ trap 'rm -rf -- "$fixture"' EXIT
     git clone --quiet --shared --no-checkout "$root" "$fixture/checkout"
     git -C "$fixture/checkout" -c advice.detachedHead=false checkout --quiet --detach "$ref"
 )
+case "$service" in
+caddy | socket-proxy)
+    docker build -t "$image" "$fixture/checkout/$context"
+    echo "PASS: $service image builds"
+    exit 0
+    ;;
+esac
 mode=$(stat -c %a "$fixture/checkout/$context/entrypoint.sh")
 [ "$mode" = 600 ] || [ "$mode" = 700 ]
 if [ "$service" = tor ]; then

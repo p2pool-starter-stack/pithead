@@ -1,46 +1,4 @@
 #!/usr/bin/env bash
-#
-# .config/trivyignore obsolete-mute watch (#1174).
-#
-# The weekly CVE sweep (#833) applies `.config/trivyignore`, hiding muted findings. This watch
-# scans without that file so stale mutes cannot survive unseen, as two did in #1153.
-#
-# REPORT-ONLY. The `pin-watch.sh` posture: never a gate, because a cleared mute is housekeeping, not
-# a build failure. It never edits `.config/trivyignore` and never opens a PR.
-#
-# `.config/trivyignore` covers several images. Seven IDs looked dead in a rootfs-only scan,
-# but some were live in the dashboard. An ID is obsolete only if absent from every image.
-#
-# The covered images, enumerated from the real build/scan setup rather than guessed (ci.yml's
-# build-images matrix + os-rootfs.yml, both cited below):
-#   pithead-os-rootfs    os/rootfs/Dockerfile   (debian:trixie-slim + the golang builder stage)
-#   pithead-dashboard    dashboard              (python:3.11-slim, default production stage)
-#   pithead-monero       build/monero           (ubuntu:24.04)
-#   pithead-p2pool       build/p2pool           (ubuntu:24.04)
-#   pithead-xmrig-proxy  build/xmrig-proxy      (ubuntu:24.04)
-#   pithead-tor          build/tor              (alpine:3.24)
-#
-# Build each image as the gate does; other build inputs would prove nothing about the gate.
-#
-# FAIL LOUDLY ON A BROKEN RUN. An empty image list, a build that cannot run, or a scan that cannot
-# run (trivy/docker missing, a pull failure, an unparseable report) must never fall through to "0
-# obsolete mutes found" — that is a false green wearing the report's own shape, the same defect
-# class the sweep itself has. A broken or partial scan means "unknown", never "clean", so this
-# refuses to name ANY mute obsolete off an incomplete run and exits 1 instead.
-#
-# `--check-parity` compares TRIVY_VERSION with gate installer pins and image version (#1290, #2214).
-#
-# Usage:
-#   scripts/watch/trivyignore-watch.sh              Build + scan every covered image with NO ignore file
-#                                              applied, print the report, rc 1 only if the run
-#                                              itself is broken (an obsolete-mute finding is
-#                                              printed, not a failure — report-only).
-#   scripts/watch/trivyignore-watch.sh --self-test  Drive the union/report logic against fixture scan
-#                                              output. No docker, no network, no image builds.
-#   scripts/watch/trivyignore-watch.sh --check-parity
-#                                              Check that every gate workflow's install-trivy step
-#                                              pins `version:` to TRIVY_VERSION (#1290). No
-#                                              docker, no network. Exit code is the check's own rc.
 
 set -Eeuo pipefail
 
@@ -55,15 +13,10 @@ GATE_WORKFLOWS="$ROOT/.github/workflows/ci.yml $ROOT/.github/workflows/os-rootfs
 TRIVY_VERSION="0.73.0"
 TRIVY_IMAGE="aquasec/trivy@sha256:7cced7cae583819fc7806d4cbc0dbbc7cad18b99f7d3e235192e6da8c091045c" # TRIVY_VERSION above
 
-# Match the gate's severity/fixability scope so unrelated findings do not keep mutes live.
 SEVERITY="HIGH,CRITICAL"
 
-IMAGES="pithead-os-rootfs pithead-dashboard pithead-monero pithead-p2pool pithead-xmrig-proxy pithead-tor"
+IMAGES="pithead-os-rootfs pithead-dashboard pithead-monero pithead-p2pool pithead-xmrig-proxy pithead-caddy pithead-socket-proxy pithead-tor"
 
-# --- building and scanning ------------------------------------------------------------------------
-
-# <name> -> image tag on stdout, rc 1 if the build fails. Build output goes to stderr so stdout
-# carries only the tag.
 build_image() {
     local name="$1" tag="pithead-mutewatch-$1:latest"
     case "$name" in
@@ -80,10 +33,9 @@ build_image() {
             --build-arg PITHEAD_UPDATER=rauc "$ROOT" >&2 || return 1
         ;;
     pithead-dashboard) docker build -t "$tag" "$ROOT/dashboard" >&2 || return 1 ;;
-    pithead-monero) docker build -t "$tag" "$ROOT/build/monero" >&2 || return 1 ;;
-    pithead-p2pool) docker build -t "$tag" "$ROOT/build/p2pool" >&2 || return 1 ;;
-    pithead-xmrig-proxy) docker build -t "$tag" "$ROOT/build/xmrig-proxy" >&2 || return 1 ;;
-    pithead-tor) docker build -t "$tag" "$ROOT/build/tor" >&2 || return 1 ;;
+    pithead-monero | pithead-p2pool | pithead-xmrig-proxy | pithead-caddy | pithead-socket-proxy | pithead-tor)
+        docker build -t "$tag" "$ROOT/build/${name#pithead-}" >&2 || return 1
+        ;;
     *) return 1 ;;
     esac
     printf '%s' "$tag"

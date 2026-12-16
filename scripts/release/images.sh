@@ -78,7 +78,7 @@ build_images() {
         retry_registry_write run "${args[@]}"
     done
     build_rootfs_image
-    ok "Built + pushed all 6 images for $PLATFORMS."
+    ok "Built + pushed all 8 images for $PLATFORMS."
 }
 
 rootfs_image_check() { # <image-ref>
@@ -166,7 +166,7 @@ stage_push() {
         set_digest "$suffix" "$repo@$digest"
         log "  digest: $repo@$digest"
     done
-    ok "Captured $STAGING_TAG digests for all 6 images."
+    ok "Captured $STAGING_TAG digests for all 8 images."
 }
 
 ghcr_login() {
@@ -281,7 +281,7 @@ promote() {
             done
         fi
     done
-    ok "Promoted all 6 images to $TAG + latest."
+    ok "Promoted all 8 images to $TAG + latest."
 }
 
 # --- Stage 6b: sign the promoted digests (#376) ----------------------------------------------------
@@ -306,7 +306,7 @@ sign_images() {
         log "Signing $digest"
         retry_registry_write run cosign sign --key "${COSIGN_KEY:-}" --tlog-upload=false --yes "$digest"
     done
-    ok "Signed all 6 promoted digests (verify with the committed cosign.pub)."
+    ok "Signed all 8 promoted digests (verify with the committed cosign.pub)."
 }
 
 # Detached signature for the install bundle (#376): the #59 dashboard upgrade downloads

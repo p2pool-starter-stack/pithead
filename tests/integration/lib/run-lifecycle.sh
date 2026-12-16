@@ -30,10 +30,9 @@ _run_lifecycle() {
     assert_rc "status OK after restart" "$?" "0"
     lifecycle_gate_sample after-restart
     run_connection_announcements || lifecycle_stopped run_connection_announcements || return 1
-    # Remove the socket-proxy image and prove up fetches a missing pinned image (#2654).
     if rx 'test -f dashboard/Dockerfile'; then
         local proxy_ref proxy_id proxy_fails="$IT_FAIL"
-        proxy_ref="$(rx "docker compose config --images" 2>/dev/null | grep -m1 'docker-socket-proxy')"
+        proxy_ref="$(rx "docker compose config --images" 2>/dev/null | grep -m1 'pithead-socket-proxy')"
         proxy_id="$(rx "docker image inspect --format '{{.Id}}' $(quote_arg "$proxy_ref")" 2>/dev/null)"
         lifecycle_gate_sample before-image-down
         it_step "removing the pinned socket-proxy image, then pithead up (#2654)…"

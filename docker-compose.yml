@@ -897,14 +897,10 @@ services:
       retries: 3
       start_period: 60s
 
-  # --- Docker Socket Proxy (read-only) ---
-  # Read-only window onto the Docker API for the dashboard's container stats/logs.
-  # POST stays off, so this proxy can never write — container control goes through the
-  # separate, tightly-scoped docker-control proxy below.
   docker-proxy:
-    image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+    image: ${PITHEAD_REGISTRY:-ghcr.io/p2pool-starter-stack}/pithead-socket-proxy:${STACK_VERSION:-dev}
+    build: ./build/socket-proxy
     container_name: docker-proxy
-    # Memory ceiling (#132 — see monerod). A tiny socket proxy (~13 MiB observed).
     mem_limit: 128m
     memswap_limit: 128m
     restart: unless-stopped
@@ -945,19 +941,10 @@ services:
       retries: 3
       start_period: 30s
 
-  # --- Docker Control Proxy (start/stop only) ---
-  # A second, minimal proxy used ONLY to stop/start p2pool + xmrig-proxy — node-down worker
-  # failover (Issue #31), holding the miner until the nodes finish syncing (Issue #35) — plus
-  # tor (#424) and monerod after a tor heal (#972).
-  # With POST=1 but every section (CONTAINERS, EXEC, IMAGES, …) left off, the v0.5.0 ruleset
-  # allows exactly `POST /containers/<id>/{start,stop}` and denies everything else
-  # (create/kill/exec/reads — and the pause/unpause routes v0.5.0 added, which sit behind their
-  # own ALLOW_PAUSE/ALLOW_UNPAUSE opt-ins, left off here). Kept separate from the read-only
-  # proxy above so opening POST here can't widen that proxy's container access.
   docker-control:
-    image: tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+    image: ${PITHEAD_REGISTRY:-ghcr.io/p2pool-starter-stack}/pithead-socket-proxy:${STACK_VERSION:-dev}
+    build: ./build/socket-proxy
     container_name: docker-control
-    # Memory ceiling (#132 — see monerod). A tiny socket proxy (~13 MiB observed).
     mem_limit: 128m
     memswap_limit: 128m
     restart: unless-stopped
@@ -997,13 +984,10 @@ services:
       retries: 3
       start_period: 30s
 
-  # --- Caddy Reverse Proxy ---
-  # Bridges the local 127.0.0.1 application binding to the LAN
-  # Serves HTTPS or HTTP depending on configuration
   caddy:
-    image: caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
+    image: ${PITHEAD_REGISTRY:-ghcr.io/p2pool-starter-stack}/pithead-caddy:${STACK_VERSION:-dev}
+    build: ./build/caddy
     container_name: caddy
-    # Memory ceiling (#132 — see monerod). Reverse proxy + local TLS only (~13 MiB observed).
     mem_limit: 128m
     memswap_limit: 128m
     restart: unless-stopped

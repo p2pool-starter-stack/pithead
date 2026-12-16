@@ -11,10 +11,10 @@ cleanup() {
     rm -rf "$scratch"
 }
 trap cleanup EXIT
-# Fail when the required daemon or already-built real dashboard image is missing.
 docker info >/dev/null
 docker image inspect pithead-dashboard:itest >/dev/null
-image=$(awk '$0 == "  caddy:" { s=1; next } s && $1 == "image:" { print $2; exit }' "$ROOT/docker-compose.yml")
+image=pithead-caddy:boot-proxy-test
+docker build -q -t "$image" "$ROOT/build/caddy" >/dev/null
 # shellcheck source=lib/pithead/35-caddyfile-and-auth-helpers.sh
 source "$ROOT/lib/pithead/35-caddyfile-and-auth-helpers.sh"
 is_appliance() { return 1; }

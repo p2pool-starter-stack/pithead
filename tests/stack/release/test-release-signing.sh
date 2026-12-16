@@ -40,7 +40,7 @@ sign_out="$(
     sign_images 2>&1
 )"
 assert_contains "sign stage announces itself" "$sign_out" "Sign the promoted digests"
-assert_eq "all 6 promoted digests signed" "$(grep -c '^\[cosign\] sign ' "$SIGN/cosign.log")" "6"
+assert_eq "all 8 promoted digests signed" "$(grep -c '^\[cosign\] sign ' "$SIGN/cosign.log")" "8"
 assert_contains "the published rootfs digest is signed" "$(cat "$SIGN/cosign.log")" \
     "sign --key /release-box/cosign.key --tlog-upload=false --yes ghcr.io/test/pithead-os-rootfs@sha256:feedos-rootfs"
 assert_contains "signs the digest with the box key, no Rekor upload" "$(cat "$SIGN/cosign.log")" \

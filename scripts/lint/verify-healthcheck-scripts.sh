@@ -109,8 +109,6 @@ extract_healthcheck_targets() { # <compose-file>
                 in_build_block=0
             fi
         fi
-        # Only services this tree actually builds carry a Dockerfile to check against — a pulled
-        # third-party image (tari, caddy, the socket proxies) has none in this repo.
         [ -n "$build" ] || continue
         if [[ "$line" =~ ^[[:space:]]+test:\ \[(.*)\][[:space:]]*$ ]]; then
             emit_healthcheck_targets "$svc" "$build" "${BASH_REMATCH[1]}"
@@ -289,7 +287,7 @@ services:
       test: ["CMD", "/app/healthcheck.sh"]
 
   caddy:
-    image: caddy:2.11.4
+    build: ./build/caddy
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "-T", "5", "http://127.0.0.1:2019/config/"]
 
@@ -302,17 +300,11 @@ services:
 EOF
     targets="$(extract_healthcheck_targets "$WORK/compose.yml" | sort)"
     st "tari (no build:, no .sh) contributes nothing" "$(grep -c '^tari|' <<<"$targets" || true)" "0"
-    st "caddy's wget probe (no .sh path, no build:) contributes nothing" "$(grep -c '^caddy|' <<<"$targets" || true)" "0"
+    st "caddy's wget probe (a build: but no .sh path) contributes nothing" "$(grep -c '^caddy|' <<<"$targets" || true)" "0"
     st "xmrig-proxy's inline build: form is read" "$(grep -c '^xmrig-proxy|\./build/xmrig-proxy|/usr/local/bin/xmrig-proxy-healthcheck\.sh$' <<<"$targets" || true)" "1"
     st "dashboard's block build:/context: form is read" "$(grep -c '^dashboard|\./dashboard|/app/healthcheck\.sh$' <<<"$targets" || true)" "1"
-    # THE PARSER-GAP mutation: a block-list `test:` (quoted item, on its own lines rather than a
-    # flow sequence) is equally valid compose YAML. A parser that only recognises `test: [...]`
-    # makes this service invisible to the whole check — not a red, just silently unchecked.
     st "block-list test: form (positive) is read" "$(grep -c '^foo-blocklist|\./build/foo-blocklist|/usr/local/bin/foo-healthcheck\.sh$' <<<"$targets" || true)" "1"
 
-    # A second compose file, block-list form, whose script the Dockerfile does NOT provide — the
-    # missing-script half of the same gap. Kept separate from $WORK/compose.yml above so the
-    # "fully consistent tree passes" assertion below stays about a tree that really is consistent.
     cat >"$WORK/compose-blocklist-missing.yml" <<'EOF'
 services:
   bar-blocklist:

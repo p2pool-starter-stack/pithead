@@ -41,15 +41,32 @@ for f in mining.network proxy.network tor.container p2pool.container xmrig-proxy
     assert_eq "quadlet parity: $f" "$(diff -u "$ROOT/os/quadlet/$f" "$QOUT/$f" 2>&1 | head -c 300)" ""
 done
 assert_eq "quadlet p2pool disables its persistent file log (#1989)" "$(grep -c '^Exec=--no-log-file ' "$QOUT/p2pool.container")" "1"
-# The appliance must run the Caddy the Compose stack was proven with (#2630): a tag-only Image=
-# lets podman pull whatever the tag points at that day. Compare the rendered ref, less podman's
-# docker.io/library/ qualifier, with compose's pin; the parity loops carry it to all three
-# fixture sets. The first row is the parse's control: an empty parse must not pass vacuously.
 compose_caddy=$(awk '/^  caddy:/{f=1;next} f&&/^  [a-z]/{f=0} f&&/^    image:/{print $2; exit}' "$ROOT/docker-compose.yml")
-assert_eq "compose parse finds a digest-pinned caddy image (control)" \
-    "$(printf '%s\n' "$compose_caddy" | grep -cE '^caddy:[0-9.]+@sha256:[0-9a-f]{64}$')" "1"
-assert_eq "quadlet caddy image matches the compose pin (#2630)" \
-    "$(sed -n 's|^Image=docker\.io/library/||p' "$QOUT/caddy.container")" "$compose_caddy"
+assert_eq "compose builds caddy as a pithead image (control)" \
+    "$compose_caddy" '${PITHEAD_REGISTRY:-ghcr.io/p2pool-starter-stack}/pithead-caddy:${STACK_VERSION:-dev}'
+assert_eq "quadlet caddy image is the pithead registry image (#2630)" \
+    "$(sed -n 's|^Image=||p' "$QOUT/caddy.container")" "ghcr.io/p2pool-starter-stack/pithead-caddy:v1.14.0"
+for img in caddy socket-proxy; do
+    for pkg in busybox busybox-binsh ssl_client; do
+        assert_contains "build/$img requires $pkg 1.37.0-r32 or later" "$(cat "$ROOT/build/$img/Dockerfile")" "\"$pkg>=1.37.0-r32\""
+    done
+done
+assert_contains "build/caddy replaces golang.org/x/net" "$(cat "$ROOT/build/caddy/Dockerfile")" '--replace "golang.org/x/net=golang.org/x/net@${X_NET_VERSION}"'
+assert_contains "build/caddy reads the module list of the built binary" "$(cat "$ROOT/build/caddy/Dockerfile")" 'go version -m /usr/bin/caddy > /tmp/modules'
+assert_contains "build/caddy checks the x/net version in the built binary" "$(cat "$ROOT/build/caddy/Dockerfile")" 'grep -Eq "^[[:space:]]+=>[[:space:]]+golang.org/x/net[[:space:]]+${X_NET_VERSION}[[:space:]]+h1:" /tmp/modules'
+assert_contains "build/caddy fetches modules only through the Go proxy and checksum database" "$(cat "$ROOT/build/caddy/Dockerfile")" 'ENV GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org'
+assert_contains "build/caddy checks the caddy module version in the built binary" "$(cat "$ROOT/build/caddy/Dockerfile")" 'grep -Eq "^[[:space:]]+dep[[:space:]]+github.com/caddyserver/caddy/v2[[:space:]]+${CADDY_VERSION}[[:space:]]+h1:" /tmp/modules'
+assert_contains "build/caddy lets the copied binary bind low ports" "$(cat "$ROOT/build/caddy/Dockerfile")" '&& setcap cap_net_bind_service=+ep /usr/bin/caddy'
+assert_contains "build/caddy checks the binary against the runtime image version" "$(cat "$ROOT/build/caddy/Dockerfile")" '&& caddy version | grep -q "^${CADDY_VERSION} "'
+assert_contains "build/socket-proxy checks haproxy still runs" "$(cat "$ROOT/build/socket-proxy/Dockerfile")" '&& haproxy -v >/dev/null'
+for pair in caddy:caddy docker-proxy:socket-proxy docker-control:socket-proxy; do
+    assert_eq "compose builds ${pair%%:*} as pithead-${pair##*:}" \
+        "$(awk -v s="  ${pair%%:*}:" '$0==s{f=1;next} f&&/^  [a-z]/{f=0} f&&/^    (image|build):/{printf "%s %s ", $1, $2}' "$ROOT/docker-compose.yml")" \
+        "image: \${PITHEAD_REGISTRY:-ghcr.io/p2pool-starter-stack}/pithead-${pair##*:}:\${STACK_VERSION:-dev} build: ./build/${pair##*:} "
+done
+assert_eq "caddy healthcheck probes the admin API" \
+    "$(awk '$0=="  caddy:"{f=1;next} f&&/^  [a-z]/{f=0} f&&/^      test:/{print}' "$ROOT/docker-compose.yml")" \
+    '      test: ["CMD", "wget", "-q", "--spider", "-T", "5", "http://127.0.0.1:2019/config/"]'
 QNOAUTH="$SANDBOX/quadlet-no-auth-out"
 sed -E 's/^MONERO_NODE_(USERNAME|PASSWORD)=.*/MONERO_NODE_\1=/' "$ROOT/os/quadlet/fixture.env" >"$SANDBOX/no-auth.env"
 run_sourced "$SANDBOX" render_quadlet_units "$SANDBOX/no-auth.env" "$QNOAUTH" >/dev/null
@@ -211,28 +228,26 @@ assert_contains "tari-wallet healthcheck probes gRPC (#2498)" "$(cat "$QPAY/tari
 assert_eq "local render emits no wallet units" "$(find "$QLOCAL" -name 'wallet-rpc.container' -o -name 'tari-wallet.container' | wc -l | tr -d ' ')" "0"
 
 QBUMP="$SANDBOX/quadlet-compose-bump-out"
-sed -E 's|^    image: caddy:[^ ]+$|    image: caddy:9.9.9@sha256:0000000000000000000000000000000000000000000000000000000000000000|' \
+sed -E 's|^    image: ghcr.io/tari-project/minotari_console_wallet:[^ ]+$|    image: ghcr.io/tari-project/minotari_console_wallet:v9.9.9@sha256:0000000000000000000000000000000000000000000000000000000000000000|' \
     "$ROOT/docker-compose.yml" >"$SANDBOX/compose-bump.yml"
-assert_eq "#4252 arming: the compose copy really carries the bumped caddy ref" \
-    "$(grep -c '^    image: caddy:9.9.9@sha256:0000000000000000000000000000000000000000000000000000000000000000$' "$SANDBOX/compose-bump.yml")" "1"
+assert_eq "#4252 arming: the compose copy really carries the bumped wallet ref" \
+    "$(grep -c '^    image: ghcr.io/tari-project/minotari_console_wallet:v9.9.9@sha256:0000000000000000000000000000000000000000000000000000000000000000$' "$SANDBOX/compose-bump.yml")" "1"
 (QUADLET_COMPOSE_FILE="$SANDBOX/compose-bump.yml" \
-    run_sourced "$SANDBOX" render_quadlet_units "$ROOT/os/quadlet/fixture.env" "$QBUMP" >/dev/null)
-assert_eq "#4252: a bumped compose caddy ref renders qualified as before, unedited" \
-    "$(sed -n 's/^Image=//p' "$QBUMP/caddy.container")" \
-    "docker.io/library/caddy:9.9.9@sha256:0000000000000000000000000000000000000000000000000000000000000000"
-compose_proxy=$(awk '/^  docker-proxy:/{f=1;next} f&&/^  [a-z]/{f=0} f&&/^    image:/{print $2; exit}' "$ROOT/docker-compose.yml")
-assert_eq "#4252 arming: the compose parse sees the socket-proxy pin (control)" \
-    "$(printf '%s\n' "$compose_proxy" | grep -cE '^tecnativa/docker-socket-proxy:v[0-9.]+@sha256:[0-9a-f]{64}$')" "1"
-assert_eq "#4252: an untouched service still renders its own compose ref, not the bumped one" \
-    "$(sed -n 's/^Image=//p' "$QBUMP/docker-proxy.container" "$QBUMP/docker-control.container" | sort -u)" "docker.io/$compose_proxy"
+    run_sourced "$SANDBOX" render_quadlet_units "$ROOT/os/quadlet/payout/fixture.env" "$QBUMP" >/dev/null)
+assert_eq "#4252: a bumped compose wallet ref renders unedited" \
+    "$(sed -n 's/^Image=//p' "$QBUMP/tari-wallet.container")" \
+    "ghcr.io/tari-project/minotari_console_wallet:v9.9.9@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+assert_eq "pithead-built services render the registry image, not a compose pin" \
+    "$(sed -n 's/^Image=//p' "$QBUMP/caddy.container" "$QBUMP/docker-proxy.container" "$QBUMP/docker-control.container" | sort | tr '\n' ' ')" \
+    "ghcr.io/p2pool-starter-stack/pithead-caddy:v1.14.0 ghcr.io/p2pool-starter-stack/pithead-socket-proxy:v1.14.0 ghcr.io/p2pool-starter-stack/pithead-socket-proxy:v1.14.0 "
 QNOIMG="$SANDBOX/quadlet-compose-no-img-out"
-sed '/^    image: caddy:/d' "$ROOT/docker-compose.yml" >"$SANDBOX/compose-noimg.yml"
-assert_eq "#4252 arming: the compose copy really lost the caddy image line" \
-    "$(grep -c '^    image: caddy:' "$SANDBOX/compose-noimg.yml")" "0"
+sed '/^    image: ghcr.io\/tari-project\/minotari_console_wallet:/d' "$ROOT/docker-compose.yml" >"$SANDBOX/compose-noimg.yml"
+assert_eq "#4252 arming: the compose copy really lost the wallet image line" \
+    "$(grep -c '^    image: ghcr.io/tari-project/minotari_console_wallet:' "$SANDBOX/compose-noimg.yml")" "0"
 QNOIMGRC=0
 QNOIMGOUT=$( (QUADLET_COMPOSE_FILE="$SANDBOX/compose-noimg.yml" \
-    run_sourced "$SANDBOX" render_quadlet_units "$ROOT/os/quadlet/fixture.env" "$QNOIMG" 2>&1)) || QNOIMGRC=$?
+    run_sourced "$SANDBOX" render_quadlet_units "$ROOT/os/quadlet/payout/fixture.env" "$QNOIMG" 2>&1)) || QNOIMGRC=$?
 assert_eq "#4252: a compose file without the service pin exits non-zero" "$QNOIMGRC" "1"
-assert_contains "#4252: the refusal names the service and the compose file" "$QNOIMGOUT" "no image for service caddy"
+assert_contains "#4252: the refusal names the service and the compose file" "$QNOIMGOUT" "no image for service tari-wallet"
 assert_eq "#4252: the refusal happens before any unit file is created" \
     "$(find "$QNOIMG" 2>/dev/null | wc -l | tr -d ' ')" "0"

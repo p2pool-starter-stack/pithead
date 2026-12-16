@@ -181,22 +181,11 @@ make_bundle() (
         sed -i.bak "s|\(pithead-${suffix}:\${STACK_VERSION:-dev}\)|\1@${sha}|" "$d/docker-compose.yml"
     done
     rm -f "$d/docker-compose.yml.bak"
-    # Post-condition: NEVER ship a partially-pinned bundle. Every first-party image line must now
-    # carry an @sha256 digest.
     local unpinned
-    unpinned="$(grep -E "pithead-(tor|monero|p2pool|xmrig-proxy|dashboard):" "$d/docker-compose.yml" | grep -v "@sha256:" || true)"
+    unpinned="$(grep -E "pithead-(tor|monero|p2pool|xmrig-proxy|caddy|socket-proxy|dashboard):" "$d/docker-compose.yml" | grep -v "@sha256:" || true)"
     [ -z "$unpinned" ] ||
         die "make_bundle: first-party image(s) left un-pinned in the bundle compose (#376):"$'\n'"$unpinned"
-    # --no-xattrs: we cut releases on macOS, where tar is bsdtar and stores each file's extended
-    # attributes (incl. macOS's com.apple.provenance) as LIBARCHIVE.xattr.* pax headers. GNU tar on
-    # a user's Linux box doesn't know that keyword and warns once per file on extract (#252). Stripping
-    # xattrs makes the bundle clean; the flag is a portable no-op on GNU tar (xattrs aren't stored by
-    # default), so release.sh stays correct if a release is ever cut on Linux.
     tar --no-xattrs -czf "$out" -C "$WORKDIR" "pithead"
-    # Guard the fix (#252): the bundle must carry no extended-attribute pax headers
-    # (LIBARCHIVE.xattr.* from bsdtar / SCHILY.xattr.* from GNU tar) — those make GNU tar warn once
-    # per file on a Linux extract. pax headers store the keyword as plain text in the tar stream, so
-    # grepping the decompressed bytes detects them regardless of which tar built the archive.
     if gzip -dc "$out" 2>/dev/null | grep -qa -e 'LIBARCHIVE.xattr' -e 'SCHILY.xattr'; then
         die "Bundle $out carries xattr pax headers (#252) — GNU tar will warn on extract. Does this tar honor --no-xattrs?"
     fi

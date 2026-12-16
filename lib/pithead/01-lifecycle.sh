@@ -194,13 +194,7 @@ compose_up_checked() {
         [ "${#KEEP_SCOPED_ARGS[@]}" -gt 0 ] || return 0
         set -- "${KEEP_SCOPED_ARGS[@]}"
     fi
-    # Deactivated-profile containers go BEFORE the up (#795): the old local node must stop before
-    # p2pool (re)starts against the remote one, not linger beside it.
     remove_deactivated_profile_containers
-    # #2654: a source checkout's `never` policy builds the first-party `:dev` images, but the
-    # digest-pinned third-party ones (tari, caddy, the socket-proxies) have no build context, so
-    # after `uninstall` or on a fresh host `up` fails on them. Fetch only those that are missing;
-    # a pinned digest bump is a new ref, so this also covers `upgrade`. An explicit PITHEAD_PULL wins.
     if [ -z "${PITHEAD_PULL:-}" ] && is_source_checkout; then
         docker compose pull --policy missing --ignore-buildable ||
             warn "Could not pull the missing third-party images — 'compose up' reports which ones below."

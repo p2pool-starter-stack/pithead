@@ -351,11 +351,10 @@ rp_run() { # <present-refs-space-separated> -> "<stderr>" then rc=N
         echo "rc=$?"
     ) 2>&1
 }
-rp_all="reg.test/pithead-tor:v9.9.9 reg.test/pithead-monero:v9.9.9 reg.test/pithead-p2pool:v9.9.9 reg.test/pithead-xmrig-proxy:v9.9.9 reg.test/pithead-dashboard:v9.9.9"
+rp_all="reg.test/pithead-tor:v9.9.9 reg.test/pithead-monero:v9.9.9 reg.test/pithead-p2pool:v9.9.9 reg.test/pithead-xmrig-proxy:v9.9.9 reg.test/pithead-caddy:v9.9.9 reg.test/pithead-socket-proxy:v9.9.9 reg.test/pithead-dashboard:v9.9.9"
 rp_out="$(rp_run "$rp_all")"
-assert_contains "a registry holding all five services is accepted" "$rp_out" "rc=0"
+assert_contains "a registry holding every first-party service is accepted" "$rp_out" "rc=0"
 assert_eq "  and accepting says nothing — the fixture really does resolve refs" "$(printf '%s' "$rp_out" | grep -c 'refusing a bench build')" "0"
-# One missing ref is the whole defect: the stack comes up partial-to-empty either way.
 rp_out="$(rp_run "${rp_all% reg.test/pithead-dashboard:v9.9.9}")"
 assert_contains "a single unresolvable service refuses the build" "$rp_out" "rc=1"
 assert_contains "  the refusal names the ref that could not be served" "$rp_out" "pithead-dashboard:v9.9.9"
