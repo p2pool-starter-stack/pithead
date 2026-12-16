@@ -50,6 +50,7 @@ EXPECTED_STEPS = [
         "bash tests/stack/standalone/test_tor_bootstrap_recovery.sh\n"
         "bash tests/stack/standalone/test_tor_heal_outage_recovery.sh\n"
         "bash tests/stack/standalone/test_tor_unsaturated_reset.sh\n"
+        "bash tests/stack/standalone/test_tor_stale_cache.sh\n"
         "bash tests/stack/standalone/test_tor_reset.sh",
     ),
     ("recovery-contracts", "bash tests/stack/standalone/test_data_reset.sh"),
