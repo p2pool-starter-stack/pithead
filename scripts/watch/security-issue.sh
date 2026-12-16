@@ -42,7 +42,7 @@ zizmor_rows() {
 }
 
 reduce_zizmor() {
-    jq -c '[to_entries[] | {ident: ("finding-" + (.key | tostring)), desc: "-", determinations: {severity: .value.determinations.severity}}]' "$1"
+    jq -c -f "$(dirname "${BASH_SOURCE[0]}")/zizmor-severities.jq" "$1"
 }
 
 hash_of() { sort | cksum | cut -d' ' -f1; }
