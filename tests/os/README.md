@@ -224,7 +224,10 @@ the host's `/etc`.
   fallback to the previous slot the only route from a reset inside the window, so the leg requires it. On an
   unprovisioned guest nothing commits a slot, so a reset there leaves both slots `bad` with no
   primary; that is why the leg needs leg 4's guest and is skipped, missing, without it.
-  `selftest-fresh-slot-reset.sh` covers the verdicts, a truncated read and a stalled reset.
+  The served marker is read with the dashboard login, because a provisioned dashboard answers 401
+  without it. `selftest-fresh-slot-reset.sh` covers the verdicts, a truncated read and a stalled
+  reset. Without leg F the phase ran about 143 minutes on the bench, so with it the phase passes
+  the 150-minute default: submit `update` to bench-ci with `--timeout-minutes 240`.
 - **install** — first submit RigForge with a blank internal disk, acknowledge its card and boot
   from that disk alone. Poll for the same token in the installed rig and miner configurations,
   an active XMRig process, no coordinator configuration or containers, and a scrubbed seed on the target’s mounted FAT ESP.

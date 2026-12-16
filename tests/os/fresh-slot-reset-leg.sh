@@ -86,10 +86,10 @@ update_fresh_slot_reset_leg() {
         return 1
     fi
     ok "leg F: after the reset the guest fell back to the previous slot ($marker) and pithead-boot committed it and selected it for the next boot, with no harness commit (#4352, #2352)"
-    if _dash_marker_served "$marker" 300 >/dev/null; then
-        ok "leg F: the dashboard serves the recovered slot's page (#4352)"
+    if _wedged_marker_served "$marker" 300; then
+        ok "leg F: the dashboard serves the recovered slot's marker to the dashboard login (#4352)"
     else
-        bad "leg F: the dashboard did not serve the recovered slot's page within 5 minutes (#4352)"
+        bad "leg F: the dashboard did not serve the recovered slot's marker to the dashboard login within 5 minutes (#4352)"
         return 1
     fi
 }
