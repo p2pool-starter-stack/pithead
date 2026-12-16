@@ -70,6 +70,7 @@ test-tools: ## Build-tool contracts and CI workflow guards (no live services)
 	python3 scripts/watch/test-os-package-watch.py
 	python3 scripts/lint/test-ci-uv-install.py
 	python3 scripts/lint/test-dependabot-coverage.py
+	python3 scripts/lint/test-dependabot-guard.py
 	python3 scripts/lint/proof-manifest.py --check
 	python3 scripts/lint/test-proof-manifest.py
 	python3 tests/stack/standalone/test_tor_saturated_fixture.py

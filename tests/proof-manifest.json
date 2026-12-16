@@ -7519,6 +7519,7 @@
         "scripts/lint/proof-manifest.py",
         "scripts/lint/test-ci-uv-install.py",
         "scripts/lint/test-dependabot-coverage.py",
+        "scripts/lint/test-dependabot-guard.py",
         "scripts/lint/test-package-appliance.sh",
         "scripts/lint/test-proof-manifest.py",
         "scripts/lint/test-sanitize-test-log.sh",
