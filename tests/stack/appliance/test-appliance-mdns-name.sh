@@ -129,10 +129,12 @@ printf 'DEPLOYMENT_COMPLETED=true\n' >"$CL/.env"
 printf 'pithead pithead\n' >"$CL/machine-name"
 assert_eq "renaming a deployed coordinator probes the new name" "$(cl_run settled rack coordinator)" 'rack-1'
 cl_reset
-assert_eq "a probe that cannot run claims the name without remembering it" "$(
+assert_eq "a probe that cannot run claims the name and asks again at the next boot" "$(
     CL_PROBE_ERR=1 cl_run reconcile coordinator
-    [ -e "$CL/machine-name" ] && echo remembered || echo forgotten
-)" 'pitheadforgotten'
+    : >"$CL/taken-pithead"
+    printf 'DEPLOYMENT_COMPLETED=true\n' >"$CL/.env"
+    cl_run reconcile coordinator
+)" 'pitheadpithead-1'
 cl_reset
 assert_eq "a coordinator whose hostname cannot be set fails the apply" "$(CL_HOSTNAME_FAIL=1 cl_run reconcile coordinator >/dev/null 2>&1 && echo ok || echo failed)" 'failed'
 assert_eq "the setup page carries on when its hostname cannot be set" "$(CL_HOSTNAME_FAIL=1 cl_run reconcile wizard >/dev/null 2>&1 && echo ok || echo failed)" 'ok'

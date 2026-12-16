@@ -98,9 +98,9 @@ appliance_mdns_settle() {
 }
 
 appliance_settled_mdns_label() {
-    local base="$1" role="${2:-}" file="${PITHEAD_MACHINE_NAME_FILE:-$PWD/machine-name}" saved_base saved_label label rc=0 persist=1
+    local base="$1" role="${2:-}" file="${PITHEAD_MACHINE_NAME_FILE:-$PWD/machine-name}" saved_base saved_label saved_state label rc=0 persist=1
     [ "$role" != wizard ] && ! boot_is_removable || persist=0
-    if [ "$persist" -eq 1 ] && [ -r "$file" ] && read -r saved_base saved_label <"$file" && [ "$saved_base" = "$base" ] && [ -n "$saved_label" ]; then
+    if [ "$persist" -eq 1 ] && [ -r "$file" ] && read -r saved_base saved_label saved_state <"$file" && [ "$saved_base" = "$base" ] && [ -n "$saved_label" ] && [ "${saved_state:-}" != unprobed ]; then
         printf '%s' "$saved_label"
         return 0
     fi
@@ -110,7 +110,12 @@ appliance_settled_mdns_label() {
         return 0
     fi
     label=$(appliance_claim_mdns_label "$base") || rc=$?
-    [ "$persist" -eq 0 ] || [ "$rc" -ne 0 ] || printf '%s %s\n' "$base" "$label" >"$file" 2>/dev/null || true
+    if [ "$persist" -eq 1 ]; then
+        case "$rc" in
+        0) printf '%s %s\n' "$base" "$label" >"$file" 2>/dev/null || true ;;
+        2) printf '%s %s unprobed\n' "$base" "$label" >"$file" 2>/dev/null || true ;;
+        esac
+    fi
     printf '%s' "$label"
     return "$rc"
 }
