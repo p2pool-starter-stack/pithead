@@ -276,7 +276,7 @@ _tor_cache_backdate() {
 }
 
 fault_tor_stale_consensus() {
-    local dir stamp saved epoch output rc=0 identities after age snippet
+    local dir stamp saved epoch identities after age snippet control backups id status new
     dir=$(rx 'bash -c "source ./pithead; tor_recovery_mount"' 2>/dev/null)
     identities=$(rx 'bash -c "source ./pithead; dir=\$(tor_recovery_mount) && tor_recovery_identities \"\$dir\""' 2>/dev/null)
     if [ -z "$dir" ] || [ -z "$identities" ]; then
@@ -299,15 +299,27 @@ fault_tor_stale_consensus() {
     else
         it_fail "Tor bootstraps to 100% after the start-time cache move" "healthcheck never reported bootstrap done"
     fi
-    it_step "fault: backdate the consensus again and run tor-recover apply…"
+    it_step "fault: backdate the consensus again and request tor-recover through the host control runner…"
+    if ! push_config "$(printf '%s' "$BASELINE_CONFIG" | jq '.tor.auto_heal=true')" ||
+        ! pithead apply -y >/dev/null 2>&1 || ! wait_status_ok 240; then
+        it_fail "stale-consensus fault enabled opt-in recovery" "apply or health failed"
+    fi
+    control=$(env_on_box CONTROL_DIR)
+    snippet="ls -d $(quote_arg "$dir")/directory-cache.backup.* 2>/dev/null | sort"
+    backups=$(rx "sudo -n sh -c $(quote_arg "$snippet")" 2>/dev/null)
     rx "sudo -n rm -f $(quote_arg "$stamp")" >/dev/null 2>&1
     _tor_cache_backdate "$dir"
-    output=$(pithead tor-recover apply 2>&1) || rc=$?
-    assert_rc "tor-recover apply recovers a stale consensus" "$rc" "0"
-    assert_contains "tor-recover apply names the stale-consensus reason" "$output" "reset reason: stale-consensus"
-    snippet="ls $(quote_arg "$dir")/directory-cache.backup.*/cached-microdesc-consensus"
-    rx "sudo -n sh -c $(quote_arg "$snippet")" >/dev/null 2>&1
-    assert_rc "tor-recover apply moved the stale consensus into its backup" "$?" "0"
+    id=$(_uuid4)
+    _spool_write "$control/requests/$id.json" "$(jq -nc --arg id "$id" '{id:$id,action:"tor-recover",actor:"tor-heal"}')"
+    status=$(_wait_control_status "$control" "$id" "" 900 || echo timeout)
+    assert_eq "host control runner applies tor-recover for a stale consensus" "$status" "applied"
+    [ "$status" = applied ] || rx "jq -r '.error // empty' $(quote_arg "$control/results/$id.json") 2>/dev/null | tail -n 5" >>"$OUT_DIR/tor-stale-consensus.log" 2>&1
+    new=$(rx "sudo -n sh -c $(quote_arg "$snippet")" 2>/dev/null | grep -vxF -e "${backups:-@none@}" | head -n 1)
+    if [ -n "$new" ] && rx "sudo -n test -f $(quote_arg "$new/cached-microdesc-consensus")" >/dev/null 2>&1; then
+        it_pass "tor-recover moved the stale consensus into a new directory-cache backup"
+    else
+        it_fail "tor-recover moved the stale consensus into a new directory-cache backup" "new backup [$new]"
+    fi
     if wait_for 300 5 "Tor bootstrapped after tor-recover apply" _pred_tor_bootstrapped; then
         it_pass "Tor bootstraps to 100% after the stale-consensus reset"
     else
@@ -327,4 +339,6 @@ fault_tor_stale_consensus() {
         rx "sudo -n rm -f $(quote_arg "$stamp")" >/dev/null 2>&1
     fi
     rx "sudo -n rm -rf $(quote_arg "$dir/stale-directory-cache")" >/dev/null 2>&1
+    push_config "$BASELINE_CONFIG" && pithead apply -y >/dev/null 2>&1 ||
+        it_fail "stale-consensus fault restored baseline config" "baseline apply failed"
 }
