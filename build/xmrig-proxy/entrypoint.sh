@@ -20,10 +20,11 @@ if [ "${PROXY_STRATUM_TLS:-false}" = "true" ] && [ -f "$TLS_MOUNT/cert.pem" ] &&
 fi
 
 _quiet_repeats() {
-    _qr_last=0 _qr_hidden=0
+    _qr_last_a=0 _qr_hidden_a=0 _qr_last_b=0 _qr_hidden_b=0
     while IFS= read -r _qr_line || [ -n "$_qr_line" ]; do
         case $_qr_line in
-        *"$1"*"$2"*) ;;
+        *"$1"*"$2"*) _qr_last=$_qr_last_a _qr_hidden=$_qr_hidden_a ;;
+        *"$2"*) _qr_last=$_qr_last_b _qr_hidden=$_qr_hidden_b ;;
         *)
             printf '%s\n' "$_qr_line"
             continue
@@ -38,8 +39,13 @@ _quiet_repeats() {
         else
             _qr_hidden=$((_qr_hidden + 1))
         fi
+        case $_qr_line in
+        *"$1"*"$2"*) _qr_last_a=$_qr_last _qr_hidden_a=$_qr_hidden ;;
+        *) _qr_last_b=$_qr_last _qr_hidden_b=$_qr_hidden ;;
+        esac
     done
-    [ "$_qr_hidden" -eq 0 ] || printf '[%s] %s similar lines hidden in the last minute\n' "$3" "$_qr_hidden"
+    [ "$_qr_hidden_a" -eq 0 ] || printf '[%s] %s similar lines hidden in the last minute\n' "$3" "$_qr_hidden_a"
+    [ "$_qr_hidden_b" -eq 0 ] || printf '[%s] %s similar lines hidden in the last minute\n' "$3" "$_qr_hidden_b"
 }
 
 _exec_quiet() {
