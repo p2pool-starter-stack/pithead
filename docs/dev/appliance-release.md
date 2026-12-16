@@ -39,8 +39,10 @@ ecosystem sees both versions. A Dependabot bump moves the version only. The matc
 `COMPOSE_COMMIT` or `COSIGN_COMMIT` ARG moves by hand, and the build refuses a commit
 that is not the tagged one. Resolve it with
 `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`. The Go builder is pinned by digest at [1.27.5](https://go.dev/doc/devel/release#go1.27.0) to clear
-[CVE-2026-111943](https://github.com/p2pool-starter-stack/pithead/issues/3585)
-and [CVE-2026-97054](https://github.com/p2pool-starter-stack/pithead/issues/4265)
+[CVE-2026-111943](https://github.com/p2pool-starter-stack/pithead/issues/3585),
+[CVE-2026-97054](https://github.com/p2pool-starter-stack/pithead/issues/4265)
+and the Go 1.27.4 findings of
+[#4798](https://github.com/p2pool-starter-stack/pithead/issues/4798)
 in both binaries' standard library. Cosign v3.1.4 declares `go 1.27`, so the builder is a Go 1.27 image.
 
 The rootfs install list names `apt`, `gzip`, `libc-bin`, `libc6`, `libpcre2-8-0`, `libsqlite3-0`,
@@ -49,10 +51,11 @@ The rootfs install list names `apt`, `gzip`, `libc-bin`, `libc6`, `libpcre2-8-0`
 
 Compose builds at v5.7.2, whose containerd v2.4.2 clears
 [CVE-2026-95839](https://github.com/p2pool-starter-stack/pithead/issues/4291).
-`COMPOSE_GO_RAISES` raises x/net to v0.62.0 for
-[CVE-2026-78661](https://github.com/p2pool-starter-stack/pithead/issues/3931) and klauspost/compress
+`COMPOSE_GO_RAISES` raises x/net to v0.64.0 for
+[CVE-2026-78661](https://github.com/p2pool-starter-stack/pithead/issues/3931),
+[CVE-2026-97044 and CVE-2026-97047](https://github.com/p2pool-starter-stack/pithead/issues/4798) and klauspost/compress
 from v1.20.0 to v1.20.2 (#4713); Compose v5.7.2 already selects x/mod v0.41.0 and grpc v1.85.0.
-`COSIGN_GO_RAISES` raises x/net to v0.62.0 and klauspost/compress from v1.20.1 to v1.20.2
+`COSIGN_GO_RAISES` raises x/net to v0.64.0 (#4798) and klauspost/compress from v1.20.1 to v1.20.2
 (#4713): Cosign v3.1.4 already selects x/mod v0.41.0, grpc v1.84.0
 and go-jose/v4 v4.1.6 (the fix for
 [CVE-2026-116587](https://github.com/p2pool-starter-stack/pithead/issues/3761)),

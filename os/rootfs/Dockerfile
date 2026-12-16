@@ -2,8 +2,8 @@ FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e8
 
 ARG COMPOSE_COMMIT=ed25575984c8dbd1ad137c93002d782f52478809
 ARG COSIGN_COMMIT=0e48502cf5ef34e2e60bbd3617aa19945712f705
-ARG COMPOSE_GO_RAISES="golang.org/x/net@v0.62.0 github.com/klauspost/compress@v1.20.2"
-ARG COSIGN_GO_RAISES="golang.org/x/net@v0.62.0 github.com/klauspost/compress@v1.20.2"
+ARG COMPOSE_GO_RAISES="golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"
+ARG COSIGN_GO_RAISES="golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"
 ENV CGO_ENABLED=0
 
 COPY os/rootfs/tools/ /tools/
