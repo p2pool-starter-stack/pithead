@@ -85,6 +85,7 @@ _wait_ssh() { :; }
 _wait_setup_page() { :; }
 phase_wizard_redirect() { :; }
 stage_dashboard_exposure_addresses() { :; }
+provision_wizard_refusals() { :; }
 provision_node_preflight() { :; }
 provision_node_preflight_accepts_reserved_name() { :; }
 provision_setup_failure_recovery() { :; }
