@@ -131,15 +131,18 @@ _update_remote_node_leg_body() {
     else
         bad "leg 6: the boot journal has no 'remote node down' migration line"
     fi
-    if tail -c "+$((serial_mark + 1))" "$SERIAL" | grep -qF 'remote node down (monero): hostname no longer allowed, use an IP literal'; then
+    out=$(tail -c "+$((serial_mark + 1))" "$SERIAL")
+    if grep -qF 'remote node down (monero): hostname no longer allowed, use an IP literal' <<<"$out"; then
         ok "leg 6: the console shows 'remote node down' with the migration message"
     else
         bad "leg 6: the serial console has no 'remote node down' migration line"
     fi
-    if _ssh 'cd /data/pithead && ./pithead status 2>&1' | grep -qF 'remote node down (monero): hostname no longer allowed, use an IP literal'; then
+    out=$(_ssh 'cd /data/pithead && ./pithead status 2>&1')
+    if grep -qF 'remote node down (monero): hostname no longer allowed, use an IP literal' <<<"$out"; then
         ok "leg 6: 'pithead status' shows the migration message"
     else
         bad "leg 6: 'pithead status' does not show the migration message"
+        _ssh 'cd /data/pithead && grep "^REMOTE_NODE_MIGRATION=" .env; stat -c "env-mtime=%y" .env; ./pithead status 2>&1 | tail -n 15' 2>&1 | os_redact_addr | cut -c1-200 | sed 's/^/leg 6 status diag: /'
     fi
     deadline=$(($(date +%s) + 300))
     while [ "$(date +%s)" -lt "$deadline" ]; do
@@ -150,6 +153,7 @@ _update_remote_node_leg_body() {
         ok "leg 6: the dashboard state reports the Monero node down with the migration message"
     else
         bad "leg 6: the dashboard state carries no migration message for the Monero node (5 min bound)"
+        _ssh 'docker exec dashboard printenv REMOTE_NODE_MIGRATION; curl -sS --max-time 5 -o /tmp/leg6-state.json -w "api-state-http=%{http_code}\n" http://127.0.0.1:8000/api/state; jq -c ".monero.health" /tmp/leg6-state.json; rm -f /tmp/leg6-state.json' 2>&1 | os_redact_addr | cut -c1-300 | sed 's/^/leg 6 dashboard diag: /'
     fi
     out=$(_ssh 'cd /data/pithead && PITHEAD_REMOTE_NODE_MIGRATION=1 ./pithead apply -y 2>&1; echo "apply-rc=$?"')
     if grep -qF 'hostname no longer allowed, use an IP literal' <<<"$out" && grep -qxF 'apply-rc=1' <<<"$out"; then
