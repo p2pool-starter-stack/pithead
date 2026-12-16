@@ -455,8 +455,14 @@ holds a Pithead `data` partition. Expected: listed as "holds a previous install"
 re-syncing if it is wrong.*
 
 **M6 — configure by paste.** Complete the wizard using copy/paste for both addresses.
-Confirm a pasted **subaddress** (`8…`) is rejected with an explanation before submitting.
 Expected: the stack provisions and the dashboard comes up.
+The refusals are automated (#4352). The `provision` KVM phase (`tests/os/paste-address-refusal-leg.sh`)
+submits a pasted subaddress (`8…`), a primary address with a trailing space and one with a trailing
+newline, and requires the host to refuse each with its explanation, keep the answer on the form and
+provision nothing. The tier-1 test `wizard-address-paste.test.mjs` requires the page to show the
+subaddress explanation as soon as it is pasted. The page does not stop that submit; the host refuses
+it after the request (#4735). What stays manual is the physical part: pasting both addresses from a
+real clipboard into a real browser on the hardware, and the provisioned stack that follows.
 
 **M7 — real update.** Build a `v+1` bundle, copy it to the machine, and install it with
 `cd /data/pithead && ./pithead os-update BUNDLE` (the test image carries SSH for exactly this; the command wraps
@@ -499,7 +505,9 @@ guest the battery itself boots as a remote-node coordinator (the same preconditi
 proves an accepted share both ways — the rig's own worker and the coordinator's built-in miner —
 so an accepted share at a real p2pool is no longer manual-only; #3996 added the M11 hashrate floor
 and the fail-closed `--require-complete`, and #3994 backported the adopt leg, so a dashboard-driven
-adopt and config push is automated too (`tests/os/rig-adopt-leg.sh`, M12). What it still does not
+adopt and config push is automated too (`tests/os/rig-adopt-leg.sh`, M12): it adopts the rig through
+preview and typed `APPLY`, pushes a `watchdog_interval_min` change to `applied` by its `change_id`, and
+fails if the rig's pools, pool address, user or password change (#4352). What it still does not
 prove: MSR tuning or hugepages via `doctor` (a KVM guest cannot take RandomX MSR writes), or
 firmware Restore-on-AC-Power-Loss on a real rig — those still need a real loaner box. M14 — run-from-USB, never installed — is now the `rigmedia` KVM phase
 (`tests/os/phases/rigmedia.sh`, #2069): it boots the image as removable media beside a blank
