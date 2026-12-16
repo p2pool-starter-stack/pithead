@@ -64,8 +64,6 @@ lan_guard_published() {
     done
 }
 
-# Include ports still published by running containers after .env changed but Compose did not
-# converge. If the engine cannot be read, watch all fixed ports rather than dropping the timer.
 lan_guard_watched_ports() {
     local kp p c containers name bind watch
     for kp in $LAN_GUARD_BINDS; do
@@ -77,7 +75,7 @@ lan_guard_watched_ports() {
             containers=$(docker ps -a --filter label=com.docker.compose.project=pithead --filter "label=com.docker.compose.service=$c" --format '{{.Names}}' 2>/dev/null) || watch=1
             while IFS= read -r name; do
                 [ -n "$name" ] || continue
-                bind=$(docker port "$name" "$p/tcp" 2>/dev/null) || bind=$(lan_guard_stopped_bind "$name" "$p") || {
+                { bind=$(docker port "$name" "$p/tcp" 2>/dev/null) && [ -n "$bind" ]; } || bind=$(lan_guard_stopped_bind "$name" "$p") || {
                     watch=1
                     continue
                 }

@@ -59,8 +59,11 @@ lg_stopped='docker() { case "$1" in ps) [[ " $* " == *"service=tari"* ]] && echo
 assert_eq "a stopped loopback node publishes nothing and is not watched (#4598)" "$(lg "$lg_stopped lan_guard_watched_ports")" ""
 assert_eq "a stopped node whose configured bind is all-interface stays watched (#4598)" "$(LG_BINDINGS=0.0.0.0:18142 lg "$lg_stopped lan_guard_watched_ports")" 18142
 assert_eq "a stopped node with no configured binding is not watched (#4598)" "$(LG_BINDINGS="" lg "$lg_stopped lan_guard_watched_ports")" ""
-assert_eq "a stopped node read back with no binding publishes nothing (#4598)" \
-    "$(lg 'docker() { case "$1" in ps) [[ " $* " == *"service=tari"* ]] && echo tari; return 0 ;; port) ;; esac; }; lan_guard_watched_ports')" ""
+lg_podman='docker() { case "$1" in ps) [[ " $* " == *"service=tari"* ]] && echo tari; return 0 ;; port) ;; inspect) case "$*" in *State.Running*) echo false ;; *) echo "${LG_BINDINGS-127.0.0.1:18142}" ;; esac ;; esac; };'
+assert_eq "a podman stopped node (port exits 0, empty) with an all-interface bind stays watched (#4598)" "$(LG_BINDINGS=0.0.0.0:18142 lg "$lg_podman lan_guard_watched_ports")" 18142
+assert_eq "a podman stopped node (port exits 0, empty) with a loopback bind is not watched (#4598)" "$(lg "$lg_podman lan_guard_watched_ports")" ""
+assert_eq "a node whose port read-back is empty and whose state is unreadable stays watched (#4598)" \
+    "$(lg 'docker() { case "$1" in ps) [[ " $* " == *"service=tari"* ]] && echo tari; return 0 ;; port) ;; esac; }; lan_guard_watched_ports')" 18142
 assert_eq "a running node with an unreadable bind stays watched (#4598)" \
     "$(lg 'docker() { case "$1" in ps) [[ " $* " == *"service=tari"* ]] && echo tari; return 0 ;; port) return 1 ;; inspect) echo true ;; esac; }; lan_guard_watched_ports')" 18142
 assert_eq "a stopped node cannot hide a published engine read-back (#4598)" \
