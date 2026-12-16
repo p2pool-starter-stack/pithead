@@ -7,6 +7,7 @@ rig_egress_audit_unit_check() {
         bad "the egress audit boot unit is not active on the rig $when (is-active: ${ea_act:-unreadable})"
     ea_log=$(_ssh "journalctl -b -t pithead-egress-audit + -u pithead-egress-audit --no-pager -o cat 2>/dev/null | grep -iF 'egress audit table'" 2>/dev/null | tr -d '\r' | sort -u | tr '\n' '|') || ea_log=""
     info "  rig egress audit unit journal $when: ${ea_log:0:300}"
+    [ -n "$ea_log" ] || info "  rig egress audit unit diagnostics $when: $(_ssh "systemctl show pithead-egress-audit -p ExecMainStatus -p ExecMainStartTimestamp -p StandardOutput; journalctl -b -u pithead-egress-audit -t pithead-egress-audit --no-pager -o short-precise 2>&1 | tail -n 6; journalctl --disk-usage 2>&1; journalctl -b --no-pager -n 2 -o short-precise 2>&1" 2>/dev/null | os_redact_addr | tr '\n' '|' | cut -c1-900)"
     case "$ea_log" in
     *"Log-only host egress audit table loaded (inet pithead_egress_audit)"*) ok "the egress audit boot unit's journal names the table load $when" ;;
     *) bad "the egress audit boot unit's journal never names the table load $when" ;;
