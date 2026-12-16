@@ -19,6 +19,7 @@ from mining_dashboard.config.config import (
     UPDATE_CHECK_INTERVAL,
     WORKER_FALLOFF_SEC,
     monero_is_local,
+    tari_is_local,
 )
 from mining_dashboard.service.data_helpers import (
     WorkerLifecycle,
@@ -33,6 +34,7 @@ from mining_dashboard.service.health.node_health import NodeHealthMonitor
 from mining_dashboard.service.health.p2pool_heal import P2PoolPeerHealer
 from mining_dashboard.service.health.tari_health import TariChainHealth
 from mining_dashboard.service.health.tor_heal import TorEgressHealer
+from mining_dashboard.service.health.tor_heal_history import local_peer_health
 from mining_dashboard.service.health.update_checker import GitHubReleaseClient, UpdateChecker
 from mining_dashboard.service.network.clearnet_sync import ClearnetSyncSupervisor
 from mining_dashboard.service.notify.alert_service import AlertService
@@ -233,6 +235,9 @@ class DataSetupMixin:
         # tip, no peers, behind the explorer). Detection and alert only; the alert rides the same
         # always-on sender as the tor-heal note.
         self.tari_chain = TariChainHealth(notify=self.alert_service.tor_heal_alert)
+        self.tor_healer._peer_health = local_peer_health(
+            self.tari_chain, tari_is_local(), self.monero_chain, monero_is_local()
+        )
         self.p2pool_healer = P2PoolPeerHealer(
             self.docker_control,
             audit=partial(self._record_audit_event, "p2pool-heal", "p2pool-heal"),

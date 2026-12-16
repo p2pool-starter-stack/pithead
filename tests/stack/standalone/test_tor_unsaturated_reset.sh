@@ -45,7 +45,10 @@ docker() {
     case "$*" in
     'compose stop tor') : >"$WORK/stopped" ;;
     'compose start tor') rm -f "$WORK/stopped" ;;
-    'compose restart monerod') ;;
+    'compose restart monerod') printf 'monerod\n' >>"$WORK/redials" ;;
+    'compose restart tari') printf 'tari\n' >>"$WORK/redials" ;;
+    'inspect tari --format {{.State.Running}}') printf '%s\n' "${TARI_RUNNING:-true}" ;;
+    'inspect monerod') [ "${MONEROD_ABSENT:-0}" = 0 ] ;;
     *'.State.Running'*) if [ -e "$WORK/stopped" ]; then printf 'false\n'; else printf 'true\n'; fi ;;
     *'.State.Health.Status'*) printf 'healthy\n' ;;
     esac
@@ -89,6 +92,23 @@ tor_recovery_circuit_status() {
 }
 if tor_recover check; then exit 1; fi
 
+echo "== a bootstrap stall needs the same progress in both samples =="
+(
+    source "$ROOT/lib/pithead/02f-tor-recovery-reasons.sh"
+    samples="$WORK/progress"
+    persistent=tor_recovery_bootstrap_persistent
+    rm -f "$samples"
+    tor_recovery_bootstrap_sample() {
+        if [ -e "$samples" ]; then echo "tor-id bootstrap${SECOND}-no-circuit"; else
+            : >"$samples"
+            echo "tor-id bootstrap45-no-circuit"
+        fi
+    }
+    if SECOND=60 "$persistent"; then exit 1; fi
+    rm -f "$samples"
+    SECOND=45 "$persistent"
+)
+
 echo "== a persistent bootstrap stall is a reset reason =="
 tor_recovery_circuit_status() { return 1; }
 tor_recovery_bootstrap_persistent() { return 0; }
@@ -117,4 +137,110 @@ control_process_request "$WORK/recover.json" "$WORK/control"
 [ "$(jq -r .status "$WORK/result")" = failed ]
 jq -e '.error | contains("six-hour cooldown")' "$WORK/result" >/dev/null
 [ -e "$WORK/tor/state" ]
+echo "== a stale consensus is a reset reason while egress works; apply moves the cache, never the keys =="
+rm -f "$WORK/control/tor-recovery-at" "$WORK/stopped"
+rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
+unsaturated
+EGRESS=up
+tor_recovery_circuit_status() { printf 'circuit-established=1 pending=2\n'; }
+seed_cache() {
+    local name
+    for name in cached-microdesc-consensus cached-microdescs cached-microdescs.new cached-certs; do
+        printf '%s\n' "$name" >"$WORK/tor/$name"
+    done
+    printf 'extra\n' >"$WORK/tor/cached-extrainfo"
+    touch -d "@$(($(date +%s) - $1))" "$WORK/tor/cached-microdesc-consensus"
+}
+seed_cache 600
+if tor_recover check; then exit 1; fi
+seed_cache $((TOR_RECOVERY_CONSENSUS_STALE_SEC + 3600))
+: >"$WORK/log"
+tor_recover check
+grep -q 'reset reason: stale-consensus' "$WORK/log"
+rm -f "$WORK/redials"
+control_process_request "$WORK/recover.json" "$WORK/control"
+[ "$(jq -r .status "$WORK/result")" = applied ]
+[ "$before" = "$(sha256sum "$WORK/tor/p2pool/hs_ed25519_secret_key")" ]
+for name in cached-microdesc-consensus cached-microdescs cached-microdescs.new cached-certs; do
+    [ ! -e "$WORK/tor/$name" ]
+    [ "$(cat "$WORK"/tor/directory-cache.backup.*/"$name")" = "$name" ]
+done
+[ -f "$WORK/tor/cached-extrainfo" ]
+[ ! -e "$WORK/tor/state" ]
+[ "$(cat "$WORK/redials")" = "$(printf 'monerod\ntari')" ]
+
+echo "== apply re-dials only monerod when Tari is not running =="
+rm -f "$WORK/control/tor-recovery-at" "$WORK/stopped" "$WORK/redials"
+rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
+unsaturated
+seed_cache $((TOR_RECOVERY_CONSENSUS_STALE_SEC + 3600))
+TARI_RUNNING=false control_process_request "$WORK/recover.json" "$WORK/control"
+[ "$(jq -r .status "$WORK/result")" = applied ]
+[ "$(cat "$WORK/redials")" = monerod ]
+
+echo "== a stale-consensus apply without a state file still moves the cache =="
+rm -f "$WORK/control/tor-recovery-at" "$WORK/stopped" "$WORK/tor/state"
+rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
+seed_cache $((TOR_RECOVERY_CONSENSUS_STALE_SEC + 3600))
+control_process_request "$WORK/recover.json" "$WORK/control"
+[ "$(jq -r .status "$WORK/result")" = applied ]
+ls "$WORK"/tor/directory-cache.backup.*/cached-microdesc-consensus >/dev/null
+if ls "$WORK"/tor/state.backup.* >/dev/null 2>&1; then exit 1; fi
+
+echo "== a cache move that fails restarts Tor and fails the request =="
+rm -f "$WORK/control/tor-recovery-at" "$WORK/stopped"
+rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
+unsaturated
+seed_cache $((TOR_RECOVERY_CONSENSUS_STALE_SEC + 3600))
+ln -sf "$WORK/tor/state" "$WORK/tor/cached-certs"
+rm -f "$WORK/redials"
+control_process_request "$WORK/recover.json" "$WORK/control"
+[ "$(jq -r .status "$WORK/result")" = failed ]
+[ ! -e "$WORK/stopped" ]
+grep -qx tari "$WORK/redials"
+rm -f "$WORK/tor/cached-certs"
+
+echo "== a peerless Tari is a reset reason while egress and the consensus are fine =="
+rm -f "$WORK/control/tor-recovery-at" "$WORK/stopped" "$WORK/redials"
+rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
+unsaturated
+seed_cache 600
+EGRESS=up
+if tor_recover check; then exit 1; fi
+: >"$WORK/log"
+TOR_RECOVERY_PEERLESS=tari tor_recover check
+grep -q 'reset reason: peerless-tari' "$WORK/log"
+if TARI_RUNNING=false TOR_RECOVERY_PEERLESS=tari tor_recover check; then exit 1; fi
+if TOR_RECOVERY_PEERLESS=p2pool tor_recover check; then exit 1; fi
+jq -n --arg id "$id" '{id:$id,action:"tor-recover",actor:"tor-heal",peerless:"tari"}' >"$WORK/peerless.json"
+control_process_request "$WORK/peerless.json" "$WORK/control"
+[ "$(jq -r .status "$WORK/result")" = applied ]
+ls "$WORK"/tor/directory-cache.backup.*/cached-microdesc-consensus >/dev/null
+grep -qx tari "$WORK/redials"
+jq -n --arg id "$id" '{id:$id,action:"tor-recover",actor:"tor-heal",peerless:"p2pool"}' >"$WORK/bad.json"
+control_process_request "$WORK/bad.json" "$WORK/control"
+[ "$(jq -r .status "$WORK/result")" = rejected ]
+
+echo "== without a local monerod a peerless-Tari reset is verified by Tor health alone =="
+rm -f "$WORK/control/tor-recovery-at" "$WORK/stopped" "$WORK/redials"
+rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
+seed_cache 600
+tor_recovery_info() { return 1; }
+MONEROD_ABSENT=1 control_process_request "$WORK/peerless.json" "$WORK/control"
+[ "$(jq -r .status "$WORK/result")" = applied ]
+if control_process_request "$WORK/peerless.json" "$WORK/control" && [ "$(jq -r .status "$WORK/result")" = applied ]; then exit 1; fi
+rm -f "$WORK/control/tor-recovery-at" "$WORK/stopped"
+rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
+seed_cache 600
+control_process_request "$WORK/peerless.json" "$WORK/control"
+[ "$(jq -r .status "$WORK/result")" = failed ]
+tor_recovery_info() { printf '{"status":"OK","synchronized":true,"height":42,"outgoing_connections_count":3}\n'; }
+
+echo "== a peerless monerod reason needs the host's own zero-peer reading =="
+if TOR_RECOVERY_PEERLESS=monerod tor_recover check; then exit 1; fi
+tor_recovery_info() { printf '{"status":"OK","synchronized":true,"height":42,"outgoing_connections_count":0}\n'; }
+: >"$WORK/log"
+TOR_RECOVERY_PEERLESS=monerod tor_recover check
+grep -q 'reset reason: peerless-monerod' "$WORK/log"
+[ "$before" = "$(sha256sum "$WORK/tor/p2pool/hs_ed25519_secret_key")" ]
 echo 'tor unsaturated reset PASS'

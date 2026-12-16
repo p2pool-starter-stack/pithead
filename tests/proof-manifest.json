@@ -6143,6 +6143,7 @@
         "dashboard/tests/service/health/test_tor_heal_refinements.py",
         "dashboard/tests/service/health/test_tor_heal_refresh.py",
         "dashboard/tests/service/health/test_tor_heal_restart.py",
+        "dashboard/tests/service/health/test_tor_heal_stale_consensus.py",
         "dashboard/tests/service/health/test_tor_probe.py",
         "dashboard/tests/service/health/test_update_checker.py",
         "dashboard/tests/service/network/prove-clearnet-replay.sh",
@@ -7783,6 +7784,7 @@
         "tests/stack/standalone/test_tor_recovery.sh",
         "tests/stack/standalone/test_tor_reset.sh",
         "tests/stack/standalone/test_tor_saturated_fixture.py",
+        "tests/stack/standalone/test_tor_stale_cache.sh",
         "tests/stack/standalone/test_tor_unsaturated_reset.sh",
         "tests/watch/test-find-open-issue.sh",
         "tests/watch/test-trivyignore-publish.sh"

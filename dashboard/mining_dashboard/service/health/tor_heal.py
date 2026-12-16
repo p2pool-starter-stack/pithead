@@ -21,7 +21,7 @@ from mining_dashboard.service.health.tor_heal_exhausted import (
     MAX_DISRUPTIVE_PER_DAY,
     TorExhaustedMixin,
 )
-from mining_dashboard.service.health.tor_heal_history import TorHistoryMixin
+from mining_dashboard.service.health.tor_heal_history import DISRUPTIVE_WINDOW_SEC, TorHistoryMixin
 
 logger = logging.getLogger("TorHeal")
 
@@ -37,12 +37,9 @@ DISRUPTIVE_SPACING_SEC = 60 * 60
 COMPLETING_HOLD_SEC = 2 * 60 * 60
 NEWNYM_ATTEMPTS = 2
 MAX_ATTEMPTS = 4
-DISRUPTIVE_WINDOW_SEC = 24 * 3600
 RECOVERY_CONFIRM_PROBES = 2
 TOR_STOP_GRACE_SEC = 15
 TOR_STOP_REQUEST_TIMEOUT_SEC = 120
-# An API stop is not undone by `restart: unless-stopped`, so the heal must end with Tor running:
-# an unconfirmed start is retried a bounded number of times (start is idempotent: 304 if running).
 TOR_START_ATTEMPTS = 3
 TOR_START_RETRY_DELAY_SEC = 5
 # After an unconfirmed stop Docker may still be stopping Tor, and a start then answers 304 "already
@@ -287,6 +284,8 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin):
                 self._recovery_step = "guard rotation" if rotated else "NEWNYM"
             probe = await asyncio.to_thread(self._probe)
             ok, evidence = probe
+            if await self._observe_consensus(now, ok):
+                return
             if not ok and self.circuits_wedged:
                 evidence = f"{evidence}; control port reports wedged circuits"
             if not ok:

@@ -1694,13 +1694,15 @@ stack and the appliance.
 
 **Reset Tor state**, on the Tor card, asks the host to run the same gated `tor-recover apply` that
 the Tor auto-heal uses, as the signed-in user instead of `tor-heal`. Its confirmation names what it
-discards (Tor's circuit history, moved aside as a backup; onion addresses are kept) and that the
-host can refuse. Every gate stays in force: `tor.auto_heal` must be on, the circuit history must
-be saturated, a stalled Monero or Tor bootstrap must corroborate it, no other host operation may
-hold the lock, and the six-hour recovery cooldown applies. A refusal comes back as the gate's own
+discards (Tor's circuit history and directory cache, moved aside as a backup; onion addresses are
+kept) and that the host can refuse. Every gate stays in force: `tor.auto_heal` must be on, a reset
+reason must hold (a saturated circuit history corroborated by a stalled Monero or Tor bootstrap, a
+cached consensus older than 12 hours, or clearnet egress through Tor down with a sustained outage,
+a wedged control port or a stalled bootstrap), no other host operation may hold the lock, and the
+six-hour recovery cooldown applies. A refusal comes back as the gate's own
 sentence in the panel. The button also has its own 30-minute budget: a repeat inside it is
 rejected with the time left, so it cannot be pressed repeatedly. A successful reset restarts Tor
-and re-dials a running monerod.
+and re-dials a running monerod and Tari.
 
 ## Backup view
 

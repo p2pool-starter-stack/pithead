@@ -189,7 +189,7 @@ async def test_unsaturated_history_stays_silent():
     notify.assert_not_awaited()
 
 
-async def test_healthy_egress_never_requests_history():
+async def test_healthy_egress_never_requests_history_at_start():
     submits = []
     healer = TorEgressHealer(AsyncMock(), enabled=True, probe=lambda: (True, "ok"))
     p_submit, p_result = _heal_patches({}, submits)
