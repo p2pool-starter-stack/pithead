@@ -42,7 +42,8 @@ jobs:
     env:
       OSV_SCANNER_VERSION: v2.7.1
       OSV_SCANNER_SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
-      UV_PYTHON_DOWNLOADS: never
+      ZIZMOR_VERSION: v1.25.2
+      ZIZMOR_SHA256: aa1facd105f0d83fe5c55b1adcd9d7417de5d83aa27471f91dc0b66cf3803577
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,14 +53,6 @@ jobs:
           ref: ${{ matrix.ref }}
           path: src
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.11"
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: "0.12.13"
-          checksum: 745765a3b6e360ad76743599ae5c42e9278c7edf8bbff9fc76d05bf2623a04dd
-          enable-cache: false
       - name: Install osv-scanner (sha256-verified release binary)
         run: |
           set -Eeuo pipefail
@@ -67,6 +60,14 @@ jobs:
             "https://github.com/google/osv-scanner/releases/download/${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
           echo "${OSV_SCANNER_SHA256}  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/osv-scanner"
+      - name: Install zizmor (sha256-verified release binary)
+        run: |
+          set -Eeuo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/zizmor.tar.gz" \
+            "https://github.com/zizmorcore/zizmor/releases/download/${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${ZIZMOR_SHA256}  $RUNNER_TEMP/zizmor.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/zizmor.tar.gz" -C "$RUNNER_TEMP" zizmor
+          chmod +x "$RUNNER_TEMP/zizmor"
       - name: Scan the lockfiles at this ref (osv-scanner)
         env:
           REF: ${{ matrix.ref }}
@@ -86,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
-          uvx --no-config zizmor@1.25.2 --format json --no-exit-codes src/.github/workflows/ >"$RUNNER_TEMP/zizmor.json"
+          "$RUNNER_TEMP/zizmor" --format json --no-exit-codes src/.github/workflows/ >"$RUNNER_TEMP/zizmor.json"
           jq -e 'type == "array"' "$RUNNER_TEMP/zizmor.json" >/dev/null
           bash scripts/watch/security-issue.sh reduce-zizmor "$RUNNER_TEMP/zizmor.json" >out/zizmor.json
       - name: Upload this ref's scan output
