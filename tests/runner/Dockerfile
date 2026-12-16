@@ -9,18 +9,10 @@
 #
 # Same argument scripts/install-test-tools.sh makes for the bench's tool images, one level up:
 # pinned images are visible to Dependabot and Trivy, host installs are not.
-#
-# Nothing here reaches a user. The release bundle (scripts/release/bundle.sh) and the appliance
-# image (os/rootfs/Dockerfile) are strict allowlists of named paths, and no tests/ path can enter
-# either — tests/stack/release asserts that rather than trusting it.
-FROM ghcr.io/astral-sh/uv:0.12.13@sha256:b485bd65cc2cf1c9a93b3554012c9c3778cf7b1b5fd3d3096ce9e1226c97e1e6 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
 
-FROM node:20-bookworm-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0
+FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
 
-# The versions come from the Makefile — it is the one place either is written (#1679, #1688) — and
-# are passed in by scripts/test-container.sh via `make -s print-*-version`. The sha256s are tied to
-# one tarball each, so bumping a version without its sha fails the build loudly instead of pulling
-# something unverified. That is the same property ci.yml and shell.yml rely on for their copies.
 ARG SHELLCHECK_VERSION
 ARG SHFMT_VERSION
 # Per-arch, because an image that skips the check on the host it actually runs on verifies

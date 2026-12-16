@@ -723,7 +723,7 @@ cannot import `requests` and `uv` exists, and otherwise uses `python3`.
 | Tier | Needs on the host | Runs in the container? |
 |---|---|---|
 | 1 — dashboard pytest | `uv` only; it fetches the CPython pinned by `dashboard/.python-version`. No Docker, any OS. | Yes |
-| 1 — frontend `node --test` | Node 20. No Docker, any OS. | Yes |
+| 1 — frontend `node --test` | Node 22. No Docker, any OS. | Yes |
 | 1 — shell suite (`tests/stack/`) | **Linux, GNU coreutils, non-root**, and a longer tool list than it looks: `bash`, `jq` **1.7 or newer**, `e2fsprogs`, a system `python3` on PATH, `xxd`, `sudo`, and a **UTF-8 locale**. Refuses on Darwin (#2041); root bypasses the permission-denied fixtures. Missing system Python, xxd, or a UTF-8 locale fails *quietly* — see the note below. | Yes — the container is how a non-Linux host runs this at all |
 | 1 — netwatch selftest | Docker: it builds the pinned harness images and asks each tool for its version. | Yes (host daemon via the socket) |
 | 2 — fakes contract | `uv` only. Docker-free by design. | Yes |
@@ -731,7 +731,7 @@ cannot import `requests` and `uv` exists, and otherwise uses `python3`.
 | 4 — live matrix | `ssh` (or `--local`), plus a **reserved, provisioned, already-synced stack** to point at. The harness applies configs and recreates containers, so it owns that box for the run even though it only reads the chain dirs. | The driver does. The box is external either way — the container removes a toolchain dependency, not the hardware reservation. |
 | 1 — standalone soak probe self-test | Linux or macOS, Bash 3.2 or newer, Python 3 and jq. `bash tests/os/soak-probe.sh --self-test` uses canned readings and stubbed SSH. Linux runs through the shell suite; the Shell workflow checks system and Homebrew Bash with BSD userland on macOS. | Yes, but not required |
 | 4 — appliance battery | **Native Linux with KVM and libvirt**, hugepages, root, a built image, and a reachable registry for bench builds (#2043). | **No.** No container supplies `/dev/kvm` on macOS or Windows. This tier stays on the Linux bench. |
-| `lint` (runs inside `make test`) | The exact pins or nothing: shellcheck 0.11.0 and shfmt 3.13.1 (the gate refuses any other version), `uv` for ruff, Node/`npm ci` for Biome, markdownlint-cli2 and taplo (pinned in `.config/package-lock.json`), Docker for `buf`, and `git` — most gates enumerate through `git ls-files`. | Yes |
+| `lint` (runs inside `make test`) | The exact pins or nothing: shellcheck 0.11.0 and shfmt 3.13.1 (the gate refuses any other version), `uv` for ruff, Node 22 or newer and `npm ci` for Biome, markdownlint-cli2 and taplo (pinned in `.config/package-lock.json`), Docker for `buf`, and `git` — most gates enumerate through `git ls-files`. | Yes |
 
 A missing tool in this suite does not announce itself. Measured while building the image
 (#2078), each of these produced a **wrong verdict rather than an error**, which is the exact
