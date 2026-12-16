@@ -36,6 +36,10 @@ hn_run() {
         # `hostnamectl --static` — sees the same applied name. ensure_etc_overlay is the real
         # /etc-overlay mount; a no-op here, unit-proven on its own in the mDNS suite below.
         ensure_etc_overlay() { return 0; }
+        appliance_mdns_interfaces() { printf 'enp1s0'; }
+        appliance_mdns_taken() { [ -f "taken-$1" ]; }
+        appliance_mdns_settle() { :; }
+        busctl() { printf 's "%s"\n' "${HN_PUB:-$(hostname).local}"; }
         hostnamectl() {
             case "$1" in
             --static) cat static-name 2>/dev/null || printf 'old-name' ;;
@@ -57,6 +61,7 @@ hn_run() {
                 hostnamectl "$@"
                 ;;
             systemctl) printf '%s\n' "$*" >>calls ;;
+            networkctl) ;;
             *)
                 echo "UNEXPECTED sudo" >&2
                 exit 91
@@ -114,7 +119,13 @@ hn_run() {
             case "$3" in
             apply) (apply --yes) >/dev/null 2>&1 || echo 'apply failed' ;;
             dry) apply --dry-run >/dev/null ;;
-            render) render_derived ;;
+            render)
+                render_derived
+                [ -z "${HN_SHOW:-}" ] || {
+                    sed -n 's/^HOST_IP=//p' .env
+                    exit 0
+                }
+                ;;
             setup)
                 # Stop just after setup's first render, before any Tor/disk work. The real
                 # setup entry path (including validation and hostname hook) still executes.
@@ -135,7 +146,7 @@ hn_run() {
 assert_eq "label resolves for mDNS without mutating either hostname" "$(hn_run appliance Garden-Box resolve)" 'host=garden-box.local kernel=old-name static=old-name calls=0'
 assert_eq "Docker label is only a dashboard address" "$(hn_run docker garden-box reconcile)" 'kernel=old-name static=old-name calls=0'
 for pin in example.test 192.168.1.10 auto '' 'bad name' '-bad' "$(printf 'a%.0s' {1..64})"; do
-    assert_eq "legacy or invalid non-label does not rename host" "$(hn_run appliance "$pin" reconcile)" 'kernel=old-name static=old-name calls=0'
+    assert_eq "a pin that is not a label leaves the coordinator on the default name" "$(hn_run appliance "$pin" reconcile)" 'kernel=pithead static=pithead calls=2'
 done
 assert_eq "reconcile sets the kernel AND static name and refreshes Avahi (#2350)" "$(hn_run appliance Garden-Box reconcile)" 'kernel=garden-box static=garden-box calls=2'
 assert_eq "existing name still retries mDNS announcement" "$(hn_run appliance old-name reconcile)" 'kernel=old-name static=old-name calls=1'
@@ -145,6 +156,9 @@ HN_LONG=$(printf 'a%.0s' {1..63})
 assert_contains "longest valid machine label mints its full SAN" "$(hn_run appliance "$HN_LONG" cert)" "DNS:$HN_LONG.local"
 unset HN_LONG
 assert_not_contains "name change removes old cert name" "$(hn_run appliance next-box cert)" 'DNS:garden-box.local'
+assert_eq "a coordinator left on auto is rendered under its new name, not the image name" "$(HN_SHOW=1 hn_run appliance "" render)" 'pithead.local'
+assert_eq "a labelled coordinator whose name was taken renders under the claimed number" "$(HN_PUB=garden-box-1.local hn_run appliance garden-box resolve)" 'host=garden-box-1.local kernel=old-name static=old-name calls=0'
+assert_eq "a published name that is not this label's own is ignored" "$(HN_PUB=other-box-1.local hn_run appliance garden-box resolve)" 'host=garden-box.local kernel=old-name static=old-name calls=0'
 for op in setup render apply; do
     assert_eq "$op reconciles appliance name" "$(hn_run appliance garden-box "$op")" 'kernel=garden-box static=garden-box calls=2'
 done
@@ -195,6 +209,8 @@ md_run() { # <operation> [conf-body-mode]
         # shellcheck disable=SC2034  # read by the sourced Avahi helper
         PITHEAD_AVAHI_CONF="$PWD/avahi.conf"
         ensure_etc_overlay() { printf 'overlay\n' >>calls; }
+        appliance_mdns_taken() { return 1; }
+        appliance_mdns_settle() { :; }
         sudo_sed() { sed -i.bak "$1" "$2" && rm -f "$2.bak"; }
         case "$op" in
         list) appliance_mdns_interfaces ;;
@@ -237,5 +253,5 @@ no allow-interfaces line'
 # The wiring the defect needed: an appliance on the default "auto" name has no label to reconcile
 # and was returning before Avahi was ever touched, so it kept announcing itself on the bridges.
 assert_eq "an auto-named appliance still refreshes Avahi" "$(md_run reconcile)" \
-    'calls=overlay systemctl try-restart avahi-daemon.service '
+    'calls=overlay overlay hostnamectl hostname pithead networkctl reconfigure enp1s0 systemctl try-restart avahi-daemon.service '
 unset MD

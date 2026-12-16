@@ -27,8 +27,8 @@ setup_confirmed() {
     preflight_resources
     check_stratum_exposure setup
     load_preserved_state
-    resolve_dashboard_host "interactive"
     reconcile_appliance_hostname
+    resolve_dashboard_host "interactive"
     prepare_directories
     render_env
     provision_tor

@@ -307,7 +307,7 @@ publish_rig_defaults() { # <spool-dir>
     if timeout 3 bash -c "</dev/tcp/${probe%:*}/${probe##*:}" 2>/dev/null; then
         pool="$probe"
     fi
-    jq -n --arg pool "$pool" --arg worker "$(hostname)" \
+    jq -n --arg pool "$pool" --arg worker "$(rig_default_worker)" \
         '{worker: $worker} + (if $pool == "" then {} else {pool: $pool} end)' | wizard_spool_publish "$1" rig-defaults.json cat
 }
 
@@ -345,11 +345,11 @@ firstboot_consume_rig() ( # <spool-dir>
     # The control token (#1836) survives a "Set up again" that keeps the role AND the worker name
     # (#1318): the coordinator adopted THIS worker with THIS token. Any other change mints a new one.
     local keep_tok=""
-    [ "$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)" = "${worker:-$(hostname)}" ] &&
+    [ "$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)" = "${worker:-$(rig_default_worker)}" ] &&
         keep_tok=$(jq -r '.access_token // ""' "$PWD/rig.json" 2>/dev/null)
     if ! (
         umask 077
-        jq --arg w "${worker:-$(hostname)}" --arg t "$keep_tok" '{pool: .pool, worker: $w}
+        jq --arg w "${worker:-$(rig_default_worker)}" --arg t "$keep_tok" '{pool: .pool, worker: $w}
         + (if (.stratum_password // "") == "" then {} else {stratum_password: .stratum_password} end)
         + (if $t == "" then {} else {access_token: $t} end)' \
             "$req" >"${snap%/*}/rig.json" 2>/dev/null && mv -fT "${snap%/*}/rig.json" "$PWD/rig.json"

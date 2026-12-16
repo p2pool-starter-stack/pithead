@@ -61,8 +61,8 @@ render_derived() {
     parse_and_validate_config
     load_preserved_state
     ensure_directories
-    resolve_dashboard_host # non-interactive
     reconcile_appliance_hostname
+    resolve_dashboard_host
     DEPLOYMENT_COMPLETED=true
     render_env "$ENV_FILE"
     provision_node_onions
