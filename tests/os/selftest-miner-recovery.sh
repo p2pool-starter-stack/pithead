@@ -212,10 +212,10 @@ for condition in active disabled rig busy custom-busy api http missing malformed
     esac
     tick 1400
     no_restart
-    [ ! -e "$work/state" ]
+    case "$condition" in api | http | missing | malformed | string | boolean | negative) [ "$(cat "$work/state")" = 1000 ] ;; *) [ ! -e "$work/state" ] ;; esac
     export MINER_ACTIVE=true PROXY_WORKERS='{"mode":"rig_id","workers":[]}'
     unset API_FAIL HTTP_FAIL
-    rm -f "$work/stack/machine-role"
+    rm -f "$work/stack/machine-role" "$work/state"
     printf '{"local_miner":{"enabled":true}}\n' >"$work/stack/config.json"
     if [ "$condition" = busy ] || [ "$condition" = custom-busy ]; then
         flock -u 8

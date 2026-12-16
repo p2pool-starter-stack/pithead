@@ -92,6 +92,70 @@ Caddy stability and the dashboard response after the real CLI restore and `up`.
 `tests/os/selftest-wizard-startup.sh` drives the generated wizard through that window and
 round preparation, with retained-config retry and installer controls.
 
+## Proof manifest
+
+`tests/proof-manifest.json` is the versioned contract of what each required gate runs
+today. `scripts/lint/proof-manifest.py` generates it from the workflows, the `Makefile`
+and the bench drivers; nothing in it is written by hand. Files come from `git ls-files`,
+so untracked local files never enter it.
+
+- `github_gates` has one entry per job of every workflow that triggers on `pull_request`:
+  the workflow and job, the job's `if:` condition, the pull-request path and branch filters
+  (`"all"` when there is none), the runner platforms, the matrix axes (the five Shell blocks
+  with the suites each sources, the nine prerequisite fragments), the Make targets the job
+  reaches, the test files those commands name or glob, and the coverage thresholds they
+  enforce (80% total, 90% changed-line). A test script a step names directly under
+  `tests/<area>/` is a harness when it names other scripts in its directory: the entry adds
+  every script there that it, or a script it pulls in, names. Per harness, `harness_sources`
+  lists the scripts the harness names itself, and `harness_calls` the top-level shell functions
+  defined in that closure whose names appear in the harness outside comments and definition
+  lines, the same word rule the KVM entries use.
+- `bench_tiers` lists the `tier4-kvm` phases from `tests/os/run.sh` (`all` names the phases it
+  runs). Each phase entry follows the shell call graph from the phase function across every
+  top-level function defined in a `tests/os` script. Any word in a reached function body that
+  names a defined function counts as a call, whether it sits in an `if`, a `case` arm, after
+  an environment assignment or as an argument. The entry adds the scripts a reached function
+  names, and the scripts each reached file sources at top level. A script named with a
+  directory part (`$SCRIPT_DIR/../integration/run.sh`, `tests/os/lib/core.sh`) resolves only to the
+  tracked file at that path, so the e2e harness a phase runs is never mistaken for the KVM
+  driver `tests/os/run.sh`. An absolute path outside the repository, such as a file copied into
+  a container, falls back to the file's name. A column-0 `}` inside a heredoc does not end the
+  function around it. `tests` lists those files,
+  and `calls` the reached functions. `tier4-e2e` lists the modes with the harness phase flags each passes, the
+  flags a borrowed miner adds, and for `tests/integration/run.sh` the same harness record:
+  `harness_tests`, `harness_sources` and `harness_calls`.
+- `unknown_change_policy` keeps every gate required for a change no entry maps to or that
+  touches shared inputs. The manifest widens the proof a change gets; it never narrows it.
+
+`make test-tools` runs `python3 scripts/lint/proof-manifest.py --check`, so the Shell
+standalone job fails when the committed file differs from a fresh generation. Dropping a
+Make test, a threshold, a matrix leg, a stack-block suite, a KVM phase, a KVM leg call, a
+module the harness sources itself or a harness call to one of its functions shows up as a
+manifest diff in review. After an intended
+change, run `python3 scripts/lint/proof-manifest.py` and commit the result.
+`scripts/lint/test-proof-manifest.py` checks the required entries, that a stale or missing
+manifest fails the check, that an untracked workflow file changes nothing, and that deleting
+one source line regenerates a different entry: a stack-block suite, a KVM phase dispatch, the
+`phase_update_dashboard`, `rig_update_leg`, `_phase_reset_config` (in an `if`), the stack
+phase's `miner_backup_trial`,
+`rig_adopt_leg` (nested in a leg) and `provision_setup_failure_recovery` KVM leg calls, the e2e `run_lifecycle` call and
+the `run-svc-restart.sh` and `run-tari-wallet.sh` sources, the mini-stack payout scenario
+source, the macOS soak probe's `soak-record.sh` source and the stack suite's
+`tests/stack/lib/suite-blocks.sh` source.
+
+Closures are static: they follow file names and shell function calls, so an entry can list
+code a given run skips. The manifest does not see a removed assertion inside a file, a
+removed call to a function that reached code still names elsewhere (a mention in a quoted
+string, a `grep` pattern or a self-test helper counts), or a module dropped by a nested
+script when another script in the closure still names it. The `test-dashboard`,
+`test-frontend` and `test-browser` recipes are not read for files: their entries list every
+test file under the directory each one runs, so a recipe that stops running them is not a
+diff. Step-level `if:` conditions are not recorded, so the Shell standalone shard entry lists
+the union of its shards' tests; `scripts/lint/test-shell-aggregate.py` checks the shard
+selectors. It records no per-assertion identities, release-only e2e modes
+(xvb, image-upgrade) or timing baselines. No bench-ci or release gate reads it yet; those
+follow once consumers agree the contract (#3891).
+
 ## What a PR must prove
 
 The tier a change needs follows from the paths its diff touches, never from the size of the diff or
@@ -659,7 +723,7 @@ cannot import `requests` and `uv` exists, and otherwise uses `python3`.
 | Tier | Needs on the host | Runs in the container? |
 |---|---|---|
 | 1 — dashboard pytest | `uv` only; it fetches the CPython pinned by `dashboard/.python-version`. No Docker, any OS. | Yes |
-| 1 — frontend `node --test` | Node 20. No Docker, any OS. | Yes |
+| 1 — frontend `node --test` | Node 22. No Docker, any OS. | Yes |
 | 1 — shell suite (`tests/stack/`) | **Linux, GNU coreutils, non-root**, and a longer tool list than it looks: `bash`, `jq` **1.7 or newer**, `e2fsprogs`, a system `python3` on PATH, `xxd`, `sudo`, and a **UTF-8 locale**. Refuses on Darwin (#2041); root bypasses the permission-denied fixtures. Missing system Python, xxd, or a UTF-8 locale fails *quietly* — see the note below. | Yes — the container is how a non-Linux host runs this at all |
 | 1 — netwatch selftest | Docker: it builds the pinned harness images and asks each tool for its version. | Yes (host daemon via the socket) |
 | 2 — fakes contract | `uv` only. Docker-free by design. | Yes |
@@ -667,7 +731,7 @@ cannot import `requests` and `uv` exists, and otherwise uses `python3`.
 | 4 — live matrix | `ssh` (or `--local`), plus a **reserved, provisioned, already-synced stack** to point at. The harness applies configs and recreates containers, so it owns that box for the run even though it only reads the chain dirs. | The driver does. The box is external either way — the container removes a toolchain dependency, not the hardware reservation. |
 | 1 — standalone soak probe self-test | Linux or macOS, Bash 3.2 or newer, Python 3 and jq. `bash tests/os/soak-probe.sh --self-test` uses canned readings and stubbed SSH. Linux runs through the shell suite; the Shell workflow checks system and Homebrew Bash with BSD userland on macOS. | Yes, but not required |
 | 4 — appliance battery | **Native Linux with KVM and libvirt**, hugepages, root, a built image, and a reachable registry for bench builds (#2043). | **No.** No container supplies `/dev/kvm` on macOS or Windows. This tier stays on the Linux bench. |
-| `lint` (runs inside `make test`) | The exact pins or nothing: shellcheck 0.11.0 and shfmt 3.13.1 (the gate refuses any other version), `uv` for ruff, Node/`npx` for Biome, markdownlint and taplo, Docker for `buf`, and `git` — most gates enumerate through `git ls-files`. | Yes |
+| `lint` (runs inside `make test`) | The exact pins or nothing: shellcheck 0.11.0 and shfmt 3.13.1 (the gate refuses any other version), `uv` for ruff, Node 22 or newer and `npm ci` for Biome, markdownlint-cli2 and taplo (pinned in `.config/package-lock.json`), Docker for `buf`, and `git` — most gates enumerate through `git ls-files`. | Yes |
 
 A missing tool in this suite does not announce itself. Measured while building the image
 (#2078), each of these produced a **wrong verdict rather than an error**, which is the exact
