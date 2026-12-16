@@ -88,8 +88,9 @@ jobs:
         run: |
           set -Eeuo pipefail
           cd src
-          uvx zizmor@1.25.2 --format json --no-exit-codes .github/workflows/ >../out/zizmor.json
-          jq -e 'type == "array"' ../out/zizmor.json >/dev/null
+          uvx zizmor@1.25.2 --format json --no-exit-codes .github/workflows/ >"$RUNNER_TEMP/zizmor.json"
+          jq -e 'type == "array"' "$RUNNER_TEMP/zizmor.json" >/dev/null
+          bash ../scripts/watch/security-issue.sh reduce-zizmor "$RUNNER_TEMP/zizmor.json" >../out/zizmor.json
       - name: Upload this ref's scan output
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

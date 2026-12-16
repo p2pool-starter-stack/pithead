@@ -108,11 +108,11 @@ that has stopped looks different from one with nothing to say.
 
 ## The Monday sweep, and who reads it
 
-CI runs a weekly CVE sweep on Mondays at 05:00 UTC from `develop`. It answers two questions with
-two jobs: `build-images` rebuilds the stack images from the branch and scans them, while
-`os-rootfs.yml` does the same for the appliance rootfs, so a fixable CVE is caught before a cut;
-`sweep-shipped` in `security-sweep.yml` scans all six images already published, each tag resolved to a
-digest, every day, so a CVE in the bytes users are running is caught after one.
+CI runs a weekly CVE sweep on Mondays at 05:00 UTC from `develop`: `build-images` rebuilds the stack
+images from the branch and scans them, while `os-rootfs.yml` does the same for the appliance rootfs,
+so a fixable CVE is caught before a cut. A second sweep runs every day in `security-sweep.yml`:
+`sweep-shipped` scans all six images already published, each tag resolved to a digest, so a CVE in
+the bytes users are running is caught after one.
 
 A digest-pinned base can lag a published security fix until upstream rebuilds the image. The Alpine
 image builds name the base's openssl and musl packages in their apk upgrade list, and the Debian

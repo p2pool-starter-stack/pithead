@@ -12,6 +12,7 @@ finding set changes, closed when the finding set is empty. It does no scanning.
 
   security-issue.sh render-ref <dir>        osv.json + zizmor.json + ref.txt of one swept ref -> body (empty when clean)
   security-issue.sh render-red <cadence>    latest red scheduled runs from scheduled-run-watch's cadence.json
+  security-issue.sh reduce-zizmor <file>    zizmor report -> severities only, the form that may leave the scan job
   security-issue.sh title-ref <ref>         the issue title for a swept ref
   security-issue.sh upsert <title> <file>   create/edit/close; an empty <file> means clean
   security-issue.sh --self-test
@@ -38,6 +39,10 @@ zizmor_rows() {
             line: ((.locations[0].concrete.location.start_point.row // 0) + 1)}]
         | unique_by(.ident + .file + (.line | tostring)) | sort_by(.file, .line)[]
         | [.ident, .sev, "\(.file):\(.line)", .desc] | @tsv' "$1"
+}
+
+reduce_zizmor() {
+    jq -c '[to_entries[] | {ident: ("finding-" + (.key | tostring)), desc: "-", determinations: {severity: .value.determinations.severity}}]' "$1"
 }
 
 hash_of() { sort | cksum | cut -d' ' -f1; }
@@ -152,6 +157,12 @@ E
     out2="$(render_ref "$t/r")"
     st "a workflow finding is counted by severity" "$(printf '%s' "$out2" | grep -c 'by severity: 1 High\.$')" "1"
     st "a workflow finding's audit, location and text stay out of the issue" "$(printf '%s' "$out2" | grep -c -e template-injection -e 'a.yml' -e 'code injection')" "0"
+    reduce_zizmor "$t/r/zizmor.json" >"$t/r/zr.json"
+    st "the reduced zizmor report keeps no audit, path or text" "$(grep -c -e template-injection -e 'a.yml' -e 'code injection' "$t/r/zr.json")" "0"
+    cp "$t/r/zizmor.json" "$t/zfull.json"
+    cp "$t/r/zr.json" "$t/r/zizmor.json"
+    st "the reduced report renders the same severity count" "$(render_ref "$t/r" | grep -c 'by severity: 1 High\.$')" "1"
+    cp "$t/zfull.json" "$t/r/zizmor.json"
     st "a changed finding set changes the marker" "$([ "$(printf '%s' "$out" | head -1)" != "$(printf '%s' "$out2" | head -1)" ] && echo yes)" "yes"
     st "the same findings keep the marker" "$([ "$(printf '%s' "$out2" | head -1)" = "$(render_ref "$t/r" | head -1)" ] && echo yes)" "yes"
     printf '{"results": [' >"$t/r/osv.json"
@@ -224,6 +235,10 @@ render-ref)
 render-red)
     [ $# -eq 2 ] || usage
     render_red "$2"
+    ;;
+reduce-zizmor)
+    [ $# -eq 2 ] || usage
+    reduce_zizmor "$2"
     ;;
 title-ref)
     [ $# -eq 2 ] || usage
