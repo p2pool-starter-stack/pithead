@@ -6726,6 +6726,7 @@
       "id": "ci/lint-surfaces",
       "job": "lint-surfaces",
       "make_targets": [
+        "lint-bench-refs",
         "lint-docs-voice",
         "lint-file-budget",
         "lint-js",
@@ -6750,6 +6751,7 @@
       "pull_request_paths": "all",
       "tests": [
         "scripts/build-pithead.sh",
+        "scripts/lint/lint-bench-refs.sh",
         "scripts/lint/lint-docs-voice.sh",
         "scripts/lint/lint-file-budget.sh",
         "scripts/lint/lint-operator-strings.sh",
