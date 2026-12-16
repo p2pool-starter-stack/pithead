@@ -86,12 +86,18 @@ run_check() { # <compose-file>
         printf 'NO PINS FOUND: %s yielded no tag@sha256 image references. The extraction no longer matches the file, so nothing was checked — this is a broken gate, not a clean one.\n' "$compose_file"
         return 1
     fi
+    local reported=0
     if [ "${RESOLVE_PINS_MISMATCH_OK:-0}" = 1 ]; then
+        reported=$mismatched
         mismatched=0
     fi
     if [ "$((failed + mismatched))" -gt 0 ]; then
         printf '\n%s\n' "$failed lookup(s) unchecked, $mismatched pin(s) mismatched. Fix before cutting."
         return 1
+    fi
+    if [ "$reported" -gt 0 ]; then
+        printf '\n%s\n' "$reported pin(s) mismatched (reported, not failed). Fix before cutting."
+        return 0
     fi
     printf '\nEvery third-party image pin matches what its registry resolves that tag to.\n'
     return 0
@@ -139,6 +145,7 @@ EOF
     if out="$(RESOLVE_PINS_MISMATCH_OK=1 run_check "$fx2" 2>&1)"; then rc=0; else rc=$?; fi
     st "report mode prints a mismatch and still exits 0" "$rc" "0"
     st "report mode still names the mismatch" "$(printf '%s' "$out" | grep -c MISMATCH)" "1"
+    st "report mode never says every pin matches" "$(printf '%s' "$out" | grep -c 'Every third-party image pin matches')" "0"
 
     docker() { return 1; }
     if out="$(run_check "$fx2" 2>&1)"; then rc=0; else rc=$?; fi
