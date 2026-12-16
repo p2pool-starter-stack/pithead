@@ -15,9 +15,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 - The **Stack Topology & Egress** panel shows the host's own traffic: a scope pill, host-OS nodes for time sync, OS and release fetches and image pulls, a warning when the host audit counted flows outside the allowlist, and a not-observed notice when the audit table is not loaded. `GET /api/system/egress-audit` and `egress_audit` in `/api/state` expose the counters (#4415, #4416, #4417).
 - With `tor.auto_heal`, a Tor stuck at 95% bootstrap with no circuit and an up guard (a relay refusing circuit creation) is cured by a guard rotation (`DROPGUARDS`) on the NEWNYM budget instead of a refresh that keeps the guards, and the heal never restarts Tor after one (#4121).
-- Log hygiene (#4159): P2Pool's one-second retry lines (the sync wait line and, on a separate limit, its failed RPC
-  requests) and xmrig-proxy's "connection refused" lines show once a minute with a count of
-  the hidden repeats. The dashboard's worker guard now reads either sync line over the last 80 seconds instead of 30,
+- Log hygiene (#4159): P2Pool's one-second retry lines and xmrig-proxy's "connection refused" lines show at most once a
+  minute per kind, with a count of the hidden repeats: the sync wait line and the connect error each
+  have one limit, and the other retries of each daemon share a second one. The dashboard's worker guard now reads either sync line over the last 80 seconds instead of 30,
   so a node that stays unsynchronized still stops the proxy. The rendered Caddyfile is `caddy fmt` clean and serves
   no HTTP/3 (no UDP listener, no plain-listener HTTP/2 notice), monerod hides its txpool "Transaction not found"
   error, the Access log view no longer lists the trusted boot-health probe, and both Docker socket proxies give
