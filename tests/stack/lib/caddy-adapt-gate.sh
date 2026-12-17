@@ -8,7 +8,7 @@ caddy_adapt_gate_classify() {
     if [ "$rc" -eq 0 ]; then
         printf 'adapt\n'
     elif [ "$rc" -eq 125 ] ||
-        grep -qEi 'error response from daemon|cannot connect to the docker daemon|failed to connect to the docker api|unable to find image|pull access denied|toomanyrequests|unauthorized: (incorrect username or password|authentication required)|denied: requested access to the resource is denied|oci runtime error|failed to stat active key|snapshot .* does not exist' \
+        grep -qEi 'error response from daemon|cannot connect to the docker daemon|failed to connect to the docker api|unable to find image|pull access denied|toomanyrequests|unauthorized: (incorrect username or password|authentication required)|denied: requested access to the resource is denied|oci runtime error' \
             "$err" 2>/dev/null; then
         printf 'runtime\n'
     else
@@ -35,9 +35,6 @@ caddy_adapt_gate_prepare() {
             sed -n '1,20p' "$err"
         } >>"$CADDY_TEST_STDERR_LOG"
         CADDY_TEST_GATE_REASON="docker could not pull the pinned Caddy image (attempt $attempt of $attempts, exit $rc)"
-        if [ "$attempt" -lt "$attempts" ] && [ "${CADDY_TEST_GATE_PULL_BACKOFF:-5}" -gt 0 ]; then
-            sleep "${CADDY_TEST_GATE_PULL_BACKOFF:-5}"
-        fi
         attempt=$((attempt + 1))
     done
     return 1
