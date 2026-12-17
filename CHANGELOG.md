@@ -24,7 +24,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Removed
 
-- The `notifications.tor` config key. Webhook and ntfy alerts always ride Tor, except to a private IP literal, which is posted directly. `apply` drops the key at `true` and logs one line; any other value stops `apply` with a message naming the key. See [Configuration › Removed settings](docs/configuration.md#removed-settings) (#4708).
+- The `notifications.tor` config key. Webhook and ntfy alerts always ride Tor, except to a private IP literal, which is posted directly. The key is dropped at `true` with one log line. Any other value stops `apply` with a message naming the key; the boot render, `setup`, `backup` and restore drop it with a warning instead, so an appliance update does not fail on it. See [Configuration › Removed settings](docs/configuration.md#removed-settings) (#4708).
 
 ### Fixed
 

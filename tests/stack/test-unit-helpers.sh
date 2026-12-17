@@ -149,17 +149,54 @@ assert_eq "one log line names the key" "$(printf '%s\n' "$rk_out" | grep -c 'not
 rk_out="$(run_sourced "$RK" migrate_removed_config_keys 2>&1)"
 assert_not_contains "a second run is silent" "$rk_out" "notifications.tor"
 printf '{"notifications":{"tor":false}}' >"$RK/config.json"
-rk_out="$(run_sourced "$RK" migrate_removed_config_keys 2>&1)"
-assert_rc "notifications.tor=false is refused" "$?" "1"
+rk_out="$(run_sourced "$RK" eval 'PITHEAD_STRICT_REMOVED_KEYS=1; migrate_removed_config_keys' 2>&1)"
+assert_rc "apply refuses notifications.tor=false" "$?" "1"
 assert_contains "the refusal names the key" "$rk_out" "notifications.tor was removed"
 assert_contains "the refusal says why" "$rk_out" "always ride Tor"
 assert_contains "the refusal says what to do" "$rk_out" "IP address instead of a hostname"
+assert_contains "the refusal says to delete the key" "$rk_out" "delete the key, and give a LAN"
 assert_eq "a refusal leaves the file alone" "$(jq -r '.notifications.tor' "$RK/config.json")" "false"
-rk_out="$(run_sourced "$RK" eval 'PITHEAD_DRY_RUN=1; migrate_removed_config_keys' 2>&1)"
-assert_rc "a dry run refuses it too" "$?" "1"
+rk_out="$(run_sourced "$RK" eval 'PITHEAD_STRICT_REMOVED_KEYS=1; PITHEAD_DRY_RUN=1; migrate_removed_config_keys' 2>&1)"
+assert_rc "an apply dry run refuses it too" "$?" "1"
+printf '{"notifications":{"tor":null}}' >"$RK/config.json"
+rk_out="$(run_sourced "$RK" eval 'PITHEAD_STRICT_REMOVED_KEYS=1; migrate_removed_config_keys' 2>&1)"
+assert_rc "apply refuses a non-boolean notifications.tor" "$?" "1"
+assert_contains "the non-boolean refusal names the key" "$rk_out" "something other than true"
+printf '{"notifications":{"tor":false},"p2pool":{"pool":"nano"}}' >"$RK/config.json"
+rk_out="$(run_sourced "$RK" migrate_removed_config_keys 2>&1)"
+assert_rc "outside apply, notifications.tor=false is dropped instead of refused" "$?" "0"
+assert_eq "outside apply the key is dropped, everything else kept" "$(jq -c . "$RK/config.json")" '{"notifications":{},"p2pool":{"pool":"nano"}}'
+assert_eq "outside apply one warning names the key and what to do" "$(printf '%s\n' "$rk_out" | grep -c 'WARNING.*notifications.tor was removed.*IP address instead of a hostname')" "1"
+printf '{"notifications":{"tor":true}}' >"$RK/config.json"
+rk_out="$(run_sourced "$RK" eval 'mv() { return 1; }; migrate_removed_config_keys' 2>&1)"
+assert_rc "a config that cannot be rewritten does not fail the run" "$?" "0"
+assert_contains "a failed rewrite warns to delete the key by hand" "$rk_out" "Could not drop the removed notifications.tor key"
+assert_eq "a failed rewrite leaves the file and no temp copy" "$(jq -c . "$RK/config.json") $(find "$RK" -name 'config.json.*' | wc -l)" '{"notifications":{"tor":true}} 0'
+printf '{"notifications":{"tor":false}}' >"$RK/config.json"
+rk_out="$(run_sourced "$RK" eval 'mv() { return 1; }; migrate_removed_config_keys' 2>&1)"
+assert_rc "outside apply a clearnet value that cannot be rewritten does not fail the run" "$?" "0"
+assert_eq "it warns to delete it by hand and leaves the file" "$(printf '%s\n' "$rk_out" | grep -c 'Could not drop the removed notifications.tor key') $(jq -c . "$RK/config.json")" '1 {"notifications":{"tor":false}}'
 printf '{"notifications":{"webhooks":[]}}' >"$RK/config.json"
 run_sourced "$RK" migrate_removed_config_keys >/dev/null 2>&1
 assert_rc "a config without the key is untouched" "$?" "0"
+
+echo "== unit: boot render drops notifications.tor=false where apply refuses it (#4708) =="
+RKS="$SANDBOX/rk-render"
+mkdir -p "$RKS/bin"
+cp "$STACK" "$RKS/pithead" && chmod +x "$RKS/pithead"
+cp -R "$(dirname "$STACK")/build" "$RKS/build"
+make_stubs "$RKS/bin"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false} }\n' "$VALID_PRIMARY" >"$RKS/config.json"
+(cd "$RKS" && printf '\nn\n' | DOCKER_LOG=/dev/null PATH="$RKS/bin:$PATH" ./pithead setup --skip-deps --skip-optimize >/dev/null 2>&1)
+jq '.notifications = {"webhooks":["http://192.168.1.5/hook"],"tor":false}' "$RKS/config.json" >"$RKS/c.json" && mv "$RKS/c.json" "$RKS/config.json"
+rks_out=$(cd "$RKS" && DOCKER_LOG=/dev/null PATH="$RKS/bin:$PATH" ./pithead apply --dry-run --porcelain 2>&1)
+assert_rc "apply --dry-run refuses notifications.tor=false" "$?" "1"
+assert_contains "the apply refusal names the key" "$rks_out" "notifications.tor was removed"
+rks_out=$(cd "$RKS" && DOCKER_LOG=/dev/null PATH="$RKS/bin:$PATH" ./pithead render 2>&1)
+assert_rc "render (every appliance boot) accepts notifications.tor=false" "$?" "0"
+assert_contains "render warns that it dropped the key" "$rks_out" "notifications.tor was removed"
+assert_eq "render drops the key and keeps the webhook" "$(jq -c .notifications "$RKS/config.json")" '{"webhooks":["http://192.168.1.5/hook"]}'
+unset RK RKS rk_out rks_out
 
 # The XvB tier thresholds are hard-coded in config.py (TIER_DEFAULTS) and stated explicitly in
 # docs/architecture.md. Drift guard: each config value must match the doc's human form, so the

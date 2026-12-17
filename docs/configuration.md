@@ -395,7 +395,7 @@ interface while the rule is missing is also fixed by `./pithead up`.
 
 | Removed key | Why | An existing config |
 |---|---|---|
-| `notifications.tor` | Webhook and ntfy alerts always ride Tor, except to a private IP literal, which is posted directly. | `true` is dropped and `apply` logs one line saying so. Any other value stops `apply` with a message naming the key. Delete the key and, for a LAN webhook or ntfy target given by hostname, change it to its IP address. |
+| `notifications.tor` | Webhook and ntfy alerts always ride Tor, except to a private IP literal, which is posted directly. | `true` is dropped and one log line says so. Any other value stops `apply` and `apply --dry-run` (including a dashboard preview) with a message naming the key. Every other command (the render on each appliance boot, `setup`, `backup`) drops any value with a warning instead, so an appliance update never fails on it; a restored or first-boot config is accepted and the key is dropped when that config is set up. A dry run drops nothing. Delete the key and, for a LAN webhook or ntfy target given by hostname, change it to its IP address. |
 
 ## Data directories
 
