@@ -39,6 +39,7 @@ from mining_dashboard.web.views.charts import build_chart
 
 # The header's address block lives in web/views/header.py (#1853): the hostname/IP line and the
 # .onion URL under it are ways IN to the machine, not readings off it.
+from mining_dashboard.web.views.donation_views import build_donation, build_donation_history
 from mining_dashboard.web.views.header import dashboard_onion, host_display_addr
 from mining_dashboard.web.views.infra_views import (
     _shorten,
@@ -336,17 +337,14 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         "raffle_eligible": build_raffle_eligibility(metrics),
         "raffle_wins": build_raffle_log(raffle_wins),
         "proxy_workers": metrics.workers_online,
-        # Confirmed payouts (#381): the stored list rides in when the feature is on, else None
-        # (feature off → earnings shows only the estimate). Built above, before the payload.
         "earnings": earnings,
-        # Expected vs actual, one row per stream (#808) — the Simple view's earnings figure.
-        # Built above, from the face-value earnings dict, before the #902 tempering.
         "earnings_summary": earnings_summary,
         "xvb_calc": build_xvb_calc(metrics, state_mgr, realization=xvb_realized),
-        # On a backup stack, the XvB controller state last pulled from the primary (#249) — held as
-        # standby, adopted only at failover. None on a single stack (nothing pulls). Inspectable so
-        # an operator can confirm the backup is warm before it takes over.
         "xvb_standby": state_mgr.get_xvb_standby(),
+        "donation": build_donation(state_mgr),
+        "donation_history": build_donation_history(
+            state_mgr.get_donation_history(), range_arg, window
+        ),
         "tari": build_tari(data),
         "workers": build_workers(data.get("workers", []), data.get("rigforge_release")),
         # Fleet power draw / efficiency and (once a price is set) net profit after power (#260),

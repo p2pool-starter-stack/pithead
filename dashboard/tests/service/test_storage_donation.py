@@ -1,0 +1,114 @@
+import json
+import logging
+import sqlite3
+import time
+
+import pytest
+
+from mining_dashboard.config.config import HISTORY_RETENTION_SEC
+from mining_dashboard.service.donation import record as donation_record
+from mining_dashboard.service.storage_service import StateManager
+
+
+def test_rows_round_trip(state_manager):
+    now = time.time()
+    state_manager.add_donation_history(now - 600, 0.1, "P2POOL", True)
+    state_manager.add_donation_history(now, 0.0, "P2POOL", False)
+    rows = state_manager.get_donation_history()
+    assert [(r["routed_fraction"], r["mode"], r["ok"]) for r in rows] == [
+        (0.1, "P2POOL", 1),
+        (0.0, "P2POOL", 0),
+    ]
+    assert state_manager.get_donation_history(since=now - 1) == [rows[1]]
+
+
+def test_old_rows_are_pruned(state_manager, monkeypatch):
+    monkeypatch.setattr("random.random", lambda: 0.0)
+    now = time.time()
+    state_manager.add_donation_history(now - HISTORY_RETENTION_SEC - 10, 0.1, "x", True)
+    state_manager.add_donation_history(now, 0.2, "x", True)
+    assert [r["routed_fraction"] for r in state_manager.get_donation_history()] == [0.2]
+
+
+def test_existing_database_gains_the_table(tmp_path):
+    path = str(tmp_path / "old.db")
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE xvb_history (ts REAL)")
+    conn.commit()
+    conn.close()
+    sm = StateManager(db_path=path)
+    try:
+        sm.add_donation_history(1.0, 0.5, "m", True)
+        assert sm.get_donation_history()[0]["routed_fraction"] == 0.5
+    finally:
+        sm.close()
+
+
+def test_closed_handle_reads_empty(tmp_path):
+    sm = StateManager(db_path=str(tmp_path / "c.db"))
+    sm.close()
+    sm.add_donation_history(1.0)
+    assert sm.get_donation_history() == []
+
+
+def test_history_is_written_with_xvb_disabled(state_manager, monkeypatch):
+    monkeypatch.setattr("mining_dashboard.config.config.ENABLE_XVB", False)
+    state_manager.add_donation_history(5.0, 0.2, "P2POOL", True)
+    assert state_manager.get_donation_history()[0]["ts"] == 5.0
+    assert state_manager.get_xvb_history() == []
+
+
+def test_record_defaults_when_unset(state_manager):
+    assert donation_record.load_record(state_manager) == donation_record.default_record()
+
+
+def test_record_round_trips_and_survives_restart(tmp_path):
+    path = str(tmp_path / "r.db")
+    sm = StateManager(db_path=path)
+    saved = {
+        "debt_seconds": 90.0,
+        "last_slice_ts": 100.0,
+        "status": "fallback",
+        "endpoint_down_since": 50.0,
+    }
+    donation_record.save_record(sm, saved)
+    sm.close()
+    sm2 = StateManager(db_path=path)
+    try:
+        loaded = donation_record.load_record(sm2)
+        assert json.loads(sm2.get_kv(donation_record.KEY))["status"] == "fallback"
+        assert loaded["debt_seconds"] == 90.0
+        assert loaded["endpoint_down_since"] == 50.0
+        assert loaded["status"] == "fallback"
+    finally:
+        sm2.close()
+
+
+@pytest.mark.parametrize("raw", ["{not json", "[1]", '"s"'])
+def test_corrupt_record_reads_default_and_logs_once(state_manager, raw, caplog):
+    donation_record._warned.clear()
+    state_manager.set_kv(donation_record.KEY, raw)
+    with caplog.at_level(logging.WARNING):
+        first = donation_record.load_record(state_manager)
+        second = donation_record.load_record(state_manager)
+    assert first == second == donation_record.default_record()
+    assert len([r for r in caplog.records if r.message.startswith("donation:")]) == 1
+
+
+def test_record_drops_invalid_fields(state_manager):
+    state_manager.set_kv(
+        donation_record.KEY,
+        json.dumps({"debt_seconds": "x", "status": "bogus", "last_slice_ts": True}),
+    )
+    assert donation_record.load_record(state_manager) == donation_record.default_record()
+
+
+def test_minutes_today_counts_only_ok_rows_of_the_current_day():
+    now = 3 * 86400 + 3600.0
+    rows = [
+        {"ts": 3 * 86400 - 5, "routed_fraction": 1.0, "ok": 1},
+        {"ts": 3 * 86400 + 10, "routed_fraction": 0.1, "ok": 1},
+        {"ts": 3 * 86400 + 700, "routed_fraction": 0.1, "ok": 0},
+        {"ts": 3 * 86400 + 1400, "routed_fraction": 0.2, "ok": 1},
+    ]
+    assert donation_record.minutes_today(rows, 600, now) == 3.0

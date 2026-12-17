@@ -194,6 +194,10 @@ class StorageSchemaMixin:
             "(ts REAL, avg_1h REAL, avg_24h REAL, fail_count INTEGER, "
             "donation_fraction REAL, mode TEXT)"
         )
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS donation_history "
+            "(ts REAL, routed_fraction REAL, mode TEXT, ok INTEGER)"
+        )
         # network_history: Monero network difficulty/height/reward + the pool's own hashrate,
         # sampled hourly wall-clock. 90-day retention.
         self._conn.execute(
