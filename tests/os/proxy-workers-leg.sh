@@ -28,7 +28,7 @@ _pw_wait() {
     done
 }
 
-# shellcheck disable=SC2154 # the runner's ip and the provisioner's dash_user/dash_pass.
+# shellcheck disable=SC2154
 _pw_state() {
     curl -sSk -u "$dash_user:$dash_pass" -m 10 "https://$ip/api/state" 2>/dev/null
 }
