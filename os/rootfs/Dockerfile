@@ -5,7 +5,7 @@ ARG COMPOSE_COMMIT=ed25575984c8dbd1ad137c93002d782f52478809
 ARG COSIGN_VERSION=v3.1.3
 ARG COSIGN_COMMIT=11926fa5bbbbde47e88fc006b625a17769b743b2
 ARG COMPOSE_GO_RAISES="golang.org/x/net@v0.64.0"
-ARG COSIGN_GO_RAISES="golang.org/x/mod@v0.41.0 golang.org/x/net@v0.64.0 google.golang.org/grpc@v1.83.2 github.com/klauspost/compress@v1.18.7 github.com/go-jose/go-jose/v4@v4.1.6"
+ARG COSIGN_GO_RAISES="golang.org/x/mod@v0.42.0 golang.org/x/net@v0.64.0 google.golang.org/grpc@v1.83.2 github.com/klauspost/compress@v1.18.7 github.com/go-jose/go-jose/v4@v4.1.6"
 ENV CGO_ENABLED=0
 
 COPY os/rootfs/fetch-go-source.sh /usr/local/bin/fetch-go-source
