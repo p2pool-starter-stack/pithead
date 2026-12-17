@@ -7,7 +7,7 @@ control results mount. This module reads it and applies it to the egress posture
 
 * rc 0 → ``enforced``: the configured backstop is live.
 * rc 1, 2, 4, 5 → ``missing``: absent, no tool, orphaned chain, or shadowed. Not fail-closed.
-* rc 3, no file, a malformed file, a check older than three intervals, or a ``checked_at`` in the future → ``unverified``. An
+* rc 3, no file, a malformed file, or a check older than three intervals → ``unverified``. An
   install whose ``up`` has not yet installed the timer must neither alarm nor show green.
 
 The file is typed on read, never coerced: ``rc`` must be a JSON integer and ``checked_at`` a finite

@@ -81,8 +81,9 @@ to `data/control/results/egress-status.json`. The dashboard reads that file:
   missing, nothing is shown as blocked, and one `clearnet_exposed` alert goes out. A second alert
   goes out when the check reads enforced again. Run `./pithead up` to reinstall the rules. The
   check never reinstalls them itself, so a flush stays visible until you act on it.
-- **Unverified** (no status file yet, an unreadable ruleset, no check for six minutes, or a file
-  whose fields are not a JSON integer `rc` and a finite JSON number `checked_at`): the panel and
+- **Unverified** (no status file yet, an unreadable ruleset, no check for six minutes, a
+  `checked_at` in the future, or a file whose fields are not a JSON integer `rc` and a finite JSON
+  number `checked_at`): the panel and
   badge warn that the state is unverified, and no alert goes out. A malformed file never reads as
   enforced.
 
