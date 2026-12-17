@@ -258,9 +258,8 @@ cat <<EOF
 - the pinned Caddy image rejects the #1037 bind/basic_auth directive collision
 - every successful Caddyfile from the existing DIY, appliance identity, auth, custom-port and
   onion render scenarios adapts to non-empty JSON
-- the pinned image is acquired once by a bounded pull backed off between attempts, and a refusal
-  that survives all of them aborts the suite with the registry's own message printed rather than
-  skipping the gate
+- the pinned image is acquired once by a bounded pull, and a refusal that survives all of them
+  aborts the suite with the registry's own message printed rather than skipping the gate
 - a render docker could not run is retried once and then recorded as unchecked, which the count
   gate refuses; a Caddy adapt rejection fails the gate and is never retried
 - the same split is proved without a daemon in

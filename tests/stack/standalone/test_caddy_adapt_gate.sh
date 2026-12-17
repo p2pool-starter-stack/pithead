@@ -67,7 +67,6 @@ gate_reset() {
     export CADDY_TEST_CALL_LOG="$GATE_TMP/calls.log"
     export CADDY_TEST_RUN_RC="$1"
     export CADDY_TEST_PULL_RC=0
-    export CADDY_TEST_GATE_PULL_BACKOFF=0
     CADDY_TEST_GATE_READY=1
     CADDY_TEST_GATE_REASON=""
 }
