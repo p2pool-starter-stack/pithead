@@ -219,7 +219,7 @@ readonly REMOVED_CONFIG_KEYS=(
     'notifications.tor|true|webhook and ntfy alerts always ride Tor, except to a private IP literal, which is posted directly|delete the key, and give a LAN webhook or ntfy target as an IP address instead of a hostname'
 )
 migrate_removed_config_keys() {
-    local entry key tor_only why instead path owner tmp="${CONFIG_FILE}.tmp"
+    local entry key tor_only why instead path owner tmp
     [ -f "$CONFIG_FILE" ] || return 0
     for entry in "${REMOVED_CONFIG_KEYS[@]}"; do
         IFS='|' read -r key tor_only why instead <<<"$entry"
@@ -229,16 +229,13 @@ migrate_removed_config_keys() {
             error "$key was removed: $why. $CONFIG_FILE sets it to something other than $tor_only; $instead."
         [ "$PITHEAD_DRY_RUN" -eq 1 ] && continue
         owner=$(stat -c '%u:%g' "$CONFIG_FILE" 2>/dev/null || stat -f '%u:%g' "$CONFIG_FILE" 2>/dev/null) || owner=""
-        if (
-            umask 077
-            jq --argjson p "$path" 'delpaths([$p])' "$CONFIG_FILE" >"$tmp" 2>/dev/null
-        ); then
+        tmp=$(umask 077 && mktemp "${CONFIG_FILE}.XXXXXX") || tmp=""
+        if [ -n "$tmp" ] && jq --argjson p "$path" 'delpaths([$p])' "$CONFIG_FILE" >"$tmp" 2>/dev/null; then
+            if [ -n "$owner" ]; then chown "$owner" "$tmp" 2>/dev/null || true; fi
             mv "$tmp" "$CONFIG_FILE"
-            chmod 600 "$CONFIG_FILE"
-            if [ -n "$owner" ]; then chown "$owner" "$CONFIG_FILE" 2>/dev/null || true; fi
             log "$key was removed ($why); dropped it from $CONFIG_FILE."
         else
-            rm -f "$tmp"
+            [ -z "$tmp" ] || rm -f "$tmp"
             warn "Could not drop the removed $key key from $CONFIG_FILE — delete it by hand; the dashboard config editor refuses commits until then."
         fi
     done
