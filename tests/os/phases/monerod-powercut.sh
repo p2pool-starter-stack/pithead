@@ -83,6 +83,8 @@ _powercut_restore() {
     }
 }
 _powercut_recovered() {
+    # shellcheck disable=SC2034
+    local SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}"
     local label="$1" names_before="$2" deadline names="" height="" died verdict
     deadline=$(($(date +%s) + POWERCUT_CONTAINERS_SEC))
     while [ "$(date +%s)" -lt "$deadline" ]; do
@@ -156,62 +158,66 @@ _powercut_scenario_recovery() {
     _powercut_restore "S2.final" "$before" || return 1
     _powercut_recovered "S2.final" "$1"
 }
-_powercut_control_setup() {
-    local src dir
+_powercut_control_apply() {
+    local src tries=0
     src=$(_ssh 'podman inspect monerod --format "{{range .Mounts}}{{if eq .Destination \"/home/ubuntu/.bitmonero\"}}{{.Source}}{{end}}{{end}}"' 2>/dev/null | tr -d '\r\n')
     [ -n "$src" ] || {
         printf 'the monerod data mount is unreadable'
         return 1
     }
-    dir="${src%/*}/powercut-control"
-    _ssh "set -e
-tpl=\$(podman inspect monerod --format '{{range .Mounts}}{{if eq .Destination \"/home/ubuntu/bitmonero.conf.template\"}}{{.Source}}{{end}}{{end}}')
-[ -f \"\$tpl\" ]
-mkdir -p '$dir' /etc/containers/systemd/monerod.container.d
-grep -v '^db-sync-mode=' \"\$tpl\" >'$dir/bitmonero.conf.template'
-echo 'db-sync-mode=fast' >>'$dir/bitmonero.conf.template'
-printf '[Container]\nVolume=%s:/powercut:ro\nEnvironment=TEMPLATE_PATH=/powercut/bitmonero.conf.template\n' '$dir' >/etc/containers/systemd/monerod.container.d/90-powercut.conf
-systemctl daemon-reload
-systemctl restart monerod.service" >/dev/null 2>&1 || {
-        printf 'the guest would not take a config override for monerod'
+    _ssh 'tpl=$(podman inspect monerod --format "{{range .Mounts}}{{if eq .Destination \"/home/ubuntu/bitmonero.conf.template\"}}{{.Source}}{{end}}{{end}}")
+[ -f "$tpl" ] || exit 2
+if ! grep -qx "db-sync-mode=fast" "$tpl"; then
+    mkdir -p /run/powercut-control
+    grep -v "^db-sync-mode=" "$tpl" >/run/powercut-control/template
+    echo "db-sync-mode=fast" >>/run/powercut-control/template
+    mount --bind /run/powercut-control/template "$tpl" || exit 3
+fi
+podman restart monerod >/dev/null' >/dev/null 2>&1 || {
+        printf 'the guest would not bind a fast-mode copy over the monerod config template (exit %s)' "$?"
         return 1
     }
-    local tries=0
     while [ "$tries" -lt 36 ]; do
         _ssh "grep -qx 'db-sync-mode=fast' '$src/bitmonero.conf'" 2>/dev/null && return 0
         sleep 5
         tries=$((tries + 1))
     done
-    printf 'the override was installed but monerod never rendered db-sync-mode=fast'
+    printf 'monerod never rendered db-sync-mode=fast from the bound template'
     return 1
 }
 _powercut_control_teardown() {
-    _ssh 'rm -rf /etc/containers/systemd/monerod.container.d/90-powercut.conf
-rmdir /etc/containers/systemd/monerod.container.d 2>/dev/null
-for d in /opt/pithead/data/powercut-control /data/pithead/data/powercut-control; do rm -rf "$d"; done
-systemctl daemon-reload
-systemctl restart monerod.service' >/dev/null 2>&1 || true
+    _ssh 'tpl=$(podman inspect monerod --format "{{range .Mounts}}{{if eq .Destination \"/home/ubuntu/bitmonero.conf.template\"}}{{.Source}}{{end}}{{end}}")
+[ -z "$tpl" ] || while mountpoint -q "$tpl"; do umount "$tpl" || break; done
+rm -rf /run/powercut-control
+podman restart monerod >/dev/null' >/dev/null 2>&1 || true
 }
 _powercut_scenario_control() {
     local off n=0 failed=0 reason line=""
     _powercut_informational_on
-    if reason=$(_powercut_control_setup); then
-        info "scenario 3 — db-sync-mode=fast control, offsets: $(powercut_offsets control)"
-        for off in $(powercut_offsets control); do
-            n=$((n + 1))
-            if ! _powercut_cycle "$off" "S3.$n" "$1"; then
-                failed=$((failed + 1))
-                line=$(_powercut_error_line)
-                break
-            fi
-        done
-        info "S3 (informational, never fails the phase): $(powercut_control_verdict "$failed" "$n" "$line")"
-    else
-        info "S3 skipped: $reason"
-        it_skip_leg "monerod-powercut scenario 3 (db-sync-mode=fast control)" "$reason" missing
-    fi
-    _powercut_control_teardown
+    info "scenario 3 — db-sync-mode=fast control, offsets: $(powercut_offsets control)"
+    for off in $(powercut_offsets control); do
+        if ! reason=$(_powercut_control_apply); then
+            [ "$n" -gt 0 ] || {
+                info "S3 skipped: $reason"
+                it_skip_leg "monerod-powercut scenario 3 (db-sync-mode=fast control)" "$reason" missing
+            }
+            [ "$n" -eq 0 ] || info "S3 stopped after $n cut(s): $reason"
+            break
+        fi
+        if ! powercut_budget_allows "$(($(date +%s) - POWERCUT_STARTED))" "$POWERCUT_CONTROL_END_LIMIT"; then
+            info "S3 stopped after $n cut(s): the phase budget is spent"
+            break
+        fi
+        n=$((n + 1))
+        if ! _powercut_cycle "$off" "S3.$n" "$1"; then
+            failed=$((failed + 1))
+            line=$(_powercut_error_line)
+            break
+        fi
+    done
+    [ "$n" -eq 0 ] || info "S3 (informational, never fails the phase): $(powercut_control_verdict "$failed" "$n" "$line")"
     if _wait_ssh 300; then
+        _powercut_control_teardown
         _powercut_recovered "S3.restore" "$1" >/dev/null 2>&1 || info "S3: the guest did not settle after the control override was removed"
     fi
     _powercut_informational_off
@@ -219,42 +225,46 @@ _powercut_scenario_control() {
 _powercut_scenario_full_volume() {
     _powercut_informational_on
     _powercut_full_volume_body "$1"
+    virsh domstate "$VM" 2>/dev/null | grep -q running || virsh start "$VM" >/dev/null 2>&1 || true
+    if _wait_ssh 300; then
+        _ssh "rm -f '$POWERCUT_FILL'; sync" >/dev/null 2>&1 || info "S4: the fill file could not be removed"
+    else
+        info "S4: the guest is unreachable, so the fill file $POWERCUT_FILL may remain on its data volume"
+    fi
     _powercut_informational_off
 }
 _powercut_full_volume_body() {
-    local src avail before fill
+    local src avail before
     src=$(_ssh 'podman inspect monerod --format "{{range .Mounts}}{{if eq .Destination \"/home/ubuntu/.bitmonero\"}}{{.Source}}{{end}}{{end}}"' 2>/dev/null | tr -d '\r\n')
     [ -n "$src" ] || {
         info "S4 skipped: the monerod data mount is unreadable"
         return 0
     }
-    fill="$src/../powercut-fill.bin"
+    POWERCUT_FILL="${src%/*}/powercut-fill.bin"
     avail=$(_ssh "df -B1 --output=avail '$src' | tail -n 1" 2>/dev/null | tr -d ' \r\n')
     if ! [[ "$avail" =~ ^[0-9]+$ ]] || [ "$avail" -lt 268435456 ]; then
         info "S4 skipped: the data volume's free space is unreadable or under 256 MiB (read: ${avail:-unreadable})"
         return 0
     fi
     info "scenario 4 — data volume filled to a 64 MiB margin ($avail bytes were free)"
-    _ssh "fallocate -l $((avail - 67108864)) '$fill' && sync" >/dev/null 2>&1 || {
+    _ssh "fallocate -l $((avail - 67108864)) '$POWERCUT_FILL' && sync" >/dev/null 2>&1 || {
         info "S4 skipped: the guest could not fill the data volume"
-        _ssh "rm -f '$fill'" >/dev/null 2>&1 || true
         return 0
     }
     before=$(_boot_id) || return 0
-    _powercut_cut 8 "S4" >/dev/null 2>&1
+    _powercut_cut 8 "S4" || return 0
     virsh start "$VM" >/dev/null 2>&1 || true
     _wait_new_boot "$before" 300 || return 0
     sleep 120
     info "S4 (informational): monerod after a cut on a nearly full data volume"
     _monerod_evidence
-    _ssh "rm -f '$fill'; sync" >/dev/null 2>&1 || info "S4: the fill file could not be removed"
-    _powercut_recovered "S4.restore" "$1" >/dev/null 2>&1 || info "S4: the guest did not settle after the fill file was removed"
 }
 phase_monerod_powercut() {
     # shellcheck disable=SC2034
     local img token="" jar="" scode="" marker="" tries=0 code="" pv_user="" pv_pass="" PROVISION_DASHBOARD_HOST=fixture-box OS_RESERVED_NODE_CONSUMER=0
     local started names_before deadline height=""
     started=$(date +%s)
+    POWERCUT_STARTED=$started
     _phase_provision_initial || {
         bad "monerod-powercut: local-node guest provisioning failed before the first cut"
         return 1

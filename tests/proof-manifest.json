@@ -6029,7 +6029,7 @@
             "_password_fixture_self_test",
             "_phase_provision_initial",
             "_phase_provision_initial_body",
-            "_powercut_control_setup",
+            "_powercut_control_apply",
             "_powercut_control_teardown",
             "_powercut_cut",
             "_powercut_cycle",
