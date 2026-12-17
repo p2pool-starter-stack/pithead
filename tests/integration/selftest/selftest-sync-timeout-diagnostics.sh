@@ -58,11 +58,15 @@ rx() {
         [ "$MONERO_MODE" = fail ] && return 255
         [ "$MONERO_MODE" = hugenl ] && {
             yes aaaa
-            return
+            return 1
+        }
+        [ "$MONERO_MODE" = hugeepipe ] && {
+            yes 'height=1 filler filler filler filler filler filler filler'
+            return 1
         }
         [ "$MONERO_MODE" = hugeutf8 ] && {
             yes 'éééééééééé'
-            return
+            return 1
         }
         [ "$MONERO_MODE" = huge ] && {
             yes 'height=1 filler filler filler filler filler filler filler'
@@ -137,27 +141,17 @@ assert_eq "truncating an oversized probe is not reported as a probe error" "$(gr
 assert_num_ge "oversized probe output stays within the retention bound" "$((SYNC_DIAG_MAX_BYTES - size))" 0
 
 fresh huge-epipe
-(
-    trap '' PIPE
-    MONERO_MODE=huge capture_sync_timeout_diagnostics subnet 2>/dev/null
-)
+MONERO_MODE=hugeepipe capture_sync_timeout_diagnostics subnet 2>/dev/null
 assert_eq "truncation is not a probe error when the producer exits 1 on EPIPE" "$(grep -c 'probe-error' "$(OUT_FILE)")" 0
 assert_contains "truncation is named with its bound" "$(cat "$(OUT_FILE)")" "probe-truncated: monero at $SYNC_DIAG_RAW_BYTES bytes"
 
 fresh hugenl
-(
-    trap '' PIPE
-    MONERO_MODE=hugenl capture_sync_timeout_diagnostics subnet 2>/dev/null
-)
+MONERO_MODE=hugenl capture_sync_timeout_diagnostics subnet 2>/dev/null
 assert_eq "a cut that lands on a newline is still truncation, not a probe error" "$(grep -c 'probe-error' "$(OUT_FILE)")" 0
 assert_contains "a cut on a newline is named as truncation" "$(cat "$(OUT_FILE)")" "probe-truncated: monero at $SYNC_DIAG_RAW_BYTES bytes"
 
 fresh hugeutf8
-(
-    export LC_ALL=C.UTF-8
-    trap '' PIPE
-    MONERO_MODE=hugeutf8 capture_sync_timeout_diagnostics subnet 2>/dev/null
-)
+LC_ALL=C.UTF-8 MONERO_MODE=hugeutf8 capture_sync_timeout_diagnostics subnet 2>/dev/null
 assert_eq "multibyte output is bounded by bytes, not characters" "$(grep -c 'probe-error' "$(OUT_FILE)")" 0
 assert_contains "multibyte truncation is named" "$(cat "$(OUT_FILE)")" "probe-truncated: monero at $SYNC_DIAG_RAW_BYTES bytes"
 
