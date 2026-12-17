@@ -8,8 +8,8 @@ source "$ROOT/tests/stack/lib.sh"
 # shellcheck source=tests/stack/lib/caddy-adapt-gate.sh
 source "$ROOT/tests/stack/lib/caddy-adapt-gate.sh"
 
-GATE_TMP="$(mktemp -d)"
-trap 'rm -rf "$GATE_TMP"' EXIT
+mk_tmpdir GATE_TMP
+trap 'rm -rf "$SANDBOX" "$GATE_TMP"' EXIT
 
 FAKEDOCKER="$GATE_TMP/fake-docker"
 cat >"$FAKEDOCKER" <<'STUB'
@@ -42,10 +42,11 @@ printf '{"level":"info"}\n' >"$GATE_TMP/adapted.json"
 gate_reset() {
     CADDY_TEST_RUN_OUT=""
     CADDY_TEST_RUN_ERR=""
+    CADDY_TEST_PULL_ERR=""
     if [ -n "$2" ]; then
         CADDY_TEST_RUN_ERR="$(cat "$2")"
     fi
-    export CADDY_TEST_RUN_OUT CADDY_TEST_RUN_ERR
+    export CADDY_TEST_RUN_OUT CADDY_TEST_RUN_ERR CADDY_TEST_PULL_ERR
     : >"$GATE_TMP/attempted.log"
     : >"$GATE_TMP/adapted.log"
     : >"$GATE_TMP/failed.log"
@@ -65,12 +66,18 @@ gate_reset() {
     export CADDY_TEST_STDERR_LOG="$GATE_TMP/adapt-stderr.log"
     export CADDY_TEST_CALL_LOG="$GATE_TMP/calls.log"
     export CADDY_TEST_RUN_RC="$1"
-    CADDY_TEST_PULL_RC=0
+    export CADDY_TEST_PULL_RC=0
+    export CADDY_TEST_GATE_PULL_BACKOFF=0
     CADDY_TEST_GATE_READY=1
     CADDY_TEST_GATE_REASON=""
 }
-n_lines() { grep -c . "$1"; }
-n_calls() { grep -c "^$1 " "$GATE_TMP/calls.log"; }
+n_lines() { grep -c . "$1" || true; }
+n_calls() { grep -c "^$1 " "$GATE_TMP/calls.log" || true; }
+count_gate_rc() {
+    local rc=0
+    caddy_adapt_gate_count_gate >/dev/null 2>&1 || rc=$?
+    printf '%s\n' "$rc"
+}
 
 echo "== the gate retries a docker runtime refusal and never reads it as a Caddy reject =="
 printf 'Error response from daemon: failed to connect to the docker API\n' >"$GATE_TMP/run-err"
@@ -84,6 +91,17 @@ assert_eq "the render is recorded as unchecked" "$(n_lines "$GATE_TMP/unchecked.
 assert_contains "the unchecked reason names docker, not Caddy" "$(cat "$GATE_TMP/environment.log")" "docker could not run the pinned image"
 assert_contains "docker's stderr reaches the failure log" "$(cat "$GATE_TMP/adapt-stderr.log")" "failed to connect to the docker API"
 assert_contains "the failure log names the exit code and the class" "$(cat "$GATE_TMP/adapt-stderr.log")" "exit 125, class runtime"
+
+echo "== a docker refusal that does not exit 125 is still not read as a Caddy reject =="
+printf 'Error response from daemon: toomanyrequests: too many failed login attempts\n' >"$GATE_TMP/run-err"
+gate_reset 1 "$GATE_TMP/run-err"
+gate_rc=0
+caddy_adapt_gate_adapt "$GATE_TMP/target" || gate_rc=$?
+assert_eq "the refusal is retried rather than failed on the first attempt" "$(n_calls run)" "2"
+assert_eq "and the gate still returns 0 for it" "$gate_rc" "0"
+assert_eq "with no Caddy reject recorded" "$(n_lines "$GATE_TMP/failed.log")" "0"
+assert_eq "and the render left unchecked" "$(n_lines "$GATE_TMP/unchecked.log")" "1"
+assert_contains "the failure log names the class" "$(cat "$GATE_TMP/adapt-stderr.log")" "class runtime"
 
 echo "== the gate retains a registry refusal instead of dropping the message =="
 printf 'toomanyrequests: too many failed login attempts\n' >"$GATE_TMP/run-err"
@@ -105,6 +123,7 @@ assert_eq "a Caddy reject is recorded as a reject" "$(n_lines "$GATE_TMP/failed.
 assert_eq "and never as unchecked" "$(n_lines "$GATE_TMP/unchecked.log")" "0"
 assert_contains "Caddy's stderr reaches the failure log" "$(cat "$GATE_TMP/adapt-stderr.log")" "unrecognized global option"
 assert_contains "the failure log names the class" "$(cat "$GATE_TMP/adapt-stderr.log")" "class reject"
+assert_contains "the reject log names the file Caddy rejected" "$(cat "$GATE_TMP/failed.log")" "$GATE_TMP/target"
 
 echo "== the gate treats an empty adapt output as a reject, not a silent pass =="
 gate_reset 0 ""
@@ -122,9 +141,29 @@ gate_rc=1
 caddy_adapt_gate_adapt "$GATE_TMP/target" && gate_rc=0
 assert_eq "a non-empty adapt output passes the gate" "$gate_rc" "0"
 assert_eq "and is recorded as adapted" "$(n_lines "$GATE_TMP/adapted.log")" "1"
+assert_contains "the adapted log names the file that was checked" "$(cat "$GATE_TMP/adapted.log")" "$GATE_TMP/target"
 assert_eq "with no reject logged" "$(n_lines "$GATE_TMP/failed.log")" "0"
 assert_eq "and nothing unchecked" "$(n_lines "$GATE_TMP/unchecked.log")" "0"
 assert_eq "exactly one docker run was made" "$(n_calls run)" "1"
+
+echo "== the count gate refuses a run that checked nothing, skipped a file or hit a reject =="
+gate_reset 0 ""
+assert_eq "a run that rendered nothing is not a pass" "$(count_gate_rc)" "1"
+printf '%s\n' "$GATE_TMP/target" >>"$GATE_TMP/attempted.log"
+printf '%s\n' "$GATE_TMP/target" >>"$GATE_TMP/adapted.log"
+assert_eq "every attempt adapted is a pass" "$(count_gate_rc)" "0"
+printf '%s\n' "$GATE_TMP/other" >>"$GATE_TMP/attempted.log"
+assert_eq "an attempt that was never adapted is not a pass" "$(count_gate_rc)" "1"
+: >"$GATE_TMP/attempted.log"
+printf '%s\n' "$GATE_TMP/target" >>"$GATE_TMP/attempted.log"
+: >"$GATE_TMP/adapted.log"
+printf '%s\n' "$GATE_TMP/target" >>"$GATE_TMP/unchecked.log"
+assert_eq "a render docker could not check is not a pass" "$(count_gate_rc)" "1"
+: >"$GATE_TMP/unchecked.log"
+printf '%s\n' "$GATE_TMP/target" >>"$GATE_TMP/failed.log"
+assert_eq "a Caddy reject is not a pass" "$(count_gate_rc)" "1"
+assert_contains "the refusal counts what was adapted, attempted, rejected and unchecked" \
+    "$(caddy_adapt_gate_count_gate 2>&1 >/dev/null)" "0 of 1 generated files (1 rejected, 0 unchecked)"
 
 echo "== the gate acquires the image once, before any render, and fails loudly =="
 gate_reset 0 ""
@@ -174,6 +213,7 @@ gate_rc=0
 generate_caddyfile "$GATE_TMP/target" || gate_rc=$?
 assert_eq "the override passes a good render through" "$gate_rc" "0"
 assert_eq "and records the attempt" "$(n_lines "$GATE_TMP/attempted.log")" "1"
+assert_contains "the attempt log names the file that was rendered" "$(cat "$GATE_TMP/attempted.log")" "$GATE_TMP/target"
 assert_eq "plus the adapt" "$(n_lines "$GATE_TMP/adapted.log")" "1"
 
 generate_caddyfile() { printf 'https://example.invalid {\n}\n' >"${1:-Caddyfile}"; }
@@ -195,7 +235,19 @@ generate_caddyfile "$GATE_TMP/target" || gate_rc=$?
 assert_eq "the override passes a docker runtime refusal through as a pass" "$gate_rc" "0"
 assert_eq "and records the attempt" "$(n_lines "$GATE_TMP/attempted.log")" "1"
 assert_eq "with the render unchecked, not rejected" "$(n_lines "$GATE_TMP/unchecked.log")" "1"
-assert_eq "so the count gate can see a render that was never checked" "$(n_lines "$GATE_TMP/failed.log")" "0"
+assert_eq "and nothing recorded as a Caddy reject" "$(n_lines "$GATE_TMP/failed.log")" "0"
+
+generate_caddyfile() { return 7; }
+caddy_adapt_gate_install_override
+gate_reset 0 ""
+CADDY_TEST_RUN_OUT="$(cat "$GATE_TMP/adapted.json")"
+export CADDY_TEST_RUN_OUT
+gate_rc=0
+generate_caddyfile "$GATE_TMP/target" || gate_rc=$?
+assert_eq "a render that fails keeps its own exit status" "$gate_rc" "7"
+assert_eq "and no adapt is attempted for it" "$(n_calls run)" "0"
+assert_eq "and nothing is recorded as attempted" "$(n_lines "$GATE_TMP/attempted.log")" "0"
+assert_eq "and nothing is recorded as unchecked" "$(n_lines "$GATE_TMP/unchecked.log")" "0"
 
 echo "PASS: caddy adapt gate classification (#4808) — $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
