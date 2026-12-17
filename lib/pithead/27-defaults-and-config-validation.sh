@@ -224,7 +224,7 @@ migrate_removed_config_keys() {
     for entry in "${REMOVED_CONFIG_KEYS[@]}"; do
         IFS='|' read -r key tor_only why instead <<<"$entry"
         path=$(jq -cn --arg k "$key" '$k | split(".")')
-        jq -e --argjson p "$path" '(getpath($p[:-1]) | objects | has($p[-1])) // false' "$CONFIG_FILE" >/dev/null 2>&1 || continue
+        jq -e --argjson p "$path" 'any(paths; . == $p)' "$CONFIG_FILE" >/dev/null 2>&1 || continue
         jq -e --argjson p "$path" --argjson v "$tor_only" 'getpath($p) == $v' "$CONFIG_FILE" >/dev/null 2>&1 ||
             error "$key was removed: $why. $CONFIG_FILE sets it to something other than $tor_only; $instead."
         [ "$PITHEAD_DRY_RUN" -eq 1 ] && continue
