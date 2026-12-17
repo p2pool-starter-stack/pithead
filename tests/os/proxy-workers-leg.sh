@@ -135,8 +135,9 @@ _pw_check_oversized() {
 
 _pw_restore() {
     [ "${PW_LOADED:-0}" -eq 1 ] || return 0
-    _ssh "systemctl restart xmrig-proxy.service" >/dev/null 2>&1 || {
-        bad "xmrig-proxy could not be restarted to clear the synthetic workers (#1360)"
+    local restart_out
+    restart_out=$(_ssh "podman restart -t 20 xmrig-proxy 2>&1" 2>&1) || {
+        bad "xmrig-proxy could not be restarted to clear the synthetic workers (#1360): $(printf '%s' "$restart_out" | tr '\n' ' ' | cut -c1-300)"
         return 1
     }
     if ! _pw_wait real "${PW_RESTORE_WAIT:-420}"; then

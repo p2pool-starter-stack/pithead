@@ -303,7 +303,7 @@ _ssh() {
         echo x >>"$td/inspects"
         printf 'id%s 2026-01-01 0 running\n' "$([ -z "${SIM_DASH_CHANGE:-}" ] && echo 1 || wc -l <"$td/inspects")"
         ;;
-    *systemctl*)
+    *"podman restart"*)
         [ -z "${SIM_RESTART_FAIL:-}" ] || return 1
         rm -rf "$td/sim"
         mkdir -p "$td/sim"
