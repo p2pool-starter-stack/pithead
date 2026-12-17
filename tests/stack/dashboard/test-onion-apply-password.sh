@@ -75,6 +75,19 @@ assert_not_contains "no buffering override on the onion sites" "$LAW_ONION" "flu
 assert_eq "both onion sites answer the log routes with 404" "$(printf '%s\n' "$LAW_ONION" | grep -c 'respond @logs 404')" "2"
 assert_not_contains "the LAN site never hides the log routes" "$LAW_LAN" "respond @logs"
 
+assert_contains "boot probe is rewritten to the UI root by default" "$LAW_LAN" "rewrite @boot_health /"$'\n'
+assert_not_contains "default mode never rewrites the boot probe to the state API" "$LAW_CADDY" "rewrite @boot_health /api/state"
+# shellcheck disable=SC1090
+LAW_API_CADDY="$(
+    cd "$SANDBOX" && source "$STACK" 2>/dev/null
+    set +e
+    DASHBOARD_MODE=api DASHBOARD_SECURE=true HOST_IP=box.lan DASHBOARD_AUTH_USER=admin DASHBOARD_AUTH_HASH_B64="$LAW_HASH" \
+        DASHBOARD_ONION_ENABLED=true DASHBOARD_ONION=abcd234onionname.onion NETWORK_PREFIX=172.28.0 generate_caddyfile >/dev/null 2>&1
+    cat Caddyfile
+)"
+assert_contains "api mode rewrites the boot probe to the state API" "$LAW_API_CADDY" "rewrite @boot_health /api/state"
+assert_not_contains "api mode no longer rewrites the boot probe to the UI root" "$LAW_API_CADDY" "rewrite @boot_health /"$'\n'
+
 law_apply() {
     seed_env
     printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"%s"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"%s} }\n' "$WALLET" "$VALID_TARI" "$1" >"$V/config.json"

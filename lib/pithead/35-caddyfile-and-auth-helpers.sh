@@ -299,8 +299,9 @@ $(_bind_line)
     # Only the host's exact credential-free boot request earns this log field. remote_ip
     # uses the socket peer, never a client-supplied forwarding header. Onion sites do not
     # carry the matcher. Keep marking before rewrite/auth, including the locked 401 path.
-    local scheme=http
+    local scheme=http boot_target=/
     [ "$DASHBOARD_SECURE" != "true" ] || scheme=https
+    [ "${DASHBOARD_MODE:-dashboard}" != api ] || boot_target=/api/state
     log "Generating Caddyfile for $scheme ($site_hosts$port_suffix)$([ -n "$auth" ] && echo ' with login')..."
     cat <<EOF >>"$target"
 $(_site_addresses "$scheme") {
@@ -316,7 +317,7 @@ $logblk
     }
     route {
 $boot_marker
-        rewrite @boot_health /
+        rewrite @boot_health $boot_target
 $auth
         @logs path /api/logs/*
         reverse_proxy @logs 127.0.0.1:8000 {

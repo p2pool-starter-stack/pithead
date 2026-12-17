@@ -588,7 +588,6 @@ def create_app(state_manager, latest_data_ref, notify=None):
 
     app.add_routes(
         [
-            web.get("/", handle_index),
             web.get("/api/state", handle_state),
             web.get("/api/miner-connection", handle_miner_connection),
             web.get("/api/xvb-standby", handle_xvb_standby),
@@ -623,8 +622,9 @@ def create_app(state_manager, latest_data_ref, notify=None):
     if config.DASHBOARD_MODE in ("api", "both"):
         app["log_gate"] = log_views.api.FollowerGate()
         app.add_routes(log_views.routes())
-    app.router.add_get("/ui-preview", sovereign_views.handle_preview)
-    static_path = os.path.join(os.path.dirname(__file__), "static")
-    app.router.add_static("/static", static_path)
+    if config.DASHBOARD_MODE != "api":
+        app.router.add_get("/", handle_index)
+        app.router.add_get("/ui-preview", sovereign_views.handle_preview)
+        app.router.add_static("/static", os.path.join(os.path.dirname(__file__), "static"))
 
     return app
