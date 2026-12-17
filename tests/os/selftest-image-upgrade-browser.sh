@@ -17,7 +17,7 @@ env -u TMPDIR PATH="$host_test_tmp:/usr/bin:/bin" \
 rm -rf "$host_test_tmp"
 trap - EXIT
 browser_image=$(sed -nE \
-    's#^[[:space:]]*"mcr\.microsoft\.com/playwright:(v[0-9]+\.[0-9]+\.[0-9]+-noble)@sha256:[0-9a-f]{64}",?[[:space:]]*$#\1#p' \
+    's#^BROWSER_IMAGE = "mcr\.microsoft\.com/playwright:(v[0-9]+\.[0-9]+\.[0-9]+-noble)@sha256:[0-9a-f]{64}"$#\1#p' \
     "$HERE/image-upgrade-browser-host.py")
 browser_image=${browser_image#v}
 browser_image=${browser_image%-noble}

@@ -13,11 +13,21 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Added
 
+- The KVM `image-upgrade` phase has a local-chain leg (#2225): with `PITHEAD_OS_LOCAL_CHAIN_ROOT` set it upgrades a clone of a synced Monero chain and asserts the chain-data sentinel, the LMDB directory, no resync and the rollback net; with the key unset it records one counted skip.
 - The **Stack Topology & Egress** panel shows the host's own traffic: a scope pill, host-OS nodes for time sync, OS and release fetches and image pulls, a warning when the host audit counted flows outside the allowlist, and a not-observed notice when the audit table is not loaded. `GET /api/system/egress-audit` and `egress_audit` in `/api/state` expose the counters (#4415, #4416, #4417).
 - With `tor.auto_heal`, a Tor stuck at 95% bootstrap with no circuit and an up guard (a relay refusing circuit creation) is cured by a guard rotation (`DROPGUARDS`) on the NEWNYM budget instead of a refresh that keeps the guards, and the heal never restarts Tor after one (#4121).
+- Rigs take OS updates themselves: `pithead rig-update check` reads the release channel through the
+  image's on-demand Tor client, and `pithead rig-update install` downloads the signed bundle over Tor,
+  verifies it against the baked keyring with every shared refusal, writes the spare slot and reboots;
+  the intent lands in `rig-update.json` on `/data` and the boot settles the verdict — self-commit and
+  `updated`, or fallback with the failed slot marked bad and a `rolled_back` record (#4013).
 
 ### Fixed
 
+- On a Docker install with a `*_lan_access` switch on, `monerod` and `tari` come back after a Docker
+  restart or a stop and start with no reboot in between: `pithead up` starts
+  `pithead-lan-hold.service`, and `docker.service` now wants it (#4695).
+- After an update from System update, the control discards its pre-reboot check once the host reports the `updated` or `rolled_back` verdict, so reopening it in the same tab no longer offers the version you just installed with Download. The fix runs from the update after the one that ships it, because the page runs the code of the release it is updating from (#3430).
 - **Adopt this rig**, the typed-APPLY confirmation and the worker upgrade controls now look like buttons (a border, a fill for the primary action, a hover state) in both themes, so the adopt form's one action is easy to find (#4649).
 - The appliance stops its containers in order at shutdown and clears empty directories left
   beneath a container's unmounted overlay `merged` directory at boot, so a reboot no longer
