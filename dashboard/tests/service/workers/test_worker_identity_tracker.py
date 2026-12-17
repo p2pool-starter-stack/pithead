@@ -68,8 +68,11 @@ class TestTracker:
         assert len(t._reported) == 4
         assert t.last_id("rig19", 100 + IDENTITY_WINDOW_S) == f"{19:032x}"
         assert t.last_id("rig19", 100 + IDENTITY_WINDOW_S + 1) is None
-        assert t.last_id("rig19") == f"{19:032x}"
-        assert t.last_id("rig0") is None
+        assert t.last_id("rig19", 100 + 2 * IDENTITY_WINDOW_S, 2) == f"{19:032x}"
+        assert t.last_id("rig19", 100 + 2 * IDENTITY_WINDOW_S + 1, 2) is None
+        assert t.last_id("rig0", 100) is None
+        t.forget("rig19")
+        assert t.last_id("rig19", 100) is None
 
 
 class TestParseProxyMiners:

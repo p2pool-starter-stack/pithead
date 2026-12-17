@@ -103,6 +103,7 @@ async def observe_poll(svc, workers, results, miners=None, now=None):
         rf = extra.get("rigforge")
         rig_id = xmrig_client._feed_rig_id(extra)
         if not rig_id or not isinstance(rf, dict):
+            tracker.forget(name)
             continue
         tracker.remember(name, rig_id, now)
         credential = credentials.setdefault(rig_id, _credential_key(name, rig_id))

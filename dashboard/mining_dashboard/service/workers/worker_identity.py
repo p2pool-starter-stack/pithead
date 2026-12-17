@@ -75,9 +75,12 @@ class RigIdentityTracker:
     def remember(self, name, rig_id, now):
         _remember(self._reported, name, (rig_id, now))
 
-    def last_id(self, name, now=None):
+    def last_id(self, name, now, windows=1):
         rig_id, seen = self._reported.get(name, (None, float("-inf")))
-        return rig_id if now is None or now - seen <= self._window_s else None
+        return rig_id if now - seen <= windows * self._window_s else None
+
+    def forget(self, name):
+        self._reported.pop(name, None)
 
 
 def mark_duplicates(svc, workers, now=None):
@@ -85,7 +88,7 @@ def mark_duplicates(svc, workers, now=None):
     now = time.time() if now is None else now
     tracker = svc._identity
     for w in workers:
-        rig_id = (w.get("rigforge") or {}).get("rig_id") or tracker.last_id(w.get("name"))
+        rig_id = (w.get("rigforge") or {}).get("rig_id") or tracker.last_id(w.get("name"), now, 2)
         w["duplicate_identity"] = bool(rig_id) and tracker.faulted(rig_id, now)
     _faulted_names = frozenset(w.get("name") for w in workers if w["duplicate_identity"])
     return workers
