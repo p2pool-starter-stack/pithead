@@ -39,7 +39,7 @@ failover_miner_pool() {
     miner_reload && wait_for 60 2 "the failed-over miner service" miner_service_active
 }
 
-borrowed_stratum_pools() { # <bench-host> <tls> <fingerprint> <password-file>; stdin: xmrig config
+borrowed_stratum_pools() {
     jq -e --arg b "$1" --argjson tls "$2" --arg fp "$3" --rawfile p "$4" '
         def bench: (.url // "" | ascii_downcase | sub("^[a-z][a-z0-9+.-]*://"; "")) == (($b | ascii_downcase) + ":3333");
         if any(.pools[]?; bench) then
@@ -47,7 +47,7 @@ borrowed_stratum_pools() { # <bench-host> <tls> <fingerprint> <password-file>; s
         else error("no pool points at the bench stratum") end'
 }
 
-borrowed_stratum_env() { # <key>
+borrowed_stratum_env() {
     on_bench "sed -n 's/^$1=//p' '$E2E_DIR/.env'" | tail -n 1
 }
 

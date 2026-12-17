@@ -259,7 +259,7 @@ run_scenario() {
     return 0
 }
 
-reconcile_rig_stratum() { # <config>
+reconcile_rig_stratum() {
     [ "$SKIP_MINING_ASSERTS" != "1" ] && [ -n "${RIG_NAME:-}" ] && [ "${CI_RIG_RECOVERY_HOLD:-0}" = 1 ] || return 0
     if printf '%s' "$1" | jq -e '.p2pool.stratum_password | strings | length > 0' >/dev/null 2>&1; then
         RIG_STRATUM_ROTATED=1

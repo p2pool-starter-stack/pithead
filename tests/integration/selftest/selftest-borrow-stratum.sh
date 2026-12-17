@@ -93,7 +93,7 @@ assert_eq "a TLS stack's rotation switches the bench pool to the pinned TLS endp
     "$(jq -c '.pools[0] | [.pass, .tls, .["tls-fingerprint"] == $fp]' --arg fp "$FP" "$d/config.json")" '["tls-secret",true,true]'
 restore_borrowed_stratum_password
 
-rotate_ack() { # <rotate rc> -> rc|ack|workers
+rotate_ack() {
     local t
     t="$(mktemp -d)"
     (
@@ -111,7 +111,7 @@ assert_eq "the controller acknowledges a verified credential change without wait
     "$(rotate_ack 0)" "0|run-9 rotate-stratum 1|none"
 assert_eq "a failed credential change is never acknowledged" "$(rotate_ack 1)" "1|none|none"
 
-drive_scenario_rotation() { # <rig> <skip-mining> <hold> <rotate-rc> <override>...
+drive_scenario_rotation() {
     (
         # shellcheck disable=SC2034
         INTEGRATION_RUN_SUITE=1
