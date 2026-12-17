@@ -11,13 +11,16 @@ window)
     wallet="4$(printf 'B%.0s' $(seq 1 94))"
     onion="$(printf 'a%.0s' $(seq 1 56)).onion"
     torkey="sbproofkey-$tag" token="sbproof-token-$tag" login="sbproof-login-$tag" cookie="sbproof-cookie-$tag"
-    printf 'CANARY %s\n' "$wallet" "$onion" "$torkey" "$token" "$login" "$cookie"
+    ctrmark="sbproof-ctr-$tag" ctrlogin="sbproof-ctrlogin-$tag"
+    printf 'CANARY %s\n' "$wallet" "$onion" "$torkey" "$token" "$login" "$cookie" "$ctrlogin"
+    torunit=$(podman inspect tor --format '{{index .Config.Labels "PODMAN_SYSTEMD_UNIT"}}' 2>/dev/null || true)
+    case "$torunit" in "" | "<no value>") torunit=tor.service ;; esac
     printf 'sbproof-before-%s\n' "$tag" | systemd-cat -t sbproof
     sleep 2
     since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     sleep 1
     printf 'sbproof-in-%s wallet %s --http-access-token %s --rpc-login %s onion %s\n' "$tag" "$wallet" "$token" "$login" "$onion" | systemd-cat -t sbproof
-    podman exec tor sh -c "echo 'sbproof container --rpc-login $login' >/proc/1/fd/1"
+    podman exec tor sh -c "echo '$ctrmark --rpc-login $ctrlogin' >/proc/1/fd/1"
     printf 'TorKey %s\nGuard in=sbproof bridge_addr=%s\n' "$torkey" "$torkey" >>"$tordir/state"
     printf '{"ts":%s,"request":{"uri":"/api/%s","headers":{"Cookie":["%s"],"User-Agent":["sbproof"]}},"resp_headers":{"Set-Cookie":["%s"]}}\n' \
         "$(date -u +%s)" "$token" "$cookie" "$cookie" >"$caddy_file"
@@ -27,11 +30,21 @@ window)
         echo "seed check failed: journal line" >&2
         exit 11
     }
-    seen=$(podman logs tor 2>&1 || true)$(journalctl --no-pager -o cat -g "$login" || true)
-    [[ "$seen" == *"$login"* ]] || {
-        echo "seed check failed: container log line" >&2
+    in_unit=no in_podman=no
+    for _ in $(seq 1 10); do
+        journalctl --sync
+        grep -qF -- "$ctrmark" < <(journalctl -u "$torunit" --no-pager -o cat 2>/dev/null) && in_unit=yes
+        grep -qF -- "$ctrmark" < <(podman logs tor 2>&1) && in_podman=yes
+        [ "$in_unit" = yes ] && break
+        sleep 1
+    done
+    printf 'CTRDIAG unit=%s driver=%s unit_journal=%s podman_logs=%s\n' "$torunit" \
+        "$(podman inspect tor --format '{{.HostConfig.LogConfig.Type}}' 2>/dev/null || echo unknown)" "$in_unit" "$in_podman"
+    [ "$in_unit" = yes ] || [ "$in_podman" = yes ] || {
+        echo "seed check failed: container log line (unit $torunit)" >&2
         exit 12
     }
+    printf 'CTRUNIT %s\n' "$torunit"
     for _ in 1 2 3 4 5; do
         grep -qF -- "$torkey" "$tordir/state" && break
         printf 'TorKey %s\nGuard in=sbproof bridge_addr=%s\n' "$torkey" "$torkey" >>"$tordir/state"

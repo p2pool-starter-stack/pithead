@@ -19,13 +19,22 @@ fixture() {
     printf '{"service":"monerod","reachable":false}\n' >"$d/status/monerod.json"
     printf 'Guard in=sbproof bridge_addr=[redacted]\n' >"$d/tor/state-guards.txt"
     printf '{"request": {"headers": {"User-Agent": ["sbproof"]}}}\n' >"$d/caddy/access.log"
-    printf '%s\n' "$SB_PROOF_REQUIRED" | tr ' ' '\n' | jq -R '{path: .}' | jq -s \
-        '{manifest_version: 1, files: ., failures: [{step: "tor/control.txt", status: "timeout"}, {step: "status/monerod.json", status: "failed"}]}' >"$d/manifest.json"
+    mkdir -p "$d/logs"
+    for rel in $SB_PROOF_UNITS pithead-extra.timer; do : >"$d/logs/$rel.log"; done
+    printf 'sbproof-ctr-T --rpc-login [redacted]\n' >"$d/logs/tor.service.log"
+    {
+        printf '%s\n' "$SB_PROOF_REQUIRED" | tr ' ' '\n' | jq -R '{path: ., state: "ok"}'
+        for rel in $SB_PROOF_UNITS pithead-extra.timer; do jq -n --arg p "logs/$rel.log" '{path: $p, state: "empty"}'; done
+    } | jq -s '{manifest_version: 1, files: (map(if .path == "logs/tor.service.log" then .state = "ok" else . end)), failures: [{step: "tor/control.txt", status: "timeout"}, {step: "status/monerod.json", status: "failed"}]}' >"$d/manifest.json"
+}
+
+setstate() {
+    jq --arg p "$2" --arg s "$3" '.files |= map(if .path == $p then .state = $s else . end)' "$1/manifest.json" >"$td/m" && mv "$td/m" "$1/manifest.json"
 }
 
 expect() {
     local rc=0
-    support_bundle_verdict "$3" "$4" sbproof-in-T sbproof-before-T sbproof-after-T "${5:-$td/canaries}" >"$td/out" 2>&1 || rc=$?
+    support_bundle_verdict "$3" "$4" sbproof-in-T sbproof-before-T sbproof-after-T "${5:-$td/canaries}" sbproof-ctr-T tor.service >"$td/out" 2>&1 || rc=$?
     if [ "$2" = pass ] && [ "$rc" -ne 0 ]; then
         echo "FAIL: $1 was refused: $(cat "$td/out")"
         exit 1
@@ -99,4 +108,43 @@ fixture "$td/reachable"
 printf '{"service":"monerod","reachable":true}\n' >"$td/reachable/status/monerod.json"
 expect "a stopped-monerod bundle whose snapshot says reachable" fail "$td/reachable" monerod-stopped
 expect "an unknown mode" fail "$td/good" bogus
+fixture "$td/noctr"
+printf 'other tor line\n' >"$td/noctr/logs/tor.service.log"
+expect "a bundle whose Tor unit log lacks the seeded container line" fail "$td/noctr" baseline
+
+fixture "$td/ctrinall"
+printf 'other tor line\n' >"$td/ctrinall/logs/tor.service.log"
+printf 'sbproof-ctr-T --rpc-login [redacted]\n' >>"$td/ctrinall/journal/all.log"
+expect "a bundle with the container line only in journal/all.log" fail "$td/ctrinall" baseline
+
+fixture "$td/ctrraw"
+printf 'sbproof-ctr-T --rpc-login raw\n' >"$td/ctrraw/logs/tor.service.log"
+expect "a bundle whose container line keeps its login" fail "$td/ctrraw" baseline
+
+fixture "$td/nounit"
+rm "$td/nounit/logs/monerod.service.log"
+expect "a bundle without a per-unit log of the fixed unit list" fail "$td/nounit" baseline
+
+fixture "$td/unlistedunit"
+jq '.files |= map(select(.path != "logs/pithead-extra.timer.log"))' "$td/unlistedunit/manifest.json" >"$td/m" && mv "$td/m" "$td/unlistedunit/manifest.json"
+expect "a per-unit log the manifest does not list" fail "$td/unlistedunit" baseline
+
+fixture "$td/emptyok"
+setstate "$td/emptyok" logs/monerod.service.log ok
+expect "an empty per-unit log the manifest records as ok" fail "$td/emptyok" baseline
+
+fixture "$td/fullempty"
+setstate "$td/fullempty" logs/tor.service.log empty
+expect "a per-unit log with entries the manifest records as empty" fail "$td/fullempty" baseline
+
+fixture "$td/missingok"
+setstate "$td/missingok" logs/xmrig.service.log missing
+expect "an empty per-unit log of a unit that is not installed" pass "$td/missingok" baseline
+
+lib_units=$(sed -n 's/^readonly PITHEAD_SUPPORT_UNITS="\(.*\)"$/\1/p' "$HERE/../../lib/pithead/07a-support-bundle-collect.sh")
+[ -n "$lib_units" ] && [ "$lib_units" = "$SB_PROOF_UNITS" ] || {
+    echo "FAIL: SB_PROOF_UNITS differs from PITHEAD_SUPPORT_UNITS in lib/pithead/07a-support-bundle-collect.sh"
+    exit 1
+}
+
 echo "support bundle verdict selftest: ok"

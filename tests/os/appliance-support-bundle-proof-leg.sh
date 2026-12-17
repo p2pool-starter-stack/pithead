@@ -8,10 +8,11 @@ _sb_guest() { SSH_TIMEOUT=240 _ssh "bash -s -- $1 $2" <"$SCRIPT_DIR/support-bund
 
 _sb_export() {
     local resp status deadline body attempt=0 err
-    SB_ERR=""
+    SB_ERR="" SB_ELAPSED=0
     while :; do
         attempt=$((attempt + 1))
-        deadline=$(($(date +%s) + SB_PROOF_LIMIT))
+        SB_T0=$(date +%s)
+        deadline=$((SB_T0 + SB_PROOF_LIMIT))
         resp=$(dashboard_control_post support-bundle "$(jq -nc --arg s "$1" --arg u "$2" '{since:$s,until:$u}')" 45)
         SB_RID=$(printf '%s' "$resp" | sed '$d' | jq -r '.id // ""' 2>/dev/null)
         if [ -z "$SB_RID" ] || [ "$(printf '%s' "$resp" | tail -n1)" != 202 ]; then
@@ -45,24 +46,29 @@ _sb_export() {
         return 1
     }
     SB_ROOT="$3/x/bundle"
+    SB_ELAPSED=$(($(date +%s) - SB_T0))
+    [ "$SB_ELAPSED" -le "$SB_PROOF_LIMIT" ] || {
+        SB_ERR="the accepted export took ${SB_ELAPSED}s from request to finished download, over the ${SB_PROOF_LIMIT}s limit"
+        return 1
+    }
 }
 
 _sb_round() {
-    local t0=$SECONDS reasons
+    local reasons
     mkdir -p "$7/$2"
     _sb_guest "$5" reseed-tor-state || true
     if ! _sb_export "$3" "$4" "$7/$2"; then
         bad "support bundle ($1): $SB_ERR"
         return 1
     fi
-    if reasons=$(support_bundle_verdict "$SB_ROOT" "$2" "sbproof-in-$5" "sbproof-before-$5" "sbproof-after-$5" "$6"); then
-        ok "support bundle ($1): complete, window-bounded and redacted in $((SECONDS - t0))s (limit ${SB_PROOF_LIMIT}s)"
+    if reasons=$(support_bundle_verdict "$SB_ROOT" "$2" "sbproof-in-$5" "sbproof-before-$5" "sbproof-after-$5" "$6" "sbproof-ctr-$5" "$SB_CTR_UNIT"); then
+        ok "support bundle ($1): complete, window-bounded and redacted in ${SB_ELAPSED}s from request to download (limit ${SB_PROOF_LIMIT}s)"
     else
         bad "support bundle ($1): $(printf '%s' "$reasons" | tr '\n' ';')"
         info "support bundle ($1) manifest failures: $(jq -r '[.failures[]? | "\(.step)=\(.status)"] | join(",")' "$SB_ROOT/manifest.json" 2>/dev/null)"
         info "support bundle ($1) files carrying the seeded markers: $(grep -rlF sbproof "$SB_ROOT" 2>/dev/null | sed "s#^$SB_ROOT/##" | tr '\n' ' ')"
         info "support bundle ($1) guest Tor state: $(_sb_guest "$5" tor-state-probe 2>&1 | tr '\r\n' '  ')"
-        info "support bundle ($1) tor/state-guards.txt begins: $(head -c 80 "$SB_ROOT/tor/state-guards.txt" 2>/dev/null | tr '\r\n' '  ')"
+        info "support bundle ($1) tor/state-guards.txt guard lines: $(grep -c '^Guard ' "$SB_ROOT/tor/state-guards.txt" 2>/dev/null || echo 0)"
         return 1
     fi
 }
@@ -92,7 +98,7 @@ _sb_control_off() {
 
 phase_provision_support_bundle_proof() {
     # shellcheck disable=SC2034
-    local ip="$1" DASH_USER="$2" DASH_PASS="$3" tag dir canaries out since until code off=0
+    local ip="$1" DASH_USER="$2" DASH_PASS="$3" tag dir canaries out since until code off=0 SB_CTR_UNIT=tor.service
     tag=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
     dir=$(mktemp -d)
     canaries="$dir/canaries"
@@ -105,7 +111,10 @@ phase_provision_support_bundle_proof() {
     if [ "$off" = 1 ] && out=$(_sb_guest "$tag" window); then
         printf '%s\n' "$out" | sed -n 's/^CANARY //p' >"$canaries"
         read -r since until <<<"$(printf '%s\n' "$out" | sed -n 's/^WINDOW //p')"
+        SB_CTR_UNIT=$(printf '%s\n' "$out" | sed -n 's/^CTRUNIT //p')
+        info "support bundle proof container log seed: $(printf '%s\n' "$out" | sed -n 's/^CTRDIAG //p')"
     else
+        [ -z "${out:-}" ] || info "support bundle proof container log seed: $(printf '%s\n' "$out" | sed -n 's/^CTRDIAG //p')"
         bad "support bundle proof: seeding the window and the secrets on the guest failed ($(tail -c 300 "$SSH_ERR" 2>/dev/null | tr '\r\n' '  '))"
         since=""
     fi
