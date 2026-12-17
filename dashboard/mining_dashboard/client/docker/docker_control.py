@@ -1,6 +1,7 @@
 import asyncio
 import fcntl
 import logging
+import time
 
 import aiohttp
 
@@ -35,6 +36,15 @@ class DockerControl:
         self.base_url = base.rstrip("/")
         self.timeout = timeout
         self.lock_file = lock_file
+        self._clock = time.monotonic
+        self._waiters = 0
+        self._wait_started = 0.0
+        self._waited = 0.0
+
+    def lock_waited(self):
+        if self._waiters:
+            return self._waited + self._clock() - self._wait_started
+        return self._waited
 
     def _open_lock(self):
         lock = open(self.lock_file, "rb")
@@ -42,16 +52,33 @@ class DockerControl:
 
     async def _acquire_lock(self):
         lock = self._open_lock()
+        waiting = False
         try:
             while True:
                 try:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     return lock
                 except BlockingIOError:
+                    if not waiting:
+                        waiting = True
+                        self._start_wait()
                     await asyncio.sleep(0.1)
         except (OSError, asyncio.CancelledError):
             lock.close()
             raise
+        finally:
+            if waiting:
+                self._end_wait()
+
+    def _start_wait(self):
+        if not self._waiters:
+            self._wait_started = self._clock()
+        self._waiters += 1
+
+    def _end_wait(self):
+        self._waiters -= 1
+        if not self._waiters:
+            self._waited += self._clock() - self._wait_started
 
     async def stop(self, container, stop_timeout=10, quiet=False, request_timeout=None):
         """Stop a container. Returns True on success (incl. already-stopped).
