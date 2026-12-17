@@ -193,7 +193,7 @@ _stack_gate_fn="$(sed -n '/^_stack_report_skipped_names() {/,/^}$/p' "$HERE/phas
 assert_contains "the extraction really is the skipped-names reporter" "$_stack_gate_fn" "did NOT run:"
 eval "$_stack_gate_fn"
 _gate_capture="$(mktemp)"
-printf '%b' '[ITEST] of which: 2 missing\n\033[33m[ITEST] did NOT run:\033[0m\n    - [missing] leg      ZMQ BLOCK frame — no zmq input\n    - [by-design] leg      /metrics via Caddy 10.0.2.15 — not exposed\n[ITEST] passed: 9\n    - [missing] leg      after the block — must not print\n' >"$_gate_capture"
+printf '%b' '[ITEST] of which: 2 missing\n\033[33m[ITEST] did NOT run:\033[0m\n\n    - [missing] leg      ZMQ BLOCK frame — no zmq input\n    - [by-design] leg      /metrics via Caddy 10.0.2.15 — not exposed\n[ITEST] passed: 9\n    - [missing] leg      after the block — must not print\n' >"$_gate_capture"
 _names_out="$(_stack_report_skipped_names fixture "$_gate_capture")"
 rm -f "$_gate_capture"
 assert_eq "the block header prints once" "$(grep -c 'did NOT run:' <<<"$_names_out")" "1"
