@@ -96,16 +96,29 @@ coe_state() {
     if grep -q 'basic_auth' "$f" 2>/dev/null; then printf 'with-auth'; else printf 'no-auth'; fi
 }
 
+coe_assert_rc() {
+    if [ "$2" -eq "$3" ]; then
+        assert_rc "$1" "$2" "$3"
+        return
+    fi
+    bad "$1" "expected rc $3, got $2"
+    printf '%s\n' "--- render output (stdout+stderr), label: $1 ---"
+    printf '%s\n' "$4"
+    printf '%s\n' "--- end render output ---"
+}
+
 echo "== black-box: the shipped pithead renders without the optional dashboard auth key (#1246) =="
 coe_out="$(coe_render "$STACK" "$coe_partial")"
 coe_rc=$?
-assert_rc "#1246: render survives a .env with no DASHBOARD_AUTH_HASH_B64" "$coe_rc" 0
+coe_assert_rc "#1246: render survives a .env with no DASHBOARD_AUTH_HASH_B64" "$coe_rc" 0 "$coe_out"
 assert_eq "#1246: it renders a real Caddyfile and degrades to no auth block" "$(coe_state)" "no-auth"
 
 # Positive control for the classifier: it MUST report with-auth when the key is present. "no-auth"
 # is worth nothing until the same instrument has been shown finding an auth block that is there.
-coe_render "$STACK" "$coe_full" >/dev/null 2>&1
+coe_ctrl="$(coe_render "$STACK" "$coe_full")"
+coe_ctrl_rc=$?
 assert_eq "#1246 control: the auth block IS rendered when the key is present" "$(coe_state)" "with-auth"
+coe_assert_rc "#1246 control: render exits 0 when the key is present" "$coe_ctrl_rc" 0 "$coe_ctrl"
 
 echo "== black-box: the same render with the default respelled off aborts instead (#1246) =="
 coe_mutant="$COE/pithead-mutant"
@@ -129,7 +142,7 @@ assert_eq "#1246 mutant: and the abort leaves no Caddyfile at all" "$(coe_state)
 
 # The mutation must be targeted. If the mutant failed on the PRESENT key too, the cases above would
 # be reporting a broken copy of pithead rather than the guard being load-bearing.
-coe_render "$coe_mutant" "$coe_full" >/dev/null 2>&1
+coe_mutant_out="$(coe_render "$coe_mutant" "$coe_full")"
 coe_rc=$?
-assert_rc "#1246 mutant: still renders fine when the key IS present" "$coe_rc" 0
+coe_assert_rc "#1246 mutant: still renders fine when the key IS present" "$coe_rc" 0 "$coe_mutant_out"
 assert_eq "#1246 mutant: and that render still carries the auth block" "$(coe_state)" "with-auth"
