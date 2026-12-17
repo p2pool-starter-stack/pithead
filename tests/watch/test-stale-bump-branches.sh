@@ -32,5 +32,9 @@ check "a wildcard prefix is refused" "$rc" "2"
 for w in tor-bump pin-bump; do
     check "$w deletes the branches it supersedes" \
         "$(grep -c 'scripts/watch/stale-bump-branches.sh' ".github/workflows/$w.yml")" "1"
+    check "$w deletes branches only after closing the PRs it supersedes" \
+        "$(awk '/name: Close bump PRs this run supersedes/ { c = NR } /name: Delete bump branches this run supersedes/ { d = NR } END { print (c && d && c < d) ? "after" : "not after" }' ".github/workflows/$w.yml")" "after"
 done
+check "a pin-bump dry run deletes no branch" \
+    "$(awk '/^      - name: / { s = ($0 ~ /Delete bump branches/) } s && /^        if: inputs.dry_run != true$/ { print "guarded" }' .github/workflows/pin-bump.yml)" "guarded"
 exit "$fail"
