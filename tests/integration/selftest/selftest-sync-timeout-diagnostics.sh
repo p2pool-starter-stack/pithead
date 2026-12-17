@@ -128,6 +128,14 @@ size="$(wc -c <"$(OUT_FILE)")"
 assert_eq "truncating an oversized probe is not reported as a probe error" "$(grep -c 'probe-error' "$(OUT_FILE)")" 0
 assert_num_ge "oversized probe output stays within the retention bound" "$((SYNC_DIAG_MAX_BYTES - size))" 0
 
+fresh huge-epipe
+(
+    trap '' PIPE
+    MONERO_MODE=huge capture_sync_timeout_diagnostics subnet 2>/dev/null
+)
+assert_eq "truncation is not a probe error when the producer exits 1 on EPIPE" "$(grep -c 'probe-error' "$(OUT_FILE)")" 0
+assert_contains "truncation is named with its bound" "$(cat "$(OUT_FILE)")" "probe-truncated: monero at $SYNC_DIAG_RAW_BYTES bytes"
+
 fresh noinfo
 MONERO_MODE=noinfo capture_sync_timeout_diagnostics subnet 2>/dev/null
 text="$(cat "$(OUT_FILE)")"

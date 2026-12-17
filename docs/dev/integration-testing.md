@@ -1398,7 +1398,7 @@ stream counts by status (`pending` is `LAUNCHED` plus `EXTENDED`) from the contr
 `CircuitBuildAbandonedCount`, `TotalBuildTimes` and `CircuitBuildTimeBin` line counters from the state
 file. Only counts and booleans are printed, so peer addresses, circuit paths, onion addresses, the
 control cookie and RPC logins never reach the file, and the harness redaction filter runs over it
-too. A probe that fails is named as `probe-error` with an explicit `unavailable` line. The capture
+too. A probe that fails is named as `probe-error` with an explicit `unavailable` line. A probe answer longer than 256 KiB is cut at that bound and named as `probe-truncated`, not as an error, whatever the producer's exit status after the reader closed the pipe. The capture
 always returns success, so the deadline, the assertions, the sync holds and the restore are
 unchanged. `selftest-sync-timeout-diagnostics.sh` covers invocation, bounds, restricted and
 unavailable RPC and redaction; `selftest-mining-release.sh` checks that only a timeout invokes it.
