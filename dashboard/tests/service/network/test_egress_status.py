@@ -44,7 +44,7 @@ def test_each_host_verdict_maps_to_a_state(tmp_path, rc, state):
         {"verdict": "enforced", "checked_at": NOW},
         {"rc": 0, "checked_at": NOW - 3 * 120 - 1},  # the timer stopped: three missed checks
         {"rc": 0, "checked_at": NOW + 3 * 120 + 1},  # a clock that cannot be trusted either way
-        {"rc": 0, "checked_at": NOW + 1},  # a future stamp is not fresh, as on the host gate
+        {"rc": 0, "checked_at": NOW + 1},
         {"rc": 1, "checked_at": NOW + 60},
         {"rc": 1, "checked_at": NOW - 3 * 120 - 1},  # a stale alarm is not repeated as current
     ],
