@@ -8,7 +8,7 @@ trap 'rm -rf "$td"' EXIT
 source "$HERE/proxy-workers-verdict.sh"
 
 cap=1048576
-expect_verdict() { # <expected 0|1> <load> <rc> <output>
+expect_verdict() {
     local got=0
     proxy_workers_verdict "$2" "$3" "$4" || got=1
     [ "$got" -eq "$1" ] || {
@@ -137,7 +137,7 @@ except SystemExit as exit_:
     sys.exit(exit_.code)
 PY
 
-run_probe() { # <probe file> <mode>
+run_probe() {
     python3 -I "$td/harness.py" "$1" "$2" x
 }
 probe="$HERE/proxy-workers-probe.py"
@@ -173,12 +173,12 @@ expect_verdict 1 real "$rc" "$out"
     echo "probe failure passed: rc=$rc '$out'" >&2; exit 1
 }
 
-probe_passes() { # <probe file>
+probe_passes() {
     local out
     out=$(run_probe "$1" multibyte 2>/dev/null) && [ "$out" = "$body_bytes 1 $cap" ]
 }
 probe_passes "$probe"
-mutate() { # <name> <sed expression>
+mutate() {
     sed -e "$2" "$probe" >"$td/$1.py"
     ! cmp -s "$probe" "$td/$1.py" || {
         echo "mutation $1 changed nothing" >&2; exit 1
@@ -300,7 +300,7 @@ _ssh() {
     esac
 }
 _pw_state() { printf '{"workers":%s,"n":%s}' "${SIM_STATE_WORKERS:-[1]}" "$([ -z "${SIM_STATE_FROZEN:-}" ] && echo "$RANDOM" || echo 7)"; }
-leg_result() { # <env assignments...>
+leg_result() {
     rm -rf "$td/sim" "$td/bad" "$td/inspects"
     mkdir -p "$td/sim"
     PASS=0 FAIL=0
