@@ -221,7 +221,8 @@ for mode in persists late never writer_fails; do
                 ;;
             *'podman ps -a'*) echo 'Exited (1) 2 seconds ago' ;;
             *'podman stop dashboard'*) [ "$mode" != writer_fails ] || {
-                echo 'writer: boom' >&2; return 1
+                echo 'writer: boom' >&2
+                return 1
             } ;;
             *) fail "unexpected seed query: $1" ;;
             esac
