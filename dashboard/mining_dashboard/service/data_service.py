@@ -620,15 +620,10 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                         self.rigforge_update_checker.latest_release_cached, time.time()
                     )
 
-                    # 9. Live XMR/XTM prices over Tor (#520) — ONLY when dashboard.energy.price_feed
-                    # is set (default off, so the appliance never dials CoinGecko unbidden). The
-                    # feed self-throttles (15 min) and keeps the last good prices on failure;
-                    # surfaced as state.energy price fields via build_energy.
                     await self._sync_prices()
+                    self.poll_clock.completed()
                 except Exception as e:
                     logger.error(f"Data Collection Error: {e}")
                 finally:
-                    # #1637 — the `% 10 == 0` gates above must advance even when the body raised.
-                    # A frozen counter reruns the failing step EVERY poll instead of one in ten.
                     iteration_count += 1
                 await asyncio.sleep(UPDATE_INTERVAL)
