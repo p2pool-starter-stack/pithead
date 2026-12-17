@@ -45,15 +45,15 @@ sync_diag_monero_summary() {
     pub="$(sync_diag_section published "$raw")"
     if [ -n "$info" ] && jq -e 'type == "object"' >/dev/null 2>&1 <<<"$info"; then
         echo "monero.unrestricted-info: $(sync_diag_info_line "$info")"
-        height="$(jq -r '.height | if type == "number" then floor else 0 end' <<<"$info" 2>/dev/null)"
+        height="$(jq -r '.height | if type == "number" then floor else "" end' <<<"$info" 2>/dev/null)"
     else
         echo "monero.unrestricted-info: unavailable (no usable body from the loopback admin RPC)"
-        height=0
+        height=""
     fi
     if [ -n "$conns" ] && jq -e '(.result.connections | type) == "array"' >/dev/null 2>&1 <<<"$conns"; then
-        echo "monero.connections: $(jq -r --argjson h "${height:-0}" '
+        echo "monero.connections: $(jq -r --arg h "$height" '
             .result.connections as $c
-            | "count=\($c | length) ahead_of_local=\([$c[] | select((.height | type) == "number" and .height > $h)] | length)"
+            | "count=\($c | length) ahead_of_local=\(if $h == "" then "n/a" else ($h | tonumber) as $l | [$c[] | select((.height | type) == "number" and .height > $l)] | length end)"
               + " max_peer_height=\([$c[] | .height | numbers] | max // "n/a")"
               + " incoming=\([$c[] | select(.incoming == true)] | length)"
               + " download_total=\([$c[] | .current_download | numbers] | add // 0)"

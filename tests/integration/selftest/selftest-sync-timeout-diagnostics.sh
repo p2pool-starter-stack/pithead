@@ -29,6 +29,9 @@ monero_fixture() {
         printf '##connections\n{"result":{"connections":[{"address":"%s:18080","height":3000183,"incoming":false,"current_download":1200,"current_upload":30,"peer_id":"%s"},{"address":"%s:18080","height":3000100,"incoming":true,"current_download":0,"current_upload":5}]}}\n' "$SECRET_PEER" "$SECRET_FP" "$SECRET_LAN"
         printf '##published\n{"status":"OK","height":3000100,"target_height":3000183,"synchronized":false,"busy_syncing":true,"restricted":true,"outgoing_connections_count":0,"incoming_connections_count":0,"white_peerlist_size":0,"grey_peerlist_size":0}\n'
         ;;
+    noinfo)
+        printf '##info\n{"error":{"code":-1}}\n##connections\n{"result":{"connections":[{"height":3000183,"incoming":false}]}}\n##published\n'
+        ;;
     restricted)
         printf '##info\n{"status":"OK","height":3000100,"target_height":3000183,"synchronized":false,"restricted":true,"outgoing_connections_count":0,"incoming_connections_count":0,"white_peerlist_size":0,"grey_peerlist_size":0}\n##connections\n{"error":{"code":-1,"message":"Method not allowed"}}\n##published\n'
         ;;
@@ -54,8 +57,8 @@ rx() {
     *"docker exec monerod"*)
         [ "$MONERO_MODE" = fail ] && return 255
         [ "$MONERO_MODE" = huge ] && {
-            yes 'height=1 filler filler filler filler filler filler filler' | head -c 600000
-            return 0
+            yes 'height=1 filler filler filler filler filler filler filler'
+            return
         }
         monero_fixture
         ;;
@@ -124,6 +127,26 @@ MONERO_MODE=huge capture_sync_timeout_diagnostics subnet 2>/dev/null
 size="$(wc -c <"$(OUT_FILE)")"
 assert_eq "truncating an oversized probe is not reported as a probe error" "$(grep -c 'probe-error' "$(OUT_FILE)")" 0
 assert_num_ge "oversized probe output stays within the retention bound" "$((SYNC_DIAG_MAX_BYTES - size))" 0
+
+fresh noinfo
+MONERO_MODE=noinfo capture_sync_timeout_diagnostics subnet 2>/dev/null
+text="$(cat "$(OUT_FILE)")"
+assert_contains "an unusable info answer leaves the peers-ahead count unknown" "$text" "count=1 ahead_of_local=n/a max_peer_height=3000183"
+
+fresh redaction
+orig_collect="$(declare -f sync_diag_collect)"
+sync_diag_collect() {
+    echo "leak MONERO_NODE_PASSWORD=$SECRET_PW"
+    echo "leak peer $SECRET_PEER onion $SECRET_ONION"
+    echo "kept-line"
+}
+capture_sync_timeout_diagnostics subnet 2>/dev/null
+text="$(cat "$(OUT_FILE)")"
+eval "$orig_collect"
+assert_contains "the redaction filter runs over the retained text" "$text" "kept-line"
+for secret in "$SECRET_PW" "$SECRET_PEER" "$SECRET_ONION"; do
+    assert_eq "filter removes a secret the collector let through: ${secret:0:8}…" "$(grep -c -F -- "$secret" "$(OUT_FILE)")" 0
+done
 
 fresh single
 TOR_MODE=single capture_sync_timeout_diagnostics subnet 2>/dev/null
