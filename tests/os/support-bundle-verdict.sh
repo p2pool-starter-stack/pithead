@@ -39,7 +39,7 @@ _sb_step_failed() {
 }
 
 support_bundle_verdict() {
-    local dir="$1" mode="$2" in_mark="$3" before="$4" after="$5" canaries="$6" ctr_mark="$7" ctr_unit="$8" manifest="$1/manifest.json" rel n=0 line rc=0
+    local dir="$1" mode="$2" in_mark="$3" before="$4" after="$5" canaries="$6" ctr_mark="$7" ctr_file="$8" manifest="$1/manifest.json" rel n=0 line rc=0
     if ! { [ -s "$manifest" ] && jq -e '.manifest_version == 1 and (.files | length > 0)' "$manifest" >/dev/null 2>&1; }; then
         echo "manifest.json is missing, empty or not a version 1 manifest"
         return 1
@@ -59,8 +59,8 @@ support_bundle_verdict() {
         echo "the seeded in-window journal line is absent from journal/all.log or its login is not redacted in place"
         rc=1
     }
-    grep -qF -- "--rpc-login [redacted]" < <(grep -F -- "$ctr_mark" "$dir/logs/$ctr_unit.log" 2>/dev/null) || {
-        echo "the seeded container log line is absent from logs/$ctr_unit.log or its login is not redacted in place"
+    grep -qF -- "--rpc-login [redacted]" < <(grep -F -- "$ctr_mark" "$dir/$ctr_file" 2>/dev/null) || {
+        echo "the seeded container log line is absent from $ctr_file or its login is not redacted in place"
         rc=1
     }
     grep -qF -- '"sbproof"' "$dir/caddy/access.log" 2>/dev/null || {

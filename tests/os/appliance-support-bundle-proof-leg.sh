@@ -61,7 +61,7 @@ _sb_round() {
         bad "support bundle ($1): $SB_ERR"
         return 1
     fi
-    if reasons=$(support_bundle_verdict "$SB_ROOT" "$2" "sbproof-in-$5" "sbproof-before-$5" "sbproof-after-$5" "$6" "sbproof-ctr-$5" "$SB_CTR_UNIT"); then
+    if reasons=$(support_bundle_verdict "$SB_ROOT" "$2" "sbproof-in-$5" "sbproof-before-$5" "sbproof-after-$5" "$6" "sbproof-ctr-$5" containers/tor.log); then
         ok "support bundle ($1): complete, window-bounded and redacted in ${SB_ELAPSED}s from request to download (limit ${SB_PROOF_LIMIT}s)"
     else
         bad "support bundle ($1): $(printf '%s' "$reasons" | tr '\n' ';')"
@@ -98,7 +98,7 @@ _sb_control_off() {
 
 phase_provision_support_bundle_proof() {
     # shellcheck disable=SC2034
-    local ip="$1" DASH_USER="$2" DASH_PASS="$3" tag dir canaries out since until code off=0 SB_CTR_UNIT=tor.service
+    local ip="$1" DASH_USER="$2" DASH_PASS="$3" tag dir canaries out since until code off=0
     tag=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
     dir=$(mktemp -d)
     canaries="$dir/canaries"
@@ -111,7 +111,6 @@ phase_provision_support_bundle_proof() {
     if [ "$off" = 1 ] && out=$(_sb_guest "$tag" window); then
         printf '%s\n' "$out" | sed -n 's/^CANARY //p' >"$canaries"
         read -r since until <<<"$(printf '%s\n' "$out" | sed -n 's/^WINDOW //p')"
-        SB_CTR_UNIT=$(printf '%s\n' "$out" | sed -n 's/^CTRUNIT //p')
         info "support bundle proof container log seed: $(printf '%s\n' "$out" | sed -n 's/^CTRDIAG //p')"
     else
         [ -z "${out:-}" ] || info "support bundle proof container log seed: $(printf '%s\n' "$out" | sed -n 's/^CTRDIAG //p')"

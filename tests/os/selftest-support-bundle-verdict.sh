@@ -21,9 +21,10 @@ fixture() {
     printf '{"request": {"headers": {"User-Agent": ["sbproof"]}}}\n' >"$d/caddy/access.log"
     mkdir -p "$d/logs"
     for rel in $SB_PROOF_UNITS pithead-extra.timer; do : >"$d/logs/$rel.log"; done
-    printf 'sbproof-ctr-T --rpc-login [redacted]\n' >"$d/logs/tor.service.log"
+    printf 'tor unit line\n' >"$d/logs/tor.service.log"
+    printf 'sbproof-ctr-T --rpc-login [redacted]\n' >"$d/containers/tor.log"
     {
-        printf '%s\n' "$SB_PROOF_REQUIRED" | tr ' ' '\n' | jq -R '{path: ., state: "ok"}'
+        printf '%s\n' "$SB_PROOF_REQUIRED" containers/tor.log | tr ' ' '\n' | jq -R '{path: ., state: "ok"}'
         for rel in $SB_PROOF_UNITS pithead-extra.timer; do jq -n --arg p "logs/$rel.log" '{path: $p, state: "empty"}'; done
     } | jq -s '{manifest_version: 1, files: (map(if .path == "logs/tor.service.log" then .state = "ok" else . end)), failures: [{step: "tor/control.txt", status: "timeout"}, {step: "status/monerod.json", status: "failed"}]}' >"$d/manifest.json"
 }
@@ -34,7 +35,7 @@ setstate() {
 
 expect() {
     local rc=0
-    support_bundle_verdict "$3" "$4" sbproof-in-T sbproof-before-T sbproof-after-T "${5:-$td/canaries}" sbproof-ctr-T tor.service >"$td/out" 2>&1 || rc=$?
+    support_bundle_verdict "$3" "$4" sbproof-in-T sbproof-before-T sbproof-after-T "${5:-$td/canaries}" sbproof-ctr-T containers/tor.log >"$td/out" 2>&1 || rc=$?
     if [ "$2" = pass ] && [ "$rc" -ne 0 ]; then
         echo "FAIL: $1 was refused: $(cat "$td/out")"
         exit 1
@@ -109,16 +110,21 @@ printf '{"service":"monerod","reachable":true}\n' >"$td/reachable/status/monerod
 expect "a stopped-monerod bundle whose snapshot says reachable" fail "$td/reachable" monerod-stopped
 expect "an unknown mode" fail "$td/good" bogus
 fixture "$td/noctr"
-printf 'other tor line\n' >"$td/noctr/logs/tor.service.log"
-expect "a bundle whose Tor unit log lacks the seeded container line" fail "$td/noctr" baseline
+printf 'other tor line\n' >"$td/noctr/containers/tor.log"
+expect "a bundle whose Tor container log lacks the seeded container line" fail "$td/noctr" baseline
+
+fixture "$td/ctrinunit"
+printf 'other tor line\n' >"$td/ctrinunit/containers/tor.log"
+printf 'sbproof-ctr-T --rpc-login [redacted]\n' >"$td/ctrinunit/logs/tor.service.log"
+expect "a bundle with the container line only in the Tor unit log" fail "$td/ctrinunit" baseline
 
 fixture "$td/ctrinall"
-printf 'other tor line\n' >"$td/ctrinall/logs/tor.service.log"
+printf 'other tor line\n' >"$td/ctrinall/containers/tor.log"
 printf 'sbproof-ctr-T --rpc-login [redacted]\n' >>"$td/ctrinall/journal/all.log"
 expect "a bundle with the container line only in journal/all.log" fail "$td/ctrinall" baseline
 
 fixture "$td/ctrraw"
-printf 'sbproof-ctr-T --rpc-login raw\n' >"$td/ctrraw/logs/tor.service.log"
+printf 'sbproof-ctr-T --rpc-login raw\n' >"$td/ctrraw/containers/tor.log"
 expect "a bundle whose container line keeps its login" fail "$td/ctrraw" baseline
 
 fixture "$td/nounit"

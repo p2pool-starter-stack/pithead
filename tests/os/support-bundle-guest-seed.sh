@@ -44,7 +44,6 @@ window)
         echo "seed check failed: container log line (unit $torunit)" >&2
         exit 12
     }
-    printf 'CTRUNIT %s\n' "$torunit"
     for _ in 1 2 3 4 5; do
         grep -qF -- "$torkey" "$tordir/state" && break
         printf 'TorKey %s\nGuard in=sbproof bridge_addr=%s\n' "$torkey" "$torkey" >>"$tordir/state"
