@@ -85,9 +85,10 @@ assert_eq "explicit birthday verbatim" "$(TARI_WALLET_BIRTHDAY=1425 PITHEAD_TEST
 # The wallet scans over the node's HTTP wallet service on the host of its gRPC address, and both the
 # primary and the fallback URL are that local node (the stock fallback is the public rpc.tari.com).
 assert_eq "scan URL is the local node's :9000" "$(TARI_BASE_NODE_GRPC_ADDRESS=172.28.0.27:18142 PITHEAD_TEST_SOURCE=1 bash -c 'source "$1"; echo "$NODE_URL"' _ "$ROOT/build/tari-wallet/entrypoint.sh")" "http://172.28.0.27:9000"
-for tw_case in "[fd00::5]:18142|http://[fd00::5]:9000" "[fd12:3456:789a::1]:18142|http://[fd12:3456:789a::1]:9000" "fd00::5:18142|http://[fd00::5]:9000" "10.1.2.3:18142|http://10.1.2.3:9000"; do
+for tw_case in "[fd00::5]:18142|http://[fd00::5]:9000" "[fd12:3456:789a::1]:18142|http://[fd12:3456:789a::1]:9000" "fd00::5:18142|http://[fd00::5]:9000" "10.1.2.3:18142|http://10.1.2.3:9000" "[fd00::5]|http://[fd00::5]:9000" "tari:18142|http://tari:9000" "tari|http://tari:9000"; do
     assert_eq "scan URL for ${tw_case%%|*}" "$(TARI_BASE_NODE_GRPC_ADDRESS="${tw_case%%|*}" PITHEAD_TEST_SOURCE=1 bash -c 'source "$1"; echo "$NODE_URL"' _ "$ROOT/build/tari-wallet/entrypoint.sh")" "${tw_case#*|}"
 done
+assert_eq "scan URL defaults to the local node" "$(env -u TARI_BASE_NODE_GRPC_ADDRESS PITHEAD_TEST_SOURCE=1 bash -c 'source "$1"; echo "$NODE_URL"' _ "$ROOT/build/tari-wallet/entrypoint.sh")" "http://127.0.0.1:9000"
 tw_entry="$(cat "$ROOT/build/tari-wallet/entrypoint.sh")"
 assert_contains "wallet primary URL set" "$tw_entry" '-p "wallet.http_server_url=$NODE_URL"'
 assert_contains "wallet fallback URL pinned local" "$tw_entry" '-p "wallet.fallback_http_server_url=$NODE_URL"'

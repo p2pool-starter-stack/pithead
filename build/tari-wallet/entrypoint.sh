@@ -24,10 +24,12 @@ BASE_NODE_GRPC="${TARI_BASE_NODE_GRPC_ADDRESS:-127.0.0.1:18142}"
 
 node_url_from_grpc() {
     local addr="$1" host
-    host="${addr%:*}"
-    case "$host" in
-    \[*\]) ;;
-    *:*) host="[$host]" ;;
+    case "$addr" in
+    \[*\]) host="$addr" ;;
+    \[*\]:*) host="${addr%:*}" ;;
+    *:*:*) host="[${addr%:*}]" ;;
+    *:*) host="${addr%:*}" ;;
+    *) host="$addr" ;;
     esac
     printf 'http://%s:9000\n' "$host"
 }
