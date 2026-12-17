@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := pithead
-.PHONY: pithead test test-dashboard test-clearnet-replay-proof test-frontend test-browser test-patch-coverage test-stack test-netwatch test-compose test-integration test-integration-selftest test-tools test-inventory test-bridge-awk test-fakes test-mini-stack test-tari-config-parse test-container lint lint-sh lint-py lint-path-references lint-js lint-yaml lint-md lint-proto lint-toml lint-topology lint-file-budget lint-pithead-build lint-trivy-parity print-shellcheck-version print-shfmt-version release release-smoke
+.PHONY: pithead test test-dashboard test-clearnet-replay-proof test-frontend test-browser test-patch-coverage test-stack test-netwatch test-compose test-integration test-integration-selftest test-tools test-inventory test-bridge-awk test-fakes test-mini-stack test-tari-config-parse test-container lint lint-sh lint-py lint-path-references lint-js lint-yaml lint-md lint-proto lint-toml lint-topology lint-file-budget lint-pithead-build lint-trivy-parity print-shellcheck-version print-shfmt-version go-build test-go test-go-parity release release-smoke
 
 pithead: scripts/build-pithead.sh dashboard/mining_dashboard/service/logs/redact.sed $(wildcard lib/pithead/*.sh) ## Build the generated CLI
 	python3 scripts/build-config-defaults.py --check
@@ -93,6 +93,18 @@ test-mini-stack: pithead ## Fake-daemon docker mini-stack end-to-end (needs dock
 test-tari-config-parse: pithead ## Feed the rendered Tari config to the pinned minotari_node image (needs docker; CI, #2341)
 	bash tests/stack/standalone/test_tari_config_parse.sh
 
+go-build: ## Build go/bin/pithead beside the generated entry point (Go toolchain pinned by go/go.mod)
+	cd go && CGO_ENABLED=0 go build -trimpath -o bin/pithead ./cmd/pithead
+
+test-go: ## gofmt, go vet and the Go unit tests
+	test -z "$$(cd go && gofmt -l .)"
+	cd go && go vet ./...
+	cd go && go test ./...
+
+test-go-parity: pithead go-build ## Go versus Bash parity: the `parity` Go tests and the render and compose-project comparisons
+	cd go && go test -count=1 -tags parity ./...
+	bash tests/go-parity/render_parity.sh
+
 # The Linux toolchain as an image (#2078), so a contributor on macOS or Windows gets the verdict CI
 # gets instead of the refusal #2041 installed. Pass any target or command through ARGS:
 #   make test-container ARGS="make test-stack"   /   ARGS=bash   /   ARGS=--build
@@ -158,7 +170,7 @@ lint-sh: pithead ## shellcheck + shfmt over the CLI, build/* + dashboard/ contai
 		os/overlay/pithead-data-reset os/overlay/pithead-mount-generator os/overlay/pithead-ssh-host-keys \
 		os/overlay/pithead-machine-id os/overlay/pithead-media-config os/overlay/pithead-hugepages os/overlay/pithead-address-watch os/overlay/pithead-miner-recovery os/overlay/pithead-serial-port-present \
 		os/overlay/pithead-journal-persist os/overlay/pithead-boot os/overlay/pithead-boot-stack-health os/overlay/pithead-boot-version os/overlay/pithead-tor \
-		tests/os/*.sh tests/os/*/*.sh tests/netwatch/*.sh \
+		tests/os/*.sh tests/os/*/*.sh tests/netwatch/*.sh tests/go-parity/*.sh \
 		| xargs -0 -n 1 -P 4 shellcheck -x --severity=warning
 # CLI slices are checked through the generated pithead above: their semantic context
 # depends on concatenation order. Listing them separately duplicates a large analysis

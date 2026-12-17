@@ -151,6 +151,13 @@ _pithead_impl_read_selection() {
     return 0
 }
 
+_pithead_impl_go_binary() {
+    local binary="${PITHEAD_GO_BINARY:-}"
+    [ -n "$binary" ] || { [ -n "${SCRIPT_DIR:-}" ] && binary="$SCRIPT_DIR/go/bin/pithead"; }
+    [ -n "$binary" ] && [ -f "$binary" ] && [ -x "$binary" ] || return 1
+    printf '%s' "$binary"
+}
+
 _pithead_impl_launch() {
     local verb="${1:-}" selection="" piece="" go_binary had_execfail=0
     if [ -n "${PITHEAD_IMPL:-}" ]; then

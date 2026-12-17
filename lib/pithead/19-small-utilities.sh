@@ -61,7 +61,11 @@ env_get_file() {
 env_get() { env_get_file "$ENV_FILE" "$1"; }
 
 compose_project_name() {
-    local project="" assignment rc=0
+    local project="" assignment rc=0 go_rc=0
+    if _pithead_impl_selected env-render; then
+        if _compose_project_name_go; then return 0; else go_rc=$?; fi
+        [ "$go_rc" -eq 125 ] || return "$go_rc"
+    fi
     if [ "${COMPOSE_PROJECT_NAME+x}" = x ]; then
         project=$COMPOSE_PROJECT_NAME
     elif [ -e "${ENV_FILE:-.env}" ]; then

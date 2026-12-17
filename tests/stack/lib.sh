@@ -59,6 +59,9 @@ fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 STACK="$ROOT/pithead"
+if [ -n "${PITHEAD_TEST_IMPL:-}" ] && [ -x "$ROOT/go/bin/pithead" ]; then
+    export PITHEAD_GO_BINARY="$ROOT/go/bin/pithead"
+fi
 PASS=0
 FAIL=0
 

@@ -47,6 +47,7 @@ Host-resource availability and the existing disk-history capacity estimate are c
 | Area | Start here | Change and verify |
 |---|---|---|
 | CLI | `lib/pithead/`, `scripts/build-pithead.sh` | Edit slices; `make` builds the ignored root `pithead`. `make test-stack` tests it. Per-piece Go/Bash selection lives in `lib/pithead/00a-impl-launcher.sh` with [its table and rules](go-port/selection.md). |
+| Go helpers | `go/`, `tests/go-parity/` | `go/cmd/pithead` serves the helper modes behind `PITHEAD_GO_HELPER` and hands every other call back to Bash. `make go-build` writes the ignored `go/bin/pithead`; `make test-go` and `make test-go-parity` test it (the `env-render` piece is described in [selection](go-port/selection.md#the-env-render-piece)). |
 | Dashboard | `dashboard/mining_dashboard/main.py`, `dashboard/README.md` | Python services and HTTP routes; `make test-dashboard`. |
 | Browser UI | `dashboard/mining_dashboard/web/static/dashboard.js` | Feature modules and styles below; `make test-frontend`. |
 | Compose | `docker-compose.yml`, `config.reference.json` | Runtime service graph and configuration contract; `make test-compose`. |
