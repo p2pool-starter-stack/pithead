@@ -43,24 +43,26 @@ that is not the tagged one. Resolve it with
 and [CVE-2026-97054](https://github.com/p2pool-starter-stack/pithead/issues/4265)
 in both binaries' standard library. Cosign v3.1.4 declares `go 1.27`, so the builder is a Go 1.27 image.
 
-The rootfs install list names `apt`, `gzip`, `libpcre2-8-0`, `libsqlite3-0`, `perl-base` and
-`zlib1g` only to pull the distro's security build past the digest-pinned base
-(#1438, #2104, #3923); `xxd` stays out because the rootfs has no consumer (#1380).
+The rootfs install list names `apt`, `gzip`, `libc-bin`, `libc6`, `libpcre2-8-0`, `libsqlite3-0`,
+`perl-base` and `zlib1g` only to pull the distro's security build past the digest-pinned base
+(#1438, #2104, #3923, #4702); `xxd` stays out because the rootfs has no consumer (#1380).
 
 Compose builds at v5.7.2, whose containerd v2.4.2 clears
 [CVE-2026-95839](https://github.com/p2pool-starter-stack/pithead/issues/4291).
 `COMPOSE_GO_RAISES` raises x/net to v0.62.0 for
-[CVE-2026-78661](https://github.com/p2pool-starter-stack/pithead/issues/3931); Compose v5.7.2 already
-selects x/mod v0.41.0 and grpc v1.85.0. `COSIGN_GO_RAISES` raises only x/net
-to v0.62.0: Cosign v3.1.4 already selects x/mod v0.41.0, grpc v1.84.0,
-klauspost/compress v1.20.1 (past the fix for
-[CVE-2026-63209](https://github.com/p2pool-starter-stack/pithead/issues/3585))
+[CVE-2026-78661](https://github.com/p2pool-starter-stack/pithead/issues/3931) and klauspost/compress
+from v1.20.0 to v1.20.2 (#4713); Compose v5.7.2 already selects x/mod v0.41.0 and grpc v1.85.0.
+`COSIGN_GO_RAISES` raises x/net to v0.62.0 and klauspost/compress from v1.20.1 to v1.20.2
+(#4713): Cosign v3.1.4 already selects x/mod v0.41.0, grpc v1.84.0
 and go-jose/v4 v4.1.6 (the fix for
 [CVE-2026-116587](https://github.com/p2pool-starter-stack/pithead/issues/3761)),
 and a raise below a selected version would downgrade it.
-Compose already selects compress v1.19.2 from its pinned upstream source.
-The build asserts the compiled Go version of both binaries and Cosign's
-compiled compress and go-jose versions before copying them into the rootfs.
+The build raises compress to v1.20.2 in both binaries, past the fix for
+[CVE-2026-116591](https://github.com/p2pool-starter-stack/pithead/issues/4713), and the
+tools manifest keeps the same v1.20.2 floor on klauspost/compress so the manifest
+Dependabot reads matches the build; `tests/stack/test-harness-tooling.sh` pins it.
+The build asserts the compiled Go version and compress version of both binaries and Cosign's
+compiled go-jose version before copying them into the rootfs.
 
 Module raises modify upstream's module graph, including transitive dependencies
 selected by Go's minimum-version selection. Upstream `go.sum` authenticates its
@@ -339,7 +341,7 @@ openssl x509 -in /etc/rauc/keyring.pem -noout -fingerprint -sha256
 ```
 
 Check the variant first as well: an update from a debug build to a release bundle removes the SSH
-channel you are driving it over, and `--yes` skips the guard that would have asked.
+channel you are driving it over, and `--yes` is refused across a variant change, so answer the prompt.
 
 The rootfs Dockerfile installs the OS, RigForge toolchain, and selected updater in one layer,
 then removes apt lists and downloaded packages before committing it. Marker changes reuse that
@@ -577,12 +579,12 @@ channels share the final cut commit, one version and one GitHub Release.
    operator-visible change included since prep and set its heading to the current UTC date.
    `release.sh` publishes that heading verbatim. Every gate, build and tag below uses that final
    cut commit. Run `make lint && make test`. Do not hand-run the KVM battery on this commit:
-   submit the eight bench-ci `tier4-kvm` jobs on this exact SHA from
+   run the eight appliance phase groups on this exact SHA from
    [Releasing § Which gates are automated](releasing.md#which-gates-are-automated-and-which-are-not):
-   the boot group, the rig group as its four splits, the provision job against the seeded baseline,
-   the crossupdate job from the previous release and the realupgrade job. Record every job ID in the release issue.
-   Follow the same section for wallet preparation and the final status-gated e2e leg. An e2e failure must not cancel any KVM
-   job. Stage 1 requires a green `bench-ci/tier4` status on this SHA. `make lint-sh`
+   the boot group, the rig group as its four splits, provision against the seeded baseline,
+   crossupdate from the previous release and realupgrade. Record every result in the release issue.
+   Follow the same section for wallet preparation and the final status-gated e2e leg. An e2e failure must not cancel any appliance
+   phase result. Stage 1 requires the configured full-suite status, green, on this SHA. `make lint-sh`
    refuses to run on any shellcheck but the pinned one and names the
    version it found alongside the one it wants; `make -s print-shellcheck-version` prints the pin.
    A distro build reports different findings over the same files, so a skew reds the cut for
@@ -592,7 +594,7 @@ channels share the final cut commit, one version and one GitHub Release.
    The compose file the image ships comes from that tag whenever it already exists and from the tree only while it does not;
    at this step it does not, so the release build bakes the tree's copy, and the tag `release.sh`
    then creates on this commit names those same bytes.
-3. Run the release pipeline with `--draft` first. It builds and publishes `pithead-os-rootfs:vX.Y.Z` by
+3. Run the release pipeline with `--draft` first (a real cut without `--draft` or `--publish` is refused). It builds and publishes `pithead-os-rootfs:vX.Y.Z` by
    digest, refuses a rootfs carrying the debug SSH key or `BUILD_LABEL`, and leaves the exact exported bytes in
    `os/build/pithead-root.tar` with its `.sha256` handoff. The production image and bundle builders
    require that digest and refuse a changed or debug-keyed tar. Do not run `os/build-image.sh`

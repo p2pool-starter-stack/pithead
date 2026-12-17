@@ -337,12 +337,16 @@ stack), and the URLs and token are **secrets**: webhook URLs often embed a key i
 string, so they live only in the owner-only `.env` and are never printed by `apply` or written to
 a log line.
 
-**Tor and the LAN carve-out.** Every POST rides the bundled Tor SOCKS proxy, so the endpoint sees a
-**Tor exit, not your host IP** — same rule as Telegram. The one exception is a URL whose host is a
-private IP literal, which Tor exits cannot reach: it is POSTed directly and never leaves your
-network. A LAN webhook or ntfy server given by hostname goes through Tor and fails; use its IP
-address. The `notifications.tor` switch was removed (see
-[Configuration › Removed settings](configuration.md#removed-settings)).
+**Tor and the LAN carve-out.** Outbound traffic is Tor only, so the rule follows the URL's host,
+not a switch. A URL whose host is a **private IP literal** (RFC 1918 `10/8`, `172.16/12`,
+`192.168/16`, carrier-grade NAT `100.64/10`, or unique-local `fc00::/7`) is POSTed directly,
+because Tor exits cannot reach private addresses. **Every other URL, hostnames included, rides
+the bundled Tor SOCKS proxy**, so the endpoint sees a Tor exit, not your host IP — same rule as
+Telegram. Loopback literals (`127.0.0.0/8`, `::1`) also post directly, since they never leave the host; link-local literals go through Tor.
+
+**Migrating a hostname webhook.** A LAN webhook or ntfy server given by name (`http://nas.lan/hook`)
+now goes through Tor, which cannot resolve or reach LAN names, so its alerts stop arriving. Edit
+the URL to the server's private IP (`http://192.168.1.20/hook`) and run `./pithead apply`.
 
 ### Setting up ntfy, step by step
 
@@ -368,10 +372,12 @@ topic name and subscribe to it.
 **Protected topics.** For a self-hosted ntfy with access control, add `"token": "tk_..."` to the
 `ntfy` block; it is sent as an `Authorization: Bearer` header (also a secret).
 
-**Over Tor (the default).** With `tor: true`, alerts reach the ntfy server through a Tor exit, so
-it never sees your home IP — public `ntfy.sh` works fine this way. A self-hosted ntfy on your own
-**LAN** is not Tor-reachable (Tor exits cannot reach private addresses), so set `tor: false` for
-it; that sends directly, and the LAN server seeing your host IP is expected on your own network.
+**Over Tor (the default).** Alerts reach a public ntfy server through a Tor exit, so it never sees
+your home IP; `ntfy.sh` works fine this way. A self-hosted ntfy on your own **LAN** is not
+Tor-reachable (Tor exits cannot reach private addresses), so give its URL as a private IP literal
+(`http://192.168.1.20/alerts`): that posts directly, and the LAN server seeing your host IP is
+expected on your own network. There is no per-sink switch; see
+[Tor and the LAN carve-out](#webhook-and-ntfy-sinks).
 
 ---
 
