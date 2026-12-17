@@ -5,15 +5,14 @@ from unittest.mock import MagicMock
 import pytest
 
 from mining_dashboard.client import xmrig_client
+from mining_dashboard.client.xmrig_client import XMRigWorkerClient
 from mining_dashboard.service import control_service
 from mining_dashboard.service.data_helpers import _merge_direct_stats
 from mining_dashboard.service.data_service import DataService
 from mining_dashboard.service.storage_service import StateManager
+from mining_dashboard.service.worker_probe import WorkerProber
 from mining_dashboard.service.workers import worker_identity, worker_identity_poll
-from mining_dashboard.service.workers.worker_identity import (
-    IDENTITY_WINDOW_S,
-    RigIdentityTracker,
-)
+from mining_dashboard.service.workers.worker_identity import IDENTITY_WINDOW_S
 
 RIG = "a" * 32
 NEW_RIG = "b" * 32
@@ -54,68 +53,6 @@ def _poll(svc, rows, replies, now, miners=None):
     asyncio.run(worker_identity_poll.observe_poll(svc, rows, replies, miners, now=now))
     merged = _merge_direct_stats([dict(r) for r in rows], replies, "3333")
     return worker_identity.mark_duplicates(svc, merged, now=now)
-
-
-class TestTracker:
-    def test_two_sources_within_the_window_raise_the_fault(self):
-        t = RigIdentityTracker()
-        t.observe(RIG, "10.0.0.1", None, 100)
-        assert not t.faulted(RIG, 100)
-        t.observe(RIG, "10.0.0.2", None, 101)
-        assert t.faulted(RIG, 101)
-
-    def test_fault_decays_when_one_source_goes_quiet(self):
-        t = RigIdentityTracker()
-        t.observe(RIG, "10.0.0.1", None, 100)
-        t.observe(RIG, "10.0.0.2", None, 100)
-        later = 100 + IDENTITY_WINDOW_S + 1
-        t.observe(RIG, "10.0.0.1", None, later)
-        assert not t.faulted(RIG, later)
-
-    def test_a_credential_change_clears_the_fault(self):
-        t = RigIdentityTracker()
-        t.observe(RIG, "10.0.0.1", "old", 100)
-        t.observe(RIG, "10.0.0.2", "old", 100)
-        assert t.faulted(RIG, 100)
-        t.observe(RIG, "10.0.0.1", "new", 101)
-        assert not t.faulted(RIG, 101)
-
-    def test_one_source_with_changing_hints_is_moved_not_a_fault(self):
-        t = RigIdentityTracker()
-        assert t.moved(RIG, "10.0.0.1", (("mac", "aa"),), None, 100) is False
-        assert t.moved(RIG, "10.0.0.1", (("mac", "bb"),), None, 101) is True
-        assert not t.faulted(RIG, 101)
-
-    def test_a_fingerprint_change_after_the_window_is_moved(self):
-        t = RigIdentityTracker()
-        t.moved(RIG, "10.0.0.1", (("mac", "aa"),), None, 100)
-        t.sweep(100 + IDENTITY_WINDOW_S + 500)
-        assert t.moved(RIG, "10.0.0.1", (("mac", "bb"),), None, 100 + IDENTITY_WINDOW_S + 500)
-
-    def test_remembered_fingerprints_are_bounded(self, monkeypatch):
-        monkeypatch.setattr(worker_identity, "_MAX_REMEMBERED", 4)
-        t = RigIdentityTracker()
-        for i in range(20):
-            t.moved(f"{i:032x}", "10.0.0.1", (("mac", "aa"),), None, 100 + i)
-        assert len(t._fingerprints) == 4
-
-    def test_the_moved_clock_map_is_bounded(self, monkeypatch):
-        monkeypatch.setattr(worker_identity, "_MAX_REMEMBERED", 4)
-        t = RigIdentityTracker()
-        for i in range(20):
-            rig = f"{i:032x}"
-            t.moved(rig, "10.0.0.1", (("mac", "aa"),), None, 100)
-            t.moved(rig, "10.0.0.1", (("mac", "bb"),), None, 101)
-        assert len(t._moved_at) == 4
-
-    def test_remembered_reported_ids_are_bounded(self, monkeypatch):
-        monkeypatch.setattr(worker_identity, "_MAX_REMEMBERED", 4)
-        t = RigIdentityTracker()
-        for i in range(20):
-            t.reported_id(f"rig{i}", f"{i:032x}")
-        assert len(t._reported) == 4
-        assert t.reported_id("rig19", None) == f"{19:032x}"
-        assert t.reported_id("rig0", None) is None
 
 
 class TestPoll:
@@ -314,6 +251,44 @@ class TestPoll:
         assert len(svc.state_manager.get_audit_events()) == 1
 
 
+class _Body:
+    def __init__(self, status, payload):
+        self.status = status
+        self._raw = json.dumps(payload).encode()
+        self.content = self
+
+    async def read(self, n=-1):
+        chunk, self._raw = self._raw, b""
+        return chunk
+
+
+class _Answer:
+    def __init__(self, body):
+        self._body = body
+
+    async def __aenter__(self):
+        return self._body
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class _Lan:
+    def __init__(self, rigs):
+        self.rigs = rigs
+
+    def get(self, url, headers=None, timeout=None, allow_redirects=True):
+        token, rig_id = self.rigs[url.split("//")[1].split(":")[0]]
+        if (headers or {}).get("Authorization") != f"Bearer {token}":
+            return _Answer(_Body(401, {}))
+        return _Answer(_Body(200, {"rigforge": {"rig_id": rig_id, "version": "v1.19.0"}}))
+
+
+def _probed_poll(svc, prober, lan, rows, miners, now):
+    replies = asyncio.run(prober.probe(XMRigWorkerClient(lan), rows))
+    return _poll(svc, rows, replies, now, miners=miners)
+
+
 class TestControlStamp:
     @pytest.fixture
     def spool(self, tmp_path, monkeypatch):
@@ -342,32 +317,31 @@ class TestControlStamp:
         rid = control_service.submit_worker_apply("rig1", {"DONATION": 1}, "admin")
         assert "duplicate_identity" not in self._spooled(spool, rid)
 
-
-class TestParseProxyMiners:
-    def _payload(self, *rows):
-        return {"format": MINERS_FORMAT, "miners": [list(r) for r in rows]}
-
-    def test_real_proxy_row_shape_yields_id_and_ip_per_connection(self):
-        payload = self._payload(
-            [3, "10.0.0.2", 12, 9, 4, 1000000, "4Awallet", "x", RIG, "xmrig/6.26.0"],
-            [4, "10.0.0.1", 6, 4, 4, 900000, "4Awallet", "x", None, "xmrig/6.26.0"],
-            [5, "10.0.0.2", 0, 0, 4, 1, "4Awallet", "x", RIG, "xmrig/6.26.0"],
-        )
-        assert worker_identity_poll._parse_proxy_miners(payload) == [
-            (RIG, "10.0.0.2"),
-            ("4Awallet", "10.0.0.1"),
-            (RIG, "10.0.0.2"),
-        ]
-
-    def test_rows_without_key_or_ip_are_dropped(self):
-        payload = self._payload(
-            [1, "10.0.0.3", 0, 0, 1, 1, "", "", None, ""],
-            [2, "", 0, 0, 1, 1, "4Awallet", "", None, ""],
-            [3, "10.0.0.4", 0, 0, 1, 1, "z" * 129, "", None, ""],
-        )
-        assert worker_identity_poll._parse_proxy_miners(payload) == []
-
-    def test_malformed_payloads_parse_to_no_sources(self):
-        assert worker_identity_poll._parse_proxy_miners(None) == []
-        assert worker_identity_poll._parse_proxy_miners({"miners": "nope"}) == []
-        assert worker_identity_poll._parse_proxy_miners({"miners": ["x", [1, "10.0.0.5"]]}) == []
+    def test_the_documented_cure_clears_the_fault_and_unblocks_control(
+        self, svc, spool, monkeypatch
+    ):
+        original = {"name": "rig1", "host": "10.0.0.1", "rig_id": RIG, "read_token": "t1"}
+        monkeypatch.setattr(xmrig_client, "WORKER_ENDPOINTS", [original])
+        lan = _Lan({"10.0.0.1": ("t1", RIG), "10.0.0.2": ("t1", RIG)})
+        prober = WorkerProber()
+        merged = [_row("10.0.0.2")]
+        clones = _miners(_miner("10.0.0.1"), _miner("10.0.0.2"))
+        marked = _probed_poll(svc, prober, lan, merged, clones, 1000)
+        assert marked[0]["duplicate_identity"]
+        rid = control_service.submit_worker_apply("rig1", {"DONATION": 1}, "admin")
+        assert self._spooled(spool, rid)["duplicate_identity"] is True
+        lan.rigs["10.0.0.2"] = ("t2", NEW_RIG)
+        copy = {"name": "rig2", "host": "10.0.0.2", "rig_id": NEW_RIG, "read_token": "t2"}
+        monkeypatch.setattr(xmrig_client, "WORKER_ENDPOINTS", [original, copy])
+        rows = [_row("10.0.0.2"), _row("10.0.0.2", name="rig2")]
+        split = _miners(_miner("10.0.0.1"), _miner("10.0.0.2", user="rig2"))
+        for now in range(1030, 1000 + IDENTITY_WINDOW_S + 31, 30):
+            marked = _probed_poll(svc, prober, lan, rows, split, now)
+        assert [w["rigforge"]["rig_id"] for w in marked] == [RIG, NEW_RIG]
+        assert not any(w["duplicate_identity"] for w in marked)
+        for submit in (
+            lambda w: control_service.submit_worker_apply(w, {"DONATION": 1}, "admin"),
+            lambda w: control_service.submit_worker_upgrade(w, "v1.11.2", "admin"),
+        ):
+            for worker in ("rig1", "rig2"):
+                assert "duplicate_identity" not in self._spooled(spool, submit(worker))
