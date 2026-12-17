@@ -145,34 +145,40 @@ run_probe() {
 probe="$HERE/proxy-workers-probe.py"
 
 out=$(run_probe "$probe" exact) && [ "$out" = "$cap 1 $cap" ] || {
-    echo "probe at the cap: '$out'" >&2; exit 1
+    echo "probe at the cap: '$out'" >&2
+    exit 1
 }
 out=$(run_probe "$probe" plus1) && [ "$out" = "$((cap + 1)) 1 $cap" ] || {
-    echo "probe one byte over: '$out'" >&2; exit 1
+    echo "probe one byte over: '$out'" >&2
+    exit 1
 }
 expect_verdict 0 real 0 "$(run_probe "$probe" exact)"
 expect_verdict 1 real 0 "$(run_probe "$probe" plus1)"
 out=$(run_probe "$probe" multibyte)
 body_bytes=$(python3 -I -c 'import json;print(len(json.dumps({"workers":[["rig","10.0.0.1"]],"pad":"é"*1000},ensure_ascii=False).encode()))')
 [ "$out" = "$body_bytes 1 $cap" ] || {
-    echo "probe measured decoded text, not raw bytes: '$out'" >&2; exit 1
+    echo "probe measured decoded text, not raw bytes: '$out'" >&2
+    exit 1
 }
 rc=0
 out=$(run_probe "$probe" toolarge) || rc=$?
 [ "$rc" -eq 3 ] && [ "$out" = "over-cap $cap" ] || {
-    echo "probe over cap: rc=$rc '$out'" >&2; exit 1
+    echo "probe over cap: rc=$rc '$out'" >&2
+    exit 1
 }
 rc=0
 out=$(run_probe "$probe" notlist) || rc=$?
 expect_verdict 1 real "$rc" "$out"
 [ "$rc" -eq 4 ] || {
-    echo "probe workers not a list: rc=$rc '$out'" >&2; exit 1
+    echo "probe workers not a list: rc=$rc '$out'" >&2
+    exit 1
 }
 rc=0
 out=$(run_probe "$probe" failed 2>/dev/null) || rc=$?
 expect_verdict 1 real "$rc" "$out"
 [ "$rc" -ne 0 ] || {
-    echo "probe failure passed: rc=$rc '$out'" >&2; exit 1
+    echo "probe failure passed: rc=$rc '$out'" >&2
+    exit 1
 }
 
 probe_passes() {
@@ -183,10 +189,12 @@ probe_passes "$probe"
 mutate() {
     sed -e "$2" "$probe" >"$td/$1.py"
     ! cmp -s "$probe" "$td/$1.py" || {
-        echo "mutation $1 changed nothing" >&2; exit 1
+        echo "mutation $1 changed nothing" >&2
+        exit 1
     }
     ! probe_passes "$td/$1.py" || {
-        echo "mutation $1 still passes the self-test" >&2; exit 1
+        echo "mutation $1 still passes the self-test" >&2
+        exit 1
     }
 }
 mutate bypass 's/http.bounded_request("GET", url, timeout=5, session=client.session)/client.session.get(url, timeout=5)/'
@@ -236,7 +244,8 @@ printf '\n' >&7
 exec 7>&-
 wait "$server_pid"
 [ "$load_out" = "logins=120 replied=120 silent=0 failed=0 forbidden=0" ] || {
-    echo "load summary: $load_out" >&2; exit 1
+    echo "load summary: $load_out" >&2
+    exit 1
 }
 python3 -I - "$td/lines.json" <<'PY'
 import json
@@ -260,8 +269,8 @@ bad() {
     printf '%s\n' "$1" >>"$td/bad"
 }
 info() { :; }
-sleep() { :; }
-PW_REAL_WAIT=1 PW_FLEET_WAIT=1 PW_RESTORE_WAIT=1 PW_UPDATE_WAIT=1
+sleep() { command sleep 0.2; }
+PW_REAL_WAIT=1 PW_FLEET_WAIT=1 PW_RESTORE_WAIT=1 PW_UPDATE_WAIT=2
 _pw_exec() {
     local state="$td/sim" over=0
     [ ! -f "$state/over" ] || over=$(<"$state/over")
@@ -327,19 +336,23 @@ leg_result
 }
 leg_result SIM_OVER_AT=100000
 [ "$FAIL" -gt 0 ] && grep -q 'never passed the cap' "$td/bad" || {
-    echo "never-over leg did not fail" >&2; exit 1
+    echo "never-over leg did not fail" >&2
+    exit 1
 }
 leg_result SIM_DASH_CHANGE=1
 [ "$FAIL" -gt 0 ] && grep -q 'dashboard container changed' "$td/bad" || {
-    echo "restarted dashboard did not fail" >&2; exit 1
+    echo "restarted dashboard did not fail" >&2
+    exit 1
 }
 leg_result SIM_STATE_FROZEN=1
 [ "$FAIL" -gt 0 ] && grep -q 'stopped advancing' "$td/bad" || {
-    echo "frozen dashboard did not fail" >&2; exit 1
+    echo "frozen dashboard did not fail" >&2
+    exit 1
 }
 leg_result SIM_RESTART_FAIL=1
 [ "$FAIL" -gt 0 ] && grep -q 'could not be restarted' "$td/bad" || {
-    echo "failed restart did not fail" >&2; exit 1
+    echo "failed restart did not fail" >&2
+    exit 1
 }
 leg_result SIM_STATE_DOWN=1
 [ "$FAIL" -gt 0 ] && grep -q 'stopped advancing' "$td/bad" || {
@@ -358,7 +371,8 @@ leg_result SIM_BASELINE=5
 }
 leg_result SIM_STATE_WORKERS='[]'
 [ "$FAIL" -gt 0 ] && grep -q 'worker list did not return' "$td/bad" || {
-    echo "empty worker list after restore did not fail" >&2; exit 1
+    echo "empty worker list after restore did not fail" >&2
+    exit 1
 }
 
 echo "PASS: proxy workers probe, verdict and load generator"
