@@ -237,7 +237,7 @@ for mode in persists late never writer_fails; do
             ;;
         writer_fails)
             [ "$rc" -ne 0 ] || fail 'failed writer passed'
-            grep -q 'the old writer failed, output: writer: boom' "$T/info" || fail 'writer failure reason missing'
+            grep -q 'the old writer failed, ssh exit 1, output: writer: boom' "$T/info" || fail 'writer failure reason missing'
             ;;
         esac
     )

@@ -78,10 +78,11 @@ migration_seed_old() {
         info "seed: dashboard state: $(_ssh "podman ps -a --filter name=dashboard --format '{{.Status}}'; podman logs --tail 5 dashboard 2>&1" 2>&1 | tr '\n' '|')"
         return 1
     fi
-    out=$(_ssh "podman stop dashboard >/dev/null && printf %s '$payload' | base64 -d | podman run --rm -i --network none --volumes-from dashboard --user 1000:1000 --entrypoint python3 '$image' -" 2>&1) || {
-        info "seed: the old writer failed, output: $(printf %s "$out" | tail -n 5 | tr '\n' '|')"
+    out=$(_ssh "podman stop dashboard 2>&1 || { echo \"podman stop dashboard failed: exit \$?\"; exit 1; }; printf %s '$payload' | base64 -d | podman run --rm -i --network none --volumes-from dashboard --user 1000:1000 --entrypoint python3 '$image' - 2>&1; r=\$?; [ \$r -eq 0 ] || echo \"old writer container exit \$r\"; exit \$r" 2>&1) && rc=0 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        info "seed: the old writer failed, ssh exit $rc, output: $(printf %s "$out" | tail -n 5 | tr '\n' '|')"
         return 1
-    }
+    fi
     ok "the inspected old writer seeded its existing release snapshot without changing database ownership or mode"
 }
 
