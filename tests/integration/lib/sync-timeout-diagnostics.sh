@@ -111,12 +111,15 @@ sync_diag_probe() {
     local out rc=0 LC_ALL=C
     out="$(
         rx "$2" 2>/dev/null | head -c "$((SYNC_DIAG_RAW_BYTES + 1))"
-        exit "${PIPESTATUS[0]}"
+        rc="${PIPESTATUS[0]}"
+        printf .
+        exit "$rc"
     )" || rc=$?
+    out="${out%.}"
     if [ "${#out}" -gt "$SYNC_DIAG_RAW_BYTES" ]; then
         out="${out:0:SYNC_DIAG_RAW_BYTES}"
+        echo "probe-truncated: $1 at $SYNC_DIAG_RAW_BYTES bytes (producer exited $rc after the cut)" >&2
         rc=0
-        echo "probe-truncated: $1 at $SYNC_DIAG_RAW_BYTES bytes" >&2
     fi
     [ "$rc" -eq 0 ] || echo "probe-error: $1 exited $rc" >&2
     printf '%s\n' "$out"

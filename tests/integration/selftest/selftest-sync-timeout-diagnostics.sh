@@ -56,6 +56,14 @@ rx() {
     case "$1" in
     *"docker exec monerod"*)
         [ "$MONERO_MODE" = fail ] && return 255
+        [ "$MONERO_MODE" = hugenl ] && {
+            yes aaaa
+            return
+        }
+        [ "$MONERO_MODE" = hugeutf8 ] && {
+            yes 'éééééééééé'
+            return
+        }
         [ "$MONERO_MODE" = huge ] && {
             yes 'height=1 filler filler filler filler filler filler filler'
             return
@@ -135,6 +143,23 @@ fresh huge-epipe
 )
 assert_eq "truncation is not a probe error when the producer exits 1 on EPIPE" "$(grep -c 'probe-error' "$(OUT_FILE)")" 0
 assert_contains "truncation is named with its bound" "$(cat "$(OUT_FILE)")" "probe-truncated: monero at $SYNC_DIAG_RAW_BYTES bytes"
+
+fresh hugenl
+(
+    trap '' PIPE
+    MONERO_MODE=hugenl capture_sync_timeout_diagnostics subnet 2>/dev/null
+)
+assert_eq "a cut that lands on a newline is still truncation, not a probe error" "$(grep -c 'probe-error' "$(OUT_FILE)")" 0
+assert_contains "a cut on a newline is named as truncation" "$(cat "$(OUT_FILE)")" "probe-truncated: monero at $SYNC_DIAG_RAW_BYTES bytes"
+
+fresh hugeutf8
+(
+    export LC_ALL=C.UTF-8
+    trap '' PIPE
+    MONERO_MODE=hugeutf8 capture_sync_timeout_diagnostics subnet 2>/dev/null
+)
+assert_eq "multibyte output is bounded by bytes, not characters" "$(grep -c 'probe-error' "$(OUT_FILE)")" 0
+assert_contains "multibyte truncation is named" "$(cat "$(OUT_FILE)")" "probe-truncated: monero at $SYNC_DIAG_RAW_BYTES bytes"
 
 fresh noinfo
 MONERO_MODE=noinfo capture_sync_timeout_diagnostics subnet 2>/dev/null
