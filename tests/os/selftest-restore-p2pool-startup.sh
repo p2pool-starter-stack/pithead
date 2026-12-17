@@ -118,8 +118,15 @@ check_at_most() {
     exit 1
 }
 check_maxlen() {
-    awk -v n="$3" 'length($0)>n {exit 1}' "$2" && return 0
-    printf 'mode %s: %s\n  expected every line in %s to be at most %s characters\n  observed: at least one line exceeds the bound\n' "$mode" "$1" "$2" "$3" >&2
+    local rc=0 observed
+    awk -v n="$3" 'length($0)>n {exit 1}' "$2" || rc=$?
+    [ "$rc" -eq 0 ] && return 0
+    if [ "$rc" -eq 1 ]; then
+        observed='at least one line exceeds the bound'
+    else
+        observed="awk exited with status $rc before judging the bound"
+    fi
+    printf 'mode %s: %s\n  expected every line in %s to be at most %s characters\n  observed: %s\n' "$mode" "$1" "$2" "$3" "$observed" >&2
     exit 1
 }
 for mode in long-stop-log huge-stop-log clean gate-kill unproved-kill missing-stop-log partial-stop-log bad-stop-time oom-before killed-during oom-during sleep-fails stop-fails start-fails cleanup-fails unreadable crash-before restarted-before crash-during restarted-during replaced stopped malformed; do
