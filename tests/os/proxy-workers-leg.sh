@@ -22,7 +22,7 @@ _pw_wait() {
     local deadline=$((SECONDS + $2))
     while :; do
         _pw_probe
-        proxy_workers_verdict "$1" "$PW_RC" "$PW_OUT" && return 0
+        proxy_workers_verdict "$1" "$PW_RC" "$PW_OUT" "${3:-}" && return 0
         [ "$SECONDS" -lt "$deadline" ] || return 1
         sleep 5
     done
@@ -37,8 +37,8 @@ _pw_state_workers() {
     _pw_state | jq -r '(.workers // []) | length' 2>/dev/null
 }
 
-_pw_state_fingerprint() {
-    _pw_state | jq -S -c 'del(.workers)' 2>/dev/null | sha256sum | cut -d' ' -f1
+_pw_last_update() {
+    _pw_state | jq -r '.last_update // empty' 2>/dev/null
 }
 
 _pw_load() {
@@ -54,19 +54,23 @@ _pw_dashboard_identity() {
 }
 
 _pw_dashboard_updates() {
-    local first now deadline=$((SECONDS + $1))
-    first=$(_pw_state_fingerprint)
-    [ -n "$first" ] || return 1
+    local seen="" now changes=0 deadline=$((SECONDS + $1))
     while [ "$SECONDS" -lt "$deadline" ]; do
+        now=$(_pw_last_update)
+        if [ -n "$now" ] && [ "$now" != "$seen" ]; then
+            [ -z "$seen" ] || changes=$((changes + 1))
+            seen=$now
+        fi
+        [ "$changes" -lt 2 ] || return 0
         sleep 10
-        now=$(_pw_state_fingerprint)
-        [ -n "$now" ] && [ "$now" != "$first" ] && return 0
     done
     return 1
 }
 
 _pw_check_real() {
     if _pw_wait real "${PW_REAL_WAIT:-240}"; then
+        proxy_workers_parse "$PW_OUT"
+        PW_BASELINE=$PW_WORKERS
         ok "xmrig-proxy /1/workers with the appliance's real local miner: $(proxy_workers_row real "$PW_RC" "$PW_OUT") (#1360)"
     else
         bad "xmrig-proxy /1/workers with the appliance's real local miner needs at least 1 worker under the cap: $(proxy_workers_row real "$PW_RC" "$PW_OUT") (#1360)"
@@ -79,10 +83,10 @@ _pw_check_fleet() {
         bad "1,000 synthetic stratum logins were not all delivered (#1360)"
         return 1
     }
-    if _pw_wait fleet "${PW_FLEET_WAIT:-90}"; then
+    if _pw_wait fleet "${PW_FLEET_WAIT:-90}" $((PW_BASELINE + PROXY_WORKERS_FLEET_MIN)); then
         ok "xmrig-proxy /1/workers with 1,000 distinct 64-character rig ids stays at most 256 KiB: $(proxy_workers_row fleet "$PW_RC" "$PW_OUT") (#1360)"
     else
-        bad "xmrig-proxy /1/workers with 1,000 distinct 64-character rig ids must hold at least 1,000 workers in at most 256 KiB: $(proxy_workers_row fleet "$PW_RC" "$PW_OUT") (#1360)"
+        bad "xmrig-proxy /1/workers with 1,000 distinct 64-character rig ids must hold the real miner and 1,000 more workers in at most 256 KiB: $(proxy_workers_row fleet "$PW_RC" "$PW_OUT") (#1360)"
         return 1
     fi
 }
@@ -112,6 +116,12 @@ _pw_check_oversized() {
         bad "xmrig-proxy /1/workers never passed the cap after $((batch * PW_OVERSIZED_BATCH)) oversized logins (last probe: $(proxy_workers_row over "$PW_RC" "$PW_OUT"), #1360)"
         return 1
     fi
+    if _pw_dashboard_updates "${PW_UPDATE_WAIT:-240}"; then
+        ok "dashboard API snapshots keep advancing for two polls after /1/workers went over the cap (#1360)"
+    else
+        bad "dashboard API snapshots stopped advancing while /1/workers is over the cap (#1360)"
+        return 1
+    fi
     after=$(_pw_dashboard_identity)
     if [ "$after" = "$before" ] && [[ "$after" == *" running" ]]; then
         ok "dashboard container was not restarted by the oversized worker list (#1360)"
@@ -121,12 +131,6 @@ _pw_check_oversized() {
     fi
     shown=$(_pw_state_workers)
     info "  dashboard worker list while /1/workers is over the cap: ${shown:-unreadable} entries (#1360)"
-    if _pw_dashboard_updates "${PW_UPDATE_WAIT:-150}"; then
-        ok "dashboard API answers keep updating while /1/workers is over the cap (#1360)"
-    else
-        bad "dashboard API answers stopped updating while /1/workers is over the cap (#1360)"
-        return 1
-    fi
 }
 
 _pw_restore() {
@@ -155,7 +159,7 @@ _pw_restore() {
 
 _stack_proxy_workers_leg() {
     local rc=0
-    PW_LOADED=0
+    PW_LOADED=0 PW_BASELINE=0
     _pw_check_real || rc=1
     [ "$rc" -ne 0 ] || _pw_check_fleet || rc=1
     [ "$rc" -ne 0 ] || _pw_check_oversized || rc=1

@@ -10,7 +10,7 @@ source "$HERE/proxy-workers-verdict.sh"
 cap=1048576
 expect_verdict() {
     local got=0
-    proxy_workers_verdict "$2" "$3" "$4" || got=1
+    proxy_workers_verdict "$2" "$3" "$4" "${5:-}" || got=1
     [ "$got" -eq "$1" ] || {
         echo "verdict mismatch: load=$2 rc=$3 output='$4' expected=$1 got=$got" >&2
         exit 1
@@ -32,6 +32,8 @@ expect_verdict 0 fleet 0 "262144 1001 $cap"
 expect_verdict 1 fleet 0 "262145 1000 $cap"
 expect_verdict 1 fleet 0 "150000 999 $cap"
 expect_verdict 1 fleet 0 "$((cap + 1)) 1000 $cap"
+expect_verdict 0 fleet 0 "150000 1005 $cap" 1005
+expect_verdict 1 fleet 0 "150000 1004 $cap" 1005
 expect_verdict 1 fleet 3 "over-cap $cap"
 expect_verdict 0 over 3 "over-cap $cap"
 expect_verdict 1 over 0 "$cap 5000 $cap"
@@ -279,9 +281,9 @@ _pw_exec() {
             echo "over-cap $cap"
             return 3
         elif [ -f "$state/fleet" ]; then
-            echo "150000 1001 $cap"
+            echo "150000 $((${SIM_BASELINE:-1} + 1000 - ${SIM_FLEET_SHORT:-0})) $cap"
         else
-            echo "234 1 $cap"
+            echo "234 ${SIM_BASELINE:-1} $cap"
         fi
         ;;
     esac
@@ -299,9 +301,17 @@ _ssh() {
         ;;
     esac
 }
-_pw_state() { printf '{"workers":%s,"n":%s}' "${SIM_STATE_WORKERS:-[1]}" "$([ -z "${SIM_STATE_FROZEN:-}" ] && echo "$RANDOM" || echo 7)"; }
+_pw_state() {
+    [ -z "${SIM_STATE_DOWN:-}" ] || return 0
+    local n=7
+    if [ -z "${SIM_STATE_FROZEN:-}" ]; then
+        echo x >>"$td/polls"
+        n=$(wc -l <"$td/polls")
+    fi
+    printf '{"workers":%s,"last_update":"00:00:%02d"}' "${SIM_STATE_WORKERS:-[1]}" "$n"
+}
 leg_result() {
-    rm -rf "$td/sim" "$td/bad" "$td/inspects"
+    rm -rf "$td/sim" "$td/bad" "$td/inspects" "$td/polls"
     mkdir -p "$td/sim"
     PASS=0 FAIL=0
     env_cmd=("$@")
@@ -324,12 +334,27 @@ leg_result SIM_DASH_CHANGE=1
     echo "restarted dashboard did not fail" >&2; exit 1
 }
 leg_result SIM_STATE_FROZEN=1
-[ "$FAIL" -gt 0 ] && grep -q 'stopped updating' "$td/bad" || {
+[ "$FAIL" -gt 0 ] && grep -q 'stopped advancing' "$td/bad" || {
     echo "frozen dashboard did not fail" >&2; exit 1
 }
 leg_result SIM_RESTART_FAIL=1
 [ "$FAIL" -gt 0 ] && grep -q 'could not be restarted' "$td/bad" || {
     echo "failed restart did not fail" >&2; exit 1
+}
+leg_result SIM_STATE_DOWN=1
+[ "$FAIL" -gt 0 ] && grep -q 'stopped advancing' "$td/bad" || {
+    echo "unreachable dashboard did not fail" >&2
+    exit 1
+}
+leg_result SIM_BASELINE=5 SIM_FLEET_SHORT=1
+[ "$FAIL" -gt 0 ] && grep -q 'must hold the real miner and 1,000 more' "$td/bad" || {
+    echo "a short synthetic fleet did not fail" >&2
+    exit 1
+}
+leg_result SIM_BASELINE=5
+[ "$FAIL" -eq 0 ] && [ "$PASS" -eq 6 ] || {
+    echo "baseline leg: pass=$PASS fail=$FAIL" >&2
+    exit 1
 }
 leg_result SIM_STATE_WORKERS='[]'
 [ "$FAIL" -gt 0 ] && grep -q 'worker list did not return' "$td/bad" || {

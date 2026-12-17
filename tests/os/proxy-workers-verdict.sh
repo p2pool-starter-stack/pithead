@@ -9,7 +9,7 @@ proxy_workers_parse() {
 }
 
 proxy_workers_verdict() {
-    local load="$1" rc="$2" out="$3"
+    local load="$1" rc="$2" out="$3" min="${4:-$PROXY_WORKERS_FLEET_MIN}"
     case "$load" in
     over)
         [ "$rc" -eq 3 ] && [[ "$out" =~ ^over-cap\ ([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" -gt 0 ]
@@ -21,7 +21,7 @@ proxy_workers_verdict() {
     [ "$PW_CAP" -gt 0 ] && [ "$PW_BYTES" -le "$PW_CAP" ] || return 1
     case "$load" in
     real) [ "$PW_WORKERS" -ge 1 ] ;;
-    fleet) [ "$PW_WORKERS" -ge "$PROXY_WORKERS_FLEET_MIN" ] && [ "$PW_BYTES" -le "$PROXY_WORKERS_FLEET_MAX_BYTES" ] ;;
+    fleet) [ "$PW_WORKERS" -ge "$min" ] && [ "$PW_BYTES" -le "$PROXY_WORKERS_FLEET_MAX_BYTES" ] ;;
     *) return 1 ;;
     esac
 }
