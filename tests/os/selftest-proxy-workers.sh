@@ -332,7 +332,8 @@ leg_result() {
 leg_result
 [ "$FAIL" -eq 0 ] && [ "$PASS" -eq 6 ] || {
     echo "healthy leg: pass=$PASS fail=$FAIL" >&2
-    cat "$td/bad" >&2; exit 1
+    cat "$td/bad" >&2
+    exit 1
 }
 leg_result SIM_OVER_AT=100000
 [ "$FAIL" -gt 0 ] && grep -q 'never passed the cap' "$td/bad" || {
