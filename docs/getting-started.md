@@ -36,7 +36,7 @@ dashboard, no Linux to set up.
 
 > 🔎 `setup` checks this for you. Before it starts anything, `./pithead setup` runs a best-effort
 > pre-flight on free disk and total RAM. If free disk is below the enforced budget (528 GiB
-> with both nodes local) or RAM is below the 16 GB floor, it prints a warning. The disk figure follows the node
+> with both nodes local, less what the data directories already store, and never under a 20 GiB floor) or RAM is below the 16 GB floor, it prints a warning. The disk figure follows the node
 > modes you configured; the 16 GB RAM warning fires regardless. It never blocks setup, so you can
 > proceed on a smaller host at your own risk. See **[Hardware Requirements](hardware.md)**.
 
