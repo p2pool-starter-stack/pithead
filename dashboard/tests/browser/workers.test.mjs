@@ -111,7 +111,6 @@ test("the Workers table labels each mining verdict and lists an unnamed proxy cl
       status: "online",
       mining: { state: "on_backup", pool: "backup.example:3333" },
       telemetry_h60: 31000,
-      telemetry_str: "31.00 kH/s",
     }),
     row("rig-dark", "10.0.0.3", {
       status: "offline",
@@ -122,7 +121,6 @@ test("the Workers table labels each mining verdict and lists an unnamed proxy cl
       status: "offline",
       mining: { state: "mining_here", pool: null },
       telemetry_h60: 3100,
-      telemetry_str: "3.10 kH/s",
     }),
     row("unnamed proxy worker (10.0.0.9)", "10.0.0.9", {
       status: "online",
@@ -140,7 +138,7 @@ test("the Workers table labels each mining verdict and lists an unnamed proxy cl
   const rowOf = (text) => table.locator("tbody tr", { hasText: text });
   await expect(rowOf("rig-away")).toContainText("on backup pool: backup.example:3333");
   await expect(rowOf("rig-away")).toContainText("DOWN");
-  await expect(rowOf("rig-away")).toContainText("31.00 kH/s");
+  await expect(table).not.toContainText("Rig telemetry");
   await expect(rowOf("rig-dark")).toContainText("not connected to this Pithead");
   await expect(rowOf("rig-unk")).toContainText("mining location unknown");
   await expect(rowOf("rig-tele")).toContainText("telemetry only — not this Pithead");
@@ -151,4 +149,66 @@ test("the Workers table labels each mining verdict and lists an unnamed proxy cl
   const unnamed = rowOf("unnamed proxy worker (10.0.0.9)");
   await expect(unnamed).toContainText("10.0.0.9");
   await expect(unnamed.locator(".worker-name-link")).toHaveCount(0);
+});
+
+test("sorting the Workers table by Uptime descending lists every DOWN row after the live rows", async ({
+  page,
+  ui,
+}) => {
+  const base = ui.state.workers[0];
+  const row = (name, ip, uptime, extra) => ({
+    ...base,
+    name,
+    ip,
+    uptime,
+    uptime_str: `${uptime}s`,
+    ...extra,
+  });
+  ui.state.workers = [
+    row("rig-old-a", "10.0.0.1", 301, {
+      status: "offline",
+      mining: { state: "not_connected", pool: null },
+    }),
+    row("rig-a", "10.0.0.1", 300, {
+      status: "online",
+      mining: { state: "mining_here", pool: "h:3333" },
+    }),
+    row("rig-away", "10.0.0.2", 201, {
+      status: "online",
+      mining: { state: "on_backup", pool: "backup.example:3333" },
+    }),
+    row("rig-b", "10.0.0.2", 200, {
+      status: "online",
+      mining: { state: "mining_here", pool: "h:3333" },
+    }),
+    row("rig-old-c", "10.0.0.3", 101, {
+      status: "offline",
+      mining: { state: "mining_here", pool: null },
+    }),
+    row("rig-c", "10.0.0.3", 100, {
+      status: "online",
+      mining: { state: "mining_here", pool: "h:3333" },
+    }),
+  ];
+  await ui.open();
+  await page
+    .getByRole("group", { name: "Dashboard view" })
+    .getByRole("button", { name: "Advanced", exact: true })
+    .click();
+
+  const table = page.locator("#workers-table");
+  const header = table.getByRole("columnheader", { name: /Uptime/ });
+  const sortButton = header.getByRole("button");
+  await sortButton.click();
+  await expect(header).toHaveAttribute("aria-sort", "ascending");
+  await sortButton.click();
+  await expect(header).toHaveAttribute("aria-sort", "descending");
+  await expect(table.locator("tbody tr td:nth-child(3)")).toHaveText([
+    "300s",
+    "200s",
+    "100s",
+    "DOWN",
+    "DOWN",
+    "DOWN",
+  ]);
 });
