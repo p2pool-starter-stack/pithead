@@ -41,6 +41,16 @@ rm -f "$d/reloaded"
 rotate_borrowed_stratum_password
 assert_rc "an unchanged credential is accepted" "$?" 0
 assert_eq "an unchanged credential neither rewrites nor restarts xmrig" "$(test -f "$d/reloaded" && echo restarted || echo untouched)" untouched
+mkdir "$d/inherited"
+printf '%s' '{"pools":[{"url":"bench.example:3333","tls":false,"pass":"new-secret"},{"url":"original.example:3333","pass":"rig"}]}' >"$d/inherited/config.json"
+cp "$d/inherited/config.json" "$d/inherited/before"
+assert_eq "an inherited matching credential is neither rewritten, backed up nor restarted" "$(
+    MINER_XMRIG_CONFIG="$d/inherited/config.json" MINER_ROTATE_CFG_BACKUP="$d/inherited/config.json.e2e-rotate"
+    miner_reload() { : >"$d/inherited/reloaded"; }
+    rotate_borrowed_stratum_password &&
+        cmp -s "$d/inherited/config.json" "$d/inherited/before" &&
+        test ! -e "$d/inherited/config.json.e2e-rotate" && test ! -e "$d/inherited/reloaded" && echo untouched
+)" untouched
 restore_borrowed_stratum_password
 assert_eq "verified config and service restoration clears the phase anchor" "$MINER_ROTATE_CFG_BACKUP" ""
 assert_eq "credential rotation restores the exact borrowed config" \

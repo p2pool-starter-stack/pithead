@@ -42,9 +42,10 @@ failover_miner_pool() {
 borrowed_stratum_pools() {
     jq -e --arg b "$1" --argjson tls "$2" --arg fp "$3" --rawfile p "$4" '
         def bench: (.url // "" | ascii_downcase | sub("^[a-z][a-z0-9+.-]*://"; "")) == (($b | ascii_downcase) + ":3333");
-        if any(.pools[]?; bench) then
-            .pools |= map(if bench then .pass = $p | .tls = $tls | .["tls-fingerprint"] = (if $tls then $fp else null end) else . end)
-        else error("no pool points at the bench stratum") end'
+        def current: .pass == $p and (.tls // false) == $tls and (if $tls then .["tls-fingerprint"] == $fp else (.["tls-fingerprint"] // null) == null end);
+        if any(.pools[]?; bench) | not then error("no pool points at the bench stratum")
+        elif all(.pools[] | select(bench); current) then .
+        else .pools |= map(if bench then .pass = $p | .tls = $tls | (if $tls then .["tls-fingerprint"] = $fp else del(.["tls-fingerprint"]) end) else . end) end'
 }
 
 borrowed_stratum_env() {
@@ -54,7 +55,7 @@ borrowed_stratum_env() {
 rotate_borrowed_stratum_password() {
     [ "${CI_RIG_RECOVERY_HOLD:-0}" = 1 ] || return 1
     [ -n "${MINER_ROTATE_CFG_BACKUP:-}" ] || return 1
-    local pass tls fp current next secret rc
+    local pass tls fp current next
     pass="$(borrowed_stratum_env PROXY_STRATUM_PASSWORD)" && [ -n "$pass" ] || return 1
     tls="$(borrowed_stratum_env PROXY_STRATUM_TLS)" || return 1
     fp="$(borrowed_stratum_env STRATUM_TLS_FINGERPRINT)" || return 1
@@ -64,12 +65,7 @@ rotate_borrowed_stratum_password() {
         tls=false
     fi
     current="$(on_miner "cat '$MINER_XMRIG_CONFIG'")" || return 1
-    secret="$(umask 077 && mktemp)" || return 1
-    printf '%s' "$pass" >"$secret" &&
-        next="$(printf '%s' "$current" | borrowed_stratum_pools "$BENCH_HOST" "$tls" "$fp" "$secret")"
-    rc=$?
-    rm -f "$secret"
-    [ "$rc" = 0 ] || return 1
+    next="$(printf '%s' "$current" | borrowed_stratum_pools "$BENCH_HOST" "$tls" "$fp" <(printf '%s' "$pass"))" || return 1
     [ "$(printf '%s' "$current" | jq -S .)" != "$(printf '%s' "$next" | jq -S .)" ] || return 0
     on_miner "test -e '$MINER_ROTATE_CFG_BACKUP' || cp -a '$MINER_XMRIG_CONFIG' '$MINER_ROTATE_CFG_BACKUP'" || return 1
     printf '%s\n' "$next" | on_miner "umask 077; cat > '$MINER_XMRIG_CONFIG.e2e.tmp' && mv '$MINER_XMRIG_CONFIG.e2e.tmp' '$MINER_XMRIG_CONFIG' && chmod 600 '$MINER_XMRIG_CONFIG'" || return 1
