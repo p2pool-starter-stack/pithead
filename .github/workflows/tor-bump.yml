@@ -43,7 +43,6 @@ jobs:
           private-key: ${{ secrets.PIN_BUMP_APP_KEY }}
           permission-contents: write
           permission-pull-requests: write
-          permission-issues: write
       - name: Detect a newer tor in the Alpine repository
         id: detect
         run: bash scripts/watch/tor-bump.sh detect >>"$GITHUB_OUTPUT"
@@ -133,10 +132,27 @@ jobs:
               gh pr close "$number" --comment "$reason"
             fi
           done <<< "$rows"
+      - name: Delete bump branches this run supersedes
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          STALE: ${{ steps.detect.outputs.stale }}
+          LATEST: ${{ steps.detect.outputs.latest }}
+        run: |
+          set -Eeuo pipefail
+          want=""
+          if [ "$STALE" = true ]; then
+            want="bot/tor-${LATEST}"
+          fi
+          gh auth setup-git
+          git ls-remote --heads origin 'refs/heads/bot/*' |
+            bash scripts/watch/stale-bump-branches.sh "bot/tor-" "$want" |
+            while read -r stale; do
+              git push origin --delete "$stale"
+            done
       - name: Report the failed run on its tracking issue
         if: failure()
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          GH_TOKEN: ${{ github.token }}
           TITLE: Tor pin bump run failed
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |

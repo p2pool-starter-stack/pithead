@@ -82,7 +82,10 @@ keys). Until both are set, each run fails at the settings check and names the mi
 it pushes anything; a run on any other branch never receives the key, so a dry run works only from
 `develop`. Every failed run comments on, or opens, an `infra` tracking issue named after the workflow
 (per component for the shipped pins), a missing setting or a revoked key included: the report uses
-the App token when the run minted one and the Actions token, which may open issues, when it did not.
+the Actions token, which may open issues, so it works whether or not the run minted the App token.
+After closing the PRs it supersedes, each run deletes the `bot/<component>-<version>` branches of its
+component other than the one for the release it wants (all of them when the pin is current), with or
+without a PR (`scripts/watch/stale-bump-branches.sh`); a dry run deletes nothing.
 
 Advisories are the one thing the watch cannot see: `monerod`, `p2pool` and `xmrig-proxy` install
 sha256-verified static binaries with no package metadata, so the Trivy sweep reports no CVEs for
