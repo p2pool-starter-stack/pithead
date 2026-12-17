@@ -450,11 +450,12 @@ is re-keyed, which is why the fault stays up until one copy is re-keyed. The fau
 memory: a dashboard restart forgets it and raises it again within the window if both copies still
 answer. A stick whose DHCP address changes can raise the fault for up to one window while the old
 address is still inside the window, then it clears on its own; two stratum connections from the
-same address — a miner running several stratum threads — never raise it. The pool login
-authenticates nothing: any machine on the LAN that opens a stratum connection under a worker's name
-raises that worker's fault without serving a feed, and the fault stays until that machine
-disconnects. It blocks control and update for that worker and gives the machine no access to the
-rig.
+same address — a miner running several stratum threads — never raise it. A failed feed read does
+not lift the fault: the dashboard keeps counting the worker's connections under the rig id it last
+reported. Neither the pool login nor the rig id authenticates anything: any machine on the LAN that
+opens a stratum connection under a worker's name, or whose feed serves that worker's rig id under
+another name, raises that worker's fault, and the fault stays until that machine disconnects. It
+blocks control and update for that worker and gives the machine no access to the rig.
 
 #### RigForge new-release badge
 

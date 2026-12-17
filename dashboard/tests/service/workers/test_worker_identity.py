@@ -179,7 +179,20 @@ class TestPoll:
         assert worker_identity._faulted_names == {"rig1"}
         later = 1000 + IDENTITY_WINDOW_S + 1
         marked = _poll(svc, [_row("10.0.0.2")], [{"api_ok": False}], later, miners=clones)
+        assert marked[0]["duplicate_identity"]
+        alone = _miners(_miner("10.0.0.2"))
+        gone = later + IDENTITY_WINDOW_S + 1
+        marked = _poll(svc, [_row("10.0.0.2")], [{"api_ok": False}], gone, miners=alone)
         assert not marked[0]["duplicate_identity"]
+
+    def test_a_row_answered_through_another_live_rows_record_is_not_mapped(self, svc, monkeypatch):
+        rekeyed = {"name": "rig2", "host": "10.0.0.2", "rig_id": NEW_RIG, "read_token": "t2"}
+        monkeypatch.setattr(xmrig_client, "WORKER_ENDPOINTS", [rekeyed])
+        rows = [_row("10.0.0.2"), _row("10.0.0.2", name="rig2")]
+        replies = [_reply(rig_id=NEW_RIG), _reply(rig_id=NEW_RIG)]
+        split = _miners(_miner("10.0.0.1"), _miner("10.0.0.2", user="rig2"))
+        marked = _poll(svc, rows, replies, 1000, miners=split)
+        assert not any(w["duplicate_identity"] for w in marked)
 
     def test_a_default_clone_pair_with_no_stratum_rig_id_raises_from_the_login(self, svc):
         miners = _miners(
