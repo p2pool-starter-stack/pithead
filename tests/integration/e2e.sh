@@ -552,7 +552,7 @@ borrow_miner() {
     on_miner "cp -a '$MINER_XMRIG_CONFIG' '$MINER_CFG_BACKUP'" || die "Failed to back up the miner config."
     step "miner config backed up → $MINER_CFG_BACKUP"
     repoint_miner || die "Failed to repoint the miner config."
-    wait_workers "$WORKERS" 180 "$MINER_WORKER_NAME" || warn "proceeding, but the matrix's mining assertions may not pass without the borrowed rig"
+    wait_workers "$WORKERS" 180 "$MINER_WORKER_NAME" || die "The borrowed rig did not reach the test bench; worker-dependent phases are refused."
 }
 
 # --- Phase 4: deploy the branch ---------------------------------------------

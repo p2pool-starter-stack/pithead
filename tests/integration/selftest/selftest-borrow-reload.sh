@@ -9,12 +9,19 @@ echo "== the borrow moves a root-run rig and the worker gate names it (#3972) ==
 reload_rc() {
     (
         source "$HERE/../lib/borrow-fixture.sh"
-        pid=100 restart_ok="$1" stopstart_ok="$2" moves="$3" user_ok="$4"
+        pid=100 restart_ok="$1" stopstart_ok="$2" moves="$3" user_ok="$4" blind="${5:-0}" probe="$(mktemp)"
+        trap 'rm -f "$probe"' EXIT
         on_miner() { eval "$1"; }
         sleep() { :; }
         systemctl() {
             case "$*" in
-            *"show -p MainPID"*) echo "$pid" ;;
+            *"show -p MainPID"*)
+                [ "$blind" = 1 ] && [ ! -s "$probe" ] && {
+                    echo x >"$probe"
+                    return 1
+                }
+                echo "$pid"
+                ;;
             "--user restart xmrig")
                 [ "$user_ok" != 0 ] && {
                     [ "$user_ok" = 1 ] && pid=300
@@ -25,6 +32,10 @@ reload_rc() {
         }
         sudo() {
             shift
+            [ "$1" != -l ] || {
+                [ "$3" != start ] || [ "$stopstart_ok" != 4 ]
+                return
+            }
             case "$2" in
             restart)
                 [ "$restart_ok" != 0 ] && {
@@ -34,6 +45,7 @@ reload_rc() {
                 ;;
             stop) [ "$stopstart_ok" != 0 ] ;;
             start)
+                [ "$stopstart_ok" != 4 ] || return 1
                 [ "$stopstart_ok" = 3 ] && [ -z "${started_once:-}" ] && {
                     started_once=1
                     return 1
@@ -62,6 +74,58 @@ assert_eq "a permitted restart that leaves the same MainPID is not a reload" "$(
 assert_eq "a start that leaves the unit without a MainPID is not a reload" "$(reload_rc 0 1 2 0)" 1
 assert_eq "a user unit restart that leaves the same MainPID is not a reload" "$(reload_rc 0 0 0 2)" 1
 
+assert_eq "an unreadable first MainPID is not a baseline a restart can move from" "$(reload_rc 2 0 0 0 1)" 1
+assert_eq "a stop is not issued when the matching start is denied" "$(
+    (
+        source "$HERE/../lib/borrow-fixture.sh"
+        pid=100 stopstart_ok=4
+        on_miner() { eval "$1"; }
+        sleep() { :; }
+        systemctl() { case "$*" in *"show -p MainPID"*) echo "$pid" ;; esac; }
+        sudo() {
+            shift
+            [ "$1" != -l ] || {
+                [ "$3" != start ]
+                return
+            }
+            case "$2" in
+            stop) pid=0 ;;
+            start) return 1 ;;
+            *) return 1 ;;
+            esac
+        }
+        miner_reload
+        echo "$?|$pid"
+    )
+)" "1|100"
+assert_eq "a restore under a denied start fails with the backup kept and the miner still running" "$(
+    (
+        source "$HERE/../lib/borrow-fixture.sh"
+        d="$(mktemp -d)"
+        trap 'rm -f "$d"/*; rmdir "$d"' EXIT
+        printf old >"$d/bak"
+        printf new >"$d/cfg"
+        MINER_XMRIG_CONFIG="$d/cfg"
+        pid=100
+        on_miner() { eval "$1"; }
+        sleep() { :; }
+        systemctl() { case "$*" in *"show -p MainPID"*) echo "$pid" ;; esac; }
+        sudo() {
+            shift
+            [ "$1" != -l ] || {
+                [ "$3" != start ]
+                return
+            }
+            case "$2" in
+            stop) pid=0 ;;
+            *) return 1 ;;
+            esac
+        }
+        restore_miner_config "$d/bak"
+        echo "$?|$pid|$(test -f "$d/bak" && echo kept)|$(cat "$d/cfg")"
+    )
+)" "1|100|kept|old"
+
 worker_gate() {
     (
         source "$HERE/../lib/borrow-fixture.sh"
@@ -71,7 +135,12 @@ worker_gate() {
         FAKE_NOW=0
         sleep() { FAKE_NOW=$((FAKE_NOW + 100)); }
         date() { echo "$FAKE_NOW"; }
-        curl() { printf '{"proxy_workers":1,"workers":%s}' "$rows"; }
+        polls="$(mktemp)"
+        trap 'rm -f "$polls"' EXIT
+        curl() {
+            echo x >>"$polls"
+            printf '{"proxy_workers":1,"workers":%s}' "${rows//@N@/$(wc -l <"$polls" | tr -d ' ')}"
+        }
         on_bench() {
             [ -z "$gate_name" ] || case "$1" in *"$gate_name"*) return 1 ;; esac
             eval "$1"
@@ -107,14 +176,16 @@ assert_eq "another online worker does not satisfy the named-rig gate" \
     "$(worker_gate '[{"name":"other","status":"online"}]' pithead-e2e)" 1
 assert_eq "an offline worker of the borrowed name does not satisfy the gate" \
     "$(worker_gate '[{"name":"pithead-e2e","status":"offline"}]' pithead-e2e)" 1
-assert_eq "the borrowed rig online satisfies the gate" \
-    "$(worker_gate '[{"name":"other","status":"online"},{"name":"pithead-e2e","status":"online"}]' pithead-e2e)" 0
+assert_eq "the borrowed rig online with unknown mining state and no new share does not satisfy the gate" \
+    "$(worker_gate '[{"name":"other","status":"online"},{"name":"pithead-e2e","status":"online","accepted":7}]' pithead-e2e)" 1
+assert_eq "the borrowed rig online with unknown mining state and a new share satisfies the gate" \
+    "$(worker_gate '[{"name":"pithead-e2e","status":"online","accepted":@N@}]' pithead-e2e)" 0
 assert_eq "the borrowed rig online but mining on its backup pool does not satisfy the gate" \
     "$(worker_gate '[{"name":"pithead-e2e","status":"online","mining":{"state":"on_backup"}}]' pithead-e2e)" 1
 assert_eq "the borrowed rig online but not connected to this stack does not satisfy the gate" \
     "$(worker_gate '[{"name":"pithead-e2e","status":"online","mining":{"state":"not_connected"}}]' pithead-e2e)" 1
 assert_eq "the borrowed rig online and mining here satisfies the gate" \
-    "$(worker_gate '[{"name":"pithead-e2e","status":"online","mining":{"state":"mining_here"}}]' pithead-e2e)" 0
+    "$(worker_gate '[{"name":"other","status":"online"},{"name":"pithead-e2e","status":"online","mining":{"state":"mining_here"}}]' pithead-e2e)" 0
 assert_eq "without a name the gate counts proxy workers" "$(worker_gate '[]' '')" 0
 repoint_existing() {
     source "$HERE/../lib/borrow-fixture.sh"
@@ -139,8 +210,52 @@ assert_eq "a bench pool with neither rig-id nor user falls back to the count" \
     "$(repoint_existing '{"pools":[{"url":"bench.example:3333"}]}')" "null|"
 assert_eq "an inserted bench pool is tagged and the gate waits for pithead-e2e" \
     "$(repoint_existing '{"pools":[{"url":"own.example:3333","user":"w","rig-id":"rig7"}]}')" "pithead-e2e|pithead-e2e"
+assert_eq "a rig-id the dashboard renders as unnamed gives the aggregate gate" \
+    "$(repoint_existing '{"pools":[{"url":"bench.example:3333","user":"w","rig-id":"-"}]}')" "-|"
 assert_eq "an unsafe rig-id is not used as the gate name" \
     "$(repoint_existing '{"pools":[{"url":"bench.example:3333","rig-id":"a'"'"'b"}]}')" "a'b|"
+
+assert_eq "an identity lookup that fails does not fall back to the aggregate gate or acknowledge" "$(
+    (
+        source "$HERE/../lib/borrow-fixture.sh"
+        d="$(mktemp -d)"
+        trap 'rm -f "$d"/*; rmdir "$d"' EXIT
+        printf '%s' '{"pools":[{"url":"bench.example:3333","rig-id":"rig7"}]}' >"$d/c.json"
+        BENCH_HOST=bench.example MINER_XMRIG_CONFIG="$d/c.json" WORKERS=1
+        on_bench() { if [ "$1" = "cat 'req'" ]; then echo "run-1 rearm 1"; else cat >"$d/ack"; fi; }
+        on_miner() {
+            case "$1" in *rig-id*'| first'*) return 255 ;; esac
+            eval "$1"
+        }
+        miner_reload() { :; }
+        wait_workers() { return 0; }
+        step() { :; }
+        warn() { :; }
+        handle_borrow_rearm req ack run-1 >/dev/null
+        echo "$?|$(test -e "$d/ack" && echo acked)"
+    )
+)" "1|"
+borrow_timeout() {
+    (
+        eval "$(sed -n '/^borrow_miner() {$/,/^}$/p' "$HERE/../e2e.sh")"
+        BORROW_MINER=1 MINER_HOST=rig BENCH_HOST=bench MINER_XMRIG_CONFIG=/x MINER_E2E_BACKUP_DIR=/y WORKERS=1 MINER_WORKER_NAME=rig7
+        on_miner() { :; }
+        log() { :; }
+        step() { :; }
+        warn() { :; }
+        ok() { :; }
+        die() {
+            echo DIED
+            exit 1
+        }
+        repoint_miner() { return 0; }
+        wait_workers() { return "$GATE_RC"; }
+        borrow_miner
+        echo CONTINUED
+    )
+}
+assert_eq "a timeout waiting for the borrowed rig refuses the worker-dependent phases" "$(GATE_RC=1 borrow_timeout | tr '\n' ' ')" "DIED "
+assert_eq "a borrowed rig that reaches the bench lets the phases continue" "$(GATE_RC=0 borrow_timeout | tr '\n' ' ')" "CONTINUED "
 
 echo "selftest-borrow-reload: $IT_PASS passed, $IT_FAIL failed"
 [ "$IT_FAIL" -eq 0 ] || exit 1

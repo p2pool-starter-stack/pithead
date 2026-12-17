@@ -16,7 +16,11 @@ repoint_miner() {
     local primary
     primary="$(on_miner "jq -r '.pools[0].url' '$MINER_XMRIG_CONFIG'")"
     [ -n "$primary" ] && step "miner primary pool is now: $primary"
-    MINER_WORKER_NAME="$(on_miner "jq -r '.pools[0] | [.[\"rig-id\"], .user] | map(select(type == \"string\" and . != \"\")) | first // empty' '$MINER_XMRIG_CONFIG'")" || MINER_WORKER_NAME=
+    MINER_WORKER_NAME="$(on_miner "jq -r '.pools[0] | ([.[\"rig-id\"], .user] | map(select(type == \"string\" and . != \"\")) | first // empty) | select(. != \"-\")' '$MINER_XMRIG_CONFIG'")" || {
+        MINER_WORKER_NAME=
+        warn "could not read the bench pool's worker identity from $MINER_XMRIG_CONFIG"
+        return 1
+    }
     [[ "$MINER_WORKER_NAME" =~ ^[A-Za-z0-9._:@+-]+$ ]] || {
         MINER_WORKER_NAME=
         warn "the bench pool carries no usable rig-id or user; worker gates count proxy workers instead"
@@ -128,27 +132,43 @@ miner_reload() {
             return 1
         }
         reload() {
-            old=$(mainpid --system)
-            if sudo -n systemctl restart xmrig >/dev/null 2>&1; then
-                moved --system "$old"
-                return
+            old=$(mainpid --system) || old=
+            if [ -n "$old" ]; then
+                if sudo -n systemctl restart xmrig >/dev/null 2>&1; then
+                    moved --system "$old"
+                    return
+                fi
+                if sudo -n -l systemctl start xmrig >/dev/null 2>&1 && sudo -n systemctl stop xmrig >/dev/null 2>&1; then
+                    sudo -n systemctl start xmrig >/dev/null 2>&1 || sudo -n systemctl start xmrig >/dev/null 2>&1 && moved --system "$old"
+                    return
+                fi
             fi
-            if sudo -n systemctl stop xmrig >/dev/null 2>&1; then
-                sudo -n systemctl start xmrig >/dev/null 2>&1 || sudo -n systemctl start xmrig >/dev/null 2>&1 && moved --system "$old"
-                return
-            fi
-            old=$(mainpid --user)
-            systemctl --user restart xmrig >/dev/null 2>&1 && moved --user "$old"
+            old=$(mainpid --user) || old=
+            [ -n "$old" ] && systemctl --user restart xmrig >/dev/null 2>&1 && moved --user "$old"
         }
         reload
     '
 }
 
 wait_workers() {
-    local want="$1" deadline=$(($(date +%s) + ${2:-180})) name="${3:-}" got
+    local want="$1" deadline=$(($(date +%s) + ${2:-180})) name="${3:-}" got base="" filter
     [ -z "$name" ] || want=1
+    filter='env.n as $n | if $n == "" then .proxy_workers // 0 else
+        [.workers[]? | select(.name == $n and .status == "online") | {s: (.mining.state // "unknown"), a: (.accepted // 0)}] as $w
+        | if any($w[]; .s == "mining_here") then "H"
+          elif any($w[]; .s == "unknown") then "U\([$w[] | select(.s == "unknown") | .a] | max)"
+          else 0 end end'
     while :; do
-        got="$(printf '%s' "$name" | on_bench "n=\$(cat); curl -fsS --max-time 8 http://127.0.0.1:8000/api/state 2>/dev/null | n=\"\$n\" jq -r 'env.n as \$n | if \$n == \"\" then .proxy_workers // 0 else [.workers[]? | select(.name == \$n and .status == \"online\" and (.mining.state // \"\" | . != \"on_backup\" and . != \"not_connected\"))] | length end' 2>/dev/null" || echo 0)"
+        got="$(printf '%s\n%s' "$name" "$filter" | on_bench 'IFS= read -r n; f=$(cat); curl -fsS --max-time 8 http://127.0.0.1:8000/api/state 2>/dev/null | n="$n" jq -r "$f" 2>/dev/null' || echo 0)"
+        case "$got" in
+        H) got=1 ;;
+        U*)
+            if [ -z "$base" ]; then
+                base="${got#U}"
+                got=0
+            elif [ "${got#U}" -gt "$base" ] 2>/dev/null; then got=1; else got=0; fi
+            ;;
+        esac
         [ -n "$got" ] && [ "$got" -ge "$want" ] 2>/dev/null && {
             ok "$got worker(s) mining through the test bench${name:+ (the borrowed rig)}"
             return 0
