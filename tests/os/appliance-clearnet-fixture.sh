@@ -111,19 +111,19 @@ _clearnet_fixture_self_test() {
 }
 
 _clearnet_diag_self_test() (
-    local f=0 here secret=0123456789abcdef0123456789abcdef
+    local f=0 here canary=synthetic-credential-value
     here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
     describe_notification_change() { return 1; }
     describe_exposure_change() { return 1; }
     # shellcheck source=lib/pithead/39-describe-change.sh
     source "$here/../../lib/pithead/39-describe-change.sh"
     _ssh() {
-        printf '  • %s\n' "$(describe_change PROXY_AUTH_TOKEN "old$secret" "new$secret" | cut -f2-)"
+        printf '  • %s\n' "$(describe_change PROXY_AUTH_TOKEN "old$canary" "new$canary" | cut -f2-)"
         printf "Using dashboard hostname 'dash.example.test' from /etc/config.json.\n"
         return 7
     }
     _clearnet_apply_once
-    case "$CLEARNET_FIXTURE_DIAG" in *"$secret"*) f=$((f + 1)) ;; esac
+    case "$CLEARNET_FIXTURE_DIAG" in *"$canary"*) f=$((f + 1)) ;; esac
     case "$CLEARNET_FIXTURE_DIAG" in *dash.example.test*) f=$((f + 1)) ;; esac
     case "$CLEARNET_FIXTURE_DIAG" in *'exit=7'*PROXY_AUTH_TOKEN*) ;; *) f=$((f + 1)) ;; esac
     [ "$f" -eq 0 ]

@@ -81,7 +81,7 @@ assert_eq "a stop is not issued when the matching start is denied" "$(
         pid=100 stopstart_ok=4
         on_miner() { eval "$1"; }
         sleep() { :; }
-        systemctl() { case "$*" in *"show -p MainPID"*) echo "$pid" ;; esac; }
+        systemctl() { case "$*" in *"show -p MainPID"*) echo "$pid" ;; esac }
         sudo() {
             shift
             [ "$1" != -l ] || {
@@ -109,7 +109,7 @@ assert_eq "a restore under a denied start fails with the backup kept and the min
         pid=100
         on_miner() { eval "$1"; }
         sleep() { :; }
-        systemctl() { case "$*" in *"show -p MainPID"*) echo "$pid" ;; esac; }
+        systemctl() { case "$*" in *"show -p MainPID"*) echo "$pid" ;; esac }
         sudo() {
             shift
             [ "$1" != -l ] || {
