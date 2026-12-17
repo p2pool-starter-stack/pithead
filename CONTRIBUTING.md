@@ -96,6 +96,19 @@ on Linux or macOS with Bash 3.2 or newer, Python 3 and jq; it does not require G
      `/systemd/system/` is a unit name, not an address; `tests/` and `docs/` are an
      accepted exemption boundary for illustrative/fixture content, and each class also carries a
      small, explicit allowlist — see the script's own header — never a per-file exemption comment),
+     `lint-bench-refs` (the shipped surface — `lib/`, `build/`, `os/`, `dashboard/`, `install.sh`,
+     the compose file, the CLI completion, the config templates, `README.md` and the ten user docs the
+     release bundle ships (`docs/{configuration,dashboard,faq,getting-started,hardware,monitoring,
+     operations,privacy,telegram,workers}.md`) — never names the project's private CI/runner tooling: `bench-ci`/`BENCH_CI`, `pithead-developer`, the `adversarial-review`
+     status, the `rig-e2e` lock, the `tier4-e2e`/`tier4-kvm` tiers, `CI_JOB_DIR`, or a "bench
+     job"/"bench runner" — issue #4245; the appliance image and the generated CLI carry every word
+     they hold to the user's box, and only this gate stops new references creeping back).
+     Look-alikes that are the product's own vocabulary stay clean: `os/build/stage` paths and shell
+     stage variables, `pithead-control` and the `X-Pithead-Control` header, generic `PITHEAD_*`
+     inputs, and `miner-<n>` names in dashboard test fixtures; the bare word `bench`, job ids and
+     SHAs stay usable. Changelogs narrate release history and sit outside the scan, as do `tests/`,
+     the other `docs/` pages, CI glue and the release tooling — those talk to the bench by design, so naming it
+     there is the job, not the coupling),
      `lint-file-budget` (the file-budget ratchet, issue #1105 Phase 0 — see
      [File budget gate](#file-budget-gate)),
      `lint-pithead-build` (the generated `pithead` must build from `lib/pithead/*.sh` in a clean
@@ -111,8 +124,10 @@ on Linux or macOS with Bash 3.2 or newer, Python 3 and jq; it does not require G
      so the cached installer keeps a transient GitHub Releases outage from redding every scan,
      issue #2214),
      `lint-proto` (buf),
-     `lint-toml` (taplo). The
-     non-Python tools run via `npx`/`uvx`/`docker`, so a contributor needs **Node, uv, and Docker**
+     `lint-toml` (taplo, over tracked files only: its directory walker panics on any unreadable
+     directory, such as root-owned artifacts in an agent worktree). Biome, markdownlint-cli2 and
+     taplo are pinned in `.config/package.json` and its lockfile, installed by `npm ci` once per `make` invocation into
+     `.config/node_modules`. The other non-Python tools run via `uvx`/`docker`, so a contributor needs **Node, uv, and Docker**
      on PATH (plus `shfmt`); `pre-commit` runs the same checks on changed files. Link-checking
      (`lychee`) runs on a weekly schedule, not per-PR.
    - **test-dashboard** — the dashboard `pytest` suite (must stay ≥ the **80% total coverage gate**).
@@ -238,6 +253,31 @@ gh run view <run-id> --json jobs \
 ```
 
 The Dependabot equivalent of the first check is to group its PRs by `baseRefName`.
+
+### Dependabot and the test-harness images
+
+The test-harness images (`tests/netwatch`, `tests/integration/tor-client`, `tests/runner`,
+`tests/integration/mergemine` and `.config/hadolint`) never reach a release bundle or a flashed
+image: both are allowlists of named paths. Dependabot still tracks them, because the benches they
+run on handle real keys and chain data. Unlike the shipped images, which stay on digest and patch
+updates within their pinned tag, the test-harness entry has no `ignore:` block and takes major and
+minor bumps too. A broken bump costs a rebuild on a bench.
+
+The one exception is the Rust builder in `tests/integration/mergemine`. That stage compiles the
+merge-mining validator fixture inside Tari's workspace at the pinned tag, so it stays on the
+toolchain Tari's own `tarilabs.Dockerfile` uses for that tag. The directory has its own Dependabot
+entry, which ignores `rust` and still takes the `debian` base updates.
+`scripts/lint/test-dependabot-coverage.py` parses `.github/dependabot.yml` and holds the entries for
+`tests/runner`, `tests/integration/mergemine` and `tests/integration/mini-stack` to that policy.
+Docker and docker-compose entries list literal directories, no globs, so every entry covering one of
+those paths is counted under any spelling of it. Those entries use only the `package-ecosystem`,
+`directory`, `directories`, `schedule`, `groups` and `ignore` keys, and no runner entry has `ignore`.
+Mergemine sits alone in exactly one entry, whose ignore, if any, is exactly `rust`. Mini-stack sits in
+exactly one entry, which ignores only `pithead-dashboard`. The file may not repeat a key or use a
+`<<` merge key, and a file that does not parse is reported, not raised.
+`scripts/lint/test-dependabot-guard.py` feeds the lint variants of these rules, including unquoted,
+single-quoted, flow, tagged, escaped and explicit-key spellings. Move the builder when the Tari pin
+moves.
 
 ## Opening a pull request
 
