@@ -313,7 +313,7 @@ export function renderSetup(app) {
             ${
               diskPicked &&
               html`<${Err}>${error}<//>
-              <button type="submit" class="btn-toggle active" disabled=${(!rig && !!jsonError) || app.state.submitting}>
+              <button type="submit" class="btn-toggle active" disabled=${(!rig && !!jsonError) || app.state.submitting || (!rig && !keepEverything && addrInvalid)}>
                 ${
                   app.state.submitting
                     ? app.state.probing
