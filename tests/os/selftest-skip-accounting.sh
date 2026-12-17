@@ -186,6 +186,24 @@ _stack_gate="$(grep -A1 -F 'it_skip_phase "stack"' "$HERE/phases/stack.sh")"
 assert_contains "an absent reserved node is recorded through it_skip_phase" "$_stack_gate" "PITHEAD_OS_MONERO_NODE_HOST"
 assert_contains "…classed missing, not a bare warning or a failure" "$_stack_gate" "missing"
 
+echo "== #4697: a passing stack channel prints the DIY gate's did-NOT-run names =="
+info() { printf '%s\n' "$1"; }
+os_redact_addr() { sed 's/10\.0\.2\.15/<addr>/g'; }
+_stack_gate_fn="$(sed -n '/^_stack_report_skipped_names() {/,/^}$/p' "$HERE/phases/stack.sh")"
+assert_contains "the extraction really is the skipped-names reporter" "$_stack_gate_fn" "did NOT run:"
+eval "$_stack_gate_fn"
+_gate_capture="$(mktemp)"
+printf '%b' '[ITEST] of which: 2 missing\n\033[33m[ITEST] did NOT run:\033[0m\n    - [missing] leg      ZMQ BLOCK frame — no zmq input\n    - [by-design] leg      /metrics via Caddy 10.0.2.15 — not exposed\n[ITEST] passed: 9\n    - [missing] leg      after the block — must not print\n' >"$_gate_capture"
+_names_out="$(_stack_report_skipped_names fixture "$_gate_capture")"
+rm -f "$_gate_capture"
+assert_eq "the block header prints once" "$(grep -c 'did NOT run:' <<<"$_names_out")" "1"
+assert_eq "each entry prints once, with the channel label" "$(grep -c '^  \[fixture\]   - \[' <<<"$_names_out" || true)" "2"
+assert_contains "the missing entry keeps class, kind, name and reason" "$_names_out" "[missing] leg      ZMQ BLOCK frame — no zmq input"
+assert_contains "the by-design entry is kept" "$_names_out" "[by-design] leg      /metrics via Caddy"
+case "$_names_out" in *10.0.2.15*) it_fail "an address reached the log" "os_redact_addr was skipped" ;; *) it_pass "addresses are redacted" ;; esac
+case "$_names_out" in *"must not print"*) it_fail "a later bullet leaked" "the block did not end" ;; *) it_pass "entries after the block are not printed" ;; esac
+case "$_names_out" in *$'\033'*) it_fail "ANSI left in output" "strip missing" ;; *) it_pass "ANSI controls are stripped" ;; esac
+
 echo "== #2356: a phase that records nothing is counted as a missing skip, not a silent pass =="
 # _run_phase is the one place tests/os/run.sh invokes every phase from — extracted rather than
 # re-spelled, same reasoning as every other extraction in this file: a copy would agree with

@@ -594,6 +594,11 @@ by-design row (`4 legs`, `3 missing, 0 by-design, 1 covered`), which is the rig 
 `--phase rig` prints that row alone, and `--phase provision` prints only the reserved-node row,
 and only on a credentialed bench.
 
+A passing `stack` channel also prints the DIY gate's `did NOT run:` block under its channel label
+(#4697): each entry's class, kind, name and reason, redacted and with terminal controls stripped,
+so a `missing` count in the `of which:` row can be read against the names that caused it. The
+gate's capture is still deleted afterwards, and a failing channel still prints the whole capture.
+
 `--require-complete` (#3996) turns `missing` into failure material: the release rig/rigmedia/media
 split is submitted with it (`docs/dev/releasing.md`; the flag goes to each phase of that split), and the run then prints a failed row and exits non-zero when
 any row skipped for a missing input, so the accepted-share row can never pass as a skip on the job

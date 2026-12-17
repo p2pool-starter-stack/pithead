@@ -54,6 +54,16 @@ stack_browser_config() {
     fi
 }
 
+_stack_report_skipped_names() { # <label> <captured gate output>
+    sed 's/\x1b\[[0-9;]*m//g' "$2" | awk '
+        /did NOT run:/ { inblock = 1; print "did NOT run:"; next }
+        inblock && /^ *- \[[^]]*\] / { sub(/^ +/, ""); print "  " $0; next }
+        { inblock = 0 }
+    ' | os_redact_addr | while IFS= read -r line; do
+        info "  [$1] $line"
+    done
+}
+
 # Run one tests/integration/run.sh invocation against the provisioned guest, fold its pass/fail
 # into this battery, and surface its skip accounting (tests/integration/lib/skip-accounting.sh) —
 # the harness's three named buckets, by-design / covered / missing — in THIS battery's own
@@ -110,6 +120,7 @@ _stack_run_integration() { # <label> <extra args...>
     grep -a -e 'of which:' -e '(#1397)' "$out" | os_redact_addr | sed 's/\x1b\[[0-9;]*m//g' | while IFS= read -r line; do
         info "  [$label] ${line#*ITEST] }"
     done
+    _stack_report_skipped_names "$label" "$out"
     rm -f "$out"
     return "$rc"
 }
