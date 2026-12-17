@@ -130,6 +130,26 @@ class TestPoll:
         split = _miners(_miner("10.0.0.1"), _miner("10.0.0.2", user="rig2"))
         marked = _poll(svc, rows, replies, 1000, miners=split)
         assert not any(w["duplicate_identity"] for w in marked)
+        replies = [{"api_ok": False}, _reply(rig_id=NEW_RIG)]
+        marked = _poll(svc, rows, replies, 1030, miners=split)
+        assert not any(w["duplicate_identity"] for w in marked)
+
+    def test_a_renamed_copy_that_keeps_the_rig_id_stays_faulted(self, svc, monkeypatch):
+        original = {"name": "rig1", "host": "10.0.0.1", "rig_id": RIG, "read_token": "t1"}
+        renamed = {"name": "rig2", "host": "10.0.0.2", "rig_id": RIG, "read_token": "t2"}
+        monkeypatch.setattr(xmrig_client, "WORKER_ENDPOINTS", [original, renamed])
+        rows = [_row("10.0.0.2"), _row("10.0.0.2", name="rig2")]
+        split = _miners(_miner("10.0.0.1"), _miner("10.0.0.2", user="rig2"))
+        marked = _poll(svc, rows, [_reply(), _reply()], 1000, miners=split)
+        assert all(w["duplicate_identity"] for w in marked)
+
+    def test_a_plain_miner_reusing_a_name_is_not_counted_under_its_old_id(self, svc):
+        _poll(svc, [_row("10.0.0.1")], [_reply()], 1000, miners=_miners(_miner("10.0.0.1")))
+        rows = [_row("10.0.0.1", name="rig9"), _row("10.0.0.3")]
+        replies = [_reply(), {"api_ok": True, "uptime": 5}]
+        reused = _miners(_miner("10.0.0.1", user="rig9"), _miner("10.0.0.3"))
+        marked = _poll(svc, rows, replies, 1030, miners=reused)
+        assert not any(w["duplicate_identity"] for w in marked)
 
     def test_a_default_clone_pair_with_no_stratum_rig_id_raises_from_the_login(self, svc):
         miners = _miners(

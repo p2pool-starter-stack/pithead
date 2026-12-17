@@ -60,14 +60,16 @@ class TestTracker:
             t.moved(rig, "10.0.0.1", (("mac", "bb"),), None, 101)
         assert len(t._moved_at) == 4
 
-    def test_remembered_reported_ids_are_bounded(self, monkeypatch):
+    def test_remembered_ids_are_bounded_and_expire_for_mapping(self, monkeypatch):
         monkeypatch.setattr(worker_identity, "_MAX_REMEMBERED", 4)
         t = RigIdentityTracker()
         for i in range(20):
-            t.reported_id(f"rig{i}", f"{i:032x}")
+            t.remember(f"rig{i}", f"{i:032x}", 100)
         assert len(t._reported) == 4
-        assert t.reported_id("rig19", None) == f"{19:032x}"
-        assert t.reported_id("rig0", None) is None
+        assert t.last_id("rig19", 100 + IDENTITY_WINDOW_S) == f"{19:032x}"
+        assert t.last_id("rig19", 100 + IDENTITY_WINDOW_S + 1) is None
+        assert t.last_id("rig19") == f"{19:032x}"
+        assert t.last_id("rig0") is None
 
 
 class TestParseProxyMiners:

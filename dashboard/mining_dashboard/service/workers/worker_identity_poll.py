@@ -65,9 +65,15 @@ def _credential_key(name, rig_id):
     return hashlib.sha256(token.encode()).hexdigest()[:16] if token else None
 
 
-def _borrowed(name, rig_id, online):
-    token = name.split("+")[0].strip()
-    owner = (xmrig_client._worker_override(token, None, rig_id) or {}).get("name")
+def _token(name):
+    return name.split("+")[0].strip()[: xmrig_client._MAX_NAME_TOKEN]
+
+
+def _borrowed(name, ip, online):
+    token = _token(name)
+    owner = (xmrig_client._worker_override(token, xmrig_client._safe_probe_host(ip)) or {}).get(
+        "name"
+    )
     return bool(owner) and owner != token and owner in online
 
 
@@ -80,25 +86,25 @@ async def observe_poll(svc, workers, results, miners=None, now=None):
     now = time.time() if now is None else now
     tracker = svc._identity
     tracker.sweep(now)
-    online = {
-        (w.get("name") or "").split("+")[0].strip() for w in workers if w.get("status") == "online"
-    }
+    online = {_token(w.get("name") or "") for w in workers if w.get("status") == "online"}
     ids_by_name = {}
     credentials = {}
     for w, extra in zip(workers, results, strict=False):
-        if w.get("status") != "online":
-            continue
         name = w.get("name") or ""
-        rf = (extra or {}).get("rigforge")
-        rig_id = xmrig_client._feed_rig_id(extra) if extra and extra.get("api_ok") else None
-        if not rig_id or not isinstance(rf, dict):
-            rig_id = tracker.reported_id(name, None)
+        if w.get("status") != "online" or _borrowed(name, w.get("ip"), online):
+            continue
+        extra = extra or {}
+        if not extra.get("api_ok"):
+            rig_id = tracker.last_id(name, now)
             if rig_id:
                 ids_by_name.setdefault(name, rig_id)
                 credentials.setdefault(rig_id, _credential_key(name, rig_id))
             continue
-        if _borrowed(name, rig_id, online):
+        rf = extra.get("rigforge")
+        rig_id = xmrig_client._feed_rig_id(extra)
+        if not rig_id or not isinstance(rf, dict):
             continue
+        tracker.remember(name, rig_id, now)
         credential = credentials.setdefault(rig_id, _credential_key(name, rig_id))
         ids_by_name.setdefault(name, rig_id)
         fingerprint = _fingerprint(rf)
