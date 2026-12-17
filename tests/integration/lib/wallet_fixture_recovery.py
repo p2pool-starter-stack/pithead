@@ -35,6 +35,7 @@ PROOF_FIELDS = {
 }
 VERDICT_FIELDS = {"schema", "request", "status", "proof", "receipt_fingerprint"}
 HEX64 = re.compile(r"[0-9a-f]{64}")
+REFERENCE = re.compile(r"[!-~](?:[ -~]{0,198}[!-~])?")
 
 
 class Refusal(Exception):
@@ -92,11 +93,7 @@ def request_data(raw):
     if (
         not isinstance(refs, list)
         or not 1 <= len(refs) <= 16
-        or any(
-            not isinstance(ref, str)
-            or not re.fullmatch(r"(?:pithead|bench-ci)#[1-9][0-9]{0,9}", ref)
-            for ref in refs
-        )
+        or any(not isinstance(ref, str) or not REFERENCE.fullmatch(ref) for ref in refs)
         or len(set(refs)) != len(refs)
     ):
         raise ValueError("invalid recovery references")
