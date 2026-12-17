@@ -192,18 +192,6 @@ def _merge_proxy_summary(last_good, summary_data):
 
 
 def _merge_direct_stats(workers, results, active_pool_port):
-    """Augment proxy-derived workers with direct-API stats (uptime + hashrate).
-
-    ``results`` is the per-worker output of the direct worker API, positionally aligned
-    with ``workers``. xmrig-proxy ``/1/summary`` reports kH/s while an xmrig miner reports
-    H/s; the ``kind`` field distinguishes them so we scale to H/s. If the direct API is
-    unreachable (falsy ``extra_stats``) the worker keeps its proxy-derived hashrate/uptime
-    and stays online — the proxy already confirmed it's connected and submitting shares —
-    rather than dropping out of the hashrate total and reading zero (Fixes #28). Each
-    worker is tagged with ``active_pool`` for the UI badge, and with ``api_ok`` (True/False) plus
-    ``adopted`` when the worker API was probed, so the UI can tell a rig whose configured feed
-    failed from one never adopted (#1857) — both distinct from a worker that's simply offline.
-    """
     final_workers = []
     for w, extra_stats in zip(workers, results, strict=False):
         api_ok = extra_stats.get("api_ok") if extra_stats else None
@@ -214,7 +202,8 @@ def _merge_direct_stats(workers, results, active_pool_port):
         if rf is not None:
             w["rigforge"] = rf
 
-        if api_ok:  # only a successful probe carries uptime + per-miner hashrate
+        if api_ok:
+            w["proxy_h15"], w["proxy_h60"] = w.get("h15", 0), w.get("h60", 0)
             w["uptime"] = extra_stats.get("uptime", w["uptime"])
 
             is_proxy = extra_stats.get("kind") == "proxy"

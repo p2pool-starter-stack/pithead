@@ -1,4 +1,9 @@
+import { fileURLToPath } from "node:url";
 import { expect, test } from "./fixtures.mjs";
+
+const CHART_JS = fileURLToPath(
+  new URL("../../mining_dashboard/web/static/vendor/chart.umd.min.js", import.meta.url),
+);
 
 const DETAIL = {
   name: "rig1",
@@ -94,4 +99,51 @@ render(html\`<\${Harness} />\`, document.getElementById('fixture'));
   await open.click();
   await expect(dialog).toBeVisible();
   expect(reads).toBe(2);
+});
+
+test("the hashrate chart names each sample's source and leaves a gap where the rig was unseen", async ({
+  page,
+  ui,
+}) => {
+  await page.addInitScript({ path: CHART_JS });
+  await page.route("**/api/worker?**", (route) =>
+    route.fulfill({
+      json: {
+        ...DETAIL,
+        hashrate_history: {
+          hashrate: [
+            { x: 1_000_000, y: 36_420, source: "rig" },
+            { x: 1_300_000, y: 36_100, source: "rig" },
+            { x: 1_750_000, y: null, source: null },
+            { x: 2_200_000, y: 35_000, source: "proxy" },
+            { x: 2_500_000, y: 34_000, source: "proxy" },
+          ],
+          markers: [],
+        },
+      },
+    }),
+  );
+  await mount(ui);
+  const canvas = page.getByRole("img", { name: "Hashrate chart: 34.00 kH/s" });
+  await expect(canvas).toBeVisible();
+  const drawn = await canvas.evaluate((element) => {
+    const chart = window.Chart.getChart(element);
+    const tooltip = (index) => {
+      chart.tooltip.setActiveElements([{ datasetIndex: 0, index }], { x: 0, y: 0 });
+      return chart.tooltip.body.flatMap((part) => part.lines);
+    };
+    return {
+      segments: chart.getDatasetMeta(0).dataset.segments.map(({ start, end }) => [start, end]),
+      rig: tooltip(0),
+      proxy: tooltip(3),
+    };
+  });
+  expect(drawn).toEqual({
+    segments: [
+      [0, 1],
+      [3, 4],
+    ],
+    rig: ["36.42 kH/s · rig-reported"],
+    proxy: ["35.00 kH/s · proxy (approximate)"],
+  });
 });
