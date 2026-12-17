@@ -68,7 +68,7 @@ _sb_round() {
         info "support bundle ($1) manifest failures: $(jq -r '[.failures[]? | "\(.step)=\(.status)"] | join(",")' "$SB_ROOT/manifest.json" 2>/dev/null)"
         info "support bundle ($1) files carrying the seeded markers: $(grep -rlF sbproof "$SB_ROOT" 2>/dev/null | sed "s#^$SB_ROOT/##" | tr '\n' ' ')"
         info "support bundle ($1) guest Tor state: $(_sb_guest "$5" tor-state-probe 2>&1 | tr '\r\n' '  ')"
-        info "support bundle ($1) tor/state-guards.txt guard lines: $(grep -c '^Guard ' "$SB_ROOT/tor/state-guards.txt" 2>/dev/null || echo 0)"
+        info "support bundle ($1) tor/state-guards.txt guard lines: $(grep -c '^Guard ' "$SB_ROOT/tor/state-guards.txt" 2>/dev/null || true)"
         return 1
     fi
 }
