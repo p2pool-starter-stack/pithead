@@ -32,7 +32,7 @@ caddy_adapt_gate_prepare() {
         {
             printf 'docker pull %s attempt %s of %s exited %s\n' \
                 "$CADDY_TEST_IMAGE" "$attempt" "$attempts" "$rc"
-            sed -n '1,20p' "$err"
+            sed -n '1,40p' "$err"
         } >>"$CADDY_TEST_STDERR_LOG"
         CADDY_TEST_GATE_REASON="docker could not pull the pinned Caddy image (attempt $attempt of $attempts, exit $rc)"
         attempt=$((attempt + 1))
@@ -99,6 +99,10 @@ caddy_adapt_gate_count_gate() {
 }
 
 caddy_adapt_gate_install_override() {
+    if [ "${CADDY_TEST_GATE_INSTALLED:-0}" = 1 ]; then
+        return 0
+    fi
+    CADDY_TEST_GATE_INSTALLED=1
     eval "$(declare -f generate_caddyfile | sed '1s/generate_caddyfile/_generate_caddyfile_unchecked/')"
     generate_caddyfile() {
         local target="${1:-Caddyfile}"
