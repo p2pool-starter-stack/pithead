@@ -1447,8 +1447,10 @@ claims rather than one restated:
 5. Last, update-all (#3823) is asked about the same rig: `GET /api/control/worker-upgrade-all`
    lists no eligible rig, and a `POST` of the same version is refused with `409`. This checks the
    plan against the rig's real feed. The host's rolling loop over several rigs is proved at tier 1
-   with stub rigs (`tests/stack/control/test-control-worker-upgrade-all.sh`), because the harness
-   has one borrowed rig and the rig's six-hour throttle allows one real upgrade per run.
+   with stub rigs (`tests/stack/control/test-control-worker-upgrade-all.sh`) and at tier 3 over two
+   fake rigs on a veth+netns seam (`tests/integration/mini-stack/upgrade-all-roundtrip.sh`, #3834),
+   because the harness has one borrowed rig and the rig's six-hour throttle allows one real upgrade
+   per run.
 
 **Otherwise the leg skips, loudly and classified.** `compute_update` returns `None` for "already on
 latest", "ahead of latest" and "no release cached over Tor" alike, and nothing else in `/api/state`

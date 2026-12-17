@@ -206,6 +206,22 @@ services:
     volumes:
       - "../fakes:/fakes:ro"
 
+  fake-rig-a:
+    image: *fake_image
+    container_name: itest-fake-rig-a
+    networks: [itestnet]
+    entrypoint: []
+    command: ["python3", "/fakes/fake_rig_control.py", "--port", "8082", "--token", "itest-rig-token-a", "--id", "fake-rig-a"]
+    volumes: ["../fakes:/fakes:ro"]
+
+  fake-rig-b:
+    image: *fake_image
+    container_name: itest-fake-rig-b
+    networks: [itestnet]
+    entrypoint: []
+    command: ["python3", "/fakes/fake_rig_control.py", "--port", "8082", "--token", "itest-rig-token-b", "--id", "fake-rig-b"]
+    volumes: ["../fakes:/fakes:ro"]
+
   # Read-only socket proxy (stats/logs) — mirrors the production docker-proxy.
   docker-proxy:
     image: tecnativa/docker-socket-proxy:v0.5.0

@@ -85,6 +85,8 @@ assert_stays() { # assert_stays <label> <container> <state> <seconds>
 HOST_ADDR="${PITHEAD_TEST_HOST:-127.0.0.1}"
 # shellcheck source=tests/integration/mini-stack/control-roundtrip.sh
 source "$HERE/control-roundtrip.sh"
+# shellcheck source=tests/integration/mini-stack/upgrade-all-roundtrip.sh
+source "$HERE/upgrade-all-roundtrip.sh"
 set_monerod() { ctl "http://$HOST_ADDR:28081/control" "{\"mode\":\"$1\"}" || c_bad "set monerod $1" "control POST failed"; }
 set_tari() { ctl "http://$HOST_ADDR:28152/control" "{\"mode\":\"$1\"}" || c_bad "set tari $1" "control POST failed"; }
 
@@ -153,6 +155,7 @@ wait_dashboard_api() { # wait_dashboard_api [tries]
 teardown() {
     log "tearing down"
     compose down -v --remove-orphans >/dev/null 2>&1 || true
+    worker_upgrade_all_cleanup
     control_roundtrip_cleanup
     rm -f "$LOCK_FILE"
 }
@@ -175,6 +178,7 @@ compose up -d >/dev/null 2>&1
 log "waiting for the dashboard API"
 wait_dashboard_api && c_ok "dashboard API is up" || c_bad "dashboard API is up" "no /api/state after ~60s"
 assert_payout_control_roundtrip # 0a. payout address approval crosses the dashboard/host boundary (#1959)
+assert_worker_upgrade_all
 
 # 0. The /api/state payload must carry the #170 Stack Topology & Egress contract, derived live
 #    from config by the REAL dashboard. The pure derivation is unit-tested (tests/service/
