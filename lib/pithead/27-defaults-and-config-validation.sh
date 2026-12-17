@@ -230,9 +230,10 @@ migrate_removed_config_keys() {
         [ "$PITHEAD_DRY_RUN" -eq 1 ] && continue
         owner=$(stat -c '%u:%g' "$CONFIG_FILE" 2>/dev/null || stat -f '%u:%g' "$CONFIG_FILE" 2>/dev/null) || owner=""
         tmp=$(umask 077 && mktemp "${CONFIG_FILE}.XXXXXX") || tmp=""
-        if [ -n "$tmp" ] && jq --argjson p "$path" 'delpaths([$p])' "$CONFIG_FILE" >"$tmp" 2>/dev/null; then
-            if [ -n "$owner" ]; then chown "$owner" "$tmp" 2>/dev/null || true; fi
-            mv "$tmp" "$CONFIG_FILE"
+        if [ -n "$tmp" ] &&
+            jq --argjson p "$path" 'delpaths([$p])' "$CONFIG_FILE" >"$tmp" 2>/dev/null &&
+            { [ -z "$owner" ] || chown "$owner" "$tmp" 2>/dev/null || true; } &&
+            mv "$tmp" "$CONFIG_FILE"; then
             log "$key was removed ($why); dropped it from $CONFIG_FILE."
         else
             [ -z "$tmp" ] || rm -f "$tmp"
