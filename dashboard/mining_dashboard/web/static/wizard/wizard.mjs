@@ -215,9 +215,8 @@ export class WizardApp extends Component {
       const kind = classifyMoneroAddress(pathGet(this.state.cfg, "monero.wallet_address")).kind;
       if (!["ok", "empty", "partial"].includes(kind)) return;
     }
-    // keep means KEEP in every role: no config, no role — the survivor wins.
     const body = keepEverything
-      ? {} // the preserved config wins — sending one would only mislead
+      ? {}
       : rig
         ? {
             role: "rig",
