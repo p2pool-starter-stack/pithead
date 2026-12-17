@@ -45,7 +45,7 @@ findmnt -no TARGET,FSTYPE,OPTIONS --target "${d:-/data/pithead/data/monero}" 2>&
 _powercut_error_line() {
     _ssh 'podman logs --tail 80 monerod 2>&1 | grep -iE "error|fail|refus|corrupt|mdb_" | tail -n 1' 2>/dev/null | tr -d '\r' | head -c 400
 }
-_powercut_cut() { # <offset s from the monerod container start> <label>
+_powercut_cut() {
     local offset="$1" label="$2" deadline line s="" n="" b="" t0 wait_s
     deadline=$(($(date +%s) + 300))
     while [ "$(date +%s)" -lt "$deadline" ]; do
@@ -71,7 +71,7 @@ _powercut_cut() { # <offset s from the monerod container start> <label>
     }
     info "$label: power cut $((n - s + $(date +%s) - t0)) s after monerod's container start (target offset $offset s)"
 }
-_powercut_restore() { # <label> <boot id before the cut>
+_powercut_restore() {
     sleep 3
     virsh start "$VM" >/dev/null 2>&1 || {
         bad "$1: could not restore power"
@@ -82,7 +82,7 @@ _powercut_restore() { # <label> <boot id before the cut>
         return 1
     }
 }
-_powercut_recovered() { # <label> <container names before the first cut>
+_powercut_recovered() {
     local label="$1" names_before="$2" deadline names="" height="" died verdict
     deadline=$(($(date +%s) + POWERCUT_CONTAINERS_SEC))
     while [ "$(date +%s)" -lt "$deadline" ]; do
@@ -117,7 +117,7 @@ _powercut_recovered() { # <label> <container names before the first cut>
         return 1
     fi
 }
-_powercut_cycle() { # <offset> <label> <names before> — one cut, one boot, then the recovery bounds
+_powercut_cycle() {
     local before
     before=$(_boot_id) || {
         bad "$2: could not read the boot id before the power cut"
@@ -127,7 +127,7 @@ _powercut_cycle() { # <offset> <label> <names before> — one cut, one boot, the
     _powercut_restore "$2" "$before" || return 1
     _powercut_recovered "$2" "$3"
 }
-_powercut_scenario_unflushed() { # <names before>
+_powercut_scenario_unflushed() {
     local off n=0
     info "scenario 1 — cuts without a flush, offsets: $(powercut_offsets unflushed)"
     for off in $(powercut_offsets unflushed); do
@@ -135,7 +135,7 @@ _powercut_scenario_unflushed() { # <names before>
         _powercut_cycle "$off" "S1.$n" "$1" || return 1
     done
 }
-_powercut_scenario_recovery() { # <names before>
+_powercut_scenario_recovery() {
     local off before n=0 label
     info "scenario 2 — cuts during recovery, offsets into each following boot: $(powercut_offsets recovery)"
     before=$(_boot_id) || {
@@ -192,7 +192,7 @@ for d in /opt/pithead/data/powercut-control /data/pithead/data/powercut-control;
 systemctl daemon-reload
 systemctl restart monerod.service' >/dev/null 2>&1 || true
 }
-_powercut_scenario_control() { # <names before>
+_powercut_scenario_control() {
     local off n=0 failed=0 reason line=""
     _powercut_informational_on
     if reason=$(_powercut_control_setup); then
@@ -221,7 +221,7 @@ _powercut_scenario_full_volume() {
     _powercut_full_volume_body "$1"
     _powercut_informational_off
 }
-_powercut_full_volume_body() { # <names before>
+_powercut_full_volume_body() {
     local src avail before fill
     src=$(_ssh 'podman inspect monerod --format "{{range .Mounts}}{{if eq .Destination \"/home/ubuntu/.bitmonero\"}}{{.Source}}{{end}}{{end}}"' 2>/dev/null | tr -d '\r\n')
     [ -n "$src" ] || {
