@@ -160,6 +160,7 @@ for debian_image in build/monero build/p2pool build/xmrig-proxy dashboard os/roo
 assert_contains "tor image creates tor as 100:101 before apk can hand those ids to another package (#4743)" "$(cat "$ROOT/build/tor/Dockerfile")" $'RUN addgroup -S -g 101 tor \\\n    && adduser -S -D -H -h /var/lib/tor -s /sbin/nologin -u 100 -G tor -g tor tor \\\n    && apk add --no-cache --upgrade busybox busybox-binsh ssl_client libcrypto3 libssl3 musl musl-utils tor'
 assert_contains "tor image build fails unless tor is 100:101, the owner pithead gives the tor data folder (#4743)" "$(cat "$ROOT/build/tor/Dockerfile")" '[ "$(id -u tor):$(id -g tor)" = 100:101 ]'
 for deb_pkg in libc-bin libc6 libzstd1; do assert_contains "dashboard image build lists the glibc and zstd packages to pull their security builds (#4743)" "$(cat "$ROOT/dashboard/Dockerfile")" "    $deb_pkg \\"; done
+for deb_pkg in login.defs passwd; do assert_contains "dashboard image build lists the shadow-utils packages to pull their security builds (#4797)" "$(cat "$ROOT/dashboard/Dockerfile")" "    $deb_pkg \\"; done
 for debian_image in dashboard os/rootfs; do assert_contains "debian image build lists zlib1g to pull its security build (#3923)" "$(cat "$ROOT/$debian_image/Dockerfile")" 'zlib1g'; done
 echo "== unit: patch-coverage overlap self-test (#1000) =="
 # diff-cover exits 0 on "No lines with coverage information" — a vacuous pass. The wrapper's
