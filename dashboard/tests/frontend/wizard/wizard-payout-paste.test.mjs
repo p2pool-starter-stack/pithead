@@ -58,3 +58,18 @@ test("a primary address pasted with surrounding whitespace is stored and sent tr
   assert.equal(JSON.parse(new URLSearchParams(body).get("config")).monero.wallet_address, PRIMARY);
   restore();
 });
+
+test("an untrimmed address that arrives through the JSON pane is sent trimmed", async () => {
+  const { inst, restore } = await appOn([stateFor("setup")]);
+  inst.editJson({ target: { value: JSON.stringify({ monero: { wallet_address: `${PRIMARY} ` } }) } });
+  let body = "";
+  const real = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    body = String(init.body);
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  await inst.submit({ preventDefault() {} });
+  globalThis.fetch = real;
+  assert.equal(JSON.parse(new URLSearchParams(body).get("config")).monero.wallet_address, PRIMARY);
+  restore();
+});

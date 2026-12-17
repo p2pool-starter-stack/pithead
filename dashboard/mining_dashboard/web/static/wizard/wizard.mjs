@@ -209,6 +209,9 @@ export class WizardApp extends Component {
       this.state.wipe === "keep";
     if (!rig && !keepEverything) {
       this.setState({ moneroWalletTouched: true });
+      const wallet = pathGet(this.state.cfg, "monero.wallet_address");
+      if (typeof wallet === "string")
+        pathSet(this.state.cfg, "monero.wallet_address", wallet.trim());
       const kind = classifyMoneroAddress(pathGet(this.state.cfg, "monero.wallet_address")).kind;
       if (!["ok", "empty", "partial"].includes(kind)) return;
     }
