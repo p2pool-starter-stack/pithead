@@ -57,7 +57,7 @@ export function coerceForType(type, raw) {
  * "not-primary" | "partial" | "ok".
  */
 export function classifyMoneroAddress(value) {
-  const v = (value || "").trim();
+  const v = String(value || "").trim();
   if (!v) {
     return { kind: "empty", message: "Must be your PRIMARY address — it starts with 4." };
   }

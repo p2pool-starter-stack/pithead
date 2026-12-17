@@ -73,3 +73,21 @@ test("an untrimmed address that arrives through the JSON pane is sent trimmed", 
   assert.equal(JSON.parse(new URLSearchParams(body).get("config")).monero.wallet_address, PRIMARY);
   restore();
 });
+
+test("a rig is not blocked by the payout address it never asks for", async () => {
+  const { inst, restore } = await appOn([stateFor("setup")]);
+  inst.edit("monero.wallet_address")({ target: { type: "text", value: SUBADDRESS } });
+  inst.setRole({ target: { value: "rig" } });
+  inst.state.rigPool = "pool.example:3333";
+  assert.ok(!applyDisabled(inst));
+  assert.equal(await submitCount(inst), 1);
+  restore();
+});
+
+test("a non-string address in the JSON pane does not break the page", async () => {
+  const { inst, restore } = await appOn([stateFor("setup")]);
+  inst.editJson({ target: { value: JSON.stringify({ monero: { wallet_address: 123 } }) } });
+  assert.doesNotThrow(() => renderToString(inst.render()));
+  assert.equal(await submitCount(inst), 0);
+  restore();
+});
