@@ -87,7 +87,7 @@ test("chart preserves timestamp gaps and hides disabled donations instead of inv
 test("activity sorts all sources, limits are caller-owned, and secret-bearing fields never reach display", () => {
   const rows = activityEntries({ chart: { payouts: [{ x: 400000 }] } },
     { entries: [{ ts: "1970-01-01T00:05:00Z", status: "applied", actor: "secret-user", keys: "PASSWORD=secret", detail: "secret" }] },
-    { entries: [{ ts: 500, status: 200, user: "secret-user", uri: "/ui-preview?token=secret" }, { ts: 600, status: 200, user: "secret-user", uri: "/api/state?secret" }] });
+    { entries: [{ ts: 500, status: 200, user: "secret-user", uri: "/ui/sovereign?token=secret" }, { ts: 600, status: 200, user: "secret-user", uri: "/api/state?secret" }] });
   assert.deepEqual(rows.map((row) => row.ts), [500, 400, 300]);
   assert.doesNotMatch(JSON.stringify(rows), /secret|PASSWORD|token/);
   assert.match(rows[0].text, /not a session sign-in/);

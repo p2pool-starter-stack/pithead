@@ -93,6 +93,7 @@
         "enabled": false
       },
       "mode": "dashboard",
+      "ui": "sovereign",
       "energy": {
         "cost_per_kwh": 0,
         "currency": "USD",

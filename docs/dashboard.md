@@ -7,11 +7,18 @@ starts); with `dashboard.secure: false` it serves plain HTTP.
 The dashboard has two states. While the nodes catch up to the network it shows Sync Mode. Once both
 chains are synced it switches to the operational view.
 
-## Current dashboard and lean preview
+## Sovereign UI and legacy UI
 
-The dashboard at the stack URL remains the legacy default UI. The lean development preview is
-available at `/ui-preview` only when the dashboard process has `DASHBOARD_UI_PREVIEW=1`; without
-that environment setting the path is not served. The preview has four shell links — **Overview**,
+The dashboard has two UIs. The Sovereign UI is the default; the legacy UI is the dashboard of the
+2.0.x releases, kept for views the Sovereign UI does not have yet. `dashboard.ui` chooses which one
+the stack URL serves: `sovereign` (the default) or `legacy`. The other UI stays reachable at a fixed
+path, `/ui/sovereign` or `/ui/legacy`, whichever is set. To switch, open **Settings › Dashboard &
+access** in either UI, change **ui**, and review the change; it needs no typed confirmation and no
+shell. On an appliance and on DIY the same change goes through the normal config apply path, so it
+survives restarts and updates. From a shell, set `dashboard.ui` in `config.json` and run
+`./pithead apply`. Any other value fails `apply`.
+
+The Sovereign UI has four shell links — **Overview**,
 **Machines**, **Earnings**, and **Settings** — and turns them into a bottom navigation bar on a
 phone-sized viewport, with **Advanced** as its fifth item. The 232 px desktop sidebar keeps the
 brand, version and host first, then stack status and profile, the four page links, the update link
@@ -33,8 +40,7 @@ The `/api/state` field `tari_gates_sync` reports that effective Tari gate.
 The preview keeps the last successful snapshot when polling fails, labels it stale, offers Retry,
 and asks the operator to sign in again when the session expires. Earnings shows recorded payouts
 and Machines lists the rigs; Overview and the Settings LAN access group are described below, and
-the remaining Settings bodies are still being built. The preview does not
-announce a cutover from the legacy UI. The
+the remaining Settings bodies are still being built. The
 drawer supplies its container and Appearance controls. Advanced > Maintenance offers **Reboot**
 and **Power off** on an appliance with dashboard control enabled; these controls are absent on DIY.
 Type `REBOOT` or `POWEROFF` to confirm. Reboot pauses mining and reconnects this page; power-off
@@ -209,7 +215,7 @@ sources have an empty-state explanation. Advanced › Activity has Day, Week, Mo
 retained presets. Advanced › Inspect holds extra chart series, node detail, pool-wide
 statistics, network readings, the XvB tier when enabled and configured topology.
 
-The legacy dashboard remains available until cutover; its documentation below applies to it.
+The legacy UI stays available after the cutover as a choice in Settings; its documentation below applies to it.
 
 ---
 

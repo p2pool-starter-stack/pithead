@@ -119,6 +119,7 @@ EDITABLE_ENV_KEY_PATHS = {
     "DASHBOARD_FAIL_CLOSED": ("dashboard.fail_closed",),
     "DASHBOARD_CHECK_UPDATES": ("dashboard.check_for_updates",),
     "DASHBOARD_TZ": ("dashboard.timezone",),
+    "DASHBOARD_UI": ("dashboard.ui",),
     "MONERO_MEM_LIMIT": ("monero.mem_limit",),
     "TARI_MEM_LIMIT": ("tari.mem_limit",),
     "MONERO_PREP_THREADS": ("monero.prep_blocks_threads",),

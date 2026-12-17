@@ -769,6 +769,7 @@ services:
       # are inert because no host-side runner is installed.
       - DASHBOARD_CONTROL_ENABLED=${DASHBOARD_CONTROL_ENABLED:-false}
       - DASHBOARD_MODE=${DASHBOARD_MODE:-dashboard}
+      - DASHBOARD_UI=${DASHBOARD_UI:-sovereign}
       - PITHEAD_DIAG_CONTAINERS=${PITHEAD_DIAG_CONTAINERS:-}
       # Dashboard onion (#343, config.json: dashboard.onion.*), display-only here: the header
       # shows the .onion URL so an operator can open the dashboard from a phone over Tor without

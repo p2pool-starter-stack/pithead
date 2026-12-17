@@ -40,6 +40,7 @@ const FIELD_OPTIONS = {
   "tari.mode": ["local", "remote", "off"],
   "p2pool.pool": ["main", "mini", "nano"],
   "workers.api_auth": ["none", "name", "token"],
+  "dashboard.ui": ["sovereign", "legacy"],
   "xvb.donation_level": ["auto", "donor", "vip", "whale", "mega"],
 };
 
@@ -169,6 +170,7 @@ export const LOGICAL_GROUPS = [
       "dashboard.onion",
       "dashboard.control",
       "dashboard.mode",
+      "dashboard.ui",
     ],
   },
   {
