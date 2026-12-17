@@ -151,22 +151,25 @@ miner_reload() {
 }
 
 wait_workers() {
-    local want="$1" deadline=$(($(date +%s) + ${2:-180})) name="${3:-}" got base="" filter
+    local want="$1" deadline=$(($(date +%s) + ${2:-180})) name="${3:-}" got snap first="" base="" filter
     [ -z "$name" ] || want=1
-    filter='env.n as $n | if $n == "" then .proxy_workers // 0 else
+    filter='env.n as $n | (if $n == "" then .proxy_workers // 0 else
         [.workers[]? | select(.name == $n and .status == "online") | {s: (.mining.state // "unknown"), a: (.accepted // 0)}] as $w
         | if any($w[]; .s == "mining_here") then "H"
           elif any($w[]; .s == "unknown") then "U\([$w[] | select(.s == "unknown") | .a] | max)"
-          else 0 end end'
+          else 0 end end) as $g | "\($g) \(.last_update // "")"'
     while :; do
         got="$(printf '%s\n%s' "$name" "$filter" | on_bench 'IFS= read -r n; f=$(cat); curl -fsS --max-time 8 http://127.0.0.1:8000/api/state 2>/dev/null | n="$n" jq -r "$f" 2>/dev/null' || echo 0)"
+        snap=""
+        case "$got" in *" "*) snap="${got#* }" ;; esac
+        got="${got%% *}"
+        [ -n "$first" ] || first="$snap"
+        [ -n "$snap" ] && [ "$snap" != "$first" ] || got=0
         case "$got" in
         H) got=1 ;;
         U*)
-            if [ -z "$base" ]; then
-                base="${got#U}"
-                got=0
-            elif [ "${got#U}" -gt "$base" ] 2>/dev/null; then got=1; else got=0; fi
+            got="${got#U}"
+            if [ -n "$base" ] && [ "$got" -gt "$base" ] 2>/dev/null; then got=1; else base="$got" got=0; fi
             ;;
         esac
         [ -n "$got" ] && [ "$got" -ge "$want" ] 2>/dev/null && {

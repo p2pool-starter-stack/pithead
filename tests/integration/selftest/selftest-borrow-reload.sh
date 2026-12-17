@@ -16,7 +16,7 @@ reload_rc() {
         systemctl() {
             case "$*" in
             *"show -p MainPID"*)
-                [ "$blind" = 1 ] && [ ! -s "$probe" ] && {
+                { [ "$blind" = 1 ] || { [ "$blind" = 2 ] && [ "$1" = --user ]; }; } && [ ! -s "$probe" ] && {
                     echo x >"$probe"
                     return 1
                 }
@@ -75,6 +75,7 @@ assert_eq "a start that leaves the unit without a MainPID is not a reload" "$(re
 assert_eq "a user unit restart that leaves the same MainPID is not a reload" "$(reload_rc 0 0 0 2)" 1
 
 assert_eq "an unreadable first MainPID is not a baseline a restart can move from" "$(reload_rc 2 0 0 0 1)" 1
+assert_eq "an unreadable first user-unit MainPID is not a baseline a restart can move from" "$(reload_rc 0 0 0 1 2)" 1
 assert_eq "a stop is not issued when the matching start is denied" "$(
     (
         source "$HERE/../lib/borrow-fixture.sh"
@@ -133,13 +134,17 @@ worker_gate() {
         ok() { :; }
         warn() { :; }
         FAKE_NOW=0
-        sleep() { FAKE_NOW=$((FAKE_NOW + 100)); }
+        sleep() { FAKE_NOW=$((FAKE_NOW + 2)); }
         date() { echo "$FAKE_NOW"; }
         polls="$(mktemp)"
         trap 'rm -f "$polls"' EXIT
         curl() {
+            local n shares
             echo x >>"$polls"
-            printf '{"proxy_workers":1,"workers":%s}' "${rows//@N@/$(wc -l <"$polls" | tr -d ' ')}"
+            n="$(wc -l <"$polls" | tr -d ' ')"
+            read -r -a shares <<<"${SHARES:-0}"
+            [ "$n" -le "${#shares[@]}" ] || n="${#shares[@]}"
+            printf '{"last_update":"%s","proxy_workers":1,"workers":%s}' "${SNAPSHOT:-$(wc -l <"$polls" | tr -d ' ')}" "${rows//@N@/${shares[n - 1]}}"
         }
         on_bench() {
             [ -z "$gate_name" ] || case "$1" in *"$gate_name"*) return 1 ;; esac
@@ -179,7 +184,14 @@ assert_eq "an offline worker of the borrowed name does not satisfy the gate" \
 assert_eq "the borrowed rig online with unknown mining state and no new share does not satisfy the gate" \
     "$(worker_gate '[{"name":"other","status":"online"},{"name":"pithead-e2e","status":"online","accepted":7}]' pithead-e2e)" 1
 assert_eq "the borrowed rig online with unknown mining state and a new share satisfies the gate" \
-    "$(worker_gate '[{"name":"pithead-e2e","status":"online","accepted":@N@}]' pithead-e2e)" 0
+    "$(SHARES="7 7 8" worker_gate '[{"name":"pithead-e2e","status":"online","accepted":@N@}]' pithead-e2e)" 0
+assert_eq "a share counted before the first fresh snapshot is not progress after the restart" \
+    "$(SHARES="7 9 9" worker_gate '[{"name":"pithead-e2e","status":"online","accepted":@N@}]' pithead-e2e)" 1
+assert_eq "a share after the proxy's count restarted is progress" \
+    "$(SHARES="7 9 0 1" worker_gate '[{"name":"pithead-e2e","status":"online","accepted":@N@}]' pithead-e2e)" 0
+assert_eq "a mining-here verdict from the snapshot taken before the restart does not satisfy the gate" \
+    "$(SNAPSHOT=stale worker_gate '[{"name":"pithead-e2e","status":"online","mining":{"state":"mining_here"}}]' pithead-e2e)" 1
+assert_eq "a proxy worker count from the snapshot taken before the restart does not satisfy the gate" "$(SNAPSHOT=stale worker_gate '[]' '')" 1
 assert_eq "the borrowed rig online but mining on its backup pool does not satisfy the gate" \
     "$(worker_gate '[{"name":"pithead-e2e","status":"online","mining":{"state":"on_backup"}}]' pithead-e2e)" 1
 assert_eq "the borrowed rig online but not connected to this stack does not satisfy the gate" \

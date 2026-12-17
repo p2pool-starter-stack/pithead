@@ -26,7 +26,7 @@ flock -w 120 .pithead.lock sh -c "jq .p2pool.clearnet=true config.json >config.j
 jq -e ".p2pool.clearnet == true" config.json >/dev/null' >"$dir/raw" 2>&1 || rc=$?
     if [ "$rc" -ne 0 ]; then
         [ ! -s "${SSH_ERR:-}" ] || cat -- "$SSH_ERR" >>"$dir/raw"
-        sed -E "/^Warning: Permanently added /d; s/([0-9]{1,3}\.){3}[0-9]{1,3}/[redacted-ip]/g; s/(dashboard hostname )'[^']*'/\1'[redacted-host]'/; s/^([^:]*(TOKEN|PASSWORD|SECRET|KEY)[A-Z0-9_]*): .*/\1: [redacted-secret]/" "$dir/raw" | os_redact_addr >"$dir/redacted" || echo "the apply output could not be redacted, so it is withheld" >"$dir/redacted"
+        sed -E "/^Warning: Permanently added /d; s/([0-9]{1,3}\.){3}[0-9]{1,3}/[redacted-ip]/g; s/(dashboard hostname )'[^']*'/\1'[redacted-host]'/; s/^([^:=]*(TOKEN|PASSWORD|SECRET|KEY)[A-Z0-9_]*)(: |=).*/\1\3[redacted-secret]/; s/^([^:(]*).*→.*/\1: [redacted-change]/" "$dir/raw" | os_redact_addr >"$dir/redacted" || echo "the apply output could not be redacted, so it is withheld" >"$dir/redacted"
         CLEARNET_FIXTURE_DIAG="${CLEARNET_FIXTURE_DIAG:+$CLEARNET_FIXTURE_DIAG$nl}clearnet apply exit=$rc$nl$(bash "$here/../../scripts/sanitize-test-log.sh" --lines 12 --width 240 "$dir/redacted")"
     fi
     rm -rf "$dir"
@@ -119,13 +119,16 @@ _clearnet_diag_self_test() (
     source "$here/../../lib/pithead/39-describe-change.sh"
     _ssh() {
         printf '  • %s\n' "$(describe_change PROXY_AUTH_TOKEN "old$canary" "new$canary" | cut -f2-)"
+        printf '  • %s\n' "$(describe_change XMRIG_API_AUTH "old$canary" "new$canary" | cut -f2-)"
+        printf '  • %s\n' "$(describe_change HOST_IP old.example.test new.example.test | cut -f2-)"
+        printf 'WALLET_RPC_PASSWORD=%s\n' "$canary"
         printf "Using dashboard hostname 'dash.example.test' from /etc/config.json.\n"
         return 7
     }
     _clearnet_apply_once
     case "$CLEARNET_FIXTURE_DIAG" in *"$canary"*) f=$((f + 1)) ;; esac
-    case "$CLEARNET_FIXTURE_DIAG" in *dash.example.test*) f=$((f + 1)) ;; esac
-    case "$CLEARNET_FIXTURE_DIAG" in *'exit=7'*PROXY_AUTH_TOKEN*) ;; *) f=$((f + 1)) ;; esac
+    case "$CLEARNET_FIXTURE_DIAG" in *example.test*) f=$((f + 1)) ;; esac
+    case "$CLEARNET_FIXTURE_DIAG" in *'exit=7'*PROXY_AUTH_TOKEN*XMRIG_API_AUTH*WALLET_RPC_PASSWORD*) ;; *) f=$((f + 1)) ;; esac
     [ "$f" -eq 0 ]
 )
 
