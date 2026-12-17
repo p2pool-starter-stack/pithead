@@ -53,7 +53,7 @@ resolve_worker_target() { # <worker-name> <verb-for-the-host-missing-message, e.
 
 duplicate_identity_refusal() {
     [ "$(jq -r '.duplicate_identity // false' "$1")" = "true" ] || return 1
-    DUPLICATE_IDENTITY_ERR="worker '$2' shares its rig id with another machine (a cloned stick). Control and update are blocked for it until you re-key one copy: change that copy's access token, then adopt it again. Nothing was sent to the rig."
+    DUPLICATE_IDENTITY_ERR="worker '$2' shares its rig id with another machine (a cloned stick). Control and update are blocked for it until you re-key one copy: give that copy its own worker name, rig id and access token, then adopt it under the new name. Nothing was sent to the rig."
 }
 
 # Worker config apply (#185): POST an operator's writable-key change to a RigForge rig's control API

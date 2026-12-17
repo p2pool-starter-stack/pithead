@@ -74,21 +74,18 @@ async def observe_poll(svc, workers, results, miners=None, now=None):
     now = time.time() if now is None else now
     tracker = svc._identity
     tracker.sweep(now)
-    feed_ids = set()
-    feed_creds = {}
     ids_by_name = {}
+    credentials = {}
     for w, extra in zip(workers, results, strict=False):
         rf = (extra or {}).get("rigforge")
         rig_id = xmrig_client._feed_rig_id(extra) if extra and extra.get("api_ok") else None
         if not rig_id or w.get("status") != "online" or not isinstance(rf, dict):
             continue
-        feed_ids.add(rig_id)
         name = w.get("name") or ""
-        credential = _credential_key(name, rig_id)
-        feed_creds.setdefault(rig_id, credential)
+        credential = credentials.setdefault(rig_id, _credential_key(name, rig_id))
         ids_by_name.setdefault(name, rig_id)
-        moved = tracker.observe(rig_id, _source_key(w.get("ip")), _fingerprint(rf), credential, now)
-        if moved:
+        fingerprint = _fingerprint(rf)
+        if tracker.moved(rig_id, _source_key(w.get("ip")), fingerprint, credential, now):
             await svc._record_audit_event(
                 "rig-identity",
                 name,
@@ -96,15 +93,13 @@ async def observe_poll(svc, workers, results, miners=None, now=None):
                 "info",
                 f"rig id {rig_id} reports different hardware hints from {w.get('ip')}",
                 event_id=audit_service.build_event_id(
-                    "rig-moved", rig_id, w.get("ip"), repr(_fingerprint(rf))
+                    "rig-moved", rig_id, w.get("ip"), repr(fingerprint), str(int(now))
                 ),
             )
-    if not feed_ids:
+    if not ids_by_name:
         return
     payload = miners if miners is not None else await _fetch_miners(svc)
     for key, ip in _parse_proxy_miners(payload):
-        rig_id = key if key in feed_ids else ids_by_name.get(key)
-        if not rig_id:
-            rig_id = ids_by_name.get(key.split("+")[0].strip())
+        rig_id = ids_by_name.get(key)
         if rig_id:
-            tracker.observe(rig_id, _source_key(ip), None, feed_creds.get(rig_id), now)
+            tracker.observe(rig_id, _source_key(ip), credentials[rig_id], now)

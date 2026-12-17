@@ -429,18 +429,19 @@ status the dashboard recognizes.
 
 #### A cloned, moved or dead stick
 
-The rig id identifies a stick, so the dashboard can tell three look-alike situations apart. It
-reads the id from each connected row's feed on every poll, counts the same id once per stratum
-connection the proxy reports under that worker's name (its stratum `rig-id` when set, else its
-login), and remembers which machine addresses answered with it. The feed's `rig_id` and the
-stratum `rig-id` are separate settings and need not match. Two different rigs that share one pool
-login and set no stratum `rig-id` reach the proxy as one worker and look exactly like a clone, so
-give each rig its own pool `user` or `rig-id`.
+The rig id identifies a stick, so the dashboard can tell three look-alike situations apart. On
+every poll it reads the id from each connected row's feed, then reads the proxy's connection
+listing and counts each machine address connected under that row's worker name: the stratum
+`rig-id` when the rig sets one, else its pool login. Only connection addresses count. A row's own
+IP does not count, because the proxy keeps the IP of whichever connection joined last. The feed's
+`rig_id` and the stratum `rig-id` are separate settings and need not match. Two machines that share
+one pool login and set no stratum `rig-id` reach the proxy as one worker, and the dashboard cannot
+tell them from a clone, so give each rig its own pool `user` or `rig-id`.
 
 | Situation | What you see | What to do |
 | --- | --- | --- |
-| **Clone** — two machines boot from copies of one stick, so both carry the same name, token and rig id | The proxy lists both machines as one worker row whose IP is whichever copy spoke last; presence alone hides the second copy. Within three poll intervals (90 seconds at the default `UPDATE_INTERVAL`) the id answers from two machine addresses. The worker carries a **duplicate identity** fault, and Worker Inspect's apply and upgrade refuse before anything is sent to either rig: *shares its rig id with another machine … re-key one copy*. | Re-key one copy: give it a new rig id and access token, then adopt it again. The fault clears as soon as the old id answers from one machine only, and the re-key itself clears it at once. |
-| **Moved stick** — the same stick in different hardware | One IP keeps answering with the same id while the display hints (MAC prefix, board UUID, CPU model) change. It is recorded as an info event, `rig-identity` / `moved-hardware`, in the Security panel's event log, at most once an hour per rig id, however long the stick was off between the two answers. Nothing is blocked. | Nothing: the record, history and token follow the id. |
+| **Clone** — two machines boot from copies of one stick, so both carry the same name, token and rig id | The proxy lists both machines as one worker row whose IP is whichever copy spoke last; presence alone hides the second copy. Within three poll intervals (90 seconds at the default `UPDATE_INTERVAL`) the id answers from two machine addresses. The worker carries a **duplicate identity** fault, and Worker Inspect's apply and upgrade refuse before anything is sent to either rig: *shares its rig id with another machine … re-key one copy*. A poll in which the rig's feed does not answer leaves the fault set. | Re-key one copy: give it its own worker name (pool `user`), a new rig id and a new access token, then adopt it from its own row under that name. The fault clears within one window, once the old id answers from one machine address only. A new token alone, or a re-keyed copy that keeps the worker name, still reaches the proxy as one worker, so the fault stays. |
+| **Moved stick** — the same stick in different hardware | One IP keeps answering with the same id while the display hints (MAC prefix, board UUID, CPU model) change. It is recorded as an info event, `rig-identity` / `moved-hardware`, in the Security panel's event log, at most once an hour per rig id, however long the stick was off between the two answers. The event needs the same address: hardware that gets another DHCP address records no event. Nothing is blocked. | Nothing: the record, history and token follow the id. |
 | **Dead stick** — the machine is gone or off | The row goes offline and stops answering. No fault is raised by the dead stick alone; a replacement booted from a copy counts as a clone only while the original's last answer is still inside the window. | Adopt the replacement; remove the dead entry once the replacement is live. |
 
 A clone shares the token, so rotating the token on one rig (the Remove rig action, tracked in
@@ -449,9 +450,11 @@ is re-keyed, which is why the fault stays up until one copy is re-keyed. The fau
 memory: a dashboard restart forgets it and raises it again within the window if both copies still
 answer. A stick whose DHCP address changes can raise the fault for up to one window while the old
 address is still inside the window, then it clears on its own; two stratum connections from the
-same address — a miner running several stratum threads — never raise it. The id authenticates
-nothing, so any machine on the LAN that connects as a worker and serves the same id raises the
-fault too, and it stays until that machine stops answering.
+same address — a miner running several stratum threads — never raise it. The pool login
+authenticates nothing: any machine on the LAN that opens a stratum connection under a worker's name
+raises that worker's fault without serving a feed, and the fault stays until that machine
+disconnects. It blocks control and update for that worker and gives the machine no access to the
+rig.
 
 #### RigForge new-release badge
 
