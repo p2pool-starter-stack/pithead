@@ -160,6 +160,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/rig-config-meta-wait.sh"
 # shellcheck source=tests/os/rig-control-off-leg.sh
 . "$SCRIPT_DIR/rig-control-off-leg.sh"
+# shellcheck source=tests/os/rig-update-channel-check.sh
+. "$SCRIPT_DIR/rig-update-channel-check.sh"
 # shellcheck source=tests/os/rig-update-leg.sh
 . "$SCRIPT_DIR/rig-update-leg.sh"
 # shellcheck source=tests/os/appliance-miner-recovery.sh
