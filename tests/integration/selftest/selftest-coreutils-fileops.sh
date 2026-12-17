@@ -114,7 +114,18 @@ cfo_boot_case() {
 
 cfo_banner_case() { coreutils_banner | grep -qiE 'coreutils|stat'; }
 
-cfo_probe_case() { detect_coreutils && [ "${#GNU_FEATURES[@]}" -eq 0 ]; }
+cfo_probe_case() {
+    local rc=0
+    detect_coreutils || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        printf '    detect_coreutils returned %s before probing: its probe directory or first probe file could not be created (TMPDIR=%s)\n' "$rc" "${TMPDIR:-unset}"
+        return 1
+    fi
+    [ "${#GNU_FEATURES[@]}" -eq 0 ] || {
+        printf '    detect_coreutils missing behaviors: %s\n' "${GNU_FEATURES[*]}"
+        return 1
+    }
+}
 
 cfo_probe_detects_case() {
     local shim="$1" want="$2" tool="$3"
