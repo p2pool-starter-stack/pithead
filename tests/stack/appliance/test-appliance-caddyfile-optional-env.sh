@@ -100,6 +100,11 @@ coe_dump() {
     printf '%s\n' "--- render output (stdout+stderr) ---"
     printf '%s\n' "$1"
     printf '%s\n' "--- end render output ---"
+    if [ -s "${CADDY_TEST_STDERR_LOG:-}" ]; then
+        printf '%s\n' "--- adapt gate stderr ---"
+        sed -n '1,40p' "$CADDY_TEST_STDERR_LOG"
+        printf '%s\n' "--- end adapt gate stderr ---"
+    fi
 }
 
 echo "== black-box: the shipped pithead renders without the optional dashboard auth key (#1246) =="
