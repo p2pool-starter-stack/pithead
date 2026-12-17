@@ -201,12 +201,12 @@ phase_rig() {
     else
         bad "a rig started containers: '$names'"
     fi
-    # Prebuilt-first, proven by identity: a recompile gives a DIFFERENT binary; a clone has no path to github.
     if _ssh "cmp -s /data/rigforge/data/worker/xmrig/build/xmrig /opt/rigforge/prebuilt/xmrig/build/xmrig"; then
         ok "the rig mines the BAKED binary byte for byte — no compile, no clone, no clearnet"
     else
         bad "the running miner is not the baked prebuilt — something compiled or fetched on first boot"
     fi
+    _rig_rust_row
     # Removable-root tolerance: an in-memory journal, so a stick root takes no rotating writes (the role's setting, not the medium's).
     [ "$(_ssh 'systemd-analyze cat-config systemd/journald.conf 2>/dev/null | grep -c "^Storage=volatile"')" != "0" ] &&
         ok "journald is volatile on a rig (a rig's root may be the stick it mines from)" ||

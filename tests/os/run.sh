@@ -162,6 +162,8 @@ source "$SCRIPT_DIR/phases/setup-defaults.sh" || exit $?
 source "$SCRIPT_DIR/phases/media.sh" || exit $?
 # shellcheck source=tests/os/phases/rig.sh
 source "$SCRIPT_DIR/phases/rig.sh" || exit $?
+# shellcheck source=tests/os/phases/rigforge-binary.sh
+source "$SCRIPT_DIR/phases/rigforge-binary.sh" || exit $?
 # shellcheck source=tests/os/phases/rigmedia.sh
 source "$SCRIPT_DIR/phases/rigmedia.sh" || exit $?
 # shellcheck source=tests/os/phases/fault.sh
