@@ -5,7 +5,7 @@ import pytest
 import requests
 
 from mining_dashboard.client.xmrig_proxy_client import XMRigProxyClient
-from mining_dashboard.helper.http import MAX_RESPONSE_BYTES, ResponseTooLarge
+from mining_dashboard.helper.http import MAX_RESPONSE_BYTES, ResponseTooLarge, bounded_request
 
 
 @pytest.fixture
@@ -45,6 +45,18 @@ def _oversized(json_data):
     raw = json.dumps({**json_data, "pad": pad}).encode()
     assert len(raw) == MAX_RESPONSE_BYTES + 1, len(raw)
     return _resp(json_data=json_data, body=raw, chunk=65536)
+
+
+def _rig_id(i):
+    return f"rig-{i:060d}"
+
+
+def _thousand_worker_body():
+    workers = [
+        [_rig_id(i), "127.0.0.1", 1, 0, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0] for i in range(1000)
+    ]
+    payload = {"mode": "RigID", "hashrate": {"total": [0.0]}, "workers": workers}
+    return json.dumps(payload).encode()
 
 
 def test_auth_header_set():
@@ -145,6 +157,21 @@ def test_an_oversized_config_write_response_is_refused(client):
     client.session.put.return_value = _oversized({"ok": True})
     with pytest.raises(ResponseTooLarge):
         client.update_config({"donate-level": 1})
+
+
+def test_get_workers_accepts_a_thousand_distinct_64_character_names(client):
+    body = _thousand_worker_body()
+    assert len(body) <= 256 * 1024, len(body)
+    client.session.get.return_value = _resp(body=body, chunk=65536)
+    got = client.get_workers()
+    assert len(got["workers"]) == 1000
+    assert all(len(row[0]) == 64 for row in got["workers"])
+    assert {row[0] for row in got["workers"]} == {_rig_id(i) for i in range(1000)}
+    client.session.get.return_value = _resp(body=body, chunk=65536)
+    with pytest.raises(ResponseTooLarge):
+        bounded_request(
+            "GET", f"{client.base_url}/1/workers", max_bytes=len(body) - 1, session=client.session
+        )
 
 
 def test_connect_failures_are_never_retried():
