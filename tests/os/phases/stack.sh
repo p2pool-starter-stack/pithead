@@ -54,7 +54,7 @@ stack_browser_config() {
     fi
 }
 
-_stack_report_skipped_names() { # <label> <captured gate output>
+_stack_report_skipped_names() {
     sed 's/\x1b\[[0-9;]*m//g' "$2" | awk '
         /did NOT run:/ { inblock = 1; print "did NOT run:"; next }
         inblock && /^ *- \[[^]]*\] / { sub(/^ +/, ""); print "  " $0; next }
