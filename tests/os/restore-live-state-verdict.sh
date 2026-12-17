@@ -101,10 +101,9 @@ restore_p2pool_startup() {
     if [ "$failed" -ne 0 ]; then
         echo "P2Pool startup or controller restoration failed at $checkpoint (state: ${state:-unreadable})" | cut -c 1-240 >&2
         printf 'prior start time: %q\n' "${started_at:-unreadable}" | cut -c 1-240 >&2
-        # Keep escape sequences visible when a raw daemon line fails the stop-log predicate.
         printf '%s\n' "${stop_logs:-no prior stop logs}" | os_redact_addr | head -30 | while IFS= read -r line; do
             printf '%q\n' "$line" | cut -c 1-240 >&2
-        done
+        done || true
         _ssh "podman logs --tail 30 p2pool 2>&1; journalctl -k -b -n 200 --no-pager | grep -E 'p2pool.*(fault|segfault)' | tail -10" 2>&1 | os_redact_addr | head -40 | while IFS= read -r line; do
             printf '%q\n' "$line" | cut -c 1-240 >&2
         done || true

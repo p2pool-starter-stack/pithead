@@ -31,6 +31,11 @@ _ssh() {
             for i in {1..40}; do printf '\033[31mlong-stop-evidence %0300d\n' "$i"; done
             return 0
         fi
+        if [ "$mode" = huge-stop-log ]; then
+            local i
+            for i in {1..60}; do printf '\033[31mhuge-stop-evidence %04000d\n' "$i"; done
+            return 0
+        fi
         [ "$mode" != unproved-kill ] || return 0
         printf '\033[0;90mP2Pool \033[0mcaught SIGTERM\033[0m\n'
         [ "$mode" != partial-stop-log ] || return 0
@@ -43,7 +48,7 @@ _ssh() {
         case "$mode:$sample" in
         unreadable:*) return 1 ;;
         crash-before:0) echo 'container false 139 0 false' ;;
-        gate-kill:0 | unproved-kill:0 | missing-stop-log:0 | partial-stop-log:0 | bad-stop-time:0 | long-stop-log:0) echo 'container false 137 0 false' ;;
+        gate-kill:0 | unproved-kill:0 | missing-stop-log:0 | partial-stop-log:0 | bad-stop-time:0 | long-stop-log:0 | huge-stop-log:0) echo 'container false 137 0 false' ;;
         oom-before:0) echo 'container false 137 0 true' ;;
         killed-during:3) echo 'container false 137 0 false' ;;
         oom-during:3) echo 'container true 0 0 true' ;;
@@ -64,46 +69,94 @@ _ssh() {
     *) return 1 ;;
     esac
 }
-for mode in long-stop-log clean gate-kill unproved-kill missing-stop-log partial-stop-log bad-stop-time oom-before killed-during oom-during sleep-fails stop-fails start-fails cleanup-fails unreadable crash-before restarted-before crash-during restarted-during replaced stopped malformed; do
+check() {
+    [ "$2" = "$3" ] && return 0
+    printf 'mode %s: %s\n  expected: %s\n  observed: %s\n' "$mode" "$1" "$2" "$3" >&2
+    exit 1
+}
+check_in() {
+    local what="$1" observed="$2" a
+    shift 2
+    for a in "$@"; do
+        [ "$observed" = "$a" ] && return 0
+    done
+    printf 'mode %s: %s\n  expected one of: %s\n  observed: %s\n' "$mode" "$what" "$*" "$observed" >&2
+    exit 1
+}
+check_not_in() {
+    local what="$1" observed="$2" a
+    shift 2
+    for a in "$@"; do
+        [ "$observed" = "$a" ] || continue
+        printf 'mode %s: %s\n  must not be: %s\n  observed: %s\n' "$mode" "$what" "$a" "$observed" >&2
+        exit 1
+    done
+}
+check_has() {
+    grep -Fq -- "$3" "$2" && return 0
+    printf 'mode %s: %s\n  expected in %s: %s\n  observed: absent\n' "$mode" "$1" "$2" "$3" >&2
+    exit 1
+}
+check_absent() {
+    if grep -Fq -- "$3" "$2"; then
+        printf 'mode %s: %s\n  must not appear in %s: %s\n  observed: present\n' "$mode" "$1" "$2" "$3" >&2
+        exit 1
+    fi
+}
+check_count() {
+    local observed
+    observed=$(grep -Fc -- "$4" "$2" || true)
+    [ "$observed" = "$3" ] && return 0
+    printf 'mode %s: %s\n  expected %s lines in %s matching: %s\n  observed: %s\n' "$mode" "$1" "$3" "$2" "$4" "$observed" >&2
+    exit 1
+}
+check_at_most() {
+    local observed
+    observed=$(grep -c -- "$4" "$2" || true)
+    [ "$observed" -le "$3" ] && return 0
+    printf 'mode %s: %s\n  expected at most %s lines in %s matching: %s\n  observed: %s\n' "$mode" "$1" "$3" "$2" "$4" "$observed" >&2
+    exit 1
+}
+check_maxlen() {
+    awk -v n="$3" 'length($0)>n {exit 1}' "$2" && return 0
+    printf 'mode %s: %s\n  expected every line in %s to be at most %s characters\n  observed: at least one line exceeds the bound\n' "$mode" "$1" "$2" "$3" >&2
+    exit 1
+}
+for mode in long-stop-log huge-stop-log clean gate-kill unproved-kill missing-stop-log partial-stop-log bad-stop-time oom-before killed-during oom-during sleep-fails stop-fails start-fails cleanup-fails unreadable crash-before restarted-before crash-during restarted-during replaced stopped malformed; do
     printf '0\n' >"$scratch/sample"
     : >"$scratch/commands"
     : >"$scratch/sleeps"
     if restore_p2pool_startup >"$scratch/out" 2>"$scratch/err"; then
-        { [ "$mode" = clean ] || [ "$mode" = gate-kill ]; } || {
-            echo "false pass: $mode"
-            exit 1
-        }
-        [ "$(cat "$scratch/sample")" = 5 ]
-        [ "$(wc -l <"$scratch/sleeps" | tr -d ' ')" = 3 ]
+        check_in "a passing verdict must be a success mode" "$mode" clean gate-kill
+        check "the observe loop sampled the container five times" 5 "$(cat "$scratch/sample")"
+        check "the observe loop slept three times" 3 "$(wc -l <"$scratch/sleeps" | tr -d ' ')"
     else
-        { [ "$mode" != clean ] && [ "$mode" != gate-kill ]; } || {
+        if [ "$mode" = clean ] || [ "$mode" = gate-kill ]; then
             cat "$scratch/err"
-            exit 1
-        }
-        grep -Fq 'failed at ' "$scratch/err"
-        case "$mode" in
-        unreadable) grep -Fq 'at inspect prior state' "$scratch/err" ;;
-        crash-before | restarted-before | oom-before) grep -Fq 'at validate prior state' "$scratch/err" ;;
-        bad-stop-time) grep -Fq 'at validate prior start time' "$scratch/err" ;;
-        missing-stop-log) grep -Fq 'at read prior stop logs' "$scratch/err" ;;
-        unproved-kill | partial-stop-log) grep -Fq 'at validate prior stop logs' "$scratch/err" ;;
-        esac
-        grep -Fq 'bounded failure diagnostics' "$scratch/err"
-        [ "$(grep -c 'bounded failure diagnostics' "$scratch/err")" = 40 ]
-        ! grep -q $'\033' "$scratch/err"
-        awk 'length($0)>240 {exit 1}' "$scratch/err"
-        grep -Fq 'journalctl -k -b -n 200 --no-pager' "$scratch/commands"
-        if [ "$mode" = long-stop-log ]; then
-            [ "$(grep -c long-stop-evidence "$scratch/err")" = 30 ]
-            ! grep -q $'\033' "$scratch/err"
-            awk 'length($0)>240 {exit 1}' "$scratch/err"
         fi
+        check_not_in "a failing verdict must not be a success mode" "$mode" clean gate-kill
+        check_has "the failure names the failed checkpoint" "$scratch/err" "failed at "
+        case "$mode" in
+        unreadable) check_has "the failure names the inspect checkpoint" "$scratch/err" "at inspect prior state" ;;
+        crash-before | restarted-before | oom-before) check_has "the failure names the state-validation checkpoint" "$scratch/err" "at validate prior state" ;;
+        bad-stop-time) check_has "the failure names the start-time checkpoint" "$scratch/err" "at validate prior start time" ;;
+        missing-stop-log) check_has "the failure names the stop-log read checkpoint" "$scratch/err" "at read prior stop logs" ;;
+        unproved-kill | partial-stop-log) check_has "the failure names the stop-log validation checkpoint" "$scratch/err" "at validate prior stop logs" ;;
+        esac
+        check_has "the failure emits bounded diagnostics" "$scratch/err" "bounded failure diagnostics"
+        check_count "the diagnostics are capped at the head bound" "$scratch/err" 40 "bounded failure diagnostics"
+        check_absent "the evidence carries no raw escape sequence" "$scratch/err" $'\033'
+        check_maxlen "the evidence lines stay within the 240-character bound" "$scratch/err" 240
+        check_has "the failure collects kernel journal evidence" "$scratch/commands" "journalctl -k -b -n 200 --no-pager"
+        case "$mode" in
+        long-stop-log) check_count "the stop-log evidence is capped at the head bound" "$scratch/err" 30 "long-stop-evidence" ;;
+        huge-stop-log) check_count "the stop-log evidence is capped at the head bound" "$scratch/err" 30 "huge-stop-evidence" ;;
+        esac
     fi
-    grep -Fq 'podman stop p2pool >/dev/null; stopped=$?; podman start dashboard >/dev/null && test "$stopped" -eq 0' "$scratch/commands"
-    [ "$(grep -c '^podman start p2pool' "$scratch/commands" || true)" -le 1 ]
+    check_has "the controller restoration command ran" "$scratch/commands" 'podman stop p2pool >/dev/null; stopped=$?; podman start dashboard >/dev/null && test "$stopped" -eq 0'
+    check_at_most "p2pool is started at most once" "$scratch/commands" 1 "^podman start p2pool"
 done
-# Old dashboard logs must not prove a new controller start has re-established its hold.
-# shellcheck disable=SC2034 # the sourced harness reads this guard.
+# shellcheck disable=SC2034
 OS_RUN_SUITE=1
 # shellcheck source=tests/os/restore-fixture-fingerprints.sh
 source "$HERE/restore-fixture-fingerprints.sh"
@@ -134,11 +187,11 @@ _ssh() {
 for mode in fresh-hold offset-hold old-hold unreadable-start unsafe-start missing-marker; do
     : >"$scratch/gate-failures"
     if restore_sync_gate_verdict fixture; then
-        { [ "$mode" = fresh-hold ] || [ "$mode" = offset-hold ]; }
-        [ ! -s "$scratch/gate-failures" ]
+        check_in "a passing gate verdict must be a fresh or offset hold" "$mode" fresh-hold offset-hold
+        check "the passing gate verdict recorded no failure" 0 "$(wc -c <"$scratch/gate-failures" | tr -d ' ')"
     else
-        [ "$mode" != fresh-hold ] && [ "$mode" != offset-hold ]
-        [ -s "$scratch/gate-failures" ]
+        check_not_in "a failing gate verdict must not be a fresh or offset hold" "$mode" fresh-hold offset-hold
+        check "the failing gate verdict recorded a failure" "yes" "$([ -s "$scratch/gate-failures" ] && echo yes || echo no)"
     fi
 done
 echo 'restore P2Pool startup window, crash detection and controller restoration: PASS'
