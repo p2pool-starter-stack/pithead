@@ -38,11 +38,14 @@ wait_stopped() {
     done
     return 1
 }
-wait_started() {
+wait_restarted() {
     local deadline=$(($(date +%s) + $2))
-    local before="$3"
+    local before="$3" started
     while [ "$(date +%s)" -lt "$deadline" ]; do
-        [ "$(podman inspect "$1" --format '{{.State.Running}} {{.State.StartedAt}}' 2>/dev/null || true)" = "true $before" ] && return 0
+        started=$(podman inspect "$1" --format '{{.State.StartedAt}}' 2>/dev/null || true)
+        if [ -n "$started" ] && [ "$started" != "$before" ]; then
+            return 0
+        fi
         sleep 2
     done
     return 1
@@ -164,8 +167,8 @@ start_out=$(dashboard_control start)
 printf '%s\n' "$start_out"
 grep -qxF 'DCRESULT start p2pool True' <<<"$start_out"
 grep -qxF 'DCRESULT start xmrig-proxy True' <<<"$start_out"
-wait_started p2pool 30 "$started_before_p2pool"
-wait_started xmrig-proxy 30 "$started_before_xmrig_proxy"
+wait_restarted p2pool 30 "$started_before_p2pool"
+wait_restarted xmrig-proxy 30 "$started_before_xmrig_proxy"
 echo 'PASS: the dashboard starts p2pool and xmrig-proxy through the control proxy'
 grep -vE '^(QUADLET_HOST_CONFIG_DIR|QUADLET_CADDYFILE|QUADLET_ENGINE_SOCK|MONERO_OUT_PEERS|MONERO_CLEARNET_SYNC)=' .env >"$proof_dir/env"
 printf '\nQUADLET_HOST_CONFIG_DIR=/data/pithead\nQUADLET_CADDYFILE=/data/pithead/Caddyfile\nQUADLET_ENGINE_SOCK=/run/podman/podman.sock\nMONERO_OUT_PEERS=0\nMONERO_CLEARNET_SYNC=false\n' >>"$proof_dir/env"
