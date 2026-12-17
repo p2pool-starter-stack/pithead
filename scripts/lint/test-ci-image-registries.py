@@ -30,16 +30,21 @@ def check_hadolint_job(problems):
         problems.append("ci.yml carries no hadolint job")
         return
     body = job.group(0)
-    pull_at = body.find("docker pull")
-    run_at = body.find("docker run")
-    if pull_at == -1:
+    steps = re.split(r"(?m)^      - ", body)[1:]
+    pulls = [step for step in steps if "docker pull" in step]
+    runs = [step for step in steps if "docker run" in step]
+    if not pulls:
         problems.append("the hadolint job must pull its image as its own step before linting")
-    elif run_at != -1 and pull_at > run_at:
+        return
+    pull = pulls[0]
+    if pull in runs:
+        problems.append("the hadolint job's image pull must be its own step, apart from docker run")
+    elif runs and steps.index(pull) > steps.index(runs[0]):
         problems.append("the hadolint job's image pull must come before its docker run")
-    if not any(mirror in body for mirror in MIRRORS):
+    if not any(mirror in pull for mirror in MIRRORS):
         problems.append("the hadolint job must pull through a mirror or ghcr, not Docker Hub")
-    if "::error::" not in body:
-        problems.append("a failed hadolint image pull must be annotated as a pull failure")
+    if "::error::" not in pull:
+        problems.append("a failed hadolint image pull must be annotated in the pull step")
 
 
 def check_buf_refs(path, text, problems):
