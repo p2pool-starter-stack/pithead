@@ -61,23 +61,28 @@ jobs:
         run: |
           set -Eeuo pipefail
           body=$(cat report.md)
-          # The report table carries no date of its own, so the liveness line lives here: a
-          # successful run stamps today, a failed run carries the previous stamp forward — that
-          # date is the only thing separating "failed once this morning" from "dead for six
-          # weeks" (the pin-watch pattern, same reasoning).
-          # Exact title match over the open list, NOT `--search`: the search index lags issue
-          # creation by minutes, so a search-based dedup files a second issue on the very next
-          # run and then keeps both stale.
           n=$(bash scripts/watch/find-open-issue.sh "$TITLE")
+          clean=0
           if [ "$RC" = "0" ]; then
             body="$body"$'\n\n'"_Last fully successful check: $(date -u +%F)_"
+            if grep -Eq '^<!-- trivyignore-watch: obsolete=0 checked=[0-9]+ -->$' report.md; then
+              clean=1
+            fi
           elif [ -n "$n" ]; then
             prev=$(gh issue view "$n" --json body --jq .body | grep -a "^_Last fully successful check:" || true)
             if [ -n "$prev" ]; then
               body="$body"$'\n\n'"$prev (this run could not complete)"
             fi
           fi
-          if [ -n "$n" ]; then
+          if [ "$clean" = "1" ]; then
+            if [ -n "$n" ]; then
+              gh issue edit "$n" --body "$body"
+              gh issue close "$n" --comment "No obsolete mutes this week: every mute still matches a covered image. Closing; the next report that finds one opens a new issue."
+              echo "closed #$n"
+            else
+              echo "no obsolete mutes and no open issue; nothing to publish"
+            fi
+          elif [ -n "$n" ]; then
             gh issue edit "$n" --body "$body"
             echo "updated #$n"
           else
