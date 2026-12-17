@@ -103,6 +103,11 @@ def test_record_drops_invalid_fields(state_manager):
     assert donation_record.load_record(state_manager) == donation_record.default_record()
 
 
+def test_record_rejects_non_finite_numbers(state_manager):
+    state_manager.set_kv(donation_record.KEY, '{"status": "donating", "slice_ends_at": NaN}')
+    assert donation_record.load_record(state_manager)["slice_ends_at"] is None
+
+
 def test_minutes_today_counts_only_ok_rows_of_the_current_day():
     now = 3 * 86400 + 3600.0
     rows = [

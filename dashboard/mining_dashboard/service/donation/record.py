@@ -1,5 +1,6 @@
 import json
 import logging
+import math
 import time
 
 KEY = "donation_state"
@@ -23,7 +24,7 @@ def default_record() -> dict:
 def _number(value, default=None):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return default
-    return float(value)
+    return float(value) if math.isfinite(value) else default
 
 
 def load_record(state_mgr) -> dict:

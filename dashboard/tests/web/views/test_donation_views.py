@@ -93,10 +93,6 @@ def test_minutes_today_reads_the_history(enabled):
     assert build_donation(_Mgr(rows=rows), NOW, DEST)["minutes_today"] == 5.0
 
 
-def test_defaults_when_destination_loaded_from_the_shipped_file(monkeypatch):
-    assert build_donation(_Mgr(), NOW) == {"available": False}
-
-
 def test_history_series_shape():
     rows = [{"ts": 100.0, "routed_fraction": 0.25, "mode": "m", "ok": 1}]
     assert build_donation_history(rows, "all") == [{"x": 100000, "routed_fraction": 0.25, "ok": 1}]

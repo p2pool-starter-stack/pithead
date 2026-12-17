@@ -285,7 +285,7 @@ endpoint went down) is stored as JSON under the `donation_state` key; an unreada
 as the default and logs `donation:` once. `/api/state` serves a `donation` block and the
 `donation_history` series. Without a valid baked destination the block is `{"available": false}`.
 Otherwise it carries `enabled`, `percent`, `status` (`off`, `idle`, `donating`, `fallback` or
-`reduced`), `recipient`, `address`, `route` (`tor` or `direct`), `minutes_today`, `slice_ends_at`
+`reduced`), `recipient`, `address`, `route` (`tor` or `direct`), `minutes_today` (since UTC midnight), `slice_ends_at`
 (while donating), `reduced_percent` (while reduced), `endpoint_down_since` (while in fallback) and
 `estimate` (`null`). No page renders it yet.
 
