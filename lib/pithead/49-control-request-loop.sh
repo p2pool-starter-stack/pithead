@@ -139,6 +139,7 @@ control_process_request() { # <claimed-file> <control-dir>
     worker-apply) control_worker_apply "$file" "$id" "$actor" "$cdir" ;;
     worker-upgrade) control_worker_upgrade "$file" "$id" "$actor" "$cdir" ;;
     worker-upgrade-all) control_worker_upgrade_all "$file" "$id" "$actor" "$cdir" ;;
+    worker-restart) control_worker_restart "$file" "$id" "$actor" "$cdir" ;;
     restart | apply) control_lifecycle "$action" "$id" "$actor" "$cdir" ;;
     backup) control_backup "$id" "$actor" "$cdir" ;;
     # Appliance OS update, one verb per step so every network move stays separate from every
@@ -317,6 +318,7 @@ control_run_pending() {
     # Worker-upgrade budget (#597): an upgrade blocks the runner on a rig build (minutes), so
     # exactly one runs per drain; the rest reject with a retry hint.
     CONTROL_WU_BUDGET=1
+    CONTROL_WR_BUDGET=1
     # OS-update budget: a bundle download attempt or a slot install holds the runner for minutes
     # too, so exactly one os-* verb runs per drain; the rest reject with a retry hint.
     CONTROL_OS_BUDGET=1

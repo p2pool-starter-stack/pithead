@@ -1,0 +1,51 @@
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from mining_dashboard.service.storage_service import StateManager
+from mining_dashboard.service.workers.worker_restart import supports_restart
+from mining_dashboard.web.views.worker_detail import build_worker_detail
+
+
+def _feed(version, age_s=0):
+    stamp = (datetime.now(UTC) - timedelta(seconds=age_s)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"version": version, "generated_at": stamp}
+
+
+@pytest.mark.parametrize(
+    ("rigforge", "expected"),
+    [
+        (_feed("1.21.0"), True),
+        (_feed("v1.21.0"), True),
+        (_feed("1.21.3"), True),
+        (_feed("1.22.0"), True),
+        (_feed("2.0.0"), True),
+        (_feed("1.20.9"), False),
+        (_feed("1.19.0"), False),
+        (_feed("garbage"), False),
+        ({"generated_at": _feed("1.21.0")["generated_at"]}, False),
+        ({"version": "1.21.0"}, False),
+        (_feed("1.21.0", age_s=3600), False),
+        (None, False),
+        ("1.21.0", False),
+    ],
+)
+def test_restart_is_offered_only_for_a_fresh_report_of_a_release_with_the_verb(rigforge, expected):
+    assert supports_restart(rigforge) is expected
+
+
+@pytest.mark.parametrize(("version", "expected"), [("1.21.0", True), ("1.19.0", False)])
+def test_worker_detail_reports_whether_the_rig_can_restart(monkeypatch, version, expected):
+    from mining_dashboard.web.views import views
+
+    monkeypatch.setattr(views.config, "DASHBOARD_WORKERS", [{"name": "rig1", "host": "10.0.0.9"}])
+    monkeypatch.setattr(views.config, "DASHBOARD_CONTROL_ENABLED", True)
+    sm = StateManager(db_path=":memory:")
+    try:
+        workers = [{"name": "rig1", "status": "online", "h60": 1, "rigforge": _feed(version)}]
+        detail = build_worker_detail("rig1", {"workers": workers}, sm)
+        gone = build_worker_detail("ghost", {"workers": workers}, sm)
+    finally:
+        sm.close()
+    assert detail["restart_supported"] is expected
+    assert gone["restart_supported"] is False

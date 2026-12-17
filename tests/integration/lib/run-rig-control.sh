@@ -256,6 +256,8 @@ print(json.dumps({"full": repr(name), "token": repr(token(name)), "host": host,
 
     [ -n "$RIGFORGE_BOOTSTRAP_VERSION" ] || run_rigforge_upgrade "$rig"
 
+    run_rigforge_restart "$rig"
+
     # #1990 release-gate row: everything above just drove a real burst of control requests
     # (worker-apply, pools, reverse, rollback, upgrade) through the real host-side runner, each
     # one writing (and control_prune_results pruning) results/ for real. Not a stress test of the

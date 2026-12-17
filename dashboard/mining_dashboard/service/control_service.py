@@ -313,6 +313,13 @@ def submit_worker_upgrade(worker, version, actor="", intent_id=None, appliance=F
     return request_spool.write(request)
 
 
+def submit_worker_restart(worker, actor="", intent_id=None):
+    rid = str(uuid.UUID(intent_id)) if intent_id else str(uuid.uuid4())
+    return request_spool.write(
+        {"id": rid, "action": "worker-restart", "actor": actor, "worker": worker}
+    )
+
+
 # The config keys the Worker Inspect editor may change — the exact writable allowlist the rig's
 # control API enforces (rigforge WRITABLE, #236). Validated here (fail-closed, defence in depth), on
 # the host runner, and finally by the rig itself. NOT writable: identity, filesystem paths, the API

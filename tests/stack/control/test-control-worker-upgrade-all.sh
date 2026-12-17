@@ -107,3 +107,102 @@ wua8="bcbcbcbc-bcbc-4cbc-9cbc-bcbcbcbcbcbc"
 (export CONTROL_WU_POLL_CAP=1 && wua_run "$wua8" "{\"id\":\"$wua8\",\"action\":\"worker-upgrade-all\",\"actor\":\"admin\",\"version\":\"v9.9.9\",\"workers\":[\"big-0\",\"big-1\"]}")
 assert_eq "a rig answering 202 with a non-JSON body does not abort the run" \
     "$(jq -r '.status + ":" + (.rigs | length | tostring)' "$WUA/results/$wua8.json")" "completed:2"
+echo "== control channel: worker-restart drives the rig's restart verb to a settled outcome (#3825) =="
+WR="$SANDBOX/ctrl3825"
+mkdir -p "$WR/bin"
+cat >"$WR/config.json" <<'EOF2'
+{ "workers": { "list": [
+    { "name": "rig-a", "host": "192.0.2.1", "control_port": 8082, "token": "tok-a" },
+    { "name": "rig-nohost", "control_port": 8082, "token": "tok-n" },
+    { "name": "rig-notoken", "host": "192.0.2.2" }
+] } }
+EOF2
+cat >"$WR/bin/curl" <<EOF2
+#!/usr/bin/env bash
+stdin=\$(cat)
+out="" url="" method=""
+while [ \$# -gt 0 ]; do
+    case "\$1" in
+    -o) out="\$2"; shift 2 ;;
+    -X) method="\$2"; shift 2 ;;
+    *) url="\$1"; shift ;;
+    esac
+done
+printf '%s %s CONFIG=%s ARGS=%s\\n' "\$method" "\$url" "\$stdin" "\$*" >>"\$WR_DIR/dials.log"
+case "\$url" in
+*/restart) printf '%s' "\$WR_POST_BODY" >"\$out"; printf '%s' "\${WR_POST_CODE:-202}" ;;
+*/status*) printf '%s' "\$WR_STATUS_BODY" >"\$out"; printf '200' ;;
+*) printf '000' ;;
+esac
+exit \${WR_CURL_EXIT:-0}
+EOF2
+printf '#!/usr/bin/env bash\n:\n' >"$WR/bin/sleep"
+chmod +x "$WR/bin/curl" "$WR/bin/sleep"
+wr_run() {
+    local dir="$WR/$1"
+    mkdir -p "$dir/staged" "$dir/results" "$dir/audit"
+    printf '{"id":"%s","action":"worker-restart","actor":"admin","worker":"%s"}\n' "$1" "$2" >"$dir/req.json"
+    WR_DIR="$dir" PATH="$WR/bin:$PATH" CONTROL_WR_BUDGET="${3:-1}" CONTROL_WR_POLL_CAP="${WR_CAP:-5}" \
+        PITHEAD_CONFIG_FILE="$WR/config.json" \
+        run_sourced_e "$SANDBOX" control_process_request "$dir/req.json" "$dir" >/dev/null 2>&1
+    WR_LAST="$dir"
+}
+wr_status() { jq -r '.status' "$WR_LAST/results/$1.json" 2>/dev/null; }
+export WR_POST_BODY='{"change_id":"0123456789abcdef"}' WR_STATUS_BODY='{"change_id":"0123456789abcdef","status":"applied","verb":"restart"}'
+
+wr1="a1a1a1a1-0001-4001-9001-a1a1a1a1a1a1"
+wr_run "$wr1" rig-a
+assert_eq "a restart the rig confirms live settles as applied" "$(wr_status "$wr1")" "applied"
+assert_eq "the settled result carries the rig's change_id" "$(jq -r '.change_id' "$WR_LAST/results/$wr1.json")" "0123456789abcdef"
+assert_contains "the rig is dialed with a POST to /restart" "$(cat "$WR_LAST/dials.log")" "POST http://192.0.2.1:8082/restart"
+assert_contains "the status poll names the change_id" "$(cat "$WR_LAST/dials.log")" "/status?change_id=0123456789abcdef"
+assert_contains "the bearer rides curl's stdin config" "$(grep '/restart' "$WR_LAST/dials.log")" "Authorization: Bearer tok-a"
+assert_not_contains "the bearer stays out of curl argv" "$(grep -o 'ARGS=.*' "$WR_LAST/dials.log")" "tok-a"
+assert_not_contains "the token never reaches results or audit" "$(cat "$WR_LAST"/results/*.json "$WR_LAST/audit/control.log")" "tok-a"
+assert_contains "the settled restart is audited" "$(cat "$WR_LAST/audit/control.log")" '"action":"worker-restart","status":"applied"'
+
+wr2="a1a1a1a1-0002-4002-9002-a1a1a1a1a1a1"
+WR_STATUS_BODY='{"change_id":"0123456789abcdef","status":"failed","reason":"miner never reported a hashrate"}' wr_run "$wr2" rig-a
+assert_eq "a restart that never went live settles as failed" "$(wr_status "$wr2")" "failed"
+assert_contains "the failure carries the rig's reason" "$(jq -r '.reason' "$WR_LAST/results/$wr2.json")" "never reported a hashrate"
+
+wr3="a1a1a1a1-0003-4003-9003-a1a1a1a1a1a1"
+WR_STATUS_BODY='{"change_id":"0123456789abcdef","status":"rejected","reason":"thermal hold"}' wr_run "$wr3" rig-a
+assert_eq "a restart the rig's oneshot refuses settles as rejected" "$(wr_status "$wr3")" "rejected"
+wr4="a1a1a1a1-0004-4004-9004-a1a1a1a1a1a1"
+WR_STATUS_BODY='{"change_id":"0123456789abcdef","status":"throttled"}' wr_run "$wr4" rig-a
+assert_eq "a restart inside the rig's cooldown settles as throttled" "$(wr_status "$wr4")" "throttled"
+
+wr5="a1a1a1a1-0005-4005-9005-a1a1a1a1a1a1"
+WR_STATUS_BODY='{"change_id":"0123456789abcdef","status":"pending"}' WR_CAP=0 wr_run "$wr5" rig-a
+assert_eq "a restart still pending at the poll cap is accepted, not applied" "$(wr_status "$wr5")" "accepted"
+wr6="a1a1a1a1-0006-4006-9006-a1a1a1a1a1a1"
+WR_STATUS_BODY='{"change_id":"ffffffffffffffff","status":"applied"}' WR_CAP=1 wr_run "$wr6" rig-a
+assert_eq "a terminal status of another change is never taken as this restart's outcome" "$(wr_status "$wr6")" "accepted"
+
+wr7="a1a1a1a1-0007-4007-9007-a1a1a1a1a1a1"
+WR_POST_CODE=409 WR_POST_BODY='{"error":"an upgrade is in flight"}' wr_run "$wr7" rig-a
+assert_eq "a restart the rig refuses with 409 settles as rejected" "$(wr_status "$wr7")" "rejected"
+assert_contains "the rejection carries the rig's reason" "$(jq -r '.error' "$WR_LAST/results/$wr7.json")" "an upgrade is in flight"
+assert_not_contains "a refused restart is never polled" "$(cat "$WR_LAST/dials.log")" "/status"
+wr8="a1a1a1a1-0008-4008-9008-a1a1a1a1a1a1"
+WR_POST_CODE=404 WR_POST_BODY='' wr_run "$wr8" rig-a
+assert_contains "a rig without the verb says its release predates it" "$(jq -r '.error' "$WR_LAST/results/$wr8.json")" "predates the restart verb"
+wr9="a1a1a1a1-0009-4009-9009-a1a1a1a1a1a1"
+WR_POST_BODY='{"change_id":"not-an-id"}' wr_run "$wr9" rig-a
+assert_eq "a malformed change id from the rig settles as failed" "$(wr_status "$wr9")" "failed"
+wr10="a1a1a1a1-0010-4010-9010-a1a1a1a1a1a1"
+WR_CURL_EXIT=7 wr_run "$wr10" rig-a
+assert_eq "an unreachable rig settles as failed" "$(wr_status "$wr10")" "failed"
+
+wr11="a1a1a1a1-0011-4011-9011-a1a1a1a1a1a1"
+wr_run "$wr11" ghost
+assert_contains "an unknown rig is rejected before any dial" "$(jq -r '.error' "$WR_LAST/results/$wr11.json")" "no configured host"
+wr12="a1a1a1a1-0012-4012-9012-a1a1a1a1a1a1"
+wr_run "$wr12" rig-notoken
+assert_contains "a rig without a token is rejected" "$(jq -r '.error' "$WR_LAST/results/$wr12.json")" "no token"
+wr13="a1a1a1a1-0013-4013-9013-a1a1a1a1a1a1"
+wr_run "$wr13" rig-a 0
+assert_contains "a restart over the per-drain budget is rejected" "$(jq -r '.error' "$WR_LAST/results/$wr13.json")" "already in this cycle"
+assert_eq "none of the refused restarts dialed" "$(cat "$WR/$wr11/dials.log" "$WR/$wr12/dials.log" "$WR/$wr13/dials.log" 2>/dev/null)" ""
+unset WR_POST_BODY WR_STATUS_BODY
