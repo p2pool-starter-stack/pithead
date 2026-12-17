@@ -41,9 +41,11 @@ A tag mismatch fails immediately; exhausted transfers or unavailable commits
 fail the image build before any appliance assertion can execute. These limits
 do not bound module downloads or compilation.
 
-The Go builder is pinned by digest at [1.26.11](https://go.dev/doc/devel/release#go1.26.0) to clear
-[CVE-2026-111943](https://github.com/p2pool-starter-stack/pithead/issues/3585)
-and [CVE-2026-97054](https://github.com/p2pool-starter-stack/pithead/issues/4265)
+The Go builder is pinned by digest at [1.26.12](https://go.dev/doc/devel/release#go1.26.0) to clear
+[CVE-2026-111943](https://github.com/p2pool-starter-stack/pithead/issues/3585),
+[CVE-2026-97054](https://github.com/p2pool-starter-stack/pithead/issues/4265)
+and the Go 1.26.11 standard-library findings of
+[#4798](https://github.com/p2pool-starter-stack/pithead/issues/4798)
 in both binaries' standard library.
 
 The rootfs install list names `apt`, `gzip`, `libpcre2-8-0`, `libsqlite3-0`, `perl-base` and
@@ -52,10 +54,12 @@ The rootfs install list names `apt`, `gzip`, `libpcre2-8-0`, `libsqlite3-0`, `pe
 
 Compose builds at v5.7.2, whose containerd v2.4.2 clears
 [CVE-2026-95839](https://github.com/p2pool-starter-stack/pithead/issues/4291).
-`COMPOSE_GO_RAISES` raises x/net to v0.62.0 for
-[CVE-2026-78661](https://github.com/p2pool-starter-stack/pithead/issues/3931); Compose v5.7.2 already
-selects x/mod v0.41.0 and grpc v1.85.0. `COSIGN_GO_RAISES` raises x/mod to v0.41.0, x/net to
-v0.62.0 and grpc to v1.83.2. Cosign also raises klauspost/compress to v1.18.7
+`COMPOSE_GO_RAISES` raises x/net to v0.64.0 for
+[CVE-2026-78661](https://github.com/p2pool-starter-stack/pithead/issues/3931) and
+[CVE-2026-97044 and CVE-2026-97047](https://github.com/p2pool-starter-stack/pithead/issues/4798);
+Compose v5.7.2 already selects x/mod v0.41.0 and grpc v1.85.0. `COSIGN_GO_RAISES` raises x/mod
+to v0.41.0, x/net to v0.64.0 (#4798) and grpc to v1.83.2. Cosign also raises
+klauspost/compress to v1.18.7
 for [CVE-2026-63209](https://github.com/p2pool-starter-stack/pithead/issues/3585),
 and go-jose/v4 to v4.1.6 for
 [CVE-2026-116587](https://github.com/p2pool-starter-stack/pithead/issues/3761).

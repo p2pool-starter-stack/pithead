@@ -29,8 +29,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Security
 
-- The appliance rootfs builds Compose and Cosign with Go 1.26.11, clearing CVE-2026-97054
-  in both binaries' standard library (#4265), and builds Compose v5.7.2, whose containerd v2.4.2
+- The appliance rootfs builds Compose and Cosign with Go 1.26.12, clearing CVE-2026-97054 (#4265)
+  and CVE-2026-97044, CVE-2026-97047, CVE-2026-97048, CVE-2026-97049 and CVE-2026-97053 (#4798)
+  in both binaries' standard library, and builds Compose v5.7.2, whose containerd v2.4.2
   clears CVE-2026-95839 (#4291).
 - The Alpine images pull the patched musl past their digest-pinned base (CVE-2026-107891, #3929).
 - The Ubuntu and Debian image builds list apt, and the dashboard image and the appliance rootfs
@@ -67,8 +68,9 @@ bake and the config stamp deferral are appliance only.
   and zlib (CVE-2026-76844, CVE-2026-85091) past their digest-pinned bases (#3923).
 - The Tor image pulls the patched musl and musl-utils past its digest-pinned base
   (CVE-2026-107891, #3929).
-- The appliance rootfs raises golang.org/x/net to 0.62.0 in the Cosign and Docker Compose it
-  builds, clearing CVE-2026-78661 in both binaries (#3931).
+- The appliance rootfs raises golang.org/x/net to 0.64.0 in the Cosign and Docker Compose it
+  builds, clearing CVE-2026-78661 (#3931) and CVE-2026-97044, CVE-2026-97047 (#4798) in both
+  binaries.
 - The appliance rootfs raises go-jose to 4.1.6 in the Cosign it builds, clearing CVE-2026-116587
   (HIGH). The 2.0.2 appliance carried go-jose 4.1.4 (#3762, #3761).
 - `pithead support-bundle` writes the archive owner-only from creation and moves it into place, so
