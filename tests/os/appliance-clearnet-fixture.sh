@@ -21,14 +21,12 @@ _clearnet_apply_once() {
     dir=$(mktemp -d "${TMPDIR:-/tmp}/clearnet-apply.XXXXXX") || return 1
     _ssh 'set -euo pipefail
 cd /data/pithead
-jq ".p2pool.clearnet = true" config.json >config.json.os2333-clearnet
-chmod 600 config.json.os2333-clearnet
-mv config.json.os2333-clearnet config.json
+flock -w 120 .pithead.lock sh -c "jq .p2pool.clearnet=true config.json >config.json.os2333-clearnet && chmod 600 config.json.os2333-clearnet && mv -f config.json.os2333-clearnet config.json"
 ./pithead apply -y
 jq -e ".p2pool.clearnet == true" config.json >/dev/null' >"$dir/raw" 2>&1 || rc=$?
     if [ "$rc" -ne 0 ]; then
         [ ! -s "${SSH_ERR:-}" ] || cat -- "$SSH_ERR" >>"$dir/raw"
-        sed -E '/^Warning: Permanently added /d; s/([0-9]{1,3}\.){3}[0-9]{1,3}/[redacted-ip]/g' "$dir/raw" | os_redact_addr >"$dir/redacted" || echo "the apply output could not be redacted, so it is withheld" >"$dir/redacted"
+        sed -E "/^Warning: Permanently added /d; s/([0-9]{1,3}\.){3}[0-9]{1,3}/[redacted-ip]/g; s/(dashboard hostname )'[^']*'/\1'[redacted-host]'/; s/^([^:]*(TOKEN|PASSWORD|SECRET|KEY)[A-Z0-9_]*): .*/\1: [redacted-secret]/" "$dir/raw" | os_redact_addr >"$dir/redacted" || echo "the apply output could not be redacted, so it is withheld" >"$dir/redacted"
         CLEARNET_FIXTURE_DIAG="${CLEARNET_FIXTURE_DIAG:+$CLEARNET_FIXTURE_DIAG$nl}clearnet apply exit=$rc$nl$(bash "$here/../../scripts/sanitize-test-log.sh" --lines 12 --width 240 "$dir/redacted")"
     fi
     rm -rf "$dir"
@@ -47,7 +45,7 @@ reserved_node_clearnet_fixture() {
     return 1
 }
 
-_clearnet_fixture_self_test() (
+_clearnet_apply_self_test() (
     local idle_probes=0 now=0 f=0 count
     TMPDIR=$(mktemp -d) && export TMPDIR || return 1
     SSH_ERR="$TMPDIR/ssh.err"
@@ -101,5 +99,53 @@ _clearnet_fixture_self_test() (
     rm -f "$count" "$SSH_ERR"
     [ -z "$(ls -A "$TMPDIR")" ] || f=$((f + 1))
     rmdir "$TMPDIR"
+    [ "$f" -eq 0 ]
+)
+
+_clearnet_fixture_self_test() {
+    local f=0
+    _clearnet_apply_self_test || f=$((f + 1))
+    _clearnet_diag_self_test || f=$((f + 1))
+    _clearnet_edit_lock_self_test || f=$((f + 1))
+    [ "$f" -eq 0 ]
+}
+
+_clearnet_diag_self_test() (
+    local f=0 here secret=0123456789abcdef0123456789abcdef
+    here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+    describe_notification_change() { return 1; }
+    describe_exposure_change() { return 1; }
+    # shellcheck source=lib/pithead/39-describe-change.sh
+    source "$here/../../lib/pithead/39-describe-change.sh"
+    _ssh() {
+        printf '  • %s\n' "$(describe_change PROXY_AUTH_TOKEN "old$secret" "new$secret" | cut -f2-)"
+        printf "Using dashboard hostname 'dash.example.test' from /etc/config.json.\n"
+        return 7
+    }
+    _clearnet_apply_once
+    case "$CLEARNET_FIXTURE_DIAG" in *"$secret"*) f=$((f + 1)) ;; esac
+    case "$CLEARNET_FIXTURE_DIAG" in *dash.example.test*) f=$((f + 1)) ;; esac
+    case "$CLEARNET_FIXTURE_DIAG" in *'exit=7'*PROXY_AUTH_TOKEN*) ;; *) f=$((f + 1)) ;; esac
+    [ "$f" -eq 0 ]
+)
+
+_clearnet_edit_lock_self_test() (
+    local f=0 root real_mv bin
+    root=$(mktemp -d) bin=$(mktemp -d) real_mv=$(command -v mv)
+    printf '{"p2pool":{"clearnet":false},"other":1}' >"$root/config.json"
+    printf '#!/bin/sh\nexit 0\n' >"$root/pithead"
+    chmod +x "$root/pithead"
+    printf '#!/bin/sh\nsleep 2\nexec %s "$@"\n' "$real_mv" >"$bin/mv"
+    chmod +x "$bin/mv"
+    _ssh() { PATH="$bin:$PATH" bash -c "${1//\/data\/pithead/$root}"; }
+    (
+        cd "$root" && flock .pithead.lock sh -c 'sleep 1 && jq ".other = 2" config.json >other.tmp && '"$real_mv"' other.tmp config.json'
+    ) &
+    until ! flock -n "$root/.pithead.lock" true; do sleep 0.1; done
+    _clearnet_apply_once || f=$((f + 1))
+    wait
+    [ "$(jq -c '[.p2pool.clearnet, .other]' "$root/config.json")" = '[true,2]' ] || f=$((f + 1))
+    rm -f "$bin/mv" "$root"/config.json "$root"/pithead "$root"/.pithead.lock
+    rmdir "$root" "$bin"
     [ "$f" -eq 0 ]
 )
