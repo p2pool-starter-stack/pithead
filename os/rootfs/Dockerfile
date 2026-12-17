@@ -120,6 +120,9 @@ RUN curl -fsSL -o /tmp/rigforge.tar.gz \
     && chmod +x /opt/rigforge/rigforge.sh \
     && printf 'ref=%s version=%s\n' "$RIGFORGE_REF" "$(tr -d ' \t\r\n' </opt/rigforge/VERSION)" \
         >/opt/rigforge/RIGFORGE_REF
+COPY os/rootfs/fetch-rigforge-rust.sh /usr/local/bin/fetch-rigforge-rust
+RUN sh /usr/local/bin/fetch-rigforge-rust /opt/rigforge /opt/rigforge/prebuilt/rust \
+    && rm -f /usr/local/bin/fetch-rigforge-rust
 # Prebuild XMRig at RigForge's own pin, read from the baked tree so the two cannot drift. The
 # appliance may be Tor-only, and RigForge's build step clones github over clearnet — so the
 # clone happens HERE, on the build host, and pithead-sync seeds the result into the workspace
