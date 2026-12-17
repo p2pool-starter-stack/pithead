@@ -127,6 +127,7 @@ RUN chmod +x /usr/local/bin/docker-compose /usr/local/bin/cosign \
 # msr-tools gives doctor its rdmsr probe; gettext-base is envsubst, which renders the unit on
 # every boot and is the ONLY tool a prebuilt tree strictly needs. Unsupported RigForge tests and their extra tool dependencies are not baked.
 COPY os/rootfs/fetch-archive.sh /usr/local/bin/fetch-archive
+ARG RIGFORGE_VERSION=v1.19.0
 ARG RIGFORGE_REF=04f8799955989120cf0a36121d3391cc5b5f5661
 RUN sh /usr/local/bin/fetch-archive \
         "https://github.com/p2pool-starter-stack/rigforge/archive/${RIGFORGE_REF}.tar.gz" /tmp/rigforge.tar.gz \
@@ -205,11 +206,7 @@ RUN printf 'unqualified-search-registries = ["docker.io"]\n' > /etc/containers/r
 # The wizard's image, staged by os/build-image.sh — loaded into podman storage on first boot
 # (pithead firstboot-wizard), so the setup page comes up with no registry reachable.
 COPY os/rootfs/images/ /opt/pithead/images/
-
-# Networking: DHCP on any wired interface. The appliance ships no interactive network config —
-# the operator plugs in ethernet and browses to the box, so an unconfigured NIC means an
-# unreachable wizard and a bricked-looking appliance.
-RUN printf '[Match]\nName=en*\nName=eth*\n\n[Network]\nDHCP=yes\nMulticastDNS=yes\n\n[DHCPv4]\nUseDomains=yes\n' \
+RUN printf '[Match]\nName=en*\nName=eth*\n\n[Network]\nDHCP=ipv4\nIPv6AcceptRA=no\nMulticastDNS=yes\n\n[DHCPv4]\nUseDomains=yes\n' \
         > /etc/systemd/network/10-wired.network
 
 # First boot: time sync, then the wizard (only while unprovisioned). The unit's console output

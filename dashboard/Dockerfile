@@ -35,8 +35,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libsqlite3-0 \
     libssl3t64 \
     libzstd1 \
+    login.defs \
     openssl \
     openssl-provider-legacy \
+    passwd \
     perl-base \
     zlib1g \
     && rm -rf /var/lib/apt/lists/*
