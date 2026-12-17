@@ -116,7 +116,7 @@ export class ConfigView extends Component {
       this.setState({
         phase: "form",
         cfg,
-        sections: buildSections(candidate),
+        sections: buildSections(candidate, { viewKeyWarning: cfg._view_key_remote_warning }),
         coreKeys: cfg._core_keys || [],
         editableKeys: cfg._editable_keys || [],
         confirmKeys: cfg._confirm_keys || [],

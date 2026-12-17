@@ -18,6 +18,7 @@ apply_dry_run() {
         resolve_dashboard_host # non-interactive
         DEPLOYMENT_COMPLETED=true
         render_env "$newenv"
+        warn_view_key_remote
     } >&2
 
     local changed=() key old new line flag msg
@@ -183,6 +184,7 @@ apply() {
 
     local newenv="$PITHEAD_ENV_STAGE"
     render_env "$newenv" "${newenv}.tari-wallet-secret"
+    warn_view_key_remote
 
     local changed=() key
     while IFS= read -r key; do

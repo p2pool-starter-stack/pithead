@@ -266,6 +266,19 @@ class TestReferenceMerge:
         assert cfg["monero"]["node_password"] == {"__secret__": True}
 
 
+class TestViewKeyRemoteWarning:
+    def test_read_config_serves_the_shared_warning_text(self, spool):
+        from pathlib import Path
+
+        shared = (
+            Path(control_service.__file__).parents[1] / "config" / "view-key-remote-warning.txt"
+        )
+        cfg = control_service.read_config()
+        assert cfg["_view_key_remote_warning"] == shared.read_text().strip()
+        assert "can hide or misreport payouts" in cfg["_view_key_remote_warning"]
+        assert "only use a node you run or fully trust" in cfg["_view_key_remote_warning"].lower()
+
+
 class TestCoreKeys:
     """read_config's ``_core_keys`` field (#502/#529): the SAME config.core-keys.json file the
     wizard reads, surfaced to the browser so the Configuration view's core group is never a second

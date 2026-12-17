@@ -15,6 +15,8 @@ for host in 8.8.8.8 172.15.0.1 172.32.0.1 100.63.0.1 100.128.0.1 node.example.co
 done
 
 build_val_sandbox
+RP_WARNING="$(tr -d '\n' <"$ROOT/dashboard/mining_dashboard/config/view-key-remote-warning.txt")"
+assert_eq "the CLI constant is generated from the shared warning file" "$(bash -c 'source "$1"; printf %s "$VIEW_KEY_REMOTE_WARNING"' _ "$ROOT/lib/pithead/19c-view-key-warning.sh")" "$RP_WARNING"
 RP_DIR="$SANDBOX/remote-payout"
 rp_config() {
     jq -n --arg profile "$1" --arg mode "$2" --arg host "$3" --arg key "${4-$PAYOUT_VIEW1}" --arg m "$PAYOUT_MONERO1" --arg t "$PAYOUT_TARI1" \
@@ -36,6 +38,8 @@ assert_eq "remote payout scan uses no proxy under Balance" "$(rp_env PAYOUT_NODE
 assert_eq "remote payout scan points at the configured node" "$(rp_env MONERO_NODE_HOST):$(rp_env MONERO_RPC_PORT)" "192.168.1.5:28081"
 assert_eq "remote payout adds the wallet profile without a local node" "$(rp_env COMPOSE_PROFILES)" "payout_confirm"
 assert_not_contains "remote payout never prints the view key" "$out" "$PAYOUT_VIEW1"
+assert_contains "apply warns that the remote node's operator can see and misreport" "$out" "$RP_WARNING"
+assert_contains "the warning does not block the chosen node" "$out" "Configuration applied."
 
 seed_env
 rp_config performance remote node.example.com
@@ -62,6 +66,7 @@ seed_env
 rp_config privacy remote 192.168.1.5 ""
 out="$(rp_apply)"
 assert_rc "Privacy without a view key keeps a LAN remote node working" "$?" 0
+assert_not_contains "no warning without a view key" "$out" "$RP_WARNING"
 assert_eq "remote node without a view key renders no wallet" "$(rp_env PAYOUT_CONFIRM_ENABLED)|$(rp_env PAYOUT_NODE_REMOTE)|$(rp_env COMPOSE_PROFILES)" "false||"
 
 seed_env
@@ -71,6 +76,7 @@ assert_eq "local node without a view key renders no wallet" "$(rp_env PAYOUT_CON
 seed_env
 rp_config balance local ""
 out="$(rp_apply)"
+assert_not_contains "no warning for a local node with a view key" "$out" "$RP_WARNING"
 assert_eq "local node with a view key keeps the bundled node route" "$(rp_env PAYOUT_NODE_REMOTE)|$(rp_env PAYOUT_NODE_PROXY)|$(rp_env COMPOSE_PROFILES)" "||local_node,payout_confirm"
 
 seed_env
@@ -85,13 +91,15 @@ rp_preview() { PAYOUT_NODE_REMOTE=true MONERO_REMOTE_HOST="$1" MONERO_REMOTE_RPC
 out="$(rp_preview 192.168.1.5 "" PAYOUT_NODE_REMOTE false true)"
 assert_contains "the remote payout preview needs confirmation" "$out" "CONFIRM"
 assert_contains "the direct preview names the node and route" "$out" "the remote Monero node 192.168.1.5:28081 directly, not through Tor"
-assert_contains "the preview discloses what the node operator can do" "$out" "can hide or misreport payouts"
+assert_contains "the preview carries the shared warning" "$out" "$RP_WARNING"
 out="$(rp_preview node.example.com 172.28.0.25:9050 PAYOUT_NODE_REMOTE false true)"
 assert_contains "the Tor preview names the node and route" "$out" "the remote Monero node node.example.com:28081 through Tor"
 out="$(rp_preview 2001:db8::1 "" MONERO_VIEW_KEY "" "$PAYOUT_VIEW1")"
 assert_contains "setting the key previews the remote node it will scan" "$out" "scans for confirmed payouts through the remote Monero node [2001:db8::1]:28081 directly"
 assert_not_contains "the key preview never prints the key" "$out" "$PAYOUT_VIEW1"
+assert_contains "setting the key previews the shared warning" "$out" "$RP_WARNING"
 out="$(rp_preview 192.168.1.5 "" PAYOUT_NODE_REMOTE true false)"
 assert_contains "leaving remote mode previews the local node" "$out" "return to the local Monero node"
 out="$(MONERO_REMOTE_HOST="" PAYOUT_NODE_REMOTE=false run_sourced "$SANDBOX" describe_change MONERO_VIEW_KEY "" "$PAYOUT_VIEW1")"
 assert_contains "the local preview still names the local node" "$out" "scans for confirmed payouts through the local Monero node"
+assert_not_contains "the local preview carries no remote-node warning" "$out" "$RP_WARNING"

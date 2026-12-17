@@ -1241,7 +1241,13 @@ leave the key empty and no wallet is rendered. It is opt-in and adds no configur
 
 - **Trust.** The remote node's operator sees the wallet's scan requests and their timing, and can hide
   or misreport payouts. The wallet runs with `--untrusted-daemon`. The view key is never sent to the node. The change
-  preview names the node and the route and needs typed `APPLY`.
+  preview names the node and the route and needs typed `APPLY`. One warning text states the risk
+  (the node's operator can see the wallet's scan requests and their timing and can hide or misreport
+  payouts, so only use a node you run or fully trust). `pithead apply` prints it on every run while a
+  view key is set with a remote node, the change preview shows it above the typed `APPLY`, and the
+  Payouts setting carries it while the combination is active. It never blocks a node you chose. The
+  text lives in `dashboard/mining_dashboard/config/view-key-remote-warning.txt`; `make pithead`
+  regenerates the CLI's copy.
 - **Route by profile.** Privacy scans only through Tor, and apply refuses a node Tor cannot reach
   (a private, loopback, link-local or CGNAT address, or an unqualified or `.local` name) with a one-line
   reason. The wallet hands a hostname to Tor unresolved, so the host does no DNS lookup for it.
