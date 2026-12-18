@@ -33,12 +33,14 @@ window.preview = initSovereign({ hasUnsavedChanges: () => dirty,
     .click();
   await expect(page.getByLabel("Draft value")).toHaveValue("retained draft");
   const historyLength = await page.evaluate(() => history.length);
+  const dismissDialog = (dialog) => dialog.dismiss();
+  page.on("dialog", dismissDialog);
   for (let attempt = 0; attempt < 2; attempt++) {
-    page.once("dialog", (dialog) => dialog.dismiss());
     await page.evaluate(() => history.back());
     await expect.poll(() => new URL(page.url()).searchParams.get("page")).toBe("settings");
     expect(await page.evaluate(() => history.length)).toBe(historyLength);
   }
+  page.off("dialog", dismissDialog);
   expect(
     await page.evaluate(() => {
       const event = new Event("beforeunload", { cancelable: true });
