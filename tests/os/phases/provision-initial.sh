@@ -3,6 +3,7 @@
 source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
 source "$SCRIPT_DIR/miner-connection-leg.sh" || return $?
+source "$SCRIPT_DIR/appliance-control-proxy-leg.sh" || return $?
 # The provision leg proper, plus the one assertion that must survive its aborts.
 # #2059: the Tor-only egress ENFORCEMENT backstop used to be the last ~55 lines of the body below,
 # downstream of a dozen `return 1` aborts on unrelated liveness legs. Every battery to date aborted
@@ -359,6 +360,8 @@ _phase_provision_initial_body() {
         'original configuration restored'; do
         if [[ "$miner_toggle_out" == *"local-miner: $miner_toggle_marker"* ]]; then ok "$miner_toggle_marker (#3090)"; else bad "$miner_toggle_marker (#3090)"; fi
     done
+
+    phase_provision_control_proxy_proof
 
     # Runs LAST, after the fresh-chain sync-gate checks above (#2333): its own local-node login
     # edits are quick, but its remote-node round trip recreates monerod/tari and can poll up to 10
