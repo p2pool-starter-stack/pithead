@@ -197,3 +197,13 @@ gate_network_advisory_commit() {
     timeout 1800 ./pithead local-miner || true
     return 0
 }
+
+boot_remote_node_notice() { # after render: tell the console that a refused remote node is down
+    local text console
+    text=$(bash -c '. ./pithead; remote_node_migration_text' 2>/dev/null) || return 0
+    [ -n "$text" ] || return 0
+    echo "pithead-boot: $text — the slot is not rolled back for this"
+    for console in /dev/tty1 /dev/ttyS0; do
+        [ -w "$console" ] && { printf 'pithead-boot: %s\n' "$text" >"$console"; } 2>/dev/null || true
+    done
+}

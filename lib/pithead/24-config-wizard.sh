@@ -71,7 +71,7 @@ wizard_ask_core() {
     else
         MONERO_MODE_WIZ="remote"
         echo "Remote node selected."
-        read -r -p "Enter Remote Node Host (IP or Domain): " REMOTE_HOST || true
+        read -r -p "Enter Remote Node Host (private IP address): " REMOTE_HOST || true
         read -r -p "Enter Remote RPC Port [18081]: " REMOTE_RPC || true
         read -r -p "Enter Remote ZMQ Port [18083]: " REMOTE_ZMQ || true
         REMOTE_RPC=$(wizard_port "$REMOTE_RPC" 18081)
@@ -238,7 +238,7 @@ wizard_ask_tari() {
         error "A Tari payout address is required to merge-mine Tari — the rewards would have nowhere to go. Answer 1 (No) to mine Monero only. Aborting."
 
     if [ "$TARI_MODE_WIZ" == "remote" ]; then
-        read -r -p "Enter Tari Node Host (IP or Domain): " TARI_REMOTE_HOST || true
+        read -r -p "Enter Tari Node Host (private IP address): " TARI_REMOTE_HOST || true
         read -r -p "Enter Tari gRPC Port [18142]: " TARI_REMOTE_GRPC || true
         TARI_REMOTE_GRPC=$(wizard_port "$TARI_REMOTE_GRPC" 18142)
     fi

@@ -354,16 +354,16 @@ echo "== black-box: reserved-node preview is CONFIRM-tier, not approval-tier (#1
 UUID3="33333333-3333-4333-8333-333333333333"
 jq -n --arg w "$WALLET" '{
     monero:{mode:"remote",wallet_address:$w,node_username:"u",node_password:"p",
-            remote:{host:"baseline-monero.example",rpc_port:18081,zmq_port:18083}},
-    tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"baseline-tari.example",grpc_port:18142}},
+            remote:{host:"192.168.1.60",rpc_port:18081,zmq_port:18083}},
+    tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"192.168.1.61",grpc_port:18142}},
     p2pool:{pool:"mini"},
     dashboard:{secure:true,host:"box.lan",
                auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}' >"$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 jq -n --arg w "$WALLET" --arg id "$UUID3" '{id:$id, action:"preview", actor:"admin", config:{
     monero:{mode:"remote",wallet_address:$w,node_username:"u",node_password:"p",
-            remote:{host:"reserved-monero.example",rpc_port:18089,zmq_port:18090}},
-    tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"reserved-tari.example",grpc_port:18142}},
+            remote:{host:"192.168.1.62",rpc_port:18089,zmq_port:18090}},
+    tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"192.168.1.63",grpc_port:18142}},
     p2pool:{pool:"mini"},
     dashboard:{secure:true,host:"box.lan",
                auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS/$UUID3.json"
@@ -376,9 +376,9 @@ assert_eq "reserved-node preview is destructive (CONFIRM tier)" "$(jq -r '.destr
 # and neither fires for a same-mode endpoint repoint — so this must read false, not true.
 assert_eq "reserved-node preview does not demand the approval envelope" "$(jq -r '.approval_required' "$RESULTS/$UUID3.json" 2>/dev/null)" "false"
 assert_eq "monero endpoint named in preview_values" \
-    "$(jq -r '.preview_values[] | select(.key=="monero.remote.host") | .new' "$RESULTS/$UUID3.json" 2>/dev/null)" "reserved-monero.example"
+    "$(jq -r '.preview_values[] | select(.key=="monero.remote.host") | .new' "$RESULTS/$UUID3.json" 2>/dev/null)" "192.168.1.62"
 assert_eq "tari endpoint named in preview_values" \
-    "$(jq -r '.preview_values[] | select(.key=="tari.remote.host") | .new' "$RESULTS/$UUID3.json" 2>/dev/null)" "reserved-tari.example"
+    "$(jq -r '.preview_values[] | select(.key=="tari.remote.host") | .new' "$RESULTS/$UUID3.json" 2>/dev/null)" "192.168.1.63"
 rm -f "$RESULTS/$UUID3.json" "$STAGED/$UUID3.json"
 # shellcheck source=tests/stack/control/config-concurrency.sh
 source "$HERE/control/config-concurrency.sh"

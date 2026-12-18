@@ -67,6 +67,7 @@ control_approval_gate() { # <staged-file> [confirm-token] <id> <actor> [approval
     # The only source of this row is workers.list[].api_token. Admit it only after the shared
     # worker gate has proved the change is a strict, SSRF-checked append.
     [ -z "$worker_new" ] || committable_re="$committable_re|WORKER_API_TOKENS"
+    committable_re="$committable_re|REMOTE_NODE_MIGRATION"
     bad=$(printf '%s' "$porcelain" | awk -F'\t' 'NF' | cut -f2 | grep -cvxE "$committable_re" || true)
     if [ "${bad:-0}" -gt 0 ]; then
         approval_required=1

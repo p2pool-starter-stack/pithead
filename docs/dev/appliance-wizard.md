@@ -151,16 +151,14 @@ A Tari base node must answer `GetTipInfo` over gRPC. The browser names those che
 Failure keeps the operator's complete form in `last-attempt.json`, removes any install request,
 and returns the report as `node_probe`; nothing writes a `config.json` candidate.
 
-The server resolves a name once, dials that vetted address and stores its numeric form in the
-accepted candidate. Loopback, unspecified, link-local,
-multicast and reserved addresses are refused, including names that resolve to one (#1946). With
-the Tor egress firewall on, a name must answer with at least one address in the private LAN or VPN
-IPv4 ranges the mining container can dial and with no public IPv4 at all; the lowest such address
-is the one pinned. Other IPv6 answers (global or unique-local) are ignored rather than refused:
-the firewall is an IPv4 allowlist and only the pinned address reaches the config, so a dual-stack
-LAN name is accepted on its A record instead of sending the operator back to typing the literal
-address (#2351). The host-side preflight a day-two configuration commit runs
-(`remote_node_address` in `lib/pithead/10-node-probe.sh`) applies the same acceptance rule.
+The server accepts a remote node only as a private IP literal (#4710): RFC 1918, carrier-grade NAT
+100.64.0.0/10, or unique-local fc00::/7, parsed with the `ipaddress` library and range-checked on
+the parsed object. A hostname, a short or octal form, a zone id, and every loopback, unspecified,
+link-local, multicast, reserved or public address (including an IPv4-mapped IPv6 address that does
+not unmap into an allowed range) is refused without a lookup, the first with the reason
+`hostname` and the migration text. The host-side preflight a day-two configuration commit runs
+(`remote_node_address` in `lib/pithead/10-node-probe.sh`) applies the same rule, and
+`parse_and_validate_config` applies it to every `apply`.
 Credentials are used only for the RPC request and never enter the report.
 
 | Field | Meaning |
@@ -170,7 +168,7 @@ Credentials are used only for the RPC request and never enter the report.
 | `probed` | rows actually produced; a skipped endpoint emits no row, so `probed < configured` is how the page names one |
 | `probes[]` | `{target, host, resolved_host, port, ok, checked, reason, detail, elapsed_ms}` per endpoint |
 
-`reason` is one of `ok`, `protocol`, `timeout`, `refused`, `auth`, `address`, `dns`, `unusable`,
+`reason` is one of `ok`, `protocol`, `timeout`, `refused`, `auth`, `address`, `hostname`, `unusable`,
 `missing-tool` or `unknown`. Two do not mean the node is unreachable: `auth` means a node answered
 but rejected the configured login, and legacy `missing-tool` reports that the machine could not
 run its old check. A reason the page does not recognise reads as "the check did not complete" —

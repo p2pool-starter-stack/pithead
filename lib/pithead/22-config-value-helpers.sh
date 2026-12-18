@@ -8,6 +8,55 @@ is_valid_host() {
     [[ "$1" =~ ^[A-Za-z0-9.:_-]{1,253}$ ]]
 }
 
+ip_literal_class() {
+    python3 -I -c '
+import ipaddress, sys
+v = sys.argv[1]
+if not v or v != v.strip() or "%" in v or "/" in v:
+    print("name")
+    sys.exit(0)
+try:
+    a = ipaddress.ip_address(v)
+except ValueError:
+    print("name")
+    sys.exit(0)
+if a.version == 4 and str(a) != v:
+    print("name")
+    sys.exit(0)
+if a.version == 6 and a.ipv4_mapped is not None:
+    a = a.ipv4_mapped
+nets = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7"]
+print(("private " if any(a.version == ipaddress.ip_network(n).version and a in ipaddress.ip_network(n) for n in nets) else "other ") + str(a))
+' "$1" 2>/dev/null || echo name
+}
+
+is_private_ip_literal() { [[ "$(ip_literal_class "$1")" == "private "* ]]; }
+
+REMOTE_NODE_REFUSAL_TEXT="hostname no longer allowed, use an IP literal"
+REMOTE_NODE_OTHER_TEXT="only a private IP literal is allowed, not a public or reserved address"
+
+remote_node_migration_command() {
+    case "${PITHEAD_COMMAND:-}" in
+    render | up | status | doctor | local-miner) return 0 ;;
+    esac
+    return 1
+}
+
+remote_node_refusal() {
+    local why="$REMOTE_NODE_REFUSAL_TEXT"
+    case "$(ip_literal_class "$2")" in
+    "other "*) why="$REMOTE_NODE_OTHER_TEXT" ;;
+    "private "*) why="that address is this machine or the stack's own network" ;;
+    esac
+    local msg="$1.remote.host \"$2\": $why — only a private address is accepted (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, fc00::/7). Set the node's private IP in $CONFIG_FILE or on the dashboard setup page, then run './pithead apply'."
+    if [ "${PITHEAD_REMOTE_NODE_MIGRATION:-}" = 1 ] && remote_node_migration_command; then
+        REMOTE_NODE_MIGRATION="${REMOTE_NODE_MIGRATION:+$REMOTE_NODE_MIGRATION,}$1"
+        warn "remote node down: $msg"
+        return 0
+    fi
+    error "$msg"
+}
+
 # A bare TCP port, 1–65535, no leading zero. Used to validate dashboard.port (#740) before it is
 # rendered into the Caddyfile site address — the digits-only shape also guarantees no space/newline/`{`
 # can slip in and break the Caddyfile or inject a directive, the same threat is_valid_host guards for

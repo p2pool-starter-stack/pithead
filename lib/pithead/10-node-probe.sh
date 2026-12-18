@@ -3,45 +3,21 @@
 
 NODE_PROBE_REASON=""
 
-remote_node_ip_allowed() { # <ip> <firewall-enabled>
-    local ip="$1" firewall="$2" a b
-    if _is_canonical_ipv4 "$ip"; then
-        _ipv4_is_sensitive "$ip" && return 1
-        IFS=. read -r a b _ _ <<<"$ip"
-        [ "$firewall" = false ] && return 0
-        case "$a.$b" in
-        10.* | 192.168) return 0 ;;
-        172.*) [ "$b" -ge 16 ] && [ "$b" -le 31 ] ;;
-        100.*) [ "$b" -ge 64 ] && [ "$b" -le 127 ] ;;
-        *) return 1 ;;
-        esac
-        return
+remote_node_address() {
+    local class addr
+    class=$(ip_literal_class "$2")
+    addr=${class#* }
+    case "$class" in
+    name) return 2 ;;
+    "private "*) ;;
+    *) return 1 ;;
+    esac
+    if _is_canonical_ipv4 "$addr"; then
+        _ipv4_is_sensitive "$addr" && return 1
+    else
+        _ipv6_is_sensitive "$addr" && return 1
     fi
-    _is_ipv6_literal "$ip" || return 1
-    _ipv6_is_sensitive "$ip" && return 1
-    [ "$firewall" = false ] || return 1
-    case "${ip,,}" in 2*:* | 3*:* | fc*:* | fd*:*) return 0 ;; *) return 1 ;; esac
-}
-
-# Prints one address approved for every probe. Two failures, two exit codes, because the caller has
-# to tell them apart and cannot read a variable back out of a command substitution (#1913): rc 2 is
-# "the name produced no address at all", rc 1 is "it resolved, and an answer is outside what
-# network.tor_egress_firewall allows". Collapsing them sent an operator with a typo'd hostname to
-# check a firewall that was working.
-remote_node_address() { # <config-file> <host>; rc 2 = unresolvable, rc 1 = address not allowed
-    local cfg="$1" host="$2" firewall resolved ip first=""
-    firewall=$(config_bool '.network.tor_egress_firewall' true "$cfg")
-    resolved=$(_resolve_host_ips "$host") || return 2
-    [ -n "$resolved" ] || return 2
-    while IFS= read -r ip; do
-        if [ "$firewall" != false ] && _is_ipv6_literal "$ip"; then
-            _ipv6_is_sensitive "$ip" && return 1
-            continue
-        fi
-        remote_node_ip_allowed "$ip" "$firewall" || return 1
-        [ -n "$first" ] || first="$ip"
-    done <<<"$resolved"
-    [ -n "$first" ] && printf '%s' "$first"
+    printf '%s' "$2"
 }
 
 zmq_greeting_ok() { # <hex>; rc 0 only for a well-formed ZMTP >=3 greeting
@@ -132,9 +108,9 @@ remote_node_addresses_allowed() { # <config-file>
         host=$(jq -r '.monero.remote.host // ""' "$cfg")
         port=$(jq -r '.monero.remote.rpc_port // 18081' "$cfg")
         remote_node_address "$cfg" "$host" >/dev/null || {
-            case "$?" in 2) NODE_PROBE_REASON=dns ;; *) NODE_PROBE_REASON=address ;; esac
-            [ "$NODE_PROBE_REASON" != dns ] || printf 'the remote Monero node name %s does not resolve from this machine — check it for a typo, or give a numeric address' "$host"
-            [ "$NODE_PROBE_REASON" = dns ] || printf 'cannot use the remote Monero node at %s:%s — use an address allowed by network.tor_egress_firewall' "$host" "$port"
+            case "$?" in 2) NODE_PROBE_REASON=hostname ;; *) NODE_PROBE_REASON=address ;; esac
+            [ "$NODE_PROBE_REASON" != hostname ] || printf 'the remote Monero node %s: hostname no longer allowed, use an IP literal (a private address: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 or fc00::/7)' "$host"
+            [ "$NODE_PROBE_REASON" = hostname ] || printf 'cannot use the remote Monero node at %s:%s — only a private IP literal is allowed (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, fc00::/7), and not the Docker network of this machine' "$host" "$port"
             return 1
         }
     fi
@@ -142,9 +118,9 @@ remote_node_addresses_allowed() { # <config-file>
         host=$(jq -r '.tari.remote.host // ""' "$cfg")
         port=$(jq -r '.tari.remote.grpc_port // 18142' "$cfg")
         remote_node_address "$cfg" "$host" >/dev/null || {
-            case "$?" in 2) NODE_PROBE_REASON=dns ;; *) NODE_PROBE_REASON=address ;; esac
-            [ "$NODE_PROBE_REASON" != dns ] || printf 'the remote Tari node name %s does not resolve from this machine — check it for a typo, or give a numeric address' "$host"
-            [ "$NODE_PROBE_REASON" = dns ] || printf 'cannot use the remote Tari node at %s:%s — use an address allowed by network.tor_egress_firewall and check tari.grpc_lan_access' "$host" "$port"
+            case "$?" in 2) NODE_PROBE_REASON=hostname ;; *) NODE_PROBE_REASON=address ;; esac
+            [ "$NODE_PROBE_REASON" != hostname ] || printf 'the remote Tari node %s: hostname no longer allowed, use an IP literal (a private address: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 or fc00::/7)' "$host"
+            [ "$NODE_PROBE_REASON" = hostname ] || printf 'cannot use the remote Tari node at %s:%s — only a private IP literal is allowed (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, fc00::/7), and not the Docker network of this machine; check tari.grpc_lan_access' "$host" "$port"
             return 1
         }
     fi
@@ -158,9 +134,9 @@ preflight_remote_nodes() { # <config-file>
         port=$(jq -r '.monero.remote.rpc_port // 18081' "$cfg")
         zmq=$(jq -r '.monero.remote.zmq_port // 18083' "$cfg")
         address=$(remote_node_address "$cfg" "$host") || {
-            case "$?" in 2) NODE_PROBE_REASON=dns ;; *) NODE_PROBE_REASON=address ;; esac
-            [ "$NODE_PROBE_REASON" != dns ] || printf 'the remote Monero node name %s does not resolve from this machine — check it for a typo, or give a numeric address' "$host"
-            [ "$NODE_PROBE_REASON" = dns ] || printf 'cannot use the remote Monero node at %s:%s — use an address allowed by network.tor_egress_firewall' "$host" "$port"
+            case "$?" in 2) NODE_PROBE_REASON=hostname ;; *) NODE_PROBE_REASON=address ;; esac
+            [ "$NODE_PROBE_REASON" != hostname ] || printf 'the remote Monero node %s: hostname no longer allowed, use an IP literal (a private address: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 or fc00::/7)' "$host"
+            [ "$NODE_PROBE_REASON" = hostname ] || printf 'cannot use the remote Monero node at %s:%s — only a private IP literal is allowed (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, fc00::/7), and not the Docker network of this machine' "$host" "$port"
             return 1
         }
         if ! monero_rpc_speaks "$cfg" "$address" "$port"; then
@@ -183,9 +159,9 @@ preflight_remote_nodes() { # <config-file>
         host=$(jq -r '.tari.remote.host // ""' "$cfg")
         port=$(jq -r '.tari.remote.grpc_port // 18142' "$cfg")
         address=$(remote_node_address "$cfg" "$host") || {
-            case "$?" in 2) NODE_PROBE_REASON=dns ;; *) NODE_PROBE_REASON=address ;; esac
-            [ "$NODE_PROBE_REASON" != dns ] || printf 'the remote Tari node name %s does not resolve from this machine — check it for a typo, or give a numeric address' "$host"
-            [ "$NODE_PROBE_REASON" = dns ] || printf 'cannot use the remote Tari node at %s:%s — use an address allowed by network.tor_egress_firewall and check tari.grpc_lan_access' "$host" "$port"
+            case "$?" in 2) NODE_PROBE_REASON=hostname ;; *) NODE_PROBE_REASON=address ;; esac
+            [ "$NODE_PROBE_REASON" != hostname ] || printf 'the remote Tari node %s: hostname no longer allowed, use an IP literal (a private address: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 or fc00::/7)' "$host"
+            [ "$NODE_PROBE_REASON" = hostname ] || printf 'cannot use the remote Tari node at %s:%s — only a private IP literal is allowed (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, fc00::/7), and not the Docker network of this machine; check tari.grpc_lan_access' "$host" "$port"
             return 1
         }
         if ! timeout 5 bash -c "</dev/tcp/$address/$port" 2>/dev/null; then

@@ -160,13 +160,12 @@ rm -f "$C/Caddyfile.before-node-login"
 # On a remote chain, a password-only edit must authenticate with the STAGED login before config.json
 # moves: a deterministic 401 proves the shared trigger (without the login keys it commits, red).
 cp "$C/config.json" "$C/local.before-login-preflight.json"
-jq '.monero.mode="remote" | .monero.remote={host:"node.test",rpc_port:18081,zmq_port:18083}' \
+jq '.monero.mode="remote" | .monero.remote={host:"192.168.50.8",rpc_port:18081,zmq_port:18083}' \
     "$C/config.json" >"$C/remote.json"
 cp "$C/remote.json" "$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
-printf '#!/usr/bin/env bash\nprintf "192.168.50.8 STREAM node.test\\n"\n' >"$C/bin/getent"
 printf '#!/usr/bin/env bash\ncat >/dev/null\nprintf "{\\"status\\":\\"OK\\",\\"nettype\\":\\"mainnet\\",\\"height\\":1,\\"target_height\\":1}\\n401"\n' >"$C/bin/curl"
-chmod +x "$C/bin/getent" "$C/bin/curl"
+chmod +x "$C/bin/curl"
 jq '.monero.node_password="rejected-password" | .monero.node_username={"__secret__":true}' \
     "$C/config.json" >"$C/cand.json"
 gate_try "$C/cand.json" APPLY
@@ -221,8 +220,8 @@ echo "== black-box: node-endpoint keys ignore remote.* on a non-remote chain (#1
 # rendered .env rather than the render_env source.
 jq -n --arg w "$WALLET" '{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",
-            remote:{host:"evil.example.com",rpc_port:9,zmq_port:9}},
-    tari:{wallet_address:"'"$VALID_TARI"'",remote:{host:"evil.example.com",grpc_port:9}},
+            remote:{host:"192.168.1.72",rpc_port:9,zmq_port:9}},
+    tari:{wallet_address:"'"$VALID_TARI"'",remote:{host:"192.168.1.72",grpc_port:9}},
     p2pool:{pool:"main"},
     dashboard:{secure:true,host:"box.lan",
                auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}' >"$C/config.json"
@@ -234,7 +233,7 @@ assert_eq "tari.remote.host is inert on a local tari chain" "$(env_now TARI_GRPC
 
 # Inert endpoints still appear as confirmed settings in the editor. They carry no porcelain env
 # row until the chain enters remote mode, so the host must gate their source paths directly.
-jq '.monero.remote.host="stored.example.com" | .tari.remote.grpc_port=10' "$C/config.json" >"$C/cand.json"
+jq '.monero.remote.host="192.168.1.71" | .tari.remote.grpc_port=10' "$C/config.json" >"$C/cand.json"
 jq --arg id "$UUID5" '{id:$id,action:"preview",actor:"admin",config:.}' "$C/cand.json" >"$C/data/control/requests/$UUID5.json"
 run_pending >/dev/null
 assert_eq "inactive Monero endpoint previews as CONFIRM" \
@@ -246,7 +245,7 @@ assert_eq "inactive endpoints are refused without typed APPLY" \
     "$(jq -r '.status' "$RESULTS/$UUID5.json")" "rejected"
 gate_try "$C/cand.json" APPLY
 assert_eq "inactive endpoints apply behind typed APPLY" "$(jq -r '.status' "$RESULTS/$UUID5.json")" "applied"
-assert_eq "confirmed inactive Monero endpoint is stored" "$(jq -r '.monero.remote.host' "$C/config.json")" "stored.example.com"
+assert_eq "confirmed inactive Monero endpoint is stored" "$(jq -r '.monero.remote.host' "$C/config.json")" "192.168.1.71"
 assert_eq "confirmed inactive Tari endpoint is stored" "$(jq -r '.tari.remote.grpc_port' "$C/config.json")" "10"
 assert_eq "confirmed inactive Monero endpoint stays inert" "$(env_now MONERO_NODE_HOST)" "172.28.0.26"
 assert_eq "confirmed inactive Tari endpoint stays inert" "$(env_now TARI_GRPC_ADDRESS)" "172.28.0.27:18142"
@@ -263,14 +262,14 @@ assert_eq "tari.remote.host is inert when tari.mode is off" "$(env_now TARI_GRPC
 # remote.* everywhere, which would pass this whole section having tested nothing.
 jq -n --arg w "$WALLET" '{
     monero:{mode:"remote",wallet_address:$w,node_username:"",node_password:"",
-            remote:{host:"evil.example.com",rpc_port:9,zmq_port:9}},
-    tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"evil.example.com",grpc_port:9}},
+            remote:{host:"192.168.1.72",rpc_port:9,zmq_port:9}},
+    tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"192.168.1.72",grpc_port:9}},
     p2pool:{pool:"main"},
     dashboard:{secure:true,host:"box.lan",
                auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}' >"$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
-assert_eq "the same monero.remote.host moves the render once remote (firing control)" "$(env_now MONERO_NODE_HOST)" "evil.example.com"
-assert_eq "the same tari.remote.host moves the render once remote (firing control)" "$(env_now TARI_GRPC_ADDRESS)" "evil.example.com:9"
+assert_eq "the same monero.remote.host moves the render once remote (firing control)" "$(env_now MONERO_NODE_HOST)" "192.168.1.72"
+assert_eq "the same tari.remote.host moves the render once remote (firing control)" "$(env_now TARI_GRPC_ADDRESS)" "192.168.1.72:9"
 
 echo "== black-box: the compose-profile token set is closed (#1929) =="
 # WHY THIS GUARD EXISTS. COMPOSE_PROFILES is on the confirm allowlist so that a tari.mode switch

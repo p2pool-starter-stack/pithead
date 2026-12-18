@@ -85,7 +85,7 @@ assert_contains "ntfy repoint asks for the replacement token" \
 jq -n --slurpfile live "$C/config.json" --arg id "$GUARD_UUID" \
     '{id:$id,action:"preview",actor:"admin",config:($live[0]
       | .monero.mode="remote"
-      | .monero.remote={host:"node.example",rpc_port:18081,zmq_port:18083}
+      | .monero.remote={host:"192.168.1.50",rpc_port:18081,zmq_port:18083}
       | .monero.node_username={"__secret__":true}
       | .monero.node_password={"__secret__":true})}' >"$REQS/$GUARD_UUID.json"
 run_pending >/dev/null
