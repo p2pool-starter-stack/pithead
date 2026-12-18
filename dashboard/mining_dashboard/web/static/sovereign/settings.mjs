@@ -297,7 +297,7 @@ export class SettingsPage extends Component {
                 onDirtyChange=${(dirty) => onDirtyChange?.("ui", dirty)}
               />`
             : html`<p class="muted">
-              Sign in with an active session on a controllable host to change this setting.
+              Sign in with an active session on a controllable host to change the dashboard UI.
             </p>`
         }
       </section>
