@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EarningsPage, priceAssumption } from "../../../mining_dashboard/web/static/sovereign/earnings.mjs";
 import { EarningsControl, electricityError, earningsPreview } from "../../../mining_dashboard/web/static/sovereign/earnings-control.mjs";
-import { payoutRows, trackingNotice, xvbLine } from "../../../mining_dashboard/web/static/sovereign/earnings-model.mjs";
+import { payoutRows, receivedTotals, trackingNotice, xvbLine } from "../../../mining_dashboard/web/static/sovereign/earnings-model.mjs";
 import { render } from "../helpers/render.mjs";
 
 const fixture = () => ({
@@ -38,6 +38,37 @@ test("unknown, missing, partial and unreachable tracking cannot read as zero ear
     assert.match(out, /Advanced › Payout tracking/);
     assert.doesNotMatch(out, /0.000000000000 XMR/);
   }
+});
+
+const complete = { reachable: true, partial: { "30d": false }, tracking: { complete: true, reason: null } };
+
+test("received totals show per chain only with a view key, labelled received and never a balance", () => {
+  const state = fixture();
+  assert.deepEqual(receivedTotals(state), []);
+  assert.doesNotMatch(page(state), /Received total|view-only wallet cannot see spends/);
+  state.earnings.confirmed = { enabled: true, xmr_all: 1.234567890123, ...complete };
+  assert.deepEqual(receivedTotals(state).map(({ chain, text, notice }) => [chain, text, notice]), [["monero", "1.234567890123 XMR", null]]);
+  let out = page(state);
+  assert.match(out, /Received XMR, all time<\/dt><dd>1.234567890123 XMR<\/dd>/);
+  assert.match(out, /not a balance: a view-only wallet cannot see spends/);
+  assert.doesNotMatch(out, /Received XTM/);
+  state.earnings.tari_confirmed = { enabled: true, xtm_all: 2.5, ...complete };
+  out = page(state);
+  assert.match(out, /Received XTM, all time<\/dt><dd>2.500000 XTM<\/dd>/);
+  state.tari.active = false;
+  assert.doesNotMatch(page(state), /Received XTM/);
+});
+
+test("received totals reuse the tracking notice when tracking is incomplete", () => {
+  const state = fixture();
+  for (const extra of [{ reachable: false }, { reachable: true, partial: { "30d": true } }, { ...complete, tracking: { complete: false, reason: "the wallet is still scanning" } }]) {
+    state.earnings.confirmed = { enabled: true, xmr_all: 1, partial: { "30d": false }, reachable: true, ...extra };
+    const [total] = receivedTotals(state);
+    assert.equal(total.notice, trackingNotice(state.earnings.confirmed));
+    assert.match(page(state), /Received XMR, all time<\/dt><dd>1.000000000000 XMR · Tracking may be incomplete/);
+  }
+  state.earnings.confirmed = { enabled: true, xmr_all: undefined, ...complete };
+  assert.equal(receivedTotals(state)[0].text, "Unavailable");
 });
 
 test("a remote-node scan that is behind or cut off names its reason instead of reading as complete", () => {

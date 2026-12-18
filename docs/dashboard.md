@@ -52,6 +52,13 @@ list. Missing history is not zero income: disabled tracking, an unreachable wall
 mismatch and partial history carry an incomplete-tracking notice. **Advanced › Payout tracking**
 links to the Payout section; its editor belongs to the Settings implementation.
 
+With a view key set, a **Received total** shows each read-only wallet's all-time received amount
+in XMR and, while Tari runs, XTM. It is the sum of that wallet's confirmed incoming payouts from
+its scan height. It is labelled received, not balance: a view-only wallet sees incoming outputs
+but never spends. A chain without a view key shows no total. While tracking is incomplete (wallet
+unreachable, still scanning, or scan height after the first payout) the total carries the same
+incomplete-tracking notice as the payout list.
+
 Return estimates, the expected share interval and the expected-versus-recorded comparison remain
 unavailable pending [dynamic PPLNS window support](https://github.com/p2pool-starter-stack/pithead/issues/2479).
 The page does not use the legacy calculator or a fixed window. Tari interval and long-run average
