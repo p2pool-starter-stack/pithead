@@ -207,7 +207,7 @@ source "$HERE/phases/provision-migration.sh"
 monero_container=$(awk '$0 == "  monerod:" {service=1} service && /container_name:/ {print $2; exit}' "$HERE/../../docker-compose.yml")
 tari_container=$(awk '$0 == "  tari:" {service=1} service && /container_name:/ {print $2; exit}' "$HERE/../../docker-compose.yml")
 [ -n "$monero_container" ] && [ -n "$tari_container" ] || fail 'chain container names missing from Compose'
-for missing in none candidate commit hold claim stopped startup startup_monerod startup_tari marker fallback_fail; do
+for missing in none clearnet candidate commit hold claim stopped startup startup_monerod startup_tari marker fallback_fail; do
     (
         pv_user=user pv_pass=pass marker=""
         calls="$T/calls"
@@ -261,6 +261,10 @@ for missing in none candidate commit hold claim stopped startup startup_monerod 
         migration_remote_recovery() {
             grep -qx boot "$calls" || fail 'remote before boot'
             echo remote >>"$calls"
+            [ "$missing" != clearnet ] || {
+                CLEARNET_FIXTURE_DIAG='clearnet apply exit=7'
+                return 1
+            }
         }
         migration_wait_for_mining() { grep -qx remote "$calls" || fail 'recovery without configuration'; }
         approval_restore_pending() { echo restore >>"$calls"; }
@@ -277,6 +281,10 @@ for missing in none candidate commit hold claim stopped startup startup_monerod 
             grep -qx same-version "$calls" || fail 'same-version leg did not run'
             ! grep -qx floor "$calls" || fail 'floor install started on an unverified guest'
             grep -q 'data-floor fallback leg was not exercised' "$T/bad" || fail 'unexercised floor leg not reported'
+            exit 0
+        fi
+        if [ "$missing" = clearnet ]; then
+            grep -q 'recovery was not proved.*clearnet fixture: clearnet apply exit=7' "$T/bad" || fail 'clearnet fixture diagnostic missing from the recovery row'
             exit 0
         fi
         if [ "$missing" = none ]; then

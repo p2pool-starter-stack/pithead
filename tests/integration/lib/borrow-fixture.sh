@@ -1,10 +1,8 @@
 # shellcheck shell=bash
 
 FAILOVER_POOL_PORT=3399
+MINER_WORKER_NAME=
 
-# Reapply the temporary pool fixture without minting another restore anchor. RigForge correctly
-# regenerates xmrig's rendered config after bootstrap/control applies; e2e.sh's original backup
-# remains the one and only restore source (#1994).
 repoint_miner() {
     on_miner "
         jq --arg b '$BENCH_HOST' '
@@ -18,6 +16,15 @@ repoint_miner() {
     local primary
     primary="$(on_miner "jq -r '.pools[0].url' '$MINER_XMRIG_CONFIG'")"
     [ -n "$primary" ] && step "miner primary pool is now: $primary"
+    MINER_WORKER_NAME="$(on_miner "jq -r '.pools[0] | ([.[\"rig-id\"], .user] | map(select(type == \"string\" and . != \"\")) | first // empty) | select(. != \"-\")' '$MINER_XMRIG_CONFIG'")" || {
+        MINER_WORKER_NAME=
+        warn "could not read the bench pool's worker identity from $MINER_XMRIG_CONFIG"
+        return 1
+    }
+    [[ "$MINER_WORKER_NAME" =~ ^[A-Za-z0-9._:@+-]+$ ]] || {
+        MINER_WORKER_NAME=
+        warn "the bench pool carries no usable rig-id or user; worker gates count proxy workers instead"
+    }
     case "$primary" in
     "$BENCH_HOST":* | *"://$BENCH_HOST":*) ;;
     *)
@@ -94,7 +101,7 @@ handle_borrow_rearm() { # <request> <ack> <run-id>
         local attempt
         for attempt in 1 2 3 4; do
             repoint_miner || return 1
-            wait_workers "$WORKERS" 60 && break
+            wait_workers "$WORKERS" 60 "$MINER_WORKER_NAME" && break
             [ "$attempt" = 4 ] && return 1
             warn "re-arm attempt $attempt: the borrowed rig did not reach the test bench; restarting it again"
         done
@@ -109,5 +116,70 @@ handle_borrow_rearm() { # <request> <ack> <run-id>
         ;;
     *) return 1 ;;
     esac
-    wait_workers "$WORKERS" 180 && printf '%s' "$record" | on_bench "cat > '$ack.tmp' && mv '$ack.tmp' '$ack'"
+    wait_workers "$WORKERS" 180 "$MINER_WORKER_NAME" && printf '%s' "$record" | on_bench "cat > '$ack.tmp' && mv '$ack.tmp' '$ack'"
+}
+
+# shellcheck disable=SC2016
+miner_reload() {
+    on_miner '
+        mainpid() { systemctl "$1" show -p MainPID --value xmrig 2>/dev/null; }
+        moved() {
+            for _ in 1 2 3 4 5 6 7 8 9 10; do
+                now=$(mainpid "$1")
+                [ -n "$now" ] && [ "$now" != 0 ] && [ "$now" != "$2" ] && return 0
+                sleep 1
+            done
+            return 1
+        }
+        reload() {
+            old=$(mainpid --system) || old=
+            if [ -n "$old" ]; then
+                if sudo -n systemctl restart xmrig >/dev/null 2>&1; then
+                    moved --system "$old"
+                    return
+                fi
+                if sudo -n -l systemctl start xmrig >/dev/null 2>&1 && sudo -n systemctl stop xmrig >/dev/null 2>&1; then
+                    sudo -n systemctl start xmrig >/dev/null 2>&1 || sudo -n systemctl start xmrig >/dev/null 2>&1 && moved --system "$old"
+                    return
+                fi
+            fi
+            old=$(mainpid --user) || old=
+            [ -n "$old" ] && systemctl --user restart xmrig >/dev/null 2>&1 && moved --user "$old"
+        }
+        reload
+    '
+}
+
+wait_workers() {
+    local want="$1" deadline=$(($(date +%s) + ${2:-180})) name="${3:-}" got snap first="" base="" filter
+    [ -z "$name" ] || want=1
+    filter='env.n as $n | (if $n == "" then .proxy_workers // 0 else
+        [.workers[]? | select(.name == $n and .status == "online") | {s: (.mining.state // "unknown"), a: (.accepted // 0)}] as $w
+        | if any($w[]; .s == "mining_here") then "H"
+          elif any($w[]; .s == "unknown") then "U\([$w[] | select(.s == "unknown") | .a] | max)"
+          else 0 end end) as $g | "\($g) \(.last_update // "")"'
+    while :; do
+        got="$(printf '%s\n%s' "$name" "$filter" | on_bench 'IFS= read -r n; f=$(cat); curl -fsS --max-time 8 http://127.0.0.1:8000/api/state 2>/dev/null | n="$n" jq -r "$f" 2>/dev/null' || echo 0)"
+        snap=""
+        case "$got" in *" "*) snap="${got#* }" ;; esac
+        got="${got%% *}"
+        [ -n "$first" ] || first="$snap"
+        [ -n "$snap" ] && [ "$snap" != "$first" ] || got=0
+        case "$got" in
+        H) got=1 ;;
+        U*)
+            got="${got#U}"
+            if [ -n "$base" ] && [ "$got" -gt "$base" ] 2>/dev/null; then got=1; else base="$got" got=0; fi
+            ;;
+        esac
+        [ -n "$got" ] && [ "$got" -ge "$want" ] 2>/dev/null && {
+            ok "$got worker(s) mining through the test bench${name:+ (the borrowed rig)}"
+            return 0
+        }
+        [ "$(date +%s)" -ge "$deadline" ] && {
+            warn "only $got worker(s)${name:+ for the borrowed rig} connected after $((${2:-180}))s (wanted $want)"
+            return 1
+        }
+        sleep 8
+    done
 }
