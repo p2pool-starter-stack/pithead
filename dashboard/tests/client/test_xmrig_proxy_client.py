@@ -63,6 +63,38 @@ def test_get_workers(client):
     assert client.get_workers() == {"workers": []}
 
 
+def test_a_thousand_workers_with_long_names_fit_the_read_cap(client):
+    workers = [
+        [
+            f"{index:04d}" + "r" * 60,
+            f"10.0.{index // 250}.{index % 250 + 1}",
+            1,
+            1234,
+            1,
+            0,
+            987654321,
+            1766000000000,
+            1234.5,
+            1200.25,
+            1190.125,
+            1180.0625,
+            1175.5,
+        ]
+        for index in range(1000)
+    ]
+    assert len({row[0] for row in workers}) == 1000
+    assert all(len(row[0]) == 64 for row in workers)
+    body = {
+        "hashrate": {"total": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]},
+        "mode": "simple",
+        "workers": workers,
+    }
+    response = _resp(body, chunk=65536)
+    assert len(response.content) <= 256 * 1024
+    client.session.get.return_value = response
+    assert client.get_workers() == body
+
+
 def test_get_config(client):
     client.session.get.return_value = _resp({"pools": []})
     assert client.get_config() == {"pools": []}
