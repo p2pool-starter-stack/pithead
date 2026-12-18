@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 
-CADDY_TEST_GATE_READY="${CADDY_TEST_GATE_READY:-0}"
+export CADDY_TEST_GATE_READY="${CADDY_TEST_GATE_READY:-0}"
 CADDY_TEST_GATE_REASON=""
 
 caddy_adapt_gate_classify() {
@@ -8,7 +8,7 @@ caddy_adapt_gate_classify() {
     if [ "$rc" -eq 0 ]; then
         printf 'adapt\n'
     elif [ "$rc" -eq 125 ] ||
-        grep -qEi 'error response from daemon|cannot connect to the docker daemon|failed to connect to the docker api|unable to find image|pull access denied|toomanyrequests|unauthorized: (incorrect username or password|authentication required)|denied: requested access to the resource is denied|oci runtime error' \
+        grep -qEi 'error response from daemon|cannot connect to the docker daemon|failed to connect to the docker api|pull access denied|toomanyrequests|unauthorized: (incorrect username or password|authentication required)|denied: requested access to the resource is denied|oci runtime error' \
             "$err" 2>/dev/null; then
         printf 'runtime\n'
     else
