@@ -51,6 +51,29 @@ payout address. A scratch guest cannot hold a synced chain, so recovery is judge
 Exit 77 (monerod never has peers) is a counted `missing` skip. The phase takes about two and a half hours, capped at 208 minutes after provisioning: submit it with `--timeout-minutes 240`.
 `selftest-monerod-redial.sh` exercises the wrapper and the guest's peer parsing without a guest.
 
+The opt-in `monerod-powercut` phase (#4765, for #2773) provisions a local-node guest and cuts its power with `virsh destroy`
+while the stack is live and nothing has been flushed: it never runs `sync` first, unlike the M10 leg. Scenario 1 makes 12
+cuts at offsets of 0, 1, 3, 8, 15 and 30 s, then 0, 1, 3, 8, 15 and 60 s, counted from monerod's container `StartedAt`
+in the boot being cut (the 30 and 60 s cuts land while it syncs). The first cut is a steady-state cut: it hits the monerod
+that has run since provisioning, so its offset is only a floor. Each cut logs the observed offset. After each cut every
+container must return within 420 s, monerod must answer `get_info` within a further 180 s and must have at most three
+container `died` events in that boot. Scenario 2 cuts again 5, 20 and 60 s into each of the next three boots and then
+holds the last boot to the same bounds. Scenario 3 repeats the first six cuts with `db-sync-mode=fast` for this guest only.
+The appliance runs monerod under compose, so each boot it bind-mounts a fast-mode copy of the config template over the
+template file the container mounts and restarts monerod; the mount lives in `/run`, so it vanishes with each cut and is
+re-applied, and the last step unmounts it. If the guest does not render `db-sync-mode=fast`, the log says why and a counted
+`missing` skip records it. Scenario 3 prints one informational line, reproduced (with monerod's error line) or not
+reproduced, and never fails the phase. Scenario 4 fills the data volume to a 64 MiB margin, cuts once and prints the
+monerod evidence block; it is informational too, and removes its fill file afterwards. Scenarios 3 and 4 start only within
+90 and 120 minutes of the phase start and scenario 3 makes no new cut after 140 minutes; scenarios 1 and 2 have no budget
+check, so submit the phase with `--timeout-minutes 180`. A failure prints the `--- monerod evidence (#2471) ---` block
+plus monerod's exit code and error from `podman inspect`, the first `died` event of the boot and the `findmnt` options of
+the data mount; exit 78 is reported as the LAN-only guard (#2749), not as this bug. `monerod-powercut-verdict.sh` holds
+the offsets, bounds and verdicts, and `selftest-monerod-powercut.sh` covers them and the phase wrapper without a guest.
+A `virsh destroy` loses only the guest's page cache: writes the guest already sent to its virtual disk survive on the
+host. A KVM cut is therefore gentler than a real power loss, which can also drop the drive's write cache, so a clean
+result does not cover that case. The phase changes no product code or configuration.
+
 The opt-in `tor-heal` phase provisions a local-node guest and faults only that guest's Tor.
 It retains the production timers: 90 minutes with auto-heal disabled, then up to 95 minutes
 with it enabled. It requires the first-round diagnosis within 25 minutes, a host recovery

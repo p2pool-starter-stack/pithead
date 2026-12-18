@@ -444,6 +444,8 @@ before its window closes leaves nothing running: the run's `cleanup` calls `netw
 tears the recorder container down and prints a red row for the unclosed window.
 The opt-in KVM `monerod-redial` phase streams `monerod-redial-guest.sh` into a guest to prove the dashboard's
 monerod re-dial after a Tor restart, the peerless restart, its cooldown and daily cap through the appliance control path.
+The opt-in KVM `monerod-powercut` phase (`phases/monerod-powercut.sh`, verdicts in `monerod-powercut-verdict.sh`) cuts a
+provisioned guest's power without a flush at timed offsets from monerod's start, to reproduce #2773.
 The restrictive-checkout image probe is `tests/stack/standalone/test_image_permissions.sh`,
 run by image CI and the lifecycle phase through `run-source-image.sh`.
 The offline image assertion is `tests/stack/standalone/test_tor_saturated_image.sh`,
