@@ -74,6 +74,14 @@ def _xvb_route(xvb_enabled, xvb_tor):
     return TOR if xvb_tor else CLEARNET
 
 
+def _project_donation_route(available, enabled, tor):
+    if not available:
+        return None
+    if not enabled:
+        return INACTIVE
+    return TOR if tor else CLEARNET
+
+
 def _notify_route(enabled, tor, private):
     if not enabled:
         return INACTIVE
