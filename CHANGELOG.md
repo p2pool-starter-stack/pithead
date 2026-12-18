@@ -24,6 +24,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- Tor's torrc no longer sets `WarnUnsafeSocks`: the image's Tor 0.4.9 treats the option as
+  removed, so it only added a `Skipping obsolete configuration option` warning at every start
+  without silencing the IP-only SOCKS warnings it was meant to mute. Those warnings are
+  documented as expected, with the reason, in Operations (#4755).
 - On a Docker install with a `*_lan_access` switch on, `monerod` and `tari` come back after a Docker
   restart or a stop and start with no reboot in between: `pithead up` starts
   `pithead-lan-hold.service`, and `docker.service` now wants it (#4695).
