@@ -346,8 +346,6 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         "workers": build_workers(data.get("workers", []), data.get("rigforge_release")),
         "energy": build_energy(data.get("workers", []), data.get("prices")),
         "proxy_summary": build_proxy_summary(data),
-        # Persisted per-poll share-health deltas + trailing 24h reject rate (#116). Kept out of
-        # proxy_summary so its (cumulative) shape stays unchanged for existing clients.
         "share_stats": build_share_stats(share_stats, range_arg, window),
         "reject_pct_24h": _window_reject_pct(share_stats, 24 * 3600),
         "blocks": build_blocks(state_mgr.get_blocks(), range_arg, window),

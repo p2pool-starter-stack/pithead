@@ -279,15 +279,20 @@ overlay reads `xvb_history`; only `disk_growth` is persistence and API exposure 
 renderer yet.
 
 The project donation feature keeps one more series, `donation_history`: one row per controller
-cycle with the routed fraction and whether the cycle succeeded, retained 30 days and written
-whether or not XvB is enabled. Its state record (debt in seconds, last slice time, status, time the
-endpoint went down) is stored as JSON under the `donation_state` key; an unreadable record reads
-as the default and logs `donation:` once. `/api/state` serves a `donation` block and the
-`donation_history` series. Without a valid baked destination the block is `{"available": false}`.
-Otherwise it carries `enabled`, `percent`, `status` (`off`, `idle`, `donating`, `fallback` or
-`reduced`), `recipient`, `address`, `route` (`tor` or `direct`), `minutes_today` (since UTC midnight), `slice_ends_at`
-(while donating), `reduced_percent` (while reduced), `endpoint_down_since` (while in fallback) and
-`estimate` (`null`). No page renders it yet.
+cycle with the routed fraction and whether the cycle succeeded, retained 30 days. The store has
+no XvB gate, so rows are kept whether or not XvB is enabled; the switching controller that writes
+them is not built yet. The state record (debt in seconds, last slice time, status, the time the
+endpoint went down, the slice end and the reduced percentage) is stored as JSON under the
+`donation_state` key. An unreadable record, or a field that is not a finite number, reads as the
+default; an unreadable record logs one `donation:` warning per distinct stored value.
+
+`/api/state` serves a `donation` block and the `donation_history` series. Without a valid baked
+destination the block is `{"available": false}`. Otherwise it carries `enabled`, `percent`,
+`status` (`off`, `idle`, `donating`, `fallback` or `reduced`), `recipient`, `address`, `route`
+(`tor` or `direct`), `minutes_today`, `slice_ends_at` (while donating), `reduced_percent` (while
+reduced), `endpoint_down_since` (while in fallback) and `estimate` (`null`). `minutes_today` sums
+the routed fraction of each successful cycle since UTC midnight times the 10-minute cycle;
+fractions outside 0 to 1 are skipped. No page renders the block yet.
 
 A sustained outage of a required node stops `xmrig-proxy` so workers fail over to their
 configured backup pools. A `Workers rejected` badge shows; confirmed recovery restarts the

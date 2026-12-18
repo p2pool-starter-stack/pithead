@@ -24,7 +24,11 @@ def default_record() -> dict:
 def _number(value, default=None):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return default
-    return float(value) if math.isfinite(value) else default
+    try:
+        number = float(value)
+    except OverflowError:
+        return default
+    return number if math.isfinite(number) else default
 
 
 def load_record(state_mgr) -> dict:
@@ -57,12 +61,7 @@ def save_record(state_mgr, record: dict) -> None:
 def minutes_today(rows, cycle_seconds: float, now: float | None = None) -> float:
     now = time.time() if now is None else now
     midnight = now - now % 86400
-    return round(
-        sum(
-            float(r["routed_fraction"]) * cycle_seconds
-            for r in rows
-            if r.get("ok") and r["ts"] >= midnight and r["routed_fraction"]
-        )
-        / 60,
-        1,
+    fractions = (
+        _number(r.get("routed_fraction"), 0.0) for r in rows if r.get("ok") and r["ts"] >= midnight
     )
+    return round(sum(f for f in fractions if 0 < f <= 1) * cycle_seconds / 60, 1)

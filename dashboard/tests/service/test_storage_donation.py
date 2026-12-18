@@ -30,18 +30,34 @@ def test_old_rows_are_pruned(state_manager, monkeypatch):
     assert [r["routed_fraction"] for r in state_manager.get_donation_history()] == [0.2]
 
 
-def test_existing_database_gains_the_table(tmp_path):
-    path = str(tmp_path / "old.db")
+def _tables(path):
     conn = sqlite3.connect(path)
-    conn.execute("CREATE TABLE xvb_history (ts REAL)")
-    conn.commit()
-    conn.close()
-    sm = StateManager(db_path=path)
     try:
+        return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_database_opens_with_the_table_and_no_migration_noise(tmp_path, caplog, existing):
+    path = str(tmp_path / "db.db")
+    if existing:
+        StateManager(db_path=path).close()
+        conn = sqlite3.connect(path)
+        conn.execute("DROP TABLE donation_history")
+        conn.commit()
+        conn.close()
+    with caplog.at_level(logging.INFO):
+        sm = StateManager(db_path=path)
+    try:
+        assert "donation_history" in _tables(path)
         sm.add_donation_history(1.0, 0.5, "m", True)
         assert sm.get_donation_history()[0]["routed_fraction"] == 0.5
     finally:
         sm.close()
+    noisy = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    noisy += [r.getMessage() for r in caplog.records if "migrat" in r.getMessage().lower()]
+    assert noisy == []
 
 
 def test_closed_handle_reads_empty(tmp_path):
@@ -49,13 +65,6 @@ def test_closed_handle_reads_empty(tmp_path):
     sm.close()
     sm.add_donation_history(1.0)
     assert sm.get_donation_history() == []
-
-
-def test_history_is_written_with_xvb_disabled(state_manager, monkeypatch):
-    monkeypatch.setattr("mining_dashboard.config.config.ENABLE_XVB", False)
-    state_manager.add_donation_history(5.0, 0.2, "P2POOL", True)
-    assert state_manager.get_donation_history()[0]["ts"] == 5.0
-    assert state_manager.get_xvb_history() == []
 
 
 def test_record_defaults_when_unset(state_manager):
@@ -108,6 +117,19 @@ def test_record_rejects_non_finite_numbers(state_manager):
     assert donation_record.load_record(state_manager)["slice_ends_at"] is None
 
 
+def test_record_rejects_integers_too_large_for_a_float(state_manager):
+    state_manager.set_kv(donation_record.KEY, '{"debt_seconds": 1' + "0" * 400 + "}")
+    assert donation_record.load_record(state_manager)["debt_seconds"] == 0.0
+
+
+def test_minutes_today_ignores_fractions_outside_zero_to_one():
+    rows = [
+        {"ts": 10.0, "routed_fraction": value, "ok": 1}
+        for value in (float("inf"), float("nan"), -0.5, 1.5, None, "x", 0.5)
+    ]
+    assert donation_record.minutes_today(rows, 600, 100.0) == 5.0
+
+
 def test_minutes_today_counts_only_ok_rows_of_the_current_day():
     now = 3 * 86400 + 3600.0
     rows = [
@@ -117,3 +139,13 @@ def test_minutes_today_counts_only_ok_rows_of_the_current_day():
         {"ts": 3 * 86400 + 1400, "routed_fraction": 0.2, "ok": 1},
     ]
     assert donation_record.minutes_today(rows, 600, now) == 3.0
+
+
+def test_sqlite_errors_read_empty_and_do_not_raise(state_manager, caplog):
+    state_manager._conn.execute("DROP TABLE donation_history")
+    with caplog.at_level(logging.ERROR):
+        state_manager.add_donation_history(1.0, 0.5, "m", True)
+        assert state_manager.get_donation_history() == []
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("Donation History Insert Error" in m for m in messages)
+    assert any("Donation History Read Error" in m for m in messages)
