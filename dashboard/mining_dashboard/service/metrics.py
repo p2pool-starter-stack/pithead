@@ -28,6 +28,7 @@ from mining_dashboard.helper.time_rows import window_rows
 from mining_dashboard.helper.utils import (
     DEFAULT_PPLNS_WINDOW,
     get_tier_info,
+    live_hashrate,
     pplns_block_time,
     pplns_weight_in_window,
     resolve_target_threshold,
@@ -108,6 +109,7 @@ class Metrics:
     # expected = p2pool_1h * (pplns_window * block_time) / pool_difficulty;
     # luck_pct = shares_in_window / expected * 100. >100% = running lucky. 0.0 when unknowable.
     luck_pct: float = 0.0
+    total_now: float = 0.0
     # Tari merge-mining earnings inputs (#117), from p2pool's merge-mine stats file. Both 0 while
     # Tari is inactive or still syncing — that IS the degradation signal (calculator shows "—").
     # Defaulted so direct Metrics(...) constructors needn't set them.
@@ -217,6 +219,11 @@ def build_metrics(latest_data, state_mgr, history=None):
 
     return Metrics(
         total_h15=total_h15,
+        total_now=sum(
+            live_hashrate(w)
+            for w in workers
+            if w.get("status") == "online" and not mines_elsewhere(w)
+        ),
         p2pool_1h=p2pool_1h,
         p2pool_24h=p2pool_24h,
         p2pool_30d=p2pool_30d,

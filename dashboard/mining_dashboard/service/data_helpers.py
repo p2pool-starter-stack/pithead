@@ -222,6 +222,8 @@ def _merge_direct_stats(workers, results, active_pool_port):
                 w["telemetry_h10"] = _scaled(hr_total[0], hr_scale)
                 w["telemetry_h60"] = _scaled(hr_total[1], hr_scale)
                 w["telemetry_h15"] = _scaled(hr_total[2], hr_scale)
+                if not is_proxy and hr_total[0] is not None:
+                    w["telemetry_live"] = hr_total[0] * hr_scale
 
         w["active_pool"] = active_pool_port
         final_workers.append(w)

@@ -229,9 +229,8 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                         last_known_shares_total, current_shares_total
                     )
                     if new_shares > 0 and current_share_ts > 0:
-                        difficulty = p2pool_stats["pool"].get("difficulty", 0)
-                        await asyncio.to_thread(
-                            self.state_manager.add_shares, new_shares, current_share_ts, difficulty
+                        await self._record_shares(
+                            new_shares, current_share_ts, p2pool_stats["pool"]
                         )
 
                     monero_sync = await get_monero_sync_status()
