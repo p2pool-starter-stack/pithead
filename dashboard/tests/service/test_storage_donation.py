@@ -149,3 +149,10 @@ def test_sqlite_errors_read_empty_and_do_not_raise(state_manager, caplog):
     messages = [r.getMessage() for r in caplog.records]
     assert any("Donation History Insert Error" in m for m in messages)
     assert any("Donation History Read Error" in m for m in messages)
+
+
+def test_history_reads_use_the_ts_index(state_manager):
+    plan = state_manager._conn.execute(
+        "EXPLAIN QUERY PLAN SELECT * FROM donation_history WHERE ts >= ? ORDER BY ts", (0.0,)
+    ).fetchall()
+    assert any("idx_donation_history_ts" in str(tuple(row)) for row in plan)

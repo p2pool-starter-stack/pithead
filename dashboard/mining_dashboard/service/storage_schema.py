@@ -251,6 +251,9 @@ class StorageSchemaMixin:
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_blocks_ts ON blocks(ts)")
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_xvb_history_ts ON xvb_history(ts)")
         self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_donation_history_ts ON donation_history(ts)"
+        )
+        self._conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_network_history_ts ON network_history(ts)"
         )
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_disk_growth_ts ON disk_growth(ts)")
