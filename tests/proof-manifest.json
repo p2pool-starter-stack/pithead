@@ -7785,6 +7785,7 @@
         "tests/integration/selftest/selftest-tari-mode-off.sh",
         "tests/integration/selftest/selftest-tari-restore-marker.sh",
         "tests/integration/selftest/selftest-tari-wallet.sh",
+        "tests/integration/selftest/selftest-telemetry-schema-drift.sh",
         "tests/integration/selftest/selftest-tor-control-dial.sh",
         "tests/integration/selftest/selftest-tor-probe-fault.sh",
         "tests/integration/selftest/selftest-uninstall-round-trip.sh",
