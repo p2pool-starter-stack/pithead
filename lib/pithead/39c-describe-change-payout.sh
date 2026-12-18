@@ -43,6 +43,7 @@ describe_payout_change() {
         msg=""
         if [ "${PAYOUT_NODE_REMOTE:-false}" = true ]; then
             if [ -n "$3" ]; then msg="Payout scans reach the remote node through Tor."; else msg="Payout scans reach the remote node directly; its operator sees this host's IP address."; fi
+            msg+="$(payout_view_key_remote_warning)"
         fi
         ;;
     *) return 1 ;;

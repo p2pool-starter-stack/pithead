@@ -38,6 +38,11 @@ assert_eq "remote payout scan points at the configured node" "$(rp_env MONERO_NO
 assert_eq "remote payout adds the wallet profile without a local node" "$(rp_env COMPOSE_PROFILES)" "payout_confirm"
 assert_not_contains "remote payout never prints the view key" "$out" "$PAYOUT_VIEW1"
 assert_contains "apply prints the shared warning for a view key on a remote node" "$out" "$SHARED_WARNING"
+assert_eq "the shell warning is the shared string, exactly" "$(PAYOUT_NODE_REMOTE=true run_sourced "$SANDBOX" payout_view_key_remote_warning)" " $SHARED_WARNING"
+dry="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply --dry-run 2>&1)"
+assert_contains "apply --dry-run prints the shared warning for a view key on a remote node" "$dry" "$SHARED_WARNING"
+porcelain_err="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply --dry-run --porcelain 2>&1 >/dev/null)"
+assert_not_contains "the porcelain preview leaves the apply warning out of stderr" "$porcelain_err" "$SHARED_WARNING"
 
 seed_env
 rp_config performance remote node.example.com
@@ -99,6 +104,10 @@ assert_not_contains "the key preview never prints the key" "$out" "$PAYOUT_VIEW1
 assert_contains "setting the key on a remote node carries the shared warning" "$out" "$SHARED_WARNING"
 out="$(rp_preview 192.168.1.5 "" MONERO_VIEW_KEY "$PAYOUT_VIEW1" "$PAYOUT_VIEW2")"
 assert_contains "changing the key on a remote node carries the shared warning" "$out" "$SHARED_WARNING"
+out="$(rp_preview 192.168.1.5 "" MONERO_NODE_HOST 10.0.0.9 192.168.1.5)"
+assert_contains "pointing the active view key at another node carries the shared warning" "$out" "$SHARED_WARNING"
+out="$(rp_preview 192.168.1.5 "" PAYOUT_NODE_PROXY 172.28.0.25:9050 "")"
+assert_contains "dropping Tor for the active view key carries the shared warning" "$out" "$SHARED_WARNING"
 out="$(rp_preview 192.168.1.5 "" PAYOUT_NODE_REMOTE true false)"
 assert_contains "leaving remote mode previews the local node" "$out" "return to the local Monero node"
 out="$(MONERO_REMOTE_HOST="" PAYOUT_NODE_REMOTE=false run_sourced "$SANDBOX" describe_change MONERO_VIEW_KEY "" "$PAYOUT_VIEW1")"
