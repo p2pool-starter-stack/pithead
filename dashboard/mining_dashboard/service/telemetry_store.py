@@ -23,14 +23,9 @@ from typing import Any
 
 from mining_dashboard.config.config import HISTORY_RETENTION_SEC
 
-# v1.7 telemetry backbone retention (#196 Wave-0 proposal), living with the writers that are its
-# only consumers. disk_growth is permanent (no pruning — a small table, like payouts); the other
-# two extend the existing 30-day HISTORY_RETENTION_SEC convention. Each table gets its OWN
-# retention (independent of `history`'s), by design. Both names are re-exported from
-# `storage_service` so that import surface is unchanged by the split (#1369).
-XVB_HISTORY_RETENTION_SEC = HISTORY_RETENTION_SEC  # 30 days
+XVB_HISTORY_RETENTION_SEC = HISTORY_RETENTION_SEC
 DONATION_HISTORY_RETENTION_SEC = HISTORY_RETENTION_SEC
-NETWORK_HISTORY_RETENTION_SEC = 90 * 24 * 3600  # 90 days
+NETWORK_HISTORY_RETENTION_SEC = 90 * 24 * 3600
 
 
 class TelemetryStoreMixin:
@@ -104,7 +99,7 @@ class TelemetryStoreMixin:
                         "VALUES (?, ?, ?, ?)",
                         (ts, routed_fraction, mode, 1 if ok else 0),
                     )
-                    if random.random() < 0.05:  # noqa: S311 — pruning sampler, not a security context
+                    if random.random() < 0.05:  # noqa: S311
                         self._conn.execute(
                             "DELETE FROM donation_history WHERE ts < ?",
                             (ts - DONATION_HISTORY_RETENTION_SEC,),

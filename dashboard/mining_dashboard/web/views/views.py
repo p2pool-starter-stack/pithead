@@ -36,9 +36,6 @@ from mining_dashboard.service.payout_identity import configured_wallet_id
 from mining_dashboard.version import resolve_version
 from mining_dashboard.web.miner_connection import stratum_state
 from mining_dashboard.web.views.charts import build_chart
-
-# The header's address block lives in web/views/header.py (#1853): the hostname/IP line and the
-# .onion URL under it are ways IN to the machine, not readings off it.
 from mining_dashboard.web.views.donation_views import build_donation, build_donation_history
 from mining_dashboard.web.views.header import dashboard_onion, host_display_addr
 from mining_dashboard.web.views.infra_views import (
@@ -347,8 +344,6 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         ),
         "tari": build_tari(data),
         "workers": build_workers(data.get("workers", []), data.get("rigforge_release")),
-        # Fleet power draw / efficiency and (once a price is set) net profit after power (#260),
-        # with live feed prices (#520) when dashboard.energy.price_feed is on.
         "energy": build_energy(data.get("workers", []), data.get("prices")),
         "proxy_summary": build_proxy_summary(data),
         # Persisted per-poll share-health deltas + trailing 24h reject rate (#116). Kept out of
