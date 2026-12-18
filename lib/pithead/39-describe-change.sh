@@ -356,7 +356,6 @@ describe_change() {
         msg="Tari payout wallet birthday: $old → $new (days since 2022-01-01) — only affects a first-time wallet creation."
         ;;
     TARI_SPEND_PUBLIC_KEY | TARI_WALLET_GRPC_ADDRESS | TARI_WALLET_SECRET_FILE)
-        # The last two are fixed internals that co-change with the view-key toggle and stay silent. The FIRST is OPERATOR-SETTABLE (tari.spend_public_key) and must never be: an empty message never reaches the porcelain (40-apply-and-render.sh drops the row), which is all control_approval_gate reads — so a silent settable key commits with no typed token and no approval. It is a PUBLIC key, safe to echo.
         if [ "$key" = TARI_SPEND_PUBLIC_KEY ]; then msg="Tari payout confirmation spend key: ${old:-unset} → ${new:-unset}."; else msg=""; fi
         ;;
     PROXY_AUTH_TOKEN)
@@ -369,7 +368,11 @@ describe_change() {
         esac
         ;;
     TARI_EXPLORER_URL)
-        msg="Tari explorer URL updated — the dashboard container is recreated."
+        if [ -z "$new" ]; then
+            msg="Tari explorer reference DISABLED — URL cleared; the dashboard container is recreated."
+        else
+            msg="Tari explorer URL updated — the dashboard container is recreated."
+        fi
         ;;
     *TOKEN* | *PASS* | *SECRET* | *AUTH* | *KEY* | *CREDENTIAL* | *COOKIE*)
         msg="$key updated — the value is not shown."

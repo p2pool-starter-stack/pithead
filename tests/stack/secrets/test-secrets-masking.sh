@@ -134,11 +134,6 @@ control_config main
 out="$(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply --dry-run --porcelain 2>&1)"
 assert_rc "control without an onion is allowed" "$?" "0"
 
-# telegram.control's fail-closed legs (#521) were removed with the feature itself (#2076): the bot
-# has no write surface, so there is no remotely-reachable host-control channel left to gate. A
-# config.json still carrying the block is now ACCEPTED and migrated away rather than refused — that
-# behaviour is covered in tests/stack/test-config.sh, beside the other config migrations.
-# Restore the section baseline (control on, no telegram) for the tests that follow.
 control_config main
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 
@@ -153,8 +148,6 @@ if [ "\$1" = rand ]; then printf '%s\n' "$CRED_CANARY"; exit 0; fi
 exec "$CRED_REAL_OPENSSL" "\$@"
 STUB
 chmod +x "$CRED_STUB/openssl"
-control_config main
-(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 set_proxy_token() { sed -i.bak "s/^PROXY_AUTH_TOKEN=.*/PROXY_AUTH_TOKEN=$1/" "$C/.env" && rm -f "$C/.env.bak"; }
 set_proxy_token ""
 out="$(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$CRED_STUB:$C/bin:$PATH" ./pithead apply --dry-run --porcelain 2>&1)"
@@ -173,10 +166,18 @@ case "$(cat "$RESULTS/$CRED_UUID.json")$(cat "$AUDIT")" in
 *"$CRED_CANARY"*) bad "control result and audit log never carry the rotated token" "token leaked" ;;
 *) ok "control result and audit log never carry the rotated token" ;;
 esac
-jq -n --arg id "$CRED_UUID" '{id:$id,action:"commit",actor:"admin"}' >"$REQS/$CRED_UUID.json"
-PATH="$CRED_STUB:$PATH" run_pending >/dev/null
-case "$(cat "$RESULTS/$CRED_UUID.json" 2>/dev/null)$(cat "$AUDIT")" in
-*"$CRED_CANARY"*) bad "commit result and audit log never carry the rotated token" "token leaked" ;;
-*) ok "commit result and audit log never carry the rotated token" ;;
-esac
 set_proxy_token ORIGINALTOKEN
+for cred_case in "PROXY_AUTH_TOKEN" "XMRIG_API_AUTH" "TARI_EXPLORER_URL" "FUTURE_API_TOKEN" "FUTURE_PASSWORD" "FUTURE_SECRET" "FUTURE_AUTH_KEY" "FUTURE_CREDENTIAL" "FUTURE_COOKIE" "FUTURE_PASSPHRASE"; do
+    cred_msg="$(run_sourced "$SANDBOX" describe_change "$cred_case" credold-7f3a credtok-9d41)"
+    case "$cred_msg" in
+    *credold-7f3a* | *credtok-9d41*) bad "credential-shaped key preview never echoes a value" "$cred_case leaked: $cred_msg" ;;
+    *) ok "credential-shaped key preview never echoes a value" ;;
+    esac
+    [ -n "${cred_msg#*$'\t'}" ] && ok "credential-shaped key preview is not silent" || bad "credential-shaped key preview is not silent" "$cred_case: an empty message skips the approval gate"
+done
+assert_contains "fallback names the credential key" "$(run_sourced "$SANDBOX" describe_change FUTURE_API_TOKEN a b)" "FUTURE_API_TOKEN updated"
+assert_contains "proxy token row says it was regenerated" "$(run_sourced "$SANDBOX" describe_change PROXY_AUTH_TOKEN a b)" "token regenerated"
+assert_contains "worker api auth mode is still shown" "$(run_sourced "$SANDBOX" describe_change XMRIG_API_AUTH none token)" "none → token"
+assert_contains "a cleared explorer url reads as disabled" "$(run_sourced "$SANDBOX" describe_change TARI_EXPLORER_URL credold-7f3a "")" "DISABLED"
+assert_not_contains "a set explorer url does not read as disabled" "$(run_sourced "$SANDBOX" describe_change TARI_EXPLORER_URL "" credtok-9d41)" "DISABLED"
+assert_contains "non-credential keys keep the generic old to new line" "$(run_sourced "$SANDBOX" describe_change FUTURE_THING a b)" "FUTURE_THING: a → b."

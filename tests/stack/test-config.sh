@@ -143,17 +143,6 @@ case "$ntfy_tok_msg" in
 *oldntfysec* | *newntfysec*) bad "ntfy token value not leaked in preview" "leaked: $ntfy_tok_msg" ;;
 *) ok "ntfy token value not leaked in preview" ;;
 esac
-for cred_case in "PROXY_AUTH_TOKEN" "XMRIG_API_AUTH" "TARI_EXPLORER_URL" "FUTURE_API_TOKEN" "FUTURE_PASSWORD" "FUTURE_SECRET" "FUTURE_AUTH_KEY" "FUTURE_CREDENTIAL" "FUTURE_COOKIE" "FUTURE_PASSPHRASE"; do
-    cred_msg="$(run_sourced "$SANDBOX" describe_change "$cred_case" credold-7f3a credtok-9d41)"
-    case "$cred_msg" in
-    *credold-7f3a* | *credtok-9d41*) bad "credential-shaped key preview never echoes a value" "$cred_case leaked: $cred_msg" ;;
-    *) ok "credential-shaped key preview never echoes a value" ;;
-    esac
-    [ -n "${cred_msg#*$'\t'}" ] && ok "credential-shaped key preview is not silent" || bad "credential-shaped key preview is not silent" "$cred_case: an empty message skips the approval gate"
-done
-assert_contains "fallback names the credential key" "$(run_sourced "$SANDBOX" describe_change FUTURE_API_TOKEN a b)" "FUTURE_API_TOKEN updated"
-assert_contains "worker api auth mode is still shown" "$(run_sourced "$SANDBOX" describe_change XMRIG_API_AUTH none token)" "none → token"
-assert_contains "non-credential keys keep the generic old to new line" "$(run_sourced "$SANDBOX" describe_change FUTURE_THING a b)" "FUTURE_THING: a → b."
 assert_contains "notify tor change states the routing rule" \
     "$(run_sourced "$SANDBOX" describe_change NOTIFY_TOR true false)" "private IP literal host and ride Tor otherwise"
 case "$tg_tok_msg" in
