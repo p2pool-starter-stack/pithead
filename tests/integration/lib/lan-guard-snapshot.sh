@@ -28,10 +28,13 @@ if timeout --kill-after=1 3 bash -c 'source ./pithead >/dev/null 2>&1 && lan_gua
 else
     printf 'guard=not-enforced-or-unavailable\n'
 fi
-if unit=$(timeout --kill-after=1 3 systemctl show pithead-lan-check.service \
-    -p LoadState -p ActiveState -p SubState -p Result -p ExecMainStatus \
-    -p ExecMainStartTimestampMonotonic -p ExecMainExitTimestampMonotonic 2>/dev/null); then
-    printf '%s\n' "$unit" | grep -E '^(LoadState|ActiveState|SubState|Result|ExecMainStatus|ExecMainStartTimestampMonotonic|ExecMainExitTimestampMonotonic)=[a-zA-Z0-9-]+$'
-else
-    printf 'lan_check=unavailable\n'
-fi
+for name in pithead-lan-check.service pithead-lan-guard.service pithead-lan-hold.service; do
+    printf 'unit=%s\n' "$name"
+    if unit=$(timeout --kill-after=1 3 systemctl show "$name" \
+        -p LoadState -p ActiveState -p SubState -p Result -p ExecMainStatus \
+        -p ExecMainStartTimestampMonotonic -p ExecMainExitTimestampMonotonic 2>/dev/null); then
+        printf '%s\n' "$unit" | grep -E '^(LoadState|ActiveState|SubState|Result|ExecMainStatus|ExecMainStartTimestampMonotonic|ExecMainExitTimestampMonotonic)=[a-zA-Z0-9-]+$'
+    else
+        printf 'unit_state=unavailable\n'
+    fi
+done
