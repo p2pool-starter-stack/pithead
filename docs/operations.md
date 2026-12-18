@@ -827,6 +827,22 @@ preserves the destination's file in `data/monero`, `data/tari`, and `data/p2pool
 install may already have synced chain data, and replacing it would force a resync. It still adds
 files that only the archive has. The wizard replaces its Tor and dashboard directories normally.
 
+The fixed files have specific permissions: `config.json` and `.env` carry secrets and stay owner-only
+(600); the `Caddyfile` is restored as world-readable (644) because the `caddy` container runs as root
+with `cap_drop: ALL` and no `CAP_DAC_OVERRIDE`, so a 600 file would leave it permission-denied on
+its bind mount for the rest of the appliance's life (#2329).
+
+`./pithead restore` copies the archive once into a private staging directory, so every check and
+the extraction read the same bytes; that directory is removed when restore exits.
+
+If `./pithead restore` fails, or is interrupted, while it installs a fixed file, clears the dashboard
+database sidecars or copies a data directory, it puts `config.json`, `.env` and the `Caddyfile` back
+as they were before the restore and removes any of them that the restore added. It does not undo the
+data: directories copied before the failure, and the one being copied when it failed, keep the
+archive's files, and dashboard database sidecars it had removed stay removed. A failure after the
+last data directory is copied leaves the restored files in place. A previous file restore cannot put
+back stays beside its original name as a `.restore-old` copy, and restore names that copy.
+
 When the administrative archive contains `mining_data.db`, restore removes the destination's
 WAL, shared-memory and rollback-journal sidecars before copying the archived database and its
 sidecars. A crashed destination writer's committed rows cannot override the archived rows.
