@@ -136,6 +136,15 @@ cfo_probe_detects_case() {
     printf '%s\n' "${GNU_FEATURES[@]}" | grep -qx -- "$want"
 }
 
+cfo_probe_split_write_case() {
+    local shim="$1"
+    mkdir -p "$shim" || return 1
+    printf '#!/bin/sh\nprintf "8\\t%%s\\n" "${3:-probe-dir}"\nsleep 0.2\nprintf "8\\ttotal\\n"\n' >"$shim/du"
+    chmod +x "$shim/du"
+    PATH="$shim:$PATH" detect_coreutils || return 1
+    ! grep -qx -- 'du -sk' <<<"$(printf '%s\n' "${GNU_FEATURES[@]}")"
+}
+
 cfo_doctor_case() {
     local mode="$1" appliance="$2" out
     CFO_BANNER="$3"
@@ -223,6 +232,10 @@ if [ "$(uname -s)" = Linux ]; then
         cfo_probe_detects_case "$ROOT/shim-timeout" 'timeout -k' timeout
     run_case "detect_coreutils reports an nproc that prints no count" \
         cfo_probe_detects_case "$ROOT/shim-nproc" nproc nproc
+    run_case "detect_coreutils reports a du that fails" \
+        cfo_probe_detects_case "$ROOT/shim-du-broken" 'du -sk' du
+    run_case "detect_coreutils does not report a working du missing when its lines arrive in separate writes" \
+        cfo_probe_split_write_case "$ROOT/shim-du-split"
 else
     it_pass "detect_coreutils behavior asserts are Linux-only; BSD userland is out of scope (#4495)"
 fi
