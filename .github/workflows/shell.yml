@@ -203,6 +203,8 @@ jobs:
         run: python3 tests/stack/standalone/test_clearnet_attestation.py
       - name: Run stratum port preflight contract
         run: python3 tests/stack/standalone/test_stratum_port.py
+      - name: Run Caddyfile adapt-gate classification
+        run: bash tests/stack/standalone/test_caddy_adapt_gate.sh
       - name: Test-inventory drift check
         run: bash tests/inventory.sh > /dev/null
       - name: Run integration harness self-test
