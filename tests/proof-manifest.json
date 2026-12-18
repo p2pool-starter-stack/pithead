@@ -6393,6 +6393,8 @@
         "dashboard/tests/service/workers/test_worker_adopt.py",
         "dashboard/tests/service/workers/test_worker_change_audit.py",
         "dashboard/tests/service/workers/test_worker_config_surrogates.py",
+        "dashboard/tests/service/workers/test_worker_identity.py",
+        "dashboard/tests/service/workers/test_worker_identity_tracker.py",
         "dashboard/tests/service/workers/test_worker_name_space_cap.py",
         "dashboard/tests/service/workers/test_worker_presence.py",
         "dashboard/tests/service/workers/test_worker_refresh.py",
