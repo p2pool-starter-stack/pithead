@@ -28,6 +28,7 @@ class OnionStateTests(unittest.TestCase):
         self.tor.mkdir()
         self.env = self.root / ".env"
         self.marker = self.root / ".env.apply-incomplete"
+        self.caddy_marker = self.root / ".env.caddy-restart-pending"
         self.original = b"DASHBOARD_ONION_ADDRESS=placeholder\nOPAQUE_STATE=baseline\n"
         self.env.write_bytes(self.original)
         self.env.chmod(0o600)
@@ -62,6 +63,7 @@ class OnionStateTests(unittest.TestCase):
         metadata, target = state.load(snapshot)
         state.restore(snapshot, metadata, target)
         self.marker.unlink()
+        self.caddy_marker.unlink()
         state.verify(snapshot, metadata, target)
 
     def test_restore_marks_a_recreate_until_apply_clears_it(self):
@@ -71,12 +73,13 @@ class OnionStateTests(unittest.TestCase):
         with patch.object(state, "atomic_copy", side_effect=OSError("injected failure")):
             with self.assertRaises(OSError):
                 state.restore(snapshot, metadata, target)
-        self.assertEqual(self.marker.read_bytes(), b"")
-        self.assertEqual(self.marker.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(
-            [self.marker.stat().st_uid, self.marker.stat().st_gid],
-            [self.env.stat().st_uid, self.env.stat().st_gid],
-        )
+        for marker in (self.marker, self.caddy_marker):
+            self.assertEqual(marker.read_bytes(), b"")
+            self.assertEqual(marker.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(
+                [marker.stat().st_uid, marker.stat().st_gid],
+                [self.env.stat().st_uid, self.env.stat().st_gid],
+            )
         self.marker.write_text("rearm-sync-gate\n")
         state.restore(snapshot, metadata, target)
         self.assertEqual(self.marker.read_text(), "rearm-sync-gate\n")
@@ -85,6 +88,10 @@ class OnionStateTests(unittest.TestCase):
                 state.verify(snapshot, metadata, target)
         self.assertEqual(output.getvalue(), "hardening onion baseline differs: recreate-pending\n")
         self.marker.unlink()
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(ValueError, "differs"):
+                state.verify(snapshot, metadata, target)
+        self.caddy_marker.unlink()
         state.verify(snapshot, metadata, target)
         self.marker.symlink_to(self.root / "absent")
         with self.assertRaisesRegex(ValueError, "unsafe recreate marker"):
@@ -209,6 +216,7 @@ class OnionStateTests(unittest.TestCase):
         metadata, target = state.load(snapshot)
         state.restore(snapshot, metadata, target)
         self.marker.unlink()
+        self.caddy_marker.unlink()
         self.env.write_bytes(self.original + b"EXTRA=corruption\n")
         with redirect_stderr(io.StringIO()) as output:
             with self.assertRaisesRegex(ValueError, "differs"):

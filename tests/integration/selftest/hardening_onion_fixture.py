@@ -41,7 +41,9 @@ apply)
         envset DASHBOARD_ONION_ADDRESS "$(printf 'b%.0s' $(seq 56)).onion" .env.next
         envset DASHBOARD_ONION_CLIENT_PRIVKEY "SYNTHETICCLIENTKEY" .env.next
     fi
-    if cmp -s .env .env.next && [ ! -e .env.apply-incomplete ]; then
+    changed=0
+    cmp -s .env .env.next || changed=1
+    if [ "$changed" = 0 ] && [ ! -e .env.apply-incomplete ]; then
         rm -f .env.next
         echo "apply-result unchanged" >>"$STUB/events.log"
         exit 0
@@ -59,7 +61,8 @@ apply)
         exit 1
     fi
     cp .env "$STUB/running.env"
-    rm -f .env.apply-incomplete "$STUB/tor-stopped"
+    if [ "$changed" = 1 ] || [ -e .env.caddy-restart-pending ]; then cp .env "$STUB/caddy.loaded"; fi
+    rm -f .env.apply-incomplete .env.caddy-restart-pending "$STUB/tor-stopped"
     echo "apply-result ok" >>"$STUB/events.log" ;;
 onion-client-key)
     if [ "$(envget DASHBOARD_ONION_ENABLED)" = true ] && [ "$(envget DASHBOARD_ONION_CLIENT_AUTH)" = true ] &&
@@ -102,7 +105,7 @@ ps) echo synthetic ;;
 inspect)
     if [ "${2:-}" = dashboard ]; then cat "$STUB/running.env"; else echo '[{"Mounts":[]}]'; fi ;;
 exec)
-    if [ "${2:-}" = caddy ]; then jq -Rs '{loaded: .}' "$STUB/running.env"; exit 0; fi
+    if [ "${2:-}" = caddy ]; then jq -Rs '{loaded: .}' "$STUB/caddy.loaded"; exit 0; fi
     echo "touch: cannot touch '/.rootfs-write-probe': Read-only file system"; exit 1 ;;
 run)
     addr="" stdin_key=0
@@ -218,6 +221,7 @@ def drive(
         (box / ".env").write_text(entry_env + f"TOR_DATA_DIR={box / 'tor'}\n")
         (box / ".env").chmod(0o600)
         (s / "running.env").write_bytes((box / ".env").read_bytes())
+        (s / "caddy.loaded").write_bytes((box / ".env").read_bytes())
         (box / "tor").mkdir()
         helper = box / "tests/integration/lib/hardening_onion_state.py"
         helper.parent.mkdir(parents=True)

@@ -63,18 +63,22 @@ def atomic_copy(source, target):
         temporary.unlink(missing_ok=True)
 
 
+MARKERS = (".env.apply-incomplete", ".env.caddy-restart-pending")
+
+
 def mark_recreate(owner):
-    marker = Path.cwd() / ".env.apply-incomplete"
-    try:
-        descriptor = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
-        if marker.is_symlink() or not marker.is_file():
-            raise ValueError("unsafe recreate marker") from None
-        return
-    try:
-        os.fchown(descriptor, *owner)
-    finally:
-        os.close(descriptor)
+    for name in MARKERS:
+        marker = Path.cwd() / name
+        try:
+            descriptor = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            if marker.is_symlink() or not marker.is_file():
+                raise ValueError("unsafe recreate marker") from None
+            continue
+        try:
+            os.fchown(descriptor, *owner)
+        finally:
+            os.close(descriptor)
 
 
 def write_state(snapshot, state):
@@ -251,7 +255,7 @@ def verify(snapshot, state, target):
             ("onion-identity", identity(target) != state["identity"]),
             (
                 "recreate-pending",
-                os.path.lexists(Path.cwd() / ".env.apply-incomplete"),
+                any(os.path.lexists(Path.cwd() / name) for name in MARKERS),
             ),
         )
         if differs

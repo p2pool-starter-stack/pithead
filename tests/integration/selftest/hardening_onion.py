@@ -18,7 +18,7 @@ RUN_RESTORED = "original config and secrets restored exactly"
 SKIP_LEG = "dashboard onion external reachability"
 BENCH = (
     "B1 tier4-e2e hardening job on the PR head: completed, baseline_verified, evidence and manifest name HEAD",
-    "B2 authorized reachability, keyless refusal, recovery and control-unit cleanup execute and pass",
+    "B2 authorized reachability, keyless refusal, recovery, control-unit cleanup and the running-state restore execute and pass",
 )
 results = []
 
@@ -233,14 +233,20 @@ report(
 )
 
 run = drive(restore_fail="1", entry_auth=False, run_level="1")
+again = drive(tor_start_fail="1", entry_auth=False, run_level="1")
 report(
     "C16 a failed phase restore is finished before the run-level restore, which the EXIT hook leaves in place",
     verdicts(run, RESTORED) == ["fail"]
     and verdicts(run, RUN_RESTORED) == ["pass"]
     and run["final"] == BASELINE
-    and not run["recovery"],
+    and not run["recovery"]
+    and verdicts(again, RESTORED) == ["fail"]
+    and again["final"] == BASELINE
+    and again["recovery"],
     f"phase restore {verdicts(run, RESTORED)}, run-level restore {verdicts(run, RUN_RESTORED)}, "
-    f"final config is the run baseline {run['final'] == BASELINE}, recovery copies left {run['recovery']}",
+    f"final config is the run baseline {run['final'] == BASELINE}, recovery copies left {run['recovery']}, "
+    f"after a second failure: final config is the run baseline {again['final'] == BASELINE}, "
+    f"recovery copies kept {again['recovery']}",
 )
 
 if args.selftest:
@@ -275,8 +281,8 @@ else:
     text = ANSI.sub("", log.read_text(errors="replace")) if log.is_file() else ""
     run = {"rows": parse_rows(text)}
     skipped = re.search(rf"^\s*- \[[a-z-]+\] leg\s+{re.escape(SKIP_LEG)}", text, re.M) is not None
-    r, c, u, k, restored = (
-        verdicts(run, name) for name in (REACH, RECOVER, UNITS, KEYLESS, RESTORED)
+    r, c, u, k, restored, running = (
+        verdicts(run, name) for name in (REACH, RECOVER, UNITS, KEYLESS, RESTORED, RUNNING)
     )
     report(
         BENCH[1],
@@ -290,8 +296,11 @@ else:
         and "pass" in k
         and "fail" not in k
         and "pass" in restored
-        and "fail" not in restored,
-        f"reachability {r}, keyless refusal {k}, recovery {c}, onion leg skipped {skipped}, units {u}, exact restoration {restored}",
+        and "fail" not in restored
+        and "pass" in running
+        and "fail" not in running,
+        f"reachability {r}, keyless refusal {k}, recovery {c}, onion leg skipped {skipped}, units {u}, "
+        f"exact restoration {restored}, running state {running}",
     )
 
 print(
