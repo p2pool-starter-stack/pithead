@@ -40,6 +40,41 @@ export function trackingNotice(summary) {
   return null;
 }
 
+export function receivedTotals(state) {
+  return [
+    {
+      chain: "monero",
+      unit: "XMR",
+      digits: 12,
+      key: "xmr_all",
+      summary: state?.earnings?.confirmed,
+    },
+    ...(state?.tari?.active === true
+      ? [
+          {
+            chain: "tari",
+            unit: "XTM",
+            digits: 6,
+            key: "xtm_all",
+            summary: state?.earnings?.tari_confirmed,
+          },
+        ]
+      : []),
+  ]
+    .filter(({ summary }) => summary?.enabled === true)
+    .map(({ chain, unit, digits, key, summary }) => {
+      const value = summary[key];
+      const notice = trackingNotice(summary);
+      return {
+        chain,
+        unit,
+        notice,
+        text:
+          Number.isFinite(value) && value >= 0 ? `${value.toFixed(digits)} ${unit}` : "Unavailable",
+      };
+    });
+}
+
 export function xvbLine(state, connected) {
   const enabled = state?.xvb_calc?.enabled;
   if (typeof enabled !== "boolean")
