@@ -9,12 +9,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 FIXTURE = Path(__file__).with_name("test_tor_saturated_image.sh")
+TEMPLATE = Path(__file__).resolve().parents[3] / "build" / "tor" / "torrc.template"
 
 # These functions emulate only daemon I/O. The fixture's assertions, readiness,
 # shutdown ordering, state moves and EXIT diagnostics execute unchanged under sh.
 STUBS = r"""
 tor() {
     starts=$((starts + 1))
+    grep -qx 'AvoidDiskWrites 1' "$2" || return 9
     if [ "$mode" = start_failure ]; then
         echo 'fixture daemon refused startup' >>"$dir/offline.log"
         return 7
@@ -70,7 +72,7 @@ running=false
 
 
 class OfflineTorFixtureTest(unittest.TestCase):
-    def run_fixture(self, mode):
+    def run_fixture(self, mode, template=TEMPLATE):
         with tempfile.TemporaryDirectory(
             dir=os.environ.get("TMPDIR") or os.environ.get("RUNNER_TEMP")
         ) as scratch:
@@ -84,6 +86,7 @@ class OfflineTorFixtureTest(unittest.TestCase):
                 "from pathlib import Path\n"
                 "guest = sys.stdin.read().replace('/var/lib/tor', os.environ['GUEST_DIR'])\n"
                 "guest = guest.replace('/usr/local/bin/tor-healthcheck.sh', 'false')\n"
+                "guest = guest.replace('/etc/tor/torrc.template', os.environ['TEMPLATE'])\n"
                 "prefix = Path(os.environ['STUB_FILE']).read_text()\n"
                 "sys.exit(subprocess.run(['sh'], input=prefix + guest, text=True).returncode)\n"
             )
@@ -98,6 +101,7 @@ class OfflineTorFixtureTest(unittest.TestCase):
                     "TMPDIR": str(root),
                     "GUEST_DIR": str(root / "guest"),
                     "STUB_FILE": str(root / "stubs"),
+                    "TEMPLATE": str(template),
                 },
                 text=True,
                 stdout=subprocess.PIPE,
@@ -113,6 +117,25 @@ class OfflineTorFixtureTest(unittest.TestCase):
         self.assertIn("PASS: automatic repair persists an empty", result.stdout)
         self.assertIn("PASS: stop, move, start clears", result.stdout)
         self.assertIn("Tor offline recovery assertions complete", result.stdout)
+
+    def test_offline_tor_runs_with_the_shipped_avoid_disk_writes(self):
+        with tempfile.TemporaryDirectory(
+            dir=os.environ.get("TMPDIR") or os.environ.get("RUNNER_TEMP")
+        ) as scratch:
+            template = Path(scratch) / "torrc.template"
+            template.write_text(
+                "".join(
+                    line
+                    for line in TEMPLATE.read_text().splitlines(keepends=True)
+                    if line.strip() != "AvoidDiskWrites 1"
+                )
+            )
+            result = self.run_fixture("repair", template)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn(
+            "FAIL: offline Tor phase: copy the shipped AvoidDiskWrites setting",
+            result.stdout,
+        )
 
     def test_legacy_shutdown_write_and_manual_recovery_run(self):
         result = self.run_fixture("legacy")
