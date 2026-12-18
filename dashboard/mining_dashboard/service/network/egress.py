@@ -6,6 +6,7 @@ import ipaddress
 from urllib.parse import urlsplit
 
 from mining_dashboard.config import config
+from mining_dashboard.config.donation_destination import load_destination
 from mining_dashboard.helper.http import is_private_ip_literal_url
 from mining_dashboard.service.health import tari_health
 from mining_dashboard.service.network.clearnet_sync import tor_attested
@@ -17,6 +18,7 @@ from mining_dashboard.service.network.topology_graph import (
     TOR,
     UNKNOWN,
     _notify_route,
+    _project_donation_route,
     _xvb_route,
     node_route,
 )
@@ -72,6 +74,7 @@ def compute_egress_posture(
     xvb_standby_source="",
     tor_auto_heal=False,
     tari_explorer=False,
+    project_donation_route=None,
 ):
     """Pure derivation of the egress posture from config knobs. Returns ``{components, summary}``."""
     xvb = _xvb_route(xvb_enabled, xvb_tor)
@@ -120,9 +123,13 @@ def compute_egress_posture(
             "firewalled": True,
             "conns": [
                 {"to": "upstream pool (local p2pool stratum)", "route": LOCAL},
-                # XvB donation mining dials eu.xmrvsbeast.com via the proxy's per-pool socks5 (#166).
                 {"to": "XvB donation pool", "route": xvb},
-                {"to": "dev donation", "route": INACTIVE},  # --donate-level 0 (#166)
+                *(
+                    [{"to": "Pithead project donation", "route": project_donation_route}]
+                    if project_donation_route is not None
+                    else []
+                ),
+                {"to": "xmrig-proxy built-in fee", "route": INACTIVE},
             ],
         },
         {
@@ -173,6 +180,7 @@ def compute_egress_posture(
                 (comp["name"] in ("monerod", "tari") and "initial" in conn["to"])
                 or (comp["name"] == "p2pool" and conn["to"] == "sidechain P2P peers")
                 or (comp["name"] == "xmrig-proxy" and conn["to"] == "XvB donation pool")
+                or (comp["name"] == "xmrig-proxy" and conn["to"] == "Pithead project donation")
             ):
                 conn["chosen_clearnet"] = True
                 chosen += 1
@@ -203,6 +211,11 @@ def compute_egress_posture(
             label += (
                 "; " if label else ""
             ) + "XvB clearnet by your choice: your IP is visible to the pool"
+        if project_donation_route == CLEARNET:
+            label += (
+                ("; " if label else "")
+                + "Project donation over clearnet by your choice: your IP is visible to the project endpoint"
+            )
     elif unverified:
         label = f"{unverified} egress path(s) unverified; Tor-only status cannot be confirmed"
     elif blocked:
@@ -245,6 +258,9 @@ def egress_posture_from_config():
         telegram_enabled=config.TELEGRAM_ENABLED,
         price_feed_enabled=config.DASHBOARD_ENERGY["price_feed"],
         xvb_standby_source=config.XVB_STANDBY_SOURCE,
+        project_donation_route=_project_donation_route(
+            load_destination()["available"], config.DONATION_ENABLED, config.DONATION_TOR_ENABLED
+        ),
         **_shared_knobs(),
     )
 
