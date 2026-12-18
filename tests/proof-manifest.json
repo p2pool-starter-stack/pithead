@@ -7650,6 +7650,7 @@
       "pull_request_paths": "all",
       "tests": [
         "scripts/lint/proof-manifest.py",
+        "scripts/lint/test-ci-image-registries.py",
         "scripts/lint/test-ci-uv-install.py",
         "scripts/lint/test-dependabot-coverage.py",
         "scripts/lint/test-dependabot-guard.py",
