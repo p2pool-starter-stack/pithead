@@ -213,6 +213,7 @@ run_scenario() {
     # waits are pointless with --no-mining-asserts (nothing will ever connect) — skip the stall.
     wait_status_ok 240 || true
     wait_monero_synced 120 || true
+    reconcile_rig_stratum "$config"
     [ "$SKIP_MINING_ASSERTS" = "1" ] || wait_miner_running 180 || true
     # p2pool infers its sidechain from connected peers, so after a pool switch it reads "Unknown"
     # until peers on the new chain connect — wait for the dashboard to classify it (issue #54).
@@ -256,6 +257,29 @@ run_scenario() {
     [ "$IT_FAIL" -gt "$fails_before" ] && capture_artifacts "$name" "$OUT_DIR"
     restore_firewall_after_clearnet "$name" "$config"
     return 0
+}
+
+reconcile_rig_stratum() {
+    [ "$SKIP_MINING_ASSERTS" != "1" ] && [ -n "${RIG_NAME:-}" ] && [ "${CI_RIG_RECOVERY_HOLD:-0}" = 1 ] || return 0
+    if printf '%s' "$1" | jq -e '.p2pool.stratum_password | strings | length > 0' >/dev/null 2>&1; then
+        RIG_STRATUM_ROTATED=1
+        wait_borrow_rearm rotate-stratum || true
+    elif [ "${RIG_STRATUM_ROTATED:-0}" = 1 ]; then
+        wait_borrow_rearm restore-stratum && RIG_STRATUM_ROTATED=0
+    fi
+    return 0
+}
+
+finish_scenario_stratum() {
+    [ "${RIG_STRATUM_ROTATED:-0}" = 1 ] || return 0
+    it_step "re-applying the baseline config so later phases start with a matching proxy and miner (#4371)…"
+    push_config "$BASELINE_CONFIG"
+    if pithead apply -y >"$OUT_DIR/scenario-baseline.apply.log" 2>&1; then
+        wait_status_ok 240 || true
+    else
+        it_fail "baseline re-applied after the scenarios (#4371)" "see $OUT_DIR/scenario-baseline.apply.log"
+    fi
+    reconcile_rig_stratum "$BASELINE_CONFIG"
 }
 
 # A chosen chain's clearnet flag reaches its daemon even with the firewall on (#2678).

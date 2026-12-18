@@ -807,6 +807,21 @@ and `no_rig: true` for its bench-ci proof; the required safety backup runs autom
   absence of one and points at a firewall, a partition or the wrong address.
 - End-to-end mining. Workers are online (`proxy_workers >= --workers`), stratum has connections,
   and total hashes are accumulating ([#28](https://github.com/p2pool-starter-stack/pithead/issues/28)).
+  With a reserved rig, mining assertions on and the runner's recovery hold, the borrowed rig's
+  credential follows the live stack ([#4371](https://github.com/p2pool-starter-stack/pithead/issues/4371)).
+  After a scenario that sets `p2pool.stratum_password` is applied, the controller writes the stack's
+  password into the rig's pool entries whose address is exactly the bench's stratum port 3333. When
+  the stack serves stratum TLS, it also turns TLS on in those entries and pins the fingerprint from
+  `.env`. It refuses to send the credential when that fingerprint is not a 64-character hex
+  SHA-256. Other pools, including a fallback whose hostname only contains the bench's, keep their
+  own settings. When the rig already holds the same credential, nothing is rewritten or restarted.
+  The controller acknowledges once the config is written, read back and the miner service is active.
+  The scenario's own worker and hash rows then judge mining. The rig keeps the credential through
+  consecutive password scenarios. The first scenario applied without a password has the controller
+  restore the rig's pre-rotation config. If the scenarios end with the rig still rotated, the
+  harness re-applies the baseline config and restores the rig, so RigForge control, lifecycle and
+  later phases start with a matching proxy and miner. A restore is requested even when the rotation
+  was not acknowledged, and a restore with nothing to undo is a verified no-op.
 - Posture propagated. `MONERO_RPC_BIND`, `DASHBOARD_SECURE`, `XVB_ENABLED`, and `TARI_REQUIRED`
   in `.env` match the config; the Caddyfile uses the right scheme.
 - Deploying scenarios exercise LAN guard recovery; `--check` does not run this battery.

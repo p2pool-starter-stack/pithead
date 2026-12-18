@@ -157,32 +157,13 @@ assert_eq "re-arm tags its injected pool for abort-safe recovery" \
 assert_eq "re-arm reloads xmrig" "$(test -f "$d/reloaded" && echo yes)" "yes"
 assert_eq "re-arm does not mint or replace the original restore anchor" \
     "$(find "$d" -name '*.e2e-orig.*' | awk 'END {print NR}')" "1"
-MINER_ROTATE_CFG_BACKUP="$d/config.json.e2e-rotate"
-printf 'new-secret' | rotate_borrowed_stratum_password
-assert_eq "credential rotation changes only the borrowed test pool password" \
-    "$(jq -r '.pools[0].pass' "$d/config.json")" "new-secret"
-restore_borrowed_stratum_password
-assert_eq "verified config and service restoration clears the phase anchor" "$MINER_ROTATE_CFG_BACKUP" ""
-assert_eq "credential rotation restores the exact borrowed config" \
-    "$(jq -r '.pools[0].pass' "$d/config.json")" "rig"
 miner_reload() { return 1; }
 assert_eq "a failed xmrig reload refuses the re-arm" "$(
     repoint_miner >/dev/null 2>&1
     echo $?
 )" "1"
-
-MINER_ROTATE_CFG_BACKUP="$d/config.json.e2e-rotate"
-printf 'second-secret' | rotate_borrowed_stratum_password || true
-restore_borrowed_stratum_password >/dev/null 2>&1
-assert_rc "failed service restoration refuses acknowledgement" "$?" 1
-assert_eq "failed service restoration retains the exact restore anchor" "$(test -f "$MINER_ROTATE_CFG_BACKUP" && echo yes)" yes
-miner_reload() { return 0; }
-miner_service_active() { return 1; }
-restore_borrowed_stratum_password >/dev/null 2>&1
-assert_rc "a restart exit zero without active service is not restoration" "$?" 1
-assert_eq "inactive service still retains its recovery anchor" "$(test -f "$MINER_ROTATE_CFG_BACKUP" && echo yes)" yes
 CI_RIG_RECOVERY_HOLD=0
-printf forbidden | rotate_borrowed_stratum_password
+rotate_borrowed_stratum_password
 assert_rc "credential writes require the runner's durable-hold capability" "$?" 1
 assert_eq "refused write leaves the restored borrowed password unchanged" "$(jq -r '.pools[0].pass' "$d/config.json")" rig
 

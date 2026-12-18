@@ -275,6 +275,7 @@ main() {
             run_scenario "$name" "$rest" </dev/null
         done < <(scenario_matrix)
     fi
+    finish_scenario_stratum
 
     local rig_control_ok=1
     if [ "$RUN_RIGFORGE_CONTROL" = "1" ]; then
