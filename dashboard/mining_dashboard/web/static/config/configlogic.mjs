@@ -229,7 +229,8 @@ export function buildSections(cfg) {
   const byGroup = new Map();
   for (const g of LOGICAL_GROUPS) byGroup.set(g.name, []);
   byGroup.set(OTHER_GROUP, []);
-  const viewKeyOnRemoteNode = cfg?.monero?.mode === "remote" && isSecretSentinel(cfg.monero.view_key);
+  const viewKeyOnRemoteNode =
+    cfg?.monero?.mode === "remote" && isSecretSentinel(cfg.monero.view_key);
   for (const f of fields) {
     if (viewKeyOnRemoteNode && f.key === "monero.view_key") f.warning = VIEW_KEY_REMOTE_WARNING;
     byGroup.get(classifyGroup(f.key)).push(f);
