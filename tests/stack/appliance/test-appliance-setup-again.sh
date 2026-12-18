@@ -49,27 +49,26 @@ assert_rc "consumed -> rc 1 again (one keep per marker)" "$?" "1"
 assert_eq "config.json is untouched by a keep" "$(jq -r '.monero.wallet' "$SASB/config.json")" "4fixture"
 
 echo "== unit: a role's data follows the role — record_machine_role and the kept token (#1318) =="
-printf '{"pool":"10.0.0.5:3333","worker":"shed-3","access_token":"kept-token-fixture-for-shed-3"}' >"$SASB/rig.json"
+printf '{"pool":"10.0.0.5:3333","worker":"shed-3","access_token":"kept-token-fixture-for-shed-3","rig_id":"a1b2c3d4e5f60718293a4b5c6d7e8f90"}' >"$SASB/rig.json"
 run_sourced "$SASB" record_machine_role rig >/dev/null 2>&1
 [ -f "$SASB/rig.json" ] && ok "accepting rig keeps rig.json" || bad "accepting rig keeps rig.json" "removed"
 run_sourced "$SASB" record_machine_role both >/dev/null 2>&1
 [ -f "$SASB/rig.json" ] && bad "accepting a coordinator role removes rig.json (and the token in it)" "still present" ||
     ok "accepting a coordinator role removes rig.json (and the token in it)"
 assert_eq "...and the marker still lands" "$(cat "$SASB/machine-role")" "both"
-# firstboot_consume_rig: the token survives when role AND worker are unchanged; any other worker
-# carries nothing, and rig_access_token mints anew on the next render. timeout is a PATH stub so
-# the pool dial answers deterministically (the rig-miner domain's fixture).
 printf '#!/bin/bash\nexit 0\n' >"$SASB/bin/timeout"
 chmod +x "$SASB/bin/timeout"
-printf '{"pool":"10.0.0.5:3333","worker":"shed-3","access_token":"kept-token-fixture-for-shed-3"}' >"$SASB/rig.json"
+printf '{"pool":"10.0.0.5:3333","worker":"shed-3","access_token":"kept-token-fixture-for-shed-3","rig_id":"a1b2c3d4e5f60718293a4b5c6d7e8f90"}' >"$SASB/rig.json"
 printf '{"pool":"10.0.0.9:3333","worker":"shed-3"}' >"$SASB/spool/rig-request.json"
 PATH="$SASB/bin:$PATH" run_sourced "$SASB" firstboot_consume_rig "$SASB/spool" >/dev/null 2>&1
 assert_rc "same worker, new pool -> accepted" "$?" "0"
 assert_eq "same worker: the token is KEPT (the coordinator adopted this worker with it)" "$(jq -r '.access_token' "$SASB/rig.json")" "kept-token-fixture-for-shed-3"
+assert_eq "...and so is the rig id (#4180)" "$(jq -r '.rig_id' "$SASB/rig.json")" "a1b2c3d4e5f60718293a4b5c6d7e8f90"
 assert_eq "...and the new pool landed" "$(jq -r '.pool' "$SASB/rig.json")" "10.0.0.9:3333"
 printf '{"pool":"10.0.0.9:3333","worker":"shed-4"}' >"$SASB/spool/rig-request.json"
 PATH="$SASB/bin:$PATH" run_sourced "$SASB" firstboot_consume_rig "$SASB/spool" >/dev/null 2>&1
 assert_eq "a changed worker: no token carried — the next render mints a fresh one" "$(jq -r 'has("access_token")' "$SASB/rig.json")" "false"
+assert_eq "a changed worker: no rig id carried — the next render mints a fresh one (#4180)" "$(jq -r 'has("rig_id")' "$SASB/rig.json")" "false"
 rm -f "$SASB/rig.json"
 printf '{"pool":"10.0.0.9:3333","worker":"shed-4"}' >"$SASB/spool/rig-request.json"
 PATH="$SASB/bin:$PATH" run_sourced "$SASB" firstboot_consume_rig "$SASB/spool" >/dev/null 2>&1

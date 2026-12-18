@@ -204,7 +204,7 @@ What the boot path reads, written by the host at the moment a role is accepted:
 | File (under `/data/pithead`) | Meaning |
 |---|---|
 | `machine-role` | `pithead`, `both` or `rig`. Absent means `pithead` — every machine provisioned before this contract. The coordinator values are derivable from `config.json` (both IS `local_miner.enabled`); the rig value is load-bearing, because a rig has no `config.json` at all. |
-| `rig.json` | rig role only: `pool`, `worker`, `access_token` and `stratum_password` when one was set. |
+| `rig.json` | rig role only: `pool`, `worker`, `access_token`, `rig_id` and `stratum_password` when one was set. `rig_id` is minted once by the render leg (#4180) and handed to RigForge as `rig_id` in the derived config every boot. |
 
 A rig install to a disk stages the accepted answers as `pithead-rig.json` on the ESP —
 carried to the target by `pithead-install` beside the config and token pre-seeds — and the
@@ -264,8 +264,9 @@ Set up again is the ordinary submit. On an installed coordinator, an accepted br
 submission calls the confirmed setup worker after the credential handoff. It can re-provision
 the saved deployment without a terminal prompt; direct headless `pithead setup` still refuses
 an existing deployment, even with `PITHEAD_SETUP_AGAIN=1`. A rig accepted with the same worker name keeps its
-`access_token` (`firstboot_consume_rig` carries it over); any other change mints a new one on the
-next render. `record_machine_role` removes `rig.json` when the accepted role is not `rig`, so a
+`access_token` and its `rig_id` (`firstboot_consume_rig` carries both over); any other change
+mints a new one on the next render. A `rig.json` written before the rig id existed — by hand or
+by an older image — gains one at the next config render and keeps it after that. `record_machine_role` removes `rig.json` when the accepted role is not `rig`, so a
 role's data goes with the role. A coordinator's `config.json` is NOT removed by a change to `rig`:
 it is operator data, and the factory reset is the erase.
 
