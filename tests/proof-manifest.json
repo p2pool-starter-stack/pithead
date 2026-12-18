@@ -6242,6 +6242,7 @@
         "dashboard/tests/service/donation/test_planner_properties.py",
         "dashboard/tests/service/health/test_container_health.py",
         "dashboard/tests/service/health/test_degradation.py",
+        "dashboard/tests/service/health/test_heal_lock_busy.py",
         "dashboard/tests/service/health/test_mining_guard.py",
         "dashboard/tests/service/health/test_monero_health.py",
         "dashboard/tests/service/health/test_monerod_redial.py",
