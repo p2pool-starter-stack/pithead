@@ -1,5 +1,7 @@
 # --- Setup Steps ---
 
+readonly SUPPORTED_OS_VERSIONS="24.04 26.04"
+
 # Read the os-release file into OS_ID / OS_VERSION / OS_PRETTY (subshell-sourced to avoid clobber).
 # OS_RELEASE_FILE is overridable for testing; defaults to the standard location.
 # shellcheck disable=SC1090  # os-release path is dynamic by design
@@ -33,6 +35,16 @@ deps_satisfied() {
         docker compose version >/dev/null 2>&1
 }
 
+os_supported() {
+    local v
+    detect_os
+    [ "$OS_ID" = "ubuntu" ] || return 1
+    for v in $SUPPORTED_OS_VERSIONS; do
+        [ "$OS_VERSION" = "$v" ] && return 0
+    done
+    return 1
+}
+
 check_prerequisites() {
     if [ "$SKIP_DEPS" == "1" ]; then
         warn "Skipping dependency checks (--skip-deps). Ensure docker, docker compose (v2), jq, openssl and python3 are installed."
@@ -41,8 +53,9 @@ check_prerequisites() {
 
     log "Checking dependencies..."
     detect_os
-    if [ "$OS_ID" != "ubuntu" ] || [ "$OS_VERSION" != "24.04" ]; then
-        warn "Officially supported on Ubuntu Server 24.04 (detected: ${OS_PRETTY:-$OS_TYPE})."
+    if ! os_supported; then
+        _supported_versions="${SUPPORTED_OS_VERSIONS// /, }"
+        warn "Officially supported on Ubuntu Server ${_supported_versions} LTS (detected: ${OS_PRETTY:-$OS_TYPE})."
         warn "The stack may still work; install dependencies manually if needed, or re-run with --skip-deps to bypass these checks."
     fi
 
