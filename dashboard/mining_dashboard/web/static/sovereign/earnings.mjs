@@ -1,7 +1,14 @@
 import { html } from "../app/preact.mjs";
 import { fleetLine } from "./donation-model.mjs";
 import { EarningsControl } from "./earnings-control.mjs";
-import { ESTIMATES_PENDING, payoutRows, trackingNotice, xvbLine } from "./earnings-model.mjs";
+import {
+  ESTIMATES_PENDING,
+  payoutRows,
+  RECEIVED_NOTE,
+  receivedTotals,
+  trackingNotice,
+  xvbLine,
+} from "./earnings-model.mjs";
 
 export function EarningsPage({
   state,
@@ -18,6 +25,7 @@ export function EarningsPage({
   machinesLink.searchParams.set("page", "machines");
   machinesLink.searchParams.delete("advanced");
   const rows = payoutRows(state);
+  const received = receivedTotals(state);
   const summary = state.earnings?.confirmed;
   const notice = trackingNotice(summary);
   const tariNotice =
@@ -42,6 +50,17 @@ export function EarningsPage({
           : html`<p>No confirmed payouts are recorded in this history range. This does not mean you earned nothing.</p>`
       }
     </section>
+    ${
+      received.length
+        ? html`<section class="panel" aria-labelledby="received-title"><h2 id="received-title">Received</h2>
+      <dl class="earnings-facts">${received.map(
+        (item) => html`<div key=${item.chain}><dt>Received ${item.unit}</dt>
+          <dd>${item.text}${item.notice ? html` · ${item.notice}` : null}</dd></div>`,
+      )}</dl>
+      <p class="muted">${RECEIVED_NOTE}</p>
+    </section>`
+        : null
+    }
     <section class="panel" aria-labelledby="expected-title"><h2 id="expected-title">Expected and actual</h2>
       <p>${ESTIMATES_PENDING}</p>
       <dl class="earnings-facts"><div><dt>Expected per day</dt><dd>Unavailable</dd></div>

@@ -12,8 +12,9 @@ chains are synced it switches to the operational view.
 The dashboard has two UIs. The Sovereign UI is the default; the legacy UI is the dashboard of the
 2.0.x releases, kept for views the Sovereign UI does not have yet. `dashboard.ui` chooses which one
 the stack URL serves: `sovereign` (the default) or `legacy`. The other UI stays reachable at a fixed
-path, `/ui/sovereign` or `/ui/legacy`, whichever is set. To switch, open **Settings › Dashboard &
-access** in either UI, change **ui**, and review the change; it needs no typed confirmation and no
+path, `/ui/sovereign` or `/ui/legacy`, whichever is set. To switch, open **Settings › Dashboard UI**
+in the Sovereign UI, or **Settings › Dashboard & access** in the legacy UI, change the interface,
+and review the change; it needs no typed confirmation and no
 shell. On an appliance and on DIY the same change goes through the normal config apply path, so it
 survives restarts and updates. From a shell, set `dashboard.ui` in `config.json` and run
 `./pithead apply`. Any other value fails `apply`.
@@ -57,6 +58,13 @@ the full Tari block reward appear only while Tari runs. The history range is sta
 list. Missing history is not zero income: disabled tracking, an unreachable wallet, an address
 mismatch and partial history carry an incomplete-tracking notice. **Advanced › Payout tracking**
 links to the Payout section; its editor belongs to the Settings implementation.
+
+With a view key set, a **Received** panel shows one all-time total per chain: XMR for Monero, and
+XTM for Tari while Tari runs. It is the sum of that wallet's confirmed incoming payouts, counted
+from the wallet's scan height, and is labelled received rather than balance, because a view-only
+wallet cannot see spends. A chain without a view key shows no total. While tracking is incomplete
+(an unreachable wallet, a scan still running, or a scan height after the first payout) the total
+carries the same incomplete-tracking notice as the payout list.
 
 Return estimates, the expected share interval and the expected-versus-recorded comparison remain
 unavailable pending [dynamic PPLNS window support](https://github.com/p2pool-starter-stack/pithead/issues/2479).

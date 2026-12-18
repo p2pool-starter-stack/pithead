@@ -119,7 +119,7 @@ assert_payout_control_roundtrip() {
     proposed=$(printf '%s' "$current" | jq --arg wallet "$PAYOUT_PROBE" '
         ._default_keys as $defaults
         | delpaths($defaults | map(split(".")))
-        | del(._core_keys, ._editable_keys, ._confirm_keys, ._approval_keys, ._default_keys, ._last_apply)
+        | del(._core_keys, ._editable_keys, ._confirm_keys, ._approval_keys, ._default_keys, ._last_apply, ._view_key_remote_warning)
         | .monero.wallet_address = $wallet') || {
         c_bad "payout approval builds a proposal" "dashboard config was not valid JSON"
         return

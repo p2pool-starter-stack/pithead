@@ -25,6 +25,44 @@ export function payoutRows(state) {
     .sort((a, b) => b.timestamp - a.timestamp);
 }
 
+export const RECEIVED_NOTE =
+  "Received is the sum of confirmed incoming payouts. A view-only wallet cannot see spends, so this is not a balance.";
+
+export function receivedTotals(state) {
+  const chains = [
+    {
+      chain: "monero",
+      unit: "XMR",
+      digits: 12,
+      summary: state?.earnings?.confirmed,
+      field: "xmr_all",
+    },
+    ...(state?.tari?.active === true
+      ? [
+          {
+            chain: "tari",
+            unit: "XTM",
+            digits: 6,
+            summary: state?.earnings?.tari_confirmed,
+            field: "xtm_all",
+          },
+        ]
+      : []),
+  ];
+  return chains
+    .filter(({ summary }) => summary?.enabled === true)
+    .map(({ chain, unit, digits, summary, field }) => {
+      const total = summary[field];
+      return {
+        chain,
+        unit,
+        text:
+          Number.isFinite(total) && total >= 0 ? `${total.toFixed(digits)} ${unit}` : "Unavailable",
+        notice: trackingNotice(summary),
+      };
+    });
+}
+
 export function trackingNotice(summary) {
   if (summary?.enabled !== true)
     return "Tracking may be incomplete: no view-only tracking is enabled.";

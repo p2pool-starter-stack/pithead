@@ -3,6 +3,7 @@ import { pathGet } from "../config/configsync.mjs";
 import { ConfigView, PreviewModal } from "../config/configview.mjs";
 import { runDiag } from "../system/diagview.mjs";
 import { TorDiagnostics } from "./tor-diagnostics.mjs";
+import { UiSwitchPanel } from "./ui-switch.mjs";
 
 export const LAN_SERVICES = [
   {
@@ -275,6 +276,21 @@ export class SettingsPage extends Component {
               <${LanGuardStatus} ref=${this.guard} />`
             : html`<p class="muted">
               Sign in with an active session on a controllable host to change these switches.
+            </p>`
+        }
+      </section>
+      <section class="panel" aria-labelledby="ui-switch-title">
+        <h2 id="ui-switch-title">Dashboard UI</h2>
+        <p>
+          Choose between the Sovereign UI and the legacy UI, the dashboard of the 2.0.x releases.
+          The choice is stored in <code>dashboard.ui</code>, survives restarts and updates, and
+          takes effect without a reinstall.
+        </p>
+        ${
+          writable
+            ? html`<${UiSwitchPanel} onDirtyChange=${(dirty) => onDirtyChange?.(dirty)} />`
+            : html`<p class="muted">
+              Sign in with an active session on a controllable host to change this setting.
             </p>`
         }
       </section>

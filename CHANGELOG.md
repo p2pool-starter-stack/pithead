@@ -13,6 +13,8 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Added
 
+- The Sovereign Earnings page shows a **Received** total per chain (XMR, and XTM while Tari runs) when a view key is set: the sum of the wallet's confirmed incoming payouts, labelled received rather than balance, with the incomplete-tracking notice while the scan is behind or the wallet is unreachable.
+- The Sovereign Settings page has a **Dashboard UI** group that switches `dashboard.ui` between the Sovereign UI and the legacy UI through the host config path.
 - A view key with a remote Monero node now warns that the node's operator can see the wallet's scan requests and timing and can hide or misreport payouts: `pithead apply` prints it, the change preview shows it above the typed `APPLY`, and the Payouts setting carries it. One text file feeds the CLI and the dashboard (#4787).
 - `dashboard.ui` (`sovereign` by default, or `legacy`) chooses the UI the dashboard serves; the other stays at `/ui/sovereign` or `/ui/legacy`, and either UI's Settings switches it without a shell. The `/ui-preview` route and `DASHBOARD_UI_PREVIEW` are gone (#4756).
 - A bounded, redacted log API: `GET /api/logs/<service>` returns up to 500 lines with a `since` cursor and `/follow` streams new lines, behind the dashboard login and served only when the new `dashboard.mode` is `api` or `both`. The support bundle and the API share one redaction pattern file (#3978).
