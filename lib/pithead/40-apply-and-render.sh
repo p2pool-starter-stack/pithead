@@ -11,6 +11,7 @@ apply_dry_run() {
     {
         validate_stratum_port_change
         PITHEAD_CONFIG_SET=1 parse_and_validate_config
+        [ "$porcelain" -eq 1 ] || [ "${PAYOUT_NODE_REMOTE:-false}" != true ] || warn "$VIEW_KEY_REMOTE_WARNING"
         load_preserved_state
         if onion_missing "$P2POOL_ONION" || ! is_deployed; then
             error "Stack is not fully provisioned. Run '$0 setup' first."
@@ -170,6 +171,7 @@ apply() {
     validate_stratum_port_change
     ensure_onion_password
     PITHEAD_CONFIG_SET=1 parse_and_validate_config
+    [ "${PAYOUT_NODE_REMOTE:-false}" != true ] || warn "$VIEW_KEY_REMOTE_WARNING"
     local revision
     revision=$(sha256sum "$CONFIG_FILE" "$ENV_FILE") || error "Could not read the configuration revision."
     load_preserved_state
