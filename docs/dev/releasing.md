@@ -108,9 +108,9 @@ that has stopped looks different from one with nothing to say.
 
 ## The Monday sweep, and who reads it
 
-CI runs a weekly CVE sweep on Mondays at 05:00 UTC from `develop`. It answers two questions with
-two jobs: `build-images` rebuilds the stack images from the branch and scans them, while
-`os-rootfs.yml` does the same for the appliance rootfs, so a fixable CVE is caught before a cut;
+CI runs a weekly CVE sweep on Mondays at 05:00 UTC from `develop`: `build-images` rebuilds the stack
+images from the branch and scans them, while `os-rootfs.yml` does the same for the appliance rootfs,
+so a fixable CVE is caught before a cut. A second sweep runs every day in `security-sweep.yml`:
 `sweep-shipped` scans all six images already published, each tag resolved to a digest, so a CVE in
 the bytes users are running is caught after one.
 
@@ -136,7 +136,7 @@ A scheduled run has no pull request, so nothing draws a person to its result. On
 rebuild scan went red and nobody was told for seven days
 ([#1377](https://github.com/p2pool-starter-stack/pithead/issues/1377)).
 [`scheduled-run-watch.yml`](../../.github/workflows/scheduled-run-watch.yml) is that run's reader.
-It runs every Monday at 08:00 UTC, enumerates every workflow with a declared `schedule:`, and reads
+It runs every day at 08:00 UTC, enumerates every workflow with a declared `schedule:`, and reads
 each workflow's server-filtered scheduled-run history. The report marks a run LATE after 12 hours
 and MISSED after one full declared period. LATE is informational and MISSED is a reported finding;
 neither makes the watcher fail. A schedule with no history gets one full period from the commit that
@@ -158,6 +158,23 @@ GitHub-wide schedule shutdown, including the 60-day inactivity case, stops both 
 in-repository observer. The carried-forward successful-check stamp makes that gap readable to an
 observer outside GitHub. A nightly run on the validation host or a developer tick is where that external assertion belongs;
 this workflow does not claim it ([#1418](https://github.com/p2pool-starter-stack/pithead/issues/1418)).
+
+A second issue, "Security: a scheduled scan or watch run is red", carries the `security` label and
+lists every other workflow whose newest completed scheduled run is not green, so a broken scan cannot
+hide CVEs; it closes itself when every run is green again.
+
+## The daily security sweep
+
+[`security-sweep.yml`](../../.github/workflows/security-sweep.yml) runs every day at 05:30 UTC and
+never fails a pull request. For `develop`, `main` and every `develop-v*` branch it checks the ref out
+and runs osv-scanner over its lockfiles (fixable HIGH and CRITICAL advisories only) and online zizmor
+over its workflows, then keeps one `security`-labelled issue per ref up to date: edited in place, one
+comment when the finding set changes, closed when the ref is clean. The issue lists the lockfile
+advisories, which are public upstream data, and gives the workflow findings only as a count by
+severity: a maintainer reviews those and reports any real one privately. A run goes red only when a
+scan could not run or its report could not be read, and the issue then stays as it was.
+Vulnerabilities in the monerod, p2pool and xmrig-proxy binaries are not detected by any scanner here;
+`pin-watch.yml` only reports newer upstream releases.
 
 ## Published images: GHCR, single-tag model
 
