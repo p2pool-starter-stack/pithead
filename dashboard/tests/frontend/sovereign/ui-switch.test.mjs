@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SettingsPage } from "../../../mining_dashboard/web/static/sovereign/settings.mjs";
+import { LanAccessPanel, SettingsPage } from "../../../mining_dashboard/web/static/sovereign/settings.mjs";
 import {
   UI_CHOICES,
   UI_KEY,
@@ -138,4 +138,38 @@ test("the settings page offers the Dashboard UI group only on a controllable ses
   const readOnly = renderToString(new SettingsPage({ state: { control_enabled: false } }).render());
   assert.match(readOnly, /ui-switch-title/);
   assert.doesNotMatch(readOnly, /Reading the host/);
+});
+
+function findAll(node, type, found = []) {
+  if (Array.isArray(node)) for (const child of node) findAll(child, type, found);
+  else if (node && typeof node === "object") {
+    if (node.type === type) found.push(node);
+    findAll(node.props?.children, type, found);
+  }
+  return found;
+}
+
+test("the LAN and UI panels report unsaved changes under separate keys", () => {
+  const reports = [];
+  const page = new SettingsPage({
+    state: { control_enabled: true },
+    onDirtyChange: (key, dirty) => reports.push([key, dirty]),
+  });
+  const tree = page.render();
+  const [lan] = findAll(tree, LanAccessPanel);
+  const [ui] = findAll(tree, UiSwitchPanel);
+  lan.props.onDirtyChange(true);
+  ui.props.onDirtyChange(false);
+  assert.deepEqual(reports, [
+    ["lan", true],
+    ["ui", false],
+  ]);
+});
+
+test("a LAN apply remounts the UI panel so its snapshot is read again", () => {
+  const page = new SettingsPage({ state: { control_enabled: true } });
+  page.setState = (update) => Object.assign(page.state, update);
+  const before = findAll(page.render(), UiSwitchPanel)[0].key;
+  findAll(page.render(), LanAccessPanel)[0].props.onApplied();
+  assert.notEqual(findAll(page.render(), UiSwitchPanel)[0].key, before);
 });

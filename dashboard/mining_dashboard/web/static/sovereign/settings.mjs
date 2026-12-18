@@ -253,6 +253,7 @@ export class LanAccessPanel extends ConfigView {
 
 export class SettingsPage extends Component {
   guard = createRef();
+  state = { uiEpoch: 0 };
   render() {
     const { state, connected = true, sessionExpired = false, onDirtyChange } = this.props;
     const writable = state?.control_enabled === true && connected && !sessionExpired;
@@ -270,8 +271,11 @@ export class SettingsPage extends Component {
             ? html`<${LanAccessPanel}
                 enabled=${true}
                 host=${host}
-                onDirtyChange=${(dirty) => onDirtyChange?.(dirty)}
-                onApplied=${() => this.guard.current?.check()}
+                onDirtyChange=${(dirty) => onDirtyChange?.("lan", dirty)}
+                onApplied=${() => {
+                  this.guard.current?.check();
+                  this.setState({ uiEpoch: this.state.uiEpoch + 1 });
+                }}
               />
               <${LanGuardStatus} ref=${this.guard} />`
             : html`<p class="muted">
@@ -288,7 +292,10 @@ export class SettingsPage extends Component {
         </p>
         ${
           writable
-            ? html`<${UiSwitchPanel} onDirtyChange=${(dirty) => onDirtyChange?.(dirty)} />`
+            ? html`<${UiSwitchPanel}
+                key=${this.state.uiEpoch}
+                onDirtyChange=${(dirty) => onDirtyChange?.("ui", dirty)}
+              />`
             : html`<p class="muted">
               Sign in with an active session on a controllable host to change this setting.
             </p>`
