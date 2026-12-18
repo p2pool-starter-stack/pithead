@@ -3,6 +3,7 @@
 # shellcheck source=tests/integration/fixtures/payout-pairs.sh
 source "$ROOT/tests/integration/fixtures/payout-pairs.sh"
 
+SHARED_WARNING="$(cat "$ROOT/dashboard/tests/fixtures/rule-vectors/view-key-remote-warning.txt")"
 echo "== remote-node payout confirmation: validation, routing and render (#2866) =="
 
 for host in 10.1.2.3 127.0.0.1 172.16.0.9 172.31.255.1 192.168.1.5 100.64.0.1 100.127.1.1 169.254.1.1 0.0.0.0 localhost nas.local box fd00::1 fe80::1 ::1 :: ::ffff:192.168.1.5 0:0:0:0:0:0:0:1 node.lan. localhost.; do
@@ -36,6 +37,12 @@ assert_eq "remote payout scan uses no proxy under Balance" "$(rp_env PAYOUT_NODE
 assert_eq "remote payout scan points at the configured node" "$(rp_env MONERO_NODE_HOST):$(rp_env MONERO_RPC_PORT)" "192.168.1.5:28081"
 assert_eq "remote payout adds the wallet profile without a local node" "$(rp_env COMPOSE_PROFILES)" "payout_confirm"
 assert_not_contains "remote payout never prints the view key" "$out" "$PAYOUT_VIEW1"
+assert_contains "apply prints the shared warning for a view key on a remote node" "$out" "$SHARED_WARNING"
+assert_eq "the shell warning is the shared string, exactly" "$(PAYOUT_NODE_REMOTE=true run_sourced "$SANDBOX" payout_view_key_remote_warning)" " $SHARED_WARNING"
+dry="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply --dry-run 2>&1)"
+assert_contains "apply --dry-run prints the shared warning for a view key on a remote node" "$dry" "$SHARED_WARNING"
+porcelain_err="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply --dry-run --porcelain 2>&1 >/dev/null)"
+assert_not_contains "the porcelain preview leaves the apply warning out of stderr" "$porcelain_err" "$SHARED_WARNING"
 
 seed_env
 rp_config performance remote node.example.com
@@ -62,6 +69,7 @@ seed_env
 rp_config privacy remote 192.168.1.5 ""
 out="$(rp_apply)"
 assert_rc "Privacy without a view key keeps a LAN remote node working" "$?" 0
+assert_not_contains "apply prints no warning without a view key" "$out" "$SHARED_WARNING"
 assert_eq "remote node without a view key renders no wallet" "$(rp_env PAYOUT_CONFIRM_ENABLED)|$(rp_env PAYOUT_NODE_REMOTE)|$(rp_env COMPOSE_PROFILES)" "false||"
 
 seed_env
@@ -71,6 +79,7 @@ assert_eq "local node without a view key renders no wallet" "$(rp_env PAYOUT_CON
 seed_env
 rp_config balance local ""
 out="$(rp_apply)"
+assert_not_contains "apply prints no warning for a view key on the local node" "$out" "$SHARED_WARNING"
 assert_eq "local node with a view key keeps the bundled node route" "$(rp_env PAYOUT_NODE_REMOTE)|$(rp_env PAYOUT_NODE_PROXY)|$(rp_env COMPOSE_PROFILES)" "||local_node,payout_confirm"
 
 seed_env
@@ -86,12 +95,21 @@ out="$(rp_preview 192.168.1.5 "" PAYOUT_NODE_REMOTE false true)"
 assert_contains "the remote payout preview needs confirmation" "$out" "CONFIRM"
 assert_contains "the direct preview names the node and route" "$out" "the remote Monero node 192.168.1.5:28081 directly, not through Tor"
 assert_contains "the preview discloses what the node operator can do" "$out" "can hide or misreport payouts"
+assert_contains "the remote node preview carries the shared warning" "$out" "$SHARED_WARNING"
 out="$(rp_preview node.example.com 172.28.0.25:9050 PAYOUT_NODE_REMOTE false true)"
 assert_contains "the Tor preview names the node and route" "$out" "the remote Monero node node.example.com:28081 through Tor"
 out="$(rp_preview 2001:db8::1 "" MONERO_VIEW_KEY "" "$PAYOUT_VIEW1")"
 assert_contains "setting the key previews the remote node it will scan" "$out" "scans for confirmed payouts through the remote Monero node [2001:db8::1]:28081 directly"
 assert_not_contains "the key preview never prints the key" "$out" "$PAYOUT_VIEW1"
+assert_contains "setting the key on a remote node carries the shared warning" "$out" "$SHARED_WARNING"
+out="$(rp_preview 192.168.1.5 "" MONERO_VIEW_KEY "$PAYOUT_VIEW1" "$PAYOUT_VIEW2")"
+assert_contains "changing the key on a remote node carries the shared warning" "$out" "$SHARED_WARNING"
+out="$(rp_preview 192.168.1.5 "" MONERO_NODE_HOST 10.0.0.9 192.168.1.5)"
+assert_contains "pointing the active view key at another node carries the shared warning" "$out" "$SHARED_WARNING"
+out="$(rp_preview 192.168.1.5 "" PAYOUT_NODE_PROXY 172.28.0.25:9050 "")"
+assert_contains "dropping Tor for the active view key carries the shared warning" "$out" "$SHARED_WARNING"
 out="$(rp_preview 192.168.1.5 "" PAYOUT_NODE_REMOTE true false)"
 assert_contains "leaving remote mode previews the local node" "$out" "return to the local Monero node"
 out="$(MONERO_REMOTE_HOST="" PAYOUT_NODE_REMOTE=false run_sourced "$SANDBOX" describe_change MONERO_VIEW_KEY "" "$PAYOUT_VIEW1")"
 assert_contains "the local preview still names the local node" "$out" "scans for confirmed payouts through the local Monero node"
+assert_not_contains "the local preview carries no remote-node warning" "$out" "$SHARED_WARNING"

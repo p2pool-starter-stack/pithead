@@ -15,7 +15,7 @@
 // its sentinel — the server swaps it for the live value ("unchanged").
 
 import { pathGet } from "./configsync.mjs";
-import { FIELD_WARNINGS } from "./configwarnings.mjs";
+import { FIELD_WARNINGS, VIEW_KEY_REMOTE_WARNING } from "./configwarnings.mjs";
 import { parseConfigDocument } from "./jsondocument.mjs";
 
 export const SECRET_HINT = "set — leave blank to keep";
@@ -229,7 +229,12 @@ export function buildSections(cfg) {
   const byGroup = new Map();
   for (const g of LOGICAL_GROUPS) byGroup.set(g.name, []);
   byGroup.set(OTHER_GROUP, []);
-  for (const f of fields) byGroup.get(classifyGroup(f.key)).push(f);
+  const viewKeyOnRemoteNode =
+    cfg?.monero?.mode === "remote" && isSecretSentinel(cfg.monero.view_key);
+  for (const f of fields) {
+    if (viewKeyOnRemoteNode && f.key === "monero.view_key") f.warning = VIEW_KEY_REMOTE_WARNING;
+    byGroup.get(classifyGroup(f.key)).push(f);
+  }
   const sections = [];
   for (const [name, groupFields] of byGroup)
     if (groupFields.length)

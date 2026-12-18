@@ -163,6 +163,7 @@ describe_change() {
     MONERO_NODE_HOST | MONERO_RPC_PORT | MONERO_ZMQ_PORT | TARI_GRPC_ADDRESS)
         flag=CONFIRM msg="${key%%_*} node endpoint ($key): ${old:-unset} → $new — the stack points its RPC client THERE and trusts the chain data, block templates and share heights that address returns. Confirm-gated, not free-commit, because it moves TRUST rather than disk; the host probes the new endpoint before accepting it, and putting the old address back reverses it."
         [ "$key" != TARI_GRPC_ADDRESS ] || msg+=" Monero mining continues; merge-mining starts when Tari has synced (on an already-mining machine)."
+        case "$key" in MONERO_NODE_HOST | MONERO_RPC_PORT) msg+="$(payout_view_key_remote_warning)" ;; esac
         ;;
     MONERO_BACKUP_NODES | P2POOL_BACKUP_ARGS_B64)
         flag=CONFIRM

@@ -1236,6 +1236,11 @@ leave the key empty and no wallet is rendered. It is opt-in and adds no configur
 - **Trust.** The remote node's operator sees the wallet's scan requests and their timing, and can hide
   or misreport payouts. The wallet runs with `--untrusted-daemon`. The view key is never sent to the node. The change
   preview names the node and the route and needs typed `APPLY`.
+- **Warning.** One sentence says all of this: "The remote node's operator can see this wallet's scan requests and
+  their timing, and can hide or misreport payouts. Only use a node you run or fully trust." `pithead apply` prints it
+  whenever a view key is set with a remote node, the change preview shows it beside the typed `APPLY`, and the
+  `monero.view_key` field in Payouts carries it while the combination is saved. It never blocks a node you chose; the
+  route rules below still apply.
 - **Route by profile.** Privacy scans only through Tor, and apply refuses a node Tor cannot reach
   (a private, loopback, link-local or CGNAT address, or an unqualified or `.local` name) with a one-line
   reason. The wallet hands a hostname to Tor unresolved, so the host does no DNS lookup for it.
