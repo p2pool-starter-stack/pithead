@@ -141,3 +141,42 @@ assert_rc "control without an onion is allowed" "$?" "0"
 # Restore the section baseline (control on, no telegram) for the tests that follow.
 control_config main
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
+
+echo "== black-box: a rotated credential never reaches the apply preview, the console or the control channel =="
+CRED_CANARY="credcanary-5c1e9a07"
+CRED_STUB="$C/stub-openssl"
+mkdir -p "$CRED_STUB"
+CRED_REAL_OPENSSL="$(command -v openssl)"
+cat >"$CRED_STUB/openssl" <<STUB
+#!/bin/sh
+if [ "\$1" = rand ]; then printf '%s\n' "$CRED_CANARY"; exit 0; fi
+exec "$CRED_REAL_OPENSSL" "\$@"
+STUB
+chmod +x "$CRED_STUB/openssl"
+control_config main
+(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
+set_proxy_token() { sed -i.bak "s/^PROXY_AUTH_TOKEN=.*/PROXY_AUTH_TOKEN=$1/" "$C/.env" && rm -f "$C/.env.bak"; }
+set_proxy_token ""
+out="$(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$CRED_STUB:$C/bin:$PATH" ./pithead apply --dry-run --porcelain 2>&1)"
+assert_contains "token rotation reaches the preview as a row" "$out" "PROXY_AUTH_TOKEN"
+assert_not_contains "porcelain preview never carries the rotated token" "$out" "$CRED_CANARY"
+out="$(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$CRED_STUB:$C/bin:$PATH" ./pithead apply --dry-run 2>&1)"
+assert_not_contains "console preview never carries the rotated token" "$out" "$CRED_CANARY"
+out="$(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$CRED_STUB:$C/bin:$PATH" ./pithead apply -y 2>&1)"
+assert_not_contains "apply console output never carries the rotated token" "$out" "$CRED_CANARY"
+set_proxy_token ""
+CRED_UUID="66666666-6666-4666-8666-666666666666"
+jq --arg id "$CRED_UUID" '{id:$id,action:"preview",actor:"admin",config:.}' "$C/config.json" >"$REQS/$CRED_UUID.json"
+PATH="$CRED_STUB:$PATH" run_pending >/dev/null
+assert_eq "control preview with a rotated token completes" "$(jq -r '.status' "$RESULTS/$CRED_UUID.json" 2>/dev/null)" "previewed"
+case "$(cat "$RESULTS/$CRED_UUID.json")$(cat "$AUDIT")" in
+*"$CRED_CANARY"*) bad "control result and audit log never carry the rotated token" "token leaked" ;;
+*) ok "control result and audit log never carry the rotated token" ;;
+esac
+jq -n --arg id "$CRED_UUID" '{id:$id,action:"commit",actor:"admin"}' >"$REQS/$CRED_UUID.json"
+PATH="$CRED_STUB:$PATH" run_pending >/dev/null
+case "$(cat "$RESULTS/$CRED_UUID.json" 2>/dev/null)$(cat "$AUDIT")" in
+*"$CRED_CANARY"*) bad "commit result and audit log never carry the rotated token" "token leaked" ;;
+*) ok "commit result and audit log never carry the rotated token" ;;
+esac
+set_proxy_token ORIGINALTOKEN

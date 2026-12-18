@@ -359,6 +359,21 @@ describe_change() {
         # The last two are fixed internals that co-change with the view-key toggle and stay silent. The FIRST is OPERATOR-SETTABLE (tari.spend_public_key) and must never be: an empty message never reaches the porcelain (40-apply-and-render.sh drops the row), which is all control_approval_gate reads — so a silent settable key commits with no typed token and no approval. It is a PUBLIC key, safe to echo.
         if [ "$key" = TARI_SPEND_PUBLIC_KEY ]; then msg="Tari payout confirmation spend key: ${old:-unset} → ${new:-unset}."; else msg=""; fi
         ;;
+    PROXY_AUTH_TOKEN)
+        msg="Proxy control API token regenerated — the dashboard and xmrig-proxy containers are recreated."
+        ;;
+    XMRIG_API_AUTH)
+        case "$new" in
+        none | name | token) msg="Worker API auth mode: $old → $new." ;;
+        *) msg="Worker API auth mode updated." ;;
+        esac
+        ;;
+    TARI_EXPLORER_URL)
+        msg="Tari explorer URL updated — the dashboard container is recreated."
+        ;;
+    *TOKEN* | *PASS* | *SECRET* | *AUTH* | *KEY* | *CREDENTIAL* | *COOKIE*)
+        msg="$key updated — the value is not shown."
+        ;;
     *)
         msg="$key: $old → $new."
         ;;
