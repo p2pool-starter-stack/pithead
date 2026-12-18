@@ -10,7 +10,7 @@ hardening_onion_running_state() {
         for key in DASHBOARD_CONTROL_ENABLED DASHBOARD_CHECK_UPDATES DASHBOARD_ONION_ENABLED DASHBOARD_ONION_ADDRESS DASHBOARD_ONION_CLIENT_AUTH; do
             printf "%s=%s\n" "$key" "$(printf "%s\n" "$running" | sed -n "s/^$key=//p" | head -n1)"
         done | sha256sum | sed "s/ .*//; s/^/dashboard /" || exit 1
-        docker exec caddy wget -qO- http://127.0.0.1:2019/config/ | jq -S -c . | sha256sum | sed "s/ .*//; s/^/caddy /"
+        docker exec caddy wget -qO- -T 10 http://127.0.0.1:2019/config/ | jq -S -c . | sha256sum | sed "s/ .*//; s/^/caddy /"
     '
 }
 
