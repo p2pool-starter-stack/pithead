@@ -514,7 +514,11 @@ headroom, and a ceiling on how large the HugePages pool may grow), runs RigForge
 appliance mode after the stack is up, and repeats that on every boot — the miner's service lives
 in `/run` and is re-created each time, like every other
 derived thing on the appliance. The worker appears in the dashboard's Workers Alive table; toggle
-`local_miner.enabled` from the dashboard's configuration view to turn it off or on again. Apply
+`local_miner.enabled` from the dashboard's configuration view to turn it off or on again. The
+miner's own API is enabled on loopback port 8081 with a token pithead mints and keeps, and the
+dashboard probes it there; the proxy reports the miner from the Docker bridge gateway, so that
+row is matched by the miner's name and gateway source, shown as "this machine", and never
+adopted. If the API does not answer, the row says "api unreachable". Apply
 starts or stops the built-in miner without rebooting, even when this is the only setting changed.
 `up` also converges the built-in miner after starting the stack, including after a shell restore
 following config-reset and reboot. Boot-owned startup defers miner setup until after the A/B

@@ -43,6 +43,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - The egress panel no longer calls Caddy firewalled. Caddy runs on the host network, so the
   container egress fence never covered it; its per-service posture now says so, like the
   host-networked dashboard's already did (#4197).
+- The coordinator's built-in miner now shows its own telemetry and mining location in Workers. Pithead renders the miner's loopback API (port 8081, token kept across renders) and gives the dashboard that one trusted endpoint; the row is marked "this machine" instead of showing the Docker bridge gateway, and says "api unreachable" when the miner's API does not answer. Other miners on the bridge are still not probed (#4650).
 
 ### Security
 

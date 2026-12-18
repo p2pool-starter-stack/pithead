@@ -3,8 +3,10 @@
 # mount; worker endpoints also join bound read-only tokens from env. config.py passes paths to
 # avoid a circular import; worker endpoints are reloaded for atomic host updates.
 
+import ipaddress
 import json
 import logging
+import os
 import re
 
 logger = logging.getLogger("Config")
@@ -171,6 +173,55 @@ def load_worker_endpoints(path, read_tokens_path=None, tokens_env="") -> list[di
         seen.add(name)
         out.append(entry)
     return out
+
+
+def load_endpoints(path, read_tokens_path=None, tokens_env="") -> list[dict]:
+    out = load_worker_endpoints(path, read_tokens_path, tokens_env)
+    if read_tokens_path:
+        local = load_local_miner(
+            os.path.join(os.path.dirname(read_tokens_path), "local-miner.json")
+        )
+        if local and all(e["name"] != local["name"] for e in out):
+            out.append(local)
+    return out
+
+
+def visible_endpoints(entries, source_ip, bridge_net):
+    host, _, port = str(source_ip).strip().partition(":")
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        addr = None
+    if addr is not None and (not port or port.isdigit()) and addr == bridge_net[1]:
+        return entries
+    return [e for e in entries if not e.get("local_miner")]
+
+
+def load_local_miner(path) -> dict | None:
+    try:
+        with open(path) as f:
+            row = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if (
+        isinstance(row, dict)
+        and isinstance(row.get("name"), str)
+        and _WORKER_NAME_RE.fullmatch(row["name"])
+        and row.get("host") == "127.0.0.1"
+        and isinstance(row.get("port"), int)
+        and not isinstance(row["port"], bool)
+        and 1 <= row["port"] <= 65535
+        and isinstance(row.get("read_token"), str)
+        and _READ_TOKEN_RE.fullmatch(row["read_token"])
+    ):
+        return {
+            "name": row["name"],
+            "host": "127.0.0.1",
+            "port": row["port"],
+            "read_token": row["read_token"],
+            "local_miner": True,
+        }
+    return None
 
 
 def load_energy_config(path):

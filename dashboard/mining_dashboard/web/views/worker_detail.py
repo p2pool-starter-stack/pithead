@@ -197,7 +197,14 @@ def build_worker_detail(name, data, state_mgr, range_arg="all", window=None):
     """
     workers = data.get("workers", []) if data else []
     worker = next((w for w in workers if w.get("name") == name), None)
-    descriptor = next((e for e in config.current_worker_endpoints() if e["name"] == name), None)
+    descriptor = next(
+        (
+            e
+            for e in config.current_worker_endpoints()
+            if e["name"] == name and not e.get("local_miner")
+        ),
+        None,
+    )
     history = state_mgr.get_worker_config_history(name, limit=_HISTORY_LIMIT)
     # None means the read FAILED; [] means the rig genuinely has no recorded changes (#1409). The
     # two are the same object downstream, so the distinction has to be captured HERE or it is gone.
@@ -250,6 +257,7 @@ def build_worker_detail(name, data, state_mgr, range_arg="all", window=None):
         # Editable needs an operator-pinned host in config.json, never a miner-advertised one (#122).
         "editable": bool(descriptor and descriptor.get("host")),
         "control_enabled": config.DASHBOARD_CONTROL_ENABLED,
+        "local_miner": bool(worker and worker.get("local_miner")),
         "ip": worker.get("ip") if worker else None,  # OBSERVED only — the adopt-form prefill (#893)
         "status": worker.get("status") if worker else None,
         "hashrate": format_hashrate(worker.get("h60", 0)) if worker else None,
