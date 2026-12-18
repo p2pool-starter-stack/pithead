@@ -21,6 +21,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   verifies it against the baked keyring with every shared refusal, writes the spare slot and reboots;
   the intent lands in `rig-update.json` on `/data` and the boot settles the verdict — self-commit and
   `updated`, or fallback with the failed slot marked bad and a `rolled_back` record (#4013).
+- The host control channel has `power-reboot` and `power-shutdown` actions for an appliance. The host
+  checks the typed `REBOOT` or `SHUTDOWN` word, refuses during an OS update or its uncommitted-slot
+  window, stops the stack, then runs `systemctl reboot` or `poweroff` (#4084, host half of #4052).
 
 ### Fixed
 

@@ -88,6 +88,7 @@ control_process_request() { # <claimed-file> <control-dir>
     # writes the file, so re-validate it against the basic_auth username charset.
     [[ -n "$actor" && "$actor" =~ ^[A-Za-z0-9._@-]{0,64}$ ]] || actor="untrusted"
     action=$(jq -r '.action // ""' "$file")
+    ! control_power_after_order "$cdir" "$id" "$actor" "${action:-none}" || return 0
     if [ "${CONTROL_EXPORT_ONLY:-0}" = 1 ] && [ "$action" != support-bundle ] && [ "$action" != support-bundle-range ]; then
         control_write_result "$cdir/results" "$id" "$(jq -n '{status:"rejected",error:"the dashboard control channel is off (dashboard.control.enabled); only the support bundle export is available",ts:(now|floor)}')"
         control_audit "$cdir/audit/control.log" "$id" "$actor" "${action:-none}" "rejected"
@@ -166,6 +167,7 @@ control_process_request() { # <claimed-file> <control-dir>
     os-verify) control_os_verify "$file" "$id" "$actor" "$cdir" ;;
     os-install) control_os_install "$file" "$id" "$actor" "$cdir" ;;
     os-reboot) control_os_reboot "$file" "$id" "$actor" "$cdir" ;;
+    power-reboot | power-shutdown) control_power "$file" "$id" "$actor" "$cdir" "$action" ;;
     diag-doctor) control_diag_doctor "$id" "$actor" "$cdir" ;;
     diag-logs) control_diag_logs "$file" "$id" "$actor" "$cdir" ;;
     svc-restart) control_svc_restart "$file" "$id" "$actor" "$cdir" ;;
@@ -341,12 +343,10 @@ control_run_pending() {
     # the runner on a network round-trip, so cap how many dial per drain (the rest reject with a retry
     # hint). control_worker_apply reads + decrements this in the same shell.
     CONTROL_WA_BUDGET=5
-    # Worker-upgrade budget (#597): an upgrade blocks the runner on a rig build (minutes), so
-    # exactly one runs per drain; the rest reject with a retry hint.
     CONTROL_WU_BUDGET=1
-    # OS-update budget: a bundle download attempt or a slot install holds the runner for minutes
-    # too, so exactly one os-* verb runs per drain; the rest reject with a retry hint.
+    # shellcheck disable=SC2034
     CONTROL_OS_BUDGET=1
+    control_power_reset
     for req in "$cdir/requests/"*$'\n'*.json; do [ $((SECONDS - start)) -lt "$max_s" ] && mv -T -- "$req" "$cdir/.claim.$$" 2>/dev/null && rm -rf -- "$cdir/.claim.$$" && control_audit "$cdir/audit/control.log" "" "" "invalid" "refused-nonregular" || continue; done
     names=$(ls -1tr -- "$cdir/requests" 2>/dev/null) || true
     if [ -z "$names" ]; then
