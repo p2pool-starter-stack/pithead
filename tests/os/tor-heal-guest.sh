@@ -81,7 +81,7 @@ saturated() {
 }
 configure() {
     jq --argjson enabled "$1" --arg webhook "http://$gateway:18918/" \
-        '.tor.auto_heal=$enabled | .notifications.tor=false | .notifications.webhooks=[$webhook]' config.json >"$work/next-config"
+        '.tor.auto_heal=$enabled | .notifications.webhooks=[$webhook]' config.json >"$work/next-config"
     cp "$work/next-config" config.json
     ./pithead apply -y >"$work/apply.log" 2>&1
 }
