@@ -1,13 +1,11 @@
 import argparse
 import json
-import os
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
-from hardening_onion_fixture import BASE_ENV, BASELINE, DOCKER, DRIVER, PITHEAD, SUDO
+from hardening_onion_fixture import ANSI, BASELINE, drive, parse_rows, probes, verdicts
 
 REACH = "dashboard onion reachable from an independent external Tor client (#343/#360)"
 RECOVER = "dashboard onion reachable from outside AFTER the tor restart (#424 recovery)"
@@ -18,8 +16,6 @@ UNITS = "control systemd units removed after the hardening phase (#477)"
 RUNNING = "running dashboard and Caddy back on the phase-entry configuration (#2603)"
 RUN_RESTORED = "original config and secrets restored exactly"
 SKIP_LEG = "dashboard onion external reachability"
-ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
-ROW = re.compile(r"^\s*(✓|✗) (.*)$")
 BENCH = (
     "B1 tier4-e2e hardening job on the PR head: completed, baseline_verified, evidence and manifest name HEAD",
     "B2 authorized reachability, keyless refusal, recovery and control-unit cleanup execute and pass",
@@ -34,120 +30,6 @@ def report(name, ok, detail=""):
 
 def git(*args):
     return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout  # noqa: S603, S607
-
-
-def parse_rows(text):
-    rows = []
-    for ln in text.splitlines():
-        m = ROW.match(ANSI.sub("", ln).rstrip())
-        if m:
-            rows.append(("pass" if m[1] == "✓" else "fail", m[2].strip()))
-    return rows
-
-
-def drive(
-    fail_on="",
-    client_fail="",
-    client_empty="",
-    bootstrap_on="",
-    error_on="",
-    keyless="",
-    apply_fail="0",
-    interrupt="0",
-    restore_fail="0",
-    entry_auth=True,
-    tor_start_fail="0",
-    run_level="0",
-):
-    with tempfile.TemporaryDirectory() as stub:
-        s = Path(stub).resolve()
-        box = s / "box"
-        box.mkdir()
-        entry = json.loads(json.dumps(BASELINE))
-        entry["dashboard"]["onion"]["client_auth"] = entry_auth
-        (box / "config.json").write_text(json.dumps(entry) + "\n")
-        entry_env = BASE_ENV.replace(
-            "DASHBOARD_ONION_CLIENT_AUTH=true",
-            f"DASHBOARD_ONION_CLIENT_AUTH={str(entry_auth).lower()}",
-        )
-        (box / ".env").write_text(entry_env + f"TOR_DATA_DIR={box / 'tor'}\n")
-        (box / ".env").chmod(0o600)
-        (s / "running.env").write_bytes((box / ".env").read_bytes())
-        (box / "tor").mkdir()
-        helper = box / "tests/integration/lib/hardening_onion_state.py"
-        helper.parent.mkdir(parents=True)
-        helper.write_text(Path("tests/integration/lib/hardening_onion_state.py").read_text())
-        for name in ("10-installer-preseed.sh", "50-control-runner-provisioning.sh"):
-            source = Path("lib/pithead") / name
-            target = box / source
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(source.read_bytes())
-        before_env = (box / ".env").read_bytes()
-        for path, body in (
-            (box / "pithead", PITHEAD),
-            (s / "docker", DOCKER),
-            (s / "systemctl", "#!/usr/bin/env bash\nexit 0\n"),
-            (s / "sudo", SUDO),
-        ):
-            path.write_text(body)
-            path.chmod(0o755)
-        env = {
-            **os.environ,
-            "STUB": stub,
-            "PROBE_FAIL_ON": fail_on,
-            "CLIENT_FAIL_ON": client_fail,
-            "CLIENT_EMPTY_ON": client_empty,
-            "PROBE_BOOTSTRAP_ON": bootstrap_on,
-            "PROBE_ERROR_ON": error_on,
-            "KEYLESS_RESULT": keyless,
-            "APPLY_FAIL": apply_fail,
-            "INTERRUPT_PROBE": interrupt,
-            "RESTORE_FAIL_ONCE": restore_fail,
-            "RUN_BASELINE_CONFIG": json.dumps(BASELINE),
-            "TOR_START_FAIL": tor_start_fail,
-            "RUN_LEVEL_RESTORE": run_level,
-        }
-        r = subprocess.run(  # noqa: S603
-            ["bash", "-c", DRIVER],  # noqa: S607
-            capture_output=True,
-            text=True,
-            env=env,
-            timeout=60,
-        )
-        out = ANSI.sub("", r.stdout + r.stderr)
-        events = (s / "events.log").read_text().splitlines() if (s / "events.log").exists() else []
-        final = json.loads((box / "config.json").read_text() or "null")
-        recovery = bool(
-            list(box.glob(".hardening-onion-*")) or list(box.glob("backups/.hardening-onion-*"))
-        )
-        restored_state = (
-            (box / ".env").read_bytes() == before_env
-            and not (box / "tor/dashboard").exists()
-            and not recovery
-        )
-    err = re.search(r"DRIVER-ERROR: .*", out)
-    return {
-        "rows": parse_rows(out),
-        "out": out,
-        "events": events,
-        "final": final,
-        "restored_state": restored_state,
-        "recovery": recovery,
-        "returncode": r.returncode,
-        "error": err[0] if err else "",
-    }
-
-
-def verdicts(run, name):
-    return [v for v, t in run["rows"] if t == name]
-
-
-def probes(events):
-    return [
-        (i, dict(kv.split("=", 1) for kv in e.split()[2:]))
-        for i, e in enumerate(events)
-        if e.startswith("probe ")
-    ]
 
 
 parser = argparse.ArgumentParser()
