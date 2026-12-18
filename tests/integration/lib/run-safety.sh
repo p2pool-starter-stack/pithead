@@ -228,6 +228,7 @@ restore_baseline() {
 }
 
 restore_run_baseline() {
+    hardening_onion_settle
     if [ "$_UPGRADE_RESTORE_ARMED" = "1" ]; then
         restore_upgrade_baseline
     else

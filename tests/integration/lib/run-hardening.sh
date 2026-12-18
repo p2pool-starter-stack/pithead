@@ -337,6 +337,7 @@ run_hardening() {
     if hardening_onion_restore; then
         it_pass "dashboard onion identity and environment restored exactly (#2603)"
         it_pass "control systemd units removed after the hardening phase (#477)"
+        hardening_onion_assert_running
     else
         it_fail "dashboard onion identity and environment restored exactly (#2603)" "restore failed; protected recovery copies retained"
     fi

@@ -63,6 +63,20 @@ def atomic_copy(source, target):
         temporary.unlink(missing_ok=True)
 
 
+def mark_recreate(owner):
+    marker = Path.cwd() / ".env.apply-incomplete"
+    try:
+        descriptor = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        if marker.is_symlink() or not marker.is_file():
+            raise ValueError("unsafe recreate marker") from None
+        return
+    try:
+        os.fchown(descriptor, *owner)
+    finally:
+        os.close(descriptor)
+
+
 def write_state(snapshot, state):
     temporary = snapshot / "state.new"
     temporary.write_text(json.dumps(state))
@@ -213,6 +227,7 @@ def restore(snapshot, state, target):
         shutil.rmtree(target)
     if state["identity"] is not None:
         os.replace(staging, target)
+    mark_recreate(state["owner"])
     atomic_copy(snapshot / "env", Path.cwd() / ".env")
     atomic_copy(snapshot / "config", Path.cwd() / "config.json")
     state["phase"] = "restored"
@@ -234,6 +249,10 @@ def verify(snapshot, state, target):
             ("environment-owner", regular and [info.st_uid, info.st_gid] != state["owner"]),
             ("environment-mode", regular and stat.S_IMODE(info.st_mode) != state["mode"]),
             ("onion-identity", identity(target) != state["identity"]),
+            (
+                "recreate-pending",
+                os.path.lexists(Path.cwd() / ".env.apply-incomplete"),
+            ),
         )
         if differs
     ]

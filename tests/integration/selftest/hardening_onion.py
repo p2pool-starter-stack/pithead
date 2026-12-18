@@ -15,6 +15,8 @@ KEYLESS = "dashboard onion refuses an independent client without a key (#2603)"
 KEY_ERROR = "dashboard onion authorized probe obtains CLI credentials (#2603)"
 RESTORED = "dashboard onion identity and environment restored exactly (#2603)"
 UNITS = "control systemd units removed after the hardening phase (#477)"
+RUNNING = "running dashboard and Caddy back on the phase-entry configuration (#2603)"
+RUN_RESTORED = "original config and secrets restored exactly"
 SKIP_LEG = "dashboard onion external reachability"
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 ROW = re.compile(r"^\s*(✓|✗) (.*)$")
@@ -55,6 +57,7 @@ def drive(
     restore_fail="0",
     entry_auth=True,
     tor_start_fail="0",
+    run_level="0",
 ):
     with tempfile.TemporaryDirectory() as stub:
         s = Path(stub).resolve()
@@ -69,6 +72,7 @@ def drive(
         )
         (box / ".env").write_text(entry_env + f"TOR_DATA_DIR={box / 'tor'}\n")
         (box / ".env").chmod(0o600)
+        (s / "running.env").write_bytes((box / ".env").read_bytes())
         (box / "tor").mkdir()
         helper = box / "tests/integration/lib/hardening_onion_state.py"
         helper.parent.mkdir(parents=True)
@@ -101,6 +105,7 @@ def drive(
             "RESTORE_FAIL_ONCE": restore_fail,
             "RUN_BASELINE_CONFIG": json.dumps(BASELINE),
             "TOR_START_FAIL": tor_start_fail,
+            "RUN_LEVEL_RESTORE": run_level,
         }
         r = subprocess.run(  # noqa: S603
             ["bash", "-c", DRIVER],  # noqa: S607
@@ -112,11 +117,13 @@ def drive(
         out = ANSI.sub("", r.stdout + r.stderr)
         events = (s / "events.log").read_text().splitlines() if (s / "events.log").exists() else []
         final = json.loads((box / "config.json").read_text() or "null")
+        recovery = bool(
+            list(box.glob(".hardening-onion-*")) or list(box.glob("backups/.hardening-onion-*"))
+        )
         restored_state = (
             (box / ".env").read_bytes() == before_env
             and not (box / "tor/dashboard").exists()
-            and not list(box.glob(".hardening-onion-*"))
-            and not list(box.glob("backups/.hardening-onion-*"))
+            and not recovery
         )
     err = re.search(r"DRIVER-ERROR: .*", out)
     return {
@@ -125,6 +132,7 @@ def drive(
         "events": events,
         "final": final,
         "restored_state": restored_state,
+        "recovery": recovery,
         "returncode": r.returncode,
         "error": err[0] if err else "",
     }
@@ -155,10 +163,11 @@ if not args.selftest:
     outside = sorted(
         f
         for f in changed
-        if not f.startswith(("tests/integration/", "docs/")) and f != "CHANGELOG.md"
+        if not f.startswith(("tests/integration/", "docs/"))
+        and f not in ("CHANGELOG.md", "tests/proof-manifest.json")
     )
     report(
-        "C1 changes touch tests/integration/ and stay in it and docs/ (CHANGELOG.md allowed)",
+        "C1 changes touch tests/integration/ and stay in it and docs/ (CHANGELOG.md and tests/proof-manifest.json allowed)",
         not outside and any(f.startswith("tests/integration/") for f in changed),
         f"changed: {sorted(changed)}",
     )
@@ -170,7 +179,8 @@ names = [
     "the provisioned onion with its client key",
     "C4 each authorized probe gets fresh CLI credentials; the keyless probe is clean; hardening reads no private key directly",
     "C5 tor is restarted after the first probe, a later probe runs, and the #424 recovery row passes",
-    "C6 the phase ends on the baseline: config.json restored exactly, last apply has the onion off, units removed",
+    "C6 the phase ends on the baseline: config.json restored exactly, last apply has the onion off, units removed, "
+    "running dashboard and Caddy back on it",
     "C7 the first probe failing (live Tor flake): a probe ran, no onion row fails, recovery is not asserted",
 ]
 if A["error"] or B["error"]:
@@ -237,8 +247,10 @@ else:
         and last_apply
         and last_apply[0].startswith("apply onion=false")
         and verdicts(A, UNITS) == ["pass"]
-        and verdicts(A, RESTORED) == ["pass"],
-        f"config restored {A['final'] == BASELINE}, last apply {last_apply}, units {verdicts(A, UNITS)}",
+        and verdicts(A, RESTORED) == ["pass"]
+        and verdicts(A, RUNNING) == ["pass"],
+        f"config restored {A['final'] == BASELINE}, last apply {last_apply}, units {verdicts(A, UNITS)}, "
+        f"running state {verdicts(A, RUNNING)}",
     )
     onion_red = [t for v, t in B["rows"] if v == "fail" and "onion" in t.lower()]
     report(
@@ -336,6 +348,17 @@ report(
     verdicts(run, RESTORED) == ["fail"]
     and not run["restored_state"]
     and "hardening onion restore failed at tor-start" in run["out"],
+)
+
+run = drive(restore_fail="1", entry_auth=False, run_level="1")
+report(
+    "C16 a failed phase restore is finished before the run-level restore, which the EXIT hook leaves in place",
+    verdicts(run, RESTORED) == ["fail"]
+    and verdicts(run, RUN_RESTORED) == ["pass"]
+    and run["final"] == BASELINE
+    and not run["recovery"],
+    f"phase restore {verdicts(run, RESTORED)}, run-level restore {verdicts(run, RUN_RESTORED)}, "
+    f"final config is the run baseline {run['final'] == BASELINE}, recovery copies left {run['recovery']}",
 )
 
 if args.selftest:

@@ -29,6 +29,7 @@ class OnionStateTests(unittest.TestCase):
         self.tor = self.root / "tor"
         self.tor.mkdir()
         self.env = self.root / ".env"
+        self.marker = self.root / ".env.apply-incomplete"
         self.original = b"DASHBOARD_ONION_ADDRESS=placeholder\nOPAQUE_STATE=baseline\n"
         self.env.write_bytes(self.original)
         self.env.chmod(0o600)
@@ -62,7 +63,35 @@ class OnionStateTests(unittest.TestCase):
     def restore(self, snapshot):
         metadata, target = state.load(snapshot)
         state.restore(snapshot, metadata, target)
+        self.marker.unlink()
         state.verify(snapshot, metadata, target)
+
+    def test_restore_marks_a_recreate_until_apply_clears_it(self):
+        snapshot = self.save()
+        self.mutate()
+        metadata, target = state.load(snapshot)
+        with patch.object(state, "atomic_copy", side_effect=OSError("injected failure")):
+            with self.assertRaises(OSError):
+                state.restore(snapshot, metadata, target)
+        self.assertEqual(self.marker.read_bytes(), b"")
+        self.assertEqual(self.marker.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(
+            [self.marker.stat().st_uid, self.marker.stat().st_gid],
+            [self.env.stat().st_uid, self.env.stat().st_gid],
+        )
+        self.marker.write_text("rearm-sync-gate\n")
+        state.restore(snapshot, metadata, target)
+        self.assertEqual(self.marker.read_text(), "rearm-sync-gate\n")
+        with redirect_stderr(io.StringIO()) as output:
+            with self.assertRaisesRegex(ValueError, "differs"):
+                state.verify(snapshot, metadata, target)
+        self.assertEqual(output.getvalue(), "hardening onion baseline differs: recreate-pending\n")
+        self.marker.unlink()
+        state.verify(snapshot, metadata, target)
+        self.marker.symlink_to(self.root / "absent")
+        with self.assertRaisesRegex(ValueError, "unsafe recreate marker"):
+            state.restore(snapshot, metadata, target)
+        self.assertFalse((self.root / "absent").exists())
 
     def test_absent_identity_and_entire_env_restore_idempotently(self):
         snapshot = self.save()
@@ -181,6 +210,7 @@ class OnionStateTests(unittest.TestCase):
         self.mutate()
         metadata, target = state.load(snapshot)
         state.restore(snapshot, metadata, target)
+        self.marker.unlink()
         self.env.write_bytes(self.original + b"EXTRA=corruption\n")
         with redirect_stderr(io.StringIO()) as output:
             with self.assertRaisesRegex(ValueError, "differs"):
@@ -386,6 +416,10 @@ class CheckerScopeTests(unittest.TestCase):
     def test_explicit_lane_base_excludes_inherited_lane_changes(self):
         self.assertIn("PASS  C1", self.check_scope("--base-ref", "lane-base"))
         self.assertIn("FAIL  C1", self.check_scope())
+
+    def test_proof_manifest_registration_is_in_scope(self):
+        self.write_commit("tests/proof-manifest.json")
+        self.assertIn("PASS  C1", self.check_scope("--base-ref", "lane-base"))
 
     def test_lane_base_still_rejects_outside_scope(self):
         self.write_commit("unrelated.py")

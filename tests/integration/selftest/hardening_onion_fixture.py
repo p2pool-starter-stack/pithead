@@ -3,13 +3,17 @@ BASELINE = {
     "monero": {"mode": "local", "wallet_address": "4" + "A" * 94},
 }
 BASE_ENV = (
-    "COMPOSE_PROFILES=local_node\nDASHBOARD_ONION_ENABLED=false\nDASHBOARD_ONION_CLIENT_AUTH=true\n"
+    "COMPOSE_PROFILES=local_node\nDASHBOARD_CONTROL_ENABLED=false\nDASHBOARD_ONION_ENABLED=false\n"
+    "DASHBOARD_ONION_CLIENT_AUTH=true\n"
     "DASHBOARD_ONION_ADDRESS=placeholder\nDASHBOARD_ONION_CLIENT_PRIVKEY=placeholder\n"
 )
 
 PITHEAD = r"""#!/usr/bin/env bash
 umask 077
-envset() { if grep -q "^$1=" .env; then sed "s|^$1=.*|$1=$2|" .env >.env.t && mv .env.t .env; else echo "$1=$2" >>.env; fi; }
+envset() {
+    local f="${3:-.env}"
+    if grep -q "^$1=" "$f"; then sed "s|^$1=.*|$1=$2|" "$f" >"$f.t" && mv "$f.t" "$f"; else echo "$1=$2" >>"$f"; fi
+}
 envget() { sed -n "s/^$1=//p" .env | head -n1; }
 env_get_file() { sed -n "s/^$2=//p" "$1" | head -n1; }
 (return 0 2>/dev/null) && return 0
@@ -20,22 +24,33 @@ apply)
     ctl=$(jq -r '.dashboard.control.enabled // false' config.json)
     echo "apply onion=$on client_auth=$ca control=$ctl" >>"$STUB/events.log"
     if [ "$on" = true ] && [ "$ca" = false ] && [ "$ctl" = true ]; then exit 1; fi
-    envset DASHBOARD_ONION_ENABLED "$on"
+    cp -p .env .env.next
+    envset DASHBOARD_ONION_ENABLED "$on" .env.next
+    envset DASHBOARD_ONION_CLIENT_AUTH "$ca" .env.next
+    envset DASHBOARD_CONTROL_ENABLED "$ctl" .env.next
+    if [ "$on" = true ] && [ "$(envget DASHBOARD_ONION_ADDRESS)" = placeholder ]; then
+        envset DASHBOARD_ONION_ADDRESS "$(printf 'b%.0s' $(seq 56)).onion" .env.next
+        envset DASHBOARD_ONION_CLIENT_PRIVKEY "SYNTHETICCLIENTKEY" .env.next
+    fi
+    if cmp -s .env .env.next && [ ! -e .env.apply-incomplete ]; then
+        rm -f .env.next
+        echo "apply-result unchanged" >>"$STUB/events.log"
+        exit 0
+    fi
+    [ -e .env.apply-incomplete ] || : >.env.apply-incomplete
+    mv .env.next .env
     if [ "$on" = true ]; then
         mkdir -p "$STUB/box/tor/dashboard"
         printf 'synthetic identity\n' >"$STUB/box/tor/dashboard/hs_ed25519_secret_key"
         chmod 700 "$STUB/box/tor/dashboard"
         chmod 600 "$STUB/box/tor/dashboard/hs_ed25519_secret_key"
     fi
-    envset DASHBOARD_ONION_CLIENT_AUTH "$ca"
-    if [ "$on" = true ] && [ "$(envget DASHBOARD_ONION_ADDRESS)" = placeholder ]; then
-        envset DASHBOARD_ONION_ADDRESS "$(printf 'b%.0s' $(seq 56)).onion"
-        envset DASHBOARD_ONION_CLIENT_PRIVKEY "SYNTHETICCLIENTKEY"
-    fi
     if [ "$on" = true ] && [ "${APPLY_FAIL:-0}" = 1 ]; then
         echo "apply-result failed" >>"$STUB/events.log"
         exit 1
     fi
+    cp .env "$STUB/running.env"
+    rm -f .env.apply-incomplete "$STUB/tor-stopped"
     echo "apply-result ok" >>"$STUB/events.log" ;;
 onion-client-key)
     if [ "$(envget DASHBOARD_ONION_ENABLED)" = true ] && [ "$(envget DASHBOARD_ONION_CLIENT_AUTH)" = true ] &&
@@ -75,8 +90,11 @@ compose)
         rm -f "$STUB/tor-stopped"
     fi ;;
 ps) echo synthetic ;;
-inspect) echo '[{"Mounts":[]}]' ;;
-exec) echo "touch: cannot touch '/.rootfs-write-probe': Read-only file system"; exit 1 ;;
+inspect)
+    if [ "${2:-}" = dashboard ]; then cat "$STUB/running.env"; else echo '[{"Mounts":[]}]'; fi ;;
+exec)
+    if [ "${2:-}" = caddy ]; then jq -Rs '{loaded: .}' "$STUB/running.env"; exit 0; fi
+    echo "touch: cannot touch '/.rootfs-write-probe': Read-only file system"; exit 1 ;;
 run)
     addr="" stdin_key=0
     for a in "$@"; do case "$a" in ONION_ADDR=*) addr=${a#ONION_ADDR=} ;; AUTH_STDIN=1) stdin_key=1 ;; esac; done
@@ -127,7 +145,9 @@ declare -F run_hardening >/dev/null || { echo "DRIVER-ERROR: run_hardening is no
 IT_MODE=local IT_REMOTE_DIR="$STUB/box" IT_PITHEAD=./pithead IT_CURRENT_SCENARIO=hardening OUT_DIR="$STUB/out"
 BASELINE_CONFIG="${RUN_BASELINE_CONFIG:-$(cat "$STUB/box/config.json")}"
 _SAFETY_RESTORE_ARMED=0 _SAFETY_FOREIGN_TRAP="" SAFETY_ARCHIVE="" SAFETY_RESTORE_FAILED=0
+SAFETY_BACKUP=0 KEEP_STATE=0 _UPGRADE_RESTORE_ARMED=0
 export PATH="$STUB:$PATH"
+BASELINE_SECRET_FP="$(secret_fingerprint)"
 wait_status_ok() { [ ! -e "$STUB/tor-stopped" ]; }
 wait_for() { return 0; }
 sleep() { :; }
@@ -136,6 +156,7 @@ if [ "${INTERRUPT_PROBE:-0}" = 1 ]; then
     _onion_reachable_external() { kill -TERM $$; }
 fi
 run_hardening
+[ "${RUN_LEVEL_RESTORE:-0}" != 1 ] || restore_run_baseline
 """
 
 SUDO = r"""#!/usr/bin/env bash

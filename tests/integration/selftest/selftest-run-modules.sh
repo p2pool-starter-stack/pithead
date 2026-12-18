@@ -101,7 +101,7 @@ source "$ROOT/lib/run-monero-stranded.sh" || exit $?
 source "$ROOT/lib/run-mergemine-localnet.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-failover-view.sh
 source "$ROOT/lib/run-failover-view.sh" || exit $?
-for fn in $expected_functions hardening_onion_snapshot hardening_onion_restore assert_xvb_off_no_dwell_churn tari_enable_snapshot run_tari_background_sync; do type "$fn" >/dev/null 2>&1 || exit 1; done
+for fn in $expected_functions hardening_onion_snapshot hardening_onion_restore hardening_onion_settle hardening_onion_assert_running assert_xvb_off_no_dwell_churn tari_enable_snapshot run_tari_background_sync; do type "$fn" >/dev/null 2>&1 || exit 1; done
 for fn in run_lifecycle lifecycle_proxy_started lifecycle_proxy_workers lifecycle_worker_set lifecycle_miners_returned lifecycle_mining_load lifecycle_mining_save lifecycle_mining_step lifecycle_raw_pithead; do type "$fn" >/dev/null 2>&1 || exit 1; done
 
 # Execute the wizard harness initialization with the generated CLI: CONFIG_FILE is readonly.
