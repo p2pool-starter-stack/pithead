@@ -55,7 +55,7 @@ ARG SHELLCHECK_SHA256_aarch64=12b331c1d2db6b9eb13cfca64306b1b157a86eb69db83023e2
 # with nothing pointing at the real cause. Measured, not guessed (#2078).
 # hadolint ignore=DL3008,DL3009
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    bash ca-certificates coreutils curl e2fsprogs findutils git gnupg make \
+    bash ca-certificates coreutils curl e2fsprogs findutils gettext-base git gnupg make \
     openssh-client python3 python3-yaml sudo xxd \
     procps tar xz-utils \
     && install -m 0755 -d /etc/apt/keyrings \
@@ -111,6 +111,21 @@ RUN arch="$(dpkg --print-architecture)" \
     && echo "${jq_sha}  /tmp/jq" | sha256sum -c - \
     && install -m 0755 /tmp/jq /usr/local/bin/jq \
     && rm -f /tmp/jq
+
+ARG GO_VERSION=1.27.5
+ARG GO_SHA256_amd64=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+ARG GO_SHA256_arm64=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb
+RUN arch="$(dpkg --print-architecture)" \
+    && case "$arch" in \
+    amd64) go_sha="$GO_SHA256_amd64" ;; \
+    arm64) go_sha="$GO_SHA256_arm64" ;; \
+    *) echo "unsupported arch: $arch" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL -o /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-${arch}.tar.gz" \
+    && echo "${go_sha}  /tmp/go.tgz" | sha256sum -c - \
+    && tar -xzf /tmp/go.tgz -C /usr/local \
+    && rm -f /tmp/go.tgz
+ENV PATH=/usr/local/go/bin:$PATH
 
 COPY --from=uv /uv /uvx /usr/local/bin/
 
