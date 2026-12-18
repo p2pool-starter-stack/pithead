@@ -77,6 +77,7 @@ eval "$(sed -n '/^_phase_provision_initial_body() {/,/    # The fresh-chain sync
 SERIAL="$work/serial" SCRIPT_DIR="$ROOT/tests/os" jar="$work/jar" ip=fixture
 printf 'pit-FIXTUR\n' >"$SERIAL"
 info() { :; }
+source "$ROOT/tests/os/lib/redact-addr.sh"
 ok() { printf '%s\n' "$*" >>"$work/rows"; }
 bad() { printf '%s\n' "$*" >>"$work/failed-rows"; }
 _build_image() { echo fixture; }
@@ -107,11 +108,14 @@ _ssh() {
     'timeout 40 bash -s')
         [ "$SSH_TIMEOUT" = 45 ] && [ -s "$work/settled" ] || return 91
         cat >"$work/streamed-script"
+        [ -z "${guest_out:-}" ] || printf '%s\n' "$guest_out"
         return "$guest_rc"
         ;;
     esac
 }
-for guest_rc in 0 17; do
+for case_spec in '0:' '17:FAIL: healthy Tor recovery check exits 17, expected 1 (#3262)' '124:'; do
+    guest_rc=${case_spec%%:*}
+    guest_out=${case_spec#*:}
     rm -f "$work/rows" "$work/failed-rows" "$work/settled" "$work/streamed-script"
     _phase_provision_initial_body
     cmp "$ROOT/tests/os/tor-recovery-refusal-guest.sh" "$work/streamed-script"
@@ -120,7 +124,12 @@ for guest_rc in 0 17; do
         [ ! -e "$work/failed-rows" ]
     else
         grep -Fq 'guest healthy Tor recovery refusal proof failed' "$work/failed-rows"
+        grep -Fq ": exit $guest_rc" "$work/failed-rows"
         if grep -Fq 'guest healthy Tor recovery refusal exits 1' "$work/rows"; then exit 1; fi
+        case "$guest_rc" in
+        17) grep -Fq 'output tail: FAIL: healthy Tor recovery check exits 17' "$work/failed-rows" ;;
+        124) grep -Fq '(timeout)' "$work/failed-rows" ;;
+        esac
     fi
 done
 echo 'guest healthy Tor recovery refusal selftest PASS'
