@@ -1385,23 +1385,38 @@ exit status, the numeric HTTP status (0 for no response) and elapsed seconds; un
 `null` and an unknown stage is `error`. It omits onion addresses, authorization keys, topology and
 probe output. The harness collects `results/`, so a worker reads the file from the job's bench-ci
 artifacts (`bench-ci artifacts <id>@<sha>`). `selftest-onion-baseline-diagnostics.sh` covers each stage.
-When the running-state battery's 1500-second wait for `p2pool` and `xmrig-proxy` to release after
-the sync gate times out (the moved-subnet phase restarts the stack, so it is the usual case), the
-first timeout of each phase or scenario saves `results/sync-timeout-diagnostics-<phase>.txt`
-(`-subnet` for the moved-subnet phase) before the container rows are judged. It is read-only and bounded: a 25-second limit per probe, 16 KiB retained and one capture per
-phase. It holds a UTC collection timestamp, Monero height, target height, `synchronized` and
-`busy_syncing`, and the peer and transfer summary (peers ahead of the local height, highest peer
-height, transfer byte totals) from monerod's loopback admin RPC. The published RPC is restricted and
-answers zero for every count, so its line says `peer_counts=not-a-reading`; only an answer with
-`restricted=false` prints `peer_counts=real`. For Tor it records bootstrap progress, circuit and
-stream counts by status (`pending` is `LAUNCHED` plus `EXTENDED`) from the control port, and the
-`CircuitBuildAbandonedCount`, `TotalBuildTimes` and `CircuitBuildTimeBin` line counters from the state
-file. Only counts and booleans are printed, so peer addresses, circuit paths, onion addresses, the
-control cookie and RPC logins never reach the file, and the harness redaction filter runs over it
-too. A probe that fails is named as `probe-error` with an explicit `unavailable` line. A probe answer longer than 256 KiB is cut at that bound and named as `probe-truncated` with the producer's exit status after the cut, not as an error: once the reader has closed the pipe, that status (141, or 1 on EPIPE when SIGPIPE is ignored) reflects the cut, not the probe. The capture
-always returns success, so the deadline, the assertions, the sync holds and the restore are
-unchanged. `selftest-sync-timeout-diagnostics.sh` covers invocation, bounds, restricted and
-unavailable RPC and redaction; `selftest-mining-release.sh` checks that only a timeout invokes it.
+The first readiness wait that times out in a phase or scenario saves
+`results/sync-timeout-diagnostics-<phase>.txt` (`-subnet` for the moved-subnet phase), once per
+phase. In the moved-subnet phase that is the first of the post-restart waits for status, Monero sync,
+the miner, hashes and Tari sync to time out. Elsewhere, and in that phase when none of them timed
+out, it is the running-state battery's 1500-second wait for `p2pool` and `xmrig-proxy` to release
+after the sync gate. The file names that wait. The container rows are sampled before the capture
+starts, so the capture does not move their deadline. Collection is read-only and bounded: each
+probe runs under a 25-second `timeout` on the box and a 40-second `timeout` around the harness
+transport, a probe answer is read up to 256 KiB, and the file keeps at most 16 KiB. It holds UTC
+collection timestamps, Monero height, target height, `synchronized` and `busy_syncing`, and the
+peer and transfer summary from monerod's loopback admin RPC: peers, peers ahead of the local
+height, the highest peer height, received and sent byte totals across peers, and their current
+download and upload rates in kB/s. A node with no peers reads `count=0`, not `unavailable`. The
+published RPC is restricted and answers zero for every count, so its line says
+`peer_counts=not-a-reading`; only an answer with `restricted=false` prints `peer_counts=real`. For
+Tor it records bootstrap progress, circuit and stream counts by status from the control port
+(`pending` is `LAUNCHED`, `EXTENDED` and `GUARD_WAIT`, the circuits Tor has not finished building),
+and the `CircuitBuildAbandonedCount`, `TotalBuildTimes` and `CircuitBuildTimeBin` line counters from
+the state file. Only counts and booleans are printed, so peer addresses, circuit paths, onion
+addresses, relay fingerprints, the control cookie and RPC logins never reach the file, and the
+harness redaction filter runs over it too. A probe that fails or times out is named as
+`probe-error` with its exit status (124 for a timeout) and an explicit `unavailable` line. A probe
+answer longer than 256 KiB is cut at that bound and named as `probe-truncated` with the producer's
+exit status after the cut, not as an error: once the reader has closed the pipe, that status (141,
+or 1 on EPIPE when SIGPIPE is ignored) reflects the cut, not the probe. When the file cannot be
+written, the harness warning says so instead of naming the file. The capture always returns success,
+so the deadlines, the assertions, the sync holds and the restore are unchanged.
+`selftest-sync-timeout-diagnostics.sh` runs the in-container commands against stub tools and covers
+invocation, the first timed-out wait of the moved-subnet phase, the time and size bounds,
+restricted, empty and unavailable RPC answers, and redaction, including a control port that echoes
+the cookie back. `selftest-mining-release.sh` checks that only a timeout invokes it, after the
+container rows are sampled.
 The shared Tor-egress control also records each SOCKS request in
 `results/tor-egress-probes/probe-<sequence>.txt` and the harness transcript, before the
 caller reports its verdict or restores the stack. Each record contains the per-run

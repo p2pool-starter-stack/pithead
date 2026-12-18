@@ -2,6 +2,7 @@
 
 SYNC_DIAG_MAX_BYTES=16384
 SYNC_DIAG_RAW_BYTES=262144
+SYNC_DIAG_LOCAL_SECONDS=40
 
 sync_diag_section() {
     awk -v s="##$1" '/^##/ { on = ($0 == s); next } on' <<<"$2"
@@ -13,7 +14,7 @@ sync_diag_monero_cmd() {
 echo "##info"; c http://127.0.0.1:18085/get_info; echo
 echo "##connections"; c -H "Content-Type: application/json" -d "{\"jsonrpc\":\"2.0\",\"id\":\"0\",\"method\":\"get_connections\"}" http://127.0.0.1:18085/json_rpc; echo
 echo "##published"; c http://127.0.0.1:18081/get_info; echo'
-    printf 'timeout 25 docker exec monerod sh -c %s' "$(quote_arg "$snippet")"
+    printf 'timeout -k 5 25 docker exec monerod sh -c %s' "$(quote_arg "$snippet")"
 }
 
 sync_diag_tor_cmd() {
@@ -24,7 +25,7 @@ printf "AUTHENTICATE %s\r\nGETINFO status/circuit-established\r\nGETINFO status/
 echo "##state"
 grep -E "^(CircuitBuildAbandonedCount|TotalBuildTimes) " /var/lib/tor/state
 echo "bins $(grep -c "^CircuitBuildTimeBin " /var/lib/tor/state)"'
-    printf 'timeout 25 docker exec tor sh -c %s' "$(quote_arg "$snippet")"
+    printf 'timeout -k 5 25 docker exec tor sh -c %s' "$(quote_arg "$snippet")"
 }
 
 sync_diag_info_line() {
@@ -50,14 +51,16 @@ sync_diag_monero_summary() {
         echo "monero.unrestricted-info: unavailable (no usable body from the loopback admin RPC)"
         height=""
     fi
-    if [ -n "$conns" ] && jq -e '(.result.connections | type) == "array"' >/dev/null 2>&1 <<<"$conns"; then
+    if [ -n "$conns" ] && jq -e '(.result | type) == "object" and (.result.status // "OK") == "OK" and ((.result.connections // []) | type) == "array"' >/dev/null 2>&1 <<<"$conns"; then
         echo "monero.connections: $(jq -r --arg h "$height" '
-            .result.connections as $c
+            (.result.connections // []) as $c
             | "count=\($c | length) ahead_of_local=\(if $h == "" then "n/a" else ($h | tonumber) as $l | [$c[] | select((.height | type) == "number" and .height > $l)] | length end)"
               + " max_peer_height=\([$c[] | .height | numbers] | max // "n/a")"
               + " incoming=\([$c[] | select(.incoming == true)] | length)"
-              + " download_total=\([$c[] | .current_download | numbers] | add // 0)"
-              + " upload_total=\([$c[] | .current_upload | numbers] | add // 0)"' <<<"$conns" 2>/dev/null || echo unparsable)"
+              + " recv_bytes_total=\([$c[] | .recv_count | numbers] | add // 0)"
+              + " send_bytes_total=\([$c[] | .send_count | numbers] | add // 0)"
+              + " current_download_kBps=\([$c[] | .current_download | numbers] | add // 0)"
+              + " current_upload_kBps=\([$c[] | .current_upload | numbers] | add // 0)"' <<<"$conns" 2>/dev/null || echo unparsable)"
     else
         echo "monero.connections: unavailable (no usable get_connections answer)"
     fi
@@ -66,6 +69,24 @@ sync_diag_monero_summary() {
     else
         echo "monero.published-info: unavailable (no usable body from the published RPC)"
     fi
+}
+
+sync_diag_tor_status_counts() {
+    awk -v key="$1" -v pending="$2" '
+        $0 ~ "^250[-+]" key "=" {
+            plus = ($0 ~ /^250\+/)
+            sub("^250[-+]" key "=", "")
+            if (NF >= 2 && $2 ~ /^[A-Z_]+$/) { c[$2]++; t++ }
+            on = plus
+            next
+        }
+        on && /^\.$/ { on = 0 }
+        on && $2 ~ /^[A-Z_]+$/ { c[$2]++; t++ }
+        END {
+            for (k in c) printf "%s=%d\n", k, c[k]
+            printf "total=%d\n", t
+            if (pending) printf "pending=%d\n", c["LAUNCHED"] + c["EXTENDED"] + c["GUARD_WAIT"]
+        }' <<<"$3" | sort | tr '\n' ' '
 }
 
 sync_diag_tor_summary() {
@@ -78,28 +99,8 @@ sync_diag_tor_summary() {
         echo "tor.circuit-established: $(sed -n 's/^250-status\/circuit-established=\([01]\)$/\1/p' <<<"$control" | head -n 1)"
         bootstrap="$(sed -n 's/^250-status\/bootstrap-phase=.*PROGRESS=\([0-9]*\) TAG=\([a-z_]*\).*/progress=\1 tag=\2/p' <<<"$control" | head -n 1)"
         echo "tor.bootstrap: ${bootstrap:-n/a}"
-        echo "tor.circuits: $(awk '
-            /^250[-+]circuit-status=/ {
-                plus = ($0 ~ /^250\+/)
-                sub(/^250[-+]circuit-status=/, "")
-                if (NF >= 2 && $2 ~ /^[A-Z]+$/) { c[$2]++; t++ }
-                on = plus
-                next
-            }
-            on && /^\.$/ { on = 0 }
-            on && $2 ~ /^[A-Z]+$/ { c[$2]++; t++ }
-            END { for (k in c) printf "%s=%d\n", k, c[k]; printf "total=%d\npending=%d\n", t, c["LAUNCHED"] + c["EXTENDED"] }' <<<"$control" | sort | tr '\n' ' ')"
-        echo "tor.streams: $(awk '
-            /^250[-+]stream-status=/ {
-                plus = ($0 ~ /^250\+/)
-                sub(/^250[-+]stream-status=/, "")
-                if (NF >= 2 && $2 ~ /^[A-Z]+$/) { c[$2]++; t++ }
-                on = plus
-                next
-            }
-            on && /^\.$/ { on = 0 }
-            on && $2 ~ /^[A-Z]+$/ { c[$2]++; t++ }
-            END { for (k in c) printf "%s=%d\n", k, c[k]; printf "total=%d\n", t }' <<<"$control" | sort | tr '\n' ' ')"
+        echo "tor.circuits: $(sync_diag_tor_status_counts circuit-status 1 "$control")"
+        echo "tor.streams: $(sync_diag_tor_status_counts stream-status 0 "$control")"
     fi
     echo "tor.circuit-build-history: $(awk '
         $1 == "CircuitBuildAbandonedCount" && $2 ~ /^[0-9]+$/ { printf "CircuitBuildAbandonedCount=%s ", $2 }
@@ -107,10 +108,18 @@ sync_diag_tor_summary() {
         $1 == "bins" && $2 ~ /^[0-9]+$/ { printf "CircuitBuildTimeBin_lines=%s", $2 }' <<<"$state")"
 }
 
+sync_diag_rx() {
+    local transport
+    transport="$(declare -f rx quote_arg)
+$(declare -p IT_MODE IT_REMOTE_DIR IT_SCRATCH_DIR IT_SSH_OPTS IT_SSH_DEST 2>/dev/null)
+rx \"\$1\""
+    timeout --kill-after=1 "$SYNC_DIAG_LOCAL_SECONDS" bash -c "$transport" _ "$1"
+}
+
 sync_diag_probe() {
     local out rc=0 LC_ALL=C
     out="$(
-        rx "$2" 2>/dev/null | head -c "$((SYNC_DIAG_RAW_BYTES + 1))"
+        sync_diag_rx "$2" 2>/dev/null | head -c "$((SYNC_DIAG_RAW_BYTES + 1))"
         rc="${PIPESTATUS[0]}"
         printf .
         exit "$rc"
@@ -127,9 +136,9 @@ sync_diag_probe() {
 }
 
 sync_diag_collect() {
-    local label="$1" raw rc errs
+    local label="$1" what="${2//[^A-Za-z0-9 _-]/}" raw errs
     errs="$(mktemp 2>/dev/null)" || errs=/dev/null
-    echo "sync-timeout diagnostics (read-only), trigger: $label"
+    echo "sync-timeout diagnostics (read-only), trigger: $label${what:+, first timed-out wait: ${what:0:80}}"
     echo "collected-at: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     raw="$(sync_diag_probe monero "$(sync_diag_monero_cmd)" 2>"$errs")" || true
     sync_diag_monero_summary "$raw"
@@ -148,14 +157,16 @@ capture_sync_timeout_diagnostics() {
     case " ${SYNC_TIMEOUT_DIAG_DONE:-} " in *" $key "*) return 0 ;; esac
     SYNC_TIMEOUT_DIAG_DONE="${SYNC_TIMEOUT_DIAG_DONE:-} $key"
     local file="${OUT_DIR:-}/sync-timeout-diagnostics-$key.txt"
-    if [ -n "${OUT_DIR:-}" ] && mkdir -p "$OUT_DIR" 2>/dev/null; then
-        (
-            set +e +u
-            sync_diag_collect "$1" | redact | head -c "$SYNC_DIAG_MAX_BYTES"
-        ) >"$file" 2>/dev/null || true
+    if [ -n "${OUT_DIR:-}" ] && mkdir -p "$OUT_DIR" 2>/dev/null &&
+        {
+            (
+                set +e +u
+                sync_diag_collect "$1" "${2:-}" | redact | head -c "$SYNC_DIAG_MAX_BYTES"
+            ) || true
+        } 2>/dev/null >"$file" && [ -f "$file" ] && [ -s "$file" ]; then
         it_warn "sync-timeout diagnostics retained in $file"
     else
-        it_warn "sync-timeout diagnostics could not be retained (no output directory)"
+        it_warn "sync-timeout diagnostics could not be retained${OUT_DIR:+ in $file}"
     fi
     return 0
 }

@@ -15,7 +15,7 @@ WAIT_LOG="$(mktemp)"
 trap 'rm -f "$WAIT_LOG"' EXIT
 
 state_source="$HERE/../lib/run-state.sh"
-wait_line="$(grep -n 'p2pool and xmrig-proxy after sync gate' "$state_source" | cut -d: -f1)"
+wait_line="$(grep -nm1 'p2pool and xmrig-proxy after sync gate' "$state_source" | cut -d: -f1)"
 uid_line="$(grep -nm1 'assert_eq "runtime uid of' "$state_source" | cut -d: -f1)"
 tls_line="$(grep -n 'assert_ne "stratum TLS handshake' "$state_source" | cut -d: -f1)"
 if [ -n "$wait_line" ] && [ -n "$uid_line" ] && [ -n "$tls_line" ] &&
@@ -35,8 +35,11 @@ run_case() (
         case "$STAGE" in ready) printf 'p2pool\nxmrig-proxy\n' ;; one) echo p2pool ;; esac
     }
     rx() { eval "$1"; }
-    capture_sync_timeout_diagnostics() { echo "diagnostics $1" >>"$WAIT_LOG"; }
-    running_services() { rx 'docker compose ps --services --status running'; }
+    capture_sync_timeout_diagnostics() { echo "diagnostics $1 ($2)" >>"$WAIT_LOG"; }
+    running_services() {
+        echo sample >>"$WAIT_LOG"
+        rx 'docker compose ps --services --status running'
+    }
     expected_services() { printf 'p2pool\nxmrig-proxy\n'; }
     wait_for() {
         printf '%s %s %s\n' "$1" "$2" "$4" >"$WAIT_LOG"
@@ -68,15 +71,17 @@ run_case delayed
 assert_eq "delayed release passes both container rows" "$?" 0
 assert_eq "running-state battery waits on both services with a bounded poll" "$(cat "$WAIT_LOG")" \
     "1500 5 rx
-ready"
+ready
+sample"
 
 : >"$WAIT_LOG"
 run_case never
 assert_eq "a persistent hold still fails a binding container row" "$?" 9
-assert_eq "persistent hold gets the same bounded wait" "$(cat "$WAIT_LOG")" \
+assert_eq "persistent hold gets the same bounded wait, samples the rows, then captures" "$(cat "$WAIT_LOG")" \
     "1500 5 rx
 timeout
-diagnostics subnet"
+sample
+diagnostics subnet (p2pool and xmrig-proxy after sync gate)"
 
 : >"$WAIT_LOG"
 run_case one
