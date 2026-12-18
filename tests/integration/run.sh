@@ -248,14 +248,7 @@ main() {
         local upgrade_fails_before="$IT_FAIL"
         run_image_upgrade
         if [ "$IT_FAIL" -gt "$upgrade_fails_before" ]; then
-            if [ "$_UPGRADE_RESTORE_ARMED" = "1" ]; then
-                restore_upgrade_baseline
-            else
-                safety_rollback_if_failed
-                restore_baseline
-            fi
-            [ "$SAFETY_RESTORE_FAILED" = 0 ] && _SAFETY_RESTORE_ARMED=0
-            safety_cleanup
+            restore_run_baseline
             hugepages_finish
             summary
             return
@@ -325,17 +318,7 @@ main() {
     # baseline stack cleanly before the end-of-run restore.
     [ "$rig_control_ok" = 1 ] && [ "$RUN_SUBNET" = "1" ] && run_subnet_scenario
 
-    # An image gate always returns the exact old release and its quiesced writable state. Other runs
-    # roll back only on failure, then put config.json back where it started. Drop the archive only
-    # after verification.
-    if [ "$_UPGRADE_RESTORE_ARMED" = "1" ]; then
-        restore_upgrade_baseline
-    else
-        safety_rollback_if_failed
-        restore_baseline
-    fi
-    [ "$SAFETY_RESTORE_FAILED" = 0 ] && _SAFETY_RESTORE_ARMED=0
-    safety_cleanup
+    restore_run_baseline
     hugepages_finish
     summary
 }

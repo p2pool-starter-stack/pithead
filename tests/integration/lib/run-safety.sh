@@ -227,6 +227,17 @@ restore_baseline() {
     it_pass "original config and secrets restored exactly"
 }
 
+restore_run_baseline() {
+    if [ "$_UPGRADE_RESTORE_ARMED" = "1" ]; then
+        restore_upgrade_baseline
+    else
+        safety_rollback_if_failed
+        restore_baseline
+    fi
+    [ "$SAFETY_RESTORE_FAILED" = 0 ] && _SAFETY_RESTORE_ARMED=0
+    safety_cleanup
+}
+
 summary() {
     echo ""
     it_log "════════════════ summary ════════════════"
