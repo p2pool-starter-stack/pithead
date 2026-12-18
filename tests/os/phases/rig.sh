@@ -157,6 +157,7 @@ phase_rig() {
     fi
     uplink_v6_row
     [ "$(_ssh 'cat /data/pithead/machine-role' | tr -d '\r\n')" = "rig" ] && ok "the role marker says rig" || bad "the role marker is not rig"
+    rig_egress_audit_leg
     [ -z "$(_ssh 'ls /data/pithead/config.json 2>/dev/null')" ] &&
         ok "no coordinator config was ever written (a rig has none)" ||
         bad "a config.json appeared on a rig — the coordinator contract leaked into the rig role"
@@ -297,12 +298,10 @@ phase_rig() {
     [ -n "$meta0" ] && [ "$meta1" = "$meta0" ] &&
         ok "no drift across the reboot: config_meta revision and last_change_id are unchanged" ||
         bad "config_meta changed across the reboot (Pithead would flag drift): $meta0 -> ${meta1:-unreadable}"
-    # XMRig starts before pithead-boot finishes its final mark-good and exit, so its active state
-    # alone is not proof that this RemainAfterExit unit has settled. The shared wait also proves
-    # that the boot unit, rather than the condition-skipped wizard, ran this boot.
     provisioning_settled 60 && [ "$(_ssh 'systemctl is-active pithead-boot' | tr -d '\r\n')" = "active" ] &&
         ok "pithead-boot owns a provisioned rig's boot" ||
         bad "pithead-boot did not finish active on the provisioned rig boot"
+    rig_egress_audit_unit_check "after the reboot"
     unit_ran_this_boot pithead-firstboot &&
         bad "the first-boot wizard ran again on a provisioned rig" ||
         ok "the wizard window is closed on a provisioned rig (no setup page on every boot)"

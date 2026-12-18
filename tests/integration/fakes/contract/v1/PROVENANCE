@@ -1,4 +1,4 @@
-ref=04f8799955989120cf0a36121d3391cc5b5f5661
+ref=df8a4f97ef515997b4d532fd9c074373f310d376
 version=1.19.0
 stratum_upstream=https://github.com/SChernykh/p2pool/blob/v4.18.1/src/stratum_server.cpp
 stratum_release=v4.18.1
