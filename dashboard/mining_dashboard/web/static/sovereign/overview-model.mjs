@@ -242,7 +242,7 @@ export function activityEntries(state, audit, access) {
       entry.status < 200 ||
       entry.status >= 400 ||
       !entry.user ||
-      !["/", "/ui-preview"].includes((entry.uri || "").split("?")[0])
+      !["/", "/ui/sovereign", "/ui/legacy"].includes((entry.uri || "").split("?")[0])
     )
       continue;
     const key = `${entry.ts}:${entry.user}`;

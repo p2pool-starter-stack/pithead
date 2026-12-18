@@ -7,6 +7,7 @@ import uuid
 
 from mining_dashboard.config import config, documents
 from mining_dashboard.config.defaults import profile_config, select_profile
+from mining_dashboard.config.view_key_warning import VIEW_KEY_REMOTE_WARNING
 from mining_dashboard.service import audit_service, config_operations, request_spool
 
 logger = logging.getLogger("ControlService")
@@ -119,6 +120,7 @@ EDITABLE_ENV_KEY_PATHS = {
     "DASHBOARD_FAIL_CLOSED": ("dashboard.fail_closed",),
     "DASHBOARD_CHECK_UPDATES": ("dashboard.check_for_updates",),
     "DASHBOARD_TZ": ("dashboard.timezone",),
+    "DASHBOARD_UI": ("dashboard.ui",),
     "MONERO_MEM_LIMIT": ("monero.mem_limit",),
     "TARI_MEM_LIMIT": ("tari.mem_limit",),
     "MONERO_PREP_THREADS": ("monero.prep_blocks_threads",),
@@ -242,6 +244,7 @@ def read_config():
         logger.warning("config.reference.json unavailable — serving the host config alone.")
     mask_secrets(cfg)
     cfg["_core_keys"] = _load_core_keys()
+    cfg["_view_key_remote_warning"] = VIEW_KEY_REMOTE_WARNING
     cfg["_editable_keys"] = _editable_paths()
     explicit_confirm = _confirm_paths(cfg)
     approval = config_operations.approval_paths(reference, cfg, _editable_paths(), explicit_confirm)

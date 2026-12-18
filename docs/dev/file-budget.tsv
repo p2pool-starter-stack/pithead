@@ -28,7 +28,7 @@ dashboard/tests/frontend/workers/workerview.test.mjs	409
 dashboard/tests/service/network/test_egress.py	448
 dashboard/tests/service/test_annotation_coverage.py	579
 dashboard/tests/service/test_collapsed_return_channels.py	402
-dashboard/tests/service/test_control_service.py	495
+dashboard/tests/service/test_control_service.py	488
 dashboard/tests/service/test_data_helpers.py	618
 dashboard/tests/service/test_metrics.py	463
 dashboard/tests/service/test_storage_worker.py	451

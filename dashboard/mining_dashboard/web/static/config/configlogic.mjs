@@ -40,6 +40,7 @@ const FIELD_OPTIONS = {
   "tari.mode": ["local", "remote", "off"],
   "p2pool.pool": ["main", "mini", "nano"],
   "workers.api_auth": ["none", "name", "token"],
+  "dashboard.ui": ["sovereign", "legacy"],
   "xvb.donation_level": ["auto", "donor", "vip", "whale", "mega"],
 };
 
@@ -169,6 +170,7 @@ export const LOGICAL_GROUPS = [
       "dashboard.onion",
       "dashboard.control",
       "dashboard.mode",
+      "dashboard.ui",
     ],
   },
   {
@@ -220,11 +222,16 @@ export function classifyGroup(key) {
 // Non-object top-level keys (e.g. a _docs string) are left out of the form but survive untouched
 // in the proposed config; underscore-prefixed keys (_core_keys, _editable_keys, #529/#613) are
 // metadata, not config, and are skipped the same way _docs always was.
-export function buildSections(cfg) {
+export function buildSections(cfg, { viewKeyWarning } = {}) {
   const fields = [];
   for (const [name, value] of Object.entries(cfg || {})) {
     if (name.startsWith("_") || !isPlainObject(value)) continue;
     walk(value, [name], fields);
+  }
+  const viewKey = cfg?.monero?.view_key;
+  if (viewKeyWarning && cfg?.monero?.mode === "remote" && (isSecretSentinel(viewKey) || viewKey)) {
+    const field = fields.find((f) => f.key === "monero.view_key");
+    if (field) field.warning = viewKeyWarning;
   }
   const byGroup = new Map();
   for (const g of LOGICAL_GROUPS) byGroup.set(g.name, []);

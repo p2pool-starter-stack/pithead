@@ -97,3 +97,15 @@ assert_eq "dashboard.mode both rendered" "$(law_env DASHBOARD_MODE)" "both"
 law_apply ',"mode":"headless"'
 assert_rc "invalid dashboard.mode rejected" "$LAW_RC" "1"
 assert_contains "invalid dashboard.mode message" "$LAW_OUT" "dashboard.mode must be"
+
+law_apply ""
+assert_eq "absent dashboard.ui renders sovereign" "$(law_env DASHBOARD_UI)" "sovereign"
+law_apply ',"ui":"legacy"'
+assert_rc "dashboard.ui legacy accepted" "$LAW_RC" "0"
+assert_eq "dashboard.ui legacy rendered" "$(law_env DASHBOARD_UI)" "legacy"
+law_apply ',"ui":"sovereign"'
+assert_rc "dashboard.ui sovereign accepted" "$LAW_RC" "0"
+assert_eq "dashboard.ui sovereign rendered" "$(law_env DASHBOARD_UI)" "sovereign"
+law_apply ',"ui":"classic"'
+assert_rc "invalid dashboard.ui rejected" "$LAW_RC" "1"
+assert_contains "invalid dashboard.ui message" "$LAW_OUT" "dashboard.ui must be"

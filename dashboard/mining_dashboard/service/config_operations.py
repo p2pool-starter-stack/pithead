@@ -30,6 +30,7 @@ EDITOR_METADATA = frozenset(
         "_approval_keys",
         "_default_keys",
         "_last_apply",
+        "_view_key_remote_warning",
     }
 )
 

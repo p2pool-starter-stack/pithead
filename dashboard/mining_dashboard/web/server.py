@@ -22,7 +22,7 @@ from mining_dashboard.web.views.charts import canonical_window, parse_window
 from mining_dashboard.web.views.power_views import handle_control_power
 from mining_dashboard.web.views.prometheus import CONTENT_TYPE as PROMETHEUS_CONTENT_TYPE
 from mining_dashboard.web.views.prometheus import render_prometheus
-from mining_dashboard.web.views.views import build_state, get_shell_html
+from mining_dashboard.web.views.views import build_state
 from mining_dashboard.web.views.worker_detail import build_worker_detail
 
 logger = logging.getLogger("WebServer")
@@ -33,12 +33,6 @@ logger = logging.getLogger("WebServer")
 # types explicitly so the /static frontend always loads, regardless of the host's mime db.
 mimetypes.add_type("text/javascript", ".mjs")
 mimetypes.add_type("text/javascript", ".js")
-
-
-async def handle_index(request):
-    """Serve the static HTML shell. It carries no data — the client fetches ``/api/state``
-    and renders the dashboard. Pure transport."""
-    return web.Response(text=get_shell_html(), content_type="text/html")
 
 
 async def handle_state(request):
@@ -588,7 +582,7 @@ def create_app(state_manager, latest_data_ref, notify=None):
 
     app.add_routes(
         [
-            web.get("/", handle_index),
+            web.get("/", sovereign_views.handle_index),
             web.get("/api/state", handle_state),
             web.get("/api/miner-connection", handle_miner_connection),
             web.get("/api/xvb-standby", handle_xvb_standby),
@@ -623,7 +617,8 @@ def create_app(state_manager, latest_data_ref, notify=None):
     if config.DASHBOARD_MODE in ("api", "both"):
         app["log_gate"] = log_views.api.FollowerGate()
         app.add_routes(log_views.routes())
-    app.router.add_get("/ui-preview", sovereign_views.handle_preview)
+    app.router.add_get("/ui/sovereign", sovereign_views.handle_sovereign)
+    app.router.add_get("/ui/legacy", sovereign_views.handle_legacy)
     static_path = os.path.join(os.path.dirname(__file__), "static")
     app.router.add_static("/static", static_path)
 

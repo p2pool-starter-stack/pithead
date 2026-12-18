@@ -7,11 +7,19 @@ starts); with `dashboard.secure: false` it serves plain HTTP.
 The dashboard has two states. While the nodes catch up to the network it shows Sync Mode. Once both
 chains are synced it switches to the operational view.
 
-## Current dashboard and lean preview
+## Sovereign UI and legacy UI
 
-The dashboard at the stack URL remains the legacy default UI. The lean development preview is
-available at `/ui-preview` only when the dashboard process has `DASHBOARD_UI_PREVIEW=1`; without
-that environment setting the path is not served. The preview has four shell links — **Overview**,
+The dashboard has two UIs. The Sovereign UI is the default; the legacy UI is the dashboard of the
+2.0.x releases, kept for views the Sovereign UI does not have yet. `dashboard.ui` chooses which one
+the stack URL serves: `sovereign` (the default) or `legacy`. The other UI stays reachable at a fixed
+path, `/ui/sovereign` or `/ui/legacy`, whichever is set. To switch, open **Settings › Dashboard UI**
+in the Sovereign UI, or **Settings › Dashboard & access** in the legacy UI, change the interface,
+and review the change; it needs no typed confirmation and no
+shell. On an appliance and on DIY the same change goes through the normal config apply path, so it
+survives restarts and updates. From a shell, set `dashboard.ui` in `config.json` and run
+`./pithead apply`. Any other value fails `apply`.
+
+The Sovereign UI has four shell links — **Overview**,
 **Machines**, **Earnings**, and **Settings** — and turns them into a bottom navigation bar on a
 phone-sized viewport, with **Advanced** as its fifth item. The 232 px desktop sidebar keeps the
 brand, version and host first, then stack status and profile, the four page links, the update link
@@ -33,8 +41,7 @@ The `/api/state` field `tari_gates_sync` reports that effective Tari gate.
 The preview keeps the last successful snapshot when polling fails, labels it stale, offers Retry,
 and asks the operator to sign in again when the session expires. Earnings shows recorded payouts
 and Machines lists the rigs; Overview and the Settings LAN access group are described below, and
-the remaining Settings bodies are still being built. The preview does not
-announce a cutover from the legacy UI. The
+the remaining Settings bodies are still being built. The
 drawer supplies its container and Appearance controls. Advanced > Maintenance offers **Reboot**
 and **Power off** on an appliance with dashboard control enabled; these controls are absent on DIY.
 Type `REBOOT` or `POWEROFF` to confirm. Reboot pauses mining and reconnects this page; power-off
@@ -51,6 +58,13 @@ the full Tari block reward appear only while Tari runs. The history range is sta
 list. Missing history is not zero income: disabled tracking, an unreachable wallet, an address
 mismatch and partial history carry an incomplete-tracking notice. **Advanced › Payout tracking**
 links to the Payout section; its editor belongs to the Settings implementation.
+
+With a view key set, a **Received** panel shows one all-time total per chain: XMR for Monero, and
+XTM for Tari while Tari runs. It is the sum of that wallet's confirmed incoming payouts, counted
+from the wallet's scan height, and is labelled received rather than balance, because a view-only
+wallet cannot see spends. A chain without a view key shows no total. While tracking is incomplete
+(an unreachable wallet, a scan still running, or a scan height after the first payout) the total
+carries the same incomplete-tracking notice as the payout list.
 
 Return estimates, the expected share interval and the expected-versus-recorded comparison remain
 unavailable pending [dynamic PPLNS window support](https://github.com/p2pool-starter-stack/pithead/issues/2479).
@@ -209,7 +223,7 @@ sources have an empty-state explanation. Advanced › Activity has Day, Week, Mo
 retained presets. Advanced › Inspect holds extra chart series, node detail, pool-wide
 statistics, network readings, the XvB tier when enabled and configured topology.
 
-The legacy dashboard remains available until cutover; its documentation below applies to it.
+The legacy UI stays available after the cutover as a choice in Settings; its documentation below applies to it.
 
 ---
 
@@ -1235,7 +1249,13 @@ leave the key empty and no wallet is rendered. It is opt-in and adds no configur
 
 - **Trust.** The remote node's operator sees the wallet's scan requests and their timing, and can hide
   or misreport payouts. The wallet runs with `--untrusted-daemon`. The view key is never sent to the node. The change
-  preview names the node and the route and needs typed `APPLY`.
+  preview names the node and the route and needs typed `APPLY`. One warning text states the risk
+  (the node's operator can see the wallet's scan requests and their timing and can hide or misreport
+  payouts, so only use a node you run or fully trust). `pithead apply` prints it on every run while a
+  view key is set with a remote node, the change preview shows it above the typed `APPLY`, and the
+  Payouts setting carries it while the combination is active. It never blocks a node you chose. The
+  text lives in `dashboard/mining_dashboard/config/view-key-remote-warning.txt`; `make pithead`
+  regenerates the CLI's copy.
 - **Route by profile.** Privacy scans only through Tor, and apply refuses a node Tor cannot reach
   (a private, loopback, link-local or CGNAT address, or an unqualified or `.local` name) with a one-line
   reason. The wallet hands a hostname to Tor unresolved, so the host does no DNS lookup for it.

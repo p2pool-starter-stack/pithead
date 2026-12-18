@@ -201,6 +201,7 @@ DASHBOARD_CONTROL_ENABLED = (
     os.environ.get("DASHBOARD_CONTROL_ENABLED", "false").strip().lower() == "true"
 )
 DASHBOARD_MODE = os.environ.get("DASHBOARD_MODE", "dashboard").strip().lower()
+DASHBOARD_UI = os.environ.get("DASHBOARD_UI", "sovereign").strip().lower()
 LOG_API_SERVICES = tuple(os.environ.get("PITHEAD_DIAG_CONTAINERS", "").replace(",", " ").split())
 CONTROL_REQUESTS_DIR = os.environ.get("CONTROL_REQUESTS_DIR", "/control/requests")
 CONTROL_RESULTS_DIR = os.environ.get("CONTROL_RESULTS_DIR", "/control/results")

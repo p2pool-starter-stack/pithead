@@ -12,6 +12,14 @@ payout_scan_target() {
     fi
 }
 
+warn_view_key_remote() {
+    [ "${PAYOUT_NODE_REMOTE:-false}" != true ] || warn "$VIEW_KEY_REMOTE_WARNING"
+}
+
+payout_remote_note() {
+    [ "${PAYOUT_NODE_REMOTE:-false}" != true ] || printf ' %s' "$VIEW_KEY_REMOTE_WARNING"
+}
+
 describe_payout_change() {
     case "$1" in
     MONERO_VIEW_KEY)
@@ -19,16 +27,16 @@ describe_payout_change() {
             msg="Payout confirmation view key CLEARED — the view-only wallet-rpc is removed."
         elif [ -z "$2" ]; then
             flag=DEST
-            msg="Payout confirmation view key SET — a view-only monero-wallet-rpc starts and scans for confirmed payouts through $(payout_scan_target) (it can see incoming amounts, never spend)."
+            msg="Payout confirmation view key SET — a view-only monero-wallet-rpc starts and scans for confirmed payouts through $(payout_scan_target) (it can see incoming amounts, never spend).$(payout_remote_note)"
         else
             flag=DEST
-            msg="Payout confirmation view key CHANGED — a new view-only wallet is opened for this address (the previous one is kept). It scans through $(payout_scan_target)."
+            msg="Payout confirmation view key CHANGED — a new view-only wallet is opened for this address (the previous one is kept). It scans through $(payout_scan_target).$(payout_remote_note)"
         fi
         ;;
     PAYOUT_NODE_REMOTE)
         if [ "$3" = true ]; then
             flag=CONFIRM
-            msg="Payout scans now use $(payout_scan_target). That node's operator sees the wallet's scan requests and timing, and can hide or misreport payouts."
+            msg="Payout scans now use $(payout_scan_target). $VIEW_KEY_REMOTE_WARNING"
         else
             msg="Payout scans return to the local Monero node."
         fi

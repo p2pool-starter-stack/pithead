@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from mining_dashboard.config import config
 from mining_dashboard.service import audit_service, control_service
 from mining_dashboard.service.storage_service import StateManager
 from mining_dashboard.web.server import _apply_security_headers, create_app
@@ -36,7 +37,8 @@ def app_data():
 
 
 @pytest.fixture
-async def client(aiohttp_client, app_data):
+async def client(aiohttp_client, app_data, monkeypatch):
+    monkeypatch.setattr(config, "DASHBOARD_UI", "legacy")
     sm = StateManager(db_path=":memory:")
     app = create_app(sm, app_data)
     cli = await aiohttp_client(app)

@@ -3,9 +3,15 @@ import { expect, test } from "./fixtures.mjs";
 const config = {
   monero: { rpc_lan_access: false, zmq_lan_access: false },
   tari: { grpc_lan_access: false },
+  dashboard: { ui: "sovereign" },
   _core_keys: [],
   _editable_keys: [],
-  _confirm_keys: ["monero.rpc_lan_access", "monero.zmq_lan_access", "tari.grpc_lan_access"],
+  _confirm_keys: [
+    "monero.rpc_lan_access",
+    "monero.zmq_lan_access",
+    "tari.grpc_lan_access",
+    "dashboard.ui",
+  ],
   _approval_keys: [],
   _default_keys: [],
 };
@@ -96,7 +102,33 @@ test("LAN access switches explain the disconnected host", async ({ page, ui }) =
   ui.state.control_enabled = false;
   await ui.openPreview("?page=settings");
   await expect(page.getByRole("heading", { name: "LAN access" })).toBeVisible();
-  await expect(page.getByText("Sign in with an active session")).toBeVisible();
+  await expect(page.getByText("to change these switches")).toBeVisible();
+  await expect(page.getByText("to change the dashboard UI")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Tor diagnostics" })).toBeVisible();
   await expect(page.getByText("The Tor check needs an active session")).toBeVisible();
+});
+
+test("Dashboard UI switch: choose the legacy UI, review, apply, and link to the other UI", async ({
+  page,
+  ui,
+}) => {
+  ui.state.control_enabled = true;
+  const posted = await controlRoutes(page);
+  await ui.openPreview("?page=settings");
+
+  const group = page.getByRole("region", { name: "Dashboard UI" });
+  const select = group.getByRole("combobox", { name: /Interface served at this address/ });
+  await expect(select).toHaveValue("sovereign");
+  await expect(group.getByRole("link", { name: "/ui/legacy" })).toBeVisible();
+  const apply = group.getByRole("button", { name: "Review and apply change" });
+  await expect(apply).toHaveCount(0);
+
+  await select.selectOption("legacy");
+  await expect(apply).toBeVisible();
+  await apply.click();
+  const dialog = page.getByRole("dialog", { name: "Review changes" });
+  await dialog.getByRole("button", { name: "Confirm & apply" }).click();
+  await expect(group.getByText("The dashboard restarts to serve the new interface")).toBeVisible();
+  expect(posted.preview.config).toMatchObject({ dashboard: { ui: "legacy" } });
+  expect(posted.commit).toEqual({ id: "r1" });
 });

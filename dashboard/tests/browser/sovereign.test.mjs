@@ -243,7 +243,7 @@ test("shell leaves maintenance actions with their owning page", async ({ page, u
   await expect(page.getByRole("dialog", { name: "Advanced", exact: true })).toBeVisible();
   await expect(
     page.getByText(
-      "This section is being built for the new interface. Continue using the current dashboard until cutover.",
+      "This section is being built for the new interface. Use the legacy UI (Settings › Dashboard UI) for this view.",
     ),
   ).toBeVisible();
   await expect(

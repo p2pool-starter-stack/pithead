@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EarningsPage, priceAssumption } from "../../../mining_dashboard/web/static/sovereign/earnings.mjs";
 import { EarningsControl, electricityError, earningsPreview } from "../../../mining_dashboard/web/static/sovereign/earnings-control.mjs";
-import { payoutRows, trackingNotice, xvbLine } from "../../../mining_dashboard/web/static/sovereign/earnings-model.mjs";
+import { payoutRows, receivedTotals, trackingNotice, xvbLine } from "../../../mining_dashboard/web/static/sovereign/earnings-model.mjs";
 import { render } from "../helpers/render.mjs";
 
 const fixture = () => ({
@@ -148,4 +148,41 @@ test("the fleet donation line links to Machines and never reads unknown as off",
   assert.match(out, /XMRig developers: 1 % of hashrate on 2 of 3 rigs\. <a href="[^"]*page=machines[^"]*">Machines<\/a>/);
   assert.doesNotMatch(out, /page=machines[^"]*advanced/);
   assert.match(page({ ...fixture(), xmrig_donation: { available: false, rigs: 2, donating: 0, unknown: 2 } }), /combined share unavailable/);
+});
+
+test("a Received total appears per chain with a view key, labelled received and never a balance", () => {
+  const state = fixture();
+  state.earnings.confirmed = { enabled: true, reachable: true, partial: { "30d": false }, xmr_all: 1.234567890123 };
+  state.earnings.tari_confirmed = { enabled: true, reachable: true, partial: { "30d": false }, xtm_all: 2.5 };
+  assert.deepEqual(receivedTotals(state).map(({ unit, text, notice }) => [unit, text, notice]), [
+    ["XMR", "1.234567890123 XMR", null],
+    ["XTM", "2.500000 XTM", null],
+  ]);
+  const out = page(state);
+  assert.match(out, /Received XMR<\/dt><dd>1.234567890123 XMR<\/dd>/);
+  assert.match(out, /Received XTM<\/dt><dd>2.500000 XTM<\/dd>/);
+  assert.match(out, /cannot see spends/);
+  assert.doesNotMatch(out, /[Bb]alance<\/dt>/);
+});
+
+test("no Received total appears for a chain without a view key, and none for an inactive Tari", () => {
+  const state = fixture();
+  state.earnings.confirmed = { enabled: true, reachable: true, partial: { "30d": false }, xmr_all: 3 };
+  assert.deepEqual(receivedTotals(state).map(({ chain }) => chain), ["monero"]);
+  state.tari.active = false;
+  state.earnings.tari_confirmed = { enabled: true, xtm_all: 9 };
+  assert.deepEqual(receivedTotals(state).map(({ chain }) => chain), ["monero"]);
+  state.earnings.confirmed = { enabled: false };
+  assert.deepEqual(receivedTotals(state), []);
+  assert.doesNotMatch(page(state), /Received|cannot see spends/);
+});
+
+test("an incomplete scan keeps the Received total and reuses the tracking notice", () => {
+  const state = fixture();
+  state.earnings.confirmed = { enabled: true, reachable: false, partial: { "30d": false }, xmr_all: 0 };
+  const [item] = receivedTotals(state);
+  assert.equal(item.notice, trackingNotice(state.earnings.confirmed));
+  assert.match(page(state), /Received XMR<\/dt><dd>0.000000000000 XMR · Tracking may be incomplete: the payout wallet is unreachable/);
+  state.earnings.confirmed = { enabled: true, reachable: true, partial: { "30d": false }, xmr_all: null };
+  assert.match(receivedTotals(state)[0].text, /Unavailable/);
 });

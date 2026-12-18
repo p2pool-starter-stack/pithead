@@ -3,6 +3,7 @@ import { pathGet } from "../config/configsync.mjs";
 import { ConfigView, PreviewModal } from "../config/configview.mjs";
 import { runDiag } from "../system/diagview.mjs";
 import { TorDiagnostics } from "./tor-diagnostics.mjs";
+import { UiSwitchPanel } from "./ui-switch.mjs";
 
 export const LAN_SERVICES = [
   {
@@ -252,6 +253,7 @@ export class LanAccessPanel extends ConfigView {
 
 export class SettingsPage extends Component {
   guard = createRef();
+  state = { uiEpoch: 0 };
   render() {
     const { state, connected = true, sessionExpired = false, onDirtyChange } = this.props;
     const writable = state?.control_enabled === true && connected && !sessionExpired;
@@ -269,12 +271,33 @@ export class SettingsPage extends Component {
             ? html`<${LanAccessPanel}
                 enabled=${true}
                 host=${host}
-                onDirtyChange=${(dirty) => onDirtyChange?.(dirty)}
-                onApplied=${() => this.guard.current?.check()}
+                onDirtyChange=${(dirty) => onDirtyChange?.("lan", dirty)}
+                onApplied=${() => {
+                  this.guard.current?.check();
+                  this.setState({ uiEpoch: this.state.uiEpoch + 1 });
+                }}
               />
               <${LanGuardStatus} ref=${this.guard} />`
             : html`<p class="muted">
               Sign in with an active session on a controllable host to change these switches.
+            </p>`
+        }
+      </section>
+      <section class="panel" aria-labelledby="ui-switch-title">
+        <h2 id="ui-switch-title">Dashboard UI</h2>
+        <p>
+          Choose between the Sovereign UI and the legacy UI, the dashboard of the 2.0.x releases.
+          The choice is stored in <code>dashboard.ui</code>, survives restarts and updates, and
+          takes effect without a reinstall.
+        </p>
+        ${
+          writable
+            ? html`<${UiSwitchPanel}
+                key=${this.state.uiEpoch}
+                onDirtyChange=${(dirty) => onDirtyChange?.("ui", dirty)}
+              />`
+            : html`<p class="muted">
+              Sign in with an active session on a controllable host to change the dashboard UI.
             </p>`
         }
       </section>

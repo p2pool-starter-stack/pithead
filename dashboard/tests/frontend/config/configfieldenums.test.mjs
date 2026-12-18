@@ -26,6 +26,7 @@ test("a mode select offers exactly what the host parser accepts (#1929)", () => 
   for (const [key, envVar] of [
     ["tari.mode", "TARI_MODE"],
     ["monero.mode", "MONERO_MODE"],
+    ["dashboard.ui", "DASHBOARD_UI"],
   ]) {
     const m = sh.match(new RegExp(`case "\\$${envVar}" in\\s*\\n\\s*([a-z |]+)\\)`));
     assert.ok(m, `no \`case "$${envVar}" in\` validator found — the needle, not the code, moved`);
@@ -47,4 +48,13 @@ test("a mode select offers exactly what the host parser accepts (#1929)", () => 
       assert.ok(f.options.includes(f.value), `${key}="${value}" matches none of its own options`);
     }
   }
+});
+
+test("dashboard.ui is a select in the Dashboard & access group, on both Settings pages (#4756)", () => {
+  const sections = buildSections({ dashboard: { ui: "legacy" } });
+  const section = sections.find((s) => s.fields.some((f) => f.key === "dashboard.ui"));
+  assert.equal(section.name, "Dashboard & access");
+  const field = section.fields.find((f) => f.key === "dashboard.ui");
+  assert.deepEqual(field.options, ["sovereign", "legacy"]);
+  assert.equal(field.value, "legacy");
 });

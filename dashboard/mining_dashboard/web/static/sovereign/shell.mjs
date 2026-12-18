@@ -64,7 +64,7 @@ export class AdvancedDrawer extends Component {
           .filter((key) => key !== "appearance")
           .map(
             (key) => html`<div key=${key} hidden=${key !== section}>
-          ${renderSection?.(key) || html`<p>This section is being built for the new interface. Continue using the current dashboard until cutover.</p>`}
+          ${renderSection?.(key) || html`<p>This section is being built for the new interface. Use the legacy UI (Settings › Dashboard UI) for this view.</p>`}
         </div>`,
           )}
       </section>
@@ -116,7 +116,7 @@ export function Shell({
         ${state?.update?.available ? html`<a class="update-link" href=${link("settings", "update-details")} onClick=${navigate("settings", "update-details")}>Update available</a>` : null}
       </aside>
       <div class="workspace">
-        <p class="preview-note">Development preview — page content is still being built. <a href="/">Current dashboard</a></p>
+        <p class="preview-note">Some page content is still being built. <a href="/ui/legacy">Legacy UI</a></p>
         <p class="muted" aria-live="polite">Last snapshot: ${state?.last_update || "not received"}${!connected && state ? " · stale" : ""}</p>
         ${
           !connected
@@ -132,7 +132,7 @@ export function Shell({
           <div class="route-announcement" aria-live="polite">${PAGES[route.page][0]}</div>
           ${Object.keys(PAGES).map(
             (page) => html`<div key=${page} hidden=${route.page !== page}>
-            ${renderPage?.(page, state) || html`<p class="panel">This page is being built for the new interface. Continue using the current dashboard until cutover.</p>`}
+            ${renderPage?.(page, state) || html`<p class="panel">This page is being built for the new interface. Use the legacy UI (Settings › Dashboard UI) for this view.</p>`}
           </div>`,
           )}
         </main>
