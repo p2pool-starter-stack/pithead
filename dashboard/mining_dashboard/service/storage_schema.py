@@ -188,14 +188,15 @@ class StorageSchemaMixin:
             "CREATE TABLE IF NOT EXISTS raffle_wins "
             "(block_id TEXT PRIMARY KEY, ts REAL, hashrate REAL, height INTEGER, tier TEXT)"
         )
-        # xvb_history: XvB scalars sampled ~5 min wall-clock. 30-day retention.
         self._conn.execute(
             "CREATE TABLE IF NOT EXISTS xvb_history "
             "(ts REAL, avg_1h REAL, avg_24h REAL, fail_count INTEGER, "
             "donation_fraction REAL, mode TEXT)"
         )
-        # network_history: Monero network difficulty/height/reward + the pool's own hashrate,
-        # sampled hourly wall-clock. 90-day retention.
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS donation_history "
+            "(ts REAL, routed_fraction REAL, mode TEXT, ok INTEGER)"
+        )
         self._conn.execute(
             "CREATE TABLE IF NOT EXISTS network_history "
             "(ts REAL, difficulty REAL, height INTEGER, reward REAL, pool_hashrate REAL)"
@@ -249,6 +250,9 @@ class StorageSchemaMixin:
         )
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_blocks_ts ON blocks(ts)")
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_xvb_history_ts ON xvb_history(ts)")
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_donation_history_ts ON donation_history(ts)"
+        )
         self._conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_network_history_ts ON network_history(ts)"
         )
