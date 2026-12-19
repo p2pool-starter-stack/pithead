@@ -262,6 +262,9 @@ assert_absent "a password inside an onion address leaves the address masked" "$(
 unset IT_REMOTE_MONERO_USERNAME
 export IT_DASHBOARD_PASSWORD=word IT_REMOTE_MONERO_PASSWORD=longer-word
 assert_eq "the longer password is scrubbed before a shorter one inside it" "$(printf 'x longer-word y\n' | redact)" 'x <redacted> y'
+export IT_DASHBOARD_PASSWORD=zq9zq9zq9 IT_REMOTE_MONERO_PASSWORD=TOKENzq9zq9zq9
+out="$(it_fail "fixture row" "saw TOKENzq9zq9zq9 here")"
+assert_contains "a failed row scrubs the longer password before a shorter one inside it" "$out" "saw <redacted> here"
 unset IT_DASHBOARD_PASSWORD IT_REMOTE_MONERO_USERNAME IT_REMOTE_MONERO_PASSWORD
 
 echo "== a username P2Pool's argv mask cannot hide is refused before rendering =="
@@ -281,13 +284,15 @@ echo "== the sync probe sends the login the dotenv renderer wrote =="
 export INTEGRATION_RUN_SUITE=1
 # shellcheck source=lib/pithead/19-small-utilities.sh
 source "$HERE/../../../lib/pithead/19-small-utilities.sh"
+# shellcheck source=tests/integration/lib/zmq-probe.sh
+source "$HERE/../lib/zmq-probe.sh"
 PROBE_DIR="$(mktemp -d)"
 mkdir "$PROBE_DIR/box" "$PROBE_DIR/bin"
 cat >"$PROBE_DIR/bin/curl" <<'CURL'
 #!/usr/bin/env bash
 cfg="$(cat)"
 [ "$cfg" = "user = $(printf '%s:%s' "$PROBE_USER" "$PROBE_PASS" | jq -Rs .)" ] || exit 22
-printf '{"status":"OK","synchronized":true}'
+printf '{"status":"OK","synchronized":true,"height":100,"tx_pool_size":3}'
 CURL
 chmod +x "$PROBE_DIR/bin/curl"
 for pw in plainpass 'pa$ss' 'p$$a"s\s'; do
@@ -298,6 +303,11 @@ for pw in plainpass 'pa$ss' 'p$$a"s\s'; do
         IT_MODE=local IT_REMOTE_DIR="$PROBE_DIR/box" monero_caught_up
     )
     assert_rc "the probe authenticates with rendered password '$pw'" "$?" "0"
+    out="$(
+        export PROBE_USER='rpc$user' PROBE_PASS="$pw" PATH="$PROBE_DIR/bin:$PATH"
+        IT_MODE=local IT_REMOTE_DIR="$PROBE_DIR/box" monero_chain_fingerprint
+    )"
+    assert_eq "the chain fingerprint authenticates with rendered password '$pw'" "$out" "100 3"
 done
 rm -r "$PROBE_DIR"
 

@@ -58,7 +58,7 @@ it_pass() {
 it_fail() {
     IT_FAIL=$((IT_FAIL + 1))
     IT_FAILED_NAMES="${IT_FAILED_NAMES}\n    - ${IT_CURRENT_SCENARIO:-?}: $1"
-    printf '    %b✗%b %s\n        %s\n' "$IT_RED" "$IT_RESET" "$1" "$(redact_onions <<<"${2:-}" | redact_it_password first | redact_it_password)"
+    printf '    %b✗%b %s\n        %s\n' "$IT_RED" "$IT_RESET" "$1" "$(redact_onions <<<"${2:-}" | redact_it_password)"
 }
 
 assert_eq() { if [ "$2" = "$3" ]; then it_pass "$1"; else it_fail "$1" "expected [$3], got [$2]"; fi; }
@@ -352,13 +352,17 @@ control_units_verdict() { # <doctor-output>
     esac
 }
 
-monero_caught_up() {
-    rx 'dq() { case "$1" in \"*\") printf "%s" "$1" | jq -Rj "fromjson | gsub(\"[\$][\$]\"; \"\$\")" ;; *) printf "%s" "$1" ;; esac; };
+monero_get_info_sh() {
+    printf '%s' 'dq() { case "$1" in \"*\") printf "%s" "$1" | jq -Rj "fromjson | gsub(\"[\$][\$]\"; \"\$\")" ;; *) printf "%s" "$1" ;; esac; };
         u=$(dq "$(grep -E "^MONERO_NODE_USERNAME=" .env 2>/dev/null | head -n 1 | cut -d= -f2-)");
         p=$(dq "$(grep -E "^MONERO_NODE_PASSWORD=" .env 2>/dev/null | head -n 1 | cut -d= -f2-)");
         url=$(grep -E "^MONERO_RPC_URL=" .env 2>/dev/null | cut -d= -f2-); [ -n "$url" ] || url=$(jq -r "if (.monero.mode // \"local\") == \"remote\" and .monero.remote.host then (.monero.remote.host | if contains(\":\") then \"[\" + . + \"]\" else . end) as \$host | \"http://\" + \$host + \":\" + ((.monero.remote.rpc_port // 18081) | tostring) else \"http://127.0.0.1:18081\" end" config.json 2>/dev/null); [ -n "$url" ] || url="http://127.0.0.1:18081";
         if [ -n "$u" ]; then body=$(printf "user = %s\n" "$(printf "%s:%s" "$u" "$p" | jq -Rs .)" | curl -fsS --max-time 8 --digest -K - "$url/get_info" 2>/dev/null);
-        else body=$(curl -fsS --max-time 8 "$url/get_info" 2>/dev/null); fi;
+        else body=$(curl -fsS --max-time 8 "$url/get_info" 2>/dev/null); fi;'
+}
+
+monero_caught_up() {
+    rx "$(monero_get_info_sh)"'
         [ -n "$body" ] || exit 2; printf "%s" "$body" | jq -e "(.status==\"OK\") and ((.synchronized==true) or (.target_height==0))" >/dev/null 2>&1; case $? in 0) exit 0 ;; 1) exit 1 ;; *) exit 2 ;; esac'
 }
 
