@@ -27,6 +27,7 @@ if [ "$#" -gt 0 ]; then
     exit $?
 fi
 
+echo "== a checksum vector is never a payout default or a miner input =="
 work=$(mktemp -d "${TMPDIR:-/tmp}/payout-vector.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 printf '%s\n' 'WALLET="${WALLET:-$VALID_PRIMARY}"' >"$work/default.sh"
