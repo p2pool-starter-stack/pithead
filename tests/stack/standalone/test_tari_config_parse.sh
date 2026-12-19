@@ -93,13 +93,8 @@ if [ "$survived" -eq 0 ]; then
 fi
 echo "  ✓ minotari_node accepted the rendered config (still running after the parse window, no ConfigError)"
 
-# #2653: the image is built with the `libtor` feature and `base_node.use_libtor` defaults to true, so
-# under a Tor hidden-service transport the node starts its own Tor, which dials Tor relays straight
-# from the tari container instead of through the stack's tor. That Tor keeps its data under
-# <base_path>/<network>/libtor (Tari's get_base_path() appends the network, as the log4rs path
-# /var/tari/node/mainnet/... shows), created before the node starts networking.
-libtor_dir() { find "$1" -mindepth 2 -maxdepth 2 -type d -name libtor -print -quit 2>/dev/null; }
-if [ -n "$(libtor_dir "$WORK_DIR/node")" ]; then
+libtor_dir() { docker exec "$1" find "$2" -mindepth 2 -maxdepth 2 -type d -name libtor -print -quit 2>/dev/null; }
+if [ -n "$(libtor_dir "$CONTAINER" /var/tari/node)" ]; then
     echo "$output" >&2
     echo "FAIL: minotari_node started its in-process Tor (<base_path>/<network>/libtor exists) (#2653)" >&2
     exit 1
@@ -119,10 +114,10 @@ docker run -d --network none --name "$CALIBRATION" --user root -e WAIT_FOR_TOR=0
     --entrypoint /var/tari/config/entrypoint.sh \
     "$TARI_IMAGE" --disable-splash-screen --non-interactive >/dev/null
 for _ in $(seq 1 20); do
-    [ -n "$(libtor_dir "$WORK_DIR/calibration-node")" ] && break
+    [ -n "$(libtor_dir "$CALIBRATION" /var/tari/node)" ] && break
     sleep 1
 done
-if [ -z "$(libtor_dir "$WORK_DIR/calibration-node")" ]; then
+if [ -z "$(libtor_dir "$CALIBRATION" /var/tari/node)" ]; then
     docker logs "$CALIBRATION" >&2 || true
     echo "FAIL: calibration: a Tor transport with use_libtor at its default created no <base_path>/<network>/libtor" >&2
     exit 1

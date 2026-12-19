@@ -4,7 +4,7 @@ After=tari.service
 Requires=tari.service
 [Container]
 ContainerName=tari-wallet
-Image=ghcr.io/tari-project/minotari_console_wallet:v6.0.1-pre.0-mainnet@sha256:6f1f7d8990d304466f70a0379dcef4825c29b785c10d7fc7dff4d89163ed1b9d
+Image=ghcr.io/tari-project/minotari_console_wallet:v6.3.0-mainnet@sha256:f7ed5e6242d2ab8ec166a28cfcf588d24b1274ea7fad581c63066a030ce521fb
 Network=mining.network
 IP=172.28.0.31
 User=0:0
@@ -20,8 +20,6 @@ DropCapability=all
 AddCapability=CHOWN DAC_OVERRIDE SETUID SETGID
 NoNewPrivileges=true
 RunInit=true
-# tari#8063: pinned gRPC wallet does not shut down on SIGTERM or SIGINT.
-# The appliance test checks the persisted SQLite reopen after a forced stop.
 StopTimeout=10
 PodmanArgs=--memory 512m --memory-swap 512m
 HealthCmd=/wallet-config/wallet-healthcheck.sh

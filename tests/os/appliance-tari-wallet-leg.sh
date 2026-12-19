@@ -147,17 +147,17 @@ mv config.json.tari-wallet-test config.json
     fi
     dispositions=$(_ssh "podman exec tari-wallet sh -c 'for s in /proc/[0-9]*/status; do grep -q \"^Name:.*minotari_consol\" \"\$s\" && { printf \"%s \" \"\$s\"; grep -E \"^(SigIgn|SigCgt|SigBlk):\" \"\$s\"; }; done'" 2>/dev/null | tr -d '\r' | tr '\n' ' ')
     if [ -n "$dispositions" ]; then info "Tari wallet: signal dispositions (#2899): $dispositions"; else bad "Tari wallet: could not read the wallet process's signal dispositions (#2899)"; fi
-    expected_image='ghcr.io/tari-project/minotari_console_wallet:v6.0.1-pre.0-mainnet@sha256:6f1f7d8990d304466f70a0379dcef4825c29b785c10d7fc7dff4d89163ed1b9d'
+    expected_image='ghcr.io/tari-project/minotari_console_wallet:v6.3.0-mainnet@sha256:f7ed5e6242d2ab8ec166a28cfcf588d24b1274ea7fad581c63066a030ce521fb'
     read -r image_name image_digest <<<"$(_ssh "podman inspect tari-wallet --format '{{.ImageName}} {{.ImageDigest}}'" 2>/dev/null | tr -d '\r\n')"
     if tari_wallet_image_is_pinned "$image_name" "$image_digest" "$expected_image"; then
-        ok "Tari wallet: running the pinned v6.0.1-pre.0 image"
+        ok "Tari wallet: running the pinned v6.3.0 image"
     else
-        bad "Tari wallet: running image differs from the pinned v6.0.1-pre.0 image"
+        bad "Tari wallet: running image differs from the pinned v6.3.0 image"
     fi
     before=$(_tari_wallet_snapshot)
     snapshot_rc=$?
     read -r version identity height balance <<<"$before"
-    if [ "$snapshot_rc" -eq 0 ] && [ -n "$identity" ] && [[ "$version" = *6.0.1-pre.0* ]] && [[ "$height" =~ ^[0-9]+$ ]] && [[ "$balance" =~ ^[0-9]+$ ]]; then
+    if [ "$snapshot_rc" -eq 0 ] && [ -n "$identity" ] && [[ "$version" = *6.3.0* ]] && [[ "$height" =~ ^[0-9]+$ ]] && [[ "$balance" =~ ^[0-9]+$ ]]; then
         ok "Tari wallet: pinned wallet answers address and state RPCs before stop"
     else
         bad "Tari wallet: pinned wallet did not answer address and state RPCs before stop"
@@ -245,7 +245,7 @@ generated = types.ModuleType('mining_dashboard.client.tari.generated')
 generated.types_pb2 = types.SimpleNamespace(Empty=lambda: None)
 generated.wallet_pb2 = types.SimpleNamespace(GetVersionRequest=lambda: None, GetStateRequest=lambda: None)
 class Wallet:
-    def GetVersion(self, *args, **kwargs): return types.SimpleNamespace(version='6.0.1-pre.0')
+    def GetVersion(self, *args, **kwargs): return types.SimpleNamespace(version='6.3.0')
     def GetCompleteAddress(self, *args, **kwargs): return types.SimpleNamespace(one_sided_address_base58=os.environ['TARI_TEST_ADDRESS'])
     def GetState(self, *args, **kwargs): return types.SimpleNamespace(scanned_height=1, balance=types.SimpleNamespace(available_balance=2))
 generated.wallet_pb2_grpc = types.SimpleNamespace(WalletStub=lambda _: Wallet())
@@ -255,7 +255,7 @@ PY
         }
         export TARI_TEST_ADDRESS=public-test-address
         snapshot=$(_tari_wallet_snapshot) || exit 1
-        [[ "$snapshot" = '6.0.1-pre.0 1703fc6dc8c522dae6b309a8363e0c0ddd56559a543b3a7f7a6f83747b8ce2ed 1 2' ]] || exit 1
+        [[ "$snapshot" = '6.3.0 1703fc6dc8c522dae6b309a8363e0c0ddd56559a543b3a7f7a6f83747b8ce2ed 1 2' ]] || exit 1
         export TARI_TEST_ADDRESS=''
         _tari_wallet_snapshot >/dev/null 2>&1 && exit 1
         exit 0
