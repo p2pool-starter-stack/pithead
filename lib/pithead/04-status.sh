@@ -264,5 +264,5 @@ stack_status() {
 }
 
 dashboard_state() {
-    curl -fsS --max-time "$1" --header @- "http://127.0.0.1:8000/api/state" 2>/dev/null <<<"X-Pithead-Proxy-Secret: $(env_get DASHBOARD_PROXY_SECRET 2>/dev/null)"
+    curl -fsS --noproxy '*' --max-time "$1" --header @- "http://127.0.0.1:8000/api/state" 2>/dev/null <<<"X-Pithead-Proxy-Secret: $(env_get DASHBOARD_PROXY_SECRET 2>/dev/null)"
 }

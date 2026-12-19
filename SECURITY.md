@@ -89,8 +89,12 @@ The stack's defaults:
   the dashboard. Dashboard authentication is the access-control perimeter. The dashboard app on host
   loopback port 8000 answers only requests that Caddy forwards: Caddy adds a header carrying a
   generated secret to each one, and the app refuses (403) a request without it or with a `Host` other
-  than its own loopback address. Only `/api/health` answers without the header. Typed `APPLY` and payout
-  suffixes protect against mistakes, not a compromised dashboard process, which can write both its
+  than its own loopback address. Only `/api/health` answers without the header. This keeps out a request
+  that does not pass through Caddy, such as a web page or a process that only knows the port. It does not
+  keep out a process on the host that reads the read-only Docker API on host loopback port 12375: that API
+  answers container inspect without authentication, and the Caddy and dashboard container environments
+  carry the secret, as they carry the other rendered secrets. Treat every local account on the host as
+  trusted. Typed `APPLY` and payout suffixes protect against mistakes, not a compromised dashboard process, which can write both its
   request and its confirmation. A node-endpoint change carries a second, non-cosmetic gate: the host
   probes the staged endpoint and refuses one it cannot reach, so a dashboard cannot park a chain on
   a node that is not there. The node RPC username and password confirm the same way (#2367/#2368):

@@ -234,8 +234,7 @@ describe_change() {
         # Provisioned values that co-change with the toggle above; keep the preview to one line.
         msg=""
         ;;
-    DASHBOARD_ONION_CLIENT_PRIVKEY)
-        # Secret client key — never echo it into the change preview / logs.
+    DASHBOARD_ONION_CLIENT_PRIVKEY | DASHBOARD_PROXY_SECRET)
         msg=""
         ;;
     HOST_IP)

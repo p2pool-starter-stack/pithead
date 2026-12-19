@@ -529,7 +529,9 @@ the page is served over HTTPS.
   example `curl -u admin:PASSWORD`. A basic-auth request for a page that asks for HTML
   (`Accept: text/html`, outside `/api/`) is sent to the sign-in page instead, which is what a
   browser does. A local script uses the same address and login: the dashboard app on
-  `127.0.0.1:8000` refuses requests that do not come through Caddy.
+  `127.0.0.1:8000` refuses requests that do not come through Caddy. The secret Caddy adds is
+  readable through the read-only Docker API on host loopback port 12375, so a process on the host
+  that queries that API can still reach the app directly; see `SECURITY.md`.
 - **After an upgrade from 2.0.3** the password is unchanged. A browser that still holds the old
   basic-auth login is sent to the sign-in page on its next page load. Once it has a session
   cookie, the cookie decides and the old basic-auth login is ignored, so "Sign out" works.

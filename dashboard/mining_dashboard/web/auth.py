@@ -244,3 +244,6 @@ def setup(app):
             web.get(HEALTH_PATH, health),
         ]
     )
+
+
+MIDDLEWARES = (front_middleware, refresh_middleware)
