@@ -1,0 +1,249 @@
+#!/usr/bin/env bash
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$HERE/../.." || exit 1
+# shellcheck source=tests/os/rigmedia-update-leg.sh
+source "$HERE/rigmedia-update-leg.sh"
+# shellcheck source=tests/os/aged-version.sh
+source "$HERE/aged-version.sh"
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+cases=0
+failures=0
+fail() {
+    printf 'FAIL: %s\n' "$*" >&2
+    failures=$((failures + 1))
+}
+expect() {
+    local label=$1 want=$2 rc=0
+    shift 2
+    "$@" || rc=$?
+    cases=$((cases + 1))
+    [ "$rc" = "$want" ] || fail "$label: rc $rc, want $want"
+}
+
+before='{"role":"rig","rig_json":"aa","access_token":"bb","miner_token":"cc","rig_id":"kvm-rigmedia-seed"}'
+mutate() { jq -c "$1" <<<"$before"; }
+
+expect identity-unchanged 0 rigmedia_update_identity_verdict "$before" "$before"
+expect identity-role-drift 1 rigmedia_update_identity_verdict "$before" "$(mutate '.role = "coordinator"')"
+expect identity-role-before-not-rig 1 rigmedia_update_identity_verdict "$(mutate '.role = ""')" "$(mutate '.role = ""')"
+expect identity-rig-json-drift 1 rigmedia_update_identity_verdict "$before" "$(mutate '.rig_json = "zz"')"
+expect identity-rig-json-absent 1 rigmedia_update_identity_verdict "$(mutate '.rig_json = ""')" "$(mutate '.rig_json = ""')"
+expect identity-access-token-reminted 1 rigmedia_update_identity_verdict "$before" "$(mutate '.access_token = "new"')"
+expect identity-access-token-absent 1 rigmedia_update_identity_verdict "$(mutate '.access_token = ""')" "$(mutate '.access_token = ""')"
+expect identity-miner-token-reminted 1 rigmedia_update_identity_verdict "$before" "$(mutate '.miner_token = "new"')"
+expect identity-miner-token-absent-after 1 rigmedia_update_identity_verdict "$before" "$(mutate 'del(.miner_token)')"
+expect identity-after-empty 1 rigmedia_update_identity_verdict "$before" ""
+expect identity-after-garbage 1 rigmedia_update_identity_verdict "$before" "not json"
+expect identity-before-missing 1 rigmedia_update_identity_verdict "" "$before"
+expect identity-ignores-rig-id 0 rigmedia_update_identity_verdict "$before" "$(mutate '.rig_id = ""')"
+
+expect rig-id-kept 0 rigmedia_update_rig_id_verdict "$before" "$before"
+expect rig-id-minted-when-absent 0 rigmedia_update_rig_id_verdict "$(mutate '.rig_id = ""')" "$before"
+expect rig-id-minted-when-field-absent 0 rigmedia_update_rig_id_verdict "$(mutate 'del(.rig_id)')" "$before"
+expect rig-id-lost 1 rigmedia_update_rig_id_verdict "$before" "$(mutate '.rig_id = ""')"
+expect rig-id-deleted-after 1 rigmedia_update_rig_id_verdict "$before" "$(mutate 'del(.rig_id)')"
+expect rig-id-drifted 1 rigmedia_update_rig_id_verdict "$before" "$(mutate '.rig_id = "other"')"
+expect rig-id-still-absent 1 rigmedia_update_rig_id_verdict "$(mutate '.rig_id = ""')" "$(mutate '.rig_id = ""')"
+expect rig-id-not-string-before 1 rigmedia_update_rig_id_verdict "$(mutate '.rig_id = 7')" "$before"
+expect rig-id-not-string-after 1 rigmedia_update_rig_id_verdict "$before" "$(mutate '.rig_id = 7')"
+expect rig-id-after-garbage 1 rigmedia_update_rig_id_verdict "$before" "{"
+
+slot_a='BOOT_IMAGE=/vmlinuz root=/dev/x rauc.slot=A quiet'
+slot_b='BOOT_IMAGE=/vmlinuz root=/dev/y rauc.slot=B quiet'
+expect slot-flipped-a-to-b 0 rigmedia_update_slot_verdict "$slot_a" "$slot_b"
+expect slot-flipped-b-to-a 0 rigmedia_update_slot_verdict "$slot_b" "$slot_a"
+expect slot-unchanged 1 rigmedia_update_slot_verdict "$slot_a" "$slot_a"
+expect slot-missing-before 1 rigmedia_update_slot_verdict "quiet" "$slot_b"
+expect slot-missing-after 1 rigmedia_update_slot_verdict "$slot_a" ""
+expect slot-unknown-letter 1 rigmedia_update_slot_verdict "rauc.slot=C" "$slot_b"
+expect slot-substring-not-a-slot 1 rigmedia_update_slot_verdict "xrauc.slot=A" "$slot_b"
+
+expect tor-idle 0 rigmedia_update_tor_idle $'pgrep-rc=1\r\n'
+expect tor-running 1 rigmedia_update_tor_idle $'1234\npgrep-rc=0\n'
+expect tor-unreadable 1 rigmedia_update_tor_idle ""
+expect tor-pgrep-error 1 rigmedia_update_tor_idle "pgrep-rc=2"
+
+grub_ok=$'A_OK=1\nA_TRY=0\nB_OK=1\nB_TRY=0\nORDER=B A'
+expect committed 0 rigmedia_update_committed "$grub_ok" B
+expect committed-other-slot 0 rigmedia_update_committed "$grub_ok" A
+expect committed-still-trying 1 rigmedia_update_committed $'B_OK=0\nB_TRY=1' B
+expect committed-ok-but-try 1 rigmedia_update_committed $'B_OK=1\nB_TRY=1' B
+expect committed-try-zero-not-ok 1 rigmedia_update_committed $'B_OK=0\nB_TRY=0' B
+expect committed-prefix-collision 1 rigmedia_update_committed $'XB_OK=1\nXB_TRY=0' B
+expect committed-bad-slot 1 rigmedia_update_committed "$grub_ok" ""
+expect committed-unreadable 1 rigmedia_update_committed "" B
+
+ok() { printf 'ok: %s\n' "$*" >>"$scratch/rows"; }
+bad() { printf 'bad: %s\n' "$*" >>"$scratch/rows"; }
+info() { :; }
+sleep() { :; }
+bundle_build_evidence() { :; }
+_rig_mining_up() { [ "$SCEN" != no-mining ]; }
+_boot_id() { printf 'boot-%s' "$(cat "$scratch/boot" 2>/dev/null || echo 0)"; }
+_wait_new_boot() { [ "$SCEN" != no-return ]; }
+_reboot_wait() { [ "$SCEN" != no-second-boot ]; }
+_build_bundle() {
+    [ "$SCEN" != build-fails ] || return 1
+    printf 'bundle-bytes' >"$scratch/bundle.raucb"
+    printf '%s' "$scratch/bundle.raucb"
+}
+_serve_update_dir() {
+    [ "$SCEN" != serve-fails ] || return 1
+    sleep_pid_file="$scratch/server.pid"
+    (exec -a rigmedia-selftest-server tail -f /dev/null) >/dev/null 2>&1 &
+    printf '%s' "$!" | tee "$sleep_pid_file"
+}
+_rigmedia_fail_cleanup() { printf '%s\n' "$1" >>"$scratch/fail-cleanup"; }
+slot_now() { cat "$scratch/slot"; }
+tor_now() { [ "$SCEN" = tor-running-after-check ] && [ -f "$scratch/checked" ] && printf '1\npgrep-rc=0' || printf 'pgrep-rc=1'; }
+_ssh() {
+    local cmd="$*"
+    case "$cmd" in
+    'cat /data/pithead/VERSION') printf '2.0.4\n' ;;
+    "printf 'http://"*) printf '%s\n' "$cmd" >"$scratch/seam" ;;
+    "printf '%s\n' '2.0.3'"*) printf '2.0.3' >"$scratch/version" ;;
+    "printf '%s\n' '2.0.4'"*)
+        printf '2.0.4' >"$scratch/version"
+        printf 'restored\n' >>"$scratch/restore"
+        ;;
+    'rm -f /data/pithead/os-update-test-base')
+        rm -f "$scratch/seam"
+        printf 'seam-removed\n' >>"$scratch/restore"
+        ;;
+    RIG_ID=*)
+        [ "$SCEN" = seed-fails ] && return 1
+        printf '%s\n' "$cmd" >"$scratch/seeded"
+        ;;
+    'bash -s') cat "$scratch/snapshot.$(cat "$scratch/phase")" ;;
+    'cat /proc/cmdline') printf 'BOOT_IMAGE=/vmlinuz rauc.slot=%s quiet\n' "$(slot_now)" ;;
+    'pgrep -x tor'*) tor_now ;;
+    *"rig-update check"*"os-update-test-base"*) : ;;
+    'rm -f /data/pithead/os-update-test-base &&'*"rig-update check"*) printf 'rig-update: running v2.0.4, release channel offers v2.0.4 (1 bytes)\n' ;;
+    *"rig-update check"*)
+        : >"$scratch/checked"
+        printf 'rig-update: running v2.0.3, release channel offers v%s (12 bytes) — nothing installed.\n' "$(tr -d ' \t\r\n' <VERSION)"
+        ;;
+    *"rig-update install"*)
+        [ "$SCEN" = slot-unchanged ] || printf 'B' >"$scratch/slot"
+        printf '1' >"$scratch/phase"
+        ;;
+    'cat /etc/pithead-test-marker') printf 'v2\n' ;;
+    *"rig-update.json"*) [ "$SCEN" = never-updated ] && printf 'pending' || printf 'updated' ;;
+    'grub-editenv /boot/efi/grub/grubenv list') [ "$SCEN" = never-committed ] && printf 'B_OK=0\nB_TRY=1\n' || printf 'A_OK=1\nA_TRY=0\nB_OK=1\nB_TRY=0\n' ;;
+    "ls /data/pithead/data/os-update/pithead-os-"*) [ "$SCEN" = bundle-left ] ;;
+    *)
+        printf 'unexpected ssh: %s\n' "$cmd" >>"$scratch/unexpected"; return 1
+        ;;
+    esac
+}
+
+snap() { jq -c "$1" <<<"$before"; }
+run_leg() {
+    SCEN=$1
+    rm -rf "$scratch/rows" "$scratch/fail-cleanup" "$scratch/restore" "$scratch/seam" "$scratch/checked" "$scratch/unexpected" "$scratch/server.pid"
+    printf 'A' >"$scratch/slot"
+    printf '0' >"$scratch/phase"
+    snap '.' >"$scratch/snapshot.0"
+    case "$SCEN" in
+    identity-drift) snap '.access_token = "other"' >"$scratch/snapshot.1" ;;
+    rig-id-lost) snap '.rig_id = ""' >"$scratch/snapshot.1" ;;
+    *) snap '.' >"$scratch/snapshot.1" ;;
+    esac
+    rigmedia_update_leg "$scratch/target.img" >/dev/null 2>&1
+    LEG_RC=$?
+    cases=$((cases + 1))
+}
+rows() { cat "$scratch/rows" 2>/dev/null; }
+want_row() {
+    cases=$((cases + 1))
+    grep -Eq -- "$2" <<<"$(rows)" || fail "$1: no row matching $2 in: $(rows | tr '\n' '|')"
+}
+want_no_row() {
+    cases=$((cases + 1))
+    grep -Eq -- "$2" <<<"$(rows)" && fail "$1: unexpected row matching $2"
+    return 0
+}
+want_clean() {
+    cases=$((cases + 1))
+    [ ! -e "$scratch/seam" ] || fail "$1: the seam file was left on the guest"
+    [ "$(cat "$scratch/version" 2>/dev/null)" = "2.0.4" ] || fail "$1: the aged VERSION was not restored"
+    if [ -f "$scratch/server.pid" ] && kill -0 "$(cat "$scratch/server.pid")" 2>/dev/null; then
+        kill "$(cat "$scratch/server.pid")" 2>/dev/null
+        fail "$1: the release server was left running"
+    fi
+    [ ! -e "$scratch/unexpected" ] || fail "$1: unexpected guest commands: $(tr '\n' '|' <"$scratch/unexpected")"
+}
+
+run_leg pass
+[ "$LEG_RC" = 0 ] || fail "pass: leg returned $LEG_RC"
+want_no_row pass '^bad:'
+want_row pass '^ok: rig-update wrote the idle slot'
+want_row pass '^ok: the stick rig self-committed slot B'
+want_row pass '^ok: no Tor runs after the update'
+want_row pass '^ok: after the update: role, rig.json'
+want_row pass '^ok: second boot: the miner rig-id is kept'
+want_row pass '^ok: Tor stopped after the fetch'
+want_clean pass
+[ ! -e "$scratch/fail-cleanup" ] || fail "pass: the failure cleanup ran on a green leg"
+
+run_leg slot-unchanged
+want_row slot-unchanged '^bad: the stick rig did not boot the other slot'
+want_clean slot-unchanged
+
+run_leg tor-running-after-check
+want_row tor-running '^bad: Tor was running after the check'
+
+run_leg identity-drift
+want_row identity-drift '^bad: after the update: the rig.s identity drifted'
+want_row identity-drift '^ok: after the update: the miner rig-id is kept'
+
+run_leg rig-id-lost
+want_row rig-id-lost '^bad: after the update: the miner rig-id was lost or changed — red until pithead#4014'
+want_row rig-id-lost '^ok: after the update: role, rig.json'
+
+run_leg no-mining
+want_row no-mining '^bad: the stick rig stopped mining on the new slot'
+
+run_leg never-updated
+want_row never-updated '^bad: rig-update.json never settled as updated'
+
+run_leg never-committed
+want_row never-committed '^bad: the stick rig never self-committed slot B'
+
+run_leg bundle-left
+want_row bundle-left '^bad: a staged bundle survived'
+
+run_leg no-return
+[ "$LEG_RC" = 1 ] || fail "no-return: leg returned $LEG_RC, want 1"
+want_row no-return '^bad: rigmedia update leg: the stick rig never returned'
+want_clean no-return
+[ "$(cat "$scratch/fail-cleanup" 2>/dev/null)" = "$scratch/target.img" ] || fail "no-return: the rigmedia failure cleanup did not run on the target disk"
+
+run_leg no-second-boot
+[ "$LEG_RC" = 1 ] || fail "no-second-boot: leg returned $LEG_RC, want 1"
+want_row no-second-boot '^bad: rigmedia update leg: the stick rig never returned from the second boot'
+want_clean no-second-boot
+
+run_leg serve-fails
+[ "$LEG_RC" = 1 ] || fail "serve-fails: leg returned $LEG_RC, want 1"
+want_row serve-fails 'never answered'
+want_clean serve-fails
+[ -s "$scratch/fail-cleanup" ] || fail "serve-fails: the rigmedia failure cleanup did not run"
+
+run_leg build-fails
+[ "$LEG_RC" = 1 ] || fail "build-fails: leg returned $LEG_RC, want 1"
+want_row build-fails 'bundle build failed'
+[ -s "$scratch/fail-cleanup" ] || fail "build-fails: the rigmedia failure cleanup did not run"
+
+run_leg seed-fails
+[ "$LEG_RC" = 1 ] || fail "seed-fails: leg returned $LEG_RC, want 1"
+want_row seed-fails 'could not seed a rig-id'
+want_clean seed-fails
+
+if [ "$failures" -ne 0 ]; then
+    printf 'rigmedia update leg self-test: FAIL (%s of %s cases)\n' "$failures" "$cases" >&2
+    exit 1
+fi
+printf 'rigmedia update leg self-test: PASS (%s cases)\n' "$cases"
