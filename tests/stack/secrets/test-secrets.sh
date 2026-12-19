@@ -1,30 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Secrets domain (#1105 Phase 1, appliance lane): apply's secret propagation and redaction, the
-# payout-wallet typed confirm, secret-file permissions, and rotate-secrets end to end — apply
-# propagating telegram/webhook/ntfy secrets into .env while never printing them in the change
-# preview (alongside the rest of apply's field-propagation regression, which this section also
-# carries), the payout-wallet change's typed-confirm gate on both chains (a bare 'y' no longer
-# passes; the address's last 8 characters must be typed back; -y still bypasses it for automation,
-# #375), secret-bearing files being owner-only from the moment they are created rather than chmod'd
-# after the fact (#368), and rotate-secrets regenerating the local Monero RPC password, the "auto"
-# stratum password, and PROXY_AUTH_TOKEN — recreating containers via compose up (never restart),
-# skipping what it must (remote-mode RPC, a literal stratum password), a declined prompt changing
-# nothing, and a failed recreate leaving the retry marker plus recoverable owner-only safety copies
-# of the old values (#378).
-# Sourced by tests/stack/run.sh, stacked on test-backup.sh.
-#
-# Re-derivations:
-# - $V / $CFG_VECTOR_XMR: lib.sh's build_val_sandbox() sets both; the "config validation" black-box calls it
-#   once, ahead of the sections below that read them — that section lives in test-config.sh, sourced
-#   ahead of this file (a generic multi-field validator, not a secrets concern). build_val_sandbox() is
-#   idempotent (a fixed $SANDBOX/val path, mkdir -p, template copies), so calling it again here is a safe
-#   no-op re-affirm, the same re-derivation test-monero-tari.sh/test-rig-worker.sh/test-lifecycle.sh use.
-# - $DOCKER_LOG: this file's own first section ("apply preserves secrets + propagates") is DOCKER_LOG's
-#   original definition site ($V/docker.log) — every other domain file that reads it re-derives its
-#   own copy instead of reaching back here, per each of their own header notes. Set again explicitly
-#   below anyway, matching their defensive convention, so this file stays correct even if a future
-#   reorder ever moved it ahead of the section that used to set it.
 build_val_sandbox
 DOCKER_LOG="$V/docker.log"
 

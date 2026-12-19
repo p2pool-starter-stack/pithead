@@ -1,8 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# The view-only Tari payout wallet's entrypoint and the node side it scans through (#462, #2731).
-# A sibling of test-monero-tari.sh, which is at its budget ceiling; $V, $CFG_VECTOR_XMR, $TVIEW and $TSPEND
-# come from it. Sourced by tests/stack/run.sh.
 
 : "${ROOT:?}" "${V:?}" "${CFG_VECTOR_XMR:?}" "${TVIEW:?}" "${TSPEND:?}"
 

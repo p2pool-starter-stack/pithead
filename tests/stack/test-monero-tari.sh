@@ -1,32 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Monero+Tari domain (#1105 Phase 1, appliance lane): the merge-mining stack's node-facing
-# behaviour on both chains, moved as one file because p2pool merge-mines them together — monero
-# flags + the p2pool entrypoint's word-splitting and Tor-loopback bridge for the Tari gRPC (#165/
-# #278), monero/tari address-type validation including the #829 checksum-vs-shape split (#250/
-# #845), the wallet-entrypoint view-only gen.json + healthcheck (#381/#714/#718), the payout view
-# key on both chains including the Tari spend-key gating (#381/#462/#523; the birthday is in
-# test-tari-wallet.sh), tari.mode
-# remote (#103), the profile-deactivation reconcile a monero/tari local<->remote switch drives
-# (#795 — kept here rather than split out: it is the direct consequence of the mode-switch
-# sections right above it, not a separate feature), monero.rpc_lan_access/prep_blocks_threads/
-# out_peers (#523/#595), and local node-credential auto-generation (#50) plus the shared
-# node-credential helpers (default_node_username/generate_node_password/cred_needs_generating).
-# Sourced by tests/stack/run.sh.
-#
-# Re-derivations (the sandbox-builder CFG_VECTOR_XMR/$V trap — see #1305, still open on this lane):
-# - $CB: the "config_bool" unit test builds it ($SANDBOX/cb), but that section is a
-#   generic jq-coercion helper test (also exercises xvb.tor), not monero-specific, so
-#   it stays where it is: tests/stack/test-unit-helpers.sh, whose stanza run.sh sources
-#   before this file. Re-derived here rather than reaching back for the ambient one.
-# - $V / $CFG_VECTOR_XMR: both are set by lib.sh's build_val_sandbox(), which the "config validation"
-#   black-box calls once, ahead of every section below that reads them — that section lives in
-#   test-config.sh, sourced ahead of this file (a generic multi-field validator, not monero-specific).
-#   build_val_sandbox() is idempotent (a fixed $SANDBOX/val path, mkdir -p, template copies) so
-#   calling it again here is a safe no-op re-affirm as currently sourced, and makes this file correct
-#   on its own if a future reorder ever moves its source line earlier than that section.
-# - $DOCKER_LOG: the "apply preserves secrets + propagates" black-box sets it ($V/docker.log); it lives
-#   in test-secrets.sh, sourced ahead of this file (generic multi-key regression, not monero-specific).
 CB="$SANDBOX/cb"
 mkdir -p "$CB"
 build_val_sandbox

@@ -1,43 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Appliance setup domain (#1105 Phase 1, appliance lane): the firstboot provisioning path an
-# appliance walks the first time it is powered on, and the uninstall contract that path has to
-# survive — the wizard's minted pairing token and its spool consume (#77 phase 3), and the
-# black-box guarantee that `uninstall` removes only what the stack rendered and keeps the
-# operator's own files (#77 phase 1). The restore-at-setup leg (firstboot_consume_restore) is a
-# different behaviour boundary and lives in test-appliance-restore.sh (#2195).
-# Sourced by tests/stack/run.sh.
-#
-# Re-derivations:
-# - $V, $CFG_VECTOR_XMR and seed_env(): all three are lib.sh's build_val_sandbox() — $V and $CFG_VECTOR_XMR as
-#   globals, seed_env() as a function defined inside that builder's body, so it does not exist
-#   until the builder has run. In run.sh these arrived ambiently from the far-earlier config and
-#   dashboard domains, which call the builder for their own reasons; neither is an appliance-setup
-#   concern, so this file self-arms instead of inheriting. build_val_sandbox() is idempotent — a
-#   fixed $SANDBOX/val path, mkdir -p, and template copies, with no removal of the .env or
-#   config.json this domain writes — so the call is a safe re-affirm as currently sourced, and it
-#   is what makes the file sourceable standalone under `set -u`.
-# - The neighbouring warning against this exact call, and why it does not reach it.
-#   test-doctor-appliance.sh — sourced one stanza above this file — warns explicitly against
-#   calling build_val_sandbox() again, because doing so would reset the shared "$SANDBOX/val" out
-#   from under the config-validation / dashboard / payout sections that were still threaded through
-#   run.sh when that comment was written; it mirrors the builder's body under a non-colliding name
-#   instead. That warning is about CLOBBERING A NEIGHBOUR, and it does not reach this call: every
-#   domain file sourced after this one that reads $V or seed_env() outside a comment self-arms at
-#   its own entry, and the builder writes neither the .env nor the config.json this domain writes.
-#   It is cited here rather than left implicit because "idempotent" is the word a future author
-#   will reuse without re-running that audit, and a build_val_sandbox call placed elsewhere in this
-#   neighbourhood could genuinely clobber, exactly as that warning says.
-# - $VALID_TARI is a plain lib.sh top-level constant, not build_val_sandbox()-scoped, so it needs
-#   no arming here.
-# - $SANDBOX, $ROOT and $STACK are lib.sh top-level globals, as are the assertion helpers this
-#   domain calls (assert_eq, assert_rc, assert_contains, ok, bad) and run_sourced.
-# - The uninstall section closes by re-rendering the sandbox .env and config.json, because
-#   `uninstall -y` has just deleted them. That tail is retained here verbatim rather than dropped:
-#   the source stanza sits at this block's exact former position in run.sh, so the re-render still
-#   precedes exactly the successors it preceded before, and execution order is unchanged by the
-#   move. Relocating the stanza would make that tail a live ordering decision rather than a
-#   no-op, which is why the anchor is the block's own vacated position.
 build_val_sandbox
 
 echo "== unit: firstboot wizard token + spool consume (#77 phase 3) =="

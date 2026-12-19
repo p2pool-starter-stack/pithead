@@ -1,23 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Restore-at-setup domain (#1105 Phase 1, appliance lane): firstboot_consume_restore, the wizard's
-# alternative to the config form — an uploaded encrypted backup archive adopted in place of a fresh
-# provisioning (#909, #786 sub-issue B) — plus the installer's restore onto target data
-# (install_restore_to_target), the legacy carried-ESP door (consume_preseed_restore), the volatile
-# cleanup helpers (#1854) and the restore_apply/restore_setup_* primitives they share. Split out of
-# test-appliance-setup.sh (#2195): that file's own token/spool and uninstall sections are a
-# different behaviour boundary and do not touch $RS or any restore primitive.
-# Sourced by tests/stack/run.sh.
-#
-# Re-derivations:
-# - $CFG_VECTOR_XMR and build_val_sandbox(): lib.sh's build_val_sandbox() sets $CFG_VECTOR_XMR as a global; this
-#   file self-arms with its own call rather than inheriting one from an earlier domain, the same
-#   idiom (and the same idempotence) test-appliance-setup.sh's own header documents at length —
-#   see that file for the full reasoning; it is not repeated here since nothing in it is specific
-#   to restore.
-# - $VALID_TARI, $SANDBOX, $ROOT and $STACK are lib.sh top-level globals, as are the assertion
-#   helpers this domain calls (assert_eq, assert_rc, assert_contains, assert_not_contains, ok, bad)
-#   and run_sourced.
 build_val_sandbox
 
 echo "== unit: firstboot_consume_restore — restore-at-setup (#909, #786 sub-issue B) =="

@@ -1,14 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2016 # the injected mv/cp wrappers are single-quoted on purpose: they expand inside run_sourced
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-#
-# Restore-at-setup commit (#2689): restore_apply publishes the accepted items all or nothing. A
-# failure part-way through the commit puts back every item it already replaced, removes what the
-# chain merge added, and leaves no staged or set-aside copy behind. The pre-commit rejections
-# (passphrase, layout, size) are test-appliance-restore.sh's; this file injects failures after
-# validation, where the live side is already being written.
-# Sourced by tests/stack/run.sh. $SANDBOX, $ROOT, $STACK, $VALID_TARI, $CFG_VECTOR_XMR and the assertion
-# helpers are lib.sh's; build_val_sandbox arms $CFG_VECTOR_XMR the way test-appliance-restore.sh does.
 
 build_val_sandbox
 

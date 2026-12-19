@@ -312,8 +312,6 @@ write_unreachable_docker() { # <bin-dir> — docker present, daemon down: the "c
 file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null; }
 file_uid() { stat -c %u "$1" 2>/dev/null || stat -f %u "$1" 2>/dev/null; }
 
-# The config-validation/black-box sandbox: builds $V and defines seed_env. Body is the verbatim block run.sh built inline (indentation left untouched so the
-# seed_env heredoc keeps its column-0 terminator).
 build_val_sandbox() {
     V="$SANDBOX/val"
     mkdir -p "$V/build/tari" "$V/dashboard"

@@ -38,7 +38,7 @@ echo "== black-box: onion password dry-run refusal and cancelled apply =="
 # Manual QA must distinguish a read-only validation failure from normal apply, which writes
 # a generated password before asking for confirmation. Drive the real CLI with Docker stubbed.
 onion_apply_password_cases() {
-    # shellcheck disable=SC2034 # CFG_VECTOR_XMR is consumed by shared control fixture helpers.
+    # shellcheck disable=SC2034
     local SANDBOX="$SANDBOX/onion-apply-password" C CTRL_LOG CFG_VECTOR_XMR="$CFG_VECTOR_XMR"
     local out rc generated
     build_control_sandbox

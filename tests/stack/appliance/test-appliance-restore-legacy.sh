@@ -2,8 +2,6 @@
 # shellcheck disable=SC2154 # test-appliance-restore.sh sets $rarchive before run.sh sources this file.
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
 
-# Continued from test-appliance-restore.sh on its fixture ($RS, $rarchive, $CFG_VECTOR_XMR); $RPSEED is set
-# here and reused by test-appliance-restore-publish.sh.
 echo "== unit: consume_preseed_restore — the legacy carried-ESP door (#1854, #2626) =="
 # The legacy carried-ESP door: a target an older installer wrote may still hold the archive and
 # its passphrase on the ESP. First boot consumes that pair and scrubs it, accepted or not.

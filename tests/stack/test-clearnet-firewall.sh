@@ -1,12 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Clearnet initial sync behind the egress firewall (#2678): each opted-in node keeps its
-# flag and gets a narrow firewall exception until its sync marker is written.
-# test-tor-network.sh keeps the #941 warning rows and the firewall-off render.
-#
-# AMBIENT, like test-tor-network.sh sourced just ahead of it: $V, $CFG_VECTOR_XMR, $DOCKER_LOG, seed_env and
-# run_sourced come from the validation sandbox built earlier in the run.
-# Sourced by tests/stack/run.sh.
 : "${V:?}" "${CFG_VECTOR_XMR:?}" "${VALID_TARI:?}" "${DOCKER_LOG:?}"
 
 cnfw_apply() {

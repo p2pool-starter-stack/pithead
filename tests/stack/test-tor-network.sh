@@ -1,29 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Tor-network domain (#1105 Phase 1, appliance lane): the Tor-only egress boundary and the
-# Tor<->clearnet transport switch — tor_egress_rules + render_tor_egress_nft (both the legacy
-# iptables/DOCKER-USER path and the v2 nftables/podman path, including the IPv6 backstop and its
-# refusal when the bridge can't be resolved, #855/#858), apply/remove_tor_egress_firewall end to
-# end (#270), the regression that every command installs the firewall BEFORE compose so no
-# clearnet-capable container ever starts unguarded (#276/#291), the clearnet-initial-sync helpers
-# and render on both chains including the chosen-node firewall exception (#183/#2678 — this is the Tor<->clearnet transport
-# switch, kept together with the egress rules rather than split to the monero/tari file), the node
-# configs' clearnet-DNS-egress guarantees (#161 monerod, #162 tari), tor.auto_heal (#424), the tor
-# container's own entrypoint rendering both the dashboard's opt-in onion vhost and the per-node
-# inbound onions (#343/#103), and pithead's onion-provisioning gate that never blocks on a remote
-# node's unpublished onion (#103).
-# Sourced by tests/stack/run.sh.
-#
-# Re-derivations (the sandbox-builder CFG_VECTOR_XMR/$V trap — see #1305, still open on this lane):
-# - $V / $CFG_VECTOR_XMR: lib.sh's build_val_sandbox() sets both; the "config validation" black-box calls
-#   it once, ahead of the two sections below that read them — that section lives in test-config.sh,
-#   sourced ahead of this file (a generic multi-field validator, not tor-specific).
-#   build_val_sandbox() is idempotent (a fixed $SANDBOX/val path, mkdir -p, template copies), so
-#   calling it again here is a safe no-op re-affirm as currently sourced, and correct on its own if
-#   a future reorder ever moves this file's source line earlier than that section.
-# - $DOCKER_LOG: the "apply preserves secrets + propagates" black-box sets it ($V/docker.log); it lives
-#   in test-secrets.sh, sourced ahead of this file (a generic multi-key regression, not tor-specific).
-# No section here reads $C — the control-channel sandbox is untouched by this cut.
 build_val_sandbox
 DOCKER_LOG="$V/docker.log"
 echo "== unit: tor_egress_rules — fail-closed Tor-only egress ruleset (#270) =="

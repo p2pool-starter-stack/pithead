@@ -1,31 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Lifecycle & data domain (#1105 Phase 1, appliance lane): the stack's recovery paths, scoped
-# restarts, and filesystem ownership discipline — `restart`'s whole-stack vs. tor-only vs.
-# monerod-only scoping (#424/#972), the mkdir-before-chown ordering that keeps
-# prepare_directories/reset_dashboard from EACCES-ing a non-default operator uid (#550),
-# ensure_owner's conditional whole-tree recursive chown (#255), `up` staying "everything but the
-# chain" under an appliance migration hold (#851) plus the Healthchecks.io ping-URL render (#79),
-# `upgrade` re-rendering stale generated config while preserving secrets (#128), `apply` recovering
-# from a failed `compose up` with a retry marker instead of a silent no-op (#125), `up` warning
-# about relocated/missing data dirs instead of silently starting a fresh resync (#126), and
-# `apply`'s no-change branch still converging the control-runner units so doctor's own prescribed
-# fix ("run pithead apply") is never a no-op (#33).
-# Sourced by tests/stack/run.sh.
-#
-# Re-derivations:
-# - $V / $CFG_VECTOR_XMR: lib.sh's build_val_sandbox() sets both; the "config validation" black-box calls it once,
-#   ahead of the migration-hold/upgrade/apply-recovery sections below that read them — that section lives
-#   in tests/stack/test-config.sh, whose stanza run.sh sources before this file (a generic multi-field
-#   validator, not a lifecycle concern). build_val_sandbox() is idempotent (a fixed $SANDBOX/val path,
-#   mkdir -p, template copies), so calling it again here is a safe no-op re-affirm as currently sourced.
-# - $DOCKER_LOG: the "apply preserves secrets + propagates" black-box sets it ($V/docker.log); it lives in
-#   test-secrets.sh, sourced ahead of this file (a generic multi-key regression, not a lifecycle concern).
-# - Everything else below (restart, the two ownership sections, upgrade re-render, apply-recovery,
-#   up's relocated-dir warning, and the control-units convergence check) builds its own throwaway
-#   dir under $SANDBOX (or runs a fully stubbed subshell against $SANDBOX directly) and needs no
-#   re-derivation at all — none of it reads or writes the shared $C control sandbox, so none of it
-#   carries the results-dir-pollution risk the rig-worker cut's token-mask pair hit.
 build_val_sandbox
 DOCKER_LOG="$V/docker.log"
 echo "== unit: stack_restart — scoped tor restart (#424) =="

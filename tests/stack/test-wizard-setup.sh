@@ -267,8 +267,6 @@ wkf_reset() { # <present|absent>  — the machine-role marker
     rm -rf "$WKF"
     mkdir -p "$WKF"
     cp "$STACK" "$WKF/pithead"
-    # A fixed literal, not a fixture constant: wizard_keep_failed_config never parses the file,
-    # so borrowing $CFG_VECTOR_XMR would only buy an ordering dependency on another domain file.
     printf '{"submitted":"the operator answers"}\n' >"$WKF/config.json"
     # 644, NOT 600, and that is the whole point of the fixture. A copy tool derives the new
     # file's mode from the source, so a 600 source makes "the copy is 600" true of `cp` as much
