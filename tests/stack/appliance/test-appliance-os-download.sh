@@ -173,6 +173,17 @@ guard 0
 assert_eq "a loop that died unexpectedly stores a failed outcome" "$(jq -r '.outcome' "$OSSTATE" 2>/dev/null)" "failed"
 assert_contains "the stored error says it stopped unexpectedly" "$(jq -r '.error' "$OSSTATE" 2>/dev/null)" "stopped unexpectedly"
 unset -f guard
+: >"$OSDIR/.download-request"
+(cd "$OSC" && PATH="$OSC/bin:$PATH" PITHEAD_APPLIANCE=1 PITHEAD_OS_UPDATE_DIR="$OSDIR" \
+    bash -c 'source ./pithead >/dev/null 2>&1; os_download_attach "$PWD/data/control" "$1"; os_download_attach "$PWD/data/control" bad' _ \
+    $'11111111-1111-4111-8111-111111111111\n22222222-2222-4222-8222-222222222222') >/dev/null 2>&1
+assert_eq "an id that smuggles a second line is never recorded" "$(wc -l <"$OSDIR/.download-request" | tr -d ' ')" "0"
+printf '9.9.9' >"$OSC/VERSION"
+printf '{"step":"downloading","version":"v9.9.9","bytes":0,"total":1000}\n' >"$OSSTATE"
+osdl >/dev/null
+assert_eq "a resumed download of the version already running ends failed" "$(jq -r '.outcome' "$OSSTATE" 2>/dev/null)" "failed"
+assert_contains "the stored error says the machine is already on it" "$(jq -r '.error' "$OSSTATE" 2>/dev/null)" "already on v9.9.9"
+printf '1.3.1' >"$OSC/VERSION"
 rm -f "$OSDIR"/pithead-os-v9.9.9.raucb* "$OSC/curl-count"
 head -c 300 "$OSC/fixture.raucb" >"$OSDIR/pithead-os-v9.9.9.raucb.partial"
 printf '{"step":"downloading","version":"v9.9.9","bytes":300,"total":1000}\n' >"$OSSTATE"

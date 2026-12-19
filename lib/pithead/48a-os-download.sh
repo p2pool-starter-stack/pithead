@@ -16,7 +16,7 @@ os_download_request_ids() {
     local f
     f=$(os_download_request_file)
     [ -f "$f" ] || return 0
-    grep -E '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' "$f" 2>/dev/null | tail -n 8 || true
+    grep -E '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' "$f" 2>/dev/null | tail -n 8 || true
 }
 
 os_download_publish() {
@@ -28,6 +28,7 @@ os_download_publish() {
 
 os_download_attach() {
     local f out
+    [[ "$2" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]] || return 0
     f=$(os_download_request_file)
     {
         os_download_request_ids
@@ -269,6 +270,10 @@ os_download_run() {
         tagf=$(os_update_target_file)
         size=$(jq -r '.size // 0' "$tagf" 2>/dev/null) || size=0
         OS_DL_TAG="$tag" OS_DL_SIZE="$size"
+        if [ "$tag" = "v$(os_running_version)" ]; then
+            os_download_fail "$OS_DL_CDIR" "$tag" 0 "$size" "already on $tag, nothing to update."
+            return 0
+        fi
         if ! os_release_tag_valid "$tag" || [ "$tag" != "$(jq -r '.tag // ""' "$tagf" 2>/dev/null)" ]; then
             os_download_fail "$OS_DL_CDIR" "${tag:-unknown}" 0 0 "the checked release changed while the download was waiting — check for updates and download again."
             return 0
