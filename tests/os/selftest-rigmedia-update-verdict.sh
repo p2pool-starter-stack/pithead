@@ -108,7 +108,8 @@ tor_now() {
     tor-running-after-update) [ "$(cat "$scratch/phase")" = 1 ] && [ ! -f "$scratch/fetched" ] && running=1 ;;
     tor-running-after-fetch) [ -f "$scratch/fetched" ] && running=1 ;;
     tor-unreadable)
-        printf 'ssh-down'; return 0
+        printf 'ssh-down'
+        return 0
         ;;
     esac
     if [ "$running" = 1 ]; then printf '1\npgrep-rc=0'; else printf 'pgrep-rc=1'; fi
@@ -155,7 +156,8 @@ _ssh() {
         [ "$SCEN" = bundle-left ] && printf 'ls-rc=0' || printf 'ls-rc=2'
         ;;
     *)
-        printf 'unexpected ssh: %s\n' "$cmd" >>"$scratch/unexpected"; return 1
+        printf 'unexpected ssh: %s\n' "$cmd" >>"$scratch/unexpected"
+        return 1
         ;;
     esac
 }
