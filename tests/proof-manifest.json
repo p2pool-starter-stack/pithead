@@ -118,6 +118,7 @@
         "tests/integration/lib/access_log_retention.py",
         "tests/integration/lib/borrow-fixture.sh",
         "tests/integration/lib/borrow-rearm.sh",
+        "tests/integration/lib/caddyfile_permissions.py",
         "tests/integration/lib/chain-keep.sh",
         "tests/integration/lib/check-support-bundle.py",
         "tests/integration/lib/config-version-audit.py",
