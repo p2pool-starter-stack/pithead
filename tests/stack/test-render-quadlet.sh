@@ -1,28 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Quadlet-render parity domain (#1105 Phase 1, appliance lane): the one section that pins
-# render_quadlet_units against the os/quadlet fixtures committed from the #78 spike. It renders
-# each of its three modes off that mode's fixture env file — the default remote-node set, the
-# local-node set, and the payout-confirm set — and diffs every emitted unit against the
-# checked-in file byte-for-byte. Two negative assertions pin what each mode must NOT emit: the
-# remote render carries no node units, and the local render carries no wallet units. The rendered
-# Tari node and wallet images must equal the compose stack's pins (#2624). The fixtures ran live on the bench, so a
-# diff here means the renderer drifted from something proven, not that a fixture went stale
-# (#77 phase 1).
-# Sourced by tests/stack/run.sh.
-#
-# The block is contiguous and its source stanza sits at its exact former position, so execution
-# order is unchanged — a pure relocation, not a regrouping.
-#
-# Re-derivations. $ROOT and $SANDBOX come from lib.sh, where both are assigned at COLUMN 1 at top
-# level, outside every function body — so neither is the ordering dependency the $WALLET case
-# turned out to be. (Re-derive by grepping lib.sh for the assignment and reading the indent, not
-# by line number: a citation into another file is the perishable part of any claim here.) Every other name is assigned here: $QOUT, $QLOCAL, $QPAY, the loops'
-# own $f and $svc, and $compose_tari. The only provider functions called are run_sourced, assert_eq
-# and assert_contains. Every write lands in
-# the three $SANDBOX/quadlet-*-out trees, and a sweep of all of tests/stack/ finds those three
-# paths named ONLY in this block — nothing else in the suite reads what this file creates, so it
-# carries no ambient-fixture coupling in either direction.
 
 : "${ROOT:?}" "${SANDBOX:?}"
 
