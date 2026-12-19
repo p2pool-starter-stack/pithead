@@ -1760,6 +1760,27 @@ rather than naming files is what lets the refusal say which spelling failed. The
 the same red whether that file had been renamed or the whole spelling had drained away
 ([#1796](https://github.com/p2pool-starter-stack/pithead/issues/1796)).
 
+`selftest-telemetry-schema-drift.sh` runs the real telemetry check — the python
+`assert_telemetry_tables_present` executes inside the dashboard container — against a
+synthesized SQLite file, with `rx` stubbed to swap the DB path. Its row failed fleet-wide during
+the [#4659](https://github.com/p2pool-starter-stack/pithead/issues/4659) window reading
+`schema drift in: worker_history` and nothing else: the same bench at the same commit produced
+both verdicts, so the drift was bench-local DB state no code change explained, and the verdict
+could not name what the check had actually seen. The one-liner now prints, per drifted table,
+the expected columns against the columns it found (`want ... got ...`), and the self-test pins
+all four verdict shapes: a fresh schema passes; an extra column fails by name carrying both
+lists; a missing table fails with `got []`; an unreadable DB falls back to the `could not query`
+wording. It holds two invariants mechanically as well: no sqlite3 CLI ships in the dashboard
+image ([#282](https://github.com/p2pool-starter-stack/pithead/issues/282) keeps it to bash +
+iproute2), so the check must query through the container's own python3, and the one-liner is
+embedded in a bash single-quoted string, so it must carry no single quotes — the self-test
+extracts the program between those quotes, so an embedded quote fails the test rather than the
+box. Row presence stays unasserted: capture cadences are hourly/5-min, a single e2e run will not
+fill the tables, and the write path is proven at tier 1 (`test_data_service.py`'s capture-hook
+tests). `quick_check` still proves the file is not corrupt, and the exact column match is the
+intended contract — the five #196 backbone tables take no additive migration, so any future
+column must land in the expected list deliberately.
+
 ---
 
 ## Release gate (#44)
