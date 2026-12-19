@@ -25,8 +25,8 @@ TRANSACTION_FILES = (
     "config.json",
     "rig-request.json",
 )
-SUBMISSION_SIDECARS = ("auth-mode", "role", "rig-warning.txt")
-ROLLBACK_FILES = (*TRANSACTION_FILES, *SUBMISSION_SIDECARS, "last-attempt.json")
+SUBMISSION_SIDECARS = ("auth-mode", "role")
+ROLLBACK_FILES = (*TRANSACTION_FILES, *SUBMISSION_SIDECARS, "rig-warning.txt", "last-attempt.json")
 PAGE_TEMP_FILES = (*ROLLBACK_FILES, "restore-passphrase")
 
 

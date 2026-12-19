@@ -63,7 +63,18 @@ for _ in $(seq 50); do
 done
 [ -f "$work/plain.port" ] && [ -f "$work/tls.port" ] || {
     echo "listeners did not start"
-    kill "$listeners" 2>/dev/null
+    mkdir -p "$work/plant/spool"
+printf 'root-only-secret' >"$work/plant/secret"
+ln -s "$work/plant/secret" "$work/plant/spool/rig-warning.txt"
+printf '%s' "{\"pool\":\"127.0.0.1:$PLAIN_PORT\",\"worker\":\"shed-3\"}" >"$work/plant/spool/rig-request.json"
+rc=0
+consume_case "$work/plant" "$work/plant/spool" >"$work/plant/out.log" 2>&1 || rc=$?
+[ "$rc" = 0 ] && [ ! -e "$work/plant/spool/rig-warning.txt" ] && [ ! -L "$work/plant/spool/rig-warning.txt" ] &&
+    [ "$(cat "$work/plant/secret")" = "root-only-secret" ] &&
+    ok "a planted rig-warning.txt is removed before the dial: a reachable pool leaves no warning" ||
+    bad "planted rig-warning.txt survived a reachable submission"
+
+kill "$listeners" 2>/dev/null
     exit 1
 }
 PLAIN_PORT=$(cat "$work/plain.port")

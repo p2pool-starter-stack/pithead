@@ -352,6 +352,7 @@ firstboot_consume_rig() (
     wizard_submission_ready "$spool" || return 2
     snap=$(wizard_spool_request "$spool" rig-request.json) || rc=$?
     [ "$rc" = 0 ] || return "$rc"
+    rm -f -- "$spool/rig-warning.txt"
     trap 'rm -f "${snap%/*}/rig.json"; wizard_spool_clean "${snap%/*}"' EXIT
     req="$snap"
     pool=$(jq -r '.pool // ""' "$req" 2>/dev/null | tr -d '[:cntrl:]')

@@ -60,11 +60,3 @@ async def test_rig_wrong_typed_pool_kind_fields_are_refused(client, seeded):
         r = await client.post("/submit", data={"role": "rig", "rig_pool": "10.0.0.5:3333", **bad})
         assert r.status == 400, bad
         assert not (seeded / "rig-request.json").exists()
-
-
-async def test_rig_submit_clears_a_previous_rig_warning(client, seeded):
-    await _auth(client)
-    (seeded / "rig-warning.txt").write_text("cannot reach a pool at 10.0.0.9:3333")
-    r = await client.post("/submit", data={"role": "rig", "rig_pool": "10.0.0.5:3333"})
-    assert r.status == 200
-    assert not (seeded / "rig-warning.txt").exists()

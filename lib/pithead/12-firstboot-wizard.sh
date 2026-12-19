@@ -176,9 +176,7 @@ firstboot_wizard() {
                 local rig_warning pool_warning
                 pool_warning=""
                 rig_warning=$(machine_name_warning "$rig_worker" rig)
-                if [ -f "$spool/rig-warning.txt" ]; then
-                    pool_warning=$(tr -d '[:cntrl:]' <"$spool/rig-warning.txt" | tail -c 240)
-                fi
+                pool_warning=$(wizard_spool_read "$spool" rig-warning.txt 2>/dev/null | tr -d '[:cntrl:]' | tail -c 240) || pool_warning=""
                 if [ -n "$pool_warning" ]; then
                     if [ -n "$rig_warning" ]; then
                         rig_warning="$rig_warning — $pool_warning"
