@@ -241,6 +241,16 @@ IT_REMOTE_MONERO_PASSWORD=$'two-line\npass-word'
 out="$(printf '%s\n' 'a two-line b' 'c pass-word d' | redact)"
 assert_rc "a password with an embedded newline keeps the filter working" "$?" "0"
 assert_eq "each line of a multi-line password is scrubbed" "$out" $'a <redacted> b\nc <redacted> d'
+RUN95="$(printf 'A%.0s' {1..95})"
+for pw in 'Hunter8.8.8.8!x' 'k2001:db8:Zzsecret' 'abcKEY=defgh' 'x--token=yyyy' "$RUN95!z"; do
+    IT_REMOTE_MONERO_PASSWORD="$pw"
+    out="$(printf 'node said %s here\n' "$pw" | redact)"
+    assert_eq "a shape rule cannot leave part of password '${pw:0:12}' visible" "$out" 'node said <redacted> here'
+done
+IT_REMOTE_MONERO_PASSWORD=nodepass IT_REMOTE_MONERO_USERNAME=rpcuser
+out="$(printf '%s\n' 'monero.nodepass_username=rpcuser {"nodepass_username": "rpcuser"} --nodepass-login rpcuser' | redact)"
+assert_absent "a password inside a label prefix still leaves the label rules working" "$out" "rpcuser"
+unset IT_REMOTE_MONERO_USERNAME
 export IT_DASHBOARD_PASSWORD=word IT_REMOTE_MONERO_PASSWORD=longer-word
 assert_eq "the longer password is scrubbed before a shorter one inside it" "$(printf 'x longer-word y\n' | redact)" 'x <redacted> y'
 unset IT_DASHBOARD_PASSWORD IT_REMOTE_MONERO_USERNAME IT_REMOTE_MONERO_PASSWORD
@@ -259,7 +269,7 @@ assert_rc "an inner dash in the username is accepted" "$?" "0"
 unset IT_REMOTE_MONERO_USERNAME IT_REMOTE_MONERO_PASSWORD
 
 echo "== the sync probe sends the login the dotenv renderer wrote =="
-INTEGRATION_RUN_SUITE=1
+export INTEGRATION_RUN_SUITE=1
 # shellcheck source=lib/pithead/19-small-utilities.sh
 source "$HERE/../../../lib/pithead/19-small-utilities.sh"
 PROBE_DIR="$(mktemp -d)"

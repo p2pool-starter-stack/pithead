@@ -1,10 +1,13 @@
 # shellcheck shell=bash
+REDACT_LABEL_WORDS="PASSWORD PASSWD SECRET TOKEN LOGIN USERNAME USER KEY WALLET_ADDRESS PING_URL EXPLORER_URL NTFY_URL WEBHOOK_URLS HASH_B64 PW_FP DONOR_ID SOURCE --WALLET --MERGE-MINE .ONION"
 redact_it_password() {
     local v part script="" i j t
     local -a parts=()
     for v in "${IT_DASHBOARD_PASSWORD:-}" "${IT_REMOTE_MONERO_PASSWORD:-}"; do
         while IFS= read -r part || [ -n "$part" ]; do
-            [ -z "$part" ] || parts+=("$part")
+            [ -n "$part" ] || continue
+            [ "${1:-}" != first ] || { [ "${#part}" -ge 8 ] && [[ "$REDACT_LABEL_WORDS" != *"${part^^}"* ]]; } || continue
+            parts+=("$part")
         done <<<"$v"
     done
     for ((i = 0; i < ${#parts[@]}; i++)); do

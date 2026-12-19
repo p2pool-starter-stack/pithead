@@ -246,10 +246,8 @@ for path, value in walk(json.load(open(sys.argv[1], encoding="utf-8"))):
         print("@@%s %d" % (path, len(value)))  # the array's length, for the entry condition below
     elif isinstance(value, str) and SCREEN.search(path.split(".")[-1]):
         print(path)
-# The invariant above, MECHANICALLY (#1590): it shipped as a comment and was already false once,
-# at `wallet`. Both lists are READ OUT of lib.sh — a list restated here is the drift this asserts.
 lib = open(sys.argv[2], encoding="utf-8").read()
-j = re.search(r"\[A-Za-z0-9_\]\*\(([a-z0-9_|]+)\)", lib)
+j = re.search(r"\[A-Za-z0-9_(?:<>)?\]\*\(([a-z0-9_|]+)\)", lib)
 e = re.search(r"\[A-Za-z0-9_\]\*\(([A-Z0-9_|]+)\)", lib)
 if not j or not e or len(j.group(1).split("|")) < 8:
     print("!!could not read redact()'s two suffix vocabularies out of lib.sh")
