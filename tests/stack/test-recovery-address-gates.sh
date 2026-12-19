@@ -246,6 +246,10 @@ _rag_auth() { RAG_PW="$1" _rag_build - --auth; }
 _rag_auth_onion() { RAG_ONION=1 RAG_PW="$1" _rag_build - --auth; }
 assert_not_contains "recovery page checkAuth: a non-ASCII password is accepted like the CLI does" "$(_rag_auth 'pässwörd-12345')" "err"
 assert_eq "recovery page checkAuth: 7 characters are refused whatever their byte count" "$(_rag_auth 'ääääääx')" "err"
+assert_eq "recovery page checkAuth: 73 ASCII characters are refused over the 72-byte hash limit" "$(_rag_auth "$(printf 'a%.0s' $(seq 73))")" "err"
+assert_eq "recovery page checkAuth: 37 two-byte characters are refused over the 72-byte hash limit" "$(_rag_auth "$(printf 'ä%.0s' $(seq 37))")" "err"
+assert_eq "recovery page checkAuth: 72 ASCII characters are within the 72-byte hash limit" "$(_rag_auth "$(printf 'a%.0s' $(seq 72))")" "ok"
+assert_eq "recovery page checkAuth: 36 two-byte characters are within the 72-byte hash limit" "$(_rag_auth "$(printf 'ä%.0s' $(seq 36))")" "ok"
 assert_eq "recovery page checkAuth: a tab is refused" "$(_rag_auth "$(printf 'password\tlong')")" "err"
 assert_eq "recovery page checkAuth: a C1 control character is refused like the CLI does" "$(_rag_auth "$(printf 'password\xc2\x85long')")" "err"
 assert_eq "recovery page checkAuth: a double-quote is refused" "$(_rag_auth 'pass"word-long')" "err"

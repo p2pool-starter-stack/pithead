@@ -274,7 +274,7 @@ function checkAuth(user, pass, onion) {
   if (chars.some(function (c) { var n = c.codePointAt(0); return n < 32 || (n >= 127 && n <= 159); }))
     return ["err", "The password cannot contain control characters such as a tab or a newline."];
   if (pass.indexOf('"') >= 0) return ["err", "The password cannot contain a double-quote."];
-  if (chars.length < 8 || chars.length > 128) return ["err", "The password must be 8–128 characters (this one is " + chars.length + ")."];
+  if (chars.length < 8 || chars.length > 128 || new TextEncoder().encode(pass).length > 72) return ["err", "The password must be 8–128 characters and at most 72 bytes (this one is " + chars.length + " characters and " + new TextEncoder().encode(pass).length + " bytes)."];
   if (onion) {
     if (chars.length < 16)
       return ["err", "This machine publishes the dashboard as an onion, so the password must be at least 16 characters. Use a passphrase."];
