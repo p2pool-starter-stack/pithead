@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 COPY fake_tari_node.py localnet_probe.py /usr/local/bin/
 
-FROM rust:1.90.0-trixie@sha256:e227f20ec42af3ea9a3c9c1dd1b2012aa15f12279b5e9d5fb890ca1c2bb5726c AS builder
+FROM rust:1.100.1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS builder
 
 # Tari v6.0.0: the tag object e817c0ab… points at this commit.
 ARG TARI_COMMIT=97aa59ecfaf70d8334f14e71d8f7afd6bd40e5e3
