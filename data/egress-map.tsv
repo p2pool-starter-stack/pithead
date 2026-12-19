@@ -17,7 +17,7 @@ appliance	healthchecks ping URL (opt-in, set healthchecks.ping_url; via the tor 
 appliance	api.coingecko.com price feed (opt-in, via the tor container SOCKS)	allow	allow	tor	none	none	-
 appliance	www.google.com and www.cloudflare.com tor auto-heal probes (opt-in, via the tor container SOCKS)	allow	allow	tor	none	tests/stack/standalone/test_tor_heal_outage_recovery.sh	-
 appliance	textexplore.tari.com fork-guard tip reference (via the tor container SOCKS)	allow	allow	tor	none	none	-
-appliance	webhook and ntfy alert sinks (opt-in user URLs; notifications.tor false dials them direct)	allow	allow	tor	none	none	-
+appliance	webhook and ntfy alert sinks (opt-in user URLs; private IP literals dial direct, every other host goes via Tor)	allow	allow	tor	none	none	-
 appliance	www.debian.org htpdate time sync (firstboot and setup-again units)	allow	allow	host	none	none	allowlisted tcp 80
 appliance	systemd-timesyncd NTP time sync (pool servers from the image)	allow	allow	host	none	none	allowlisted udp 123
 appliance	DNS queries from the host resolver (systemd-resolved) to the resolver the network handed out, udp	allow	allow	host	none	none	allowlisted udp 53

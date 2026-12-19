@@ -29,12 +29,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     bash \
     gzip \
     iproute2 \
+    libc-bin \
+    libc6 \
     libpcre2-8-0 \
     libsqlite3-0 \
     libssl3t64 \
     libzstd1 \
+    login.defs \
     openssl \
     openssl-provider-legacy \
+    passwd \
     perl-base \
     zlib1g \
     && rm -rf /var/lib/apt/lists/*
