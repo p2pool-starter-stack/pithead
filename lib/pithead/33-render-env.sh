@@ -81,13 +81,8 @@ render_env() {
         [ "$prep_threads" -gt 8 ] && prep_threads=8
     fi
 
-    # Outbound peer target (#595): over Tor, each outbound peer is roughly one long-lived circuit,
-    # so out-peers is the biggest steady-state knob on Tor's CPU (circuit maintenance + rebuild).
-    # The default STAYS 48 — more peers means more aggregate bandwidth during a Tor initial sync,
-    # and a new operator's first run is exactly that. Once synced, 32 (P2Pool's clearnet
-    # recommendation) cuts monerod's circuit count by a third with no mining impact.
     local out_peers
-    out_peers=$(jq -r '.monero.out_peers // 48' "$CONFIG_FILE")
+    out_peers=$(jq -r '.monero.out_peers // 24' "$CONFIG_FILE")
     if ! [[ "$out_peers" =~ ^[0-9]+$ ]] || [ "$out_peers" -lt 8 ] || [ "$out_peers" -gt 1024 ]; then
         error "monero.out_peers must be an integer between 8 and 1024 (got \"$out_peers\")."
     fi
@@ -134,11 +129,16 @@ render_env() {
     # config_bool so xvb.tor=false (route XvB over clearnet) is honoured rather than coerced to Tor (#294).
     xvb_tor=$(normalize_bool "$(config_bool '.xvb.tor' true)")
     xvb_url=$(jq -r '.xvb.url // empty' "$CONFIG_FILE")
-    [ -z "$xvb_url" ] && xvb_url="na.xmrvsbeast.com:4247"
+    [ -z "$xvb_url" ] && xvb_url="eu.xmrvsbeast.com:4247"
     xvb_donor=$(jq -r '.xvb.donor_id // empty' "$CONFIG_FILE")
     case "$xvb_donor" in
     "" | auto | DYNAMIC_ID) xvb_donor="${MONERO_WALLET:0:8}" ;;
     esac
+    local donation_enabled donation_percent donation_tor
+    donation_enabled=$(normalize_bool "$(config_bool '.donation.enabled' false)")
+    donation_percent=$(jq -r '.donation.percent // 0' "$CONFIG_FILE")
+    donation_tor=$(normalize_bool "$(config_bool '.donation.tor' true)")
+
     # Donation tier target: auto (default) / donor|vip|whale|mega
     xvb_donation_level=$(jq -r '.xvb.donation_level // empty' "$CONFIG_FILE")
     [ -z "$xvb_donation_level" ] && xvb_donation_level="auto"
@@ -246,12 +246,6 @@ render_env() {
     # Local time (HH:MM) for the daily digest; default 08:00.
     tg_summary_time=$(jq -r '.telegram.daily_summary_time // "08:00"' "$CONFIG_FILE")
 
-    # Webhook + ntfy alert sinks (#380). Push-only siblings of the Telegram alerter: every alert
-    # also POSTs to each notifications.webhooks URL (as JSON) and to the notifications.ntfy.url
-    # topic (as the message body). All off by default — no URLs, nothing runs. The URLs and the
-    # ntfy token are secrets (webhook query strings often carry tokens): they live only in the
-    # owner-only .env and are never echoed or logged. notifications.tor (default true) keeps the
-    # POSTs on Tor so endpoints see a Tor exit, not this host's IP; false is the LAN carve-out.
     local notify_webhooks ntfy_url ntfy_token notify_tor
     notify_webhooks=$(jq -r '(.notifications.webhooks // []) | join(" ")' "$CONFIG_FILE")
     ntfy_url=$(jq -r '.notifications.ntfy.url // empty' "$CONFIG_FILE")
@@ -317,11 +311,8 @@ render_env() {
 
     log "Monero block-prep threads: $prep_threads | pool: $pool_type | mode: $MONERO_MODE"
 
-    # Tari view-only wallet secret delivery (#462): the view key, spend key and wallet password ride an
-    # owner-only data/ file bind-mounted at /run/secrets (never `environment:`, which `docker inspect`
-    # shows). The mount keeps its owner, so it must be the container's APP_UID (#2731). Built as a temp
-    # file then renamed, so a planted symlink is replaced, not followed. REAL .env target only.
     local tari_secret_file="$PWD/data/tari-wallet-secret.env" tari_secret_tmp tari_foreign tari_secret_ok=false
+    local tari_secret_target="${2:-$tari_secret_file}"
     if [ "$target" != "$PITHEAD_ENV_DRYRUN" ]; then
         mkdir -p "$PWD/data"
         tari_secret_tmp=$(umask 077 && mktemp "$PWD/data/.tari-wallet-secret.XXXXXX") || error "Could not create a temp file in $PWD/data."
@@ -329,9 +320,9 @@ render_env() {
             "$TARI_VIEW_KEY" "$TARI_SPEND_PUBLIC_KEY" "$TARI_WALLET_PASSWORD" >"$tari_secret_tmp" &&
             tari_foreign=$(find "$tari_secret_tmp" -maxdepth 0 ! -uid "$APP_UID" -print) &&
             { [ -z "$tari_foreign" ] || chown "$APP_UID:$APP_GID" "$tari_secret_tmp" 2>/dev/null || sudo chown "$APP_UID:$APP_GID" "$tari_secret_tmp"; } &&
-            mv -f "$tari_secret_tmp" "$tari_secret_file" && tari_secret_ok=true
+            mv -fT -- "$tari_secret_tmp" "$tari_secret_target" && tari_secret_ok=true
         # An owner that cannot be checked or corrected keeps the previous file, and fails an enabled wallet.
-        [ "$tari_secret_ok" = true ] || { rm -f "$tari_secret_tmp" && [ "${TARI_PAYOUT_CONFIRM_ENABLED:-false}" != true ]; } ||
+        [ "$tari_secret_ok" = true ] || { rm -f "$tari_secret_tmp" && [ "$tari_secret_target" = "$tari_secret_file" ] && [ "${TARI_PAYOUT_CONFIRM_ENABLED:-false}" != true ]; } ||
             error "Could not write $tari_secret_file owned by uid $APP_UID for the Tari payout wallet; the previous file is kept."
     fi
 
@@ -381,6 +372,9 @@ XVB_DONOR_ID=$(dotenv_render_value "$xvb_donor")
 XVB_ENABLED=$(dotenv_render_value "$xvb_enabled")
 XVB_TOR_ENABLED=$(dotenv_render_value "$xvb_tor")
 XVB_DONATION_LEVEL=$(dotenv_render_value "$xvb_donation_level")
+DONATION_ENABLED=$(dotenv_render_value "$donation_enabled")
+DONATION_PERCENT=$(dotenv_render_value "$donation_percent")
+DONATION_TOR_ENABLED=$(dotenv_render_value "$donation_tor")
 TARI_REQUIRED=$(dotenv_render_value "$tari_required")
 DASHBOARD_FAIL_CLOSED=$(dotenv_render_value "$fail_closed")
 DASHBOARD_CHECK_UPDATES=$(dotenv_render_value "$check_for_updates")

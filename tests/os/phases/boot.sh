@@ -1,7 +1,10 @@
 # shellcheck shell=bash
+# shellcheck source=tests/os/lib/uplink-v6.sh
+source "${BASH_SOURCE[0]%/*}/../lib/uplink-v6.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
 phase_boot() {
     info "phase: boot"
+    netwatch_window_start "first boot (Pithead appliance)"
     vm_destroy_or_refuse || return
     cp "$IMAGE" "$DISK"
     # 16 GiB guest: the appliance reserves 6 GiB of hugepages at boot (RandomX), so a smaller VM
@@ -56,6 +59,7 @@ phase_boot() {
         return
     }
     ok "wizard serves the token gate ($ip)"
+    netwatch_window_stop "first boot (Pithead appliance)"
 
     bash "$SCRIPT_DIR/build-label-boot-leg.sh" "$SERIAL" 0 "$(tr -d '[:space:]' <VERSION)" "" usb A && ok "unlabelled image first menu keeps the plain version" || bad "unlabelled first menu changed"
 
@@ -74,12 +78,15 @@ phase_boot() {
         bad "host SSH never came up after the wizard gate — cannot read hugepages/machine-id ($(_ssh_unreachable_reason "$ip"))"
         return
     }
+    netwatch_htpdate_row
 
     if _ssh 'grub-editenv /boot/efi/grub/grubenv list | grep -qx "MEDIA=internal"'; then
         ok "boot corrects image media to internal on the virtio disk"
     else
         bad "boot did not correct image media to internal on the virtio disk"
     fi
+
+    uplink_v6_row
 
     phase_wizard_redirect
 
@@ -166,12 +173,42 @@ GETTY_DROPIN
         bad "$verdict"
     fi
 
-    # #895: machine-id must be assigned once and then STAY. #1659 and #1791 ride the same reboot:
-    # journald keeping the transient id (a new journal dir per boot), and the /var overlay racing the
-    # #1030 bind for /var/log/journal (a split boot list). Both verdicts are fixture-tested (tier 1).
-    local id_before id_after jd_before jd_after jb
+    local ea_active ea_before ea_after ea_wd_b ea_wd_a ea_dial
+    ea_active=$(_ssh "systemctl is-active pithead-egress-audit.service; true" 2>/dev/null | tr -d '\r\n') || ea_active=""
+    ea_before=$(_ssh "nft list table inet pithead_egress_audit 2>&1" 2>/dev/null) || ea_before=""
+    ea_wd_b=$(host_egress_audit_would_drop "$ea_before")
+    ea_dial=0
+    _ssh "timeout 25 htpdate -s -t www.debian.org 2>&1" >/dev/null || ea_dial=$?
+    ea_after=$(_ssh "nft list table inet pithead_egress_audit 2>&1" 2>/dev/null) || ea_after=""
+    ea_wd_a=$(host_egress_audit_would_drop "$ea_after")
+    local ea_l0 ea_l1 ea_l2 ea_noise ea_probe ea_rise
+    ea_l0=$(_ssh "nft list table inet pithead_egress_audit 2>&1" 2>/dev/null) || ea_l0=""
+    _ssh "sleep 2" >/dev/null 2>&1 || true
+    ea_l1=$(_ssh "nft list table inet pithead_egress_audit 2>&1" 2>/dev/null) || ea_l1=""
+    _ssh 'for i in $(seq 1 100); do (echo >/dev/udp/127.0.0.1/9) 2>/dev/null; done' >/dev/null 2>&1 || true
+    ea_l2=$(_ssh "nft list table inet pithead_egress_audit 2>&1" 2>/dev/null) || ea_l2=""
+    ea_noise=$(host_egress_audit_delta "$(host_egress_audit_would_drop "$ea_l1")" "$(host_egress_audit_would_drop "$ea_l0")")
+    ea_probe=$(host_egress_audit_delta "$(host_egress_audit_would_drop "$ea_l2")" "$(host_egress_audit_would_drop "$ea_l1")")
+    ea_rise=$(host_egress_audit_delta "$(host_egress_audit_counter loopback "$ea_l2")" "$(host_egress_audit_counter loopback "$ea_l0")")
+    if verdict=$(host_egress_audit_boot_verdict "$ea_active" "$ea_after" "$ea_wd_b" "$ea_wd_a" "$ea_dial" "$ea_noise" "$ea_probe" "$ea_rise"); then
+        ok "$verdict"
+    else
+        bad "$verdict"
+    fi
+
+    [ "$(_ssh "systemctl is-enabled tor.service tor@default.service 2>&1" | tr -d '\r' | grep -cx masked)" = "2" ] &&
+        ok "both Debian Tor units ship masked on a fresh coordinator boot" ||
+        bad "a Debian Tor unit is not masked on a fresh coordinator boot: $(_ssh 'systemctl is-enabled tor.service tor@default.service 2>&1' | tr -d '\r\n')"
+    [ -z "$(_ssh 'pgrep -x tor 2>/dev/null')" ] &&
+        ok "no Tor process on a fresh coordinator boot" ||
+        bad "tor runs on a fresh coordinator boot"
+
+    local id_before id_after jd_before jd_after jb jt0 jt1 kb0 jt_st jt_mu jt_un jt_kb jt_age
+    netwatch_window_start "reboot (Pithead appliance)"
     id_before=$(_ssh cat /etc/machine-id)
     jd_before=$(_ssh 'ls /var/log/journal | wc -l' | tr -d '\r\n ')
+    jt0=$(date +%s)
+    kb0=$(_ssh "$JOURNAL_BYTES_PROBE" 2>/dev/null | tr -d '\r\n ')
     if [ -n "$id_before" ]; then
         if _reboot_wait reboot 240; then
             id_after=$(_ssh cat /etc/machine-id)
@@ -182,12 +219,23 @@ GETTY_DROPIN
             printf '     · journal dirs %s -> %s; journalctl -b: %s kernel lines, %s from pithead-machine-id\n' "$jd_before" "$jd_after" "$(_ssh 'journalctl -b -k -q --no-pager 2>/dev/null | wc -l' | tr -d '\r\n ')" "$jb"
             verdict=$(journal_boot_verdict "$jd_before" "$jd_after" "$jb") && ok "$verdict" || bad "$verdict"
             verdict=$(journal_home_verdict "$(_ssh "$JOURNAL_HOME_PROBE" 2>/dev/null | tr -d '\r')") && ok "$verdict" || bad "$verdict"
+            jt1=$(date +%s)
+            {
+                read -r jt_st
+                read -r jt_mu
+                read -r jt_un
+                read -r jt_kb
+                read -r jt_age
+            } < <(_ssh "$JOURNAL_STATE_PROBE" 2>/dev/null | tr -d '\r')
+            verdict=$(journal_config_verdict "$jt_st" "$jt_mu" "$jt_un") && ok "$verdict" || bad "$verdict"
+            verdict=$(journal_window_verdict "$kb0" "$jt_kb" "$((jt1 - jt0))" "$(journal_cap_kib "$jt_mu" 2>/dev/null || echo 0)" "$jt_age" "boot reboot burst") && ok "$verdict" || bad "$verdict"
         else
             bad "guest never returned after the machine-id reboot check"
         fi
     else
         bad "could not read machine-id before the reboot check (test SSH unreachable)"
     fi
+    netwatch_window_stop "reboot (Pithead appliance)"
 
     _secure_boot_guest_leg
 }
@@ -226,12 +274,12 @@ _vm_boot_disk() {
     cp "$1" "$DISK"
     qemu-img resize "$DISK" 40G >/dev/null 2>&1 || true
     : >"$SERIAL"
-    kvm_preflight || exit 1 # #1059: never boot a 16 GiB guest the host cannot back
+    kvm_preflight || exit 1
     virt-install --name "$VM" --memory 16384 --vcpus 4 --cpu host-passthrough \
         --osinfo debian12 \
         --boot uefi,firmware.feature0.name=secure-boot,firmware.feature0.enabled=no \
         --import --disk "path=$DISK,format=raw,bus=virtio" \
-        --network network=default,model=virtio --graphics none \
+        --network network=default,model=virtio --graphics none --video vga \
         --serial "file,path=$SERIAL" --noautoconsole >/dev/null 2>&1 || return 1
     _wait_dhcp_ip 120
 }

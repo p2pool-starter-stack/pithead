@@ -99,11 +99,27 @@ roundtrip_confirm "MONERO_CLEARNET_SYNC" '.monero.clearnet_initial_sync=true' '.
 assert_eq "firewall on: MONERO_CLEARNET_SYNC remains selected" "$(env_now MONERO_CLEARNET_SYNC)" "true"
 assert_eq "firewall on: TARI_CLEARNET_SYNC remains selected" "$(env_now TARI_CLEARNET_SYNC)" "true"
 roundtrip_confirm "TARI_DATA_DIR" '.tari.data_dir="'"$C"'/data/tari2"' '.tari.data_dir' "$C/data/tari2"
-roundtrip_confirm "MONERO_OUT_PEERS" '.monero.out_peers=24' '.monero.out_peers' "24"
+roundtrip_confirm "MONERO_OUT_PEERS" '.monero.out_peers=32' '.monero.out_peers' "32"
 roundtrip_confirm "MONERO_DATA_DIR" '.monero.data_dir="'"$C"'/data/monero2"' '.monero.data_dir' "$C/data/monero2"
 roundtrip_confirm "P2POOL_DATA_DIR" '.p2pool.data_dir="'"$C"'/data/p2pool2"' '.p2pool.data_dir' "$C/data/p2pool2"
 roundtrip_confirm "TOR_DATA_DIR" '.tor.data_dir="'"$C"'/data/tor2"' '.tor.data_dir' "$C/data/tor2"
 roundtrip_confirm "DASHBOARD_DATA_DIR" '.dashboard.data_dir="'"$C"'/data/dashboard2"' '.dashboard.data_dir' "$C/data/dashboard2"
+roundtrip_confirm "STRATUM_PORT" '.p2pool.stratum_port=3444' '.p2pool.stratum_port' "3444"
+STRATUM_HOLD_PORT_FILE="$C/stratum-hold.port"
+python3 -c 'import socket,sys,time
+s=socket.socket(); s.bind(("0.0.0.0",0)); s.listen(1)
+open(sys.argv[1],"w").write(str(s.getsockname()[1])); time.sleep(60)' "$STRATUM_HOLD_PORT_FILE" &
+STRATUM_HOLD_PID=$!
+for _ in $(seq 50); do
+    [ -s "$STRATUM_HOLD_PORT_FILE" ] && break
+    sleep 0.1
+done
+STRATUM_HELD=$(cat "$STRATUM_HOLD_PORT_FILE")
+jq --argjson p "$STRATUM_HELD" '.p2pool.stratum_port=$p' "$C/config.json" >"$C/cand.json"
+gate_try "$C/cand.json" APPLY
+assert_eq "the stack harness stubs the stratum bind probe, so a held port does not refuse apply" "$(jq -r '.status' "$RESULTS/$UUID5.json" 2>/dev/null)" "applied"
+kill "$STRATUM_HOLD_PID" 2>/dev/null || true
+wait "$STRATUM_HOLD_PID" 2>/dev/null || true
 roundtrip_confirm "STRATUM_PORT" '.p2pool.stratum_port=3444' '.p2pool.stratum_port' "3444"
 # PRUNE STARTS OFF IN THE BASELINE ABOVE, and that is not tidiness. monero_prune_flag defaults to
 # TRUE (19-small-utilities.sh), so on a config with no monero.prune key the rendered MONERO_PRUNE is

@@ -126,13 +126,6 @@ remove_deactivated_profile_containers() {
         warn "Could not remove the deactivated container(s): ${gone[*]} — remove them manually with 'docker rm -f ${gone[*]}'."
 }
 
-# #2595: compose recreates a container by creating its replacement as "<old id[:12]>_<name>",
-# removing the old one, then renaming the replacement. A pass that aborts in between (another
-# service's start failing cancels the rest) leaves the replacement beside the old container, and a
-# later pass removes the old one as surplus but never renames: compose finds the service by label.
-# Bench job 840 ran monerod as "4556c4f42f1d_monerod" from then on, so everything that addresses it
-# by name (exec, stop, the dashboard's control calls) missed it. Rename such a leftover once its
-# name is free; while the old container still holds it, the next pass decides which one survives.
 restore_recreate_names() {
     local names name
     names=$(docker ps -a --filter label=com.docker.compose.project=pithead --format '{{.Names}}' 2>/dev/null) || return 0
@@ -242,25 +235,11 @@ stack_up() {
     log "Starting stack..."
     warn_missing_data_dirs
     migrate_compose_project
-    # Install the Tor-only egress firewall BEFORE the containers start (#270). DOCKER-USER is a static
-    # chain whose rules reference the fixed subnet/Tor IP, so they can go in before the network exists;
-    # Docker preserves DOCKER-USER and (re)adds the FORWARD jump when it creates the network. Doing this
-    # first closes the startup window in which a clearnet app (e.g. Tari) could dial out unfenced; the
-    # firewall resets such a flow once it is in (#2672), but the packets sent before that have leaked.
     apply_tor_egress_firewall
-    provision_egress_check_units # #2599: the dashboard reads the firewall's live state
+    provision_egress_check_units
     provision_lan_guard_check_units
-    # #452: a fresh release install's first `up` pulls the 5 first-party images (pull policy
-    # `missing`) — gate that pull on the same cosign check `upgrade` uses, so first install is not
-    # the one unverified pull. Same guard: source checkouts skip, a missing cosign.pub warns and
-    # proceeds (#461 — an install predating the first signed release has no key to verify against),
-    # a present key that fails aborts before anything starts.
     verify_release_images
-    # Docker Compose automatically picks up COMPOSE_PROFILES from .env
-    #
-    # PITHEAD_HOLD_CHAIN=1 defers chains and LMDB changes until A/B commit (#851); plain `up` starts them afterward.
     if [ "${PITHEAD_HOLD_CHAIN:-0}" = 1 ]; then
-        # Revoke the carried mining latch before dashboard startup; ordinary outages retain it.
         local dashboard_dir
         dashboard_dir=$(env_get DASHBOARD_DATA_DIR)
         [ -n "$dashboard_dir" ] && rearm_sync_gate_marker "$dashboard_dir" 1 || error "Could not reset the mining sync gate for the data migration."
@@ -278,39 +257,42 @@ stack_up() {
     elif ! compose_up_checked -d; then
         error "Stack failed to start — see the error above."
     fi
+    if is_appliance; then
+        reconcile_compose_images || error "Stack failed to converge containers to their declared images."
+    fi
+    if [ "${PITHEAD_HOLD_CHAIN:-0}" != 1 ] && [ "${PITHEAD_DEFER_LOCAL_MINER:-0}" != 1 ]; then
+        provision_local_miner || true
+    fi
     log "Stack started successfully!"
-    # Remind the operator at start-time if a node is coming up on clearnet (#183).
     print_clearnet_banner
     announce_dashboard_url
     print_first_run_epilogue
     mutation_lock_release
 }
 
-# One-time onboarding after the stack first comes up (#384): explain that mining doesn't start until
-# both chains finish their initial sync, and where to watch progress. Keyed on a marker file beside
-# .env so it shows once (fresh setup/up) and not on every restart of an already-running box. The
-# dashboard itself drives the sync-then-mine handoff (#35) — this is just the "what happens next".
 print_first_run_epilogue() {
     [ -f "$FIRST_RUN_MARKER" ] && return 0
     : >"$FIRST_RUN_MARKER" 2>/dev/null || true
+    local chains="Monero"
+    if [ "$(env_get TARI_REQUIRED 2>/dev/null || true)" != false ]; then
+        chains="Monero and Tari"
+    fi
     log "What happens next:"
-    log "  The miner is held until Monero and Tari finish their first sync, then starts automatically."
+    log "  The miner is held until the initial sync finishes for $chains, then starts automatically."
     log "  Watch progress with '$0 status' or live on the dashboard."
-    log "  First-time sync of both chains can take several hours to a few days, depending on disk and network."
+    log "  Initial chain sync can take several hours to a few days, depending on disk and network."
 }
 
 stack_down() {
     mutation_lock_acquire down
     log "Stopping stack..."
     if [ -f "$ENV_FILE" ]; then
-        remove_tor_egress_firewall
         docker compose down || error "Stack failed to stop — see the error above."
     else
         configless_stack_down
-        remove_tor_egress_firewall
     fi
-    # After the stop (#2749): the nodes never listen on a LAN port without the rule, and a failed
-    # stop leaves it in place.
+    remove_tor_egress_when_idle ||
+        warn "A stack container is still active or could not be checked, so the Tor-only egress rules stay. See what runs with 'docker ps', stop it, then run '$0 down' again to remove them."
     lan_guard_teardown down
     log "Stack stopped."
     mutation_lock_release
@@ -328,7 +310,6 @@ stack_down() {
 stack_down_except_caddy() {
     mutation_lock_acquire down
     log "Stopping the stack for the backup (caddy — the reverse proxy — stays up; nothing of its own is in the archive)..."
-    remove_tor_egress_firewall
     local services
     # Split the listing from the filter (the #2059 trap, documented in 02-tor-egress.sh): under
     # `set -Eeuo pipefail` a grep that matches nothing fails the whole assignment and errexit
@@ -342,11 +323,25 @@ stack_down_except_caddy() {
     if ! docker compose stop $services; then
         error "Stack failed to stop — see the error above."
     fi
-    # After the stop, as in stack_down (#2749). If a node still runs or the marker stays, the rule
-    # stays too, and the backup goes on: the archive does not depend on it.
+    remove_tor_egress_when_idle caddy ||
+        warn "A stack container other than caddy is still active or could not be checked, so the Tor-only egress rules stay and the backup goes on. See what runs with 'docker ps'; '$0 down' removes the rules once nothing is active."
     remove_lan_guard || warn "lan-guard:rule-kept — monerod or tari may still run, or $LAN_GUARD_MARKER could not be deleted; the LAN-only source rule stays."
     log "Stack stopped (caddy left running)."
     mutation_lock_release
+}
+
+stack_redial_monerod() {
+    local i polls="${PITHEAD_TOR_REDIAL_POLLS:-60}" tor_health
+    for ((i = 0; i <= polls; i++)); do
+        tor_health=$(docker inspect tor --format '{{.State.Health.Status}}' 2>/dev/null) || tor_health=
+        [ "$tor_health" = healthy ] && break
+        [ "$i" -lt "$polls" ] && sleep "${PITHEAD_TOR_REDIAL_POLL_S:-5}"
+    done
+    [ "$tor_health" = healthy ] || error "Tor did not report bootstrapped within the wait (or its health could not be read), so monerod was not restarted and may hold dead peer connections. Once Tor is healthy, run './pithead restart monerod'."
+    if [ "$(docker inspect monerod --format '{{.State.Running}}' 2>/dev/null)" = true ]; then
+        log "Tor is bootstrapped; restarting monerod so it re-dials its peers through Tor..."
+        docker compose restart monerod
+    fi
 }
 
 stack_restart() { # [tor|monerod]
@@ -366,18 +361,13 @@ stack_restart() { # [tor|monerod]
     "")
         log "Restarting stack..."
         docker compose restart
+        stack_redial_after_restart
         log "Stack restarted."
         ;;
     tor)
-        # Manual leg of the #424 guard self-heal: restart ONLY tor so it rebuilds circuits
-        # when clearnet exits are stuck (the doctor Tor clearnet-egress check WARNs on this).
-        # Tor takes no args from .env, so a plain restart is safe (other containers go
-        # through apply/upgrade, whose recreate applies current args, #273). Compose then
-        # restarts monerod right after tor is healthy again (depends_on restart: true, #972):
-        # monerod does NOT re-peer on its own after a tor restart kills its SOCKS
-        # connections — it can sit at 0 in / 0 out peers for hours; p2pool re-peers fine.
-        log "Restarting the tor container to rebuild circuits — ALL Tor circuits drop and rebuild (mining onions included; p2pool re-peers on its own, and a local monerod is restarted alongside so it re-dials)..."
+        log "Restarting the tor container to rebuild circuits — ALL Tor circuits drop and rebuild (mining onions included; p2pool re-peers on its own, and a local monerod is restarted once Tor is bootstrapped so it re-dials)..."
         docker compose restart tor
+        stack_redial_monerod
         log "tor restarted. Verify egress recovered: './pithead doctor' (Tor clearnet-egress check)."
         ;;
     monerod)

@@ -262,20 +262,22 @@ restore_commit_stage() {
     fi
     for path in "${RESTORE_FIXED_PATHS[@]}"; do
         rel="${path#/}"
-        # config.json and .env carry secrets and stay owner-only (600); the Caddyfile does not, and
-        # the caddy container reads it as a cap_drop:ALL root with no CAP_DAC_OVERRIDE, so it must
-        # come back world-readable (644) like generate_caddyfile's normal apply-path render — a 600
-        # restore leaves caddy permission-denied on its bind-mounted Caddyfile for the rest of the
-        # appliance's life (#2329).
         local mode=600
         [ "$path" != "$PWD/Caddyfile" ] || mode=644
-        [ ! -e "$RESTORE_STAGE_DIR/$rel" ] || sudo install -o "$owner_uid" -g "$owner_gid" -m "$mode" "$RESTORE_STAGE_DIR/$rel" "$path" || {
+        [ ! -e "$RESTORE_STAGE_DIR/$rel" ] ||
+            sudo_install_file "$RESTORE_STAGE_DIR/$rel" "$path" "$mode" "$owner_uid:$owner_gid" || {
             restore_discard_stage
             error "Restore failed while committing $path; inspect the destination before retrying."
         }
     done
     for path in "${RESTORE_ALLOWED_DIRS[@]}"; do
         rel="${path#/}"
+        if [ "$path" = "${RESTORE_ALLOWED_DIRS[4]}" ] && [ -f "$RESTORE_STAGE_DIR/$rel/mining_data.db" ]; then
+            sudo rm -f -- "$path/mining_data.db-wal" "$path/mining_data.db-shm" "$path/mining_data.db-journal" || {
+                restore_discard_stage
+                error "Restore could not discard the previous dashboard database sidecars; keep the stack stopped and inspect the destination before retrying."
+            }
+        fi
         # This explicit recovery command makes the archive win collisions. The wizard setup
         # path intentionally preserves existing chain files; see docs/operations.md's
         # "Restore collision rules" for the different operational intent.

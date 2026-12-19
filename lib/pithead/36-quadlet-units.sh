@@ -1,21 +1,7 @@
-# Appliance unit rendering (#77 phase 1). Emits Podman Quadlet units from a rendered .env — the
-# second render target beside docker-compose (docs/dev/dual-distribution-plan.md § Runtime
-# architecture). The os/quadlet/ fixtures pin the #78 spike's live unit set byte-for-byte at tier 1;
-# drift needs a bench re-proof. Spike-proven rules baked in: Notify=healthy services carry
-# TimeoutStartSec=infinity (a finite timeout KILLS a not-yet-healthy service — compose's
-# start_period never does); plain depends_on maps to After=+Wants= (Requires= would stop-couple);
-# tmpfs options use mode= (podman rejects uid=/gid=).
 render_quadlet_units() {
     local envf="$1" outdir="$2"
-    [ -f "$envf" ] || error "render-quadlet: env file not found: $envf"
-    mkdir -p "$outdir"
+    quadlet_refuse_control_chars "$envf"
     _qenv() { env_get_file "$envf" "$1"; }
-    # systemd.exec space-splits Environment=, so a value holding a space silently loses its tail
-    # (#2040). Every .env value goes through here, not a per-key "looks token-shaped" list, which
-    # rots. Quotes wrap the WHOLE assignment (Environment="A=1 2" B=3); \ and " are escaped, and
-    # % is DOUBLED because systemd expands specifiers in unit files — a password holding %H would
-    # otherwise become the hostname. `$` is deliberately NOT escaped: ${VAR} expands in ExecStart,
-    # never in an Environment value. $2 is the .env key when it differs (TZ <- DASHBOARD_TZ).
     _qenvq() {
         local v
         v=$(env_get_file "$envf" "${2:-$1}")
@@ -28,13 +14,39 @@ render_quadlet_units() {
     # spike, the local-node units 2026-07-24, and the payout-wallet units the same day (real
     # throwaway monero wallet; tari view-only wallet on a canonical scalar). A new profile or
     # service starts life refused here until it has a bench run behind it.
-    local profiles tor_profiles reg ver prefix subnet
+    local profiles tor_profiles reg ver prefix subnet composef
     profiles=$(_qenv COMPOSE_PROFILES)
     tor_profiles=$(_qenv TOR_COMPOSE_PROFILES)
     reg=$(_qenv PITHEAD_REGISTRY)
     ver=$(_qenv STACK_VERSION)
+    reg="${reg:-${PITHEAD_REGISTRY:-}}"
+    ver="${ver:-${STACK_VERSION:-}}"
+    [ -n "$reg" ] && [ -n "$ver" ] || error "render-quadlet: PITHEAD_REGISTRY and STACK_VERSION need build provenance or nonempty env-file values."
     prefix=$(_qenv NETWORK_PREFIX)
     subnet=$(_qenv NETWORK_SUBNET)
+    composef=$(_qenv QUADLET_COMPOSE_FILE)
+    composef="${composef:-${QUADLET_COMPOSE_FILE:-$PWD/docker-compose.yml}}"
+    [ -f "$composef" ] || error "render-quadlet: upstream image pins come from docker-compose.yml; not found: $composef. Run from the stack directory or set QUADLET_COMPOSE_FILE."
+    _qcompose_image() {
+        local img repo
+        img=$(awk -v s="  $1:" '$0==s{f=1;next} f&&/^  [a-z]/{f=0} f&&/^    image:/{print $2;exit}' "$composef")
+        [ -n "$img" ] || return 1
+        repo="${img%%/*}"
+        if [ "$repo" = "$img" ]; then
+            printf 'docker.io/library/%s' "$img"
+        elif [ "$repo" = localhost ] || [[ "$repo" == *.* || "$repo" == *:* ]]; then
+            printf '%s' "$img"
+        else printf 'docker.io/%s' "$img"; fi
+    }
+    _qcompose_require() {
+        _qcompose_image "$1" >/dev/null || error "render-quadlet: $composef has no image for service $1. Refusing to render; no output was created."
+    }
+    _qcompose_require caddy
+    _qcompose_require docker-proxy
+    _qcompose_require docker-control
+    case ",$profiles," in *,local_tari,*) _qcompose_require tari ;; esac
+    case ",$profiles," in *,tari_payout_confirm,*) _qcompose_require tari-wallet ;; esac
+    mkdir -p "$outdir"
     cat >"$outdir/mining.network" <<EOF
 [Network]
 NetworkName=mining_net
@@ -122,7 +134,7 @@ After=tor.service
 Requires=tor.service
 [Container]
 ContainerName=tari
-Image=ghcr.io/tari-project/minotari_node:v6.0.1-pre.0-mainnet@sha256:23ce381b74e48cf67677dfe85c800daf54a155a610c595c94b16db6b186950ec
+Image=$(_qcompose_image tari)
 Network=mining.network
 IP=$prefix.27
 User=1000:1000
@@ -199,7 +211,7 @@ After=tari.service
 Requires=tari.service
 [Container]
 ContainerName=tari-wallet
-Image=ghcr.io/tari-project/minotari_console_wallet:v6.0.1-pre.0-mainnet@sha256:6f1f7d8990d304466f70a0379dcef4825c29b785c10d7fc7dff4d89163ed1b9d
+Image=$(_qcompose_image tari-wallet)
 Network=mining.network
 IP=$prefix.31
 User=0:0
@@ -298,7 +310,7 @@ EOF
 Description=pithead caddy
 [Container]
 ContainerName=caddy
-Image=docker.io/library/caddy:2.11.7@sha256:f2a1290d0463aad60660d4ec134943f183ee2a5f6c3eb7bf32dd984f2f020772
+Image=$(_qcompose_image caddy)
 Network=host
 Volume=$(_qenv QUADLET_CADDYFILE):/etc/caddy/Caddyfile:ro
 Volume=pithead-caddy-data:/data
@@ -323,7 +335,7 @@ EOF
 Description=pithead read socket proxy
 [Container]
 ContainerName=docker-proxy
-Image=docker.io/tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+Image=$(_qcompose_image docker-proxy)
 Network=proxy.network
 Environment=CONTAINERS=1 LOGS=1
 Volume=$proxy_sock:/var/run/docker.sock:ro
@@ -344,9 +356,9 @@ EOF
 Description=pithead control socket proxy
 [Container]
 ContainerName=docker-control
-Image=docker.io/tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+Image=$(_qcompose_image docker-control)
 Network=proxy.network
-Environment=CONTAINERS=1 POST=1 ALLOW_START=1 ALLOW_STOP=1
+Environment=POST=1 ALLOW_START=1 ALLOW_STOP=1
 Volume=$proxy_sock:/var/run/docker.sock:ro
 Tmpfs=/run
 Tmpfs=/tmp
@@ -379,7 +391,7 @@ ContainerName=dashboard
 Environment=$(_qenvq PROXY_STRATUM_PASSWORD) $(_qenvq PROXY_STRATUM_TLS) $(_qenvq STRATUM_TLS_FINGERPRINT)
 Image=$reg/pithead-dashboard:$ver
 Network=host
-Environment=$(_qenvq HOST_IP) $(_qenvq TZ DASHBOARD_TZ) $(_qenvq TARI_EXPLORER_URL) $(_qenvq MONERO_NODE_HOST) $(_qenvq MONERO_RPC_URL) $(_qenvq MONERO_NODE_USERNAME) $(_qenvq MONERO_NODE_PASSWORD) $(_qenvq MONERO_PRUNE) $(_qenvq MONERO_CLEARNET_SYNC) $(_qenvq TARI_CLEARNET_SYNC) CLEARNET_STATE_DIR=/clearnet-state $(_qenvq TOR_EGRESS_FIREWALL) $(_qenvq TOR_AUTO_HEAL) $(_qenvq P2POOL_CLEARNET) $(_qenvq P2POOL_URL) $(_qenvq MONERO_WALLET_ADDRESS) $(_qenvq TARI_WALLET_ADDRESS) $(_qenvq STRATUM_PORT) $(_qenvq STRATUM_BIND) $(_qenvq TARI_REQUIRED) $(_qenvq TARI_GRPC_ADDRESS) $(_qenvq XVB_ENABLED) $(_qenvq XVB_TOR_ENABLED) $(_qenvq XVB_DONATION_LEVEL) PROXY_HOST=$prefix.29 $(_qenvq PROXY_API_PORT) $(_qenvq PROXY_AUTH_TOKEN) DOCKER_PROXY_URL=tcp://127.0.0.1:12375 DOCKER_CONTROL_URL=tcp://127.0.0.1:12376 LOCAL_MONERO_HOST=$prefix.26 MINING_NET_CIDR=$subnet TOR_SOCKS_PROXY=socks5h://$prefix.25:9050${payout_env} $(_qenvq DASHBOARD_CHECK_UPDATES) $(_qenvq DASHBOARD_CONTROL_ENABLED) $(_qenvq DASHBOARD_FAIL_CLOSED) $(_qenvq DASHBOARD_ONION_ENABLED) $(_qenvq DASHBOARD_ONION_ADDRESS) $(_qenvq DASHBOARD_ONION_CLIENT_AUTH) $(_qenvq TELEGRAM_ENABLED)
+Environment=$(_qenvq HOST_IP) $(_qenvq TZ DASHBOARD_TZ) $(_qenvq TARI_EXPLORER_URL) $(_qenvq MONERO_NODE_HOST) $(_qenvq MONERO_RPC_URL) $(_qenvq MONERO_NODE_USERNAME) $(_qenvq MONERO_NODE_PASSWORD) $(_qenvq MONERO_PRUNE) $(_qenvq MONERO_CLEARNET_SYNC) $(_qenvq TARI_CLEARNET_SYNC) CLEARNET_STATE_DIR=/clearnet-state $(_qenvq TOR_EGRESS_FIREWALL) $(_qenvq TOR_AUTO_HEAL) $(_qenvq P2POOL_CLEARNET) $(_qenvq P2POOL_URL) $(_qenvq MONERO_WALLET_ADDRESS) $(_qenvq TARI_WALLET_ADDRESS) $(_qenvq STRATUM_PORT) $(_qenvq STRATUM_BIND) $(_qenvq TARI_REQUIRED) $(_qenvq TARI_GRPC_ADDRESS) $(_qenvq XVB_ENABLED) $(_qenvq XVB_TOR_ENABLED) $(_qenvq XVB_DONATION_LEVEL) $(_qenvq DONATION_ENABLED) $(_qenvq DONATION_PERCENT) $(_qenvq DONATION_TOR_ENABLED) PROXY_HOST=$prefix.29 $(_qenvq PROXY_API_PORT) $(_qenvq PROXY_AUTH_TOKEN) DOCKER_PROXY_URL=tcp://127.0.0.1:12375 DOCKER_CONTROL_URL=tcp://127.0.0.1:12376 LOCAL_MONERO_HOST=$prefix.26 MINING_NET_CIDR=$subnet TOR_SOCKS_PROXY=socks5h://$prefix.25:9050${payout_env} $(_qenvq DASHBOARD_CHECK_UPDATES) $(_qenvq DASHBOARD_CONTROL_ENABLED) $(_qenvq DASHBOARD_FAIL_CLOSED) $(_qenvq DASHBOARD_ONION_ENABLED) $(_qenvq DASHBOARD_ONION_ADDRESS) $(_qenvq DASHBOARD_ONION_CLIENT_AUTH) $(_qenvq TELEGRAM_ENABLED)
 Environment=$(_qenvq TARI_MODE)
 Volume=$(_qenv P2POOL_DATA_DIR)/stats:/app/stats:ro
 Volume=$(_qenv DASHBOARD_DATA_DIR):/data

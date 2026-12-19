@@ -147,7 +147,9 @@ doctor() {
     check_stratum_exposure doctor
     check_stratum_listening
     check_tor_running
+    check_appliance_firewall_optout
     check_egress_firewall_installed
+    check_host_egress_audit
     check_lan_guard
     check_tor_clearnet_egress
     check_tor_circuit_history
@@ -183,12 +185,6 @@ doctor() {
     # --- Disk: free space per underlying filesystem ---
     echo ""
     echo "Disk:"
-    # Treat the stack as one unit: group the five data dirs by the filesystem they live on and check
-    # each filesystem ONCE against the combined requirement of the dirs sharing it (so dirs on the
-    # same volume yield a single line, not one redundant "N GB free" line per dir). Dirs come from
-    # .env when present, else the default ./data layout. check_disk_grouped is read-only (df -P only,
-    # on existing ancestors) and never creates anything. The component order MUST match its arg list:
-    # monero, tari, p2pool, dashboard, tor.
     local mono_dir tari_dir p2pool_dir dash_dir tor_dir doctor_prune
     if [ -f "$ENV_FILE" ]; then
         mono_dir=$(env_get MONERO_DATA_DIR)
@@ -325,6 +321,7 @@ doctor() {
         else
             dr_warn_surface "No containers reported by 'docker compose ps' — the stack may be stopped (run './pithead up') or run from a different directory." "No containers are running — the mining stack is stopped on this machine."
         fi
+        check_container_restarts
         check_revenue_containers
         check_dashboard_answers
         check_dashboard_public_listener
@@ -335,6 +332,8 @@ doctor() {
     fi
 
     check_data_wipe_note
+
+    check_coreutils
 
     # --- Summary ---
     echo ""

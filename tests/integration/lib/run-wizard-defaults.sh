@@ -2,6 +2,14 @@
 : "${INTEGRATION_RUN_SUITE:?source via the suite runner}"
 # Exercise the real CLI wizard and setup against the candidate stack. Wallets come from
 # the baseline; the runner owns restoration of the deployment after this lifecycle phase.
+wizard_restore_baseline() {
+    local out rc
+    push_config "$BASELINE_CONFIG" || return 1
+    out=$(LIFECYCLE_MINING_ACTIVE=0 pithead apply -y 2>&1)
+    rc=$?
+    [ "$rc" = 0 ] || it_err "CLI defaults restore apply exited $rc: $(redact <<<"$out")"
+    return "$rc"
+}
 run_cli_wizard_defaults() {
     local monero tari cfg out rc
     monero=$(jq -er '.monero.wallet_address | select(type == "string" and length > 0)' <<<"${BASELINE_CONFIG:-null}") || {
@@ -49,14 +57,29 @@ run_cli_wizard_defaults() {
     assert_rc "fresh CLI defaults complete real setup" "$rc" 0
     assert_contains "fresh CLI defaults reach completed preparation" "$out" "Deployment preparation complete"
     rx 'rm -f .itest-wizard-defaults.json'
-    pithead up >/dev/null 2>&1
-    assert_rc "fresh CLI defaults start their rendered services" "$?" 0
+    rx "set -e
+        source ./pithead
+        test ! -e .itest-first-run-done
+        had_marker=false
+        if [ -e \"\$FIRST_RUN_MARKER\" ]; then
+            mv \"\$FIRST_RUN_MARKER\" .itest-first-run-done
+            had_marker=true
+        fi
+        trap 'rm -f \"\$FIRST_RUN_MARKER\"; if [ \"\$had_marker\" = true ]; then mv .itest-first-run-done \"\$FIRST_RUN_MARKER\"; fi' EXIT
+        out=\$($IT_PITHEAD up 2>&1)
+        [ -f \"\$FIRST_RUN_MARKER\" ]
+        chains=Monero
+        if [ \"\$(env_get TARI_REQUIRED)\" != false ]; then chains='Monero and Tari'; fi
+        [[ \"\$out\" == *\"The miner is held until the initial sync finishes for \$chains, then starts automatically.\"* ]]
+        out=\$($IT_PITHEAD restart 2>&1)
+        [[ \"\$out\" != *'What happens next:'* ]]" >/dev/null 2>&1
+    assert_rc "fresh CLI first-start names required chains and restart suppresses the note" "$?" 0
     lifecycle_gate_sample after-wizard-up
     wait_status_ok 300
     assert_rc "fresh CLI defaults report a healthy stack" "$?" 0
     # Keep the general lifecycle's secret-preservation tests on their original fixture.
     lifecycle_gate_sample before-wizard-restore
-    push_config "$BASELINE_CONFIG" && pithead apply -y >/dev/null 2>&1
+    wizard_restore_baseline
     rc=$?
     lifecycle_gate_sample after-wizard-restore-apply
     if [ "$rc" -eq 0 ]; then
@@ -64,4 +87,5 @@ run_cli_wizard_defaults() {
         rc=$?
     fi
     assert_rc "CLI defaults proof restores the baseline config for lifecycle" "$rc" 0
+    return "$rc"
 }

@@ -1,6 +1,6 @@
 # The Release / Validation Server
 
-How a build is validated end-to-end before release, why that needs a dedicated server, what
+What a validation host needs: how a build is validated end-to-end before release, why that needs a dedicated server, what
 GitHub Actions runs on every PR, and how to harden the server. Operational companion to
 [Releasing](releasing.md) (the version/promote pipeline) and
 [Integration Testing](integration-testing.md) (the harness it runs).
@@ -40,11 +40,17 @@ real chains can, and it is the blocking pre-release gate.
 
 ## Validating protected updates
 
-The dedicated server is not a GitHub Actions self-hosted runner. Tier 4 runs through bench-ci,
-which owns the reservation, runs the full suite against an exact SHA, and publishes
-`bench-ci/tier4` through its dedicated GitHub App. The release lane requires that status from the
-App's numeric id, and the `main` ruleset requires the same context pinned to that App's
-`integration_id`. Both were provisioned under
+`release.sh` enforces a release status gate: the exact release SHA must carry a successful
+commit status whose context, publishing App numeric id and publishing App slug are configured
+through `RELEASE_REQUIRED_STATUS_CONTEXT`, `RELEASE_REQUIRED_STATUS_APP_ID` and
+`RELEASE_REQUIRED_STATUS_APP_SLUG` (settable in the release env file below, or in the
+environment). The gate is optional — with all three unset it logs a skip and the cut relies on
+the operator's manual attestation
+([Releasing](releasing.md#which-gates-are-automated-and-which-are-not)). This repo's lane sets
+them to the status the validation host publishes: the dedicated server is not a GitHub Actions
+self-hosted runner, so a separate service reserves the host, runs the full suite against an
+exact SHA, and publishes that status through its own dedicated GitHub App. The `main` ruleset
+requires the same context pinned to that App's `integration_id`; both were provisioned under
 [#2237](https://github.com/p2pool-starter-stack/pithead/issues/2237); an identical context from
 any other App does not satisfy a pinned entry.
 
@@ -73,7 +79,7 @@ Target an LTS Ubuntu (22.04 / 24.04). One-time:
    `cp --reflink=always` snapshots of every bind mount (chain, data dirs and the install dir's own
    `data/`) while the stack is stopped and refuses on a filesystem that cannot clone them, so the
    install dir and every data dir need one reflink-capable filesystem (only the small named volumes
-   are copied, #2057). The `tier4-kvm` `image-upgrade` phase instead creates and removes a sparse reflink
+   are copied, #2057). The appliance `image-upgrade` phase instead creates and removes a sparse reflink
    XFS inside its disposable guest; it does not require reflinks on the bench filesystem. On plain
    ext4-on-SSD
    the matrix only edits `config.json` and reuses one chain, with `--safety-backup` isolating
@@ -95,12 +101,14 @@ for up to 240 s (chains reusable). Monero expiry distinguishes a node that answe
 axis is exercisable (the live chain FS is snapshot-capable
 **or** a pre-built variant chain is supplied), disk headroom, `.env` is owner-only, the dashboard
 is bound to localhost, and the backup/rollback net is usable. A Tari-only timeout is reported to
-bench-ci as a retryable environment wait after baseline restore.
+the test service as a retryable environment wait after baseline restore.
 
 ### The lint/release toolchain
 
 `make release`'s blocking test gate runs `make lint`, which shells out to `shellcheck`, `shfmt`,
-`node`/`npx`, and `uv`/`uvx`. A reimaged box loses these, so the release preflight
+`node`/`npm`, and `uv`/`uvx`; its `test-stack` leg also runs the Go module raise watch self-test, which
+needs Go 1.21 or newer on PATH (offline, against a fixture module graph; the preflight checks the version; Ubuntu 24.04's `golang-go` is 1.22, Debian 12's is 1.19 and fails the check).
+A reimaged box loses these, so the release preflight
 ([#426](https://github.com/p2pool-starter-stack/pithead/issues/426)) stops early and names the
 missing tools and their effective PATH rather than dying mid-gate. The check runs in a dry run
 and a real cut whenever the test gate is enabled; each resolved tool path is printed. Restore them with the same pinned versions CI uses
@@ -115,9 +123,9 @@ upstream release builds while some distro builds print a bare number, so the gat
 comparing.
 
 ```bash
-# node 20 (brings npx) + the basics the harness also needs
-curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-sudo apt-get install -y nodejs jq curl git tar make
+# node 22 (brings npm) + the basics the harness also needs (golang-go: the go-raise-watch self-test)
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs jq curl git tar make golang-go python3-yaml
 
 # shellcheck + shfmt, read from the Makefile pins instead of copied. This block reads the repo, so
 # it needs a checkout and runs from its root. If it does not, the two guards name that as the cause.
@@ -148,8 +156,9 @@ signing-key directory described below. A missing default file is ignored; a miss
 `PITHEAD_RELEASE_ENV` target stops the run. Keep the file owned by the invoking user and not
 writable by group or world (0600 is recommended; 0644 is accepted). Symlinks are refused.
 
-The file accepts only `BENCH_CI_APP_ID`, `BENCH_CI_APP_SLUG`, `RELEASE_INTEGRATION_ARGS`, and
-`RELEASE_TOOL_PATH`, one `NAME=value` per line. Blank lines, comments beginning with `#`, an optional
+The file accepts only `RELEASE_REQUIRED_STATUS_CONTEXT`, `RELEASE_REQUIRED_STATUS_APP_ID`,
+`RELEASE_REQUIRED_STATUS_APP_SLUG`, `RELEASE_INTEGRATION_ARGS`, and `RELEASE_TOOL_PATH`, one
+`NAME=value` per line. Blank lines, comments beginning with `#`, an optional
 `export` prefix followed by a space, and matching single or double quotes are accepted. Values are literal: `$`,
 backticks, and `~` are not expanded, so write absolute paths. Existing environment settings win,
 including empty values. Preflight logs names and counts, never values. Any other name or malformed
@@ -322,6 +331,21 @@ is signed under it — a keyring is not something a device can be told to add ou
   of each box with a fresh keyring. Call it out in the release notes and, as with cosign, have
   operators verify the first post-incident image by hand against the new published root.
 
+#### Signing key lifetime and rotation
+
+A rig, including a stick rig that updates only on request, verifies a bundle against the root baked into its running slot and nothing else. The calendar therefore has to run ahead of the oldest image still in the field. The rules:
+
+- **Lifetimes.** The root is valid for 3650 days and the leaf for 825 days, as in the commands above. Neither number changes without an owner decision.
+- **No certificate dated ahead of the build.** The clock floor below is the newest `notBefore` among the keyring's certificates, so never bake a certificate whose `notBefore` is later than the image build: every rig on that image would refuse every update until that date arrives.
+- **Custody.** The root private key stays offline and out of the release shell, as under *Storage*. Only the operator signs bundles, with the leaf.
+- **Leaf lead time.** Issue the next leaf at least 90 days before the current one expires. A reissue needs no image change (*Routine, or a leaf compromise*).
+- **Root lead time.** Start the root transition at least two years before the root expires, so a new root is in a released image well before any rig needs it. Ship the transition bundle first, then wait until the fleet has taken it (*Root rotation*). Drop the old root only in a later bundle, and only once the oldest image you still support carries the transition keyring.
+- **Never ship the cliff.** A release whose signing leaf expires within 90 days, or whose baked root expires within two years and has no transition keyring in the same or an earlier release, is not cut.
+
+**A wrong clock.** RAUC checks the signer's validity period against the system time, and a stick rig may boot with no reliable RTC. The checks stay on, because switching them off would make an expired or retired leaf verify forever (RAUC's `--no-check-time` and `use-bundle-signing-time` both do that, and neither is used). `pithead os-update` and the dashboard's update verbs instead apply one bounded rule: the floor is the newest `notBefore` among the certificates of the baked keyring, and a clock earlier than that is certainly wrong, so the update is refused before RAUC runs, with a message that names the clock and says to let the rig set its time or run `timedatectl set-time`. A rig that is offline and ahead of the true time can still see a valid certificate as expired; RAUC's verdict (`certificate has expired` or `not yet valid`) is then reported with the clock reading and a pointer to this section, and the dashboard keeps the staged download rather than deleting it as a bad signature. The rig is never told to trust a time source it cannot check.
+
+The rotated and transition keyrings, the refusal on an expired certificate with a correct clock and the real RAUC verdict text are exercised by legs 8 and 9 of the `update` phase (`tests/os/phases/update-signing-legs.sh`); the clock rule is a tier-1 case in `tests/os/selftest-os-update-clock.sh`.
+
 The dev/bench loop is unchanged — `os/rauc/mkimage.sh --dev` still auto-generates a throwaway into
 the gitignored `os/rauc/certs/` and needs none of the above.
 
@@ -341,7 +365,7 @@ Keep the chain monerod runs against on an SSD/NVMe. A spare HDD is fine for cold
 A CoW filesystem (btrfs/zfs/xfs-reflink) is a bonus for the config matrix and a requirement for a
 direct `tests/integration/run.sh --image-upgrade` run, which cannot take its rollback snapshots of
 the data-dir bind mounts without `cp --reflink=always` and refuses rather than fully copying a
-chain (#2057). The `tier4-kvm` `image-upgrade` phase supplies its own guest-local reflink XFS and
+chain (#2057). The appliance `image-upgrade` phase supplies its own guest-local reflink XFS and
 does not depend on the bench filesystem. On a CoW
 volume the harness can snapshot/restore a chain cheaply for per-scenario isolation, but only if
 it's on fast storage. A
@@ -456,7 +480,7 @@ Treat the box as production-sensitive. It holds keys and it's the thing that sig
   stratum port scoped to the LAN ([workers › firewall](../workers.md#firewall)); the dashboard
   stays on localhost behind Caddy and the monerod RPC on localhost (both asserted by
   `--readiness`). Nothing else should be reachable from the internet.
-- Untrusted code. Keep GitHub Actions off this box. Bench-ci runs only the exact SHA selected for
+- Untrusted code. Keep GitHub Actions off this box. The test service runs only the exact SHA selected for
   the release gate and owns the reservation and cleanup.
 - Least privilege. A dedicated unprivileged user; the stack already runs least-privilege
   containers (`no-new-privileges`, `cap_drop`, read-only roots, scoped Docker socket proxies,
@@ -504,7 +528,7 @@ compose hardening, config rendering, dashboard tests.
 | Gap (not tested live) | Worth filling before release? |
 |---|---|
 | Full (unpruned) Monero live, which a pruned box can't exercise | Low. Stack paths don't differ by prune mode; fakes/config cover it. A multi-day full sync isn't justified. |
-| Protected pre-release gate | Wired, not yet exercised: `release.sh` and the `main` ruleset both require `bench-ci/tier4` from the pinned App id (provisioned under [#2237](https://github.com/p2pool-starter-stack/pithead/issues/2237)), but the bench has published no tier-4 status yet, so the gate has not run end to end. |
+| Protected pre-release gate | Wired: the release status gate requires the configured status (from the pinned App id provisioned under [#2237](https://github.com/p2pool-starter-stack/pithead/issues/2237)) on the exact release SHA before stage 1, and the `main` ruleset pins the same context. |
 | Cross-version self-deploy upgrade | Medium. Run the upgrade proof tracked by [#1997](https://github.com/p2pool-starter-stack/pithead/issues/1997), which is blocked by its runnable-environment issue [#2057](https://github.com/p2pool-starter-stack/pithead/issues/2057). It proves authenticated manifest/image identity, mounts, captured chain anchors, durable state, secrets, workers/mining, derived state, and old-baseline restoration. |
 | Cross-version appliance/RAUC upgrade | Medium. The current KVM update builds both slots from one tree; [#2056](https://github.com/p2pool-starter-stack/pithead/issues/2056) tracks an upgrade from a real previous appliance release with provisioned state. |
 | N-1 encrypted backup restore on the appliance | Medium. Same-version restore is covered; [#2001](https://github.com/p2pool-starter-stack/pithead/issues/2001) tracks restoring a supported prior-release backup through the current wizard without a forced resync. |
@@ -512,7 +536,7 @@ compose hardening, config rendering, dashboard tests.
 | Caddy-fronted `/metrics` with dashboard authentication | Medium. Supply the live credential input and record the missing leg tracked by [#2058](https://github.com/p2pool-starter-stack/pithead/issues/2058). |
 | Multi-worker scale: the harness assumes ~2 workers | Medium. Add a load-gen worker + assert proxy routing/hashrate for perf confidence; [#1999](https://github.com/p2pool-starter-stack/pithead/issues/1999) tracks it. |
 | Real Tari merge-mined block acceptance | Low. Probabilistic; rely on template/connectivity checks. |
-| Fault injection over SSH: no recorded live evidence | Low-Medium. The faults already use the shared SSH/local target wrapper; [#2000](https://github.com/p2pool-starter-stack/pithead/issues/2000) tracks the focused remote quoting, cleanup, and restoration proof. |
+| Fault injection between two machines | Low-Medium. `--harness-arg --fault-injection-ssh` exercises the `rx()` SSH branch and its extra shell quoting by dialing the reserved bench's own alias; it does not prove a second machine's network. See [#2000](https://github.com/p2pool-starter-stack/pithead/issues/2000) for the managed phase's exact-head stop, SIGSTOP, remove, cleanup and restoration evidence. |
 
 Recommended before release: record the new combined upgrade/XvB run. The remaining rows are
 explicit residual gaps.

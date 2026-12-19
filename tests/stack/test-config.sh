@@ -50,21 +50,14 @@ esac
 # INFO — and the secret value must NEVER appear in the change preview.
 assert_contains "stratum pw enable is DEST" "$(run_sourced "$SANDBOX" describe_change PROXY_STRATUM_PASSWORD '' s3cr3t)" "DEST"
 assert_contains "stratum pw disable is INFO" "$(run_sourced "$SANDBOX" describe_change PROXY_STRATUM_PASSWORD s3cr3t '')" "INFO"
-# Appliance (#1139): the DIY hint points at .env / './pithead status' to recover the password —
-# neither exists without a shell, and the dashboard never round-trips a secret value either (#33),
-# so there is no remedy to name. The appliance-lane message drops the instruction instead of
-# inventing one.
-#
-# MUTATION PROOF: drop the is_appliance branch (always emit the DIY message) and the "names no CLI
-# verb" assertion below goes red; force the appliance branch unconditionally and the unchanged-DIY
-# assertion at line ~574's sibling below goes red — neither direction passes both.
 stratum_pw_appliance="$(PITHEAD_APPLIANCE=1 run_sourced "$SANDBOX" describe_change PROXY_STRATUM_PASSWORD '' s3cr3t)"
 assert_contains "appliance stratum pw enable is still DEST" "$stratum_pw_appliance" "DEST"
+assert_contains "appliance stratum pw enable directs to the dashboard" "$stratum_pw_appliance" "Connect a miner"
 case "$stratum_pw_appliance" in
 *"./pithead"* | *".env"*) bad "appliance stratum pw enable names no CLI verb or .env" "still says: $stratum_pw_appliance" ;;
 *) ok "appliance stratum pw enable names no CLI verb or .env" ;;
 esac
-assert_contains "DIY stratum pw enable advice is unchanged" "$(PITHEAD_APPLIANCE=0 run_sourced "$SANDBOX" describe_change PROXY_STRATUM_PASSWORD '' s3cr3t)" "find it in .env / './pithead status'"
+assert_contains "DIY stratum pw enable directs to the dashboard" "$(PITHEAD_APPLIANCE=0 run_sourced "$SANDBOX" describe_change PROXY_STRATUM_PASSWORD '' s3cr3t)" "Connect a miner"
 case "$(run_sourced "$SANDBOX" describe_change PROXY_STRATUM_PASSWORD oldpw newpw)" in
 *oldpw* | *newpw*) bad "stratum pw change hides the secret" "value leaked into the change preview" ;;
 *DEST*) ok "stratum pw change hides the secret (DEST, no value shown)" ;;
@@ -150,8 +143,8 @@ case "$ntfy_tok_msg" in
 *oldntfysec* | *newntfysec*) bad "ntfy token value not leaked in preview" "leaked: $ntfy_tok_msg" ;;
 *) ok "ntfy token value not leaked in preview" ;;
 esac
-assert_contains "notify tor opt-out warns about IP exposure" \
-    "$(run_sourced "$SANDBOX" describe_change NOTIFY_TOR true false)" "see this host's IP"
+assert_contains "notify tor change states the routing rule" \
+    "$(run_sourced "$SANDBOX" describe_change NOTIFY_TOR true false)" "private IP literal host and ride Tor otherwise"
 case "$tg_tok_msg" in
 *oldsecret* | *newsecret*) bad "telegram token value not leaked in preview" "leaked: $tg_tok_msg" ;;
 *) ok "telegram token value not leaked in preview" ;;
@@ -270,9 +263,15 @@ assert_contains "duplicate worker names are warned" "$out" "first-declared"
 assert_contains "a 1.x dashboard.workers[] list is migrated on apply (#1832)" "$out" "Migrated the 1.x config keys"
 # The write-capable control token stays host-only, not in the dashboard environment (R15).
 if ! grep -q 'WORKER_API_TOKENS=.*tok_abc123' "$V/.env"; then ok "legacy worker control token stays out of .env"; else bad "legacy worker control token stays out of .env" "write credential leaked"; fi
-
-# workers.list[] is the 2.0.0 key; legacy cases above prove migrate-then-validate order.
-wl_case() { # <workers-json> <label> <expected-msg-fragment>
+xvb_url_after_apply() { # <saved-url> (#4308)
+    seed_env
+    printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "xvb":{"url":"%s"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" "$1" >"$V/config.json"
+    (cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
+    grep '^XVB_POOL_URL=' "$V/.env" | cut -d= -f2-
+}
+assert_eq "apply moves a saved NA xvb.url to the EU host with the same port (#4308)" "$(xvb_url_after_apply na.xmrvsbeast.com:5555)" "eu.xmrvsbeast.com:5555"
+assert_eq "apply leaves a non-NA xvb.url unchanged (#4308)" "$(xvb_url_after_apply us.xmrvsbeast.com:5555)" "us.xmrvsbeast.com:5555"
+wl_case() {
     seed_env
     printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"}, "workers":{"list":%s} }\n' "$WALLET" "$1" >"$V/config.json"
     out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
@@ -291,11 +290,12 @@ wl_case '[{"name":"rig1","api_token":"probe-only"}]' "unpinned worker probe toke
 wl_case '[{"name":"rig1","host":"rig.lan","api_token":"has space"}]' "unsafe worker probe token" "workers.list[rig1].api_token"
 wl_case '[{"name":"rig1","watts":0}]' "non-positive workers.list watts (#260)" "workers.list[rig1].watts"
 wl_case '[{"name":"rig1","watts":"142"}]' "string workers.list watts (#260)" "workers.list[rig1].watts"
+wl_case '[{"name":"rig1","rig_id":"not-hex"}]' "non-hex workers.list rig_id" "workers.list[rig1].rig_id"
+wl_case '[{"name":"rig1","rig_id":123}]' "non-string workers.list rig_id" "workers.list[rig1].rig_id"
+wl_case '[{"name":"rig1","rig_id":"0a1b2c3d4e5f60718293a4b5c6d7e8f9\n"}]' "trailing-newline workers.list rig_id" "control character"
 
-# A valid workers.list[] applies cleanly, leaves the 1.x migration inert, and — like the 1.x shape
-# — carries only its explicitly read-only, endpoint-bound api_token through .env (R15).
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"}, "workers":{"list":[{"name":"rig1","host":"worker-lan.local","token":"tok_first","api_token":"probe_first"},{"name":"rig1","host":"other.lan","token":"tok_second","api_token":"probe_second"}]} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"}, "workers":{"list":[{"name":"rig1","host":"worker-lan.local","token":"tok_first","api_token":"probe_first","rig_id":"0a1b2c3d4e5f60718293a4b5c6d7e8f9"},{"name":"rig1","host":"other.lan","token":"tok_second","api_token":"probe_second"}]} }\n' "$WALLET" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "valid workers.list applies" "$?" "0"
 assert_not_contains "a canonical workers.list[] config triggers no 1.x migration" "$out" "Migrated the 1.x config keys"

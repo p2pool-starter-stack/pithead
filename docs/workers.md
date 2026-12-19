@@ -8,8 +8,10 @@ before sizing the machines. The appliance's [role chooser](appliance.md#what-is-
 sets that arrangement; a worker-only machine holds no chain data or payout wallet configuration.
 
 The endpoint is the `xmrig-proxy` service on port `3333` by default. Every successful coordinator
-`setup`, `up`, and `apply` prints the pool URL and stratum password, or states that no password is
-set. This includes an `apply` with no configuration changes and a host with local mining enabled.
+`setup`, `up`, and `apply` prints the pool URL and says whether stratum authentication is on, or
+states that no password is set. When authentication is on, get the password from the
+dashboard's **Connect a miner** block. This includes an `apply` with no configuration changes and a
+host with local mining enabled.
 When stratum TLS is enabled, the output also includes the certificate fingerprint to pin on rigs.
 The pool URL uses the dashboard hostname for an all-interface bind, or the configured stratum
 bind address; a loopback bind permits local connections only. The dashboard's Connect a miner card
@@ -47,8 +49,8 @@ stack's address filled in.
 - `YOUR_STACK_IP` is the stack host's IP or a DNS-resolvable hostname. For a stable address on a home
   LAN, set a DHCP reservation (or a static IP) for the stack host.
 - Add a backup pool for failover. List a second entry in `pools` (a public pool, or another stack).
-  If the Monero node goes down or is still syncing, the stack stops accepting work so rigs fail over
-  to the backup, then switch back when it recovers. A Tari outage or resync does the same while
+  If the Monero node goes down, is still syncing, or P2Pool or monerod cannot make valid work (no
+  peers, no ZMQ), the stack stops accepting work so rigs fail over to the backup, then switch back when it recovers. A Tari outage or resync does the same while
   `dashboard.tari_required` is `true` (the default); set it to `false` and only Monero gates the
   work.
 
@@ -132,7 +134,13 @@ host already holds `3333`. Set the port with [`p2pool.stratum_port`](configurati
 ```
 
 After `pithead apply`, point every rig at the new port (`YOUR_STACK_IP:4444`) — a rig still on the
-old port can't connect. `apply` flags a port change as destructive for exactly this reason, and the
+old port can't connect. Configuration preview, `pithead apply --dry-run` and `pithead apply`
+check a changed stratum port on the configured bind address and refuse it if the host already
+holds it. The control runner repeats this check before committing the configuration. The
+current port remains usable for unrelated configuration changes. The check does not reserve
+the port; a service that binds it afterwards can still make apply fail.
+
+`apply` requires confirmation for a port change because it disconnects the rigs. The
 firewall rules above must allow the new port instead of `3333`. On [RigForge](https://github.com/p2pool-starter-stack/rigforge),
 set the matching `pool.port` and run `rigforge apply`.
 
@@ -147,12 +155,12 @@ New installs have **no stratum password**. The CLI and appliance setup wizards a
 configurations retain their password setting; `"auto"` continues to reuse its saved secret.
 The proxy rejects a miner whose `pass` does not match a configured password.
 
-`setup`, `up` and `apply` print the connection details. The appliance setup hand-off shows the
-password before provisioning. The dashboard's **Connect a miner** block shows the LAN pool URL,
-password with Reveal and Copy, and the TLS fingerprint when enabled. A dashboard without a
-login also shows the password: anyone on that LAN can retrieve it. Enable dashboard authentication
-before sharing access. When no password is set, all these surfaces say so and miners connect
-without one.
+`setup`, `up` and `apply` print the connection details and authentication state. The appliance setup
+hand-off shows the password before provisioning. The dashboard's **Connect a miner**
+block shows the LAN pool URL, password with Reveal and Copy, and the TLS fingerprint when enabled.
+A dashboard without a login also shows the password: anyone on that LAN can retrieve it. Enable
+dashboard authentication before sharing access. When no password is set, all these surfaces say so
+and miners connect without one.
 
 To adopt it on an existing fleet, update
 the rigs first (set each rig's `pass`, or push it over the rigs' control API from the dashboard's
@@ -164,8 +172,9 @@ moment the stack enforces it.
 "p2pool": { "stratum_password": "auto" }
 ```
 
-After `pithead apply`, the stack prints the password (it's also saved in `.env` as
-`PROXY_STRATUM_PASSWORD`). Add it as the `pass` field on every rig; rigs without it are rejected:
+After `pithead apply`, get the password from the dashboard's **Connect a miner** block
+(it's also saved in `.env` as `PROXY_STRATUM_PASSWORD`). Add it as the `pass` field on every rig;
+rigs without it are rejected:
 
 ```json
 {
@@ -264,13 +273,13 @@ carries a control token:
 — its API is on a different port, on another interface than the address it mines from (NAT,
 multi-homed), or carries its own read-only probe credential — override just that rig with
 [`workers.list`](configuration.md#configuration-reference), a list of
-`{name, host?, port?, api_token?, token?, watts?, control_port?}` objects. Every field but `name` is optional:
+`{name, host?, port?, api_token?, token?, watts?, control_port?, rig_id?}` objects. Every field but `name` is optional:
 
 ```jsonc
 // config.json — the rest of the fleet keeps the workers.* defaults
 "workers": {
     "list": [
-        { "name": "rig-01", "port": 18080 },
+        { "name": "rig-01", "port": 18080, "rig_id": "0a1b2c3d4e5f60718293a4b5c6d7e8f9" },
         { "name": "rig-02", "host": "10.0.0.9", "api_token": "read-only-probe-secret" }
     ]
 }
@@ -315,9 +324,9 @@ cryptographically random token of at least 32 ASCII characters; generate one wit
 `openssl rand -hex 16`. A shorter legacy token still works for raw host control but gets no derived
 read bearer, because the bearer would make guessing that token offline practical.
 
-Appliance rigs run stock XMRig, which ignores a `DONATION` below 1 and donates at least 1%. A
-RigForge-built rig has the same floor at the level it was compiled with; lowering it needs a rebuild.
-Worker Inspect shows the configured value, not the rate the miner runs.
+An appliance rig defaults `DONATION` to 0 and honours any value from 0 up: the XMRig it runs is
+patched with a minimum donate level of 0 (RigForge 1.18.1 and later compile the same minimum). Worker
+Inspect shows the configured value, not the rate the miner runs.
 
 ! The control token is **write-capable** and travels in **cleartext HTTP** over the LAN (like the
 stratum password): a change can alter a rig's pools or its thermal `watchdog`/`max_temp_c`, so anyone
@@ -333,7 +342,8 @@ NOTE: a rig provisioned by the appliance (the setup page's RigForge choice) ship
 entry — pool, worker name, stratum password — plus an `ACCESS_TOKEN` minted at setup, `api:
 enabled` and `control: enabled` with `api_allow_from` set to that Pithead's IPv4 address.
 `control_upgrade` stays off: an appliance rig updates through its own signed image, never through
-RigForge's upgrade path. The token is shown once, on the setup page's rig card, beside the rig's
+RigForge's upgrade path, and the coordinator's **Upgrade rig…** offer does not apply to it — see
+[Updating a rig](appliance.md#updating-a-rig). The token is shown once, on the setup page's rig card, beside the rig's
 address. Until you adopt the rig — paste both into Worker Inspect's adopt form, or add its
 `host` + `token` entry to `workers.list[]` by hand — the dashboard's probe is refused (the feed
 wants the token) and the rig's row is badged `not adopted`, though it mines all the while. A rig
@@ -341,11 +351,16 @@ pointed at a pool with no IPv4 address (an onion address) renders with control o
 on. The appliance's built-in miner (the **Pithead + RigForge** choice) still ships without
 control: it sits on the same machine as the dashboard.
 
-Entries are matched by `name` — the rig's stratum worker name (the part before any `+` suffix).
-On a name miss the dashboard falls back to matching by the rig's connecting IP against an
-operator-set `host`, which covers a rig that renamed itself but still connects from its declared
-address. Duplicate names are legal but only the first-declared entry wins, so **renaming a rig means
-updating its entry** here.
+Entries are matched by `rig_id` first, then `name`, then IP. A match on `rig_id` — the rig's
+32-character lowercase hex identity id, which the rig's RigForge feed reports and adoption records —
+wins over the other two whenever both the feed and the entry carry an id, so a renamed rig keeps its
+record. `name` is the rig's stratum worker name (the part before any `+` suffix); on a miss the
+dashboard falls back to matching the rig's connecting IP against an operator-set `host`. A name or IP
+match whose id differs from the entry's never adopts that record: the row surfaces as an *identity
+change* instead of being silently taken over. The id is a lookup hint only — it authenticates
+nothing, and a rig claiming an unknown id answers exactly like a rig whose feed carries none.
+Duplicate names are legal but only the first-declared entry wins, so **renaming a rig means
+updating its entry** here — unless adoption recorded its `rig_id`, which survives the rename.
 
 `host` exists for the case where a rig's API isn't reachable at the address it mines from. It must
 be set by you in `config.json` and is never taken from anything a miner advertises: the dashboard
@@ -362,7 +377,9 @@ at all.
 A [RigForge](https://github.com/p2pool-starter-stack/rigforge) rig also serves an enriched read API
 on port `8081`: the same `/1/summary` the dashboard already polls, plus a `rigforge` block carrying
 the rig's RigForge version, tuning state, power draw and efficiency, CPU/firmware health, and
-watchdog temperatures. Point that rig's descriptor `port` at it to pick the block up:
+watchdog temperatures — and, on current RigForge, the appliance `os_version`, the rig's identity
+`rig_id`, and display-only hardware hints (MAC prefix, board UUID, CPU model) on authenticated
+reads. Point that rig's descriptor `port` at it to pick the block up:
 
 ```jsonc
 "workers": {
@@ -376,7 +393,13 @@ Nothing else changes — the enriched feed is a superset, so uptime and per-mine
 the same response. The dashboard then shows attention and live chips (alarm states, power, temperature) in the list and
 the full health/power/tune/watchdog detail in Worker Inspect for that rig (see
 [Dashboard › Workers Alive](dashboard.md#workers-alive)). A plain-xmrig rig
-on `8080` sends no `rigforge` block and reads exactly as before — no chips, no error. The feed is
+on `8080` sends no `rigforge` block and reads exactly as before — no chips, no error. The same is
+true of any of the new fields individually: an older RigForge reports no `rig_id` or `os_version`,
+and an identity probe that found nothing reports a null hint (the hints are display-only — nothing
+authenticates from them); each absence is *unknown*, never an error. Each worker response is read
+under a fixed 1 MiB ceiling — measured well above the largest legitimate `/1/summary` — so an
+out-sized reply fails that one worker's probe (with one rate-limited log line) instead of the
+whole poll. The feed is
 open when the rig has no `ACCESS_TOKEN`. For an adopted token-protected rig, RigForge 1.17.2 or
 newer accepts the read-only bearer Pithead derives; an older release needs a RigForge upgrade before
 it can enrich (through Worker Inspect where remote upgrades are enabled, or locally otherwise). The
@@ -403,6 +426,36 @@ RigForge ships this mirror from **v1.15.0** (rigforge#346). A rig on an older re
 no `control` block at all (plain xmrig, or a rig that has never taken a control-apply/-upgrade),
 parses to nothing — a slow-terminal outcome on those rigs stays `accepted` until the rig reports a
 status the dashboard recognizes.
+
+#### A cloned, moved or dead stick
+
+The rig id identifies a stick, so the dashboard can tell three look-alike situations apart. On
+every poll it reads the id from each connected row's feed, then reads the proxy's connection
+listing and counts each machine address connected under that row's worker name: the stratum
+`rig-id` when the rig sets one, else its pool login. Only connection addresses count. A row's own
+IP does not count, because the proxy keeps the IP of whichever connection joined last. The feed's
+`rig_id` and the stratum `rig-id` are separate settings and need not match. Two machines that share
+one pool login and set no stratum `rig-id` reach the proxy as one worker, and the dashboard cannot
+tell them from a clone, so give each rig its own pool `user` or `rig-id`.
+
+| Situation | What you see | What to do |
+| --- | --- | --- |
+| **Clone** — two machines boot from copies of one stick, so both carry the same name, token and rig id | The proxy lists both machines as one worker row whose IP is whichever copy spoke last; presence alone hides the second copy. Within three poll intervals (90 seconds at the default `UPDATE_INTERVAL`) the id answers from two machine addresses. The worker carries a **duplicate identity** fault, and Worker Inspect's apply and upgrade refuse before anything is sent to either rig: *shares its rig id with another machine … re-key one copy*. A poll in which the rig's feed does not answer leaves the fault set. | Re-key one copy: give it its own worker name (pool `user`), a new rig id and a new access token, then adopt it from its own row under that name. The fault clears within one window, once the old id answers from one machine address only. A new token alone, or a re-keyed copy that keeps the worker name, still reaches the proxy as one worker, so the fault stays. |
+| **Moved stick** — the same stick in different hardware | One IP keeps answering with the same id while the display hints (MAC prefix, board UUID, CPU model) change. It is recorded as an info event, `rig-identity` / `moved-hardware`, in the Security panel's event log, at most once an hour per rig id, however long the stick was off between the two answers. The event needs the same address: hardware that gets another DHCP address records no event. Nothing is blocked. | Nothing: the record, history and token follow the id. |
+| **Dead stick** — the machine is gone or off | The row goes offline and stops answering. No fault is raised by the dead stick alone; a replacement booted from a copy counts as a clone only while the original's last answer is still inside the window. | Adopt the replacement; remove the dead entry once the replacement is live. |
+
+A clone shares the token, so rotating the token on one rig (the Remove rig action, tracked in
+issue #4016) reaches only the copy that answers the rotation; the other copy keeps the old token until it
+is re-keyed, which is why the fault stays up until one copy is re-keyed. The fault state is held in
+memory: a dashboard restart forgets it and raises it again within the window if both copies still
+answer. A stick whose DHCP address changes can raise the fault for up to one window while the old
+address is still inside the window, then it clears on its own; two stratum connections from the
+same address — a miner running several stratum threads — never raise it. A failed feed read does
+not lift the fault at once: for one window after the rig's last answer, the dashboard keeps
+counting the worker's connections under the rig id it last reported. Neither the pool login nor the rig id authenticates anything: any machine on the LAN that
+opens a stratum connection under a worker's name, or whose feed serves that worker's rig id under
+another name, raises that worker's fault, and the fault stays until that machine disconnects. It
+blocks control and update for that worker and gives the machine no access to the rig.
 
 #### RigForge new-release badge
 
@@ -444,7 +497,13 @@ polls the rig to a terminal outcome with a hard cap; past the cap the panel repo
 still running. Once the runner reports the rig rebuilt (or is still rebuilding), the dashboard
 re-reads that one rig's status itself — a few bounded tries, not a new steady-state poll — instead
 of waiting out the normal 30-second cycle, so the version and the badge usually clear within
-seconds of the rebuild finishing rather than up to a full cycle later. Upgrades are per-rig only —
+seconds of the rebuild finishing rather than up to a full cycle later. Each probe writes to the
+worker's current entry, so a main-loop cycle that lands mid-refresh does not orphan the result.
+
+Worker Inspect then re-reads the rig every three seconds, for up to 90 seconds, until it reports the
+target version; the upgrade result line and any unsaved edits stay put, and a "waiting for the rig
+to report" note shows meanwhile. If the rig has not reported by then the note says so and asks for a
+reload. A rejected or failed upgrade is re-read once and shows its message without waiting. Upgrades are per-rig only —
 there is deliberately no "upgrade all" button, so one click can never stagger rebuilds across the
 whole farm.
 
@@ -486,8 +545,13 @@ appliance mode after the stack is up, and repeats that on every boot — the min
 in `/run` and is re-created each time, like every other
 derived thing on the appliance. The worker appears in the dashboard's Workers Alive table; toggle
 `local_miner.enabled` from the dashboard's configuration view to turn it off or on again. Apply
-starts or stops the built-in miner without rebooting, even when this is the only setting changed. The
-rest of this section is the DIY flow.
+starts or stops the built-in miner without rebooting, even when this is the only setting changed.
+`up` also converges the built-in miner after starting the stack, including after a shell restore
+following config-reset and reboot. Boot-owned startup defers miner setup until after the A/B
+slot commits, including when migration releases the held chain services. The boot then runs miner
+setup once with a 30-minute timeout; a slow or failed miner cannot delay the commit. Interactive
+setup also provisions the miner once, after its stack-start prompt. Miner setup failures warn
+without failing stack startup. The rest of this section is the DIY flow.
 
 Opt in during `./pithead setup` (the prompt "Also mine on this machine with its spare CPU?", off by
 default), or set it in `config.json`:
@@ -500,12 +564,13 @@ default), or set it in `config.json`:
 }
 ```
 
-Run `./pithead apply`. Setup, up, and apply print the two values a RigForge install needs — the local pool
+Run `./pithead apply`. Setup, up, and apply print the local pool
 URL (`127.0.0.1:3333` by default, or your `p2pool.stratum_bind` address and `p2pool.stratum_port`)
-and the stratum password (the `PROXY_STRATUM_PASSWORD` already in `.env`, or an explicit
-“none set” when authentication is off). Install [RigForge](https://github.com/p2pool-starter-stack/rigforge)
-on the same host and enter those two values when it asks; the worker self-registers and appears in
-the dashboard's Workers Alive table like any other rig.
+and authentication state, including an explicit “none set” when authentication is off.
+Get a configured password from the dashboard's **Connect a miner** block.
+Install [RigForge](https://github.com/p2pool-starter-stack/rigforge) on the same host and enter the pool
+URL and password when it asks; the worker self-registers and appears in the dashboard's Workers Alive
+table like any other rig.
 
 On DIY, Pithead does not install, run, or tune the miner. RigForge owns all host-level tuning —
 HugePages, GRUB, MSR, the CPU governor, and the miner service. Two things to know before enabling

@@ -2,7 +2,7 @@
 # Pure guest-proof controls against the generated CLI; no containers or SSH.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-export TMPDIR="${TMPDIR:-${RUNNER_TEMP:?}}"
+export TMPDIR="${TMPDIR:-${RUNNER_TEMP:-/tmp}}"
 work=$(mktemp -d "${TMPDIR:?}/tor-recovery-refusal-selftest.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 echo '== guest healthy Tor recovery refusal controls =='
@@ -86,6 +86,7 @@ _wait_setup_page() { :; }
 phase_wizard_redirect() { :; }
 stage_dashboard_exposure_addresses() { :; }
 provision_node_preflight() { :; }
+provision_node_preflight_accepts_reserved_name() { :; }
 provision_setup_failure_recovery() { :; }
 provision_browser_submit() { echo 200; }
 wizard_miner_connection_card_valid() { :; }

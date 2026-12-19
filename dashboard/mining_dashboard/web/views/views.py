@@ -26,27 +26,21 @@ from mining_dashboard.helper.utils import (
     format_hashrate,
     format_time_abs,
 )
+from mining_dashboard.service.health.node_alert import build_node_alert
 from mining_dashboard.service.health.update_checker import parse_semver
 from mining_dashboard.service.metrics import build_metrics
 from mining_dashboard.service.network.egress import egress_posture_from_config
+from mining_dashboard.service.network.egress_status import host_audit_state
 from mining_dashboard.service.network.topology import topology_from_config
+from mining_dashboard.service.payout_identity import configured_wallet_id
 from mining_dashboard.version import resolve_version
-
-# The chart/window hub lives in web/views/charts.py (#1105). views.py stays the facade: the last two
-# are re-exported unused so `server.py`'s existing `from ...web.views import` keeps resolving.
 from mining_dashboard.web.miner_connection import stratum_state
-from mining_dashboard.web.views.charts import (
-    _filter_events,  # noqa: F401 — re-export for worker_detail.py
-    build_chart,
-    canonical_window,  # noqa: F401 — re-export for server.py
-    parse_window,  # noqa: F401 — re-export for server.py
-)
+from mining_dashboard.web.views.charts import build_chart
 
 # The header's address block lives in web/views/header.py (#1853): the hostname/IP line and the
 # .onion URL under it are ways IN to the machine, not readings off it.
 from mining_dashboard.web.views.header import dashboard_onion, host_display_addr
 from mining_dashboard.web.views.infra_views import (
-    _rigforge_display,  # noqa: F401 — re-export for worker_detail.py
     _shorten,
     build_energy,
     build_proxy_summary,
@@ -54,19 +48,10 @@ from mining_dashboard.web.views.infra_views import (
     build_system,
     build_tari,
     build_workers,
-    rigforge_update_for,  # noqa: F401 — re-export for worker_detail.py
 )
-
-# The host/rig/node status sections live in web/views/infra_views.py (#1105). views.py stays the
-# facade: build_state assembles these sections, build_pool_network uses the address elider, and
-# the last two are re-exported unused so web/views/worker_detail.py's existing import keeps resolving.
 from mining_dashboard.web.views.monero_view import build_monero
-
-# The time-series sections live in web/views/series_views.py (#1105). views.py stays the facade:
-# build_state assembles these sections and reads the palette and the window reject rate, and
-# _gauge_series is re-exported unused so web/views/worker_detail.py's existing import keeps resolving.
+from mining_dashboard.web.views.paused_badge import paused_badges
 from mining_dashboard.web.views.series_views import (
-    _gauge_series,  # noqa: F401 — re-export for worker_detail.py
     _mode_palette,
     _window_reject_pct,
     build_blocks,
@@ -240,27 +225,19 @@ def read_os_update_state() -> dict | None:
 
 
 def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASHRATE_WINDOW):
-    """Assemble the full ``/api/state`` payload — the contract the client renders against.
-
-    ``window`` is an optional ``(from, to)`` epoch-second manual-zoom window (Issue #47) that
-    overrides ``range_arg`` for the chart. ``avg_window`` (#168) picks which hashrate-averaging
-    window the chart plots. Computes domain values once (``build_metrics``), then
-    formats each section. Every value is a JSON-serializable primitive, list or dict. May raise
-    (e.g. ``state_mgr.get_history`` failing); the caller turns that into a sanitized 500."""
     data = data or {}
     history = state_mgr.get_history()
     share_stats = state_mgr.get_share_stats()  # per-poll share-health deltas (#116)
     raffle_wins = state_mgr.get_raffle_wins()  # rounds this wallet won, from XvB's winners file
-    # Confirmed on-chain payouts (#381): fetched once when the view-only wallet feature is on (else
-    # None), fed to both the earnings totals and the chart markers. config read at call time so
-    # tests can flip the flag per-app.
-    monero_payouts = state_mgr.get_payouts("monero") if config.PAYOUT_CONFIRM_ENABLED else None
+    monero_payouts = (
+        state_mgr.get_payouts("monero", configured_wallet_id("monero"))
+        if config.PAYOUT_CONFIRM_ENABLED
+        else None
+    )
     metrics = build_metrics(data, state_mgr, history)
     db_healthy = state_mgr.is_db_healthy()
-
     mode_tok, p2p_tok, xvb_tok = _mode_palette(metrics.mode)
     pool_net = build_pool_network(data, metrics)
-
     # Built once, consumed twice: the Earnings card reads the full payload, the expected-vs-actual
     # summary (#808) rolls the same figures up — one build, so the two can't disagree.
     earnings = build_earnings(
@@ -268,7 +245,9 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         metrics,
         payouts=monero_payouts,
         tari_payouts=(
-            state_mgr.get_payouts("tari") if config.TARI_PAYOUT_CONFIRM_ENABLED else None
+            state_mgr.get_payouts("tari", configured_wallet_id("tari"))
+            if config.TARI_PAYOUT_CONFIRM_ENABLED
+            else None
         ),
         xvb_day=xvb_current_tier_reward_day(metrics, state_mgr),
     )
@@ -310,6 +289,7 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
     badges = build_badges(
         data, metrics, mode_tok, db_healthy, wallet_change=recent_wallet_change(state_mgr)
     )
+    badges[:0] = paused_badges(data, metrics)
     badges.append(_egress_badge(egress["summary"]))  # glanceable Tor-only / leak header badge
 
     return {
@@ -377,18 +357,15 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         # proxy_summary so its (cumulative) shape stays unchanged for existing clients.
         "share_stats": build_share_stats(share_stats, range_arg, window),
         "reject_pct_24h": _window_reject_pct(share_stats, 24 * 3600),
-        # #196 Tier-1 telemetry backbone exposure: block-found events, hourly disk-growth
-        # samples, and ~5-min XvB-credited samples. No chart renders these yet — that's the
-        # deliberate next slice — the payload just carries the persisted series.
         "blocks": build_blocks(state_mgr.get_blocks(), range_arg, window),
-        # Confirmed payouts per chain as timeline points ({x: ms, amount: atomic}), same
-        # range/window bounds as blocks. Feeds the mine cart train's Tari marker; empty lists
-        # while payout confirmation is off.
         "payouts": build_payouts(state_mgr, range_arg, window),
         "disk_growth": build_disk_growth(state_mgr.get_disk_growth(), range_arg, window),
         "xvb_history": build_xvb_history(state_mgr.get_xvb_history(), range_arg, window),
         "egress": egress,
         "topology": topology,
+        "egress_audit": host_audit_state(),
+        "ping_failures": state_mgr.get_ping_failures(8),
+        "node_alert": build_node_alert(data),
         "chart": build_chart(
             history,
             data.get("shares", []),

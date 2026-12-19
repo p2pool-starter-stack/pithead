@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Trust, rollback, continuity, and live-state predicate helpers.
 
-LIVE_COSIGN_IMAGE="ghcr.io/sigstore/cosign/cosign@sha256:4bedb8de1c5c1abd8dea60de704ba449402d238623fa8bb33d2ccaa9beffcbf5"
+LIVE_COSIGN_IMAGE="$(bash "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/cosign-image.sh")" || return 1
 CANDIDATE_BUNDLE=""
 CANDIDATE_SIGNATURE=""
 TRUSTED_COSIGN_PUB=""
@@ -349,7 +349,7 @@ restore_upgrade_baseline() {
     [ "$(stateful_mounts)" = "$UPGRADE_BEFORE_MOUNTS" ] || failed+=" mounts"
     wait_for "${BOUND_RECONNECT:-480}" 5 "restored baseline workers" _pred_upgrade_workers_capture || true
     upgrade_miner_observation_finish "$miner_observation"
-    [ "$restored_workers" = "$UPGRADE_BEFORE_WORKERS" ] || failed+=" workers"
+    [ "$restored_workers" = "$UPGRADE_BEFORE_WORKERS" ] || { failed+=" workers" && it_log "rollback worker set: $(upgrade_worker_set_diff "$UPGRADE_BEFORE_WORKERS" "$restored_workers" "$(jq_get "$state" '.proxy_workers')")"; }
     [ "$(jq_get "$state" '.proxy_workers')" -ge "$EXPECTED_WORKERS" ] 2>/dev/null || failed+=" proxy-workers"
     [ "$(jq_get "$state" '.stratum.total_hashes')" -gt 0 ] 2>/dev/null || failed+=" hashes"
     restored_telemetry="$(dashboard_durable_rows "$UPGRADE_TELEMETRY_EPOCH" --baseline-schema)"
@@ -406,7 +406,3 @@ monero_chain_tip() {
 }
 
 chain_tip_valid() { [[ "${1:-}" =~ ^[1-9][0-9]*\ [0-9a-f]{64}$ ]]; }
-
-tari_block_identity() { # <height>
-    rx "docker exec dashboard python3 -c 'import grpc,sys;from mining_dashboard.config.config import TARI_GRPC_ADDRESS;from mining_dashboard.client.tari.generated import base_node_pb2,base_node_pb2_grpc;s=base_node_pb2_grpc.BaseNodeStub(grpc.insecure_channel(TARI_GRPC_ADDRESS));h=next(s.ListHeaders(base_node_pb2.ListHeadersRequest(from_height=int(sys.argv[1]),num_headers=1,sorting=base_node_pb2.SORTING_ASC),timeout=8)).header;print(h.height,h.hash.hex())' $(quote_arg "$1")" 2>/dev/null
-}

@@ -6,22 +6,7 @@ compose_pinned_digest() {
         grep -oE 'sha256:[0-9a-f]+' | head -1
 }
 
-# The verifier runs as a container, not a host binary (#1072). cosign has no Ubuntu apt package, so
-# requiring it on the host made signing a hidden prerequisite that no doc listed and no dependency
-# check installed: a fresh bundle install dead-ended at first `up`, and every fielded install cut
-# before signing engaged hit the same wall on its first signed upgrade — after the download, the
-# extract, and the control-unit re-provision (#1070). Docker is already a hard prerequisite and the
-# very next step of both callers pulls images with it, so running cosign this way costs the operator
-# nothing to install and nothing to know about.
-#
-# The @sha256 pin is LOAD-BEARING, not cosmetic housekeeping: verifying release images by first
-# pulling a verifier image is itself an unverified pull, and the digest is the only thing that
-# closes it. Pinned, a hostile registry can serve nothing but the exact bytes named here or fail the
-# pull outright; on a tag it could serve a "cosign" that exits 0 on everything and silently turn the
-# whole gate off. Bootstrapping is therefore trust-on-first-use exactly as downloading the binary
-# from GitHub was — no weaker, and pinned to bytes rather than to a mutable tag. Never relax this to
-# a tag, and treat bumping it as a supply-chain change.
-readonly COSIGN_IMAGE="ghcr.io/sigstore/cosign/cosign@sha256:4bedb8de1c5c1abd8dea60de704ba449402d238623fa8bb33d2ccaa9beffcbf5" # v2.6.3
+readonly COSIGN_IMAGE="@COSIGN_IMAGE@"
 
 # Verification is possible at all — i.e. we can run the verifier. Kept as its own predicate so the
 # callers' fail-closed refusals read the same as they did when this was `command -v cosign`.
@@ -117,11 +102,8 @@ verify_release_images() {
             # prints via `echo -e`, so an attacker-controlled registry response could otherwise
             # inject ANSI escapes into the operator's terminal (#376 review).
             said=$(printf '%s' "$out" | tr -d '[:cntrl:]' | tail -c 300)
-            # #2735: cosign exits 1 for an unreachable registry too, and calling that a key mismatch
-            # sent the operator hunting a tampered image. Match Go's own dial errors only, and never
-            # vouch for the image: the text rides the same untrusted channel as the note above.
             case "$out" in
-            *"dial tcp "*": connect: "* | *"dial tcp "*": i/o timeout"* | *"dial tcp: lookup "*)
+            *"dial tcp "*": connect: "* | *"dial tcp "*": i/o timeout"* | *"dial tcp: lookup "* | *"read tcp "*": i/o timeout"* | *"read tcp "*": read: connection reset by peer"* | *"read tcp "*": read: connection timed out"*)
                 error "Signature verification could not complete for $image — cosign reports a network error reaching the registry, so the image is UNVERIFIED; refusing to pull or restart, nothing was changed. Check this machine's network path to the registry and retry. cosign said: $said"
                 ;;
             esac
@@ -131,28 +113,29 @@ verify_release_images() {
     log "All 5 release images verify against their pinned digest (cosign.pub)."
 }
 
-# Compose can report a container "Running" after --build even when its tag now points at a
-# different image. Compare immutable IDs, not tags: source checkouts reuse :dev across upgrades.
-reconcile_source_upgrade_images() {
+reconcile_compose_images() {
     local config services svc image cid declared running
     config=$(docker compose config --format json) || return 1
     services=$(docker compose config --services) || return 1
     while IFS= read -r svc; do
         [ -n "$svc" ] || continue
-        # The e2e harness deliberately keeps identical chain nodes across checkout changes.
         case " ${PITHEAD_KEEP_RUNNING:-} " in *" $svc "*) continue ;; esac
+        if [ "${PITHEAD_HOLD_CHAIN:-0}" = 1 ]; then
+            case " $REVENUE_CHAIN_CONTAINERS " in *" $svc "*) continue ;; esac
+        fi
         image=$(jq -r --arg svc "$svc" '.services[$svc].image // empty' <<<"$config") || return 1
         [ -n "$image" ] || {
-            warn "No declared image for $svc after upgrade."
+            warn "No declared image for $svc after startup."
             return 1
         }
         cid=$(docker compose ps -a -q "$svc") || return 1
         [ -n "$cid" ] || {
-            warn "No container for $svc after upgrade."
+            warn "No container for $svc after startup."
             return 1
         }
         declared=$(docker image inspect --format '{{.Id}}' "$image") || return 1
         running=$(docker inspect --format '{{.Image}}' "$cid") || return 1
+        [ -n "$declared" ] && [ -n "$running" ] || return 1
         if [ "$running" != "$declared" ]; then
             log "Recreating $svc: its container still uses the previous image."
             compose_up_checked -d --no-deps --force-recreate "$svc" || return 1
@@ -204,34 +187,15 @@ stack_upgrade() {
     provision_console_login
     log "Re-rendered generated config for the current release."
     migrate_compose_project
-    # (Re)assert the Tor-only egress firewall BEFORE compose — same ordering as stack_up (#276), for
-    # the same reason: if the firewall isn't already installed (e.g. `down` then `upgrade`), starting
-    # containers first opens a startup window where a clearnet app (Tari, #271) can dial out unfenced
-    # before the rules go in (#291). In normal operation it's already installed from `up` and this
-    # is a cheap idempotent re-apply. Runs after the .env render above so the toggle/subnet are
-    # current.
-    apply_tor_egress_firewall # Tor-only egress (#270), consistent with up/apply
-    # One-time move of the dashboard data out of the install dir (#455) — after the .env commit
-    # (a failed move is retried on re-run) and before the recreate mounts the new location.
+    apply_tor_egress_firewall
     migrate_dashboard_data
-    # Source checkout: rebuild the images from build/. Release install: pull the new published images
-    # instead — force a re-pull so a moved tag is refreshed (#44).
     if is_source_checkout; then
-        # Source checkouts build the first-party images locally (--build); compose_up_checked pulls
-        # a bumped third-party digest, a missing image, before its `--pull never` up (#2654).
         compose_up_checked -d --build || error "Upgrade failed during 'docker compose up' — see the error above."
-        reconcile_source_upgrade_images || error "Upgrade failed to recreate a container on its rebuilt image."
+        reconcile_compose_images || error "Upgrade failed to recreate a container on its rebuilt image."
     else
-        verify_release_images # #376: fail closed BEFORE the pull when a release key is on disk
+        verify_release_images
         PITHEAD_PULL=always compose_up_checked -d || error "Upgrade failed during 'docker compose up' — see the error above."
     fi
-    # #356: if the dashboard onion (#343) was just turned on, the recreated tor generated its hostname —
-    # read it back into .env so `status`/`onion-client-key` show the address (mirrors apply's capture at
-    # the end of a change). No-op when the onion is off or already captured. Without this, enabling the
-    # onion via `upgrade` left the address uncaptured (apply's capture only runs when config changed).
-    # #546: and regenerate the Caddyfile + restart caddy, exactly like apply's capture — the render
-    # preamble above ran while the address was still the placeholder, so without this the HTTPS onion
-    # vhost (#360) would never appear (the next apply no-ops on an unchanged config).
     if [ "${DASHBOARD_ONION_ENABLED:-false}" == "true" ] && onion_missing "${DASHBOARD_ONION:-}"; then
         if provision_dashboard_onion && render_env; then
             generate_caddyfile

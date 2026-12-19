@@ -34,16 +34,100 @@ echo "== unit: pin-watch self-test (#1128) =="
 # Drives the real pin spellings and failed lookups: unreachable must never read as current.
 bash "$ROOT/scripts/watch/pin-watch.sh" --self-test >/dev/null 2>&1
 assert_rc "pin-watch self-test passes" "$?" "0"
-# Drives active, transitive no-op and downgrade raises through a synthetic Go module graph.
-bash "$ROOT/scripts/watch/go-raise-watch.sh" --self-test >/dev/null 2>&1
+go_watch_out=$(bash "$ROOT/scripts/watch/go-raise-watch.sh" --self-test 2>&1)
 assert_rc "Go module raise watch self-test passes" "$?" "0"
+assert_contains "Go module raise watch self-test prints its OK verdict" "$go_watch_out" "go-raise-watch self-test OK"
+mkdir -p "$SANDBOX/no-go-bin" "$SANDBOX/old-go-bin"
+ln -sf "$(command -v dirname)" "$SANDBOX/no-go-bin/dirname"
+ln -sf "$(command -v dirname)" "$SANDBOX/old-go-bin/dirname"
+printf '#!/bin/sh\necho "go version go1.19.8 linux/amd64"\n' >"$SANDBOX/old-go-bin/go"
+chmod +x "$SANDBOX/old-go-bin/go"
+go_watch_out=$(PATH="$SANDBOX/no-go-bin" "$BASH" "$ROOT/scripts/watch/go-raise-watch.sh" --self-test 2>&1)
+assert_rc "Go module raise watch self-test fails without go" "$?" "1"
+assert_contains "Go module raise watch self-test names the missing go tool" "$go_watch_out" "needs go 1.21 or newer"
+go_watch_out=$(PATH="$SANDBOX/old-go-bin" "$BASH" "$ROOT/scripts/watch/go-raise-watch.sh" --self-test 2>&1)
+assert_rc "Go module raise watch self-test fails on a Go older than 1.21" "$?" "1"
+assert_contains "Go module raise watch self-test reports the old Go version" "$go_watch_out" "found: go version go1.19.8"
+
+echo "== unit: the sudo fence no-ops host firewall and systemd verbs (#3442) =="
+FENCE="$SANDBOX/sudo-fence"
+mkdir -p "$FENCE"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"$FENCE_LOG"\n' >"$FENCE/real-sudo"
+chmod +x "$FENCE/real-sudo"
+make_host_sudo_fence "$FENCE/bin" "$FENCE/real-sudo"
+export FENCE_LOG="$FENCE/log"
+: >"$FENCE_LOG"
+fence_rc=0
+printf 'a\n' | "$FENCE/bin/sudo" -n iptables-restore -w --noflush || fence_rc=$?
+for fence_cmd in "iptables -N DOCKER-USER" "iptables-save -t filter" "ip6tables -S" "nft delete table inet pithead_egress" "systemctl enable pithead-tor-egress.service"; do
+    # shellcheck disable=SC2086
+    "$FENCE/bin/sudo" -n $fence_cmd </dev/null || fence_rc=$?
+done
+assert_rc "firewall and systemctl verbs succeed through the fence" "$fence_rc" "0"
+assert_eq "none of them reaches the real sudo" "$(cat "$FENCE_LOG")" ""
+"$FENCE/bin/sudo" -n tee /etc/pithead-fixture </dev/null
+"$FENCE/bin/sudo" rm -f /etc/pithead-fixture
+assert_eq "any other command reaches the real sudo with its arguments" "$(cat "$FENCE_LOG")" $'-n tee /etc/pithead-fixture\nrm -f /etc/pithead-fixture'
+unset FENCE_LOG
+
+echo "== unit: the PATH stubs hold on every route a fixture takes to a firewall or systemd tool (#3442) =="
+STUBS="$SANDBOX/tool-stubs"
+assert_eq "the fence covers the iptables family, nft and systemctl" "$HOST_FENCED_TOOLS" \
+    "iptables iptables-save iptables-restore ip6tables ip6tables-save ip6tables-restore nft systemctl"
+# shellcheck disable=SC2086
+make_host_tool_stubs "$STUBS" "$STUBS.log" $HOST_FENCED_TOOLS
+mkdir -p "$STUBS-shim"
+printf '#!/usr/bin/env bash\nexec "$@"\n' >"$STUBS-shim/sudo"
+chmod +x "$STUBS-shim/sudo"
+for stub_tool in $HOST_FENCED_TOOLS; do
+    (
+        PATH="$STUBS:$PATH"
+        hash -r
+        "$stub_tool" --route-bare </dev/null
+    )
+    (
+        PATH="$STUBS-shim:$STUBS:$PATH"
+        hash -r
+        sudo "$stub_tool" --route-shim </dev/null
+    )
+    if sudo -n true 2>/dev/null; then
+        sudo -n env PATH="$STUBS-shim:$STUBS:$PATH" "$stub_tool" --route-real-sudo </dev/null
+    fi
+done
+stub_count=$(printf '%s\n' $HOST_FENCED_TOOLS | wc -l | tr -d ' ')
+assert_eq "every tool answers a bare PATH lookup from its stub" "$(grep -c -e '--route-bare' "$STUBS.log")" "$stub_count"
+assert_eq "every tool answers a fixture's pass-through sudo from its stub" "$(grep -c -e '--route-shim' "$STUBS.log")" "$stub_count"
+if sudo -n true 2>/dev/null; then
+    assert_eq "every tool answers the real sudo's env PATH from its stub" "$(grep -c -e '--route-real-sudo' "$STUBS.log")" "$stub_count"
+else
+    echo "  SKIP: passwordless sudo is unavailable, so the real-sudo route did not run"
+fi
+printf '#!/bin/sh\nexit 0\n' >"$STUBS-shim/iptables"
+chmod +x "$STUBS-shim/iptables"
+assert_eq "a stub ahead of the host's tools leaks nothing" \
+    "$(HOST_FENCE_DIR="$STUBS" PATH="$STUBS:$STUBS-shim:$PATH" host_fence_leaks)" ""
+assert_eq "a host tool ahead of its stub is named" \
+    "$(HOST_FENCE_DIR="$STUBS" PATH="$STUBS-shim:$STUBS:$PATH" host_fence_leaks)" "iptables"
+unset STUBS stub_tool stub_count
+
+echo "== unit: no test or script requires a GitHub-only variable (#3442) =="
+assert_eq "no test or script needs RUNNER_* or GITHUB_* to be set" \
+    "$(grep -rnE 'RUNNER_[A-Z_]+:[?]|GITHUB_[A-Z_]+:[?]' --include='*.sh' --include='*.py' "$ROOT/tests" "$ROOT/scripts")" ""
 
 echo "== unit: #2879 rootfs dependency refresh =="
 dockerfile="$ROOT/os/rootfs/Dockerfile"
-assert_eq "Compose release pin" "$(sed -n 's/^ARG COMPOSE_VERSION=//p' "$dockerfile")" "v5.5.1"
-assert_eq "Compose commit pin" "$(sed -n 's/^ARG COMPOSE_COMMIT=//p' "$dockerfile")" "5f94fb0aa42a2cd1248c6e6c7fafb87546b9c8de"
-assert_eq "Compose keeps only the x/mod, x/net and grpc floors" "$(sed -n 's/^ARG COMPOSE_GO_RAISES=//p' "$dockerfile")" '"golang.org/x/mod@v0.41.0 golang.org/x/net@v0.60.0 google.golang.org/grpc@v1.83.2"'
-assert_eq "Cosign keeps the x/mod, x/net and grpc floors" "$(sed -n 's/^ARG COSIGN_GO_RAISES=//p' "$dockerfile")" '"golang.org/x/mod@v0.41.0 golang.org/x/net@v0.60.0 google.golang.org/grpc@v1.83.2"'
+tools="$ROOT/os/rootfs/tools"
+assert_eq "Compose release pin" "$("$tools/module-version.sh" "$tools/compose/go.mod" github.com/docker/compose/v5)" "v5.7.2"
+assert_eq "Compose commit pin" "$(sed -n 's/^ARG COMPOSE_COMMIT=//p' "$dockerfile")" "ed25575984c8dbd1ad137c93002d782f52478809"
+assert_eq "Compose raises x/net and klauspost/compress" "$(sed -n 's/^ARG COMPOSE_GO_RAISES=//p' "$dockerfile")" \
+    '"golang.org/x/net@v0.62.0 github.com/klauspost/compress@v1.20.2"'
+assert_eq "Cosign release pin" "$("$tools/module-version.sh" "$tools/cosign/go.mod" github.com/sigstore/cosign/v3)" "v3.1.4"
+assert_eq "Cosign compress floor is past CVE-2026-116591" "$("$tools/module-version.sh" "$tools/cosign/go.mod" github.com/klauspost/compress)" "v1.20.2"
+assert_eq "the rootfs Dockerfile keeps no version ARG beside the tools modules" \
+    "$(grep -cE '^ARG (COMPOSE|COSIGN)_VERSION=' "$dockerfile" || true)" "0"
+assert_eq "Cosign commit pin" "$(sed -n 's/^ARG COSIGN_COMMIT=//p' "$dockerfile")" "0e48502cf5ef34e2e60bbd3617aa19945712f705"
+assert_eq "Cosign raises x/net and klauspost/compress" "$(sed -n 's/^ARG COSIGN_GO_RAISES=//p' "$dockerfile")" \
+    '"golang.org/x/net@v0.62.0 github.com/klauspost/compress@v1.20.2"'
 assert_eq "only the two live Trivy exceptions remain" \
     "$(grep -E '^CVE-' "$ROOT/.config/trivyignore")" \
     $'CVE-2026-23949\nCVE-2026-24049'
@@ -74,10 +158,27 @@ echo "== unit: verify-healthcheck-scripts against the real tree (#1098) =="
 bash "$ROOT/scripts/lint/verify-healthcheck-scripts.sh" >/dev/null 2>&1
 assert_rc "every real healthcheck script exists where its own Dockerfile promises (#1098)" "$?" "0"
 
+echo "== unit: image builds retry apt update (#1802) =="
+for image in monero p2pool xmrig-proxy; do assert_contains "image build retries apt update with delayed, bounded backoff (#1802)" "$(cat "$ROOT/build/$image/Dockerfile")" 'for attempt in 1 2 3; do apt-get update && break || { [ "$attempt" = 3 ] && exit 1; sleep "$((attempt * 5))"; }; done'; done
+echo "== unit: image builds pull base security fixes past the digest pin (#3923, #3929) =="
+for alpine_image in build/tor tests/integration/tor-client tests/netwatch; do assert_contains "alpine image build pulls the base's busybox and musl past the digest pin with the openssl libs (#3929, #4676)" "$(cat "$ROOT/$alpine_image/Dockerfile")" 'apk add --no-cache --upgrade busybox busybox-binsh ssl_client libcrypto3 libssl3 musl musl-utils'; done
+assert_contains "tor image pins the apk tor package to an explicit version (#4125)" "$(cat "$ROOT/build/tor/Dockerfile")" '"tor=${TOR_VERSION}"'
+assert_contains "tor image build fails unless the installed tor reports the pinned version (#4125)" "$(cat "$ROOT/build/tor/Dockerfile")" 'tor --version | grep -F "Tor version ${TOR_VERSION%-r*}."'
+assert_contains "tor image names the upstream version floor its build must not go below (#4263)" "$(cat "$ROOT/build/tor/Dockerfile")" 'ARG TOR_MIN_VERSION=0.4.9.17'
+assert_contains "tor image build refuses a pin below the floor before apk runs (#4263)" "$(cat "$ROOT/build/tor/Dockerfile")" '"${TOR_VERSION%-r*}" "$TOR_MIN_VERSION" | sort -V'
+assert_eq "the pinned tor version satisfies its own floor (#4263)" \
+    "$(printf '%s\n%s\n' "$(sed -n 's/^ARG TOR_VERSION=//p' "$ROOT/build/tor/Dockerfile" | head -1 | sed 's/-r[0-9]*$//')" "$(sed -n 's/^ARG TOR_MIN_VERSION=//p' "$ROOT/build/tor/Dockerfile" | head -1)" | sort -V | head -1)" \
+    "$(sed -n 's/^ARG TOR_MIN_VERSION=//p' "$ROOT/build/tor/Dockerfile" | head -1)"
+assert_contains "tor image creates tor as 100:101 before apk can hand those ids to another package" "$(cat "$ROOT/build/tor/Dockerfile")" $'RUN addgroup -S -g 101 tor \\\n    && adduser -S -D -H -h /var/lib/tor -s /sbin/nologin -u 100 -G tor -g tor tor \\\n    && apk add '
+assert_contains "tor image build fails unless tor is 100:101, the owner pithead gives the tor data folder" "$(cat "$ROOT/build/tor/Dockerfile")" '[ "$(id -u tor):$(id -g tor)" = 100:101 ]'
+assert_contains "pithead hands the tor data folder to the same 100:101" "$(cat "$ROOT/lib/pithead/29-preserved-state-and-dirs.sh")" 'chown -R 100:101 "$TOR_DATA_DIR"'
+assert_contains "netwatch build pulls the base's zlib with the rest (#3929)" "$(cat "$ROOT/tests/netwatch/Dockerfile")" 'musl musl-utils zlib'
+for debian_image in dashboard os/rootfs; do assert_contains "debian image build lists zlib1g to pull its security build (#3923)" "$(cat "$ROOT/$debian_image/Dockerfile")" 'zlib1g'; done
+for glibc_image in dashboard build/monero build/p2pool build/xmrig-proxy os/rootfs; do
+    assert_contains "glibc image build lists libc-bin to pull its security build past the digest pin" "$(cat "$ROOT/$glibc_image/Dockerfile")" 'libc-bin'
+    assert_contains "glibc image build lists libc6 to pull its security build past the digest pin" "$(cat "$ROOT/$glibc_image/Dockerfile")" 'libc6'
+done
 echo "== unit: patch-coverage overlap self-test (#1000) =="
-# diff-cover exits 0 on "No lines with coverage information" — a vacuous pass. The wrapper's
-# overlap check is what turns that into a loud not-applicable pass or a real failure; its
-# --self-test drives fixtures through both branches plus the file-present quiet pass.
 bash "$ROOT/scripts/lint/patch-coverage.sh" --self-test >/dev/null 2>&1
 assert_rc "patch-coverage wrapper self-test passes" "$?" "0"
 
@@ -112,6 +213,9 @@ assert_rc "#2871 serial match survives a large log under pipefail" "$?" "0"
 echo "== unit: #3049 floor-fallback staging self-test =="
 bash "$ROOT/tests/os/selftest-floor-staging.sh" >/dev/null 2>&1
 assert_rc "#3049 failed bundle staging never invokes os-update; success still does" "$?" "0"
+echo "== unit: #3299 floor-fallback host-cleanup self-test =="
+bash "$ROOT/tests/os/selftest-floor-cleanup.sh" >/dev/null 2>&1
+assert_rc "#3299 floor-fallback leg leaves no bundle, build log or rootfs tag on the host" "$?" "0"
 echo "== unit: #1676 version-aging helper self-test =="
 # tests/os/run.sh's leg 4 must make the guest claim a version OLDER than the bundle it is about to
 # install, and every minor release-prep tip is x.y.0 — the shape the helper used to refuse, which
@@ -122,19 +226,19 @@ echo "== unit: #1676 version-aging helper self-test =="
 bash "$ROOT/tests/os/aged-version.sh" --self-test >/dev/null 2>&1
 assert_rc "#1676 aged-version self-test passes" "$?" "0"
 echo "== unit: #1936 wizard-state-poll self-test =="
-# The RC1 battery reddened twice on one word — `no-served-config`, `served wallet: none` — where a
-# timeout, a refusal and a non-JSON page all print alike (#1932, #1936). The shared /api/state
-# poll now names the status, curl's rc, the read count and the body head; its --self-test drives
-# the four shapes under a curl shim and asserts each reason on the exact string the log will
-# carry. Lives in tests/os/ (appliance lane); driven here because tier 1 is the lowest tier that
-# proves it and it needs no KVM.
 bash "$ROOT/tests/os/provision-browser-submit.sh" --self-test >/dev/null 2>&1
 assert_rc "#1936 wizard-state-poll self-test passes" "$?" "0"
+bash "$ROOT/tests/os/selftest-control-admission.sh" >/dev/null 2>&1
+assert_rc "control POST admission distinguishes connection refusal from a lost reply" "$?" "0"
 bash "$ROOT/tests/os/selftest-run-modules.sh" >/dev/null
 assert_rc "the OS runner module and control lifecycle guard self-test passes" "$?" "0"
+bash "$ROOT/tests/os/selftest-install-rig.sh" >/dev/null
+assert_rc "internal-disk rig lifecycle and verdict self-test passes" "$?" "0"
+bash "$ROOT/tests/os/selftest-install-rig-dispatch.sh" >/dev/null
+assert_rc "rig install dispatch preserves card-before-erase and bare keep" "$?" "0"
 bash "$ROOT/tests/os/selftest-restore-p2pool-startup.sh" >/dev/null 2>&1
 assert_rc "restore startup rejects P2Pool crashes across its bounded window" "$?" "0"
-bash "$ROOT/tests/os/selftest-tor-heal.sh" >/dev/null
+env -u TMPDIR -u RUNNER_TEMP bash "$ROOT/tests/os/selftest-tor-heal.sh" >/dev/null
 assert_rc "Tor heal guest and offline-image harness controls pass" "$?" "0"
 bash "$ROOT/tests/os/appliance-hostname-leg.sh" --self-test >/dev/null 2>&1
 assert_rc "#1966 appliance hostname verdict self-test passes" "$?" "0"

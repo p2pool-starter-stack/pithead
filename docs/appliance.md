@@ -127,9 +127,10 @@ longer from a USB stick** — prints the address and a one-time token:
 
 **Your browser will warn you once, and that is expected.** The machine makes its own
 certificate — the *same* one it keeps using for the dashboard afterwards, so you accept it once
-and the warning does not return, unless the set of names the machine answers to actually
-changes later (its network address moves, or you pin a custom hostname) — then it mints a new
-certificate for the new names and you accept the warning again, once. The machine —
+and the warning does not return across updates, stopped-stack restores, or dashboard password
+changes while that certificate covers the current names. A temporarily absent address does not
+replace it. A new address or hostname that it does not cover requires a new certificate and
+one new trust decision. An unusable keypair also requires replacement. The machine —
 there is no authority that could vouch for a box on your network. The warning means "nobody
 else vouched for this", not "something is wrong". Compare the fingerprint on the console with
 the one your browser shows under the warning's details. Stop on a mismatch; continue only after
@@ -160,9 +161,10 @@ The steps above need a display once, to read the token. You can skip that by wri
 USB stick **after flashing it** — the stick's small `PITHEAD` volume is readable on any
 Windows, macOS or Linux machine, so plug it into your laptop and drop a file on it:
 
-- **`pithead-token.txt`** — one line with a token you choose (letters, digits and dashes).
-  The machine uses that instead of printing its own, so you can open the setup page without
-  ever seeing its console.
+- **`pithead-token.txt`** — one line with a token you choose (letters, digits and dashes),
+  with at least 16 characters after an optional case-insensitive `pit-` prefix. The machine
+  sanitizes it to that alphabet, keeps at most 32 characters, and uses it instead of printing
+  its own, so you can open the setup page without ever seeing its console.
 - **`pithead-config.json`** — a complete configuration. First boot applies it and provisions
   itself; no setup page at all. Copy `config.json` from a machine you already set up, see
   [configuration](configuration.md), or build one in
@@ -305,7 +307,7 @@ Then a handful of choices, all with sensible defaults:
 | Where the Tari node runs | run it here | Only asked once you say yes above. Same private-address requirement as the Monero node, over a network you trust. Pointing Tari elsewhere is the single biggest saving on a small disk: it takes 200 GiB out of the budget. |
 | Mine on this machine too? | on | Off if this box should only coordinate — it is the same answer as the **Pithead** role above. Nothing to install: the image carries its own [RigForge](https://github.com/p2pool-starter-stack/rigforge) miner, pointed at this machine's own pool. It starts by itself once the stack is up, comes back on every boot, and appears in the dashboard's Workers view. The box is tuned for hashrate either way — the CPU governor and the HugePages reservation are set on every boot whether or not this switch is on. |
 | First sync | private over Tor | Faster over clearnet: hours instead of days. This opts every local chain into fast sync and exposes your IP address to the Monero network and, if Tari runs locally, the Tari network until initial sync finishes. With the firewall on, only those local nodes are exempted. The host closes and verifies its exception before the Tor restart, then verifies the live daemon and rules before clearing the warning. The firewall and each clearnet option are confirmed settings in the Configuration view. |
-| Enable stratum password? | no | Yes generates a password every miner must send; it then appears on the hand-off card, in the dashboard's **Connect a miner** block and in the CLI output of `setup` and `apply`. With No, miners connect without one. Existing and restored configurations keep their current setting; the form-submit fallback (no JavaScript) follows the same rule. Change it later with `p2pool.stratum_password` ([configuration](configuration.md#configuration-reference)). |
+| Enable stratum password? | no | Yes generates a password every miner must send; it then appears on the one-time hand-off card and in the dashboard's **Connect a miner** block. The CLI reports that authentication is on without printing the password. With No, miners connect without one. Existing and restored configurations keep their current setting; the form-submit fallback (no JavaScript) follows the same rule. Change it later with `p2pool.stratum_password` ([configuration](configuration.md#configuration-reference)). |
 | Dashboard login | generate one for me | Or choose your own password. "No login" is offered but leaves the dashboard — payout addresses, hashrate — open to anyone on your network; never combine it with the Tor onion. It also leaves the machine **unconfigurable from the dashboard** — editing settings can change the payout address, so that stays behind a login — and on a machine with no shell that is permanent: changing it means a factory reset and setting up again. |
 
 XvB is off on a new install and is not asked. Enable it later from the Configuration view.
@@ -350,10 +352,10 @@ endpoint with the staged login before it commits the pair
 local-node mode preserves its masked partner and applies the pair to the local services together. A changed endpoint needs explicit replacement
 credentials: a masked login never follows it to a new node.
 
-After provisioning, **Connect a miner** in the dashboard shows the LAN pool URL and the TLS
-fingerprint when enabled. The block offers Reveal and Copy for a configured stratum password,
-including on a dashboard without a login: anyone on that LAN can retrieve it. If it is off,
-the block says **No stratum password**.
+After provisioning, **Connect a miner** in the dashboard shows the LAN pool URL and
+the TLS fingerprint when enabled. The block offers Reveal and Copy for a configured stratum
+password, including on a dashboard without a login: anyone on that LAN can retrieve it. If it is
+off, the block says **No stratum password**.
 
 **Copy the login and any stratum password somewhere safe, then press "I saved these — erase the disk and install."**
 Nothing touches the disk until that press. The install takes a few minutes, and when it
@@ -428,7 +430,7 @@ client key. Without a console, reinstall with **Fresh start, keep the blockchain
 
 ## What the machine does on its own
 
-Two things the appliance sets for itself, that a machine you installed the stack on yourself
+Four things the appliance sets for itself, that a machine you installed the stack on yourself
 would not:
 
 - **It resets itself if it hangs.** The image arms the hardware watchdog built into the
@@ -440,6 +442,29 @@ would not:
   node, the wallet and any built-in miner are never scheduled onto a CPU that has clocked itself
   down. This applies whether or not you mine on the machine — a dedicated appliance has no other
   workload to save power for. On hardware with no frequency scaling the step is skipped.
+- **It keeps its logs across reboots.** The system journal writes to the data partition, under a
+  200 MB cap, instead of to memory: a reboot — the usual first move in an incident — does not
+  erase the machine's own recent history, so what the stack, the node and the dashboard were
+  saying before the reboot is still there to be read or bundled afterwards, as far back as the
+  cap reaches. A rig is the deliberate exception: its journal stays volatile, because its system
+  may be the stick it runs from and nothing on a rig is worth wearing that stick out to keep.
+- **It stops the stack in order at shutdown.** `pithead-stack-stop.service` runs
+  `podman stop --all` when the machine shuts down or reboots, and a drop-in on every
+  `libpod-*.scope` unit orders the container scopes after it, so each container is stopped by
+  its own stop timeout before systemd tears the scopes down. The Podman API service, the address
+  watch and the miner recovery are ordered before the stop unit too, so they are already stopped
+  and nothing starts a container while it runs; the socket is left out of that order because
+  it would form a boot ordering cycle, and a socket-activated restart of the API service during
+  shutdown is refused by the shutdown transaction. Without that order, systemd killed
+  the container processes, Podman restarted them under the `unless-stopped` policy while their
+  overlay mounts were being removed, and the restart created the image's working directory
+  inside the unmounted `merged` directory. Every later stop or removal of that container then
+  failed with "replacing mount point ... directory not empty". Before it brings the stack up,
+  each boot also runs `pithead-overlay-heal`, first among the pre-start steps and in its own mount
+  namespace, which removes empty directories left beneath a container's unmounted `merged`
+  directory. It logs one warning per removal with the prefix `pithead-overlay-heal:`
+  (`journalctl -b | grep pithead-overlay-heal`), a `pithead-overlay-heal: checked` line when it
+  has finished, and it reports but never touches anything else it finds there.
 
 ## Updates
 
@@ -477,16 +502,30 @@ reboot, but **any reboot boots the update**, including a power cut, watchdog res
 **Set up again**. The dashboard reboot action expires after 24 hours; that does not disarm
 the installed slot. The downloaded bundle is deleted after a successful install. Confirm
 the dashboard reboot separately; mining pauses typically under five minutes, then the
-machine runs its normal health checks before keeping the new version. A banner reports the outcome, including an automatic return to the previous
+machine runs its normal health checks before keeping the new version. While those checks are
+still running the machine is already on the new copy, so the dashboard shows
+"Verifying the update to vX — leave the machine running" and offers no second reboot; a reboot
+asked for in that window is refused with its reason, because it would fall back before the
+update was ever decided. A banner reports the outcome, including an automatic return to the previous
 version if the new one failed — and, when those health checks were what held it back,
-which check it was, so a return is never mistaken for a bad release. One thing the machine
+which check it was, so a return is never mistaken for a bad release. A copy interrupted before
+its checks reached a verdict is reported as interrupted, not as a failed check. One thing the machine
 repairs on its own during that wait: a network address that arrived after the certificate
 was made gets a fresh certificate minted there and then, instead of failing the checks
 and returning to the previous version. If the certificate still does not match after that,
 the machine keeps the new version and notes the gap in its boot log and with the update's
 recorded outcome: the mismatch is about this machine's addresses, not the update, and
 running `cd /data/pithead && ./pithead apply` at the console mints the certificate — that command now does so
-even when the configuration is unchanged. The machine refuses images that are unsigned, built for
+even when the configuration is unchanged. A second thing the machine will not trade its return to the
+previous version for: when the checks that fail are all this machine's network — Tor not reaching the
+network, and only the checks that hang off that connection failing with it — the new copy is not what
+broke, and the old copy meets the same fault, because the broken state lives on the data partition the
+two copies share. The machine then keeps the new version, keeps serving the dashboard, and names the
+network fault in the boot log and in the update's recorded outcome, exactly as it names a held-back
+check. Mining stays down until the network recovers; nothing else does. A genuinely broken copy still
+goes back: a bad render, a container crash-looping (a chain node that keeps restarting counts even while Tor is stuck), or a
+dashboard that never answers all spend the return to the previous version as before.
+The machine refuses images that are unsigned, built for
 different hardware, or older than what it runs. The dashboard has no downgrade override.
 At the console, `cd /data/pithead && ./pithead os-update BUNDLE --allow-downgrade` installs
 an older signed image, but never one below the `/data` migration floor. It also refuses an update
@@ -502,6 +541,18 @@ operation has finished. See
 step-by-step. The one-click tarball upgrade other installs offer refuses on the
 appliance on purpose — it would apply the wrong kind of update.
 
+For a chain data migration, installation first persists the previous data floor,
+the candidate version and A/B slot, and the new floor. The candidate holds chain
+services until RAUC successfully commits its slot. A failed or superseded install
+restores the previous floor only after confirming the running slot is committed
+and durably disabling the spare slot. If that cannot be confirmed, protection
+stays in place for boot recovery. A fallback boot keeps the candidate protected
+until its own slot commits, then disables the candidate and restores the previous
+floor. A committed candidate keeps the new floor. Rigs consume their migration
+intent after the miner starts and the slot commits. Another update cannot replace
+migration protection owned by the running slot before that boot finishes. Boot
+cleanup leaves a newer install's protection in place.
+
 Your data is never part of an update. Wallets, settings and the chain live on a separate
 partition that updates and rollbacks do not touch.
 
@@ -513,6 +564,26 @@ install-then-fall-back protection as any other update. The practical consequence
 **taking updates when they are offered is the security maintenance.** A machine left on
 an old image keeps running fine, but it keeps the old image's known holes too. The base
 system is Debian 13, which receives security support upstream into 2030.
+
+### Updating a rig
+
+A rig takes updates with its own signed OS image, not with a worker upgrade from the
+dashboard: an appliance rig keeps RigForge's remote upgrade off, and the coordinator
+does not offer **Upgrade rig…** to rigs that report being appliances. An appliance rig
+whose RigForge is too old to report itself still shows the offer until it runs a newer
+image; taking that image is the fix. How the image reaches a rig depends on how it
+boots:
+
+- **Installed to its disk:** boot the rig from a newer USB stick and choose **Keep
+  everything**. The installer replaces the system and keeps the data partition, so the
+  rig comes back with the same role, the same `rig.json` and the same access token,
+  starts mining again, and a coordinator that had adopted the rig keeps reading it
+  with no adopting to redo. No leg has run that pass on an adopted coordinated rig
+  yet: manual QA row M13 is the proof still owed (#3995).
+- **Running from its USB stick:** re-flash the stick with the newer image. Re-flashing
+  replaces the whole stick, data included, so the rig comes back with a fresh setup
+  and a new token, and the coordinator adopts it again. Delivering image updates to
+  rigs over the network is planned (#1837).
 
 ## The boot menu
 
@@ -547,7 +618,11 @@ rig mining at a pool as a worker, or a Pithead coordinator. Two choices:
 
 - **Keep it** closes the page and starts the machine exactly as it was. Nothing changes,
   and the same holds for a page you never touch or a machine switched off part way: the
-  saved settings are replaced only when you accept new ones.
+  saved settings are replaced only when you accept new ones, and the machine comes back to
+  the release it was already running. The exception is an update from the dashboard that
+  has not finished committing: switching off with the page open falls back to the previous
+  release, exactly as it would have with the page never opened. An update installed with
+  `pithead os-update` leaves no such record, so opening the page on its first boot commits it.
 - **Set up again** opens the form filled in with the saved answers and the secrets left
   out: a stratum password, and for a coordinator the dashboard login and node credentials,
   are typed again. Accept the form and the machine provisions itself with the new answers.
@@ -647,6 +722,11 @@ nothing could mount it. When that does happen the setup page itself says so, dat
 `cd /data/pithead && ./pithead doctor` reports the same fact for a support conversation on a machine with a
 shell. If you have a backup, restore it instead of setting up as a fresh machine — a
 factory reset you asked for never shows this notice.
+
+If recovery cannot allocate a temporary mount directory, it stops and reports the
+failure in the `pithead-data-reset` service journal. An unavailable read-only probe
+does not authorize further repairs or erasure. A reformat also requires its mount
+directory to be allocated before formatting starts.
 
 ## Recovering from a backup
 
@@ -757,8 +837,11 @@ try the IP the console prints as well as <https://pithead.local>; some networks 
 password. A release image does not provide SSH. Reinstall from the USB media to recover a broken
 appliance; a manually deployed debug image carries its own SSH key for development diagnostics.
 
-**"Wrong token."** The token changes each time the setup service restarts — read the
-current one from the console. After five wrong attempts it mints a new one on purpose.
+**"Wrong token."** A generated token changes each time the setup service restarts; a valid
+preseed token is reused. Read the current token from the console or your preseed file.
+Five wrong attempts from the same network peer start a 60-second
+cooldown. Wait for the time shown on the page, then retry the same token; the wizard stays open
+and other authenticated operators keep their sessions.
 
 **The address was rejected.** For Monero you most likely pasted a subaddress (starts with
 `8`) or an integrated address. Use your primary address, which starts with `4` and is 95
