@@ -258,6 +258,7 @@ $(_bind_line)
     fi
 
     : >"$target"
+    chmod 644 "$target"
     [ -n "$global_block" ] && printf '%s' "$global_block" >>"$target"
     [ -n "$redirect_block" ] && printf '%s' "$redirect_block" >>"$target"
     # The appliance hands its ONE certificate to Caddy — the same file the setup page served, so
