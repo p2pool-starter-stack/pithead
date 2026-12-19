@@ -22,7 +22,9 @@ _tari_wallet_state() {
 }
 
 tari_wallet_snapshot_stderr() {
-    tr -d '\r' <"${SSH_ERR:-/dev/null}" 2>/dev/null | os_redact_addr | tail -3 | paste -s -d ';' - | cut -c1-200
+    local captured
+    captured=$(tr -d '\r' <"${SSH_ERR:-/dev/null}" 2>/dev/null | os_redact_addr | tail -3 | paste -s -d ';' - | cut -c1-200)
+    printf '%s\n' "${captured:-no stderr from the guest}"
 }
 
 _tari_wallet_snapshot() {
@@ -235,6 +237,55 @@ mv config.json.tari-wallet-test config.json
     esac
     approval_restore_pending || bad "Tari wallet cleanup (restoring the original config) failed"
 }
+_tari_wallet_phase_self_test() (
+    local rows out
+    rows=$(mktemp) || exit 1
+    out=$(mktemp) || exit 1
+    trap 'rm -f "$rows" "$out"' EXIT
+    ok() { :; }
+    info() { :; }
+    bad() { printf '%s\n' "$1" >>"$rows"; }
+    sleep() { :; }
+    _control_requests_drained() { return 0; }
+    approval_capture_restore_snapshot() { return 0; }
+    approval_restore_pending() { return 0; }
+    _tari_wallet_state() { printf 'true 0\n'; }
+    tari_wallet_integrity_log_status() { return 0; }
+    _ssh() {
+        case "$1" in
+        *"python -c"*)
+            if [ "$TARI_TEST_SNAPSHOT_OK" = 1 ]; then
+                printf '6.0.1-pre.0 deadbeef 1 2\n'
+            else
+                printf 'GetState: DEADLINE_EXCEEDED\n' >"$SSH_ERR"
+                return 3
+            fi
+            ;;
+        *"podman logs"*) printf 'wallet reopened\n' ;;
+        *Health.Status*) printf 'healthy\n' ;;
+        *State.ExitCode*) printf '0\n' ;;
+        *State.Running*) printf 'false\n' ;;
+        *TARI_GRPC_ADDRESS*) printf '127.0.0.1:18142\n' ;;
+        *cmdline*) printf 'wallet.http_server_url=http://127.0.0.1:9000 wallet.fallback_http_server_url=http://127.0.0.1:9000 ' ;;
+        *'stat -c %u'*) printf '1000\n' ;;
+        *console_wallet.db*) printf '4242\n' ;;
+        *ImageName*) printf 'ghcr.io/tari-project/minotari_console_wallet sha256:6f1f7d8990d304466f70a0379dcef4825c29b785c10d7fc7dff4d89163ed1b9d\n' ;;
+        */proc/1/comm*) printf 'podman-init\n' ;;
+        *SigIgn*) printf '/proc/9/status SigIgn: 0\n' ;;
+        esac
+    }
+    TARI_TEST_SNAPSHOT_OK=''
+    phase_provision_tari_wallet 0 >"$out"
+    grep -q 'did not answer address and state RPCs before stop — GetState: DEADLINE_EXCEEDED' "$rows" || exit 1
+    grep -q "RPC failed (#2899) — GetState: DEADLINE_EXCEEDED" "$rows" || exit 1
+    [ "$(grep -cx '     | wallet reopened' "$out")" = 2 ] || exit 1
+    : >"$rows"
+    : >"$out"
+    TARI_TEST_SNAPSHOT_OK=1
+    phase_provision_tari_wallet 0 >"$out"
+    if grep -q 'DEADLINE_EXCEEDED' "$rows"; then exit 1; fi
+    if grep -q 'wallet reopened' "$out"; then exit 1; fi
+)
 _tari_wallet_self_test() {
     local f=0
     SSH_ERR=$(mktemp) || return 1
@@ -300,6 +351,8 @@ PY
             [ -z "$out" ] || exit 1
             [ "$(tari_wallet_snapshot_stderr)" = "$stalled: DEADLINE_EXCEEDED" ] || exit 1
         done
+        : >"$SSH_ERR"
+        [ "$(tari_wallet_snapshot_stderr)" = 'no stderr from the guest' ] || exit 1
         exit 0
     ) || f=$((f + 1))
     (
@@ -307,6 +360,14 @@ PY
         _ssh() { printf 'wallet reopened %s\n' "$long"; }
         out=$(tari_wallet_read_evidence) || exit 1
         [[ "$out" == *'| wallet reopened [redacted-address]'* ]] || exit 1
+        [[ "$out" != *"$long"* ]] || exit 1
+    ) || f=$((f + 1))
+    (
+        long=$(printf 'E%.0s' {1..95})
+        printf 'wallet reopened %s\nGetState: DEADLINE_EXCEEDED\n' "$long" >"$SSH_ERR"
+        out=$(tari_wallet_snapshot_stderr) || exit 1
+        [[ "$out" == *'GetState: DEADLINE_EXCEEDED'* ]] || exit 1
+        [[ "$out" == *'[redacted-address]'* ]] || exit 1
         [[ "$out" != *"$long"* ]] || exit 1
     ) || f=$((f + 1))
     (
@@ -323,6 +384,7 @@ PY
         tari_wallet_integrity_log_status
     )
     [ "$?" -eq 1 ] || f=$((f + 1))
+    _tari_wallet_phase_self_test || f=$((f + 1))
     rm -f "$SSH_ERR"
     [ "$f" -eq 0 ] || {
         printf 'appliance-tari-wallet-leg self-test: %s failed\n' "$f" >&2
