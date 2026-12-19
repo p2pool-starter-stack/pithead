@@ -305,7 +305,13 @@ echo "== a failing redaction filter fails the run manifest =="
 # shellcheck source=tests/integration/lib/run-matrix.sh
 source "$HERE/../lib/run-matrix.sh"
 OUT_DIR="$(mktemp -d)" IT_MODE=local IT_REMOTE_DIR=/nonexistent EXPECTED_WORKERS=1
-rx() { case "$1" in *VERSION*) echo 9.9.9 ;; *docker*) echo 'monerod image' ;; *) echo abc1234 ;; esac; }
+rx() {
+    case "$1" in
+    *VERSION*) echo 9.9.9 ;;
+    *docker*) echo 'monerod image' ;;
+    *) echo abc1234 ;;
+    esac
+}
 IT_REMOTE_MONERO_PASSWORD=$'line-one\nline-two'
 record_manifest >/dev/null
 assert_rc "a multi-line password still writes the manifest" "$?" "0"
