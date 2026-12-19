@@ -53,7 +53,7 @@
 #
 # Ambient contract. This file reads $ROOT and $SANDBOX from lib.sh and calls lib.sh's run_sourced
 # along with its assertion helpers — assert_eq, assert_rc, assert_contains, assert_not_contains,
-# ok and bad. It reads no $WALLET and none of the control-sandbox globals, so it carries no
+# ok and bad. It reads no $CFG_VECTOR_XMR and none of the control-sandbox globals, so it carries no
 # self-arm stanza and no seed lines: the moved text is byte-identical to what it replaced, with
 # nothing authored inside it. Everything else it needs it sources for itself inside a subshell —
 # os/overlay/pithead-hugepages for its pool figure, its sizing helper and its own entry point,
@@ -263,9 +263,7 @@ echo "== unit: restore_live_state_verdict — a restore leaves proof it is RUNNI
 # Mutation run: drop the live-wallet comparison and fall back to judging `podman ps` alone -> the
 # "stack up but wallet never came back" and "stack up but wrong wallet" cases both flip from fail
 # to pass, silently reintroducing #1091.
-# The same fixture wallet tests/os/run.sh's battery uses (HARNESS_WALLET) — any well-formed
-# address works here since the verdict only ever string-compares two values, never parses one.
-RLV_WALLET="486aGn4qhH1MkaASjnEWMDN7stD1SVtPF5fvihmjffeBE5ACL1u1jU95KxiqmoiaPZMexi4R4W11MLXut66XWVVF8wjAE5R"
+RLV_WALLET="4RLV-FIXTURE-PLACEHOLDER"
 rlv() { # <podman-ps-names> <live-wallet> <want-wallet> -> "<rc> <verdict-text>"
     local out rc
     out=$(

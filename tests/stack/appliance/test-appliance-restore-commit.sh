@@ -7,8 +7,8 @@
 # chain merge added, and leaves no staged or set-aside copy behind. The pre-commit rejections
 # (passphrase, layout, size) are test-appliance-restore.sh's; this file injects failures after
 # validation, where the live side is already being written.
-# Sourced by tests/stack/run.sh. $SANDBOX, $ROOT, $STACK, $VALID_TARI, $WALLET and the assertion
-# helpers are lib.sh's; build_val_sandbox arms $WALLET the way test-appliance-restore.sh does.
+# Sourced by tests/stack/run.sh. $SANDBOX, $ROOT, $STACK, $VALID_TARI, $CFG_VECTOR_XMR and the assertion
+# helpers are lib.sh's; build_val_sandbox arms $CFG_VECTOR_XMR the way test-appliance-restore.sh does.
 
 build_val_sandbox
 
@@ -25,7 +25,7 @@ chmod +x "$RC/bin/docker"
 # (a file and a directory) that only the archive has.
 RCA="$RC/archive-root"
 mkdir -p "$RCA/${RC#/}/data/tor" "$RCA/${RC#/}/data/dashboard" "$RCA/${RC#/}/data/monero/sub"
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"%s"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"archive.lan"} }\n' "$WALLET" "$VALID_TARI" >"$RCA/${RC#/}/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"%s"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"archive.lan"} }\n' "$CFG_VECTOR_XMR" "$VALID_TARI" >"$RCA/${RC#/}/config.json"
 cat >"$RCA/${RC#/}/.env" <<'EOF'
 MONERO_ONION_ADDRESS=dddddddddddddddddddddddddddddddddddddddddddddddddddddddd.onion
 PROXY_AUTH_TOKEN=abcdef0123456789abcdef01

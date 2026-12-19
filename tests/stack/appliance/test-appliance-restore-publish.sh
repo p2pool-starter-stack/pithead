@@ -89,7 +89,7 @@ rm -f "$RSPOOL/error.txt"
 cp "$rarchive" "$RSPOOL/restore-archive" && printf hunter2 >"$RSPOOL/restore-passphrase" && rm -f "$RS/config.json"
 out=$(PATH="$RS/bin:$PATH" run_sourced "$RS" eval 'clear_restore_stage() { warn "Could not clear the private restore staging area."; return 1; }; firstboot_consume_restore "$RSPOOL" || echo "rc$?"' 2>&1)
 assert_contains "direct applied-stage cleanup failure is fatal" "$out" rc3
-assert_contains "direct stage cleanup failure follows archive application" "$(cat "$RS/config.json" 2>/dev/null)" "$WALLET"
+assert_contains "direct stage cleanup failure follows archive application" "$(cat "$RS/config.json" 2>/dev/null)" "$CFG_VECTOR_XMR"
 assert_contains "direct stage cleanup failure reaches the page" "$(cat "$RSPOOL/error.txt")" 'could not clear private restore staging safely'
 assert_not_contains "direct stage cleanup warning hides the passphrase" "$out" hunter2
 assert_eq "direct stage cleanup publishes no success state" "$(find "$RSPOOL" -maxdepth 1 \( -name applied -o -name restore-inflight \) -print)" ""
@@ -97,7 +97,7 @@ rm -f "$RSPOOL/error.txt" "$RS/config.json"
 cp "$rarchive" "$RSPOOL/restore-archive" && printf hunter2 >"$RSPOOL/restore-passphrase"
 out=$(PATH="$RS/bin:$PATH" run_sourced "$RS" eval 'wizard_spool_clean_checked() { return 1; }; firstboot_consume_restore "$RSPOOL" || echo "rc$?"' 2>&1)
 assert_contains "accepted restore cleanup failure is fatal" "$out" rc3
-assert_contains "cleanup failure follows an accepted restore" "$(cat "$RS/config.json" 2>/dev/null)" "$WALLET"
+assert_contains "cleanup failure follows an accepted restore" "$(cat "$RS/config.json" 2>/dev/null)" "$CFG_VECTOR_XMR"
 assert_contains "accepted restore cleanup failure is visible" "$out" 'Could not clear every private restore snapshot'
 assert_contains "accepted restore cleanup failure reaches the page" "$(cat "$RSPOOL/error.txt")" 'Could not clear private restore files safely'
 assert_not_contains "accepted cleanup warning never reveals the passphrase" "$out" hunter2

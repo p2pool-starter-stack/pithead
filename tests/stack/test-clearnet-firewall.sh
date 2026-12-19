@@ -4,15 +4,15 @@
 # flag and gets a narrow firewall exception until its sync marker is written.
 # test-tor-network.sh keeps the #941 warning rows and the firewall-off render.
 #
-# AMBIENT, like test-tor-network.sh sourced just ahead of it: $V, $WALLET, $DOCKER_LOG, seed_env and
+# AMBIENT, like test-tor-network.sh sourced just ahead of it: $V, $CFG_VECTOR_XMR, $DOCKER_LOG, seed_env and
 # run_sourced come from the validation sandbox built earlier in the run.
 # Sourced by tests/stack/run.sh.
-: "${V:?}" "${WALLET:?}" "${VALID_TARI:?}" "${DOCKER_LOG:?}"
+: "${V:?}" "${CFG_VECTOR_XMR:?}" "${VALID_TARI:?}" "${DOCKER_LOG:?}"
 
 cnfw_apply() {
     seed_env
     printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p","clearnet_initial_sync":%s}, "tari":{"wallet_address":"%s","clearnet_initial_sync":%s}, %s"p2pool":{"pool":"mini","clearnet":%s}, "xvb":{"enabled":%s,"tor":%s}, "donation":{"enabled":%s,"percent":1,"tor":%s}, "dashboard":{"secure":false,"host":"box.lan"} }\n' \
-        "$WALLET" "$1" "$VALID_TARI" "$2" "${3:+\"network\":$3, }" "${4:-false}" "${5:-false}" "${6:-true}" "${7:-false}" "${8:-true}" >"$V/config.json"
+        "$CFG_VECTOR_XMR" "$1" "$VALID_TARI" "$2" "${3:+\"network\":$3, }" "${4:-false}" "${5:-false}" "${6:-true}" "${7:-false}" "${8:-true}" >"$V/config.json"
     (cd "$V" && DOCKER_LOG="$DOCKER_LOG" PATH="$V/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 }
 cnfw_env() { run_sourced "$V" env_get_file "$V/.env" "$1"; }

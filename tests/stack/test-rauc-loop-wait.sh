@@ -21,7 +21,7 @@
 # this section ahead of all nine. A zero-reorder cut is worth more than a round file count.
 #
 # Re-derivations. $ROOT and $SANDBOX come from lib.sh, both assigned at COLUMN 1 at top level,
-# outside every function body — so neither is the ordering dependency the $WALLET case turned out
+# outside every function body — so neither is the ordering dependency the $CFG_VECTOR_XMR case turned out
 # to be. (Re-derive by reading the indent in lib.sh, not by line number.) $LW is assigned here, as is the lw_run helper; the udevadm and sleep stubs and
 # wait_loop_partitions itself live inside lw_run's subshell, sourced from
 # $ROOT/os/rauc/loop-wait.sh per call rather than relying on an ambient one. Provider functions

@@ -28,7 +28,7 @@
 #
 # Re-derivations: $SANDBOX, $STACK, make_stubs, bad and the assert_* helpers come from lib.sh; every
 # other name is assigned here, under an RSL/rsl_ prefix chosen because test-lifecycle.sh already
-# owns $RL and both files are sourced into ONE shell. Unlike its sibling this file needs no $WALLET
+# owns $RL and both files are sourced into ONE shell. Unlike its sibling this file needs no $CFG_VECTOR_XMR
 # seed: config-reset only checks that config.json EXISTS before removing it, and the other two verbs
 # never read it, so no case here writes a wallet address of any kind.
 

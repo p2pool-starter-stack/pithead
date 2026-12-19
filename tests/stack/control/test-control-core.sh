@@ -51,8 +51,8 @@
 #   which this file calls above its first read of either. Self-provided, not inherited. (Strip
 #   comments before the grep, and fire it on a name you know is assigned in several files first —
 #   a probe that has never matched is not an instrument.)
-# - $WALLET is read by the config renders below and by lib.sh's control_config() closure, and it
-#   is assigned at column 1 nowhere: both sandbox builders default it as "${WALLET:-$VALID_PRIMARY}"
+# - $CFG_VECTOR_XMR is read by the config renders below and by lib.sh's control_config() closure, and it
+#   is assigned at column 1 nowhere: both sandbox builders default it as "${CFG_VECTOR_XMR:-$VALID_PRIMARY}"
 #   (#1305). This file's own builder call binds it, so the ordering accident that used to supply it
 #   from a far-earlier val-sandbox section is retired here rather than inherited.
 # - $SANDBOX and $VALID_TARI are lib.sh top-level constants, assigned at column 1 outside every
@@ -73,7 +73,7 @@ build_control_sandbox
 seed_control_env
 printf '{ "monero":{"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"},
           "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"},
-          "dashboard":{"secure":true,"host":"box.lan","control":{"enabled":true}} }\n' "$WALLET" >"$C/config.json"
+          "dashboard":{"secure":true,"host":"box.lan","control":{"enabled":true}} }\n' "$CFG_VECTOR_XMR" >"$C/config.json"
 out="$(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y 2>&1)"
 rc=$?
 assert_rc "control.enabled without a password is rejected" "$rc" "1"
@@ -126,7 +126,7 @@ printf '{ "monero":{"mode":"local","wallet_address":"%s","node_username":"u","no
           "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"nano"},
           "dashboard":{"secure":true,"host":"box.lan",
                        "auth":{"username":"admin","password":"a control passphrase"},
-                       "control":{"enabled":true}} }\n' "$WALLET" >"$C/alt.json"
+                       "control":{"enabled":true}} }\n' "$CFG_VECTOR_XMR" >"$C/alt.json"
 out="$(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" PITHEAD_CONFIG_FILE="$C/alt.json" ./pithead apply --dry-run --porcelain 2>/dev/null)"
 assert_contains "PITHEAD_CONFIG_FILE override is honoured" "$out" "37890" # nano's p2p port
 out="$(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply --dry-run --porcelain 2>/dev/null)"
@@ -155,7 +155,7 @@ printf '{ "monero":{"mode":"local","wallet_address":"%s","node_username":"","nod
           "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"},
           "dashboard":{"secure":true,"host":"box.lan",
                        "auth":{"username":"admin","password":"a control passphrase"},
-                       "control":{"enabled":true}} }\n' "$WALLET" >"$C/config.json"
+                       "control":{"enabled":true}} }\n' "$CFG_VECTOR_XMR" >"$C/config.json"
 cp "$C/config.json" "$C/config.json.556before"
 out="$(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" NO_COLOR=1 ./pithead apply --dry-run 2>&1)"
 assert_rc "dry-run with placeholder node creds still validates" "$?" "0"
@@ -175,7 +175,7 @@ UUID0="00000000-0000-4000-8000-000000000000"
 REQS0="$C/data/control/requests"
 STAGED0="$C/data/control/staged"
 RESULTS0="$C/data/control/results"
-jq -n --arg w "$WALLET" --arg id "$UUID0" '{id:$id, action:"preview", actor:"admin", config:{
+jq -n --arg w "$CFG_VECTOR_XMR" --arg id "$UUID0" '{id:$id, action:"preview", actor:"admin", config:{
     monero:{mode:"local",wallet_address:$w,node_username:"",node_password:""},
     tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"main"},
     dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS0/$UUID0.json"
@@ -208,7 +208,7 @@ AUDIT="$C/data/control/audit/control.log"
 jq '.ssh={enabled:true,authorized_key:"ssh-ed25519 AAAATEST carried@test"}' "$C/config.json" >"$C/config.ssh" && mv "$C/config.ssh" "$C/config.json"
 
 # Preview: a valid typed intent (pool main -> mini) → previewed result + a host-side staged copy.
-jq -n --arg w "$WALLET" --arg id "$UUID1" '{id:$id, action:"preview", actor:"admin", config:{
+jq -n --arg w "$CFG_VECTOR_XMR" --arg id "$UUID1" '{id:$id, action:"preview", actor:"admin", config:{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},
     tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"mini"},
     dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS/$UUID1.json"
@@ -271,7 +271,7 @@ assert_not_contains "no forged audit entry leaked in" "$(cat "$AUDIT")" '"forged
 printf '{"id":"%s","action":"preview","actor":"x","config":{},"cmd":"rm -rf /"}\n' "$UUID2" >"$REQS/$UUID2.json"
 run_pending >/dev/null
 assert_contains "extra request keys are rejected" "$(jq -r '.error' "$RESULTS/$UUID2.json" 2>/dev/null)" "unexpected keys"
-jq -n --arg w "$WALLET" --arg id "$UUID2" '{id:$id, action:"preview", actor:"x", config:{
+jq -n --arg w "$CFG_VECTOR_XMR" --arg id "$UUID2" '{id:$id, action:"preview", actor:"x", config:{
     monero:{mode:"local",wallet_address:$w}, tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"banana"},
     dashboard:{auth:{password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS/$UUID2.json"
 run_pending >/dev/null
@@ -316,7 +316,7 @@ echo "== black-box: audit log records names, never values (#349) =="
 assert_contains "commit audit records the changed key names" "$(cat "$AUDIT")" '"keys":"P2POOL'
 assert_contains "preview audit records the changed key names" "$(grep '"status":"previewed"' "$AUDIT" | tail -n 1)" '"keys":"P2POOL'
 case "$(cat "$AUDIT")" in
-*"a control passphrase"* | *"$WALLET"* | *mini*) bad "audit log holds no config or secret values" "a value leaked into audit/control.log" ;;
+*"a control passphrase"* | *"$CFG_VECTOR_XMR"* | *mini*) bad "audit log holds no config or secret values" "a value leaked into audit/control.log" ;;
 *) ok "audit log holds no config or secret values" ;;
 esac
 
@@ -352,7 +352,7 @@ echo "== black-box: reserved-node preview is CONFIRM-tier, not approval-tier (#1
 # switch is a DIFFERENT, DEST-flagged row (COMPOSE_PROFILES in 39-describe-change.sh) that would
 # set approval_required for an unrelated reason and defeat this measurement.
 UUID3="33333333-3333-4333-8333-333333333333"
-jq -n --arg w "$WALLET" '{
+jq -n --arg w "$CFG_VECTOR_XMR" '{
     monero:{mode:"remote",wallet_address:$w,node_username:"u",node_password:"p",
             remote:{host:"baseline-monero.example",rpc_port:18081,zmq_port:18083}},
     tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"baseline-tari.example",grpc_port:18142}},
@@ -360,7 +360,7 @@ jq -n --arg w "$WALLET" '{
     dashboard:{secure:true,host:"box.lan",
                auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}' >"$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
-jq -n --arg w "$WALLET" --arg id "$UUID3" '{id:$id, action:"preview", actor:"admin", config:{
+jq -n --arg w "$CFG_VECTOR_XMR" --arg id "$UUID3" '{id:$id, action:"preview", actor:"admin", config:{
     monero:{mode:"remote",wallet_address:$w,node_username:"u",node_password:"p",
             remote:{host:"reserved-monero.example",rpc_port:18089,zmq_port:18090}},
     tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"reserved-tari.example",grpc_port:18142}},

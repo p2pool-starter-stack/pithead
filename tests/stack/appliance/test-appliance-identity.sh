@@ -30,13 +30,12 @@
 # block and reads as identity-adjacent because provisioning is what consumes both. It belongs to
 # the remote-node contract, not to who the machine is.
 #
-# `$WALLET` is read below and is not this file's to assume. lib.sh's two sandbox builders default it
+# `$CFG_VECTOR_XMR` is read below and is not this file's to assume. lib.sh's two sandbox builders default it
 # (build_val_sandbox, build_control_sandbox), and neither is called from here — so in the suite it
 # survives only because an earlier run.sh section happened to build a sandbox first. Sourcing in
 # place preserves that accident, which is why the suite is green with or without this line. Seed it
 # from the same constant those builders use, so the file states its own dependency rather than
 # inheriting one; `:-` keeps a caller's value, so nothing in the suite changes.
-WALLET="${WALLET:-$VALID_PRIMARY}"
 
 echo "== unit: headless setup resolves the appliance's browsable name, never the bare hostname =="
 # 'interactive' with no terminal is an EOF that silently picked $(hostname) — the appliance's
@@ -90,7 +89,7 @@ ssh_run unknown '{"ssh":{"enabled":true,"authorized_key":"ssh-ed25519 AAAATEST k
 unset SSHSB ssh_run
 VSB="$SANDBOX/vsb"
 mkdir -p "$VSB" && cp "$ROOT/VERSION" "$VSB/VERSION"
-printf '{ "monero": {"wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "ssh":{"enabled":true,"authorized_key":"ssh-ed25519 AAAATEST legacy@test"} }' "$WALLET" >"$VSB/config.json"
+printf '{ "monero": {"wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "ssh":{"enabled":true,"authorized_key":"ssh-ed25519 AAAATEST legacy@test"} }' "$CFG_VECTOR_XMR" >"$VSB/config.json"
 vout=$(
     cd "$VSB" || exit
     # shellcheck disable=SC1090

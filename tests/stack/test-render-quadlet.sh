@@ -15,7 +15,7 @@
 # order is unchanged — a pure relocation, not a regrouping.
 #
 # Re-derivations. $ROOT and $SANDBOX come from lib.sh, where both are assigned at COLUMN 1 at top
-# level, outside every function body — so neither is the ordering dependency the $WALLET case
+# level, outside every function body — so neither is the ordering dependency the $CFG_VECTOR_XMR case
 # turned out to be. (Re-derive by grepping lib.sh for the assignment and reading the indent, not
 # by line number: a citation into another file is the perishable part of any claim here.) Every other name is assigned here: $QOUT, $QLOCAL, $QPAY, the loops'
 # own $f and $svc, and $compose_tari. The only provider functions called are run_sourced, assert_eq

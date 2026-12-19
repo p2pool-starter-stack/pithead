@@ -16,7 +16,7 @@ for chain in monero tari; do
 done
 
 build_val_sandbox
-WALLET="$PAYOUT_MONERO1"
+CFG_VECTOR_XMR="$PAYOUT_MONERO1"
 pair_config() {
     jq -n --arg m "$PAYOUT_MONERO1" --arg t "$PAYOUT_TARI1" --arg k "$PAYOUT_VIEW1" \
         '{monero:{mode:"local",wallet_address:$m,node_username:"u",node_password:"p",view_key:$k},

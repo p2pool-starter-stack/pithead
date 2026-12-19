@@ -2,7 +2,7 @@
 # shellcheck disable=SC2154 # test-appliance-restore.sh sets $rarchive before run.sh sources this file.
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
 
-# Continued from test-appliance-restore.sh on its fixture ($RS, $rarchive, $WALLET); $RPSEED is set
+# Continued from test-appliance-restore.sh on its fixture ($RS, $rarchive, $CFG_VECTOR_XMR); $RPSEED is set
 # here and reused by test-appliance-restore-publish.sh.
 echo "== unit: consume_preseed_restore — the legacy carried-ESP door (#1854, #2626) =="
 # The legacy carried-ESP door: a target an older installer wrote may still hold the archive and
@@ -20,14 +20,14 @@ assert_eq "carried backup consumes its passphrase" "$([ -e "$RPSEED/pithead-rest
 cp "$rarchive" "$RPSEED/pithead-restore.enc" && printf hunter2 >"$RPSEED/pithead-restore-pass"
 out=$(PITHEAD_PRESEED_DIR="$RPSEED" PATH="$RS/bin:$PATH" run_sourced "$RS" eval 'mount() { :; }; rm() { case "$*" in *pithead-restore*) return 1 ;; *) command rm "$@" ;; esac; }; consume_preseed_restore || echo "rc$?"' 2>&1)
 assert_contains "successful carry cleanup failure is fatal" "$out" rc3
-assert_contains "successful carry cleanup failure follows archive application" "$(cat "$RS/config.json" 2>/dev/null)" "$WALLET"
+assert_contains "successful carry cleanup failure follows archive application" "$(cat "$RS/config.json" 2>/dev/null)" "$CFG_VECTOR_XMR"
 assert_contains "successful carry cleanup failure is visible" "$out" 'Could not remove every consumed restore carry file'
 assert_not_contains "successful carry cleanup warning hides the passphrase" "$out" hunter2
 rm -f "$RPSEED/pithead-restore.enc" "$RPSEED/pithead-restore-pass"
 cp "$rarchive" "$RPSEED/pithead-restore.enc" && printf hunter2 >"$RPSEED/pithead-restore-pass" && rm -f "$RS/config.json"
 out=$(PITHEAD_PRESEED_DIR="$RPSEED" PATH="$RS/bin:$PATH" run_sourced "$RS" eval 'mount() { :; }; clear_restore_stage() { warn "Could not clear the private restore staging area."; return 1; }; consume_preseed_restore || echo "rc$?"' 2>&1)
 assert_contains "legacy applied-stage cleanup failure is fatal" "$out" rc3
-assert_contains "legacy cleanup failure follows archive application" "$(cat "$RS/config.json" 2>/dev/null)" "$WALLET"
+assert_contains "legacy cleanup failure follows archive application" "$(cat "$RS/config.json" 2>/dev/null)" "$CFG_VECTOR_XMR"
 assert_contains "legacy stage cleanup failure is visible" "$out" 'reboot before continuing'
 assert_not_contains "legacy stage cleanup warning hides the passphrase" "$out" hunter2
 printf orphan-secret >"$RPSEED/pithead-restore-pass"

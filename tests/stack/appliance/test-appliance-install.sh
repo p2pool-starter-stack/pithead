@@ -20,7 +20,7 @@
 # Left behind, deliberately, and this one is a coupling finding rather than a taste call: the
 # host-installer cluster (install.sh's host gate, its fails-closed download verification, and the
 # uninstall counterpart) is topically the strongest install content in the suite and is NOT
-# takeable today. Those sections read $V, $WALLET and seed_env, none of which lib.sh defines at
+# takeable today. Those sections read $V, $CFG_VECTOR_XMR and seed_env, none of which lib.sh defines at
 # top level — they exist only as a side effect of build_val_sandbox() having been called, and the
 # calls that satisfy them live in sibling domain files that run.sh happens to source earlier.
 # The download-verification section additionally reads $REL, which leaks out of test-release.sh

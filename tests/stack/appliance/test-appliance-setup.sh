@@ -9,7 +9,7 @@
 # Sourced by tests/stack/run.sh.
 #
 # Re-derivations:
-# - $V, $WALLET and seed_env(): all three are lib.sh's build_val_sandbox() — $V and $WALLET as
+# - $V, $CFG_VECTOR_XMR and seed_env(): all three are lib.sh's build_val_sandbox() — $V and $CFG_VECTOR_XMR as
 #   globals, seed_env() as a function defined inside that builder's body, so it does not exist
 #   until the builder has run. In run.sh these arrived ambiently from the far-earlier config and
 #   dashboard domains, which call the builder for their own reasons; neither is an appliance-setup
@@ -51,7 +51,7 @@ assert_eq "tokens vary" "$([ "$tok" = "$tok2" ] && echo same || echo differ)" "d
 WSPOOL="$V/data/firstboot-test"
 mkdir -p "$WSPOOL"
 rm -f "$V/config.json"
-printf '{ "monero": {"wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini","stratum_password":"auto"}, "dashboard":{"workers":[{"name":"legacy-rig","token":"fixture-secret"}]} }\n' "$WALLET" >"$WSPOOL/config.json"
+printf '{ "monero": {"wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini","stratum_password":"auto"}, "dashboard":{"workers":[{"name":"legacy-rig","token":"fixture-secret"}]} }\n' "$CFG_VECTOR_XMR" >"$WSPOOL/config.json"
 out=$(cd "$V" && PATH="$V/bin:$PATH" run_sourced "$V" firstboot_consume_spool "$WSPOOL" && echo rc0)
 assert_contains "valid submission accepted" "$out" "rc0"
 assert_eq "valid submission installs config.json" "$([ -f "$V/config.json" ] && echo yes)" "yes"
@@ -67,7 +67,7 @@ out=$(run_sourced "$V" firstboot_consume_spool "$WSPOOL" || echo "rc$?")
 assert_contains "empty spool is rc2" "$out" "rc2"
 rm -rf "$WSPOOL"
 # Restore the sandbox config for later sections.
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 # A missing env file is a hard error, not an empty render.
 out=$(run_sourced "$SANDBOX" render_quadlet_units "$SANDBOX/no-such.env" "$SANDBOX/quadlet-none" 2>&1)
 assert_contains "render-quadlet missing env errors" "$out" "env file not found"
@@ -83,7 +83,7 @@ echo "== black-box: uninstall keeps every byte of data and prints the three-colu
 # uninstall's own logic — abort the whole script. Render a real, complete .env here so this
 # section proves uninstall's OWN behaviour instead of depending on a same-file predecessor.
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 kept_dir="$V/"'kept $literal'
 jq --arg dir "$kept_dir" '.monero.data_dir = $dir' "$V/config.json" >"$V/config.json.tmp" && mv "$V/config.json.tmp" "$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
@@ -277,7 +277,7 @@ make_stubs "$V/bin"
 rm -f "$V/bin/systemctl"
 unset UNINSTALL_UNITS
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 # A derived key an operator pointed at the data root is refused, never `rm -rf`'d: .env is
 # editable, and no edit may turn uninstall into the removal of the chains under it.
@@ -331,7 +331,7 @@ assert_eq "uninstall keeps the data root a derived key points at" "$(cat "$V/dat
 assert_eq "uninstall keeps a derived-named dir outside the path setup gives it" \
     "$(cat "$SANDBOX/elsewhere/clearnet-state/guard.txt" 2>/dev/null)" "marker"
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 
 echo "== unit: a failed wizard setup hands back a machine that can be re-provisioned (#2050) =="

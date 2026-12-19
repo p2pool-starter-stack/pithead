@@ -40,7 +40,7 @@
 # $STACK inside a subshell rather than by relying on an earlier section having done so.
 #
 # Ambient contract. This file reads $ROOT and $STACK from lib.sh and calls lib.sh's assertion
-# helpers. It reads no $WALLET and none of the control-sandbox globals, so it carries no self-arm
+# helpers. It reads no $CFG_VECTOR_XMR and none of the control-sandbox globals, so it carries no self-arm
 # stanza and no seed lines: the moved text is byte-identical to what it replaced, with nothing
 # authored inside it. RAUC_CERT, RAUC_KEY and RAUC_KEYRING are read only through ${..:-} defaults
 # and are outputs of the resolver under test, so they cannot trip set -u either. lib.sh alone is

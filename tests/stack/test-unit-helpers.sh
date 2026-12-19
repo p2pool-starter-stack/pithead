@@ -45,7 +45,7 @@
 #   after the cut.
 #   Inward: these blocks read only $SANDBOX, $ROOT and $STACK, each assigned at COLUMN 1 at top
 #   level in lib.sh, outside every function body — so none of them is the ordering dependency the
-#   $WALLET case turned out to be. (Re-derive by grepping lib.sh for the assignment and reading the
+#   $CFG_VECTOR_XMR case turned out to be. (Re-derive by grepping lib.sh for the assignment and reading the
 #   indent, not by line number: a citation into another file is the perishable part of any claim
 #   here.) The domain files the two moved blocks now run after reassign none of those three and
 #   create no systemctl stub that could shadow this file's own; every PATH replacement and every cd

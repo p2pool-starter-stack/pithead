@@ -21,8 +21,8 @@
 # here reads or writes $V, $C, or any state a section between the two original positions left behind,
 # and nothing between those two original positions reads anything this file's fixtures produce.
 #
-# Re-derivations (the sandbox-builder WALLET trap — see #1305, still open on this lane):
-# - $WALLET: set by lib.sh's build_val_sandbox() (as the checksum-valid $VALID_PRIMARY constant), which
+# Re-derivations (the sandbox-builder CFG_VECTOR_XMR trap — see #1305, still open on this lane):
+# - $CFG_VECTOR_XMR: set by lib.sh's build_val_sandbox() (as the checksum-valid $VALID_PRIMARY constant), which
 #   the "config validation" black-box calls once, ahead of every section below that reads it as a
 #   config.json field value. That section lives in test-config.sh, sourced ahead of this file (a
 #   generic multi-field validator, not a backup concern), and this file never needs $V itself (each
@@ -30,7 +30,7 @@
 #   string is enough; calling the heavier build_val_sandbox() would build a $V this file never touches.
 # - $VALID_TARI is a plain lib.sh top-level constant (not
 #   build_val_sandbox()-scoped), so it needs no re-derivation here or anywhere else.
-WALLET="$VALID_PRIMARY" # checksum-valid mainnet primary (the XMRig donation address) — see #1305
+CFG_VECTOR_XMR="$VALID_PRIMARY"
 
 echo "== unit: stack_backup — one bounded retry on a tar race (#970) =="
 # Even with the stack stopped, tar can lose a race against a teardown's last flush — exit 1
@@ -64,7 +64,7 @@ HOST_IP=box.lan
 DEPLOYMENT_COMPLETED=true
 COMPOSE_PROFILES=local_node
 EOF
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$RB/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$RB/config.json"
 out="$(cd "$RB" && PATH="$RB/bin:$PATH" RETRY_MARK="$RB/first-tar-failed" PITHEAD_BACKUP_PASSPHRASE=hunter2 ./pithead backup -y 2>&1)"
 rc=$?
 assert_rc "backup survives one tar race via the retry" "$rc" "0"
@@ -144,7 +144,7 @@ EOF
 # is absolute-safe, not a lucky path collision.
 CJALT="$SANDBOX/backup-cfg-override-elsewhere"
 mkdir -p "$CJALT"
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$CJALT/candidate.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$CJALT/candidate.json"
 out=$(cd "$CJ" && PATH="$CJ/bin:$PATH" PITHEAD_CONFIG_FILE="$CJALT/candidate.json" PITHEAD_BACKUP_PASSPHRASE=hunter2 ./pithead backup -y 2>&1)
 rc=$?
 assert_rc "backup succeeds against an absolute CONFIG_FILE override" "$rc" "0"
@@ -382,7 +382,7 @@ DASHBOARD_DATA_DIR=$R/envdir/dashboard
 P2POOL_DATA_DIR=$R/envdir/p2pool
 EOF
 # config.json points the data dirs somewhere ELSE (a path the running stack never used).
-printf '{ "monero":{"mode":"local","wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"data_dir":"%s/CONFIGONLY/p2pool"}, "dashboard":{"data_dir":"%s/CONFIGONLY/dashboard"} }\n' "$WALLET" "$R" "$R" >"$R/config.json"
+printf '{ "monero":{"mode":"local","wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"data_dir":"%s/CONFIGONLY/p2pool"}, "dashboard":{"data_dir":"%s/CONFIGONLY/dashboard"} }\n' "$CFG_VECTOR_XMR" "$R" "$R" >"$R/config.json"
 SUDO_LOG="$R/sudo.log"
 : >"$SUDO_LOG"
 out="$(cd "$R" && SUDO_LOG="$SUDO_LOG" PATH="$R/bin:$PATH" ./pithead reset-dashboard -y 2>&1)"
@@ -428,7 +428,7 @@ NETWORK_SUBNET=172.28.0.0/24
 DASHBOARD_DATA_DIR=$RD557/envdir/dashboard
 P2POOL_DATA_DIR=$RD557/envdir/p2pool
 EOF
-printf '{ "monero":{"mode":"local","wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'"} }\n' "$WALLET" >"$RD557/config.json"
+printf '{ "monero":{"mode":"local","wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'"} }\n' "$CFG_VECTOR_XMR" >"$RD557/config.json"
 out="$(cd "$RD557" && PATH="$RD557/bin:$PATH" ./pithead reset-dashboard -y 2>&1)"
 rc=$?
 assert_rc "reset-dashboard: compose failure still exits 1 (fail-closed unchanged)" "$rc" "1"

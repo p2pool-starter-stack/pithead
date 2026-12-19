@@ -24,7 +24,7 @@
 # would still assert exactly what it asserts here.
 #
 # Re-derivations. $SANDBOX and $STACK come from lib.sh, both assigned at COLUMN 1 at top level,
-# outside every function body — so neither is the ordering dependency the $WALLET case turned out
+# outside every function body — so neither is the ordering dependency the $CFG_VECTOR_XMR case turned out
 # to be. (Re-derive by reading the indent in lib.sh, not by line number.) Every other name is assigned here: $PCR
 # and $PCI (the two scratch trees), the pcr_run/pci_run helpers, and $out. Provider functions
 # called: assert_contains, assert_eq, assert_not_contains. A word-boundary sweep of all of
