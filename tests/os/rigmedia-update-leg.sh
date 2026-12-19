@@ -117,6 +117,10 @@ rigmedia_update_leg() {
     host_addr=$(ip -4 -o addr show virbr0 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1)
     [ -n "$host_addr" ] || host_addr="192.168.122.1"
     RIGMEDIA_UPDATE_VERSION=$(_ssh 'cat /data/pithead/VERSION' 2>/dev/null | tr -d '\r\n')
+    if [ -z "$RIGMEDIA_UPDATE_VERSION" ]; then
+        _rigmedia_update_abort "$target" "rigmedia update leg: could not read the stick rig's running VERSION, so it could not be restored after ageing it"
+        return
+    fi
     _rigmedia_update_publish "$bundle" "$host_addr"
     rc=$?
     case "$rc" in
@@ -182,12 +186,12 @@ rigmedia_update_leg() {
         return
     fi
     slot_cmd_after=$(_rigmedia_update_cmdline)
-    if rigmedia_update_slot_verdict "$slot_cmd_before" "$slot_cmd_after"; then
-        ok "rig-update wrote the idle slot: the stick rig booted slot $(rigmedia_update_slot "$slot_cmd_after") instead of $(rigmedia_update_slot "$slot_cmd_before")"
-    else
-        bad "the stick rig did not boot the other slot — before: $(rigmedia_update_slot "$slot_cmd_before" 2>/dev/null || echo unknown), after: $(rigmedia_update_slot "$slot_cmd_after" 2>/dev/null || echo unknown)"
+    if ! rigmedia_update_slot_verdict "$slot_cmd_before" "$slot_cmd_after"; then
+        _rigmedia_update_abort "$target" "the stick rig did not boot the other slot — before: $(rigmedia_update_slot "$slot_cmd_before" 2>/dev/null || echo unknown), after: $(rigmedia_update_slot "$slot_cmd_after" 2>/dev/null || echo unknown)"
+        return
     fi
-    slot_after=$(rigmedia_update_slot "$slot_cmd_after") || slot_after=""
+    slot_after=$(rigmedia_update_slot "$slot_cmd_after")
+    ok "rig-update wrote the idle slot: the stick rig booted slot $slot_after instead of $(rigmedia_update_slot "$slot_cmd_before")"
     marker=$(_ssh cat /etc/pithead-test-marker 2>/dev/null | tr -d '\r\n')
     [ "$marker" = "v2" ] && ok "the new slot carries the bundle's content (marker v2)" ||
         bad "expected marker v2 on the new slot, got '$marker'"
@@ -208,7 +212,7 @@ rigmedia_update_leg() {
     rigmedia_update_tor_idle "$(_rigmedia_update_tor)" &&
         ok "no Tor runs after the update" || bad "Tor was running after the update"
     _rigmedia_update_identity_rows "$snap_before" "after the update"
-    ! _ssh 'ls /data/pithead/data/os-update/pithead-os-* >/dev/null 2>&1' &&
+    [ "$(_ssh 'ls /data/pithead/data/os-update/pithead-os-* >/dev/null 2>&1; echo ls-rc=$?' 2>/dev/null | tr -d '\r\n')" = "ls-rc=2" ] &&
         ok "the staged bundle and any partial were deleted after the install" ||
         bad "a staged bundle survived the rig-update outcome"
 

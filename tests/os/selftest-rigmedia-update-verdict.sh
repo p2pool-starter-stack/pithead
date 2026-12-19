@@ -83,7 +83,10 @@ bundle_build_evidence() { :; }
 _rig_mining_up() { [ "$SCEN" != no-mining ]; }
 _boot_id() { printf 'boot-%s' "$(cat "$scratch/boot" 2>/dev/null || echo 0)"; }
 _wait_new_boot() { [ "$SCEN" != no-return ]; }
-_reboot_wait() { [ "$SCEN" != no-second-boot ]; }
+_reboot_wait() {
+    [ "$SCEN" != no-second-boot ] || return 1
+    [ "$SCEN" != second-boot-leaves-slot ] || printf 'A' >"$scratch/slot"
+}
 _build_bundle() {
     [ "$SCEN" != build-fails ] || return 1
     printf 'bundle-bytes' >"$scratch/bundle.raucb"
@@ -97,11 +100,23 @@ _serve_update_dir() {
 }
 _rigmedia_fail_cleanup() { printf '%s\n' "$1" >>"$scratch/fail-cleanup"; }
 slot_now() { cat "$scratch/slot"; }
-tor_now() { [ "$SCEN" = tor-running-after-check ] && [ -f "$scratch/checked" ] && printf '1\npgrep-rc=0' || printf 'pgrep-rc=1'; }
+tor_now() {
+    local running=0
+    case "$SCEN" in
+    tor-running-before-check) [ -f "$scratch/checked" ] || running=1 ;;
+    tor-running-after-check) [ -f "$scratch/checked" ] && [ "$(cat "$scratch/phase")" = 0 ] && running=1 ;;
+    tor-running-after-update) [ "$(cat "$scratch/phase")" = 1 ] && [ ! -f "$scratch/fetched" ] && running=1 ;;
+    tor-running-after-fetch) [ -f "$scratch/fetched" ] && running=1 ;;
+    tor-unreadable)
+        printf 'ssh-down'; return 0
+        ;;
+    esac
+    if [ "$running" = 1 ]; then printf '1\npgrep-rc=0'; else printf 'pgrep-rc=1'; fi
+}
 _ssh() {
     local cmd="$*"
     case "$cmd" in
-    'cat /data/pithead/VERSION') printf '2.0.4\n' ;;
+    'cat /data/pithead/VERSION') [ "$SCEN" = version-unreadable ] || printf '2.0.4\n' ;;
     "printf 'http://"*) printf '%s\n' "$cmd" >"$scratch/seam" ;;
     "printf '%s\n' '2.0.3'"*) printf '2.0.3' >"$scratch/version" ;;
     "printf '%s\n' '2.0.4'"*)
@@ -120,7 +135,10 @@ _ssh() {
     'cat /proc/cmdline') printf 'BOOT_IMAGE=/vmlinuz rauc.slot=%s quiet\n' "$(slot_now)" ;;
     'pgrep -x tor'*) tor_now ;;
     *"rig-update check"*"os-update-test-base"*) : ;;
-    'rm -f /data/pithead/os-update-test-base &&'*"rig-update check"*) printf 'rig-update: running v2.0.4, release channel offers v2.0.4 (1 bytes)\n' ;;
+    'rm -f /data/pithead/os-update-test-base &&'*"rig-update check"*)
+        : >"$scratch/fetched"
+        [ "$SCEN" = fetch-fails ] && printf 'rig-update: the release channel could not be read\n' || printf 'rig-update: running v2.0.4, release channel offers v2.0.4 (1 bytes)\n'
+        ;;
     *"rig-update check"*)
         : >"$scratch/checked"
         printf 'rig-update: running v2.0.3, release channel offers v%s (12 bytes) — nothing installed.\n' "$(tr -d ' \t\r\n' <VERSION)"
@@ -129,10 +147,13 @@ _ssh() {
         [ "$SCEN" = slot-unchanged ] || printf 'B' >"$scratch/slot"
         printf '1' >"$scratch/phase"
         ;;
-    'cat /etc/pithead-test-marker') printf 'v2\n' ;;
+    'cat /etc/pithead-test-marker') [ "$SCEN" = marker-old ] && printf 'v1\n' || printf 'v2\n' ;;
     *"rig-update.json"*) [ "$SCEN" = never-updated ] && printf 'pending' || printf 'updated' ;;
     'grub-editenv /boot/efi/grub/grubenv list') [ "$SCEN" = never-committed ] && printf 'B_OK=0\nB_TRY=1\n' || printf 'A_OK=1\nA_TRY=0\nB_OK=1\nB_TRY=0\n' ;;
-    "ls /data/pithead/data/os-update/pithead-os-"*) [ "$SCEN" = bundle-left ] ;;
+    "ls /data/pithead/data/os-update/pithead-os-"*)
+        [ "$SCEN" = ls-unreachable ] && return 255
+        [ "$SCEN" = bundle-left ] && printf 'ls-rc=0' || printf 'ls-rc=2'
+        ;;
     *)
         printf 'unexpected ssh: %s\n' "$cmd" >>"$scratch/unexpected"; return 1
         ;;
@@ -142,7 +163,7 @@ _ssh() {
 snap() { jq -c "$1" <<<"$before"; }
 run_leg() {
     SCEN=$1
-    rm -rf "$scratch/rows" "$scratch/fail-cleanup" "$scratch/restore" "$scratch/seam" "$scratch/checked" "$scratch/unexpected" "$scratch/server.pid"
+    rm -rf "$scratch/rows" "$scratch/fetched" "$scratch/fail-cleanup" "$scratch/restore" "$scratch/seam" "$scratch/checked" "$scratch/unexpected" "$scratch/server.pid"
     printf 'A' >"$scratch/slot"
     printf '0' >"$scratch/phase"
     snap '.' >"$scratch/snapshot.0"
@@ -189,8 +210,42 @@ want_clean pass
 [ ! -e "$scratch/fail-cleanup" ] || fail "pass: the failure cleanup ran on a green leg"
 
 run_leg slot-unchanged
+[ "$LEG_RC" = 1 ] || fail "slot-unchanged: leg returned $LEG_RC, want 1"
 want_row slot-unchanged '^bad: the stick rig did not boot the other slot'
+want_no_row slot-unchanged '^ok: the stick rig self-committed'
 want_clean slot-unchanged
+[ -s "$scratch/fail-cleanup" ] || fail "slot-unchanged: the rigmedia failure cleanup did not run"
+
+run_leg version-unreadable
+[ "$LEG_RC" = 1 ] || fail "version-unreadable: leg returned $LEG_RC, want 1"
+want_row version-unreadable 'could not read the stick rig.s running VERSION'
+[ -s "$scratch/fail-cleanup" ] || fail "version-unreadable: the rigmedia failure cleanup did not run"
+
+run_leg tor-running-before-check
+want_row tor-before '^bad: Tor was running before the check'
+
+run_leg tor-unreadable
+want_row tor-unreadable '^bad: Tor was running before the check'
+want_row tor-unreadable '^bad: Tor was running after the update'
+
+run_leg tor-running-after-update
+want_row tor-after-update '^bad: Tor was running after the update'
+want_no_row tor-after-update '^bad: Tor (kept running|was running after the check)'
+
+run_leg tor-running-after-fetch
+want_row tor-after-fetch '^bad: Tor kept running after the fetch'
+
+run_leg fetch-fails
+want_row fetch-fails '^bad: the Tor check did not report the channel'
+
+run_leg marker-old
+want_row marker-old '^bad: expected marker v2 on the new slot'
+
+run_leg second-boot-leaves-slot
+want_row second-boot-leaves-slot '^bad: the second boot left slot B'
+
+run_leg ls-unreachable
+want_row ls-unreachable '^bad: a staged bundle survived'
 
 run_leg tor-running-after-check
 want_row tor-running '^bad: Tor was running after the check'
