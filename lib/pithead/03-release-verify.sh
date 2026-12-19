@@ -8,8 +8,6 @@ compose_pinned_digest() {
 
 readonly COSIGN_IMAGE="@COSIGN_IMAGE@"
 
-# Verification is possible at all — i.e. we can run the verifier. Kept as its own predicate so the
-# callers' fail-closed refusals read the same as they did when this was `command -v cosign`.
 cosign_available() {
     command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1
 }
@@ -113,6 +111,80 @@ verify_release_images() {
     log "All 5 release images verify against their pinned digest (cosign.pub)."
 }
 
+wait_services_healthy() {
+    local -a svcs=(dashboard p2pool tor) state=() bound=()
+    local i cid line cs hs sp iv rt elapsed=0 started=$SECONDS ok failed
+    for i in "${!svcs[@]}"; do
+        state[i]=unknown
+        bound[i]=120
+    done
+    while true; do
+        ok=1
+        for i in "${!svcs[@]}"; do
+            state[i]=unknown
+            cid=$(docker compose ps -a -q "${svcs[$i]}" 2>/dev/null) || cid=""
+            if [ -n "$cid" ] && line=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{if .Config.Healthcheck}}{{.Config.Healthcheck.StartPeriod.Seconds}} {{.Config.Healthcheck.Interval.Seconds}} {{.Config.Healthcheck.Retries}}{{else}}0 0 0{{end}}' "$cid" 2>/dev/null); then
+                read -r cs hs sp iv rt <<<"$line"
+                case "$sp" in '' | *[!0-9]*) sp=0 ;; esac
+                case "$iv" in '' | *[!0-9]*) iv=0 ;; esac
+                case "$rt" in '' | *[!0-9]*) rt=0 ;; esac
+                bound[i]=$((sp + iv * rt + 60))
+                [ "${bound[$i]}" -lt 120 ] && bound[i]=120
+                if [ "$cs" = running ]; then
+                    state[i]=${hs:-unknown}
+                else
+                    state[i]=${cs:-unknown}
+                fi
+            fi
+            case "${state[$i]}" in
+            healthy | none) ;;
+            created | exited | stopped)
+                [ "${svcs[$i]}" = p2pool ] || ok=0
+                ;;
+            *) ok=0 ;;
+            esac
+        done
+        [ "$ok" = 1 ] && break
+        failed=0
+        for i in "${!svcs[@]}"; do
+            case "${state[$i]}" in healthy | none) continue ;; esac
+            [ "${svcs[$i]}" = p2pool ] && container_state_is_stopped "${state[$i]}" && continue
+            if [ "$elapsed" -ge "${bound[$i]}" ]; then
+                warn "Upgrade: ${svcs[$i]} did not become healthy within ${bound[$i]}s (status: ${state[$i]})."
+                failed=1
+            fi
+        done
+        [ "$failed" = 0 ] || return 1
+        sleep 2
+        elapsed=$((elapsed + 2))
+        if [ $((SECONDS - started)) -gt "$elapsed" ]; then
+            elapsed=$((SECONDS - started))
+        fi
+    done
+    log "All enabled services healthy."
+    return 0
+}
+
+restore_previous_stack() {
+    local root here prev
+    is_versioned_install_dir "$PWD" || return 0
+    if [ ! -L "$(dirname "$PWD")/current" ]; then
+        warn "$(dirname "$PWD") has no current symlink, so there is no previous release to restore — the new stack is left as it is."
+        return 0
+    fi
+    root=$(cd -- "$(dirname "$PWD")" && pwd -P) || return 0
+    here=$(pwd -P)
+    prev=$(cd -- "$root/current" 2>/dev/null && pwd -P) || prev=""
+    [ "$prev" != "$here" ] || return 0
+    if [ -z "$prev" ] || ! is_versioned_install_dir "$prev" || [ "$(dirname "$prev")" != "$root" ] || [ ! -x "$prev/pithead" ]; then
+        warn "$root/current does not resolve to a previous pithead-vX.Y.Z install under $root, so the previous stack was not restored — restart it from its own directory with ./pithead up."
+        return 0
+    fi
+    log "Restoring the previous stack from $prev (current -> still points there)."
+    (cd -- "$prev" && env -u STACK_VERSION -u PITHEAD_VERSION -u PITHEAD_GIT_COMMIT -u PITHEAD_GIT_BRANCH -u MONERO_RESTART -u TARI_RESTART PITHEAD_PULL=never ./pithead up) ||
+        warn "Could not restart the previous stack — run 'cd $prev && ./pithead up' to bring it back, or fix the new release and run ./pithead upgrade in $PWD."
+}
+
 reconcile_compose_images() {
     local config services svc image cid declared running
     config=$(docker compose config --format json) || return 1
@@ -194,28 +266,25 @@ stack_upgrade() {
         reconcile_compose_images || error "Upgrade failed to recreate a container on its rebuilt image."
     else
         verify_release_images
-        PITHEAD_PULL=always compose_up_checked -d || error "Upgrade failed during 'docker compose up' — see the error above."
+        if ! PITHEAD_PULL=always compose_up_checked -d; then
+            restore_previous_stack
+            error "Upgrade failed during 'docker compose up' — see the error above."
+        fi
     fi
     if [ "${DASHBOARD_ONION_ENABLED:-false}" == "true" ] && onion_missing "${DASHBOARD_ONION:-}"; then
         if provision_dashboard_onion && render_env; then
             generate_caddyfile
-            docker compose restart caddy
+            if ! docker compose restart caddy; then
+                restore_previous_stack
+                error "Upgrade failed restarting caddy after the onion address was captured — see the error above."
+            fi
         fi
     fi
-    update_current_symlink # #455: only a SUCCESSFUL upgrade moves the `current ->` pointer
-    # #33: converge the control-runner units on the current toggle — LAST, and deliberately after
-    # update_current_symlink. #1070: a fresh-dir one-click deploy runs this function from the NEW
-    # version dir while `current ->` still points at the old one, so provisioning it early (where it
-    # used to sit, before the image gate) pointed the units at a directory that had not become the
-    # install yet. Any abort in between — the image gate, a failed pull, a health-gate failure —
-    # then left the path unit watching a spool the running dashboard never writes to, silently
-    # killing the control channel and with it the one-click upgrade that would have fixed it. The
-    # units are host-global and name an absolute path, so the only safe moment to repoint them is
-    # after this dir IS `current`. A failure before here now leaves the old install's units intact
-    # and still serving. Do not move this back above the pull.
-    # `steal`: this dir just became `current`, so repointing the units here is the definition of a
-    # legitimate takeover — the old versioned dir still exists (it is the rollback), and without
-    # the escape the ownership guard would refuse and leave the units on the previous install.
+    if ! wait_services_healthy; then
+        restore_previous_stack
+        error "Upgrade aborted: services failed to become healthy — see the warning above."
+    fi
+    update_current_symlink
     provision_control_runner steal
     provision_egress_check_units steal
     provision_lan_guard_check_units steal

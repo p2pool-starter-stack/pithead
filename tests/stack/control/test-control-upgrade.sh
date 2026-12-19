@@ -63,7 +63,7 @@ upg_step_order() { # <verify_release_images body> — the step markers stack_upg
         eval "verify_release_images() { $1 }"
         compose_up_checked() { echo compose; }
         update_current_symlink() { echo symlink; }
-        provision_control_runner() { echo provision; }
+        provision_control_runner() { echo provision; } && wait_services_healthy() { return 0; }
         stack_upgrade
     ) | grep -xE 'verify|compose|symlink|provision' | tr '\n' ','
 }
@@ -677,6 +677,7 @@ assert_eq "failed fresh-dir upgrade leaves the old install intact" "$(cat "$VUPG
 assert_eq "failed fresh-dir upgrade wrote the result to the new spool too" "$(jq -r '.status' "$VNEW/data/control/results/$UUPG.json" 2>/dev/null)" "failed"
 assert_contains "failed fresh-dir result still names the rollback dir (#637)" \
     "$(jq -r '.rollback // ""' "$VUPG/data/control/results/$UUPG.json" 2>/dev/null)" "/deploy629/pithead-v1.3.1"
+assert_contains "failed fresh-dir recovery gives the previous dir's restart command, not a claim the old containers survived (#4393)" "$(jq -r '.recovery' "$VUPG/data/control/results/$UUPG.json" 2>/dev/null)" "restarts its stack from $VUPG; if the log says that restart failed, run: cd $VUPG && ./pithead up."
 
 # Data inside the install dir (the pre-#455 default): a dir swap would strand it — the runner
 # must fall back to the in-place path: no sibling dir, the new release lands in THIS dir.
