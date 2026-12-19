@@ -36,10 +36,16 @@ redact_it_password() {
                 }
             }
             if (!hit) { print line; next }
-            out = ""; run = 0
-            for (k = 1; k <= length(line); k++) {
-                if (k in m) { if (!run) out = out "<redacted>"; run = 1 }
-                else { out = out substr(line, k, 1); run = 0 }
+            out = ""; L = length(line); k = 1
+            while (k <= L) {
+                if (k in m) {
+                    out = out "<redacted>"
+                    while (k <= L && (k in m)) k++
+                } else {
+                    b = k
+                    while (k <= L && !(k in m)) k++
+                    out = out substr(line, b, k - b)
+                }
             }
             print out
         }' <(printf '%s\n' "${parts[@]}") -

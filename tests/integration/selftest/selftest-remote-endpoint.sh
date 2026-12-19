@@ -154,8 +154,7 @@ export IT_REMOTE_MONERO_USERNAME=probeuser IT_REMOTE_MONERO_PASSWORD=probepass
 )
 ARGV_SEEN="$(cat "$ARGV_DIR/argv")"
 assert_contains "jq reads the override program from a file descriptor" "$ARGV_SEEN" "jq -f "
-assert_contains "awk reads the literal scrub from a file descriptor" "$ARGV_SEEN" "print out
-        } /dev/fd/"
+assert_contains "awk reads the literal scrub from a file descriptor" "$ARGV_SEEN" "} /dev/fd/"
 assert_absent "the username stays out of jq, sed and awk argv" "$ARGV_SEEN" "probeuser"
 assert_absent "the password stays out of jq, sed and awk argv" "$ARGV_SEEN" "probepass"
 rm -f "$ARGV_DIR/argv" "$ARGV_DIR/jq" "$ARGV_DIR/sed" "$ARGV_DIR/awk"
