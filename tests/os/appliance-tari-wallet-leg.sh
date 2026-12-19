@@ -114,8 +114,6 @@ mv config.json.tari-wallet-test config.json
     else
         bad "Tari wallet: the wallet health status is '${health:-unavailable}', not healthy"
     fi
-    # Read from inside the container: the mount root it sees is the volume root, whatever the engine
-    # named the volume (job 1512's by-name lookup found none on this channel).
     owner=$(_ssh "podman exec tari-wallet stat -c %u /var/tari/wallet" 2>/dev/null | tr -d '\r\n')
     if [ "$owner" = 1000 ]; then
         ok "Tari wallet: the wallet volume root is owned by the image's uid 1000"

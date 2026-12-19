@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-#
-# Self-test for safety_restore_exact naming WHICH check failed (#2062, #2362).
-#
-# The function used to fold five independent failure points (restore, up, health, config,
-# secrets) into one boolean via a chained `||`, so every rollback failure reported the same
-# generic "restore/apply/health/config/secret verification failed" — job 510 hit this reading a
-# real tier4 rollback failure and there was no way to tell which check actually
-# failed from the log. Fixed by testing each disjunct in order and recording which one fired in
-# SAFETY_RESTORE_FAIL_REASON; this file pins that each failure mode is named distinctly.
-#
-# A separate file because selftest-live-gates.sh, which already exercises
-# safety_restore_exact's stack-recovery behaviour, sits ON its lint-file-budget ceiling (453);
-# the runner globs `selftest*.sh` (Makefile:43), so a new file needs no registration.
-#
-# Run: tests/integration/selftest/selftest-safety-restore-reason.sh
 set -uo pipefail
 
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

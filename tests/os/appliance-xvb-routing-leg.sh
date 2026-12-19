@@ -34,12 +34,6 @@ _xvb_proxy_ready_payload() {
         base64 | tr -d '\n'
 }
 
-# algo_service.switch_miners swallows a not-yet-listening API as a silent, logged no-op (its
-# get_config returns falsy, so it never calls update_config and never touches state) — exactly the
-# shape job 629 hit: mode stayed null and pools stayed the single-entry startup config. The gate's
-# own start of the proxy can land a second before this, and the container healthcheck (#904) gates
-# nothing, so poll the SAME get_config() call switch_miners depends on: "ready" means what the
-# actuator needs, not just an open port. The wait starts nothing; the released gate owns the proxy.
 _xvb_wait_for_proxy_api() { # -> 0 once the proxy answers a real get_config()
     local deadline payload
     payload="$(_xvb_proxy_ready_payload)"
@@ -57,24 +51,14 @@ _xvb_real_tor_fetch() {
     _xvb_guest_python "$payload"
 }
 
-# #2726 (job 1194): a Tor circuit read-timing out against a third-party host says nothing about the
-# stack, so retry. Each attempt runs the whole audit-hook probe: a retry never passes non-Tor egress.
 _xvb_real_tor_fetch_retry() {
     _xvb_real_tor_fetch || { sleep 15 && _xvb_real_tor_fetch; } || { sleep 15 && _xvb_real_tor_fetch; }
 }
 
-# The last guest-side stderr _ssh captured, folded onto one line for a verdict message. Throwing
-# this away is why #2321 was filed off job 442 with no diagnostic: the row said the actuator failed
-# and the guest's own traceback — the only thing that says whether the leg or the product is at
-# fault — died with the redirect.
 _xvb_guest_stderr() {
     tr -d '\r' <"${SSH_ERR:-/dev/null}" 2>/dev/null | os_redact_addr | grep -v '^[[:space:]]*$' | tail -3 | tr '\n' ';'
 }
 
-# Tor reports healthy only at bootstrap TAG=done (build/tor/healthcheck.sh) — the product's own
-# definition of "can route". The stats request below is a REAL clearnet fetch through that SOCKS,
-# so firing it the moment the containers appear raced a Tor that was still bootstrapping: jobs 264,
-# 276 and 520 all died there while the same runs proved Tor healthy minutes later (#2253).
 _xvb_wait_for_tor() { # -> 0 once tor is healthy; on timeout echoes the last status it read
     local deadline status=""
     deadline=$(($(date +%s) + ${XVB_TOR_READY_TIMEOUT:-300}))
@@ -93,10 +77,6 @@ _xvb_route_is() { # <route-json> <mode> <tor-routed: true|false>
         >/dev/null 2>&1
 }
 
-# #2708 (job 1172), #2737 (job 1208): a single switch can still die to a transient guest-side
-# timeout, so each direction retries until its route confirms. The retries no longer restart the
-# proxy against a holding gate (#2733: that fight is what stranded the guest on XvB); the leg runs
-# only where the gate is released. Prints the last route it read either way.
 _xvb_actuate() { # <mode> <tor-routed: true|false> -> 0 once confirmed, 1 on timeout
     local deadline pools="" payload
     payload="$(_xvb_payload "$1")"
@@ -163,12 +143,6 @@ phase_provision_xvb_routing() {
         return 1
     fi
     _xvb_routing_actuation || rc=1
-    # Re-assert P2POOL when the actuation bailed mid-transition, so the rows after this one do not
-    # run against a dashboard still persisting XVB. The proxy is left to the gate: the reserved-node
-    # restore that follows re-holds it (job 2241, 15:12:19). #2708: the retry+confirm loop
-    # already ran once inside the actuation, so a bare `|| true` here would repeat the very
-    # silent-swallow that issue exists to kill — a fallback restore that also fails is a counted,
-    # named diagnostic instead, so nothing downstream mistakes a still-misrouted guest for a clean one.
     if [ "$rc" -ne 0 ]; then
         if ! gate="$(_xvb_wait_for_gate_release)"; then
             bad "guest left routed to XvB after the leg failed — sync gate never read released with xmrig-proxy running twice within ${XVB_GATE_RELEASE_TIMEOUT:-300}s before fallback P2POOL restore (last: $gate) $(_xvb_proxy_diag)"
@@ -182,10 +156,6 @@ phase_provision_xvb_routing() {
 
 _xvb_self_test() (
     local f=0 payload real_guest_python && { _xvb_diag_self_test || f=1; } # first: _xvb_guest_python is still real
-    # #2712 (job 1141): a single gate-driven xmrig-proxy outage ran ~59s, so the wait's own default
-    # must stay wide enough to survive one — this is a source check, not a timed run, because a real
-    # 150s wait has no place in a unit self-test. Both defaults (the wait's own and the row message's)
-    # have to move together or the failure message misreports what the leg actually waited for.
     declare -f _xvb_wait_for_proxy_api | grep -q ':-150' &&
         declare -f _xvb_actuate | grep -q ':-150' &&
         declare -f phase_provision_xvb_routing | grep -q ':-150' || {
@@ -268,8 +238,6 @@ _xvb_self_test() (
     XVBT_XVB_JSON="$xvb_ok" XVBT_P2P_JSON="$p2p_ok"
     _xvb_case "a clean transition reports three green rows and rc 0" 3 0 0
 
-    # #2708 (job 1172), #2737 (job 1208): a switch that hits a transient timeout must retry until
-    # its route confirms, not strand the guest on XvB.
     XVBT_MISSES=1
     _xvb_case "a switch that times out once and then succeeds is NOT a red row" 3 0 0
     XVBT_MISSES=0
@@ -286,16 +254,12 @@ _xvb_self_test() (
     XVBT_TOR_HEALTH=starting XVB_TOR_READY_TIMEOUT=2
     _xvb_case "a Tor that never bootstraps is a counted red row before any request is made" 0 1 1
     XVBT_TOR_HEALTH=healthy XVB_TOR_READY_TIMEOUT=300
-    # #2726 (job 1194): one Tor read timeout then an answer is green; three misses stay red.
     : >"$XVBT_FETCH_CALLS" && XVBT_FETCH_FAILS=1
     _xvb_case "a real XvB request that times out once and then answers is NOT a red row" 3 0 0
     : >"$XVBT_FETCH_CALLS" && XVBT_FETCH_FAILS=99
     _xvb_case "an unreachable real XvB request over guest Tor is a counted red row" 0 1 1
     [ "$(wc -c <"$XVBT_FETCH_CALLS")" = 3 ] || { echo "xvb self-test: fetch not tried 3 times" >&2 && f=$((f + 1)); }
     XVBT_FETCH_FAILS=0
-    # Job 629's own cause: xmrig-proxy started but its API never answered before the actuator was
-    # tried, so the switch silently no-opped. That must be a counted red row on its own, before the
-    # actuator ever runs — not the actuator's "could not switch" row, which would misname the cause.
     XVBT_PROXY_READY_RC=1
     _xvb_case "an xmrig-proxy API that never answers after starting is a counted red row" 1 1 1
     XVBT_PROXY_READY_RC=0

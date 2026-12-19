@@ -1,15 +1,6 @@
 # shellcheck shell=bash
 # Sourced by appliance-xvb-routing-leg.sh; kept apart to hold that file under its budget.
 
-# #2733: on this unsynced guest the #35 sync gate holds p2pool and xmrig-proxy stopped and re-stops
-# the proxy every cycle (jobs 130, 2241: a stop every 30-45s for the whole leg). A leg that restarts
-# the proxy against that hold fights the product and loses whenever the restarted proxy is not
-# reachable before the next stop. The leg therefore runs only where the gate is released: after the
-# reserved-node approval dials synced nodes (job 2241: the gate started both at 15:11:13, 6s after
-# the commit) and before its restore re-holds them. This reads the gate the way the dashboard does:
-# its persisted latch says released and no full sync-gate-reset marker overrides it (a Tari-only
-# one keeps an earned release, data_gates.py). Read-only, as the integration sampler reads it: the
-# dashboard's StateManager would open the live database for writing every poll.
 _xvb_gate_payload() {
     printf '%s\n' "import json, os, sqlite3, stat" \
         "from mining_dashboard.config.config import DB_FILE_PATH" \

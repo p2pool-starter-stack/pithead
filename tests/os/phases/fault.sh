@@ -50,16 +50,10 @@ phase_fault() {
             bad "A$i: could not set the console aside before restarting the guest — its boot could not be judged, so the leg stops here"
             return
         }
-        # A start that fails leaves no guest to judge: that is the harness, not a brick (#2746:
-        # jobs 220 and 129 read an A1 console with not one byte after the cut).
         start_out=$(virsh start "$VM" 2>&1) || {
             bad "A$i: virsh start failed after the cut, so no boot was judged: $(tr -s '\n' ' ' <<<"$start_out" | cut -c1-200)"
             return
         }
-        # A hard power cycle can hand the guest a NEW DHCP lease; without re-reading it here,
-        # _wait_ssh spends its whole budget probing the address it held before the cut (#2381:
-        # bench-ci job 101 read a booted, unreachable guest as BRICKED — an "all"-phase run had let
-        # the lease this address was based on age out before the fault phase even started).
         _wait_dhcp_ip 60 || true
         if _wait_ssh 300; then
             marker=$(_marker)
@@ -145,8 +139,6 @@ phase_fault() {
         bad "B: could not set the console aside before restarting the guest — its boot could not be judged, so the leg stops here"
         return
     }
-    # A start that fails leaves no guest to judge: that is the harness, not a brick (#2746:
-    # jobs 220 and 129 read an A1 console with not one byte after the cut).
     start_out=$(virsh start "$VM" 2>&1) || {
         bad "B: virsh start failed after the cut, so no boot was judged: $(tr -s '\n' ' ' <<<"$start_out" | cut -c1-200)"
         return

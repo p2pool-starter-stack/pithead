@@ -1,28 +1,8 @@
 # shellcheck shell=bash
 : "${INTEGRATION_RUN_SUITE:?source via the suite runner}"
-# --- Tari stranded leg (--tari-stranded, #2464) -----------------------------
-# A live Tari node that cannot reach a peer must stop reading healthy. An iptables rule in the tari
-# container's own network namespace drops its traffic to the tor container, so the process, its gRPC
-# and P2Pool's merge-mine channel all stay up while its peers vanish and its tip freezes: the #2465
-# shape. Asserts, on the real clocks (tari_health.py): the node's first 0-peer reading (latency recorded);
-# amber within OFFLINE (10 min) of it + one poll; red,
-# doctor non-zero, the panel, status and the alert within TIP_STALE (30 min) + one poll; no automatic
-# remediation (neither tari nor p2pool restarts while red: detection only, #2827 has remediation);
-# then, the rule removed, the node rejoins on its own, the verdict returns to green without a
-# restart, and the recovery note is sent. Opt-in, about an hour: never part of a preset.
-#
-# Why tari's namespace and not the host's DOCKER-USER chain: tari and tor share one Docker bridge, and
-# same-bridge traffic only traverses the host's FORWARD/DOCKER-USER when br_netfilter is on. Job 1315
-# put the rule in DOCKER-USER and the verdict stayed green for 30 minutes. A rule in tari's own OUTPUT
-# chain matches whatever the bridge does. It carries a fixed comment, dies with the namespace (any
-# tari restart clears it), is removed by an EXIT trap as well as the leg's own cleanup, and the leg
-# proves it is in place before it waits on a verdict and reports its drop counter when a wait fails.
 
 TARI_STRAND_TAG="pithead-e2e-fault-tari-stranded"
 TARI_POLL_SLACK=120 # one dashboard poll plus the harness's own 10 s sampling, with margin
-# The node reports its dead peers only once their connections time out, which varies: about 171 s in
-# job 1324, about 15.5 min in job 1611. So the leg waits (bounded) for the verdict's first zero-peer
-# reading, records that latency on its own row, and measures the 10-minute amber from it.
 TARI_DISCONNECT_MAX=1500
 
 # iptables inside the running tari container's network namespace; prints nothing when tari has no pid.
@@ -184,8 +164,6 @@ run_tari_stranded() {
     assert_eq "tari-stranded: red for 6+ min, p2pool not relaunched" "$(tari_started_at p2pool)" "$p2pool_start"
     assert_eq "tari-stranded: the fault is still in place (nothing cleared it)" "$(tari_strand_count)" "1"
 
-    # Recovery is the operator's; here, the fault going away. The node rejoins its peers on its own
-    # (job 1348 measured it), and the verdict must follow it back to green without a restart.
     it_step "recover: remove the rule; the node must rejoin and the verdict return to green…"
     tari_strand_remove_all
     t0=$(now_s)

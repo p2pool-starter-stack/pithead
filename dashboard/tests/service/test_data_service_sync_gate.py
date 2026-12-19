@@ -147,7 +147,6 @@ class TestSyncGateDecision:
                 await svc.run()
 
     async def test_peerless_restart_does_not_release_or_persist_the_latch(self, caplog):
-        # Job 722's shape: Tari off (non-blocking), monerod just restarted with no peers yet.
         svc, sm, proxy = _make_service()
         proxy.get_workers.return_value = {"workers": []}
         await self._iterate(svc, _TARI_SYNCED, get_info=_PEERLESS_RESTART, tari_required=False)

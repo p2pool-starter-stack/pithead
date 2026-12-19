@@ -273,7 +273,6 @@ restore_all() {
             warn "baseline recreation of test-checkout containers failed in $RESTORE_DIR"
             RESTORE_PROOF_FAILED=1
         fi
-        # Job 1677: status passed before the sync gate stopped p2pool. Wait for its release.
         if wait_synced 1500 restore && wait_bench_healthy 300 && wait_restore_mining_ready 1500; then
             restore_ready=1
         else

@@ -1,18 +1,4 @@
 #!/usr/bin/env bash
-# tor's own account of a failed healthcheck (#2359), a recurrence of #1945's unresolved half.
-# Sourced by tests/os/run.sh; uses its _ssh and its indentation idiom. Kept out of
-# failure-evidence.sh, which is already at its docs/dev/file-budget.tsv ceiling — the same
-# reason zero-container-evidence.sh lives apart from it.
-#
-# Job 40's guest firstboot journal showed the compose orchestration's own verdict — "dependency
-# tor failed to start" / "container tor is unhealthy" — but never tor's own log, so nobody could
-# tell WHY the healthcheck failed. Called from backup_failure_evidence(), which runs on the same
-# restore-leg source machine this failure mode occurs on.
-#
-# Job 1194 (#2725) printed this header and nothing under it: the guest was rebooting, and a dump
-# that reads nothing looked the same as one that was never asked. An ssh that fails (255) or hangs
-# into _ssh's timeout (124) now says so; any other code is a remote command's own. The bootstrap
-# and warn lines come from the whole log, since `--tail` drops tor's first minutes.
 tor_health_evidence() {
     printf '     --- guest evidence (#2359) ---\n'
     _ssh "echo '-- tor container state --'; podman ps -a --filter name=tor --format '{{.Names}} {{.Status}}' 2>&1

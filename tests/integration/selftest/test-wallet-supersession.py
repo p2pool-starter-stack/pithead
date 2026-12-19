@@ -47,7 +47,7 @@ class SupersessionTest(unittest.TestCase):
             "original_commit": "a" * 40,
             "successor_job": 13,
             "successor_commit": "b" * 40,
-            "recovery_issues": ["bench-ci#1249", "bench-ci#1264"],
+            "recovery_issues": ["bench-ci#1", "bench-ci#2"],
         }
         self.saved = {p.name: p.read_bytes() for p in self.directory.iterdir()}
         self.docker.calls.clear()
