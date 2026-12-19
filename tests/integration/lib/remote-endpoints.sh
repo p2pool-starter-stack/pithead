@@ -47,3 +47,17 @@ remote_login_overrides() {
     }
     REMOTE_LOGIN_OVERRIDES=" monero.node_username=$IT_REMOTE_MONERO_USERNAME monero.node_password=$IT_REMOTE_MONERO_PASSWORD"
 }
+
+assert_remote_login_rendered() {
+    [ -n "$REMOTE_LOGIN_OVERRIDES" ] || return 0
+    local verdict
+    verdict="$(printf '%s\n%s\n' "$IT_REMOTE_MONERO_USERNAME" "$IT_REMOTE_MONERO_PASSWORD" | rx "$(monero_login_sh)"'
+        IFS= read -r want_u; IFS= read -r want_p;
+        if [ "$u" = "$want_u" ]; then printf "username=matches"; else printf "username=differs"; fi;
+        if [ "$p" = "$want_p" ]; then printf " password=matches"; else printf " password=differs"; fi' --stdin 2>/dev/null)"
+    if [ "$verdict" = "username=matches password=matches" ]; then
+        it_pass "the rendered node login equals the supplied pair"
+    else
+        it_fail "the rendered node login equals the supplied pair" "${verdict:-the rendered login could not be read}"
+    fi
+}

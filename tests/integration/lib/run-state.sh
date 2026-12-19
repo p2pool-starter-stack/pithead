@@ -110,6 +110,7 @@ assert_running_state() {
     it_pass "dashboard /api/state reachable"
     assert_miner_connection_live
 
+    [ "$mode" = "remote" ] && assert_remote_login_rendered
     wait_for 150 5 "monerod caught up (RPC)" monero_caught_up || true
     if monero_caught_up; then it_pass "monerod reports synced (RPC)"; elif [ $? = 1 ]; then it_fail "monerod reports synced (RPC)" "get_info answered: not synchronized"; else it_fail "monerod reports synced (RPC)" "get_info could not be asked — unreachable, refused, timed out or rejected"; fi
     # 4b. The node's ZMQ endpoint is a live ZMTP PUBLISHER (#1497) — strictly less than "publishes

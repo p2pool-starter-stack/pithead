@@ -352,10 +352,15 @@ control_units_verdict() { # <doctor-output>
     esac
 }
 
-monero_get_info_sh() {
+monero_login_sh() {
     printf '%s' 'dq() { case "$1" in \"*\") printf "%s" "$1" | jq -Rj "fromjson | gsub(\"[\$][\$]\"; \"\$\")" ;; *) printf "%s" "$1" ;; esac; };
         u=$(dq "$(grep -E "^MONERO_NODE_USERNAME=" .env 2>/dev/null | head -n 1 | cut -d= -f2-)");
-        p=$(dq "$(grep -E "^MONERO_NODE_PASSWORD=" .env 2>/dev/null | head -n 1 | cut -d= -f2-)");
+        p=$(dq "$(grep -E "^MONERO_NODE_PASSWORD=" .env 2>/dev/null | head -n 1 | cut -d= -f2-)");'
+}
+
+monero_get_info_sh() {
+    monero_login_sh
+    printf '%s' '
         url=$(grep -E "^MONERO_RPC_URL=" .env 2>/dev/null | cut -d= -f2-); [ -n "$url" ] || url=$(jq -r "if (.monero.mode // \"local\") == \"remote\" and .monero.remote.host then (.monero.remote.host | if contains(\":\") then \"[\" + . + \"]\" else . end) as \$host | \"http://\" + \$host + \":\" + ((.monero.remote.rpc_port // 18081) | tostring) else \"http://127.0.0.1:18081\" end" config.json 2>/dev/null); [ -n "$url" ] || url="http://127.0.0.1:18081";
         if [ -n "$u" ]; then body=$(printf "user = %s\n" "$(printf "%s:%s" "$u" "$p" | jq -Rs .)" | curl -fsS --max-time 8 --digest -K - "$url/get_info" 2>/dev/null);
         else body=$(curl -fsS --max-time 8 "$url/get_info" 2>/dev/null); fi;'
