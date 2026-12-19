@@ -33,6 +33,7 @@ case "$url" in
         exit 28
     fi
     if [ -n "${CURL_RC:-}" ] && [ "$CURL_RC" != "0" ]; then exit "$CURL_RC"; fi
+    if [ "$n" -le "${CURL_FAIL_TIMES:-0}" ]; then exit 56; fi
     if [ -n "${CURL_SLOW:-}" ]; then
         tail -c "+$((have + 1))" "${CURL_BUNDLE:?}" | head -c 300 >>"$out"
         sleep "$CURL_SLOW"
@@ -109,11 +110,20 @@ os_reset
 rm -f "$OSDIR"/pithead-os-v9.9.9.raucb* "$OSC/curl-count"
 os_intent "$UOS" os-download "v9.9.9"
 osrun >/dev/null
-osdl CURL_RC=56 >/dev/null
+osdl CURL_RC=56 PITHEAD_OS_DL_RETRY_DELAY=0 PITHEAD_OS_DL_MAX_ATTEMPTS=2 >/dev/null
 assert_eq "a failed transfer stores the failed outcome" "$(jq -r '.outcome' "$OSSTATE" 2>/dev/null)" "failed"
-assert_contains "the stored error says the download failed over Tor" "$(jq -r '.error' "$OSSTATE" 2>/dev/null)" "failed over Tor"
-assert_eq "the failed transfer is not retried within the loop" "$(cat "$OSC/curl-count")" "1"
+assert_contains "the stored error names the attempt cap" "$(jq -r '.error' "$OSSTATE" 2>/dev/null)" "did not finish within 2 attempts"
+assert_contains "the stored error carries the last failure" "$(jq -r '.error' "$OSSTATE" 2>/dev/null)" "failed over Tor"
+assert_eq "a failed transfer is retried within the loop" "$(cat "$OSC/curl-count")" "2"
 assert_eq "the request's result carries the failure reason" "$(jq -r '.status' "$OSRES/$UOS.json" 2>/dev/null)" "failed"
+os_reset
+
+rm -f "$OSDIR"/pithead-os-v9.9.9.raucb* "$OSC/curl-count"
+os_intent "$UOS" os-download "v9.9.9"
+osrun >/dev/null
+osdl CURL_FAIL_TIMES=1 PITHEAD_OS_DL_RETRY_DELAY=0 >/dev/null
+assert_eq "a transient failure does not end the download" "$(jq -r '.step' "$OSSTATE" 2>/dev/null)" "downloaded"
+assert_eq "the loop dialed again after the transient failure" "$(cat "$OSC/curl-count")" "2"
 os_reset
 
 UOSB="88888888-8888-4888-8888-888888888888"
@@ -140,9 +150,29 @@ assert_eq "the second request dialed nothing" "$(cat "$OSC/curl-count")" "1"
 wait "$dlpid" || true
 assert_eq "the loop finished with the page closed" "$(jq -r '.step' "$OSSTATE" 2>/dev/null)" "downloaded"
 assert_eq "the attached request receives the outcome" "$(jq -r '.status' "$OSRES/$UOSB.json" 2>/dev/null)" "downloaded"
+assert_eq "the first request receives the outcome too" "$(jq -r '.status' "$OSRES/$UOS.json" 2>/dev/null)" "downloaded"
 rm -f "$OSRES/$UOSB.json"
 os_reset
 
+rm -f "$OSDIR"/pithead-os-v9.9.9.raucb* "$OSC/curl-count"
+head -c 300 "$OSC/fixture.raucb" >"$OSDIR/pithead-os-v9.9.9.raucb.partial"
+printf '{"step":"downloading","version":"v9.9.9","bytes":300,"total":1000}\n' >"$OSSTATE"
+: >"$OSC/sysctl.log"
+os_intent "$UOS" os-download "v9.9.9"
+osrun >/dev/null
+assert_eq "a request for an interrupted download attaches to its state" "$(jq -r '.bytes' "$OSRES/$UOS.json" 2>/dev/null)" "300"
+assert_contains "the request relaunches the loop that died" "$(cat "$OSC/sysctl.log")" "os-download-run"
+os_reset
+guard() {
+    (cd "$OSC" && PATH="$OSC/bin:$PATH" PITHEAD_APPLIANCE=1 PITHEAD_OS_UPDATE_DIR="$OSDIR" \
+        bash -c 'source ./pithead >/dev/null 2>&1; OS_DL_CDIR="$PWD/data/control" OS_DL_TAG=v9.9.9 OS_DL_SIZE=1000 OS_DL_SIGNALLED="$1" os_download_exit_guard' _ "$1") >/dev/null 2>&1
+}
+guard 1
+assert_eq "a loop stopped by a signal leaves the download resumable" "$(jq -r '.step' "$OSSTATE" 2>/dev/null)" "downloading"
+guard 0
+assert_eq "a loop that died unexpectedly stores a failed outcome" "$(jq -r '.outcome' "$OSSTATE" 2>/dev/null)" "failed"
+assert_contains "the stored error says it stopped unexpectedly" "$(jq -r '.error' "$OSSTATE" 2>/dev/null)" "stopped unexpectedly"
+unset -f guard
 rm -f "$OSDIR"/pithead-os-v9.9.9.raucb* "$OSC/curl-count"
 head -c 300 "$OSC/fixture.raucb" >"$OSDIR/pithead-os-v9.9.9.raucb.partial"
 printf '{"step":"downloading","version":"v9.9.9","bytes":300,"total":1000}\n' >"$OSSTATE"

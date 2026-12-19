@@ -2018,16 +2018,20 @@ when there is a target to download.
 2. **Download.** The bundle (on the order of a gigabyte) lands on the data partition, over Tor,
    resumable. The request returns at once and the host carries the download on by itself, as a
    transient `pithead-os-download` unit running `pithead os-download-run`: each attempt is bounded
-   at 600 seconds (`PITHEAD_OS_DL_ATTEMPT`), the next one resumes from the bytes already fetched, and
-   the loop stops after 48 attempts (`PITHEAD_OS_DL_MAX_ATTEMPTS`). A closed page does not stop it. A
-   host restart does not either: the boot pass starts the loop again while the stored step is
-   still `downloading`, and the loop picks the partial file up. The host writes progress and the
+   at 600 seconds (`PITHEAD_OS_DL_ATTEMPT`) and the next one resumes from the bytes already
+   fetched. A failed attempt (Tor not yet up after a reboot, a dropped circuit) waits
+   `PITHEAD_OS_DL_RETRY_DELAY` seconds (60) and tries again; the loop gives up after 48 attempts
+   (`PITHEAD_OS_DL_MAX_ATTEMPTS`) or at once on an answer it must not trust (an oversized stream,
+   a non-2xx status, an off-host redirect). A closed page does not stop it. A host restart does not
+   either: the boot pass starts the loop again while the stored step is still `downloading`, and
+   the loop picks the partial file up. A loop that dies unexpectedly records a failed outcome; one
+   stopped by a signal, as at shutdown, stays resumable. The host writes progress and the
    outcome into `os-update-state.json`, which the dashboard snapshot carries as `os_update`:
    `step` is `downloading` with `bytes` and `total` while it runs, and `downloaded` when the bundle
    is complete. A download that ends in failure sets `step` back to `idle` and adds `outcome:
    "failed"` with the `error`, the bytes kept and the `total`; a fresh check or download request
    clears it. A new download request while the loop runs attaches to it instead of dialing again,
-   and a request for a different release is refused until the running one ends. The existing
+   and every attached request receives the outcome. A request for a different release is refused until the running one ends. The existing
    dialog still chains a request on each `partial` result; those requests attach to the running
    loop. Mining is unaffected, and the host refuses to start a download `/data` has no room for.
 3. **Verify.** Before anything touches a system slot, the host judges the downloaded file

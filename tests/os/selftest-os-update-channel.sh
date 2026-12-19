@@ -214,6 +214,12 @@ check_has "the loop refusal names the hop cap" "$(chresult .error)" "more than f
 check "the loop stops at the hop cap" "$(($(grep -c 'pithead-os-v9.9.9.raucb' "$SB/curl.log") - dials_before))" "5"
 ch_intent "$UC" os-download "v9.9.9"
 chrun >/dev/null
+chdl CH_STUB_RC=28 PITHEAD_OS_DL_RETRY_DELAY=0 PITHEAD_OS_DL_MAX_ATTEMPTS=2 >/dev/null
+check "a Tor timeout resolving the URL ends in a failed outcome" "$(chresult .status)" "failed"
+check_has "the timeout is retried to the attempt cap" "$(chresult .error)" "did not finish within 2 attempts"
+check_has "the failure keeps the last error" "$(chresult .error)" "timed out"
+ch_intent "$UC" os-download "v9.9.9"
+chrun >/dev/null
 chdl CH_REDIRECT=asset >/dev/null
 check "the asset host hop resolves and completes" "$(chresult .status)" "downloaded"
 check_has "bytes are fetched from the live asset host" "$(grep 'release-assets.githubusercontent.com' "$SB/curl.log" | tail -1)" "release-assets.githubusercontent.com/asset.bin"

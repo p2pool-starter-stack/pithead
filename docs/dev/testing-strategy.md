@@ -407,7 +407,7 @@ the situations above; `missing` means nothing does yet, with the issue that owns
 | `os-update` | covered | KVM (appliance-only verb) |
 | `factory-reset` | covered | KVM (appliance-only verb) |
 | `control-run-pending` | covered | DIY bench |
-| `os-download-run` | covered | KVM update phase (appliance-only verb); tier-1 `tests/stack/appliance` drives the loop directly |
+| `os-download-run` | covered | KVM update phase, where the dashboard download action starts it as the `pithead-os-download` unit (appliance-only verb); tier-1 `tests/stack/appliance` drives the loop directly |
 | `egress-run-pending` | covered | firewall-on clearnet sync on the DIY bench |
 | `egress-status` | covered | DIY bench (fault-injection leg, #2599) |
 | `lan-guard-check` | covered | DIY bench (LAN rule flush leg, #2846) |
