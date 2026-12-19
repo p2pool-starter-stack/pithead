@@ -143,8 +143,8 @@ case "$ntfy_tok_msg" in
 *oldntfysec* | *newntfysec*) bad "ntfy token value not leaked in preview" "leaked: $ntfy_tok_msg" ;;
 *) ok "ntfy token value not leaked in preview" ;;
 esac
-assert_contains "notify tor opt-out warns about IP exposure" \
-    "$(run_sourced "$SANDBOX" describe_change NOTIFY_TOR true false)" "see this host's IP"
+assert_contains "notify tor change states the routing rule" \
+    "$(run_sourced "$SANDBOX" describe_change NOTIFY_TOR true false)" "private IP literal host and ride Tor otherwise"
 case "$tg_tok_msg" in
 *oldsecret* | *newsecret*) bad "telegram token value not leaked in preview" "leaked: $tg_tok_msg" ;;
 *) ok "telegram token value not leaked in preview" ;;
