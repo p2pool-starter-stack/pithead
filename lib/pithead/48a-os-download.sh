@@ -44,13 +44,16 @@ os_download_attach() {
 
 os_download_launch() {
     command -v systemd-run >/dev/null 2>&1 || return 1
-    if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet pithead-os-download.service 2>/dev/null; then
-        return 0
-    fi
-    systemd-run --quiet --no-block --collect --unit=pithead-os-download \
+    systemd-run --quiet --no-block --collect --unit="pithead-os-download-$(date +%s)-$$" \
         --description="pithead OS update download" \
         --working-directory="$PWD" --setenv="PITHEAD_ENGINE=$(container_engine)" \
         "$PWD/pithead" os-download-run >/dev/null 2>&1
+}
+
+os_download_have() {
+    local part
+    part="$(os_update_staging_dir)/pithead-os-$1.raucb.partial"
+    if [ -f "$part" ]; then wc -c <"$part" | tr -d ' '; else printf 0; fi
 }
 
 os_download_resume() {
@@ -73,7 +76,7 @@ os_download_progress() {
 os_download_fail() {
     local cdir="$1"
     os_state_write "$cdir" "$(jq -n --arg v "$2" --argjson b "$3" --argjson t "$4" --arg e "$5" \
-        '{step:"idle",version:$v,outcome:"failed",bytes:$b,total:$t,error:$e,ts:(now|floor)}')"
+        '{step:"idle",version:$v,outcome:"failed",bytes:$b,total:$t,error:$e,ts:(now|floor)}')" || OS_DL_STUCK=1
     os_download_publish "$cdir" "$(jq -n --arg e "$5" '{status:"failed",error:$e,ts:(now|floor)}')"
     control_audit "$cdir/audit/control.log" "$(os_download_request_ids | tail -n 1)" "host" "os-download" "failed"
 }
@@ -81,7 +84,7 @@ os_download_fail() {
 os_download_done() {
     local cdir="$1"
     os_state_write "$cdir" "$(jq -n --arg v "$2" --argjson b "$3" --argjson t "$4" \
-        '{step:"downloaded",version:$v,bytes:$b,total:$t,ts:(now|floor)}')"
+        '{step:"downloaded",version:$v,bytes:$b,total:$t,ts:(now|floor)}')" || OS_DL_STUCK=1
     os_download_publish "$cdir" "$(jq -n --arg v "$2" --argjson b "$3" --argjson r "$5" \
         '{status:"downloaded",version:$v,bytes:$b,resumed_from:$r,ts:(now|floor)}')"
     control_audit "$cdir/audit/control.log" "$(os_download_request_ids | tail -n 1)" "host" "os-download" "downloaded"
@@ -118,7 +121,7 @@ control_os_download() {
     if [ "$cur_step" = "downloading" ] && [ "$cur_tag" = "$tag" ]; then
         os_download_attach "$cdir" "$id"
         if ! os_download_running && ! os_download_launch; then
-            os_download_fail "$cdir" "$tag" "$have" "$size" "the background download could not be started — nothing was changed; retry, and check the host journal if this repeats."
+            os_download_fail "$cdir" "$tag" "$(os_download_have "$tag")" "$size" "the background download could not be started — nothing was changed; retry, and check the host journal if this repeats."
         fi
         return 0
     fi
@@ -158,6 +161,13 @@ os_download_attempt() {
     final="$osdir/pithead-os-$tag.raucb"
     part="$final.partial"
     [ -f "$part" ] && have=$(wc -c <"$part" | tr -d ' ')
+    if [ "$tag" != "$(jq -r '.tag // ""' "$(os_update_target_file)" 2>/dev/null)" ]; then
+        os_download_fail "$cdir" "$tag" "$have" "$size" "the checked release changed while the download was running — check for updates and download again."
+        return 1
+    fi
+    if [ ! -f "$final" ] && [ "$size" -gt 0 ] && [ "$have" -eq "$size" ]; then
+        mv "$part" "$final" || true
+    fi
     if [ -f "$final" ]; then
         os_download_done "$cdir" "$tag" "$(wc -c <"$final" | tr -d ' ')" "$size" "$have"
         return 0
@@ -241,15 +251,19 @@ os_download_attempt() {
             '{status:"partial",version:$v,bytes:$b,total:$t,resumed_from:$r,ts:(now|floor)}')"
         return 2
     fi
+    if [ "$rc" -eq 23 ]; then
+        os_download_fail "$cdir" "$tag" "$bytes" "$size" "the download stopped because the bundle could not be written to /data — free space and retry; Retry resumes from the kept bytes."
+        return 1
+    fi
     OS_DL_LAST_ERROR="the download failed over Tor at $bytes of $size bytes"
     os_download_progress "$cdir" "$tag" "$bytes" "$size" "$have"
     return 3
 }
 
 os_download_exit_guard() {
-    [ "${OS_DL_SIGNALLED:-0}" != 1 ] || return 0
+    [ "${OS_DL_SIGNALLED:-0}" != 1 ] && [ "${OS_DL_ACTIVE:-0}" = 1 ] || return 0
     [ "$(jq -r '.step // ""' "$OS_DL_CDIR/results/os-update-state.json" 2>/dev/null)" = "downloading" ] || return 0
-    os_download_fail "$OS_DL_CDIR" "${OS_DL_TAG:-unknown}" 0 "${OS_DL_SIZE:-0}" "the background download stopped unexpectedly — nothing was installed; Retry resumes from the kept bytes."
+    os_download_fail "$OS_DL_CDIR" "${OS_DL_TAG:-unknown}" "$(os_download_have "${OS_DL_TAG:-unknown}")" "${OS_DL_SIZE:-0}" "the background download stopped unexpectedly — nothing was installed; Retry resumes from the kept bytes."
 }
 
 os_download_run() {
@@ -265,35 +279,39 @@ os_download_run() {
     state_file="$OS_DL_CDIR/results/os-update-state.json"
     trap 'OS_DL_SIGNALLED=1; exit 143' TERM INT HUP
     trap 'os_download_exit_guard; cleanup_env_staging' EXIT
-    while [ "$(jq -r '.step // ""' "$state_file" 2>/dev/null)" = "downloading" ]; do
+    while :; do
+        if [ "$(jq -r '.step // ""' "$state_file" 2>/dev/null)" != "downloading" ]; then
+            flock -u 8
+            [ "$(jq -r '.step // ""' "$state_file" 2>/dev/null)" = "downloading" ] || return 0
+            flock -n 8 || return 0
+        fi
         tag=$(jq -r '.version // ""' "$state_file" 2>/dev/null) || tag=""
         tagf=$(os_update_target_file)
         size=$(jq -r '.size // 0' "$tagf" 2>/dev/null) || size=0
-        OS_DL_TAG="$tag" OS_DL_SIZE="$size"
+        OS_DL_TAG="$tag" OS_DL_SIZE="$size" OS_DL_ACTIVE=1
         if [ "$tag" = "v$(os_running_version)" ]; then
             os_download_fail "$OS_DL_CDIR" "$tag" 0 "$size" "already on $tag, nothing to update."
-            return 0
-        fi
-        if ! os_release_tag_valid "$tag" || [ "$tag" != "$(jq -r '.tag // ""' "$tagf" 2>/dev/null)" ]; then
+        elif ! os_release_tag_valid "$tag" || [ "$tag" != "$(jq -r '.tag // ""' "$tagf" 2>/dev/null)" ]; then
             os_download_fail "$OS_DL_CDIR" "${tag:-unknown}" 0 0 "the checked release changed while the download was waiting — check for updates and download again."
-            return 0
-        fi
-        n=0
-        rc=0
-        OS_DL_LAST_ERROR=""
-        while [ "$n" -lt "$attempts" ]; do
-            n=$((n + 1))
+        else
+            n=0
             rc=0
-            os_download_attempt "$OS_DL_CDIR" "$tag" "$size" || rc=$?
-            case "$rc" in
-            0 | 1) break ;;
-            3) sleep "${PITHEAD_OS_DL_RETRY_DELAY:-60}" ;;
-            esac
-        done
-        if [ "$rc" -ge 2 ]; then
-            bytes=0
-            [ -f "$osdir/pithead-os-$tag.raucb.partial" ] && bytes=$(wc -c <"$osdir/pithead-os-$tag.raucb.partial" | tr -d ' ')
-            os_download_fail "$OS_DL_CDIR" "$tag" "$bytes" "$size" "the download did not finish within $attempts attempts — nothing was installed${OS_DL_LAST_ERROR:+; the last error was: $OS_DL_LAST_ERROR}. Retry resumes from where it stopped."
+            OS_DL_LAST_ERROR=""
+            while [ "$n" -lt "$attempts" ]; do
+                n=$((n + 1))
+                rc=0
+                os_download_attempt "$OS_DL_CDIR" "$tag" "$size" || rc=$?
+                case "$rc" in
+                0 | 1) break ;;
+                3) sleep "${PITHEAD_OS_DL_RETRY_DELAY:-60}" ;;
+                esac
+            done
+            if [ "$rc" -ge 2 ]; then
+                bytes=$(os_download_have "$tag")
+                os_download_fail "$OS_DL_CDIR" "$tag" "$bytes" "$size" "the download did not finish within $attempts attempts — nothing was installed${OS_DL_LAST_ERROR:+; the last error was: $OS_DL_LAST_ERROR}. Retry resumes from where it stopped."
+            fi
         fi
+        OS_DL_ACTIVE=0
+        [ "${OS_DL_STUCK:-0}" != 1 ] || return 0
     done
 }

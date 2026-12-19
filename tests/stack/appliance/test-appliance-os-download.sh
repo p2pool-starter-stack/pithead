@@ -153,6 +153,34 @@ assert_eq "the attached request receives the outcome" "$(jq -r '.status' "$OSRES
 assert_eq "the first request receives the outcome too" "$(jq -r '.status' "$OSRES/$UOS.json" 2>/dev/null)" "downloaded"
 rm -f "$OSRES/$UOSB.json"
 os_reset
+rm -f "$OSDIR"/pithead-os-v9.9.9.raucb* "$OSC/curl-count"
+os_intent "$UOS" os-download "v9.9.9"
+osrun >/dev/null
+osdl CURL_SLOW=30 >/dev/null &
+dlpid=$!
+seen=""
+for _ in $(seq 1 15); do
+    [ "$(jq -r '.bytes' "$OSSTATE" 2>/dev/null)" = "300" ] && seen=yes && break
+    sleep 1
+done
+loop_pid=""
+for q in "$dlpid" $(pgrep -P "$dlpid" 2>/dev/null) $(pgrep -P "$dlpid" 2>/dev/null | xargs -r -n1 pgrep -P 2>/dev/null); do
+    if tr '\0' ' ' <"/proc/$q/cmdline" 2>/dev/null | grep -q 'os-download-run'; then loop_pid=$q; fi
+done
+assert_eq "the running loop was found to signal" "$([ -n "$loop_pid" ] && echo found || echo missing)" "found"
+[ -z "$loop_pid" ] || kill -TERM "$loop_pid" 2>/dev/null || true
+wait "$dlpid" 2>/dev/null || true
+assert_eq "a loop stopped by SIGTERM keeps the step downloading" "$(jq -r '.step' "$OSSTATE" 2>/dev/null)" "downloading"
+assert_eq "a loop stopped by SIGTERM records no failure" "$(jq -r '.outcome // "none"' "$OSSTATE" 2>/dev/null)" "none"
+assert_eq "the bytes fetched before the signal are kept" "$(wc -c <"$OSDIR/pithead-os-v9.9.9.raucb.partial" | tr -d ' ')" "300"
+os_reset
+rm -f "$OSDIR"/pithead-os-v9.9.9.raucb* "$OSC/curl-count"
+head -c 1000 "$OSC/fixture.raucb" >"$OSDIR/pithead-os-v9.9.9.raucb.partial"
+printf '{"step":"downloading","version":"v9.9.9","bytes":1000,"total":1000}\n' >"$OSSTATE"
+osdl >/dev/null
+assert_eq "a partial that already holds every byte is promoted" "$(jq -r '.step' "$OSSTATE" 2>/dev/null)" "downloaded"
+assert_eq "the complete partial is promoted without a dial" "$(cat "$OSC/curl-count" 2>/dev/null || echo 0)" "0"
+rm -f "$OSDIR"/pithead-os-v9.9.9.raucb*
 
 rm -f "$OSDIR"/pithead-os-v9.9.9.raucb* "$OSC/curl-count"
 head -c 300 "$OSC/fixture.raucb" >"$OSDIR/pithead-os-v9.9.9.raucb.partial"
@@ -165,11 +193,13 @@ assert_contains "the request relaunches the loop that died" "$(cat "$OSC/sysctl.
 os_reset
 guard() {
     (cd "$OSC" && PATH="$OSC/bin:$PATH" PITHEAD_APPLIANCE=1 PITHEAD_OS_UPDATE_DIR="$OSDIR" \
-        bash -c 'source ./pithead >/dev/null 2>&1; OS_DL_CDIR="$PWD/data/control" OS_DL_TAG=v9.9.9 OS_DL_SIZE=1000 OS_DL_SIGNALLED="$1" os_download_exit_guard' _ "$1") >/dev/null 2>&1
+        bash -c 'source ./pithead >/dev/null 2>&1; OS_DL_CDIR="$PWD/data/control" OS_DL_TAG=v9.9.9 OS_DL_SIZE=1000 OS_DL_SIGNALLED="$1" OS_DL_ACTIVE="$2" os_download_exit_guard' _ "$1" "$2") >/dev/null 2>&1
 }
-guard 1
+guard 1 1
 assert_eq "a loop stopped by a signal leaves the download resumable" "$(jq -r '.step' "$OSSTATE" 2>/dev/null)" "downloading"
-guard 0
+guard 0 0
+assert_eq "a loop that already finished leaves a newer start alone" "$(jq -r '.step' "$OSSTATE" 2>/dev/null)" "downloading"
+guard 0 1
 assert_eq "a loop that died unexpectedly stores a failed outcome" "$(jq -r '.outcome' "$OSSTATE" 2>/dev/null)" "failed"
 assert_contains "the stored error says it stopped unexpectedly" "$(jq -r '.error' "$OSSTATE" 2>/dev/null)" "stopped unexpectedly"
 unset -f guard

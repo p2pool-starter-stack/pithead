@@ -2017,7 +2017,7 @@ when there is a target to download.
    minutes ago — retry in a few minutes"). Either way it is not instant on every click.
 2. **Download.** The bundle (on the order of a gigabyte) lands on the data partition, over Tor,
    resumable. The request returns at once and the host carries the download on by itself, as a
-   transient `pithead-os-download` unit running `pithead os-download-run`: each attempt is bounded
+   transient `pithead-os-download-<time>` unit running `pithead os-download-run` (a lock keeps it to one loop): each attempt is bounded
    at 600 seconds (`PITHEAD_OS_DL_ATTEMPT`) and the next one resumes from the bytes already
    fetched. A failed attempt (Tor not yet up after a reboot, a dropped circuit) waits
    `PITHEAD_OS_DL_RETRY_DELAY` seconds (60) and tries again; the loop gives up after 48 attempts
