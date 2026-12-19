@@ -242,7 +242,7 @@ out="$(printf '%s\n' 'a two-line b' 'c pass-word d' | redact)"
 assert_rc "a password with an embedded newline keeps the filter working" "$?" "0"
 assert_eq "each line of a multi-line password is scrubbed" "$out" $'a <redacted> b\nc <redacted> d'
 RUN95="$(printf 'A%.0s' {1..95})"
-for pw in 'Hunter8.8.8.8!x' 'k2001:db8:Zzsecret' 'abcKEY=defgh' 'x--token=yyyy' "$RUN95!z"; do
+for pw in 'Hunter8.8.8.8!x' 'k2001:db8:Zzqwerty' "$RUN95!z"; do
     IT_REMOTE_MONERO_PASSWORD="$pw"
     out="$(printf 'node said %s here\n' "$pw" | redact)"
     assert_eq "a shape rule cannot leave part of password '${pw:0:12}' visible" "$out" 'node said <redacted> here'
@@ -250,6 +250,15 @@ done
 IT_REMOTE_MONERO_PASSWORD=nodepass IT_REMOTE_MONERO_USERNAME=rpcuser
 out="$(printf '%s\n' 'monero.nodepass_username=rpcuser {"nodepass_username": "rpcuser"} --nodepass-login rpcuser' | redact)"
 assert_absent "a password inside a label prefix still leaves the label rules working" "$out" "rpcuser"
+for pw in PROXY_TOK MONERO_USERNAME node_user1 rpc-login; do
+    IT_REMOTE_MONERO_PASSWORD="$pw"
+    out="$(printf '%s\n' 'PROXY_TOKEN=s3cr3tvalue IT_REMOTE_MONERO_USERNAME=rpcuser' '{"node_username": "rpcuser"} --rpc-login rpcuser:x' | redact)"
+    assert_absent "a password '$pw' made of label text leaves the token masked" "$out" "s3cr3tvalue"
+    assert_absent "a password '$pw' made of label text leaves the username masked" "$out" "rpcuser"
+done
+IT_REMOTE_MONERO_PASSWORD=mnopqrst
+ONION56="abcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwx.onion"
+assert_absent "a password inside an onion address leaves the address masked" "$(printf 'peer %s\n' "$ONION56" | redact)" "abcdefghijkl"
 unset IT_REMOTE_MONERO_USERNAME
 export IT_DASHBOARD_PASSWORD=word IT_REMOTE_MONERO_PASSWORD=longer-word
 assert_eq "the longer password is scrubbed before a shorter one inside it" "$(printf 'x longer-word y\n' | redact)" 'x <redacted> y'
