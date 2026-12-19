@@ -1,18 +1,54 @@
 # shellcheck shell=bash
-# IT_DASHBOARD_PASSWORD (#2058) never renders onto the box, so none of lib.sh's redact()
-# KEY=value/JSON vocabulary ever meets it — it is a harness-local credential the box side
-# can't echo back. But the harness holds the exact VALUE, so scrub it by literal match
-# wherever text passes through redact() or it_fail, independent of shape or key name.
-# A no-op sed when the var is unset. Split out of lib.sh to fit the file-budget ratchet
-# (docs/dev/file-budget.tsv) — ceilings only move down, so a new file, not a grown one.
+REDACT_LABEL_WORDS="PASSWORD PASSWD SECRET TOKEN LOGIN USERNAME USER KEY WALLET_ADDRESS PING_URL EXPLORER_URL NTFY_URL WEBHOOK_URLS HASH_B64 PW_FP DONOR_ID SOURCE --WALLET --MERGE-MINE .ONION"
+redact_overlaps_label() {
+    local p="${1^^}" w i
+    for w in $REDACT_LABEL_WORDS; do
+        for ((i = 0; i + 3 <= ${#w}; i++)); do
+            [[ "$p" != *"${w:i:3}"* ]] || return 0
+        done
+    done
+    return 1
+}
 redact_it_password() {
-    if [ -n "${IT_DASHBOARD_PASSWORD:-}" ]; then
-        sed "s/$(printf '%s' "$IT_DASHBOARD_PASSWORD" | sed 's/[][\.*^$\/]/\\&/g')/<redacted>/g"
-    else
+    local v part
+    local -a parts=()
+    for v in "${IT_DASHBOARD_PASSWORD:-}" "${IT_REMOTE_MONERO_PASSWORD:-}"; do
+        while IFS= read -r part || [ -n "$part" ]; do
+            [ -n "$part" ] || continue
+            [ "${1:-}" != first ] || { [ "${#part}" -ge 8 ] && ! redact_overlaps_label "$part"; } || continue
+            parts+=("$part")
+        done <<<"$v"
+    done
+    if [ "${#parts[@]}" -eq 0 ]; then
         cat
+        return
     fi
+    LC_ALL=C awk '
+        NR == FNR { pw[++n] = $0; next }
+        {
+            line = $0; hit = 0; split("", m)
+            for (j = 1; j <= n; j++) {
+                off = 0
+                while ((i = index(substr(line, off + 1), pw[j])) > 0) {
+                    s = off + i
+                    for (k = s; k < s + length(pw[j]); k++) m[k] = 1
+                    hit = 1; off = s
+                }
+            }
+            if (!hit) { print line; next }
+            out = ""; L = length(line); k = 1
+            while (k <= L) {
+                if (k in m) {
+                    out = out "<redacted>"
+                    while (k <= L && (k in m)) k++
+                } else {
+                    b = k
+                    while (k <= L && !(k in m)) k++
+                    out = out substr(line, b, k - b)
+                }
+            }
+            print out
+        }' <(printf '%s\n' "${parts[@]}") -
 }
 
-# Assertion details may contain already-scrubbed KEY=value diagnostics on one folded line.
-# Share only the identity shape here: the full line filter would discard the useful tail.
 redact_onions() { sed -E 's/[a-z2-7]{56}\.onion/<redacted>.onion/g'; }

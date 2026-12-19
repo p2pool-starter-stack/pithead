@@ -317,17 +317,8 @@ zmq_publishes_probe() {
 # publisher. This corroborates the verdict with a witness the probe itself cannot see: did
 # monerod's own RPC state move at all while ZMQ was silent?
 
-# monero_chain_fingerprint — prints "<height> <tx_pool_size>" from monerod's own get_info, or
-# empty on any failure to ask. Same URL/creds resolution as monero_caught_up (lib.sh); duplicated
-# rather than shared because lib.sh sits at its file-budget ceiling (docs/dev/file-budget.tsv). A
-# WITNESS, not a health check: an unmoved fingerprint says nothing happened, not that the node is
-# healthy — the caller decides what that means.
 monero_chain_fingerprint() {
-    rx 'u=$(grep -E "^MONERO_NODE_USERNAME=" .env 2>/dev/null | cut -d= -f2-);
-        p=$(grep -E "^MONERO_NODE_PASSWORD=" .env 2>/dev/null | cut -d= -f2-);
-        url=$(grep -E "^MONERO_RPC_URL=" .env 2>/dev/null | cut -d= -f2-); [ -n "$url" ] || url=$(jq -r "if (.monero.mode // \"local\") == \"remote\" and .monero.remote.host then (.monero.remote.host | if contains(\":\") then \"[\" + . + \"]\" else . end) as \$host | \"http://\" + \$host + \":\" + ((.monero.remote.rpc_port // 18081) | tostring) else \"http://127.0.0.1:18081\" end" config.json 2>/dev/null); [ -n "$url" ] || url="http://127.0.0.1:18081";
-        if [ -n "$u" ]; then body=$(printf "user = %s\n" "$(printf "%s:%s" "$u" "$p" | jq -Rs .)" | curl -fsS --max-time 8 --digest -K - "$url/get_info" 2>/dev/null);
-        else body=$(curl -fsS --max-time 8 "$url/get_info" 2>/dev/null); fi;
+    rx "$(monero_get_info_sh)"'
         [ -n "$body" ] || exit 0; printf "%s" "$body" | jq -r "((.height // 0) | tostring) + \" \" + ((.tx_pool_size // 0) | tostring)" 2>/dev/null'
 }
 
