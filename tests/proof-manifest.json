@@ -2510,7 +2510,6 @@
             "fault_serial_mark",
             "fault_serial_since",
             "guest_node_readiness",
-            "have",
             "hostname_card_addresses",
             "hostname_identity_payload",
             "hostname_identity_verdict",

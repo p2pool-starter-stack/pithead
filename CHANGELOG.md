@@ -48,6 +48,14 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   later: a stopped node container that publishes nothing is no longer watched, a failed read of a
   running container still is, a configured LAN bind stays watched with every node stopped, and boot
   mentions the two-minute check only when it actually installed it (#4598).
+- The appliance support bundle keeps every boot of the journal when it is over its size cap (each
+  boot gets an equal share and the manifest lists the time ranges it dropped and kept), collapses
+  routine Podman health, API and exec events to a count per hour, collects every container's log
+  through the engine, reads the kernel log of earlier boots, and reports a unit that is not
+  installed as `missing` instead of a one-line `ok` file (#4595).
+- After a boot, the appliance waits up to a minute for an IPv4 address before rendering the
+  Caddyfile and certificate, and the address watch now runs while the boot unit is still starting,
+  so a late IPv4 address no longer stays out of the Caddyfile until the boot unit finishes (#4599).
 
 ### Security
 
