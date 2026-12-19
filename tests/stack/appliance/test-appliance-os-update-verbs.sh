@@ -225,32 +225,8 @@ assert_contains "the refusal names free space" "$(jq -r '.error' "$OSRES/$UOS.js
 assert_eq "no bundle bytes landed" "$(find "$OSDIR" -name '*.raucb*' | wc -l | tr -d ' ')" "0"
 os_reset
 
-# The attempt window closes mid-transfer: partial result, partial file KEPT for the resume.
-os_intent "$UOS" os-download "v9.9.9"
-osrun CURL_RC=28 CURL_PARTIAL_BYTES=300 >/dev/null
-assert_eq "a mid-transfer timeout reports partial" "$(jq -r '.status' "$OSRES/$UOS.json" 2>/dev/null)" "partial"
-assert_eq "partial reports the bytes so far" "$(jq -r '.bytes' "$OSRES/$UOS.json" 2>/dev/null)" "300"
-assert_eq "the partial file is kept for the resume" "$(wc -c <"$OSDIR/pithead-os-v9.9.9.raucb.partial" | tr -d ' ')" "300"
-os_reset
-
-# The retry RESUMES: curl is asked to continue (-C -) and the result names where it picked up.
-os_intent "$UOS" os-download "v9.9.9"
-osrun >/dev/null
-assert_eq "the resumed download completes" "$(jq -r '.status' "$OSRES/$UOS.json" 2>/dev/null)" "downloaded"
-assert_eq "the resume started from the kept bytes" "$(jq -r '.resumed_from' "$OSRES/$UOS.json" 2>/dev/null)" "300"
-assert_contains "curl was asked to continue the transfer" "$(cat "$OSC/curl.log")" "-C -"
-assert_eq "the staged bundle is complete" "$(wc -c <"$OSDIR/pithead-os-v9.9.9.raucb" | tr -d ' ')" "1000"
-assert_eq "the state file records the staged download" "$(jq -r '.step' "$OSSTATE" 2>/dev/null)" "downloaded"
-os_reset
-# A repeated download of a staged bundle is an idempotent no-op, not a re-download.
-dials_before=$(grep -c 'releases/download' "$OSC/curl.log" || true)
-os_intent "$UOS" os-download "v9.9.9"
-osrun >/dev/null
-assert_eq "an already-staged bundle answers downloaded" "$(jq -r '.status' "$OSRES/$UOS.json" 2>/dev/null)" "downloaded"
-assert_eq "no second transfer for a staged bundle" "$(grep -c 'releases/download' "$OSC/curl.log" || true)" "$dials_before"
-os_reset
-
 # os-verify: signature first — a mis-signed file is refused AND deleted, no override.
+cp "$OSC/fixture.raucb" "$OSDIR/pithead-os-v9.9.9.raucb"
 os_intent "$UOS" os-verify
 osrun RAUC_SIG_FAIL=1 >/dev/null
 assert_eq "a mis-signed bundle is rejected" "$(jq -r '.status' "$OSRES/$UOS.json" 2>/dev/null)" "rejected"
@@ -448,7 +424,3 @@ assert_eq "the throttle is still held after a rate-limit refusal" \
     "$([ -f "$OSDIR/.check-stamp" ] && echo held || echo released)" "held"
 os_reset
 rm -f "$OSDIR/target.json" "$OSDIR/.check-stamp" "$OSDIR/.check-stamp-short"
-
-unset -f osrun os_intent os_reset os_restage
-rm -rf "$OSC"
-unset OSC OSREQS OSRES OSSTATE OSDIR UOS UOS2 dials_before

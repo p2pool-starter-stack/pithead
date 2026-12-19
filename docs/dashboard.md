@@ -2016,9 +2016,20 @@ when there is a target to download.
    after a failed or in-flight check is refused outright ("an update check ran less than 10
    minutes ago — retry in a few minutes"). Either way it is not instant on every click.
 2. **Download.** The bundle (on the order of a gigabyte) lands on the data partition, over Tor,
-   resumable: a dropped connection or a closed page keeps the bytes already fetched, and Retry
-   continues from there instead of starting over. Mining is unaffected, and the host refuses to
-   start a download `/data` has no room for.
+   resumable. The request returns at once and the host carries the download on by itself, as a
+   transient `pithead-os-download` unit running `pithead os-download-run`: each attempt is bounded
+   at 600 seconds (`PITHEAD_OS_DL_ATTEMPT`), the next one resumes from the bytes already fetched, and
+   the loop stops after 48 attempts (`PITHEAD_OS_DL_MAX_ATTEMPTS`). A closed page does not stop it. A
+   host restart does not either: the boot pass starts the loop again while the stored step is
+   still `downloading`, and the loop picks the partial file up. The host writes progress and the
+   outcome into `os-update-state.json`, which the dashboard snapshot carries as `os_update`:
+   `step` is `downloading` with `bytes` and `total` while it runs, and `downloaded` when the bundle
+   is complete. A download that ends in failure sets `step` back to `idle` and adds `outcome:
+   "failed"` with the `error`, the bytes kept and the `total`; a fresh check or download request
+   clears it. A new download request while the loop runs attaches to it instead of dialing again,
+   and a request for a different release is refused until the running one ends. The existing
+   dialog still chains a request on each `partial` result; those requests attach to the running
+   loop. Mining is unaffected, and the host refuses to start a download `/data` has no room for.
 3. **Verify.** Before anything touches a system slot, the host judges the downloaded file
    locally: the RAUC signature against the machine's baked release keys, the machine-class
    `compatible` stamp, and the version — an older release, or one below the
