@@ -1,7 +1,7 @@
 FROM golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS gobuild
 
-ARG COMPOSE_COMMIT=ed25575984c8dbd1ad137c93002d782f52478809
-ARG COSIGN_COMMIT=0e48502cf5ef34e2e60bbd3617aa19945712f705
+ARG COMPOSE_COMMIT=aee88dcde588d9dc7d8d2902f97b6b5502fdb771
+ARG COSIGN_COMMIT=e5a0818ca5729481095773409e9c1b60cc278e8d
 ARG COMPOSE_GO_RAISES="golang.org/x/net@v0.62.0 github.com/klauspost/compress@v1.20.2"
 ARG COSIGN_GO_RAISES="golang.org/x/net@v0.62.0 github.com/klauspost/compress@v1.20.2"
 ENV CGO_ENABLED=0
@@ -41,7 +41,7 @@ RUN COMPOSE_VERSION="$(/tools/module-version.sh /tools/compose/go.mod github.com
     && go version /out/cosign | grep -qxF "/out/cosign: $(go env GOVERSION)" \
     && go version -m /out/docker-compose | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/klauspost/compress[[:space:]]+v1\.20\.2[[:space:]]' \
     && go version -m /out/cosign | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/klauspost/compress[[:space:]]+v1\.20\.2[[:space:]]' \
-    && go version -m /out/cosign | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/go-jose/go-jose/v4[[:space:]]+v4\.1\.6[[:space:]]'
+    && go version -m /out/cosign | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/go-jose/go-jose/v4[[:space:]]+v4\.1\.9[[:space:]]'
 
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
