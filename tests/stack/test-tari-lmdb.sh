@@ -23,9 +23,6 @@ assert_eq "tari lmdb: each grow adds at least 1 GiB (#2593)" \
 assert_eq "tari lmdb: only keys LMDBConfig accepts (#2593)" \
     "$(tl_lmdb | sed 's/ *=.*//' | grep -cvxE 'init_size_bytes|grow_size_bytes|resize_threshold_bytes|no_read_ahead|compaction_min_free_bytes')" "0"
 
-# A migration failure exits minotari_node with 114 (DatabaseError). The real wrapper runs against a
-# stub node that exits 114, so the container's exit code is the node's: nothing in the chain may run
-# it as a child and exit 0 afterwards.
 TL_DIR="$SANDBOX/tari-exit"
 mkdir -p "$TL_DIR/bin"
 printf '#!/usr/bin/env bash\necho "$*" >"%s/node.args"\nexit 114\n' "$TL_DIR" >"$TL_DIR/bin/minotari_node"

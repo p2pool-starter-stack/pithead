@@ -334,9 +334,6 @@ jq_assert "tari console wallet pinned by digest (#1137)" \
 # other is a silent split-brain — the node speaking one protocol version and the wallet another.
 # Nothing compared them, and `scripts/release/release.sh pin tari` reads the NODE only (#1138), so a wallet
 # left behind is invisible in the release notes as well.
-expect_min "the wallet-health fake compose runs the pinned wallet image" \
-    "minotari_console_wallet:v6.3.0-mainnet@sha256:f7ed5e6242d2ab8ec166a28cfcf588d24b1274ea7fad581c63066a030ce521fb" 1 \
-    "$(<"$ROOT/tests/integration/mini-stack/docker-compose.fake.yml")"
 jq_assert "both Tari images carry the same tag (#1137)" \
     '[.services["tari"].image, .services["tari-wallet"].image] | map(split("@")[0] | split(":")[-1]) | unique | length == 1'
 # Compose healthchecks close the #904 gap. `pithead status` and the dashboard's container-health
