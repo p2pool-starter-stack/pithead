@@ -41,7 +41,7 @@ that is not the tagged one. Resolve it with
 `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`. The Go builder is pinned by digest at [1.27.4](https://go.dev/doc/devel/release#go1.27.0) to clear
 [CVE-2026-111943](https://github.com/p2pool-starter-stack/pithead/issues/3585)
 and [CVE-2026-97054](https://github.com/p2pool-starter-stack/pithead/issues/4265)
-in both binaries' standard library. Cosign v3.1.4 declares `go 1.27`, so the builder is a Go 1.27 image.
+in both binaries' standard library. Cosign v3.1.6 declares `go 1.27`, so the builder is a Go 1.27 image.
 
 The rootfs install list names `apt`, `gzip`, `libc-bin`, `libc6`, `libpcre2-8-0`, `libsqlite3-0`,
 `perl-base` and `zlib1g` only to pull the distro's security build past the digest-pinned base
@@ -53,10 +53,12 @@ Compose builds at v5.7.2, whose containerd v2.4.2 clears
 [CVE-2026-78661](https://github.com/p2pool-starter-stack/pithead/issues/3931) and klauspost/compress
 from v1.20.0 to v1.20.2 (#4713); Compose v5.7.2 already selects x/mod v0.41.0 and grpc v1.85.0.
 `COSIGN_GO_RAISES` raises x/net to v0.62.0 and klauspost/compress from v1.20.1 to v1.20.2
-(#4713): Cosign v3.1.4 already selects x/mod v0.41.0, grpc v1.84.0
-and go-jose/v4 v4.1.6 (the fix for
+(#4713): Cosign v3.1.6 already selects x/mod v0.43.0, grpc v1.85.0
+and go-jose/v4 v4.1.9 (carrying the v4.1.6 fix for
 [CVE-2026-116587](https://github.com/p2pool-starter-stack/pithead/issues/3761)),
-and a raise below a selected version would downgrade it.
+and a raise below a selected version would downgrade it. v3.1.6 is the floor: it is the first
+release clearing the four cosign advisories of 2026-12-03 — GHSA-2x42-5f92-cm4x,
+GHSA-vv3j-mww7-7h5p, GHSA-m887-h3mp-ww97 (CVE-2026-154345) and GHSA-8984-84r5-8mvx (#4868).
 The build raises compress to v1.20.2 in both binaries, past the fix for
 [CVE-2026-116591](https://github.com/p2pool-starter-stack/pithead/issues/4713), and the
 tools manifest keeps the same v1.20.2 floor on klauspost/compress so the manifest
