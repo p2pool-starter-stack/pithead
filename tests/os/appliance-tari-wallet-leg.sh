@@ -50,7 +50,7 @@ tari_wallet_stop_ok() { # <stop-rc> <elapsed-s> <running>
     [ "$1" -eq 0 ] && [ "$2" -lt 25 ] && [ "$3" = false ]
 }
 tari_wallet_stop_graceful() {
-    [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ne 137 ]
+    [ "$1" = 0 ] || [ "$1" = 143 ]
 }
 
 # The built-in miner stays off for the swap window so no non-owner Tari identity can merge-mine.
@@ -164,7 +164,6 @@ mv config.json.tari-wallet-test config.json
     fi
     db_before=$(_ssh "podman exec tari-wallet find /var/tari/wallet -name console_wallet.db -type f -exec stat -c %i {} \;" 2>/dev/null | tr -d '\r\n')
     if [[ "$db_before" =~ ^[0-9]+$ ]]; then ok "Tari wallet: persisted SQLite database exists before stop"; else bad "Tari wallet: persisted SQLite database was not found before stop"; fi
-    # Exercise the configured default timeout, including a possible forced exit.
     t0=$(date +%s)
     _ssh "podman stop tari-wallet" >/dev/null 2>&1
     stop_rc=$?
@@ -177,9 +176,9 @@ mv config.json.tari-wallet-test config.json
         bad "Tari wallet: podman stop took ${stop_s}s (rc $stop_rc) and the container is running='${running:-unknown}' (#2657)"
     fi
     if tari_wallet_stop_graceful "$exit_code"; then
-        ok "Tari wallet: the stop ended the wallet without SIGKILL, exit code ${exit_code} (#2919)"
+        ok "Tari wallet: the stop ended the wallet on the stop signal, exit code ${exit_code} (#2919)"
     else
-        bad "Tari wallet: the stop exit code was '${exit_code:-unknown}'; 137 means the wallet outlasted the timeout after SIGTERM (#2919)"
+        bad "Tari wallet: the stop exit code was '${exit_code:-unknown}', not 0 or 143; 137 means the wallet outlasted the timeout after SIGTERM (#2919)"
     fi
     _ssh "podman start tari-wallet" >/dev/null 2>&1 || bad "Tari wallet: the wallet did not start again after the stop (#2657)"
     deadline=$(($(date +%s) + 120))
@@ -224,6 +223,8 @@ _tari_wallet_self_test() {
     tari_wallet_stop_graceful 143 || f=$((f + 1))
     tari_wallet_stop_graceful 137 && f=$((f + 1))
     tari_wallet_stop_graceful '' && f=$((f + 1))
+    tari_wallet_stop_graceful 1 && f=$((f + 1))
+    tari_wallet_stop_graceful 139 && f=$((f + 1))
     tari_wallet_image_is_pinned wrong sha256:good repo/wallet@sha256:good || f=$((f + 1))
     tari_wallet_image_is_pinned repo/wallet@sha256:good '' repo/wallet@sha256:good || f=$((f + 1))
     tari_wallet_image_is_pinned repo/wallet@sha256:good sha256:wrong repo/wallet@sha256:good && f=$((f + 1))

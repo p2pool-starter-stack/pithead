@@ -94,7 +94,12 @@ fi
 echo "  ✓ minotari_node accepted the rendered config (still running after the parse window, no ConfigError)"
 
 libtor_dir() { docker exec "$1" find "$2" -mindepth 2 -maxdepth 2 -type d -name libtor -print -quit 2>/dev/null; }
-if [ -n "$(libtor_dir "$CONTAINER" /var/tari/node)" ]; then
+libtor_found=$(libtor_dir "$CONTAINER" /var/tari/node) || {
+    echo "$output" >&2
+    echo "FAIL: could not look for the in-process Tor directory inside $CONTAINER (#2653)" >&2
+    exit 1
+}
+if [ -n "$libtor_found" ]; then
     echo "$output" >&2
     echo "FAIL: minotari_node started its in-process Tor (<base_path>/<network>/libtor exists) (#2653)" >&2
     exit 1
