@@ -266,11 +266,11 @@ stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null # GNU form first (se
 exec /usr/bin/mv "$@" # absolute path — a bare `mv` re-resolves to this stub and loops forever
 EOF
 chmod +x "$PB/bin/mv"
-out="$( (umask 022 && PATH="$PB/bin:$PATH" run_sourced "$PB" persist_node_credentials user secret))"
+out="$( (umask 022 && PATH="$PB/bin:$PATH" run_sourced "$PB" persist_node_credentials user secret) )"
 assert_eq "credential temp file is 600 at creation (umask 022)" "$out" "600"
 assert_eq "config.json is 600 after credential persist" "$(file_mode "$PB/config.json")" "600"
 # Black-box: a full apply under the default umask must leave .env owner-only.
-out="$( (cd "$V" && umask 022 && DOCKER_LOG="$DOCKER_LOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1))"
+out="$( (cd "$V" && umask 022 && DOCKER_LOG="$DOCKER_LOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1) )"
 assert_eq ".env is owner-only after apply (umask 022)" "$(file_mode "$V/.env")" "600"
 
 echo "== black-box: rotate-secrets regenerates the internal credentials (#378) =="
