@@ -482,9 +482,9 @@ How it works and what to keep in mind:
   plaintext exists only in your owner-only `config.json`; treat that file like any other secret (it's
   already git-ignored). The hash is stable across `apply` runs and only re-computed when you change
   the password, so the Caddyfile doesn't churn. bcrypt takes at most 72 bytes, so a longer password
-  is refused before hashing is tried and the message names the byte count. A password you have not
-  changed keeps the hash already in `.env` and is not re-checked, so an upgraded machine keeps its
-  login.
+  is refused before hashing is tried and the message names the byte count. The refusal only fires
+  when pithead is about to hash: a password whose fingerprint still matches the hash already in
+  `.env` is left alone, so an existing install is never re-judged against the limit.
 - Keep `dashboard.secure: true`. Basic-auth sends the credentials with every request; over plain HTTP
   (`secure: false`) they'd travel in cleartext. pithead warns if you set a password without HTTPS, but
   won't stop you.

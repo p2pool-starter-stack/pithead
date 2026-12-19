@@ -118,14 +118,15 @@ dash_pw_bytes_cases C
 dash_pw_bytes_cases C.UTF-8
 
 echo "== an unchanged password over 72 bytes keeps the hash it has =="
+dash_pw_stored_hash=""
 dash_pw_stored_apply() {
     local pw="$1" fp
     export DOCKER_LOG="$V/hash-stored.log"
     : >"$DOCKER_LOG"
     seed_env
-    fp=$(printf '%s' "$pw" | openssl dgst -sha256 -r | cut -d' ' -f1)
-    printf 'DASHBOARD_AUTH_PW_FP=%s\nDASHBOARD_AUTH_HASH_B64=%s\n' "$fp" \
-        "$(printf '%s' '$2y$14$UNITTESTstoredhashvalue00000000000000000000000' | openssl base64 -A)" >>"$V/.env"
+    fp=$(printf '%s' "$pw" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)
+    dash_pw_stored_hash=$(printf '%s' '$2y$14$UNITTESTstoredhashvalue00000000000000000000000' | openssl base64 -A)
+    printf 'DASHBOARD_AUTH_PW_FP=%s\nDASHBOARD_AUTH_HASH_B64=%s\n' "$fp" "$dash_pw_stored_hash" >>"$V/.env"
     jq -n --arg w "$WALLET" --arg t "$VALID_TARI" --arg p "$pw" \
         '{monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},tari:{wallet_address:$t},p2pool:{pool:"main"},dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:$p}}}' >"$V/config.json"
     out=$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)
@@ -135,3 +136,4 @@ dash_pw_stored_apply "$(printf 'a%.0s' $(seq 73))"
 assert_contains "an unchanged 73-character password still reaches the end of validation" "$out" "Rendering environment configuration"
 assert_not_contains "an unchanged 73-character password is not refused" "$out" "accepts at most 72 bytes"
 assert_not_contains "an unchanged 73-character password is not re-hashed" "$dash_pw_hash_log" "hash-password"
+assert_contains "an unchanged 73-character password keeps the hash it was given" "$(cat "$V/.env")" "DASHBOARD_AUTH_HASH_B64=$dash_pw_stored_hash"
