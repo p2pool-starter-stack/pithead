@@ -29,7 +29,10 @@ os_download_publish() {
 os_download_attach() {
     local f out
     f=$(os_download_request_file)
-    { os_download_request_ids; printf '%s\n' "$2"; } | tail -n 8 >"$f.tmp" && mv "$f.tmp" "$f"
+    {
+        os_download_request_ids
+        printf '%s\n' "$2"
+    } | tail -n 8 >"$f.tmp" && mv "$f.tmp" "$f"
     out=$(jq -c '
         if .step == "downloading" then {status:"downloading",version:.version,bytes:(.bytes // 0),total:(.total // 0),ts:(now|floor)}
         elif .step == "downloaded" then {status:"downloaded",version:.version,bytes:(.bytes // 0),ts:(now|floor)}
