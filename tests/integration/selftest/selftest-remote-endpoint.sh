@@ -140,9 +140,9 @@ IT_REMOTE_MONERO_USERNAME=monero
 assert_eq "a common-word username leaves harness text intact" \
     "$(printf '%s\n' '✓ monerod running (healthy) monero.mode=remote' | redact)" '✓ monerod running (healthy) monero.mode=remote'
 
-echo "== the external node RPC login stays out of jq and sed argv =="
+echo "== the external node RPC login stays out of jq, sed and awk argv =="
 ARGV_DIR="$(mktemp -d)"
-for tool in jq sed; do
+for tool in jq sed awk; do
     printf '#!/usr/bin/env bash\nprintf "%s %%s\\n" "$*" >>%q\nexec %q "$@"\n' "$tool" "$ARGV_DIR/argv" "$(command -v "$tool")" >"$ARGV_DIR/$tool"
     chmod +x "$ARGV_DIR/$tool"
 done
@@ -154,10 +154,11 @@ export IT_REMOTE_MONERO_USERNAME=probeuser IT_REMOTE_MONERO_PASSWORD=probepass
 )
 ARGV_SEEN="$(cat "$ARGV_DIR/argv")"
 assert_contains "jq reads the override program from a file descriptor" "$ARGV_SEEN" "jq -f "
-assert_contains "sed reads the literal scrub from a file descriptor" "$ARGV_SEEN" "sed -f "
-assert_absent "the username stays out of jq and sed argv" "$ARGV_SEEN" "probeuser"
-assert_absent "the password stays out of jq and sed argv" "$ARGV_SEEN" "probepass"
-rm -f "$ARGV_DIR/argv" "$ARGV_DIR/jq" "$ARGV_DIR/sed"
+assert_contains "awk reads the literal scrub from a file descriptor" "$ARGV_SEEN" "print out
+        } /dev/fd/"
+assert_absent "the username stays out of jq, sed and awk argv" "$ARGV_SEEN" "probeuser"
+assert_absent "the password stays out of jq, sed and awk argv" "$ARGV_SEEN" "probepass"
+rm -f "$ARGV_DIR/argv" "$ARGV_DIR/jq" "$ARGV_DIR/sed" "$ARGV_DIR/awk"
 rmdir "$ARGV_DIR"
 unset IT_REMOTE_MONERO_USERNAME IT_REMOTE_MONERO_PASSWORD
 
@@ -265,6 +266,14 @@ assert_eq "the longer password is scrubbed before a shorter one inside it" "$(pr
 export IT_DASHBOARD_PASSWORD=zq9zq9zq9 IT_REMOTE_MONERO_PASSWORD=TOKENzq9zq9zq9
 out="$(it_fail "fixture row" "saw TOKENzq9zq9zq9 here")"
 assert_contains "a failed row scrubs the longer password before a shorter one inside it" "$out" "saw <redacted> here"
+export IT_DASHBOARD_PASSWORD=k1234mnpq IT_REMOTE_MONERO_PASSWORD=USERxyzk1234
+assert_contains "a failed row scrubs two passwords that overlap" "$(it_fail "fixture row" "saw USERxyzk1234mnpq x")" "saw <redacted> x"
+unset IT_DASHBOARD_PASSWORD
+IT_REMOTE_MONERO_PASSWORD='ted>ted>'
+assert_eq "overlapping occurrences of one password are scrubbed" "$(printf 'saw ted>ted>ted> x\n' | redact_it_password)" 'saw <redacted> x'
+assert_contains "a failed row scrubs overlapping occurrences of one password" "$(it_fail "fixture row" "saw ted>ted>ted> x")" "saw <redacted> x"
+IT_REMOTE_MONERO_PASSWORD='a.b*c'
+assert_eq "a password is matched literally, not as a pattern" "$(printf 'a.b*c aXbbc\n' | redact_it_password)" '<redacted> aXbbc'
 unset IT_DASHBOARD_PASSWORD IT_REMOTE_MONERO_USERNAME IT_REMOTE_MONERO_PASSWORD
 
 echo "== a username P2Pool's argv mask cannot hide is refused before rendering =="

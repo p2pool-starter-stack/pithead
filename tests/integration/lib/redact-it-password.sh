@@ -10,7 +10,7 @@ redact_overlaps_label() {
     return 1
 }
 redact_it_password() {
-    local v part script="" i j t
+    local v part
     local -a parts=()
     for v in "${IT_DASHBOARD_PASSWORD:-}" "${IT_REMOTE_MONERO_PASSWORD:-}"; do
         while IFS= read -r part || [ -n "$part" ]; do
@@ -19,17 +19,30 @@ redact_it_password() {
             parts+=("$part")
         done <<<"$v"
     done
-    for ((i = 0; i < ${#parts[@]}; i++)); do
-        for ((j = i + 1; j < ${#parts[@]}; j++)); do
-            [ "${#parts[j]}" -le "${#parts[i]}" ] || { t="${parts[i]}" && parts[i]="${parts[j]}" && parts[j]="$t"; }
-        done
-        script+="s/$(printf '%s' "${parts[i]}" | sed 's/[][\.*^$\/]/\\&/g')/<redacted>/g"$'\n'
-    done
-    if [ -n "$script" ]; then
-        sed -f <(printf '%s' "$script")
-    else
+    if [ "${#parts[@]}" -eq 0 ]; then
         cat
+        return
     fi
+    LC_ALL=C awk '
+        NR == FNR { pw[++n] = $0; next }
+        {
+            line = $0; hit = 0; split("", m)
+            for (j = 1; j <= n; j++) {
+                off = 0
+                while ((i = index(substr(line, off + 1), pw[j])) > 0) {
+                    s = off + i
+                    for (k = s; k < s + length(pw[j]); k++) m[k] = 1
+                    hit = 1; off = s
+                }
+            }
+            if (!hit) { print line; next }
+            out = ""; run = 0
+            for (k = 1; k <= length(line); k++) {
+                if (k in m) { if (!run) out = out "<redacted>"; run = 1 }
+                else { out = out substr(line, k, 1); run = 0 }
+            }
+            print out
+        }' <(printf '%s\n' "${parts[@]}") -
 }
 
 redact_onions() { sed -E 's/[a-z2-7]{56}\.onion/<redacted>.onion/g'; }
