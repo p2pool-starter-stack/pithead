@@ -1860,6 +1860,7 @@
             "rig_share_hashrate_wait",
             "rig_share_leg",
             "rig_update_leg",
+            "rig_update_route_leg",
             "rigforge_ref_matches",
             "running",
             "scrub",
