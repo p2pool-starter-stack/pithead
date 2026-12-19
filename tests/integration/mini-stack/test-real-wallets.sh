@@ -117,6 +117,17 @@ probe tari "$PAYOUT_TARI1" match
 compose exec -T wallet-rpc test ! -e /tmp/gen.json
 echo 'PASS: both pinned wallets reopen the retained inode after change and revert'
 
+stop_started=$(date +%s)
+compose stop tari-wallet
+stop_seconds=$(($(date +%s) - stop_started))
+stop_code="$(docker inspect tari-wallet --format '{{.State.ExitCode}}')"
+echo "tari-wallet stop: exit code $stop_code after ${stop_seconds}s"
+if [ "$stop_code" = 137 ] || [ "$stop_seconds" -ge 10 ]; then
+    echo "FAIL: tari-wallet needed SIGKILL to stop (exit $stop_code, ${stop_seconds}s against a 10 s grace period) (#2919)" >&2
+    exit 1
+fi
+echo 'PASS: the pinned Tari wallet exits on the stop signal before the grace period ends'
+
 # Manufacture the former layout from the actual saved wallets, with both daemons stopped.
 compose stop wallet-rpc tari-wallet
 compose run --rm --no-deps --entrypoint sh wallet-rpc -c '
