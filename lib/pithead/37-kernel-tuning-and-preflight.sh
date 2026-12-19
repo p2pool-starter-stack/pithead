@@ -112,7 +112,7 @@ disk_component_reserve_gib() {
 disk_synced_chains() {
     command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 0
     local body chain container
-    body=$(curl -fsS --max-time 3 "http://127.0.0.1:8000/api/state" 2>/dev/null) || return 0
+    body=$(dashboard_state 3) || return 0
     for chain in monero tari; do
         container=$chain
         [ "$chain" = monero ] && container=monerod
