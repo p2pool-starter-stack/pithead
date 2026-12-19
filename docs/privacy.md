@@ -89,13 +89,44 @@ to `data/control/results/egress-status.json`. The dashboard reads that file:
 The same file carries the log-only host egress audit counters. The dashboard serves them at
 `GET /api/system/egress-audit` and in `/api/state` as `egress_audit`:
 `{loaded, would_drop, counters, host_violations, unmonitored}`. `loaded` is true only when the audit
-table is present and the check is fresh. `host_violations` equals `would_drop`, the packets that hit the
-audit gate outside the allowlist in `data/egress-map.tsv`. When the table is not loaded (a DIY host
+table is present and the check is fresh. `would_drop` counts every packet the host's own processes
+sent beyond loopback, replies and the LAN; traffic forwarded from containers rides a different hook
+and is not counted here. The
+host table also counts, apart and log-only, the flows that `data/egress-map.tsv` lists for the host
+(`allowlisted`), the clearnet paths the operator chose (`choice`) and the link-local, multicast and
+broadcast destinations (`noise`) — router and neighbour discovery, mDNS and DHCP, the background
+traffic an idle box sends by itself. `host_violations` is `outside`,
+`would_drop` minus those three: the packets that hit the audit gate beyond the map and beyond the
+box's own background chatter. Only `outside` alerts. When the table is not loaded (a DIY host
 without it, a missing file, or a check older than six minutes) `unmonitored` is true and the panel says
 host traffic is not observed. The **Stack Topology & Egress** panel draws three host-OS nodes (time
 sync, OS and release fetches, image pulls) outside the stack. Their edges show as allowlisted clearnet
 when the audit is loaded and as Unverified otherwise, never as Tor. A violation count above zero shows a
 warning and does not change the summary line.
+
+Each check also compares `outside`, `allowlisted` and `choice` with the values the previous check saw,
+kept in `/run/pithead/egress-audit-prev` — beside the audit table's own state file, so the baseline
+dies with the boot and a reboot never compares fresh counters against pre-reboot numbers — and writes
+the watchdog verdict into `host_audit`:
+
+| `watchdog` | Meaning |
+| --- | --- |
+| `leaking` | `outside` rose since the last check: the host's own processes sent traffic outside the map and outside Tor. |
+| `operator-choice` | Only a path the operator chose rose (`monero`/`tari.clearnet_initial_sync`, `p2pool.clearnet`, `xvb.tor`/`donation.tor: false`). |
+| `allowlisted` | Only flows listed for the host in `data/egress-map.tsv` rose (time sync, release fetches, image pulls). |
+| `clean` | No alerting counter rose: `outside`, `allowlisted` and `choice` are all unchanged. |
+| `not-observed` | No audit table, an unreadable table, or a counter that is not a number. |
+
+The map's `audit` column names the destination protocol and port of each host-route row
+(`allowlisted tcp 443`, `allowlisted udp 123`, `choice:monero tcp 18080`); a choice is counted as chosen only while its own config switch is on (Monero and Tari have one each), so with
+the switch off the same traffic reads `leaking`. The match is by port, so a leak over port 443 or 80
+reads `allowlisted`; #4154 narrows it with resolved addresses. Host DNS is one such row: the image's `systemd-resolved` queries the resolver the network handed out (DHCP, or a router advertisement for IPv6) from the host on udp and tcp port 53, so those queries read `allowlisted` whatever the resolver's address, and a DNS lookup that precedes an allowlisted flow never raises `clearnet_exposed`. They are counted, not hidden: `allowlisted` rises with each lookup. IPv6 neighbour discovery and multicast listener messages are a non-alerting `noise` class matched by ICMPv6 type (router and neighbour solicitation and advertisement, MLD query, report and done) to any destination outside `fe80::/10` and `ff00::/8`; the kernel sends them only on-link, including to a peer with a global or ULA address, so they never read as a leak. A `leaking` verdict also carries `watchdog_delta`,
+the rise in `outside`, and `first_seen`, the check time at which the rise began. The first check after install
+records the baseline and reads `clean`; a counter that falls, because the table was reloaded, starts a new
+baseline. `./pithead egress-status` and `doctor` print the verdict. The dashboard sends one `clearnet_exposed`
+alert when the verdict turns `leaking` and one when a later check reads anything else but `not-observed`,
+which is a check interval without a rise in `outside`. `not-observed` and a check older than six minutes keep
+the last verdict and send nothing. Opting out of the firewall turns the watchdog alert off too.
 
 Opting out with `network.tor_egress_firewall: false` removes the timer. If a removal step fails
 (stopping the timer, deleting its unit files, or reloading systemd), `apply` names the step and
