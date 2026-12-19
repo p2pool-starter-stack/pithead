@@ -324,8 +324,8 @@ for pw in plainpass 'pa$ss' 'p$$a"s\s'; do
     printf 'MONERO_NODE_USERNAME=%s\nMONERO_NODE_PASSWORD=%s\n' \
         "$(dotenv_render_value 'rpc$user')" "$(dotenv_render_value "$pw")" >"$LOGIN_DIR/box/.env"
     export IT_REMOTE_MONERO_USERNAME='rpc$user' IT_REMOTE_MONERO_PASSWORD="$pw"
-    REMOTE_LOGIN_OVERRIDES=" monero.node_username=x monero.node_password=y"
-    out="$(IT_MODE=local IT_REMOTE_DIR="$LOGIN_DIR/box" assert_remote_login_rendered 2>&1)"
+    REMOTE_LOGIN_OVERRIDES=" monero.node_username=x monero.node_password=y" REMOTE_LOGIN_SCENARIO=remote-main-secure-tari
+    out="$(IT_MODE=local IT_REMOTE_DIR="$LOGIN_DIR/box" assert_remote_login_rendered remote-main-secure-tari 2>&1)"
     assert_contains "the rendered password '$pw' is reported equal" "$out" "the rendered node login equals the supplied pair"
     case "$out" in
     *differs*) it_fail "an equal pair reports no difference for '$pw'" "$out" ;;
@@ -334,15 +334,25 @@ for pw in plainpass 'pa$ss' 'p$$a"s\s'; do
 done
 printf 'MONERO_NODE_USERNAME=rpc$user\nMONERO_NODE_PASSWORD=other-secret-value\n' >"$LOGIN_DIR/box/.env"
 export IT_REMOTE_MONERO_USERNAME='rpc$user' IT_REMOTE_MONERO_PASSWORD='supplied-secret-value'
-out="$(IT_MODE=local IT_REMOTE_DIR="$LOGIN_DIR/box" assert_remote_login_rendered 2>&1)"
+out="$(IT_MODE=local IT_REMOTE_DIR="$LOGIN_DIR/box" assert_remote_login_rendered remote-main-secure-tari 2>&1)"
 assert_contains "a different password is reported" "$out" "password=differs"
 assert_contains "the username still matches in that case" "$out" "username=matches"
 case "$out" in
 *other-secret-value* | *supplied-secret-value*) it_fail "the verdict never prints either password" "a value reached the output" ;;
 *) it_pass "the verdict never prints either password" ;;
 esac
+out="$(
+    export IT_REMOTE_MONERO_USERNAME=rpcuser IT_REMOTE_MONERO_PASSWORD=long-random-secret
+    IT_CURRENT_SCENARIO=remote-main-secure-tari REMOTE_LOGIN_SCENARIO=""
+    remote_login_overrides && printf '%s' "$REMOTE_LOGIN_SCENARIO"
+)"
+assert_eq "the login overrides record the scenario that resolved them" "$out" "remote-main-secure-tari"
+for later in subnet check; do
+    out="$(IT_MODE=local IT_REMOTE_DIR="$LOGIN_DIR/box" assert_remote_login_rendered "$later" 2>&1)"
+    assert_eq "a later $later run on a remote baseline does not compare the earlier scenario's pair" "$out" ""
+done
 REMOTE_LOGIN_OVERRIDES=""
-out="$(IT_MODE=local IT_REMOTE_DIR="$LOGIN_DIR/box" assert_remote_login_rendered 2>&1)"
+out="$(IT_MODE=local IT_REMOTE_DIR="$LOGIN_DIR/box" assert_remote_login_rendered remote-main-secure-tari 2>&1)"
 assert_eq "no pair set means no row" "$out" ""
 unset IT_REMOTE_MONERO_USERNAME IT_REMOTE_MONERO_PASSWORD
 rm -r "$LOGIN_DIR"

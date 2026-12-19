@@ -31,10 +31,12 @@ redact_remote_output() {
 }
 
 REMOTE_LOGIN_OVERRIDES=""
+REMOTE_LOGIN_SCENARIO=""
 # shellcheck disable=SC2034
 remote_login_overrides() {
     local half
     REMOTE_LOGIN_OVERRIDES=""
+    REMOTE_LOGIN_SCENARIO="${IT_CURRENT_SCENARIO:-}"
     [ -n "${IT_REMOTE_MONERO_USERNAME:-}${IT_REMOTE_MONERO_PASSWORD:-}" ] || return 0
     for half in "${IT_REMOTE_MONERO_USERNAME:-}" "${IT_REMOTE_MONERO_PASSWORD:-}"; do
         [[ -n "$half" && "$half" != *[[:space:][:cntrl:]\"\\*?[]* && "$half" == *[!0-9-]* && ! "$half" =~ ^(true|false|null)$ ]] && continue
@@ -49,7 +51,7 @@ remote_login_overrides() {
 }
 
 assert_remote_login_rendered() {
-    [ -n "$REMOTE_LOGIN_OVERRIDES" ] || return 0
+    [ -n "$REMOTE_LOGIN_OVERRIDES" ] && [ "${1:-}" = "$REMOTE_LOGIN_SCENARIO" ] || return 0
     local verdict
     verdict="$(printf '%s\n%s\n' "$IT_REMOTE_MONERO_USERNAME" "$IT_REMOTE_MONERO_PASSWORD" | rx "$(monero_login_sh)"'
         IFS= read -r want_u; IFS= read -r want_p;
