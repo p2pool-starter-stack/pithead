@@ -49,7 +49,7 @@ tari_wallet_pid1_is_init() { case "$1" in podman-init | catatonit | docker-init)
 tari_wallet_stop_ok() { # <stop-rc> <elapsed-s> <running>
     [ "$1" -eq 0 ] && [ "$2" -lt 25 ] && [ "$3" = false ]
 }
-tari_wallet_stop_graceful() { # <exit-code>
+tari_wallet_stop_graceful() {
     [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ne 137 ]
 }
 
