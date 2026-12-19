@@ -568,9 +568,9 @@ A couple of things to know:
   and redirects to HTTPS. On a custom port that redirect is switched off (it would otherwise keep
   holding port 80, defeating the point). Your fronting proxy owns the http→https bounce.
 - **This does not remove Caddy or its login.** `dashboard.port` only moves the port. The dashboard
-  itself binds `127.0.0.1:8000` and answers only requests that Caddy forwards, and Caddy checks the
-  `dashboard.auth` login before a request reaches it, so point your proxy at Caddy, never at port
-  8000, and set a password before your proxy exposes it.
+  itself binds `127.0.0.1:8000` and refuses requests that do not carry Caddy's secret header, and
+  Caddy checks the `dashboard.auth` login before a request reaches it, so point your proxy at Caddy,
+  never at port 8000, and set a password before your proxy exposes it.
 
 ### Remote access over Tor (onion service)
 

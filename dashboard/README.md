@@ -4,8 +4,9 @@ The monitoring web UI and XvB switching engine for Pithead. It aggregates stats 
 collectors, the XMRig proxy, and the Tari node, and serves a single-page dashboard (behind Caddy)
 on `127.0.0.1:8000`.
 
-The app answers only requests that come through Caddy. pithead generates `DASHBOARD_PROXY_SECRET`
-into `.env` with the other generated secrets and passes it to the Caddy and dashboard containers.
+The app refuses requests that do not carry Caddy's secret header. pithead generates
+`DASHBOARD_PROXY_SECRET` into `.env` with the other generated secrets and passes it to the Caddy
+and dashboard containers.
 Caddy reads it from its environment (`{env.DASHBOARD_PROXY_SECRET}`, so the rendered Caddyfile and
 Caddy's config never hold the value) and sends it as `X-Pithead-Proxy-Secret` on every request it
 forwards, `forward_auth` checks included, with `Host` set to `127.0.0.1:8000`. The app answers 403
@@ -18,7 +19,9 @@ Local callers send the header themselves: the container healthcheck (`healthchec
 the state builds; `pithead status` and `doctor` read the value from `.env` and pass it to curl on
 stdin (`--header @-`), never as an argument; doctor's "dashboard app answers" check uses
 `/api/health`. pithead keeps the value across applies; to replace it, delete its line from `.env`
-and run `apply`.
+and run `apply`. The value also sits in the Caddy and dashboard container environments, which the
+read-only Docker API on `127.0.0.1:12375` returns to anyone on the host, so the header does not keep
+out a local process that queries that API (see `SECURITY.md`).
 
 ## Architecture
 
