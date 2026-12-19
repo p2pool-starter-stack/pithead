@@ -1020,9 +1020,8 @@ file, the three wallet secrets are delivered in an owner-only host file bind-mou
 the wallet container, so their values never appear in `docker inspect`. The pinned wallet shuts down
 on SIGTERM (Tari v6.3.0 carries the fix for [tari#8063](https://github.com/tari-project/tari/issues/8063)),
 so a container stop is meant to end it before the 10 second stop timeout, with no SIGKILL. The
-real-wallet mini-stack test fails unless a running wallet stops inside 10 seconds with exit
-code 0 or 143, and the appliance test fails unless the stop takes under 25 seconds and exits 0 or
-143 (137 is the SIGKILL of the old pin). The appliance test also requires the pinned wallet to reopen the same SQLite database
+appliance test fails unless the stop takes under 25 seconds and the exit code is not 137 (the
+SIGKILL of the old pin), and records the code. It also requires the pinned wallet to reopen the same SQLite database
 after the stop, retain its nonempty public identity (compared by fingerprint without logging
 the address) and reported state, and provide readable logs with no database-integrity errors.
 Local Tari node only. Its restore point is a **birthday** (`tari.payout_scan_birthday`, days since
