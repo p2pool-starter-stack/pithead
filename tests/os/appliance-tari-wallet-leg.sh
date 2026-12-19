@@ -53,10 +53,6 @@ print(version, hashlib.sha256(address.encode()).hexdigest(), state.scanned_heigh
     printf '%s\n' "${snapshot//$'\r'/}"
 }
 
-tari_wallet_read_evidence() {
-    _ssh "podman logs --tail 40 tari-wallet 2>&1" 2>/dev/null | tr -d '\r' | os_redact_addr | sed 's/^/     | /'
-}
-
 tari_wallet_image_is_pinned() { # <image-name> <image-digest> <pinned-ref>
     [ "$2" = "${3##*@}" ] || { [ -z "$2" ] && [ "$1" = "$3" ]; }
 }
@@ -189,7 +185,6 @@ mv config.json.tari-wallet-test config.json
         ok "Tari wallet: pinned wallet answers address and state RPCs before stop"
     else
         bad "Tari wallet: pinned wallet did not answer address and state RPCs before stop${snapshot_error:+ — $snapshot_error}"
-        tari_wallet_read_evidence
     fi
     db_before=$(_ssh "podman exec tari-wallet find /var/tari/wallet -name console_wallet.db -type f -exec stat -c %i {} \;" 2>/dev/null | tr -d '\r\n')
     if [[ "$db_before" =~ ^[0-9]+$ ]]; then ok "Tari wallet: persisted SQLite database exists before stop"; else bad "Tari wallet: persisted SQLite database was not found before stop"; fi
@@ -224,7 +219,6 @@ mv config.json.tari-wallet-test config.json
         ok "Tari wallet: the restarted wallet preserved its public identity and reported state (#2899)"
     else
         bad "Tari wallet: the restarted wallet's identity or reported state changed or its RPC failed (#2899)${snapshot_error:+ — $snapshot_error}"
-        tari_wallet_read_evidence
     fi
     db_after=$(_ssh "podman exec tari-wallet find /var/tari/wallet -name console_wallet.db -type f -exec stat -c %i {} \;" 2>/dev/null | tr -d '\r\n')
     if [ -n "$db_before" ] && [ "$db_after" = "$db_before" ]; then ok "Tari wallet: the same persisted SQLite database reopened after restart (#2899)"; else bad "Tari wallet: the persisted SQLite database changed or is missing after restart (#2899)"; fi
@@ -238,11 +232,10 @@ mv config.json.tari-wallet-test config.json
     approval_restore_pending || bad "Tari wallet cleanup (restoring the original config) failed"
 }
 _tari_wallet_phase_self_test() (
-    local rows out
+    local rows
     rows=$(mktemp) || exit 1
-    out=$(mktemp) || exit 1
-    trap 'rm -f "$rows" "$out"' EXIT
-    ok() { :; }
+    trap 'rm -f "$rows"' EXIT
+    ok() { printf '%s\n' "$1" >>"$rows"; }
     info() { :; }
     bad() { printf '%s\n' "$1" >>"$rows"; }
     sleep() { :; }
@@ -261,7 +254,6 @@ _tari_wallet_phase_self_test() (
                 return 3
             fi
             ;;
-        *"podman logs"*) printf 'wallet reopened\n' ;;
         *Health.Status*) printf 'healthy\n' ;;
         *State.ExitCode*) printf '0\n' ;;
         *State.Running*) printf 'false\n' ;;
@@ -275,16 +267,14 @@ _tari_wallet_phase_self_test() (
         esac
     }
     TARI_TEST_SNAPSHOT_OK=''
-    phase_provision_tari_wallet 0 >"$out"
+    phase_provision_tari_wallet 0
     grep -q 'did not answer address and state RPCs before stop — GetState: DEADLINE_EXCEEDED' "$rows" || exit 1
     grep -q "RPC failed (#2899) — GetState: DEADLINE_EXCEEDED" "$rows" || exit 1
-    [ "$(grep -cx '     | wallet reopened' "$out")" = 2 ] || exit 1
     : >"$rows"
-    : >"$out"
     TARI_TEST_SNAPSHOT_OK=1
-    phase_provision_tari_wallet 0 >"$out"
+    phase_provision_tari_wallet 0
+    grep -q 'the restarted wallet preserved its public identity and reported state (#2899)' "$rows" || exit 1
     if grep -q 'DEADLINE_EXCEEDED' "$rows"; then exit 1; fi
-    if grep -q 'wallet reopened' "$out"; then exit 1; fi
 )
 _tari_wallet_self_test() {
     local f=0
@@ -357,18 +347,14 @@ PY
     ) || f=$((f + 1))
     (
         long=$(printf 'E%.0s' {1..95})
-        _ssh() { printf 'wallet reopened %s\n' "$long"; }
-        out=$(tari_wallet_read_evidence) || exit 1
-        [[ "$out" == *'| wallet reopened [redacted-address]'* ]] || exit 1
-        [[ "$out" != *"$long"* ]] || exit 1
-    ) || f=$((f + 1))
-    (
-        long=$(printf 'E%.0s' {1..95})
         printf 'wallet reopened %s\nGetState: DEADLINE_EXCEEDED\n' "$long" >"$SSH_ERR"
         out=$(tari_wallet_snapshot_stderr) || exit 1
         [[ "$out" == *'GetState: DEADLINE_EXCEEDED'* ]] || exit 1
         [[ "$out" == *'[redacted-address]'* ]] || exit 1
         [[ "$out" != *"$long"* ]] || exit 1
+        printf '%0400d\n' 0 >"$SSH_ERR"
+        out=$(tari_wallet_snapshot_stderr) || exit 1
+        [ "${#out}" -le 200 ] || exit 1
     ) || f=$((f + 1))
     (
         _ssh() { return 255; }
