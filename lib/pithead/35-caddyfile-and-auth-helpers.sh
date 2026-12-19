@@ -279,6 +279,7 @@ $(_bind_line)
 "
     fi
 
+    [ ! -e "$target" ] || chmod 644 "$target"
     : >"$target"
     chmod 644 "$target"
     [ -n "$global_block" ] && printf '%s' "$global_block" >>"$target"
