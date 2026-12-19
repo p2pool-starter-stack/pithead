@@ -45,7 +45,7 @@ check_egress_firewall_installed() {
     enabled=$(env_get TOR_EGRESS_FIREWALL 2>/dev/null)
     [ -n "$enabled" ] || enabled=true
     if [ "$(normalize_bool "$enabled")" != "true" ]; then
-        dr_info "Tor-egress firewall check skipped — opted out (network.tor_egress_firewall=false)."
+        dr_info "Tor-egress firewall check skipped — opted out (network.tor_egress_firewall=false). The container fence is off; only Tor-routed commands are claimed."
         return 0
     fi
     if ! container_is_running tor; then
@@ -74,7 +74,7 @@ check_egress_firewall_installed() {
         fi
         ;;
     1) dr_fail_surface "Tor-only egress firewall is MISSING while the stack runs — clearnet egress is NOT fail-closed. On a DIY host $TOR_EGRESS_BOOT_UNIT restores it at boot, ahead of the containers; see 'systemctl status $TOR_EGRESS_BOOT_UNIT'. Run './pithead up' to reinstall the rules and the unit." "Tor-only egress firewall is MISSING while the stack runs — clearnet egress is NOT fail-closed. This happens after a reboot in which the rules were lost but the containers came back. Restarting this machine reinstalls them." ;;
-    2) dr_fail_surface "Tor-only egress CANNOT be enforced — the $how backend's command is not installed on this host, so nothing is dropping clearnet dials from the stack. Install it and run './pithead up', or set network.tor_egress_firewall=false to acknowledge running without it." "Tor-only egress CANNOT be enforced on this machine — the firewall command it needs is missing, so clearnet dials from the stack are not being dropped." ;;
+    2) dr_fail_surface "Tor-only egress CANNOT be enforced — the $how backend's command is not installed on this host, so nothing is dropping clearnet dials from the stack. Install it and run './pithead up'. A DIY host can instead set network.tor_egress_firewall=false to acknowledge running without it; the appliance cannot." "Tor-only egress CANNOT be enforced on this machine — the firewall command it needs is missing, so clearnet dials from the stack are not being dropped." ;;
     # #855's own failure mode, and the one a presence-only check cannot see: the rules are there and
     # nothing traverses them. The stack is up by the time this runs, so the engine has had its chance
     # to add the jump — its absence is a live fail-open, not the first-boot ordering apply tolerates.

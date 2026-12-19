@@ -290,6 +290,8 @@ echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
 if [ "$human" = 1 ]; then echo "src 9 9 ${DF_AVAIL_H} 1% $mount"; else echo "src 9 9 ${DF_AVAIL_KB} 1% $mount"; fi
 EOF
 chmod +x "$DISK/bin/df"
+printf '#!/bin/sh\nexit 7\n' >"$DISK/bin/curl"
+chmod +x "$DISK/bin/curl"
 DM="$DISK/data"
 mkdir -p "$DM/monero" "$DM/tari" "$DM/p2pool" "$DM/dashboard" "$DM/tor"
 md="$DM/monero" td="$DM/tari" pd="$DM/p2pool" dd="$DM/dashboard" rd="$DM/tor"

@@ -64,6 +64,8 @@ guards. Sources are excluded from release bundles.
 Apply revision checks are covered by `tests/stack/lifecycle/apply-config-revision.sh`;
 dashboard publication and child-apply locking by `tests/stack/control/commit-lock.sh`.
 
+The hardware power-loss harness (`tests/os/hil/power-loss.sh`, `lib.sh`, `subcommands.sh`, [guide](hil-power-loss.md)) is operator-run on real test hardware; `tests/os/selftest-hil-power-loss.sh` runs it against a fake outlet and target.
+
 Container restart observation is shared by status and doctor in
 `lib/pithead/04a-container-restarts.sh`; its Docker and Podman fixtures are in
 `tests/os/selftest-container-restarts.sh`, and the appliance Caddy crash-loop proof runs in the
@@ -81,6 +83,10 @@ Appliance startup and source upgrades share `reconcile_compose_images` in
 `lib/pithead/03-release-verify.sh`. `tests/os/selftest-image-convergence.sh` checks same-tag
 archive replacement, recreation failures and migration holds through the real startup functions.
 The crossupdate phase compares the running dashboard ID with the candidate slot archive.
+The opt-in `realupgrade` phase (`tests/os/phases/realupgrade.sh`, helpers in
+`tests/os/realupgrade-helpers.sh`, the soak and negative-control legs in
+`tests/os/realupgrade-legs.sh`, selftest `tests/os/selftest-realupgrade.sh`) upgrades an aged,
+published appliance image through the dashboard; it is not part of `--phase all`.
 `tests/os/dashboard-markers.json` declares signed test-image variants;
 `tests/os/selftest-marker-images.sh` checks the build-time manifest and shared archive reference.
 
@@ -173,7 +179,9 @@ reasons that need no saturated history (sustained outage, wedged control port, s
 are in `02f-tor-recovery-reasons.sh`;
 its read-only authenticated bootstrap probe is `build/tor/recovery-diagnose.sh`;
 the dashboard's clearnet healer stays in `service/health/tor_heal.py`, with host
-history observations and recovery results in `service/health/tor_heal_history.py`.
+history observations and recovery results in `service/health/tor_heal_history.py`, the Tor
+restart rung in `service/health/tor_heal_restart.py`, and the past-cap report in
+`service/health/tor_heal_exhausted.py`.
 The P2Pool zero-peer watchdog is `service/health/p2pool_heal.py`. The peerless-monerod watchdog and the re-dial after any Tor start are `service/health/monerod_redial.py`.
 The automatic `tor-recover` control wrapper is `48b-control-tor-recover.sh`; it calls
 the same host-gated recovery as the CLI.
@@ -195,6 +203,7 @@ Python code is rooted at `dashboard/mining_dashboard/`; its tests are rooted at
 | `service/xvb/` | XvB switching, calculations, and outcomes | `tests/service/xvb/` |
 | `web/views/` | HTTP views and response construction | `tests/web/views/` |
 | `web/server.py` | HTTP application setup and route registration | `tests/web/` |
+| `web/state_cache.py` | `/api/state` storage-lock wait, per-query state cache and the data-loop stall badge | `tests/web/test_state_cache.py` |
 | `wizard/server.py`, `wizard/form.py`, `wizard/defaults.py` | Appliance wizard server, disk-based defaults, form translation, and install handoff | `tests/web/test_wizard*.py` |
 | `wizard_*.py` | Wizard config shaping, install validation, node probe, recovery, submission transaction and cleanup, plain-port redirect | `tests/web/test_wizard*.py` |
 
@@ -209,6 +218,13 @@ Linux/ext4 identification and all 100 case verdicts in its output.
 Keep polling order, database locks, and transaction scopes intact when extracting
 helpers. The storage mixins share `StateManager`'s connection and lock; the
 atomicity and annotation tests in `tests/service/` check those boundaries.
+
+`tests/service/test_annotation_coverage.py` keeps a recorded floor for each pin structure in
+`_FLOORS` (#1614). A floor is a minimum, not a count: adding a module leaves it true, and only a
+deletion can fail it. Lower a floor only when a change intentionally takes `PINNED`, `_ANCHORS` or
+`_UNJUDGED_AND_READ` below its recorded floor, and do it in that same diff so the narrowing is
+visible in review. A removal that leaves the structure at or above its floor needs no edit. The
+reporting test prints the slack between each floor and its structure.
 
 `lib/pithead/31a-miner-connection.sh` resolves wizard connection credentials, carries the
 installer's TLS identity to target data and computes the public fingerprint. The dashboard's
@@ -266,12 +282,12 @@ Keep local code out of `vendor/`.
 | `tests/integration/payout-pairs/` | Isolated live apply, wallet services and dashboard. The Docker API guard limits fixture apply to its private storage and Compose project. The initial env carries only the synced nodes’ provisioning identities, leaving runtime state and wallet passwords to the fixture’s actual apply. Image lookup loads all source profiles so the wallet’s node dependency is present, and refuses a failed Compose model before pulling. `test-payout-pair-preparation.py` covers preparation and env isolation without creating containers. The model transform accepts environment lists and mappings while preserving unexpanded values; `test-payout-pair-model.py` checks both forms and the isolation contract. Apply uses the caller’s uid/gid so its owner-only files remain readable; successful cleanup exposes only the private scratch tree to a restricted removal container. Wallet identity checks follow a bounded readiness poll that requires fresh direct health and height checks even when dashboard cards still show cached success; `test-payout-pair-runtime.py` covers startup retries, deadline failures and invocation ordering. The fixture carries no dashboard login and an inert `caddy` stub, so apply’s real Caddy restart has a target without a proxy; the guard prints the rule behind any denial (never the request body) into the apply log. |
 | `tests/integration/selftest/` | Harness logic and bounded local transport fixtures; `selftest-wizard-defaults.sh` runs the real CLI wizard with the runner baseline contract and stubbed deployment I/O. `make test-integration-selftest` also checks appliance module loading. |
 | `tests/integration/tools/` | Explicitly invoked chain preparation and test-host inspection tools. `doctor-tip-time.sh` runs both doctor formats against the live stack with a zero-timestamp RPC response during the check phase. |
-| `tests/integration/mergemine/` | Tari validator fixture and recording Tari node for the `--mergemine-submit` leg (#2586); LocalNet read-back probe for the `--mergemine-localnet` leg (#2589). Test-only, built on the bench. |
+| `tests/integration/mergemine/` | Tari validator fixture and recording Tari node for the `--mergemine-submit` leg (#2586); LocalNet read-back probe for the `--mergemine-localnet` leg (#2589). Test-only, built on the bench. The Rust builder stays on 1.90.0, the toolchain Tari v6.0.0's own `tarilabs.Dockerfile` builds with, so Dependabot ignores `rust` in this directory. |
 | `tests/integration/fakes/`, `mini-stack/` | Fake-daemon contracts and containerized end-to-end checks. `fakes/test_masked_config_read.py` exercises raw host config through the CLI renderer and dashboard reader. |
 | `tests/os/lib/`, `phases/` | Shared appliance harness functions and ordered boot/install/update/fault phases. `rig-config-meta-wait.sh` waits for refreshed provenance before the rig reboot comparison; `selftest-rig-config-meta-wait.sh` covers stale, absent and invalid feeds without a guest. |
 | `tests/os/appliance-*-leg.sh` | Self-contained assertion legs the phases call (hostname, diagnostics, config approval, Tor-egress enforcement, post-commit chain fault). Monero RPC visibility uses `monero-quadlet-proof.sh` during provision, with isolated fixture resource rewrites in `monero-quadlet-unit.awk` and wrapper regressions in `selftest-monero-rpc.sh`. The installer restore uses `restore-live-state-verdict.sh` for the configured-wallet comparison and bounded P2Pool startup window, with controller restoration and crash cases checked by `selftest-restore-p2pool-startup.sh`. The post-commit fault leg uses `chain-fault-timing.sh` to read the live dashboard debounce and prove the before/after window; `selftest-chain-fault-timing.sh` covers its deadlines and negative controls. The XvB stubbed polling fixtures share `tests/os/xvb-selftest-clock.sh`; `tests/os/selftest-xvb-poll-clock.sh` checks independence from host scheduling. Other legs carry a `--self-test` driven from tier 1 by `tests/stack/test-harness-tooling.sh` or `tests/os/selftest-row-payloads.sh`, so its logic is provable without a KVM. |
 | `tests/runner/` | The pinned Linux image `make test-container` runs the other tiers inside, so a macOS or Windows host reaches CI's verdict. Built and CVE-scanned by `test-images.yml`; reaches no user. |
-| `scripts/lint/` | Gates invoked by `make lint`; selftests live beside the gate they exercise. |
+| `scripts/lint/` | Gates invoked by `make lint`; selftests live beside the gate they exercise. `proof-manifest.py` generates `tests/proof-manifest.json`, the gate-to-test contract described in [testing-strategy.md](testing-strategy.md#proof-manifest). |
 | `scripts/watch/` | Scheduled checks invoked by `.github/workflows/`. |
 
 `tests/os/install-keep-plant.sh` stages the reinstall dashboard image in the guest,
@@ -341,7 +357,9 @@ Its diagnostic, readiness and image selftests use fake Docker I/O.
 The provision phase streams `tests/os/appliance-local-miner-leg.sh` to the guest to prove
 both local-miner toggles converge without rebooting.
 The appliance-only `os/overlay/pithead-miner-recovery` timer recovers a disconnected active
-local miner, restarting at once when the proxy container was recreated since its last reading;
+local miner, restarting at once when the proxy container was recreated since its last reading. An unreadable
+workers reading leaves its state untouched, and the backup restart defers local-miner provisioning so the timer
+alone restarts the miner;
 `tests/os/selftest-miner-recovery.sh` covers its decision window, recreation fast restart and refusals.
 On a rig the same timer reads the rig's own XMRig `/2/summary` and restarts `xmrig.service` after 120 seconds
 without a pool connection or with zero hashrate and no share progress, at most once per 300 seconds;
@@ -384,6 +402,21 @@ SSH credentials stay on the host; Node runs only inside the browser container.
 certificate comparison and bounded orchestration controls without Docker or a guest and
 fails when the image pin drifts from the locked library version.
 
+The image-upgrade phase ends with `tests/os/image-upgrade-local-chain-leg.sh` (#2225), the full local-chain
+gate. `PITHEAD_OS_LOCAL_CHAIN_ROOT` names a bench directory on a reflink filesystem that holds `chain.img`, a raw
+XFS image (reflink enabled) whose top level has a pruned `monero/` data directory synced to within the miner-share budget of the network tip, and an empty
+writable `copies/` directory. The leg clones `chain.img` with `cp --reflink=always`, attaches the clone to a fresh
+guest as the `pithead-chain` virtio disk, and runs `image-upgrade-guest.sh` in local-Monero mode with the clone as
+the Monero data directory. `local-chain-continuity.sh` plants a sentinel and fingerprints the directory. Before the
+baseline starts it proves the rollback net by corrupting the stopped directory and restoring it through
+`capture_state_snapshots` and `restore_state_snapshots`. While the candidate runs, the gate's
+`IMAGE_UPGRADE_CHAIN_PROBE` hook (read in `tests/integration/lib/live-gates.sh`) fingerprints the directory again, because the
+gate restores the baseline when it ends. The leg emits one row each for the sentinel, the LMDB
+directory, the absent resync (`data.mdb` never shrinks, beside the gate's own height-prefix assertions) and the restore,
+and a row that the source image was not modified. With the key unset the phase records one counted `by-design` skip at its
+start, so the proof exists only on a bench that carries the root. `selftest-local-chain-continuity.sh` injects each fault and
+shows the matching check go red without a guest.
+
 The lifecycle phase uses `tests/integration/lib/run-tari-background-sync.sh` to prove
 continued Monero hashing through a Tari off-to-local apply and warm-chain catch-up.
 The provision and setup-defaults phases check firstboot and system journals for bcrypt credentials with
@@ -398,7 +431,9 @@ through `caddy-failure-evidence.sh` for a bounded, allowlisted guest snapshot;
 The opt-in KVM `tor-heal` phase streams `tor-heal-guest.sh` into an isolated guest
 to prove saturated-history recovery and the disabled control with production timers. The
 opt-in KVM `tor-heal-exhausted` phase streams `tor-heal-exhausted-guest.sh` into its own guest
-to prove a spent NEWNYM budget still reaches the state reset on an unsaturated history.
+to prove a spent NEWNYM budget still reaches the state reset on an unsaturated history. The opt-in
+KVM `tor-heal-dropcells` phase streams `tor-heal-dropcells-guest.sh` into its own guest to prove the
+ladder's 60-minute disruptive spacing while circuit-create cells are dropped on an open channel.
 The opt-in KVM `p2pool-heal` phase streams `pool-heal-guest.sh` into a guest to prove the dashboard's
 zero-peer P2Pool restart through the appliance control path; `run-pool-peer-loss.sh` is the `fault-injection` leg that
 cuts a live P2Pool's peers.
@@ -423,6 +458,9 @@ Its Docker-free controls are in `tests/stack/standalone/test_tor_saturated_fixtu
 run by `make test-tools`.
 Bundle staging into the guest is bounded and reports through `staging-failure-evidence.sh`; the
 floor-fallback leg stages separately from `os-update` (`selftest-floor-staging.sh`, #3049).
+The uplink network file in `os/rootfs/Dockerfile` takes DHCP over IPv4 only and sets `IPv6AcceptRA=no`;
+`tests/os/selftest-uplink-network.sh` pins both (#4711). The appliance ships no interactive network
+config, so the wired file stays DHCP on any `en*` or `eth*` link, without router-advertised or DHCPv6 addresses, DNS or NTP.
 Use `scripts/sanitize-test-log.sh` for bounded build and serial-log excerpts, as
 described in the [AI workflow](ai-workflow.md).
 

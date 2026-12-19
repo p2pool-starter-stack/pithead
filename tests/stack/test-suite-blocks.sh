@@ -23,7 +23,7 @@ assert_eq "approval and SSRF dependencies remain together in order" "$out" \
 out=$(sed -n '/^if in_block 4; then$/,/^fi$/p' "$SB_RUN" |
     sed -n 's/.*source "\$HERE\/\([^"]*\)".*/\1/p')
 assert_eq "independent round trips have a separate block and retain mask/audit order" "$out" \
-    $'control/test-control-editable-allowlist.sh\ntest-worker-config.sh\ntest-spool-audit.sh'
+    $'control/test-control-editable-allowlist.sh\ntest-worker-config.sh\ntest-spool-audit.sh\ntest-rig-worker.sh\ntest-host-firewall.sh'
 
 # An audit parser failure with no stdout used to look exactly like a clean layout.
 out=$(
