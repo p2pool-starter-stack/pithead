@@ -70,6 +70,7 @@ render_derived() {
     generate_caddyfile
     provision_onion_client_auth
     provision_control_runner
+    os_download_resume
     provision_firewall_check_units || error "Firewall check units could not be provisioned."
     control_prune_results "${CONTROL_DIR:-$PWD/data/control}" # #1990: bounds results/ every boot (#790), not just per-request
     provision_ssh_access

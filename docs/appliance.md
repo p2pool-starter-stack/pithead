@@ -492,7 +492,7 @@ available. Start it again once the other operation has finished.
 
 Updates are applied from the dashboard: an **OS updates** control in the header checks
 for a new release, downloads its signed image to the data partition (over Tor, resumable
-— mining keeps running), verifies the file on the machine before anything is written to
+— the machine keeps downloading with the page closed or after a restart, and mining keeps running), verifies the file on the machine before anything is written to
 the idle copy, installs it, and arms that copy for the next reboot. Install does not order a
 reboot, but **any reboot boots the update**, including a power cut, watchdog restart or
 **Set up again**. The dashboard reboot action expires after 24 hours; that does not disarm

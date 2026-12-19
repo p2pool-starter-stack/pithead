@@ -170,6 +170,12 @@ Maintenance:
                             systemd path unit when dashboard control or tor.auto_heal is
                             enabled; with general control off, only Tor healing is allowed.
 
+  os-download-run           Run the appliance OS update download on the host: resume the
+                            bundle across attempt windows and record its progress and
+                            outcome in the stored OS-update state. Started by the OS
+                            update download request and again at boot while a download
+                            is unfinished; it exits at once when none is.
+
   egress-run-pending        Close completed clearnet-sync firewall exemptions when dashboard
                             control is off. Normally fired by pithead-egress-sync.path.
   egress-status             Check the Tor-only egress firewall and write the verdict to

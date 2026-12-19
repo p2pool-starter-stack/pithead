@@ -135,6 +135,11 @@ exit 0
 EOF
 cat >"$SB/bin/systemctl" <<'EOF'
 #!/usr/bin/env bash
+[ "$1" = "is-active" ] && exit 3
+exit 0
+EOF
+cat >"$SB/bin/systemd-run" <<'EOF'
+#!/usr/bin/env bash
 exit 0
 EOF
 cat >"$SB/bin/df" <<'EOF'
@@ -142,12 +147,18 @@ cat >"$SB/bin/df" <<'EOF'
 echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
 echo "fake 1000000 0 ${DF_AVAIL_KB:-999999999} 0% /data"
 EOF
-chmod +x "$SB/bin/curl" "$SB/bin/systemctl" "$SB/bin/df"
+chmod +x "$SB/bin/curl" "$SB/bin/systemctl" "$SB/bin/systemd-run" "$SB/bin/df"
 chrun() {
     (cd "$SB" && PATH="$SB/bin:$PATH" CURL_LOG="$SB/curl.log" CH_API_RESPONSE="$SB/api.json" \
         CH_BUNDLE="$SB/fixture.raucb" PITHEAD_APPLIANCE=1 PITHEAD_OS_UPDATE_DIR="$DIR" \
         PITHEAD_VARIANT_FILE="$SB/variant-release" PITHEAD_RAUC_SYSTEM_CONF="$SB/system.conf" \
         PITHEAD_OS_DL_ATTEMPT=60 env "$@" ./pithead control-run-pending 2>&1)
+}
+chdl() {
+    (cd "$SB" && PATH="$SB/bin:$PATH" CURL_LOG="$SB/curl.log" CH_API_RESPONSE="$SB/api.json" \
+        CH_BUNDLE="$SB/fixture.raucb" PITHEAD_APPLIANCE=1 PITHEAD_OS_UPDATE_DIR="$DIR" \
+        PITHEAD_VARIANT_FILE="$SB/variant-release" PITHEAD_RAUC_SYSTEM_CONF="$SB/system.conf" \
+        PITHEAD_OS_DL_ATTEMPT=60 PITHEAD_OS_DL_TICK=1 env "$@" ./pithead os-download-run 2>&1)
 }
 ch_intent() {
     printf '{"id":"%s","action":"%s","actor":"admin"%s}\n' "$1" "$2" "${3:+,\"version\":\"$3\"}" >"$REQS/$1.json"
@@ -189,18 +200,27 @@ ch_intent "$UC" os-check
 chrun >/dev/null
 check "target refreshed for the download legs" "$(chresult .status)" "checked"
 ch_intent "$UC" os-download "v9.9.9"
-chrun CH_REDIRECT=offhost >/dev/null
-check "a bundle URL off the allowlist is refused" "$(chresult .status)" "rejected"
+chrun >/dev/null
+chdl CH_REDIRECT=offhost >/dev/null
+check "a bundle URL off the allowlist is refused" "$(chresult .status)" "failed"
 check_has "the refusal names the off-host redirect" "$(chresult .error)" "off the release hosts"
 check "no partial file after the refused resolve" "$(find "$DIR" -name '*.partial' | wc -l | tr -d ' ')" "0"
 ch_intent "$UC" os-download "v9.9.9"
 dials_before=$(grep -c 'pithead-os-v9.9.9.raucb' "$SB/curl.log" || true)
-chrun CH_REDIRECT=loop >/dev/null
-check "a redirect loop is refused" "$(chresult .status)" "rejected"
+chrun >/dev/null
+chdl CH_REDIRECT=loop >/dev/null
+check "a redirect loop is refused" "$(chresult .status)" "failed"
 check_has "the loop refusal names the hop cap" "$(chresult .error)" "more than five times"
 check "the loop stops at the hop cap" "$(($(grep -c 'pithead-os-v9.9.9.raucb' "$SB/curl.log") - dials_before))" "5"
 ch_intent "$UC" os-download "v9.9.9"
-chrun CH_REDIRECT=asset >/dev/null
+chrun >/dev/null
+chdl CH_STUB_RC=28 PITHEAD_OS_DL_RETRY_DELAY=0 PITHEAD_OS_DL_MAX_ATTEMPTS=2 >/dev/null
+check "a Tor timeout resolving the URL ends in a failed outcome" "$(chresult .status)" "failed"
+check_has "the timeout is retried to the attempt cap" "$(chresult .error)" "did not finish within 2 attempts"
+check_has "the failure keeps the last error" "$(chresult .error)" "timed out"
+ch_intent "$UC" os-download "v9.9.9"
+chrun >/dev/null
+chdl CH_REDIRECT=asset >/dev/null
 check "the asset host hop resolves and completes" "$(chresult .status)" "downloaded"
 check_has "bytes are fetched from the live asset host" "$(grep 'release-assets.githubusercontent.com' "$SB/curl.log" | tail -1)" "release-assets.githubusercontent.com/asset.bin"
 check "the staged bundle is complete" "$(wc -c <"$DIR/pithead-os-v9.9.9.raucb" | tr -d ' ')" "1000"
@@ -208,17 +228,20 @@ check "the resolve step requests no body" "$(grep -F ' -w %{http_code} ' "$SB/cu
 check "production dials pin https over the Tor proxy" "$(grep -F ' --proto =https ' "$SB/curl.log" | grep -cF -- '--socks5-hostname 10.9.0.25:9050' | tr -d ' ')" "$(grep -F -- '--socks5-hostname 10.9.0.25:9050' "$SB/curl.log" | wc -l | tr -d ' ')"
 rm -f "$DIR/pithead-os-v9.9.9.raucb"
 ch_intent "$UC" os-download "v9.9.9"
-chrun CH_REDIRECT=oldasset >/dev/null
+chrun >/dev/null
+chdl CH_REDIRECT=oldasset >/dev/null
 check "the retired asset host still resolves and completes" "$(chresult .status)" "downloaded"
 check "the old-host bundle is complete" "$(wc -c <"$DIR/pithead-os-v9.9.9.raucb" | tr -d ' ')" "1000"
 rm -f "$DIR/pithead-os-v9.9.9.raucb"
 ch_intent "$UC" os-download "v9.9.9"
-chrun CH_OVERSIZE=1 >/dev/null
+chrun >/dev/null
+chdl CH_OVERSIZE=1 >/dev/null
 check "a stream past the announced size fails the download" "$(chresult .status)" "failed"
 check_has "the failure names the announced size" "$(chresult .error)" "announced 1000-byte size"
 check "the oversize partial is discarded" "$([ -f "$DIR/pithead-os-v9.9.9.raucb.partial" ] && echo present || echo absent)" "absent"
 ch_intent "$UC" os-download "v9.9.9"
-chrun CH_FINAL_CODE=302 >/dev/null
+chrun >/dev/null
+chdl CH_FINAL_CODE=302 >/dev/null
 check "a non-2xx final answer fails the download" "$(chresult .status)" "failed"
 check_has "the failure names the HTTP answer" "$(chresult .error)" "HTTP 302"
 check "the partial file is discarded" "$([ -f "$DIR/pithead-os-v9.9.9.raucb.partial" ] && echo present || echo absent)" "absent"

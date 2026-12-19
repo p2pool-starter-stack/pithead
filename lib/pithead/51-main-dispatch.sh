@@ -152,6 +152,11 @@ main() {
         require_deployed
         control_run_pending
         ;;
+    os-download-run)
+        _reject_options os-download-run "$@"
+        require_deployed
+        os_download_run
+        ;;
     egress-run-pending)
         _reject_options egress-run-pending "$@"
         require_env
