@@ -41,5 +41,9 @@ remote_login_overrides() {
         SKIP_REASON="IT_REMOTE_MONERO_USERNAME and IT_REMOTE_MONERO_PASSWORD must both be set, not all digits, true, false or null, without whitespace, control characters, quotes, backslashes or glob characters (* ? [)"
         return 1
     done
+    [[ "$IT_REMOTE_MONERO_USERNAME" != -* && "$IT_REMOTE_MONERO_USERNAME" != *:* ]] || {
+        SKIP_REASON="IT_REMOTE_MONERO_USERNAME must not start with a dash or contain a colon"
+        return 1
+    }
     REMOTE_LOGIN_OVERRIDES=" monero.node_username=$IT_REMOTE_MONERO_USERNAME monero.node_password=$IT_REMOTE_MONERO_PASSWORD"
 }

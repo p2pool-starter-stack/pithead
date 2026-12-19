@@ -130,13 +130,15 @@ harness_pregate() { # <workers> <no_mining flags>
 }
 
 harness_launch_records() {
-    local rollback_b64 pools_b64 record
+    local rollback_b64 pools_b64 user_b64 pass_b64 record
     rollback_b64="$(printf '%s' "${IT_RIG_ROLLBACK_CHANGES:-}" | base64 | tr -d '\n')" || die "Failed to encode IT_RIG_ROLLBACK_CHANGES."
     pools_b64="$(printf '%s' "${IT_RIG_POOLS_PROBE:-}" | base64 | tr -d '\n')" || die "Failed to encode IT_RIG_POOLS_PROBE."
+    user_b64="$(printf '%s' "${IT_REMOTE_MONERO_USERNAME:-}" | base64 | tr -d '\n')" || die "Failed to encode IT_REMOTE_MONERO_USERNAME."
+    pass_b64="$(printf '%s' "${IT_REMOTE_MONERO_PASSWORD:-}" | base64 | tr -d '\n')" || die "Failed to encode IT_REMOTE_MONERO_PASSWORD."
     HARNESS_RECORDS=""
     for record in "${IT_RIG_TOKEN:-}" "${RIG_LOCK_PARENT_ACTOR:-}" "${RIG_LOCK_PARENT_NONCE:-}" "$rollback_b64" "$pools_b64" \
         "${IT_MONERO_VIEW_KEY:-}" "${IT_TARI_VIEW_KEY:-}" "${IT_TARI_SPEND_PUBLIC_KEY:-}" \
-        "${IT_REMOTE_MONERO_USERNAME:-}" "${IT_REMOTE_MONERO_PASSWORD:-}" "${ROTATE_FIXTURE_ATTESTATION:-}"; do
+        "$user_b64" "$pass_b64" "${ROTATE_FIXTURE_ATTESTATION:-}"; do
         [[ "$record" != *$'\n'* ]] || die "A harness launch record contains a newline."
         HARNESS_RECORDS+="$record"$'\n'
     done

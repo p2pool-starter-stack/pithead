@@ -226,6 +226,78 @@ out=$(bash "$HERE/../run.sh" --remote-monero-rpc-port $'1\e[2J' --local 2>&1)
 assert_rc "port terminal-control payload is refused" "$?" "2"
 assert_absent "port refusal does not echo terminal controls" "$out" $'\e'
 
+echo "== the literal password scrub runs after the labelled fields are masked =="
+IT_REMOTE_MONERO_USERNAME=rpcuser
+for pw in login o; do
+    IT_REMOTE_MONERO_PASSWORD="$pw"
+    out="$(printf '%s\n' 'monero.node_username=rpcuser MONERO_NODE_USERNAME=rpcuser {"node_username": "rpcuser"} --rpc-login rpcuser:x' | redact)"
+    assert_absent "password '$pw' cannot unmask the username" "$out" "rpcuser"
+done
+IT_REMOTE_MONERO_PASSWORD=O
+assert_absent "password 'O' cannot unmask a proxy token" "$(printf '%s\n' 'PROXY_TOKEN=tok3n-value-9' | redact)" "tok3n-value-9"
+ONION="$(printf 'o%.0s' {1..56}).onion"
+assert_absent "password 'o' cannot unmask an onion address" "$(printf 'peer %s\n' "$ONION" | redact)" "$ONION"
+IT_REMOTE_MONERO_PASSWORD=$'two-line\npass-word'
+out="$(printf '%s\n' 'a two-line b' 'c pass-word d' | redact)"
+assert_rc "a password with an embedded newline keeps the filter working" "$?" "0"
+assert_eq "each line of a multi-line password is scrubbed" "$out" $'a <redacted> b\nc <redacted> d'
+export IT_DASHBOARD_PASSWORD=word IT_REMOTE_MONERO_PASSWORD=longer-word
+assert_eq "the longer password is scrubbed before a shorter one inside it" "$(printf 'x longer-word y\n' | redact)" 'x <redacted> y'
+unset IT_DASHBOARD_PASSWORD IT_REMOTE_MONERO_USERNAME IT_REMOTE_MONERO_PASSWORD
+
+echo "== a username P2Pool's argv mask cannot hide is refused before rendering =="
+IT_REMOTE_MONERO_PASSWORD=rpc-pass_1
+for bad in -rpcuser --rpc-user rpc:user; do
+    IT_REMOTE_MONERO_USERNAME="$bad"
+    resolve_overrides "monero.mode=remote"
+    assert_rc "username '$bad' skips the remote scenario" "$?" "1"
+    assert_absent "username '$bad' never reaches the overrides" "$RESOLVED" "node_username"
+done
+IT_REMOTE_MONERO_USERNAME=rpc-user
+resolve_overrides "monero.mode=remote"
+assert_rc "an inner dash in the username is accepted" "$?" "0"
+unset IT_REMOTE_MONERO_USERNAME IT_REMOTE_MONERO_PASSWORD
+
+echo "== the sync probe sends the login the dotenv renderer wrote =="
+INTEGRATION_RUN_SUITE=1
+# shellcheck source=lib/pithead/19-small-utilities.sh
+source "$HERE/../../../lib/pithead/19-small-utilities.sh"
+PROBE_DIR="$(mktemp -d)"
+mkdir "$PROBE_DIR/box" "$PROBE_DIR/bin"
+cat >"$PROBE_DIR/bin/curl" <<'CURL'
+#!/usr/bin/env bash
+cfg="$(cat)"
+[ "$cfg" = "user = $(printf '%s:%s' "$PROBE_USER" "$PROBE_PASS" | jq -Rs .)" ] || exit 22
+printf '{"status":"OK","synchronized":true}'
+CURL
+chmod +x "$PROBE_DIR/bin/curl"
+for pw in plainpass 'pa$ss' 'p$$a"s\s'; do
+    printf 'MONERO_NODE_USERNAME=%s\nMONERO_NODE_PASSWORD=%s\nMONERO_RPC_URL=http://node.example:18081\n' \
+        "$(dotenv_render_value 'rpc$user')" "$(dotenv_render_value "$pw")" >"$PROBE_DIR/box/.env"
+    (
+        export PROBE_USER='rpc$user' PROBE_PASS="$pw" PATH="$PROBE_DIR/bin:$PATH"
+        IT_MODE=local IT_REMOTE_DIR="$PROBE_DIR/box" monero_caught_up
+    )
+    assert_rc "the probe authenticates with rendered password '$pw'" "$?" "0"
+done
+rm -r "$PROBE_DIR"
+
+echo "== a failing redaction filter fails the run manifest =="
+# shellcheck source=tests/integration/lib/run-matrix.sh
+source "$HERE/../lib/run-matrix.sh"
+OUT_DIR="$(mktemp -d)" IT_MODE=local IT_REMOTE_DIR=/nonexistent EXPECTED_WORKERS=1
+rx() { case "$1" in *VERSION*) echo 9.9.9 ;; *docker*) echo 'monerod image' ;; *) echo abc1234 ;; esac; }
+IT_REMOTE_MONERO_PASSWORD=$'line-one\nline-two'
+record_manifest >/dev/null
+assert_rc "a multi-line password still writes the manifest" "$?" "0"
+assert_contains "the manifest keeps its content" "$(cat "$OUT_DIR/manifest.txt")" "stack_version: 9.9.9"
+redact_it_password() { return 3; }
+record_manifest >/dev/null 2>&1
+assert_rc "a failed filter returns failure to the caller" "$?" "1"
+assert_eq "a failed filter leaves no empty manifest" "$([ -e "$OUT_DIR/manifest.txt" ] && echo present || echo absent)" absent
+rm -r "$OUT_DIR"
+unset IT_REMOTE_MONERO_PASSWORD
+
 echo ""
 echo "selftest-remote-endpoint: $IT_PASS passed, $IT_FAIL failed"
 [ "$IT_FAIL" -eq 0 ] || exit 1
