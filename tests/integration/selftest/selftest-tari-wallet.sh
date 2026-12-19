@@ -177,5 +177,9 @@ got="$(run_leg "$LOCAL_ARGV")"
 assert_eq "an unreadable socket table fails the no-public-peer row" "$(fails_of "$got")" "1"
 STUB_TCP_RC=0
 
+wallet_image() { sed -n 's#^ *image: \(ghcr.io/tari-project/minotari_console_wallet:[^ ]*\)$#\1#p' "$1"; }
+assert_eq "the wallet-health fake runs the Compose wallet pin (#2919)" \
+    "$(wallet_image "$HERE/../mini-stack/docker-compose.fake.yml")" "$(wallet_image "$HERE/../../../docker-compose.yml")"
+
 echo "selftest-tari-wallet: $IT_PASS passed, $IT_FAIL failed"
 [ "$IT_FAIL" -eq 0 ]
