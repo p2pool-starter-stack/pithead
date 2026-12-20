@@ -144,17 +144,24 @@ _update_remote_node_leg_body() {
         bad "leg 6: 'pithead status' does not show the migration message"
         _ssh 'cd /data/pithead && grep "^REMOTE_NODE_MIGRATION=" .env; stat -c "env-mtime=%y" .env; ./pithead status 2>&1 | tail -n 15' 2>&1 | os_redact_addr | cut -c1-200 | sed 's/^/leg 6 status diag: /'
     fi
-    deadline=$(($(date +%s) + 300))
-    while [ "$(date +%s)" -lt "$deadline" ]; do
-        _ssh "curl -fsS --max-time 5 http://127.0.0.1:8000/api/state | jq -e '.monero.health.reasons[0] | startswith(\"hostname no longer allowed, use an IP literal\")'" >/dev/null 2>&1 && break
-        sleep 10
-    done
-    if _ssh "curl -fsS --max-time 5 http://127.0.0.1:8000/api/state | jq -e '.monero.health.level == \"red\" and (.monero.health.reasons[0] | startswith(\"hostname no longer allowed, use an IP literal\"))'" >/dev/null 2>&1; then
-        ok "leg 6: the dashboard state reports the Monero node down with the migration message"
+    brc=0
+    _ssh 'grep -qF "REMOTE_NODE_MIGRATION=" /data/pithead/docker-compose.yml' || brc=$?
+    if [ "$brc" = 1 ]; then
+        it_skip_leg "leg 6: the dashboard state reports the migrated remote node (#4710)" \
+            "this image ships the docker-compose.yml of its already-released VERSION tag (#1215), which passes no REMOTE_NODE_MIGRATION to the dashboard; an image for the next, untagged version ships the tree's file and runs this check" missing
     else
-        bad "leg 6: the dashboard state carries no migration message for the Monero node (5 min bound)"
-        # shellcheck disable=SC2016
-        _ssh 'echo "dashboard-env=[$(docker exec dashboard printenv REMOTE_NODE_MIGRATION 2>&1)] env-file=[$(grep ^REMOTE_NODE_MIGRATION= /data/pithead/.env)]"; docker logs --since 10m dashboard 2>&1 | grep -m 3 "Data Collection Error"; curl -sS --max-time 5 -o /tmp/leg6-state.json -w "api-state-http=%{http_code}\n" http://127.0.0.1:8000/api/state; jq -c ".monero.health" /tmp/leg6-state.json; rm -f /tmp/leg6-state.json' 2>&1 | os_redact_addr | cut -c1-300 | sed 's/^/leg 6 dashboard diag: /'
+        deadline=$(($(date +%s) + 300))
+        while [ "$(date +%s)" -lt "$deadline" ]; do
+            _ssh "curl -fsS --max-time 5 http://127.0.0.1:8000/api/state | jq -e '.monero.health.reasons[0] | startswith(\"hostname no longer allowed, use an IP literal\")'" >/dev/null 2>&1 && break
+            sleep 10
+        done
+        if _ssh "curl -fsS --max-time 5 http://127.0.0.1:8000/api/state | jq -e '.monero.health.level == \"red\" and (.monero.health.reasons[0] | startswith(\"hostname no longer allowed, use an IP literal\"))'" >/dev/null 2>&1; then
+            ok "leg 6: the dashboard state reports the Monero node down with the migration message"
+        else
+            bad "leg 6: the dashboard state carries no migration message for the Monero node (5 min bound)"
+            # shellcheck disable=SC2016
+            _ssh 'echo "dashboard-env=[$(docker exec dashboard printenv REMOTE_NODE_MIGRATION 2>&1)] env-file=[$(grep ^REMOTE_NODE_MIGRATION= /data/pithead/.env)]"; docker logs --since 10m dashboard 2>&1 | grep -m 3 "Data Collection Error"; curl -sS --max-time 5 -o /tmp/leg6-state.json -w "api-state-http=%{http_code}\n" http://127.0.0.1:8000/api/state; jq -c ".monero.health" /tmp/leg6-state.json; rm -f /tmp/leg6-state.json' 2>&1 | os_redact_addr | cut -c1-300 | sed 's/^/leg 6 dashboard diag: /'
+        fi
     fi
     out=$(_ssh 'cd /data/pithead && PITHEAD_REMOTE_NODE_MIGRATION=1 ./pithead apply -y 2>&1; echo "apply-rc=$?"')
     if grep -qF 'hostname no longer allowed, use an IP literal' <<<"$out" && grep -qxF 'apply-rc=1' <<<"$out"; then
