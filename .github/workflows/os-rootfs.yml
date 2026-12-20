@@ -1,17 +1,5 @@
 name: OS rootfs scan
 
-# Build the appliance rootfs (os/rootfs/Dockerfile) and Trivy-scan it (#833). The appliance's
-# Debian userland — podman, netavark, openssl, the kernel — is frozen at bake time and has no
-# apt at runtime, so this rebuild catches fixable CVEs before a cut. The shipped-image sweep in
-# ci.yml scans the published rootfs digest after a cut. It is its own workflow (not a build-images matrix entry in ci.yml)
-# because the xmrig prebuild makes this the slowest image in the repo — the paths filter keeps
-# it off stack-only PRs.
-#
-# THIS FILE LIVES ON THE DEFAULT BRANCH (`develop`), which also carries the appliance tree it
-# scans (the appliance's twin branch was retired into develop on 2026-09-06). GitHub fires
-# `schedule:` from the default branch only (#1162): while this file lived on a non-default branch
-# its weekly sweep never ran once — 96 runs over 18 days, every one a `pull_request`. Prove a
-# scheduled job fires from run history, never from this file
 on:
   push:
     branches:
