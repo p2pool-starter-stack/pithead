@@ -1,9 +1,9 @@
-FROM golang:1.27.4-trixie@sha256:430985542100b871e108ccc00e8dcc5eef08ca14ee5825e98ebf563d8ffec4ee AS gobuild
+FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS gobuild
 
 ARG COMPOSE_COMMIT=ed25575984c8dbd1ad137c93002d782f52478809
 ARG COSIGN_COMMIT=0e48502cf5ef34e2e60bbd3617aa19945712f705
-ARG COMPOSE_GO_RAISES="golang.org/x/net@v0.62.0"
-ARG COSIGN_GO_RAISES="golang.org/x/net@v0.62.0"
+ARG COMPOSE_GO_RAISES="golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"
+ARG COSIGN_GO_RAISES="golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"
 ENV CGO_ENABLED=0
 
 COPY os/rootfs/tools/ /tools/
@@ -39,13 +39,10 @@ RUN COMPOSE_VERSION="$(/tools/module-version.sh /tools/compose/go.mod github.com
     && /out/cosign version | grep -qF "${COSIGN_VERSION}" \
     && go version /out/docker-compose | grep -qxF "/out/docker-compose: $(go env GOVERSION)" \
     && go version /out/cosign | grep -qxF "/out/cosign: $(go env GOVERSION)" \
-    && go version -m /out/cosign | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/klauspost/compress[[:space:]]+v1\.20\.1[[:space:]]' \
+    && go version -m /out/docker-compose | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/klauspost/compress[[:space:]]+v1\.20\.2[[:space:]]' \
+    && go version -m /out/cosign | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/klauspost/compress[[:space:]]+v1\.20\.2[[:space:]]' \
     && go version -m /out/cosign | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/go-jose/go-jose/v4[[:space:]]+v4\.1\.6[[:space:]]'
 
-# ---------------------------------------------------------------------------------------------
-# Pinned by digest (#135) so the debian:trixie-slim tag can't be silently re-pointed. The digest
-# bump is how base-distro CVE fixes reach the appliance (#833): there is no apt on the running
-# box — every Debian package here is frozen until the next bake.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -73,7 +70,7 @@ RUN set -e; \
         linux-image-amd64 initramfs-tools zstd \
         grub-efi-amd64 shim-signed \
         podman podman-docker netavark aardvark-dns catatonit uidmap \
-        jq openssl curl ca-certificates iproute2 gzip libpcre2-8-0 libsqlite3-0 perl-base zlib1g \
+        jq openssl curl ca-certificates iproute2 gzip libc-bin libc6 libpcre2-8-0 libsqlite3-0 perl-base zlib1g \
         fdisk gdisk parted e2fsprogs xfsprogs dosfstools \
         nftables iptables systemd-repart \
         avahi-daemon libnss-mdns \
@@ -130,6 +127,7 @@ RUN chmod +x /usr/local/bin/docker-compose /usr/local/bin/cosign \
 # msr-tools gives doctor its rdmsr probe; gettext-base is envsubst, which renders the unit on
 # every boot and is the ONLY tool a prebuilt tree strictly needs. Unsupported RigForge tests and their extra tool dependencies are not baked.
 COPY os/rootfs/fetch-archive.sh /usr/local/bin/fetch-archive
+ARG RIGFORGE_VERSION=v1.19.0
 ARG RIGFORGE_REF=04f8799955989120cf0a36121d3391cc5b5f5661
 RUN sh /usr/local/bin/fetch-archive \
         "https://github.com/p2pool-starter-stack/rigforge/archive/${RIGFORGE_REF}.tar.gz" /tmp/rigforge.tar.gz \
@@ -208,11 +206,7 @@ RUN printf 'unqualified-search-registries = ["docker.io"]\n' > /etc/containers/r
 # The wizard's image, staged by os/build-image.sh — loaded into podman storage on first boot
 # (pithead firstboot-wizard), so the setup page comes up with no registry reachable.
 COPY os/rootfs/images/ /opt/pithead/images/
-
-# Networking: DHCP on any wired interface. The appliance ships no interactive network config —
-# the operator plugs in ethernet and browses to the box, so an unconfigured NIC means an
-# unreachable wizard and a bricked-looking appliance.
-RUN printf '[Match]\nName=en*\nName=eth*\n\n[Network]\nDHCP=yes\nMulticastDNS=yes\n\n[DHCPv4]\nUseDomains=yes\n' \
+RUN printf '[Match]\nName=en*\nName=eth*\n\n[Network]\nDHCP=ipv4\nIPv6AcceptRA=no\nMulticastDNS=yes\n\n[DHCPv4]\nUseDomains=yes\n' \
         > /etc/systemd/network/10-wired.network
 
 # First boot: time sync, then the wizard (only while unprovisioned). The unit's console output
@@ -261,6 +255,10 @@ COPY os/overlay/pithead-machine-id.service /etc/systemd/system/pithead-machine-i
 COPY os/overlay/pithead-machine-id /usr/local/sbin/pithead-machine-id
 COPY os/overlay/pithead-boot-version.service os/overlay/pithead-journal-persist.service /etc/systemd/system/
 COPY os/overlay/pithead-journal-persist /usr/local/sbin/pithead-journal-persist
+COPY os/overlay/pithead-stack-stop.service /etc/systemd/system/pithead-stack-stop.service
+COPY os/overlay/pithead-stack-stop-order.conf /etc/systemd/system/libpod-.scope.d/50-pithead-stop-order.conf
+COPY os/overlay/pithead-overlay-heal /usr/local/sbin/pithead-overlay-heal
+RUN chmod +x /usr/local/sbin/pithead-overlay-heal && systemctl enable pithead-stack-stop.service
 RUN mkdir -p /etc/ssh/sshd_config.d \
     && printf 'HostKey /data/ssh/ssh_host_ed25519_key\n' > /etc/ssh/sshd_config.d/pithead-host-keys.conf \
     && rm -f /etc/ssh/ssh_host_* \
