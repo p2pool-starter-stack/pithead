@@ -58,9 +58,9 @@ _stack_report_skipped_names() {
     sed -e 's/\x1b\[[0-9;?]*[A-Za-z]//g' -e 's/\r//g' "$2" | tr -d '\000-\010\013-\037\177' | awk '
         /^\[ITEST\] .+ summary .+$/ { inblock = 0; held = ""; seen = 1; next }
         seen && /^\[ITEST\] did NOT run:$/ { inblock = 1; held = "did NOT run:\n"; next }
-        inblock && /^    - \[(missing|by-design|covered)\] (scenario|PHASE   |leg     ) / { sub(/^ +/, ""); held = held "  " $0 "\n"; next }
+        inblock && /^\[ITEST\]/ { inblock = 0; next }
         inblock && /^[[:space:]]*$/ { next }
-        { inblock = 0 }
+        inblock { sub(/^ +/, ""); held = held "  " $0 "\n"; next }
         END { printf "%s", held }
     ' | os_redact_addr | while IFS= read -r line; do
         info "  [$1] $line"

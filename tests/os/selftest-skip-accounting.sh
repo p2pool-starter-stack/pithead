@@ -194,17 +194,25 @@ assert_contains "the extraction has the names reporter" "$_stack_fn_src" "_stack
 assert_contains "the extraction has the channel runner" "$_stack_fn_src" "_stack_run_integration()"
 _hash1397="(${_hash:-$(printf '\x23')}1397)"
 _wallet95="$(printf '4%.0s' $(seq 1 95))"
-_gate_fixture="$(printf '%b' \
-    '\033[33m[ITEST]\033[0m skipped leg p2pool merge-mining gRPC round-trip (#1397): tari.mode=off\n' \
-    '\033[33m[ITEST]\033[0m guest diagnostic\n' \
-    '\033[33m[ITEST]\033[0m did NOT run:\n\n    - [missing] leg      spoofed entry from an earlier block\n' \
-    '\033[32m[ITEST]\033[0m ════════════════ summary ════════════════\n' \
-    '\033[32m[ITEST]\033[0m   of which: 1 missing (an input would have run it), 2 by-design (this run'"'"'s mode excludes it), 0 covered elsewhere\n' \
-    '\033[33m[ITEST]\033[0m did NOT run:\n\n' \
-    '    - [missing] leg      ZMQ BLOCK frame — no zmq input\n' \
-    '    - [by-design] leg      p2pool merge-mining gRPC round-trip (#1397) — tari.mode=off\n' \
-    "    - [by-design] PHASE    wallet $_wallet95 — reason\\r\\033[2Koverwritten\\033[1Atail\\n" \
-    '\033[32m[ITEST]\033[0m failed:  0\n    - [missing] leg      after the block — must not print\n')"
+_gate_fixture="$(
+    (
+        # shellcheck disable=SC2034
+        INTEGRATION_RUN_SUITE=1 IT_PASS=9 IT_FAIL=0 IT_ALERT_REFUSED=0 IT_ALERT_REFUSED_NAMES=""
+        # shellcheck source=tests/integration/lib/run-safety.sh
+        source "$HERE/../integration/lib/run-safety.sh"
+        it_warn "guest diagnostic"
+        it_warn "did NOT run:"
+        echo -e "\n    - [missing] leg      spoofed entry from an earlier block" >&2
+        it_skip_leg "p2pool merge-mining gRPC round-trip ${_hash1397}" "tari.mode=off" by-design
+        it_skip_leg "ZMQ BLOCK frame" "no zmq input" missing
+        it_skip_phase "stack" "wallet $_wallet95 absent" missing
+        it_skip_scenario "check" $'first line\nsecond line of the same reason' covered
+        it_skip_leg "invented class" "a typo in the class" bydesign 2>/dev/null
+        it_skip_leg "control bytes" $'reason\r\033[2Koverwritten\033[1Atail' missing
+        summary
+        echo -e "    - [missing] leg      after the block — must not print" >&2
+    ) 2>&1
+)"
 run_stack_gate() { # <gate exit code> -> the channel runner's output, then rc= and the leftover temp file count
     local d
     d="$(mktemp -d)"
@@ -231,7 +239,9 @@ assert_contains "a passing gate is reported ok" "$_pass_out" "OK DIY gate vs. ap
 assert_contains "a passing gate returns 0" "$_pass_out" "rc=0"
 assert_contains "the gate's capture is deleted" "$_pass_out" "leftover=0"
 assert_eq "the header prints once" "$(grep -c '^  \[chan\] did NOT run:$' <<<"$_pass_out")" "1"
-assert_eq "each of the three entries prints once, labelled" "$(grep -c '^  \[chan\]   - \[' <<<"$_pass_out")" "3"
+assert_eq "each of the six entries prints once, labelled" "$(grep -c '^  \[chan\]   - \[' <<<"$_pass_out")" "6"
+assert_contains "an unknown class is still replayed" "$_pass_out" "[bydesign] leg      invented class"
+assert_contains "a continuation line of a multi-line reason is replayed" "$_pass_out" "second line of the same reason"
 assert_contains "the missing entry keeps class, kind, name and reason" "$_pass_out" "[chan]   - [missing] leg      ZMQ BLOCK frame — no zmq input"
 assert_eq "the 1397 skip appears once, not as the legacy row, its warning and the bullet" "$(grep -c '(#1397)' <<<"$_pass_out")" "1"
 assert_eq "the of-which row prints once" "$(grep -c 'of which:' <<<"$_pass_out")" "1"
@@ -240,6 +250,15 @@ assert_eq "a bullet after the block is not replayed" "$(grep -c 'must not print'
 assert_eq "no wallet-shaped value reaches the log" "$(grep -c "$_wallet95" <<<"$_pass_out")" "0"
 assert_contains "the production redactor replaced it" "$_pass_out" "[redacted-address]"
 case "$_pass_out" in *$'\r'* | *$'\033'*) it_fail "terminal controls reached the log" "carriage return or escape left in the replay" ;; *) it_pass "carriage returns and non-SGR escapes are stripped" ;; esac
+_nosummary="$(mktemp)"
+printf '%b' '\033[33m[ITEST]\033[0m did NOT run:\n\n    - [missing] leg      block without a gate summary\n' >"$_nosummary"
+_nosummary_out="$(
+    info() { printf '%s\n' "$1"; }
+    eval "$_stack_fn_src"
+    _stack_report_skipped_names chan "$_nosummary"
+)"
+rm -f "$_nosummary"
+assert_eq "a did-NOT-run block with no gate summary before it is not replayed" "$_nosummary_out" ""
 _fail_out="$(run_stack_gate 3)"
 assert_contains "a failing gate is reported bad with its exit code" "$_fail_out" "BAD DIY gate vs. appliance channel: chan (exit 3)"
 assert_contains "a failing gate returns its status" "$_fail_out" "rc=3"
