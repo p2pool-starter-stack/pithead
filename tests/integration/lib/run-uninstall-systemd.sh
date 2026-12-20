@@ -49,3 +49,8 @@ assert_uninstall_rc_and_systemd_state() {
     assert_rc "pithead uninstall -y succeeded" "$1" "0"
     verify_uninstall_systemd_state
 }
+
+arm_unrelated_volume_and_systemd_state() {
+    arm_unrelated_volume
+    arm_uninstall_systemd_state
+}
