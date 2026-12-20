@@ -142,10 +142,12 @@ cfo_probe_du_shim_case() {
     printf '%s\n' "$body" >"$shim/du" || return 1
     chmod +x "$shim/du" || return 1
     PATH="$shim:$PATH" detect_coreutils || return 1
+    local feats
+    feats=$(printf '%s\n' "${GNU_FEATURES[@]}")
     if [ "$want" = reported ]; then
-        printf '%s\n' "${GNU_FEATURES[@]}" | grep -qx -- 'du -sk'
+        grep -qx -- 'du -sk' <<<"$feats"
     else
-        ! printf '%s\n' "${GNU_FEATURES[@]}" | grep -qx -- 'du -sk'
+        ! grep -qx -- 'du -sk' <<<"$feats"
     fi
 }
 
