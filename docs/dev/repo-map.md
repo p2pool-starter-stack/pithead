@@ -179,8 +179,9 @@ reasons that need no saturated history (sustained outage, wedged control port, s
 are in `02f-tor-recovery-reasons.sh`;
 its read-only authenticated bootstrap probe is `build/tor/recovery-diagnose.sh`;
 the dashboard's clearnet healer stays in `service/health/tor_heal.py`, with host
-history observations and recovery results in `service/health/tor_heal_history.py`, and the
-past-cap report in `service/health/tor_heal_exhausted.py`.
+history observations and recovery results in `service/health/tor_heal_history.py`, the Tor
+restart rung in `service/health/tor_heal_restart.py`, and the past-cap report in
+`service/health/tor_heal_exhausted.py`.
 The P2Pool zero-peer watchdog is `service/health/p2pool_heal.py`. The peerless-monerod watchdog and the re-dial after any Tor start are `service/health/monerod_redial.py`.
 The automatic `tor-recover` control wrapper is `48b-control-tor-recover.sh`; it calls
 the same host-gated recovery as the CLI.
@@ -400,6 +401,21 @@ SSH credentials stay on the host; Node runs only inside the browser container.
 `selftest-image-upgrade-browser.sh` exercises the
 certificate comparison and bounded orchestration controls without Docker or a guest and
 fails when the image pin drifts from the locked library version.
+
+The image-upgrade phase ends with `tests/os/image-upgrade-local-chain-leg.sh` (#2225), the full local-chain
+gate. `PITHEAD_OS_LOCAL_CHAIN_ROOT` names a bench directory on a reflink filesystem that holds `chain.img`, a raw
+XFS image (reflink enabled) whose top level has a pruned `monero/` data directory synced to within the miner-share budget of the network tip, and an empty
+writable `copies/` directory. The leg clones `chain.img` with `cp --reflink=always`, attaches the clone to a fresh
+guest as the `pithead-chain` virtio disk, and runs `image-upgrade-guest.sh` in local-Monero mode with the clone as
+the Monero data directory. `local-chain-continuity.sh` plants a sentinel and fingerprints the directory. Before the
+baseline starts it proves the rollback net by corrupting the stopped directory and restoring it through
+`capture_state_snapshots` and `restore_state_snapshots`. While the candidate runs, the gate's
+`IMAGE_UPGRADE_CHAIN_PROBE` hook (read in `tests/integration/lib/live-gates.sh`) fingerprints the directory again, because the
+gate restores the baseline when it ends. The leg emits one row each for the sentinel, the LMDB
+directory, the absent resync (`data.mdb` never shrinks, beside the gate's own height-prefix assertions) and the restore,
+and a row that the source image was not modified. With the key unset the phase records one counted `by-design` skip at its
+start, so the proof exists only on a bench that carries the root. `selftest-local-chain-continuity.sh` injects each fault and
+shows the matching check go red without a guest.
 
 The lifecycle phase uses `tests/integration/lib/run-tari-background-sync.sh` to prove
 continued Monero hashing through a Tari off-to-local apply and warm-chain catch-up.
