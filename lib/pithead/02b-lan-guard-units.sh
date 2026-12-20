@@ -200,12 +200,13 @@ provision_lan_guard_boot_unit() { # <port>...
 
 # Disable and delete both units (switches off, uninstall); 1 if a step fails or a unit or want stays.
 remove_lan_guard_boot_unit() {
-    local unit_dir lg_unit lg_removed=0 lg_foreign=0 rc=0
+    local unit_dir lg_unit lg_removed=0 lg_foreign=0 lg_keep="" rc=0
     unit_dir=$(control_unit_dir)
     for lg_unit in "$LAN_GUARD_HOLD_UNIT" "$LAN_GUARD_BOOT_UNIT"; do
         [ -e "$unit_dir/$lg_unit" ] || continue
         if boot_unit_foreign "$unit_dir/$lg_unit"; then
             lg_foreign=1
+            lg_keep+=" $lg_unit"
             continue
         fi
         sudo systemctl disable "$lg_unit" >/dev/null 2>&1 || rc=1
@@ -213,12 +214,13 @@ remove_lan_guard_boot_unit() {
         lg_removed=1
     done
     [ "$lg_removed" = 0 ] || sudo systemctl daemon-reload >/dev/null 2>&1 || rc=1
-    if [ "$lg_foreign" = 0 ]; then
-        [ ! -e "$unit_dir/$LAN_GUARD_HOLD_UNIT" ] && [ ! -e "$unit_dir/$LAN_GUARD_BOOT_UNIT" ] || rc=1
-        if command -v systemctl >/dev/null 2>&1; then
-            lg_unit=$(systemctl show -p Wants --value docker.service multi-user.target 2>/dev/null) || rc=1
-            ! grep -qE 'pithead-lan-(guard|hold)\.service' <<<"$lg_unit" || rc=1
-        fi
+    for lg_unit in "$LAN_GUARD_HOLD_UNIT" "$LAN_GUARD_BOOT_UNIT"; do
+        case " $lg_keep " in *" $lg_unit "*) continue ;; esac
+        [ ! -e "$unit_dir/$lg_unit" ] || rc=1
+    done
+    if [ "$lg_foreign" = 0 ] && command -v systemctl >/dev/null 2>&1; then
+        lg_unit=$(systemctl show -p Wants --value docker.service multi-user.target 2>/dev/null) || rc=1
+        ! grep -qE 'pithead-lan-(guard|hold)\.service' <<<"$lg_unit" || rc=1
     fi
     return "$rc"
 }
