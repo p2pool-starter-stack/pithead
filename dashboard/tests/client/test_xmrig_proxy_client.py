@@ -63,6 +63,12 @@ def test_get_workers(client):
     assert client.get_workers() == {"workers": []}
 
 
+def test_get_miners(client):
+    client.session.get.return_value = _resp({"miners": []})
+    assert client.get_miners() == {"miners": []}
+    assert client.session.get.call_args[0][0].endswith("/1/miners")
+
+
 def test_get_config(client):
     client.session.get.return_value = _resp({"pools": []})
     assert client.get_config() == {"pools": []}
