@@ -181,10 +181,17 @@ class TorHistoryMixin:
         self._own_restart = False
         detail = (result or {}).get("error", "host result unconfirmed")
         self._recovery_step = "Tor directory-cache recovery unconfirmed"
+        if services:
+            self._peerless_spent = self._peerless_spent | set(services)
+            retry = (
+                f"no further automatic reset follows for {' and '.join(services)} until it "
+                "reports peers again."
+            )
+        else:
+            retry = "the next attempt waits for the six-hour host cooldown."
         self._recovery_notice = (
             f"Tor directory-cache recovery ({evidence}) was refused or failed: {detail}. "
-            "Clearnet probes pass, so no heal round follows; the next attempt waits for the "
-            "six-hour host cooldown."
+            f"Clearnet probes pass, so no heal round follows; {retry}"
         )
 
     def _has_peers(self, name):
@@ -192,7 +199,6 @@ class TorHistoryMixin:
         return isinstance(peers, int) and peers > 0
 
     def _peerless_services(self, now):
-        self._peerless_spent = frozenset(n for n in self._peerless_spent if not self._has_peers(n))
         services = []
         for name, health in self._peer_health.items():
             since = health.zero_peers_since
@@ -231,6 +237,7 @@ class TorHistoryMixin:
             self._recovery_notice = None
 
     async def _observe_consensus(self, now, ok) -> bool:
+        self._peerless_spent = frozenset(n for n in self._peerless_spent if not self._has_peers(n))
         await self._check_reconnect(now)
         if not ok or self._attempts or self._history_outage is not None or self._clear_history:
             return False

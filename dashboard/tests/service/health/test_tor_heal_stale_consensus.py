@@ -292,9 +292,10 @@ class RestartingHost(Host):
         return super().write(request)
 
 
-def chronic_tari(notify=None):
+def chronic_tari(notify=None, recover="applied"):
     tari = Peers(since=0.0, peers=0)
     host = RestartingHost(tari)
+    host.recover = recover
     healer, now, patches = make(host, peerless={"tari": tari}, notify=notify)
     host.now = now
     return host, tari, healer, now, patches
@@ -326,7 +327,7 @@ async def outage_after_a_day(peer_health):
     host, tari, healer, now, patches = chronic_tari()
     healer._peer_health = peer_health(tari)
     with patches[0], patches[1], patches[2]:
-        await cycle(healer, now, 24 * 3600 // PROBE_INTERVAL_SEC)
+        await cycle(healer, now, 20 * 3600 // PROBE_INTERVAL_SEC)
         before = len(host.submits)
         healer._probe = lambda: (False, "probe failed")
         await cycle(healer, now, 6 * 3600 // PROBE_INTERVAL_SEC)
@@ -348,3 +349,19 @@ async def test_the_peerless_trigger_stays_quiet_while_probes_fail():
     with patches[0], patches[1], patches[2]:
         await cycle(healer, now, 3)
     assert "tor-recover:tari" not in host.submits
+
+
+async def test_a_refused_peerless_reset_is_not_retried_until_the_node_has_peers():
+    notify = AsyncMock(return_value=True)
+    host, tari, healer, now, patches = chronic_tari(notify, recover="failed")
+    with patches[0], patches[1], patches[2]:
+        await cycle(healer, now, 72 * 3600 // PROBE_INTERVAL_SEC)
+        assert host.submits == ["tor-recover:tari"]
+        assert "no further automatic reset follows for tari" in notify.await_args.args[0]
+        healer._probe = lambda: (False, "probe failed")
+        tari.zero_peers_since, tari.peers = None, 2
+        await cycle(healer, now, 1)
+        healer._probe = lambda: (True, "probe answered")
+        tari.zero_peers_since, tari.peers = now[0], 0
+        await cycle(healer, now, 2 * STALE_RETRY_SEC // PROBE_INTERVAL_SEC)
+    assert host.submits.count("tor-recover:tari") == 2
