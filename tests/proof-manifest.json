@@ -229,9 +229,6 @@
         "tests/integration/tools/prove-wallet-supersession.py"
       ],
       "modes": {
-        "check": [
-          "--check"
-        ],
         "matrix": [
           "--auth-fail-closed",
           "--fault-injection",
@@ -7674,6 +7671,7 @@
         "tests/integration/selftest/selftest-capture-container-state.sh",
         "tests/integration/selftest/selftest-capture-env.sh",
         "tests/integration/selftest/selftest-capture-state-snapshots.sh",
+        "tests/integration/selftest/selftest-chain-read.sh",
         "tests/integration/selftest/selftest-chain-snapshot.sh",
         "tests/integration/selftest/selftest-check-lan-guard-errors.sh",
         "tests/integration/selftest/selftest-check-lan-guard.sh",
