@@ -87,7 +87,6 @@ jobs:
               echo "origin/${BRANCH} exists without a PR and its tip is not a pin-only commit; delete it" >&2
               exit 1
             fi
-            git checkout -B "$BRANCH" FETCH_HEAD
           else
             git checkout -B "$BRANCH"
             bash scripts/watch/pin-bump.sh apply "$COMPONENT" "$LATEST" "$PIN"

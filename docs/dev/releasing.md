@@ -85,7 +85,9 @@ it pushes anything; a run on any other branch never receives the key, so a dry r
 the Actions token, which may open issues, so it works whether or not the run minted the App token.
 After closing the PRs it supersedes, each run deletes the `bot/<component>-<version>` branches of its
 component other than the one for the release it wants (all of them when the pin is current), with or
-without a PR (`scripts/watch/stale-bump-branches.sh`); a dry run deletes nothing.
+without a PR (`scripts/watch/stale-bump-branches.sh`); a dry run deletes nothing. A branch an
+earlier run pushed without its PR is adopted: the run opens the PR for it, and the steps after the
+push still run from the run's own checkout, never from the branch's older tree.
 
 Advisories are the one thing the watch cannot see: `monerod`, `p2pool` and `xmrig-proxy` install
 sha256-verified static binaries with no package metadata, so the Trivy sweep reports no CVEs for

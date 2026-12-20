@@ -36,7 +36,33 @@ for w in tor-bump pin-bump; do
         "$(grep -c 'scripts/watch/stale-bump-branches.sh' ".github/workflows/$w.yml")" "1"
     check "$w deletes branches only after closing the PRs it supersedes" \
         "$(awk '/name: Close bump PRs this run supersedes/ { c = NR } /name: Delete bump branches this run supersedes/ { d = NR } END { print (c && d && c < d) ? "after" : "not after" }' ".github/workflows/$w.yml")" "after"
+    check "$w leaves the run's own checkout for the steps after its push" \
+        "$(awk '/^      - name: / { s = ($0 ~ /Push the bump and open its PR/); if (s) f = 1 } s && /^ *start="\$\(git rev-parse HEAD\)"$/ && !g { st = 1 } s && /^ *trap .git checkout -q -f --detach "\$start". EXIT$/ && st { t = 1 } s && /git / && !/^ *start=/ && !/^ *trap / { g = 1 } s && /git( -[cC] [^ ]+)* (checkout|switch|reset|restore|merge|pull|rebase)/ && !/^ *trap / && !/git checkout -B "\$(BRANCH|branch)"$/ && !t { n++ } END { print f ? n + 0 : "no push step" }' ".github/workflows/$w.yml")" "0"
 done
+restore="$(awk '/^      - name: / { s = ($0 ~ /Push the bump and open its PR/) } s && /^          (start=|trap )/ { sub(/^ +/, ""); print }' .github/workflows/tor-bump.yml)"
+repo="$(mktemp -d)"
+trap 'rm -rf "$repo"' EXIT
+git -c init.defaultBranch=develop init -q "$repo"
+printf 'ARG TOR_VERSION=1\n' >"$repo/Dockerfile"
+git -C "$repo" add Dockerfile
+git -C "$repo" -c user.name=t -c user.email=t@example.invalid commit -q -m old
+old="$(git -C "$repo" rev-parse HEAD)"
+: >"$repo/stale-bump-branches.sh"
+git -C "$repo" add stale-bump-branches.sh
+git -C "$repo" -c user.name=t -c user.email=t@example.invalid commit -q -m new
+start="$(git -C "$repo" rev-parse HEAD)"
+leave() {
+    local rc=0
+    (cd "$repo" && bash -c "set -Eeuo pipefail
+$restore
+git checkout -q -B bot/tor-1 $old
+printf 'ARG TOR_VERSION=2\n' >Dockerfile
+git add Dockerfile
+exit $1") || rc=$?
+    printf '%s:%s:%s' "$rc" "$(git -C "$repo" rev-parse HEAD)" "$(git -C "$repo" status --porcelain | wc -l | tr -d ' ')"
+}
+check "tor's push step puts the run's checkout back after adopting an older branch" "$(leave 0)" "0:$start:0"
+check "tor's push step puts the run's checkout back and keeps its failure status" "$(leave 3)" "3:$start:0"
 check "the tor bump runs are serialised" \
     "$(grep -c -E '^      group: tor-bump$' .github/workflows/tor-bump.yml)" "1"
 check "a pin-bump dry run deletes no branch" \
