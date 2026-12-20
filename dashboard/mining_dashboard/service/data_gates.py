@@ -86,7 +86,7 @@ class DataGateMixin:
         health = monero_sync.get("health") or {}
         triggers = monero_triggers(health, monero_sync)
         triggers.update(p2pool_triggers(p2pool_stats.get("p2p") or {}))
-        self.container_snapshot = await _runtime().get_container_health()
+        self.container_snapshot = await _runtime().get_cached_container_health()
         triggers.update(container_triggers(self.container_snapshot))
         triggers.update(
             log_triggers(await pools.get_p2pool_log_signals(), health.get("advance_age_sec"))

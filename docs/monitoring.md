@@ -234,7 +234,25 @@ Use a **separate** check for the host timer if you want to tell "the host is up"
 
 ### Data loop stalled
 
-The dashboard's data loop runs the mining guard, the healers and every alert. Container health comes from one inspect sweep over the read-only Docker proxy (`GET /containers/<name>/json` for each monitored container), shared by the mining guard, the alert sweep and the healers. The sweep is cached for 20 seconds and concurrent callers share a single in-flight sweep, so the several consumers in one 30-second poll make one sweep instead of one each. An empty sweep (proxy down) is not cached. The proxy containers' own healthchecks still probe `/_ping` every 30 seconds; every other container healthcheck runs inside its container and does not reach the engine API.
+The dashboard's data loop runs the mining guard, the healers and every alert. Container health
+comes from an inspect sweep over the read-only Docker proxy (`GET /containers/<name>/json` for each
+monitored container). The engine has no push channel the dashboard can use through that proxy, so
+the loop polls: a crash loop, an unhealthy container or a restart outside the healers shows up only
+in a fresh inspect.
+
+The mining guard and the alert sweep read a shared snapshot. A snapshot younger than 20 seconds is
+reused, and callers that arrive while a sweep is running wait for that sweep instead of starting
+another one. In a normal 30-second poll the alert sweep therefore reuses the guard's snapshot; when
+a step between them takes longer than 20 seconds, such as waiting for worker rejection, the alert
+sweep makes its own. An empty sweep (proxy down) is not kept.
+
+The healers never use the snapshot. Each decision to stop, start or cycle a container, and each
+settle check after a stop, makes a fresh sweep, so a container the fail-closed gate or the LAN
+safety hold has just stopped is never started from an older reading. A fresh sweep also refreshes
+the shared snapshot unless a newer sweep has already done so.
+
+The proxy containers' own healthchecks probe `/_ping` every 30 seconds; every other container
+healthcheck runs inside its container and does not reach the engine API.
 
 A poll counts as
 completed only when it reaches its end without an error, after the healers have run. When none has

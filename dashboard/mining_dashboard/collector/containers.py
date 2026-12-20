@@ -146,43 +146,59 @@ def _epoch(ts: str | None) -> float | None:
 
 
 HEALTH_CACHE_TTL_SEC = 20
-_health_cache = {"at": None, "states": None}
+_health_cache = {"seq": 0, "at": None, "states": None}
+_sweep_seq = 0
 _health_inflight = None
 _monotonic = time.monotonic
 
 
-def _health_cache_snapshot():
-    return {name: dict(entry) for name, entry in _health_cache["states"].items()}
+def _copy_states(states):
+    return {name: dict(entry) for name, entry in states.items()}
 
 
 def reset_container_health_cache():
     global _health_inflight
-    _health_cache["at"] = None
-    _health_cache["states"] = None
+    _health_cache.update(seq=0, at=None, states=None)
     _health_inflight = None
 
 
-async def get_container_health():
-    global _health_inflight
-    if _health_cache["states"] and _health_cache["at"] is not None:
-        if _monotonic() - _health_cache["at"] < HEALTH_CACHE_TTL_SEC:
-            return _health_cache_snapshot()
-    if _health_inflight is None:
-        _health_inflight = asyncio.ensure_future(_fetch_container_health())
-    task = _health_inflight
-    try:
-        states = await asyncio.shield(task)
-    except BaseException:
-        if _health_inflight is task:
-            _health_inflight = None
-        raise
-    if _health_inflight is task:
-        _health_inflight = None
-    if states:
-        _health_cache["at"] = _monotonic()
-        _health_cache["states"] = states
-        return _health_cache_snapshot()
+async def _sweep():
+    global _sweep_seq
+    _sweep_seq += 1
+    seq = _sweep_seq
+    states = await _fetch_container_health()
+    if states and seq >= _health_cache["seq"]:
+        _health_cache.update(seq=seq, at=_monotonic(), states=states)
     return states
+
+
+async def _shared_sweep():
+    global _health_inflight
+    try:
+        return await _sweep()
+    finally:
+        if _health_inflight is asyncio.current_task():
+            _health_inflight = None
+
+
+def _consume_outcome(task):
+    if not task.cancelled():
+        task.exception()
+
+
+async def get_container_health():
+    return _copy_states(await _sweep())
+
+
+async def get_cached_container_health():
+    global _health_inflight
+    at = _health_cache["at"]
+    if _health_cache["states"] and at is not None and _monotonic() - at < HEALTH_CACHE_TTL_SEC:
+        return _copy_states(_health_cache["states"])
+    if _health_inflight is None:
+        _health_inflight = asyncio.ensure_future(_shared_sweep())
+        _health_inflight.add_done_callback(_consume_outcome)
+    return _copy_states(await asyncio.shield(_health_inflight))
 
 
 async def _fetch_container_health():
