@@ -1,3 +1,5 @@
+from fractions import Fraction
+
 import pytest
 
 import mining_dashboard.service.metrics as metrics
@@ -119,3 +121,50 @@ def test_gauge_downsample_matches_old():
         rows = gauge_rows(rng, rng.choice([0, 1, 700, 701, 1400, 2900]), modes(rng))
         expected = outcome(old_downsample_gauge_rows, rows, GAUGE_COLUMNS)
         assert outcome(series_views._downsample_gauge_rows, rows, GAUGE_COLUMNS) == expected
+
+
+def test_downsamplers_cover_every_row_from_701_to_2100():
+    target = series_views._MAX_CHART_POINTS
+    for count in range(target + 1, 2101):
+        stats = [
+            {
+                "ts": float(i),
+                "accepted": i + 1,
+                "rejected": 0,
+                "invalid": 0,
+                "expired": 0,
+            }
+            for i in range(count)
+        ]
+        expected_stats = []
+        for i in range(target):
+            chunk = stats[i * count // target : (i + 1) * count // target]
+            expected_stats.append(
+                {
+                    "ts": chunk[len(chunk) // 2]["ts"],
+                    "accepted": sum(r["accepted"] for r in chunk),
+                    "rejected": 0,
+                    "invalid": 0,
+                    "expired": 0,
+                }
+            )
+        assert series_views._downsample_share_stats(stats) == expected_stats
+        assert len(expected_stats) == target
+        assert sum(bucket["accepted"] for bucket in expected_stats) == count * (count + 1) // 2
+
+        gauge = [{"ts": float(i), **dict.fromkeys(GAUGE_COLUMNS, i)} for i in range(count)]
+        expected_gauge = []
+        for i in range(target):
+            chunk = gauge[int(Fraction(i * count, target)) : int(Fraction((i + 1) * count, target))]
+            expected_gauge.append(
+                {
+                    "ts": chunk[len(chunk) // 2]["ts"],
+                    **{
+                        col: round(sum(r[col] for r in chunk) / len(chunk), 2)
+                        for col in GAUGE_COLUMNS
+                    },
+                }
+            )
+        assert series_views._downsample_gauge_rows(gauge, GAUGE_COLUMNS) == expected_gauge
+        assert len(expected_gauge) == target
+        assert expected_gauge[-1]["ts"] >= float(count - 2)
