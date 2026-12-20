@@ -35,7 +35,7 @@ docker volume create "$name-logs" >/dev/null
 docker run -d --name "$name-caddy" --network "$name" \
     -v "$scratch/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$name-logs:/var/log/caddy" "$image" >/dev/null
 docker run -d --name "$name-dashboard" --network "container:$name-caddy" \
-    -v "$name-logs:/access-log:ro" -e UPDATE_INTERVAL=2 pithead-dashboard:itest >/dev/null
+    -v "$name-logs:/access-log:ro" -e UPDATE_INTERVAL=2 -e TOR_SOCKS_PROXY=socks5h://172.28.0.25:9050 pithead-dashboard:itest >/dev/null
 # The driver runs once on the loopback side, once across the bridge as an untrusted client.
 run_driver() {
     docker run --rm -i --network "$1" -e DASHBOARD_AUTH_HASH_B64 --entrypoint python pithead-dashboard:itest - "$2" "$3" <"$ROOT/tests/integration/mini-stack/boot-health-proxy.py"
@@ -57,7 +57,19 @@ capability = hashlib.sha256(("pithead-boot-health-v1:" + os.environ["DASHBOARD_A
 if capability in raw or "X-Pithead-Boot-Probe" in raw:
     raise AssertionError("boot capability leaked into access log")
 PYLOG
-# Authentication disabled must still prove a real nonempty dashboard page after rewriting.
+docker exec "$name-dashboard" python -c "
+from pathlib import Path
+if 'fixture-password' in Path('/access-log/access.log').read_text():
+    raise AssertionError('password leaked into access log')
+"
+login_out=$(run_driver "container:$name-caddy" login 127.0.0.1)
+old_cookie=$(printf '%s\n' "$login_out" | sed -n 's/^COOKIE=//p')
+[ -n "$old_cookie" ]
+DASHBOARD_AUTH_HASH_B64=$(printf '%s\n' rotated-password | docker run --rm -i "$image" caddy hash-password | openssl base64 -A)
+generate_caddyfile "$scratch/Caddyfile"
+docker exec "$name-caddy" caddy reload --config /etc/caddy/Caddyfile >/dev/null
+docker run --rm -i --network "container:$name-caddy" -e OLD_COOKIE="$old_cookie" -e DASHBOARD_AUTH_HASH_B64 --entrypoint python \
+    pithead-dashboard:itest - rotated 127.0.0.1 <"$ROOT/tests/integration/mini-stack/boot-health-proxy.py"
 DASHBOARD_AUTH_HASH_B64=""
 generate_caddyfile "$scratch/Caddyfile"
 docker exec "$name-caddy" caddy reload --config /etc/caddy/Caddyfile >/dev/null

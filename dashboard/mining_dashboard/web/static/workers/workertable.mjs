@@ -1,4 +1,5 @@
 import { sortWorkers, uptimeCell, WORKER_COLUMNS } from "../app/logic.mjs";
+import { aliveHere, miningNote } from "../app/miningnote.mjs";
 import { html } from "../app/preact.mjs";
 
 // --- Workers table (WORKER_COLUMNS + sortWorkers live in logic.mjs, unit-tested) -----
@@ -36,17 +37,16 @@ const RigUpdateBadge = ({ up, name, onInspect }) => {
     : null;
 };
 
-// The worker's xmrig-API badge (#1857). One probe verdict answers two different questions and the
-// row has to tell them apart: an ADOPTED rig whose configured feed then failed is a real fault, and
-// the red badge's config advice is right for it; a rig the dashboard holds no control token for
-// gets the neutral `badge-outline` the version badge uses (#1836). That is NOT a claim it is
-// healthy: `workers.list` defaults to [], so a hand-configured miner with a real API fault lands
-// here too, and the tooltip names BOTH remedies rather than promising adoption fixes it.
-// The tooltip branches on `onInspect` for the same reason the name button does: with dashboard
-// control off there is no way into the rig from this table and no Adopt form (workerview.mjs), so
-// "open it and adopt" would be an impossible instruction. When control IS on it renders as a
-// button, like RigUpdateBadge, so the tooltip carrying the instruction is keyboard-reachable.
 const ApiBadge = ({ w, onInspect }) => {
+  if (w.identity_change) {
+    const title =
+      "This rig reports a rig_id that differs from the one recorded for it — the dashboard adopted nothing onto your existing entry. " +
+      "It may be a replaced, reprovisioned or renamed rig: open it and confirm its identity before editing. " +
+      "The id is a lookup hint only; the control token remains the sole credential.";
+    return onInspect
+      ? html` <button type="button" class="badge badge-bad" onClick=${() => onInspect(w.name)} title=${title}>identity changed</button>`
+      : html` <span class="badge badge-bad" title=${title}>identity changed</span>`;
+  }
   if (w.api_ok !== false) return null;
   if (w.adopted)
     return html` <span class="badge badge-bad" title="The dashboard couldn't read this worker's xmrig API, so uptime and per-miner hashrate are unavailable (it still mines — figures come from the proxy). Check workers.api_auth / api_port, or the miner's xmrig http settings.">api ⚠</span>`;
@@ -118,27 +118,32 @@ function WorkersTable({ workers, summary, ui, onSort, hostIp, stratumPort, local
                     )}</tr>
                 </thead>
                 <tbody id="workers-tbody">
-                    ${rows.map(
-                      (w) => html`
-                        <tr class=${w.status === "online" ? "status-ok" : "status-bad"}>
+                    ${rows.map((w) => {
+                      const inspect = w.unnamed ? null : onInspect;
+                      return html`
+                        <tr class=${aliveHere(w) ? "status-ok" : "status-bad"}>
                             <td>${
-                              onInspect
-                                ? html`<button type="button" class="worker-name-link" onClick=${() => onInspect(w.name)}
+                              inspect
+                                ? html`<button type="button" class="worker-name-link" onClick=${() => inspect(w.name)}
                                                 title="Inspect / edit this worker's config">${w.name}</button>`
                                 : w.name
-                            } <${PoolBadge} pool=${w.pool} /><${ApiBadge} w=${w} onInspect=${onInspect} /><${RigForgeChips} rf=${w.rigforge} /><${RigUpdateBadge} up=${w.rigforge_update} name=${w.name} onInspect=${onInspect} /></td>
+                            } <${PoolBadge} pool=${w.pool} /><${ApiBadge} w=${w} onInspect=${inspect} /><${RigForgeChips} rf=${w.rigforge} /><${RigUpdateBadge} up=${w.rigforge_update} name=${w.name} onInspect=${inspect} />${
+                              miningNote(w)
+                                ? html` <span class="badge badge-outline mining-note">${miningNote(w)}</span>`
+                                : null
+                            }</td>
                             <td>${w.ip}</td>
                             <td>${uptimeCell(w)}</td>
-                            <td>${w.h60_str}</td>
-                            <td>${w.h15_str}</td>
+                            <td title=${w.h60_title}>${w.h60_str}</td>
+                            <td title=${w.h15_title}>${w.h15_str}</td>
                             <td>${w.accepted_str}</td>
                             <td>${w.rejected_str}${
                               w.reject_flag
                                 ? html` <span class="badge badge-bad" title=${w.reject_flag.title}>${w.reject_flag.text}</span>`
                                 : null
                             }</td>
-                        </tr>`,
-                    )}
+                        </tr>`;
+                    })}
                 </tbody>
             </table>
         </div>

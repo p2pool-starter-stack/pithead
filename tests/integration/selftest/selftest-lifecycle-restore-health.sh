@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # A failed backup restore must stop later faults before they touch an unhealthy stack (#2501).
 set -uo pipefail
+lifecycle_mining_step() {
+    shift
+    "$@"
+}
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tests/integration/lib.sh
@@ -8,7 +12,7 @@ source "$HERE/../lib.sh"
 
 echo "== lifecycle restore health gates fault injection (#2501) =="
 
-LIFECYCLE_SRC="$(sed -n '/^run_lifecycle() {$/,/^}$/p' "$HERE/../lib/run-lifecycle.sh")"
+LIFECYCLE_SRC="$(sed -n '/^_run_lifecycle() {$/,/^}$/p' "$HERE/../lib/run-lifecycle.sh" | sed '1s/^_run_lifecycle/run_lifecycle/')"
 assert_eq "the extraction is the whole lifecycle function" \
     "$(printf '%s\n' "$LIFECYCLE_SRC" | sed -n '1p;$p' | tr '\n' ' ')" "run_lifecycle() { } "
 
@@ -26,9 +30,16 @@ drive_restore() { # <healthy: yes|no> [*-fails|archive-missing|verify-fails] -> 
         }
         it_log() { :; }
         it_step() { :; }
-        it_pass() { :; }
+        it_pass() {
+            case "${1:-}" in
+            "injected step failure retained its step, rc and sanitized output (#3641)") touch "$OUT_DIR/injected-diag-pass" ;;
+            esac
+        }
         it_skip_leg() { :; }
-        it_fail() { IT_FAIL=$((IT_FAIL + 1)); }
+        it_fail() {
+            IT_FAIL=$((IT_FAIL + 1))
+            printf '%s\n' "${2:-}" >>"$OUT_DIR/failure-reasons"
+        }
         trace_lifecycle() { [ -z "${LIFECYCLE_TRACE_OUT:-}" ] || printf '%s\n' "$1" >>"$LIFECYCLE_TRACE_OUT"; }
         trace_restore_order() { [ -z "${RESTORE_ORDER_TRACE_OUT:-}" ] || printf '%s\n' "$1" >>"$RESTORE_ORDER_TRACE_OUT"; }
         capture_artifacts() {
@@ -42,7 +53,14 @@ drive_restore() { # <healthy: yes|no> [*-fails|archive-missing|verify-fails] -> 
                 echo 'carry apply failed before health wait'
                 return 1
             } ;; # the third push is the carry
-            backup-fails:backup | apply-fails:apply | down-fails:down | restore-fails:restore) return 1 ;;
+            backup-fails:backup | down-fails:down | restore-fails:restore) return 1 ;;
+            apply-fails:apply)
+                if [ "${RAWCHECK:-no}" = yes ]; then
+                    find "$OUT_DIR" -name '*.raw' 2>/dev/null | wc -l | tr -d ' ' >"$OUT_DIR/raw-at-apply"
+                fi
+                printf 'apply-boom PASSWORD=fixture-secret\n'
+                return 1
+                ;;
             up-fails:up) echo "Error response from daemon: pull access denied" && return 1 ;;
             esac
             [ "$1" != restore ] || RESTORED=yes
@@ -84,6 +102,7 @@ drive_restore() { # <healthy: yes|no> [*-fails|archive-missing|verify-fails] -> 
             return 1
         }; }
         run_password_tls_continuity() { :; }
+        prove_readmit_after_recreate() { :; }
         sync_gate_marker_state() {
             case "$RESTORE_CASE:$RESTORED" in
             marker-before-fails:* | marker-after-fails:yes) return 1 ;;
@@ -148,6 +167,16 @@ drive_restore() { # <healthy: yes|no> [*-fails|archive-missing|verify-fails] -> 
             exit 127
         fi
         printf '%s|%s' "$lifecycle_rc" "$IT_FAIL"
+        if [ "${STEP_REASONS:-no}" = yes ]; then
+            printf '|%s' "$(sed "s|$OUT_DIR/||g" "$OUT_DIR/failure-reasons" 2>/dev/null | tr '\n' '~')"
+            [ -e "$OUT_DIR/injected-diag-pass" ] && printf '|injected-diag-pass'
+        fi
+        if [ "${STEP_LOGS:-no}" = yes ] && [ -s "$OUT_DIR/lifecycle-restore/apply.log" ]; then
+            printf '|log=%s' "$(tr '\n' '~' <"$OUT_DIR/lifecycle-restore/apply.log")"
+        fi
+        if [ "${RAWCHECK:-no}" = yes ]; then
+            printf '|raw=%s' "$(cat "$OUT_DIR/raw-at-apply" 2>/dev/null)"
+        fi
         [ "$RESTORE_CASE" != carry-apply-fails ] || printf '|%s' "$(cat "$OUT_DIR/dashboard-carry.apply.log")"
         [ "$RESTORE_CASE" != carry-rows-unreadable ] || printf '|applied=%s' "$([ -e "$OUT_DIR/dashboard-carry.apply.log" ] && echo yes || echo no)"
         case "$RESTORE_CASE" in reset-*) printf '|intact=%s|uninstall=%s' "${LIFECYCLE_STACK_INTACT:-0}" "$([ -e "$OUT_DIR/uninstall" ] && echo yes || echo no)" ;; esac
@@ -264,11 +293,11 @@ fi
 MAIN_SRC="$(sed -n '/^    local lifecycle_ok=1 _gated$/,/^    fi # fault-injection gate$/p' "$HERE/../run.sh")"
 assert_contains "the extracted gate includes lifecycle and fault injection" "$MAIN_SRC" "run_fault_injection"
 
-drive_gate() { # <lifecycle-rc> [rig-control-ok] -> fault-ran
+drive_gate() {
     (
         # shellcheck disable=SC2034 # read by the extracted run.sh gate via eval
-        RUN_LIFECYCLE=1 RUN_RESET_DASHBOARD=0 RUN_ROTATE_SECRETS=1 RUN_FAULTS=1 RUN_AUTH_FAIL_CLOSED=0 RUN_HARDENING=0 RUN_XVB_ROUTING=0 RUN_ALERT_EGRESS=0 \
-            RUN_MERGEMINE_SUBMIT=0 RUN_MERGEMINE_LOCALNET=0 RUN_SUBNET=0 rig_control_ok="${2:-1}" fault_ran=no lifecycle_rc="$1"
+        RUN_LIFECYCLE=1 RUN_RESET_DASHBOARD=0 RUN_ROTATE_SECRETS=1 RUN_FAULTS=1 RUN_AUTH_FAIL_CLOSED=0 RUN_SVC_RESTART=0 RUN_HARDENING=0 RUN_XVB_ROUTING=0 RUN_ALERT_EGRESS=0 \
+            RUN_MERGEMINE_SUBMIT=0 RUN_MERGEMINE_LOCALNET=0 RUN_FAILOVER_VIEW=0 RUN_SUBNET=0 rig_control_ok="${2:-1}" fault_ran=no lifecycle_rc="$1"
         run_lifecycle() {
             LIFECYCLE_STACK_INTACT="${intact:-0}"
             return "$lifecycle_rc"
@@ -286,6 +315,68 @@ assert_eq "fault injection runs after a healthy lifecycle" "$(drive_gate 0)" "ye
 assert_eq "fault injection is reported skipped after a failed lifecycle (#2755)" "$(drive_gate 1)" "skipped:fault-injection "
 assert_eq "fault injection runs after a lifecycle row failed with the stack intact (#3342)" "$(intact=1 drive_gate 1)" "yes"
 assert_eq "a failed rigforge-control names the requested phases it gates off (#2755)" "$(drive_gate 0 0)" "skipped:lifecycle skipped:rotate-secrets skipped:fault-injection "
+
+drive_abort() {
+    (
+        # shellcheck disable=SC2034
+        RUN_LIFECYCLE=1 RUN_RESET_DASHBOARD=0 RUN_ROTATE_SECRETS=0 RUN_FAULTS=0 RUN_AUTH_FAIL_CLOSED=0 RUN_SVC_RESTART=0 RUN_HARDENING=0 RUN_XVB_ROUTING=0 RUN_ALERT_EGRESS=0 \
+            RUN_MERGEMINE_SUBMIT=0 RUN_MERGEMINE_LOCALNET=0 RUN_FAILOVER_VIEW=0 RUN_SUBNET=0 rig_control_ok=1 IT_FAIL=0 rows="" lc_rc="$1" lc_step="$2" lc_own="$3"
+        # shellcheck disable=SC2034
+        run_lifecycle() {
+            [ -z "$lc_step" ] || IT_LC_STEP="$lc_step"
+            [ "$lc_own" = 0 ] || it_fail "own row"
+            return "$lc_rc"
+        }
+        it_fail() {
+            IT_FAIL=$((IT_FAIL + 1))
+            rows="$rows$1|"
+        }
+        it_skip_phase() { :; }
+        gate() { eval "$MAIN_SRC"; }
+        gate >/dev/null 2>&1 || true
+        printf '%s' "$rows"
+    )
+}
+
+assert_eq "a lifecycle that stops silently gets a failure row naming the step (#3986)" "$(drive_abort 1 run_support_bundle 0)" "lifecycle phase stopped at run_support_bundle without recording a failure|"
+assert_eq "a lifecycle that fails its verdict silently still gets a failure row (#3986)" "$(drive_abort 1 '' 0)" "lifecycle phase stopped without recording a failure|"
+assert_eq "a lifecycle that recorded its own failure gets no second row (#3986)" "$(drive_abort 1 run_support_bundle 1)" "own row|"
+assert_eq "a passing lifecycle adds no failure row (#3986)" "$(drive_abort 0 '' 0)" ""
+
+assert_eq "a failed backup names the backup step and its log (#3641)" \
+    "$(STEP_REASONS=yes drive_restore yes backup-fails)" \
+    "1|1|backup returned non-zero (rc 1); see lifecycle-restore/backup.log~|injected-diag-pass"
+assert_eq "a failed config push names the config-write step and its log (#3641)" \
+    "$(STEP_REASONS=yes drive_restore yes push-config-fails)" \
+    "1|1|config-write returned non-zero (rc 1); see lifecycle-restore/config-write.log~|injected-diag-pass"
+assert_eq "a failed round-trip apply names the apply step and its log (#3641)" \
+    "$(STEP_REASONS=yes drive_restore yes apply-fails)" \
+    "1|1|apply returned non-zero (rc 1); see lifecycle-restore/apply.log~|injected-diag-pass"
+assert_eq "the failed round-trip apply retains its redacted output (#3641)" \
+    "$(STEP_LOGS=yes drive_restore yes apply-fails)" \
+    "1|1|log=apply-boom PASSWORD=<redacted>~"
+assert_eq "a failed round-trip down names the down step and its log (#3641)" \
+    "$(STEP_REASONS=yes drive_restore yes down-fails)" \
+    "1|1|down returned non-zero (rc 1); see lifecycle-restore/down.log~|injected-diag-pass"
+assert_eq "a failed round-trip restore names the restore step and its log (#3641)" \
+    "$(STEP_REASONS=yes drive_restore yes restore-fails)" \
+    "1|1|restore returned non-zero (rc 1); see lifecycle-restore/restore.log~|injected-diag-pass"
+assert_eq "a failed round-trip up names the up step and its log (#3641)" \
+    "$(STEP_REASONS=yes drive_restore yes up-fails)" \
+    "1|1|up returned non-zero (rc 1); see lifecycle-restore/up.log~|injected-diag-pass"
+assert_eq "a failed carry cleanup names the cleanup step that failed (#3641)" \
+    "$(STEP_REASONS=yes drive_restore yes carry-cleanup-fails)" \
+    "1|1|cleanup-remove returned non-zero (rc 1); see lifecycle-restore/cleanup-remove.log~|injected-diag-pass"
+assert_contains "the injected step-failure self-check passes in a healthy run (#3641)" \
+    "$(STEP_REASONS=yes drive_restore yes)" "injected-diag-pass"
+assert_contains "the injected step failure keeps its sanitized fixture out of the log (#3641)" \
+    "$(STEP_LOGS=yes drive_restore yes apply-fails)" "<redacted>"
+case "$(STEP_LOGS=yes drive_restore yes apply-fails)" in
+*fixture-secret*) it_fail "the retained step log drops the planted secret value (#3641)" ;;
+*) it_pass "the retained step log drops the planted secret value (#3641)" ;;
+esac
+assert_eq "no raw capture survives under the results tree (#3641)" \
+    "$(RAWCHECK=yes drive_restore yes apply-fails)" "1|1|raw=0"
 
 echo "selftest-lifecycle-restore-health: $IT_PASS passed, $IT_FAIL failed"
 [ "$IT_FAIL" -eq 0 ] || exit 1

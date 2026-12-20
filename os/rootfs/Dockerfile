@@ -1,26 +1,30 @@
-FROM golang:1.26.10-trixie@sha256:909771fef53e3dcb0950255f0c9a8b4728c3b841e61509c7b29b098de7ee02d4 AS gobuild
+FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS gobuild
 
-ARG COMPOSE_VERSION=v5.5.1
-ARG COMPOSE_COMMIT=5f94fb0aa42a2cd1248c6e6c7fafb87546b9c8de
-ARG COSIGN_VERSION=v3.1.3
-ARG COSIGN_COMMIT=11926fa5bbbbde47e88fc006b625a17769b743b2
-ARG COMPOSE_GO_RAISES="golang.org/x/mod@v0.41.0 golang.org/x/net@v0.62.0 google.golang.org/grpc@v1.83.2"
-ARG COSIGN_GO_RAISES="golang.org/x/mod@v0.41.0 golang.org/x/net@v0.62.0 google.golang.org/grpc@v1.83.2 github.com/klauspost/compress@v1.18.7 github.com/go-jose/go-jose/v4@v4.1.6"
+ARG COMPOSE_COMMIT=ed25575984c8dbd1ad137c93002d782f52478809
+ARG COSIGN_COMMIT=0e48502cf5ef34e2e60bbd3617aa19945712f705
+ARG COMPOSE_GO_RAISES="golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"
+ARG COSIGN_GO_RAISES="golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"
 ENV CGO_ENABLED=0
 
-RUN git clone --filter=blob:none --no-checkout https://github.com/docker/compose /src/compose \
+COPY os/rootfs/tools/ /tools/
+
+RUN COMPOSE_VERSION="$(/tools/module-version.sh /tools/compose/go.mod github.com/docker/compose/v5)" \
+    && [ -n "${COMPOSE_VERSION}" ] \
+    && git clone --filter=blob:none --no-checkout https://github.com/docker/compose /src/compose \
     && git -C /src/compose checkout --detach "${COMPOSE_COMMIT}" \
     && { [ "$(git -C /src/compose describe --tags --exact-match "${COMPOSE_COMMIT}")" = "${COMPOSE_VERSION}" ] \
-        || { echo "COMPOSE_COMMIT ${COMPOSE_COMMIT} is not tag ${COMPOSE_VERSION} — a compose bump is TWO ARGs; resolve the pair with: gh api repos/docker/compose/commits/${COMPOSE_VERSION} --jq .sha" >&2; exit 1; }; } \
+        || { echo "COMPOSE_COMMIT ${COMPOSE_COMMIT} is not tag ${COMPOSE_VERSION} — a compose bump is tools/compose/go.mod AND COMPOSE_COMMIT; resolve the commit with: gh api repos/docker/compose/commits/${COMPOSE_VERSION} --jq .sha" >&2; exit 1; }; } \
     && go -C /src/compose get ${COMPOSE_GO_RAISES} \
     && go build -C /src/compose -trimpath -tags e2e \
         -ldflags "-w -X github.com/docker/compose/v5/internal.Version=${COMPOSE_VERSION}" \
         -o /out/docker-compose ./cmd
 
-RUN git clone --filter=blob:none --no-checkout https://github.com/sigstore/cosign /src/cosign \
+RUN COSIGN_VERSION="$(/tools/module-version.sh /tools/cosign/go.mod github.com/sigstore/cosign/v3)" \
+    && [ -n "${COSIGN_VERSION}" ] \
+    && git clone --filter=blob:none --no-checkout https://github.com/sigstore/cosign /src/cosign \
     && git -C /src/cosign checkout --detach "${COSIGN_COMMIT}" \
     && { [ "$(git -C /src/cosign describe --tags --exact-match "${COSIGN_COMMIT}")" = "${COSIGN_VERSION}" ] \
-        || { echo "COSIGN_COMMIT ${COSIGN_COMMIT} is not tag ${COSIGN_VERSION} — a cosign bump is TWO ARGs; resolve the pair with: gh api repos/sigstore/cosign/commits/${COSIGN_VERSION} --jq .sha" >&2; exit 1; }; } \
+        || { echo "COSIGN_COMMIT ${COSIGN_COMMIT} is not tag ${COSIGN_VERSION} — a cosign bump is tools/cosign/go.mod AND COSIGN_COMMIT; resolve the commit with: gh api repos/sigstore/cosign/commits/${COSIGN_VERSION} --jq .sha" >&2; exit 1; }; } \
     && go -C /src/cosign get ${COSIGN_GO_RAISES} \
     && go build -C /src/cosign -trimpath \
         -ldflags "-buildid= -X sigs.k8s.io/release-utils/version.gitVersion=${COSIGN_VERSION} \
@@ -28,19 +32,18 @@ RUN git clone --filter=blob:none --no-checkout https://github.com/sigstore/cosig
             -X sigs.k8s.io/release-utils/version.gitTreeState=dirty" \
         -o /out/cosign ./cmd/cosign
 
-RUN /out/docker-compose version && /out/cosign version \
+RUN COMPOSE_VERSION="$(/tools/module-version.sh /tools/compose/go.mod github.com/docker/compose/v5)" \
+    && COSIGN_VERSION="$(/tools/module-version.sh /tools/cosign/go.mod github.com/sigstore/cosign/v3)" \
+    && /out/docker-compose version && /out/cosign version \
     && /out/docker-compose version | grep -qF "${COMPOSE_VERSION}" \
     && /out/cosign version | grep -qF "${COSIGN_VERSION}" \
-    && go version /out/docker-compose | grep -qxF "/out/docker-compose: go1.26.10" \
-    && go version /out/cosign | grep -qxF "/out/cosign: go1.26.10" \
-    && go version -m /out/cosign | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/klauspost/compress[[:space:]]+v1\.18\.7[[:space:]]' \
+    && go version /out/docker-compose | grep -qxF "/out/docker-compose: $(go env GOVERSION)" \
+    && go version /out/cosign | grep -qxF "/out/cosign: $(go env GOVERSION)" \
+    && go version -m /out/docker-compose | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/klauspost/compress[[:space:]]+v1\.20\.2[[:space:]]' \
+    && go version -m /out/cosign | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/klauspost/compress[[:space:]]+v1\.20\.2[[:space:]]' \
     && go version -m /out/cosign | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/go-jose/go-jose/v4[[:space:]]+v4\.1\.6[[:space:]]'
 
-# ---------------------------------------------------------------------------------------------
-# Pinned by digest (#135) so the debian:trixie-slim tag can't be silently re-pointed. The digest
-# bump is how base-distro CVE fixes reach the appliance (#833): there is no apt on the running
-# box — every Debian package here is frozen until the next bake.
-FROM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -67,10 +70,11 @@ RUN set -e; \
         linux-image-amd64 initramfs-tools zstd \
         grub-efi-amd64 shim-signed \
         podman podman-docker netavark aardvark-dns catatonit uidmap \
-        jq openssl curl ca-certificates iproute2 gzip libpcre2-8-0 libsqlite3-0 perl-base zlib1g \
+        jq openssl curl ca-certificates iproute2 gzip libc-bin libc6 libpcre2-8-0 libsqlite3-0 perl-base zlib1g \
         fdisk gdisk parted e2fsprogs xfsprogs dosfstools \
         nftables iptables systemd-repart \
         avahi-daemon libnss-mdns \
+        tor \
         squashfs-tools \
         openssh-server sudo less nano htpdate \
         git build-essential cmake libuv1-dev libssl-dev libhwloc-dev gettext-base python3 \
@@ -109,11 +113,6 @@ COPY --from=gobuild /out/docker-compose /out/cosign /usr/local/bin/
 RUN chmod +x /usr/local/bin/docker-compose /usr/local/bin/cosign \
     && touch /etc/containers/nodocker
 
-# The built-in miner (#796): a pinned RigForge tree plus everything it needs, baked at image
-# build because nothing can be installed later — apt cannot run on the read-only root, and even
-# a rw-remount install leaves its /etc state (alternatives, ld.so.cache) on the volatile overlay
-# where the first reboot breaks the compiler. RIGFORGE_REF pins rigforge's develop commit
-# b2d4c3d9, the code that becomes v1.18.0 after the 2.0.0 soak; then pin releases by commit.
 # v1.16.0 is the floor for the HugePages pool ceiling: hugepages_pool_ceiling_mb (rigforge#398,
 # filed from #1103) is absent from v1.15.1's tree entirely, and declaring it into one fails OPEN —
 # parse_config never reads the key, so the rendered config would look capped and behave as today.
@@ -127,21 +126,24 @@ RUN chmod +x /usr/local/bin/docker-compose /usr/local/bin/cosign \
 # cpupower CLI as linux-cpupower (linux-tools-common is Ubuntu's name and does not exist here).
 # msr-tools gives doctor its rdmsr probe; gettext-base is envsubst, which renders the unit on
 # every boot and is the ONLY tool a prebuilt tree strictly needs. Unsupported RigForge tests and their extra tool dependencies are not baked.
-ARG RIGFORGE_REF=b2d4c3d9ca1da74d0e6d5ccce772d401acc8be03
-RUN curl -fsSL -o /tmp/rigforge.tar.gz \
-        "https://github.com/p2pool-starter-stack/rigforge/archive/${RIGFORGE_REF}.tar.gz" \
+COPY os/rootfs/fetch-archive.sh /usr/local/bin/fetch-archive
+ARG RIGFORGE_VERSION=v1.19.0
+ARG RIGFORGE_REF=04f8799955989120cf0a36121d3391cc5b5f5661
+RUN sh /usr/local/bin/fetch-archive \
+        "https://github.com/p2pool-starter-stack/rigforge/archive/${RIGFORGE_REF}.tar.gz" /tmp/rigforge.tar.gz \
     && mkdir -p /opt/rigforge \
     && tar -xzf /tmp/rigforge.tar.gz -C /opt/rigforge --strip-components=1 \
     && rm -rf /tmp/rigforge.tar.gz /opt/rigforge/tests \
     && chmod +x /opt/rigforge/rigforge.sh \
     && printf 'ref=%s version=%s\n' "$RIGFORGE_REF" "$(tr -d ' \t\r\n' </opt/rigforge/VERSION)" \
-        >/opt/rigforge/RIGFORGE_REF
+        >/opt/rigforge/RIGFORGE_REF \
+    && rm /usr/local/bin/fetch-archive
 # Prebuild XMRig at RigForge's own pin, read from the baked tree so the two cannot drift. The
 # appliance may be Tor-only, and RigForge's build step clones github over clearnet — so the
 # clone happens HERE, on the build host, and pithead-sync seeds the result into the workspace
-# where RigForge's "already built" check accepts it (binary + commit marker + sha record, the
-# exact format rigforge.sh writes). The donate-level source patch is skipped on purpose: the
-# default (1%) equals XMRig's own default, and the runtime config carries the value regardless.
+# where RigForge's "already built" check accepts it (binary + commit marker + sha record + donate
+# minimum marker, the exact format rigforge.sh writes). The donate patch matches compile_xmrig at
+# DONATION 0 (default and minimum level 0).
 # The sed anchors match rigforge.sh's exact NAME="${NAME:-value}" quoting; a cosmetic upstream
 # reformat extracts nothing, so the guard names the cause instead of failing mute mid-chain.
 RUN set -e \
@@ -152,11 +154,15 @@ RUN set -e \
             exit 1; }; } \
     && git clone --quiet --branch "$XMRIG_VERSION" --depth 1 https://github.com/xmrig/xmrig.git /tmp/xmrig \
     && test "$(git -C /tmp/xmrig rev-parse HEAD)" = "$XMRIG_COMMIT" \
+    && sed -i 's/kDefaultDonateLevel = 1;/kDefaultDonateLevel = 0;/; s/kMinimumDonateLevel = 1;/kMinimumDonateLevel = 0;/' /tmp/xmrig/src/donate.h \
+    && grep -Fxq 'constexpr const int kDefaultDonateLevel = 0;' /tmp/xmrig/src/donate.h \
+    && grep -Fxq 'constexpr const int kMinimumDonateLevel = 0;' /tmp/xmrig/src/donate.h \
     && cmake -S /tmp/xmrig -B /tmp/xmrig/build -DWITH_HWLOC=ON >/dev/null \
     && make -C /tmp/xmrig/build -j"$(nproc)" >/dev/null \
     && mkdir -p /opt/rigforge/prebuilt/xmrig/build \
     && install -m 755 /tmp/xmrig/build/xmrig /opt/rigforge/prebuilt/xmrig/build/xmrig \
     && printf '%s\n' "$XMRIG_COMMIT" >/opt/rigforge/prebuilt/xmrig/.rigforge-commit \
+    && printf '0\n' >/opt/rigforge/prebuilt/xmrig/.rigforge-donate-min \
     && sha256sum /opt/rigforge/prebuilt/xmrig/build/xmrig | awk '{print $1}' \
         >/opt/rigforge/prebuilt/xmrig/.rigforge-sha256 \
     && rm -rf /tmp/xmrig
@@ -167,7 +173,7 @@ RUN set -e \
 RUN printf 'PITHEAD_ENGINE=podman\n' >> /etc/environment \
     && printf 'vm.nr_hugepages=3072\n' > /etc/sysctl.d/99-pithead-hugepages.conf \
     && mkdir -p /etc/systemd/journald.conf.d \
-    && printf '[Journal]\nStorage=persistent\nSystemMaxUse=200M\n' > /etc/systemd/journald.conf.d/pithead.conf \
+    && printf '[Journal]\nStorage=persistent\nSystemMaxUse=400M\n' > /etc/systemd/journald.conf.d/pithead.conf \
     && mkdir -p /var/log/journal # bind-mount target for pithead-journal-persist.service (#1030)
 
 # Hardware/systemd watchdog: catch a soft-hung kernel or wedged init on an unattended headless
@@ -200,11 +206,7 @@ RUN printf 'unqualified-search-registries = ["docker.io"]\n' > /etc/containers/r
 # The wizard's image, staged by os/build-image.sh — loaded into podman storage on first boot
 # (pithead firstboot-wizard), so the setup page comes up with no registry reachable.
 COPY os/rootfs/images/ /opt/pithead/images/
-
-# Networking: DHCP on any wired interface. The appliance ships no interactive network config —
-# the operator plugs in ethernet and browses to the box, so an unconfigured NIC means an
-# unreachable wizard and a bricked-looking appliance.
-RUN printf '[Match]\nName=en*\nName=eth*\n\n[Network]\nDHCP=yes\nMulticastDNS=yes\n\n[DHCPv4]\nUseDomains=yes\n' \
+RUN printf '[Match]\nName=en*\nName=eth*\n\n[Network]\nDHCP=ipv4\nIPv6AcceptRA=no\nMulticastDNS=yes\n\n[DHCPv4]\nUseDomains=yes\n' \
         > /etc/systemd/network/10-wired.network
 
 # First boot: time sync, then the wizard (only while unprovisioned). The unit's console output
@@ -214,8 +216,12 @@ COPY os/overlay/pithead-sync.service /etc/systemd/system/pithead-sync.service
 COPY os/overlay/pithead-sync /usr/local/sbin/pithead-sync
 # State mounts derive from the boot disk every boot, never labels: every pithead disk carries the same labels, and two at once made LABEL= mount the wrong /data.
 COPY os/overlay/pithead-mount-generator /usr/lib/systemd/system-generators/pithead-mount-generator
-COPY os/overlay/pithead-boot.service os/overlay/pithead-setup-again.service os/overlay/pithead-address-watch.service os/overlay/pithead-address-watch.timer /etc/systemd/system/
-COPY os/overlay/pithead-boot os/overlay/pithead-boot-stack-health os/overlay/pithead-boot-version os/overlay/pithead-address-watch /usr/local/sbin/
+COPY os/overlay/pithead-boot.service os/overlay/pithead-setup-again.service os/overlay/pithead-address-watch.service os/overlay/pithead-address-watch.timer os/overlay/pithead-miner-recovery.service os/overlay/pithead-miner-recovery.timer /etc/systemd/system/
+COPY os/overlay/pithead-boot os/overlay/pithead-boot-stack-health os/overlay/pithead-boot-version os/overlay/pithead-address-watch os/overlay/pithead-miner-recovery /usr/local/sbin/
+COPY os/overlay/pithead-egress-audit.service /etc/systemd/system/pithead-egress-audit.service
+COPY os/overlay/pithead-egress-audit /usr/local/sbin/pithead-egress-audit
+COPY os/rootfs/pithead-egress-audit-slice /usr/local/share/pithead/02f-host-egress-audit.sh
+COPY data/egress-map.tsv /usr/share/pithead/egress-map.tsv
 # Physical-presence configuration channel (#786 sub-issue D): pithead-boot's one stage before render; no unit of its own.
 COPY os/overlay/pithead-media-config /usr/local/sbin/pithead-media-config
 # Hugepages sizing (#977): the sysctl.d reservation above is sized for the supported 16 GB machine;
@@ -244,10 +250,15 @@ COPY os/overlay/pithead-cpu-governor.service /etc/systemd/system/pithead-cpu-gov
 # generates (once) and persists both on /data, the single persistence root, fixes the rest.
 COPY os/overlay/pithead-ssh-host-keys.conf /etc/systemd/system/ssh.service.d/pithead-host-keys.conf
 COPY os/overlay/pithead-ssh-host-keys /usr/local/sbin/pithead-ssh-host-keys
+COPY os/overlay/pithead-tor /usr/local/sbin/pithead-tor
 COPY os/overlay/pithead-machine-id.service /etc/systemd/system/pithead-machine-id.service
 COPY os/overlay/pithead-machine-id /usr/local/sbin/pithead-machine-id
 COPY os/overlay/pithead-boot-version.service os/overlay/pithead-journal-persist.service /etc/systemd/system/
 COPY os/overlay/pithead-journal-persist /usr/local/sbin/pithead-journal-persist
+COPY os/overlay/pithead-stack-stop.service /etc/systemd/system/pithead-stack-stop.service
+COPY os/overlay/pithead-stack-stop-order.conf /etc/systemd/system/libpod-.scope.d/50-pithead-stop-order.conf
+COPY os/overlay/pithead-overlay-heal /usr/local/sbin/pithead-overlay-heal
+RUN chmod +x /usr/local/sbin/pithead-overlay-heal && systemctl enable pithead-stack-stop.service
 RUN mkdir -p /etc/ssh/sshd_config.d \
     && printf 'HostKey /data/ssh/ssh_host_ed25519_key\n' > /etc/ssh/sshd_config.d/pithead-host-keys.conf \
     && rm -f /etc/ssh/ssh_host_* \
@@ -263,8 +274,8 @@ RUN mkdir -p /etc/ssh/sshd_config.d \
 # masked: this image bakes its own locale/timezone, and the console password is pithead's.
 RUN mkdir -p /etc/systemd/system-preset \
     && printf 'disable *\n' > /etc/systemd/system-preset/00-pithead.preset \
-    && systemctl mask systemd-firstboot.service
-RUN chmod +x /usr/local/sbin/pithead-sync /usr/local/sbin/pithead-boot /usr/local/sbin/pithead-boot-version /usr/local/sbin/pithead-media-config /usr/local/sbin/pithead-hugepages /usr/local/sbin/pithead-address-watch /usr/local/sbin/pithead-data-reset /usr/local/sbin/pithead-ssh-host-keys /usr/local/sbin/pithead-machine-id /usr/local/sbin/pithead-journal-persist /usr/lib/systemd/system-generators/pithead-mount-generator
+    && systemctl mask systemd-firstboot.service tor.service tor@default.service
+RUN chmod +x /usr/local/sbin/pithead-sync /usr/local/sbin/pithead-boot /usr/local/sbin/pithead-boot-version /usr/local/sbin/pithead-media-config /usr/local/sbin/pithead-hugepages /usr/local/sbin/pithead-address-watch /usr/local/sbin/pithead-miner-recovery /usr/local/sbin/pithead-data-reset /usr/local/sbin/pithead-ssh-host-keys /usr/local/sbin/pithead-machine-id /usr/local/sbin/pithead-journal-persist /usr/local/sbin/pithead-tor /usr/lib/systemd/system-generators/pithead-mount-generator
 # The updater is chosen per image. The package install above includes RAUC only when selected;
 # leaving PITHEAD_UPDATER empty builds the same rootfs with no updater at all.
 # NB: `rauc` is the CLI ONLY. Debian splits the D-Bus daemon into `rauc-service`, which is not even
@@ -293,9 +304,9 @@ RUN sed -i 's/^#\?use-ipv6=.*/use-ipv6=no/' /etc/avahi/avahi-daemon.conf
 RUN systemctl enable podman.socket pithead-boot.service pithead-cpu-governor.service avahi-daemon \
         systemd-timesyncd systemd-resolved \
         systemd-networkd systemd-networkd-wait-online pithead-sync.service pithead-firstboot.service \
-        pithead-data-reset.service pithead-machine-id.service pithead-hugepages.service \
+        pithead-data-reset.service pithead-machine-id.service pithead-hugepages.service pithead-egress-audit.service \
         pithead-journal-persist.service pithead-setup-again.service pithead-boot-version.service \
-        pithead-address-watch.timer \
+        pithead-address-watch.timer pithead-miner-recovery.timer \
     && systemctl disable ssh
 # systemd-repart.service is static — it is pulled in by sysinit.target, and `systemctl enable` on a
 # static unit is an error that would fail the build. Assert it is present instead.

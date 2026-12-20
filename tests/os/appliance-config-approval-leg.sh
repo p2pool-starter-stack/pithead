@@ -330,7 +330,7 @@ _restore_waits_for_control_drain_self_test() (
 _remote_node_regressions_run_last_self_test() {
     local here="$1" gate_line call_line
     gate_line=$(grep -n 'no sync-gate hold in the dashboard log' "$here/phases/provision-initial.sh" | cut -d: -f1 | head -1)
-    call_line=$(grep -n 'phase_provision_remote_node_regressions "' "$here/phases/provision-initial.sh" | cut -d: -f1 | head -1)
+    call_line=$(grep -n 'phase_provision_reserved_node_legs' "$here/phases/provision-initial.sh" | cut -d: -f1 | head -1)
     [ -n "$gate_line" ] && [ -n "$call_line" ] && [ "$call_line" -gt "$gate_line" ]
 }
 
@@ -368,6 +368,8 @@ _approval_self_test() {
     }
     printf 'appliance-config-approval-leg self-test passed\n'
 }
+# shellcheck source=tests/os/preview-endpoint.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/preview-endpoint.sh"
 # shellcheck source=tests/os/appliance-node-runtime-leg.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/appliance-node-runtime-leg.sh"
 if [ "${BASH_SOURCE[0]}" = "$0" ] && [ "${1:-}" = --self-test ]; then

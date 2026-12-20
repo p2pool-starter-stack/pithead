@@ -32,7 +32,7 @@ def test_unconfigured_sinks_and_healthchecks_are_reported(monkeypatch):
         healthchecks_mod, "HEALTHCHECKS_PING_URL", "https://healthchecks.invalid/secret"
     )
 
-    with patch.object(healthchecks_mod, "bounded_get") as healthchecks_ping:
+    with patch.object(healthchecks_mod, "_fetch") as healthchecks_ping:
         assert test_alert.run_test_alert(TelegramNotifier(), [], output) is True
     healthchecks_ping.assert_not_called()
     assert output.getvalue().splitlines() == [
@@ -49,7 +49,6 @@ def test_default_path_uses_the_real_sink_factories(monkeypatch):
     monkeypatch.setattr(notify_sinks_mod, "NOTIFY_WEBHOOK_URLS", ["https://hook.invalid/test"])
     monkeypatch.setattr(notify_sinks_mod, "NTFY_URL", "https://ntfy.invalid/topic")
     monkeypatch.setattr(notify_sinks_mod, "NTFY_TOKEN", "")
-    monkeypatch.setattr(notify_sinks_mod, "NOTIFY_TOR", False)
 
     with patch("requests.post", return_value=_response(200)) as post:
         assert test_alert.run_test_alert(output=StringIO()) is True
@@ -68,12 +67,12 @@ def test_one_failed_sink_does_not_hide_the_other_verdicts_or_secrets():
         enabled=True,
         bot_token=token,
         chat_id="123",
-        tor_proxy="",
+        tor_proxy="socks5h://tor:9050",
     )
     sinks = [
-        WebhookSink(f"https://refused.invalid/{webhook_secret}", tor_proxy=""),
-        WebhookSink("https://rejected.invalid/hook", tor_proxy=""),
-        NtfySink("https://ntfy.invalid/topic", token=ntfy_secret, tor_proxy=""),
+        WebhookSink(f"https://refused.invalid/{webhook_secret}", tor_proxy="socks5h://tor:9050"),
+        WebhookSink("https://rejected.invalid/hook", tor_proxy="socks5h://tor:9050"),
+        NtfySink("https://ntfy.invalid/topic", token=ntfy_secret, tor_proxy="socks5h://tor:9050"),
     ]
     attempts = []
     responses = []

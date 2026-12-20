@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Failure controls for the real encrypted config-reset recovery leg; no engine is started here.
 set -uo pipefail
+lifecycle_mining_step() {
+    shift
+    "$@"
+}
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$HERE/../lib.sh"
 # shellcheck disable=SC2034 # consumed by the sourced leg
@@ -119,6 +123,7 @@ drive_reset_restore() (
             printf '%s\n%s' "$body" "$code"
             ;;
         'ss -ltnp; docker logs --tail 40 caddy') : ;;
+        'systemctl start pithead-address-watch.service'*) : ;;
 
         ls*) [ "$fault" != archive ] && printf 'backups/fixture.tar.gz.enc' ;;
         'set -e; stage=census;'*)

@@ -194,6 +194,9 @@ echo "[docker] $*" >> "${DOCKER_LOG:-/dev/null}"
 case "$*" in
   "compose version"|"info") exit 0 ;;
   "exec tor test -f "*) exit 0 ;;
+  "inspect tor --format {{.State.Health.Status}}") echo "${TOR_HEALTH:-healthy}" ;;
+  "inspect monerod --format {{.State.Running}}") echo "${MONEROD_RUNNING:-true}" ;;
+  "inspect tari --format {{.State.Running}}") echo "${TARI_RUNNING-true}" ;;
   "exec tor cat /var/lib/tor/monero/hostname") echo "mona.onion" ;;
   "exec tor cat /var/lib/tor/tari/hostname")   echo "taria.onion" ;;
   "exec tor cat /var/lib/tor/p2pool/hostname") echo "p2pa.onion" ;;
@@ -218,6 +221,8 @@ case "$*" in
       echo "-A DOCKER-USER -p tcp -m tcp --dport $port -m conntrack --ctstate NEW -m comment --comment pithead-lan-guard -j PITHEAD-LAN"
     done ;;
   'iptables -S FORWARD') echo '-A FORWARD -j DOCKER-USER' ;;
+  # Drain piped input like the real command, so a writer under pipefail never takes SIGPIPE.
+  iptables-restore* | ip6tables-restore* | 'nft -f -'* | tee\ * | chpasswd*) cat >/dev/null ;;
 esac
 exit 0
 EOF

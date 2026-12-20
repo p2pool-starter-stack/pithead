@@ -430,7 +430,7 @@ client key. Without a console, reinstall with **Fresh start, keep the blockchain
 
 ## What the machine does on its own
 
-Two things the appliance sets for itself, that a machine you installed the stack on yourself
+Four things the appliance sets for itself, that a machine you installed the stack on yourself
 would not:
 
 - **It resets itself if it hangs.** The image arms the hardware watchdog built into the
@@ -442,6 +442,29 @@ would not:
   node, the wallet and any built-in miner are never scheduled onto a CPU that has clocked itself
   down. This applies whether or not you mine on the machine — a dedicated appliance has no other
   workload to save power for. On hardware with no frequency scaling the step is skipped.
+- **It keeps its logs across reboots.** The system journal writes to the data partition, under a
+  200 MB cap, instead of to memory: a reboot — the usual first move in an incident — does not
+  erase the machine's own recent history, so what the stack, the node and the dashboard were
+  saying before the reboot is still there to be read or bundled afterwards, as far back as the
+  cap reaches. A rig is the deliberate exception: its journal stays volatile, because its system
+  may be the stick it runs from and nothing on a rig is worth wearing that stick out to keep.
+- **It stops the stack in order at shutdown.** `pithead-stack-stop.service` runs
+  `podman stop --all` when the machine shuts down or reboots, and a drop-in on every
+  `libpod-*.scope` unit orders the container scopes after it, so each container is stopped by
+  its own stop timeout before systemd tears the scopes down. The Podman API service, the address
+  watch and the miner recovery are ordered before the stop unit too, so they are already stopped
+  and nothing starts a container while it runs; the socket is left out of that order because
+  it would form a boot ordering cycle, and a socket-activated restart of the API service during
+  shutdown is refused by the shutdown transaction. Without that order, systemd killed
+  the container processes, Podman restarted them under the `unless-stopped` policy while their
+  overlay mounts were being removed, and the restart created the image's working directory
+  inside the unmounted `merged` directory. Every later stop or removal of that container then
+  failed with "replacing mount point ... directory not empty". Before it brings the stack up,
+  each boot also runs `pithead-overlay-heal`, first among the pre-start steps and in its own mount
+  namespace, which removes empty directories left beneath a container's unmounted `merged`
+  directory. It logs one warning per removal with the prefix `pithead-overlay-heal:`
+  (`journalctl -b | grep pithead-overlay-heal`), a `pithead-overlay-heal: checked` line when it
+  has finished, and it reports but never touches anything else it finds there.
 
 ## Updates
 
@@ -493,7 +516,16 @@ and returning to the previous version. If the certificate still does not match a
 the machine keeps the new version and notes the gap in its boot log and with the update's
 recorded outcome: the mismatch is about this machine's addresses, not the update, and
 running `cd /data/pithead && ./pithead apply` at the console mints the certificate — that command now does so
-even when the configuration is unchanged. The machine refuses images that are unsigned, built for
+even when the configuration is unchanged. A second thing the machine will not trade its return to the
+previous version for: when the checks that fail are all this machine's network — Tor not reaching the
+network, and only the checks that hang off that connection failing with it — the new copy is not what
+broke, and the old copy meets the same fault, because the broken state lives on the data partition the
+two copies share. The machine then keeps the new version, keeps serving the dashboard, and names the
+network fault in the boot log and in the update's recorded outcome, exactly as it names a held-back
+check. Mining stays down until the network recovers; nothing else does. A genuinely broken copy still
+goes back: a bad render, a container crash-looping (a chain node that keeps restarting counts even while Tor is stuck), or a
+dashboard that never answers all spend the return to the previous version as before.
+The machine refuses images that are unsigned, built for
 different hardware, or older than what it runs. The dashboard has no downgrade override.
 At the console, `cd /data/pithead && ./pithead os-update BUNDLE --allow-downgrade` installs
 an older signed image, but never one below the `/data` migration floor. It also refuses an update
@@ -509,6 +541,18 @@ operation has finished. See
 step-by-step. The one-click tarball upgrade other installs offer refuses on the
 appliance on purpose — it would apply the wrong kind of update.
 
+For a chain data migration, installation first persists the previous data floor,
+the candidate version and A/B slot, and the new floor. The candidate holds chain
+services until RAUC successfully commits its slot. A failed or superseded install
+restores the previous floor only after confirming the running slot is committed
+and durably disabling the spare slot. If that cannot be confirmed, protection
+stays in place for boot recovery. A fallback boot keeps the candidate protected
+until its own slot commits, then disables the candidate and restores the previous
+floor. A committed candidate keeps the new floor. Rigs consume their migration
+intent after the miner starts and the slot commits. Another update cannot replace
+migration protection owned by the running slot before that boot finishes. Boot
+cleanup leaves a newer install's protection in place.
+
 Your data is never part of an update. Wallets, settings and the chain live on a separate
 partition that updates and rollbacks do not touch.
 
@@ -520,6 +564,26 @@ install-then-fall-back protection as any other update. The practical consequence
 **taking updates when they are offered is the security maintenance.** A machine left on
 an old image keeps running fine, but it keeps the old image's known holes too. The base
 system is Debian 13, which receives security support upstream into 2030.
+
+### Updating a rig
+
+A rig takes updates with its own signed OS image, not with a worker upgrade from the
+dashboard: an appliance rig keeps RigForge's remote upgrade off, and the coordinator
+does not offer **Upgrade rig…** to rigs that report being appliances. An appliance rig
+whose RigForge is too old to report itself still shows the offer until it runs a newer
+image; taking that image is the fix. How the image reaches a rig depends on how it
+boots:
+
+- **Installed to its disk:** boot the rig from a newer USB stick and choose **Keep
+  everything**. The installer replaces the system and keeps the data partition, so the
+  rig comes back with the same role, the same `rig.json` and the same access token,
+  starts mining again, and a coordinator that had adopted the rig keeps reading it
+  with no adopting to redo. No leg has run that pass on an adopted coordinated rig
+  yet: manual QA row M13 is the proof still owed (#3995).
+- **Running from its USB stick:** re-flash the stick with the newer image. Re-flashing
+  replaces the whole stick, data included, so the rig comes back with a fresh setup
+  and a new token, and the coordinator adopts it again. Delivering image updates to
+  rigs over the network is planned (#1837).
 
 ## The boot menu
 
@@ -554,7 +618,11 @@ rig mining at a pool as a worker, or a Pithead coordinator. Two choices:
 
 - **Keep it** closes the page and starts the machine exactly as it was. Nothing changes,
   and the same holds for a page you never touch or a machine switched off part way: the
-  saved settings are replaced only when you accept new ones.
+  saved settings are replaced only when you accept new ones, and the machine comes back to
+  the release it was already running. The exception is an update from the dashboard that
+  has not finished committing: switching off with the page open falls back to the previous
+  release, exactly as it would have with the page never opened. An update installed with
+  `pithead os-update` leaves no such record, so opening the page on its first boot commits it.
 - **Set up again** opens the form filled in with the saved answers and the secrets left
   out: a stratum password, and for a coordinator the dashboard login and node credentials,
   are typed again. Accept the form and the machine provisions itself with the new answers.

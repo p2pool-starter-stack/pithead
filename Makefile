@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := pithead
-.PHONY: pithead test test-dashboard test-clearnet-replay-proof test-frontend test-browser test-patch-coverage test-stack test-netwatch test-compose test-integration test-integration-selftest test-tools test-inventory test-bridge-awk test-fakes test-mini-stack test-tari-config-parse test-container lint lint-sh lint-py lint-path-references lint-js lint-yaml lint-md lint-proto lint-toml lint-topology lint-file-budget lint-pithead-build lint-trivy-parity print-shellcheck-version print-shfmt-version release release-smoke
+.PHONY: pithead test test-dashboard test-clearnet-replay-proof test-frontend test-browser test-patch-coverage test-stack test-netwatch test-compose test-integration test-integration-selftest test-integration-harness-selftest test-os-selftest test-tools test-inventory test-bridge-awk test-fakes test-mini-stack test-tari-config-parse test-container lint lint-sh lint-py lint-path-references lint-js lint-npm-install lint-yaml lint-md lint-proto lint-toml lint-topology lint-bench-refs lint-file-budget lint-pithead-build lint-trivy-parity print-shellcheck-version print-shfmt-version release release-smoke
 
 pithead: scripts/build-pithead.sh $(wildcard lib/pithead/*.sh) ## Build the generated CLI
 	bash scripts/build-pithead.sh
@@ -29,6 +29,8 @@ test-stack: pithead ## pithead shell test suite
 	bash tests/stack/standalone/test_tor_recovery_info.sh
 	bash tests/stack/standalone/test_tor_bootstrap_recovery.sh
 	bash tests/stack/standalone/test_tor_heal_outage_recovery.sh
+	bash tests/stack/standalone/test_tor_unsaturated_reset.sh
+	bash tests/stack/standalone/test_tor_reset.sh
 	bash tests/stack/standalone/test_data_reset.sh
 	bash tests/stack/standalone/test_directory_linebreaks.sh
 	bash tests/stack/standalone/test_os_update_recovery.sh
@@ -37,6 +39,7 @@ test-stack: pithead ## pithead shell test suite
 	python3 tests/stack/standalone/test_clearnet_attestation.py
 	python3 tests/stack/standalone/test_stratum_port.py
 	python3 tests/stack/standalone/test_systemd_removal.py
+	python3 tests/stack/standalone/test_quadlet_provenance.py
 
 test-netwatch: ## netwatch passive flow-audit: classifier verdicts + the test-tool coverage guard (no bench, no network)
 	@# Tier 1 on purpose. The capture needs a bench; the JUDGEMENT does not, and the judgement is
@@ -52,22 +55,37 @@ test-compose: pithead ## Validate Compose hardening and generated Caddyfiles
 	bash tests/stack/standalone/test_tari_wallet_permissions.sh
 	bash tests/stack/standalone/test_caddyfile.sh
 
-test-integration-selftest: pithead ## Integration harness logic and local transport fixtures (no live host needed)
-	# Globbed, not enumerated — the same reason as ci.yml: an enumerated list silently omits
-	# any self-test added later, and a check that never runs reads exactly like one that passed.
+test-integration-selftest: test-integration-harness-selftest test-os-selftest ## Integration harness logic and local transport fixtures (no live host needed)
+
+test-integration-harness-selftest: pithead
 	for t in tests/integration/selftest/*.sh; do bash "$$t" || exit 1; done
+
+test-os-selftest: pithead
 	for t in tests/os/selftest*.sh; do bash "$$t" || exit 1; done
 
 test-tools: ## Build-tool contracts and CI workflow guards (no live services)
+	python3 tests/stack/standalone/test_donation_destination.py
 	bash scripts/lint/test-sanitize-test-log.sh
 	bash scripts/lint/test-package-appliance.sh
+	bash scripts/release/capture-packages.sh --self-test
+	python3 scripts/watch/test-os-package-watch.py
 	python3 scripts/lint/test-ci-uv-install.py
+	python3 scripts/lint/test-dependabot-coverage.py
+	python3 scripts/lint/test-dependabot-guard.py
+	python3 scripts/lint/test-ci-image-registries.py
+	python3 scripts/lint/proof-manifest.py --check
+	python3 scripts/lint/test-proof-manifest.py
 	python3 tests/stack/standalone/test_tor_saturated_fixture.py
 	python3 tests/stack/standalone/test_monero_download.py
 	python3 tests/stack/standalone/test_appliance_release_docs.py
+	bash scripts/watch/tor-bump.sh --self-test
+	bash scripts/watch/pin-bump.sh --self-test
+	bash tests/watch/test-find-open-issue.sh
+	bash tests/watch/test-trivyignore-publish.sh
 	sed -n '/^  shell-block:$$/,/^  shell-fragment:$$/p' .github/workflows/shell.yml | grep -Eq '^    timeout-minutes: 12( |$$)'
 	sed -n '/^  shell-fragment:$$/,/^  shell:$$/p' .github/workflows/shell.yml | grep -Eq '^    timeout-minutes: 12( |$$)'
 	sed -n '/^  shell:$$/,/^  shell-standalone:$$/p' .github/workflows/shell.yml | grep -Eq '^    timeout-minutes: 5( |$$)'
+	python3 scripts/lint/test-shell-aggregate.py
 	sed -n '/^  pull_request:$$/,/^permissions:$$/p' .github/workflows/integration-mini-stack.yml | grep -Fqx '      - "lib/pithead/**"'
 
 test-bridge-awk: pithead
@@ -112,13 +130,15 @@ SHELLCHECK_VERSION := 0.11.0
 # is tied to one binary and fails loudly until it matches.
 SHFMT_VERSION := 3.13.1
 
+SHELLCHECK_FILE_BUDGET := 120
+
 print-shellcheck-version: ## Print the pinned shellcheck version (ci.yml's installer reads this)
 	@echo $(SHELLCHECK_VERSION)
 
 print-shfmt-version: ## Print the pinned shfmt version (ci.yml's installer reads this)
 	@echo $(SHFMT_VERSION)
 
-lint: lint-sh lint-py lint-js lint-yaml lint-md lint-docs-voice lint-path-references lint-operator-strings lint-topology lint-file-budget lint-pithead-build lint-trivy-parity lint-proto lint-toml ## Lint/format-check every surface
+lint: lint-sh lint-py lint-js lint-yaml lint-md lint-docs-voice lint-path-references lint-operator-strings lint-topology lint-bench-refs lint-file-budget lint-pithead-build lint-trivy-parity lint-proto lint-toml ## Lint/format-check every surface
 
 # Shellcheck runs once per file, four at a time (#2632): a single invocation over every
 # script accumulated memory across files (6.1 GB RSS) and used one core for ~351 s. `-x`
@@ -146,33 +166,32 @@ lint-sh: pithead ## shellcheck + shfmt over the CLI, build/* + dashboard/ contai
 		tests/inventory.sh tests/integration/*.sh tests/integration/*/*.sh \
 		os/installer/pithead-install os/build-image.sh os/rauc/*.sh os/overlay/pithead-sync \
 		os/overlay/pithead-data-reset os/overlay/pithead-mount-generator os/overlay/pithead-ssh-host-keys \
-		os/overlay/pithead-machine-id os/overlay/pithead-media-config os/overlay/pithead-hugepages os/overlay/pithead-address-watch os/overlay/pithead-serial-port-present \
-		os/overlay/pithead-journal-persist os/overlay/pithead-boot os/overlay/pithead-boot-stack-health os/overlay/pithead-boot-version \
+		os/overlay/pithead-machine-id os/overlay/pithead-media-config os/overlay/pithead-hugepages os/overlay/pithead-address-watch os/overlay/pithead-miner-recovery os/overlay/pithead-serial-port-present os/overlay/pithead-overlay-heal \
+		os/overlay/pithead-journal-persist os/overlay/pithead-boot os/overlay/pithead-boot-stack-health os/overlay/pithead-boot-version os/overlay/pithead-tor \
 		tests/os/*.sh tests/os/*/*.sh tests/netwatch/*.sh \
-		| xargs -0 -n 1 -P 4 shellcheck -x --severity=warning
+		| xargs -0 -n 1 -P 4 bash scripts/lint/shellcheck-budget.sh $(SHELLCHECK_FILE_BUDGET)
 # CLI slices are checked through the generated pithead above: their semantic context
 # depends on concatenation order. Listing them separately duplicates a large analysis
 # and reports false unused-global warnings. shfmt checks every slice independently.
 	shellcheck --severity=warning tests/stack/run.sh
-	@# Three non-.sh files are named outright below, so a dead enumeration still hands shfmt
-	@# three real arguments and exits 0 — 3 files checked of 100, reported as a pass. Guard the
-	@# enumeration itself, the way lint-toml already does. (lint-yaml needs no guard: yamllint
-	@# with no arguments is rc=2.)
 	@test -n "$$(git ls-files '*.sh' | grep -v '^docs/research/')" || { echo "lint-sh: zero tracked *.sh files — refusing a vacuous pass"; exit 1; }
-	shfmt -i 4 -d pithead pithead-completion.bash os/installer/pithead-install $(shell git ls-files '*.sh' | grep -v '^docs/research/')
+	shfmt -i 4 -d pithead pithead-completion.bash os/installer/pithead-install os/overlay/pithead-miner-recovery $(shell git ls-files '*.sh' | grep -v '^docs/research/')
 
 lint-py: ## ruff lint + format check on all repo Python (ruff runs via uv from the locked dev extra)
 	uv run --locked --project dashboard --extra dev ruff check .
 	uv run --locked --project dashboard --extra dev ruff format --check .
 
-lint-js: ## Biome lint + format check on the static frontend (config: biome.json)
-	npx --yes @biomejs/biome@2.5.0 check .
+lint-npm-install:
+	cd .config && npm ci --prefer-offline --ignore-scripts
+
+lint-js: lint-npm-install ## Biome lint + format check on the static frontend (config: biome.json)
+	.config/node_modules/.bin/biome check .
 
 lint-yaml: ## yamllint over all tracked YAML (config: .config/yamllint.yml)
 	uvx yamllint -c .config/yamllint.yml $(shell git ls-files '*.yml' '*.yaml')
 
-lint-md: ## markdownlint over all Markdown (config: .config/.markdownlint-cli2.jsonc)
-	npx --yes markdownlint-cli2@0.18.1 --config .config/.markdownlint-cli2.jsonc
+lint-md: lint-npm-install ## markdownlint over all Markdown (config: .config/.markdownlint-cli2.jsonc)
+	.config/node_modules/.bin/markdownlint-cli2 --config .config/.markdownlint-cli2.jsonc
 
 lint-docs-voice: ## Fail if banned marketing words appear in prose docs (house voice: docs/dev/STYLE.md)
 	bash scripts/lint/lint-docs-voice.sh --self-test
@@ -190,6 +209,10 @@ lint-topology: ## Fail if a real-looking IPv6/IPv4/hostname/path/user@host liter
 	bash scripts/lint/lint-topology-classes.sh --self-test
 	bash scripts/lint/lint-topology-classes.sh
 
+lint-bench-refs: ## Fail if a shipped file names the private CI/runner tooling; look-alike allow-list documented in CONTRIBUTING.md (#4245)
+	bash scripts/lint/lint-bench-refs.sh --self-test
+	bash scripts/lint/lint-bench-refs.sh
+
 lint-file-budget: ## Fail if a tracked file crosses the 800-line hard ceiling, or an existing offender grows past its docs/dev/file-budget.tsv ceiling (#1105 Phase 0)
 	bash scripts/lint/lint-file-budget.sh --self-test
 	bash scripts/lint/selftest-file-budget-release.sh
@@ -204,16 +227,17 @@ lint-trivy-parity: ## Fail if a gate workflow's install-trivy version: (the one 
 	bash scripts/lint/lint-trivy-installer-cache.sh --self-test
 	bash scripts/lint/lint-trivy-installer-cache.sh
 
+BUF_IMAGE := mirror.gcr.io/bufbuild/buf:1.71.0
+
 lint-proto: ## buf lint + build on the vendored Tari protos (config: .../tari/proto/buf.yaml)
 	cd dashboard/mining_dashboard/client/tari/proto && \
-		docker run --rm -v "$$PWD":/workspace --workdir /workspace bufbuild/buf:1.71.0 lint && \
-		docker run --rm -v "$$PWD":/workspace --workdir /workspace bufbuild/buf:1.71.0 build
+		docker pull $(BUF_IMAGE) && \
+		docker run --rm -v "$$PWD":/workspace --workdir /workspace $(BUF_IMAGE) lint && \
+		docker run --rm -v "$$PWD":/workspace --workdir /workspace $(BUF_IMAGE) build
 
-lint-toml: ## taplo TOML format check (config: .config/taplo.toml)
-	@# Tracked files only, never a filesystem walk: taplo's walker panics on any unreadable
-	@# dir (EACCES scandir — e.g. root-owned artifacts under .claude/ agent worktrees).
+lint-toml: lint-npm-install ## taplo TOML format check (config: .config/taplo.toml)
 	@test -n "$$(git ls-files '*.toml')" || { echo "lint-toml: zero tracked TOML files — refusing a vacuous pass"; exit 1; }
-	git ls-files -z '*.toml' | xargs -0 npx --yes @taplo/cli@0.7.0 fmt --check --config .config/taplo.toml
+	git ls-files -z '*.toml' | xargs -0 .config/node_modules/.bin/taplo fmt --check --config .config/taplo.toml
 
 # Cut a release from the private build/test server — GHCR publish, gated on the test suite +
 # the #54 integration matrix (issue #44). Pass options through ARGS, e.g. a safe plan-only preview:

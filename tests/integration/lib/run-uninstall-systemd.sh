@@ -44,3 +44,8 @@ verify_uninstall_systemd_state() {
     it_fail "uninstall removes every Pithead systemd manager record" "active, failed or loaded records remain after removal"
     return 1
 }
+
+assert_uninstall_rc_and_systemd_state() {
+    assert_rc "pithead uninstall -y succeeded" "$1" "0"
+    verify_uninstall_systemd_state
+}
