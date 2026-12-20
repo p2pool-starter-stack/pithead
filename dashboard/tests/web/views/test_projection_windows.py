@@ -1,3 +1,5 @@
+from fractions import Fraction
+
 import pytest
 
 import mining_dashboard.service.metrics as metrics
@@ -147,12 +149,13 @@ def test_downsamplers_cover_every_row_from_701_to_2100():
                 }
             )
         assert series_views._downsample_share_stats(stats) == expected_stats
+        assert len(expected_stats) == target
         assert sum(bucket["accepted"] for bucket in expected_stats) == count * (count + 1) // 2
 
         gauge = [{"ts": float(i), **dict.fromkeys(GAUGE_COLUMNS, i)} for i in range(count)]
         expected_gauge = []
         for i in range(target):
-            chunk = gauge[i * count // target : (i + 1) * count // target]
+            chunk = gauge[int(Fraction(i * count, target)) : int(Fraction((i + 1) * count, target))]
             expected_gauge.append(
                 {
                     "ts": chunk[len(chunk) // 2]["ts"],
@@ -163,3 +166,5 @@ def test_downsamplers_cover_every_row_from_701_to_2100():
                 }
             )
         assert series_views._downsample_gauge_rows(gauge, GAUGE_COLUMNS) == expected_gauge
+        assert len(expected_gauge) == target
+        assert expected_gauge[-1]["ts"] >= float(count - 2)
