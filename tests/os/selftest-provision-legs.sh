@@ -99,7 +99,7 @@ python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$work/probe-ro
 grep -Fq '_merge_direct_stats' "$work/probe-row.py"
 grep -Fq 'WorkerProber' "$work/probe-row.py"
 seq=$(grep -v -E 'inspect|ps' "$work/calls" | tr '\n' ,)
-[ "$seq" = 'podman pause,systemctl start --job-mode=ignore-dependencies xmrig-proxy.service,podman run,podman unpause,podman unpause,' ]
+[ "$seq" = 'podman pause,podman start,podman run,podman unpause,podman unpause,' ]
 LM_BOUND='127.0.0.1:8081 0.0.0.0:8081 ' LM_PROBE_OUT='{"entry":true,"offered":true,"api_ok":true}' LM_ROW_OUT="$GOOD_ROW" lm_run
 [ "$(wc -l <"$work/fail" | tr -d ' ')" = 1 ]
 grep -Fq 'not bound to 127.0.0.1 only' "$work/fail"

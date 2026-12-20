@@ -78,7 +78,7 @@ podman inspect dashboard --format "{{range .Config.Env}}{{println .}}{{end}}" >"
 echo "lm-stage pause"
 podman pause dashboard >/dev/null || exit 1
 echo "lm-stage proxy"
-systemctl start --job-mode=ignore-dependencies xmrig-proxy.service || exit 1
+podman start xmrig-proxy >/dev/null || exit 1
 out=""
 for _ in $(seq 1 "${LM_TRIES:-20}"); do
     echo "lm-stage probe"
