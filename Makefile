@@ -71,6 +71,7 @@ test-tools: ## Build-tool contracts and CI workflow guards (no live services)
 	python3 scripts/lint/test-ci-uv-install.py
 	python3 scripts/lint/test-dependabot-coverage.py
 	python3 scripts/lint/test-dependabot-guard.py
+	python3 scripts/lint/test-ci-image-registries.py
 	python3 scripts/lint/proof-manifest.py --check
 	python3 scripts/lint/test-proof-manifest.py
 	python3 tests/stack/standalone/test_tor_saturated_fixture.py
@@ -226,10 +227,13 @@ lint-trivy-parity: ## Fail if a gate workflow's install-trivy version: (the one 
 	bash scripts/lint/lint-trivy-installer-cache.sh --self-test
 	bash scripts/lint/lint-trivy-installer-cache.sh
 
+BUF_IMAGE := mirror.gcr.io/bufbuild/buf:1.71.0
+
 lint-proto: ## buf lint + build on the vendored Tari protos (config: .../tari/proto/buf.yaml)
 	cd dashboard/mining_dashboard/client/tari/proto && \
-		docker run --rm -v "$$PWD":/workspace --workdir /workspace bufbuild/buf:1.71.0 lint && \
-		docker run --rm -v "$$PWD":/workspace --workdir /workspace bufbuild/buf:1.71.0 build
+		docker pull $(BUF_IMAGE) && \
+		docker run --rm -v "$$PWD":/workspace --workdir /workspace $(BUF_IMAGE) lint && \
+		docker run --rm -v "$$PWD":/workspace --workdir /workspace $(BUF_IMAGE) build
 
 lint-toml: lint-npm-install ## taplo TOML format check (config: .config/taplo.toml)
 	@test -n "$$(git ls-files '*.toml')" || { echo "lint-toml: zero tracked TOML files — refusing a vacuous pass"; exit 1; }
