@@ -6364,6 +6364,7 @@
         "dashboard/tests/service/test_data_service_xvb_stats_sync.py",
         "dashboard/tests/service/test_data_service_xvb_winners_sync.py",
         "dashboard/tests/service/test_env_key_perimeter.py",
+        "dashboard/tests/service/test_live_total_and_share_filter.py",
         "dashboard/tests/service/test_metrics.py",
         "dashboard/tests/service/test_mining_verdict.py",
         "dashboard/tests/service/test_mixin_atomicity.py",
