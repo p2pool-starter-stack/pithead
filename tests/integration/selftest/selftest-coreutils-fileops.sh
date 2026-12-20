@@ -136,14 +136,40 @@ cfo_probe_detects_case() {
     printf '%s\n' "${GNU_FEATURES[@]}" | grep -qx -- "$want"
 }
 
-cfo_probe_split_write_case() {
-    local shim="$1"
+cfo_probe_du_shim_case() {
+    local shim="$1" body="$2" want="$3"
     mkdir -p "$shim" || return 1
-    printf '#!/bin/sh\nprintf "8\\t%%s\\n" "${3:-probe-dir}"\nsleep 0.2\nprintf "8\\ttotal\\n"\n' >"$shim/du"
-    chmod +x "$shim/du"
+    printf '%s\n' "$body" >"$shim/du" || return 1
+    chmod +x "$shim/du" || return 1
     PATH="$shim:$PATH" detect_coreutils || return 1
-    ! grep -qx -- 'du -sk' <<<"$(printf '%s\n' "${GNU_FEATURES[@]}")"
+    if [ "$want" = reported ]; then
+        printf '%s\n' "${GNU_FEATURES[@]}" | grep -qx -- 'du -sk'
+    else
+        ! printf '%s\n' "${GNU_FEATURES[@]}" | grep -qx -- 'du -sk'
+    fi
 }
+
+CFO_DU_SPLIT='#!/bin/sh
+printf "8\t%s\n" "${3:-probe-dir}"
+pipe=$(readlink /proc/$$/fd/1)
+holders() {
+    for f in /proc/[0-9]*/fd/0; do
+        [ "$(readlink "$f" 2>/dev/null)" = "$pipe" ] && echo "$f"
+    done
+}
+seen=0
+i=0
+while [ "$i" -lt 200 ]; do
+    if [ -n "$(holders)" ]; then seen=1; elif [ "$seen" = 1 ]; then break; fi
+    [ "$seen" = 0 ] && [ "$i" -ge 20 ] && break
+    sleep 0.05
+    i=$((i + 1))
+done
+printf "8\ttotal\n"'
+
+CFO_DU_FAIL_AFTER_LINE='#!/bin/sh
+printf "8\t%s\n" "${3:-probe-dir}"
+exit 1'
 
 cfo_doctor_case() {
     local mode="$1" appliance="$2" out
@@ -233,9 +259,9 @@ if [ "$(uname -s)" = Linux ]; then
     run_case "detect_coreutils reports an nproc that prints no count" \
         cfo_probe_detects_case "$ROOT/shim-nproc" nproc nproc
     run_case "detect_coreutils reports a du that fails" \
-        cfo_probe_detects_case "$ROOT/shim-du-broken" 'du -sk' du
+        cfo_probe_du_shim_case "$ROOT/shim-du-broken" "$CFO_DU_FAIL_AFTER_LINE" reported
     run_case "detect_coreutils does not report a working du missing when its lines arrive in separate writes" \
-        cfo_probe_split_write_case "$ROOT/shim-du-split"
+        cfo_probe_du_shim_case "$ROOT/shim-du-split" "$CFO_DU_SPLIT" absent
 else
     it_pass "detect_coreutils behavior asserts are Linux-only; BSD userland is out of scope (#4495)"
 fi
