@@ -47,7 +47,12 @@ if [ "$lan" != foreign ]; then
             sudo tee "$dir/pithead-lan-check.service" >/dev/null
     else
         [ ! -e "$dir/pithead-lan.timer" ] || sudo systemctl stop pithead-lan.timer
-        sudo systemctl stop pithead-lan-check.service
+        tries=0
+        while case "$(systemctl show -p ActiveState --value pithead-lan-check.service)" in activating | active | deactivating) true ;; *) false ;; esac do
+            [ "$tries" -lt 180 ]
+            tries=$((tries + 1))
+            sleep 1
+        done
     fi
     sudo mkdir -p "${override%/*}"
     printf "[Service]\nExecStart=\nExecStart=/usr/bin/false\n" | sudo tee "$override" >/dev/null
@@ -123,8 +128,11 @@ verify_uninstall_systemd_state() {
 }
 
 remove_uninstall_systemd_fixture() {
-    [ "$IT_UNINSTALL_LAN_MODE" = fixture ] && [ -n "$IT_UNINSTALL_UNIT_DIR" ] || return 0
-    rx "sudo rm -f $(quote_arg "$IT_UNINSTALL_UNIT_DIR/pithead-lan-check.service") && sudo systemctl daemon-reload && { sudo systemctl reset-failed pithead-lan-check.service 2>/dev/null || true; }" >/dev/null 2>&1
+    [ -n "$IT_UNINSTALL_UNIT_DIR" ] || return 0
+    case "$IT_UNINSTALL_LAN_MODE" in
+    fixture) rx "sudo rm -f $(quote_arg "$IT_UNINSTALL_UNIT_DIR/pithead-lan-check.service") && sudo systemctl daemon-reload && { sudo systemctl reset-failed pithead-lan-check.service 2>/dev/null || true; }" >/dev/null 2>&1 ;;
+    owned) rx "[ ! -e $(quote_arg "$IT_UNINSTALL_UNIT_DIR/pithead-lan.timer") ] || sudo systemctl start pithead-lan.timer" >/dev/null 2>&1 ;;
+    esac
 }
 
 assert_uninstall_rc_and_systemd_state() {

@@ -109,7 +109,7 @@ stack_uninstall() {
     fi
     mutation_lock_acquire uninstall
     remove_host_egress_audit
-    for unit in remove_tor_egress_boot_unit remove_egress_check_units remove_lan_guard_check_units remove_egress_sync_runner; do "$unit" || units_left=1; done
+    for unit in remove_tor_egress_boot_unit remove_egress_check_units remove_egress_sync_runner; do "$unit" || units_left=1; done
     if down_out=$(docker compose down --remove-orphans -v 2>&1); then
         remove_deactivated_profile_containers
     else
@@ -118,7 +118,10 @@ stack_uninstall() {
     fi
     remove_tor_egress_when_idle ||
         warn "A stack container is still active or could not be checked, so the Tor-only egress rules stay for now, but their boot unit is already removed and nothing re-applies them after a reboot. Run '$0 down' before rebooting."
-    lan_guard_teardown uninstall && { remove_lan_guard_boot_unit || error "uninstall stopped: $LAN_GUARD_BOOT_UNIT or $LAN_GUARD_HOLD_UNIT could not be removed; retry."; } # (#2749)
+    lan_guard_teardown uninstall && {
+        remove_lan_guard_check_units || units_left=1
+        remove_lan_guard_boot_unit || error "uninstall stopped: $LAN_GUARD_BOOT_UNIT or $LAN_GUARD_HOLD_UNIT could not be removed; retry."
+    }
     remove_tari_wallet_volumes
     # Exact image refs from the compose config; failures (image shared/in use) are non-fatal.
     docker compose config --images 2>/dev/null | sort -u | while read -r img; do

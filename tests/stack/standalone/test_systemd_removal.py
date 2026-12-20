@@ -250,7 +250,7 @@ class SystemdRemovalTest(unittest.TestCase):
                 self.assertEqual(remaining, ["unrelated.service.state"])
                 self.assertEqual(list((self.box / "units").iterdir()), [])
 
-    def test_in_flight_lan_check_finishes_before_shutdown(self):
+    def test_lan_check_outlives_a_failed_shutdown_and_is_not_stopped(self):
         names = GROUPS["remove_lan_guard_check_units"]
         self.prepare(names, busy=3)
         result = self.run_action("stack_uninstall -y", DOWN_FAILS="1")
@@ -258,8 +258,8 @@ class SystemdRemovalTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("stop pithead-lan-check.service", calls)
         self.assertEqual(calls.count("show -p ActiveState --value pithead-lan-check.service"), 4)
-        self.assertLess(
-            calls.rindex("show -p ActiveState --value pithead-lan-check.service"),
+        self.assertGreater(
+            calls.index("show -p ActiveState --value pithead-lan-check.service"),
             calls.index("docker compose down"),
         )
         self.assertEqual(self.remaining(), ["unrelated.service.state"])

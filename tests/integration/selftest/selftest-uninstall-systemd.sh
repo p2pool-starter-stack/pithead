@@ -43,7 +43,10 @@ case "$1" in
 show)
     case "$3" in
     FragmentPath) [ ! -e "$BOX/units/$5" ] || echo "$BOX/units/$5" ;;
-    ActiveState) s=$(state "$5"); echo "${s%% *}" ;;
+    ActiveState)
+        s=$(state "$5")
+        [ "$s" != activating ] || echo inactive >"$BOX/$5.state"
+        echo "${s%% *}" ;;
     SubState) s=$(state "$5"); echo "${s##* }" ;;
     esac ;;
 start)
@@ -113,6 +116,16 @@ arm_uninstall_systemd_state
 passes=0 failures=0
 verify_uninstall_systemd_state
 expect "a failed inventory removes the fixture LAN-check unit it created" "1|1|no" "$?|$failures|$([ -e "$BOX/units/pithead-lan-check.service" ] && echo yes || echo no)"
+
+setup_box owned-left owned
+: >"$BOX/units/pithead-lan.timer"
+echo activating >"$BOX/pithead-lan-check.service.state"
+arm_uninstall_systemd_state
+expect "an owned in-flight LAN check is never stopped by the fixture" "0" "$(grep -c '^stop pithead-lan-check.service' "$BOX/calls")"
+passes=0 failures=0
+echo "failed failed" >"$BOX/pithead-lan-check.service.state"
+verify_uninstall_systemd_state
+expect "a failed inventory restarts the owned LAN timer uninstall left" "1|1|1" "$?|$failures|$(grep -c '^start pithead-lan.timer' "$BOX/calls")"
 
 setup_box verify foreign
 arm_uninstall_systemd_state
