@@ -209,7 +209,7 @@ tari_proto_ref() { # <node image pin> -> upstream tag
 run_buf() {
     docker run --rm \
         -v "$ROOT/dashboard/mining_dashboard/client/tari/proto:/workspace" \
-        --workdir /workspace bufbuild/buf:1.71.0@sha256:7f3e3dfb8650f39878625bbc9f2016a51a781693b209165671d5a61d11c74992 "$@"
+        --workdir /workspace mirror.gcr.io/bufbuild/buf:1.71.0@sha256:7f3e3dfb8650f39878625bbc9f2016a51a781693b209165671d5a61d11c74992 "$@"
 }
 check_tari_protos() { # <upstream tag> -> 0 compatible, 1 local, 2 upstream, 3 drift, 4 comparison failure
     local upstream="https://github.com/tari-project/tari.git#tag=$1,subdir=applications/minotari_app_grpc/proto" rc=0
