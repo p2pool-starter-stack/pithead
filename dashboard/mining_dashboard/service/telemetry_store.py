@@ -98,6 +98,7 @@ class TelemetryStoreMixin:
             self.logger.warning("donation: history row refused, timestamp or fraction is invalid")
             return
         ts = float(ts)
+        mode = str(mode).encode("utf-8", "replace").decode("utf-8")[:64]
         try:
             with self._db_lock:
                 if not self._conn:
@@ -106,7 +107,7 @@ class TelemetryStoreMixin:
                     self._conn.execute(
                         "INSERT INTO donation_history (ts, routed_fraction, mode, ok) "
                         "VALUES (?, ?, ?, ?)",
-                        (ts, float(routed_fraction), str(mode), 1 if ok else 0),
+                        (ts, float(routed_fraction), mode, 1 if ok else 0),
                     )
                     if random.random() < 0.05:  # noqa: S311
                         self._conn.execute(
@@ -125,7 +126,7 @@ class TelemetryStoreMixin:
                     return []
                 cursor = self._conn.cursor()
                 cursor.execute(
-                    "SELECT ts, routed_fraction, mode, ok FROM donation_history "
+                    "SELECT ts, routed_fraction, CAST(mode AS BLOB) AS mode, ok FROM donation_history "
                     "WHERE ts >= ? AND ts <= ? AND routed_fraction >= 0 AND routed_fraction <= 1 "
                     "ORDER BY ts ASC",
                     (max(since, 0.0), time.time() if until is None else until),
@@ -134,7 +135,7 @@ class TelemetryStoreMixin:
                     {
                         "ts": row["ts"],
                         "routed_fraction": row["routed_fraction"],
-                        "mode": str(row["mode"] or ""),
+                        "mode": (row["mode"] or b"").decode("utf-8", "replace"),
                         "ok": 1 if row["ok"] == 1 else 0,
                     }
                     for row in cursor.fetchall()

@@ -289,7 +289,7 @@ returns only rows with a timestamp up to the current time and a fraction from 0 
 The state record (debt in seconds, last slice time, status, the time the endpoint went down, the
 slice end and the reduced percentage) is stored as JSON under the `donation_state` key. A record
 is invalid when it cannot be decoded, when its status is unknown, when a time or the debt is
-negative or not finite, or when the reduced percentage is outside 0 to 10. An invalid record
+not a number, negative or not finite, or when the reduced percentage is outside 0 to 10. An invalid record
 reads as the default and logs one `donation:` warning until the stored value changes. Saving an
 invalid record raises `ValueError` and stores nothing.
 

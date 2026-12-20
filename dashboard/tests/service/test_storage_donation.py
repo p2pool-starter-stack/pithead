@@ -282,3 +282,17 @@ def test_minutes_today_is_bounded_by_the_utc_day_and_the_current_time():
     assert minutes(now + 1) == 0.0
     assert minutes(midnight + 86400) == 0.0
     assert minutes(float("inf")) == 0.0
+
+
+def test_an_undecodable_mode_does_not_hide_the_history(state_manager):
+    now = time.time()
+    state_manager.add_donation_history(now - 60, 0.25, "m", True)
+    state_manager._conn.execute(
+        "INSERT INTO donation_history VALUES (?, 0.5, CAST(X'FF' AS TEXT), 1)", (now - 30,)
+    )
+    state_manager._conn.execute("INSERT INTO donation_history VALUES (?, 0.75, 7, 1)", (now - 20,))
+    state_manager.add_donation_history(now - 10, 1.0, "\ud800" + "x" * 100, True)
+    rows = state_manager.get_donation_history()
+    assert [r["routed_fraction"] for r in rows] == [0.25, 0.5, 0.75, 1.0]
+    assert [r["mode"] for r in rows] == ["m", "\ufffd", "7", "?" + "x" * 63]
+    json.dumps(rows, allow_nan=False).encode("utf-8")
