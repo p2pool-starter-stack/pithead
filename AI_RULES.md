@@ -42,7 +42,7 @@ This is the shared source for `AGENTS.md`, `CLAUDE.md`, and `.cursorrules`.
 - Keep credentials, local topology, and raw test-host evidence out of public files.
   Live integration and appliance tests need a reserved test host; unit checks do
   not authorize changes to a running stack.
-- Build a heavy or often-run path (per request, poll, timer tick or CLI start) in a
+- Build a heavy, often-run path (per request, poll, timer tick or CLI start) in a
   compiled language, not in Python or Bash because the surrounding code is. There is
   no default language and no fixed budget: choose C, C++, Rust or Go per feature on
   measured performance, memory safety, and the toolchain, image and supply-chain
