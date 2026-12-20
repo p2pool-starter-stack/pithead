@@ -98,7 +98,7 @@ LM_BOUND='127.0.0.1:8081 ' LM_PROBE_OUT='{"entry":true,"offered":true,"api_ok":t
 python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$work/probe-row.py"
 grep -Fq '_merge_direct_stats' "$work/probe-row.py"
 grep -Fq 'WorkerProber' "$work/probe-row.py"
-seq=$(grep -v inspect "$work/calls" | tr '\n' ,)
+seq=$(grep -v -E 'inspect|ps' "$work/calls" | tr '\n' ,)
 [ "$seq" = 'podman pause,systemctl start --job-mode=ignore-dependencies xmrig-proxy.service,podman run,podman unpause,podman unpause,' ]
 LM_BOUND='127.0.0.1:8081 0.0.0.0:8081 ' LM_PROBE_OUT='{"entry":true,"offered":true,"api_ok":true}' LM_ROW_OUT="$GOOD_ROW" lm_run
 [ "$(wc -l <"$work/fail" | tr -d ' ')" = 1 ]
@@ -106,6 +106,7 @@ grep -Fq 'not bound to 127.0.0.1 only' "$work/fail"
 LM_BOUND='127.0.0.1:8081 ' LM_PROBE_OUT='{"entry":true,"offered":false,"api_ok":false}' LM_ROW_OUT='{"expected":["rig"],"proxy":[],"row":null}' lm_run
 [ "$(wc -l <"$work/fail" | tr -d ' ')" = 5 ]
 grep -Fq 'no proxy row matched' "$work/fail"
+grep -Fq 'lm-stage' "$work/fail"
 grep -q '^podman unpause' "$work/calls"
 LM_BOUND='' LM_PROBE_OUT='' LM_ROW_OUT='' lm_run
 [ "$(wc -l <"$work/fail" | tr -d ' ')" -ge 6 ]
