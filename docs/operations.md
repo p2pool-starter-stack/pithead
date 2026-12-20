@@ -1092,12 +1092,16 @@ cooldown. A routine reading is written to the control audit only when it finds a
 
 A Tari node or local monerod with no peers for 20 minutes while probes pass is the reason
 `peerless-tari` or `peerless-monerod`. The heal logs it with the cache age, then requests
-`tor-recover` naming the service, under the same jitter, daily cap and six-hour retry, and never
-while a host operation holds the pithead lock. The host
+`tor-recover` naming the service, under the same jitter, daily cap and six-hour cooldown, and never
+while a host operation holds the pithead lock. A peerless node gets one reset per episode: once a
+reset has not brought its peers back, the heal requests no other reset for that node until it
+reports peers again, so a node that is peerless for a reason other than Tor uses one of the daily
+disruptive actions, not all of them. The host
 accepts `peerless-tari` only while the Tari container runs, and `peerless-monerod` only when its
 own Monero RPC reading shows no outgoing peers. After an applied reset the heal waits up to
 15 minutes for every peerless service to report peers again: it alerts that the service
-reconnected, or names the one still without peers and the command to restart it. A refused or
+reconnected, or names the one still without peers, says that no further automatic reset follows
+for it, and gives the command to restart it. A refused or
 failed reset raises an alert with the host's reason; no heal round follows while probes pass.
 The host uses sudo for read-only access to Tor-owned state and identity keys.
 
@@ -1111,7 +1115,9 @@ records the attempt in the control audit; this connectivity result does not prov
 Restore the remaining baseline services through the caller's normal workflow and independently
 verify baseline health and authenticated Monero and Tari sync before admitting new work.
 
-The backups (`state.backup.*`, `directory-cache.backup.*`) remain for inspection until an operator removes them. A persistent six-hour cooldown includes failed attempts.
+The `state.backup.*` files remain for inspection until an operator removes them. Each applied reset
+keeps the two newest `directory-cache.backup.<epoch>` directories and removes older ones; other
+names and symlinks are left alone. A persistent six-hour cooldown includes failed attempts.
 The command refuses an ambiguous or symlinked Tor mount, an active mutation, ordinary warnings,
 or an advancing chain. It never removes onion keys, wallets, configuration or chain data.
 If verification fails, the command reports failure and leaves the backup for diagnosis;

@@ -21,6 +21,7 @@ tor_recovery_circuits_wedged() {
 }
 
 TOR_RECOVERY_CACHE_FILES="cached-microdesc-consensus cached-microdescs cached-microdescs.new cached-certs"
+TOR_RECOVERY_CACHE_BACKUPS_KEPT=2
 TOR_RECOVERY_CONSENSUS_STALE_SEC=43200
 
 tor_recovery_consensus_age() {
@@ -54,6 +55,18 @@ tor_recovery_move_cache() {
         sudo test -d "$2" || sudo mkdir -- "$2" || return 1
         sudo mv -n -- "$1/$name" "$2/$name" && sudo test ! -e "$1/$name" || return 1
     done
+    tor_recovery_prune_cache_backups "$1"
+}
+
+tor_recovery_prune_cache_backups() {
+    local old
+    sudo find "$1" -mindepth 1 -maxdepth 1 -type d -name 'directory-cache.backup.*' |
+        sed 's|.*/||' | grep -xE 'directory-cache\.backup\.[0-9]+' | sort -t. -k3,3n |
+        awk -v kept="$TOR_RECOVERY_CACHE_BACKUPS_KEPT" '{ names[NR] = $0 } END { for (i = 1; i <= NR - kept; i++) print names[i] }' |
+        while IFS= read -r old; do
+            sudo rm -rf -- "${1:?}/$old" || warn "Could not remove old Tor directory-cache backup $old."
+        done
+    return 0
 }
 
 tor_recovery_redial_tari() {

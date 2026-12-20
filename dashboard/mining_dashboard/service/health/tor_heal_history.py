@@ -42,6 +42,7 @@ class TorHistoryMixin:
     _peerless_logged = False
     _trigger = None
     _reconnect = None
+    _peerless_spent = frozenset()
     _observe_next = None
     _jitter = staticmethod(random.uniform)
 
@@ -173,8 +174,8 @@ class TorHistoryMixin:
                 return
             self._recovery_notice = (
                 f"Tor heal reset Tor's circuit state, guards and directory cache through "
-                f"tor-recover ({evidence}); the host verified Tor bootstrapped and monerod has "
-                "outgoing peers."
+                f"tor-recover ({evidence}); the host verified Tor bootstrapped and a local Monero, "
+                "if present, has outgoing peers."
             )
             return
         self._own_restart = False
@@ -186,10 +187,17 @@ class TorHistoryMixin:
             "six-hour host cooldown."
         )
 
+    def _has_peers(self, name):
+        peers = getattr(self._peer_health.get(name), "peers", None)
+        return isinstance(peers, int) and peers > 0
+
     def _peerless_services(self, now):
+        self._peerless_spent = frozenset(n for n in self._peerless_spent if not self._has_peers(n))
         services = []
         for name, health in self._peer_health.items():
             since = health.zero_peers_since
+            if name in self._peerless_spent:
+                continue
             if since is not None and now - since >= PEERLESS_TRIGGER_SEC:
                 services.append(name)
         return services
@@ -198,13 +206,7 @@ class TorHistoryMixin:
         if self._reconnect is None:
             return
         services, deadline, evidence = self._reconnect
-        silent = [
-            name
-            for name in services
-            if not (
-                isinstance(self._peer_health[name].peers, int) and self._peer_health[name].peers > 0
-            )
-        ]
+        silent = [name for name in services if not self._has_peers(name)]
         done = (
             f"Tor heal reset Tor's circuit state, guards and directory cache through tor-recover "
             f"({evidence}); "
@@ -214,9 +216,11 @@ class TorHistoryMixin:
                 f"{done}Tor bootstrapped and {' and '.join(services)} reconnected."
             )
         elif now >= deadline:
+            self._peerless_spent = self._peerless_spent | set(silent)
             self._recovery_notice = (
                 f"{done}Tor bootstrapped, but {' and '.join(silent)} still has no peers after "
-                f"{RECONNECT_SEC // 60} minutes. Check './pithead logs {silent[0]}' and restart it "
+                f"{RECONNECT_SEC // 60} minutes. No further automatic reset is requested for it "
+                f"until it reports peers again. Check './pithead logs {silent[0]}' and restart it "
                 f"with './pithead restart {silent[0]}'."
             )
         else:

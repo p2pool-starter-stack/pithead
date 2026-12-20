@@ -279,3 +279,72 @@ async def test_a_held_host_lock_defers_the_peerless_reset():
         healer._host_lock_free = lambda: True
         await cycle(healer, now, 1)
     assert host.submits == ["tor-recover:tari"]
+
+
+class RestartingHost(Host):
+    def __init__(self, tari):
+        super().__init__(stale=False)
+        self.tari, self.now = tari, None
+
+    def write(self, request):
+        if request["action"] == "tor-recover":
+            self.tari.zero_peers_since = self.now[0]
+        return super().write(request)
+
+
+def chronic_tari(notify=None):
+    tari = Peers(since=0.0, peers=0)
+    host = RestartingHost(tari)
+    healer, now, patches = make(host, peerless={"tari": tari}, notify=notify)
+    host.now = now
+    return host, tari, healer, now, patches
+
+
+async def test_a_node_that_stays_peerless_gets_one_reset_per_episode():
+    notify = AsyncMock(return_value=True)
+    host, tari, healer, now, patches = chronic_tari(notify)
+    with patches[0], patches[1], patches[2]:
+        await cycle(healer, now, 72 * 3600 // PROBE_INTERVAL_SEC)
+    assert host.submits == ["tor-recover:tari"]
+    assert len(healer._disruptive) == 1
+    texts = [call.args[0] for call in notify.await_args_list]
+    assert len(texts) == 1 and "No further automatic reset" in texts[0]
+
+
+async def test_a_spent_node_is_reset_again_after_it_has_reported_peers():
+    host, tari, healer, now, patches = chronic_tari()
+    with patches[0], patches[1], patches[2]:
+        await cycle(healer, now, 2 * STALE_RETRY_SEC // PROBE_INTERVAL_SEC)
+        tari.zero_peers_since, tari.peers = None, 3
+        await cycle(healer, now, 1)
+        tari.zero_peers_since, tari.peers = now[0], 0
+        await cycle(healer, now, 2 * STALE_RETRY_SEC // PROBE_INTERVAL_SEC)
+    assert host.submits == ["tor-recover:tari", "tor-recover:tari"]
+
+
+async def outage_after_a_day(peer_health):
+    host, tari, healer, now, patches = chronic_tari()
+    healer._peer_health = peer_health(tari)
+    with patches[0], patches[1], patches[2]:
+        await cycle(healer, now, 24 * 3600 // PROBE_INTERVAL_SEC)
+        before = len(host.submits)
+        healer._probe = lambda: (False, "probe failed")
+        await cycle(healer, now, 6 * 3600 // PROBE_INTERVAL_SEC)
+    return host.submits[:before], host.submits[before:], healer._attempts
+
+
+async def test_a_chronic_peerless_node_leaves_the_outage_ladder_its_budget():
+    _, baseline, baseline_attempts = await outage_after_a_day(lambda tari: {})
+    earlier, ladder, attempts = await outage_after_a_day(lambda tari: {"tari": tari})
+    assert earlier == ["tor-recover:tari"]
+    assert ladder == baseline
+    assert attempts == baseline_attempts
+
+
+async def test_the_peerless_trigger_stays_quiet_while_probes_fail():
+    host = Host(stale=False)
+    healer, now, patches = make(host, peerless={"tari": Peers(since=0.0, peers=0)})
+    healer._probe = lambda: (False, "probe failed")
+    with patches[0], patches[1], patches[2]:
+        await cycle(healer, now, 3)
+    assert "tor-recover:tari" not in host.submits

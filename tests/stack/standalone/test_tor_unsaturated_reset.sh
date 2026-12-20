@@ -187,6 +187,23 @@ control_process_request "$WORK/recover.json" "$WORK/control"
 ls "$WORK"/tor/directory-cache.backup.*/cached-microdesc-consensus >/dev/null
 if ls "$WORK"/tor/state.backup.* >/dev/null 2>&1; then exit 1; fi
 
+echo "== apply keeps only the two newest directory-cache backups =="
+rm -f "$WORK/control/tor-recovery-at" "$WORK/stopped"
+rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
+mkdir "$WORK/tor/directory-cache.backup.100" "$WORK/tor/directory-cache.backup.200" "$WORK/tor/directory-cache.backup.900" "$WORK/tor/directory-cache.backup.keep"
+mkdir "$WORK/outside"
+ln -s "$WORK/outside" "$WORK/tor/directory-cache.backup.50"
+seed_cache $((TOR_RECOVERY_CONSENSUS_STALE_SEC + 3600))
+control_process_request "$WORK/recover.json" "$WORK/control"
+[ "$(jq -r .status "$WORK/result")" = applied ]
+[ ! -e "$WORK/tor/directory-cache.backup.100" ]
+[ ! -e "$WORK/tor/directory-cache.backup.200" ]
+[ -d "$WORK/tor/directory-cache.backup.900" ]
+[ -d "$WORK/tor/directory-cache.backup.keep" ] && [ -L "$WORK/tor/directory-cache.backup.50" ] && [ -d "$WORK/outside" ]
+[ "$(find "$WORK/tor" -maxdepth 1 -type d -name 'directory-cache.backup.[0-9]*' | wc -l)" -eq 2 ]
+ls "$WORK"/tor/directory-cache.backup.*/cached-microdesc-consensus >/dev/null
+rm -rf "$WORK/tor/directory-cache.backup.keep" "$WORK/tor/directory-cache.backup.50" "$WORK/outside"
+
 echo "== a cache move that fails restarts Tor and fails the request =="
 rm -f "$WORK/control/tor-recovery-at" "$WORK/stopped"
 rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
