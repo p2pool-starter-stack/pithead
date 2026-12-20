@@ -55,3 +55,28 @@ class TestHealthCache:
             )
         assert first == second
         assert session.get.call_count == len(containers.MONITORED_CONTAINERS)
+
+    async def test_failed_sweep_propagates_and_next_call_refetches(self):
+        calls = []
+
+        async def boom():
+            calls.append(1)
+            raise RuntimeError("proxy down")
+
+        async def ok():
+            calls.append(2)
+            return {"tor": {"health": "healthy"}}
+
+        containers.reset_container_health_cache()
+        with patch.object(containers, "_fetch_container_health", boom):
+            try:
+                await containers.get_container_health()
+            except RuntimeError:
+                pass
+            else:
+                raise AssertionError("the sweep error was swallowed")
+        assert containers._health_inflight is None
+        with patch.object(containers, "_fetch_container_health", ok):
+            assert await containers.get_container_health() == {"tor": {"health": "healthy"}}
+        assert calls == [1, 2]
+        containers.reset_container_health_cache()
