@@ -54,7 +54,10 @@ cnfw_donation_fixture() {
     clearnet) printf '%s\n' '{"recipient":"Pithead","project_address":"48edfHu7V9Z84YzzMa6fUueoELZ9ZRXq9VetWzYGzKt52XU5xvqgzYnDK9URnRoJMk1j8nLwEVsaSWJ4fhdUyZijBGUicoD","endpoint":"donation.example:3333","kind":"clearnet","tls_fingerprint":"abababababababababababababababababababababababababababababababab"}' >"$CN_DON_FILE" ;;
     onion) printf '%s\n' '{"recipient":"Pithead","project_address":"48edfHu7V9Z84YzzMa6fUueoELZ9ZRXq9VetWzYGzKt52XU5xvqgzYnDK9URnRoJMk1j8nLwEVsaSWJ4fhdUyZijBGUicoD","endpoint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion:3333","kind":"onion","tls_fingerprint":""}' >"$CN_DON_FILE" ;;
     blank) sed 's/"recipient":"Pithead"/"recipient":" "/' "$CN_DON_FILE" >"$CN_DON_FILE.tmp" && mv "$CN_DON_FILE.tmp" "$CN_DON_FILE" ;;
-    stream) { printf '%s\n' '{}'; cat "$CN_DON_FILE"; } >"$CN_DON_FILE.tmp" && mv "$CN_DON_FILE.tmp" "$CN_DON_FILE" ;;
+    stream) {
+        printf '%s\n' '{}'
+        cat "$CN_DON_FILE"
+    } >"$CN_DON_FILE.tmp" && mv "$CN_DON_FILE.tmp" "$CN_DON_FILE" ;;
     empty) printf '%s\n' '{"recipient":"","project_address":"","endpoint":"","kind":"","tls_fingerprint":""}' >"$CN_DON_FILE" ;;
     esac
 }
