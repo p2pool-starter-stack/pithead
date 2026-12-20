@@ -2,6 +2,7 @@ import asyncio
 import logging
 import time
 
+from mining_dashboard.client.docker.docker_control import LockBusy
 from mining_dashboard.collector.containers import get_container_health
 
 logger = logging.getLogger("MonerodRedial")
@@ -58,7 +59,7 @@ class MonerodRestartBudget:
                 DAILY_CAP,
             )
 
-    async def cycle_after_tor_restart(self, docker, now):
+    async def cycle_after_tor_restart(self, docker, now) -> None:
         if not self.allow(now):
             self.warn_cap()
             logger.info(
@@ -66,16 +67,26 @@ class MonerodRestartBudget:
                 "budget (#4076)."
             )
             return
+        try:
+            m_stopped = await docker.stop(
+                "monerod",
+                stop_timeout=MONEROD_STOP_GRACE_SEC,
+                request_timeout=MONEROD_STOP_REQUEST_TIMEOUT_SEC,
+                defer_if_busy=True,
+            )
+        except LockBusy:
+            logger.warning(
+                "The monerod re-dial alongside tor is deferred: a pithead command holds the lock. "
+                "monerod is restarted later if it stays peerless after the Tor start."
+            )
+            return
         self.spend(now)
         logger.warning(
             "Restarting monerod alongside tor so it re-dials its peers through the fresh Tor (#972)."
         )
-        m_stopped = await docker.stop(
-            "monerod",
-            stop_timeout=MONEROD_STOP_GRACE_SEC,
-            request_timeout=MONEROD_STOP_REQUEST_TIMEOUT_SEC,
+        m_started = await docker.start(
+            "monerod", request_timeout=MONEROD_START_REQUEST_TIMEOUT_SEC, queue_if_busy=True
         )
-        m_started = await docker.start("monerod", request_timeout=MONEROD_START_REQUEST_TIMEOUT_SEC)
         if not (m_stopped and m_started):
             logger.warning(
                 "monerod restart alongside tor could not be issued; if the node stays out of "
@@ -222,6 +233,15 @@ class MonerodRedial:
         if not self._budget.allow(now):
             self._budget.warn_cap()
             return
+        try:
+            stopped = await self._docker.stop(
+                "monerod",
+                stop_timeout=MONEROD_STOP_GRACE_SEC,
+                request_timeout=MONEROD_STOP_REQUEST_TIMEOUT_SEC,
+                defer_if_busy=True,
+            )
+        except LockBusy:
+            return
         self._budget.spend(now)
         self._pending_tor_start = None
         self._reset_clocks()
@@ -231,17 +251,12 @@ class MonerodRedial:
             self._budget.count(),
             DAILY_CAP,
         )
-        stopped = await self._docker.stop(
-            "monerod",
-            stop_timeout=MONEROD_STOP_GRACE_SEC,
-            request_timeout=MONEROD_STOP_REQUEST_TIMEOUT_SEC,
-        )
         started = False
         for attempt in range(MONEROD_START_ATTEMPTS):
             if attempt:
                 await asyncio.sleep(MONEROD_START_RETRY_DELAY_SEC)
             started = await self._docker.start(
-                "monerod", request_timeout=MONEROD_START_REQUEST_TIMEOUT_SEC
+                "monerod", request_timeout=MONEROD_START_REQUEST_TIMEOUT_SEC, queue_if_busy=True
             )
             if started:
                 break
