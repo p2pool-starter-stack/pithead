@@ -9,7 +9,7 @@ phase_api_poll() {
     }
     SSH_TIMEOUT=6600 _ssh 'timeout 6400 bash -s' <"$SCRIPT_DIR/api-poll-guest.sh" || rc=$?
     if [ "$rc" = 0 ]; then
-        ok "engine API polling is the dashboard's inspect sweep and the proxies' _ping; health still reads (#4887)"
+        ok "Podman API inspect polling is the dashboard collector; container health still reads (#4887)"
     else
         printf 'Guest stderr: %s\n' "$(tr -d '\r' <"$SSH_ERR" 2>/dev/null | tail -c 2048)"
         bad "engine API polling measurement or correlation failed (#4887)"
