@@ -10,22 +10,14 @@ from mining_dashboard.helper.http import bounded_read
 
 logger = logging.getLogger("DockerControl")
 
+LOCK_WAIT_SECONDS = 30
+
+
+class LockBusy(Exception):
+    pass
+
 
 class DockerControl:
-    """
-    Narrow start/stop control of stack containers (Issue #31).
-
-    Goes through a dedicated `docker-control` socket proxy whose ruleset allows exactly
-    `POST /containers/<id>/{start,stop}` and nothing else — not the read-only `docker-proxy`
-    the dashboard uses for stats/logs. (tecnativa/docker-socket-proxy v0.5.0 denies all POST
-    unless POST=1, and POST=1 on the read proxy would also open create/kill/exec via its
-    CONTAINERS grant — so container control lives on its own minimal proxy instead.)
-
-    Stopping (not pausing) is deliberate: a stopped container closes its published port,
-    so miners get a clean disconnect and fail over to their backup pools; a paused one
-    leaves the port open-but-dead and they stall instead.
-    """
-
     def __init__(
         self, proxy_url=DOCKER_CONTROL_URL, timeout=DOCKER_TIMEOUT, lock_file="/pithead-lock"
     ):
@@ -36,6 +28,7 @@ class DockerControl:
         self.base_url = base.rstrip("/")
         self.timeout = timeout
         self.lock_file = lock_file
+        self._pending_starts = {}
         self._clock = time.monotonic
         self._waiters = 0
         self._wait_started = 0.0
@@ -50,7 +43,7 @@ class DockerControl:
         lock = open(self.lock_file, "rb")
         return lock
 
-    async def _acquire_lock(self):
+    async def _acquire_lock(self, counted=True):
         lock = self._open_lock()
         waiting = False
         try:
@@ -59,7 +52,7 @@ class DockerControl:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     return lock
                 except BlockingIOError:
-                    if not waiting:
+                    if counted and not waiting:
                         waiting = True
                         self._start_wait()
                     await asyncio.sleep(0.1)
@@ -80,16 +73,9 @@ class DockerControl:
         if not self._waiters:
             self._waited += self._clock() - self._wait_started
 
-    async def stop(self, container, stop_timeout=10, quiet=False, request_timeout=None):
-        """Stop a container. Returns True on success (incl. already-stopped).
-
-        `quiet` logs success at debug instead of info — used by the sync-gate hold (#35),
-        which re-asserts the stop every cycle and would otherwise flood the log for hours.
-        `request_timeout` overrides the HTTP timeout: Docker holds the stop request open until
-        the container is down (up to `stop_timeout` seconds before SIGKILL), so a slow-stopping
-        daemon needs an HTTP timeout that OUTLASTS `stop_timeout` or the call gives up early and
-        wrongly reports failure (#234: Tari took >5s to stop, so the default timeout aborted it).
-        """
+    async def stop(
+        self, container, stop_timeout=10, quiet=False, request_timeout=None, defer_if_busy=False
+    ):
         return await self._post(
             f"/containers/{container}/stop",
             params={"t": stop_timeout},
@@ -97,10 +83,10 @@ class DockerControl:
             container=container,
             quiet=quiet,
             request_timeout=request_timeout,
+            defer_if_busy=defer_if_busy,
         )
 
-    async def start(self, container, quiet=False, request_timeout=None):
-        """Start a container. Returns True on success (incl. already-running)."""
+    async def start(self, container, quiet=False, request_timeout=None, queue_if_busy=False):
         return await self._post(
             f"/containers/{container}/start",
             params=None,
@@ -108,16 +94,38 @@ class DockerControl:
             container=container,
             quiet=quiet,
             request_timeout=request_timeout,
+            queue_if_busy=queue_if_busy,
         )
 
     async def _post(
-        self, path, params, action, container, quiet=False, request_timeout=None
+        self,
+        path,
+        params,
+        action,
+        container,
+        quiet=False,
+        request_timeout=None,
+        defer_if_busy=False,
+        queue_if_busy=False,
+        queued=False,
     ) -> bool:
+        if action == "start" and not queued and container in self._pending_starts:
+            return False
         url = f"{self.base_url}{path}"
         try:
-            # Every dashboard start/stop routes here. The CLI takes the same inode before config
-            # writes and compose; both sides therefore acquire lock→engine and never nest the lock.
-            lock = await self._acquire_lock()
+            lock = await asyncio.wait_for(
+                self._acquire_lock(counted=not queued), None if queued else LOCK_WAIT_SECONDS
+            )
+        except TimeoutError:
+            logger.warning(
+                f"Container {container} {action} not sent: pithead lock still held after "
+                f"{LOCK_WAIT_SECONDS}s."
+            )
+            if defer_if_busy:
+                raise LockBusy(container, action) from None
+            if queue_if_busy:
+                self._queue(path, params, action, container, quiet, request_timeout)
+            return False
         except OSError as e:
             logger.error(f"Container {container} {action} refused: pithead lock unavailable: {e}")
             return False
@@ -146,3 +154,13 @@ class DockerControl:
             return False
         finally:
             lock.close()
+
+    def _queue(self, path, params, action, container, quiet, request_timeout):
+        logger.warning(
+            f"Container {container} {action} will be sent once the pithead lock is free."
+        )
+        task = asyncio.create_task(
+            self._post(path, params, action, container, quiet, request_timeout, queued=True)
+        )
+        self._pending_starts[container] = task
+        task.add_done_callback(lambda _task: self._pending_starts.pop(container, None))
