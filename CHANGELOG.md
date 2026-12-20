@@ -25,6 +25,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- The appliance's Podman events go to a file (`events_logger = "file"`) instead of the journal, so
+  routine health-check events no longer fill it (#4884); the egress check no longer calls `sudo`
+  when it already runs as root (#4886); and the miner-recovery guard re-reads the proxy through
+  `podman exec` about every two minutes, not every 30 seconds, while the miner is connected (#4885).
 - On a Docker install with a `*_lan_access` switch on, `monerod` and `tari` come back after a Docker
   restart or a stop and start with no reboot in between: `pithead up` starts
   `pithead-lan-hold.service`, and `docker.service` now wants it (#4695).

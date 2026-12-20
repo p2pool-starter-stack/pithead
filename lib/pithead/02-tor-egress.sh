@@ -172,16 +172,17 @@ tor_egress_cidr_contains() { # <container> <member>
 # Callers act on all six differently; collapsing 2 into 3 is how a fail-open box passed the A/B
 # commit gate, and collapsing 4 or 5 into 0 would hide #855's own failure mode inside the verifier
 # written to close it.
+tor_egress_priv() {
+    if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo -n "$@"; fi
+}
+
 tor_egress_enforced() {
     local out
     if [ "$(container_engine)" = "podman" ]; then
         command -v nft >/dev/null 2>&1 || return 2
-        # `nft list table` returns rc 1 both when the table is missing AND when sudo -n is refused; a
-        # cheap `list tables` probe (succeeds whether or not our table exists) tells the two apart, so
-        # a sudo refusal can't masquerade as a missing firewall (a false "not enforced").
         command -v jq >/dev/null 2>&1 || return 3
-        sudo -n nft list tables >/dev/null 2>&1 || return 3
-        out=$(sudo -n nft -j list table inet "$TOR_EGRESS_NFT_TABLE" 2>/dev/null) || return 1
+        tor_egress_priv nft list tables >/dev/null 2>&1 || return 3
+        out=$(tor_egress_priv nft -j list table inet "$TOR_EGRESS_NFT_TABLE" 2>/dev/null) || return 1
         # STRUCTURE, not two greps over one dump. The first cut asked `grep -q 'hook forward'` and
         # `grep -qw drop` INDEPENDENTLY — which a table satisfies when its hooked chain only ACCEPTS
         # and some OTHER chain merely contains the word "drop". Measured rc 0 on exactly that state:
@@ -216,12 +217,8 @@ tor_egress_enforced() {
         return 0
     fi
     command -v iptables >/dev/null 2>&1 || return 2
-    # Same two-probe shape as the nft branch above, and for the same reason: `-S DOCKER-USER` fails
-    # both when sudo is refused AND when the chain does not exist. A bare `-S` (which lists whatever
-    # is there) separates them, so a deleted DOCKER-USER reads as NOT ENFORCED rather than as an
-    # unreadable ruleset doctor would skip past.
-    sudo -n iptables -S >/dev/null 2>&1 || return 3
-    out=$(sudo -n iptables -S DOCKER-USER 2>/dev/null) || return 1
+    tor_egress_priv iptables -S >/dev/null 2>&1 || return 3
+    out=$(tor_egress_priv iptables -S DOCKER-USER 2>/dev/null) || return 1
     grep -qE -- "$TOR_EGRESS_TAG.* -j DROP" <<<"$out" || return 1
     # Include selected first-sync ACCEPTs in the live precedence check; presence alone would call
     # an ACCEPT below this chain's terminal DROP an active exception.
@@ -254,7 +251,7 @@ tor_egress_enforced() {
     # apply_tor_egress_iptables' own note) — alarming there would cry wolf on every fresh install.
     # doctor only runs this with the stack already up, where a missing jump IS the orphaned chain.
     local fwd fwd_line jump_seen=0 canonical_jump
-    fwd=$(sudo -n iptables -S FORWARD 2>/dev/null) || return 4
+    fwd=$(tor_egress_priv iptables -S FORWARD 2>/dev/null) || return 4
     canonical_jump=$(tor_egress_iptables_canonical '-A FORWARD -j DOCKER-USER')
     while IFS= read -r fwd_line; do
         [[ "$fwd_line" == -A\ FORWARD\ * ]] || continue

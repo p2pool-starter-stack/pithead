@@ -549,6 +549,10 @@ Five steps, each answering a hardware-validated failure:
    XMRig restart, logged by `pithead-miner-recovery.service`. On a rig the same service reads the rig's
    own XMRig API and restarts XMRig after 120 seconds without a pool connection or hashing with no new
    share, with a 300 second cooldown between restarts.
+   While the local miner is connected and the proxy container is unchanged, the guard skips the
+   `podman exec` into the dashboard for 120 seconds after a connected reading, so a healthy
+   appliance runs it about every two minutes rather than every 30 seconds (#4885); a stall is
+   noticed at the next reading after that, and a recreated proxy is read at once.
    Other connected rigs do not reset that window. Missing readings, a connected local miner, a stopped
    miner, or a busy stack operation reset that window. The guard holds the mutation lock only for
    that busy check and around the restart, never while it reads the proxy, so a zero-wait command

@@ -57,6 +57,15 @@ worker_config=${PITHEAD_MINER_RECOVERY_CONFIG:-/data/rigforge/data/worker/xmrig/
 worker=$(jq -er '.pools[0].user | select(type == "string" and length > 0)' "$worker_config" 2>/dev/null) || reset_window
 rig_id=$(jq -er '.pools[0]["rig-id"] // "" | select(type == "string")' "$worker_config" 2>/dev/null) || reset_window
 proxy_before=$(timeout 5 podman inspect -f '{{.State.StartedAt}}' xmrig-proxy 2>/dev/null) || proxy_before=
+healthy_recheck=${PITHEAD_MINER_RECOVERY_HEALTHY_RECHECK:-120}
+if [ ! -e "$STATE" ] && [ -n "$proxy_before" ] && [ "$proxy_before" = "$(cat "$STATE.proxy" 2>/dev/null || true)" ]; then
+    read -r uptime _ <"${PITHEAD_MINER_RECOVERY_UPTIME:-/proc/uptime}"
+    healthy_at=$(cat "$STATE.healthy" 2>/dev/null || true)
+    case "$healthy_at" in '' | *[!0-9]*) healthy_at= ;; esac
+    if [ -n "$healthy_at" ] && [ "$healthy_at" -le "${uptime%%.*}" ] && [ "$((${uptime%%.*} - healthy_at))" -lt "$healthy_recheck" ]; then
+        exit 0
+    fi
+fi
 reading=$(
     timeout 15 podman exec -i dashboard python - "$worker" "$rig_id" <<'PY'
 import os
@@ -96,9 +105,12 @@ seen_proxy=$(cat "$STATE.proxy" 2>/dev/null || true)
 [ "$reading" = idle ] || {
     if [ "$reading" = reset ] && [ "$proxy_before" = "$proxy_now" ]; then
         mark_proxy
+        read -r uptime _ <"${PITHEAD_MINER_RECOVERY_UPTIME:-/proc/uptime}"
+        printf '%s\n' "${uptime%%.*}" >"$STATE.healthy"
     fi
     reset_window
 }
+rm -f "$STATE.healthy"
 if [ -n "$seen_proxy" ] && [ -n "$proxy_now" ] && [ "$seen_proxy" != "$proxy_now" ]; then
     flock -n 9 || reset_window
     jq -e '.local_miner.enabled == true' config.json >/dev/null 2>&1 || reset_window
