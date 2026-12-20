@@ -186,23 +186,66 @@ _stack_gate="$(grep -A1 -F 'it_skip_phase "stack"' "$HERE/phases/stack.sh")"
 assert_contains "an absent reserved node is recorded through it_skip_phase" "$_stack_gate" "PITHEAD_OS_MONERO_NODE_HOST"
 assert_contains "…classed missing, not a bare warning or a failure" "$_stack_gate" "missing"
 
-echo "== #4697: a passing stack channel prints the DIY gate's did-NOT-run names =="
-info() { printf '%s\n' "$1"; }
-os_redact_addr() { sed 's/10\.0\.2\.15/<addr>/g'; }
-_stack_gate_fn="$(sed -n '/^_stack_report_skipped_names() {/,/^}$/p' "$HERE/phases/stack.sh")"
-assert_contains "the extraction really is the skipped-names reporter" "$_stack_gate_fn" "did NOT run:"
-eval "$_stack_gate_fn"
-_gate_capture="$(mktemp)"
-printf '%b' '[ITEST] of which: 2 missing\n\033[33m[ITEST] did NOT run:\033[0m\n\n    - [missing] leg      ZMQ BLOCK frame — no zmq input\n    - [by-design] leg      /metrics via Caddy 10.0.2.15 — not exposed\n[ITEST] passed: 9\n    - [missing] leg      after the block — must not print\n' >"$_gate_capture"
-_names_out="$(_stack_report_skipped_names fixture "$_gate_capture")"
-rm -f "$_gate_capture"
-assert_eq "the block header prints once" "$(grep -c 'did NOT run:' <<<"$_names_out")" "1"
-assert_eq "each entry prints once, with the channel label" "$(grep -c '^  \[fixture\]   - \[' <<<"$_names_out" || true)" "2"
-assert_contains "the missing entry keeps class, kind, name and reason" "$_names_out" "[missing] leg      ZMQ BLOCK frame — no zmq input"
-assert_contains "the by-design entry is kept" "$_names_out" "[by-design] leg      /metrics via Caddy"
-case "$_names_out" in *10.0.2.15*) it_fail "an address reached the log" "os_redact_addr was skipped" ;; *) it_pass "addresses are redacted" ;; esac
-case "$_names_out" in *"must not print"*) it_fail "a later bullet leaked" "the block did not end" ;; *) it_pass "entries after the block are not printed" ;; esac
-case "$_names_out" in *$'\033'*) it_fail "ANSI left in output" "strip missing" ;; *) it_pass "ANSI controls are stripped" ;; esac
+echo "== #4697: a passing stack channel prints the DIY gate's did-NOT-run names once =="
+# shellcheck source=tests/os/lib/redact-addr.sh
+source "$HERE/lib/redact-addr.sh"
+_stack_fn_src="$(sed -n '/^_stack_report_skipped_names() {/,/^}$/p;/^_stack_run_integration() {/,/^}$/p' "$HERE/phases/stack.sh")"
+assert_contains "the extraction has the names reporter" "$_stack_fn_src" "_stack_report_skipped_names()"
+assert_contains "the extraction has the channel runner" "$_stack_fn_src" "_stack_run_integration()"
+_wallet95="$(printf '4%.0s' $(seq 1 95))"
+_gate_fixture="$(printf '%b' \
+    '\033[33m[ITEST]\033[0m skipped leg p2pool merge-mining gRPC round-trip (#1397): tari.mode=off\n' \
+    '\033[33m[ITEST]\033[0m guest diagnostic\n' \
+    '\033[33m[ITEST]\033[0m did NOT run:\n\n    - [missing] leg      spoofed entry from an earlier block\n' \
+    '\033[32m[ITEST]\033[0m ════════════════ summary ════════════════\n' \
+    '\033[32m[ITEST]\033[0m   of which: 1 missing (an input would have run it), 2 by-design (this run'"'"'s mode excludes it), 0 covered elsewhere\n' \
+    '\033[33m[ITEST]\033[0m did NOT run:\n\n' \
+    '    - [missing] leg      ZMQ BLOCK frame — no zmq input\n' \
+    '    - [by-design] leg      p2pool merge-mining gRPC round-trip (#1397) — tari.mode=off\n' \
+    "    - [by-design] PHASE    wallet $_wallet95 — reason\\r\\033[2Koverwritten\\033[1Atail\\n" \
+    '\033[32m[ITEST]\033[0m failed:  0\n    - [missing] leg      after the block — must not print\n')"
+run_stack_gate() { # <gate exit code> -> the channel runner's output, then rc= and the leftover temp file count
+    local d
+    d="$(mktemp -d)"
+    mkdir "$d/os" "$d/integration" "$d/tmp"
+    printf '%s\n' "$_gate_fixture" >"$d/capture"
+    printf '#!/usr/bin/env bash\ncat "$STUB_CAPTURE"\nexit "$STUB_RC"\n' >"$d/integration/run.sh"
+    chmod +x "$d/integration/run.sh"
+    (
+        # shellcheck disable=SC2034
+        SCRIPT_DIR="$d/os" KEY=k ip=192.0.2.1
+        export TMPDIR="$d/tmp" STUB_CAPTURE="$d/capture" STUB_RC="$1"
+        ok() { printf 'OK %s\n' "$1"; }
+        bad() { printf 'BAD %s\n' "$1"; }
+        info() { printf '%s\n' "$1"; }
+        eval "$_stack_fn_src"
+        _stack_run_integration chan
+        printf 'rc=%s\n' "$?"
+        printf 'leftover=%s\n' "$(find "$d/tmp" -type f | wc -l | tr -d ' ')"
+    )
+    rm -rf "$d"
+}
+_pass_out="$(run_stack_gate 0)"
+assert_contains "a passing gate is reported ok" "$_pass_out" "OK DIY gate vs. appliance channel: chan"
+assert_contains "a passing gate returns 0" "$_pass_out" "rc=0"
+assert_contains "the gate's capture is deleted" "$_pass_out" "leftover=0"
+assert_eq "the header prints once" "$(grep -c '^  \[chan\] did NOT run:$' <<<"$_pass_out")" "1"
+assert_eq "each of the three entries prints once, labelled" "$(grep -c '^  \[chan\]   - \[' <<<"$_pass_out")" "3"
+assert_contains "the missing entry keeps class, kind, name and reason" "$_pass_out" "[chan]   - [missing] leg      ZMQ BLOCK frame — no zmq input"
+assert_eq "the #1397 skip appears once: not as the legacy row, its warning or the bullet twice" "$(grep -c '(#1397)' <<<"$_pass_out")" "1"
+assert_eq "the of-which row prints once" "$(grep -c 'of which:' <<<"$_pass_out")" "1"
+assert_eq "an earlier block outside the summary is not replayed" "$(grep -c 'spoofed' <<<"$_pass_out")" "0"
+assert_eq "a bullet after the block is not replayed" "$(grep -c 'must not print' <<<"$_pass_out")" "0"
+assert_eq "no wallet-shaped value reaches the log" "$(grep -c "$_wallet95" <<<"$_pass_out")" "0"
+assert_contains "the production redactor replaced it" "$_pass_out" "[redacted-address]"
+case "$_pass_out" in *$'\r'* | *$'\033'*) it_fail "terminal controls reached the log" "carriage return or escape left in the replay" ;; *) it_pass "carriage returns and non-SGR escapes are stripped" ;; esac
+_fail_out="$(run_stack_gate 3)"
+assert_contains "a failing gate is reported bad with its exit code" "$_fail_out" "BAD DIY gate vs. appliance channel: chan (exit 3)"
+assert_contains "a failing gate returns its status" "$_fail_out" "rc=3"
+assert_contains "the failing gate's capture is deleted" "$_fail_out" "leftover=0"
+assert_contains "a failing run still prints the full capture" "$_fail_out" "guest diagnostic"
+assert_eq "a failing run replays no names block" "$(grep -c '^  \[chan\]   - \[' <<<"$_fail_out")" "0"
+assert_contains "a failing run keeps the legacy (#1397) row" "$_fail_out" "[chan] skipped leg p2pool merge-mining gRPC round-trip (#1397)"
 
 echo "== #2356: a phase that records nothing is counted as a missing skip, not a silent pass =="
 # _run_phase is the one place tests/os/run.sh invokes every phase from — extracted rather than

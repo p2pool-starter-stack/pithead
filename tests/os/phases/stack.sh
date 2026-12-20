@@ -55,17 +55,19 @@ stack_browser_config() {
 }
 
 _stack_report_skipped_names() {
-    sed 's/\x1b\[[0-9;]*m//g' "$2" | awk '
-        /did NOT run:/ { inblock = 1; print "did NOT run:"; next }
-        inblock && /^ *- \[[^]]*\] / { sub(/^ +/, ""); print "  " $0; next }
+    sed -e 's/\x1b\[[0-9;?]*[A-Za-z]//g' -e 's/\r//g' "$2" | tr -d '\000-\010\013-\037\177' | awk '
+        /^\[ITEST\] .+ summary .+$/ { inblock = 0; held = ""; seen = 1; next }
+        seen && /^\[ITEST\] did NOT run:$/ { inblock = 1; held = "did NOT run:\n"; next }
+        inblock && /^    - \[(missing|by-design|covered)\] (scenario|PHASE   |leg     ) / { sub(/^ +/, ""); held = held "  " $0 "\n"; next }
         inblock && /^[[:space:]]*$/ { next }
         { inblock = 0 }
+        END { printf "%s", held }
     ' | os_redact_addr | while IFS= read -r line; do
         info "  [$1] $line"
     done
 }
 
-_stack_run_integration() { # <label> <extra args...>
+_stack_run_integration() {
     local label="$1" out rc
     shift
     out=$(mktemp)
@@ -112,7 +114,13 @@ _stack_run_integration() { # <label> <extra args...>
             os_redact_addr <"$f" | sed 's/\x1b\[[0-9;]*m//g' | head -n 60
         done
     fi
-    grep -a -e 'of which:' -e '(#1397)' "$out" | os_redact_addr | sed 's/\x1b\[[0-9;]*m//g' | while IFS= read -r line; do
+    {
+        if [ "$rc" -eq 0 ]; then
+            grep -a -e 'of which:' -e '(#1397)' "$out" | grep -a -v -e 'skipped leg ' -e 'SKIPPED ' -e '^ *- \['
+        else
+            grep -a -e 'of which:' -e '(#1397)' "$out"
+        fi
+    } | os_redact_addr | sed 's/\x1b\[[0-9;]*m//g' | while IFS= read -r line; do
         info "  [$label] ${line#*ITEST] }"
     done
     [ "$rc" -eq 0 ] && _stack_report_skipped_names "$label" "$out"

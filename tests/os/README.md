@@ -595,9 +595,11 @@ by-design row (`4 legs`, `3 missing, 0 by-design, 1 covered`), which is the rig 
 and only on a credentialed bench.
 
 A passing `stack` channel also prints the DIY gate's `did NOT run:` block under its channel label
-(#4697): each entry's class, kind, name and reason, redacted and with terminal controls stripped,
-so a `missing` count in the `of which:` row can be read against the names that caused it. The
-gate's capture is still deleted afterwards, and a failing channel still prints the whole capture.
+(#4697): each entry's class, kind, name and reason, once. Only the block that follows the gate's own
+summary line is replayed, so an earlier diagnostic that happens to carry the same words is ignored.
+Terminal controls are stripped and the text is redacted. The per-skip warnings and bullets that the
+`(#1397)` row selector would otherwise forward a second time are dropped on a pass. The gate's
+capture is still deleted afterwards, and a failing channel still prints the whole capture.
 
 `--require-complete` (#3996) turns `missing` into failure material: the release rig/rigmedia/media
 split is submitted with it (`docs/dev/releasing.md`; the flag goes to each phase of that split), and the run then prints a failed row and exits non-zero when
