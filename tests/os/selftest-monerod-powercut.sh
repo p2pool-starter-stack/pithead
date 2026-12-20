@@ -102,7 +102,8 @@ s4_out=$(
     info() { printf '%s\n' "$*"; }
     _ssh() { return 0; }
     virsh() {
-        [ "$1" = domstate ] && echo running; return 0
+        [ "$1" = domstate ] && echo running
+        return 0
     }
     _wait_ssh() { return 0; }
     _powercut_scenario_full_volume "a b c"
