@@ -51,6 +51,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Security
 
+- The apply preview and the console change list no longer print the old or new value of a credential-shaped
+  key (the proxy control token, any key named for a token, password, secret, auth, key, credential or
+  cookie); they report that it changed.
 - The appliance rootfs builds Docker Compose and Cosign with Go 1.27.5, which Cosign v3.1.4 requires
   and which carries the CVE-2026-97054 standard-library fix first shipped in Go 1.26.11 (#4265,
   #4316) and the standard-library fixes of #4798. It raises `golang.org/x/net` to v0.64.0 in both
