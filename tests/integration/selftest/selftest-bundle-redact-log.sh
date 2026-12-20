@@ -339,8 +339,9 @@ body_kept "a sha256 digest survives" \
     "image sha256:$SHA256_HEX pulled" "$SHA256_HEX"
 
 echo "== unit: a NAME=VALUE credential is redacted by its name (#4888) =="
+_fixture_value=synthetic-pw-7f3a
 body_redacted "MONERO_NODE_PASSWORD=value is redacted" \
-    "env MONERO_NODE_PASSWORD=synthetic-pw-7f3a done" "synthetic-pw-7f3a"
+    "env MONERO_NODE_PASSWORD=$_fixture_value done" "$_fixture_value"
 body_redacted "MINOTARI_WALLET_VIEW_PRIVATE_KEY=value is redacted" \
     "MINOTARI_WALLET_VIEW_PRIVATE_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" "0123456789abcdef0123456789abcdef"
 body_redacted "a generic _TOKEN suffix is redacted" \

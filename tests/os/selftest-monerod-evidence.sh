@@ -8,9 +8,10 @@ definition=$(sed -n '/^_monerod_evidence() {$/,/^}$/p' "$HERE/phases/provision-p
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 addr=$(printf '4%.0s' {1..94})
+fixture_value=synthetic-pw-7f3a
 _ssh() {
     printf '%s' "$1" >"$work/ask"
-    printf 'wallet %s\nMONERO_NODE_PASSWORD=synthetic-pw-7f3a\nlog-tail-marker\n' "$addr"
+    printf 'wallet %s\nMONERO_NODE_PASSWORD=%s\nlog-tail-marker\n' "$addr" "$fixture_value"
 }
 run() {
     (
@@ -20,7 +21,7 @@ run() {
 }
 good=$(run "$definition")
 bad=$(run "${definition//| os_redact_addr/}")
-case "$good" in *"$addr"* | *synthetic-pw-7f3a*) echo "unredacted monerod evidence" >&2 && exit 1 ;; esac
+case "$good" in *"$addr"* | *"$fixture_value"*) echo "unredacted monerod evidence" >&2 && exit 1 ;; esac
 case "$good" in *'[redacted-address]'*'log-tail-marker'*) ;; *) echo "redacted evidence lost its tail" >&2 && exit 1 ;; esac
 case "$bad" in *"$addr"*) ;; *) echo "fixture does not detect a missing filter" >&2 && exit 1 ;; esac
 ask=$(cat "$work/ask")
