@@ -183,14 +183,14 @@ digest-pinned cosign container installs use. A `cosign.pub` that is no longer th
 ([#1084](https://github.com/p2pool-starter-stack/pithead/issues/1084)).
 
 Install cosign (pinned — there is no Ubuntu apt package; the same snippet works on any host that
-wants to verify). Take **v2.6.3**, not the newest: cosign v3 removed the `--tlog-upload` flag both
+wants to verify). Take **v2.6.6**, not the newest: cosign v3 removed the `--tlog-upload` flag both
 signing calls pass, and a drifted box would otherwise pass every other check and die at the signing
 stage with the images already promoted. Preflight probes for the flag and aborts early if it is
 gone.
 
 ```bash
-curl -fsSL -o /tmp/cosign https://github.com/sigstore/cosign/releases/download/v2.6.3/cosign-linux-amd64
-echo '7c78a7f2efc00088bd788a758db6e0928e79f3e0eb83eb5d3c499ed98da4c4f4  /tmp/cosign' | sha256sum -c
+curl -fsSL -o /tmp/cosign https://github.com/sigstore/cosign/releases/download/v2.6.6/cosign-linux-amd64
+echo '5fa3aa8eb78b8bdb29f129ee080a7581b411fa2240e270174f8b0ce18ef78905  /tmp/cosign' | sha256sum -c
 sudo install -m 0755 /tmp/cosign /usr/local/bin/cosign
 ```
 
