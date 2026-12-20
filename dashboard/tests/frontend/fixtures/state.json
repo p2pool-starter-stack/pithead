@@ -175,7 +175,7 @@
           },
           {
             "route": "inactive",
-            "to": "dev donation"
+            "to": "xmrig-proxy built-in fee"
           }
         ],
         "firewalled": true,
