@@ -716,9 +716,9 @@ a production install on 2026-08-15.
 
 The escape path, once per box:
 
-1. Install the pinned cosign **v2.6.3** binary on the host — the snippet in
+1. Install the pinned cosign **v2.6.6** binary on the host — the snippet in
    [Release / Validation Server › The release signing key](release-server.md#the-release-signing-key).
-   v2.6.3 is the version this project pins and tests. A current cosign **v3 also works for this
+   v2.6.6 is the version this project pins and tests. A current cosign **v3 also works for this
    verify** — proven with v3.1.3 against real bundles: it accepts the flags these releases pass
    (`--signature` with a deprecation warning, `--insecure-ignore-tlog=true` unchanged) and still
    refuses a tampered bundle. The v3 breakage that motivated the original "not the newest" warning
