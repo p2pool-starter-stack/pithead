@@ -48,7 +48,7 @@ rig_update_leg() {
     esac
     [ -z "$(_ssh 'pgrep -x tor 2>/dev/null' | tr -d '\r')" ] &&
         ok "the seam check started no Tor" || bad "the seam check started Tor"
-    rig_update_route_leg "$aged" "$tag"
+    rig_update_route_leg "$aged" "$tag" seam
 
     out=$(_ssh "cd /data/pithead && ./pithead rig-update install --max-version 2.0.0 2>&1")
     case "$out" in
@@ -116,6 +116,7 @@ rig_update_leg() {
     esac
     [ -z "$(_ssh 'pgrep -x tor 2>/dev/null' | tr -d '\r')" ] &&
         ok "Tor stopped after the check" || bad "Tor kept running after the check"
+    rig_update_route_leg "$aged" "$tag" real
 
     _ssh 'grub-editenv /boot/efi/grub/grubenv set "ORDER=B A"' ||
         bad "rig-update leg: could not put slot B back as the boot default — the legs below will follow the wrong slot"
@@ -132,29 +133,45 @@ rig_update_leg() {
 }
 
 rig_update_route_leg() {
-    local aged="$1" tag="$2" cid="" rec="" st="" n=0 tok
-    if ! _ssh "systemctl cat rigforge-control-update-check.path >/dev/null 2>&1"; then
-        info "rig-update leg: the baked RigForge has no POST /update-check route; its leg runs when the image bakes one"
+    local aged="$1" tag="$2" mode="$3" cid="" rec="" st="" n=0 tok tries=36 want ok_msg probe
+    probe=$(_ssh "systemctl cat rigforge-control-update-check.path >/dev/null 2>&1 && echo present || echo absent" 2>/dev/null | tr -d '\r\n')
+    if [ "$probe" != present ]; then
+        it_skip_leg "RigForge POST /update-check route ($mode channel)" \
+            "the baked RigForge has no update-check unit (or the probe could not reach the rig); the leg runs once the pinned RigForge bakes the route" missing
         return
     fi
+    [ "$mode" = real ] && tries=84
     tok=$(_ssh "jq -r '.ACCESS_TOKEN // \"\"' /data/rigforge/config.json" | tr -d '\r')
     cid=$(_ssh "curl -s -m 10 -X POST -H 'Authorization: Bearer $tok' http://127.0.0.1:8082/update-check | jq -r '.change_id // empty'" 2>/dev/null | tr -d '\r\n')
     [[ "$cid" =~ ^[0-9a-f]{16}$ ]] || {
-        bad "RigForge POST /update-check did not accept a check on the rig"
+        bad "RigForge POST /update-check did not accept a $mode check on the rig"
         return
     }
-    ok "RigForge POST /update-check accepted a check on the rig ($cid)"
-    while [ "$n" -lt 36 ]; do
+    ok "RigForge POST /update-check accepted a $mode check on the rig ($cid)"
+    while [ "$n" -lt "$tries" ]; do
         rec=$(_ssh "curl -s -m 5 -H 'Authorization: Bearer $tok' 'http://127.0.0.1:8082/status?change_id=$cid'" 2>/dev/null | tr -d '\r')
         st=$(jq -r '.status // empty' <<<"$rec" 2>/dev/null)
         case "$st" in applied | rejected | throttled | failed) break ;; esac
         sleep 5
         n=$((n + 1))
     done
-    [ "$st" = applied ] && [ "$(jq -r '.update_check | "\(.kind)|\(.os.running)|\(.os.available)|\(.os.newer)"' <<<"$rec" 2>/dev/null)" = "appliance|$aged|${tag#v}|true" ] &&
-        [[ "$(jq -r '.update_check.listing_seen_at // ""' <<<"$rec" 2>/dev/null)" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]] &&
-        ok "RigForge's update check ran the image's rig-update check and reported the running and offered OS versions with the listing time" ||
-        bad "RigForge's update check ended '${st:-unknown}' (record: $(printf '%s' "$rec" | tr '\n' ' ' | cut -c1-300))"
-    [ -z "$(_ssh 'pgrep -x tor 2>/dev/null' | tr -d '\r')" ] &&
-        ok "no Tor is left running after RigForge's update check" || bad "Tor kept running after RigForge's update check"
+    want="appliance|$aged|${tag#v}|true"
+    ok_msg="RigForge's update check ran the image's rig-update check and reported the running and offered OS versions with the listing time"
+    local shape
+    shape=$(jq -r '.update_check | "\(.kind)|\(.os.running)|\(.os.available)|\(.os.newer)"' <<<"$rec" 2>/dev/null)
+    if [ "$mode" = real ]; then
+        ok_msg="RigForge's update check read the real release channel over Tor through the route with the listing time"
+        shape=$(jq -r '.update_check.kind // ""' <<<"$rec" 2>/dev/null)
+        want=appliance
+    fi
+    if [ "$st" = applied ] && [ "$shape" = "$want" ] &&
+        [[ "$(jq -r '.update_check.listing_seen_at // ""' <<<"$rec" 2>/dev/null)" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T ]]; then
+        ok "$ok_msg"
+    else
+        bad "RigForge's $mode update check ended '${st:-unknown}' (record: $(printf '%s' "$rec" | tr '\n' ' ' | cut -c1-300))"
+    fi
+    if [ "$mode" = real ]; then
+        [ -z "$(_ssh 'pgrep -x tor 2>/dev/null' | tr -d '\r')" ] &&
+            ok "no Tor is left running after RigForge's real update check" || bad "Tor kept running after RigForge's real update check"
+    fi
 }
