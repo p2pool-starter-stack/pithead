@@ -300,6 +300,7 @@ pg_exports() {
 assert_eq "provenance: up exports the branch and the commit" "$(pg_exports up)" "topic@abc1234"
 assert_eq "provenance: a timer verb exports them empty" "$(pg_exports egress-status)" "@"
 pg_full() {
+    # shellcheck disable=SC1090
     (cd "$PG/dev" && export PG_GIT_LOG="$PG/git.log" PATH="$PG/bin:$PATH" && source "$STACK" && set +e && export_build_provenance up && printf '%s|%s' "$PITHEAD_GIT_COMMIT_FULL" "${PITHEAD_BUILD_TIME:+set}")
 }
 assert_eq "provenance: up exports the full commit and a build time" "$(pg_full)" "abc1234def5678901234567890abcdef1234567|set"

@@ -33,10 +33,15 @@ const VersionBadge = ({ version }) =>
 const DevFooter = ({ version }) => {
   if (!version || !version.dev || !version.footer_commit) return null;
   const lines = [];
-  lines.push(html`<span class="text-xs text-muted">Full: <code>${version.footer_commit}</code></span>`);
-  if (version.footer_build_time) lines.push(html`<span class="text-xs text-muted">Built: ${version.footer_build_time}</span>`);
-  if (version.footer_kind) lines.push(html`<span class="text-xs text-muted">Kind: ${version.footer_kind}</span>`);
-  if (version.footer_slot) lines.push(html`<span class="text-xs text-muted">Slot: ${version.footer_slot}</span>`);
+  lines.push(
+    html`<span class="text-xs text-muted">Full: <code>${version.footer_commit}</code></span>`,
+  );
+  if (version.footer_build_time)
+    lines.push(html`<span class="text-xs text-muted">Built: ${version.footer_build_time}</span>`);
+  if (version.footer_kind)
+    lines.push(html`<span class="text-xs text-muted">Kind: ${version.footer_kind}</span>`);
+  if (version.footer_slot)
+    lines.push(html`<span class="text-xs text-muted">Slot: ${version.footer_slot}</span>`);
   return html`<div class="dev-footer" aria-label="Dev build information">${lines}</div>`;
 };
 

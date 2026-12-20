@@ -1,4 +1,3 @@
-
 from mining_dashboard.version import resolve_version
 
 

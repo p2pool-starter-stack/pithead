@@ -44,7 +44,7 @@ while [ $# -gt 0 ]; do
         }
         PITHEAD_TEST_SSH_PUBKEY="$(head -n1 "$keyfile")"
         export PITHEAD_TEST_SSH_PUBKEY
-        export PITHEAD_BUILD_KIND
+        export PITHEAD_BUILD_KIND="$BUILD_KIND"
         echo "==> debug build: sshd enabled, key from $keyfile"
         ;;
     --fresh-index)
@@ -315,7 +315,7 @@ docker save "$WIZARD_IMAGE" | gzip -1 >os/rootfs/images/dashboard.tar.gz
 
 printf '%s%s\n' "$BUILD_COMMIT" "$BUILD_DIRTY" >os/rootfs/BUILD_COMMIT
 export PITHEAD_BUILD_TIME="$BUILD_TIME"
-export PITHEAD_BUILD_KIND
+export PITHEAD_BUILD_KIND="$BUILD_KIND"
 echo "==> staging rootfs from commit ${BUILD_COMMIT}${BUILD_DIRTY}"
 
 # Overridable so a parallel release build cannot collide with a harness build on the same host.

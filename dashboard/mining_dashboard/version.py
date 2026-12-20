@@ -53,4 +53,9 @@ def resolve_version(env=None):
         footer["footer_slot"] = build_slot
 
     detail = branch or short_commit
-    return {"text": text, "title": f"Dev build ({detail})" if detail else "Dev build", "dev": True, **footer}
+    return {
+        "text": text,
+        "title": f"Dev build ({detail})" if detail else "Dev build",
+        "dev": True,
+        **footer,
+    }
