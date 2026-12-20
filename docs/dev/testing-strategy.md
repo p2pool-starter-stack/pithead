@@ -760,7 +760,11 @@ Two host-level constraints apply to the container itself:
   budget and names the file (#4026). A test that sources a variable path like `"$ROOT/pithead"`
   is followed by `-x` and re-analyses the sourced file once per source line, so such a suite
   puts `# shellcheck source=/dev/null` above those lines when the sourced file is linted on
-  its own.
+  its own. The wrapper checks `tests/os/run.sh` without `-x`: it sources more than 80 harness
+  files that are each linted on their own, and following them took 44 s on an idle machine and
+  crossed the budget on loaded runners (#4669). Its variables read only by those files carry
+  `# shellcheck disable=SC2034`. `tests/os/selftest-shellcheck-budget.sh` runs the real
+  `lint-sh` recipe with a recording shellcheck and checks that selection.
 - **The Docker socket.** Tiers 1 (netwatch), 3, `test-compose` and `lint-proto` all shell out to
   Docker, so the container is given the host's socket. That is host-root-equivalent access by
   itself; it is the same trust the tiers already need when run directly on the host.

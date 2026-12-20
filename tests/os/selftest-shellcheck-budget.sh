@@ -38,4 +38,50 @@ rc=0
 bash "$guard" "$label" true >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "a missing budget must be refused, got $rc"
 
+sc_pin=$(make -s -C "$ROOT" print-shellcheck-version)
+shfmt_pin=$(make -s -C "$ROOT" print-shfmt-version)
+fakebin="$T/bin"
+calls="$T/calls"
+repo="$T/repo"
+mkdir -p "$fakebin" "$repo/scripts/lint" "$repo/tests/os/legs"
+cat >"$fakebin/shellcheck" <<EOF
+#!/usr/bin/env bash
+if [ "\${1:-}" = --version ]; then
+    printf 'ShellCheck\nversion: %s\n' '$sc_pin'
+    exit 0
+fi
+record=\$(printf '%s\x1f' "\$@")
+printf '%s\n' "\$record" >>'$calls'
+EOF
+cat >"$fakebin/shfmt" <<EOF
+#!/usr/bin/env bash
+if [ "\${1:-}" = --version ]; then
+    printf 'v%s\n' '$shfmt_pin'
+fi
+exit 0
+EOF
+chmod +x "$fakebin/shellcheck" "$fakebin/shfmt"
+cp "$ROOT/Makefile" "$repo/Makefile"
+cp "$guard" "$repo/scripts/lint/shellcheck-budget.sh"
+odd='tests/os/odd name;touch INJECTED.sh'
+for f in pithead tests/os/run.sh tests/os/peer.sh tests/os/legs/leg.sh; do
+    printf '#!/usr/bin/env bash\n' >"$repo/$f"
+done
+git -C "$repo" init -q
+git -C "$repo" add -A
+printf '#!/usr/bin/env bash\n' >"$repo/$odd"
+: >"$calls"
+PATH="$fakebin:$PATH" make -s -C "$repo" -o pithead lint-sh >"$T/make.out" 2>&1 || fail "make lint-sh with recording shellcheck failed: $(tail -5 "$T/make.out" | tr -d '\000')"
+
+[ ! -e "$repo/INJECTED.sh" ] || fail 'a filename with shell punctuation ran as a command'
+calls_for() {
+    grep -F -x -c -- "$1" "$calls" || true
+}
+us=$'\x1f'
+[ "$(grep -c "${us}tests/os/run.sh${us}\$" "$calls")" -eq 1 ] || fail "tests/os/run.sh must be checked exactly once: $(tr "$us" ' ' <"$calls")"
+[ "$(calls_for "--severity=warning${us}tests/os/run.sh${us}")" -eq 1 ] || fail 'tests/os/run.sh must be checked without -x'
+[ "$(calls_for "-x${us}--severity=warning${us}tests/os/peer.sh${us}")" -eq 1 ] || fail 'a tests/os peer must keep -x'
+[ "$(calls_for "-x${us}--severity=warning${us}tests/os/legs/leg.sh${us}")" -eq 1 ] || fail 'a nested tests/os file must keep -x'
+[ "$(calls_for "-x${us}--severity=warning${us}${odd}${us}")" -eq 1 ] || fail 'a filename with spaces and punctuation must stay one argument'
+
 printf 'selftest-shellcheck-budget: PASS\n'
