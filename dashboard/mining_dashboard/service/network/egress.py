@@ -18,6 +18,7 @@ from mining_dashboard.service.network.topology_graph import (
     TOR,
     UNKNOWN,
     _notify_route,
+    _project_donation_note,
     _project_donation_route,
     _xvb_route,
     node_route,
@@ -75,6 +76,7 @@ def compute_egress_posture(
     tor_auto_heal=False,
     tari_explorer=False,
     project_donation_route=None,
+    project_donation_note="",
 ):
     xvb = _xvb_route(xvb_enabled, xvb_tor)
     sinks = _notify_route(notify_sinks_enabled, notify_tor, notify_sinks_private)
@@ -124,7 +126,13 @@ def compute_egress_posture(
                 {"to": "upstream pool (local p2pool stratum)", "route": LOCAL},
                 {"to": "XvB donation pool", "route": xvb},
                 *(
-                    [{"to": "Pithead project donation", "route": project_donation_route}]
+                    [
+                        {
+                            "to": "Pithead project donation"
+                            + (f" ({project_donation_note})" if project_donation_note else ""),
+                            "route": project_donation_route,
+                        }
+                    ]
                     if project_donation_route is not None
                     else []
                 ),
@@ -189,34 +197,33 @@ def compute_egress_posture(
             else:
                 leaks += 1
 
+    parts = []
     if leaks:
-        label = f"{leaks} clearnet egress path(s) exposing your IP"
-        if unverified:
-            label += f"; {unverified} path(s) unverified"
-    elif chosen:
+        parts.append(f"{leaks} clearnet egress path(s) exposing your IP")
+    if chosen:
         chains = "Monero" if monero_clearnet_sync else ""
         if tari_clearnet_sync:
             chains += " + Tari" if chains else "Tari"
-        label = (
-            f"{chains} clearnet first sync or Tor transition pending by your choice — your IP may be visible to peers until host verification"
-            if chains
-            else ""
-        )
-        if p2pool_clearnet:
-            label += (
-                "; " if label else ""
-            ) + "P2Pool clearnet by your choice: your IP is visible to peers"
-        if xvb_enabled and not xvb_tor:
-            label += (
-                "; " if label else ""
-            ) + "XvB clearnet by your choice: your IP is visible to the pool"
-        if project_donation_route == CLEARNET:
-            label += (
-                ("; " if label else "")
-                + "Project donation over clearnet by your choice: your IP is visible to the project endpoint"
+        if chains:
+            parts.append(
+                f"{chains} clearnet first sync or Tor transition pending by your choice — your IP may be visible to peers until host verification"
             )
-    elif unverified:
-        label = f"{unverified} egress path(s) unverified; Tor-only status cannot be confirmed"
+        if p2pool_clearnet:
+            parts.append("P2Pool clearnet by your choice: your IP is visible to peers")
+        if xvb_enabled and not xvb_tor:
+            parts.append("XvB clearnet by your choice: your IP is visible to the pool")
+        if project_donation_route == CLEARNET:
+            parts.append(
+                "Project donation over clearnet by your choice: your IP is visible to the project endpoint"
+            )
+    if unverified:
+        parts.append(
+            f"{unverified} path(s) unverified"
+            if parts
+            else f"{unverified} egress path(s) unverified; Tor-only status cannot be confirmed"
+        )
+    if parts:
+        label = "; ".join(parts)
     elif blocked:
         label = f"All egress via Tor ({blocked} clearnet path(s) blocked by the egress firewall)"
     else:
@@ -257,15 +264,21 @@ def egress_posture_from_config():
         telegram_enabled=config.TELEGRAM_ENABLED,
         price_feed_enabled=config.DASHBOARD_ENERGY["price_feed"],
         xvb_standby_source=config.XVB_STANDBY_SOURCE,
-        project_donation_route=_project_donation_route(
-            load_destination()["available"], config.DONATION_ENABLED, config.DONATION_TOR_ENABLED
-        ),
+        **_project_donation_knobs(),
         **_shared_knobs(),
     )
 
 
+def _project_donation_knobs():
+    destination = load_destination()
+    knobs = (destination, config.DONATION_ENABLED, config.DONATION_TOR_ENABLED)
+    return {
+        "project_donation_route": _project_donation_route(*knobs),
+        "project_donation_note": _project_donation_note(*knobs),
+    }
+
+
 def _shared_knobs():
-    """The knobs both from-config builders read: #380 alert sinks, #424 Tor probe, #2464 explorer."""
     urls = [*config.NOTIFY_WEBHOOK_URLS, config.NTFY_URL]
     all_private = _sinks_all_private(urls)
     return {

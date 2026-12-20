@@ -1,4 +1,4 @@
-from mining_dashboard.service.network.egress import CLEARNET, INACTIVE, TOR
+from mining_dashboard.service.network.egress import CLEARNET, INACTIVE, TOR, UNKNOWN
 
 _ROW = "Project donation"
 _LABEL = "Project donation over clearnet by your choice: your IP is visible to the project endpoint"
@@ -54,3 +54,28 @@ def test_the_project_edge_is_placeable_and_the_views_agree(_posture, _topo):
         (edge,) = _edges_of(topo)
         assert edge["from"] in node_ids and edge["to"] in node_ids
         assert topo["summary"] == _posture(project_donation_route=route)["summary"]
+
+
+_MIXED = (
+    (
+        {"monero_route": UNKNOWN},
+        ("Project donation over clearnet by your choice", "2 path(s) unverified"),
+    ),
+    (
+        {"tari_route": CLEARNET},
+        (
+            "clearnet egress path(s) exposing your IP",
+            "Project donation over clearnet by your choice",
+        ),
+    ),
+)
+
+
+def test_mixed_states_keep_every_warning_and_choice_in_both_views(_posture, _topo):
+    for overrides, expected in _MIXED:
+        posture = _posture(project_donation_route=CLEARNET, **overrides)
+        topo = _topo(project_donation_route=CLEARNET, **overrides)
+        for summary in (posture["summary"], topo["summary"]):
+            for fragment in expected:
+                assert fragment in summary["label"], (overrides, summary["label"])
+            assert summary["level"] == "warn"

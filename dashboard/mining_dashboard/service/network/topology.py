@@ -1,6 +1,6 @@
 from mining_dashboard.config import config
-from mining_dashboard.config.donation_destination import load_destination
 from mining_dashboard.service.network.egress import (
+    _project_donation_knobs,
     _shared_knobs,
     _sync_pending,
     _xvb_standby_route,
@@ -15,7 +15,6 @@ from mining_dashboard.service.network.topology_graph import (
     TOR,
     UNKNOWN,
     _notify_route,
-    _project_donation_route,
     _xvb_route,
     edge,
     ext_node,
@@ -47,6 +46,7 @@ def compute_topology(
     tari_explorer=False,
     host_audit_loaded=False,
     project_donation_route=None,
+    project_donation_note="",
 ):
     posture = compute_egress_posture(
         firewall=firewall,
@@ -68,6 +68,7 @@ def compute_topology(
         tor_auto_heal=tor_auto_heal,
         tari_explorer=tari_explorer,
         project_donation_route=project_donation_route,
+        project_donation_note=project_donation_note,
     )
     xvb = _xvb_route(xvb_enabled, xvb_tor)
     sinks = _notify_route(notify_sinks_enabled, notify_tor, notify_sinks_private)
@@ -93,7 +94,8 @@ def compute_topology(
                     "xmrig-proxy",
                     ext_node(project_donation_route),
                     project_donation_route,
-                    "Project donation",
+                    "Project donation"
+                    + (f" ({project_donation_note})" if project_donation_note else ""),
                     "egress",
                 )
             ]
@@ -214,8 +216,6 @@ def topology_from_config():
         xvb_standby_source=config.XVB_STANDBY_SOURCE,
         local_miner_enabled=config.local_miner_enabled(),
         host_audit_loaded=host_audit_state()["loaded"],
-        project_donation_route=_project_donation_route(
-            load_destination()["available"], config.DONATION_ENABLED, config.DONATION_TOR_ENABLED
-        ),
+        **_project_donation_knobs(),
         **_shared_knobs(),
     )
