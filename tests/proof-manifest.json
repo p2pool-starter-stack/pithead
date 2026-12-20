@@ -6377,6 +6377,7 @@
         "dashboard/tests/service/test_readmission_scenarios.py",
         "dashboard/tests/service/test_request_spool.py",
         "dashboard/tests/service/test_schema_hold.py",
+        "dashboard/tests/service/test_share_recording_run_loop.py",
         "dashboard/tests/service/test_storage_schema.py",
         "dashboard/tests/service/test_storage_service.py",
         "dashboard/tests/service/test_storage_telemetry.py",

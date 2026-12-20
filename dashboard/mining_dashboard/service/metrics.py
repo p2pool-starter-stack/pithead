@@ -101,14 +101,13 @@ class Metrics:
     # True when the xmrvsbeast.com fetch has gone quiet (#311) — credited 1h/24h are frozen,
     # so the UI greys them and the controller holds its split. Same predicate as the controller.
     xvb_stale: bool = False
-    # Pool cadence & luck (#84). Defaulted so direct Metrics(...) constructors needn't set them.
-    own_pplns_weight: float = 0.0  # sum of YOUR share difficulty in the window (not pool-wide)
-    last_block_ts: float = 0.0  # epoch secs of the pool's last found block; 0.0 = unknown
-    expected_share_sec: float = 0.0  # pool_difficulty / p2pool_1h; 0.0 when either is unknown
+    own_pplns_weight: float = 0.0
+    last_block_ts: float = 0.0
+    expected_share_sec: float = 0.0
     luck_pct: float = 0.0
     total_now: float = 0.0
-    tari_difficulty: float = 0.0  # Tari AUX-chain difficulty (not P2Pool sidechain, not Monero)
-    tari_reward: float = 0.0  # Tari block reward, XTM (collector converts p2pool's µT figure)
+    tari_difficulty: float = 0.0
+    tari_reward: float = 0.0
     # Window-matched routed average for the expected-vs-actual card (#808, one shared 30d window
     # since #817): the expectation over the trailing 30d must use the hashrate that actually ran
     # THAT window, not the current 1h figure — a fleet that grew or shrank mid-window would

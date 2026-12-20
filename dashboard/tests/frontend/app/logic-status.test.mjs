@@ -40,7 +40,7 @@ test('heroKpis: the raffle slots vanish while XvB is disabled — no N/A dead we
 
 test('heroKpis: wires each KPI to its build_state field', () => {
     const k = _byLabel(_heroState());
-    assert.equal(k['Total Hashrate (live)'].value, '10.50 kH/s');   // hashrate.total
+    assert.equal(k['Total Hashrate (live)'].value, '10.50 kH/s');
     assert.equal(k['Shares in Window'].value, 5);            // shares_window.count
     assert.equal(k['Raffle Eligible'].value, 'Yes');         // raffle_eligible.label
     assert.equal(k['Blocks Found'].value, 42);               // pool.blocks

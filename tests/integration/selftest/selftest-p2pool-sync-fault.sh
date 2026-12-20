@@ -18,6 +18,24 @@ case "$*" in
         [ "$CASE" != stop-fails ] || exit 1
         if [ "$CASE" = interrupted ]; then kill -TERM "$PPID"; fi ;;
     'compose start p2pool') touch "$STATE/running" ;;
+    'compose restart dashboard') touch "$STATE/restarted" ;;
+    'exec dashboard python3 -c'*)
+        rows=$(cat "$STATE/rows")
+        burst=$(cat "$STATE/burst-rows")
+        case "$6" in
+            DELETE*)
+                echo $((rows + burst))
+                echo 0 >"$STATE/rows"
+                echo 0 >"$STATE/burst-rows"
+                cat "$STATE/count-start" >"$STATE/count" ;;
+            SELECT*)
+                if [ "${7%.*}" -lt 0 ]; then
+                    echo $((rows + $(cat "$STATE/old-rows")))
+                else
+                    echo "$burst"
+                fi ;;
+            *) exit 1 ;;
+        esac ;;
     'compose ps --services --status running') [ ! -f "$STATE/running" ] || echo p2pool ;;
     *) exit 1 ;;
 esac
@@ -70,8 +88,14 @@ case "${*: -1}" in
         seen=$(cat "$STATE/seen")
         count=$(cat "$STATE/count")
         if [ "$n" -gt "$seen" ]; then
-            if [ "$CASE" = burst-recorded ] || [ ! -f "$STATE/base" ] || [ $((d * 10)) -ge "$(cat "$STATE/base")" ]; then
+            if [ -f "$STATE/base" ] && [ $((d * 10)) -lt "$(cat "$STATE/base")" ]; then
+                if [ "$CASE" = burst-recorded ]; then
+                    count=$((count + n - seen))
+                    echo $(($(cat "$STATE/burst-rows") + n - seen)) >"$STATE/burst-rows"
+                fi
+            else
                 count=$((count + n - seen))
+                echo $(($(cat "$STATE/rows") + n - seen)) >"$STATE/rows"
                 [ -f "$STATE/base" ] || echo "$d" >"$STATE/base"
             fi
         fi
@@ -104,10 +128,15 @@ for CASE in success transient preexisting burst-recorded pre-fix missing-flag st
     cp "$STATE/stratum-original" "$STATE/data dir/stats/local/stratum"
     chmod 600 "$STATE/data dir/stats/local/stratum"
     echo 0 >"$STATE/count"
+    echo 0 >"$STATE/rows"
+    echo 0 >"$STATE/burst-rows"
+    echo 0 >"$STATE/old-rows"
     if [ "$CASE" = preexisting ]; then
         echo 4 >"$STATE/count"
+        echo 4 >"$STATE/old-rows"
         echo 25000000 >"$STATE/base"
     fi
+    cp "$STATE/count" "$STATE/count-start"
     rc=0
     PATH="$td/bin:$PATH" TMPDIR="$STATE/scratch" bash "$td/probe.sh" "$STATE/data dir" >"$STATE/log" 2>&1 || rc=$?
     [ -f "$STATE/running" ] # Every return path must start the writer again.
@@ -130,15 +159,20 @@ for CASE in success transient preexisting burst-recorded pre-fix missing-flag st
         grep -Fxq 'p2pool-share: 75 shares at 1/130 difficulty add nothing to shares in window' "$STATE/log"
         if [ "$CASE" = preexisting ]; then
             ! grep -q 'a share at the node difficulty is recorded' "$STATE/log"
-            [ "$(cat "$STATE/count")" = 4 ]
+            [ ! -f "$STATE/restarted" ]
         else
             grep -Fxq 'p2pool-share: a share at the node difficulty is recorded' "$STATE/log"
-            [ "$(cat "$STATE/count")" = 1 ]
+            [ -f "$STATE/restarted" ]
         fi
+        [ "$(cat "$STATE/count")" = "$(cat "$STATE/count-start")" ]
+        [ "$(cat "$STATE/rows")" = 0 ]
     elif [ "$CASE" = burst-recorded ]; then
         [ "$rc" -ne 0 ]
         grep -Fxq 'p2pool-share: a share at the node difficulty is recorded' "$STATE/log"
         ! grep -q 'add nothing to shares in window' "$STATE/log"
+        [ -f "$STATE/restarted" ]
+        [ "$(cat "$STATE/rows")" = 0 ]
+        [ "$(cat "$STATE/burst-rows")" = 0 ]
     else
         [ "$rc" -ne 0 ]
     fi

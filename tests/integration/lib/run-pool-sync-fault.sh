@@ -12,6 +12,14 @@ p2pool_sidechain_sync_snippet() {
     sbackup=$scratch/stratum-saved
     saved=false
     ssaved=false
+    share_t0=
+    dash_db() {
+        docker exec dashboard python3 -c 'import sqlite3,sys
+c=sqlite3.connect("/data/mining_data.db",timeout=10)
+cur=c.execute(sys.argv[1],(float(sys.argv[2]),))
+print(cur.fetchone()[0] if cur.description else cur.rowcount)
+c.commit()' "$1" "$2"
+    }
     restart=false
     cleanup() {
         rc=$?
@@ -27,6 +35,17 @@ p2pool_sidechain_sync_snippet() {
             if ! sudo -n cp -p -- "$sbackup" "$stratum" || ! sudo -n cmp -s -- "$sbackup" "$stratum"; then
                 restored=false
                 rc=1
+            fi
+        fi
+        if [ -n "$share_t0" ]; then
+            if ! removed=$(dash_db 'DELETE FROM shares WHERE ts >= ?' "$share_t0"); then
+                restored=false
+                rc=1
+            elif [ "$removed" != 0 ]; then
+                if ! docker compose restart dashboard >/dev/null 2>&1 || ! dashboard_back; then
+                    restored=false
+                    rc=1
+                fi
             fi
         fi
         if [ "$restart" = true ]; then
@@ -45,6 +64,14 @@ p2pool_sidechain_sync_snippet() {
             [ "$saved" = true ] || rm -rf -- "$scratch"
         fi
         exit "$rc"
+    }
+    dashboard_back() {
+        local deadline
+        deadline=$(($(date +%s) + 120))
+        until curl -fsS --max-time 10 -o /dev/null http://127.0.0.1:8000/api/state; do
+            [ "$(date +%s)" -lt "$deadline" ] || return 1
+            sleep 3
+        done
     }
     trap cleanup EXIT
     restart=true
@@ -92,32 +119,38 @@ p2pool_sidechain_sync_snippet() {
             sleep 3
         done
     }
-    write_share_stats() {
+    write_pool_stats() {
+        sudo -n cat "$file" | jq --argjson d "$1" --argjson h "$2" \
+            '.pool_statistics.sidechainDifficulty = $d | .pool_statistics.sidechainHeight = $h' >"$scratch/synced"
+        sudo -n tee "$file" <"$scratch/synced" >/dev/null
+        wait_sync false "$2"
+    }
+    write_shares() {
+        write_pool_stats "$2" "$3"
         sudo -n cat "$stratum" | jq --argjson n "$1" --argjson t "$(date +%s)" \
             '.shares_found = $n | .last_share_found_time = $t' >"$scratch/stratum-next"
         sudo -n tee "$stratum" <"$scratch/stratum-next" >/dev/null
-        sudo -n cat "$file" | jq --argjson d "$2" --argjson h "$3" \
-            '.pool_statistics.sidechainDifficulty = $d | .pool_statistics.sidechainHeight = $h' >"$scratch/synced"
-        sudo -n tee "$file" <"$scratch/synced" >/dev/null
+        write_pool_stats "$2" $(($3 + 1))
     }
     sudo -n cp -p -- "$stratum" "$sbackup"
     ssaved=true
     difficulty=$(sudo -n cat "$backup" | jq -r '.pool_statistics.sidechainDifficulty // 0 | floor')
-    [ "$difficulty" -ge 1300000 ] || difficulty=25000000
+    [ "$difficulty" -ge 1300 ] || difficulty=25000000
     found=$(sudo -n cat "$stratum" | jq -r '.shares_found // 0')
+    share_t0=$(($(date +%s) - 1))
     count=$(share_count)
-    if [ "$count" = 0 ]; then
-        write_share_stats $((found + 1)) "$difficulty" 14973050
-        wait_sync false 14973050
-        wait_count 1
+    if [ "$(dash_db 'SELECT count(*) FROM shares WHERE ts >= ?' $((share_t0 - 86400)))" = 0 ]; then
+        write_shares $((found + 1)) "$difficulty" 14973050
+        wait_count $((count + 1))
         found=$((found + 1))
-        count=1
+        count=$((count + 1))
         printf '%s\n' 'p2pool-share: a share at the node difficulty is recorded'
     fi
-    write_share_stats $((found + 75)) $((difficulty / 130)) 14973051
-    wait_sync false 14973051
+    burst_t0=$(($(date +%s) - 1))
+    write_shares $((found + 75)) $((difficulty / 130)) 14973052
     after=$(share_count)
     [ "$after" -le "$count" ]
+    [ "$(dash_db 'SELECT count(*) FROM shares WHERE ts >= ?' "$burst_t0")" = 0 ]
     printf '%s\n' 'p2pool-share: 75 shares at 1/130 difficulty add nothing to shares in window'
 PROBE
 }

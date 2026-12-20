@@ -52,6 +52,12 @@ The server is a data API; the browser renders the UI. There is no server-side te
   survives a restart): after a change of sidechain, only shares recorded since the change count.
   With no baseline rows the share is recorded. A share whose difficulty is not a positive number
   is recorded with difficulty 0, and stored rows whose difficulty is not a number are ignored.
+  A database written before this rule stores no sidechain, so its baseline starts with every row
+  of the last 24 hours: after a sidechain switch less than 24 hours before that upgrade, shares on
+  the new sidechain stay unrecorded until the old rows age out of the 24 hours.
+  Own PPLNS weight is the sum of the recorded share difficulties in the window. The header strip
+  shows "Raffle Eligible" and "XvB Tier" only while XvB is on; "Raffle Eligible" reads Yes only in
+  a donor tier while this node holds a PPLNS share.
   The Workers table (#4072) renders the verdict in each row as "on backup pool: <pool>", "not
   connected to this Pithead" or "mining location unknown", never lists a rig mining elsewhere as
   alive, and explains a `DOWN` row that still has telemetry as "telemetry only — not this
