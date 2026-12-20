@@ -24,17 +24,12 @@ control_unit_dir() {
 # verbatim: the caller still gets a comparable, printable path instead of an empty answer.
 # The egress check pair (#2599) passes its own service and verb.
 control_units_owner_dir() { # [service] [verb]
-    local unit_dir owner_dir dir tail
+    local unit_dir owner_dir
     unit_dir=$(control_unit_dir)
     owner_dir=$(sed -n "s|^ExecStart=\\(/.*\\)/pithead ${2:-control-run-pending}\$|\\1|p" \
         "$unit_dir/${1:-pithead-control.service}" 2>/dev/null | head -n 1)
     [ -n "$owner_dir" ] || return 0
-    dir="$owner_dir" tail=""
-    while [ -n "$dir" ] && [ "$dir" != "/" ] && [ ! -d "$dir" ]; do
-        tail="/$(basename "$dir")$tail"
-        dir=$(dirname "$dir")
-    done
-    printf '%s' "$(cd "$dir" 2>/dev/null && pwd -P)$tail"
+    resolve_owner_path "$owner_dir"
 }
 
 # Bounded wait for the root runner to finish a request it already claimed (#2363): a `.claim.*`

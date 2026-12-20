@@ -318,7 +318,9 @@ The Tor-egress firewall lives in the kernel, so a reboot clears it while the con
 waits for: it puts the rules back into `DOCKER-USER` before any container starts. `doctor` warns
 when the rules are live but the unit is not enabled, and FAILs when the rules are missing. The
 dashboard learns the same state from `pithead-egress.timer`, which runs `pithead egress-status`
-every two minutes, and alerts when the rules go missing while the stack runs. See
+every two minutes, and alerts when the rules go missing while the stack runs. Each boot unit
+records the checkout that installed it in a `# pithead-owner=` line; `uninstall` and a firewall
+opt-out keep a unit whose owner is another checkout that still exists, and log that they did. See
 [Privacy › Enforced fail-closed](privacy.md#enforced-fail-closed-not-just-configured-270).
 
 ---

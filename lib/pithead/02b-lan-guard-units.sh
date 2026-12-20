@@ -207,6 +207,7 @@ remove_lan_guard_boot_unit() {
         if boot_unit_foreign "$unit_dir/$lg_unit"; then
             lg_foreign=1
             lg_keep+=" $lg_unit"
+            log "Keeping $lg_unit: it belongs to another checkout ($(boot_unit_owner_dir "$unit_dir/$lg_unit")), which still needs it at boot."
             continue
         fi
         sudo systemctl disable "$lg_unit" >/dev/null 2>&1 || rc=1

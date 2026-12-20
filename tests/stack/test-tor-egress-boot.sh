@@ -183,6 +183,26 @@ rm -f "$EB/systemctl.log"
 eb_run remove_tor_egress_boot_unit >/dev/null 2>&1
 assert_eq "this checkout's own unit is removed" "$([ -e "$EB_UNIT" ] && echo present)" ""
 assert_contains "and disabled" "$(cat "$EB/systemctl.log")" "disable pithead-egress.service"
+eb_run apply_tor_egress_firewall >/dev/null 2>&1
+awk -v o="$EB/sibling" '{ sub(/^# pithead-owner=.*/, "# pithead-owner=" o) } 1' "$EB_UNIT" >"$EB_UNIT.new" && mv "$EB_UNIT.new" "$EB_UNIT"
+printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=false\n' >"$EB/.env"
+eb_out=$(eb_run apply_tor_egress_firewall 2>&1)
+assert_eq "opting out leaves a sibling checkout's unit in place" "$([ -e "$EB_UNIT" ] && echo present)" "present"
+assert_contains "...and says it kept it" "$eb_out" "Keeping pithead-egress.service: it belongs to another checkout"
+printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"
+un_out=$(
+    cd "$EB" || exit
+    export PITHEAD_ENGINE=docker PITHEAD_APPLIANCE=0 PITHEAD_UNIT_DIR="$EB/units" PATH="$EB/bin:$PATH"
+    # shellcheck disable=SC1090
+    source "$STACK"
+    set +e
+    detect_os() { :; }
+    docker() { :; }
+    provision_control_runner() { :; }
+    stack_uninstall -y 2>&1
+)
+assert_contains "uninstall completes beside a sibling's unit" "$un_out" "Uninstalled."
+assert_eq "uninstall leaves a sibling checkout's unit in place" "$([ -e "$EB_UNIT" ] && echo present)" "present"
 rmdir "$EB/sibling"
 
 echo "== doctor: live rules without the boot unit are not reported as reboot-safe (#2460) =="

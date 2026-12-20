@@ -92,6 +92,33 @@ LG_LIVE=1 lg apply_lan_guard >/dev/null
 lg_rc=0
 lg remove_lan_guard_boot_unit >/dev/null || lg_rc=$?
 assert_eq "this checkout's own boot units are still removed" "$lg_rc $(test -e "$LG_UNIT" || test -e "$LG_HOLD" || echo absent)" "0 absent"
+lg_own() { awk -v o="$2" '{ sub(/^# pithead-owner=.*/, "# pithead-owner=" o) } 1' "$1" >"$1.new" && mv "$1.new" "$1"; }
+lg_uninstall_cmd='set +e; detect_os() { :; }; provision_control_runner() { :; }; docker() { case "$1 $2" in "compose down") return 1 ;; "ps --format") echo caddy ;; esac; }; stack_uninstall -y'
+cp "$LGD/.env" "$LGD/.env.on"
+LG_LIVE=1 lg apply_lan_guard >/dev/null
+lg_own "$LG_UNIT" "$LGD/sibling"
+lg_own "$LG_HOLD" "$LGD/sibling"
+lg_out="$(LG_WANTS="pithead-lan-guard.service pithead-lan-hold.service" lg "$lg_uninstall_cmd" 2>&1)"
+assert_contains "uninstall with a sibling's enabled LAN units still completes" "$lg_out" "Uninstalled."
+assert_not_contains "...without 'could not be removed'" "$lg_out" "could not be removed"
+assert_contains "...and says it kept them" "$lg_out" "Keeping pithead-lan-guard.service: it belongs to another checkout"
+assert_eq "...leaving both units" "$(test -e "$LG_UNIT" && test -e "$LG_HOLD" && echo present)" "present"
+cp "$LGD/.env.on" "$LGD/.env"
+LG_LIVE=1 lg apply_lan_guard >/dev/null
+lg_own "$LG_HOLD" "$LGD/sibling"
+lg_out="$(LG_WANTS="pithead-lan-guard.service pithead-lan-hold.service" lg "$lg_uninstall_cmd" 2>&1)"
+assert_contains "uninstall with one sibling-owned and one own unit completes" "$lg_out" "Uninstalled."
+assert_eq "...removing the own unit and keeping the sibling's" "$(test -e "$LG_UNIT" && echo guard-present)$(test -e "$LG_HOLD" && echo hold-present)" "hold-present"
+cp "$LGD/.env.on" "$LGD/.env"
+LG_LIVE=1 lg apply_lan_guard >/dev/null
+lg_own "$LG_UNIT" "$LGD/sibling"
+lg_own "$LG_HOLD" "$LGD/sibling"
+cp "$LGD/.env" "$LGD/.env.on"
+printf 'TARI_GRPC_BIND=127.0.0.1\n' >"$LGD/.env"
+lg_out="$(LG_RUNNING=0 LG_WANTS="pithead-lan-guard.service pithead-lan-hold.service" lg apply_lan_guard 2>&1)"
+mv "$LGD/.env.on" "$LGD/.env"
+assert_eq "switching every LAN source off leaves a sibling's units in place" "$(test -e "$LG_UNIT" && test -e "$LG_HOLD" && echo present)" "present"
+assert_not_contains "...without a boot-unit-left warning" "$lg_out" "boot-unit-left"
 rmdir "$LGD/sibling"
 LG_LIVE=1 lg apply_lan_guard >/dev/null
 cp "$LGD/.env.keep" "$LGD/.env"
