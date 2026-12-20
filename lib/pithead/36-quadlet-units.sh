@@ -333,7 +333,7 @@ EOF
     for proxy in docker-proxy docker-control; do
         case $proxy in
         docker-proxy) proxy_desc=read proxy_env="CONTAINERS=1 LOGS=1" proxy_port=12375 ;;
-        *) proxy_desc=control proxy_env="CONTAINERS=1 POST=1 ALLOW_START=1 ALLOW_STOP=1" proxy_port=12376 ;;
+        *) proxy_desc=control proxy_env="POST=1 ALLOW_START=1 ALLOW_STOP=1" proxy_port=12376 ;;
         esac
         cat >"$outdir/$proxy.container" <<EOF
 [Unit]
