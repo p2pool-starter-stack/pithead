@@ -1,17 +1,22 @@
 # shellcheck shell=bash
 
+RIG_EGRESS_AUDIT_LOAD_LINE='Log-only host egress audit table loaded \(inet pithead_egress_audit\)'
+RIG_EGRESS_AUDIT_CONSOLE_SEEN=0
+
 rig_egress_audit_unit_check() {
-    local when="$1" ea_act ea_log
+    local when="$1" ea_act ea_st ea_n
     ea_act=$(_ssh "systemctl is-active pithead-egress-audit" 2>/dev/null | tr -d '\r\n') || ea_act=""
     [ "$ea_act" = active ] && ok "the egress audit boot unit is active on the rig $when" ||
         bad "the egress audit boot unit is not active on the rig $when (is-active: ${ea_act:-unreadable})"
-    ea_log=$(_ssh "journalctl -b -t pithead-egress-audit + -u pithead-egress-audit --no-pager -o cat 2>/dev/null | grep -iF 'egress audit table'" 2>/dev/null | tr -d '\r' | sort -u | tr '\n' '|') || ea_log=""
-    info "  rig egress audit unit journal $when: ${ea_log:0:300}"
-    [ -n "$ea_log" ] || info "  rig egress audit unit diagnostics $when: $(_ssh "systemctl show pithead-egress-audit -p ExecMainStatus -p ExecMainStartTimestamp -p StandardOutput; journalctl -b -u pithead-egress-audit -t pithead-egress-audit --no-pager -o short-precise 2>&1 | tail -n 6; journalctl --disk-usage 2>&1; journalctl -b --no-pager -n 2 -o short-precise 2>&1" 2>/dev/null | os_redact_addr | tr '\n' '|' | cut -c1-900)"
-    case "$ea_log" in
-    *"Log-only host egress audit table loaded (inet pithead_egress_audit)"*) ok "the egress audit boot unit's journal names the table load $when" ;;
-    *) bad "the egress audit boot unit's journal never names the table load $when" ;;
-    esac
+    ea_st=$(_ssh "systemctl show pithead-egress-audit -p ExecMainStatus --value" 2>/dev/null | tr -d '\r\n') || ea_st=""
+    ea_n=$(grep -acE "$RIG_EGRESS_AUDIT_LOAD_LINE" "$SERIAL" 2>/dev/null) || ea_n=0
+    info "  rig egress audit unit $when: ExecMainStatus=${ea_st:-unreadable}, console load lines ${RIG_EGRESS_AUDIT_CONSOLE_SEEN} -> ${ea_n}"
+    if [ "$ea_st" = 0 ] && [ "$ea_n" -gt "$RIG_EGRESS_AUDIT_CONSOLE_SEEN" ]; then
+        ok "the egress audit boot unit logged the table load $when"
+    else
+        bad "the egress audit boot unit never logged the table load $when"
+    fi
+    RIG_EGRESS_AUDIT_CONSOLE_SEEN=$ea_n
 }
 
 rig_egress_audit_handle() {
@@ -29,6 +34,10 @@ rig_egress_audit_leg() {
         bad "the rig's audit table carries a terminal verdict" ||
         ok "the rig's audit table drops and accepts nothing"
     rig_egress_audit_unit_check "on its first boot"
+    if ! _ssh "test -r /data/rigforge/util/host-egress-audit.sh" 2>/dev/null; then
+        it_skip_leg "rig egress audit second setup pass" "the baked RigForge tree has no util/host-egress-audit.sh (rigforge#910), so its setup pass does not touch the audit table" missing
+        return
+    fi
     ea_h0=$(rig_egress_audit_handle)
     ea_wd0=$(host_egress_audit_would_drop "$ea_tbl")
     ea_again=$(_ssh "cd /data/pithead && PITHEAD_ENGINE=podman timeout 900 ./pithead local-miner 2>&1" 2>/dev/null | tr -d '\r') || ea_again=""
