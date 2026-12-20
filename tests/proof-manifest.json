@@ -6194,6 +6194,7 @@
         "dashboard/tests/client/test_xvb_client.py",
         "dashboard/tests/client/test_xvb_untrusted.py",
         "dashboard/tests/collector/test_containers.py",
+        "dashboard/tests/collector/test_containers_cache.py",
         "dashboard/tests/collector/test_logs.py",
         "dashboard/tests/collector/test_pool_sync.py",
         "dashboard/tests/collector/test_pools.py",
