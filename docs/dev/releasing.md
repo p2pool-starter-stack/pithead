@@ -554,6 +554,11 @@ commit. Tiers 1 to 3 remain GitHub checks.
   after reviewing failures confined to rigforge-control harness rows. Submit it only after every earlier phase has completed with `success`: the aggregate status
   depends on the phases that run on the same host, and the provision and crossupdate runs live
   on other hosts, so confirm those two yourself first.
+- [ ] **Scan the appliance rootfs on the exact commit to be tagged.** The "Build + scan the
+  appliance rootfs" run (`os-rootfs.yml`, job `rootfs-image`) is green on that commit, from the
+  `push` of its `release/<full-sha>` ref (the push the status-gate rehearsal already makes). Record
+  the run link in the release issue. A red scan blocks the cut. Repeat this item after any change
+  to the cut commit, like the other items.
 - [ ] **Confirm the status.** The exact commit's newest status under the configured context is
   `success` and its creator is the configured App. Record the SHA and every result in the
   release issue before running `release.sh`.

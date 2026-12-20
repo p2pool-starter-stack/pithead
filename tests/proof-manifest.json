@@ -6954,6 +6954,7 @@
       "condition": null,
       "events": [
         "pull_request",
+        "push",
         "schedule",
         "workflow_dispatch"
       ],
