@@ -244,6 +244,8 @@ phase_rigmedia() {
         ok "the stick-run rig returned mining unaided after a reboot" ||
         bad "the stick-run rig did not return mining after the reboot"
 
+    rigmedia_update_leg "$target_disk" || return
+
     _rigmedia_quiesce_or_cleanup "$target_disk" || return
     _rigmedia_after_hash_or_cleanup "$target_disk" || return
     empty_after=$RIGMEDIA_HASH
