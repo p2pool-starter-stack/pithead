@@ -328,8 +328,6 @@
         "tests/os/selftest-rollback-verdict.sh",
         "tests/os/selftest-row-payloads.sh",
         "tests/os/selftest-run-modules.sh",
-        "tests/os/selftest-run-modules.sh",
-        "tests/os/selftest-run-modules.sh",
         "tests/os/selftest-schema-hold.sh",
         "tests/os/selftest-serial-has.sh",
         "tests/os/selftest-shellcheck-budget-git-env.sh",
