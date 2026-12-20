@@ -99,5 +99,10 @@ junk
 ?
 no
 ?'
+must_pass journal_events_verdict file 0
+must_fail journal_events_verdict journald 0
+must_fail journal_events_verdict file 3
+must_fail journal_events_verdict file ''
+must_fail journal_events_verdict '' 0
 
 echo "selftest-journal-boot-verdict: ok"

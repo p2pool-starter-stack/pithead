@@ -386,6 +386,7 @@
             "journal_boot_verdict",
             "journal_cap_kib",
             "journal_config_verdict",
+            "journal_events_verdict",
             "journal_home_verdict",
             "journal_window_verdict",
             "kvm_preflight",

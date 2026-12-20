@@ -157,3 +157,23 @@ journal_window_verdict() {
     case "$age" in '' | *[!0-9]*) ages="unreadable" ;; *) ages="${age} s" ;; esac
     echo "journal measurement (${load}): ${grow} bytes of content in ${secs} s — an upper bound of ${rate} KiB/h uncompressed, so the ${cap} KiB cap covers at least ${horizon} h at that load; oldest surviving entry ${ages}"
 }
+
+PODMAN_EVENTS_PROBE='podman info --format "{{.Host.EventLogger}}" 2>/dev/null || echo unreadable; journalctl -b -q --no-pager 2>/dev/null | grep -c "health_status=healthy"'
+
+journal_events_verdict() {
+    local logger="$1" healthy="$2"
+    case "$healthy" in '' | *[!0-9]*)
+        echo "podman event logger ${logger:-unreadable}: the journal's health-event count is unreadable (${healthy:-?})"
+        return 1
+        ;;
+    esac
+    if [ "$logger" != file ]; then
+        echo "podman events go to '${logger:-unreadable}', not a file (#4884)"
+        return 1
+    fi
+    if [ "$healthy" -ne 0 ]; then
+        echo "the journal holds $healthy routine health_status=healthy event lines although Podman logs events to a file (#4884)"
+        return 1
+    fi
+    echo "podman events go to a file and this boot's journal holds no routine health_status=healthy lines (#4884)"
+}
