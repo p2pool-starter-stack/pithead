@@ -100,7 +100,7 @@ _rigmedia_fail_cleanup() { # <target> — retain a stopped inspectable guest und
 phase_rigmedia() {
     info "phase: rigmedia (M14, #1829 — a rig that boots the stick and never installs)"
     local failed_before=$FAIL
-    _rigmedia_cycle with-internal || return
+    _rigmedia_cycle with-internal
     [ "$KEEP" -eq 0 ] || [ "$FAIL" -eq "$failed_before" ] || return 0
     _rigmedia_cycle stick-only
 }

@@ -405,7 +405,7 @@ the host's `/etc`.
   the fixture's two partitions; case B shows none) and that `/data` and the generated
   `data.mount` both name the stick's fourth partition. After first boot, `systemd-repart`'s
   journal must name no device but the stick; a journal that names none is accepted only when it
-  records a partition-table change, and the hashes then pin the target. Case A hashes the whole
+  records new partitions, and the inventory (and in case A the hashes) then pin the target. Case A hashes the whole
   internal disk before first boot and after the update cycle and requires it byte-identical.
   `rigmedia-disk-verdict.sh` holds those verdicts and `rigmedia-disk-leg.sh` the fixture, the
   guest probe and the rows; `selftest-rigmedia-disk.sh` pins them, the fixture's cleanup on every

@@ -121,7 +121,7 @@ rigmedia_disk_repart_rows() {
     rigmedia_disk_repart_verdict "$journal" "$(rigmedia_disk_stick "$RIGMEDIA_DISK_PROBE")" || rc=$?
     case "$rc" in
     0) ok "first boot: systemd-repart's journal names only the stick disk" ;;
-    3) ok "first boot: systemd-repart changed the partition table and its journal names no device; the inventory and the after-hash pin its target" ;;
+    3) ok "first boot: systemd-repart ran and added partitions, its journal names no device; the disk inventory (and in case A the after-hash) pin its target" ;;
     *) bad "first boot: systemd-repart's journal does not show a run confined to the stick (journal: $(printf '%s' "$journal" | tr '\n' ';' | cut -c1-600))" ;;
     esac
 }

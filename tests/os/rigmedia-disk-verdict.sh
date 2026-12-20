@@ -59,7 +59,7 @@ rigmedia_disk_repart_verdict() {
         done <<<"$named"
         return 0
     fi
-    printf '%s\n' "$journal" | grep -qiE 'partition table|new partition|growing' || return 1
+    printf '%s\n' "$journal" | grep -qiE 'adding new partition|writing new partition table' || return 1
     return 3
 }
 
