@@ -251,9 +251,9 @@ settle check after a stop, makes a fresh sweep, so a container the fail-closed g
 safety hold has just stopped is never started from an older reading. A fresh sweep also refreshes
 the shared snapshot unless a newer sweep has already done so.
 
-On a Compose install the two socket-proxy containers' healthchecks probe `/_ping` every 30
-seconds; every other container healthcheck runs inside its container and does not reach the engine
-API.
+The two socket-proxy containers' Compose healthchecks probe the engine's `/_ping` every 30
+seconds, on the appliance as on a Docker host; every other container healthcheck runs inside its
+container and does not reach the engine API.
 
 A poll counts as
 completed only when it reaches its end without an error, after the healers have run. When none has
