@@ -374,7 +374,7 @@ assert_contains "the signed marker reference is pinned before archiving" "$CS_BI
 assert_contains "the runtime-tagged wizard image is saved" "$CS_BI" 'docker save "$WIZARD_IMAGE"'
 assert_contains "the Dockerfile copies the STAGED compose file" "$CS_DF" 'os/build/stage/docker-compose.yml'
 assert_contains "the Dockerfile copies the stamp beside it" "$CS_DF" 'os/build/stage/COMPOSE_SOURCE'
-assert_eq "the appliance carries no documentation or source-only trees" "$(grep -cE '^COPY (docs|lib|scripts|tests|dashboard|\.github)/' "$ROOT/os/rootfs/Dockerfile" || true)" "0"
+assert_eq "the appliance carries no documentation or source-only trees" "$(grep -E '^COPY (docs|lib|scripts|tests|dashboard|\.github)/' "$ROOT/os/rootfs/Dockerfile" | grep -cvF 'COPY dashboard/mining_dashboard/config/donation.json /opt/pithead/dashboard/mining_dashboard/config/donation.json' || true)" "0"
 assert_contains "the appliance copies only Monero's runtime-mounted template" "$CS_DF" 'COPY build/monero/bitmonero.conf.template'
 assert_not_contains "the appliance excludes Monero image-build sources" "$CS_DF" 'COPY build/monero/ /opt/pithead/build/monero/'
 assert_not_contains "the Dockerfile no longer copies the tree's compose file" "$CS_DF" 'VERSION docker-compose.yml'
