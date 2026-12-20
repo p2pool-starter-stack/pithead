@@ -320,9 +320,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/docker-registry-mirror
+      - name: Pull the pinned hadolint image (#4809)
+        run: |
+          image="mirror.gcr.io/$(sed -n 's/^FROM //p' .config/hadolint/Dockerfile)"
+          docker pull "$image" || { echo "::error::hadolint image pull failed; the Dockerfile lint did not run"; exit 1; }
       - name: Lint all build/* and dashboard/ Dockerfiles (config in .config/hadolint.yaml)
         run: |
-          image="$(sed -n 's/^FROM //p' .config/hadolint/Dockerfile)"
+          image="mirror.gcr.io/$(sed -n 's/^FROM //p' .config/hadolint/Dockerfile)"
           docker run --rm -v "$PWD":/repo -w /repo "$image" \
             hadolint --config .config/hadolint.yaml build/*/Dockerfile dashboard/Dockerfile
 
