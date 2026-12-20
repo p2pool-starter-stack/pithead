@@ -105,7 +105,7 @@ phase_rigmedia() {
     _rigmedia_cycle stick-only
 }
 
-_rigmedia_cycle() { # <with-internal|stick-only>
+_rigmedia_cycle() {
     local mode=$1 img target_disk="" token jar body scode card hash_before hash_after journal
     local -a internal_disk=()
     info "rigmedia cycle: $mode"
