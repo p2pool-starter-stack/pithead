@@ -299,7 +299,7 @@ CN_NO_RUNNER=$(
     source "$STACK"
     mk_tmpdir td
     control_unit_dir() { printf '%s' "$td"; }
-    env_get() { case "$1" in DASHBOARD_CONTROL_ENABLED) echo false ;; *_CLEARNET_SYNC) echo false ;; esac; }
+    env_get() { case "$1" in DASHBOARD_CONTROL_ENABLED) echo false ;; *_CLEARNET_SYNC) echo false ;; esac }
     systemctl() {
         echo called
         return 1
@@ -331,7 +331,7 @@ CN_ATTEST_PROBE=$(
     egress_sync_claim_marker() { return 0; }
     apply_tor_egress_firewall() { [ "$1" = refresh ]; }
     tor_egress_enforced() { return 0; }
-    docker() { case "$1" in inspect) [ "$TOR_ACTIVE" = 1 ] && echo new || echo old ;; exec) return 0 ;; esac; }
+    docker() { case "$1" in inspect) [ "$TOR_ACTIVE" = 1 ] && echo new || echo old ;; exec) return 0 ;; esac }
     egress_sync_runtime_on_tor() { [ "$TOR_ACTIVE" = 1 ]; }
     TOR_ACTIVE=0
     egress_sync_refresh monero

@@ -634,7 +634,7 @@ unseen_config_paths() {                                 # <newline-separated pat
             grep -qxF "$probe" <<<"$DRIFT_FOUND" && { hit=1 && break; }
             case "$probe" in *.*) probe="${probe%.*}" ;; *) break ;; esac
         done
-        for n in $CONFIG_ONLY_NAMED; do case "$leaf" in "$n" | "$n".*) hit=1 ;; esac; done
+        for n in $CONFIG_ONLY_NAMED; do case "$leaf" in "$n" | "$n".*) hit=1 ;; esac done
         [ "$hit" -eq 0 ] && out="${out:+$out }$leaf"
     done <<<"$1"
     printf '%s' "$out"
