@@ -59,6 +59,11 @@ reports and never bumps: a Tari or
 request to merge. Dependabot covers the base images it can see and is set to ignore minor and major
 bumps on the component pins for the same reason.
 
+The same run appends a digest check (`scripts/watch/pin-watch-report.sh` calls
+`scripts/release/resolve-pins.sh` in report mode): a tag that upstream re-pointed to a new digest is
+listed in the issue without failing the run, while a lookup that could not run fails it. A run with
+any failed lookup drops the "Last fully successful check" stamp, so the issue keeps the previous one.
+
 Four pins that no Dependabot ecosystem can read are bumped by `.github/workflows/pin-bump.yml`, which runs
 daily and on `workflow_dispatch` (a dispatch defaults to a dry run that only reports). For each of the
 `monero`, `p2pool` and `xmrig-proxy` ARG pairs, `scripts/watch/pin-bump.sh` reads the latest stable
@@ -161,7 +166,10 @@ this workflow does not claim it ([#1418](https://github.com/p2pool-starter-stack
 
 A second issue, "Security: a scheduled scan or watch run is red", carries the `security` label and
 lists every other workflow whose newest completed scheduled run is not green, so a broken scan cannot
-hide CVEs; it closes itself when every run is green again.
+hide CVEs. Only a `success` conclusion is green: a cancelled or skipped run, including a job
+cancelled at its timeout, is listed. The issue closes itself once the next scheduled run of every
+listed workflow is green. When the watch could not read any workflow's history, the step fails and
+the issue is left as it was rather than closed.
 
 ## The daily security sweep
 
@@ -172,7 +180,8 @@ over its workflows, then keeps one `security`-labelled issue per ref up to date:
 comment when the finding set changes, closed when the ref is clean. The issue lists the lockfile
 advisories, which are public upstream data, and gives the workflow findings only as a count by
 severity: a maintainer reviews those and reports any real one privately. A run goes red only when a
-scan could not run or its report could not be read, and the issue then stays as it was.
+scan could not run or its report could not be read; that ref's issue then stays as it was, and the
+other refs are still reported.
 Vulnerabilities in the monerod, p2pool and xmrig-proxy binaries are not detected by any scanner here;
 `pin-watch.yml` only reports newer upstream releases.
 

@@ -12,7 +12,6 @@ finding set changes, closed when the finding set is empty. It does no scanning.
 
   security-issue.sh render-ref <dir>        osv.json + zizmor.json + ref.txt of one swept ref -> body (empty when clean)
   security-issue.sh render-red <cadence>    latest red scheduled runs from scheduled-run-watch's cadence.json
-  security-issue.sh reduce-zizmor <file>    zizmor report -> severities only, the form that may leave the scan job
   security-issue.sh title-ref <ref>         the issue title for a swept ref
   security-issue.sh upsert <title> <file>   create/edit/close; an empty <file> means clean
   security-issue.sh --self-test
@@ -34,15 +33,8 @@ osv_rows() {
 }
 
 zizmor_rows() {
-    jq -r '[.[] | {ident, sev: .determinations.severity, desc,
-            file: (.locations[0].symbolic.key.Local.given_path // "?"),
-            line: ((.locations[0].concrete.location.start_point.row // 0) + 1)}]
-        | unique_by(.ident + .file + (.line | tostring)) | sort_by(.file, .line)[]
-        | [.ident, .sev, "\(.file):\(.line)", .desc] | @tsv' "$1"
-}
-
-reduce_zizmor() {
-    jq -c -f "$(dirname "${BASH_SOURCE[0]}")/zizmor-severities.jq" "$1"
+    jq -e 'type == "array"' "$1" >/dev/null 2>&1 || return 1
+    jq -r '.[] | .determinations.severity // "Unknown"' "$1"
 }
 
 hash_of() { sort | cksum | cut -d' ' -f1; }
@@ -51,15 +43,12 @@ render_ref() {
     local dir="$1" ref osv zz table="" n=0 hash run
     ref="$(cat "$dir/ref.txt")"
     run="${RUN_URL:-}"
-    osv=""
-    zz=""
-    if [ -s "$dir/osv.json" ]; then
-        jq -e '(.results | type) == "array"' "$dir/osv.json" >/dev/null 2>&1 || return 1
-        osv="$(osv_rows "$dir/osv.json")" || return 1
+    if [ ! -s "$dir/osv.json" ] || [ ! -s "$dir/zizmor.json" ]; then
+        return 1
     fi
-    if [ -s "$dir/zizmor.json" ]; then
-        zz="$(zizmor_rows "$dir/zizmor.json")" || return 1
-    fi
+    jq -e '(.results | type) == "array"' "$dir/osv.json" >/dev/null 2>&1 || return 1
+    osv="$(osv_rows "$dir/osv.json")" || return 1
+    zz="$(zizmor_rows "$dir/zizmor.json")" || return 1
     [ -n "$osv$zz" ] || return 0
     hash="$(printf '%s\n%s\n' "$osv" "$zz" | grep -v '^$' | cut -f1-4 | hash_of)"
     if [ -n "$osv" ]; then
@@ -70,7 +59,7 @@ render_ref() {
     fi
     if [ -n "$zz" ]; then
         n=$((n + $(printf '%s\n' "$zz" | wc -l)))
-        table="${table}Workflow audit findings (online zizmor), by severity: $(printf '%s\n' "$zz" | cut -f2 | sort | uniq -c | awk '{ printf "%s%s %s", (NR > 1 ? ", " : ""), $1, $2 }')."$'\n\n'
+        table="${table}Workflow audit findings (online zizmor), by severity: $(printf '%s\n' "$zz" | sort | uniq -c | awk '{ printf "%s%s %s", (NR > 1 ? ", " : ""), $1, $2 }')."$'\n\n'
         table="${table}They are not listed in this public issue: a maintainer reviews them and opens a private advisory for any real finding."$'\n\n'
     fi
     printf '<!-- findings:%s -->\n' "$hash"
@@ -84,11 +73,12 @@ render_ref() {
 
 render_red() {
     local rows hash
-    rows="$(jq -r '.workflows[]? | select(.path != ".github/workflows/scheduled-run-watch.yml") |
+    jq -e '(.workflows | type) == "array" and (.workflows | length) > 0' "$1" >/dev/null 2>&1 || return 1
+    rows="$(jq -r '.workflows[] | select(.path != ".github/workflows/scheduled-run-watch.yml") |
         if .runs == null then [.path, "unknown", "-", "history could not be read"]
         else ([.runs[] | select(.status == "completed")] | sort_by(.createdAt) | reverse | .[0]) as $r |
             if $r == null then empty
-            elif ($r.conclusion == "success" or $r.conclusion == "cancelled" or $r.conclusion == "skipped") then empty
+            elif $r.conclusion == "success" then empty
             else [.path, $r.conclusion, $r.createdAt, $r.url] end end | @tsv' "$1")"
     [ -n "$rows" ] || return 0
     hash="$(printf '%s\n' "$rows" | cut -f1-2 | hash_of)"
@@ -100,7 +90,7 @@ render_red() {
     printf '## How I found it\n\nThe daily scheduled-run watch compared each workflow'"'"'s newest completed scheduled run with its conclusion.\n\n'
     printf '## How important is it\n\nA broken sweep hides CVEs, so fix it ahead of feature work.\n\n'
     printf '## Acceptance criteria\n\nEvery listed workflow'"'"'s newest scheduled run is green; this issue then closes itself.\n\n'
-    printf '## Possible solutions\n\nOpen the linked run, fix the cause, and run the workflow once with workflow_dispatch.\n'
+    printf '## Possible solutions\n\nOpen the linked run and fix the cause. The watch reads scheduled runs only, so this issue closes once the next scheduled run of each listed workflow is green.\n'
 }
 
 upsert() {
@@ -157,17 +147,32 @@ E
     out2="$(render_ref "$t/r")"
     st "a workflow finding is counted by severity" "$(printf '%s' "$out2" | grep -c 'by severity: 1 High\.$')" "1"
     st "a workflow finding's audit, location and text stay out of the issue" "$(printf '%s' "$out2" | grep -c -e template-injection -e 'a.yml' -e 'code injection')" "0"
-    reduce_zizmor "$t/r/zizmor.json" >"$t/r/zr.json"
+    jq -c -f "$(dirname "${BASH_SOURCE[0]}")/zizmor-severities.jq" "$t/r/zizmor.json" >"$t/r/zr.json"
     st "the reduced zizmor report keeps no audit, path or text" "$(grep -c -e template-injection -e 'a.yml' -e 'code injection' "$t/r/zr.json")" "0"
     cp "$t/r/zizmor.json" "$t/zfull.json"
     cp "$t/r/zr.json" "$t/r/zizmor.json"
     st "the reduced report renders the same severity count" "$(render_ref "$t/r" | grep -c 'by severity: 1 High\.$')" "1"
     jq -c '. + .' "$t/zfull.json" | jq -c '[.[0], (.[1] | .locations[0].concrete.location.start_point.row = 9)]' >"$t/zfull2.json"
-    reduce_zizmor "$t/zfull2.json" >"$t/r/zizmor.json"
+    jq -c -f "$(dirname "${BASH_SOURCE[0]}")/zizmor-severities.jq" "$t/zfull2.json" >"$t/r/zizmor.json"
     st "two findings of one severity are both counted after the reduction" "$(render_ref "$t/r" | grep -c 'by severity: 2 High\.$')" "1"
     cp "$t/zfull.json" "$t/r/zizmor.json"
     st "a changed finding set changes the marker" "$([ "$(printf '%s' "$out" | head -1)" != "$(printf '%s' "$out2" | head -1)" ] && echo yes)" "yes"
     st "the same findings keep the marker" "$([ "$(printf '%s' "$out2" | head -1)" = "$(render_ref "$t/r" | head -1)" ] && echo yes)" "yes"
+    mkdir "$t/m"
+    cp "$t/r/ref.txt" "$t/m/"
+    render_ref "$t/m" >/dev/null 2>&1 && rc=0 || rc=$?
+    st "a ref with no scan output fails instead of rendering clean" "$rc" "1"
+    echo '{"results":[]}' >"$t/m/osv.json"
+    render_ref "$t/m" >/dev/null 2>&1 && rc=0 || rc=$?
+    st "a ref with no workflow audit fails instead of rendering clean" "$rc" "1"
+    rm "$t/m/osv.json"
+    echo '[]' >"$t/m/zizmor.json"
+    render_ref "$t/m" >/dev/null 2>&1 && rc=0 || rc=$?
+    st "a ref with no lockfile scan fails instead of rendering clean" "$rc" "1"
+    echo '{}' >"$t/m/zizmor.json"
+    echo '{"results":[]}' >"$t/m/osv.json"
+    render_ref "$t/m" >/dev/null 2>&1 && rc=0 || rc=$?
+    st "a workflow audit that is not a list fails instead of rendering clean" "$rc" "1"
     printf '{"results": [' >"$t/r/osv.json"
     echo '[]' >"$t/r/zizmor.json"
     render_ref "$t/r" >/dev/null 2>&1 && rc=0 || rc=$?
@@ -194,8 +199,19 @@ E
     st "an unreadable history is listed" "$(printf '%s' "$red" | grep -c 'blind.yml')" "1"
     st "a healed workflow is not" "$(printf '%s' "$red" | grep -c 'healed.yml')" "0"
     st "the watch never lists itself" "$(printf '%s' "$red" | grep -c 'scheduled-run-watch.yml')" "0"
-    echo '{"workflows":[]}' >"$t/e.json"
-    st "no workflows renders nothing" "$(render_red "$t/e.json" | wc -c | tr -d ' ')" "0"
+    for shape in '{"workflows":[]}' '{"message":"API rate limit exceeded"}' '' null; do
+        printf '%s' "$shape" >"$t/e.json"
+        render_red "$t/e.json" >"$t/e.out" 2>/dev/null && rc=0 || rc=$?
+        st "a cadence report with no workflows fails instead of reading clean ($shape)" "$rc:$(wc -c <"$t/e.out" | tr -d ' ')" "1:0"
+    done
+    cat >"$t/x.json" <<'E2'
+{"workflows":[
+{"path":".github/workflows/hung.yml","runs":[{"status":"completed","conclusion":"cancelled","createdAt":"2026-11-02T00:00:00Z","url":"u6"}]},
+{"path":".github/workflows/skip.yml","runs":[{"status":"completed","conclusion":"skipped","createdAt":"2026-11-02T00:00:00Z","url":"u7"}]}]}
+E2
+    red="$(render_red "$t/x.json")"
+    st "a cancelled scheduled run is listed as red" "$(printf '%s' "$red" | grep -c 'hung.yml')" "1"
+    st "a skipped scheduled run is listed as red" "$(printf '%s' "$red" | grep -c 'skip.yml')" "1"
     st "the ref title names the ref" "$(title_ref main)" "Security sweep: vulnerable dependencies or workflows on main"
 
     mkdir "$t/bin"
@@ -238,10 +254,6 @@ render-ref)
 render-red)
     [ $# -eq 2 ] || usage
     render_red "$2"
-    ;;
-reduce-zizmor)
-    [ $# -eq 2 ] || usage
-    reduce_zizmor "$2"
     ;;
 title-ref)
     [ $# -eq 2 ] || usage

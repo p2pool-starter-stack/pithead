@@ -47,11 +47,8 @@ set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 IGNOREFILE="$ROOT/.config/trivyignore"
 
-# The CVE-gate workflows whose install-trivy steps must stay pinned to TRIVY_VERSION (#1290).
-# Overridable so --self-test can point this at fixture files instead.
 GATE_WORKFLOWS="$ROOT/.github/workflows/ci.yml $ROOT/.github/workflows/os-rootfs.yml $ROOT/.github/workflows/test-images.yml $ROOT/.github/workflows/security-sweep.yml"
 
-# The parity contract's pinned scanning engine (#1290); do not use `:latest`.
 TRIVY_VERSION="0.73.0"
 TRIVY_IMAGE="aquasec/trivy@sha256:7cced7cae583819fc7806d4cbc0dbbc7cad18b99f7d3e235192e6da8c091045c" # TRIVY_VERSION above
 

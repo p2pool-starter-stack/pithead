@@ -119,13 +119,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          set -Eeuo pipefail
+          set -Euo pipefail
+          rc=0
           for d in sweep/sweep-ref-*; do
             [ -d "$d" ] || continue
-            ref="$(cat "$d/ref.txt")"
-            bash scripts/watch/security-issue.sh render-ref "$d" >"$d/body.md"
-            bash scripts/watch/security-issue.sh upsert "$(bash scripts/watch/security-issue.sh title-ref "$ref")" "$d/body.md"
+            ref="$(cat "$d/ref.txt")" || { rc=1; continue; }
+            if ! bash scripts/watch/security-issue.sh render-ref "$d" >"$d/body.md"; then
+              echo "::error::could not read the scan output for $ref; its issue is left as it was"
+              rc=1
+              continue
+            fi
+            bash scripts/watch/security-issue.sh upsert "$(bash scripts/watch/security-issue.sh title-ref "$ref")" "$d/body.md" || rc=1
           done
+          exit "$rc"
 
   sweep-shipped:
     name: Shipped-image CVE sweep (${{ matrix.service }})

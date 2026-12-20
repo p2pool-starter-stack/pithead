@@ -1,48 +1,10 @@
 name: Scheduled-run watch
 
-# The Monday run of ci.yml IS the CVE sweep (#833, #1313). A scheduled run has no pull request, so
-# nothing draws a person to its result — and on 2026-08-17 `build-images` went red and nobody was
-# told for seven days (#1377). This watcher is that run's reader.
-#
-# ci.yml's own header currently justifies `build-images` having no reader with "the run reddening
-# in the Actions tab is its alert (the lychee.yml posture)". That justification does not survive
-# contact with lychee.yml: it was red for NINE consecutive Mondays (2026-06-29 to 2026-08-24, last
-# green 06-22) and nobody noticed, because a gate that is already red has no transition left to
-# make and so cannot signal a new break (#1419). A red tick is not a notification.
-#
-# WHY A WEEKLY REPORT AND NOT A FAILURE-TRIGGERED NOTICE. A notifier that speaks only on failure is
-# indistinguishable from one that has died — it is COMMON's "arrives by absence" shape, and it is
-# the same defect class this whole lane exists for. This one upserts its issue on EVERY run,
-# passing or failing, and stamps the last fully successful check, so silence is readable. That is
-# also why the report carries a history table: a single red says little, a streak says the gate has
-# stopped being an instrument.
-#
-# WHY NOT `workflow_run`, which is the obvious event-driven shape: zizmor's `dangerous-triggers`
-# audit rejects it at HIGH ("workflow_run is almost always used insecurely"), measured on a draft
-# against the pinned zizmor 1.25.2 that ci.yml runs. The repo has ZERO zizmor suppressions today
-# (`No findings to report`, measured on develop the same day), so taking that route would have made
-# this change the first security-audit mute in the tree — to save a cron slot, in a lane whose
-# standing rule is not to mute a scanner to clear a gate.
-#
-# WHY NOT A JOB INSIDE ci.yml. The reader ci.yml already has is `sweep-shipped-report`, whose
-# tracking issue is titled "Shipped-image CVE sweep" — and that title is also the upsert key, so it
-# cannot be widened without orphaning the issue and filing a duplicate. Filing a `build-images` red
-# under it would put a REBUILD finding inside the one report whose premise is that it scanned the
-# bytes users pulled, and would make its "Last fully successful sweep" stamp span two questions.
-# Separately, ci.yml sits AT its file-budget ceiling (513 lines of 513, zero headroom), so a job there
-# had no room.
-#
-# This file lives on the DEFAULT branch on purpose: a `schedule:` is read from the default branch
-# only — pin-watch.yml's header carries the history of learning that the hard way (#1048, #1064,
-# #1146).
 on:
   schedule:
     - cron: "0 8 * * *"
   workflow_dispatch:
 
-# Least privilege (#282). `actions: read` lets the job read this repo's scheduled-run histories
-# and nothing else. `issues: write` is the job's one
-# output: it never pushes, comments on a PR, or publishes.
 permissions:
   actions: read
   contents: read
@@ -54,7 +16,7 @@ concurrency:
 
 jobs:
   scheduled-run-watch:
-    name: Report declared schedule cadence and the Monday CVE sweep
+    name: Report declared schedule cadence, the CVE sweeps and red scheduled runs
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

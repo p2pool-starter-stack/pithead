@@ -1,38 +1,4 @@
 #!/usr/bin/env bash
-#
-# Shipped-image CVE sweep report (#1313).
-#
-# The Monday sweep in ci.yml rebuilds every image from the branch and scans the rebuild. That
-# cannot answer the question users care about. A rebuild resolves apt at scan time, so it picks up
-# archive fixes the published image never got — the sweep goes green while the bytes people are
-# running still carry the CVE. It also scans the default branch, not the release. This report
-# covers the other half: the images published at cut time, promoted by digest with no rebuild
-# (release.sh stage 6 is `buildx imagetools create`, a re-tag), scanned exactly as published.
-#
-# REPORT-ONLY, and that posture is deliberate. A CVE in a shipped image is a fact to act on — it
-# means "consider cutting a patch release", a decision a person makes — not a build to fail. The
-# run goes red only when the sweep itself could not do its job.
-#
-# INCOMPLETE IS NEVER CLEAN. Every refusal below exits 1 and says UNCHECKED in the report rather
-# than printing a reassuring zero. This is the defect class the whole currency lane exists for: a
-# watcher with nothing to say and a watcher that has quietly died look identical from the Actions
-# tab, and "0 findings" off a partial run is the most expensive kind of false green.
-#
-#   - the artifact directory is missing, or holds no scan output at all
-#   - an expected image produced no report (its matrix leg failed)
-#   - a report cannot be parsed
-#   - a report names an artifact that is NOT a digest reference, so the run cannot honestly claim
-#     it scanned published bytes rather than a moving tag
-#   - a report's artifact is a different image than the leg it arrived as
-#   - the legs disagree about which release tag they swept (a cut landed mid-run)
-#
-# Usage:
-#   scripts/watch/shipped-image-sweep-report.sh <dir>   Render the report for the artifacts in <dir> on
-#                                                  stdout. rc 1 if the sweep was incomplete.
-#   scripts/watch/shipped-image-sweep-report.sh --title  Print the tracking issue's title, nothing else.
-#   scripts/watch/shipped-image-sweep-report.sh --self-test
-#                                                  Drive the render + every refusal above through
-#                                                  fixtures. No network, no docker, no gh.
 
 set -Eeuo pipefail
 
@@ -40,11 +6,6 @@ SWEEP_ISSUE_TITLE="Shipped-image CVE sweep (daily report)"
 
 SWEPT_IMAGES="monero p2pool tor xmrig-proxy dashboard os-rootfs"
 
-# Only fixable HIGH/CRITICAL are counted, the same scope ci.yml's gate uses (`ignore-unfixed`), and
-# the same scope every `.config/trivyignore` entry is written against. It is also the only scope that maps
-# to a decision: a patch release can only ship a fix that exists. Unfixed findings are left to the
-# gate's own reporting rather than counted here as if someone could act on them. This is the label
-# the table header prints; the jq filter below spells the same two out literally.
 SEVERITY_LABEL="HIGH/CRITICAL"
 
 usage() {
