@@ -1,7 +1,11 @@
 import asyncio
 import logging
+import subprocess
+import sys
 import threading
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 import mining_dashboard.client.docker.docker_control as dc_mod
 from mining_dashboard.client.docker.docker_control import DockerControl
@@ -265,3 +269,67 @@ class TestStopStart:
         with patch.object(dc_mod.aiohttp, "ClientSession", return_value=_AsyncCM(session)):
             assert await c.start("p2pool") is False
         assert session.post.call_count == 0
+
+    async def test_lock_held_by_another_process_times_out_without_acting(self, tmp_path, caplog):
+        c = _control(tmp_path)
+        session = _session_returning(_FakeResp(204))
+        holder = _hold_lock(c.lock_file)
+        try:
+            assert holder.stdout.readline().strip() == b"held"
+            with (
+                patch.object(dc_mod, "LOCK_WAIT_SECONDS", 0.3),
+                patch.object(dc_mod.aiohttp, "ClientSession", return_value=_AsyncCM(session)),
+                caplog.at_level(logging.WARNING, logger="DockerControl"),
+            ):
+                assert await asyncio.wait_for(c.stop("p2pool"), 5) is False
+                with pytest.raises(dc_mod.LockBusy):
+                    await asyncio.wait_for(c.stop("p2pool", defer_if_busy=True), 5)
+            assert session.post.call_count == 0
+            assert "pithead lock still held" in caplog.text
+        finally:
+            holder.kill()
+            holder.wait()
+            holder.stdout.close()
+
+    async def test_busy_start_is_sent_in_the_background_once_the_lock_is_free(self, tmp_path):
+        c = _control(tmp_path)
+        session = _session_returning(_FakeResp(204))
+        holder = _hold_lock(c.lock_file)
+        try:
+            assert holder.stdout.readline().strip() == b"held"
+            with (
+                patch.object(dc_mod, "LOCK_WAIT_SECONDS", 0.1),
+                patch.object(dc_mod.aiohttp, "ClientSession", return_value=_AsyncCM(session)),
+            ):
+                assert await asyncio.wait_for(c.start("tor", queue_if_busy=True), 5) is False
+                pending = c._pending_starts["tor"]
+                assert await asyncio.wait_for(c.start("tor", queue_if_busy=True), 5) is False
+                assert await asyncio.wait_for(c.start("tor"), 5) is False
+                assert session.post.call_count == 0
+                waited = c.lock_waited()
+                c._clock = lambda: 600.0
+                await asyncio.sleep(0.3)
+                assert c._waiters == 0
+                assert c.lock_waited() == waited
+                holder.kill()
+                holder.wait()
+                assert await asyncio.wait_for(pending, 5) is True
+            assert session.post.call_count == 1
+            assert c._pending_starts == {}
+        finally:
+            holder.kill()
+            holder.wait()
+            holder.stdout.close()
+
+
+def _hold_lock(path):
+    return subprocess.Popen(  # noqa: S603
+        [
+            sys.executable,
+            "-c",
+            "import fcntl,sys,time;f=open(sys.argv[1],'rb');"
+            "fcntl.flock(f,fcntl.LOCK_EX);print('held',flush=True);time.sleep(60)",
+            str(path),
+        ],
+        stdout=subprocess.PIPE,
+    )
