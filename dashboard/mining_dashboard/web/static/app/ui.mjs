@@ -24,8 +24,6 @@ const Badges = ({ badges }) => html`
         )}
     </div>`;
 
-// Build-version badge (Issue #58). Muted badge-outline so it reads as informative, not loud;
-// shown on every screen (the Header renders on both sync and main).
 const VersionBadge = ({ version }) =>
   version && version.text
     ? html`<span class=${"badge badge-outline version-badge ml-2" + (version.dev ? " version-dev" : "")}
