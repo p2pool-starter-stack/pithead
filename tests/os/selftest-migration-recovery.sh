@@ -208,6 +208,13 @@ for mode in persists late never writer_fails; do
         sleep() { :; }
         _ssh() {
             case "$1" in
+            *'podman stop dashboard'*)
+                echo "$1" >"$T/writer"
+                [ "$mode" != writer_fails ] || {
+                    echo 'writer: boom' >&2
+                    return 1
+                }
+                ;;
             *'podman inspect dashboard'*) printf 'sha256:%064d\n' 7 ;;
             *'podman exec dashboard'*)
                 echo x >>"$T/polls"
@@ -220,16 +227,16 @@ for mode in persists late never writer_fails; do
                 esac
                 ;;
             *'podman ps -a'*) echo 'Exited (1) 2 seconds ago' ;;
-            *'podman stop dashboard'*) [ "$mode" != writer_fails ] || {
-                echo 'writer: boom' >&2
-                return 1
-            } ;;
             *) fail "unexpected seed query: $1" ;;
             esac
         }
         if migration_seed_old; then rc=0; else rc=$?; fi
         case "$mode" in
-        persists | late) [ "$rc" -eq 0 ] || fail "seed $mode failed" ;;
+        persists | late)
+            [ "$rc" -eq 0 ] || fail "seed $mode failed"
+            grep -q "podman inspect dashboard --format '{{range .Config.Env}}" "$T/writer" || fail 'writer does not read the dashboard environment'
+            grep -q -- '--env-file' "$T/writer" || fail 'writer does not receive the dashboard environment'
+            ;;
         never)
             [ "$rc" -ne 0 ] || fail 'seed without a snapshot passed'
             grep -q 'no persisted snapshot after 3 polls; last exit 1, output: attempt 3: no snapshot row' "$T/info" || fail 'poll failure reason missing'

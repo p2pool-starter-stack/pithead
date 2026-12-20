@@ -78,7 +78,7 @@ migration_seed_old() {
         info "seed: dashboard state: $(_ssh "podman ps -a --filter name=dashboard --format '{{.Status}}'; podman logs --tail 5 dashboard 2>&1" 2>&1 | tr '\n' '|')"
         return 1
     fi
-    out=$(_ssh "podman stop dashboard 2>&1 || { echo \"podman stop dashboard failed: exit \$?\"; exit 1; }; printf %s '$payload' | base64 -d | podman run --rm -i --network none --volumes-from dashboard --user 1000:1000 --entrypoint python3 '$image' - 2>&1; r=\$?; [ \$r -eq 0 ] || echo \"old writer container exit \$r\"; exit \$r" 2>&1) && rc=0 || rc=$?
+    out=$(_ssh "ef=\$(mktemp) && podman inspect dashboard --format '{{range .Config.Env}}{{println .}}{{end}}' >\"\$ef\" && podman stop dashboard 2>&1 || { echo \"writer setup (environment read or podman stop dashboard) failed: exit \$?\"; exit 1; }; printf %s '$payload' | base64 -d | podman run --rm -i --network none --volumes-from dashboard --user 1000:1000 --env-file \"\$ef\" --entrypoint python3 '$image' - 2>&1; r=\$?; rm -f \"\$ef\"; [ \$r -eq 0 ] || echo \"old writer container exit \$r\"; exit \$r" 2>&1) && rc=0 || rc=$?
     if [ "$rc" -ne 0 ]; then
         info "seed: the old writer failed, ssh exit $rc, output: $(printf %s "$out" | tail -n 5 | tr '\n' '|')"
         return 1
