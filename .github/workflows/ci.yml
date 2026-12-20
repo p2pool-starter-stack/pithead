@@ -42,7 +42,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.12.13"
           checksum: 745765a3b6e360ad76743599ae5c42e9278c7edf8bbff9fc76d05bf2623a04dd
@@ -70,12 +70,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "20"
-      # Pure client logic uses Node's built-in runner; the Make target first builds the generated
-      # CLI read by cross-surface drift tests. There is no package.json/node_modules build step.
-      # Native browser journeys run separately in browser.yml.
+          node-version: "22"
       - name: Run frontend logic tests
         run: make test-frontend
 
@@ -289,8 +286,7 @@ jobs:
           body=$(cat report.md)
           # Exact title match over the open list, NOT `--search`: the search index lags issue
           # creation by minutes, so a search-based dedup files a second issue on the next run.
-          n=$(gh issue list --state open --limit 200 --json number,title \
-            --jq "map(select(.title == \"$TITLE\")) | .[0].number // empty")
+          n=$(bash scripts/watch/find-open-issue.sh "$TITLE")
           # A run that could not do its job must not DELETE the "last fully successful" date —
           # that date is the only thing separating "failed once this morning" from "has been dead
           # for six weeks". Stamp it on success, carry it forward on failure (pin-watch pattern).
@@ -323,14 +319,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: "Install hadolint (pinned + sha256-verified, #286)"
+      - uses: ./.github/actions/docker-registry-mirror
+      - name: Pull the pinned hadolint image (#4809)
         run: |
-          curl -fsSL -o /tmp/hadolint \
-            https://github.com/hadolint/hadolint/releases/download/v2.12.0/hadolint-Linux-x86_64
-          echo "56de6d5e5ec427e17b74fa48d51271c7fc0d61244bf5c90e828aab8362d55010  /tmp/hadolint" | sha256sum -c -
-          sudo install -m 0755 /tmp/hadolint /usr/local/bin/hadolint
+          image="mirror.gcr.io/$(sed -n 's/^FROM //p' .config/hadolint/Dockerfile)"
+          docker pull "$image" || { echo "::error::hadolint image pull failed; the Dockerfile lint did not run"; exit 1; }
       - name: Lint all build/* and dashboard/ Dockerfiles (config in .config/hadolint.yaml)
-        run: hadolint --config .config/hadolint.yaml build/*/Dockerfile dashboard/Dockerfile
+        run: |
+          image="mirror.gcr.io/$(sed -n 's/^FROM //p' .config/hadolint/Dockerfile)"
+          docker run --rm -v "$PWD":/repo -w /repo "$image" \
+            hadolint --config .config/hadolint.yaml build/*/Dockerfile dashboard/Dockerfile
 
   python-lint:
     name: Python lint + format (ruff)
@@ -346,7 +344,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.12.13"
           checksum: 745765a3b6e360ad76743599ae5c42e9278c7edf8bbff9fc76d05bf2623a04dd
@@ -390,7 +388,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.12.13"
           checksum: 745765a3b6e360ad76743599ae5c42e9278c7edf8bbff9fc76d05bf2623a04dd
@@ -424,17 +422,17 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/docker-registry-mirror
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "20"
+          node-version: "22"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.12.13"
           checksum: 745765a3b6e360ad76743599ae5c42e9278c7edf8bbff9fc76d05bf2623a04dd
           enable-cache: false
-      - name: Lint docs voice, operator strings, topology classes, file budget, pithead build/trivy parity, then JS/CSS (Biome), YAML, Markdown, proto (buf), TOML (taplo)
+      - name: Lint docs voice, operator strings, topology classes, bench refs, file budget, pithead build/trivy parity, then JS/CSS (Biome), YAML, Markdown, proto (buf), TOML (taplo)
         # Single source of truth: the Makefile targets. REPO-LOCAL GATES FIRST (#1746): local checks run before network-backed surface linters.
-        run: make lint-docs-voice lint-path-references lint-operator-strings lint-topology lint-file-budget lint-pithead-build lint-trivy-parity lint-js lint-yaml lint-md lint-proto lint-toml
+        run: make lint-docs-voice lint-path-references lint-operator-strings lint-topology lint-bench-refs lint-file-budget lint-pithead-build lint-trivy-parity lint-js lint-yaml lint-md lint-proto lint-toml
