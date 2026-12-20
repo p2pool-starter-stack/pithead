@@ -1,7 +1,6 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
 
-
 echo "== black-box: config-reset clears config, keeps the chains (appliance two-tier reset) =="
 # A throwaway deployment: config.json + rendered files + data dirs. docker is a noop; the reboot is
 # a stub that just records that it fired, so we assert the reboot without rebooting the runner.
