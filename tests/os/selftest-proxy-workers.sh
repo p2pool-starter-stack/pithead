@@ -238,7 +238,7 @@ for _ in $(seq 50); do
     sleep 0.1
 done
 port=$(<"$td/port")
-load_out=$(PROXY_HOST=127.0.0.1 PROXY_STRATUM_PORT="$port" PROXY_STRATUM_PASSWORD=fixture-secret \
+load_out=$(PROXY_HOST=127.0.0.1 STRATUM_PORT="$port" PROXY_STRATUM_PORT=1 PROXY_STRATUM_PASSWORD=fixture-secret \
     python3 -I "$HERE/proxy-workers-load.py" 120 64 fleet)
 printf '\n' >&7
 exec 7>&-
@@ -373,6 +373,16 @@ leg_result SIM_BASELINE=5
 leg_result SIM_STATE_WORKERS='[]'
 [ "$FAIL" -gt 0 ] && grep -q 'worker list did not return' "$td/bad" || {
     echo "empty worker list after restore did not fail" >&2
+    exit 1
+}
+leg_result SIM_STATE_WORKERS='[1,1,1]'
+[ "$FAIL" -gt 0 ] && grep -q 'worker list did not return' "$td/bad" || {
+    echo "a stale over-baseline worker list after restore did not fail" >&2
+    exit 1
+}
+leg_result SIM_BASELINE=2 SIM_STATE_WORKERS='[1,1]'
+[ "$FAIL" -eq 0 ] && [ "$PASS" -eq 6 ] || {
+    echo "baseline-sized worker list leg: pass=$PASS fail=$FAIL" >&2
     exit 1
 }
 
