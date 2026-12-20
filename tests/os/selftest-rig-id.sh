@@ -68,4 +68,19 @@ rig_render
 reminted_id=$(jq -r '.rig_id' rig.json)
 [[ "$reminted_id" =~ $HEX32 ]] || fail "a malformed rig id was served: '$reminted_id'"
 [ "$(jq -r '.rig_id' "$cfg")" = "$reminted_id" ] || fail "the re-minted id did not reach the rendered config"
+if [ "$(id -u)" != 0 ]; then
+    mkdir ro
+    printf '{"pool":"coordinator.lan:3333","worker":"shed-3","access_token":"%s"}' "$fixture_token" >ro/rig.json
+    rm -f "$cfg"
+    warned=$td/warned
+    warn() { printf '%s\n' "$1" >>"$warned"; }
+    chmod 500 ro
+    rc=0
+    (cd ro && render_rig_miner_config) 2>/dev/null || rc=$?
+    chmod 700 ro
+    [ "$rc" != 0 ] || fail "a rig.json that cannot take a rig id still rendered"
+    grep -q 'identity id' "$warned" || fail "the rig id failure did not warn"
+    [ ! -e "$cfg" ] || fail "a refused render still wrote the miner config"
+    [ "$(jq 'has("rig_id")' ro/rig.json)" = false ] || fail "a refused mint wrote a rig id"
+fi
 printf 'rig-id: ok\n'

@@ -264,8 +264,9 @@ Set up again is the ordinary submit. On an installed coordinator, an accepted br
 submission calls the confirmed setup worker after the credential handoff. It can re-provision
 the saved deployment without a terminal prompt; direct headless `pithead setup` still refuses
 an existing deployment, even with `PITHEAD_SETUP_AGAIN=1`. A rig accepted with the same worker name keeps its
-`access_token` and its `rig_id` (`firstboot_consume_rig` carries both over); any other change
-mints a new one on the next render. A `rig.json` written before the rig id existed — by hand or
+`access_token`; a different worker name mints a new one on the next render. The `rig_id` is
+identity, not a credential: `firstboot_consume_rig` carries it across every Set up again, so a
+renamed rig keeps its history. A `rig.json` written before the rig id existed — by hand or
 by an older image — gains one at the next config render and keeps it after that. `record_machine_role` removes `rig.json` when the accepted role is not `rig`, so a
 role's data goes with the role. A coordinator's `config.json` is NOT removed by a change to `rig`:
 it is operator data, and the factory reset is the erase.

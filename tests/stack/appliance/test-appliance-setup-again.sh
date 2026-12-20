@@ -68,7 +68,7 @@ assert_eq "...and the new pool landed" "$(jq -r '.pool' "$SASB/rig.json")" "10.0
 printf '{"pool":"10.0.0.9:3333","worker":"shed-4"}' >"$SASB/spool/rig-request.json"
 PATH="$SASB/bin:$PATH" run_sourced "$SASB" firstboot_consume_rig "$SASB/spool" >/dev/null 2>&1
 assert_eq "a changed worker: no token carried — the next render mints a fresh one" "$(jq -r 'has("access_token")' "$SASB/rig.json")" "false"
-assert_eq "a changed worker: no rig id carried — the next render mints a fresh one (#4180)" "$(jq -r 'has("rig_id")' "$SASB/rig.json")" "false"
+assert_eq "a changed worker: the rig id is still carried (#4180)" "$(jq -r .rig_id "$SASB/rig.json")" "a1b2c3d4e5f60718293a4b5c6d7e8f90"
 rm -f "$SASB/rig.json"
 printf '{"pool":"10.0.0.9:3333","worker":"shed-4"}' >"$SASB/spool/rig-request.json"
 PATH="$SASB/bin:$PATH" run_sourced "$SASB" firstboot_consume_rig "$SASB/spool" >/dev/null 2>&1

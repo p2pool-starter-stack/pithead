@@ -343,10 +343,9 @@ firstboot_consume_rig() ( # <spool-dir>
         return 1
     fi
     local keep_tok="" keep_id=""
-    [ "$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)" = "${worker:-$(hostname)}" ] && {
+    keep_id=$(jq -r '.rig_id // ""' "$PWD/rig.json" 2>/dev/null)
+    [ "$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)" = "${worker:-$(hostname)}" ] &&
         keep_tok=$(jq -r '.access_token // ""' "$PWD/rig.json" 2>/dev/null)
-        keep_id=$(jq -r '.rig_id // ""' "$PWD/rig.json" 2>/dev/null)
-    }
     if ! (
         umask 077
         jq --arg w "${worker:-$(hostname)}" --arg t "$keep_tok" --arg i "$keep_id" '{pool: .pool, worker: $w}
