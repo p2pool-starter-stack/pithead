@@ -4043,6 +4043,7 @@
             "_setup_failure_self_test",
             "_ssh",
             "_stack_container_restart_leg",
+            "_stack_report_skipped_names",
             "_stack_run_integration",
             "_startup_since_self_test",
             "_vm_boot_disk",
