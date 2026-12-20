@@ -83,16 +83,16 @@ to `data/control/results/egress-status.json`. The dashboard reads that file:
   check never reinstalls them itself, so a flush stays visible until you act on it.
 - **Unverified** (no status file yet, an unreadable ruleset, no check for six minutes, a
   `checked_at` in the future, or a file whose fields are not a JSON integer `rc` and a finite JSON
-  number `checked_at`): the panel and
-  badge warn that the state is unverified, and no alert goes out. A malformed file never reads as
-  enforced.
+  number `checked_at`): the panel and badge warn that the state is unverified, and no alert goes
+  out. A malformed file never reads as enforced.
 
 The same file carries the log-only host egress audit counters. The dashboard serves them at
 `GET /api/system/egress-audit` and in `/api/state` as `egress_audit`:
 `{loaded, would_drop, counters, host_violations, unmonitored}`. `loaded` is true only when the audit
 table is present and the check is fresh. `host_violations` equals `would_drop`, the packets that hit the
 audit gate outside the allowlist in `data/egress-map.tsv`. When the table is not loaded (a DIY host
-without it, a missing file, or a check older than six minutes) `unmonitored` is true and the panel says
+without it, a missing file, a check older than six minutes, or a `checked_at` in the future)
+`unmonitored` is true and the panel says
 host traffic is not observed. The **Stack Topology & Egress** panel draws three host-OS nodes (time
 sync, OS and release fetches, image pulls) outside the stack. Their edges show as allowlisted clearnet
 when the audit is loaded and as Unverified otherwise, never as Tor. A violation count above zero shows a
