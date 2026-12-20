@@ -12,11 +12,12 @@ ok() { printf '%s\n' "$*" >>"$work/pass"; }
 bad() { printf '%s\n' "$*" >>"$work/fail"; }
 _phase_provision_initial() { return "${provision_rc:-0}"; }
 _ssh() {
-    [ "$SSH_TIMEOUT" = 6600 ] && [ "$1" = 'timeout 6400 bash -s' ]
+    [ "$SSH_TIMEOUT" = 6600 ] && [ "$1" = 'timeout 6400 bash -s' ] || return 99
     cat >"$work/guest-script"
     return "${guest_rc:-0}"
 }
 phase_api_poll
+[ ! -e "$work/fail" ]
 cmp "$ROOT/tests/os/api-poll-guest.sh" "$work/guest-script"
 grep -q '#4887' "$work/pass"
 rm "$work/guest-script"

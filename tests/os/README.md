@@ -42,15 +42,15 @@ P2Pool container to restart and be running. Peer-loss detection itself is proved
 
 The opt-in `api-poll` phase (#4887) provisions a guest and counts the Podman API service's journal
 lines for one hour: `GET .../containers/<name>/json` inspect lines (also per container), `_ping`
-lines and `Podman API` service starts. It then stops the dashboard unit for five minutes and
+lines and `Podman API` service starts. It then stops the dashboard container for five minutes and
 requires the inspect lines to stop, which names the dashboard collector as the inspect client, and
-stops both socket-proxy units for two more minutes. The `_ping` counts of all three windows are
-printed for attribution and do not gate the row. A container that comes back during its stopped
-window fails the row. After restoring the units it requires `podman inspect` to report a health
-status for every running container with a healthcheck, and the dashboard collector to read
-container health through the proxy. The phase runs for about two hours after provisioning: submit
-it with `--timeout-minutes 240`. `selftest-api-poll.sh` exercises the phase wrapper without
-a guest.
+stops both socket-proxy containers for two more minutes and requires the `_ping` lines, present
+while the proxies ran, to stop too, which names the proxies' Compose healthchecks as the `_ping`
+client. A container that comes back during its stopped window fails the row. After restoring the
+containers it requires `podman inspect` to report a health status for every running container with a
+healthcheck, and the dashboard collector, reading through the proxy, to report a health status for
+each of those it monitors. The phase runs for about 70 minutes after provisioning: submit it with
+`--timeout-minutes 240`. `selftest-api-poll.sh` exercises the phase wrapper without a guest.
 
 The opt-in `monerod-redial` phase (#4157) provisions a local-node guest and strands only that guest's monerod. It runs the
 dashboard's `MonerodRedial` restart in the dashboard container against the real container control path, strands monerod and restarts the Tor
