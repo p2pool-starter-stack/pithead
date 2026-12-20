@@ -1,0 +1,40 @@
+name: evidence-4628
+on:
+  push:
+    branches: ["agent/4628-evidence-*"]
+permissions:
+  contents: read
+jobs:
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: ./.github/actions/docker-registry-mirror
+      - name: Rebuild the runner image and run make test-stack through the wrapper
+        run: |
+          set +e
+          mkdir -p evidence
+          git rev-parse HEAD^ > evidence/source-sha.txt
+          sha256sum tests/runner/Dockerfile > evidence/dockerfile-sha256.txt
+          bash scripts/test-container.sh --build true > evidence/build.log 2>&1
+          echo "build_rc=$?" > evidence/rc.txt
+          bash scripts/test-container.sh make test-stack > evidence/stack.log 2>&1
+          echo "stack_rc=$?" >> evidence/rc.txt
+          sed 's/\x1b\[[0-9;]*m//g' evidence/stack.log > evidence/stack.plain.log
+          cat evidence/source-sha.txt evidence/dockerfile-sha256.txt evidence/rc.txt
+          for r in "Go module raise watch self-test passes" "Go module raise watch self-test prints its OK verdict" "monerod entrypoint: Tor render has exactly db-sync-mode=safe (#2471)" "monerod entrypoint: clearnet render keeps exactly db-sync-mode=safe (#2471)"; do
+            grep -aF -A2 "$r" evidence/stack.plain.log | head -4
+          done
+          echo "== every failed row =="
+          grep -a "✗" evidence/stack.plain.log | sort | uniq -c | head -200
+          grep -a "pithead tests:" evidence/stack.plain.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: evidence-4628
+          path: evidence/
+          retention-days: 90
