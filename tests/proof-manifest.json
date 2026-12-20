@@ -7927,6 +7927,7 @@
         "tests/stack/standalone/test_tor_saturated_fixture.py",
         "tests/stack/standalone/test_tor_unsaturated_reset.sh",
         "tests/watch/test-find-open-issue.sh",
+        "tests/watch/test-stale-bump-branches.sh",
         "tests/watch/test-trivyignore-publish.sh"
       ],
       "workflow": "shell.yml"
