@@ -73,6 +73,9 @@ class DonationDestinationTest(unittest.TestCase):
             [
                 "dashboard/mining_dashboard/config/donation_destination.py",
                 "lib/pithead/02b-tor-egress-apply.sh",
+                "os/overlay/pithead-sync",
+                "os/rootfs/Dockerfile",
+                "scripts/release/bundle.sh",
             ],
         )
 
