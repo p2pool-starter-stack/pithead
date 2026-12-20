@@ -1,9 +1,3 @@
-"""Stack topology (#170): every node and edge of the stack's wiring for the topology panel.
-
-The same config knobs as the egress posture in ``egress.py``, drawn as a graph. The summary is the
-posture's, verbatim, so the panel and the egress list can never disagree about a leak.
-"""
-
 from mining_dashboard.config import config
 from mining_dashboard.config.donation_destination import load_destination
 from mining_dashboard.service.network.egress import (
@@ -54,10 +48,6 @@ def compute_topology(
     host_audit_loaded=False,
     project_donation_route=None,
 ):
-    """Pure derivation of the stack topology. ``kind`` is ``ingress``, ``egress``, ``p2p``
-    (bidirectional — egress *and* onion ingress for the P2P daemons), or ``internal`` (host-only
-    plumbing, hidden until expanded). The summary is shared verbatim with the egress list.
-    """
     posture = compute_egress_posture(
         firewall=firewall,
         p2pool_clearnet=p2pool_clearnet,

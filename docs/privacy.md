@@ -328,7 +328,7 @@ change (#165), not a v1.0 default. The opt-out works with the default egress fir
 Hashpower donation is unavailable while the image’s destination fields are empty, and no
 project-donation egress appears in the egress list or the topology view. Once a destination is
 baked in, both views list the route: inactive while `donation.enabled` is off, over Tor when it is
-on (the default), and over clearnet only when you set `donation.tor: false` — which reads as your
+on (Tor is the default route), and over clearnet only when you set `donation.tor: false` — which reads as your
 chosen exposure in the summary, never a leak, and rides the same scoped xmrig-proxy firewall
 exemption as the XvB opt-out (see [XvB donation mining](#xvb-donation-mining-166---tor-by-default)).
 See [Project donations](donation.md) for the baked destination and its validation contract.

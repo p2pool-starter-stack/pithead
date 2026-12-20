@@ -76,7 +76,6 @@ def compute_egress_posture(
     tari_explorer=False,
     project_donation_route=None,
 ):
-    """Pure derivation of the egress posture from config knobs. Returns ``{components, summary}``."""
     xvb = _xvb_route(xvb_enabled, xvb_tor)
     sinks = _notify_route(notify_sinks_enabled, notify_tor, notify_sinks_private)
     standby = _xvb_standby_route(xvb_standby_source)
