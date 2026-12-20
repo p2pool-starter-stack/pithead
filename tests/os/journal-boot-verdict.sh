@@ -158,6 +158,7 @@ journal_window_verdict() {
     echo "journal measurement (${load}): ${grow} bytes of content in ${secs} s — an upper bound of ${rate} KiB/h uncompressed, so the ${cap} KiB cap covers at least ${horizon} h at that load; oldest surviving entry ${ages}"
 }
 
+# shellcheck disable=SC2034
 PODMAN_EVENTS_PROBE='podman info --format "{{.Host.EventLogger}}" 2>/dev/null || echo unreadable; journalctl -b -q --no-pager 2>/dev/null | grep -c "health_status=healthy"'
 
 journal_events_verdict() {
