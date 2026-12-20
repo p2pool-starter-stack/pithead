@@ -5,17 +5,22 @@ import subprocess
 import sys
 from pathlib import Path
 
-from hardening_onion_fixture import ANSI, BASELINE, drive, parse_rows, probes, verdicts
+from hardening_onion_fixture import (
+    BASELINE,
+    KEYLESS,
+    REACH,
+    RECOVER,
+    RESTORED,
+    RUN_RESTORED,
+    RUNNING,
+    SKIP_LEG,
+    UNITS,
+    bench_rows,
+    drive,
+    probes,
+    verdicts,
+)
 
-REACH = "dashboard onion reachable from an independent external Tor client (#343/#360)"
-RECOVER = "dashboard onion reachable from outside AFTER the tor restart (#424 recovery)"
-KEYLESS = "dashboard onion refuses an independent client without a key (#2603)"
-KEY_ERROR = "dashboard onion authorized probe obtains CLI credentials (#2603)"
-RESTORED = "dashboard onion identity and environment restored exactly (#2603)"
-UNITS = "control systemd units removed after the hardening phase (#477)"
-RUNNING = "running dashboard and Caddy back on the phase-entry configuration (#2603)"
-RUN_RESTORED = "original config and secrets restored exactly"
-SKIP_LEG = "dashboard onion external reachability"
 BENCH = (
     "B1 tier4-e2e hardening job on the PR head: completed, baseline_verified, evidence and manifest name HEAD",
     "B2 authorized reachability, keyless refusal, recovery, control-unit cleanup and the running-state restore execute and pass",
@@ -130,7 +135,9 @@ else:
         and last_apply[0].startswith("apply onion=false")
         and verdicts(A, UNITS) == ["pass"]
         and verdicts(A, RESTORED) == ["pass"]
-        and verdicts(A, RUNNING) == ["pass"],
+        and verdicts(A, RUNNING) == ["pass"]
+        and A["running_current"]
+        and A["caddy_current"],
         f"config restored {A['final'] == BASELINE}, last apply {last_apply}, units {verdicts(A, UNITS)}, "
         f"running state {verdicts(A, RUNNING)}",
     )
@@ -241,12 +248,24 @@ report(
     and run["final"] == BASELINE
     and not run["recovery"]
     and verdicts(again, RESTORED) == ["fail"]
+    and verdicts(again, RUN_RESTORED) == ["pass"]
     and again["final"] == BASELINE
     and again["recovery"],
     f"phase restore {verdicts(run, RESTORED)}, run-level restore {verdicts(run, RUN_RESTORED)}, "
     f"final config is the run baseline {run['final'] == BASELINE}, recovery copies left {run['recovery']}, "
     f"after a second failure: final config is the run baseline {again['final'] == BASELINE}, "
     f"recovery copies kept {again['recovery']}",
+)
+
+run = drive(restore_apply_die="1")
+report(
+    "C17 a restore apply that died after regenerating the Caddyfile still restarts Caddy on the retry",
+    verdicts(run, RESTORED) == ["fail"]
+    and run["restored_state"]
+    and run["running_current"]
+    and run["caddy_current"],
+    f"phase restore {verdicts(run, RESTORED)}, restored {run['restored_state']}, "
+    f"containers current {run['running_current']}, Caddy current {run['caddy_current']}",
 )
 
 if args.selftest:
@@ -278,27 +297,12 @@ else:
         f"baseline_verified {ev.get('baseline_verified')}, manifest git_rev {rev[1] if rev else None}",
     )
     log = d / "e2e-harness.log"
-    text = ANSI.sub("", log.read_text(errors="replace")) if log.is_file() else ""
-    run = {"rows": parse_rows(text)}
-    skipped = re.search(rf"^\s*- \[[a-z-]+\] leg\s+{re.escape(SKIP_LEG)}", text, re.M) is not None
-    r, c, u, k, restored, running = (
-        verdicts(run, name) for name in (REACH, RECOVER, UNITS, KEYLESS, RESTORED, RUNNING)
+    ok, skipped, (r, c, u, k, restored, running) = bench_rows(
+        log.read_text(errors="replace") if log.is_file() else ""
     )
     report(
         BENCH[1],
-        "pass" in r
-        and "fail" not in r
-        and "pass" in c
-        and "fail" not in c
-        and not skipped
-        and "pass" in u
-        and "fail" not in u
-        and "pass" in k
-        and "fail" not in k
-        and "pass" in restored
-        and "fail" not in restored
-        and "pass" in running
-        and "fail" not in running,
+        ok,
         f"reachability {r}, keyless refusal {k}, recovery {c}, onion leg skipped {skipped}, units {u}, "
         f"exact restoration {restored}, running state {running}",
     )

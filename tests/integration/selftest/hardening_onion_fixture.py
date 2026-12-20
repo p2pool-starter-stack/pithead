@@ -7,6 +7,16 @@ from pathlib import Path
 
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 ROW = re.compile(r"^\s*(✓|✗) (.*)$")
+REACH = "dashboard onion reachable from an independent external Tor client (#343/#360)"
+RECOVER = "dashboard onion reachable from outside AFTER the tor restart (#424 recovery)"
+KEYLESS = "dashboard onion refuses an independent client without a key (#2603)"
+KEY_ERROR = "dashboard onion authorized probe obtains CLI credentials (#2603)"
+RESTORED = "dashboard onion identity and environment restored exactly (#2603)"
+UNITS = "control systemd units removed after the hardening phase (#477)"
+RUNNING = "running dashboard and Caddy back on the phase-entry configuration (#2603)"
+RUN_RESTORED = "original config and secrets restored exactly"
+SKIP_LEG = "dashboard onion external reachability"
+BENCH_ROWS = (REACH, RECOVER, UNITS, KEYLESS, RESTORED, RUNNING)
 BASELINE = {
     "dashboard": {"secure": False, "onion": {"enabled": False, "client_auth": True}},
     "monero": {"mode": "local", "wallet_address": "4" + "A" * 94},
@@ -45,11 +55,29 @@ apply)
     cmp -s .env .env.next || changed=1
     if [ "$changed" = 0 ] && [ ! -e .env.apply-incomplete ]; then
         rm -f .env.next
+        if [ -e .env.caddy-restart-pending ]; then
+            cp Caddyfile "$STUB/caddy.loaded"
+            rm -f .env.caddy-restart-pending
+        fi
         echo "apply-result unchanged" >>"$STUB/events.log"
         exit 0
     fi
-    [ -e .env.apply-incomplete ] || : >.env.apply-incomplete
-    mv .env.next .env
+    restart=0
+    [ ! -e .env.caddy-restart-pending ] || restart=1
+    if [ "$changed" = 1 ]; then
+        [ -e .env.apply-incomplete ] || : >.env.apply-incomplete
+        : >.env.caddy-restart-pending
+        mv .env.next .env
+    else
+        rm -f .env.next
+    fi
+    cmp -s .env Caddyfile || restart=1
+    cp .env Caddyfile
+    if [ "$on" = false ] && [ "${RESTORE_APPLY_DIE:-0}" = 1 ] && [ ! -e "$STUB/apply-died" ]; then
+        touch "$STUB/apply-died"
+        echo "apply-result died" >>"$STUB/events.log"
+        exit 1
+    fi
     if [ "$on" = true ]; then
         mkdir -p "$STUB/box/tor/dashboard"
         printf 'synthetic identity\n' >"$STUB/box/tor/dashboard/hs_ed25519_secret_key"
@@ -61,7 +89,7 @@ apply)
         exit 1
     fi
     cp .env "$STUB/running.env"
-    if [ "$changed" = 1 ] || [ -e .env.caddy-restart-pending ]; then cp .env "$STUB/caddy.loaded"; fi
+    [ "$restart" = 0 ] || cp Caddyfile "$STUB/caddy.loaded"
     rm -f .env.apply-incomplete .env.caddy-restart-pending "$STUB/tor-stopped"
     echo "apply-result ok" >>"$STUB/events.log" ;;
 onion-client-key)
@@ -206,6 +234,7 @@ def drive(
     entry_auth=True,
     tor_start_fail="0",
     run_level="0",
+    restore_apply_die="0",
 ):
     with tempfile.TemporaryDirectory() as stub:
         s = Path(stub).resolve()
@@ -222,6 +251,7 @@ def drive(
         (box / ".env").chmod(0o600)
         (s / "running.env").write_bytes((box / ".env").read_bytes())
         (s / "caddy.loaded").write_bytes((box / ".env").read_bytes())
+        (box / "Caddyfile").write_bytes((box / ".env").read_bytes())
         (box / "tor").mkdir()
         helper = box / "tests/integration/lib/hardening_onion_state.py"
         helper.parent.mkdir(parents=True)
@@ -255,6 +285,7 @@ def drive(
             "RUN_BASELINE_CONFIG": json.dumps(BASELINE),
             "TOR_START_FAIL": tor_start_fail,
             "RUN_LEVEL_RESTORE": run_level,
+            "RESTORE_APPLY_DIE": restore_apply_die,
         }
         r = subprocess.run(  # noqa: S603
             ["bash", "-c", DRIVER],  # noqa: S607
@@ -269,6 +300,8 @@ def drive(
         recovery = bool(
             list(box.glob(".hardening-onion-*")) or list(box.glob("backups/.hardening-onion-*"))
         )
+        running_current = (s / "running.env").read_bytes() == (box / ".env").read_bytes()
+        caddy_current = (s / "caddy.loaded").read_bytes() == (box / "Caddyfile").read_bytes()
         restored_state = (
             (box / ".env").read_bytes() == before_env
             and not (box / "tor/dashboard").exists()
@@ -282,6 +315,8 @@ def drive(
         "final": final,
         "restored_state": restored_state,
         "recovery": recovery,
+        "running_current": running_current,
+        "caddy_current": caddy_current,
         "returncode": r.returncode,
         "error": err[0] if err else "",
     }
@@ -297,3 +332,12 @@ def probes(events):
         for i, e in enumerate(events)
         if e.startswith("probe ")
     ]
+
+
+def bench_rows(text):
+    text = ANSI.sub("", text)
+    run = {"rows": parse_rows(text)}
+    skipped = re.search(rf"^\s*- \[[a-z-]+\] leg\s+{re.escape(SKIP_LEG)}", text, re.M) is not None
+    found = [verdicts(run, name) for name in BENCH_ROWS]
+    ok = not skipped and all("pass" in v and "fail" not in v for v in found)
+    return ok, skipped, found

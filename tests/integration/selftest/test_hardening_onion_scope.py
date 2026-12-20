@@ -95,5 +95,18 @@ class CheckerScopeTests(unittest.TestCase):
             self.check_scope("--base-ref", "missing-base")
 
 
+class BenchRowsTests(unittest.TestCase):
+    def test_running_state_row_must_pass_on_the_bench(self):
+        import hardening_onion_fixture as fixture
+
+        others = [name for name in fixture.BENCH_ROWS if name != fixture.RUNNING]
+        passing = "".join(f"  ✓ {name}\n" for name in others)
+        self.assertTrue(fixture.bench_rows(passing + f"  ✓ {fixture.RUNNING}\n")[0])
+        self.assertFalse(fixture.bench_rows(passing + f"  ✗ {fixture.RUNNING}\n")[0])
+        self.assertFalse(fixture.bench_rows(passing)[0])
+        skipped = f"    - [missing] leg     {fixture.SKIP_LEG} (#424/#343)\n"
+        self.assertFalse(fixture.bench_rows(passing + f"  ✓ {fixture.RUNNING}\n" + skipped)[0])
+
+
 if __name__ == "__main__":
     unittest.main()
