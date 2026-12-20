@@ -204,6 +204,18 @@ control_process_request "$WORK/recover.json" "$WORK/control"
 ls "$WORK"/tor/directory-cache.backup.*/cached-microdesc-consensus >/dev/null
 rm -rf "$WORK/tor/directory-cache.backup.keep" "$WORK/tor/directory-cache.backup.50" "$WORK/outside"
 
+echo "== pruning never removes the backup this reset just made, even behind newer names =="
+rm -f "$WORK/control/tor-recovery-at" "$WORK/stopped"
+rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
+mkdir "$WORK/tor/directory-cache.backup.99999999998" "$WORK/tor/directory-cache.backup.99999999999"
+seed_cache $((TOR_RECOVERY_CONSENSUS_STALE_SEC + 3600))
+control_process_request "$WORK/recover.json" "$WORK/control"
+[ "$(jq -r .status "$WORK/result")" = applied ]
+[ ! -e "$WORK/tor/directory-cache.backup.99999999998" ]
+[ -d "$WORK/tor/directory-cache.backup.99999999999" ]
+ls "$WORK"/tor/directory-cache.backup.*/cached-microdesc-consensus >/dev/null
+[ "$(find "$WORK/tor" -maxdepth 1 -type d -name 'directory-cache.backup.*' | wc -l)" -eq 2 ]
+
 echo "== a cache move that fails restarts Tor and fails the request =="
 rm -f "$WORK/control/tor-recovery-at" "$WORK/stopped"
 rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*

@@ -1105,7 +1105,7 @@ reconnected, or names the one still without peers, says that no further automati
 for it, and gives the command to restart it. A refused or
 failed reset raises an alert with the host's reason; no heal round follows while probes pass. The
 next attempt for a stale consensus waits for the six-hour cooldown; a peerless node waits until it has
-reported peers again.
+reported peers again and the six-hour cooldown has passed.
 The host uses sudo for read-only access to Tor-owned state and identity keys.
 
 `./pithead tor-recover apply` rechecks the evidence under the mutation lock, verifies onion
@@ -1118,9 +1118,10 @@ records the attempt in the control audit; this connectivity result does not prov
 Restore the remaining baseline services through the caller's normal workflow and independently
 verify baseline health and authenticated Monero and Tari sync before admitting new work.
 
-The `state.backup.*` files remain for inspection until an operator removes them. Each applied reset
-keeps the two newest `directory-cache.backup.<epoch>` directories and removes older ones; other
-names and symlinks are left alone. A persistent six-hour cooldown includes failed attempts.
+The `state.backup.*` files remain for inspection until an operator removes them. Each reset attempt
+that moves the cache keeps the backup it just made and the newest other
+`directory-cache.backup.<epoch>` directory, and removes older ones; other names and symlinks are
+left alone. A persistent six-hour cooldown includes failed attempts.
 The command refuses an ambiguous or symlinked Tor mount, an active mutation, ordinary warnings,
 or an advancing chain. It never removes onion keys, wallets, configuration or chain data.
 If verification fails, the command reports failure and leaves the backup for diagnosis;

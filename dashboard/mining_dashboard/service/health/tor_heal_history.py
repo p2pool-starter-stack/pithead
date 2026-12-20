@@ -183,9 +183,10 @@ class TorHistoryMixin:
         self._recovery_step = "Tor directory-cache recovery unconfirmed"
         if services:
             self._peerless_spent = self._peerless_spent | set(services)
+            until = "it reports" if len(services) == 1 else "each reports"
             retry = (
-                f"no further automatic reset follows for {' and '.join(services)} until it "
-                f"reports peers again; check './pithead logs {services[0]}' and run "
+                f"no further automatic reset follows for {' and '.join(services)} until {until} "
+                f"peers again; check './pithead logs {services[0]}' and run "
                 "'./pithead tor-recover check' to see the host's reason."
             )
         else:
@@ -224,10 +225,15 @@ class TorHistoryMixin:
             )
         elif now >= deadline:
             self._peerless_spent = self._peerless_spent | set(silent)
+            has, them, until = (
+                ("has", "it", "it reports")
+                if len(silent) == 1
+                else ("have", "them", "each reports")
+            )
             self._recovery_notice = (
-                f"{done}Tor bootstrapped, but {' and '.join(silent)} still has no peers after "
-                f"{RECONNECT_SEC // 60} minutes. No further automatic reset is requested for it "
-                f"until it reports peers again. Check './pithead logs {silent[0]}' and restart it "
+                f"{done}Tor bootstrapped, but {' and '.join(silent)} still {has} no peers after "
+                f"{RECONNECT_SEC // 60} minutes. No further automatic reset is requested for "
+                f"{them} until {until} peers again. Check './pithead logs {silent[0]}' and restart it "
                 f"with './pithead restart {silent[0]}'."
             )
         else:

@@ -365,3 +365,14 @@ async def test_a_refused_peerless_reset_is_not_retried_until_the_node_has_peers(
         tari.zero_peers_since, tari.peers = now[0], 0
         await cycle(healer, now, 2 * STALE_RETRY_SEC // PROBE_INTERVAL_SEC)
     assert host.submits.count("tor-recover:tari") == 2
+
+
+async def test_two_spent_nodes_are_named_together_in_one_alert():
+    host = Host(stale=False, recover="failed")
+    notify = AsyncMock(return_value=True)
+    peers = {"tari": Peers(since=0.0, peers=0), "monerod": Peers(since=0.0, peers=0)}
+    healer, now, patches = make(host, peerless=peers, notify=notify)
+    with patches[0], patches[1], patches[2]:
+        await cycle(healer, now, 2 * STALE_RETRY_SEC // PROBE_INTERVAL_SEC)
+    assert host.submits == ["tor-recover:tari"]
+    assert "for tari and monerod until each reports peers again" in notify.await_args.args[0]
