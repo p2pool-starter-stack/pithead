@@ -6774,55 +6774,6 @@
       "workflow": "ci.yml"
     },
     {
-      "condition": "github.event_name == 'schedule'",
-      "events": [
-        "pull_request",
-        "push",
-        "schedule"
-      ],
-      "id": "ci/sweep-shipped",
-      "job": "sweep-shipped",
-      "make_targets": [],
-      "matrix": {
-        "service": [
-          "monero",
-          "p2pool",
-          "tor",
-          "xmrig-proxy",
-          "dashboard",
-          "os-rootfs"
-        ]
-      },
-      "name": "Shipped-image CVE sweep (${{ matrix.service }})",
-      "platforms": [
-        "ubuntu-latest"
-      ],
-      "pull_request_branches": "all",
-      "pull_request_paths": "all",
-      "tests": [],
-      "workflow": "ci.yml"
-    },
-    {
-      "condition": "always() && github.event_name == 'schedule'",
-      "events": [
-        "pull_request",
-        "push",
-        "schedule"
-      ],
-      "id": "ci/sweep-shipped-report",
-      "job": "sweep-shipped-report",
-      "make_targets": [],
-      "matrix": {},
-      "name": "Shipped-image CVE sweep \u2014 tracking issue",
-      "platforms": [
-        "ubuntu-latest"
-      ],
-      "pull_request_branches": "all",
-      "pull_request_paths": "all",
-      "tests": [],
-      "workflow": "ci.yml"
-    },
-    {
       "condition": "github.event_name != 'schedule'",
       "events": [
         "pull_request",
@@ -7750,6 +7701,7 @@
         "scripts/lint/test-shell-aggregate.py",
         "scripts/release/capture-packages.sh",
         "scripts/watch/pin-bump.sh",
+        "scripts/watch/security-issue.sh",
         "scripts/watch/test-os-package-watch.py",
         "scripts/watch/tor-bump.sh",
         "tests/integration/selftest/selftest-abort-traps.sh",
@@ -8015,8 +7967,11 @@
         "tests/stack/standalone/test_tor_saturated_fixture.py",
         "tests/stack/standalone/test_tor_unsaturated_reset.sh",
         "tests/watch/test-find-open-issue.sh",
+        "tests/watch/test-pin-watch-report.sh",
         "tests/watch/test-stale-bump-branches.sh",
-        "tests/watch/test-trivyignore-publish.sh"
+        "tests/watch/test-sweep-workflow-steps.py",
+        "tests/watch/test-trivyignore-publish.sh",
+        "tests/watch/test-watch-workflow-steps.py"
       ],
       "workflow": "shell.yml"
     },
