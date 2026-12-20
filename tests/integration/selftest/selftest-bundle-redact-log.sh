@@ -338,5 +338,14 @@ body_kept "a 95-character token with a non-address prefix survives" \
 body_kept "a sha256 digest survives" \
     "image sha256:$SHA256_HEX pulled" "$SHA256_HEX"
 
+echo "== unit: NAME=VALUE secrets in body text are redacted =="
+VIEW_KEY="$(printf 'a%.0s' $(seq 64))"
+body_redacted "a wallet view key assignment is redacted" \
+    "MINOTARI_WALLET_VIEW_PRIVATE_KEY=$VIEW_KEY" "$VIEW_KEY"
+body_redacted "a password assignment is redacted" \
+    "MONERO_RPC_PASSWORD=hunter2-secret" "hunter2-secret"
+body_kept "a benign assignment survives" \
+    "P2POOL_PORT=3333" "P2POOL_PORT=3333"
+
 echo "selftest-bundle-redact-log: $IT_PASS passed, $IT_FAIL failed"
 [ "$IT_FAIL" -eq 0 ] || exit 1
