@@ -46,12 +46,25 @@ _powercut_error_line() {
     _ssh 'podman logs --tail 80 monerod 2>&1 | grep -iE "error|fail|refus|corrupt|mdb_" | tail -n 1' 2>/dev/null | tr -d '\r' | head -c 400
 }
 _powercut_cut() {
-    local offset="$1" label="$2" deadline line s="" n="" b="" t0 wait_s
+    local offset="$1" label="$2" fresh="${3:-1}" deadline line s="" n="" b="" t0 wait_s floor
+    floor=0
+    if [ "$fresh" = 1 ]; then
+        floor=$(_ssh 'date +%s' 2>/dev/null | tr -d '\r\n')
+        [[ "$floor" =~ ^[0-9]+$ ]] || {
+            bad "$label: could not read the guest clock before restarting monerod"
+            return 1
+        }
+        _ssh 'podman restart -t 0 monerod' >/dev/null 2>&1 || {
+            bad "$label: could not restart monerod to time the cut from a fresh start"
+            _powercut_evidence
+            return 1
+        }
+    fi
     deadline=$(($(date +%s) + 300))
     while [ "$(date +%s)" -lt "$deadline" ]; do
         line=$(_powercut_started)
         read -r s n b <<<"$line"
-        if [[ "$s" =~ ^[0-9]+$ ]] && [[ "$b" =~ ^[0-9]+$ ]] && [ "$s" -gt 0 ] && [ "$s" -ge "$b" ]; then
+        if [[ "$s" =~ ^[0-9]+$ ]] && [[ "$b" =~ ^[0-9]+$ ]] && [ "$s" -gt 0 ] && [ "$s" -ge "$b" ] && [ "$s" -ge "$floor" ]; then
             break
         fi
         s=""
@@ -125,8 +138,11 @@ _powercut_cycle() {
         bad "$2: could not read the boot id before the power cut"
         return 1
     }
+    POWERCUT_FAIL_STAGE='cut'
     _powercut_cut "$1" "$2" || return 1
+    POWERCUT_FAIL_STAGE='restore'
     _powercut_restore "$2" "$before" || return 1
+    POWERCUT_FAIL_STAGE='recovery'
     _powercut_recovered "$2" "$3"
 }
 _powercut_scenario_unflushed() {
@@ -153,7 +169,7 @@ _powercut_scenario_recovery() {
             bad "$label: could not read the boot id of the boot to be cut"
             return 1
         }
-        _powercut_cut "$off" "$label" || return 1
+        _powercut_cut "$off" "$label" 0 || return 1
     done
     _powercut_restore "S2.final" "$before" || return 1
     _powercut_recovered "S2.final" "$1"
@@ -210,8 +226,13 @@ _powercut_scenario_control() {
         fi
         n=$((n + 1))
         if ! _powercut_cycle "$off" "S3.$n" "$1"; then
-            failed=$((failed + 1))
-            line=$(_powercut_error_line)
+            if [ "$POWERCUT_FAIL_STAGE" = recovery ]; then
+                failed=$((failed + 1))
+                line=$(_powercut_error_line)
+            else
+                info "S3 stopped at cut $n: the $POWERCUT_FAIL_STAGE step failed, so the series is incomplete"
+                n=$((n - 1))
+            fi
             break
         fi
     done

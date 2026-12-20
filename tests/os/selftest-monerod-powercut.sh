@@ -67,6 +67,33 @@ _ssh() { return 0; }
 if phase_monerod_powercut >"$work/out" 2>&1; then fail "a guest without monerod passed"; fi
 grep -q 'runs no monerod' "$work/fail"
 
+FAKE_BOOT=900
+tick() { printf '%s\n' $(($(cat "$work/now") + $1)) >"$work/now"; }
+date() { [ "$1" = +%s ] && cat "$work/now"; }
+sleep() { tick "${1%.*}"; }
+virsh() {
+    if [ "$1" = destroy ]; then cp "$work/now" "$work/cut"; fi
+    return 0
+}
+_ssh() {
+    tick 1
+    case "$*" in
+    "date +%s") cat "$work/now" ;;
+    *"podman restart"*) cp "$work/now" "$work/started" ;;
+    *"StartedAt"*) printf '%s %s %s\n' "$(cat "$work/started")" "$(cat "$work/now")" "$FAKE_BOOT" ;;
+    esac
+}
+info() { :; }
+for target in 0 1 3 8 15 60; do
+    printf '%s\n' $((2000 + target * 100)) >"$work/now"
+    printf '900\n' >"$work/started"
+    rm -f "$work/cut"
+    _powercut_cut "$target" "T$target" >/dev/null || fail "cut at offset $target failed"
+    delta=$(($(cat "$work/cut") - $(cat "$work/started")))
+    [ "$delta" -ge "$target" ] && [ "$delta" -le $((target + 2)) ] || fail "cut for offset $target landed $delta s after the container start"
+done
+unset -f date sleep virsh _ssh info
+
 phase_file="$ROOT/tests/os/phases/monerod-powercut.sh"
 bash -n "$phase_file"
 grep -qF 'monerod-powercut) _run_phase monerod-powercut phase_monerod_powercut' "$ROOT/tests/os/run.sh" || fail "phase is not dispatched"
