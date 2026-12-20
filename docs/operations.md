@@ -1094,7 +1094,8 @@ A Tari node or local monerod with no peers for 20 minutes while probes pass is t
 `peerless-tari` or `peerless-monerod`. The heal logs it with the cache age, then requests
 `tor-recover` naming the service, under the same jitter, daily cap and six-hour cooldown, and never
 while a host operation holds the pithead lock. A peerless node gets one reset request per episode: once a
-reset was refused, failed or did not bring its peers back, the heal requests no other reset for
+reset was refused, failed, went unconfirmed for 15 minutes or did not bring its peers back (a
+refusal because a host operation took the lock first counts too), the heal requests no other reset for
 that node until it reports peers again, so a node that is peerless for a reason other than Tor uses one of the daily
 disruptive actions, not all of them. The host
 accepts `peerless-tari` only while the Tari container runs, and `peerless-monerod` only when its

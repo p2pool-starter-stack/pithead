@@ -185,7 +185,8 @@ class TorHistoryMixin:
             self._peerless_spent = self._peerless_spent | set(services)
             retry = (
                 f"no further automatic reset follows for {' and '.join(services)} until it "
-                "reports peers again."
+                f"reports peers again; check './pithead logs {services[0]}' and run "
+                "'./pithead tor-recover check' to see the host's reason."
             )
         else:
             retry = "the next attempt waits for the six-hour host cooldown."
