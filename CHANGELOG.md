@@ -13,8 +13,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Added
 
+- The KVM `image-upgrade` phase has a local-chain leg (#2225): with `PITHEAD_OS_LOCAL_CHAIN_ROOT` set it upgrades a clone of a synced Monero chain and asserts the chain-data sentinel, the LMDB directory, no resync and the rollback net; with the key unset it records one counted skip.
 - The **Stack Topology & Egress** panel shows the host's own traffic: a scope pill, host-OS nodes for time sync, OS and release fetches and image pulls, a warning when the host audit counted flows outside the allowlist, and a not-observed notice when the audit table is not loaded. `GET /api/system/egress-audit` and `egress_audit` in `/api/state` expose the counters (#4415, #4416, #4417).
 - With `tor.auto_heal`, a Tor stuck at 95% bootstrap with no circuit and an up guard (a relay refusing circuit creation) is cured by a guard rotation (`DROPGUARDS`) on the NEWNYM budget instead of a refresh that keeps the guards, and the heal never restarts Tor after one (#4121).
+- The Tor image now fails to build below the 0.4.9.17 version floor, the version-bump tool refuses a pin below it, and the support bundle's `tor/control.txt` reports the running Tor version, so the floor is auditable from a bundle; the pending-circuit budget behind `MaxClientCircuitsPending 64` is documented and kept (#4263).
 - Rigs take OS updates themselves: `pithead rig-update check` reads the release channel through the
   image's on-demand Tor client, and `pithead rig-update install` downloads the signed bundle over Tor,
   verifies it against the baked keyring with every shared refusal, writes the spare slot and reboots;
@@ -42,15 +44,24 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - The egress panel no longer calls Caddy firewalled. Caddy runs on the host network, so the
   container egress fence never covered it; its per-service posture now says so, like the
   host-networked dashboard's already did (#4197).
+- A loopback-only appliance no longer installs `pithead-lan.timer` at boot only to remove it minutes
+  later: a stopped node container that publishes nothing is no longer watched, a failed read of a
+  running container still is, a configured LAN bind stays watched with every node stopped, and boot
+  mentions the two-minute check only when it actually installed it (#4598).
 - Tor's `torrc` now sets `AvoidDiskWrites 1`, which tells Tor to write its state file less often.
   Tor saves its own repair of a saturated circuit history within an hour instead of at once, and
   `tor-recover apply` re-reads the file after stopping Tor (#4445).
 
 ### Security
 
-- The appliance rootfs builds Docker Compose and Cosign with Go 1.27.4, which Cosign v3.1.4 requires
+- The appliance rootfs builds Docker Compose and Cosign with Go 1.27.5, which Cosign v3.1.4 requires
   and which carries the CVE-2026-97054 standard-library fix first shipped in Go 1.26.11 (#4265,
-  #4316), and builds Compose v5.7.2, whose containerd v2.4.2 clears CVE-2026-95839 (#4291).
+  #4316) and the standard-library fixes of #4798. It raises `golang.org/x/net` to v0.64.0 in both
+  builds (#4798) and builds Compose v5.7.2, whose containerd v2.4.2 clears CVE-2026-95839 (#4291).
+- The release verifier image moves from Cosign v2.6.3 to v2.6.6, which fixes GHSA-fx35-mq7g-6g98,
+  GHSA-vv3j-mww7-7h5p and GHSA-m887-h3mp-ww97; the next `up` or `upgrade` fetches it (#4803).
+- The monero, p2pool and xmrig-proxy images install the patched shadow-utils `login` and `passwd`
+  (1:4.13+dfsg1-4ubuntu3.4) for CVE-2026-150246 (#4828).
 
 ## [2.0.4] - 2026-11-24
 

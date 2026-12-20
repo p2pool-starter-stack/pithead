@@ -558,9 +558,19 @@ gives the guest only the first IPv4 address; a host with no IPv4 address fails a
 `monero-node-address` or `tari-node-address` input failure that does not print the host. The guest
 script prints `stage=<name> passed` or `stage=<name> failed` (with `primitive=tcp zmq` or
 `primitive=rpc http` for the remote-node probe) to its serial console and the harness log. These
-lines never include a host or port. Local-chain directory
-continuity is outside this lean-storage gate and tracked by
-[#2176](https://github.com/p2pool-starter-stack/pithead/issues/2176).
+lines never include a host or port. During the gate the script runs the shipped
+`pithead-miner-recovery` agent every 30 seconds against the install directory (`current`), because the guest has
+no `/data/pithead` for the appliance timer, and prints `miner recovery agent restarts during the gate: N`
+(#4783). Local-chain directory
+continuity runs as the phase's last leg (#2225) when `PITHEAD_OS_LOCAL_CHAIN_ROOT` names a bench
+directory holding `chain.img` (a prepared Monero chain filesystem image) and a writable `copies/`
+directory. The leg clones `chain.img` into `copies/` with `cp --reflink=always`, attaches the clone
+to a fresh guest, runs the gate in local-Monero mode and removes the clone when the run ends. An
+aborted run removes it in the EXIT cleanup after the guest is destroyed, and a `--keep` run leaves it
+for the kept guest. Each run first deletes `gate-*.img` clones older than 12 hours from `copies/`,
+which bounds what a killed run or a host reboot leaves behind, and a `--keep` clone goes the same way once it is that old. The source image is never written;
+the leg fails if its size, mtime or inode changes. The root path may use only letters, digits and `/ . _ -`. With the variable unset the leg
+records one counted `by-design` skip.
 
 The final summary carries the same missing/by-design/covered skip vocabulary as the integration
 harness (`tests/integration/lib/skip-accounting.sh`, #1083/#1444), sourced rather than
@@ -583,6 +593,13 @@ row below). Narrower invocations print a subset and nothing else: `--phase updat
 by-design row (`4 legs`, `3 missing, 0 by-design, 1 covered`), which is the rig phase's,
 `--phase rig` prints that row alone, and `--phase provision` prints only the reserved-node row,
 and only on a credentialed bench.
+
+A passing `stack` channel also prints the DIY gate's `did NOT run:` block under its channel label
+(#4697): each entry's class, kind, name and reason, once. Only the block that follows the gate's own
+summary line is replayed, so an earlier diagnostic that carries the same words is ignored, and every line of the block is kept even when its class is unknown or its reason spans lines.
+Terminal controls are stripped and the text is redacted. The per-skip warnings and bullets that the
+`(#1397)` row selector would otherwise forward a second time are dropped on a pass. The gate's
+capture is still deleted afterwards, and a failing channel still prints the whole capture.
 
 `--require-complete` (#3996) turns `missing` into failure material: the release rig/rigmedia/media
 split is submitted with it (`docs/dev/releasing.md`; the flag goes to each phase of that split), and the run then prints a failed row and exits non-zero when
