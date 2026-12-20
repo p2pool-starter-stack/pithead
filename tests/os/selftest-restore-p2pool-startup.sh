@@ -3,6 +3,8 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tests/os/restore-live-state-verdict.sh
 source "$HERE/restore-live-state-verdict.sh"
+# shellcheck source=tests/os/lib/redact-addr.sh
+source "$HERE/lib/redact-addr.sh"
 # shellcheck source=tests/integration/lib/mergemine-probe.sh
 source "$HERE/../integration/lib/mergemine-probe.sh"
 scratch=$(mktemp -d)

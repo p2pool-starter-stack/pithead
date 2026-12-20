@@ -333,7 +333,7 @@ _phase_provision_initial_body() {
         ;;
     *)
         bad "p2pool did not survive its own start — crashed rather than held (state: ${pstate:-unreadable})"
-        info "  p2pool log tail: $(_ssh "podman logs --tail 3 p2pool 2>&1" | tr '\n' ' ' | cut -c1-200)"
+        info "  p2pool log tail: $(_ssh "podman logs --tail 3 p2pool 2>&1" | os_redact_addr | tr '\n' ' ' | cut -c1-200)"
         ;;
     esac
     if ! p2pool_log=$(_ssh "podman logs p2pool 2>&1"); then bad "p2pool container logs are unreadable"; elif awk '{ gsub(/\033\[[0-9;]*m/, "") } /P2Pool v[0-9]/ { found=1 } END { exit !found }' <<<"$p2pool_log"; then ok "p2pool daemon output remains observable through bounded container logs (#1989)"; else bad "p2pool daemon startup is absent from container logs"; fi
