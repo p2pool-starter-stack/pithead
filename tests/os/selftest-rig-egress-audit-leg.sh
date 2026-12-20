@@ -56,17 +56,28 @@ LINE='Log-only host egress audit table loaded (inet pithead_egress_audit) — ou
     _ssh() {
         case "$1" in
         "nft list table"*) printf 'table inet pithead_egress_audit {\n chain output { type filter hook output priority 0; counter packets 3 bytes 9 comment "would_drop"\n }\n}\n' ;;
-        "test -r"*) return 1 ;;
+        *host-egress-audit.sh*) printf '%s\n' "$EA_LOADER" ;;
         *local-miner*) printf 'unexpected second pass\n' ;;
         esac
     }
     IT_SKIPPED_LEGS=0
     IT_SKIPPED_MISSING=0
+    EA_LOADER=absent
     : >"$TRACE"
     rig_egress_audit_leg 2>/dev/null
     [ "$IT_SKIPPED_LEGS" = 1 ] || exit 1
     [ "$IT_SKIPPED_MISSING" = 1 ] || exit 1
     ! grep -q 'second setup pass' "$TRACE" || exit 1
+    EA_LOADER=""
+    : >"$TRACE"
+    rig_egress_audit_leg 2>/dev/null
+    [ "$IT_SKIPPED_LEGS" = 1 ] || exit 1
+    grep -q "^bad could not read whether the rig's RigForge tree carries its egress audit loader" "$TRACE" || exit 1
+    EA_LOADER=present
+    : >"$TRACE"
+    rig_egress_audit_leg 2>/dev/null
+    [ "$IT_SKIPPED_LEGS" = 1 ] || exit 1
+    grep -q '^bad the second setup pass did not report the audit table already loaded' "$TRACE" || exit 1
 ) || {
     cat "$TRACE"
     exit 1

@@ -24,7 +24,7 @@ rig_egress_audit_handle() {
 }
 
 rig_egress_audit_leg() {
-    local ea_tbl ea_h0 ea_h1 ea_wd0 ea_wd1 ea_again
+    local ea_tbl ea_h0 ea_h1 ea_wd0 ea_wd1 ea_again ea_loader
     ea_tbl=$(_ssh "nft list table inet pithead_egress_audit 2>&1" 2>/dev/null | tr -d '\r') || ea_tbl=""
     case "$ea_tbl" in
     *"hook output priority"*'comment "would_drop"'*) ok "the rig boot loaded the log-only host egress audit table (hooked output, would_drop counter)" ;;
@@ -34,10 +34,18 @@ rig_egress_audit_leg() {
         bad "the rig's audit table carries a terminal verdict" ||
         ok "the rig's audit table drops and accepts nothing"
     rig_egress_audit_unit_check "on its first boot"
-    if ! _ssh "test -r /data/rigforge/util/host-egress-audit.sh" 2>/dev/null; then
+    ea_loader=$(_ssh "if test -r /data/rigforge/util/host-egress-audit.sh; then echo present; else echo absent; fi" 2>/dev/null | tr -d '\r\n') || ea_loader=""
+    case "$ea_loader" in
+    present) ;;
+    absent)
         it_skip_leg "rig egress audit second setup pass" "the baked RigForge tree has no util/host-egress-audit.sh (rigforge#910), so its setup pass does not touch the audit table" missing
         return
-    fi
+        ;;
+    *)
+        bad "could not read whether the rig's RigForge tree carries its egress audit loader (${ea_loader:-unreadable})"
+        return
+        ;;
+    esac
     ea_h0=$(rig_egress_audit_handle)
     ea_wd0=$(host_egress_audit_would_drop "$ea_tbl")
     ea_again=$(_ssh "cd /data/pithead && PITHEAD_ENGINE=podman timeout 900 ./pithead local-miner 2>&1" 2>/dev/null | tr -d '\r') || ea_again=""
