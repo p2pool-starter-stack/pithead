@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import time
@@ -144,7 +145,47 @@ def _epoch(ts: str | None) -> float | None:
         return None
 
 
+HEALTH_CACHE_TTL_SEC = 20
+_health_cache = {"at": None, "states": None}
+_health_inflight = None
+_monotonic = time.monotonic
+
+
+def _health_cache_snapshot():
+    return {name: dict(entry) for name, entry in _health_cache["states"].items()}
+
+
+def reset_container_health_cache():
+    global _health_inflight
+    _health_cache["at"] = None
+    _health_cache["states"] = None
+    _health_inflight = None
+
+
 async def get_container_health():
+    global _health_inflight
+    if _health_cache["states"] and _health_cache["at"] is not None:
+        if _monotonic() - _health_cache["at"] < HEALTH_CACHE_TTL_SEC:
+            return _health_cache_snapshot()
+    if _health_inflight is None:
+        _health_inflight = asyncio.ensure_future(_fetch_container_health())
+    task = _health_inflight
+    try:
+        states = await asyncio.shield(task)
+    except BaseException:
+        if _health_inflight is task:
+            _health_inflight = None
+        raise
+    if _health_inflight is task:
+        _health_inflight = None
+    if states:
+        _health_cache["at"] = _monotonic()
+        _health_cache["states"] = states
+        return _health_cache_snapshot()
+    return states
+
+
+async def _fetch_container_health():
     """
     Per-container restart/health snapshot via the READ-ONLY Docker socket proxy (#337).
 
