@@ -273,7 +273,14 @@ Both the forward worker-set wait and the rollback worker-set/proxy-count wait us
 and compares both worker readings from the same response; a persistent wrong worker set or
 insufficient proxy count still fails restoration after the bound. An informational row records
 whether the host miner MainPID changed and whether the miner recovery agent logged a restart
-during rollback; unavailable observations do not establish recovery. The pure
+during rollback from the appliance unit's journal only; unavailable observations do not establish recovery. The guest's own
+`/data/pithead` layout is absent, so the shipped `pithead-miner-recovery.timer` skips its checks
+there. The guest script therefore runs the shipped `pithead-miner-recovery` agent every 30 seconds
+against the install directory (`current`) and its version-directory lock from the start of the gate until it ends and prints the number of
+miner restarts it made, so a miner left on a connection the recreated proxy never consumes (the
+shape of #3375, seen in job 5107, #4783) is restarted the way the appliance restarts it. When the forward
+worker-set wait still times out, the gate logs the miner's MainPID, the stratum connections with
+their largest receive queue and the last xmrig journal lines. The pure
 `selftest-restore-baseline-workers.sh` covers delayed convergence, timeout, wrong names and an
 earlier healthy reading followed by disconnection, and runs in the tier-1 selftest glob.
 The phase reports the seconds the miner took to reach the four states the gate reads, and bounds
@@ -1750,6 +1757,27 @@ rather than naming files is what lets the refusal say which spelling failed. The
 `test_data_reset.sh` by name, which put one lane's filename inside another lane's assertion and gave
 the same red whether that file had been renamed or the whole spelling had drained away
 ([#1796](https://github.com/p2pool-starter-stack/pithead/issues/1796)).
+
+`selftest-telemetry-schema-drift.sh` runs the real telemetry check — the python
+`assert_telemetry_tables_present` executes inside the dashboard container — against a
+synthesized SQLite file, with `rx` stubbed to swap the DB path. Its row failed fleet-wide during
+the [#4659](https://github.com/p2pool-starter-stack/pithead/issues/4659) window reading
+`schema drift in: worker_history` and nothing else: the same bench at the same commit produced
+both verdicts, so the drift was bench-local DB state no code change explained, and the verdict
+could not name what the check had actually seen. The one-liner now prints, per drifted table,
+the expected columns against the columns it found (`want ... got ...`), and the self-test pins
+all four verdict shapes: a fresh schema passes; an extra column fails by name carrying both
+lists; a missing table fails with `got []`; an unreadable DB falls back to the `could not query`
+wording. It holds two invariants mechanically as well: no sqlite3 CLI ships in the dashboard
+image ([#282](https://github.com/p2pool-starter-stack/pithead/issues/282) keeps it to bash +
+iproute2), so the check must query through the container's own python3, and the one-liner is
+embedded in a bash single-quoted string, so it must carry no single quotes — the self-test
+extracts the program between those quotes, so an embedded quote fails the test rather than the
+box. Row presence stays unasserted: capture cadences are hourly/5-min, a single e2e run will not
+fill the tables, and the write path is proven at tier 1 (`test_data_service.py`'s capture-hook
+tests). `quick_check` still proves the file is not corrupt, and the exact column match is the
+intended contract — the five #196 backbone tables take no additive migration, so any future
+column must land in the expected list deliberately.
 
 ---
 
