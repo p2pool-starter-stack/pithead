@@ -213,7 +213,7 @@ _gate_fixture="$(
         echo -e "    - [missing] leg      after the block — must not print" >&2
     ) 2>&1
 )"
-run_stack_gate() { # <gate exit code> -> the channel runner's output, then rc= and the leftover temp file count
+run_stack_gate() {
     local d
     d="$(mktemp -d)"
     mkdir "$d/os" "$d/integration" "$d/tmp"
