@@ -3,6 +3,7 @@ import logging
 import time
 from collections import deque
 
+from mining_dashboard.client.docker.docker_control import LockBusy
 from mining_dashboard.collector.containers import get_container_health
 
 logger = logging.getLogger("P2PoolHeal")
@@ -97,7 +98,7 @@ class P2PoolPeerHealer:
             self._late_starts = 0
             return
         self._late_starts -= 1
-        if await self._docker.start(self.CONTAINER, request_timeout=60):
+        if await self._docker.start(self.CONTAINER, request_timeout=60, queue_if_busy=True):
             self._late_starts = 0
             logger.warning(
                 "P2Pool started on a later cycle after the restart's start was unconfirmed."
@@ -122,6 +123,15 @@ class P2PoolPeerHealer:
             self._warned_cap = False
 
     async def _restart(self, now, outage_minutes) -> None:
+        try:
+            stopped = await self._docker.stop(
+                self.CONTAINER,
+                stop_timeout=P2POOL_STOP_GRACE_SEC,
+                request_timeout=P2POOL_STOP_REQUEST_TIMEOUT_SEC,
+                defer_if_busy=True,
+            )
+        except LockBusy:
+            return
         self._outage_restarts += 1
         self._restarts.append(now)
         wait = min(REJOIN_WAIT_SEC * 2 ** (self._outage_restarts - 1), MAX_REJOIN_WAIT_SEC)
@@ -137,16 +147,11 @@ class P2PoolPeerHealer:
             MAX_RESTARTS_PER_DAY,
             wait // 60,
         )
-        stopped = await self._docker.stop(
-            self.CONTAINER,
-            stop_timeout=P2POOL_STOP_GRACE_SEC,
-            request_timeout=P2POOL_STOP_REQUEST_TIMEOUT_SEC,
-        )
         started = False
         for attempt in range(P2POOL_START_ATTEMPTS):
             if attempt:
                 await asyncio.sleep(P2POOL_START_RETRY_DELAY_SEC)
-            if await self._docker.start(self.CONTAINER, request_timeout=60):
+            if await self._docker.start(self.CONTAINER, request_timeout=60, queue_if_busy=True):
                 started = True
                 break
         logger.warning(

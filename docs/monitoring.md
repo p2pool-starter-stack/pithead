@@ -243,9 +243,13 @@ neither raises nor clears the badge.
 
 Time the loop spends waiting for the host operation lock does not count. `apply`, restore and the
 other `./pithead` commands that change containers hold that lock while they work, and the loop
-waits for it before it stops or starts a container, so a long `apply` does not raise the badge.
-At most one hour of that wait is left out, so a host operation that never releases the lock still
-raises the badge after an hour and 15 minutes.
+waits up to 30 seconds for it before each container stop or start. A self-heal start queued to run
+once the lock is free does not hold up the loop, so its wait is not left out. At most one hour of
+lock wait since the last completed poll is left out. A lock that is never released, such as from a hung
+`./pithead` command, does not raise the badge: each wait ends after 30 seconds and the poll still
+completes. Look instead for `Container <name> <action> not sent: pithead lock still held after 30s.`
+in the dashboard log: the dashboard logs it each time a container start or stop gives up its
+30-second wait for the lock.
 `backup` stops the dashboard with the rest of the stack, and an upgrade recreates it; either one
 starts the count again.
 
