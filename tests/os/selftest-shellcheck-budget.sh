@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 : "${TMPDIR:=/tmp}"
-T=$(mktemp -d "$TMPDIR/shellcheck-budget.XXXXXX")
+T=$(mktemp -d "$TMPDIR/shellcheck-budget'q.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 
 guard="$ROOT/scripts/lint/shellcheck-budget.sh"
@@ -38,25 +38,28 @@ rc=0
 bash "$guard" "$label" true >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "a missing budget must be refused, got $rc"
 
-sc_pin=$(make -s -C "$ROOT" print-shellcheck-version)
-shfmt_pin=$(make -s -C "$ROOT" print-shfmt-version)
+SC_PIN=$(make -s -C "$ROOT" print-shellcheck-version)
+SHFMT_PIN=$(make -s -C "$ROOT" print-shfmt-version)
+SC_CALLS="$T/calls"
+export SC_PIN SHFMT_PIN SC_CALLS
+calls=$SC_CALLS
 fakebin="$T/bin"
-calls="$T/calls"
 repo="$T/repo"
-mkdir -p "$fakebin" "$repo/scripts/lint" "$repo/tests/os/legs"
-cat >"$fakebin/shellcheck" <<EOF
+caller="$T/caller"
+mkdir -p "$fakebin" "$repo/scripts/lint" "$repo/tests/os/legs" "$caller"
+cat >"$fakebin/shellcheck" <<'EOF'
 #!/usr/bin/env bash
-if [ "\${1:-}" = --version ]; then
-    printf 'ShellCheck\nversion: %s\n' '$sc_pin'
+if [ "${1:-}" = --version ]; then
+    printf 'ShellCheck\nversion: %s\n' "$SC_PIN"
     exit 0
 fi
-record=\$(printf '%s\x1f' "\$@")
-printf '%s\n' "\$record" >>'$calls'
+record=$(printf '%s\x1f' "$@")
+printf '%s\n' "$record" >>"$SC_CALLS"
 EOF
-cat >"$fakebin/shfmt" <<EOF
+cat >"$fakebin/shfmt" <<'EOF'
 #!/usr/bin/env bash
-if [ "\${1:-}" = --version ]; then
-    printf 'v%s\n' '$shfmt_pin'
+if [ "${1:-}" = --version ]; then
+    printf 'v%s\n' "$SHFMT_PIN"
 fi
 exit 0
 EOF
@@ -68,12 +71,22 @@ odd='tests/os/odd name;touch INJECTED.sh'
 for f in pithead tests/os/run.sh $fixture_dir/peer.sh $fixture_dir/legs/leg.sh; do
     printf '#!/usr/bin/env bash\n' >"$repo/$f"
 done
+printf 'caller\n' >"$caller/tracked"
+git -C "$caller" init -q
+git -C "$caller" add tracked
+printf 'stray\n' >"$caller/untracked"
+cp "$caller/.git/index" "$T/caller-index"
+export GIT_DIR="$caller/.git" GIT_WORK_TREE="$caller" GIT_INDEX_FILE="$caller/.git/index"
+while IFS= read -r git_var; do
+    unset "$git_var"
+done < <(git rev-parse --local-env-vars)
 git -C "$repo" init -q
 git -C "$repo" add -A
 printf '#!/usr/bin/env bash\n' >"$repo/$odd"
 : >"$calls"
 PATH="$fakebin:$PATH" make -s -C "$repo" -o pithead lint-sh >"$T/make.out" 2>&1 || fail "make lint-sh with recording shellcheck failed: $(tail -5 "$T/make.out" | tr -d '\000')"
 
+cmp -s "$T/caller-index" "$caller/.git/index" || fail "the fixture changed the caller's git index"
 [ ! -e "$repo/INJECTED.sh" ] || fail 'a filename with shell punctuation ran as a command'
 calls_for() {
     grep -F -x -c -- "$1" "$calls" || true
