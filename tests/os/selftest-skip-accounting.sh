@@ -245,7 +245,7 @@ assert_contains "a failing gate returns its status" "$_fail_out" "rc=3"
 assert_contains "the failing gate's capture is deleted" "$_fail_out" "leftover=0"
 assert_contains "a failing run still prints the full capture" "$_fail_out" "guest diagnostic"
 assert_eq "a failing run replays no names block" "$(grep -c '^  \[chan\]   - \[' <<<"$_fail_out")" "0"
-assert_contains "a failing run keeps the legacy (#1397) row" "$_fail_out" "[chan] skipped leg p2pool merge-mining gRPC round-trip (#1397)"
+assert_contains "a failing run keeps the legacy gRPC round-trip row" "$_fail_out" "[chan] skipped leg p2pool merge-mining gRPC round-trip (#1397)"
 
 echo "== #2356: a phase that records nothing is counted as a missing skip, not a silent pass =="
 # _run_phase is the one place tests/os/run.sh invokes every phase from — extracted rather than
