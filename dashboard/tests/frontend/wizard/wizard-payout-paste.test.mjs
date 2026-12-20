@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { renderToString } from "../helpers/render.mjs";
-import { appOn, stateFor } from "./wizard-helpers.mjs";
+import { DISKS, appOn, stateFor } from "./wizard-helpers.mjs";
 
 const PRIMARY = `4${"A".repeat(94)}`;
 const SUBADDRESS = `8${"B".repeat(94)}`;
@@ -89,5 +89,41 @@ test("a non-string address in the JSON pane does not break the page", async () =
   inst.editJson({ target: { value: JSON.stringify({ monero: { wallet_address: 123 } }) } });
   assert.doesNotThrow(() => renderToString(inst.render()));
   assert.equal(await submitCount(inst), 0);
+  restore();
+});
+
+test("a subaddress that arrives through the JSON pane disables Apply and shows why", async () => {
+  const { inst, restore } = await appOn([stateFor("setup")]);
+  inst.editJson({ target: { value: JSON.stringify({ monero: { wallet_address: SUBADDRESS } }) } });
+  assert.ok(applyDisabled(inst));
+  assert.match(renderToString(inst.render()), /<p class="c-bad">[^<]*subaddress/);
+  restore();
+});
+
+test("keep everything on a preserved disk is not blocked by a hidden invalid address", async () => {
+  const { inst, restore } = await appOn([stateFor("installer", { disks: DISKS })]);
+  inst.setState({ chosen: "sda", wipe: "all" });
+  inst.edit("monero.wallet_address")({ target: { type: "text", value: SUBADDRESS } });
+  assert.ok(applyDisabled(inst));
+  inst.setState({ wipe: "keep", confirm: "sda" });
+  const out = renderToString(inst.render());
+  assert.doesNotMatch(out, /Monero payout address/);
+  assert.ok(!applyDisabled(inst));
+  let body = "";
+  let posts = 0;
+  const real = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    posts += 1;
+    body = String(init.body);
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  await inst.submit({ preventDefault() {} });
+  globalThis.fetch = real;
+  assert.equal(posts, 1);
+  const sent = new URLSearchParams(body);
+  assert.equal(sent.get("disk"), "sda");
+  assert.equal(sent.get("wipe"), "keep");
+  assert.equal(sent.get("confirm"), "sda");
+  assert.equal(sent.get("config"), null);
   restore();
 });

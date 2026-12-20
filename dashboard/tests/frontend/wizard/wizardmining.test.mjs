@@ -156,12 +156,12 @@ test("answering the merge-mining question writes tari.mode and nothing else (#18
   }
 });
 
-test("an invalid Monero address turns red only after its field is edited", () => {
+test("an invalid Monero address is red from the first render and after an edit", () => {
   const cfg = clone(REF);
   cfg.monero.wallet_address = "not-an-address";
   const inst = form(cfg);
   let out = renderToString(inst.renderSetup());
-  assert.doesNotMatch(out, /A primary Monero address starts with 4/);
+  assert.match(out, /<p class="c-bad">A primary Monero address starts with 4\.<\/p>/);
   inputFor(inst.renderSetup(), "Monero payout address").props.onInput({
     target: { value: "still-not-an-address" },
   });

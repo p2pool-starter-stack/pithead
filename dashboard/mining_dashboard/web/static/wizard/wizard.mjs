@@ -52,7 +52,6 @@ export class WizardApp extends Component {
     status: "",
     handoff: null,
     savedDashboard: "",
-    moneroWalletTouched: false,
   };
 
   // The SERVER decides which step this machine is on (wizard_stage, from the spool). The client
@@ -164,7 +163,6 @@ export class WizardApp extends Component {
       fastSync: fast,
       ...(path === "tari.mode" ? { tariTouched: true } : {}),
       jsonText: JSON.stringify(cfg, null, 2),
-      ...(path === "monero.wallet_address" ? { moneroWalletTouched: true } : {}),
     });
   };
 
@@ -208,7 +206,6 @@ export class WizardApp extends Component {
         "pithead-with-data" &&
       this.state.wipe === "keep";
     if (!rig && !keepEverything) {
-      this.setState({ moneroWalletTouched: true });
       const wallet = pathGet(this.state.cfg, "monero.wallet_address");
       if (typeof wallet === "string")
         pathSet(this.state.cfg, "monero.wallet_address", wallet.trim());
