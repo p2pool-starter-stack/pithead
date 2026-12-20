@@ -339,9 +339,7 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         "xvb_calc": build_xvb_calc(metrics, state_mgr, realization=xvb_realized),
         "xvb_standby": state_mgr.get_xvb_standby(),
         "donation": build_donation(state_mgr),
-        "donation_history": build_donation_history(
-            state_mgr.get_donation_history(), range_arg, window
-        ),
+        "donation_history": build_donation_history(state_mgr, range_arg, window),
         "tari": build_tari(data),
         "workers": build_workers(data.get("workers", []), data.get("rigforge_release")),
         "energy": build_energy(data.get("workers", []), data.get("prices")),

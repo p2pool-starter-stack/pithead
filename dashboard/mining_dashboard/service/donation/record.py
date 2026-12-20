@@ -1,13 +1,23 @@
+import hashlib
 import json
 import logging
-import math
+import sys
 import time
 
 KEY = "donation_state"
 STATUSES = ("idle", "donating", "fallback", "reduced")
+MAX_PERCENT = 10.0
+
+_DOMAINS = {
+    "debt_seconds": (False, sys.float_info.max),
+    "last_slice_ts": (True, sys.float_info.max),
+    "endpoint_down_since": (True, sys.float_info.max),
+    "slice_ends_at": (True, sys.float_info.max),
+    "reduced_percent": (True, MAX_PERCENT),
+}
 
 _logger = logging.getLogger(__name__)
-_warned: set[str] = set()
+_last_warned = None
 
 
 def default_record() -> dict:
@@ -21,47 +31,58 @@ def default_record() -> dict:
     }
 
 
-def _number(value, default=None):
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return default
-    try:
-        number = float(value)
-    except OverflowError:
-        return default
-    return number if math.isfinite(number) else default
+def in_range(value, low, high) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high
 
 
-def load_record(state_mgr) -> dict:
-    raw = state_mgr.get_kv(KEY)
+def normalize(data) -> dict:
+    if not isinstance(data, dict):
+        raise ValueError("donation record must be an object")
     record = default_record()
-    if raw is None:
-        return record
-    try:
-        data = json.loads(raw)
-        if not isinstance(data, dict):
-            raise ValueError("not an object")
-    except (TypeError, ValueError):
-        if str(raw) not in _warned:
-            _warned.add(str(raw))
-            _logger.warning("donation: stored state is unreadable, using defaults")
-        return record
-    record["debt_seconds"] = _number(data.get("debt_seconds"), 0.0)
-    for field in ("last_slice_ts", "endpoint_down_since", "slice_ends_at", "reduced_percent"):
-        record[field] = _number(data.get(field))
-    if data.get("status") in STATUSES:
+    for field, (nullable, high) in _DOMAINS.items():
+        if field not in data:
+            continue
+        value = data[field]
+        if value is None and nullable:
+            record[field] = None
+        elif in_range(value, 0, high):
+            record[field] = float(value)
+        else:
+            raise ValueError(f"donation record {field} is out of range")
+    if "status" in data:
+        if data["status"] not in STATUSES:
+            raise ValueError("donation record status is unknown")
         record["status"] = data["status"]
     return record
 
 
+def load_record(state_mgr) -> dict:
+    global _last_warned
+    raw = state_mgr.get_kv(KEY)
+    if raw is None:
+        return default_record()
+    try:
+        record = normalize(json.loads(raw))
+    except (TypeError, ValueError, RecursionError):
+        fingerprint = hashlib.sha256(str(raw).encode("utf-8", "replace")).digest()
+        if fingerprint != _last_warned:
+            _last_warned = fingerprint
+            _logger.warning("donation: stored state is unreadable, using defaults")
+        return default_record()
+    _last_warned = None
+    return record
+
+
 def save_record(state_mgr, record: dict) -> None:
-    merged = {**default_record(), **record}
-    state_mgr.set_kv(KEY, json.dumps({k: merged[k] for k in default_record()}))
+    state_mgr.set_kv(KEY, json.dumps(normalize(record), allow_nan=False))
 
 
 def minutes_today(rows, cycle_seconds: float, now: float | None = None) -> float:
     now = time.time() if now is None else now
     midnight = now - now % 86400
     fractions = (
-        _number(r.get("routed_fraction"), 0.0) for r in rows if r.get("ok") and r["ts"] >= midnight
+        r.get("routed_fraction")
+        for r in rows
+        if r.get("ok") and in_range(r.get("ts"), midnight, now)
     )
-    return round(sum(f for f in fractions if 0 < f <= 1) * cycle_seconds / 60, 1)
+    return round(sum(f for f in fractions if in_range(f, 0, 1)) * cycle_seconds / 60, 1)

@@ -19,9 +19,12 @@ atomicity check comes back clean.
 
 import random
 import sqlite3
+import sys
+import time
 from typing import Any
 
 from mining_dashboard.config.config import HISTORY_RETENTION_SEC
+from mining_dashboard.service.donation.record import in_range
 
 XVB_HISTORY_RETENTION_SEC = HISTORY_RETENTION_SEC
 DONATION_HISTORY_RETENTION_SEC = HISTORY_RETENTION_SEC
@@ -89,6 +92,12 @@ class TelemetryStoreMixin:
     def add_donation_history(
         self, ts: float, routed_fraction: float = 0.0, mode: str = "", ok: bool = True
     ) -> None:
+        if not (
+            in_range(ts, sys.float_info.min, sys.float_info.max) and in_range(routed_fraction, 0, 1)
+        ):
+            self.logger.warning("donation: history row refused, timestamp or fraction is invalid")
+            return
+        ts = float(ts)
         try:
             with self._db_lock:
                 if not self._conn:
@@ -97,17 +106,19 @@ class TelemetryStoreMixin:
                     self._conn.execute(
                         "INSERT INTO donation_history (ts, routed_fraction, mode, ok) "
                         "VALUES (?, ?, ?, ?)",
-                        (ts, routed_fraction, mode, 1 if ok else 0),
+                        (ts, float(routed_fraction), str(mode), 1 if ok else 0),
                     )
                     if random.random() < 0.05:  # noqa: S311
                         self._conn.execute(
                             "DELETE FROM donation_history WHERE ts < ?",
-                            (ts - DONATION_HISTORY_RETENTION_SEC,),
+                            (min(ts, time.time()) - DONATION_HISTORY_RETENTION_SEC,),
                         )
         except sqlite3.Error as e:
             self._db_error("Donation History Insert Error", e)
 
-    def get_donation_history(self, since: float = 0.0) -> list[dict[str, Any]]:
+    def get_donation_history(
+        self, since: float = 0.0, until: float | None = None
+    ) -> list[dict[str, Any]]:
         try:
             with self._db_lock:
                 if not self._conn:
@@ -115,10 +126,19 @@ class TelemetryStoreMixin:
                 cursor = self._conn.cursor()
                 cursor.execute(
                     "SELECT ts, routed_fraction, mode, ok FROM donation_history "
-                    "WHERE ts >= ? ORDER BY ts ASC",
-                    (since,),
+                    "WHERE ts >= ? AND ts <= ? AND routed_fraction >= 0 AND routed_fraction <= 1 "
+                    "ORDER BY ts ASC",
+                    (max(since, 0.0), time.time() if until is None else until),
                 )
-                return [dict(row) for row in cursor.fetchall()]
+                return [
+                    {
+                        "ts": row["ts"],
+                        "routed_fraction": row["routed_fraction"],
+                        "mode": str(row["mode"] or ""),
+                        "ok": 1 if row["ok"] == 1 else 0,
+                    }
+                    for row in cursor.fetchall()
+                ]
         except sqlite3.Error as e:
             self.logger.error(f"Donation History Read Error: {e}")
             return []
