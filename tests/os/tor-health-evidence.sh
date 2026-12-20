@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 # shellcheck source=tests/os/lib/redact-addr.sh
-source "${BASH_SOURCE[0]%/*}/lib/redact-addr.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/redact-addr.sh"
 # tor's own account of a failed healthcheck (#2359), a recurrence of #1945's unresolved half.
 # Sourced by tests/os/run.sh; uses its _ssh and its indentation idiom. Kept out of
 # failure-evidence.sh, which is already at its docs/dev/file-budget.tsv ceiling — the same
