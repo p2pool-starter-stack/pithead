@@ -43,12 +43,14 @@ lg 'apply_lan_guard() { :; }; tor_egress_choice_active() { return 1; }; tor_egre
 : >"$LG_ORDER"
 lg 'apply_lan_guard() { echo lan >>"$LG_ORDER"; }; tor_egress_sync_ips() { :; }; apply_tor_egress_firewall() { echo "egress:$1" >>"$LG_ORDER"; return 1; }; compose_up -d' >/dev/null
 assert_eq "ordinary startup keeps its warning-only firewall behavior" "$(cat "$LG_ORDER")" $'lan\negress:refresh\ncompose'
-lg_real 'env_get() { case "$1" in DONATION_ENABLED) echo true ;; DONATION_TOR_ENABLED) echo false ;; esac; }; tor_egress_sync_ips() { echo 172.28.0.29; }; apply_tor_egress_iptables() { :; }; apply_tor_egress_firewall refresh' >/dev/null
+printf '%s\n' '{"recipient":"Pithead","project_address":"48edfHu7V9Z84YzzMa6fUueoELZ9ZRXq9VetWzYGzKt52XU5xvqgzYnDK9URnRoJMk1j8nLwEVsaSWJ4fhdUyZijBGUicoD","endpoint":"donation.example:3333","kind":"clearnet","tls_fingerprint":"abababababababababababababababababababababababababababababababab"}' >"$LGD/donation-destination.json"
+DONATION_DESTINATION_FILE="$LGD/donation-destination.json" lg_real 'env_get() { case "$1" in DONATION_ENABLED) echo true ;; DONATION_TOR_ENABLED) echo false ;; esac; }; tor_egress_sync_ips() { echo 172.28.0.29; }; apply_tor_egress_iptables() { :; }; apply_tor_egress_firewall refresh' >/dev/null
 assert_eq "donation alone arms the choice marker" "$([ -d "$LGD/.pithead.lock.egress-choice-active" ] && echo yes)" yes
 assert_eq "donation has its own boot-time choice marker" "$([ -d "$LGD/.pithead.lock.egress-choice-active/donation" ] && echo yes)" yes
 lg_real 'tor_egress_choice_active() { return 0; }; tor_egress_sync_ips() { printf "%s\n" 172.28.0.28 172.28.0.29; }; apply_tor_egress_iptables() { :; }; apply_tor_egress_firewall refresh' >/dev/null
 lg 'apply_lan_guard() { :; }; tor_egress_choice_active() { [ "${1:-}" != donation ]; }; tor_egress_sync_ips() { echo 172.28.0.28; }; apply_tor_egress_firewall() { return 1; }; compose_up -d' >/dev/null
 assert_eq "failed refresh removes only the disabled donation boot marker" "$([ -d "$LGD/.pithead.lock.egress-choice-active/p2pool" ] && [ -d "$LGD/.pithead.lock.egress-choice-active/xvb" ] && [ ! -e "$LGD/.pithead.lock.egress-choice-active/donation" ] && echo yes)" yes
-lg_real 'env_get() { case "$1" in DONATION_ENABLED) echo true ;; DONATION_TOR_ENABLED) echo false ;; esac; }; tor_egress_sync_ips() { echo 172.28.0.29; }; apply_tor_egress_iptables() { :; }; apply_tor_egress_firewall refresh' >/dev/null
+DONATION_DESTINATION_FILE="$LGD/donation-destination.json" lg_real 'env_get() { case "$1" in DONATION_ENABLED) echo true ;; DONATION_TOR_ENABLED) echo false ;; esac; }; tor_egress_sync_ips() { echo 172.28.0.29; }; apply_tor_egress_iptables() { :; }; apply_tor_egress_firewall refresh' >/dev/null
 lg 'apply_lan_guard() { :; }; tor_egress_sync_ips() { :; }; apply_tor_egress_firewall() { :; }; compose_up -d' >/dev/null
 assert_eq "successful donation removal clears the marker" "$([ ! -e "$LGD/.pithead.lock.egress-choice-active" ] && echo yes)" yes
+rm -f "$LGD/donation-destination.json"
