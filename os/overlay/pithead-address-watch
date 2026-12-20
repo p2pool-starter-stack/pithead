@@ -7,7 +7,7 @@ BOOT_UNIT="${PITHEAD_BOOT_UNIT:-pithead-boot.service}"
 LOCK="${PITHEAD_LOCK_FILE:-.pithead.lock}"
 
 [ -x ./pithead ] && [ -s .env ] && [ -s config.json ] || exit 0
-[ "$(systemctl is-active "$BOOT_UNIT" 2>/dev/null)" != activating ] || exit 0
+[ "$(systemctl is-active "$BOOT_UNIT" 2>/dev/null)" != activating ] || [ -f "$STATE" ] || exit 0
 
 addrs=$(hostname -I 2>/dev/null | tr ' ' '\n' | sed '/^$/d' | sort | tr '\n' ' ')
 [ -n "$addrs" ] || exit 0

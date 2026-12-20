@@ -395,7 +395,14 @@ the host's `/etc`.
   `removable=on`) and answers `RigForge` without ever installing. Asserts the rig mines from the
   stick, no containers, volatile journald, an unaided reboot returns it mining, and the blank
   disk stays byte-for-byte untouched. Reaching the wizard again from a stick-run rig needs the
-  bootloader path (#1318) and is not this leg's job.
+  bootloader path (#1318) and is not this leg's job. Its update leg (#4543,
+  `rigmedia-update-leg.sh`) runs `pithead rig-update check` and `install` against the bench-local
+  release seam with the running version aged: Tor is asserted idle before and after the check and
+  after the update, the other slot boots and self-commits, the rig mines through a second boot,
+  and role, `rig.json`, both tokens and a seeded miner rig-id are unchanged
+  (`rigmedia-update-verdict.sh`, `selftest-rigmedia-update-verdict.sh`). A last check without the
+  seam reads the real release channel over Tor and requires Tor stopped afterwards. The
+  rig-id row stays red until pithead#4014 mints ids.
 - **media** — the physical-presence configuration channel (#786 sub-issue D): provisions via the
   ESP pre-seed path, then attaches a second removable stick carrying a changed `config.json` and
   reboots. The wallet the stick changes to is the named throwaway `MEDIA_WALLET_ALT` — the same
