@@ -508,10 +508,11 @@ and the fail-closed `--require-complete`, and #3994 backported the adopt leg, so
 adopt and config push is automated too (`tests/os/rig-adopt-leg.sh`, M12). What it still does not
 prove: MSR tuning or hugepages via `doctor` (a KVM guest cannot take RandomX MSR writes), or
 firmware Restore-on-AC-Power-Loss on a real rig — those still need a real loaner box. M14 — run-from-USB, never installed — is now the `rigmedia` KVM phase
-(`tests/os/phases/rigmedia.sh`, #2069): it boots the image as removable media beside a blank
-internal disk and answers RigForge without installing, and asserts the rig mines from the stick,
-no containers, volatile journald, an unaided reboot returns it mining, and the blank disk stays
-untouched; it does not touch the bootloader "Set up again" path (#1318), which stays whatever
+(`tests/os/phases/rigmedia.sh`, #2069): it boots the image as removable media, once beside an internal disk that holds an
+existing OS (a GPT with an ESP and a root) and once with the stick alone, answers RigForge without
+installing, and asserts the rig mines from the stick, no containers, volatile journald, an unaided
+reboot returns it mining, the update cycle boots the new slot, and the internal disk stays
+byte-identical (#4545); it does not touch the bootloader "Set up again" path (#1318), which stays whatever
 reaches the wizard again from a stick-run rig needs by hand. No bench release e2e scenario for the
 rig role exists yet. What is left — M11's physical half and M13's Keep-everything pass — is tracked as #3995; the
 numbering here stays stable so old release records still point at the same steps once those land.

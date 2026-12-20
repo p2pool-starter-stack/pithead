@@ -80,4 +80,4 @@ Each is separate; `#1837` closes with the last.
 | 4 | #4016: the coordinator's Upgrade rig and Update all | `tier4-e2e` |
 | 5 | #4018: the stick KVM legs — update over Tor, fallback, revoke, internal disk untouched | `tier4-kvm`, one bounded run, no soak |
 
-The update half of row 5 on the stick layout is the `rigmedia` phase's update leg (#4543): check, install into the spare slot, self-commit and unchanged identity, driven through the verb until rigforge#684 lands. Fallback, revoke and the standalone stick rig remain separate legs.
+The update half of row 5 on the stick layout is the `rigmedia` phase's update leg (#4543): check, install into the spare slot, self-commit and unchanged identity, driven through the verb until rigforge#684 lands. The same phase runs that cycle twice (#4545): beside an internal disk that holds an existing OS, whose hash must not change, and with the stick as the only disk. Fallback, revoke and the standalone stick rig remain separate legs.

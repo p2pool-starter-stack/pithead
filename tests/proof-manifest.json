@@ -2013,6 +2013,7 @@
             "_rigmedia_before_hash_or_cleanup",
             "_rigmedia_containers",
             "_rigmedia_containers_or_cleanup",
+            "_rigmedia_cycle",
             "_rigmedia_fail_cleanup",
             "_rigmedia_hash",
             "_rigmedia_journal",
