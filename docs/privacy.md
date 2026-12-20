@@ -325,9 +325,21 @@ change (#165), not a v1.0 default. The opt-out works with the default egress fir
 
 ### Pithead project donations
 
-Hashpower donation is unavailable while the image’s destination fields are empty.
-There is no project-donation egress. See [Project donations](donation.md) for the
-baked destination and its validation contract.
+Hashpower donation is unavailable while the image’s destination fields are empty, and no
+project-donation egress appears in the egress list or the topology view. Once a destination is
+baked in, both views list the route: inactive while `donation.enabled` is off, and over Tor when it
+is on (Tor is the default route). With `donation.tor: false`, a clearnet destination is dialled over
+clearnet. The summary shows that as your chosen exposure, never a leak, and the route rides the same
+scoped xmrig-proxy firewall exemption as the XvB opt-out (see
+[XvB donation mining](#xvb-donation-mining-166---tor-by-default)). An onion destination cannot be
+reached over clearnet, so with `donation.tor: false` both views show it inactive and labelled
+"onion endpoint unreachable while donation.tor is false", with no exposure claim. The CLI still
+opens the xmrig-proxy donation exemption in that state, even though no clearnet destination uses
+it (#4875). The topology view
+draws the project donation in its own lane beside the XvB donation, so each edge keeps its own
+colour and tooltip. The summary line lists every applicable warning together: clearnet leaks, each
+clearnet route you chose, and the count of unverified paths.
+See [Project donations](donation.md) for the baked destination and its validation contract.
 
 ### XvB donation mining (#166) — ✅ Tor by default
 
