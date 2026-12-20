@@ -114,11 +114,7 @@ provision_control_runner() {
             fi
             for unit in pithead-control.path pithead-control.service; do
                 [ -e "$unit_dir/$unit" ] || continue
-                if [ "$unit" = pithead-control.service ]; then
-                    clear_systemd_unit_state "$unit" wait || rc=1
-                else
-                    clear_systemd_unit_state "$unit" || rc=1
-                fi
+                clear_systemd_unit_state "$unit" || rc=1
             done
             if [ "$rc" = 0 ]; then
                 if ! sudo rm -f "$unit_dir/pithead-control.path" "$unit_dir/pithead-control.service" ||

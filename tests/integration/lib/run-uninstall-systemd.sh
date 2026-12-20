@@ -2,6 +2,7 @@
 IT_UNINSTALL_OWNED_UNITS="pithead-control.path pithead-control.service pithead-egress.service pithead-egress.timer pithead-egress-check.service pithead-egress-sync.path pithead-egress-sync.service pithead-lan-guard.service pithead-lan-hold.service pithead-lan.timer pithead-lan-check.service"
 IT_UNINSTALL_FOREIGN=""
 IT_UNINSTALL_LAN_MODE=""
+IT_UNINSTALL_UNIT_DIR=""
 
 uninstall_systemd_arm_snippet() {
     cat <<'EOF'
@@ -45,7 +46,8 @@ if [ "$lan" != foreign ]; then
         printf "[Unit]\nDescription=Pithead uninstall fixture\n\n[Service]\nType=oneshot\nExecStart=%s/pithead lan-guard-check\n" "$self" |
             sudo tee "$dir/pithead-lan-check.service" >/dev/null
     else
-        sudo systemctl stop pithead-lan.timer pithead-lan-check.service
+        [ ! -e "$dir/pithead-lan.timer" ] || sudo systemctl stop pithead-lan.timer
+        sudo systemctl stop pithead-lan-check.service
     fi
     sudo mkdir -p "${override%/*}"
     printf "[Service]\nExecStart=\nExecStart=/usr/bin/false\n" | sudo tee "$override" >/dev/null
@@ -56,7 +58,7 @@ if [ "$lan" != foreign ]; then
     sudo systemctl daemon-reload
 fi
 trap - EXIT
-echo "lan $lan"
+echo "lan $lan $dir"
 EOF
 }
 
@@ -67,7 +69,7 @@ arm_uninstall_systemd_state() {
         while IFS= read -r line; do
             case "$line" in
             "foreign "*) IT_UNINSTALL_FOREIGN+="${line#foreign }"$'\n' ;;
-            "lan "*) IT_UNINSTALL_LAN_MODE=${line#lan } ;;
+            "lan "*) read -r _ IT_UNINSTALL_LAN_MODE IT_UNINSTALL_UNIT_DIR <<<"$line" ;;
             esac
         done <<<"$out"
         it_pass "uninstall starts with active-exited egress and failed LAN-check services (LAN pair: $IT_UNINSTALL_LAN_MODE)"
@@ -105,6 +107,7 @@ verify_uninstall_systemd_state() {
     for ((attempt = 0; attempt < 5; attempt++)); do
         if ! inventory="$(rx "systemctl list-units --all --plain --no-legend $units")"; then
             it_fail "uninstall removes every Pithead systemd manager record" "systemctl inventory could not be read"
+            remove_uninstall_systemd_fixture
             return 1
         fi
         if [ -z "$inventory" ]; then
@@ -115,7 +118,13 @@ verify_uninstall_systemd_state() {
         sleep 1
     done
     it_fail "uninstall removes every Pithead systemd manager record" "active, failed or loaded records remain after removal"
+    remove_uninstall_systemd_fixture
     return 1
+}
+
+remove_uninstall_systemd_fixture() {
+    [ "$IT_UNINSTALL_LAN_MODE" = fixture ] && [ -n "$IT_UNINSTALL_UNIT_DIR" ] || return 0
+    rx "sudo rm -f $(quote_arg "$IT_UNINSTALL_UNIT_DIR/pithead-lan-check.service") && sudo systemctl daemon-reload && { sudo systemctl reset-failed pithead-lan-check.service 2>/dev/null || true; }" >/dev/null 2>&1
 }
 
 assert_uninstall_rc_and_systemd_state() {

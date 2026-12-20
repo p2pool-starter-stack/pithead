@@ -243,7 +243,7 @@ remove_egress_sync_runner() {
     fi
     sudo systemctl disable --now pithead-egress-sync.path >/dev/null 2>&1 || rc=1
     clear_systemd_unit_state pithead-egress-sync.path || rc=1
-    clear_systemd_unit_state pithead-egress-sync.service wait || rc=1
+    clear_systemd_unit_state pithead-egress-sync.service || rc=1
     if [ "$rc" != 0 ]; then
         warn "egress-sync:stop-failed — could not stop and clear pithead-egress-sync.path and its service; the unit files stay so a retry can remove them."
         return 1

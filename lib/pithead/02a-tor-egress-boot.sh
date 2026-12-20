@@ -133,7 +133,7 @@ clear_systemd_unit_state() {
         for ((attempt = 0; ; attempt++)); do
             state=$(systemctl show -p ActiveState --value "$1" 2>/dev/null) || return 1
             case "$state" in activating | active | deactivating | reloading) ;; *) break ;; esac
-            [ "$attempt" -lt "${PITHEAD_UNIT_SETTLE_TRIES:-120}" ] || return 1
+            [ "$attempt" -lt "${PITHEAD_UNIT_SETTLE_TRIES:-360}" ] || return 1
             sleep 0.5
         done
     elif ! sudo systemctl stop "$1" >/dev/null 2>&1; then

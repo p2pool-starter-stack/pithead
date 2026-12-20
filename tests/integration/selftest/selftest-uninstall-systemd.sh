@@ -104,6 +104,16 @@ setup_box restore-owned owned
 FAIL_START=pithead-lan-check.service arm_uninstall_systemd_state
 expect "an owned pair whose failure cannot be armed restarts its timer" "0|1|1" "$passes|$failures|$(grep -c '^start pithead-lan.timer' "$BOX/calls")"
 
+setup_box owned-no-timer owned
+arm_uninstall_systemd_state
+expect "an owned check service without its timer still arms" "1|0|0" "$passes|$failures|$(grep -c 'stop pithead-lan.timer' "$BOX/calls")"
+
+setup_box fixture-left absent
+arm_uninstall_systemd_state
+passes=0 failures=0
+verify_uninstall_systemd_state
+expect "a failed inventory removes the fixture LAN-check unit it created" "1|1|no" "$?|$failures|$([ -e "$BOX/units/pithead-lan-check.service" ] && echo yes || echo no)"
+
 setup_box verify foreign
 arm_uninstall_systemd_state
 passes=0 failures=0

@@ -42,11 +42,7 @@ OWNED_BY_CHECKOUT = {
     "remove_egress_sync_runner",
     "provision_control_runner remove",
 }
-RUNNING_ONESHOTS = (
-    "pithead-lan-check.service",
-    "pithead-egress-sync.service",
-    "pithead-control.service",
-)
+RUNNING_ONESHOTS = ("pithead-lan-check.service",)
 FAILED = ("pithead-lan-check.service", "pithead-egress-check.service", "pithead-control.service")
 ALL_UNITS = sum(GROUPS.values(), ())
 
@@ -78,7 +74,7 @@ systemctl() {
     case "$verb" in
     stop)
         for unit in "$@"; do
-            if [ "$GC" = 1 ] && [ "${unit##*.}" != service ]; then
+            if [ "$GC" = 1 ]; then
                 rm -f "$unit.state"
                 continue
             fi
