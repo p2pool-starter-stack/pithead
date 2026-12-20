@@ -211,7 +211,7 @@ for mode in persists late never writer_fails; do
             *'podman stop dashboard'*)
                 echo "$1" >"$T/writer"
                 [ "$mode" != writer_fails ] || {
-                    echo 'writer: boom' >&2
+                    echo 'writer: boom'
                     return 1
                 }
                 ;;
@@ -219,7 +219,7 @@ for mode in persists late never writer_fails; do
             *'podman exec dashboard'*)
                 echo x >>"$T/polls"
                 n=$(wc -l <"$T/polls")
-                echo "attempt $n: no snapshot row" >&2
+                echo "attempt $n: no snapshot row"
                 case "$mode" in
                 persists | writer_fails) return 0 ;;
                 late) [ "$n" -ge 3 ] ;;
@@ -236,6 +236,7 @@ for mode in persists late never writer_fails; do
             [ "$rc" -eq 0 ] || fail "seed $mode failed"
             grep -q "podman inspect dashboard --format '{{range .Config.Env}}" "$T/writer" || fail 'writer does not read the dashboard environment'
             grep -q -- '--env-file' "$T/writer" || fail 'writer does not receive the dashboard environment'
+            grep -q 'trap' "$T/writer" || fail 'writer leaves the environment file behind'
             ;;
         never)
             [ "$rc" -ne 0 ] || fail 'seed without a snapshot passed'

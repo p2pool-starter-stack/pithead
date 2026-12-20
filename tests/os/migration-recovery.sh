@@ -66,7 +66,7 @@ migration_seed_old() {
     }
     ok "selected old dashboard image ID $image supplies its own persisted-state writer"
     for _ in $(seq "$polls"); do
-        out=$(_ssh "podman exec dashboard python3 -c 'import json, sqlite3; from mining_dashboard.config.config import DB_FILE_PATH; db=sqlite3.connect(\"file:\"+DB_FILE_PATH+\"?mode=ro\", uri=True); row=db.execute(\"SELECT value FROM kv_store WHERE key = ?\", (\"snapshot_latest_data\",)).fetchone(); value=json.loads(row[0]) if row else None; raise SystemExit(0 if isinstance(value, dict) and value else 1)'" 2>&1) && rc=0 || rc=$?
+        out=$(SSH_TIMEOUT=60 _ssh "exec 2>&1; podman exec dashboard python3 -c 'import json, sqlite3; from mining_dashboard.config.config import DB_FILE_PATH; db=sqlite3.connect(\"file:\"+DB_FILE_PATH+\"?mode=ro\", uri=True); row=db.execute(\"SELECT value FROM kv_store WHERE key = ?\", (\"snapshot_latest_data\",)).fetchone(); value=json.loads(row[0]) if row else None; raise SystemExit(0 if isinstance(value, dict) and value else 1)'") && rc=0 || rc=$?
         if [ "$rc" -eq 0 ]; then
             persisted=1
             break
@@ -78,7 +78,7 @@ migration_seed_old() {
         info "seed: dashboard state: $(_ssh "podman ps -a --filter name=dashboard --format '{{.Status}}'; podman logs --tail 5 dashboard 2>&1" 2>&1 | tr '\n' '|')"
         return 1
     fi
-    out=$(_ssh "ef=\$(mktemp) && podman inspect dashboard --format '{{range .Config.Env}}{{println .}}{{end}}' >\"\$ef\" && podman stop dashboard 2>&1 || { echo \"writer setup (environment read or podman stop dashboard) failed: exit \$?\"; exit 1; }; printf %s '$payload' | base64 -d | podman run --rm -i --network none --volumes-from dashboard --user 1000:1000 --env-file \"\$ef\" --entrypoint python3 '$image' - 2>&1; r=\$?; rm -f \"\$ef\"; [ \$r -eq 0 ] || echo \"old writer container exit \$r\"; exit \$r" 2>&1) && rc=0 || rc=$?
+    out=$(_ssh "exec 2>&1; ef=\$(mktemp) || exit 1; trap 'rm -f \"\$ef\"' EXIT; podman inspect dashboard --format '{{range .Config.Env}}{{println .}}{{end}}' >\"\$ef\" || { echo \"writer setup: reading the dashboard environment failed: exit \$?\"; exit 1; }; podman stop dashboard >/dev/null || { echo \"writer setup: podman stop dashboard failed: exit \$?\"; exit 1; }; printf %s '$payload' | base64 -d | podman run --rm -i --network none --volumes-from dashboard --user 1000:1000 --env-file \"\$ef\" --entrypoint python3 '$image' -; r=\$?; [ \$r -eq 0 ] || echo \"old writer container exit \$r\"; exit \$r") && rc=0 || rc=$?
     if [ "$rc" -ne 0 ]; then
         info "seed: the old writer failed, ssh exit $rc, output: $(printf %s "$out" | tail -n 5 | tr '\n' '|')"
         return 1
