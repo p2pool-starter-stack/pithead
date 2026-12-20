@@ -77,12 +77,11 @@ remove_lan_guard_check_units() {
     [ -e "$unit_dir/$LAN_GUARD_CHECK_SERVICE" ] || [ -e "$unit_dir/$LAN_GUARD_CHECK_TIMER" ] || return 0
     if [ -e "$unit_dir/$LAN_GUARD_CHECK_SERVICE" ] &&
         [ "$(control_units_owner_dir "$LAN_GUARD_CHECK_SERVICE" lan-guard-check)" != "$(pwd -P)" ]; then return 0; fi
-    sudo systemctl disable --now "$LAN_GUARD_CHECK_TIMER" >/dev/null 2>&1 || rc=1
-    local unit
-    for unit in "$LAN_GUARD_CHECK_TIMER" "$LAN_GUARD_CHECK_SERVICE"; do
-        [ -e "$unit_dir/$unit" ] || continue
-        stop_systemd_unit_state "$unit" || rc=1
-    done
+    if [ -e "$unit_dir/$LAN_GUARD_CHECK_TIMER" ]; then
+        sudo systemctl disable --now "$LAN_GUARD_CHECK_TIMER" >/dev/null 2>&1 || rc=1
+        clear_systemd_unit_state "$LAN_GUARD_CHECK_TIMER" || rc=1
+    fi
+    if [ -e "$unit_dir/$LAN_GUARD_CHECK_SERVICE" ]; then clear_systemd_unit_state "$LAN_GUARD_CHECK_SERVICE" wait || rc=1; fi
     [ "$rc" = 0 ] || return "$rc"
     sudo rm -f "$unit_dir/$LAN_GUARD_CHECK_TIMER" "$unit_dir/$LAN_GUARD_CHECK_SERVICE" || rc=1
     sudo systemctl daemon-reload >/dev/null 2>&1 || rc=1
@@ -207,7 +206,7 @@ remove_lan_guard_boot_unit() {
     for lg_unit in "$LAN_GUARD_HOLD_UNIT" "$LAN_GUARD_BOOT_UNIT"; do
         [ -e "$unit_dir/$lg_unit" ] || continue
         if ! sudo systemctl disable "$lg_unit" >/dev/null 2>&1 ||
-            ! stop_systemd_unit_state "$lg_unit"; then
+            ! clear_systemd_unit_state "$lg_unit"; then
             rc=1
             continue
         fi

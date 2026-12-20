@@ -105,17 +105,34 @@ provision_control_runner() {
                 fi
             fi
             log "Removing the dashboard control runner units..."
-            # Stop the trigger FIRST (#2363) — no new claim can start once .path is down — then
-            # wait for one already in flight, and only then take the units away.
-            # The mutation window covers the drain and the removal; apply/uninstall already hold
-            # it, so this is a counted no-op for them. The runner itself never takes it.
+            local rc=0 unit
             mutation_lock_acquire apply
             sudo systemctl stop pithead-control.path >/dev/null 2>&1 || true
             control_runner_wait_idle
-            sudo systemctl disable --now pithead-control.path >/dev/null 2>&1 || true
-            sudo rm -f "$unit_dir/pithead-control.path" "$unit_dir/pithead-control.service"
-            sudo systemctl daemon-reload
+            if [ -e "$unit_dir/pithead-control.path" ]; then
+                sudo systemctl disable --now pithead-control.path >/dev/null 2>&1 || rc=1
+            fi
+            for unit in pithead-control.path pithead-control.service; do
+                [ -e "$unit_dir/$unit" ] || continue
+                if [ "$unit" = pithead-control.service ]; then
+                    clear_systemd_unit_state "$unit" wait || rc=1
+                else
+                    clear_systemd_unit_state "$unit" || rc=1
+                fi
+            done
+            if [ "$rc" = 0 ]; then
+                if ! sudo rm -f "$unit_dir/pithead-control.path" "$unit_dir/pithead-control.service" ||
+                    [ -e "$unit_dir/pithead-control.path" ] || [ -e "$unit_dir/pithead-control.service" ] ||
+                    ! sudo systemctl daemon-reload >/dev/null 2>&1 ||
+                    ! removed_systemd_units_absent pithead-control.path pithead-control.service; then
+                    rc=1
+                fi
+            fi
             mutation_lock_release
+            if [ "$rc" != 0 ]; then
+                warn "control-runner:removal-incomplete — pithead-control.path or pithead-control.service could not be stopped, cleared and removed."
+                return 1
+            fi
         fi
         return 0
     fi

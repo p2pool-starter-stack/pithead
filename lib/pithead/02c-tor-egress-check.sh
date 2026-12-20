@@ -146,7 +146,7 @@ remove_egress_check_units() {
     local unit
     for unit in "$EGRESS_CHECK_TIMER" "$EGRESS_CHECK_SERVICE"; do
         [ -e "$unit_dir/$unit" ] || continue
-        if ! stop_systemd_unit_state "$unit"; then
+        if ! clear_systemd_unit_state "$unit"; then
             warn "egress-check:stop-failed — could not stop and clear $unit."
             rc=1
         fi

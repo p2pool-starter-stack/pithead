@@ -122,9 +122,24 @@ provision_tor_egress_boot_unit() { # <subnet> <tor_ip> [sync-ip ...]
     fi
 }
 
-stop_systemd_unit_state() {
-    sudo systemctl stop "$1" >/dev/null 2>&1 &&
-        sudo systemctl reset-failed "$1" >/dev/null 2>&1
+systemd_unit_record_absent() {
+    local remaining
+    remaining=$(systemctl list-units --all --plain --no-legend "$1" 2>/dev/null) && [ -z "$remaining" ]
+}
+
+clear_systemd_unit_state() {
+    local state attempt
+    if [ "${2:-}" = wait ]; then
+        for ((attempt = 0; ; attempt++)); do
+            state=$(systemctl show -p ActiveState --value "$1" 2>/dev/null) || return 1
+            case "$state" in activating | active | deactivating | reloading) ;; *) break ;; esac
+            [ "$attempt" -lt "${PITHEAD_UNIT_SETTLE_TRIES:-120}" ] || return 1
+            sleep 0.5
+        done
+    elif ! sudo systemctl stop "$1" >/dev/null 2>&1; then
+        systemd_unit_record_absent "$1" || return 1
+    fi
+    sudo systemctl reset-failed "$1" >/dev/null 2>&1 || systemd_unit_record_absent "$1"
 }
 
 removed_systemd_units_absent() {
@@ -142,8 +157,8 @@ remove_tor_egress_boot_unit() {
     unit_dir=$(control_unit_dir)
     [ -e "$unit_dir/$TOR_EGRESS_BOOT_UNIT" ] || return 0
     if ! sudo systemctl disable "$TOR_EGRESS_BOOT_UNIT" >/dev/null 2>&1 ||
-        ! stop_systemd_unit_state "$TOR_EGRESS_BOOT_UNIT"; then
-        warn "egress-boot:stop-failed — could not disable, stop and clear $TOR_EGRESS_BOOT_UNIT."
+        ! clear_systemd_unit_state "$TOR_EGRESS_BOOT_UNIT"; then
+        warn "egress-boot:stop-failed — could not disable, stop and clear $TOR_EGRESS_BOOT_UNIT; its unit file stays so a retry can remove it."
         return 1
     fi
     if ! sudo rm -f "$unit_dir/$TOR_EGRESS_BOOT_UNIT" ||

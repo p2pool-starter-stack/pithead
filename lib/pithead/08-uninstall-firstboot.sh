@@ -96,7 +96,7 @@ stack_uninstall() {
     derived_list=$(printf '%s\n' "${derived_dirs[@]}" "$secret_file" | sort -u | tr '\n' ' ')
 
     warn "DESTRUCTIVE: stops the stack and removes everything pithead put on this host. Deletes no data."
-    log "Removed: containers, networks and images; the caddy_data/wallet_data/tari_wallet_db volumes; this checkout's control-runner units; the egress firewall rules and their pithead-egress.service boot unit and pithead-egress.timer check; the LAN-only source rule, its pithead-lan-guard.service boot unit, pithead-lan-hold.service and pithead-lan.timer check; .env, Caddyfile, build/tari/config.toml and .pithead-first-run-done in $checkout_dir, and: ${derived_list}"
+    log "Removed: containers, networks and images; the caddy_data/wallet_data/tari_wallet_db volumes; this checkout's control-runner and egress-sync units; the egress firewall rules and their pithead-egress.service boot unit and pithead-egress.timer check; the LAN-only source rule, its pithead-lan-guard.service boot unit, pithead-lan-hold.service and pithead-lan.timer check; .env, Caddyfile, build/tari/config.toml and .pithead-first-run-done in $checkout_dir, and: ${derived_list}"
     log "Kept (yours): $checkout_dir/config.json, $checkout_dir/backups/, and the data dirs: ${kept_list:-none recorded}"
     log "Left behind (shared with the machine, not pithead's alone to remove): the apt packages setup installed (jq, openssl, docker.io, docker-compose-v2); the GRUB HugePages cmdline; the runtime HugePages pool."
     if [ "$yes" -ne 1 ]; then
@@ -109,7 +109,7 @@ stack_uninstall() {
     fi
     mutation_lock_acquire uninstall
     remove_host_egress_audit
-    for unit in remove_tor_egress_boot_unit remove_egress_check_units remove_lan_guard_check_units; do "$unit" || units_left=1; done
+    for unit in remove_tor_egress_boot_unit remove_egress_check_units remove_lan_guard_check_units remove_egress_sync_runner; do "$unit" || units_left=1; done
     if down_out=$(docker compose down --remove-orphans -v 2>&1); then
         remove_deactivated_profile_containers
     else
@@ -126,7 +126,8 @@ stack_uninstall() {
     done
     # Removes only THIS checkout's pithead-control units (the ownership check inside).
     # stderr kept: the drain's timeout warning is the message for a request still in flight.
-    CONTROL_DIR="$control_dir" provision_control_runner remove || true
+    CONTROL_DIR="$control_dir" provision_control_runner remove || units_left=1
+    [ "$units_left" -eq 0 ] || error "Uninstall stopped before removing .env: a Pithead systemd unit could not be fully removed; see the warning above. Fix it, then run '$0 uninstall' again."
     # The view-key secret goes first: nothing after it may leave a 0600 key behind.
     rm -f "$secret_file"
     rm -f .env Caddyfile build/tari/config.toml .pithead-first-run-done
@@ -150,7 +151,7 @@ stack_uninstall() {
     fi
     mutation_lock_release
 
-    [ "$units_left" -ne 0 ] || log "Uninstalled."
+    log "Uninstalled."
     log "Every data directory is still here. To delete pithead's data, run:"
     if [ "${#kept_dirs[@]}" -gt 0 ]; then
         local q quoted_kept=""
@@ -169,7 +170,6 @@ stack_uninstall() {
     log "Then, to remove the program itself:${inside}"
     printf '  rm -rf %s\n' "$(uninstall_quote "$checkout_dir")"
     # error, not a bare non-zero return: that would also print the ERR trap's "aborted unexpectedly".
-    [ "$units_left" -eq 0 ] || error "Uninstall finished, but a firewall check timer or service could not be fully removed: see the warning above."
     [ "$failed" -eq 0 ] || error "Uninstall finished, but a derived directory could not be removed: run the command in the warning above."
 }
 

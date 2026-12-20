@@ -21,6 +21,7 @@
         "parse_args",
         "pithead",
         "preflight",
+        "restore",
         "restore_baseline",
         "restore_upgrade_baseline",
         "rig_lock",
