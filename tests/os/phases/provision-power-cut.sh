@@ -169,5 +169,5 @@ _monerod_evidence() {
           d=\$(podman inspect monerod --format '{{range .Mounts}}{{if eq .Destination \"/home/ubuntu/.bitmonero\"}}{{.Source}}{{end}}{{end}}' 2>/dev/null)
           echo \"-- \${d:=/data/pithead/data/monero}/bitmonero.log (last 60 lines) --\"
           tail -n 60 \"\$d/bitmonero.log\" 2>&1" 2>/dev/null |
-        tr -d '\r' | sed 's/^/     | /'
+        tr -d '\r' | os_redact_addr | sed 's/^/     | /'
 }

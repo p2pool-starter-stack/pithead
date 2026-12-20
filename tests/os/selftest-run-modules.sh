@@ -431,7 +431,7 @@ m10_flush_before_cut() { # <phase file>
         END { exit !(poll && flush && cut && poll < flush && flush < cut) }'
 }
 m10_flush_before_cut "$HERE/phases/provision-power-cut.sh" || exit 1
-grep -qF 'verdict=$(m10_height_verdict "$height_before" "$height_after")' "$HERE/phases/provision-power-cut.sh" || exit 1
+grep -qF 'verdict=$(m10_height_verdict "$height_before" "$height_after")' "$HERE/phases/provision-power-cut.sh" && grep -qF "tr -d '\\r' | os_redact_addr" "$HERE/phases/provision-power-cut.sh" || exit 1
 # The DEFINITION line, not the comment that trails it: a reworded comment is not a moved function.
 grep -qE '^ +m10_recovered\(\) \{' "$HERE/phases/provision-power-cut.sh" || exit 1
 # And the recovery call must sit INSIDE the three-cut loop — the property the row claims. Checking

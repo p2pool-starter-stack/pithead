@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash
+# shellcheck source=tests/os/lib/redact-addr.sh
+source "${BASH_SOURCE[0]%/*}/lib/redact-addr.sh"
 # tor's own account of a failed healthcheck (#2359), a recurrence of #1945's unresolved half.
 # Sourced by tests/os/run.sh; uses its _ssh and its indentation idiom. Kept out of
 # failure-evidence.sh, which is already at its docs/dev/file-budget.tsv ceiling — the same
@@ -19,7 +22,7 @@ tor_health_evidence() {
           echo '-- tor healthcheck --'; podman inspect tor --format '{{json .State.Health}}' 2>&1
           echo '-- tor bootstrap and warnings --'; podman logs tor 2>&1 | grep -E 'Bootstrapped|\[warn\]|\[err\]' | tail -40
           echo '-- tor container log --'; podman logs --tail 100 tor 2>&1" |
-        tr -d '\r' | sed 's/^/     | /'
+        tr -d '\r' | os_redact_addr | sed 's/^/     | /'
     case "${PIPESTATUS[0]}" in 124 | 255)
         printf '     | (the guest did not answer: %s)\n' "$(tr -d '\r' <"${SSH_ERR:-/dev/null}" 2>/dev/null | tail -1)"
         ;;
@@ -58,6 +61,15 @@ _th_self_test() {
         printf 'ok: the dump is prefixed so it reads inside the battery output\n'
     else
         printf 'FAIL: the #2359 dump is not prefixed, got: %s\n' "$(cat "$out")"
+        _th_rc=1
+    fi
+    _th_addr=$(printf '4%.0s' {1..94})
+    _ssh() { printf -- '-- tor container state --\nwallet %s ok\n' "$_th_addr"; }
+    tor_health_evidence >"$out"
+    if grep -qF '[redacted-address]' "$out" && ! grep -qF "$_th_addr" "$out"; then
+        printf 'ok: the dump is redacted before it reaches the evidence\n'
+    else
+        printf 'FAIL: the #2359 dump printed an address unredacted, got: %s\n' "$(cat "$out")"
         _th_rc=1
     fi
     # #2725: a guest that does not answer must say so, not print a bare header.
