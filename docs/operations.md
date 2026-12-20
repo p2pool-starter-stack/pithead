@@ -993,9 +993,9 @@ NEWNYM refreshes, a host-gated `tor-recover` state reset, then one Tor container
 60 minutes after the reset. The
 reset runs the host's gates (a reset reason, onion identity checks, the mutation lock and the
 persistent six-hour cooldown) and backs up state before resetting guards. A refused or failed reset
-is logged and alerted. When Docker reports Tor's start time, the alert says whether the host restarted Tor before it failed: a refused reset
+is logged and alerted. When Docker reports Tor's start time, the alert says whether Tor started while the reset was pending: a refused reset
 leaves Tor untouched, while a reset that fails its final Monero peer check has already restarted Tor
-with the new state. That host restart counts as the heal's own, so it does not open a fresh outage
+with the new state. Any Tor start between the request and its result counts as the heal's own, so it does not open a fresh outage
 window. Unless a guard rotation preceded the reset, the next round performs the restart, which also re-dials
 a running local Monero once Tor's start is confirmed. The reset and the restart share a cap of four
 per rolling 24 hours. After a guard rotation the heal never restarts Tor, because that re-picks the same refusing state at
@@ -1039,7 +1039,7 @@ asks the host to write a `tor-heal-exhausted` entry to its audit log, then keeps
 every 15 minutes and re-alerts at most once an hour — naming that it is past its cap and how long
 the outage has lasted — until a probe passes, which sends one recovery notice and clears the
 exhausted state. A Tor start the monitor did not cause (an operator, `./pithead` or
-Docker restart) opens a fresh outage window and resets the clock, budget and cooldown, so a Tor that
+Docker restart, outside a pending state reset) opens a fresh outage window and resets the clock, budget and cooldown, so a Tor that
 restarts more often than every 5 minutes never reaches an action or the warning. DIY installs stay opt-in; appliances enable `tor.auto_heal` when the key is absent. A confirmed
 state reset sends one alert per outage explaining the circuit state and guard reset.
 

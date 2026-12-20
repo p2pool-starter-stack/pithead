@@ -118,6 +118,23 @@ async def test_failed_state_recovery_after_rotation_that_restarted_tor_does_not_
     assert rig.healer._attempts > NEWNYM_ATTEMPTS + 1
 
 
+async def test_refused_state_recovery_with_an_unchanged_tor_start_reports_no_host_restart():
+    rig = _Rig()
+    rig.saturated = True
+    rig.newnym_result = {"status": "applied", "action": "tor-dropguards"}
+    rig.recover_result = {"status": "rejected", "error": "cooldown"}
+    rig.healer._notify = AsyncMock(return_value=True)
+    await rig.spend_newnyms()
+    await rig.step(False, DISRUPTIVE_SPACING_SEC)
+    assert rig.healer._pending_recovery == "tor-recover"
+    await rig.step(False)
+    message = rig.healer._notify.await_args.args[0]
+    assert "Tor state recovery refused or failed: cooldown." in message
+    assert "Tor is not restarted after a guard rotation." in message
+    assert "after the host restarted Tor" not in message
+    assert rig.docker.calls == []
+
+
 async def test_recovered_egress_after_rotation_clears_the_restart_ban():
     now = [1000.0]
     ok = [False]
