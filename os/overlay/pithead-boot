@@ -320,15 +320,13 @@ if [ -f .restore-pending ]; then
     rm -f .restore-pending || fail_boot "the carried restore marker could not be cleared"
 fi
 
-# Physical-presence configuration channel (#786 sub-issue D): a removable stick carrying a
-# validated pithead-config.json is applied here, before render, so a changed config drives the
-# rest of this boot. Credential-less by design (hands on the machine is the whole authorization —
-# see docs/appliance.md and pithead-media-config's own header) and never fatal to boot: a missing
-# stick, a rejected file, or an operator-cancelled change all fall through to the normal path.
 /usr/local/sbin/pithead-media-config
 
+wait_lan_ipv4
+rendered_addresses=$(boot_addresses)
 export PITHEAD_REMOTE_NODE_MIGRATION=1
 ./pithead render || fail_boot "the derived config could not be rendered"
+record_boot_addresses "$rendered_addresses"
 boot_remote_node_notice
 schema_hold_arm || fail_boot "the dashboard schema hold marker could not be written"
 if [ "$hold_chain" = 1 ]; then
