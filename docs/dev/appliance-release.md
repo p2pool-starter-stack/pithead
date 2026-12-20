@@ -54,7 +54,7 @@ Compose builds at v5.8.0, whose containerd v2.4.2 clears
 `COMPOSE_GO_RAISES` raises x/net to v0.64.0 for
 [CVE-2026-78661](https://github.com/p2pool-starter-stack/pithead/issues/3931),
 [CVE-2026-97044 and CVE-2026-97047](https://github.com/p2pool-starter-stack/pithead/issues/4798) and klauspost/compress
-from v1.20.0 to v1.20.2 (#4713); Compose v5.8.0 already selects x/mod v0.41.0 and grpc v1.85.0.
+from v1.20.0 to v1.20.2 (#4713).
 `COSIGN_GO_RAISES` raises x/net to v0.64.0 (#4798) and klauspost/compress from v1.20.1 to v1.20.2
 (#4713): Cosign v3.1.5 already selects x/mod v0.42.0, grpc v1.84.0
 and go-jose/v4 v4.1.9 (the fix for
