@@ -215,7 +215,7 @@ case "\$*" in "list tables") exit 0 ;; esac
 exit 1
 EOF2
 chmod +x "$ER"/bin/*
-er_rc() { # <uid> [SUDO_REFUSE]
+er_rc() {
     local rc=0
     : >"$ER/sudo.log"
     : >"$ER/nft.log"
