@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
-# Dependency-free test suite for pithead (no bats required).
-# Mixes unit tests (sourcing pithead and calling its functions) with black-box CLI tests
-# (running a sandboxed copy of pithead with docker/sudo stubbed out).
 # Usage: tests/stack/run.sh [BLOCK]
 #   (none)  every block in turn, each in its own bash process, then the summed verdict
 #   BLOCK   one block, 1..STACK_BLOCKS: what each leg of the Shell workflow's matrix runs
-#
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STACK_BLOCKS=5
@@ -64,6 +60,8 @@ if in_block 1; then
     _d0=$((PASS + FAIL)) && source "$HERE/test-suite-blocks.sh" && domain_ran test-suite-blocks.sh "$_d0" "$?" || domain_ran test-suite-blocks.sh "$_d0" "$?"
     # shellcheck source=tests/stack/doctor/test-doctor.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/doctor/test-doctor.sh" && domain_ran test-doctor.sh "$_d0" "$?" || domain_ran test-doctor.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/doctor/test-doctor-disk.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/doctor/test-doctor-disk.sh" && domain_ran test-doctor-disk.sh "$_d0" "$?" || domain_ran test-doctor-disk.sh "$_d0" "$?"
     # shellcheck source=tests/stack/doctor/test-doctor-wallet.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/doctor/test-doctor-wallet.sh" && domain_ran test-doctor-wallet.sh "$_d0" "$?" || domain_ran test-doctor-wallet.sh "$_d0" "$?"
     # shellcheck source=tests/stack/doctor/test-doctor-onions.sh disable=SC2015

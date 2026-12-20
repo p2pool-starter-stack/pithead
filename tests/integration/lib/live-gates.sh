@@ -15,6 +15,24 @@ _pred_worker_set_capture() { # expected set, output variable in the caller
     [ "$observed" = "$1" ] || return 1
     printf -v "$2" '%s' "$observed"
 }
+run_image_upgrade_chain_probe() {
+    [ -z "${IMAGE_UPGRADE_CHAIN_PROBE:-}" ] || bash -c "$IMAGE_UPGRADE_CHAIN_PROBE" >/dev/null 2>&1 ||
+        it_fail "the local-chain probe read the chain directory while the candidate ran" "the probe command failed"
+}
+
+upgrade_miner_stall_diagnostic() {
+    local pid sockets journal
+    pid="$(rx 'systemctl show xmrig.service -p MainPID --value' 2>/dev/null)" || pid=unavailable
+    sockets="$(rx "ss -Hnt state established | awk '\$3 ~ /:3333\$/ || \$4 ~ /:3333\$/ {n++; if (\$1 + 0 > m) m = \$1 + 0} END {print n + 0, m + 0}'" 2>/dev/null)" || sockets=unavailable
+    journal="$(rx 'journalctl -u xmrig.service -n 4 --no-pager -o cat' 2>/dev/null | cut -c1-120 | redact | tr '\n' '|')" || journal=unavailable
+    it_log "miner stall diagnostic: xmrig MainPID=${pid:-unavailable}; connections on :3333 and largest Recv-Q=${sockets:-unavailable}; xmrig journal tail=${journal:-unavailable}"
+}
+
+upgrade_workers_not_returned() {
+    it_fail "workers returned after image upgrade" "the exact pre-upgrade worker set did not return"
+    upgrade_miner_stall_diagnostic
+}
+
 run_image_upgrade() {
     # shellcheck disable=SC2034 # read by lib.sh's reporters to label assertions and artifacts
     IT_CURRENT_SCENARIO="image-upgrade"
@@ -201,7 +219,7 @@ run_image_upgrade() {
         after_workers="$(worker_names)"
     else
         wait_for "${BOUND_RECONNECT:-480}" 5 "the exact pre-upgrade worker set" _pred_worker_set_capture "$before_workers" after_workers ||
-            it_fail "workers returned after image upgrade" "the exact pre-upgrade worker set did not return"
+            upgrade_workers_not_returned
     fi
     [ "$SKIP_MINING_ASSERTS" = "1" ] || wait_hashes_flowing 360 || it_fail "hashes resumed after image upgrade" "stratum hashes stayed idle"
 
@@ -258,6 +276,7 @@ run_image_upgrade() {
     assert_eq "persistent mounts stayed stable or moved to the candidate's copied internal state" \
         "$(normalized_stateful_mounts "$UPGRADE_CANDIDATE_DIR" "$(stateful_mounts)")" \
         "$(normalized_stateful_mounts "$UPGRADE_BASELINE_DIR" "$before_mounts")"
+    run_image_upgrade_chain_probe
     assert_eq "captured Monero chain prefix survived the upgrade" "$(monero_block_identity "$((before_monero - 1))")" "$before_monero_id"
     assert_eq "Tari chain identity survived the upgrade" "$(tari_block_identity "$before_tari")" "$before_tari_id"
     if chain_tip_valid "$after_monero_tip" && height_continues "$before_monero" "$after_monero"; then
