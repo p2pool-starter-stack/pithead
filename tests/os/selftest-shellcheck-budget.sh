@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
+git_vars_text=$(git rev-parse --local-env-vars)
+mapfile -t git_vars <<<"$git_vars_text"
+unset "${git_vars[@]}"
+
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 : "${TMPDIR:=/tmp}"
 T=$(mktemp -d "$TMPDIR/shellcheck-budget'q.XXXXXX")
@@ -45,8 +49,7 @@ export SC_PIN SHFMT_PIN SC_CALLS
 calls=$SC_CALLS
 fakebin="$T/bin"
 repo="$T/repo"
-caller="$T/caller"
-mkdir -p "$fakebin" "$repo/scripts/lint" "$repo/tests/os/legs" "$caller"
+mkdir -p "$fakebin" "$repo/scripts/lint" "$repo/tests/os/legs"
 cat >"$fakebin/shellcheck" <<'EOF'
 #!/usr/bin/env bash
 if [ "${1:-}" = --version ]; then
@@ -71,22 +74,12 @@ odd='tests/os/odd name;touch INJECTED.sh'
 for f in pithead tests/os/run.sh $fixture_dir/peer.sh $fixture_dir/legs/leg.sh; do
     printf '#!/usr/bin/env bash\n' >"$repo/$f"
 done
-printf 'caller\n' >"$caller/tracked"
-git -C "$caller" init -q
-git -C "$caller" add tracked
-printf 'stray\n' >"$caller/untracked"
-cp "$caller/.git/index" "$T/caller-index"
-export GIT_DIR="$caller/.git" GIT_WORK_TREE="$caller" GIT_INDEX_FILE="$caller/.git/index"
-while IFS= read -r git_var; do
-    unset "$git_var"
-done < <(git rev-parse --local-env-vars)
 git -C "$repo" init -q
 git -C "$repo" add -A
 printf '#!/usr/bin/env bash\n' >"$repo/$odd"
 : >"$calls"
 PATH="$fakebin:$PATH" make -s -C "$repo" -o pithead lint-sh >"$T/make.out" 2>&1 || fail "make lint-sh with recording shellcheck failed: $(tail -5 "$T/make.out" | tr -d '\000')"
 
-cmp -s "$T/caller-index" "$caller/.git/index" || fail "the fixture changed the caller's git index"
 [ ! -e "$repo/INJECTED.sh" ] || fail 'a filename with shell punctuation ran as a command'
 calls_for() {
     grep -F -x -c -- "$1" "$calls" || true

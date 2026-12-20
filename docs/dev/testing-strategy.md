@@ -764,7 +764,13 @@ Two host-level constraints apply to the container itself:
   files that are each linted on their own, and following them took 44 s on an idle machine and
   crossed the budget on loaded runners (#4669). Its variables read only by those files carry
   `# shellcheck disable=SC2034`. `tests/os/selftest-shellcheck-budget.sh` runs the real
-  `lint-sh` recipe with a recording shellcheck and checks that selection.
+  `lint-sh` recipe with a recording shellcheck and checks that selection. Its fixture is a
+  scratch git repository, and a hook or wrapper can run it with `GIT_INDEX_FILE` or `GIT_DIR`
+  set, so it first clears every variable `git rev-parse --local-env-vars` lists.
+  `tests/os/selftest-shellcheck-budget-git-env.sh` runs it under an inherited `GIT_INDEX_FILE`,
+  `GIT_DIR` with `GIT_WORK_TREE`, and `GIT_COMMON_DIR` with `GIT_OBJECT_DIRECTORY`, each pointed
+  at a scratch repository. It requires a PASS each time and an unchanged repository afterwards,
+  with the index byte-identical.
 - **The Docker socket.** Tiers 1 (netwatch), 3, `test-compose` and `lint-proto` all shell out to
   Docker, so the container is given the host's socket. That is host-root-equivalent access by
   itself; it is the same trust the tiers already need when run directly on the host.
