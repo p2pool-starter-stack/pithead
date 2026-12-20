@@ -40,6 +40,17 @@ inside the dashboard container against zero-peer stats and the real container co
 P2Pool container to restart and be running. Peer-loss detection itself is proved by the `fault-injection` e2e leg.
 `selftest-pool-heal.sh` exercises the phase wrapper without a guest.
 
+The opt-in `api-poll` phase (#4887) provisions a guest and counts the Podman API service's journal
+lines for one hour: `GET .../containers/<name>/json` inspect lines (also per container), `_ping`
+lines and `Podman API` service starts. It then stops the dashboard for five minutes and requires
+inspect lines to stop while `_ping` lines continue, and stops both socket proxies for two minutes
+and requires both to stop. That names the dashboard collector as the inspect client and the proxy
+healthchecks as the `_ping` client. After restoring the containers it requires `podman inspect` to
+report a health status for every running container with a healthcheck, and the dashboard collector
+to read container health through the proxy. The phase runs for about two hours after provisioning:
+submit it with `--timeout-minutes 240`. `selftest-api-poll.sh` exercises the phase wrapper without
+a guest.
+
 The opt-in `monerod-redial` phase (#4157) provisions a local-node guest and strands only that guest's monerod. It runs the
 dashboard's `MonerodRedial` restart in the dashboard container against the real container control path, strands monerod and restarts the Tor
 container outside the healer (the re-dial must record the `tor-start` reason within 15 minutes of Tor being healthy), then repeats a peerless strand until the three-restart daily budget is spent. A strand
