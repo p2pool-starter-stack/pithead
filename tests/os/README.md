@@ -122,10 +122,11 @@ PITHEAD_REGISTRY=<host:port> PITHEAD_REGISTRY_CA=<ca.crt> PITHEAD_REGISTRY_COSIG
     os/build-image.sh --ssh /tmp/pithead-os-test.pub # battery runs as root and uses root's key
 os/rauc/mkimage.sh --dev                      # bootable image -> os/rauc/build/system.img
 sudo env PITHEAD_REGISTRY=<host:port> PITHEAD_REGISTRY_CA=<ca.crt> PITHEAD_REGISTRY_COSIGN_PUB=<cosign.pub> \
+    PITHEAD_OS_PAYOUT_MONERO=<monero-address> PITHEAD_OS_PAYOUT_TARI=<tari-address> \
     tests/os/run.sh --image os/rauc/build/system.img
 ```
 
-`sudo` resets the environment (`env_reset`), so the override has to be passed THROUGH it — the phases carry those inputs through both `_build_image` and its static image verification, so an exported variable that sudo drops produces exactly the zero-container appliance this avoids.
+`sudo` resets the environment (`env_reset`), so the override, and both payout variables, have to be passed THROUGH it — the phases carry those inputs through both `_build_image` and its static image verification, so an exported variable that sudo drops produces exactly the zero-container appliance this avoids.
 
 `PITHEAD_REGISTRY` is not optional on a tree whose `VERSION` is unreleased, and that is the usual
 case here. Only the wizard's dashboard image is baked into the appliance, so at first boot every
@@ -628,7 +629,7 @@ forgot.
 
 The battery has no wallet defaults. `PITHEAD_OS_PAYOUT_MONERO` and `PITHEAD_OS_PAYOUT_TARI` are
 required on every run and every phase; the test host passes in the owner's addresses. When either
-is unset or empty, `run.sh` exits 2 before `require_host`, before any guest exists, naming the
+is unset or empty, `run.sh` exits non-zero before `require_host`, before any guest exists, naming the
 missing variable and never a value. Every guest the battery configures pays those wallets,
 including the media sticks, whose guest never reaches a chain node. GitHub-hosted checks run no
 battery, so they need neither variable.

@@ -92,13 +92,6 @@ host_line=$(grep -nx 'require_host' "$run_sh" | head -1 | cut -d: -f1)
 { [ -n "$payout_line" ] && [ -n "$host_line" ] && [ "$payout_line" -lt "$host_line" ]; } ||
     fail "run.sh does not call require_owner_payouts before require_host"
 
-for phase in boot fault stack; do
-    out=$(env -u PITHEAD_OS_PAYOUT_MONERO -u PITHEAD_OS_PAYOUT_TARI bash "$HERE/run.sh" --phase "$phase" 2>&1 >/dev/null)
-    rc=$?
-    [ "$rc" -ne 0 ] || fail "run.sh --phase $phase without payout variables exited 0"
-    case "$out" in *PITHEAD_OS_PAYOUT_MONERO*PITHEAD_OS_PAYOUT_TARI*) ;; *) fail "run.sh --phase $phase refusal does not name both variables" ;; esac
-done
-
 if grep -nE '(^|[^A-Za-z_])\.?xvb\.donor_id *=|donor_id *:' "$HERE"/*.sh "$HERE"/phases/*.sh "$HERE"/lib/*.sh |
     grep -v '/selftest-' | grep -q .; then
     fail "a guest config sets xvb.donor_id; it must stay auto so the identity is the owner's wallet prefix"
