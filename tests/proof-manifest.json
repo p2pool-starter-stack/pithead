@@ -311,8 +311,6 @@
         "tests/os/selftest-pool-heal.sh",
         "tests/os/selftest-poweroff-wait.sh",
         "tests/os/selftest-provision-legs.sh",
-        "tests/os/selftest-provision-legs.sh",
-        "tests/os/selftest-provision-legs.sh",
         "tests/os/selftest-realupgrade.sh",
         "tests/os/selftest-recovery-bundle.sh",
         "tests/os/selftest-require-complete.sh",
