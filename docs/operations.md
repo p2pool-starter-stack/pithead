@@ -968,8 +968,8 @@ interactive confirmation; setup preserves the main defaults rather than rewritin
 Expected in the Tor-only stack: `monerod` and Tari resolve peer addresses themselves and dial
 those literals through Tor's SOCKS port, and the Tor 0.4.9 in the image logs, rate-limited,
 `Your application (using socks4 to port 18080) is giving Tor only an IP address` for `monerod`; Tari's
-warning reads `using socks5 to port 18189`. No torrc switch that silences it. The old `WarnUnsafeSocks` option
-was removed upstream long before 0.4.9; setting it today only adds a `Skipping obsolete
+warning reads `using socks5 to port 18189`. Tor has no dedicated replacement for `WarnUnsafeSocks`,
+which was removed upstream long before 0.4.9; setting it today only adds a `Skipping obsolete
 configuration option` line at every start (#4755). The warning costs no privacy: the dials it
 describes still leave through Tor, and the name-based lookups that could leak are disabled per
 [Privacy](privacy.md).
