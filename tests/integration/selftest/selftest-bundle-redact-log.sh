@@ -347,6 +347,13 @@ body_redacted "a generic NAME_TOKEN=<value> pair is redacted" "export WEBHOOK_TO
 body_redacted "a bare KEY=<value> pair is redacted" "KEY=s3cr3tKeyValue" "s3cr3tKeyValue"
 body_kept "the name of a redacted NAME=VALUE pair survives" "MINOTARI_WALLET_VIEW_PRIVATE_KEY=$HEX64" "MINOTARI_WALLET_VIEW_PRIVATE_KEY=[redacted]"
 
+OUT="$(printf 'PASSWORD=ab\377cdsecretvalue\n' | LC_ALL=C.UTF-8 brl)"
+case "$OUT" in
+*secretvalue*) it_fail "a value after an invalid UTF-8 byte is redacted in a UTF-8 locale" "value survived: $OUT" ;;
+*) it_pass "a value after an invalid UTF-8 byte is redacted in a UTF-8 locale" ;;
+esac
+body_redacted "a NAME=VALUE pair after a non-word character is redacted" "(DB_PASSWORD=s3cr3tPw)" "s3cr3tPw"
+
 echo "== unit: a NAME=VALUE pair without a credential suffix survives (#4888) =="
 body_kept "MINOTARI_NETWORK=mainnet survives" "MINOTARI_NETWORK=mainnet" "MINOTARI_NETWORK=mainnet"
 body_kept "TZ=UTC survives" "TZ=UTC" "TZ=UTC"

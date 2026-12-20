@@ -91,7 +91,7 @@ bundle_redact_env() {
 }
 
 bundle_redact_log() {
-    sed -E -e "$BUNDLE_REDACT_SED"
+    LC_ALL=C sed -E -e "$BUNDLE_REDACT_SED"
 }
 
 stack_support_bundle() {
