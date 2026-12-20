@@ -2,14 +2,19 @@
 
 set -Eeuo pipefail
 
-SWEEP_ISSUE_TITLE="Shipped-image CVE sweep (daily report)"
+SWEEP_ISSUE_TITLE="Shipped-image CVE sweep (weekly report)"
 
 SWEPT_IMAGES="monero p2pool tor xmrig-proxy dashboard os-rootfs"
 
 SEVERITY_LABEL="HIGH/CRITICAL"
 
 usage() {
-    sed -n '/^# Usage:/,/^$/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    cat <<'EOF'
+usage: shipped-image-sweep-report.sh <dir>       render the tracking-issue body for the scan artifacts in <dir>;
+                                                 exit 1 when the sweep did not cover every shipped image
+       shipped-image-sweep-report.sh --title     print the tracking issue's title and nothing else
+       shipped-image-sweep-report.sh --self-test run the offline fixtures
+EOF
 }
 
 # --- render helpers ---------------------------------------------------------------------------

@@ -147,7 +147,8 @@ and MISSED after one full declared period. LATE is informational and MISSED is a
 neither makes the watcher fail. A schedule with no history gets one full period from the commit that
 declared its cron before it can be MISSED. Every MISSED row names its nominal slot and links the runs
 that bound the gap; when the gap starts at the declaration boundary, it names that boundary and the
-first observed run. The issue also keeps the sweep result and its six most recent runs.
+first observed run. The history request returns the newest 100 runs; when a workflow has more, the
+oldest fetched run is the boundary, so a long daily history is not reported as missed. The issue also keeps the sweep result and its six most recent runs.
 Six rows rather than one because a single red says little and a streak says the gate has stopped
 being an instrument — the weekly link check was red for nine consecutive Mondays before anyone noticed
 ([#1419](https://github.com/p2pool-starter-stack/pithead/issues/1419)).
@@ -169,21 +170,36 @@ lists every other workflow whose newest completed scheduled run is not green, so
 hide CVEs. Only a `success` conclusion is green: a cancelled or skipped run, including a job
 cancelled at its timeout, is listed. The issue closes itself once the next scheduled run of every
 listed workflow is green. When the watch could not read any workflow's history, the step fails and
-the issue is left as it was rather than closed.
+the issue is left as it was rather than closed. A history that is readable for some workflows still raises the alert, and the
+alert step runs even when the cadence report or its issue update failed.
+
+Every tracker is found by its exact title among open issues opened by `github-actions[bot]`
+(`scripts/watch/find-open-issue.sh`; `TRACKER_AUTHOR` overrides it), so an issue someone else opens
+under the same title is never edited or closed.
 
 ## The daily security sweep
 
 [`security-sweep.yml`](../../.github/workflows/security-sweep.yml) runs every day at 05:30 UTC and
 never fails a pull request. For `develop`, `main` and every `develop-v*` branch it checks the ref out
-and runs osv-scanner over its lockfiles (fixable HIGH and CRITICAL advisories only) and online zizmor
+and runs osv-scanner over its tracked `uv.lock`, `package-lock.json`, `Cargo.lock` and `go.mod` files
+(fixable HIGH and CRITICAL advisories only; an advisory with no severity label is ranked by the
+scanner's CVSS group score, 7.0 and above being HIGH) and online zizmor
 over its workflows, then keeps one `security`-labelled issue per ref up to date: edited in place, one
 comment when the finding set changes, closed when the ref is clean. The issue lists the lockfile
 advisories, which are public upstream data, and gives the workflow findings only as a count by
-severity: a maintainer reviews those and reports any real one privately. A run goes red only when a
+severity, plus a SHA-256 fingerprint of the findings' audit names and locations, so a replaced
+finding of the same severity still counts as a change. The fingerprint reveals nothing that running
+zizmor on the public workflows would not; a maintainer reviews the findings and reports any real one
+privately. A run goes red only when a
 scan could not run or its report could not be read; that ref's issue then stays as it was, and the
 other refs are still reported.
 Vulnerabilities in the monerod, p2pool and xmrig-proxy binaries are not detected by any scanner here;
 `pin-watch.yml` only reports newer upstream releases.
+
+The same workflow runs the published-image sweep (`sweep-shipped`) every day. Its tracker keeps the
+title "Shipped-image CVE sweep (weekly report)" because that title is the lookup key: renaming it
+would leave the previous workflow, after a revert, filing a second issue. A sweep with a missing
+image still publishes its report, marked UNCHECKED, and then fails the run.
 
 ## Published images: GHCR, single-tag model
 

@@ -19,6 +19,11 @@ exit 1
 S
 printf 'echo "Every third-party image pin matches."\n' >"$t/pins-ok.sh"
 printf 'echo "1 lookup(s) unchecked"; exit 1\n' >"$t/pins-bad.sh"
+cat >"$t/pins-drift.sh" <<'S'
+echo "MISMATCH: caddy:2.11.9"
+[ "${RESOLVE_PINS_MISMATCH_OK:-0}" = 1 ] || exit 1
+echo "1 pin(s) mismatched (reported, not failed)."
+S
 run() { PIN_WATCH="$t/$1" RESOLVE_PINS="$t/$2" bash scripts/watch/pin-watch-report.sh "$t/out.md"; }
 
 run watch-ok.sh pins-ok.sh && rc=0 || rc=$?
@@ -30,6 +35,10 @@ run watch-ok.sh pins-bad.sh && rc=0 || rc=$?
 check "a digest lookup that cannot run fails the report" "$rc" "1"
 check "a failed digest lookup drops the fresh success stamp" "$(grep -c '^_Last fully successful check:' "$t/out.md")" "0"
 check "a failed digest lookup is still published" "$(grep -c 'lookup(s) unchecked' "$t/out.md")" "1"
+
+run watch-ok.sh pins-drift.sh && rc=0 || rc=$?
+check "a re-pointed tag is reported in report mode without failing" "$rc" "0"
+check "a re-pointed tag is named in the report" "$(grep -c '^MISMATCH: caddy:2.11.9' "$t/out.md")" "1"
 
 run watch-bad.sh pins-ok.sh && rc=0 || rc=$?
 check "a failed pin lookup fails the report" "$rc" "1"

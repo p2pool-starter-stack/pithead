@@ -76,7 +76,7 @@ jobs:
           mkdir -p out
           printf '%s\n' "$REF" >out/ref.txt
           args=()
-          while IFS= read -r f; do args+=(-L "src/$f"); done < <(git -C src ls-files 'uv.lock' '*/uv.lock' 'package-lock.json' '*/package-lock.json' 'Cargo.lock' '*/Cargo.lock')
+          while IFS= read -r f; do args+=(-L "src/$f"); done < <(git -C src ls-files 'uv.lock' '*/uv.lock' 'package-lock.json' '*/package-lock.json' 'Cargo.lock' '*/Cargo.lock' 'go.mod' '*/go.mod')
           [ "${#args[@]}" -gt 0 ] || { echo "::error::no lockfile found at $REF — nothing was scanned"; exit 1; }
           rc=0
           "$RUNNER_TEMP/osv-scanner" scan source "${args[@]}" --format json --output-file out/osv.json || rc=$?
@@ -89,7 +89,8 @@ jobs:
           set -Eeuo pipefail
           "$RUNNER_TEMP/zizmor" --format json --no-exit-codes src/.github/workflows/ >"$RUNNER_TEMP/zizmor.json"
           jq -e 'type == "array"' "$RUNNER_TEMP/zizmor.json" >/dev/null
-          jq -c -f scripts/watch/zizmor-severities.jq "$RUNNER_TEMP/zizmor.json" >out/zizmor.json
+          fp="$(jq -c -f scripts/watch/zizmor-identities.jq "$RUNNER_TEMP/zizmor.json" | sha256sum | cut -d' ' -f1)"
+          jq -c --arg fp "$fp" -f scripts/watch/zizmor-severities.jq "$RUNNER_TEMP/zizmor.json" >out/zizmor.json
       - name: Upload this ref's scan output
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -215,8 +216,8 @@ jobs:
         id: report
         run: |
           set -uo pipefail
-          bash scripts/watch/shipped-image-sweep-report.sh shipped-sweep >report.md
-          rc=$?
+          rc=0
+          bash scripts/watch/shipped-image-sweep-report.sh shipped-sweep >report.md || rc=$?
           [ -s report.md ] || { echo "The shipped-image sweep produced no report at all — see the run log." >report.md; rc=1; }
           echo "rc=$rc" >>"$GITHUB_OUTPUT"
       - name: Publish it to the tracking issue
@@ -227,7 +228,7 @@ jobs:
           set -Eeuo pipefail
           TITLE="$(bash scripts/watch/shipped-image-sweep-report.sh --title)"
           body=$(cat report.md)
-          for t in "$TITLE" "Shipped-image CVE sweep (weekly report)"; do n=$(bash scripts/watch/find-open-issue.sh "$t"); [ -z "$n" ] || break; done
+          n=$(bash scripts/watch/find-open-issue.sh "$TITLE")
           if [ "$RC" = "0" ]; then
             body="$body"$'\n\n'"_Last fully successful sweep: $(date -u +%F)_"
           elif [ -n "$n" ]; then
@@ -237,7 +238,7 @@ jobs:
             fi
           fi
           if [ -n "$n" ]; then
-            gh issue edit "$n" --title "$TITLE" --add-label security --body "$body"
+            gh issue edit "$n" --add-label security --body "$body"
             echo "updated #$n"
           else
             gh issue create --title "$TITLE" --label security --body "$body"

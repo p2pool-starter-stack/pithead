@@ -1,1 +1,1 @@
-[.[] | {determinations: {severity: .determinations.severity}}]
+{fingerprint: $fp, findings: [.[] | {severity: (.determinations.severity // "Unknown")}]}

@@ -23,24 +23,35 @@ title_ref() { printf 'Security sweep: vulnerable dependencies or workflows on %s
 
 osv_rows() {
     jq -r '
-        [.results[]?.packages[]? | . as $p | .vulnerabilities[]? |
+        def rank: {"CRITICAL": 4, "HIGH": 3, "MODERATE": 2, "MEDIUM": 2, "LOW": 1}[ascii_upcase] // 0;
+        def scored: (tonumber? // null) as $n
+            | if $n == null then "UNKNOWN" elif $n >= 9 then "CRITICAL" elif $n >= 7 then "HIGH"
+              elif $n >= 4 then "MODERATE" elif $n > 0 then "LOW" else "UNKNOWN" end;
+        [.results[]?.packages[]? | . as $p | ($p.groups // []) as $groups | .vulnerabilities[]? | . as $v |
             (([.affected[]?.ranges[]?.events[]?.fixed] | map(select(. != null)) | unique | join(", "))) as $fixed |
+            ([$groups[] | select(any(((.ids // []) + (.aliases // []))[]; . == $v.id)) | (.max_severity // "" | tostring | scored)]
+             + [($v.database_specific.severity // "UNKNOWN") | tostring | ascii_upcase]
+             | max_by(rank)) as $sev |
             {id, cve: ((.aliases // []) | map(select(startswith("CVE-"))) | .[0] // "-"),
-             pkg: $p.package.name, ver: $p.package.version, sev: (.database_specific.severity // "UNKNOWN"), fixed: $fixed}
+             pkg: $p.package.name, ver: $p.package.version, sev: $sev, fixed: $fixed}
             | select((.sev == "HIGH" or .sev == "CRITICAL") and .fixed != "")]
         | unique_by(.id + .pkg + .ver) | sort_by(.pkg, .id)[]
         | [.id, .cve, .pkg, .ver, .sev, .fixed] | @tsv' "$1"
 }
 
+zizmor_valid() {
+    jq -e 'type == "object" and (.fingerprint | type) == "string" and (.fingerprint | length) > 0 and (.findings | type) == "array"' "$1" >/dev/null 2>&1
+}
+
 zizmor_rows() {
-    jq -e 'type == "array"' "$1" >/dev/null 2>&1 || return 1
-    jq -r '.[] | .determinations.severity // "Unknown"' "$1"
+    zizmor_valid "$1" || return 1
+    jq -r '.findings[] | .severity // "Unknown"' "$1"
 }
 
 hash_of() { sort | cksum | cut -d' ' -f1; }
 
 render_ref() {
-    local dir="$1" ref osv zz table="" n=0 hash run
+    local dir="$1" ref osv zz fp table="" n=0 hash run
     ref="$(cat "$dir/ref.txt")"
     run="${RUN_URL:-}"
     if [ ! -s "$dir/osv.json" ] || [ ! -s "$dir/zizmor.json" ]; then
@@ -50,7 +61,9 @@ render_ref() {
     osv="$(osv_rows "$dir/osv.json")" || return 1
     zz="$(zizmor_rows "$dir/zizmor.json")" || return 1
     [ -n "$osv$zz" ] || return 0
-    hash="$(printf '%s\n%s\n' "$osv" "$zz" | grep -v '^$' | cut -f1-4 | hash_of)"
+    fp=""
+    [ -z "$zz" ] || fp="zizmor $(jq -r .fingerprint "$dir/zizmor.json")"
+    hash="$(printf '%s\n%s\n' "$osv" "$fp" | grep -v '^$' | cut -f1-4 | hash_of)"
     if [ -n "$osv" ]; then
         n=$((n + $(printf '%s\n' "$osv" | wc -l)))
         table="${table}Fixable HIGH or CRITICAL advisories in lockfile dependencies:"$'\n\n'
@@ -73,7 +86,7 @@ render_ref() {
 
 render_red() {
     local rows hash
-    jq -e '(.workflows | type) == "array" and (.workflows | length) > 0' "$1" >/dev/null 2>&1 || return 1
+    jq -e '(.workflows | type) == "array" and any(.workflows[]; (.runs | type) == "array")' "$1" >/dev/null 2>&1 || return 1
     rows="$(jq -r '.workflows[] | select(.path != ".github/workflows/scheduled-run-watch.yml") |
         if .runs == null then [.path, "unknown", "-", "history could not be read"]
         else ([.runs[] | select(.status == "completed")] | sort_by(.createdAt) | reverse | .[0]) as $r |
@@ -126,10 +139,15 @@ if [ "${1:-}" = "--self-test" ]; then
     }
     t="$(mktemp -d)"
     trap 'rm -rf "$t"' EXIT
+    here="$(dirname "${BASH_SOURCE[0]}")"
+    reduce() {
+        jq -c --arg fp "$(jq -c -f "$here/zizmor-identities.jq" "$1" | sha256sum | cut -d' ' -f1)" -f "$here/zizmor-severities.jq" "$1"
+    }
     mkdir "$t/r"
     echo develop-v9.9.9 >"$t/r/ref.txt"
     echo '{"results":[]}' >"$t/r/osv.json"
-    echo '[]' >"$t/r/zizmor.json"
+    echo '[]' >"$t/raw0.json"
+    reduce "$t/raw0.json" >"$t/r/zizmor.json"
     st "a clean ref renders nothing" "$(render_ref "$t/r" | wc -c | tr -d ' ')" "0"
     cat >"$t/r/osv.json" <<'E'
 {"results":[{"packages":[{"package":{"name":"lodash","version":"4.17.15"},"vulnerabilities":[
@@ -141,23 +159,40 @@ E
     st "only fixable HIGH/CRITICAL is listed" "$(printf '%s' "$out" | grep -c 'GHSA-')" "1"
     st "the body carries the six headings" "$(printf '%s' "$out" | grep -c '^## ')" "6"
     st "the marker is first" "$(printf '%s' "$out" | head -1 | cut -c1-14)" "<!-- findings:"
-    cat >"$t/r/zizmor.json" <<'E'
-[{"ident":"template-injection","desc":"code injection","determinations":{"severity":"High"},"locations":[{"symbolic":{"key":{"Local":{"given_path":".github/workflows/a.yml"}}},"concrete":{"location":{"start_point":{"row":6}}}}]}]
+    cp "$t/r/osv.json" "$t/osv-ghsa.json"
+    cat >"$t/r/osv.json" <<'E'
+{"results":[{"packages":[{"package":{"name":"pulldown-cmark","version":"0.13.4","ecosystem":"crates.io"},
+"groups":[{"ids":["RUSTSEC-2026-0414"],"aliases":["RUSTSEC-2026-0414"],"max_severity":"7.5"},{"ids":["RUSTSEC-2026-0433"],"aliases":["RUSTSEC-2026-0433"],"max_severity":"7.5"},{"ids":["GHSA-d"],"aliases":["GHSA-d","CVE-9"],"max_severity":"8.6"},{"ids":["RUSTSEC-2026-0001"],"max_severity":"5.3"}],
+"vulnerabilities":[
+{"id":"RUSTSEC-2026-0414","affected":[{"ranges":[{"events":[{"introduced":"0"},{"fixed":"0.13.5"}]}]}]},
+{"id":"RUSTSEC-2026-0433","affected":[{"ranges":[{"events":[{"introduced":"0"},{"fixed":"0.13.5"}]}]}]},
+{"id":"GHSA-d","aliases":["CVE-9"],"database_specific":{"severity":"MODERATE"},"affected":[{"ranges":[{"events":[{"introduced":"0"},{"fixed":"0.13.6"}]}]}]},
+{"id":"RUSTSEC-2026-0001","affected":[{"ranges":[{"events":[{"introduced":"0"},{"fixed":"0.13.5"}]}]}]}]}]}]}
 E
+    scored="$(render_ref "$t/r")"
+    st "an advisory with only a numeric group score of 7.5 is listed as HIGH" "$(printf '%s' "$scored" | grep -c '^| RUSTSEC-2026-04[13][34] | - | `pulldown-cmark` | 0.13.4 | HIGH | 0.13.5 |$')" "2"
+    st "a group score of 8.6 outranks a MODERATE label" "$(printf '%s' "$scored" | grep -c '^| GHSA-d | CVE-9 | `pulldown-cmark` | 0.13.4 | HIGH | 0.13.6 |$')" "1"
+    st "a group score under 7 is not listed" "$(printf '%s' "$scored" | grep -c 'RUSTSEC-2026-0001')" "0"
+    cp "$t/osv-ghsa.json" "$t/r/osv.json"
+    cat >"$t/raw1.json" <<'E'
+[{"ident":"template-injection","desc":"code injection","determinations":{"severity":"High"},"locations":[{"symbolic":{"key":{"Local":{"given_path":".github/workflows/a.yml"}}},"concrete":{"location":{"start_point":{"row":6,"column":4}}}}]}]
+E
+    reduce "$t/raw1.json" >"$t/r/zizmor.json"
     out2="$(render_ref "$t/r")"
     st "a workflow finding is counted by severity" "$(printf '%s' "$out2" | grep -c 'by severity: 1 High\.$')" "1"
+    st "a workflow finding's audit, location and text stay out of the reduced report" "$(grep -c -e template-injection -e 'a.yml' -e 'code injection' "$t/r/zizmor.json")" "0"
     st "a workflow finding's audit, location and text stay out of the issue" "$(printf '%s' "$out2" | grep -c -e template-injection -e 'a.yml' -e 'code injection')" "0"
-    jq -c -f "$(dirname "${BASH_SOURCE[0]}")/zizmor-severities.jq" "$t/r/zizmor.json" >"$t/r/zr.json"
-    st "the reduced zizmor report keeps no audit, path or text" "$(grep -c -e template-injection -e 'a.yml' -e 'code injection' "$t/r/zr.json")" "0"
-    cp "$t/r/zizmor.json" "$t/zfull.json"
-    cp "$t/r/zr.json" "$t/r/zizmor.json"
-    st "the reduced report renders the same severity count" "$(render_ref "$t/r" | grep -c 'by severity: 1 High\.$')" "1"
-    jq -c '. + .' "$t/zfull.json" | jq -c '[.[0], (.[1] | .locations[0].concrete.location.start_point.row = 9)]' >"$t/zfull2.json"
-    jq -c -f "$(dirname "${BASH_SOURCE[0]}")/zizmor-severities.jq" "$t/zfull2.json" >"$t/r/zizmor.json"
-    st "two findings of one severity are both counted after the reduction" "$(render_ref "$t/r" | grep -c 'by severity: 2 High\.$')" "1"
-    cp "$t/zfull.json" "$t/r/zizmor.json"
     st "a changed finding set changes the marker" "$([ "$(printf '%s' "$out" | head -1)" != "$(printf '%s' "$out2" | head -1)" ] && echo yes)" "yes"
     st "the same findings keep the marker" "$([ "$(printf '%s' "$out2" | head -1)" = "$(render_ref "$t/r" | head -1)" ] && echo yes)" "yes"
+    jq -c '.[0].ident = "excessive-permissions" | .[0].locations[0].concrete.location.start_point.row = 40' "$t/raw1.json" >"$t/raw2.json"
+    reduce "$t/raw2.json" >"$t/r/zizmor.json"
+    out3="$(render_ref "$t/r")"
+    st "a replaced finding of the same severity keeps the public count" "$(printf '%s' "$out3" | grep -c 'by severity: 1 High\.$')" "1"
+    st "a replaced finding of the same severity changes the marker" "$([ "$(printf '%s' "$out2" | head -1)" != "$(printf '%s' "$out3" | head -1)" ] && echo yes)" "yes"
+    jq -c '. + [(.[0] | .locations[0].concrete.location.start_point.row = 9)]' "$t/raw1.json" >"$t/raw3.json"
+    reduce "$t/raw3.json" >"$t/r/zizmor.json"
+    st "two findings of one severity are both counted" "$(render_ref "$t/r" | grep -c 'by severity: 2 High\.$')" "1"
+    reduce "$t/raw1.json" >"$t/r/zizmor.json"
     mkdir "$t/m"
     cp "$t/r/ref.txt" "$t/m/"
     render_ref "$t/m" >/dev/null 2>&1 && rc=0 || rc=$?
@@ -166,15 +201,16 @@ E
     render_ref "$t/m" >/dev/null 2>&1 && rc=0 || rc=$?
     st "a ref with no workflow audit fails instead of rendering clean" "$rc" "1"
     rm "$t/m/osv.json"
-    echo '[]' >"$t/m/zizmor.json"
+    cp "$t/r/zizmor.json" "$t/m/zizmor.json"
     render_ref "$t/m" >/dev/null 2>&1 && rc=0 || rc=$?
     st "a ref with no lockfile scan fails instead of rendering clean" "$rc" "1"
-    echo '{}' >"$t/m/zizmor.json"
     echo '{"results":[]}' >"$t/m/osv.json"
-    render_ref "$t/m" >/dev/null 2>&1 && rc=0 || rc=$?
-    st "a workflow audit that is not a list fails instead of rendering clean" "$rc" "1"
+    for shape in '[]' '{}' '{"fingerprint":"","findings":[]}' '{"fingerprint":"x"}'; do
+        echo "$shape" >"$t/m/zizmor.json"
+        render_ref "$t/m" >/dev/null 2>&1 && rc=0 || rc=$?
+        st "a workflow audit without a fingerprint and findings list fails ($shape)" "$rc" "1"
+    done
     printf '{"results": [' >"$t/r/osv.json"
-    echo '[]' >"$t/r/zizmor.json"
     render_ref "$t/r" >/dev/null 2>&1 && rc=0 || rc=$?
     st "an unreadable osv report fails instead of rendering clean" "$rc" "1"
     for shape in '{"error":"x"}' null; do
@@ -183,7 +219,7 @@ E
         st "an osv report without a results list fails instead of rendering clean ($shape)" "$rc" "1"
     done
     echo '{"results":[]}' >"$t/r/osv.json"
-    printf '[{"ident"' >"$t/r/zizmor.json"
+    printf '{"fingerprint"' >"$t/r/zizmor.json"
     render_ref "$t/r" >/dev/null 2>&1 && rc=0 || rc=$?
     st "an unreadable zizmor report fails instead of rendering clean" "$rc" "1"
     cat >"$t/c.json" <<'E'
@@ -204,6 +240,13 @@ E
         render_red "$t/e.json" >"$t/e.out" 2>/dev/null && rc=0 || rc=$?
         st "a cadence report with no workflows fails instead of reading clean ($shape)" "$rc:$(wc -c <"$t/e.out" | tr -d ' ')" "1:0"
     done
+    printf '{"workflows":[{"path":".github/workflows/a.yml","runs":null},{"path":".github/workflows/b.yml","runs":null}]}' >"$t/e.json"
+    render_red "$t/e.json" >"$t/e.out" 2>/dev/null && rc=0 || rc=$?
+    st "a cadence report with every history unreadable fails and leaves the tracker alone" "$rc:$(wc -c <"$t/e.out" | tr -d ' ')" "1:0"
+    printf '{"workflows":[{"path":".github/workflows/pin-watch.yml","runs":null},{"path":".github/workflows/lychee.yml","runs":[{"status":"completed","conclusion":"failure","createdAt":"2026-11-02T00:00:00Z","url":"u9"}]}]}' >"$t/e.json"
+    red="$(render_red "$t/e.json")"
+    st "a partial history still lists the collected red run" "$(printf '%s' "$red" | grep -c 'lychee.yml` | failure')" "1"
+    st "a partial history lists the unreadable workflow" "$(printf '%s' "$red" | grep -c 'pin-watch.yml` | unknown')" "1"
     cat >"$t/x.json" <<'E2'
 {"workflows":[
 {"path":".github/workflows/hung.yml","runs":[{"status":"completed","conclusion":"cancelled","createdAt":"2026-11-02T00:00:00Z","url":"u6"}]},
@@ -219,7 +262,7 @@ E2
 #!/usr/bin/env bash
 echo "gh $*" >>"$GH_LOG"
 case "$1 $2" in
-"api --paginate") printf '%s' "$GH_LIST" | jq -r '.[] | "\(.number)\t\(.title)"' ;;
+"api --paginate") printf '%s' "$GH_LIST" | jq -r '.[] | "\(.number)\t\(.title)\t\(.user.login)"' ;;
 "issue view") printf '%s\n' "$GH_OLD_BODY" ;;
 esac
 E
@@ -230,15 +273,27 @@ E
     GH_LIST='[]' upsert T "$t/body" >/dev/null
     st "no open issue and findings creates one with the security label" "$(grep -c 'issue create --title T --label security' "$t/log")" "1"
     : >"$t/log"
-    GH_LIST='[{"number":7,"title":"T"}]' GH_OLD_BODY='<!-- findings:1 -->' upsert T "$t/body" >/dev/null
+    GH_LIST='[{"number":7,"title":"T","user":{"login":"github-actions[bot]"}}]' GH_OLD_BODY='<!-- findings:1 -->' upsert T "$t/body" >/dev/null
     st "unchanged findings edit in place" "$(grep -c 'issue edit 7' "$t/log")" "1"
     st "unchanged findings add no comment" "$(grep -c 'issue comment' "$t/log")" "0"
     : >"$t/log"
-    GH_LIST='[{"number":7,"title":"T"}]' GH_OLD_BODY='<!-- findings:2 -->' upsert T "$t/body" >/dev/null
+    GH_LIST='[{"number":7,"title":"T","user":{"login":"github-actions[bot]"}}]' GH_OLD_BODY='<!-- findings:2 -->' upsert T "$t/body" >/dev/null
     st "changed findings add one comment" "$(grep -c 'issue comment 7' "$t/log")" "1"
     : >"$t/log"
-    GH_LIST='[{"number":7,"title":"T"}]' upsert T "$t/empty" >/dev/null
+    GH_LIST='[{"number":7,"title":"T","user":{"login":"github-actions[bot]"}}]' upsert T "$t/empty" >/dev/null
     st "clean closes the open issue" "$(grep -c 'issue close 7' "$t/log")" "1"
+    : >"$t/log"
+    dup='[{"number":5,"title":"T","user":{"login":"someone-else"}},{"number":7,"title":"T","user":{"login":"github-actions[bot]"}}]'
+    : >"$t/log"
+    GH_LIST="$dup" GH_OLD_BODY='<!-- findings:1 -->' upsert T "$t/body" >/dev/null
+    st "a same-titled issue by another author is never edited" "$(grep -c 'issue \(edit\|comment\|view\) 5' "$t/log")" "0"
+    st "the bot's own tracker is edited past a same-titled issue" "$(grep -c 'issue edit 7' "$t/log")" "1"
+    : >"$t/log"
+    GH_LIST="$dup" upsert T "$t/empty" >/dev/null
+    st "a same-titled issue by another author is never closed" "$(grep -c 'issue close 5' "$t/log")" "0"
+    : >"$t/log"
+    GH_LIST='[{"number":5,"title":"T","user":{"login":"someone-else"}}]' upsert T "$t/body" >/dev/null
+    st "only another author's issue under the title means a new tracker" "$(grep -c 'issue create --title T' "$t/log"):$(grep -c 'issue edit 5' "$t/log")" "1:0"
     : >"$t/log"
     GH_LIST='[]' upsert T "$t/empty" >/dev/null
     st "clean with no issue does nothing else" "$(grep -c 'issue' "$t/log")" "1"

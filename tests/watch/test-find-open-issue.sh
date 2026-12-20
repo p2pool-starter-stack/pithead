@@ -18,7 +18,12 @@ case "$1 $2" in
 *) exit 1 ;;
 esac
 for n in $(seq "$total" -1 "$first"); do
-    if [ "$n" = 10 ]; then printf '%s\tWeekly report\n' "$n"; else printf '%s\tOther %s\n' "$n" "$n"; fi
+    case "$n" in
+    10) printf '%s\tWeekly report\tgithub-actions[bot]\n' "$n" ;;
+    250) printf '%s\tWeekly report\tsomeone-else\n' "$n" ;;
+    260) printf '%s\tOnly by a contributor\tsomeone-else\n' "$n" ;;
+    *) printf '%s\tOther %s\tgithub-actions[bot]\n' "$n" "$n" ;;
+    esac
 done
 GH
 chmod +x "$tmp/bin/gh"
@@ -32,11 +37,17 @@ check() {
     fi
 }
 
-old=$(gh issue list --state open --limit 200 | awk -F'\t' '$2 == "Weekly report" { print $1 }')
+old=$(gh issue list --state open --limit 200 | awk -F'\t' '$2 == "Weekly report" && $3 == "github-actions[bot]" { print $1 }')
 check "the fake hides the report from a 200-issue lookup" "$old" ""
 check "the shared lookup finds a report past the first 200 issues" \
     "$(bash scripts/watch/find-open-issue.sh "Weekly report")" "10"
 check "an absent title yields nothing" "$(bash scripts/watch/find-open-issue.sh "Missing")" ""
+check "an earlier issue with the same title by another author is skipped" \
+    "$(bash scripts/watch/find-open-issue.sh "Weekly report")" "10"
+check "an issue opened only by another author is never returned" \
+    "$(bash scripts/watch/find-open-issue.sh "Only by a contributor")" ""
+check "a configured tracker author is honoured" \
+    "$(TRACKER_AUTHOR=someone-else bash scripts/watch/find-open-issue.sh "Weekly report")" "250"
 check "a prefix of the title does not match" "$(bash scripts/watch/find-open-issue.sh "Weekly")" ""
 check "no workflow keeps the capped lookup" \
     "$(grep -l 'issue list --state open' .github/workflows/*.yml | tr '\n' ' ')" ""

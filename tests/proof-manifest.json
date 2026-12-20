@@ -7875,7 +7875,9 @@
         "tests/stack/standalone/test_tor_unsaturated_reset.sh",
         "tests/watch/test-find-open-issue.sh",
         "tests/watch/test-pin-watch-report.sh",
-        "tests/watch/test-trivyignore-publish.sh"
+        "tests/watch/test-sweep-workflow-steps.py",
+        "tests/watch/test-trivyignore-publish.sh",
+        "tests/watch/test-watch-workflow-steps.py"
       ],
       "workflow": "shell.yml"
     },

@@ -83,6 +83,8 @@ test-tools: ## Build-tool contracts and CI workflow guards (no live services)
 	bash tests/watch/test-find-open-issue.sh
 	bash tests/watch/test-trivyignore-publish.sh
 	bash tests/watch/test-pin-watch-report.sh
+	python3 tests/watch/test-watch-workflow-steps.py
+	python3 tests/watch/test-sweep-workflow-steps.py
 	sed -n '/^  shell-block:$$/,/^  shell-fragment:$$/p' .github/workflows/shell.yml | grep -Eq '^    timeout-minutes: 12( |$$)'
 	sed -n '/^  shell-fragment:$$/,/^  shell:$$/p' .github/workflows/shell.yml | grep -Eq '^    timeout-minutes: 12( |$$)'
 	sed -n '/^  shell:$$/,/^  shell-standalone:$$/p' .github/workflows/shell.yml | grep -Eq '^    timeout-minutes: 5( |$$)'
