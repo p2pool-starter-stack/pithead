@@ -1,6 +1,10 @@
 """The XMR Network card's node block (#2499, and #32's DB size): what monerod is, how big its DB is,
 and whether it is at the tip with peers."""
 
+from mining_dashboard.config.remote_node_migration import (
+    REMOTE_NODE_MIGRATION_VERDICT,
+    remote_node_migrated,
+)
 from mining_dashboard.helper.utils import format_duration
 
 HEALTH_TIP = (
@@ -58,5 +62,9 @@ def build_monero(data, metrics):
     return {
         "mode": metrics.monero_mode,
         "db_size": _db_size(monero_sync),
-        "health": _health(monero_sync.get("health")),
+        "health": _health(
+            REMOTE_NODE_MIGRATION_VERDICT
+            if remote_node_migrated("monero")
+            else monero_sync.get("health")
+        ),
     }

@@ -19,6 +19,9 @@ from mining_dashboard.config.config import (
     UPDATE_CHECK_INTERVAL,
     WORKER_FALLOFF_SEC,
     monero_is_local,
+)
+from mining_dashboard.config.remote_node_migration import (
+    REMOTE_NODE_MIGRATION_VERDICT,
     remote_node_migrated,
 )
 from mining_dashboard.service.data_helpers import (
@@ -43,12 +46,6 @@ from mining_dashboard.service.workers.worker_identity import RigIdentityTracker
 from mining_dashboard.service.xvb.price_feed import CoinGeckoClient, PriceFeed
 
 logger = logging.getLogger("DataService")
-
-REMOTE_NODE_MIGRATION_VERDICT = {
-    "level": "red",
-    "reasons": ["hostname no longer allowed, use an IP literal (a private address only)"],
-    "advice": "set the remote node host to its private IP address and apply the change",
-}
 
 # Tari initialization can take hours; only a sustained RPC outage rejects workers.
 TARI_NODE_DOWN_AFTER_SEC = int(os.environ.get("TARI_NODE_DOWN_AFTER_SEC", 15 * 60))
