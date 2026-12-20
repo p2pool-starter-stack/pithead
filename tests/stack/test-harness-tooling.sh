@@ -121,11 +121,11 @@ assert_eq "Compose release pin" "$("$tools/module-version.sh" "$tools/compose/go
 assert_eq "Compose commit pin" "$(sed -n 's/^ARG COMPOSE_COMMIT=//p' "$dockerfile")" "aee88dcde588d9dc7d8d2902f97b6b5502fdb771"
 assert_eq "Compose raises x/net and klauspost/compress" "$(sed -n 's/^ARG COMPOSE_GO_RAISES=//p' "$dockerfile")" \
     '"golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"'
-assert_eq "Cosign release pin" "$("$tools/module-version.sh" "$tools/cosign/go.mod" github.com/sigstore/cosign/v3)" "v3.1.5"
+assert_eq "Cosign release pin" "$("$tools/module-version.sh" "$tools/cosign/go.mod" github.com/sigstore/cosign/v3)" "v3.1.6"
 assert_eq "Cosign compress floor is past CVE-2026-116591" "$("$tools/module-version.sh" "$tools/cosign/go.mod" github.com/klauspost/compress)" "v1.20.2"
 assert_eq "the rootfs Dockerfile keeps no version ARG beside the tools modules" \
     "$(grep -cE '^ARG (COMPOSE|COSIGN)_VERSION=' "$dockerfile" || true)" "0"
-assert_eq "Cosign commit pin" "$(sed -n 's/^ARG COSIGN_COMMIT=//p' "$dockerfile")" "e5a0818ca5729481095773409e9c1b60cc278e8d"
+assert_eq "Cosign commit pin" "$(sed -n 's/^ARG COSIGN_COMMIT=//p' "$dockerfile")" "252f10a80ba871152a12e5ee324ad1e02c85d079"
 assert_eq "Cosign raises x/net and klauspost/compress" "$(sed -n 's/^ARG COSIGN_GO_RAISES=//p' "$dockerfile")" \
     '"golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"'
 assert_eq "only the two live Trivy exceptions remain" \

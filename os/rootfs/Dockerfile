@@ -1,7 +1,7 @@
 FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS gobuild
 
 ARG COMPOSE_COMMIT=aee88dcde588d9dc7d8d2902f97b6b5502fdb771
-ARG COSIGN_COMMIT=e5a0818ca5729481095773409e9c1b60cc278e8d
+ARG COSIGN_COMMIT=252f10a80ba871152a12e5ee324ad1e02c85d079
 ARG COMPOSE_GO_RAISES="golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"
 ARG COSIGN_GO_RAISES="golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"
 ENV CGO_ENABLED=0
