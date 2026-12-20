@@ -85,6 +85,17 @@ to `data/control/results/egress-status.json`. The dashboard reads that file:
   badge warn that the state is unverified, and no alert goes out. A malformed file never reads as
   enforced.
 
+The same file carries the log-only host egress audit counters. The dashboard serves them at
+`GET /api/system/egress-audit` and in `/api/state` as `egress_audit`:
+`{loaded, would_drop, counters, host_violations, unmonitored}`. `loaded` is true only when the audit
+table is present and the check is fresh. `host_violations` equals `would_drop`, the packets that hit the
+audit gate outside the allowlist in `data/egress-map.tsv`. When the table is not loaded (a DIY host
+without it, a missing file, or a check older than six minutes) `unmonitored` is true and the panel says
+host traffic is not observed. The **Stack Topology & Egress** panel draws three host-OS nodes (time
+sync, OS and release fetches, image pulls) outside the stack. Their edges show as allowlisted clearnet
+when the audit is loaded and as Unverified otherwise, never as Tor. A violation count above zero shows a
+warning and does not change the summary line.
+
 Opting out with `network.tor_egress_firewall: false` removes the timer. If a removal step fails
 (stopping the timer, deleting its unit files, or reloading systemd), `apply` names the step and
 does not report the timer removed, and `uninstall` exits non-zero instead of printing
@@ -100,7 +111,7 @@ other interface untouched. If a v6 subnet is present but the bridge interface ca
 
 - Needs root (the firewall rules), like the GRUB/HugePages steps; removed at `pithead down`. The
   DIY boot unit stays through `down` and is removed by `uninstall` or by opting out.
-- Opt out with `network.tor_egress_firewall: false` (then routing falls back to per-app config only).
+- Opt out with `network.tor_egress_firewall: false` on a DIY install (then routing falls back to per-app config only, and `doctor` says only Tor-routed commands are claimed). The appliance rejects the setting on edit and apply; a config that already holds it boots with the firewall enforced and a `doctor` warning.
 - The accepted destinations are the private ranges only: `10.0.0.0/8`, `172.16.0.0/12`,
   `192.168.0.0/16`, and `100.64.0.0/10` (CGNAT, so Tailscale addresses work). A remote Monero or
   Tari node must sit in one of them — a node at a public IP is dropped with everything else, by
@@ -192,24 +203,33 @@ What the running stack sends to the internet, connection by connection.
 | **P2Pool** inbound peers | reach you via onion | — | ✅ onion hidden service | on | — |
 | **P2Pool** outbound sidechain peers | P2Pool sidechain peers | — | `balance`/`privacy`: ✅ Tor; `performance`: ❌ direct clearnet | profile-dependent | `privacy` adds `--no-clearnet-p2p`; an explicit `p2pool.clearnet` value wins. Inbound onion peering is separate and remains on the source-restricted bridge |
 | **P2Pool** DNS seeds (`seeds-mini.p2pool.io`, `mini.p2poolpeers.net`, or the `main`/`nano` equivalents) | DNS resolvers | "this IP runs P2Pool" | ✅ **closed** — `--no-dns` with the Tor default, so peers come from the saved peer list and the onion seed nodes (#2496) | n/a | `p2pool.clearnet: true` re-enables the DNS seeds along with clearnet peering |
-| Dashboard **XvB stats** fetch | `xmrvsbeast.com` | your Monero **wallet** | `performance`: direct; `balance`/`privacy`: Tor (`socks5h`, #163) | on, only if XvB enabled | `XVB_ENABLED=false` stops it; profile governs routing |
-| Dashboard **XvB raffle registration** (#263) | `xmrvsbeast.com` | your Monero **wallet** | `performance`: direct; `balance`/`privacy`: Tor (`socks5h`) | on, only if XvB enabled; fires once you have a PPLNS share | `XVB_ENABLED=false`, or set `XVB_SUBMIT_URL` to `off`, to stop it |
-| Dashboard **XvB winners fetch** (raffle-wins display) | `xmrvsbeast.com` | nothing — the winners file is public | `performance`: direct; `balance`/`privacy`: Tor (`socks5h`) | on, only if XvB enabled | `XVB_ENABLED=false` stops it |
+| Dashboard **XvB stats** fetch | `xmrvsbeast.com` | your Monero **wallet** | ✅ Tor (`socks5h`, #163) in every profile | on, only if XvB enabled | `XVB_ENABLED=false` stops it |
+| Dashboard **XvB raffle registration** (#263) | `xmrvsbeast.com` | your Monero **wallet** | ✅ Tor (`socks5h`, same path as the stats fetch) in every profile | on, only if XvB enabled; fires once you have a PPLNS share | `XVB_ENABLED=false`, or set `XVB_SUBMIT_URL` to `off`, to stop it |
+| Dashboard **XvB winners fetch** (raffle-wins display) | `xmrvsbeast.com` | nothing — the winners file is public | ✅ Tor (`socks5h`, same path as the stats fetch) in every profile | on, only if XvB enabled | `XVB_ENABLED=false` stops it |
 | **XvB donation mining** (only while donating) | `eu.xmrvsbeast.com:4247` | — | `performance`: direct; `balance`/`privacy`: ✅ Tor (per-pool `socks5`) | on while donating | explicit `xvb.tor` wins; `xvb.enabled: false` stops it entirely |
-| **Project donation mining** (only while donating) | Project stratum endpoint; destination pending publication | Connection timing, shares and hashrate; public IP only when direct clearnet routing is chosen; no donor payout address, worker names or per-donor label | Tor by default; onion uses no exit, clearnet uses an exit | **off**, hidden while destination constants are empty | `donation.enabled: false` stops slices within one 10-minute cycle; `donation.tor: false` chooses direct routing for clearnet only → [disclosure](#project-donation-mining) |
+| **Project donation mining** (only while donating) | Project stratum endpoint; destination pending publication | Connection timing, shares and hashrate; public IP only when direct clearnet routing is chosen; no donor payout address, worker names or per-donor label | Tor by default; onion uses no exit, clearnet uses an exit | **off**, hidden while the baked destination is empty | `donation.enabled: false` stops slices within one 10-minute cycle; `donation.tor: false` chooses direct routing for clearnet only → [disclosure](#project-donation-mining) |
 | Dashboard **XvB warm-standby pull** (#249) | the primary stack you named | nothing about you — the primary sees a **Tor exit**, not your IP | ✅ Tor (`socks5h`) for an onion or any source not provably private; only a private, loopback or link-local IP *literal* dials direct as a LAN hop (a hostname can't be proven private without DNS, so it rides Tor) | opt-in (`xvb.standby.source`; off until set) | unset `xvb.standby.source` to stop it |
-| Dashboard **update check** (#224, plus the per-worker RigForge badge #596) | `api.github.com` | nothing about you | `performance`: direct; `balance`/`privacy`: Tor (`socks5h`) | **on** | `dashboard.check_for_updates: false` opts out of both; cached, fails silently offline |
+| Dashboard **update check** (#224, plus the per-worker RigForge badge #596) | `api.github.com` | nothing about you | ✅ Tor (`socks5h`) in every profile | **on** | `dashboard.check_for_updates: false` opts out of both; cached, fails silently offline |
 | **Caddy** TLS (dashboard HTTPS) | local only | — | n/a — `tls internal`, **no ACME / no external CA** | on | clean (no egress) |
-| **Telegram** bot (#121) | `api.telegram.org` | nothing about you | `performance`: direct; `balance`/`privacy`: Tor (`socks5h`) | **off** | opt-in; both the alert sends and the command poll follow the profile |
-| Dashboard **Healthchecks** ping (#79) | `hc-ping.com` (or self-hosted) | nothing about you | `performance`: direct; `balance`/`privacy`: Tor (`socks5h`) | opt-in (set `healthchecks.ping_url`; off until set) | profile routing applies; an explicit `notifications.tor` value wins |
-| Dashboard **price feed** (#520) | `api.coingecko.com` | nothing about you | `performance`: direct; `balance`/`privacy`: Tor (`socks5h`) | **off** | opt-in (`dashboard.energy.price_feed: true`); fetches the XMR + XTM spot prices every 15 min; fails silently, static config prices are the fallback |
-| Dashboard **Tor egress probe** (#424) | `www.google.com/generate_204` and `www.cloudflare.com/cdn-cgi/trace` | No account identifier | Tor when auto-heal is enabled | **on** (Balance) | `performance` disables auto-heal; `balance`/`privacy` enable it. The restricted host healing channel works without dashboard login or general dashboard control. |
-| Dashboard **Tari explorer reference** (#2464) | `textexplore.tari.com` (or `tari.explorer_url`) | nothing about you | profile-controlled outbound request | **on** while Tari is local or remote | once an hour; a blank URL turns it off and a failed fetch contributes nothing to the verdict |
-| **Webhook / ntfy** alert sinks (#380) | your configured URLs | alert texts | `performance`: direct; `balance`/`privacy`: Tor (`socks5h`) | opt-in (set `notifications.webhooks` / `notifications.ntfy.url`; off until set) | an explicit `notifications.tor` value overrides the profile |
+| **Telegram** bot (#121) | `api.telegram.org` | nothing about you — Telegram sees a **Tor exit**, not your IP | ✅ **always** Tor (`socks5h`, #340) | **off** | opt-in; both the alert sends and the command poll ride Tor |
+| Dashboard **Healthchecks** ping (#79) | `hc-ping.com` (or self-hosted) | nothing about you — the endpoint sees a **Tor exit**, not your IP | ✅ **always** Tor (`socks5h`) | opt-in (set `healthchecks.ping_url`; off until set) | the ping URL must be Tor-reachable (hosted, public, or an onion self-hosted instance) — there is no clearnet mode |
+| Dashboard **price feed** (#520) | `api.coingecko.com` | nothing about you — CoinGecko sees a **Tor exit**, not your IP | ✅ **always** Tor (`socks5h`) | **off** | opt-in (`dashboard.energy.price_feed: true`); fetches the XMR + XTM spot prices every 15 min; fails silently, static config prices are the fallback |
+| Dashboard **Tor egress probe** (#424) | `www.google.com/generate_204` and `www.cloudflare.com/cdn-cgi/trace` | No account identifier; each endpoint sees a distinct Tor exit circuit, not your IP | ✅ **always** Tor (`socks5h` with a fresh SOCKS username) | **on** (Balance) | `performance` disables auto-heal; `balance`/`privacy` enable it. Failed egress is corroborated on a second circuit and target. The restricted host healing channel works without dashboard login or general dashboard control. |
+| Dashboard **Tari explorer reference** (#2464) | `textexplore.tari.com` (or `tari.explorer_url`) | nothing about you — the explorer sees a **Tor exit**, not your IP, and the request carries no address or height | ✅ **always** Tor (`socks5h`) | **on** while Tari is local or remote | once an hour; the explorer's tip is the one height that is not your node's own opinion, so it is what catches a node on a dead fork. A blank `tari.explorer_url` turns it off; a failed fetch keeps the last good tip for up to two intervals (then drops it), so a retained tip still contributes but never produces a false red |
+| **Webhook / ntfy** alert sinks (#380) | your configured URLs | alert texts; the endpoint sees a **Tor exit**, not your IP | ✅ Tor (`socks5h`), except a private IP literal host | opt-in (set `notifications.webhooks` / `notifications.ntfy.url`; off until set) | a URL whose host is a private or loopback IP literal (RFC 1918, `100.64/10`, `fc00::/7`, `127.0.0.0/8`, `::1`) is posted directly because Tor exits can't reach private addresses; a LAN webhook given by hostname now goes through Tor and must be changed to its IP literal |
 
 `socks5h` (used for the XvB stats fetch) routes DNS resolution through Tor too, so the hostname isn't
 resolved on the clearnet either. The host-networked dashboard reaches the bridge's Tor SOCKS at
 `172.28.0.25:9050`.
+
+The shared HTTP helper refuses to connect directly (#4146): unless the URL's host is a private IP
+literal — loopback, RFC 1918, link-local, CGNAT `100.64.0.0/10`, IPv6 `::1`, or ULA `fc00::/7` — the
+request must carry a usable proxy for its scheme, and the refusal raises before any socket opens. A
+hostname is never a private literal; it can't be proven private without a DNS lookup. An IPv4-mapped
+IPv6 literal is judged by its embedded IPv4 address. A call without a proxy for both `http` and `https`
+never follows redirects, so a redirect cannot leave the proxy. `TOR_SOCKS_PROXY`
+is a required setting: with it empty or unset the dashboard refuses to start, and every Tor-routed
+fetch above reports a failure instead of silently reaching the endpoint over the host IP.
 
 A remote node given as a hostname (`monero.remote.host`, a `monero.backup_nodes[].host`, or
 `tari.remote.host`) is the exception:
@@ -219,10 +239,9 @@ own resolver — same exposure as any of the closed clearnet DNS lookups above, 
 toggle. Use an IP literal instead if that lookup itself is a concern.
 
 The dashboard's egress panel classifies the alert-sink carve-out by what it can prove from the
-config alone: with `notifications.tor: false`, the sinks show as **local** — not a counted leak —
+config alone: the sinks show as **local** — not a counted leak —
 only when every configured endpoint is a private or loopback IP literal, since such a POST never
-leaves your network. A hostname can't be proven private without a DNS lookup, so a hostname
-endpoint with Tor off counts as **clearnet**, a real leak.
+leaves your network. Any other endpoint, hostnames included, is shown as **Tor**.
 
 The topology diagram moves a remote monerod or Tari node outside the host zone and shows both
 gRPC/RPC hops to it without expanding the internal mesh. A private, loopback or link-local IP
@@ -356,7 +375,7 @@ change (#165), not a v1.0 default. The opt-out works with the default egress fir
 
 When the optimizer donates to XMRvsBeast (XvB), it points the proxy at `eu.xmrvsbeast.com:4247`.
 `balance` and `privacy` route that connection through Tor; `performance` uses direct egress. XvB
-stats, raffle registration, and winners requests follow the same profile routing.
+stats, raffle registration, and winners requests always use Tor, whatever the profile.
 
 An explicit `xvb.tor` value overrides the profile. With `xvb.tor: false`, the donation connection
 dials direct. The firewall exempts only xmrig-proxy while XvB is enabled and this choice is active;
@@ -366,7 +385,7 @@ is active it also opens whatever else xmrig-proxy dials directly. The same holds
 donation: with `donation.enabled` true and `donation.tor` false, the firewall exempts xmrig-proxy
 (the same address, one rule even when both choices are active) and the project endpoint sees your
 home IP; each choice keeps its own boot marker, so turning one off leaves the other's exemption. To stop the egress entirely instead, disable XvB (`"xvb": { "enabled": false }`), which also
-stops the profile-routed stats fetch.
+stops the Tor-routed stats fetch.
 
 > NOTE: the xmrig-proxy dev-fee `--donate-level` is pinned to `0` by default (`proxy.donate_level`,
 > rendered explicitly per #173) and does not ride the XvB pool's `socks5`, so if you set it above 0,
@@ -374,8 +393,8 @@ stops the profile-routed stats fetch.
 
 ### Project donation mining
 
-The [optional project donation](donation.md) is off by default. It ships with empty
-destination constants; the setting and runtime egress row remain hidden until a release
+The [optional project donation](donation.md) is off by default. It ships with an empty
+baked destination ([validation contract](donation.md#destination-source-and-approval)); the setting and runtime egress row remain hidden until a release
 publishes a destination. Recipient, project address and endpoint kind: **pending publication**.
 This documents supported routing, not a live project endpoint.
 
@@ -523,8 +542,8 @@ single-purpose appliance. One consequence is worth recording explicitly:
 - [ ] Use `balance` or `privacy` to keep local node P2P on Tor; use `performance` when persistent
   clearnet node operation is intentional.
 - [ ] Run the initial install/build behind a VPN or `torsocks`.
-- [ ] Use `balance` or `privacy` for Tor-routed Telegram, Healthchecks, webhook, and ntfy delivery;
-  explicit `notifications.tor` overrides the profile.
+- [ ] Telegram (#121) and Healthchecks (#79) both always run over Tor (Telegram sees only a Tor exit, #340), so either is safe to enable — for Healthchecks, make sure its ping URL is Tor-reachable (hosted `hc-ping.com`, or an onion/public self-hosted instance).
+- [ ] Webhook/ntfy alert sinks (#380) ride Tor too, except a URL whose host is a private IP literal; a LAN webhook given by hostname must be changed to its IP.
 - [ ] Run `./pithead doctor`; it surfaces the public-IP exposure check among its diagnostics.
 
 ---

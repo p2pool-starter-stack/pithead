@@ -147,7 +147,9 @@ XVB_DONOR_ID = os.environ.get("XVB_DONOR_ID", "")
 ENABLE_XVB = os.environ.get("XVB_ENABLED", str(default_of("xvb.enabled"))).lower() == "true"
 
 PITHEAD_PROFILE = os.environ.get("PITHEAD_PROFILE", "balance")
-TOR_SOCKS_PROXY = os.environ.get("TOR_SOCKS_PROXY", "socks5h://172.28.0.25:9050")
+TOR_SOCKS_PROXY = os.environ.get("TOR_SOCKS_PROXY", "").strip()
+if not TOR_SOCKS_PROXY:
+    raise RuntimeError("TOR_SOCKS_PROXY is empty or unset; outbound is Tor only (#4146)")
 
 XVB_TOR_ENABLED = os.environ.get("XVB_TOR_ENABLED", "true").lower() == "true"
 DONATION_ENABLED = (
@@ -158,8 +160,6 @@ DONATION_TOR_ENABLED = (
     os.environ.get("DONATION_TOR_ENABLED", str(default_of("donation.tor"))).lower() == "true"
 )
 XVB_TOR_SOCKS5 = TOR_SOCKS_PROXY.split("://", 1)[-1]
-OUTBOUND_TOR_PROXY = "" if PITHEAD_PROFILE == "performance" else TOR_SOCKS_PROXY
-XVB_HTTP_PROXY = TOR_SOCKS_PROXY if XVB_TOR_ENABLED else ""
 
 _XVB_SUBMIT_DEFAULT = "https://xmrvsbeast.com/cgi-bin/p2pool_bonus_submit_api.cgi"
 _XVB_SUBMIT_DISABLE_SENTINELS = {"off", "none", "false", "disabled", "0"}
@@ -366,7 +366,6 @@ NOTIFY_WEBHOOK_URLS = os.environ.get("NOTIFY_WEBHOOK_URLS", "").split()
 NTFY_URL = os.environ.get("NTFY_URL", "").strip()
 NTFY_TOKEN = os.environ.get("NTFY_TOKEN", "").strip()
 NOTIFY_TOR = os.environ.get("NOTIFY_TOR", "true").strip().lower() == "true"
-NOTIFICATION_PROXY = TOR_SOCKS_PROXY if NOTIFY_TOR else ""
 
 HASHRATE_DROP_THRESHOLD_PCT = int(float(os.environ.get("HASHRATE_DROP_THRESHOLD_PCT", 50)))
 HASHRATE_DROP_MINUTES = int(float(os.environ.get("HASHRATE_DROP_MINUTES", 10)))

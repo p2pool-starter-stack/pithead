@@ -1,22 +1,25 @@
-FROM golang:1.26.11-trixie@sha256:cff05dd6b81c901f2e8249eb6f91c69a60451d0f12c26bfef08e476a85b32d4d AS gobuild
+FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS gobuild
 
-ARG COMPOSE_VERSION=v5.7.2
 ARG COMPOSE_COMMIT=ed25575984c8dbd1ad137c93002d782f52478809
-ARG COSIGN_VERSION=v3.1.3
-ARG COSIGN_COMMIT=11926fa5bbbbde47e88fc006b625a17769b743b2
-ARG COMPOSE_GO_RAISES="golang.org/x/net@v0.62.0"
-ARG COSIGN_GO_RAISES="golang.org/x/mod@v0.41.0 golang.org/x/net@v0.62.0 google.golang.org/grpc@v1.83.2 github.com/klauspost/compress@v1.18.7 github.com/go-jose/go-jose/v4@v4.1.6"
+ARG COSIGN_COMMIT=0e48502cf5ef34e2e60bbd3617aa19945712f705
+ARG COMPOSE_GO_RAISES="golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"
+ARG COSIGN_GO_RAISES="golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"
 ENV CGO_ENABLED=0
 
 COPY os/rootfs/fetch-go-source.sh /usr/local/bin/fetch-go-source
+COPY os/rootfs/tools/ /tools/
 
-RUN sh /usr/local/bin/fetch-go-source https://github.com/docker/compose /src/compose "${COMPOSE_COMMIT}" "${COMPOSE_VERSION}" \
+RUN COMPOSE_VERSION="$(/tools/module-version.sh /tools/compose/go.mod github.com/docker/compose/v5)" \
+    && [ -n "${COMPOSE_VERSION}" ] \
+    && sh /usr/local/bin/fetch-go-source https://github.com/docker/compose /src/compose "${COMPOSE_COMMIT}" "${COMPOSE_VERSION}" \
     && go -C /src/compose get ${COMPOSE_GO_RAISES} \
     && go build -C /src/compose -trimpath -tags e2e \
         -ldflags "-w -X github.com/docker/compose/v5/internal.Version=${COMPOSE_VERSION}" \
         -o /out/docker-compose ./cmd
 
-RUN sh /usr/local/bin/fetch-go-source https://github.com/sigstore/cosign /src/cosign "${COSIGN_COMMIT}" "${COSIGN_VERSION}" \
+RUN COSIGN_VERSION="$(/tools/module-version.sh /tools/cosign/go.mod github.com/sigstore/cosign/v3)" \
+    && [ -n "${COSIGN_VERSION}" ] \
+    && sh /usr/local/bin/fetch-go-source https://github.com/sigstore/cosign /src/cosign "${COSIGN_COMMIT}" "${COSIGN_VERSION}" \
     && go -C /src/cosign get ${COSIGN_GO_RAISES} \
     && go build -C /src/cosign -trimpath \
         -ldflags "-buildid= -X sigs.k8s.io/release-utils/version.gitVersion=${COSIGN_VERSION} \
@@ -24,15 +27,18 @@ RUN sh /usr/local/bin/fetch-go-source https://github.com/sigstore/cosign /src/co
             -X sigs.k8s.io/release-utils/version.gitTreeState=dirty" \
         -o /out/cosign ./cmd/cosign
 
-RUN /out/docker-compose version && /out/cosign version \
+RUN COMPOSE_VERSION="$(/tools/module-version.sh /tools/compose/go.mod github.com/docker/compose/v5)" \
+    && COSIGN_VERSION="$(/tools/module-version.sh /tools/cosign/go.mod github.com/sigstore/cosign/v3)" \
+    && /out/docker-compose version && /out/cosign version \
     && /out/docker-compose version | grep -qF "${COMPOSE_VERSION}" \
     && /out/cosign version | grep -qF "${COSIGN_VERSION}" \
-    && go version /out/docker-compose | grep -qxF "/out/docker-compose: go1.26.11" \
-    && go version /out/cosign | grep -qxF "/out/cosign: go1.26.11" \
-    && go version -m /out/cosign | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/klauspost/compress[[:space:]]+v1\.18\.7[[:space:]]' \
+    && go version /out/docker-compose | grep -qxF "/out/docker-compose: $(go env GOVERSION)" \
+    && go version /out/cosign | grep -qxF "/out/cosign: $(go env GOVERSION)" \
+    && go version -m /out/docker-compose | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/klauspost/compress[[:space:]]+v1\.20\.2[[:space:]]' \
+    && go version -m /out/cosign | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/klauspost/compress[[:space:]]+v1\.20\.2[[:space:]]' \
     && go version -m /out/cosign | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/go-jose/go-jose/v4[[:space:]]+v4\.1\.6[[:space:]]'
 
-FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -59,7 +65,7 @@ RUN set -e; \
         linux-image-amd64 initramfs-tools zstd \
         grub-efi-amd64 shim-signed \
         podman podman-docker netavark aardvark-dns catatonit uidmap \
-        jq openssl curl ca-certificates iproute2 gzip libpcre2-8-0 libsqlite3-0 perl-base zlib1g \
+        jq openssl curl ca-certificates iproute2 gzip libc-bin libc6 libpcre2-8-0 libsqlite3-0 perl-base zlib1g \
         fdisk gdisk parted e2fsprogs xfsprogs dosfstools \
         nftables iptables systemd-repart \
         avahi-daemon libnss-mdns \
@@ -107,6 +113,7 @@ RUN chmod +x /usr/local/bin/docker-compose /usr/local/bin/cosign \
 # msr-tools gives doctor its rdmsr probe; gettext-base is envsubst, which renders the unit on
 # every boot and is the ONLY tool a prebuilt tree strictly needs. Unsupported RigForge tests and their extra tool dependencies are not baked.
 COPY os/rootfs/fetch-archive.sh /usr/local/bin/fetch-archive
+ARG RIGFORGE_VERSION=v1.19.0
 ARG RIGFORGE_REF=04f8799955989120cf0a36121d3391cc5b5f5661
 RUN sh /usr/local/bin/fetch-archive \
         "https://github.com/p2pool-starter-stack/rigforge/archive/${RIGFORGE_REF}.tar.gz" /tmp/rigforge.tar.gz \
@@ -185,11 +192,7 @@ RUN printf 'unqualified-search-registries = ["docker.io"]\n' > /etc/containers/r
 # The wizard's image, staged by os/build-image.sh — loaded into podman storage on first boot
 # (pithead firstboot-wizard), so the setup page comes up with no registry reachable.
 COPY os/rootfs/images/ /opt/pithead/images/
-
-# Networking: DHCP on any wired interface. The appliance ships no interactive network config —
-# the operator plugs in ethernet and browses to the box, so an unconfigured NIC means an
-# unreachable wizard and a bricked-looking appliance.
-RUN printf '[Match]\nName=en*\nName=eth*\n\n[Network]\nDHCP=yes\nMulticastDNS=yes\n\n[DHCPv4]\nUseDomains=yes\n' \
+RUN printf '[Match]\nName=en*\nName=eth*\n\n[Network]\nDHCP=ipv4\nIPv6AcceptRA=no\nMulticastDNS=yes\n\n[DHCPv4]\nUseDomains=yes\n' \
         > /etc/systemd/network/10-wired.network
 
 # First boot: time sync, then the wizard (only while unprovisioned). The unit's console output
@@ -201,6 +204,10 @@ COPY os/overlay/pithead-sync /usr/local/sbin/pithead-sync
 COPY os/overlay/pithead-mount-generator /usr/lib/systemd/system-generators/pithead-mount-generator
 COPY os/overlay/pithead-boot.service os/overlay/pithead-setup-again.service os/overlay/pithead-address-watch.service os/overlay/pithead-address-watch.timer os/overlay/pithead-miner-recovery.service os/overlay/pithead-miner-recovery.timer /etc/systemd/system/
 COPY os/overlay/pithead-boot os/overlay/pithead-boot-stack-health os/overlay/pithead-boot-version os/overlay/pithead-address-watch os/overlay/pithead-miner-recovery /usr/local/sbin/
+COPY os/overlay/pithead-egress-audit.service /etc/systemd/system/pithead-egress-audit.service
+COPY os/overlay/pithead-egress-audit /usr/local/sbin/pithead-egress-audit
+COPY os/rootfs/pithead-egress-audit-slice /usr/local/share/pithead/02f-host-egress-audit.sh
+COPY data/egress-map.tsv /usr/share/pithead/egress-map.tsv
 # Physical-presence configuration channel (#786 sub-issue D): pithead-boot's one stage before render; no unit of its own.
 COPY os/overlay/pithead-media-config /usr/local/sbin/pithead-media-config
 # Hugepages sizing (#977): the sysctl.d reservation above is sized for the supported 16 GB machine;
@@ -234,6 +241,10 @@ COPY os/overlay/pithead-machine-id.service /etc/systemd/system/pithead-machine-i
 COPY os/overlay/pithead-machine-id /usr/local/sbin/pithead-machine-id
 COPY os/overlay/pithead-boot-version.service os/overlay/pithead-journal-persist.service /etc/systemd/system/
 COPY os/overlay/pithead-journal-persist /usr/local/sbin/pithead-journal-persist
+COPY os/overlay/pithead-stack-stop.service /etc/systemd/system/pithead-stack-stop.service
+COPY os/overlay/pithead-stack-stop-order.conf /etc/systemd/system/libpod-.scope.d/50-pithead-stop-order.conf
+COPY os/overlay/pithead-overlay-heal /usr/local/sbin/pithead-overlay-heal
+RUN chmod +x /usr/local/sbin/pithead-overlay-heal && systemctl enable pithead-stack-stop.service
 RUN mkdir -p /etc/ssh/sshd_config.d \
     && printf 'HostKey /data/ssh/ssh_host_ed25519_key\n' > /etc/ssh/sshd_config.d/pithead-host-keys.conf \
     && rm -f /etc/ssh/ssh_host_* \
@@ -279,7 +290,7 @@ RUN sed -i 's/^#\?use-ipv6=.*/use-ipv6=no/' /etc/avahi/avahi-daemon.conf
 RUN systemctl enable podman.socket pithead-boot.service pithead-cpu-governor.service avahi-daemon \
         systemd-timesyncd systemd-resolved \
         systemd-networkd systemd-networkd-wait-online pithead-sync.service pithead-firstboot.service \
-        pithead-data-reset.service pithead-machine-id.service pithead-hugepages.service \
+        pithead-data-reset.service pithead-machine-id.service pithead-hugepages.service pithead-egress-audit.service \
         pithead-journal-persist.service pithead-setup-again.service pithead-boot-version.service \
         pithead-address-watch.timer pithead-miner-recovery.timer \
     && systemctl disable ssh

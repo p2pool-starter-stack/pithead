@@ -105,6 +105,16 @@ _reboot_wait() {
     _wait_new_boot "$before" "$2"
 }
 _poweroff_wait() {
+    local start=$SECONDS budget="${1:-60}" state='' deadline=$((SECONDS + ${1:-60}))
+    SSH_TIMEOUT="$budget" _ssh 'systemctl poweroff' >/dev/null 2>&1 || true
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        state=$(timeout "$((deadline - SECONDS > 0 ? deadline - SECONDS : 1))" virsh domstate "$VM" 2>/dev/null) || state=''
+        [ "$state" = "shut off" ] && info "guest powered off $((SECONDS - start))s after the request" && return 0
+        sleep 1
+    done
+    info "guest reads '${state:-unreadable}' at its poweroff deadline — teardown forces it" && return 1
+}
+_shutoff_wait() {
     local deadline state=unknown
     deadline=$(($(date +%s) + $1))
     while [ "$(date +%s)" -lt "$deadline" ]; do
@@ -353,22 +363,23 @@ require_clean_bench() {
 }
 cleanup() {
     local approval_cleanup_rc=0
+    declare -F netwatch_window_abort >/dev/null && netwatch_window_abort
     package_appliance_cleanup || approval_cleanup_rc=$?
     declare -F approval_fixture_cleanup >/dev/null && approval_fixture_cleanup || approval_cleanup_rc=$?
     if [ "$FAIL" -gt 0 ] && [ -s "$SERIAL" ] && [ ! -f "$SERIAL.failed" ]; then # Preserve the console on failure.
-        cp "$SERIAL" "$SERIAL.failed" 2>/dev/null &&
-            info "console from the failed run kept at $SERIAL.failed"
+        cp "$SERIAL" "$SERIAL.failed" 2>/dev/null && info "console from the failed run kept at $SERIAL.failed"
     fi
     rm -rf -- "$HOST_SCRATCH" || approval_cleanup_rc=1
     case "${IMAGE_UPGRADE_HOST_STAGE:-}" in
     /tmp/pithead-os-image-upgrade.*) rm -rf -- "$IMAGE_UPGRADE_HOST_STAGE" || approval_cleanup_rc=1 ;;
     esac
     if [ "$KEEP" -eq 1 ]; then
-        info "left VM '$VM' and $DISK in place (--keep)"
+        info "left VM '$VM', $DISK${LOCAL_CHAIN_COPY:+ and $LOCAL_CHAIN_COPY} in place (--keep)"
         [ "$approval_cleanup_rc" -eq 0 ] || exit "$approval_cleanup_rc"
         return
     fi
     vm_destroy && rm -f "$DISK" "$SERIAL" "$SSH_ERR" || approval_cleanup_rc=1
+    declare -F local_chain_copy_cleanup >/dev/null && { local_chain_copy_cleanup || approval_cleanup_rc=1; }
     [ "$approval_cleanup_rc" -eq 0 ] || exit "$approval_cleanup_rc"
 }
 trap cleanup EXIT

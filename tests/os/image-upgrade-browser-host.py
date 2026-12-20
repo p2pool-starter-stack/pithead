@@ -12,9 +12,27 @@ from contextlib import ExitStack
 from pathlib import Path
 from urllib.parse import urlparse
 
+BROWSER_IMAGE = "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f"
+
 
 class CleanupError(Exception):
     pass
+
+
+def pull_image(docker_binary, image, attempts=3, delay=5):
+    for attempt in range(attempts):
+        result = subprocess.run(  # noqa: S603
+            [docker_binary, "pull", "--quiet", image],
+            check=False,
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=600,
+        )
+        if result.returncode == 0:
+            return True
+        if attempt + 1 < attempts:
+            time.sleep(delay)
+    return False
 
 
 def wait_until(check, attempts, interval):
@@ -149,6 +167,17 @@ def self_test():
             pass
         if not failed.exists():
             raise AssertionError("failed cleanup discarded its cidfile")
+        pulls = root / "pulls"
+        docker.write_text(
+            f'#!/bin/sh\necho "$*" >>{pulls}\n[ "$(wc -l <{pulls})" -ge 3 ]\n', encoding="utf-8"
+        )
+        if not pull_image(str(docker), "img@sha256:x", attempts=3, delay=0):
+            raise AssertionError("pull did not recover after two transient failures")
+        if len(pulls.read_text(encoding="utf-8").splitlines()) != 3:
+            raise AssertionError("pull retry count mismatch")
+        docker.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        if pull_image(str(docker), "img@sha256:x", attempts=2, delay=0):
+            raise AssertionError("a permanently failing pull passed")
         secrets = [
             "admin",
             'admin-"secret',
@@ -236,6 +265,9 @@ def main():
     signal.signal(signal.SIGTERM, interrupted)
     try:
         previous_boot = ssh("cat /proc/sys/kernel/random/boot_id")
+        stage = "browser-image-pull"
+        if not pull_image(docker_binary, BROWSER_IMAGE):
+            raise RuntimeError("browser image pull failed")
         stage = "browser-start"
         with ExitStack() as files:
             stdout_file = files.enter_context(private_binary_file(stdout_path))
@@ -255,7 +287,7 @@ def main():
                     f"{work}:/work",
                     "-w",
                     "/work",
-                    "mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f",
+                    BROWSER_IMAGE,
                     "bash",
                     "-lc",
                     'npm ci --ignore-scripts >/dev/null </dev/null && node image-upgrade-browser.mjs "$1"',

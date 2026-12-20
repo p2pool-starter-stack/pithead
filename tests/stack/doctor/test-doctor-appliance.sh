@@ -52,6 +52,9 @@ assert_eq "doctor --json counters sum to the check total" \
 assert_eq "doctor --json gives every row a stable slug" \
     "$(jq -r '(.checks | length > 0) and all(.checks[]; (.id | type == "string") and (.id | test("^[a-z][a-z0-9]*(-[a-z0-9]+)*$")))' "$dj_out")" "true"
 assert_contains "doctor --json human report on stderr" "$(cat "$dj_err")" "Diagnostics summary"
+assert_contains "doctor prints its Coreutils section (#4495)" "$(cat "$dj_err")" "Coreutils:"
+assert_eq "doctor --json carries the coreutils verdict (#4495)" \
+    "$(jq -r '[.checks[].message | test("^coreutils: | — all file-utility behaviors pithead needs")] | any' "$dj_out" 2>/dev/null)" "true"
 assert_eq "all dashboard payout remedies point at Configuration + confirmation (#1959)" \
     "$(grep -c 'payout address.*Open Configuration.*complete the confirmation step' "$STACK")" "5"
 printf release >"$DJ/variant"

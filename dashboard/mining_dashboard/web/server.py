@@ -5,6 +5,7 @@ import mimetypes
 import os
 import re
 import uuid
+from functools import partial
 
 from aiohttp import web
 
@@ -15,11 +16,12 @@ from mining_dashboard.service import audit_service, control_service
 from mining_dashboard.service.health.update_checker import parse_semver
 from mining_dashboard.service.metrics import build_metrics, share_reject_pct
 from mining_dashboard.service.workers import worker_adopt, worker_refresh
-from mining_dashboard.web import auth, fleet_upgrade_views
+from mining_dashboard.web import auth, fleet_upgrade_views, state_cache
 from mining_dashboard.web.config_commit import approval_envelope, config_request
 from mining_dashboard.web.miner_connection import handle_miner_connection
 from mining_dashboard.web.views import diagnostics_views, download_views, log_views, sovereign_views
 from mining_dashboard.web.views.charts import canonical_window, parse_window
+from mining_dashboard.web.views.egress_audit_views import egress_audit_routes
 from mining_dashboard.web.views.power_views import handle_control_power
 from mining_dashboard.web.views.prometheus import CONTENT_TYPE as PROMETHEUS_CONTENT_TYPE
 from mining_dashboard.web.views.prometheus import render_prometheus
@@ -51,9 +53,9 @@ async def handle_state(request):
     avg_window = canonical_window(request.query.get("avg"))
 
     try:
-        return web.json_response(
-            auth.annotate(request, build_state(data, state_mgr, range_arg, window, avg_window))
-        )
+        build = partial(build_state, data, state_mgr, range_arg, window, avg_window)
+        state, status = await state_cache.serve(request, build)
+        return web.json_response(auth.annotate(request, state), status=status)
     except Exception:
         logger.exception("Error building dashboard state")
         return web.json_response({"error": "Failed to build dashboard state."}, status=500)
@@ -578,6 +580,7 @@ def create_app(state_manager, latest_data_ref, notify=None):
     app["notify"] = notify
     app["_fleet"] = {}
     app["_bg_tasks"] = set()
+    app["state_cache"] = state_cache.StateCache()
     app.on_cleanup.append(_cancel_bg_tasks)
     auth.setup(app)
 
@@ -590,6 +593,7 @@ def create_app(state_manager, latest_data_ref, notify=None):
             web.get("/metrics", handle_metrics),
             web.get("/api/access", handle_access_log),
             *diagnostics_views.support_routes(),
+            *egress_audit_routes(),
         ]
     )
     # Control channel (#33): routes exist only when the feature is on — off means 404, not 403.

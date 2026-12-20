@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # shellcheck source=tests/os/lib/redact-addr.sh
-source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
+source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh" && source "${BASH_SOURCE[0]%/*}/../lib/uplink-v6.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
 _rig_mining_up() { # <tries>, 10 s apart — 0 once the xmrig unit is active with its process up
     local n=0
@@ -152,6 +152,7 @@ phase_rig() {
         bad "the rig never started mining (unit: $(_ssh 'systemctl is-active xmrig' 2>/dev/null || echo unknown))"
         info "  firstboot journal tail: $(_ssh "journalctl -u pithead-firstboot -n 8 --no-pager -o cat" 2>/dev/null | os_redact_addr | tr '\n' ' ' | cut -c1-300)"
     fi
+    uplink_v6_row
     [ "$(_ssh 'cat /data/pithead/machine-role' | tr -d '\r\n')" = "rig" ] && ok "the role marker says rig" || bad "the role marker is not rig"
     [ "$(_ssh 'hostnamectl --static; hostname' | tr -d '\r' | uniq)" = "kvm-rig" ] && ok "the rig's worker name is its static and live hostname" || bad "the rig's hostname is not its worker name"
     [ -z "$(_ssh 'ls /data/pithead/config.json 2>/dev/null')" ] &&
@@ -235,13 +236,13 @@ phase_rig() {
         ok "a rig that never ran the helper holds no off-host connection beyond pool, ssh, time sync and DNS" ||
         bad "unexpected off-host connections on a rig that never ran the helper: $odd_conn"
 
-    tor_run=$(_ssh "PITHEAD_TOR_TIMEOUT=300 pithead-tor sh -c 'ss -ltn 2>/dev/null | grep -q 127.0.0.1:9253 && echo LISTENER-UP; curl -sS -m 90 -o /dev/null -w %{http_code} https://api.github.com/repos/p2pool-starter-stack/pithead/releases/latest' 2>&1; echo rc=\$?" 2>/dev/null | tr -d '\r' | tr '\n' ' ')
+    tor_run=$(_ssh "PITHEAD_TOR_TIMEOUT=300 pithead-tor sh -c 'ss -ltn 2>/dev/null | grep -q 127.0.0.1:9253 && echo LISTENER-UP; curl -sS -m 90 -D - https://check.torproject.org/api/ip' 2>&1; echo rc=\$?" 2>/dev/null | tr -d '\r' | tr '\n' ' ')
     [[ "$tor_run" == *LISTENER-UP* ]] &&
         ok "the helper holds the SOCKS listener on loopback while its command runs" ||
         bad "the caller saw no SOCKS listener during the run: $tor_run"
-    [[ "$tor_run" =~ ([1-5][0-9][0-9])rc=0 ]] &&
-        ok "the helper's command fetched over a live Tor circuit (the release API answered HTTP ${BASH_REMATCH[1]})" ||
-        bad "the release API was not fetched over Tor during the run: $tor_run"
+    [[ "$tor_run" =~ (^|[[:space:]])HTTP/[0-9.]+\ 200[[:space:]] && "$tor_run" == *'"IsTor":true'* ]] &&
+        ok "the helper's command fetched over a live Tor circuit (check.torproject.org answered 200 and reported a Tor exit)" ||
+        bad "check.torproject.org was not fetched over Tor during the run: $tor_run"
     [ -z "$(_ssh 'pgrep -x tor 2>/dev/null' | tr -d '\r')" ] &&
         ok "Tor stopped when the helper's command ended" ||
         bad "tor is still running after the helper returned"
@@ -425,8 +426,8 @@ phase_rig() {
         return
     }
     marker=$(_ssh cat /etc/pithead-test-marker | tr -d '\r\n')
-    [ "$marker" = "v2" ] && ok "COMMIT: the update persists on the rig across reboot" ||
-        bad "expected v2 on the rig after commit, got '$marker'"
+    [ "$marker" = "v2" ] && ok "COMMIT: the update persists on the rig across reboot" || bad "expected v2 on the rig after commit, got '$marker'"
+    rig_update_leg
 
     # #2063: no accepted share has ever been proven on the appliance channel — this rig's own pool
     # is its own sshd (#796), by design. A coordinator this battery itself boots in remote-node mode

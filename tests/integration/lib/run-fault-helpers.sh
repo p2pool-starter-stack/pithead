@@ -28,3 +28,26 @@ _assert_dashboard_logged() {
         it_fail "$label" "no dashboard log line matching ${pattern}"
     fi
 }
+_pred_proxy_running() { [ "$(svc_state_of "$(service_state xmrig-proxy)")" = "running" ]; }
+_pred_guarded_services_healthy() {
+    local s
+    _pred_monerod_healthy && _pred_tor_healthy || return 1
+    s="$(service_state p2pool)"
+    [ "$(svc_state_of "$s")" = "running" ] && { [ "$(svc_health_of "$s")" = "healthy" ] || [ "$(svc_health_of "$s")" = "none" ]; }
+}
+READMIT_BOUND_SEC=150
+prove_readmit_after_recreate() {
+    if ! wait_for 600 10 "guarded services healthy after the pool recreate (#4166)" _pred_guarded_services_healthy; then
+        it_fail "guarded services healthy after the pool recreate (#4166)" \
+            "monerod, p2pool or tor did not report healthy within 600s of the pool recreate"
+        return 0
+    fi
+    if wait_for "$READMIT_BOUND_SEC" 5 "xmrig-proxy running within the readmission bound (#4166)" _pred_proxy_running; then
+        it_pass "xmrig-proxy running within the readmission bound after the pool recreate (#4166)"
+    else
+        it_fail "xmrig-proxy running within the readmission bound after the pool recreate (#4166)" \
+            "xmrig-proxy still not running ${READMIT_BOUND_SEC}s after monerod, p2pool and tor reported healthy; dashboard reason lines:"
+        rx "timeout 30 docker compose logs --no-color --since 60m dashboard 2>&1 | grep -a -e 'not valid' -e 'readmit' -e 'holding' | tail -n 5" 2>/dev/null |
+            redact | sed 's/^/        /'
+    fi
+}

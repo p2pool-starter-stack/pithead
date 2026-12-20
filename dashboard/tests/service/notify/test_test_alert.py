@@ -49,7 +49,6 @@ def test_default_path_uses_the_real_sink_factories(monkeypatch):
     monkeypatch.setattr(notify_sinks_mod, "NOTIFY_WEBHOOK_URLS", ["https://hook.invalid/test"])
     monkeypatch.setattr(notify_sinks_mod, "NTFY_URL", "https://ntfy.invalid/topic")
     monkeypatch.setattr(notify_sinks_mod, "NTFY_TOKEN", "")
-    monkeypatch.setattr(notify_sinks_mod, "NOTIFY_TOR", False)
 
     with patch("requests.post", return_value=_response(200)) as post:
         assert test_alert.run_test_alert(output=StringIO()) is True
@@ -67,12 +66,12 @@ def test_one_failed_sink_does_not_hide_the_other_verdicts_or_secrets():
     notifier = TelegramNotifier(
         bot_token=token,
         chat_id="123",
-        tor_proxy="",
+        tor_proxy="socks5h://tor:9050",
     )
     sinks = [
-        WebhookSink(f"https://refused.invalid/{webhook_secret}", tor_proxy=""),
-        WebhookSink("https://rejected.invalid/hook", tor_proxy=""),
-        NtfySink("https://ntfy.invalid/topic", token=ntfy_secret, tor_proxy=""),
+        WebhookSink(f"https://refused.invalid/{webhook_secret}", tor_proxy="socks5h://tor:9050"),
+        WebhookSink("https://rejected.invalid/hook", tor_proxy="socks5h://tor:9050"),
+        NtfySink("https://ntfy.invalid/topic", token=ntfy_secret, tor_proxy="socks5h://tor:9050"),
     ]
     attempts = []
     responses = []

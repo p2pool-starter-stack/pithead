@@ -214,7 +214,7 @@ For every row:
 | `monero-mode` | Set `monero.mode` to `"cloud"` | `monero.mode must be "local" or "remote"` |
 | `stratum-password` | Set `p2pool.stratum_password` to `"has space"` | `p2pool.stratum_password must be "auto", empty, or 1–128 chars` |
 | `proxy-donation` | Add `"proxy": { "donate_level": 150 }` | `proxy.donate_level must be an integer 0–99` |
-| `short-password` | Set `dashboard.auth.password` to `"short"` | `dashboard.auth.password must be 8–128 printable characters` |
+| `short-password` | Set `dashboard.auth.password` to `"short"` | `dashboard.auth.password must be 8–128 characters` |
 | `onion-short-password` | Set `dashboard.onion.enabled` to `true` and the password to `"fifteen-chars-x"` (15 characters) | `must be at least 16 characters when dashboard.onion.enabled is true` |
 | `onion-weak-password` | Set `dashboard.onion.enabled` to `true` and the password to `"changeme-but-longer"` | `contains a well-known weak pattern` |
 | `duplicate-pool` | Add a second top-level `"p2pool"` block below the first, for example `"p2pool": { "pool": "nano" }` | `duplicate key "p2pool" at the top level (path p2pool)` |

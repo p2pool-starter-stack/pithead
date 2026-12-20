@@ -93,6 +93,12 @@ check_hugepages_degraded() {
     dr_warn hugepages-degraded "$(head -n 1 "$marker" | tr '\t' ' ')"
 }
 
+check_appliance_firewall_optout() {
+    is_appliance || return 0
+    [ "$(normalize_bool "$(config_bool '.network.tor_egress_firewall' true 2>/dev/null || echo true)")" = "true" ] && return 0
+    dr_warn appliance-firewall-optout "config.json sets network.tor_egress_firewall=false, which the appliance does not allow: the firewall is enforced anyway. Remove the key or set it to true."
+}
+
 check_hugepages_reserved() {
     local meminfo="${PITHEAD_MEMINFO:-/proc/meminfo}" total free need who="this machine needs for RandomX" short
     total=$(awk '/^HugePages_Total/{print $2}' "$meminfo" 2>/dev/null || true)

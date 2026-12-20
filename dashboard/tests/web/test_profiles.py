@@ -39,7 +39,7 @@ def test_wizard_writes_balance_without_governed_overrides():
 
 
 @pytest.mark.parametrize("profile", ["performance", "balance", "privacy"])
-def test_process_routes_all_profile_clients(profile):
+def test_every_profile_routes_http_clients_through_tor(profile):
     script = """
 import json
 from unittest.mock import Mock
@@ -70,9 +70,7 @@ print(json.dumps({
     assert result.returncode == 0, result.stderr
     routes = json.loads(result.stdout)
     for route in routes.values():
-        if profile == "performance":
-            assert not route
-        elif isinstance(route, dict):
+        if isinstance(route, dict):
             assert route["http"].startswith("socks5h://")
         else:
             assert route.startswith("socks5h://")

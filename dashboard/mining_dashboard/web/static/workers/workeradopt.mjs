@@ -21,6 +21,7 @@ export class AdoptRigForm extends Component {
     super(props);
     this.state = {
       host: props.existing ? "" : props.ip || "",
+      rigId: props.rigId || "",
       apiPort: DEFAULT_API_PORT,
       controlPort: DEFAULT_CONTROL_PORT,
       token: "",
@@ -53,10 +54,10 @@ export class AdoptRigForm extends Component {
   }
 
   adopt() {
-    const { host, apiPort, controlPort, token } = this.state;
+    const { host, apiPort, controlPort, token, rigId } = this.state;
     return this.propose(
-      validateAdoptFields(host, apiPort, controlPort, token, this.props.existing),
-      (live) => buildAdoptedConfig(live, this.props.name, host, apiPort, controlPort, token),
+      validateAdoptFields(host, apiPort, controlPort, token, rigId, this.props.existing),
+      (live) => buildAdoptedConfig(live, this.props.name, host, apiPort, controlPort, token, rigId),
       host,
     );
   }
@@ -132,7 +133,8 @@ export class AdoptRigForm extends Component {
   }
 
   render() {
-    const { host, apiPort, controlPort, token, busy, result, preview, confirmText } = this.state;
+    const { host, apiPort, controlPort, token, rigId, busy, result, preview, confirmText } =
+      this.state;
     const { existing } = this.props;
     return html`
       <div class="adopt-rig">
@@ -164,13 +166,24 @@ export class AdoptRigForm extends Component {
               onInput=${(e) => this.setState({ token: e.target.value })} />
         </label>
         ${
+          this.props.rigId
+            ? html`
+          <label class="config-field">
+            <span class="config-field-name">rig_id</span>
+            <input type="text" disabled=${busy || !!preview} value=${rigId}
+                placeholder="the rig's identity id, from its feed"
+                onInput=${(e) => this.setState({ rigId: e.target.value })} />
+          </label>`
+            : null
+        }
+        ${
           preview
             ? html`<${AdoptConfirm} preview=${preview} confirmText=${confirmText} busy=${busy}
                   onConfirmText=${(t) => this.setState({ confirmText: t })}
                   onConfirm=${() => this.confirm()}
                   onCancel=${() => this.setState({ preview: null, confirmText: "" })} />`
             : html`<div class="mt-1">
-                <button class="btn-toggle" disabled=${busy} onClick=${() => this.adopt()}>${
+                <button class="btn btn-primary" disabled=${busy} onClick=${() => this.adopt()}>${
                   busy ? "Checking…" : existing ? "Save address" : "Adopt this rig"
                 }</button>
                 ${
@@ -192,10 +205,10 @@ function AdoptConfirm({ preview, confirmText, busy, onConfirmText, onConfirm, on
         <input type="text" disabled=${busy} value=${confirmText}
             onInput=${(e) => onConfirmText(e.target.value)} /></label>
     <div class="mt-1">
-      <button class="btn-toggle active" disabled=${busy || confirmText !== "APPLY"} onClick=${onConfirm}>${
+      <button class="btn btn-primary" disabled=${busy || confirmText !== "APPLY"} onClick=${onConfirm}>${
         busy ? "Applying…" : "Confirm"
       }</button>
-      <button class="btn-toggle" disabled=${busy} onClick=${onCancel}>Cancel</button>
+      <button class="btn" disabled=${busy} onClick=${onCancel}>Cancel</button>
     </div>
   </div>`;
 }

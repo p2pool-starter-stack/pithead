@@ -1,9 +1,7 @@
-FROM node:20-bookworm-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0
+FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
 
-# The versions come from the Makefile — it is the one place either is written (#1679, #1688) — and
-# are passed in by scripts/test-container.sh via `make -s print-*-version`. The sha256s are tied to
-# one tarball each, so bumping a version without its sha fails the build loudly instead of pulling
-# something unverified. That is the same property ci.yml and shell.yml rely on for their copies.
+FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
+
 ARG SHELLCHECK_VERSION
 ARG SHFMT_VERSION
 # Per-arch, because an image that skips the check on the host it actually runs on verifies
@@ -17,7 +15,7 @@ ARG SHELLCHECK_SHA256_aarch64=12b331c1d2db6b9eb13cfca64306b1b157a86eb69db83023e2
 # hadolint ignore=DL3008,DL3009
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bash ca-certificates coreutils curl e2fsprogs findutils git gnupg iproute2 make \
-    openssh-client python3 sudo xxd \
+    openssh-client python3 python3-yaml sudo xxd \
     procps tar xz-utils \
     && install -m 0755 -d /etc/apt/keyrings \
     && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
@@ -73,10 +71,7 @@ RUN arch="$(dpkg --print-architecture)" \
     && install -m 0755 /tmp/jq /usr/local/bin/jq \
     && rm -f /tmp/jq
 
-# uv, pinned to the digest ci.yml installs (#2078: one uv, one lock, both sides). 0.10.10 carried
-# two fixable HIGH CVEs in its own vendored Rust deps (quinn-proto GHSA-4w2j-m93h-cj5j,
-# rustls-webpki GHSA-82j2-j2ch-gfr8) — measured on this exact digest, clean on this one (#2084).
-COPY --from=ghcr.io/astral-sh/uv:0.12.13@sha256:b485bd65cc2cf1c9a93b3554012c9c3778cf7b1b5fd3d3096ce9e1226c97e1e6 /uv /uvx /usr/local/bin/
+COPY --from=uv /uv /uvx /usr/local/bin/
 
 # The suite expects a NON-ROOT user: several fixtures assert permission-denied, and root bypasses
 # every one of them — they would pass while proving nothing. UID/GID come from the invoking host so

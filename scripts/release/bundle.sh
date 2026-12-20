@@ -15,6 +15,12 @@ publish() {
     stage "7/7  Create complete GitHub Release draft $TAG"
     require_gated_commit
     local manifest="$WORKDIR/ingredients-$TAG.md"
+    local packages="$WORKDIR/os-packages-$TAG.txt"
+    if [ -s "$WORKDIR/os-packages.txt" ]; then
+        cp "$WORKDIR/os-packages.txt" "$packages"
+    elif [ "$DRY_RUN" -eq 0 ]; then
+        die "No installed OS package list was recorded; refusing to publish without it."
+    fi
     if [ "$DRY_RUN" -eq 0 ]; then
         [ "${COSIGN_ENABLED:-0}" -eq 1 ] || die "Release draft requires cosign signatures."
         appliance_assets "$WORKDIR/appliance" "$TAG"
@@ -44,6 +50,7 @@ publish() {
     changelog_notes >"$notes"
     cat "$manifest" >>"$notes"
     local assets=("$bundle" "$bundle_sig" "$manifest")
+    if [ -s "$packages" ]; then assets+=("$packages"); fi
     for name in "pithead-os-$TAG.img.xz" "pithead-os-$TAG.raucb"; do
         assets+=("$WORKDIR/appliance/$name" "$WORKDIR/appliance/$name.sha256")
     done
@@ -110,6 +117,13 @@ write_manifest() {
         printf -- '- caddy: `%s`\n' "$(pin caddy)"
         printf -- '- docker-socket-proxy: `%s`\n' "$(pin socket-proxy)"
         printf -- '- rigforge: `%s`\n' "$(pin rigforge)"
+        printf '\n### Installed OS packages\n\n'
+        if [ -s "$WORKDIR/os-packages.txt" ]; then
+            printf 'Attached as `os-packages-%s.txt`: one `<image> <OSV ecosystem> <source package> <version>` line per package.\n\n' "$TAG"
+            awk '{ n[$1]++; eco[$1] = $2 } END { for (i in n) printf "- %s: %d source packages (%s)\n", i, n[i], eco[i] }' "$WORKDIR/os-packages.txt" | sort
+        else
+            printf 'Not recorded for this build.\n'
+        fi
     } >"$out"
     log "Wrote ingredients manifest: $out"
 }

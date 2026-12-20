@@ -155,6 +155,7 @@ apply_tor_egress_firewall() {
         fi
         [ "${1:-}" = refresh ] || provision_tor_egress_boot_unit "$subnet" "$tor_ip" "${sync_ips[@]}"
     fi
+    apply_host_egress_audit || true
     [ "${1:-}" = refresh ] || provision_egress_sync_runner || return 1
     [ "${1:-}" != refresh ] || return "$applied"
     return 0
@@ -301,7 +302,7 @@ apply_tor_egress_nft() { # <subnet> <tor_ip> [sync-ip ...]
     # all. Guarding the assignment is what makes the branch it guards able to run.
     br=$(mining_net_ipv6_bridge) || rc=$?
     if [ "$rc" -eq 3 ]; then
-        warn "egress-apply:v6-bridge-unresolved — mining_net has an IPv6 subnet but its bridge interface could not be resolved. REFUSING to install a v4-only egress firewall that would leave IPv6 clearnet un-fenced. Recreate mining_net or set network.tor_egress_firewall=false to acknowledge."
+        warn "egress-apply:v6-bridge-unresolved — mining_net has an IPv6 subnet but its bridge interface could not be resolved. REFUSING to install a v4-only egress firewall that would leave IPv6 clearnet un-fenced. Recreate mining_net. A DIY host can instead set network.tor_egress_firewall=false to acknowledge; the appliance cannot."
         return 1
     fi
     # One transaction: a failed load leaves the table already there, whole (#2672).

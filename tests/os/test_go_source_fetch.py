@@ -118,6 +118,8 @@ class SourceFetchTest(unittest.TestCase):
         command = command.replace(
             "/usr/local/bin/fetch-go-source", str(ROOT / "os/rootfs/fetch-go-source.sh")
         )
+        command = command.replace("/tools/module-version.sh", str(self.bin / "module-version"))
+        self.write_tool("module-version", f'printf "%s\\n" "{version}"\n')
         self.env[f"{tool.upper()}_COMMIT"] = commit or self.commit
         self.env[f"{tool.upper()}_VERSION"] = version
         return subprocess.run(  # noqa: S603
@@ -208,7 +210,7 @@ class SourceFetchTest(unittest.TestCase):
         copied = dockerfile.index(
             "COPY os/rootfs/fetch-go-source.sh /usr/local/bin/fetch-go-source"
         )
-        self.assertLess(copied, dockerfile.index("RUN sh /usr/local/bin/fetch-go-source"))
+        self.assertLess(copied, dockerfile.index("sh /usr/local/bin/fetch-go-source https://"))
 
 
 if __name__ == "__main__":

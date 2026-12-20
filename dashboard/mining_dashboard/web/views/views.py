@@ -31,21 +31,16 @@ from mining_dashboard.service.health.update_checker import parse_semver
 from mining_dashboard.service.host_resources import build_host_resources
 from mining_dashboard.service.metrics import build_metrics
 from mining_dashboard.service.network.egress import egress_posture_from_config
+from mining_dashboard.service.network.egress_status import host_audit_state
 from mining_dashboard.service.network.topology import topology_from_config
 from mining_dashboard.service.payout_identity import configured_wallet_id
 from mining_dashboard.service.pool_tier import suggest_pool_tier
 from mining_dashboard.service.workers.donation import fleet_donation
 from mining_dashboard.version import resolve_version
 from mining_dashboard.web.miner_connection import stratum_state
-from mining_dashboard.web.views.charts import (
-    _filter_events,  # noqa: F401 — re-export for worker_detail.py
-    build_chart,
-    canonical_window,  # noqa: F401 — re-export for server.py
-    parse_window,  # noqa: F401 — re-export for server.py
-)
+from mining_dashboard.web.views.charts import build_chart
 from mining_dashboard.web.views.header import dashboard_onion, host_display_addr
 from mining_dashboard.web.views.infra_views import (
-    _rigforge_display,  # noqa: F401 — re-export for worker_detail.py
     _shorten,
     build_energy,
     build_proxy_summary,
@@ -53,13 +48,11 @@ from mining_dashboard.web.views.infra_views import (
     build_system,
     build_tari,
     build_workers,
-    rigforge_update_for,  # noqa: F401 — re-export for worker_detail.py
 )
 from mining_dashboard.web.views.monero_view import build_monero
 from mining_dashboard.web.views.overview_views import build_mining_activity, build_overview
 from mining_dashboard.web.views.paused_badge import paused_badges
 from mining_dashboard.web.views.series_views import (
-    _gauge_series,  # noqa: F401 — re-export for worker_detail.py
     _mode_palette,
     _window_reject_pct,
     build_blocks,
@@ -379,6 +372,7 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         "xvb_history": build_xvb_history(state_mgr.get_xvb_history(), range_arg, window),
         "egress": egress,
         "topology": topology,
+        "egress_audit": host_audit_state(),
         "ping_failures": state_mgr.get_ping_failures(8),
         "node_alert": build_node_alert(data),
         "chart": build_chart(

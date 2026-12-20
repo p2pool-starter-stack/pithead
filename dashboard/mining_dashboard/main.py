@@ -72,6 +72,7 @@ def build_app() -> web.Application:
     app = create_app(
         state_manager, data_service.latest_data, data_service.alert_service.tor_heal_alert
     )
+    app["poll_clock"] = data_service.poll_clock
     app["state_manager"] = state_manager
     app.on_startup.append(start_background_tasks)
     app.on_cleanup.append(cleanup_background_tasks)

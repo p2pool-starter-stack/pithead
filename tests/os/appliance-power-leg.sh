@@ -78,7 +78,7 @@ phase_provision_power_regressions() {
         bad "sys-poweroff was refused through the control channel ($(control_result_payload "$result"))"
         return 1
     fi
-    if _poweroff_wait 180; then
+    if _shutoff_wait 180; then
         ok "sys-poweroff was ordered through the dashboard control channel and the guest reached 'shut off' on its own"
     else
         bad "the guest never reached 'shut off' after the dashboard-ordered poweroff"
@@ -159,7 +159,7 @@ _power_self_test() {
         ok() { :; }
         bad() { :; }
         curl() { printf '401'; }
-        _poweroff_wait() { return 1; }
+        _shutoff_wait() { return 1; }
         dashboard_control_request() {
             printf '%s\n' "$2" >>"$trace"
             printf '{}'

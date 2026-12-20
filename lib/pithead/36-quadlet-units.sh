@@ -1,6 +1,6 @@
 render_quadlet_units() (
     local envf="$1" outdir="$2"
-    [ -f "$envf" ] || error "render-quadlet: env file not found: $envf"
+    quadlet_refuse_control_chars "$envf"
     _qenv() { env_get_file "$envf" "$1"; }
     _qenvq() {
         local v
@@ -10,7 +10,7 @@ render_quadlet_units() (
         v=${v//%/%%}
         printf '"%s=%s"' "$1" "$v"
     }
-    local profiles tor_profiles reg ver prefix subnet
+    local profiles tor_profiles reg ver prefix subnet composef
     profiles=$(_qenv COMPOSE_PROFILES)
     tor_profiles=$(_qenv TOR_COMPOSE_PROFILES)
     reg=$(_qenv PITHEAD_REGISTRY)
@@ -19,6 +19,7 @@ render_quadlet_units() (
     prefix=$(_qenv NETWORK_PREFIX)
     subnet=$(_qenv NETWORK_SUBNET)
     umask 077
+    quadlet_require_compose_images "$profiles"
     mkdir -p "$outdir"
     chmod 0700 "$outdir"
     find "$outdir" -maxdepth 1 -type f \( -name '*.container' -o -name '*.network' \) -exec chmod 0600 {} +
@@ -108,7 +109,7 @@ After=tor.service
 Requires=tor.service
 [Container]
 ContainerName=tari
-Image=ghcr.io/tari-project/minotari_node:v6.0.1-pre.0-mainnet@sha256:23ce381b74e48cf67677dfe85c800daf54a155a610c595c94b16db6b186950ec
+Image=$(_qcompose_image tari)
 Network=mining.network
 IP=$prefix.27
 User=1000:1000
@@ -184,7 +185,7 @@ After=tari.service
 Requires=tari.service
 [Container]
 ContainerName=tari-wallet
-Image=ghcr.io/tari-project/minotari_console_wallet:v6.0.1-pre.0-mainnet@sha256:6f1f7d8990d304466f70a0379dcef4825c29b785c10d7fc7dff4d89163ed1b9d
+Image=$(_qcompose_image tari-wallet)
 Network=mining.network
 IP=$prefix.31
 User=0:0
@@ -291,7 +292,7 @@ EOF
 Description=pithead caddy
 [Container]
 ContainerName=caddy
-Image=docker.io/library/caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
+Image=$(_qcompose_image caddy)
 Network=host
 Volume=$(_qenv QUADLET_CADDYFILE):/etc/caddy/Caddyfile:ro
 Volume=pithead-caddy-data:/data
@@ -316,7 +317,7 @@ EOF
 Description=pithead read socket proxy
 [Container]
 ContainerName=docker-proxy
-Image=docker.io/tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+Image=$(_qcompose_image docker-proxy)
 Network=proxy.network
 Environment=CONTAINERS=1 LOGS=1
 Volume=$proxy_sock:/var/run/docker.sock:ro
@@ -337,9 +338,9 @@ EOF
 Description=pithead control socket proxy
 [Container]
 ContainerName=docker-control
-Image=docker.io/tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+Image=$(_qcompose_image docker-control)
 Network=proxy.network
-Environment=CONTAINERS=1 POST=1 ALLOW_START=1 ALLOW_STOP=1
+Environment=POST=1 ALLOW_START=1 ALLOW_STOP=1
 Volume=$proxy_sock:/var/run/docker.sock:ro
 Tmpfs=/run
 Tmpfs=/tmp

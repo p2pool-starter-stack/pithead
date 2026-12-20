@@ -266,8 +266,7 @@ echo "== unit: check_disk_grouped (mocked df) =="
 # A df stub on PATH so check_disk_grouped sees a scripted filesystem layout. DF_MAP maps each path
 # df is queried for to a mount point ("path=mount" space-separated): the data dirs (disk_fs_mount
 # resolves the mount from these) AND the mount points themselves (check_disk_grouped reads free
-# space via the mount, not the possibly-missing dir — #179). DF_AVAIL_KB / DF_AVAIL_H give the
-# (single) free figure every mount reports. Real temp dirs make disk_fs_mount resolve without walking up.
+# space via the mount, not the possibly-missing dir — #179). DF_AVAIL_KB / DF_AVAIL_H give the one free figure.
 DISK="$SANDBOX/disk"
 mkdir -p "$DISK/bin"
 cat >"$DISK/bin/df" <<'EOF'
@@ -280,7 +279,8 @@ for kv in $DF_MAP; do [ "${kv%%=*}" = "$path" ] && mount="${kv#*=}"; done
 echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
 if [ "$human" = 1 ]; then echo "src 9 9 ${DF_AVAIL_H} 1% $mount"; else echo "src 9 9 ${DF_AVAIL_KB} 1% $mount"; fi
 EOF
-chmod +x "$DISK/bin/df"
+printf '#!/bin/sh\nexit 7\n' >"$DISK/bin/curl"
+chmod +x "$DISK/bin/df" "$DISK/bin/curl"
 DM="$DISK/data"
 mkdir -p "$DM/monero" "$DM/tari" "$DM/p2pool" "$DM/dashboard" "$DM/tor"
 md="$DM/monero" td="$DM/tari" pd="$DM/p2pool" dd="$DM/dashboard" rd="$DM/tor"

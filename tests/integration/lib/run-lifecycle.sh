@@ -71,6 +71,7 @@ _run_lifecycle() {
     it_pass "effective pool changed ($cur_pool -> $other)"
     assert_pool_switched "pool actually changed" "$(pool_label "$other")"
     if has_compose_profile "$(env_on_box COMPOSE_PROFILES)" local_node; then
+        prove_readmit_after_recreate
         it_step "stopping monerod to exercise node-down failover…"
         lifecycle_mining_step node-down rx "docker compose stop monerod >/dev/null 2>&1"
         wait_for 120 5 "status to report node down" _pred_status_down || true
@@ -84,6 +85,7 @@ _run_lifecycle() {
         assert_rc "status OK after node recovery" "$node_recovery_rc" "0"
         [ "$node_recovery_rc" = 0 ] || return 1
     else
+        it_skip_leg "xmrig-proxy readmission bound after the pool recreate (#4166)" "remote mode: no local guarded services to watch" "by-design"
         it_skip_leg "node-down failover" "remote mode: no local monerod to stop" "by-design"
     fi
     if rx 'test -f dashboard/Dockerfile'; then
@@ -379,11 +381,6 @@ _pred_monerod_unhealthy() { _monerod_is running unhealthy; }
 _pred_monerod_healthy() { _monerod_is running healthy; }
 _pred_proxy_stopped() { [ "$(svc_state_of "$(service_state xmrig-proxy)")" != "running" ]; }
 _pred_failover_armed() {
-    # `/api/state` never carried the raw monero_sync/miner_released/workers_rejected fields
-    # (docs/dev/testing-strategy.md §F: this class of internal state is surfaced through
-    # `sync.monero.state` and the badges list, never as its own machine-queryable booleans) —
-    # so read the same contract the dashboard's own client reads, not internal names that were
-    # never part of the response.
     local st badges
     st="$(api_state)"
     badges="$(jq_get "$st" '.badges | map(.text) | join("")')"

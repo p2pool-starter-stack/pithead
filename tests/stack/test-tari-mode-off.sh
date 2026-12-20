@@ -58,7 +58,7 @@ ok "tari.mode off does not require a tari.wallet_address (config in (2) has none
 # away, but compose resolves EVERY interpolation in the file at parse time, profiled-off services
 # included, so an empty value fails `compose up` outright rather than at startup.
 # TARI_WALLET_ADDRESS fails worse and more quietly. p2pool's `--merge-mine tari://<addr> <wallet>`
-# triple is one unquoted line in the appliance's Quadlet unit (36-quadlet-units.sh:233), and
+# triple is one unquoted line in the appliance's Quadlet unit (36-quadlet-units.sh:234), and
 # systemd Exec= splits on whitespace and emits no empty word — so an empty wallet does not pass an
 # empty argument, it VANISHES, and p2pool reads the NEXT flag as its payout address. That is an
 # argv shift, not a bad value. #1903 will drop the triple when off and retire this; it is not

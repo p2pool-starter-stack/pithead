@@ -162,6 +162,7 @@ for gate_flag in 0 1; do
         gate_who=appliance
         gate_wallet="$ATTACKER_WALLET"
         gate_view="$PAYOUT_VIEW1"
+        jq 'del(.network.tor_egress_firewall)' "$C/config.json" >"$C/nofw.json" && cat "$C/nofw.json" >"$C/config.json"
     }
     jq --arg u "rpc-user$gate_flag" --arg p "rpc-secret$gate_flag" \
         '.monero.node_username=$u | .monero.node_password=$p' "$C/config.json" >"$C/cand.json"

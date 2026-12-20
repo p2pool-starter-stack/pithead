@@ -328,3 +328,74 @@ assert_eq "an unsaved name is reported, not swallowed" "$(NOCFG=1 nm_run ask 1 '
 assert_eq "an in-use name carries the warning text and a free one carries none" \
     "$(FAKE_ANSWERS='192.0.2.5' nm_run warn)|$(FAKE_ANSWERS='' nm_run warn)" \
     "Another machine on this network already answers box.local — give this rig a different name if both must be reachable.|"
+
+echo "== unit: tor_egress_firewall=false is refused on the appliance and accepted on DIY (#4709) =="
+FWB="$SANDBOX/fwb"
+mkdir -p "$FWB" && cp "$ROOT/VERSION" "$FWB/VERSION"
+printf '{ "monero": {"wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "network":{"tor_egress_firewall":false} }' "$WALLET" >"$FWB/config.json"
+fw_parse() {
+    (
+        cd "$FWB" || exit
+        # shellcheck disable=SC1090
+        PITHEAD_CONFIG_FILE="$FWB/config.json" source "$STACK"
+        set +e
+        # shellcheck disable=SC2329
+        log() { :; }
+        PITHEAD_CONFIG_SET=1 PITHEAD_APPLIANCE="$1" parse_and_validate_config 2>&1
+        printf '|rc=%s' "$?"
+    )
+}
+fwout=$(fw_parse 1)
+assert_contains "appliance refuses the firewall opt-out" "$fwout" "tor_egress_firewall=false is not allowed on the appliance"
+assert_not_contains "and does not fall through to success" "$fwout" "|rc=0"
+fwout=$(fw_parse 0)
+assert_contains "DIY still accepts the opt-out" "$fwout" "|rc=0"
+assert_not_contains "DIY gets no appliance refusal" "$fwout" "not allowed on the appliance"
+jq '.network.tor_egress_firewall = true' "$FWB/config.json" >"$FWB/c.tmp" && mv "$FWB/c.tmp" "$FWB/config.json"
+assert_contains "appliance accepts the firewall left on" "$(fw_parse 1)" "|rc=0"
+fw_render() {
+    (
+        cd "$FWB" || exit
+        # shellcheck disable=SC1090
+        PITHEAD_CONFIG_FILE="$FWB/config.json" source "$STACK"
+        set +e
+        for f in require_env ensure_onion_password load_preserved_state ensure_directories \
+            resolve_dashboard_host reconcile_appliance_hostname provision_node_onions \
+            inject_service_configs generate_caddyfile provision_onion_client_auth \
+            provision_control_runner provision_firewall_check_units control_prune_results \
+            provision_ssh_access provision_console_login render_local_miner_config; do
+            eval "$f() { :; }"
+        done
+        # shellcheck disable=SC2329
+        log() { :; }
+        # shellcheck disable=SC2329
+        render_env() { printf 'TOR_EGRESS_FIREWALL=%s\n' "$TOR_EGRESS_FIREWALL" >"$FWB/rendered.env"; }
+        PITHEAD_APPLIANCE="$1" render_derived 2>&1
+        printf '|rc=%s|%s' "$?" "$(cat "$FWB/rendered.env" 2>/dev/null)"
+    )
+}
+jq '.network.tor_egress_firewall = false' "$FWB/config.json" >"$FWB/c.tmp" && mv "$FWB/c.tmp" "$FWB/config.json"
+fwout=$(fw_render 1)
+assert_contains "boot render on an appliance stored at false does not abort (no slot fallback)" "$fwout" "|rc=0|"
+assert_contains "boot render enforces the firewall anyway" "$fwout" "TOR_EGRESS_FIREWALL=true"
+assert_contains "boot render names the key loudly" "$fwout" "network.tor_egress_firewall=false is not allowed on the appliance"
+fw_doctor() {
+    (
+        cd "$FWB" || exit
+        # shellcheck disable=SC1090
+        PITHEAD_CONFIG_FILE="$FWB/config.json" source "$STACK"
+        set +e
+        # shellcheck disable=SC2329
+        dr_warn() { echo "WARN: $2"; }
+        # shellcheck disable=SC2329
+        dr_info() { :; }
+        # shellcheck disable=SC2329
+        env_get() { echo true; }
+        # shellcheck disable=SC2329
+        container_is_running() { return 1; }
+        PITHEAD_APPLIANCE="$1" check_appliance_firewall_optout 2>&1
+    )
+}
+assert_contains "doctor warns on an appliance stored at false" "$(fw_doctor 1)" "WARN: config.json sets network.tor_egress_firewall=false"
+assert_not_contains "doctor stays quiet on DIY" "$(fw_doctor 0)" "WARN:"
+unset FWB fwout fw_parse fw_render fw_doctor
