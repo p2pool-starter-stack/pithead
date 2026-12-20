@@ -14,7 +14,7 @@ from mining_dashboard.config.config import (
     XMRIG_API_TOKEN,
     current_worker_endpoints,
 )
-from mining_dashboard.config.worker_endpoints import visible_endpoints
+from mining_dashboard.config.worker_endpoints import from_gateway, visible_endpoints
 from mining_dashboard.helper.http import ResponseTooLarge, bounded_read
 from mining_dashboard.service.control_service import SECRET_SENTINEL, WORKER_WRITABLE_KEYS
 
@@ -377,9 +377,8 @@ class XMRigWorkerClient:
         )
 
     def is_local_miner(self, ip, name):
-        entry = _worker_override(
-            (name or "").split("+")[0].strip()[:_MAX_NAME_TOKEN], None, source_ip=ip
-        )
+        token = (name or "").split("+")[0].strip()[:_MAX_NAME_TOKEN]
+        entry = from_gateway(ip, _INTERNAL_NET) and _worker_override(token, None, source_ip=ip)
         return bool(entry and entry.get("local_miner"))
 
     async def get_stats(self, ip, name):

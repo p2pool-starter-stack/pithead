@@ -139,7 +139,7 @@ _phase_provision_local_miner_api() {
         bad "the built-in miner's row shows an address other than this machine"
     fi
     if [ "$(jq -r '.row.api_ok' <<<"$row" 2>/dev/null)" = true ] &&
-        [ "$(jq -r '.row.state' <<<"$row" 2>/dev/null)" != unknown ] &&
+        jq -e '.row.state | IN("mining_here", "on_backup", "not_connected")' <<<"$row" >/dev/null 2>&1 &&
         [ "$(jq -r '.row.hashrate_10s != null' <<<"$row" 2>/dev/null)" = true ]; then
         ok "the built-in miner's row carries its own telemetry and a known mining location: $(jq -c '.row | {state, api_ok}' <<<"$row" 2>/dev/null) (#4650)"
     else

@@ -115,6 +115,10 @@ LM_BOUND='127.0.0.1:8081 ' LM_PROBE_OUT='{"entry":true,"offered":true,"api_ok":t
 [ "$(wc -l <"$work/fail" | tr -d ' ')" = 2 ]
 grep -Fq 'address other than this machine' "$work/fail"
 grep -Fq 'no telemetry' "$work/fail"
+NULL_STATE_ROW='{"expected":["rig"],"proxy":[],"row": {"name":"rig","ip":"this machine","api_ok":true,"state":null,"pool":null,"hashrate_10s":1.5}}'
+LM_BOUND='127.0.0.1:8081 ' LM_PROBE_OUT='{"entry":true,"offered":true,"api_ok":true}' LM_ROW_OUT="$NULL_STATE_ROW" lm_run
+[ "$(wc -l <"$work/fail" | tr -d ' ')" = 1 ]
+grep -Fq 'no telemetry' "$work/fail"
 unset -f _ssh
 
 for module in "$ROOT"/tests/os/phases/*.sh; do

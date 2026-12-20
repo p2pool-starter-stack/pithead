@@ -186,13 +186,17 @@ def load_endpoints(path, read_tokens_path=None, tokens_env="") -> list[dict]:
     return out
 
 
-def visible_endpoints(entries, source_ip, bridge_net):
+def from_gateway(source_ip, bridge_net) -> bool:
     host, _, port = str(source_ip).strip().partition(":")
     try:
         addr = ipaddress.ip_address(host)
     except ValueError:
         addr = None
-    if addr is not None and (not port or port.isdigit()) and addr == bridge_net[1]:
+    return addr is not None and (not port or port.isdigit()) and addr == bridge_net[1]
+
+
+def visible_endpoints(entries, source_ip, bridge_net):
+    if from_gateway(source_ip, bridge_net):
         return entries
     return [e for e in entries if not e.get("local_miner")]
 

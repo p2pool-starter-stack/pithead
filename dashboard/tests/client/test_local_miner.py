@@ -136,3 +136,15 @@ async def test_a_row_without_a_name_is_probed_without_raising(local_endpoints, n
     row = {"name": name, "ip": "8.8.8.8", "status": "offline"}
     assert XMRigWorkerClient(session).is_local_miner(GATEWAY, name) is False
     assert await WorkerProber().probe(XMRigWorkerClient(session), [row]) == [{}]
+
+
+@pytest.mark.parametrize(
+    "source", ["172.28.0.30", "10.0.0.7", "not-an-address", "172.28.0.1:5000x"]
+)
+def test_a_non_gateway_source_never_reloads_the_endpoints(monkeypatch, source):
+    def boom():
+        raise AssertionError("endpoints reloaded")
+
+    monkeypatch.setattr(xc, "WORKER_ENDPOINTS", None)
+    monkeypatch.setattr(xc, "current_worker_endpoints", boom)
+    assert XMRigWorkerClient(MagicMock()).is_local_miner(source, "pithead") is False
