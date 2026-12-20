@@ -64,10 +64,23 @@ case "${*: -1}" in
         [ "$height" != 3 ] || syncing=true
         [ "$CASE" != pre-fix ] || syncing=false
         [ "$CASE" != sticky ] || syncing=true
+        n=$(jq -r '.shares_found // 0' "$STATE/data dir/stats/local/stratum")
+        d=$(jq -r '.pool_statistics.sidechainDifficulty // 0' "$STATE/data dir/stats/pool/stats")
+        [ -f "$STATE/seen" ] || echo "$n" >"$STATE/seen"
+        seen=$(cat "$STATE/seen")
+        count=$(cat "$STATE/count")
+        if [ "$n" -gt "$seen" ]; then
+            if [ "$CASE" = burst-recorded ] || [ ! -f "$STATE/base" ] || [ $((d * 10)) -ge "$(cat "$STATE/base")" ]; then
+                count=$((count + n - seen))
+                [ -f "$STATE/base" ] || echo "$d" >"$STATE/base"
+            fi
+        fi
+        echo "$n" >"$STATE/seen"
+        echo "$count" >"$STATE/count"
         if [ "$CASE" = missing-flag ]; then
-            printf '{"pool":{"sidechain_height":%s}}\n' "$height"
+            printf '{"pool":{"sidechain_height":%s},"shares_window":{"count":%s}}\n' "$height" "$count"
         else
-            printf '{"pool":{"syncing":%s,"sidechain_height":%s}}\n' "$syncing" "$height"
+            printf '{"pool":{"syncing":%s,"sidechain_height":%s},"shares_window":{"count":%s}}\n' "$syncing" "$height" "$count"
         fi
         if [ "$CASE" = raw-drift ]; then
             echo '{"pool_statistics":{"sidechainHeight":4}}' >"$STATE/data dir/stats/pool/stats"
@@ -77,7 +90,7 @@ esac
 CURL
 chmod +x "$td/bin/"*
 echo "== P2Pool syncing fault detects bootstrap and restores every return path =="
-for CASE in success transient pre-fix missing-flag sticky raw-drift missing-module stop-fails backup-fails restore-fails interrupted; do
+for CASE in success transient preexisting burst-recorded pre-fix missing-flag sticky raw-drift missing-module stop-fails backup-fails restore-fails interrupted; do
     export CASE STATE="$td/$CASE"
     mkdir -p "$STATE/data dir/stats/pool" "$STATE/scratch"
     echo 0 >"$STATE/clock"
@@ -86,6 +99,15 @@ for CASE in success transient pre-fix missing-flag sticky raw-drift missing-modu
     echo '{"pool_statistics":{"hashRate":9000000,"sidechainHeight":14000000}}' >"$STATE/original"
     cp "$STATE/original" "$STATE/data dir/stats/pool/stats"
     chmod 600 "$STATE/data dir/stats/pool/stats"
+    mkdir -p "$STATE/data dir/stats/local"
+    echo '{"shares_found":7,"last_share_found_time":1}' >"$STATE/stratum-original"
+    cp "$STATE/stratum-original" "$STATE/data dir/stats/local/stratum"
+    chmod 600 "$STATE/data dir/stats/local/stratum"
+    echo 0 >"$STATE/count"
+    if [ "$CASE" = preexisting ]; then
+        echo 4 >"$STATE/count"
+        echo 25000000 >"$STATE/base"
+    fi
     rc=0
     PATH="$td/bin:$PATH" TMPDIR="$STATE/scratch" bash "$td/probe.sh" "$STATE/data dir" >"$STATE/log" 2>&1 || rc=$?
     [ -f "$STATE/running" ] # Every return path must start the writer again.
@@ -97,17 +119,31 @@ for CASE in success transient pre-fix missing-flag sticky raw-drift missing-modu
     fi
     cmp -s "$STATE/original" "$STATE/data dir/stats/pool/stats"
     [ "$(stat -c %a "$STATE/data dir/stats/pool/stats")" = 600 ]
+    cmp -s "$STATE/stratum-original" "$STATE/data dir/stats/local/stratum"
+    [ "$(stat -c %a "$STATE/data dir/stats/local/stratum")" = 600 ]
     [ -z "$(ls -A "$STATE/scratch")" ]
-    if [ "$CASE" = success ] || [ "$CASE" = transient ]; then
+    if [ "$CASE" = success ] || [ "$CASE" = transient ] || [ "$CASE" = preexisting ]; then
         [ "$rc" -eq 0 ]
         grep -Fxq 'p2pool-sync: bootstrap syncing=true with raw height 3' "$STATE/log"
         grep -Fxq 'p2pool-sync: served overview contains sidechain sync message' "$STATE/log"
         grep -Fxq 'p2pool-sync: synced stats clear syncing=false' "$STATE/log"
+        grep -Fxq 'p2pool-share: 75 shares at 1/130 difficulty add nothing to shares in window' "$STATE/log"
+        if [ "$CASE" = preexisting ]; then
+            ! grep -q 'a share at the node difficulty is recorded' "$STATE/log"
+            [ "$(cat "$STATE/count")" = 4 ]
+        else
+            grep -Fxq 'p2pool-share: a share at the node difficulty is recorded' "$STATE/log"
+            [ "$(cat "$STATE/count")" = 1 ]
+        fi
+    elif [ "$CASE" = burst-recorded ]; then
+        [ "$rc" -ne 0 ]
+        grep -Fxq 'p2pool-share: a share at the node difficulty is recorded' "$STATE/log"
+        ! grep -q 'add nothing to shares in window' "$STATE/log"
     else
         [ "$rc" -ne 0 ]
     fi
 done
-echo 'selftest-p2pool-sync-fault: 11 cases passed (positive, pre-fix, recovery, missing evidence, raw drift, preparation, restoration, signal)'
+echo 'selftest-p2pool-sync-fault: 13 cases passed (positive, share burst, pre-fix, recovery, missing evidence, raw drift, preparation, restoration, signal)'
 
 # Diagnostics from a failed target must be redacted before an assertion can print them.
 echo "== P2Pool syncing fault redacts failed target diagnostics before assertions =="

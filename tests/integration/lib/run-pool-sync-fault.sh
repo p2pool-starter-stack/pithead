@@ -6,9 +6,12 @@ p2pool_sidechain_sync_snippet() {
     cat <<'PROBE'
     set -euo pipefail
     file=$1/stats/pool/stats
+    stratum=$1/stats/local/stratum
     scratch=$(mktemp -d "${TMPDIR:?runner scratch required}/pithead-p2pool-sync.XXXXXX")
     backup=$scratch/original
+    sbackup=$scratch/stratum-saved
     saved=false
+    ssaved=false
     restart=false
     cleanup() {
         rc=$?
@@ -16,6 +19,12 @@ p2pool_sidechain_sync_snippet() {
         restored=true
         if [ "$saved" = true ]; then
             if ! sudo -n cp -p -- "$backup" "$file" || ! sudo -n cmp -s -- "$backup" "$file"; then
+                restored=false
+                rc=1
+            fi
+        fi
+        if [ "$ssaved" = true ]; then
+            if ! sudo -n cp -p -- "$sbackup" "$stratum" || ! sudo -n cmp -s -- "$sbackup" "$stratum"; then
                 restored=false
                 rc=1
             fi
@@ -69,6 +78,47 @@ p2pool_sidechain_sync_snippet() {
     sudo -n tee "$file" <"$scratch/synced" >/dev/null
     wait_sync false 14973049
     printf '%s\n' 'p2pool-sync: synced stats clear syncing=false'
+    share_count() {
+        curl -fsS --max-time 10 http://127.0.0.1:8000/api/state | jq -er '.shares_window.count'
+    }
+    wait_count() {
+        local deadline n
+        deadline=$(($(date +%s) + 120))
+        while :; do
+            if n=$(share_count) && [ "$n" = "$1" ]; then
+                return 0
+            fi
+            [ "$(date +%s)" -lt "$deadline" ] || return 1
+            sleep 3
+        done
+    }
+    write_share_stats() {
+        sudo -n cat "$stratum" | jq --argjson n "$1" --argjson t "$(date +%s)" \
+            '.shares_found = $n | .last_share_found_time = $t' >"$scratch/stratum-next"
+        sudo -n tee "$stratum" <"$scratch/stratum-next" >/dev/null
+        sudo -n cat "$file" | jq --argjson d "$2" --argjson h "$3" \
+            '.pool_statistics.sidechainDifficulty = $d | .pool_statistics.sidechainHeight = $h' >"$scratch/synced"
+        sudo -n tee "$file" <"$scratch/synced" >/dev/null
+    }
+    sudo -n cp -p -- "$stratum" "$sbackup"
+    ssaved=true
+    difficulty=$(sudo -n cat "$backup" | jq -r '.pool_statistics.sidechainDifficulty // 0 | floor')
+    [ "$difficulty" -ge 1300000 ] || difficulty=25000000
+    found=$(sudo -n cat "$stratum" | jq -r '.shares_found // 0')
+    count=$(share_count)
+    if [ "$count" = 0 ]; then
+        write_share_stats $((found + 1)) "$difficulty" 14973050
+        wait_sync false 14973050
+        wait_count 1
+        found=$((found + 1))
+        count=1
+        printf '%s\n' 'p2pool-share: a share at the node difficulty is recorded'
+    fi
+    write_share_stats $((found + 75)) $((difficulty / 130)) 14973051
+    wait_sync false 14973051
+    after=$(share_count)
+    [ "$after" -le "$count" ]
+    printf '%s\n' 'p2pool-share: 75 shares at 1/130 difficulty add nothing to shares in window'
 PROBE
 }
 
@@ -91,6 +141,8 @@ fault_p2pool_sidechain_sync() {
         'p2pool-sync: served overview contains sidechain sync message'
     assert_contains "P2Pool sidechain syncing clears with synced stats (#3249)" "$out" \
         'p2pool-sync: synced stats clear syncing=false'
+    assert_contains "a low-difficulty share burst adds nothing to shares in window (#4592)" "$out" \
+        'p2pool-share: 75 shares at 1/130 difficulty add nothing to shares in window'
     assert_contains "P2Pool stats restored and writer restarted after sync fixture (#3249)" "$out" \
         'p2pool-sync: original stats restored and p2pool running'
 }

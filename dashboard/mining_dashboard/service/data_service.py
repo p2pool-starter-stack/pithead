@@ -75,6 +75,7 @@ from mining_dashboard.service.data_xvb_sync import (
 )
 from mining_dashboard.service.metrics import build_metrics, share_reject_pct
 from mining_dashboard.service.notify.telegram_commands import format_daily_summary
+from mining_dashboard.service.share_filter import add_checked
 from mining_dashboard.service.workers import worker_identity, worker_identity_poll, worker_refresh
 
 logger = logging.getLogger("DataService")
@@ -219,17 +220,18 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                             network_stats.get("difficulty", 0) or 0,
                         )
 
-                    # Record P2Pool shares from the CUMULATIVE shares_found counter, not just
-                    # last_share_time: at 30s polls a burst of shares advances the timestamp only
-                    # once, dropping the extras. Record the delta as N distinct shares (#129).
                     current_share_ts = p2pool_stats["pool"].get("last_share_time", 0)
                     current_shares_total = p2pool_stats["pool"].get("shares_found", 0)
                     new_shares, last_known_shares_total = _shares_to_record(
                         last_known_shares_total, current_shares_total
                     )
                     if new_shares > 0 and current_share_ts > 0:
-                        await self._record_shares(
-                            new_shares, current_share_ts, p2pool_stats["pool"]
+                        await asyncio.to_thread(
+                            add_checked,
+                            self.state_manager,
+                            new_shares,
+                            current_share_ts,
+                            p2pool_stats,
                         )
 
                     monero_sync = await get_monero_sync_status()

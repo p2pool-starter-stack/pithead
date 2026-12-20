@@ -55,7 +55,7 @@ export function heroKpis(state) {
     // says XvB is off, once. Dropped entirely; they return the moment XvB is enabled.
     xvbOn = !!(state.xvb_calc && state.xvb_calc.enabled);
   return [
-    { label: "Total Hashrate", value: hr.total, cls: "text-accent" },
+    { label: "Total Hashrate (live)", value: hr.total, cls: "text-accent" },
     { label: "Shares in Window", value: sw.count, cls: sw.ok ? "status-ok" : "status-bad" },
     // Raffle Eligible (#158): Yes only when you'd WIN and COLLECT — in a donor tier AND holding a
     // PPLNS share. Red "No" when donating but a gate is unmet.

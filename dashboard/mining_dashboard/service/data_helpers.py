@@ -12,6 +12,7 @@ have made false).
 """
 
 import json
+import math
 from datetime import UTC, datetime
 
 from mining_dashboard.client.xmrig_client import parse_rigforge
@@ -192,6 +193,15 @@ def _merge_proxy_summary(last_good, summary_data):
     return parsed if parsed else last_good
 
 
+def _rate(value):
+    return (
+        not isinstance(value, bool)
+        and isinstance(value, int | float)
+        and math.isfinite(value)
+        and value >= 0
+    )
+
+
 def _scaled(value, scale):
     return None if value is None else value * scale
 
@@ -222,8 +232,8 @@ def _merge_direct_stats(workers, results, active_pool_port):
                 w["telemetry_h10"] = _scaled(hr_total[0], hr_scale)
                 w["telemetry_h60"] = _scaled(hr_total[1], hr_scale)
                 w["telemetry_h15"] = _scaled(hr_total[2], hr_scale)
-                if not is_proxy and hr_total[0] is not None:
-                    w["telemetry_live"] = hr_total[0] * hr_scale
+                if not is_proxy and not (rf or {}).get("stale") and _rate(hr_total[0]):
+                    w["telemetry_live"] = float(hr_total[0])
 
         w["active_pool"] = active_pool_port
         final_workers.append(w)

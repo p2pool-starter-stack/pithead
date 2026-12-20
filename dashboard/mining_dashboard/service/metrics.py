@@ -105,14 +105,8 @@ class Metrics:
     own_pplns_weight: float = 0.0  # sum of YOUR share difficulty in the window (not pool-wide)
     last_block_ts: float = 0.0  # epoch secs of the pool's last found block; 0.0 = unknown
     expected_share_sec: float = 0.0  # pool_difficulty / p2pool_1h; 0.0 when either is unknown
-    # Luck % = actual vs expected shares in the PPLNS window:
-    # expected = p2pool_1h * (pplns_window * block_time) / pool_difficulty;
-    # luck_pct = shares_in_window / expected * 100. >100% = running lucky. 0.0 when unknowable.
     luck_pct: float = 0.0
     total_now: float = 0.0
-    # Tari merge-mining earnings inputs (#117), from p2pool's merge-mine stats file. Both 0 while
-    # Tari is inactive or still syncing — that IS the degradation signal (calculator shows "—").
-    # Defaulted so direct Metrics(...) constructors needn't set them.
     tari_difficulty: float = 0.0  # Tari AUX-chain difficulty (not P2Pool sidechain, not Monero)
     tari_reward: float = 0.0  # Tari block reward, XTM (collector converts p2pool's µT figure)
     # Window-matched routed average for the expected-vs-actual card (#808, one shared 30d window

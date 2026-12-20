@@ -28,23 +28,30 @@ The server is a data API; the browser renders the UI. There is no server-side te
   foreign. `pool` carries the reported string. A rig with no live connection (`uptime` 0) is
   `not_connected`, and a rig that answers without a `connection` block is `unknown`. "Workers
   Alive" (`proxy_workers`), the total hashrate, the per-window totals and the "Mining paused
-  here" header's backup-rig count use these verdicts: the counters take only stratum-side values
-  of online rows that are not `on_backup` or `not_connected`. The rig's own hashrate is the
-  `telemetry_h10`, `telemetry_h60` and `telemetry_h15` fields (H/s, `null` when not
-  probed); it is never summed into the 10-minute total. The
-  header "Total Hashrate" is `Metrics.total_now` (#4590): per online rig that mines here, the
-  miner API's own short-window rate (`telemetry_live`, the same reading as `telemetry_h10`, set
-  for miner-kind probes only) when the probe succeeded, else the proxy 1-minute rate, else the
-  10-minute rate, refreshed every data-loop pass. `total_live_h15` (the
-  proxy's 10-minute rate with the same fallbacks; the `h15` and "15m" names are historical and
-  mean 10 minutes) still feeds history, the XvB controller and tier, the low-hashrate and
-  degradation checks, Telegram ("10m avg") and Prometheus (`pithead_hashrate_15m_hs`).
-  "Shares in window" and luck count P2Pool shares that the dashboard recorded (#4592). A share
-  is not recorded, and so leaves no row in the `shares` table, when its sidechain difficulty is
-  below a tenth of the median difficulty of the shares recorded in the last 24 hours: P2Pool
-  reports such a value while it rebuilds its sidechain view after an outage. With no history, or
-  an unreadable difficulty, the share is recorded. After a sidechain change that lowers the
-  difficulty for good, shares stay unrecorded until the old rows age out of the 24 hours.
+  here" header's backup-rig count use these verdicts: each counts only online rows that are not
+  `on_backup` or `not_connected`. The rig's own hashrate is the `telemetry_h10`, `telemetry_h60`
+  and `telemetry_h15` fields (H/s, `null` when not probed). The 10-minute total
+  (`total_live_h15`, the proxy's 10-minute rate, else its 1-minute rate) uses only stratum-side
+  figures; the `h15` and "15m" names are historical and mean 10 minutes. It feeds history, the
+  XvB controller and tier, the low-hashrate and degradation checks, Telegram ("10m avg") and
+  Prometheus (`pithead_hashrate_15m_hs`).
+  The header "Total Hashrate (live)" is `Metrics.total_now` (#4590), recomputed every data-loop
+  pass. Per counted row it takes the rig's own 10-second rate (`telemetry_live`), else the
+  proxy's 1-minute rate (`h60`), else the 10-minute rate. `telemetry_live` is set only when a
+  miner-kind probe (not a proxy-kind one) answered with a number, and, for a RigForge rig, only
+  when its `generated_at` stamp is fresh; a stale, missing or unreadable stamp leaves it unset,
+  so that rig counts its proxy rate. A rig that reports 0 H/s counts 0. Each row in
+  `/api/state` carries `telemetry_live`, `proxy_h60` and `proxy_h15`, the inputs of this choice.
+  "Shares in window" and luck count P2Pool shares that the dashboard recorded (#4592); luck is
+  shares in window divided by `p2pool_1h x pplns_window x block_time / sidechain difficulty`,
+  times 100. A new share batch is not recorded, and so leaves no row in the `shares` table, when
+  its sidechain difficulty is below a tenth of the median difficulty of this sidechain's shares
+  recorded in the last 24 hours: P2Pool reports such a value while it rebuilds its sidechain
+  view after an outage. The baseline is per sidechain (Main, Mini or Nano, detected from peer
+  ports and kept in `kv_store` as `share_baseline_chain` and `share_baseline_since`, so it
+  survives a restart): after a change of sidechain, only shares recorded since the change count.
+  With no baseline rows the share is recorded. A share whose difficulty is not a positive number
+  is recorded with difficulty 0, and stored rows whose difficulty is not a number are ignored.
   The Workers table (#4072) renders the verdict in each row as "on backup pool: <pool>", "not
   connected to this Pithead" or "mining location unknown", never lists a rig mining elsewhere as
   alive, and explains a `DOWN` row that still has telemetry as "telemetry only — not this

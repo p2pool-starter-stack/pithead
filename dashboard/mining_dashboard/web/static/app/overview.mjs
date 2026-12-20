@@ -16,7 +16,7 @@ function Overview({ state }) {
     <div class="card card-simple" id="card-overview">
         <h2>Overview</h2>
         <div class="stat-grid">
-            <${StatCard} label="Total Hashrate" value=${hr.total} cls="text-accent" />
+            <${StatCard} label="Total Hashrate (live)" value=${hr.total} cls="text-accent" />
             <${StatCard} label="Mining Mode" value=${hr.mode_name} cls=${cVar(hr.mode_variant)} />
             <${StatCard} label="Workers Alive" value=${state.proxy_workers} />
             ${
@@ -56,7 +56,7 @@ function NodeStats({ state }) {
   // detail behind the "show more" toggle (progressive disclosure).
   const headline = html`
             <${StatCard} label="Mining Mode" value=${hr.mode_name} cls=${cVar(hr.mode_variant)} />
-            <${StatCard} label="Total Hashrate" value=${hr.total} cls="text-accent" />
+            <${StatCard} label="Total Hashrate (live)" value=${hr.total} cls="text-accent" />
             <${StatCard} label="P2Pool 1h Avg" value=${hr.p2p_1h} cls=${cVar(hr.p2p_variant)} />
             <${StatCard} label="P2Pool 24h Avg" value=${hr.p2p_24h} cls=${cVar(hr.p2p_variant)} />
             <${StatCard} label="Shares (OK/Err)" value=${st.shares} />`;
