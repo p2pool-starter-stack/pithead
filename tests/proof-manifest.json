@@ -6431,6 +6431,7 @@
         "dashboard/tests/web/test_config_documents.py",
         "dashboard/tests/web/test_miner_connection.py",
         "dashboard/tests/web/test_node_location.py",
+        "dashboard/tests/web/test_remote_node_migration_views.py",
         "dashboard/tests/web/test_server_control_routes_disabled.py",
         "dashboard/tests/web/test_server_control_routes_enabled.py",
         "dashboard/tests/web/test_server_metrics_endpoint.py",

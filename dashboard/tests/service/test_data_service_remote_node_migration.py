@@ -2,7 +2,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from mining_dashboard.config.config import remote_node_migrated
+from mining_dashboard.config.remote_node_migration import remote_node_migrated
 from mining_dashboard.service import data_setup
 from mining_dashboard.service.data_service import DataService
 
