@@ -94,6 +94,22 @@ for target in 0 1 3 8 15 60; do
 done
 unset -f date sleep virsh _ssh info
 
+unset POWERCUT_FILL
+s4_out=$(
+    set -u
+    ok() { :; }
+    bad() { :; }
+    info() { printf '%s\n' "$*"; }
+    _ssh() { return 0; }
+    virsh() {
+        [ "$1" = domstate ] && echo running; return 0
+    }
+    _wait_ssh() { return 0; }
+    _powercut_scenario_full_volume "a b c"
+    echo S4-RETURNED
+) || fail "scenario 4 aborted when the data mount read came back empty"
+case "$s4_out" in *"S4 skipped: the monerod data mount is unreadable"*S4-RETURNED*) ;; *) fail "scenario 4 did not skip cleanly: $s4_out" ;; esac
+
 phase_file="$ROOT/tests/os/phases/monerod-powercut.sh"
 bash -n "$phase_file"
 grep -qF 'monerod-powercut) _run_phase monerod-powercut phase_monerod_powercut' "$ROOT/tests/os/run.sh" || fail "phase is not dispatched"

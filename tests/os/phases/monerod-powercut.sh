@@ -244,10 +244,13 @@ _powercut_scenario_control() {
     _powercut_informational_off
 }
 _powercut_scenario_full_volume() {
+    POWERCUT_FILL=''
     _powercut_informational_on
     _powercut_full_volume_body "$1"
     virsh domstate "$VM" 2>/dev/null | grep -q running || virsh start "$VM" >/dev/null 2>&1 || true
-    if _wait_ssh 300; then
+    if [ -z "$POWERCUT_FILL" ]; then
+        :
+    elif _wait_ssh 300; then
         _ssh "rm -f '$POWERCUT_FILL'; sync" >/dev/null 2>&1 || info "S4: the fill file could not be removed"
     else
         info "S4: the guest is unreachable, so the fill file $POWERCUT_FILL may remain on its data volume"
