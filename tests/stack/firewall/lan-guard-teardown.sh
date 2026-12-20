@@ -79,6 +79,20 @@ assert_eq "unit cleanup that cannot read the wants reports it, not absence" "$([
 lg_rc=0
 lg remove_lan_guard_boot_unit >/dev/null || lg_rc=$?
 assert_eq "clean cleanup: both units and their wants gone" "$lg_rc $(test -e "$LG_UNIT" || test -e "$LG_HOLD" || echo absent)" "0 absent"
+mkdir -p "$LGD/sibling"
+LG_LIVE=1 lg apply_lan_guard >/dev/null
+assert_contains "apply records this checkout as the boot unit's owner" "$(cat "$LG_UNIT")" "# pithead-owner=$(cd "$LGD" && pwd -P)"
+for lg_f in "$LG_UNIT" "$LG_HOLD"; do
+    awk -v o="$LGD/sibling" '{ sub(/^# pithead-owner=.*/, "# pithead-owner=" o) } 1' "$lg_f" >"$lg_f.new" && mv "$lg_f.new" "$lg_f"
+done
+lg_rc=0
+lg remove_lan_guard_boot_unit >/dev/null || lg_rc=$?
+assert_eq "a sibling checkout's boot units survive removal" "$lg_rc $(test -e "$LG_UNIT" && test -e "$LG_HOLD" && echo present)" "0 present"
+LG_LIVE=1 lg apply_lan_guard >/dev/null
+lg_rc=0
+lg remove_lan_guard_boot_unit >/dev/null || lg_rc=$?
+assert_eq "this checkout's own boot units are still removed" "$lg_rc $(test -e "$LG_UNIT" || test -e "$LG_HOLD" || echo absent)" "0 absent"
+rmdir "$LGD/sibling"
 LG_LIVE=1 lg apply_lan_guard >/dev/null
 cp "$LGD/.env.keep" "$LGD/.env"
 lg_out="$(lg 'set +e; detect_os() { :; }; provision_control_runner() { :; }; docker() { case "$1 $2" in "compose down") return 1 ;; "ps --format") echo caddy ;; esac; }; stack_uninstall -y' 2>&1)"

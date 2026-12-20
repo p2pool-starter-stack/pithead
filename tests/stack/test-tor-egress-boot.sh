@@ -37,6 +37,7 @@ assert_contains "every docker start pulls it in (boot and socket activation)" "$
 assert_contains "runs after the host's own firewall loaders, so they cannot flush it" "$BU" \
     "After=ufw.service firewalld.service netfilter-persistent.service nftables.service"
 assert_contains "a oneshot that stays active" "$BU" "RemainAfterExit=yes"
+assert_contains "records the installing checkout as its owner" "$BU" "# pithead-owner=$(cd "$SANDBOX" && pwd -P)"
 assert_contains "pre-creates DOCKER-USER, tolerating an existing chain" "$BU" "ExecStart=-/usr/sbin/iptables -N DOCKER-USER"
 assert_eq "the DROP is the FIRST insert, so a half-finished start fails closed" \
     "$(printf '%s\n' "$BU" | grep -m1 -- ' -I ')" \
@@ -170,6 +171,19 @@ assert_contains "uninstall completes" "$un_out" "Uninstalled."
 assert_eq "uninstall removes the boot unit" "$([ -e "$EB_UNIT" ] && echo present)" ""
 assert_eq "uninstall leaves another service's unit alone" "$([ -e "$EB/units/other-firewall.service" ] && echo present)" "present"
 printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"
+
+echo "== removal: a sibling checkout's boot unit survives, this checkout's is removed (#4883) =="
+mkdir -p "$EB/sibling"
+printf '# pithead-owner=%s\n' "$EB/sibling" >"$EB_UNIT"
+eb_run remove_tor_egress_boot_unit >/dev/null 2>&1
+assert_eq "a sibling checkout's unit is left alone" "$([ -e "$EB_UNIT" ] && echo present)" "present"
+eb_run apply_tor_egress_firewall >/dev/null 2>&1
+assert_contains "apply writes this checkout as the unit's owner" "$(cat "$EB_UNIT")" "# pithead-owner=$(cd "$EB" && pwd -P)"
+rm -f "$EB/systemctl.log"
+eb_run remove_tor_egress_boot_unit >/dev/null 2>&1
+assert_eq "this checkout's own unit is removed" "$([ -e "$EB_UNIT" ] && echo present)" ""
+assert_contains "and disabled" "$(cat "$EB/systemctl.log")" "disable pithead-egress.service"
+rmdir "$EB/sibling"
 
 echo "== doctor: live rules without the boot unit are not reported as reboot-safe (#2460) =="
 eb_doctor() {

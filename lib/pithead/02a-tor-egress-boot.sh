@@ -19,9 +19,35 @@
 # the last apply writes the live rules.
 TOR_EGRESS_BOOT_UNIT="pithead-egress.service"
 
+boot_unit_owner() {
+    local p
+    p=$(pwd -P 2>/dev/null) || return 0
+    [[ "$p" =~ ^[A-Za-z0-9._/-]+$ ]] || return 0
+    printf '%s' "$p"
+}
+
+boot_unit_owner_dir() {
+    local owner_dir dir tail
+    owner_dir=$(sed -n 's|^# pithead-owner=\(/.*\)$|\1|p' "$1" 2>/dev/null | head -n 1)
+    [ -n "$owner_dir" ] || return 0
+    dir="$owner_dir" tail=""
+    while [ -n "$dir" ] && [ "$dir" != "/" ] && [ ! -d "$dir" ]; do
+        tail="/$(basename "$dir")$tail"
+        dir=$(dirname "$dir")
+    done
+    printf '%s' "$(cd "$dir" 2>/dev/null && pwd -P)$tail"
+}
+
+boot_unit_foreign() {
+    local owner
+    owner=$(boot_unit_owner_dir "$1")
+    [ -n "$owner" ] && [ "$owner" != "$(pwd -P)" ] && [ -d "$owner" ]
+}
+
 render_tor_egress_boot_unit() {
     local ipt="$1" subnet="$2" tor_ip="$3" rule i ip chain marker marker2 cmd qmarker qmarker2 qipt qtag qip
-    local audit_body audit_line audit_cmd
+    local audit_body audit_line audit_cmd owner
+    owner=$(boot_unit_owner)
     shift 3
     local -a rules
     mapfile -t rules < <(tor_egress_rules "$subnet" "$tor_ip")
@@ -37,6 +63,7 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=-$ipt -N DOCKER-USER
 EOF
+    [ -n "$owner" ] && printf '# pithead-owner=%s\n' "$owner"
     for rule in "${rules[@]}"; do
         printf 'ExecStart=-%s -D DOCKER-USER -m comment --comment %s %s\n' "$ipt" "$TOR_EGRESS_TAG" "$rule"
     done
@@ -127,6 +154,7 @@ remove_tor_egress_boot_unit() {
     local unit_dir
     unit_dir=$(control_unit_dir)
     [ -e "$unit_dir/$TOR_EGRESS_BOOT_UNIT" ] || return 0
+    boot_unit_foreign "$unit_dir/$TOR_EGRESS_BOOT_UNIT" && return 0
     sudo systemctl disable "$TOR_EGRESS_BOOT_UNIT" >/dev/null 2>&1 || true
     sudo rm -f "$unit_dir/$TOR_EGRESS_BOOT_UNIT" || true
     sudo systemctl daemon-reload >/dev/null 2>&1 || true

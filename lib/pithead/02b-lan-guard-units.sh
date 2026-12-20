@@ -89,7 +89,8 @@ lan_guard_container() { if [ "$1" = 18142 ]; then echo tari; else echo monerod; 
 # The unit text for <iptables> <marker> <port>.... Fails closed: DROP first, RETURNs above it, jumps
 # last, so a start that stops halfway drops every source. `-D` first: a restart does not stack jumps.
 render_lan_guard_boot_unit() { # <iptables> <marker path> <port>...
-    local ipt="$1" marker="$2" p lg_jump i
+    local ipt="$1" marker="$2" p lg_jump i owner
+    owner=$(boot_unit_owner)
     shift 2
     local -a srcs
     read -r -a srcs <<<"$LAN_GUARD_SOURCES"
@@ -108,6 +109,7 @@ ExecStart=-$ipt -N $LAN_GUARD_CHAIN
 ExecStart=$ipt -F $LAN_GUARD_CHAIN
 ExecStart=$ipt -A $LAN_GUARD_CHAIN -j DROP
 EOF
+    [ -n "$owner" ] && printf '# pithead-owner=%s\n' "$owner"
     for ((i = ${#srcs[@]} - 1; i >= 0; i--)); do
         printf 'ExecStart=%s -I %s 1 -s %s -j RETURN\n' "$ipt" "$LAN_GUARD_CHAIN" "${srcs[$i]}"
     done
@@ -128,7 +130,8 @@ EOF
 # The hold unit for <docker> <iptables> <port>.... A failed guard never starts it (Requires=); a guard
 # still "active" after the rule went fails the live -C checks. `-`: a removed container is no failure.
 render_lan_guard_hold_unit() { # <docker> <iptables> <port>...
-    local docker="$1" ipt="$2" p c containers=()
+    local docker="$1" ipt="$2" p c containers=() owner
+    owner=$(boot_unit_owner)
     shift 2
     for p in "$@"; do
         c=$(lan_guard_container "$p")
@@ -144,6 +147,7 @@ After=$LAN_GUARD_BOOT_UNIT docker.service
 Type=oneshot
 RemainAfterExit=yes
 EOF
+    [ -n "$owner" ] && printf '# pithead-owner=%s\n' "$owner"
     printf 'ExecStartPre=%s -C %s -j DROP\n' "$ipt" "$LAN_GUARD_CHAIN"
     for p in "$@"; do
         printf 'ExecStartPre=%s -C DOCKER-USER -p tcp -m tcp --dport %s -m conntrack --ctstate NEW -m comment --comment %s -j %s\n' \
@@ -196,20 +200,25 @@ provision_lan_guard_boot_unit() { # <port>...
 
 # Disable and delete both units (switches off, uninstall); 1 if a step fails or a unit or want stays.
 remove_lan_guard_boot_unit() {
-    local unit_dir lg_unit lg_removed=0 rc=0
+    local unit_dir lg_unit lg_removed=0 lg_foreign=0 rc=0
     unit_dir=$(control_unit_dir)
     for lg_unit in "$LAN_GUARD_HOLD_UNIT" "$LAN_GUARD_BOOT_UNIT"; do
         [ -e "$unit_dir/$lg_unit" ] || continue
+        if boot_unit_foreign "$unit_dir/$lg_unit"; then
+            lg_foreign=1
+            continue
+        fi
         sudo systemctl disable "$lg_unit" >/dev/null 2>&1 || rc=1
         sudo rm -f "$unit_dir/$lg_unit" || rc=1
         lg_removed=1
     done
     [ "$lg_removed" = 0 ] || sudo systemctl daemon-reload >/dev/null 2>&1 || rc=1
-    [ ! -e "$unit_dir/$LAN_GUARD_HOLD_UNIT" ] && [ ! -e "$unit_dir/$LAN_GUARD_BOOT_UNIT" ] || rc=1
-    # An unreadable want list is not an empty one.
-    if command -v systemctl >/dev/null 2>&1; then
-        lg_unit=$(systemctl show -p Wants --value docker.service multi-user.target 2>/dev/null) || rc=1
-        ! grep -qE 'pithead-lan-(guard|hold)\.service' <<<"$lg_unit" || rc=1
+    if [ "$lg_foreign" = 0 ]; then
+        [ ! -e "$unit_dir/$LAN_GUARD_HOLD_UNIT" ] && [ ! -e "$unit_dir/$LAN_GUARD_BOOT_UNIT" ] || rc=1
+        if command -v systemctl >/dev/null 2>&1; then
+            lg_unit=$(systemctl show -p Wants --value docker.service multi-user.target 2>/dev/null) || rc=1
+            ! grep -qE 'pithead-lan-(guard|hold)\.service' <<<"$lg_unit" || rc=1
+        fi
     fi
     return "$rc"
 }
