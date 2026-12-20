@@ -187,9 +187,10 @@ scanner's CVSS group score, 7.0 and above being HIGH) and online zizmor
 over its workflows, then keeps one `security`-labelled issue per ref up to date: edited in place, one
 comment when the finding set changes, closed when the ref is clean. The issue lists the lockfile
 advisories, which are public upstream data, and gives the workflow findings only as a count by
-severity, plus a SHA-256 fingerprint of the findings' audit names and locations, so a replaced
-finding of the same severity still counts as a change. The fingerprint reveals nothing that running
-zizmor on the public workflows would not; a maintainer reviews the findings and reports any real one
+severity. The scan job uploads only those severities and a SHA-256 fingerprint of the findings' audit
+names and locations, and the issue's change marker covers both, so a replaced finding of the same
+severity, or a finding whose severity changed, still counts as a change. The fingerprint reveals
+nothing that running zizmor on the public workflows would not; a maintainer reviews the findings and reports any real one
 privately. A run goes red only when a
 scan could not run or its report could not be read; that ref's issue then stays as it was, and the
 other refs are still reported.

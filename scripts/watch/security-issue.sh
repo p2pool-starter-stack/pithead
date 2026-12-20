@@ -63,7 +63,7 @@ render_ref() {
     [ -n "$osv$zz" ] || return 0
     fp=""
     [ -z "$zz" ] || fp="zizmor $(jq -r .fingerprint "$dir/zizmor.json")"
-    hash="$(printf '%s\n%s\n' "$osv" "$fp" | grep -v '^$' | cut -f1-4 | hash_of)"
+    hash="$(printf '%s\n%s\n%s\n' "$osv" "$fp" "$zz" | grep -v '^$' | cut -f1-4 | hash_of)"
     if [ -n "$osv" ]; then
         n=$((n + $(printf '%s\n' "$osv" | wc -l)))
         table="${table}Fixable HIGH or CRITICAL advisories in lockfile dependencies:"$'\n\n'
@@ -189,6 +189,11 @@ E
     out3="$(render_ref "$t/r")"
     st "a replaced finding of the same severity keeps the public count" "$(printf '%s' "$out3" | grep -c 'by severity: 1 High\.$')" "1"
     st "a replaced finding of the same severity changes the marker" "$([ "$(printf '%s' "$out2" | head -1)" != "$(printf '%s' "$out3" | head -1)" ] && echo yes)" "yes"
+    jq -c '{fingerprint: .fingerprint, findings: [{severity: "Medium"}]}' "$t/r/zizmor.json" >"$t/r/zsev.json"
+    cp "$t/r/zizmor.json" "$t/r/zkeep.json"
+    mv "$t/r/zsev.json" "$t/r/zizmor.json"
+    st "a changed severity at the same location changes the marker" "$([ "$(printf '%s' "$out3" | head -1)" != "$(render_ref "$t/r" | head -1)" ] && echo yes)" "yes"
+    mv "$t/r/zkeep.json" "$t/r/zizmor.json"
     jq -c '. + [(.[0] | .locations[0].concrete.location.start_point.row = 9)]' "$t/raw1.json" >"$t/raw3.json"
     reduce "$t/raw3.json" >"$t/r/zizmor.json"
     st "two findings of one severity are both counted" "$(render_ref "$t/r" | grep -c 'by severity: 2 High\.$')" "1"
