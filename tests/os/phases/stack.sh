@@ -65,10 +65,6 @@ _stack_report_skipped_names() {
     done
 }
 
-# Run one tests/integration/run.sh invocation against the provisioned guest, fold its pass/fail
-# into this battery, and surface its skip accounting (tests/integration/lib/skip-accounting.sh) —
-# the harness's three named buckets, by-design / covered / missing — in THIS battery's own
-# summary, so an appliance-channel skip reads as a counted, classified gap rather than silence.
 _stack_run_integration() { # <label> <extra args...>
     local label="$1" out rc
     shift
@@ -116,8 +112,6 @@ _stack_run_integration() { # <label> <extra args...>
             os_redact_addr <"$f" | sed 's/\x1b\[[0-9;]*m//g' | head -n 60
         done
     fi
-    # The merge-mining round-trip's row rides along on a pass too: it is the one row whose verdict
-    # (a chain_id read from the Tari node, #1397/#2326) is this channel's evidence on its own.
     grep -a -e 'of which:' -e '(#1397)' "$out" | os_redact_addr | sed 's/\x1b\[[0-9;]*m//g' | while IFS= read -r line; do
         info "  [$label] ${line#*ITEST] }"
     done
