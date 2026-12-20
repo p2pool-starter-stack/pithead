@@ -745,6 +745,7 @@ failure class the image exists to remove:
 | A UTF-8 locale | `grep` calls the generated `pithead` a binary file and prints `binary file matches` instead of the line, so the #1084 cosign-pin assertion reads a live pin as absent. |
 | `jq` **1.6** (present, wrong version — Debian bookworm's) | 1.7 preserves number literals and 1.6 does not: `echo '{"height": 100.0}' \| jq '.height\|tostring'` renders `100` under 1.6 and `"100.0"` under 1.7. `integral JSON floats do not pass as integer heights` reads `expected [protocol], got [ok]` (#2086). The container pins 1.7.1 — what ubuntu-24.04 runs — by sha256 for this reason. |
 | `sudo` | `tests/stack/appliance/test-appliance-wizard-spool.sh` builds a real root/page UID boundary with `setpriv`. It refuses to count itself as passed without both (`real root/page boundary requires sudo and setpriv` -> `not run`), which is the honest shape — but the tier is incomplete until the host supplies them. The container does; see `tests/runner/Dockerfile` for why that is a smaller grant than the Docker socket it already holds. |
+| `go` 1.21 or newer, `envsubst` | `scripts/watch/go-raise-watch.sh --self-test` runs real `go get` and `go list` on a fixture module graph, and `build/monero/entrypoint.sh` renders its config through `envsubst`. Both rows fail loudly (`needs go 1.21 or newer on PATH`, `envsubst: command not found`) without them, so `make test-stack` returns a red verdict that is not a regression. The container pins Go 1.27.5 by per-arch sha256 and installs `gettext-base` (#4628). The `Test image (test-runner)` job in `test-images.yml` runs `go version` and an `envsubst` substitution in the built image, so a dropped tool turns that check red. The wrapper reuses a cached image, so an existing checkout refreshes it once with `make test-container ARGS="--build make test-stack"`. |
 
 Two host-level constraints apply to the container itself:
 
@@ -760,7 +761,17 @@ Two host-level constraints apply to the container itself:
   budget and names the file (#4026). A test that sources a variable path like `"$ROOT/pithead"`
   is followed by `-x` and re-analyses the sourced file once per source line, so such a suite
   puts `# shellcheck source=/dev/null` above those lines when the sourced file is linted on
-  its own.
+  its own. The wrapper checks `tests/os/run.sh` without `-x`: it sources more than 80 harness
+  files that are each linted on their own, and following them took 44 s on an idle machine and
+  crossed the budget on loaded runners (#4669). Its variables read only by those files carry
+  `# shellcheck disable=SC2034`. `tests/os/selftest-shellcheck-budget.sh` runs the real
+  `lint-sh` recipe with a recording shellcheck and checks that selection. Its fixture is a
+  scratch git repository, and a hook or wrapper can run it with `GIT_INDEX_FILE` or `GIT_DIR`
+  set, so it first clears every variable `git rev-parse --local-env-vars` lists.
+  `tests/os/selftest-shellcheck-budget-git-env.sh` runs it under an inherited `GIT_INDEX_FILE`,
+  `GIT_DIR` with `GIT_WORK_TREE`, and `GIT_COMMON_DIR` with `GIT_OBJECT_DIRECTORY`, each pointed
+  at a scratch repository. It requires a PASS each time and an unchanged repository afterwards,
+  with the index byte-identical.
 - **The Docker socket.** Tiers 1 (netwatch), 3, `test-compose` and `lint-proto` all shell out to
   Docker, so the container is given the host's socket. That is host-root-equivalent access by
   itself; it is the same trust the tiers already need when run directly on the host.

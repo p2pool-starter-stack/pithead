@@ -179,8 +179,11 @@ IMAGE=""
 KEEP=0
 REQUIRE_COMPLETE=0
 PHASE="all"
+# shellcheck disable=SC2034
 VM="pithead-os-test"
+# shellcheck disable=SC2034
 DISK="/srv/code/bench-vm/pithead-os-test.img"
+# shellcheck disable=SC2034
 SERIAL="/tmp/pithead-os-serial.log"
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -189,6 +192,7 @@ while [ $# -gt 0 ]; do
         shift 2
         ;;
     --keep)
+        # shellcheck disable=SC2034
         KEEP=1
         shift
         ;;
@@ -215,6 +219,7 @@ done
 PASS=0
 FAIL=0
 
+# shellcheck disable=SC2034
 OS_RUN_SUITE=1
 # shellcheck source=tests/os/lib/core.sh
 source "$SCRIPT_DIR/lib/core.sh" || exit $?
