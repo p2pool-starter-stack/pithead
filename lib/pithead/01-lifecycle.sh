@@ -149,21 +149,26 @@ restore_recreate_names() {
 # service names only. --remove-orphans is dropped: older Compose v2 counts the services left out of
 # a scoped up as orphans. Sets KEEP_SCOPED_ARGS, empty when nothing is left to bring up.
 scope_keep_running() { # <compose up flags and services...>
-    local a svc services=() opts=()
+    local a svc services=() opts=() active=() read_lease=0
+    [ "${CI_CHAIN_SAFE_READ:-0}" != 1 ] || read_lease=1
     for a in "$@"; do
         case "$a" in
         --remove-orphans) ;;
+        --build) if [ "$read_lease" = 1 ]; then opts+=(--no-build); else opts+=("$a"); fi ;;
         -*) opts+=("$a") ;;
         *) services+=("$a") ;;
         esac
     done
-    [ "${#services[@]}" -gt 0 ] || mapfile -t services < <(docker compose config --services 2>/dev/null)
+    if [ "${#services[@]}" -eq 0 ] || [ "$read_lease" = 1 ]; then
+        mapfile -t active < <(docker compose config --services 2>/dev/null)
+    fi
+    [ "${#services[@]}" -gt 0 ] || services=("${active[@]}")
     [ "${#services[@]}" -gt 0 ] || {
         warn "Could not list compose services to scope PITHEAD_KEEP_RUNNING."
         return 1
     }
     for svc in $PITHEAD_KEEP_RUNNING; do
-        container_is_running "$svc" && { [ "${CI_CHAIN_SAFE_READ:-0}" != 1 ] || [[ " ${services[*]} " == *" $svc "* ]]; } || {
+        container_is_running "$svc" && { [ "$read_lease" = 0 ] || [[ " ${active[*]} " == *" $svc "* ]]; } || {
             warn "PITHEAD_KEEP_RUNNING names '$svc', which is not running (or is inactive in the rendered stack) — refusing to leave it down."
             return 1
         }

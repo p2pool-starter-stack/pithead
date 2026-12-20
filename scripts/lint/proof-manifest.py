@@ -443,7 +443,7 @@ def kvm_phases():
 def e2e_modes():
     text = (ROOT / "tests/integration/e2e.sh").read_text()
     modes = {}
-    for name, body in re.findall(r"^\s+(check|targeted|matrix)\) phases=(.+?)(?:;;)?$", text, re.M):
+    for name, body in re.findall(r"^\s+(check|chain-safe|targeted|matrix)\) phases=(.+?)(?:;;)?$", text, re.M):
         flags = sorted(set(re.findall(r"--[a-z][a-z0-9-]*", body)))
         modes[name] = flags
     harness = harness_record("tests/integration/run.sh")

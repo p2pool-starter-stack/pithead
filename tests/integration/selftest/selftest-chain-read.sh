@@ -6,6 +6,17 @@ source "$HERE/../lib.sh"
 # shellcheck source=tests/integration/lib/chain-keep.sh
 source "$HERE/../lib/chain-keep.sh"
 
+quote_free_dir() {
+    local d
+    d="$(mktemp -d)" || return 1
+    case "$d" in *"'"*)
+        rmdir "$d"
+        d="$(mktemp -d /tmp/chain-read.XXXXXX)" || return 1
+        ;;
+    esac
+    printf '%s\n' "$d"
+}
+
 echo "== chain-safe read lease =="
 before=$'monerod m1 T1 sha256:m\ntari t1 T1 sha256:t\ntor o1 T1 sha256:o'
 E2E_DIR=/e2e RESTORE_DIR=/base CHAIN_BEFORE="$before" CHAIN_SERVICES='monerod tari'
@@ -130,6 +141,7 @@ assert_eq "late difference invokes no restore command" "$(grep -c "cd '/base'" "
     RESTORE_DIR=/base BENCH_HOST=test SAFETY_ARCHIVE=''
     drain_harness_or_refuse() { :; }
     step() { :; }
+    CHAIN_READ_UPGRADED=1
     wallet_fixture_restore() { echo wallet >>"$commands"; }
     parent_lock_checkpoint() { :; }
     parent_lock_miner_restore() { :; }
@@ -141,12 +153,65 @@ assert_eq "late difference invokes no restore command" "$(grep -c "cd '/base'" "
 assert_eq "the refused restore still restores the wallet fixture" "$(grep -c wallet "$commands")" "1"
 assert_eq "the refused restore runs no stack command" "$(grep -c "cd '/base'" "$commands")" "0"
 
+: >"$commands"
+(
+    eval "$restore_source"
+    # shellcheck disable=SC2034
+    MODE=chain-safe CI_CHAIN_SAFE_READ=1 RESTORED=0 KEEP=0 MINER_CFG_BACKUP=''
+    # shellcheck disable=SC2034
+    RESTORE_DIR=/base BENCH_HOST=test SAFETY_ARCHIVE='' RESTORE_PROOF_FAILED=0
+    drain_harness_or_refuse() { :; }
+    step() { :; }
+    warn() { :; }
+    log() { :; }
+    parent_lock_checkpoint() { :; }
+    parent_lock_miner_restore() { :; }
+    chain_restore_prepare() { :; }
+    control_units_verdict() { echo on-target; }
+    wallet_fixture_restore() { :; }
+    on_bench() { case "$1" in *"./pithead upgrade; }"*) echo restore >>"$commands" ;; esac }
+    recreate_test_checkout_containers() { echo cleanup >>"$commands"; }
+    chain_read_restore_proof() { echo identities >>"$commands"; }
+    wait_synced() { return 1; }
+    verify_restore_proof() { :; }
+    wallet_fixture_verify() { :; }
+    cleanup_rotate_onion_fixture() { exit 0; }
+    restore_all
+)
+assert_eq "the read-lease restore checks all three identities after the checkout cleanup" \
+    "$(tr '\n' ' ' <"$commands")" "restore cleanup identities "
+
+echo "== the read lease refuses a checkout cleanup that would recreate a held service =="
+cleanup_run() {
+    (
+        # shellcheck source=tests/integration/lib/restore-proof.sh
+        source "$HERE/../lib/restore-proof.sh"
+        clean="$(quote_free_dir)"
+        trap 'rm -rf "$clean"' EXIT
+        mkdir -p "$clean/bin" "$clean/base"
+        printf '%s\n' '#!/usr/bin/env bash' 'case "$1 $2" in' \
+            '"ps -aq") printf "%s\n" tor-cid gone-cid ;;' \
+            '"inspect --format") [ "${*: -1}" = tor-cid ] && echo "tor|$E2E_DIR" || echo "gone|$E2E_DIR" ;;' \
+            '"compose config") printf "%s\n" tor monerod tari ;;' \
+            '*) echo "$*" >>"$CLEAN_LOG" ;;' 'esac' >"$clean/bin/docker"
+        chmod +x "$clean/bin/docker"
+        export CLEAN_LOG="$clean/log" PATH="$clean/bin:$PATH"
+        # shellcheck disable=SC2034
+        CI_CHAIN_SAFE_READ="$1" RESTORE_DIR="$clean/base" E2E_DIR=/srv/e2e CHAIN_SERVICES='monerod tari'
+        on_bench() { bash -c "$1"; }
+        recreate_test_checkout_containers >/dev/null 2>&1
+        echo "rc=$? $(tr '\n' ' ' 2>/dev/null <"$CLEAN_LOG")"
+    )
+}
+assert_eq "a held Tor carrying the test checkout's label is refused before any removal" "$(cleanup_run 1)" "rc=1 "
+assert_eq "without the lease the cleanup still removes and recreates from the baseline" \
+    "$(cleanup_run 0)" "rc=0 rm -f gone-cid compose up -d --no-deps --force-recreate tor "
+
 echo "== the read lease over real fingerprints: provision leaves the e2e checkout unrendered =="
 fp_counts="$(mktemp)"
 (
-    read_work="$(mktemp -d)"
-    # shellcheck disable=SC2064
-    trap "chmod -R u+rwX '$read_work' 2>/dev/null; rm -rf '$read_work'" EXIT
+    read_work="$(quote_free_dir)"
+    trap 'chmod -R u+rwX "$read_work" 2>/dev/null; rm -rf "$read_work"' EXIT
     mkdir -p "$read_work/bin"
     cat >"$read_work/bin/docker" <<'RSTUB'
 #!/usr/bin/env bash

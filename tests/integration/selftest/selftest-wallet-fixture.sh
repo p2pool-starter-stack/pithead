@@ -148,6 +148,45 @@ RESTORE_SRC="$(sed -n '/^restore_all() {$/,/^}$/p' "$HERE/e2e.sh")"
 assert_eq "uncertain import fails the outer restore" "$?" 1
 assert_eq "uncertain import prevents baseline wallet startup" "$(cat "$WORK/ordering")" cache-import
 
+echo "== wallet fixture: a read-lease refusal before the held upgrade leaves the wallet as captured =="
+lease_refusal() {
+    rm -f "$WORK/actions"
+    (
+        # shellcheck source=tests/integration/lib/chain-keep.sh
+        source "$HERE/lib/chain-keep.sh"
+        # shellcheck disable=SC2034
+        MODE=chain-safe CI_CHAIN_SAFE_READ=1 RESTORED=0 MINER_CFG_BACKUP="" RESTORE_PROOF_FAILED=0
+        # shellcheck disable=SC2034
+        SAFETY_ARCHIVE="" WALLET_CACHE_SNAPSHOT=/private/dummy-fixture WALLET_CACHE_IMPORTED=0
+        # shellcheck disable=SC2329
+        parent_lock_checkpoint() { :; }
+        # shellcheck disable=SC2329
+        parent_lock_miner_restore() { :; }
+        # shellcheck disable=SC2329
+        drain_harness_or_refuse() { :; }
+        # shellcheck disable=SC2329
+        step() { :; }
+        # shellcheck disable=SC2329
+        log() { :; }
+        # shellcheck disable=SC2329
+        chain_snapshot() { return 1; }
+        # shellcheck disable=SC2329
+        on_bench() {
+            echo bench >>"$WORK/actions"
+            return 1
+        }
+        deploy_keeping_chain && exit 91
+        [ "$1" = 0 ] || CHAIN_READ_UPGRADED=1
+        eval "$RESTORE_SRC"
+        restore_all 1
+    ) >"$WORK/log" 2>&1
+    echo "rc=$? actions=$(tr '\n' ' ' 2>/dev/null <"$WORK/actions")"
+}
+assert_eq "an unreadable pre-deploy snapshot refuses without importing over the running wallet" \
+    "$(lease_refusal 0)" "rc=1 actions="
+assert_eq "a refusal after the held upgrade ran still restores the fixture" \
+    "$(lease_refusal 1)" "rc=1 actions=restore "
+
 # shellcheck disable=SC2031 # child restore counters deliberately isolated; parent assertions count the result.
 echo "wallet fixture shell: $IT_PASS passed, $IT_FAIL failed"
 # shellcheck disable=SC2031

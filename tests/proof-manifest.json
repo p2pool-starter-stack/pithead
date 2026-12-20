@@ -229,6 +229,9 @@
         "tests/integration/tools/prove-wallet-supersession.py"
       ],
       "modes": {
+        "chain-safe": [
+          "--check"
+        ],
         "check": [
           "--check"
         ],

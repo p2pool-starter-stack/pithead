@@ -205,22 +205,27 @@ grade_restore_identity() { # <baseline> <live-container-census> <declared> <test
 # Recreate only containers that still belong to the test checkout; the kept chain nodes
 # retain their container IDs when they already belong to the baseline (#2639).
 recreate_test_checkout_containers() {
-    on_bench "cd '$RESTORE_DIR' && E2E_DIR='$E2E_DIR' bash -s" <<'PROBE'
+    on_bench "cd '$RESTORE_DIR' && E2E_DIR='$E2E_DIR' HELD='$([ "${CI_CHAIN_SAFE_READ:-0}" != 1 ] || echo "${CHAIN_SERVICES:-monerod tari} tor")' bash -s" <<'PROBE'
 ids=$(docker ps -aq --filter label=com.docker.compose.project=pithead) || { echo 'docker ps failed during restore' >&2; exit 1; }
 allowed=$(docker compose config --services) || { echo 'docker compose config --services failed during restore' >&2; exit 1; }
 services=()
+removals=()
 while IFS= read -r id; do
     [ -n "$id" ] || continue
     label=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}|{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$id") || { echo "docker inspect failed for $id" >&2; exit 1; }
     service="${label%%|*}"
     [ "${label#*|}" = "$E2E_DIR" ] || continue
+    case " $HELD " in *" $service "*) echo "Refusing to recreate $service from the test checkout: a chain-safe read lease holds it" >&2 && exit 1 ;; esac
     if [[ "$service" =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ ]] && grep -qxF -- "$service" <<<"$allowed"; then
         services+=("$service")
     else
-        echo "Removing test-checkout-only container $id ($service)"
-        docker rm -f "$id" || { echo "docker rm -f failed for $id ($service)" >&2; exit 1; }
+        removals+=("$id|$service")
     fi
 done <<<"$ids"
+for removal in "${removals[@]}"; do
+    echo "Removing test-checkout-only container ${removal%%|*} (${removal#*|})"
+    docker rm -f "${removal%%|*}" || { echo "docker rm -f failed for ${removal%%|*} (${removal#*|})" >&2; exit 1; }
+done
 [ "${#services[@]}" -gt 0 ] || exit 0
 printf 'Recreating test-checkout services from baseline: %s\n' "${services[*]}"
 docker compose up -d --no-deps --force-recreate "${services[@]}" || {

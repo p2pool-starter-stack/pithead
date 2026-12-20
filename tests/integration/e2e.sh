@@ -270,12 +270,11 @@ restore_all() {
     [ "${CI_CHAIN_SAFE_READ:-0}" != 1 ] || restore_cmd="CI_CHAIN_SAFE_READ=1 PITHEAD_KEEP_RUNNING='monerod tari tor' ./pithead upgrade"
     wallet_fixture_restore || exit 1 # an uncertain import must never let the baseline wallet start
     if on_bench "cd '$RESTORE_DIR' && { $restore_cmd; }"; then
-        [ "${CI_CHAIN_SAFE_READ:-0}" != 1 ] || chain_read_restore_proof
-        # A scenario can recreate a test-checkout container after the branch deploy.
         if ! recreate_test_checkout_containers; then
             warn "baseline recreation of test-checkout containers failed in $RESTORE_DIR"
             RESTORE_PROOF_FAILED=1
         fi
+        [ "${CI_CHAIN_SAFE_READ:-0}" != 1 ] || chain_read_restore_proof
         # Job 1677: status passed before the sync gate stopped p2pool. Wait for its release.
         if wait_synced 1500 restore && wait_bench_healthy 300 && wait_restore_mining_ready 1500; then
             restore_ready=1
@@ -631,7 +630,7 @@ run_harness() {
     if [ "$MODE" != "check" ]; then
         harness_pregate "$WORKERS" "$remote_args $no_mining" > >(redact_remote_output) 2> >(redact_remote_output >&2) || return 1
     fi
-    harness_launch_records
+    if [ "$MODE" = chain-safe ]; then IT_RIG_TOKEN="" harness_launch_records; else harness_launch_records; fi
     harness_prepare "$rearm_id" || die "Failed to record harness launch intent."
     HARNESS_PID="$(printf '%s' "$HARNESS_RECORDS" | on_bench "IFS= read -r t || exit 1; IFS= read -r a || exit 1; IFS= read -r n || exit 1; IFS= read -r rb || exit 1; IFS= read -r pb || exit 1; IFS= read -r mvk || exit 1; IFS= read -r tvk || exit 1; IFS= read -r tspk || exit 1; IFS= read -r of || exit 1; rollback=\$(printf '%s' \"\$rb\" | base64 -d) || exit 1; pools=\$(printf '%s' \"\$pb\" | base64 -d) || exit 1; rm -f '$E2E_DIR/results/e2e-harness.done' '$rearm_request' '$rearm_ack' || exit 1; cd '$E2E_DIR' || exit 1; IT_RIG_TOKEN=\"\$t\" IT_RIG_ROLLBACK_CHANGES=\"\$rollback\" IT_RIG_POOLS_PROBE=\"\$pools\" IT_MONERO_VIEW_KEY=\"\$mvk\" IT_TARI_VIEW_KEY=\"\$tvk\" IT_TARI_SPEND_PUBLIC_KEY=\"\$tspk\" IT_ROTATE_ONION_FIXTURE_ATTESTATION=\"\$of\" RIG_LOCK_PARENT_ACTOR=\"\$a\" RIG_LOCK_PARENT_NONCE=\"\$n\" RIG_LOCK_WAIT=$(quote_arg "${RIG_LOCK_WAIT:-0}") nohup setsid ./.e2e-run.sh '$HARNESS_STATE' '$E2E_DIR' '$target_dir' '$WORKERS' '$rearm_request' '$rearm_ack' '$rearm_id' $phases >/dev/null 2>&1 & p=\$!; i=0; until grep -Eq \"^running \$p [0-9]+\$\" '$HARNESS_STATE'; do test \"\$i\" -lt 50 || exit 1; sleep .1; i=\$((i + 1)); done; echo \$p")" || die "Failed to launch the harness."
     [[ "$HARNESS_PID" =~ ^[0-9]+$ ]] || die "Harness launch returned an invalid PID."

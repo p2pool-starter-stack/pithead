@@ -31,6 +31,7 @@ CHAIN_SERVICES="monerod tari"
 CHAIN_KEPT=""   # what the deploy left running from the baseline
 CHAIN_BEFORE="" # snapshot before the deploy
 CHAIN_MID=""    # snapshot when the restore starts, after the harness ran
+CHAIN_READ_UPGRADED=0
 
 # Input: `docker compose config --format json`. Args: $s the service, $d and $p the checkout as
 # $PWD and as `pwd -P`. Output: {config, mounts}; mounts are {src, rel} for the content hash.
@@ -127,24 +128,27 @@ chain_keep_verdict() { # <baseline-fp> <branch-fp> <baseline-image> <branch-imag
     if [ -z "$why" ]; then echo keep; else echo "recreate $why"; fi
 }
 
-chain_read_running() {
-    local now svc
-    now="$(chain_snapshot)" || return 1
+chain_read_same() {
+    local svc
     for svc in $CHAIN_SERVICES tor; do
         [ -n "$(chain_snap_get "$CHAIN_BEFORE" "$svc" 2)" ] || return 1
         [ "$(chain_snap_get "$CHAIN_BEFORE" "$svc" 2) $(chain_snap_get "$CHAIN_BEFORE" "$svc" 3)" = \
-            "$(chain_snap_get "$now" "$svc" 2) $(chain_snap_get "$now" "$svc" 3)" ] || return 1
+            "$(chain_snap_get "$1" "$svc" 2) $(chain_snap_get "$1" "$svc" 3)" ] || return 1
     done
+}
+
+chain_read_running() {
+    local now
+    now="$(chain_snapshot)" || return 1
+    chain_read_same "$now"
 }
 
 chain_read_unchanged() {
     local now svc verdict tor
     now="$(chain_snapshot)" || return 1
+    chain_read_same "$now" || return 1
     tor="$(chain_snap_get "$CHAIN_BEFORE" tor 2) $(chain_snap_get "$CHAIN_BEFORE" tor 3)"
     for svc in $CHAIN_SERVICES tor; do
-        [ -n "$(chain_snap_get "$CHAIN_BEFORE" "$svc" 2)" ] || return 1
-        [ "$(chain_snap_get "$CHAIN_BEFORE" "$svc" 2) $(chain_snap_get "$CHAIN_BEFORE" "$svc" 3)" = \
-            "$(chain_snap_get "$now" "$svc" 2) $(chain_snap_get "$now" "$svc" 3)" ] || return 1
         verdict="$(chain_keep_verdict "$(chain_fingerprint "$RESTORE_DIR" "$svc")" \
             "$(chain_fingerprint "$E2E_DIR" "$svc")" \
             "$(chain_snap_get "$CHAIN_BEFORE" "$svc" 4)" "$(chain_image_of "$E2E_DIR" "$svc")" \
@@ -191,6 +195,7 @@ deploy_keeping_chain() {
             [ "$(chain_snap_get "$CHAIN_BEFORE" "$svc" 4)" = "$(chain_image_of "$RESTORE_DIR" "$svc")" ] || return 1
         done
         chain_read_running || return 1
+        CHAIN_READ_UPGRADED=1
         on_bench "cd '$E2E_DIR' && CI_CHAIN_SAFE_READ=1 PITHEAD_KEEP_RUNNING='$held tor' ./pithead upgrade" || return 1
         chain_read_unchanged || {
             warn "chain: late difference under the read guard; refusing recreate"
@@ -245,7 +250,11 @@ deploy_keeping_chain() {
 chain_restore_prepare() {
     [ "${CI_CHAIN_SAFE_READ:-0}" != 1 ] || {
         chain_read_restore_prepare || {
-            wallet_fixture_restore || warn "chain: wallet fixture restore failed on the refused restore; its receipt stays armed"
+            if [ "$CHAIN_READ_UPGRADED" = 1 ]; then
+                wallet_fixture_restore || warn "chain: wallet fixture restore failed on the refused restore; its receipt stays armed"
+            elif [ -n "${WALLET_CACHE_SNAPSHOT:-}" ]; then
+                warn "chain: no branch upgrade ran, so the baseline wallet was left running untouched; its fixture receipt stays armed"
+            fi
             exit 1
         }
         return 0

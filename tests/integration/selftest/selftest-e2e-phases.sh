@@ -44,7 +44,7 @@ drive_harness() { # <mode> <borrow_miner> [rig-token] -> launch, stdin and prega
         [ "${STUB_REMOTE:-0}" != 1 ] || REMOTE_NODE_HOSTS=(node.example tari.example)
         # rig_supply's inputs (#1378). MINER_HOST is what RIG_HOST defaults to; the token comes off
         # the stubbed on_miner, so the empty-token path is reachable by passing "".
-        MINER_HOST=rig1 RIG_HOST="" RIG_NAME="" IT_RIG_TOKEN="" RIGFORGE_CONFIG=/opt/rigforge/config.json
+        MINER_HOST=rig1 RIG_HOST="" RIG_NAME="" IT_RIG_TOKEN="${INHERITED_RIG_TOKEN:-}" RIGFORGE_CONFIG=/opt/rigforge/config.json
         STUB_TOKEN="${3-s3cr3t-tok3n}" FAIL_PRECHECK="${6:-}"
         LAUNCH_FILE="$lf" STDIN_FILE="$sf" PREGATE_FILE="$pf"
         on_miner() { case "$1" in *".NAME"*) printf rig1 ;; *) printf '%s' "$STUB_TOKEN" ;; esac }
@@ -145,10 +145,10 @@ assert_eq "check does NOT request the write phase" \
 assert_eq "check launches EXACTLY --check — no destructive phase may ever join it" \
     "$(phase_set "$CHECK")" "--check "
 assert_contains "check drives the LIVE checkout, not the undeployed e2e one" "$(launch_of check 0)" "/srv/code/pithead-live"
-CHAIN_SAFE="$(compose_phases chain-safe 1)"
-assert_eq "chain-safe launches exactly the read-only phase, even with a borrowed miner" \
-    "$(phase_set "$CHAIN_SAFE")" "--check "
-assert_contains "chain-safe checks the deployed branch" "$(launch_of chain-safe 1)" "/srv/code/pithead-e2e"
+assert_eq "chain-safe launches exactly the read-only phase, even with a borrowed miner" "$(phase_set "$(compose_phases chain-safe 1)")" "--check "
+target_of() { launch_of "$@" | sed -n "s/.*\.e2e-run\.sh '[^']*' '[^']*' '\([^']*\)'.*/\1/p"; }
+assert_eq "chain-safe checks the deployed branch" "$(target_of chain-safe 1)" "/srv/code/pithead-e2e"
+assert_eq "chain-safe, with or without a miner, sends an empty rig token record over an inherited one" "$(INHERITED_RIG_TOKEN=inherited-dummy stdin_of chain-safe 0)|$(INHERITED_RIG_TOKEN=inherited-dummy stdin_of chain-safe 1)" "|"
 assert_contains "chain-safe still gates deployment on live readiness" "$(pregate_of chain-safe 1)" "--readiness"
 assert_eq "a failed readiness read refuses the destructive launch" "$(launch_of targeted 1 '' '' '' readiness)" ""
 assert_eq "a failed live check refuses the destructive launch" "$(launch_of targeted 1 '' '' '' check)" ""

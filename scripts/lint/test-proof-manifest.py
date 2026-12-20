@@ -81,7 +81,7 @@ phases = [p["phase"] for p in committed["bench_tiers"]["tier4-kvm"]["phases"]]
 for phase in ("boot", "update", "install", "reset", "image-upgrade", "stack"):
     if phase not in phases:
         fail(f"tier4-kvm phase {phase} missing")
-if sorted(committed["bench_tiers"]["tier4-e2e"]["modes"]) != ["check", "matrix", "targeted"]:
+if sorted(committed["bench_tiers"]["tier4-e2e"]["modes"]) != ["chain-safe", "check", "matrix", "targeted"]:
     fail("tier4-e2e modes missing")
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -106,6 +106,7 @@ SOURCE_DROPS = (
     ("tests/os/rig-share-leg.sh", "rig_adopt_leg || _rig_share_abort", "tier4-kvm"),
     ("tests/os/phases/provision-initial.sh", 'provision_setup_failure_recovery "$ip"', "tier4-kvm"),
     ("tests/integration/run.sh", "run_lifecycle || lifecycle_ok=0", "tier4-e2e"),
+    ("tests/integration/e2e.sh", '    chain-safe) phases="--check" ;;', "tier4-e2e"),
     ("tests/integration/run.sh", 'source "$HERE/lib/run-svc-restart.sh"', "tier4-e2e"),
     ("tests/integration/run.sh", 'source "$HERE/lib/run-tari-wallet.sh"', "tier4-e2e"),
     ("tests/os/soak-probe.sh", 'source "$(dirname "$0")/soak-record.sh"', "shell/soak-macos"),

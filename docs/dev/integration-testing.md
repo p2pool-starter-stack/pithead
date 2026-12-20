@@ -627,10 +627,21 @@ then keeps all three containers out of both deploy and restore convergence. Once
 upgrade has rendered the checkout, it rechecks their definitions, IDs and start times: a mounted
 file may legitimately not exist in the e2e checkout until that upgrade renders it. A difference
 refuses the run before any harness phase, and a late difference refuses again before the restore.
-A refused restore leaves the chain nodes as the guard found them, restores the wallet fixture,
-and exits without converging the baseline. Because the held upgrade builds none of these images,
-the image leg under the lease compares the same resolved tags; that the baseline images are the
-branch's is proven by bench-ci's pre-comparison (`baseline verified: yes`), not by that leg.
+A refused restore leaves the chain nodes as the guard found them and exits without converging the
+baseline. It restores the wallet fixture only when the held upgrade ran; a refusal before that
+upgrade leaves the baseline wallet running as captured, with its fixture receipt still armed.
+The restore's cleanup of test-checkout containers refuses to remove or recreate monerod, Tari or
+Tor, and the three identities are checked again after that cleanup.
+Under the lease the held upgrade and the restore pass `--no-build` instead of `--build`. A payout
+profile's wallet-rpc shares monerod's image tag and build context, so any rebuild would replace
+the image the held node runs. The image leg therefore compares the same resolved tags. That the
+branch's images equal the baseline's rests on bench-ci's pre-claim comparison of runtime files,
+which this harness cannot read; `baseline verified` in the job evidence reports the restored
+baseline, not that comparison.
+When the LAN guard cannot install its rule or write its marker, the lease refuses the upgrade
+before the guard's fallback stops a held node; without the lease that fallback still stops the
+LAN-publishing node. A held node must be in the stack's active services even when an upgrade
+retries a single service. The chain-safe harness launch carries no RigForge token.
 A changed, unsupported or uncertain comparison releases the read and takes the normal write path
 on a later scheduler pass.
 The read-guarded path skips the ordinary safety backup because that command stops the stack.

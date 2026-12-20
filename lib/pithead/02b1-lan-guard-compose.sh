@@ -27,13 +27,23 @@ lan_guard_stop_published() {
                 return 1
             }
         for id in $ids; do
-            if ! docker stop "$id"; then
+            if ! lan_guard_stop "$c" "$id"; then
                 warn "lan-guard:stop-failed — could not stop $c; its ports may still be exposed."
                 return 1
             fi
             [[ " ${LAN_GUARD_STOPPED_SERVICES[*]} " == *" $c "* ]] || LAN_GUARD_STOPPED_SERVICES+=("$c")
         done
     done
+}
+
+lan_guard_stop() {
+    case "${CI_CHAIN_SAFE_READ:-0}: ${PITHEAD_KEEP_RUNNING:-} " in
+    1:*" $1 "*)
+        warn "lan-guard:read-lease — a chain-safe read lease holds $1 running; refusing to stop it."
+        return 1
+        ;;
+    esac
+    docker stop "$2"
 }
 
 # The e2e keep-running promise cannot survive a stopped LAN node. Refuse rather than silently
