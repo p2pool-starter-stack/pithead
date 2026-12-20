@@ -111,9 +111,9 @@ _pw_check_oversized() {
         fi
     done
     if [ "$refused" -eq 1 ]; then
-        ok "xmrig-proxy /1/workers over the cap is refused with ResponseTooLarge after $((batch * PW_OVERSIZED_BATCH)) oversized logins: $(proxy_workers_row over "$PW_RC" "$PW_OUT") (#1360)"
+        ok "xmrig-proxy /1/workers over the cap is refused with ResponseTooLarge after $((batch * PW_OVERSIZED_BATCH)) oversized logins: $(proxy_workers_row over "$PW_RC" "$PW_OUT" $((batch * PW_OVERSIZED_BATCH)) "$PW_OVERSIZED_RIG_ID_LENGTH") (#1360)"
     else
-        bad "xmrig-proxy /1/workers never passed the cap after $((batch * PW_OVERSIZED_BATCH)) oversized logins (last probe: $(proxy_workers_row over "$PW_RC" "$PW_OUT"), #1360)"
+        bad "xmrig-proxy /1/workers never passed the cap after $((batch * PW_OVERSIZED_BATCH)) oversized logins (last probe: $(proxy_workers_row over "$PW_RC" "$PW_OUT" $((batch * PW_OVERSIZED_BATCH)) "$PW_OVERSIZED_RIG_ID_LENGTH"), #1360)"
         return 1
     fi
     if _pw_dashboard_updates "${PW_UPDATE_WAIT:-240}"; then
@@ -147,11 +147,11 @@ _pw_restore() {
     local deadline=$((SECONDS + ${PW_RESTORE_WAIT:-420})) shown=""
     while [ "$SECONDS" -lt "$deadline" ]; do
         shown=$(_pw_state_workers)
-        [[ "$shown" =~ ^[0-9]+$ ]] && [ "$shown" -ge 1 ] && [ "$shown" -lt "$PROXY_WORKERS_FLEET_MIN" ] && break
+        [[ "$shown" =~ ^[0-9]+$ ]] && [ "$shown" -ge 1 ] && [ "$shown" -le "$PW_BASELINE" ] && break
         sleep 10
     done
-    if [[ "$shown" =~ ^[0-9]+$ ]] && [ "$shown" -ge 1 ] && [ "$shown" -lt "$PROXY_WORKERS_FLEET_MIN" ]; then
-        ok "dashboard worker list is back to the real miner after the proxy restart ($shown entries, #1360)"
+    if [[ "$shown" =~ ^[0-9]+$ ]] && [ "$shown" -ge 1 ] && [ "$shown" -le "$PW_BASELINE" ]; then
+        ok "dashboard worker list is back to the real miner after the proxy restart ($shown entries, baseline $PW_BASELINE, $(proxy_workers_row real "$PW_RC" "$PW_OUT"), #1360)"
     else
         bad "dashboard worker list did not return after the proxy restart (last: ${shown:-unreadable}, #1360)"
         return 1

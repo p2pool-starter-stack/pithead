@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 count, length, tag = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
 host = os.environ.get("PROXY_HOST", "127.0.0.1")
-port = int(os.environ.get("PROXY_STRATUM_PORT", "3333"))
+port = int(os.environ.get("STRATUM_PORT") or os.environ.get("PROXY_STRATUM_PORT") or "3333")
 password = os.environ.get("PROXY_STRATUM_PASSWORD") or "x"
 
 

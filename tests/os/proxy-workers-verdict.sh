@@ -28,7 +28,7 @@ proxy_workers_verdict() {
 
 proxy_workers_row() {
     if [ "$1" = over ]; then
-        printf 'proxy workers row: load=over-cap probe_rc=%s result=%s' "$2" "${3:-none}"
+        printf 'proxy workers row: load=over-cap probe_rc=%s result=%s logins=%s rig_id_length=%s' "$2" "${3:-none}" "${4:-unknown}" "${5:-unknown}"
     elif proxy_workers_parse "$3" && [ "$PW_WORKERS" -gt 0 ]; then
         printf 'proxy workers row: load=%s body_bytes=%s workers=%s bytes_per_worker=%s cap=%s' \
             "$1" "$PW_BYTES" "$PW_WORKERS" "$((PW_BYTES / PW_WORKERS))" "$PW_CAP"
