@@ -15,6 +15,10 @@ name: OS rootfs scan
 # scheduled job fires from run history, never from this file; the one-command check is in
 # CONTRIBUTING.md § One integration branch.
 on:
+  push:
+    branches:
+      - develop
+      - "release/**"
   pull_request:
     # Every PR targets `develop`, which carries os/, so the paths filter alone decides which PRs
     # build and scan: a change under os/ or to `.config/trivyignore` (a new mute must be scanned for real —
@@ -34,7 +38,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
   rootfs-image:
