@@ -7,7 +7,6 @@ dashboard/mining_dashboard/config/config.py	689
 dashboard/mining_dashboard/service/control_service.py	414
 dashboard/mining_dashboard/service/data_helpers.py	430
 dashboard/mining_dashboard/service/data_service.py	635
-dashboard/mining_dashboard/service/health/tor_heal.py	406
 dashboard/mining_dashboard/service/notify/alert_edges.py	453
 dashboard/mining_dashboard/service/notify/alert_service.py	518
 dashboard/mining_dashboard/service/notify/telegram_formatters.py	501
@@ -19,7 +18,6 @@ dashboard/mining_dashboard/web/server.py	627
 dashboard/mining_dashboard/web/static/app/chart.mjs	663
 dashboard/mining_dashboard/web/static/app/logic.mjs	534
 dashboard/mining_dashboard/web/static/config/configview.mjs	555
-dashboard/mining_dashboard/web/views/views.py	403
 dashboard/mining_dashboard/web/views/xvb_views.py	682
 dashboard/mining_dashboard/wizard/server.py	664
 dashboard/tests/client/test_xmrig_client.py	489

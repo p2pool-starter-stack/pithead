@@ -120,14 +120,14 @@ tools="$ROOT/os/rootfs/tools"
 assert_eq "Compose release pin" "$("$tools/module-version.sh" "$tools/compose/go.mod" github.com/docker/compose/v5)" "v5.7.2"
 assert_eq "Compose commit pin" "$(sed -n 's/^ARG COMPOSE_COMMIT=//p' "$dockerfile")" "ed25575984c8dbd1ad137c93002d782f52478809"
 assert_eq "Compose raises x/net and klauspost/compress" "$(sed -n 's/^ARG COMPOSE_GO_RAISES=//p' "$dockerfile")" \
-    '"golang.org/x/net@v0.62.0 github.com/klauspost/compress@v1.20.2"'
-assert_eq "Cosign release pin" "$("$tools/module-version.sh" "$tools/cosign/go.mod" github.com/sigstore/cosign/v3)" "v3.1.4"
+    '"golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"'
+assert_eq "Cosign release pin" "$("$tools/module-version.sh" "$tools/cosign/go.mod" github.com/sigstore/cosign/v3)" "v3.1.6"
 assert_eq "Cosign compress floor is past CVE-2026-116591" "$("$tools/module-version.sh" "$tools/cosign/go.mod" github.com/klauspost/compress)" "v1.20.2"
 assert_eq "the rootfs Dockerfile keeps no version ARG beside the tools modules" \
     "$(grep -cE '^ARG (COMPOSE|COSIGN)_VERSION=' "$dockerfile" || true)" "0"
-assert_eq "Cosign commit pin" "$(sed -n 's/^ARG COSIGN_COMMIT=//p' "$dockerfile")" "0e48502cf5ef34e2e60bbd3617aa19945712f705"
+assert_eq "Cosign commit pin" "$(sed -n 's/^ARG COSIGN_COMMIT=//p' "$dockerfile")" "252f10a80ba871152a12e5ee324ad1e02c85d079"
 assert_eq "Cosign raises x/net and klauspost/compress" "$(sed -n 's/^ARG COSIGN_GO_RAISES=//p' "$dockerfile")" \
-    '"golang.org/x/net@v0.62.0 github.com/klauspost/compress@v1.20.2"'
+    '"golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"'
 assert_eq "only the two live Trivy exceptions remain" \
     "$(grep -E '^CVE-' "$ROOT/.config/trivyignore")" \
     $'CVE-2026-23949\nCVE-2026-24049'
@@ -161,9 +161,15 @@ assert_rc "every real healthcheck script exists where its own Dockerfile promise
 echo "== unit: image builds retry apt update (#1802) =="
 for image in monero p2pool xmrig-proxy; do assert_contains "image build retries apt update with delayed, bounded backoff (#1802)" "$(cat "$ROOT/build/$image/Dockerfile")" 'for attempt in 1 2 3; do apt-get update && break || { [ "$attempt" = 3 ] && exit 1; sleep "$((attempt * 5))"; }; done'; done
 echo "== unit: image builds pull base security fixes past the digest pin (#3923, #3929) =="
+for image in monero p2pool xmrig-proxy; do assert_contains "ubuntu image build lists login and passwd to pull the shadow-utils security build past the digest pin (#4828)" "$(cat "$ROOT/build/$image/Dockerfile")" 'login passwd \'; done
 for alpine_image in build/tor tests/integration/tor-client tests/netwatch; do assert_contains "alpine image build pulls the base's busybox and musl past the digest pin with the openssl libs (#3929, #4676)" "$(cat "$ROOT/$alpine_image/Dockerfile")" 'apk add --no-cache --upgrade busybox busybox-binsh ssl_client libcrypto3 libssl3 musl musl-utils'; done
 assert_contains "tor image pins the apk tor package to an explicit version (#4125)" "$(cat "$ROOT/build/tor/Dockerfile")" '"tor=${TOR_VERSION}"'
 assert_contains "tor image build fails unless the installed tor reports the pinned version (#4125)" "$(cat "$ROOT/build/tor/Dockerfile")" 'tor --version | grep -F "Tor version ${TOR_VERSION%-r*}."'
+assert_contains "tor image names the upstream version floor its build must not go below (#4263)" "$(cat "$ROOT/build/tor/Dockerfile")" 'ARG TOR_MIN_VERSION=0.4.9.17'
+assert_contains "tor image build refuses a pin below the floor before apk runs (#4263)" "$(cat "$ROOT/build/tor/Dockerfile")" '"${TOR_VERSION%-r*}" "$TOR_MIN_VERSION" | sort -V'
+assert_eq "the pinned tor version satisfies its own floor (#4263)" \
+    "$(printf '%s\n%s\n' "$(sed -n 's/^ARG TOR_VERSION=//p' "$ROOT/build/tor/Dockerfile" | head -1 | sed 's/-r[0-9]*$//')" "$(sed -n 's/^ARG TOR_MIN_VERSION=//p' "$ROOT/build/tor/Dockerfile" | head -1)" | sort -V | head -1)" \
+    "$(sed -n 's/^ARG TOR_MIN_VERSION=//p' "$ROOT/build/tor/Dockerfile" | head -1)"
 assert_contains "tor image creates tor as 100:101 before apk can hand those ids to another package" "$(cat "$ROOT/build/tor/Dockerfile")" $'RUN addgroup -S -g 101 tor \\\n    && adduser -S -D -H -h /var/lib/tor -s /sbin/nologin -u 100 -G tor -g tor tor \\\n    && apk add '
 assert_contains "tor image build fails unless tor is 100:101, the owner pithead gives the tor data folder" "$(cat "$ROOT/build/tor/Dockerfile")" '[ "$(id -u tor):$(id -g tor)" = 100:101 ]'
 assert_contains "pithead hands the tor data folder to the same 100:101" "$(cat "$ROOT/lib/pithead/29-preserved-state-and-dirs.sh")" 'chown -R 100:101 "$TOR_DATA_DIR"'

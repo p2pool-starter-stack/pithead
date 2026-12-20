@@ -71,6 +71,7 @@ test-tools: ## Build-tool contracts and CI workflow guards (no live services)
 	python3 scripts/lint/test-ci-uv-install.py
 	python3 scripts/lint/test-dependabot-coverage.py
 	python3 scripts/lint/test-dependabot-guard.py
+	python3 scripts/lint/test-ci-image-registries.py
 	python3 scripts/lint/proof-manifest.py --check
 	python3 scripts/lint/test-proof-manifest.py
 	python3 tests/stack/standalone/test_tor_saturated_fixture.py
@@ -78,7 +79,9 @@ test-tools: ## Build-tool contracts and CI workflow guards (no live services)
 	python3 tests/stack/standalone/test_appliance_release_docs.py
 	bash scripts/watch/tor-bump.sh --self-test
 	bash scripts/watch/pin-bump.sh --self-test
+	for w in tor-bump pin-bump; do f=.github/workflows/$$w.yml; grep -Eq '^    environment: pin-bump$$' $$f && grep -Fq 'uses: actions/create-github-app-token@' $$f && ! grep -Fvx '          GH_TOKEN: $${{ github.token }}' $$f | grep -Eq 'github\.token|GITHUB_TOKEN' && [ "$$(grep -Fxc '          GH_TOKEN: $${{ github.token }}' $$f)" = 1 ] && awk '/^      - name: / { r = ($$0 ~ /Report the failed run/) } /^          GH_TOKEN: \$$\{\{ github\.token \}\}$$/ { exit !r }' $$f && grep -Eq '^      issues: write$$' $$f && grep -Fq 'permission-pull-requests: write' $$f && ! grep -Fq 'permission-issues' $$f && grep -Fxq '        if: failure()' $$f && awk '/uses: actions\/checkout@/ { k = NR } /name: Check the pin-bump App settings/ { c = NR } /name: Push the bump and open its PR/ { p = NR } END { exit !(k && c && p && k < c && c < p) }' $$f || { echo "$$f: the bump job must run in the pin-bump environment, check the App settings first, write only with the App token and report a failed run" >&2; exit 1; }; done
 	bash tests/watch/test-find-open-issue.sh
+	bash tests/watch/test-stale-bump-branches.sh
 	bash tests/watch/test-trivyignore-publish.sh
 	sed -n '/^  shell-block:$$/,/^  shell-fragment:$$/p' .github/workflows/shell.yml | grep -Eq '^    timeout-minutes: 12( |$$)'
 	sed -n '/^  shell-fragment:$$/,/^  shell:$$/p' .github/workflows/shell.yml | grep -Eq '^    timeout-minutes: 12( |$$)'
@@ -225,10 +228,13 @@ lint-trivy-parity: ## Fail if a gate workflow's install-trivy version: (the one 
 	bash scripts/lint/lint-trivy-installer-cache.sh --self-test
 	bash scripts/lint/lint-trivy-installer-cache.sh
 
+BUF_IMAGE := mirror.gcr.io/bufbuild/buf:1.71.0
+
 lint-proto: ## buf lint + build on the vendored Tari protos (config: .../tari/proto/buf.yaml)
 	cd dashboard/mining_dashboard/client/tari/proto && \
-		docker run --rm -v "$$PWD":/workspace --workdir /workspace bufbuild/buf:1.71.0 lint && \
-		docker run --rm -v "$$PWD":/workspace --workdir /workspace bufbuild/buf:1.71.0 build
+		docker pull $(BUF_IMAGE) && \
+		docker run --rm -v "$$PWD":/workspace --workdir /workspace $(BUF_IMAGE) lint && \
+		docker run --rm -v "$$PWD":/workspace --workdir /workspace $(BUF_IMAGE) build
 
 lint-toml: lint-npm-install ## taplo TOML format check (config: .config/taplo.toml)
 	@test -n "$$(git ls-files '*.toml')" || { echo "lint-toml: zero tracked TOML files — refusing a vacuous pass"; exit 1; }
