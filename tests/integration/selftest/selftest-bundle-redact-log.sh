@@ -338,5 +338,18 @@ body_kept "a 95-character token with a non-address prefix survives" \
 body_kept "a sha256 digest survives" \
     "image sha256:$SHA256_HEX pulled" "$SHA256_HEX"
 
+echo "== unit: a NAME=VALUE pair with a credential suffix is redacted (#4888) =="
+HEX64="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+for _name in MINOTARI_WALLET_VIEW_PRIVATE_KEY MINOTARI_WALLET_SPEND_KEY MINOTARI_WALLET_PASSWORD; do
+    body_redacted "$_name=<value> is redacted" "$_name=$HEX64" "$HEX64"
+done
+body_redacted "a generic NAME_TOKEN=<value> pair is redacted" "export WEBHOOK_TOKEN=s3cr3tT0kenValue" "s3cr3tT0kenValue"
+body_redacted "a bare KEY=<value> pair is redacted" "KEY=s3cr3tKeyValue" "s3cr3tKeyValue"
+body_kept "the name of a redacted NAME=VALUE pair survives" "MINOTARI_WALLET_VIEW_PRIVATE_KEY=$HEX64" "MINOTARI_WALLET_VIEW_PRIVATE_KEY=[redacted]"
+
+echo "== unit: a NAME=VALUE pair without a credential suffix survives (#4888) =="
+body_kept "MINOTARI_NETWORK=mainnet survives" "MINOTARI_NETWORK=mainnet" "MINOTARI_NETWORK=mainnet"
+body_kept "TZ=UTC survives" "TZ=UTC" "TZ=UTC"
+
 echo "selftest-bundle-redact-log: $IT_PASS passed, $IT_FAIL failed"
 [ "$IT_FAIL" -eq 0 ] || exit 1
