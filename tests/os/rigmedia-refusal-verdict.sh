@@ -46,5 +46,6 @@ rigmedia_revoke_verdict() {
     jq -e -n --argjson a "${1:-null}" '
         ($a | type) == "object" and
         $a.old_read == "401" and $a.old_control == "401" and
-        $a.new_read == "200" and $a.rotated == true' >/dev/null 2>&1 || return 1
+        $a.new_read == "200" and ($a.new_control == "200" or $a.new_control == "404") and
+        $a.rotated == true' >/dev/null 2>&1 || return 1
 }

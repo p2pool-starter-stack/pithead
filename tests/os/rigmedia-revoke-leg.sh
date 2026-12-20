@@ -20,7 +20,7 @@ _rigmedia_revoke_wait_code() {
 }
 
 rigmedia_revoke_leg() {
-    local cap old new old_read old_control new_read pre rotated=false verdict
+    local cap old new old_read old_control new_read new_control pre rotated=false verdict
     info "rigmedia revoke leg — POST /release on the stick rig: the old token is refused on the read and control routes, the rig keeps mining"
     cap=$(_ssh "grep -Fq '\"/release\"' /data/rigforge/util/control-server.py 2>/dev/null; echo cap-rc=\$?" 2>/dev/null | tr -d '\r\n')
     if [ "$cap" != "cap-rc=0" ]; then
@@ -58,12 +58,13 @@ rigmedia_revoke_leg() {
     _ssh "cd /data/rigforge && jq '.control = \"enabled\" | .api_allow_from = \"127.0.0.1\"' config.json >config.json.repair && cat config.json.repair >config.json && rm -f config.json.repair && RIGFORGE_APPLIANCE=1 ./rigforge.sh apply" >/dev/null 2>&1 ||
         bad "revoke: re-pairing the control path (control enabled, pinned to the pool host) failed — the control route cannot be probed"
     old_control=$(_rigmedia_revoke_wait_code 401 "$old" http://127.0.0.1:8082/status)
-    verdict=$(jq -nc --arg r "$old_read" --arg c "$old_control" --arg n "$new_read" --argjson t "$rotated" \
-        '{old_read: $r, old_control: $c, new_read: $n, rotated: $t}')
+    new_control=$(_rigmedia_revoke_code "$new" http://127.0.0.1:8082/status)
+    verdict=$(jq -nc --arg r "$old_read" --arg c "$old_control" --arg n "$new_read" --arg nc "$new_control" --argjson t "$rotated" \
+        '{old_read: $r, old_control: $c, new_read: $n, new_control: $nc, rotated: $t}')
     if rigmedia_revoke_verdict "$verdict"; then
-        ok "revoke: the old token gets 401 on the read route and on the control route, the new token reads the feed"
+        ok "revoke: the old token gets 401 on the read route and on the control route, the new token reads the feed and passes the control route's auth"
     else
-        bad "revoke: the release did not revoke the old token (old read ${old_read:-none}, old control ${old_control:-none}, new read ${new_read:-none}, rotated $rotated)"
+        bad "revoke: the release did not revoke the old token (old read ${old_read:-none}, old control ${old_control:-none}, new read ${new_read:-none}, new control ${new_control:-none}, rotated $rotated)"
     fi
     _rig_mining_up 12 && ok "revoke: the rig keeps mining after the release" ||
         bad "revoke: the rig stopped mining after the release"

@@ -79,7 +79,7 @@ _rigmedia_fallback_wait_back() {
 }
 
 rigmedia_fallback_leg() {
-    local target=$1 running to bundle host_addr slot_before slot_new marker_before boot_before boot_new out grubenv snap other
+    local target=$1 rc running to bundle host_addr slot_before slot_new marker_before boot_before boot_new out grubenv snap other
     info "rigmedia fallback leg — a bundle whose miner never starts leaves its slot uncommitted and the stick rig returns to the old slot"
     RIGMEDIA_UPDATE_PID="" RIGMEDIA_UPDATE_SRV="" RIGMEDIA_UPDATE_VERSION=""
     running=$(_ssh 'cat /data/pithead/VERSION' 2>/dev/null | tr -d '\r\n')
@@ -95,7 +95,9 @@ rigmedia_fallback_leg() {
     host_addr=$(ip -4 -o addr show virbr0 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1)
     [ -n "$host_addr" ] || host_addr="192.168.122.1"
     _rigmedia_update_publish "$bundle" "$host_addr" "v$to"
-    case "$?" in
+    rc=$?
+    rm -f "$bundle"
+    case "$rc" in
     0) ;;
     2)
         _rigmedia_update_abort "$target" "rigmedia fallback leg: the bench release server never answered on :$RIGMEDIA_UPDATE_PORT — this is the harness, not the product"

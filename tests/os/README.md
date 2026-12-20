@@ -415,8 +415,9 @@ the host's `/etc`.
   and control routes, `200` for the new token on the feed and mining to continue; it is a counted
   `missing` skip while the baked RigForge has no such call (rigforge#681), and a bench job that
   must run it passes `options.rigforge_ref` for a RigForge commit that has it. The verdicts are
-  pinned by `selftest-rigmedia-refusal-verdict.sh` and the three legs, with their cleanup on
-  failure, by `selftest-rigmedia-legs.sh`.
+  pinned by `selftest-rigmedia-refusal-verdict.sh`, and the three legs, the fallback wait and
+  the refusal and fallback cleanup on failure by `selftest-rigmedia-legs.sh`; the revoke leg
+  runs last and re-keys the throwaway rig, so it restores nothing.
 - **media** — the physical-presence configuration channel (#786 sub-issue D): provisions via the
   ESP pre-seed path, then attaches a second removable stick carrying a changed `config.json` and
   reboots. The wallet the stick changes to is the named throwaway `MEDIA_WALLET_ALT` — the same

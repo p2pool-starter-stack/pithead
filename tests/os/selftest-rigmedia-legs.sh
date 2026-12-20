@@ -25,19 +25,27 @@ fail() {
 corrupt_file="$scratch/corrupt.bin"
 head -c 10000 /dev/zero >"$corrupt_file"
 _rigmedia_refusal_corrupt "$corrupt_file"
+byte_at() { dd if="$corrupt_file" bs=1 skip="$1" count=1 2>/dev/null | od -An -tx1 | tr -d ' '; }
 cases=$((cases + 1))
 [ "$(wc -c <"$corrupt_file" | tr -d ' ')" = 10000 ] || fail "corrupt: the file size changed"
-[ "$(dd if="$corrupt_file" bs=1 skip=5000 count=1 2>/dev/null | od -An -tx1 | tr -d ' ')" = ff ] || fail "corrupt: the middle was not clobbered"
-[ "$(dd if="$corrupt_file" bs=1 skip=9700 count=1 2>/dev/null | od -An -tx1 | tr -d ' ')" = ff ] || fail "corrupt: the signature tail was not clobbered"
-[ "$(dd if="$corrupt_file" bs=1 skip=100 count=1 2>/dev/null | od -An -tx1 | tr -d ' ')" = 00 ] || fail "corrupt: the head was touched"
-head -c 100 /dev/zero >"$scratch/tiny.bin"
-cases=$((cases + 1))
+[ "$(byte_at 5000)" = ff ] && [ "$(byte_at 9700)" = ff ] || fail "corrupt: the middle or the signature tail was not clobbered"
+[ "$(byte_at 100)" = 00 ] || fail "corrupt: the head was touched"
+head -c 100 /dev/zero >"$scratch/tiny.bin" && cases=$((cases + 1))
 ! _rigmedia_refusal_corrupt "$scratch/tiny.bin" || fail "corrupt: a file too small to hold a signature was accepted"
 
 ok() { printf 'ok: %s\n' "$*" >>"$scratch/rows"; }
 bad() { printf 'bad: %s\n' "$*" >>"$scratch/rows"; }
 info() { :; }
-sleep() { :; }
+sleep() {
+    [ "$(cat "$scratch/phase" 2>/dev/null)" = 1 ] && [ "${SCEN:-}" != never-back ] && printf '2' >"$scratch/phase"
+    return 0
+}
+date() {
+    local n
+    n=$(($(cat "$scratch/clock" 2>/dev/null || echo 0) + 400))
+    printf '%s' "$n" >"$scratch/clock"
+    printf '%s' "$n"
+}
 it_skip_leg() { printf 'skip: %s | %s | %s\n' "$1" "$2" "$3" >>"$scratch/rows"; }
 bundle_build_evidence() { :; }
 _rigmedia_fail_cleanup() { printf '%s\n' "$1" >>"$scratch/fail-cleanup"; }
@@ -63,8 +71,7 @@ refusal_msg() {
     case "$1" in
     1) printf 'the downloaded file failed signature verification against this machine'"'"'s release keys' ;;
     2) printf "the bundle is built for 'pithead-other' but this machine is 'pithead-amd64'" ;;
-    3) printf "Refusing a possible downgrade: bundle version '2.0.3', running 2.0.4. Only a clean X.Y.Z" ;;
-    4) printf "Refusing a possible downgrade: bundle version '2.0.3', running 2.0.4. Only a clean X.Y.Z" ;;
+    3 | 4) printf "Refusing a possible downgrade: bundle version '2.0.3', running 2.0.4. Only a clean X.Y.Z" ;;
     5) printf 'already on v2.0.4, nothing to update — the bundle was deleted.' ;;
     6) printf 'this rig already runs v2.0.4 — nothing to install.' ;;
     7) printf 'v2.0.5 is above --max-version v2.0.4 — nothing was installed.' ;;
@@ -175,6 +182,7 @@ revoke_ssh() {
             [ "$SCEN" = old-control-open ] && printf '200' || printf '401'
         else printf '200'; fi
         ;;
+    *"Bearer bbbb"*"8082/status"*) [ "$SCEN" = new-control-refused ] && printf '401' || printf '200' ;;
     *"rigforge.sh apply"*)
         [ "$SCEN" = repair-fails ] && return 1
         printf '2' >"$scratch/phase"
@@ -192,14 +200,11 @@ _ssh() {
     revoke) revoke_ssh "$*" ;;
     esac
 }
-_boot_id() { printf 'boot-%s' "$(cat "$scratch/phase" 2>/dev/null || echo 0)"; }
+leg_boot_id() { printf 'boot-%s' "$(cat "$scratch/phase" 2>/dev/null || echo 0)"; }
+leg_cmdline() { _ssh 'cat /proc/cmdline'; }
 _wait_new_boot() {
     [ "$SCEN" != no-reboot ] || return 1
     printf '1' >"$scratch/phase"
-}
-_rigmedia_fallback_wait_back() {
-    [ "$SCEN" != never-back ] || return 1
-    printf '2' >"$scratch/phase"
 }
 _reboot_wait() {
     [ "$SCEN" != no-final-reboot ] || return 1
@@ -210,13 +215,34 @@ _rigmedia_fallback_bundle() {
     printf 'bundle-bytes' >"$scratch/fallback.raucb"
     printf '%s' "$scratch/fallback.raucb"
 }
-_rigmedia_update_cmdline() { _ssh 'cat /proc/cmdline'; }
 _rigmedia_update_state() { _ssh "jq -r '.state' /data/pithead/rig-update.json"; }
 _rigmedia_update_wait_committed() { [ "$SCEN" != never-committed ]; }
 
+wait_back_case() {
+    local label=$1 want=$2 rc=0
+    CASE_BOOT=$3 CASE_CMDLINE=$4
+    _boot_id() { printf '%s' "$CASE_BOOT"; }
+    _rigmedia_update_cmdline() { printf '%s' "$CASE_CMDLINE"; }
+    rm -f "$scratch/clock"
+    _rigmedia_fallback_wait_back A 1000 failed-boot || rc=$?
+    cases=$((cases + 1))
+    [ "$rc" = "$want" ] || fail "wait_back $label: rc $rc, want $want"
+}
+while IFS='|' read -r label want boot cmdline; do
+    wait_back_case "$label" "$want" "$boot" "$cmdline"
+done <<'ROWS'
+back-on-old-slot|0|new-boot|quiet rauc.slot=A
+same-boot-old-slot|1|failed-boot|quiet rauc.slot=A
+new-boot-failed-slot|1|new-boot|quiet rauc.slot=B
+boot-unreadable|1||quiet rauc.slot=A
+cmdline-without-slot|1|new-boot|quiet
+ROWS
+
 run_leg() {
     LEG=$1 SCEN=$2
-    rm -rf "$scratch/rows" "$scratch/fail-cleanup" "$scratch/restore" "$scratch/seam" "$scratch/unexpected" "$scratch/installs" "$scratch/phase" "$scratch/case-open"
+    _boot_id() { leg_boot_id; }
+    _rigmedia_update_cmdline() { leg_cmdline; }
+    rm -rf "$scratch/clock" "$scratch/rows" "$scratch/fail-cleanup" "$scratch/restore" "$scratch/seam" "$scratch/unexpected" "$scratch/installs" "$scratch/phase" "$scratch/case-open"
     [ -z "${SRV_PID:-}" ] || kill "$SRV_PID" 2>/dev/null
     SRV_PID=""
     mkdir -p "$HOST_SCRATCH"
@@ -252,24 +278,24 @@ want_clean() {
     [ ! -e "$scratch/unexpected" ] || fail "$1: unexpected guest commands: $(tr '\n' '|' <"$scratch/unexpected")"
 }
 want_cleanup_ran() {
-    cases=$((cases + 1))
-    [ -s "$scratch/fail-cleanup" ] || fail "$1: the rigmedia failure cleanup did not run"
+    cases=$((cases + 1)) && [ -s "$scratch/fail-cleanup" ] || fail "$1: the rigmedia failure cleanup did not run"
+}
+want_aborted() {
+    want_rc "$1" 1
+    want_row "$1" "$2"
+    want_cleanup_ran "$1"
+    want_clean "$1"
 }
 want_no_cleanup() {
-    cases=$((cases + 1))
-    [ ! -s "$scratch/fail-cleanup" ] || fail "$1: the failure cleanup ran on a leg that did not abort"
+    cases=$((cases + 1)) && [ ! -s "$scratch/fail-cleanup" ] || fail "$1: the failure cleanup ran on a leg that did not abort"
 }
 
 run_leg refusal pass
 want_rc pass 0
 want_no_row pass '^bad:'
-want_row pass '^ok: refusal badsig: refused'
-want_row pass '^ok: refusal compatible: refused'
-want_row pass '^ok: refusal older-bundle: refused'
-want_row pass '^ok: refusal older-release: refused'
-want_row pass '^ok: refusal equal-bundle: refused'
-want_row pass '^ok: refusal equal-release: refused'
-want_row pass '^ok: refusal ceiling: refused'
+for name in badsig compatible older-bundle older-release equal-bundle equal-release ceiling; do
+    want_row pass "^ok: refusal $name: refused"
+done
 want_row pass '^ok: after the refusals: role, rig.json'
 want_clean pass
 want_no_cleanup pass
@@ -288,16 +314,10 @@ want_row no-mining '^bad: refusal badsig: the rig stopped mining'
 want_row no-mining '^bad: refusal ceiling: the rig stopped mining'
 
 run_leg refusal bundle-fails
-want_rc bundle-fails 1
-want_row bundle-fails 'could not build the signed refusal bundles'
-want_cleanup_ran bundle-fails
-want_clean bundle-fails
+want_aborted bundle-fails 'could not build the signed refusal bundles'
 
 run_leg refusal serve-fails
-want_rc serve-fails 1
-want_row serve-fails 'never answered'
-want_cleanup_ran serve-fails
-want_clean serve-fails
+want_aborted serve-fails 'never answered'
 
 run_leg fallback pass
 want_rc pass 0
@@ -314,32 +334,19 @@ want_clean pass
 want_no_cleanup pass
 
 run_leg fallback no-final-reboot
-want_rc no-final-reboot 1
-want_row no-final-reboot 'never returned from the reboot after the fallback'
-want_cleanup_ran no-final-reboot
+want_aborted no-final-reboot 'never returned from the reboot after the fallback'
 
 run_leg fallback no-reboot
-want_rc no-reboot 1
-want_row no-reboot 'never rebooted after rig-update wrote the spare slot'
-want_cleanup_ran no-reboot
-want_clean no-reboot
+want_aborted no-reboot 'never rebooted after rig-update wrote the spare slot'
 
 run_leg fallback never-back
-want_rc never-back 1
-want_row never-back 'never came back on slot A'
-want_cleanup_ran never-back
-want_clean never-back
+want_aborted never-back 'never came back on slot A'
 
 run_leg fallback build-fails
-want_rc build-fails 1
-want_row build-fails 'miner-breaking v2.0.6 bundle build failed'
-want_cleanup_ran build-fails
+want_aborted build-fails 'miner-breaking v2.0.6 bundle build failed'
 
 run_leg fallback serve-fails
-want_rc serve-fails 1
-want_row serve-fails 'never answered'
-want_cleanup_ran serve-fails
-want_clean serve-fails
+want_aborted serve-fails 'never answered'
 
 run_leg revoke pass
 want_rc pass 0
@@ -380,6 +387,7 @@ fallback|no-mining|^bad: the stick rig is not mining after the fallback
 revoke|old-read-open|^bad: revoke: the release did not revoke the old token
 revoke|old-control-open|^bad: revoke: the release did not revoke the old token
 revoke|new-read-refused|^bad: revoke: the release did not revoke the old token
+revoke|new-control-refused|^bad: revoke: the release did not revoke the old token
 revoke|not-rotated|^bad: revoke: the release did not revoke the old token
 revoke|repair-fails|^bad: revoke: re-pairing the control path
 revoke|no-mining|^bad: revoke: the rig stopped mining after the release
