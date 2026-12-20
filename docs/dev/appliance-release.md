@@ -62,7 +62,7 @@ and go-jose/v4 v4.1.9 (carrying the v4.1.6 fix for
 and a raise below a selected version would downgrade it. v3.1.6 is the floor: it is the first
 release clearing the four cosign advisories of 2026-12-03 — GHSA-2x42-5f92-cm4x,
 GHSA-vv3j-mww7-7h5p, GHSA-m887-h3mp-ww97 (CVE-2026-154345) and GHSA-8984-84r5-8mvx (#4868).
-The x/net raise also lifts x/crypto to v0.60.0 in both builds.
+The x/net raise also lifts x/mod to v0.42.0 in the Compose build and x/crypto to v0.60.0 in both builds.
 The build raises compress to v1.20.2 in both binaries, past the fix for
 [CVE-2026-116591](https://github.com/p2pool-starter-stack/pithead/issues/4713), and the
 tools manifest keeps the same v1.20.2 floor on klauspost/compress so the manifest
