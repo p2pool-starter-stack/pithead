@@ -7677,6 +7677,7 @@
         "tests/integration/selftest/selftest-capture-container-state.sh",
         "tests/integration/selftest/selftest-capture-env.sh",
         "tests/integration/selftest/selftest-capture-state-snapshots.sh",
+        "tests/integration/selftest/selftest-chain-read-cli.sh",
         "tests/integration/selftest/selftest-chain-read.sh",
         "tests/integration/selftest/selftest-chain-snapshot.sh",
         "tests/integration/selftest/selftest-check-lan-guard-errors.sh",

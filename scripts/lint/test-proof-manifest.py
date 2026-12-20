@@ -81,7 +81,12 @@ phases = [p["phase"] for p in committed["bench_tiers"]["tier4-kvm"]["phases"]]
 for phase in ("boot", "update", "install", "reset", "image-upgrade", "stack"):
     if phase not in phases:
         fail(f"tier4-kvm phase {phase} missing")
-if sorted(committed["bench_tiers"]["tier4-e2e"]["modes"]) != ["chain-safe", "check", "matrix", "targeted"]:
+if sorted(committed["bench_tiers"]["tier4-e2e"]["modes"]) != [
+    "chain-safe",
+    "check",
+    "matrix",
+    "targeted",
+]:
     fail("tier4-e2e modes missing")
 
 with tempfile.TemporaryDirectory() as tmp:
