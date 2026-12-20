@@ -173,8 +173,10 @@ assert_eq "the pinned tor version satisfies its own floor (#4263)" \
 assert_contains "tor image creates tor as 100:101 before apk can hand those ids to another package" "$(cat "$ROOT/build/tor/Dockerfile")" $'RUN addgroup -S -g 101 tor \\\n    && adduser -S -D -H -h /var/lib/tor -s /sbin/nologin -u 100 -G tor -g tor tor \\\n    && apk add '
 assert_contains "tor image build fails unless tor is 100:101, the owner pithead gives the tor data folder" "$(cat "$ROOT/build/tor/Dockerfile")" '[ "$(id -u tor):$(id -g tor)" = 100:101 ]'
 assert_contains "pithead hands the tor data folder to the same 100:101" "$(cat "$ROOT/lib/pithead/29-preserved-state-and-dirs.sh")" 'chown -R 100:101 "$TOR_DATA_DIR"'
+for image in monero p2pool xmrig-proxy; do assert_contains "ubuntu image build lists libc6 and libc-bin to pull the glibc security build past the digest pin (#4743)" "$(cat "$ROOT/build/$image/Dockerfile")" 'libc-bin libc6 \'; done
 assert_contains "netwatch build pulls the base's zlib with the rest (#3929)" "$(cat "$ROOT/tests/netwatch/Dockerfile")" 'musl musl-utils zlib'
 for debian_image in build/monero build/p2pool build/xmrig-proxy dashboard os/rootfs; do assert_contains "debian image build lists apt to pull its security build (#3923)" "$(cat "$ROOT/$debian_image/Dockerfile")" 'apt \'; done
+for deb_pkg in libc-bin libc6 libzstd1; do assert_contains "dashboard image build lists the glibc and zstd packages to pull their security builds (#4743)" "$(cat "$ROOT/dashboard/Dockerfile")" "    $deb_pkg \\"; done
 for debian_image in dashboard os/rootfs; do assert_contains "debian image build lists zlib1g to pull its security build (#3923)" "$(cat "$ROOT/$debian_image/Dockerfile")" 'zlib1g'; done
 for glibc_image in dashboard build/monero build/p2pool build/xmrig-proxy os/rootfs; do
     assert_contains "glibc image build lists libc-bin to pull its security build past the digest pin" "$(cat "$ROOT/$glibc_image/Dockerfile")" 'libc-bin'
