@@ -60,6 +60,7 @@ EXPECTED_STEPS = [
     ("recovery-contracts", "python3 tests/stack/standalone/test_clearnet_attestation.py"),
     ("recovery-contracts", "python3 tests/stack/standalone/test_stratum_port.py"),
     ("recovery-contracts", "python3 tests/stack/standalone/test_quadlet_provenance.py"),
+    ("recovery-contracts", "python3 tests/stack/standalone/test_systemd_removal.py"),
     ("recovery-contracts", "bash tests/inventory.sh > /dev/null"),
     ("recovery-contracts", "make test-tools"),
     ("integration-selftest", "make test-integration-harness-selftest"),
