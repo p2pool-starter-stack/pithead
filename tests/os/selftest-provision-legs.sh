@@ -53,6 +53,13 @@ phase_monerod_redial >>"$work/out" 2>&1 || true
 grep -qx 0 "$work/flag"
 rm "$work/flag"
 
+for module in "$ROOT"/tests/os/phases/*.sh; do
+    leaked=$(OS_RUN_SUITE=1 SCRIPT_DIR="$ROOT/tests/os" bash -c 'source "$1" >/dev/null 2>&1; printf "%s" "${OS_RESERVED_NODE_CONSUMER:-}"' _ "$module")
+    if [ -n "$leaked" ]; then
+        echo "selftest-provision-legs: $(basename "$module") sets OS_RESERVED_NODE_CONSUMER at file scope" >&2
+        exit 1
+    fi
+done
 if grep -q 'OS_RESERVED_NODE_CONSUMER' "$ROOT/tests/os/phases/provision.sh"; then exit 1; fi
 grep -Fq '    phase_provision_reserved_node_legs' "$ROOT/tests/os/phases/provision-initial.sh"
 bash -n "$ROOT/tests/os/phases/provision-initial.sh"

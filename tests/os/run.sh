@@ -162,6 +162,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/rig-control-off-leg.sh"
 # shellcheck source=tests/os/rig-update-leg.sh
 . "$SCRIPT_DIR/rig-update-leg.sh"
+# shellcheck source=tests/os/rigmedia-update-leg.sh
+. "$SCRIPT_DIR/rigmedia-update-leg.sh"
 # shellcheck source=tests/os/appliance-miner-recovery.sh
 . "$SCRIPT_DIR/appliance-miner-recovery.sh"
 # shellcheck source=tests/os/rig-share-leg.sh
@@ -177,8 +179,11 @@ IMAGE=""
 KEEP=0
 REQUIRE_COMPLETE=0
 PHASE="all"
+# shellcheck disable=SC2034
 VM="pithead-os-test"
+# shellcheck disable=SC2034
 DISK="/srv/code/bench-vm/pithead-os-test.img"
+# shellcheck disable=SC2034
 SERIAL="/tmp/pithead-os-serial.log"
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -187,6 +192,7 @@ while [ $# -gt 0 ]; do
         shift 2
         ;;
     --keep)
+        # shellcheck disable=SC2034
         KEEP=1
         shift
         ;;
@@ -213,6 +219,7 @@ done
 PASS=0
 FAIL=0
 
+# shellcheck disable=SC2034
 OS_RUN_SUITE=1
 # shellcheck source=tests/os/lib/core.sh
 source "$SCRIPT_DIR/lib/core.sh" || exit $?
