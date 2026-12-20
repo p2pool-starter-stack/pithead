@@ -121,8 +121,12 @@ if [ "$(probe_ping "$proof_port")" != 000 ]; then
     echo "FAIL: control-proxy proof port $proof_port is not free" >&2
     exit 1
 fi
+stop_pending=0
 cleanup() {
     local cleanup_rc=0 service_state
+    if [ "$stop_pending" = 1 ]; then
+        podman start p2pool xmrig-proxy >/dev/null 2>&1 || cleanup_rc=1
+    fi
     systemctl stop "$proof_name.service" >/dev/null 2>&1 || cleanup_rc=1
     rm -f "$unit" || cleanup_rc=1
     systemctl daemon-reload || cleanup_rc=1
@@ -156,6 +160,7 @@ wait_denied 12376 60
 echo 'PASS: the live 12376 control proxy denies container create with 403'
 started_before_p2pool=$(podman inspect p2pool --format '{{.State.StartedAt}}')
 started_before_xmrig_proxy=$(podman inspect xmrig-proxy --format '{{.State.StartedAt}}')
+stop_pending=1
 stop_out=$(dashboard_control stop)
 printf '%s\n' "$stop_out"
 grep -qxF 'DCRESULT stop p2pool True' <<<"$stop_out"
@@ -169,6 +174,7 @@ grep -qxF 'DCRESULT start p2pool True' <<<"$start_out"
 grep -qxF 'DCRESULT start xmrig-proxy True' <<<"$start_out"
 wait_restarted p2pool 30 "$started_before_p2pool"
 wait_restarted xmrig-proxy 30 "$started_before_xmrig_proxy"
+stop_pending=0
 echo 'PASS: the dashboard starts p2pool and xmrig-proxy through the control proxy'
 grep -vE '^(QUADLET_HOST_CONFIG_DIR|QUADLET_CADDYFILE|QUADLET_ENGINE_SOCK|MONERO_OUT_PEERS|MONERO_CLEARNET_SYNC)=' .env >"$proof_dir/env"
 printf '\nQUADLET_HOST_CONFIG_DIR=/data/pithead\nQUADLET_CADDYFILE=/data/pithead/Caddyfile\nQUADLET_ENGINE_SOCK=/run/podman/podman.sock\nMONERO_OUT_PEERS=0\nMONERO_CLEARNET_SYNC=false\n' >>"$proof_dir/env"
