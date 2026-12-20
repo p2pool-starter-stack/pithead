@@ -134,6 +134,7 @@ _powercut_recovered() {
 }
 _powercut_cycle() {
     local before
+    POWERCUT_FAIL_STAGE='boot-id'
     before=$(_boot_id) || {
         bad "$2: could not read the boot id before the power cut"
         return 1

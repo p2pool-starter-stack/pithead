@@ -111,6 +111,24 @@ s4_out=$(
 ) || fail "scenario 4 aborted when the data mount read came back empty"
 case "$s4_out" in *"S4 skipped: the monerod data mount is unreadable"*S4-RETURNED*) ;; *) fail "scenario 4 did not skip cleanly: $s4_out" ;; esac
 
+s3_out=$(
+    set -u
+    ok() { :; }
+    bad() { printf 'bad: %s\n' "$*"; }
+    info() { printf '%s\n' "$*"; }
+    it_skip_leg() { printf 'skip: %s\n' "$*"; }
+    _powercut_control_apply() { return 0; }
+    _boot_id() { return 1; }
+    _powercut_error_line() { printf 'ERROR: stale-stage probe'; }
+    _wait_ssh() { return 1; }
+    POWERCUT_STARTED=$(date +%s)
+    POWERCUT_FAIL_STAGE=recovery
+    _powercut_scenario_control "a b c"
+    echo S3-RETURNED
+) || fail "scenario 3 aborted when the boot-id read failed"
+case "$s3_out" in *REPRODUCED*) fail "a failed boot-id read was reported as a reproduction: $s3_out" ;; esac
+case "$s3_out" in *"S3 stopped at cut 1: the boot-id step failed"*S3-RETURNED*) ;; *) fail "scenario 3 did not name the failed boot-id step: $s3_out" ;; esac
+
 phase_file="$ROOT/tests/os/phases/monerod-powercut.sh"
 bash -n "$phase_file"
 grep -qF 'monerod-powercut) _run_phase monerod-powercut phase_monerod_powercut' "$ROOT/tests/os/run.sh" || fail "phase is not dispatched"
