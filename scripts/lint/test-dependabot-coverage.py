@@ -1,15 +1,21 @@
 import glob
 import pathlib
+import posixpath
 import re
+import sys
+
+try:
+    import yaml
+except ImportError:
+    sys.exit("test-dependabot-coverage.py needs PyYAML (python3-yaml)")
 
 ROOT = pathlib.Path(".")
 ENTRY = re.compile(r'(?m)^  - package-ecosystem: "([a-z-]+)"\n')
 DIR_LIST_ITEM = re.compile(r'^\s{6}- "(/[^"]+)"$', re.M)
 DIR_SINGLE = re.compile(r'^\s*directory: "(/[^"]*)"$', re.M)
 COPY_FROM = re.compile(r"--from=([^\s]+)")
-IGNORE_KEY = re.compile(r"(?m)^    ignore:$")
 LABELS_KEY = re.compile(r"(?m)^    labels:")
-DEPENDENCY_NAME = re.compile(r'dependency-name: "([^"]+)"')
+GUARDED_KEYS = {"package-ecosystem", "directory", "directories", "schedule", "groups", "ignore"}
 UV_STAGE = re.compile(r"(?m)^FROM ghcr\.io/astral-sh/uv:[0-9][^\s]* AS uv$")
 
 
@@ -24,6 +30,115 @@ def entries(text):
 
 def directories(body):
     return DIR_SINGLE.findall(body) + DIR_LIST_ITEM.findall(body)
+
+
+def repeated_key(node, seen):
+    if id(node) in seen:
+        return None
+    seen.add(id(node))
+    if isinstance(node, yaml.MappingNode):
+        if any(
+            key.tag == "tag:yaml.org,2002:merge" or getattr(key, "value", None) == "<<"
+            for key, _ in node.value
+        ):
+            return "<<"
+        keys = [key.value for key, _ in node.value if isinstance(key, yaml.ScalarNode)]
+        for index, key in enumerate(keys):
+            if key in keys[:index]:
+                return key
+        children = [child for pair in node.value for child in pair]
+    elif isinstance(node, yaml.SequenceNode):
+        children = node.value
+    else:
+        return None
+    for child in children:
+        found = repeated_key(child, seen)
+        if found is not None:
+            return found
+    return None
+
+
+def parsed_updates(text, problems):
+    try:
+        repeated = repeated_key(yaml.compose(text, Loader=yaml.SafeLoader), set())
+        config = yaml.safe_load(text)
+    except Exception as error:
+        problems.append(f"dependabot.yml does not parse: {error}")
+        return None
+    if repeated is not None:
+        problems.append(f"dependabot.yml repeats or merges the key {repeated!r} in one mapping")
+        return None
+    updates = config.get("updates") if isinstance(config, dict) else None
+    if not isinstance(updates, list) or not all(isinstance(u, dict) for u in updates):
+        problems.append("dependabot.yml must hold an `updates` list of mappings")
+        return None
+    return updates
+
+
+def parsed_directories(update):
+    listed = update.get("directories") or []
+    single = [update["directory"]] if "directory" in update else []
+    return single + (listed if isinstance(listed, list) else [listed])
+
+
+def normalised(directory):
+    return "/" + posixpath.normpath(directory).lstrip("/") if isinstance(directory, str) else None
+
+
+def covers(update, target):
+    return target in map(normalised, parsed_directories(update))
+
+
+def narrowed(update):
+    return not set(update) <= GUARDED_KEYS
+
+
+def check_guarded(text, problems):
+    updates = parsed_updates(text, problems)
+    if updates is None:
+        return
+
+    for update in updates:
+        if update.get("package-ecosystem") in ("docker", "docker-compose") and any(
+            not isinstance(d, str) or any(c in d for c in "*?[]{}")
+            for d in parsed_directories(update)
+        ):
+            problems.append("docker and docker-compose entries must list literal directories")
+
+    def covering(ecosystem, target):
+        return [u for u in updates if u.get("package-ecosystem") == ecosystem and covers(u, target)]
+
+    runner = covering("docker", "/tests/runner")
+    if not runner or any("ignore" in u or narrowed(u) for u in runner):
+        problems.append("/tests/runner must sit in a docker entry without an ignore block")
+    mergemine = covering("docker", "/tests/integration/mergemine")
+    if len(mergemine) != 1 or not all(
+        not narrowed(u)
+        and [normalised(d) for d in parsed_directories(u)] == ["/tests/integration/mergemine"]
+        and u.get("ignore", [{"dependency-name": "rust"}]) == [{"dependency-name": "rust"}]
+        for u in mergemine
+    ):
+        problems.append(
+            "/tests/integration/mergemine must sit alone in one docker entry that ignores at most the rust builder"
+        )
+    mini = covering("docker-compose", "/tests/integration/mini-stack")
+    if len(mini) != 1:
+        problems.append(
+            "exactly one docker-compose entry for /tests/integration/mini-stack must exist"
+        )
+        return
+    rules = mini[0].get("ignore", [])
+    if (
+        narrowed(mini[0])
+        or not isinstance(rules, list)
+        or not all(
+            isinstance(rule, dict) and rule.get("dependency-name") == "pithead-dashboard"
+            for rule in rules
+        )
+    ):
+        problems.append(
+            "the mini-stack docker-compose entry may ignore only the locally built pithead-dashboard image"
+        )
 
 
 def manifest_ok(ecosystem, directory):
@@ -68,19 +183,6 @@ def check_entries(text, problems):
     if not any("/.github/actions/*" in directories(body) for body in actions):
         problems.append("github-actions must cover the composite actions via /.github/actions/*")
     dockers = by_eco.get("docker", [])
-    tracked = [
-        d
-        for d in ("/tests/runner", "/tests/integration/mergemine")
-        if any(d in directories(body) and not IGNORE_KEY.search(body) for body in dockers)
-    ]
-    for name in ("/tests/runner", "/tests/integration/mergemine"):
-        if name not in tracked:
-            problems.append(f"{name} must sit in a docker entry without an ignore block")
-    for body in dockers:
-        if IGNORE_KEY.search(body) and "/tests/runner" in directories(body):
-            problems.append(
-                "/tests/runner must not sit in the ignore-blocked shipped-image docker entry"
-            )
     if not any("/build/cosign" in directories(body) for body in dockers):
         problems.append("/build/cosign must sit in a docker entry: it is the verifier image's pin")
     gomods = [d for body in by_eco.get("gomod", []) for d in directories(body)]
@@ -88,13 +190,6 @@ def check_entries(text, problems):
         if name not in gomods:
             problems.append(f"{name} must sit in a gomod entry")
     compose = by_eco.get("docker-compose", [])
-    mini = [body for body in compose if "/tests/integration/mini-stack" in directories(body)]
-    if not mini:
-        problems.append("a docker-compose entry for /tests/integration/mini-stack must exist")
-    elif not set(DEPENDENCY_NAME.findall(mini[0])) <= {"pithead-dashboard"}:
-        problems.append(
-            "the mini-stack docker-compose entry may ignore only the locally built pithead-dashboard image"
-        )
     if not any("/" in directories(body) for body in compose):
         problems.append("the root docker-compose.yml entry must stay in place")
     if not any(directories(body) == ["/"] for body in by_eco.get("pre-commit", [])):
@@ -152,6 +247,7 @@ def check_copy_from(dockerfiles, problems):
 def main():
     problems = []
     check_entries(read(".github/dependabot.yml"), problems)
+    check_guarded(read(".github/dependabot.yml"), problems)
     check_hadolint_pin(read(".github/dependabot.yml"), problems)
     check_rootfs(read("os/rootfs/Dockerfile"), problems)
     check_uv_stage(read("dashboard/Dockerfile"), "dashboard/Dockerfile", problems)
