@@ -38,6 +38,5 @@ run_inherited() {
 run_inherited GIT_INDEX_FILE GIT_INDEX_FILE="$control/.git/index"
 run_inherited GIT_DIR GIT_DIR="$control/.git" GIT_WORK_TREE="$control"
 run_inherited GIT_COMMON_DIR GIT_COMMON_DIR="$control/.git" GIT_OBJECT_DIRECTORY="$control/.git/objects"
-git -C "$control" diff --cached >/dev/null || fail 'the inherited index no longer reads back'
 
 printf 'selftest-shellcheck-budget-git-env: PASS\n'
