@@ -22,6 +22,7 @@ from mining_dashboard.service.health.tor_heal_exhausted import (
     TorExhaustedMixin,
 )
 from mining_dashboard.service.health.tor_heal_history import TorHistoryMixin
+from mining_dashboard.service.health.tor_heal_restart import MAX_ATTEMPTS, TorRestartMixin
 
 logger = logging.getLogger("TorHeal")
 
@@ -36,22 +37,15 @@ FAST_PROBE_SEC = 60
 DISRUPTIVE_SPACING_SEC = 60 * 60
 COMPLETING_HOLD_SEC = 2 * 60 * 60
 NEWNYM_ATTEMPTS = 2
-MAX_ATTEMPTS = 4
 DISRUPTIVE_WINDOW_SEC = 24 * 3600
 RECOVERY_CONFIRM_PROBES = 2
-TOR_STOP_GRACE_SEC = 15
-TOR_STOP_REQUEST_TIMEOUT_SEC = 120
-# An API stop is not undone by `restart: unless-stopped`, so the heal must end with Tor running:
-# an unconfirmed start is retried a bounded number of times (start is idempotent: 304 if running).
 TOR_START_ATTEMPTS = 3
 TOR_START_RETRY_DELAY_SEC = 5
-# After an unconfirmed stop Docker may still be stopping Tor, and a start then answers 304 "already
-# running" while Tor goes down behind it. Wait (bounded: grace + kill + slack) for it to read down.
 TOR_SETTLE_SEC = 30
 TOR_SETTLE_POLL_SEC = 5
 
 
-class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin):
+class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin, TorRestartMixin):
     HISTORY_TIMEOUT_SEC = PROBE_INTERVAL_SEC
     CONTAINER = "tor"
     MONEROD = "monerod"
@@ -174,7 +168,7 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin):
                 return None
             self._disruptive.append(now)
         self._attempts += 1
-        self._last_attempt = now
+        self._prev_attempt, self._last_attempt = self._last_attempt, now
         self._warned_exhausted = False
         self._exhausted_alerted_at = None
         self._past_cap = False
@@ -234,7 +228,7 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin):
         for attempt in range(TOR_START_ATTEMPTS):
             if attempt:
                 await asyncio.sleep(TOR_START_RETRY_DELAY_SEC)
-            if await self._docker.start(self.CONTAINER, request_timeout=60):
+            if await self._docker.start(self.CONTAINER, request_timeout=60, queue_if_busy=True):
                 return True
         return False
 
@@ -342,35 +336,7 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin):
                         )
                         await self._read_recovery(now)
                     return
-                logger.warning(
-                    "Tor clearnet egress failed for %.0f minutes after circuit "
-                    "refresh: %s. Restarting Tor; mining connections will drop.",
-                    outage_minutes,
-                    evidence,
-                )
-                self._own_restart = True
-                stopped = await self._docker.stop(
-                    self.CONTAINER,
-                    stop_timeout=TOR_STOP_GRACE_SEC,
-                    request_timeout=TOR_STOP_REQUEST_TIMEOUT_SEC,
-                )
-                started = await self._ensure_tor_running(stopped)
-                self._recovery_step = (
-                    "Tor restart"
-                    if stopped and started
-                    else "Tor start (stop unconfirmed)"
-                    if started
-                    else "Tor restart unconfirmed"
-                )
-                logger.warning(
-                    "Tor recovery control results: stop=%s, start=%s; attempt retained (%d/%d).",
-                    "confirmed" if stopped else "unconfirmed",
-                    "confirmed" if started else "unconfirmed",
-                    self._attempts,
-                    MAX_ATTEMPTS,
-                )
-                if started and self._restart_monerod and await self._monerod_running():
-                    await self._monerod_budget.cycle_after_tor_restart(self._docker, now)
+                await self._restart_tor(now, outage_minutes, evidence)
             elif action == "exhausted":
                 await self._report_exhausted(now, evidence, outage_minutes)
             elif action == "recovered":
