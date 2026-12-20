@@ -402,7 +402,21 @@ the host's `/etc`.
   and role, `rig.json`, both tokens and a seeded miner rig-id are unchanged
   (`rigmedia-update-verdict.sh`, `selftest-rigmedia-update-verdict.sh`). A last check without the
   seam reads the real release channel over Tor and requires Tor stopped afterwards. The
-  rig-id row stays red until pithead#4014 mints ids.
+  rig-id row stays red until pithead#4014 mints ids. Three legs follow it (#4544), all through
+  the verb. `rigmedia-refusal-leg.sh` offers seven bad releases (corrupted signature, foreign
+  `compatible`, older bundle, older release, equal bundle, equal release, release above
+  `--max-version`) and requires the same slot, boot and marker, nothing staged, the rig mining
+  and `rig-update.json` at `refused` with the reason; the bundles are tiny, signed with the dev
+  chain on the bench host. `rigmedia-fallback-leg.sh` builds a bundle stamped one patch newer
+  from `git archive HEAD` whose `xmrig.service` drop-in fails `ExecStartPre`, installs it, and
+  requires the bootloader to return the rig to the old slot, `rolled_back` in `rig-update.json`,
+  the failed slot marked bad, mining and a second boot on the old slot. `rigmedia-revoke-leg.sh`
+  posts `POST /release` with the master token and requires `401` for the old token on the read
+  and control routes, `200` for the new token on the feed and mining to continue; it is a counted
+  `missing` skip while the baked RigForge has no such call (rigforge#681), and a bench job that
+  must run it passes `options.rigforge_ref` for a RigForge commit that has it. The verdicts are
+  pinned by `selftest-rigmedia-refusal-verdict.sh` and the three legs, with their cleanup on
+  failure, by `selftest-rigmedia-legs.sh`.
 - **media** — the physical-presence configuration channel (#786 sub-issue D): provisions via the
   ESP pre-seed path, then attaches a second removable stick carrying a changed `config.json` and
   reboots. The wallet the stick changes to is the named throwaway `MEDIA_WALLET_ALT` — the same
