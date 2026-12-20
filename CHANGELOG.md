@@ -18,7 +18,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - With `tor.auto_heal`, a Tor stuck at 95% bootstrap with no circuit and an up guard (a relay refusing circuit creation) is cured by a guard rotation (`DROPGUARDS`) on the NEWNYM budget instead of a refresh that keeps the guards, and the heal never restarts Tor after one (#4121).
 - Log hygiene (#4159): P2Pool's one-second retry lines and xmrig-proxy's "connection refused" lines show at most once a
   minute per kind, with a count of the hidden repeats: the sync wait line and the connect error each
-  have one limit, and the other retries of each daemon share a second one. The dashboard's worker guard now reads either sync line over the last 80 seconds instead of 30,
+  have one limit, and P2Pool's other one-second retries and xmrig-proxy's other "connection refused" lines share a
+  second one. Other xmrig-proxy connect errors pass through. The count is printed before the next line shown or when
+  the daemon stops. The dashboard's worker guard now reads either sync line over the last 80 seconds instead of 30,
   so a node that stays unsynchronized still stops the proxy. The rendered Caddyfile is `caddy fmt` clean and serves
   no HTTP/3 (no UDP listener, no plain-listener HTTP/2 notice), monerod hides its txpool "Transaction not found"
   error, the Access log view no longer lists the trusted boot-health probe, and both Docker socket proxies give

@@ -78,7 +78,7 @@ NOTICE  ${rl_esc}[0;36m2026-12-12 10:00:01.0000${rl_esc}[0m ${rl_esc}[0;90mP2Poo
     rc=$?
     rl_once="$rl_once $svc:$(printf '%s\n' "$out" | grep -cF -e "$retry")"
     rl_other="$rl_other $svc:$(printf '%s\n' "$out" | grep -cF -e "$other")"
-    rl_hidden="$rl_hidden $svc:$(printf '%s\n' "$out" | grep -c 'similar lines hidden')"
+    rl_hidden="$rl_hidden $svc:$(printf '%s\n' "$out" | sed -n 's/^\[.*\] \([0-9]*\) similar lines hidden in the last minute$/\1/p' | tr '\n' ,)"
     rl_err="$rl_err $svc:$(printf '%s\n' "$out" | grep -c 'ERROR real failure')"
     rl_tail="$rl_tail $svc:$(printf '%s\n' "$out" | grep -c 'partial-no-newline')"
     rl_rc="$rl_rc $svc:$rc"
@@ -99,7 +99,7 @@ NOTICE  ${rl_esc}[0;36m2026-12-12 10:00:01.0000${rl_esc}[0m ${rl_esc}[0;90mP2Poo
 done
 assert_eq "known retry line shows once per minute" "${rl_once# }" "p2pool:1 xmrig-proxy:1"
 assert_eq "another retry line shows once per minute on its own limit" "${rl_other# }" "p2pool:1 xmrig-proxy:1"
-assert_eq "hidden repeats are counted" "${rl_hidden# }" "p2pool:2 xmrig-proxy:2"
+assert_eq "hidden repeats are counted per limit" "${rl_hidden# }" "p2pool:11,4, xmrig-proxy:5,4,"
 assert_eq "a non-retry error line passes through" "${rl_err# }" "p2pool:1 xmrig-proxy:1"
 assert_eq "a final line without a newline passes through" "${rl_tail# }" "p2pool:1 xmrig-proxy:1"
 assert_eq "the child's exit status propagates" "${rl_rc# }" "p2pool:7 xmrig-proxy:7"
