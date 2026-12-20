@@ -73,10 +73,26 @@ publishes for it (Monero: the entry in `hashes.txt`, whose signature is not veri
 hash never lands. The appliance's `RIGFORGE_VERSION`/`RIGFORGE_REF` pair has no asset to download: the
 script resolves the latest release tag to the commit it names, and the pin is that commit, which the
 rootfs build fetches as a commit-pinned archive. Monero only moves within its pinned minor: a release in
-a new minor is reported and never proposed, because that move stays a human decision (#1129). The Actions token
-opens these PRs, so they trigger no checks of their own: a maintainer pushes to the branch to start
-tiers 1 to 3, and the PR body names the live proof (a deployed stack, or an appliance boot) it needs before merge. A newer
+a new minor is reported and never proposed, because that move stays a human decision (#1129). The developer
+App opens these PRs, so tiers 1 to 3 run as their own checks, and the PR body names the live proof (a deployed stack, or an appliance boot) it needs before merge. A newer
 release supersedes the open PR for an older one of the same component, and a closed PR is taken as declined.
+
+Both bump workflows, this one and `tor-bump.yml` below, push their branch and open their PR with a
+token for the developer App, minted in each run by `actions/create-github-app-token` for this
+repository only; the repository setting that lets the Actions token create pull requests stays off
+(#4677). They need a one-time setup by the owner: an environment named `pin-bump`, limited to the
+`develop` branch, with the variable `PIN_BUMP_APP_CLIENT_ID` (the App's client ID) and the secret `PIN_BUMP_APP_KEY`
+(a private key of the App made for this use alone, so it can be revoked without touching its other
+keys). Until both are set, each run fails at the settings check and names the missing setting, before
+it pushes anything; a run on any other branch never receives the key, so a dry run works only from
+`develop`. Every failed run comments on, or opens, an `infra` tracking issue named after the workflow
+(per component for the shipped pins), a missing setting or a revoked key included: the report uses
+the Actions token, which may open issues, so it works whether or not the run minted the App token.
+After closing the PRs it supersedes, each run deletes the `bot/<component>-<version>` branches of its
+component other than the one for the release it wants (all of them when the pin is current), with or
+without a PR (`scripts/watch/stale-bump-branches.sh`); a dry run deletes nothing. A branch an
+earlier run pushed without its PR is adopted: the run opens the PR for it, and the steps after the
+push still run from the run's own checkout, never from the branch's older tree.
 
 Advisories are the one thing the watch cannot see: `monerod`, `p2pool` and `xmrig-proxy` install
 sha256-verified static binaries with no package metadata, so the Trivy sweep reports no CVEs for
@@ -597,6 +613,11 @@ commit. Tiers 1 to 3 remain GitHub checks.
   after reviewing failures confined to rigforge-control harness rows. Submit it only after every earlier phase has completed with `success`: the aggregate status
   depends on the phases that run on the same host, and the provision and crossupdate runs live
   on other hosts, so confirm those two yourself first.
+- [ ] **Scan the appliance rootfs on the exact commit to be tagged.** The "Build + scan the
+  appliance rootfs" run (`os-rootfs.yml`, job `rootfs-image`) is green on that commit, from the
+  `push` of its `release/<full-sha>` ref (the push the status-gate rehearsal already makes). Record
+  the run link in the release issue. A red scan blocks the cut. Repeat this item after any change
+  to the cut commit, like the other items.
 - [ ] **Confirm the status.** The exact commit's newest status under the configured context is
   `success` and its creator is the configured App. Record the SHA and every result in the
   release issue before running `release.sh`.

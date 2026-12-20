@@ -51,7 +51,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Security
 
-- The appliance rootfs builds Docker Compose and Cosign with Go 1.27.5, which Cosign v3.1.4 requires
+- The appliance rootfs builds Docker Compose and Cosign with Go 1.27.5, which Cosign v3.1.6 requires
   and which carries the CVE-2026-97054 standard-library fix first shipped in Go 1.26.11 (#4265,
   #4316) and the standard-library fixes of #4798. It raises `golang.org/x/net` to v0.64.0 in both
   builds (#4798) and builds Compose v5.7.2, whose containerd v2.4.2 clears CVE-2026-95839 (#4291).
@@ -59,6 +59,13 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   GHSA-vv3j-mww7-7h5p and GHSA-m887-h3mp-ww97; the next `up` or `upgrade` fetches it (#4803).
 - The monero, p2pool and xmrig-proxy images install the patched shadow-utils `login` and `passwd`
   (1:4.13+dfsg1-4ubuntu3.4) for CVE-2026-150246 (#4828).
+- The appliance rootfs builds Cosign v3.1.6, the first release clearing the four cosign advisories
+  of 2026-12-03 that cover v3 up to 3.1.5: GHSA-2x42-5f92-cm4x (a tampered local OCI layout passing
+  `verify-attestation --new-bundle-format --local-image`), GHSA-vv3j-mww7-7h5p (an RFC3161
+  timestamp not bound to the verified attestation), GHSA-m887-h3mp-ww97 / CVE-2026-154345 (a
+  case-variant `payload` key in a legacy attestation showing unsigned content to `--type` and
+  `--policy`) and GHSA-8984-84r5-8mvx (`cosign verify` counting any attestation from the trusted
+  key as an image signature) (#4868).
 
 ## [2.0.4] - 2026-11-24
 

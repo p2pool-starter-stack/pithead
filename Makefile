@@ -80,7 +80,9 @@ test-tools: ## Build-tool contracts and CI workflow guards (no live services)
 	bash scripts/watch/tor-bump.sh --self-test
 	bash scripts/watch/pin-bump.sh --self-test
 	bash scripts/watch/security-issue.sh --self-test
+	for w in tor-bump pin-bump; do f=.github/workflows/$$w.yml; grep -Eq '^    environment: pin-bump$$' $$f && grep -Fq 'uses: actions/create-github-app-token@' $$f && ! grep -Fvx '          GH_TOKEN: $${{ github.token }}' $$f | grep -Eq 'github\.token|GITHUB_TOKEN' && [ "$$(grep -Fxc '          GH_TOKEN: $${{ github.token }}' $$f)" = 1 ] && awk '/^      - name: / { r = ($$0 ~ /Report the failed run/) } /^          GH_TOKEN: \$$\{\{ github\.token \}\}$$/ { exit !r }' $$f && grep -Eq '^      issues: write$$' $$f && grep -Fq 'permission-pull-requests: write' $$f && ! grep -Fq 'permission-issues' $$f && grep -Fxq '        if: failure()' $$f && awk '/uses: actions\/checkout@/ { k = NR } /name: Check the pin-bump App settings/ { c = NR } /name: Push the bump and open its PR/ { p = NR } END { exit !(k && c && p && k < c && c < p) }' $$f || { echo "$$f: the bump job must run in the pin-bump environment, check the App settings first, write only with the App token and report a failed run" >&2; exit 1; }; done
 	bash tests/watch/test-find-open-issue.sh
+	bash tests/watch/test-stale-bump-branches.sh
 	bash tests/watch/test-trivyignore-publish.sh
 	bash tests/watch/test-pin-watch-report.sh
 	python3 tests/watch/test-watch-workflow-steps.py
