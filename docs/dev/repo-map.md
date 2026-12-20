@@ -179,8 +179,9 @@ reasons that need no saturated history (sustained outage, wedged control port, s
 are in `02f-tor-recovery-reasons.sh`;
 its read-only authenticated bootstrap probe is `build/tor/recovery-diagnose.sh`;
 the dashboard's clearnet healer stays in `service/health/tor_heal.py`, with host
-history observations and recovery results in `service/health/tor_heal_history.py`, and the
-past-cap report in `service/health/tor_heal_exhausted.py`.
+history observations and recovery results in `service/health/tor_heal_history.py`, the Tor
+restart rung in `service/health/tor_heal_restart.py`, and the past-cap report in
+`service/health/tor_heal_exhausted.py`.
 The P2Pool zero-peer watchdog is `service/health/p2pool_heal.py`. The peerless-monerod watchdog and the re-dial after any Tor start are `service/health/monerod_redial.py`.
 The automatic `tor-recover` control wrapper is `48b-control-tor-recover.sh`; it calls
 the same host-gated recovery as the CLI.
@@ -281,7 +282,7 @@ Keep local code out of `vendor/`.
 | `tests/integration/payout-pairs/` | Isolated live apply, wallet services and dashboard. The Docker API guard limits fixture apply to its private storage and Compose project. The initial env carries only the synced nodes’ provisioning identities, leaving runtime state and wallet passwords to the fixture’s actual apply. Image lookup loads all source profiles so the wallet’s node dependency is present, and refuses a failed Compose model before pulling. `test-payout-pair-preparation.py` covers preparation and env isolation without creating containers. The model transform accepts environment lists and mappings while preserving unexpanded values; `test-payout-pair-model.py` checks both forms and the isolation contract. Apply uses the caller’s uid/gid so its owner-only files remain readable; successful cleanup exposes only the private scratch tree to a restricted removal container. Wallet identity checks follow a bounded readiness poll that requires fresh direct health and height checks even when dashboard cards still show cached success; `test-payout-pair-runtime.py` covers startup retries, deadline failures and invocation ordering. The fixture carries no dashboard login and an inert `caddy` stub, so apply’s real Caddy restart has a target without a proxy; the guard prints the rule behind any denial (never the request body) into the apply log. |
 | `tests/integration/selftest/` | Harness logic and bounded local transport fixtures; `selftest-wizard-defaults.sh` runs the real CLI wizard with the runner baseline contract and stubbed deployment I/O. `make test-integration-selftest` also checks appliance module loading. |
 | `tests/integration/tools/` | Explicitly invoked chain preparation and test-host inspection tools. `doctor-tip-time.sh` runs both doctor formats against the live stack with a zero-timestamp RPC response during the check phase. |
-| `tests/integration/mergemine/` | Tari validator fixture and recording Tari node for the `--mergemine-submit` leg (#2586); LocalNet read-back probe for the `--mergemine-localnet` leg (#2589). Test-only, built on the bench. |
+| `tests/integration/mergemine/` | Tari validator fixture and recording Tari node for the `--mergemine-submit` leg (#2586); LocalNet read-back probe for the `--mergemine-localnet` leg (#2589). Test-only, built on the bench. The Rust builder stays on 1.90.0, the toolchain Tari v6.0.0's own `tarilabs.Dockerfile` builds with, so Dependabot ignores `rust` in this directory. |
 | `tests/integration/fakes/`, `mini-stack/` | Fake-daemon contracts and containerized end-to-end checks. `fakes/test_masked_config_read.py` exercises raw host config through the CLI renderer and dashboard reader. |
 | `tests/os/lib/`, `phases/` | Shared appliance harness functions and ordered boot/install/update/fault phases. `rig-config-meta-wait.sh` waits for refreshed provenance before the rig reboot comparison; `selftest-rig-config-meta-wait.sh` covers stale, absent and invalid feeds without a guest. |
 | `tests/os/appliance-*-leg.sh` | Self-contained assertion legs the phases call (hostname, diagnostics, config approval, Tor-egress enforcement, post-commit chain fault). Monero RPC visibility uses `monero-quadlet-proof.sh` during provision, with isolated fixture resource rewrites in `monero-quadlet-unit.awk` and wrapper regressions in `selftest-monero-rpc.sh`. The installer restore uses `restore-live-state-verdict.sh` for the configured-wallet comparison and bounded P2Pool startup window, with controller restoration and crash cases checked by `selftest-restore-p2pool-startup.sh`. The post-commit fault leg uses `chain-fault-timing.sh` to read the live dashboard debounce and prove the before/after window; `selftest-chain-fault-timing.sh` covers its deadlines and negative controls. The XvB stubbed polling fixtures share `tests/os/xvb-selftest-clock.sh`; `tests/os/selftest-xvb-poll-clock.sh` checks independence from host scheduling. Other legs carry a `--self-test` driven from tier 1 by `tests/stack/test-harness-tooling.sh` or `tests/os/selftest-row-payloads.sh`, so its logic is provable without a KVM. |
@@ -401,6 +402,21 @@ SSH credentials stay on the host; Node runs only inside the browser container.
 certificate comparison and bounded orchestration controls without Docker or a guest and
 fails when the image pin drifts from the locked library version.
 
+The image-upgrade phase ends with `tests/os/image-upgrade-local-chain-leg.sh` (#2225), the full local-chain
+gate. `PITHEAD_OS_LOCAL_CHAIN_ROOT` names a bench directory on a reflink filesystem that holds `chain.img`, a raw
+XFS image (reflink enabled) whose top level has a pruned `monero/` data directory synced to within the miner-share budget of the network tip, and an empty
+writable `copies/` directory. The leg clones `chain.img` with `cp --reflink=always`, attaches the clone to a fresh
+guest as the `pithead-chain` virtio disk, and runs `image-upgrade-guest.sh` in local-Monero mode with the clone as
+the Monero data directory. `local-chain-continuity.sh` plants a sentinel and fingerprints the directory. Before the
+baseline starts it proves the rollback net by corrupting the stopped directory and restoring it through
+`capture_state_snapshots` and `restore_state_snapshots`. While the candidate runs, the gate's
+`IMAGE_UPGRADE_CHAIN_PROBE` hook (read in `tests/integration/lib/live-gates.sh`) fingerprints the directory again, because the
+gate restores the baseline when it ends. The leg emits one row each for the sentinel, the LMDB
+directory, the absent resync (`data.mdb` never shrinks, beside the gate's own height-prefix assertions) and the restore,
+and a row that the source image was not modified. With the key unset the phase records one counted `by-design` skip at its
+start, so the proof exists only on a bench that carries the root. `selftest-local-chain-continuity.sh` injects each fault and
+shows the matching check go red without a guest.
+
 The lifecycle phase uses `tests/integration/lib/run-tari-background-sync.sh` to prove
 continued Monero hashing through a Tari off-to-local apply and warm-chain catch-up.
 The provision and setup-defaults phases check firstboot and system journals for bcrypt credentials with
@@ -442,6 +458,9 @@ Its Docker-free controls are in `tests/stack/standalone/test_tor_saturated_fixtu
 run by `make test-tools`.
 Bundle staging into the guest is bounded and reports through `staging-failure-evidence.sh`; the
 floor-fallback leg stages separately from `os-update` (`selftest-floor-staging.sh`, #3049).
+The uplink network file in `os/rootfs/Dockerfile` takes DHCP over IPv4 only and sets `IPv6AcceptRA=no`;
+`tests/os/selftest-uplink-network.sh` pins both (#4711). The appliance ships no interactive network
+config, so the wired file stays DHCP on any `en*` or `eth*` link, without router-advertised or DHCPv6 addresses, DNS or NTP.
 Use `scripts/sanitize-test-log.sh` for bounded build and serial-log excerpts, as
 described in the [AI workflow](ai-workflow.md).
 

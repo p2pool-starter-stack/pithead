@@ -320,9 +320,13 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/docker-registry-mirror
+      - name: Pull the pinned hadolint image (#4809)
+        run: |
+          image="mirror.gcr.io/$(sed -n 's/^FROM //p' .config/hadolint/Dockerfile)"
+          docker pull "$image" || { echo "::error::hadolint image pull failed; the Dockerfile lint did not run"; exit 1; }
       - name: Lint all build/* and dashboard/ Dockerfiles (config in .config/hadolint.yaml)
         run: |
-          image="$(sed -n 's/^FROM //p' .config/hadolint/Dockerfile)"
+          image="mirror.gcr.io/$(sed -n 's/^FROM //p' .config/hadolint/Dockerfile)"
           docker run --rm -v "$PWD":/repo -w /repo "$image" \
             hadolint --config .config/hadolint.yaml build/*/Dockerfile dashboard/Dockerfile
 
@@ -429,6 +433,6 @@ jobs:
           version: "0.12.13"
           checksum: 745765a3b6e360ad76743599ae5c42e9278c7edf8bbff9fc76d05bf2623a04dd
           enable-cache: false
-      - name: Lint docs voice, operator strings, topology classes, file budget, pithead build/trivy parity, then JS/CSS (Biome), YAML, Markdown, proto (buf), TOML (taplo)
+      - name: Lint docs voice, operator strings, topology classes, bench refs, file budget, pithead build/trivy parity, then JS/CSS (Biome), YAML, Markdown, proto (buf), TOML (taplo)
         # Single source of truth: the Makefile targets. REPO-LOCAL GATES FIRST (#1746): local checks run before network-backed surface linters.
-        run: make lint-docs-voice lint-path-references lint-operator-strings lint-topology lint-file-budget lint-pithead-build lint-trivy-parity lint-js lint-yaml lint-md lint-proto lint-toml
+        run: make lint-docs-voice lint-path-references lint-operator-strings lint-topology lint-bench-refs lint-file-budget lint-pithead-build lint-trivy-parity lint-js lint-yaml lint-md lint-proto lint-toml

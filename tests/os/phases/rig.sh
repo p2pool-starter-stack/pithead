@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # shellcheck source=tests/os/lib/redact-addr.sh
-source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
+source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh" && source "${BASH_SOURCE[0]%/*}/../lib/uplink-v6.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
 _rig_mining_up() { # <tries>, 10 s apart — 0 once the xmrig unit is active with its process up
     local n=0
@@ -155,8 +155,8 @@ phase_rig() {
         bad "the rig never started mining (unit: $(_ssh 'systemctl is-active xmrig' 2>/dev/null || echo unknown))"
         info "  firstboot journal tail: $(_ssh "journalctl -u pithead-firstboot -n 8 --no-pager -o cat" 2>/dev/null | os_redact_addr | tr '\n' ' ' | cut -c1-300)"
     fi
-    [ "$(_ssh 'cat /data/pithead/machine-role' | tr -d '\r\n')" = "rig" ] &&
-        ok "the role marker says rig" || bad "the role marker is not rig"
+    uplink_v6_row
+    [ "$(_ssh 'cat /data/pithead/machine-role' | tr -d '\r\n')" = "rig" ] && ok "the role marker says rig" || bad "the role marker is not rig"
     [ -z "$(_ssh 'ls /data/pithead/config.json 2>/dev/null')" ] &&
         ok "no coordinator config was ever written (a rig has none)" ||
         bad "a config.json appeared on a rig — the coordinator contract leaked into the rig role"
