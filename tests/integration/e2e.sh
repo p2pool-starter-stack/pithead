@@ -605,7 +605,8 @@ run_harness() {
     # from (#454) — pointing it at the undeployed e2e tree would grade the wrong stack.
     [ "$MODE" = "check" ] && target_dir="$RESTORE_DIR"
     case "$MODE" in
-    check | chain-safe) phases="--check" ;;
+    check) phases="--check" ;;
+    chain-safe) phases="--check" ;;
     targeted) phases="${TARGETED_SCENARIO_ARGS---scenario local-pruned-main-secure-tari}${HARNESS_PHASE_ARGS:- --auth-fail-closed --lifecycle --svc-restart}" ;;
     matrix) phases="${SCENARIO:+--scenario $(quote_arg "$SCENARIO")}${HARNESS_PHASE_ARGS:- --safety-backup --lifecycle --reset-dashboard --fault-injection --auth-fail-closed --svc-restart --hardening --subnet}" ;;
     esac
