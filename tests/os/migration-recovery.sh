@@ -54,7 +54,7 @@ migration_prepare_old() {
 }
 
 migration_seed_old() {
-    local payload image persisted=0 out="" rc=0 polls="${MIGRATION_SEED_POLLS:-150}"
+    local payload image persisted=0 out="" rc=0 polls="${MIGRATION_SEED_POLLS:-30}"
     payload=$(base64 <"$SCRIPT_DIR/migration-release-snapshot.py" | tr -d '\n')
     image=$(_ssh "podman inspect dashboard --format '{{.Image}}'" | tr -d '\r\n') || {
         info "seed: could not read the old dashboard image ID"
@@ -74,13 +74,13 @@ migration_seed_old() {
         sleep 2
     done
     if [ "$persisted" != 1 ]; then
-        info "seed: no persisted snapshot after $polls polls; last exit $rc, output: $(printf %s "$out" | tail -n 5 | tr '\n' '|')"
-        info "seed: dashboard state: $(_ssh "podman ps -a --filter name=dashboard --format '{{.Status}}'; podman logs --tail 5 dashboard 2>&1" 2>&1 | tr '\n' '|')"
+        info "seed: no persisted snapshot after $polls polls; last exit $rc, output: $(printf %s "$out" | tail -n 5 | tr "\n" "|" | os_redact_addr)"
+        info "seed: dashboard state: $(_ssh "podman ps -a --filter name=dashboard --format '{{.Status}}'; podman logs --tail 5 dashboard 2>&1" 2>&1 | tr '\n' '|' | os_redact_addr)"
         return 1
     fi
     out=$(_ssh "exec 2>&1; ef=\$(mktemp) || exit 1; trap 'rm -f \"\$ef\"' EXIT; podman inspect dashboard --format '{{range .Config.Env}}{{println .}}{{end}}' >\"\$ef\" || { echo \"writer setup: reading the dashboard environment failed: exit \$?\"; exit 1; }; podman stop dashboard >/dev/null || { echo \"writer setup: podman stop dashboard failed: exit \$?\"; exit 1; }; printf %s '$payload' | base64 -d | podman run --rm -i --network none --volumes-from dashboard --user 1000:1000 --env-file \"\$ef\" --entrypoint python3 '$image' -; r=\$?; [ \$r -eq 0 ] || echo \"old writer container exit \$r\"; exit \$r") && rc=0 || rc=$?
     if [ "$rc" -ne 0 ]; then
-        info "seed: the old writer failed, ssh exit $rc, output: $(printf %s "$out" | tail -n 5 | tr '\n' '|')"
+        info "seed: the old writer failed, ssh exit $rc, output: $(printf %s "$out" | tail -n 5 | tr '\n' '|' | os_redact_addr)"
         return 1
     fi
     ok "the inspected old writer seeded its existing release snapshot without changing database ownership or mode"

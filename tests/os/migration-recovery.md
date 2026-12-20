@@ -19,7 +19,7 @@ the wizard's defaults. After apply, the host's persisted `config.json` must
 explicitly report local Monero; a missing, malformed or remote-mode config
 fails before seeding. The fixture does not infer mode from an absent dotenv
 key. It enables the guest miner, waits
-for an existing snapshot (up to 150 polls, 2 s apart, `MIGRATION_SEED_POLLS` overrides), stops the old dashboard and seeds its release through
+for an existing snapshot (up to 30 polls, 2 s apart, `MIGRATION_SEED_POLLS` overrides), stops the old dashboard and seeds its release through
 that inspected image's `StateManager.save_snapshot`. It records the dashboard
 image ID. The writer runs as UID:GID 1000:1000 against its existing database
 mount, without network access. An independent SQLite connection must confirm
