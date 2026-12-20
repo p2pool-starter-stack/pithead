@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+trap '' PIPE
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tests/os/restore-live-state-verdict.sh
 source "$HERE/restore-live-state-verdict.sh"
@@ -98,10 +99,15 @@ check_has() {
     exit 1
 }
 check_absent() {
-    if grep -Fq -- "$3" "$2"; then
+    local rc=0
+    grep -Fq -- "$3" "$2" || rc=$?
+    [ "$rc" -eq 1 ] && return 0
+    if [ "$rc" -eq 0 ]; then
         printf 'mode %s: %s\n  must not appear in %s: %s\n  observed: present\n' "$mode" "$1" "$2" "$3" >&2
-        exit 1
+    else
+        printf 'mode %s: %s\n  could not read %s: grep exited with status %s\n' "$mode" "$1" "$2" "$rc" >&2
     fi
+    exit 1
 }
 check_count() {
     local observed
@@ -129,6 +135,11 @@ check_maxlen() {
     printf 'mode %s: %s\n  expected every line in %s to be at most %s characters\n  observed: %s\n' "$mode" "$1" "$2" "$3" "$observed" >&2
     exit 1
 }
+mode=unreadable-input
+probe_rc=0
+probe_out=$(check_absent "an unreadable file is not proof of absence" "$scratch/no-such-file" x 2>&1) || probe_rc=$?
+check "check_absent refuses an unreadable input" 1 "$probe_rc"
+check_has "check_absent reports the read error" <(printf '%s\n' "$probe_out") "could not read"
 for mode in long-stop-log huge-stop-log clean gate-kill unproved-kill missing-stop-log partial-stop-log bad-stop-time oom-before killed-during oom-during sleep-fails stop-fails start-fails cleanup-fails unreadable crash-before restarted-before crash-during restarted-during replaced stopped malformed; do
     printf '0\n' >"$scratch/sample"
     : >"$scratch/commands"
@@ -152,6 +163,8 @@ for mode in long-stop-log huge-stop-log clean gate-kill unproved-kill missing-st
         esac
         check_has "the failure emits bounded diagnostics" "$scratch/err" "bounded failure diagnostics"
         check_count "the diagnostics are capped at the head bound" "$scratch/err" 40 "bounded failure diagnostics"
+        check_absent "a filter stage reported a broken pipe on stderr" "$scratch/err" "Broken pipe"
+        check_absent "a filter stage reported a write error on stderr" "$scratch/err" "write error"
         check_absent "the evidence carries no raw escape sequence" "$scratch/err" $'\033'
         check_maxlen "the evidence lines stay within the 240-character bound" "$scratch/err" 240
         check_has "the failure collects kernel journal evidence" "$scratch/commands" "journalctl -k -b -n 200 --no-pager"
