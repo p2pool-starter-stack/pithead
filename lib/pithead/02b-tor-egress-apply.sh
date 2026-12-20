@@ -23,22 +23,23 @@ tor_egress_choice_marker() { printf '%s.egress-choice-active' "$(mutation_lock_p
 donation_destination_is_clearnet() {
     local file="${DONATION_DESTINATION_FILE:-${SCRIPT_DIR:-$PWD}/dashboard/mining_dashboard/config/donation.json}"
     [ -f "$file" ] || return 1
-    jq -e '
-        type == "object"
+    jq -s -e '
+        length == 1 and (.[0]
+        | type == "object"
         and (.recipient | type == "string")
         and (.project_address | type == "string")
         and (.endpoint | type == "string")
         and (.kind | type == "string")
         and ((has("tls_fingerprint") | not) or (.tls_fingerprint | type == "string"))
-        and (.recipient | length >= 1 and length <= 40 and (test("[[:cntrl:]]") | not))
-        and (.project_address | test("^4[1-9A-HJ-NP-Za-km-z]{94}$"))
+        and (.recipient | length >= 1 and length <= 40 and ((explode | any(. < 32)) | not) and (test("\\A\\s*\\z") | not))
+        and (.project_address | test("\\A4[1-9A-HJ-NP-Za-km-z]{94}\\z"))
         and .kind == "clearnet"
-        and ((.endpoint | capture("^(?<host>[^:]+):(?<port>[0-9]{1,5})$")) as $m
+        and ((.endpoint | capture("\\A(?<host>[^:]+):(?<port>[0-9]{1,5})\\z")) as $m
             | ($m.port | tonumber >= 1 and tonumber <= 65535)
             and ($m.host | length <= 253)
             and (($m.host | ascii_downcase | endswith(".onion")) | not)
-            and (($m.host | split(".")) | all(test("^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$"))))
-        and ((.tls_fingerprint // "") | test("^[0-9a-fA-F]{64}$"))
+            and (($m.host | split(".")) | all(test("\\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\z"))))
+        and ((.tls_fingerprint // "") | test("\\A[0-9a-fA-F]{64}\\z")))
     ' "$file" >/dev/null 2>&1
 }
 tor_egress_choice_active() {

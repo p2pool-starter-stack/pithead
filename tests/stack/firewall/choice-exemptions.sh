@@ -53,6 +53,8 @@ cnfw_donation_fixture() {
     case "$1" in
     clearnet) printf '%s\n' '{"recipient":"Pithead","project_address":"48edfHu7V9Z84YzzMa6fUueoELZ9ZRXq9VetWzYGzKt52XU5xvqgzYnDK9URnRoJMk1j8nLwEVsaSWJ4fhdUyZijBGUicoD","endpoint":"donation.example:3333","kind":"clearnet","tls_fingerprint":"abababababababababababababababababababababababababababababababab"}' >"$CN_DON_FILE" ;;
     onion) printf '%s\n' '{"recipient":"Pithead","project_address":"48edfHu7V9Z84YzzMa6fUueoELZ9ZRXq9VetWzYGzKt52XU5xvqgzYnDK9URnRoJMk1j8nLwEVsaSWJ4fhdUyZijBGUicoD","endpoint":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion:3333","kind":"onion","tls_fingerprint":""}' >"$CN_DON_FILE" ;;
+    blank) sed 's/"recipient":"Pithead"/"recipient":" "/' "$CN_DON_FILE" >"$CN_DON_FILE.tmp" && mv "$CN_DON_FILE.tmp" "$CN_DON_FILE" ;;
+    stream) { printf '%s\n' '{}'; cat "$CN_DON_FILE"; } >"$CN_DON_FILE.tmp" && mv "$CN_DON_FILE.tmp" "$CN_DON_FILE" ;;
     empty) printf '%s\n' '{"recipient":"","project_address":"","endpoint":"","kind":"","tls_fingerprint":""}' >"$CN_DON_FILE" ;;
     esac
 }
@@ -80,6 +82,17 @@ cnfw_donation_fixture onion
 assert_eq "onion donation destination never exempts the proxy" "$(DONATION_DESTINATION_FILE="$CN_DON_FILE" run_sourced "$V" tor_egress_sync_ips)" ""
 assert_eq "onion donation destination is not an active choice" "$(DONATION_DESTINATION_FILE="$CN_DON_FILE" run_sourced "$V" tor_egress_choice_active donation && echo yes)" ""
 cnfw_donation_fixture clearnet
+cnfw_donation_fixture blank
+assert_eq "whitespace-only recipient is not an active choice" "$(DONATION_DESTINATION_FILE="$CN_DON_FILE" run_sourced "$V" tor_egress_choice_active donation && echo yes)" ""
+cnfw_donation_fixture clearnet
+cnfw_donation_fixture stream
+assert_eq "a file with a second JSON value is not an active choice" "$(DONATION_DESTINATION_FILE="$CN_DON_FILE" run_sourced "$V" tor_egress_choice_active donation && echo yes)" ""
+cnfw_donation_fixture clearnet
+mkdir -p "$V/dashboard/mining_dashboard/config"
+cp "$CN_DON_FILE" "$V/dashboard/mining_dashboard/config/donation.json"
+assert_eq "the packaged default path opens the exemption for a clearnet destination" "$(run_sourced "$V" tor_egress_choice_active donation && echo yes)" yes
+rm -f "$V/dashboard/mining_dashboard/config/donation.json"
+assert_eq "no packaged destination file is not an active choice" "$(run_sourced "$V" tor_egress_choice_active donation && echo yes)" ""
 assert_eq "available clearnet destination exempts the proxy" "$(DONATION_DESTINATION_FILE="$CN_DON_FILE" run_sourced "$V" tor_egress_sync_ips)" "172.28.0.29"
 assert_eq "available clearnet destination is an active choice" "$(DONATION_DESTINATION_FILE="$CN_DON_FILE" run_sourced "$V" tor_egress_choice_active donation && echo yes)" yes
 rm -f "$CN_DON_FILE"

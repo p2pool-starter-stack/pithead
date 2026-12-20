@@ -335,6 +335,17 @@ assert_eq "STACK_VERSION v0.1.0 in a release bundle" "$(
     export_build_provenance
     printf '%s' "$STACK_VERSION"
 )" "v0.1.0"
+echo "== release: every host install ships the donation destination the egress gate reads =="
+DON_REL=dashboard/mining_dashboard/config/donation.json
+assert_contains "the release bundle ships the donation destination" "$(cat "$REL_BUNDLE")" "$DON_REL"
+assert_contains "the appliance image bakes the donation destination" "$(cat "$ROOT/os/rootfs/Dockerfile")" "COPY $DON_REL /opt/pithead/$DON_REL"
+assert_contains "the appliance sync delivers the donation destination" "$(cat "$ROOT/os/overlay/pithead-sync")" "DON=$DON_REL"
+mk_tmpdir DONSYNC
+mkdir -p "$DONSYNC/src/${DON_REL%/*}"
+printf 'donation-dest' >"$DONSYNC/src/$DON_REL"
+PITHEAD_SYNC_SRC="$DONSYNC/src" PITHEAD_SYNC_DST="$DONSYNC/dst" PITHEAD_SYNC_RIGFORGE_SRC="$DONSYNC/none" \
+    bash "$ROOT/os/overlay/pithead-sync" >/dev/null 2>&1
+assert_eq "the sync lands the donation destination at the CLI's default path" "$(cat "$DONSYNC/dst/$DON_REL" 2>/dev/null)" "donation-dest"
 echo "== release: install bundle is free of macOS xattr pax headers (#252) =="
 # Static guard: make_bundle must keep `--no-xattrs` AND the post-bundle xattr assertion, so the
 # fix can't be silently reverted in a future edit.
