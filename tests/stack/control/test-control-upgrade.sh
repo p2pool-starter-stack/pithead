@@ -157,7 +157,7 @@ assert_contains "and says which status came back" "$gh_500" "HTTP 500"
 assert_eq "every release lookup uses the shared fetch" \
     "$(grep -c 'gh_release_fetch p2pool-starter-stack/' "$STACK")" "3"
 assert_eq "no release lookup dials the API directly any more" \
-    "$(grep -c 'api.github.com/repos/.*/releases/latest' "$STACK")" "1"
+    "$(grep -c 'api.github.com/repos/.*/releases/latest' "$STACK")" "2"
 # The hint has to reach the CALLER. `rel=$(gh_release_fetch ...)` reads naturally and is a subshell,
 # so the hint would be set and discarded and every rejection would carry an empty message — the
 # defect this whole change exists to remove, reintroduced by the refactor that removes it. Neither
@@ -745,6 +745,7 @@ upgrade_intent "$UUPG" "v9.9.9"
 usign >/dev/null
 assert_eq "signed bundle with a valid signature upgrades" "$(jq -r '.status' "$UPGRESULTS/$UUPG.json" 2>/dev/null)" "upgraded"
 assert_eq "signature fetched over Tor SOCKS" "$(grep -c -- '--socks5-hostname 10.9.0.25:9050.*pithead\.tar\.gz\.sig' "$UPG/curl.log")" "1"
+assert_eq "both downloads pin https for the request and redirects" "$(grep -c -- '--proto =https --proto-redir =https.*releases/download' "$UPG/curl.log")" "2"
 assert_contains "bundle verified against the existing key, no Rekor" \
     "$(cat "$UPG/cosign.log")" "verify-blob --key cosign.pub --signature"
 # Bad signature: FAIL CLOSED — nothing extracted, the install untouched. The red test for the

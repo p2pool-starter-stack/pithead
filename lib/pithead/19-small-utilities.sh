@@ -166,7 +166,7 @@ require_deployed() {
 # True for a system, home, or bare mount root that must never become a recursive data-operation
 # target. Kept separate so the dashboard's narrower destination allowlist uses the exact same floor.
 _data_dir_is_broad_root() {
-    local d="$1" rest
+    local d="${1%/}" rest
     case "$d" in
     "" | / | // | /. | /root | /home | /etc | /usr | /var | /var/lib | /opt | /srv | /mnt | /media | /tmp | /bin | /sbin | /lib | /lib64 | /boot | /dev | /proc | /sys | /Users | /Applications | "${HOME:-/root}" | "/home/$REAL_USER" | "/Users/$REAL_USER")
         return 0
@@ -223,6 +223,28 @@ safe_sed() {
     else
         sed -i "$pattern" "$file"
     fi
+}
+
+install_file() {
+    local tmp mode="${3:-600}"
+    tmp=$(mktemp "${2}.pithead.XXXXXXXXXX") || return 1
+    if cp -- "$1" "$tmp" && chmod "$mode" "$tmp" && mv -f -- "$tmp" "$2"; then
+        return 0
+    fi
+    rm -f -- "$tmp"
+    return 1
+}
+
+sudo_install_file() {
+    local tmp
+    tmp=$(sudo mktemp "${2}.pithead.XXXXXXXXXX") || return 1
+    if sudo cp -- "$1" "$tmp" && sudo chmod "$3" "$tmp" &&
+        { [ -z "${4:-}" ] || sudo chown -- "$4" "$tmp"; } &&
+        sudo mv -f -- "$tmp" "$2"; then
+        return 0
+    fi
+    sudo rm -f -- "$tmp"
+    return 1
 }
 
 # Like safe_sed, but with sudo — for editing root-owned system files such as /etc/default/grub.

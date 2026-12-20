@@ -123,6 +123,8 @@ test-appliance-identity.sh|1
 test-appliance-identity.sh|f
 test-appliance-os-update.sh|RIJ
 test-appliance-os-update.sh|RIS
+test-appliance-os-update.sh|ou_box
+test-appliance-os-update.sh|ou_bundle
 test-appliance-reset-slot.sh|rs_case
 test-appliance-rig-config-merge.sh|rcm_invalid
 test-apply-retry.sh|label
@@ -133,6 +135,7 @@ test-backup-data-paths.sh|i
 test-backup-data-paths.sh|label
 test-cli.sh|first_run_case
 test-config-document.sh|raw
+test-config-document.sh|sec
 test-config-document.sh|verb
 test-config.sh|2
 test-config.sh|bad_port
@@ -166,6 +169,7 @@ test-payout-wallet-pairs.sh|signal
 test-payout-wallet-pairs.sh|state
 test-recovery-address-gates.sh|_rag_v
 test-recovery-address-gates.sh|label
+test-release-toolchain.sh|rt_flag
 test-release-verify.sh|pin_case
 test-release.sh|comp
 test-release.sh|pin_rel
@@ -182,6 +186,7 @@ test-secrets.sh|host_ram_mb
 test-secrets.sh|mem
 test-spool-audit.sh|audit_lines
 test-spool-audit.sh|audit_size
+test-spool-audit.sh|entry
 test-suite-blocks.sh|1
 test-suite-blocks.sh|arg
 test-tor-network.sh|v

@@ -16,8 +16,7 @@ _phase_install_reinstall() {
         bad "could not plant the reinstall sentinels and 1.x-shaped config"
         return 1
     }
-    _ssh "systemctl poweroff" 2>/dev/null || true
-    sleep 8
+    _poweroff_wait 60 || true
     vm_destroy_or_refuse || return
     : >"$SERIAL"
     kvm_preflight || exit 1 # #1059: never boot a 16 GiB guest the host cannot back
@@ -151,8 +150,7 @@ _phase_install_reinstall() {
         return 1
     }
     ok "planted the old dashboard image ($old_dash_id) and its digest record on the target's /data"
-    _ssh "systemctl poweroff" 2>/dev/null || true
-    sleep 8
+    _poweroff_wait 60 || true
     vm_destroy_or_refuse || return
     info "building the NEWER stick (marker v2 — its dashboard archive differs)"
     img=$(_build_image v2) || {
