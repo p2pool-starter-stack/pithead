@@ -856,8 +856,9 @@ the extraction read the same bytes; that directory is removed when restore exits
 If `./pithead restore` fails, or is interrupted, while it installs a fixed file, clears the dashboard
 database sidecars or copies a data directory, it puts `config.json`, `.env` and the `Caddyfile` back
 as they were before the restore and removes any of them that the restore added. It does not undo the
-data: directories copied before the failure, and the one being copied when it failed, keep the
-archive's files, and dashboard database sidecars it had removed stay removed. A failure after the
+data: directories copied before the failure keep the archive's files, the one being copied when it
+failed holds a mix of archive and previous files, and dashboard database sidecars it had removed stay
+removed. A failure after the
 last data directory is copied leaves the restored files in place. A previous file restore cannot put
 back stays beside its original name as a `.restore-old` copy, and restore names that copy.
 

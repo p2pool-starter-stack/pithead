@@ -182,7 +182,7 @@ printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *.env.restore-old.*) exit 1 ;;
 chmod +x "$CR/fail-bin3/cp" "$CR/fail-bin3/rm"
 out="$(cd "$BK" && PATH="$CR/fail-bin3:$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
 assert_rc "a failed copy of a fixed file stops the restore" "$?" 1
-assert_contains "a failed copy of a fixed file says nothing was restored" "$out" "Restore could not keep a copy of $BK/.env — nothing was restored."
+assert_contains "a failed copy of a fixed file says nothing more was restored" "$out" "Restore could not keep a copy of $BK/.env — nothing more was restored."
 assert_contains "a partial copy that cannot be removed is named" "$out" "Could not remove $BK/.env.restore-old."
 assert_eq "a failed copy of a fixed file puts the live config back" "$(cat "$BK/config.json")" "$(cat "$CR/pre-config")"
 assert_eq "a failed copy of a fixed file leaves the live env alone" "$(cat "$BK/.env")" EXISTING-ENV
@@ -201,6 +201,26 @@ assert_not_contains "a signal while the copies are removed puts nothing back" "$
 assert_not_contains "a signal while the copies are removed keeps the restored env" "$(cat "$BK/.env")" EXISTING-ENV
 assert_not_contains "a signal while the copies are removed keeps the restored Caddyfile" "$(cat "$BK/Caddyfile")" EXISTING-CADDY
 assert_eq "a signal while the copies are removed leaves no copies" "$(find "$BK" -maxdepth 1 -name '*.restore-old.*')" ""
+
+printf 'SIG-PRE-ENV\n' >"$BK/.env"
+printf 'SIG-PRE-CADDY\n' >"$BK/Caddyfile"
+cp "$CR/pre-config" "$BK/config.json"
+mkdir "$CR/sig-bin" "$CR/stage-tmp"
+printf '%s\n' '#!/usr/bin/env bash' '[ "${!#}" != "$FAIL_COPY_DEST" ] || exit 1' 'exec /bin/cp "$@"' >"$CR/sig-bin/cp"
+printf '%s\n' '#!/usr/bin/env bash' '/bin/mv "$@" || exit' 'case "$*" in *config.json.restore-old.*) ;; *) exit 0 ;; esac' \
+    '[ ! -e "$TERM_MARK" ] || exit 0' ': >"$TERM_MARK"' 'pid=$PPID' \
+    'while [ "${pid:-0}" -gt 1 ]; do' \
+    '    case "$(ps -o args= -p "$pid")" in *"pithead restore"*) kill -TERM "$pid"; exit 0 ;; esac' \
+    '    pid=$(ps -o ppid= -p "$pid" | tr -d " ")' 'done' >"$CR/sig-bin/mv"
+chmod +x "$CR/sig-bin/cp" "$CR/sig-bin/mv"
+out="$(cd "$BK" && TMPDIR="$CR/stage-tmp" TERM_MARK="$CR/sig-sent" FAIL_COPY_DEST="$BK/data/dashboard/" PATH="$CR/sig-bin:$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
+assert_rc "a signal while files are put back ends the restore" "$?" 143
+assert_not_contains "a signal while files are put back reports no false put-back failure" "$out" "could not put"
+assert_eq "a signal while files are put back still restores the config" "$(cat "$BK/config.json")" "$(cat "$CR/pre-config")"
+assert_eq "a signal while files are put back still restores the env" "$(cat "$BK/.env")" SIG-PRE-ENV
+assert_eq "a signal while files are put back still restores the Caddyfile" "$(cat "$BK/Caddyfile")" SIG-PRE-CADDY
+assert_eq "a signal while files are put back leaves no copies" "$(find "$BK" -maxdepth 1 -name '*.restore-old.*')" ""
+assert_eq "a signal while files are put back removes the staging directory" "$(find "$CR/stage-tmp" -mindepth 1 -maxdepth 1 -type d)" ""
 
 printf 'victim-a\n' >"$CR/victim-a"
 printf 'victim-b\n' >"$CR/victim-b"

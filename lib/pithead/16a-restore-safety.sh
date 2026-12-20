@@ -61,10 +61,10 @@ restore_member_allowed() {
 
 restore_discard_stage() {
     local stage="${RESTORE_STAGE_DIR:-}"
-    RESTORE_STAGE_DIR=""
     restore_fixed_backups_finish rollback ||
         warn "Restore could not put some previous files back — they are kept beside their original names as .restore-old copies."
     [ -z "$stage" ] || rm -rf -- "$stage"
+    RESTORE_STAGE_DIR=""
 }
 
 restore_fixed_backups_finish() {
@@ -76,6 +76,7 @@ restore_fixed_backups_finish() {
         if [ "$action" = keep ]; then
             [ -z "$backup" ] || sudo rm -f -- "$backup" || warn "Could not remove $backup, the copy of $path from before the restore — delete it by hand."
         elif [ -n "$backup" ]; then
+            [ -e "$backup" ] || continue
             sudo mv -f -- "$backup" "$path" || {
                 rc=1
                 warn "Restore could not put $path back — it is kept as $backup."
@@ -293,7 +294,7 @@ restore_commit_stage() {
         if [ -e "$path" ] && ! { backup=$(sudo mktemp "$path.restore-old.XXXXXXXXXX") && sudo cp -a -- "$path" "$backup"; }; then
             [ -z "$backup" ] || sudo rm -f -- "$backup" || warn "Could not remove $backup, a partial copy of $path — delete it by hand."
             restore_discard_stage
-            error "Restore could not keep a copy of $path — nothing was restored."
+            error "Restore could not keep a copy of $path — nothing more was restored."
         fi
         RESTORE_FIXED_BACKUPS+=("$path"$'\t'"$backup")
         sudo_install_file "$RESTORE_STAGE_DIR/$rel" "$path" "$mode" "$owner_uid:$owner_gid" || {
