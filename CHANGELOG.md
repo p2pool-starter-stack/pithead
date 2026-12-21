@@ -23,6 +23,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   the intent lands in `rig-update.json` on `/data` and the boot settles the verdict — self-commit and
   `updated`, or fallback with the failed slot marked bad and a `rolled_back` record (#4013).
 
+### Removed
+
+- The `notifications.tor` config key. Webhook and ntfy alerts always ride Tor, except to a private IP literal, which is posted directly. The key is dropped at `true` with one log line. Any other value stops `apply` with a message naming the key; the boot render, `setup`, `backup` and restore drop it with a warning instead, so an appliance update does not fail on it. See [Configuration › Removed settings](docs/configuration.md#removed-settings) (#4708).
+
 ### Fixed
 
 - On a Docker install with a `*_lan_access` switch on, `monerod` and `tari` come back after a Docker

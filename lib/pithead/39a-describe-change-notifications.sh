@@ -56,7 +56,6 @@ describe_notification_change() { # <key> <old> <new>; sets caller's flag/msg
         fi
         ;;
     NTFY_TOKEN) msg="ntfy access token updated — the dashboard container is recreated." ;;
-    NOTIFY_TOR) msg="notifications.tor no longer changes routing — webhook/ntfy alerts go direct only to a private IP literal host and ride Tor otherwise; the dashboard container is recreated." ;;
     *) return 1 ;;
     esac
 }
