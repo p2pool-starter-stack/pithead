@@ -218,10 +218,9 @@ saturated "$data/state.backup.$stamp"
 identities >"$work/after-identities"
 cmp "$work/identities" "$work/after-identities"
 docker exec tor /usr/local/bin/tor-healthcheck.sh
-# Both diagnosis and confirmed-reset notes must be delivered once for this outage.
 deadline=$(($(date +%s) + 10 * 60))
 while [ "$(date +%s)" -lt "$deadline" ]; do
-    if jq -e 'select(.text | contains("reset saturated circuit history and guards"))' "$work/alerts.jsonl" >/dev/null; then
+    if jq -e 'select(.text | contains("reset circuit state and guards"))' "$work/alerts.jsonl" >/dev/null; then
         break
     fi
     sleep 30
@@ -229,5 +228,5 @@ done
 jq -s -e '
     [.[] | select(.text | contains("circuit-build-time history is saturated"))] | length == 1' "$work/alerts.jsonl" >/dev/null
 jq -s -e '
-    [.[] | select(.text | contains("reset saturated circuit history and guards"))] | length == 1' "$work/alerts.jsonl" >/dev/null
+    [.[] | select(.text | contains("reset circuit state and guards"))] | length == 1' "$work/alerts.jsonl" >/dev/null
 echo 'PASS: guest host-gated recovery backs up saturation, clears state, preserves identities and restores Tor health (#3118)'

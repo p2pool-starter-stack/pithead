@@ -162,7 +162,13 @@ fail_helper
 STUB
 if bash "$work/failure-preamble.sh" >"$work/failure-stage" 2>&1; then exit 1; fi
 grep -q 'Tor heal guest failed at inside-helper' "$work/failure-stage"
-# The enabled leg must start from a healthy Tor: the disabled leg ends network-disabled (job 2213).
 grep -E '^stage=(observe-disabled|reset-tor|configure-enabled)$' "$ROOT/tests/os/tor-heal-guest.sh" |
     tr '\n' ' ' | grep -qx 'stage=observe-disabled stage=reset-tor stage=configure-enabled '
+tr '\n' ' ' <"$ROOT/dashboard/mining_dashboard/service/health/tor_heal_history.py" |
+    sed 's/"[[:space:]]*"//g' >"$work/heal-texts"
+grep -o 'contains("[^"]*")' "$ROOT/tests/os/tor-heal-guest.sh" | sed 's/^contains("//; s/")$//' | sort -u >"$work/guest-texts"
+[ "$(wc -l <"$work/guest-texts")" -eq 2 ]
+while IFS= read -r text; do
+    grep -Fq "$text" "$work/heal-texts"
+done <"$work/guest-texts"
 echo 'tor-heal harness controls PASS'
