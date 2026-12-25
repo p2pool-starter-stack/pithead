@@ -332,6 +332,8 @@ for probe in dashboard doctor status; do
     window_refused 'slot fault' "recovered $probe before a slot fault" '200 10' 0 1 "$probe" '' 'slot fault'
 done
 window_refused "slot fault|$budget render" 'stuck render before a slot fault' '200 10' 0 1 render '' 'slot fault'
+window_refused "$budget dashboard" 'refused dashboard after a hanging one' '000 0' 7 1 dashboard ''
+window_refused "container caddy: certificate restart failed|$budget caddy-restart" 'stuck Caddy restart' '200 10' 0 1 caddy-restart restart-pending
 window_refused 'container caddy: certificate restart failed' 'pending Caddy restart' '200 10' 0 1 '' restart-pending
 mkdir "$scratch/hung-bin"
 printf '#!/usr/bin/env bash\nexec sleep 30\n' >"$scratch/hung-bin/docker"
