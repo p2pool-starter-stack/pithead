@@ -144,16 +144,11 @@ safety_abort_restore() {
     return "$original_rc"
 }
 
-safety_abort_restore_installed() {
-    case "$(trap -p EXIT)" in *safety_abort_restore*) return 0 ;; esac
-    return 1
-}
-
 arm_safety_abort_restore() {
     local cur
-    _SAFETY_RESTORE_ARMED=1
-    ! safety_abort_restore_installed || return 0
     cur="$(trap -p EXIT)"
+    _SAFETY_RESTORE_ARMED=1
+    case "$cur" in *safety_abort_restore*) return 0 ;; esac
     if [ -n "$cur" ]; then
         local -a parsed
         eval "parsed=($cur)"

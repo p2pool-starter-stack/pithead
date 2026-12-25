@@ -18,7 +18,7 @@ hardening_onion_snapshot() {
     [ -z "$HARDENING_ONION_SNAPSHOT" ] || return 1
     HARDENING_ONION_SNAPSHOT="$(rx "sudo -n python3 tests/integration/lib/hardening_onion_state.py save $(quote_arg "$(env_on_box TOR_DATA_DIR)")" 2>/dev/null)" || return 1
     [ -n "$HARDENING_ONION_SNAPSHOT" ] || return 1
-    if [ "${_SAFETY_RESTORE_ARMED:-0}" != 1 ] && ! safety_abort_restore_installed; then arm_safety_abort_restore; fi
+    if [ "${_SAFETY_RESTORE_ARMED:-0}" != 1 ]; then arm_safety_abort_restore; fi
     HARDENING_ONION_RUNNING="$(hardening_onion_running_state 2>/dev/null)" || HARDENING_ONION_RUNNING=""
 }
 

@@ -12,6 +12,9 @@ INTEGRATION_RUN_SUITE=1
 _SAFETY_RESTORE_ARMED=0
 _SAFETY_FOREIGN_TRAP=""
 SAFETY_RESTORE_FAILED=0
+SAFETY_BACKUP=1
+IT_FAIL=0
+_UPGRADE_RESTORE_ARMED=0
 source "$1"
 source "$2"
 quote_arg() { printf '%s' "$1"; }
@@ -25,6 +28,14 @@ it_warn() { :; }
 safety_restore_exact() { echo safety-restore >>"$EVENTS"; }
 hardening_onion_restore() { echo onion-restore >>"$EVENTS"; }
 reset_dashboard_cleanup() { echo handler >>"$EVENTS"; }
+restore_baseline() { :; }
+safety_cleanup() { :; }
+rotate_secrets_end_state() {
+    SAFETY_ARCHIVE=archive
+    arm_safety_abort_restore
+    _SAFETY_RESTORE_ARMED=0
+    trap safety_abort_restore EXIT
+}
 wrapper() {
     echo wrapper >>"$EVENTS"
     safety_abort_restore
@@ -106,20 +117,29 @@ hardening_onion_restore
         )
         return run, events.read_text().splitlines()
 
-    def test_snapshot_after_a_green_rotate_secrets_runs_the_exit_hook_once(self):
+    def test_green_run_with_hardening_after_rotate_secrets_runs_the_exit_hook_once(self):
         run, events = self.arming(
             """
-SAFETY_ARCHIVE=archive
-arm_safety_abort_restore
-_SAFETY_RESTORE_ARMED=0
-trap safety_abort_restore EXIT
+rotate_secrets_end_state
 hardening_onion_snapshot || exit 9
 HARDENING_ONION_SNAPSHOT=""
+restore_run_baseline
 exit 0
 """
         )
         self.assertEqual(run.returncode, 0, run.stderr[-400:])
         self.assertEqual(events, ["handler", "foreign"])
+
+    def test_interrupted_hardening_after_rotate_secrets_restores_once(self):
+        run, events = self.arming(
+            """
+rotate_secrets_end_state
+hardening_onion_snapshot || exit 9
+exit 143
+"""
+        )
+        self.assertEqual(run.returncode, 143, run.stderr[-400:])
+        self.assertEqual(events, ["onion-restore", "safety-restore", "handler", "foreign"])
 
     def test_snapshot_under_a_wrapping_handler_keeps_the_armed_chain(self):
         run, events = self.arming(
