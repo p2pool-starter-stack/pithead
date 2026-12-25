@@ -5,7 +5,7 @@ ROOT="$(cd "$HERE/../../.." && pwd)"
 SELF="$(basename "${BASH_SOURCE[0]}")"
 
 vector='(\$\{?(VALID_PRIMARY|VALID_SUBADDR|VALID_INTEGRATED|VALID_TARI[A-Z_]*|PAYOUT_MONERO[0-9]*|PAYOUT_TARI[0-9]*|CFG_VECTOR_XMR)\b|\b4[0-9AB][0-9A-Za-z]{90,}|\b12[0-9A-Za-z]{80,})'
-default_re='\$\{[A-Za-z_0-9]*(WALLET|PAYOUT)[A-Za-z_0-9]*:-[^}]*'"$vector"
+default_re='\$\{[A-Za-z_0-9]*(WALLET|PAYOUT)[A-Za-z_0-9]*:?[-=][^}]*'"$vector"
 assign_re='(^|[^A-Za-z0-9_])(WALLET|PAYOUT_WALLET|DEFAULT_WALLET|HARNESS_WALLET|HARNESS_TARI|PAYOUT_MONERO|PAYOUT_TARI)=["'"'"']?'"$vector"
 miner_re='xmrig|--wallet[ =]|--user[ =]|"login"|stratum\+|start_miner|run_miner'
 
@@ -32,11 +32,13 @@ fi
 echo "== a checksum vector is never a payout default or a miner input =="
 work=$(mktemp -d "${TMPDIR:-/tmp}/payout-vector.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-printf '%s\n' 'WALLET="${WALLET:-$VALID_PRIMARY}"' >"$work/default.sh"
-scan "$work" 2>/dev/null && {
-    echo "$SELF: a vector default was not caught" >&2
-    exit 1
-}
+for op in ':-' '-' ':=' '='; do
+    printf ': "${WALLET%s$VALID_PRIMARY}"\n' "$op" >"$work/default.sh"
+    scan "$work" 2>/dev/null && {
+        echo "$SELF: a vector default with the $op operator was not caught" >&2
+        exit 1
+    }
+done
 rm -f "$work/default.sh"
 printf '%s\n' 'WALLET="$VALID_PRIMARY"' >"$work/assign.sh"
 scan "$work" 2>/dev/null && {
