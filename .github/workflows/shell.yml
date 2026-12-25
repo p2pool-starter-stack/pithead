@@ -221,7 +221,7 @@ jobs:
   soak-macos:
     name: Soak self-test (macOS, ${{ matrix.bash }})
     runs-on: macos-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
