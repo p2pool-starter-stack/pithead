@@ -222,8 +222,10 @@ GETTY_DROPIN
             {
                 read -r ev_logger
                 read -r ev_healthy
+                read -r ev_failed
+                read -r ev_leaked
             } < <(_ssh "$PODMAN_EVENTS_PROBE" 2>/dev/null | tr -d '\r')
-            verdict=$(journal_events_verdict "$ev_logger" "$ev_healthy") && ok "$verdict" || bad "$verdict"
+            verdict=$(journal_events_verdict "$ev_logger" "$ev_healthy" "$ev_failed" "$ev_leaked") && ok "$verdict" || bad "$verdict"
             jt1=$(date +%s)
             {
                 read -r jt_st

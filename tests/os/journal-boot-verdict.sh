@@ -159,15 +159,25 @@ journal_window_verdict() {
 }
 
 # shellcheck disable=SC2034
-PODMAN_EVENTS_PROBE='podman info --format "{{.Host.EventLogger}}" 2>/dev/null || echo unreadable; journalctl -b -q --no-pager 2>/dev/null | grep -c "health_status=healthy"'
+PODMAN_EVENTS_PROBE='podman info --format "{{.Host.EventLogger}}" 2>/dev/null || echo unreadable
+p=pithead-events-probe
+podman rm -f "$p" >/dev/null 2>&1
+podman run -d --name "$p" --network none --health-cmd "exit 1" --health-retries 1 --health-interval disable --entrypoint sleep "$(podman inspect -f "{{.ImageName}}" dashboard)" 120 >/dev/null 2>&1
+podman healthcheck run "$p" >/dev/null 2>&1
+journalctl -b -q --no-pager 2>/dev/null | grep -c "health_status=healthy"
+podman events --stream=false --since 5m --filter container="$p" --filter event=health_status 2>/dev/null | grep -c "health_status=unhealthy"
+journalctl -b -q --no-pager 2>/dev/null | grep "health_status=unhealthy" | grep -c "$p"
+podman rm -f "$p" >/dev/null 2>&1'
 
 journal_events_verdict() {
-    local logger="$1" healthy="$2"
-    case "$healthy" in '' | *[!0-9]*)
-        echo "podman event logger ${logger:-unreadable}: the journal's health-event count is unreadable (${healthy:-?})"
-        return 1
-        ;;
-    esac
+    local logger="$1" healthy="$2" failed="$3" leaked="$4" v
+    for v in "$healthy" "$failed" "$leaked"; do
+        case "$v" in '' | *[!0-9]*)
+            echo "podman event logger ${logger:-unreadable}: a health-event count is unreadable (healthy ${healthy:-?}, failed ${failed:-?}, journal ${leaked:-?})"
+            return 1
+            ;;
+        esac
+    done
     if [ "$logger" != file ]; then
         echo "podman events go to '${logger:-unreadable}', not a file (#4884)"
         return 1
@@ -176,5 +186,13 @@ journal_events_verdict() {
         echo "the journal holds $healthy routine health_status=healthy event lines although Podman logs events to a file (#4884)"
         return 1
     fi
-    echo "podman events go to a file and this boot's journal holds no routine health_status=healthy lines (#4884)"
+    if [ "$failed" -eq 0 ]; then
+        echo "a deliberately failing health check left no health_status=unhealthy event in podman events (#4884)"
+        return 1
+    fi
+    if [ "$leaked" -ne 0 ]; then
+        echo "the failing probe's health event reached the journal ($leaked lines), so events are not going to the file only (#4884)"
+        return 1
+    fi
+    echo "podman events go to a file, a failing health check records its event there, and this boot's journal holds no routine health_status=healthy lines (#4884)"
 }
