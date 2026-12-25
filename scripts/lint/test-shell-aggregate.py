@@ -154,6 +154,7 @@ for path in (
     "tests/os/soak-read.sh",
     "tests/os/soak-selftest.sh",
     "tests/os/soak-local.py",
+    "dashboard/mining_dashboard/helper/http.py",
     ".github/workflows/shell.yml",
 ):
     if path not in gate:

@@ -783,5 +783,6 @@ including clock-advanced missing-day recovery, failed SSH recovery, refusal to s
 a sync exemption and retention of mismatch evidence. Linux CI runs it through the
 shell suite; the Shell workflow also runs it on `macos-latest` with system Bash 3.2
 and Homebrew Bash in one job, keeping GNU utilities off PATH. The macOS job is
-requested only when the probe, its libraries or the workflow change (or on a push),
+requested only when the probe, its libraries, the dashboard HTTP helper the
+self-test loads or the workflow change (or on a push),
 and an always-reporting check passes when it is skipped.

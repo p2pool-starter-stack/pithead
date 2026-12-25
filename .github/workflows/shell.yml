@@ -250,7 +250,7 @@ jobs:
           run=false
           while IFS= read -r file; do
             case "$file" in
-              tests/os/soak-probe.sh|tests/os/soak-record.sh|tests/os/soak-read.sh|tests/os/soak-selftest.sh|tests/os/soak-local.py|.github/workflows/shell.yml)
+              tests/os/soak-probe.sh|tests/os/soak-record.sh|tests/os/soak-read.sh|tests/os/soak-selftest.sh|tests/os/soak-local.py|dashboard/mining_dashboard/helper/http.py|.github/workflows/shell.yml)
                 run=true
                 ;;
             esac
