@@ -20,7 +20,7 @@ TOR_EGRESS_BOOT_UNIT="pithead-egress.service"
 boot_unit_owner() {
     local p
     p=$(pwd -P 2>/dev/null) || return 0
-    [[ "$p" != *$'\n'* ]] || return 0
+    [[ "$p" != *[$'\n\r']* ]] || return 0
     printf '%s' "$p"
 }
 

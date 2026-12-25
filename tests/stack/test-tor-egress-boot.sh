@@ -218,6 +218,11 @@ eb_run apply_tor_egress_firewall >/dev/null 2>&1
 assert_eq "and a sibling's opt-out leaves its unit in place" "$([ -e "$EB_UNIT" ] && echo present)" "present"
 printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"
 rm -rf "$EB_ODD" "$EB_UNIT"
+EB_CR="$EB/cr"$'\r'"ExecStart=/bin/false"
+mkdir -p "$EB_CR"
+assert_not_contains "a carriage return in the path, which systemd reads as a line break, is never written" \
+    "$(run_sourced "$EB_CR" render_tor_egress_boot_unit /usr/sbin/iptables 172.28.0.0/24 172.28.0.25)" "ExecStart=/bin/false"
+rm -rf "$EB_CR"
 
 echo "== doctor: live rules without the boot unit are not reported as reboot-safe (#2460) =="
 eb_doctor() {
