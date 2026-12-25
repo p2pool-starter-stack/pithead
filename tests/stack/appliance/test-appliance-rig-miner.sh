@@ -131,7 +131,7 @@ mkdir -p "$RIGL/rigforge/data/worker/xmrig/build"
 : >"$RIGL/rigforge/data/worker/xmrig/build/xmrig"
 chmod +x "$RIGL/rigforge/data/worker/xmrig/build/xmrig"
 export RF_LOG="$RIGL/calls" PITHEAD_RIGFORGE_DIR="$RIGL/rigforge"
-export PITHEAD_JOURNALD_DROPIN_DIR="$RIGL/run" PITHEAD_JOURNAL_DIR="$RIGL/journal"
+export PITHEAD_JOURNALD_DROPIN_DIR="$RIGL/run" PITHEAD_JOURNAL_DIR="$RIGL/journal" PITHEAD_AVAHI_CONF="$RIGL/avahi.conf"
 run_rig() { PITHEAD_APPLIANCE=1 PATH="$RIGL/bin:$PATH" run_sourced "$RIGL" "$@"; }
 
 printf '{"pool":"10.0.0.5:3333","worker":"shed-3"}' >"$RIGL/rig.json"
@@ -245,7 +245,7 @@ assert_contains "the refusal names the way back (install again from the stick)" 
 printf '{"pool":"10.0.0.5:3333","worker":"shed-3"}' >"$RIGL/rig.json"
 PITHEAD_APPLIANCE=0 PATH="$RIGL/bin:$PATH" run_sourced "$RIGL" provision_local_miner >/dev/null 2>&1
 assert_eq "DIY host -> touches nothing" "$(cat "$RF_LOG")" ""
-unset RF_LOG PITHEAD_RIGFORGE_DIR PITHEAD_JOURNALD_DROPIN_DIR PITHEAD_JOURNAL_DIR
+unset RF_LOG PITHEAD_RIGFORGE_DIR PITHEAD_JOURNALD_DROPIN_DIR PITHEAD_JOURNAL_DIR PITHEAD_AVAHI_CONF
 unset -f run_rig
 rm -rf "$RIGL"
 unset RIGL rigl_out

@@ -230,6 +230,7 @@ md_run() { # <operation> [conf-body-mode]
             # shellcheck disable=SC2034  # read by sourced hostname helpers
             DASHBOARD_HOST=auto PITHEAD_DRY_RUN=0
             hostname() { printf 'pithead'; }
+            hostnamectl() { printf 'old-name'; }
             sudo() { printf '%s\n' "$*" >>calls; }
             reconcile_appliance_hostname
             printf 'calls=%s\n' "$(tr '\n' ' ' <calls)"
