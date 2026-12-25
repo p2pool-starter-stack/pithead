@@ -146,7 +146,8 @@ _update_healthgate_leg_body() {
 }
 
 phase_update_healthgate_leg() {
-    local fail_before=$FAIL
+    local fail_before=$FAIL good_bundle
+    good_bundle=$(preserve_migration_bundle "$1") || good_bundle=""
     _update_healthgate_leg_body
     if [ "$FAIL" -gt "$fail_before" ]; then
         rollback_evidence "$SERIAL.leg5-evidence"
@@ -154,7 +155,12 @@ phase_update_healthgate_leg() {
         bash scripts/sanitize-test-log.sh --lines 200 "$SERIAL.leg5-evidence"
     fi
     fail_before=$FAIL
-    update_fresh_slot_reset_leg "$1" || true
+    if [ -n "$good_bundle" ]; then
+        update_fresh_slot_reset_leg "$good_bundle" || true
+        rm -f "$good_bundle"
+    else
+        bad "leg F: the v2 bundle could not be kept before leg 5 rebuilt it, so the leg did not run (#4352)"
+    fi
     if [ "$FAIL" -gt "$fail_before" ]; then
         rollback_evidence "$SERIAL.legF-evidence"
         info "leg F failure evidence (boot journal, verdict, grubenv, doctor) kept at $SERIAL.legF-evidence"

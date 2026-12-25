@@ -214,19 +214,22 @@ the host's `/etc`.
   Also asserts `/data` grew to fill the disk, and that host identity (SSH host-key fingerprint,
   machine-id) survives the A/B swap (#894/#895) — both live on `/data`, untouched by the slot
   swap. Leg F (#4352, `tests/os/fresh-slot-reset-leg.sh`) runs after leg 5 on leg 4's
-  provisioned guest: it installs the v2 bundle into the spare slot, boots it, requires a complete
+  provisioned guest: it installs the v2 bundle into the spare slot, from a copy kept before leg 5
+  rebuilds `update.raucb` as its fault bundle, boots it, requires the `v2` marker and a complete
   `rauc status --output-format=json` read naming the booted fresh slot `bad`, then `virsh reset`s
   the guest (bounded to 60 seconds) inside that uncommitted window, the hardware run's
   fresh-slot-bad window (#2352). The harness never commits: within 30 minutes `pithead-boot` must
   leave the booted slot `good` and `boot_primary`, and the dashboard must serve that slot's marker.
   Before installing, the leg requires the slot leg 5 left to read `good` and `boot_primary`, so a
   red leg 5 cannot have the install overwrite the only good slot. The GRUB try-counter makes a
-  fallback to the previous slot the only route from a reset inside the window, so the leg requires it. On an
+  fallback to the previous slot the only route from a reset inside the window, so the leg requires it
+  in the first complete status read after the reset: a guest that boots the fresh slot again fails,
+  even if it falls back later. On an
   unprovisioned guest nothing commits a slot, so a reset there leaves both slots `bad` with no
   primary; that is why the leg needs leg 4's guest and is skipped, missing, without it.
   The served marker is read with the dashboard login, because a provisioned dashboard answers 401
-  without it. `selftest-fresh-slot-reset.sh` covers the verdicts, a truncated read and a stalled
-  reset. Without leg F the phase ran about 143 minutes on the bench, so with it the phase passes
+  without it. `selftest-fresh-slot-reset.sh` covers the verdicts, a truncated read, a stalled
+  reset, a late fallback, the wrong bundle, an unreadable marker and a silent dashboard. Without leg F the phase ran about 143 minutes on the bench, so with it the phase passes
   the 150-minute default: submit `update` to bench-ci with `--timeout-minutes 240`.
 - **install** — first submit RigForge with a blank internal disk, acknowledge its card and boot
   from that disk alone. Poll for the same token in the installed rig and miner configurations,

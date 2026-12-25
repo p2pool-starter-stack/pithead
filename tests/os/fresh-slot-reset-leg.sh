@@ -46,15 +46,20 @@ update_fresh_slot_reset_leg() {
         bad "leg F: the guest never returned on the freshly installed slot (#4352)"
         return 1
     }
-    pre=$(_fresh_slot_rauc_json) && fresh_slot_booted_bad "$pre" || {
-        bad "leg F: rauc status did not read the booted fresh slot as bad, so a reset now is not inside the window: $(printf '%s' "${pre:-unreadable}" | tr -s '\n' ' ' | cut -c1-400) (#4352)"
+    marker=$(_marker) || marker=""
+    [ "$marker" = v2 ] || {
+        bad "leg F: expected the v2 bundle in the fresh slot, got marker '${marker:-none}' (#4352)"
         return 1
     }
-    ok "leg F: the fresh slot $(fresh_slot_booted_name "$pre") booted and reads bad before the reset (#4352)"
     before=$(_boot_id) && mark=$(fault_serial_mark "$SERIAL") || {
         bad "leg F: could not read the boot id or the console size before the reset (#4352)"
         return 1
     }
+    pre=$(_fresh_slot_rauc_json) && fresh_slot_booted_bad "$pre" || {
+        bad "leg F: rauc status did not read the booted fresh slot as bad, so a reset now is not inside the window: $(printf '%s' "${pre:-unreadable}" | tr -s '\n' ' ' | cut -c1-400) (#4352)"
+        return 1
+    }
+    ok "leg F: the fresh slot $(fresh_slot_booted_name "$pre") booted v2 and reads bad before the reset (#4352)"
     why=$(fresh_slot_reset_guest "$VM") || {
         bad "leg F: $why, so no boot was judged (#4352)"
         return 1
@@ -70,6 +75,17 @@ update_fresh_slot_reset_leg() {
         fi
         return 1
     fi
+    route=""
+    deadline=$((SECONDS + 120))
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        status=$(_fresh_slot_rauc_json) && route=$(fresh_slot_reset_route "$pre" "$status") && break
+        sleep 5
+    done
+    if [ "$route" != fell-back ]; then
+        bad "leg F: the first complete rauc status after the reset does not name the previous slot as booted (route ${route:-unreadable}), so the reset itself did not fall back: $(printf '%s' "${status:-unreadable}" | tr -s '\n' ' ' | cut -c1-400) (#4352, #2352)"
+        return 1
+    fi
+    ok "leg F: the first boot after the reset is the previous slot $(fresh_slot_booted_name "$status") (#4352, #2352)"
     deadline=$((SECONDS + 1800))
     while [ "$SECONDS" -lt "$deadline" ]; do
         status=$(_fresh_slot_rauc_json) && fresh_slot_recovered "$status" && break
@@ -80,13 +96,13 @@ update_fresh_slot_reset_leg() {
         return 1
     fi
     route=$(fresh_slot_reset_route "$pre" "$status") || route=unknown
-    marker=$(_marker)
-    if [ "$route" != fell-back ]; then
-        bad "leg F: the reset did not fall back to the previous slot (route $route, marker '${marker:-none}'), so the fresh slot was committed before the reset or the booted slot is unidentified (#4352, #2352)"
+    marker=$(_marker) || marker=""
+    if [ "$route" != fell-back ] || [ "$marker" != v2 ]; then
+        bad "leg F: the committed slot is not the previous slot on v2 (route $route, marker '${marker:-none}') (#4352, #2352)"
         return 1
     fi
-    ok "leg F: after the reset the guest fell back to the previous slot ($marker) and pithead-boot committed it and selected it for the next boot, with no harness commit (#4352, #2352)"
-    if _wedged_marker_served "$marker" 300; then
+    ok "leg F: pithead-boot committed the previous slot ($marker) and selected it for the next boot, with no harness commit (#4352, #2352)"
+    if _wedged_marker_served v2 300; then
         ok "leg F: the dashboard serves the recovered slot's marker to the dashboard login (#4352)"
     else
         bad "leg F: the dashboard did not serve the recovered slot's marker to the dashboard login within 5 minutes (#4352)"
