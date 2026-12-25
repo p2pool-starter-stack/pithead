@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash
+# shellcheck source=tests/os/lib/redact-addr.sh
+_th_dir=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)
+source "$_th_dir/lib/redact-addr.sh"
 tor_health_evidence() {
     printf '     --- guest evidence (#2359) ---\n'
     _ssh "echo '-- tor container state --'; podman ps -a --filter name=tor --format '{{.Names}} {{.Status}}' 2>&1
           echo '-- tor healthcheck --'; podman inspect tor --format '{{json .State.Health}}' 2>&1
           echo '-- tor bootstrap and warnings --'; podman logs tor 2>&1 | grep -E 'Bootstrapped|\[warn\]|\[err\]' | tail -40
           echo '-- tor container log --'; podman logs --tail 100 tor 2>&1" |
-        tr -d '\r' | sed 's/^/     | /'
+        tr -d '\r' | os_redact_addr | sed 's/^/     | /'
     case "${PIPESTATUS[0]}" in 124 | 255)
-        printf '     | (the guest did not answer: %s)\n' "$(tr -d '\r' <"${SSH_ERR:-/dev/null}" 2>/dev/null | tail -1)"
+        printf '     | (the guest did not answer: ssh was refused or timed out)\n'
         ;;
     esac
 }
 
-# --- self-test (#2359): no guest, no network ----------------------------------------------------
 _th_rc=0
-_th_case() { # <label> <substring the asked command must contain>
+_th_case() {
     case "$(cat "$_th_ask" 2>/dev/null)" in
     *"$2"*) printf 'ok: %s\n' "$1" ;;
     *)
@@ -46,23 +49,41 @@ _th_self_test() {
         printf 'FAIL: the #2359 dump is not prefixed, got: %s\n' "$(cat "$out")"
         _th_rc=1
     fi
-    # #2725: a guest that does not answer must say so, not print a bare header.
-    _ssh() { return 255; } # ssh's own failure
-    printf 'ssh: connect to host port 22: Connection refused\n' >"$_th_ask"
+    _th_addr=$(printf '4%.0s' {1..94})
+    _ssh() { printf -- '-- tor container state --\nwallet %s ok\n' "$_th_addr"; }
+    tor_health_evidence >"$out"
+    if grep -qF '[redacted-address]' "$out" && ! grep -qF "$_th_addr" "$out"; then
+        printf 'ok: the dump is redacted before it reaches the evidence\n'
+    else
+        printf 'FAIL: the #2359 dump printed an address unredacted, got: %s\n' "$(cat "$out")"
+        _th_rc=1
+    fi
+    _ssh() { return 255; }
+    printf 'ssh: connect to host 192.0.2.77 port 22: Connection refused\n' >"$_th_ask"
     SSH_ERR="$_th_ask" tor_health_evidence >"$out"
-    if grep -q '^     | (the guest did not answer: ssh: connect to host port 22: Connection refused)' "$out"; then
-        printf 'ok: an unanswered dump names the ssh failure\n'
+    if grep -q '^     | (the guest did not answer: ssh was refused or timed out)' "$out" && ! grep -qF '192.0.2.77' "$out"; then
+        printf 'ok: an unanswered dump says so without the endpoint\n'
     else
         printf 'FAIL: an unanswered #2359 dump did not say so, got: %s\n' "$(cat "$out")"
         _th_rc=1
     fi
-    _ssh() { return 125; } # the guest answered; a missing tor container is podman's error, not ssh's
+    _ssh() { return 125; }
     SSH_ERR="$_th_ask" tor_health_evidence >"$out"
     if grep -q 'did not answer' "$out"; then
         printf 'FAIL: a remote podman failure was reported as an unanswered guest\n'
         _th_rc=1
     else
         printf 'ok: a remote command failure is not called an unanswered guest\n'
+    fi
+    if (
+        cd "$_th_dir/.." &&
+            TH_ADDR="$_th_addr" CDPATH=. bash -c '. os/tor-health-evidence.sh && _ssh() { printf "wallet %s\n" "$TH_ADDR"; } && tor_health_evidence' 2>&1 |
+            grep -qF '[redacted-address]'
+    ); then
+        printf 'ok: a relative source under CDPATH keeps the redacted dump\n'
+    else
+        printf 'FAIL: a relative source under CDPATH lost the redacted dump\n'
+        _th_rc=1
     fi
     rm -f "$_th_ask" "$out"
     if [ "$_th_rc" -ne 0 ]; then
