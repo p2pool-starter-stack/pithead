@@ -132,6 +132,11 @@ if [ "${PITHEAD_TEST_SOURCE:-0}" = "1" ]; then
     return 0 2>/dev/null || exit 0
 fi
 
+if [ -z "$(view_key)" ]; then
+    echo "Monero view key file is empty or unreadable; refusing to open the payout wallet." >&2
+    exit 1
+fi
+
 mkdir -p "$WALLET_DIR"
 select_wallet
 

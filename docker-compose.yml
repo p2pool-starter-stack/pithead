@@ -174,9 +174,6 @@ services:
     memswap_limit: 2g
     restart: unless-stopped
     logging: *default-logging
-    # Distinct entrypoint on the shared image: creates the view-only wallet from keys on first run,
-    # then serves monero-wallet-rpc against the local monerod. The view key reaches it via env + a
-    # tmpfs file, NEVER the command line (#90).
     entrypoint: ["/usr/local/bin/wallet-entrypoint.sh"]
     # Run non-root (#255) — same uid the wallets named volume inherits from the image.
     security_opt:

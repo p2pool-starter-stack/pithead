@@ -98,6 +98,7 @@ for d in data/control data/clearnet-state data/caddy-logs data/proxy-tls; do
 done
 assert_eq "uninstall fixture: apply created every derived state dir" "$missing_derived" ""
 : >"$V/data/tari-wallet-secret.env" # apply only populates this with a Tari view key configured; force it present for the test
+: >"$V/data/monero-view-key.secret"
 
 # Drop a marker into every kept path so "byte-identical before/after" is provable, not assumed.
 mkdir -p "$V/backups"
@@ -236,6 +237,7 @@ assert_eq "uninstall removes the clearnet-state dir" "$([ -d "$V/data/clearnet-s
 assert_eq "uninstall removes the Caddy access-log dir" "$([ -d "$V/data/caddy-logs" ] || echo gone)" "gone"
 assert_eq "uninstall removes the stratum TLS dir" "$([ -d "$V/data/proxy-tls" ] || echo gone)" "gone"
 assert_eq "uninstall removes the Tari wallet secret file" "$([ -f "$V/data/tari-wallet-secret.env" ] || echo gone)" "gone"
+assert_eq "uninstall removes the Monero view key file" "$([ -f "$V/data/monero-view-key.secret" ] || echo gone)" "gone"
 assert_eq "uninstall keeps config.json" "$([ -f "$V/config.json" ] && echo yes)" "yes"
 assert_eq "uninstall keeps backups/" "$([ -d "$V/backups" ] && echo yes)" "yes"
 assert_eq "uninstall keeps every *_DATA_DIR byte-identical (hash before == after)" "$(hash_kept)" "$hash_before"

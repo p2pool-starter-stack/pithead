@@ -52,7 +52,8 @@ ws_start() { (
     d="$SANDBOX/ws-start-$1"
     mkdir -p "$d"
     if [ "$1" = reopen ]; then : >"$d/payout-wallet"; fi
-    PATH="$WS_BIN:$PATH" WALLET_DIR="$d" GEN_JSON="$d/gen.json" bash "$ROOT/build/monero/wallet-entrypoint.sh" >/dev/null 2>&1
+    echo deadbeefdeadbeef >"$d/view-key"
+    PATH="$WS_BIN:$PATH" WALLET_DIR="$d" GEN_JSON="$d/gen.json" MONERO_VIEW_KEY_FILE_IN="$d/view-key" bash "$ROOT/build/monero/wallet-entrypoint.sh" >/dev/null 2>&1
     if [ -f "$d/.payout-scanning" ]; then echo armed; else echo missing; fi
 ); }
 # test-monero-tari.sh covers arming on create and reopen (#2756). A restart must not re-arm an
@@ -66,3 +67,12 @@ assert_eq "wallet entrypoint keeps an old marker's age, so a crash loop still go
 # shellcheck disable=SC2016
 assert_contains "wallet entrypoint keeps the ringdb in the wallet volume (#2720)" \
     "$(cat "$ROOT/build/monero/wallet-entrypoint.sh")" '--shared-ringdb-dir "$WALLET_DIR/.shared-ringdb"'
+: >"$SANDBOX/empty-view-key"
+WALLET_DIR="$SANDBOX/ws-empty-view-key" GEN_JSON="$SANDBOX/ws-empty-view-key.json" MONERO_VIEW_KEY_FILE_IN="$SANDBOX/empty-view-key" \
+    PATH="$WS_BIN:$PATH" bash "$ROOT/build/monero/wallet-entrypoint.sh" >/dev/null 2>&1
+assert_rc "wallet entrypoint refuses an empty view key file (#4198)" "$?" 1
+assert_eq "wallet entrypoint starts no scan with an empty view key file (#4198)" "$([ -f "$SANDBOX/ws-empty-view-key/.payout-scanning" ] || echo gone)" "gone"
+WALLET_DIR="$SANDBOX/ws-no-view-key" GEN_JSON="$SANDBOX/ws-no-view-key.json" MONERO_VIEW_KEY_FILE_IN="$SANDBOX/no-view-key" \
+    PATH="$WS_BIN:$PATH" bash "$ROOT/build/monero/wallet-entrypoint.sh" >/dev/null 2>&1
+assert_rc "wallet entrypoint refuses a missing view key file (#4198)" "$?" 1
+assert_eq "wallet entrypoint starts no scan with a missing view key file (#4198)" "$([ -f "$SANDBOX/ws-no-view-key/.payout-scanning" ] || echo gone)" "gone"

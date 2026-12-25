@@ -29,6 +29,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
 - On a Docker install with a `*_lan_access` switch on, `monerod` and `tari` come back after a Docker
   restart or a stop and start with no reboot in between: `pithead up` starts
   `pithead-lan-hold.service`, and `docker.service` now wants it (#4695).
@@ -153,21 +154,6 @@ It adds and removes no Pithead configuration keys. It changes these defaults: `m
 
 ### Fixed
 
-- The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
-- The dashboard's **Earnings — Expected vs Actual** card no longer compares this stack's expected
-  income with the whole wallet's payouts in silence. The payout side is now stated on the card as
-  wallet-wide (every stack or rig paying your configured address counts), a percent computed while
-  the payout history on record is shorter than the window reads as "at least N%", and a percent
-  withheld past 999% is explained in visible text — other stacks paying to the same address, or
-  this box idle or unrecorded for most of the window — instead of blaming an idle miner in a
-  tooltip (#4228).
-- The egress panel no longer calls Caddy firewalled. Caddy runs on the host network, so the
-  container egress fence never covered it; its per-service posture now says so, like the
-  host-networked dashboard's already did (#4197).
-- The dashboard keeps answering when its data disk is full (a 2.0.4 sign-in regression): an existing
-  session still passes the sign-in gate when the session store cannot write, a dashboard restarted
-  on a full data dir still starts and reports `db_healthy:false`, and signing in reports that the
-  data disk is full instead of failing with a server error (#4199).
 - After an apply or restart that restarts monerod, the dashboard no longer stops `xmrig-proxy` about
   90 seconds after monerod is synchronized again. The "P2Pool reports monerod is not synchronized"
   guard now counts only a line from the last 30 seconds, instead of any line from the last 2 minutes
