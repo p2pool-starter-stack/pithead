@@ -59,6 +59,11 @@ reports and never bumps: a Tari or
 request to merge. Dependabot covers the base images it can see and is set to ignore minor and major
 bumps on the component pins for the same reason.
 
+The same run appends a digest check (`scripts/watch/pin-watch-report.sh` calls
+`scripts/release/resolve-pins.sh` in report mode): a tag that upstream re-pointed to a new digest is
+listed in the issue without failing the run, while a lookup that could not run fails it. A run with
+any failed lookup drops the "Last fully successful check" stamp, so the issue keeps the previous one.
+
 Four pins that no Dependabot ecosystem can read are bumped by `.github/workflows/pin-bump.yml`, which runs
 daily and on `workflow_dispatch` (a dispatch defaults to a dry run that only reports). For each of the
 `monero`, `p2pool` and `xmrig-proxy` ARG pairs, `scripts/watch/pin-bump.sh` reads the latest stable
@@ -124,9 +129,9 @@ that has stopped looks different from one with nothing to say.
 
 ## The Monday sweep, and who reads it
 
-CI runs a weekly CVE sweep on Mondays at 05:00 UTC from `develop`. It answers two questions with
-two jobs: `build-images` rebuilds the stack images from the branch and scans them, while
-`os-rootfs.yml` does the same for the appliance rootfs, so a fixable CVE is caught before a cut;
+CI runs a weekly CVE sweep on Mondays at 05:00 UTC from `develop`: `build-images` rebuilds the stack
+images from the branch and scans them, while `os-rootfs.yml` does the same for the appliance rootfs,
+so a fixable CVE is caught before a cut. A second sweep runs every day in `security-sweep.yml`:
 `sweep-shipped` scans all six images already published, each tag resolved to a digest, so a CVE in
 the bytes users are running is caught after one.
 
@@ -152,13 +157,14 @@ A scheduled run has no pull request, so nothing draws a person to its result. On
 rebuild scan went red and nobody was told for seven days
 ([#1377](https://github.com/p2pool-starter-stack/pithead/issues/1377)).
 [`scheduled-run-watch.yml`](../../.github/workflows/scheduled-run-watch.yml) is that run's reader.
-It runs every Monday at 08:00 UTC, enumerates every workflow with a declared `schedule:`, and reads
+It runs every day at 08:00 UTC, enumerates every workflow with a declared `schedule:`, and reads
 each workflow's server-filtered scheduled-run history. The report marks a run LATE after 12 hours
 and MISSED after one full declared period. LATE is informational and MISSED is a reported finding;
 neither makes the watcher fail. A schedule with no history gets one full period from the commit that
 declared its cron before it can be MISSED. Every MISSED row names its nominal slot and links the runs
 that bound the gap; when the gap starts at the declaration boundary, it names that boundary and the
-first observed run. The issue also keeps the sweep result and its six most recent runs.
+first observed run. The history request returns the newest 100 runs; when a workflow has more, the
+oldest fetched run is the boundary, so a long daily history is not reported as missed. The issue also keeps the sweep result and its six most recent runs.
 Six rows rather than one because a single red says little and a streak says the gate has stopped
 being an instrument — the weekly link check was red for nine consecutive Mondays before anyone noticed
 ([#1419](https://github.com/p2pool-starter-stack/pithead/issues/1419)).
@@ -174,6 +180,43 @@ GitHub-wide schedule shutdown, including the 60-day inactivity case, stops both 
 in-repository observer. The carried-forward successful-check stamp makes that gap readable to an
 observer outside GitHub. A nightly run on the validation host or a developer tick is where that external assertion belongs;
 this workflow does not claim it ([#1418](https://github.com/p2pool-starter-stack/pithead/issues/1418)).
+
+A second issue, "Security: a scheduled scan or watch run is red", carries the `security` label and
+lists every other workflow whose newest completed scheduled run is not green, so a broken scan cannot
+hide CVEs. Only a `success` conclusion is green: a cancelled or skipped run, including a job
+cancelled at its timeout, is listed. The issue closes itself once the next scheduled run of every
+listed workflow is green. When the watch could not read any workflow's history, the step fails and
+the issue is left as it was rather than closed. A history that is readable for some workflows still raises the alert, and the
+alert step runs even when the cadence report or its issue update failed.
+
+Every tracker is found by its exact title among open issues opened by `github-actions[bot]`
+(`scripts/watch/find-open-issue.sh`; `TRACKER_AUTHOR` overrides it), so an issue someone else opens
+under the same title is never edited or closed.
+
+## The daily security sweep
+
+[`security-sweep.yml`](../../.github/workflows/security-sweep.yml) runs every day at 05:30 UTC and
+never fails a pull request. For `develop`, `main` and every `develop-v*` branch it checks the ref out
+and runs osv-scanner over its tracked `uv.lock`, `package-lock.json`, `Cargo.lock` and `go.mod` files
+(fixable HIGH and CRITICAL advisories only; an advisory with no severity label is ranked by the
+scanner's CVSS group score, 7.0 and above being HIGH) and online zizmor
+over its workflows, then keeps one `security`-labelled issue per ref up to date: edited in place, one
+comment when the finding set changes, closed when the ref is clean. The issue lists the lockfile
+advisories, which are public upstream data, and gives the workflow findings only as a count by
+severity. The scan job uploads only those severities and a SHA-256 fingerprint of the findings' audit
+names and locations, and the issue's change marker covers both, so a replaced finding of the same
+severity, or a finding whose severity changed, still counts as a change. The fingerprint reveals
+nothing that running zizmor on the public workflows would not; a maintainer reviews the findings and reports any real one
+privately. A run goes red only when a
+scan could not run or its report could not be read; that ref's issue then stays as it was, and the
+other refs are still reported.
+Vulnerabilities in the monerod, p2pool and xmrig-proxy binaries are not detected by any scanner here;
+`pin-watch.yml` only reports newer upstream releases.
+
+The same workflow runs the published-image sweep (`sweep-shipped`) every day. Its tracker keeps the
+title "Shipped-image CVE sweep (weekly report)" because that title is the lookup key: renaming it
+would leave the previous workflow, after a revert, filing a second issue. A sweep with a missing
+image still publishes its report, marked UNCHECKED, and then fails the run.
 
 ## Published images: GHCR, single-tag model
 
