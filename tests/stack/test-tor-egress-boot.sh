@@ -223,6 +223,15 @@ mkdir -p "$EB_CR"
 assert_not_contains "a carriage return in the path, which systemd reads as a line break, is never written" \
     "$(run_sourced "$EB_CR" render_tor_egress_boot_unit /usr/sbin/iptables 172.28.0.0/24 172.28.0.25)" "ExecStart=/bin/false"
 rm -rf "$EB_CR"
+mkdir -p "$EB/priv/live"
+printf '# pithead-owner=%s\n' "$EB/priv/live" >"$EB_UNIT"
+chmod 000 "$EB/priv"
+printf '#!/usr/bin/env bash\n[ "$1" = test ] && chmod 700 "%s"\nexec "$@"\n' "$EB/priv" >"$EB/bin/sudo"
+eb_run remove_tor_egress_boot_unit >/dev/null 2>&1
+assert_eq "a sibling checkout only root can reach keeps its unit" "$([ -e "$EB_UNIT" ] && echo present)" "present"
+printf '#!/usr/bin/env bash\nexec "$@"\n' >"$EB/bin/sudo"
+chmod 700 "$EB/priv"
+rm -rf "$EB/priv" "$EB_UNIT"
 
 echo "== doctor: live rules without the boot unit are not reported as reboot-safe (#2460) =="
 eb_doctor() {

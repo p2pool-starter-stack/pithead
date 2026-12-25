@@ -30,7 +30,7 @@ resolve_owner_path() {
         tail="/$(basename "$dir")$tail"
         dir=$(dirname "$dir")
     done
-    printf '%s' "$(cd "$dir" 2>/dev/null && pwd -P)$tail"
+    printf '%s' "$( (cd "$dir" 2>/dev/null && pwd -P) || printf '%s' "$dir")$tail"
 }
 
 boot_unit_owner_dir() {
@@ -43,7 +43,7 @@ boot_unit_owner_dir() {
 boot_unit_foreign() {
     local owner
     owner=$(boot_unit_owner_dir "$1")
-    [ -n "$owner" ] && [ "$owner" != "$(pwd -P)" ] && [ -d "$owner" ]
+    [ -n "$owner" ] && [ "$owner" != "$(pwd -P)" ] && { [ -d "$owner" ] || sudo test -d "$owner"; }
 }
 
 render_tor_egress_boot_unit() {

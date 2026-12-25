@@ -322,7 +322,8 @@ every two minutes, and alerts when the rules go missing while the stack runs. Ea
 records the checkout that installed it in a `# pithead-owner=` line; `uninstall` and a firewall
 opt-out keep a unit whose owner is another checkout that still exists, and log that they did. A
 superseded version directory kept for rollback counts as such a checkout: to remove its unit, apply
-once from the current directory with the firewall on, then opt out or uninstall. See
+once from the current directory with the firewall on, then opt out or uninstall. A unit with no
+owner line, such as one installed by an earlier release, is removed. See
 [Privacy › Enforced fail-closed](privacy.md#enforced-fail-closed-not-just-configured-270).
 
 ---
