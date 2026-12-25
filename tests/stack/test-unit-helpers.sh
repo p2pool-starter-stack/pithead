@@ -260,7 +260,7 @@ cat >"$PG/bin/git" <<'GITEOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$PG_GIT_LOG"
 case "$*" in
-"rev-parse --short HEAD") echo abc1234 ;;
+"rev-parse --short=7 HEAD") echo abc1234 ;;
 "rev-parse HEAD") echo abc1234def5678901234567890abcdef1234567 ;;
 "rev-parse --abbrev-ref HEAD") echo topic ;;
 "diff --quiet HEAD") [ -z "${PG_DIRTY:-}" ] || exit 1 ;;
@@ -301,9 +301,26 @@ assert_eq "provenance: up exports the branch and the commit" "$(pg_exports up)" 
 assert_eq "provenance: a timer verb exports them empty" "$(pg_exports egress-status)" "@"
 pg_full() {
     # shellcheck disable=SC1090
-    (cd "$PG/dev" && export PG_GIT_LOG="$PG/git.log" PATH="$PG/bin:$PATH" && source "$STACK" && set +e && export_build_provenance up && printf '%s|%s' "$PITHEAD_GIT_COMMIT_FULL" "${PITHEAD_BUILD_TIME:+set}")
+    (cd "$PG/dev" && export PG_GIT_LOG="$PG/git.log" PATH="$PG/bin:$PATH" && source "$STACK" && set +e && export_build_provenance up && printf '%s|%s' "$PITHEAD_GIT_COMMIT_FULL" "$PITHEAD_BUILD_KIND")
 }
-assert_eq "provenance: up exports the full commit and a build time" "$(pg_full)" "abc1234def5678901234567890abcdef1234567|set"
+assert_eq "provenance: up exports the full commit and the DIY build kind" "$(pg_full)" "abc1234def5678901234567890abcdef1234567|DIY source"
+printf 'abc1234def5678901234567890abcdef12345678\n' >"$PG/BUILD_COMMIT"
+printf 'root=x rauc.slot=B quiet\n' >"$PG/cmdline"
+pg_appliance() {
+    printf 'BUILD_BRANCH=topic\nBUILD_TIME=2026-01-02T03:04:05Z\nBUILD_KIND=%s\n' "$1" >"$PG/BUILD_INFO"
+    # shellcheck disable=SC1090
+    (cd "$PG/rel" && export PITHEAD_BUILD_INFO_FILE="$PG/BUILD_INFO" PITHEAD_BUILD_COMMIT_FILE="$PG/BUILD_COMMIT" PITHEAD_CMDLINE="$PG/cmdline" && source "$STACK" && set +e && export_build_provenance up && env | grep -E '^PITHEAD_(APPLIANCE_|BUILD_SLOT)' | sort | tr '\n' ' ')
+}
+assert_eq "provenance: an appliance debug image exports its baked record and booted slot" \
+    "$(pg_appliance "appliance debug")" \
+    "PITHEAD_APPLIANCE_BRANCH=topic PITHEAD_APPLIANCE_BUILD_TIME=2026-01-02T03:04:05Z PITHEAD_APPLIANCE_COMMIT=abc1234def5678901234567890abcdef12345678 PITHEAD_APPLIANCE_VERSION=9.9.9 PITHEAD_BUILD_SLOT=B "
+assert_eq "provenance: an appliance release image exports no dev record" \
+    "$(pg_appliance "appliance release")" \
+    "PITHEAD_APPLIANCE_BRANCH= PITHEAD_APPLIANCE_BUILD_TIME= PITHEAD_APPLIANCE_COMMIT= PITHEAD_APPLIANCE_VERSION= PITHEAD_BUILD_SLOT= "
+for pg_var in COMMIT BRANCH BUILD_TIME VERSION; do
+    assert_contains "compose hands the dashboard PITHEAD_APPLIANCE_$pg_var" "$(cat "$ROOT/docker-compose.yml")" "- PITHEAD_APPLIANCE_$pg_var=\${PITHEAD_APPLIANCE_$pg_var:-}"
+done
+assert_contains "compose hands the dashboard the booted slot" "$(cat "$ROOT/docker-compose.yml")" '- PITHEAD_BUILD_SLOT=${PITHEAD_BUILD_SLOT:-}'
 pg_missing=""
 for verb in up apply upgrade restart setup render; do
     [ "$(pg_calls "$PG/dev" "$verb" --bogus)" -gt 0 ] || pg_missing="$pg_missing $verb"

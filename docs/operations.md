@@ -582,7 +582,7 @@ Run `./pithead version` to see what is currently installed before and after an u
 
 ### Switching a source checkout to release images
 
-A cloned repo builds `:dev` images locally and shows a `dev · branch @ commit` version badge. To run
+A cloned repo builds `:dev` images locally and shows a `dev@<short hash>` version badge. To run
 the published images instead (clean version badge, working update-checker, no local build), convert the
 install in place. `config.json`, `.env`, the Tor onion keys, and data directories are preserved:
 

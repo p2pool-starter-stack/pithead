@@ -30,18 +30,21 @@ const VersionBadge = ({ version }) =>
                      title=${version.title || ""}>${version.text}</span>`
     : null;
 
+const DEV_FOOTER_FIELDS = [
+  ["footer_commit", "Commit"],
+  ["footer_branch", "Branch"],
+  ["footer_version", "VERSION"],
+  ["footer_build_time", "Built"],
+  ["footer_kind", "Kind"],
+  ["footer_slot", "Slot"],
+];
+
 const DevFooter = ({ version }) => {
-  if (!version || !version.dev || !version.footer_commit) return null;
-  const lines = [];
-  lines.push(
-    html`<span class="text-xs text-muted">Full: <code>${version.footer_commit}</code></span>`,
+  if (!version || !version.dev) return null;
+  const lines = DEV_FOOTER_FIELDS.filter(([key]) => version[key]).map(
+    ([key, label]) =>
+      html`<span class="text-xs text-muted">${label}: <code>${version[key]}</code></span>`,
   );
-  if (version.footer_build_time)
-    lines.push(html`<span class="text-xs text-muted">Built: ${version.footer_build_time}</span>`);
-  if (version.footer_kind)
-    lines.push(html`<span class="text-xs text-muted">Kind: ${version.footer_kind}</span>`);
-  if (version.footer_slot)
-    lines.push(html`<span class="text-xs text-muted">Slot: ${version.footer_slot}</span>`);
   return html`<div class="dev-footer" aria-label="Dev build information">${lines}</div>`;
 };
 

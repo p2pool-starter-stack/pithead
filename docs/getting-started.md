@@ -72,7 +72,7 @@ new-install choices.
 
 To build the images locally instead of pulling the published ones, e.g. to develop or modify the
 stack, clone the repo. pithead sees the `build/` context and builds locally, tagging the images `:dev`
-(the dashboard badge then reads `dev · <branch> @ <commit>` instead of the release version):
+(the dashboard badge then reads `dev@<short hash>` instead of the release version):
 
 ```bash
 git clone https://github.com/p2pool-starter-stack/pithead.git

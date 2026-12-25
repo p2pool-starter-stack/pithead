@@ -1,3 +1,4 @@
+from mining_dashboard import version as version_module
 from mining_dashboard.version import resolve_version
 
 
@@ -49,20 +50,24 @@ class TestDev:
         assert "feature/x" in info["title"]
         assert "footer_commit" not in info
 
-    def test_branch_and_commit_with_full_hash(self):
+    def test_footer_fields_for_a_diy_source_build(self, tmp_path, monkeypatch):
+        stamp = tmp_path / "BUILD_TIME"
+        stamp.write_text("2026-01-15T10:30:00Z\n")
+        monkeypatch.setattr(version_module, "BUILD_TIME_FILE", stamp)
         info = resolve_version(
             {
+                "PITHEAD_VERSION": "1.3.0",
                 "PITHEAD_GIT_BRANCH": "main",
                 "PITHEAD_GIT_COMMIT": "a1b2c3d",
                 "PITHEAD_GIT_COMMIT_FULL": "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
-                "PITHEAD_BUILD_TIME": "2025-01-15T10:30:00Z",
                 "PITHEAD_BUILD_KIND": "DIY source",
             }
         )
         assert info["text"] == "dev@a1b2c3d"
-        assert info["dev"] is True
         assert info["footer_commit"] == "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
-        assert info["footer_build_time"] == "2025-01-15T10:30:00Z"
+        assert info["footer_branch"] == "main"
+        assert info["footer_version"] == "1.3.0"
+        assert info["footer_build_time"] == "2026-01-15T10:30:00Z"
         assert info["footer_kind"] == "DIY source"
         assert "footer_slot" not in info
 
@@ -88,29 +93,36 @@ class TestDev:
         )
         assert info["text"] == "dev build"
 
-    def test_appliance_footer_slot(self):
+    def test_appliance_record_overrides_the_release_image_values(self):
         info = resolve_version(
             {
-                "PITHEAD_GIT_COMMIT": "deadbeef",
-                "PITHEAD_GIT_COMMIT_FULL": "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
-                "PITHEAD_BUILD_KIND": "appliance debug",
+                "PITHEAD_VERSION": "1.3.0",
+                "PITHEAD_RELEASE": "1",
+                "PITHEAD_GIT_COMMIT": "1111111",
+                "PITHEAD_APPLIANCE_COMMIT": "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+                "PITHEAD_APPLIANCE_BRANCH": "topic",
+                "PITHEAD_APPLIANCE_VERSION": "1.4.0",
+                "PITHEAD_APPLIANCE_BUILD_TIME": "2026-01-02T03:04:05Z",
                 "PITHEAD_BUILD_SLOT": "B",
             }
         )
-        assert info["text"] == "dev@deadbeef"
+        assert info["text"] == "dev@deadbee"
         assert info["dev"] is True
+        assert info["footer_commit"] == "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+        assert info["footer_branch"] == "topic"
+        assert info["footer_version"] == "1.4.0"
+        assert info["footer_build_time"] == "2026-01-02T03:04:05Z"
         assert info["footer_kind"] == "appliance debug"
         assert info["footer_slot"] == "B"
 
-    def test_footer_omitted_when_no_full_hash(self):
+    def test_dirty_appliance_build_is_marked_in_the_header_only(self):
         info = resolve_version(
-            {
-                "PITHEAD_GIT_COMMIT": "a1b2c3d",
-                "PITHEAD_GIT_COMMIT_FULL": "",
-                "PITHEAD_BUILD_TIME": "",
-                "PITHEAD_BUILD_KIND": "",
-            }
+            {"PITHEAD_APPLIANCE_COMMIT": "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef-dirty"}
         )
-        assert info["text"] == "dev@a1b2c3d"
-        for key in ("footer_commit", "footer_build_time", "footer_kind", "footer_slot"):
-            assert key not in info
+        assert info["text"] == "dev@deadbee-dirty"
+        assert info["footer_commit"] == "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+
+    def test_empty_footer_values_are_omitted(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(version_module, "BUILD_TIME_FILE", tmp_path / "missing")
+        info = resolve_version({"PITHEAD_GIT_COMMIT": "a1b2c3d"})
+        assert not [key for key in info if key.startswith("footer_")]

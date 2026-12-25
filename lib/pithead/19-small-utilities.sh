@@ -108,26 +108,18 @@ env_changed_keys() {
         sort -u
 }
 
-# Compute the stack version + build provenance and EXPORT them for docker-compose's dashboard
-# build args (Issue #58), so the built image is self-describing. Exported rather than written into
-# .env on purpose: the git commit is volatile, and persisting it into the config .env would make
-# every `git pull` look like a config change (and churn `apply`). VERSION is the source of truth;
-# branch + short commit identify a dev build, with `-dirty` for uncommitted tracked changes. docker
-# compose reads these from the environment for `dashboard.build.args`; a bare `docker compose build`
-# without pithead just gets the empty fallbacks (badge shows a generic dev marker). The release
-# pipeline additionally sets PITHEAD_RELEASE=1 so the badge shows the clean vX.Y.Z.
 export_build_provenance() {
     export PITHEAD_VERSION="" PITHEAD_GIT_COMMIT="" PITHEAD_GIT_BRANCH="" \
-        PITHEAD_GIT_COMMIT_FULL="" PITHEAD_BUILD_TIME=""
+        PITHEAD_GIT_COMMIT_FULL="" PITHEAD_BUILD_KIND=""
     [ -f VERSION ] && PITHEAD_VERSION="$(tr -d ' \t\r\n' <VERSION 2>/dev/null || true)"
     case "${1:-}" in
     version | -V | --version | egress-status | lan-guard-check) ;;
-    *) export_git_provenance ;;
+    *)
+        export_git_provenance
+        export_appliance_provenance
+        ;;
     esac
 
-    # Image coordinates for docker-compose's `image:` refs (#44). A source checkout (build/ present)
-    # builds the first-party images locally and tags them `:dev`; a release install (no build/, just
-    # the published bundle) pulls `:vX.Y.Z` from the registry. PITHEAD_REGISTRY honours an env override.
     export PITHEAD_REGISTRY STACK_VERSION
     PITHEAD_REGISTRY="${PITHEAD_REGISTRY:-ghcr.io/p2pool-starter-stack}"
     if is_source_checkout; then
@@ -141,17 +133,29 @@ export_build_provenance() {
 
 export_git_provenance() {
     local commit=""
-    export PITHEAD_GIT_COMMIT="" PITHEAD_GIT_BRANCH="" PITHEAD_GIT_COMMIT_FULL="" PITHEAD_BUILD_TIME=""
+    export PITHEAD_GIT_COMMIT="" PITHEAD_GIT_BRANCH="" PITHEAD_GIT_COMMIT_FULL="" PITHEAD_BUILD_KIND=""
     if git rev-parse --git-dir >/dev/null 2>&1; then
-        commit="$(git rev-parse --short HEAD 2>/dev/null || true)"
+        commit="$(git rev-parse --short=7 HEAD 2>/dev/null || true)"
         PITHEAD_GIT_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
         if [ -n "$commit" ] && ! git diff --quiet HEAD 2>/dev/null; then
             commit="${commit}-dirty"
         fi
         PITHEAD_GIT_COMMIT="$commit"
         PITHEAD_GIT_COMMIT_FULL="$(git rev-parse HEAD 2>/dev/null || true)"
+        PITHEAD_BUILD_KIND="DIY source"
     fi
-    PITHEAD_BUILD_TIME="$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || true)"
+}
+
+export_appliance_provenance() {
+    local info="${PITHEAD_BUILD_INFO_FILE:-/opt/pithead/BUILD_INFO}"
+    export PITHEAD_APPLIANCE_COMMIT="" PITHEAD_APPLIANCE_BRANCH="" PITHEAD_APPLIANCE_BUILD_TIME="" \
+        PITHEAD_APPLIANCE_VERSION="" PITHEAD_BUILD_SLOT=""
+    grep -qx 'BUILD_KIND=appliance debug' "$info" 2>/dev/null || return 0
+    PITHEAD_APPLIANCE_COMMIT="$(cat "${PITHEAD_BUILD_COMMIT_FILE:-/opt/pithead/BUILD_COMMIT}" 2>/dev/null || true)"
+    PITHEAD_APPLIANCE_BRANCH="$(sed -n 's/^BUILD_BRANCH=//p' "$info")"
+    PITHEAD_APPLIANCE_BUILD_TIME="$(sed -n 's/^BUILD_TIME=//p' "$info")"
+    PITHEAD_APPLIANCE_VERSION="$PITHEAD_VERSION"
+    PITHEAD_BUILD_SLOT="$(os_booted_slot 2>/dev/null || true)"
 }
 
 is_deployed() {

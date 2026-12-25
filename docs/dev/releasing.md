@@ -324,7 +324,7 @@ verdict is printed as a warning and the rehearsal continues, so a preview still 
    dashboard already reads `PITHEAD_VERSION` / git build-args for its header badge
    ([#58](https://github.com/p2pool-starter-stack/pithead/issues/58)); a release build must pass
    `PITHEAD_RELEASE=1` (and `PITHEAD_VERSION` from `VERSION`) so the badge shows the clean
-   `vX.Y.Z` rather than the `dev · branch @ hash` it shows for working-tree builds. Then build the
+   `vX.Y.Z` rather than the `dev@<short hash>` it shows for working-tree builds. Then build the
    appliance rootfs with that staged dashboard digest baked in. The rootfs builder receives
    `PITHEAD_PIN_TAG=$STAGING_TAG` and resolves all five first-party index digests from that tag,
    while the baked Compose references retain their version tags. Without an override, the
@@ -817,7 +817,7 @@ What exists today:
   test-integration`). See [Integration Testing](integration-testing.md).
 - ✅ The dashboard version badge ([#58](https://github.com/p2pool-starter-stack/pithead/issues/58)):
   `VERSION` + git build-args baked into the dashboard image (env + OCI labels); shows `vX.Y.Z` on
-  releases and `dev · branch @ hash` otherwise.
+  releases and `dev@<short hash>` otherwise.
 - ✅ The release pipeline, [`scripts/release/release.sh`](../../scripts/release/release.sh) (`make release`).
   Implements the full preflight → test gate (`make test` + the #54 matrix, blocking) → build (OCI
   labels + `PITHEAD_RELEASE=1`) → stage to `:vX.Y.Z-rc.N` → smoke-verify the pushed images →

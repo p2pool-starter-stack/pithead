@@ -339,11 +339,15 @@ build_image_test() {
         source "$ROOT/os/build-image.sh" "$@"
         [ "${FRESH_INDEX:-0}" = "1" ] && echo "FRESH_INDEX=1"
         declare -f apt_fetch_failure_hint >/dev/null && echo "HINT_FN_DEFINED"
+        echo "BUILD_KIND=$BUILD_KIND"
     )
 }
 assert_contains "--fresh-index sets FRESH_INDEX" "$(build_image_test --fresh-index)" "FRESH_INDEX=1"
 assert_not_contains "bare invocation leaves FRESH_INDEX unset" "$(build_image_test)" "FRESH_INDEX=1"
 assert_contains "apt_fetch_failure_hint is defined after sourcing" "$(build_image_test)" "HINT_FN_DEFINED"
+
+assert_contains "a build without a test SSH key is a release kind" "$(PITHEAD_TEST_SSH_PUBKEY='' build_image_test)" "BUILD_KIND=appliance release"
+assert_contains "the environment SSH key path is a debug kind" "$(PITHEAD_TEST_SSH_PUBKEY='ssh-ed25519 AAAA t' build_image_test)" "BUILD_KIND=appliance debug"
 
 unknown_flag_out="$("$ROOT/os/build-image.sh" --bogus 2>&1 || true)"
 assert_contains "unknown argument is rejected" "$unknown_flag_out" "unknown argument: --bogus"
