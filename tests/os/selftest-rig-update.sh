@@ -306,6 +306,11 @@ for tag in $'v9.9.9\n../../x' 'v9.9.9 ' 'v9.9'; do
     check_has "the tag $(printf '%q' "$tag") is refused" "$out" "vX.Y.Z form"
 done
 
+printf '9.9.9\n' >"$SB/rig-update.json.installed"
+out=$(rig RAUC_INSTALL_FAIL=1 install)
+check "a new install removes an earlier completion marker" "$([ -f "$SB/rig-update.json.installed" ] && printf yes || printf no)" "no"
+rm -f "$SB/rig-update.json"
+
 rauc_n=$(grep -c "rauc install $STAGE/pithead-os-v9.9.9.raucb" "$SB/rauc.log")
 out=$(rig install)
 check_has "the good install reboots to the spare slot" "$(cat "$tmp/reboot.log")" "reboot"
@@ -326,14 +331,7 @@ yes x | head -c 10 >"$STAGE/pithead-os-v9.9.9.raucb"
 out=$(rig boot-record)
 check_has "an interrupted write is reported as not finished" "$out" "did not finish"
 check "the interrupted verdict is in the status file" "$(state .state)" "interrupted"
-check_has "the interrupted record names the unfinished write" "$(state .reason)" "interrupted before the spare slot was written"
-case "$(state .reason)" in
-*"miner never came up"*)
-    FAILURES=$((FAILURES + 1))
-    echo "selftest-rig-update: FAIL: an interrupted write must not blame the miner — got [$(state .reason)]" >&2
-    ;;
-*) PASSES=$((PASSES + 1)) ;;
-esac
+check "the interrupted record claims only an unfinished update" "$(state .reason)" "the update to v9.9.9 did not finish — this boot runs the previous version"
 check "the unfinished slot was marked bad" "$(grep -c 'rauc status mark-bad other' "$SB/rauc.log")" "1"
 check "the interrupted boot swept the staged bundle" "$(staged)" "0"
 
@@ -354,6 +352,11 @@ check_has "a pending record with a completion marker is a fallback" "$out" "neve
 check "the marker fallback verdict is rolled_back" "$(state .state)" "rolled_back"
 check "the marker fallback blames the miner" "$(state .reason)" "the miner never came up on the updated slot — the bootloader fell back"
 check "the marker fallback clears the marker" "$([ -f "$SB/rig-update.json.installed" ] && printf yes || printf no)" "no"
+
+jq -n '{state:"pending",from:"2.0.0",to:"9.9.9",ts:1}' >"$SB/rig-update.json"
+printf '9.9.8\n' >"$SB/rig-update.json.installed"
+out=$(rig boot-record)
+check "a marker for another version is not a completed write" "$(state .state)" "interrupted"
 
 if [ "$FAILURES" -ne 0 ]; then
     echo "selftest-rig-update: $FAILURES failed, $PASSES passed" >&2

@@ -308,7 +308,8 @@ rig_update_install() {
         rig_update_refuse "${reason:-the bundle could not be verified — nothing was installed.}" "$target"
     fi
     printf 'rig-update: %s verified against this machine release keyring — writing it to the spare slot\n' "$RIG_TAG"
-    if ! rig_update_state_write pending "$(os_running_version)" "$target" ""; then
+    if ! rm -f "$(rig_update_state_file).installed" ||
+        ! rig_update_state_write pending "$(os_running_version)" "$target" ""; then
         rig_update_cleanup
         error "the update status file could not be written — nothing was installed and the rig was not rebooted."
     fi
@@ -343,10 +344,10 @@ rig_update_boot_record() {
     [ -f "$f" ] || return 0
     command -v jq >/dev/null 2>&1 || return 0
     state=$(jq -r 'select(.state == "pending" or .state == "installed") | .state // empty' "$f" 2>/dev/null) || state=""
-    if [ "$state" = "pending" ] && [ -f "$f.installed" ]; then state=installed; fi
     [ -n "$state" ] || return 0
     to=$(jq -r '.to // empty' "$f" 2>/dev/null) || to=""
     [ -n "$to" ] || return 0
+    if [ "$state" = "pending" ] && [ "$(cat "$f.installed" 2>/dev/null)" = "$to" ]; then state=installed; fi
     from=$(jq -r '.from // ""' "$f" 2>/dev/null) || from=""
     now=$(date +%s)
     tmp="$f.tmp"
@@ -366,7 +367,7 @@ rig_update_boot_record() {
         echo_line="pithead-boot: the rig's v$to update never committed — this boot runs the previous version, the failed slot is marked bad and the verdict recorded"
     else
         verdict=interrupted
-        reason="the update to v$to was interrupted before the spare slot was written — the rig never booted the new slot"
+        reason="the update to v$to did not finish — this boot runs the previous version"
         echo_line="pithead-boot: the rig's v$to update did not finish — this boot runs the previous version, the slot is marked bad and the verdict recorded"
     fi
     if jq -n --arg fr "$from" --arg t "$to" --arg r "$reason" --arg st "$verdict" --argjson ts "$now" '{state:$st,from:$fr,to:$t,ts:$ts,reason:$r}' >"$tmp" 2>/dev/null; then
