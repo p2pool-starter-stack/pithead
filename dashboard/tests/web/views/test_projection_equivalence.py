@@ -150,6 +150,32 @@ def test_chart_and_stat_sums_keep_the_float_bits(values, copies):
     )
 
 
+def test_downsamplers_keep_the_newest_row_at_701_rows():
+    stats = [
+        {
+            "ts": float(i),
+            "accepted": 0,
+            "rejected": 0,
+            "invalid": 0,
+            "expired": 0,
+        }
+        for i in range(701)
+    ]
+    stats[-1]["accepted"] = 7
+    out = series_views._downsample_share_stats(stats)
+    assert len(out) == series_views._MAX_CHART_POINTS
+    assert out[-1]["ts"] == 700.0
+    assert out[-1]["accepted"] == 7
+    assert sum(bucket["accepted"] for bucket in out) == 7
+
+    gauge = [{"ts": float(i), **dict.fromkeys(GAUGE_COLUMNS, 0)} for i in range(701)]
+    gauge[-1].update(dict.fromkeys(GAUGE_COLUMNS, 14))
+    out = series_views._downsample_gauge_rows(gauge, GAUGE_COLUMNS)
+    assert len(out) == series_views._MAX_CHART_POINTS
+    assert out[-1]["ts"] == 700.0
+    assert all(bucket[col] == 7.0 for col in GAUGE_COLUMNS for bucket in [out[-1]])
+
+
 def test_window_columns_cover_what_the_chart_reads():
     for avg_window in list(HASHRATE_WINDOWS) + ["bogus", None]:
         columns = set(charts._chart_columns(avg_window))

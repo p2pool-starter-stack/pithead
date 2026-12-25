@@ -6,6 +6,8 @@ import ipaddress
 from urllib.parse import urlsplit
 
 from mining_dashboard.config import config
+from mining_dashboard.config.donation_destination import load_destination
+from mining_dashboard.helper.http import is_private_ip_literal_url
 from mining_dashboard.service.health import tari_health
 from mining_dashboard.service.network.clearnet_sync import tor_attested
 from mining_dashboard.service.network.egress_status import with_firewall_state
@@ -16,6 +18,8 @@ from mining_dashboard.service.network.topology_graph import (
     TOR,
     UNKNOWN,
     _notify_route,
+    _project_donation_note,
+    _project_donation_route,
     _xvb_route,
     node_route,
 )
@@ -38,21 +42,17 @@ def _xvb_standby_route(source):
 
 
 def _sinks_all_private(urls) -> bool:
-    """True when every configured sink URL targets a private/loopback IP literal — the LAN
-    carve-out proof. A hostname can't be verified without a DNS lookup (which a pure config
-    derivation must never do), so any hostname makes this False."""
     hosts = [urlsplit(u).hostname for u in urls if u and u.strip()]
     if not hosts:
         return False
     for host in hosts:
-        if not host:  # malformed URL (no scheme) — unknowable, assume public
+        if not host:
             return False
         try:
-            if not ipaddress.ip_address(host).is_private:
-                return False
-        except ValueError:  # not an IP literal — unknowable, assume public
+            ipaddress.ip_address(host)
+        except ValueError:
             return False
-    return True
+    return all(is_private_ip_literal_url(u.strip()) for u in urls if u and u.strip())
 
 
 def compute_egress_posture(
@@ -70,15 +70,15 @@ def compute_egress_posture(
     telegram_enabled,
     price_feed_enabled=False,
     notify_sinks_enabled=False,
-    notify_tor=True,
     notify_sinks_private=False,
     xvb_standby_source="",
     tor_auto_heal=False,
     tari_explorer=False,
+    project_donation_route=None,
+    project_donation_note="",
 ):
-    """Pure derivation of the egress posture from config knobs. Returns ``{components, summary}``."""
     xvb = _xvb_route(xvb_enabled, xvb_tor)
-    sinks = _notify_route(notify_sinks_enabled, notify_tor, notify_sinks_private)
+    sinks = _notify_route(notify_sinks_enabled, notify_sinks_private)
     standby = _xvb_standby_route(xvb_standby_source)
     monero_component = {
         "name": "monerod",
@@ -123,9 +123,19 @@ def compute_egress_posture(
             "firewalled": True,
             "conns": [
                 {"to": "upstream pool (local p2pool stratum)", "route": LOCAL},
-                # XvB donation mining dials eu.xmrvsbeast.com via the proxy's per-pool socks5 (#166).
                 {"to": "XvB donation pool", "route": xvb},
-                {"to": "dev donation", "route": INACTIVE},  # --donate-level 0 (#166)
+                *(
+                    [
+                        {
+                            "to": "Pithead project donation"
+                            + (f" ({project_donation_note})" if project_donation_note else ""),
+                            "route": project_donation_route,
+                        }
+                    ]
+                    if project_donation_route is not None
+                    else []
+                ),
+                {"to": "xmrig-proxy built-in fee", "route": INACTIVE},
             ],
         },
         {
@@ -176,6 +186,7 @@ def compute_egress_posture(
                 (comp["name"] in ("monerod", "tari") and "initial" in conn["to"])
                 or (comp["name"] == "p2pool" and conn["to"] == "sidechain P2P peers")
                 or (comp["name"] == "xmrig-proxy" and conn["to"] == "XvB donation pool")
+                or (comp["name"] == "xmrig-proxy" and conn["to"] == "Pithead project donation")
             ):
                 conn["chosen_clearnet"] = True
                 chosen += 1
@@ -185,29 +196,33 @@ def compute_egress_posture(
             else:
                 leaks += 1
 
+    parts = []
     if leaks:
-        label = f"{leaks} clearnet egress path(s) exposing your IP"
-        if unverified:
-            label += f"; {unverified} path(s) unverified"
-    elif chosen:
+        parts.append(f"{leaks} clearnet egress path(s) exposing your IP")
+    if chosen:
         chains = "Monero" if monero_clearnet_sync else ""
         if tari_clearnet_sync:
             chains += " + Tari" if chains else "Tari"
-        label = (
-            f"{chains} clearnet first sync or Tor transition pending by your choice — your IP may be visible to peers until host verification"
-            if chains
-            else ""
-        )
+        if chains:
+            parts.append(
+                f"{chains} clearnet first sync or Tor transition pending by your choice — your IP may be visible to peers until host verification"
+            )
         if p2pool_clearnet:
-            label += (
-                "; " if label else ""
-            ) + "P2Pool clearnet by your choice: your IP is visible to peers"
+            parts.append("P2Pool clearnet by your choice: your IP is visible to peers")
         if xvb_enabled and not xvb_tor:
-            label += (
-                "; " if label else ""
-            ) + "XvB clearnet by your choice: your IP is visible to the pool"
-    elif unverified:
-        label = f"{unverified} egress path(s) unverified; Tor-only status cannot be confirmed"
+            parts.append("XvB clearnet by your choice: your IP is visible to the pool")
+        if project_donation_route == CLEARNET:
+            parts.append(
+                "Project donation over clearnet by your choice: your IP is visible to the project endpoint"
+            )
+    if unverified:
+        parts.append(
+            f"{unverified} path(s) unverified"
+            if parts
+            else f"{unverified} egress path(s) unverified; Tor-only status cannot be confirmed"
+        )
+    if parts:
+        label = "; ".join(parts)
     elif blocked:
         label = f"All egress via Tor ({blocked} clearnet path(s) blocked by the egress firewall)"
     else:
@@ -248,17 +263,26 @@ def egress_posture_from_config():
         telegram_enabled=config.TELEGRAM_ENABLED,
         price_feed_enabled=config.DASHBOARD_ENERGY["price_feed"],
         xvb_standby_source=config.XVB_STANDBY_SOURCE,
+        **_project_donation_knobs(),
         **_shared_knobs(),
     )
 
 
+def _project_donation_knobs():
+    destination = load_destination()
+    knobs = (destination, config.DONATION_ENABLED, config.DONATION_TOR_ENABLED)
+    return {
+        "project_donation_route": _project_donation_route(*knobs),
+        "project_donation_note": _project_donation_note(*knobs),
+    }
+
+
 def _shared_knobs():
-    """The knobs both from-config builders read: #380 alert sinks, #424 Tor probe, #2464 explorer."""
     urls = [*config.NOTIFY_WEBHOOK_URLS, config.NTFY_URL]
+    all_private = _sinks_all_private(urls)
     return {
         "notify_sinks_enabled": any(u.strip() for u in urls if u),
-        "notify_tor": config.NOTIFY_TOR,
-        "notify_sinks_private": _sinks_all_private(urls),
+        "notify_sinks_private": all_private,
         "tor_auto_heal": config.TOR_AUTO_HEAL,
         "tari_explorer": bool(tari_health.TARI_EXPLORER_URL),  # the monitor's own value (#2464)
     }

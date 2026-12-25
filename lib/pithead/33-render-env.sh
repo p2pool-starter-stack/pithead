@@ -246,17 +246,10 @@ render_env() {
     # Local time (HH:MM) for the daily digest; default 08:00.
     tg_summary_time=$(jq -r '.telegram.daily_summary_time // "08:00"' "$CONFIG_FILE")
 
-    # Webhook + ntfy alert sinks (#380). Push-only siblings of the Telegram alerter: every alert
-    # also POSTs to each notifications.webhooks URL (as JSON) and to the notifications.ntfy.url
-    # topic (as the message body). All off by default — no URLs, nothing runs. The URLs and the
-    # ntfy token are secrets (webhook query strings often carry tokens): they live only in the
-    # owner-only .env and are never echoed or logged. notifications.tor (default true) keeps the
-    # POSTs on Tor so endpoints see a Tor exit, not this host's IP; false is the LAN carve-out.
-    local notify_webhooks ntfy_url ntfy_token notify_tor
+    local notify_webhooks ntfy_url ntfy_token
     notify_webhooks=$(jq -r '(.notifications.webhooks // []) | join(" ")' "$CONFIG_FILE")
     ntfy_url=$(jq -r '.notifications.ntfy.url // empty' "$CONFIG_FILE")
     ntfy_token=$(jq -r '.notifications.ntfy.token // empty' "$CONFIG_FILE")
-    notify_tor=$(jq -r 'if .notifications.tor != null then .notifications.tor | tostring else "true" end' "$CONFIG_FILE")
 
     # Tari memory cap (#55). Tari officially needs only a few GB (min 4 GB host, 8 GB+ recommended),
     # but its memory grows unbounded over time — one 32 GB host was seen at ~11 GB while staying
@@ -424,7 +417,6 @@ TELEGRAM_DAILY_SUMMARY_TIME=$(dotenv_render_value "$tg_summary_time")
 NOTIFY_WEBHOOK_URLS=$(dotenv_render_value "$notify_webhooks")
 NTFY_URL=$(dotenv_render_value "$ntfy_url")
 NTFY_TOKEN=$(dotenv_render_value "$ntfy_token")
-NOTIFY_TOR=$(dotenv_render_value "$notify_tor")
 MONERO_MEM_LIMIT=$(dotenv_render_value "$monero_mem_limit")
 P2POOL_URL=$(dotenv_render_value "${NETWORK_PREFIX}.28:3333")
 NETWORK_SUBNET=$(dotenv_render_value "$NETWORK_SUBNET")

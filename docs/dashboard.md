@@ -120,13 +120,16 @@ on the initial loading screen and during chain sync. Reload the page or open the
 a new tab to inspect a browser warning or login prompt. On an appliance, an address change can
 replace the certificate even when the hostname stays the same. Compare a replacement
 certificate's SHA-256 fingerprint with the current one on the appliance console; stop on a
-mismatch and accept only a match. Polling reconnects after trust is restored. The page cannot
-distinguish certificate, network and authentication failures.
+mismatch and accept only a match. Polling reconnects after trust is restored. Certificate and
+network failures look alike; an expired session does not — a refresh answered 401 reloads the
+tab to the sign-in page, as described below.
 
 A tab remembers the version from its first successful refresh. When a later refresh reports a
 different version, or the first successful refresh after the disconnected banner, the page shows
 "Pithead was updated or restarted. Reloading…" and reloads itself, so an open tab does not keep
-running old code after a restart, rollback or update. The page reloads only after the dashboard
+running old code after a restart, rollback or update. A refresh answered 401 — an expired
+session — shows "Pithead restarted or the page is out of date. Reloading…" and reloads on the
+first poll, landing on the sign-in page. The page reloads only after the dashboard
 has answered, never into a browser error page, and at most once every 2 minutes per tab: a
 trigger inside that window shows the message but leaves the reload to a later refresh. The page
 also checks once when the window regains focus or becomes visible. An update-dialog step in
@@ -274,6 +277,30 @@ serves them as `blocks`, `disk_growth`, and `xvb_history`, range-filtered the sa
 `share_stats`. The [mine cart train](#mine-cart-train) reads `blocks` and the chart's donation
 overlay reads `xvb_history`; only `disk_growth` is persistence and API exposure alone, no
 renderer yet.
+
+The project donation feature keeps one more series, `donation_history`: one row per controller
+cycle with the routed fraction and whether the cycle succeeded, retained 30 days. The store has
+no XvB gate, so rows are kept whether or not XvB is enabled; the switching controller that writes
+them is not built yet. A write is refused, with a `donation:` warning, when its timestamp is not
+a positive finite number or its fraction is outside 0 to 1. Pruning never reaches past 30 days
+before the current time, so a row stamped in the future cannot delete valid history. A read
+returns only rows with a timestamp up to the current time and a fraction from 0 to 1.
+
+The state record (debt in seconds, last slice time, status, the time the endpoint went down, the
+slice end and the reduced percentage) is stored as JSON under the `donation_state` key. A record
+is invalid when it cannot be decoded, when its status is unknown, when a time or the debt is
+not a number, negative or not finite, or when the reduced percentage is outside 0 to 10. An invalid record
+reads as the default and logs one `donation:` warning until the stored value changes. Saving an
+invalid record raises `ValueError` and stores nothing.
+
+`/api/state` serves a `donation` block and the `donation_history` series. Without a valid baked
+destination the block is `{"available": false}`. Otherwise it carries `enabled`, `percent`,
+`status` (`off`, `idle`, `donating`, `fallback` or `reduced`), `recipient`, `address`, `route`
+(`tor` or `direct`), `minutes_today`, `slice_ends_at` (while donating), `reduced_percent` (while
+reduced), `endpoint_down_since` (while in fallback) and `estimate` (`null`). `minutes_today` sums
+the routed fraction of each successful cycle from UTC midnight to the current time, times the
+10-minute cycle. The series query reads only the selected range or zoom window, and past 700
+points it averages rows into buckets that cover every row. No page renders the block yet.
 
 A sustained outage of a required node stops `xmrig-proxy` so workers fail over to their
 configured backup pools. A `Workers rejected` badge shows; confirmed recovery restarts the
@@ -928,7 +955,9 @@ Everything above is a **model**. The earnings card also shows what actually land
 when you give the stack a way to check the chain. Set `monero.view_key` (the private **view** key
 for your payout address) and the stack runs a **view-only** `monero-wallet-rpc` against your local
 node, scanning for confirmed incoming payouts. P2Pool pays each miner's share directly in a Monero
-block's coinbase, so the wallet is the only ground truth that a payout arrived. The Monero tab of
+block's coinbase, so the wallet is the only ground truth that a payout arrived. A payout counts as
+confirmed once its block is mined, not when the coinbase output becomes spendable 60 blocks later,
+so a payout that cannot be spent yet is recorded and alerted once. The Monero tab of
 the earnings card then shows a **Confirmed on-chain** block under the estimate — and a
 `payout_confirmed` alert fires once per payout (Telegram and the other sinks). If every channel fails, the dashboard keeps the alert queued, retries it each five-minute payout scan, and stops after one channel accepts it or seven days. The Tari tab carries
 the same **Confirmed on-chain** block in XTM once Tari payout confirmation is on (see the Tari note

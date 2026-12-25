@@ -27,7 +27,7 @@ self_test() {
     printf 'FROM x\nARG MONERO_VERSION=v0.18.5.1\nARG MONERO_HASH=%s\nRUN y\n' "$h_old" >"$t/build/monero/Dockerfile"
     printf 'FROM x\nARG P2POOL_VERSION=v4.18.1\nARG P2POOL_HASH=%s\nRUN y\n' "$h_old" >"$t/build/p2pool/Dockerfile"
     printf 'FROM x\nARG XMRIG_PROXY_VERSION=6.26.0\nARG XMRIG_PROXY_HASH=%s\nRUN y\n' "$h_old" >"$t/build/xmrig-proxy/Dockerfile"
-    printf '# pins the commit of RigForge\n# v1.18.1 (11111111); pin releases by commit.\nARG RIGFORGE_REF=%s\nRUN y\n' "$sha_old" >"$t/os/rootfs/Dockerfile"
+    printf '# pins the commit of RigForge\nARG RIGFORGE_VERSION=v1.18.1\nARG RIGFORGE_REF=%s\nRUN y\n' "$sha_old" >"$t/os/rootfs/Dockerfile"
     printf 'asset-bytes' >"$t/asset"
     export PIN_BUMP_ASSET_FILE="$t/asset"
     h_new="$(sha256sum <"$t/asset" | cut -d' ' -f1)"
@@ -37,6 +37,14 @@ self_test() {
     check "current version reads each pin's spelling" \
         "$(current_version monero) $(current_version p2pool) $(current_version xmrig-proxy) $(current_version rigforge)" \
         "v0.18.5.1 v4.18.1 v6.26.0 v1.18.1"
+    real_rigforge_version="$(PIN_BUMP_ROOT="$ROOT" current_version rigforge)"
+    if [[ "$real_rigforge_version" =~ $(cfg rigforge tag_re) ]]; then
+        real_rigforge_verdict=valid
+    else
+        real_rigforge_verdict="unparseable '$real_rigforge_version'"
+    fi
+    check "the shipped appliance Dockerfile exposes a rigforge version the watcher can read" \
+        "$real_rigforge_verdict" valid
     newer_than v4.18.10 v4.18.9 && d=newer || d=not
     check "version order is numeric, not lexical" "$d" newer
     newer_than v4.18.1 v4.18.1 && d=newer || d=not
@@ -109,8 +117,8 @@ self_test() {
     apply_pin monero v0.18.5.2 "$h_new"
     check "apply rewrites the monero pair" "$(current_version monero) $(current_value monero)" "v0.18.5.2 $h_new"
     apply_pin rigforge v1.18.2 "$sha_new"
-    check "apply rewrites the rigforge ref and its comment" "$(cat "$t/os/rootfs/Dockerfile")" \
-        "$(printf '# pins the commit of RigForge\n# v1.18.2 (22222222); pin releases by commit.\nARG RIGFORGE_REF=%s\nRUN y' "$sha_new")"
+    check "apply rewrites the rigforge version and commit together" "$(cat "$t/os/rootfs/Dockerfile")" \
+        "$(printf '# pins the commit of RigForge\nARG RIGFORGE_VERSION=v1.18.2\nARG RIGFORGE_REF=%s\nRUN y' "$sha_new")"
     check "apply refuses a malformed hash" "$(apply_pin p2pool v4.20.0 abc 2>/dev/null && echo applied || echo refused)" refused
     check "apply refuses a malformed version" "$(apply_pin p2pool '1; rm' "$h_new" 2>/dev/null && echo applied || echo refused)" refused
     check "refusal leaves the pin untouched" "$(current_version p2pool)" v4.19.0
@@ -120,6 +128,13 @@ self_test() {
         "$(superseded p2pool bot/p2pool-v4.19.0 <"$t/prs.json")" $'1\tbot/p2pool-v4.19.0\tkeep\n2\tbot/p2pool-v4.18.9\tclose'
     check "superseded with no want closes every own head of the component" "$(superseded p2pool '' <"$t/prs.json" | grep -c close)" 2
     check "superseded leaves another component alone" "$(superseded monero bot/monero-v0.18.5.2 <"$t/prs.json")" $'3\tbot/monero-v0.18.5.2\tkeep'
+    check "superseded treats the developer App's bump PRs as its own" \
+        "$(printf '[{"number":8,"headRefName":"bot/p2pool-v4.19.0","author":{"login":"app/pithead-developer"}},{"number":9,"headRefName":"bot/p2pool-v4.18.9","author":{"login":"pithead-developer[bot]"}}]' | superseded p2pool bot/p2pool-v4.19.0)" \
+        $'8\tbot/p2pool-v4.19.0\tkeep\n9\tbot/p2pool-v4.18.9\tclose'
+    check "superseded skips PRs from forks and a bare login that only looks like the App" \
+        "$(printf '[{"number":13,"headRefName":"bot/p2pool-v4.19.0","author":{"login":"app/pithead-developer"},"isCrossRepository":true},{"number":14,"headRefName":"bot/p2pool-v4.18.9","author":{"login":"pithead-developer"}}]' | superseded p2pool bot/p2pool-v4.19.0 | wc -l | tr -d ' ')" "0"
+    check "superseded never touches the developer App's other PRs" \
+        "$(printf '[{"number":10,"headRefName":"fix/p2pool-pin","author":{"login":"app/pithead-developer"}},{"number":11,"headRefName":"agent/bot/p2pool-v4.19.0","author":{"login":"app/pithead-developer"}},{"number":12,"headRefName":"bot/monero-v0.18.5.4","author":{"login":"app/pithead-developer"}}]' | superseded p2pool '' | wc -l | tr -d ' ')" "0"
     check "pr body has the three house sections" "$(pr_body p2pool v4.18.1 v4.19.0 | grep -c '^## ')" 3
     check "pr body for p2pool requires the advisory check" "$(pr_body p2pool v4.18.1 v4.19.0 | grep -c 'security advisories for v4.19.0')" 1
     check "pr body for monero requires the advisory check" "$(pr_body monero 0.18.4.5 0.18.4.6 | grep -c 'security advisories for 0.18.4.6')" 1

@@ -46,11 +46,18 @@ On request only, never on a schedule. A request names no URL: the rig fetches th
 
 ### Status file
 
-The rig keeps its last request time, verdict and reason in a status file on `/data`; its path and fields are fixed by #4013, which adds them to this page before it merges. The journal carries the same lines.
+The rig keeps its last request outcome in `/data/pithead/rig-update.json` (`$PWD/rig-update.json` on the rig checkout), written by `pithead rig-update` before the reboot and settled by the rig branch of `pithead-boot` on the next boot through `pithead rig-update boot-record`. Fields:
+
+- `state` — `pending` (written after the bundle verified and before the spare slot is written, so a status file that cannot be written aborts the install before anything changes; settled by the next boot, or replaced by `refused` if the slot write fails), `refused` (a refusal — the running slot was untouched and the rig kept mining), `updated` (the pending slot booted with the miner up and committed), or `rolled_back` (the miner never came up there; the bootloader fell back and the failed slot was marked bad).
+- `from`, `to` — the running version at the time and the target version, bare `X.Y.Z`; `to` is the version a pending install is waiting on, and a pending record blocks a new install until the reboot settles it. A refusal, including a failure of the Tor helper (clock, bootstrap or lock), never overwrites a `pending` record or a `rolled_back` verdict.
+- `ts` — Unix seconds of the last state change.
+- `reason` — present on refusals and on `rolled_back`: the one-line why, the same text printed to the console. The journal carries the same lines.
+
+A status read is what the feed (#4014) surfaces; the file is plain JSON, world-readable, and lives on `/data`, so it survives the slot swap.
 
 ### Trust model
 
-The bundle's RAUC signature is the only trust in delivery. The channel listing is untrusted and hardened (#4011); the download is anonymous over Tor; the allowlist, size cap and tag validation bound what the rig fetches, and authenticate nothing. A rig that trusts only the baked keyring depends on its validity across time — release signing key rotation, certificate expiry and clock handling are #4012.
+The bundle's RAUC signature is the only trust in delivery. The channel listing is untrusted and hardened (#4011); the download is anonymous over Tor; the allowlist, size cap and tag validation bound what the rig fetches, and authenticate nothing. A rig that trusts only the baked keyring depends on its validity across time — the lifetimes, rotation steps and wrong-clock rule are in [Signing key lifetime and rotation](release-server.md#signing-key-lifetime-and-rotation).
 
 ### Limits
 
@@ -72,3 +79,5 @@ Each is separate; `#1837` closes with the last.
 | 3 | #4013: the rig-side updater behind the RigForge API call | `tier4-kvm` on its own head |
 | 4 | #4016: the coordinator's Upgrade rig and Update all | `tier4-e2e` |
 | 5 | #4018: the stick KVM legs — update over Tor, fallback, revoke, internal disk untouched | `tier4-kvm`, one bounded run, no soak |
+
+The update half of row 5 on the stick layout is the `rigmedia` phase's update leg (#4543): check, install into the spare slot, self-commit and unchanged identity, driven through the verb until rigforge#684 lands. Fallback, revoke and the standalone stick rig remain separate legs.
