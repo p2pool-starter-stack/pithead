@@ -111,6 +111,7 @@ run_leg() {
     printf '%s\n' "$@" >"$scratch/status"
     : >"$scratch/rows"
     : >"$scratch/resets"
+    : >"$scratch/staged"
     printf 'v2' >"$scratch/bundle"
     rc=0
     update_fresh_slot_reset_leg "$scratch/bundle" || rc=$?
@@ -125,6 +126,14 @@ run_leg v2 v2 "$committed" "$fresh" "$restayed" "$restayed" "$fell_back"
 red_with 'does not name the previous slot as booted (route stayed)' 'a reset that booted the fresh slot again and fell back later passed'
 run_leg v2 v2 "$committed" "$fresh" ''
 red_with 'route unreadable' 'an unreadable status after the reset gave a route'
+run_leg v2 v2 "$committed" "$fresh" "$falling"
+red_with 'within 30 minutes of the reset pithead-boot did not leave' 'a fallback slot that never commits passed'
+run_leg v2 v2 "$falling" "$fresh" "$falling" "$fell_back"
+red_with 'does not boot a committed slot selected for the next boot' 'an uncommitted current slot let the leg install'
+[ ! -s "$scratch/staged" ] || fail 'a bundle was staged over the only good slot'
+run_leg v2 v2 "$committed" "$(rauc_json B good good rootfs.1)" "$falling" "$fell_back"
+red_with 'did not read the booted fresh slot as bad' 'a fresh slot that had already committed opened the window'
+[ ! -s "$scratch/resets" ] || fail 'the guest was reset outside the window'
 run_leg v3fault v2 "$committed" "$fresh" "$fell_back"
 red_with "got marker 'v3fault'" 'the fault bundle stood in for v2'
 [ ! -s "$scratch/resets" ] || fail 'the guest was reset with the wrong bundle in the fresh slot'
@@ -132,11 +141,12 @@ run_leg $'v2\n' down "$committed" "$fresh" "$fell_back"
 red_with "marker 'none'" 'an unreadable marker after the reset passed'
 run_leg v2 down "$committed" "$fresh" "$fell_back"
 red_with 'did not serve the recovered slot' 'a dashboard that never answered passed'
-printf 'PASS: the leg fails on a later fallback, the wrong bundle, an unreadable marker and a silent dashboard\n'
+printf 'PASS: the leg fails on a later or uncommitted fallback, an unsafe start, a closed window, the wrong bundle, an unreadable marker and a silent dashboard\n'
 _update_healthgate_leg_body() { printf 'v3fault' >"$scratch/bundle"; }
 phase_update_signing_legs() { :; }
 phase_update_wedged_tor_legs() { :; }
-rollback_evidence() { :; }
+rollback_evidence() { : >"$1"; }
+cd "$HERE/../.."
 printf 'v2' >"$scratch/bundle"
 printf '%s\n' "$committed" "$fresh" "$fell_back" >"$scratch/status"
 printf 'v2\n' >"$scratch/markers"
@@ -145,3 +155,17 @@ phase_update_healthgate_leg "$scratch/bundle"
 [ "$FAIL" = 0 ] && [ "$(cat "$scratch/staged")" = v2 ] || fail "leg F staged $(cat "$scratch/staged") after leg 5 rebuilt the bundle"
 [ -z "$(ls -A "$HOST_SCRATCH")" ] || fail 'the kept bundle was left behind'
 printf 'PASS: leg F installs the v2 bundle kept from before leg 5 rebuilt the file\n'
+preserve_migration_bundle() {
+    printf 'copied\n' >>"$scratch/copies"
+    return 1
+}
+it_skip_leg() { printf 'skip %s\n' "$1" >>"$scratch/rows"; }
+: >"$scratch/copies"
+: >"$scratch/rows"
+LEG4_PITHEAD_BOOT_PROVED=0
+phase_update_healthgate_leg "$scratch/bundle"
+[ "$FAIL" = 0 ] && [ ! -s "$scratch/copies" ] && grep '^skip reset inside' "$scratch/rows" >/dev/null || fail "leg F without leg 4 was not a plain skip: $(cat "$scratch/rows")"
+LEG4_PITHEAD_BOOT_PROVED=1
+phase_update_healthgate_leg "$scratch/bundle"
+[ "$FAIL" = 1 ] && grep 'could not be kept before leg 5' "$scratch/rows" >/dev/null || fail 'a failed bundle copy was not red'
+printf 'PASS: leg F is skipped without a copy when leg 4 failed, and a failed copy is red when it did not\n'
