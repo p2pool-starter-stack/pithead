@@ -159,7 +159,7 @@ class SystemdRemovalTest(unittest.TestCase):
         units = self.box / "units"
         units.mkdir()
         (self.box / "data/control").mkdir(parents=True)
-        (self.box / "sibling").mkdir()
+        (self.box / "sibling/data/control").mkdir(parents=True)
         for name in names:
             verb = VERBS.get(name, "")
             text = f"ExecStart={self.box / owner}/pithead {verb}\n"
@@ -373,8 +373,10 @@ class SystemdRemovalTest(unittest.TestCase):
                 self.assertEqual(kept, bool(code))
 
     def test_foreign_units_are_untouched(self):
-        lone = ("remove_egress_sync_runner", ("pithead-egress-sync.path",))
-        for action, names in (*((each, GROUPS[each]) for each in OWNED_BY_CHECKOUT), lone):
+        lone = [
+            (each, GROUPS[each][:1]) for each in OWNED_BY_CHECKOUT if ".path" in GROUPS[each][0]
+        ]
+        for action, names in (*((each, GROUPS[each]) for each in OWNED_BY_CHECKOUT), *lone):
             with self.subTest(action=action, names=names):
                 self.fresh()
                 self.prepare(names, owner="sibling")

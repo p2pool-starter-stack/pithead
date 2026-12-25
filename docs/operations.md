@@ -341,7 +341,8 @@ on, and remove them when it is off:
 
 The unit names are global to the host, so removal is ownership-checked: a checkout with the flag
 off only removes units whose `ExecStart` points at itself, comparing physical paths so the
-`current` symlink and the versioned directory it targets count as the same checkout. Another
+`current` symlink and the versioned directory it targets count as the same checkout. A path unit left
+without its service is removed unless it watches another checkout's requests. Another
 checkout on the same box (an e2e harness, a bundle smoke test) therefore cannot delete the live
 stack's runner and strand its queued requests. That physical-path comparison also decides whether
 `apply` needs to touch the runner at all: an `apply` whose config did not change re-provisions
