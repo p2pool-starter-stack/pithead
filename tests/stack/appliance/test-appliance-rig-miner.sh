@@ -120,13 +120,13 @@ exit "${RF_RC:-0}"
 EOF
 chmod +x "$RIGL/rigforge/rigforge.sh"
 printf '#!/usr/bin/env bash\ncase "$*" in try-restart*) exit 0 ;; esac\necho "systemctl:$*" >>"${RF_LOG:?}"\n' >"$RIGL/bin/systemctl"
-for c in hostnamectl networkctl sleep; do
-    ln -s "$(command -v true)" "$RIGL/bin/$c"
-done
-ln -s "$(command -v false)" "$RIGL/bin/python3"
+printf '#!/usr/bin/env bash\n[ "$1" = --static ] || echo "hostnamectl:$*" >>"${RF_LOG:?}"\n' >"$RIGL/bin/hostnamectl"
+ln -s "$(type -P true)" "$RIGL/bin/networkctl"
+ln -s "$(type -P true)" "$RIGL/bin/sleep"
+ln -s "$(type -P false)" "$RIGL/bin/python3"
 printf '#!/usr/bin/env bash\nexec "$@"\n' >"$RIGL/bin/sudo"
 printf '#!/usr/bin/env bash\necho overlay\n' >"$RIGL/bin/findmnt"
-chmod +x "$RIGL/bin/sudo" "$RIGL/bin/findmnt" "$RIGL/bin/systemctl"
+chmod +x "$RIGL/bin/sudo" "$RIGL/bin/findmnt" "$RIGL/bin/systemctl" "$RIGL/bin/hostnamectl"
 mkdir -p "$RIGL/rigforge/data/worker/xmrig/build"
 : >"$RIGL/rigforge/data/worker/xmrig/build/xmrig"
 chmod +x "$RIGL/rigforge/data/worker/xmrig/build/xmrig"
@@ -146,6 +146,7 @@ run_sourced "$RIGL" record_machine_role rig >/dev/null 2>&1
 : >"$RF_LOG"
 rigl_out=$(run_rig provision_local_miner 2>&1)
 assert_rc "marked rig -> rc 0" "$?" "0"
+assert_contains "the rig boot leg takes the worker name as this machine's hostname (#4648)" "$(cat "$RF_LOG")" "hostnamectl:hostname shed-3"
 assert_contains "the marked machine runs rigforge setup in appliance mode" "$(cat "$RF_LOG")" "rigforge:setup appliance=1"
 assert_contains "it runs from the synced tree on /data" "$(cat "$RF_LOG")" "cwd=$RIGL/rigforge"
 assert_contains "the console names the worker and its pool" "$rigl_out" "shed-3 -> 10.0.0.5:3333"
