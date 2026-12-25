@@ -145,6 +145,13 @@ tor_newnym_budget_reset() {
     rx "sudo -n rm -f $(quote_arg "$(env_on_box CONTROL_DIR)")/tor-newnym-budget" >/dev/null 2>&1 || true
 }
 
+_tor_disable_network() {
+    local snippet
+    snippet='cookie=$(xxd -p -c 256 /var/lib/tor/control_auth_cookie)
+printf "AUTHENTICATE %s\r\nSETCONF DisableNetwork=1\r\nQUIT\r\n" "$cookie" | nc -w 3 127.0.0.1 9051'
+    rx "docker exec tor sh -c $(quote_arg "$snippet")" 2>/dev/null | tr -d '\r'
+}
+
 fault_tor_newnym_exhausted() {
     local epoch control reply identities after snippet recovered=0
     fault_rules_clear_all
@@ -165,9 +172,7 @@ fault_tor_newnym_exhausted() {
     rx "sudo -n sh -c $(quote_arg "$snippet")" >/dev/null 2>&1
     assert_rc "host NEWNYM budget is spent before the fault" "$?" "0"
     epoch=$(rx 'date +%s')
-    snippet='cookie=$(xxd -p -c 256 /var/lib/tor/control_auth_cookie)
-printf "AUTHENTICATE %s\r\nSETCONF DisableNetwork=1\r\nQUIT\r\n" "$cookie" | nc -w 3 127.0.0.1 9051'
-    reply=$(rx "docker exec tor sh -c $(quote_arg "$snippet")" 2>/dev/null | tr -d '\r') || reply=
+    reply=$(_tor_disable_network) || reply=
     assert_eq "Tor network is black-holed through the control port" "$(printf '%s\n' "$reply" | grep -c '^250 OK$')" "2"
     it_step "fault: Tor network disabled with the host NEWNYM budget spent; waiting for the unattended ladder…"
     if wait_for 6000 60 "Tor egress recovered through the host state reset" _tor_newnym_exhausted_recovered "$epoch"; then
@@ -267,4 +272,40 @@ tor_recovery_healthy_probe() {
     else
         it_pass "healthy Tor recovery refusal omits unexpected-abort advice (#3262)"
     fi
+}
+
+_tor_operator_applied_count() {
+    rx "sudo -n grep -c '\"action\":\"tor-recover\",\"status\":\"applied\"' $(quote_arg "$1/audit/control.log") || true"
+}
+
+fault_tor_operator_recover() {
+    local control identities before output rc=0 snippet reply record log="$OUT_DIR/tor-operator-recover.log"
+    control=$(env_on_box CONTROL_DIR)
+    record="$control/results/tor-heal-outage.json"
+    identities=$(rx 'bash -c "source ./pithead; dir=\$(tor_recovery_mount) && tor_recovery_identities \"\$dir\""' 2>/dev/null)
+    snippet="printf '0\\n' >$(quote_arg "$control/tor-recovery-at")"
+    rx "sudo -n sh -c $(quote_arg "$snippet")" >/dev/null 2>&1
+    assert_rc "cooldown record left by the root runner is aged for the operator apply" "$?" "0"
+    snippet="cd $(quote_arg "$control") && for p in . audit audit/control.log tor-recovery-at results; do
+    owner=\$(stat -c %U \"\$p\" 2>/dev/null) || owner=absent
+    [ \"\$owner\" != \"\$(id -un)\" ] || owner=operator
+    writable=no
+    [ ! -w \"\$p\" ] || writable=yes
+    echo \"control-dir \$p owner=\$owner mode=\$(stat -c %a \"\$p\" 2>/dev/null) writable=\$writable\"
+done"
+    rx "$snippet" 2>&1 | tee "$log"
+    before=$(_tor_operator_applied_count "$control")
+    reply=$(_tor_disable_network) || reply=
+    assert_eq "Tor network is black-holed for the operator apply" "$(printf '%s\n' "$reply" | grep -c '^250 OK$')" "2"
+    snippet="now=\$(date +%s); printf '{\"outage\":\"00000000-0000-4000-8000-000000000000\",\"first\":%s,\"last\":%s,\"rounds\":2,\"observed_at\":%s}' \$((now - 1000)) \$((now - 10)) \$now >$(quote_arg "$record") && chmod 644 $(quote_arg "$record")"
+    rx "sudo -n sh -c $(quote_arg "$snippet")" >/dev/null 2>&1
+    assert_rc "sustained heal outage is recorded for the operator apply" "$?" "0"
+    output=$(pithead tor-recover apply 2>&1) || rc=$?
+    printf 'apply rc=%s\n%s\n' "$rc" "$output" | tee -a "$log"
+    assert_rc "operator-run tor-recover apply succeeds after the root runner's reset (#4880)" "$rc" "0"
+    assert_eq "operator apply appended its applied audit record (#4880)" "$(_tor_operator_applied_count "$control")" "$((before + 1))"
+    assert_eq "Tor onion identities survived the operator apply" "$(rx 'bash -c "source ./pithead; dir=\$(tor_recovery_mount) && tor_recovery_identities \"\$dir\""' 2>/dev/null)" "$identities"
+    rx "sudo -n rm -f $(quote_arg "$record")" >/dev/null 2>&1
+    [ "$rc" = 0 ] || rx "docker compose restart tor" >/dev/null 2>&1
+    wait_status_ok 240 || it_fail "stack is healthy after the operator apply" "status did not recover"
 }

@@ -231,9 +231,10 @@ tor_recover() { # check | apply; explicit operator action only
     now=$(date +%s)
     last=0
     if [ -f "$stamp" ]; then
-        read -r last <"$stamp" || :
+        last=
+        read -r last 2>/dev/null <"$stamp" || :
         [[ "$last" =~ ^[0-9]+$ ]] || {
-            warn "Tor recovery refused: invalid cooldown record at $stamp; remove it and retry."
+            warn "Tor recovery refused: unreadable or invalid cooldown record at $stamp; remove it and retry."
             mutation_lock_release
             tor_recovery_refusal
             return 1
