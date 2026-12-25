@@ -89,6 +89,11 @@ fixture "$td/quietkernel"
 : >"$td/quietkernel/journal/kernel.log"
 setstate "$td/quietkernel" journal/kernel.log empty
 expect "an empty kernel log the manifest records as empty" pass "$td/quietkernel" baseline
+fixture "$td/kerneltimeout"
+: >"$td/kerneltimeout/journal/kernel.log"
+setstate "$td/kerneltimeout" journal/kernel.log empty
+addfail "$td/kerneltimeout" journal/kernel.log timeout
+expect "an empty kernel log whose capture timed out" fail "$td/kerneltimeout" baseline
 fixture "$td/emptykernelok"
 : >"$td/emptykernelok/journal/kernel.log"
 expect "an empty kernel log the manifest records as ok" fail "$td/emptykernelok" baseline

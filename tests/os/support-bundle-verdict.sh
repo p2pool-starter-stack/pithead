@@ -61,8 +61,8 @@ support_bundle_verdict() {
         if [ ! -e "$dir/$rel" ]; then
             echo "$rel is missing"
             rc=1
-        elif [ ! -s "$dir/$rel" ] && [ "$state" != empty ]; then
-            echo "$rel is empty and the manifest does not record it as empty"
+        elif [ ! -s "$dir/$rel" ] && { [ "$state" != empty ] || _sb_step_recorded "$manifest" "$rel"; }; then
+            echo "$rel is empty and the manifest does not record it as an empty window without a failed step"
             rc=1
         fi
     done

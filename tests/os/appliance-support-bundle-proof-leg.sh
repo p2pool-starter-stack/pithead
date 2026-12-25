@@ -85,7 +85,7 @@ _sb_runtime_control_off() {
     while [ "$tries" -lt "${SB_RUNTIME_TRIES:-40}" ]; do
         state=$(dashboard_curl -fsSk -m 8 "https://$ip/api/state" 2>/dev/null) || state=""
         code=$(dashboard_curl -sSk -m 8 -o /dev/null -w '%{http_code}' "https://$ip/api/config" 2>/dev/null) || code=""
-        SB_RUNTIME="control_enabled=$(jq -r '.control_enabled // "absent"' <<<"$state" 2>/dev/null) config=${code:-none}"
+        SB_RUNTIME="control_enabled=$(jq -r 'if has("control_enabled") then (.control_enabled | tostring) else "absent" end' <<<"$state" 2>/dev/null || echo unreadable) config=${code:-none}"
         if jq -e '.control_enabled == false' >/dev/null 2>&1 <<<"$state" && [ "$code" = 404 ]; then
             return 0
         fi

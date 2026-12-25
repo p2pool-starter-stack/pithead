@@ -59,7 +59,11 @@ check "runtime off and the config route 404" "$(runtime_case false 404)" off
 check "a stale runtime still enabled with the config route served" "$(runtime_case true 200)" on
 check "a runtime that reports off but still serves the config route" "$(runtime_case false 200)" on
 check "a runtime that reports on though the config route is gone" "$(runtime_case true 404)" on
-check "a state response without the flag" "$(RT_STATE=null runtime_case null 404)" on
+check "a state response whose flag is null" "$(runtime_case null 404)" on
+check "a state response that is not JSON" "$(runtime_case '"x' 404)" on
+RT_STATE=false RT_CONFIG=200 SB_RUNTIME_TRIES=1
+_sb_runtime_control_off || true
+check "the diagnostic reports a false flag as false" "$SB_RUNTIME" "control_enabled=false config=200"
 
 _control_requests_drained() { :; }
 approval_capture_restore_snapshot() { :; }
@@ -92,6 +96,14 @@ mkdir -p "$td/slow"
 printf '#!/bin/sh\nexec sleep 5\n' >"$td/slow/python3"
 chmod +x "$td/slow/python3"
 check "a stalled extraction is cut off by its own bound" "$(SB_UNZIP_LIMIT=1 PATH="$td/slow:$PATH" export_case 10 5)" "fail:290"
+mkdir -p "$td/late"
+cat >"$td/late/python3" <<EOF
+#!/bin/sh
+echo \$((\$(cat "$td/clock") + 30)) >"$td/clock"
+exec "$(command -v python3)" "\$@"
+EOF
+chmod +x "$td/late/python3"
+check "the elapsed time stops when the download returns, not after extraction" "$(PATH="$td/late:$PATH" export_case 285 10)" "pass:295:15"
 
 echo "== the seed cleanup never publishes a partial Tor state =="
 real_grep=$(command -v grep)
@@ -109,6 +121,7 @@ EOF
 chmod +x "$td/bin/podman" "$td/bin/grep"
 cleanup_case() {
     printf '%s' "$2" >"$td/tor/state"
+    chmod 640 "$td/tor/state"
     local rc=0
     SB_GREP_BREAK="$1" SBPROOF_ENV="$td/env" PATH="$td/bin:$PATH" bash "$HERE/support-bundle-guest-seed.sh" T1 cleanup 2>/dev/null || rc=$?
     printf '%s|%s' "$rc" "$(cat "$td/tor/state")"
@@ -117,6 +130,7 @@ full=$'Guard in=real\nTorKey sbproofkey-T1\nGuard in=sbproof bridge_addr=sbproof
 check "a filter that writes one line and exits 2 leaves the state unchanged" "$(cleanup_case 1 "$full")" "21|${full%$'\n'}"
 check "a clean filter removes only the seeded lines" "$(cleanup_case 0 "$full")" $'0|Guard in=real\nVersion 1'
 check "a state holding only seeded lines becomes empty" "$(cleanup_case 0 $'TorKey sbproofkey-T1\n')" "0|"
+check "the replaced state keeps the original mode" "$(stat -c %a "$td/tor/state")" 640
 check "no temporary file is left behind" "$(find "$td/tor" -name 'state.sbproof.*' | wc -l | tr -d ' ')" 0
 
 [ "$fails" -eq 0 ] || exit 1
