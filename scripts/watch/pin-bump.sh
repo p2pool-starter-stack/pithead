@@ -31,6 +31,8 @@ cfg() {
     xmrig-proxy:url) echo "https://github.com/xmrig/xmrig-proxy/releases/download/$3/xmrig-proxy-${3#v}-linux-static-x64.tar.gz" ;;
     rigforge:file) echo os/rootfs/Dockerfile ;;
     rigforge:repo) echo p2pool-starter-stack/rigforge ;;
+    rigforge:vvar) echo RIGFORGE_VERSION ;;
+    rigforge:hvar) echo RIGFORGE_REF ;;
     rigforge:tag_re) echo '^v[0-9]+\.[0-9]+\.[0-9]+$' ;;
     *)
         echo "unknown component or key: $1 $2" >&2
@@ -53,10 +55,6 @@ pin_spelling() {
 current_version() {
     local c="$1" f v
     f="$(dockerfile "$c")"
-    if [ "$c" = rigforge ]; then
-        sed -nE 's/^# (v[0-9]+\.[0-9]+\.[0-9]+) \([0-9a-f]{8}\); pin releases by commit\.$/\1/p' "$f" | head -1
-        return
-    fi
     v="$(sed -n "s/^ARG $(cfg "$c" vvar)=//p" "$f" | head -1)"
     [ "$c" = xmrig-proxy ] && v="v$v"
     printf '%s' "$v"
@@ -65,11 +63,7 @@ current_version() {
 current_value() {
     local c="$1" f
     f="$(dockerfile "$c")"
-    if [ "$c" = rigforge ]; then
-        sed -n 's/^ARG RIGFORGE_REF=//p' "$f" | head -1
-    else
-        sed -n "s/^ARG $(cfg "$c" hvar)=//p" "$f" | head -1
-    fi
+    sed -n "s/^ARG $(cfg "$c" hvar)=//p" "$f" | head -1
 }
 
 newer_than() {
@@ -227,15 +221,14 @@ apply_pin() {
             rm -f "$tmp"
             return 1
         }
-        sed -E "s/^ARG RIGFORGE_REF=.*/ARG RIGFORGE_REF=${value}/; s/^# v[0-9]+\.[0-9]+\.[0-9]+ \([0-9a-f]{8}\); pin releases by commit\.\$/# ${version} (${value:0:8}); pin releases by commit./" "$f" >"$tmp"
     else
         [[ "$value" =~ $HEX64_RE ]] || {
             echo "refusing malformed hash '$value'" >&2
             rm -f "$tmp"
             return 1
         }
-        sed -E "s/^ARG $(cfg "$c" vvar)=.*/ARG $(cfg "$c" vvar)=$(pin_spelling "$c" "$version")/; s/^ARG $(cfg "$c" hvar)=.*/ARG $(cfg "$c" hvar)=${value}/" "$f" >"$tmp"
     fi
+    sed -E "s/^ARG $(cfg "$c" vvar)=.*/ARG $(cfg "$c" vvar)=$(pin_spelling "$c" "$version")/; s/^ARG $(cfg "$c" hvar)=.*/ARG $(cfg "$c" hvar)=${value}/" "$f" >"$tmp"
     cat "$tmp" >"$f"
     rm -f "$tmp"
     [ "$(current_version "$c")" = "$version" ] && [ "$(current_value "$c")" = "$value" ]
@@ -244,8 +237,8 @@ apply_pin() {
 superseded() {
     local c="$1" want="${2:-}"
     jq -r --arg want "$want" --arg prefix "bot/$c-" '
-        def trusted: ((.author.login // "") | sub("^app/"; "") | sub("\\[bot\\]$"; "")) == "github-actions";
-        def ours: ((.headRefName // "") | startswith($prefix));
+        def trusted: (.author.login // "") as $l | ($l | sub("^app/"; "") | sub("\\[bot\\]$"; "")) == "github-actions" or $l == "app/pithead-developer" or $l == "pithead-developer[bot]";
+        def ours: ((.headRefName // "") | startswith($prefix)) and (.isCrossRepository // false | not);
         (map(select(trusted and ours and .headRefName == $want)) | .[0].headRefName // "") as $keep |
         map(select(trusted and ours))[] |
         [ (.number | tostring), .headRefName, (if .headRefName == $keep then "keep" else "close" end) ] | @tsv'
@@ -255,7 +248,7 @@ pr_body() {
     local c="$1" cur="$2" latest="$3" proof how advisory=""
     case "$c" in
     rigforge)
-        how="The workflow resolved the release tag to its commit and wrote the commit and the version comment together."
+        how="The workflow resolved the release tag to its commit and wrote the version and the commit together."
         proof="the \`tier4-kvm\` phases that exercise the baked RigForge tree must be green at this head before merge, and \`tests/stack/appliance/test-appliance-build-compose-source.sh\` names the pinned commit, so a human updates it in this PR"
         ;;
     monero)
@@ -281,7 +274,7 @@ Automated bump of the $c pin to ${latest} only, opened by \`.github/workflows/pi
 
 ## Here is the proof
 
-Pending: ${proof}. A PR opened with the Actions token triggers no \`pull_request\` checks of its own, so tiers 1 to 3 run once a maintainer pushes to this branch.${advisory}
+Pending: ${proof}. Tiers 1 to 3 run as this PR's own checks: the developer App opens it.${advisory}
 EOF
 }
 

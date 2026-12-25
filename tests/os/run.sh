@@ -98,6 +98,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # shellcheck source=tests/os/provision-browser-submit.sh
 . "$SCRIPT_DIR/provision-browser-submit.sh"
 . "$SCRIPT_DIR/image-upgrade-certificate-leg.sh"
+# shellcheck source=tests/os/image-upgrade-local-chain-leg.sh
+. "$SCRIPT_DIR/image-upgrade-local-chain-leg.sh"
 # shellcheck source=tests/os/appliance-hostname-leg.sh
 . "$SCRIPT_DIR/appliance-hostname-leg.sh"
 # shellcheck source=tests/os/appliance-diagnostics-leg.sh
@@ -158,6 +160,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/rig-config-meta-wait.sh"
 # shellcheck source=tests/os/rig-control-off-leg.sh
 . "$SCRIPT_DIR/rig-control-off-leg.sh"
+# shellcheck source=tests/os/rig-update-channel-check.sh
+. "$SCRIPT_DIR/rig-update-channel-check.sh"
+# shellcheck source=tests/os/rig-update-leg.sh
+. "$SCRIPT_DIR/rig-update-leg.sh"
+# shellcheck source=tests/os/rigmedia-update-leg.sh
+. "$SCRIPT_DIR/rigmedia-update-leg.sh"
 # shellcheck source=tests/os/appliance-miner-recovery.sh
 . "$SCRIPT_DIR/appliance-miner-recovery.sh"
 # shellcheck source=tests/os/rig-share-leg.sh
@@ -173,8 +181,11 @@ IMAGE=""
 KEEP=0
 REQUIRE_COMPLETE=0
 PHASE="all"
+# shellcheck disable=SC2034
 VM="pithead-os-test"
+# shellcheck disable=SC2034
 DISK="/srv/code/bench-vm/pithead-os-test.img"
+# shellcheck disable=SC2034
 SERIAL="/tmp/pithead-os-serial.log"
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -183,6 +194,7 @@ while [ $# -gt 0 ]; do
         shift 2
         ;;
     --keep)
+        # shellcheck disable=SC2034
         KEEP=1
         shift
         ;;
@@ -195,7 +207,7 @@ while [ $# -gt 0 ]; do
         shift 2
         ;;
     -h | --help)
-        printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|p2pool-heal|monerod-redial|all]\n'
+        printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|all]\n'
         sed -n '2,60p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
@@ -209,6 +221,7 @@ done
 PASS=0
 FAIL=0
 
+# shellcheck disable=SC2034
 OS_RUN_SUITE=1
 # shellcheck source=tests/os/lib/core.sh
 source "$SCRIPT_DIR/lib/core.sh" || exit $?
@@ -256,6 +269,8 @@ source "$SCRIPT_DIR/phases/stack.sh" || exit $?
 source "$SCRIPT_DIR/phases/tor-heal.sh" || exit $?
 # shellcheck source=tests/os/phases/tor-heal-exhausted.sh
 source "$SCRIPT_DIR/phases/tor-heal-exhausted.sh" || exit $?
+# shellcheck source=tests/os/phases/tor-heal-dropcells.sh
+source "$SCRIPT_DIR/phases/tor-heal-dropcells.sh" || exit $?
 # shellcheck source=tests/os/phases/pool-heal.sh
 source "$SCRIPT_DIR/phases/pool-heal.sh" || exit $?
 # shellcheck source=tests/os/phases/monerod-redial.sh
@@ -302,6 +317,7 @@ realupgrade-negctl) _run_phase realupgrade-negctl phase_realupgrade_negctl ;;
 stack) _run_phase stack phase_stack ;;
 tor-heal) _run_phase tor-heal phase_tor_heal ;;
 tor-heal-exhausted) _run_phase tor-heal-exhausted phase_tor_heal_exhausted ;;
+tor-heal-dropcells) _run_phase tor-heal-dropcells phase_tor_heal_dropcells ;;
 p2pool-heal) _run_phase p2pool-heal phase_p2pool_heal ;;
 monerod-redial) _run_phase monerod-redial phase_monerod_redial ;;
 all)

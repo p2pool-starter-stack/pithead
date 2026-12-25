@@ -195,9 +195,13 @@ st "the subprocess renders the same table" \
 out="$(bash "$SWEEP_REPORT" "$miss")" && rc=0 || rc=$?
 st "an incomplete sweep still exits 1 from a real subprocess" "$rc" "1"
 
-# The title is the upsert key; a change here silently files a second issue for ever.
 st "--title prints the constant and nothing else" \
     "$(bash "$SWEEP_REPORT" --title)" "$SWEEP_ISSUE_TITLE"
+st "the title stays the existing tracker's key" "$SWEEP_ISSUE_TITLE" "Shipped-image CVE sweep (weekly report)"
+bash "$SWEEP_REPORT" --bad-option >"$tmp/usage.out" 2>"$tmp/usage.err" && rc=0 || rc=$?
+st "an invalid invocation exits 2" "$rc" "2"
+st "an invalid invocation writes usage to stderr" "$(grep -c '^usage: shipped-image-sweep-report.sh <dir>' "$tmp/usage.err")" "1"
+st "an invalid invocation writes nothing to stdout" "$(wc -c <"$tmp/usage.out" | tr -d ' ')" "0"
 
 [ "$st_fail" = 0 ] && echo "shipped-image-sweep-report self-test OK"
 exit "$st_fail"
