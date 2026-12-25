@@ -5,6 +5,9 @@
 .env.restore-old.*
 config.json.restore-old.*
 Caddyfile.restore-old.*
+.env.pithead.*
+config.json.pithead.*
+Caddyfile.pithead.*
 .env.dryrun
 .env.apply-incomplete
 .env.caddy-restart-pending

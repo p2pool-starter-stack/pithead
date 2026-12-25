@@ -312,15 +312,17 @@ stack_restore() {
             error "Archive fails integrity verification (tampered or truncated) — nothing was restored."
     fi
 
-    # Stage and validate all destinations before the mutating window.
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     restore_stage_archive "$archive" "$encrypted" "$pass"
     mutation_lock_acquire restore
     restore_require_stack_stopped
     restore_recheck_destinations
     log "Restoring from $archive_source ..."
     restore_commit_stage
+    trap - HUP INT TERM
 
-    # Refresh auxiliary generated files and ownership under the mutation lock.
     PITHEAD_CONFIG_SET=1 parse_and_validate_config
     load_preserved_state
     resolve_dashboard_host

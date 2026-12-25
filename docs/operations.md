@@ -856,12 +856,13 @@ the extraction read the same bytes. Restore removes that directory when it exits
 
 If `./pithead restore` fails, or is interrupted, while it installs a fixed file, clears the dashboard
 database sidecars or copies a data directory, it puts `config.json`, `.env` and the `Caddyfile` back
-as they were before the restore and removes any of them that the restore added. It does not undo the
-data: directories copied before the failure keep the archive's files, the one being copied when it
-failed holds a mix of archive and previous files, and dashboard database sidecars it had removed stay
-removed. A failure after the
-last data directory is copied leaves the restored files in place. A previous file restore cannot put
-back stays beside its original name as a `.restore-old` copy, and restore names that copy.
+as they were before the restore and removes any of them that the restore added. While it does that it
+ignores Ctrl-C and `kill`. If you stop restore with `kill <pid>`, it first finishes the copy that is
+running. Restore does not undo the data: directories copied before the failure keep the archive's
+files, the one being copied when it failed holds a mix of archive and previous files, and dashboard
+database sidecars it had removed stay removed. A failure after the last data directory is copied
+leaves the restored files in place. A previous file restore cannot put back stays beside its original
+name as a `.restore-old` copy, and restore names that copy.
 
 After a `./pithead restore` that was interrupted, killed or cut off by a power loss, look beside
 `config.json`, `.env` and the `Caddyfile` for files it left behind:

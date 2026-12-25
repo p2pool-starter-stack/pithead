@@ -60,6 +60,7 @@ restore_member_allowed() {
 }
 
 restore_discard_stage() {
+    trap '' HUP INT TERM
     local stage="${RESTORE_STAGE_DIR:-}"
     restore_fixed_backups_finish rollback ||
         warn "Restore could not put some previous files back — they are kept beside their original names as .restore-old copies."
