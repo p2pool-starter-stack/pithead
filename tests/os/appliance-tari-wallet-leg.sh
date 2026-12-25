@@ -59,7 +59,7 @@ tari_wallet_swap_filter() {
 }
 
 phase_provision_tari_wallet() { # <phase-rc>
-    local unexercised=bad deadline state restarts health owner argv node pid1 t0 stop_rc stop_s exit_code running dispositions before after version identity height balance after_version after_identity after_height after_balance image_name image_digest expected_image db_before db_after log_status snapshot_rc
+    local unexercised=bad deadline state restarts health owner argv node pid1 t0 stop_rc stop_s exit_code running dispositions before after version identity height balance after_version after_identity after_height after_balance image_name image_digest expected_image shipped_image db_before db_after log_status snapshot_rc
     [ "${1:-0}" -eq 0 ] || unexercised=info
     info "phase: the view-only Tari payout wallet under podman quadlets (#462/#2731)"
     if ! SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}" _ssh true 2>/dev/null; then
@@ -82,6 +82,12 @@ mv config.json.tari-wallet-test config.json
         bad "Tari wallet: ./pithead apply -y did not accept a view key and spend key"
         approval_restore_pending || bad "Tari wallet: cleanup after a failed apply also failed"
         return 0
+    fi
+    expected_image='ghcr.io/tari-project/minotari_console_wallet:v6.3.0-mainnet@sha256:f7ed5e6242d2ab8ec166a28cfcf588d24b1274ea7fad581c63066a030ce521fb'
+    shipped_image=$(_ssh "grep -o 'ghcr.io/tari-project/minotari_console_wallet:[^ ]*' /data/pithead/docker-compose.yml" 2>/dev/null | tr -d '\r\n')
+    if [ "$shipped_image" != "$expected_image" ]; then
+        info "Tari wallet: the guest's compose ships '${shipped_image:-unknown}'; recreating the wallet with the pinned image (#2919)"
+        _ssh "cd /data/pithead && printf 'services:\n  tari-wallet:\n    image: %s\n' '$expected_image' >/tmp/tari-wallet-pin.yml && docker compose -f docker-compose.yml -f /tmp/tari-wallet-pin.yml up -d --no-deps tari-wallet" >/dev/null 2>&1 || bad "Tari wallet: could not recreate the wallet with the pinned image (#2919)"
     fi
     deadline=$(($(date +%s) + 300))
     state=""
@@ -147,7 +153,6 @@ mv config.json.tari-wallet-test config.json
     fi
     dispositions=$(_ssh "podman exec tari-wallet sh -c 'for s in /proc/[0-9]*/status; do grep -q \"^Name:.*minotari_consol\" \"\$s\" && { printf \"%s \" \"\$s\"; grep -E \"^(SigIgn|SigCgt|SigBlk):\" \"\$s\"; }; done'" 2>/dev/null | tr -d '\r' | tr '\n' ' ')
     if [ -n "$dispositions" ]; then info "Tari wallet: signal dispositions (#2899): $dispositions"; else bad "Tari wallet: could not read the wallet process's signal dispositions (#2899)"; fi
-    expected_image='ghcr.io/tari-project/minotari_console_wallet:v6.3.0-mainnet@sha256:f7ed5e6242d2ab8ec166a28cfcf588d24b1274ea7fad581c63066a030ce521fb'
     read -r image_name image_digest <<<"$(_ssh "podman inspect tari-wallet --format '{{.ImageName}} {{.ImageDigest}}'" 2>/dev/null | tr -d '\r\n')"
     if tari_wallet_image_is_pinned "$image_name" "$image_digest" "$expected_image"; then
         ok "Tari wallet: running the pinned v6.3.0 image"
