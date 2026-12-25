@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 WORK=$(mktemp -d "${TMPDIR:-${RUNNER_TEMP:-/tmp}}/pithead-tor-recovery.XXXXXX")
 WORK=$(cd "$WORK" && pwd -P)
-trap 'chmod 700 "$WORK/tor" "$WORK/control" 2>/dev/null || true; chmod 700 "$WORK/tor/p2pool" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+trap 'chmod 700 "$WORK/cli-control" 2>/dev/null || true; chmod 700 "$WORK/tor" 2>/dev/null || true; chmod 700 "$WORK/tor/p2pool" 2>/dev/null || true; rm -rf "$WORK"' EXIT
 # shellcheck source=lib/pithead/02e-tor-recovery.sh
 source "$ROOT/lib/pithead/02e-tor-recovery.sh"
 # shellcheck source=lib/pithead/02f-tor-recovery-reasons.sh
@@ -53,8 +53,11 @@ cli_case() { # <case> <mode> <status> <message> <unexpected diagnostic: yes/no>
     unsaturated) printf 'CircuitBuildTimeBin 1 2\n' >>"$WORK/cli-tor/state" ;;
     cooldown) date +%s >"$WORK/cli-control/tor-recovery-at" ;;
     invalid-cooldown) printf 'invalid\n' >"$WORK/cli-control/tor-recovery-at" ;;
+    unwritable) chmod 500 "$WORK/cli-control" ;;
+    unenterable) date +%s >"$WORK/cli-control/tor-recovery-at" && chmod 000 "$WORK/cli-control" ;;
     esac
     output=$(bash "$WORK/cli-fixture.sh" "$ROOT/pithead" "$scenario" "$mode" "$WORK" 2>&1) || rc=$?
+    chmod 700 "$WORK/cli-control"
     [ "$rc" = "$expected" ] || {
         printf '%s: expected exit %s, got %s\n%s\n' "$scenario" "$expected" "$rc" "$output" >&2
         exit 1
@@ -81,6 +84,9 @@ for mode in check apply; do
     cli_case identity "$mode" 1 'onion identities cannot be verified' no
     cli_case unexpected "$mode" 1 'aborted unexpectedly' yes
 done
+refusal="cooldown record at $WORK/cli-control/tor-recovery-at; Tor was not stopped. Run as the owner of the control directory or with sudo."
+cli_case unwritable apply 1 "$refusal" no
+cli_case unenterable apply 1 "$refusal" no
 cli_case cooldown apply 1 'six-hour cooldown is active' no
 cli_case ordinary check 0 'Read-only check passed' no
 # A sourced caller still receives a nonzero refusal rather than an exit from its shell.
@@ -228,50 +234,25 @@ chmod 600 "$WORK/tor/p2pool/hs_ed25519_secret_key"
 [ "$(tail -1 "$WORK/audit")" = applied ]
 if tor_recover apply; then exit 1; fi
 [ "$(wc -l <"$WORK/actions" | tr -d ' ')" = 3 ]
-warn() { printf '%s\n' "$*" >>"$WORK/warnings"; }
-sudo() {
-    if [ "${STAMP_SUDO_FAIL:-0}" = 1 ] && [ "$1" = tee ]; then return 1; fi
-    if [ -n "${CONTROL_MODE:-}" ] && [ "${*: -1}" = "$WORK/control/tor-recovery-at" ]; then
-        local rc=0
-        chmod 700 "$WORK/control"
-        "$@" || rc=$?
-        chmod "$CONTROL_MODE" "$WORK/control"
-        return "$rc"
-    fi
-    "$@"
-}
-rm -f "$WORK/control/tor-recovery-at" "$WORK/started" "$WORK/actions" "$WORK/warnings"
-rm -f "$WORK"/tor/state.backup.*
+rm "$WORK/started" "$WORK/actions" "$WORK"/tor/state.backup.*
 printf 'CircuitBuildAbandonedCount 1000\nTotalBuildTimes 1000\n' >"$WORK/tor/state"
-chmod 500 "$WORK/control"
-STAMP_SUDO_FAIL=1
-if tor_recover apply; then exit 1; fi
-chmod 700 "$WORK/control"
-[ ! -e "$WORK/actions" ]
-grep -q 'cooldown record' "$WORK/warnings"
-grep -q "$WORK/control/tor-recovery-at" "$WORK/warnings"
-rm -f "$WORK/actions" "$WORK/warnings"
-rm -f "$WORK"/tor/state.backup.*
-printf 'CircuitBuildAbandonedCount 1000\nTotalBuildTimes 1000\n' >"$WORK/tor/state"
-chmod 500 "$WORK/control"
-STAMP_SUDO_FAIL=0
-CONTROL_MODE=500
-tor_recover apply
-chmod 700 "$WORK/control"
+printf '0\n' >"$WORK/control/tor-recovery-at"
+: >"$WORK/control/audit/control.log"
+chmod 400 "$WORK/control/tor-recovery-at" "$WORK/control/audit/control.log"
+(
+    # shellcheck source=lib/pithead/42-control-approval-helpers.sh
+    source "$ROOT/lib/pithead/42-control-approval-helpers.sh"
+    sudo() {
+        [ "$1" != tee ] || chmod 600 "${*: -1}"
+        "$@"
+    }
+    tor_recover apply
+)
 [ "$(cat "$WORK/actions")" = "$(printf 'stop\nstart\nredial')" ]
-[ -f "$WORK/tor/state.backup.$(cat "$WORK/control/tor-recovery-at")" ]
-rm -f "$WORK/actions" "$WORK/started" "$WORK/warnings" "$WORK"/tor/state.backup.*
-printf 'CircuitBuildAbandonedCount 1000\nTotalBuildTimes 1000\n' >"$WORK/tor/state"
-stamped=$(cat "$WORK/control/tor-recovery-at")
-chmod 000 "$WORK/control"
-CONTROL_MODE=000
-if tor_recover apply; then exit 1; fi
-chmod 700 "$WORK/control"
-CONTROL_MODE=
-[ ! -e "$WORK/actions" ]
-[ "$(cat "$WORK/control/tor-recovery-at")" = "$stamped" ]
-grep -q 'cooldown is active' "$WORK/warnings"
-rm "$WORK/control/tor-recovery-at"
+grep -q '"status":"started"' "$WORK/control/audit/control.log"
+grep -q '"status":"applied"' "$WORK/control/audit/control.log"
+rm "$WORK/control/tor-recovery-at" "$WORK/started" "$WORK/actions"
+rm "$WORK"/tor/state.backup.*
 printf 'CircuitBuildAbandonedCount 1000\nTotalBuildTimes 1000\n' >"$WORK/tor/state"
 sudo() { if [ "$1" = mv ]; then return 1; else "$@"; fi; }
 if tor_recover apply; then exit 1; fi

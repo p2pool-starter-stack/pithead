@@ -222,7 +222,7 @@ tor_recover() { # check | apply; explicit operator action only
     }
     state="$dir/state"
     stamp="$(env_get CONTROL_DIR)/tor-recovery-at"
-    ! sudo test -L "$stamp" || {
+    [ ! -L "$stamp" ] || {
         warn "Tor recovery refused: cooldown record is a symlink."
         mutation_lock_release
         tor_recovery_refusal
@@ -230,8 +230,8 @@ tor_recover() { # check | apply; explicit operator action only
     }
     now=$(date +%s)
     last=0
-    if sudo test -f "$stamp"; then
-        last=$(sudo cat "$stamp") || last=
+    if [ -f "$stamp" ]; then
+        read -r last <"$stamp"
         [[ "$last" =~ ^[0-9]+$ ]] || {
             warn "Tor recovery refused: invalid cooldown record."
             mutation_lock_release
@@ -308,12 +308,14 @@ tor_recover() { # check | apply; explicit operator action only
         tor_recovery_refusal
         return 1
     }
-    if ! printf '%s\n' "$now" 2>/dev/null >"$stamp" && ! printf '%s\n' "$now" 2>/dev/null | sudo tee "$stamp" >/dev/null 2>/dev/null; then
-        warn "Tor recovery refused: could not write the cooldown record at $stamp; Tor was not stopped. Run as the owner of the control directory or with sudo so the cooldown record can be written."
+    if ! printf '%s\n' "$now" 2>/dev/null >"$stamp" &&
+        ! { rm -f -- "$stamp" && printf '%s\n' "$now" >"$stamp"; } 2>/dev/null; then
+        warn "Tor recovery refused: could not write the cooldown record at $stamp; Tor was not stopped. Run as the owner of the control directory or with sudo."
         mutation_lock_release
+        tor_recovery_refusal
         return 1
     fi
-    control_audit "$(env_get CONTROL_DIR)/audit/control.log" "" "operator" "tor-recover" "started"
+    tor_recovery_audit started
     started_before=$(docker inspect tor --format '{{.State.StartedAt}}' 2>/dev/null) || started_before=
     if ! docker compose stop tor; then
         if [ "$(tor_recovery_identities "$dir")" != "$identities" ]; then
@@ -332,7 +334,7 @@ tor_recover() { # check | apply; explicit operator action only
             *) warn "Tor stop status is unknown; check Tor before retrying recovery." ;;
             esac
         fi
-        control_audit "$(env_get CONTROL_DIR)/audit/control.log" "" "operator" "tor-recover" "failed"
+        tor_recovery_audit failed
         mutation_lock_release
         return 1
     fi
@@ -341,27 +343,27 @@ tor_recover() { # check | apply; explicit operator action only
         ! sudo mv -n -- "$state" "$backup" || sudo test -e "$state" || ! sudo test -f "$backup"; then
         warn "Tor recovery could not back up circuit state; starting Tor again."
         tor_recovery_restore_start "$dir" "$identities" || true
-        control_audit "$(env_get CONTROL_DIR)/audit/control.log" "" "operator" "tor-recover" "failed"
+        tor_recovery_audit failed
         mutation_lock_release
         return 1
     fi
     if [ "$(tor_recovery_identities "$dir")" != "$identities" ]; then
         tor_recovery_stop_changed_identity || true
         warn "Tor recovery failed before restart; circuit-state backup retained."
-        control_audit "$(env_get CONTROL_DIR)/audit/control.log" "" "operator" "tor-recover" "failed"
+        tor_recovery_audit failed
         mutation_lock_release
         return 1
     fi
     if ! docker compose start tor; then
         warn "Tor did not start; backup retained. Retrying start."
         tor_recovery_restore_start "$dir" "$identities" || true
-        control_audit "$(env_get CONTROL_DIR)/audit/control.log" "" "operator" "tor-recover" "failed"
+        tor_recovery_audit failed
         mutation_lock_release
         return 1
     fi
     if [ "$(tor_recovery_identities "$dir")" != "$identities" ]; then
         tor_recovery_stop_changed_identity || true
-        control_audit "$(env_get CONTROL_DIR)/audit/control.log" "" "operator" "tor-recover" "failed"
+        tor_recovery_audit failed
         mutation_lock_release
         return 1
     fi
@@ -383,10 +385,10 @@ tor_recover() { # check | apply; explicit operator action only
     done
     if [ "$healthy" -eq 1 ]; then
         log "Tor healthy; Monero has outgoing peers. Circuit-state backup retained."
-        control_audit "$(env_get CONTROL_DIR)/audit/control.log" "" "operator" "tor-recover" "applied"
+        tor_recovery_audit applied
     else
         warn "Tor or Monero connectivity is not verified; backup retained and Tor left running."
-        control_audit "$(env_get CONTROL_DIR)/audit/control.log" "" "operator" "tor-recover" "failed"
+        tor_recovery_audit failed
     fi
     mutation_lock_release
     [ "$healthy" -eq 1 ]
