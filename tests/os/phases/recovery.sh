@@ -18,10 +18,10 @@ _recovery_prepare() {
         return 1
     }
     _wizard_provision_capture 0 || {
-        bad "recovery fixture: previous-release provisioning failed"
+        bad "recovery fixture: previous-release provisioning failed (${WIZ_FAIL_REASON:-no reason})"
         return 1
     }
-    _reset_slot_good_stack || {
+    provisioning_settled 2400 && _reset_slot_good_stack || {
         bad "recovery fixture: previous-release health failed"
         return 1
     }
@@ -35,13 +35,26 @@ _recovery_prepare() {
         bad "recovery fixture: previous-release source identity failed"
         return 1
     }
-    _reboot_wait reboot 300 && _recovery_wait_slot A "$old_marker" "$RECOVERY_OLD_SOURCE" initial || return 1
+    _reboot_wait reboot 300 && _recovery_wait_slot A "$old_marker" "$RECOVERY_OLD_SOURCE" initial || {
+        bad "recovery fixture: previous release did not come back committed in slot A"
+        return 1
+    }
     bundle=$(_build_bundle candidate) || {
         bundle_build_evidence
         return 1
     }
-    _stage_bundle "$bundle" && _ssh 'cd /data/pithead && ./pithead os-update /data/update.bundle --yes' &&
-        _reboot_wait reboot 300 && _recovery_wait_slot B candidate "$RECOVERY_HEAD" && _recovery_fallback_intact || return 1
+    _stage_bundle "$bundle" && _ssh 'cd /data/pithead && ./pithead os-update /data/update.bundle --yes' || {
+        bad "recovery fixture: os-update could not install the candidate"
+        return 1
+    }
+    _reboot_wait reboot 300 && _recovery_wait_slot B candidate "$RECOVERY_HEAD" both 2400 || {
+        bad "recovery fixture: candidate did not commit itself in slot B"
+        return 1
+    }
+    _recovery_fallback_intact || {
+        bad "recovery fixture: slot A no longer holds the previous release"
+        return 1
+    }
     ok "recovery fixture: real previous-release A and health-committed candidate B"
 }
 
@@ -108,7 +121,7 @@ _recovery_config_reset() {
     ok "config-reset -> wizard-setup: reset returns to the setup page"
     _recovery_post_op 'config-reset before provisioning' "$before" || failed=1
     _wizard_provision_capture "$mark" && _reset_slot_good_stack && _recovery_dashboard_ready || {
-        bad "config-reset -> wizard-setup: healthy stack and dashboard own the web ports"
+        bad "config-reset -> wizard-setup: healthy stack and dashboard own the web ports (${WIZ_FAIL_REASON:-no wizard reason})"
         return 1
     }
     ok "config-reset -> wizard-setup: healthy stack and dashboard own the web ports"

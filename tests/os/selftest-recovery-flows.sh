@@ -25,6 +25,7 @@ for marker in absent present; do
             _wait_ssh() { [ "$fault" != ssh ]; }
             _wizard_provision_capture() { [ "$fault" != provision ]; }
             _reset_slot_good_stack() { [ "$fault" != health ]; }
+            provisioning_settled() { :; }
             _ssh() {
                 case "$*" in
                 *BUILD_COMMIT*)

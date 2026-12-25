@@ -49,6 +49,34 @@ recovery_ids_disjoint "$a"$'\n'"$b" "$c"
     _ssh() { return 125; }
     if _recovery_project_ids >/dev/null; then exit 1; fi
 )
+for census in retained-once unreadable-once; do
+    (
+        polls=0 passes=0 failures=0
+        counter=$(mktemp)
+        trap 'rm -f "$counter"' EXIT
+        ok() { passes=$((passes + 1)); }
+        bad() { failures=$((failures + 1)); }
+        sleep() { SECONDS=$((SECONDS + $1)); }
+        _recovery_project_ids() {
+            printf x >>"$counter"
+            polls=$(wc -c <"$counter")
+            if [ "$polls" -eq 1 ]; then
+                [ "$census" = retained-once ] || return 125
+                printf '%s' "$a"
+            fi
+        }
+        if [ "$census" = retained-once ]; then
+            if _recovery_post_op fixture "$a" 2>/dev/null; then
+                echo 'FAIL: a survivor that later cleared passed' >&2
+                exit 1
+            fi
+            [ "$passes:$failures" = 0:1 ]
+        else
+            _recovery_post_op fixture "$a"
+            [ "$passes:$failures" = 1:0 ]
+        fi
+    )
+done
 identity=$(printf '%064d\n%064d' 1 2)
 recovery_identity_matches "$identity" "$identity"
 if recovery_identity_matches "$identity" "$(printf '%064d\n%064d' 1 3)"; then exit 1; fi

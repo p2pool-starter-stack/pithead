@@ -93,12 +93,14 @@ recovery_identity_matches() {
 _recovery_post_op() {
     local label="$1" before="$2" until=$((SECONDS + 120)) after
     while [ "$SECONDS" -lt "$until" ]; do
-        if after=$(_recovery_project_ids) && recovery_ids_disjoint "$before" "$after"; then
+        if after=$(_recovery_project_ids); then
+            recovery_ids_disjoint "$before" "$after" || break
             ok "$label: no pre-operation project container survives"
             return 0
         fi
         sleep 5
     done
+    printf 'pre-operation ids:\n%s\ncensus:\n%s\n' "$before" "${after:-empty or unreadable}" >&2
     bad "$label: no pre-operation project container survives"
     return 1
 }

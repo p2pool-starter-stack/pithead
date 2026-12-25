@@ -792,7 +792,8 @@ A, installs the candidate into B with `os-update` and waits for B to commit itse
 `config-reset -y` and wizard setup. The reset runs through `reset-config-probe.sh` with its
 unmount retry off, so Compose shutdown must exit 0 on its first attempt. It records every
 project container ID, including stopped instances, and requires each of them to be gone
-before provisioning, after setup and after the extra reboots. An unreadable engine fails.
+before provisioning, after setup and after the extra reboots. The first readable census decides;
+an engine that stays unreadable fails.
 
 Monero and Tari chain sentinels, the machine identity and the Tor hidden-service keys must
 survive. The dashboard must own the web ports, B must remain committed, and A must still
