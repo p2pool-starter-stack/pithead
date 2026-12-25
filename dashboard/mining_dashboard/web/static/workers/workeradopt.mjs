@@ -33,7 +33,7 @@ export class AdoptRigForm extends Component {
     super(props);
     this.state = {
       host: props.ip || "",
-      rigId: props.rigId || "",
+      rigId: /^[0-9a-f]{32}$/.test(props.rigId || "") ? props.rigId : "",
       apiPort: DEFAULT_API_PORT,
       controlPort: DEFAULT_CONTROL_PORT,
       token: "",
