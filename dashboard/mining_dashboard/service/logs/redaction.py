@@ -13,9 +13,7 @@ def load_rules(path=PATTERN_FILE):
         if not match:
             raise ValueError(f"{path.name}:{number}: not an s/PATTERN/REPLACEMENT/g command")
         pattern, replacement = match.groups()
-        rules.append(
-            (re.compile(pattern.replace(_POSIX_SPACE, r"\s"), re.ASCII | re.MULTILINE), replacement)
-        )
+        rules.append((re.compile(pattern.replace(_POSIX_SPACE, r"\s"), re.ASCII), replacement))
     return tuple(rules)
 
 
@@ -23,6 +21,7 @@ _RULES = load_rules()
 
 
 def redact_line(line):
+    parts = line.split("\n")
     for pattern, replacement in _RULES:
-        line = pattern.sub(replacement, line)
-    return line
+        parts = [pattern.sub(replacement, part) for part in parts]
+    return "\n".join(parts)

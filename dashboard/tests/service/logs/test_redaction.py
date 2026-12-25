@@ -45,6 +45,11 @@ def test_an_assignment_followed_by_another_line_is_redacted_like_sed_does():
     assert redaction.redact_line("PASSWORD=ab\ncd") == "PASSWORD=[redacted]\ncd"
 
 
+def test_a_flag_rule_does_not_reach_across_lines():
+    line = "--rpc-login x\n--tls-fingerprint S3ntinel"
+    assert redaction.redact_line(line) == "--rpc-login [redacted]\n--tls-fingerprint [redacted]"
+
+
 def test_a_long_word_with_no_assignment_is_redacted_in_linear_time():
     line = "KEY" * 30000
     started = time.monotonic()
