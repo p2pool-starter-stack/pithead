@@ -277,7 +277,7 @@ control_carried_ssh() { # <staged-file>
     jq -e --slurpfile live "$CONFIG_FILE" '($live[0] | has("ssh")) and (.ssh == $live[0].ssh)' "$1" >/dev/null 2>&1
 }
 
-control_carried_tor_egress() { # <staged-file>
+control_carried_tor_egress() {
     jq -e --slurpfile live "$CONFIG_FILE" '((.network | type) == "object" and (.network | has("tor_egress_firewall")) and .network.tor_egress_firewall == false) and (($live[0].network | type) == "object" and ($live[0].network | has("tor_egress_firewall")) and $live[0].network.tor_egress_firewall == false)' "$1" >/dev/null 2>&1
 }
 
