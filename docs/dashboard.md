@@ -1888,8 +1888,9 @@ install updates with `git pull`. If the upgrade fails, the result says so in the
 release lookup or bundle download changes nothing; a failure in `pithead upgrade` before it starts
 the new containers leaves the previous ones as they were; once they are started, a failed start or an
 unhealthy service on the versioned layout restarts the previous release's stack. In place, the
-containers already recreated run the new images and any others stay on the previous ones. The last line of the log
-names each unhealthy service, or gives Compose's own reason for a failed start. On a host, the result keeps the
+containers already recreated run the new images and any others stay on the previous ones. When the new
+containers fail to start or a service stays unhealthy, the last line of the log gives Compose's own
+reason or names every service that was not healthy, with its status. On a host, the result keeps the
 recovery command separate from the upgrade log. On an appliance, the card labels the tail as the
 machine's own log and does not show the host-only command or backup paths. There is no automatic
 rollback for an in-place upgrade — the images of the previous release stay on disk, and

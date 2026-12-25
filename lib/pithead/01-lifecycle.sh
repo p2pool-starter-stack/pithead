@@ -224,7 +224,9 @@ compose_up_checked() {
         esac
         break
     done
-    COMPOSE_UP_ERROR=$(awk 'NF { l = $0 } END { print substr(l, 1, 300) }' <<<"$out" | tr -d '[:cntrl:]\\')
+    COMPOSE_UP_ERROR=$(awk 'NF { last = $0 }
+        NF && !/\[(pithead|WARNING)\]|^ *(Container|Network|Volume|Image) / { reason = $0 }
+        END { print substr(reason == "" ? last : reason, 1, 300) }' <<<"$out" | tr -d '[:cntrl:]\\')
     explain_subnet_collision "$out"
     return "$rc"
 }

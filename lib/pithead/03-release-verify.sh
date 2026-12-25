@@ -150,9 +150,9 @@ wait_services_healthy() {
         for i in "${!svcs[@]}"; do
             case "${state[$i]}" in healthy | none) continue ;; esac
             [ "${svcs[$i]}" = p2pool ] && container_state_is_stopped "${state[$i]}" && continue
+            UNHEALTHY_SERVICES="${UNHEALTHY_SERVICES:+$UNHEALTHY_SERVICES, }${svcs[$i]} (status: ${state[$i]})"
             if [ "$elapsed" -ge "${bound[$i]}" ]; then
                 warn "Upgrade: ${svcs[$i]} did not become healthy within ${bound[$i]}s (status: ${state[$i]})."
-                UNHEALTHY_SERVICES="${UNHEALTHY_SERVICES:+$UNHEALTHY_SERVICES, }${svcs[$i]} (status: ${state[$i]})"
                 failed=1
             fi
         done
@@ -284,7 +284,7 @@ stack_upgrade() {
     fi
     if ! wait_services_healthy; then
         restore_previous_stack
-        error "Upgrade aborted: not healthy within the time limit: ${UNHEALTHY_SERVICES:-see the warning above}."
+        error "Upgrade aborted: not healthy when the time limit ran out: ${UNHEALTHY_SERVICES:-see the warning above}."
     fi
     update_current_symlink
     provision_control_runner steal

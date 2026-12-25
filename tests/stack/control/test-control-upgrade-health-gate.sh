@@ -157,7 +157,7 @@ upg_abort_tail() {
             "compose ps") echo "cid-$5" ;;
             "inspect --format")
                 case "$4" in
-                cid-tor) echo "running healthy 60 30 3" ;;
+                cid-tor) echo "restarting starting 600 30 5" ;;
                 cid-p2pool) echo "restarting starting 2 0 0" ;;
                 *) echo "running unhealthy 2 0 0" ;;
                 esac
@@ -169,7 +169,7 @@ upg_abort_tail() {
             remove_deactivated_profile_containers() { :; }
             resolve_pull_policy() { echo never; }
             compose_up() {
-                printf 'Container p2pool Started\ndependency failed to start: container \033[31mtor\033[0m is unhealthy\n\n'
+                printf 'Container p2pool Started\ndependency failed to start: container \033[31mtor\033[0m is unhealthy\n\n Container monerod Started\n\033[1;33m[WARNING]\033[0m rename tor\n'
                 return 1
             }
         fi
@@ -179,7 +179,7 @@ upg_abort_tail() {
 }
 abort_tail=$(upg_abort_tail gate)
 assert_contains "the abort's result tail names every unhealthy service and its status (#4393)" "$abort_tail" \
-    "Upgrade aborted: not healthy within the time limit: dashboard (status: unhealthy), p2pool (status: restarting)."
+    "Upgrade aborted: not healthy when the time limit ran out: dashboard (status: unhealthy), p2pool (status: restarting), tor (status: restarting)."
 assert_not_contains "the previous release's output pushed the gate's own warning out of the tail (#4393)" "$abort_tail" "WARN: Upgrade:"
 abort_tail=$(upg_abort_tail compose)
 assert_contains "a failed compose start keeps Compose's own reason in the result tail (#4393)" "$abort_tail" \
