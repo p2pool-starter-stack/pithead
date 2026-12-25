@@ -21,7 +21,7 @@ _tari_wallet_state() {
     _ssh "podman inspect tari-wallet --format '{{.State.Running}} {{.RestartCount}}'" 2>/dev/null | tr -d '\r'
 }
 
-tari_wallet_log_tail() { # <lines>
+tari_wallet_log_tail() {
     _ssh "podman logs --tail $1 tari-wallet 2>&1" 2>/dev/null | tr -d '\r' | os_redact_addr | sed 's/^/     | /'
 }
 
