@@ -30,10 +30,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 ### Fixed
 
 - A remote Monero node set by host name or public IP address no longer leaves a stack not mining
-  without a reason. `setup`, `apply`, restore and dashboard changes refuse such an address and name
-  the private ranges to use. A stack that already has one keeps mining after the update: `upgrade`
-  and `./pithead doctor` warn, and the dashboard's Node Health row says what to change. Tari is not
-  affected (#4924).
+  without a reason. `setup`, `apply` and dashboard changes refuse such an address and name the
+  private ranges to use. A stack that already has one keeps mining after the update, and a backup
+  that holds one still restores: `upgrade`, `restore` and `./pithead doctor` warn, and the
+  dashboard's Node Health row says what to change. Tari is not affected (#4924).
 - On a Docker install with a `*_lan_access` switch on, `monerod` and `tari` come back after a Docker
   restart or a stop and start with no reboot in between: `pithead up` starts
   `pithead-lan-hold.service`, and `docker.service` now wants it (#4695).

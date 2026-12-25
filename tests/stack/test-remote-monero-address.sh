@@ -7,6 +7,8 @@ mkdir -p "$RMA/bin"
 cp "$STACK" "$RMA/pithead" && chmod +x "$RMA/pithead"
 cp -R "$(dirname "$STACK")/build" "$RMA/build"
 make_stubs "$RMA/bin"
+rma_onion=$(printf 'a%.0s' {1..56})
+sed -i -E "s/\"(mona|taria|p2pa)\.onion\"/\"$rma_onion.onion\"/" "$RMA/bin/docker"
 rma_config() {
     jq -n --arg w "$WALLET" --arg t "$VALID_TARI" --arg h "$1" --arg th "${2:-}" '{
         monero:{mode:"remote",wallet_address:$w,remote:{host:$h}},
@@ -54,7 +56,71 @@ assert_rc "the boot render keeps a machine that already names its node by host n
 assert_contains "the boot render says what to change" "$rma_out" "[WARNING] monero.remote.host \"node.example\" $RMA_TEXT"
 assert_eq "the boot render keeps the configured node" "$(run_sourced "$RMA" env_get_file "$RMA/.env" MONERO_NODE_HOST)" "node.example"
 assert_contains "doctor warns about the stored name" "$(rma_run doctor)" "monero.remote.host \"node.example\" $RMA_TEXT"
+rma_out=$(run_sourced "$RMA" eval 'check_prerequisites() { :; }; preflight_resources() { exit 0; }; setup_confirmed' 2>&1)
+assert_rc "setup on a provisioned machine still refuses the stored name" "$?" "1"
+assert_contains "that refusal names the field and the value" "$rma_out" "[ERROR] monero.remote.host \"node.example\" $RMA_TEXT"
 jq '.monero.mode = "local"' "$RMA/config.json" >"$RMA/c.tmp" && mv "$RMA/c.tmp" "$RMA/config.json"
 assert_not_contains "doctor ignores the stored name on a local node" "$(rma_run doctor)" "$RMA_TEXT"
-unset RMA RMA_TEXT rma_out rma_got rma_host
-unset -f rma_config rma_run rma_class
+
+cat >"$RMA/bin/sudo" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = "chown" ] && exit 0
+exec "$@"
+EOF
+mkdir -p "$RMA/data/tor" "$RMA/data/dashboard" "$RMA/esp"
+printf 'KEY\n' >"$RMA/data/tor/hs_ed25519_secret_key"
+rma_stored() { run_sourced "$RMA" env_get_file "$RMA/.env" "$1"; }
+rma_backup() {
+    rma_config "$1"
+    rma_run render >/dev/null
+    rm -rf "$RMA/backups"
+    PITHEAD_BACKUP_PASSPHRASE=hunter2 rma_run backup -y >/dev/null
+    rma_config 192.168.50.10
+    rma_run render >/dev/null
+}
+rma_restore() { PITHEAD_BACKUP_PASSPHRASE=hunter2 rma_run restore -y "$RMA"/backups/pithead-backup-*.tar.gz.enc; }
+rma_backup 9.9.9.9
+rma_out=$(rma_restore)
+assert_rc "a command-line restore accepts a stored public address" "$?" "0"
+assert_contains "the command-line restore says what to change" "$rma_out" "[WARNING] monero.remote.host \"9.9.9.9\" $RMA_TEXT"
+assert_eq "the command-line restore keeps the stored address" "$(rma_stored MONERO_NODE_HOST)" "9.9.9.9"
+
+rma_backup node.example
+cp "$RMA"/backups/pithead-backup-*.tar.gz.enc "$RMA/esp/pithead-restore.enc"
+printf 'hunter2' >"$RMA/esp/pithead-restore-pass"
+rm -f "$RMA/config.json" "$RMA/.env"
+rma_out=$(PATH="$RMA/bin:$PATH" PITHEAD_PRESEED_DIR="$RMA/esp" run_sourced "$RMA" consume_preseed_restore 2>&1)
+assert_rc "a restore at setup accepts a stored name" "$?" "0"
+assert_eq "the restored machine is not provisioned yet" "$(rma_stored DEPLOYMENT_COMPLETED)" "false"
+cp "$RMA/config.json" "$RMA/restored.json"
+rma_config other.example
+rma_out=$(rma_run setup --skip-deps --skip-optimize)
+assert_rc "setup after a restore still refuses a different name" "$?" "1"
+cp "$RMA/restored.json" "$RMA/config.json"
+rma_out=$(rma_run setup --skip-deps --skip-optimize)
+assert_rc "setup after a restore keeps the restored name" "$?" "0"
+assert_contains "setup after a restore says what to change" "$rma_out" "[WARNING] monero.remote.host \"node.example\" $RMA_TEXT"
+assert_eq "the restored machine keeps its node" "$(rma_stored MONERO_NODE_HOST)" "node.example"
+
+RMA_WIZARD='rma_submit() { [ ! -e "$RMA/submitted" ] || exit 9; : >"$RMA/submitted"; cp "$RMA/restored.json" "$RMA/config.json"; }; wizard_issue_file() { printf "%s/console.issue" "$PWD"; }; agetty() { :; }; container_engine() { echo true; }; export_build_provenance() { :; }; stage_wizard_spool() { :; }; load_baked_images() { :; }; preseed_token() { return 1; }; wizard_mint_token() { echo token; }; wizard_keep_requested() { return 1; }; firstboot_consume_rig() { return 2; }; firstboot_consume_restore() { [ "$RMA_REC" = 0 ] || return "$RMA_REC"; rma_submit; }; firstboot_consume_spool() { rma_submit; }; _resolve_host_ips() { echo "$1" >>"$RMA/lookups"; echo 192.168.50.10; }; preflight_remote_nodes() { :; }; ensure_appliance_dashboard_password() { :; }; apply_appliance_defaults() { :; }; wizard_spool_has() { return 0; }; wizard_spool_publish() { [ "$2" != error.txt ] || cat; }; record_machine_role() { :; }; setup_confirmed() { echo setup-reached; }; control_audit_provisioned() { return 0; }; firstboot_wizard'
+rma_wizard() {
+    rm -f "$RMA/config.json" "$RMA/lookups" "$RMA/submitted"
+    mkdir -p "$RMA/data/firstboot"
+    RMA="$RMA" RMA_REC="$1" PITHEAD_PRESEED_DIR="$RMA/none" PITHEAD_INSTALL_BIN=/nonexistent PITHEAD_REGISTRY=registry STACK_VERSION=dev \
+        PATH="$RMA/bin:$PATH" run_sourced "$RMA" eval "$RMA_WIZARD" 2>&1
+}
+rma_out=$(rma_wizard 0)
+assert_rc "the setup page accepts a restored name" "$?" "0"
+assert_contains "the restored name reaches setup" "$rma_out" "setup-reached"
+assert_eq "the setup page does not look the restored name up" "$([ -e "$RMA/lookups" ] || echo none)" "none"
+rma_out=$(rma_wizard 2)
+assert_rc "the setup page refuses the same name when it is typed in" "$?" "9"
+assert_contains "the refusal of a typed name says what to change" "$rma_out" "$RMA_TEXT"
+printf '{"monero":{"mode":"remote","remote":{"host":"node.example"}},"tari":{"mode":"remote","remote":{"host":"169.254.169.254"}}}' >"$RMA/tari.json"
+PITHEAD_CONFIG_RESTORED=1 run_sourced "$RMA" remote_node_addresses_allowed "$RMA/tari.json" >/dev/null 2>&1
+assert_rc "a restore still checks the Tari node address" "$?" "1"
+printf '{"monero":{"mode":"remote","remote":{"host":"169.254.169.254"}}}' >"$RMA/tari.json"
+PITHEAD_CONFIG_RESTORED=1 run_sourced "$RMA" remote_node_addresses_allowed "$RMA/tari.json" >/dev/null 2>&1
+assert_rc "a restore still refuses a link-local Monero address" "$?" "1"
+unset RMA RMA_TEXT RMA_WIZARD rma_onion rma_out rma_got rma_host
+unset -f rma_config rma_run rma_class rma_stored rma_backup rma_restore rma_wizard

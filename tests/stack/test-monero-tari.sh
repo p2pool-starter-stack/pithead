@@ -262,8 +262,6 @@ esac
 pw1="$(run_sourced "$V" env_get_file "$V/.env" WALLET_RPC_PASSWORD)"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_eq "wallet-rpc password preserved across apply" "$(run_sourced "$V" env_get_file "$V/.env" WALLET_RPC_PASSWORD)" "$pw1"
-# (3) REMOTE node + view key -> refused loudly (Phase 1 is local-only; scanning a third-party node
-# changes the trust story).
 seed_env
 printf '{ "monero": {"mode":"remote","remote":{"host":"192.168.50.10"},"wallet_address":"%s","node_username":"u","node_password":"p","view_key":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" "$VIEWKEY" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
@@ -442,21 +440,13 @@ printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","n
 out="$(cd "$V" && DOCKER_LOG="$SWLOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "tari local-to-remote switch applies cleanly" "$?" "0"
 assert_contains "switch removes the deactivated tari container" "$(cat "$SWLOG")" "compose rm -sf tari wallet-rpc tari-wallet"
-# The removal must precede the recreate up — the point is the old node never runs beside the
-# remote-mode p2pool, not that it eventually disappears.
 assert_contains "tari removal happens before the recreate up" "$(sed '/compose up --pull never -d --remove-orphans/q' "$SWLOG")" "compose rm -sf tari wallet-rpc tari-wallet"
-# (3) monerod rides the same guard on a monero local→remote switch.
 seed_env
 printf '{ "monero": {"mode":"remote","remote":{"host":"192.168.50.10"},"wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
 : >"$SWLOG"
 out="$(cd "$V" && DOCKER_LOG="$SWLOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "monero local-to-remote switch applies cleanly" "$?" "0"
 assert_contains "switch removes the deactivated monerod container" "$(cat "$SWLOG")" "compose rm -sf monerod wallet-rpc tari-wallet"
-# (4) Reverse switch, tari remote→local (#822): the freshly-reactivated profile's service must be
-# left alone by the reconcile — only the still-off profiles (monerod stays remote, both payout
-# wallets off) reconcile — and the recreate up must run with local_tari back in the committed
-# profile list, which is what brings the tari container up again. First commit a tari-remote .env
-# so the switch back is a real transition.
 printf '{ "monero": {"mode":"remote","remote":{"host":"192.168.50.10"},"wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'","mode":"remote","remote":{"host":"tari.example.com"}}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "tari remote baseline applies cleanly" "$?" "0"

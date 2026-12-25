@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from mining_dashboard.web.views.views import build_pool_network
 
 
@@ -44,6 +46,21 @@ class TestMoneroCardView:
         h = build_pool_network({"monero_sync": {"health": verdict}}, _metrics())["monero"]["health"]
         assert h["level"] == "unknown"
         assert "monero.remote.host is not a private IP address" in h["status"]
+
+    async def test_a_down_private_node_never_reads_as_a_refused_address(self, _metrics):
+        import mining_dashboard.collector.logs as logs
+        from mining_dashboard.service.health.monero_health import MoneroChainHealth
+
+        with (
+            patch.object(logs, "MONERO_NODE_HOST", "192.168.50.10"),
+            patch.object(logs, "MONERO_RPC_URL", "http://192.168.50.10:18081"),
+            patch.object(logs._monero_client, "get_sync_status", return_value=None),
+        ):
+            down = await logs.get_monero_sync_status()
+        verdict = MoneroChainHealth().observe(down, local=False)
+        h = build_pool_network({"monero_sync": {"health": verdict}}, _metrics())["monero"]["health"]
+        assert "Node not answering" in h["status"]
+        assert "Not read" not in h["status"]
 
 
 def test_syncing_health_never_claims_at_tip_and_keeps_peer_numbers():

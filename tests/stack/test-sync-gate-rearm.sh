@@ -45,8 +45,6 @@ rm -f "$RG_MARK"
 assert_eq "simultaneous changes re-arm" "$(rg_apply '"mode":"remote","remote":{"host":"192.168.50.10"}' '' mini)" "rc=0 marked"
 assert_eq "Monero reset wins over Tari" "$(cat "$RG_MARK")" ""
 rm -f "$RG_MARK"
-# A recreate that failed after the commit is retried on an unchanged .env: the retry marker carries
-# the re-arm, so the retry still plants it; a retry with nothing to re-arm plants nothing.
 printf 'rearm-tari-only\n' >"$V/.env.apply-incomplete"
 assert_eq "a retried Tari recreate succeeds" "$(rg_apply '"mode":"remote","remote":{"host":"192.168.50.10"}' '' mini)" "rc=0 marked"
 assert_eq "retry preserves Tari-only scope" "$(cat "$RG_MARK")" tari-only
@@ -57,8 +55,6 @@ assert_eq "the successful retry clears its retry marker" "$([ -e "$V/.env.apply-
 rm -f "$RG_MARK"
 : >"$V/.env.apply-incomplete"
 assert_eq "a retry with no node change leaves the gate alone" "$(rg_apply '"mode":"local"' '' mini)" "rc=0 none"
-# A symlink planted at the marker path (the dashboard's uid owns the directory) is replaced, never
-# followed: its target keeps its content, and the gate is still re-armed by a regular file.
 printf 'keep\n' >"$V/rg-target"
 ln -s "$V/rg-target" "$RG_MARK"
 assert_eq "a planted marker symlink is replaced on re-arm" "$(rg_apply '"mode":"remote","remote":{"host":"192.168.50.10"}' '' mini)" "rc=0 marked"
@@ -71,8 +67,6 @@ assert_eq "a directory at the marker path fails the apply" "$(rg_apply '"mode":"
 assert_eq "the failed re-arm is kept for the retry" "$(cat "$V/.env.apply-incomplete" 2>/dev/null)" rearm-sync-gate
 assert_eq "the planted directory is untouched" "$(ls "$RG_MARK")" keep
 rm -rf "$RG_MARK" "$V/.env.apply-incomplete"
-# A failed publication must not let a stale Tari-only marker stand in for a full reset: with the
-# directory read-only and the privileged retry denied, apply aborts before recreation and keeps its retry marker.
 cp "$V/bin/sudo" "$V/sudo.stub" && chmod +x "$V/sudo.stub" && printf '#!/usr/bin/env bash\n[ "${2:-}" = bash ] || [ "${1:-}" = bash ] && exit 1\nexec "%s" "$@"\n' "$V/sudo.stub" >"$V/bin/sudo"
 mkdir -p "$V/data/dashboard" && printf 'tari-only\n' >"$RG_MARK" && chmod 555 "$V/data/dashboard"
 assert_eq "a failed full reset aborts the apply" "$(rg_apply '"mode":"remote","remote":{"host":"192.168.50.10"}' '' mini | cut -d" " -f1)" "rc=1"

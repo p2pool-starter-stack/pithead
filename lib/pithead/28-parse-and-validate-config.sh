@@ -169,7 +169,7 @@ parse_and_validate_config() {
         is_valid_host "$MONERO_REMOTE_HOST" || error "monero.remote.host must be a hostname or IP literal (letters, digits, and . : _ - only, ≤253 chars). Got \"$MONERO_REMOTE_HOST\"."
         local host_refusal
         if host_refusal=$(monero_remote_host_refusal "$MONERO_REMOTE_HOST"); then
-            [ "${PITHEAD_CONFIG_SET:-0}" != 1 ] || error "$host_refusal"
+            [ "${PITHEAD_CONFIG_SET:-0}" != 1 ] || [ "${PITHEAD_CONFIG_RESTORED:-0}" = 1 ] || error "$host_refusal"
             warn "$host_refusal"
         fi
         MONERO_REMOTE_RPC_PORT=$(jq -r '.monero.remote.rpc_port // 18081' "$CONFIG_FILE")

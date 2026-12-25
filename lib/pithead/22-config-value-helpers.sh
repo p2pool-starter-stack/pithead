@@ -25,11 +25,6 @@ monero_remote_host_refusal() {
     printf 'monero.remote.host "%s" is not a private IP address (10.x, 172.16-31.x, 192.168.x, 100.64-127.x or fc00::/7). Set the private IP address of the node on the Configuration view, or in config.json and run ./pithead apply.' "$1"
 }
 
-# A bare TCP port, 1–65535, no leading zero. Used to validate dashboard.port (#740) before it is
-# rendered into the Caddyfile site address — the digits-only shape also guarantees no space/newline/`{`
-# can slip in and break the Caddyfile or inject a directive, the same threat is_valid_host guards for
-# the host. The `[1-9]` lead rejects a leading zero (e.g. `0899`), which would otherwise reach `-le`
-# as an invalid octal literal and error instead of cleanly failing.
 is_valid_port() {
     [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$1" -le 65535 ]
 }

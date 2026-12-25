@@ -251,14 +251,10 @@ firstboot_wizard() {
                 continue
             fi
             if [ "$rec" -eq 0 ] || firstboot_consume_spool "$spool" "$candidate"; then
-                # Every candidate keeps the address safety floor; a restored archive skips only
-                # the later release's live reachability probe (#2230).
-                local pf_err
-                if ! pf_err=$(remote_node_addresses_allowed "$candidate") || { [ "$rec" -ne 0 ] && ! pf_err=$(preflight_remote_nodes "$candidate"); }; then
+                local pf_err restored=$((rec == 0))
+                if ! pf_err=$(PITHEAD_CONFIG_RESTORED=$restored remote_node_addresses_allowed "$candidate") || { [ "$rec" -ne 0 ] && ! pf_err=$(preflight_remote_nodes "$candidate"); }; then
                     printf '%s' "$pf_err" | tail -c 300 | wizard_spool_publish "$spool" error.txt cat
                     wizard_publish_retry_config "$spool" "$candidate" "$installer" 2>/dev/null
-                    # Same bare-keep hazard as a rejected restore: the config candidate is gone,
-                    # so a staged keep install-request would install WITHOUT it on the next pass.
                     clear_setup_candidate "$candidate" || true
                     rm -f "$spool/install-request"
                     wizard_clear_restore_state "$rec" "$spool" "$restore_spool" || return 1
@@ -269,16 +265,8 @@ firstboot_wizard() {
                 log "Configuration accepted — provisioning now."
                 ensure_appliance_dashboard_password "$spool" "$candidate" || error "Could not prepare the dashboard login — provisioning stopped."
                 apply_appliance_defaults "$candidate" || true
-                # The candidate was validated BEFORE those two ran, so until #1066 the config the
-                # operator was told had been accepted was not the config about to be provisioned.
-                # Validate what actually lands: anything the appliance itself injects has to pass
-                # the same gate, and a collision must hand the form back HERE — while the page is
-                # still up — rather than fail after it has gone dark.
                 local post_err
-                # Same isolation the other two validator calls use: a fresh bash so the
-                # validator's own error() exit cannot take this loop with it, and CONFIG_FILE
-                # (readonly) is aimed by the env var rather than reassigned.
-                if ! post_err=$(PITHEAD_CONFIG_FILE="$candidate" PITHEAD_CONFIG_SET=1 bash -c "source '${BASH_SOURCE[0]}' && parse_and_validate_config" 2>&1); then
+                if ! post_err=$(PITHEAD_CONFIG_FILE="$candidate" PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=$restored bash -c "source '${BASH_SOURCE[0]}' && parse_and_validate_config" 2>&1); then
                     printf '%s' "$post_err" | tail -c 300 | wizard_spool_publish "$spool" error.txt cat
                     wizard_publish_retry_config "$spool" "$candidate" "$installer" 2>/dev/null
                     clear_setup_candidate "$candidate" "${candidate}.bak-1x" || true
@@ -288,10 +276,8 @@ firstboot_wizard() {
                     sleep 2
                     continue
                 fi
-                # Rename BEFORE the handoff below (#2350): `(setup)` further down applied it too
-                # late — after the operator had already seen and acked the card naming the OLD box.
                 local DASHBOARD_HOST stratum_addr dash_user dash_pass miner_connection
-                miner_connection=$(wizard_prepare_miner_connection "$candidate" "$installer" "$spool") || error "Could not prepare miner connection credentials safely."
+                miner_connection=$(PITHEAD_CONFIG_RESTORED=$restored wizard_prepare_miner_connection "$candidate" "$installer" "$spool") || error "Could not prepare miner connection credentials safely."
                 DASHBOARD_HOST=$(resolve_default "$(jq -r '.dashboard.host // empty' "$candidate" 2>/dev/null)" "")
                 reconcile_appliance_hostname
                 stratum_addr="stratum+$(jq -r 'if .p2pool.stratum_tls == true then "ssl" else "tcp" end' "$candidate")://$(hostname).local:$(jq -r '.p2pool.stratum_port // 3333' "$candidate" 2>/dev/null || echo 3333)"

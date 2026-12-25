@@ -743,13 +743,16 @@ To connect to an external Monero node instead of running one locally, set `moner
   choices have separate scoped firewall exceptions (see [Privacy](privacy.md)).
 - `monero.remote.host` must be that node's private IP address: `10.0.0.0/8`, `172.16.0.0/12`,
   `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`. The dashboard reads the node without a proxy, so it
-  never looks a name up or contacts a public address. `setup`, `apply`, restore and dashboard changes
+  never looks a name up or contacts a public address. `setup`, `apply` and dashboard changes
   refuse a host name or a public address. The browser setup page is the one exception: it accepts a
   name on your network and stores the address that name has at that moment.
-- A stack that already has a name or a public address there keeps mining after an update, because
-  P2Pool uses the address itself. `render`, `upgrade` and `./pithead doctor` warn, and the dashboard's
-  Node Health row says **Not read**, until you set the private IP address. Do that first: until then
-  every other configuration change is refused, and so is restoring a backup that holds the old address.
+- A stack that already has a name or a public address there keeps mining after an update if the egress
+  firewall lets P2Pool reach the node, because P2Pool uses the address itself. A backup that holds such
+  an address still restores. `render`, `upgrade`, `restore` and `./pithead doctor` warn, and the
+  dashboard's Node Health row says **Not read**, until you set the private IP address. Do that first:
+  until then every other configuration change is refused. If such a node fails, `xmrig-proxy` stops only
+  once P2Pool's last ZMQ message is older than `P2POOL_ZMQ_STALE_SEC` (10 minutes) and the 90-second
+  wait has passed; with a private address it stops after those 90 seconds.
 - If the remote node requires RPC authentication, set `monero.node_username` / `node_password`
   to match it; otherwise leave them out.
 - `apply` writes the selected local or remote endpoint to `.env` as `MONERO_RPC_URL`; scripts that

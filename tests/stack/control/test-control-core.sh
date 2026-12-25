@@ -369,11 +369,7 @@ jq -n --arg w "$WALLET" --arg id "$UUID3" '{id:$id, action:"preview", actor:"adm
                auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS/$UUID3.json"
 run_pending >/dev/null
 assert_eq "reserved-node preview status" "$(jq -r '.status' "$RESULTS/$UUID3.json" 2>/dev/null)" "previewed"
-# CONFIRM (39-describe-change.sh's node-endpoint row) counts toward `destructive`, same as DEST.
 assert_eq "reserved-node preview is destructive (CONFIRM tier)" "$(jq -r '.destructive' "$RESULTS/$UUID3.json" 2>/dev/null)" "true"
-# The reachability probe, not the approval envelope, is the compensating control for this tier
-# (#1888/#1920): only a DEST row or a CONTROL_DASHBOARD_APPROVAL_KEYS key sets approval_required,
-# and neither fires for a same-mode endpoint repoint — so this must read false, not true.
 assert_eq "reserved-node preview does not demand the approval envelope" "$(jq -r '.approval_required' "$RESULTS/$UUID3.json" 2>/dev/null)" "false"
 assert_eq "monero endpoint named in preview_values" \
     "$(jq -r '.preview_values[] | select(.key=="monero.remote.host") | .new' "$RESULTS/$UUID3.json" 2>/dev/null)" "192.168.50.11"

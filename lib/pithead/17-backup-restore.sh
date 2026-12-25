@@ -322,8 +322,7 @@ stack_restore() {
     log "Restoring from $archive_source ..."
     restore_commit_stage
 
-    # Refresh auxiliary generated files and ownership under the mutation lock.
-    PITHEAD_CONFIG_SET=1 parse_and_validate_config
+    PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=1 parse_and_validate_config
     load_preserved_state
     resolve_dashboard_host
     DEPLOYMENT_COMPLETED=$(env_get DEPLOYMENT_COMPLETED) render_env
