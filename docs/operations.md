@@ -851,7 +851,8 @@ with `cap_drop: ALL` and no `CAP_DAC_OVERRIDE`, so a 600 file would leave it per
 its bind mount for the rest of the appliance's life (#2329).
 
 `./pithead restore` copies the archive once into a private staging directory, so every check and
-the extraction read the same bytes; that directory is removed when restore exits.
+the extraction read the same bytes. Restore removes that directory when it exits, but not after
+`kill -9` or a power loss.
 
 If `./pithead restore` fails, or is interrupted, while it installs a fixed file, clears the dashboard
 database sidecars or copies a data directory, it puts `config.json`, `.env` and the `Caddyfile` back
@@ -861,6 +862,20 @@ failed holds a mix of archive and previous files, and dashboard database sidecar
 removed. A failure after the
 last data directory is copied leaves the restored files in place. A previous file restore cannot put
 back stays beside its original name as a `.restore-old` copy, and restore names that copy.
+
+After a `./pithead restore` that was interrupted, killed or cut off by a power loss, look beside
+`config.json`, `.env` and the `Caddyfile` for files it left behind:
+
+- `config.json.restore-old.*`, `.env.restore-old.*` and `Caddyfile.restore-old.*` are the versions from
+  before the restore. `kill -9` and a power loss put nothing back, so the file in place can be the
+  archive's version and the copy your only previous one. A copy that restore was still writing can be
+  incomplete. Compare each copy with the file in place, and keep the version you want before you
+  delete the copy.
+- `config.json.pithead.*`, `.env.pithead.*` and `Caddyfile.pithead.*` are the archive's versions, which
+  restore had not finished installing. Delete them.
+
+Then delete the leftover staging directory, a `tmp.*` directory under `$TMPDIR` or `/tmp` that contains
+`.archive`. All of these can hold secrets, and neither the next restore nor `config-reset` removes them.
 
 When the administrative archive contains `mining_data.db`, restore removes the destination's
 WAL, shared-memory and rollback-journal sidecars before copying the archived database and its
