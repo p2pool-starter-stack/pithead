@@ -14,7 +14,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 ### Added
 
 - The KVM `image-upgrade` phase has a local-chain leg (#2225): with `PITHEAD_OS_LOCAL_CHAIN_ROOT` set it upgrades a clone of a synced Monero chain and asserts the chain-data sentinel, the LMDB directory, no resync and the rollback net; with the key unset it records one counted skip.
-- The **Stack Topology & Egress** panel shows the host's own traffic: a scope pill, host-OS nodes for time sync, OS and release fetches and image pulls, a warning when the host audit counted flows outside the allowlist, and a not-observed notice when the audit table is not loaded. `GET /api/system/egress-audit` and `egress_audit` in `/api/state` expose the counters (#4415, #4416, #4417).
+- The **Stack Topology & Egress** panel shows the host's own traffic: a scope pill, host-OS nodes for time sync, OS and release fetches and image pulls, a count of the new outbound packets the host audit saw (expected traffic such as time sync, updates and image pulls included; nothing is blocked), and a not-observed notice when the audit table is not loaded. The audit loads on the appliance and on source checkouts, not on release-bundle installs. `GET /api/system/egress-audit` and `egress_audit` in `/api/state` expose the counters (#4415, #4416, #4417, #4935).
 - With `tor.auto_heal`, a Tor stuck at 95% bootstrap with no circuit and an up guard (a relay refusing circuit creation) is cured by a guard rotation (`DROPGUARDS`) on the NEWNYM budget instead of a refresh that keeps the guards, and the heal never restarts Tor after one (#4121); a saturated circuit-build history still gets the host-gated state reset (#4572).
 - The Tor image now fails to build below the 0.4.9.17 version floor, the version-bump tool refuses a pin below it, and the support bundle's `tor/control.txt` reports the running Tor version, so the floor is auditable from a bundle; the pending-circuit budget behind `MaxClientCircuitsPending 64` is documented and kept (#4263).
 - Rigs take OS updates themselves: `pithead rig-update check` reads the release channel through the
@@ -64,6 +64,8 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - After a boot, the appliance waits up to a minute for an IPv4 address before rendering the
   Caddyfile and certificate, and the address watch now runs while the boot unit is still starting,
   so a late IPv4 address no longer stays out of the Caddyfile until the boot unit finishes (#4599).
+- `apply` with `p2pool.stratum_tls` generates the certificate when `data/proxy-tls` is not writable by
+  the account running it (a root-owned directory, or an account other than uid 1000) (#4341, #4936).
 
 ### Security
 
