@@ -7537,6 +7537,7 @@
         "tests/stack/test-cli-verb-ledger-lock.sh",
         "tests/stack/test-cli.sh",
         "tests/stack/test-config-document.sh",
+        "tests/stack/test-config-subnet.sh",
         "tests/stack/test-config.sh",
         "tests/stack/test-confirm-approval.sh",
         "tests/stack/test-connection-announce.sh",
