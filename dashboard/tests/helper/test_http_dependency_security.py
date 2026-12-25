@@ -39,21 +39,37 @@ def test_chunk_size_line_is_bounded_before_reading_the_body():
 
 
 def test_negative_chunk_size_is_refused_before_the_body_is_buffered():
+    client_closed = threading.Event()
+    request = bytearray()
     with socket.create_server(("127.0.0.1", 0)) as server:
+        server.settimeout(5)
 
         def serve():
             conn, _ = server.accept()
             with conn:
-                conn.recv(65536)
+                conn.settimeout(5)
+                while b"\r\n\r\n" not in request:
+                    request.extend(conn.recv(65536))
+                conn.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-1\r\n")
                 try:
-                    conn.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-1\r\n")
-                    conn.sendall(b"a" * (8 * 1024 * 1024))
-                except OSError:
+                    if not conn.recv(1):
+                        client_closed.set()
+                except ConnectionResetError:
+                    client_closed.set()
+                except TimeoutError:
                     pass
 
         thread = threading.Thread(target=serve, daemon=True)
         thread.start()
-        with pytest.raises(requests.RequestException, match="InvalidChunkLength"):
-            bounded_get(f"http://127.0.0.1:{server.getsockname()[1]}/", timeout=10)
-        thread.join(timeout=10)
+        with requests.Session() as session:
+            session.trust_env = False
+            with pytest.raises(requests.RequestException) as rejection:
+                bounded_get(
+                    f"http://127.0.0.1:{server.getsockname()[1]}/", timeout=10, session=session
+                )
+            thread.join(timeout=10)
     assert not thread.is_alive()
+    assert request, f"the request never reached the server: {rejection.value}"
+    assert b"\r\nAuthorization:" not in request
+    assert client_closed.is_set(), "the client waited for the body before rejecting"
+    assert "InvalidChunkLength" in str(rejection.value)
