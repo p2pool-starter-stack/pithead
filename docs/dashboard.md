@@ -1838,9 +1838,11 @@ the host, with no SSH:
    dir with its data directories outside it — the bundle is extracted into a fresh sibling
    `pithead-v<new>/`, `config.json`, `.env`, and the control spool are carried over, and the new
    dir's `./pithead upgrade` runs; it waits until the dashboard, P2Pool and Tor all report healthy
-   together (Tor gets as long as its own healthcheck allows to bootstrap; a P2Pool that the dashboard
-   is deliberately holding stopped until the chains sync counts as held, not failed), and only then does
-   `current ->` repoint. If a service stays unhealthy or its state cannot be read within that bound,
+   together (Tor gets as long as its own healthcheck allows to bootstrap), and only then does
+   `current ->` repoint. While the dashboard holds the miner until the chains sync, the upgrade starts
+   P2Pool before it can serve miners, so a P2Pool that is stopped, or that keeps running but turns
+   unhealthy, counts as held, not failed; expect that upgrade to wait about three minutes. A P2Pool
+   that keeps restarting still fails. If a service stays unhealthy or its state cannot be read within that bound,
    or Compose fails partway through the restart, the upgrade names the service, leaves `current ->`
    where it was, and restarts the previous release's stack from its own dir with that release's own
    `./pithead up` (its Tor-only egress rules and its own image tags; it pulls no release images
@@ -1890,7 +1892,8 @@ the new containers leaves the previous ones as they were; once they are started,
 unhealthy service on the versioned layout restarts the previous release's stack. In place, the
 containers already recreated run the new images and any others stay on the previous ones. When the new
 containers fail to start or a service stays unhealthy, the last line of the log gives Compose's own
-reason or names whichever of the dashboard, P2Pool and Tor was not healthy, with its status. On a host, the result keeps the
+reason, or names whichever of the dashboard, P2Pool and Tor ran out of time, with its status, and
+separately any that was still within its own limit. On a host, the result keeps the
 recovery command separate from the upgrade log. On an appliance, the card labels the tail as the
 machine's own log and does not show the host-only command or backup paths. There is no automatic
 rollback for an in-place upgrade — the images of the previous release stay on disk, and

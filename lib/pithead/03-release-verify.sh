@@ -111,9 +111,13 @@ verify_release_images() {
     log "All 5 release images verify against their pinned digest (cosign.pub)."
 }
 
+dashboard_holds_miner() {
+    curl -fsS --max-time 3 "http://127.0.0.1:8000/api/state" 2>/dev/null | jq -e '.miner_held == true' >/dev/null 2>&1
+}
+
 wait_services_healthy() {
     local -a svcs=(dashboard p2pool tor) state=() bound=()
-    local i cid line cs hs sp iv rt elapsed=0 started=$SECONDS ok failed
+    local i cid line cs hs sp iv rt elapsed=0 started=$SECONDS ok pending
     for i in "${!svcs[@]}"; do
         state[i]=unknown
         bound[i]=120
@@ -136,27 +140,29 @@ wait_services_healthy() {
                     state[i]=${cs:-unknown}
                 fi
             fi
-            case "${state[$i]}" in
-            healthy | none) ;;
-            created | exited | stopped)
-                [ "${svcs[$i]}" = p2pool ] || ok=0
-                ;;
-            *) ok=0 ;;
-            esac
+            if [ "${svcs[$i]}" = p2pool ]; then
+                case "${state[$i]}" in
+                created | exited | stopped | unhealthy) ! dashboard_holds_miner || state[i]=held ;;
+                esac
+            fi
+            case "${state[$i]}" in healthy | none | held) ;; *) ok=0 ;; esac
         done
         [ "$ok" = 1 ] && break
-        failed=0
+        pending=""
         UNHEALTHY_SERVICES=""
         for i in "${!svcs[@]}"; do
-            case "${state[$i]}" in healthy | none) continue ;; esac
-            [ "${svcs[$i]}" = p2pool ] && container_state_is_stopped "${state[$i]}" && continue
-            UNHEALTHY_SERVICES="${UNHEALTHY_SERVICES:+$UNHEALTHY_SERVICES, }${svcs[$i]} (status: ${state[$i]})"
+            case "${state[$i]}" in healthy | none | held) continue ;; esac
             if [ "$elapsed" -ge "${bound[$i]}" ]; then
                 warn "Upgrade: ${svcs[$i]} did not become healthy within ${bound[$i]}s (status: ${state[$i]})."
-                failed=1
+                UNHEALTHY_SERVICES="${UNHEALTHY_SERVICES:+$UNHEALTHY_SERVICES, }${svcs[$i]} (status: ${state[$i]})"
+            else
+                pending="${pending:+$pending, }${svcs[$i]} (status: ${state[$i]})"
             fi
         done
-        [ "$failed" = 0 ] || return 1
+        if [ -n "$UNHEALTHY_SERVICES" ]; then
+            UNHEALTHY_SERVICES+="${pending:+; still within its own limit: $pending}"
+            return 1
+        fi
         sleep 2
         elapsed=$((elapsed + 2))
         if [ $((SECONDS - started)) -gt "$elapsed" ]; then
@@ -284,7 +290,7 @@ stack_upgrade() {
     fi
     if ! wait_services_healthy; then
         restore_previous_stack
-        error "Upgrade aborted: not healthy when the time limit ran out: ${UNHEALTHY_SERVICES:-see the warning above}."
+        error "Upgrade aborted: not healthy within the time limit: ${UNHEALTHY_SERVICES:-see the warning above}."
     fi
     update_current_symlink
     provision_control_runner steal

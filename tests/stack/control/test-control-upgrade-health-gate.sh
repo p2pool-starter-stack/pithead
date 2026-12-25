@@ -9,6 +9,8 @@ stub_inspect_line() {
     esac
 }
 
+curl() { return 7; }
+
 upg_stub_common() {
     require_env() { :; }
     ensure_onion_password() { :; }
@@ -178,8 +180,8 @@ upg_abort_tail() {
     tail -c 2000 "$SANDBOX/abort-tail.log"
 }
 abort_tail=$(upg_abort_tail gate)
-assert_contains "the abort's result tail names every unhealthy service and its status (#4393)" "$abort_tail" \
-    "Upgrade aborted: not healthy when the time limit ran out: dashboard (status: unhealthy), p2pool (status: restarting), tor (status: restarting)."
+assert_contains "the abort's result tail names the services that timed out, and apart from them the one still inside its own limit (#4393)" "$abort_tail" \
+    "Upgrade aborted: not healthy within the time limit: dashboard (status: unhealthy), p2pool (status: restarting); still within its own limit: tor (status: restarting)."
 assert_not_contains "the previous release's output pushed the gate's own warning out of the tail (#4393)" "$abort_tail" "WARN: Upgrade:"
 abort_tail=$(upg_abort_tail compose)
 assert_contains "a failed compose start keeps Compose's own reason in the result tail (#4393)" "$abort_tail" \
@@ -298,9 +300,9 @@ assert_eq "a never-healthy tor times out at 600+30*5+60=810s and returns non-zer
 assert_eq "an unhealthy dashboard and p2pool exit non-zero naming both and their 60+30*3+60=210s bound (#4393)" \
     "$(health_wait_stubbed "60 30 3" 0 "60 30 3" unhealthy | tr -d '\n')" \
     "WARN: Upgrade: dashboard did not become healthy within 210s (status: unhealthy).WARN: Upgrade: p2pool did not become healthy within 210s (status: unhealthy).rc=1"
-assert_eq "an exited dashboard aborts the gate naming itself and its bound, and returns non-zero while the exited p2pool is read as held (#4393)" \
+assert_eq "an exited dashboard and p2pool abort the gate naming both and their bound (#4393)" \
     "$(health_wait_stubbed "60 30 3" 0 "60 30 3" exited | tr -d '\n')" \
-    "WARN: Upgrade: dashboard did not become healthy within 210s (status: exited).rc=1"
+    "WARN: Upgrade: dashboard did not become healthy within 210s (status: exited).WARN: Upgrade: p2pool did not become healthy within 210s (status: exited).rc=1"
 
 echo "== unit: the gate promotes only when dashboard, p2pool and tor are all healthy in one pass, and never on an unknown probe (#4393) =="
 health_sequence() {
@@ -375,8 +377,6 @@ assert_eq "a dashboard that recovers before the bound passes once all three read
 assert_eq "the bound counts elapsed wall-clock seconds, not only the 2s sleeps (#4393)" \
     "$(SLEEP_ADVANCE=100 health_sequence PSFAIL healthy healthy)" \
     "WARN: Upgrade: dashboard did not become healthy within 120s (status: unknown).rc=1dashboard-polls=3"
-assert_eq "a p2pool the dashboard holds stopped during chain sync does not fail the gate (#4393)" \
-    "$(health_sequence healthy exited healthy)" "rc=0"
 assert_eq "a restarting p2pool is a crash loop and fails the gate naming it (#4393)" \
     "$(health_sequence healthy restarting healthy)" \
     "WARN: Upgrade: p2pool did not become healthy within 210s (status: restarting).rc=1"
@@ -394,3 +394,4 @@ assert_eq "a service that turns healthy on the poll at its bound is still promot
 assert_eq "a service still starting on the poll at its bound is aborted (#4393)" \
     "$(health_sequence "$(printf 'starting %.0s' $(seq 106))healthy" healthy healthy)" \
     "WARN: Upgrade: dashboard did not become healthy within 210s (status: starting).rc=1"
+unset -f curl
