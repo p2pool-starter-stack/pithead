@@ -38,7 +38,6 @@ def compute_topology(
     telegram_enabled,
     price_feed_enabled=False,
     notify_sinks_enabled=False,
-    notify_tor=True,
     notify_sinks_private=False,
     xvb_standby_source="",
     tor_auto_heal=False,
@@ -62,7 +61,6 @@ def compute_topology(
         telegram_enabled=telegram_enabled,
         price_feed_enabled=price_feed_enabled,
         notify_sinks_enabled=notify_sinks_enabled,
-        notify_tor=notify_tor,
         notify_sinks_private=notify_sinks_private,
         xvb_standby_source=xvb_standby_source,
         tor_auto_heal=tor_auto_heal,
@@ -71,7 +69,7 @@ def compute_topology(
         project_donation_note=project_donation_note,
     )
     xvb = _xvb_route(xvb_enabled, xvb_tor)
-    sinks = _notify_route(notify_sinks_enabled, notify_tor, notify_sinks_private)
+    sinks = _notify_route(notify_sinks_enabled, notify_sinks_private)
     standby = _xvb_standby_route(xvb_standby_source)
     sidechain = CLEARNET if p2pool_clearnet else TOR
     monero_kind = "internal" if monero_route == LOCAL else "egress"

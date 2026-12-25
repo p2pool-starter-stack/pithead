@@ -70,7 +70,6 @@ def compute_egress_posture(
     telegram_enabled,
     price_feed_enabled=False,
     notify_sinks_enabled=False,
-    notify_tor=True,
     notify_sinks_private=False,
     xvb_standby_source="",
     tor_auto_heal=False,
@@ -79,7 +78,7 @@ def compute_egress_posture(
     project_donation_note="",
 ):
     xvb = _xvb_route(xvb_enabled, xvb_tor)
-    sinks = _notify_route(notify_sinks_enabled, notify_tor, notify_sinks_private)
+    sinks = _notify_route(notify_sinks_enabled, notify_sinks_private)
     standby = _xvb_standby_route(xvb_standby_source)
     monero_component = {
         "name": "monerod",
@@ -283,7 +282,6 @@ def _shared_knobs():
     all_private = _sinks_all_private(urls)
     return {
         "notify_sinks_enabled": any(u.strip() for u in urls if u),
-        "notify_tor": not all_private,
         "notify_sinks_private": all_private,
         "tor_auto_heal": config.TOR_AUTO_HEAL,
         "tari_explorer": bool(tari_health.TARI_EXPLORER_URL),  # the monitor's own value (#2464)
