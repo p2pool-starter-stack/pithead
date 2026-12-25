@@ -469,12 +469,15 @@ The hardening onion checks live in `tests/integration/lib/run-hardening.sh` and 
 `hardening_onion_state.py` protect recovery copies under `backups/` and restore the environment
 and hidden-service identity, leaving the CLI's recreate marker so the restore apply recreates
 diverged services. The safety EXIT hook also restores an interrupted phase, and finishes a
-restore that was itself interrupted. `restore_run_baseline` in `run-safety.sh` finishes a failed
-phase restore before the run-level restore.
+restore that was itself interrupted. The snapshot installs that hook only when the run has not
+armed it and the EXIT trap does not already name it, and `arm_safety_abort_restore` never records
+the hook as the handler it displaced, so a hardening phase after a green `rotate-secrets` phase
+leaves one hook and an unchanged armed flag. `restore_run_baseline` in `run-safety.sh` finishes a
+failed phase restore before the run-level restore.
 `selftest-hardening-onion.sh` runs the Docker-free checker on the fake box in
-`hardening_onion_fixture.py`, state failure controls, the checker's scope checks and the
-interrupted-restore check; `selftest-hardening-control-units.sh` covers isolated control-unit
-ownership.
+`hardening_onion_fixture.py`, state failure controls, the checker's scope checks, the
+interrupted-restore check and the EXIT hook arming checks;
+`selftest-hardening-control-units.sh` covers isolated control-unit ownership.
 `selftest-onion-probe-stage.sh` covers categorical external-probe diagnostics and stage reset.
 
 The lifecycle phase uses `tests/integration/lib/run-lifecycle-tls.sh` to compare Caddy's

@@ -5,6 +5,32 @@ import unittest
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "lib/hardening-onion-state.sh"
+SAFETY = SOURCE.with_name("run-safety.sh")
+
+ARMING = r"""
+INTEGRATION_RUN_SUITE=1
+_SAFETY_RESTORE_ARMED=0
+_SAFETY_FOREIGN_TRAP=""
+SAFETY_RESTORE_FAILED=0
+source "$1"
+source "$2"
+quote_arg() { printf '%s' "$1"; }
+env_on_box() { printf '%s' /fixture/tor; }
+rx() {
+    case "$*" in
+        *' save '*) echo protected-copy ;;
+    esac
+}
+it_warn() { :; }
+safety_restore_exact() { echo safety-restore >>"$EVENTS"; }
+hardening_onion_restore() { echo onion-restore >>"$EVENTS"; }
+reset_dashboard_cleanup() { echo handler >>"$EVENTS"; }
+wrapper() {
+    echo wrapper >>"$EVENTS"
+    safety_abort_restore
+}
+trap 'echo foreign >>"$EVENTS"' EXIT
+"""
 
 
 class ExitHookRestoreTests(unittest.TestCase):
@@ -67,6 +93,70 @@ hardening_onion_restore
                 "resumed",
             ],
         )
+
+    def arming(self, state):
+        events = self.root / "events"
+        run = subprocess.run(  # noqa: S603
+            ["bash", "-c", ARMING + state, "test", str(SAFETY), str(SOURCE)],  # noqa: S607
+            env={**os.environ, "EVENTS": str(events)},
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        return run, events.read_text().splitlines()
+
+    def test_snapshot_after_a_green_rotate_secrets_runs_the_exit_hook_once(self):
+        run, events = self.arming(
+            """
+SAFETY_ARCHIVE=archive
+arm_safety_abort_restore
+_SAFETY_RESTORE_ARMED=0
+trap safety_abort_restore EXIT
+hardening_onion_snapshot || exit 9
+HARDENING_ONION_SNAPSHOT=""
+exit 0
+"""
+        )
+        self.assertEqual(run.returncode, 0, run.stderr[-400:])
+        self.assertEqual(events, ["handler", "foreign"])
+
+    def test_snapshot_under_a_wrapping_handler_keeps_the_armed_chain(self):
+        run, events = self.arming(
+            """
+SAFETY_ARCHIVE=archive
+arm_safety_abort_restore
+trap wrapper EXIT
+hardening_onion_snapshot || exit 9
+HARDENING_ONION_SNAPSHOT=""
+exit 0
+"""
+        )
+        self.assertEqual(run.returncode, 0, run.stderr[-400:])
+        self.assertEqual(events, ["wrapper", "safety-restore", "handler", "foreign"])
+
+    def test_snapshot_installs_the_exit_hook_when_none_is_installed(self):
+        run, events = self.arming(
+            """
+SAFETY_ARCHIVE=""
+hardening_onion_snapshot || exit 9
+exit 0
+"""
+        )
+        self.assertEqual(run.returncode, 0, run.stderr[-400:])
+        self.assertEqual(events, ["onion-restore", "handler", "foreign"])
+
+    def test_arming_twice_keeps_the_displaced_handler(self):
+        run, events = self.arming(
+            """
+SAFETY_ARCHIVE=""
+arm_safety_abort_restore
+arm_safety_abort_restore
+exit 0
+"""
+        )
+        self.assertEqual(run.returncode, 0, run.stderr[-400:])
+        self.assertEqual(events, ["handler", "foreign"])
 
 
 if __name__ == "__main__":
