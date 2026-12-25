@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?source this fragment through tests/stack/run.sh}"
-echo "== unit: network.subnet private-range gate (#4930) =="
+echo "== unit: network.subnet private-range gate (#4947) =="
 for bad in 172.40.0.0/24 8.8.8.0/24 172.32.0.0/24 100.63.0.0/24 192.169.0.0/24; do
     seed_env
     printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "network":{"subnet":"'"$bad"'"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"

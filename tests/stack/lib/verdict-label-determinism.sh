@@ -137,6 +137,8 @@ test-cli.sh|first_run_case
 test-config-document.sh|raw
 test-config-document.sh|sec
 test-config-document.sh|verb
+test-config-subnet.sh|bad
+test-config-subnet.sh|good
 test-config.sh|2
 test-config.sh|bad_port
 test-config.sh|checked

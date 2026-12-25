@@ -574,8 +574,6 @@ rc=$?
 assert_rc "non-/24 network.subnet rejected" "$rc" "1"
 assert_contains "network.subnet message" "$out" "network.subnet"
 
-source "$ROOT/tests/stack/test-config-subnet.sh"
-
 # ---------------------------------------------------------------------------
 echo "== unit: config.reference.json stays a complete superset of every path pithead reads (#561) =="
 # The closed-schema control gate (#537, pithead ~L4706) relies on this invariant: every config.json
