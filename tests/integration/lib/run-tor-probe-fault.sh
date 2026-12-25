@@ -279,7 +279,7 @@ _tor_operator_applied_count() {
 }
 
 fault_tor_operator_recover() {
-    local control identities before output rc=0 snippet reply record log="$OUT_DIR/tor-operator-recover.log"
+    local control identities before output rc=0 tries=0 snippet reply record log="$OUT_DIR/tor-operator-recover.log"
     control=$(env_on_box CONTROL_DIR)
     record="$control/results/tor-heal-outage.json"
     identities=$(rx 'bash -c "source ./pithead; dir=\$(tor_recovery_mount) && tor_recovery_identities \"\$dir\""' 2>/dev/null)
@@ -295,12 +295,27 @@ fault_tor_operator_recover() {
 done"
     rx "$snippet" 2>&1 | tee "$log"
     before=$(_tor_operator_applied_count "$control")
+    if ! wait_status_ok 240; then
+        it_fail "stack is healthy before the operator apply" "status did not recover"
+        return
+    fi
+    snippet='sleep 600; cookie=$(xxd -p -c 256 /var/lib/tor/control_auth_cookie); printf "AUTHENTICATE %s\r\nSETCONF DisableNetwork=0\r\nQUIT\r\n" "$cookie" | nc -w 3 127.0.0.1 9051'
+    if ! rx "docker exec -d tor sh -c $(quote_arg "$snippet")" >/dev/null 2>&1; then
+        it_fail "Tor network watchdog is armed before the black hole" "docker exec failed"
+        return
+    fi
     reply=$(_tor_disable_network) || reply=
     assert_eq "Tor network is black-holed for the operator apply" "$(printf '%s\n' "$reply" | grep -c '^250 OK$')" "2"
     snippet="now=\$(date +%s); printf '{\"outage\":\"00000000-0000-4000-8000-000000000000\",\"first\":%s,\"last\":%s,\"rounds\":2,\"observed_at\":%s}' \$((now - 1000)) \$((now - 10)) \$now >$(quote_arg "$record") && chmod 644 $(quote_arg "$record")"
     rx "sudo -n sh -c $(quote_arg "$snippet")" >/dev/null 2>&1
     assert_rc "sustained heal outage is recorded for the operator apply" "$?" "0"
-    output=$(pithead tor-recover apply 2>&1) || rc=$?
+    while :; do
+        rc=0
+        output=$(pithead tor-recover apply 2>&1) || rc=$?
+        [ "$rc" = 75 ] && [ "$tries" -lt 75 ] || break
+        tries=$((tries + 1))
+        sleep 2
+    done
     printf 'apply rc=%s\n%s\n' "$rc" "$output" | tee -a "$log"
     assert_rc "operator-run tor-recover apply succeeds after the root runner's reset (#4880)" "$rc" "0"
     assert_eq "operator apply appended its applied audit record (#4880)" "$(_tor_operator_applied_count "$control")" "$((before + 1))"
