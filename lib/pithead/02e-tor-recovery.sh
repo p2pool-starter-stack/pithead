@@ -222,7 +222,7 @@ tor_recover() { # check | apply; explicit operator action only
     }
     state="$dir/state"
     stamp="$(env_get CONTROL_DIR)/tor-recovery-at"
-    [ ! -L "$stamp" ] || {
+    ! sudo test -L "$stamp" || {
         warn "Tor recovery refused: cooldown record is a symlink."
         mutation_lock_release
         tor_recovery_refusal
@@ -230,8 +230,8 @@ tor_recover() { # check | apply; explicit operator action only
     }
     now=$(date +%s)
     last=0
-    if [ -f "$stamp" ]; then
-        read -r last <"$stamp"
+    if sudo test -f "$stamp"; then
+        last=$(sudo cat "$stamp") || last=
         [[ "$last" =~ ^[0-9]+$ ]] || {
             warn "Tor recovery refused: invalid cooldown record."
             mutation_lock_release
