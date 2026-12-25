@@ -1887,12 +1887,14 @@ Every line goes through the support bundle's redactor (`dashboard/mining_dashboa
 the one pattern list that `./pithead support-bundle` and the API share): `--rpc-login`,
 `--http-access-token` and `--tls-fingerprint` values, `--wallet` and `--merge-mine` addresses, onion
 addresses, any Monero address in the text, and the value of any `NAME=VALUE` pair whose upper-case name
-ends in `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`, `LOGIN`, `USERNAME`, `USER`, `KEY`, `WALLET`,
+ends in `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`, `TOKENS`, `LOGIN`, `USERNAME`, `USER`, `KEY`, `WALLET`,
 `WALLET_ADDRESS`, `PING_URL`, `EXPLORER_URL`, `NTFY_URL`, `WEBHOOK_URLS`, `HASH_B64`, `PW_FP`,
-`DONOR_ID` or `SOURCE` (the list the integration tests' `redact()` uses); the rest of the line after
-the `=` is replaced. The redactor works one line at a time. Still readable: a Tari address in body
-text, IP addresses and hostnames, and a password or token that follows neither those flags nor a
-`NAME=` with one of those suffixes. Do not point an untrusted reader at this API.
+`DONOR_ID` or `SOURCE` (the list the integration tests' `redact()` uses). The rest of the line after
+the `=` is replaced, except a closing run of quotes, backslashes, brackets, commas and spaces, which
+is kept so a JSON report with one string per line still parses. The redactor works one line at a
+time. Still readable: a Tari address in body text, IP addresses and hostnames, and a password or
+token that follows neither those flags nor a `NAME=` with one of those suffixes. Do not point an
+untrusted reader at this API.
 
 The API has no role split yet: any user who can log in can read these logs. A viewer role and
 dedicated machine credentials arrive with the login sessions work (#3895).

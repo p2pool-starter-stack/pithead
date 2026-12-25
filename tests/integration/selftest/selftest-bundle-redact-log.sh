@@ -354,6 +354,33 @@ case "$OUT" in
 esac
 body_redacted "a NAME=VALUE pair after a non-word character is redacted" "(DB_PASSWORD=s3cr3tPw)" "s3cr3tPw"
 
+echo "== unit: a redacted NAME=VALUE pair leaves the doctor report parseable (#4888) =="
+OUT="$(printf '%s\n' '{"msg":"MONERO_RPC_PASSWORD=hunter2"}' | brl)"
+assert_eq "a compact JSON string keeps its closing quote and brace" "$OUT" '{"msg":"MONERO_RPC_PASSWORD=[redacted]"}'
+DOC="$(jq -n '{checks: [{message: "MONERO_RPC_PASSWORD=hunter2one"}, {message: "set KEY=\"hunter2two\""}, {message: "TOKEN=hunter2three", id: "rpc"}]}')"
+OUT="$(printf '%s\n' "$DOC" | brl)"
+assert_eq "a pretty-printed report still parses, with every value gone" \
+    "$(printf '%s' "$OUT" | jq -c '[.checks[].message | contains("hunter2")]' 2>&1)" "[false,false,false]"
+
+echo "== unit: list and JSON credential values are redacted to their end (#4888) =="
+body_redacted "a WORKER_API_TOKENS JSON value is redacted" \
+    'WORKER_API_TOKENS={"rig1":{"host":"rig1","port":8080,"token":"s3cr3tWorkerTok"}}' "s3cr3tWorkerTok"
+body_redacted "the second entry of a TOKENS list is redacted" "WORKER_API_TOKENS=tokOne,tokTwo" "tokTwo"
+for _part in firsttoken secondtoken; do
+    body_redacted "a two-URL WEBHOOK_URLS value loses its $_part" \
+        "NOTIFY_WEBHOOK_URLS=https://a.example.com/h?t=firsttoken https://b.example.com/h?t=secondtoken" "$_part"
+done
+OUT="$(printf 'WORKER_API_TOKENS=tokOne,tokTwo\n' | redact)"
+case "$OUT" in
+*tokTwo*) it_fail "the integration redact() masks a TOKENS list too" "value survived: $OUT" ;;
+*) it_pass "the integration redact() masks a TOKENS list too" ;;
+esac
+OUT="$(printf '{"api_tokens": "tokThree"}\n' | redact)"
+case "$OUT" in
+*tokThree*) it_fail "the integration redact() masks a JSON tokens key too" "value survived: $OUT" ;;
+*) it_pass "the integration redact() masks a JSON tokens key too" ;;
+esac
+
 echo "== unit: a NAME=VALUE pair without a credential suffix survives (#4888) =="
 body_kept "MINOTARI_NETWORK=mainnet survives" "MINOTARI_NETWORK=mainnet" "MINOTARI_NETWORK=mainnet"
 body_kept "TZ=UTC survives" "TZ=UTC" "TZ=UTC"

@@ -26,6 +26,21 @@ harness transcript: accepted shares, worker count, worker hashrate and minimum u
 API failures are explicit; worker identities and raw responses are omitted. The five-minute
 mining-continuity assertion remains unchanged.
 
+`lib.sh`'s `redact()` runs before anything reaches a log or the terminal. It redacts five shapes:
+
+- `KEY=value` and JSON `"key": "value"` pairs, by one shared key-suffix vocabulary. Add a spelling to
+  both rules, and to `dashboard/mining_dashboard/service/logs/redact.sed`, the product's redactor.
+- `--flag value` credentials, by flag name.
+- Strings of 90 or more alphanumeric characters, by shape.
+- The token after `--wallet` or `--merge-mine`, by position.
+- IP addresses, by scope. The `\x01` sentinel it uses is replaced in the input first, so input cannot
+  forge it.
+
+`selftest/selftest-redact.sh` classifies the fields of `config.reference.json` with its own screen,
+which must reach every suffix in the JSON rule, or a field with that suffix is never classified.
+
+`lib.sh` also loads the skip accounting from `lib/`, and exits if it cannot.
+
 Quick start:
 
 ```bash

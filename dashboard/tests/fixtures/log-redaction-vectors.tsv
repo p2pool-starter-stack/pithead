@@ -14,3 +14,5 @@ gap-tari-address-in-body	payout to tari-address-in-body-text-is-a-documented-gap
 gap-ip-address-in-body	peer 203.0.113.9:18080 connected	peer 203.0.113.9:18080 connected
 env-credential-suffix	MINOTARI_WALLET_VIEW_PRIVATE_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef	MINOTARI_WALLET_VIEW_PRIVATE_KEY=[redacted]
 env-non-credential-suffix	MINOTARI_NETWORK=mainnet	MINOTARI_NETWORK=mainnet
+env-credential-in-json	{"msg":"MONERO_RPC_PASSWORD=hunter2"}	{"msg":"MONERO_RPC_PASSWORD=[redacted]"}
+env-credential-tokens-list	WORKER_API_TOKENS=tokOne,tokTwo	WORKER_API_TOKENS=[redacted]
