@@ -11,7 +11,7 @@ SERIAL="$scratch/serial"
 : >"$SERIAL"
 
 for marker in absent present; do
-    for fault in none bundle release boot ssh provision health source; do
+    for fault in none bundle release boot ssh provision health source fallback; do
         (
             old_commit=$(printf '%040d' 2)
             KEY="$scratch/key"
@@ -57,7 +57,7 @@ for marker in absent present; do
             }
             _build_bundle() { [ "$fault" != bundle ] && printf bundle; }
             _stage_bundle() { :; }
-            _recovery_fallback_intact() { :; }
+            _recovery_fallback_intact() { [ "$fault" != fallback ]; }
             if [ "$fault" = none ]; then
                 _recovery_prepare
             else
@@ -73,15 +73,16 @@ for marker in absent present; do
                 provision) expected='previous-release provisioning' ;;
                 health) expected='previous-release health' ;;
                 source) expected='previous-release source identity' ;;
+                fallback) expected='slot A no longer holds the previous release' ;;
                 esac
-                [ "$fault" = release ] || expected="$expected failed"
+                [[ "$fault" =~ ^(release|fallback)$ ]] || expected="$expected failed"
                 [[ "$output" == *"$expected"* ]]
             fi
         )
     done
 done
 
-for fault in none probe-install reset shutdown-exit shutdown-warning receipt-missing diagnostics page sentinel-monero sentinel-tari old-container unreadable-census setup health reboot fallback identity; do
+for fault in none probe-install reset shutdown-exit shutdown-warning receipt-missing diagnostics page sentinel-monero sentinel-tari old-container unreadable-census setup health dashboard reboot fallback identity; do
     (
         passes=0 failures=0 changed=no
         RECOVERY_HEAD=$(printf '%040d' 1)
@@ -122,7 +123,7 @@ for fault in none probe-install reset shutdown-exit shutdown-warning receipt-mis
         }
         _wizard_provision_capture() { [ "$fault" != setup ]; }
         _reset_slot_good_stack() { [ "$fault" != health ]; }
-        _recovery_dashboard_ready() { [ "$fault" != health ]; }
+        _recovery_dashboard_ready() { [ "$fault" != dashboard ]; }
         _slot_invariant_reboot() { [ "$fault" != reboot ]; }
         _recovery_fallback_intact() { [ "$fault" != fallback ]; }
         if [ "$fault" = none ]; then
