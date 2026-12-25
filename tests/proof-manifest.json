@@ -6342,6 +6342,7 @@
         "dashboard/tests/service/health/test_mining_guard.py",
         "dashboard/tests/service/health/test_monero_health.py",
         "dashboard/tests/service/health/test_monerod_redial.py",
+        "dashboard/tests/service/health/test_monerod_redial_start_recovery.py",
         "dashboard/tests/service/health/test_node_alert.py",
         "dashboard/tests/service/health/test_node_health.py",
         "dashboard/tests/service/health/test_observe_tari.py",
