@@ -33,7 +33,7 @@ echo "== a checksum vector is never a payout default or a miner input =="
 work=$(mktemp -d "${TMPDIR:-/tmp}/payout-vector.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 for op in ':-' '-' ':=' '='; do
-    printf ': "${WALLET%s$VALID_PRIMARY}"\n' "$op" >"$work/default.sh"
+    printf ': "${POOL_WALLET%s$VALID_PRIMARY}"\n' "$op" >"$work/default.sh"
     scan "$work" 2>/dev/null && {
         echo "$SELF: a vector default with the $op operator was not caught" >&2
         exit 1
