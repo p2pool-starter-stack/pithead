@@ -103,7 +103,11 @@ systemctl() {
             case "$unit" in --*) continue ;; esac
             [ ! -e "$unit.state" ] || printf '%s not-found %s\\n' "$unit" "$(cat "$unit.state")"
         done
-        [ "$FAILURE" != lingering ] || echo "pithead-egress.service not-found active exited" ;;
+        [ "$FAILURE" != lingering ] || echo "pithead-egress.service not-found active exited"
+        if [ -n "${LINGER:-}" ] && [ "$(wc -l <lingered 2>/dev/null || echo 0)" -lt "$LINGER" ] && [ ! -e units/pithead-egress.service ]; then
+            echo x >>lingered
+            echo "pithead-egress.service not-found inactive dead"
+        fi ;;
     esac
     return 0
 }
@@ -297,6 +301,16 @@ class SystemdRemovalTest(unittest.TestCase):
                 self.assertEqual(result.returncode, code, result.stdout + result.stderr)
                 kept = (self.box / "units/pithead-egress.service").exists()
                 self.assertEqual(kept, bool(code))
+
+    def test_a_record_systemd_collects_late_still_counts_as_removed(self):
+        for linger, code in (("20", 0), ("100", 1)):
+            with self.subTest(linger=linger):
+                self.fresh()
+                self.prepare(GROUPS["remove_tor_egress_boot_unit"])
+                result = self.run_action("remove_tor_egress_boot_unit", LINGER=linger)
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                if code:
+                    self.assertIn("pithead-egress.service not-found inactive dead", result.stdout)
 
     def test_foreign_units_are_untouched(self):
         for action in sorted(OWNED_BY_CHECKOUT):

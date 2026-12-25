@@ -242,6 +242,7 @@ remove_egress_sync_runner() {
         return 0
     fi
     sudo systemctl disable --now pithead-egress-sync.path >/dev/null 2>&1 || rc=1
+    SYSTEMD_UNITS_REMAINING=""
     clear_systemd_unit_state pithead-egress-sync.path || rc=1
     clear_systemd_unit_state pithead-egress-sync.service || rc=1
     if [ "$rc" != 0 ]; then
@@ -252,7 +253,7 @@ remove_egress_sync_runner() {
         [ -e "$unit_dir/pithead-egress-sync.service" ] || [ -e "$unit_dir/pithead-egress-sync.path" ] ||
         ! sudo systemctl daemon-reload >/dev/null 2>&1 ||
         ! removed_systemd_units_absent pithead-egress-sync.path pithead-egress-sync.service; then
-        warn "egress-sync:removal-incomplete — pithead-egress-sync.path and its service could not be verified removed."
+        warn "egress-sync:removal-incomplete — pithead-egress-sync.path and its service could not be verified removed (${SYSTEMD_UNITS_REMAINING:-unit file or reload failed})."
         return 1
     fi
 }

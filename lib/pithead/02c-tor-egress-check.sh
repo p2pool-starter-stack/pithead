@@ -162,7 +162,7 @@ remove_egress_check_units() {
         rc=1
     fi
     if ! removed_systemd_units_absent "$EGRESS_CHECK_TIMER" "$EGRESS_CHECK_SERVICE"; then
-        warn "egress-check:state-remains — systemd removal could not be verified."
+        warn "egress-check:state-remains — systemd removal could not be verified ($SYSTEMD_UNITS_REMAINING)."
         rc=1
     fi
     [ "$rc" -ne 0 ] || EGRESS_CHECK_REMOVED=1

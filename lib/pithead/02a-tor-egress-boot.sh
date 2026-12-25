@@ -143,11 +143,15 @@ clear_systemd_unit_state() {
 }
 
 removed_systemd_units_absent() {
-    local remaining attempt
-    for ((attempt = 0; attempt < 5; attempt++)); do
-        remaining=$(systemctl list-units --all --plain --no-legend "$@" 2>/dev/null) || return 1
-        [ -n "$remaining" ] || return 0
-        sleep 0.2
+    local attempt
+    SYSTEMD_UNITS_REMAINING=""
+    for ((attempt = 0; attempt < ${PITHEAD_UNIT_GONE_TRIES:-60}; attempt++)); do
+        SYSTEMD_UNITS_REMAINING=$(systemctl list-units --all --plain --no-legend "$@" 2>/dev/null) || {
+            SYSTEMD_UNITS_REMAINING="inventory unreadable"
+            return 1
+        }
+        [ -n "$SYSTEMD_UNITS_REMAINING" ] || return 0
+        sleep 0.5
     done
     return 1
 }
@@ -156,6 +160,7 @@ remove_tor_egress_boot_unit() {
     local unit_dir
     unit_dir=$(control_unit_dir)
     [ -e "$unit_dir/$TOR_EGRESS_BOOT_UNIT" ] || return 0
+    SYSTEMD_UNITS_REMAINING=""
     if ! sudo systemctl disable "$TOR_EGRESS_BOOT_UNIT" >/dev/null 2>&1 ||
         ! clear_systemd_unit_state "$TOR_EGRESS_BOOT_UNIT"; then
         warn "egress-boot:stop-failed — could not disable, stop and clear $TOR_EGRESS_BOOT_UNIT; its unit file stays so a retry can remove it."
@@ -165,7 +170,7 @@ remove_tor_egress_boot_unit() {
         [ -e "$unit_dir/$TOR_EGRESS_BOOT_UNIT" ] ||
         ! sudo systemctl daemon-reload >/dev/null 2>&1 ||
         ! removed_systemd_units_absent "$TOR_EGRESS_BOOT_UNIT"; then
-        warn "egress-boot:removal-incomplete — $TOR_EGRESS_BOOT_UNIT removal could not be verified."
+        warn "egress-boot:removal-incomplete — $TOR_EGRESS_BOOT_UNIT removal could not be verified (${SYSTEMD_UNITS_REMAINING:-unit file or reload failed})."
         return 1
     fi
 }
