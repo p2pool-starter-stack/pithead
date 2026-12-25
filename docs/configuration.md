@@ -742,10 +742,12 @@ To connect to an external Monero node instead of running one locally, set `moner
   remote-node RPC stays on the private network. Explicit P2Pool, XvB, and initial-sync clearnet
   choices have separate scoped firewall exceptions (see [Privacy](privacy.md)).
 - `monero.remote.host` must be that node's private IP address: `10.0.0.0/8`, `172.16.0.0/12`,
-  `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7`. The dashboard reads the node without a proxy, so it
-  never looks a name up or contacts a public address. `setup`, `apply` and dashboard changes
-  refuse a host name or a public address. The browser setup page is the one exception: it accepts a
-  name on your network and stores the address that name has at that moment.
+  `192.168.0.0/16` or `100.64.0.0/10`. An IPv6 private address (`fc00::/7`) also needs
+  `network.tor_egress_firewall: false`: with the firewall on, the setup page and dashboard changes
+  refuse it. The dashboard reads the node without a proxy, so it never looks a name up or contacts a
+  public address. `setup`, `apply` and dashboard changes refuse a host name or a public address. The
+  browser setup page is the one exception: it accepts a name on your network and stores the address that
+  name has at that moment.
 - A stack that already has a name or a public address there keeps mining after an update if the egress
   firewall lets P2Pool reach the node, because P2Pool uses the address itself. A backup that holds such
   an address still restores. `render`, `upgrade`, `restore` and `./pithead doctor` warn, and the

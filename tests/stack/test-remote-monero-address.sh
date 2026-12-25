@@ -47,8 +47,27 @@ rma_out=$(rma_run apply -y)
 assert_rc "apply refuses a public address" "$?" "1"
 assert_contains "apply names the field and the value" "$rma_out" "[ERROR] monero.remote.host \"9.9.9.9\" $RMA_TEXT"
 assert_eq "a refused apply leaves .env alone" "$(cmp -s "$RMA/.env" "$RMA/env.before" && echo same)" "same"
-assert_eq "the refusal survives the restore page's 240-character cut" \
-    "$(tail -c 240 <<<"$rma_out" | grep -c 'monero.remote.host "9.9.9.9"')" "1"
+
+rma_spool="$RMA/data/firstboot"
+mkdir -p "$RMA/stick" "$rma_spool"
+for rma_host in node.example "$(printf 'n%.0s' {1..245}).example"; do
+    rma_config "$rma_host"
+    cp "$RMA/config.json" "$RMA/stick/pithead-config.json"
+    rma_out=$(PITHEAD_PRESEED_DIR="$RMA/stick" run_sourced "$RMA" consume_preseed_config "$RMA/preseeded.json" 2>&1)
+    assert_rc "a pre-seeded config with a ${#rma_host}-character name is rejected" "$?" "1"
+    assert_contains "its console line names the field and all ${#rma_host} characters" "$rma_out" "monero.remote.host \"$rma_host\" $RMA_TEXT"
+    cp "$RMA/config.json" "$rma_spool/config.json"
+    rma_out=$(PATH="$RMA/bin:$PATH" run_sourced "$RMA" firstboot_consume_spool "$rma_spool" 2>&1)
+    assert_rc "the setup page rejects a ${#rma_host}-character name" "$?" "1"
+    assert_contains "its error names the field and all ${#rma_host} characters" "$(cat "$rma_spool/error.txt")" "monero.remote.host \"$rma_host\" $RMA_TEXT"
+    rma_out=$(
+        export PITHEAD_MEDIA_BIN="$RMA/pithead"
+        source "$ROOT/os/overlay/pithead-media-config"
+        media_validate_config "$RMA/config.json" 2>&1
+    )
+    assert_contains "the configuration stick's error names the field and all ${#rma_host} characters" "$rma_out" "monero.remote.host \"$rma_host\" $RMA_TEXT"
+done
+rm -rf "$rma_spool"
 
 rma_config node.example
 rma_out=$(rma_run render)
@@ -84,6 +103,13 @@ rma_out=$(rma_restore)
 assert_rc "a command-line restore accepts a stored public address" "$?" "0"
 assert_contains "the command-line restore says what to change" "$rma_out" "[WARNING] monero.remote.host \"9.9.9.9\" $RMA_TEXT"
 assert_eq "the command-line restore keeps the stored address" "$(rma_stored MONERO_NODE_HOST)" "9.9.9.9"
+
+rma_config "$rma_host"
+jq '.p2pool.pool = "huge"' "$RMA/config.json" >"$RMA/c.tmp" && mv "$RMA/c.tmp" "$RMA/config.json"
+tar -czf "$RMA/invalid.tar.gz" -C / "${RMA#/}/config.json" "${RMA#/}/.env" "${RMA#/}/Caddyfile"
+rma_out=$(rma_run restore -y "$RMA/invalid.tar.gz")
+assert_rc "a restore still refuses an invalid value beside a stored ${#rma_host}-character name" "$?" "1"
+assert_contains "the address warning does not displace the reason" "$rma_out" '(got "huge").'
 
 rma_backup node.example
 cp "$RMA"/backups/pithead-backup-*.tar.gz.enc "$RMA/esp/pithead-restore.enc"
@@ -122,5 +148,5 @@ assert_rc "a restore still checks the Tari node address" "$?" "1"
 printf '{"monero":{"mode":"remote","remote":{"host":"169.254.169.254"}}}' >"$RMA/tari.json"
 PITHEAD_CONFIG_RESTORED=1 run_sourced "$RMA" remote_node_addresses_allowed "$RMA/tari.json" >/dev/null 2>&1
 assert_rc "a restore still refuses a link-local Monero address" "$?" "1"
-unset RMA RMA_TEXT RMA_WIZARD rma_onion rma_out rma_got rma_host
+unset RMA RMA_TEXT RMA_WIZARD rma_onion rma_out rma_got rma_host rma_spool
 unset -f rma_config rma_run rma_class rma_stored rma_backup rma_restore rma_wizard

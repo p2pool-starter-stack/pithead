@@ -655,7 +655,9 @@ owner's; `selftest-owner-payouts.sh` fails if any guest config sets the donor id
 The provision phase's remote-node consumer row is mandatory and takes reserved, reachable test
 nodes from `PITHEAD_OS_MONERO_NODE_HOST`, `PITHEAD_OS_MONERO_RPC_PORT`,
 `PITHEAD_OS_MONERO_ZMQ_PORT`, `PITHEAD_OS_TARI_NODE_HOST`, and
-`PITHEAD_OS_TARI_GRPC_PORT`. `PITHEAD_OS_MONERO_NODE_USERNAME` and
+`PITHEAD_OS_TARI_GRPC_PORT`. Like image-upgrade, the provision, stack and rig phases resolve the
+Monero node host on the test host and give the guest its first IPv4 address, because Pithead
+refuses a name there. `PITHEAD_OS_MONERO_NODE_USERNAME` and
 `PITHEAD_OS_MONERO_NODE_PASSWORD` may be empty when the test node allows it; when supplied they
 must be disposable test-only credentials, never an operator credential. Supply these to the
 root-run battery without overriding `HOME`. The login is a Monero-node credential, not endpoint

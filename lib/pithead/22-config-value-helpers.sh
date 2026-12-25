@@ -22,7 +22,7 @@ sys.exit(not (a.is_private or a in ipaddress.ip_network("100.64.0.0/10")))
 
 monero_remote_host_refusal() {
     ! is_private_ip_literal "$1" || return 1
-    printf 'monero.remote.host "%s" is not a private IP address (10.x, 172.16-31.x, 192.168.x, 100.64-127.x or fc00::/7). Set the private IP address of the node on the Configuration view, or in config.json and run ./pithead apply.' "$1"
+    printf 'monero.remote.host "%s" is not a private IP address (10.x, 172.16-31.x, 192.168.x or 100.64-127.x). Set the private IP address of the node.' "$1"
 }
 
 is_valid_port() {

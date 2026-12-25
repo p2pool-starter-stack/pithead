@@ -253,7 +253,7 @@ firstboot_wizard() {
             if [ "$rec" -eq 0 ] || firstboot_consume_spool "$spool" "$candidate"; then
                 local pf_err restored=$((rec == 0))
                 if ! pf_err=$(PITHEAD_CONFIG_RESTORED=$restored remote_node_addresses_allowed "$candidate") || { [ "$rec" -ne 0 ] && ! pf_err=$(preflight_remote_nodes "$candidate"); }; then
-                    printf '%s' "$pf_err" | tail -c 300 | wizard_spool_publish "$spool" error.txt cat
+                    printf '%s' "$pf_err" | tail -c 500 | wizard_spool_publish "$spool" error.txt cat
                     wizard_publish_retry_config "$spool" "$candidate" "$installer" 2>/dev/null
                     clear_setup_candidate "$candidate" || true
                     rm -f "$spool/install-request"
@@ -267,7 +267,7 @@ firstboot_wizard() {
                 apply_appliance_defaults "$candidate" || true
                 local post_err
                 if ! post_err=$(PITHEAD_CONFIG_FILE="$candidate" PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=$restored bash -c "source '${BASH_SOURCE[0]}' && parse_and_validate_config" 2>&1); then
-                    printf '%s' "$post_err" | tail -c 300 | wizard_spool_publish "$spool" error.txt cat
+                    printf '%s' "$post_err" | tail -c 500 | wizard_spool_publish "$spool" error.txt cat
                     wizard_publish_retry_config "$spool" "$candidate" "$installer" 2>/dev/null
                     clear_setup_candidate "$candidate" "${candidate}.bak-1x" || true
                     rm -f "$spool/install-request"
@@ -395,7 +395,7 @@ firstboot_wizard() {
                 # The reopened page gets BOTH halves of a usable retry: the reason it failed, and
                 # the configuration that failed — nobody re-pastes a 95-character address the
                 # machine still holds. The accept path wiped the spool, so both are restored here.
-                grep -a "\[ERROR\]" "$setup_log" | tail -n 1 | tr -d '[:cntrl:]' | tail -c 300 | wizard_spool_publish "$spool" error.txt cat
+                grep -a "\[ERROR\]" "$setup_log" | tail -n 1 | tr -d '[:cntrl:]' | tail -c 500 | wizard_spool_publish "$spool" error.txt cat
                 [ -n "$(wizard_spool_read "$spool" error.txt)" ] || printf 'Provisioning failed — see the machine console for detail.' | wizard_spool_publish "$spool" error.txt cat
                 wizard_spool_publish "$spool" setup-failed true || return 1
                 # Prefill from what THIS run failed on. The copy when it was made, the live file

@@ -217,7 +217,7 @@ restore_apply() ( # <archive> <passphrase> <errfile> [<config-only-dest>] [<dest
         return 1
     fi
     if ! err=$(PITHEAD_CONFIG_FILE="$staged_cfg" PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=1 bash -c "source '${BASH_SOURCE[0]}' && parse_and_validate_config" 2>&1); then
-        printf '%s' "$err" | tail -n 2 | tr -d '[:cntrl:]' | tail -c 240 >"$errf"
+        printf '%s' "$err" | tail -n 2 | tr -d '[:cntrl:]' | tail -c 500 >"$errf"
         return 1
     fi
 

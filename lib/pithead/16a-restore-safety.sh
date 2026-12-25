@@ -193,7 +193,7 @@ restore_stage_archive() { # <archive> <encrypted:0|1> <passphrase>
         ! err=$(PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=1 PITHEAD_CONFIG_FILE="$staged_cfg" PITHEAD_ENV_FILE="$staged_env" RESTORE_PATH_FILE="$paths_file" bash -c \
             "source '${BASH_SOURCE[0]}' && parse_and_validate_config >/dev/null && printf '%s\\0' \"\$MONERO_DIR\" \"\$TARI_DIR\" \"\$P2POOL_DIR\" \"\$TOR_DATA_DIR\" \"\$DASHBOARD_DIR\" >\"\$RESTORE_PATH_FILE\"" 2>&1); then
         restore_discard_stage
-        error "Archive does not contain a valid Pithead configuration — nothing was restored. ${err:0:240}"
+        error "Archive does not contain a valid Pithead configuration — nothing was restored. $(tail -c 500 <<<"$err")"
     fi
 
     RESTORE_ALLOWED_DIRS=()
