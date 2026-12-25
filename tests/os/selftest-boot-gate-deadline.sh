@@ -223,11 +223,11 @@ printf '  ⚠ tor UNHEALTHY\n' >"$BOOT_STATUS_LOG"
     BOOT_FAIL_COUNT="$scratch/stale-count"
     OS_INFLIGHT="$scratch/inflight.json"
     gate_deadline=$SECONDS
-    gate_timeout_reason=''
+    gate_timeout_reason=status
     PITHEAD_REBOOT_CMD=true
     fail_boot 'the stack never became healthy (serving + doctor + status)' || true
 ) >"$scratch/stale.log" 2>&1 || true
-jq -e '.blocking == ["container dashboard: UNHEALTHY"]' "$scratch/inflight.json" >/dev/null ||
+jq -e '.blocking == ["container dashboard: UNHEALTHY", "Health probe exceeded its time budget: status"]' "$scratch/inflight.json" >/dev/null ||
     fail 'the rollback cause named an earlier fault instead of the current one'
 (
     cd "$scratch/stack"
@@ -255,7 +255,7 @@ late_advisory() {
         cd "$scratch/stack"
         gate_deadline=$SECONDS
         : >"$BOOT_STATUS_LOG"
-        printf '{"checks":[]}\n' >"$BOOT_DOCTOR_JSON"
+        printf '{"checks":[{"status":"fail","message":"Monero node is NOT following the chain"}]}\n' >"$BOOT_DOCTOR_JSON"
         gate_probe_header() { :; }
         gate_url() { printf 'https|localhost|443\n'; }
         boot_gate_passed() { :; }
@@ -269,9 +269,9 @@ late_advisory() {
             shift 2
             case "$stuck:$*" in
             *:curl*) printf '200 10' ;;
-            doctor:*doctor* | status:*status*) return 124 ;;
-            *doctor*) printf '{"checks":[{"status":"fail","message":"Monero node is NOT following the chain"}]}\n' ;;
-            *status*) printf 'healthy\n' ;;
+            doctor:*'pithead doctor'* | status:*'pithead status'*) return 124 ;;
+            *'pithead doctor'*) printf '{"checks":[{"status":"fail","message":"Monero node is NOT following the chain"}]}\n' ;;
+            *'pithead status'*) printf 'healthy\n' ;;
             *'compose ps'*) printf 'torcid\n' ;;
             *inspect*) printf 'running unhealthy\n' ;;
             esac

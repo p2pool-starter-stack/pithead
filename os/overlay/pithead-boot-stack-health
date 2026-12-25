@@ -237,6 +237,7 @@ boot_publish_os_update_verdict() {
 }
 gate_network_advisory_commit() {
     local gs gh gp target rs rargs=() code size blocked verdict gate_deadline='' probe_result=0
+    gate_timeout_reason=''
     IFS='|' read -r gs gh gp <<<"$(gate_url)"
     target=$(gate_target_url "$gs" "$gh" "$gp")
     rs=$(gate_resolve_spec "$gh" "$gp")

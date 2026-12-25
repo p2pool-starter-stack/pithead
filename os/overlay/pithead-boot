@@ -39,7 +39,7 @@ fail_boot() {
     echo "pithead-boot: $1 — slot left uncommitted so A/B fallback stays armed" >&2
     local status_problems
     local gate_deadline='' probe_problem="${gate_timeout_reason:-}"
-    [ "$probe_problem" = status ] || boot_status || true
+    boot_status || true
     if [ -n "$probe_problem" ]; then
         echo "pithead-boot: health probe exceeded its time budget: $probe_problem" >&2
     fi
