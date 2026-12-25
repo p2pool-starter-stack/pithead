@@ -80,6 +80,10 @@
   "dashboard_onion": null,
   "db_healthy": true,
   "disk_growth": [],
+  "donation": {
+    "available": false
+  },
+  "donation_history": [],
   "earnings": {
     "available": false,
     "block_reward": "0.0000 XMR",
