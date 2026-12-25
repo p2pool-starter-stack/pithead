@@ -1,6 +1,8 @@
 # shellcheck shell=bash
 # shellcheck source=tests/os/lib/redact-addr.sh
 source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
+# shellcheck source=tests/os/proxy-workers-leg.sh
+source "${BASH_SOURCE[0]%/*}/../proxy-workers-leg.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
 # The stack phase (#2062): tests/integration/run.sh (the DIY gate, what release-gate.yml runs)
 # has never once run against the appliance runtime — podman through the docker shim, read-only
@@ -54,11 +56,20 @@ stack_browser_config() {
     fi
 }
 
-# Run one tests/integration/run.sh invocation against the provisioned guest, fold its pass/fail
-# into this battery, and surface its skip accounting (tests/integration/lib/skip-accounting.sh) —
-# the harness's three named buckets, by-design / covered / missing — in THIS battery's own
-# summary, so an appliance-channel skip reads as a counted, classified gap rather than silence.
-_stack_run_integration() { # <label> <extra args...>
+_stack_report_skipped_names() {
+    sed -e 's/\x1b\[[0-9;?]*[A-Za-z]//g' -e 's/\r//g' "$2" | tr -d '\000-\010\013-\037\177' | awk '
+        /^\[ITEST\] .+ summary .+$/ { inblock = 0; held = ""; seen = 1; next }
+        seen && /^\[ITEST\] did NOT run:$/ { inblock = 1; held = "did NOT run:\n"; next }
+        inblock && /^\[ITEST\]/ { inblock = 0; next }
+        inblock && /^[[:space:]]*$/ { next }
+        inblock { sub(/^ +/, ""); held = held "  " $0 "\n"; next }
+        END { printf "%s", held }
+    ' | os_redact_addr | while IFS= read -r line; do
+        info "  [$1] $line"
+    done
+}
+
+_stack_run_integration() {
     local label="$1" out rc
     shift
     out=$(mktemp)
@@ -105,11 +116,16 @@ _stack_run_integration() { # <label> <extra args...>
             os_redact_addr <"$f" | sed 's/\x1b\[[0-9;]*m//g' | head -n 60
         done
     fi
-    # The merge-mining round-trip's row rides along on a pass too: it is the one row whose verdict
-    # (a chain_id read from the Tari node, #1397/#2326) is this channel's evidence on its own.
-    grep -a -e 'of which:' -e '(#1397)' "$out" | os_redact_addr | sed 's/\x1b\[[0-9;]*m//g' | while IFS= read -r line; do
+    {
+        if [ "$rc" -eq 0 ]; then
+            grep -a -e 'of which:' -e '(#1397)' "$out" | grep -a -v -e 'skipped leg ' -e 'SKIPPED ' -e '^ *- \['
+        else
+            grep -a -e 'of which:' -e '(#1397)' "$out"
+        fi
+    } | os_redact_addr | sed 's/\x1b\[[0-9;]*m//g' | while IFS= read -r line; do
         info "  [$label] ${line#*ITEST] }"
     done
+    [ "$rc" -eq 0 ] && _stack_report_skipped_names "$label" "$out"
     rm -f "$out"
     return "$rc"
 }
@@ -289,6 +305,7 @@ phase_stack() {
     _stack_run_integration "lifecycle, fault-injection, hardening, auth-fail-closed" \
         --scenario remote-main-secure-tari "${remote_extra[@]}" \
         --lifecycle --fault-injection --hardening --auth-fail-closed
+    _stack_proxy_workers_leg
     # Two more parity rows from #2062's table are deliberately NOT driven here, because this guest
     # cannot satisfy their inputs and a row that cannot pass proves nothing where it sits:
     #   * remote-tari-main-secure sets monero.mode=local (tests/integration/scenarios.sh), so it

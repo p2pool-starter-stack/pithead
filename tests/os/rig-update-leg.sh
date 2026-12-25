@@ -109,10 +109,20 @@ rig_update_leg() {
         ok "the bundle and any partial were deleted after the install" ||
         bad "a staged bundle survived the rig-update outcome"
 
-    out=$(_ssh "rm -f /data/pithead/os-update-test-base && cd /data/pithead && PITHEAD_TOR_TIMEOUT=300 ./pithead rig-update check 2>&1")
+    _channel_check_with_retry
+    out="$CHANNEL_OUT"
     case "$out" in
-    *"release channel offers v"*) ok "rig-update check reads the real release channel over Tor" ;;
-    *) bad "the Tor check did not report the channel (got: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200))" ;;
+    *"release channel offers v"*)
+        ok "rig-update check reads the real release channel over Tor"
+        [ "$CHANNEL_REFUSALS" -eq 0 ] || echo "rig-update leg: the channel refused $CHANNEL_REFUSALS attempt(s) before answering" >&2
+        ;;
+    *)
+        if _channel_refusal "$out"; then
+            bad "the external release channel refused all $CHANNEL_CHECK_ATTEMPTS Tor attempts (got: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200))"
+        else
+            bad "the Tor check did not report the channel (got: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200))"
+        fi
+        ;;
     esac
     [ -z "$(_ssh 'pgrep -x tor 2>/dev/null' | tr -d '\r')" ] &&
         ok "Tor stopped after the check" || bad "Tor kept running after the check"

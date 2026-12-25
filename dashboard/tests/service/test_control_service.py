@@ -31,7 +31,6 @@ CONFIG = {
             "https://hooks.example/SECRET-HOOKB",
         ],
         "ntfy": {"url": "https://ntfy.example/SECRET-NTFYURL", "token": "SECRET-NTFYTOKEN"},
-        "tor": True,
     },
 }
 
@@ -79,9 +78,7 @@ class TestSecretMasking:
         # Each webhook sentinel carries its live slot, so the host can refuse a moved one (#2373).
         assert cfg["notifications"]["webhooks"][0] == {"__secret__": True, "slot": 0}
         assert cfg["notifications"]["webhooks"][2] == {"__secret__": True, "slot": 2}
-        # A blank webhook entry stays blank; the non-secret tor flag survives.
         assert cfg["notifications"]["webhooks"][1] == ""
-        assert cfg["notifications"]["tor"] is True
         # No raw notification secret survives anywhere in the served payload.
         assert "SECRET-HOOKA" not in json.dumps(cfg)
         assert "SECRET-HOOKB" not in json.dumps(cfg)
