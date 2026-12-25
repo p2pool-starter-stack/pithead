@@ -27,6 +27,12 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 - The `notifications.tor` config key. Webhook and ntfy alerts always ride Tor, except to a private IP literal, which is posted directly. The key is dropped at `true` with one log line. Any other value stops `apply` with a message naming the key; the boot render, `setup`, `backup` and restore drop it with a warning instead, so an appliance update does not fail on it. See [Configuration › Removed settings](docs/configuration.md#removed-settings) (#4708).
 
+### Changed
+
+- Monero is updated from v0.18.5.1 to v0.18.5.5. The node's published RPC port now refuses
+  `get_transaction_pool`, so a tool of your own that calls it there stops working. Pithead's own
+  services do not call it (#4953).
+
 ### Fixed
 
 - Tor's torrc no longer sets `WarnUnsafeSocks`: the image's Tor 0.4.9 treats the option as
