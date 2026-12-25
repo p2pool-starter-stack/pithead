@@ -62,8 +62,7 @@ expect repart-names-internal 1 rigmedia_disk_repart_verdict "$repart_named"$'\nG
 expect repart-names-only-internal 1 rigmedia_disk_repart_verdict "Applying changes to /dev/vda." /dev/sda
 expect repart-names-internal-partition 1 rigmedia_disk_repart_verdict "Formatting /dev/vda1" /dev/sda
 expect repart-names-nvme-internal 1 rigmedia_disk_repart_verdict "Applying changes to /dev/nvme0n1p3." /dev/sda
-expect repart-mentions-partition-table-only 1 rigmedia_disk_repart_verdict 'No changes to the partition table' /dev/sda
-expect repart-silent-but-ran 3 rigmedia_disk_repart_verdict "$repart_silent" /dev/sda
+expect repart-names-no-device 1 rigmedia_disk_repart_verdict "$repart_silent" /dev/sda
 expect repart-no-record 1 rigmedia_disk_repart_verdict "-- No entries --" /dev/sda
 expect repart-empty 1 rigmedia_disk_repart_verdict "" /dev/sda
 expect repart-no-stick 1 rigmedia_disk_repart_verdict "$repart_named" ""
@@ -204,7 +203,7 @@ done
     : >"$scratch/rows"
     rigmedia_disk_repart_journal() { printf '%s\n' "$repart_silent"; }
     rigmedia_disk_repart_rows
-    grep -q '^ok: .*names no device' "$scratch/rows" || exit 1
+    grep -q '^bad: first boot: systemd-repart' "$scratch/rows" || exit 1
     : >"$scratch/rows"
     rigmedia_disk_repart_journal() { printf 'Applying changes to /dev/vda.\n'; }
     rigmedia_disk_repart_rows

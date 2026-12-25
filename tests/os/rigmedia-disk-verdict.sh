@@ -53,14 +53,10 @@ rigmedia_disk_repart_verdict() {
     local journal=$1 stick=$2 named dev
     case "$stick" in /dev/?*) ;; *) return 1 ;; esac
     named=$(printf '%s\n' "$journal" | grep -oE '/dev/(sd[a-z]+|vd[a-z]+|xvd[a-z]+|hd[a-z]+|nvme[0-9]+n[0-9]+|mmcblk[0-9]+)' | sort -u)
-    if [ -n "$named" ]; then
-        while IFS= read -r dev; do
-            [ "$dev" = "$stick" ] || return 1
-        done <<<"$named"
-        return 0
-    fi
-    printf '%s\n' "$journal" | grep -qiE 'adding new partition|writing new partition table' || return 1
-    return 3
+    [ -n "$named" ] || return 1
+    while IFS= read -r dev; do
+        [ "$dev" = "$stick" ] || return 1
+    done <<<"$named"
 }
 
 rigmedia_disk_hash_verdict() {

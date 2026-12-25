@@ -404,8 +404,7 @@ the host's `/etc`.
   carries `esp,system-a,system-b,data` on the USB bus; case A shows exactly one more disk with only
   the fixture's two partitions; case B shows none) and that `/data` and the generated
   `data.mount` both name the stick's fourth partition. After first boot, `systemd-repart`'s
-  journal must name no device but the stick; a journal that names none is accepted only when it
-  records new partitions, and the inventory (and in case A the hashes) then pin the target. Case A hashes the whole
+  journal must name the stick and no other device. Case A hashes the whole
   internal disk before first boot and after the update cycle and requires it byte-identical.
   `rigmedia-disk-verdict.sh` holds those verdicts and `rigmedia-disk-leg.sh` the fixture, the
   guest probe and the rows; `selftest-rigmedia-disk.sh` pins them, the fixture's cleanup on every
