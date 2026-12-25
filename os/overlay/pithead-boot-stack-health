@@ -235,7 +235,7 @@ record_boot_addresses() {
     return 0
 }
 
-boot_remote_node_notice() { # after render: tell the console that a refused remote node is down
+boot_remote_node_notice() {
     local text console
     text=$(bash -c '. ./pithead; remote_node_migration_text' 2>/dev/null) || return 0
     [ -n "$text" ] || return 0

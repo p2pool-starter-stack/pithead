@@ -145,8 +145,9 @@ _update_remote_node_leg_body() {
         _ssh 'cd /data/pithead && grep "^REMOTE_NODE_MIGRATION=" .env; stat -c "env-mtime=%y" .env; ./pithead status 2>&1 | tail -n 15' 2>&1 | os_redact_addr | cut -c1-200 | sed 's/^/leg 6 status diag: /'
     fi
     brc=0
-    _ssh 'grep -qF "REMOTE_NODE_MIGRATION=" /data/pithead/docker-compose.yml' || brc=$?
-    if [ "$brc" = 1 ]; then
+    # shellcheck disable=SC2016
+    _ssh 'grep -qF "REMOTE_NODE_MIGRATION=" /data/pithead/docker-compose.yml; rc=$?; [ "$rc" != 1 ] || ! grep -q "^tag " /opt/pithead/COMPOSE_SOURCE || rc=10; exit "$rc"' || brc=$?
+    if [ "$brc" = 10 ]; then
         it_skip_leg "leg 6: the dashboard state reports the migrated remote node (#4710)" \
             "this image ships the docker-compose.yml of its already-released VERSION tag (#1215), which passes no REMOTE_NODE_MIGRATION to the dashboard; an image for the next, untagged version ships the tree's file and runs this check" missing
     else
