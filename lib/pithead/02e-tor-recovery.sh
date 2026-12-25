@@ -308,11 +308,11 @@ tor_recover() { # check | apply; explicit operator action only
         tor_recovery_refusal
         return 1
     }
-    # Stamp before disruption: a failed attempt must not become an unbounded retry loop.
-    printf '%s\n' "$now" >"$stamp" || {
+    if ! printf '%s\n' "$now" 2>/dev/null >"$stamp" && ! printf '%s\n' "$now" 2>/dev/null | sudo tee "$stamp" >/dev/null 2>/dev/null; then
+        warn "Tor recovery refused: could not write the cooldown record at $stamp; Tor was not stopped. Run as the owner of the control directory or with sudo so the cooldown record can be written."
         mutation_lock_release
         return 1
-    }
+    fi
     control_audit "$(env_get CONTROL_DIR)/audit/control.log" "" "operator" "tor-recover" "started"
     started_before=$(docker inspect tor --format '{{.State.StartedAt}}' 2>/dev/null) || started_before=
     if ! docker compose stop tor; then

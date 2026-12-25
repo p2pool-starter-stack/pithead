@@ -228,6 +228,41 @@ chmod 600 "$WORK/tor/p2pool/hs_ed25519_secret_key"
 [ "$(tail -1 "$WORK/audit")" = applied ]
 if tor_recover apply; then exit 1; fi
 [ "$(wc -l <"$WORK/actions" | tr -d ' ')" = 3 ]
+warn() { printf '%s\n' "$*" >>"$WORK/warnings"; }
+sudo() {
+    if [ "${STAMP_SUDO_FAIL:-0}" = 1 ] && [ "$1" = tee ]; then return 1; fi
+    if [ "${STAMP_VIA_SUDO:-0}" = 1 ] && [ "$1" = tee ]; then
+        chmod 700 "$WORK/control"
+        shift
+        tee "$@" || {
+            rc=$?
+            chmod 500 "$WORK/control"; return "$rc"
+        }
+        chmod 500 "$WORK/control"
+        return 0
+    fi
+    "$@"
+}
+rm -f "$WORK/control/tor-recovery-at" "$WORK/started" "$WORK/actions" "$WORK/warnings"
+rm -f "$WORK"/tor/state.backup.*
+printf 'CircuitBuildAbandonedCount 1000\nTotalBuildTimes 1000\n' >"$WORK/tor/state"
+chmod 500 "$WORK/control"
+STAMP_SUDO_FAIL=1
+if tor_recover apply; then exit 1; fi
+chmod 700 "$WORK/control"
+[ ! -e "$WORK/actions" ]
+grep -q 'cooldown record' "$WORK/warnings"
+grep -q "$WORK/control/tor-recovery-at" "$WORK/warnings"
+rm -f "$WORK/actions" "$WORK/warnings"
+rm -f "$WORK"/tor/state.backup.*
+printf 'CircuitBuildAbandonedCount 1000\nTotalBuildTimes 1000\n' >"$WORK/tor/state"
+chmod 500 "$WORK/control"
+STAMP_SUDO_FAIL=0
+STAMP_VIA_SUDO=1
+tor_recover apply
+chmod 700 "$WORK/control"
+[ "$(cat "$WORK/actions")" = "$(printf 'stop\nstart\nredial')" ]
+[ -f "$WORK/tor/state.backup.$(cat "$WORK/control/tor-recovery-at")" ]
 rm "$WORK/control/tor-recovery-at" "$WORK/started" "$WORK/actions"
 rm "$WORK"/tor/state.backup.*
 printf 'CircuitBuildAbandonedCount 1000\nTotalBuildTimes 1000\n' >"$WORK/tor/state"
