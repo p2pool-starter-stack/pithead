@@ -52,9 +52,10 @@ The server is a data API; the browser renders the UI. There is no server-side te
   height is below the PPLNS window, nor in the first poll after that, which can still count
   bootstrap shares; a real share found in that one poll is not recorded either. As a second check,
   a batch is not recorded when its sidechain difficulty is below a tenth of the median difficulty
-  of this sidechain's shares recorded in the last 24 hours. The median is weighted by difficulty,
-  so many low-difficulty rows left by an older version do not lower it. The baseline is per
-  sidechain (Main, Mini or Nano, detected from peer ports and kept in `kv_store` as `share_baseline_chain` and `share_baseline_since`, so it
+  of this sidechain's shares recorded in the last 24 hours. The median is weighted by difficulty:
+  low-difficulty rows left by an older version lower it only once their difficulties add up to as
+  much as the real rows'. The baseline is per sidechain (Main, Mini or Nano, detected from peer
+  ports and kept in `kv_store` as `share_baseline_chain` and `share_baseline_since`, so it
   survives a restart): after a change of sidechain, only shares recorded since the change count.
   With no baseline rows the share is recorded. A share whose difficulty is not a positive number
   is recorded with difficulty 0, and stored rows whose difficulty is not a number are ignored.
