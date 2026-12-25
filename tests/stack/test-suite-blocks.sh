@@ -25,8 +25,6 @@ out=$(sed -n '/^if in_block 4; then$/,/^fi$/p' "$SB_RUN" |
 assert_eq "independent round trips have a separate block and retain mask/audit order" "$out" \
     $'control/test-control-editable-allowlist.sh\ntest-worker-config.sh\ntest-spool-audit.sh\ntest-rig-worker.sh\ntest-host-firewall.sh'
 
-# Block 5 was split at the wizard seam (#4968): the control, doctor and wizard
-# fragments keep one budget, the appliance and lifecycle fragments get their own.
 out=$(sed -n '/^if in_block 5; then$/,/^fi$/p' "$SB_RUN" |
     sed -n 's/.*source "\$HERE\/\([^"]*\)".*/\1/p')
 assert_eq "block 5 holds the control, doctor and wizard fragments" "$(printf '%s\n' "$out" | grep -c .)" "17"
