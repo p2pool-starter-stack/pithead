@@ -2,6 +2,8 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HERE/../.." || exit 1
+# shellcheck source=tests/os/rig-update-channel-check.sh
+source "$HERE/rig-update-channel-check.sh"
 # shellcheck source=tests/os/rigmedia-update-leg.sh
 source "$HERE/rigmedia-update-leg.sh"
 # shellcheck source=tests/os/aged-version.sh
@@ -138,7 +140,19 @@ _ssh() {
     *"rig-update check"*"os-update-test-base"*) : ;;
     'rm -f /data/pithead/os-update-test-base &&'*"rig-update check"*)
         : >"$scratch/fetched"
-        [ "$SCEN" = fetch-fails ] && printf 'rig-update: the release channel could not be read\n' || printf 'rig-update: running v2.0.4, release channel offers v2.0.4 (1 bytes)\n'
+        printf 'x\n' >>"$scratch/fetches"
+        case "$SCEN" in
+        fetch-fails) printf 'rig-update: the release channel could not be read\n' ;;
+        fetch-refused-always) printf 'the update channel answered HTTP 403 — nothing was changed\n' ;;
+        fetch-refused-once)
+            if [ "$(wc -l <"$scratch/fetches")" -eq 1 ]; then
+                printf 'the update channel answered HTTP 429 — nothing was changed\n'
+            else
+                printf 'rig-update: running v2.0.4, release channel offers v2.0.4 (1 bytes)\n'
+            fi
+            ;;
+        *) printf 'rig-update: running v2.0.4, release channel offers v2.0.4 (1 bytes)\n' ;;
+        esac
         ;;
     *"rig-update check"*)
         : >"$scratch/checked"
@@ -165,7 +179,7 @@ _ssh() {
 snap() { jq -c "$1" <<<"$before"; }
 run_leg() {
     SCEN=$1
-    rm -rf "$scratch/rows" "$scratch/fetched" "$scratch/fail-cleanup" "$scratch/restore" "$scratch/seam" "$scratch/checked" "$scratch/unexpected" "$scratch/server.pid"
+    rm -rf "$scratch/rows" "$scratch/fetched" "$scratch/fail-cleanup" "$scratch/restore" "$scratch/seam" "$scratch/checked" "$scratch/unexpected" "$scratch/server.pid" "$scratch/fetches"
     printf 'A' >"$scratch/slot"
     printf '0' >"$scratch/phase"
     snap '.' >"$scratch/snapshot.0"
@@ -174,7 +188,7 @@ run_leg() {
     rig-id-lost) snap '.rig_id = ""' >"$scratch/snapshot.1" ;;
     *) snap '.' >"$scratch/snapshot.1" ;;
     esac
-    rigmedia_update_leg "$scratch/target.img" >/dev/null 2>&1
+    rigmedia_update_leg "$scratch/target.img" >/dev/null 2>"$scratch/stderr"
     LEG_RC=$?
     cases=$((cases + 1))
 }
@@ -239,6 +253,18 @@ want_row tor-after-fetch '^bad: Tor kept running after the fetch'
 
 run_leg fetch-fails
 want_row fetch-fails '^bad: the Tor check did not report the channel'
+
+run_leg fetch-refused-once
+want_no_row fetch-refused-once '^bad:'
+want_row fetch-refused-once '^ok: rig-update check on the stick reads the real release channel over Tor'
+cases=$((cases + 1))
+grep -q 'the channel refused 1 attempt(s) before answering' "$scratch/stderr" || fail "fetch-refused-once: the refusal count was not recorded"
+
+run_leg fetch-refused-always
+want_row fetch-refused-always '^bad: the external release channel refused all 4 Tor attempts'
+want_no_row fetch-refused-always '^ok: rig-update check on the stick reads the real release channel'
+cases=$((cases + 1))
+[ "$(wc -l <"$scratch/fetches")" -eq 4 ] || fail "fetch-refused-always: the check did not stop at 4 attempts"
 
 run_leg marker-old
 want_row marker-old '^bad: expected marker v2 on the new slot'
