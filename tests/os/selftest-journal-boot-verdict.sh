@@ -108,5 +108,6 @@ must_fail journal_events_verdict file '' 1 0
 must_fail journal_events_verdict file 0 '' 0
 must_fail journal_events_verdict file 0 1 ''
 must_fail journal_events_verdict '' 0 1 0
+must_fail journal_events_verdict file 0 probe-did-not-start 0
 
 echo "selftest-journal-boot-verdict: ok"

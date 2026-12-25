@@ -162,10 +162,12 @@ journal_window_verdict() {
 PODMAN_EVENTS_PROBE='podman info --format "{{.Host.EventLogger}}" 2>/dev/null || echo unreadable
 p=pithead-events-probe
 podman rm -f "$p" >/dev/null 2>&1
-podman run -d --name "$p" --network none --health-cmd "exit 1" --health-retries 1 --health-interval disable --entrypoint sleep "$(podman inspect -f "{{.ImageName}}" dashboard)" 120 >/dev/null 2>&1
+img=$(podman images --format "{{.Repository}}:{{.Tag}}" 2>/dev/null | grep -m1 dashboard)
+started=no
+podman run -d --pull never --name "$p" --network none --health-cmd "exit 1" --health-retries 1 --health-interval disable --entrypoint sleep "$img" 120 >/dev/null 2>&1 && started=yes
 podman healthcheck run "$p" >/dev/null 2>&1
 journalctl -b -q --no-pager 2>/dev/null | grep -c "health_status=healthy"
-podman events --stream=false --since 5m --filter container="$p" --filter event=health_status 2>/dev/null | grep -c "health_status=unhealthy"
+if [ "$started" = yes ]; then podman events --stream=false --since 5m --filter container="$p" --filter event=health_status 2>/dev/null | grep -c "health_status=unhealthy"; else echo probe-did-not-start; fi
 journalctl -b -q --no-pager 2>/dev/null | grep "health_status=unhealthy" | grep -c "$p"
 podman rm -f "$p" >/dev/null 2>&1'
 

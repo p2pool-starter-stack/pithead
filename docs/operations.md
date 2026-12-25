@@ -97,7 +97,7 @@ podman events --stream=false --since 24h --filter event=health_status
 The event file is under `/run` and Podman rotates it, so events do not survive a reboot and old ones
 are dropped. `podman inspect <container>` shows the current health state and its recent check log.
 
-## With a node running elsewhere
+### With a node running elsewhere
 
 `monero.mode: remote` and `tari.mode: remote` leave that node's container out of the stack, and the
 commands above follow suit:
