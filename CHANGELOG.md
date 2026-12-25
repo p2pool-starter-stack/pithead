@@ -70,8 +70,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - The appliance rootfs builds Docker Compose and Cosign with Go 1.27.5, which Cosign v3.1.6 requires
   and which carries the CVE-2026-97054 standard-library fix first shipped in Go 1.26.11 (#4265,
   #4316) and the standard-library fixes of #4798. It raises `golang.org/x/net` to v0.64.0 in both
-  builds (#4798). It builds Compose v5.7.2 with containerd raised from v2.4.2 to v2.4.4, which fixes
-  CVE-2026-156993, CVE-2026-156994 and CVE-2026-53490 (#4952).
+  builds (#4798). It builds Compose v5.7.2 with containerd raised from v2.4.2 to v2.4.4, the
+  containerd release that addresses CVE-2026-156993, CVE-2026-156994 and CVE-2026-53490. Pithead
+  uses none of the affected functions (#4952).
 - The release verifier image moves from Cosign v2.6.3 to v2.6.6, which fixes GHSA-fx35-mq7g-6g98,
   GHSA-vv3j-mww7-7h5p and GHSA-m887-h3mp-ww97; the next `up` or `upgrade` fetches it (#4803).
 - The monero, p2pool and xmrig-proxy images install the patched shadow-utils `login` and `passwd`
