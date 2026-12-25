@@ -49,13 +49,10 @@ render_host_egress_audit_nft() {
 apply_host_egress_audit() {
     [ "$OS_TYPE" = "Linux" ] || return 0
     command -v nft >/dev/null 2>&1 || return 0
-    local map role out state
-    if [ $# -gt 0 ]; then
-        map="$1"
-    elif [ -r "data/egress-map.tsv" ]; then
+    local map="${1:-}" role out state
+    if [ -z "$map" ]; then
         map="data/egress-map.tsv"
-    else
-        map="${PITHEAD_EGRESS_AUDIT_SHARE_MAP:-/usr/share/pithead/egress-map.tsv}"
+        [ -r "$map" ] || map="${PITHEAD_EGRESS_AUDIT_SHARE_MAP:-/usr/share/pithead/egress-map.tsv}"
     fi
     role=$(host_egress_audit_role)
     out=$(render_host_egress_audit_nft "$role" "$map") || {

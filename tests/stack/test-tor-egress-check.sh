@@ -298,7 +298,8 @@ assert_not_contains "the unloadable state path never leaks a shell redirection e
 mkdir -p "$EAU/empty" "$EAU/share"
 cp "$EAU/map-lan.tsv" "$EAU/share/egress-map.tsv"
 eau_run_in() {
-    local dir="$1"; shift
+    local dir="$1"
+    shift
     PATH="$EAU/bin:$PATH" run_sourced "$dir" "$@"
 }
 out=$(EAU_NFT_CAPTURE=1 PITHEAD_EGRESS_AUDIT_SHARE_MAP="$EAU/share/egress-map.tsv" PITHEAD_EGRESS_AUDIT_STATE="$EAU/share-state" eau_run_in "$EAU/empty" apply_host_egress_audit 2>&1)
