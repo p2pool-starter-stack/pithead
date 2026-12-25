@@ -297,7 +297,10 @@ assert_not_contains "the unloadable state path never leaks a shell redirection e
     "No such file or directory"
 mkdir -p "$EAU/empty" "$EAU/share"
 cp "$EAU/map-lan.tsv" "$EAU/share/egress-map.tsv"
-eau_run_in() { local dir="$1"; shift; PATH="$EAU/bin:$PATH" run_sourced "$dir" "$@"; }
+eau_run_in() {
+    local dir="$1"; shift
+    PATH="$EAU/bin:$PATH" run_sourced "$dir" "$@"
+}
 out=$(EAU_NFT_CAPTURE=1 PITHEAD_EGRESS_AUDIT_SHARE_MAP="$EAU/share/egress-map.tsv" PITHEAD_EGRESS_AUDIT_STATE="$EAU/share-state" eau_run_in "$EAU/empty" apply_host_egress_audit 2>&1)
 assert_contains "with no map in the install directory, apply falls back to the system share map" "$out" "counted and logged, none dropped"
 assert_contains "and the fallback map drives the render" "$(cat "$EAU/load.nft")" 'counter comment "lan"'
