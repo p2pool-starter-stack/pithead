@@ -101,7 +101,7 @@ so untracked local files never enter it.
 
 - `github_gates` has one entry per job of every workflow that triggers on `pull_request`:
   the workflow and job, the job's `if:` condition, the pull-request path and branch filters
-  (`"all"` when there is none), the runner platforms, the matrix axes (the five Shell blocks
+  (`"all"` when there is none), the runner platforms, the matrix axes (the six Shell blocks
   with the suites each sources, the nine prerequisite fragments), the Make targets the job
   reaches, the test files those commands name or glob, and the coverage thresholds they
   enforce (80% total, 90% changed-line). A test script a step names directly under

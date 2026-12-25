@@ -39,8 +39,8 @@ if gates["ci/dashboard"].get("total_coverage_percent") != 80:
     fail("total coverage threshold missing from ci/dashboard")
 if gates["ci/dashboard"].get("changed_line_coverage_percent") != 90:
     fail("changed-line coverage threshold missing from ci/dashboard")
-if gates["shell/shell-block"]["matrix"].get("block") != [1, 2, 3, 4, 5]:
-    fail("five Shell blocks not recorded")
+if gates["shell/shell-block"]["matrix"].get("block") != [1, 2, 3, 4, 5, 6]:
+    fail("six Shell blocks not recorded")
 if len(gates["shell/shell-fragment"]["matrix"]["fragment"]) != 9:
     fail("nine prerequisite fragments not recorded")
 if (
@@ -48,7 +48,7 @@ if (
     not in gates["integration-mini-stack/mini-stack"]["tests"]
 ):
     fail("mini-stack real-wallet witness missing")
-if sorted(gates["shell/shell-block"]["block_tests"]) != ["1", "2", "3", "4", "5"]:
+if sorted(gates["shell/shell-block"]["block_tests"]) != ["1", "2", "3", "4", "5", "6"]:
     fail("per-block stack suites not recorded")
 if "tests/stack/doctor/test-doctor.sh" not in gates["shell/shell-block"]["tests"]:
     fail("stack domain suite missing from the block gate")
