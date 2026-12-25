@@ -215,12 +215,7 @@ SCREENED="$(
     python3 - "$REF" "$HERE/../lib.sh" <<'PY'
 import json, re, sys
 
-# INVARIANT: this screen must be a SUPERSET of redact()'s JSON name list, or a field carrying
-# that suffix is never classified and the drift alarm above cannot fire for it. `wallet` is here
-# for exactly that reason — it is in redact() and is reachable by no other alternative.
-# `source` is here for xvb.standby.source, which CONTROL_SECRET_PATHS masks and no other
-# alternative reaches — found by cross-checking that list against this one (#1723).
-SCREEN = re.compile(r"(password|passwd|secret|token|login|username|user|key|wallet|address"
+SCREEN = re.compile(r"(password|passwd|secret|tokens?|login|username|user|key|wallet|address"
                     r"|seed|mnemonic|credential|urls?|hash_b64|pw_fp|auth|_id|source)$")
 
 

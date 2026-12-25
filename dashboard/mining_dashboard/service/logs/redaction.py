@@ -21,6 +21,7 @@ _RULES = load_rules()
 
 
 def redact_line(line):
+    parts = line.split("\n")
     for pattern, replacement in _RULES:
-        line = pattern.sub(replacement, line)
-    return line
+        parts = [pattern.sub(replacement, part) for part in parts]
+    return "\n".join(parts)

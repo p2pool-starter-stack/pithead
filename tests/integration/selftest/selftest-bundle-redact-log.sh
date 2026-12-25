@@ -338,5 +338,59 @@ body_kept "a 95-character token with a non-address prefix survives" \
 body_kept "a sha256 digest survives" \
     "image sha256:$SHA256_HEX pulled" "$SHA256_HEX"
 
+echo "== unit: a NAME=VALUE pair with a credential suffix is redacted (#4888) =="
+HEX64="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+for _name in MINOTARI_WALLET_VIEW_PRIVATE_KEY MINOTARI_WALLET_SPEND_KEY MINOTARI_WALLET_PASSWORD; do
+    body_redacted "$_name=<value> is redacted" "$_name=$HEX64" "$HEX64"
+done
+body_redacted "a generic NAME_TOKEN=<value> pair is redacted" "export WEBHOOK_TOKEN=s3cr3tT0kenValue" "s3cr3tT0kenValue"
+body_redacted "a bare KEY=<value> pair is redacted" "KEY=s3cr3tKeyValue" "s3cr3tKeyValue"
+body_kept "the name of a redacted NAME=VALUE pair survives" "MINOTARI_WALLET_VIEW_PRIVATE_KEY=$HEX64" "MINOTARI_WALLET_VIEW_PRIVATE_KEY=[redacted]"
+
+OUT="$(printf 'PASSWORD=ab\377cdsecretvalue\n' | LC_ALL=C.UTF-8 brl)"
+case "$OUT" in
+*secretvalue*) it_fail "a value after an invalid UTF-8 byte is redacted in a UTF-8 locale" "value survived: $OUT" ;;
+*) it_pass "a value after an invalid UTF-8 byte is redacted in a UTF-8 locale" ;;
+esac
+body_redacted "a NAME=VALUE pair after a non-word character is redacted" "(DB_PASSWORD=s3cr3tPw)" "s3cr3tPw"
+
+echo "== unit: a redacted NAME=VALUE pair leaves the doctor report parseable (#4888) =="
+OUT="$(printf '%s\n' '{"msg":"MONERO_RPC_PASSWORD=hunter2"}' | brl)"
+assert_eq "a compact JSON string keeps its closing quote and brace" "$OUT" '{"msg":"MONERO_RPC_PASSWORD=[redacted]"}'
+DOC="$(jq -n '{checks: [{message: "MONERO_RPC_PASSWORD=hunter2one"}, {message: "set KEY=\"hunter2two\""}, {message: "TOKEN=hunter2three", id: "rpc"}]}')"
+OUT="$(printf '%s\n' "$DOC" | brl)"
+assert_eq "a pretty-printed report still parses, with every value gone" \
+    "$(printf '%s' "$OUT" | jq -c '[.checks[].message | contains("hunter2")]' 2>&1)" "[false,false,false]"
+
+echo "== unit: list and JSON credential values are redacted to their end (#4888) =="
+body_redacted "a WORKER_API_TOKENS JSON value is redacted" \
+    'WORKER_API_TOKENS={"rig1":{"host":"rig1","port":8080,"token":"s3cr3tWorkerTok"}}' "s3cr3tWorkerTok"
+body_redacted "the second entry of a TOKENS list is redacted" "WORKER_API_TOKENS=tokOne,tokTwo" "tokTwo"
+for _part in firsttoken secondtoken; do
+    body_redacted "a two-URL WEBHOOK_URLS value loses its $_part" \
+        "NOTIFY_WEBHOOK_URLS=https://a.example.com/h?t=firsttoken https://b.example.com/h?t=secondtoken" "$_part"
+done
+OUT="$(printf 'WORKER_API_TOKENS=tokOne,tokTwo\n' | redact)"
+case "$OUT" in
+*tokTwo*) it_fail "the integration redact() masks a TOKENS list too" "value survived: $OUT" ;;
+*) it_pass "the integration redact() masks a TOKENS list too" ;;
+esac
+OUT="$(printf '{"api_tokens": "tokThree"}\n' | redact)"
+case "$OUT" in
+*tokThree*) it_fail "the integration redact() masks a JSON tokens key too" "value survived: $OUT" ;;
+*) it_pass "the integration redact() masks a JSON tokens key too" ;;
+esac
+
+echo "== unit: every suffix redact() masks, the product redactor masks too (#4888) =="
+VOCAB="$(sed -n 's/.*\[A-Za-z0-9_\]\*(\([A-Z][A-Z0-9_|]*\)).*/\1/p' "$HERE/../lib.sh")"
+assert_contains "redact()'s KEY=value vocabulary is readable from lib.sh" "$VOCAB" "PASSWORD|"
+for _suffix in ${VOCAB//|/ }; do
+    body_redacted "X_$_suffix=<value> is redacted" "X_$_suffix=s3cr3tVocabValue" "s3cr3tVocabValue"
+done
+
+echo "== unit: a NAME=VALUE pair without a credential suffix survives (#4888) =="
+body_kept "MINOTARI_NETWORK=mainnet survives" "MINOTARI_NETWORK=mainnet" "MINOTARI_NETWORK=mainnet"
+body_kept "TZ=UTC survives" "TZ=UTC" "TZ=UTC"
+
 echo "selftest-bundle-redact-log: $IT_PASS passed, $IT_FAIL failed"
 [ "$IT_FAIL" -eq 0 ] || exit 1
