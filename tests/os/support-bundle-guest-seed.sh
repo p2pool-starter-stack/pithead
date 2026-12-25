@@ -2,7 +2,8 @@
 set -euo pipefail
 trap 'echo "seed script error at line $LINENO" >&2' ERR
 tag="$1" action="$2"
-env_value() { grep -E "^$1=" /data/pithead/.env | tail -n1 | cut -d= -f2- | tr -d "\"'"; }
+envf="${SBPROOF_ENV:-/data/pithead/.env}"
+env_value() { grep -E "^$1=" "$envf" | tail -n1 | cut -d= -f2- | tr -d "\"'"; }
 tordir=$(env_value TOR_DATA_DIR)
 cdir=$(env_value CADDY_LOG_DIR)
 caddy_file="$cdir/access-sbproof-$tag.log"
@@ -30,12 +31,12 @@ window)
         echo "seed check failed: journal line" >&2
         exit 11
     }
-    in_unit=no in_podman=no
+    in_unit=no in_podman=no jsince="$(date -u -d "$since" '+%Y-%m-%d %H:%M:%S') UTC"
     for _ in $(seq 1 10); do
         journalctl --sync
-        grep -qF -- "$ctrmark" < <(journalctl -u "$torunit" --no-pager -o cat 2>/dev/null) && in_unit=yes
-        grep -qF -- "$ctrmark" < <(podman logs tor 2>&1) && in_podman=yes
-        [ "$in_unit" = yes ] && break
+        grep -qF -- "$ctrmark" < <(journalctl -u "$torunit" --since "$jsince" --no-pager -o cat 2>/dev/null) && in_unit=yes
+        grep -qF -- "$ctrmark" < <(podman logs --since "$since" tor 2>&1) && in_podman=yes
+        if [ "$in_unit" = yes ] || [ "$in_podman" = yes ]; then break; fi
         sleep 1
     done
     printf 'CTRDIAG unit=%s driver=%s unit_journal=%s podman_logs=%s\n' "$torunit" \
@@ -66,9 +67,19 @@ cleanup)
     podman kill -s CONT tor >/dev/null 2>&1 || true
     rm -f "$caddy_file"
     if [ -f "$tordir/state" ]; then
-        grep -v "sbproofkey-$tag" "$tordir/state" >"$tordir/state.sbproof" || true
-        cat "$tordir/state.sbproof" >"$tordir/state"
-        rm -f "$tordir/state.sbproof"
+        tmp=$(mktemp "$tordir/state.sbproof.XXXXXX")
+        frc=0
+        grep -vF -- "sbproofkey-$tag" "$tordir/state" >"$tmp" || frc=$?
+        if [ "$frc" -gt 1 ]; then
+            rm -f "$tmp"
+            echo "cleanup failed: the Tor state filter exited $frc; the state file is unchanged" >&2
+            exit 21
+        fi
+        if ! { chown --reference="$tordir/state" "$tmp" && chmod --reference="$tordir/state" "$tmp" && mv -f "$tmp" "$tordir/state"; }; then
+            rm -f "$tmp"
+            echo "cleanup failed: the filtered Tor state could not replace the original" >&2
+            exit 22
+        fi
     fi
     ;;
 reseed-tor-state)

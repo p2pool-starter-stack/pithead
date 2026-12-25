@@ -3,11 +3,12 @@
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/support-bundle-verdict.sh"
 
 SB_PROOF_LIMIT=300
+SB_UNZIP_LIMIT=60
 
 _sb_guest() { SSH_TIMEOUT=240 _ssh "bash -s -- $1 $2" <"$SCRIPT_DIR/support-bundle-guest-seed.sh"; }
 
 _sb_export() {
-    local resp status deadline body attempt=0 err
+    local resp status deadline body attempt=0 err left
     SB_ERR="" SB_ELAPSED=0
     while :; do
         attempt=$((attempt + 1))
@@ -37,20 +38,25 @@ _sb_export() {
         SB_ERR="the request ended as '$status' within ${SB_PROOF_LIMIT}s ($err)"
         return 1
     }
-    dashboard_curl -fsSk -m 120 -o "$3/bundle.zip" "https://$ip/api/control/support-bundle-download?id=$SB_RID" || {
-        SB_ERR="the dashboard download failed"
+    left=$((deadline - $(date +%s)))
+    [ "$left" -gt 0 ] || {
+        SB_ERR="the ${SB_PROOF_LIMIT}s limit ran out before the download started"
         return 1
     }
-    python3 -I -m zipfile -e "$3/bundle.zip" "$3/x" >/dev/null 2>&1 || {
-        SB_ERR="the download is not a readable zip"
+    dashboard_curl -fsSk -m "$left" -o "$3/bundle.zip" "https://$ip/api/control/support-bundle-download?id=$SB_RID" || {
+        SB_ERR="the dashboard download failed or did not finish within the ${SB_PROOF_LIMIT}s limit"
         return 1
     }
-    SB_ROOT="$3/x/bundle"
     SB_ELAPSED=$(($(date +%s) - SB_T0))
     [ "$SB_ELAPSED" -le "$SB_PROOF_LIMIT" ] || {
         SB_ERR="the accepted export took ${SB_ELAPSED}s from request to finished download, over the ${SB_PROOF_LIMIT}s limit"
         return 1
     }
+    timeout "$SB_UNZIP_LIMIT" python3 -I -m zipfile -e "$3/bundle.zip" "$3/x" >/dev/null 2>&1 || {
+        SB_ERR="the download is not a readable zip or did not extract within ${SB_UNZIP_LIMIT}s"
+        return 1
+    }
+    SB_ROOT="$3/x/bundle"
 }
 
 _sb_round() {
@@ -73,10 +79,16 @@ _sb_round() {
     fi
 }
 
-_sb_dashboard_up() {
-    local tries=0
-    while [ "$tries" -lt 40 ]; do
-        dashboard_curl -fsSk -m 8 -o /dev/null "https://$ip/api/state" 2>/dev/null && return 0
+_sb_runtime_control_off() {
+    local tries=0 state code
+    SB_RUNTIME=""
+    while [ "$tries" -lt "${SB_RUNTIME_TRIES:-40}" ]; do
+        state=$(dashboard_curl -fsSk -m 8 "https://$ip/api/state" 2>/dev/null) || state=""
+        code=$(dashboard_curl -sSk -m 8 -o /dev/null -w '%{http_code}' "https://$ip/api/config" 2>/dev/null) || code=""
+        SB_RUNTIME="control_enabled=$(jq -r '.control_enabled // "absent"' <<<"$state" 2>/dev/null) config=${code:-none}"
+        if jq -e '.control_enabled == false' >/dev/null 2>&1 <<<"$state" && [ "$code" = 404 ]; then
+            return 0
+        fi
         tries=$((tries + 1))
         sleep 3
     done
@@ -90,10 +102,10 @@ _sb_control_off() {
     approval_capture_restore_snapshot || return 1
     SB_STAGE=apply
     _ssh 'cd /data/pithead && jq ".dashboard.control.enabled = false" config.json >config.sbproof && install -m 600 config.sbproof config.json && rm -f config.sbproof && ./pithead apply -y >/dev/null' || return 1
-    SB_STAGE=dashboard
-    _sb_dashboard_up || return 1
     SB_STAGE=dotenv
-    _ssh 'grep -Eq "^DASHBOARD_CONTROL_ENABLED=.?false.?$" /data/pithead/.env'
+    _ssh 'grep -Eq "^DASHBOARD_CONTROL_ENABLED=.?false.?$" /data/pithead/.env' || return 1
+    SB_STAGE=runtime
+    _sb_runtime_control_off
 }
 
 phase_provision_support_bundle_proof() {
@@ -106,7 +118,7 @@ phase_provision_support_bundle_proof() {
         off=1
         ok "support bundle proof runs with the dashboard control channel switched off"
     else
-        bad "support bundle proof: could not switch the control channel off (stage: $SB_STAGE; guest stderr: $(tail -c 400 "$SSH_ERR" 2>/dev/null | tr '\r\n' '  '))"
+        bad "support bundle proof: could not switch the control channel off (stage: $SB_STAGE; ${SB_RUNTIME:-}; guest stderr: $(tail -c 400 "$SSH_ERR" 2>/dev/null | tr '\r\n' '  '))"
     fi
     if [ "$off" = 1 ] && out=$(_sb_guest "$tag" window); then
         printf '%s\n' "$out" | sed -n 's/^CANARY //p' >"$canaries"
