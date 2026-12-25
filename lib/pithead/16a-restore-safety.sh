@@ -130,6 +130,7 @@ restore_canonicalize_derived() { # <staged-config> <staged-env> <staged-caddy>
             [[ "$decoded" =~ ^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$ ]] || continue
             ;;
         bool) [[ "$value" =~ ^(true|false)$ ]] || return 1 ;;
+        subnet) [[ "$value" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/24$ ]] || continue ;;
         esac
         printf '%s=%s\n' "$key" "$value" >>"$seed" || return 1
     done <<'EOF'
@@ -146,6 +147,7 @@ DASHBOARD_ONION_CLIENT_PRIVKEY client
 DASHBOARD_AUTH_PW_FP dashfp
 DASHBOARD_AUTH_HASH_B64 bcrypt
 DEPLOYMENT_COMPLETED bool
+NETWORK_SUBNET subnet
 EOF
     if ! PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_FILE="$staged_cfg" PITHEAD_ENV_FILE="$seed" PITHEAD_CADDY_FILE="$staged_caddy" \
         bash -c 'source "$1" && parse_and_validate_config >/dev/null && load_preserved_state && DEPLOYMENT_COMPLETED=$(env_get DEPLOYMENT_COMPLETED) && resolve_dashboard_host && render_env "$PITHEAD_ENV_DRYRUN" >/dev/null && mv -f -- "$PITHEAD_ENV_DRYRUN" "$ENV_FILE" && generate_caddyfile "$PITHEAD_CADDY_FILE" false >/dev/null' \

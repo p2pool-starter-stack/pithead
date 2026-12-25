@@ -127,7 +127,7 @@ parse_and_validate_config() {
     *.0/24) NETWORK_PREFIX="${NETWORK_SUBNET%.0/24}" ;;
     *) error "network.subnet must be an X.Y.Z.0/24 block (got \"$NETWORK_SUBNET\")." ;;
     esac
-    is_ipv4 "${NETWORK_PREFIX}.0" || error "network.subnet is not a valid IPv4 /24 (got \"$NETWORK_SUBNET\")."
+    _is_canonical_ipv4 "${NETWORK_PREFIX}.0" || error "network.subnet is not a valid IPv4 /24 (got \"$NETWORK_SUBNET\")."
     IFS=. read -r _subnet_a _subnet_b _ _ <<<"$NETWORK_PREFIX"
     case "$_subnet_a" in
     10) ;;
@@ -138,9 +138,9 @@ parse_and_validate_config() {
     esac
     if [ "${_subnet_range_ok:-1}" != 1 ]; then
         if [ -n "$(env_get NETWORK_SUBNET)" ] && [ "$(env_get NETWORK_SUBNET)" = "$NETWORK_SUBNET" ]; then
-            warn "network.subnet \"$NETWORK_SUBNET\" is outside the private ranges the dashboard dials (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10); keeping the already-deployed subnet so this update does not fail. Change network.subnet to a range in that list to restore dashboard access to the proxy."
+            warn "network.subnet \"$NETWORK_SUBNET\" is outside the supported private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10); keeping the already-deployed subnet so this update does not fail. The dashboard cannot reach the proxy on a public subnet; change network.subnet to a range in that list."
         else
-            error "network.subnet must be in a private range the dashboard dials: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10 (got \"$NETWORK_SUBNET\")."
+            error "network.subnet must be in a supported private range: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10 (got \"$NETWORK_SUBNET\")."
         fi
     fi
     unset _subnet_a _subnet_b _subnet_range_ok
