@@ -3,6 +3,7 @@ set -euo pipefail
 trap 'echo "seed script error at line $LINENO" >&2' ERR
 tag="$1" action="$2"
 envf="${SBPROOF_ENV:-/data/pithead/.env}"
+unit_file="${SBPROOF_RUN:-/run}/sbproof-monerod-unit"
 env_value() { grep -E "^$1=" "$envf" | tail -n1 | cut -d= -f2- | tr -d "\"'"; }
 tordir=$(env_value TOR_DATA_DIR)
 cdir=$(env_value CADDY_LOG_DIR)
@@ -27,8 +28,8 @@ window)
         "$(date -u +%s)" "$token" "$cookie" "$cookie" >"$caddy_file"
     journalctl --sync
     seen=$(journalctl -t sbproof --no-pager -o cat)
-    [[ "$seen" == *"$token"* ]] || {
-        echo "seed check failed: journal line" >&2
+    [[ "$seen" == *"sbproof-before-$tag"* && "$seen" == *"$token"* ]] || {
+        echo "seed check failed: journal line before or inside the window" >&2
         exit 11
     }
     in_unit=no in_podman=no jsince="$(date -u -d "$since" '+%Y-%m-%d %H:%M:%S') UTC"
@@ -61,6 +62,12 @@ window)
     until=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     sleep 2
     printf 'sbproof-after-%s\n' "$tag" | systemd-cat -t sbproof
+    journalctl --sync
+    seen=$(journalctl -t sbproof --no-pager -o cat)
+    [[ "$seen" == *"sbproof-after-$tag"* ]] || {
+        echo "seed check failed: journal line after the window" >&2
+        exit 15
+    }
     printf 'WINDOW %s %s\n' "$since" "$until"
     ;;
 cleanup)
@@ -100,11 +107,11 @@ release-tor)
 has-monerod) [ -n "$(podman ps -q --filter name=^monerod$)" ] ;;
 stop-monerod)
     unit=$(podman inspect monerod --format '{{index .Config.Labels "PODMAN_SYSTEMD_UNIT"}}')
-    echo "$unit" >"/run/sbproof-monerod-unit"
+    echo "$unit" >"$unit_file"
     if [ -n "$unit" ] && [ "$unit" != "<no value>" ]; then systemctl stop "$unit"; else podman stop -t 10 monerod; fi
     ;;
 start-monerod)
-    unit=$(cat /run/sbproof-monerod-unit 2>/dev/null || true)
+    unit=$(cat "$unit_file" 2>/dev/null || true)
     if [ -n "$unit" ] && [ "$unit" != "<no value>" ]; then systemctl start "$unit"; else podman start monerod >/dev/null; fi
     for _ in $(seq 1 30); do
         [ -n "$(podman ps -q --filter name=^monerod$)" ] && exit 0

@@ -101,7 +101,7 @@ _sb_control_off() {
     SB_STAGE=snapshot
     approval_capture_restore_snapshot || return 1
     SB_STAGE=apply
-    _ssh 'cd /data/pithead && jq ".dashboard.control.enabled = false" config.json >config.sbproof && install -m 600 config.sbproof config.json && rm -f config.sbproof && ./pithead apply -y >/dev/null' || return 1
+    _ssh 'cd /data/pithead && (trap "rm -f config.sbproof" EXIT; umask 077; jq ".dashboard.control.enabled = false" config.json >config.sbproof && install -m 600 config.sbproof config.json) && ./pithead apply -y >/dev/null' || return 1
     SB_STAGE=dotenv
     _ssh 'grep -Eq "^DASHBOARD_CONTROL_ENABLED=.?false.?$" /data/pithead/.env' || return 1
     SB_STAGE=runtime
@@ -110,7 +110,7 @@ _sb_control_off() {
 
 phase_provision_support_bundle_proof() {
     # shellcheck disable=SC2034
-    local ip="$1" DASH_USER="$2" DASH_PASS="$3" tag dir canaries out since until code off=0
+    local ip="$1" DASH_USER="$2" DASH_PASS="$3" tag dir canaries out since="" until="" code off=0
     tag=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
     dir=$(mktemp -d)
     canaries="$dir/canaries"
@@ -120,16 +120,15 @@ phase_provision_support_bundle_proof() {
     else
         bad "support bundle proof: could not switch the control channel off (stage: $SB_STAGE; ${SB_RUNTIME:-}; guest stderr: $(tail -c 400 "$SSH_ERR" 2>/dev/null | tr '\r\n' '  '))"
     fi
-    if [ "$off" = 1 ] && out=$(_sb_guest "$tag" window); then
-        printf '%s\n' "$out" | sed -n 's/^CANARY //p' >"$canaries"
-        read -r since until <<<"$(printf '%s\n' "$out" | sed -n 's/^WINDOW //p')"
+    if [ "$off" = 1 ]; then
+        if out=$(_sb_guest "$tag" window); then
+            printf '%s\n' "$out" | sed -n 's/^CANARY //p' >"$canaries"
+            read -r since until <<<"$(printf '%s\n' "$out" | sed -n 's/^WINDOW //p')"
+        fi
         info "support bundle proof container log seed: $(printf '%s\n' "$out" | sed -n 's/^CTRDIAG //p')"
-    else
-        [ -z "${out:-}" ] || info "support bundle proof container log seed: $(printf '%s\n' "$out" | sed -n 's/^CTRDIAG //p')"
-        bad "support bundle proof: seeding the window and the secrets on the guest failed ($(tail -c 300 "$SSH_ERR" 2>/dev/null | tr '\r\n' '  '))"
-        since=""
+        [ -n "$until" ] || bad "support bundle proof: seeding the window and the secrets on the guest failed ($(tail -c 300 "$SSH_ERR" 2>/dev/null | tr '\r\n' '  '))"
     fi
-    if [ -n "$since" ] && _sb_round "baseline" baseline "$since" "$until" "$tag" "$canaries" "$dir"; then
+    if [ -n "$until" ] && _sb_round "baseline" baseline "$since" "$until" "$tag" "$canaries" "$dir"; then
         info "support bundle listing: $(python3 -I -m zipfile -l "$dir/baseline/bundle.zip" 2>/dev/null | awk 'NR > 1 {print $1}' | tr '\n' ' ')"
         code=$(curl -sSk -m 15 -o /dev/null -w '%{http_code}' "https://$ip/api/control/support-bundle-download?id=$SB_RID")
         case "$code" in

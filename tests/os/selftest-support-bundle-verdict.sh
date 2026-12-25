@@ -23,6 +23,16 @@ expect() {
     fi
 }
 
+only() {
+    expect "$1" fail "$3" "$4"
+    [ "$(cat "$td/out")" = "$2" ] || {
+        echo "FAIL: $1 was refused for another reason: $(cat "$td/out")"
+        exit 1
+    }
+}
+
+rewrite() { jq "$2" "$1/manifest.json" >"$1/manifest.new" && mv "$1/manifest.new" "$1/manifest.json"; }
+
 fixture "$td/good"
 expect "a complete healthy bundle in baseline mode" pass "$td/good" baseline
 fixture "$td/torfault" tor-wedged
@@ -74,7 +84,18 @@ expect "a container log the manifest records as empty" fail "$td/ctrempty" basel
 
 fixture "$td/nomanifest"
 rm "$td/nomanifest/manifest.json"
-expect "a bundle without manifest.json" fail "$td/nomanifest" baseline
+no_manifest="manifest.json is missing, empty or not a version 1 manifest"
+only "a bundle without manifest.json" "$no_manifest" "$td/nomanifest" baseline
+fixture "$td/version2"
+rewrite "$td/version2" '.manifest_version = 2'
+only "a complete bundle with another manifest version" "$no_manifest" "$td/version2" baseline
+
+fixture "$td/torskipped" tor-wedged
+rewrite "$td/torskipped" '.failures |= map(.status = "skipped")'
+only "a wedged bundle whose Tor control step never ran" "the manifest does not record the Tor control step as failed or timed out" "$td/torskipped" tor-wedged
+fixture "$td/monskipped" monerod-stopped
+rewrite "$td/monskipped" '.failures |= map(.status = "skipped")'
+only "a stopped-node bundle whose monerod snapshot never ran" "the manifest does not record the monerod snapshot as failed" "$td/monskipped" monerod-stopped
 
 fixture "$td/missing"
 rm "$td/missing/tor/state-guards.txt"
