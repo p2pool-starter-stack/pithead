@@ -386,10 +386,11 @@ pg_kind() {
 }
 assert_eq "os build: without a test SSH key the kind is release" "$(pg_kind '')" "appliance release"
 assert_eq "os build: the environment SSH key path is a debug kind" "$(pg_kind 'ssh-ed25519 AAAA t')" "appliance debug"
-for pg_var in COMMIT BRANCH BUILD_TIME VERSION; do
-    assert_contains "compose hands the dashboard PITHEAD_APPLIANCE_$pg_var" "$(cat "$ROOT/docker-compose.yml")" "- PITHEAD_APPLIANCE_$pg_var=\${PITHEAD_APPLIANCE_$pg_var:-}"
+pg_unpassed=""
+for pg_var in APPLIANCE_COMMIT APPLIANCE_BRANCH APPLIANCE_BUILD_TIME APPLIANCE_VERSION BUILD_SLOT; do
+    grep -qF -- "- PITHEAD_$pg_var=\${PITHEAD_$pg_var:-}" "$ROOT/docker-compose.yml" || pg_unpassed="$pg_unpassed $pg_var"
 done
-assert_contains "compose hands the dashboard the booted slot" "$(cat "$ROOT/docker-compose.yml")" '- PITHEAD_BUILD_SLOT=${PITHEAD_BUILD_SLOT:-}'
+assert_eq "compose hands the dashboard the appliance record and the booted slot" "$pg_unpassed" ""
 pg_missing=""
 for verb in up apply upgrade restart setup render; do
     [ "$(pg_calls "$PG/dev" "$verb" --bogus)" -gt 0 ] || pg_missing="$pg_missing $verb"
