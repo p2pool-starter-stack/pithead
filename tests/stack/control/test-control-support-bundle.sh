@@ -56,7 +56,7 @@ if "--disk-usage" in args:
     print("Archived and active journals take up 120.0M in the file system.")
     sys.exit(0)
 if "--list-boots" in args:
-    print("-1 aaaa Mon 2026-11-10 00:00:00 UTC—Tue 2026-11-11 00:00:00 UTC")
+    print("IDX BOOT ID FIRST ENTRY LAST ENTRY\n-1 aaaa Mon 2026-11-10 00:00:00 UTC—Tue 2026-11-11 00:00:00 UTC")
     sys.exit(0)
 if "-o" in args:
     first = entries[0]
@@ -78,7 +78,7 @@ for ago, ident, kern, msg in entries:
         continue
     if unit and ident != unit:
         continue
-    print(datetime.fromtimestamp(t, timezone.utc).strftime("%b %d %H:%M:%S"), "host", msg)
+    print(datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+0000" if "--output=short-iso" in args else "%b %d %H:%M:%S"), "host", msg)
 PYSTUB
 chmod +x "$SB/bin/journalctl"
 cat >"$SB/bin/systemctl" <<'SYSCTL'

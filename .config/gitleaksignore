@@ -48,3 +48,6 @@ ff9e346a13f2d1e645aa6bc5b0ff5cd85d8f6e69:dashboard/tests/frontend/config/configd
 # PASSWORD= redaction with a low-entropy literal and carries no finding at these lines.
 b499f15e7cbec47749aa9ac25e71bc833287cf5c:tests/integration/selftest/selftest-restore-mining-ready.sh:generic-api-key:170
 2323f27127b3f71b0e463141482b304098dff763:tests/integration/selftest/selftest-restore-mining-ready.sh:generic-api-key:165
+# Synthetic password fixtures in the #4890 commit 55b0734c3; the current files build the value in a variable and carry no finding.
+55b0734c3b731160ec1aa3cd768361606fa84f58:tests/os/selftest-monerod-evidence.sh:generic-api-key:13
+55b0734c3b731160ec1aa3cd768361606fa84f58:tests/integration/selftest/selftest-bundle-redact-log.sh:generic-api-key:343
