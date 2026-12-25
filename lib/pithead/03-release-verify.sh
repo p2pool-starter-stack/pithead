@@ -146,11 +146,13 @@ wait_services_healthy() {
         done
         [ "$ok" = 1 ] && break
         failed=0
+        UNHEALTHY_SERVICES=""
         for i in "${!svcs[@]}"; do
             case "${state[$i]}" in healthy | none) continue ;; esac
             [ "${svcs[$i]}" = p2pool ] && container_state_is_stopped "${state[$i]}" && continue
             if [ "$elapsed" -ge "${bound[$i]}" ]; then
                 warn "Upgrade: ${svcs[$i]} did not become healthy within ${bound[$i]}s (status: ${state[$i]})."
+                UNHEALTHY_SERVICES="${UNHEALTHY_SERVICES:+$UNHEALTHY_SERVICES, }${svcs[$i]} (status: ${state[$i]})"
                 failed=1
             fi
         done
@@ -268,7 +270,7 @@ stack_upgrade() {
         verify_release_images
         if ! PITHEAD_PULL=always compose_up_checked -d; then
             restore_previous_stack
-            error "Upgrade failed during 'docker compose up' — see the error above."
+            error "Upgrade failed during 'docker compose up': ${COMPOSE_UP_ERROR:-see the error above.}"
         fi
     fi
     if [ "${DASHBOARD_ONION_ENABLED:-false}" == "true" ] && onion_missing "${DASHBOARD_ONION:-}"; then
@@ -282,7 +284,7 @@ stack_upgrade() {
     fi
     if ! wait_services_healthy; then
         restore_previous_stack
-        error "Upgrade aborted: services failed to become healthy — see the warning above."
+        error "Upgrade aborted: not healthy within the time limit: ${UNHEALTHY_SERVICES:-see the warning above}."
     fi
     update_current_symlink
     provision_control_runner steal

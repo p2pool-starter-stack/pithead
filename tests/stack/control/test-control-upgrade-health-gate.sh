@@ -30,6 +30,8 @@ upg_stub_common() {
     compose_up_checked() { echo compose; }
     update_current_symlink() { echo symlink; }
     provision_control_runner() { echo provision; }
+    mutation_lock_acquire() { :; }
+    mutation_lock_release() { :; }
 }
 
 echo "== black-box: a crash-looping service aborts the upgrade before moving \`current ->\` (#4393) =="
@@ -72,8 +74,6 @@ upg_abort_versioned() {
         set +e
         upg_stub_common
         sleep() { :; }
-        mutation_lock_acquire() { :; }
-        mutation_lock_release() { :; }
         export STACK_VERSION=v9.9.9 PITHEAD_LOCK_HELD=1234 FAKE_PREV_RC="$1"
         docker() {
             if [ "$1" = compose ] && [ "$2" = ps ]; then
@@ -116,8 +116,6 @@ upg_compose_fails() {
         source "$STACK"
         set +e
         upg_stub_common
-        mutation_lock_acquire() { :; }
-        mutation_lock_release() { :; }
         compose_up_checked() {
             echo compose-fails
             return 1
@@ -135,7 +133,58 @@ upg_compose_fails() {
 }
 assert_eq "compose up failing midway routes through versioned recovery, skips the gate and the symlink (#4393)" \
     "$(upg_compose_fails)" \
-    "verify,compose-fails,rollback:SB/pithead-v9.9.8:up:STACK_VERSION=unset:PULL=never:LOCK=unset,ERROR: Upgrade failed during 'docker compose up' — see the error above.,rc=1"
+    "verify,compose-fails,rollback:SB/pithead-v9.9.8:up:STACK_VERSION=unset:PULL=never:LOCK=unset,ERROR: Upgrade failed during 'docker compose up': see the error above.,rc=1"
+
+echo "== black-box: the 2000-byte result tail names what failed after a long previous-release restart (#4393) =="
+upg_abort_tail() {
+    (
+        cd "$SANDBOX" || exit
+        rm -rf pithead-v9.9.9 pithead-v9.9.8 current
+        mkdir -p pithead-v9.9.9
+        upg_fake_previous_release pithead-v9.9.8
+        printf '%s\n' 'for i in $(seq 80); do echo "previous release restart progress line $i"; done' >"$SANDBOX/noise"
+        sed -i.bak "1r $SANDBOX/noise" pithead-v9.9.8/pithead
+        ln -sfn pithead-v9.9.8 current
+        cd pithead-v9.9.9 || exit
+        # shellcheck disable=SC1090
+        source "$STACK"
+        set +e
+        real_compose_up_checked=$(declare -f compose_up_checked)
+        upg_stub_common
+        sleep() { :; }
+        docker() {
+            case "$1 $2" in
+            "compose ps") echo "cid-$5" ;;
+            "inspect --format")
+                case "$4" in
+                cid-tor) echo "running healthy 60 30 3" ;;
+                cid-p2pool) echo "restarting starting 2 0 0" ;;
+                *) echo "running unhealthy 2 0 0" ;;
+                esac
+                ;;
+            esac
+        }
+        if [ "$1" = compose ]; then
+            eval "$real_compose_up_checked"
+            remove_deactivated_profile_containers() { :; }
+            resolve_pull_policy() { echo never; }
+            compose_up() {
+                printf 'Container p2pool Started\ndependency failed to start: container \033[31mtor\033[0m is unhealthy\n\n'
+                return 1
+            }
+        fi
+        stack_upgrade
+    ) >"$SANDBOX/abort-tail.log" 2>&1
+    tail -c 2000 "$SANDBOX/abort-tail.log"
+}
+abort_tail=$(upg_abort_tail gate)
+assert_contains "the abort's result tail names every unhealthy service and its status (#4393)" "$abort_tail" \
+    "Upgrade aborted: not healthy within the time limit: dashboard (status: unhealthy), p2pool (status: restarting)."
+assert_not_contains "the previous release's output pushed the gate's own warning out of the tail (#4393)" "$abort_tail" "WARN: Upgrade:"
+abort_tail=$(upg_abort_tail compose)
+assert_contains "a failed compose start keeps Compose's own reason in the result tail (#4393)" "$abort_tail" \
+    "Upgrade failed during 'docker compose up': dependency failed to start: container [31mtor[0m is unhealthy"
+assert_not_contains "the previous release's output pushed Compose's own line out of the tail (#4393)" "$abort_tail" "Container p2pool Started"
 
 echo "== black-box: a caddy restart failing after the onion capture restores the previous stack (#4393) =="
 upg_caddy_restart_fails() {
@@ -151,8 +200,6 @@ upg_caddy_restart_fails() {
         source "$STACK"
         set +e
         upg_stub_common
-        mutation_lock_acquire() { :; }
-        mutation_lock_release() { :; }
         # shellcheck disable=SC2034
         DASHBOARD_ONION_ENABLED=true
         render_env() { [ -z "${1:-}" ] || : >"$1"; }

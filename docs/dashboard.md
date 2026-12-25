@@ -1887,14 +1887,17 @@ The button never appears on a source checkout — the runner refuses the request
 install updates with `git pull`. If the upgrade fails, the result says so in the view: a failed
 release lookup or bundle download changes nothing; a failure in `pithead upgrade` before it starts
 the new containers leaves the previous ones as they were; once they are started, a failed start or an
-unhealthy service on the versioned layout restarts the previous release's stack, and in place leaves
-the containers that were not yet recreated on the previous images. On a host, the result keeps the
+unhealthy service on the versioned layout restarts the previous release's stack. In place, the
+containers already recreated run the new images and any others stay on the previous ones. The last line of the log
+names each unhealthy service, or gives Compose's own reason for a failed start. On a host, the result keeps the
 recovery command separate from the upgrade log. On an appliance, the card labels the tail as the
 machine's own log and does not show the host-only command or backup paths. There is no automatic
 rollback for an in-place upgrade — the images of the previous release stay on disk, and
 `docker compose` state is recoverable the same way as a failed CLI upgrade. On the versioned layout
 the restart of the previous stack is attempted automatically; when the log says it failed, run
-`./pithead up` in the previous `pithead-vX.Y.Z` dir, which the result's recovery line names. The
+`./pithead up` in the previous `pithead-vX.Y.Z` dir, which the result's recovery line names. The failed
+upgrade leaves its own `pithead-v<new>/` behind: once the previous stack is running, remove that dir
+before retrying from the dashboard, or the retry finds it and upgrades the previous install in place. The
 host result names the restore point
 ([#637](https://github.com/p2pool-starter-stack/pithead/issues/637)):
 on the versioned layout, the previous `pithead-vX.Y.Z` dir; in place, the pre-upgrade
