@@ -193,6 +193,8 @@ assert_eq "a lease slower than the wait is missing from the recorded addresses, 
 )" 'kernel=garden-box static=garden-box calls=2
 []'
 rm -f "$HN/dropped"
+assert_eq "apply renders this machine's own name when its last announcement failed" "$(HN_SHOW=1 HN_PUB=stale.local hn_run appliance old-name apply)" 'env=old-name.local caddy=old-name.local published=stale.local'
+assert_eq "apply keeps the number Avahi gave this machine on a conflict" "$(HN_SHOW=1 HN_PUB=old-name-2.local hn_run appliance old-name apply)" 'env=old-name-2.local caddy=old-name-2.local published=old-name-2.local'
 assert_contains "failed apply keeps old hostname" "$(hn_run appliance garden-box apply failed)" 'kernel=old-name static=old-name calls=0'
 assert_eq "dry-run does not touch either hostname or Avahi" "$(hn_run appliance garden-box dry)" 'kernel=old-name static=old-name calls=0'
 assert_eq "Docker apply with external DNS preserves host" "$(hn_run docker example.test apply)" 'kernel=old-name static=old-name calls=0'

@@ -74,7 +74,7 @@ if PITHEAD_RENDER_ADDRESSES_FILE="$STATE.rendered" PITHEAD_LOCK_HELD=$$ ./pithea
 else
     echo "pithead-address-watch: render failed; retrying on the next tick"
 fi
-[ ! -s "$STATE.rendered" ] || addrs=$(cat "$STATE.rendered")
+[ ! -f "$STATE.rendered" ] || addrs=$(cat "$STATE.rendered")
 now=$(sig)
 served=$(cat "$STATE.served" 2>/dev/null)
 [ -n "$served" ] || {

@@ -136,11 +136,14 @@ plan_dashboard_host() {
     resolve_dashboard_host
     is_appliance || return 0
     [ -z "${DASHBOARD_HOST:-}" ] || [ -n "$(appliance_hostname_label)" ] || return 0
-    local name label rc=0
+    local name label published rc=0
     name=$(appliance_machine_name)
     label=$(PITHEAD_DRY_RUN=1 appliance_settled_mdns_label "$name") || rc=$?
     PITHEAD_PLANNED_CLAIM="$name $label $rc"
-    [ "$label" = "$(hostname)" ] || HOST_IP="${label}.local"
+    HOST_IP="${label}.local"
+    [ "$label" = "$(hostname)" ] || return 0
+    published=$(appliance_avahi_name)
+    case "$published" in "$label"-[0-9]*.local) HOST_IP=$published ;; esac
 }
 
 appliance_wait_interfaces() {

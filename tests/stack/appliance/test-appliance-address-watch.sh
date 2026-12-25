@@ -178,12 +178,12 @@ assert_contains "…while recording the address set" "$(cat "$AW/state")" "192.1
 cat >"$AW/bin/_render-lost" <<'STUB'
 #!/bin/bash
 echo render >>"$AW_LOG"
-printf 'fd1c::j ' >"$PITHEAD_RENDER_ADDRESSES_FILE"
+: >"$PITHEAD_RENDER_ADDRESSES_FILE"
 STUB
 chmod +x "$AW/bin/_render-lost"
 _render lost
 _run "192.168.1.5 fd1c::j" >/dev/null
-assert_eq "the watch records the addresses its render used, not those it saw before" "$(cat "$AW/state")" "fd1c::j "
+assert_eq "the watch records the addresses its render used, not even when there were none" "$(cat "$AW/state")" ""
 _render quiet
 before=$(_count render "$AW/log")
 rm -f "$AW/state.rendered"
