@@ -182,6 +182,20 @@ async def test_host_recovery_restart_keeps_counting():
     assert rig.healer._last_attempt is not None
 
 
+async def test_failed_host_recovery_that_restarted_tor_keeps_counting():
+    rig = await _recover_submitted({"status": "failed", "error": "no outgoing peer"})
+    rig.healer._notify = AsyncMock(return_value=True)
+    rig.tor_started += 3600
+    await rig.step(False)
+    message = rig.healer._notify.await_args.args[0]
+    assert "failed after the host restarted Tor: no outgoing peer" in message
+    assert "The next heal round restarts Tor." in message
+    assert rig.healer._attempts == NEWNYM_ATTEMPTS + 1
+    assert rig.healer._last_attempt is not None
+    await rig.step(False, DISRUPTIVE_SPACING_SEC)
+    assert ("stop", "tor") in rig.docker.calls
+
+
 async def test_refused_host_recovery_does_not_hide_a_later_external_restart():
     rig = await _recover_submitted({"status": "refused", "error": "cooldown"})
     await rig.step(False)
