@@ -239,7 +239,7 @@ if tor_recover apply; then exit 1; fi
 rm "$WORK/started" "$WORK/actions" "$WORK"/tor/state.backup.*
 printf 'CircuitBuildAbandonedCount 1000\nTotalBuildTimes 1000\n' >"$WORK/tor/state"
 printf '0\n' >"$WORK/control/tor-recovery-at"
-head -c 524289 /dev/zero >"$WORK/control/audit/control.log"
+seq 100000 >"$WORK/control/audit/control.log"
 chmod 400 "$WORK/control/tor-recovery-at" "$WORK/control/audit/control.log"
 (
     # shellcheck source=lib/pithead/42-control-approval-helpers.sh
