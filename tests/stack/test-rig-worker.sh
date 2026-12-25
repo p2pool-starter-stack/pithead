@@ -105,16 +105,16 @@ fp1="$(openssl x509 -in "$V/data/proxy-tls/cert.pem" -noout -fingerprint -sha256
 out="$(cd "$V" && DOCKER_LOG="$DOCKER_LOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_eq "cert (and its pinned fingerprint) stable across apply" \
     "$(openssl x509 -in "$V/data/proxy-tls/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2)" "$fp1"
-rm -f "$V/data/proxy-tls/cert.pem"; chmod 444 "$V/data/proxy-tls/key.pem"; out="$(cd "$V" && DOCKER_LOG="$DOCKER_LOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
-[ -f "$V/data/proxy-tls/cert.pem" ] && [ -f "$V/data/proxy-tls/key.pem" ] && openssl x509 -in "$V/data/proxy-tls/cert.pem" -noout >/dev/null 2>&1 && [ "$(file_mode "$V/data/proxy-tls/key.pem")" = 600 ] && ok "leftover key replaced by a valid, owner-only pair" || bad "leftover key replaced by a valid, owner-only pair" "missing/invalid pair: $out"
-[ "$(openssl x509 -in "$V/data/proxy-tls/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2)" != "$fp1" ] && ok "leftover key replaced (fingerprint changed)" || bad "leftover key replaced (fingerprint changed)" "fingerprint unchanged"
-# announce_stratum_tls prints the pin in xmrig's format: 64 lowercase hex chars, no colons.
 announced="$(run_sourced "$V" announce_stratum_tls 2>&1 | grep -oE '[0-9a-f]{64}' | head -1)"
 assert_eq "announced fingerprint is the cert's own, xmrig format" \
     "$announced" "$(printf '%s' "$fp1" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
-# compose forwards the toggle and mounts the keypair dir read-only.
 assert_contains "compose passes PROXY_STRATUM_TLS to the proxy (#261)" "$(cat "$ROOT/docker-compose.yml")" 'PROXY_STRATUM_TLS=${PROXY_STRATUM_TLS'
 assert_contains "compose mounts the TLS keypair dir :ro (#261)" "$(cat "$ROOT/docker-compose.yml")" 'PROXY_TLS_DIR:-./data/proxy-tls}:/tls:ro'
+rm -f "$V/data/proxy-tls/cert.pem" && chmod 444 "$V/data/proxy-tls/key.pem"
+out="$(cd "$V" && DOCKER_LOG="$DOCKER_LOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
+assert_eq "leftover key replaced by a matching pair" \
+    "$(openssl x509 -in "$V/data/proxy-tls/cert.pem" -noout -pubkey 2>&1)" "$(openssl pkey -in "$V/data/proxy-tls/key.pem" -pubout 2>&1)"
+assert_eq "replaced key is owner-only" "$(file_mode "$V/data/proxy-tls/key.pem")" "600"
 
 # ---------------------------------------------------------------------------
 echo "== control channel: worker config apply fails closed (#185) =="
