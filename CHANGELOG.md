@@ -49,6 +49,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   withheld past 999% is explained in visible text — other stacks paying to the same address, or
   this box idle or unrecorded for most of the window — instead of blaming an idle miner in a
   tooltip (#4228).
+- The appliance no longer runs the `htpdate` service, which asked `www.ntp.org` and
+  `www.example.com` for the time over plain HTTP, outside Tor, about every 30 minutes. First boot and
+  Set up again still ask `www.debian.org` when NTP has not set the clock. On a network that blocks
+  NTP, other boots no longer correct the clock (#4961).
 - The egress panel no longer calls Caddy firewalled. Caddy runs on the host network, so the
   container egress fence never covered it; its per-service posture now says so, like the
   host-networked dashboard's already did (#4197).

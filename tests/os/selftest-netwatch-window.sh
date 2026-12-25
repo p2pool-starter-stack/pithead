@@ -149,12 +149,21 @@ out=$(netwatch_window_abort 2>&1)
 [ -z "$out" ] && ok "an abort with no open window records nothing" || bad "abort of no window emitted: $out"
 [ "$FAIL" = 0 ] && ok "red netwatch rows never entered the phase counters (fail=$FAIL)" || bad "netwatch rows leaked into FAIL: $FAIL"
 
-printf 'enabled\n' >"$work/ssh-out"
-row=$(netwatch_htpdate_row)
-case "$row" in *"htpdate unit on the booted image reads enabled"*) ok ;; *) bad "the htpdate row is wrong: $row" ;; esac
-printf 'Failed to get unit file state for htpdate.service: No such file or directory\n' >"$work/ssh-out"
-row=$(netwatch_htpdate_row)
-case "$row" in *"No such file or directory"*) ok ;; *) bad "the htpdate row hides an unreadable unit: $row" ;; esac
+htpdate_row() { # <is-enabled> <is-active>
+    (
+        HTP_ENABLED=$1 HTP_ACTIVE=$2
+        _ssh() { case "$1" in *is-enabled*) echo "$HTP_ENABLED" ;; *) echo "$HTP_ACTIVE" ;; esac }
+        netwatch_htpdate_row 2>&1 | plain
+    )
+}
+for st in masked:inactive disabled:inactive; do
+    row=$(htpdate_row "${st%:*}" "${st#*:}")
+    case "$row" in *"✓ htpdate daemon is ${st%:*} and inactive"*) ok ;; *) bad "the htpdate row refused $st: $row" ;; esac
+done
+for st in enabled:active enabled:inactive masked:active :; do
+    row=$(htpdate_row "${st%:*}" "${st#*:}")
+    case "$row" in "FAIL: htpdate daemon may poll"*) ok ;; *) bad "the htpdate row passed $st: $row" ;; esac
+done
 printf '{}\n' >"$work/ssh-out"
 
 NW_MINING_MINUTES=0 out=$(netwatch_mining_hour "Test role" 2>&1 | plain)
