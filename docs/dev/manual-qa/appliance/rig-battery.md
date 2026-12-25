@@ -136,7 +136,8 @@ miner token as digests, and a seeded miner rig-id) is unchanged. No Tor runs bef
 after the check or after the update, and a final check without the seam reads the real release
 channel over Tor and finds Tor stopped afterwards. The leg drives the verb, not the RigForge
 token API (rigforge#684 is not landed), and the two rig-id rows are a by-design skip
-(expected-not-yet) until pithead#4014 (rigforge#680) mints ids, when they become required.
+(expected-not-yet) for an absent id until pithead#4014 (rigforge#680) mints ids, when they
+become required; a replaced id or an unreadable worker config fails.
 Still manual: reaching the wizard again via the bootloader path (#1318) on a stick-run rig, and stick wear, firmware and wall-clock on real
 USB media.*
 

@@ -2145,6 +2145,7 @@
             "rigmedia_update_committed",
             "rigmedia_update_identity_verdict",
             "rigmedia_update_leg",
+            "rigmedia_update_rig_id_absent",
             "rigmedia_update_rig_id_not_yet",
             "rigmedia_update_rig_id_verdict",
             "rigmedia_update_slot",

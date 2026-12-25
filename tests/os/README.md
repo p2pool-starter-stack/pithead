@@ -402,7 +402,8 @@ the host's `/etc`.
   and role, `rig.json`, both tokens and a seeded miner rig-id are unchanged
   (`rigmedia-update-verdict.sh`, `selftest-rigmedia-update-verdict.sh`). A last check without the
   seam reads the real release channel over Tor and requires Tor stopped afterwards. The two
-  rig-id rows report a by-design skip (expected-not-yet) when the id is lost, until the
+  rig-id rows report a by-design skip (expected-not-yet) when the id is read back absent (a replaced id
+  or an unreadable worker config still fails), until the
   rig-side code in `lib/pithead` names `rig_id` (pithead#4014 mints it); then they are
   required.
 - **media** — the physical-presence configuration channel (#786 sub-issue D): provisions via the

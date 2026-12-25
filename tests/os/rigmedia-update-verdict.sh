@@ -17,6 +17,10 @@ rigmedia_update_rig_id_verdict() {
         ((($b.rig_id // "") == "") or $a.rig_id == $b.rig_id)' >/dev/null 2>&1 || return 1
 }
 
+rigmedia_update_rig_id_absent() {
+    [ -n "$1" ] && printf '%s' "$1" | jq -e '.rig_id == ""' >/dev/null 2>&1 || return 1
+}
+
 rigmedia_update_rig_id_not_yet() {
     local rc=0
     grep -rqE 'rig[_-]id' "${1:-lib/pithead}" --exclude=27-defaults-and-config-validation.sh || rc=$?

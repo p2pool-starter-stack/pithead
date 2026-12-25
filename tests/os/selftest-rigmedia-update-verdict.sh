@@ -50,6 +50,11 @@ expect rig-id-not-string-before 1 rigmedia_update_rig_id_verdict "$(mutate '.rig
 expect rig-id-not-string-after 1 rigmedia_update_rig_id_verdict "$before" "$(mutate '.rig_id = 7')"
 expect rig-id-after-garbage 1 rigmedia_update_rig_id_verdict "$before" "{"
 
+expect rig-id-absent 0 rigmedia_update_rig_id_absent "$(mutate '.rig_id = ""')"
+expect rig-id-replaced-not-absent 1 rigmedia_update_rig_id_absent "$(mutate '.rig_id = "other"')"
+expect rig-id-empty-snapshot-not-absent 1 rigmedia_update_rig_id_absent ""
+expect rig-id-garbage-not-absent 1 rigmedia_update_rig_id_absent "{"
+
 mkdir -p "$scratch/src-none" "$scratch/src-mint"
 printf 'access_token\n' >"$scratch/src-none/14.sh"
 printf 'rig_id\n' >"$scratch/src-none/27-defaults-and-config-validation.sh"
@@ -97,6 +102,7 @@ _wait_new_boot() { [ "$SCEN" != no-return ]; }
 _reboot_wait() {
     [ "$SCEN" != no-second-boot ] || return 1
     [ "$SCEN" != second-boot-leaves-slot ] || printf 'A' >"$scratch/slot"
+    [ "$SCEN" != second-boot-worker-garbled ] || printf '{' >"$scratch/guest.1/$worker_rel"
 }
 _build_bundle() {
     [ "$SCEN" != build-fails ] || return 1
@@ -143,7 +149,7 @@ _ssh() {
         [ "$SCEN" = seed-fails ] && return 1
         printf '%s\n' "$cmd" >"$scratch/seeded"
         ;;
-    'bash -s') cat "$scratch/snapshot.$(cat "$scratch/phase")" ;;
+    'bash -s') sed "s#\([=< ]\)/data/#\1$scratch/guest.$(cat "$scratch/phase")/#g" | bash -s ;;
     'cat /proc/cmdline') printf 'BOOT_IMAGE=/vmlinuz rauc.slot=%s quiet\n' "$(slot_now)" ;;
     'pgrep -x tor'*) tor_now ;;
     *"rig-update check"*"os-update-test-base"*) : ;;
@@ -173,17 +179,33 @@ _ssh() {
     esac
 }
 
-snap() { jq -c "$1" <<<"$before"; }
+worker_rel=rigforge/data/worker/xmrig/build/config.json
+guest_seed() {
+    local d=$1
+    rm -rf "$d"
+    mkdir -p "$d/pithead" "$d/${worker_rel%/*}"
+    printf 'rig\n' >"$d/pithead/machine-role"
+    printf '{"access_token":"bb"}\n' >"$d/pithead/rig.json"
+    printf '{"ACCESS_TOKEN":"cc"}\n' >"$d/rigforge/config.json"
+    printf '{"pools":[{"rig-id":"%s"}]}\n' "$RIGMEDIA_UPDATE_SEED_ID" >"$d/$worker_rel"
+}
 run_leg() {
     SCEN=$1
     rm -rf "$scratch/rows" "$scratch/fetched" "$scratch/fail-cleanup" "$scratch/restore" "$scratch/seam" "$scratch/checked" "$scratch/unexpected" "$scratch/server.pid"
     printf 'A' >"$scratch/slot"
     printf '0' >"$scratch/phase"
-    snap '.' >"$scratch/snapshot.0"
+    IT_SKIPPED_BY_DESIGN=0 IT_SKIPPED_MISSING=0
+    guest_seed "$scratch/guest.0"
+    guest_seed "$scratch/guest.1"
+    local after="$scratch/guest.1"
     case "$SCEN" in
-    identity-drift) snap '.access_token = "other"' >"$scratch/snapshot.1" ;;
-    rig-id-lost) snap '.rig_id = ""' >"$scratch/snapshot.1" ;;
-    *) snap '.' >"$scratch/snapshot.1" ;;
+    identity-drift) printf '{"ACCESS_TOKEN":"other"}\n' >"$after/rigforge/config.json" ;;
+    rig-id-lost) printf '{"pools":[{}]}\n' >"$after/$worker_rel" ;;
+    rig-id-replaced) printf '{"pools":[{"rig-id":"other"}]}\n' >"$after/$worker_rel" ;;
+    worker-garbled) printf '{' >"$after/$worker_rel" ;;
+    worker-empty) : >"$after/$worker_rel" ;;
+    worker-no-pool) printf '{"pools":[]}\n' >"$after/$worker_rel" ;;
+    worker-missing) rm "$after/$worker_rel" ;;
     esac
     rigmedia_update_leg "$scratch/target.img" >/dev/null 2>&1
     LEG_RC=$?
@@ -273,11 +295,32 @@ want_row rig-id-lost '^skip: skipped leg after the update: the miner rig-id is k
 want_row rig-id-lost '^skip: skipped leg second boot: the miner rig-id is kept'
 want_no_row rig-id-lost '^bad:'
 want_row rig-id-lost '^ok: after the update: role, rig.json'
+cases=$((cases + 1))
+[ "$IT_SKIPPED_BY_DESIGN/$IT_SKIPPED_MISSING" = 2/0 ] || fail "rig-id-lost: by-design/missing skips $IT_SKIPPED_BY_DESIGN/$IT_SKIPPED_MISSING, want 2/0"
+
+run_leg rig-id-replaced
+want_row rig-id-replaced '^bad: after the update: the miner rig-id was lost, changed or unreadable'
+want_row rig-id-replaced '^bad: second boot: the miner rig-id was lost, changed or unreadable'
+want_no_row rig-id-replaced '^skip:'
+
+for scen in worker-garbled worker-empty worker-no-pool worker-missing; do
+    run_leg "$scen"
+    for at in 'after the update' 'second boot'; do
+        want_row "$scen" "^bad: $at: the rig.s identity drifted"
+        want_row "$scen" "^bad: $at: the miner rig-id was lost, changed or unreadable"
+    done
+    want_no_row "$scen" '^skip:'
+done
+
+run_leg second-boot-worker-garbled
+want_row second-boot-worker-garbled '^ok: after the update: the miner rig-id is kept'
+want_row second-boot-worker-garbled '^bad: second boot: the miner rig-id was lost, changed or unreadable'
+want_no_row second-boot-worker-garbled '^skip:'
 
 rigmedia_update_rig_id_not_yet() { return 1; }
 run_leg rig-id-lost
-want_row rig-id-lost '^bad: after the update: the miner rig-id was lost or changed'
-want_row rig-id-lost '^bad: second boot: the miner rig-id was lost or changed'
+want_row rig-id-lost '^bad: after the update: the miner rig-id was lost, changed or unreadable'
+want_row rig-id-lost '^bad: second boot: the miner rig-id was lost, changed or unreadable'
 source "$HERE/rigmedia-update-verdict.sh"
 
 run_leg no-mining
