@@ -29,6 +29,8 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- `apply` with `p2pool.stratum_tls` generates the certificate when `data/proxy-tls` is not writable by
+  the account running it (a root-owned directory, or an account other than uid 1000) (#4341, #4936).
 - On a Docker install with a `*_lan_access` switch on, `monerod` and `tari` come back after a Docker
   restart or a stop and start with no reboot in between: `pithead up` starts
   `pithead-lan-hold.service`, and `docker.service` now wants it (#4695).
