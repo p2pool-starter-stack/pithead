@@ -964,6 +964,16 @@ Setup automatically repairs its managed drop-in and recognizable legacy Pithead 
 Other reservations, including differently ordered legacy flags or a plural THP typo, require
 interactive confirmation; setup preserves the main defaults rather than rewriting the typo there.
 
+**Tor logs "giving Tor only an IP address" warnings.**
+Expected in the Tor-only stack: `monerod` and Tari resolve peer addresses themselves and dial
+those literals through Tor's SOCKS port, and the Tor 0.4.9 in the image logs, rate-limited,
+`Your application (using socks4 to port 18080) is giving Tor only an IP address` for `monerod`; Tari's
+warning reads `using socks5 to port 18189`. Tor has no dedicated replacement for `WarnUnsafeSocks`,
+which was removed upstream long before 0.4.9; setting it today only adds a `Skipping obsolete
+configuration option` line at every start (#4755). The warning costs no privacy: the dials it
+describes still leave through Tor, and the name-based lookups that could leak are disabled per
+[Privacy](privacy.md).
+
 **Tor egress broken while mining works.**
 Healthchecks reports the host down and Telegram commands go quiet, yet workers keep hashing.
 Tor can bootstrap to 100% and then sit on a **failing guard**: new circuits time out, so every
@@ -993,11 +1003,16 @@ NEWNYM refreshes, a host-gated `tor-recover` state reset, then one Tor container
 60 minutes after the reset. The
 reset runs the host's gates (a reset reason, onion identity checks, the mutation lock and the
 persistent six-hour cooldown) and backs up state before resetting guards. A refused or failed reset
-is logged and alerted, and the next round performs the restart, which also re-dials
+is logged and alerted. When Docker reports Tor's start time, the alert says whether Tor started while the reset was pending: a refused reset
+leaves Tor untouched, while a reset that fails its final Monero peer check has already restarted Tor
+with the new state. Any Tor start between the request and its result counts as the heal's own, so it does not open a fresh outage
+window. Unless a guard rotation preceded the reset, the next round performs the restart, which also re-dials
 a running local Monero once Tor's start is confirmed. The reset and the restart share a cap of four
-per rolling 24 hours. After a guard rotation the heal never requests `tor-recover` or restarts Tor,
-because both keep or re-pick the same refusing state at the cost of a new circuit burst: it logs a
-warning and waits for egress. A failed or timed-out stop/start response
+per rolling 24 hours. After a guard rotation the heal never restarts Tor, because that re-picks the same refusing state at
+the cost of a new circuit burst: it logs a warning and waits for egress. The one exception is the
+state reset: when the history reading is saturated (below), the third rung still requests
+`tor-recover` after a rotation, since the reset replaces the guards a rotation chose and also clears
+the history. That reset counts toward the daily cap like any other. A failed or timed-out stop/start response
 is an uncertain mutation: the restart attempt and cooldown remain spent, including when both
 responses are unconfirmed. A stop that was never sent because a CLI command held the lock spends
 nothing (see [Two commands at once](#two-commands-at-once)). The stop request waits up to two minutes (15 seconds of grace, then the
@@ -1034,7 +1049,7 @@ asks the host to write a `tor-heal-exhausted` entry to its audit log, then keeps
 every 15 minutes and re-alerts at most once an hour — naming that it is past its cap and how long
 the outage has lasted — until a probe passes, which sends one recovery notice and clears the
 exhausted state. A Tor start the monitor did not cause (an operator, `./pithead` or
-Docker restart) opens a fresh outage window and resets the clock, budget and cooldown, so a Tor that
+Docker restart, outside a pending state reset) opens a fresh outage window and resets the clock, budget and cooldown, so a Tor that
 restarts more often than every 5 minutes never reaches an action or the warning. DIY installs stay opt-in; appliances enable `tor.auto_heal` when the key is absent. A confirmed
 state reset sends one alert per outage explaining the circuit state and guard reset.
 
