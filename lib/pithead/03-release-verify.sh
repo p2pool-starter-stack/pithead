@@ -117,7 +117,7 @@ dashboard_holds_miner() {
 
 wait_services_healthy() {
     local -a svcs=(dashboard p2pool tor) state=() bound=()
-    local i cid line cs hs sp iv rt elapsed=0 started=$SECONDS ok pending
+    local i cid line cs hs sp iv rt elapsed=0 started=$SECONDS ok hold=0 pending
     for i in "${!svcs[@]}"; do
         state[i]=unknown
         bound[i]=120
@@ -142,7 +142,10 @@ wait_services_healthy() {
             fi
             if [ "${svcs[$i]}" = p2pool ]; then
                 case "${state[$i]}" in
-                created | exited | stopped | unhealthy) ! dashboard_holds_miner || state[i]=held ;;
+                created | exited | stopped | unhealthy)
+                    [ "$hold" = 1 ] || ! dashboard_holds_miner || hold=1
+                    [ "$hold" = 0 ] || state[i]=held
+                    ;;
                 esac
             fi
             case "${state[$i]}" in healthy | none | held) ;; *) ok=0 ;; esac

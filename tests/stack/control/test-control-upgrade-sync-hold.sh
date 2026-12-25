@@ -25,16 +25,26 @@ upg_sync_hold() {
         render_env() { [ -z "${1:-}" ] || : >"$1"; }
         is_source_checkout() { return 1; }
         compose_up_checked() { p2pool_states=("${p2pool_after[@]}"); }
-        curl() { [ "$(wc -l <"$SANDBOX/polls")" -le "$hold_published_after" ] || printf '%s' "$api_state"; }
+        polled() { wc -l <"$SANDBOX/polls"; }
+        curl() {
+            [ "$(polled)" -le "$hold_published_after" ] || [ "$(polled)" -gt "${API_FAILS_AFTER:-999}" ] ||
+                printf '%s' "$api_state"
+        }
         docker() {
             case "$1 $2 ${4:-}" in
             "compose ps "*) echo "cid-$5" ;;
             "inspect --format cid-p2pool")
-                echo "${p2pool_states[$(($(wc -l <"$SANDBOX/polls") % ${#p2pool_states[@]}))]} 60 30 3"
+                echo "${p2pool_states[$(($(polled) % ${#p2pool_states[@]}))]} 60 30 3"
                 echo poll >>"$SANDBOX/polls"
                 ;;
             "inspect --format cid-dashboard") echo "$dashboard_after 60 30 3" ;;
-            "inspect --format cid-tor") echo "running healthy 600 30 5" ;;
+            "inspect --format cid-tor")
+                if [ "$(polled)" -le "${TOR_STARTS_FOR:-0}" ]; then
+                    echo "running starting 600 30 5"
+                else
+                    echo "running healthy 600 30 5"
+                fi
+                ;;
             esac
         }
         api_state=$1 hold_published_after=$2 dashboard_after=$3
@@ -51,6 +61,8 @@ assert_eq "p2pool exited before the up, then starting and unhealthy after it whi
     "$(upg_sync_hold "$held" 0 "running healthy" "$starting" "$starting" "$starting" "running unhealthy")" "$moved"
 assert_eq "a hold the new dashboard publishes only after p2pool turned unhealthy still lets the upgrade complete (#4393)" \
     "$(upg_sync_hold "$held" 80 "running healthy" "running unhealthy")" "$moved"
+assert_eq "a dashboard that stops answering after it reported the hold does not abort the upgrade while tor bootstraps (#4393)" \
+    "$(API_FAILS_AFTER=90 TOR_STARTS_FOR=200 upg_sync_hold "$held" 80 "running healthy" "running unhealthy")" "$moved"
 assert_eq "a held p2pool that is stopped again does not fail the upgrade (#4393)" \
     "$(upg_sync_hold "$held" 0 "running healthy" "exited none")" "$moved"
 unheld() {

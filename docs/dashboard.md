@@ -1842,7 +1842,8 @@ the host, with no SSH:
    `current ->` repoint. While the dashboard holds the miner until the chains sync, the upgrade starts
    P2Pool before it can serve miners, so a P2Pool that is stopped, or that keeps running but turns
    unhealthy, counts as held, not failed; expect that upgrade to wait about three minutes. A P2Pool
-   that keeps restarting still fails. If a service stays unhealthy or its state cannot be read within that bound,
+   that keeps restarting before its healthcheck turns unhealthy still fails. If a service stays
+   unhealthy or its state cannot be read within that bound,
    or Compose fails partway through the restart, the upgrade names the service, leaves `current ->`
    where it was, and restarts the previous release's stack from its own dir with that release's own
    `./pithead up` (its Tor-only egress rules and its own image tags; it pulls no release images
