@@ -21,9 +21,13 @@ _tari_wallet_state() {
     _ssh "podman inspect tari-wallet --format '{{.State.Running}} {{.RestartCount}}'" 2>/dev/null | tr -d '\r'
 }
 
+tari_wallet_log_tail() { # <lines>
+    _ssh "podman logs --tail $1 tari-wallet 2>&1" 2>/dev/null | tr -d '\r' | os_redact_wallet_log | sed 's/^/     | /'
+}
+
 tari_wallet_snapshot_stderr() {
     local captured
-    captured=$(tr -d '\r' <"${SSH_ERR:-/dev/null}" 2>/dev/null | os_redact_addr | tail -3 | paste -s -d ';' - | cut -c1-200)
+    captured=$(tr -d '\r' <"${SSH_ERR:-/dev/null}" 2>/dev/null | sed '/^Warning: Permanently added /d' | os_redact_addr | tail -3 | paste -s -d ';' - | cut -c1-200)
     printf '%s\n' "${captured:-no stderr from the guest}"
 }
 
@@ -115,7 +119,7 @@ mv config.json.tari-wallet-test config.json
     if [ "${state%% *}" != true ]; then
         bad "Tari wallet: the tari-wallet container never ran (${state:-absent})"
         # The wallet's own words, which the guest journal does not carry.
-        _ssh "podman logs --tail 15 tari-wallet 2>&1" 2>/dev/null | tr -d '\r' | os_redact_addr | sed 's/^/     | /'
+        tari_wallet_log_tail 15
     else
         # One wallet start, then 60 s: a wallet that cannot write its volume exits within seconds.
         restarts="${state##* }"
@@ -185,6 +189,7 @@ mv config.json.tari-wallet-test config.json
         ok "Tari wallet: pinned wallet answers address and state RPCs before stop"
     else
         bad "Tari wallet: pinned wallet did not answer address and state RPCs before stop${snapshot_error:+ — $snapshot_error}"
+        tari_wallet_log_tail 40
     fi
     db_before=$(_ssh "podman exec tari-wallet find /var/tari/wallet -name console_wallet.db -type f -exec stat -c %i {} \;" 2>/dev/null | tr -d '\r\n')
     if [[ "$db_before" =~ ^[0-9]+$ ]]; then ok "Tari wallet: persisted SQLite database exists before stop"; else bad "Tari wallet: persisted SQLite database was not found before stop"; fi
@@ -219,6 +224,7 @@ mv config.json.tari-wallet-test config.json
         ok "Tari wallet: the restarted wallet preserved its public identity and reported state (#2899)"
     else
         bad "Tari wallet: the restarted wallet's identity or reported state changed or its RPC failed (#2899)${snapshot_error:+ — $snapshot_error}"
+        tari_wallet_log_tail 40
     fi
     db_after=$(_ssh "podman exec tari-wallet find /var/tari/wallet -name console_wallet.db -type f -exec stat -c %i {} \;" 2>/dev/null | tr -d '\r\n')
     if [ -n "$db_before" ] && [ "$db_after" = "$db_before" ]; then ok "Tari wallet: the same persisted SQLite database reopened after restart (#2899)"; else bad "Tari wallet: the persisted SQLite database changed or is missing after restart (#2899)"; fi
@@ -232,9 +238,11 @@ mv config.json.tari-wallet-test config.json
     approval_restore_pending || bad "Tari wallet cleanup (restoring the original config) failed"
 }
 _tari_wallet_phase_self_test() (
-    local rows
+    local rows out key
     rows=$(mktemp) || exit 1
-    trap 'rm -f "$rows"' EXIT
+    out=$(mktemp) || exit 1
+    trap 'rm -f "$rows" "$out"' EXIT
+    key=$(printf 'ab%.0s' {1..32})
     ok() { printf '%s\n' "$1" >>"$rows"; }
     info() { :; }
     bad() { printf '%s\n' "$1" >>"$rows"; }
@@ -254,6 +262,7 @@ _tari_wallet_phase_self_test() (
                 return 3
             fi
             ;;
+        *"podman logs --tail 40"*) printf 'wallet reopened view_key=%s\n' "$key" ;;
         *Health.Status*) printf 'healthy\n' ;;
         *State.ExitCode*) printf '0\n' ;;
         *State.Running*) printf 'false\n' ;;
@@ -267,12 +276,14 @@ _tari_wallet_phase_self_test() (
         esac
     }
     TARI_TEST_SNAPSHOT_OK=''
-    phase_provision_tari_wallet 0
+    phase_provision_tari_wallet 0 >"$out"
+    [ "$(grep -cx '     | wallet reopened view_key=<redacted>' "$out")" = 2 ] || exit 1
     grep -q 'did not answer address and state RPCs before stop — GetState: DEADLINE_EXCEEDED' "$rows" || exit 1
     grep -q "RPC failed (#2899) — GetState: DEADLINE_EXCEEDED" "$rows" || exit 1
     : >"$rows"
     TARI_TEST_SNAPSHOT_OK=1
-    phase_provision_tari_wallet 0
+    phase_provision_tari_wallet 0 >"$out"
+    if grep -q 'wallet reopened' "$out"; then exit 1; fi
     grep -q 'the restarted wallet preserved its public identity and reported state (#2899)' "$rows" || exit 1
     if grep -q 'DEADLINE_EXCEEDED' "$rows"; then exit 1; fi
 )
@@ -352,6 +363,8 @@ PY
         [[ "$out" == *'GetState: DEADLINE_EXCEEDED'* ]] || exit 1
         [[ "$out" == *'[redacted-address]'* ]] || exit 1
         [[ "$out" != *"$long"* ]] || exit 1
+        printf "Warning: Permanently added '192.0.2.7' (ED25519) to the list of known hosts.\nGetState: DEADLINE_EXCEEDED\n" >"$SSH_ERR"
+        [ "$(tari_wallet_snapshot_stderr)" = 'GetState: DEADLINE_EXCEEDED' ] || exit 1
         printf '%0400d\n' 0 >"$SSH_ERR"
         out=$(tari_wallet_snapshot_stderr) || exit 1
         [ "${#out}" -le 200 ] || exit 1

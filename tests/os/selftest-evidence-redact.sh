@@ -63,4 +63,17 @@ source "$HERE/phases/update-dashboard.sh"
     grep -qF '[redacted-address]' "$dest" || exit 17
 ) || fail "leg 4 install capture leaked payout addresses into the evidence file (exit $?)"
 
+# shellcheck source=tests/os/lib/redact-addr.sh
+source "$HERE/lib/redact-addr.sh"
+
+(
+    key=$(printf 'ab%.0s' {1..32})
+    out=$(printf '%s\n' "view_key=$key" '"spend_key": "short-secret"' "SecretKey($key)" 'seed words: abandon ability' \
+        "unnamed $key" "address $FAKE_T" 'peer 172.18.0.5' 'emoji 🐢🐇' 'wallet reopened' | os_redact_wallet_log) || exit 18
+    for leak in "$key" "$FAKE_T" short-secret abandon 172.18.0.5 🐢; do
+        case "$out" in *"$leak"*) exit 19 ;; esac
+    done
+    case "$out" in *'wallet reopened'*) ;; *) exit 20 ;; esac
+) || fail "wallet log redaction leaked a key, address or identity (exit $?)"
+
 echo 'selftest-evidence-redact: PASS'
