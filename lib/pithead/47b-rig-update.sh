@@ -327,6 +327,7 @@ rig_update_install() {
         rig_update_state_write refused "$(os_running_version)" "$target" "$reason" || true
         error "$reason"
     fi
+    printf '%s\n' "$target" >"$(rig_update_state_file).installed" || true
     rig_update_state_write installed "$(os_running_version)" "$target" "" || true
     rig_update_cleanup
     sync
@@ -342,6 +343,7 @@ rig_update_boot_record() {
     [ -f "$f" ] || return 0
     command -v jq >/dev/null 2>&1 || return 0
     state=$(jq -r 'select(.state == "pending" or .state == "installed") | .state // empty' "$f" 2>/dev/null) || state=""
+    if [ "$state" = "pending" ] && [ -f "$f.installed" ]; then state=installed; fi
     [ -n "$state" ] || return 0
     to=$(jq -r '.to // empty' "$f" 2>/dev/null) || to=""
     [ -n "$to" ] || return 0
@@ -351,10 +353,9 @@ rig_update_boot_record() {
     if [ "$to" = "$(os_running_version)" ]; then
         if jq -n --arg fr "$from" --arg t "$to" --argjson ts "$now" '{state:"updated",from:$fr,to:$t,ts:$ts}' >"$tmp" 2>/dev/null; then
             mv -f "$tmp" "$f"
+            rm -f "$f.installed"
             echo "pithead-boot: the rig's update to v$to booted with the miner up — verdict updated"
-        else
-            rm -f "$tmp"
-        fi
+        else rm -f "$tmp"; fi
         return 0
     fi
     rauc status mark-bad other >/dev/null 2>&1 || true
@@ -370,10 +371,9 @@ rig_update_boot_record() {
     fi
     if jq -n --arg fr "$from" --arg t "$to" --arg r "$reason" --arg st "$verdict" --argjson ts "$now" '{state:$st,from:$fr,to:$t,ts:$ts,reason:$r}' >"$tmp" 2>/dev/null; then
         mv -f "$tmp" "$f"
+        rm -f "$f.installed"
         echo "$echo_line"
-    else
-        rm -f "$tmp"
-    fi
+    else rm -f "$tmp"; fi
     return 0
 }
 

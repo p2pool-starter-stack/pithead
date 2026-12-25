@@ -266,6 +266,9 @@ check "a Tor helper failure keeps an installed record" "$(state .state)" "instal
 jq -n '{state:"rolled_back",from:"2.0.0",to:"9.9.9",ts:1,reason:"x"}' >"$SB/rig-update.json"
 out=$(rig CH_API_RESPONSE="$SB/api-evil-tag.json" check)
 check "a refusal keeps a rolled_back verdict" "$(state .state)" "rolled_back"
+jq -n '{state:"interrupted",from:"2.0.0",to:"9.9.9",ts:1,reason:"x"}' >"$SB/rig-update.json"
+out=$(rig CH_API_RESPONSE="$SB/api-evil-tag.json" check)
+check "a refusal keeps an interrupted verdict" "$(state .state)" "interrupted"
 rm -f "$SB/rig-update.json"
 
 : >"$SB/curl.log"
@@ -309,6 +312,7 @@ check_has "the good install reboots to the spare slot" "$(cat "$tmp/reboot.log")
 check "the install ran rauc install once" "$(($(grep -c "rauc install $STAGE/pithead-os-v9.9.9.raucb" "$SB/rauc.log") - rauc_n))" "1"
 check "the installed record names the intent" "$(state .state)" "installed"
 check "the pending record carries the target version" "$(state .to)" "9.9.9"
+check "the install left its completion marker" "$([ -f "$SB/rig-update.json.installed" ] && printf yes || printf no)" "yes"
 check "the bundle is deleted after the install" "$(staged)" "0"
 
 printf '9.9.9\n' >"$SB/VERSION"
@@ -341,6 +345,15 @@ check "the fallback verdict is in the status file" "$(state .state)" "rolled_bac
 check_has "the fallback names the reason" "$(state .reason)" "miner never came up"
 check "the failed slot was marked bad again" "$(grep -c 'rauc status mark-bad other' "$SB/rauc.log")" "2"
 check "the fallback boot swept the staged bundle" "$(staged)" "0"
+
+jq -n '{state:"pending",from:"2.0.0",to:"9.9.9",ts:1}' >"$SB/rig-update.json"
+printf '9.9.9\n' >"$SB/rig-update.json.installed"
+yes x | head -c 10 >"$STAGE/pithead-os-v9.9.9.raucb"
+out=$(rig boot-record)
+check_has "a pending record with a completion marker is a fallback" "$out" "never committed"
+check "the marker fallback verdict is rolled_back" "$(state .state)" "rolled_back"
+check "the marker fallback blames the miner" "$(state .reason)" "the miner never came up on the updated slot — the bootloader fell back"
+check "the marker fallback clears the marker" "$([ -f "$SB/rig-update.json.installed" ] && printf yes || printf no)" "no"
 
 if [ "$FAILURES" -ne 0 ]; then
     echo "selftest-rig-update: $FAILURES failed, $PASSES passed" >&2
