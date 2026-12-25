@@ -29,7 +29,10 @@ The stable `run.sh` entry point loads shared helpers from `lib/` and phase imple
 
 After initial provisioning has settled, `provision` runs `tor-recover check` in the guest
 with a verified unsaturated Tor state. It requires exit 1, the guard warning on stderr and
-no unexpected-abort message or debug advice. `selftest-tor-recovery-refusal.sh` exercises
+no unexpected-abort message or debug advice. Exit 75 means another operation, such as the dashboard's first-sync
+P2Pool stop, holds the host lock: the script retries only that exit, for up to 25 seconds, and a lock held longer
+still fails the row. A failed row reports the guest script's exit status (124 for a timeout) and a redacted
+five-line stderr tail. `selftest-tor-recovery-refusal.sh` exercises
 this guest script against the generated CLI and a pre-fix dispatch negative control,
 without a container or guest. The live result requires a KVM job on the PR head.
 
