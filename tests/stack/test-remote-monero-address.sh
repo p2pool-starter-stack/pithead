@@ -106,7 +106,7 @@ RMA_WIZARD='rma_submit() { [ ! -e "$RMA/submitted" ] || exit 9; : >"$RMA/submitt
 rma_wizard() {
     rm -f "$RMA/config.json" "$RMA/lookups" "$RMA/submitted"
     mkdir -p "$RMA/data/firstboot"
-    RMA="$RMA" RMA_REC="$1" PITHEAD_PRESEED_DIR="$RMA/none" PITHEAD_INSTALL_BIN=/nonexistent PITHEAD_REGISTRY=registry STACK_VERSION=dev \
+    RMA_REC="$1" PITHEAD_PRESEED_DIR="$RMA/none" PITHEAD_INSTALL_BIN=/nonexistent PITHEAD_REGISTRY=registry STACK_VERSION=dev \
         PATH="$RMA/bin:$PATH" run_sourced "$RMA" eval "$RMA_WIZARD" 2>&1
 }
 rma_out=$(rma_wizard 0)
