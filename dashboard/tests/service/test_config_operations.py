@@ -47,17 +47,17 @@ def test_omitted_array_defaults_are_reported_as_default_keys(tmp_path):
     """#3355: arrays absent from a sparse host config are defaults too, present ones are not."""
     reference = {
         "workers": {"api_port": 8080, "list": []},
-        "notifications": {"webhooks": [], "tor": True},
+        "notifications": {"webhooks": [], "ntfy": {"url": ""}},
     }
     host = {"workers": {"list": [{"name": "rig"}]}}
     assert config_operations.missing_default_paths(reference, host, control_service._get) == [
         "workers.api_port",
         "notifications.webhooks",
-        "notifications.tor",
+        "notifications.ntfy.url",
     ]
     assert list(config_operations.leaf_paths(reference)) == [
         "workers.api_port",
-        "notifications.tor",
+        "notifications.ntfy.url",
     ]
 
 

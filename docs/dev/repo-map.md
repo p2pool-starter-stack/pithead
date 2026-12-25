@@ -71,6 +71,12 @@ Container restart observation is shared by status and doctor in
 `tests/os/selftest-container-restarts.sh`, and the appliance Caddy crash-loop proof runs in the
 KVM `stack` phase through `tests/os/container-restart-leg.sh`.
 
+The xmrig-proxy `/1/workers` size proof (#1360) runs last in the KVM `stack` phase:
+`tests/os/proxy-workers-leg.sh` drives `proxy-workers-probe.py` (the dashboard's bounded read, run
+inside the dashboard container) and `proxy-workers-load.py` (synthetic stratum logins), and
+`proxy-workers-verdict.sh` holds the pass rules. `tests/os/selftest-proxy-workers.sh` covers them
+without a guest.
+
 The migration startup regression is `tests/stack/lifecycle/migration-hold.sh`;
 `tests/os/selftest-migration-hold.sh` checks slot ownership and same-version fallback.
 The provision migration fixture is `tests/os/migration-recovery.sh`: it seeds the release through
