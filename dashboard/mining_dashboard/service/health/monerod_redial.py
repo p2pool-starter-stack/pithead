@@ -115,8 +115,7 @@ class MonerodRedial:
         self._stall_open = None
         self._peer_gap_since = None
         self._stall_height = None
-        self._pending_start_since = None
-        self._pending_start_reason = None
+        self._pending_start = None
 
     async def check(self, verdict) -> None:
         if not self.enabled:
@@ -145,8 +144,8 @@ class MonerodRedial:
             self._reset_clocks()
             self._pending_tor_start = None
             return
-        self._pending_start_since = None
-        self._pending_start_reason = None
+        if self._pending_start is not None:
+            await self._finish_pending_start("monerod is running again")
         peers = verdict.get("peers_out") if verdict.get("peers_visible") else None
         monerod_started = monerod.get("started_at")
         if monerod_started != self._monerod_started:
@@ -236,12 +235,11 @@ class MonerodRedial:
         self._peer_gap_since = None
 
     async def _retry_pending_start(self, now) -> None:
-        if self._pending_start_since is None:
+        if self._pending_start is None:
             return
-        if now - self._pending_start_since >= MONEROD_START_RECOVERY_SEC:
-            reason = self._pending_start_reason
-            self._pending_start_since = None
-            self._pending_start_reason = None
+        since, reason = self._pending_start
+        if now - since >= MONEROD_START_RECOVERY_SEC:
+            self._pending_start = None
             logger.warning(
                 "monerod start was not confirmed within %d minutes after this re-dial stopped "
                 "it (%s); giving up on automatic starts, run './pithead restart monerod'.",
@@ -249,19 +247,17 @@ class MonerodRedial:
                 reason,
             )
             return
-        started = await self._docker.start(
+        if await self._docker.start(
             "monerod", request_timeout=MONEROD_START_REQUEST_TIMEOUT_SEC, queue_if_busy=True
-        )
-        if started:
-            reason = self._pending_start_reason
-            self._pending_start_since = None
-            self._pending_start_reason = None
-            logger.warning(
-                "monerod start confirmed on a later cycle after this re-dial stopped it (%s).",
-                reason,
-            )
-            if self._audit is not None:
-                await self._audit(reason, "applied")
+        ):
+            await self._finish_pending_start("monerod start confirmed on a later cycle")
+
+    async def _finish_pending_start(self, outcome) -> None:
+        _, reason = self._pending_start
+        self._pending_start = None
+        logger.warning("%s after this re-dial stopped it (%s).", outcome, reason)
+        if self._audit is not None:
+            await self._audit(reason, "applied")
 
     async def _restart(self, now, reason, detail="") -> None:
         if not self._budget.allow(now):
@@ -285,9 +281,6 @@ class MonerodRedial:
             self._budget.count(),
             DAILY_CAP,
         )
-        if stopped:
-            self._pending_start_since = now
-            self._pending_start_reason = f"{reason}: {detail}" if detail else reason
         started = False
         for attempt in range(MONEROD_START_ATTEMPTS):
             if attempt:
@@ -296,14 +289,14 @@ class MonerodRedial:
                 "monerod", request_timeout=MONEROD_START_REQUEST_TIMEOUT_SEC, queue_if_busy=True
             )
             if started:
-                self._pending_start_since = None
-                self._pending_start_reason = None
                 break
+        audit_reason = f"{reason}: {detail}" if detail else reason
+        if stopped and not started:
+            self._pending_start = (now, audit_reason)
         if not (stopped and started):
             logger.warning(
                 "monerod restart could not be fully issued; if the node stays peerless, run "
                 "'./pithead restart monerod'."
             )
         if self._audit is not None:
-            audit_reason = f"{reason}: {detail}" if detail else reason
             await self._audit(audit_reason, "applied" if stopped and started else "failed")
