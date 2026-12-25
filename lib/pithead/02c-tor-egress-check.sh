@@ -138,14 +138,13 @@ remove_egress_check_units() {
         [ "$(control_units_owner_dir "$EGRESS_CHECK_SERVICE" egress-status)" != "$(pwd -P)" ]; then
         return 0
     fi
-    if [ -e "$unit_dir/$EGRESS_CHECK_TIMER" ] &&
-        ! sudo systemctl disable --now "$EGRESS_CHECK_TIMER" >/dev/null 2>&1; then
+    if ! sudo systemctl disable --now "$EGRESS_CHECK_TIMER" >/dev/null 2>&1 &&
+        [ -e "$unit_dir/$EGRESS_CHECK_TIMER" ]; then
         warn "egress-check:disable-failed — could not stop and disable $EGRESS_CHECK_TIMER; it may still run. Run: sudo systemctl disable --now $EGRESS_CHECK_TIMER"
         rc=1
     fi
     local unit
     for unit in "$EGRESS_CHECK_TIMER" "$EGRESS_CHECK_SERVICE"; do
-        [ -e "$unit_dir/$unit" ] || continue
         if ! clear_systemd_unit_state "$unit"; then
             warn "egress-check:stop-failed — could not stop and clear $unit."
             rc=1
@@ -162,7 +161,7 @@ remove_egress_check_units() {
         rc=1
     fi
     if ! removed_systemd_units_absent "$EGRESS_CHECK_TIMER" "$EGRESS_CHECK_SERVICE"; then
-        warn "egress-check:state-remains — systemd removal could not be verified ($SYSTEMD_UNITS_REMAINING)."
+        warn "egress-check:state-remains — systemd removal could not be verified."
         rc=1
     fi
     [ "$rc" -ne 0 ] || EGRESS_CHECK_REMOVED=1

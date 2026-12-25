@@ -36,14 +36,21 @@ GROUPS = {
         "pithead-control.service",
     ),
 }
-OWNED_BY_CHECKOUT = {
+OWNED_BY_CHECKOUT = (
     "remove_egress_check_units",
     "remove_lan_guard_check_units",
     "remove_egress_sync_runner",
     "provision_control_runner remove",
+)
+VERBS = {
+    "pithead-egress-check.service": "egress-status",
+    "pithead-lan-check.service": "lan-guard-check",
+    "pithead-egress-sync.service": "egress-run-pending",
+    "pithead-control.service": "control-run-pending",
 }
 RUNNING_ONESHOTS = ("pithead-lan-check.service",)
 FAILED = ("pithead-lan-check.service", "pithead-egress-check.service", "pithead-control.service")
+UNINSTALL = "stack_uninstall -y"
 ALL_UNITS = sum(GROUPS.values(), ())
 
 SCRIPT = """
@@ -58,58 +65,59 @@ LAN_GUARD_CHECK_TIMER=pithead-lan.timer
 LAN_GUARD_CHECK_SERVICE=pithead-lan-check.service
 LAN_GUARD_BOOT_UNIT=pithead-lan-guard.service
 LAN_GUARD_HOLD_UNIT=pithead-lan-hold.service
-control_unit_dir() { echo "$PWD/units"; }
-control_units_owner_dir() { if [ "$FOREIGN" = 1 ]; then echo /other; else pwd -P; fi; }
 warn() { echo "$*"; }
 log() { echo "$*"; }
 error() { echo "$*"; exit 1; }
 sudo() { "$@"; }
 sleep() { :; }
+collect() {
+    [ "$(cut -d' ' -f2- "$1.state")" = "inactive dead" ] || return 0
+    [ "$1" = pithead-egress.service ] && [ -e units/pithead-lan-guard.service ] || rm "$1.state"
+}
+stop_unit() {
+    local load active sub
+    [ -e "$1.state" ] || { [ -e "units/$1" ] && return 0 || return 5; }
+    read -r load active sub <"$1.state"
+    [ "$active" = failed ] || echo "$load inactive dead" >"$1.state"
+    [ "$GC" != 1 ] || collect "$1"
+}
 systemctl() {
     printf '%s\\n' "$*" >>calls
     [ "$1" != "$FAILURE" ] || return 1
     if [ -e fail_call ] && [ "$*" = "$(cat fail_call)" ]; then return 1; fi
-    local verb="$1" unit state busy
+    local verb="$1" unit load=not-found active=inactive sub=dead busy
     shift
+    unit="${*: -1}"
+    [ -z "$unit" ] || [ ! -e "$unit.state" ] || read -r load active sub <"$unit.state"
     case "$verb" in
-    stop)
-        for unit in "$@"; do
-            if [ "$GC" = 1 ]; then
-                rm -f "$unit.state"
-                continue
-            fi
-            [ "$(cat "$unit.state" 2>/dev/null)" = failed ] || echo inactive >"$unit.state"
-        done ;;
+    disable)
+        [ -e "units/$unit" ] || return 1
+        [ "$1" != --now ] || stop_unit "$unit" ;;
+    stop) stop_unit "$unit" ;;
     reset-failed)
-        for unit in "$@"; do
-            [ -e "$unit.state" ] || return 1
-            echo inactive >"$unit.state"
-        done ;;
+        [ -e "$unit.state" ] || { echo "$unit" >>unloaded; return 1; }
+        [ "$active" != failed ] || echo "$load inactive dead" >"$unit.state" ;;
     show)
-        unit="${*: -1}"
-        state=$(cat "$unit.state" 2>/dev/null || echo inactive)
-        if [ "$state" = activating ]; then
-            busy=$(($(cat "$unit.busy") - 1))
-            echo "$busy" >"$unit.busy"
-            [ "$busy" -gt 0 ] || echo failed >"$unit.state"
-        fi
-        echo "${state%% *}" ;;
+        [ "$2" = ActiveState ] || return 0
+        echo "$active"
+        [ "$active" = activating ] || return 0
+        busy=$(($(cat "$unit.busy") - 1))
+        echo "$busy" >"$unit.busy"
+        [ "$busy" -gt 0 ] || echo "$load failed failed" >"$unit.state" ;;
     daemon-reload)
         for unit in *.state; do
-            if [ ! -e "units/${unit%.state}" ] && [ "$(cat "$unit")" = inactive ]; then rm "$unit"; fi
+            read -r load active sub <"$unit"
+            unit="${unit%.state}"
+            if [ -e "units/$unit" ]; then load=loaded; else load=not-found; fi
+            echo "$load $active $sub" >"$unit.state"
+            [ "$load" = loaded ] || collect "$unit"
         done ;;
     list-units)
         for unit in "$@"; do
-            case "$unit" in --*) continue ;; esac
-            [ ! -e "$unit.state" ] || printf '%s not-found %s\\n' "$unit" "$(cat "$unit.state")"
+            [ ! -e "$unit.state" ] || echo "$unit $(cat "$unit.state") $unit"
         done
-        [ "$FAILURE" != lingering ] || echo "pithead-egress.service not-found active exited"
-        if [ -n "${LINGER:-}" ] && [ "$(wc -l <lingered 2>/dev/null || echo 0)" -lt "$LINGER" ] && [ ! -e units/pithead-egress.service ]; then
-            echo x >>lingered
-            echo "pithead-egress.service not-found inactive dead"
-        fi ;;
+        [ -z "$RECORD" ] || echo "pithead-egress.service $RECORD pithead-egress.service" ;;
     esac
-    return 0
 }
 docker() {
     printf 'docker %s\\n' "$*" >>calls
@@ -147,34 +155,40 @@ class SystemdRemovalTest(unittest.TestCase):
         self._dir.cleanup()
         self.setUp()
 
-    def prepare(self, names, busy=0):
+    def prepare(self, names, busy=0, owner="."):
         units = self.box / "units"
         units.mkdir()
         (self.box / "data/control").mkdir(parents=True)
+        (self.box / "sibling").mkdir()
         for name in names:
-            (units / name).touch()
-            state = "inactive" if name == "pithead-egress-sync.service" else "active exited"
+            verb = VERBS.get(name, "")
+            text = f"ExecStart={self.box / owner}/pithead {verb}\n"
+            if name.endswith(".path"):
+                text = f"PathExistsGlob={self.box / owner}/data/control/requests/*.json\n"
+            (units / name).write_text(text)
+            state = "active waiting" if name.endswith((".timer", ".path")) else "active exited"
             if name in FAILED:
-                state = "failed"
+                state = "failed failed"
+            elif name == "pithead-egress-sync.service":
+                state = "inactive dead"
             if busy and name == "pithead-lan-check.service":
-                state = "activating"
+                state = "activating start"
                 (self.box / (name + ".busy")).write_text(str(busy))
-            elif name.endswith((".timer", ".path")):
-                state = "active waiting"
-            (self.box / (name + ".state")).write_text(state)
-        (self.box / "unrelated.service.state").write_text("failed")
+            (self.box / (name + ".state")).write_text(f"loaded {state}\n")
+        (self.box / "unrelated.service.state").write_text("loaded failed failed\n")
         (self.box / ".env").write_text("CONTROL_DIR=" + str(self.box / "data/control"))
 
-    def run_action(self, action, failure="", foreign=False, **extra):
+    def run_action(self, action, failure="", **extra):
         env = {
             **os.environ,
             "ROOT": str(ROOT),
             "SOURCES": " ".join(SOURCES),
             "ACTION": action,
+            "PITHEAD_UNIT_DIR": str(self.box / "units"),
             "FAILURE": failure,
-            "FOREIGN": str(int(foreign)),
             "GC": "0",
             "DOWN_FAILS": "0",
+            "RECORD": "",
             **extra,
         }
         result = subprocess.run(  # noqa: S603
@@ -188,11 +202,16 @@ class SystemdRemovalTest(unittest.TestCase):
         self.assertNotIn("MISSING-COMMAND", result.stderr)
         return result
 
-    def drive(self, action, failure="", foreign=False, **extra):
-        names = ALL_UNITS if action == "stack_uninstall -y" else GROUPS[action]
-        self.prepare(names)
-        result = self.run_action(action, failure, foreign, **extra)
-        return result, self.remaining(), self.calls()
+    def unit_files(self):
+        return sorted(p.name for p in (self.box / "units").iterdir())
+
+    def state(self, name):
+        return (self.box / (name + ".state")).read_text().strip()
+
+    def drive(self, action, failure="", **extra):
+        self.fresh()
+        self.prepare(GROUPS.get(action, ALL_UNITS))
+        return self.run_action(action, failure, **extra)
 
     def remaining(self):
         return sorted(p.name for p in self.box.glob("*.state"))
@@ -201,63 +220,91 @@ class SystemdRemovalTest(unittest.TestCase):
         path = self.box / "calls"
         return path.read_text() if path.exists() else ""
 
+    def assert_removed(self, result):
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.remaining(), ["unrelated.service.state"])
+        self.assertEqual(self.unit_files(), [])
+        self.assertNotIn("unrelated", self.calls())
+
     def test_active_and_failed_records_are_removed(self):
-        for action in (*GROUPS, "stack_uninstall -y"):
+        for action in (*GROUPS, UNINSTALL):
             with self.subTest(action=action):
-                self.fresh()
-                result, remaining, calls = self.drive(action)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(remaining, ["unrelated.service.state"])
-                self.assertEqual(list((self.box / "units").iterdir()), [])
-                self.assertNotIn("reset-failed unrelated", calls)
-                names = GROUPS.get(action, ALL_UNITS)
-                for name in names:
+                result = self.drive(action)
+                self.assert_removed(result)
+                calls = self.calls()
+                for name in GROUPS.get(action, ALL_UNITS):
                     self.assertIn("reset-failed " + name, calls)
-                    if name in RUNNING_ONESHOTS:
-                        self.assertNotIn("stop " + name, calls)
-                    else:
-                        self.assertIn("stop " + name, calls)
-                self.assertIn("list-units --all --plain --no-legend", calls)
-                if action == "stack_uninstall -y":
+                    self.assertEqual(f"stop {name}\n" in calls, name not in RUNNING_ONESHOTS)
+                if action == UNINSTALL:
                     self.assertIn("Uninstalled.", result.stdout)
                     self.assertFalse((self.box / ".env").exists())
 
     def test_command_failures_cannot_report_removal(self):
-        for action in (*GROUPS, "stack_uninstall -y"):
-            names = GROUPS.get(action, ALL_UNITS)
-            failures = [
-                "disable",
-                "stop",
-                "reset-failed",
-                "daemon-reload",
-                "list-units",
-                "lingering",
-            ]
-            if any(name in RUNNING_ONESHOTS for name in names):
+        for action in (*GROUPS, UNINSTALL):
+            failures = ["disable", "stop", "reset-failed", "daemon-reload", "list-units"]
+            if any(name in RUNNING_ONESHOTS for name in GROUPS.get(action, ALL_UNITS)):
                 failures.append("show")
             for failure in failures:
                 with self.subTest(action=action, failure=failure):
-                    self.fresh()
-                    result, remaining, _ = self.drive(action, failure)
+                    result = self.drive(action, failure)
                     self.assertNotEqual(result.returncode, 0, result.stdout)
                     self.assertNotIn("Uninstalled.", result.stdout)
-                    self.assertIn("unrelated.service.state", remaining)
-                    if action == "stack_uninstall -y":
+                    if action == UNINSTALL:
                         self.assertTrue((self.box / ".env").exists())
 
-    def test_unit_unloaded_between_stop_and_reset_is_removed(self):
-        for action in GROUPS:
+    def test_only_a_bare_stub_is_not_a_record(self):
+        for record, code in (
+            ("not-found inactive dead", 0),
+            ("not-found active exited", 1),
+            ("not-found failed failed", 1),
+            ("not-found activating auto-restart", 1),
+            ("loaded inactive dead", 1),
+        ):
+            with self.subTest(record=record):
+                result = self.drive("remove_tor_egress_boot_unit", RECORD=record)
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                self.assertEqual("pithead-egress.service " + record in result.stdout, bool(code))
+
+    def test_the_stub_an_installed_lan_guard_holds_is_not_waited_for(self):
+        guard = GROUPS["remove_lan_guard_boot_unit"]
+        for action in ("remove_tor_egress_boot_unit", "apply_tor_egress_firewall refresh"):
             with self.subTest(action=action):
                 self.fresh()
-                result, remaining, calls = self.drive(action, GC="1")
+                self.prepare(("pithead-egress.service", *guard))
+                result = self.run_action(action)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(remaining, ["unrelated.service.state"])
-                self.assertEqual(list((self.box / "units").iterdir()), [])
+                self.assertEqual(self.state("pithead-egress.service"), "not-found inactive dead")
+                self.assertEqual(self.calls().count("list-units"), 1)
+                self.assertEqual(self.unit_files(), sorted(guard))
+                self.assertEqual({self.state(name) for name in guard}, {"loaded active exited"})
+
+    def test_unit_unloaded_between_stop_and_reset_is_removed(self):
+        for action in (*GROUPS, UNINSTALL):
+            with self.subTest(action=action):
+                self.assert_removed(self.drive(action, GC="1"))
+                unloaded = (self.box / "unloaded").read_text().split()
+                self.assertTrue(set(unloaded).isdisjoint(FAILED))
+
+    def test_half_installed_pairs_are_removed(self):
+        for action in OWNED_BY_CHECKOUT:
+            trigger, service = GROUPS[action]
+            for name, missing, live in (
+                (service, trigger, "not-found active waiting"),
+                (trigger, service, "not-found failed failed"),
+            ):
+                for verb, record in ((action, ""), (action, live), (UNINSTALL, live)):
+                    with self.subTest(name=name, verb=verb, record=record):
+                        self.fresh()
+                        self.prepare((name,))
+                        if record:
+                            (self.box / (missing + ".state")).write_text(record + "\n")
+                        self.assert_removed(self.run_action(verb))
+                        self.assertIn("disable --now " + trigger, self.calls())
 
     def test_lan_check_outlives_a_failed_shutdown_and_is_not_stopped(self):
         names = GROUPS["remove_lan_guard_check_units"]
         self.prepare(names, busy=3)
-        result = self.run_action("stack_uninstall -y", DOWN_FAILS="1")
+        result = self.run_action(UNINSTALL, DOWN_FAILS="1")
         calls = self.calls()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("stop pithead-lan-check.service", calls)
@@ -276,21 +323,44 @@ class SystemdRemovalTest(unittest.TestCase):
         self.assertNotIn("stop pithead-lan-check.service", self.calls())
         self.assertTrue((self.box / "units/pithead-lan-check.service").exists())
 
-    def test_failed_removal_keeps_env_and_a_retry_finishes(self):
-        self.prepare(ALL_UNITS)
-        (self.box / "fail_call").write_text("stop pithead-egress.service\n")
-        first = self.run_action("stack_uninstall -y")
-        self.assertNotEqual(first.returncode, 0)
-        self.assertNotIn("Uninstalled.", first.stdout)
-        self.assertIn("Uninstall stopped before removing .env", first.stdout)
-        self.assertTrue((self.box / ".env").exists())
-        self.assertTrue((self.box / "units/pithead-egress.service").exists())
-        (self.box / "fail_call").unlink()
-        retry = self.run_action("stack_uninstall -y")
-        self.assertEqual(retry.returncode, 0, retry.stdout + retry.stderr)
-        self.assertIn("Uninstalled.", retry.stdout)
-        self.assertEqual(list((self.box / "units").iterdir()), [])
-        self.assertEqual(self.remaining(), ["unrelated.service.state"])
+    def test_failed_removal_names_the_unit_and_a_retry_finishes(self):
+        for call, warning in (
+            ("stop pithead-egress.service", "egress-boot:stop-failed"),
+            ("stop pithead-egress-check.service", "egress-check:stop-failed"),
+            ("stop pithead-egress-sync.service", "egress-sync:stop-failed"),
+            ("reset-failed pithead-lan-check.service", "lan-guard:check-removal-incomplete"),
+            ("stop pithead-lan-guard.service", "uninstall stopped: pithead-lan-guard.service"),
+            ("stop pithead-control.service", "control-runner:removal-incomplete"),
+        ):
+            with self.subTest(call=call):
+                self.fresh()
+                self.prepare(ALL_UNITS)
+                (self.box / "fail_call").write_text(call)
+                first = self.run_action(UNINSTALL)
+                self.assertNotEqual(first.returncode, 0)
+                self.assertIn(warning, first.stdout)
+                self.assertNotIn("Uninstalled.", first.stdout)
+                self.assertTrue((self.box / ".env").exists())
+                self.assertIn(call.split()[1], self.unit_files())
+                (self.box / "fail_call").unlink()
+                retry = self.run_action(UNINSTALL)
+                self.assert_removed(retry)
+                self.assertIn("Uninstalled.", retry.stdout)
+
+    def test_a_request_outliving_the_drain_is_reported_as_it_ends(self):
+        for action, outcome in (
+            ("provision_control_runner remove", "may leave no result"),
+            ("control_runner_wait_idle", "keeps running"),
+        ):
+            with self.subTest(action=action):
+                self.fresh()
+                self.prepare(GROUPS["provision_control_runner remove"])
+                (self.box / "data/control/.claim.1").touch()
+                result = self.run_action(action)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(outcome, result.stdout)
+                stopped = "stop pithead-control.service" in self.calls()
+                self.assertEqual(stopped, action.endswith("remove"))
 
     def test_firewall_opt_out_fails_when_the_boot_unit_stays(self):
         for failure, code in (("", 0), ("disable", 1), ("stop", 1)):
@@ -302,25 +372,16 @@ class SystemdRemovalTest(unittest.TestCase):
                 kept = (self.box / "units/pithead-egress.service").exists()
                 self.assertEqual(kept, bool(code))
 
-    def test_a_record_systemd_collects_late_still_counts_as_removed(self):
-        for linger, code in (("20", 0), ("100", 1)):
-            with self.subTest(linger=linger):
-                self.fresh()
-                self.prepare(GROUPS["remove_tor_egress_boot_unit"])
-                result = self.run_action("remove_tor_egress_boot_unit", LINGER=linger)
-                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
-                if code:
-                    self.assertIn("pithead-egress.service not-found inactive dead", result.stdout)
-
     def test_foreign_units_are_untouched(self):
-        for action in sorted(OWNED_BY_CHECKOUT):
-            with self.subTest(action=action):
+        lone = ("remove_egress_sync_runner", ("pithead-egress-sync.path",))
+        for action, names in (*((each, GROUPS[each]) for each in OWNED_BY_CHECKOUT), lone):
+            with self.subTest(action=action, names=names):
                 self.fresh()
-                result, remaining, calls = self.drive(action, foreign=True)
+                self.prepare(names, owner="sibling")
+                result = self.run_action(action)
                 self.assertEqual(result.returncode, 0, result.stdout)
-                self.assertEqual(len(remaining), 3)
-                self.assertEqual(calls, "")
-                self.assertEqual(len(list((self.box / "units").iterdir())), 2)
+                self.assertEqual(self.calls(), "")
+                self.assertEqual(self.unit_files(), sorted(names))
 
 
 if __name__ == "__main__":

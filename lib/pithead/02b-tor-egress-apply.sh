@@ -232,17 +232,27 @@ EOF
     }
 }
 
+egress_sync_units_are_ours() {
+    local unit_dir="$1" cdir
+    if [ -e "$unit_dir/pithead-egress-sync.service" ]; then
+        [ "$(control_units_owner_dir pithead-egress-sync.service egress-run-pending)" = "$(pwd -P)" ]
+        return
+    fi
+    cdir=$(env_get CONTROL_DIR 2>/dev/null) || true
+    grep -qsF "PathExistsGlob=${cdir:-$PWD/data/control}/requests/*.json" "$unit_dir/pithead-egress-sync.path"
+}
+
 remove_egress_sync_runner() {
     [ "$OS_TYPE" = Linux ] && command -v systemctl >/dev/null 2>&1 || return 0
     local unit_dir rc=0
     unit_dir=$(control_unit_dir)
     [ -e "$unit_dir/pithead-egress-sync.service" ] || [ -e "$unit_dir/pithead-egress-sync.path" ] || return 0
-    if [ "$(control_units_owner_dir pithead-egress-sync.service egress-run-pending)" != "$(pwd -P)" ]; then
+    if ! egress_sync_units_are_ours "$unit_dir"; then
         log "Leaving the egress-sync runner units alone — they are not this checkout's."
         return 0
     fi
-    sudo systemctl disable --now pithead-egress-sync.path >/dev/null 2>&1 || rc=1
-    SYSTEMD_UNITS_REMAINING=""
+    sudo systemctl disable --now pithead-egress-sync.path >/dev/null 2>&1 ||
+        [ ! -e "$unit_dir/pithead-egress-sync.path" ] || rc=1
     clear_systemd_unit_state pithead-egress-sync.path || rc=1
     clear_systemd_unit_state pithead-egress-sync.service || rc=1
     if [ "$rc" != 0 ]; then
@@ -253,7 +263,7 @@ remove_egress_sync_runner() {
         [ -e "$unit_dir/pithead-egress-sync.service" ] || [ -e "$unit_dir/pithead-egress-sync.path" ] ||
         ! sudo systemctl daemon-reload >/dev/null 2>&1 ||
         ! removed_systemd_units_absent pithead-egress-sync.path pithead-egress-sync.service; then
-        warn "egress-sync:removal-incomplete — pithead-egress-sync.path and its service could not be verified removed (${SYSTEMD_UNITS_REMAINING:-unit file or reload failed})."
+        warn "egress-sync:removal-incomplete — pithead-egress-sync.path and its service could not be verified removed."
         return 1
     fi
 }

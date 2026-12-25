@@ -15,8 +15,8 @@ expect() {
         bad=1
     fi
 }
-passes=0 failures=0
-it_pass() { passes=$((passes + 1)); }
+passes=0 failures=0 row=""
+it_pass() { passes=$((passes + 1)) row=$1; }
 it_fail() { failures=$((failures + 1)); }
 sleep() { :; }
 
@@ -43,6 +43,9 @@ case "$1" in
 show)
     case "$3" in
     FragmentPath) [ ! -e "$BOX/units/$5" ] || echo "$BOX/units/$5" ;;
+    LoadState)
+        [ "${FAIL_START:-}" != guard-query ] || exit 1
+        if [ -e "$BOX/units/$5" ]; then echo loaded; else echo not-found; fi ;;
     ActiveState)
         s=$(state "$5")
         [ "$s" != activating ] || echo inactive >"$BOX/$5.state"
@@ -103,13 +106,23 @@ FAIL_START=pithead-egress.service arm_uninstall_systemd_state
 expect "a failed arming fails the row" "0|1" "$passes|$failures"
 expect "a failed arming removes the fixture LAN-check unit it created" no "$([ -e "$BOX/units/pithead-lan-check.service" ] && echo yes || echo no)"
 
+setup_box guard-unreadable absent
+FAIL_START=guard-query arm_uninstall_systemd_state
+expect "an unreadable LAN guard state fails the row before anything is changed" "0|1|no" "$passes|$failures|$([ -e "$BOX/units/pithead-lan-check.service" ] && echo yes || echo no)"
+
 setup_box restore-owned owned
 FAIL_START=pithead-lan-check.service arm_uninstall_systemd_state
 expect "an owned pair whose failure cannot be armed restarts its timer" "0|1|1" "$passes|$failures|$(grep -c '^start pithead-lan.timer' "$BOX/calls")"
 
+setup_box guarded owned
+: >"$BOX/units/pithead-lan-guard.service"
+arm_uninstall_systemd_state
+expect "the arming row names an installed LAN guard" "(LAN pair: owned, LAN guard: loaded)|$BOX/units" "${row#*services }|$IT_UNINSTALL_UNIT_DIR"
+
 setup_box owned-no-timer owned
 arm_uninstall_systemd_state
 expect "an owned check service without its timer still arms" "1|0|0" "$passes|$failures|$(grep -c 'stop pithead-lan.timer' "$BOX/calls")"
+expect "the arming row names a missing LAN guard" "(LAN pair: owned, LAN guard: not-found)" "${row#*services }"
 
 setup_box fixture-left absent
 arm_uninstall_systemd_state

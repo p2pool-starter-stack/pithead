@@ -117,21 +117,20 @@ stack_uninstall() {
         warn "compose down failed with the error above — continuing with cleanup. Once the stack is stopped, remove the volumes with: docker volume rm pithead_caddy_data pithead_wallet_data pithead_tari_wallet_db"
     fi
     remove_tor_egress_when_idle ||
-        warn "A stack container is still active or could not be checked, so the Tor-only egress rules stay for now, but their boot unit is already removed and nothing re-applies them after a reboot. Run '$0 down' before rebooting."
+        warn "A stack container is still active or could not be checked, so the Tor-only egress rules stay for now. Without their boot unit nothing re-applies them after a reboot. Run '$0 down' before rebooting."
     lan_guard_teardown uninstall && {
-        remove_lan_guard_check_units || units_left=1
+        remove_lan_guard_check_units || {
+            warn "lan-guard:check-removal-incomplete — $LAN_GUARD_CHECK_TIMER or $LAN_GUARD_CHECK_SERVICE could not be removed."
+            units_left=1
+        }
         remove_lan_guard_boot_unit || error "uninstall stopped: $LAN_GUARD_BOOT_UNIT or $LAN_GUARD_HOLD_UNIT could not be removed; retry."
     }
     remove_tari_wallet_volumes
-    # Exact image refs from the compose config; failures (image shared/in use) are non-fatal.
     docker compose config --images 2>/dev/null | sort -u | while read -r img; do
         [ -n "$img" ] && docker rmi "$img" >/dev/null 2>&1 || true
     done
-    # Removes only THIS checkout's pithead-control units (the ownership check inside).
-    # stderr kept: the drain's timeout warning is the message for a request still in flight.
     CONTROL_DIR="$control_dir" provision_control_runner remove || units_left=1
     [ "$units_left" -eq 0 ] || error "Uninstall stopped before removing .env: a Pithead systemd unit could not be fully removed; see the warning above. Fix it, then run '$0 uninstall' again."
-    # The view-key secret goes first: nothing after it may leave a 0600 key behind.
     rm -f "$secret_file"
     rm -f .env Caddyfile build/tari/config.toml .pithead-first-run-done
     local failed=0
@@ -172,7 +171,6 @@ stack_uninstall() {
     done
     log "Then, to remove the program itself:${inside}"
     printf '  rm -rf %s\n' "$(uninstall_quote "$checkout_dir")"
-    # error, not a bare non-zero return: that would also print the ERR trap's "aborted unexpectedly".
     [ "$failed" -eq 0 ] || error "Uninstall finished, but a derived directory could not be removed: run the command in the warning above."
 }
 

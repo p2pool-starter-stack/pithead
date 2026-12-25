@@ -24,6 +24,7 @@ for pair in "pithead-control.service pithead-control.path control-run-pending" "
 done
 override=$runtime/pithead-lan-check.service.d/pithead-itest-failure.conf
 test ! -e "$override"
+guard=$(systemctl show -p LoadState --value pithead-lan-guard.service)
 lan=owned
 if [ ! -e "$dir/pithead-lan-check.service" ]; then
     lan=fixture
@@ -63,21 +64,21 @@ if [ "$lan" != foreign ]; then
     sudo systemctl daemon-reload
 fi
 trap - EXIT
-echo "lan $lan $dir"
+echo "lan $lan ${guard:-unknown} $dir"
 EOF
 }
 
 arm_uninstall_systemd_state() {
-    local out line
+    local out line guard=""
     IT_UNINSTALL_FOREIGN="" IT_UNINSTALL_LAN_MODE=""
     if out=$(rx "$(uninstall_systemd_arm_snippet)" 2>/dev/null) && [[ $out == *"lan "* ]]; then
         while IFS= read -r line; do
             case "$line" in
             "foreign "*) IT_UNINSTALL_FOREIGN+="${line#foreign }"$'\n' ;;
-            "lan "*) read -r _ IT_UNINSTALL_LAN_MODE IT_UNINSTALL_UNIT_DIR <<<"$line" ;;
+            "lan "*) read -r _ IT_UNINSTALL_LAN_MODE guard IT_UNINSTALL_UNIT_DIR <<<"$line" ;;
             esac
         done <<<"$out"
-        it_pass "uninstall starts with active-exited egress and failed LAN-check services (LAN pair: $IT_UNINSTALL_LAN_MODE)"
+        it_pass "uninstall starts with active-exited egress and failed LAN-check services (LAN pair: $IT_UNINSTALL_LAN_MODE, LAN guard: $guard)"
     else
         it_fail "uninstall starts with active-exited egress and failed LAN-check services" "could not arm the systemd regression fixture"
         return 1

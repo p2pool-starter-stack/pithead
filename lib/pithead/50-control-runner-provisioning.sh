@@ -37,20 +37,14 @@ control_units_owner_dir() { # [service] [verb]
     printf '%s' "$(cd "$dir" 2>/dev/null && pwd -P)$tail"
 }
 
-# Bounded wait for the root runner to finish a request it already claimed (#2363): a `.claim.*`
-# file next to $CONTROL_DIR exists only while control_run_pending is actively working one
-# (49-control-request-loop.sh claims by mv before parsing a byte). Measured on systemd 255: none of
-# the calls below (stop .path, unit rewrite, daemon-reload, enable --now) stops a running oneshot,
-# so this does not rescue a runner from being killed. It makes the re-provision wait for an
-# in-flight result before it swaps the units under it.
 control_runner_wait_idle() {
-    local waited=0 max_wait=30 cdir="${CONTROL_DIR:-$PWD/data/control}" own_claim=""
-    # A dashboard commit runs a child `pithead apply -y` while its parent runner still holds the
-    # claim; waiting on that one would wait on itself (control_run_pending exports its pid).
+    local waited=0 max_wait=30 cdir="${CONTROL_DIR:-$PWD/data/control}" own_claim="" outcome
+    outcome="re-provisioning the runner anyway. The request keeps running and writes its result when it finishes."
+    [ "${1:-}" != remove ] || outcome="stopping it and removing the runner. The request may leave no result."
     [ -n "${PITHEAD_CONTROL_RUNNER_PID:-}" ] && own_claim="$cdir/.claim.$PITHEAD_CONTROL_RUNNER_PID"
     while compgen -G "$cdir/.claim.*" | grep -Fvxq "$own_claim"; do
         if [ "$waited" -ge "$max_wait" ]; then
-            warn "Timed out after ${max_wait}s waiting for an in-flight control request to finish — re-provisioning the runner anyway. The request keeps running and writes its result when it finishes."
+            warn "Timed out after ${max_wait}s waiting for an in-flight control request to finish — $outcome"
             return 0
         fi
         sleep 1
@@ -108,12 +102,10 @@ provision_control_runner() {
             local rc=0 unit
             mutation_lock_acquire apply
             sudo systemctl stop pithead-control.path >/dev/null 2>&1 || true
-            control_runner_wait_idle
-            if [ -e "$unit_dir/pithead-control.path" ]; then
-                sudo systemctl disable --now pithead-control.path >/dev/null 2>&1 || rc=1
-            fi
+            control_runner_wait_idle remove
+            sudo systemctl disable --now pithead-control.path >/dev/null 2>&1 ||
+                [ ! -e "$unit_dir/pithead-control.path" ] || rc=1
             for unit in pithead-control.path pithead-control.service; do
-                [ -e "$unit_dir/$unit" ] || continue
                 clear_systemd_unit_state "$unit" || rc=1
             done
             if [ "$rc" = 0 ]; then

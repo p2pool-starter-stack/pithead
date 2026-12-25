@@ -98,10 +98,11 @@ sync, OS and release fetches, image pulls) outside the stack. Their edges show a
 when the audit is loaded and as Unverified otherwise, never as Tor. A violation count above zero shows a
 warning and does not change the summary line.
 
-Opting out with `network.tor_egress_firewall: false` removes the timer. If a removal step fails
-(stopping the timer, deleting its unit files, or reloading systemd), `apply` names the step and
-does not report the timer removed, and `uninstall` exits non-zero instead of printing
-`Uninstalled.`
+Opting out with `network.tor_egress_firewall: false` removes the timer and, on a DIY install, the
+boot unit. If a step of the timer's removal fails (stopping the timer, deleting its unit files, or
+reloading systemd), `apply` names the step and does not report the timer removed. If the boot unit
+cannot be removed, `apply` stops with an error, because the unit would put the rules back at the
+next boot. `uninstall` exits non-zero in both cases instead of printing `Uninstalled.`
 
 The allow-set matches on IPv4 addresses because the mining bridge is IPv4-only by design. On the
 appliance path the firewall also fences IPv6: if the mining network ever gains an IPv6 subnet, an
