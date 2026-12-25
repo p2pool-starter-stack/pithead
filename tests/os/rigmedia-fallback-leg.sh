@@ -89,6 +89,7 @@ rigmedia_fallback_leg() {
     }
     if ! bundle=$(_rigmedia_fallback_bundle "$to"); then
         bundle_build_evidence
+        tail -n 20 "$HOST_SCRATCH/rigmedia-fallback-build.log" >&2 || true
         _rigmedia_update_abort "$target" "rigmedia fallback leg: the miner-breaking v$to bundle build failed — read $HOST_SCRATCH/rigmedia-fallback-build.log"
         return
     fi

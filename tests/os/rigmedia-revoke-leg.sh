@@ -4,7 +4,7 @@ source "${BASH_SOURCE[0]%/*}/rigmedia-refusal-verdict.sh"
 
 _rigmedia_revoke_code() {
     local tok=$1 url=$2 method=${3:-GET}
-    _ssh "curl -s -m 8 -o /dev/null -w '%{http_code}' -X $method -H 'Authorization: Bearer $tok' $url" 2>/dev/null | tr -d '\r\n'
+    _ssh "curl -s -m 8 -o /dev/null -w '%{http_code}' -X $method -H 'Authorization: Bearer $tok' '$url'" 2>/dev/null | tr -d '\r\n'
 }
 
 _rigmedia_revoke_wait_code() {
@@ -39,7 +39,7 @@ rigmedia_revoke_leg() {
             bad "revoke: the old token does not read the feed before the release ('${pre:-none}')"
             return 0
         }
-    pre=$(_rigmedia_revoke_code "$old" http://127.0.0.1:8082/status)
+    pre=$(_rigmedia_revoke_code "$old" 'http://127.0.0.1:8082/status?change_id=0000000000000000')
     case "$pre" in 200 | 404) ok "revoke: before the release the control port answers the old token ($pre)" ;; *)
         bad "revoke: the control port does not answer the old token before the release ('${pre:-none}')"
         return 0
@@ -57,8 +57,8 @@ rigmedia_revoke_leg() {
     new_read=$(_rigmedia_revoke_wait_code 200 "$new" http://127.0.0.1:8081/1/summary)
     _ssh "cd /data/rigforge && jq '.control = \"enabled\" | .api_allow_from = \"127.0.0.1\"' config.json >config.json.repair && cat config.json.repair >config.json && rm -f config.json.repair && RIGFORGE_APPLIANCE=1 ./rigforge.sh apply" >/dev/null 2>&1 ||
         bad "revoke: re-pairing the control path (control enabled, pinned to the pool host) failed — the control route cannot be probed"
-    old_control=$(_rigmedia_revoke_wait_code 401 "$old" http://127.0.0.1:8082/status)
-    new_control=$(_rigmedia_revoke_code "$new" http://127.0.0.1:8082/status)
+    old_control=$(_rigmedia_revoke_wait_code 401 "$old" 'http://127.0.0.1:8082/status?change_id=0000000000000000')
+    new_control=$(_rigmedia_revoke_code "$new" 'http://127.0.0.1:8082/status?change_id=0000000000000000')
     verdict=$(jq -nc --arg r "$old_read" --arg c "$old_control" --arg n "$new_read" --arg nc "$new_control" --argjson t "$rotated" \
         '{old_read: $r, old_control: $c, new_read: $n, new_control: $nc, rotated: $t}')
     if rigmedia_revoke_verdict "$verdict"; then

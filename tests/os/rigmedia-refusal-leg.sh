@@ -17,7 +17,7 @@ _rigmedia_refusal_bundle() {
     fi
     rm -f "$out"
     if [ "$rc" = 0 ]; then
-        rauc bundle --cert="$RAUC_CERT" --key="$RAUC_KEY" "$work" "$out" >/dev/null 2>&1 || rc=1
+        rauc bundle --cert="$RAUC_CERT" --key="$RAUC_KEY" "$work" "$out" >/dev/null || rc=1
     fi
     rm -rf "$work"
     return "$rc"
@@ -113,6 +113,11 @@ rigmedia_refusal_leg() {
     }
     host_addr=$(ip -4 -o addr show virbr0 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1)
     [ -n "$host_addr" ] || host_addr="192.168.122.1"
+    _rigmedia_refusal_serve "v$running" "" || {
+        rm -rf "$dir"
+        _rigmedia_update_abort "$target" "rigmedia refusal leg: could not stage the release listing the bench server answers its readiness probe with"
+        return
+    }
     if ! RIGMEDIA_UPDATE_PID=$(_serve_update_dir "$RIGMEDIA_UPDATE_SRV" "$RIGMEDIA_REFUSAL_PORT"); then
         RIGMEDIA_UPDATE_PID=""
         rm -rf "$dir"
@@ -126,7 +131,6 @@ rigmedia_refusal_leg() {
         return
     fi
     snap_before=$(_rigmedia_update_snapshot)
-    _rigmedia_refusal_serve "v$running" "" || true
     _rigmedia_refusal_case badsig "failed signature verification" "v$running" "$dir/badsig.raucb"
     _rigmedia_refusal_case compatible "built for 'pithead-other' but this machine is" "v$running" "$dir/compat.raucb"
     _rigmedia_refusal_case older-bundle "Refusing a possible downgrade: bundle version '$older', running $aged" "v$running" "$dir/older.raucb"

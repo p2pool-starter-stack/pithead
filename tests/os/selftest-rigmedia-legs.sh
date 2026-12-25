@@ -51,7 +51,7 @@ bundle_build_evidence() { :; }
 _rigmedia_fail_cleanup() { printf '%s\n' "$1" >>"$scratch/fail-cleanup"; }
 _rig_mining_up() { [ "$SCEN" != no-mining ]; }
 _serve_update_dir() {
-    [ "$SCEN" != serve-fails ] || return 1
+    [ "$SCEN" != serve-fails ] && [ -f "$1/releases-latest.json" ] || return 1
     (exec -a rigmedia-legs-selftest-server tail -f /dev/null) >/dev/null 2>&1 &
     SRV_PID=$!
     printf '%s' "$SRV_PID"
@@ -177,12 +177,12 @@ revoke_ssh() {
         if [ "$phase" -ge 1 ] && [ "$SCEN" != old-read-open ]; then printf '401'; else printf '200'; fi
         ;;
     *"Bearer bbbb"*"8081/1/summary"*) [ "$SCEN" = new-read-refused ] && printf '401' || printf '200' ;;
-    *"Bearer aaaa"*"8082/status"*)
+    *"Bearer aaaa"*"8082/status?change_id="*)
         if [ "$phase" -ge 2 ]; then
             [ "$SCEN" = old-control-open ] && printf '200' || printf '401'
         else printf '200'; fi
         ;;
-    *"Bearer bbbb"*"8082/status"*) [ "$SCEN" = new-control-refused ] && printf '401' || printf '200' ;;
+    *"Bearer bbbb"*"8082/status?change_id="*) [ "$SCEN" = new-control-refused ] && printf '401' || printf '200' ;;
     *"rigforge.sh apply"*)
         [ "$SCEN" = repair-fails ] && return 1
         printf '2' >"$scratch/phase"
