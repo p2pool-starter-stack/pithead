@@ -50,6 +50,14 @@ expect rig-id-not-string-before 1 rigmedia_update_rig_id_verdict "$(mutate '.rig
 expect rig-id-not-string-after 1 rigmedia_update_rig_id_verdict "$before" "$(mutate '.rig_id = 7')"
 expect rig-id-after-garbage 1 rigmedia_update_rig_id_verdict "$before" "{"
 
+mkdir -p "$scratch/src-none" "$scratch/src-mint"
+printf 'access_token\n' >"$scratch/src-none/14.sh"
+printf 'rig_id\n' >"$scratch/src-none/27-defaults-and-config-validation.sh"
+printf 'jq .rig_id rig.json\n' >"$scratch/src-mint/14.sh"
+expect rig-id-not-yet 0 rigmedia_update_rig_id_not_yet "$scratch/src-none"
+expect rig-id-required-once-minted 1 rigmedia_update_rig_id_not_yet "$scratch/src-mint"
+expect rig-id-required-when-source-unreadable 1 rigmedia_update_rig_id_not_yet "$scratch/absent" 2>/dev/null
+
 slot_a='BOOT_IMAGE=/vmlinuz root=/dev/x rauc.slot=A quiet'
 slot_b='BOOT_IMAGE=/vmlinuz root=/dev/y rauc.slot=B quiet'
 expect slot-flipped-a-to-b 0 rigmedia_update_slot_verdict "$slot_a" "$slot_b"
@@ -78,6 +86,9 @@ expect committed-unreadable 1 rigmedia_update_committed "" B
 ok() { printf 'ok: %s\n' "$*" >>"$scratch/rows"; }
 bad() { printf 'bad: %s\n' "$*" >>"$scratch/rows"; }
 info() { :; }
+# shellcheck source=tests/integration/lib/skip-accounting.sh
+source "$HERE/../integration/lib/skip-accounting.sh"
+it_warn() { printf 'skip: %s\n' "$*" >>"$scratch/rows"; }
 sleep() { :; }
 bundle_build_evidence() { :; }
 _rig_mining_up() { [ "$SCEN" != no-mining ]; }
@@ -256,9 +267,18 @@ run_leg identity-drift
 want_row identity-drift '^bad: after the update: the rig.s identity drifted'
 want_row identity-drift '^ok: after the update: the miner rig-id is kept'
 
+rigmedia_update_rig_id_not_yet() { return 0; }
 run_leg rig-id-lost
-want_row rig-id-lost '^bad: after the update: the miner rig-id was lost or changed — red until pithead#4014'
+want_row rig-id-lost '^skip: skipped leg after the update: the miner rig-id is kept: expected-not-yet until pithead#4014'
+want_row rig-id-lost '^skip: skipped leg second boot: the miner rig-id is kept'
+want_no_row rig-id-lost '^bad:'
 want_row rig-id-lost '^ok: after the update: role, rig.json'
+
+rigmedia_update_rig_id_not_yet() { return 1; }
+run_leg rig-id-lost
+want_row rig-id-lost '^bad: after the update: the miner rig-id was lost or changed'
+want_row rig-id-lost '^bad: second boot: the miner rig-id was lost or changed'
+source "$HERE/rigmedia-update-verdict.sh"
 
 run_leg no-mining
 want_row no-mining '^bad: the stick rig stopped mining on the new slot'
