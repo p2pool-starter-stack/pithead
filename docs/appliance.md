@@ -155,7 +155,11 @@ certificate — the *same* one it keeps using for the dashboard afterwards, so y
 and the warning does not return across updates, stopped-stack restores, or dashboard password
 changes while that certificate covers the current names. A temporarily absent address does not
 replace it. A new address or hostname that it does not cover requires a new certificate and
-one new trust decision. An unusable keypair also requires replacement. The machine —
+one new trust decision. At boot the machine waits up to 60 seconds for an IPv4 address
+(`PITHEAD_BOOT_IPV4_WAIT` in the environment of `pithead-boot.service`) before it writes the
+certificate and the Caddyfile; an address that arrives later is added by
+`pithead-address-watch.timer` within five minutes, also while the boot is still starting, unless
+another Pithead operation holds the lock then, in which case it is added on the next tick after. An unusable keypair also requires replacement. The machine —
 there is no authority that could vouch for a box on your network. The warning means "nobody
 else vouched for this", not "something is wrong". Compare the fingerprint on the console with
 the one your browser shows under the warning's details. Stop on a mismatch; continue only after
