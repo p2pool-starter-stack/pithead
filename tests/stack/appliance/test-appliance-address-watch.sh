@@ -175,6 +175,30 @@ assert_eq "the free tick on unchanged files is quiet" "$out" ""
 assert_eq "…and restarts nothing, Caddy already serving what the render produced" \
     "$(_count restart "$AW/restarts")" "$_x"
 assert_contains "…while recording the address set" "$(cat "$AW/state")" "192.168.1.5"
+cat >"$AW/bin/_render-lost" <<'STUB'
+#!/bin/bash
+echo render >>"$AW_LOG"
+printf 'fd1c::j ' >"$PITHEAD_RENDER_ADDRESSES_FILE"
+STUB
+chmod +x "$AW/bin/_render-lost"
+_render lost
+_run "192.168.1.5 fd1c::j" >/dev/null
+assert_eq "the watch records the addresses its render used, not those it saw before" "$(cat "$AW/state")" "fd1c::j "
+_render quiet
+before=$(_count render "$AW/log")
+rm -f "$AW/state.rendered"
+_run "192.168.1.5 fd1c::j" >/dev/null
+assert_eq "…so the address the render missed renders on the next tick" "$(_count render "$AW/log")" "$((before + 1))"
+mkdir -p "$AW/boot"
+printf '#!/bin/bash\nprintf "fd1c::k " >"$PITHEAD_RENDER_ADDRESSES_FILE"\n' >"$AW/boot/pithead"
+chmod +x "$AW/boot/pithead"
+(
+    cd "$AW/boot" || exit
+    record_boot_addresses() { printf '%s' "$1" >"$AW/state"; }
+    PITHEAD_ADDRESS_WATCH_STATE="$AW/state" eval "$(sed -n '/^export PITHEAD_RENDER_ADDRESSES_FILE=/,/^record_boot_addresses /p' "$HERE/../../os/overlay/pithead-boot")"
+)
+assert_eq "pithead-boot records the addresses the render used" "$(cat "$AW/state")" "fd1c::k "
+rm -f "$AW"/state*
 echo "== unit: a boot that rendered without IPv4 gains it while pithead-boot is still activating (#4599) =="
 BOOT_HELPERS="$HERE/../../os/overlay/pithead-boot-stack-health"
 # shellcheck source=os/overlay/pithead-boot-stack-health

@@ -23,7 +23,7 @@ hn_run() {
         is_appliance() { [ "$kind" = appliance ]; }
         hostname() {
             case "${1:-}" in
-            -I) printf '192.168.1.10\n' ;;
+            -I) [ -e dropped ] || printf '192.168.1.10\n' ;;
             '') cat kernel-name ;;
             *)
                 printf '%s' "$1" >kernel-name
@@ -36,7 +36,8 @@ hn_run() {
         # `hostnamectl --static` — sees the same applied name. ensure_etc_overlay is the real
         # /etc-overlay mount; a no-op here, unit-proven on its own in the mDNS suite below.
         ensure_etc_overlay() { return 0; }
-        appliance_mdns_interfaces() { printf 'enp1s0'; }
+        appliance_mdns_interfaces() { [ -e dropped ] || printf 'enp1s0'; }
+        sleep() { [ -z "${HN_LEASE_BACK:-}" ] || rm -f dropped; }
         appliance_mdns_taken() { [ -f "taken-$1" ]; }
         appliance_mdns_settle() { :; }
         busctl() { printf 's "%s"\n' "${HN_PUB:-$(hostname).local}"; }
@@ -61,7 +62,7 @@ hn_run() {
                 hostnamectl "$@"
                 ;;
             systemctl) printf '%s\n' "$*" >>calls ;;
-            networkctl) ;;
+            networkctl) [ -z "${HN_DROP:-}" ] || : >dropped ;;
             *)
                 echo "UNEXPECTED sudo" >&2
                 exit 91
@@ -117,7 +118,13 @@ hn_run() {
             DEPLOYMENT_COMPLETED=true P2POOL_ONION=fixture.onion DASHBOARD_ONION_ENABLED=false
             [ "$mode" != retry ] || : >.env.apply-incomplete
             case "$3" in
-            apply) (apply --yes) >/dev/null 2>&1 || echo 'apply failed' ;;
+            apply)
+                (apply --yes) >/dev/null 2>&1 || echo 'apply failed'
+                [ -z "${HN_SHOW:-}" ] || {
+                    printf 'env=%s caddy=%s published=%s\n' "$(sed -n 's/^HOST_IP=//p' .env)" "$(cat Caddyfile)" "$(appliance_published_name)"
+                    exit 0
+                }
+                ;;
             dry) apply --dry-run >/dev/null ;;
             render)
                 render_derived
@@ -149,7 +156,9 @@ for pin in example.test 192.168.1.10 auto '' 'bad name' '-bad' "$(printf 'a%.0s'
     assert_eq "a pin that is not a label leaves the coordinator on the default name" "$(hn_run appliance "$pin" reconcile)" 'kernel=pithead static=pithead calls=2'
 done
 assert_eq "reconcile sets the kernel AND static name and refreshes Avahi (#2350)" "$(hn_run appliance Garden-Box reconcile)" 'kernel=garden-box static=garden-box calls=2'
-assert_eq "existing name still retries mDNS announcement" "$(hn_run appliance old-name reconcile)" 'kernel=old-name static=old-name calls=1'
+assert_eq "a name Avahi already announces is not announced again" "$(hn_run appliance old-name reconcile)" 'kernel=old-name static=old-name calls=0'
+assert_eq "a name Avahi renumbered on a conflict is left announced" "$(HN_PUB=old-name-2.local hn_run appliance old-name reconcile)" 'kernel=old-name static=old-name calls=0'
+assert_eq "a name whose announcement failed is announced again" "$(HN_PUB=stale.local hn_run appliance old-name reconcile)" 'kernel=old-name static=old-name calls=1'
 assert_eq "named cert includes mDNS and permitted IP" "$(hn_run appliance garden-box names)" 'DNS:garden-box.local,IP:192.168.1.10,DNS:localhost'
 assert_contains "minted certificate follows resolved name" "$(hn_run appliance garden-box cert)" 'DNS:garden-box.local'
 HN_LONG=$(printf 'a%.0s' {1..63})
@@ -165,6 +174,25 @@ done
 for mode in unchanged retry; do
     assert_eq "$mode apply reconciles identity" "$(hn_run appliance garden-box apply "$mode")" 'kernel=garden-box static=garden-box calls=2'
 done
+rm -f "$HN/machine-name"
+assert_eq "apply that removes the label renders the default name the machine then publishes" "$(HN_SHOW=1 hn_run appliance "" apply)" 'env=pithead.local caddy=pithead.local published=pithead.local'
+printf 'old-name old-name\n' >"$HN/machine-name"
+: >"$HN/taken-garden-box"
+assert_eq "dry-run of a taken label does not touch the hostname" "$(hn_run appliance garden-box dry)" 'kernel=old-name static=old-name calls=0'
+assert_eq "dry-run remembers no claim" "$(cat "$HN/machine-name")" 'old-name old-name'
+assert_eq "apply of a label taken on the LAN renders the number the machine then publishes" "$(HN_SHOW=1 hn_run appliance garden-box apply)" 'env=garden-box-1.local caddy=garden-box-1.local published=garden-box-1.local'
+assert_eq "the applied claim is remembered" "$(cat "$HN/machine-name")" 'garden-box garden-box-1'
+rm -f "$HN/taken-garden-box" "$HN/machine-name"
+assert_eq "the render records its addresses after the lease the rename dropped has returned" "$(
+    HN_DROP=1 HN_LEASE_BACK=1 PITHEAD_RENDER_ADDRESSES_FILE="$HN/rendered" hn_run appliance garden-box render >/dev/null
+    cat "$HN/rendered"
+)" '192.168.1.10 '
+assert_eq "a lease slower than the wait is missing from the recorded addresses, so the watch renders when it returns" "$(
+    HN_DROP=1 PITHEAD_BOOT_IPV4_WAIT=4 PITHEAD_RENDER_ADDRESSES_FILE="$HN/rendered" hn_run appliance garden-box render
+    printf '[%s]' "$(cat "$HN/rendered")"
+)" 'kernel=garden-box static=garden-box calls=2
+[]'
+rm -f "$HN/dropped"
 assert_contains "failed apply keeps old hostname" "$(hn_run appliance garden-box apply failed)" 'kernel=old-name static=old-name calls=0'
 assert_eq "dry-run does not touch either hostname or Avahi" "$(hn_run appliance garden-box dry)" 'kernel=old-name static=old-name calls=0'
 assert_eq "Docker apply with external DNS preserves host" "$(hn_run docker example.test apply)" 'kernel=old-name static=old-name calls=0'

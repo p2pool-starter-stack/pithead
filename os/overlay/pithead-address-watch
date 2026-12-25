@@ -68,11 +68,13 @@ fi
 
 pre=$(sig)
 render_ok=0
-if PITHEAD_LOCK_HELD=$$ ./pithead render >/dev/null 2>&1; then
+rm -f "$STATE.rendered"
+if PITHEAD_RENDER_ADDRESSES_FILE="$STATE.rendered" PITHEAD_LOCK_HELD=$$ ./pithead render >/dev/null 2>&1; then
     render_ok=1
 else
     echo "pithead-address-watch: render failed; retrying on the next tick"
 fi
+[ ! -s "$STATE.rendered" ] || addrs=$(cat "$STATE.rendered")
 now=$(sig)
 served=$(cat "$STATE.served" 2>/dev/null)
 [ -n "$served" ] || {

@@ -237,13 +237,13 @@ installer's TLS identity to target data and computes the public fingerprint. The
 `web/miner_connection.py` exposes rendered connection values through a separate uncached route;
 `web/static/workers/minerconnection.mjs` renders the block. Its API and frontend tests live in
 `tests/web/test_miner_connection.py` and `tests/frontend/workers/minerconnection.test.mjs`.
-
-`lib/pithead/31b-appliance-mdns-name.sh` probes the LAN for a free `.local` label, derives the
-appliance's role-based name (wizard, coordinator or rig worker) and reads the name Avahi publishes.
 `tests/os/selftest-miner-connection.sh` proves the host carry and hostile-target guards without a guest.
 `tests/os/miner-connection-leg.sh` checks hand-off identity after setup and installation;
 `tests/integration/lib/miner-connection.sh` checks the running dashboard against the installed
 password and certificate. Both have mutation self-tests beside their harnesses.
+
+`lib/pithead/31b-appliance-mdns-name.sh` probes the LAN for a free `.local` label, derives the
+appliance's role-based name (wizard, coordinator or rig worker) and reads the name Avahi publishes.
 
 `lib/pithead/12a-wizard-addresses.sh` supplies non-bridge host addresses for the
 setup container and prints the journal and physical-console connection announcements.

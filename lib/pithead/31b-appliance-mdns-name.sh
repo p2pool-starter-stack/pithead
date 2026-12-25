@@ -63,10 +63,14 @@ appliance_claim_mdns_label() {
     return 1
 }
 
+appliance_avahi_name() {
+    busctl --system call org.freedesktop.Avahi / org.freedesktop.Avahi.Server GetHostNameFqdn 2>/dev/null |
+        sed -n 's/^s "\(.*\)"$/\1/p' || true
+}
+
 appliance_published_name() {
     local published
-    published=$(busctl --system call org.freedesktop.Avahi / org.freedesktop.Avahi.Server GetHostNameFqdn 2>/dev/null |
-        sed -n 's/^s "\(.*\)"$/\1/p') || published=""
+    published=$(appliance_avahi_name)
     [ -n "$published" ] || published="$(hostname).local"
     printf '%s' "$published"
 }
@@ -90,7 +94,9 @@ appliance_machine_name() {
 }
 
 rig_default_worker() {
-    printf 'rig-%s' "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
+    local saved=""
+    boot_is_removable || saved=$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null) || saved=""
+    printf '%s' "${saved:-rig-$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')}"
 }
 
 appliance_mdns_settle() {
@@ -98,19 +104,25 @@ appliance_mdns_settle() {
 }
 
 appliance_settled_mdns_label() {
-    local base="$1" role="${2:-}" file="${PITHEAD_MACHINE_NAME_FILE:-$PWD/machine-name}" saved_base saved_label saved_state label rc=0 persist=1
+    local base="$1" role="${2:-}" file="${PITHEAD_MACHINE_NAME_FILE:-$PWD/machine-name}" saved_base saved_label saved_state label rc=0 persist=1 write=1
     [ "$role" != wizard ] && ! boot_is_removable || persist=0
+    [ "$persist" -eq 1 ] && [ "${PITHEAD_DRY_RUN:-0}" != 1 ] || write=0
     if [ "$persist" -eq 1 ] && [ -r "$file" ] && read -r saved_base saved_label saved_state <"$file" && [ "$saved_base" = "$base" ] && [ -n "$saved_label" ] && [ "${saved_state:-}" != unprobed ]; then
         printf '%s' "$saved_label"
         return 0
     fi
     if [ "$persist" -eq 1 ] && [ "$role" != rig ] && [ "$(machine_role)" != rig ] && [ ! -e "$file" ] && is_deployed; then
-        printf '%s %s\n' "$base" "$base" >"$file" 2>/dev/null || true
+        [ "$write" -eq 0 ] || printf '%s %s\n' "$base" "$base" >"$file" 2>/dev/null || true
         printf '%s' "$base"
         return 0
     fi
-    label=$(appliance_claim_mdns_label "$base") || rc=$?
-    if [ "$persist" -eq 1 ]; then
+    local planned="${PITHEAD_PLANNED_CLAIM:-}"
+    if [ "${planned%% *}" = "$base" ]; then
+        read -r _ label rc <<<"$planned"
+    else
+        label=$(appliance_claim_mdns_label "$base") || rc=$?
+    fi
+    if [ "$write" -eq 1 ]; then
         case "$rc" in
         0) printf '%s %s\n' "$base" "$label" >"$file" 2>/dev/null || true ;;
         2) printf '%s %s unprobed\n' "$base" "$label" >"$file" 2>/dev/null || true ;;
@@ -118,4 +130,33 @@ appliance_settled_mdns_label() {
     fi
     printf '%s' "$label"
     return "$rc"
+}
+
+plan_dashboard_host() {
+    resolve_dashboard_host
+    is_appliance || return 0
+    [ -z "${DASHBOARD_HOST:-}" ] || [ -n "$(appliance_hostname_label)" ] || return 0
+    local name label rc=0
+    name=$(appliance_machine_name)
+    label=$(PITHEAD_DRY_RUN=1 appliance_settled_mdns_label "$name") || rc=$?
+    PITHEAD_PLANNED_CLAIM="$name $label $rc"
+    [ "$label" = "$(hostname)" ] || HOST_IP="${label}.local"
+}
+
+appliance_wait_interfaces() {
+    local want="$1" limit="${PITHEAD_BOOT_IPV4_WAIT:-60}" waited=0
+    case "$limit" in '' | *[!0-9]*) limit=60 ;; esac
+    while [ "$(appliance_mdns_interfaces)" != "$want" ]; do
+        if [ "$waited" -ge "$limit" ]; then
+            warn "The network address did not return within ${limit}s of the rename; the address watch adds it when it arrives."
+            return 0
+        fi
+        sleep 2
+        waited=$((waited + 2))
+    done
+}
+
+appliance_record_render_addresses() {
+    [ -n "${PITHEAD_RENDER_ADDRESSES_FILE:-}" ] || return 0
+    hostname -I 2>/dev/null | tr ' ' '\n' | sed '/^$/d' | sort | tr '\n' ' ' >"$PITHEAD_RENDER_ADDRESSES_FILE" || true
 }

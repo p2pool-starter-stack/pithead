@@ -89,7 +89,7 @@ assert_eq "the password rides along" "$(jq -r '.stratum_password' "$RCSB/rig.jso
 
 printf '{"pool":"10.0.0.5:3333"}' >"$RCSB/spool/rig-request.json"
 PATH="$RCSB/bin:$PATH" run_sourced "$RCSB" firstboot_consume_rig "$RCSB/spool" >/dev/null 2>&1
-assert_eq "no worker named -> a generated rig-name" "$(jq -r '.worker' "$RCSB/rig.json" | grep -cE '^rig-[0-9a-f]{6}$')" "1"
+assert_eq "no worker named on set up again -> the saved name stays" "$(jq -r '.worker' "$RCSB/rig.json")" "shed-3"
 assert_eq "no password -> the key is omitted, not written empty" "$(jq -r 'has("stratum_password")' "$RCSB/rig.json")" "false"
 rm -rf "$RCSB"
 unset RCSB

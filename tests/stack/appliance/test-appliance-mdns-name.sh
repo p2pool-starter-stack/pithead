@@ -178,6 +178,23 @@ assert_eq "an empty worker name gives no label" "$(cl_run call appliance_mdns_la
 assert_eq "a long worker name stays a valid label with room for a suffix" "$(cl_run call appliance_mdns_label "$(printf 'a%.0s' {1..80})" | wc -c | tr -d ' ')" '55'
 assert_eq "a fresh rig's default worker is random, never the shared image hostname" "$(cl_run call rig_default_worker | grep -cE '^rig-[0-9a-f]{6}$')" '1'
 [ "$(cl_run call rig_default_worker)" != "$(cl_run call rig_default_worker)" ] && ok "two fresh rigs do not suggest the same worker" || bad "two fresh rigs do not suggest the same worker" "identical"
+cl_reset
+printf '{"worker":"shed-3","pool":"x:3333","access_token":"tok"}\n' >"$CL/rig.json"
+assert_eq "setting up an installed rig again suggests its own worker name" "$(cl_run call rig_default_worker)" 'shed-3'
+assert_eq "the shared install stick never suggests the last rig's worker name" "$(CL_STICK=1 cl_run call rig_default_worker | grep -cE '^rig-[0-9a-f]{6}$')" '1'
+blank_worker() { (
+    mkdir -p "$CL/spool"
+    printf '{"pool":"10.0.0.5:3333"}' >"$CL/spool/rig-request.json"
+    timeout() { return 0; }
+    export -f timeout
+    cl_run call firstboot_consume_rig "$CL/spool" >/dev/null 2>&1
+    jq -r '[.worker, .access_token // "none"] | join(" ")' "$CL/rig.json"
+); }
+assert_eq "a blank worker on set up again keeps the name and its control token" "$(blank_worker)" 'shed-3 tok'
+rm -f "$CL/rig.json"
+assert_eq "a blank worker on a fresh rig lands a generated name and no token" "$(blank_worker | grep -cE '^rig-[0-9a-f]{6} none$')" '1'
+rm -rf "$CL/spool"
+unset -f blank_worker
 
 echo "== unit: the mDNS probe sees a real responder and ignores this machine's own answers (#4648) =="
 PR="$SANDBOX/probe"

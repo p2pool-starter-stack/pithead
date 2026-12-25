@@ -143,10 +143,14 @@ After setup the machine renames itself:
 
 A name the machine claims after setup is remembered, so a later boot keeps it without asking
 the network again; a coordinator that was already deployed when it took this behaviour keeps its
-current name the same way. When the network cannot be asked, the machine uses the name and asks again at the next boot.
+current name the same way. A machine that runs from the USB stick remembers nothing and asks at
+every boot, because the stick can move to another machine. `apply` and its preview ask before they
+render, so the dashboard address, certificate and preview carry the name the machine is about to
+take. When the network cannot be asked, the machine uses the name and asks again at the next boot.
 
 The worker name the setup page suggests for a rig is `rig-` and six random hexadecimal
-characters, so two fresh rigs are very unlikely to suggest the same name. Known limit: the page
+characters, so two fresh rigs are very unlikely to suggest the same name. Setting up an installed rig
+again suggests its current worker name, and leaving the field blank keeps it. Known limit: the page
 does not check the name against the workers the coordinator already knows; a rig set up
 again under an existing worker name is deliberately treated as that same rig.
 

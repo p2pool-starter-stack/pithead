@@ -71,13 +71,11 @@ reconcile_appliance_hostname() {
                 IFS=, read -ra nics <<<"$ifaces"
                 sudo networkctl reconfigure "${nics[@]}" >/dev/null 2>&1 || true
                 appliance_mdns_settle
-                for _ in $(seq 20); do
-                    [ -z "$(appliance_mdns_interfaces)" ] || break
-                    sleep 1
-                done
+                appliance_wait_interfaces "$ifaces"
             fi
+            refresh=1
         fi
-        refresh=1
+        case "$(appliance_avahi_name)" in "${name}.local" | "$name"-[0-9]*.local) ;; *) refresh=1 ;; esac
     fi
     [ "$refresh" -eq 1 ] || return 0
     sudo systemctl try-restart avahi-daemon.service || error "Could not refresh this machine's local network name. Retry apply."
