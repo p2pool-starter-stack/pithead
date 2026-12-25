@@ -196,10 +196,9 @@ def old_filter_share_stats(rows, range_arg, window=None):
 def old_downsample_share_stats(rows, target=series_views._MAX_CHART_POINTS):
     if len(rows) <= target:
         return rows
-    chunk_size = len(rows) / target
     out = []
     for i in range(target):
-        chunk = rows[int(i * chunk_size) : int((i + 1) * chunk_size)]
+        chunk = rows[i * len(rows) // target : (i + 1) * len(rows) // target]
         if not chunk:
             continue
         bucket = {"ts": chunk[len(chunk) // 2]["ts"]}
@@ -212,10 +211,9 @@ def old_downsample_share_stats(rows, target=series_views._MAX_CHART_POINTS):
 def old_downsample_gauge_rows(rows, value_cols, target=series_views._MAX_CHART_POINTS):
     if len(rows) <= target:
         return rows
-    chunk_size = len(rows) / target
     out = []
     for i in range(target):
-        chunk = rows[int(i * chunk_size) : int((i + 1) * chunk_size)]
+        chunk = rows[i * len(rows) // target : (i + 1) * len(rows) // target]
         if not chunk:
             continue
         bucket = {"ts": chunk[len(chunk) // 2]["ts"]}
