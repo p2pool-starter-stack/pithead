@@ -312,14 +312,14 @@ stack_restore() {
             error "Archive fails integrity verification (tampered or truncated) — nothing was restored."
     fi
 
-    trap 'exit 129' HUP
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
     restore_stage_archive "$archive" "$encrypted" "$pass"
     mutation_lock_acquire restore
     restore_require_stack_stopped
     restore_recheck_destinations
     log "Restoring from $archive_source ..."
+    trap 'trap "" HUP INT TERM; exit 129' HUP
+    trap 'trap "" HUP INT TERM; exit 130' INT
+    trap 'trap "" HUP INT TERM; exit 143' TERM
     restore_commit_stage
     trap - HUP INT TERM
 
