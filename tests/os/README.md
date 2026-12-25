@@ -589,31 +589,23 @@ harness (`tests/integration/lib/skip-accounting.sh`, #1083/#1444), sourced rathe
 re-implemented so the two tier-4 summaries read the same way (#2064). It prints the three buckets
 separately — scenarios, phases, legs — and the class breakdown under them in the integration
 summary's own wording, so the two can be compared line for line. A green `--phase all` ends with
-its seven skip rows accounted like this:
+its six fixed skip rows accounted like this:
 
 ```
 os harness: <N> passed, 0 failed
-skipped: 0 scenarios, 0 phases, 7 legs
-  of which: 3 missing (an input would have run it), 3 by-design (this run's mode excludes it), 1 covered elsewhere
+skipped: 0 scenarios, 0 phases, 6 legs
+  of which: 2 missing (an input would have run it), 3 by-design (this run's mode excludes it), 1 covered elsewhere
 ```
 
-The pass total is the part that tracks the run; the seven skip rows are what `--phase all`
-enumerates — the rig phase's three by-design rows, the update phase's three missing rows, and leg
-4's covered row. Two of the rig phase's rows are the RigForge `POST /update-check` calls, skipped
-while the pinned RigForge does not ship that route; a RigForge that ships it runs both, which leaves
-five rows with one by-design. A bench whose reserved Monero node requires an RPC login adds the
-provision phase's reserved-node commit (`8 legs`, `4 missing, 3 by-design, 1 covered`; see the
-remote-node row below). Narrower invocations print a subset and nothing else: `--phase update` drops
-the by-design rows (`4 legs`, `3 missing, 0 by-design, 1 covered`), which are the rig phase's,
-`--phase rig` prints those rows alone, and `--phase provision` prints only the reserved-node row,
-and only on a credentialed bench.
-
-A passing `stack` channel also prints the DIY gate's `did NOT run:` block under its channel label
-(#4697): each entry's class, kind, name and reason, once. Only the block that follows the gate's own
-summary line is replayed, so an earlier diagnostic that carries the same words is ignored, and every line of the block is kept even when its class is unknown or its reason spans lines.
-Terminal controls are stripped and the text is redacted. The per-skip warnings and bullets that the
-`(#1397)` row selector would otherwise forward a second time are dropped on a pass. The gate's
-capture is still deleted afterwards, and a failing channel still prints the whole capture.
+The pass total is the part that tracks the run; the six skip rows are what `--phase all`
+enumerates on the pinned RigForge — the rig phase's three by-design rows, the update phase's two
+missing rows, and leg 4's covered row. Two of the rig phase's rows are the RigForge
+`POST /update-check` calls, skipped while the pinned RigForge does not ship that route; a RigForge
+that ships it runs both, which leaves four rows with one by-design. The bench's inputs add rows: an
+unset `PITHEAD_OS_LOCAL_CHAIN_ROOT` adds the image-upgrade phase's by-design row, and a reserved Tari
+node that is unset or given as an IPv4 address adds the provision phase's missing accepted-by-name
+row (#2351). Narrower invocations print their own phase's rows: `--phase update` prints `3 legs`
+(`2 missing, 0 by-design, 1 covered`) and `--phase rig` prints its three by-design rows.
 
 `--require-complete` (#3996) turns `missing` into failure material: the release rig/rigmedia/media
 split is submitted with it (`docs/dev/releasing.md`; the flag goes to each phase of that split), and the run then prints a failed row and exits non-zero when
@@ -640,9 +632,9 @@ box have covered it?**
   guest and asserts the commit verdict, so the row is recorded **after** leg 4, classed on what
   leg 4 actually did. A leg 4 that returned early downgrades it to `missing` — a skip that claims
   cover on a run where nothing covered it is worse than no skip at all.
-- `missing` — yes, and this is the only class that is a gap. The held-chain release, the
-  boot-menu version repair and the /data-floor restore (#2055 G1) are all pithead-boot's, all
-  unreachable from `--phase update`, and all proven by `--phase provision` or `--phase all`.
+- `missing` — yes, and this is the only class that is a gap. The held-chain release
+  and the /data-floor restore (#2055 G1) are both pithead-boot's, both unreachable from the update
+  phase's legs 1-3, and both proven by `--phase provision` or `--phase all`.
   Calling them `by-design` would book a real, reachable gap as accepted.
 
 This is distinct from the remote-node row below, where a missing input stays a counted
