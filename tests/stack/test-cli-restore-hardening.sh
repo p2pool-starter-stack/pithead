@@ -128,6 +128,13 @@ out="$(cd "$BK" && PATH="$BK/bin:$PATH" ./pithead restore -y "$CR/public-subnet.
 assert_rc "restore accepts a stored non-private subnet" "$?" 0
 assert_contains "restore warns about the non-private subnet" "$out" "outside the private ranges"
 assert_eq "restore keeps the stored subnet" "$(jq -r '.network.subnet' "$BK/config.json")" 172.40.0.0/24
+assert_contains "restore warning names the command to run" "$out" "run 'pithead down' followed by 'pithead apply'"
+assert_not_contains "restore warning never names a placeholder command" "$out" "'_ down'"
+jq '.network.tor_egress_firewall = false' "$ROOTS/${BK#/}/config.json" >"$CR/two-faults" && cp "$CR/two-faults" "$ROOTS/${BK#/}/config.json"
+cr_archive "$CR/two-faults.tar.gz"
+out="$(cd "$BK" && PITHEAD_APPLIANCE=1 PATH="$BK/bin:$PATH" ./pithead restore -y "$CR/two-faults.tar.gz" 2>&1)"
+assert_rc "appliance restore still refuses a disabled egress firewall" "$?" 1
+assert_contains "a subnet warning does not hide the refusal reason" "$out" "network.tor_egress_firewall=false is not allowed"
 assert_contains "fixed-file install retains the invoking uid" "$(cat "$CR/sudo.log")" "chown -- $(id -u):$(id -g) "
 assert_eq "restored config is owner-only" "$(file_mode "$BK/config.json")" 600
 assert_eq "restored env is owner-only" "$(file_mode "$BK/.env")" 600
