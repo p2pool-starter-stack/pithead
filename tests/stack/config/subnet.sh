@@ -1,9 +1,6 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?source through tests/stack/run.sh}"
 echo "== unit: network.subnet private ranges (#4930) =="
-# A /24 outside the private ranges the dashboard can dial unproxied: setup and apply refuse
-# it and name the accepted ranges, while a stored config read on a read-only path (boot
-# render, upgrade) warns but still parses so an update does not fail.
 seed_env
 printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "network":{"subnet":"172.40.0.0/24"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
