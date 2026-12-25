@@ -604,7 +604,9 @@ missing rows, and leg 4's covered row. Two of the rig phase's rows are the RigFo
 that ships it runs both, which leaves four rows with one by-design. The bench's inputs add rows: an
 unset `PITHEAD_OS_LOCAL_CHAIN_ROOT` adds the image-upgrade phase's by-design row, and a reserved Tari
 node that is unset or given as an IPv4 address adds the provision phase's missing accepted-by-name
-row (#2351). Narrower invocations print their own phase's rows: `--phase update` prints `3 legs`
+row (#2351). A harness host without `node` adds the rig phase's missing card-render row (#1867), and
+an unset reserved Monero node adds its missing accepted-share row (#2063). Narrower invocations print
+their own phase's rows: with every input supplied, `--phase update` prints `3 legs`
 (`2 missing, 0 by-design, 1 covered`) and `--phase rig` prints its three by-design rows.
 
 A passing `stack` channel also prints the DIY gate's `did NOT run:` block under its channel label
