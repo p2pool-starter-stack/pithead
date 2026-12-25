@@ -35,7 +35,13 @@ Missing hold or commit evidence prevents remote recovery configuration. The
 existing reserved `PITHEAD_OS_MONERO_*` and `PITHEAD_OS_TARI_*` inputs are then
 applied through the authenticated configuration flow. A fresh persisted release,
 direct synchronized RPC, healthy mining services and an increasing hash counter
-establish recovery. The original local configuration is restored before the
+establish recovery. The three ways this leg can fail keep separate verdicts:
+missing hold or commit evidence blocks the remote reconfiguration outright; an
+unapplied remote commit is reported as such and the mining wait is not
+attempted; and a mining wait that expires after an applied commit prints the
+guest's mining service state, configured node modes and one fresh readiness
+sample at the deadline, so a transient control failure or a reserved-node
+outage is distinguishable from a product defect in the recovery path. The original local configuration is restored before the
 same-version and floor-fallback legs. Before building a fault bundle, the battery
 retains the good bundle in the run's scratch directory, which the battery's exit
 cleanup removes with the floor-fallback bundle, so no saved bundle outlives the

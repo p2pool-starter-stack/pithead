@@ -95,6 +95,19 @@ migration_wait_for_mining() { # <guest timestamp>; fresh readings must show adva
     return 1
 }
 
+migration_mining_deadline_evidence() { # <guest timestamp>; guest state when the mining wait expired
+    printf '     --- post-commit mining deadline: guest state at the deadline (#4357) ---\n'
+    SSH_TIMEOUT=60 _ssh "podman inspect p2pool xmrig-proxy --format '{{.Name}} {{.State.Status}} {{.State.Health.Status}}' 2>/dev/null || true
+systemctl is-active xmrig 2>/dev/null || true
+jq -c '{monero: .monero.mode, tari: .tari.mode}' /data/pithead/config.json 2>/dev/null || true
+if test -e /data/pithead/data/control/.os1966-original-config.json; then echo restore-snapshot-present; else echo restore-snapshot-absent; fi" 2>/dev/null |
+        tr -d '\r\033' | os_redact_addr | sed 's/^/     · /'
+    local payload sample
+    payload=$(base64 <"$SCRIPT_DIR/migration-readiness.py" | tr -d '\n')
+    sample=$(SSH_TIMEOUT=20 _ssh "printf %s '$payload' | base64 -d | podman exec -i dashboard python3 - '$1'" 2>/dev/null) || sample=""
+    printf '     · readiness sample at deadline: %s\n' "${sample:-unavailable}"
+}
+
 migration_remote_recovery() {
     local live proposed result port
     local mh="${PITHEAD_OS_MONERO_NODE_HOST:-}" rpc="${PITHEAD_OS_MONERO_RPC_PORT:-}" zmq="${PITHEAD_OS_MONERO_ZMQ_PORT:-}"
