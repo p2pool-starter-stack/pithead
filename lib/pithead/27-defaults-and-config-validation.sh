@@ -258,7 +258,7 @@ migrate_appliance_tor_egress_firewall() {
     if [ -n "$tmp" ] &&
         jq 'if (.network | type) == "object" then .network |= del(.tor_egress_firewall) else . end' "$CONFIG_FILE" >"$tmp" 2>/dev/null &&
         { [ -z "$owner" ] || chown "$owner" "$tmp" 2>/dev/null || true; } &&
-        mv "$tmp" "$CONFIG_FILE" && chmod 600 "$CONFIG_FILE"; then
+        mv "$tmp" "$CONFIG_FILE" && { chmod 600 "$CONFIG_FILE" || true; }; then
         warn "network.tor_egress_firewall=false is not allowed on the appliance: the firewall stays enforced, so the key was dropped from $CONFIG_FILE."
     else
         [ -z "$tmp" ] || rm -f "$tmp"

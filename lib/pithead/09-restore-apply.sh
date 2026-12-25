@@ -223,6 +223,7 @@ restore_apply() ( # <archive> <passphrase> <errfile> [<config-only-dest>] [<dest
         printf '%s' "$err" | tail -n 2 | tr -d '[:cntrl:]' | tail -c 240 >"$errf"
         return 1
     fi
+    [ -n "$err" ] && printf '%s\n' "$err" >&2
 
     if [ -n "$cfg_dest" ]; then
         # The private installer card needs the preserved generated password as well as config.
