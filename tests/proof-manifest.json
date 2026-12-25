@@ -8044,6 +8044,70 @@
           "soak_record_derived",
           "soak_record_schedule",
           "soak_record_summary"
+        ],
+        "tests/os/soak-record.sh": [],
+        "tests/os/soak-selftest.sh": [
+          "env_get",
+          "soak_api",
+          "soak_container_stats",
+          "soak_disk",
+          "soak_firewall_canonical",
+          "soak_live_read_verdict",
+          "soak_local",
+          "soak_memory",
+          "soak_monero",
+          "soak_number",
+          "soak_p2pool",
+          "soak_sync_exemption",
+          "soak_tor"
+        ]
+      },
+      "harness_sources": {
+        "tests/os/soak-probe.sh": [
+          "tests/os/soak-read.sh",
+          "tests/os/soak-record.sh",
+          "tests/os/soak-selftest.sh"
+        ],
+        "tests/os/soak-record.sh": [
+          "tests/os/soak-local.py"
+        ],
+        "tests/os/soak-selftest.sh": [
+          "tests/os/soak-read.sh",
+          "tests/os/soak-record.sh"
+        ]
+      },
+      "id": "shell/soak-macos-needed",
+      "job": "soak-macos-needed",
+      "make_targets": [],
+      "matrix": {},
+      "name": "Soak self-test (macOS) gate",
+      "platforms": [
+        "ubuntu-latest"
+      ],
+      "pull_request_branches": "all",
+      "pull_request_paths": "all",
+      "tests": [
+        "tests/os/soak-local.py",
+        "tests/os/soak-probe.sh",
+        "tests/os/soak-read.sh",
+        "tests/os/soak-record.sh",
+        "tests/os/soak-selftest.sh"
+      ],
+      "workflow": "shell.yml"
+    },
+    {
+      "condition": "needs.soak-macos-needed.outputs.run == 'true'",
+      "events": [
+        "pull_request",
+        "push"
+      ],
+      "harness_calls": {
+        "tests/os/soak-probe.sh": [
+          "soak_extended_selftest",
+          "soak_local",
+          "soak_record_derived",
+          "soak_record_schedule",
+          "soak_record_summary"
         ]
       },
       "harness_sources": {
@@ -8056,13 +8120,8 @@
       "id": "shell/soak-macos",
       "job": "soak-macos",
       "make_targets": [],
-      "matrix": {
-        "bash": [
-          "system",
-          "homebrew"
-        ]
-      },
-      "name": "Soak self-test (macOS, ${{ matrix.bash }})",
+      "matrix": {},
+      "name": "Soak self-test (macOS, runner)",
       "platforms": [
         "macos-latest"
       ],
@@ -8075,6 +8134,25 @@
         "tests/os/soak-record.sh",
         "tests/os/soak-selftest.sh"
       ],
+      "workflow": "shell.yml"
+    },
+    {
+      "condition": "always()",
+      "events": [
+        "pull_request",
+        "push"
+      ],
+      "id": "shell/soak-macos-check",
+      "job": "soak-macos-check",
+      "make_targets": [],
+      "matrix": {},
+      "name": "Soak self-test (macOS)",
+      "platforms": [
+        "ubuntu-latest"
+      ],
+      "pull_request_branches": "all",
+      "pull_request_paths": "all",
+      "tests": [],
       "workflow": "shell.yml"
     },
     {

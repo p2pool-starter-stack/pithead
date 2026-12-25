@@ -83,5 +83,49 @@ if steps != EXPECTED_STEPS:
 used = set(re.findall(r"(?m)^        if: matrix\.shard == '([a-z-]+)'$", shard))
 if used - set(SHARDS) or set(SHARDS) - used:
     failures.append(f"shell-standalone-shard: steps select {sorted(used)}, matrix runs {SHARDS}")
+
+macos = jobs["soak-macos"]
+if "strategy:" in macos or "matrix:" in macos:
+    failures.append("soak-macos: must be a single job requesting at most one macOS runner")
+if not re.search(r"(?m)^    runs-on: macos-latest$", macos):
+    failures.append("soak-macos: must run on macos-latest")
+if not re.search(r"(?m)^    needs: \[soak-macos-needed\]$", macos) or "if: needs.soak-macos-needed.outputs.run == 'true'" not in macos:
+    failures.append("soak-macos: must be gated on soak-macos-needed.outputs.run")
+for variant, marker in (("system", "ln -s /bin/bash"), ("homebrew", 'ln -s "$(brew --prefix bash)/bin/bash"')):
+    if macos.count(marker) != 1 or macos.count("bash tests/os/soak-probe.sh --self-test") != 2:
+        failures.append(f"soak-macos: must run the self-test once for {variant} Bash")
+if macos.index("ln -s /bin/bash") > macos.index('$(brew --prefix bash)'):
+    failures.append("soak-macos: the system Bash step must precede the Homebrew Bash step")
+if macos.count("brew install jq bash") != 1:
+    failures.append("soak-macos: jq and Homebrew Bash must be installed once for both variants")
+
+gate = jobs["soak-macos-needed"]
+if not re.search(r"(?m)^    runs-on: ubuntu-latest$", gate):
+    failures.append("soak-macos-needed: the gate must run on ubuntu-latest, not macOS")
+if 'if [ "$EVENT" != "pull_request" ]' not in gate or 'echo "run=true" >>"$GITHUB_OUTPUT"' not in gate:
+    failures.append("soak-macos-needed: non-pull-request events must always run the soak self-test")
+for path in (
+    "tests/os/soak-probe.sh",
+    "tests/os/soak-record.sh",
+    "tests/os/soak-read.sh",
+    "tests/os/soak-selftest.sh",
+    ".github/workflows/shell.yml",
+):
+    if path not in gate:
+        failures.append(f"soak-macos-needed: gate must watch {path}")
+
+check = jobs["soak-macos-check"]
+if not re.search(r"(?m)^    needs: \[soak-macos\]$", check) or not re.search(r"(?m)^    if: always\(\)$", check):
+    failures.append("soak-macos-check: must need soak-macos and report with if: always()")
+run = re.search(r"(?m)^        run: '(.*)'$", check)
+if not run or "${{ needs.soak-macos.result }}" not in check:
+    failures.append("soak-macos-check: the run script or its env does not cover soak-macos")
+else:
+    for result in ["success", "failure", "cancelled", "skipped", ""]:
+        rc = subprocess.run(
+            [BASH, "-c", run.group(1)], env={"RESULT": result}, capture_output=True, check=False
+        ).returncode
+        if (rc == 0) != (result in ("success", "skipped")):
+            failures.append(f"soak-macos-check: result {result!r} gave exit {rc}")
 if failures:
     raise SystemExit("\n".join(failures))

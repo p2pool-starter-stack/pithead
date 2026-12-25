@@ -782,4 +782,6 @@ uses canned readings, pure instrument parsers and stubbed SSH to prove these con
 including clock-advanced missing-day recovery, failed SSH recovery, refusal to start with
 a sync exemption and retention of mismatch evidence. Linux CI runs it through the
 shell suite; the Shell workflow also runs it on `macos-latest` with system Bash 3.2
-and Homebrew Bash, keeping GNU utilities off PATH.
+and Homebrew Bash in one job, keeping GNU utilities off PATH. The macOS job is
+requested only when the probe, its libraries or the workflow change (or on a push),
+and an always-reporting check passes when it is skipped.
