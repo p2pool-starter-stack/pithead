@@ -29,8 +29,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
-- `apply` with `p2pool.stratum_tls` generates the certificate when `data/proxy-tls` is not writable by
-  the account running it (a root-owned directory, or an account other than uid 1000) (#4341, #4936).
+- Tor's torrc no longer sets `WarnUnsafeSocks`: the image's Tor 0.4.9 treats the option as
+  removed, so it only added a `Skipping obsolete configuration option` warning at every start
+  without silencing the IP-only SOCKS warnings it was meant to mute. Those warnings are
+  documented as expected, with the reason, in Operations (#4755).
 - On a Docker install with a `*_lan_access` switch on, `monerod` and `tari` come back after a Docker
   restart or a stop and start with no reboot in between: `pithead up` starts
   `pithead-lan-hold.service`, and `docker.service` now wants it (#4695).
@@ -62,6 +64,8 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - After a boot, the appliance waits up to a minute for an IPv4 address before rendering the
   Caddyfile and certificate, and the address watch now runs while the boot unit is still starting,
   so a late IPv4 address no longer stays out of the Caddyfile until the boot unit finishes (#4599).
+- `apply` with `p2pool.stratum_tls` generates the certificate when `data/proxy-tls` is not writable by
+  the account running it (a root-owned directory, or an account other than uid 1000) (#4341, #4936).
 
 ### Security
 
