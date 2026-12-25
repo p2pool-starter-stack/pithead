@@ -105,7 +105,7 @@ run_tari_stranded() {
         it_skip_leg "tari-stranded: red alert delivered by Telegram itself (#2464)" "no IT_TELEGRAM_BOT_TOKEN/IT_TELEGRAM_CHAT_ID on the bench; the alert is captured at a loopback webhook fed by the same sender" "missing"
     fi
     tari_hook_start
-    if ! push_config "$(printf '%s' "$BASELINE_CONFIG" | jq --arg u "http://127.0.0.1:$TARI_HOOK_PORT/tari" '.notifications.webhooks=[$u] | .notifications.tor=false')" ||
+    if ! push_config "$(printf '%s' "$BASELINE_CONFIG" | jq --arg u "http://127.0.0.1:$TARI_HOOK_PORT/tari" '.notifications.webhooks=[$u]')" ||
         ! pithead apply -y >/dev/null 2>&1 || ! wait_status_ok 240; then
         it_fail "tari-stranded: loopback alert sink configured" "apply did not converge — fault not injected"
         tari_restore_config

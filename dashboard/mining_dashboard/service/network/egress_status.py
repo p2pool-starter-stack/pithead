@@ -30,7 +30,7 @@ def _fresh_status(path, now) -> dict | None:
     if type(checked_at) not in (int, float) or not -_MAX_EPOCH_S <= checked_at <= _MAX_EPOCH_S:
         return None
     now = time.time() if now is None else now
-    return status if abs(now - checked_at) <= 3 * CHECK_INTERVAL_S else None
+    return status if 0 <= now - checked_at <= 3 * CHECK_INTERVAL_S else None
 
 
 def egress_firewall_state(path=None, now=None):

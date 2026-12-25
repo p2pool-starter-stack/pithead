@@ -90,6 +90,12 @@ def test_missing_stale_or_malformed_file_is_unmonitored(tmp_path):
     assert host_audit_state(str(bad), now=NOW) == UNMONITORED
 
 
+@pytest.mark.parametrize("ahead", [1, 60, 3 * 120])
+def test_a_future_check_is_unmonitored(tmp_path, ahead):
+    future = _write(tmp_path, _present(5), checked_at=NOW + ahead)
+    assert host_audit_state(future, now=NOW) == UNMONITORED
+
+
 def test_counters_keep_only_integer_packet_byte_pairs(tmp_path):
     junk = [
         {"packets": 1, "bytes": 2, "x": "y"},

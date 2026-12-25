@@ -51,6 +51,8 @@ def test_each_host_verdict_maps_to_a_state(tmp_path, rc, state):
         {"verdict": "enforced", "checked_at": NOW},
         {"rc": 0, "checked_at": NOW - 3 * 120 - 1},
         {"rc": 0, "checked_at": NOW + 3 * 120 + 1},
+        {"rc": 0, "checked_at": NOW + 1},
+        {"rc": 1, "checked_at": NOW + 60},
         {"rc": 1, "checked_at": NOW - 3 * 120 - 1},
     ],
 )

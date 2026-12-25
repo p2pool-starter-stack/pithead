@@ -81,10 +81,10 @@ to `data/control/results/egress-status.json`. The dashboard reads that file:
   missing, nothing is shown as blocked, and one `clearnet_exposed` alert goes out. A second alert
   goes out when the check reads enforced again. Run `./pithead up` to reinstall the rules. The
   check never reinstalls them itself, so a flush stays visible until you act on it.
-- **Unverified** (no status file yet, an unreadable ruleset, no check for six minutes, or a file
-  whose fields are not a JSON integer `rc` and a finite JSON number `checked_at`): the panel and
-  badge warn that the state is unverified, and no alert goes out. A malformed file never reads as
-  enforced.
+- **Unverified** (no status file yet, an unreadable ruleset, no check for six minutes, a
+  `checked_at` in the future, or a file whose fields are not a JSON integer `rc` and a finite JSON
+  number `checked_at`): the panel and badge warn that the state is unverified, and no alert goes
+  out. A malformed file never reads as enforced.
 
 The same file carries the log-only host egress audit counters. The dashboard serves them at
 `GET /api/system/egress-audit` and in `/api/state` as `egress_audit`:
@@ -98,7 +98,8 @@ broadcast destinations (`noise`) — router and neighbour discovery, mDNS and DH
 traffic an idle box sends by itself. `host_violations` is `outside`,
 `would_drop` minus those three: the packets that hit the audit gate beyond the map and beyond the
 box's own background chatter. Only `outside` alerts. When the table is not loaded (a DIY host
-without it, a missing file, or a check older than six minutes) `unmonitored` is true and the panel says
+without it, a missing file, a check older than six minutes, or a `checked_at` in
+the future) `unmonitored` is true and the panel says
 host traffic is not observed. The **Stack Topology & Egress** panel draws three host-OS nodes (time
 sync, OS and release fetches, image pulls) outside the stack. Their edges show as allowlisted clearnet
 when the audit is loaded and as Unverified otherwise, never as Tor. A violation count above zero shows a
@@ -356,9 +357,21 @@ change (#165), not a v1.0 default. The opt-out works with the default egress fir
 
 ### Pithead project donations
 
-Hashpower donation is unavailable while the image’s destination fields are empty.
-There is no project-donation egress. See [Project donations](donation.md) for the
-baked destination and its validation contract.
+Hashpower donation is unavailable while the image’s destination fields are empty, and no
+project-donation egress appears in the egress list or the topology view. Once a destination is
+baked in, both views list the route: inactive while `donation.enabled` is off, and over Tor when it
+is on (Tor is the default route). With `donation.tor: false`, a clearnet destination is dialled over
+clearnet. The summary shows that as your chosen exposure, never a leak, and the route rides the same
+scoped xmrig-proxy firewall exemption as the XvB opt-out (see
+[XvB donation mining](#xvb-donation-mining-166---tor-by-default)). An onion destination cannot be
+reached over clearnet, so with `donation.tor: false` both views show it inactive and labelled
+"onion endpoint unreachable while donation.tor is false", with no exposure claim. The CLI still
+opens the xmrig-proxy donation exemption in that state, even though no clearnet destination uses
+it (#4875). The topology view
+draws the project donation in its own lane beside the XvB donation, so each edge keeps its own
+colour and tooltip. The summary line lists every applicable warning together: clearnet leaks, each
+clearnet route you chose, and the count of unverified paths.
+See [Project donations](donation.md) for the baked destination and its validation contract.
 
 ### XvB donation mining (#166) — ✅ Tor by default
 
