@@ -5,9 +5,10 @@ control_approval_gate() { # <staged-file> [confirm-token] <id> <actor> [approval
     config_document_error "$staged" || return 1
     control_policy_gate "$staged" || return 1
     # Re-derive the change set: a dry-run failure after preview refuses the commit.
-    local carried_ssh=0
+    local carried_ssh=0 carried_tor_egress=0
     control_carried_ssh "$staged" && carried_ssh=1
-    if ! porcelain=$(PITHEAD_CONFIG_FILE="$staged" PITHEAD_CONFIG_CARRIED_SSH="$carried_ssh" "$0" apply --dry-run --porcelain 2>/dev/null); then
+    control_carried_tor_egress "$staged" && carried_tor_egress=1
+    if ! porcelain=$(PITHEAD_CONFIG_FILE="$staged" PITHEAD_CONFIG_CARRIED_SSH="$carried_ssh" PITHEAD_CONFIG_CARRIED_TOR_EGRESS="$carried_tor_egress" "$0" apply --dry-run --porcelain 2>/dev/null); then
         printf 'could not re-validate the staged change host-side — refusing to commit'
         return 1
     fi
@@ -231,9 +232,10 @@ control_preview() { # <request-file> <id> <actor> <control-dir>
         control_audit "$cdir/audit/control.log" "$id" "$actor" "preview" "rejected"
         return 0
     fi
-    local carried_ssh=0
+    local carried_ssh=0 carried_tor_egress=0
     control_carried_ssh "$staged" && carried_ssh=1
-    if out=$(PITHEAD_CONFIG_FILE="$staged" PITHEAD_CONFIG_CARRIED_SSH="$carried_ssh" "$0" apply --dry-run --porcelain 2>"$errf"); then
+    control_carried_tor_egress "$staged" && carried_tor_egress=1
+    if out=$(PITHEAD_CONFIG_FILE="$staged" PITHEAD_CONFIG_CARRIED_SSH="$carried_ssh" PITHEAD_CONFIG_CARRIED_TOR_EGRESS="$carried_tor_egress" "$0" apply --dry-run --porcelain 2>"$errf"); then
         # Unlisted reference values confirm (#1959). Worker descriptors use the gate's classifier: an
         # adopt previews as a CONFIRM row below; a repoint, reorder, removal or SSRF-floor host
         # refuses here, before the operator is asked to type anything.
@@ -377,9 +379,11 @@ control_commit() (
         rm -f "${staged}.confirmed"
     fi
     control_carried_ssh "$staged" && carried_ssh=1
+    local carried_tor_egress=0
+    control_carried_tor_egress "$staged" && carried_tor_egress=1
     cp "$CONFIG_FILE" "${CONFIG_FILE}.bak-control"
     cp "$staged" "$CONFIG_FILE"
-    PITHEAD_CONFIG_CARRIED_SSH="$carried_ssh" "$0" apply -y >"$logf" 2>&1 || rc=$?
+    PITHEAD_CONFIG_CARRIED_SSH="$carried_ssh" PITHEAD_CONFIG_CARRIED_TOR_EGRESS="$carried_tor_egress" "$0" apply -y >"$logf" 2>&1 || rc=$?
     if [ "$rc" -eq 0 ]; then
         control_reown_operator_files # the root apply wrote .env/Caddyfile as root — give them back (#33)
         control_audit "$cdir/audit/control.log" "$id" "$actor" "$audit_action" "applied" "$audit_keys" "$approver"

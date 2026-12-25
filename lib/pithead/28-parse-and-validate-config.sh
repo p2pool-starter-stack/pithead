@@ -136,7 +136,7 @@ parse_and_validate_config() {
     is_ipv4 "${NETWORK_PREFIX}.0" || error "network.subnet is not a valid IPv4 /24 (got \"$NETWORK_SUBNET\")."
     TOR_EGRESS_FIREWALL=$(normalize_bool "$(config_bool '.network.tor_egress_firewall' true)")
     if [ "$TOR_EGRESS_FIREWALL" != true ] && is_appliance; then
-        if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ]; then
+        if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ] && [ "${PITHEAD_CONFIG_CARRIED_TOR_EGRESS:-0}" != 1 ]; then
             error "network.tor_egress_firewall=false is not allowed on the appliance: outbound traffic is Tor only. Remove the key or set it to true."
         fi
         warn "network.tor_egress_firewall=false is not allowed on the appliance: the firewall stays enforced. Remove the key or set it to true in config.json."
@@ -194,6 +194,7 @@ parse_and_validate_config() {
     migrate_legacy_workers
     migrate_removed_telegram_control
     migrate_removed_config_keys
+    migrate_appliance_tor_egress_firewall
     migrate_xvb_na_endpoint
     validate_worker_endpoints
     validate_energy_config
