@@ -52,6 +52,7 @@ dashboard_curl() {
 }
 dashboard_control_post() {
     echo post >>"$td/posts"
+    echo "$1 $2" >"$td/request"
     printf '%s' "$POST"
 }
 accepted=$'{"id":"R1"}\n202'
@@ -91,7 +92,8 @@ _control_requests_drained() { [ "$BREAK" != drain ]; }
 approval_capture_restore_snapshot() { [ "$BREAK" != snapshot ]; }
 _ssh() {
     case "$1" in
-    "bash -s -- "*) guest "${1##* }" ;;
+    "bash -s -- T "*) guest "${1##* }" ;;
+    "bash -s -- "*) guest "wrong-tag" ;;
     *) BREAK="$BREAK" PATH="$td/bin:$PATH" bash -c "${1//\/data\/pithead/"$td/host"}" ;;
     esac
 }
@@ -132,6 +134,7 @@ export_case() {
 busy=$(sed -n 's/.*error:"\([^"]*less than a minute[^"]*\)".*/\1/p' "$HERE/../../lib/pithead/46b-control-support-bundle.sh")
 limited="{\"status\":\"rejected\",\"error\":\"$busy\"}"
 check "a quick export passes and reports its elapsed time" "$(export_case 10 5)" "pass:15:290"
+check "the request asks for the seeded window" "$(cat "$td/request")" 'support-bundle {"since":"2026-01-01T00:00:00Z","until":"2026-01-01T00:01:00Z"}'
 check "a refused request is reported with its HTTP status" "$(export_case 10 5 "" $'{"id":"R1"}\n409')" "fail::the request was not accepted (409)"
 check "an acceptance without a request id is refused" "$(export_case 10 5 "" $'{}\n202')" "fail::the request was not accepted (202)"
 check "a failed collection is reported with the host's reason" "$(export_case 10 5 '{"status":"failed","error":"no space"}')" "fail::the request ended as 'failed' within 300s (no space)"

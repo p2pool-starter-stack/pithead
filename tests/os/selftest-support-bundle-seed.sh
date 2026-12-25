@@ -100,6 +100,7 @@ cleanup_case() {
     printf '%s' "$2" >"$td/tor/state"
     chmod 640 "$td/tor/state"
     : >"$td/caddy/access-sbproof-T1.log"
+    : >"$td/podman-calls"
     SB_GREP_BREAK="$([ "$1" != filter ] || echo 1)" SB_MV_BREAK="$([ "$1" != replace ] || echo 1)" seed cleanup 2>/dev/null || rc=$?
     printf '%s|%s|%s' "$rc" "$(find "$td/tor" "$td/caddy" -type f | wc -l | tr -d ' ')" "$(cat "$td/tor/state")"
 }
@@ -108,16 +109,24 @@ check "a filter that writes one line and exits 2 leaves only the unchanged state
 check "a replacement that fails leaves only the unchanged state" "$(cleanup_case replace "$full")" "22|1|${full%$'\n'}"
 check "a clean filter removes only the seeded lines and the seeded Caddy log" "$(cleanup_case none "$full")" $'0|1|Guard in=real\nVersion 1'
 check "a state holding only seeded lines becomes empty" "$(cleanup_case none $'TorKey sbproofkey-T1\n')" "0|1|"
+check "the cleanup continues a Tor left stopped" "$(grep -c '^kill -s CONT tor$' "$td/podman-calls")" 1
 check "the replaced state keeps the original mode" "$(stat -c %a "$td/tor/state")" 640
 
-echo "== the Tor wedge counts as undone only when the healthcheck passes again =="
+echo "== the Tor wedge stops the process and counts as undone only when the healthcheck passes again =="
+seed wedge-tor
+check "the wedge stops the Tor process" "$(tail -n1 "$td/podman-calls")" "kill -s STOP tor"
+: >"$td/podman-calls"
 release_case() {
     local rc=0
     SB_TOR_UP="$1" seed release-tor || rc=$?
     echo "$rc"
 }
 check "a Tor whose healthcheck passes is released" "$(release_case 1)" 0
+check "the release continues the Tor process first" "$(head -n1 "$td/podman-calls")" "kill -s CONT tor"
 check "a Tor whose healthcheck never passes fails the release" "$(release_case 0)" 1
+seed reseed-tor-state
+seed reseed-tor-state
+check "a Tor state that lost the seeded lines gets both back once" "$(grep -c sbproofkey-T1 "$td/tor/state")" 2
 
 echo "== the monerod steps report what the guest did =="
 monerod_case() {
