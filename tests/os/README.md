@@ -223,8 +223,8 @@ the host's `/etc`.
   Before installing, the leg requires the slot leg 5 left to read `good` and `boot_primary`, so a
   red leg 5 cannot have the install overwrite the only good slot. The GRUB try-counter makes a
   fallback to the previous slot the only route from a reset inside the window, so the leg requires it
-  in the first complete status read after the reset: a guest that boots the fresh slot again fails,
-  even if it falls back later. On an
+  in the first complete status read after the reset: a guest that answers from the fresh slot again
+  fails, even if it falls back later. A boot that dies before SSH answers is not seen. On an
   unprovisioned guest nothing commits a slot, so a reset there leaves both slots `bad` with no
   primary; that is why the leg needs leg 4's guest and is skipped, missing, without it.
   The served marker is read with the dashboard login, because a provisioned dashboard answers 401

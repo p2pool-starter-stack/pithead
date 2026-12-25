@@ -85,7 +85,7 @@ update_fresh_slot_reset_leg() {
         bad "leg F: the first complete rauc status after the reset does not name the previous slot as booted (route ${route:-unreadable}), so the reset itself did not fall back: $(printf '%s' "${status:-unreadable}" | tr -s '\n' ' ' | cut -c1-400) (#4352, #2352)"
         return 1
     fi
-    ok "leg F: the first boot after the reset is the previous slot $(fresh_slot_booted_name "$status") (#4352, #2352)"
+    ok "leg F: the first boot to answer after the reset is the previous slot $(fresh_slot_booted_name "$status") (#4352, #2352)"
     deadline=$((SECONDS + 1800))
     while [ "$SECONDS" -lt "$deadline" ]; do
         status=$(_fresh_slot_rauc_json) && fresh_slot_recovered "$status" && break
