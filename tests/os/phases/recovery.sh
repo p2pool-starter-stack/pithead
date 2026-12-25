@@ -3,13 +3,52 @@
 source "$SCRIPT_DIR/lib/recovery-invariants.sh" || return $?
 source "$SCRIPT_DIR/recovery-wizard.sh" || return $?
 
-_recovery_prepare() {
-    local old="${PITHEAD_OLD_IMAGE:-}" bundle old_marker
-    [ -f "$old" ] && [[ "${PITHEAD_OLD_IMAGE_COMMIT:-}" =~ ^[0-9a-f]{40}$ ]] || {
-        bad "recovery requires an attested previous-release image and full source SHA"
+recovery_patch_root() {
+    local root="$1" cert="$2" key="$3" ring="$1/etc/rauc/keyring.pem"
+    [ -s "$ring" ] && [ -s "$cert" ] && [ -s "$key" ] && [ -f "$root/usr/lib/systemd/system/ssh.service" ] || {
+        printf 'recovery: patch refused: the release keyring, test certificate, test key or ssh.service is missing\n' >&2
         return 1
     }
-    _vm_boot_disk "$old" || {
+    {
+        printf '\n'
+        cat "$cert"
+    } >>"$ring" &&
+        mkdir -p "$root/root/.ssh" "$root/etc/systemd/system/multi-user.target.wants" &&
+        chmod 700 "$root/root/.ssh" &&
+        cp "$key" "$root/root/.ssh/authorized_keys" &&
+        chmod 600 "$root/root/.ssh/authorized_keys" &&
+        ln -sf /usr/lib/systemd/system/ssh.service "$root/etc/systemd/system/multi-user.target.wants/ssh.service" &&
+        printf 'debug\n' >"$root/etc/pithead-variant"
+}
+
+_recovery_old_release() {
+    local bundle="$1" work="$2" api="https://api.github.com/repos/$REALUPGRADE_REPO" tag
+    tag=$(curl -fsSL --retry 3 "$api/releases/latest" | jq -r '.tag_name') && [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+    PITHEAD_REALUPGRADE_OLD_TAG="$tag" _ru_fetch_old_image "$work" || return 1
+    RECOVERY_OLD_COMMIT=$(curl -fsSL --retry 3 -H 'Accept: application/vnd.github.sha' "$api/commits/$tag") || return 1
+    realupgrade_bundle_cert "$bundle" "$work/signer.pem" &&
+        realupgrade_attach_and_patch "$RU_OLD_IMG" "$work/signer.pem" "$KEY.pub" "$work/unused" recovery_patch_root || return 1
+    RECOVERY_OLD_IMAGE="$RU_OLD_IMG"
+    ok "published $tag appliance image verified against its .sha256; scratch copy given test trust and SSH"
+}
+
+_recovery_prepare() {
+    local bundle old_marker work booted
+    [ -f "$KEY" ] || ssh-keygen -t ed25519 -N "" -f "$KEY" -q
+    bundle=$(_build_bundle candidate) || {
+        bundle_build_evidence
+        return 1
+    }
+    work=$(mktemp -d "${TMPDIR:-/tmp}/recovery.XXXXXX") || return 1
+    _recovery_old_release "$bundle" "$work" || {
+        rm -rf "$work"
+        bad "recovery fixture: the latest published release image could not be prepared"
+        return 1
+    }
+    _vm_boot_disk "$RECOVERY_OLD_IMAGE"
+    booted=$?
+    rm -rf "$work"
+    [ "$booted" -eq 0 ] || {
         bad "recovery fixture: previous-release boot failed"
         return 1
     }
@@ -30,17 +69,13 @@ _recovery_prepare() {
         bad "recovery fixture: previous-release marker read failed"
         return 1
     }
-    [ "$RECOVERY_OLD_SOURCE" = "$PITHEAD_OLD_IMAGE_COMMIT" ] &&
+    [ "$RECOVERY_OLD_SOURCE" = "$RECOVERY_OLD_COMMIT" ] &&
         [ "$RECOVERY_OLD_SOURCE" != "$RECOVERY_HEAD" ] || {
-        bad "recovery fixture: previous-release source identity failed"
+        bad "recovery fixture: previous-release source identity failed (guest ${RECOVERY_OLD_SOURCE:-none}, tag ${RECOVERY_OLD_COMMIT:-none})"
         return 1
     }
     _reboot_wait reboot 300 && _recovery_wait_slot A "$old_marker" "$RECOVERY_OLD_SOURCE" initial || {
         bad "recovery fixture: previous release did not come back committed in slot A"
-        return 1
-    }
-    bundle=$(_build_bundle candidate) || {
-        bundle_build_evidence
         return 1
     }
     _stage_bundle "$bundle" && _ssh 'cd /data/pithead && ./pithead os-update /data/update.bundle --yes' || {
@@ -134,7 +169,7 @@ _recovery_config_reset() {
 }
 
 phase_recovery() {
-    local RECOVERY_HEAD RECOVERY_OLD_SOURCE
+    local RECOVERY_HEAD RECOVERY_OLD_SOURCE RECOVERY_OLD_COMMIT RECOVERY_OLD_IMAGE
     RECOVERY_HEAD=$(git rev-parse HEAD) || return 1
     if ! _recovery_prepare || ! _recovery_config_reset; then
         bad "config-reset -> wizard-setup: two-slot recovery failed"

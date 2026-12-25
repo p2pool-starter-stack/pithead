@@ -786,9 +786,10 @@ and Homebrew Bash, keeping GNU utilities off PATH.
 
 ## Focused two-slot config-reset recovery
 
-Run `--phase recovery` with bench-ci `old_image_commit` set to the source commit of the
-previous release; the phase is not part of `--phase all`. It provisions that release in slot
-A, installs the candidate into B with `os-update` and waits for B to commit itself, then runs
+Run `--phase recovery`; the phase is not part of `--phase all`. It downloads the latest
+published appliance image, verifies its `.sha256`, and gives a scratch copy the candidate's
+test signing certificate, the harness SSH key and the `debug` variant stamp. It provisions
+that release in slot A, installs the candidate into B with `os-update` and waits for B to commit itself, then runs
 `config-reset -y` and wizard setup. The reset runs through `reset-config-probe.sh` with its
 unmount retry off, so Compose shutdown must exit 0 on its first attempt. It records every
 project container ID, including stopped instances, and requires each of them to be gone

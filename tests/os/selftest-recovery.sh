@@ -2,7 +2,7 @@
 # shellcheck disable=SC2034
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OS_RUN_SUITE=1
+OS_RUN_SUITE=1 SCRIPT_DIR="$HERE"
 source "$HERE/lib/recovery-invariants.sh"
 head_sha=$(printf '%040d' 1)
 snapshot=$(
@@ -131,4 +131,21 @@ for fault in none reboot-1 reboot-2 commit-1 commit-2; do
         fi
     )
 done
+(
+    root=$(mktemp -d)
+    trap 'rm -rf "$root"' EXIT
+    source "$HERE/phases/recovery.sh"
+    mkdir -p "$root/etc/rauc" "$root/usr/lib/systemd/system"
+    printf 'release-cert\n' >"$root/etc/rauc/keyring.pem"
+    printf 'test-cert\n' >"$root/cert"
+    printf 'test-key\n' >"$root/key"
+    if recovery_patch_root "$root" "$root/cert" "$root/key" 2>/dev/null; then exit 1; fi
+    : >"$root/usr/lib/systemd/system/ssh.service"
+    recovery_patch_root "$root" "$root/cert" "$root/key"
+    grep -qx release-cert "$root/etc/rauc/keyring.pem"
+    grep -qx test-cert "$root/etc/rauc/keyring.pem"
+    cmp -s "$root/key" "$root/root/.ssh/authorized_keys"
+    [ -L "$root/etc/systemd/system/multi-user.target.wants/ssh.service" ]
+    grep -qx debug "$root/etc/pithead-variant"
+)
 echo 'recovery invariants: PASS (slot/source/TRY/fallback controls, census controls, two observed reboots)'

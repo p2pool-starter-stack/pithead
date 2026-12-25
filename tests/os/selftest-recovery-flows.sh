@@ -11,12 +11,18 @@ SERIAL="$scratch/serial"
 : >"$SERIAL"
 
 for marker in absent present; do
-    for fault in none boot ssh provision health source; do
+    for fault in none bundle release boot ssh provision health source; do
         (
-            PITHEAD_OLD_IMAGE="$scratch/old-image"
-            PITHEAD_OLD_IMAGE_COMMIT=$(printf '%040d' 2)
+            old_commit=$(printf '%040d' 2)
+            KEY="$scratch/key"
+            : >"$KEY"
             RECOVERY_HEAD=$(printf '%040d' 1)
-            : >"$PITHEAD_OLD_IMAGE"
+            bundle_build_evidence() { printf 'bundle build failed\n'; }
+            _recovery_old_release() {
+                [ "$1" = bundle ] && [ -d "$2" ] && [ "$fault" != release ] || return 1
+                RECOVERY_OLD_IMAGE="$2/old.img"
+                RECOVERY_OLD_COMMIT="$old_commit"
+            }
             marker_file="$scratch/marker-$marker"
             [ "$marker" != present ] || printf previous >"$marker_file"
             ok() { :; }
@@ -29,7 +35,7 @@ for marker in absent present; do
             _ssh() {
                 case "$*" in
                 *BUILD_COMMIT*)
-                    if [ "$fault" = source ]; then printf '%s' "$RECOVERY_HEAD"; else printf '%s' "$PITHEAD_OLD_IMAGE_COMMIT"; fi
+                    if [ "$fault" = source ]; then printf '%s' "$RECOVERY_HEAD"; else printf '%s' "$old_commit"; fi
                     ;;
                 *pithead-test-marker*)
                     local command="$*"
@@ -43,13 +49,13 @@ for marker in absent present; do
             _reboot_wait() { :; }
             _recovery_wait_slot() {
                 if [ "$1" = A ]; then
-                    [ "$3" = "$PITHEAD_OLD_IMAGE_COMMIT" ] || return 1
+                    [ "$3" = "$old_commit" ] || return 1
                     if [ "$marker" = absent ]; then [ -z "$2" ]; else [ "$2" = previous ]; fi
                 else
                     [ "$2" = candidate ] && [ "$3" = "$RECOVERY_HEAD" ]
                 fi
             }
-            _build_bundle() { printf bundle; }
+            _build_bundle() { [ "$fault" != bundle ] && printf bundle; }
             _stage_bundle() { :; }
             _recovery_fallback_intact() { :; }
             if [ "$fault" = none ]; then
@@ -60,13 +66,16 @@ for marker in absent present; do
                     exit 1
                 fi
                 case "$fault" in
+                bundle) expected='bundle build' ;;
+                release) expected='latest published release image could not be prepared' ;;
                 boot) expected='previous-release boot' ;;
                 ssh) expected='previous-release SSH' ;;
                 provision) expected='previous-release provisioning' ;;
                 health) expected='previous-release health' ;;
                 source) expected='previous-release source identity' ;;
                 esac
-                [[ "$output" == *"$expected failed"* ]]
+                [ "$fault" = release ] || expected="$expected failed"
+                [[ "$output" == *"$expected"* ]]
             fi
         )
     done
