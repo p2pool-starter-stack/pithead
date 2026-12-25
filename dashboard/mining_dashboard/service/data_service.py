@@ -75,7 +75,7 @@ from mining_dashboard.service.data_xvb_sync import (
 )
 from mining_dashboard.service.metrics import build_metrics, share_reject_pct
 from mining_dashboard.service.notify.telegram_commands import format_daily_summary
-from mining_dashboard.service.share_filter import add_checked
+from mining_dashboard.service.share_filter import BootstrapGate, add_checked
 from mining_dashboard.service.workers import worker_identity, worker_identity_poll, worker_refresh
 
 logger = logging.getLogger("DataService")
@@ -125,10 +125,8 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
             worker_client = XMRigWorkerClient(session)
             tari_client = TariClient()
 
-            # P2Pool shares are recorded from the cumulative shares_found counter (#129); None until
-            # the first poll baselines it, so we never backfill the whole historical count on startup
-            # or re-record what the DB already loaded.
             last_known_shares_total = None
+            share_gate = BootstrapGate()
 
             while True:
                 try:
@@ -225,7 +223,8 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                     new_shares, last_known_shares_total = _shares_to_record(
                         last_known_shares_total, current_shares_total
                     )
-                    if new_shares > 0 and current_share_ts > 0:
+                    on_real_chain = share_gate.admits(p2pool_stats["pool"])
+                    if on_real_chain and new_shares > 0 and current_share_ts > 0:
                         await asyncio.to_thread(
                             add_checked,
                             self.state_manager,

@@ -108,50 +108,48 @@ c.commit()' "$1" "$2"
     share_count() {
         curl -fsS --max-time 10 http://127.0.0.1:8000/api/state | jq -er '.shares_window.count'
     }
-    wait_count() {
-        local deadline n
-        deadline=$(($(date +%s) + 120))
-        while :; do
-            if n=$(share_count) && [ "$n" = "$1" ]; then
-                return 0
-            fi
-            [ "$(date +%s)" -lt "$deadline" ] || return 1
-            sleep 3
-        done
-    }
     write_pool_stats() {
         sudo -n cat "$file" | jq --argjson d "$1" --argjson h "$2" \
             '.pool_statistics.sidechainDifficulty = $d | .pool_statistics.sidechainHeight = $h' >"$scratch/synced"
         sudo -n tee "$file" <"$scratch/synced" >/dev/null
         wait_sync false "$2"
     }
-    write_shares() {
-        write_pool_stats "$2" "$3"
+    write_stratum() {
         sudo -n cat "$stratum" | jq --argjson n "$1" --argjson t "$(date +%s)" \
             '.shares_found = $n | .last_share_found_time = $t' >"$scratch/stratum-next"
         sudo -n tee "$stratum" <"$scratch/stratum-next" >/dev/null
-        write_pool_stats "$2" $(($3 + 1))
+    }
+    expect_rows() {
+        local rows
+        rows=$(dash_db 'SELECT count(*) FROM shares WHERE ts >= ?' "$share_t0")
+        if [ "$rows" != "$1" ]; then
+            printf 'p2pool-share: %s: recorded %s rows, want %s\n' "$2" "$rows" "$1" >&2
+            return 1
+        fi
     }
     sudo -n cp -p -- "$stratum" "$sbackup"
     ssaved=true
-    difficulty=$(sudo -n cat "$backup" | jq -r '.pool_statistics.sidechainDifficulty // 0 | floor')
-    [ "$difficulty" -ge 1300 ] || difficulty=25000000
     found=$(sudo -n cat "$stratum" | jq -r '.shares_found // 0')
-    share_t0=$(($(date +%s) - 1))
     count=$(share_count)
-    if [ "$(dash_db 'SELECT count(*) FROM shares WHERE ts >= ?' $((share_t0 - 86400)))" = 0 ]; then
-        write_shares $((found + 1)) "$difficulty" 14973050
-        wait_count $((count + 1))
-        found=$((found + 1))
-        count=$((count + 1))
-        printf '%s\n' 'p2pool-share: a share at the node difficulty is recorded'
-    fi
-    burst_t0=$(($(date +%s) - 1))
-    write_shares $((found + 75)) $((difficulty / 130)) 14973052
+    share_t0=$(($(date +%s) - 1))
+    difficulty=$(dash_db 'SELECT CAST(COALESCE(MAX(difficulty), 0) AS INTEGER) FROM shares WHERE ts >= ?' $((share_t0 - 86400)))
+    [ "$difficulty" -ge 25000000 ] || difficulty=25000000
+    write_pool_stats 380951 40
+    write_stratum $((found + 75))
+    write_pool_stats 380951 41
+    expect_rows 0 'bootstrap burst'
     after=$(share_count)
     [ "$after" -le "$count" ]
-    [ "$(dash_db 'SELECT count(*) FROM shares WHERE ts >= ?' "$burst_t0")" = 0 ]
-    printf '%s\n' 'p2pool-share: 75 shares at 1/130 difficulty add nothing to shares in window'
+    printf '%s\n' 'p2pool-share: 75 low-difficulty bootstrap shares add nothing to shares in window'
+    write_stratum $((found + 78))
+    write_pool_stats "$difficulty" 14973050
+    expect_rows 0 'join poll'
+    printf '%s\n' 'p2pool-share: shares counted while joining the sidechain are not recorded'
+    write_pool_stats "$difficulty" 14973051
+    write_stratum $((found + 79))
+    write_pool_stats "$difficulty" 14973052
+    expect_rows 1 'share on the joined sidechain'
+    printf '%s\n' 'p2pool-share: a share on the joined sidechain is recorded'
 PROBE
 }
 
@@ -175,7 +173,11 @@ fault_p2pool_sidechain_sync() {
     assert_contains "P2Pool sidechain syncing clears with synced stats (#3249)" "$out" \
         'p2pool-sync: synced stats clear syncing=false'
     assert_contains "a low-difficulty share burst adds nothing to shares in window (#4592)" "$out" \
-        'p2pool-share: 75 shares at 1/130 difficulty add nothing to shares in window'
+        'p2pool-share: 75 low-difficulty bootstrap shares add nothing to shares in window'
+    assert_contains "shares counted while P2Pool joins its sidechain are not recorded (#4592)" "$out" \
+        'p2pool-share: shares counted while joining the sidechain are not recorded'
+    assert_contains "a share on the joined sidechain is still recorded (#4592)" "$out" \
+        'p2pool-share: a share on the joined sidechain is recorded'
     assert_contains "P2Pool stats restored and writer restarted after sync fixture (#3249)" "$out" \
         'p2pool-sync: original stats restored and p2pool running'
 }

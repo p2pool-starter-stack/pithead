@@ -44,11 +44,17 @@ The server is a data API; the browser renders the UI. There is no server-side te
   `/api/state` carries `telemetry_live`, `proxy_h60` and `proxy_h15`, the inputs of this choice.
   "Shares in window" and luck count P2Pool shares that the dashboard recorded (#4592); luck is
   shares in window divided by `p2pool_1h x pplns_window x block_time / sidechain difficulty`,
-  times 100. A new share batch is not recorded, and so leaves no row in the `shares` table, when
-  its sidechain difficulty is below a tenth of the median difficulty of this sidechain's shares
-  recorded in the last 24 hours: P2Pool reports such a value while it rebuilds its sidechain
-  view after an outage. The baseline is per sidechain (Main, Mini or Nano, detected from peer
-  ports and kept in `kv_store` as `share_baseline_chain` and `share_baseline_since`, so it
+  times 100. New shares are the increase of P2Pool's cumulative `shares_found` counter between
+  polls; the first poll and a counter that went backwards only set a new starting point. After a
+  restart P2Pool first mines a private bootstrap chain from sidechain height 0 at a difficulty from
+  100000 up, and counts those shares although they never reach the real sidechain. A batch is
+  therefore not recorded, and leaves no row in the `shares` table, while the reported sidechain
+  height is below the PPLNS window, nor in the first poll after that, which can still count
+  bootstrap shares; a real share found in that one poll is not recorded either. As a second check,
+  a batch is not recorded when its sidechain difficulty is below a tenth of the median difficulty
+  of this sidechain's shares recorded in the last 24 hours. The median is weighted by difficulty,
+  so many low-difficulty rows left by an older version do not lower it. The baseline is per
+  sidechain (Main, Mini or Nano, detected from peer ports and kept in `kv_store` as `share_baseline_chain` and `share_baseline_since`, so it
   survives a restart): after a change of sidechain, only shares recorded since the change count.
   With no baseline rows the share is recorded. A share whose difficulty is not a positive number
   is recorded with difficulty 0, and stored rows whose difficulty is not a number are ignored.

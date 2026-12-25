@@ -1,5 +1,4 @@
 import math
-import statistics
 import time
 
 from mining_dashboard.helper.time_rows import window_rows
@@ -18,6 +17,36 @@ def usable_difficulty(value):
     return value if math.isfinite(value) and value > 0 else None
 
 
+def on_bootstrap_chain(pool):
+    height, window = pool.get("sidechain_height"), pool.get("pplns_window")
+    if type(height) is not int or type(window) is not int or window <= 0:
+        return None
+    return 0 <= height < window
+
+
+class BootstrapGate:
+    def __init__(self):
+        self.on_bootstrap = False
+
+    def admits(self, pool):
+        before = self.on_bootstrap
+        view = on_bootstrap_chain(pool)
+        if view is not None:
+            self.on_bootstrap = view
+        return not (before or self.on_bootstrap)
+
+
+def work_weighted_median(difficulties):
+    ordered = sorted(difficulties)
+    half = sum(ordered) / 2
+    running = 0.0
+    for value in ordered:
+        running += value
+        if running >= half:
+            return value
+    return ordered[-1]
+
+
 def share_difficulty_plausible(difficulty, shares, now, since=0.0):
     current = usable_difficulty(difficulty)
     if current is None:
@@ -31,7 +60,7 @@ def share_difficulty_plausible(difficulty, shares, now, since=0.0):
     ]
     if not recent:
         return True
-    return current >= statistics.median(recent) * LOW_DIFFICULTY_SHARE_FRACTION
+    return current >= work_weighted_median(recent) * LOW_DIFFICULTY_SHARE_FRACTION
 
 
 def _stored_since(state_manager):

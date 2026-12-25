@@ -16,7 +16,7 @@ NORMAL = 330e6
 RESTART = 2.5e6
 
 
-def _pool(shares_found, difficulty, chain="Main"):
+def _pool(shares_found, difficulty, chain="Main", height=15_601_739):
     return {
         "p2p": {"type": chain},
         "pool": {
@@ -24,6 +24,7 @@ def _pool(shares_found, difficulty, chain="Main"):
             "shares_found": shares_found,
             "last_share_time": time.time(),
             "blocks_found": 0,
+            "sidechain_height": height,
             "pplns_window": 2160,
         },
     }
@@ -137,3 +138,32 @@ async def test_normal_difficulty_batch_recorded_through_the_loop(tmp_path):
     _seed_history(sm)
     await _poll(sm, [_pool(40, NORMAL), _pool(42, NORMAL * 0.9)])
     assert len(sm.get_shares()) == 12
+
+
+def _bootstrap_then_join():
+    return [
+        _pool(0, NORMAL),
+        _pool(2, 100_000, height=1),
+        _pool(47, 809_521, height=46),
+        _pool(53, NORMAL),
+        _pool(53, NORMAL),
+        _pool(54, NORMAL),
+    ]
+
+
+@pytest.mark.parametrize("old_burst_rows", [0, 400])
+async def test_private_bootstrap_chain_and_its_join_poll_record_nothing(tmp_path, old_burst_rows):
+    sm = StateManager(db_path=str(tmp_path / "state.db"))
+    if old_burst_rows:
+        sm.add_shares(old_burst_rows, time.time() - 8 * 3600, 400_000)
+    await _poll(sm, _bootstrap_then_join())
+    recorded = [s["difficulty"] for s in sm.get_shares()][old_burst_rows:]
+    assert recorded == [NORMAL]
+
+
+async def test_burst_skipped_when_older_bursts_outnumber_real_shares(tmp_path):
+    sm = StateManager(db_path=str(tmp_path / "state.db"))
+    _seed_history(sm)
+    sm.add_shares(75, time.time() - 3 * 3600, RESTART)
+    await _poll(sm, [_pool(0, RESTART), _pool(75, RESTART)])
+    assert len(sm.get_shares()) == 85

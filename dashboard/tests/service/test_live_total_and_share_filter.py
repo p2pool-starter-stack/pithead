@@ -13,6 +13,7 @@ from mining_dashboard.service.data_helpers import (
 from mining_dashboard.service.metrics import build_metrics
 from mining_dashboard.service.share_filter import (
     BASELINE_CHAIN_KEY,
+    BootstrapGate,
     add_checked,
     share_difficulty_plausible,
 )
@@ -151,6 +152,29 @@ class TestShareDifficultyPlausible:
             if share_difficulty_plausible(2.5e6, shares, self.NOW):
                 shares.append({"ts": self.NOW - i, "difficulty": 2.5e6})
         assert shares_in_pplns_window(shares, 2160, 10, now=self.NOW) == before
+
+
+class TestBootstrapGate:
+    REAL = {"sidechain_height": 15_601_739, "pplns_window": 2160}
+    PRIVATE = {"sidechain_height": 52, "pplns_window": 2160}
+    UNREAD = {"sidechain_height": 0}
+
+    def _run(self, *views):
+        gate = BootstrapGate()
+        return [gate.admits(v) for v in views]
+
+    def test_refuses_the_private_chain_and_the_first_poll_after_it(self):
+        views = (self.REAL, self.PRIVATE, self.PRIVATE, self.REAL, self.REAL)
+        assert self._run(*views) == [True, False, False, False, True]
+
+    def test_unread_stats_keep_the_last_view(self):
+        assert self._run(self.PRIVATE, self.UNREAD, self.REAL, self.REAL) == [
+            False,
+            False,
+            False,
+            True,
+        ]
+        assert self._run(self.REAL, self.UNREAD) == [True, True]
 
 
 def _stats(difficulty, chain="Main"):

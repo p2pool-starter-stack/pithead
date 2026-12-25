@@ -20,20 +20,10 @@ case "$*" in
     'compose start p2pool') touch "$STATE/running" ;;
     'compose restart dashboard') touch "$STATE/restarted" ;;
     'exec dashboard python3 -c'*)
-        rows=$(cat "$STATE/rows")
-        burst=$(cat "$STATE/burst-rows")
         case "$6" in
-            DELETE*)
-                echo $((rows + burst))
-                echo 0 >"$STATE/rows"
-                echo 0 >"$STATE/burst-rows"
-                cat "$STATE/count-start" >"$STATE/count" ;;
-            SELECT*)
-                if [ "${7%.*}" -lt 0 ]; then
-                    echo $((rows + $(cat "$STATE/old-rows")))
-                else
-                    echo "$burst"
-                fi ;;
+            DELETE*) cat "$STATE/rows" && echo 0 >"$STATE/rows" && echo 4 >"$STATE/count" ;;
+            *MAX*) echo 330000000 ;;
+            SELECT*) cat "$STATE/rows" ;;
             *) exit 1 ;;
         esac ;;
     'compose ps --services --status running') [ ! -f "$STATE/running" ] || echo p2pool ;;
@@ -83,22 +73,19 @@ case "${*: -1}" in
         [ "$CASE" != pre-fix ] || syncing=false
         [ "$CASE" != sticky ] || syncing=true
         n=$(jq -r '.shares_found // 0' "$STATE/data dir/stats/local/stratum")
-        d=$(jq -r '.pool_statistics.sidechainDifficulty // 0' "$STATE/data dir/stats/pool/stats")
         [ -f "$STATE/seen" ] || echo "$n" >"$STATE/seen"
-        seen=$(cat "$STATE/seen")
-        count=$(cat "$STATE/count")
-        if [ "$n" -gt "$seen" ]; then
-            if [ -f "$STATE/base" ] && [ $((d * 10)) -lt "$(cat "$STATE/base")" ]; then
-                if [ "$CASE" = burst-recorded ]; then
-                    count=$((count + n - seen))
-                    echo $(($(cat "$STATE/burst-rows") + n - seen)) >"$STATE/burst-rows"
-                fi
-            else
-                count=$((count + n - seen))
-                echo $(($(cat "$STATE/rows") + n - seen)) >"$STATE/rows"
-                [ -f "$STATE/base" ] || echo "$d" >"$STATE/base"
-            fi
-        fi
+        delta=$((n - $(cat "$STATE/seen")))
+        [ "$delta" -ge 0 ] || delta=0
+        before=$(cat "$STATE/bootstrap")
+        now=0
+        [ "$height" -ge 2160 ] || now=1
+        record=1
+        [ "$before$now" = 00 ] || record=0
+        case "$CASE:$before$now" in burst-recorded:11 | join-recorded:10) record=1 ;; esac
+        [ "$CASE" != nothing-recorded ] || record=0
+        count=$(($(cat "$STATE/count") + delta * record))
+        echo $(($(cat "$STATE/rows") + delta * record)) >"$STATE/rows"
+        echo "$now" >"$STATE/bootstrap"
         echo "$n" >"$STATE/seen"
         echo "$count" >"$STATE/count"
         if [ "$CASE" = missing-flag ]; then
@@ -114,7 +101,7 @@ esac
 CURL
 chmod +x "$td/bin/"*
 echo "== P2Pool syncing fault detects bootstrap and restores every return path =="
-for CASE in success transient preexisting burst-recorded pre-fix missing-flag sticky raw-drift missing-module stop-fails backup-fails restore-fails interrupted; do
+for CASE in success transient burst-recorded join-recorded nothing-recorded pre-fix missing-flag sticky raw-drift missing-module stop-fails backup-fails restore-fails interrupted; do
     export CASE STATE="$td/$CASE"
     mkdir -p "$STATE/data dir/stats/pool" "$STATE/scratch"
     echo 0 >"$STATE/clock"
@@ -127,16 +114,9 @@ for CASE in success transient preexisting burst-recorded pre-fix missing-flag st
     echo '{"shares_found":7,"last_share_found_time":1}' >"$STATE/stratum-original"
     cp "$STATE/stratum-original" "$STATE/data dir/stats/local/stratum"
     chmod 600 "$STATE/data dir/stats/local/stratum"
-    echo 0 >"$STATE/count"
+    echo 4 >"$STATE/count"
     echo 0 >"$STATE/rows"
-    echo 0 >"$STATE/burst-rows"
-    echo 0 >"$STATE/old-rows"
-    if [ "$CASE" = preexisting ]; then
-        echo 4 >"$STATE/count"
-        echo 4 >"$STATE/old-rows"
-        echo 25000000 >"$STATE/base"
-    fi
-    cp "$STATE/count" "$STATE/count-start"
+    echo 0 >"$STATE/bootstrap"
     rc=0
     PATH="$td/bin:$PATH" TMPDIR="$STATE/scratch" bash "$td/probe.sh" "$STATE/data dir" >"$STATE/log" 2>&1 || rc=$?
     [ -f "$STATE/running" ] # Every return path must start the writer again.
@@ -151,33 +131,34 @@ for CASE in success transient preexisting burst-recorded pre-fix missing-flag st
     cmp -s "$STATE/stratum-original" "$STATE/data dir/stats/local/stratum"
     [ "$(stat -c %a "$STATE/data dir/stats/local/stratum")" = 600 ]
     [ -z "$(ls -A "$STATE/scratch")" ]
-    if [ "$CASE" = success ] || [ "$CASE" = transient ] || [ "$CASE" = preexisting ]; then
+    [ "$(cat "$STATE/rows")" = 0 ]
+    if [ "$CASE" = success ] || [ "$CASE" = transient ]; then
         [ "$rc" -eq 0 ]
         grep -Fxq 'p2pool-sync: bootstrap syncing=true with raw height 3' "$STATE/log"
         grep -Fxq 'p2pool-sync: served overview contains sidechain sync message' "$STATE/log"
         grep -Fxq 'p2pool-sync: synced stats clear syncing=false' "$STATE/log"
-        grep -Fxq 'p2pool-share: 75 shares at 1/130 difficulty add nothing to shares in window' "$STATE/log"
-        if [ "$CASE" = preexisting ]; then
-            ! grep -q 'a share at the node difficulty is recorded' "$STATE/log"
+        grep -Fxq 'p2pool-share: 75 low-difficulty bootstrap shares add nothing to shares in window' "$STATE/log"
+        grep -Fxq 'p2pool-share: shares counted while joining the sidechain are not recorded' "$STATE/log"
+        grep -Fxq 'p2pool-share: a share on the joined sidechain is recorded' "$STATE/log"
+        [ -f "$STATE/restarted" ]
+    elif [[ "$CASE" == *-recorded ]]; then
+        [ "$rc" -ne 0 ]
+        case "$CASE" in
+        burst-recorded) want='bootstrap burst: recorded 75 rows, want 0' ;;
+        join-recorded) want='join poll: recorded 3 rows, want 0' ;;
+        nothing-recorded) want='share on the joined sidechain: recorded 0 rows, want 1' ;;
+        esac
+        grep -Fxq "p2pool-share: $want" "$STATE/log"
+        if [ "$CASE" = nothing-recorded ]; then
             [ ! -f "$STATE/restarted" ]
         else
-            grep -Fxq 'p2pool-share: a share at the node difficulty is recorded' "$STATE/log"
             [ -f "$STATE/restarted" ]
         fi
-        [ "$(cat "$STATE/count")" = "$(cat "$STATE/count-start")" ]
-        [ "$(cat "$STATE/rows")" = 0 ]
-    elif [ "$CASE" = burst-recorded ]; then
-        [ "$rc" -ne 0 ]
-        grep -Fxq 'p2pool-share: a share at the node difficulty is recorded' "$STATE/log"
-        ! grep -q 'add nothing to shares in window' "$STATE/log"
-        [ -f "$STATE/restarted" ]
-        [ "$(cat "$STATE/rows")" = 0 ]
-        [ "$(cat "$STATE/burst-rows")" = 0 ]
     else
         [ "$rc" -ne 0 ]
     fi
 done
-echo 'selftest-p2pool-sync-fault: 13 cases passed (positive, share burst, pre-fix, recovery, missing evidence, raw drift, preparation, restoration, signal)'
+echo 'selftest-p2pool-sync-fault: 14 cases passed (positive, share burst, join, lost share, pre-fix, recovery, missing evidence, raw drift, preparation, restoration, signal)'
 
 # Diagnostics from a failed target must be redacted before an assertion can print them.
 echo "== P2Pool syncing fault redacts failed target diagnostics before assertions =="
