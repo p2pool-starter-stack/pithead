@@ -146,10 +146,10 @@ parse_and_validate_config() {
     *) subnet_bad=1 ;;
     esac
     if [ "$subnet_bad" = 1 ]; then
-        if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ]; then
+        if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ] && [ "${PITHEAD_CONFIG_CARRIED_SUBNET:-0}" != 1 ]; then
             error "network.subnet must be in a private range the dashboard can dial unproxied: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10 (got \"$NETWORK_SUBNET\")."
         fi
-        warn "network.subnet \"$NETWORK_SUBNET\" is outside the private ranges the dashboard can dial unproxied (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10); fix it in config.json and re-run apply."
+        warn "network.subnet \"$NETWORK_SUBNET\" is outside the private ranges the dashboard can dial unproxied (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10); fix it in config.json, then run '$0 down' followed by '$0 apply'."
     fi
     TOR_EGRESS_FIREWALL=$(normalize_bool "$(config_bool '.network.tor_egress_firewall' true)")
     if [ "$TOR_EGRESS_FIREWALL" != true ] && is_appliance; then

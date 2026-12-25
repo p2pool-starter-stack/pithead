@@ -13,7 +13,7 @@ firstboot_wizard() {
         --cli) setup && return ;;
         --restore-pending)
             record_machine_role "$(machine_role_from_config "$PWD/config.json")"
-            (setup) || {
+            (PITHEAD_CONFIG_CARRIED_SUBNET=1 setup) || {
                 setup_rc=$?
                 wizard_keep_failed_config || true
                 return "$setup_rc"
@@ -59,6 +59,8 @@ firstboot_wizard() {
         # rc 3 means its temporary secrets could not be cleared: stop rather than run on beside them.
         consume_preseed_restore || preseed_restore_rc=$?
         [ "$preseed_restore_rc" -ne 3 ] || error "Could not clear temporary restore files safely — reboot before continuing."
+        local -x PITHEAD_CONFIG_CARRIED_SUBNET=0
+        [ "$preseed_restore_rc" -ne 0 ] || PITHEAD_CONFIG_CARRIED_SUBNET=1
         if [ ! -f "$PWD/config.json" ] && consume_preseed_config "$PWD/config.json"; then
             # Spent: config.json lives on /data now, and a plaintext wallet + password must not
             # sit on this machine's unencrypted ESP forever. Only on an INSTALLED machine —
@@ -239,6 +241,8 @@ firstboot_wizard() {
             local rec=0
             firstboot_consume_restore "$spool" "$installer" "$restore_spool" "$candidate" || rec=$?
             [ "$rec" -ne 3 ] || error "Could not clear temporary restore credentials safely — reboot before continuing."
+            local -x PITHEAD_CONFIG_CARRIED_SUBNET=0
+            [ "$rec" -ne 0 ] || PITHEAD_CONFIG_CARRIED_SUBNET=1
             if [ "$rec" -eq 1 ]; then
                 # The install-request goes back too: with the archive gone, leaving it staged
                 # would let the bare-keep shortcut above fire on the next pass — a typo'd

@@ -119,6 +119,15 @@ assert_rc "validated administrative restore succeeds" "$?" 0
 assert_eq "restore refreshes the dashboard copy from the archive without apply" "$(jq -r '.dashboard.energy.cost_per_kwh' "$BK/data/control/masked/config.json")" 0.123
 assert_eq "restore masks secrets in the dashboard copy" "$(jq -c '.monero.node_password' "$BK/data/control/masked/config.json")" '{"__secret__":true}'
 assert_eq "restored dashboard copy is world-readable" "$(file_mode "$BK/data/control/masked/config.json")" 644
+
+jq '.network.subnet = "172.40.0.0/24"' "$CR/archived-config" >"$ROOTS/${BK#/}/config.json"
+cr_archive "$CR/public-subnet.tar.gz"
+out="$(cd "$BK" && PATH="$BK/bin:$PATH" run_sourced "$BK" restore_apply "$CR/public-subnet.tar.gz" "" "$CR/restore-error" "$CR/restored-config.json" "" "$CR/stage" 2>&1)"
+assert_rc "setup restore accepts a stored non-private subnet" "$?" 0
+out="$(cd "$BK" && PATH="$BK/bin:$PATH" ./pithead restore -y "$CR/public-subnet.tar.gz" 2>&1)"
+assert_rc "restore accepts a stored non-private subnet" "$?" 0
+assert_contains "restore warns about the non-private subnet" "$out" "outside the private ranges"
+assert_eq "restore keeps the stored subnet" "$(jq -r '.network.subnet' "$BK/config.json")" 172.40.0.0/24
 assert_contains "fixed-file install retains the invoking uid" "$(cat "$CR/sudo.log")" "chown -- $(id -u):$(id -g) "
 assert_eq "restored config is owner-only" "$(file_mode "$BK/config.json")" 600
 assert_eq "restored env is owner-only" "$(file_mode "$BK/.env")" 600
