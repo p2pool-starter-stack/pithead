@@ -29,6 +29,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- Tor's torrc no longer sets `WarnUnsafeSocks`: the image's Tor 0.4.9 treats the option as
+  removed, so it only added a `Skipping obsolete configuration option` warning at every start
+  without silencing the IP-only SOCKS warnings it was meant to mute. Those warnings are
+  documented as expected, with the reason, in Operations (#4755).
 - A remote Monero node set by host name or public IP address no longer leaves a stack not mining
   without a reason. `setup`, `apply` and dashboard changes refuse such an address and name the
   private ranges to use. A stack that already has one keeps mining after the update, and a backup
