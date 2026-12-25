@@ -1,12 +1,15 @@
-"""Exercise the locked HTTP parser below the dashboard response-size cap."""
-
 import io
+import socket
+import threading
 from http.client import HTTPResponse as WireResponse
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 from urllib3.exceptions import ProtocolError
 from urllib3.response import HTTPResponse
+
+from mining_dashboard.helper.http import bounded_get
 
 
 def _chunked_response(chunk_line):
@@ -33,3 +36,24 @@ def test_chunk_size_line_is_bounded_before_reading_the_body():
     with _chunked_response(b"1;" + b"x" * 65536) as response:
         with pytest.raises(ProtocolError, match="chunk size line exceeded"):
             list(response.stream(65536))
+
+
+def test_negative_chunk_size_is_refused_before_the_body_is_buffered():
+    with socket.create_server(("127.0.0.1", 0)) as server:
+
+        def serve():
+            conn, _ = server.accept()
+            with conn:
+                conn.recv(65536)
+                try:
+                    conn.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-1\r\n")
+                    conn.sendall(b"a" * (8 * 1024 * 1024))
+                except OSError:
+                    pass
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        with pytest.raises(requests.RequestException, match="InvalidChunkLength"):
+            bounded_get(f"http://127.0.0.1:{server.getsockname()[1]}/", timeout=10)
+        thread.join(timeout=10)
+    assert not thread.is_alive()
