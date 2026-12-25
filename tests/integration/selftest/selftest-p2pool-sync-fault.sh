@@ -103,7 +103,7 @@ esac
 CURL
 chmod +x "$td/bin/"*
 echo "== P2Pool syncing fault detects bootstrap and restores every return path =="
-for CASE in success transient empty-history low-history burst-recorded join-recorded nothing-recorded pre-fix missing-flag sticky raw-drift missing-module stop-fails backup-fails restore-fails interrupted; do
+for CASE in success transient empty-history low-history floor-history burst-recorded join-recorded nothing-recorded pre-fix missing-flag sticky raw-drift missing-module stop-fails backup-fails restore-fails interrupted; do
     export CASE STATE="$td/$CASE"
     mkdir -p "$STATE/data dir/stats/pool" "$STATE/scratch"
     echo 0 >"$STATE/clock"
@@ -122,7 +122,8 @@ for CASE in success transient empty-history low-history burst-recorded join-reco
     history=330000000 joined=330000000
     case "$CASE" in
     empty-history) history=0 joined=25000000 ;;
-    low-history) history=380951 joined=25000000 ;;
+    low-history) history=24999999 joined=25000000 ;;
+    floor-history) history=25000001 joined=25000001 ;;
     esac
     echo "$history" >"$STATE/history"
     rc=0
@@ -169,7 +170,7 @@ for CASE in success transient empty-history low-history burst-recorded join-reco
         [ "$rc" -ne 0 ]
     fi
 done
-echo 'selftest-p2pool-sync-fault: 16 cases passed (positive, empty history, low history, share burst, join, lost share, pre-fix, recovery, missing evidence, raw drift, preparation, restoration, signal)'
+echo 'selftest-p2pool-sync-fault: 17 cases passed (positive, empty history, low history, history at the floor, share burst, join, lost share, pre-fix, recovery, missing evidence, raw drift, preparation, restoration, signal)'
 
 # Diagnostics from a failed target must be redacted before an assertion can print them.
 echo "== P2Pool syncing fault redacts failed target diagnostics before assertions =="
