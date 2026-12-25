@@ -5,7 +5,6 @@ AvoidDiskWrites 1
 
 # --- Network Interfaces ---
 SocksPort __NETWORK_PREFIX__.25:9050
-WarnUnsafeSocks 0
 
 # Control interface. No other container uses it: Tari reaches Tor through the SOCKS port only, and
 # its onion is the Tari hidden service the entrypoint appends (#2653). Bind explicitly to this

@@ -459,7 +459,6 @@ TELEGRAM_DAILY_SUMMARY_TIME = os.environ.get("TELEGRAM_DAILY_SUMMARY_TIME", "08:
 NOTIFY_WEBHOOK_URLS = os.environ.get("NOTIFY_WEBHOOK_URLS", "").split()
 NTFY_URL = os.environ.get("NTFY_URL", "").strip()
 NTFY_TOKEN = os.environ.get("NTFY_TOKEN", "").strip()
-NOTIFY_TOR = os.environ.get("NOTIFY_TOR", "true").strip().lower() == "true"
 
 # Hashrate-degradation detector (Issue #99). Flags a sustained drop in total hashrate below
 # HASHRATE_DROP_THRESHOLD_PCT of its trailing baseline for HASHRATE_DROP_MINUTES minutes — surfaced
