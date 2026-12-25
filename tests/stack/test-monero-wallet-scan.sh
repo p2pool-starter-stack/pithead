@@ -45,7 +45,6 @@ ws_curl 0 1000
 ws_hc >/dev/null
 assert_eq "wallet healthcheck: unreadable monerod count clears the marker, strict by default (#2720)" "$(ws_marker)" "cleared"
 
-# ws_start reopen: run the real entrypoint on an existing wallet with monero-wallet-rpc stubbed.
 printf '#!/bin/sh\nexit 0\n' >"$WS_BIN/monero-wallet-rpc"
 chmod +x "$WS_BIN/monero-wallet-rpc"
 ws_start() { (
