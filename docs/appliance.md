@@ -486,8 +486,8 @@ and a failed Caddy restart must succeed before the next health verdict can pass.
 A failed gate reads the container status once more, then records the failing checks and
 containers as the rollback cause, followed by any probe that timed out in the last check.
 A probe that times out does not erase the last completed result. After the
-deadline, the network-only commit needs a completed doctor and status result, and its
-Tor check has the same 30-second limit. Console writes are
+deadline, the network-only commit needs a completed dashboard, doctor and status result
+and no pending Caddy restart, and its Tor check has the same 30-second limit. Console writes are
 best-effort, and a missing console does not stop the journal message or health gate.
 A gate that passes in its first minute prints no progress line.
 If the stack does not start, or the machine fails to boot, **the machine

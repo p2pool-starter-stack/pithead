@@ -52,7 +52,7 @@ chmod +x "$scratch/stack/pithead"
 )
 awk '/^gate_wait_started=/{capture=1} capture{print}' "$ROOT/os/overlay/pithead-boot" >"$scratch/loop.sh"
 [ -s "$scratch/loop.sh" ] || fail 'the production gate loop was not selected'
-for scenario in unhealthy early-timeout slow-dashboard slow-doctor slow-status slow-render late-success healthy; do
+for scenario in unhealthy early-timeout slow-dashboard slow-doctor slow-status slow-render late-success late-status healthy; do
     result=0
     (
         cd "$scratch/stack"
@@ -82,6 +82,9 @@ for scenario in unhealthy early-timeout slow-dashboard slow-doctor slow-status s
         rauc() { touch "$scratch/committed-$scenario"; }
         fail_boot() {
             [ "$SECONDS" -le 63 ] || fail "deadline exceeded: $scenario ($SECONDS seconds)"
+            if grep -qs 'earlier run' "$BOOT_DOCTOR_JSON" "$BOOT_STATUS_LOG"; then
+                printf 'stale\n' >"$scratch/stale-$scenario"
+            fi
             printf '%s\n' "${gate_timeout_reason:-unhealthy}" >"$scratch/reason-$scenario"
             exit 1
         }
@@ -116,11 +119,14 @@ for scenario in unhealthy early-timeout slow-dashboard slow-doctor slow-status s
                 unhealthy | early-timeout | slow-doctor | slow-render) printf '  ⚠ dashboard UNHEALTHY\n' ;;
                 *) printf 'healthy\n' ;;
                 esac
+                [ "$scenario" != late-status ] || SECONDS=60
                 ;;
             local-miner) return 0 ;;
             *) return 0 ;;
             esac
         }
+        printf '{"checks":[{"status":"fail","message":"earlier run"}]}\n' >"$BOOT_DOCTOR_JSON"
+        printf '  ✗ caddy earlier run\n' >"$BOOT_STATUS_LOG"
         # shellcheck disable=SC1090
         source "$scratch/loop.sh"
     ) >"$scratch/$scenario.log" 2>&1 || result=$?
@@ -132,6 +138,7 @@ for scenario in unhealthy early-timeout slow-dashboard slow-doctor slow-status s
             fail "failure did not reach bounded recovery: $scenario"
         }
         [ ! -f "$scratch/committed-$scenario" ] || fail "failed slot committed: $scenario"
+        [ ! -e "$scratch/stale-$scenario" ] || fail "evidence from an earlier run reached the rollback cause: $scenario"
     fi
 done
 [ "$(cat "$scratch/reason-early-timeout")" = unhealthy ] || fail 'a recovered probe timeout was reported as the final cause'
@@ -249,13 +256,25 @@ jq -e '.blocking == ["container dashboard: UNHEALTHY", "Health probe exceeded it
     [ ! -e "$scratch/late-commit" ] || fail 'a late network advisory marked the slot good'
     [ "$(boot_status_blocking)" = 'container dashboard: UNHEALTHY' ] || fail 'a late network advisory never read the status rows'
 )
-late_advisory() {
-    local stuck=$1
+tail -n 2 "$ROOT/os/overlay/pithead-boot" >"$scratch/tail.sh"
+grep -q gate_network_advisory_commit "$scratch/tail.sh" || fail 'the production window end was not selected'
+window_end() {
+    local curl_output=$1 curl_result=$2 doctor_result=$3 loop_reason=$4 remint=$5 result=0
+    local network_fault='Monero node is NOT following the chain'
+    local doctor_fault=${6:-$network_fault} status_result=${7:-0}
+    rm -f "$scratch/window-commit"
+    printf '{"to":"fault"}\n' >"$scratch/inflight.json"
     (
         cd "$scratch/stack"
+        BOOT_FAIL_COUNT="$scratch/window-count"
+        rm -f "$BOOT_FAIL_COUNT"
+        OS_INFLIGHT="$scratch/inflight.json"
+        PITHEAD_REBOOT_CMD=true
         gate_deadline=$SECONDS
+        gate_timeout_reason=$loop_reason
+        gate_remint_state=$remint
+        printf '{"checks":[{"status":"fail","message":"%s"}]}\n' "$network_fault" >"$BOOT_DOCTOR_JSON"
         : >"$BOOT_STATUS_LOG"
-        printf '{"checks":[{"status":"fail","message":"Monero node is NOT following the chain"}]}\n' >"$BOOT_DOCTOR_JSON"
         gate_probe_header() { :; }
         gate_url() { printf 'https|localhost|443\n'; }
         boot_gate_passed() { :; }
@@ -263,27 +282,54 @@ late_advisory() {
         boot_publish_os_update_verdict() { :; }
         restore_data_floor_after_fallback() { :; }
         sync() { :; }
-        rauc() { touch "$scratch/advisory-$stuck"; }
+        rauc() { touch "$scratch/window-commit"; }
         timeout() {
             [ "$1" != 1800 ] || return 0
             shift 2
-            case "$stuck:$*" in
-            *:curl*) printf '200 10' ;;
-            doctor:*'pithead doctor'* | status:*'pithead status'*) return 124 ;;
-            *'pithead doctor'*) printf '{"checks":[{"status":"fail","message":"Monero node is NOT following the chain"}]}\n' ;;
-            *'pithead status'*) printf 'healthy\n' ;;
+            case "$*" in
+            curl*)
+                printf '%s' "$curl_output"
+                return "$curl_result"
+                ;;
+            *'pithead doctor'*)
+                printf '{"checks":[{"status":"fail","message":"%s"}]}\n' "$doctor_fault"
+                return "$doctor_result"
+                ;;
+            *'pithead status'*)
+                printf 'healthy\n'
+                return "$status_result"
+                ;;
             *'compose ps'*) printf 'torcid\n' ;;
             *inspect*) printf 'running unhealthy\n' ;;
             esac
         }
-        gate_network_advisory_commit
-    ) >"$scratch/advisory-$stuck.log" 2>&1
+        # shellcheck disable=SC1091
+        source "$scratch/tail.sh"
+    ) >"$scratch/window.log" 2>&1 || result=$?
+    return "$result"
 }
-late_advisory none && [ -e "$scratch/advisory-none" ] || fail 'a completed network advisory did not commit'
-for stuck in doctor status; do
-    late_advisory "$stuck" && fail "a network advisory committed without a $stuck verdict"
-    [ ! -e "$scratch/advisory-$stuck" ] || fail "a network advisory marked the slot good without a $stuck verdict"
-done
+window_refused() {
+    local cause=$1 label=$2
+    shift 2
+    window_end "$@" && fail "the window end committed: $label"
+    [ ! -e "$scratch/window-commit" ] || fail "the window end marked the slot good: $label"
+    jq -e --arg cause "$cause" '.gate == "failed" and (.blocking - ["Monero node is NOT following the chain"]) == [$cause]' "$scratch/inflight.json" >/dev/null ||
+        fail "the window end recorded the wrong cause: $label: $(cat "$scratch/inflight.json")"
+}
+window_end '200 10' 0 1 '' '' && [ -e "$scratch/window-commit" ] || {
+    cat "$scratch/window.log" >&2
+    fail 'the window end refused a network-only fault'
+}
+budget='Health probe exceeded its time budget:'
+window_refused "$budget dashboard" 'hanging dashboard' '000 0' 28 1 dashboard ''
+window_refused "$budget dashboard" 'dashboard that hangs only now' '000 0' 28 1 '' ''
+window_refused "$budget dashboard" 'partial dashboard reply' '200 10' 28 1 '' ''
+window_refused "$budget dashboard" 'killed dashboard probe' '200 10' 137 1 '' ''
+window_refused "$budget doctor" 'refused dashboard after a stuck doctor' '000 0' 7 1 doctor ''
+window_refused "$budget doctor" 'answered dashboard before a stuck doctor' '200 10' 0 124 dashboard ''
+window_refused "$budget status" 'stuck status' '200 10' 0 1 '' '' '' 124
+window_refused 'slot fault' 'recovered dashboard before a slot fault' '200 10' 0 1 dashboard '' 'slot fault'
+window_refused 'container caddy: certificate restart failed' 'pending Caddy restart' '200 10' 0 1 '' restart-pending
 mkdir "$scratch/hung-bin"
 printf '#!/usr/bin/env bash\nexec sleep 30\n' >"$scratch/hung-bin/docker"
 chmod +x "$scratch/hung-bin/docker"
@@ -332,4 +378,4 @@ for finish in 970 975 976 9 missing; do
     *) fail "KVM timing verdict accepted or rejected the wrong journal: $finish" ;;
     esac
 done
-printf 'selftest-boot-gate-deadline: probe, restart, recovery and journal controls passed (eight production-loop scenarios)\n'
+printf 'selftest-boot-gate-deadline: probe, restart, recovery and journal controls passed (nine production-loop scenarios)\n'

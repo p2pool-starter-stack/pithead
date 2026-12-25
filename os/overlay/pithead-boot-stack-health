@@ -236,15 +236,15 @@ boot_publish_os_update_verdict() {
     rm -f "$OS_INFLIGHT"
 }
 gate_network_advisory_commit() {
-    local gs gh gp target rs rargs=() code size blocked verdict gate_deadline='' probe_result=0
-    gate_timeout_reason=''
+    local gs gh gp gate_target rs gate_resolve_args=() code size blocked verdict gate_deadline='' probe_result=0
+    [ "${gate_remint_state:-}" != restart-pending ] || return 1
     IFS='|' read -r gs gh gp <<<"$(gate_url)"
-    target=$(gate_target_url "$gs" "$gh" "$gp")
+    gate_target=$(gate_target_url "$gs" "$gh" "$gp")
     rs=$(gate_resolve_spec "$gh" "$gp")
-    [ -n "$rs" ] && rargs=(--resolve "$rs")
-    read -r code size <<<"$(gate_probe_header | gate_run dashboard curl --header @- -kso /dev/null -w '%{http_code} %{size_download}' --max-time 5 \
-        --noproxy '*' --connect-to '::127.0.0.1:' "${rargs[@]}" "$target" 2>/dev/null)"
-    gate_answer_is_dashboard "${code:-000}" "${size:-0}" || return 1
+    [ -n "$rs" ] && gate_resolve_args=(--resolve "$rs")
+    gate_probe_dashboard
+    gate_answer_is_dashboard "$code" "$size" || return 1
+    gate_timeout_reason=''
     boot_doctor || probe_result=$?
     ! gate_timed_out "$probe_result" || return 1
     probe_result=0
