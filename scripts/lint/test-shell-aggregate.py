@@ -98,6 +98,9 @@ if macos.index("ln -s /bin/bash") > macos.index('$(brew --prefix bash)'):
     failures.append("soak-macos: the system Bash step must precede the Homebrew Bash step")
 if macos.count("brew install jq bash") != 1:
     failures.append("soak-macos: jq and Homebrew Bash must be installed once for both variants")
+homebrew_step = macos.partition("Homebrew Bash and BSD userland")[2]
+if not homebrew_step.startswith("\n        if: always()"):
+    failures.append("soak-macos: the Homebrew Bash step must run even if the system Bash step fails")
 
 gate = jobs["soak-macos-needed"]
 if not re.search(r"(?m)^    runs-on: ubuntu-latest$", gate):
@@ -109,23 +112,29 @@ for path in (
     "tests/os/soak-record.sh",
     "tests/os/soak-read.sh",
     "tests/os/soak-selftest.sh",
+    "tests/os/soak-local.py",
     ".github/workflows/shell.yml",
 ):
     if path not in gate:
         failures.append(f"soak-macos-needed: gate must watch {path}")
 
 check = jobs["soak-macos-check"]
-if not re.search(r"(?m)^    needs: \[soak-macos\]$", check) or not re.search(r"(?m)^    if: always\(\)$", check):
-    failures.append("soak-macos-check: must need soak-macos and report with if: always()")
+if not re.search(r"(?m)^    needs: \[soak-macos-needed, soak-macos\]$", check) or not re.search(r"(?m)^    if: always\(\)$", check):
+    failures.append("soak-macos-check: must need the gate and soak-macos and report with if: always()")
 run = re.search(r"(?m)^        run: '(.*)'$", check)
-if not run or "${{ needs.soak-macos.result }}" not in check:
-    failures.append("soak-macos-check: the run script or its env does not cover soak-macos")
+if not run or "${{ needs.soak-macos.result }}" not in check or "${{ needs.soak-macos-needed.result }}" not in check:
+    failures.append("soak-macos-check: the run script or its env does not cover the gate and soak-macos")
 else:
-    for result in ["success", "failure", "cancelled", "skipped", ""]:
+    for gate, result in itertools.product(
+        ["success", "failure", "cancelled", ""], ["success", "failure", "cancelled", "skipped", ""]
+    ):
         rc = subprocess.run(
-            [BASH, "-c", run.group(1)], env={"RESULT": result}, capture_output=True, check=False
+            [BASH, "-c", run.group(1)],
+            env={"GATE": gate, "RESULT": result},
+            capture_output=True,
+            check=False,
         ).returncode
-        if (rc == 0) != (result in ("success", "skipped")):
-            failures.append(f"soak-macos-check: result {result!r} gave exit {rc}")
+        if (rc == 0) != (result == "success" or (gate == "success" and result == "skipped")):
+            failures.append(f"soak-macos-check: gate={gate!r} result={result!r} gave exit {rc}")
 if failures:
     raise SystemExit("\n".join(failures))
