@@ -53,6 +53,7 @@ cli_case() { # <case> <mode> <status> <message> <unexpected diagnostic: yes/no>
     unsaturated) printf 'CircuitBuildTimeBin 1 2\n' >>"$WORK/cli-tor/state" ;;
     cooldown) date +%s >"$WORK/cli-control/tor-recovery-at" ;;
     invalid-cooldown) printf 'invalid\n' >"$WORK/cli-control/tor-recovery-at" ;;
+    empty-cooldown) : >"$WORK/cli-control/tor-recovery-at" ;;
     unwritable) chmod 500 "$WORK/cli-control" ;;
     unenterable) date +%s >"$WORK/cli-control/tor-recovery-at" && chmod 000 "$WORK/cli-control" ;;
     esac
@@ -85,6 +86,7 @@ for mode in check apply; do
     cli_case unexpected "$mode" 1 'aborted unexpectedly' yes
 done
 refusal="cooldown record at $WORK/cli-control/tor-recovery-at; Tor was not stopped. Run as the owner of the control directory or with sudo."
+cli_case empty-cooldown apply 1 "invalid cooldown record at $WORK/cli-control/tor-recovery-at; remove it and retry." no
 cli_case unwritable apply 1 "$refusal" no
 cli_case unenterable apply 1 "$refusal" no
 cli_case cooldown apply 1 'six-hour cooldown is active' no
@@ -237,7 +239,7 @@ if tor_recover apply; then exit 1; fi
 rm "$WORK/started" "$WORK/actions" "$WORK"/tor/state.backup.*
 printf 'CircuitBuildAbandonedCount 1000\nTotalBuildTimes 1000\n' >"$WORK/tor/state"
 printf '0\n' >"$WORK/control/tor-recovery-at"
-: >"$WORK/control/audit/control.log"
+head -c 524289 /dev/zero >"$WORK/control/audit/control.log"
 chmod 400 "$WORK/control/tor-recovery-at" "$WORK/control/audit/control.log"
 (
     # shellcheck source=lib/pithead/42-control-approval-helpers.sh
@@ -249,8 +251,9 @@ chmod 400 "$WORK/control/tor-recovery-at" "$WORK/control/audit/control.log"
     tor_recover apply
 )
 [ "$(cat "$WORK/actions")" = "$(printf 'stop\nstart\nredial')" ]
-grep -q '"status":"started"' "$WORK/control/audit/control.log"
-grep -q '"status":"applied"' "$WORK/control/audit/control.log"
+[ "$(wc -c <"$WORK/control/audit/control.log")" -lt 524288 ]
+grep -aq '"status":"started"' "$WORK/control/audit/control.log"
+grep -aq '"status":"applied"' "$WORK/control/audit/control.log"
 rm "$WORK/control/tor-recovery-at" "$WORK/started" "$WORK/actions"
 rm "$WORK"/tor/state.backup.*
 printf 'CircuitBuildAbandonedCount 1000\nTotalBuildTimes 1000\n' >"$WORK/tor/state"
