@@ -110,11 +110,12 @@ assert_eq "announced fingerprint is the cert's own, xmrig format" \
     "$announced" "$(printf '%s' "$fp1" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
 assert_contains "compose passes PROXY_STRATUM_TLS to the proxy (#261)" "$(cat "$ROOT/docker-compose.yml")" 'PROXY_STRATUM_TLS=${PROXY_STRATUM_TLS'
 assert_contains "compose mounts the TLS keypair dir :ro (#261)" "$(cat "$ROOT/docker-compose.yml")" 'PROXY_TLS_DIR:-./data/proxy-tls}:/tls:ro'
-mkdir -p "$V/tls-sudo" && printf '#!/usr/bin/env bash\ncase "$1 $3" in "chown "*/proxy-tls) chmod u+w "$3" ;; esac\nexec "%s" "$@"\n' "$V/bin/sudo" >"$V/tls-sudo/sudo" && chmod +x "$V/tls-sudo/sudo"
-rm -f "$V/data/proxy-tls/cert.pem" && chmod 444 "$V/data/proxy-tls/key.pem" && chmod 555 "$V/data/proxy-tls"
-out="$(cd "$V" && DOCKER_LOG="$DOCKER_LOG" PATH="$V/tls-sudo:$V/bin:$PATH" ./pithead apply -y 2>&1)"
+mkdir -p "$V/tls-sudo" && printf '#!/usr/bin/env bash\ncase "$1 $3" in "chown "*/proxy-tls) chmod u+rwx "$3" ;; esac\nexec "%s" "$@"\n' "$V/bin/sudo" >"$V/tls-sudo/sudo" && chmod +x "$V/tls-sudo/sudo"
+rm -f "$V/data/proxy-tls/cert.pem" && chmod 444 "$V/data/proxy-tls/key.pem" && chmod 555 "$V/data/proxy-tls" && out="$(cd "$V" && DOCKER_LOG="$DOCKER_LOG" PATH="$V/tls-sudo:$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_eq "leftover key in an unwritable dir replaced by a matching, owner-only pair" \
     "$(openssl x509 -in "$V/data/proxy-tls/cert.pem" -noout -pubkey 2>&1) $(file_mode "$V/data/proxy-tls/key.pem")" "$(openssl pkey -in "$V/data/proxy-tls/key.pem" -pubout 2>&1) 600"
+fp1="$(openssl x509 -in "$V/data/proxy-tls/cert.pem" -noout -fingerprint)" && chmod 000 "$V/data/proxy-tls" && out="$(cd "$V" && DOCKER_LOG="$DOCKER_LOG" PATH="$V/tls-sudo:$V/bin:$PATH" ./pithead apply -y 2>&1)"
+assert_eq "complete pair in an unsearchable dir is kept" "$(openssl x509 -in "$V/data/proxy-tls/cert.pem" -noout -fingerprint 2>&1)" "$fp1"
 
 # ---------------------------------------------------------------------------
 echo "== control channel: worker config apply fails closed (#185) =="

@@ -90,7 +90,11 @@ ensure_directories() {
 ensure_stratum_tls_cert() {
     [ "${STRATUM_TLS:-false}" = "true" ] || return 0
     [ -f "$PROXY_TLS_DIR/cert.pem" ] && [ -f "$PROXY_TLS_DIR/key.pem" ] && return 0
-    [ -w "$PROXY_TLS_DIR" ] || sudo chown "$(id -u)" "$PROXY_TLS_DIR"
+    [ -w "$PROXY_TLS_DIR" ] && [ -x "$PROXY_TLS_DIR" ] || sudo chown "$(id -u)" "$PROXY_TLS_DIR"
+    if [ -f "$PROXY_TLS_DIR/cert.pem" ] && [ -f "$PROXY_TLS_DIR/key.pem" ]; then
+        ensure_owner "$PROXY_TLS_DIR" "$APP_UID" "$APP_GID"
+        return
+    fi
     rm -f "$PROXY_TLS_DIR/key.pem" "$PROXY_TLS_DIR/cert.pem"
     command -v openssl >/dev/null 2>&1 ||
         error "p2pool.stratum_tls is true but openssl is not installed — it is needed once, to generate the stratum certificate."
