@@ -484,7 +484,8 @@ to the remaining deadline. The deadline governs the health verdict and repairs,
 not RAUC's subsequent slot commit. A timed-out probe cannot commit a slot,
 and a failed Caddy restart must succeed before the next health verdict can pass.
 A failed gate reads the container status once more, then records the failing checks and
-containers as the rollback cause, followed by any probe that timed out in the last check.
+containers as the rollback cause, followed by the latest timed-out command from the last
+check or the post-deadline probes, unless that probe completed since.
 A probe that times out does not erase the last completed result. After the
 deadline, the network-only commit needs a completed dashboard, doctor and status result
 and no pending Caddy restart, and its Tor check has the same 30-second limit. Console writes are

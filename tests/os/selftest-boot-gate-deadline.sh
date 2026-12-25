@@ -313,7 +313,7 @@ window_refused() {
     shift 2
     window_end "$@" && fail "the window end committed: $label"
     [ ! -e "$scratch/window-commit" ] || fail "the window end marked the slot good: $label"
-    jq -e --arg cause "$cause" '.gate == "failed" and (.blocking - ["Monero node is NOT following the chain"]) == [$cause]' "$scratch/inflight.json" >/dev/null ||
+    jq -e --arg cause "$cause" '.gate == "failed" and (.blocking - ["Monero node is NOT following the chain"]) == ($cause | split("|"))' "$scratch/inflight.json" >/dev/null ||
         fail "the window end recorded the wrong cause: $label: $(cat "$scratch/inflight.json")"
 }
 window_end '200 10' 0 1 '' '' && [ -e "$scratch/window-commit" ] || {
@@ -328,7 +328,10 @@ window_refused "$budget dashboard" 'killed dashboard probe' '200 10' 137 1 '' ''
 window_refused "$budget doctor" 'refused dashboard after a stuck doctor' '000 0' 7 1 doctor ''
 window_refused "$budget doctor" 'answered dashboard before a stuck doctor' '200 10' 0 124 dashboard ''
 window_refused "$budget status" 'stuck status' '200 10' 0 1 '' '' '' 124
-window_refused 'slot fault' 'recovered dashboard before a slot fault' '200 10' 0 1 dashboard '' 'slot fault'
+for probe in dashboard doctor status; do
+    window_refused 'slot fault' "recovered $probe before a slot fault" '200 10' 0 1 "$probe" '' 'slot fault'
+done
+window_refused "slot fault|$budget render" 'stuck render before a slot fault' '200 10' 0 1 render '' 'slot fault'
 window_refused 'container caddy: certificate restart failed' 'pending Caddy restart' '200 10' 0 1 '' restart-pending
 mkdir "$scratch/hung-bin"
 printf '#!/usr/bin/env bash\nexec sleep 30\n' >"$scratch/hung-bin/docker"
