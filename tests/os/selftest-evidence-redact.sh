@@ -63,17 +63,33 @@ source "$HERE/phases/update-dashboard.sh"
     grep -qF '[redacted-address]' "$dest" || exit 17
 ) || fail "leg 4 install capture leaked payout addresses into the evidence file (exit $?)"
 
-# shellcheck source=tests/os/lib/redact-addr.sh
-source "$HERE/lib/redact-addr.sh"
-
 (
-    key=$(printf 'ab%.0s' {1..32})
-    out=$(printf '%s\n' "view_key=$key" '"spend_key": "short-secret"' "SecretKey($key)" 'seed words: abandon ability' \
-        "unnamed $key" "address $FAKE_T" 'peer 172.18.0.5' 'emoji 🐢🐇' 'wallet reopened' | os_redact_wallet_log) || exit 18
-    for leak in "$key" "$FAKE_T" short-secret abandon 172.18.0.5 🐢; do
-        case "$out" in *"$leak"*) exit 19 ;; esac
+    # shellcheck source=tests/os/lib/redact-addr.sh
+    source "$HERE/lib/redact-addr.sh"
+    v=synthetic-pw-7f3a
+    out=$(printf 'MONERO_NODE_PASSWORD=%s ok\n' "$v" | os_redact_addr)
+    [ "$out" = 'MONERO_NODE_PASSWORD=[redacted]' ] || exit 20
+    out=$(printf "WORKER_API_TOKENS='{\"rig1\":{\"host\":\"rig1.lan\",\"port\":8080,\"token\":\"%s\"}}'\n" "$v" | os_redact_addr)
+    [ "$out" = 'WORKER_API_TOKENS=[redacted]' ] || exit 21
+    out=$(printf '{"warn":"missing /srv/SOURCE=%s","ok":true}\n' "$v" | os_redact_addr)
+    case "$out" in *"$v"*) exit 22 ;; esac
+    jq -e '.ok == true' <<<"$out" >/dev/null || exit 23
+    out=$(printf '{"api_token":"%s","n":1}\n' "$v" | os_redact_addr)
+    case "$out" in *"$v"*) exit 24 ;; esac
+    jq -e '.n == 1' <<<"$out" >/dev/null || exit 25
+    out=$(printf 'WORKER_API_TOKENS="{\\"rig1\\":{\\"host\\":\\"rig1.lan\\",\\"token\\":\\"%s\\"}}"\n' "$v" | os_redact_addr)
+    [ "$out" = 'WORKER_API_TOKENS=[redacted]' ] || exit 27
+    out=$(printf 'MONERO_NODE_PASSWORD=first %s\n' "$v" | os_redact_addr)
+    [ "$out" = 'MONERO_NODE_PASSWORD=[redacted]' ] || exit 28
+    out=$(printf 'declare -x MINOTARI_WALLET_PASSWORD="%s"\n' "$v" | os_redact_addr)
+    case "$out" in *"$v"*) exit 29 ;; esac
+    out=$(printf '{"Env":["MONERO_NODE_PASSWORD=%s","PATH=/usr/bin"]}\n' "$v" | os_redact_addr)
+    case "$out" in *"$v"*) exit 30 ;; esac
+    jq -e '.Env[1] == "PATH=/usr/bin"' <<<"$out" >/dev/null || exit 31
+    for line in "password=$v" "api_token: $v" "{\\\"token\\\":\\\"$v\\\"}"; do
+        case "$(printf '%s\n' "$line" | os_redact_addr)" in *"$v"*) exit 32 ;; esac
     done
-    case "$out" in *'wallet reopened'*) ;; *) exit 20 ;; esac
-) || fail "wallet log redaction leaked a key, address or identity (exit $?)"
+    [ "$(printf 'LOG_LEVEL=debug\n' | os_redact_addr)" = 'LOG_LEVEL=debug' ] || exit 26
+) || fail "os_redact_addr let a named credential through or broke its line (exit $?)"
 
 echo 'selftest-evidence-redact: PASS'

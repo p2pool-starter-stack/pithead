@@ -22,7 +22,7 @@ _tari_wallet_state() {
 }
 
 tari_wallet_log_tail() { # <lines>
-    _ssh "podman logs --tail $1 tari-wallet 2>&1" 2>/dev/null | tr -d '\r' | os_redact_wallet_log | sed 's/^/     | /'
+    _ssh "podman logs --tail $1 tari-wallet 2>&1" 2>/dev/null | tr -d '\r' | os_redact_addr | sed 's/^/     | /'
 }
 
 tari_wallet_snapshot_stderr() {
@@ -238,11 +238,12 @@ mv config.json.tari-wallet-test config.json
     approval_restore_pending || bad "Tari wallet cleanup (restoring the original config) failed"
 }
 _tari_wallet_phase_self_test() (
-    local rows out key
+    local rows out key long
     rows=$(mktemp) || exit 1
     out=$(mktemp) || exit 1
     trap 'rm -f "$rows" "$out"' EXIT
     key=$(printf 'ab%.0s' {1..32})
+    long=$(printf 'E%.0s' {1..95})
     ok() { printf '%s\n' "$1" >>"$rows"; }
     info() { :; }
     bad() { printf '%s\n' "$1" >>"$rows"; }
@@ -262,7 +263,7 @@ _tari_wallet_phase_self_test() (
                 return 3
             fi
             ;;
-        *"podman logs --tail 40"*) printf 'wallet reopened view_key=%s\n' "$key" ;;
+        *"podman logs --tail 40"*) printf 'wallet reopened %s view_key=%s\n' "$long" "$key" ;;
         *Health.Status*) printf 'healthy\n' ;;
         *State.ExitCode*) printf '0\n' ;;
         *State.Running*) printf 'false\n' ;;
@@ -277,7 +278,7 @@ _tari_wallet_phase_self_test() (
     }
     TARI_TEST_SNAPSHOT_OK=''
     phase_provision_tari_wallet 0 >"$out"
-    [ "$(grep -cx '     | wallet reopened view_key=<redacted>' "$out")" = 2 ] || exit 1
+    [ "$(grep -cxF '     | wallet reopened [redacted-address] view_key=[redacted]' "$out")" = 2 ] || exit 1
     grep -q 'did not answer address and state RPCs before stop — GetState: DEADLINE_EXCEEDED' "$rows" || exit 1
     grep -q "RPC failed (#2899) — GetState: DEADLINE_EXCEEDED" "$rows" || exit 1
     : >"$rows"
