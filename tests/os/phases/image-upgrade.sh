@@ -29,7 +29,6 @@ _image_upgrade_inputs_valid() {
     [ -n "${PITHEAD_REGISTRY:-}" ]
 }
 
-# The failure names the sub-step, never the host.
 _image_upgrade_node_v4() { # <sub-step> <name-or-literal>
     remote_node_v4 "$2" || _image_upgrade_input_failure "$1" 'getent ahostsv4 <node-host>' 2
 }

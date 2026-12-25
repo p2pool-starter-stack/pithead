@@ -263,7 +263,6 @@ class TestSyncGateDecision:
             return await logs_mod.get_monero_sync_status()
 
     def _started_with(self, snapshot, running):
-        """A service restored from ``snapshot`` whose container calls update ``running``."""
         _, sm, proxy = _make_service()
         sm.load_snapshot.return_value = snapshot
         proxy.get_workers.return_value = {"workers": []}

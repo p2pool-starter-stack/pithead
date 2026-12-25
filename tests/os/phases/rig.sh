@@ -431,7 +431,6 @@ phase_rig() {
     [ "$marker" = "v2" ] && ok "COMMIT: the update persists on the rig across reboot" || bad "expected v2 on the rig after commit, got '$marker'"
     rig_update_leg
 
-    # This rig's own pool is its own sshd (#796), so a share needs a coordinator booted here (#2063).
     local rn_mh="${PITHEAD_OS_MONERO_NODE_HOST:-}" rn_rpc="${PITHEAD_OS_MONERO_RPC_PORT:-}" rn_zmq="${PITHEAD_OS_MONERO_ZMQ_PORT:-}"
     if [ -z "$rn_mh" ] || [ -z "$rn_rpc" ] || [ -z "$rn_zmq" ]; then
         it_skip_leg "the rig mines an accepted share against a booted coordinator (#2063)" \

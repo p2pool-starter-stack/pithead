@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Every leg that writes the reserved Monero node into a guest passes its address, never its name (#4924).
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fail() {
