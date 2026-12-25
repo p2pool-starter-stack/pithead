@@ -59,7 +59,7 @@ tari_wallet_swap_filter() {
 }
 
 phase_provision_tari_wallet() { # <phase-rc>
-    local unexercised=bad deadline state restarts health owner argv node pid1 t0 stop_rc stop_s exit_code running dispositions before after version identity height balance after_version after_identity after_height after_balance image_name image_digest expected_image shipped_image db_before db_after log_status snapshot_rc
+    local unexercised=bad deadline state restarts health owner argv node pid1 t0 stop_rc stop_s exit_code running dispositions before after version identity height balance after_version after_identity after_height after_balance image_name image_digest expected_image shipped_image pin_log db_before db_after log_status snapshot_rc
     [ "${1:-0}" -eq 0 ] || unexercised=info
     info "phase: the view-only Tari payout wallet under podman quadlets (#462/#2731)"
     if ! SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}" _ssh true 2>/dev/null; then
@@ -87,7 +87,10 @@ mv config.json.tari-wallet-test config.json
     shipped_image=$(_ssh "grep -o 'ghcr.io/tari-project/minotari_console_wallet:[^ ]*' /data/pithead/docker-compose.yml" 2>/dev/null | tr -d '\r\n')
     if [ "$shipped_image" != "$expected_image" ]; then
         info "Tari wallet: the guest's compose ships '${shipped_image:-unknown}'; recreating the wallet with the pinned image (#2919)"
-        _ssh "cd /data/pithead && printf 'services:\n  tari-wallet:\n    image: %s\n' '$expected_image' >/tmp/tari-wallet-pin.yml && docker compose -f docker-compose.yml -f /tmp/tari-wallet-pin.yml up -d --no-deps tari-wallet" >/dev/null 2>&1 || bad "Tari wallet: could not recreate the wallet with the pinned image (#2919)"
+        pin_log=$(_ssh "cd /data/pithead && printf 'services:\n  tari-wallet:\n    image: %s\n' '$expected_image' >/tmp/tari-wallet-pin.yml && up() { docker compose -f docker-compose.yml -f /tmp/tari-wallet-pin.yml up -d --no-deps tari-wallet; } && { up || { sleep 10; up; }; } 2>&1") || {
+            bad "Tari wallet: could not recreate the wallet with the pinned image (#2919)"
+            printf '%s\n' "$pin_log" | tail -n 15 | os_redact_addr | sed 's/^/     | /'
+        }
     fi
     deadline=$(($(date +%s) + 300))
     state=""
