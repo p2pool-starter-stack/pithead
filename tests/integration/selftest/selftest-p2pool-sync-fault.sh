@@ -22,7 +22,7 @@ case "$*" in
     'exec dashboard python3 -c'*)
         case "$6" in
             DELETE*) cat "$STATE/rows" && echo 0 >"$STATE/rows" && echo 4 >"$STATE/count" ;;
-            *MAX*) echo 330000000 ;;
+            *MAX*) cat "$STATE/history" ;;
             SELECT*) cat "$STATE/rows" ;;
             *) exit 1 ;;
         esac ;;
@@ -68,6 +68,8 @@ case "${*: -1}" in
     */api/state)
         if [ "$CASE" = transient ] && [ ! -f "$STATE/first-api" ]; then touch "$STATE/first-api"; exit 1; fi
         height=$(jq -r '.pool_statistics.sidechainHeight' "$STATE/data dir/stats/pool/stats")
+        [ "$height" -lt 14973050 ] ||
+            jq -r '.pool_statistics | "\(.sidechainHeight) \(.sidechainDifficulty)"' "$STATE/data dir/stats/pool/stats" >>"$STATE/joined"
         syncing=false
         [ "$height" != 3 ] || syncing=true
         [ "$CASE" != pre-fix ] || syncing=false
@@ -101,7 +103,7 @@ esac
 CURL
 chmod +x "$td/bin/"*
 echo "== P2Pool syncing fault detects bootstrap and restores every return path =="
-for CASE in success transient burst-recorded join-recorded nothing-recorded pre-fix missing-flag sticky raw-drift missing-module stop-fails backup-fails restore-fails interrupted; do
+for CASE in success transient empty-history low-history burst-recorded join-recorded nothing-recorded pre-fix missing-flag sticky raw-drift missing-module stop-fails backup-fails restore-fails interrupted; do
     export CASE STATE="$td/$CASE"
     mkdir -p "$STATE/data dir/stats/pool" "$STATE/scratch"
     echo 0 >"$STATE/clock"
@@ -117,13 +119,19 @@ for CASE in success transient burst-recorded join-recorded nothing-recorded pre-
     echo 4 >"$STATE/count"
     echo 0 >"$STATE/rows"
     echo 0 >"$STATE/bootstrap"
+    history=330000000 joined=330000000
+    case "$CASE" in
+    empty-history) history=0 joined=25000000 ;;
+    low-history) history=380951 joined=25000000 ;;
+    esac
+    echo "$history" >"$STATE/history"
     rc=0
     PATH="$td/bin:$PATH" TMPDIR="$STATE/scratch" bash "$td/probe.sh" "$STATE/data dir" >"$STATE/log" 2>&1 || rc=$?
     [ -f "$STATE/running" ] # Every return path must start the writer again.
     if [ "$CASE" = restore-fails ]; then
         [ "$rc" -ne 0 ]
         [ -n "$(ls -A "$STATE/scratch")" ] # Keep a failed restore's backup.
-        ! grep -q 'original stats restored' "$STATE/log"
+        [ "$(grep -c 'original stats restored' "$STATE/log")" = 0 ]
         continue
     fi
     cmp -s "$STATE/original" "$STATE/data dir/stats/pool/stats"
@@ -132,8 +140,11 @@ for CASE in success transient burst-recorded join-recorded nothing-recorded pre-
     [ "$(stat -c %a "$STATE/data dir/stats/local/stratum")" = 600 ]
     [ -z "$(ls -A "$STATE/scratch")" ]
     [ "$(cat "$STATE/rows")" = 0 ]
-    if [ "$CASE" = success ] || [ "$CASE" = transient ]; then
+    if [ "$CASE" = success ] || [ "$CASE" = transient ] || [[ "$CASE" == *-history ]]; then
         [ "$rc" -eq 0 ]
+        for height in 14973050 14973051 14973052; do
+            grep -Fxq "$height $joined" "$STATE/joined"
+        done
         grep -Fxq 'p2pool-sync: bootstrap syncing=true with raw height 3' "$STATE/log"
         grep -Fxq 'p2pool-sync: served overview contains sidechain sync message' "$STATE/log"
         grep -Fxq 'p2pool-sync: synced stats clear syncing=false' "$STATE/log"
@@ -158,7 +169,7 @@ for CASE in success transient burst-recorded join-recorded nothing-recorded pre-
         [ "$rc" -ne 0 ]
     fi
 done
-echo 'selftest-p2pool-sync-fault: 14 cases passed (positive, share burst, join, lost share, pre-fix, recovery, missing evidence, raw drift, preparation, restoration, signal)'
+echo 'selftest-p2pool-sync-fault: 16 cases passed (positive, empty history, low history, share burst, join, lost share, pre-fix, recovery, missing evidence, raw drift, preparation, restoration, signal)'
 
 # Diagnostics from a failed target must be redacted before an assertion can print them.
 echo "== P2Pool syncing fault redacts failed target diagnostics before assertions =="
