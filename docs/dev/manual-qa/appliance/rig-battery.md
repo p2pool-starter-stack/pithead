@@ -140,8 +140,10 @@ mines on it through a second boot, and an identity snapshot (role, `rig.json`, a
 miner token as digests, and a seeded miner rig-id) is unchanged. No Tor runs before the check,
 after the check or after the update, and a final check without the seam reads the real release
 channel over Tor and finds Tor stopped afterwards. The leg drives the verb, not the RigForge
-token API (rigforge#684 is not landed), and the rig-id row stays red until pithead#4014
-(rigforge#680) mints ids that survive the update. Still manual: reaching the wizard again via
+token API (rigforge#684 is not landed), and the two rig-id rows are a by-design skip
+(expected-not-yet) for an absent id until pithead#4014 (rigforge#680) mints ids, when they
+become required; a replaced id or an unreadable worker config fails.
+Still manual: reaching the wizard again via
 the bootloader path (#1318) on a stick-run rig, stick wear, firmware and wall-clock on real
 USB media, and real multi-disk hardware: the fixture disk is OS-shaped and mountable, not a disk
 real firmware boots, so a firmware that prefers another disk's ESP is not modelled.*
