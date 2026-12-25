@@ -295,6 +295,15 @@ chmod 700 "$EAU/ro"
 assert_contains "a state path that cannot be recorded still loads the table" "$out" "counted and logged, none dropped"
 assert_not_contains "the unloadable state path never leaks a shell redirection error into the apply output" "$out" \
     "No such file or directory"
+mkdir -p "$EAU/empty" "$EAU/share"
+cp "$EAU/map-lan.tsv" "$EAU/share/egress-map.tsv"
+eau_run_in() { local dir="$1"; shift; PATH="$EAU/bin:$PATH" run_sourced "$dir" "$@"; }
+out=$(EAU_NFT_CAPTURE=1 PITHEAD_EGRESS_AUDIT_SHARE_MAP="$EAU/share/egress-map.tsv" PITHEAD_EGRESS_AUDIT_STATE="$EAU/share-state" eau_run_in "$EAU/empty" apply_host_egress_audit 2>&1)
+assert_contains "with no map in the install directory, apply falls back to the system share map" "$out" "counted and logged, none dropped"
+assert_contains "and the fallback map drives the render" "$(cat "$EAU/load.nft")" 'counter comment "lan"'
+rm -f "$EAU/load.nft"
+out=$(EAU_NFT_CAPTURE=1 PITHEAD_EGRESS_AUDIT_SHARE_MAP="$EAU/share/absent.tsv" PITHEAD_EGRESS_AUDIT_STATE="$EAU/share-state-absent" eau_run_in "$EAU/empty" apply_host_egress_audit 2>&1)
+assert_contains "with neither map present, apply names the render failure instead of loading nothing silently" "$out" "egress-audit:render-failed"
 
 echo "== counters: the view reports per-rule counters and the would_drop total (#4195) =="
 EAU_C=$(eau_run host_egress_audit_counters)
