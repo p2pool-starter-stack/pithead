@@ -144,12 +144,23 @@ rig_update_leg() {
 
 rig_update_route_leg() {
     local aged="$1" tag="$2" mode="$3" cid="" rec="" st="" n=0 tok tries=36 want ok_msg probe
-    probe=$(_ssh "systemctl cat rigforge-control-update-check.path >/dev/null 2>&1 && echo present || echo absent" 2>/dev/null | tr -d '\r\n')
-    if [ "$probe" != present ]; then
+    probe=$(_ssh "[ -x /opt/rigforge/rigforge.sh ] || { echo no-tree; exit 0; }; [ -f /opt/rigforge/systemd/rigforge-control-update-check.path.template ] || { echo unshipped; exit 0; }; systemctl cat rigforge-control-update-check.path >/dev/null 2>&1 && echo present || echo uninstalled" 2>/dev/null | tr -d '\r\n')
+    case "$probe" in
+    present) ;;
+    unshipped)
         it_skip_leg "RigForge POST /update-check route ($mode channel)" \
-            "the baked RigForge has no update-check unit (or the probe could not reach the rig); the leg runs once the pinned RigForge bakes the route" missing
+            "the image's RigForge predates the route; the leg runs once the pinned RigForge ships it" by-design
         return
-    fi
+        ;;
+    uninstalled)
+        bad "RigForge ships the update-check route but the rig has no rigforge-control-update-check.path unit ($mode channel)"
+        return
+        ;;
+    *)
+        bad "could not read from the rig whether its RigForge ships the update-check route ($mode channel, got: '${probe:-nothing}')"
+        return
+        ;;
+    esac
     [ "$mode" = real ] && tries=84
     tok=$(_ssh "jq -r '.ACCESS_TOKEN // \"\"' /data/rigforge/config.json" | tr -d '\r')
     cid=$(_ssh "curl -s -m 10 -X POST -H 'Authorization: Bearer $tok' http://127.0.0.1:8082/update-check | jq -r '.change_id // empty'" 2>/dev/null | tr -d '\r\n')
