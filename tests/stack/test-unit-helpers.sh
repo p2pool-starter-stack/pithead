@@ -380,6 +380,12 @@ assert_eq "provenance: an appliance debug image exports its baked record and boo
 assert_eq "provenance: an appliance release image exports no dev record" \
     "$(pg_appliance "appliance release")" \
     "PITHEAD_APPLIANCE_BRANCH= PITHEAD_APPLIANCE_BUILD_TIME= PITHEAD_APPLIANCE_COMMIT= PITHEAD_APPLIANCE_VERSION= PITHEAD_BUILD_SLOT= "
+pg_kind() {
+    # shellcheck disable=SC1091
+    (export PITHEAD_BUILD_IMAGE_TEST=1 PITHEAD_TEST_SSH_PUBKEY="$1" && set -- && source "$ROOT/os/build-image.sh" && printf '%s' "$BUILD_KIND")
+}
+assert_eq "os build: without a test SSH key the kind is release" "$(pg_kind '')" "appliance release"
+assert_eq "os build: the environment SSH key path is a debug kind" "$(pg_kind 'ssh-ed25519 AAAA t')" "appliance debug"
 for pg_var in COMMIT BRANCH BUILD_TIME VERSION; do
     assert_contains "compose hands the dashboard PITHEAD_APPLIANCE_$pg_var" "$(cat "$ROOT/docker-compose.yml")" "- PITHEAD_APPLIANCE_$pg_var=\${PITHEAD_APPLIANCE_$pg_var:-}"
 done
