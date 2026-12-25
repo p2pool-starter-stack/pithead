@@ -140,6 +140,9 @@ class MonerodRedial:
                 self._circuit_since = None
             self._tor_started = tor_started
         if not monerod.get("running"):
+            ran_again = monerod.get("started_at") not in (None, self._monerod_started)
+            if ran_again and self._pending_start is not None:
+                await self._finish_pending_start("monerod ran again")
             await self._retry_pending_start(now)
             self._reset_clocks()
             self._pending_tor_start = None

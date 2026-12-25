@@ -71,8 +71,9 @@ async def test_unconfirmed_stop_does_not_set_up_start_retries(monkeypatch):
     assert rig.docker.calls.count(("start", "monerod")) == mr.MONEROD_START_ATTEMPTS
 
 
+@pytest.mark.parametrize("seen_running", [True, False])
 @pytest.mark.asyncio
-async def test_monerod_seen_running_again_ends_the_start_retries(monkeypatch):
+async def test_monerod_that_ran_again_ends_the_start_retries(monkeypatch, seen_running):
     rig = _Rig(monkeypatch)
 
     async def stop(container, **kwargs):
@@ -90,7 +91,7 @@ async def test_monerod_seen_running_again_ends_the_start_retries(monkeypatch):
     await rig.run(mr.WATCHDOG_GRACE_SEC + mr.CHECK_INTERVAL_SEC, peers_out=0, peerless=True)
     assert rig.audits == [("peerless", "failed")]
     starts = rig.docker.calls.count(("start", "monerod"))
-    rig.monerod["running"] = True
+    rig.monerod.update(running=seen_running, started_at=900.0)
     await rig.step(peers_out=8)
     assert rig.audits == [("peerless", "failed"), ("peerless", "applied")]
     rig.monerod["running"] = False
