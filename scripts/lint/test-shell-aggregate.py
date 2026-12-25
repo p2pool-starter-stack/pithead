@@ -2,6 +2,8 @@ import itertools
 import re
 import shutil
 import subprocess
+import tempfile
+import textwrap
 from pathlib import Path
 
 BASH = shutil.which("bash") or "/bin/bash"
@@ -109,6 +111,34 @@ if not homebrew_step.startswith("\n        if: always()"):
     failures.append(
         "soak-macos: the Homebrew Bash step must run even if the system Bash step fails"
     )
+
+scripts = [
+    textwrap.dedent(block)
+    for block in re.findall(r"(?m)^        run: \|\n((?:          .*\n)+)", macos)
+]
+with tempfile.TemporaryDirectory() as scratch:
+    root = Path(scratch)
+    for path, content in (
+        ("stubs/jq", "#!/bin/sh\n"),
+        ("stubs/brew", f"#!/bin/sh\necho '{root}/prefix'\n"),
+        ("tests/os/soak-probe.sh", ""),
+    ):
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(content)
+        (root / path).chmod(0o755)
+    (root / "prefix/bin").mkdir(parents=True)
+    (root / "prefix/bin/bash").symlink_to(BASH)
+    for number, script in enumerate(scripts, 1):
+        done = subprocess.run(  # noqa: S603
+            [BASH, "-e", "-c", script],
+            cwd=root,
+            env={"PATH": f"{root}/stubs:/usr/bin:/bin", "RUNNER_TEMP": str(root / "runner")},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if done.returncode:
+            failures.append(f"soak-macos: self-test step {number} failed: {done.stderr.strip()}")
 
 gate = jobs["soak-macos-needed"]
 if not re.search(r"(?m)^    runs-on: ubuntu-latest$", gate):

@@ -287,7 +287,7 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
         run: |
-          tools="$RUNNER_TEMP/soak-tools"
+          tools="$RUNNER_TEMP/soak-tools-homebrew"
           mkdir -p "$tools"
           ln -s "$(command -v jq)" "$tools/jq"
           ln -s "$(brew --prefix bash)/bin/bash" "$tools/bash"
