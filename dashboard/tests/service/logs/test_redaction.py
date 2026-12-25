@@ -41,6 +41,10 @@ def test_whitespace_is_ascii_only_like_sed_posix_space():
     assert redaction.redact_line(line) == line
 
 
+def test_an_assignment_followed_by_another_line_is_redacted_like_sed_does():
+    assert redaction.redact_line("PASSWORD=ab\ncd") == "PASSWORD=[redacted]\ncd"
+
+
 def test_a_long_word_with_no_assignment_is_redacted_in_linear_time():
     line = "KEY" * 30000
     started = time.monotonic()

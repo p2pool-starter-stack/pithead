@@ -381,6 +381,13 @@ case "$OUT" in
 *) it_pass "the integration redact() masks a JSON tokens key too" ;;
 esac
 
+echo "== unit: every suffix redact() masks, the product redactor masks too (#4888) =="
+VOCAB="$(sed -n 's/.*\[A-Za-z0-9_\]\*(\([A-Z][A-Z0-9_|]*\)).*/\1/p' "$HERE/../lib.sh")"
+assert_contains "redact()'s KEY=value vocabulary is readable from lib.sh" "$VOCAB" "PASSWORD|"
+for _suffix in ${VOCAB//|/ }; do
+    body_redacted "X_$_suffix=<value> is redacted" "X_$_suffix=s3cr3tVocabValue" "s3cr3tVocabValue"
+done
+
 echo "== unit: a NAME=VALUE pair without a credential suffix survives (#4888) =="
 body_kept "MINOTARI_NETWORK=mainnet survives" "MINOTARI_NETWORK=mainnet" "MINOTARI_NETWORK=mainnet"
 body_kept "TZ=UTC survives" "TZ=UTC" "TZ=UTC"
