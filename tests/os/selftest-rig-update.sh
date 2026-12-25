@@ -214,6 +214,12 @@ check_has "a pending update is refused" "$out" "pending a reboot"
 check "the pending record survives the refusal" "$(state .state)" "pending"
 check "the refusal names the pending target" "$(state .to)" "9.9.9"
 
+jq -n '{state:"installed",from:"1.3.1",to:"9.9.9",ts:1}' >"$SB/rig-update.json"
+out=$(rig install)
+check_has "an installed update is refused" "$out" "pending a reboot"
+check "the installed record survives the refusal" "$(state .state)" "installed"
+check "the refusal names the installed target" "$(state .to)" "9.9.9"
+
 rm -f "$SB/rig-update.json"
 touch "$SB/.boot-gate-failures"
 out=$(rig RAUC_OTHER_STATUS=unknown install)
@@ -254,6 +260,9 @@ check_has "the inner refusal is kept over the wrapper's" "$(state .reason)" "no 
 jq -n '{state:"pending",from:"1.3.1",to:"9.9.9",ts:1}' >"$SB/rig-update.json"
 out=$(rig TOR_RC=69 check)
 check "a Tor helper failure keeps a pending record" "$(state .state)" "pending"
+jq -n '{state:"installed",from:"1.3.1",to:"9.9.9",ts:1}' >"$SB/rig-update.json"
+out=$(rig TOR_RC=69 check)
+check "a Tor helper failure keeps an installed record" "$(state .state)" "installed"
 jq -n '{state:"rolled_back",from:"2.0.0",to:"9.9.9",ts:1,reason:"x"}' >"$SB/rig-update.json"
 out=$(rig CH_API_RESPONSE="$SB/api-evil-tag.json" check)
 check "a refusal keeps a rolled_back verdict" "$(state .state)" "rolled_back"
@@ -271,7 +280,7 @@ dl=$(grep -c 'releases/download' "$SB/curl.log")
 check "an rc 28 download resumes and re-resolves the URL every attempt" "$dl" "4"
 check "every bundle request is https-only through the Tor SOCKS port" "$(grep 'releases/download' "$SB/curl.log" | grep -c -- '--proto =https --socks5-hostname 127.0.0.1:9253')" "4"
 check "the resumed download asked curl to continue" "$(grep 'releases/download' "$SB/curl.log" | grep -c -- ' -C - ')" "2"
-check "the resumed install writes the pending record" "$(state .state)" "pending"
+check "the resumed install writes the installed record" "$(state .state)" "installed"
 check "the resumed install reboots" "$(wc -l <"$tmp/reboot.log" | tr -d ' ')" "1"
 rm -f "$SB/rig-update.json"
 
@@ -298,7 +307,7 @@ rauc_n=$(grep -c "rauc install $STAGE/pithead-os-v9.9.9.raucb" "$SB/rauc.log")
 out=$(rig install)
 check_has "the good install reboots to the spare slot" "$(cat "$tmp/reboot.log")" "reboot"
 check "the install ran rauc install once" "$(($(grep -c "rauc install $STAGE/pithead-os-v9.9.9.raucb" "$SB/rauc.log") - rauc_n))" "1"
-check "the pending record names the intent" "$(state .state)" "pending"
+check "the installed record names the intent" "$(state .state)" "installed"
 check "the pending record carries the target version" "$(state .to)" "9.9.9"
 check "the bundle is deleted after the install" "$(staged)" "0"
 
@@ -311,10 +320,26 @@ printf '2.0.0\n' >"$SB/VERSION"
 jq -n '{state:"pending",from:"2.0.0",to:"9.9.9",ts:1}' >"$SB/rig-update.json"
 yes x | head -c 10 >"$STAGE/pithead-os-v9.9.9.raucb"
 out=$(rig boot-record)
+check_has "an interrupted write is reported as not finished" "$out" "did not finish"
+check "the interrupted verdict is in the status file" "$(state .state)" "interrupted"
+check_has "the interrupted record names the unfinished write" "$(state .reason)" "interrupted before the spare slot was written"
+case "$(state .reason)" in
+*"miner never came up"*)
+    FAILURES=$((FAILURES + 1))
+    echo "selftest-rig-update: FAIL: an interrupted write must not blame the miner — got [$(state .reason)]" >&2
+    ;;
+*) PASSES=$((PASSES + 1)) ;;
+esac
+check "the unfinished slot was marked bad" "$(grep -c 'rauc status mark-bad other' "$SB/rauc.log")" "1"
+check "the interrupted boot swept the staged bundle" "$(staged)" "0"
+
+jq -n '{state:"installed",from:"2.0.0",to:"9.9.9",ts:1}' >"$SB/rig-update.json"
+yes x | head -c 10 >"$STAGE/pithead-os-v9.9.9.raucb"
+out=$(rig boot-record)
 check_has "the fallback boot records the rollback" "$out" "never committed"
 check "the fallback verdict is in the status file" "$(state .state)" "rolled_back"
 check_has "the fallback names the reason" "$(state .reason)" "miner never came up"
-check "the failed slot was marked bad" "$(grep -c 'rauc status mark-bad other' "$SB/rauc.log")" "1"
+check "the failed slot was marked bad again" "$(grep -c 'rauc status mark-bad other' "$SB/rauc.log")" "2"
 check "the fallback boot swept the staged bundle" "$(staged)" "0"
 
 if [ "$FAILURES" -ne 0 ]; then

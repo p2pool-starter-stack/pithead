@@ -41,17 +41,17 @@ On request only, never on a schedule. A request names no URL: the rig fetches th
 
 - The rig installs with `pithead os-update -y --reboot`, which writes the idle slot and then reboots. The reboot interrupts mining for the length of the boot.
 - On the new slot the rig branch of `os/overlay/pithead-boot` commits as soon as `xmrig.service` is active. Nothing checks hashing or pool reachability. This is by design, and it is the only gate a delivered bundle passes.
-- If the miner never comes up, the slot stays uncommitted and the next boot returns to the previous slot, with the reason recorded; #4018 proves that return on the stick KVM leg.
+- If the miner never comes up, the slot stays uncommitted and the next boot returns to the previous slot, with the reason recorded; #4018 proves that return on the stick KVM leg. If power is lost while the slot is being written, the next boot finds the record still `pending` and settles it as `interrupted` instead, so a write that never finished is not reported as a failed boot.
 - `rig.json`, the `ACCESS_TOKEN`, the role and settings live on `/data` and are unchanged by the swap.
 
 ### Status file
 
 The rig keeps its last request outcome in `/data/pithead/rig-update.json` (`$PWD/rig-update.json` on the rig checkout), written by `pithead rig-update` before the reboot and settled by the rig branch of `pithead-boot` on the next boot through `pithead rig-update boot-record`. Fields:
 
-- `state` — `pending` (written after the bundle verified and before the spare slot is written, so a status file that cannot be written aborts the install before anything changes; settled by the next boot, or replaced by `refused` if the slot write fails), `refused` (a refusal — the running slot was untouched and the rig kept mining), `updated` (the pending slot booted with the miner up and committed), or `rolled_back` (the miner never came up there; the bootloader fell back and the failed slot was marked bad).
-- `from`, `to` — the running version at the time and the target version, bare `X.Y.Z`; `to` is the version a pending install is waiting on, and a pending record blocks a new install until the reboot settles it. A refusal, including a failure of the Tor helper (clock, bootstrap or lock), never overwrites a `pending` record or a `rolled_back` verdict.
+- `state` — `pending` (written after the bundle verified and before the spare slot is written, so a status file that cannot be written aborts the install before anything changes; replaced by `installed` once the slot write succeeds, or by `refused` if the slot write fails), `installed` (the slot write succeeded and the rig is rebooting to boot it; settled by the next boot), `refused` (a refusal — the running slot was untouched and the rig kept mining), `updated` (the written slot booted with the miner up and committed), `rolled_back` (the written slot booted without the miner; the bootloader fell back and the failed slot was marked bad), or `interrupted` (the next boot found `pending` still in place, so the slot write never completed — power may have been lost mid-write — and the rig never booted the new slot; the slot is marked bad).
+- `from`, `to` — the running version at the time and the target version, bare `X.Y.Z`; `to` is the version a pending or installed update is waiting on, and such a record blocks a new install until the reboot settles it. A refusal, including a failure of the Tor helper (clock, bootstrap or lock), never overwrites a `pending` or `installed` record or a `rolled_back` or `interrupted` verdict.
 - `ts` — Unix seconds of the last state change.
-- `reason` — present on refusals and on `rolled_back`: the one-line why, the same text printed to the console. The journal carries the same lines.
+- `reason` — present on refusals and on `rolled_back` and `interrupted`: the one-line why, the same text printed to the console. The journal carries the same lines.
 
 A status read is what the feed (#4014) surfaces; the file is plain JSON, world-readable, and lives on `/data`, so it survives the slot swap.
 
