@@ -483,7 +483,10 @@ re-mint command has a 30-second limit and a two-second forced-kill grace, shorte
 to the remaining deadline. The deadline governs the health verdict and repairs,
 not RAUC's subsequent slot commit. A timed-out probe cannot commit a slot,
 and a failed Caddy restart must succeed before the next health verdict can pass.
-The rollback cause retains the probe name or unhealthy container. Console writes are
+The rollback cause names the probe that timed out in the last check, or the unhealthy
+container; a probe that times out does not erase the last completed result. After the
+deadline, the network-only commit needs a completed doctor and status result, and its
+Tor check has the same 30-second limit. Console writes are
 best-effort, and a missing console does not stop the journal message or health gate.
 A gate that passes in its first minute prints no progress line.
 If the stack does not start, or the machine fails to boot, **the machine

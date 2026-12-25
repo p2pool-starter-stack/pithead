@@ -45,14 +45,38 @@ boot_status_blocking() {
     grep -E '(✗|⚠.*UNHEALTHY)' "$BOOT_STATUS_LOG" 2>/dev/null |
         sed -E 's/^[[:space:]]*(✗|⚠)[[:space:]]+([^[:space:]]+)[[:space:]]+/container \2: /'
 }
+gate_timed_out() { [ "$1" = 124 ] || [ "$1" = 137 ]; }
 boot_status() {
-    local t
+    local t result=0
     t=$(mktemp "${BOOT_STATUS_LOG}.pithead.XXXXXXXXXX") || return 1
-    chmod 600 -- "$t" && mv -f -- "$t" "$BOOT_STATUS_LOG" || {
+    chmod 600 -- "$t" || {
         rm -f -- "$t"
         return 1
     }
-    gate_run status env PITHEAD_BOOT_GATE=1 ./pithead status >"$BOOT_STATUS_LOG" 2>&1
+    gate_run status env PITHEAD_BOOT_GATE=1 ./pithead status >"$t" 2>&1 || result=$?
+    if gate_timed_out "$result" && [ -s "$BOOT_STATUS_LOG" ] && [ -z "$(BOOT_STATUS_LOG=$t boot_status_blocking)" ]; then
+        rm -f -- "$t"
+        return "$result"
+    fi
+    mv -f -- "$t" "$BOOT_STATUS_LOG" || {
+        rm -f -- "$t"
+        return 1
+    }
+    return "$result"
+}
+boot_doctor() {
+    local t result=0
+    t=$(mktemp "${BOOT_DOCTOR_JSON}.pithead.XXXXXXXXXX") || return 124
+    gate_run doctor env PITHEAD_BOOT_GATE=1 ./pithead doctor --json >"$t" 2>/dev/null || result=$?
+    if gate_timed_out "$result"; then
+        rm -f -- "$t"
+        return "$result"
+    fi
+    mv -f -- "$t" "$BOOT_DOCTOR_JSON" || {
+        rm -f -- "$t"
+        return 124
+    }
+    return "$result"
 }
 boot_status_ready() {
     boot_status && ! grep -q 'health check pending' "$BOOT_STATUS_LOG" && [ -z "$(boot_status_blocking)" ]
@@ -68,13 +92,11 @@ gate_ready() {
     gate_answer_is_dashboard "$1" "$2" || return 1
     local doctor_result=0
     gate_doctor_ran=1
-    gate_run doctor env PITHEAD_BOOT_GATE=1 ./pithead doctor --json >"$BOOT_DOCTOR_JSON" 2>/dev/null || doctor_result=$?
-    case "$doctor_result" in
-    124 | 137)
+    boot_doctor || doctor_result=$?
+    if gate_timed_out "$doctor_result"; then
         gate_doctor_ran=0
         return 1
-        ;;
-    esac
+    fi
     [ "$doctor_result" -eq 0 ] || return 1
     boot_status_ready
 }
@@ -152,10 +174,10 @@ schema_hold_release() {
         echo "pithead-boot: FAULT — the committed slot could not restart the dashboard to run its deferred database migrations; run 'docker compose restart dashboard' from /data/pithead" >&2
 }
 gate_tor_transport_verdict() {
-    local cid info state health BOOT_TOR_VERDICT=down
-    cid=$(docker compose ps -aq tor 2>/dev/null | head -n 1)
+    local cid info state health BOOT_TOR_VERDICT=down gate_deadline=''
+    cid=$(gate_run tor docker compose ps -aq tor 2>/dev/null | head -n 1)
     [ -n "$cid" ] || { printf 'down\n'; return 0; }
-    info=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid" 2>/dev/null)
+    info=$(gate_run tor docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid" 2>/dev/null)
     [ -n "$info" ] || { printf 'down\n'; return 0; }
     state=${info%% *}
     health=${info##* }
@@ -214,7 +236,7 @@ boot_publish_os_update_verdict() {
     rm -f "$OS_INFLIGHT"
 }
 gate_network_advisory_commit() {
-    local gs gh gp target rs rargs=() code size blocked verdict gate_deadline=''
+    local gs gh gp target rs rargs=() code size blocked verdict gate_deadline='' probe_result=0
     IFS='|' read -r gs gh gp <<<"$(gate_url)"
     target=$(gate_target_url "$gs" "$gh" "$gp")
     rs=$(gate_resolve_spec "$gh" "$gp")
@@ -222,8 +244,11 @@ gate_network_advisory_commit() {
     read -r code size <<<"$(gate_probe_header | gate_run dashboard curl --header @- -kso /dev/null -w '%{http_code} %{size_download}' --max-time 5 \
         --noproxy '*' --connect-to '::127.0.0.1:' "${rargs[@]}" "$target" 2>/dev/null)"
     gate_answer_is_dashboard "${code:-000}" "${size:-0}" || return 1
-    gate_run doctor env PITHEAD_BOOT_GATE=1 ./pithead doctor --json >"$BOOT_DOCTOR_JSON" 2>/dev/null || true
-    boot_status || true
+    boot_doctor || probe_result=$?
+    ! gate_timed_out "$probe_result" || return 1
+    probe_result=0
+    boot_status || probe_result=$?
+    ! gate_timed_out "$probe_result" || return 1
     blocked=$(boot_status_blocking)
     verdict=$(gate_tor_transport_verdict)
     gate_blocked_only_by_network "$verdict" "$blocked" || return 1

@@ -350,9 +350,11 @@ gate_wait_started=$SECONDS
 gate_deadline=$((gate_wait_started + BOOT_GATE_WAIT_SECONDS))
 echo "pithead-boot: health gate started; deadline $BOOT_GATE_WAIT_SECONDS seconds"
 gate_attempt=0
+rm -f "$BOOT_DOCTOR_JSON" "$BOOT_STATUS_LOG"
 while [ "$SECONDS" -lt "$((gate_deadline - 2))" ]; do
     gate_attempt=$((gate_attempt + 1))
     gate_doctor_ran=0 gate_pass=0
+    gate_timeout_reason=''
     gate_probe_dashboard
     if gate_ready "${code:-000}" "${size:-0}"; then
         gate_pass=1

@@ -5,6 +5,10 @@ _bnv_verdict() {
     (
         # shellcheck disable=SC1091
         source "$ROOT/os/overlay/pithead-boot-stack-health"
+        timeout() {
+            shift 2
+            "$@"
+        }
         docker() {
             case "$*" in
             "compose ps -aq tor") printf '%s' "$BNV_PS" ;;
