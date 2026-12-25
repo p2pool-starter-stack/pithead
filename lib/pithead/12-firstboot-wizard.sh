@@ -278,7 +278,7 @@ firstboot_wizard() {
                 # Same isolation the other two validator calls use: a fresh bash so the
                 # validator's own error() exit cannot take this loop with it, and CONFIG_FILE
                 # (readonly) is aimed by the env var rather than reassigned.
-                if ! post_err=$(PITHEAD_CONFIG_FILE="$candidate" PITHEAD_CONFIG_SET=1 bash -c "source '${BASH_SOURCE[0]}' && parse_and_validate_config" 2>&1); then
+                if ! post_err=$(PITHEAD_CONFIG_FILE="$candidate" PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_CARRIED_TOR_EGRESS=1 bash -c "source '${BASH_SOURCE[0]}' && parse_and_validate_config" 2>&1); then
                     printf '%s' "$post_err" | tail -c 300 | wizard_spool_publish "$spool" error.txt cat
                     wizard_publish_retry_config "$spool" "$candidate" "$installer" 2>/dev/null
                     clear_setup_candidate "$candidate" "${candidate}.bak-1x" || true
