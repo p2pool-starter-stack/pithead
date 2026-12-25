@@ -169,7 +169,7 @@ upg_abort_tail() {
             remove_deactivated_profile_containers() { :; }
             resolve_pull_policy() { echo never; }
             compose_up() {
-                printf 'Container p2pool Started\ndependency failed to start: container \033[31mtor\033[0m is unhealthy\n\n Container monerod Started\n\033[1;33m[WARNING]\033[0m rename tor\n'
+                printf 'Container p2pool Started\ndependency failed to start: container \033[31mtor\033[0m is unhealthy\n\n Container monerod Started\n\033[1;33m[WARNING]\033[0m rename tor\n0123456789ab\n'
                 return 1
             }
         fi

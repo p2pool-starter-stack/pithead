@@ -1890,7 +1890,7 @@ the new containers leaves the previous ones as they were; once they are started,
 unhealthy service on the versioned layout restarts the previous release's stack. In place, the
 containers already recreated run the new images and any others stay on the previous ones. When the new
 containers fail to start or a service stays unhealthy, the last line of the log gives Compose's own
-reason or names every service that was not healthy, with its status. On a host, the result keeps the
+reason or names whichever of the dashboard, P2Pool and Tor was not healthy, with its status. On a host, the result keeps the
 recovery command separate from the upgrade log. On an appliance, the card labels the tail as the
 machine's own log and does not show the host-only command or backup paths. There is no automatic
 rollback for an in-place upgrade — the images of the previous release stay on disk, and
