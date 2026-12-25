@@ -49,7 +49,10 @@ def test_negative_chunk_size_is_refused_before_the_body_is_buffered():
             with conn:
                 conn.settimeout(5)
                 while b"\r\n\r\n" not in request:
-                    request.extend(conn.recv(65536))
+                    data = conn.recv(65536)
+                    if not data:
+                        return
+                    request.extend(data)
                 conn.sendall(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-1\r\n")
                 try:
                     if not conn.recv(1):
