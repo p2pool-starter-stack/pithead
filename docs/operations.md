@@ -320,7 +320,9 @@ when the rules are live but the unit is not enabled, and FAILs when the rules ar
 dashboard learns the same state from `pithead-egress.timer`, which runs `pithead egress-status`
 every two minutes, and alerts when the rules go missing while the stack runs. Each boot unit
 records the checkout that installed it in a `# pithead-owner=` line; `uninstall` and a firewall
-opt-out keep a unit whose owner is another checkout that still exists, and log that they did. See
+opt-out keep a unit whose owner is another checkout that still exists, and log that they did. A
+superseded version directory kept for rollback counts as such a checkout: to remove its unit, apply
+once from the current directory with the firewall on, then opt out or uninstall. See
 [Privacy › Enforced fail-closed](privacy.md#enforced-fail-closed-not-just-configured-270).
 
 ---

@@ -204,6 +204,20 @@ un_out=$(
 assert_contains "uninstall completes beside a sibling's unit" "$un_out" "Uninstalled."
 assert_eq "uninstall leaves a sibling checkout's unit in place" "$([ -e "$EB_UNIT" ] && echo present)" "present"
 rmdir "$EB/sibling"
+eb_run remove_tor_egress_boot_unit >/dev/null 2>&1
+assert_eq "a unit whose owning checkout is gone is removed" "$([ -e "$EB_UNIT" ] && echo present)" ""
+
+EB_ODD="$EB/live stack user@corp+x"
+mkdir -p "$EB_ODD"
+cp "$EB/.env" "$EB_ODD/.env"
+PITHEAD_ENGINE=docker PITHEAD_APPLIANCE=0 PITHEAD_UNIT_DIR="$EB/units" PATH="$EB/bin:$PATH" \
+    run_sourced "$EB_ODD" apply_tor_egress_firewall >/dev/null 2>&1
+assert_contains "a checkout path with a space, @ and + is recorded as owner" "$(cat "$EB_UNIT")" "# pithead-owner=$(cd "$EB_ODD" && pwd -P)"
+printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=false\n' >"$EB/.env"
+eb_run apply_tor_egress_firewall >/dev/null 2>&1
+assert_eq "and a sibling's opt-out leaves its unit in place" "$([ -e "$EB_UNIT" ] && echo present)" "present"
+printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"
+rm -rf "$EB_ODD" "$EB_UNIT"
 
 echo "== doctor: live rules without the boot unit are not reported as reboot-safe (#2460) =="
 eb_doctor() {

@@ -20,7 +20,7 @@ TOR_EGRESS_BOOT_UNIT="pithead-egress.service"
 boot_unit_owner() {
     local p
     p=$(pwd -P 2>/dev/null) || return 0
-    [[ "$p" =~ ^[A-Za-z0-9._/-]+$ ]] || return 0
+    [[ "$p" != *$'\n'* ]] || return 0
     printf '%s' "$p"
 }
 
@@ -35,7 +35,7 @@ resolve_owner_path() {
 
 boot_unit_owner_dir() {
     local owner_dir
-    owner_dir=$(sed -n 's|^# pithead-owner=\(/.*\)$|\1|p' "$1" 2>/dev/null | head -n 1)
+    owner_dir=$(LC_ALL=C sed -n 's|^# pithead-owner=\(/.*\)$|\1|p' "$1" 2>/dev/null | head -n 1)
     [ -n "$owner_dir" ] || return 0
     resolve_owner_path "$owner_dir"
 }
@@ -157,7 +157,7 @@ remove_tor_egress_boot_unit() {
     unit_dir=$(control_unit_dir)
     [ -e "$unit_dir/$TOR_EGRESS_BOOT_UNIT" ] || return 0
     if boot_unit_foreign "$unit_dir/$TOR_EGRESS_BOOT_UNIT"; then
-        log "Keeping $TOR_EGRESS_BOOT_UNIT: it belongs to another checkout ($(boot_unit_owner_dir "$unit_dir/$TOR_EGRESS_BOOT_UNIT")), which still needs it at boot."
+        log "Keeping $TOR_EGRESS_BOOT_UNIT: it belongs to another checkout ($(boot_unit_owner_dir "$unit_dir/$TOR_EGRESS_BOOT_UNIT")) that still exists. To take it over, apply here with the protection on."
         return 0
     fi
     sudo systemctl disable "$TOR_EGRESS_BOOT_UNIT" >/dev/null 2>&1 || true
