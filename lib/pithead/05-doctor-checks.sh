@@ -117,6 +117,13 @@ check_appliance_firewall_optout() {
     dr_warn "config.json sets network.tor_egress_firewall=false, which the appliance does not allow: the firewall is enforced anyway. Remove the key or set it to true."
 }
 
+check_monero_remote_host() {
+    local host refusal
+    host=$(jq -r 'select(.monero.mode == "remote") | .monero.remote.host // empty' "$CONFIG_FILE" 2>/dev/null) || return 0
+    [ -n "$host" ] && refusal=$(monero_remote_host_refusal "$host") || return 0
+    dr_warn "$refusal"
+}
+
 # The Memory section's HugePages verdict. A pool counts as reserved only when it holds this
 # machine's budget (hugepages_decision_pages: the full 3072 pages, or the appliance's recorded
 # reduced pool), and never less than P2Pool's own RandomX pages — any non-zero pool used to read

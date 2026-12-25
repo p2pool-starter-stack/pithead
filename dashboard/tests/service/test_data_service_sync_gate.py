@@ -244,6 +244,24 @@ class TestSyncGateDecision:
         svc.docker_control.start.assert_not_called()
         assert svc.miner_released is False
 
+    @pytest.mark.parametrize("host", ["node.example", "9.9.9.9"])
+    async def test_a_refused_node_address_releases_and_never_reads_down(self, host):
+        svc, _, proxy = _make_service()
+        proxy.get_workers.return_value = {"workers": []}
+        svc.monero_health.ever_up = True
+        svc.monero_health.down_after = svc.monero_health.recovery_after = 0
+        with (
+            patch.object(logs_mod, "MONERO_NODE_HOST", host),
+            patch.object(logs_mod, "MONERO_RPC_URL", f"http://{host}:18081"),
+            patch.object(logs_mod._monero_client, "get_sync_status", return_value=None),
+        ):
+            reading = await logs_mod.get_monero_sync_status()
+        for _ in range(3):
+            await self._iterate(svc, _TARI_SYNCED, monero_sync=reading)
+        assert svc.miner_released is True
+        assert svc.monero_health.down is False
+        assert svc.monero_health.healthy is True
+
 
 async def test_migration_reset_with_real_persisted_release(tmp_path, monkeypatch):
     from mining_dashboard.service.storage_service import StateManager

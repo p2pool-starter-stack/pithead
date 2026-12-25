@@ -8,6 +8,23 @@ is_valid_host() {
     [[ "$1" =~ ^[A-Za-z0-9.:_-]{1,253}$ ]]
 }
 
+is_private_ip_literal() {
+    python3 -I -c '
+import ipaddress, sys
+try:
+    a = ipaddress.ip_address(sys.argv[1])
+except ValueError:
+    sys.exit(1)
+a = getattr(a, "ipv4_mapped", None) or a
+sys.exit(not (a.is_private or a in ipaddress.ip_network("100.64.0.0/10")))
+' "$1"
+}
+
+monero_remote_host_refusal() {
+    ! is_private_ip_literal "$1" || return 1
+    printf 'monero.remote.host "%s" is not a private IP address (10.x, 172.16-31.x, 192.168.x, 100.64-127.x or fc00::/7). Set the private IP address of the node on the Configuration view, or in config.json and run ./pithead apply.' "$1"
+}
+
 # A bare TCP port, 1–65535, no leading zero. Used to validate dashboard.port (#740) before it is
 # rendered into the Caddyfile site address — the digits-only shape also guarantees no space/newline/`{`
 # can slip in and break the Caddyfile or inject a directive, the same threat is_valid_host guards for

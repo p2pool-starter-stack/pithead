@@ -26,7 +26,10 @@ def _health(health):
         health = {**health, "reasons": ["Node is syncing — no at-tip verdict"]}
     elif level == "unknown":
         why = (
-            "Node not answering — see its down status"
+            "Not read: monero.remote.host is not a private IP address. "
+            "Set the node's private IP address on the Configuration view"
+            if health.get("refused")
+            else "Node not answering — see its down status"
             if health.get("reachable") is False
             else "Peers not visible right now — no health verdict"
         )
