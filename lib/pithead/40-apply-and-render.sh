@@ -165,6 +165,7 @@ apply() {
         esac
     done
     [ "$porcelain" -eq 1 ] && [ "$dry_run" -eq 0 ] && error "--porcelain only makes sense with --dry-run."
+    PITHEAD_STRICT_REMOVED_KEYS=1
 
     require_env
     if [ "$dry_run" -eq 1 ]; then
