@@ -36,11 +36,7 @@ rig_egress_audit_leg() {
     rig_egress_audit_unit_check "on its first boot"
     ea_loader=$(_ssh "if test -r /data/rigforge/util/host-egress-audit.sh; then echo present; else echo absent; fi" 2>/dev/null | tr -d '\r\n') || ea_loader=""
     case "$ea_loader" in
-    present) ;;
-    absent)
-        it_skip_leg "rig egress audit second setup pass" "the baked RigForge tree has no util/host-egress-audit.sh (rigforge#910), so its setup pass does not touch the audit table" missing
-        return
-        ;;
+    present | absent) ;;
     *)
         bad "could not read whether the rig's RigForge tree carries its egress audit loader (${ea_loader:-unreadable})"
         return
@@ -50,9 +46,10 @@ rig_egress_audit_leg() {
     ea_wd0=$(host_egress_audit_would_drop "$ea_tbl")
     ea_again=$(_ssh "cd /data/pithead && PITHEAD_ENGINE=podman timeout 900 ./pithead local-miner 2>&1" 2>/dev/null | tr -d '\r') || ea_again=""
     info "  second setup pass audit lines: $(printf '%s\n' "$ea_again" | grep -iF 'egress audit table' | os_redact_addr | tr '\n' '|' | cut -c1-300)"
-    case "$ea_again" in
-    *"Host egress audit table already loaded (inet pithead_egress_audit)"*) ok "a second setup pass leaves the live audit table alone (already loaded)" ;;
-    *) bad "the second setup pass did not report the audit table already loaded" ;;
+    case "$ea_loader:$ea_again" in
+    present:*"Host egress audit table already loaded (inet pithead_egress_audit)"*) ok "a second setup pass leaves the live audit table alone (already loaded)" ;;
+    present:*) bad "the second setup pass did not report the audit table already loaded" ;;
+    *) info "  the baked RigForge tree has no egress audit loader (rigforge#910): its setup pass reports nothing about the table" ;;
     esac
     ea_h1=$(rig_egress_audit_handle)
     ea_wd1=$(host_egress_audit_would_drop "$(_ssh "nft list table inet pithead_egress_audit 2>&1" 2>/dev/null | tr -d '\r')")

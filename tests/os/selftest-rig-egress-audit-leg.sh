@@ -5,8 +5,8 @@ OS_RUN_SUITE=1
 SERIAL=$(mktemp)
 # shellcheck source=tests/os/lib/core.sh
 source "$HERE/lib/core.sh"
-# shellcheck source=tests/integration/lib/skip-accounting.sh
-source "$HERE/../integration/lib/skip-accounting.sh"
+# shellcheck source=tests/os/host-egress-audit-boot-verdict.sh
+source "$HERE/host-egress-audit-boot-verdict.sh"
 # shellcheck source=tests/os/rig-egress-audit-leg.sh
 source "$HERE/rig-egress-audit-leg.sh"
 TRACE=$(mktemp)
@@ -55,28 +55,25 @@ LINE='Log-only host egress audit table loaded (inet pithead_egress_audit) — ou
     rig_egress_audit_unit_check() { :; }
     _ssh() {
         case "$1" in
+        "nft -a list table"*) printf 'table inet pithead_egress_audit { # handle 16\n' ;;
         "nft list table"*) printf 'table inet pithead_egress_audit {\n chain output { type filter hook output priority 0; counter packets 3 bytes 9 comment "would_drop"\n }\n}\n' ;;
         *host-egress-audit.sh*) printf '%s\n' "$EA_LOADER" ;;
         *local-miner*) printf 'unexpected second pass\n' ;;
         esac
     }
-    IT_SKIPPED_LEGS=0
-    IT_SKIPPED_MISSING=0
     EA_LOADER=absent
     : >"$TRACE"
-    rig_egress_audit_leg 2>/dev/null
-    [ "$IT_SKIPPED_LEGS" = 1 ] || exit 1
-    [ "$IT_SKIPPED_MISSING" = 1 ] || exit 1
-    ! grep -q 'second setup pass' "$TRACE" || exit 1
+    rig_egress_audit_leg
+    grep -q '^ok the second setup pass kept the same audit table' "$TRACE" || exit 1
+    ! grep -q 'already loaded' "$TRACE" || exit 1
     EA_LOADER=""
     : >"$TRACE"
-    rig_egress_audit_leg 2>/dev/null
-    [ "$IT_SKIPPED_LEGS" = 1 ] || exit 1
+    rig_egress_audit_leg
     grep -q "^bad could not read whether the rig's RigForge tree carries its egress audit loader" "$TRACE" || exit 1
+    ! grep -q 'second setup pass' "$TRACE" || exit 1
     EA_LOADER=present
     : >"$TRACE"
-    rig_egress_audit_leg 2>/dev/null
-    [ "$IT_SKIPPED_LEGS" = 1 ] || exit 1
+    rig_egress_audit_leg
     grep -q '^bad the second setup pass did not report the audit table already loaded' "$TRACE" || exit 1
 ) || {
     cat "$TRACE"
