@@ -95,7 +95,7 @@ migration_wait_for_mining() { # <guest timestamp>; fresh readings must show adva
     return 1
 }
 
-migration_mining_deadline_evidence() { # <guest timestamp>; guest state when the mining wait expired
+migration_mining_deadline_evidence() {
     printf '     --- post-commit mining deadline: guest state at the deadline (#4357) ---\n'
     SSH_TIMEOUT=60 _ssh "podman inspect p2pool xmrig-proxy --format '{{.Name}} {{.State.Status}} {{.State.Health.Status}}' 2>/dev/null || true
 systemctl is-active xmrig 2>/dev/null || true
