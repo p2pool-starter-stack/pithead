@@ -8087,6 +8087,7 @@
       "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [
+        "dashboard/mining_dashboard/helper/http.py",
         "tests/os/soak-local.py",
         "tests/os/soak-probe.sh",
         "tests/os/soak-read.sh",
