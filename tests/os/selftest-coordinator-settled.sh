@@ -54,7 +54,6 @@ info() { :; }
             ;;
         esac
     }
-    # 600 s per reading, so an unfinished wait reaches its deadline at once; frozen while it finishes.
     date() {
         local now
         now=$(cat "$work/clock")
@@ -78,7 +77,6 @@ info() { :; }
     done
 )
 
-# The shipped leg against a fake appliance whose `up` cannot restore Caddy.
 mkdir "$work/bin" "$work/guest"
 cat >"$work/bin/podman" <<'SH'
 #!/usr/bin/env bash
@@ -102,7 +100,6 @@ chmod +x "$work/bin/podman" "$work/bin/timeout" "$work/guest/pithead"
 sed "s|^cd /data/pithead\$|cd '$work/guest'|" "$here/container-restart-leg.sh" >"$work/container-restart-leg.sh"
 grep -Fq "cd '$work/guest'" "$work/container-restart-leg.sh" || fail 'the leg fixture did not leave /data/pithead'
 : >"$work/trace"
-# Like the real _ssh, stderr goes to a side file that no row prints.
 _ssh() { PATH="$work/bin:$PATH" bash -c "$1" 2>"$SSH_ERR"; }
 rc=0
 SCRIPT_DIR="$work" _stack_container_restart_leg >"$work/out" || rc=$?

@@ -132,11 +132,10 @@ _stack_run_integration() {
 
 # Provision a remote-node coordinator guest (#2062) from an ALREADY-BUILT image: boot it, submit
 # the remote-node wizard config, wait for the credentials handoff, wait for the stack to release
-# on /api/state, then wait for dashboard+caddy+p2pool to actually be running and for provisioning
-# to finish. Leaves $ip at the guest; sets dash_user/dash_pass (module-global on purpose — every
-# caller reads them straight off this call, the same convention $ip already uses). Two callers now
-# (#2063's rig share leg is the second), which is what earns this its own function rather than
-# living inline in phase_stack.
+# on /api/state, then wait for dashboard+caddy+p2pool to actually be running. Leaves $ip at the
+# guest; sets dash_user/dash_pass (module-global on purpose — every caller reads them straight off
+# this call, the same convention $ip already uses). Two callers now (#2063's rig share leg is the
+# second), which is what earns this its own function rather than living inline in phase_stack.
 # rc 1 = reported via bad(), the caller decides what that costs it.
 _provision_remote_node_coordinator() { # <image> <monero-host> <rpc> <zmq> <user> <password> <tari-host> <grpc>
     local img="$1" mh="$2" rpc="$3" zmq="$4" mu="$5" mp="$6" th="$7" grpc="$8"
@@ -258,7 +257,6 @@ _provision_remote_node_coordinator() { # <image> <monero-host> <rpc> <zmq> <user
         bad "coordinator containers never came up (running: '${names:-none}')"
         return 1
     fi
-    # First-boot `up` is still verifying containers after they are listed, so removing one now fails provisioning.
     if provisioning_settled 900 && ! provisioning_setup_failed; then
         ok "coordinator: provisioning finished before anything touches the stack ($(provisioning_state))"
     else
