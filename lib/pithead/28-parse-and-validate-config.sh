@@ -3,9 +3,9 @@ validate_network_subnet() {
     10.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].* | 192.168.* | 100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].*) return 0 ;;
     esac
     if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ]; then
-        error "network.subnet must be in 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10 — the ranges the dashboard dials without a proxy (got \"$NETWORK_SUBNET\")."
+        error "network.subnet must be in 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10 — the ranges the dashboard dials without a proxy (got \"${NETWORK_PREFIX}.0/24\")."
     fi
-    warn "network.subnet \"$NETWORK_SUBNET\" is outside 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 and 100.64.0.0/10; the dashboard cannot dial it without a proxy. Change it with setup or apply."
+    warn "network.subnet \"${NETWORK_PREFIX}.0/24\" is outside 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 and 100.64.0.0/10; the dashboard cannot dial it without a proxy. Change it with setup or apply."
 }
 
 parse_and_validate_config() {
