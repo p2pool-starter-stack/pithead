@@ -86,11 +86,11 @@ if [ "$(cat "$FAKE/dashboard")" = up ]; then
     n=6
     [ "$(cat "$FAKE/ttl")" = 0 ] || n=${AFTER:-3}
     for ((i = 0; i < n; i++)); do
-        echo '@ - - [21/Dec/2026:02:22:37 +0000] "GET /containers/tor/json HTTP/1.1" 200 8599 "" "Python/3.11 aiohttp/3.14.5"'
-        echo '@ - - [21/Dec/2026:02:22:37 +0000] "GET /containers/caddy/json HTTP/1.1" 200 7963 "" "Python/3.11 aiohttp/3.14.5"'
+        echo '@ - - [time] "GET /containers/tor/json HTTP/1.1" 200 8599 "" "Python/3.11 aiohttp/3.14.5"'
+        echo '@ - - [time] "GET /containers/caddy/json HTTP/1.1" 200 7963 "" "Python/3.11 aiohttp/3.14.5"'
     done
 fi
-[ "$(cat "$FAKE/proxy")" != up ] || echo '@ - - [21/Dec/2026:02:22:56 +0000] "GET /_ping HTTP/1.1" 200 2 "" "Wget"'
+[ "$(cat "$FAKE/proxy")" != up ] || echo '@ - - [time] "GET /_ping HTTP/1.1" 200 2 "" "Wget"'
 FAKE
 chmod +x "$work/bin/"*
 export REPO="$ROOT" FAKE="$work/state"
