@@ -364,7 +364,7 @@ boot_progress_case() (
     unset SECONDS
     SECONDS=600
     gate_doctor_ran=0 gate_advisory="" hold_chain=0 migration_fingerprint="" OS_INFLIGHT="$SANDBOX/absent-inflight"
-    gate_target=fixture gate_resolve_args=()
+    gate_target=fixture gate_resolve_args=() BOOT_DOCTOR_JSON="$SANDBOX/absent-doctor" BOOT_STATUS_LOG="$SANDBOX/absent-status"
     BOOT_GATE_WAIT_SECONDS=960 code=503 size=1
     probe_seconds="$2"
     gate_probe_header() { :; }

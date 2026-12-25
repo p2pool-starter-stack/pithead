@@ -38,9 +38,10 @@ BOOT_DOCTOR_JSON=/run/pithead-boot-doctor.json
 fail_boot() {
     echo "pithead-boot: $1 — slot left uncommitted so A/B fallback stays armed" >&2
     local status_problems
-    if [ ! -s "$BOOT_STATUS_LOG" ] && [ "${gate_timeout_reason:-}" != status ]; then local gate_deadline='' && boot_status || true; fi
-    if [ -n "${gate_timeout_reason:-}" ]; then
-        echo "pithead-boot: health probe exceeded its time budget: $gate_timeout_reason" >&2
+    local gate_deadline='' probe_problem="${gate_timeout_reason:-}"
+    [ "$probe_problem" = status ] || boot_status || true
+    if [ -n "$probe_problem" ]; then
+        echo "pithead-boot: health probe exceeded its time budget: $probe_problem" >&2
     fi
     status_problems=$(boot_status_blocking)
     if [ "${gate_remint_state:-}" = restart-pending ]; then
@@ -50,11 +51,8 @@ fail_boot() {
     if [ -n "${OS_INFLIGHT:-}" ] && [ -f "$OS_INFLIGHT" ] && command -v jq >/dev/null 2>&1; then
         local doctor_msgs='[]'
         [ -s "$BOOT_DOCTOR_JSON" ] && doctor_msgs=$(jq -c '[.checks[]? | select(.status == "fail") | .message]' "$BOOT_DOCTOR_JSON" 2>/dev/null || echo '[]')
-        if [ -n "${gate_timeout_reason:-}" ]; then
-            doctor_msgs=$(jq -cn --argjson checks "$doctor_msgs" --arg probe "$gate_timeout_reason" '$checks + ["Health probe exceeded its time budget: " + $probe]')
-        fi
-        jq --argjson d "$doctor_msgs" --arg s "$status_problems" \
-            '.gate = "failed" | .blocking = ($d + (if $s == "" then [] else ($s | split("\n")) end))' \
+        jq --argjson d "$doctor_msgs" --arg s "$status_problems" --arg p "$probe_problem" \
+            '.gate = "failed" | .blocking = ($d + (if $s == "" then [] else ($s | split("\n")) end) + (if $p == "" then [] else ["Health probe exceeded its time budget: " + $p] end))' \
             "$OS_INFLIGHT" >"$OS_INFLIGHT.tmp" 2>/dev/null && mv -f "$OS_INFLIGHT.tmp" "$OS_INFLIGHT" || rm -f "$OS_INFLIGHT.tmp"
     fi
     local n=0

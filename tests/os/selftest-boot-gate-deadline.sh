@@ -173,7 +173,7 @@ printf '{"to":"fault"}\n' >"$scratch/inflight.json"
 printf '{"checks":[]}\n' >"$BOOT_DOCTOR_JSON"
 printf '  ⚠ dashboard UNHEALTHY\n' >"$BOOT_STATUS_LOG"
 for failures in 1 2; do
-    rm -f "$scratch/rebooted"
+    rm -f "$scratch/rebooted" "$scratch/extra-status"
     result=0
     (
         BOOT_FAIL_COUNT="$scratch/failure-count"
@@ -187,14 +187,14 @@ for failures in 1 2; do
     ) >"$scratch/recovery-$failures.log" 2>&1 || result=$?
     [ "$result" -eq 1 ] || fail 'failed boot returned success'
     [ "$(cat "$scratch/failure-count")" = "$failures" ] || fail 'failure budget changed'
-    [ ! -e "$scratch/extra-status" ] || fail 'recovery ran another probe after expiry'
+    [ -e "$scratch/extra-status" ] || fail 'recovery did not refresh the container status'
     if [ "$failures" -eq 1 ]; then
         [ -e "$scratch/rebooted" ] || fail 'first failure did not reboot'
     else
         [ ! -e "$scratch/rebooted" ] || fail 'fallback failure rebooted again'
     fi
 done
-jq -e '.blocking | index("Health probe exceeded its time budget: doctor") != null and index("container dashboard: UNHEALTHY") != null and index("container caddy: certificate restart failed") != null' \
+jq -e '.blocking == ["container dashboard: UNHEALTHY", "container caddy: certificate restart failed", "Health probe exceeded its time budget: doctor"]' \
     "$scratch/inflight.json" >/dev/null || fail 'fallback lost its retained cause'
 printf '{"to":"fault"}\n' >"$scratch/inflight.json"
 : >"$BOOT_STATUS_LOG"
@@ -216,6 +216,19 @@ STUB
 ) >"$scratch/refused.log" 2>&1 || true
 jq -e '.blocking | index("container dashboard: UNHEALTHY") != null' "$scratch/inflight.json" >/dev/null ||
     fail 'a refused dashboard fault boot recorded no cause'
+printf '{"to":"fault"}\n' >"$scratch/inflight.json"
+printf '  ⚠ tor UNHEALTHY\n' >"$BOOT_STATUS_LOG"
+(
+    cd "$scratch/stack"
+    BOOT_FAIL_COUNT="$scratch/stale-count"
+    OS_INFLIGHT="$scratch/inflight.json"
+    gate_deadline=$SECONDS
+    gate_timeout_reason=''
+    PITHEAD_REBOOT_CMD=true
+    fail_boot 'the stack never became healthy (serving + doctor + status)' || true
+) >"$scratch/stale.log" 2>&1 || true
+jq -e '.blocking == ["container dashboard: UNHEALTHY"]' "$scratch/inflight.json" >/dev/null ||
+    fail 'the rollback cause named an earlier fault instead of the current one'
 (
     cd "$scratch/stack"
     gate_deadline=$SECONDS
