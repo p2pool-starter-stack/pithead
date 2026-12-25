@@ -6,7 +6,10 @@ work=$(mktemp -d)
 restore_caddy() {
     local rc=0
     podman rm -f caddy >/dev/null 2>&1 || rc=1
-    timeout 90 ./pithead up >/dev/null 2>&1 || rc=1
+    timeout 90 ./pithead up >"$work/up" 2>&1 || {
+        rc=1
+        tail -n 5 "$work/up" >&2
+    }
     return "$rc"
 }
 on_exit() {
@@ -76,7 +79,7 @@ if [ "$doctor_rc" -ne 1 ] || ! grep -Fq 'caddy is restarting or restarted during
     exit 1
 fi
 
-if ! restore_caddy >"$work/restore" 2>&1; then
+if ! restore_caddy; then
     echo 'restart detection leg: restoring caddy failed' >&2
     exit 1
 fi

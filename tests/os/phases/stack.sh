@@ -132,10 +132,11 @@ _stack_run_integration() {
 
 # Provision a remote-node coordinator guest (#2062) from an ALREADY-BUILT image: boot it, submit
 # the remote-node wizard config, wait for the credentials handoff, wait for the stack to release
-# on /api/state, then wait for dashboard+caddy+p2pool to actually be running. Leaves $ip at the
-# guest; sets dash_user/dash_pass (module-global on purpose — every caller reads them straight off
-# this call, the same convention $ip already uses). Two callers now (#2063's rig share leg is the
-# second), which is what earns this its own function rather than living inline in phase_stack.
+# on /api/state, then wait for dashboard+caddy+p2pool to actually be running and for provisioning
+# to finish. Leaves $ip at the guest; sets dash_user/dash_pass (module-global on purpose — every
+# caller reads them straight off this call, the same convention $ip already uses). Two callers now
+# (#2063's rig share leg is the second), which is what earns this its own function rather than
+# living inline in phase_stack.
 # rc 1 = reported via bad(), the caller decides what that costs it.
 _provision_remote_node_coordinator() { # <image> <monero-host> <rpc> <zmq> <user> <password> <tari-host> <grpc>
     local img="$1" mh="$2" rpc="$3" zmq="$4" mu="$5" mp="$6" th="$7" grpc="$8"
@@ -257,19 +258,26 @@ _provision_remote_node_coordinator() { # <image> <monero-host> <rpc> <zmq> <user
         bad "coordinator containers never came up (running: '${names:-none}')"
         return 1
     fi
+    # First-boot `up` is still verifying containers after they are listed, so removing one now fails provisioning.
+    if provisioning_settled 900 && ! provisioning_setup_failed; then
+        ok "coordinator: provisioning finished before anything touches the stack ($(provisioning_state))"
+    else
+        bad "coordinator: provisioning never finished, or its setup failed ($(provisioning_state))"
+        return 1
+    fi
 }
 
 _stack_container_restart_leg() {
     local payload out rc=0
     payload=$(base64 <"$SCRIPT_DIR/container-restart-leg.sh" | tr -d '\n')
     out=$(mktemp)
-    SSH_TIMEOUT=480 _ssh "printf %s '$payload' | base64 -d | bash" >"$out" 2>&1 || rc=$?
+    SSH_TIMEOUT=480 _ssh "printf %s '$payload' | base64 -d | bash 2>&1" >"$out" || rc=$?
     if [ "$rc" -eq 0 ] && grep -Fq 'restart detection leg: PASS' "$out"; then
         ok "status and doctor detect an observed Caddy crash loop and recover after restoration (#3391)"
     else
         [ "$rc" -ne 0 ] || rc=1
         bad "status and doctor did not prove Caddy crash-loop detection and recovery (#3391, exit $rc)"
-        sed 's/\x1b\[[0-9;]*m//g' "$out" | tail -n 20
+        os_redact_addr <"$out" | sed 's/\x1b\[[0-9;]*m//g' | tail -n 20
     fi
     rm -f "$out"
     return "$rc"
