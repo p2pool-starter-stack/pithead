@@ -98,6 +98,7 @@ ensure_stratum_tls_cert() {
     rm -f "$PROXY_TLS_DIR/key.pem" "$PROXY_TLS_DIR/cert.pem"
     command -v openssl >/dev/null 2>&1 ||
         error "p2pool.stratum_tls is true but openssl is not installed — it is needed once, to generate the stratum certificate."
+    [ -w "$PROXY_TLS_DIR" ] || sudo chown "$(id -u)" "$PROXY_TLS_DIR"
     log "Generating the stratum TLS certificate — self-signed; rigs pin its fingerprint..."
     (
         umask 077
