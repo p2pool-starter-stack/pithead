@@ -411,7 +411,7 @@ test("AdoptRigForm: a prefilled rig_id rides the previewed config", async () => 
 });
 
 test("AdoptRigForm: a malformed rig_id is refused before any request", async () => {
-  const inst = adoptForm({ rigId: "not-hex" });
+  const inst = adoptForm({ rigId: "0a1b2c3d4e5f60718293a4b5c6d7e8f9" }); inst.state.rigId = "not-hex";
   inst.state.token = TOKEN;
   await withFetchSequence([], async (calls) => {
     await inst.adopt();

@@ -134,6 +134,23 @@ parse_and_validate_config() {
     *) error "network.subnet must be an X.Y.Z.0/24 block (got \"$NETWORK_SUBNET\")." ;;
     esac
     is_ipv4 "${NETWORK_PREFIX}.0" || error "network.subnet is not a valid IPv4 /24 (got \"$NETWORK_SUBNET\")."
+    subnet_octet_a="${NETWORK_PREFIX%%.*}"
+    subnet_octet_b="${NETWORK_PREFIX#*.}"
+    subnet_octet_b="${subnet_octet_b%%.*}"
+    subnet_bad=0
+    case "$subnet_octet_a" in
+    10) ;;
+    172) { [ "$subnet_octet_b" -ge 16 ] && [ "$subnet_octet_b" -le 31 ]; } || subnet_bad=1 ;;
+    192) [ "$subnet_octet_b" = 168 ] || subnet_bad=1 ;;
+    100) { [ "$subnet_octet_b" -ge 64 ] && [ "$subnet_octet_b" -le 127 ]; } || subnet_bad=1 ;;
+    *) subnet_bad=1 ;;
+    esac
+    if [ "$subnet_bad" = 1 ]; then
+        if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ]; then
+            error "network.subnet must be in a private range the dashboard can dial unproxied: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10 (got \"$NETWORK_SUBNET\")."
+        fi
+        warn "network.subnet \"$NETWORK_SUBNET\" is outside the private ranges the dashboard can dial unproxied (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10); fix it in config.json and re-run apply."
+    fi
     TOR_EGRESS_FIREWALL=$(normalize_bool "$(config_bool '.network.tor_egress_firewall' true)")
     if [ "$TOR_EGRESS_FIREWALL" != true ] && is_appliance; then
         if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ]; then

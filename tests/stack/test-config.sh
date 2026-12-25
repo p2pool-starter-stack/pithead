@@ -701,3 +701,4 @@ case "$render_out" in
 esac
 unset RSUT render_out
 source "$HERE/config/version.sh"
+source "$HERE/config/subnet.sh"
