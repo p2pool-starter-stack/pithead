@@ -1,8 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# network.subnet dialability: setup and apply refuse a subnet the dashboard cannot dial
-# without a proxy, while a stored config outside the accepted ranges still renders on update.
-# Sourced by tests/stack/run.sh immediately after test-config.sh, which builds the val sandbox.
 
 echo "== unit: validate_network_subnet =="
 for prefix in 10.0.0 172.16.0 172.28.0 172.31.0 192.168.0 100.64.0 100.127.0; do NETWORK_PREFIX="$prefix" run_sourced "$SANDBOX" validate_network_subnet >/dev/null 2>&1; assert_rc "dialable subnet accepted: $prefix" "$?" "0"; done
