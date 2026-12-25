@@ -272,7 +272,6 @@ RUN mkdir -p /etc/ssh/sshd_config.d \
 # below live in the image's /etc and presets never touch existing state. systemd-firstboot
 # would likewise re-run per boot and can prompt on the console for anything it finds unset —
 # masked: this image bakes its own locale/timezone, and the console password is pithead's.
-# htpdate's daemon polls its default web servers; only the units that call the command need it.
 RUN mkdir -p /etc/systemd/system-preset \
     && printf 'disable *\n' > /etc/systemd/system-preset/00-pithead.preset \
     && systemctl mask systemd-firstboot.service tor.service tor@default.service htpdate.service

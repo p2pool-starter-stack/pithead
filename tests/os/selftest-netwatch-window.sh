@@ -149,7 +149,7 @@ out=$(netwatch_window_abort 2>&1)
 [ -z "$out" ] && ok "an abort with no open window records nothing" || bad "abort of no window emitted: $out"
 [ "$FAIL" = 0 ] && ok "red netwatch rows never entered the phase counters (fail=$FAIL)" || bad "netwatch rows leaked into FAIL: $FAIL"
 
-htpdate_row() { # <is-enabled> <is-active>
+htpdate_row() {
     (
         HTP_ENABLED=$1 HTP_ACTIVE=$2
         _ssh() { case "$1" in *is-enabled*) echo "$HTP_ENABLED" ;; *) echo "$HTP_ACTIVE" ;; esac }
