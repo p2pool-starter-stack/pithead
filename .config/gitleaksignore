@@ -51,3 +51,6 @@ b499f15e7cbec47749aa9ac25e71bc833287cf5c:tests/integration/selftest/selftest-res
 # Synthetic secret fixtures in the first #4679 selftest commit; the current file builds them at run time and carries no finding.
 fcd646e108ddfe3828a6459337f2e573610d4395:tests/integration/selftest/selftest-sync-timeout-diagnostics.sh:generic-api-key:19
 fcd646e108ddfe3828a6459337f2e573610d4395:tests/integration/selftest/selftest-sync-timeout-diagnostics.sh:generic-api-key:22
+# Synthetic password fixtures in the #4890 commit 55b0734c3; the current files build the value in a variable and carry no finding.
+55b0734c3b731160ec1aa3cd768361606fa84f58:tests/os/selftest-monerod-evidence.sh:generic-api-key:13
+55b0734c3b731160ec1aa3cd768361606fa84f58:tests/integration/selftest/selftest-bundle-redact-log.sh:generic-api-key:343

@@ -1,6 +1,8 @@
 # shellcheck shell=bash
 # shellcheck source=tests/os/lib/redact-addr.sh
 source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
+# shellcheck source=tests/os/proxy-workers-leg.sh
+source "${BASH_SOURCE[0]%/*}/../proxy-workers-leg.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
 # The stack phase (#2062): tests/integration/run.sh (the DIY gate, what release-gate.yml runs)
 # has never once run against the appliance runtime — podman through the docker shim, read-only
@@ -303,6 +305,7 @@ phase_stack() {
     _stack_run_integration "lifecycle, fault-injection, hardening, auth-fail-closed" \
         --scenario remote-main-secure-tari "${remote_extra[@]}" \
         --lifecycle --fault-injection --hardening --auth-fail-closed
+    _stack_proxy_workers_leg
     # Two more parity rows from #2062's table are deliberately NOT driven here, because this guest
     # cannot satisfy their inputs and a row that cannot pass proves nothing where it sits:
     #   * remote-tari-main-secure sets monero.mode=local (tests/integration/scenarios.sh), so it
