@@ -323,8 +323,9 @@ separate from outbound routing.
 ### Performance
 
 Local Monero and Tari nodes keep using clearnet after initial sync, including Monero transaction
-broadcasts. P2Pool, XvB, notifications, release checks and price feeds dial directly. Peers and
-service providers see the host IP. The egress firewall and Tor auto-heal are off by default.
+broadcasts. P2Pool and XvB donation mining dial directly, so their peers and pools see the host IP.
+The dashboard's alerts, release checks and price feeds still use Tor. The egress firewall and Tor
+auto-heal are off by default.
 Inbound onion services remain available independently of outbound routing.
 
 ### Balance
