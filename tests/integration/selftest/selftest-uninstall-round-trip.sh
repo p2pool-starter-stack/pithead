@@ -17,7 +17,7 @@ eval "$(extract run_uninstall_round_trip)"
 INTEGRATION_RUN_SUITE=1 source "$HERE/../lib/run-lifecycle-wallet-fixture.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-uninstall-systemd.sh
 source "$HERE/../lib/run-uninstall-systemd.sh" || exit $?
-# shellcheck disable=SC2034 # read by the extracted functions and rx
+# shellcheck disable=SC2034
 IT_MODE=local KEPT_SNAPSHOT_SUDO=""
 
 T="$(mktemp -d)"
