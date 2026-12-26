@@ -560,6 +560,14 @@ that volume, or move `tari.data_dir` to a larger one, and run `upgrade` again. I
 container exists (for example after `./pithead down`), `upgrade` cannot tell which version wrote
 the database, so a shortfall is a warning instead.
 
+That migration is one-way. When an upgrade on the [versioned layout](#the-deploy-box-layout) cannot
+start the new stack or see it become healthy, `upgrade` restarts the previous release on the same
+data directories, and the new Tari node may already have begun migrating its database. The restart
+does not undo that, and starting the older Tari node on a database in that state is not tested. If
+the failed upgrade crossed a Tari major and the restored `tari` container does not become healthy,
+fix what the upgrade reported and run `./pithead upgrade` again from the new version's directory
+instead of staying on the previous release.
+
 On a release install with the release public key on disk (`cosign.pub`, shipped in every signed
 bundle), `upgrade` verifies each image's cosign signature before pulling and aborts on any failure.
 There is nothing to install for this: the verifier runs as a digest-pinned container, so Docker —
