@@ -23,7 +23,7 @@ Read **Before you upgrade** first: seven cases need a change before or right aft
 
 ### Before you upgrade
 
-1. **Alerts to a LAN host by name** (webhook or ntfy, such as `http://alerts.lan/...`, used with `notifications.tor: false`): change the address to the host's private IP. A name is always sent over Tor and will not reach a LAN host.
+1. **Alerts to a LAN host by name** (webhook or ntfy, such as `http://alerts-server/...`, used with `notifications.tor: false`): change the address to the host's private IP. A name is always sent over Tor and will not reach a LAN host.
 2. **If `config.json` has `notifications.tor`**: delete the key. `true` is dropped for you; any other value stops `apply`, and upgrades drop it with a warning, so alerts that went direct will go over Tor.
 3. **Appliance reached over IPv6 only**: give it an IPv4 address. The wired interface no longer takes IPv6 from router advertisements or DHCPv6.
 4. **Appliance with `network.tor_egress_firewall: false`**: the firewall is now enforced anyway. Anything that relied on direct outbound traffic stops. Remove the key before upgrading and before taking a backup: after the upgrade, dashboard saves are refused until it is removed, removing it must be saved together with another change, and a backup that holds it cannot be restored (#4928).
