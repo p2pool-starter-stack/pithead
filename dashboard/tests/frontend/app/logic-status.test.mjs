@@ -21,7 +21,7 @@ const _byLabel = (state) => Object.fromEntries(heroKpis(state).map((k) => [k.lab
 test('heroKpis: surfaces the six headline numbers under stable labels, in order', () => {
     assert.deepEqual(
         heroKpis(_heroState()).map((k) => k.label),
-        ['Total Hashrate', 'Shares in Window', 'Raffle Eligible', 'Blocks Found', 'XvB Tier', 'Mining Mode'],
+        ['Total Hashrate (live)', 'Shares in Window', 'Raffle Eligible', 'Blocks Found', 'XvB Tier', 'Mining Mode'],
     );
 });
 
@@ -29,18 +29,18 @@ test('heroKpis: the raffle slots vanish while XvB is disabled — no N/A dead we
     // The mode badge says XvB is off, once; the band should not repeat it as two empty KPIs.
     assert.deepEqual(
         heroKpis(_heroState({ xvb_calc: { enabled: false } })).map((k) => k.label),
-        ['Total Hashrate', 'Shares in Window', 'Blocks Found', 'Mining Mode'],
+        ['Total Hashrate (live)', 'Shares in Window', 'Blocks Found', 'Mining Mode'],
     );
     // A payload without the section at all (old server) behaves like disabled — never a crash.
     assert.deepEqual(
         heroKpis(_heroState({ xvb_calc: undefined })).map((k) => k.label),
-        ['Total Hashrate', 'Shares in Window', 'Blocks Found', 'Mining Mode'],
+        ['Total Hashrate (live)', 'Shares in Window', 'Blocks Found', 'Mining Mode'],
     );
 });
 
 test('heroKpis: wires each KPI to its build_state field', () => {
     const k = _byLabel(_heroState());
-    assert.equal(k['Total Hashrate'].value, '10.50 kH/s');   // hashrate.total
+    assert.equal(k['Total Hashrate (live)'].value, '10.50 kH/s');
     assert.equal(k['Shares in Window'].value, 5);            // shares_window.count
     assert.equal(k['Raffle Eligible'].value, 'Yes');         // raffle_eligible.label
     assert.equal(k['Blocks Found'].value, 42);               // pool.blocks
@@ -75,7 +75,7 @@ test('heroKpis: mode colour follows the server mode_variant token', () => {
 
 test('heroKpis: total is accent-coloured; blocks and tier carry no colour class', () => {
     const k = _byLabel(_heroState());
-    assert.equal(k['Total Hashrate'].cls, 'text-accent');
+    assert.equal(k['Total Hashrate (live)'].cls, 'text-accent');
     assert.equal(k['Blocks Found'].cls, '');
     assert.equal(k['XvB Tier'].cls, '');
 });

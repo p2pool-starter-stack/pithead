@@ -24,7 +24,8 @@ check() {
 
 row() {
     jq -cn --arg n "$1" --arg s "$2" --arg m "$3" --argjson h15 "$4" --argjson h60 "$5" --argjson t "$6" \
-        '{name:$n,status:$s,mining:{state:$m,pool:"pool.example:3399"},h15:$h15,h60:$h60,telemetry_h60:$t}'
+        --argjson live "${7:-null}" --argjson stale "${8:-false}" \
+        '{name:$n,status:$s,mining:{state:$m,pool:"pool.example:3399"},h15:$h15,h60:$h60,proxy_h15:$h15,proxy_h60:$h60,telemetry_h10:$t,telemetry_live:$live,rigforge:{stale:$stale}}'
 }
 state() {
     local alive="$1" total="$2" badge="$3"
@@ -33,10 +34,10 @@ state() {
         '{proxy_workers:$alive,hashrate:{total:$total},workers:$rows,badges:(if $badge == "" then [] else [{text:$badge,variant:"bad"}] end)}'
 }
 
-here="$(state 2 "3.00 kH/s" "" "$(row rig1 online mining_here 1000 900 1200)" "$(row rig2 online mining_here 2000 1900 2100)")"
-moved="$(state 1 "2.00 kH/s" "" "$(row rig1 online on_backup 0 0 1200)" "$(row rig2 online mining_here 2000 1900 2100)")"
+here="$(state 2 "2.80 kH/s" "" "$(row rig1 online mining_here 1000 900 1200)" "$(row rig2 online mining_here 2000 1900 2100)")"
+moved="$(state 1 "1.90 kH/s" "" "$(row rig1 online on_backup 0 0 1200)" "$(row rig2 online mining_here 2000 1900 2100)")"
 blended="$(state 2 "3.20 kH/s" "" "$(row rig1 online on_backup 0 0 1200)" "$(row rig2 online mining_here 2000 1900 2100)")"
-alive_blended="$(state 2 "2.00 kH/s" "" "$(row rig1 online on_backup 0 0 1200)" "$(row rig2 online mining_here 2000 1900 2100)")"
+alive_blended="$(state 2 "1.90 kH/s" "" "$(row rig1 online on_backup 0 0 1200)" "$(row rig2 online mining_here 2000 1900 2100)")"
 fallback="$(state 1 "900.00 H/s" "" "$(row rig1 online mining_here 0 900 1200)")"
 paused_one="$(state 1 "2.00 kH/s" "Mining paused here: stratum closed, 1 rig on backup pool" "$(row rig1 online on_backup 0 0 1200)" "$(row rig2 online mining_here 2000 1900 2100)")"
 paused_wrong="$(state 1 "2.00 kH/s" "Mining paused here: stratum closed, 2 rigs on backup pool" "$(row rig1 online on_backup 0 0 1200)")"
@@ -48,6 +49,19 @@ check "a moved rig drops out of both aggregates" 0 _failover_aggregates_json "$m
 check "telemetry blended into Total Hashrate is refused" refused _failover_aggregates_json "$blended"
 check "a moved rig still counted in Workers Alive is refused" refused _failover_aggregates_json "$alive_blended"
 check "the 1m fallback is what the total uses" 0 _failover_aggregates_json "$fallback"
+live_rig="$(row rig1 online mining_here 5000 50000 15000 15000)"
+check "the rig's own live rate is what the total uses" 0 _failover_aggregates_json "$(state 1 "15.00 kH/s" "" "$live_rig")"
+check "the obsolete 10-minute total is refused over a live rate" refused _failover_aggregates_json "$(state 1 "5.00 kH/s" "" "$live_rig")"
+check "the proxy 1m rate is refused over a live rate" refused _failover_aggregates_json "$(state 1 "50.00 kH/s" "" "$live_rig")"
+proxy_rig="$(row rig1 online mining_here 5000 50000 null)"
+check "without a live rate the proxy 1m rate is what the total uses" 0 _failover_aggregates_json "$(state 1 "50.00 kH/s" "" "$proxy_rig")"
+check "without a live rate the 10-minute total is refused" refused _failover_aggregates_json "$(state 1 "5.00 kH/s" "" "$proxy_rig")"
+zero_rig="$(row rig1 online mining_here 4000 4000 0 0)"
+check "a rig measuring 0 H/s counts 0" 0 _failover_aggregates_json "$(state 1 "0.00 H/s" "" "$zero_rig")"
+check "a measured 0 replaced by the proxy rate is refused" refused _failover_aggregates_json "$(state 1 "4.00 kH/s" "" "$zero_rig")"
+check "a live rate taken from a stale RigForge feed is refused" refused _failover_aggregates_json "$(state 1 "15.00 kH/s" "" "$(row rig1 online mining_here 5000 50000 15000 15000 true)")"
+check "a live rate that is not the rig's own reading is refused" refused _failover_aggregates_json "$(state 1 "15.00 kH/s" "" "$(row rig1 online mining_here 5000 50000 9000 15000)")"
+check "a moved rig's live rate stays out of the total" 0 _failover_aggregates_json "$(state 1 "1.90 kH/s" "" "$(row rig1 online on_backup 0 0 9000 9000)" "$(row rig2 online mining_here 2000 1900 2100)")"
 check "malformed totals are refused" refused _failover_aggregates_json '{"proxy_workers":1,"hashrate":{"total":"n/a"},"workers":[]}'
 check "banner names one rig singular" 0 _failover_banner_matches "$paused_one"
 check "banner with the wrong rig count is refused" refused _failover_banner_matches "$paused_wrong"
