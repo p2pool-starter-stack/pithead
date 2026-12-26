@@ -23,21 +23,6 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   the intent lands in `rig-update.json` on `/data` and the boot settles the verdict — self-commit and
   `updated`, or fallback with the failed slot marked bad and a `rolled_back` record (#4013).
 
-### Changed
-
-- Bump the Tari node and wallet to v6.3.0-mainnet, digest-pinned, and move the vendored gRPC schema
-  to the v6.3.0 tag (`c0055e8`). The wallet now handles SIGTERM, and its stop timeout rises from 10
-  to 60 seconds so the shutdown can finish instead of ending in SIGKILL (#2919, tari#8063); a
-  wallet that does not exit makes a stop, restart, upgrade or apply wait that long. Upstream removed
-  the template-registration and validator-eviction-proof RPCs, which no dashboard caller uses. The
-  v6.3.0 payout wallet migrates
-  its database on first start, one way: it can mark previously imported outputs invalid, and an
-  older wallet cannot read the result. Going back to an earlier Pithead version (an appliance
-  slot fallback, or starting the kept previous directory on a Docker install) is a downgrade of
-  that database; recover by clearing the wallet volume and rescanning from
-  `tari.payout_scan_birthday`. The release that carries this pin must declare a data migration
-  (`PITHEAD_DATA_MIGRATION=true`) in its appliance bundle.
-
 ### Removed
 
 - The `notifications.tor` config key. Webhook and ntfy alerts always ride Tor, except to a private IP literal, which is posted directly. The key is dropped at `true` with one log line. Any other value stops `apply` with a message naming the key; the boot render, `setup`, `backup` and restore drop it with a warning instead, so an appliance update does not fail on it. See [Configuration › Removed settings](docs/configuration.md#removed-settings) (#4708).
@@ -47,6 +32,17 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - Monero is updated from v0.18.5.1 to v0.18.5.5. The node's published RPC port now refuses
   `get_transaction_pool`, so a tool of your own that calls it there stops working. Pithead's own
   services do not call it (#4953).
+- Bump the Tari node and wallet to v6.3.0-mainnet, digest-pinned, and move the vendored gRPC schema
+  to the v6.3.0 tag (`c0055e8`). The wallet now handles SIGTERM, and its stop timeout rises from 10
+  to 60 seconds so the shutdown can finish instead of ending in SIGKILL (#2919, tari#8063); a wallet
+  that does not exit makes a stop, restart, upgrade or apply wait that long. Upstream removed the
+  template-registration and validator-eviction-proof RPCs, which no dashboard caller uses. The
+  v6.3.0 payout wallet migrates its database on first start, one way: it can mark previously
+  imported outputs invalid, and an older wallet cannot read the result. Going back to an earlier
+  Pithead version (an appliance slot fallback, or starting the kept previous directory on a Docker
+  install) is a downgrade of that database; recover by clearing the wallet volume and rescanning
+  from `tari.payout_scan_birthday`. The release that carries this pin must declare a data migration
+  (`PITHEAD_DATA_MIGRATION=true`) in its appliance bundle.
 
 ### Fixed
 
