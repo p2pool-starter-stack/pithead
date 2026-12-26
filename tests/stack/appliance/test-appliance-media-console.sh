@@ -66,12 +66,47 @@ def leg(cmd, feed):
 read_key = ["bash", "-c", 'source "$1"; media_read_key 2', "_", src]
 c1, o1, r1, _ = leg(read_key, b"a")
 _, o2, r2, _ = leg(read_key, b"n")
-_, _, r3, a3 = leg(["timeout", "1", "bash", "-c", 'source "$1"; media_read_key 30', "_", src], b"")
+def kill_leg():
+    m, s = pty.openpty()
+    env = dict(os.environ, PITHEAD_MEDIA_TTY=os.ttyname(s))
+    p = subprocess.Popen(["bash", "-c", 'source "$1"; media_read_key 30', "_", src], env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+    time.sleep(0.5)
+    kids = {}
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            stat = open(f"/proc/{pid}/stat", "rb").read().rsplit(b")", 1)[1].split()
+            kids.setdefault(int(stat[1]), []).append(int(pid))
+        except Exception:
+            pass
+    leaf = None
+    stack = list(kids.get(p.pid, []))
+    while stack:
+        pid = stack.pop()
+        try:
+            if b"read -r -t" in open(f"/proc/{pid}/cmdline", "rb").read():
+                leaf = pid
+                break
+        except Exception:
+            pass
+        stack.extend(kids.get(pid, []))
+    if leaf is None:
+        p.kill()
+        p.communicate()
+        os.close(m); os.close(s)
+        return -1, 0
+    os.kill(leaf, 9)
+    p.communicate(timeout=10)
+    after = bool(termios.tcgetattr(s)[3] & termios.ICANON)
+    os.close(m); os.close(s)
+    return p.returncode, int(after)
+r3, a3 = kill_leg()
 print(f"canon={c1} a={o1}:{r1} n={o2}:{r2} killed_rc={r3} canon_after_kill={a3}")
 PY
 )
 assert_contains "control: the test pty is in canonical mode, where a plain byte read would wait for Enter" "$mc_pty" "canon=1 "
 assert_contains "a bare 'a' on a canonical console is delivered at once by the bounded read" "$mc_pty" " a=a:0 "
 assert_contains "a bare 'n' on a canonical console is delivered at once by the bounded read" "$mc_pty" " n=n:0 "
-assert_contains "a read killed by the outer bound leaves the console canonical (the login prompt stays usable)" "$mc_pty" "killed_rc=124 canon_after_kill=1"
+assert_contains "a read killed mid-flight leaves the console canonical (the login prompt stays usable)" "$mc_pty" "killed_rc=1 canon_after_kill=1"
 rm -f "$STUCK_TTY" "$PRESENT_STATE"
