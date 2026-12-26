@@ -583,7 +583,9 @@ integrated into an image and the full battery runs.
 The branch mechanics are the DIY doc's ([releasing.md](releasing.md#branch-mechanics)): the prep
 commit carries the version bump and draft notes, and the final cut commit refreshes and dates
 those notes on `develop`. `main` fast-forwards only when `release.sh` publishes the tag. Both
-channels share the final cut commit, one version and one GitHub Release.
+channels share the final cut commit, one version and one GitHub Release. For a release
+[cut beside `develop`](releasing.md#cutting-a-release-beside-develop), the final cut commit is the
+release commit on the version branch, and its heading carries the planned release day.
 
 1. On the cut date, land the final cut commit: refresh the top `CHANGELOG.md` section for every
    operator-visible change included since prep and set its heading to the current UTC date.
