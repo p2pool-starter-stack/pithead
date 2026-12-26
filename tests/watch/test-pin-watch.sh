@@ -134,17 +134,17 @@ proto_report() {
     printf '%s|%s|%s' "$failed" "$stale" "$ST_ROW"
 }
 ST_LOCAL_BUILD_RC=0 ST_UPSTREAM_BUILD_RC=0 ST_BUF_BREAKING_RC=0
-st "matching Tari protos render current in the weekly report" "$(proto_report)" "0|0|tari gRPC schema \`f42e14d\` \`v6.0.0\` compatible"
+st "matching Tari protos render current in the weekly report" "$(proto_report)" "0|0|tari gRPC schema \`c0055e8\` \`v6.0.0\` compatible"
 ST_BUF_BREAKING_RC=100
-st "a node-side deletion renders breaking drift" "$(proto_report)" "0|1|tari gRPC schema \`f42e14d\` \`v6.0.0\` **breaking drift**"
+st "a node-side deletion renders breaking drift" "$(proto_report)" "0|1|tari gRPC schema \`c0055e8\` \`v6.0.0\` **breaking drift**"
 ST_BUF_BREAKING_RC=0
-st "a node-side addition stays compatible" "$(proto_report)" "0|0|tari gRPC schema \`f42e14d\` \`v6.0.0\` compatible"
+st "a node-side addition stays compatible" "$(proto_report)" "0|0|tari gRPC schema \`c0055e8\` \`v6.0.0\` compatible"
 ST_BUF_BREAKING_RC=1
-st "a failed comparison keeps its own unchecked report" "$(proto_report)" "1|0|tari gRPC schema \`f42e14d\` \`v6.0.0\` **schema comparison failed — NOT checked**"
+st "a failed comparison keeps its own unchecked report" "$(proto_report)" "1|0|tari gRPC schema \`c0055e8\` \`v6.0.0\` **schema comparison failed — NOT checked**"
 ST_UPSTREAM_BUILD_RC=1 ST_BUF_BREAKING_RC=0
-st "a failed upstream build renders unchecked in the weekly report" "$(proto_report)" "1|0|tari gRPC schema \`f42e14d\` \`v6.0.0\` **upstream schema fetch/build failed — NOT checked**"
+st "a failed upstream build renders unchecked in the weekly report" "$(proto_report)" "1|0|tari gRPC schema \`c0055e8\` \`v6.0.0\` **upstream schema fetch/build failed — NOT checked**"
 ST_UPSTREAM_BUILD_RC=0 ST_LOCAL_BUILD_RC=100
-st "a local parse failure keeps its own unchecked report" "$(proto_report)" "1|0|tari gRPC schema \`f42e14d\` \`v6.0.0\` **vendored schema build failed — NOT checked**"
+st "a local parse failure keeps its own unchecked report" "$(proto_report)" "1|0|tari gRPC schema \`c0055e8\` \`v6.0.0\` **vendored schema build failed — NOT checked**"
 st "the real weekly report invokes the Tari proto row" "$(grep -c '^add_tari_proto_row$' "$0")" "1"
 st "the weekly report states the static-binary CVE gap (#4277)" \
     "$(static_binary_gap_note)" \

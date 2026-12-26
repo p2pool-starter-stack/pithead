@@ -162,11 +162,9 @@ services:
     command: ["python3", "/fakes/fake_tari_wallet.py", "--grpc-port", "18143", "--control-port", "18153"]
     volumes: ["../fakes:/fakes:ro"]
 
-  # The real image and health script: the wrapper rejects a missing secret, then the harness
-  # keeps the container alive long enough for Docker to record the failed gRPC healthcheck.
   tari-wallet-broken:
     profiles: [wallet-health]
-    image: ghcr.io/tari-project/minotari_console_wallet:v6.3.0-pre.0-mainnet@sha256:b655139fa60274e3d904e2ea75d7c3e1a4f3b7f4880e161378c1d4f2209cb9de
+    image: ghcr.io/tari-project/minotari_console_wallet:v6.3.0-mainnet@sha256:f7ed5e6242d2ab8ec166a28cfcf588d24b1274ea7fad581c63066a030ce521fb
     container_name: itest-tari-wallet-broken
     networks: [itestnet]
     entrypoint: ["/bin/sh", "-c", "/wallet-config/entrypoint.sh || sleep 60"]

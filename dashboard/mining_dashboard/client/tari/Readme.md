@@ -6,7 +6,7 @@ The Tari gRPC client and its generated protobuf stubs.
 
 The eight files in `proto/` are byte-identical to
 `applications/minotari_app_grpc/proto/` at Tari commit
-`f42e14ddac360db0bda56eff43e6c7e00167fb10`. Replace all eight files together from one upstream
+`c0055e8d9666baf89da380e95a93dc9a852e0b38`. Replace all eight files together from one upstream
 ref, then run:
 
 ```bash

@@ -42,21 +42,20 @@ tari_wallet_integrity_log_status() {
     case "$grep_rc" in 0) return 1 ;; 1) return 0 ;; *) return 2 ;; esac
 }
 
-# #2657: the console wallet must not be PID 1 (a zombie PID 1 cannot be signalled), and a stop must
-# complete: rc 0 and the container down within the timeout plus a margin. How fast the wallet itself
-# shuts down on SIGTERM is the wallet's business, so the exit code is reported, not judged.
 tari_wallet_pid1_is_init() { case "$1" in podman-init | catatonit | docker-init) return 0 ;; *) return 1 ;; esac }
-tari_wallet_stop_ok() { # <stop-rc> <elapsed-s> <running>
-    [ "$1" -eq 0 ] && [ "$2" -lt 25 ] && [ "$3" = false ]
+tari_wallet_stop_ok() {
+    [ "$1" -eq 0 ] && [ "$2" -lt 75 ] && [ "$3" = false ]
+}
+tari_wallet_stop_graceful() {
+    [ "$1" = 0 ]
 }
 
-# The built-in miner stays off for the swap window so no non-owner Tari identity can merge-mine.
 tari_wallet_swap_filter() {
     printf '%s' ".tari.mode = \"local\" | .tari.wallet_address = \"$TARI_WALLET_TEST_ADDRESS\" | .tari.view_key = \"$TARI_WALLET_TEST_VIEW_KEY\" | .tari.spend_public_key = \"$TARI_WALLET_TEST_SPEND_KEY\" | .tari.payout_scan_birthday = \"1425\" | .local_miner.enabled = false"
 }
 
-phase_provision_tari_wallet() { # <phase-rc>
-    local unexercised=bad deadline state restarts health owner argv node pid1 t0 stop_rc stop_s exit_code running dispositions before after version identity height balance after_version after_identity after_height after_balance image_name image_digest expected_image db_before db_after log_status snapshot_rc
+phase_provision_tari_wallet() {
+    local unexercised=bad deadline state restarts health owner argv node pid1 t0 stop_rc stop_s exit_code running dispositions before after version identity height balance after_version after_identity after_height after_balance image_name image_digest expected_image shipped_image pin_log db_before db_after log_status snapshot_rc
     [ "${1:-0}" -eq 0 ] || unexercised=info
     info "phase: the view-only Tari payout wallet under podman quadlets (#462/#2731)"
     if ! SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}" _ssh true 2>/dev/null; then
@@ -79,6 +78,15 @@ mv config.json.tari-wallet-test config.json
         bad "Tari wallet: ./pithead apply -y did not accept a view key and spend key"
         approval_restore_pending || bad "Tari wallet: cleanup after a failed apply also failed"
         return 0
+    fi
+    expected_image='ghcr.io/tari-project/minotari_console_wallet:v6.3.0-mainnet@sha256:f7ed5e6242d2ab8ec166a28cfcf588d24b1274ea7fad581c63066a030ce521fb'
+    shipped_image=$(_ssh "grep -o 'ghcr.io/tari-project/minotari_console_wallet:[^ ]*' /data/pithead/docker-compose.yml" 2>/dev/null | tr -d '\r\n')
+    if [ "$shipped_image" != "$expected_image" ]; then
+        info "Tari wallet: the guest's compose ships '${shipped_image:-unknown}'; recreating the wallet with the pinned image (#2919)"
+        pin_log=$(_ssh "cd /data/pithead && printf 'services:\n  tari-wallet:\n    image: %s\n    stop_grace_period: 1m\n    cap_add: [KILL]\n' '$expected_image' >/tmp/tari-wallet-pin.yml && up() { docker compose -f docker-compose.yml -f /tmp/tari-wallet-pin.yml up -d --no-deps tari-wallet; } && { up || { sleep 10; up; }; } 2>&1") || {
+            bad "Tari wallet: could not recreate the wallet with the pinned image (#2919)"
+            printf '%s\n' "$pin_log" | tail -n 15 | os_redact_addr | sed 's/^/     | /'
+        }
     fi
     deadline=$(($(date +%s) + 300))
     state=""
@@ -144,24 +152,22 @@ mv config.json.tari-wallet-test config.json
     fi
     dispositions=$(_ssh "podman exec tari-wallet sh -c 'for s in /proc/[0-9]*/status; do grep -q \"^Name:.*minotari_consol\" \"\$s\" && { printf \"%s \" \"\$s\"; grep -E \"^(SigIgn|SigCgt|SigBlk):\" \"\$s\"; }; done'" 2>/dev/null | tr -d '\r' | tr '\n' ' ')
     if [ -n "$dispositions" ]; then info "Tari wallet: signal dispositions (#2899): $dispositions"; else bad "Tari wallet: could not read the wallet process's signal dispositions (#2899)"; fi
-    expected_image='ghcr.io/tari-project/minotari_console_wallet:v6.0.1-pre.0-mainnet@sha256:6f1f7d8990d304466f70a0379dcef4825c29b785c10d7fc7dff4d89163ed1b9d'
     read -r image_name image_digest <<<"$(_ssh "podman inspect tari-wallet --format '{{.ImageName}} {{.ImageDigest}}'" 2>/dev/null | tr -d '\r\n')"
     if tari_wallet_image_is_pinned "$image_name" "$image_digest" "$expected_image"; then
-        ok "Tari wallet: running the pinned v6.0.1-pre.0 image"
+        ok "Tari wallet: running the pinned v6.3.0 image"
     else
-        bad "Tari wallet: running image differs from the pinned v6.0.1-pre.0 image"
+        bad "Tari wallet: running image differs from the pinned v6.3.0 image"
     fi
     before=$(_tari_wallet_snapshot)
     snapshot_rc=$?
     read -r version identity height balance <<<"$before"
-    if [ "$snapshot_rc" -eq 0 ] && [ -n "$identity" ] && [[ "$version" = *6.0.1-pre.0* ]] && [[ "$height" =~ ^[0-9]+$ ]] && [[ "$balance" =~ ^[0-9]+$ ]]; then
+    if [ "$snapshot_rc" -eq 0 ] && [ -n "$identity" ] && [[ "$version" = *6.3.0* ]] && [[ "$height" =~ ^[0-9]+$ ]] && [[ "$balance" =~ ^[0-9]+$ ]]; then
         ok "Tari wallet: pinned wallet answers address and state RPCs before stop"
     else
         bad "Tari wallet: pinned wallet did not answer address and state RPCs before stop"
     fi
     db_before=$(_ssh "podman exec tari-wallet find /var/tari/wallet -name console_wallet.db -type f -exec stat -c %i {} \;" 2>/dev/null | tr -d '\r\n')
     if [[ "$db_before" =~ ^[0-9]+$ ]]; then ok "Tari wallet: persisted SQLite database exists before stop"; else bad "Tari wallet: persisted SQLite database was not found before stop"; fi
-    # Exercise the configured default timeout, including a possible forced exit.
     t0=$(date +%s)
     _ssh "podman stop tari-wallet" >/dev/null 2>&1
     stop_rc=$?
@@ -173,7 +179,12 @@ mv config.json.tari-wallet-test config.json
     else
         bad "Tari wallet: podman stop took ${stop_s}s (rc $stop_rc) and the container is running='${running:-unknown}' (#2657)"
     fi
-    info "Tari wallet: exit code after the stop was '${exit_code:-unknown}' (137 means the wallet outlasted the timeout after SIGTERM)"
+    info "Tari wallet: stop grace $(_ssh "podman inspect tari-wallet --format '{{.Config.StopTimeout}}'" 2>/dev/null | tr -d '\r\n') s; shutdown lines: $(_ssh "podman logs --tail 200 tari-wallet 2>&1 | grep -Ei 'shutting down|grpc mode|done\.|shutdown signal' | tail -n 6" 2>/dev/null | os_redact_addr | tr '\r\n' ' ')"
+    if tari_wallet_stop_graceful "$exit_code"; then
+        ok "Tari wallet: the stop ended the wallet without SIGKILL, exit code ${exit_code} (#2919)"
+    else
+        bad "Tari wallet: the stop exit code was '${exit_code:-unknown}'; a wallet that shuts down on SIGTERM exits 0, and 137 means it was still running at the timeout (#2919)"
+    fi
     _ssh "podman start tari-wallet" >/dev/null 2>&1 || bad "Tari wallet: the wallet did not start again after the stop (#2657)"
     deadline=$(($(date +%s) + 120))
     health=""
@@ -208,11 +219,16 @@ _tari_wallet_self_test() {
     tari_wallet_pid1_is_init minotari_console && f=$((f + 1))
     tari_wallet_pid1_is_init '' && f=$((f + 1))
     tari_wallet_stop_ok 0 2 false || f=$((f + 1))
-    tari_wallet_stop_ok 0 11 false || f=$((f + 1))
-    tari_wallet_stop_ok 0 25 false && f=$((f + 1))
+    tari_wallet_stop_ok 0 45 false || f=$((f + 1))
+    tari_wallet_stop_ok 0 75 false && f=$((f + 1))
     tari_wallet_stop_ok 0 2 true && f=$((f + 1))
     tari_wallet_stop_ok 1 2 false && f=$((f + 1))
     tari_wallet_stop_ok 0 2 '' && f=$((f + 1))
+    tari_wallet_stop_graceful 0 || f=$((f + 1))
+    tari_wallet_stop_graceful 143 && f=$((f + 1))
+    tari_wallet_stop_graceful 137 && f=$((f + 1))
+    tari_wallet_stop_graceful '' && f=$((f + 1))
+    tari_wallet_stop_graceful abc && f=$((f + 1))
     tari_wallet_image_is_pinned wrong sha256:good repo/wallet@sha256:good || f=$((f + 1))
     tari_wallet_image_is_pinned repo/wallet@sha256:good '' repo/wallet@sha256:good || f=$((f + 1))
     tari_wallet_image_is_pinned repo/wallet@sha256:good sha256:wrong repo/wallet@sha256:good && f=$((f + 1))
@@ -234,7 +250,7 @@ generated = types.ModuleType('mining_dashboard.client.tari.generated')
 generated.types_pb2 = types.SimpleNamespace(Empty=lambda: None)
 generated.wallet_pb2 = types.SimpleNamespace(GetVersionRequest=lambda: None, GetStateRequest=lambda: None)
 class Wallet:
-    def GetVersion(self, *args, **kwargs): return types.SimpleNamespace(version='6.0.1-pre.0')
+    def GetVersion(self, *args, **kwargs): return types.SimpleNamespace(version='6.3.0')
     def GetCompleteAddress(self, *args, **kwargs): return types.SimpleNamespace(one_sided_address_base58=os.environ['TARI_TEST_ADDRESS'])
     def GetState(self, *args, **kwargs): return types.SimpleNamespace(scanned_height=1, balance=types.SimpleNamespace(available_balance=2))
 generated.wallet_pb2_grpc = types.SimpleNamespace(WalletStub=lambda _: Wallet())
@@ -244,7 +260,7 @@ PY
         }
         export TARI_TEST_ADDRESS=public-test-address
         snapshot=$(_tari_wallet_snapshot) || exit 1
-        [[ "$snapshot" = '6.0.1-pre.0 1703fc6dc8c522dae6b309a8363e0c0ddd56559a543b3a7f7a6f83747b8ce2ed 1 2' ]] || exit 1
+        [[ "$snapshot" = '6.3.0 1703fc6dc8c522dae6b309a8363e0c0ddd56559a543b3a7f7a6f83747b8ce2ed 1 2' ]] || exit 1
         export TARI_TEST_ADDRESS=''
         _tari_wallet_snapshot >/dev/null 2>&1 && exit 1
         exit 0

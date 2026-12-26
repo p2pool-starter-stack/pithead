@@ -224,12 +224,8 @@ services:
   # Only starts if "local_tari" profile is active (#103, mirrors monerod's "local_node" above).
   tari:
     profiles: ["local_tari"]
-    # Pinned by digest (#135) so the v6.0.1-pre.0-mainnet tag can't be silently re-pointed.
-    image: ghcr.io/tari-project/minotari_node:v6.0.1-pre.0-mainnet@sha256:23ce381b74e48cf67677dfe85c800daf54a155a610c595c94b16db6b186950ec
+    image: ghcr.io/tari-project/minotari_node:v6.3.0-mainnet@sha256:3f3de5b06eefea9447c66dd87c906783ca936dcdb68783d3d93b111f939cbe50
     container_name: tari
-    # Run non-root (#255). Pulled image (not our Dockerfile), so set the uid via compose to match the
-    # uid pithead chowns ${TARI_DATA_DIR} to. The wrapper entrypoint reads the canonical config
-    # read-only and writes its runtime copy to /tmp, so only the data dir needs to be owned by 1000.
     user: "1000:1000"
     # See monerod's restart (#2749).
     restart: ${TARI_RESTART:-no}
@@ -325,24 +321,17 @@ services:
   # its secrets are handled like passwords: an owner-only file bind-mounted as a `secrets:` entry, never `environment:`.
   tari-wallet:
     profiles: ["tari_payout_confirm"]
-    # Pinned by digest (#135), same registry/tag as the Tari node so the version-match holds.
-    image: ghcr.io/tari-project/minotari_console_wallet:v6.0.1-pre.0-mainnet@sha256:6f1f7d8990d304466f70a0379dcef4825c29b785c10d7fc7dff4d89163ed1b9d
+    image: ghcr.io/tari-project/minotari_console_wallet:v6.3.0-mainnet@sha256:f7ed5e6242d2ab8ec166a28cfcf588d24b1274ea7fad581c63066a030ce521fb
     container_name: tari-wallet
-    # The wrapper repairs a root-owned volume if needed, then drops to uid 1000 before wallet startup.
     user: "0:0"
     # A view-only scanner is light; a tight cap OOM-restarts it on a regression without touching the
     # revenue services (#132, see the Tari node / wallet-rpc).
     mem_limit: 512m
     memswap_limit: 512m
     restart: unless-stopped
-    # An init as PID 1 (#2657): the wrapper execs minotari_console_wallet, so without it the wallet
-    # is PID 1, reaps no children, and a zombie PID 1 cannot be signalled, so `docker stop` fails.
-    # The init forwards the stop signal and reaps. The quadlet renderer carries it as RunInit=true.
     init: true
+    stop_grace_period: 1m
     logging: *default-logging
-    # Wrapper entrypoint (mounted from the build dir, since this is a pulled image — same pattern as
-    # the Tari node): reads the three secrets from the bind-mounted `secrets:` file and exports them into
-    # the wallet child only, NEVER the command line or the container's declared env (#462).
     entrypoint: ["/wallet-config/entrypoint.sh"]
     security_opt:
       - no-new-privileges:true
@@ -353,8 +342,7 @@ services:
       - DAC_OVERRIDE
       - SETUID
       - SETGID
-    # Immutable root filesystem (#377). The wallet DB lives in the named volume; the wrapper writes
-    # only /tmp (tmpfs). Nothing else is written.
+      - KILL
     read_only: true
     tmpfs:
       - /tmp:size=32m,mode=1777
