@@ -19,7 +19,7 @@ appliance	www.google.com and www.cloudflare.com tor auto-heal probes (opt-in, vi
 appliance	textexplore.tari.com fork-guard tip reference (via the tor container SOCKS)	allow	allow	tor	none	none	-
 appliance	webhook and ntfy alert sinks (opt-in user URLs; private IP literals dial direct, every other host goes via Tor)	allow	allow	tor	none	none	-
 appliance	www.debian.org htpdate time sync (firstboot and setup-again units)	allow	allow	host	none	none	allowlisted tcp 80
-appliance	systemd-timesyncd NTP time sync (pool servers from the image)	allow	allow	host	none	none	allowlisted udp 123
+appliance	0-3.debian.pool.ntp.org NTP, UDP 123 (systemd-timesyncd)	allow	allow	host	none	none	allowlisted udp 123
 appliance	DNS queries from the host resolver (systemd-resolved) to the resolver the network handed out, udp	allow	allow	host	none	none	allowlisted udp 53
 appliance	DNS queries from the host resolver (systemd-resolved) to the resolver the network handed out, tcp	allow	allow	host	none	none	allowlisted tcp 53
 appliance	github.com release bundle and RAUC bundle downloads	build	build	host	none	tests/stack/test-install-verify.sh	allowlisted tcp 443

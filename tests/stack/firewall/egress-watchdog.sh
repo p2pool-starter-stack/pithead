@@ -1,6 +1,15 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
 
+printf 'appliance\tupdate fetch\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 443\nappliance\ttime sync\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 80\nappliance\tmonero\tallow\tallow\thost\tnone\tnone\tchoice:monero tcp 18080\nappliance\ttari\tallow\tallow\thost\tnone\tnone\tchoice:tari tcp 18189\nappliance\tpull\tbuild\tbuild\thost\tnone\tnone\tallowlisted tcp 443\nappliance\txvb\tallow\tallow\thost\tnone\tnone\tchoice:xvb tcp 4247\n' >>"$EAU/map-nolan.tsv"
+EAU_CLS=$(run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-nolan.tsv" "" "monero")
+assert_contains "host-route rows with an audit match render an allowlisted class, ports merged" "$EAU_CLS" 'tcp dport { 443, 80 } counter comment "allowlisted"'
+assert_contains "an enabled operator choice renders its own choice class" "$EAU_CLS" 'tcp dport { 18080 } counter comment "choice"'
+assert_not_contains "a choice's switch is its own: Tari's port is not labelled while only Monero's is on" "$EAU_CLS" "18189"
+assert_not_contains "a choice the operator did not make is not labelled, so its traffic stays outside" "$EAU_CLS" "4247"
+assert_not_contains "no choice enabled renders no choice class" "$(run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-nolan.tsv" "" "")" 'comment "choice"'
+assert_eq "classes add counters only: still no terminal verdict anywhere" \
+    "$(printf '%s\n' "$EAU_CLS" | grep -Ec '(^|[[:space:]])(accept|drop|reject)([[:space:]]|$)')" "0"
 assert_contains "IPv6 traffic to an allowlisted port is classed even when the map has no lan row" "$EAU_CLS" \
     'meta nfproto ipv6 oifname != "lo" ct state != { established, related } ip6 daddr != { fe80::/10, ff00::/8 } tcp dport { 443, 80 } counter comment "allowlisted"'
 assert_contains "the committed map classes host DNS to whatever resolver the network handed out as allowlisted, udp, v4 and v6 alike" "$EAU_REPO" 'udp dport { 123, 53 } counter comment "allowlisted"'
@@ -172,9 +181,10 @@ assert_eq "a port both allowlisted and chosen renders in one class only, so outs
     printf 'role\tdestination\ttoday\ttarget\troute\tenforcer\ttest\taudit\nappliance\ttls\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 443\nappliance\txvb\tallow\tallow\thost\tnone\tnone\tchoice:xvb tcp 443,9001\n' >"$EAU/map-both.tsv"
     run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-both.tsv" "" "xvb" | grep -c '^    oifname .*dport { 443 }'
 )" "1"
-out=$(EAU_NFT_CAPTURE=1 eau_run apply_host_egress_audit 2>&1)
-assert_contains "with no repo map the default render asks for the baked map, the same fallback the boot unit uses" \
-    "$out" "/usr/share/pithead/egress-map.tsv"
+# A host with neither map skips silently (release bundle), so the trace shows which one it tried.
+out=$(EAU_NFT_CAPTURE=1 eau_run eval 'set -x; apply_host_egress_audit' 2>&1)
+assert_contains "with no repo map the loader tries the baked map, the same fallback the boot unit uses" \
+    "$out" "map=/usr/share/pithead/egress-map.tsv"
 eau_set 160 34 10
 eau_status egress_status >/dev/null
 jq '.checked_at -= 400' "$EAU/ctl/results/egress-status.json" >"$EAU/ctl/results/egress-status.stale" &&

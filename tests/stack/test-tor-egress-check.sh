@@ -245,15 +245,6 @@ assert_contains "with no lan class the gate is the loopback and reply complement
     'oifname != "lo" ct state != { established, related } counter comment "would_drop"'
 assert_not_contains "the gate never names a lan class the role did not render" "$EAU_NOLAN" 'ip daddr !='
 assert_not_contains "with no lan class the ungated rule already counts IPv6, so no IPv6 would_drop rule is added" "$EAU_NOLAN" 'meta nfproto ipv6 oifname != "lo" ct state != { established, related } counter comment "would_drop"'
-printf 'appliance\tupdate fetch\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 443\nappliance\ttime sync\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 80\nappliance\tmonero\tallow\tallow\thost\tnone\tnone\tchoice:monero tcp 18080\nappliance\ttari\tallow\tallow\thost\tnone\tnone\tchoice:tari tcp 18189\nappliance\tpull\tbuild\tbuild\thost\tnone\tnone\tallowlisted tcp 443\nappliance\txvb\tallow\tallow\thost\tnone\tnone\tchoice:xvb tcp 4247\n' >>"$EAU/map-nolan.tsv"
-EAU_CLS=$(run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-nolan.tsv" "" "monero")
-assert_contains "host-route rows with an audit match render an allowlisted class, ports merged" "$EAU_CLS" 'tcp dport { 443, 80 } counter comment "allowlisted"'
-assert_contains "an enabled operator choice renders its own choice class" "$EAU_CLS" 'tcp dport { 18080 } counter comment "choice"'
-assert_not_contains "a choice's switch is its own: Tari's port is not labelled while only Monero's is on" "$EAU_CLS" "18189"
-assert_not_contains "a choice the operator did not make is not labelled, so its traffic stays outside" "$EAU_CLS" "4247"
-assert_not_contains "no choice enabled renders no choice class" "$(run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-nolan.tsv" "" "")" 'comment "choice"'
-assert_eq "classes add counters only: still no terminal verdict anywhere" \
-    "$(printf '%s\n' "$EAU_CLS" | grep -Ec '(^|[[:space:]])(accept|drop|reject)([[:space:]]|$)')" "0"
 EAU_RIG=$(run_sourced "$EAU" render_host_egress_audit_nft rig "$EAU/map-lan.tsv")
 assert_contains "the rig role renders from its own rows" "$EAU_RIG" 'counter comment "lan"'
 EAU_RIGN=$(run_sourced "$EAU" render_host_egress_audit_nft rig "$EAU/map-nolan.tsv")
@@ -347,8 +338,11 @@ out=$(SUDO_DENY=1 eau_status egress_status)
 assert_contains "an unreadable table says so rather than 'absent'" "$out" "host-audit: unreadable"
 out=$(eau_status check_host_egress_audit 2>&1)
 assert_contains "doctor shows the would_drop counter when the table is loaded" "$out" "would_drop counter at 55 flows"
-out=$(EAU_NFT_TABLE_RC=1 eau_status check_host_egress_audit 2>&1)
+out=$(PITHEAD_APPLIANCE=1 EAU_NFT_TABLE_RC=1 eau_status check_host_egress_audit 2>&1)
 assert_contains "doctor warns when the table is not loaded" "$out" "log-only host egress audit table is not loaded"
+
+# shellcheck source=/dev/null
+source "$HERE/firewall/host-egress-audit-bundle.sh" || return $?
 
 echo "== boot verdict: the KVM leg's judgement, fixture-tested so the boot phase cannot pass on noise (#4195) =="
 . "$ROOT/tests/os/host-egress-audit-boot-verdict.sh"

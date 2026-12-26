@@ -131,6 +131,36 @@ assert_eq "the inline audit script carries no terminal drop or reject" \
 BUN=$(PATH="$EB/bin:$PATH" run_sourced "$SANDBOX" render_tor_egress_boot_unit /usr/sbin/iptables 172.28.0.0/24 172.28.0.25)
 assert_not_contains "no map means no audit line — never an invented table" "$BUN" "would_drop"
 
+echo "== unit: systemd and then bash hand nft the rendered audit table, quotes intact (#4385) =="
+# systemd reads the quoted argument once before bash does: C escapes, %% and $$. Anything it would
+# reject or substitute fails the decode.
+eb_systemd_decode() {
+    python3 -I -c '
+import re, sys
+m = re.fullmatch(r"ExecStart=-/bin/bash -c \x27(.*)\x27", sys.argv[1])
+pairs = {"\\\\": "\\", "\\\"": "\"", "\\\x27": "\x27", "\\n": "\n", "%%": "%", "$$": "$"}
+def one(t):
+    tok = t.group(0)
+    if tok in pairs:
+        return pairs[tok]
+    if tok[0] in "\\%$\x27":
+        sys.exit("systemd would not pass through: " + tok)
+    return tok
+sys.stdout.write(re.sub(r"(?s)[\\%$].|.", one, m.group(1)))
+' "$1"
+}
+mkdir -p "$EB_AUD/nftstub"
+printf '#!/bin/sh\ncat >"%s"\n' "$EB_AUD/nft.in" >"$EB_AUD/nftstub/nft"
+chmod +x "$EB_AUD/nftstub/nft"
+cp "$ROOT/data/egress-map.tsv" "$EB_AUD/data/egress-map.tsv"
+BUQ=$(PATH="$EB_AUD/nftstub:$PATH" run_sourced "$EB_AUD" render_tor_egress_boot_unit /usr/sbin/iptables 172.28.0.0/24 172.28.0.25)
+BUQ_CMD=$(eb_systemd_decode "$(printf '%s\n' "$BUQ" | grep '^ExecStart=-/bin/bash -c ')")
+PATH="$EB_AUD/nftstub:$PATH" bash -c "$BUQ_CMD"
+assert_eq "nft receives exactly what render_host_egress_audit_nft prints" "$(cat "$EB_AUD/nft.in" 2>/dev/null)" \
+    "$(run_sourced "$EB_AUD" render_host_egress_audit_nft appliance)"
+assert_contains "with the log prefix still quoted" "$(cat "$EB_AUD/nft.in" 2>/dev/null)" \
+    'log prefix "pithead-egress-audit: "'
+
 mkdir -p "$EB/data"
 cp "$EB_AUD/data/egress-map.tsv" "$EB/data/egress-map.tsv"
 eb_run apply_tor_egress_firewall >/dev/null 2>&1
@@ -191,3 +221,26 @@ assert_not_contains "no reboot WARN once the unit is enabled" "$(SYSTEMCTL_ENABL
 printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=false\n' >"$EB/.env"
 assert_contains "DIY opt-out: doctor claims only Tor-routed commands (#4709)" "$(eb_doctor)" "The container fence is off; only Tor-routed commands are claimed"
 printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"
+EAL="$SANDBOX/egress-audit-boot"
+mkdir -p "$EAL/bin"
+printf '#!/usr/bin/env bash\nexec "$@"\n' >"$EAL/bin/sudo"
+printf '#!/usr/bin/env bash\necho Linux\n' >"$EAL/bin/uname"
+printf '#!/usr/bin/env bash\n[ "$1" = -f ] || exit 1\ncat >"%s/loaded.nft"\n' "$EAL" >"$EAL/bin/nft"
+chmod +x "$EAL"/bin/*
+printf 'role\tdestination\ttoday\ttarget\troute\tenforcer\ttest\nappliance\tpublished node ports\tlan\tlan\tlan\tnone\tnone\nrig\tpool\tallow\tallow\thost\tnone\tnone\n' >"$EAL/map.tsv"
+eal_boot() {
+    rm -f "$EAL/loaded.nft" "$EAL/state"
+    PATH="$EAL/bin:$PATH" PITHEAD_EGRESS_AUDIT_SLICE="$ROOT/lib/pithead/02f-host-egress-audit.sh" \
+        PITHEAD_EGRESS_AUDIT_MAP="$EAL/map.tsv" PITHEAD_EGRESS_AUDIT_STATE="$EAL/state" \
+        PITHEAD_MACHINE_ROLE_FILE="$1" bash "$ROOT/os/overlay/pithead-egress-audit" 2>&1
+    cat "$EAL/loaded.nft" 2>/dev/null
+}
+printf 'rig\n' >"$EAL/role-rig"
+printf 'pithead\n' >"$EAL/role-pithead"
+out=$(eal_boot "$EAL/role-rig")
+assert_contains "a rig boot loads the audit table" "$out" "Log-only host egress audit table loaded"
+assert_not_contains "a rig boot renders the rig rows, which this test map gives no LAN route" "$out" 'comment "lan"'
+out=$(eal_boot "$EAL/role-pithead")
+assert_contains "a coordinator boot loads the appliance rows, with their LAN route" "$out" 'comment "lan"'
+out=$(eal_boot "$EAL/no-role")
+assert_contains "a boot before the wizard writes a role loads the appliance rows" "$out" 'comment "lan"'

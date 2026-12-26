@@ -86,8 +86,9 @@ to `data/control/results/egress-status.json`. The dashboard reads that file:
   number `checked_at`): the panel and badge warn that the state is unverified, and no alert goes
   out. A malformed file never reads as enforced.
 
-The same file carries the log-only host egress audit counters. The dashboard serves them at
-`GET /api/system/egress-audit` and in `/api/state` as `egress_audit`:
+The same file carries the log-only host egress audit counters. The audit loads on the appliance and on
+source checkouts; a release-bundle install does not include it, and `doctor` says so. The dashboard
+serves the counters at `GET /api/system/egress-audit` and in `/api/state` as `egress_audit`:
 `{loaded, would_drop, counters, host_violations, unmonitored}`. `loaded` is true only when the audit
 table is present and the check is fresh. `would_drop` counts every packet the host's own processes
 sent beyond loopback, replies and the LAN; traffic forwarded from containers rides a different hook
@@ -97,13 +98,22 @@ host table also counts, apart and log-only, the flows that `data/egress-map.tsv`
 broadcast destinations (`noise`) — router and neighbour discovery, mDNS and DHCP, the background
 traffic an idle box sends by itself. `host_violations` is `outside`,
 `would_drop` minus those three: the packets that hit the audit gate beyond the map and beyond the
-box's own background chatter. Only `outside` alerts. When the table is not loaded (a DIY host
-without it, a missing file, a check older than six minutes, or a `checked_at` in
+box's own background chatter. Only `outside` alerts. When the table is not loaded (a release-bundle
+install, a missing file, a check older than six minutes, or a `checked_at` in
 the future) `unmonitored` is true and the panel says
-host traffic is not observed. The **Stack Topology & Egress** panel draws three host-OS nodes (time
-sync, OS and release fetches, image pulls) outside the stack. Their edges show as allowlisted clearnet
-when the audit is loaded and as Unverified otherwise, never as Tor. A violation count above zero shows a
-warning and does not change the summary line.
+host traffic is not observed.
+On the appliance a boot unit loads the table on every boot from the
+map rows of the machine's role: the rig rows when `/data/pithead/machine-role` reads `rig`, the
+appliance rows otherwise. A rig's first boot runs before the wizard writes that file, so it loads the
+appliance rows. RigForge v1.19.0, the release the appliance bakes, does not touch the table in its
+setup pass. A RigForge release with its own loader (rigforge#910) reloads the table in the setup pass
+only when the rig rows render a different table; with the shipped map both roles render the same
+table, so it leaves the table and its counters as they are. The unit writes its load line to the
+journal and the console, so a rig, which turns its journal volatile once it mines, still shows the
+line on its console.
+The **Stack Topology & Egress** panel draws three host-OS nodes (time sync, OS and
+release fetches, image pulls) outside the stack. Their edges show as allowlisted clearnet when the
+audit is loaded and as Unverified otherwise, never as Tor. The count does not change the summary line.
 
 Each check also compares `outside`, `allowlisted` and `choice` with the values the previous check saw,
 kept in `/run/pithead/egress-audit-prev` — beside the audit table's own state file, so the baseline
@@ -152,7 +162,7 @@ other interface untouched. If a v6 subnet is present but the bridge interface ca
 - The host-networked dashboard and caddy aren't on the bridge; the dashboard's external calls go
   over the Tor SOCKS (`socks5h`, [#163](#runtime-egress)/#224), except for configured remote
   nodes. With `tari.mode: remote` the dashboard reads that node over gRPC directly; with
-  `monero.mode: remote` it probes the configured RPC directly. Both are un-proxied,
+  `monero.mode: remote` it probes the configured RPC directly, at a private IP address only. Both are un-proxied,
   like p2pool's remote-node connections.
 - Verify it live with [`tests/integration/benchmarks/bench-verify-egress.sh`](../tests/integration/benchmarks/bench-verify-egress.sh): the `tor` arm requires zero app-container public connections, while `p2pool-choice` requires P2Pool peers and zero other app dials. It names each connection as an outbound dial or an inbound client on a published port.
 
@@ -248,6 +258,8 @@ What the running stack sends to the internet, connection by connection.
 | Dashboard **Tor egress probe** (#424) | `www.google.com/generate_204` and `www.cloudflare.com/cdn-cgi/trace` | No account identifier; each endpoint sees a distinct Tor exit circuit, not your IP | ✅ **always** Tor (`socks5h` with a fresh SOCKS username) | **off** | Opt-in (`tor.auto_heal: true`); failed egress is corroborated on a second circuit and target. Bounded NEWNYM requests precede a host-gated state reset and then one possible Tor restart. The reset backs up state and resets guards only with a reset reason, corroborating evidence, onion identity checks, the mutation lock and a six-hour cooldown. DIY stays opt-in; appliances enable auto-heal when absent. |
 | Dashboard **Tari explorer reference** (#2464) | `textexplore.tari.com` (or `tari.explorer_url`) | nothing about you — the explorer sees a **Tor exit**, not your IP, and the request carries no address or height | ✅ **always** Tor (`socks5h`) | **on** while Tari is local or remote | once an hour; the explorer's tip is the one height that is not your node's own opinion, so it is what catches a node on a dead fork. A blank `tari.explorer_url` turns it off; a failed fetch keeps the last good tip for up to two intervals (then drops it), so a retained tip still contributes but never produces a false red |
 | **Webhook / ntfy** alert sinks (#380) | your configured URLs | alert texts; the endpoint sees a **Tor exit**, not your IP | ✅ Tor (`socks5h`), except a private IP literal host | opt-in (set `notifications.webhooks` / `notifications.ntfy.url`; off until set) | a URL whose host is a private or loopback IP literal (RFC 1918, `100.64/10`, `fc00::/7`, `127.0.0.0/8`, `::1`) is posted directly because Tor exits can't reach private addresses; a LAN webhook given by hostname now goes through Tor and must be changed to its IP literal |
+| Appliance **time sync** (`systemd-timesyncd`) | the NTP server your router announces, otherwise Debian's pool (`0.debian.pool.ntp.org` to `3.debian.pool.ntp.org`, UDP 123) | **your real IP**, to the time server | ❌ clearnet | on (appliance only) | — |
+| Appliance **time fallback** (`htpdate` at first boot and setup again) | `www.debian.org` (plain HTTP, port 80) | **your real IP**, to that server | ❌ clearnet | only while the clock is not NTP-synchronized (appliance only) | — |
 
 `socks5h` (used for the XvB stats fetch) routes DNS resolution through Tor too, so the hostname isn't
 resolved on the clearnet either. The host-networked dashboard reaches the bridge's Tor SOCKS at
@@ -262,7 +274,8 @@ never follows redirects, so a redirect cannot leave the proxy. `TOR_SOCKS_PROXY`
 is a required setting: with it empty or unset the dashboard refuses to start, and every Tor-routed
 fetch above reports a failure instead of silently reaching the endpoint over the host IP.
 
-A remote node given as a hostname (`monero.remote.host` or `tari.remote.host`) is the exception:
+A remote Tari node given as a hostname (`tari.remote.host`) is the exception, and so is a Monero node
+that an older release stored by name (`monero.remote.host` now accepts only a private IP address):
 p2pool's socat bridge (above) only moves the TCP connection itself off the SOCKS5 proxy, so the
 DNS lookup that turns that hostname into an IP still happens on the clearnet, via the container's
 own resolver — same exposure as any of the closed clearnet DNS lookups above, but this one has no
@@ -297,19 +310,21 @@ network can read it. LAN means only that the traffic does not reach the internet
 
 ## Build / setup-time egress
 
-These run once, at install or `pithead apply`, and inherently reveal your IP to the host you
-download from. They cannot be Tor-routed transparently, but they are integrity-pinned so a network
-attacker can't substitute what you receive.
+These run at install, `pithead apply` or an upgrade, except the image signature read, which a release
+install repeats at each start. They inherently reveal your IP to the host you download from. They
+cannot be Tor-routed transparently, but they are integrity-pinned so a network attacker can't
+substitute what you receive.
 
 | What | Destination | When |
 |---|---|---|
 | Source clone / release bundle | `github.com` | install / update (`git checkout vX.Y.Z` or downloading the release bundle) |
 | Component binaries (monerod / p2pool / xmrig-proxy) | `downloads.getmonero.org`, `github.com` | **image build only** — verified against a published **SHA256** / checksum. A release install *pulls* prebuilt images instead, so it never runs these. |
-| Container images | **`ghcr.io`** (the `pithead-*` images, #44), `quay.io` (Tari), Docker Hub (caddy, socket-proxy) | image **pull** on a release install / `pithead upgrade`, or build from source. All pinned by **`@sha256:` digest** (#135). |
+| Container images | **`ghcr.io`** (the `pithead-*` images, #44), `quay.io` (Tari), Docker Hub (caddy, socket-proxy) | image **pull** on a release install / `pithead upgrade`, or build from source. All pinned by **`@sha256:` digest** (#135). A release install also reads the `pithead-*` image signatures from `ghcr.io` each time the stack starts, even when the images are already on the machine. |
+| Signature trust data | `tuf-repo-cdn.sigstore.dev` | only when `install.sh` finds a `cosign` program already installed on the host, and once on a one-click upgrade from 2.0.4 or earlier |
 
 Mitigation: run the install/build behind a VPN or with `torsocks`, or pre-pull the images and clone
 on another machine and copy them over. The downloads are pinned (SHA256 + image digests), so the
-risk is the one-time IP disclosure, not tampering.
+risk is the IP disclosure, not tampering. Pre-pulling the images does not stop the signature read.
 
 ---
 

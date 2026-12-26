@@ -248,7 +248,8 @@ from its slices and refuses a different generated artifact.
 
 ### Branch mechanics
 
-Releases are cut from `develop`. Land the release-prep commit (`VERSION`, `pyproject.toml`, and a
+Releases are cut from `develop`, or [beside it](#cutting-a-release-beside-develop) when `develop`
+has already moved on to a later release. Land the release-prep commit (`VERSION`, `pyproject.toml`, and a
 draft `CHANGELOG.md` entry) as a normal PR. On the cut date, land a final cut commit on `develop`
 that refreshes the changelog for every included operator-visible change and sets its heading to
 the current UTC date. Run the pipeline with the final cut commit checked out: the tag lands on it,
@@ -288,6 +289,33 @@ Release notes, where operators actually read it. The branch model itself is in
 
 [#1076]: https://github.com/p2pool-starter-stack/pithead/issues/1076
 
+### Cutting a release beside develop
+
+`develop` is not held while a release is tested. When it takes changes for a later release before
+the version PR is merged, the release is cut from the version branch instead:
+
+1. The last commit on that branch before it merges the newer `develop` is the release commit. It
+   carries the new `VERSION` and the finished changelog section, dated with the planned release
+   day. The CI workflow does not run on a `release/` push, so run `make lint && make test` on the
+   release commit.
+2. The branch then merges `develop`. Entries for changes that are not in the release go under
+   `[Unreleased]`.
+3. The PR into `develop` names the release commit and merges with `gh pr merge <n> --merge`. A
+   squash would leave the tagged commit outside `develop`'s history, and `main` would no longer be
+   an ancestor of `develop`.
+4. The [release gate checklist](#release-gate-checklist) runs on the release commit. Seeding the
+   provision baseline and the provision phase wait until the PR is merged: that phase accepts a
+   baseline only from `develop`'s history, and until then no commit there carries the new `VERSION`.
+   The status gate rehearsal, the other appliance phases and the rootfs scan can start before the
+   merge. Wallet preparation, the e2e run and the final status check follow provision, so they wait
+   too.
+
+A fix the release still needs goes on a branch from the release commit, with its own PR into
+`develop`. The head of that PR is reviewed by a non-author session and has green required checks
+before the fix commit becomes the new release commit. The PR merges with `--merge`, like the
+version PR, and every checklist item runs again on the new release commit, except seeding: the
+baseline already held stays valid. If it was evicted, seed the same older commit again.
+
 ### Forward merges into release-line branches
 
 `develop` carries the next patch release, and every security and bug fix lands there. A
@@ -322,10 +350,10 @@ the head, merge with a merge commit:
 gh pr merge <n> --merge
 ```
 
-This is the one PR that is not squashed. A squash or rebase mints new commits, so `develop`
+A forward merge is not squashed. A squash or rebase mints new commits, so `develop`
 never becomes an ancestor of the release line, and every later forward merge conflicts again on
-changes that were already merged. Merge commits are enabled on the repository for this case and
-the fold below only.
+changes that were already merged. Merge commits are enabled on the repository for this case, the
+fold below, and [a release cut beside `develop`](#cutting-a-release-beside-develop) only.
 
 [#3664]: https://github.com/p2pool-starter-stack/pithead/issues/3664
 
@@ -543,17 +571,18 @@ and from the configured publisher. The `main` ruleset requires the same status p
 publisher's `integration_id`, both provisioned under
 [#2237](https://github.com/p2pool-starter-stack/pithead/issues/2237). The validation host
 publishes it after the full live suite; `release.sh` checks the exact SHA, context, App slug, and
-numeric App id before stage 1. `release-gate.yml` stays dispatch-only as an operator tool,
-because a self-hosted runner on a key-holding public-repo box is not registered. It previously
-carried a `push: [main]` trigger behind a repo variable nobody set, so every merge recorded a
-*skipped* run, and a skipped job is green, which made `main` display a passing live-node gate
-that had never once executed
+numeric App id before stage 1. `release-gate.yml`, the manual dispatch tool for a self-hosted
+runner that was never registered, was deleted (#4242); it never executed. It previously carried
+a `push: [main]` trigger behind a repo variable nobody set, so every merge recorded a *skipped*
+run, and a skipped job is green, which made `main` display a passing live-node gate that had
+never once executed
 ([#1048](https://github.com/p2pool-starter-stack/pithead/issues/1048)).
 
 #### Release gate checklist
 
 Work through it on the final cut commit, and repeat any item whose evidence names an older
-commit. Tiers 1 to 3 remain GitHub checks.
+commit. For a release [cut beside `develop`](#cutting-a-release-beside-develop), the final cut
+commit is the release commit on the version branch. Tiers 1 to 3 remain GitHub checks.
 
 - [ ] **Rehearse** the status gate on a `develop` commit before the freeze, then repeat it on
   the final cut commit. The publisher accepts `main`, `release/*`, or a tag as the ref, not
@@ -562,9 +591,10 @@ commit. Tiers 1 to 3 remain GitHub checks.
   ([#3260](https://github.com/p2pool-starter-stack/pithead/issues/3260),
   [#3267](https://github.com/p2pool-starter-stack/pithead/issues/3267)) need an old image with
   the same `VERSION` as the candidate: an earlier `develop` build of this release, never the
-  previous release. Use the first `develop` commit that carries the new `VERSION`, and keep that
-  build protected from cache eviction on one validation host: the hold is refused while that
-  host is short of disk headroom, which includes any running appliance job, so keep other
+  previous release. Use the first `develop` commit that carries the new `VERSION`. For a release cut
+  beside `develop`, that is the first version-branch commit that carries it, and the version PR must
+  be merged before this item starts. Keep that build protected from cache eviction on one
+  validation host: the hold is refused while that host is short of disk headroom, which includes any running appliance job, so keep other
   appliance runs off it until the hold is confirmed, and confirm the build is still there right
   before the provision run. Run the seeding job with only the boot phase; its verdict does not
   matter and no run may depend on it, because a failed predecessor cancels its dependents. The cut cannot seed itself: the baseline must be strictly
@@ -579,7 +609,8 @@ commit. Tiers 1 to 3 remain GitHub checks.
   - fault and reset;
   - image-upgrade;
   - stack;
-  - provision and setup-defaults, against the seeded baseline, on the host that keeps it;
+  - provision, against the seeded baseline, on the host that keeps it;
+  - setup-defaults, which needs no baseline;
   - crossupdate, the update from the previous release (the path existing installs take), on a
     host that keeps that release's image;
   - realupgrade ([#4193](https://github.com/p2pool-starter-stack/pithead/issues/4193)): it
@@ -642,7 +673,6 @@ the `realupgrade` phase ([#3911](https://github.com/p2pool-starter-stack/pithead
 | Release signing environment + pinned verifier | `release.sh` stage 1 | the cut | yes |
 | Staged-image smoke (pull back, check version) | `release.sh` stage 5 | the cut | yes |
 | `release-smoke` (real cosign, real #59 upgrade) | after publish | you | no — the assets already exist |
-| `release-gate.yml` tier-4 live matrix | never — unclaimable until a runner registers for `[self-hosted, pithead-release]` | nobody | no |
 | Live `--check` sweep on the validation host | after deploy | you | no |
 
 The two human-run rows are policy, not automation: the release is not finished until they are green.
@@ -710,7 +740,8 @@ round trip above must pass on it.
   state.
 - The verifier is a container, not a host binary
   ([#1072](https://github.com/p2pool-starter-stack/pithead/issues/1072)): `cosign_run` invokes a
-  digest-pinned `cosign` image with the install dir mounted read-only. Operators install nothing,
+  digest-pinned `cosign` image with the install dir mounted read-only. That is its only mount, so
+  every file it checks must be under the install dir. Operators install nothing,
   and cosign never appears in the prerequisites. Requiring it on the host made signing a hidden
   dependency that no prerequisite listed and no dependency check installed — a fresh bundle install
   dead-ended at first `up`, and every install cut before signing engaged hit the same wall on its
