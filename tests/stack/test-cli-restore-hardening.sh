@@ -98,6 +98,15 @@ cr_archive "$CR/retired-ssh.tar.gz"
 out="$(cd "$BK" && PITHEAD_APPLIANCE=1 PATH="$BK/bin:$PATH" ./pithead restore -y "$CR/retired-ssh.tar.gz" 2>&1)"
 assert_rc "release restore rejects newly staged SSH config" "$?" 1
 assert_contains "release restore names retired SSH" "$out" "ssh.enabled is unavailable"
+cp "$BK/config.json" "$CR/before-firewall-config" && cp "$BK/.env" "$CR/before-firewall-env"
+jq '.network.tor_egress_firewall = false' "$BK/config.json" >"$ROOTS/${BK#/}/config.json"
+cr_archive "$CR/firewall-off.tar.gz"
+out="$(cd "$BK" && PITHEAD_APPLIANCE=1 PATH="$BK/bin:$PATH" ./pithead restore -y "$CR/firewall-off.tar.gz" 2>&1)"
+assert_rc "release restore accepts a backup holding a firewall opt-out (#4928)" "$?" 0
+assert_contains "release restore warns that the firewall stays enforced" "$out" "the firewall stays enforced"
+assert_eq "release restore drops the restored opt-out" "$(jq -r '(.network // {}) | has("tor_egress_firewall")' "$BK/config.json")" false
+assert_eq "release restore renders the firewall on" "$(sed -n 's/^TOR_EGRESS_FIREWALL=//p' "$BK/.env")" true
+cp "$CR/before-firewall-config" "$BK/config.json" && cp "$CR/before-firewall-env" "$BK/.env"
 cp "$BK/config.json" "$ROOTS/${BK#/}/config.json"
 chmod 644 "$ROOTS/${BK#/}/config.json"
 cr_archive "$CR_ARCHIVE"

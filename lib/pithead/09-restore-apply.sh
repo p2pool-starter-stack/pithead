@@ -216,9 +216,6 @@ restore_apply() ( # <archive> <passphrase> <errfile> [<config-only-dest>] [<dest
         printf '%s' "$err" >"$errf"
         return 1
     fi
-    # Validated through the COPY — parse_and_validate_config fills in generated fields as it
-    # goes (consume_preseed_config's own reasoning), and only a config that survives this is
-    # ever promoted to the real config.json.
     if ! err=$(PITHEAD_CONFIG_FILE="$staged_cfg" PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_CARRIED_TOR_EGRESS=1 bash -c "source '${BASH_SOURCE[0]}' && parse_and_validate_config" 2>&1); then
         printf '%s' "$err" | tail -n 2 | tr -d '[:cntrl:]' | tail -c 240 >"$errf"
         return 1
@@ -226,7 +223,6 @@ restore_apply() ( # <archive> <passphrase> <errfile> [<config-only-dest>] [<dest
     [ -n "$err" ] && printf '%s\n' "$err" >&2
 
     if [ -n "$cfg_dest" ]; then
-        # The private installer card needs the preserved generated password as well as config.
         if ! restore_card_stratum_seed "$staged_cfg" "$tree/$root$ENV_FILE" "$tmp/stratum-password" ||
             ! restore_setup_publish_file "$tmp/stratum-password" "$cfg_dest.stratum-password" ||
             ! restore_setup_publish_file "$staged_cfg" "$cfg_dest"; then

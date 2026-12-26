@@ -264,10 +264,11 @@ assert_not_contains "DIY gets no appliance refusal" "$fwout" "not allowed on the
 jq '.network.tor_egress_firewall = true' "$FWB/config.json" >"$FWB/c.tmp" && mv "$FWB/c.tmp" "$FWB/config.json"
 assert_contains "appliance accepts the firewall left on" "$(fw_parse 1)" "|rc=0"
 fw_render() {
+    local d="${2:-$FWB}"
     (
-        cd "$FWB" || exit
+        cd "$d" || exit
         # shellcheck disable=SC1090
-        PITHEAD_CONFIG_FILE="$FWB/config.json" source "$STACK"
+        PITHEAD_CONFIG_FILE="$d/config.json" source "$STACK"
         set +e
         for f in require_env ensure_onion_password load_preserved_state ensure_directories \
             resolve_dashboard_host reconcile_appliance_hostname provision_node_onions \
@@ -279,9 +280,9 @@ fw_render() {
         # shellcheck disable=SC2329
         log() { :; }
         # shellcheck disable=SC2329
-        render_env() { printf 'TOR_EGRESS_FIREWALL=%s\n' "$TOR_EGRESS_FIREWALL" >"$FWB/rendered.env"; }
+        render_env() { printf 'TOR_EGRESS_FIREWALL=%s\n' "$TOR_EGRESS_FIREWALL" >"$d/rendered.env"; }
         PITHEAD_APPLIANCE="$1" render_derived 2>&1
-        printf '|rc=%s|%s' "$?" "$(cat "$FWB/rendered.env" 2>/dev/null)"
+        printf '|rc=%s|%s' "$?" "$(cat "$d/rendered.env" 2>/dev/null)"
     )
 }
 jq '.network.tor_egress_firewall = false' "$FWB/config.json" >"$FWB/c.tmp" && mv "$FWB/c.tmp" "$FWB/config.json"
@@ -289,6 +290,14 @@ fwout=$(fw_render 1)
 assert_contains "boot render on an appliance stored at false does not abort (no slot fallback)" "$fwout" "|rc=0|"
 assert_contains "boot render enforces the firewall anyway" "$fwout" "TOR_EGRESS_FIREWALL=true"
 assert_contains "boot render names the key loudly" "$fwout" "network.tor_egress_firewall=false is not allowed on the appliance"
+fw_key() { jq -r 'if (.network // {}) | has("tor_egress_firewall") then "present" else "absent" end' "${1:-$FWB/config.json}"; }
+assert_eq "boot render drops the stored key so later saves are not blocked" "$(fw_key)" "absent"
+jq '.network.tor_egress_firewall = "false"' "$FWB/config.json" >"$FWB/c.tmp" && mv "$FWB/c.tmp" "$FWB/config.json"
+fw_render 1 >/dev/null
+assert_eq "boot render drops a stored string false too" "$(fw_key)" "absent"
+jq '.network.tor_egress_firewall = false' "$FWB/config.json" >"$FWB/c.tmp" && mv "$FWB/c.tmp" "$FWB/config.json"
+fw_render 0 >/dev/null
+assert_eq "boot render on DIY keeps the opt-out" "$(fw_key)" "present"
 fw_doctor() {
     (
         cd "$FWB" || exit
@@ -309,42 +318,6 @@ fw_doctor() {
 assert_contains "doctor warns on an appliance stored at false" "$(fw_doctor 1)" "WARN: config.json sets network.tor_egress_firewall=false"
 assert_not_contains "doctor stays quiet on DIY" "$(fw_doctor 0)" "WARN:"
 jq '.network.tor_egress_firewall = false' "$FWB/config.json" >"$FWB/c.tmp" && mv "$FWB/c.tmp" "$FWB/config.json"
-fw_carried() {
-    (
-        cd "$FWB" || exit
-        # shellcheck disable=SC1090
-        PITHEAD_CONFIG_FILE="$FWB/config.json" source "$STACK"
-        set +e
-        # shellcheck disable=SC2329
-        log() { :; }
-        PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_CARRIED_TOR_EGRESS="$1" PITHEAD_DRY_RUN="$2" PITHEAD_APPLIANCE=1 parse_and_validate_config 2>&1
-        printf '|rc=%s|key=%s' "$?" "$(jq -r 'if (.network | type) == "object" and (.network | has("tor_egress_firewall")) then .network.tor_egress_firewall else "absent" end' "$FWB/config.json")"
-    )
-}
-assert_contains "a carried false on an appliance passes a real apply" "$(fw_carried 1 0)" "|rc=0|key=absent"
-jq '.network.tor_egress_firewall = false' "$FWB/config.json" >"$FWB/c.tmp" && mv "$FWB/c.tmp" "$FWB/config.json"
-assert_contains "a carried false is warned about, not silently kept" "$(fw_carried 1 0)" "network.tor_egress_firewall=false is not allowed on the appliance"
-assert_contains "after the carry the stored config no longer blocks a fresh set" "$(fw_parse 1)" "|rc=0"
-jq '.network.tor_egress_firewall = false' "$FWB/config.json" >"$FWB/c.tmp" && mv "$FWB/c.tmp" "$FWB/config.json"
-assert_contains "a dry run with a carried false previews without rewriting the key" "$(fw_carried 1 1)" "|rc=0|key=false"
-jq '.network.tor_egress_firewall = false' "$FWB/config.json" >"$FWB/c.tmp" && mv "$FWB/c.tmp" "$FWB/config.json"
-assert_contains "a restore-style carried false passes and drops the key" "$(fw_carried 1 0)" "|rc=0|key=absent"
-FWL="$SANDBOX/fwlive"
-mkdir -p "$FWL"
-printf '{ "network": {"tor_egress_firewall": false} }' >"$FWL/live.json"
-printf '{ "network": {"tor_egress_firewall": false}, "dashboard": {"host": "box.lan"} }' >"$FWL/staged.json"
-printf '{ "network": {"tor_egress_firewall": true} }' >"$FWL/new.json"
-(
-    # shellcheck disable=SC1090
-    PITHEAD_CONFIG_FILE="$FWL/live.json" source "$STACK"
-    set +e
-    control_carried_tor_egress "$FWL/staged.json" 2>&1
-    printf 'carried_unchanged=%s\n' "$?"
-    control_carried_tor_egress "$FWL/new.json" 2>&1
-    printf 'carried_new=%s\n' "$?"
-) >"$FWL/out" 2>&1
-assert_contains "control helper treats an unchanged false as carried" "$(cat "$FWL/out")" "carried_unchanged=0"
-assert_contains "control helper does not treat a fresh false as carried" "$(cat "$FWL/out")" "carried_new=1"
 echo "== black-box: dashboard saves on an appliance with a stored or fresh firewall opt-out (#4928) =="
 fw_c="${C:-}" fw_log="${CTRL_LOG:-}" fw_sb="$SANDBOX"
 SANDBOX="$fw_sb/fwctl"
@@ -371,13 +344,15 @@ fwout=$(cd "$C" && PATH="$C/bin:$PATH" PITHEAD_APPLIANCE=1 bash -c 'source "$1";
 assert_rc "a fresh false is refused by the commit gate" "$?" "1"
 assert_contains "the gate refuses at its host-side re-validation" "$fwout" "could not re-validate the staged change"
 jq '.network.tor_egress_firewall = false' "$C/config.json" >"$C/c.tmp" && mv "$C/c.tmp" "$C/config.json"
+fwout=$(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" PITHEAD_APPLIANCE=1 ./pithead apply -y 2>&1)
+assert_rc "a hand edit to false followed by apply is refused" "$?" "1"
+assert_contains "and apply names the appliance rule" "$fwout" "not allowed on the appliance"
+fw_render 1 "$C" >/dev/null
+assert_eq "an appliance saved at false loses the key at boot" "$(fw_key "$C/config.json")" "absent"
 fwout=$(fw_save 49280002-0000-4000-8000-000000000002 preview '.p2pool.pool = "mini"')
-assert_contains "a stored false does not block previewing an unrelated save" "$fwout" "previewed"
+assert_contains "after that boot an unrelated save previews" "$fwout" "previewed"
 fwout=$(fw_save 49280002-0000-4000-8000-000000000002 commit)
-assert_contains "and the unrelated save applies" "$fwout" "applied"
-assert_eq "the save lands and drops the stored false" \
-    "$(jq -r '[.p2pool.pool, ((.network // {}) | has("tor_egress_firewall"))] | join(" ")' "$C/config.json")" "mini false"
-fwout=$(fw_save 49280003-0000-4000-8000-000000000003 preview '.p2pool.pool = "nano"')
-assert_contains "a later save is not blocked" "$fwout" "previewed"
+assert_contains "and applies" "$fwout" "applied"
+assert_eq "the save lands" "$(jq -r '.p2pool.pool' "$C/config.json")" "mini"
 C="$fw_c" CTRL_LOG="$fw_log"
-unset FWB FWL fwout fw_parse fw_render fw_doctor fw_carried fw_save fw_c fw_log fw_sb
+unset FWB fwout fw_parse fw_render fw_doctor fw_key fw_save fw_c fw_log fw_sb

@@ -139,7 +139,7 @@ parse_and_validate_config() {
         if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ] && [ "${PITHEAD_CONFIG_CARRIED_TOR_EGRESS:-0}" != 1 ]; then
             error "network.tor_egress_firewall=false is not allowed on the appliance: outbound traffic is Tor only. Remove the key or set it to true."
         fi
-        warn "network.tor_egress_firewall=false is not allowed on the appliance: the firewall stays enforced. Remove the key or set it to true in config.json."
+        warn "network.tor_egress_firewall=false is not allowed on the appliance: the firewall stays enforced."
         TOR_EGRESS_FIREWALL=true
     fi
     # Tor guard self-heal (#424); OPT-IN, default off — a tor restart drops all circuits, so the

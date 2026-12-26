@@ -249,10 +249,10 @@ migrate_removed_config_keys() {
 migrate_appliance_tor_egress_firewall() {
     local owner tmp
     is_appliance || return 0
-    [ "${PITHEAD_CONFIG_SET:-0}" = 1 ] || return 0
     [ "${PITHEAD_DRY_RUN:-0}" = 1 ] && return 0
     [ -f "$CONFIG_FILE" ] || return 0
-    jq -e 'if (.network | type) == "object" then ((.network | has("tor_egress_firewall")) and .network.tor_egress_firewall == false) else false end' "$CONFIG_FILE" >/dev/null 2>&1 || return 0
+    jq -e 'if (.network | type) == "object" then (.network | has("tor_egress_firewall")) else false end' "$CONFIG_FILE" >/dev/null 2>&1 || return 0
+    [ "$(normalize_bool "$(config_bool '.network.tor_egress_firewall' true)")" != true ] || return 0
     owner=$(stat -c '%u:%g' "$CONFIG_FILE" 2>/dev/null || stat -f '%u:%g' "$CONFIG_FILE" 2>/dev/null) || owner=""
     tmp=$(umask 077 && mktemp "${CONFIG_FILE}.XXXXXX") || tmp=""
     if [ -n "$tmp" ] &&

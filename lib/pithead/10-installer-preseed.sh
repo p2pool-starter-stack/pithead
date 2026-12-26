@@ -247,7 +247,7 @@ strip_config_secrets() { # <config-file> -> stripped JSON on stdout
         delpaths($paths)
         | del(.dashboard.auth, .dashboard.workers, .workers, .telegram,
               .healthchecks, .notifications, .ssh, .tari.spend_public_key,
-              .dashboard.control.enabled, .dashboard.onion.enabled)' "$1" 2>/dev/null
+              .dashboard.control.enabled, .dashboard.onion.enabled, .network.tor_egress_firewall)' "$1" 2>/dev/null
 }
 
 # Reinstall pre-fill (#794). When the offered targets include exactly one disk that already
