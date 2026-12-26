@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# Usage: tests/stack/run.sh [BLOCK]
-#   (none)  every block in turn, each in its own bash process, then the summed verdict
-#   BLOCK   one block, 1..STACK_BLOCKS: what each leg of the Shell workflow's matrix runs
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-STACK_BLOCKS=5
+STACK_BLOCKS=6
 # shellcheck source=tests/stack/lib.sh
 source "$HERE/lib.sh"
 # shellcheck source=tests/stack/lib/suite-blocks.sh
@@ -68,6 +65,9 @@ if in_block 1; then
     _d0=$((PASS + FAIL)) && source "$HERE/doctor/test-doctor-onions.sh" && domain_ran test-doctor-onions.sh "$_d0" "$?" || domain_ran test-doctor-onions.sh "$_d0" "$?"
     # shellcheck source=tests/stack/control/test-control-upgrade.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-upgrade.sh" && domain_ran test-control-upgrade.sh "$_d0" "$?" || domain_ran test-control-upgrade.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-upgrade-health-gate.sh" && domain_ran test-control-upgrade-health-gate.sh "$_d0" "$?" || domain_ran test-control-upgrade-health-gate.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-upgrade-sync-hold.sh" && domain_ran test-control-upgrade-sync-hold.sh "$_d0" "$?" || domain_ran test-control-upgrade-sync-hold.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-upgrade-tari-restore.sh" && domain_ran test-control-upgrade-tari-restore.sh "$_d0" "$?" || domain_ran test-control-upgrade-tari-restore.sh "$_d0" "$?"
     # shellcheck source=tests/stack/control/test-control-upgrade-lock.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-upgrade-lock.sh" && domain_ran test-control-upgrade-lock.sh "$_d0" "$?" || domain_ran test-control-upgrade-lock.sh "$_d0" "$?"
     # shellcheck source=tests/stack/release/test-release-verify.sh disable=SC2015
@@ -163,6 +163,8 @@ if in_block 2; then
     _d0=$((PASS + FAIL)) && source "$HERE/test-monero-tari.sh" && domain_ran test-monero-tari.sh "$_d0" "$?" || domain_ran test-monero-tari.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-sync-gate-rearm.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-sync-gate-rearm.sh" && domain_ran test-sync-gate-rearm.sh "$_d0" "$?" || domain_ran test-sync-gate-rearm.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/test-remote-monero-address.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/test-remote-monero-address.sh" && domain_ran test-remote-monero-address.sh "$_d0" "$?" || domain_ran test-remote-monero-address.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-monero-wallet-scan.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-monero-wallet-scan.sh" && domain_ran test-monero-wallet-scan.sh "$_d0" "$?" || domain_ran test-monero-wallet-scan.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-recovery-address-gates.sh disable=SC2015
@@ -283,6 +285,8 @@ if in_block 5; then
     _d0=$((PASS + FAIL)) && source "$HERE/test-wizard-setup.sh" && domain_ran test-wizard-setup.sh "$_d0" "$?" || domain_ran test-wizard-setup.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-wizard-tari.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-wizard-tari.sh" && domain_ran test-wizard-tari.sh "$_d0" "$?" || domain_ran test-wizard-tari.sh "$_d0" "$?"
+fi
+if in_block 6; then
     _d0=$((PASS + FAIL)) && source "$HERE/test-dashboard-host-prompt.sh" && domain_ran test-dashboard-host-prompt.sh "$_d0" "$?" || domain_ran test-dashboard-host-prompt.sh "$_d0" "$?"
     # shellcheck source=tests/stack/control/test-control-provisioning.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-provisioning.sh" && domain_ran test-control-provisioning.sh "$_d0" "$?" || domain_ran test-control-provisioning.sh "$_d0" "$?"
@@ -385,7 +389,6 @@ if in_block 5; then
     _d0=$((PASS + FAIL)) && source "$HERE/doctor/test-doctor-surface.sh" && domain_ran test-doctor-surface.sh "$_d0" "$?" || domain_ran test-doctor-surface.sh "$_d0" "$?"
     # shellcheck source=tests/stack/doctor/test-doctor-memory.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/doctor/test-doctor-memory.sh" && domain_ran test-doctor-memory.sh "$_d0" "$?" || domain_ran test-doctor-memory.sh "$_d0" "$?"
-
     # shellcheck source=tests/stack/test-lock-reinvoke-wiring.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-lock-reinvoke-wiring.sh" && domain_ran test-lock-reinvoke-wiring.sh "$_d0" "$?" || domain_ran test-lock-reinvoke-wiring.sh "$_d0" "$?"
 fi
