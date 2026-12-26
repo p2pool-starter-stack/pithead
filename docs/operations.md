@@ -1213,8 +1213,11 @@ the dashboard logs once that it has stopped, and the manual fix stays:
 ```
 
 Only a running local monerod is cycled: a stopped one (held by the LAN-access guard on a DIY host, see #2749)
-is never started, and a remote node is never touched. The cap and spacing are held in the dashboard's
-memory, so a dashboard restart clears them.
+is never started, and a remote node is never touched. The one exception is a monerod this re-dial stopped
+itself whose start requests all failed: the dashboard retries the start once per check cycle for up to
+30 minutes, then gives up and leaves the manual fix above. If monerod runs again within that time,
+the retries end and the audit log records the restart as applied. The cap, spacing and any pending start retry are
+held in the dashboard's memory, so a dashboard restart clears them.
 
 The clocks start when the dashboard first sees the node and again whenever it stops answering, so
 a dashboard restart or a monerod restart never reads as a stall; a node that does not answer shows

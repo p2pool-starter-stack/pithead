@@ -19,6 +19,7 @@ MONEROD_STOP_REQUEST_TIMEOUT_SEC = 90
 MONEROD_START_REQUEST_TIMEOUT_SEC = 60
 MONEROD_START_ATTEMPTS = 3
 MONEROD_START_RETRY_DELAY_SEC = 5
+MONEROD_START_RECOVERY_SEC = 30 * 60
 TOR_PROVEN_SEC = 5 * 60
 STALL_RESTART_SEC = 10 * 60
 STALL_SYNC_SEC = 30 * 60
@@ -114,6 +115,7 @@ class MonerodRedial:
         self._stall_open = None
         self._peer_gap_since = None
         self._stall_height = None
+        self._pending_start = None
 
     async def check(self, verdict) -> None:
         if not self.enabled:
@@ -138,9 +140,15 @@ class MonerodRedial:
                 self._circuit_since = None
             self._tor_started = tor_started
         if not monerod.get("running"):
+            ran_again = monerod.get("started_at") not in (None, self._monerod_started)
+            if ran_again and self._pending_start is not None:
+                await self._finish_pending_start("monerod ran again")
+            await self._retry_pending_start(now)
             self._reset_clocks()
             self._pending_tor_start = None
             return
+        if self._pending_start is not None:
+            await self._finish_pending_start("monerod is running again")
         peers = verdict.get("peers_out") if verdict.get("peers_visible") else None
         monerod_started = monerod.get("started_at")
         if monerod_started != self._monerod_started:
@@ -229,6 +237,31 @@ class MonerodRedial:
         self._stall_open = None
         self._peer_gap_since = None
 
+    async def _retry_pending_start(self, now) -> None:
+        if self._pending_start is None:
+            return
+        since, reason = self._pending_start
+        if now - since >= MONEROD_START_RECOVERY_SEC:
+            self._pending_start = None
+            logger.warning(
+                "monerod start was not confirmed within %d minutes after this re-dial stopped "
+                "it (%s); giving up on automatic starts, run './pithead restart monerod'.",
+                MONEROD_START_RECOVERY_SEC // 60,
+                reason,
+            )
+            return
+        if await self._docker.start(
+            "monerod", request_timeout=MONEROD_START_REQUEST_TIMEOUT_SEC, queue_if_busy=True
+        ):
+            await self._finish_pending_start("monerod start confirmed on a later cycle")
+
+    async def _finish_pending_start(self, outcome) -> None:
+        _, reason = self._pending_start
+        self._pending_start = None
+        logger.warning("%s after this re-dial stopped it (%s).", outcome, reason)
+        if self._audit is not None:
+            await self._audit(reason, "applied")
+
     async def _restart(self, now, reason, detail="") -> None:
         if not self._budget.allow(now):
             self._budget.warn_cap()
@@ -260,11 +293,13 @@ class MonerodRedial:
             )
             if started:
                 break
+        audit_reason = f"{reason}: {detail}" if detail else reason
+        if stopped and not started:
+            self._pending_start = (now, audit_reason)
         if not (stopped and started):
             logger.warning(
                 "monerod restart could not be fully issued; if the node stays peerless, run "
                 "'./pithead restart monerod'."
             )
         if self._audit is not None:
-            audit_reason = f"{reason}: {detail}" if detail else reason
             await self._audit(audit_reason, "applied" if stopped and started else "failed")
