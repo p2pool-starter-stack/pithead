@@ -136,15 +136,12 @@ parse_and_validate_config() {
     is_ipv4 "${NETWORK_PREFIX}.0" || error "network.subnet is not a valid IPv4 /24 (got \"$NETWORK_SUBNET\")."
     TOR_EGRESS_FIREWALL=$(normalize_bool "$(config_bool '.network.tor_egress_firewall' true)")
     if [ "$TOR_EGRESS_FIREWALL" != true ] && is_appliance; then
-        if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ]; then
+        if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ] && [ "${PITHEAD_CONFIG_RESTORED:-0}" != 1 ]; then
             error "network.tor_egress_firewall=false is not allowed on the appliance: outbound traffic is Tor only. Remove the key or set it to true."
         fi
-        warn "network.tor_egress_firewall=false is not allowed on the appliance: the firewall stays enforced. Remove the key or set it to true in config.json."
+        warn "network.tor_egress_firewall=false is not allowed on the appliance: the firewall stays enforced."
         TOR_EGRESS_FIREWALL=true
     fi
-    # Tor guard self-heal (#424); OPT-IN, default off — a tor restart drops all circuits, so the
-    # stack never restarts its privacy boundary unbidden. Renders to .env for the dashboard,
-    # which owns the probe/restart loop (dashboard .../service/tor_heal.py).
     TOR_AUTO_HEAL=$(normalize_bool "$(config_bool '.tor.auto_heal' false)")
     TARI_EXPLORER_URL=$(jq -r '.tari.explorer_url // "https://textexplore.tari.com/?json"' "$CONFIG_FILE")
     # Surfaced for the dashboard's egress-posture panel (#170); mirrors what p2pool_outbound_flags reads.
@@ -199,6 +196,7 @@ parse_and_validate_config() {
     migrate_legacy_workers
     migrate_removed_telegram_control
     migrate_removed_config_keys
+    migrate_appliance_tor_egress_firewall
     migrate_xvb_na_endpoint
     validate_worker_endpoints
     validate_energy_config

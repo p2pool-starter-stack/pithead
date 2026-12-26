@@ -220,6 +220,7 @@ restore_stage_archive() { # <archive> <encrypted:0|1> <passphrase>
         restore_discard_stage
         error "Archive does not contain a valid Pithead configuration — nothing was restored. $(tail -c 500 <<<"$err")"
     fi
+    [ -n "$err" ] && printf '%s\n' "$err" >&2
 
     RESTORE_ALLOWED_DIRS=()
     while IFS= read -r -d '' path; do

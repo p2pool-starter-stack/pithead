@@ -292,12 +292,15 @@ cat >"$SCS/prev.json" <<'PREV'
   "healthchecks": {"ping_url": "https://hc.example/LEAK-ping"},
   "notifications": {"ntfy": {"url": "https://ntfy.example/LEAK-url", "token": "LEAK-ntfy"}},
   "ssh": {"enabled": true, "authorized_key": "ssh-ed25519 LEAK-sshkey"},
+  "network": {"subnet": "172.30.0.0/24", "tor_egress_firewall": false},
   "xvb": {"enabled": true, "standby": {"source": "LEAK-standby"}}
 }
 PREV
 stripped=$(run_sourced "$SANDBOX" strip_config_secrets "$SCS/prev.json")
 assert_rc "a real config strips cleanly (rc 0)" "$?" "0"
 assert_eq "no secret of ANY class survives" "$(printf '%s' "$stripped" | grep -c 'LEAK-')" "0"
+assert_eq "a saved firewall opt-out is not carried into the pre-fill (#4928)" \
+    "$(printf '%s' "$stripped" | jq -c '.network')" '{"subnet":"172.30.0.0/24"}'
 assert_eq "wallet address survives" "$(printf '%s' "$stripped" | jq -r '.monero.wallet_address')" "4KEEP-WALLET"
 assert_eq "remote node mode survives" "$(printf '%s' "$stripped" | jq -r '.tari.mode')" "remote"
 assert_eq "remote node host survives" "$(printf '%s' "$stripped" | jq -r '.tari.remote.host')" "tari.lan"

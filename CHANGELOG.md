@@ -13,6 +13,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- An appliance that saved `network.tor_egress_firewall: false` on an earlier release no longer
+  refuses dashboard saves: the boot removes the key, logs a warning and keeps the firewall on.
+  Restoring a backup that holds `false` now succeeds the same way. A new `false` is still refused
+  (#4928).
 - The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
 
 ## [2.0.5] - 2027-01-04

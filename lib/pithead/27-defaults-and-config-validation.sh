@@ -246,10 +246,26 @@ migrate_removed_config_keys() {
     done
 }
 
-# XvB is retiring its NA servers in favour of eu.xmrvsbeast.com (#4308): a saved xvb.url on the NA
-# host moves to the EU host with the same port. Nothing else in the file changes, a custom host is
-# left alone, and the prior file is kept as ${CONFIG_FILE}.bak-xvb-na. Best effort: the NA name
-# still resolves, so a failed write only warns.
+migrate_appliance_tor_egress_firewall() {
+    local owner tmp
+    is_appliance || return 0
+    [ "${PITHEAD_DRY_RUN:-0}" = 1 ] && return 0
+    [ -f "$CONFIG_FILE" ] || return 0
+    jq -e 'if (.network | type) == "object" then (.network | has("tor_egress_firewall")) else false end' "$CONFIG_FILE" >/dev/null 2>&1 || return 0
+    [ "$(normalize_bool "$(config_bool '.network.tor_egress_firewall' true)")" != true ] || return 0
+    owner=$(stat -c '%u:%g' "$CONFIG_FILE" 2>/dev/null || stat -f '%u:%g' "$CONFIG_FILE" 2>/dev/null) || owner=""
+    tmp=$(umask 077 && mktemp "${CONFIG_FILE}.XXXXXX") || tmp=""
+    if [ -n "$tmp" ] &&
+        jq 'if (.network | type) == "object" then .network |= del(.tor_egress_firewall) else . end' "$CONFIG_FILE" >"$tmp" 2>/dev/null &&
+        { [ -z "$owner" ] || chown "$owner" "$tmp" 2>/dev/null || true; } &&
+        mv "$tmp" "$CONFIG_FILE" && { chmod 600 "$CONFIG_FILE" || true; }; then
+        warn "network.tor_egress_firewall=false is not allowed on the appliance: the firewall stays enforced, so the key was dropped from $CONFIG_FILE."
+    else
+        [ -z "$tmp" ] || rm -f "$tmp"
+        warn "Could not drop the network.tor_egress_firewall=false key from $CONFIG_FILE — remove it by hand; the firewall stays enforced."
+    fi
+}
+
 readonly XVB_NA_URL_JQ='(.xvb | objects | .url | strings) | test("^na\\.xmrvsbeast\\.com(:[0-9]+)?$"; "i")'
 migrate_xvb_na_endpoint() {
     local owner tmp="${CONFIG_FILE}.tmp"
