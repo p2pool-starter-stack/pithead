@@ -77,25 +77,22 @@ RUN chmod 755 entrypoint.sh healthcheck.sh
 ARG PITHEAD_VERSION=""
 ARG PITHEAD_GIT_COMMIT=""
 ARG PITHEAD_GIT_BRANCH=""
+ARG PITHEAD_GIT_COMMIT_FULL=""
+ARG PITHEAD_BUILD_KIND=""
 ARG PITHEAD_RELEASE=""
 ENV PITHEAD_VERSION=$PITHEAD_VERSION \
     PITHEAD_GIT_COMMIT=$PITHEAD_GIT_COMMIT \
     PITHEAD_GIT_BRANCH=$PITHEAD_GIT_BRANCH \
+    PITHEAD_GIT_COMMIT_FULL=$PITHEAD_GIT_COMMIT_FULL \
+    PITHEAD_BUILD_KIND=$PITHEAD_BUILD_KIND \
     PITHEAD_RELEASE=$PITHEAD_RELEASE
 LABEL org.opencontainers.image.title="Pithead Dashboard" \
       org.opencontainers.image.version=$PITHEAD_VERSION \
       org.opencontainers.image.revision=$PITHEAD_GIT_COMMIT
 
-# Run non-root (#255). debian-slim has no stock uid-1000 user, so create 'pithead' (uid:gid
-# 1000:1000) to match the uid pithead chowns ${DASHBOARD_DATA_DIR} (/data) to. /app + the venv stay
-# root-owned and are only read/executed at runtime; the SQLite history is written to /data and the
-# clearnet-state marker to /clearnet-state. Create both in-image owned by pithead: with a host
-# bind-mount (the real stack) the mount masks them and pithead's chown governs ownership; with a
-# NAMED volume (the integration mini-stack) Docker seeds the empty volume from the image dir's
-# ownership, so this is what makes /data writable there. This lets compose finally cap_drop:[ALL]
-# the dashboard — it no longer needs root's CAP_DAC_OVERRIDE to write the host-user-owned data dir.
 RUN groupadd -g 1000 pithead && useradd -u 1000 -g 1000 -m -s /usr/sbin/nologin pithead \
     && install -d -o pithead -g pithead /data /clearnet-state
+RUN date -u '+%Y-%m-%dT%H:%M:%SZ' > /app/BUILD_TIME
 USER pithead
 
 ENTRYPOINT ["/bin/bash", "/app/entrypoint.sh"]

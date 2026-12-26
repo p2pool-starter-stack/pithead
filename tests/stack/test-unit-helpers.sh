@@ -323,7 +323,8 @@ cat >"$PG/bin/git" <<'GITEOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$PG_GIT_LOG"
 case "$*" in
-"rev-parse --short HEAD") echo abc1234 ;;
+"rev-parse --short=7 HEAD") echo abc1234 ;;
+"rev-parse HEAD") echo abc1234def5678901234567890abcdef1234567 ;;
 "rev-parse --abbrev-ref HEAD") echo topic ;;
 "diff --quiet HEAD") [ -z "${PG_DIRTY:-}" ] || exit 1 ;;
 esac
@@ -342,7 +343,7 @@ pg_calls() {
 assert_eq "provenance: egress-status makes no git call" "$(pg_calls "$PG/dev" egress-status)" "0"
 assert_eq "provenance: lan-guard-check makes no git call" "$(pg_calls "$PG/dev" lan-guard-check)" "0"
 assert_eq "provenance: version on a release bundle makes no git call" "$(pg_calls "$PG/rel" version)" "0"
-assert_eq "provenance: version on a source checkout still calls git" "$(pg_calls "$PG/dev" version)" "4"
+assert_eq "provenance: version on a source checkout still calls git" "$(pg_calls "$PG/dev" version)" "5"
 assert_eq "provenance: -V and --version on a release bundle make no git call" \
     "$(pg_calls "$PG/rel" -V)$(pg_calls "$PG/rel" --version)" "00"
 assert_eq "provenance: version output is unchanged" \
@@ -354,13 +355,42 @@ assert_contains "provenance: release version output is unchanged" \
 assert_eq "provenance: a dirty source checkout is still marked" \
     "$(cd "$PG/dev" && PG_DIRTY=1 PG_GIT_LOG="$PG/git.log" PATH="$PG/bin:$PATH" ./pithead version)" \
     "pithead dev (topic @ abc1234-dirty, VERSION 9.9.9)"
-assert_eq "provenance: doctor computes it once, not twice" "$(pg_calls "$PG/dev" doctor)" "4"
+assert_eq "provenance: doctor computes it once, not twice" "$(pg_calls "$PG/dev" doctor)" "5"
 pg_exports() {
     # shellcheck disable=SC1090
     (cd "$PG/dev" && export PG_GIT_LOG="$PG/git.log" PATH="$PG/bin:$PATH" && source "$STACK" && set +e && export_build_provenance "$1" && printf '%s@%s' "$PITHEAD_GIT_BRANCH" "$PITHEAD_GIT_COMMIT")
 }
 assert_eq "provenance: up exports the branch and the commit" "$(pg_exports up)" "topic@abc1234"
 assert_eq "provenance: a timer verb exports them empty" "$(pg_exports egress-status)" "@"
+pg_full() {
+    # shellcheck disable=SC1090
+    (cd "$PG/dev" && export PG_GIT_LOG="$PG/git.log" PATH="$PG/bin:$PATH" && source "$STACK" && set +e && export_build_provenance up && printf '%s|%s' "$PITHEAD_GIT_COMMIT_FULL" "$PITHEAD_BUILD_KIND")
+}
+assert_eq "provenance: up exports the full commit and the DIY build kind" "$(pg_full)" "abc1234def5678901234567890abcdef1234567|DIY source"
+printf 'abc1234def5678901234567890abcdef12345678\n' >"$PG/BUILD_COMMIT"
+printf 'root=x rauc.slot=B quiet\n' >"$PG/cmdline"
+pg_appliance() {
+    printf 'BUILD_BRANCH=topic\nBUILD_TIME=2026-01-02T03:04:05Z\nBUILD_KIND=%s\n' "$1" >"$PG/BUILD_INFO"
+    # shellcheck disable=SC1090
+    (cd "$PG/rel" && export PITHEAD_BUILD_INFO_FILE="$PG/BUILD_INFO" PITHEAD_BUILD_COMMIT_FILE="$PG/BUILD_COMMIT" PITHEAD_CMDLINE="$PG/cmdline" && source "$STACK" && set +e && export_build_provenance up && env | grep -E '^PITHEAD_(APPLIANCE_|BUILD_SLOT)' | sort | tr '\n' ' ')
+}
+assert_eq "provenance: an appliance debug image exports its baked record and booted slot" \
+    "$(pg_appliance "appliance debug")" \
+    "PITHEAD_APPLIANCE_BRANCH=topic PITHEAD_APPLIANCE_BUILD_TIME=2026-01-02T03:04:05Z PITHEAD_APPLIANCE_COMMIT=abc1234def5678901234567890abcdef12345678 PITHEAD_APPLIANCE_VERSION=9.9.9 PITHEAD_BUILD_SLOT=B "
+assert_eq "provenance: an appliance release image exports no dev record" \
+    "$(pg_appliance "appliance release")" \
+    "PITHEAD_APPLIANCE_BRANCH= PITHEAD_APPLIANCE_BUILD_TIME= PITHEAD_APPLIANCE_COMMIT= PITHEAD_APPLIANCE_VERSION= PITHEAD_BUILD_SLOT= "
+pg_kind() {
+    # shellcheck disable=SC1091
+    (export PITHEAD_BUILD_IMAGE_TEST=1 PITHEAD_TEST_SSH_PUBKEY="$1" && set -- && source "$ROOT/os/build-image.sh" && printf '%s' "$BUILD_KIND")
+}
+assert_eq "os build: without a test SSH key the kind is release" "$(pg_kind '')" "appliance release"
+assert_eq "os build: the environment SSH key path is a debug kind" "$(pg_kind 'ssh-ed25519 AAAA t')" "appliance debug"
+pg_unpassed=""
+for pg_var in APPLIANCE_COMMIT APPLIANCE_BRANCH APPLIANCE_BUILD_TIME APPLIANCE_VERSION BUILD_SLOT; do
+    grep -qF -- "- PITHEAD_$pg_var=\${PITHEAD_$pg_var:-}" "$ROOT/docker-compose.yml" || pg_unpassed="$pg_unpassed $pg_var"
+done
+assert_eq "compose hands the dashboard the appliance record and the booted slot" "$pg_unpassed" ""
 pg_missing=""
 for verb in up apply upgrade restart setup render; do
     [ "$(pg_calls "$PG/dev" "$verb" --bogus)" -gt 0 ] || pg_missing="$pg_missing $verb"

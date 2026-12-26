@@ -266,6 +266,7 @@ echo "==> provenance"
 BUILT=$(cat "$ROOT/opt/pithead/BUILD_COMMIT" 2>/dev/null || echo missing)
 echo "  image built from: $BUILT"
 chk "carries a build stamp" '[ "$BUILT" != "missing" ] && [ -n "$BUILT" ]'
+chk "carries the build time and kind the dev footer reads" 'grep -Eq "^BUILD_TIME=[0-9]{4}-" "$ROOT/opt/pithead/BUILD_INFO" && grep -Eq "^BUILD_KIND=appliance (release|debug)$" "$ROOT/opt/pithead/BUILD_INFO"'
 # The check that would have caught shipping a two-commits-stale dashboard: compare against what
 # the caller believes it built. PITHEAD_EXPECT_COMMIT is set by the release procedure.
 if [ -n "${PITHEAD_EXPECT_COMMIT:-}" ]; then

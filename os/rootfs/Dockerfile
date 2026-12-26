@@ -337,3 +337,8 @@ RUN if [ -n "$PITHEAD_TEST_SSH_PUBKEY" ]; then \
     && if [ -n "$PITHEAD_TEST_MARKER" ]; then \
         printf '%s\n' "$PITHEAD_TEST_MARKER" > /etc/pithead-test-marker; \
     fi
+
+ARG PITHEAD_BUILD_BRANCH=""
+ARG PITHEAD_BUILD_TIME=""
+ARG PITHEAD_BUILD_KIND=""
+RUN printf 'BUILD_BRANCH=%s\nBUILD_TIME=%s\nBUILD_KIND=%s\n' "$PITHEAD_BUILD_BRANCH" "$PITHEAD_BUILD_TIME" "$PITHEAD_BUILD_KIND" > /opt/pithead/BUILD_INFO

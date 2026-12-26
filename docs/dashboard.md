@@ -156,9 +156,18 @@ When the dashboard host is a name (not already an IP), the machine's IP shows be
 resolve from a phone or another LAN machine.
 
 A version badge sits beside the hostname. A released build shows the version (e.g. `v1.3.0`); a
-development or working-tree build shows a dashed `dev · branch @ commit` marker instead, so it is not
-mistaken for a release. It appears on every screen, including Sync Mode, so a screenshot in a bug
-report shows the build. To switch a `dev` build to a published release, see
+development build shows a dashed `dev@<short hash>` marker instead (with `-dirty` for uncommitted
+changes), so it is not mistaken for a release. It appears on every screen, including Sync Mode, so a
+screenshot in a bug report shows the build.
+
+A development build also has a footer on the main screen with the full commit hash, branch, `VERSION`
+base, build time (UTC), build kind (`DIY source` or `appliance debug`) and, on the appliance, the
+booted A/B slot. A source checkout records its build time when the dashboard image is built. A debug
+appliance image (`os/build-image.sh --ssh`) records its branch and build time in
+`/opt/pithead/BUILD_INFO` next to `/opt/pithead/BUILD_COMMIT`; `pithead` passes them and the booted
+slot to the dashboard when it starts the stack, so they follow the image across OS updates. The
+appliance's dashboard image and Compose file must be from a release or tree that includes this
+support. To switch a `dev` build to a published release, see
 [Switching a source checkout to release images](operations.md#switching-a-source-checkout-to-release-images).
 
 When a newer Pithead release is out, a clickable `New release vX.Y.Z available ↗` badge appears next

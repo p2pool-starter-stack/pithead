@@ -613,14 +613,12 @@ services:
     image: ${PITHEAD_REGISTRY:-ghcr.io/p2pool-starter-stack}/pithead-dashboard:${STACK_VERSION:-dev}
     build:
       context: ./dashboard
-      # Stack version baked into the image so the dashboard header can show it (Issue #58).
-      # pithead exports these for the build (PITHEAD_VERSION from the top-level VERSION file;
-      # git branch/commit for dev builds — see export_build_provenance); empty defaults keep a
-      # bare `docker compose build` working (the badge then falls back to a generic dev indicator).
       args:
         PITHEAD_VERSION: ${PITHEAD_VERSION:-}
         PITHEAD_GIT_COMMIT: ${PITHEAD_GIT_COMMIT:-}
         PITHEAD_GIT_BRANCH: ${PITHEAD_GIT_BRANCH:-}
+        PITHEAD_GIT_COMMIT_FULL: ${PITHEAD_GIT_COMMIT_FULL:-}
+        PITHEAD_BUILD_KIND: ${PITHEAD_BUILD_KIND:-}
         PITHEAD_RELEASE: ${PITHEAD_RELEASE:-}
     container_name: dashboard
     # Room for the drain in main.py (3s) plus background-task cancel and the SQLite close. A stop that
@@ -694,6 +692,11 @@ services:
         bind:
           create_host_path: false
     environment:
+      - PITHEAD_APPLIANCE_COMMIT=${PITHEAD_APPLIANCE_COMMIT:-}
+      - PITHEAD_APPLIANCE_BRANCH=${PITHEAD_APPLIANCE_BRANCH:-}
+      - PITHEAD_APPLIANCE_BUILD_TIME=${PITHEAD_APPLIANCE_BUILD_TIME:-}
+      - PITHEAD_APPLIANCE_VERSION=${PITHEAD_APPLIANCE_VERSION:-}
+      - PITHEAD_BUILD_SLOT=${PITHEAD_BUILD_SLOT:-}
       - PROXY_STRATUM_PASSWORD=${PROXY_STRATUM_PASSWORD:-}
       - PROXY_STRATUM_TLS=${PROXY_STRATUM_TLS:-false}
       - STRATUM_TLS_FINGERPRINT=${STRATUM_TLS_FINGERPRINT:-}

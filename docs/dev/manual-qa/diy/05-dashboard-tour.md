@@ -21,7 +21,7 @@ This part checks every panel of the dashboard on a DIY box: the header, both vie
 **What you should see:**
 
 - The hostname and the IP address.
-- The version badge: the release version on release images, or `dev · <branch> @ <commit>` on a source build.
+- The version badge: the release version on release images, or `dev@<short hash>` on a source build, which also shows a footer with the full commit, branch, `VERSION`, build time and kind.
 - The last-update time.
 - The 1h and 24h averages.
 - No warning badge that the machine does not deserve.
