@@ -49,12 +49,13 @@ The rootfs install list names `apt`, `gzip`, `libc-bin`, `libc6`, `libpcre2-8-0`
 `perl-base` and `zlib1g` only to pull the distro's security build past the digest-pinned base
 (#1438, #2104, #3923, #4702); `xxd` stays out because the rootfs has no consumer (#1380).
 
-Compose builds at v5.8.0, whose containerd v2.4.2 clears
-[CVE-2026-95839](https://github.com/p2pool-starter-stack/pithead/issues/4291).
-`COMPOSE_GO_RAISES` raises x/net to v0.64.0 for
+Compose builds at v5.8.0. `COMPOSE_GO_RAISES` raises its containerd from v2.4.2, which clears
+[CVE-2026-95839](https://github.com/p2pool-starter-stack/pithead/issues/4291), to v2.4.4 for
+[CVE-2026-156993, CVE-2026-156994 and CVE-2026-53490](https://github.com/p2pool-starter-stack/pithead/issues/4952).
+It also raises x/net to v0.64.0 for
 [CVE-2026-78661](https://github.com/p2pool-starter-stack/pithead/issues/3931),
-[CVE-2026-97044 and CVE-2026-97047](https://github.com/p2pool-starter-stack/pithead/issues/4798) and klauspost/compress
-from v1.20.0 to v1.20.2 (#4713).
+[CVE-2026-97044 and CVE-2026-97047](https://github.com/p2pool-starter-stack/pithead/issues/4798). containerd v2.4.4
+requires klauspost/compress v1.20.3, so it needs no raise of its own here.
 `COSIGN_GO_RAISES` raises x/net to v0.64.0 (#4798) and klauspost/compress from v1.20.1 to v1.20.2
 (#4713): Cosign v3.1.6 already selects x/mod v0.43.0, grpc v1.85.0
 and go-jose/v4 v4.1.9 (carrying the v4.1.6 fix for
@@ -63,15 +64,17 @@ and a raise below a selected version would downgrade it. v3.1.6 is the floor: it
 release clearing the four cosign advisories of 2026-12-03 — GHSA-2x42-5f92-cm4x,
 GHSA-vv3j-mww7-7h5p, GHSA-m887-h3mp-ww97 (CVE-2026-154345) and GHSA-8984-84r5-8mvx (#4868).
 The x/net raise also lifts x/mod to v0.42.0 in the Compose build and x/crypto to v0.60.0 in both builds.
-The build raises compress to v1.20.2 in both binaries, past the fix for
+The build raises compress to v1.20.3 in Compose and v1.20.2 in Cosign, both past the fix for
 [CVE-2026-116591](https://github.com/p2pool-starter-stack/pithead/issues/4713), and the
-tools manifest keeps the same v1.20.2 floor on klauspost/compress so the manifest
+Cosign tools manifest keeps the same v1.20.2 floor on klauspost/compress so the manifest
 Dependabot reads matches the build; `tests/stack/test-harness-tooling.sh` pins it.
 The build asserts the compiled Go version and compress version of both binaries and Cosign's
-compiled go-jose version before copying them into the rootfs.
+compiled go-jose version before copying them into the rootfs, and Compose's containerd version.
 
 Module raises modify upstream's module graph, including transitive dependencies
-selected by Go's minimum-version selection. Upstream `go.sum` authenticates its
+selected by Go's minimum-version selection. containerd v2.4.4 imports modules that Compose's
+`go.sum` does not list, so the build runs `go get ./cmd` after the raises; it records those entries
+and changes no selected version. Upstream `go.sum` authenticates its
 existing entries; raised modules use Go's module checksum verification.
 Cosign reports a dirty tree because those raises modify its sources.
 Remove a raise when a pinned upstream release makes it redundant. Require the

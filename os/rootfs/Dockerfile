@@ -2,7 +2,7 @@ FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e8
 
 ARG COMPOSE_COMMIT=aee88dcde588d9dc7d8d2902f97b6b5502fdb771
 ARG COSIGN_COMMIT=252f10a80ba871152a12e5ee324ad1e02c85d079
-ARG COMPOSE_GO_RAISES="golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"
+ARG COMPOSE_GO_RAISES="golang.org/x/net@v0.64.0 github.com/containerd/containerd/v2@v2.4.4"
 ARG COSIGN_GO_RAISES="golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"
 ENV CGO_ENABLED=0
 
@@ -15,6 +15,7 @@ RUN COMPOSE_VERSION="$(/tools/module-version.sh /tools/compose/go.mod github.com
     && { [ "$(git -C /src/compose describe --tags --exact-match "${COMPOSE_COMMIT}")" = "${COMPOSE_VERSION}" ] \
         || { echo "COMPOSE_COMMIT ${COMPOSE_COMMIT} is not tag ${COMPOSE_VERSION} — a compose bump is tools/compose/go.mod AND COMPOSE_COMMIT; resolve the commit with: gh api repos/docker/compose/commits/${COMPOSE_VERSION} --jq .sha" >&2; exit 1; }; } \
     && go -C /src/compose get ${COMPOSE_GO_RAISES} \
+    && go -C /src/compose get ./cmd \
     && go build -C /src/compose -trimpath -tags e2e \
         -ldflags "-w -X github.com/docker/compose/v5/internal.Version=${COMPOSE_VERSION}" \
         -o /out/docker-compose ./cmd
@@ -39,8 +40,9 @@ RUN COMPOSE_VERSION="$(/tools/module-version.sh /tools/compose/go.mod github.com
     && /out/cosign version | grep -qF "${COSIGN_VERSION}" \
     && go version /out/docker-compose | grep -qxF "/out/docker-compose: $(go env GOVERSION)" \
     && go version /out/cosign | grep -qxF "/out/cosign: $(go env GOVERSION)" \
-    && go version -m /out/docker-compose | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/klauspost/compress[[:space:]]+v1\.20\.2[[:space:]]' \
+    && go version -m /out/docker-compose | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/klauspost/compress[[:space:]]+v1\.20\.3[[:space:]]' \
     && go version -m /out/cosign | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/klauspost/compress[[:space:]]+v1\.20\.2[[:space:]]' \
+    && go version -m /out/docker-compose | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/containerd/containerd/v2[[:space:]]+v2\.4\.4[[:space:]]' \
     && go version -m /out/cosign | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/go-jose/go-jose/v4[[:space:]]+v4\.1\.9[[:space:]]'
 
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0

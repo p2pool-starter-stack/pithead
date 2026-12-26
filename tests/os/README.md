@@ -29,7 +29,10 @@ The stable `run.sh` entry point loads shared helpers from `lib/` and phase imple
 
 After initial provisioning has settled, `provision` runs `tor-recover check` in the guest
 with a verified unsaturated Tor state. It requires exit 1, the guard warning on stderr and
-no unexpected-abort message or debug advice. `selftest-tor-recovery-refusal.sh` exercises
+no unexpected-abort message or debug advice. Exit 75 means another operation, such as the dashboard's first-sync
+P2Pool stop, holds the host lock: the script retries only that exit, for up to 25 seconds, and a lock held longer
+still fails the row. A failed row reports the guest script's exit status (124 for a timeout) and a redacted
+five-line stderr tail. `selftest-tor-recovery-refusal.sh` exercises
 this guest script against the generated CLI and a pre-fix dispatch negative control,
 without a container or guest. The live result requires a KVM job on the PR head.
 
@@ -395,7 +398,17 @@ the host's `/etc`.
   `removable=on`) and answers `RigForge` without ever installing. Asserts the rig mines from the
   stick, no containers, volatile journald, an unaided reboot returns it mining, and the blank
   disk stays byte-for-byte untouched. Reaching the wizard again from a stick-run rig needs the
-  bootloader path (#1318) and is not this leg's job.
+  bootloader path (#1318) and is not this leg's job. Its update leg (#4543,
+  `rigmedia-update-leg.sh`) runs `pithead rig-update check` and `install` against the bench-local
+  release seam with the running version aged: Tor is asserted idle before and after the check and
+  after the update, the other slot boots and self-commits, the rig mines through a second boot,
+  and role, `rig.json`, both tokens and a seeded miner rig-id are unchanged
+  (`rigmedia-update-verdict.sh`, `selftest-rigmedia-update-verdict.sh`). A last check without the
+  seam reads the real release channel over Tor and requires Tor stopped afterwards. The two
+  rig-id rows report a by-design skip (expected-not-yet) when the id is read back absent (a replaced id
+  or an unreadable worker config still fails), until the
+  rig-side code in `lib/pithead` names `rig_id` (pithead#4014 mints it); then they are
+  required.
 - **media** — the physical-presence configuration channel (#786 sub-issue D): provisions via the
   ESP pre-seed path, then attaches a second removable stick carrying a changed `config.json` and
   reboots. The wallet the stick changes to is the named throwaway `MEDIA_WALLET_ALT` — the same
@@ -522,7 +535,7 @@ the host's `/etc`.
   provisions a guest in remote-node mode from the first wizard submit (`monero.mode=remote` at an
   already-synced bench node; `tari.mode=remote`, or `off` per #1855 when no reserved Tari node is
   set) so the sync gate clears in minutes instead of never, then runs `tests/integration/run.sh` —
-  the DIY gate that `release-gate.yml` runs and that has never once driven the appliance runtime
+  the DIY gate, which has never once driven the appliance runtime
   (podman through the docker shim, read-only root, `/data/pithead`, the control runner as a systemd
   unit) — against it: a non-destructive `--check`, then `--lifecycle --fault-injection --hardening
   --auth-fail-closed` against the `remote-main-secure-tari` scenario. The first live remote-node

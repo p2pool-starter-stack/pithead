@@ -1,58 +1,22 @@
 name: Scheduled-run watch
 
-# The Monday run of ci.yml IS the CVE sweep (#833, #1313). A scheduled run has no pull request, so
-# nothing draws a person to its result — and on 2026-08-17 `build-images` went red and nobody was
-# told for seven days (#1377). This watcher is that run's reader.
-#
-# ci.yml's own header currently justifies `build-images` having no reader with "the run reddening
-# in the Actions tab is its alert (the lychee.yml posture)". That justification does not survive
-# contact with lychee.yml: it was red for NINE consecutive Mondays (2026-06-29 to 2026-08-24, last
-# green 06-22) and nobody noticed, because a gate that is already red has no transition left to
-# make and so cannot signal a new break (#1419). A red tick is not a notification.
-#
-# WHY A WEEKLY REPORT AND NOT A FAILURE-TRIGGERED NOTICE. A notifier that speaks only on failure is
-# indistinguishable from one that has died — it is COMMON's "arrives by absence" shape, and it is
-# the same defect class this whole lane exists for. This one upserts its issue on EVERY run,
-# passing or failing, and stamps the last fully successful check, so silence is readable. That is
-# also why the report carries a history table: a single red says little, a streak says the gate has
-# stopped being an instrument.
-#
-# WHY NOT `workflow_run`, which is the obvious event-driven shape: zizmor's `dangerous-triggers`
-# audit rejects it at HIGH ("workflow_run is almost always used insecurely"), measured on a draft
-# against the pinned zizmor 1.25.2 that ci.yml runs. The repo has ZERO zizmor suppressions today
-# (`No findings to report`, measured on develop the same day), so taking that route would have made
-# this change the first security-audit mute in the tree — to save a cron slot, in a lane whose
-# standing rule is not to mute a scanner to clear a gate.
-#
-# WHY NOT A JOB INSIDE ci.yml. The reader ci.yml already has is `sweep-shipped-report`, whose
-# tracking issue is titled "Shipped-image CVE sweep" — and that title is also the upsert key, so it
-# cannot be widened without orphaning the issue and filing a duplicate. Filing a `build-images` red
-# under it would put a REBUILD finding inside the one report whose premise is that it scanned the
-# bytes users pulled, and would make its "Last fully successful sweep" stamp span two questions.
-# Separately, ci.yml sits AT its file-budget ceiling (513 lines of 513, zero headroom), so a job there
-# had no room.
-#
-# This file lives on the DEFAULT branch on purpose: a `schedule:` is read from the default branch
-# only — pin-watch.yml's header carries the history of learning that the hard way (#1048, #1064,
-# #1146).
 on:
   schedule:
-    # Mondays 08:00 UTC, after the other declared Monday slots. GitHub may start any of them hours
-    # late, so the cadence report allows 12 hours before LATE and a full period before MISSED.
-    - cron: "0 8 * * 1"
+    - cron: "0 8 * * *"
   workflow_dispatch:
 
-# Least privilege (#282). `actions: read` lets the job read this repo's scheduled-run histories
-# and nothing else. `issues: write` is the job's one
-# output: it never pushes, comments on a PR, or publishes.
 permissions:
   actions: read
   contents: read
   issues: write
 
+concurrency:
+  group: scheduled-run-watch
+  cancel-in-progress: false
+
 jobs:
   scheduled-run-watch:
-    name: Report declared schedule cadence and the Monday CVE sweep
+    name: Report declared schedule cadence, the CVE sweeps and red scheduled runs
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -65,9 +29,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
-          # NOT `set -e`: a lookup that could not run is a result to publish, not a reason to
-          # publish nothing. Every failure here lands as a missing or empty file, and the render
-          # script refuses on exactly that and says UNCHECKED — which is the reader's answer.
           mkdir -p watch
           bash scripts/watch/scheduled-run-watch.sh --schedules .github/workflows >watch/schedules.tsv
           {
@@ -78,7 +39,7 @@ jobs:
                 && jq -e '.workflow_runs | type == "array"' watch/raw.json >/dev/null \
                 && [[ "$declared" =~ ^[0-9]+$ ]]; then
                 jq -cn --arg path "$file" --arg cron "$cron" --argjson declaredAt "$declared" --slurpfile raw watch/raw.json \
-                  '{path: $path, cron: $cron, declaredAt: $declaredAt, runs: ($raw[0].workflow_runs | map({databaseId: .id, url: .html_url, createdAt: .created_at, status, conclusion}))}'
+                  '{path: $path, cron: $cron, declaredAt: $declaredAt, totalCount: $raw[0].total_count, runs: ($raw[0].workflow_runs | map({databaseId: .id, url: .html_url, createdAt: .created_at, status, conclusion}))}'
               else
                 jq -cn --arg path "$file" --arg cron "$cron" '{path: $path, cron: $cron, declaredAt: null, runs: null}'
               fi
@@ -87,9 +48,6 @@ jobs:
             '{checkedAt: $checkedAt, workflows: .}' >watch/cadence.json
           jq '[.workflows[] | select(.path == ".github/workflows/ci.yml") | .runs[]?]' \
             watch/cadence.json >watch/runs.json
-          # The jobs of the newest run, so a failure can name WHICH job failed. Fetched
-          # unconditionally: deciding whether it is needed is the render script's job, and asking
-          # the question twice in two places is how the two answers drift.
           id=$(jq -r 'sort_by(.createdAt) | reverse | .[0].databaseId // empty' watch/runs.json 2>/dev/null)
           [ -n "$id" ] && gh run view "$id" --json jobs >watch/jobs.json
           exit 0
@@ -97,11 +55,8 @@ jobs:
         id: report
         run: |
           set -uo pipefail
-          # The rc is carried to the last step rather than failing here, so a watch that could not
-          # do its job still publishes the fact that it could not — and still fails the run.
-          bash scripts/watch/scheduled-run-watch.sh watch >report.md
-          rc=$?
-          # An empty report is itself a failure to report — never publish silence.
+          rc=0
+          bash scripts/watch/scheduled-run-watch.sh watch >report.md || rc=$?
           [ -s report.md ] || { echo "The scheduled-run watch produced no report at all — see the run log." >report.md; rc=1; }
           echo "rc=$rc" >>"$GITHUB_OUTPUT"
       - name: Publish it to the tracking issue
@@ -135,6 +90,14 @@ jobs:
           else
             gh issue create --title "$TITLE" --label infra --body "$body"
           fi
+      - name: Report red scheduled runs in a security issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          bash scripts/watch/security-issue.sh render-red watch/cadence.json >red.md
+          bash scripts/watch/security-issue.sh upsert "$(bash scripts/watch/security-issue.sh title-red)" red.md
       - name: Fail the run if the watch could not do its job
         if: steps.report.outputs.rc != '0'
         run: |
