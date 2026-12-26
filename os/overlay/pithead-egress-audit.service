@@ -5,6 +5,8 @@ Description=pithead log-only host egress audit table, loaded on every boot
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/local/sbin/pithead-egress-audit
+StandardOutput=journal+console
+StandardError=journal+console
 
 [Install]
 WantedBy=multi-user.target
