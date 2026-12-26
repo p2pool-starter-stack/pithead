@@ -71,7 +71,7 @@ cat >"$RL_BIN/ticks" <<'STUB'
 echo $$ >"$RL_STATE/pidfile"
 i=0
 while [ "$i" -lt 100 ]; do
-    echo tick
+    echo tick 2>/dev/null || exit 141
     sleep 0.05
     i=$((i + 1))
 done
