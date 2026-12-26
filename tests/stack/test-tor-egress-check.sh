@@ -307,7 +307,8 @@ assert_contains "with no map in the install directory, apply falls back to the s
 assert_contains "and the fallback map drives the render" "$(cat "$EAU/load.nft")" 'counter comment "lan"'
 rm -f "$EAU/load.nft"
 out=$(EAU_NFT_CAPTURE=1 PITHEAD_EGRESS_AUDIT_SHARE_MAP="$EAU/share/absent.tsv" PITHEAD_EGRESS_AUDIT_STATE="$EAU/share-state-absent" eau_run_in "$EAU/empty" apply_host_egress_audit 2>&1)
-assert_contains "with neither map present, apply names the render failure instead of loading nothing silently" "$out" "egress-audit:render-failed"
+assert_eq "with neither map present, apply stays silent" "$out" ""
+assert_eq "and loads nothing" "$([ -e "$EAU/load.nft" ] && echo loaded || echo untouched)" "untouched"
 
 echo "== counters: the view reports per-rule counters and the would_drop total (#4195) =="
 EAU_C=$(eau_run host_egress_audit_counters)
@@ -349,8 +350,11 @@ out=$(SUDO_DENY=1 eau_status egress_status)
 assert_contains "an unreadable table says so rather than 'absent'" "$out" "host-audit: unreadable"
 out=$(eau_status check_host_egress_audit 2>&1)
 assert_contains "doctor shows the would_drop counter when the table is loaded" "$out" "would_drop counter at 55 flows"
-out=$(EAU_NFT_TABLE_RC=1 eau_status check_host_egress_audit 2>&1)
+out=$(PITHEAD_APPLIANCE=1 EAU_NFT_TABLE_RC=1 eau_status check_host_egress_audit 2>&1)
 assert_contains "doctor warns when the table is not loaded" "$out" "log-only host egress audit table is not loaded"
+
+# shellcheck source=/dev/null
+source "$HERE/firewall/host-egress-audit-bundle.sh" || return $?
 
 echo "== boot verdict: the KVM leg's judgement, fixture-tested so the boot phase cannot pass on noise (#4195) =="
 . "$ROOT/tests/os/host-egress-audit-boot-verdict.sh"

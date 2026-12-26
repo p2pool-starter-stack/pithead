@@ -86,17 +86,21 @@ to `data/control/results/egress-status.json`. The dashboard reads that file:
   number `checked_at`): the panel and badge warn that the state is unverified, and no alert goes
   out. A malformed file never reads as enforced.
 
-The same file carries the log-only host egress audit counters. The dashboard serves them at
-`GET /api/system/egress-audit` and in `/api/state` as `egress_audit`:
+The same file carries the log-only host egress audit counters. The audit loads on the appliance and on
+source checkouts; a release-bundle install does not include it, and `doctor` says so. The dashboard
+serves the counters at `GET /api/system/egress-audit` and in `/api/state` as `egress_audit`:
 `{loaded, would_drop, counters, host_violations, unmonitored}`. `loaded` is true only when the audit
-table is present and the check is fresh. `host_violations` equals `would_drop`, the packets that hit the
-audit gate outside the allowlist in `data/egress-map.tsv`. When the table is not loaded (a DIY host
-without it, a missing file, a check older than six minutes, or a `checked_at` in the future)
-`unmonitored` is true and the panel says
-host traffic is not observed. The **Stack Topology & Egress** panel draws three host-OS nodes (time
-sync, OS and release fetches, image pulls) outside the stack. Their edges show as allowlisted clearnet
-when the audit is loaded and as Unverified otherwise, never as Tor. A violation count above zero shows a
-warning and does not change the summary line.
+table is present and the check is fresh. `host_violations` equals `would_drop`: the new outbound
+packets counted since the table loaded, other than loopback, replies and, for IPv4, private
+destinations. Despite its name it is not a count of violations. Expected host traffic raises it: time
+sync (`www.debian.org`), release and OS update fetches (`api.github.com`, `github.com`), container image
+pulls (`ghcr.io`, `quay.io`, Docker Hub) and local network announcements. Nothing is blocked, and the count alone
+does not show a leak; to check for one, compare your router's connection log with the destinations on
+this page. When the table is not loaded (a release-bundle install, a missing file, a check older than
+six minutes, or a `checked_at` in the future) `unmonitored` is true and the panel says host traffic is
+not observed. The **Stack Topology & Egress** panel draws three host-OS nodes (time sync, OS and
+release fetches, image pulls) outside the stack. Their edges show as allowlisted clearnet when the
+audit is loaded and as Unverified otherwise, never as Tor. The count does not change the summary line.
 
 Opting out with `network.tor_egress_firewall: false` removes the timer. If a removal step fails
 (stopping the timer, deleting its unit files, or reloading systemd), `apply` names the step and

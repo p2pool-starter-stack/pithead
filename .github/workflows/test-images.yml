@@ -1,11 +1,5 @@
 name: Test-harness images
 
-# Build and CVE-scan the images the tier-4 benches run (#2059 follow-up). Separate from ci.yml's
-# build-images on purpose, and not only because ci.yml sits at its file-budget ceiling: these are
-# a different class of artifact answering a different question. build-images asks "is what we are
-# about to SHIP carrying a CVE". This asks "is the harness that validates it carrying one" — a
-# bench that handles real keys and real chain data, but whose images reach no user.
-#
 # Nothing here ships. The release bundle (scripts/release/bundle.sh make_bundle) and the appliance
 # image (os/rootfs/Dockerfile) are both strict ALLOWLISTS of named paths, so no tests/ path can
 # enter either, and tests/stack/release asserts that rather than trusting it.
