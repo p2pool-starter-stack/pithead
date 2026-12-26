@@ -181,8 +181,8 @@ SANDBOX="$(cd "$_sbx" && pwd -P)"
 trap 'rm -rf "$SANDBOX"' EXIT
 export PITHEAD_RESTORE_SUBMISSION_DIR="$SANDBOX/.run/restore-submit" PITHEAD_RESTORE_STAGE_ROOT="$SANDBOX/.run/restore-stage" \
     PITHEAD_RESTORE_CARRY_DIR="$SANDBOX/.run/restore-carry"
-export PITHEAD_UNIT_DIR="$SANDBOX/.run/units"
-mkdir -p "$PITHEAD_UNIT_DIR"
+export PITHEAD_UNIT_DIR="$SANDBOX/.run/units" ENTRYPOINT_RUN_DIR="$SANDBOX/.run/entrypoint"
+mkdir -p "$PITHEAD_UNIT_DIR" "$ENTRYPOINT_RUN_DIR"
 install_host_fence
 
 make_stubs() {
@@ -202,10 +202,9 @@ case "$*" in
   "exec tor cat /var/lib/tor/monero/hostname") echo "mona.onion" ;;
   "exec tor cat /var/lib/tor/tari/hostname")   echo "taria.onion" ;;
   "exec tor cat /var/lib/tor/p2pool/hostname") echo "p2pa.onion" ;;
-  "exec p2pool cat /proc/1/cmdline") printf '%s' "${P2POOL_PROC1:-}" ;;  # #273: tests set the running p2pool argv
+  "exec p2pool cat /tmp/p2pool.proc/cmdline") [ -z "${P2POOL_NO_PROC_LINK:-}" ] || exit 1; printf '%s' "${P2POOL_PROC1:-}" ;;
+  "exec p2pool cat /proc/1/cmdline") printf '%s' "${P2POOL_PID1-${P2POOL_PROC1:-}}" ;;
   *hash-password*)
-    # Fake `caddy hash-password` (#8): a per-password digest so enable/change paths differ, and it
-    # never echoes the plaintext back (real bcrypt doesn't either) — keeps the leak checks honest.
     [[ "$*" == *"run --rm -i "* && "$*" != *"--plaintext"* ]] || exit 1
     IFS= read -r _pw || exit 1
     _d="$(printf '%s' "$_pw" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-22)"

@@ -7101,6 +7101,7 @@
       "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [
+        "tests/stack/standalone/test_entrypoint_drain.sh",
         "tests/stack/standalone/test_image_permissions.sh",
         "tests/stack/standalone/test_tor_saturated_image.sh"
       ],
@@ -8169,6 +8170,7 @@
         "tests/integration/selftest/selftest-run-modules.sh",
         "tests/integration/selftest/selftest-run-state-tari-observation.sh",
         "tests/integration/selftest/selftest-safety-restore-reason.sh",
+        "tests/integration/selftest/selftest-service-log-count.sh",
         "tests/integration/selftest/selftest-service-present.sh",
         "tests/integration/selftest/selftest-skip-accounting.sh",
         "tests/integration/selftest/selftest-source-image-ready.sh",

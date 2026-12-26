@@ -11,6 +11,19 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ## [Unreleased]
 
+### Added
+
+- Log hygiene (#4159): P2Pool's one-second retry lines and xmrig-proxy's "connection refused" lines show at most once a
+  minute per kind, with a count of the hidden repeats: the sync wait line and the connect error each
+  have one limit, and P2Pool's other one-second retries and xmrig-proxy's other "connection refused" lines share a
+  second one. Other xmrig-proxy connect errors pass through. The count is printed before the next line shown or when
+  the daemon stops. The dashboard's worker guard now reads either sync line over the last 80 seconds instead of 30,
+  so a node that stays unsynchronized still stops the proxy. The rendered Caddyfile is `caddy fmt` clean and serves
+  no HTTP/3 (no UDP listener, no plain-listener HTTP/2 notice), monerod hides its txpool "Transaction not found"
+  error, the Access log view no longer lists the trusted boot-health probe, and both Docker socket proxies give
+  their event-stream backend a 10-minute server timeout. `docs/operations.md` records the decision for every other
+  warning row; the Tari checkpoint and Tor ControlPort rows are deferred there.
+
 ### Fixed
 
 - The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).

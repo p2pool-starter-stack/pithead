@@ -247,6 +247,12 @@ assert_running_state() {
             uid_got="$(rx "docker exec $svc id -u" 2>/dev/null)"
             assert_eq "runtime uid of $svc is $uid_want (#255/#91)" "$uid_got" "$uid_want"
         done
+        for svc in docker-proxy docker-control; do
+            assert_eq "$svc loaded an explicit server timeout for the events backend (#4159)" \
+                "$(rx "docker exec $svc awk '/^backend docker-events/ {b = 1; next} /^(backend|frontend)/ {b = 0} b && \$1 == \"timeout\" && \$2 == \"server\" {print \$3}' /tmp/haproxy.cfg" 2>/dev/null)" "10m"
+            assert_eq "$svc log has no missing-timeouts warning (#4159)" "$(service_log_count "$svc" 'missing timeouts' 2>/dev/null)" "0"
+        done
+        assert_eq "monerod log has no txpool not-found line (#4159)" "$(service_log_count monerod 'Transaction not found in pool' 2>/dev/null)" "0"
         [ "$tmode" = "local" ] && assert_eq "runtime uid of tari is 1000 (#255/#91)" "$(rx "docker exec tari id -u" 2>/dev/null)" "1000" || it_skip_leg "runtime uid of tari is 1000 (#255/#91)" "tari.mode=$tmode (#1855) — no tari container to inspect" by-design
         assert_num_ge "monerod DNS checkpoints disabled (#161)" \
             "$(rx "docker exec monerod grep -c '^disable-dns-checkpoints=1' /home/ubuntu/.bitmonero/bitmonero.conf 2>/dev/null")" 1
@@ -270,9 +276,8 @@ assert_running_state() {
         esac } || it_skip_leg "tari DNS sinkholed — no clearnet resolver (#162)" "tari.mode=$tmode (#1855) — no tari container to inspect" by-design
         # The entrypoint's fork check (#2618) reads the header at 350,000 once gRPC answers; a bench on the canonical chain must log its hash.
         [ "$tmode" = "local" ] && assert_eq "tari fork-check: header 350000 is canonical (#2618)" "$(rx "for _ in \$(seq 60); do docker logs tari 2>&1 | grep -qF '[pithead fork-check] header 350000 is canonical (663b7254df69989b33cec8325815631e2b455f7252c230976f1b50dc8daced47)' && { echo 1; exit 0; }; sleep 5; done; echo 0")" "1" || it_skip_leg "tari fork-check: header 350000 is canonical (#2618)" "tari.mode=$tmode (#1855) — no tari container to inspect" by-design
-        # Inspect PID 1 after the entrypoint has appended the password and TLS flags.
         local proxy_args
-        proxy_args="$(rx "set -o pipefail; docker exec xmrig-proxy cat /proc/1/cmdline | jq -Rs 'split(\"\\u0000\") | .[:-1]'" 2>/dev/null)"
+        proxy_args="$(rx "set -o pipefail; docker exec xmrig-proxy cat /tmp/xmrig-proxy.proc/cmdline | jq -Rs 'split(\"\\u0000\") | .[:-1]'" 2>/dev/null)"
         case "$proxy_args" in
         *'--donate-level='*) it_pass "xmrig-proxy dev-fee donate-level is explicit + live (#173)" ;;
         *) it_fail "xmrig-proxy dev-fee donate-level is explicit + live (#173)" "no --donate-level in proxy argv" ;;
@@ -388,4 +393,8 @@ assert_egress_dial_pair() {
                 "no egress even via Tor SOCKS at $tor_socks ($EGRESS_PROBE_SUMMARY) — either the firewall is too tight or this bench has no route out, and the DROP above proves nothing either way"
         fi
     fi
+}
+
+service_log_count() {
+    rx "set -o pipefail; docker logs $1 2>&1 | awk -v want=$(quote_arg "$2") 'index(\$0, want) {n++} END {print n + 0}' || echo unreadable"
 }

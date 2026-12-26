@@ -19,4 +19,83 @@ if [ "${PROXY_STRATUM_TLS:-false}" = "true" ] && [ -f "$TLS_MOUNT/cert.pem" ] &&
     set -- "$@" "--tls-cert=$TLS_MOUNT/cert.pem" "--tls-cert-key=$TLS_MOUNT/key.pem"
 fi
 
-exec xmrig-proxy "$@"
+_quiet_repeats() {
+    _qr_last_a=0 _qr_hidden_a=0 _qr_last_b=0 _qr_hidden_b=0
+    while IFS= read -r _qr_line || [ -n "$_qr_line" ]; do
+        case $_qr_line in
+        *"$1"*"$2"*) _qr_last=$_qr_last_a _qr_hidden=$_qr_hidden_a ;;
+        *"$2"*) _qr_last=$_qr_last_b _qr_hidden=$_qr_hidden_b ;;
+        *)
+            printf '%s\n' "$_qr_line"
+            continue
+            ;;
+        esac
+        _qr_now=$(date +%s 2>/dev/null) || _qr_now=$((_qr_last + 60))
+        [ "$_qr_now" -ge "$_qr_last" ] || _qr_last=$((_qr_now - 60))
+        if [ $((_qr_now - _qr_last)) -ge 60 ]; then
+            [ "$_qr_hidden" -eq 0 ] || printf '[%s] %s similar lines hidden in the last minute\n' "$3" "$_qr_hidden"
+            printf '%s\n' "$_qr_line"
+            _qr_last=$_qr_now _qr_hidden=0
+        else
+            _qr_hidden=$((_qr_hidden + 1))
+        fi
+        case $_qr_line in
+        *"$1"*"$2"*) _qr_last_a=$_qr_last _qr_hidden_a=$_qr_hidden ;;
+        *) _qr_last_b=$_qr_last _qr_hidden_b=$_qr_hidden ;;
+        esac
+    done
+    [ "$_qr_hidden_a" -eq 0 ] || printf '[%s] %s similar lines hidden in the last minute\n' "$3" "$_qr_hidden_a"
+    [ "$_qr_hidden_b" -eq 0 ] || printf '[%s] %s similar lines hidden in the last minute\n' "$3" "$_qr_hidden_b"
+}
+
+_exec_quiet() {
+    _qr_pat=$1 _qr_end=$2 _qr_name=$3
+    shift 3
+    _qr_dir=${ENTRYPOINT_RUN_DIR:-/tmp}
+    _qr_fifo="$_qr_dir/$_qr_name-log.fifo"
+    rm -f "$_qr_fifo"
+    mkfifo "$_qr_fifo" 2>/dev/null || {
+        echo "[$_qr_name-entrypoint] cannot create the log fifo: retry lines are not rate-limited" >&2
+        ln -sfn "/proc/$$" "$_qr_dir/$_qr_name.proc" 2>/dev/null || :
+        exec "$@"
+    }
+    _qr_pid='' _qr_stop=''
+    trap '_qr_stop=1; [ -z "$_qr_pid" ] || kill -TERM "$_qr_pid" 2>/dev/null || :' TERM INT
+    exec 3<>"$_qr_fifo" 4<"$_qr_fifo" 5>"$_qr_fifo" 3>&-
+    rm -f "$_qr_fifo"
+    (
+        exec <&4 4<&- 5>&-
+        _quiet_repeats "$_qr_pat" "$_qr_end" "$_qr_name"
+    ) &
+    _qr_filter=$!
+    (
+        exec >&5 2>&1 4<&- 5>&-
+        exec "$@"
+    ) &
+    _qr_pid=$!
+    exec 4<&- 5>&-
+    ln -sfn "/proc/$_qr_pid" "$_qr_dir/$_qr_name.proc" 2>/dev/null || :
+    [ -z "$_qr_stop" ] || kill -TERM "$_qr_pid" 2>/dev/null || :
+    _qr_rc='' _qr_gone=0
+    while [ "$_qr_gone" -lt 3 ]; do
+        _qr_got=0
+        wait "$_qr_pid" 2>/dev/null || _qr_got=$?
+        if [ -n "$_qr_stop" ]; then
+            case $_qr_got in
+            127 | 255 | -*)
+                _qr_rc=${_qr_rc:-143}
+                break
+                ;;
+            esac
+        fi
+        _qr_rc=$_qr_got
+        [ "$_qr_rc" -gt 128 ] || break
+        kill -0 "$_qr_pid" 2>/dev/null || _qr_gone=$((_qr_gone + 1))
+    done
+    while kill -0 "$_qr_filter" 2>/dev/null; do
+        wait "$_qr_filter" || :
+    done
+    exit "$_qr_rc"
+}
+
+_exec_quiet 'connect error: ' '"connection refused"' xmrig-proxy xmrig-proxy "$@"

@@ -1,11 +1,9 @@
 # shellcheck shell=bash
 : "${INTEGRATION_RUN_SUITE:?source via the suite runner}"
 
-# Read live argv because the entrypoint appends --access-password after Docker's configured args.
-_rotate_proxy_live_args() { rx "docker exec xmrig-proxy sh -c 'tr \"\\0\" \"\\n\" </proc/1/cmdline' 2>/dev/null"; }
+_rotate_proxy_live_args() { rx "docker exec xmrig-proxy sh -c 'tr \"\\0\" \"\\n\" </tmp/xmrig-proxy.proc/cmdline' 2>/dev/null"; }
 
-# Only an accepted digest login proves the credential is live in the running monerod.
-_rotate_monero_rpc_probe() { # <user> <pass> -> rpc-ok | rpc-refused | rpc-fail
+_rotate_monero_rpc_probe() {
     printf '%s\0%s' "$1" "$2" | jq -Rs 'split("\u0000") | {user: .[0], pass: .[1]}' | rx 'auth=$(cat); url=$(grep -E "^MONERO_RPC_URL=" .env 2>/dev/null | cut -d= -f2-); [ -n "$url" ] || url=http://127.0.0.1:18081; body=$(printf "user = %s\n" "$(printf "%s" "$auth" | jq -r "[.user,.pass] | join(\":\") | @json")" | curl -sS --max-time 8 --digest -K - -w "\n%{http_code}" "$url/get_info" 2>/dev/null) || { echo rpc-fail; exit; }; code=${body##*$'\''\n'\''}; [ "$code" != 401 ] || { echo rpc-refused; exit; }; [ "$code" = 200 ] && printf "%s" "${body%$'\''\n'\''*}" | jq -e ".status==\"OK\"" >/dev/null 2>&1 && echo rpc-ok || echo rpc-fail' --stdin
 }
 
