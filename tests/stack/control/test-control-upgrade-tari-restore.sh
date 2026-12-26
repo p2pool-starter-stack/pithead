@@ -65,7 +65,7 @@ assert_eq "the same Tari major on both releases does not stop the restore (#4393
     "$(upg_restore_tari "running $tari6" "$tari6")" "$restored"
 assert_eq "a host with no tari container still gets the restore (#4393)" \
     "$(upg_restore_tari "" "$tari5")" "$restored"
-unknown="WARN: The previous stack in SB/pithead-v9.9.8 was not restarted: whether this release started a newer Tari major could not be checked (Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?), so restarting it could interrupt a one-way database migration. Once Docker responds, run 'docker inspect --format {{.Config.Image}} tari'. If it shows a newer Tari major than the previous release ships, do not go back: run ./pithead upgrade in SB/pithead-v9.9.9 once any migration has ended. Otherwise run 'cd SB/pithead-v9.9.8 && ./pithead up'.,rc=0,"
+unknown="WARN: The previous stack in SB/pithead-v9.9.8 was not restarted: whether this release started a newer Tari major could not be checked (Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?), so restarting it could interrupt a one-way database migration. Do not go back to the previous release, and do not stop or restart the stack while 'docker logs tari' shows a migration running; once Docker responds and any migration has ended, run ./pithead upgrade in SB/pithead-v9.9.9.,rc=0,"
 assert_eq "a Docker daemon failure on inspect does not restart the previous release (#4997)" \
     "$(upg_restore_tari "" "$tari5" daemon-down)" "$unknown"
 assert_eq "a missing Docker socket is not read as a missing container (#4997)" \
