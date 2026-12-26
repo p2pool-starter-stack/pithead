@@ -48,6 +48,7 @@ drive_pool() { # <scenario|lifecycle> <config> [overrides]
         tor_recovery_healthy_probe() { :; }
         run_reset_restore() { :; }
         run_uninstall_round_trip() { :; }
+        run_uninstall_restore() { :; }
         assert_scenario() { :; }
         restore_firewall_after_clearnet() { :; }
         assert_rc() { :; }

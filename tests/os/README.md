@@ -488,6 +488,10 @@ the host's `/etc`.
   seeded dirs back, and a FRESH host identity (SSH host-key fingerprint, machine-id) — the deep
   tier keeps nothing of the old owner's. Leg 2 corrupts the data partition's ext4 magic and
   asserts the wedged-`/data` recovery reformats it rather than bricking.
+- **recovery** — the [destructive recovery matrix](recovery.md), in a separate job with an
+  attested previous-release image. Config reset and factory reset each exercise wizard setup,
+  wizard restore and CLI restore, with two-slot commit and extra-reboot checks. Factory reset
+  must erase sentinels in both chain directories. Set up again runs separately from saved settings.
 - **image-upgrade** — boot the submitted appliance image, create a sparse loop-mounted XFS with
   reflinks under the disposable guest's writable data partition, verify and install the published
   v1.20.0 bundle without modifying it, then invoke the existing image-upgrade harness against the
@@ -798,7 +802,7 @@ requested only when the probe, its libraries, the dashboard HTTP helper the
 self-test loads or the workflow change (or on a push),
 and an always-reporting check passes when it is skipped.
 
-## Focused two-slot config-reset recovery
+## Two-slot recovery
 
 Run `--phase recovery`; the phase is not part of `--phase all`. It downloads the latest
 published appliance image, verifies its `.sha256`, and gives a scratch copy the candidate's
@@ -812,6 +816,6 @@ an engine that stays unreadable fails.
 
 Monero and Tari chain sentinels, the machine identity and the Tor hidden-service keys must
 survive. The dashboard must own the web ports, B must remain committed, and A must still
-hold the previous release. Factory reset, archive restore and Set up again are not covered.
-`selftest-recovery.sh` and `selftest-recovery-flows.sh` are the tier-1 controls, run by
-`make test-os-selftest`.
+hold the previous release. The phase then runs the rest of the [recovery matrix](recovery.md).
+`selftest-recovery.sh`, `selftest-recovery-flows.sh` and `selftest-recovery-matrix.sh` are the
+tier-1 controls, run by `make test-os-selftest`.

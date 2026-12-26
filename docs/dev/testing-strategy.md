@@ -688,6 +688,12 @@ the failure means.
 | Coordinator Set up again: the real boot-menu entry exposes the saved `pithead` role and safe answers, Keep it preserves the original dashboard login and configuration, and coordinator resubmission preserves both local chain sentinels, resumed Monero height, onion address and host identity. Each return requires successful setup completion and authenticated dashboard state | `tests/os/coordinator-setup-again-leg.sh`, battery `--phase reset`; `tests/os/selftest-coordinator-setup-again.sh` checks safe prefill and failed boot, session, request, login, chain and identity controls | 1 ✅ · 4 ✅ (job 2870 on `9144724252e8c188968348fed218e8319f1d7a68`: coordinator prefill, Keep it and resubmission; baseline verified, restore and cleanup passed) |
 | Factory reset returns a machine with a fresh identity (machine-id, SSH host key, container store) and records the wipe on the ESP; a wedged `/data` — the superblock corrupted on the real partition — is REPAIRED, not erased: the sentinel planted before the corruption survives and the wipe log does not grow (#1062/#1087) | battery `--phase reset` | 4 ✅ |
 
+The `recovery` phase also composes both appliance resets with wizard setup, wizard restore and
+CLI restore, and runs **Set up again** with saved settings. The
+[matrix contract](../../tests/os/recovery.md) lists the cells and the `by-design` exclusions;
+`tests/os/selftest-recovery-matrix.sh` is its tier-1 control. DIY lifecycle adds uninstall/CLI
+restore to the reset/restore and uninstall/setup legs. Helper selftests are not runtime proof.
+
 ### K. Outbound alert delivery over Tor egress (#2266)
 
 Tiers 1-3 prove the alert path and the SOCKS transport against controllable fakes

@@ -231,7 +231,7 @@ _run_lifecycle() {
     fi
     run_password_tls_continuity || lifecycle_ok=0
     lifecycle_mining_step run_reset_restore run_reset_restore || reset_failed=$((1 + ${RESET_RESTORE_STACK_INTACT:-0}))
-    [ "$reset_failed" = 1 ] || lifecycle_mining_step run_uninstall_round_trip run_uninstall_round_trip || lifecycle_ok=0
+    [ "$reset_failed" = 1 ] || { lifecycle_mining_step run_uninstall_round_trip run_uninstall_round_trip && lifecycle_mining_step run_uninstall_restore run_uninstall_restore; } || lifecycle_ok=0
     [ "$reset_failed$lifecycle_ok" != 21 ] || LIFECYCLE_STACK_INTACT=1
     [ "$lifecycle_ok$reset_failed" = 10 ]
 }

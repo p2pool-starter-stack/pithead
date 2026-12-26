@@ -183,6 +183,9 @@ run_reset_restore() {
         it_fail "reset recovery removes its encrypted fixture archive" "cleanup failed"
         return 1
     }
+    if [ "$(rx 'source ./pithead || exit; if is_appliance; then printf appliance; else printf diy; fi')" = diy ]; then
+        it_skip_leg "DIY config-reset -> wizard setup/restore or Set up again" "appliance-only routes; docs/appliance.md#set-up-again" by-design
+    fi
     lifecycle_mining_flush
     [ "$IT_FAIL" -le "$failures_before" ]
 }
