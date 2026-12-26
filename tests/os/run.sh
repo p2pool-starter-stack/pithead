@@ -66,6 +66,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/secure-boot-boot-verdict.sh"
 # shellcheck source=tests/os/host-egress-audit-boot-verdict.sh
 . "$SCRIPT_DIR/host-egress-audit-boot-verdict.sh"
+# shellcheck source=tests/os/rig-egress-audit-leg.sh
+. "$SCRIPT_DIR/rig-egress-audit-leg.sh"
 # shellcheck source=tests/os/failure-evidence.sh
 . "$SCRIPT_DIR/failure-evidence.sh"
 # shellcheck source=tests/os/staging-failure-evidence.sh
@@ -150,6 +152,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/control-runner-recovery-leg.sh"
 # shellcheck source=tests/os/appliance-support-bundle-leg.sh
 . "$SCRIPT_DIR/appliance-support-bundle-leg.sh"
+# shellcheck source=tests/os/appliance-support-bundle-proof-leg.sh
+. "$SCRIPT_DIR/appliance-support-bundle-proof-leg.sh"
 # shellcheck source=tests/os/setup-again-leg.sh
 . "$SCRIPT_DIR/setup-again-leg.sh"
 # shellcheck source=tests/os/wizard-console-leg.sh
@@ -160,8 +164,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/rig-config-meta-wait.sh"
 # shellcheck source=tests/os/rig-control-off-leg.sh
 . "$SCRIPT_DIR/rig-control-off-leg.sh"
+# shellcheck source=tests/os/rig-update-channel-check.sh
+. "$SCRIPT_DIR/rig-update-channel-check.sh"
 # shellcheck source=tests/os/rig-update-leg.sh
 . "$SCRIPT_DIR/rig-update-leg.sh"
+# shellcheck source=tests/os/rigmedia-update-leg.sh
+. "$SCRIPT_DIR/rigmedia-update-leg.sh"
 # shellcheck source=tests/os/appliance-miner-recovery.sh
 . "$SCRIPT_DIR/appliance-miner-recovery.sh"
 # shellcheck source=tests/os/rig-share-leg.sh
@@ -205,7 +213,7 @@ while [ $# -gt 0 ]; do
         shift 2
         ;;
     -h | --help)
-        printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|monerod-powercut|all]\n'
+        printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|monerod-powercut|recovery|all]\n'
         sed -n '2,60p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
@@ -275,6 +283,8 @@ source "$SCRIPT_DIR/phases/pool-heal.sh" || exit $?
 source "$SCRIPT_DIR/phases/monerod-redial.sh" || exit $?
 # shellcheck source=tests/os/phases/monerod-powercut.sh
 source "$SCRIPT_DIR/phases/monerod-powercut.sh" || exit $?
+# shellcheck source=tests/os/phases/recovery.sh
+source "$SCRIPT_DIR/phases/recovery.sh" || exit $?
 require_owner_payouts
 require_host
 require_clean_bench
@@ -309,6 +319,7 @@ rigmedia) _run_phase rigmedia phase_rigmedia ;;
 media) _run_phase media phase_media ;;
 fault) _run_phase fault phase_fault ;;
 reset) _run_phase reset phase_reset ;;
+recovery) _run_phase recovery phase_recovery ;;
 image-upgrade) _run_phase image-upgrade phase_image_upgrade ;;
 crossupdate) _run_phase crossupdate phase_crossupdate ;;
 realupgrade) _run_phase realupgrade phase_realupgrade ;;

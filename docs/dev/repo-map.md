@@ -71,6 +71,12 @@ Container restart observation is shared by status and doctor in
 `tests/os/selftest-container-restarts.sh`, and the appliance Caddy crash-loop proof runs in the
 KVM `stack` phase through `tests/os/container-restart-leg.sh`.
 
+The xmrig-proxy `/1/workers` size proof (#1360) runs last in the KVM `stack` phase:
+`tests/os/proxy-workers-leg.sh` drives `proxy-workers-probe.py` (the dashboard's bounded read, run
+inside the dashboard container) and `proxy-workers-load.py` (synthetic stratum logins), and
+`proxy-workers-verdict.sh` holds the pass rules. `tests/os/selftest-proxy-workers.sh` covers them
+without a guest.
+
 The migration startup regression is `tests/stack/lifecycle/migration-hold.sh`;
 `tests/os/selftest-migration-hold.sh` checks slot ownership and same-version fallback.
 The provision migration fixture is `tests/os/migration-recovery.sh`: it seeds the release through
@@ -141,7 +147,12 @@ Appliance reset leg 0 is `tests/os/phases/reset-config.sh`. Its guest-only
 `tests/os/reset-config-probe.sh` records the real Compose shutdown status and output before
 configuration removal, including suppressed RC4 diagnostics. `tests/os/selftest-reset-config-probe.sh`
 checks that failed or unrecorded stops cannot pass from reset's final exit 0.
-The probe retries `compose down` once on a storage-unmount error, and the selftest covers a failure that clears on the retry.
+The probe retries `compose down` once on a storage-unmount error, and the selftest covers a failure that clears on the retry. The recovery phase sets
+`PITHEAD_RESET_PROBE_RETRY=no`, so its first failed stop is the verdict.
+
+The opt-in KVM `recovery` phase is `tests/os/phases/recovery.sh` (#3591), with
+`tests/os/lib/recovery-invariants.sh` and `tests/os/recovery-wizard.sh`; `selftest-recovery.sh`
+and `selftest-recovery-flows.sh` cover its verdicts.
 `tests/os/appliance-recovery-bundle-leg.sh` stops the container units, then waits up to 30 s for `podman ps` to empty; `selftest-recovery-bundle.sh` covers a 6 s stop.
 `tests/os/rig-failure-evidence.sh` is called from the rig share leg against the coordinator guest: it prints the guest journal from the backup apply, the xmrig-proxy and p2pool logs, the proxy summary and the container list when the leg's share or backup-recovery rows fail, and records a row that those sections came back when the backup trial passes (`selftest-rig-failure-evidence.sh`).
 
@@ -274,7 +285,7 @@ Keep local code out of `vendor/`.
 
 | Directory | How it runs |
 |---|---|
-| `tests/stack/` | `run.sh` loads the shared harness and an explicit ordered list of feature suites, cut into five blocks that CI runs as parallel jobs. Missing or failed sources fail the run. The Tor section includes `test-tor-port-validation.sh` for entrypoint rejection before rendering or launch. Block 1 includes `test-backup-data-paths.sh` for backup refusal on desired/applied data-path mismatch, lock-time rebuilds, and real archive contents. |
+| `tests/stack/` | `run.sh` loads the shared harness and an explicit ordered list of feature suites, cut into six blocks that CI runs as parallel jobs. Missing or failed sources fail the run. The Tor section includes `test-tor-port-validation.sh` for entrypoint rejection before rendering or launch. Block 1 includes `test-backup-data-paths.sh` for backup refusal on desired/applied data-path mismatch, lock-time rebuilds, and real archive contents. |
 | `tests/stack/{appliance,control,dashboard,doctor,lifecycle,release,secrets}/` | Feature assertions loaded by the stack runner; retain shared setup and cleanup order. Dashboard database-copy checks live in `control/test-dashboard-carry.sh`; apply recovery stays in `control/test-control-deploy.sh`, and interrupted apply retries in `control/test-apply-retry.sh`. |
 | `tests/stack/lib/` | Shared harness modules and sandbox builders used by feature fragments; `control-fixtures.sh` and `backup-fixtures.sh` initialize independent prerequisite runs; `host-fence.sh` puts a `sudo` and a recording stub per tool first on PATH that no-op the host firewall and systemctl verbs. `config-document-parser.py` holds CLI decoder cases invoked by `test-config-document.sh`; dashboard decoder tests stay in the dashboard image context. |
 | `tests/stack/standalone/` | Independent suites invoked by Make and CI, including Compose validation. `test_clearnet_attestation.py` exercises the CLI reader with host-claim and replay metadata; it needs the repository CLI sources and stays outside the dashboard image context. |

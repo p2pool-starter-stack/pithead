@@ -178,10 +178,9 @@ scope_keep_running() { # <compose up flags and services...>
     KEEP_SCOPED_ARGS=("${opts[@]}" --no-deps "${KEEP_SCOPED_ARGS[@]}")
 }
 
-# Run `docker compose up` with live output; on failure, explain a bridge-subnet collision (#180) if
-# that's what Docker rejected. Returns compose's own exit code.
 compose_up_checked() {
     local tmp out rc _attempt
+    COMPOSE_UP_ERROR=""
     if [ -n "${PITHEAD_KEEP_RUNNING:-}" ]; then
         scope_keep_running "$@" || return 1
         [ "${#KEEP_SCOPED_ARGS[@]}" -gt 0 ] || return 0
@@ -225,6 +224,9 @@ compose_up_checked() {
         esac
         break
     done
+    COMPOSE_UP_ERROR=$(awk 'NF { last = $0 }
+        NF && !/\[(pithead|WARNING)\]|^ *(Container|Network|Volume|Image) |^[0-9a-f]+$/ { reason = $0 }
+        END { print substr(reason == "" ? last : reason, 1, 300) }' <<<"$out" | tr -d '[:cntrl:]\\')
     explain_subnet_collision "$out"
     return "$rc"
 }

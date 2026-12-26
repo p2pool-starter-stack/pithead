@@ -176,7 +176,7 @@ render_masked_config() { # <control-dir>
     # Validate before jq can collapse members or mask template credentials. Invalidate stale
     # prefill and worker credentials too; the dashboard must not accept yesterday's good copy.
     if ! reason=$(config_document_error "$CONFIG_FILE"); then
-        rm -f "$mdir/config.json" "$mdir/worker-read-tokens.json"
+        rm -f "$mdir/config.json" "$mdir/worker-read-tokens.json" "$mdir/local-miner.json"
         if jq -n --arg reason "$reason" '{_config_document_error:$reason}' >"$tmp" &&
             chmod 644 "$tmp" && mv "$tmp" "$mdir/config.json"; then
             warn "Invalid configuration: $reason."
@@ -224,12 +224,14 @@ render_masked_config() { # <control-dir>
         if mv "$tmp" "$mdir/config.json" 2>/dev/null; then
             render_worker_read_tokens "$mdir" ||
                 warn "Could not render the per-rig read credentials — protected RigForge feeds will stay unavailable."
+            render_local_miner_endpoint "$mdir" ||
+                warn "Could not render the built-in miner's probe endpoint — its Workers row will show no telemetry."
         else
-            rm -f "$tmp" "$mdir/worker-read-tokens.json"
+            rm -f "$tmp" "$mdir/worker-read-tokens.json" "$mdir/local-miner.json"
             warn "Could not write $mdir/config.json — the dashboard editor prefill may be stale."
         fi
     else
-        rm -f "$tmp" "$mdir/worker-read-tokens.json"
+        rm -f "$tmp" "$mdir/worker-read-tokens.json" "$mdir/local-miner.json"
         warn "Could not render the masked config copy — the dashboard editor prefill may be stale."
     fi
 }

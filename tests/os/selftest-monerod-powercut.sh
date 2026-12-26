@@ -189,6 +189,6 @@ case "$recovered_out" in *"bad: R2: not every container returned within 2 s (mis
 phase_file="$ROOT/tests/os/phases/monerod-powercut.sh"
 bash -n "$phase_file"
 grep -qF 'monerod-powercut) _run_phase monerod-powercut phase_monerod_powercut' "$ROOT/tests/os/run.sh" || fail "phase is not dispatched"
-grep -qF 'monerod-powercut|all]' "$ROOT/tests/os/run.sh" || fail "phase is not in the usage text"
+grep -q "printf 'tests/os/run.sh --image .*|monerod-powercut|.*all\]" "$ROOT/tests/os/run.sh" || fail "phase is not in the usage text"
 grep -qF -- '--- monerod evidence (#2471) ---' "$ROOT/tests/os/phases/provision-power-cut.sh" || fail "evidence block moved"
 echo 'selftest-monerod-powercut: PASS'
