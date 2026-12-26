@@ -3,9 +3,10 @@
 source "${BASH_SOURCE[0]%/*}/egress-probe.sh" || return $?
 source "${BASH_SOURCE[0]%/*}/miner-connection.sh" || return $?
 source "${BASH_SOURCE[0]%/*}/tari-readiness.sh" || return $?
+source "${BASH_SOURCE[0]%/*}/sync-timeout-diagnostics.sh" || return $?
 
 assert_running_state() {
-    # shellcheck disable=SC2034  # shared through the assembled runner scope
+    # shellcheck disable=SC2034
     local name="$1" config="$2"
     local st mode tmode pool secure tari_req xvb rpc_lan monero_clearnet tari_clearnet
     mode="$(jq_get "$config" '.monero.mode')"
@@ -46,10 +47,10 @@ assert_running_state() {
         assert_contains "firewall on: completed sync exceptions absent from live rules (#2678)" \
             "$(pithead doctor 2>&1)" "Tor-only egress firewall is installed"
     fi
-    # 1. Wait for the sync gate to release both miners before sampling live services, UID and TLS.
-    wait_for 1500 5 "p2pool and xmrig-proxy after sync gate" rx 'running=$(docker compose ps --services --status running); grep -Fxq p2pool <<<"$running" && grep -Fxq xmrig-proxy <<<"$running"' || true
-    local running expected svc
+    local running expected svc released=1
+    wait_for 1500 5 "p2pool and xmrig-proxy after sync gate" rx 'running=$(docker compose ps --services --status running); grep -Fxq p2pool <<<"$running" && grep -Fxq xmrig-proxy <<<"$running"' || released=0
     running="$(running_services)"
+    [ "$released" = 1 ] || capture_sync_timeout_diagnostics "$name" "p2pool and xmrig-proxy after sync gate"
     expected="$(expected_services "$config")"
     while IFS= read -r svc; do
         [ -z "$svc" ] && continue
