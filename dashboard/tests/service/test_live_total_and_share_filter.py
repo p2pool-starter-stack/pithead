@@ -99,7 +99,7 @@ class TestLiveHashrateTotal:
             assert _aggregate_live_now([w]) == 4000
 
     def test_non_numeric_rig_rate_is_not_live(self):
-        for bad in ("n/a", True, float("nan"), -5):
+        for bad in ("n/a", True, float("nan"), -5, 10**400):
             w = self._probe({"api_ok": True, "hashrate": {"total": [bad, 1, 1]}})
             assert "telemetry_live" not in w
 
@@ -135,7 +135,7 @@ class TestShareDifficultyPlausible:
         assert share_difficulty_plausible(2.5e6, self._rows(5, 330e6), self.NOW, since=self.NOW)
 
     def test_unreadable_current_difficulty_recorded(self):
-        for bad in (0, None, "N/A", float("nan"), True):
+        for bad in (0, None, "N/A", float("nan"), True, 10**400):
             assert share_difficulty_plausible(bad, self._rows(5, 330e6), self.NOW)
 
     def test_unreadable_history_rows_ignored(self):

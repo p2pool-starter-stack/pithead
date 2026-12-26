@@ -1,4 +1,4 @@
-import math
+import sys
 import time
 
 from mining_dashboard.helper.time_rows import window_rows
@@ -11,10 +11,9 @@ BASELINE_SINCE_KEY = "share_baseline_since"
 
 
 def usable_difficulty(value):
-    if isinstance(value, bool) or not isinstance(value, int | float):
+    if type(value) not in (int, float) or not 0 < value <= sys.float_info.max:
         return None
-    value = float(value)
-    return value if math.isfinite(value) and value > 0 else None
+    return float(value)
 
 
 def on_bootstrap_chain(pool):

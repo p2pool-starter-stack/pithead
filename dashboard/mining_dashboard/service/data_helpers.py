@@ -12,7 +12,7 @@ have made false).
 """
 
 import json
-import math
+import sys
 from datetime import UTC, datetime
 
 from mining_dashboard.client.xmrig_client import parse_rigforge
@@ -194,12 +194,7 @@ def _merge_proxy_summary(last_good, summary_data):
 
 
 def _rate(value):
-    return (
-        not isinstance(value, bool)
-        and isinstance(value, int | float)
-        and math.isfinite(value)
-        and value >= 0
-    )
+    return type(value) in (int, float) and 0 <= value <= sys.float_info.max
 
 
 def _scaled(value, scale):
