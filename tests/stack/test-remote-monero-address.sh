@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-WALLET="${WALLET:-$VALID_PRIMARY}"
+CFG_VECTOR_XMR="$VALID_PRIMARY"
 echo "== black-box: a remote Monero node needs a private IP address (#4924) =="
 RMA="$SANDBOX/remote-monero-address"
 mkdir -p "$RMA/bin"
@@ -10,7 +10,7 @@ make_stubs "$RMA/bin"
 rma_onion=$(printf 'a%.0s' {1..56})
 sed -i -E "s/\"(mona|taria|p2pa)\.onion\"/\"$rma_onion.onion\"/" "$RMA/bin/docker"
 rma_config() {
-    jq -n --arg w "$WALLET" --arg t "$VALID_TARI" --arg h "$1" --arg th "${2:-}" '{
+    jq -n --arg w "$CFG_VECTOR_XMR" --arg t "$VALID_TARI" --arg h "$1" --arg th "${2:-}" '{
         monero:{mode:"remote",wallet_address:$w,remote:{host:$h}},
         tari:({wallet_address:$t} + if $th == "" then {} else {mode:"remote",remote:{host:$th}} end),
         p2pool:{pool:"mini"},dashboard:{secure:false,host:"box.lan"}}' >"$RMA/config.json"
