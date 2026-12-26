@@ -13,6 +13,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- On an appliance with the log-only host egress audit table not loaded, `pithead doctor` now says to
+  restart the machine, and `./pithead up` loads the table from the egress map in the image when the
+  install directory has none (#4955).
 - The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
 
 ## [2.0.5] - 2027-01-04
