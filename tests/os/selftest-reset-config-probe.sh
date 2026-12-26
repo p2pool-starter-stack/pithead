@@ -54,21 +54,22 @@ fi
 printf 'compose down ok\n' >&2
 STUB
 chmod +x "$work/retry-bin/docker"
-while IFS='|' read -r fail_calls fail_text want_rc want_calls; do
+while IFS='|' read -r fail_calls fail_text want_rc want_calls retry; do
     touch "$work/config.json"
     rm -f "$work/retry-count"
     (
         umask 077
         FAIL_CALLS="$fail_calls" FAIL_TEXT="$fail_text" RETRY_COUNT="$work/retry-count" \
-            PITHEAD_RESET_PROBE_DIR="$work" PATH="$work/retry-bin:$work/bin:$PATH" \
+            PITHEAD_RESET_PROBE_DIR="$work" PITHEAD_RESET_PROBE_RETRY="$retry" PATH="$work/retry-bin:$work/bin:$PATH" \
             bash "$SCRIPT_DIR/reset-config-probe.sh" >"$work/reset-output" 2>&1
     )
     [ "$(cat "$work/.reset-compose.result")" = "$(printf 'compose_exit=%s\nconfig_present=yes' "$want_rc")" ]
     [ "$(cat "$work/retry-count")" = "$want_calls" ]
 done <<'CASES'
-1|Error: unmounting container abc storage: device busy|0|2
-2|Error: unmounting container abc storage: device busy|125|2
-1|Error: network not found|125|1
+1|Error: unmounting container abc storage: device busy|0|2|yes
+2|Error: unmounting container abc storage: device busy|125|2|yes
+1|Error: network not found|125|1|yes
+1|Error: unmounting container abc storage: device busy|125|1|no
 CASES
 for result in '' unavailable $'compose_exit=0\nconfig_present=no' $'compose_exit=0\nconfig_present=yes\ncompose_exit=0'; do
     if _reset_config_shutdown_passed "$result" 'reset completed'; then exit 1; fi

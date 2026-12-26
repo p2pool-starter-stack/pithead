@@ -115,6 +115,7 @@ migration_remote_recovery() {
     for port in "$rpc" "$zmq" "$grpc"; do
         [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$port" -le 65535 ] || return 1
     done
+    mh=$(remote_node_v4 "$mh") || return 1
     approval_capture_restore_snapshot && reserved_node_clearnet_fixture || return 1
     live=$(sensitive_live_config) || return 1
     proposed=$(remote_node_proposal "$live" "$mh" "$rpc" "$zmq" "${PITHEAD_OS_MONERO_NODE_USERNAME:-}" "${PITHEAD_OS_MONERO_NODE_PASSWORD:-}" "$th" "$grpc") || return 1
