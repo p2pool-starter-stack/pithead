@@ -38,3 +38,5 @@ assert_contains "doctor on a bundle install says the audit is not part of it" "$
 assert_not_contains "and gives no advice that cannot work" "$out" "./pithead up"
 out=$(PITHEAD_APPLIANCE=0 EAU_NFT_TABLE_RC=1 PATH="$EAU/bin:$PATH" run_sourced "$ROOT" check_host_egress_audit 2>&1)
 assert_contains "doctor on a source checkout without the table still says how to load it" "$out" "Run './pithead up' to load it"
+out=$(PITHEAD_APPLIANCE=1 EAU_NFT_TABLE_RC=1 PATH="$EAU/bin:$PATH" run_sourced "$ROOT" check_host_egress_audit 2>&1)
+assert_contains "doctor on an appliance without the table advises a restart, which loads it at boot" "$out" "Restart the machine to load it"

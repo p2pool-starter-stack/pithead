@@ -82,7 +82,7 @@ warn_host_egress_audit_absent() {
         dr_info "Host egress audit check skipped — this install does not include the audit; it loads on the appliance and on source checkouts."
         return 0
     fi
-    dr_warn_surface "The log-only host egress audit table is not loaded — nothing on this host counts or logs what a host-wide default drop would have blocked. Run './pithead up' to load it; boots restore it from then on." "The log-only host egress audit table is not loaded on this machine."
+    dr_warn_surface "The log-only host egress audit table is not loaded — nothing on this host counts or logs what a host-wide default drop would have blocked. Run './pithead up' to load it; boots restore it from then on." "The log-only host egress audit table is not loaded on this machine. Restart the machine to load it."
 }
 
 remove_host_egress_audit() {

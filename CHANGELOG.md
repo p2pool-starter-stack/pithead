@@ -35,9 +35,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
-- On an appliance with the log-only host egress audit table not loaded, `./pithead up`, the step
-  `doctor` advises, now loads it: it falls back to the egress map in the image when the install
-  directory has none (#4955).
+- On an appliance with the log-only host egress audit table not loaded, `pithead doctor` now says to
+  restart the machine, and `./pithead up` loads the table from the egress map in the image when the
+  install directory has none. The privacy page no longer lists `quay.io`: Tari is pulled from
+  `ghcr.io` (#4955).
 - Tor's torrc no longer sets `WarnUnsafeSocks`: the image's Tor 0.4.9 treats the option as
   removed, so it only added a `Skipping obsolete configuration option` warning at every start
   without silencing the IP-only SOCKS warnings it was meant to mute. Those warnings are

@@ -94,7 +94,7 @@ table is present and the check is fresh. `host_violations` equals `would_drop`: 
 packets counted since the table loaded, other than loopback, replies and, for IPv4, private
 destinations. Despite its name it is not a count of violations. Expected host traffic raises it: time
 sync (`www.debian.org`), release and OS update fetches (`api.github.com`, `github.com`), container image
-pulls (`ghcr.io`, `quay.io`, Docker Hub) and local network announcements. Nothing is blocked, and the count alone
+pulls (`ghcr.io`, Docker Hub) and local network announcements. Nothing is blocked, and the count alone
 does not show a leak; to check for one, compare your router's connection log with the destinations on
 this page. When the table is not loaded (a release-bundle install, a missing file, a check older than
 six minutes, or a `checked_at` in the future) `unmonitored` is true and the panel says host traffic is
@@ -278,7 +278,7 @@ attacker can't substitute what you receive.
 |---|---|---|
 | Source clone / release bundle | `github.com` | install / update (`git checkout vX.Y.Z` or downloading the release bundle) |
 | Component binaries (monerod / p2pool / xmrig-proxy) | `downloads.getmonero.org`, `github.com` | **image build only** — verified against a published **SHA256** / checksum. A release install *pulls* prebuilt images instead, so it never runs these. |
-| Container images | **`ghcr.io`** (the `pithead-*` images, #44), `quay.io` (Tari), Docker Hub (caddy, socket-proxy) | image **pull** on a release install / `pithead upgrade`, or build from source. All pinned by **`@sha256:` digest** (#135). |
+| Container images | **`ghcr.io`** (the `pithead-*` images, #44, and Tari), Docker Hub (caddy, socket-proxy) | image **pull** on a release install / `pithead upgrade`, or build from source. All pinned by **`@sha256:` digest** (#135). |
 
 Mitigation: run the install/build behind a VPN or with `torsocks`, or pre-pull the images and clone
 on another machine and copy them over. The downloads are pinned (SHA256 + image digests), so the
