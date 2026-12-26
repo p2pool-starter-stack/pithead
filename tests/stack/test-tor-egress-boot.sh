@@ -229,3 +229,27 @@ assert_contains "root: nft is read directly" "$(cat "$ER/nft.log")" "list tables
 assert_eq "non-root: an absent table still reads as not enforced (rc 1)" "$(er_rc 1000)" "1"
 assert_contains "non-root: the read goes through sudo -n" "$(cat "$ER/sudo.log")" "-n nft list tables"
 assert_eq "non-root: a sudo refusal is unreadable (rc 3), never absent" "$(er_rc 1000 1)" "3"
+
+EAL="$SANDBOX/egress-audit-boot"
+mkdir -p "$EAL/bin"
+printf '#!/usr/bin/env bash\nexec "$@"\n' >"$EAL/bin/sudo"
+printf '#!/usr/bin/env bash\necho Linux\n' >"$EAL/bin/uname"
+printf '#!/usr/bin/env bash\n[ "$1" = -f ] || exit 1\ncat >"%s/loaded.nft"\n' "$EAL" >"$EAL/bin/nft"
+chmod +x "$EAL"/bin/*
+printf 'role\tdestination\ttoday\ttarget\troute\tenforcer\ttest\nappliance\tpublished node ports\tlan\tlan\tlan\tnone\tnone\nrig\tpool\tallow\tallow\thost\tnone\tnone\n' >"$EAL/map.tsv"
+eal_boot() {
+    rm -f "$EAL/loaded.nft" "$EAL/state"
+    PATH="$EAL/bin:$PATH" PITHEAD_EGRESS_AUDIT_SLICE="$ROOT/lib/pithead/02f-host-egress-audit.sh" \
+        PITHEAD_EGRESS_AUDIT_MAP="$EAL/map.tsv" PITHEAD_EGRESS_AUDIT_STATE="$EAL/state" \
+        PITHEAD_MACHINE_ROLE_FILE="$1" bash "$ROOT/os/overlay/pithead-egress-audit" 2>&1
+    cat "$EAL/loaded.nft" 2>/dev/null
+}
+printf 'rig\n' >"$EAL/role-rig"
+printf 'pithead\n' >"$EAL/role-pithead"
+out=$(eal_boot "$EAL/role-rig")
+assert_contains "a rig boot loads the audit table" "$out" "Log-only host egress audit table loaded"
+assert_not_contains "a rig boot renders the rig rows, which this test map gives no LAN route" "$out" 'comment "lan"'
+out=$(eal_boot "$EAL/role-pithead")
+assert_contains "a coordinator boot loads the appliance rows, with their LAN route" "$out" 'comment "lan"'
+out=$(eal_boot "$EAL/no-role")
+assert_contains "a boot before the wizard writes a role loads the appliance rows" "$out" 'comment "lan"'
