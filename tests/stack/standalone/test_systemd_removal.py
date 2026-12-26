@@ -126,17 +126,13 @@ docker() {
 superseded_by_live_install() { return 1; }
 detect_os() { :; }
 env_get_file() { :; }
-env_get() { [ "$1" != TOR_EGRESS_FIREWALL ] || echo false; }
+env_get() {
+    case "$1" in TOR_EGRESS_FIREWALL) echo false ;; CONTROL_DIR) echo "$PWD/sibling/data/control" ;; esac
+}
 normalize_bool() { echo "$1"; }
-prune_tor_egress_choice_markers() { :; }
-remove_tor_egress_firewall() { :; }
-mutation_lock_acquire() { :; }
-mutation_lock_release() { :; }
-remove_host_egress_audit() { :; }
-remove_deactivated_profile_containers() { :; }
-remove_tor_egress_when_idle() { :; }
-remove_tari_wallet_volumes() { :; }
-lan_guard_teardown() { :; }
+for stub in prune_tor_egress_choice_markers remove_tor_egress_firewall lan_guard_teardown \\
+    mutation_lock_acquire mutation_lock_release remove_host_egress_audit remove_tari_wallet_volumes \\
+    remove_deactivated_profile_containers remove_tor_egress_when_idle; do eval "$stub() { :; }"; done
 is_versioned_install_dir() { return 1; }
 container_engine() { echo docker; }
 $ACTION
@@ -161,12 +157,14 @@ class SystemdRemovalTest(unittest.TestCase):
         (self.box / "data/control").mkdir(parents=True)
         (self.box / "sibling/data/control").mkdir(parents=True)
         (self.box / "current").symlink_to(".")
+        (self.box / "locked").mkdir(mode=0)
+        owner = f"locked{self.box}" if owner == "locked" else owner
         for name in names:
             verb = VERBS.get(name, "")
             text = f"ExecStart={self.box / owner}/pithead {verb}\n"
             if name.endswith(".path"):
                 text = f"PathExistsGlob={self.box / owner}/data/control/requests/*.json\n"
-            (units / name).write_text(text)
+            (units / name).write_text(text if owner != "unparseable" else "[Unit]\n")
             state = "active waiting" if name.endswith((".timer", ".path")) else "active exited"
             if name in FAILED:
                 state = "failed failed"
@@ -289,16 +287,12 @@ class SystemdRemovalTest(unittest.TestCase):
     def test_half_installed_pairs_are_removed(self):
         for action in OWNED_BY_CHECKOUT:
             trigger, service = GROUPS[action]
-            for name, missing, live in (
-                (service, trigger, "not-found active waiting"),
-                (trigger, service, "not-found failed failed"),
+            for name, missing, live, owners in (
+                (service, trigger, "not-found active waiting", (".", "current")),
+                (trigger, service, "not-found failed failed", (".", "current", "unparseable")),
             ):
-                for verb, record, owner in (
-                    (action, "", "."),
-                    (action, "", "current"),
-                    (action, live, "."),
-                    (UNINSTALL, live, "."),
-                ):
+                cases = [(action, "", owner) for owner in owners]
+                for verb, record, owner in (*cases, (action, live, "."), (UNINSTALL, live, ".")):
                     with self.subTest(name=name, verb=verb, record=record, owner=owner):
                         self.fresh()
                         self.prepare((name,), owner=owner)
@@ -382,14 +376,15 @@ class SystemdRemovalTest(unittest.TestCase):
         pairs = [(action, GROUPS[action]) for action in OWNED_BY_CHECKOUT]
         lone = [(action, names[:1]) for action, names in pairs if names[0].endswith(".path")]
         cases = [(*case, "sibling") for case in (*pairs, *lone)]
-        cases += [(*case, "deleted-checkout") for case in pairs]
+        for owner in ("deleted-checkout", "locked", "unparseable"):
+            cases += [(*case, owner) for case in pairs]
         for action, names, owner in cases:
             with self.subTest(action=action, names=names, owner=owner):
                 self.fresh()
                 self.prepare(names, owner=owner)
                 (self.box / "data/control").rmdir()
                 (self.box / "sibling/data/control").chmod(0)
-                result = self.run_action(action)
+                result = self.run_action(action, CONTROL_DIR=str(self.box / "sibling/data/control"))
                 self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
                 self.assertEqual(self.calls(), "")
                 self.assertEqual(self.unit_files(), sorted(names))

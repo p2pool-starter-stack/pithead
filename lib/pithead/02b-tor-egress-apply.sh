@@ -234,11 +234,10 @@ EOF
 
 remove_egress_sync_runner() {
     [ "$OS_TYPE" = Linux ] && command -v systemctl >/dev/null 2>&1 || return 0
-    local unit_dir cdir rc=0
+    local unit_dir rc=0
     unit_dir=$(control_unit_dir)
     [ -e "$unit_dir/pithead-egress-sync.service" ] || [ -e "$unit_dir/pithead-egress-sync.path" ] || return 0
-    cdir=$(env_get CONTROL_DIR 2>/dev/null) || true
-    if ! path_pair_is_ours pithead-egress-sync egress-run-pending "${cdir:-$PWD/data/control}"; then
+    if ! path_pair_is_ours pithead-egress-sync egress-run-pending; then
         log "Leaving the egress-sync runner units alone — they are not this checkout's."
         return 0
     fi

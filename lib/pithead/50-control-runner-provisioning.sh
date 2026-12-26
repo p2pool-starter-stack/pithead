@@ -34,7 +34,8 @@ control_units_owner_dir() { # [service] [verb]
         tail="/$(basename "$dir")$tail"
         dir=$(dirname "$dir")
     done
-    printf '%s' "$(cd "$dir" 2>/dev/null && pwd -P)$tail"
+    owner_dir=$(cd "$dir" 2>/dev/null && pwd -P) || owner_dir=$dir
+    printf '%s' "$owner_dir$tail"
 }
 
 path_pair_is_ours() {
@@ -45,7 +46,7 @@ path_pair_is_ours() {
         return
     fi
     watched=$(sed -n 's|^PathExistsGlob=\(/.*\)/requests/\*\.json$|\1|p' "$unit_dir/$1.path" 2>/dev/null | head -n 1)
-    [ ! -d "$watched" ] || [ "$watched" -ef "$3" ]
+    [ ! -d "$watched" ] || [ "$watched" -ef "$PWD/data/control" ]
 }
 
 control_runner_wait_idle() {
@@ -91,7 +92,7 @@ provision_control_runner() {
     case "$unit_dir" in /run/*) enable_args=(enable --runtime --now) ;; esac
     if [ "${1:-}" = remove ]; then
         if [ -e "$unit_dir/pithead-control.path" ] || [ -e "$unit_dir/pithead-control.service" ]; then
-            if ! path_pair_is_ours pithead-control control-run-pending "${CONTROL_DIR:-$PWD/data/control}"; then
+            if ! path_pair_is_ours pithead-control control-run-pending; then
                 log "Leaving the dashboard control runner units alone — they belong to another checkout."
                 return 0
             fi
