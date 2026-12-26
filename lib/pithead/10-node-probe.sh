@@ -102,6 +102,14 @@ monero_rpc_speaks() { # <config-file> <host> <port>
     NODE_PROBE_REASON=ok
 }
 
+remote_node_ipv6_reachable() {
+    _is_ipv6_literal "$3" || return 0
+    [ "$(config_bool '.network.tor_egress_firewall' true "$1")" != false ] || return 0
+    NODE_PROBE_REASON=address
+    printf 'cannot use the remote %s node at %s — P2Pool cannot reach an IPv6 address while network.tor_egress_firewall is on. Use the node'"'"'s private IPv4 address' "$2" "$3"
+    return 1
+}
+
 remote_node_addresses_allowed() {
     local cfg="$1" host port
     [ "${PITHEAD_CONFIG_RESTORED:-0}" != 1 ] || return 0
@@ -114,6 +122,7 @@ remote_node_addresses_allowed() {
             [ "$NODE_PROBE_REASON" = hostname ] || printf 'cannot use the remote Monero node at %s:%s — only a private IP literal is allowed (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, fc00::/7), and not the Docker network of this machine' "$host" "$port"
             return 1
         }
+        remote_node_ipv6_reachable "$cfg" Monero "$host" || return 1
     fi
     if [ "$(jq -r '.tari.mode // "local"' "$cfg")" = remote ]; then
         host=$(jq -r '.tari.remote.host // ""' "$cfg")
@@ -124,6 +133,7 @@ remote_node_addresses_allowed() {
             [ "$NODE_PROBE_REASON" = hostname ] || printf 'cannot use the remote Tari node at %s:%s — only a private IP literal is allowed (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, fc00::/7), and not the Docker network of this machine; check tari.grpc_lan_access' "$host" "$port"
             return 1
         }
+        remote_node_ipv6_reachable "$cfg" Tari "$host" || return 1
     fi
 }
 

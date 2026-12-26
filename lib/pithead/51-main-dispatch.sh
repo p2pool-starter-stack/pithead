@@ -80,6 +80,7 @@ main() {
     up)
         _reject_options up "$@"
         require_deployed
+        ! remote_node_env_stale || render_derived
         stack_up
         ;;
     down)

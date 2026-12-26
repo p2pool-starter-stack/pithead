@@ -96,9 +96,28 @@ rma_config node.example
 rma_out=$(PITHEAD_CONFIG_RESTORED=1 rma_run apply -y)
 assert_rc "apply with a hand-set restore flag carries on" "$?" "0"
 rma_placeholder "hand-set restore flag" node.example
-rma_out=$(rma_run rotate-dashboard-onion -y)
-assert_not_contains "onion rotation does not refuse the stored name" "$rma_out" "[ERROR] monero.remote.host"
+rma_poison() { sed -i -e 's/^MONERO_NODE_HOST=.*/MONERO_NODE_HOST=node.example/' -e 's/^MONERO_RPC_URL=.*/MONERO_RPC_URL=http:\/\/node.example:18081/' -e '/^REMOTE_NODE_MIGRATION/d' "$RMA/.env"; }
+rma_poison
+assert_contains "doctor names a stored host an older .env still uses" "$(rma_run doctor)" "no longer used"
+rma_out=$(rma_run up)
+rma_placeholder "up with an older .env" node.example
+rma_poison
+rma_out=$(cd "$RMA" && PATH="$RMA/bin:$PATH" bash -c '. ./pithead; tari_upgrade_space_precheck() { exit 0; }; stack_upgrade' "$RMA/pithead" 2>&1)
+assert_rc "upgrade carries on with a stored name" "$?" "0"
+assert_contains "upgrade says what to change" "$rma_out" "[WARNING] monero.remote.host \"node.example\" $RMA_TEXT"
+rma_placeholder "upgrade" node.example
+rma_out=$(run_sourced "$RMA" eval 'warn() { return 1; }; parse_and_validate_config >/dev/null 2>&1; echo "$MONERO_REMOTE_HOST $REMOTE_NODE_MIGRATION"')
+assert_eq "a warning that cannot be printed still leaves the placeholder" "$rma_out" "127.0.0.1 monero"
+jq '.dashboard += {secure:true,onion:{enabled:true},auth:{username:"admin",password:"a long onion passphrase"}}' "$RMA/config.json" >"$RMA/c.tmp" && mv "$RMA/c.tmp" "$RMA/config.json"
+rma_poison
+rma_out=$(cd "$RMA" && PATH="$RMA/bin:$PATH" bash -c '. ./pithead; provision_tor() { :; }; rotate_dashboard_onion -y' "$RMA/pithead" 2>&1)
+assert_contains "onion rotation carries on with a stored name" "$rma_out" "[WARNING] monero.remote.host \"node.example\" $RMA_TEXT"
 rma_placeholder "onion rotation" node.example
+rma_config 9.9.9.9
+rma_run render >/dev/null
+assert_contains "doctor gives the public-address reason for a public address" "$(rma_run doctor)" "remote node down (monero): only a private IP literal is allowed"
+rma_config node.example
+rma_run render >/dev/null
 rma_out=$(run_sourced "$RMA" eval 'check_prerequisites() { :; }; preflight_resources() { exit 0; }; setup_confirmed' 2>&1)
 assert_rc "setup on a provisioned machine still refuses the stored name" "$?" "1"
 assert_contains "that refusal names the field and the value" "$rma_out" "[ERROR] monero.remote.host \"node.example\" $RMA_TEXT"
@@ -175,5 +194,10 @@ assert_rc "a restore leaves a stored Tari address to the placeholder" "$?" "0"
 printf '{"monero":{"mode":"remote","remote":{"host":"169.254.169.254"}}}' >"$RMA/tari.json"
 PITHEAD_CONFIG_RESTORED=1 run_sourced "$RMA" remote_node_addresses_allowed "$RMA/tari.json" >/dev/null 2>&1
 assert_rc "a restore leaves a stored link-local Monero address to the placeholder" "$?" "0"
+rma_v6() { jq -n --argjson fw "$1" '{network:{tor_egress_firewall:$fw},monero:{mode:"remote",remote:{host:"fd00::10"}},tari:{mode:"remote",remote:{host:"192.168.50.11"}}}' >"$RMA/v6.json" && run_sourced "$RMA" remote_node_addresses_allowed "$RMA/v6.json" >/dev/null 2>&1; }
+rma_v6 true
+assert_rc "an IPv6 node is refused while the egress firewall is on" "$?" "1"
+rma_v6 false
+assert_rc "an IPv6 node is accepted with the egress firewall off" "$?" "0"
 unset RMA RMA_TEXT RMA_WIZARD rma_onion rma_out rma_got rma_host rma_spool
-unset -f rma_config rma_run rma_class rma_placeholder rma_stored rma_backup rma_restore rma_wizard
+unset -f rma_config rma_run rma_class rma_placeholder rma_poison rma_v6 rma_stored rma_backup rma_restore rma_wizard

@@ -321,16 +321,33 @@ monerod_peers_and_tip() { # <user> <pass> <url>
     fi
 }
 
+stored_remote_host() {
+    jq -r --arg n "$1" '.[$n] | select(.mode == "remote") | .remote.host // empty' "$CONFIG_FILE" 2>/dev/null
+}
+
+remote_node_env_stale() {
+    local n h
+    for n in monero tari; do
+        h=$(stored_remote_host "$n")
+        [ -z "$h" ] || remote_node_address "$CONFIG_FILE" "$h" >/dev/null || remote_node_migrated "$n" || return 0
+    done
+    return 1
+}
+
 remote_node_migration_text() {
-    local n
+    local n node why="$REMOTE_NODE_OTHER_TEXT"
     n=$(env_get REMOTE_NODE_MIGRATION)
     [ -n "$n" ] || return 0
-    printf 'remote node down (%s): %s — set its private IP in config.json or on the dashboard setup page, then run ./pithead apply' "${n//,/, }" "$REMOTE_NODE_REFUSAL_TEXT"
+    for node in ${n//,/ }; do
+        case "$(ip_literal_class "$(stored_remote_host "$node")")" in name) why="$REMOTE_NODE_REFUSAL_TEXT" ;; esac
+    done
+    printf "remote node down (%s): %s — set its private IP in config.json and run ./pithead apply, or set it on the dashboard's Configuration view" "${n//,/, }" "$why"
 }
 
 check_remote_node_migration() {
     local t
     t=$(remote_node_migration_text)
     [ -z "$t" ] || dr_warn "$t"
+    ! remote_node_env_stale || dr_warn "config.json names a remote node by a host name or a public address that is no longer used — run ./pithead up, then set the node's private IP address."
     return 0
 }
