@@ -890,10 +890,12 @@ To connect to an external Monero node instead of running one locally, set `moner
   until then every other configuration change is refused. If such a node fails, `xmrig-proxy` stops only
   once P2Pool's last ZMQ message is older than `P2POOL_ZMQ_STALE_SEC` (10 minutes) and the 90-second
   wait has passed; with a private address it stops after those 90 seconds.
-- Every `monero.backup_nodes` endpoint follows the same address rule: `host` must be a private IP
-  address, because the dashboard cannot read any other node and would not count it as usable. Backups
-  are optional and are tried in array order. An allowed endpoint whose services are unavailable warns
-  while a healthy primary continues to serve.
+- Give each `monero.backup_nodes` endpoint a private IP address too. A name or a public address is
+  accepted with a warning: P2Pool uses that backup, but the dashboard cannot read it and does not count
+  it as working. With `network.tor_egress_firewall: true`, its resolved addresses must be in the
+  existing private/LAN ranges above; a public address requires turning the firewall off. Backups are
+  optional and are tried in array order. An unresolvable name is rejected before apply; an allowed
+  endpoint whose services are unavailable warns while a healthy primary continues to serve.
   P2Pool moves to the next backup when its current node is down, stuck, or syncing, and remains on a
   working backup when the primary recovers; it does not switch back automatically. This does not add
   a setup question or change the initial-sync hold.

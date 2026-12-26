@@ -238,9 +238,9 @@ never follows redirects, so a redirect cannot leave the proxy. `TOR_SOCKS_PROXY`
 is a required setting: with it empty or unset the dashboard refuses to start, and every Tor-routed
 fetch above reports a failure instead of silently reaching the endpoint over the host IP.
 
-A remote Tari node given as a hostname (`tari.remote.host`) is the exception, and so is a Monero node
-that an older release stored by name (`monero.remote.host` and `monero.backup_nodes[].host` now accept
-only a private IP address):
+A remote Tari node given as a hostname (`tari.remote.host`) is the exception, and so are a
+`monero.backup_nodes[].host` given as a hostname and a Monero node that an older release stored by
+name (`monero.remote.host` now accepts only a private IP address):
 p2pool's socat bridge (above) only moves the TCP connection itself off the SOCKS5 proxy, so the
 DNS lookup that turns that hostname into an IP still happens on the clearnet, via the container's
 own resolver — same exposure as any of the closed clearnet DNS lookups above, but this one has no

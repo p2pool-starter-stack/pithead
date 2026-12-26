@@ -3,7 +3,7 @@
 CFG_VECTOR_XMR="$VALID_PRIMARY"
 echo "== black-box: a remote Monero node needs a private IP address (#4924) =="
 RMA="$SANDBOX/remote-monero-address"
-mkdir -p "$RMA/bin"
+mkdir -p "$RMA/bin" "$RMA/units"
 cp "$STACK" "$RMA/pithead" && chmod +x "$RMA/pithead"
 cp -R "$(dirname "$STACK")/build" "$RMA/build"
 make_stubs "$RMA/bin"
@@ -16,7 +16,7 @@ rma_config() {
         p2pool:{pool:"mini"},dashboard:{secure:false,host:"box.lan"}}' >"$RMA/config.json"
 }
 rma_run() {
-    (cd "$RMA" && printf '\nn\n' | DOCKER_LOG=/dev/null PATH="$RMA/bin:$PATH" ./pithead "$@" 2>&1)
+    (cd "$RMA" && printf '\nn\n' | DOCKER_LOG=/dev/null PITHEAD_UNIT_DIR="$RMA/units" PATH="$RMA/bin:$PATH" ./pithead "$@" 2>&1)
 }
 rma_class() { if run_sourced "$SANDBOX" is_private_ip_literal "$1" >/dev/null 2>&1; then echo private; else echo refused; fi; }
 rma_got=""
@@ -130,6 +130,33 @@ assert_rc "setup after a restore keeps the restored name" "$?" "0"
 assert_contains "setup after a restore says what to change" "$rma_out" "[WARNING] monero.remote.host \"node.example\" $RMA_TEXT"
 assert_eq "the restored machine keeps its node" "$(rma_stored MONERO_NODE_HOST)" "node.example"
 
+RMA_BACKUP_TEXT='[WARNING] monero.backup_nodes[0].host "9.9.9.9" is not a private IP address'
+rma_backup_node() {
+    jq -n --arg w "$CFG_VECTOR_XMR" --arg t "$VALID_TARI" --arg h "$1" '{profile:"performance",
+        monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",
+            backup_nodes:[{host:$h,rpc_port:18081,zmq_port:18083}]},
+        tari:{wallet_address:$t},p2pool:{pool:"mini"},dashboard:{secure:false,host:"box.lan"}}' >"$RMA/config.json"
+}
+rma_backup_node 192.168.50.20
+rma_run render >/dev/null
+rma_backup_node 9.9.9.9
+rma_out=$(rma_run apply -y)
+assert_rc "apply accepts a public backup node" "$?" "0"
+assert_contains "apply warns about the public backup node" "$rma_out" "$RMA_BACKUP_TEXT"
+rm -rf "$RMA/backups"
+PITHEAD_BACKUP_PASSPHRASE=hunter2 rma_run backup -y >/dev/null
+cp "$RMA"/backups/pithead-backup-*.tar.gz.enc "$RMA/esp/pithead-restore.enc"
+printf 'hunter2' >"$RMA/esp/pithead-restore-pass"
+rm -f "$RMA/config.json" "$RMA/.env"
+rma_out=$(PATH="$RMA/bin:$PATH" PITHEAD_PRESEED_DIR="$RMA/esp" run_sourced "$RMA" consume_preseed_restore 2>&1)
+assert_rc "a restore at setup accepts a public backup node" "$?" "0"
+assert_eq "the machine restored with a public backup node is not provisioned yet" "$(rma_stored DEPLOYMENT_COMPLETED)" "false"
+rma_out=$(rma_run setup --skip-deps --skip-optimize)
+assert_rc "setup after that restore accepts the public backup node" "$?" "0"
+assert_contains "setup warns about the public backup node" "$rma_out" "$RMA_BACKUP_TEXT"
+assert_eq "setup provisions the restored machine" "$(rma_stored DEPLOYMENT_COMPLETED)" "true"
+assert_eq "setup keeps the public backup node" "$(jq -r '.monero.backup_nodes[0].host' "$RMA/config.json")" "9.9.9.9"
+
 RMA_WIZARD='rma_submit() { [ ! -e "$RMA/submitted" ] || exit 9; : >"$RMA/submitted"; cp "$RMA/restored.json" "$RMA/config.json"; }; wizard_issue_file() { printf "%s/console.issue" "$PWD"; }; agetty() { :; }; container_engine() { echo true; }; export_build_provenance() { :; }; stage_wizard_spool() { :; }; load_baked_images() { :; }; preseed_token() { return 1; }; wizard_mint_token() { echo token; }; wizard_keep_requested() { return 1; }; firstboot_consume_rig() { return 2; }; firstboot_consume_restore() { [ "$RMA_REC" = 0 ] || return "$RMA_REC"; rma_submit; }; firstboot_consume_spool() { rma_submit; }; _resolve_host_ips() { echo "$1" >>"$RMA/lookups"; echo 192.168.50.10; }; preflight_remote_nodes() { :; }; ensure_appliance_dashboard_password() { :; }; apply_appliance_defaults() { :; }; wizard_spool_has() { return 0; }; wizard_spool_publish() { [ "$2" != error.txt ] || cat; }; record_machine_role() { :; }; setup_confirmed() { echo setup-reached; }; control_audit_provisioned() { return 0; }; firstboot_wizard'
 rma_wizard() {
     rm -f "$RMA/config.json" "$RMA/lookups" "$RMA/submitted"
@@ -150,5 +177,5 @@ assert_rc "a restore still checks the Tari node address" "$?" "1"
 printf '{"monero":{"mode":"remote","remote":{"host":"169.254.169.254"}}}' >"$RMA/tari.json"
 PITHEAD_CONFIG_RESTORED=1 run_sourced "$RMA" remote_node_addresses_allowed "$RMA/tari.json" >/dev/null 2>&1
 assert_rc "a restore still refuses a link-local Monero address" "$?" "1"
-unset RMA RMA_TEXT RMA_WIZARD rma_onion rma_out rma_got rma_host rma_spool
-unset -f rma_config rma_run rma_class rma_stored rma_backup rma_restore rma_wizard
+unset RMA RMA_TEXT RMA_BACKUP_TEXT RMA_WIZARD rma_onion rma_out rma_got rma_host rma_spool
+unset -f rma_config rma_run rma_class rma_stored rma_backup rma_backup_node rma_restore rma_wizard

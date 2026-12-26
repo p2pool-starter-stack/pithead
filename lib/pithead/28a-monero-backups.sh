@@ -30,7 +30,9 @@ validate_monero_backups() {
     while IFS= read -r entry; do
         host=$(jq -r .host <<<"$entry")
         is_valid_host "$host" || error "monero.backup_nodes[$index].host must be a hostname or IP literal."
-        require_private_monero_host "monero.backup_nodes[$index].host" "$host"
+        if reason=$(monero_remote_host_refusal "$host" "monero.backup_nodes[$index].host"); then
+            warn "$reason P2Pool still uses it, but the dashboard does not count it as a working backup."
+        fi
         index=$((index + 1))
     done < <(jq -c '(.monero.backup_nodes // [])[]' "$CONFIG_FILE")
     reason=$(monero_backup_addresses_allowed "$CONFIG_FILE") || error "$reason"

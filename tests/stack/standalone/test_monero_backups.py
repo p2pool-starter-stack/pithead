@@ -76,15 +76,15 @@ error() { printf '%s\\n' "$*" >&2; exit 1; }
             self.shell("validate_monero_backups", {"monero": {"backup_nodes": [NODE]}}).returncode,
             0,
         )
-        for host, expected in (("192.168.1.20", 0), ("backup.example", 1), ("9.9.9.9", 1)):
+        for host, warned in (("192.168.1.20", 0), ("backup.example", 1), ("9.9.9.9", 1)):
             with self.subTest(host=host):
                 result = self.shell(
                     "PITHEAD_CONFIG_SET=1 validate_monero_backups",
                     {"monero": {"backup_nodes": [dict(NODE, host=host)]}},
                 )
-                self.assertEqual(result.returncode, expected, result.stderr)
-                if expected:
-                    self.assertIn(f'monero.backup_nodes[0].host "{host}" is not', result.stderr)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                warning = f'[WARNING] monero.backup_nodes[0].host "{host}" is not a private IP'
+                self.assertEqual((result.stdout + result.stderr).count(warning), warned)
         for login in ("", "alice", "alice:", "alice:pass:word"):
             with self.subTest(login=login):
                 result = self.shell(
