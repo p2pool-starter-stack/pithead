@@ -76,6 +76,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Security
 
+- The dashboard moves to urllib3 2.8.1, which fixes CVE-2026-141414 (a server the dashboard reads
+  could make it buffer a chunked response past its size cap), CVE-2026-141412, CVE-2026-141413 and
+  CVE-2026-141415 (#4927).
 - The appliance rootfs builds Docker Compose and Cosign with Go 1.27.5, which Cosign v3.1.6 requires
   and which carries the CVE-2026-97054 standard-library fix first shipped in Go 1.26.11 (#4265,
   #4316) and the standard-library fixes of #4798. It raises `golang.org/x/net` to v0.64.0 in both
