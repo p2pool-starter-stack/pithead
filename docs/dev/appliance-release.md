@@ -365,6 +365,7 @@ Then the tiered battery, lowest tier first — the same rule as
 
 ```bash
 sudo env PITHEAD_REGISTRY=<host:port> PITHEAD_REGISTRY_CA=<ca.crt> PITHEAD_REGISTRY_COSIGN_PUB=<cosign.pub> \
+    PITHEAD_OS_PAYOUT_MONERO=<monero-address> PITHEAD_OS_PAYOUT_TARI=<tari-address> \
     tests/os/run.sh --phase boot --image os/rauc/build/system.img
 ```
 
@@ -582,16 +583,16 @@ integrated into an image and the full battery runs.
 The branch mechanics are the DIY doc's ([releasing.md](releasing.md#branch-mechanics)): the prep
 commit carries the version bump and draft notes, and the final cut commit refreshes and dates
 those notes on `develop`. `main` fast-forwards only when `release.sh` publishes the tag. Both
-channels share the final cut commit, one version and one GitHub Release.
+channels share the final cut commit, one version and one GitHub Release. For a release
+[cut beside `develop`](releasing.md#cutting-a-release-beside-develop), the final cut commit is the
+release commit on the version branch, and its heading carries the planned release day.
 
 1. On the cut date, land the final cut commit: refresh the top `CHANGELOG.md` section for every
    operator-visible change included since prep and set its heading to the current UTC date.
    `release.sh` publishes that heading verbatim. Every gate, build and tag below uses that final
    cut commit. Run `make lint && make test`. Do not hand-run the KVM battery on this commit:
-   run the eight appliance phase groups on this exact SHA from
-   [Releasing § Which gates are automated](releasing.md#which-gates-are-automated-and-which-are-not):
-   the boot group, the rig group as its four splits, provision against the seeded baseline,
-   crossupdate from the previous release and realupgrade. Record every result in the release issue.
+   run every appliance phase in the [release gate checklist](releasing.md#release-gate-checklist)
+   on this exact SHA. Record every result in the release issue.
    Follow the same section for wallet preparation and the final status-gated e2e leg. An e2e failure must not cancel any appliance
    phase result. Stage 1 requires the configured full-suite status, green, on this SHA. `make lint-sh`
    refuses to run on any shellcheck but the pinned one and names the
