@@ -121,7 +121,7 @@ HOST_IP=box.lan
 DEPLOYMENT_COMPLETED=true
 COMPOSE_PROFILES=local_node
 EOF
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" >"$U2/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$U2/config.json"
 U2L="$U2/docker.log"
 : >"$U2L"
 out="$(cd "$U2" && TUS_FROM_IMG="$TUS_V5" TUS_TO_IMG="$TUS_V6" TUS_AVAIL_KB=$((50 * 1048576)) DOCKER_LOG="$U2L" PATH="$U2/bin:$PATH" ./pithead upgrade 2>&1)"

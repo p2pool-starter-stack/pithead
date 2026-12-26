@@ -51,12 +51,12 @@ parse_args() {
             ;;
         --remote-monero-host)
             if ! valid_remote_host "${2:-}"; then
-                it_err "--remote-monero-host contains unsupported characters. Use a hostname or IPv4 address."
+                it_err "--remote-monero-host contains unsupported characters. Use the node's private IPv4 address."
                 exit 2
             fi
             case "${2:-}" in
             *:*)
-                it_err "--remote-monero-host takes a BARE host or IP, not host:port — pithead renders the port separately (--remote-monero-rpc-port)."
+                it_err "--remote-monero-host takes a BARE private IP address, not host:port — pithead renders the port separately (--remote-monero-rpc-port)."
                 exit 2
                 ;;
             esac

@@ -221,7 +221,7 @@ run_image_upgrade() {
         wait_for "${BOUND_RECONNECT:-480}" 5 "the exact pre-upgrade worker set" _pred_worker_set_capture "$before_workers" after_workers ||
             upgrade_workers_not_returned
     fi
-    [ "$SKIP_MINING_ASSERTS" = "1" ] || wait_hashes_flowing 360 || it_fail "hashes resumed after image upgrade" "stratum hashes stayed idle"
+    [ "$SKIP_MINING_ASSERTS" = "1" ] || wait_stratum_hashes 360 || it_fail "hashes resumed after image upgrade" "no worker online with stratum hashes in one dashboard reading"
 
     local after_state after_monero after_monero_id after_monero_tip after_rev after_images after_revisions after_refs after_all_refs after_secrets after_telemetry missing_workers name safe_name
     after_state="$(api_state)"
