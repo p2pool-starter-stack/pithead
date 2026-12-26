@@ -94,12 +94,13 @@ class DataGateMixin:
         from mining_dashboard.collector import pools
 
         health = monero_sync.get("health") or {}
-        triggers = monero_triggers(health, monero_sync)
-        if self.monero_on_backup:
-            triggers = {key: (False, label, grace) for key, (_, label, grace) in triggers.items()}
-        triggers.update(p2pool_triggers(p2pool_stats.get("p2p") or {}))
         self.container_snapshot = await _runtime().get_container_health()
-        triggers.update(container_triggers(self.container_snapshot))
+        primary = monero_triggers(health, monero_sync)
+        triggers = primary | container_triggers(self.container_snapshot)
+        if self.monero_on_backup:
+            for key in {*primary, "monerod_container"} & triggers.keys():
+                triggers[key] = (False, *triggers[key][1:])
+        triggers.update(p2pool_triggers(p2pool_stats.get("p2p") or {}))
         triggers.update(
             log_triggers(await pools.get_p2pool_log_signals(), health.get("advance_age_sec"))
         )

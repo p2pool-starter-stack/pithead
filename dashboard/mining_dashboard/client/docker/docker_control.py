@@ -152,7 +152,7 @@ class DockerControl:
             if defer_if_busy:
                 raise LockBusy(container, action) from None
             if queue_if_busy:
-                self._queue(path, params, action, container, quiet, request_timeout, on_identity)
+                self._queue(path, params, action, container, quiet, request_timeout)
             return False
         except OSError as e:
             logger.error(f"Container {container} {action} refused: pithead lock unavailable: {e}")
@@ -188,7 +188,7 @@ class DockerControl:
         finally:
             lock.close()
 
-    def _queue(self, path, params, action, container, quiet, request_timeout, on_identity=None):
+    def _queue(self, path, params, action, container, quiet, request_timeout):
         logger.warning(
             f"Container {container} {action} will be sent once the pithead lock is free."
         )
@@ -200,7 +200,6 @@ class DockerControl:
                 container,
                 quiet,
                 request_timeout,
-                on_identity=on_identity,
                 queued=True,
             )
         )

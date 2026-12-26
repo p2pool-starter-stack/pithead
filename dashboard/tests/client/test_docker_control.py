@@ -301,7 +301,9 @@ class TestStopStart:
                 patch.object(dc_mod, "LOCK_WAIT_SECONDS", 0.1),
                 patch.object(dc_mod.aiohttp, "ClientSession", return_value=_AsyncCM(session)),
             ):
-                assert await asyncio.wait_for(c.start("tor", queue_if_busy=True), 5) is False
+                observed = MagicMock()
+                queued = c.start("tor", queue_if_busy=True, on_identity=observed)
+                assert await asyncio.wait_for(queued, 5) is False
                 pending = c._pending_starts["tor"]
                 assert await asyncio.wait_for(c.start("tor", queue_if_busy=True), 5) is False
                 assert await asyncio.wait_for(c.start("tor"), 5) is False
@@ -314,6 +316,7 @@ class TestStopStart:
                 holder.kill()
                 holder.wait()
                 assert await asyncio.wait_for(pending, 5) is True
+            observed.assert_not_called()
             assert session.post.call_count == 1
             assert c._pending_starts == {}
         finally:

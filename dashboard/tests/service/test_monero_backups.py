@@ -9,6 +9,7 @@ from mining_dashboard.collector import pools as pools_collector
 from mining_dashboard.service import data_service as ds
 from mining_dashboard.service.control_service import mask_secrets
 from mining_dashboard.service.health import monero_backups as mb
+from mining_dashboard.service.health.mining_guard import MiningGuard
 from mining_dashboard.service.health.node_health import NodeHealthMonitor
 
 READY = {"reachable": True, "is_syncing": False, "synchronized": True}
@@ -162,10 +163,28 @@ async def test_no_backups_preserves_gate_and_initial_sync_hold(monkeypatch):
     assert svc.docker_control.stop.await_count > 0
 
 
+STUCK = {
+    "reachable": True,
+    "synchronized": False,
+    "health": {"level": "red", "reasons": ["node is out of sync"], "peers_out": 4},
+}
+GONE = {"reachable": False}
+EXITED = {"running": False, "restarting": False, "health": None}
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("backup_reply,stopped", [(READY, False), (None, True)])
-async def test_a_stuck_primary_stops_the_proxy_only_when_no_backup_serves(
-    monkeypatch, backup_reply, stopped
+@pytest.mark.parametrize(
+    "primary,containers,backup_reply,stopped",
+    [
+        (STUCK, {}, READY, False),
+        (STUCK, {}, None, True),
+        (GONE, {"monerod": EXITED}, READY, False),
+        (GONE, {"monerod": EXITED}, None, True),
+        (GONE, {"monerod": EXITED, "p2pool": EXITED}, READY, True),
+    ],
+)
+async def test_a_failed_primary_stops_the_proxy_only_when_no_backup_serves(
+    monkeypatch, primary, containers, backup_reply, stopped
 ):
     monkeypatch.setenv("MONERO_BACKUP_NODES", json.dumps(NODES))
     sm = MagicMock()
@@ -176,14 +195,11 @@ async def test_a_stuck_primary_stops_the_proxy_only_when_no_backup_serves(
     svc.monero_backups.clients = [MagicMock() for _ in NODES]
     for client in svc.monero_backups.clients:
         client.get_sync_status.return_value = backup_reply
-    stuck = {
-        "reachable": True,
-        "synchronized": False,
-        "health": {"level": "red", "reasons": ["node is out of sync"], "peers_out": 4},
-    }
+    now = [0]
+    svc.mining_guard = MiningGuard(clock=lambda: now[0])
     with (
         patch.object(mb, "zmq_publisher", return_value=True),
-        patch.object(ds, "get_container_health", AsyncMock(return_value={})),
+        patch.object(ds, "get_container_health", AsyncMock(return_value=containers)),
         patch.object(
             pools_collector,
             "get_p2pool_log_signals",
@@ -191,8 +207,9 @@ async def test_a_stuck_primary_stops_the_proxy_only_when_no_backup_serves(
         ),
         patch.object(ds, "TARI_REQUIRED", False),
     ):
-        down = await svc._worker_monero_down(stuck, False)
-        await svc._update_mining_guard(stuck, {"p2p": {"uptime": 900, "out_peers": 2}})
+        for now[0] in (0, 120):
+            down = await svc._worker_monero_down(primary, False)
+            await svc._update_mining_guard(primary, {"p2p": {"uptime": 900, "out_peers": 2}})
         await svc._apply_worker_rejection(down, False)
     assert (svc.docker_control.stop.await_count == 1) is stopped
 
