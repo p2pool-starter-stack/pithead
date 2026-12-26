@@ -560,6 +560,14 @@ that volume, or move `tari.data_dir` to a larger one, and run `upgrade` again. I
 container exists (for example after `./pithead down`), `upgrade` cannot tell which version wrote
 the database, so a shortfall is a warning instead.
 
+That migration is one-way, takes hours on a synced node and must not be interrupted. An upgrade on
+the [versioned layout](#the-deploy-box-layout) that cannot start the new stack or see it become
+healthy normally restarts the previous release. It does not do that once a `tari` container of a
+newer major has started: `upgrade` leaves the new stack as it is and says so. Do not stop or restart
+the stack while `docker logs tari` shows the migration running. When it ends, fix what the upgrade
+reported and run `./pithead upgrade` in the new version's directory. The older Tari cannot open the
+migrated database, so do not go back to the previous release.
+
 On a release install with the release public key on disk (`cosign.pub`, shipped in every signed
 bundle), `upgrade` verifies each image's cosign signature before pulling and aborts on any failure.
 There is nothing to install for this: the verifier runs as a digest-pinned container, so Docker —
@@ -844,6 +852,39 @@ the archive replaces the destination's file. The appliance wizard's restore-at-s
 preserves the destination's file in `data/monero`, `data/tari`, and `data/p2pool`: a `wipe=keep`
 install may already have synced chain data, and replacing it would force a resync. It still adds
 files that only the archive has. The wizard replaces its Tor and dashboard directories normally.
+
+The fixed files have specific permissions: `config.json` and `.env` carry secrets and stay owner-only
+(600); the `Caddyfile` is restored as world-readable (644) because the `caddy` container runs as root
+with `cap_drop: ALL` and no `CAP_DAC_OVERRIDE`, so a 600 file would leave it permission-denied on
+its bind mount for the rest of the appliance's life (#2329).
+
+`./pithead restore` copies the archive once into a private staging directory, so every check and
+the extraction read the same bytes. Restore removes that directory when it exits, but not after
+`kill -9` or a power loss.
+
+If `./pithead restore` fails, or is interrupted, while it installs a fixed file, clears the dashboard
+database sidecars or copies a data directory, it puts `config.json`, `.env` and the `Caddyfile` back
+as they were before the restore and removes any of them that the restore added. While it does that it
+ignores Ctrl-C and `kill`. If you stop restore with `kill <pid>`, it first finishes the copy that is
+running. Restore does not undo the data: directories copied before the failure keep the archive's
+files, the one being copied when it failed holds a mix of archive and previous files, and dashboard
+database sidecars it had removed stay removed. A failure after the last data directory is copied
+leaves the restored files in place. A previous file restore cannot put back stays beside its original
+name as a `.restore-old` copy, and restore names that copy.
+
+After a `./pithead restore` that was interrupted, killed or cut off by a power loss, look beside
+`config.json`, `.env` and the `Caddyfile` for files it left behind:
+
+- `config.json.restore-old.*`, `.env.restore-old.*` and `Caddyfile.restore-old.*` are the versions from
+  before the restore. `kill -9` and a power loss put nothing back, so the file in place can be the
+  archive's version and the copy your only previous one. A copy that restore was still writing can be
+  incomplete. Compare each copy with the file in place, and keep the version you want before you
+  delete the copy.
+- `config.json.pithead.*`, `.env.pithead.*` and `Caddyfile.pithead.*` are the archive's versions, which
+  restore had not finished installing. Delete them.
+
+Then delete the leftover staging directory, a `tmp.*` directory under `$TMPDIR` or `/tmp` that contains
+`.archive`. All of these can hold secrets, and neither the next restore nor `config-reset` removes them.
 
 When the administrative archive contains `mining_data.db`, restore removes the destination's
 WAL, shared-memory and rollback-journal sidecars before copying the archived database and its

@@ -1,68 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Control-channel core domain (#1105 Phase 1, appliance lane): the six black-box sections that
-# build the control sandbox and drive it. First `apply` — fail-closed when the
-# control channel is enabled without a dashboard password, the .env render of the control keys and
-# the spool dirs, --dry-run/--porcelain previews that touch no container and leave .env alone, the
-# PITHEAD_CONFIG_FILE single-invocation override, #695's contract that a symlink-invoked stack
-# renders physical paths, and #556's read-only contract on both legs: the direct CLI leaves
-# config.json byte-identical after a preview, and the control path does not rewrite the on-disk
-# staged copy either. Then control-run-pending end to end — a valid preview claimed out of the
-# spool and staged owner-only, malformed and non-v4 ids discarded with no result written, unknown
-# actions and extra request keys rejected, the charset strip that stops a forged action appending a
-# second line to the tamper-evidence log, and a commit with its pre-change backup and the re-own
-# that keeps the operator able to read what root's apply wrote. Last, #349's audit section reads
-# that log back and proves it records changed key NAMES and never a config or secret VALUE.
-# Sourced by tests/stack/run.sh.
-#
-# THIS FILE IS THE CONTROL SANDBOX'S BUILDER SITE, and that is what makes it standalone-sourceable
-# under `set -u` rather than position-locked: build_control_sandbox() is called here, in the
-# section that has always made that call, so $C, $CTRL_LOG, seed_control_env and control_config
-# are established by this file instead of reached back for. Execution order is unchanged — the
-# source stanza sits in the position this block vacated, so the builder runs exactly where it did.
-# What DID change is who provides the sandbox to the control domains sourced after this one: they
-# used to name a section of run.sh, and now they name this file. Their headers say so.
-#
-# ONE FILE, NOT TWO — a disclosed departure from the #1105 cut map's R12 row, which names
-# test-control-apply.sh + test-control-audit.sh with the audit half self-arming. Re-derived at the
-# tip, the two halves are one stateful timeline rather than two domains, and the seam the map
-# proposes is the one place a split is unsafe:
-# - The apply half ends by removing the result and staged files its own #556 control-path leg
-#   wrote, and its comment says why: the counters below assume a clean spool. The section that
-#   follows asserts the results dir holds exactly one file after a malformed id. That exact count
-#   is established by a cleanup that sits across the proposed boundary.
-# - An audit half armed with its own builder + seed_control_env + control_config + apply would
-#   still satisfy that count sourced alone, because an empty spool yields the same one file — the
-#   same number for a different reason than it holds in position. Green standalone and green in
-#   position on two different mechanisms is not evidence that the arm reproduces the state; it is
-#   the shape where a later change to the apply half reds only the in-position run.
-# - A builder-only arm stanza is weaker still. $C is the fixed path under $SANDBOX, the builder's
-#   mkdir -p only creates, its copies are static inputs, and seed_control_env/control_config are
-#   DEFINED inside it and not called by it — so it binds the names under `set -u` and establishes
-#   none of the state the assertions read. It would arm in name only.
-# Keeping the timeline in one file retires the ordering dependency instead of documenting it,
-# which is what #1105 is for, and it costs nothing: the file is under the budget generator's
-# floor, so it takes no tsv row.
-#
-# Re-derivations, audited over this WHOLE file, this header included, with split-name-audit.py.
-# That tool is lane-local and is NOT in this repo, so nothing below rests on it: each claim is
-# written to be re-derived here with git and grep alone, and should be treated as a claim to check.
-# - $C and $CTRL_LOG are assigned nowhere in tests/stack except inside build_control_sandbox(),
-#   which this file calls above its first read of either. Self-provided, not inherited. (Strip
-#   comments before the grep, and fire it on a name you know is assigned in several files first —
-#   a probe that has never matched is not an instrument.)
-# - $WALLET is read by the config renders below and by lib.sh's control_config() closure, and it
-#   is assigned at column 1 nowhere: both sandbox builders default it as "${WALLET:-$VALID_PRIMARY}"
-#   (#1305). This file's own builder call binds it, so the ordering accident that used to supply it
-#   from a far-earlier val-sandbox section is retired here rather than inherited.
-# - $SANDBOX and $VALID_TARI are lib.sh top-level constants, assigned at column 1 outside every
-#   function. Read-only here.
-# - $REQS, $RESULTS, $STAGED and $AUDIT are NOT the builder's — they are assigned in this file, as
-#   plain derivations from $C, and the control domains sourced after this one read them from here.
-#   That is the one ambient name-flow this cut leaves standing. It is disclosed in those files'
-#   headers rather than seeded twice, because a second definition could drift from this one.
-# - `line` is bound by `while IFS= read -r line`, not inherited. split-name-audit.py does not model
-#   `read -r` and reports it as read-never-assigned — a tool limitation, not a dependency.
 
 echo "== black-box: dashboard control channel (#33) =="
 # A deployed sandbox with the control channel on: config carries a dashboard password (required)
@@ -73,7 +10,7 @@ build_control_sandbox
 seed_control_env
 printf '{ "monero":{"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"},
           "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"},
-          "dashboard":{"secure":true,"host":"box.lan","control":{"enabled":true}} }\n' "$WALLET" >"$C/config.json"
+          "dashboard":{"secure":true,"host":"box.lan","control":{"enabled":true}} }\n' "$CFG_VECTOR_XMR" >"$C/config.json"
 out="$(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y 2>&1)"
 rc=$?
 assert_rc "control.enabled without a password is rejected" "$rc" "1"
@@ -126,7 +63,7 @@ printf '{ "monero":{"mode":"local","wallet_address":"%s","node_username":"u","no
           "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"nano"},
           "dashboard":{"secure":true,"host":"box.lan",
                        "auth":{"username":"admin","password":"a control passphrase"},
-                       "control":{"enabled":true}} }\n' "$WALLET" >"$C/alt.json"
+                       "control":{"enabled":true}} }\n' "$CFG_VECTOR_XMR" >"$C/alt.json"
 out="$(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" PITHEAD_CONFIG_FILE="$C/alt.json" ./pithead apply --dry-run --porcelain 2>/dev/null)"
 assert_contains "PITHEAD_CONFIG_FILE override is honoured" "$out" "37890" # nano's p2p port
 out="$(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply --dry-run --porcelain 2>/dev/null)"
@@ -155,7 +92,7 @@ printf '{ "monero":{"mode":"local","wallet_address":"%s","node_username":"","nod
           "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"},
           "dashboard":{"secure":true,"host":"box.lan",
                        "auth":{"username":"admin","password":"a control passphrase"},
-                       "control":{"enabled":true}} }\n' "$WALLET" >"$C/config.json"
+                       "control":{"enabled":true}} }\n' "$CFG_VECTOR_XMR" >"$C/config.json"
 cp "$C/config.json" "$C/config.json.556before"
 out="$(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" NO_COLOR=1 ./pithead apply --dry-run 2>&1)"
 assert_rc "dry-run with placeholder node creds still validates" "$?" "0"
@@ -175,7 +112,7 @@ UUID0="00000000-0000-4000-8000-000000000000"
 REQS0="$C/data/control/requests"
 STAGED0="$C/data/control/staged"
 RESULTS0="$C/data/control/results"
-jq -n --arg w "$WALLET" --arg id "$UUID0" '{id:$id, action:"preview", actor:"admin", config:{
+jq -n --arg w "$CFG_VECTOR_XMR" --arg id "$UUID0" '{id:$id, action:"preview", actor:"admin", config:{
     monero:{mode:"local",wallet_address:$w,node_username:"",node_password:""},
     tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"main"},
     dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS0/$UUID0.json"
@@ -208,7 +145,7 @@ AUDIT="$C/data/control/audit/control.log"
 jq '.ssh={enabled:true,authorized_key:"ssh-ed25519 AAAATEST carried@test"}' "$C/config.json" >"$C/config.ssh" && mv "$C/config.ssh" "$C/config.json"
 
 # Preview: a valid typed intent (pool main -> mini) → previewed result + a host-side staged copy.
-jq -n --arg w "$WALLET" --arg id "$UUID1" '{id:$id, action:"preview", actor:"admin", config:{
+jq -n --arg w "$CFG_VECTOR_XMR" --arg id "$UUID1" '{id:$id, action:"preview", actor:"admin", config:{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},
     tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"mini"},
     dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS/$UUID1.json"
@@ -271,7 +208,7 @@ assert_not_contains "no forged audit entry leaked in" "$(cat "$AUDIT")" '"forged
 printf '{"id":"%s","action":"preview","actor":"x","config":{},"cmd":"rm -rf /"}\n' "$UUID2" >"$REQS/$UUID2.json"
 run_pending >/dev/null
 assert_contains "extra request keys are rejected" "$(jq -r '.error' "$RESULTS/$UUID2.json" 2>/dev/null)" "unexpected keys"
-jq -n --arg w "$WALLET" --arg id "$UUID2" '{id:$id, action:"preview", actor:"x", config:{
+jq -n --arg w "$CFG_VECTOR_XMR" --arg id "$UUID2" '{id:$id, action:"preview", actor:"x", config:{
     monero:{mode:"local",wallet_address:$w}, tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"banana"},
     dashboard:{auth:{password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS/$UUID2.json"
 run_pending >/dev/null
@@ -316,7 +253,7 @@ echo "== black-box: audit log records names, never values (#349) =="
 assert_contains "commit audit records the changed key names" "$(cat "$AUDIT")" '"keys":"P2POOL'
 assert_contains "preview audit records the changed key names" "$(grep '"status":"previewed"' "$AUDIT" | tail -n 1)" '"keys":"P2POOL'
 case "$(cat "$AUDIT")" in
-*"a control passphrase"* | *"$WALLET"* | *mini*) bad "audit log holds no config or secret values" "a value leaked into audit/control.log" ;;
+*"a control passphrase"* | *"$CFG_VECTOR_XMR"* | *mini*) bad "audit log holds no config or secret values" "a value leaked into audit/control.log" ;;
 *) ok "audit log holds no config or secret values" ;;
 esac
 
@@ -352,31 +289,27 @@ echo "== black-box: reserved-node preview is CONFIRM-tier, not approval-tier (#1
 # switch is a DIFFERENT, DEST-flagged row (COMPOSE_PROFILES in 39-describe-change.sh) that would
 # set approval_required for an unrelated reason and defeat this measurement.
 UUID3="33333333-3333-4333-8333-333333333333"
-jq -n --arg w "$WALLET" '{
+jq -n --arg w "$CFG_VECTOR_XMR" '{
     monero:{mode:"remote",wallet_address:$w,node_username:"u",node_password:"p",
-            remote:{host:"baseline-monero.example",rpc_port:18081,zmq_port:18083}},
+            remote:{host:"192.168.50.10",rpc_port:18081,zmq_port:18083}},
     tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"baseline-tari.example",grpc_port:18142}},
     p2pool:{pool:"mini"},
     dashboard:{secure:true,host:"box.lan",
                auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}' >"$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
-jq -n --arg w "$WALLET" --arg id "$UUID3" '{id:$id, action:"preview", actor:"admin", config:{
+jq -n --arg w "$CFG_VECTOR_XMR" --arg id "$UUID3" '{id:$id, action:"preview", actor:"admin", config:{
     monero:{mode:"remote",wallet_address:$w,node_username:"u",node_password:"p",
-            remote:{host:"reserved-monero.example",rpc_port:18089,zmq_port:18090}},
+            remote:{host:"192.168.50.11",rpc_port:18089,zmq_port:18090}},
     tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"reserved-tari.example",grpc_port:18142}},
     p2pool:{pool:"mini"},
     dashboard:{secure:true,host:"box.lan",
                auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS/$UUID3.json"
 run_pending >/dev/null
 assert_eq "reserved-node preview status" "$(jq -r '.status' "$RESULTS/$UUID3.json" 2>/dev/null)" "previewed"
-# CONFIRM (39-describe-change.sh's node-endpoint row) counts toward `destructive`, same as DEST.
 assert_eq "reserved-node preview is destructive (CONFIRM tier)" "$(jq -r '.destructive' "$RESULTS/$UUID3.json" 2>/dev/null)" "true"
-# The reachability probe, not the approval envelope, is the compensating control for this tier
-# (#1888/#1920): only a DEST row or a CONTROL_DASHBOARD_APPROVAL_KEYS key sets approval_required,
-# and neither fires for a same-mode endpoint repoint — so this must read false, not true.
 assert_eq "reserved-node preview does not demand the approval envelope" "$(jq -r '.approval_required' "$RESULTS/$UUID3.json" 2>/dev/null)" "false"
 assert_eq "monero endpoint named in preview_values" \
-    "$(jq -r '.preview_values[] | select(.key=="monero.remote.host") | .new' "$RESULTS/$UUID3.json" 2>/dev/null)" "reserved-monero.example"
+    "$(jq -r '.preview_values[] | select(.key=="monero.remote.host") | .new' "$RESULTS/$UUID3.json" 2>/dev/null)" "192.168.50.11"
 assert_eq "tari endpoint named in preview_values" \
     "$(jq -r '.preview_values[] | select(.key=="tari.remote.host") | .new' "$RESULTS/$UUID3.json" 2>/dev/null)" "reserved-tari.example"
 rm -f "$RESULTS/$UUID3.json" "$STAGED/$UUID3.json"
