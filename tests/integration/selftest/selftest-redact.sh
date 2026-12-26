@@ -215,7 +215,7 @@ import json, re, sys
 # `source` is here for xvb.standby.source, which CONTROL_SECRET_PATHS masks and no other
 # alternative reaches — found by cross-checking that list against this one (#1723).
 SCREEN = re.compile(r"(password|passwd|secret|token|login|username|user|key|wallet|address"
-                    r"|seed|mnemonic|credential|urls?|hash_b64|pw_fp|auth|_id|source)$")
+                    r"|seed|mnemonic|credential|urls?|hash_b64|pw_fp|migration_fp|auth|_id|source)$")
 
 
 # An ARRAY is classified on its own account, whatever its name and whether the reference

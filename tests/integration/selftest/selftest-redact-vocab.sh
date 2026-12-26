@@ -127,7 +127,7 @@ if len(keys) < 100:
 # INVARIANT: this screen must be a SUPERSET of redact()'s KEY=value vocabulary, or a key carrying
 # one of those suffixes is never classified and the drift alarm below cannot fire for it.
 SCREEN = re.compile(r"(password|passwd|secret|token|login|username|user|key|wallet|address|seed"
-                    r"|mnemonic|credential|urls?|auth|hash|hash_b64|pw_fp|fp|_id|onion)$", re.I)
+                    r"|mnemonic|credential|urls?|auth|hash|hash_b64|pw_fp|migration_fp|fp|_id|onion)$", re.I)
 for k in keys:
     if SCREEN.search(k):
         print(k)
