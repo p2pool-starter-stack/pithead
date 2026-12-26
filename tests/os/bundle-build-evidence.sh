@@ -36,15 +36,16 @@ bundle_build_evidence() { # [log-path]
 
 _bundle_mask() {
     local line host prefix rest tail addr needle
-    host=''
-    case "${PITHEAD_REGISTRY:-}" in
-    *:*) host=${PITHEAD_REGISTRY%:*} ;;
+    host=${PITHEAD_REGISTRY:-}
+    host=${host%%/*}
+    case "$host" in
+    *:*) host=${host%:*} ;;
     esac
     while IFS= read -r line || [ -n "$line" ]; do
-        [ -z "${PITHEAD_REGISTRY:-}" ] || line=${line//"$PITHEAD_REGISTRY"/'<registry>'}
-        [ -z "$host" ] || line=${line//"$host"/'<registry>'}
         [ -z "${PITHEAD_REGISTRY_CA:-}" ] || line=${line//"$PITHEAD_REGISTRY_CA"/'<registry-ca>'}
         [ -z "${PITHEAD_REGISTRY_COSIGN_PUB:-}" ] || line=${line//"$PITHEAD_REGISTRY_COSIGN_PUB"/'<registry-cosign-pub>'}
+        [ -z "${PITHEAD_REGISTRY:-}" ] || line=${line//"$PITHEAD_REGISTRY"/'<registry>'}
+        [ -z "$host" ] || line=${line//"$host"/'<registry>'}
         prefix=''
         rest=$line
         while [[ $rest == *'lookup '*' on '* ]]; do
@@ -55,7 +56,7 @@ _bundle_mask() {
             prefix+='<address>'
         done
         line="$prefix$rest"
-        for needle in 'dial tcp ' 'dial tcp: ' 'read udp ' 'write udp ' 'read tcp ' 'write tcp '; do
+        for needle in 'dial tcp ' 'dial tcp: ' 'dial udp ' 'dial udp: ' 'read udp ' 'write udp ' 'read tcp ' 'write tcp '; do
             prefix=''
             rest=$line
             while [[ $rest == *"$needle"* ]]; do
@@ -138,6 +139,13 @@ _bundle_build_evidence_self_test() {
     case "$out" in *2001:db8::1*) f=$((f + 1)) ;; esac
     case "$out" in *'<address>'*) ;; *) f=$((f + 1)) ;; esac
     case "$out" in *'ghcr.io/p2pool-starter-stack/pithead-dashboard:v9'*) ;; *) f=$((f + 1)) ;; esac
+    printf 'CA /srv/bench.invalid/ca.crt key /srv/bench.invalid/cosign.pub\n' >"$dir/paths.log"
+    out=$(PITHEAD_REGISTRY=bench.invalid:5000 PITHEAD_REGISTRY_CA=/srv/bench.invalid/ca.crt \
+        PITHEAD_REGISTRY_COSIGN_PUB=/srv/bench.invalid/cosign.pub bundle_build_evidence "$dir/paths.log")
+    case "$out" in *'CA <registry-ca> key <registry-cosign-pub>'*) ;; *) f=$((f + 1)) ;; esac
+    printf 'lookup bench.invalid on 192.0.2.40:53: dial udp 192.0.2.40:53: unreachable; dial udp: 192.0.2.41:53\n' >"$dir/ns.log"
+    out=$(PITHEAD_REGISTRY=bench.invalid/ops bundle_build_evidence "$dir/ns.log")
+    case "$out" in *bench.invalid* | *192.0.2.4*) f=$((f + 1)) ;; esac
     rm -rf "$dir"
     [ "$f" -eq 0 ] || {
         printf 'bundle-build-evidence self-test FAILED: %s checks\n' "$f"
