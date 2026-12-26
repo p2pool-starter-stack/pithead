@@ -150,6 +150,8 @@ fv_run() { # <doctor json, or ""> -> "flag=<json> verdict=<json> outcome=<..> co
     mkdir -p "$FV/data/os-update" "$FV/data/control/results"
     printf '{"from":"1.0.0","to":"1.0.1"}\n' >"$FV/data/os-update/in-flight.json"
     [ -n "$1" ] && printf '%s\n' "$1" >"$FV/doctor.json"
+    printf '#!/usr/bin/env bash\necho "All expected services are up."\n' >"$FV/pithead"
+    chmod +x "$FV/pithead"
     (
         cd "$FV" || exit 1
         # shellcheck disable=SC1090
