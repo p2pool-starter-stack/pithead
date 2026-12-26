@@ -298,11 +298,9 @@ if bash "$work/failure-preamble.sh" >"$work/failure-stage" 2>&1; then exit 1; fi
 grep -q 'Tor heal guest failed at inside-helper' "$work/failure-stage"
 grep -E '^stage=(observe-disabled|reset-tor|configure-enabled)$' "$ROOT/tests/os/tor-heal-guest.sh" |
     tr '\n' ' ' | grep -qx 'stage=observe-disabled stage=reset-tor stage=configure-enabled '
-tr '\n' ' ' <"$ROOT/dashboard/mining_dashboard/service/health/tor_heal_history.py" |
-    sed 's/"[[:space:]]*"//g' >"$work/heal-texts"
+heal_step=$(grep -o '"Tor restart"$' "$ROOT/dashboard/mining_dashboard/service/health/tor_heal_restart.py")
+printf 'egress recovered following %s;\n' "${heal_step//\"/}" >"$work/heal-texts"
+grep -Fq 'egress recovered following "' "$ROOT/dashboard/mining_dashboard/service/health/tor_heal.py"
 grep -o 'contains("[^"]*")' "$ROOT/tests/os/tor-heal-guest.sh" | sed 's/^contains("//; s/")$//' | sort -u >"$work/guest-texts"
-[ "$(wc -l <"$work/guest-texts")" -eq 2 ]
-while IFS= read -r text; do
-    grep -Fq "$text" "$work/heal-texts"
-done <"$work/guest-texts"
+cmp "$work/guest-texts" "$work/heal-texts"
 echo 'tor-heal harness controls PASS'

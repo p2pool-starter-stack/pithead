@@ -81,7 +81,7 @@ def test_current_worker_endpoints_uses_bound_probe_token(tmp_path, monkeypatch):
 @pytest.mark.parametrize("worker_port", [None, 8082])
 @pytest.mark.parametrize("source", ["probe", "rigforge"])
 def test_read_token_uses_effective_fleet_port(tmp_path, fleet, worker_port, source):
-    from mining_dashboard.config.config import load_worker_endpoints
+    from mining_dashboard.config.worker_endpoints import load_worker_endpoints
 
     worker = {
         "name": "rig1",

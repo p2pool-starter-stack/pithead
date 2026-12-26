@@ -27,12 +27,12 @@ assert_eq "independent round trips have a separate block and retain mask/audit o
 
 out=$(sed -n '/^if in_block 5; then$/,/^fi$/p' "$SB_RUN" |
     sed -n 's/.*source "\$HERE\/\([^"]*\)".*/\1/p')
-assert_eq "block 5 holds the control, doctor and wizard fragments" "$(printf '%s\n' "$out" | grep -c .)" "17"
-assert_eq "block 5 ends with the wizard group" "$(printf '%s\n' "$out" | tail -1)" "test-wizard-tari.sh"
+assert_eq "block 5 holds the control, doctor and wizard fragments" "$(printf '%s\n' "$out" | grep -c .)" "20"
+assert_eq "block 5 ends with the wizard group" "$(printf '%s\n' "$out" | tail -1)" "test-wizard-addresses.sh"
 out=$(sed -n '/^if in_block 6; then$/,/^fi$/p' "$SB_RUN" |
     sed -n 's/.*source "\$HERE\/\([^"]*\)".*/\1/p')
-assert_eq "block 6 holds the appliance and lifecycle fragments" "$(printf '%s\n' "$out" | grep -c .)" "50"
-assert_eq "block 6 starts after the wizard group" "$(printf '%s\n' "$out" | head -1)" "test-dashboard-host-prompt.sh"
+assert_eq "block 6 holds the appliance and lifecycle fragments" "$(printf '%s\n' "$out" | grep -c .)" "51"
+assert_eq "block 6 starts after the wizard group" "$(printf '%s\n' "$out" | head -1)" "control/test-control-provisioning.sh"
 
 out=$(
     awk() {

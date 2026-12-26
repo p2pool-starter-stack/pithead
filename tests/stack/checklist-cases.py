@@ -29,6 +29,7 @@ expected_changes = [
     'Set `p2pool.stratum_password` to `"has space"`',
     'Add `"proxy": { "donate_level": 150 }`',
     'Set `dashboard.auth.password` to `"short"`',
+    "Set `dashboard.auth.password` to 73 `a` characters",
     'Set `dashboard.onion.enabled` to `true` and the password to `"fifteen-chars-x"` (15 characters)',
     'Set `dashboard.onion.enabled` to `true` and the password to `"changeme-but-longer"`',
     'Add a second top-level `"p2pool"` block below the first, for example `"p2pool": { "pool": "nano" }`',
@@ -72,6 +73,7 @@ mutations = [
     ("p2pool.stratum_password", "has space"),
     ("proxy.donate_level", 150),
     ("dashboard.auth.password", "short"),
+    ("dashboard.auth.password", "a" * 73),
     ("dashboard.auth.password", "fifteen-chars-x"),
     ("dashboard.auth.password", "changeme-but-longer"),
     None,
@@ -92,16 +94,16 @@ for i, mutation in enumerate(mutations):
         for parent in parents:
             node = node.setdefault(parent, {})
         node[leaf] = value
-    if i in (10, 11):
+    if i in (11, 12):
         config["dashboard"]["onion"] = {"enabled": True}
-    if i == 15:
+    if i == 16:
         config["telegram"]["enabled"] = True
     raw = json.dumps(config)
     if i == 0:
         raw = raw[:-1]
-    elif i == 12:
-        raw = raw[:-1] + ', "p2pool": {"pool": "nano"}}'
     elif i == 13:
+        raw = raw[:-1] + ', "p2pool": {"pool": "nano"}}'
+    elif i == 14:
         raw = raw.replace('"monero": {', '"monero": {"wallet_address": "duplicate",', 1)
     (dest / f"broken-{i}.json").write_text(raw)
     expected = re.search(r"`([^`]+)`", rows[i])

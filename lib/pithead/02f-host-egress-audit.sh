@@ -73,14 +73,6 @@ apply_host_egress_audit() {
     fi
 }
 
-warn_host_egress_audit_absent() {
-    if ! is_appliance && [ ! -r data/egress-map.tsv ]; then
-        dr_info host-egress-audit "Host egress audit check skipped — this install does not include the audit; it loads on the appliance and on source checkouts."
-        return 0
-    fi
-    dr_warn_surface host-egress-audit "The log-only host egress audit table is not loaded — nothing on this host counts or logs what a host-wide default drop would have blocked. Run './pithead up' to load it; boots restore it from then on." "The log-only host egress audit table is not loaded on this machine."
-}
-
 remove_host_egress_audit() {
     [ "$OS_TYPE" = "Linux" ] || return 0
     command -v nft >/dev/null 2>&1 || return 0

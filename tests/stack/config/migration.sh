@@ -41,7 +41,7 @@ for mg_input in "$MG_DATA"/inputs/*.json; do
         mkdir -p "$mg_dir/render"
         cp "$mg_input" "$mg_dir/config.json"
         cp "$ROOT/VERSION" "$mg_dir/VERSION"
-        PITHEAD_APPLIANCE="$mg_flag" run_sourced "$mg_dir" eval 'migrate_config_to_2_1; migrate_telegram_alert_level' >/dev/null 2>&1
+        PITHEAD_APPLIANCE="$mg_flag" run_sourced "$mg_dir" eval 'migrate_config_to_2_1; migrate_telegram_alert_level; migrate_removed_config_keys' >/dev/null 2>&1
         assert_rc "$mg_name $mg_platform migrates" "$?" 0
         assert_eq "$mg_name $mg_platform migrated settings" \
             "$(jq -S 'del(.config_version)' "$mg_dir/config.json")" "$(cat "$MG_DATA/migrated/$mg_name.$mg_platform.json")"
@@ -49,7 +49,7 @@ for mg_input in "$MG_DATA"/inputs/*.json; do
         assert_eq "$mg_name $mg_platform migrated mode" "$(file_mode "$mg_dir/config.json")" 600
         assert_eq "$mg_name $mg_platform backup mode" "$(file_mode "$mg_dir/config.json.bak-2.0")" 600
         cp "$mg_dir/config.json" "$mg_dir/once"
-        PITHEAD_APPLIANCE="$mg_flag" run_sourced "$mg_dir" eval 'migrate_config_to_2_1; migrate_telegram_alert_level' >/dev/null 2>&1
+        PITHEAD_APPLIANCE="$mg_flag" run_sourced "$mg_dir" eval 'migrate_config_to_2_1; migrate_telegram_alert_level; migrate_removed_config_keys' >/dev/null 2>&1
         cmp -s "$mg_dir/config.json" "$mg_dir/once" && ok "$mg_name $mg_platform second run changes nothing" || bad "$mg_name $mg_platform second run changes nothing" changed
         if mg_got=$(PITHEAD_APPLIANCE="$mg_flag" mg_render "$mg_dir/render" "$mg_input" "$mg_flag"); then
             assert_eq "$mg_name $mg_platform renders the v2.0.0 environment" "$(mg_normalize <<<"$mg_got")" \

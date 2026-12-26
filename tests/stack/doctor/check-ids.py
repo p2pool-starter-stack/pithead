@@ -39,6 +39,7 @@ CHECKS = (
     ("memory-platform", "doctor"),
     ("monero-address-type", "doctor"),
     ("monero-chain", "check_monero_chain"),
+    ("monero-remote-host", "check_monero_remote_host"),
     ("monerod-peers-and-tip", "monerod_peers_and_tip"),
     ("monerod-synchronized", "check_monerod_synchronized"),
     ("node-onion-address", "doctor"),

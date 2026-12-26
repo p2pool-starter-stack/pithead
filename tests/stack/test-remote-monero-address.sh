@@ -75,7 +75,7 @@ assert_rc "the boot render keeps a machine that already names its node by host n
 assert_contains "the boot render says what to change" "$rma_out" "[WARNING] monero.remote.host \"node.example\" $RMA_TEXT"
 assert_eq "the boot render keeps the configured node" "$(run_sourced "$RMA" env_get_file "$RMA/.env" MONERO_NODE_HOST)" "node.example"
 assert_contains "doctor warns about the stored name" "$(rma_run doctor)" "monero.remote.host \"node.example\" $RMA_TEXT"
-rma_out=$(jq -n '{monero:{mode:"remote",remote:{host:"node.example\nfail\tinjected row"}}}' >"$RMA/injected.json" && PITHEAD_CONFIG_FILE="$RMA/injected.json" run_sourced "$RMA" eval 'dr_warn() { echo "$1"; }; check_monero_remote_host' 2>&1)
+rma_out=$(jq -n '{monero:{mode:"remote",remote:{host:"node.example\nfail\tinjected row"}}}' >"$RMA/injected.json" && PITHEAD_CONFIG_FILE="$RMA/injected.json" run_sourced "$RMA" eval 'dr_warn() { echo "$2"; }; check_monero_remote_host' 2>&1)
 assert_eq "doctor prints nothing of a stored host that is not host-shaped" "$rma_out" ""
 rma_out=$(run_sourced "$RMA" eval 'check_prerequisites() { :; }; preflight_resources() { exit 0; }; setup_confirmed' 2>&1)
 assert_rc "setup on a provisioned machine still refuses the stored name" "$?" "1"

@@ -49,7 +49,7 @@ class ChecklistCasesTests(unittest.TestCase):
                 ]
                 result, messages = self.generate(before + "## Broken configs" + "\n".join(lines))
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(len(messages), 17)
+                self.assertEqual(len(messages), 18)
 
     def test_added_row_without_matching_mutation_is_rejected(self):
         document = GUIDE.read_text()

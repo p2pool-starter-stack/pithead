@@ -9,6 +9,7 @@ monero-mode	.monero.mode="cloud" | tojson	monero.mode must be "local" or "remote
 stratum-password	.p2pool.stratum_password="has space" | tojson	p2pool.stratum_password must be "auto", empty, or 1–128 chars	Set `p2pool.stratum_password` to `"has space"`
 proxy-donation	.proxy.donate_level=150 | tojson	proxy.donate_level must be an integer 0–99	Add `"proxy": { "donate_level": 150 }`
 short-password	.dashboard.auth.password="short" | tojson	dashboard.auth.password must be 8–128 characters	Set `dashboard.auth.password` to `"short"`
+long-password	.dashboard.auth.password=("a" * 73) | tojson	dashboard.auth.password is 73 bytes	Set `dashboard.auth.password` to 73 `a` characters
 onion-short-password	.dashboard.onion.enabled=true | .dashboard.auth.password="fifteen-chars-x" | tojson	must be at least 16 characters when dashboard.onion.enabled is true	Set `dashboard.onion.enabled` to `true` and the password to `"fifteen-chars-x"` (15 characters)
 onion-weak-password	.dashboard.onion.enabled=true | .dashboard.auth.password="changeme-but-longer" | tojson	contains a well-known weak pattern	Set `dashboard.onion.enabled` to `true` and the password to `"changeme-but-longer"`
 duplicate-pool	tojson | sub("^\\{"; "{\"p2pool\":{\"pool\":\"nano\"},")	duplicate key "p2pool" at the top level (path p2pool)	Add a second top-level `"p2pool"` block below the first, for example `"p2pool": { "pool": "nano" }`

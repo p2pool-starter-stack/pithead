@@ -23,7 +23,7 @@ done
 for candidate in "$cases"/broken-*.json; do
     label="$(basename "$candidate" .json)"
     for verb in dry-run apply; do
-        [ "$label:$verb" != broken-16:apply ] || continue
+        [ "$label:$verb" != broken-17:apply ] || continue
         seed_env
         cp "$V/.env" "$cases/env.before"
         cp "$candidate" "$V/config.json"
@@ -40,8 +40,8 @@ for candidate in "$cases"/broken-*.json; do
         fi
         assert_contains "$label $verb operator message" "$out" "$(cat "${candidate%.json}.message")"
         case "$label" in
-        broken-14) assert_not_contains "$label $verb hides placeholder" "$out" "PASTE_QA_DASHBOARD_PASSWORD" ;;
-        broken-15) assert_not_contains "$label $verb hides placeholder" "$out" "your_bot_token" ;;
+        broken-15) assert_not_contains "$label $verb hides placeholder" "$out" "PASTE_QA_DASHBOARD_PASSWORD" ;;
+        broken-16) assert_not_contains "$label $verb hides placeholder" "$out" "your_bot_token" ;;
         esac
         cmp -s "$V/.env" "$cases/env.before"
         assert_rc "$label $verb leaves .env unchanged" "$?" 0

@@ -46,7 +46,7 @@ manual_qa_oracle() {
     assert_eq "every guide case is replayed exactly once" \
         "$(tail -n +2 "$cases" | cut -f1 | sort)" \
         "$(awk -F '`' '/^## Broken configs$/ {section=1; next} section && /^## / {exit} section && /^\| `/ {print $2}' "$guide" | sort -u)"
-    assert_eq "the full broken-config battery runs" "$count" 17
+    assert_eq "the full broken-config battery runs" "$count" 18
     out=$(awk '/^## New to mining\?/ {section=1; next} section && /^## / {exit} section {print}' "$ROOT/docs/workers.md")
     assert_contains "RigForge quick-start clones the owner's release pin" "$out" \
         'git clone --branch v1.18.1 https://github.com/p2pool-starter-stack/rigforge.git'
