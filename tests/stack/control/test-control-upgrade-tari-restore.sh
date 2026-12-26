@@ -12,13 +12,21 @@ upg_restore_tari() {
         ln -sfn pithead-v9.9.8 current
         tari_line="$1"
         [ -z "$2" ] || printf '  tari:\n    image: %s\n' "$2" >pithead-v9.9.8/docker-compose.yml
+        tari_mode="${3:-}"
         cd pithead-v9.9.9 || exit
         # shellcheck disable=SC1090
         source "$STACK"
         set +e
         log() { :; }
         warn() { echo "WARN: $*"; }
-        docker() { [ "$1 ${*: -1}" = "inspect tari" ] && [ -n "$tari_line" ] && echo "$tari_line"; }
+        docker() {
+            [ "$1 ${*: -1}" = "inspect tari" ] || return 1
+            case "$tari_mode" in
+            missing) echo "Error response from daemon: No such container: tari" >&2; return 1 ;;
+            daemon-down) echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2; return 1 ;;
+            *) if [ -n "$tari_line" ]; then echo "$tari_line"; else echo "Error: No such object: tari" >&2; return 1; fi ;;
+            esac
+        }
         restore_previous_stack
         echo "rc=$?"
     ) | sed "s|$SANDBOX|SB|g" | tr '\n' ','
@@ -41,4 +49,9 @@ assert_eq "the same Tari major on both releases does not stop the restore (#4393
     "$(upg_restore_tari "running $tari6" "$tari6")" "$restored"
 assert_eq "a host with no tari container still gets the restore (#4393)" \
     "$(upg_restore_tari "" "$tari5")" "$restored"
+unknown="WARN: The previous stack in SB/pithead-v9.9.8 was not restarted: whether this release started a newer Tari major could not be checked (Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?), so restarting it could interrupt a one-way database migration. Check that Docker is responding and 'docker logs tari' shows no migration running, then run 'cd SB/pithead-v9.9.8 && ./pithead up' to bring it back manually.,rc=0,"
+assert_eq "a Docker daemon failure on inspect does not restart the previous release (#4997)" \
+    "$(upg_restore_tari "" "$tari5" daemon-down)" "$unknown"
+assert_eq "an explicit no-such-container inspect error still allows the restore (#4997)" \
+    "$(upg_restore_tari "" "$tari5" missing)" "$restored"
 unset tari5 tari6 restored kept
