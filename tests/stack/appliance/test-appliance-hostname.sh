@@ -354,5 +354,10 @@ assert_contains "after that boot an unrelated save previews" "$fwout" "previewed
 fwout=$(fw_save 49280002-0000-4000-8000-000000000002 commit)
 assert_contains "and applies" "$fwout" "applied"
 assert_eq "the save lands" "$(jq -r '.p2pool.pool' "$C/config.json")" "mini"
+jq '.network.tor_egress_firewall = false' "$C/config.json" >"$C/c.tmp" && mv "$C/c.tmp" "$C/config.json"
+rm -f "$C/.env"
+fwout=$(cd "$C" && printf '\nn\n' | DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" PITHEAD_APPLIANCE=1 ./pithead setup --skip-deps --skip-optimize 2>&1)
+assert_rc "setup on an undeployed appliance refuses a fresh false" "$?" "1"
+assert_contains "and setup names the appliance rule" "$fwout" "not allowed on the appliance"
 C="$fw_c" CTRL_LOG="$fw_log"
 unset FWB fwout fw_parse fw_render fw_doctor fw_key fw_save fw_c fw_log fw_sb
