@@ -407,7 +407,9 @@ the host's `/etc`.
   after the update, the other slot boots and self-commits, the rig mines through a second boot,
   and role, `rig.json`, both tokens and a seeded miner rig-id are unchanged
   (`rigmedia-update-verdict.sh`, `selftest-rigmedia-update-verdict.sh`). A last check without the
-  seam reads the real release channel over Tor and requires Tor stopped afterwards. The two
+  seam reads the real release channel over Tor, retrying an HTTP 403 or 429 answer on the same
+  bound as the disk rig's check (`rig-update-channel-check.sh`), and requires Tor stopped
+  afterwards. The two
   rig-id rows report a by-design skip (expected-not-yet) when the id is read back absent (a replaced id
   or an unreadable worker config still fails), until the
   rig-side code in `lib/pithead` names `rig_id` (pithead#4014 mints it); then they are

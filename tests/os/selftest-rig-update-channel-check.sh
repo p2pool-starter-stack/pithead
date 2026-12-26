@@ -54,6 +54,10 @@ _channel_refusal "$CHANNEL_OUT" && check "a defect is not read as a refusal" "ye
 run "the update channel answered HTTP 500 — nothing was changed."
 check "a 5xx is not retried as a refusal" "$rc/$calls/$CHANNEL_REFUSALS" "0/1/0"
 
+run "$R403"
+announced=$(_channel_check_with_retry 2>&1 | grep -c "retrying on a fresh circuit")
+check "no retry is announced after the last refusal" "$announced" "3"
+
 if [ "$FAILURES" -ne 0 ]; then
     echo "selftest-rig-update-channel-check: $FAILURES failed, $PASSES passed" >&2
     exit 1

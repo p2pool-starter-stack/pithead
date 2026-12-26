@@ -233,10 +233,20 @@ rigmedia_update_leg() {
         bad "the new slot lost its commit on the second boot"
     _rigmedia_update_identity_rows "$snap_before" "second boot"
 
-    out=$(_ssh "rm -f /data/pithead/os-update-test-base && cd /data/pithead && PITHEAD_TOR_TIMEOUT=300 ./pithead rig-update check 2>&1")
+    _channel_check_with_retry
+    out="$CHANNEL_OUT"
     case "$out" in
-    *"release channel offers v"*) ok "rig-update check on the stick reads the real release channel over Tor" ;;
-    *) bad "the Tor check did not report the channel (got: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200))" ;;
+    *"release channel offers v"*)
+        ok "rig-update check on the stick reads the real release channel over Tor"
+        [ "$CHANNEL_REFUSALS" -eq 0 ] || echo "rigmedia update leg: the channel refused $CHANNEL_REFUSALS attempt(s) before answering" >&2
+        ;;
+    *)
+        if _channel_refusal "$out"; then
+            bad "the external release channel refused all $CHANNEL_CHECK_ATTEMPTS Tor attempts to the stick (got: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200))"
+        else
+            bad "the Tor check did not report the channel (got: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200))"
+        fi
+        ;;
     esac
     rigmedia_update_tor_idle "$(_rigmedia_update_tor)" &&
         ok "Tor stopped after the fetch" || bad "Tor kept running after the fetch"
