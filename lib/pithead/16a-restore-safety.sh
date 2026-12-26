@@ -90,6 +90,13 @@ restore_fixed_backups_finish() {
     return "$rc"
 }
 
+restore_exit_cleanup() {
+    restore_discard_stage
+    [ "${RESTORE_COMMIT_STARTED:-0}" -eq 1 ] &&
+        warn "Restore did not finish and is not complete. Run restore again."
+    return 0
+}
+
 restore_destination_safe() { # <path> <file|dir>
     local path="$1" kind="$2" probe="$1"
     [ ! -L "$path" ] || return 1
@@ -286,6 +293,7 @@ restore_commit_stage() {
         restore_discard_stage
         error "Restore could not resolve the invoking operator's ownership — nothing was restored."
     fi
+    RESTORE_COMMIT_STARTED=1
     for path in "${RESTORE_FIXED_PATHS[@]}"; do
         rel="${path#/}"
         local mode=600
