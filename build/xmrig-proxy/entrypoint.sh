@@ -59,18 +59,38 @@ _exec_quiet() {
         ln -sfn "/proc/$$" "$_qr_dir/$_qr_name.proc" 2>/dev/null || :
         exec "$@"
     }
-    _qr_pid='' _qr_stop='' _qr_sig=''
-    trap '_qr_stop=1 _qr_sig=1; [ -z "$_qr_pid" ] || kill -TERM "$_qr_pid" 2>/dev/null || :' TERM INT
-    _quiet_repeats "$_qr_pat" "$_qr_end" "$_qr_name" <"$_qr_fifo" &
+    _qr_pid='' _qr_stop=''
+    trap '_qr_stop=1; [ -z "$_qr_pid" ] || kill -TERM "$_qr_pid" 2>/dev/null || :' TERM INT
+    exec 3<>"$_qr_fifo" 4<"$_qr_fifo" 5>"$_qr_fifo" 3>&-
+    rm -f "$_qr_fifo"
+    (
+        exec <&4 4<&- 5>&-
+        _quiet_repeats "$_qr_pat" "$_qr_end" "$_qr_name"
+    ) &
     _qr_filter=$!
-    "$@" >"$_qr_fifo" 2>&1 &
+    (
+        exec >&5 2>&1 4<&- 5>&-
+        exec "$@"
+    ) &
     _qr_pid=$!
+    exec 4<&- 5>&-
     ln -sfn "/proc/$_qr_pid" "$_qr_dir/$_qr_name.proc" 2>/dev/null || :
     [ -z "$_qr_stop" ] || kill -TERM "$_qr_pid" 2>/dev/null || :
-    while :; do
-        _qr_sig='' _qr_rc=0
-        wait "$_qr_pid" || _qr_rc=$?
-        [ -n "$_qr_sig" ] && [ "$_qr_rc" -gt 128 ] || break
+    _qr_rc='' _qr_gone=0
+    while [ "$_qr_gone" -lt 3 ]; do
+        _qr_got=0
+        wait "$_qr_pid" 2>/dev/null || _qr_got=$?
+        if [ -n "$_qr_stop" ]; then
+            case $_qr_got in
+            127 | 255 | -*)
+                _qr_rc=${_qr_rc:-143}
+                break
+                ;;
+            esac
+        fi
+        _qr_rc=$_qr_got
+        [ "$_qr_rc" -gt 128 ] || break
+        kill -0 "$_qr_pid" 2>/dev/null || _qr_gone=$((_qr_gone + 1))
     done
     while kill -0 "$_qr_filter" 2>/dev/null; do
         wait "$_qr_filter" || :

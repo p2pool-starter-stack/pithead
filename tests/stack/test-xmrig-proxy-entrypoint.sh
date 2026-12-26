@@ -54,7 +54,8 @@ for i in 1 2 3 4 5; do echo "$RL_RETRY"; echo "$RL_OTHER"; done
 STUB
 cat >"$RL_BIN/drain" <<'STUB'
 #!/bin/sh
-trap 'echo term >"$RL_STATE/termfile"; echo "stopping on TERM"; exit 5' TERM
+terms=0
+trap 'terms=$((terms + 1)); echo "$terms" >"$RL_STATE/terms"; [ "$terms" -lt "${RL_TERMS:-1}" ] || { echo term >"$RL_STATE/termfile"; echo "stopping on TERM"; exit 5; }' TERM
 echo $$ >"$RL_STATE/pidfile"
 (
     i=0
@@ -87,7 +88,7 @@ rl_shown() {
     done
     printf '%s' "${shown# }"
 }
-rl_once="" rl_other="" rl_hidden="" rl_err="" rl_tail="" rl_rc="" rl_term="" rl_again="" rl_drain=""
+rl_once="" rl_other="" rl_hidden="" rl_err="" rl_tail="" rl_rc="" rl_term="" rl_again="" rl_drain="" rl_many=""
 rl_esc=$(printf '\033')
 for svc in p2pool xmrig-proxy; do
     cp "$RL_BIN/emit" "$RL_BIN/$svc"
@@ -141,6 +142,22 @@ NOTICE  ${rl_esc}[0;36m2026-12-12 10:00:01.0000${rl_esc}[0m ${rl_esc}[0;90mP2Poo
     wait "$rl_pid" 2>/dev/null
     rl_drain="$rl_drain $svc:$rl_held:$?:$(grep -c 'stopping on TERM' "$RL_RUN/drain.out")"
     rl_term="$rl_term $svc:$rl_same:$(cat "$RL_RUN/termfile" 2>/dev/null)"
+    rm -f "$RL_RUN/pidfile" "$RL_RUN/terms"
+    PATH="$RL_BIN:$PATH" ENTRYPOINT_RUN_DIR="$RL_RUN" RL_STATE="$RL_RUN" RL_TERMS=5 "$rl_sh" "$ROOT/build/$svc/entrypoint.sh" >/dev/null 2>&1 &
+    rl_pid=$!
+    for _ in $(seq 1 50); do
+        [ -s "$RL_RUN/pidfile" ] && break
+        sleep 0.1
+    done
+    for rl_n in 1 2 3 4 5; do
+        kill -TERM "$rl_pid" 2>/dev/null
+        for _ in $(seq 1 50); do
+            [ "$(cat "$RL_RUN/terms" 2>/dev/null)" = "$rl_n" ] && break
+            sleep 0.05
+        done
+    done
+    wait "$rl_pid" 2>/dev/null
+    rl_many="$rl_many $svc:$?:$(cat "$RL_RUN/terms" 2>/dev/null)"
 done
 assert_eq "known retry line shows once per minute" "${rl_once# }" "p2pool:1 xmrig-proxy:1"
 assert_eq "another retry line shows once per minute on its own limit" "${rl_other# }" "p2pool:1 xmrig-proxy:1"
@@ -151,3 +168,4 @@ assert_eq "a final line without a newline passes through" "${rl_tail# }" "p2pool
 assert_eq "the child's exit status propagates" "${rl_rc# }" "p2pool:7 xmrig-proxy:7"
 assert_eq "the proc link names the daemon and TERM to the wrapper reaches it" "${rl_term# }" "p2pool:yes:term xmrig-proxy:yes:term"
 assert_eq "a second stop signal during the drain keeps waiting and exits with the daemon's status" "${rl_drain# }" "p2pool:yes:5:1 xmrig-proxy:yes:5:1"
+assert_eq "five stop signals while the daemon is still stopping are all forwarded and end with its status" "${rl_many# }" "p2pool:5:5 xmrig-proxy:5:5"
