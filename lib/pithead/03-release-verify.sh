@@ -210,7 +210,7 @@ restore_previous_stack() {
         return 0
     fi
     if [ "$rc" -eq 2 ]; then
-        warn "The previous stack in $prev was not restarted: whether this release started a newer Tari major could not be checked (${TARI_INSPECT_FAILURE:-docker inspect failed}), so restarting it could interrupt a one-way database migration. Check that Docker is responding and 'docker logs tari' shows no migration running, then run 'cd $prev && ./pithead up' to bring it back manually."
+        warn "The previous stack in $prev was not restarted: whether this release started a newer Tari major could not be checked (${TARI_INSPECT_FAILURE:-docker inspect failed}), so restarting it could interrupt a one-way database migration. Once Docker responds, run 'docker inspect --format {{.Config.Image}} tari'. If it shows a newer Tari major than the previous release ships, do not go back: run ./pithead upgrade in $PWD once any migration has ended. Otherwise run 'cd $prev && ./pithead up'."
         return 0
     fi
     log "Restoring the previous stack from $prev (current -> still points there)."
