@@ -1,6 +1,6 @@
 import { Component, html, render } from "../app/preact.mjs";
 import { parseConfigJson } from "../config/configlogic.mjs";
-import { coerceForPath, pathGet, pathSet } from "../config/configsync.mjs";
+import { classifyMoneroAddress, coerceForPath, pathGet, pathSet } from "../config/configsync.mjs";
 import { needsNodeProbe } from "../network/nodeprobe.mjs";
 import { renderRestore, renderRigFields } from "./formparts.mjs";
 import { savedRoleOrSetup } from "./savedrole.mjs";
@@ -52,7 +52,6 @@ export class WizardApp extends Component {
     status: "",
     handoff: null,
     savedDashboard: "",
-    moneroWalletTouched: false,
   };
 
   // The SERVER decides which step this machine is on (wizard_stage, from the spool). The client
@@ -150,7 +149,8 @@ export class WizardApp extends Component {
   changeWipe = (e) => selectTarget(this, this.state.chosen, e.target.value);
 
   edit = (path) => (e) => {
-    const raw = e.target.type === "checkbox" ? String(e.target.checked) : e.target.value;
+    const typed = e.target.type === "checkbox" ? String(e.target.checked) : e.target.value;
+    const raw = path === "monero.wallet_address" ? typed.trim() : typed;
     const cfg = this.state.cfg;
     pathSet(cfg, path, coerceForPath(this.state.reference, path, raw));
     const fast = path === "monero.clearnet_initial_sync" ? raw === "true" : this.state.fastSync;
@@ -163,7 +163,6 @@ export class WizardApp extends Component {
       fastSync: fast,
       ...(path === "tari.mode" ? { tariTouched: true } : {}),
       jsonText: JSON.stringify(cfg, null, 2),
-      ...(path === "monero.wallet_address" ? { moneroWalletTouched: true } : {}),
     });
   };
 
@@ -206,10 +205,15 @@ export class WizardApp extends Component {
       (this.state.disks.find((d) => d.name === this.state.chosen) || {}).state ===
         "pithead-with-data" &&
       this.state.wipe === "keep";
-    if (!rig && !keepEverything) this.setState({ moneroWalletTouched: true });
-    // keep means KEEP in every role: no config, no role — the survivor wins.
+    if (!rig && !keepEverything) {
+      const wallet = pathGet(this.state.cfg, "monero.wallet_address");
+      if (typeof wallet === "string")
+        pathSet(this.state.cfg, "monero.wallet_address", wallet.trim());
+      const kind = classifyMoneroAddress(pathGet(this.state.cfg, "monero.wallet_address")).kind;
+      if (!["ok", "empty", "partial"].includes(kind)) return;
+    }
     const body = keepEverything
-      ? {} // the preserved config wins — sending one would only mislead
+      ? {}
       : rig
         ? {
             role: "rig",
