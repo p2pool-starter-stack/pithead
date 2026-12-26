@@ -1979,9 +1979,10 @@ stops the stack (`docker compose stop`, honouring each service's grace period), 
 errors is retried once and then logged, so the stop can take about 10 minutes before the power
 command runs, and systemd stops what is left during the power-off. After the stop and before the
 power command, the host empties the request queue, including requests that arrived during the stop:
-none of them runs, the first 50 get a `rejected` result, and any beyond that are dropped. A second
-`power-shutdown` therefore does not power the machine off again after the next boot. Submit the
-other requests again once the machine is back. If the result or the audit line cannot be written,
+none of them runs, the first 50 get a `rejected` result, and any beyond that are dropped. A repeated
+`power-shutdown` is cleared this way instead of powering the machine off again after the next boot.
+The exception is a stack stop that failed twice: the dashboard may still be running then, and a
+request it writes after the queue is emptied stays queued. Submit cleared requests again afterwards. If the result or the audit line cannot be written,
 nothing is stopped. A failed `systemctl` starts the stack again
 (`docker compose start`) and writes a `failed` result that says whether the stack came back.
 

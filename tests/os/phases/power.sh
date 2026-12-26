@@ -107,7 +107,7 @@ phase_power() {
     *'"actor":"admin","action":"power-shutdown","status":"shutting-down"'*) ok "power: the power-shutdown audit line is in the control log after the power-off" ;;
     *) bad "power: no power-shutdown audit line in the control log" ;;
     esac
-    if _ssh "[ ! -e $cdir/requests/$dup.json ] && jq -e '.status == \"rejected\"' $cdir/results/$dup.json" >/dev/null 2>&1; then
+    if _ssh "[ ! -e $cdir/requests/$dup.json ] && jq -e '.status == \"rejected\" and (.error | contains(\"under way\"))' $cdir/results/$dup.json" >/dev/null 2>&1; then
         ok "power: a duplicate power-shutdown sent during the stop was rejected and did not stay queued for the next boot"
     else
         bad "power: the duplicate power-shutdown was not rejected before the power-off"

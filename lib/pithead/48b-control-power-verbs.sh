@@ -63,7 +63,9 @@ control_power_stop_stack() {
 
 control_power_after_order() {
     [ "${CONTROL_POWER_ORDERED:-0}" = 1 ] || return 1
-    control_os_refuse "$1" "$2" "$3" "$4" rejected "a power action is under way — this request was not run. Submit it again once the machine is back."
+    control_os_refuse "$1" "$2" "$3" "$4" rejected "a power action is under way — this request was not run. Submit it again afterwards." ||
+        warn "Could not record the refusal of a control request behind a power action."
+    return 0
 }
 
 control_power_clear_queue() {
@@ -74,6 +76,8 @@ control_power_clear_queue() {
         if [ "$n" -le 50 ] && [ ! -L "$claim" ] && [ -f "$claim" ] && snapshot=$(mktemp "$cdir/.request.XXXXXXXX"); then
             ! head -c 65537 -- "$claim" >"$snapshot" || control_process_request "$snapshot" "$cdir"
             rm -f -- "$snapshot"
+        else
+            control_audit "$cdir/audit/control.log" "" "" "invalid" "refused-power"
         fi
         rm -rf -- "$claim"
     done

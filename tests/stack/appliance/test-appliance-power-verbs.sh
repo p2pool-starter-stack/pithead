@@ -31,7 +31,8 @@ cat >"$PWC/bin/docker" <<'EOT'
 echo "[docker] $*" >>"${PW_ORDER_LOG:?}"
 case "$*" in
 "compose stop")
-    [ -z "${PW_STOP_ADD:-}" ] || cp "$PW_STOP_ADD" "${PW_REQS:?}/"
+    [ -z "${PW_STOP_ADD:-}" ] || cp $PW_STOP_ADD "${PW_REQS:?}/"
+    [ -z "${PW_STOP_BREAK_AUDIT:-}" ] || { rm -f "$PW_STOP_BREAK_AUDIT" && mkdir "$PW_STOP_BREAK_AUDIT"; }
     /bin/sleep "${PW_STOP_SLEEP:-0}"
     [ "${PW_STOP_FAIL:-}" != 1 ]
     ;;
@@ -229,6 +230,21 @@ pwrun CONTROL_DRAIN_BUDGET_S=3 PW_STOP_SLEEP=4 >/dev/null
 assert_eq "a stop longer than the drain budget still orders the power command" "$(pwstatus "$UP1")" "shutting-down"
 assert_eq "a stop longer than the drain budget leaves no request queued" "$(find "$PWREQS" -name '*.json' | wc -l | tr -d ' ')" "0"
 assert_eq "the request queued behind the long stop is rejected" "$(pwstatus "$UP2")" "rejected"
+pwreset
+
+pwintent "$UP1" power-shutdown SHUTDOWN
+sleep 1
+pwintent "$UP2" restart
+pwrun PW_STOP_BREAK_AUDIT="$PWAUDIT" >/dev/null
+assert_eq "a queued verb does not run when its refusal cannot be audited" "$(tr '\n' '|' <"$PWC/order.log")" "[docker] compose stop|[systemctl] poweroff|"
+rmdir "$PWAUDIT"
+pwreset
+
+pwintent "$UP1" power-shutdown SHUTDOWN
+ln -s /etc/hostname "$PWC/link.json"
+pwrun PW_STOP_ADD="-P $PWC/link.json" >/dev/null
+assert_contains "a non-regular request cleared before the power command is audited" "$(cat "$PWAUDIT")" '"action":"invalid","status":"refused-power"'
+rm -f "$PWC/link.json"
 pwreset
 
 mkdir "$PWRES/.$UP1.tmp"
