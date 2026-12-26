@@ -1901,8 +1901,9 @@ machine's own log and does not show the host-only command or backup paths. There
 rollback for an in-place upgrade — the images of the previous release stay on disk, and
 `docker compose` state is recoverable the same way as a failed CLI upgrade. On the versioned layout
 the restart of the previous stack is attempted automatically; when the log says it failed, run
-`./pithead up` in the previous `pithead-vX.Y.Z` dir, which the result's recovery line names. That restart
-does not undo a [Tari database migration](operations.md#updating-the-stack) the new release began. The failed
+`./pithead up` in the previous `pithead-vX.Y.Z` dir, which the result's recovery line names. After an
+upgrade that started a newer Tari major there is no such restart, because it would interrupt the
+[Tari database migration](operations.md#updating-the-stack): the log says so. The failed
 upgrade leaves its own `pithead-v<new>/` behind: once the previous stack is running, remove that dir
 before retrying from the dashboard, or the retry finds it and upgrades the previous install in place. The
 host result names the restore point

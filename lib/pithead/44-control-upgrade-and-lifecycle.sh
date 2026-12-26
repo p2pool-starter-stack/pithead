@@ -246,7 +246,7 @@ control_upgrade() { # <request-file> <id> <actor> <control-dir>
         else
             for rdir in "$cdir" "$new_dir/data/control"; do
                 control_write_result "$rdir/results" "$id" "$(jq -n --arg v "$tag" --arg e "$(tail -c 2000 "$logf")" --arg d "$new_dir" --arg r "$cwd" \
-                    '{status:"failed",version:$v,rollback:$r,log:$e,recovery:("Finish the upgrade from the host: cd " + $d + " && ./pithead upgrade. When the new stack fails to start or become healthy, the upgrade leaves current -> on the previous release and, if current names one, restarts its stack from " + $r + "; if the log says that restart failed, run: cd " + $r + " && ./pithead up. Once the previous stack is running, remove " + $d + " before you retry from the dashboard, or the retry upgrades in place over " + $r + "."),ts:(now|floor)}')"
+                    '{status:"failed",version:$v,rollback:$r,log:$e,recovery:("Finish the upgrade from the host: cd " + $d + " && ./pithead upgrade. When the new stack fails to start or become healthy, the upgrade leaves current -> on the previous release and, if current names one, restarts its stack from " + $r + "; if the log says that restart failed, run: cd " + $r + " && ./pithead up. If the log says a Tari migration kept that stack from restarting, stop nothing until the migration ends, then finish the upgrade as above. Once the previous stack is running, remove " + $d + " before you retry from the dashboard, or the retry upgrades in place over " + $r + "."),ts:(now|floor)}')"
                 control_audit "$rdir/audit/control.log" "$id" "$actor" "upgrade" "failed"
             done
         fi
