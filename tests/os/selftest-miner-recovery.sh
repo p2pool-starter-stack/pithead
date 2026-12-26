@@ -64,7 +64,7 @@ chmod +x "$work/bin/"*
 export PATH="$work/bin:$PATH" PYTHONPATH="$work/python"
 export PITHEAD_DIR="$work/stack" PITHEAD_MINER_RECOVERY_STATE="$work/state"
 export PITHEAD_MINER_RECOVERY_UPTIME="$work/uptime" RECOVERY_CALLS="$work/calls"
-export MINER_ACTIVE=true PROXY_AUTH_TOKEN=fixture-token PROXY_WORKERS='{"mode":"rig_id","workers":[]}'
+export PITHEAD_MINER_RECOVERY_HEALTHY_RECHECK=0 MINER_ACTIVE=true PROXY_AUTH_TOKEN=fixture-token PROXY_WORKERS='{"mode":"rig_id","workers":[]}'
 export PROXY_HOST=xmrig-proxy PROXY_API_PORT=3344
 export PITHEAD_MINER_RECOVERY_CONFIG="$work/worker.json"
 printf '{"pools":[{"user":"fixture-local"}]}\n' >"$work/worker.json"

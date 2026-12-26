@@ -191,3 +191,41 @@ assert_not_contains "no reboot WARN once the unit is enabled" "$(SYSTEMCTL_ENABL
 printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=false\n' >"$EB/.env"
 assert_contains "DIY opt-out: doctor claims only Tor-routed commands (#4709)" "$(eb_doctor)" "The container fence is off; only Tor-routed commands are claimed"
 printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"
+
+echo "== root caller reads the ruleset directly; a non-root caller keeps the sudo fallback (#4886) =="
+ER="$SANDBOX/egress-root"
+mkdir -p "$ER/bin"
+printf 'NETWORK_SUBNET=172.28.0.0/24\nTOR_EGRESS_FIREWALL=true\n' >"$ER/.env"
+cat >"$ER/bin/id" <<'EOF2'
+#!/usr/bin/env bash
+[ "$1" = -u ] && { echo "${FAKE_UID:-0}"; exit 0; }
+exec /usr/bin/id "$@"
+EOF2
+cat >"$ER/bin/sudo" <<EOF2
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"$ER/sudo.log"
+[ "\${SUDO_REFUSE:-0}" = 1 ] && exit 1
+while [ \$# -gt 0 ]; do case "\$1" in -n) shift ;; *) break ;; esac; done
+exec "\$@"
+EOF2
+cat >"$ER/bin/nft" <<EOF2
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"$ER/nft.log"
+case "\$*" in "list tables") exit 0 ;; esac
+exit 1
+EOF2
+chmod +x "$ER"/bin/*
+er_rc() {
+    local rc=0
+    : >"$ER/sudo.log"
+    : >"$ER/nft.log"
+    FAKE_UID="$1" SUDO_REFUSE="${2:-0}" PITHEAD_ENGINE=podman PATH="$ER/bin:$PATH" \
+        run_sourced "$ER" tor_egress_enforced >/dev/null 2>&1 || rc=$?
+    echo "$rc"
+}
+assert_eq "root: an absent table reads as not enforced (rc 1)" "$(er_rc 0)" "1"
+assert_eq "root: sudo is never invoked" "$(wc -c <"$ER/sudo.log" | tr -d ' ')" "0"
+assert_contains "root: nft is read directly" "$(cat "$ER/nft.log")" "list tables"
+assert_eq "non-root: an absent table still reads as not enforced (rc 1)" "$(er_rc 1000)" "1"
+assert_contains "non-root: the read goes through sudo -n" "$(cat "$ER/sudo.log")" "-n nft list tables"
+assert_eq "non-root: a sudo refusal is unreadable (rc 3), never absent" "$(er_rc 1000 1)" "3"

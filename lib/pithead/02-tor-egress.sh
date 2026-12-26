@@ -163,47 +163,17 @@ tor_egress_cidr_contains() { # <container> <member>
     [ "$(($(tor_egress_ip_to_int "$cip") & mask))" = "$(($(tor_egress_ip_to_int "$mip") & mask))" ]
 }
 
-# rc 0 = enforced. 1 = definitively NOT enforced (we read the ruleset; the rules are not in it).
-# 2 = CANNOT be enforced at all (the backend's tool is absent — not an unknown, a certainty that
-# nothing is dropping). 3 = genuinely unreadable (no passwordless sudo), the only verdict that is
-# an honest "I cannot tell". 4 = the rules are installed but NOTHING TRAVERSES THEM — see the
-# iptables branch. 5 = installed and reachable, but a FOREIGN rule sits ABOVE our DROP, so we
-# cannot claim the drop is what decides — not proof of a leak, proof we cannot verify one is absent.
-# Callers act on all six differently; collapsing 2 into 3 is how a fail-open box passed the A/B
-# commit gate, and collapsing 4 or 5 into 0 would hide #855's own failure mode inside the verifier
-# written to close it.
+tor_egress_priv() {
+    if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo -n "$@"; fi
+}
+
 tor_egress_enforced() {
     local out
     if [ "$(container_engine)" = "podman" ]; then
         command -v nft >/dev/null 2>&1 || return 2
-        # `nft list table` returns rc 1 both when the table is missing AND when sudo -n is refused; a
-        # cheap `list tables` probe (succeeds whether or not our table exists) tells the two apart, so
-        # a sudo refusal can't masquerade as a missing firewall (a false "not enforced").
         command -v jq >/dev/null 2>&1 || return 3
-        sudo -n nft list tables >/dev/null 2>&1 || return 3
-        out=$(sudo -n nft -j list table inet "$TOR_EGRESS_NFT_TABLE" 2>/dev/null) || return 1
-        # STRUCTURE, not two greps over one dump. The first cut asked `grep -q 'hook forward'` and
-        # `grep -qw drop` INDEPENDENTLY — which a table satisfies when its hooked chain only ACCEPTS
-        # and some OTHER chain merely contains the word "drop". Measured rc 0 on exactly that state:
-        # "enforced" while forward traffic was wide open. The drop has to be IN a chain hooked at
-        # forward, and only the JSON can say so. `nft -j` and jq are already dependencies of this
-        # file — mining_net_ipv6_bridge parses podman's JSON with jq a few lines below.
-        #
-        # Here-string, not a pipe: under `pipefail` a consumer that exits early makes the producer
-        # take SIGPIPE and the pipeline yield 141, firing the guard on a SUCCESSFUL match. That
-        # shipped once and real hardware caught it.
-        # ...and PRECEDENCE within it, for the same reason the iptables branch walks rule order: a
-        # drop below an unconditional `accept` in the same hooked chain never fires. Verified
-        # against real nftables — that shape read as "enforced" before this clause.
-        #
-        # UNCONDITIONAL means "no `match` statement ahead of the verdict", not "the rule is a bare
-        # `{accept}` and nothing else". `counter accept` and `log accept` are the standard nftables
-        # idioms for a visible/audited allow-all, and both shadow the drop exactly like a bare
-        # accept does — a security review caught that the byte-exact check missed them (false
-        # "enforced"). Every real packet-filter condition (address, port, protocol, ct state) is
-        # represented under the `match` key in `nft -j` output; `counter`/`log`/`limit`/`quota` and
-        # anything else are side-effect statements that never narrow which packets they apply to,
-        # so their presence ahead of `accept` still makes the rule unconditional.
+        tor_egress_priv nft list tables >/dev/null 2>&1 || return 3
+        out=$(tor_egress_priv nft -j list table inet "$TOR_EGRESS_NFT_TABLE" 2>/dev/null) || return 1
         jq -e '
             def is_unconditional_accept:
                 (length > 0) and (.[-1] == {"accept":null}) and (.[0:-1] | all(has("match") | not));
@@ -216,22 +186,10 @@ tor_egress_enforced() {
         return 0
     fi
     command -v iptables >/dev/null 2>&1 || return 2
-    # Same two-probe shape as the nft branch above, and for the same reason: `-S DOCKER-USER` fails
-    # both when sudo is refused AND when the chain does not exist. A bare `-S` (which lists whatever
-    # is there) separates them, so a deleted DOCKER-USER reads as NOT ENFORCED rather than as an
-    # unreadable ruleset doctor would skip past.
-    sudo -n iptables -S >/dev/null 2>&1 || return 3
-    out=$(sudo -n iptables -S DOCKER-USER 2>/dev/null) || return 1
+    tor_egress_priv iptables -S >/dev/null 2>&1 || return 3
+    out=$(tor_egress_priv iptables -S DOCKER-USER 2>/dev/null) || return 1
     grep -qE -- "$TOR_EGRESS_TAG.* -j DROP" <<<"$out" || return 1
-    # Include selected first-sync ACCEPTs in the live precedence check; presence alone would call
-    # an ACCEPT below this chain's terminal DROP an active exception.
     tor_egress_sync_rules_match iptables "$out" || return 1
-    # iptables is FIRST MATCH WINS, so a rule ABOVE our DROP makes it dead while it is still
-    # "present". Inserting an ACCEPT at DOCKER-USER position 1 is a documented ufw/firewalld
-    # workaround, and this function measured rc 0 — "enforced" — with the DROP unreachable behind
-    # one. We install positions 1..8 with the DROP last, so anything untagged above it is foreign
-    # and we cannot claim our drop decides. `-N`/`-P` are chain declarations, not rules; Docker's
-    # own `-j RETURN` sits BELOW our inserts, so this loop breaks before ever reaching it.
     local line subnet
     subnet=$(env_get NETWORK_SUBNET 2>/dev/null)
     [ -n "$subnet" ] || subnet="172.28.0.0/24"
@@ -243,18 +201,8 @@ tor_egress_enforced() {
         *) tor_egress_rule_shadows "$line" "$subnet" && return 5 ;;
         esac
     done <<<"$out"
-    # REACHABILITY AND PRECEDENCE, not just presence. #855 was a DROP in a chain no packet traverses, and
-    # asserting the tagged rules exist cannot see that — `apply_tor_egress_iptables` pre-creates
-    # DOCKER-USER itself, so a populated chain proves only that WE wrote to it. The nft branch above
-    # proves reachability by asserting the base chain's forward hook; the iptables equivalent is the
-    # FORWARD -> DOCKER-USER jump, which Docker adds when it creates a network.
-    #
-    # Its own rc because absence means OPPOSITE things at the two call sites. `stack_up` installs the
-    # firewall BEFORE compose, so on a first-ever `up` the jump legitimately does not exist yet (see
-    # apply_tor_egress_iptables' own note) — alarming there would cry wolf on every fresh install.
-    # doctor only runs this with the stack already up, where a missing jump IS the orphaned chain.
     local fwd fwd_line jump_seen=0 canonical_jump
-    fwd=$(sudo -n iptables -S FORWARD 2>/dev/null) || return 4
+    fwd=$(tor_egress_priv iptables -S FORWARD 2>/dev/null) || return 4
     canonical_jump=$(tor_egress_iptables_canonical '-A FORWARD -j DOCKER-USER')
     while IFS= read -r fwd_line; do
         [[ "$fwd_line" == -A\ FORWARD\ * ]] || continue

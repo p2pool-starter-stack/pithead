@@ -35,6 +35,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- The appliance's Podman events go to a file (`events_logger = "file"`) instead of the journal, so
+  routine health-check events no longer fill it (#4884); the egress check no longer calls `sudo`
+  when it already runs as root (#4886); and the miner-recovery guard re-reads the proxy through
+  `podman exec` about every two minutes, not every 30 seconds, while the miner is connected (#4885).
 - Tor's torrc no longer sets `WarnUnsafeSocks`: the image's Tor 0.4.9 treats the option as
   removed, so it only added a `Skipping obsolete configuration option` warning at every start
   without silencing the IP-only SOCKS warnings it was meant to mute. Those warnings are
