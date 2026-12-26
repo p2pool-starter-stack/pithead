@@ -322,7 +322,11 @@ monerod_peers_and_tip() { # <user> <pass> <url>
 }
 
 stored_remote_host() {
-    jq -r --arg n "$1" '.[$n] | select(.mode == "remote") | .remote.host // empty' "$CONFIG_FILE" 2>/dev/null
+    if [ "$1" = monero ]; then
+        [ "$(jq -r '.monero.mode // "local"' "$CONFIG_FILE" 2>/dev/null)" != remote ] || jq -r '.monero.remote.host // empty' "$CONFIG_FILE"
+    else
+        [ "$(jq -r '.tari.mode // "local"' "$CONFIG_FILE" 2>/dev/null)" != remote ] || jq -r '.tari.remote.host // empty' "$CONFIG_FILE"
+    fi
 }
 
 remote_node_env_stale() {
@@ -348,6 +352,6 @@ check_remote_node_migration() {
     local t
     t=$(remote_node_migration_text)
     [ -z "$t" ] || dr_warn "$t"
-    ! remote_node_env_stale || dr_warn "config.json names a remote node by a host name or a public address that is no longer used — run ./pithead up, then set the node's private IP address."
+    ! remote_node_env_stale || dr_warn_surface "config.json names a remote node by a host name or a public address that is no longer used. Run './pithead up', then set the node's private IP address." "The configuration names a remote node by a host name or a public address that is no longer used. Restart the machine, then set the node's private IP address on the dashboard's Configuration view."
     return 0
 }
