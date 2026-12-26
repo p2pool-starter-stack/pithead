@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# Usage: tests/stack/run.sh [BLOCK]
-#   (none)  every block in turn, each in its own bash process, then the summed verdict
-#   BLOCK   one block, 1..STACK_BLOCKS: what each leg of the Shell workflow's matrix runs
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-STACK_BLOCKS=5
+STACK_BLOCKS=6
 # shellcheck source=tests/stack/lib.sh
 source "$HERE/lib.sh"
 # shellcheck source=tests/stack/lib/suite-blocks.sh
@@ -285,6 +282,8 @@ if in_block 5; then
     _d0=$((PASS + FAIL)) && source "$HERE/test-wizard-setup.sh" && domain_ran test-wizard-setup.sh "$_d0" "$?" || domain_ran test-wizard-setup.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-wizard-tari.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-wizard-tari.sh" && domain_ran test-wizard-tari.sh "$_d0" "$?" || domain_ran test-wizard-tari.sh "$_d0" "$?"
+fi
+if in_block 6; then
     _d0=$((PASS + FAIL)) && source "$HERE/test-dashboard-host-prompt.sh" && domain_ran test-dashboard-host-prompt.sh "$_d0" "$?" || domain_ran test-dashboard-host-prompt.sh "$_d0" "$?"
     # shellcheck source=tests/stack/control/test-control-provisioning.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-provisioning.sh" && domain_ran test-control-provisioning.sh "$_d0" "$?" || domain_ran test-control-provisioning.sh "$_d0" "$?"
