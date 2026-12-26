@@ -16,7 +16,7 @@ sed -n '/^gate_wait_started=/,$p' "$SOURCE" >"$scratch/loop.sh"
 sed -n '/^gate_deadline=\$gate_final_deadline$/,$p' "$SOURCE" >"$scratch/end.sh"
 [ -s "$scratch/loop.sh" ] && [ -s "$scratch/end.sh" ] || fail 'the production gate was not selected'
 
-stub() { # <file>, body on stdin
+stub() {
     { printf '#!/usr/bin/env bash\n' && cat; } >"$place/$1"
     chmod +x "$place/$1"
 }
@@ -50,7 +50,7 @@ mv() {
     [ "${!#}" != "${NO_PUBLISH:-/none}" ] || return 1
     command mv "$@"
 }
-gate() ( # <loop|end>
+gate() (
     cd "$place" || exit 99
     set +e +u
     # shellcheck source=os/overlay/pithead-boot
@@ -83,7 +83,7 @@ gate() ( # <loop|end>
     source "$scratch/$1.sh"
 ) >"$place/log" 2>&1
 committed() { grep -qx 'rauc status mark-good' "$place/trace"; }
-refuses() { # <loop|end> <exact causes, separated by |>
+refuses() {
     gate "$1" && fail "$name returned success"
     ! committed || fail "$name marked the slot good"
     [ "$(cat "$place/refused")" -le 61 ] || fail "$name refused at second $(cat "$place/refused") of 60"
@@ -241,7 +241,7 @@ STUB
 
 }
 
-tor_doctor() { # <doctor body>
+tor_doctor() {
     stub do-doctor <<STUB
 source "\$ROOT/pithead"
 env_get() { :; }
