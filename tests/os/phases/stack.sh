@@ -256,7 +256,8 @@ _provision_remote_node_coordinator() { # <image> <monero-host> <rpc> <zmq> <user
         bad "coordinator containers never came up (running: '${names:-none}')"
         return 1
     fi
-    if provisioning_settled 900 && ! provisioning_setup_failed; then
+    local -x SSH_TIMEOUT=20
+    if provisioning_settled 820 && ! provisioning_setup_failed; then
         ok "coordinator: provisioning finished before anything touches the stack ($(provisioning_state))"
     else
         bad "coordinator: provisioning never finished, or its setup failed ($(provisioning_state))"

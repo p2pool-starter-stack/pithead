@@ -26,7 +26,8 @@ trap on_exit EXIT
 trap 'echo "restart detection leg: failed step: $BASH_COMMAND" >&2' ERR
 
 image=$(podman inspect -f '{{.ImageName}}' caddy)
-podman inspect caddy | jq -r '.[0].Config.Labels | to_entries[] | "\(.key)=\(.value)"' >"$work/caddy.labels"
+labels=$(podman inspect caddy)
+jq -r '.[0].Config.Labels | to_entries[] | "\(.key)=\(.value)"' <<<"$labels" >"$work/caddy.labels"
 cp pithead .pithead-baseline
 # shellcheck disable=SC2016
 sed -e 's/restarting_names=$(container_restarting_names) || restart_read_ok=0/restarting_names=""/' \
