@@ -30,6 +30,12 @@ printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","n
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "network.subnet with a leading-zero octet rejected" "$?" "1"
 
+rm -f "$V/.env"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "network":{"subnet":"8.8.8.0/24"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
+out="$(PATH="$V/bin:$PATH" run_sourced "$V" eval 'check_prerequisites() { :; }; preflight_resources() { exit 0; }; setup_confirmed' 2>&1)"
+assert_rc "first setup with a non-private subnet is refused" "$?" "1"
+assert_contains "first setup refusal names the accepted ranges" "$out" "100.64.0.0/10"
+
 subnet_box="$(cd "$SANDBOX" && pwd -P)/subnet-restore"
 subnet_src="$subnet_box/source"
 mkdir -p "$subnet_src" "$subnet_box/target/bin" "$subnet_box/stage"
