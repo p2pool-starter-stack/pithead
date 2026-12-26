@@ -296,7 +296,7 @@ class DataSetupMixin:
         )
 
     def _observe_monero(self, monero_sync):
-        if remote_node_migrated("monero"):
+        if remote_node_migrated("monero") or monero_sync.get("refused"):
             monero_sync["health"] = dict(REMOTE_NODE_MIGRATION_VERDICT)
             self.latest_data["tor_heal"] = tor_heal_status(self.tor_healer)
             return

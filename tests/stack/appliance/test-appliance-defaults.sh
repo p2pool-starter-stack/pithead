@@ -343,8 +343,8 @@ echo "== boot migration keeps a refused remote node down without rolling back (#
 for h in node.invalid 8.8.8.8; do
     seed_env
     printf '{ "monero": {"mode":"remote","wallet_address":"%s","node_username":"nodeuser","node_password":"nodepass","remote":{"host":"%s"}}, "tari":{"wallet_address":"'"$VALID_TARI"'","mode":"remote","remote":{"host":"tari.invalid"}}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" "$h" >"$V/config.json"
-    out="$(cd "$V" && PITHEAD_REMOTE_NODE_MIGRATION=1 PATH="$V/bin:$PATH" ./pithead render 2>&1)"
-    assert_rc "boot tolerates a refused host" "$?" "0"
+    out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead render 2>&1)"
+    assert_rc "a render tolerates a refused stored host" "$?" "0"
     assert_contains "boot names the migration text" "$out" "hostname no longer allowed, use an IP literal"
     assert_eq "boot renders the monero placeholder, never the host" "$(run_sourced "$V" env_get_file "$V/.env" MONERO_NODE_HOST)" "127.0.0.1"
     assert_eq "boot renders no node login toward the placeholder" "$(run_sourced "$V" env_get_file "$V/.env" MONERO_NODE_USERNAME)$(run_sourced "$V" env_get_file "$V/.env" MONERO_NODE_PASSWORD)" ""
@@ -364,15 +364,7 @@ out="$(cd "$V" && bash -c '. "$1"; boot_remote_node_notice' _ "$ROOT/os/overlay/
 assert_eq "no flag, no boot notice" "$out" ""
 assert_contains "without the flag doctor reads the red chain verdict" "$(cd "$V" && RED='{"monero":{"health":{"level":"red","reasons":["r"],"advice":"a"}}}' bash -c '. ./pithead; curl() { printf "%s" "$RED"; }; monero_chain_verdict')" "red"
 seed_env
-printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"node.invalid"}}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
-out="$(cd "$V" && PITHEAD_REMOTE_NODE_MIGRATION=1 PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
-assert_rc "the boot env does not relax apply" "$?" "1"
-assert_contains "apply with the boot env still refuses with the migration message" "$out" "hostname no longer allowed, use an IP literal"
-seed_env
 printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"node.invalid"}}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"}, "remote_node_migration": true }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "no config key can switch the tolerance on" "$?" "1"
 assert_contains "the key changes nothing: the migration message still comes back" "$out" "hostname no longer allowed, use an IP literal"
-out="$(cd "$V" && PITHEAD_REMOTE_NODE_MIGRATION=0 PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
-assert_rc "only the value 1 switches the tolerance on" "$?" "1"
-assert_contains "any other value still gets the migration message" "$out" "hostname no longer allowed, use an IP literal"

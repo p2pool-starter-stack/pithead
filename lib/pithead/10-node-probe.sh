@@ -102,8 +102,9 @@ monero_rpc_speaks() { # <config-file> <host> <port>
     NODE_PROBE_REASON=ok
 }
 
-remote_node_addresses_allowed() { # <config-file>
+remote_node_addresses_allowed() {
     local cfg="$1" host port
+    [ "${PITHEAD_CONFIG_RESTORED:-0}" != 1 ] || return 0
     if [ "$(jq -r '.monero.mode // "local"' "$cfg")" = remote ]; then
         host=$(jq -r '.monero.remote.host // ""' "$cfg")
         port=$(jq -r '.monero.remote.rpc_port // 18081' "$cfg")

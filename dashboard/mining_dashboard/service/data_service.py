@@ -45,6 +45,10 @@ from mining_dashboard.config.config import (
     monero_is_local,
     tari_is_local,
 )
+from mining_dashboard.config.remote_node_migration import (
+    refused_node_reading,
+    remote_node_migrated,
+)
 from mining_dashboard.helper.utils import (
     DEFAULT_PPLNS_WINDOW,
     format_hashrate,
@@ -234,7 +238,11 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                         )
 
                     monero_sync = await get_monero_sync_status()
-                    tari_sync = await tari_client.get_sync_status()
+                    tari_sync = (
+                        refused_node_reading()
+                        if remote_node_migrated("tari")
+                        else await tari_client.get_sync_status()
+                    )
 
                     # Raw per-node "fully synced" signals for the sync gate (Issue #35),
                     # captured BEFORE the network-height UI override below. `chain_synced`
@@ -269,13 +277,9 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                         self._last_monero_sync = {
                             k: monero_sync[k] for k in ("percent", "current", "target")
                         }
-                    if network_stats.get("height", 0) == 0:
+                    if network_stats.get("height", 0) == 0 and not monero_sync.get("refused"):
                         monero_sync["is_syncing"] = True
                         if "percent" not in monero_sync:
-                            # An RPC blip mid-sync must not reset the card: monerod grinding
-                            # at 99% flashed "Synced 0 / 1" whenever a poll came back empty
-                            # (bench-reported). Hold the last real figures; the bare
-                            # placeholder is only for a machine that has never reported any.
                             monero_sync.update(
                                 self._last_monero_sync or {"percent": 0, "current": 0, "target": 1}
                             )
@@ -302,6 +306,7 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                     # 3. Node-down detection + worker rejection (Issue #31). Debounce each
                     # node's live reachability into a stable DOWN flag; monerod-down always
                     # rejects; Tari-down rejects when Tari is required.
+                    self.monero_health.ever_up |= bool(monero_sync.get("refused"))
                     monero_down = self.monero_health.update(monero_sync.get("reachable", True))
                     tari_down = await self._observe_tari(tari_client, tari_sync)
                     monero_sync["down"] = monero_down

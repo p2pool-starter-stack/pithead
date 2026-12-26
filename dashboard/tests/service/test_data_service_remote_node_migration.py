@@ -5,6 +5,7 @@ import pytest
 from mining_dashboard.config.remote_node_migration import remote_node_migrated
 from mining_dashboard.service import data_setup
 from mining_dashboard.service.data_service import DataService
+from mining_dashboard.service.health.node_alert import REFUSED_TITLE, build_node_alert
 
 REASON = "hostname no longer allowed, use an IP literal (a private address only)"
 
@@ -55,3 +56,19 @@ def test_unflagged_monero_keeps_its_own_verdict():
     with patch.object(data_setup, "remote_node_migrated", lambda n: False):
         svc._observe_monero(sync)
     assert sync["health"]["reasons"] != [REASON]
+
+
+@pytest.mark.parametrize(
+    ("flag", "health", "nodes", "extra"),
+    [
+        ("tari", {"level": "green"}, ["tari"], []),
+        ("monero,tari", {}, ["monero", "tari"], []),
+        ("tari", {"level": "red", "reasons": ["no peers"]}, ["tari"], ["no peers"]),
+    ],
+)
+def test_the_banner_names_each_refused_node(monkeypatch, flag, health, nodes, extra):
+    monkeypatch.setenv("REMOTE_NODE_MIGRATION", flag)
+    alert = build_node_alert({"monero_sync": {"health": health}})
+    assert alert["title"] == REFUSED_TITLE
+    assert [r.split(".")[0] for r in alert["reasons"][: len(nodes)]] == nodes
+    assert alert["reasons"][len(nodes) :] == extra

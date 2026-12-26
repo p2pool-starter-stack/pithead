@@ -50,7 +50,7 @@ install_restore_to_target() ( # <target-disk> <volatile-carry-dir> [<resolved-co
         : >"$errf"
         pass=$(cat "$carry/pass")
         if ! restore_apply "$carry/archive" "$pass" "$errf" "" "$mnt/pithead" "$(restore_stage_root)"; then
-            reason=$(tail -c 200 "$errf" 2>/dev/null | tr -d '[:cntrl:]')
+            reason=$(tail -c 500 "$errf" 2>/dev/null | tr -d '[:cntrl:]')
         elif ! restore_setup_publish_file "$resolved" "$mnt/pithead/config.json"; then
             reason='could not publish the resolved configuration'
         else

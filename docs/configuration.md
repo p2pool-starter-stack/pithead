@@ -744,6 +744,9 @@ To connect to an external Monero node instead of running one locally, set `moner
   WireGuard or Tailscale address works, and a node at a public IP is dropped. That is the point: the
   remote-node RPC stays on the private network. Explicit P2Pool, XvB, and initial-sync clearnet
   choices have separate scoped firewall exceptions (see [Privacy](privacy.md)).
+- `monero.remote.host` must be that node's private IP address; see
+  [Remote node addresses](#remote-node-addresses). An IPv6 address (`fc00::/7`) also needs
+  `network.tor_egress_firewall: false`.
 - If the remote node requires RPC authentication, set `monero.node_username` / `node_password`
   to match it; otherwise leave them out.
 - `apply` writes the selected local or remote endpoint to `.env` as `MONERO_RPC_URL`; scripts that
@@ -768,16 +771,23 @@ machine looks a node name up:
   `10.0.0.1.example.com`), loopback, link-local, unspecified, multicast and reserved addresses, every
   public address, a short or octal form (`10.1`, `010.0.0.1`), and a zone id (`fd00::1%eth0`).
 
-`apply`, `setup`, the first-boot wizard and dashboard configuration commits refuse anything else. A
-hostname gets `hostname no longer allowed, use an IP literal`; any other literal that is not private
-is refused with `only a private IP literal is allowed`.
+`setup`, `apply`, the setup page, a pre-seeded configuration and dashboard changes refuse anything
+else. A hostname gets `hostname no longer allowed, use an IP literal`; any other literal that is not
+private is refused with `only a private IP literal is allowed`.
 
-**Migrating a node given by name.** Replace the name with the node's private IP address in
-`config.json`, or on the dashboard's Configuration view, then run `./pithead apply`. On the appliance,
-an update that finds a name or a public address still in the configuration is not rolled back: the
-boot shows `remote node down` with the same message on the console, in `./pithead status` and
-`./pithead doctor`, and in the dashboard's node health. The node stays unused (mining that needs it
-stays stopped) until the address is replaced. `config.json` keeps what you wrote.
+**A stack that already has a name or a public address there.** Commands that only read the stored
+configuration carry on with a warning: the boot, `render`, `upgrade`, `backup`, `restore` and the
+`setup` that finishes it on a new machine, onion rotation and the address watch. An update is not
+rolled back. The node counts as down until you replace the address: `.env` gets the loopback
+placeholder `127.0.0.1` instead, so no service looks the name up or contacts the address, and
+`config.json` keeps what you wrote. Mining stops while the Monero node is down. A Tari node given this
+way stops merge-mining, and stops mining too if Tari is required. The message `remote node down` with
+the reason is on the console, in `./pithead status`, in `./pithead doctor` and in a banner on the
+dashboard.
+
+To fix it, set the node's private IP address in `config.json` and run `./pithead apply`, or set it on
+the dashboard's Configuration view. Every other configuration change is refused until then. If both
+nodes are affected, change both addresses together.
 
 Switching between `local` and `remote` is a disruptive change, so `apply` will confirm before
 applying it.
@@ -795,7 +805,7 @@ To merge-mine against a Tari base node running elsewhere instead of the bundled 
         "mode": "remote",
         "wallet_address": "...",
         "remote": {
-            "host": "tari-node.lan",
+            "host": "192.168.1.51",
             "grpc_port": 18142
         }
     }

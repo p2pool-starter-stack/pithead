@@ -1,6 +1,8 @@
 import struct
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 import mining_dashboard.collector.logs as logs
 from mining_dashboard.helper.http import MAX_RESPONSE_BYTES
 
@@ -283,6 +285,35 @@ class TestDispatch:
             ),
         ):
             assert await logs.get_monero_sync_status() == {"is_syncing": False, "reachable": False}
+
+    @pytest.mark.parametrize(
+        ("host", "refused"),
+        [
+            ("node.example", True),
+            ("9.9.9.9", True),
+            ("[2606:4700:4700::1111]", True),
+            ("192.168.50.10", False),
+            ("100.64.0.1", False),
+            ("[fd00::10]", False),
+        ],
+    )
+    async def test_an_address_the_dashboard_may_not_dial_is_down_and_named(self, host, refused):
+        with (
+            patch.object(logs, "MONERO_NODE_HOST", host),
+            patch.object(logs, "MONERO_RPC_URL", f"http://{host}:18081"),
+            patch.object(logs._monero_client, "get_sync_status", return_value=None),
+            patch.object(
+                logs,
+                "_get_remote_monero_sync_status",
+                AsyncMock(return_value={"is_syncing": False}),
+            ),
+        ):
+            status = await logs.get_monero_sync_status()
+        assert status == (
+            {"is_syncing": False, "reachable": False, "refused": True}
+            if refused
+            else {"is_syncing": False, "reachable": False}
+        )
 
 
 class _FakeFile:

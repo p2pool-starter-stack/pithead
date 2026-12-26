@@ -157,8 +157,6 @@ roundtrip_local_login "MONERO_NODE_PASSWORD" \
     '.monero.node_password' "os1924-pass" "os1924-user" "os1924-pass"
 rm -f "$C/Caddyfile.before-node-login"
 
-# On a remote chain, a password-only edit must authenticate with the STAGED login before config.json
-# moves: a deterministic 401 proves the shared trigger (without the login keys it commits, red).
 cp "$C/config.json" "$C/local.before-login-preflight.json"
 jq '.monero.mode="remote" | .monero.remote={host:"192.168.50.8",rpc_port:18081,zmq_port:18083}' \
     "$C/config.json" >"$C/remote.json"
@@ -257,18 +255,15 @@ cp "$C/off.json" "$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 assert_eq "tari.remote.host is inert when tari.mode is off" "$(env_now TARI_GRPC_ADDRESS)" "172.28.0.27:18142"
 
-# THE FIRING CONTROL: the SAME remote fields DO move the render once the chain actually IS remote —
-# proving the assertions above pin inertness on a non-remote chain, not that render_env ignores
-# remote.* everywhere, which would pass this whole section having tested nothing.
 jq -n --arg w "$CFG_VECTOR_XMR" '{
     monero:{mode:"remote",wallet_address:$w,node_username:"",node_password:"",
-            remote:{host:"192.168.1.72",rpc_port:9,zmq_port:9}},
+            remote:{host:"192.168.50.9",rpc_port:9,zmq_port:9}},
     tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"192.168.1.72",grpc_port:9}},
     p2pool:{pool:"main"},
     dashboard:{secure:true,host:"box.lan",
                auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}' >"$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
-assert_eq "the same monero.remote.host moves the render once remote (firing control)" "$(env_now MONERO_NODE_HOST)" "192.168.1.72"
+assert_eq "the same monero.remote.host moves the render once remote (firing control)" "$(env_now MONERO_NODE_HOST)" "192.168.50.9"
 assert_eq "the same tari.remote.host moves the render once remote (firing control)" "$(env_now TARI_GRPC_ADDRESS)" "192.168.1.72:9"
 
 echo "== black-box: the compose-profile token set is closed (#1929) =="

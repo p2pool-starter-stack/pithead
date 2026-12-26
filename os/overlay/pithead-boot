@@ -324,7 +324,6 @@ fi
 
 wait_lan_ipv4
 rendered_addresses=$(boot_addresses)
-export PITHEAD_REMOTE_NODE_MIGRATION=1
 ./pithead render || fail_boot "the derived config could not be rendered"
 record_boot_addresses "$rendered_addresses"
 boot_remote_node_notice

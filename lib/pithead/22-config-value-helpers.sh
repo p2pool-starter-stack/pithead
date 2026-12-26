@@ -35,33 +35,26 @@ is_private_ip_literal() { [[ "$(ip_literal_class "$1")" == "private "* ]]; }
 REMOTE_NODE_REFUSAL_TEXT="hostname no longer allowed, use an IP literal"
 REMOTE_NODE_OTHER_TEXT="only a private IP literal is allowed, not a public or reserved address"
 
-remote_node_migration_command() {
-    case "${PITHEAD_COMMAND:-}" in
-    render | up | status | doctor | local-miner) return 0 ;;
-    esac
-    return 1
-}
-
 remote_node_refusal() {
-    local why="$REMOTE_NODE_REFUSAL_TEXT"
+    local why="is not a private IP address: $REMOTE_NODE_REFUSAL_TEXT" msg
     case "$(ip_literal_class "$2")" in
-    "other "*) why="$REMOTE_NODE_OTHER_TEXT" ;;
-    "private "*) why="that address is this machine or the stack's own network" ;;
+    "other "*) why="is not a private IP address: $REMOTE_NODE_OTHER_TEXT" ;;
+    "private "*) why="is this machine or the stack's own network" ;;
     esac
-    local msg="$1.remote.host \"$2\": $why — only a private address is accepted (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, fc00::/7). Set the node's private IP in $CONFIG_FILE or on the dashboard setup page, then run './pithead apply'."
-    if [ "${PITHEAD_REMOTE_NODE_MIGRATION:-}" = 1 ] && remote_node_migration_command; then
-        REMOTE_NODE_MIGRATION="${REMOTE_NODE_MIGRATION:+$REMOTE_NODE_MIGRATION,}$1"
-        warn "remote node down: $msg"
-        return 0
-    fi
-    error "$msg"
+    msg="$1.remote.host \"$2\" $why (10.x, 172.16-31.x, 192.168.x, 100.64-127.x or fc00::/7). Set the private IP address of the node."
+    if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ] && [ "${PITHEAD_CONFIG_RESTORED:-0}" != 1 ]; then error "$msg"; fi
+    REMOTE_NODE_MIGRATION="${REMOTE_NODE_MIGRATION:+$REMOTE_NODE_MIGRATION,}$1"
+    warn "$msg The node counts as down until then."
 }
 
-# A bare TCP port, 1–65535, no leading zero. Used to validate dashboard.port (#740) before it is
-# rendered into the Caddyfile site address — the digits-only shape also guarantees no space/newline/`{`
-# can slip in and break the Caddyfile or inject a directive, the same threat is_valid_host guards for
-# the host. The `[1-9]` lead rejects a leading zero (e.g. `0899`), which would otherwise reach `-le`
-# as an invalid octal literal and error instead of cleanly failing.
+remote_node_hosts_fp() {
+    jq -c '[.monero.remote.host, .tari.remote.host]' "$CONFIG_FILE" 2>/dev/null | sha256_hex
+}
+
+remote_node_hosts_restored() {
+    [ -n "$(env_get REMOTE_NODE_MIGRATION)" ] && [ "$(env_get REMOTE_NODE_MIGRATION_FP)" = "$(remote_node_hosts_fp)" ]
+}
+
 is_valid_port() {
     [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$1" -le 65535 ]
 }

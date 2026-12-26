@@ -29,6 +29,11 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Changed
 
+- A remote Monero or Tari node must be given by its private IP address. A stack that already has a
+  host name or a public address there **stops using that node after this update**, including a stack
+  that 2.0.5 kept mining: mining stops until you set the private IP address. The update is not rolled
+  back, and the console, `status`, `doctor` and the dashboard give the reason. `setup`, `apply` and
+  dashboard changes refuse such an address for both nodes (#4710).
 - Monero is updated from v0.18.5.1 to v0.18.5.5. The node's published RPC port now refuses
   `get_transaction_pool`, so a tool of your own that calls it there stops working. Pithead's own
   services do not call it (#4953).
@@ -39,6 +44,11 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   removed, so it only added a `Skipping obsolete configuration option` warning at every start
   without silencing the IP-only SOCKS warnings it was meant to mute. Those warnings are
   documented as expected, with the reason, in Operations (#4755).
+- A remote Monero node set by host name or public IP address no longer leaves a stack not mining
+  without a reason. `setup`, `apply` and dashboard changes refuse such an address and name the
+  private ranges to use. A stack that already has one keeps mining after the update, and a backup
+  that holds one still restores: `upgrade`, `restore` and `./pithead doctor` warn, and the
+  dashboard's Node Health row says what to change. Tari is not affected (#4924).
 - On a Docker install with a `*_lan_access` switch on, `monerod` and `tari` come back after a Docker
   restart or a stop and start with no reboot in between: `pithead up` starts
   `pithead-lan-hold.service`, and `docker.service` now wants it (#4695).

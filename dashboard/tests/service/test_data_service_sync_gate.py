@@ -1,5 +1,8 @@
 # ruff: noqa: F403, F405
 import mining_dashboard.collector.logs as logs_mod
+from mining_dashboard.service import data_setup
+from mining_dashboard.service.health.node_alert import REFUSED_TITLE, build_node_alert
+from mining_dashboard.web.views.monero_view import build_monero
 from tests.service._data_service_support import *  # noqa: F403
 
 
@@ -81,6 +84,7 @@ class TestSyncGate:
 _PEERLESS_RESTART = {"status": "OK", "height": 5, "target_height": 0, "synchronized": False}
 _SYNCED = {"status": "OK", "height": 800000, "target_height": 0, "synchronized": True}
 _TARI_SYNCED = {"is_syncing": False, "reachable": True}
+_MINERS = {"p2pool", "xmrig-proxy"}
 
 
 class _PastTheGate(BaseException):
@@ -96,18 +100,27 @@ def _restored(sm):
     return restored
 
 
-class TestSyncGateDecision:
-    """The loop's sync-result-to-gate decision, from the real Monero RPC mapping onward (#2472)."""
+_REFUSED_ALERT = {
+    "title": REFUSED_TITLE,
+    "reasons": [
+        "monero.remote.host: hostname no longer allowed, use an IP literal (a private address only); "
+        "set the node's private IP address on the Configuration view and apply the change."
+    ],
+    "heal": [],
+}
 
+
+class TestSyncGateDecision:
     async def _iterate(
-        self, svc, tari_sync, get_info=None, monero_sync=None, tari_required=True, network_height=0
+        self,
+        svc,
+        tari_sync,
+        get_info=None,
+        monero_sync=None,
+        tari_required=True,
+        network_height=0,
+        p2p=None,
     ):
-        """Run one loop iteration. With ``get_info`` the real local-monerod path
-        (MoneroClient.get_sync_status -> _get_local_monero_sync_status) produces the reading;
-        with ``monero_sync`` that dict is served as the reading itself."""
-        # End the iteration at the Tor healer, past the gate and the snapshot save. A
-        # BaseException skips the loop's `except Exception`, so reaching it proves nothing earlier
-        # in the body raised and skipped the gate.
         svc.tor_healer.check = AsyncMock(side_effect=_PastTheGate)
         worker_client = MagicMock()
         worker_client.get_stats = AsyncMock(return_value={})
@@ -134,7 +147,7 @@ class TestSyncGateDecision:
             patch.object(
                 ds_mod,
                 "get_p2pool_stats",
-                return_value={"pool": {"last_share_time": 0, "difficulty": 0}},
+                return_value={"pool": {"last_share_time": 0, "difficulty": 0}, "p2p": p2p or {}},
             ),
             patch.object(ds_mod, "get_disk_usage", return_value={}),
             patch.object(ds_mod, "get_hugepages_status", return_value=("Enabled", "ok", "1/2")),
@@ -244,6 +257,80 @@ class TestSyncGateDecision:
             await self._iterate(svc, _TARI_SYNCED, get_info=None)
         svc.docker_control.start.assert_not_called()
         assert svc.miner_released is False
+
+    async def _refused_reading(self, monkeypatch, host="127.0.0.1", flag="monero"):
+        monkeypatch.setenv("REMOTE_NODE_MIGRATION", flag)
+        answer = {"is_syncing": False, "synchronized": True} if flag else None
+        with (
+            patch.object(logs_mod, "MONERO_NODE_HOST", host),
+            patch.object(logs_mod, "MONERO_RPC_URL", f"http://{host}:18081"),
+            patch.object(logs_mod._monero_client, "get_sync_status", return_value=answer) as probe,
+        ):
+            reading = await logs_mod.get_monero_sync_status()
+        assert not (flag and probe.called)
+        return reading
+
+    def _started_with(self, snapshot, running):
+        _, sm, proxy = _make_service()
+        sm.load_snapshot.return_value = snapshot
+        proxy.get_workers.return_value = {"workers": []}
+        svc = DataService(sm, proxy, MagicMock())
+        svc.docker_control = MagicMock()
+        svc.docker_control.stop = AsyncMock(
+            side_effect=lambda name, **_: running.discard(name) or True
+        )
+        svc.docker_control.start = AsyncMock(side_effect=lambda name: running.add(name) or True)
+        svc.monero_health.down_after = svc.monero_health.recovery_after = 0
+        svc.tari_health.recovery_after = 0
+        return svc
+
+    @pytest.mark.parametrize(
+        ("host", "flag"), [("127.0.0.1", "monero"), ("node.example", ""), ("9.9.9.9", "")]
+    )
+    @pytest.mark.parametrize(
+        ("snapshot", "marker", "running"),
+        [
+            pytest.param(None, None, set(), id="new"),
+            pytest.param({"miner_released": True}, None, _MINERS, id="mining"),
+            pytest.param({"miner_released": True}, b"tari-only\n", _MINERS, id="tari-only-reset"),
+            pytest.param(
+                {"miner_released": True, "workers_rejected": True},
+                None,
+                {"p2pool"},
+                id="miners-turned-away",
+            ),
+            pytest.param({"miner_released": True}, b"", _MINERS, id="full-reset"),
+            pytest.param({"miner_released": False}, None, _MINERS, id="first-sync"),
+        ],
+    )
+    async def test_a_refused_node_address_is_down_from_every_starting_state(
+        self, host, flag, snapshot, marker, running, tmp_path, monkeypatch
+    ):
+        reset = tmp_path / "sync-gate-reset"
+        if marker is not None:
+            reset.write_bytes(marker)
+        monkeypatch.setattr(ds_mod, "SYNC_GATE_RESET_PATH", str(reset))
+        monkeypatch.setattr(data_setup, "monero_is_local", lambda: False)
+        running = set(running)
+        svc = self._started_with(snapshot, running)
+        reading = await self._refused_reading(monkeypatch, host, flag)
+        for _ in range(3):
+            await self._iterate(svc, _TARI_SYNCED, monero_sync=reading)
+        assert "xmrig-proxy" not in running
+        assert svc.monero_health.down is True
+        assert svc.latest_data["global_sync"] is False
+        assert build_node_alert(svc.latest_data) == _REFUSED_ALERT
+        health = build_monero(svc.latest_data, MagicMock())["health"]
+        assert health["level"] == "red"
+        assert health["status"].startswith("hostname no longer allowed, use an IP literal")
+
+    async def test_a_refused_node_address_is_named_while_required_tari_syncs(self, monkeypatch):
+        monkeypatch.setattr(data_setup, "monero_is_local", lambda: False)
+        svc = self._started_with(None, set())
+        reading = await self._refused_reading(monkeypatch)
+        await self._iterate(svc, {"is_syncing": True, "reachable": True}, monero_sync=reading)
+        assert svc.latest_data["global_sync"] is True
+        assert build_node_alert(svc.latest_data) == _REFUSED_ALERT
 
 
 async def test_migration_reset_with_real_persisted_release(tmp_path, monkeypatch):

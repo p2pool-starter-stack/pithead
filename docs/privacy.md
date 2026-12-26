@@ -125,7 +125,7 @@ other interface untouched. If a v6 subnet is present but the bridge interface ca
 - The host-networked dashboard and caddy aren't on the bridge; the dashboard's external calls go
   over the Tor SOCKS (`socks5h`, [#163](#runtime-egress)/#224), except for configured remote
   nodes. With `tari.mode: remote` the dashboard reads that node over gRPC directly; with
-  `monero.mode: remote` it probes the configured RPC directly. Both are un-proxied,
+  `monero.mode: remote` it probes the configured RPC directly, at a private IP address only. Both are un-proxied,
   like p2pool's remote-node connections.
 - Verify it live with [`tests/integration/benchmarks/bench-verify-egress.sh`](../tests/integration/benchmarks/bench-verify-egress.sh): the `tor` arm requires zero app-container public connections, while `p2pool-choice` requires P2Pool peers and zero other app dials. It names each connection as an outbound dial or an inbound client on a published port.
 
@@ -240,7 +240,8 @@ fetch above reports a failure instead of silently reaching the endpoint over the
 A remote node is never given as a hostname: `monero.remote.host` and `tari.remote.host` accept
 only a private IP literal, so no component on this machine looks the node's name up, and the
 exposure a clearnet lookup of that name would have caused does not exist. The accepted ranges and
-the migration steps are in [Remote node addresses](configuration.md#remote-node-addresses).
+the migration steps are in [Remote node addresses](configuration.md#remote-node-addresses). An address
+stored by an older release is not used either: the node counts as down until it is replaced.
 
 The dashboard's egress panel classifies the alert-sink carve-out by what it can prove from the
 config alone: the sinks show as **local** — not a counted leak —
