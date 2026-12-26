@@ -50,7 +50,7 @@ exit "${RL_EXIT:-0}"
 STUB
 cat >"$RL_BIN/pairs" <<'STUB'
 #!/bin/sh
-for i in 1 2 3 4; do echo "$RL_RETRY"; echo "$RL_OTHER"; done
+for i in 1 2 3 4 5; do echo "$RL_RETRY"; echo "$RL_OTHER"; done
 STUB
 cat >"$RL_BIN/drain" <<'STUB'
 #!/bin/sh
@@ -113,7 +113,7 @@ NOTICE  ${rl_esc}[0;36m2026-12-12 10:00:01.0000${rl_esc}[0m ${rl_esc}[0;90mP2Poo
     rl_tail="$rl_tail $svc:$(printf '%s\n' "$out" | grep -c 'partial-no-newline')"
     rl_rc="$rl_rc $svc:$rc"
     cp "$RL_BIN/pairs" "$RL_BIN/$svc"
-    printf '%s\n' 1000 1001 1059 1060 1060 1061 1119 1120 >"$RL_RUN/now"
+    printf '%s\n' 1000 1001 1059 1060 1060 1061 1119 1120 500 501 >"$RL_RUN/now"
     rl_first=${retry%%$'\n'*}
     out=$(PATH="$RL_CLOCK:$RL_BIN:$PATH" ENTRYPOINT_RUN_DIR="$RL_RUN" RL_NOW="$RL_RUN/now" RL_RETRY="$rl_first" RL_OTHER="$other" "$rl_sh" "$ROOT/build/$svc/entrypoint.sh" 2>&1)
     rl_again="$rl_again $svc:$(printf '%s\n' "$out" | rl_shown "$rl_first" "$other" "$svc")"
@@ -145,7 +145,7 @@ done
 assert_eq "known retry line shows once per minute" "${rl_once# }" "p2pool:1 xmrig-proxy:1"
 assert_eq "another retry line shows once per minute on its own limit" "${rl_other# }" "p2pool:1 xmrig-proxy:1"
 assert_eq "hidden repeats are counted per limit" "${rl_hidden# }" "p2pool:11,4, xmrig-proxy:5,4,"
-assert_eq "a retry line hidden at 59 seconds shows again at 60, after its hidden count" "${rl_again# }" "p2pool:R O H1 R H1 O H1 H1 xmrig-proxy:R O H1 R H1 O H1 H1"
+assert_eq "a retry line hidden at 59 seconds shows again at 60 after its hidden count, and again when the clock steps back" "${rl_again# }" "p2pool:R O H1 R H1 O H1 R H1 O xmrig-proxy:R O H1 R H1 O H1 R H1 O"
 assert_eq "a non-retry error line passes through" "${rl_err# }" "p2pool:1 xmrig-proxy:1"
 assert_eq "a final line without a newline passes through" "${rl_tail# }" "p2pool:1 xmrig-proxy:1"
 assert_eq "the child's exit status propagates" "${rl_rc# }" "p2pool:7 xmrig-proxy:7"
