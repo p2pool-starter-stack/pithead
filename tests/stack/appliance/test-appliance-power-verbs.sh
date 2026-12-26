@@ -23,19 +23,24 @@ EOT
 cat >"$PWC/bin/systemctl" <<'EOT'
 #!/usr/bin/env bash
 echo "[systemctl] $*" >>"${PW_ORDER_LOG:?}"
+find "${PW_REQS:?}" -name '*.json' | wc -l >"${PW_ORDER_LOG:?}.left"
 [ "${PW_SYSTEMCTL_FAIL:-}" != 1 ]
 EOT
 cat >"$PWC/bin/docker" <<'EOT'
 #!/usr/bin/env bash
 echo "[docker] $*" >>"${PW_ORDER_LOG:?}"
 case "$*" in
-"compose stop") [ "${PW_STOP_FAIL:-}" != 1 ] ;;
+"compose stop")
+    [ -z "${PW_STOP_ADD:-}" ] || cp "$PW_STOP_ADD" "${PW_REQS:?}/"
+    /bin/sleep "${PW_STOP_SLEEP:-0}"
+    [ "${PW_STOP_FAIL:-}" != 1 ]
+    ;;
 "compose start") [ "${PW_START_FAIL:-}" != 1 ] ;;
 esac
 EOT
 chmod +x "$PWC/bin/systemctl" "$PWC/bin/docker"
 pwrun() {
-    (cd "$PWC" && PATH="$PWC/bin:$PATH" PW_ORDER_LOG="$PWC/order.log" PITHEAD_APPLIANCE=1 \
+    (cd "$PWC" && PATH="$PWC/bin:$PATH" PW_ORDER_LOG="$PWC/order.log" PW_REQS="$PWREQS" PITHEAD_APPLIANCE=1 \
         PITHEAD_OS_UPDATE_DIR="$PWOS" PITHEAD_RAUC_SYSTEM_CONF="$PWC/system.conf" \
         env "$@" ./pithead control-run-pending 2>&1)
 }
@@ -157,7 +162,7 @@ printf '%s\n' "$(date +%s)" >"$PWC/data/control/power-cooldown"
 pwintent "$UP1" power-reboot REBOOT
 pwrun >/dev/null
 assert_eq "a power verb inside the cooldown with no result in flight is rejected" "$(pwstatus "$UP1")" "rejected"
-assert_contains "the cooldown refusal names the cooldown" "$(pwerror "$UP1")" "ran less than 5 minutes ago"
+assert_contains "the cooldown refusal names the cooldown" "$(pwerror "$UP1")" "requested less than 5 minutes ago"
 assert_eq "the cooldown ordered no power command" "$(pwpower)" "0"
 pwreset
 
@@ -200,10 +205,37 @@ pwintent "$UP3" power-shutdown SHUTDOWN
 pwrun >/dev/null
 assert_eq "no request is left queued after an ordered power command" "$(find "$PWREQS" -name '*.json' | wc -l)" "0"
 assert_eq "a queued verb after an ordered power command is rejected" "$(pwstatus "$UP2")" "rejected"
-assert_contains "the queued verb refusal says the machine is going down" "$(pwerror "$UP2")" "already ordered"
+assert_contains "the queued verb refusal says a power action is under way" "$(pwerror "$UP2")" "under way"
 assert_eq "a queued power verb after an ordered one is rejected" "$(pwstatus "$UP3")" "rejected"
-assert_contains "the queued power refusal says the machine is going down" "$(pwerror "$UP3")" "already ordered"
+assert_contains "the queued power refusal says a power action is under way" "$(pwerror "$UP3")" "under way"
+assert_eq "the queue was already empty when the power command was ordered" "$(tr -d ' ' <"$PWC/order.log.left")" "0"
 assert_eq "no other verb ran after the ordered power command" "$(tr '\n' '|' <"$PWC/order.log")" "[docker] compose stop|[systemctl] reboot|"
+pwreset
+
+pwintent "$UP2" power-shutdown SHUTDOWN
+mv "$PWREQS/$UP2.json" "$PWC/$UP2.json"
+pwintent "$UP1" power-shutdown SHUTDOWN
+pwrun PW_STOP_ADD="$PWC/$UP2.json" >/dev/null
+assert_eq "a duplicate shutdown that arrives during the stack stop is gone before the power command" "$(tr -d ' ' <"$PWC/order.log.left")" "0"
+assert_eq "the duplicate shutdown is rejected with a result" "$(pwstatus "$UP2")" "rejected"
+assert_eq "the duplicate shutdown ordered no second power command" "$(pwpower)" "1"
+rm -f "$PWC/$UP2.json"
+pwreset
+
+pwintent "$UP1" power-shutdown SHUTDOWN
+sleep 1
+pwintent "$UP2" power-shutdown SHUTDOWN
+pwrun CONTROL_DRAIN_BUDGET_S=3 PW_STOP_SLEEP=4 >/dev/null
+assert_eq "a stop longer than the drain budget still orders the power command" "$(pwstatus "$UP1")" "shutting-down"
+assert_eq "a stop longer than the drain budget leaves no request queued" "$(find "$PWREQS" -name '*.json' | wc -l | tr -d ' ')" "0"
+assert_eq "the request queued behind the long stop is rejected" "$(pwstatus "$UP2")" "rejected"
+pwreset
+
+mkdir "$PWRES/.$UP1.tmp"
+pwintent "$UP1" power-shutdown SHUTDOWN
+pwrun >/dev/null
+assert_eq "no stack stop or power command when the result cannot be written" "$(cat "$PWC/order.log")" ""
+rmdir "$PWRES/.$UP1.tmp"
 pwreset
 
 printf '%s\n' "$(($(date +%s) + 86400))" >"$PWC/data/control/power-cooldown"

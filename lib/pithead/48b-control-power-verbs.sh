@@ -63,7 +63,21 @@ control_power_stop_stack() {
 
 control_power_after_order() {
     [ "${CONTROL_POWER_ORDERED:-0}" = 1 ] || return 1
-    control_os_refuse "$1" "$2" "$3" "$4" rejected "a power action was already ordered — the machine is going down; nothing was changed. Submit it again once the machine is back."
+    control_os_refuse "$1" "$2" "$3" "$4" rejected "a power action is under way — this request was not run. Submit it again once the machine is back."
+}
+
+control_power_clear_queue() {
+    local cdir="$1" req claim="$1/.claim.power.$$" snapshot n=0 CONTROL_POWER_ORDERED=1
+    for req in "$cdir/requests/"*.json; do
+        mv -T -- "$req" "$claim" 2>/dev/null || continue
+        n=$((n + 1))
+        if [ "$n" -le 50 ] && [ ! -L "$claim" ] && [ -f "$claim" ] && snapshot=$(mktemp "$cdir/.request.XXXXXXXX"); then
+            ! head -c 65537 -- "$claim" >"$snapshot" || control_process_request "$snapshot" "$cdir"
+            rm -f -- "$snapshot"
+        fi
+        rm -rf -- "$claim"
+    done
+    [ "$n" -eq 0 ] || log "Cleared $n queued control request(s) before the power command."
 }
 
 control_power_start_stack() {
@@ -106,16 +120,21 @@ control_power_run() (
     [ ! -f "$stamp" ] || read -r last <"$stamp" || last=0
     [[ "$last" =~ ^[0-9]+$ ]] || last=0
     if [ "$last" -le "$now" ] && [ $((now - last)) -lt "${CONTROL_POWER_COOLDOWN_S:-300}" ]; then
-        control_os_refuse "$cdir" "$id" "$actor" "$action" rejected "a power action ran less than $((${CONTROL_POWER_COOLDOWN_S:-300} / 60)) minutes ago — retry in a few minutes."
+        control_os_refuse "$cdir" "$id" "$actor" "$action" rejected "a power action was requested less than $((${CONTROL_POWER_COOLDOWN_S:-300} / 60)) minutes ago — retry in a few minutes."
         return 0
     fi
     if ! printf '%s\n' "$now" >"$stamp"; then
         control_os_refuse "$cdir" "$id" "$actor" "$action" failed "the power cooldown record could not be written — nothing was changed."
         return 0
     fi
-    control_write_result "$cdir/results" "$id" "$(jq -n --arg s "$result" '{status:$s,ts:(now|floor)}')"
-    control_audit "$cdir/audit/control.log" "$id" "$actor" "$action" "$result"
+    if ! control_write_result "$cdir/results" "$id" "$(jq -n --arg s "$result" '{status:$s,ts:(now|floor)}')" ||
+        ! control_audit "$cdir/audit/control.log" "$id" "$actor" "$action" "$result"; then
+        rm -f "$stamp"
+        control_os_refuse "$cdir" "$id" "$actor" "$action" failed "the result or audit line could not be written — nothing was changed."
+        return 0
+    fi
     control_power_stop_stack "$action"
+    control_power_clear_queue "$cdir"
     if ! systemctl "$target" >/dev/null 2>&1; then
         if control_power_start_stack "$action"; then
             control_os_refuse "$cdir" "$id" "$actor" "$action" failed "systemctl $target failed — the machine is still running and its stack was not left stopped."

@@ -11,7 +11,7 @@ phase_power() {
     DASH_USER=$pv_user
     DASH_PASS=$pv_pass
     info "power — host power-reboot and power-shutdown on the committed, provisioned guest (#4084)"
-    local cdir=/data/pithead/data/control before out id deadline audit
+    local cdir=/data/pithead/data/control before out id dup deadline audit
     local rid_bad="4084aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
     local plant="for i in \$(seq 90); do [ -f $cdir/results/\$id.json ] && break; sleep 2; done; jq -c . $cdir/results/\$id.json"
     before=$(_boot_id) || {
@@ -49,10 +49,10 @@ phase_power() {
     *'"actor":"admin","action":"power-reboot","status":"rebooting"'*) ok "power: the power-reboot audit line survived the reboot" ;;
     *) bad "power: no power-reboot audit line in the control log" ;;
     esac
-    if _ssh "journalctl -b -1 -u pithead-control.service --no-pager | grep -F 'Stopping the stack before power-reboot'" >/dev/null 2>&1; then
+    if _ssh "journalctl -b -1 -u pithead-control.service --no-pager | grep -F 'Stack stopped before power-reboot'" >/dev/null 2>&1; then
         ok "power: the stack stop ran before the reboot was ordered"
     else
-        bad "power: the previous boot's control journal has no stack-stop line before the reboot"
+        bad "power: the previous boot's control journal has no completed stack-stop line before the reboot"
     fi
     deadline=$(($(date +%s) + 900))
     until curl -sSk -u "$DASH_USER:$DASH_PASS" -o /dev/null -f -m 8 "https://$ip/api/state" 2>/dev/null; do
@@ -76,6 +76,9 @@ phase_power() {
         bad "power: power-shutdown did not answer shutting-down (got: $(printf '%s' "$out" | cut -c1-200))"
         return
     fi
+    dup=4084dddd-dddd-4ddd-8ddd-dddddddddddd
+    _ssh "printf '%s\n' '{\"id\":\"$dup\",\"action\":\"power-shutdown\",\"actor\":\"admin\",\"confirm\":\"SHUTDOWN\"}' > $cdir/requests/$dup.json" >/dev/null 2>&1 ||
+        bad "power: could not queue a duplicate power-shutdown during the stack stop"
     deadline=$(($(date +%s) + 300))
     until [ "$(virsh domstate "$VM" 2>/dev/null | head -1)" = "shut off" ]; do
         [ "$(date +%s)" -lt "$deadline" ] || {
@@ -84,7 +87,13 @@ phase_power() {
         }
         sleep 5
     done
-    ok "power: the machine powered off on the power-shutdown request and stayed off"
+    sleep 30
+    if [ "$(virsh domstate "$VM" 2>/dev/null | head -1)" = "shut off" ]; then
+        ok "power: the machine powered off on the power-shutdown request and was still off 30 seconds later"
+    else
+        bad "power: the machine did not stay off after power-shutdown"
+        return
+    fi
     virsh start "$VM" >/dev/null 2>&1 || {
         bad "power: could not power the guest back on after the shutdown probe"
         return
@@ -98,10 +107,15 @@ phase_power() {
     *'"actor":"admin","action":"power-shutdown","status":"shutting-down"'*) ok "power: the power-shutdown audit line is in the control log after the power-off" ;;
     *) bad "power: no power-shutdown audit line in the control log" ;;
     esac
-    if _ssh "journalctl -b -1 -u pithead-control.service --no-pager | grep -F 'Stopping the stack before power-shutdown'" >/dev/null 2>&1; then
+    if _ssh "[ ! -e $cdir/requests/$dup.json ] && jq -e '.status == \"rejected\"' $cdir/results/$dup.json" >/dev/null 2>&1; then
+        ok "power: a duplicate power-shutdown sent during the stop was rejected and did not stay queued for the next boot"
+    else
+        bad "power: the duplicate power-shutdown was not rejected before the power-off"
+    fi
+    if _ssh "journalctl -b -1 -u pithead-control.service --no-pager | grep -F 'Stack stopped before power-shutdown'" >/dev/null 2>&1; then
         ok "power: the stack stop ran before the power-off"
     else
-        bad "power: the previous boot's control journal has no stack-stop line before the power-off"
+        bad "power: the previous boot's control journal has no completed stack-stop line before the power-off"
     fi
     deadline=$(($(date +%s) + 900))
     until curl -sSk -u "$DASH_USER:$DASH_PASS" -o /dev/null -f -m 8 "https://$ip/api/state" 2>/dev/null; do

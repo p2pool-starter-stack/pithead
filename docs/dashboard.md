@@ -1964,21 +1964,25 @@ The host refuses, with a reason in the result and a line in the control log, whe
 
 - the install is not a Pithead OS appliance;
 - the saved update step is downloading, installing, verifying or reboot-pending;
+- the saved update state cannot be read while an update is armed;
 - an earlier `rebooting` or `shutting-down` result from the last 5 minutes (fewer just after boot)
   is still in flight;
 - the machine already runs the version of an installed update that is still being verified, because
   a restart then falls back to the previous version (#3909);
 - another operation (apply, backup, restore, upgrade, reset or an update step) holds the host lock;
-- another power action already ran in the same drain, or a power action ran in the last 5 minutes.
+- another power action already ran in the same drain, or a power action was accepted
+  in the last 5 minutes, including one that then failed.
 
 An accepted request writes its `rebooting` or `shutting-down` result and its audit line first, then
 stops the stack (`docker compose stop`, honouring each service's grace period), then runs
 `systemctl reboot` or `systemctl poweroff`. Each stop attempt is bounded at 5 minutes; a stop that
 errors is retried once and then logged, so the stop can take about 10 minutes before the power
-command runs, and systemd stops what is left during the power-off. Once a power command is
-ordered, every request still queued in that drain is rejected with a result instead of running,
-so a second `power-shutdown` cannot power the machine off again after the next boot; submit it
-again once the machine is back. A failed `systemctl` starts the stack again
+command runs, and systemd stops what is left during the power-off. After the stop and before the
+power command, the host empties the request queue, including requests that arrived during the stop:
+none of them runs, the first 50 get a `rejected` result, and any beyond that are dropped. A second
+`power-shutdown` therefore does not power the machine off again after the next boot. Submit the
+other requests again once the machine is back. If the result or the audit line cannot be written,
+nothing is stopped. A failed `systemctl` starts the stack again
 (`docker compose start`) and writes a `failed` result that says whether the stack came back.
 
 ## Tips
