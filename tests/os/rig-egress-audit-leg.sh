@@ -46,6 +46,13 @@ rig_egress_audit_leg() {
     ea_wd0=$(host_egress_audit_would_drop "$ea_tbl")
     ea_again=$(_ssh "cd /data/pithead && PITHEAD_ENGINE=podman timeout 900 ./pithead local-miner 2>&1" 2>/dev/null | tr -d '\r') || ea_again=""
     info "  second setup pass audit lines: $(printf '%s\n' "$ea_again" | grep -iF 'egress audit table' | os_redact_addr | tr '\n' '|' | cut -c1-300)"
+    case "$ea_again" in
+    *"The rig is mining: "*) ok "the second setup pass completed" ;;
+    *)
+        bad "the second setup pass did not complete, so it proves nothing about the audit table"
+        return
+        ;;
+    esac
     case "$ea_loader:$ea_again" in
     present:*"Host egress audit table already loaded (inet pithead_egress_audit)"*) ok "a second setup pass leaves the live audit table alone (already loaded)" ;;
     present:*) bad "the second setup pass did not report the audit table already loaded" ;;

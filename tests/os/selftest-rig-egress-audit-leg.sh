@@ -10,7 +10,7 @@ source "$HERE/host-egress-audit-boot-verdict.sh"
 # shellcheck source=tests/os/rig-egress-audit-leg.sh
 source "$HERE/rig-egress-audit-leg.sh"
 TRACE=$(mktemp)
-trap 'rm -f "$SERIAL" "$SERIAL.failed" "$TRACE"' EXIT
+trap 'rm -f "$SERIAL" "$SERIAL.failed" "$TRACE" "$TRACE.pass"' EXIT
 LINE='Log-only host egress audit table loaded (inet pithead_egress_audit) — outbound flows are counted and logged, none dropped.'
 (
     info() { :; }
@@ -55,26 +55,50 @@ LINE='Log-only host egress audit table loaded (inet pithead_egress_audit) — ou
     rig_egress_audit_unit_check() { :; }
     _ssh() {
         case "$1" in
-        "nft -a list table"*) printf 'table inet pithead_egress_audit { # handle 16\n' ;;
-        "nft list table"*) printf 'table inet pithead_egress_audit {\n chain output { type filter hook output priority 0; counter packets 3 bytes 9 comment "would_drop"\n }\n}\n' ;;
+        "nft -a list table"*)
+            if [ -e "$TRACE.pass" ]; then h=$EA_HANDLE; else h=16; fi
+            printf 'table inet pithead_egress_audit { # handle %s\n' "$h"
+            ;;
+        "nft list table"*)
+            if [ -e "$TRACE.pass" ] && [ "$EA_DROPS" = gone ]; then return 1; fi
+            printf 'table inet pithead_egress_audit {\n chain output { type filter hook output priority 0; counter packets %s bytes 9 comment "would_drop"\n }\n}\n' "$(if [ -e "$TRACE.pass" ]; then echo "$EA_DROPS"; else echo 3; fi)"
+            ;;
         *host-egress-audit.sh*) printf '%s\n' "$EA_LOADER" ;;
-        *local-miner*) printf 'unexpected second pass\n' ;;
+        *local-miner*)
+            : >"$TRACE.pass"
+            printf '%s\n' "$EA_PASS"
+            ;;
         esac
     }
-    EA_LOADER=absent
-    : >"$TRACE"
-    rig_egress_audit_leg
+    MINING='The rig is mining: rig -> pool.'
+    LOADED='Host egress audit table already loaded (inet pithead_egress_audit) — unchanged.'
+    run() {
+        EA_LOADER=$1 EA_PASS=$2 EA_HANDLE=${3:-16} EA_DROPS=${4:-3}
+        : >"$TRACE"
+        rm -f "$TRACE.pass"
+        rig_egress_audit_leg
+    }
+    run absent "$MINING"
     grep -q '^ok the second setup pass kept the same audit table' "$TRACE" || exit 1
-    ! grep -q 'already loaded' "$TRACE" || exit 1
-    EA_LOADER=""
-    : >"$TRACE"
-    rig_egress_audit_leg
+    ! grep -Eq '^bad |already loaded' "$TRACE" || exit 1
+    run absent ""
+    grep -q '^bad the second setup pass did not complete' "$TRACE" || exit 1
+    ! grep -q '^ok .*second setup pass' "$TRACE" || exit 1
+    run absent "$MINING" 17
+    grep -q '^bad the second setup pass replaced the audit table' "$TRACE" || exit 1
+    run absent "$MINING" 16 1
+    grep -q '^bad the second setup pass reset the would_drop counter' "$TRACE" || exit 1
+    run absent "$MINING" 16 gone
+    grep -q '^bad would_drop unreadable' "$TRACE" || exit 1
+    run "" "$MINING"
     grep -q "^bad could not read whether the rig's RigForge tree carries its egress audit loader" "$TRACE" || exit 1
     ! grep -q 'second setup pass' "$TRACE" || exit 1
-    EA_LOADER=present
-    : >"$TRACE"
-    rig_egress_audit_leg
+    run present "$MINING"
     grep -q '^bad the second setup pass did not report the audit table already loaded' "$TRACE" || exit 1
+    run present "$LOADED
+$MINING"
+    grep -q '^ok a second setup pass leaves the live audit table alone' "$TRACE" || exit 1
+    ! grep -q '^bad ' "$TRACE" || exit 1
 ) || {
     cat "$TRACE"
     exit 1
