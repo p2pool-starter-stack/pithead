@@ -226,6 +226,7 @@ jobs:
       run: ${{ steps.decide.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -243,7 +244,7 @@ jobs:
             echo "run=true" >>"$GITHUB_OUTPUT"
             exit 0
           fi
-          if ! changed=$(git diff --name-only "origin/$BASE_REF...HEAD"); then
+          if ! changed=$(git diff --name-only --no-renames "origin/$BASE_REF...HEAD"); then
             echo "run=true" >>"$GITHUB_OUTPUT"
             exit 0
           fi
@@ -290,7 +291,8 @@ jobs:
           tools="$RUNNER_TEMP/soak-tools-homebrew"
           mkdir -p "$tools"
           ln -s "$(command -v jq)" "$tools/jq"
-          ln -s "$(brew --prefix bash)/bin/bash" "$tools/bash"
+          prefix=$(brew --prefix bash)
+          ln -s "$prefix/bin/bash" "$tools/bash"
           export PATH="$tools:/usr/bin:/bin:/usr/sbin:/sbin"
           bash --version
           bash tests/os/soak-probe.sh --self-test

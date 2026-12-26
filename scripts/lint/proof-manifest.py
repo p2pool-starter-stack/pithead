@@ -18,6 +18,7 @@ VERSION = 1
 FILE_RE = re.compile(r"(?<![\w./$-])((?:\./)?[A-Za-z0-9_][\w./*-]*\.(?:sh|py|mjs))\b")
 DIR_RE = re.compile(r"(?<![\w./$-])((?:tests|dashboard/tests|scripts)/[\w./-]*[\w-])(?![\w./*-])")
 MAKE_RE = re.compile(r"\bmake\s+((?:-s\s+)?[a-z][\w-]*(?:\s+[a-z][\w-]*)*)")
+NOT_RUN = re.compile(r"(?:[^\s()]+(?:\s*\|\s*[^\s()]+)*\))?").fullmatch
 TEST_SUFFIXES = (".sh", ".py", ".mjs")
 EXTRA_ROOTS = {
     "test-dashboard": ["dashboard/tests"],
@@ -325,14 +326,13 @@ def job_gate(workflow_file, workflow, job_id, job, targets):
     commands = []
     for step in job.get("steps") or []:
         if isinstance(step, dict) and "run" in step:
-            commands.extend(c.strip() for c in step["run"].splitlines() if c.strip())
+            commands.extend(c for c in map(str.strip, step["run"].split("\n")) if not NOT_RUN(c))
     make_names = []
     for command in commands:
         for group in MAKE_RE.findall(command):
             make_names.extend(group.replace("-s ", "").split())
     closure = make_closure(targets, make_names)
-    tests = []
-    harnesses = {}
+    tests, harnesses = [], {}
     for command in commands:
         direct = files_in_command(command, not command.startswith("make lint"))
         tests.extend(direct)
