@@ -10,7 +10,7 @@ echo "== black-box: editable-allowlist commit round-trip, every key (#522) =="
 # through the approval gate and land in config.json — not just pass a describe_change unit check.
 # Fresh baseline with each tunable at a known value so every row below is a genuine single-key
 # env diff (pool flips P2POOL_FLAGS + P2POOL_PORT, both allowlisted).
-jq -n --arg w "$WALLET" '{
+jq -n --arg w "$CFG_VECTOR_XMR" '{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",mem_limit:"4g",prep_blocks_threads:4,prune:false},
     tari:{wallet_address:"'"$VALID_TARI"'",mem_limit:"3g"}, p2pool:{pool:"main"},
     xvb:{enabled:true,donation_level:"donor"}, telegram:{daily_summary_time:"08:00"},
@@ -217,7 +217,7 @@ echo "== black-box: node-endpoint keys ignore remote.* on a non-remote chain (#1
 # case can never be reached on a real config, because a non-remote chain's *.remote.* fields never
 # reach the render. That argument had nothing under tests/ pinning it; this does, against the
 # rendered .env rather than the render_env source.
-jq -n --arg w "$WALLET" '{
+jq -n --arg w "$CFG_VECTOR_XMR" '{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",
             remote:{host:"evil.example.com",rpc_port:9,zmq_port:9}},
     tari:{wallet_address:"'"$VALID_TARI"'",remote:{host:"evil.example.com",grpc_port:9}},
@@ -256,7 +256,7 @@ cp "$C/off.json" "$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 assert_eq "tari.remote.host is inert when tari.mode is off" "$(env_now TARI_GRPC_ADDRESS)" "172.28.0.27:18142"
 
-jq -n --arg w "$WALLET" '{
+jq -n --arg w "$CFG_VECTOR_XMR" '{
     monero:{mode:"remote",wallet_address:$w,node_username:"",node_password:"",
             remote:{host:"192.168.50.9",rpc_port:9,zmq_port:9}},
     tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"evil.example.com",grpc_port:9}},
@@ -320,7 +320,7 @@ SILENT_SPEND="$(printf 'c%.0s' $(seq 64))" # 64 hex — a well-formed Tari PUBLI
 echo "== black-box: a settable key is never invisible to the approval gate (#1929 follow-up) =="
 # Baseline with NO tari view key, so the spend key is the lone key the candidate moves and the
 # parser never looks at it.
-jq -n --arg w "$WALLET" '{
+jq -n --arg w "$CFG_VECTOR_XMR" '{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},
     tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"main"},
     dashboard:{secure:true,host:"box.lan",
