@@ -5,6 +5,8 @@ WORK=$(mktemp -d "${TMPDIR:-${RUNNER_TEMP:-/tmp}}/pithead-tor-reset.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 # shellcheck source=lib/pithead/02e-tor-recovery.sh
 source "$ROOT/lib/pithead/02e-tor-recovery.sh"
+# shellcheck source=lib/pithead/02f-tor-recovery-reasons.sh
+source "$ROOT/lib/pithead/02f-tor-recovery-reasons.sh"
 # shellcheck source=lib/pithead/22a-config-document.sh
 source "$ROOT/lib/pithead/22a-config-document.sh"
 # shellcheck source=lib/pithead/49-control-request-loop.sh
@@ -39,6 +41,8 @@ env_get() {
     esac
 }
 tor_recovery_heal_outage() { return 0; }
+tor_recovery_unsaturated_reason() { return 1; }
+tor_recovery_move_cache() { :; }
 tor_recovery_egress_down() { return 0; }
 tor_recovery_info() { printf '{"status":"OK","synchronized":true,"height":42,"outgoing_connections_count":%s}\n' "$([ -e "$WORK/stopped" ] && echo 0 || echo 3)"; }
 docker() {
@@ -46,6 +50,7 @@ docker() {
     'compose stop tor') : >"$WORK/stopped" ;;
     'compose start tor') rm -f "$WORK/stopped" ;;
     'compose restart monerod') printf 'redial\n' >>"$WORK/actions" ;;
+    'compose restart tari') printf 'tari\n' >>"$WORK/actions" ;;
     *'.State.Running'*) if [ -e "$WORK/stopped" ]; then printf 'false\n'; else printf 'true\n'; fi ;;
     *'.State.Health.Status'*) printf 'healthy\n' ;;
     esac
@@ -57,7 +62,7 @@ request() { # <action> <actor> [extra json]
 }
 reset_state() {
     rm -f "$WORK/audit" "$WORK/actions" "$WORK/stopped" "$WORK/control/tor-reset-at" "$WORK/control/tor-recovery-at"
-    rm -rf "$WORK"/tor/state.backup.*
+    rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
     printf "$SATURATED" >"$WORK/tor/state"
 }
 status() { jq -r .status "$WORK/result"; }
@@ -120,6 +125,7 @@ request tor-reset alice
 [ ! -e "$WORK/tor/state" ]
 ls "$WORK"/tor/state.backup.* >/dev/null
 grep -q redial "$WORK/actions"
+grep -qx tari "$WORK/actions"
 grep -qx 'alice tor-reset applied' "$WORK/audit"
 [ -s "$WORK/control/tor-reset-at" ]
 
@@ -133,16 +139,16 @@ request tor-reset alice
 [ -e "$WORK/tor/state" ]
 [ "$(tail -1 "$WORK/audit")" = "alice tor-reset rejected" ]
 printf '%s\n' "$(($(date +%s) + 5000))" >"$WORK/control/tor-reset-at"
-rm -rf "$WORK"/tor/state.backup.*
+rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
 request tor-reset alice
 [ "$(status)" = applied ]
 rm -f "$WORK/control/tor-recovery-at"
-rm -rf "$WORK"/tor/state.backup.*
+rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
 printf "$SATURATED" >"$WORK/tor/state"
 printf '%s\n' "$(($(date +%s) - 2000))" >"$WORK/control/tor-reset-at"
 request tor-reset alice
 [ "$(status)" = applied ]
-rm -rf "$WORK"/tor/state.backup.*
+rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
 
 echo "== tor-heal's tor-recover path is unchanged =="
 reset_state

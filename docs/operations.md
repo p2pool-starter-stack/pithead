@@ -1113,9 +1113,10 @@ bootstrap, a failed clearnet probe, or unavailable chain RPC alone cannot author
 reports invalid circuit build timing, run `./pithead tor-recover check`. A refused precondition
 prints its warning and exits 1 without the unexpected-abort diagnostic; no recovery is applied.
 This read-only check
-validates the live Tor data mount and the saturated history signature, or, without it, one of the
-unsaturated reset reasons below. When local Monero RPC
-answers, it requires peerless, stalled Monero across three minutes (0 outgoing peers at one height,
+validates the live Tor data mount and one reset reason. It checks a stale directory cache and a
+peerless node first (both below), so a saturated history never hides them; then the saturated history
+signature; then, without that signature, the egress-dependent reasons below. For a saturated history,
+when local Monero RPC answers, it requires peerless, stalled Monero across three minutes (0 outgoing peers at one height,
 whatever `synchronized` says: monerod keeps its last value after losing every peer), with real
 outgoing peer counts read through the authenticated in-container admin helper. When RPC is unavailable,
 it instead requires two cookie-authenticated Tor observations three minutes apart: bootstrap
@@ -1127,22 +1128,59 @@ egress: two failed heal rounds from the same sustained outage, recorded by the h
 The healer requests these readings from the first round after 5 minutes of corroborated failure. Recovery clears the outage evidence; the persistent 24-hour
 NEWNYM budget remains separate. After the automatic action budget is spent, read-only observations continue every 30 minutes.
 The host retains the last two spaced rounds. Evidence older than one hour since the last observation is
-refused. A Tor whose egress answers is refused. Without a saturated history, a reset
-needs both clearnet targets to fail through Tor's SOCKS at that moment and one of: the sustained
-heal outage above; two control-port readings a minute apart that both show no established circuit
-or 64 or more pending circuits; or the bootstrap observations above (95% at `circuit_create`, no
-established circuit, the same Tor instance, three minutes apart). It uses sudo for read-only access to Tor-owned state
-and identity keys.
+refused. A Tor whose egress answers is refused, unless its cached consensus
+is stale or the dashboard names a peerless node (both below). Without a saturated history, a reset needs both clearnet targets to fail through
+Tor's SOCKS at that moment and one of: the sustained heal outage above; two control-port readings
+a minute apart that both show no established circuit or 64 or more pending circuits; or the
+bootstrap observations above (the same progress below 100%, no established circuit, the same Tor
+instance, three minutes apart, so a Tor stuck at 45% qualifies as well as one at 95%).
+
+A stale directory cache is its own reason, `stale-consensus`, and needs no egress failure: Tor
+refreshes `cached-microdesc-consensus` about hourly, so one more than 12 hours old means the
+directory is not refreshing even when clearnet probes pass and only onion peers (Tari, monerod)
+suffer. The Tor container applies the same fixed 12-hour test at start and
+moves `cached-microdesc-consensus`, `cached-microdescs`, `cached-microdescs.new` and `cached-certs`
+to `stale-directory-cache/` before Tor starts, after a random wait of up to 30 seconds so a fleet
+does not reach the directory authorities together. Neither value is a setting. While
+probes pass, the dashboard heal reads the cache age from the host every 30 minutes, first 30 minutes after it starts and never while a host operation holds the pithead lock (so it cannot collide with `setup` or `apply`); a stale
+consensus requests `tor-recover` after a random delay of up to 30 minutes, counts as one
+disruptive action under the daily cap above, and is retried no sooner than the six-hour
+cooldown. A routine reading is written to the control audit only when it finds a stale consensus or a saturated history,
+and none is requested while `dashboard.control.enabled` is off, nor a clear of the outage record after one ends. Readings resume after an outage once egress
+returns, including when an operator or Docker restarted Tor during it.
+
+A Tari node or local monerod with no peers for 20 minutes while probes pass is the reason
+`peerless-tari` or `peerless-monerod`. The heal logs it with the cache age, then requests
+`tor-recover` naming the service, under the same jitter, daily cap and six-hour cooldown, and never
+while a host operation holds the pithead lock. A peerless node gets one reset request per episode: once a
+reset was refused, failed, went unconfirmed for 15 minutes or did not bring its peers back (a
+refusal because a host operation took the lock first counts too), the heal requests no other reset for
+that node until it reports peers again, so a node that is peerless for a reason other than Tor uses one of the daily
+disruptive actions, not all of them. The host
+accepts `peerless-tari` only while the Tari container runs, and `peerless-monerod` only when its
+own Monero RPC reading shows no outgoing peers. After an applied reset the heal waits up to
+15 minutes for every peerless service to report peers again: it alerts that the service
+reconnected, or names the one still without peers, says that no further automatic reset follows
+for it, and gives the command to restart it. A refused or
+failed reset raises an alert with the host's reason; no heal round follows while probes pass. The
+next attempt for a stale consensus waits for the six-hour cooldown; a peerless node waits until it has
+reported peers again and the six-hour cooldown has passed.
+The host uses sudo for read-only access to Tor-owned state and identity keys.
 
 `./pithead tor-recover apply` rechecks the evidence under the mutation lock, verifies onion
-identity keys, backs up only Tor's `state`, and restarts Tor. It re-dials a running local Monero
-after the actual restart. If Compose left Monero Created behind unhealthy Tor, recovery starts
-that existing node once Tor is healthy. The command verifies Tor health and Monero peers and
+identity keys, backs up Tor's `state` (when one exists, for a reason other than a saturated
+history) and the four directory-cache files above (an explicit list, never a glob), and restarts
+Tor. It re-dials a running local Monero
+and Tari after the actual restart. If Compose left Monero Created behind unhealthy Tor, recovery starts
+that existing node once Tor is healthy. The command verifies Tor health and, when a local monerod exists, Monero peers, and
 records the attempt in the control audit; this connectivity result does not prove chain sync.
 Restore the remaining baseline services through the caller's normal workflow and independently
 verify baseline health and authenticated Monero and Tari sync before admitting new work.
 
-The backup remains for inspection. A persistent six-hour cooldown includes failed attempts.
+The `state.backup.*` files remain for inspection until an operator removes them. Each reset attempt
+that moves the cache keeps the backup it just made and the newest other
+`directory-cache.backup.<epoch>` directory, and removes older ones; other names and symlinks are
+left alone. A persistent six-hour cooldown includes failed attempts.
 The command refuses an ambiguous or symlinked Tor mount, an active mutation, ordinary warnings,
 or an advancing chain. It never removes onion keys, wallets, configuration or chain data.
 If verification fails, the command reports failure and leaves the backup for diagnosis;

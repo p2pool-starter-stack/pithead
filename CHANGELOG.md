@@ -11,6 +11,17 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ## [Unreleased]
 
+### Added
+
+- Tor recovers from a stale directory cache: the container moves a cached consensus older than 12 hours
+  aside before Tor starts, `./pithead tor-recover` moves the four cache files with `state` and accepts a
+  stale consensus (or a bootstrap stuck below 100%) as a reset reason, and the dashboard heal requests it
+  while clearnet probes still pass, under the existing attempt caps. A Tari node or local monerod with no
+  peers for 20 minutes while probes pass also requests the reset, which re-dials both nodes, and the heal
+  alerts only once the peerless node has reconnected or after 15 minutes without peers. After a reset
+  that was not applied or did not reconnect a node, the heal requests no further automatic reset for
+  that node until it reports peers again, and each reset keeps only its own directory-cache backup and the newest other one (#4261).
+
 ### Fixed
 
 - The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).

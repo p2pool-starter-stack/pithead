@@ -74,7 +74,7 @@ control_process_request() { # <claimed-file> <control-dir>
         control_audit "$cdir/audit/control.log" "$id" "" "invalid" "rejected"
         return 0
     fi
-    if [ "$(jq -r '(.action == "tor-history") as $history | [keys[] | select(. != "id" and . != "action" and . != "config" and . != "actor" and . != "version" and . != "worker" and . != "changes" and . != "confirm" and . != "approval" and . != "container" and . != "lines" and . != "chain" and . != "appliance" and . != "duplicate_identity" and . != "hours" and . != "since" and . != "until" and (($history == false) or (. != "outage" and . != "observed_at")))] | length' "$file")" != "0" ]; then
+    if [ "$(jq -r '(.action == "tor-history") as $history | (.action == "tor-recover") as $recover | [keys[] | select(. != "id" and . != "action" and . != "config" and . != "actor" and . != "version" and . != "worker" and . != "changes" and . != "confirm" and . != "approval" and . != "container" and . != "lines" and . != "chain" and . != "appliance" and . != "duplicate_identity" and . != "hours" and . != "since" and . != "until" and (($history == false) or (. != "outage" and . != "observed_at")) and ($recover == false or . != "peerless"))] | length' "$file")" != "0" ]; then
         control_write_result "$cdir/results" "$id" "$(jq -n '{status:"rejected",error:"unexpected keys in request",ts:(now|floor)}')"
         control_audit "$cdir/audit/control.log" "$id" "" "invalid" "rejected"
         return 0
@@ -107,12 +107,12 @@ control_process_request() { # <claimed-file> <control-dir>
         ;;
     tor-recover)
         if [ "$(env_get TOR_AUTO_HEAL 2>/dev/null)" != true ] ||
-            [ "$(jq -r 'keys | sort == ["action","actor","id"]' "$file")" != true ] ||
+            [ "$(jq -r '(keys | sort) as $k | $k == ["action","actor","id"] or ($k == ["action","actor","id","peerless"] and (.peerless == "tari" or .peerless == "monerod"))' "$file")" != true ] ||
             [ "$actor" != tor-heal ]; then
             control_write_result "$cdir/results" "$id" "$(jq -n '{status:"rejected",error:"invalid recovery request or auto-heal disabled",ts:(now|floor)}')"
             control_audit "$cdir/audit/control.log" "$id" "$actor" "$action" rejected
         else
-            control_tor_recover "$cdir" "$id" "$actor"
+            TOR_RECOVERY_PEERLESS=$(jq -r '.peerless // ""' "$file") control_tor_recover "$cdir" "$id" "$actor"
         fi
         ;;
     tor-heal-exhausted)

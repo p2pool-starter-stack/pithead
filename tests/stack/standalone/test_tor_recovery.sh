@@ -194,6 +194,7 @@ docker() {
         rm -f "$WORK/stopped"
         ;;
     'compose restart monerod') printf 'redial\n' >>"$WORK/actions" ;;
+    'compose restart tari') printf 'tari\n' >>"$WORK/actions" ;;
     *'com.docker.compose.service'*) printf 'tor\n' ;;
     *'.State.Running'*) if [ -e "$WORK/stopped" ]; then printf 'false\n'; else printf 'true\n'; fi ;;
     *'.State.StartedAt'*) if [ -e "$WORK/restarted" ]; then printf 'later\n'; else printf 'earlier\n'; fi ;;
@@ -220,25 +221,25 @@ LOCK_TOR=0
 chmod 700 "$WORK/tor"
 chmod 700 "$WORK/tor/p2pool"
 chmod 600 "$WORK/tor/p2pool/hs_ed25519_secret_key"
-[ "$(cat "$WORK/actions")" = "$(printf 'stop\nstart\nredial')" ]
+[ "$(cat "$WORK/actions")" = "$(printf 'stop\nstart\nredial\ntari')" ]
 [ -f "$WORK/tor/state.backup.$(cat "$WORK/control/tor-recovery-at")" ]
 [ "$before" = "$(sha256sum "$WORK/tor/p2pool/hs_ed25519_secret_key")" ]
 [ "$chain_before" = "$(sha256sum "$WORK/chain")" ]
 [ ! -e "$WORK/tor/state" ]
 [ "$(tail -1 "$WORK/audit")" = applied ]
 if tor_recover apply; then exit 1; fi
-[ "$(wc -l <"$WORK/actions" | tr -d ' ')" = 3 ]
+[ "$(wc -l <"$WORK/actions" | tr -d ' ')" = 4 ]
 rm "$WORK/control/tor-recovery-at" "$WORK/started" "$WORK/actions"
-rm "$WORK"/tor/state.backup.*
+rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
 printf 'CircuitBuildAbandonedCount 1000\nTotalBuildTimes 1000\n' >"$WORK/tor/state"
 sudo() { if [ "$1" = mv ]; then return 1; else "$@"; fi; }
 if tor_recover apply; then exit 1; fi
-[ "$(cat "$WORK/actions")" = "$(printf 'stop\nstart\nredial')" ]
+[ "$(cat "$WORK/actions")" = "$(printf 'stop\nstart\nredial\ntari')" ]
 [ -f "$WORK/tor/state" ]
 [ "$before" = "$(sha256sum "$WORK/tor/p2pool/hs_ed25519_secret_key")" ]
 [ -f "$WORK/control/tor-recovery-at" ]
 if tor_recover apply; then exit 1; fi
-[ "$(cat "$WORK/actions")" = "$(printf 'stop\nstart\nredial')" ]
+[ "$(cat "$WORK/actions")" = "$(printf 'stop\nstart\nredial\ntari')" ]
 rm "$WORK/control/tor-recovery-at" "$WORK/started" "$WORK/actions"
 sudo() { "$@"; }
 STOP_FAIL=1
@@ -247,11 +248,11 @@ if tor_recover apply; then exit 1; fi
 rm "$WORK/control/tor-recovery-at" "$WORK/actions"
 STOP_FAIL=2
 if tor_recover apply; then exit 1; fi
-[ "$(cat "$WORK/actions")" = "$(printf 'stop\nstart\nredial')" ]
+[ "$(cat "$WORK/actions")" = "$(printf 'stop\nstart\nredial\ntari')" ]
 rm "$WORK/control/tor-recovery-at" "$WORK/started" "$WORK/actions"
 STOP_FAIL=3
 if tor_recover apply; then exit 1; fi
-[ "$(cat "$WORK/actions")" = "$(printf 'stop\nredial')" ]
+[ "$(cat "$WORK/actions")" = "$(printf 'stop\nredial\ntari')" ]
 rm "$WORK/control/tor-recovery-at" "$WORK/actions" "$WORK/restarted"
 STOP_FAIL=4
 if tor_recover apply; then exit 1; fi

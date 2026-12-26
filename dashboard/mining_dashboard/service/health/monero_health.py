@@ -46,7 +46,12 @@ class MoneroChainHealth:
         self._advanced_at = None
         self._zero_since = None
         self._run_started = None
+        self.peers = None
         self.verdict = {"level": "unknown", "reasons": [], "advice": ""}
+
+    @property
+    def zero_peers_since(self):
+        return self._zero_since
 
     def observe(self, sync, local=True):
         now = self._clock()
@@ -61,7 +66,7 @@ class MoneroChainHealth:
             # No verdict: a remote node, a log-scrape fallback, or a node that did not answer
             # (node-down is another monitor's call). Nothing measured is carried across the gap,
             # so a restart never reads as a stall and a returning node earns its clocks afresh.
-            self._best = self._advanced_at = self._zero_since = None
+            self._best = self._advanced_at = self._zero_since = self.peers = None
             self.verdict = {
                 "level": "unknown",
                 "reasons": [],
@@ -78,6 +83,7 @@ class MoneroChainHealth:
         # is None: never a zero and never a green. The peerless clock is dropped (a reading gap
         # must not be counted as time without peers); the height clock keeps running, because
         # the stalled rule needs no peer counts.
+        self.peers = peers_out
         if peers_out is None or peers_out:
             self._zero_since = None
         elif self._zero_since is None:
