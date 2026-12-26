@@ -351,7 +351,7 @@ write_pinned_compose "$VRA"
 printf 'fake release public key' >"$VRA/cosign.pub"
 cat >"$VRA/hostcosign" <<'COSIGN'
 #!/usr/bin/env bash
-printf '[host-cosign] cwd=%s ct-log-key=%s home=%s %s\n' "$PWD" "${SIGSTORE_CT_LOG_PUBLIC_KEY_FILE:-unset}" "$HOME" "$*" >>"${COSIGN_LOG:?}"
+printf '[host-cosign] cwd=%s home=%s ct-log-key=%s %s\n' "$PWD" "$HOME" "${SIGSTORE_CT_LOG_PUBLIC_KEY_FILE:-unset}" "$*" >>"${COSIGN_LOG:?}"
 exit "${COSIGN_RC:-0}"
 COSIGN
 cat >"$VRA/bin/docker" <<'DOCKER'
@@ -384,9 +384,7 @@ assert_rc "an image that is not held still verifies through the baked binary" "$
 assert_eq "only the image that is not held is verified" "$(wc -l <"$VRA/cosign.log" | tr -d ' ')" "1"
 vra_home=$(sed -n 's/.* home=\([^ ]*\) .*/\1/p' "$VRA/cosign.log" | head -1)
 [ -n "$vra_home" ] && [ ! -e "$vra_home" ] && ok "the baked binary's private HOME is removed afterwards" || bad "the baked binary's private HOME is removed afterwards" "home: ${vra_home:-none}"
-assert_contains "the unheld image is verified at its pinned digest" "$(cat "$VRA/cosign.log")" "verify --key cosign.pub --private-infrastructure ghcr.io/p2pool-starter-stack/pithead-dashboard@sha256:$(hex64 5)"
-assert_not_contains "the baked binary never fetches the transparency-log key" "$(cat "$VRA/cosign.log")" "ct-log-key=unset"
-assert_contains "the baked binary reads an empty transparency-log key" "$(cat "$VRA/cosign.log")" "ct-log-key=/dev/null"
+assert_contains "the unheld image is verified at its pinned digest without a trust-data fetch" "$(cat "$VRA/cosign.log")" "ct-log-key=/dev/null verify --key cosign.pub --private-infrastructure ghcr.io/p2pool-starter-stack/pithead-dashboard@sha256:$(hex64 5)"
 assert_not_contains "the baked binary never runs with the shared /tmp as HOME" "$(cat "$VRA/cosign.log")" "home=/tmp "
 
 : >"$VRA/local"

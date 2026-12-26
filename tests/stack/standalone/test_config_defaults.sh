@@ -36,7 +36,7 @@ for defaults_platform in diy appliance; do
             "$(awk '
                 /^P2POOL_FLAGS=/ { print "PITHEAD_PROFILE=balance"; print $0 " --no-upnp"; next }
                 /^TELEGRAM_ENABLED=/ { print "TELEGRAM_LEVEL=off"; next }
-                /^TELEGRAM_EVENT_/ { next }
+                /^(TELEGRAM_EVENT_|NOTIFY_TOR=)/ { next }
                 /^COMPOSE_PROFILES=/ { print "COMPOSE_PROJECT_NAME=pithead" }
                 /^XVB_POOL_URL=na\.xmrvsbeast\.com:/ { sub(/=na\./, "=eu.") }
                 /^MONERO_OUT_PEERS=48$/ { $0 = "MONERO_OUT_PEERS=24" }
