@@ -324,7 +324,10 @@ class TestSyncGateDecision:
         assert svc.latest_data["global_sync"] is True
         assert build_node_alert(svc.latest_data) == _REFUSED_ALERT
 
-    async def test_a_refused_node_address_is_not_shown_finished_while_tari_syncs(self, monkeypatch):
+    @pytest.mark.parametrize("network_height", [0, 800000])
+    async def test_a_refused_node_address_is_not_shown_finished_while_tari_syncs(
+        self, monkeypatch, network_height
+    ):
         monkeypatch.setattr(data_setup, "monero_is_local", lambda: False)
         svc = self._started_with(None, set())
         reading = await self._refused_reading("node.example")
@@ -332,7 +335,7 @@ class TestSyncGateDecision:
             svc,
             {"is_syncing": True, "reachable": True},
             monero_sync=reading,
-            network_height=800000,
+            network_height=network_height,
         )
         assert svc.latest_data["global_sync"] is True
         assert "percent" not in svc.latest_data["monero_sync"]
