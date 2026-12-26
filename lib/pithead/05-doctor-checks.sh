@@ -330,10 +330,9 @@ stored_remote_host() {
 }
 
 remote_node_env_stale() {
-    local n h
-    for n in monero tari; do
-        h=$(stored_remote_host "$n")
-        [ -z "$h" ] || remote_node_address "$CONFIG_FILE" "$h" >/dev/null || remote_node_migrated "$n" || return 0
+    local h
+    for h in "$(env_get MONERO_NODE_HOST)" "$(env_get TARI_GRPC_ADDRESS | sed -E 's/:[0-9]+$//; s/^\[(.*)\]$/\1/')"; do
+        [ -z "$h" ] || [ "$h" = 127.0.0.1 ] || is_private_ip_literal "$h" || return 0
     done
     return 1
 }
@@ -352,6 +351,6 @@ check_remote_node_migration() {
     local t
     t=$(remote_node_migration_text)
     [ -z "$t" ] || dr_warn "$t"
-    ! remote_node_env_stale || dr_warn_surface "config.json names a remote node by a host name or a public address that is no longer used. Run './pithead up', then set the node's private IP address." "The configuration names a remote node by a host name or a public address that is no longer used. Restart the machine, then set the node's private IP address on the dashboard's Configuration view."
+    ! remote_node_env_stale || dr_warn_surface "The stack is still set to use a remote node by a host name or a public address, which is no longer allowed. Set the node's private IP address in config.json and run './pithead apply', or run './pithead upgrade' to start without that node." "The stack is still set to use a remote node by a host name or a public address, which is no longer allowed. Restart the machine, then set the node's private IP address on the dashboard's Configuration view."
     return 0
 }

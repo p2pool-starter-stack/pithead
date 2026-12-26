@@ -80,7 +80,7 @@ main() {
     up)
         _reject_options up "$@"
         require_deployed
-        ! remote_node_env_stale || render_derived
+        ! remote_node_env_stale || error "The stack is still set to use a remote node by a host name or a public address, which is no longer allowed. Set the node's private IP address in config.json and run '$0 apply', or run '$0 upgrade' to start without that node."
         stack_up
         ;;
     down)

@@ -785,6 +785,9 @@ way stops merge-mining, and stops mining too if Tari is required. The message `r
 the reason is on the console, in `./pithead status`, in `./pithead doctor` and in a banner on the
 dashboard.
 
+`./pithead up` refuses to start from an `.env` that an older release wrote with such an address;
+`./pithead upgrade` replaces it.
+
 To fix it, set the node's private IP address in `config.json` and run `./pithead apply`, or set it on
 the dashboard's Configuration view. Every other configuration change is refused until then. If both
 nodes are affected, change both addresses together.

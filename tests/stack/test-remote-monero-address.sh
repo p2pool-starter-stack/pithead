@@ -98,9 +98,16 @@ assert_rc "apply with a hand-set restore flag carries on" "$?" "0"
 rma_placeholder "hand-set restore flag" node.example
 rma_poison() { sed -i -e 's/^MONERO_NODE_HOST=.*/MONERO_NODE_HOST=node.example/' -e 's/^MONERO_RPC_URL=.*/MONERO_RPC_URL=http:\/\/node.example:18081/' -e '/^REMOTE_NODE_MIGRATION/d' "$RMA/.env"; }
 rma_poison
-assert_contains "doctor names a stored host an older .env still uses" "$(rma_run doctor)" "no longer used"
+assert_contains "doctor names a stored host an older .env still uses" "$(rma_run doctor)" "still set to use a remote node"
+cp "$RMA/.env" "$RMA/env.before"
 rma_out=$(rma_run up)
-rma_placeholder "up with an older .env" node.example
+assert_rc "up refuses an older .env that still uses a stored name" "$?" "1"
+assert_contains "that refusal names the way out" "$rma_out" "upgrade' to start without that node"
+assert_eq "a refused up publishes no pending configuration" "$(cmp -s "$RMA/.env" "$RMA/env.before" && echo same)" "same"
+rma_config 192.168.50.10
+rma_out=$(rma_run up)
+assert_rc "up still refuses once only config.json is corrected" "$?" "1"
+rma_config node.example
 rma_poison
 rma_out=$(cd "$RMA" && PATH="$RMA/bin:$PATH" bash -c '. ./pithead; tari_upgrade_space_precheck() { exit 0; }; stack_upgrade' "$RMA/pithead" 2>&1)
 assert_rc "upgrade carries on with a stored name" "$?" "0"
