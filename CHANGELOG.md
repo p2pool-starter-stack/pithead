@@ -59,8 +59,8 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   container egress fence never covered it; its per-service posture now says so, like the
   host-networked dashboard's already did (#4197).
 - Tor's `torrc` now sets `AvoidDiskWrites 1`, which tells Tor to write its state file less often.
-  Tor saves its own repair of a saturated circuit history within an hour instead of at once, and
-  `tor-recover apply` re-reads the file after stopping Tor (#4445).
+  A saturated circuit history that Tor repairs while it runs reaches the file within an hour instead
+  of at once, so `tor-recover` and `doctor` can read the older state until then (#4445).
 - The coordinator's built-in miner now shows its own telemetry and mining location in Workers. Pithead renders the miner's loopback API (port 8081, token kept across renders) and gives the dashboard that one trusted endpoint; the row is marked "this machine" instead of showing the Docker bridge gateway, and says "api unreachable" when the miner's API does not answer. Other miners on the bridge are still not probed (#4650).
 - A loopback-only appliance no longer installs `pithead-lan.timer` at boot only to remove it minutes
   later: a stopped node container that publishes nothing is no longer watched, a failed read of a
