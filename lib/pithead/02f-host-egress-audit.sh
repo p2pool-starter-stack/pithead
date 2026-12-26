@@ -50,6 +50,7 @@ apply_host_egress_audit() {
     [ "$OS_TYPE" = "Linux" ] || return 0
     command -v nft >/dev/null 2>&1 || return 0
     local map="${1:-data/egress-map.tsv}" role out state
+    [ -r "$map" ] || return 0
     role=$(host_egress_audit_role)
     out=$(render_host_egress_audit_nft "$role" "$map") || {
         warn "egress-audit:render-failed — could not render the log-only host egress audit table from $map; the audit view is not loaded."
@@ -70,6 +71,14 @@ apply_host_egress_audit() {
         warn "egress-audit:load-failed — could not load the log-only host egress audit table; nothing is dropped, but host flows are not counted or logged."
         return 1
     fi
+}
+
+warn_host_egress_audit_absent() {
+    if ! is_appliance && [ ! -r data/egress-map.tsv ]; then
+        dr_info host-egress-audit "Host egress audit check skipped — this install does not include the audit; it loads on the appliance and on source checkouts."
+        return 0
+    fi
+    dr_warn_surface host-egress-audit "The log-only host egress audit table is not loaded — nothing on this host counts or logs what a host-wide default drop would have blocked. Run './pithead up' to load it; boots restore it from then on." "The log-only host egress audit table is not loaded on this machine."
 }
 
 remove_host_egress_audit() {

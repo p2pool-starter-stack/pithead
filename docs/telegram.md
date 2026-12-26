@@ -329,8 +329,7 @@ top-level `config.json` block:
     "ntfy": {
         "url": "https://ntfy.sh/your-topic",
         "token": ""
-    },
-    "tor": true
+    }
 }
 ```
 
@@ -345,7 +344,6 @@ top-level `config.json` block:
 - **`ntfy.url`** — one topic URL (`https://server/topic`; self-hosted servers work). Each alert's
   text is POSTed as the message body. Set `ntfy.token` for an access-protected topic — it's sent
   as an `Authorization: Bearer` header.
-- **`tor`** — no longer changes routing; see the rule below.
 
 Then `./pithead apply`. Sinks carry **every** event — `telegram.level` gates Telegram
 only. Like the Telegram alerter, sends **fail silently** (an unreachable endpoint never breaks the

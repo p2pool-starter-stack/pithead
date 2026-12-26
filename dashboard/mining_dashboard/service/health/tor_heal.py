@@ -316,14 +316,15 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin, TorLifecycleMixin, Tor
                         return
                     self._pending_since = now
                     return
-                if self._guard_rotated:
+                recover_rung = self._attempts == NEWNYM_ATTEMPTS + 1
+                if self._guard_rotated and not (self.saturated_history and recover_rung):
                     self._disruptive.pop()
                     logger.warning(
                         "Tor egress still failed after guard rotation (%s). Not restarting Tor.",
                         evidence,
                     )
                     return
-                if self._attempts == NEWNYM_ATTEMPTS + 1:
+                if recover_rung:
                     self._host_receipt = await self._tor_begin("recover")
                     try:
                         self._pending_recovery = control_service.submit(

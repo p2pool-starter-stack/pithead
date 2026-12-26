@@ -94,7 +94,6 @@ class TorHistoryMixin:
             )
 
     async def _read_recovery(self, now):
-        """Report the host result without retrying a mutation or falling back to a restart."""
         pending = self._pending_recovery is not None
         if pending:
             result = control_service.result(self._pending_recovery)
@@ -113,10 +112,24 @@ class TorHistoryMixin:
                     "the host verified its evidence, onion identities and six-hour cooldown."
                 )
             else:
-                self._own_restart = False  # nothing restarted Tor; a later restart is not ours
+                before = self._tor_started
+                await self._observe_tor_start()
+                restarted = before is not None and self._tor_started > before
                 detail = (result or {}).get("error", "host result unconfirmed")
                 self._recovery_step = "Tor state recovery unconfirmed"
-                self._recovery_notice = f"Tor state recovery refused or failed: {detail}. The next heal round restarts Tor."
+                outcome = (
+                    f"Tor state recovery failed after the host restarted Tor: {detail}."
+                    if restarted
+                    else f"Tor state recovery refused or failed: {detail}."
+                )
+                follow_up = (
+                    "The next heal round restarts Tor."
+                    if not self._guard_rotated
+                    else "Tor is not restarted again after a guard rotation."
+                    if restarted
+                    else "Tor is not restarted after a guard rotation."
+                )
+                self._recovery_notice = f"{outcome} {follow_up}"
         if self._recovery_notice is not None:
             logger.warning("%s", self._recovery_notice)
             notice = self._recovery_notice + self._snapshot_suffix()

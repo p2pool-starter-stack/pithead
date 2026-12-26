@@ -1,23 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Restore-at-setup domain (#1105 Phase 1, appliance lane): firstboot_consume_restore, the wizard's
-# alternative to the config form — an uploaded encrypted backup archive adopted in place of a fresh
-# provisioning (#909, #786 sub-issue B) — plus the installer's restore onto target data
-# (install_restore_to_target), the legacy carried-ESP door (consume_preseed_restore), the volatile
-# cleanup helpers (#1854) and the restore_apply/restore_setup_* primitives they share. Split out of
-# test-appliance-setup.sh (#2195): that file's own token/spool and uninstall sections are a
-# different behaviour boundary and do not touch $RS or any restore primitive.
-# Sourced by tests/stack/run.sh.
-#
-# Re-derivations:
-# - $WALLET and build_val_sandbox(): lib.sh's build_val_sandbox() sets $WALLET as a global; this
-#   file self-arms with its own call rather than inheriting one from an earlier domain, the same
-#   idiom (and the same idempotence) test-appliance-setup.sh's own header documents at length —
-#   see that file for the full reasoning; it is not repeated here since nothing in it is specific
-#   to restore.
-# - $VALID_TARI, $SANDBOX, $ROOT and $STACK are lib.sh top-level globals, as are the assertion
-#   helpers this domain calls (assert_eq, assert_rc, assert_contains, assert_not_contains, ok, bad)
-#   and run_sourced.
 build_val_sandbox
 
 echo "== unit: firstboot_consume_restore — restore-at-setup (#909, #786 sub-issue B) =="
@@ -68,7 +50,7 @@ HOST_IP=box.lan
 DEPLOYMENT_COMPLETED=true
 COMPOSE_PROFILES=local_node
 EOF
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan","auth":{"username":"admin","password":"%s"}} }\n' "$WALLET" "$RS_AUTH_PASSWORD" >"$RS/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan","auth":{"username":"admin","password":"%s"}} }\n' "$CFG_VECTOR_XMR" "$RS_AUTH_PASSWORD" >"$RS/config.json"
 
 # A pair pithead rendered carries a hash of exactly the configured password, so canonicalization
 # keeps it byte-for-byte while its fingerprint matches (#2579); a salted rehash would change the
@@ -105,7 +87,7 @@ cp "$rarchive" "$RSPOOL/restore-archive" && printf 'hunter2' >"$RSPOOL/restore-p
 out=$(cd "$RS" && PATH="$RS/bin:$PATH" run_sourced "$RS" eval 'mktemp() { case "$*" in -d\ */.restore.*) printf "%s\n" "$*" >>"$RS/stage-pattern" ;; esac; command mktemp "$@"; }; firstboot_consume_restore "$RSPOOL"' && echo rc0)
 assert_contains "valid restore accepted" "$out" "rc0"
 assert_eq "valid restore installs config.json" "$([ -f "$RS/config.json" ] && echo yes)" "yes"
-assert_contains "valid restore carries the original wallet" "$(cat "$RS/config.json" 2>/dev/null)" "$WALLET"
+assert_contains "valid restore carries the original wallet" "$(cat "$RS/config.json" 2>/dev/null)" "$CFG_VECTOR_XMR"
 assert_contains "valid restore regenerates the Caddyfile from config" "$(cat "$RS/Caddyfile" 2>/dev/null)" "reverse_proxy 127.0.0.1:8000"
 assert_eq "valid restore brings back the dashboard db" "$(cat "$RS/data/dashboard/dashboard.db" 2>/dev/null)" "DBDATA-ORIG"
 assert_eq "valid restore marks the sync gate for re-derivation (#2626)" "$([ -f "$RS/data/dashboard/sync-gate-reset" ] && echo yes)" yes
@@ -162,7 +144,7 @@ out=$(cd "$RS" && PATH="$RS/bin:$PATH" PITHEAD_RESTORE_CARRY_DIR="$RCARRY" run_s
     firstboot_consume_restore "$RSPOOL" 1 "$RSECRET" "$RCANDIDATE"
 ' && echo rc0)
 assert_contains "installer restore accepted" "$out" "rc0"
-assert_contains "installer restore surfaces a volatile config for the card" "$(cat "$RCANDIDATE" 2>/dev/null)" "$WALLET"
+assert_contains "installer restore surfaces a volatile config for the card" "$(cat "$RCANDIDATE" 2>/dev/null)" "$CFG_VECTOR_XMR"
 assert_eq "installer restore leaves no config on the stick data" "$([ -e "$RS/config.json" ] || echo gone)" gone
 assert_eq "installer restore does NOT restore onto the stick (Caddyfile untouched)" "$(cat "$RS/Caddyfile")" "STICK-CADDY"
 assert_eq "installer restore does NOT restore onto the stick (db untouched)" "$(cat "$RS/data/dashboard/dashboard.db")" "STICK-DB"
@@ -248,7 +230,7 @@ assert_not_contains "atomic role publication never follows a target leaf symlink
 assert_contains "target rejects a restore whose plaintext stage cannot be cleared" "$out" stage-cleanup-refused
 assert_not_contains "stage cleanup failure never reports a safe commit" "$out" stage-cleanup-accepted
 assert_contains "target staging cleanup failure is generic" "$out" 'could not clear private restore staging safely'
-assert_contains "target restore carries the original wallet" "$(cat "$RDATA/pithead/config.json")" "$WALLET"
+assert_contains "target restore carries the original wallet" "$(cat "$RDATA/pithead/config.json")" "$CFG_VECTOR_XMR"
 assert_eq "target restore records the resolved machine role" "$(cat "$RDATA/pithead/machine-role")" pithead
 assert_eq "target restore keeps the kept target's chain data" "$(cat "$RDATA/pithead/data/monero/chain-sentinel" 2>/dev/null)" KEEP-monero
 assert_eq "target restore marks the sync gate for re-derivation (#2626)" "$([ -f "$RDATA/pithead/data/dashboard/sync-gate-reset" ] && echo yes)" yes
@@ -303,7 +285,7 @@ HOST_IP=box.lan
 DEPLOYMENT_COMPLETED=true
 COMPOSE_PROFILES=local_node
 EOF
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":true,"host":"old-bundle.lan"} }\n' "$WALLET" >"$OLDROOT/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":true,"host":"old-bundle.lan"} }\n' "$CFG_VECTOR_XMR" >"$OLDROOT/config.json"
 printf 'CADDY-OLDROOT\n' >"$OLDROOT/Caddyfile"
 printf 'ONIONKEY-OLDROOT\n' >"$OLDROOT/data/tor/hs_ed25519_secret_key"
 printf 'CircuitBuildAbandonedCount 1000\n' >"$OLDROOT/data/tor/state"

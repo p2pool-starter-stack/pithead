@@ -23,11 +23,10 @@ ip=""
 SSH_ERR="/tmp/pithead-os-ssh.err"
 HOST_SCRATCH="${TMPDIR:-/tmp}/pithead-os-scratch.$$"
 rm -f "$SERIAL.failed"
-# Defaults are the owner's public wallets (the README donation wallet and the owner's Tari wallet); bench jobs override both.
 # shellcheck disable=SC2034  # shared through the assembled runner scope
-HARNESS_WALLET="${PITHEAD_OS_PAYOUT_MONERO:-486aGn4qhH1MkaASjnEWMDN7stD1SVtPF5fvihmjffeBE5ACL1u1jU95KxiqmoiaPZMexi4R4W11MLXut66XWVVF8wjAE5R}"
+HARNESS_WALLET="${PITHEAD_OS_PAYOUT_MONERO:-}"
 # shellcheck disable=SC2034  # shared through the assembled runner scope
-HARNESS_TARI="${PITHEAD_OS_PAYOUT_TARI:-122UBBqoZF1HPFbd1NMNfvCesDzhso9a8wDxVqQCkdUn9RCN8A1huPbyabT9W4o5bXzkxzYR2AC2kmgoLrbQKxQL4rG}"
+HARNESS_TARI="${PITHEAD_OS_PAYOUT_TARI:-}"
 
 # Every remote call is bounded. CORRECTION (this comment used to claim Debian socket-activates sshd —
 # disproven): os/rootfs/Dockerfile only ever `systemctl enable`/`disable`s the plain ssh.service; no
@@ -274,16 +273,12 @@ _rollback_cmd() {
 }
 
 require_owner_payouts() {
-    local v node=0 missing=""
-    for v in PITHEAD_OS_MONERO_NODE_HOST PITHEAD_OS_TARI_NODE_HOST; do
-        [ -z "${!v:-}" ] || node=1
-    done
-    [ "$node" = 1 ] || return 0
+    local v missing=""
     for v in PITHEAD_OS_PAYOUT_MONERO PITHEAD_OS_PAYOUT_TARI; do
         [ -n "${!v:-}" ] || missing="$missing $v"
     done
     [ -z "$missing" ] || {
-        echo "refusing to run: node inputs are set but the owner payout variable(s) are empty:$missing" >&2
+        echo "refusing to run: the owner payout variable(s) are unset or empty:$missing" >&2
         exit 2
     }
 }

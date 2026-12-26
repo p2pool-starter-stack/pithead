@@ -56,23 +56,35 @@ migration_prepare_old() {
 }
 
 migration_seed_old() {
-    local payload image persisted=0
+    local payload image persisted=0 out="" rc=0 polls="${MIGRATION_SEED_POLLS:-30}"
     payload=$(base64 <"$SCRIPT_DIR/migration-release-snapshot.py" | tr -d '\n')
-    image=$(_ssh "podman inspect dashboard --format '{{.Image}}'" | tr -d '\r\n') || return 1
-    [[ "$image" =~ ^(sha256:)?[0-9a-f]{64}$ ]] || return 1
+    image=$(_ssh "podman inspect dashboard --format '{{.Image}}'" | tr -d '\r\n') || {
+        info "seed: could not read the old dashboard image ID"
+        return 1
+    }
+    [[ "$image" =~ ^(sha256:)?[0-9a-f]{64}$ ]] || {
+        info "seed: the old dashboard image ID is malformed: $image"
+        return 1
+    }
     ok "selected old dashboard image ID $image supplies its own persisted-state writer"
-    # The old dashboard persists periodically; a fresh provision must have a real snapshot
-    # before its writer is stopped. Read only, with a bounded wait rather than a replacement DB.
-    for _ in $(seq 30); do
-        if _ssh "podman exec dashboard python3 -c 'import json, sqlite3; from mining_dashboard.config.config import DB_FILE_PATH; db=sqlite3.connect(\"file:\"+DB_FILE_PATH+\"?mode=ro\", uri=True); row=db.execute(\"SELECT value FROM kv_store WHERE key = ?\", (\"snapshot_latest_data\",)).fetchone(); value=json.loads(row[0]) if row else None; raise SystemExit(0 if isinstance(value, dict) and value else 1)'"; then
+    for _ in $(seq "$polls"); do
+        out=$(SSH_TIMEOUT=60 _ssh "exec 2>&1; podman exec dashboard python3 -c 'import json, sqlite3; from mining_dashboard.config.config import DB_FILE_PATH; db=sqlite3.connect(\"file:\"+DB_FILE_PATH+\"?mode=ro\", uri=True); row=db.execute(\"SELECT value FROM kv_store WHERE key = ?\", (\"snapshot_latest_data\",)).fetchone(); value=json.loads(row[0]) if row else None; raise SystemExit(0 if isinstance(value, dict) and value else 1)'") && rc=0 || rc=$?
+        if [ "$rc" -eq 0 ]; then
             persisted=1
             break
         fi
         sleep 2
     done
-    [ "$persisted" = 1 ] || return 1
-    # Stop the only writer, retain its existing mount and identity, and never restart it pre-upgrade.
-    _ssh "podman stop dashboard >/dev/null && printf %s '$payload' | base64 -d | podman run --rm -i --network none --volumes-from dashboard --user 1000:1000 --entrypoint python3 '$image' -" || return 1
+    if [ "$persisted" != 1 ]; then
+        info "seed: no persisted snapshot after $polls polls; last exit $rc, output: $(printf %s "$out" | tail -n 5 | tr "\n" "|" | os_redact_addr)"
+        info "seed: dashboard state: $(_ssh "podman ps -a --filter name=dashboard --format '{{.Status}}'; podman logs --tail 5 dashboard 2>&1" 2>&1 | tr '\n' '|' | os_redact_addr)"
+        return 1
+    fi
+    out=$(_ssh "exec 2>&1; ef=\$(mktemp) || exit 1; trap 'rm -f \"\$ef\"' EXIT; podman inspect dashboard --format '{{range .Config.Env}}{{println .}}{{end}}' >\"\$ef\" || { echo \"writer setup: reading the dashboard environment failed: exit \$?\"; exit 1; }; podman stop dashboard >/dev/null || { echo \"writer setup: podman stop dashboard failed: exit \$?\"; exit 1; }; printf %s '$payload' | base64 -d | podman run --rm -i --network none --volumes-from dashboard --user 1000:1000 --env-file \"\$ef\" --entrypoint python3 '$image' -; r=\$?; [ \$r -eq 0 ] || echo \"old writer container exit \$r\"; exit \$r") && rc=0 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        info "seed: the old writer failed, ssh exit $rc, output: $(printf %s "$out" | tail -n 5 | tr '\n' '|' | os_redact_addr)"
+        return 1
+    fi
     ok "the inspected old writer seeded its existing release snapshot without changing database ownership or mode"
 }
 
@@ -105,6 +117,7 @@ migration_remote_recovery() {
     for port in "$rpc" "$zmq" "$grpc"; do
         [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$port" -le 65535 ] || return 1
     done
+    mh=$(remote_node_v4 "$mh") || return 1
     approval_capture_restore_snapshot && reserved_node_clearnet_fixture || return 1
     live=$(sensitive_live_config) || return 1
     proposed=$(remote_node_proposal "$live" "$mh" "$rpc" "$zmq" "${PITHEAD_OS_MONERO_NODE_USERNAME:-}" "${PITHEAD_OS_MONERO_NODE_PASSWORD:-}" "$th" "$grpc") || return 1

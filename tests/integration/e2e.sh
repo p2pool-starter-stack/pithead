@@ -93,7 +93,7 @@ OPTIONS:
   --miner <host>    SSH host of the miner to borrow (or set MINER_HOST)
   --no-miner        do not borrow a miner; skip its two mining assertions
   --remote-monero-host <h> [--remote-monero-rpc-port <p>] [--remote-monero-zmq-port <p>]
-  --remote-tari-host <h>  pass external node endpoints through to the live harness
+  --remote-tari-host <h>  pass external node endpoints through to the live harness; the Monero host is a private IP address
   --skip-preflight  skip the bench-chains-synced pre-flight
   --keep            don't restore at the end (leave the branch deployed + miner repointed — debugging)
   -h, --help        this help
@@ -138,7 +138,7 @@ while [ $# -gt 0 ]; do
         shift
         ;;
     --remote-monero-host | --remote-monero-rpc-port | --remote-monero-zmq-port | --remote-tari-host)
-        add_remote_node_arg "$1" "${2:-}" || die "$1 takes a bare hostname or IPv4 address, or a TCP port 1-65535."
+        add_remote_node_arg "$1" "${2:-}" || die "$1 takes a bare hostname or IPv4 address (for --remote-monero-host, a private IPv4 address), or a TCP port 1-65535."
         shift 2
         ;;
     --skip-preflight)

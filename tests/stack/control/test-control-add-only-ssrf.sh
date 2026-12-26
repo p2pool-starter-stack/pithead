@@ -23,7 +23,7 @@ echo "== black-box: sensitive changes require confirmation; physical paths still
 # independent of the DEST flag; a non-security change must still pass.
 UUID5="55555555-5555-4555-8555-555555555555"
 # Baseline: nano pool + stratum password + telegram bot + control, applied from the host CLI.
-jq -n --arg w "$WALLET" \
+jq -n --arg w "$CFG_VECTOR_XMR" \
     '{monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},
     tari:{mode:"local",wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"nano",stratum_password:"s3cretpw"},
     telegram:{bot_token:"123456:legit-ABC_def",chat_id:"1111"},

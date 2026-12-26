@@ -429,15 +429,14 @@ phase_rig() {
     [ "$marker" = "v2" ] && ok "COMMIT: the update persists on the rig across reboot" || bad "expected v2 on the rig after commit, got '$marker'"
     rig_update_leg
 
-    # #2063: no accepted share has ever been proven on the appliance channel — this rig's own pool
-    # is its own sshd (#796), by design. A coordinator this battery itself boots in remote-node mode
-    # (#2062's precondition) clears the sync gate, so the rig can mine into a real p2pool instead.
     local rn_mh="${PITHEAD_OS_MONERO_NODE_HOST:-}" rn_rpc="${PITHEAD_OS_MONERO_RPC_PORT:-}" rn_zmq="${PITHEAD_OS_MONERO_ZMQ_PORT:-}"
     if [ -z "$rn_mh" ] || [ -z "$rn_rpc" ] || [ -z "$rn_zmq" ]; then
         it_skip_leg "the rig mines an accepted share against a booted coordinator (#2063)" \
             "no reserved remote Monero node for this bench — set PITHEAD_OS_MONERO_NODE_HOST, PITHEAD_OS_MONERO_RPC_PORT and PITHEAD_OS_MONERO_ZMQ_PORT to run it" missing
         it_skip_leg "M10 mining: accepted shares resume after a coordinator power cut (#3077)" \
             "no reserved remote Monero node for this bench" missing
+    elif ! rn_mh=$(remote_node_v4 "$rn_mh"); then
+        bad "share leg: the reserved Monero node host has no IPv4 address on this test host"
     else
         rig_share_leg "$img" "$rn_mh" "$rn_rpc" "$rn_zmq" \
             "${PITHEAD_OS_MONERO_NODE_USERNAME:-}" "${PITHEAD_OS_MONERO_NODE_PASSWORD:-}" \

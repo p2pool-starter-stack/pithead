@@ -18,6 +18,7 @@ class TestControlPlaneComposition:
 
         worker_client = MagicMock()
         worker_client.get_stats = AsyncMock(return_value={})
+        worker_client.is_local_miner = MagicMock(return_value=False)
         tari_client = MagicMock()
         tari_client.get_sync_status = AsyncMock(
             return_value={
@@ -105,6 +106,7 @@ class TestControlPlaneComposition:
 
         worker_client = MagicMock()
         worker_client.get_stats = AsyncMock(return_value={})
+        worker_client.is_local_miner = MagicMock(return_value=False)
         tari_client = MagicMock()
         tari_client.get_sync_status = AsyncMock(
             return_value={"is_syncing": False, "reachable": False}

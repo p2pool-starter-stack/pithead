@@ -124,8 +124,7 @@
       "ntfy": {
         "url": "",
         "token": ""
-      },
-      "tor": true
+      }
     },
     "tor": {
       "data_dir": "auto",
@@ -166,7 +165,6 @@
       "p2pool.clearnet": true,
       "network.tor_egress_firewall": false,
       "xvb.tor": false,
-      "notifications.tor": false,
       "tor.auto_heal": false,
       "p2pool.stratum_password": "",
       "p2pool.stratum_tls": false,
@@ -179,7 +177,6 @@
       "p2pool.clearnet": false,
       "network.tor_egress_firewall": true,
       "xvb.tor": true,
-      "notifications.tor": true,
       "tor.auto_heal": true,
       "p2pool.stratum_password": "",
       "p2pool.stratum_tls": false,
@@ -192,7 +189,6 @@
       "p2pool.clearnet": false,
       "network.tor_egress_firewall": true,
       "xvb.tor": true,
-      "notifications.tor": true,
       "tor.auto_heal": true,
       "p2pool.stratum_password": "auto",
       "p2pool.stratum_tls": true,

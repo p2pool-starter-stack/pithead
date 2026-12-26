@@ -68,7 +68,7 @@ systemd-run --unit pithead-test-tor-alert --property Type=exec \
 configure() {
     jq --argjson enabled "$1" --arg webhook "http://$gateway:18918/" \
         '.tor.auto_heal=$enabled | .dashboard.auth.password="" | .dashboard.control.enabled=false
-        | .notifications.tor=false | .notifications.webhooks=[$webhook]' config.json >"$work/next-config"
+        | .notifications.webhooks=[$webhook]' config.json >"$work/next-config"
     cp "$work/next-config" config.json
     ./pithead apply -y >"$work/apply.log" 2>&1
 }

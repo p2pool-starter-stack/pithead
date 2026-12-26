@@ -59,10 +59,11 @@ any other App does not satisfy a pinned entry.
 > server holds real wallet payout addresses, Tor onion private keys, and RPC credentials, so a
 > compromised runner is a key-theft / persistent-backdoor event, not a flaky build.
 
-The checked-in
-[`release-gate.yml`](../../.github/workflows/release-gate.yml) keeps `workflow_dispatch` as an
-operator tool, but no runner is registered for it. It is not the protected-update gate and never
-runs on pull requests or pushes.
+No workflow runs on this server: a self-hosted runner for a public repo was never registered,
+and the `release-gate.yml` manual dispatch tool that targeted one was deleted (#4242). It never
+ran on pull requests or pushes, and it was never the protected-update gate — that is the
+configured release status
+([Releasing](releasing.md#which-gates-are-automated-and-which-are-not)).
 
 ## Provisioning the server
 
@@ -502,10 +503,15 @@ Treat the box as production-sensitive. It holds keys and it's the thing that sig
 ## How a release is validated end-to-end
 
 1. Every PR → GitHub-hosted runners run tiers 1–3 (the merge gate). Cheap, free, fast.
-2. Pre-release → tiers 1–3 run in normal CI. A maintainer separately dispatches the protected
-   release-gate workflow: every mode runs readiness and `--check`; `matrix`, `xvb`, and `combined`
-   opt into their named destructive legs. Candidate production/signing remains an external private
-   prerequisite. Per [Releasing](releasing.md), the later staging smoke pulls promoted-by-digest
+2. Pre-release → tiers 1–3 run in normal CI, and the candidate SHA waits on a green
+   configured release status. A maintainer may separately drive the live matrix on this server by
+   hand: `--readiness` and `--check` are the non-destructive legs; any run without one of those
+   runs the config matrix, which edits `config.json` and applies it, and the `--lifecycle`,
+   `--xvb-routing-smoke` and `--image-upgrade` legs are destructive, so hand runs pair
+   destructive legs with `--safety-backup` and launch them through
+   `tests/integration/live-supervisor.sh`, which runs the gate under systemd so a killed
+   invoking shell cannot kill its rollback. Candidate
+   production/signing remains an external private prerequisite. Per [Releasing](releasing.md), the later staging smoke pulls promoted-by-digest
    images and verifies labels/platforms; a functional staged-tag run is opt-in via
    `RELEASE_SMOKE_CMD`.
 3. Nothing is tagged or published until that's green, and promotion is by digest, so the version

@@ -61,7 +61,6 @@ print(json.dumps({
     env = {
         **os.environ,
         "PITHEAD_PROFILE": profile,
-        "NOTIFY_TOR": str(profile != "performance").lower(),
         "XVB_TOR_ENABLED": str(profile != "performance").lower(),
     }
     result = subprocess.run(  # noqa: S603

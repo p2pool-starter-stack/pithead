@@ -124,8 +124,7 @@
     "ntfy": {
       "url": "",
       "token": ""
-    },
-    "tor": true
+    }
   },
   "tor": {
     "data_dir": "auto",

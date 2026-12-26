@@ -39,8 +39,8 @@ if gates["ci/dashboard"].get("total_coverage_percent") != 80:
     fail("total coverage threshold missing from ci/dashboard")
 if gates["ci/dashboard"].get("changed_line_coverage_percent") != 90:
     fail("changed-line coverage threshold missing from ci/dashboard")
-if gates["shell/shell-block"]["matrix"].get("block") != [1, 2, 3, 4, 5]:
-    fail("five Shell blocks not recorded")
+if gates["shell/shell-block"]["matrix"].get("block") != [1, 2, 3, 4, 5, 6]:
+    fail("six Shell blocks not recorded")
 if len(gates["shell/shell-fragment"]["matrix"]["fragment"]) != 9:
     fail("nine prerequisite fragments not recorded")
 if (
@@ -48,7 +48,7 @@ if (
     not in gates["integration-mini-stack/mini-stack"]["tests"]
 ):
     fail("mini-stack real-wallet witness missing")
-if sorted(gates["shell/shell-block"]["block_tests"]) != ["1", "2", "3", "4", "5"]:
+if sorted(gates["shell/shell-block"]["block_tests"]) != ["1", "2", "3", "4", "5", "6"]:
     fail("per-block stack suites not recorded")
 if "tests/stack/doctor/test-doctor.sh" not in gates["shell/shell-block"]["tests"]:
     fail("stack domain suite missing from the block gate")
@@ -70,6 +70,10 @@ if "tests/os/phases/pool-heal.sh" not in [
     for t in p["tests"]
 ]:
     fail("p2pool-heal phase file not mapped")
+if gates["shell/soak-macos-needed"]["tests"]:
+    fail("a watch-list case arm in the soak gate is recorded as a test it runs")
+if "tests/os/soak-probe.sh" not in gates["shell/soak-macos"]["tests"]:
+    fail("the macOS soak job lost the probe it runs")
 if "tests/os/selftest-tls-continuity.sh" not in gates["shell/shell-standalone-shard"]["tests"]:
     fail("globbed OS selftests missing from the standalone gate")
 

@@ -13,8 +13,8 @@ lib/            sourced live-runner modules (incl. the live-gates.sh upgrade/XvB
                 their live-*-support.sh trust, state-snapshot, and restore helpers)
 selftest/       pure-logic self-tests (no server) — run in CI on every PR
 tools/          operator utilities for preparing and inspecting a test bench
-live-supervisor.sh  runs a destructive gate under systemd so a cancelled CI job cannot kill its
-                rollback; live-supervised-run.sh is the unit it launches
+live-supervisor.sh  runs a destructive gate under systemd so a killed invoking shell cannot kill
+                its rollback; live-supervised-run.sh is the unit it launches
 fakes/          controllable fake monerod/Tari + contract tests against the real clients
 mini-stack/     docker overlay running the real dashboard + docker-control against the fakes
 ```

@@ -192,6 +192,8 @@ echo "[docker] $*" >> "${DOCKER_LOG:-/dev/null}"
 case "$*" in
   "compose version"|"info") exit 0 ;;
   "exec tor test -f "*) exit 0 ;;
+  "compose ps -a -q "*) echo "stub-${*: -1}" ;;
+  "inspect --format "*" stub-"*) echo "running healthy 60 30 3" ;;
   "inspect tor --format {{.State.Health.Status}}") echo "${TOR_HEALTH:-healthy}" ;;
   "inspect monerod --format {{.State.Running}}") echo "${MONEROD_RUNNING:-true}" ;;
   "inspect tari --format {{.State.Running}}") echo "${TARI_RUNNING-true}" ;;
@@ -242,6 +244,7 @@ EOF
 # project publishes a stable integrated donation address. The checksum-INVALID primary is the KVM
 # harness wallet that slipped the shape-only gate and crash-looped a provisioned appliance.
 VALID_PRIMARY="48edfHu7V9Z84YzzMa6fUueoELZ9ZRXq9VetWzYGzKt52XU5xvqgzYnDK9URnRoJMk1j8nLwEVsaSWJ4fhdUyZijBGUicoD"
+CFG_VECTOR_XMR="$VALID_PRIMARY"
 VALID_SUBADDR="888tNkZrPN6JsEgekjMnABU4TBzc2Dt29EPAvkRxbANsAnjyPbb3iQ1YBRk1UXcdRsiKc9dhwMVgN5S9cQUiyoogDavup3H"
 VALID_INTEGRATED="4JMJg6ic6R584YzzMa6fUueoELZ9ZRXq9VetWzYGzKt52XU5xvqgzYnDK9URnRoJMk1j8nLwEVsaSWJ4fhdUyZijGDpDGTWtLM516v46mB"
 
@@ -309,9 +312,6 @@ write_unreachable_docker() { # <bin-dir> — docker present, daemon down: the "c
 file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null; }
 file_uid() { stat -c %u "$1" 2>/dev/null || stat -f %u "$1" 2>/dev/null; }
 
-# The config-validation/black-box sandbox: builds $V, defines seed_env and the reference
-# $WALLET. Body is the verbatim block run.sh built inline (indentation left untouched so the
-# seed_env heredoc keeps its column-0 terminator).
 build_val_sandbox() {
     V="$SANDBOX/val"
     mkdir -p "$V/build/tari" "$V/dashboard"
@@ -331,23 +331,10 @@ DEPLOYMENT_COMPLETED=true
 COMPOSE_PROFILES=local_node
 EOF
     }
-    # Defaulted, not assigned outright, so a domain file that set its own WALLET before calling
-    # this keeps it. See build_control_sandbox for why both builders default it (#1305).
-    WALLET="${WALLET:-$VALID_PRIMARY}" # checksum-valid mainnet primary (the XMRig donation address) — #250 gates the type, #829 the checksum
 }
 
 # The control-channel sandbox: builds $C, defines CTRL_LOG, seed_control_env, control_config.
 build_control_sandbox() {
-    # control_config() below reads $WALLET, but $WALLET was only ever assigned by
-    # build_val_sandbox(). The two calls have always landed in ONE process with val running first,
-    # so control worked by accident of ordering — first inside run.sh, and now across the domain
-    # files run.sh sources. (No file or distance named on purpose: #1105 keeps moving both, and a
-    # location nobody re-measures is how a comment starts lying.) A domain file
-    # that calls this builder without val — or any section that crosses a process boundary into a
-    # bash-invoked file — would abort on an unbound variable under `set -u`. Defaulting it here
-    # makes this builder self-contained and retires the whole class (#1305); it fails loud rather
-    # than writing a broken config.json, but it should not fail at all.
-    WALLET="${WALLET:-$VALID_PRIMARY}"
     C="$SANDBOX/control"
     mkdir -p "$C/build/tari" "$C/dashboard" \
         "$C/data/monero" "$C/data/tari" "$C/data/p2pool/stats" "$C/data/tor" "$C/data/dashboard"
@@ -377,7 +364,7 @@ EOF
               "tari":{"mode":"local","wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"%s"}, "profile":"balance",
               "dashboard":{"secure":true,"host":"box.lan",
                            "auth":{"username":"admin","password":"a control passphrase"},
-                           "control":{"enabled":true}} }\n' "$WALLET" "$1" >"$C/config.json"
+                           "control":{"enabled":true}} }\n' "$CFG_VECTOR_XMR" "$1" >"$C/config.json"
     }
 }
 

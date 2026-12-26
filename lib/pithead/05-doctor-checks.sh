@@ -99,6 +99,13 @@ check_appliance_firewall_optout() {
     dr_warn appliance-firewall-optout "config.json sets network.tor_egress_firewall=false, which the appliance does not allow: the firewall is enforced anyway. Remove the key or set it to true."
 }
 
+check_monero_remote_host() {
+    local host refusal
+    host=$(jq -r 'select(.monero.mode == "remote") | .monero.remote.host // empty' "$CONFIG_FILE" 2>/dev/null) || return 0
+    is_valid_host "$host" && refusal=$(monero_remote_host_refusal "$host") || return 0
+    dr_warn monero-remote-host "$refusal"
+}
+
 check_hugepages_reserved() {
     local meminfo="${PITHEAD_MEMINFO:-/proc/meminfo}" total free need who="this machine needs for RandomX" short
     total=$(awk '/^HugePages_Total/{print $2}' "$meminfo" 2>/dev/null || true)
