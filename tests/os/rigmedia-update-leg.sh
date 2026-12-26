@@ -94,7 +94,7 @@ _rigmedia_update_wait_committed() {
 
 _rigmedia_update_publish() {
     local tag size
-    tag="v$(tr -d ' \t\r\n' <VERSION)"
+    tag="${3:-v$(tr -d ' \t\r\n' <VERSION)}"
     RIGMEDIA_UPDATE_SRV=$(mktemp -d) || return 1
     cp "$1" "$RIGMEDIA_UPDATE_SRV/pithead-os-$tag.raucb" || return 1
     size=$(wc -c <"$RIGMEDIA_UPDATE_SRV/pithead-os-$tag.raucb" | tr -d ' ')
