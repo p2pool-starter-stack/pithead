@@ -470,6 +470,22 @@ config, so the wired file stays DHCP on any `en*` or `eth*` link, without router
 Use `scripts/sanitize-test-log.sh` for bounded build and serial-log excerpts, as
 described in the [AI workflow](ai-workflow.md).
 
+The hardening onion checks live in `tests/integration/lib/run-hardening.sh` and use
+`run-onion-targets.sh` for independent clients. `hardening-onion-state.sh` and
+`hardening_onion_state.py` protect recovery copies under `backups/` and restore the environment
+and hidden-service identity, leaving the CLI's recreate marker so the restore apply recreates
+diverged services. The safety EXIT hook also restores an interrupted phase, and finishes a
+restore that was itself interrupted. The snapshot arms that hook unless the run already armed it.
+`arm_safety_abort_restore` leaves an installed hook and the handler it displaced as they are, so a
+hardening phase after a green `rotate-secrets` phase re-arms the safety restore and still runs one
+hook at exit. `restore_run_baseline` in `run-safety.sh` finishes a failed phase restore before the
+run-level restore.
+`selftest-hardening-onion.sh` runs the Docker-free checker on the fake box in
+`hardening_onion_fixture.py`, state failure controls, the checker's scope checks, the
+interrupted-restore check and the EXIT hook arming checks;
+`selftest-hardening-control-units.sh` covers isolated control-unit ownership.
+`selftest-onion-probe-stage.sh` covers categorical external-probe diagnostics and stage reset.
+
 The lifecycle phase uses `tests/integration/lib/run-lifecycle-tls.sh` to compare Caddy's
 served leaf, canonical SANs, public key and a local digest of its stored private keys
 across stopped-stack restore and dashboard password apply. Its pure failure controls
