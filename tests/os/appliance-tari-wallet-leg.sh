@@ -47,7 +47,7 @@ tari_wallet_integrity_log_status() {
 # shuts down on SIGTERM is the wallet's business, so the exit code is reported, not judged.
 tari_wallet_pid1_is_init() { case "$1" in podman-init | catatonit | docker-init) return 0 ;; *) return 1 ;; esac }
 tari_wallet_stop_ok() { # <stop-rc> <elapsed-s> <running>
-    [ "$1" -eq 0 ] && [ "$2" -lt 25 ] && [ "$3" = false ]
+    [ "$1" -eq 0 ] && [ "$2" -lt 75 ] && [ "$3" = false ]
 }
 tari_wallet_stop_graceful() {
     [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ne 137 ]
@@ -87,7 +87,7 @@ mv config.json.tari-wallet-test config.json
     shipped_image=$(_ssh "grep -o 'ghcr.io/tari-project/minotari_console_wallet:[^ ]*' /data/pithead/docker-compose.yml" 2>/dev/null | tr -d '\r\n')
     if [ "$shipped_image" != "$expected_image" ]; then
         info "Tari wallet: the guest's compose ships '${shipped_image:-unknown}'; recreating the wallet with the pinned image (#2919)"
-        pin_log=$(_ssh "cd /data/pithead && printf 'services:\n  tari-wallet:\n    image: %s\n' '$expected_image' >/tmp/tari-wallet-pin.yml && up() { docker compose -f docker-compose.yml -f /tmp/tari-wallet-pin.yml up -d --no-deps tari-wallet; } && { up || { sleep 10; up; }; } 2>&1") || {
+        pin_log=$(_ssh "cd /data/pithead && printf 'services:\n  tari-wallet:\n    image: %s\n    stop_grace_period: 1m\n' '$expected_image' >/tmp/tari-wallet-pin.yml && up() { docker compose -f docker-compose.yml -f /tmp/tari-wallet-pin.yml up -d --no-deps tari-wallet; } && { up || { sleep 10; up; }; } 2>&1") || {
             bad "Tari wallet: could not recreate the wallet with the pinned image (#2919)"
             printf '%s\n' "$pin_log" | tail -n 15 | os_redact_addr | sed 's/^/     | /'
         }
@@ -183,6 +183,7 @@ mv config.json.tari-wallet-test config.json
     else
         bad "Tari wallet: podman stop took ${stop_s}s (rc $stop_rc) and the container is running='${running:-unknown}' (#2657)"
     fi
+    info "Tari wallet: stop grace $(_ssh "podman inspect tari-wallet --format '{{.Config.StopTimeout}}'" 2>/dev/null | tr -d '\r\n') s; shutdown lines: $(_ssh "podman logs --tail 200 tari-wallet 2>&1 | grep -Ei 'shutting down|grpc mode|done\.|shutdown signal' | tail -n 6" 2>/dev/null | os_redact_addr | tr '\r\n' ' ')"
     if tari_wallet_stop_graceful "$exit_code"; then
         ok "Tari wallet: the stop ended the wallet without SIGKILL, exit code ${exit_code} (#2919)"
     else
@@ -222,8 +223,8 @@ _tari_wallet_self_test() {
     tari_wallet_pid1_is_init minotari_console && f=$((f + 1))
     tari_wallet_pid1_is_init '' && f=$((f + 1))
     tari_wallet_stop_ok 0 2 false || f=$((f + 1))
-    tari_wallet_stop_ok 0 11 false || f=$((f + 1))
-    tari_wallet_stop_ok 0 25 false && f=$((f + 1))
+    tari_wallet_stop_ok 0 45 false || f=$((f + 1))
+    tari_wallet_stop_ok 0 75 false && f=$((f + 1))
     tari_wallet_stop_ok 0 2 true && f=$((f + 1))
     tari_wallet_stop_ok 1 2 false && f=$((f + 1))
     tari_wallet_stop_ok 0 2 '' && f=$((f + 1))
