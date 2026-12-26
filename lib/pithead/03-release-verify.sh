@@ -136,6 +136,7 @@ wait_services_healthy() {
                 [ "${bound[$i]}" -lt 120 ] && bound[i]=120
                 if [ "$cs" = running ]; then
                     state[i]=${hs:-unknown}
+                    [ "${svcs[$i]}" != p2pool ] || bound[i]=$((bound[i] + 600))
                 else
                     state[i]=${cs:-unknown}
                 fi

@@ -297,9 +297,9 @@ assert_eq "a tor bootstrap ending at 712s — inside Docker's own 750s mark — 
 assert_eq "a never-healthy tor times out at 600+30*5+60=810s and returns non-zero (#4393)" \
     "$(health_wait_stubbed "600 30 5" 999999 "60 30 3" healthy | tr -d '\n')" \
     "WARN: Upgrade: tor did not become healthy within 810s (status: starting).rc=1"
-assert_eq "an unhealthy dashboard and p2pool exit non-zero naming both and their 60+30*3+60=210s bound (#4393)" \
+assert_eq "an unhealthy dashboard exits non-zero at its 60+30*3+60=210s bound, naming only itself while a running p2pool may still wait for monerod (#4393)" \
     "$(health_wait_stubbed "60 30 3" 0 "60 30 3" unhealthy | tr -d '\n')" \
-    "WARN: Upgrade: dashboard did not become healthy within 210s (status: unhealthy).WARN: Upgrade: p2pool did not become healthy within 210s (status: unhealthy).rc=1"
+    "WARN: Upgrade: dashboard did not become healthy within 210s (status: unhealthy).rc=1"
 assert_eq "an exited dashboard and p2pool abort the gate naming both and their bound (#4393)" \
     "$(health_wait_stubbed "60 30 3" 0 "60 30 3" exited | tr -d '\n')" \
     "WARN: Upgrade: dashboard did not become healthy within 210s (status: exited).WARN: Upgrade: p2pool did not become healthy within 210s (status: exited).rc=1"
@@ -377,6 +377,9 @@ assert_eq "a dashboard that recovers before the bound passes once all three read
 assert_eq "the bound counts elapsed wall-clock seconds, not only the 2s sleeps (#4393)" \
     "$(SLEEP_ADVANCE=100 health_sequence PSFAIL healthy healthy)" \
     "WARN: Upgrade: dashboard did not become healthy within 120s (status: unknown).rc=1dashboard-polls=3"
+assert_eq "a running p2pool passes when its port opens 600s after monerod was recreated and fails at 210+600=810s when it never does (#4393)" \
+    "$(health_sequence healthy "$(printf 'unhealthy %.0s' $(seq 300))healthy" healthy),$(health_sequence healthy unhealthy healthy)" \
+    "rc=0,WARN: Upgrade: p2pool did not become healthy within 810s (status: unhealthy).rc=1"
 assert_eq "a restarting p2pool is a crash loop and fails the gate naming it (#4393)" \
     "$(health_sequence healthy restarting healthy)" \
     "WARN: Upgrade: p2pool did not become healthy within 210s (status: restarting).rc=1"

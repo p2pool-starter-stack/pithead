@@ -1838,13 +1838,14 @@ the host, with no SSH:
    dir with its data directories outside it — the bundle is extracted into a fresh sibling
    `pithead-v<new>/`, `config.json`, `.env`, and the control spool are carried over, and the new
    dir's `./pithead upgrade` runs; it waits until the dashboard, P2Pool and Tor all report healthy
-   together (Tor gets as long as its own healthcheck allows to bootstrap), and only then does
-   `current ->` repoint. While the dashboard holds the miner until the chains sync, the upgrade starts
-   P2Pool before it can serve miners, so a P2Pool that is stopped, or that keeps running but turns
-   unhealthy, counts as held, not failed; expect that upgrade to wait about three minutes. A P2Pool
-   that keeps restarting before its healthcheck turns unhealthy still fails. If a service stays
-   unhealthy or its state cannot be read within that bound,
-   or Compose fails partway through the restart, the upgrade names the service, leaves `current ->`
+   together (Tor gets as long as its own healthcheck allows to bootstrap, and a running P2Pool gets
+   up to 13.5 minutes, because it serves miners only once the restarted Monero node has synchronized
+   again), and only then does `current ->` repoint. While the dashboard holds the miner until the
+   chains sync, the upgrade starts P2Pool before it can serve miners, so a P2Pool that is stopped, or
+   that keeps running but turns unhealthy, counts as held, not failed; expect that upgrade to wait
+   about three minutes. A P2Pool that keeps restarting before its healthcheck turns unhealthy still
+   fails. If a service stays unhealthy or its state cannot be read within that bound, or Compose
+   fails partway through the restart, the upgrade names the service, leaves `current ->`
    where it was, and restarts the previous release's stack from its own dir with that release's own
    `./pithead up` (its Tor-only egress rules and its own image tags; it pulls no release images
    and re-verifies their signatures as every `up` does). The control-runner units are repointed only
