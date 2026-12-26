@@ -137,8 +137,8 @@ parse_and_validate_config() {
     *) _subnet_range_ok=0 ;;
     esac
     if [ "${_subnet_range_ok:-1}" != 1 ]; then
-        if [ "$(env_get NETWORK_SUBNET)" = "$NETWORK_SUBNET" ] || [ "$(cat "$CONFIG_FILE.deployed-subnet" 2>/dev/null)" = "$NETWORK_SUBNET" ]; then
-            warn "network.subnet \"$NETWORK_SUBNET\" is outside the supported private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10); keeping the already-deployed subnet so this update does not fail. The dashboard cannot reach the proxy on a public subnet; change network.subnet to a range in that list."
+        if [ "${PITHEAD_CONFIG_RESTORED:-0}" = 1 ] || [ "$(env_get NETWORK_SUBNET)" = "$NETWORK_SUBNET" ]; then
+            warn "network.subnet \"$NETWORK_SUBNET\" is outside the supported private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10); keeping the already-deployed subnet so this update or restore does not fail. The dashboard cannot reach the proxy on a public subnet; change network.subnet to a range in that list."
         else
             error "network.subnet must be in a supported private range: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10 (got \"$NETWORK_SUBNET\")."
         fi
@@ -177,6 +177,11 @@ parse_and_validate_config() {
         MONERO_REMOTE_HOST=$(jq -r '.monero.remote.host // empty' "$CONFIG_FILE")
         [ -n "$MONERO_REMOTE_HOST" ] || error "monero.mode is \"remote\" but monero.remote.host is not set in $CONFIG_FILE."
         is_valid_host "$MONERO_REMOTE_HOST" || error "monero.remote.host must be a hostname or IP literal (letters, digits, and . : _ - only, ≤253 chars). Got \"$MONERO_REMOTE_HOST\"."
+        local host_refusal
+        if host_refusal=$(monero_remote_host_refusal "$MONERO_REMOTE_HOST"); then
+            [ "${PITHEAD_CONFIG_SET:-0}" != 1 ] || [ "${PITHEAD_CONFIG_RESTORED:-0}" = 1 ] || error "$host_refusal"
+            warn "$host_refusal"
+        fi
         MONERO_REMOTE_RPC_PORT=$(jq -r '.monero.remote.rpc_port // 18081' "$CONFIG_FILE")
         is_valid_port "$MONERO_REMOTE_RPC_PORT" || error "monero.remote.rpc_port must be a TCP port 1–65535. Got \"$MONERO_REMOTE_RPC_PORT\"."
         MONERO_REMOTE_ZMQ_PORT=$(jq -r '.monero.remote.zmq_port // 18083' "$CONFIG_FILE")
