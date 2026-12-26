@@ -18,7 +18,7 @@ assert_contains "refusal names the accepted ranges" "$out" "172.16.0.0/12"
 
 echo "== black-box: non-dialable network.subnet on apply =="
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"%s"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"}, "network":{"subnet":"172.40.0.0/24"} }\n' "$WALLET" "$VALID_TARI" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"%s"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"}, "network":{"subnet":"172.40.0.0/24"} }\n' "$CFG_VECTOR_XMR" "$VALID_TARI" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 rc=$?
 assert_rc "non-dialable network.subnet rejected on apply" "$rc" "1"
