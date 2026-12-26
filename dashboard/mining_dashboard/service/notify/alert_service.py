@@ -386,7 +386,7 @@ class AlertService(
             if containers is not None:
                 try:
                     self.containers.update(containers, now=signals.get("now"))
-                except Exception as exc:  # never let a tracker bug break the data loop
+                except Exception as exc:
                     logger.debug("Container-health update failed (%s)", type(exc).__name__)
             return []
         signals.setdefault("egress_firewall", live_firewall_state())
