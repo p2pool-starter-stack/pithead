@@ -1,4 +1,4 @@
-FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS gobuild
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS gobuild
 
 ARG COMPOSE_COMMIT=ed25575984c8dbd1ad137c93002d782f52478809
 ARG COSIGN_COMMIT=252f10a80ba871152a12e5ee324ad1e02c85d079
@@ -45,7 +45,7 @@ RUN COMPOSE_VERSION="$(/tools/module-version.sh /tools/compose/go.mod github.com
     && go version -m /out/docker-compose | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/containerd/containerd/v2[[:space:]]+v2\.4\.4[[:space:]]' \
     && go version -m /out/cosign | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/go-jose/go-jose/v4[[:space:]]+v4\.1\.9[[:space:]]'
 
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 ENV DEBIAN_FRONTEND=noninteractive
 
