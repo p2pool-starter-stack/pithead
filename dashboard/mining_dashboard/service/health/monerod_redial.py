@@ -97,7 +97,7 @@ class MonerodRestartBudget:
         logger.warning(
             "Restarting monerod alongside tor so it re-dials its peers through the fresh Tor (#972)."
         )
-        m_started = await _start_monerod(docker) if m_stopped else False
+        m_started = await _start_monerod(docker)
         if not (m_stopped and m_started):
             logger.warning(
                 "monerod restart alongside tor could not be issued; if the node stays out of "

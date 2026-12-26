@@ -69,10 +69,11 @@ async def test_cycle_bounds_a_failed_start_after_a_confirmed_stop(monkeypatch):
     assert docker.calls.count(("start", "monerod")) == mr.MONEROD_START_ATTEMPTS
 
 
-async def test_cycle_does_not_start_after_an_unconfirmed_stop():
-    docker = _ScriptedDocker(stopped=False, starts=[True] * 10)
+async def test_cycle_retries_the_start_after_an_unconfirmed_stop(monkeypatch):
+    monkeypatch.setattr(mr.asyncio, "sleep", AsyncMock())
+    docker = _ScriptedDocker(stopped=False, starts=[False, True])
     await MonerodRestartBudget().cycle_after_tor_restart(docker, 0.0)
-    assert docker.calls == [("stop", "monerod")]
+    assert docker.calls == [("stop", "monerod")] + [("start", "monerod")] * 2
 
 
 async def test_a_held_shared_budget_spares_monerod_the_restart():
