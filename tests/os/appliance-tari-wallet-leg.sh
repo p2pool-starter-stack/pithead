@@ -83,7 +83,7 @@ mv config.json.tari-wallet-test config.json
     shipped_image=$(_ssh "grep -o 'ghcr.io/tari-project/minotari_console_wallet:[^ ]*' /data/pithead/docker-compose.yml" 2>/dev/null | tr -d '\r\n')
     if [ "$shipped_image" != "$expected_image" ]; then
         info "Tari wallet: the guest's compose ships '${shipped_image:-unknown}'; recreating the wallet with the pinned image (#2919)"
-        pin_log=$(_ssh "cd /data/pithead && printf 'services:\n  tari-wallet:\n    image: %s\n    stop_grace_period: 1m\n' '$expected_image' >/tmp/tari-wallet-pin.yml && up() { docker compose -f docker-compose.yml -f /tmp/tari-wallet-pin.yml up -d --no-deps tari-wallet; } && { up || { sleep 10; up; }; } 2>&1") || {
+        pin_log=$(_ssh "cd /data/pithead && printf 'services:\n  tari-wallet:\n    image: %s\n    stop_grace_period: 1m\n    cap_add: [KILL]\n' '$expected_image' >/tmp/tari-wallet-pin.yml && up() { docker compose -f docker-compose.yml -f /tmp/tari-wallet-pin.yml up -d --no-deps tari-wallet; } && { up || { sleep 10; up; }; } 2>&1") || {
             bad "Tari wallet: could not recreate the wallet with the pinned image (#2919)"
             printf '%s\n' "$pin_log" | tail -n 15 | os_redact_addr | sed 's/^/     | /'
         }

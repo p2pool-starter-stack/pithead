@@ -307,7 +307,7 @@ jq_assert "exactly 5 depends_on edges total (#565)" \
 jq_assert "tari-wallet healthcheck probes gRPC (#2498)" \
     '.services["tari-wallet"].healthcheck.test == ["CMD", "/wallet-config/wallet-healthcheck.sh"]'
 jq_assert "tari-wallet wrapper may repair its volume before dropping uid (#2454)" \
-    '.services["tari-wallet"] | .user == "0:0" and .cap_drop == ["ALL"] and ((.cap_add | sort) == (["CHOWN", "DAC_OVERRIDE", "SETUID", "SETGID"] | sort)) and .read_only == true'
+    '.services["tari-wallet"] | .user == "0:0" and .cap_drop == ["ALL"] and ((.cap_add | sort) == (["CHOWN", "DAC_OVERRIDE", "KILL", "SETUID", "SETGID"] | sort)) and .read_only == true'
 jq_assert "tari-wallet runs under an init that reaps and forwards signals (#2657)" '.services["tari-wallet"] | .init == true and .stop_grace_period == "1m0s"'
 jq_assert "tari console wallet pinned by digest (#1137)" \
     '.services["tari-wallet"].image == "ghcr.io/tari-project/minotari_console_wallet:v6.3.0-mainnet@sha256:f7ed5e6242d2ab8ec166a28cfcf588d24b1274ea7fad581c63066a030ce521fb"'

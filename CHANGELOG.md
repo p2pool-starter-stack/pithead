@@ -14,19 +14,22 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 ### Changed
 
 - Bump the Tari node and wallet to v6.3.0-mainnet, digest-pinned, and move the vendored gRPC schema
-  to the v6.3.0 tag (`c0055e8`). The wallet now handles SIGTERM, and its stop timeout rises from 10
-  to 60 seconds so the shutdown can finish instead of ending in SIGKILL (#2919, tari#8063); a wallet
-  that does not exit makes a stop, restart, upgrade or apply wait that long. Upstream removed the
-  template-registration and validator-eviction-proof RPCs, which no dashboard caller uses. The
-  v6.3.0 payout wallet migrates its database on first start, one way: it can mark previously
-  imported outputs invalid, and an older wallet cannot read the result. Going back to an earlier
-  Pithead version (an appliance slot fallback, or starting the kept previous directory on a Docker
-  install) is a downgrade of that database; recover by clearing the wallet volume and rescanning
-  from `tari.payout_scan_birthday`. The release that carries this pin must declare a data migration
-  (`PITHEAD_DATA_MIGRATION=true`) in its appliance bundle.
+  to the v6.3.0 tag (`c0055e8`). The wallet now shuts down on SIGTERM, and its stop timeout rises
+  from 10 to 60 seconds (#2919, tari#8063); a wallet that does not exit makes a stop, restart,
+  upgrade or apply wait that long. Upstream removed the template-registration and
+  validator-eviction-proof RPCs, which no dashboard caller uses. The v6.3.0 payout wallet migrates
+  its database on first start, one way: it can mark previously imported outputs invalid, and an
+  older wallet cannot read the result. Going back to an earlier Pithead version (an appliance slot
+  fallback, or starting the kept previous directory on a Docker install) is a downgrade of that
+  database; recover by clearing the wallet volume and rescanning from `tari.payout_scan_birthday`.
+  The release that carries this pin must declare a data migration (`PITHEAD_DATA_MIGRATION=true`) in
+  its appliance bundle.
 
 ### Fixed
 
+- Stopping the Tari payout wallet no longer has to end in SIGKILL: its container drops every
+  capability and lacked `KILL`, so its init could not pass the stop signal to the wallet. Compose
+  and the Quadlet unit now keep it (#2919).
 - The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
 
 ## [2.0.5] - 2027-01-04

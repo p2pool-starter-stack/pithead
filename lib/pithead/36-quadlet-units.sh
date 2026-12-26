@@ -224,7 +224,7 @@ Tmpfs=/tmp:size=32m,mode=1777
 PublishPort=127.0.0.1:18143:18143
 ReadOnly=true
 DropCapability=all
-AddCapability=CHOWN DAC_OVERRIDE SETUID SETGID
+AddCapability=CHOWN DAC_OVERRIDE SETUID SETGID KILL
 NoNewPrivileges=true
 RunInit=true
 StopTimeout=60

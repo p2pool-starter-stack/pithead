@@ -1042,11 +1042,12 @@ Monero one — owner-only `.env`, never logged or on a container command line, a
 Configuration editor/browser only as a masked sentinel; replacement requires typed `APPLY`. The
 running wallet necessarily receives the key. As an extra safeguard, because Tari has no key-import
 file, the three wallet secrets are delivered in an owner-only host file bind-mounted read-only into
-the wallet container, so their values never appear in `docker inspect`. The pinned wallet handles
-SIGTERM (Tari v6.3.0 carries the fix for [tari#8063](https://github.com/tari-project/tari/issues/8063)),
-and its container gets a 60 second stop timeout so the shutdown can finish without SIGKILL. The
-appliance test fails unless the stop takes under 75 seconds and the exit code is not 137 (SIGKILL),
-and records the code. It also requires the pinned wallet to reopen the same SQLite database
+the wallet container, so their values never appear in `docker inspect`. The pinned wallet shuts
+down on SIGTERM (Tari v6.3.0 carries the fix for [tari#8063](https://github.com/tari-project/tari/issues/8063)).
+The container keeps the `KILL` capability so that its init, which runs as root, can pass that signal
+to the wallet running as uid 1000, and its stop timeout is 60 seconds. The appliance test fails
+unless the stop takes under 75 seconds and the exit code is not 137 (SIGKILL), and records the
+code. It also requires the pinned wallet to reopen the same SQLite database
 after the stop, retain its nonempty public identity (compared by fingerprint without logging
 the address) and reported state, and provide readable logs with no database-integrity errors.
 Local Tari node only. Its restore point is a **birthday** (`tari.payout_scan_birthday`, days since
