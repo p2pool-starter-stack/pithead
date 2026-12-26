@@ -47,7 +47,7 @@ tari_wallet_stop_ok() {
     [ "$1" -eq 0 ] && [ "$2" -lt 75 ] && [ "$3" = false ]
 }
 tari_wallet_stop_graceful() {
-    [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ne 137 ]
+    [ "$1" = 0 ]
 }
 
 tari_wallet_swap_filter() {
@@ -183,7 +183,7 @@ mv config.json.tari-wallet-test config.json
     if tari_wallet_stop_graceful "$exit_code"; then
         ok "Tari wallet: the stop ended the wallet without SIGKILL, exit code ${exit_code} (#2919)"
     else
-        bad "Tari wallet: the stop exit code was '${exit_code:-unknown}'; 137 means the wallet outlasted the timeout after SIGTERM (#2919)"
+        bad "Tari wallet: the stop exit code was '${exit_code:-unknown}'; a wallet that shuts down on SIGTERM exits 0, and 137 means it was still running at the timeout (#2919)"
     fi
     _ssh "podman start tari-wallet" >/dev/null 2>&1 || bad "Tari wallet: the wallet did not start again after the stop (#2657)"
     deadline=$(($(date +%s) + 120))
@@ -225,7 +225,7 @@ _tari_wallet_self_test() {
     tari_wallet_stop_ok 1 2 false && f=$((f + 1))
     tari_wallet_stop_ok 0 2 '' && f=$((f + 1))
     tari_wallet_stop_graceful 0 || f=$((f + 1))
-    tari_wallet_stop_graceful 143 || f=$((f + 1))
+    tari_wallet_stop_graceful 143 && f=$((f + 1))
     tari_wallet_stop_graceful 137 && f=$((f + 1))
     tari_wallet_stop_graceful '' && f=$((f + 1))
     tari_wallet_stop_graceful abc && f=$((f + 1))
