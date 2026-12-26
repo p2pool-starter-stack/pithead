@@ -358,11 +358,9 @@ assert_rc "no in-flight flag is a silent no-op" "$?" "0"
 rm -rf "$_BNV3"
 
 echo "== wiring: only the window end consults the network advisory before spending the fallback (#4049) =="
-_BNV_TAIL=$(tail -n 2 "$ROOT/os/overlay/pithead-boot")
-assert_eq "the 16-minute window ends in the classifier, and only then in fail_boot" \
-    "$_BNV_TAIL" \
-    'if [ "$(gate_tor_transport_verdict)" = wedged ] && gate_network_advisory_commit; then exit 0; fi
-fail_boot "the stack never became healthy (serving + doctor + status)"'
+_BNV_TAIL=$(tail -n 1 "$ROOT/os/overlay/pithead-boot")
+assert_eq "the 16-minute window ends in fail_boot" "$_BNV_TAIL" \
+    'fail_boot "the stack never became healthy (serving + doctor + status)"'
 _BNV_UPF=$(sed -n '/^boot_up_failed()/,/^}/p' "$ROOT/os/overlay/pithead-boot")
 _BNV_L1=$(printf '%s\n' "$_BNV_UPF" | grep -n fail_boot_contended | head -1 | cut -d: -f1)
 _BNV_L3=$(printf '%s\n' "$_BNV_UPF" | grep -n '    fail_boot ' | head -1 | cut -d: -f1)
@@ -372,8 +370,9 @@ assert_eq "an up failure spends the fallback on the spot — only the end of the
     "$(printf '%s\n' "$_BNV_UPF" | grep -c gate_network_advisory_commit)" "0"
 assert_eq "the healthy pass publishes its verdict through the shared function, so both halves cannot drift" \
     "$(grep -c 'boot_publish_os_update_verdict "\$gate_advisory"' "$ROOT/os/overlay/pithead-boot")" "1"
-assert_eq "the window-timeout exit carries the classifier exactly once" \
-    "$(grep -c 'gate_network_advisory_commit' "$ROOT/os/overlay/pithead-boot")" "1"
+assert_eq "the reserve point is the only caller of the classifier" \
+    "$(grep -h 'gate_network_advisory_commit;' "$ROOT/os/overlay/pithead-boot" "$ROOT/os/overlay/pithead-boot-stack-health")" \
+    '    if [ "$(gate_tor_transport_verdict)" = wedged ] && gate_network_advisory_commit; then exit 0; fi'
 assert_eq "the certificate-only trigger stays exactly as #1265 wrote it (this change adds no other mid-loop advisory)" \
     "$(grep -c 'gate_blocked_only_by_cert; then' "$ROOT/os/overlay/pithead-boot")" "1"
 assert_eq "the boot gate's three-signal pass path is unchanged by this change (regression pin)" \

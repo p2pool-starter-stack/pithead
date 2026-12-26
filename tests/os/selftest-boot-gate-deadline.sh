@@ -112,8 +112,12 @@ for scenario in unhealthy early-timeout slow-dashboard slow-doctor slow-status s
             SECONDS=$((SECONDS + duration))
             case "$operation" in
             doctor)
-                printf '{"checks":[]}\n'
-                [ "$scenario" != slow-render ]
+                [ "$scenario" = slow-render ] || {
+                    printf '{"checks":[]}\n'
+                    return 0
+                }
+                printf '{"checks":[{"status":"fail","message":"The dashboard certificate does not cover: test"}]}\n'
+                return 1
                 ;;
             status)
                 case "$scenario" in
@@ -267,8 +271,8 @@ jq -e '.blocking == ["container dashboard: UNHEALTHY", "Health probe exceeded it
     [ ! -e "$scratch/late-commit" ] || fail 'a late network advisory marked the slot good'
     [ "$(boot_status_blocking)" = 'container dashboard: UNHEALTHY' ] || fail 'a late network advisory never read the status rows'
 )
-tail -n 2 "$ROOT/os/overlay/pithead-boot" >"$scratch/tail.sh"
-grep -q gate_network_advisory_commit "$scratch/tail.sh" || fail 'the production window end was not selected'
+{ echo 'gate_polling || true' && tail -n 1 "$ROOT/os/overlay/pithead-boot"; } >"$scratch/tail.sh"
+grep -q '^fail_boot ' "$scratch/tail.sh" || fail 'the production window end was not selected'
 window_end() {
     local curl_output=$1 curl_result=$2 doctor_result=$3 loop_reason=$4 remint=$5 result=0
     local network_fault='Monero node is NOT following the chain'
@@ -281,7 +285,7 @@ window_end() {
         rm -f "$BOOT_FAIL_COUNT"
         OS_INFLIGHT="$scratch/inflight.json"
         PITHEAD_REBOOT_CMD=true
-        gate_deadline=$((SECONDS + 60))
+        gate_deadline=$SECONDS gate_final_deadline=$((SECONDS + 60))
         gate_timeout_reason=$loop_reason
         gate_remint_state=$remint
         printf '{"checks":[{"status":"fail","message":"%s"}]}\n' "$network_fault" >"$BOOT_DOCTOR_JSON"

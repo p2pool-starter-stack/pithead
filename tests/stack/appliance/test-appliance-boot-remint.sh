@@ -200,7 +200,7 @@ gs_run() { # <doctor-exit> <status-exit> <code> <size> -> ready|held
     cat >"$GS/pithead" <<EOF
 #!/usr/bin/env bash
 case "\$1" in
-  doctor) exit $1 ;;
+  doctor) echo '{"checks":[]}'; exit $1 ;;
   status) exit $2 ;;
 esac
 EOF
@@ -227,7 +227,7 @@ assert_eq "doctor itself fails -> held, status is never consulted (cheaper-first
 cat >"$GS/pithead" <<'STARTING'
 #!/usr/bin/env bash
 case "$1" in
-  doctor) exit 0 ;;
+  doctor) echo '{"checks":[]}' ;;
   status) printf '  . dashboard     starting (health check pending)\n'; exit 0 ;;
 esac
 STARTING

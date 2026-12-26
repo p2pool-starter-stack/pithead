@@ -380,7 +380,8 @@ while gate_polling; do
         gate_progress="pithead-boot: Pithead is still starting ($(((gate_now - gate_wait_started + 59) / 60)) of about 16 minutes). Leave it powered on: if an update never becomes healthy, the machine goes back to the previous version by itself."
         echo "$gate_progress"
         for gate_console in /dev/tty1 /dev/ttyS0; do
-            [ -w "$gate_console" ] && { printf '%s\n' "$gate_progress" >"$gate_console"; } 2>/dev/null || true
+            [ -w "$gate_console" ] && [ "$gate_now" -lt "$((gate_final_deadline - 10))" ] || continue
+            printf '%s\n' "$gate_progress" | timeout --kill-after=1 1 tee "$gate_console" >/dev/null 2>&1 || true
         done
     fi
     gate_clock
@@ -388,5 +389,4 @@ while gate_polling; do
     [ "$gate_remaining" -le 10 ] || gate_remaining=10
     [ "$gate_remaining" -le 0 ] || sleep "$gate_remaining"
 done
-if [ "$(gate_tor_transport_verdict)" = wedged ] && gate_network_advisory_commit; then exit 0; fi
 fail_boot "the stack never became healthy (serving + doctor + status)"

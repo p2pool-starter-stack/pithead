@@ -14,20 +14,20 @@ gate_clock() {
 }
 gate_polling() {
     gate_clock
-    [ "$gate_now" -ge "$((gate_deadline - 2))" ] || return 0
+    [ "$gate_now" -ge "$((gate_deadline - 3))" ] || return 0
     # shellcheck disable=SC2154
     [ "$gate_deadline" -lt "$gate_final_deadline" ] || return 1
     gate_deadline=$gate_final_deadline
-    [ "$(gate_tor_transport_verdict)" != wedged ] || return 1
+    if [ "$(gate_tor_transport_verdict)" = wedged ] && gate_network_advisory_commit; then exit 0; fi
     gate_clock
-    [ "$gate_now" -lt "$((gate_deadline - 2))" ]
+    [ "$gate_now" -lt "$((gate_deadline - 3))" ]
 }
 gate_run() {
     local probe=$1 budget=$BOOT_GATE_PROBE_SECONDS result=0 remaining
     shift
     if [ -n "${gate_deadline:-}" ]; then
         gate_clock
-        remaining=$((gate_deadline - gate_now - 2))
+        remaining=$((gate_deadline - gate_now - 3))
         [ "$remaining" -gt 0 ] || {
             gate_timeout_reason=$probe
             return 124
@@ -134,8 +134,11 @@ boot_doctor() {
     }
     TMPDIR=$d gate_run doctor env PITHEAD_BOOT_GATE=1 ./pithead doctor --json >"$d/doctor.json" 2>/dev/null || result=$?
     case "$result" in
-    0 | 124 | 137) ;;
-    1) jq -e '.checks | type == "array"' "$d/doctor.json" >/dev/null 2>&1 || result=$GATE_UNAVAILABLE ;;
+    124 | 137) ;;
+    0 | 1)
+        jq -e --argjson rc "$result" '(.checks | type == "array") and ($rc == 0 or any(.checks[]; .status == "fail"))' \
+            "$d/doctor.json" >/dev/null 2>&1 || result=$GATE_UNAVAILABLE
+        ;;
     *) result=$GATE_UNAVAILABLE ;;
     esac
     gate_incomplete "$result" || mv -f -- "$d/doctor.json" "$BOOT_DOCTOR_JSON" || result=$GATE_UNAVAILABLE

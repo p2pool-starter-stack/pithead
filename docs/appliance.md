@@ -480,8 +480,8 @@ to the screen, serial console and journal, with a 16-minute health-gate deadline
 reminder to leave the machine powered on. The deadline starts after render and stack
 startup; it includes probes, certificate re-minting and pauses, and a clock correction during
 the wait neither shortens nor extends it. After 14 minutes 24 seconds the gate checks Tor. If Tor is
-running but not ready, the last 96 seconds go to the network-only decision described below; otherwise
-polling continues to the deadline. A refusal is logged within the 16 minutes even when the last
+running but not ready, it makes the network-only decision described below. If that does not commit the
+slot, polling continues to the deadline. A refusal is logged within the 16 minutes even when the last
 check hangs. Each diagnostic or
 re-mint command has a 30-second limit and a two-second forced-kill grace, shortened
 to the remaining time. The deadline governs the health verdict and repairs,
@@ -494,15 +494,15 @@ retried before the next dashboard request, and only an answer received after tha
 If a certificate re-mint fails or times out, the slot stays uncommitted until a later render
 completes and Caddy has restarted with any certificate that changed.
 
-When every remaining fault is this machine's network, the final decision can still commit the
+When every remaining fault is this machine's network, that decision commits the
 slot with the fault recorded. It needs a completed dashboard, doctor and status result, a Tor
 container that is running, and no repair outstanding. The gate's doctor leaves out the
 clearnet and Monero synchronization probes, which only warn, and tests its two Tor targets at the
 same time, so an outage of up to 15 seconds per request fits the 30-second limit.
 
 A failed gate records the failing checks and containers as the rollback cause, followed by the
-last command that timed out and the last one that returned no usable result, in the final check or the
-network-only check after it. The network-only check drops an earlier dashboard, doctor or
+last command that timed out and the last one that returned no usable result, in the last check
+that ran. The network-only check drops an earlier dashboard, doctor or
 status problem once that probe completes. A Tor check timeout is not recorded.
 A probe that does not complete does not erase the last completed result; fault rows it
 printed are added to that result. Console writes are

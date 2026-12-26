@@ -377,7 +377,7 @@ boot_progress_case() (
     rauc() { :; }
     sync() { :; }
     restore_data_floor_after_fallback() { :; }
-    timeout() { :; }
+    timeout() { [ "$1" = 1800 ] || command timeout "$@"; }
     gate_loop=$(sed -n '/^gate_wait_started=/,/^done$/p' "$ROOT/os/overlay/pithead-boot")
     gate_loop=${gate_loop//\/dev\/tty1/${3:-$SANDBOX/boot-progress-vga}}
     eval "${gate_loop//\/dev\/ttyS0/$SANDBOX/boot-progress-serial}"

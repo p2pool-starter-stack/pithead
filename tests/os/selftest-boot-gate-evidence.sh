@@ -12,9 +12,9 @@ fail() {
     exit 1
 }
 SOURCE="${BOOT_SOURCE:-$ROOT/os/overlay/pithead-boot}"
-sed -n '/^gate_wait_started=/,$p' "$SOURCE" >"$scratch/loop.sh"
-tail -n 2 "$SOURCE" >"$scratch/end.sh"
-[ -s "$scratch/loop.sh" ] && grep -q gate_network_advisory_commit "$scratch/end.sh" || fail 'the production gate was not selected'
+sed -n '/^gate_wait_started=/,$p' "$SOURCE" | sed 's|/dev/tty1 /dev/ttyS0|"$place/console"|' >"$scratch/loop.sh"
+{ echo 'gate_polling || true' && tail -n 1 "$SOURCE"; } >"$scratch/end.sh"
+[ -s "$scratch/loop.sh" ] && grep -q '^fail_boot ' "$scratch/end.sh" && grep -q 'in "$place/console"; do' "$scratch/loop.sh" || fail 'the production gate was not selected'
 
 stub() {
     { printf '#!/usr/bin/env bash\n' && cat; } >"$place/$1"
@@ -77,7 +77,7 @@ gate() (
     BOOT_GATE_CLOCK=${CLOCK:-/dev/null}
     sleep() { SECONDS=$((SECONDS + ${CLOCK_STEP:-$1})); }
     # shellcheck disable=SC2034
-    gate_deadline=60 gate_timeout_reason=${LOOP_TIMEOUT:-} gate_remint_state=${REMINT:-}
+    gate_deadline=20 gate_final_deadline=60 gate_timeout_reason=${LOOP_TIMEOUT:-} gate_remint_state=${REMINT:-}
     SECONDS=0
     [ "$1" = loop ] || SECONDS=20
     # shellcheck disable=SC1090
@@ -116,9 +116,16 @@ deadline_cases() {
     PROBE_SECONDS=30 refuses loop "$late doctor"
 
     begin 'slow slot that turns healthy inside the reserved time'
+    mkfifo "$place/console"
     stub do-doctor <<<'echo "{\"checks\":[]}"'
     stub bin/curl <<<'echo probe >>trace; [ "$(grep -c probe trace)" -ge 7 ] || exit 7; printf "401 0"'
     stub bin/docker <<<'case "$*" in inspect*) echo "running healthy" ;; *) echo cid ;; esac'
+    commits loop
+
+    begin 'Tor that is still starting at the reserve point'
+    stub do-doctor <<<'echo "{\"checks\":[]}"'
+    stub bin/docker <<<'case "$*" in inspect*) echo inspected >>trace; echo "running starting" ;; *) echo cid ;; esac'
+    stub do-status <<<'grep -q inspected trace || echo "  … tor starting (health check pending)"; echo "All expected services are up."'
     commits loop
 
     begin 'round that ends at the reserve point'
@@ -171,6 +178,12 @@ evidence_cases() {
     NO_PUBLISH="$place/doctor.json" refuses end "$none doctor"
     begin 'doctor that fails without a report'
     stub do-doctor <<<'exit 1'
+    refuses end "$none doctor"
+    begin 'doctor that passes without a report'
+    stub do-doctor <<<'exit 0'
+    refuses end "$none doctor"
+    begin 'doctor that fails without naming a check'
+    stub do-doctor <<<'echo "{\"checks\":[]}"; exit 1'
     refuses end "$none doctor"
 }
 
