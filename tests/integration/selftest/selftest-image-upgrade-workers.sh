@@ -59,3 +59,20 @@ failures=""
 eval "$forward_failure"
 [ -z "$failures" ]
 echo "image-upgrade stalled-miner diagnostic: PASS"
+
+echo "== image-upgrade workers and hashes in one reading =="
+hashes_wait="$(grep -F '"hashes resumed after image upgrade"' "$HERE/lib/live-gates.sh")"
+[ -n "$hashes_wait" ]
+wait_for() { shift 3 && "$@"; }
+SKIP_MINING_ASSERTS=0 EXPECTED_WORKERS=1 reading=""
+api_state() { printf '%s\n' "$reading"; }
+resumed() {
+    failures="" reading="$1"
+    eval "$hashes_wait"
+    [ -z "$failures" ]
+}
+# A miner that reconnected under a second before the poll is listed but not yet counted.
+if resumed '{"stratum":{"total_hashes":5},"proxy_workers":0}'; then exit 1; fi
+if resumed '{"stratum":{"total_hashes":0},"proxy_workers":1}'; then exit 1; fi
+resumed '{"stratum":{"total_hashes":5},"proxy_workers":1}'
+echo "image-upgrade workers and hashes in one reading: PASS"
