@@ -60,9 +60,34 @@ restore_member_allowed() {
 }
 
 restore_discard_stage() {
+    trap '' HUP INT TERM
     local stage="${RESTORE_STAGE_DIR:-}"
-    RESTORE_STAGE_DIR=""
+    restore_fixed_backups_finish rollback ||
+        warn "Restore could not put some previous files back — they are kept beside their original names as .restore-old copies."
     [ -z "$stage" ] || rm -rf -- "$stage"
+    RESTORE_STAGE_DIR=""
+}
+
+restore_fixed_backups_finish() {
+    local entry path backup rc=0 action="$1"
+    [ "${RESTORE_FIXED_KEEP:-}" != 1 ] || action=keep
+    [ "$action" != keep ] || RESTORE_FIXED_KEEP=1
+    for entry in ${RESTORE_FIXED_BACKUPS[@]+"${RESTORE_FIXED_BACKUPS[@]}"}; do
+        path="${entry%%$'\t'*}" backup="${entry#*$'\t'}"
+        if [ "$action" = keep ]; then
+            [ -z "$backup" ] || sudo rm -f -- "$backup" || warn "Could not remove $backup, the copy of $path from before the restore — delete it by hand."
+        elif [ -n "$backup" ]; then
+            [ -e "$backup" ] || continue
+            sudo mv -f -- "$backup" "$path" || {
+                rc=1
+                warn "Restore could not put $path back — it is kept as $backup."
+            }
+        else
+            sudo rm -f -- "$path" || warn "Restore could not remove $path, which it had added — it still holds the archive's version."
+        fi
+    done
+    RESTORE_FIXED_BACKUPS=() RESTORE_FIXED_KEEP=""
+    return "$rc"
 }
 
 restore_destination_safe() { # <path> <file|dir>
@@ -147,7 +172,7 @@ DASHBOARD_AUTH_PW_FP dashfp
 DASHBOARD_AUTH_HASH_B64 bcrypt
 DEPLOYMENT_COMPLETED bool
 EOF
-    if ! PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_FILE="$staged_cfg" PITHEAD_ENV_FILE="$seed" PITHEAD_CADDY_FILE="$staged_caddy" \
+    if ! PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=1 PITHEAD_CONFIG_FILE="$staged_cfg" PITHEAD_ENV_FILE="$seed" PITHEAD_CADDY_FILE="$staged_caddy" \
         bash -c 'source "$1" && parse_and_validate_config >/dev/null && load_preserved_state && DEPLOYMENT_COMPLETED=$(env_get DEPLOYMENT_COMPLETED) && resolve_dashboard_host && render_env "$PITHEAD_ENV_DRYRUN" >/dev/null && mv -f -- "$PITHEAD_ENV_DRYRUN" "$ENV_FILE" && generate_caddyfile "$PITHEAD_CADDY_FILE" false >/dev/null' \
         _ "${BASH_SOURCE[0]}"; then
         rm -f -- "$seed" "$staged_caddy"
@@ -189,13 +214,11 @@ restore_stage_archive() { # <archive> <encrypted:0|1> <passphrase>
         restore_discard_stage
         error "$err"
     fi
-    # Validate against the archive's own .env: the live one belongs to another render, so a dashboard
-    # password that differs from it would force a Caddy rehash that this read-only check must not need.
     if [ ! -f "$staged_cfg" ] || [ ! -f "$staged_env" ] || { [ -e "$staged_caddy" ] && [ ! -f "$staged_caddy" ]; } ||
-        ! err=$(PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_FILE="$staged_cfg" PITHEAD_ENV_FILE="$staged_env" RESTORE_PATH_FILE="$paths_file" bash -c \
+        ! err=$(PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=1 PITHEAD_CONFIG_FILE="$staged_cfg" PITHEAD_ENV_FILE="$staged_env" RESTORE_PATH_FILE="$paths_file" bash -c \
             "source '${BASH_SOURCE[0]}' && parse_and_validate_config >/dev/null && printf '%s\\0' \"\$MONERO_DIR\" \"\$TARI_DIR\" \"\$P2POOL_DIR\" \"\$TOR_DATA_DIR\" \"\$DASHBOARD_DIR\" >\"\$RESTORE_PATH_FILE\"" 2>&1); then
         restore_discard_stage
-        error "Archive does not contain a valid Pithead configuration — nothing was restored. ${err:0:240}"
+        error "Archive does not contain a valid Pithead configuration — nothing was restored. $(tail -c 500 <<<"$err")"
     fi
 
     RESTORE_ALLOWED_DIRS=()
@@ -255,7 +278,8 @@ restore_recheck_destinations() {
 }
 
 restore_commit_stage() {
-    local path rel owner_uid owner_gid
+    local path rel owner_uid owner_gid backup
+    RESTORE_FIXED_BACKUPS=() RESTORE_FIXED_KEEP=""
     if ! owner_uid=$(id -u "$REAL_USER") || ! owner_gid=$(id -g "$REAL_USER"); then
         restore_discard_stage
         error "Restore could not resolve the invoking operator's ownership — nothing was restored."
@@ -264,8 +288,15 @@ restore_commit_stage() {
         rel="${path#/}"
         local mode=600
         [ "$path" != "$PWD/Caddyfile" ] || mode=644
-        [ ! -e "$RESTORE_STAGE_DIR/$rel" ] ||
-            sudo_install_file "$RESTORE_STAGE_DIR/$rel" "$path" "$mode" "$owner_uid:$owner_gid" || {
+        [ -e "$RESTORE_STAGE_DIR/$rel" ] || continue
+        backup=""
+        if [ -e "$path" ] && ! { backup=$(sudo mktemp "$path.restore-old.XXXXXXXXXX") && sudo cp -a -- "$path" "$backup"; }; then
+            [ -z "$backup" ] || sudo rm -f -- "$backup" || warn "Could not remove $backup, a partial copy of $path — delete it by hand."
+            restore_discard_stage
+            error "Restore could not keep a copy of $path — nothing more was restored."
+        fi
+        RESTORE_FIXED_BACKUPS+=("$path"$'\t'"$backup")
+        sudo_install_file "$RESTORE_STAGE_DIR/$rel" "$path" "$mode" "$owner_uid:$owner_gid" || {
             restore_discard_stage
             error "Restore failed while committing $path; inspect the destination before retrying."
         }
@@ -286,8 +317,7 @@ restore_commit_stage() {
             error "Restore failed while committing $path; inspect the destination before retrying."
         }
     done
-    # The archive wins ordinary collisions, but Tor's circuit history must never survive a
-    # restore. Its onion keys are separate files and remain untouched.
+    restore_fixed_backups_finish keep
     sudo rm -f -- "${RESTORE_ALLOWED_DIRS[3]}/state" || {
         restore_discard_stage
         error "Restore committed data but could not discard Tor circuit state; keep the stack stopped and remove the state before starting Tor."

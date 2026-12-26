@@ -67,7 +67,7 @@ db_run() {
         cd "$DB/work" || exit
         rm -f support-bundle-*.zip
         export PATH="$DB/bin:$PATH" PITHEAD_APPLIANCE=0 DB_ADDR DB_ONION DB_DOCKER_LOG="$DB/docker.log"
-        # shellcheck disable=SC1090
+        # shellcheck source=/dev/null
         source "$STACK"
         set +e
         log() { :; }
@@ -193,7 +193,7 @@ mkdir -p "$SW/eng/bin" "$SW/eng/tmp"
 printf '#!/bin/sh\necho "cannot connect to the podman socket at tcp://192.168.77.5:2376" >&2\nexit 125\n' >"$SW/eng/bin/podman"
 chmod +x "$SW/eng/bin/podman"
 (
-    # shellcheck disable=SC1090
+    # shellcheck source=/dev/null
     source "$ROOT/pithead" >/dev/null 2>&1
     container_engine() { echo podman; }
     PATH="$SW/eng/bin:$PATH" bundle_support_container_logs "$SW/eng/tmp" 1024 "2026-11-26T00:00:00Z" "2026-11-26T23:59:59Z"
@@ -203,7 +203,7 @@ assert_not_contains "…with the engine's address redacted" "$(cat "$SW/eng/tmp/
 
 echo "== support bundle: a journal over the cap keeps every boot and names what it dropped (#4595) =="
 (
-    # shellcheck disable=SC1090
+    # shellcheck source=/dev/null
     source "$ROOT/pithead" >/dev/null 2>&1
     bundle_support_cap_py >"$SW/cap.py"
 )

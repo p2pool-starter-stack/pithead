@@ -34,32 +34,43 @@ bundle_build_evidence() { # [log-path]
     tail -n "$BUNDLE_LOG_TAIL" "$log" | _bundle_mask | sed 's/^/     | /'
 }
 
-# The bench registry is topology and this dump is the first thing that puts build-log lines on the
-# battery's STDOUT (until now they only ever reached the file). build-image.sh writes the host and
-# the CA path outright — "the image will provision from $TEST_REGISTRY (TLS, CA $PITHEAD_REGISTRY_CA)"
-# — and a pull failure repeats the host in every ref it names, which is exactly the tail this
-# prints. Masked from the environment rather than by pattern: the value is right there, and a
-# pattern for "a host:port that might be a registry" would both miss and over-match.
-#
-# The ref itself survives the mask, because WHICH ref failed is the diagnostic and the host is not.
-# Unset variables mask nothing, so a ghcr.io build is untouched.
-#
-# NO REGEX HERE — the `sed` on the indent line above is a fixed program with no input interpolated
-# into it, which is the whole difference. The needle is a literal that arrives from the environment,
-# and putting it in a `s|…|…|` expression made the value's own characters part of the program. Measured, not
-# feared: a `|` ended the substitution early, sed exited with "bad flag in substitute command" and
-# the WHOLE TAIL was dropped — a header with nothing under it, evidence turned back into the
-# silence this file exists to remove. A `\` or a `[` was worse because it was quiet: `reg[1]:5000`
-# is a character class matching `reg1:5000`, so the mask missed the literal and the raw host went
-# out masked-looking but intact. Bash's `${var//"$needle"/…}` takes the needle literally when the
-# pattern is quoted (true back to bash 3.2, which is what macOS still ships), so no character in
-# the value can change what the replacement does.
 _bundle_mask() {
-    local line
+    local line host prefix rest tail addr needle
+    host=${PITHEAD_REGISTRY:-}
+    host=${host%%/*}
+    case "$host" in
+    *:*) host=${host%:*} ;;
+    esac
     while IFS= read -r line || [ -n "$line" ]; do
-        [ -z "${PITHEAD_REGISTRY:-}" ] || line=${line//"$PITHEAD_REGISTRY"/'<registry>'}
         [ -z "${PITHEAD_REGISTRY_CA:-}" ] || line=${line//"$PITHEAD_REGISTRY_CA"/'<registry-ca>'}
         [ -z "${PITHEAD_REGISTRY_COSIGN_PUB:-}" ] || line=${line//"$PITHEAD_REGISTRY_COSIGN_PUB"/'<registry-cosign-pub>'}
+        [ -z "${PITHEAD_REGISTRY:-}" ] || line=${line//"$PITHEAD_REGISTRY"/'<registry>'}
+        [ -z "$host" ] || line=${line//"$host"/'<registry>'}
+        prefix=''
+        rest=$line
+        while [[ $rest == *'lookup '*' on '* ]]; do
+            tail=${rest#*'lookup '*' on '}
+            prefix+=${rest%"$tail"}
+            addr=${tail%%[[:space:]]*}
+            rest=${tail#"$addr"}
+            prefix+='<address>'
+        done
+        line="$prefix$rest"
+        for needle in 'dial tcp ' 'dial tcp: ' 'dial udp ' 'dial udp: ' 'read udp ' 'write udp ' 'read tcp ' 'write tcp '; do
+            prefix=''
+            rest=$line
+            while [[ $rest == *"$needle"* ]]; do
+                tail=${rest#*"$needle"}
+                prefix+=${rest%"$tail"}
+                rest=$tail
+                addr=${rest%%[[:space:]]*}
+                if [ -n "$addr" ] && [ "$addr" != 'lookup' ]; then
+                    rest=${rest#"$addr"}
+                    prefix+='<address>'
+                fi
+            done
+            line="$prefix$rest"
+        done
         printf '%s\n' "$line"
     done
 }
@@ -74,17 +85,11 @@ _bundle_build_evidence_self_test() {
     out=$(bundle_build_evidence "$dir/empty.log")
     case "$out" in *'ran and wrote nothing'*) ;; *) f=$((f + 1)) ;; esac
     case "$out" in *'never ran'* | *'---'*) f=$((f + 1)) ;; esac
-    # The clip must keep the END of the log. A head would show the build's banner and hide the
-    # error, which is the same nothing the row reported before.
     seq 1 100 | sed 's/^/line /' >"$dir/full.log"
     out=$(BUNDLE_LOG_TAIL=5 bundle_build_evidence "$dir/full.log")
     case "$out" in *'| line 100'*) ;; *) f=$((f + 1)) ;; esac
     case "$out" in *'line 1 '* | *'| line 1'$'\n'*) f=$((f + 1)) ;; esac
     case "$out" in *'last 5 of 100 lines'*) ;; *) f=$((f + 1)) ;; esac
-    # The mask. Asserted on the RAW value being ABSENT, not on the marker being present: a mask
-    # that emitted the marker while leaving the host beside it would pass a marker-only check.
-    # The fixture carries a SIBLING line with no registry in it, so a mask that redacted
-    # everything would also fail — narrowness needs something nearby that must survive.
     {
         printf 'the image will provision from bench.invalid:5000 (TLS, CA /srv/pki/bench-ca.crt)\n'
         printf 'Error: initializing source docker://bench.invalid:5000/pithead-dashboard:v9: no route\n'
@@ -97,16 +102,9 @@ _bundle_build_evidence_self_test() {
     case "$out" in *'<registry>/pithead-dashboard:v9'*) ;; *) f=$((f + 1)) ;; esac
     case "$out" in *'<registry-ca>'*) ;; *) f=$((f + 1)) ;; esac
     case "$out" in *'ghcr.io/p2pool-starter-stack/pithead-dashboard:v9'*) ;; *) f=$((f + 1)) ;; esac
-    # Unset variables must mask nothing at all, or a public-registry build loses its diagnostics.
     out=$(bundle_build_evidence "$dir/reg.log")
     case "$out" in *bench.invalid:5000/pithead-dashboard:v9*) ;; *) f=$((f + 1)) ;; esac
     case "$out" in *'<registry>'*) f=$((f + 1)) ;; esac
-    # HOSTILE VALUES. A control that only ever sees `bench.invalid:5000` is green by construction
-    # against the defect class that actually bit: the needle comes from the environment, and under
-    # `sed` its own characters became part of the program. `|` dropped the entire tail; `\` and `[`
-    # leaked the raw host while still looking masked. Each value is asserted four ways, because any
-    # one alone can be satisfied by a broken mask — no leak, no lost tail, the mask present, and a
-    # sibling line with no registry in it still there so a mask that ate everything fails too.
     local reg
     for reg in 'bench.invalid:5000' 'a|b:5000' 'a&b:5000' 'a\b:5000' 'reg[1]:5000' 'r*g:5000' \
         'reg?:5000' 'a b:5000' 'a.c:5000'; do
@@ -115,11 +113,39 @@ _bundle_build_evidence_self_test() {
             printf 'unrelated ghcr.io/p2pool-starter-stack line\n'
         } >"$dir/hostile.log"
         out=$(PITHEAD_REGISTRY="$reg" bundle_build_evidence "$dir/hostile.log")
-        case "$out" in *"$reg"*) f=$((f + 1)) ;; esac                                    # the raw value leaked
-        case "$out" in *'<registry>/pithead-dashboard:v9'*) ;; *) f=$((f + 1)) ;; esac   # masked, ref kept
-        case "$out" in *'ghcr.io/p2pool-starter-stack line'*) ;; *) f=$((f + 1)) ;; esac # sibling survived
-        case "$out" in *'--- last '*) ;; *) f=$((f + 1)) ;; esac                         # the tail is still there
+        case "$out" in *"$reg"*) f=$((f + 1)) ;; esac
+        case "$out" in *'<registry>/pithead-dashboard:v9'*) ;; *) f=$((f + 1)) ;; esac
+        case "$out" in *'ghcr.io/p2pool-starter-stack line'*) ;; *) f=$((f + 1)) ;; esac
+        case "$out" in *'--- last '*) ;; *) f=$((f + 1)) ;; esac
     done
+    {
+        printf 'lookup bench.invalid on 192.0.2.10:53: no such host\n'
+        printf 'dial tcp 192.0.2.10:5000: connect: connection refused\n'
+        printf 'lookup other.invalid on 198.51.100.20:53: no such host\n'
+        printf 'dial tcp: lookup other.invalid on 198.51.100.20:53: no such host\n'
+        printf 'dial tcp [2001:db8::1]:5000: connect: connection refused\n'
+        printf 'dial tcp 192.0.2.30:5000: refused; dial tcp 192.0.2.31:5000: refused\n'
+        printf 'lookup a.invalid on 192.0.2.32:53: i/o timeout; lookup b.invalid on 192.0.2.33:53: read on socket\n'
+        printf 'lookup c.invalid on 192.0.2.34:53: read udp 203.0.113.5:4000->192.0.2.34:53: i/o timeout\n'
+        printf 'write udp 203.0.113.6:1->192.0.2.35:53; read tcp 203.0.113.7:2->192.0.2.36:443; write tcp 203.0.113.8:3->192.0.2.37:443\n'
+        printf 'unrelated line naming ghcr.io/p2pool-starter-stack/pithead-dashboard:v9\n'
+    } >"$dir/resolver.log"
+    out=$(PITHEAD_REGISTRY=bench.invalid:5000 bundle_build_evidence "$dir/resolver.log")
+    case "$out" in *bench.invalid*) f=$((f + 1)) ;; esac
+    case "$out" in *192.0.2.10*) f=$((f + 1)) ;; esac
+    case "$out" in *198.51.100.20*) f=$((f + 1)) ;; esac
+    case "$out" in *192.0.2.3*) f=$((f + 1)) ;; esac
+    case "$out" in *203.0.113.*) f=$((f + 1)) ;; esac
+    case "$out" in *2001:db8::1*) f=$((f + 1)) ;; esac
+    case "$out" in *'<address>'*) ;; *) f=$((f + 1)) ;; esac
+    case "$out" in *'ghcr.io/p2pool-starter-stack/pithead-dashboard:v9'*) ;; *) f=$((f + 1)) ;; esac
+    printf 'CA /srv/bench.invalid/ca.crt key /srv/bench.invalid/cosign.pub\n' >"$dir/paths.log"
+    out=$(PITHEAD_REGISTRY=bench.invalid:5000 PITHEAD_REGISTRY_CA=/srv/bench.invalid/ca.crt \
+        PITHEAD_REGISTRY_COSIGN_PUB=/srv/bench.invalid/cosign.pub bundle_build_evidence "$dir/paths.log")
+    case "$out" in *'CA <registry-ca> key <registry-cosign-pub>'*) ;; *) f=$((f + 1)) ;; esac
+    printf 'lookup bench.invalid on 192.0.2.40:53: dial udp 192.0.2.40:53: unreachable; dial udp: 192.0.2.41:53\n' >"$dir/ns.log"
+    out=$(PITHEAD_REGISTRY=bench.invalid/ops bundle_build_evidence "$dir/ns.log")
+    case "$out" in *bench.invalid* | *192.0.2.4*) f=$((f + 1)) ;; esac
     rm -rf "$dir"
     [ "$f" -eq 0 ] || {
         printf 'bundle-build-evidence self-test FAILED: %s checks\n' "$f"
