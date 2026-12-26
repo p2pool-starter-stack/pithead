@@ -7,6 +7,7 @@ class TestRunIteration:
         """Drive a single loop iteration with the given per-node sync signals."""
         worker_client = MagicMock()
         worker_client.get_stats = AsyncMock(return_value={})
+        worker_client.is_local_miner = MagicMock(return_value=False)
         tari_client = MagicMock()
         tari_client.get_sync_status = AsyncMock(return_value=tari_sync)
         tari_client.close = AsyncMock()
@@ -56,6 +57,7 @@ class TestRunIteration:
 
         worker_client = MagicMock()
         worker_client.get_stats = AsyncMock(return_value={})
+        worker_client.is_local_miner = MagicMock(return_value=False)
         tari_client = MagicMock()
         tari_client.get_sync_status = AsyncMock(
             return_value={"is_syncing": False, "reachable": True}
@@ -131,6 +133,7 @@ class TestRunIteration:
 
         worker_client = MagicMock()
         worker_client.get_stats = AsyncMock(return_value={})
+        worker_client.is_local_miner = MagicMock(return_value=False)
         tari_client = MagicMock()
         tari_client.get_sync_status = AsyncMock(
             return_value={"is_syncing": False, "reachable": True}
@@ -184,6 +187,7 @@ class TestRunIteration:
 
         worker_client = MagicMock()
         worker_client.get_stats = AsyncMock(return_value={})
+        worker_client.is_local_miner = MagicMock(return_value=False)
         tari_client = MagicMock()
         tari_client.get_sync_status = AsyncMock(
             return_value={
@@ -304,6 +308,7 @@ class TestRunIteration:
         svc, sm, proxy = _make_service()
         worker_client = MagicMock()
         worker_client.get_stats = AsyncMock(return_value={})
+        worker_client.is_local_miner = MagicMock(return_value=False)
         tari_client = MagicMock()
         tari_client.get_sync_status = AsyncMock(return_value={})
 
