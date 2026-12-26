@@ -595,11 +595,6 @@ assert_contains "doctor reads the daemon, not the PID 1 wrapper shell (#4159)" \
 assert_contains "doctor reads PID 1 of an image without the proc link (#4159)" \
     "$(P2POOL_NO_PROC_LINK=1 dr273 'p2pool --host 172.28.0.26 --rpc-port 18081 --mini')" "STALE p2pool image"
 
-# tor wrapper entrypoint: opt-in dashboard hidden service (#343). The HiddenService block is appended
-# to the rendered torrc ONLY when DASHBOARD_ONION_ENABLED=true, targeting the bridge gateway
-# (NETWORK_PREFIX.1) where Caddy binds the auth-gated onion vhost. pithead's caddy/client-auth side is
-# covered above; this exercises the real container entrypoint's branch + the .1 substitution with a
-# stub `tor` on PATH and the repo torrc.template (via the TORRC_TEMPLATE seam).
 TOR_ENTRY="$ROOT/build/tor/entrypoint.sh"
 tor_torrc() { # <DASHBOARD_ONION_ENABLED> [COMPOSE_PROFILES] [P2POOL_PORT] -> rendered torrc
     local d

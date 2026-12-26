@@ -135,13 +135,6 @@ ${redirects_off:+    auto_https disable_redirects
 }
 "
 
-    # The site addresses — and the certificate's SAN list — now come from ONE shared builder
-    # (appliance_site_names, #1132): a name Caddy serves and a name the certificate covers can no
-    # longer drift apart the way they did when each kept its own copy of this expansion. DIY
-    # serves the one host the operator reaches it by; the appliance expands to every address it
-    # answers on unless dashboard.host is pinned, in which case it stays single on purpose — see
-    # appliance_site_names for the full rule, the SLAAC-leak guard, and the bridge-gateway
-    # exclusion (a stray site block on that address makes Caddy refuse the whole file).
     local site_hosts
     site_hosts=$(appliance_site_names)
     _site_addresses() { # $1 scheme — "https://a, https://b" from $site_hosts
@@ -270,10 +263,6 @@ $(_bind_line)
     : >"$target"
     printf '%s\n' "$global_block" >>"$target"
     [ -n "$redirect_block" ] && printf '%s' "$redirect_block" >>"$target"
-    # The appliance hands its ONE certificate to Caddy — the same file the setup page served, so
-    # the operator's trust decision survives the handoff. Without this the wizard's cert is
-    # replaced by Caddy's own at the exact moment provisioning succeeds, and the browser that
-    # trusted the first one refuses the second: the setup page appears to die on success.
     local tls_line="    tls internal" tlsd
     if is_appliance; then
         # MINT IT HERE, every render — never gated on "missing". The certificate was previously

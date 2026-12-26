@@ -359,7 +359,6 @@ WantedBy=multi-user.target
 EOF
     done
 
-    # Payout env reaches the dashboard only under a payout profile, so the payout-off unit matches its fixture.
     local payout_env=""
     case ",$profiles," in
     *,payout_confirm,*) payout_env=" PAYOUT_CONFIRM_ENABLED=true MONERO_WALLET_RPC_URL=http://127.0.0.1:18082/json_rpc WALLET_RPC_USERNAME=wallet $(_qenvq WALLET_RPC_PASSWORD)" ;;

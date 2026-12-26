@@ -178,7 +178,6 @@ class TestAccessSummary:
         assert summary["entries"] == []
 
     def test_hostile_uri_and_user_neutralized(self, access_log):
-        # RED-THEN-GREEN guard: the URI and attempted username are attacker-chosen bytes.
         access_log.write_text(access_line(uri="/%3Cscript%3E" + XSS, user=XSS) + "\n")
         payload = json.dumps(audit_service.access_summary(now=2000.0))
         assert "<" not in payload and ">" not in payload
