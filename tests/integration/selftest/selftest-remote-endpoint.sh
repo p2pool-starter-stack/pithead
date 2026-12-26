@@ -56,8 +56,6 @@ assert_contains "skip still names --remote-monero-host" "$SKIP_REASON" "--remote
 
 echo "== run.sh refuses a host:port string for --remote-monero-host (#1491) =="
 
-# Assert the REASON, not the exit code: run.sh also exits non-zero for "no --host/--local", so an
-# rc-only case passes whether or not the host:port guard exists at all.
 out=$(bash "$HERE/../run.sh" --remote-monero-host 10.0.0.5:18081 2>&1)
 assert_rc "host:port is refused" "$?" "2"
 assert_contains "refusal explains the bare-host rule" "$out" "BARE private IP address"

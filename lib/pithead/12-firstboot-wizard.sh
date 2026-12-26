@@ -392,15 +392,9 @@ firstboot_wizard() {
                 local kept_copy=0
                 if wizard_setup_failed "$setup_rc"; then kept_copy=1; fi
                 prepare_wizard_spool "$spool" || return 1
-                # The reopened page gets BOTH halves of a usable retry: the reason it failed, and
-                # the configuration that failed — nobody re-pastes a 95-character address the
-                # machine still holds. The accept path wiped the spool, so both are restored here.
                 grep -a "\[ERROR\]" "$setup_log" | tail -n 1 | tr -d '[:cntrl:]' | tail -c 500 | wizard_spool_publish "$spool" error.txt cat
                 [ -n "$(wizard_spool_read "$spool" error.txt)" ] || printf 'Provisioning failed — see the machine console for detail.' | wizard_spool_publish "$spool" error.txt cat
                 wizard_spool_publish "$spool" setup-failed true || return 1
-                # Prefill from what THIS run failed on. The copy when it was made, the live file
-                # otherwise — never a config.json.failed left by an earlier attempt, which would
-                # hand the operator back answers they had already moved past.
                 if [ "$kept_copy" -eq 1 ]; then
                     wizard_spool_publish "$spool" last-attempt.json jq -c . "$PWD/config.json.failed" 2>/dev/null || true
                 elif [ -f "$PWD/config.json" ]; then

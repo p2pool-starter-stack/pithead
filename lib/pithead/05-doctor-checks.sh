@@ -120,7 +120,7 @@ check_appliance_firewall_optout() {
 check_monero_remote_host() {
     local host refusal
     host=$(jq -r 'select(.monero.mode == "remote") | .monero.remote.host // empty' "$CONFIG_FILE" 2>/dev/null) || return 0
-    [ -n "$host" ] && refusal=$(monero_remote_host_refusal "$host") || return 0
+    is_valid_host "$host" && refusal=$(monero_remote_host_refusal "$host") || return 0
     dr_warn "$refusal"
 }
 

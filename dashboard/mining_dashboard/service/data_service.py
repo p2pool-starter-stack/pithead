@@ -269,7 +269,7 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                         self._last_monero_sync = {
                             k: monero_sync[k] for k in ("percent", "current", "target")
                         }
-                    if network_stats.get("height", 0) == 0:
+                    if network_stats.get("height", 0) == 0 and not monero_sync.get("refused"):
                         monero_sync["is_syncing"] = True
                         if "percent" not in monero_sync:
                             # An RPC blip mid-sync must not reset the card: monerod grinding

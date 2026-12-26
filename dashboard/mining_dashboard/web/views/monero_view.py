@@ -2,6 +2,7 @@
 and whether it is at the tip with peers."""
 
 from mining_dashboard.helper.utils import format_duration
+from mining_dashboard.service.health.node_alert import REFUSED_REASON
 
 HEALTH_TIP = (
     "Green means monerod is synchronized at the network tip with outgoing peers and its height "
@@ -26,8 +27,7 @@ def _health(health):
         health = {**health, "reasons": ["Node is syncing — no at-tip verdict"]}
     elif level == "unknown":
         why = (
-            "Not read: monero.remote.host is not a private IP address. "
-            "Set the node's private IP address on the Configuration view"
+            f"Not read: {REFUSED_REASON}"
             if health.get("refused")
             else "Node not answering — see its down status"
             if health.get("reachable") is False
