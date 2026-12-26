@@ -1,11 +1,6 @@
-"""Stack topology (#170): every node and edge of the stack's wiring for the topology panel.
-
-The same config knobs as the egress posture in ``egress.py``, drawn as a graph. The summary is the
-posture's, verbatim, so the panel and the egress list can never disagree about a leak.
-"""
-
 from mining_dashboard.config import config
 from mining_dashboard.service.network.egress import (
+    _project_donation_knobs,
     _shared_knobs,
     _sync_pending,
     _xvb_standby_route,
@@ -43,18 +38,15 @@ def compute_topology(
     telegram_enabled,
     price_feed_enabled=False,
     notify_sinks_enabled=False,
-    notify_tor=True,
     notify_sinks_private=False,
     xvb_standby_source="",
     tor_auto_heal=False,
     local_miner_enabled=False,
     tari_explorer=False,
     host_audit_loaded=False,
+    project_donation_route=None,
+    project_donation_note="",
 ):
-    """Pure derivation of the stack topology. ``kind`` is ``ingress``, ``egress``, ``p2p``
-    (bidirectional — egress *and* onion ingress for the P2P daemons), or ``internal`` (host-only
-    plumbing, hidden until expanded). The summary is shared verbatim with the egress list.
-    """
     posture = compute_egress_posture(
         firewall=firewall,
         p2pool_clearnet=p2pool_clearnet,
@@ -69,14 +61,15 @@ def compute_topology(
         telegram_enabled=telegram_enabled,
         price_feed_enabled=price_feed_enabled,
         notify_sinks_enabled=notify_sinks_enabled,
-        notify_tor=notify_tor,
         notify_sinks_private=notify_sinks_private,
         xvb_standby_source=xvb_standby_source,
         tor_auto_heal=tor_auto_heal,
         tari_explorer=tari_explorer,
+        project_donation_route=project_donation_route,
+        project_donation_note=project_donation_note,
     )
     xvb = _xvb_route(xvb_enabled, xvb_tor)
-    sinks = _notify_route(notify_sinks_enabled, notify_tor, notify_sinks_private)
+    sinks = _notify_route(notify_sinks_enabled, notify_sinks_private)
     standby = _xvb_standby_route(xvb_standby_source)
     sidechain = CLEARNET if p2pool_clearnet else TOR
     monero_kind = "internal" if monero_route == LOCAL else "egress"
@@ -93,6 +86,20 @@ def compute_topology(
             else []
         ),
         edge("xmrig-proxy", ext_node(xvb), xvb, "XvB donation", "egress"),
+        *(
+            [
+                edge(
+                    "xmrig-proxy",
+                    ext_node(project_donation_route),
+                    project_donation_route,
+                    "Project donation"
+                    + (f" ({project_donation_note})" if project_donation_note else ""),
+                    "egress",
+                )
+            ]
+            if project_donation_route is not None
+            else []
+        ),
         edge("dashboard", "tor", TOR, "update check", "egress"),
         edge("dashboard", "tor", TOR if xvb_enabled else INACTIVE, "XvB stats", "egress"),
         edge("dashboard", "tor", TOR if tor_auto_heal else INACTIVE, "Tor egress probe", "egress"),
@@ -171,6 +178,7 @@ def compute_topology(
             (link["from"] in ("monerod", "tari") and link.get("label") == "clearnet IBD")
             or (link["from"] == "p2pool" and link.get("label") == "sidechain P2P")
             or (link["from"] == "xmrig-proxy" and link.get("label") == "XvB donation")
+            or (link["from"] == "xmrig-proxy" and link.get("label") == "Project donation")
         ):
             link["chosen_clearnet"] = True
         elif link["from"] != "dashboard" and firewall:
@@ -206,5 +214,6 @@ def topology_from_config():
         xvb_standby_source=config.XVB_STANDBY_SOURCE,
         local_miner_enabled=config.local_miner_enabled(),
         host_audit_loaded=host_audit_state()["loaded"],
+        **_project_donation_knobs(),
         **_shared_knobs(),
     )

@@ -25,7 +25,15 @@ out=$(sed -n '/^if in_block 4; then$/,/^fi$/p' "$SB_RUN" |
 assert_eq "independent round trips have a separate block and retain mask/audit order" "$out" \
     $'control/test-control-editable-allowlist.sh\ntest-worker-config.sh\ntest-spool-audit.sh\ntest-rig-worker.sh\ntest-host-firewall.sh'
 
-# An audit parser failure with no stdout used to look exactly like a clean layout.
+out=$(sed -n '/^if in_block 5; then$/,/^fi$/p' "$SB_RUN" |
+    sed -n 's/.*source "\$HERE\/\([^"]*\)".*/\1/p')
+assert_eq "block 5 holds the control, doctor and wizard fragments" "$(printf '%s\n' "$out" | grep -c .)" "17"
+assert_eq "block 5 ends with the wizard group" "$(printf '%s\n' "$out" | tail -1)" "test-wizard-tari.sh"
+out=$(sed -n '/^if in_block 6; then$/,/^fi$/p' "$SB_RUN" |
+    sed -n 's/.*source "\$HERE\/\([^"]*\)".*/\1/p')
+assert_eq "block 6 holds the appliance and lifecycle fragments" "$(printf '%s\n' "$out" | grep -c .)" "50"
+assert_eq "block 6 starts after the wizard group" "$(printf '%s\n' "$out" | head -1)" "test-dashboard-host-prompt.sh"
+
 out=$(
     awk() {
         echo "seeded awk failure" >&2

@@ -36,7 +36,25 @@ printf '[Unit]\nDescription=support bundle leg dummy\n[Service]\nType=oneshot\nE
 systemctl daemon-reload
 systemctl start "$dummy.service"
 systemd-run --quiet --unit="${unit%.service}" --wait -p Type=oneshot sh -c 'echo recovery-leg-marker --rpc-login legrpcuser:legsecretpass9; exit 3' >/dev/null 2>&1
+journalctl --sync >/dev/null 2>&1
+for _ in $(seq 1 30); do
+    journalctl --no-pager -o cat | grep -q recovery-leg-dummy-marker && journalctl --no-pager -o cat | grep -q recovery-leg-marker && break
+    sleep 1
+done
 systemctl is-failed --quiet "$unit" || { echo "recovery bundle leg: $unit did not fail"; exit 1; }
+leg_c=
+leg_root=
+podman rm -f pithead-leg-container >/dev/null 2>&1
+trap 'podman rm -f pithead-leg-container >/dev/null 2>&1; [ -z "$leg_root" ] || rm -rf "$leg_root"' EXIT
+leg_root=$(mktemp -d) || { echo "recovery bundle leg: mktemp could not create the probe rootfs"; exit 1; }
+if podman create --name pithead-leg-container --rootfs "$leg_root" /probe >"$leg_root.create" 2>&1; then
+    leg_c=pithead-leg-container
+else
+    head -n 3 "$leg_root.create" >/dev/ttyS0 2>&1
+fi
+rm -f "$leg_root.create"
+echo "recovery bundle leg: probe container '${leg_c:-none}' (image 'rootfs')" >/dev/ttyS0
+[ -n "$leg_c" ] || { echo "recovery bundle leg: no probe container could be created"; exit 1; }
 out=$(mktemp)
 "$cli" recovery-bundle --since "$(date -u -d "-1 hour" +%Y-%m-%dT%H:%M:%SZ)" --until "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$out" 2>&1
 rc=$?
@@ -52,12 +70,41 @@ grep -q recovery-leg-marker "$ex/bundle/logs/$unit.log" || { echo "recovery bund
 grep -q 'rpc-login \[redacted\]' "$ex/bundle/logs/$unit.log" || { echo "recovery bundle leg: the seeded --rpc-login was not redacted in the archive"; exit 1; }
 ! grep -rqF legsecretpass9 "$ex" || { echo "recovery bundle leg: a seeded secret survived in the archive"; exit 1; }
 grep -q recovery-leg-dummy-marker "$ex/bundle/logs/$dummy.service.log" || { echo "recovery bundle leg: the unit installed at run time was not collected"; exit 1; }
-grep -q recovery-leg-dummy-marker "$ex/bundle/journal/all.log" || { echo "recovery bundle leg: the whole-journal file lacks the dummy unit's line"; exit 1; }
+grep -q recovery-leg-dummy-marker "$ex/bundle/journal/all.log" || {
+    {
+        echo "recovery bundle leg: all.log $(wc -lc <"$ex/bundle/journal/all.log" | tr -s ' ')"
+        jq -c '.files[] | select(.path == "journal/all.log")' "$ex/bundle/manifest.json"
+        jq -c '.failures' "$ex/bundle/manifest.json"
+        head -n 3 "$ex/bundle/journal/all.log" | cut -c1-160
+        tail -n 3 "$ex/bundle/journal/all.log" | cut -c1-160
+        journalctl --no-pager --utc --output=short-iso | grep -c recovery-leg-dummy-marker
+    } >/dev/ttyS0 2>&1
+    echo "recovery bundle leg: the whole-journal file lacks the dummy unit's line"
+    exit 1
+}
 [ -s "$ex/bundle/journal/kernel.log" ] && [ -s "$ex/bundle/journal/boots.txt" ] || { echo "recovery bundle leg: kernel log or boot list is empty"; exit 1; }
 jq -e '.window.oldest_retained_entry and (.journald.disk_usage | length > 0) and (.files | length > 20)' "$ex/bundle/manifest.json" >/dev/null || { echo "recovery bundle leg: manifest lacks the journal facts"; exit 1; }
-quadlet=$(jq -r '[.files[] | select(.path | test("^logs/(monerod|p2pool|tor|dashboard|caddy)\\.service\\.log$")) | select(.lines > 0)] | length' "$ex/bundle/manifest.json")
-echo "recovery bundle leg: quadlet container units with journal lines: $quadlet" >/dev/ttyS0
-[ "$quadlet" -ge 3 ] || { echo "recovery bundle leg: only $quadlet of 5 container units have journal lines, want at least 3"; exit 1; }
+for q in monerod p2pool tor dashboard caddy; do
+    qstate=$(jq -r --arg p "logs/$q.service.log" '.files[] | select(.path == $p) | .state' "$ex/bundle/manifest.json")
+    qload=$(systemctl show -p LoadState --value "$q.service")
+    echo "recovery bundle leg: $q.service load=$qload bundle state=$qstate" >/dev/ttyS0
+    if [ "$qload" = not-found ] || [ "$qload" = masked ]; then
+        [ "$qstate" = missing ] || [ "$q.service" = "$unit" ] || { echo "recovery bundle leg: $q.service is not installed but the bundle reports '$qstate', want missing"; exit 1; }
+    else
+        [ -n "$qstate" ] && [ "$qstate" != missing ] || { echo "recovery bundle leg: $q.service is installed but the bundle reports '$qstate'"; exit 1; }
+    fi
+done
+containers=$(podman ps -a --format '{{.Names}}')
+for c in $containers; do
+    [ -f "$ex/bundle/containers/$c.log" ] || { echo "recovery bundle leg: no container log for $c"; exit 1; }
+done
+[ -f "$ex/bundle/containers/$leg_c.log" ] || { echo "recovery bundle leg: no container log for the probe container"; exit 1; }
+jq -e --arg p "containers/$leg_c.log" '([.failures[] | select(.step == $p)] | length == 0) and ([.files[] | select(.path == $p and .state != "failed")] | length == 1)' "$ex/bundle/manifest.json" >/dev/null || {
+    jq -c --arg p "containers/$leg_c.log" '[.failures[] | select(.step == $p)], [.files[] | select(.path == $p)]' "$ex/bundle/manifest.json" >/dev/ttyS0 2>&1
+    echo "recovery bundle leg: the probe container's log was not captured cleanly"
+    exit 1
+}
+jq -e '.files[] | select(.path == "journal/all.log") | .kept_range.since != null and (.state == "ok" or .state == "journal_short")' "$ex/bundle/manifest.json" >/dev/null || { echo "recovery bundle leg: the journal file has no kept range in the manifest"; exit 1; }
 rm -rf "$arch" "$out" "$ex" /etc/systemd/system/$dummy.service
 systemctl daemon-reload
 echo "recovery bundle leg: PASS $arch"

@@ -104,6 +104,7 @@ spec.loader.exec_module(loader)
 path = work / "producer-config.json"
 path.write_text(json.dumps(config))
 namespace["WORKER_ENDPOINTS"] = loader.load_worker_endpoints(path)
+namespace["visible_endpoints"] = loader.visible_endpoints
 assert len(namespace["WORKER_ENDPOINTS"]) == len(config["workers"]["list"])
 logger = logging.getLogger("WorkerClient")
 logger.handlers = [logging.StreamHandler(sys.stdout)]
