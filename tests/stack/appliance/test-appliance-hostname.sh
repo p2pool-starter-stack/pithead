@@ -345,4 +345,39 @@ printf '{ "network": {"tor_egress_firewall": true} }' >"$FWL/new.json"
 ) >"$FWL/out" 2>&1
 assert_contains "control helper treats an unchanged false as carried" "$(cat "$FWL/out")" "carried_unchanged=0"
 assert_contains "control helper does not treat a fresh false as carried" "$(cat "$FWL/out")" "carried_new=1"
-unset FWB FWL fwout fw_parse fw_render fw_doctor fw_carried
+echo "== black-box: dashboard saves on an appliance with a stored or fresh firewall opt-out (#4928) =="
+fw_c="${C:-}" fw_log="${CTRL_LOG:-}" fw_sb="$SANDBOX"
+SANDBOX="$fw_sb/fwctl"
+build_control_sandbox
+SANDBOX="$fw_sb"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$C/bin/hostnamectl"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$C/bin/systemctl"
+chmod +x "$C/bin/hostnamectl" "$C/bin/systemctl"
+seed_control_env
+control_config main
+(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
+assert_rc "firewall control sandbox deploys" "$?" "0"
+fw_save() {
+    jq --arg id "$1" --arg action "$2" "{id:\$id, action:\$action, actor:\"admin\", config: (${3:-.})}" \
+        "$C/config.json" >"$C/data/control/requests/$1.json"
+    PITHEAD_APPLIANCE=1 run_pending >/dev/null
+    jq -r '[.status, (.log // "")] | join(" ")' "$C/data/control/results/$1.json" 2>/dev/null
+}
+fwout=$(fw_save 49280001-0000-4000-8000-000000000001 preview '.network.tor_egress_firewall = false | .p2pool.pool = "mini"')
+assert_contains "a fresh false from the dashboard is refused at preview" "$fwout" "rejected"
+assert_contains "and the refusal names the appliance rule" "$fwout" "not allowed on the appliance"
+jq '.network.tor_egress_firewall = false | .p2pool.pool = "mini"' "$C/config.json" >"$C/fresh.json"
+fwout=$(cd "$C" && PATH="$C/bin:$PATH" PITHEAD_APPLIANCE=1 bash -c 'source "$1"; set +e; control_approval_gate "$2" "" id admin null "$3"' "$C/pithead" "$STACK" "$C/fresh.json" "$C/data/control" 2>&1)
+assert_rc "a fresh false is refused by the commit gate" "$?" "1"
+assert_contains "the gate refuses at its host-side re-validation" "$fwout" "could not re-validate the staged change"
+jq '.network.tor_egress_firewall = false' "$C/config.json" >"$C/c.tmp" && mv "$C/c.tmp" "$C/config.json"
+fwout=$(fw_save 49280002-0000-4000-8000-000000000002 preview '.p2pool.pool = "mini"')
+assert_contains "a stored false does not block previewing an unrelated save" "$fwout" "previewed"
+fwout=$(fw_save 49280002-0000-4000-8000-000000000002 commit)
+assert_contains "and the unrelated save applies" "$fwout" "applied"
+assert_eq "the save lands and drops the stored false" \
+    "$(jq -r '[.p2pool.pool, ((.network // {}) | has("tor_egress_firewall"))] | join(" ")' "$C/config.json")" "mini false"
+fwout=$(fw_save 49280003-0000-4000-8000-000000000003 preview '.p2pool.pool = "nano"')
+assert_contains "a later save is not blocked" "$fwout" "previewed"
+C="$fw_c" CTRL_LOG="$fw_log"
+unset FWB FWL fwout fw_parse fw_render fw_doctor fw_carried fw_save fw_c fw_log fw_sb

@@ -10,7 +10,7 @@ apply_dry_run() {
     PITHEAD_DRY_RUN=1
     {
         validate_stratum_port_change
-        PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_CARRIED_TOR_EGRESS=1 parse_and_validate_config
+        PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_CARRIED_TOR_EGRESS="${PITHEAD_CONFIG_CARRIED_TOR_EGRESS:-1}" parse_and_validate_config
         load_preserved_state
         if onion_missing "$P2POOL_ONION" || ! is_deployed; then
             error "Stack is not fully provisioned. Run '$0 setup' first."
@@ -170,7 +170,7 @@ apply() {
     fi
     validate_stratum_port_change
     ensure_onion_password
-    PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_CARRIED_TOR_EGRESS=1 parse_and_validate_config
+    PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_CARRIED_TOR_EGRESS="${PITHEAD_CONFIG_CARRIED_TOR_EGRESS:-1}" parse_and_validate_config
     local revision
     revision=$(sha256sum "$CONFIG_FILE" "$ENV_FILE") || error "Could not read the configuration revision."
     load_preserved_state
