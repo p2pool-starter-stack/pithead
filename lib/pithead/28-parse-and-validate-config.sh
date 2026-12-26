@@ -137,13 +137,14 @@ parse_and_validate_config() {
     *) _subnet_range_ok=0 ;;
     esac
     if [ "${_subnet_range_ok:-1}" != 1 ]; then
-        if [ "${PITHEAD_CONFIG_RESTORED:-0}" = 1 ] || [ "$(env_get NETWORK_SUBNET)" = "$NETWORK_SUBNET" ]; then
+        _subnet_recorded=$(env_get NETWORK_SUBNET)
+        if [ "$_subnet_recorded" = "$NETWORK_SUBNET" ] || { [ -z "$_subnet_recorded" ] && [ "${PITHEAD_CONFIG_RESTORED:-0}" = 1 ]; }; then
             warn "network.subnet \"$NETWORK_SUBNET\" is outside the supported private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10); keeping the already-deployed subnet so this update or restore does not fail. The dashboard cannot reach the proxy on a public subnet; change network.subnet to a range in that list."
         else
             error "network.subnet must be in a supported private range: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10 (got \"$NETWORK_SUBNET\")."
         fi
     fi
-    unset _subnet_a _subnet_b _subnet_range_ok
+    unset _subnet_a _subnet_b _subnet_range_ok _subnet_recorded
     TOR_EGRESS_FIREWALL=$(normalize_bool "$(config_bool '.network.tor_egress_firewall' true)")
     if [ "$TOR_EGRESS_FIREWALL" != true ] && is_appliance; then
         if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ]; then

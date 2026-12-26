@@ -36,6 +36,12 @@ out="$(PATH="$V/bin:$PATH" run_sourced "$V" eval 'check_prerequisites() { :; }; 
 assert_rc "first setup with a non-private subnet is refused" "$?" "1"
 assert_contains "first setup refusal names the accepted ranges" "$out" "100.64.0.0/10"
 
+seed_env
+printf 'MONERO_NODE_HOST=192.168.1.50\nNETWORK_SUBNET=172.28.0.0/24\n' >"$V/.env"
+printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"192.168.1.50"}}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "network":{"subnet":"172.40.0.0/24"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
+out="$(PATH="$V/bin:$PATH" run_sourced "$V" eval 'check_prerequisites() { :; }; preflight_resources() { exit 0; }; setup_confirmed' 2>&1)"
+assert_rc "retried remote-node setup with a changed non-private subnet is refused" "$?" "1"
+
 subnet_box="$(cd "$SANDBOX" && pwd -P)/subnet-restore"
 subnet_src="$subnet_box/source"
 mkdir -p "$subnet_src" "$subnet_box/target/bin" "$subnet_box/stage"
@@ -45,9 +51,11 @@ printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","n
 printf 'NETWORK_SUBNET=172.40.0.0/24\n' >"$subnet_src/.env"
 : >"$subnet_src/Caddyfile"
 tar -czf "$subnet_box/archive" -C / "${subnet_src#/}/config.json" "${subnet_src#/}/.env" "${subnet_src#/}/Caddyfile"
+printf 'NETWORK_SUBNET=172.28.0.0/24\n' >"$subnet_box/target/.env"
 PITHEAD_RESTORE_STAGE_ROOT="$subnet_box/stage" PATH="$subnet_box/target/bin:$PATH" \
     run_sourced "$subnet_box/target" restore_apply "$subnet_box/archive" "" "$subnet_box/err" "$subnet_box/restored.json" >/dev/null 2>&1
 assert_rc "setup-page restore accepts an archive's deployed non-private subnet" "$?" "0"
+rm -f "$subnet_box/target/.env"
 PITHEAD_CONFIG_FILE="$subnet_box/restored.json" PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=1 PATH="$subnet_box/target/bin:$PATH" \
     run_sourced "$subnet_box/target" parse_and_validate_config >/dev/null 2>&1
 assert_rc "installer re-validation accepts the restored candidate" "$?" "0"
