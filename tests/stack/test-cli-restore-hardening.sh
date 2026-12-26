@@ -223,26 +223,26 @@ cr_restore_with_signals() {
 }
 
 cr_assert_put_back() {
-    assert_not_contains "$1 reports no false put-back failure" "$out" "could not put"
-    assert_eq "$1 still restores the config" "$(cat "$BK/config.json")" "$(cat "$CR/pre-config")"
-    assert_eq "$1 still restores the env" "$(cat "$BK/.env")" SIG-PRE-ENV
-    assert_eq "$1 still restores the Caddyfile" "$(cat "$BK/Caddyfile")" SIG-PRE-CADDY
-    assert_eq "$1 leaves no copies" "$(find "$BK" -maxdepth 1 -name '*.restore-old.*')" ""
-    assert_eq "$1 removes the staging directory" "$(find "$signal_dir/stage" -mindepth 1 -maxdepth 1 -type d)" ""
+    assert_not_contains "an interrupted put-back reports no false failure" "$out" "could not put"
+    assert_eq "an interrupted put-back still restores the config" "$(cat "$BK/config.json")" "$(cat "$CR/pre-config")"
+    assert_eq "an interrupted put-back still restores the env" "$(cat "$BK/.env")" SIG-PRE-ENV
+    assert_eq "an interrupted put-back still restores the Caddyfile" "$(cat "$BK/Caddyfile")" SIG-PRE-CADDY
+    assert_eq "an interrupted put-back leaves no copies" "$(find "$BK" -maxdepth 1 -name '*.restore-old.*')" ""
+    assert_eq "an interrupted put-back removes the staging directory" "$(find "$signal_dir/stage" -mindepth 1 -maxdepth 1 -type d)" ""
 }
 
 cr_restore_with_signals config.json.restore-old. "$BK/data/dashboard/"
 assert_rc "a signal while a failed restore puts files back keeps the failure status" "$?" 1
 assert_contains "a signal while a failed restore puts files back keeps the error" "$out" "committing $BK/data/dashboard"
-cr_assert_put_back "a signal while a failed restore puts files back"
+cr_assert_put_back
 
 cr_restore_with_signals .env.pithead.
 assert_rc "a signal while a file is installed ends the restore" "$?" 143
-cr_assert_put_back "a signal while a file is installed"
+cr_assert_put_back
 
 cr_restore_with_signals ".env.pithead. config.json.restore-old."
 assert_rc "a second signal during the put-back ends the restore" "$?" 143
-cr_assert_put_back "a second signal during the put-back"
+cr_assert_put_back
 
 printf 'victim-a\n' >"$CR/victim-a"
 printf 'victim-b\n' >"$CR/victim-b"
