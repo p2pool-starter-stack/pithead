@@ -117,8 +117,8 @@ assert_eq "no test or script needs RUNNER_* or GITHUB_* to be set" \
 echo "== unit: #2879 rootfs dependency refresh =="
 dockerfile="$ROOT/os/rootfs/Dockerfile"
 tools="$ROOT/os/rootfs/tools"
-assert_eq "Compose release pin" "$("$tools/module-version.sh" "$tools/compose/go.mod" github.com/docker/compose/v5)" "v5.7.2"
-assert_eq "Compose commit pin" "$(sed -n 's/^ARG COMPOSE_COMMIT=//p' "$dockerfile")" "ed25575984c8dbd1ad137c93002d782f52478809"
+assert_eq "Compose release pin" "$("$tools/module-version.sh" "$tools/compose/go.mod" github.com/docker/compose/v5)" "v5.8.0"
+assert_eq "Compose commit pin" "$(sed -n 's/^ARG COMPOSE_COMMIT=//p' "$dockerfile")" "aee88dcde588d9dc7d8d2902f97b6b5502fdb771"
 assert_eq "Compose raises x/net and containerd" "$(sed -n 's/^ARG COMPOSE_GO_RAISES=//p' "$dockerfile")" \
     '"golang.org/x/net@v0.64.0 github.com/containerd/containerd/v2@v2.4.4"'
 assert_eq "Cosign release pin" "$("$tools/module-version.sh" "$tools/cosign/go.mod" github.com/sigstore/cosign/v3)" "v3.1.6"

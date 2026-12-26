@@ -17,7 +17,8 @@ The workflow for contributing bug fixes, docs changes, and features.
 The dashboard uses [uv](https://docs.astral.sh/uv/) for dependency management; a hashed
 `uv.lock` pins every transitive dependency for reproducible installs. Its Python tooling
 ([`ruff`](https://docs.astral.sh/ruff/) lint + format, [`pre-commit`](https://pre-commit.com/))
-lives in the `dev` extra. Install uv, then from the repo root:
+lives in the `dev` extra. `ruff` is pinned to one version, not a floor, so local, `pre-commit`
+and CI runs report the same lint results. Install uv, then from the repo root:
 
 ```bash
 uv sync --project dashboard --extra dev    # deps + tooling into dashboard/.venv, from the lock
