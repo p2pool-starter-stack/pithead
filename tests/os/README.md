@@ -394,6 +394,11 @@ the host's `/etc`.
   upward, which donates the dev fee to XMRig (#4184) —, checks the pools sha256 unchanged, restores the
   original value, and proves the unpinned bench host still cannot reach the control port;
   `selftest-rig-adopt.sh` covers those paths without a guest.
+  The rig-update leg (`tests/os/rig-update-leg.sh`) also drives RigForge's `POST /update-check`
+  (rigforge#700) twice: against the bench-local release seam, and over Tor against the real release
+  channel, after which no Tor may be left running. An image whose RigForge does not ship the route
+  records one `by-design` skip per call. An image that ships it without the unit on the rig, or a
+  rig the probe cannot read, fails the leg (`selftest-rig-update-route.sh`).
 - **rigmedia** — M14, #1829/#2069: the other rig a user can have. Boots the image as removable
   media beside a blank internal disk (the install phase's own boot shape, USB bus,
   `removable=on`) and answers `RigForge` without ever installing. Asserts the rig mines from the
@@ -591,22 +596,25 @@ harness (`tests/integration/lib/skip-accounting.sh`, #1083/#1444), sourced rathe
 re-implemented so the two tier-4 summaries read the same way (#2064). It prints the three buckets
 separately — scenarios, phases, legs — and the class breakdown under them in the integration
 summary's own wording, so the two can be compared line for line. A green `--phase all` ends with
-its five skip rows accounted like this:
+its six fixed skip rows accounted like this:
 
 ```
 os harness: <N> passed, 0 failed
-skipped: 0 scenarios, 0 phases, 5 legs
-  of which: 3 missing (an input would have run it), 1 by-design (this run's mode excludes it), 1 covered elsewhere
+skipped: 0 scenarios, 0 phases, 6 legs
+  of which: 2 missing (an input would have run it), 3 by-design (this run's mode excludes it), 1 covered elsewhere
 ```
 
-The pass total is the part that tracks the run; the five skip rows are what `--phase all` always
-enumerates — the rig phase's one by-design row, the update phase's three missing rows, and leg 4's
-covered row. A bench whose reserved Monero node requires an RPC login adds a sixth, the provision
-phase's reserved-node commit (`6 legs`, `4 missing, 1 by-design, 1 covered`; see the remote-node
-row below). Narrower invocations print a subset and nothing else: `--phase update` drops the
-by-design row (`4 legs`, `3 missing, 0 by-design, 1 covered`), which is the rig phase's,
-`--phase rig` prints that row alone, and `--phase provision` prints only the reserved-node row,
-and only on a credentialed bench.
+The pass total is the part that tracks the run; the six skip rows are what `--phase all`
+enumerates on the pinned RigForge — the rig phase's three by-design rows, the update phase's two
+missing rows, and leg 4's covered row. Two of the rig phase's rows are the RigForge
+`POST /update-check` calls, skipped while the pinned RigForge does not ship that route; a RigForge
+that ships it runs both, which leaves four rows with one by-design. The bench's inputs add rows: an
+unset `PITHEAD_OS_LOCAL_CHAIN_ROOT` adds the image-upgrade phase's by-design row, and a reserved Tari
+node that is unset or given as an IPv4 address adds the provision phase's missing accepted-by-name
+row (#2351). A harness host without `node` adds the rig phase's missing card-render row (#1867), and
+an unset reserved Monero node adds its missing accepted-share row (#2063). Narrower invocations print
+their own phase's rows: with every input supplied, `--phase update` prints `3 legs`
+(`2 missing, 0 by-design, 1 covered`) and `--phase rig` prints its three by-design rows.
 
 A passing `stack` channel also prints the DIY gate's `did NOT run:` block under its channel label
 (#4697): each entry's class, kind, name and reason, once. Only the block that follows the gate's own
@@ -632,15 +640,17 @@ box have covered it?**
 - `by-design` — no. A rig guest has no dashboard, control API or compose stack, so the
   dashboard-scoped legs cannot apply to it under any phase. Recorded at phase entry, before the
   first fallible step, because a fact known before anything runs must not be reported only by the
-  runs that get far enough to reach it.
+  runs that get far enough to reach it. A RigForge that predates `POST /update-check` is the same
+  class: the pin fixes what the image ships, so a release run cannot supply the route. That is read
+  from the rig, so it is recorded where the leg runs.
 - `covered` — it was proven elsewhere in THIS run, and the reason says where. The update phase's
   legs 1-3 never provision, so nothing pithead-boot owns runs there; leg 4 provisions the same
   guest and asserts the commit verdict, so the row is recorded **after** leg 4, classed on what
   leg 4 actually did. A leg 4 that returned early downgrades it to `missing` — a skip that claims
   cover on a run where nothing covered it is worse than no skip at all.
-- `missing` — yes, and this is the only class that is a gap. The held-chain release, the
-  boot-menu version repair and the /data-floor restore (#2055 G1) are all pithead-boot's, all
-  unreachable from `--phase update`, and all proven by `--phase provision` or `--phase all`.
+- `missing` — yes, and this is the only class that is a gap. The held-chain release
+  and the /data-floor restore (#2055 G1) are both pithead-boot's, both unreachable from the update
+  phase's legs 1-3, and both proven by `--phase provision` or `--phase all`.
   Calling them `by-design` would book a real, reachable gap as accepted.
 
 This is distinct from the remote-node row below, where a missing input stays a counted
