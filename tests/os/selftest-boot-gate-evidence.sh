@@ -74,6 +74,7 @@ gate() (
     boot_publish_os_update_verdict() { :; }
     sync() { :; }
     rauc() { echo "rauc $*" >>trace; }
+    # shellcheck disable=SC2034
     BOOT_GATE_CLOCK=${CLOCK:-/dev/null}
     sleep() { SECONDS=$((SECONDS + ${CLOCK_STEP:-$1})); }
     # shellcheck disable=SC2034
@@ -131,6 +132,17 @@ deadline_cases() {
     stub bin/docker <<<'case "$*" in inspect*) echo inspected >>trace; echo "running starting" ;; *) echo cid ;; esac'
     stub do-status <<<'grep -q inspected trace || echo "  … tor starting (health check pending)"; echo "All expected services are up."'
     commits loop
+
+    begin 'Tor that turns healthy during the last decision'
+    stub do-doctor <<<'touch recovered; echo "{\"checks\":[]}"'
+    stub bin/docker <<<'case "$*" in inspect*) if [ -e recovered ]; then echo "running healthy"; else echo "running unhealthy"; fi ;; *) echo cid ;; esac'
+    commits end
+    grep -q 'doctor reports healthy' "$place/log" || fail 'a recovered network was recorded as advisory'
+
+    begin 'health check still pending at the last decision'
+    stub do-doctor <<<'echo "{\"checks\":[]}"'
+    stub do-status <<<'echo "  … dashboard starting (health check pending)"; echo "All expected services are up."'
+    refuses end ''
 
     begin 'round that ends at the reserve point'
     printf '0.00 0.00\n' >"$place/clock"

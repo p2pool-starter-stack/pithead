@@ -313,9 +313,11 @@ assert_eq "and the miner step never ran on a refused commit" "$(test -f "$_BNV/m
 _bnv_commit_reset
 printf '%s\n' "$(_bnv_dj ok 'all good')" >"$_BNV/doctor-fixture.json"
 : >"$_BNV/status-fixture.log"
+printf '{"from":"1.0.0","to":"9.9.9"}\n' >"$_BNV/in-flight.json"
 BNV_CODE=200 BNV_SIZE=120 _bnv_commit >/dev/null
-assert_rc "a world with no failing check has nothing to advise: the ordinary gate pass owns it, not this path" "$?" "1"
-assert_eq "and nothing is committed on that path" "$(test -f "$_BNV/rauc.log" && echo yes || echo no)" "no"
+assert_rc "a world with no failing check is healthy: the decision commits it" "$?" "0"
+assert_eq "and the slot is marked good once" "$(cat "$_BNV/rauc.log" 2>/dev/null)" "rauc status mark-good"
+assert_eq "and the update verdict carries no advisory" "$(jq -c '.verdict.advisory' "$_BNV/state/os-update-state.json" 2>/dev/null)" "[]"
 _bnv_commit_reset
 printf '%s\n' "$(_bnv_dj fail "$BNV_BRANCH_SAT")" >"$_BNV/doctor-fixture.json"
 printf '⚠ tor  running but UNHEALTHY (x)\n' >"$_BNV/status-fixture.log"

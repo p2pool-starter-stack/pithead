@@ -304,7 +304,7 @@ boot_publish_os_update_verdict() {
     rm -f "$OS_INFLIGHT"
 }
 gate_network_advisory_commit() {
-    local gs gh gp gate_target rs gate_resolve_args=() code size blocked verdict probe_result=0
+    local gs gh gp gate_target rs gate_resolve_args=() code size blocked verdict report_result=0 probe_result=0
     ! gate_repair_pending || return 1
     IFS='|' read -r gs gh gp <<<"$(gate_url)"
     gate_target=$(gate_target_url "$gs" "$gh" "$gp")
@@ -313,23 +313,29 @@ gate_network_advisory_commit() {
     gate_probe_dashboard
     gate_answer_is_dashboard "$code" "$size" || return 1
     gate_probe_completed dashboard
-    boot_doctor || probe_result=$?
-    ! gate_incomplete "$probe_result" || return 1
+    boot_doctor || report_result=$?
+    ! gate_incomplete "$report_result" || return 1
     gate_probe_completed doctor
-    probe_result=0
     boot_status || probe_result=$?
     ! gate_incomplete "$probe_result" || return 1
     gate_probe_completed status
     blocked=$(boot_status_blocking)
-    verdict=$(gate_tor_transport_verdict)
-    [ "$verdict" != down ] || return 1
-    gate_blocked_only_by_network "$verdict" "$blocked" || return 1
+    GATE_NETWORK_ADVISORY=''
+    if [ "$((report_result + probe_result))" -ne 0 ] || [ -n "$blocked" ] || grep -q 'health check pending' "$BOOT_STATUS_LOG"; then
+        verdict=$(gate_tor_transport_verdict)
+        [ "$verdict" != down ] || return 1
+        gate_blocked_only_by_network "$verdict" "$blocked" || return 1
+    fi
     gate_clock
     [ "$gate_now" -lt "${gate_deadline:-$((gate_now + 1))}" ] || return 1
     rauc status mark-good && sync || return 1
     boot_gate_passed
     commit_config_stamp
-    echo "pithead-boot: the dashboard answers and every boot check that still fails is this machine's network, not the slot (${GATE_NETWORK_ADVISORY}) — the fault lives on the shared data, so the previous version carries it too and a rollback could not clear it: the booted slot commits with the fault recorded as advisory, and mining stays down until the network recovers"
+    if [ -n "$GATE_NETWORK_ADVISORY" ]; then
+        echo "pithead-boot: the dashboard answers and every boot check that still fails is this machine's network, not the slot (${GATE_NETWORK_ADVISORY}) — the fault lives on the shared data, so the previous version carries it too and a rollback could not clear it: the booted slot commits with the fault recorded as advisory, and mining stays down until the network recovers"
+    else
+        echo "pithead-boot: stack is serving (HTTP $code) and doctor reports healthy — booted slot committed"
+    fi
     boot_publish_os_update_verdict "$GATE_NETWORK_ADVISORY"
     [ "${hold_chain:-0}" != 0 ] || restore_data_floor_after_fallback "${migration_fingerprint:-}" ||
         echo "pithead-boot: FAULT — the previous migration candidate remains protected" >&2

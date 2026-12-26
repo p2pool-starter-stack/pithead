@@ -479,9 +479,9 @@ came up. While the health gate waits, every sixth failed check prints elapsed mi
 to the screen, serial console and journal, with a 16-minute health-gate deadline and a
 reminder to leave the machine powered on. The deadline starts after render and stack
 startup; it includes probes, certificate re-minting and pauses, and a clock correction during
-the wait neither shortens nor extends it. After 14 minutes 24 seconds the gate checks Tor. If Tor is
-running but not ready, it makes the network-only decision described below, and repeats it before each
-later check until the deadline. A refusal is logged within the 16 minutes even when the last
+the wait neither shortens nor extends it. In the last 99 seconds the gate checks Tor before
+each check. If Tor is running but not ready, it makes the network-only decision described below. A slot
+whose checks all pass during that decision commits without an advisory. A refusal is logged within the 16 minutes even when the last
 check hangs. Each diagnostic or
 re-mint command has a 30-second limit and a two-second forced-kill grace, shortened
 to the remaining time. The deadline governs the health verdict and repairs,
