@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        block: [1, 2, 3, 4, 5]
+        block: [1, 2, 3, 4, 5, 6]
         impl: ["", "help,status,payout-keys,config-document,caddy-render,env-render,doctor"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

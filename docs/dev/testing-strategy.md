@@ -200,9 +200,11 @@ assertions; `tests/stack/run.sh` itself is the tier-1 shell **suite** — it sou
 file rather than holding assertions of its own (see the test-inventory note under
 [Production-readiness posture](#production-readiness-posture) for how that sourcing is checked).
 
-`run.sh` cuts its source order into five contiguous blocks, and the Shell workflow runs each block
+`run.sh` cuts its source order into six contiguous blocks, and the Shell workflow runs each block
 as its own job (#2631). `bash tests/stack/run.sh 2` runs block 2 alone. With no argument it runs
-all five in turn, each in a fresh process, and prints the summed count. A block starts with nothing
+all six in turn, each in a fresh process, and prints the summed count. Block 1 ends at the dashboard
+group and block 6 holds the release, config, appliance-restore and backup fragments, so neither half
+of the former block 1 carries the whole job budget alone. A block starts with nothing
 but `lib.sh`. Shared control and backup builders initialize the nine #2048 prerequisite fragments
 without sourcing predecessors; a separate Shell matrix runs each with only `lib.sh` in a fresh
 process. Both matrices must pass for the required Shell status to pass. Block 3 keeps the four dependent
