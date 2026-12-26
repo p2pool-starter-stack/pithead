@@ -34,3 +34,11 @@ tor_recovery_unsaturated_reason() {
     tor_recovery_egress_down || return 1
     printf '%s\n' "$reason"
 }
+
+tor_recovery_audit() {
+    local file
+    file="$(env_get CONTROL_DIR)/audit/control.log"
+    { control_audit "$file" "" "operator" "tor-recover" "$1"; } 2>/dev/null ||
+        { sudo test ! -L "$file" && control_audit /dev/stdout "" "operator" "tor-recover" "$1" | sudo tee -a "$file" >/dev/null 2>&1; } ||
+        warn "Could not write the Tor recovery audit record at $file."
+}

@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 WORK=$(mktemp -d "${TMPDIR:-${RUNNER_TEMP:-/tmp}}/pithead-tor-recovery.XXXXXX")
 WORK=$(cd "$WORK" && pwd -P)
-trap 'chmod 700 "$WORK/tor" 2>/dev/null || true; chmod 700 "$WORK/tor/p2pool" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+trap 'chmod 700 "$WORK/cli-control" 2>/dev/null || true; chmod 700 "$WORK/tor" 2>/dev/null || true; chmod 700 "$WORK/tor/p2pool" 2>/dev/null || true; rm -rf "$WORK"' EXIT
 # shellcheck source=lib/pithead/02e-tor-recovery.sh
 source "$ROOT/lib/pithead/02e-tor-recovery.sh"
 # shellcheck source=lib/pithead/02f-tor-recovery-reasons.sh
@@ -53,8 +53,13 @@ cli_case() { # <case> <mode> <status> <message> <unexpected diagnostic: yes/no>
     unsaturated) printf 'CircuitBuildTimeBin 1 2\n' >>"$WORK/cli-tor/state" ;;
     cooldown) date +%s >"$WORK/cli-control/tor-recovery-at" ;;
     invalid-cooldown) printf 'invalid\n' >"$WORK/cli-control/tor-recovery-at" ;;
+    empty-cooldown) : >"$WORK/cli-control/tor-recovery-at" ;;
+    unreadable-cooldown) date +%s >"$WORK/cli-control/tor-recovery-at" && chmod 000 "$WORK/cli-control/tor-recovery-at" ;;
+    unwritable) chmod 500 "$WORK/cli-control" ;;
+    unenterable) date +%s >"$WORK/cli-control/tor-recovery-at" && chmod 000 "$WORK/cli-control" ;;
     esac
     output=$(bash "$WORK/cli-fixture.sh" "$ROOT/pithead" "$scenario" "$mode" "$WORK" 2>&1) || rc=$?
+    chmod 700 "$WORK/cli-control"
     [ "$rc" = "$expected" ] || {
         printf '%s: expected exit %s, got %s\n%s\n' "$scenario" "$expected" "$rc" "$output" >&2
         exit 1
@@ -81,6 +86,11 @@ for mode in check apply; do
     cli_case identity "$mode" 1 'onion identities cannot be verified' no
     cli_case unexpected "$mode" 1 'aborted unexpectedly' yes
 done
+refusal="cooldown record at $WORK/cli-control/tor-recovery-at; Tor was not stopped. Run as the owner of the control directory or with sudo."
+cli_case empty-cooldown apply 1 "invalid cooldown record at $WORK/cli-control/tor-recovery-at; remove it and retry." no
+cli_case unreadable-cooldown apply 1 "unreadable or invalid cooldown record at $WORK/cli-control/tor-recovery-at; remove it and retry." no
+cli_case unwritable apply 1 "$refusal" no
+cli_case unenterable apply 1 "$refusal" no
 cli_case cooldown apply 1 'six-hour cooldown is active' no
 cli_case ordinary check 0 'Read-only check passed' no
 # A sourced caller still receives a nonzero refusal rather than an exit from its shell.
@@ -228,6 +238,53 @@ chmod 600 "$WORK/tor/p2pool/hs_ed25519_secret_key"
 [ "$(tail -1 "$WORK/audit")" = applied ]
 if tor_recover apply; then exit 1; fi
 [ "$(wc -l <"$WORK/actions" | tr -d ' ')" = 3 ]
+log_file="$WORK/control/audit/control.log"
+for lines in 10 100000; do
+    rm "$WORK/started" "$WORK/actions" "$WORK"/tor/state.backup.*
+    printf 'CircuitBuildAbandonedCount 1000\nTotalBuildTimes 1000\n' >"$WORK/tor/state"
+    printf '0\n' >"$WORK/control/tor-recovery-at"
+    seq "$lines" >"$log_file"
+    chmod 400 "$WORK/control/tor-recovery-at" "$log_file"
+    (
+        # shellcheck source=lib/pithead/42-control-approval-helpers.sh
+        source "$ROOT/lib/pithead/42-control-approval-helpers.sh"
+        sudo() {
+            [ "$1" != tee ] || chmod 600 "${*: -1}"
+            "$@"
+        }
+        tor_recover apply
+    )
+    [ "$(cat "$WORK/actions")" = "$(printf 'stop\nstart\nredial')" ]
+    [ "$(wc -c <"$log_file")" -lt 524288 ]
+    grep -q '"status":"started"' "$log_file"
+    grep -q '"status":"applied"' "$log_file"
+done
+printf 'kept\n' >"$WORK/linked-log"
+ln -sf "$WORK/linked-log" "$log_file"
+chmod 400 "$WORK/linked-log"
+(
+    # shellcheck source=lib/pithead/42-control-approval-helpers.sh
+    source "$ROOT/lib/pithead/42-control-approval-helpers.sh"
+    warn() { printf 'refused\n' >"$WORK/link-warning"; }
+    sudo() {
+        [ "$1" != tee ] || chmod 600 "$WORK/linked-log"
+        "$@"
+    }
+    tor_recovery_audit applied
+)
+[ "$(cat "$WORK/linked-log")" = kept ]
+[ -f "$WORK/link-warning" ]
+rm "$log_file"
+seq 100000 >"$log_file"
+chmod 400 "$log_file"
+python3 -I - "$ROOT/lib/pithead/42-control-approval-helpers.sh" "$log_file" <<'PY'
+import os, subprocess, sys
+
+_, tty = os.openpty()
+script = 'source "$1"; control_audit "$2" "" operator tor-recover started 2>/dev/null'
+subprocess.run(["bash", "-c", script, "_", *sys.argv[1:]], stdin=tty, timeout=20, check=True)
+PY
+[ "$(wc -l <"$log_file")" -le 2001 ]
 rm "$WORK/control/tor-recovery-at" "$WORK/started" "$WORK/actions"
 rm "$WORK"/tor/state.backup.*
 printf 'CircuitBuildAbandonedCount 1000\nTotalBuildTimes 1000\n' >"$WORK/tor/state"

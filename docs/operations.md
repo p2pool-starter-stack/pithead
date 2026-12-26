@@ -1139,6 +1139,10 @@ identity keys, backs up only Tor's `state`, and restarts Tor. It re-dials a runn
 after the actual restart. If Compose left Monero Created behind unhealthy Tor, recovery starts
 that existing node once Tor is healthy. The command verifies Tor health and Monero peers and
 records the attempt in the control audit; this connectivity result does not prove chain sync.
+Run `apply` as the user who owns the control directory, with sudo rights for Tor state, or run
+the whole command with sudo. The command replaces a cooldown record and appends to an audit log
+that the root control runner left behind. A caller who cannot write the control directory is
+refused before Tor is stopped, with the record's path.
 Restore the remaining baseline services through the caller's normal workflow and independently
 verify baseline health and authenticated Monero and Tari sync before admitting new work.
 
