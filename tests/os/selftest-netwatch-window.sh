@@ -48,7 +48,7 @@ case "$cmd" in
 start)
     mkdir -p "$out"
     printf 'NW_PREFIX=172.28.0\nNW_TOR_IP=172.28.0.25\nNW_BOX_IP=\nNW_VANTAGE_IP=%s\nNW_STARTED=x\n' "$5" >"$out/meta.env"
-    if [ "${NW_STUB_EMPTY:-0}" = 1 ]; then printf 'tcp\\t10.0.0.5\\t8.8.8.8\\t443\\t2\\n' >"$out/flows.tsv"; else printf 'tcp\t192.168.122.99\t140.211.10.1\t443\t4\n' >"$out/flows.tsv"; fi
+    if [ "${NW_STUB_BRIDGE:-0}" = 1 ]; then printf 'tcp\t192.168.122.1\t192.168.122.1\t443\t1333\n' >"$out/flows.tsv"; elif [ "${NW_STUB_EMPTY:-0}" = 1 ]; then printf 'tcp\\t10.0.0.5\\t8.8.8.8\\t443\\t2\\n' >"$out/flows.tsv"; else printf 'tcp\t192.168.122.99\t140.211.10.1\t443\t4\n' >"$out/flows.tsv"; fi
     ;;
 stop)
     if [ "${NW_STUB_STOP:-0}" = 1 ]; then exit 2; fi
@@ -114,7 +114,7 @@ grep -qx 'NW_BOX_IP=192.168.122.99' "$meta" && ok "stop recorded the live guest 
 
 export NW_STUB_VERIFY=unexpected
 out=$(netwatch_window_start "u" 2>&1 && netwatch_window_stop "u" 2>&1 | plain)
-case "$out" in *"✗ netwatch u (non-required leg, #4196): 1 unexpected flow(s) among 3 recorded"*) ok ;; *) bad "the unexpected-flow window row is wrong: $out" ;; esac
+case "$out" in *"✗ netwatch u (non-required leg, #4988): 1 unexpected flow(s) among 3 recorded"*) ok ;; *) bad "the unexpected-flow window row is wrong: $out" ;; esac
 export NW_STUB_VERIFY=dead
 out=$(netwatch_window_start "d" 2>&1 && netwatch_window_stop "d" 2>&1 | plain)
 case "$out" in *"DEAD CAPTURE — no flows at all were recorded"*) ok ;; *) bad "the dead-capture window row is wrong: $out" ;; esac
@@ -130,16 +130,22 @@ unset NW_STUB_VERIFY
 export NW_STUB_EMPTY=1 NW_STUB_VERIFY=dead
 : >"$work/info"
 netwatch_window_start "e" >/dev/null 2>&1 && netwatch_window_stop "e" >/dev/null 2>&1
-grep -qx 'netwatch: 0 of 1 recorded flows touch the guest or the virbr0 subnet; the rest is bench-side host traffic outside the audited subject' "$work/info" &&
+grep -qx 'netwatch: 0 of 1 recorded flows touch the guest or the virbr0 subnet; the rest is bench-side host traffic, including the host talking to its own bridge address' "$work/info" &&
     ok "a capture with nothing in scope reports a clean 0 of 1" || bad "the scope line is garbled: $(cat "$work/info")"
 unset NW_STUB_EMPTY NW_STUB_VERIFY
+export NW_STUB_BRIDGE=1 NW_STUB_VERIFY=dead
+: >"$work/info"
+netwatch_window_start "bridge" >/dev/null 2>&1 && netwatch_window_stop "bridge" >/dev/null 2>&1
+grep -qx 'netwatch: 0 of 1 recorded flows touch the guest or the virbr0 subnet; the rest is bench-side host traffic, including the host talking to its own bridge address' "$work/info" &&
+    ok "a bridge-to-bridge flow leaves the verdict but its number is still printed" || bad "the bridge-to-bridge flow was judged or its number was not printed: $(cat "$work/info")"
+unset NW_STUB_BRIDGE NW_STUB_VERIFY
 : >"$work/engine-calls"
 out=$(
     netwatch_window_start "a" >/dev/null 2>&1
     NW_WINDOW=a
     netwatch_window_abort 2>&1 | plain
 )
-case "$out" in *"✗ netwatch a (non-required leg, #4196): DEAD CAPTURE — the phase ended before the window closed"*) ok ;; *) bad "an unclosed window printed no aborted row: $out" ;; esac
+case "$out" in *"✗ netwatch a (non-required leg, #4988): DEAD CAPTURE — the phase ended before the window closed"*) ok ;; *) bad "an unclosed window printed no aborted row: $out" ;; esac
 netwatch_window_start "a2" >/dev/null 2>&1
 : >"$work/engine-calls"
 netwatch_window_abort >/dev/null 2>&1
@@ -169,10 +175,17 @@ printf '{}\n' >"$work/ssh-out"
 NW_MINING_MINUTES=0 out=$(netwatch_mining_hour "Test role" 2>&1 | plain)
 case "$out" in *"✓ netwatch one hour of mining (Test role): 5 recorded flows"*) ok ;; *) bad "the zero-minute mining-hour row is wrong: $out" ;; esac
 
-printf 'tcp\t10.0.0.5\t8.8.8.8\t443\t2\ntcp\t192.168.122.99\t140.211.10.1\t443\t4\ntcp\t192.168.122.1\t192.168.122.99\t22\t9\nudp\t192.168.122.99\t192.168.122.1\t53\t1\nudp\t192.168.5.9\t1.1.1.1\t53\t7\n' >"$work/flows"
+printf 'tcp\t10.0.0.5\t8.8.8.8\t443\t2\ntcp\t192.168.122.99\t140.211.10.1\t443\t4\ntcp\t192.168.122.1\t192.168.122.99\t22\t9\nudp\t192.168.122.99\t192.168.122.1\t53\t1\nudp\t192.168.5.9\t1.1.1.1\t53\t7\ntcp\t192.168.122.1\t192.168.122.1\t443\t1333\n' >"$work/flows"
 kept=$(netwatch_scope_flows 192.168.122.99 192.168.122.1 <"$work/flows" | grep -c .)
-[ "$kept" = 3 ] && ok "the vantage scope keeps only the guest and virbr0 flows" ||
-    bad "the vantage scope kept $kept of 5 rows (want the 3 touching the guest subnet)"
+[ "$kept" = 3 ] && ok "the vantage scope keeps only the guest and virbr0 flows, never a bridge-to-bridge flow" ||
+    bad "the vantage scope kept $kept of 6 rows (want the 3 touching the guest subnet, bridge-to-bridge dropped)"
+printf 'tcp\t192.168.122.99\t192.168.122.1\t443\t4\ntcp\t192.168.122.1\t192.168.122.99\t22\t9\ntcp\t192.168.122.1\t192.168.122.1\t443\t1333\n' >"$work/flows"
+scoped=$(netwatch_scope_flows 192.168.122.99 192.168.122.1 <"$work/flows")
+if [ "$(printf '%s\n' "$scoped" | grep -c .)" = 2 ] && grep -qx 'tcp	192.168.122.99	192.168.122.1	443	4' <<<"$scoped" && grep -qx 'tcp	192.168.122.1	192.168.122.99	22	9' <<<"$scoped" && ! grep -q '192.168.122.1	192.168.122.1' <<<"$scoped"; then
+    ok "appliance-to-bridge flows stay in scope while a bridge-to-bridge flow is dropped"
+else
+    bad "appliance-to-bridge flows were dropped or a bridge-to-bridge flow survived: $scoped"
+fi
 
 _netwatch_meta_set "$work/m" NW_KEY "a b"
 [ "$(grep -c '^NW_KEY=' "$work/m")" = 1 ] && grep -qx 'NW_KEY=a b' "$work/m" && ok "meta rewrite replaces in place" ||

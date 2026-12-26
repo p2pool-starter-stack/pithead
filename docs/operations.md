@@ -560,6 +560,14 @@ that volume, or move `tari.data_dir` to a larger one, and run `upgrade` again. I
 container exists (for example after `./pithead down`), `upgrade` cannot tell which version wrote
 the database, so a shortfall is a warning instead.
 
+That migration is one-way, takes hours on a synced node and must not be interrupted. An upgrade on
+the [versioned layout](#the-deploy-box-layout) that cannot start the new stack or see it become
+healthy normally restarts the previous release. It does not do that once a `tari` container of a
+newer major has started: `upgrade` leaves the new stack as it is and says so. Do not stop or restart
+the stack while `docker logs tari` shows the migration running. When it ends, fix what the upgrade
+reported and run `./pithead upgrade` in the new version's directory. The older Tari cannot open the
+migrated database, so do not go back to the previous release.
+
 On a release install with the release public key on disk (`cosign.pub`, shipped in every signed
 bundle), `upgrade` verifies each image's cosign signature before pulling and aborts on any failure.
 There is nothing to install for this: the verifier runs as a digest-pinned container, so Docker —
@@ -625,7 +633,7 @@ want it gone.
 | systemd units | `pithead-control.path` / `.service`, this checkout's only |
 | firewall | the Tor-egress rules this checkout installed, and their `pithead-egress.service` boot unit; the LAN-only source rule, its `pithead-lan-guard.service` boot unit, `pithead-lan-hold.service`, and `pithead-lan.timer` check |
 | rendered files | `.env`, `Caddyfile`, `build/tari/config.toml`, `.pithead-first-run-done` |
-| derived state dirs | `data/control/` (control spool + audit trail), `data/clearnet-state/`, `data/caddy-logs/`, `data/proxy-tls/` (the stratum TLS keypair), and `data/tari-wallet-secret.env` (the Tari view-key secret) — each removed individually by path, never `rm -rf data/` |
+| derived state dirs | `data/control/` (control spool + audit trail), `data/clearnet-state/`, `data/caddy-logs/`, `data/proxy-tls/` (the stratum TLS keypair), `data/tari-wallet-secret.env` (the Tari view-key secret), and `data/monero-view-key.secret` (the Monero view key) — each removed individually by path, never `rm -rf data/` |
 | version symlink | `<parent>/current`, only when it points at this checkout |
 
 **Kept — yours, never touched:** the Monero, Tari, P2Pool, Tor, and dashboard data dirs;

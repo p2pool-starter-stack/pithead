@@ -42,7 +42,7 @@ upg_step_order() { # <verify_release_images body> — the step markers stack_upg
         eval "verify_release_images() { $1 }"
         compose_up_checked() { echo compose; }
         update_current_symlink() { echo symlink; }
-        provision_control_runner() { echo provision; }
+        provision_control_runner() { echo provision; } && wait_services_healthy() { return 0; }
         stack_upgrade
     ) | grep -xE 'verify|compose|symlink|provision' | tr '\n' ','
 }
@@ -430,7 +430,7 @@ upgrade_intent "$UUPG" "v9.9.9"
     CURL_BUNDLE="$UPGB/bundle.tar.gz" ./pithead control-run-pending >/dev/null 2>&1)
 assert_eq "failed upgrade run reports failed" "$(jq -r '.status' "$UPGRESULTS/$UUPG.json" 2>/dev/null)" "failed"
 assert_not_contains "failed upgrade log does not contain host-only recovery" "$(jq -r '.log' "$UPGRESULTS/$UUPG.json" 2>/dev/null)" "./pithead upgrade"
-assert_eq "failed upgrade separates recovery and omits error" "$(jq -r '[(.recovery | contains("./pithead upgrade")), has("error")] | @tsv' "$UPGRESULTS/$UUPG.json" 2>/dev/null)" $'true\tfalse'
+assert_eq "failed upgrade separates recovery and omits error" "$(jq -r '[(.recovery | contains("./pithead upgrade. Containers already recreated run the new images")), has("error")] | @tsv' "$UPGRESULTS/$UUPG.json" 2>/dev/null)" $'true\tfalse'
 assert_contains "failed upgrade audited" "$(cat "$UPGAUDIT" 2>/dev/null)" "\"action\":\"upgrade\",\"status\":\"failed\""
 # #637: the failure result names the pre-upgrade config/.env copies, and they exist on disk.
 upg_bak="$(jq -r '.backup // ""' "$UPGRESULTS/$UUPG.json" 2>/dev/null)"
@@ -656,6 +656,7 @@ assert_eq "failed fresh-dir upgrade leaves the old install intact" "$(cat "$VUPG
 assert_eq "failed fresh-dir upgrade wrote the result to the new spool too" "$(jq -r '.status' "$VNEW/data/control/results/$UUPG.json" 2>/dev/null)" "failed"
 assert_contains "failed fresh-dir result still names the rollback dir (#637)" \
     "$(jq -r '.rollback // ""' "$VUPG/data/control/results/$UUPG.json" 2>/dev/null)" "/deploy629/pithead-v1.3.1"
+assert_contains "failed fresh-dir recovery gives the previous dir's restart command, not a claim the old containers survived (#4393)" "$(jq -r '.recovery' "$VUPG/data/control/results/$UUPG.json" 2>/dev/null)" "restarts its stack from $VUPG; if the log says that restart failed, run: cd $VUPG && ./pithead up. If the log says a Tari migration kept that stack from restarting, stop nothing until the migration ends, then finish the upgrade as above. Once the previous stack is running, remove $VNEW before you retry from the dashboard"
 
 # Data inside the install dir (the pre-#455 default): a dir swap would strand it — the runner
 # must fall back to the in-place path: no sibling dir, the new release lands in THIS dir.
