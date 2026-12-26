@@ -58,6 +58,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - The egress panel no longer calls Caddy firewalled. Caddy runs on the host network, so the
   container egress fence never covered it; its per-service posture now says so, like the
   host-networked dashboard's already did (#4197).
+- The coordinator's built-in miner now shows its own telemetry and mining location in Workers. Pithead renders the miner's loopback API (port 8081, token kept across renders) and gives the dashboard that one trusted endpoint; the row is marked "this machine" instead of showing the Docker bridge gateway, and says "api unreachable" when the miner's API does not answer. Other miners on the bridge are still not probed (#4650).
 - A loopback-only appliance no longer installs `pithead-lan.timer` at boot only to remove it minutes
   later: a stopped node container that publishes nothing is no longer watched, a failed read of a
   running container still is, a configured LAN bind stays watched with every node stopped, and boot
@@ -75,10 +76,15 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Security
 
+- The dashboard moves to urllib3 2.8.1, which fixes CVE-2026-141414 (a server the dashboard reads
+  could make it buffer a chunked response past its size cap), CVE-2026-141412, CVE-2026-141413 and
+  CVE-2026-141415 (#4927).
 - The appliance rootfs builds Docker Compose and Cosign with Go 1.27.5, which Cosign v3.1.6 requires
   and which carries the CVE-2026-97054 standard-library fix first shipped in Go 1.26.11 (#4265,
   #4316) and the standard-library fixes of #4798. It raises `golang.org/x/net` to v0.64.0 in both
-  builds (#4798) and builds Compose v5.7.2, whose containerd v2.4.2 clears CVE-2026-95839 (#4291).
+  builds (#4798). It builds Compose v5.7.2 with containerd raised from v2.4.2 to v2.4.4, the
+  containerd release that addresses CVE-2026-156993, CVE-2026-156994 and CVE-2026-53490. Pithead
+  uses none of the affected functions (#4952).
 - The release verifier image moves from Cosign v2.6.3 to v2.6.6, which fixes GHSA-fx35-mq7g-6g98,
   GHSA-vv3j-mww7-7h5p and GHSA-m887-h3mp-ww97; the next `up` or `upgrade` fetches it (#4803).
 - The monero, p2pool and xmrig-proxy images install the patched shadow-utils `login` and `passwd`
