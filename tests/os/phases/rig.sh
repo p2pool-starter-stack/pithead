@@ -16,7 +16,7 @@ phase_rig() {
     info "phase: rig (the OTHER machine this image installs — mines instead of coordinating)"
     it_skip_leg "hostname identity, diagnostics, tari-mode switch and egress backstop legs" \
         "a rig has no dashboard, no control API and no compose stack at all to assert any of these against" by-design
-    local img token jar body scode marker card card_tok rtok pcode ptries=0 cid cstat meta0 meta1
+    local img token jar body scode marker card card_tok rtok pcode ptries=0 cid cstat meta0 meta1 rig_id feed_rid
 
     img=$(_build_image v1) || {
         bad "image build failed (/tmp/os-fault-build.log)"
@@ -165,9 +165,6 @@ phase_rig() {
     else
         bad "the rig's miner config does not match its answers ($(_ssh "jq -c '.pools' /data/rigforge/config.json 2>/dev/null" | os_redact_addr | cut -c1-100))"
     fi
-    # #1836: the rig's token guards every API, the sister feed the coordinator probes exists, and the
-    # writable control path is pinned to the pool host — 127.0.0.1 here, so the guest probes itself over
-    # loopback and this host, an unpinned source, is dropped (loopback answering proves the port is alive).
     rtok=$(_ssh "jq -r '.ACCESS_TOKEN // \"\"' /data/rigforge/config.json" | tr -d '\r')
     [[ "$rtok" =~ ^[0-9a-f]{32}$ ]] && ok "the miner's config carries a minted 32-hex control token" || bad "no control token in the rig's config (got '${rtok:0:8}')"
     [ -n "$card_tok" ] && [ "$card_tok" = "$rtok" ] && ok "the rig card showed the SAME token the miner enforces" || bad "the card's token ('${card_tok:0:8}') is not the miner's ('${rtok:0:8}')"
@@ -180,6 +177,9 @@ phase_rig() {
         ptries=$((ptries + 1))
     done
     [ "$ptries" -lt 12 ] && ok "the sister feed answers 200 with the token" || bad "the sister feed never answered 200 with the token"
+    rig_id=$(_ssh "jq -r '.rig_id // \"\"' /data/pithead/rig.json" | tr -d '\r')
+    feed_rid=$(_ssh "curl -s -m 5 -H 'Authorization: Bearer $rtok' http://127.0.0.1:8081/1/summary | jq -r '.rigforge.rig_id // \"\"'" | tr -d '\r\n')
+    [[ "$rig_id" =~ ^[0-9a-f]{32}$ ]] && [ "$feed_rid" = "$rig_id" ] && ok "the stick minted its identity id and the sister feed echoes it (#4180)" || bad "rig id not minted and echoed (stick '${rig_id:0:8}', feed '${feed_rid:0:8}')"
     pcode=$(_rig_http http://127.0.0.1:8081/1/summary)
     [ "$pcode" = "401" ] && ok "the sister feed refuses without the token (401)" || bad "the sister feed answered '${pcode}' without a token"
     pcode=$(_rig_http http://127.0.0.1:8080/1/summary)

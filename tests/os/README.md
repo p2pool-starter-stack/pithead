@@ -403,13 +403,11 @@ the host's `/etc`.
   `rigmedia-update-leg.sh`) runs `pithead rig-update check` and `install` against the bench-local
   release seam with the running version aged: Tor is asserted idle before and after the check and
   after the update, the other slot boots and self-commits, the rig mines through a second boot,
-  and role, `rig.json`, both tokens and a seeded miner rig-id are unchanged
+  and role, `rig.json`, both tokens and the minted `rig_id` in RigForge's config are unchanged
   (`rigmedia-update-verdict.sh`, `selftest-rigmedia-update-verdict.sh`). A last check without the
   seam reads the real release channel over Tor and requires Tor stopped afterwards. The two
-  rig-id rows report a by-design skip (expected-not-yet) when the id is read back absent (a replaced id
-  or an unreadable worker config still fails), until the
-  rig-side code in `lib/pithead` names `rig_id` (pithead#4014 mints it); then they are
-  required.
+  rig-id rows require the 32-hex `rig_id` read before the update to be the one read after it and
+  on the second boot.
 - **media** — the physical-presence configuration channel (#786 sub-issue D): provisions via the
   ESP pre-seed path, then attaches a second removable stick carrying a changed `config.json` and
   reboots. The wallet the stick changes to is the named throwaway `MEDIA_WALLET_ALT` — the same
