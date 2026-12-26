@@ -117,13 +117,13 @@ assert_contains "  …before render runs: three renders for four calls" "$rm_out
 echo "== unit: the gate loop is wired — the re-mint sits between this round's ready check and the sleep (#1265) =="
 BOOTSCRIPT="$ROOT/os/overlay/pithead-boot"
 bl_line() { grep -n -F -- "$1" "$BOOTSCRIPT" | head -1 | cut -d: -f1; }
-l_loop=$(bl_line 'while [ "$SECONDS" -lt "$((gate_deadline - 2))" ]; do')
+l_loop=$(bl_line 'while gate_polling; do')
 l_reset=$(bl_line '    gate_doctor_ran=0')
 l_ready=$(bl_line '    if gate_ready "')
 l_elif=$(bl_line '    elif [ "$gate_doctor_ran" = 1 ] && gate_blocked_only_by_cert; then')
 l_remint=$(bl_line '        gate_remint_cert || true')
 l_progress=$(bl_line '    if ((gate_attempt % 6 == 0)); then')
-l_sleep=$(bl_line '    sleep "$gate_remaining"')
+l_sleep=$(bl_line '    [ "$gate_remaining" -le 0 ] || sleep "$gate_remaining"')
 l_fail=$(bl_line 'fail_boot "the stack never became healthy (serving + doctor + status)"')
 assert_eq "every anchor is present exactly where a reader would look" \
     "$([ -n "$l_loop" ] && [ -n "$l_reset" ] && [ -n "$l_ready" ] && [ -n "$l_elif" ] && [ -n "$l_remint" ] && [ -n "$l_progress" ] && [ -n "$l_sleep" ] && [ -n "$l_fail" ] && echo all)" "all"

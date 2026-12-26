@@ -338,13 +338,13 @@ gate_target=$(gate_target_url "$gate_scheme" "$gate_host" "$gate_port")
 gate_resolve_args=()
 gate_rs=$(gate_resolve_spec "$gate_host" "$gate_port")
 [ -n "$gate_rs" ] && gate_resolve_args=(--resolve "$gate_rs")
-gate_wait_started=$SECONDS
+gate_wait_started=$(gate_clock && echo "$gate_now")
 gate_final_deadline=$((gate_wait_started + BOOT_GATE_WAIT_SECONDS))
 gate_deadline=$((gate_wait_started + BOOT_GATE_WAIT_SECONDS * 9 / 10))
 echo "pithead-boot: health gate started; deadline $BOOT_GATE_WAIT_SECONDS seconds"
 gate_attempt=0
 rm -f "$BOOT_DOCTOR_JSON" "$BOOT_STATUS_LOG"
-while [ "$SECONDS" -lt "$((gate_deadline - 2))" ]; do
+while gate_polling; do
     gate_attempt=$((gate_attempt + 1))
     gate_doctor_ran=0 gate_pass=0
     gate_timeout_reason='' gate_unavailable_reason=''
@@ -355,7 +355,8 @@ while [ "$SECONDS" -lt "$((gate_deadline - 2))" ]; do
         gate_remint_cert || true
         gate_cert_advisory_ready && gate_pass=1
     fi
-    if [ "$gate_pass" = 1 ] && [ "$SECONDS" -lt "$gate_final_deadline" ]; then
+    gate_clock
+    if [ "$gate_pass" = 1 ] && [ "$gate_now" -lt "$gate_final_deadline" ]; then
         rauc status mark-good && sync || fail_boot "the booted slot could not be committed"
         boot_gate_passed
         commit_config_stamp
@@ -376,17 +377,16 @@ while [ "$SECONDS" -lt "$((gate_deadline - 2))" ]; do
         exit 0
     fi
     if ((gate_attempt % 6 == 0)); then
-        gate_progress="pithead-boot: Pithead is still starting ($(((SECONDS - gate_wait_started + 59) / 60)) of about 16 minutes). Leave it powered on: if an update never becomes healthy, the machine goes back to the previous version by itself."
+        gate_progress="pithead-boot: Pithead is still starting ($(((gate_now - gate_wait_started + 59) / 60)) of about 16 minutes). Leave it powered on: if an update never becomes healthy, the machine goes back to the previous version by itself."
         echo "$gate_progress"
         for gate_console in /dev/tty1 /dev/ttyS0; do
             [ -w "$gate_console" ] && { printf '%s\n' "$gate_progress" >"$gate_console"; } 2>/dev/null || true
         done
     fi
-    gate_remaining=$((gate_deadline - SECONDS))
-    [ "$gate_remaining" -gt 0 ] || break
+    gate_clock
+    gate_remaining=$((gate_deadline - gate_now))
     [ "$gate_remaining" -le 10 ] || gate_remaining=10
-    sleep "$gate_remaining"
+    [ "$gate_remaining" -le 0 ] || sleep "$gate_remaining"
 done
-gate_deadline=$gate_final_deadline
 if [ "$(gate_tor_transport_verdict)" = wedged ] && gate_network_advisory_commit; then exit 0; fi
 fail_boot "the stack never became healthy (serving + doctor + status)"

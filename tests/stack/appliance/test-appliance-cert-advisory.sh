@@ -184,7 +184,7 @@ bl_line() { grep -n -F -- "$1" "$BOOTSCRIPT" | head -1 | cut -d: -f1; }
 hv_line() { grep -n -F -- "$1" "$STACKHEALTH" | head -1 | cut -d: -f1; }
 l_remint=$(bl_line '        gate_remint_cert || true')
 l_adv=$(bl_line '        gate_cert_advisory_ready && gate_pass=1')
-l_pass=$(bl_line '    if [ "$gate_pass" = 1 ] && [ "$SECONDS" -lt "$gate_final_deadline" ]; then')
+l_pass=$(bl_line '    if [ "$gate_pass" = 1 ] && [ "$gate_now" -lt "$gate_final_deadline" ]; then')
 l_say=$(bl_line "with that recorded as advisory; run './pithead apply' on the machine to re-mint")
 l_call=$(bl_line 'boot_publish_os_update_verdict "$gate_advisory"')
 l_verdict=$(hv_line 'advisory:(if $a == "" then [] else [$a] end)')

@@ -13,8 +13,8 @@ fail() {
 }
 SOURCE="${BOOT_SOURCE:-$ROOT/os/overlay/pithead-boot}"
 sed -n '/^gate_wait_started=/,$p' "$SOURCE" >"$scratch/loop.sh"
-sed -n '/^gate_deadline=\$gate_final_deadline$/,$p' "$SOURCE" >"$scratch/end.sh"
-[ -s "$scratch/loop.sh" ] && [ -s "$scratch/end.sh" ] || fail 'the production gate was not selected'
+tail -n 2 "$SOURCE" >"$scratch/end.sh"
+[ -s "$scratch/loop.sh" ] && grep -q gate_network_advisory_commit "$scratch/end.sh" || fail 'the production gate was not selected'
 
 stub() {
     { printf '#!/usr/bin/env bash\n' && cat; } >"$place/$1"
@@ -74,11 +74,12 @@ gate() (
     boot_publish_os_update_verdict() { :; }
     sync() { :; }
     rauc() { echo "rauc $*" >>trace; }
-    sleep() { SECONDS=$((SECONDS + $1)); }
+    BOOT_GATE_CLOCK=${CLOCK:-/dev/null}
+    sleep() { SECONDS=$((SECONDS + ${CLOCK_STEP:-$1})); }
     # shellcheck disable=SC2034
-    gate_final_deadline=60 gate_timeout_reason=${LOOP_TIMEOUT:-} gate_remint_state=${REMINT:-}
+    gate_deadline=60 gate_timeout_reason=${LOOP_TIMEOUT:-} gate_remint_state=${REMINT:-}
     SECONDS=0
-    [ "$1" = loop ] || SECONDS=54
+    [ "$1" = loop ] || SECONDS=20
     # shellcheck disable=SC1090
     source "$scratch/$1.sh"
 ) >"$place/log" 2>&1
@@ -113,6 +114,27 @@ deadline_cases() {
     stub bin/docker <<<'touch decision; case "$*" in inspect*) echo "running unhealthy" ;; *) echo cid ;; esac'
     stub do-doctor <<<'trap "" TERM; mktemp >/dev/null; sleep 45'
     PROBE_SECONDS=30 refuses loop "$late doctor"
+
+    begin 'slow slot that turns healthy inside the reserved time'
+    stub do-doctor <<<'echo "{\"checks\":[]}"'
+    stub bin/curl <<<'echo probe >>trace; [ "$(grep -c probe trace)" -ge 7 ] || exit 7; printf "401 0"'
+    stub bin/docker <<<'case "$*" in inspect*) echo "running healthy" ;; *) echo cid ;; esac'
+    commits loop
+
+    begin 'round that ends at the reserve point'
+    printf '0.00 0.00\n' >"$place/clock"
+    stub do-doctor <<<'echo "{\"checks\":[]}"'
+    stub bin/curl <<<'if grep -q "^54" clock; then printf "401 0"; else echo "54.00 0.00" >clock; exit 7; fi'
+    stub bin/docker <<<'case "$*" in inspect*) echo "running healthy" ;; *) echo cid ;; esac'
+    CLOCK=$place/clock commits loop
+
+    for step in 3600 -3600; do
+        [ -r /proc/uptime ] || break
+        begin "wall clock that steps by $step seconds"
+        stub do-doctor <<<'echo "{\"checks\":[]}"'
+        stub bin/curl <<<'echo probe >>trace; [ "$(grep -c probe trace)" -ge 2 ] || exit 7; printf "401 0"'
+        CLOCK=/proc/uptime CLOCK_STEP=$step commits loop
+    done
 
     begin 'Tor lookup that prints an id and fails'
     stub bin/docker <<<'case "$*" in inspect*) echo "running unhealthy" ;; *) echo cid; exit 1 ;; esac'
@@ -252,7 +274,7 @@ tor_recovery_mount() { pwd; }
 tor_recovery_state_saturated() { :; }
 curl() {
     [[ "\$*" =~ --max-time\ ([0-9]+) ]] && echo "socks limit \${BASH_REMATCH[1]}" >>trace
-    sleep 3
+    sleep 4
     return 28
 }
 doctor() {
@@ -267,7 +289,7 @@ doctor_cases() {
     begin 'shared Tor outage with slow SOCKS failures'
     tor_doctor 'check_tor_clearnet_egress; check_tor_circuit_history; check_monerod_synchronized'
     stub do-status <<<'echo "  ⚠ tor UNHEALTHY"; echo "1 service(s) need attention (see above)."; exit 1'
-    PROBE_SECONDS=5 commits end
+    PROBE_SECONDS=7 commits end
     grep -q "circuit-build-time history is saturated and clearnet egress is down" "$place/log" || fail 'the slow Tor outage committed without its advisory'
     [ "$(grep '^socks limit' "$place/trace")" = $'socks limit 15\nsocks limit 15' ] || fail 'the gate doctor ran unexpected SOCKS requests'
 

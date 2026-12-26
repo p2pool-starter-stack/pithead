@@ -478,9 +478,11 @@ The machine installs an update, reboots into the new version, and checks that th
 came up. While the health gate waits, every sixth failed check prints elapsed minutes
 to the screen, serial console and journal, with a 16-minute health-gate deadline and a
 reminder to leave the machine powered on. The deadline starts after render and stack
-startup; it includes probes, certificate re-minting and pauses. Polling stops after 14 minutes
-24 seconds, and the last 96 seconds are reserved for the final decision, so a refusal is logged
-within the 16 minutes even when the last check hangs. Each diagnostic or
+startup; it includes probes, certificate re-minting and pauses, and a clock correction during
+the wait neither shortens nor extends it. After 14 minutes 24 seconds the gate checks Tor. If Tor is
+running but not ready, the last 96 seconds go to the network-only decision described below; otherwise
+polling continues to the deadline. A refusal is logged within the 16 minutes even when the last
+check hangs. Each diagnostic or
 re-mint command has a 30-second limit and a two-second forced-kill grace, shortened
 to the remaining time. The deadline governs the health verdict and repairs,
 not RAUC's subsequent slot commit or the one 30-second container status reading that a failed
@@ -502,7 +504,8 @@ A failed gate records the failing checks and containers as the rollback cause, f
 last command that timed out and the last one that returned no usable result, in the final check or the
 network-only check after it. The network-only check drops an earlier dashboard, doctor or
 status problem once that probe completes. A Tor check timeout is not recorded.
-A probe that does not complete does not erase the last completed result. Console writes are
+A probe that does not complete does not erase the last completed result; fault rows it
+printed are added to that result. Console writes are
 best-effort, and a missing console does not stop the journal message or health gate.
 A gate that passes in its first minute prints no progress line.
 If the stack does not start, or the machine fails to boot, **the machine

@@ -14,6 +14,7 @@ source "${BOOT_SOURCE:-$ROOT/os/overlay/pithead-boot}"
 declare -F gate_run >/dev/null || fail 'health probes have no shared deadline wrapper'
 BOOT_DOCTOR_JSON="$scratch/doctor.json"
 BOOT_STATUS_LOG="$scratch/status.log"
+BOOT_GATE_CLOCK=/dev/null
 BOOT_GATE_PROBE_SECONDS=1
 started=$SECONDS
 result=0
@@ -376,7 +377,7 @@ verdict=$(
         return 124
     }
     boot_status && fail 'a timed-out status with a fault row succeeded'
-    [ "$(boot_status_blocking)" = 'container caddy: exited' ] || fail 'a fault row printed before the timeout was lost'
+    [ "$(boot_status_blocking)" = $'container dashboard: UNHEALTHY\ncontainer caddy: exited' ] || fail 'a timed-out status with a fault row lost a cause'
     [ -z "$(find "$scratch" -name '*.pithead.*' -print -quit)" ] || fail 'a timed-out probe left a temporary capture'
 )
 sed -n "/journalctl -u pithead-boot.*| awk '\$/,/^    '; then/p" "$HERE/phases/update-healthgate-leg.sh" | sed '1d;$d' >"$scratch/timing.awk"

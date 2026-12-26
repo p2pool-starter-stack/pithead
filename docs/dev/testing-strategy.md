@@ -628,6 +628,7 @@ earlier fault evidence, that a network-only commit is refused without a complete
 doctor and status result or with a Caddy restart pending, and that a hung container engine cannot hold the Tor check.
 `tests/os/selftest-boot-gate-evidence.sh` runs the production loop and final decision against
 real child processes. It covers a hung Tor lookup and doctor inside the reserved decision time,
+a slot that turns healthy in that time, wall-clock steps,
 failed lookups that still print output, status and doctor reports that cannot be created,
 saved or completed, the CLI's own status report without a service list, a restarted proxy that
 serves its default site, a render that replaces the certificate and then hangs, slow SOCKS failures and doctor's temporary files.

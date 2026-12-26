@@ -361,19 +361,15 @@ unset PR_ORDER
 echo "== unit: boot gate progress — elapsed minutes every sixth failed pass =="
 # shellcheck disable=SC2034,SC2154
 boot_progress_case() (
+    source "$ROOT/os/overlay/pithead-boot-stack-health"
     unset SECONDS
     SECONDS=600
     gate_doctor_ran=0 gate_advisory="" hold_chain=0 migration_fingerprint="" OS_INFLIGHT="$SANDBOX/absent-inflight"
     gate_target=fixture gate_resolve_args=() BOOT_DOCTOR_JSON="$SANDBOX/absent-doctor" BOOT_STATUS_LOG="$SANDBOX/absent-status"
-    BOOT_GATE_WAIT_SECONDS=960 code=503 size=1
+    BOOT_GATE_CLOCK=/dev/null code=503 size=1
     probe_seconds="$2"
     gate_probe_header() { :; }
     gate_probe_dashboard() { :; }
-    gate_run() {
-        shift
-        "$@"
-    }
-    curl() { echo "503 $probe_seconds"; }
     pass_at="$1"
     gate_ready() { ((SECONDS += probe_seconds, gate_attempt == pass_at)); }
     sleep() { SECONDS=$((SECONDS + $1)); }

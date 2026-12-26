@@ -3,15 +3,31 @@
 BOOT_STATUS_LOG=/run/pithead-boot-status.log
 BOOT_GATE_WAIT_SECONDS=960
 BOOT_GATE_PROBE_SECONDS=30
+BOOT_GATE_CLOCK=/proc/uptime
 GATE_UNAVAILABLE=125
 gate_timeout_reason=''
 gate_unavailable_reason=''
 gate_render_pending=0
+gate_clock() {
+    local uptime
+    if read -r uptime _ 2>/dev/null <"$BOOT_GATE_CLOCK"; then gate_now=${uptime%%.*}; else gate_now=$SECONDS; fi
+}
+gate_polling() {
+    gate_clock
+    [ "$gate_now" -ge "$((gate_deadline - 2))" ] || return 0
+    # shellcheck disable=SC2154
+    [ "$gate_deadline" -lt "$gate_final_deadline" ] || return 1
+    gate_deadline=$gate_final_deadline
+    [ "$(gate_tor_transport_verdict)" != wedged ] || return 1
+    gate_clock
+    [ "$gate_now" -lt "$((gate_deadline - 2))" ]
+}
 gate_run() {
     local probe=$1 budget=$BOOT_GATE_PROBE_SECONDS result=0 remaining
     shift
     if [ -n "${gate_deadline:-}" ]; then
-        remaining=$((gate_deadline - SECONDS - 2))
+        gate_clock
+        remaining=$((gate_deadline - gate_now - 2))
         [ "$remaining" -gt 0 ] || {
             gate_timeout_reason=$probe
             return 124
@@ -66,7 +82,7 @@ gate_repair() {
 boot_status_blocking() {
     [ -s "$BOOT_STATUS_LOG" ] || return 0
     grep -E '(✗|⚠.*UNHEALTHY)' "$BOOT_STATUS_LOG" 2>/dev/null |
-        sed -E 's/^[[:space:]]*(✗|⚠)[[:space:]]+([^[:space:]]+)[[:space:]]+/container \2: /'
+        sed -E 's/^[[:space:]]*(✗|⚠)[[:space:]]+([^[:space:]]+)[[:space:]]+/container \2: /' | awk '!seen[$0]++'
 }
 gate_incomplete() { [ "$1" != 0 ] && [ "$1" != 1 ]; }
 gate_probe_unavailable() {
@@ -98,7 +114,8 @@ boot_status() {
     1) grep -q 'service(s) need attention' "$t" || result=$GATE_UNAVAILABLE ;;
     *) result=$GATE_UNAVAILABLE ;;
     esac
-    if gate_incomplete "$result" && [ -s "$BOOT_STATUS_LOG" ] && [ -z "$(BOOT_STATUS_LOG=$t boot_status_blocking)" ]; then
+    if gate_incomplete "$result" && [ -s "$BOOT_STATUS_LOG" ]; then
+        { echo && cat -- "$t"; } >>"$BOOT_STATUS_LOG" || result=$GATE_UNAVAILABLE
         rm -f -- "$t"
     else
         mv -f -- "$t" "$BOOT_STATUS_LOG" || {
@@ -306,7 +323,8 @@ gate_network_advisory_commit() {
     verdict=$(gate_tor_transport_verdict)
     [ "$verdict" != down ] || return 1
     gate_blocked_only_by_network "$verdict" "$blocked" || return 1
-    [ -z "${gate_deadline:-}" ] || [ "$SECONDS" -lt "$gate_deadline" ] || return 1
+    gate_clock
+    [ "$gate_now" -lt "${gate_deadline:-$((gate_now + 1))}" ] || return 1
     rauc status mark-good && sync || return 1
     boot_gate_passed
     commit_config_stamp
