@@ -11,17 +11,45 @@
 # mechanism the before-compose install in stack_up already relies on.
 #
 # The unit carries the rules INLINE, rendered from tor_egress_rules, and never calls this CLI:
-# - no checkout path in it, so an upgrade's new versioned dir or a deleted sibling checkout cannot
-#   strand it (the control-runner units needed an ownership protocol for exactly that);
 # - no `docker` call, which under socket activation would wait on docker.service, which waits on
 #   this unit: a boot-time deadlock.
 # The rules are box-global (one tag, one chain), so the unit is too: the last apply writes it, as
 # the last apply writes the live rules.
 TOR_EGRESS_BOOT_UNIT="pithead-egress.service"
 
+boot_unit_owner() {
+    local p
+    p=$(pwd -P 2>/dev/null) || return 0
+    [[ "$p" != *[$'\n\r']* ]] || return 0
+    printf '%s' "$p"
+}
+
+resolve_owner_path() {
+    local dir="$1" tail=""
+    while [ -n "$dir" ] && [ "$dir" != "/" ] && [ ! -d "$dir" ]; do
+        tail="/$(basename "$dir")$tail"
+        dir=$(dirname "$dir")
+    done
+    printf '%s' "$( (cd "$dir" 2>/dev/null && pwd -P) || printf '%s' "$dir")$tail"
+}
+
+boot_unit_owner_dir() {
+    local owner_dir
+    owner_dir=$(LC_ALL=C sed -n 's|^# pithead-owner=\(/.*\)$|\1|p' "$1" 2>/dev/null | head -n 1)
+    [ -n "$owner_dir" ] || return 0
+    resolve_owner_path "$owner_dir"
+}
+
+boot_unit_foreign() {
+    local owner
+    owner=$(boot_unit_owner_dir "$1")
+    [ -n "$owner" ] && [ "$owner" != "$(pwd -P)" ] && { [ -d "$owner" ] || sudo test -d "$owner"; }
+}
+
 render_tor_egress_boot_unit() {
     local ipt="$1" subnet="$2" tor_ip="$3" rule i ip chain marker marker2 cmd qmarker qmarker2 qipt qtag qip
-    local audit_body audit_line audit_cmd
+    local audit_body audit_line audit_cmd owner
+    owner=$(boot_unit_owner)
     shift 3
     local -a rules
     mapfile -t rules < <(tor_egress_rules "$subnet" "$tor_ip")
@@ -37,6 +65,7 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=-$ipt -N DOCKER-USER
 EOF
+    [ -n "$owner" ] && printf '# pithead-owner=%s\n' "$owner"
     for rule in "${rules[@]}"; do
         printf 'ExecStart=-%s -D DOCKER-USER -m comment --comment %s %s\n' "$ipt" "$TOR_EGRESS_TAG" "$rule"
     done
@@ -127,6 +156,10 @@ remove_tor_egress_boot_unit() {
     local unit_dir
     unit_dir=$(control_unit_dir)
     [ -e "$unit_dir/$TOR_EGRESS_BOOT_UNIT" ] || return 0
+    if boot_unit_foreign "$unit_dir/$TOR_EGRESS_BOOT_UNIT"; then
+        log "Keeping $TOR_EGRESS_BOOT_UNIT: it belongs to another checkout ($(boot_unit_owner_dir "$unit_dir/$TOR_EGRESS_BOOT_UNIT")) that still exists. To take it over, apply here with the protection on."
+        return 0
+    fi
     sudo systemctl disable "$TOR_EGRESS_BOOT_UNIT" >/dev/null 2>&1 || true
     sudo rm -f "$unit_dir/$TOR_EGRESS_BOOT_UNIT" || true
     sudo systemctl daemon-reload >/dev/null 2>&1 || true

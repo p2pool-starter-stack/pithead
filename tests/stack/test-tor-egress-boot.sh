@@ -37,6 +37,7 @@ assert_contains "every docker start pulls it in (boot and socket activation)" "$
 assert_contains "runs after the host's own firewall loaders, so they cannot flush it" "$BU" \
     "After=ufw.service firewalld.service netfilter-persistent.service nftables.service"
 assert_contains "a oneshot that stays active" "$BU" "RemainAfterExit=yes"
+assert_contains "records the installing checkout as its owner" "$BU" "# pithead-owner=$(cd "$SANDBOX" && pwd -P)"
 assert_contains "pre-creates DOCKER-USER, tolerating an existing chain" "$BU" "ExecStart=-/usr/sbin/iptables -N DOCKER-USER"
 assert_eq "the DROP is the FIRST insert, so a half-finished start fails closed" \
     "$(printf '%s\n' "$BU" | grep -m1 -- ' -I ')" \
@@ -104,7 +105,7 @@ echo "== provision: apply writes and enables the boot unit on a DIY Docker host 
 rm -f "$EB_UNIT" "$EB/systemctl.log"
 eb_run apply_tor_egress_firewall >/dev/null 2>&1
 assert_eq "apply writes the unit the renderer produces" "$(cat "$EB_UNIT" 2>/dev/null)" \
-    "$(run_sourced "$SANDBOX" render_tor_egress_boot_unit "$EB/bin/iptables" 172.28.0.0/24 172.28.0.25)"
+    "$(run_sourced "$EB" render_tor_egress_boot_unit "$EB/bin/iptables" 172.28.0.0/24 172.28.0.25)"
 assert_contains "apply enables it for the next boot" "$(cat "$EB/systemctl.log")" "enable pithead-egress.service"
 assert_not_contains "apply does not start it (the live rules are apply's own; no double insert)" "$(cat "$EB/systemctl.log")" "--now"
 assert_not_contains "and never starts or restarts it" "$(cat "$EB/systemctl.log")" "start pithead-egress"
@@ -170,6 +171,67 @@ assert_contains "uninstall completes" "$un_out" "Uninstalled."
 assert_eq "uninstall removes the boot unit" "$([ -e "$EB_UNIT" ] && echo present)" ""
 assert_eq "uninstall leaves another service's unit alone" "$([ -e "$EB/units/other-firewall.service" ] && echo present)" "present"
 printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"
+
+echo "== removal: a sibling checkout's boot unit survives, this checkout's is removed (#4883) =="
+mkdir -p "$EB/sibling"
+printf '# pithead-owner=%s\n' "$EB/sibling" >"$EB_UNIT"
+eb_run remove_tor_egress_boot_unit >/dev/null 2>&1
+assert_eq "a sibling checkout's unit is left alone" "$([ -e "$EB_UNIT" ] && echo present)" "present"
+eb_run apply_tor_egress_firewall >/dev/null 2>&1
+assert_contains "apply writes this checkout as the unit's owner" "$(cat "$EB_UNIT")" "# pithead-owner=$(cd "$EB" && pwd -P)"
+rm -f "$EB/systemctl.log"
+eb_run remove_tor_egress_boot_unit >/dev/null 2>&1
+assert_eq "this checkout's own unit is removed" "$([ -e "$EB_UNIT" ] && echo present)" ""
+assert_contains "and disabled" "$(cat "$EB/systemctl.log")" "disable pithead-egress.service"
+eb_run apply_tor_egress_firewall >/dev/null 2>&1
+awk -v o="$EB/sibling" '{ sub(/^# pithead-owner=.*/, "# pithead-owner=" o) } 1' "$EB_UNIT" >"$EB_UNIT.new" && mv "$EB_UNIT.new" "$EB_UNIT"
+printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=false\n' >"$EB/.env"
+eb_out=$(eb_run apply_tor_egress_firewall 2>&1)
+assert_eq "opting out leaves a sibling checkout's unit in place" "$([ -e "$EB_UNIT" ] && echo present)" "present"
+assert_contains "...and says it kept it" "$eb_out" "Keeping pithead-egress.service: it belongs to another checkout"
+printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"
+un_out=$(
+    cd "$EB" || exit
+    export PITHEAD_ENGINE=docker PITHEAD_APPLIANCE=0 PITHEAD_UNIT_DIR="$EB/units" PATH="$EB/bin:$PATH"
+    # shellcheck disable=SC1090
+    source "$STACK"
+    set +e
+    detect_os() { :; }
+    docker() { :; }
+    provision_control_runner() { :; }
+    stack_uninstall -y 2>&1
+)
+assert_contains "uninstall completes beside a sibling's unit" "$un_out" "Uninstalled."
+assert_eq "uninstall leaves a sibling checkout's unit in place" "$([ -e "$EB_UNIT" ] && echo present)" "present"
+rmdir "$EB/sibling"
+eb_run remove_tor_egress_boot_unit >/dev/null 2>&1
+assert_eq "a unit whose owning checkout is gone is removed" "$([ -e "$EB_UNIT" ] && echo present)" ""
+
+EB_ODD="$EB/live stack user@corp+x"
+mkdir -p "$EB_ODD"
+cp "$EB/.env" "$EB_ODD/.env"
+PITHEAD_ENGINE=docker PITHEAD_APPLIANCE=0 PITHEAD_UNIT_DIR="$EB/units" PATH="$EB/bin:$PATH" \
+    run_sourced "$EB_ODD" apply_tor_egress_firewall >/dev/null 2>&1
+assert_contains "a checkout path with a space, @ and + is recorded as owner" "$(cat "$EB_UNIT")" "# pithead-owner=$(cd "$EB_ODD" && pwd -P)"
+printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=false\n' >"$EB/.env"
+eb_run apply_tor_egress_firewall >/dev/null 2>&1
+assert_eq "and a sibling's opt-out leaves its unit in place" "$([ -e "$EB_UNIT" ] && echo present)" "present"
+printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"
+rm -rf "$EB_ODD" "$EB_UNIT"
+EB_CR="$EB/cr"$'\r'"ExecStart=/bin/false"
+mkdir -p "$EB_CR"
+assert_not_contains "a carriage return in the path, which systemd reads as a line break, is never written" \
+    "$(run_sourced "$EB_CR" render_tor_egress_boot_unit /usr/sbin/iptables 172.28.0.0/24 172.28.0.25)" "ExecStart=/bin/false"
+rm -rf "$EB_CR"
+mkdir -p "$EB/priv/live"
+printf '# pithead-owner=%s\n' "$EB/priv/live" >"$EB_UNIT"
+chmod 000 "$EB/priv"
+printf '#!/usr/bin/env bash\n[ "$1" = test ] && chmod 700 "%s"\nexec "$@"\n' "$EB/priv" >"$EB/bin/sudo"
+eb_run remove_tor_egress_boot_unit >/dev/null 2>&1
+assert_eq "a sibling checkout only root can reach keeps its unit" "$([ -e "$EB_UNIT" ] && echo present)" "present"
+printf '#!/usr/bin/env bash\nexec "$@"\n' >"$EB/bin/sudo"
+chmod 700 "$EB/priv"
+rm -rf "$EB/priv" "$EB_UNIT"
 
 echo "== doctor: live rules without the boot unit are not reported as reboot-safe (#2460) =="
 eb_doctor() {
