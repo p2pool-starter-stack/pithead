@@ -336,7 +336,7 @@ out=$(SUDO_DENY=1 eau_status egress_status)
 assert_contains "an unreadable table says so rather than 'absent'" "$out" "host-audit: unreadable"
 out=$(eau_status check_host_egress_audit 2>&1)
 assert_contains "doctor shows the would_drop counter when the table is loaded" "$out" "would_drop counter at 55 flows"
-out=$(EAU_NFT_TABLE_RC=1 eau_status check_host_egress_audit 2>&1)
+out=$(PITHEAD_APPLIANCE=1 EAU_NFT_TABLE_RC=1 eau_status check_host_egress_audit 2>&1)
 assert_contains "doctor warns when the table is not loaded" "$out" "log-only host egress audit table is not loaded"
 
 echo "== egress-status as root: the audit counters are read without sudo (#4886) =="
@@ -344,6 +344,9 @@ mkdir -p "$EAU/root-bin"
 printf '#!/usr/bin/env bash\necho 0\n' >"$EAU/root-bin/id" && chmod +x "$EAU/root-bin/id"
 out=$(SUDO_DENY=1 PATH="$EAU/root-bin:$PATH" eau_status egress_status)
 assert_contains "root: the counters are read although sudo refuses" "$out" "host-audit: present (would_drop 55 packets)"
+
+# shellcheck source=/dev/null
+source "$HERE/firewall/host-egress-audit-bundle.sh" || return $?
 
 echo "== boot verdict: the KVM leg's judgement, fixture-tested so the boot phase cannot pass on noise (#4195) =="
 . "$ROOT/tests/os/host-egress-audit-boot-verdict.sh"
