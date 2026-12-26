@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Usage: tests/stack/run.sh [BLOCK]
-#   (none)  every block in turn, each in its own bash process, then the summed verdict
-#   BLOCK   one block, 1..STACK_BLOCKS: what each leg of the Shell workflow's matrix runs
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STACK_BLOCKS=6

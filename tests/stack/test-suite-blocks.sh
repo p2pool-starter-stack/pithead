@@ -34,7 +34,6 @@ out=$(sed -n '/^if in_block 6; then$/,/^fi$/p' "$SB_RUN" |
 assert_eq "block 6 holds the appliance and lifecycle fragments" "$(printf '%s\n' "$out" | grep -c .)" "50"
 assert_eq "block 6 starts after the wizard group" "$(printf '%s\n' "$out" | head -1)" "test-dashboard-host-prompt.sh"
 
-# An audit parser failure with no stdout used to look exactly like a clean layout.
 out=$(
     awk() {
         echo "seeded awk failure" >&2
