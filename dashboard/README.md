@@ -134,7 +134,7 @@ It is an installable package (`pyproject.toml`): all internal imports are absolu
 uv sync --locked --extra test
 ```
 
-Requests keeps its SOCKS support. The dependency metadata requires urllib3 2.8.0 or
+Requests keeps its SOCKS support. The dependency metadata requires urllib3 2.8.1 or
 newer for HTTPS proxy TLS isolation and bounded chunk-size parsing; `uv.lock` pins
 the installed version. Regenerate the lock when changing dependency requirements.
 
