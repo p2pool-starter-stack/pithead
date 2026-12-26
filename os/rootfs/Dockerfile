@@ -226,7 +226,6 @@ RUN mkdir -p /etc/containers/containers.conf.d
 COPY os/rootfs/pithead-podman-events.conf /etc/containers/containers.conf.d/pithead-events.conf
 COPY os/rootfs/pithead-egress-audit-slice /usr/local/share/pithead/02f-host-egress-audit.sh
 COPY data/egress-map.tsv /usr/share/pithead/egress-map.tsv
-# Physical-presence configuration channel (#786 sub-issue D): pithead-boot's one stage before render; no unit of its own.
 COPY os/overlay/pithead-media-config /usr/local/sbin/pithead-media-config
 # Hugepages sizing (#977): the sysctl.d reservation above is sized for the supported 16 GB machine;
 # this unit corrects it every boot on smaller RAM — loudly — before either boot owner starts a
