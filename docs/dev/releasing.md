@@ -248,7 +248,8 @@ from its slices and refuses a different generated artifact.
 
 ### Branch mechanics
 
-Releases are cut from `develop`. Land the release-prep commit (`VERSION`, `pyproject.toml`, and a
+Releases are cut from `develop`, or [beside it](#cutting-a-release-beside-develop) when `develop`
+has already moved on to a later release. Land the release-prep commit (`VERSION`, `pyproject.toml`, and a
 draft `CHANGELOG.md` entry) as a normal PR. On the cut date, land a final cut commit on `develop`
 that refreshes the changelog for every included operator-visible change and sets its heading to
 the current UTC date. Run the pipeline with the final cut commit checked out: the tag lands on it,
@@ -288,6 +289,23 @@ Release notes, where operators actually read it. The branch model itself is in
 
 [#1076]: https://github.com/p2pool-starter-stack/pithead/issues/1076
 
+### Cutting a release beside develop
+
+`develop` is not held while a release is tested. When it takes changes for a later release before
+the version PR is merged, the release is cut from the version branch instead:
+
+1. The last commit on that branch before it merges the newer `develop` is the release commit. It
+   carries the new `VERSION` and the finished changelog section, dated with the planned release
+   day. Every item of the [release gate checklist](#release-gate-checklist) runs on that commit.
+2. The branch then merges `develop`. Entries for changes that are not in the release go under
+   `[Unreleased]`.
+3. The PR into `develop` names the release commit and merges with `gh pr merge <n> --merge`. A
+   squash would leave the tagged commit outside `develop`'s history, and `main` would no longer be
+   an ancestor of `develop`.
+
+A fix the release still needs goes on a branch from the release commit, becomes the new release
+commit, and comes back into `develop` the same way. The checklist items it affects run again.
+
 ### Forward merges into release-line branches
 
 `develop` carries the next patch release, and every security and bug fix lands there. A
@@ -324,8 +342,8 @@ gh pr merge <n> --merge
 
 This is the one PR that is not squashed. A squash or rebase mints new commits, so `develop`
 never becomes an ancestor of the release line, and every later forward merge conflicts again on
-changes that were already merged. Merge commits are enabled on the repository for this case and
-the fold below only.
+changes that were already merged. Merge commits are enabled on the repository for this case, the
+fold below, and [a release cut beside `develop`](#cutting-a-release-beside-develop) only.
 
 [#3664]: https://github.com/p2pool-starter-stack/pithead/issues/3664
 
