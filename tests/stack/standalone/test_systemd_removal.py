@@ -160,6 +160,7 @@ class SystemdRemovalTest(unittest.TestCase):
         units.mkdir()
         (self.box / "data/control").mkdir(parents=True)
         (self.box / "sibling/data/control").mkdir(parents=True)
+        (self.box / "current").symlink_to(".")
         for name in names:
             verb = VERBS.get(name, "")
             text = f"ExecStart={self.box / owner}/pithead {verb}\n"
@@ -292,10 +293,15 @@ class SystemdRemovalTest(unittest.TestCase):
                 (service, trigger, "not-found active waiting"),
                 (trigger, service, "not-found failed failed"),
             ):
-                for verb, record in ((action, ""), (action, live), (UNINSTALL, live)):
-                    with self.subTest(name=name, verb=verb, record=record):
+                for verb, record, owner in (
+                    (action, "", "."),
+                    (action, "", "current"),
+                    (action, live, "."),
+                    (UNINSTALL, live, "."),
+                ):
+                    with self.subTest(name=name, verb=verb, record=record, owner=owner):
                         self.fresh()
-                        self.prepare((name,))
+                        self.prepare((name,), owner=owner)
                         if record:
                             (self.box / (missing + ".state")).write_text(record + "\n")
                         self.assert_removed(self.run_action(verb))
@@ -373,15 +379,18 @@ class SystemdRemovalTest(unittest.TestCase):
                 self.assertEqual(kept, bool(code))
 
     def test_foreign_units_are_untouched(self):
-        lone = [
-            (each, GROUPS[each][:1]) for each in OWNED_BY_CHECKOUT if ".path" in GROUPS[each][0]
-        ]
-        for action, names in (*((each, GROUPS[each]) for each in OWNED_BY_CHECKOUT), *lone):
-            with self.subTest(action=action, names=names):
+        pairs = [(action, GROUPS[action]) for action in OWNED_BY_CHECKOUT]
+        lone = [(action, names[:1]) for action, names in pairs if names[0].endswith(".path")]
+        cases = [(*case, "sibling") for case in (*pairs, *lone)]
+        cases += [(*case, "deleted-checkout") for case in pairs]
+        for action, names, owner in cases:
+            with self.subTest(action=action, names=names, owner=owner):
                 self.fresh()
-                self.prepare(names, owner="sibling")
+                self.prepare(names, owner=owner)
+                (self.box / "data/control").rmdir()
+                (self.box / "sibling/data/control").chmod(0)
                 result = self.run_action(action)
-                self.assertEqual(result.returncode, 0, result.stdout)
+                self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
                 self.assertEqual(self.calls(), "")
                 self.assertEqual(self.unit_files(), sorted(names))
 

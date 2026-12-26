@@ -45,7 +45,7 @@ path_pair_is_ours() {
         return
     fi
     watched=$(sed -n 's|^PathExistsGlob=\(/.*\)/requests/\*\.json$|\1|p' "$unit_dir/$1.path" 2>/dev/null | head -n 1)
-    [ ! -d "$watched" ] || [ "$(cd "$watched" && pwd -P)" = "$(cd "$3" 2>/dev/null && pwd -P)" ]
+    [ ! -d "$watched" ] || [ "$watched" -ef "$3" ]
 }
 
 control_runner_wait_idle() {
