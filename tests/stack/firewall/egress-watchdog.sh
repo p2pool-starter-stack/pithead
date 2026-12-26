@@ -181,7 +181,6 @@ assert_eq "a port both allowlisted and chosen renders in one class only, so outs
     printf 'role\tdestination\ttoday\ttarget\troute\tenforcer\ttest\taudit\nappliance\ttls\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 443\nappliance\txvb\tallow\tallow\thost\tnone\tnone\tchoice:xvb tcp 443,9001\n' >"$EAU/map-both.tsv"
     run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-both.tsv" "" "xvb" | grep -c '^    oifname .*dport { 443 }'
 )" "1"
-# A host with neither map skips silently (release bundle), so the trace shows which one it tried.
 out=$(EAU_NFT_CAPTURE=1 eau_run eval 'set -x; apply_host_egress_audit' 2>&1)
 assert_contains "with no repo map the loader tries the baked map, the same fallback the boot unit uses" \
     "$out" "map=/usr/share/pithead/egress-map.tsv"

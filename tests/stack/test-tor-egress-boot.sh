@@ -132,8 +132,6 @@ BUN=$(PATH="$EB/bin:$PATH" run_sourced "$SANDBOX" render_tor_egress_boot_unit /u
 assert_not_contains "no map means no audit line — never an invented table" "$BUN" "would_drop"
 
 echo "== unit: systemd and then bash hand nft the rendered audit table, quotes intact (#4385) =="
-# systemd reads the quoted argument once before bash does: C escapes, %% and $$. Anything it would
-# reject or substitute fails the decode.
 eb_systemd_decode() {
     python3 -I -c '
 import re, sys

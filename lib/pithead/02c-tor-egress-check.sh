@@ -115,7 +115,7 @@ egress_status() {
         "$wd" "$watchdog" "$delta"
 }
 
-render_egress_check_service() { # <install dir> <engine>
+render_egress_check_service() {
     cat <<EOF
 [Unit]
 Description=pithead Tor-only egress firewall check for the dashboard

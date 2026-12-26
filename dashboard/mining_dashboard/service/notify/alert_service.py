@@ -322,7 +322,6 @@ class AlertService(
         alerts += self._egress_firewall_edges(egress_firewall)
         alerts += self._egress_watchdog_edges(watchdog)
 
-        # --- XvB auto-registration health, and a new Pithead release being available ---
         alerts += self._registration_edges(xvb_enabled, xvb_registration_state)
         alerts += self._release_edges(update_available)
         alerts += self._hashrate_low_edges(low_hr_warning)
@@ -390,7 +389,7 @@ class AlertService(
                 except Exception as exc:  # never let a tracker bug break the data loop
                     logger.debug("Container-health update failed (%s)", type(exc).__name__)
             return []
-        signals.setdefault("egress_firewall", live_firewall_state())  # the host's verdict, #2599
+        signals.setdefault("egress_firewall", live_firewall_state())
         signals.setdefault("watchdog", live_watchdog_verdict())
         await self._outbox.send([], self._event_sinks)
         try:
