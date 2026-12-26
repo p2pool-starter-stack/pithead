@@ -40,10 +40,11 @@ you apply the change, not while the screen is up.
 Sync Mode gives each chain its own progress card:
 
 - **Monero Sync**: verified block height vs. the network tip, with blocks remaining. A green check
-  means the chain is caught up. It also shows Pruned or Full mode and the on-disk DB size (also in
-  the **XMR Network** panel of the operational view) — local node only; with `monero.mode: remote`
-  the mode reads `Unknown`, since the stack doesn't probe a node it doesn't run — so you can confirm a reused chain matches your
-  `monero.prune` setting.
+  means the chain is caught up; a remote node refused because its address is not a private IP address
+  is not read, so its wheel shows `…` instead. It also shows Pruned or Full mode and the on-disk DB
+  size (also in the **XMR Network** panel of the operational view) — local node only; with
+  `monero.mode: remote` the mode reads `Unknown`, since the stack doesn't probe a node it doesn't
+  run — so you can confirm a reused chain matches your `monero.prune` setting.
 - **Tari Sync**: the same, as a percentage ring, for the Minotari chain.
 
 The top bar shows live host telemetry throughout: CPU, load average, RAM, HugePages (to confirm
