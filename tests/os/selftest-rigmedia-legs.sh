@@ -47,7 +47,7 @@ date() {
     printf '%s' "$n"
 }
 it_skip_leg() { printf 'skip: %s | %s | %s\n' "$1" "$2" "$3" >>"$scratch/rows"; }
-bundle_build_evidence() { :; }
+bundle_build_evidence() { printf '%s\n' "${1-}" >"$scratch/evidence-log"; }
 _rigmedia_fail_cleanup() { printf '%s\n' "$1" >>"$scratch/fail-cleanup"; }
 _rig_mining_up() { [ "$SCEN" != no-mining ]; }
 _serve_update_dir() {
@@ -165,7 +165,11 @@ revoke_ssh() {
     local cmd="$1" phase
     phase=$(cat "$scratch/phase" 2>/dev/null || echo 0)
     case "$cmd" in
-    *"cap-rc="*) [ "$SCEN" = no-release-api ] && printf 'cap-rc=1' || printf 'cap-rc=0' ;;
+    *"cap-rc="*)
+        [ "$SCEN" != probe-no-answer ] || return 255
+        [ "$SCEN" = probe-unreadable ] && printf 'cap-rc=2' && return 0
+        [ "$SCEN" = no-release-api ] && printf 'cap-rc=1' || printf 'cap-rc=0'
+        ;;
     *"jq -r '.ACCESS_TOKEN"*)
         if [ "$phase" -ge 1 ] && [ "$SCEN" != not-rotated ]; then printf 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'; else printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; fi
         ;;
@@ -242,7 +246,7 @@ run_leg() {
     LEG=$1 SCEN=$2
     _boot_id() { leg_boot_id; }
     _rigmedia_update_cmdline() { leg_cmdline; }
-    rm -rf "$scratch/clock" "$scratch/rows" "$scratch/fail-cleanup" "$scratch/restore" "$scratch/seam" "$scratch/unexpected" "$scratch/installs" "$scratch/phase" "$scratch/case-open"
+    rm -rf "$scratch/clock" "$scratch/rows" "$scratch/fail-cleanup" "$scratch/restore" "$scratch/seam" "$scratch/unexpected" "$scratch/installs" "$scratch/phase" "$scratch/case-open" "$scratch/evidence-log"
     [ -z "${SRV_PID:-}" ] || kill "$SRV_PID" 2>/dev/null
     SRV_PID=""
     mkdir -p "$HOST_SCRATCH"
@@ -313,12 +317,6 @@ run_leg refusal no-mining
 want_row no-mining '^bad: refusal badsig: the rig stopped mining'
 want_row no-mining '^bad: refusal ceiling: the rig stopped mining'
 
-run_leg refusal bundle-fails
-want_aborted bundle-fails 'could not build the signed refusal bundles'
-
-run_leg refusal serve-fails
-want_aborted serve-fails 'never answered'
-
 run_leg fallback pass
 want_rc pass 0
 want_no_row pass '^bad:'
@@ -333,20 +331,20 @@ want_row pass '^ok: the rolled_back verdict survives the reboot'
 want_clean pass
 want_no_cleanup pass
 
-run_leg fallback no-final-reboot
-want_aborted no-final-reboot 'never returned from the reboot after the fallback'
-
-run_leg fallback no-reboot
-want_aborted no-reboot 'never rebooted after rig-update wrote the spare slot'
-
-run_leg fallback never-back
-want_aborted never-back 'never came back on slot A'
-
 run_leg fallback build-fails
 want_aborted build-fails 'miner-breaking v2.0.6 bundle build failed'
-
-run_leg fallback serve-fails
-want_aborted serve-fails 'never answered'
+cases=$((cases + 1)) && [ "$(cat "$scratch/evidence-log" 2>/dev/null)" = "$HOST_SCRATCH/rigmedia-fallback-build.log" ] || fail "build-fails: the masked evidence did not read this build's log"
+while IFS='|' read -r leg scen want; do
+    run_leg "$leg" "$scen"
+    want_aborted "$scen" "$want"
+done <<'ROWS'
+refusal|bundle-fails|could not build the signed refusal bundles
+refusal|serve-fails|never answered
+fallback|no-final-reboot|never returned from the reboot after the fallback
+fallback|no-reboot|never rebooted after rig-update wrote the spare slot
+fallback|never-back|never came back on slot A
+fallback|serve-fails|never answered
+ROWS
 
 run_leg revoke pass
 want_rc pass 0
@@ -384,6 +382,8 @@ fallback|failed-slot-not-bad|^bad: the failed slot B is not marked bad
 fallback|never-rolled-back|^bad: rig-update.json never settled as rolled_back
 fallback|never-committed|^bad: slot A lost its commit
 fallback|no-mining|^bad: the stick rig is not mining after the fallback
+revoke|probe-unreadable|^bad: revoke: could not tell whether this RigForge has POST /release .*cap-rc=2
+revoke|probe-no-answer|^bad: revoke: could not tell whether this RigForge has POST /release .*no answer
 revoke|old-read-open|^bad: revoke: the release did not revoke the old token
 revoke|old-control-open|^bad: revoke: the release did not revoke the old token
 revoke|new-read-refused|^bad: revoke: the release did not revoke the old token

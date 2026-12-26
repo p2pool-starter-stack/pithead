@@ -80,7 +80,7 @@ _rigmedia_refusal_case() {
 
 rigmedia_refusal_leg() {
     local target=$1 running aged older variant host_addr dir snap_before snap_after
-    info "rigmedia refusal leg — five refusals on the stick rig leave it on its slot, mining, with the reason recorded"
+    info "rigmedia refusal leg — seven refusals on the stick rig leave it on its slot, mining, with the reason recorded"
     RIGMEDIA_UPDATE_PID="" RIGMEDIA_UPDATE_SRV="" RIGMEDIA_UPDATE_VERSION=""
     running=$(_ssh 'cat /data/pithead/VERSION' 2>/dev/null | tr -d '\r\n')
     aged=$(aged_version "$running") && older=$(aged_version "$aged") || {

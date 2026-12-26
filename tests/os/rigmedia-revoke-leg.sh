@@ -23,11 +23,18 @@ rigmedia_revoke_leg() {
     local cap old new old_read old_control new_read new_control pre rotated=false verdict
     info "rigmedia revoke leg — POST /release on the stick rig: the old token is refused on the read and control routes, the rig keeps mining"
     cap=$(_ssh "grep -Fq '\"/release\"' /data/rigforge/util/control-server.py 2>/dev/null; echo cap-rc=\$?" 2>/dev/null | tr -d '\r\n')
-    if [ "$cap" != "cap-rc=0" ]; then
+    case "$cap" in
+    cap-rc=0) ;;
+    cap-rc=1)
         it_skip_leg "stick rig revoke: POST /release refuses the old token on the read and control routes (#4544)" \
             "the RigForge baked into this image has no POST /release (rigforge#681 ships in a RigForge release newer than the image pin); the leg runs once the pin carries it" missing
         return 0
-    fi
+        ;;
+    *)
+        bad "revoke: could not tell whether this RigForge has POST /release (probe: '${cap:-no answer}')"
+        return 0
+        ;;
+    esac
     old=$(_ssh "jq -r '.ACCESS_TOKEN // \"\"' /data/rigforge/config.json" 2>/dev/null | tr -d '\r\n')
     [[ "$old" =~ ^[0-9a-f]{32}$ ]] || {
         bad "revoke: the stick rig holds no 32-hex ACCESS_TOKEN to revoke"

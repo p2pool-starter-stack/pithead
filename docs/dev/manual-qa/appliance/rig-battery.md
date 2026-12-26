@@ -150,7 +150,8 @@ The revoke leg (`rigmedia-revoke-leg.sh`) calls `POST /release` on the rig with 
 and expects `401` for the old token on the read and control routes, the new token reading the
 feed, and mining continuing; on an image whose baked RigForge lacks the call (rigforge#681) it is
 a counted `missing` skip, and the old token is not durable across a stick reboot until
-pithead#4854. Still manual: reaching the wizard again via
+pithead#4854. The leg covers the rig-side call only; Remove rig on the coordinator does not make
+it yet (pithead#4016). Still manual: reaching the wizard again via
 the bootloader path (#1318) on a stick-run rig, and stick wear, firmware and wall-clock on real
 USB media.*
 

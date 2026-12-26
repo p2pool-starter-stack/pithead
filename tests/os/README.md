@@ -422,7 +422,9 @@ the host's `/etc`.
   posts `POST /release` with the master token and requires `401` for the old token on the read
   and control routes, `200` for the new token on the feed and mining to continue; it is a counted
   `missing` skip while the baked RigForge has no such call (rigforge#681), and a bench job that
-  must run it passes `options.rigforge_ref` for a RigForge commit that has it. The verdicts are
+  must run it passes `options.rigforge_ref` for a RigForge commit that has it. A probe for the call
+  that gets no answer or cannot read the control server fails the leg. The leg covers the rig-side
+  call only; Remove rig on the coordinator does not make it yet (pithead#4016). The verdicts are
   pinned by `selftest-rigmedia-refusal-verdict.sh`, and the three legs, the fallback wait and
   the refusal and fallback cleanup on failure by `selftest-rigmedia-legs.sh`; the revoke leg
   runs last and re-keys the throwaway rig, so it restores nothing.
