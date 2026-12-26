@@ -34,7 +34,7 @@ _xvb_proxy_ready_payload() {
         base64 | tr -d '\n'
 }
 
-_xvb_wait_for_proxy_api() { # -> 0 once the proxy answers a real get_config()
+_xvb_wait_for_proxy_api() {
     local deadline payload
     payload="$(_xvb_proxy_ready_payload)"
     deadline=$(($(date +%s) + ${XVB_PROXY_READY_TIMEOUT:-150}))
@@ -59,7 +59,7 @@ _xvb_guest_stderr() {
     tr -d '\r' <"${SSH_ERR:-/dev/null}" 2>/dev/null | os_redact_addr | grep -v '^[[:space:]]*$' | tail -3 | tr '\n' ';'
 }
 
-_xvb_wait_for_tor() { # -> 0 once tor is healthy; on timeout echoes the last status it read
+_xvb_wait_for_tor() {
     local deadline status=""
     deadline=$(($(date +%s) + ${XVB_TOR_READY_TIMEOUT:-300}))
     while [ "$(date +%s)" -lt "$deadline" ]; do
@@ -77,7 +77,7 @@ _xvb_route_is() { # <route-json> <mode> <tor-routed: true|false>
         >/dev/null 2>&1
 }
 
-_xvb_actuate() { # <mode> <tor-routed: true|false> -> 0 once confirmed, 1 on timeout
+_xvb_actuate() {
     local deadline pools="" payload
     payload="$(_xvb_payload "$1")"
     deadline=$(($(date +%s) + ${XVB_ACTUATE_TIMEOUT:-150}))
@@ -155,7 +155,7 @@ phase_provision_xvb_routing() {
 }
 
 _xvb_self_test() (
-    local f=0 payload real_guest_python && { _xvb_diag_self_test || f=1; } # first: _xvb_guest_python is still real
+    local f=0 payload real_guest_python && { _xvb_diag_self_test || f=1; }
     declare -f _xvb_wait_for_proxy_api | grep -q ':-150' &&
         declare -f _xvb_actuate | grep -q ':-150' &&
         declare -f phase_provision_xvb_routing | grep -q ':-150' || {

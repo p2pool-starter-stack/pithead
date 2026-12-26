@@ -2,7 +2,7 @@
 : "${INTEGRATION_RUN_SUITE:?source via the suite runner}"
 
 TARI_STRAND_TAG="pithead-e2e-fault-tari-stranded"
-TARI_POLL_SLACK=120 # one dashboard poll plus the harness's own 10 s sampling, with margin
+TARI_POLL_SLACK=120
 TARI_DISCONNECT_MAX=1500
 
 # iptables inside the running tari container's network namespace; prints nothing when tari has no pid.

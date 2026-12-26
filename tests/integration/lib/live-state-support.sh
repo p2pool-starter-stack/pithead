@@ -132,11 +132,11 @@ derived_state_fingerprint() {
     rx 'set -euo pipefail; source ./pithead; d=""; declare -F control_unit_dir >/dev/null && d=$(control_unit_dir); { for p in .env Caddyfile; do [ -f "$p" ] && sha256sum "$p" || exit 1; done; [ -d build ] || exit 1; find build -type f -exec sha256sum {} +; for p in "$d/pithead-control.path" "$d/pithead-control.service" /run/systemd/system/ssh.service.d/pithead.conf /run/pithead-ssh/authorized_keys; do if [ -f "$p" ]; then sudo -n sha256sum "$p" || exit 1; else echo "absent $p"; fi; done; systemctl show -p UnitFileState --value pithead-control.path; systemctl show -p ActiveState --value pithead-control.path; sudo -n passwd -S root | awk "{print \$2}"; } | sort | sha256sum | cut -d" " -f1'
 }
 
-reset_control_units_for_render() { # [dir of the release that may have installed them]
+reset_control_units_for_render() {
     rx "[ \"\$(uname -s)\" = Linux ] || exit 0; ask() { (cd \"\$1\" 2>/dev/null && bash -c 'source ./pithead >/dev/null 2>&1 </dev/null; declare -F control_unit_dir >/dev/null && control_unit_dir' 2>/dev/null); }; d=\$(ask .) || d=\$(ask $(quote_arg "${1:-.}")) || exit 0; [ -n \"\$d\" ] || exit 0; sudo -n systemctl disable --now pithead-control.path >/dev/null 2>&1 || true; sudo -n rm -f \"\$d/pithead-control.path\" \"\$d/pithead-control.service\" && sudo -n systemctl daemon-reload"
 }
 
-dashboard_durable_rows() { # <fixed capture epoch> [--baseline-schema]
+dashboard_durable_rows() {
     local payload require=--require-current-schema
     [ "${2:-}" != --baseline-schema ] || require=""
     payload="$(base64 <"$HERE/lib/migration-state-probe.py" | tr -d '\n')"
@@ -190,7 +190,7 @@ _pred_xvb_routed_visible() {
         [ -n "$routed" ] && [ "$routed" != "0.00 H/s" ]
 }
 
-first_party_ref_shapes() { # <service/ref lines> -> service:reason for each ref first_party_registry refuses
+first_party_ref_shapes() {
     local service ref repo image registry found=""
     while read -r service ref; do
         [ -n "$service" ] || continue
@@ -238,7 +238,7 @@ upgrade_capture_gaps() { # <mounts> <mounts-rc> <all-refs> <first-refs> <registr
     printf '%s\n' "${gaps[*]:-}"
 }
 
-canonical_refs() { # <service/ref lines>
+canonical_refs() {
     local service ref name digest
     while read -r service ref; do
         [ -n "$service" ] || continue
@@ -250,11 +250,11 @@ canonical_refs() { # <service/ref lines>
     done <<<"$1" | sort
 }
 
-data_dirs_inside_install() { # <install dir> -> the variable names that resolve inside it
+data_dirs_inside_install() {
     rx "for v in MONERO_DATA_DIR TARI_DATA_DIR P2POOL_DATA_DIR TOR_DATA_DIR DASHBOARD_DATA_DIR; do d=\$(grep -m1 \"^\$v=\" .env | cut -d= -f2-); [ -n \"\$d\" ] || continue; d=\$(cd \"\$d\" 2>/dev/null && pwd -P || printf %s \"\$d\"); case \"\$d\" in $(quote_arg "$1") | $(quote_arg "$1")/*) printf '%s\n' \"\$v\" ;; esac; done"
 }
 
-telemetry_rows_lost() { # <before-lines> <after-lines>
+telemetry_rows_lost() {
     comm -23 <(printf '%s\n' "$1" | carried_rows | sort) <(printf '%s\n' "$2" | carried_rows | sort) |
         awk 'NF { n[$1]++ } END { for (k in n) printf "%s:%d\n", k, n[k] }' | sort | paste -sd, -
 }
@@ -265,7 +265,7 @@ stack_cli_has() { # <function>
     rx "bash -c 'source ./pithead >/dev/null 2>&1 </dev/null; declare -F $1 >/dev/null' 2>/dev/null"
 }
 
-start_step() { # <command...>
+start_step() {
     local out rc=0
     out="$(mktemp)" || return 1
     "$@" >"$out" 2>&1 || rc=$?

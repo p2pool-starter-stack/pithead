@@ -259,7 +259,7 @@ assert_eq "the judged console is kept at <log>.failed" "$(cat "$FBV/no-boot.fail
 # (A missing log fails the copy for root too, where a read-only directory would not.)
 verdict=$(fault_boot_verdict "$FBV/absent" 0)
 assert_contains "a console that cannot be kept is named in the verdict" "$verdict" "could not keep the console at $FBV/absent.failed"
-pcut() { # <tries until the domain is off, 0 = never> -> "<rc> <destroy calls> <output>"
+pcut() {
     (
         want="$1"
         echo 0 >"$FBV/destroys" # a file: fault_power_cut calls virsh inside $(...)

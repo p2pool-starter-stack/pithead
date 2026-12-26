@@ -15,7 +15,7 @@ GUEST_STAGE=guest-preflight
 GUEST_PRIMITIVE=""
 SERIAL_CONSOLE=/dev/ttyS0
 
-console() { # <line>
+console() {
     printf 'image-upgrade guest: %s\n' "$1"
     { printf 'image-upgrade guest: %s\n' "$1" >"$SERIAL_CONSOLE"; } 2>/dev/null || true
 }
