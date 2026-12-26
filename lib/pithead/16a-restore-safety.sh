@@ -65,6 +65,14 @@ restore_discard_stage() {
     [ -z "$stage" ] || rm -rf -- "$stage"
 }
 
+restore_exit_cleanup() {
+    restore_discard_stage
+    if [ "${RESTORE_COMMIT_STARTED:-0}" -eq 1 ] && [ "${RESTORE_FINISHED:-0}" -eq 0 ]; then
+        warn "Restore did not finish and is not complete. Run restore again."
+    fi
+    return 0
+}
+
 restore_destination_safe() { # <path> <file|dir>
     local path="$1" kind="$2" probe="$1"
     [ ! -L "$path" ] || return 1

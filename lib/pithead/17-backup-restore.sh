@@ -247,7 +247,9 @@ stack_restore() {
     # Snapshot once so every audit and the extraction read the same bytes. Clear inherited state
     # before arming cleanup: only a directory created by this invocation may be removed.
     RESTORE_STAGE_DIR=""
-    trap restore_discard_stage EXIT
+    RESTORE_COMMIT_STARTED=0
+    RESTORE_FINISHED=0
+    trap restore_exit_cleanup EXIT
     RESTORE_STAGE_DIR=$(mktemp -d) || error "Could not create a private restore staging directory."
     if ! (umask 077 && cp -- "$archive" "$RESTORE_STAGE_DIR/.archive" && chmod 600 "$RESTORE_STAGE_DIR/.archive"); then
         restore_discard_stage
@@ -320,6 +322,7 @@ stack_restore() {
     restore_require_stack_stopped
     restore_recheck_destinations
     log "Restoring from $archive_source ..."
+    RESTORE_COMMIT_STARTED=1
     restore_commit_stage
 
     # Refresh auxiliary generated files and ownership under the mutation lock.
@@ -338,5 +341,6 @@ stack_restore() {
 
     rm -f -- .restore-paths
     log "Restore complete. Start the stack with '$0 up'."
+    RESTORE_FINISHED=1
     mutation_lock_release
 }

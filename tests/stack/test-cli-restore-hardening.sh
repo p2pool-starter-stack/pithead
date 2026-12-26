@@ -41,6 +41,7 @@ chmod +x "$BK/bin/docker"
 out="$(cd "$BK" && STACK_STATUS=paused PATH="$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
 assert_rc "restore refuses a paused service" "$?" 1
 assert_contains "live restore names the stop requirement" "$out" "pithead down"
+assert_not_contains "pre-commit refusal does not claim an unfinished restore" "$out" "Restore did not finish"
 
 printf 'CADDY-LIVE\n' >"$BK/Caddyfile"
 rm -f "$CR/ps.count"
@@ -116,6 +117,7 @@ run_sourced "$BK" render_masked_config "$BK/data/control" >/dev/null 2>&1
 assert_eq "restore fixture starts with a divergent dashboard copy" "$(jq -r '.dashboard.energy.cost_per_kwh' "$BK/data/control/masked/config.json")" 0.789
 out="$(cd "$BK" && SUDO_LOG="$CR/sudo.log" PATH="$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
 assert_rc "validated administrative restore succeeds" "$?" 0
+assert_not_contains "completed restore does not claim to be unfinished" "$out" "Restore did not finish"
 assert_eq "restore refreshes the dashboard copy from the archive without apply" "$(jq -r '.dashboard.energy.cost_per_kwh' "$BK/data/control/masked/config.json")" 0.123
 assert_eq "restore masks secrets in the dashboard copy" "$(jq -c '.monero.node_password' "$BK/data/control/masked/config.json")" '{"__secret__":true}'
 assert_eq "restored dashboard copy is world-readable" "$(file_mode "$BK/data/control/masked/config.json")" 644
@@ -238,5 +240,21 @@ cr_archive "$CR/malformed-preserved.tar.gz"
 out="$(cd "$BK" && PATH="$BK/bin:$PATH" ./pithead restore -y "$CR/malformed-preserved.tar.gz" 2>&1)"
 assert_rc "restore rejects malformed preserved-secret values" "$?" 1
 assert_eq "malformed preserved-secret refusal leaves live env untouched" "$(cat "$BK/.env")" LIVE-ENV
+
+mkdir "$CR/sig-bin"
+cat >"$CR/sig-bin/sudo" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = cp ] && [ "$3" = --remove-destination ] && [ ! -f "$CR_SIG_MARKER" ]; then
+    : >"$CR_SIG_MARKER"
+    kill -TERM "$PPID" || true
+fi
+exec "$CR_SIG_BK/bin/sudo" "$@"
+EOF
+chmod +x "$CR/sig-bin/sudo"
+out="$(cd "$BK" && CR_SIG_MARKER="$CR/sig-killed" CR_SIG_BK="$BK" PATH="$CR/sig-bin:$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
+assert_rc "signal during the first data copy ends restore" "$?" 143
+assert_contains "signal after commit starts says restore did not finish" "$out" "Restore did not finish"
+assert_contains "signal after commit starts says to run restore again" "$out" "Run restore again."
+assert_eq "signal shim actually fired during the data copy" "$(test -f "$CR/sig-killed" && echo yes)" yes
 unset -f cr_archive
 unset CR ROOTS CR_ARCHIVE CR_DASH_FP CR_DASH_HASH CR_KEPT CR_REHASH out
