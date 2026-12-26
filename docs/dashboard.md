@@ -1853,7 +1853,8 @@ the host, with no SSH:
    after that check passes, so an aborted upgrade leaves the previous install's units serving the
    restarted dashboard; the previous dir stays intact as the rollback copy. An upgrade that has
    started a newer Tari major restarts nothing, because that would interrupt Tari's
-   [one-way database migration](operations.md#updating-the-stack). It leaves the new stack as it is, and
+   [one-way database migration](operations.md#updating-the-stack); an upgrade that cannot check whether
+   it has — for example because Docker does not answer — restarts nothing either, and says why. It leaves the new stack as it is, and
    the dashboard's control requests go unanswered until you finish the upgrade from the host. Without a `current ->`
    symlink naming a previous `pithead-vX.Y.Z` beside the new dir there is nothing to restart: the
    upgrade says so and leaves the new stack as it is. Any other layout (a plain `pithead/` extract, or data
