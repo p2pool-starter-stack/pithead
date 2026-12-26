@@ -14,7 +14,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 ### Added
 
 - The KVM `image-upgrade` phase has a local-chain leg (#2225): with `PITHEAD_OS_LOCAL_CHAIN_ROOT` set it upgrades a clone of a synced Monero chain and asserts the chain-data sentinel, the LMDB directory, no resync and the rollback net; with the key unset it records one counted skip.
-- The **Stack Topology & Egress** panel shows the host's own traffic: a scope pill, host-OS nodes for time sync, OS and release fetches and image pulls, a warning when the host audit counted flows outside the allowlist, and a not-observed notice when the audit table is not loaded. `GET /api/system/egress-audit` and `egress_audit` in `/api/state` expose the counters (#4415, #4416, #4417).
+- The **Stack Topology & Egress** panel shows the host's own traffic: a scope pill, host-OS nodes for time sync, OS and release fetches and image pulls, a count of the new outbound packets the host audit saw (expected traffic such as time sync, updates and image pulls included; nothing is blocked), and a not-observed notice when the audit table is not loaded. The audit loads on the appliance and on source checkouts, not on release-bundle installs. `GET /api/system/egress-audit` and `egress_audit` in `/api/state` expose the counters (#4415, #4416, #4417, #4935).
 - With `tor.auto_heal`, a Tor stuck at 95% bootstrap with no circuit and an up guard (a relay refusing circuit creation) is cured by a guard rotation (`DROPGUARDS`) on the NEWNYM budget instead of a refresh that keeps the guards, and the heal never restarts Tor after one (#4121); a saturated circuit-build history still gets the host-gated state reset (#4572).
 - The Tor image now fails to build below the 0.4.9.17 version floor, the version-bump tool refuses a pin below it, and the support bundle's `tor/control.txt` reports the running Tor version, so the floor is auditable from a bundle; the pending-circuit budget behind `MaxClientCircuitsPending 64` is documented and kept (#4263).
 - Rigs take OS updates themselves: `pithead rig-update check` reads the release channel through the
@@ -30,8 +30,18 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 - The `notifications.tor` config key. Webhook and ntfy alerts always ride Tor, except to a private IP literal, which is posted directly. The key is dropped at `true` with one log line. Any other value stops `apply` with a message naming the key; the boot render, `setup`, `backup` and restore drop it with a warning instead, so an appliance update does not fail on it. See [Configuration › Removed settings](docs/configuration.md#removed-settings) (#4708).
 
+### Changed
+
+- Monero is updated from v0.18.5.1 to v0.18.5.5. The node's published RPC port now refuses
+  `get_transaction_pool`, so a tool of your own that calls it there stops working. Pithead's own
+  services do not call it (#4953).
+
 ### Fixed
 
+- Tor's torrc no longer sets `WarnUnsafeSocks`: the image's Tor 0.4.9 treats the option as
+  removed, so it only added a `Skipping obsolete configuration option` warning at every start
+  without silencing the IP-only SOCKS warnings it was meant to mute. Those warnings are
+  documented as expected, with the reason, in Operations (#4755).
 - On a Docker install with a `*_lan_access` switch on, `monerod` and `tari` come back after a Docker
   restart or a stop and start with no reboot in between: `pithead up` starts
   `pithead-lan-hold.service`, and `docker.service` now wants it (#4695).
@@ -48,9 +58,19 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   withheld past 999% is explained in visible text — other stacks paying to the same address, or
   this box idle or unrecorded for most of the window — instead of blaming an idle miner in a
   tooltip (#4228).
+- The appliance no longer runs the `htpdate` service, which asked `www.ntp.org` and
+  `www.example.com` for the time over plain HTTP, outside Tor, about every 30 minutes. First boot and
+  Set up again still ask `www.debian.org` when NTP has not set the clock. On a network that blocks
+  NTP, other boots no longer correct the clock (#4961).
 - The egress panel no longer calls Caddy firewalled. Caddy runs on the host network, so the
   container egress fence never covered it; its per-service posture now says so, like the
   host-networked dashboard's already did (#4197).
+- The coordinator's built-in miner now shows its own telemetry and mining location in Workers. Pithead renders the miner's loopback API (port 8081, token kept across renders) and gives the dashboard that one trusted endpoint; the row is marked "this machine" instead of showing the Docker bridge gateway, and says "api unreachable" when the miner's API does not answer. Other miners on the bridge are still not probed (#4650).
+- Checking release signatures no longer contacts `tuf-repo-cdn.sigstore.dev` outside Tor. The
+  verifier downloaded trust data there at every start, which a check against Pithead's own key never
+  uses. Two cases still make that connection: a one-click upgrade from 2.0.4 or earlier, once,
+  because the installed version runs the check, and `install.sh` on a host that already has its
+  own `cosign` (#4982).
 - A loopback-only appliance no longer installs `pithead-lan.timer` at boot only to remove it minutes
   later: a stopped node container that publishes nothing is no longer watched, a failed read of a
   running container still is, a configured LAN bind stays watched with every node stopped, and boot
@@ -63,13 +83,20 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - After a boot, the appliance waits up to a minute for an IPv4 address before rendering the
   Caddyfile and certificate, and the address watch now runs while the boot unit is still starting,
   so a late IPv4 address no longer stays out of the Caddyfile until the boot unit finishes (#4599).
+- `apply` with `p2pool.stratum_tls` generates the certificate when `data/proxy-tls` is not writable by
+  the account running it (a root-owned directory, or an account other than uid 1000) (#4341, #4936).
 
 ### Security
 
+- The dashboard moves to urllib3 2.8.1, which fixes CVE-2026-141414 (a server the dashboard reads
+  could make it buffer a chunked response past its size cap), CVE-2026-141412, CVE-2026-141413 and
+  CVE-2026-141415 (#4927).
 - The appliance rootfs builds Docker Compose and Cosign with Go 1.27.5, which Cosign v3.1.6 requires
   and which carries the CVE-2026-97054 standard-library fix first shipped in Go 1.26.11 (#4265,
   #4316) and the standard-library fixes of #4798. It raises `golang.org/x/net` to v0.64.0 in both
-  builds (#4798) and builds Compose v5.7.2, whose containerd v2.4.2 clears CVE-2026-95839 (#4291).
+  builds (#4798). It builds Compose v5.7.2 with containerd raised from v2.4.2 to v2.4.4, the
+  containerd release that addresses CVE-2026-156993, CVE-2026-156994 and CVE-2026-53490. Pithead
+  uses none of the affected functions (#4952).
 - The release verifier image moves from Cosign v2.6.3 to v2.6.6, which fixes GHSA-fx35-mq7g-6g98,
   GHSA-vv3j-mww7-7h5p and GHSA-m887-h3mp-ww97; the next `up` or `upgrade` fetches it (#4803).
 - The monero, p2pool and xmrig-proxy images install the patched shadow-utils `login` and `passwd`

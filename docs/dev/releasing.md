@@ -543,11 +543,11 @@ and from the configured publisher. The `main` ruleset requires the same status p
 publisher's `integration_id`, both provisioned under
 [#2237](https://github.com/p2pool-starter-stack/pithead/issues/2237). The validation host
 publishes it after the full live suite; `release.sh` checks the exact SHA, context, App slug, and
-numeric App id before stage 1. `release-gate.yml` stays dispatch-only as an operator tool,
-because a self-hosted runner on a key-holding public-repo box is not registered. It previously
-carried a `push: [main]` trigger behind a repo variable nobody set, so every merge recorded a
-*skipped* run, and a skipped job is green, which made `main` display a passing live-node gate
-that had never once executed
+numeric App id before stage 1. `release-gate.yml`, the manual dispatch tool for a self-hosted
+runner that was never registered, was deleted (#4242); it never executed. It previously carried
+a `push: [main]` trigger behind a repo variable nobody set, so every merge recorded a *skipped*
+run, and a skipped job is green, which made `main` display a passing live-node gate that had
+never once executed
 ([#1048](https://github.com/p2pool-starter-stack/pithead/issues/1048)).
 
 #### Release gate checklist
@@ -642,7 +642,6 @@ the `realupgrade` phase ([#3911](https://github.com/p2pool-starter-stack/pithead
 | Release signing environment + pinned verifier | `release.sh` stage 1 | the cut | yes |
 | Staged-image smoke (pull back, check version) | `release.sh` stage 5 | the cut | yes |
 | `release-smoke` (real cosign, real #59 upgrade) | after publish | you | no — the assets already exist |
-| `release-gate.yml` tier-4 live matrix | never — unclaimable until a runner registers for `[self-hosted, pithead-release]` | nobody | no |
 | Live `--check` sweep on the validation host | after deploy | you | no |
 
 The two human-run rows are policy, not automation: the release is not finished until they are green.
@@ -710,7 +709,8 @@ round trip above must pass on it.
   state.
 - The verifier is a container, not a host binary
   ([#1072](https://github.com/p2pool-starter-stack/pithead/issues/1072)): `cosign_run` invokes a
-  digest-pinned `cosign` image with the install dir mounted read-only. Operators install nothing,
+  digest-pinned `cosign` image with the install dir mounted read-only. That is its only mount, so
+  every file it checks must be under the install dir. Operators install nothing,
   and cosign never appears in the prerequisites. Requiring it on the host made signing a hidden
   dependency that no prerequisite listed and no dependency check installed — a fresh bundle install
   dead-ended at first `up`, and every install cut before signing engaged hit the same wall on its
