@@ -1981,6 +1981,43 @@ and the named cause is what tells the two apart before you retry. Either way the
 a working system; wallets, settings, and chain data live on the data partition and are never part
 of an update.
 
+### Rebooting and shutting down the appliance
+
+The control channel carries two host power actions, `power-reboot` and `power-shutdown`, for an
+appliance with no SSH. They are separate from the update flow's `os-reboot`, which still works only
+for an installed update. Each request carries exactly the keys `action`, `actor`, `confirm` and
+`id`; the host checks the typed word itself, `REBOOT` for a reboot and `SHUTDOWN` for a shutdown,
+so a missing or wrong word is rejected whatever the page sent. A shutdown leaves the machine off
+until someone presses its power button; there is no Wake-on-LAN. Mining and payouts stop while it
+is off.
+
+The host refuses, with a reason in the result and a line in the control log, when:
+
+- the install is not a Pithead OS appliance;
+- the saved update step is downloading, installing, verifying or reboot-pending;
+- the saved update state cannot be read while an update is armed;
+- an earlier `rebooting` or `shutting-down` result from the last 5 minutes (fewer just after boot)
+  is still in flight;
+- the machine already runs the version of an installed update that is still being verified, because
+  a restart then falls back to the previous version (#3909);
+- another operation (apply, backup, restore, upgrade, reset or an update step) holds the host lock;
+- another power action already ran in the same drain, or a power action was accepted
+  in the last 5 minutes, including one that then failed.
+
+An accepted request writes its `rebooting` or `shutting-down` result and its audit line first, then
+stops the stack (`docker compose stop`, honouring each service's grace period), then runs `systemctl
+reboot` or `systemctl poweroff`. Each stop attempt is bounded at 5 minutes; a stop that errors is
+retried once and then logged, so the stop can take about 10 minutes before the power command runs,
+and systemd stops what is left during the power-off. After the stop and before the power command,
+the host empties the request queue, including requests that arrived during the stop: none of them
+runs. Valid requests among the first 50 get a `rejected` result; the rest are dropped. A repeated
+`power-shutdown` is cleared this way instead of powering the machine off again after the next boot.
+The exception is a stack stop that failed twice: the dashboard may still be running then, and a
+request it writes after the queue is emptied stays queued. Submit cleared requests again afterwards.
+If the result or the audit line cannot be written, nothing is stopped. A failed `systemctl` starts
+the stack again (`docker compose start`) and writes a `failed` result that says whether the stack
+came back.
+
 ## Tips
 
 - **First visit certificate warning.** With `dashboard.secure: true` (the default), DIY installs

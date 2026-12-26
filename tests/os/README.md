@@ -36,6 +36,10 @@ five-line stderr tail. `selftest-tor-recovery-refusal.sh` exercises
 this guest script against the generated CLI and a pre-fix dispatch negative control,
 without a container or guest. The live result requires a KVM job on the PR head.
 
+The opt-in `power` phase (#4084) provisions a guest, then sends the host `power-reboot` and `power-shutdown` verbs
+through the control spool: a wrong word is rejected, the reboot gives a new boot id, the shutdown leaves the domain
+shut off until the harness starts it, and each leaves its audit line and a stack-stop line in the control journal.
+
 The opt-in `p2pool-heal` phase (#4077) provisions a guest. When the guest P2Pool reports readable peerless stats, it
 observes the dashboard restart it (within 50 minutes), keep at least 20 minutes between restarts, stay within three
 and leave P2Pool running. A stock guest P2Pool reports no stats, so the phase instead runs the dashboard's healer
@@ -108,7 +112,7 @@ the host control results) and then stops Tor itself; the recovery's stop is then
 poisoned file survives into the backup. The disabled leg still proves the product leaves a
 saturated state alone: no backup may ever appear in that window.
 
-Both heal phases reuse the initial-provision prelude but consume no reserved-node proof, so they
+The heal phases and the `power` phase reuse the initial-provision prelude but consume no reserved-node proof, so they
 declare themselves non-consumers and the prelude selects neither the reserved-node consumer legs
 nor the XvB routing leg (#4123); `selftest-provision-legs.sh` pins that selection. The full
 `provision` phase keeps running both legs and still fails them when the bench provides no
