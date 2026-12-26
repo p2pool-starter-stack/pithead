@@ -142,7 +142,7 @@ recovery_diagnostics() {
     case "$health" in healthy | unhealthy | starting) ;; *) health=unavailable ;; esac
     outgoing=$(timeout 20 docker exec monerod /usr/local/bin/monerod-peers.sh 2>/dev/null |
         jq -ce '.outgoing | numbers' 2>/dev/null) || outgoing=unavailable
-    notices=$(jq -s -e '[.[] | select(.text | contains("egress recovered following Tor restart;"))] | length' \
+    notices=$(jq -s -e '[.[] | select(.text | contains("egress recovered following host-gated Tor state recovery;"))] | length' \
         "$work/alerts.jsonl" 2>/dev/null) || notices=unavailable
     printf 'Tor recovery evidence: confirmed_newnyms=%s probe_rc=%s recovery_notices=%s\n' "$newnyms" "$probe_rc" "$notices"
     printf 'Tor recovery starts: tor=%s->%s monerod=%s->%s\n' "$tor_started" "$tor_after" "$monero_started" "$monero_after"
@@ -156,7 +156,7 @@ recovery_diagnostics() {
         {ts,action,status}' "$control/audit/control.log" >"$work/recovery-audit.log" 2>/dev/null ||
         printf 'Tor action audit unavailable\n' >"$work/recovery-audit.log"
     if ! timeout 20 docker logs --since "$since" --tail 1000 dashboard 2>&1 |
-        grep -E '^[0-9-]+ [0-9:,.]+ \[(INFO|WARNING|DEBUG)\] (Tor (egress self-heal|clearnet egress|NEWNYM|recovery control|heal cycle)|Restarting monerod alongside tor)' |
+        grep -E '^[0-9-]+ [0-9:,.]+ \[(INFO|WARNING|DEBUG)\] (Tor (egress self-heal|clearnet egress|NEWNYM|recovery control|state recovery|heal (reset|cycle))|Restarting monerod alongside tor)' |
         tail -50 >"$work/healer.log"; then
         printf 'Tor healer log unavailable\n' >"$work/healer.log"
     fi
@@ -220,7 +220,7 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
         [ "$tor_after" != "$tor_started" ] && [ "$monero_after" != "$monero_started" ] && egress &&
         [ "$(docker inspect --format '{{.State.Health.Status}}' monerod)" = healthy ] &&
         docker exec monerod /usr/local/bin/monerod-peers.sh | jq -e '(.outgoing | numbers) > 0' >/dev/null &&
-        jq -e 'select(.text | contains("egress recovered following Tor restart;"))' "$work/alerts.jsonl" >/dev/null; then
+        jq -e 'select(.text | contains("egress recovered following host-gated Tor state recovery;"))' "$work/alerts.jsonl" >/dev/null; then
         recovered=1
         break
     fi
@@ -230,13 +230,13 @@ if [ "$recovered" != 1 ]; then recovery_diagnostics; fi
 [ "$recovered" = 1 ]
 stage=verify-recovery
 confirmed_newnyms
-applied_heals | jq -s -e '[.[] | select(.action == "tor-recover")] | length == 0' >/dev/null
-[ "$(backup_count)" = "$before" ]
+applied_heals | jq -s -e '[.[] | select(.action == "tor-recover")] | length == 1' >/dev/null
+[ "$(backup_count)" -gt "$before" ]
+[ -f "$data/state.backup.$(cat "$control/tor-recovery-at")" ]
+[ -s "$data/state" ]
 identities >"$work/after-identities"
 cmp "$work/identities" "$work/after-identities"
 docker exec tor /usr/local/bin/tor-healthcheck.sh
-jq -s -e '[.[] | select(.text | contains("egress recovered following Tor restart;"))] | length == 1' "$work/alerts.jsonl" >/dev/null
-docker logs --since "$since" dashboard >"$work/healer.log" 2>&1
-grep -qF 'Restarting Tor; mining connections will drop.' "$work/healer.log"
-grep -qF 'Restarting monerod alongside tor' "$work/healer.log"
-echo 'PASS: No login host-runner NEWNYM and final healer restart restore real egress and local Monero, preserving onion keys (#3118, #3166)'
+jq -s -e '[.[] | select(.text | contains("egress recovered following host-gated Tor state recovery;"))] | length == 1' "$work/alerts.jsonl" >/dev/null
+jq -s -e '[.[] | select(.text | contains("reset circuit state and guards"))] | length == 1' "$work/alerts.jsonl" >/dev/null
+echo 'PASS: No login host-runner NEWNYM and host state reset restore real egress and local Monero, preserving onion keys (#3118, #3166, #4075)'

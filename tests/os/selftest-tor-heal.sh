@@ -189,7 +189,7 @@ STUB
 (
     work="$work/recovery-verdict"
     mkdir -p "$work"
-    printf '{"text":"egress recovered following Tor restart;"}\n' >"$work/alerts.jsonl"
+    printf '{"text":"egress recovered following host-gated Tor state recovery;"}\n' >"$work/alerts.jsonl"
     recovery_diagnostics() { echo captured >"$work/recovery-captured"; }
     confirmed_newnyms() { return 0; }
     container_start() {
@@ -223,7 +223,7 @@ STUB
     sleep() { echo "$(($(cat "$work/clock") + 30))" >"$work/clock"; }
     egress() {
         if [ "$(cat "$work/clock")" -ge 6000 ]; then
-            printf '{"text":"egress recovered following Tor restart;"}\n' >"$work/alerts.jsonl"
+            printf '{"text":"egress recovered following host-gated Tor state recovery;"}\n' >"$work/alerts.jsonl"
         fi
     }
     export -f sleep egress
@@ -231,6 +231,37 @@ STUB
     cat "$work/recovery-verdict.sh" >>"$work/confirmation-window.sh"
     bash -e "$work/confirmation-window.sh"
     [ "$(cat "$work/clock")" -eq 6000 ]
+)
+(
+    work="$work/reset-verdict" control="$work/reset-control" data="$work/reset-data" before=0
+    mkdir -p "$work" "$control" "$data"
+    printf '100\n' >"$control/tor-recovery-at"
+    printf 'fresh\n' >"$data/state"
+    printf 'key\n' >"$work/identities"
+    : >"$data/state.backup.100"
+    confirmed_newnyms() { return 0; }
+    identities() { echo key; }
+    docker() { return 0; }
+    backup_count() { find "$data" -name 'state.backup.*' | wc -l; }
+    applied_heals() { cat "$work/heals"; }
+    export -f confirmed_newnyms identities docker backup_count applied_heals
+    export work control data before
+    sed -n '/^stage=verify-recovery/,$p' "$ROOT/tests/os/tor-heal-guest.sh" >"$work/verdict.sh"
+    reset='{"text":"Tor heal reset circuit state and guards through tor-recover;"}'
+    recovered='{"text":"Tor clearnet egress recovered following host-gated Tor state recovery; outage 80 minutes"}'
+    echo '{"action":"tor-recover"}' >"$work/heals"
+    printf '%s\n' "$reset" "$recovered" >"$work/alerts.jsonl"
+    bash -e "$work/verdict.sh"
+    printf '%s\n' "$recovered" >"$work/alerts.jsonl"
+    if bash -e "$work/verdict.sh"; then exit 1; fi
+    printf '%s\n' "$reset" "$reset" "$recovered" >"$work/alerts.jsonl"
+    if bash -e "$work/verdict.sh"; then exit 1; fi
+    printf '%s\n' "$reset" "$recovered" >"$work/alerts.jsonl"
+    : >"$work/heals"
+    if bash -e "$work/verdict.sh"; then exit 1; fi
+    echo '{"action":"tor-recover"}' >"$work/heals"
+    rm "$data/state.backup.100"
+    if bash -e "$work/verdict.sh"; then exit 1; fi
 )
 
 restore_case() (
@@ -298,9 +329,14 @@ if bash "$work/failure-preamble.sh" >"$work/failure-stage" 2>&1; then exit 1; fi
 grep -q 'Tor heal guest failed at inside-helper' "$work/failure-stage"
 grep -E '^stage=(observe-disabled|reset-tor|configure-enabled)$' "$ROOT/tests/os/tor-heal-guest.sh" |
     tr '\n' ' ' | grep -qx 'stage=observe-disabled stage=reset-tor stage=configure-enabled '
-heal_step=$(grep -o '"Tor restart"$' "$ROOT/dashboard/mining_dashboard/service/health/tor_heal_restart.py")
-printf 'egress recovered following %s;\n' "${heal_step//\"/}" >"$work/heal-texts"
-grep -Fq 'egress recovered following "' "$ROOT/dashboard/mining_dashboard/service/health/tor_heal.py"
+heal_source="$ROOT/dashboard/mining_dashboard/service/health"
+tr '\n' ' ' <"$heal_source/tor_heal_history.py" | sed 's/"[[:space:]]*"//g' >"$work/heal-texts"
+heal_step=$(grep -o '"host-gated Tor state recovery"$' "$heal_source/tor_heal_history.py")
+printf '\negress recovered following %s;\n' "${heal_step//\"/}" >>"$work/heal-texts"
+grep -Fq 'egress recovered following "' "$heal_source/tor_heal.py"
 grep -o 'contains("[^"]*")' "$ROOT/tests/os/tor-heal-guest.sh" | sed 's/^contains("//; s/")$//' | sort -u >"$work/guest-texts"
-cmp "$work/guest-texts" "$work/heal-texts"
+[ "$(wc -l <"$work/guest-texts")" -eq 2 ]
+while IFS= read -r text; do
+    grep -Fq "$text" "$work/heal-texts"
+done <"$work/guest-texts"
 echo 'tor-heal harness controls PASS'

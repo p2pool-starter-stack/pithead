@@ -95,16 +95,16 @@ The opt-in `tor-heal` phase provisions a local-node guest and disables Tor netwo
 through an unsaved control setting. It retains the production timers: 90 minutes with
 auto-heal disabled, then up to 110 minutes with it enabled. Submit this phase with the supported bench-ci
 `--timeout-minutes 240` budget so provisioning and both observation windows fit. The enabled
-window includes the two five-minute recovery-confirmation probes after the final restart;
+window includes the two five-minute recovery-confirmation probes after the reset;
 the production cadence and cooldown remain unchanged.
 Both legs use **No login**,
 with general dashboard control disabled. The disabled leg requires broken real egress,
 unchanged Tor and Monero start times read directly as Podman epoch seconds, and no
 applied healing actions. The enabled leg
 requires rejection of unrelated requests, two audited host-runner NEWNYM results, and
-the healer's final Tor and Monero restart. Only that restart lifts the enabled fault;
-the test requires restored SOCKS egress, healthy Monero with outgoing peers, a confirmed
-recovery notification, and unchanged onion keys. The loopback alert sink stays reachable
+one audited host state reset, which restarts Tor and Monero. Only that restart lifts the enabled fault;
+the test requires restored SOCKS egress, healthy Monero with outgoing peers, a circuit-state backup,
+one reset and one recovery notification, and unchanged onion keys. The loopback alert sink stays reachable
 from the host-network dashboard throughout the outage.
 
 This case proves ordinary egress recovery, not saturated-history recovery. Tor repairs

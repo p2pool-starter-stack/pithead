@@ -550,7 +550,7 @@ The Tari-mode unreadable-config branch streams `tests/os/caddy-failure-evidence.
 through `caddy-failure-evidence.sh` for a bounded, allowlisted guest snapshot;
 `tests/os/selftest-caddy-failure-evidence.sh` exercises collection and the failure branch.
 The opt-in KVM `tor-heal` phase streams `tor-heal-guest.sh` into an isolated guest
-to prove No login egress recovery through host NEWNYM and the final healer restart,
+to prove No login egress recovery through host NEWNYM and the host state reset,
 plus auto-heal off and unrelated-request rejection with production timers.
 Saturated recovery guards remain covered by the host recovery fixtures. The
 opt-in KVM `tor-heal-exhausted` phase streams `tor-heal-exhausted-guest.sh` into its own guest
