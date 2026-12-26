@@ -709,7 +709,8 @@ round trip above must pass on it.
   state.
 - The verifier is a container, not a host binary
   ([#1072](https://github.com/p2pool-starter-stack/pithead/issues/1072)): `cosign_run` invokes a
-  digest-pinned `cosign` image with the install dir mounted read-only. Operators install nothing,
+  digest-pinned `cosign` image with the install dir mounted read-only. That is its only mount, so
+  every file it checks must be under the install dir. Operators install nothing,
   and cosign never appears in the prerequisites. Requiring it on the host made signing a hidden
   dependency that no prerequisite listed and no dependency check installed — a fresh bundle install
   dead-ended at first `up`, and every install cut before signing engaged hit the same wall on its
