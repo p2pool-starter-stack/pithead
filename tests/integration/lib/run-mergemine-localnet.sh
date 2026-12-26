@@ -1,25 +1,6 @@
 # shellcheck shell=bash
 : "${INTEGRATION_RUN_SUITE:?source via the suite runner}"
-#
-# Merge-mining acceptance leg (#2589; row V5 of #1129): a real Tari node serves P2Pool 4.18.1 its
-# aux templates and accepts the blocks P2Pool submits. run-mergemine-submit.sh (V6) runs Tari's
-# validator on the payload under mainnet rules; here a live node judges the whole round trip.
-#
-# The shipping minotari_node build runs only MainNet and StageNet, and StageNet never activates the
-# coinbase-prefix payload P2Pool 4.18.1 sends. LocalNet activates it at height 0 but needs Tari's
-# testnet-target build. The node is therefore Tari's published `-esme` image of the release that
-# docker-compose.yml pins: the same source revision, built with TARI_TARGET_NETWORK=testnet. The leg
-# prints both images' references, revisions and build targets as the recorded difference.
-#
-# The node runs alone on an --internal docker network, with no route out and no peers. LocalNet's
-# RandomXM difficulty is fixed at 1. The throwaway P2Pool from build/p2pool (the release archive
-# under test, unmodified) joins that network and mining_net, where it reads the box's monerod as the
-# stack's P2Pool does. Its built-in light-mode miner runs until P2Pool reports blocks at
-# MML_WANT_HEIGHTS heights. The probe then reads every reported block back from the node. Tari's
-# SubmitBlock also answers OK for an orphan, so the verdicts come from the node's main chain.
-# No live stack container is touched. P2Pool pays the box's configured wallets, as in V6.
 
-# The `-esme` twin of the minotari_node pin in docker-compose.yml; the selftest keeps the versions equal.
 MML_TARI_IMAGE="ghcr.io/tari-project/minotari_node:v6.3.0-esme@sha256:aa196464a1c0ccf93c76e01bebf20850f55936e5cff593b24f2940503a2c070a"
 MML_NET=itest-mm-localnet
 MML_GRPC_PORT=18142

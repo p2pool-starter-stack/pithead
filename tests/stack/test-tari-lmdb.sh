@@ -26,7 +26,7 @@ assert_eq "tari lmdb: only keys LMDBConfig accepts (#2593)" \
 TL_DIR="$SANDBOX/tari-exit"
 mkdir -p "$TL_DIR/bin"
 printf '#!/usr/bin/env bash\necho "$*" >"%s/node.args"\nexit 114\n' "$TL_DIR" >"$TL_DIR/bin/minotari_node"
-# shellcheck disable=SC2016 # the stub expands these when it runs, not here
+# shellcheck disable=SC2016
 printf '#!/bin/bash\nexec "${APP_EXEC}" --config "${TARI_CONFIG}" --base-path "${TARI_BASE}" "$@" || exit 1\n' \
     >"$TL_DIR/bin/start_tari_app.sh"
 chmod +x "$TL_DIR/bin/minotari_node" "$TL_DIR/bin/start_tari_app.sh"

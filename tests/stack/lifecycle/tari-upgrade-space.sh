@@ -1,9 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Tari major-upgrade free-space precheck (#2636): `upgrade` refuses to start a Tari major that
-# migrates the node database when the data volume lacks room for a second copy of data.mdb.
-# Builds its own throwaway dirs under $SANDBOX; df and docker are stubs on PATH, and data.mdb is
-# a sparse file, so a 100 GiB database costs no disk.
 
 echo "== unit: tari_image_major (#2636) =="
 assert_eq "ghcr v6 tag with digest → 6" "$(run_sourced "$SANDBOX" tari_image_major 'ghcr.io/tari-project/minotari_node:v6.3.0-mainnet@sha256:3f3de5b06eefea9447c66d')" "6"
@@ -43,7 +39,7 @@ EOF
 chmod +x "$TUS/bin/docker" "$TUS/bin/df"
 TUS_V5='quay.io/tarilabs/minotari_node:v5.3.1-mainnet@sha256:824f'
 TUS_V6='ghcr.io/tari-project/minotari_node:v6.3.0-mainnet@sha256:3f3de5b06eefea9447c66d'
-tus_run() { # <from-image> <to-image> <avail GiB>
+tus_run() {
     TUS_FROM_IMG="$1" TUS_TO_IMG="$2" TUS_AVAIL_KB=$(($3 * 1048576)) DOCKER_LOG="$TUS/docker.log" \
         PATH="$TUS/bin:$PATH" run_sourced "$TUS" tari_upgrade_space_precheck 2>&1
 }

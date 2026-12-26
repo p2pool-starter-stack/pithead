@@ -43,19 +43,18 @@ tari_wallet_integrity_log_status() {
 }
 
 tari_wallet_pid1_is_init() { case "$1" in podman-init | catatonit | docker-init) return 0 ;; *) return 1 ;; esac }
-tari_wallet_stop_ok() { # <stop-rc> <elapsed-s> <running>
+tari_wallet_stop_ok() {
     [ "$1" -eq 0 ] && [ "$2" -lt 75 ] && [ "$3" = false ]
 }
 tari_wallet_stop_graceful() {
     [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ne 137 ]
 }
 
-# The built-in miner stays off for the swap window so no non-owner Tari identity can merge-mine.
 tari_wallet_swap_filter() {
     printf '%s' ".tari.mode = \"local\" | .tari.wallet_address = \"$TARI_WALLET_TEST_ADDRESS\" | .tari.view_key = \"$TARI_WALLET_TEST_VIEW_KEY\" | .tari.spend_public_key = \"$TARI_WALLET_TEST_SPEND_KEY\" | .tari.payout_scan_birthday = \"1425\" | .local_miner.enabled = false"
 }
 
-phase_provision_tari_wallet() { # <phase-rc>
+phase_provision_tari_wallet() {
     local unexercised=bad deadline state restarts health owner argv node pid1 t0 stop_rc stop_s exit_code running dispositions before after version identity height balance after_version after_identity after_height after_balance image_name image_digest expected_image shipped_image pin_log db_before db_after log_status snapshot_rc
     [ "${1:-0}" -eq 0 ] || unexercised=info
     info "phase: the view-only Tari payout wallet under podman quadlets (#462/#2731)"

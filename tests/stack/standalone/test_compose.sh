@@ -133,24 +133,10 @@ expect_absent "no get_info (creds) in compose healthcheck" "get_info"
 # socket proxies that previously fell back to Docker's uncapped default. All 9 services (monerod is
 # present under the local_node profile in this env) render one `max-size` line each.
 expect_min "log rotation on every service" "max-size:" 9
-# Image digest pinning (#135): the externally-pulled images must reference an immutable @sha256
-# digest, not just a mutable tag, so a re-pushed tag can't silently change the running image.
-#
-# The WHOLE reference, not the `tag@sha256:` prefix (#1137). In a `tag@digest` reference the digest
-# is authoritative and the tag is decoration — that is the point of the pin, per the comment on
-# these images in docker-compose.yml. A prefix match therefore passes on the half-done bump that
-# matters: move the tag here and in the compose file, leave the digest, and the stack keeps pulling
-# the old image while the file, this test, the release notes and the docs all announce the new
-# version. Spelling the digest out makes the value a reviewable part of the diff at bump time.
-# A COUNT, not a presence check (#1137's residual). This image runs TWICE — docker-proxy and
-# docker-control — and expect_present is a grep -q, so it matches either line: bumping one proxy and
-# leaving the other was green. The two would then run different socket-proxy builds, which is exactly
-# the split the separate-proxy design exists to prevent.
 expect_min "tecnativa socket-proxy pinned by digest (both proxies)" "tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459" 2
 expect_present "caddy pinned by digest" "caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7"
 expect_present "tari node pinned by digest" "minotari_node:v6.3.0-mainnet@sha256:3f3de5b06eefea9447c66dd87c906783ca936dcdb68783d3d93b111f939cbe50"
 
-# Per-service precision checks via the JSON render.
 JSON="$(docker compose --env-file "$ENV_FILE" -f "$ROOT/docker-compose.yml" config --format json 2>/dev/null)"
 jq_assert() { # <label> <filter> [json, default $JSON]
     if jq -e "$2" <<<"${3-$JSON}" >/dev/null 2>&1; then echo "  ✓ $1"; else
@@ -323,17 +309,8 @@ jq_assert "tari-wallet healthcheck probes gRPC (#2498)" \
 jq_assert "tari-wallet wrapper may repair its volume before dropping uid (#2454)" \
     '.services["tari-wallet"] | .user == "0:0" and .cap_drop == ["ALL"] and ((.cap_add | sort) == (["CHOWN", "DAC_OVERRIDE", "SETUID", "SETGID"] | sort)) and .read_only == true'
 jq_assert "tari-wallet runs under an init that reaps and forwards signals (#2657)" '.services["tari-wallet"] | .init == true and .stop_grace_period == "1m0s"'
-# The console wallet's digest pin had NO assertion anywhere (#1137). It cannot have one where the
-# other three live: $RENDERED is built with COMPOSE_PROFILES=local_node,local_tari and tari-wallet
-# is profiles: ["tari_payout_confirm"], so an expect_present there would pass and fail identically —
-# it is not in that render at all. Here it is, for the same reason the healthcheck assertion above
-# is. Whole reference, not the `tag@sha256:` prefix, for the reason given at the other three.
 jq_assert "tari console wallet pinned by digest (#1137)" \
     '.services["tari-wallet"].image == "ghcr.io/tari-project/minotari_console_wallet:v6.3.0-mainnet@sha256:f7ed5e6242d2ab8ec166a28cfcf588d24b1274ea7fad581c63066a030ce521fb"'
-# The two Tari images are one component, bumped together, so a tag that moves on one and not the
-# other is a silent split-brain — the node speaking one protocol version and the wallet another.
-# Nothing compared them, and `scripts/release/release.sh pin tari` reads the NODE only (#1138), so a wallet
-# left behind is invisible in the release notes as well.
 jq_assert "both Tari images carry the same tag (#1137)" \
     '[.services["tari"].image, .services["tari-wallet"].image] | map(split("@")[0] | split(":")[-1]) | unique | length == 1'
 # Compose healthchecks close the #904 gap. `pithead status` and the dashboard's container-health

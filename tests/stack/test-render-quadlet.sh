@@ -192,9 +192,6 @@ assert_eq "quadlet payout docker-control Environment matches compose's (#4769)" 
 assert_eq "#2657: tari-wallet runs under podman's init (RunInit)" "$(grep -c '^RunInit=true$' "$QPAY/tari-wallet.container")" "1"
 assert_eq "#2919: tari-wallet has the same 60 s container stop timeout as Compose" "$(awk '/^\[Container\]$/{in_container=1;next} /^\[/{in_container=0} in_container && /^StopTimeout=60$/{n++} END{print n+0}' "$QPAY/tari-wallet.container")" "1"
 assert_eq "payout profiles keep Tor's quadlet unchanged (#2859)" "$(diff -u "$QLOCAL/tor.container" "$QPAY/tor.container" 2>&1)" ""
-# The appliance must run the Tari the compose stack runs: #2604 moved compose to v6.0.1-pre.0 and
-# the quadlet pins stayed on 6.0.0 with an amd64-only wallet digest (#2624). Read each compose
-# service's image off the file itself and compare it with the rendered unit's Image=.
 compose_tari=$(for svc in tari tari-wallet; do
     awk -v s="  $svc:" '$0==s{f=1;next} f&&/^  [a-z]/{f=0} f&&/^    image:/{print $2;exit}' "$ROOT/docker-compose.yml"
 done)
