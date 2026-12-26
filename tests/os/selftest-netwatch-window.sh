@@ -114,7 +114,7 @@ grep -qx 'NW_BOX_IP=192.168.122.99' "$meta" && ok "stop recorded the live guest 
 
 export NW_STUB_VERIFY=unexpected
 out=$(netwatch_window_start "u" 2>&1 && netwatch_window_stop "u" 2>&1 | plain)
-case "$out" in *"✗ netwatch u (non-required leg, #4985): 1 unexpected flow(s) among 3 recorded"*) ok ;; *) bad "the unexpected-flow window row is wrong: $out" ;; esac
+case "$out" in *"✗ netwatch u (non-required leg, #4988): 1 unexpected flow(s) among 3 recorded"*) ok ;; *) bad "the unexpected-flow window row is wrong: $out" ;; esac
 export NW_STUB_VERIFY=dead
 out=$(netwatch_window_start "d" 2>&1 && netwatch_window_stop "d" 2>&1 | plain)
 case "$out" in *"DEAD CAPTURE — no flows at all were recorded"*) ok ;; *) bad "the dead-capture window row is wrong: $out" ;; esac
@@ -130,13 +130,13 @@ unset NW_STUB_VERIFY
 export NW_STUB_EMPTY=1 NW_STUB_VERIFY=dead
 : >"$work/info"
 netwatch_window_start "e" >/dev/null 2>&1 && netwatch_window_stop "e" >/dev/null 2>&1
-grep -qx 'netwatch: 0 of 1 recorded flows touch the guest or the virbr0 subnet; the rest is bench-side host traffic outside the audited subject' "$work/info" &&
+grep -qx 'netwatch: 0 of 1 recorded flows touch the guest or the virbr0 subnet; the rest is bench-side host traffic, including the host talking to its own bridge address' "$work/info" &&
     ok "a capture with nothing in scope reports a clean 0 of 1" || bad "the scope line is garbled: $(cat "$work/info")"
 unset NW_STUB_EMPTY NW_STUB_VERIFY
 export NW_STUB_BRIDGE=1 NW_STUB_VERIFY=dead
 : >"$work/info"
 netwatch_window_start "bridge" >/dev/null 2>&1 && netwatch_window_stop "bridge" >/dev/null 2>&1
-grep -qx 'netwatch: 0 of 1 recorded flows touch the guest or the virbr0 subnet; the rest is bench-side host traffic outside the audited subject' "$work/info" &&
+grep -qx 'netwatch: 0 of 1 recorded flows touch the guest or the virbr0 subnet; the rest is bench-side host traffic, including the host talking to its own bridge address' "$work/info" &&
     ok "a bridge-to-bridge flow leaves the verdict but its number is still printed" || bad "the bridge-to-bridge flow was judged or its number was not printed: $(cat "$work/info")"
 unset NW_STUB_BRIDGE NW_STUB_VERIFY
 : >"$work/engine-calls"
@@ -145,7 +145,7 @@ out=$(
     NW_WINDOW=a
     netwatch_window_abort 2>&1 | plain
 )
-case "$out" in *"✗ netwatch a (non-required leg, #4985): DEAD CAPTURE — the phase ended before the window closed"*) ok ;; *) bad "an unclosed window printed no aborted row: $out" ;; esac
+case "$out" in *"✗ netwatch a (non-required leg, #4988): DEAD CAPTURE — the phase ended before the window closed"*) ok ;; *) bad "an unclosed window printed no aborted row: $out" ;; esac
 netwatch_window_start "a2" >/dev/null 2>&1
 : >"$work/engine-calls"
 netwatch_window_abort >/dev/null 2>&1
