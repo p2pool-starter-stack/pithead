@@ -31,6 +31,19 @@ _REASON_TEXT = {
 }
 
 
+async def _start_monerod(docker):
+    started = False
+    for attempt in range(MONEROD_START_ATTEMPTS):
+        if attempt:
+            await asyncio.sleep(MONEROD_START_RETRY_DELAY_SEC)
+        started = await docker.start(
+            "monerod", request_timeout=MONEROD_START_REQUEST_TIMEOUT_SEC, queue_if_busy=True
+        )
+        if started:
+            break
+    return started
+
+
 class MonerodRestartBudget:
     def __init__(self):
         self._restarts = []
@@ -84,9 +97,7 @@ class MonerodRestartBudget:
         logger.warning(
             "Restarting monerod alongside tor so it re-dials its peers through the fresh Tor (#972)."
         )
-        m_started = await docker.start(
-            "monerod", request_timeout=MONEROD_START_REQUEST_TIMEOUT_SEC, queue_if_busy=True
-        )
+        m_started = await _start_monerod(docker) if m_stopped else False
         if not (m_stopped and m_started):
             logger.warning(
                 "monerod restart alongside tor could not be issued; if the node stays out of "
@@ -251,15 +262,7 @@ class MonerodRedial:
             self._budget.count(),
             DAILY_CAP,
         )
-        started = False
-        for attempt in range(MONEROD_START_ATTEMPTS):
-            if attempt:
-                await asyncio.sleep(MONEROD_START_RETRY_DELAY_SEC)
-            started = await self._docker.start(
-                "monerod", request_timeout=MONEROD_START_REQUEST_TIMEOUT_SEC, queue_if_busy=True
-            )
-            if started:
-                break
+        started = await _start_monerod(self._docker)
         if not (stopped and started):
             logger.warning(
                 "monerod restart could not be fully issued; if the node stays peerless, run "
