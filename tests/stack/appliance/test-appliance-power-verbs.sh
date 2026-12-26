@@ -247,6 +247,14 @@ assert_contains "a non-regular request cleared before the power command is audit
 rm -f "$PWC/link.json"
 pwreset
 
+mkdir "$PWC/flood"
+for n in $(seq 60); do ln -s /etc/hostname "$PWC/flood/$n.json"; done
+pwintent "$UP1" power-shutdown SHUTDOWN
+pwrun PW_STOP_ADD="-P $PWC/flood/*.json" >/dev/null
+assert_eq "a flood of junk requests adds at most 50 audit lines" "$(grep -c '"status":"refused-power"' "$PWAUDIT")" "50"
+assert_eq "the whole flood is gone before the power command" "$(tr -d ' ' <"$PWC/order.log.left")" "0"
+pwreset
+
 mkdir "$PWRES/.$UP1.tmp"
 pwintent "$UP1" power-shutdown SHUTDOWN
 pwrun >/dev/null
@@ -291,4 +299,4 @@ assert_eq "the power command was ordered after the stop error" "$(pwpower)" "1"
 
 unset -f pwrun pwintent pwstatus pwerror pwpower pwreset
 rm -rf "$PWC"
-unset PWC PWREQS PWRES PWAUDIT PWOS UP1 UP2 UP3 PWHOLDER bad_confirm step
+unset PWC PWREQS PWRES PWAUDIT PWOS UP1 UP2 UP3 PWHOLDER bad_confirm step n

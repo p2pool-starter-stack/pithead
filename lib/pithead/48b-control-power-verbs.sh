@@ -76,7 +76,7 @@ control_power_clear_queue() {
         if [ "$n" -le 50 ] && [ ! -L "$claim" ] && [ -f "$claim" ] && snapshot=$(mktemp "$cdir/.request.XXXXXXXX"); then
             ! head -c 65537 -- "$claim" >"$snapshot" || control_process_request "$snapshot" "$cdir"
             rm -f -- "$snapshot"
-        else
+        elif [ "$n" -le 50 ]; then
             control_audit "$cdir/audit/control.log" "" "" "invalid" "refused-power"
         fi
         rm -rf -- "$claim"
