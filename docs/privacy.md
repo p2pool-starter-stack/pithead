@@ -117,7 +117,7 @@ other interface untouched. If a v6 subnet is present but the bridge interface ca
 
 - Needs root (the firewall rules), like the GRUB/HugePages steps; removed at `pithead down`. The
   DIY boot unit stays through `down` and is removed by `uninstall` or by opting out.
-- Opt out with `network.tor_egress_firewall: false` on a DIY install (then routing falls back to per-app config only, and `doctor` says only Tor-routed commands are claimed). The appliance refuses a new edit to `false`, but a config that already holds it (saved before the refusal, or restored from a backup) boots with the firewall enforced and a warning, and the next successful apply drops the key so later saves are not blocked.
+- Opt out with `network.tor_egress_firewall: false` on a DIY install (then routing falls back to per-app config only, and `doctor` says only Tor-routed commands are claimed). The appliance refuses a new `false`. A `false` it saved earlier, or one in a restored backup, is removed with a warning and the firewall stays enforced.
 - The accepted destinations are the private ranges only: `10.0.0.0/8`, `172.16.0.0/12`,
   `192.168.0.0/16`, and `100.64.0.0/10` (CGNAT, so Tailscale addresses work). A remote Monero or
   Tari node must sit in one of them — a node at a public IP is dropped with everything else, by
