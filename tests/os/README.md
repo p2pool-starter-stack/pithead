@@ -192,6 +192,8 @@ first thing to put build-log lines on the battery's stdout, so `PITHEAD_REGISTRY
 regex — the failing image ref survives, because which ref failed is the diagnostic and the bench
 host is not. Under `sed` the value's own characters were part of the program: a `|` dropped the
 whole tail, and a `\` or `[` leaked the raw host while still looking masked.
+A pull error also names the registry host without its port and resolved addresses, so the host alone
+is masked too, and every address after `dial`/`read`/`write` `tcp`/`udp` or `lookup ... on` becomes `<address>`.
 
 `tests/os/tor-health-evidence.sh` covers a third row the same way (#2359, a recurrence of #1945's
 unresolved half): the restore leg's source-provisioning machine can fail with tor never becoming

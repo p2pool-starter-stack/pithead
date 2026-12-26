@@ -1374,9 +1374,9 @@ leave the key empty and no wallet is rendered. It is opt-in and adds no configur
 - **Tari is not supported.** `tari.view_key` with `tari.mode: remote` is refused and the message says
   payout confirmation through a remote node is Monero only. The pinned Tari wallet scans only through the local node's
   wallet HTTP service.
-- **Same secrets.** The view key reaches the wallet the same way as with a local node, as an environment
-  value of the wallet container and an owner-only `.env`; it appears in no log or command line. No spend
-  key is read, stored or rendered.
+- **Same secrets.** The view key reaches the wallet the same way as with a local node, as an owner-only
+  host file mounted read-only into the wallet container; it appears in no container environment, log or
+  command line. The owner-only `.env` also keeps it. No spend key is read, stored or rendered.
 
 Each address/view-key pair keeps a separate view-only wallet. Changing the pair opens its wallet
 and keeps the previous one; reverting reopens the saved scan progress. Apply verifies that each

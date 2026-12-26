@@ -26,6 +26,10 @@ rp_config() {
 rp_apply() { (cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1); }
 rp_render() { (cd "$V" && PATH="$V/bin:$PATH" ./pithead render 2>&1); }
 rp_env() { run_sourced "$V" env_get_file "$V/.env" "$1"; }
+rp_key_file() { (
+    f="$(rp_env MONERO_VIEW_KEY_FILE)"
+    printf '%s:%s' "$(stat -c '%a' "$f" 2>/dev/null || stat -f '%Lp' "$f")" "$(cat "$f")"
+); }
 
 seed_env
 rp_config balance remote 192.168.1.5
@@ -37,6 +41,7 @@ assert_eq "remote payout scan uses no proxy under Balance" "$(rp_env PAYOUT_NODE
 assert_eq "remote payout scan points at the configured node" "$(rp_env MONERO_NODE_HOST):$(rp_env MONERO_RPC_PORT)" "192.168.1.5:28081"
 assert_eq "remote payout adds the wallet profile without a local node" "$(rp_env COMPOSE_PROFILES)" "payout_confirm"
 assert_not_contains "remote payout never prints the view key" "$out" "$PAYOUT_VIEW1"
+assert_eq "apply hands a remote wallet its view key in an owner-only file (#4198)" "$(rp_key_file)" "600:$PAYOUT_VIEW1"
 
 seed_env
 rp_config performance remote 192.168.1.5
@@ -45,6 +50,7 @@ assert_rc "remote node with a view key applies under Performance" "$?" 0
 assert_eq "Performance scans the remote node directly" "$(rp_env PAYOUT_NODE_REMOTE)|$(rp_env PAYOUT_NODE_PROXY)" "true|"
 
 seed_env
+rm -f "$V/data/monero-view-key.secret"
 rp_config privacy remote node.example.com
 out="$(rp_apply)"
 assert_rc "Privacy apply refuses a public remote node" "$?" 1
@@ -52,6 +58,8 @@ assert_contains "the refusal asks for a private address" "$out" 'monero.remote.h
 out="$(rp_render)"
 assert_rc "Privacy renders a stored public remote node through Tor" "$?" 0
 assert_eq "Privacy routes the payout scan through the Tor SOCKS port" "$(rp_env PAYOUT_NODE_REMOTE)|$(rp_env PAYOUT_NODE_PROXY)" "true|172.28.0.25:9050"
+assert_eq "render hands a Privacy remote wallet its view key in an owner-only file (#4198)" "$(rp_key_file)" "600:$PAYOUT_VIEW1"
+assert_not_contains "Privacy render never prints the view key" "$out" "$PAYOUT_VIEW1"
 
 seed_env
 rp_config privacy remote 192.168.1.5

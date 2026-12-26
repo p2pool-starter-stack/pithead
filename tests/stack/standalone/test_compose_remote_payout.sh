@@ -63,12 +63,12 @@ jq_assert() {
 }
 
 echo "== compose: remote-node payout wallet render (#2866) =="
-LOCAL="$(render local_node,payout_confirm 172.28.0.26 18081)"
+LOCAL="$(render local_node,payout_confirm 172.28.0.26 18081 MONERO_VIEW_KEY=sentinel-view-key)"
 jq_assert "local-node wallet-rpc keeps the bundled node endpoint and no proxy" \
     '.services["wallet-rpc"].environment | .MONERO_NODE_HOST == "172.28.0.26" and .MONERO_RPC_PORT == "18081" and .PAYOUT_NODE_REMOTE == "false" and .PAYOUT_NODE_PROXY == ""' "$LOCAL"
 jq_assert "local-node wallet-rpc still waits for a healthy monerod" \
     '.services["wallet-rpc"].depends_on.monerod.condition == "service_healthy"' "$LOCAL"
-REMOTE="$(render payout_confirm 192.0.2.10 28081 PAYOUT_NODE_REMOTE=true PAYOUT_NODE_PROXY=172.28.0.25:9050)"
+REMOTE="$(render payout_confirm 192.0.2.10 28081 PAYOUT_NODE_REMOTE=true PAYOUT_NODE_PROXY=172.28.0.25:9050 MONERO_VIEW_KEY=sentinel-view-key)"
 jq_assert "remote-node wallet-rpc renders without a local monerod and with no required dependency on it" \
     '(.services["wallet-rpc"] != null) and (.services.monerod == null) and (((.services["wallet-rpc"].depends_on // {}).monerod // {required: false}).required == false)' "$REMOTE"
 jq_assert "remote-node wallet-rpc scans the configured node through the rendered proxy" \
@@ -77,4 +77,7 @@ jq_assert "remote-node wallet-rpc keeps its loopback-only publish and an empty c
     '.services["wallet-rpc"] | (.command // null) == null and (.ports | all(.host_ip == "127.0.0.1"))' "$REMOTE"
 jq_assert "no remote-node render carries a spend key" \
     '[.services["wallet-rpc"].environment | keys[] | select(test("SPEND"; "i"))] | length == 0' "$REMOTE"
+KEY_AS_SECRET='(tostring | contains("sentinel-view-key") | not) and ([.services["wallet-rpc"].secrets[].source] == ["monero_view_key"]) and (.services["wallet-rpc"].environment | has("MONERO_VIEW_KEY") | not)'
+jq_assert "local-node wallet-rpc gets the view key only as a file secret (#4198)" "$KEY_AS_SECRET" "$LOCAL"
+jq_assert "remote-node wallet-rpc gets the view key only as a file secret (#4198)" "$KEY_AS_SECRET" "$REMOTE"
 [ "$fails" -eq 0 ]

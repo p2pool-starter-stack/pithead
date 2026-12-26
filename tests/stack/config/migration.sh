@@ -10,7 +10,7 @@ mg_normalize() {
     local line
     while IFS= read -r line; do
         case "$line" in
-        PITHEAD_PROFILE=* | COMPOSE_PROJECT_NAME=* | TELEGRAM_ENABLED=* | TELEGRAM_EVENT_*=* | TELEGRAM_LEVEL=* | NOTIFY_TOR=*) continue ;;
+        PITHEAD_PROFILE=* | COMPOSE_PROJECT_NAME=* | TELEGRAM_ENABLED=* | TELEGRAM_EVENT_*=* | TELEGRAM_LEVEL=* | NOTIFY_TOR=* | MONERO_VIEW_KEY_FILE=*) continue ;;
         P2POOL_FLAGS=*)
             line=${line% --no-clearnet-p2p}
             line=${line% --no-upnp}

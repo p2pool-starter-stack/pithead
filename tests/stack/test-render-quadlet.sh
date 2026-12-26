@@ -178,6 +178,17 @@ assert_quadlet_parity payout "$ROOT/os/quadlet/payout" "$QPAY" \
     mining.network proxy.network tor.container monerod.container tari.container \
     wallet-rpc.container tari-wallet.container p2pool.container xmrig-proxy.container \
     caddy.container docker-proxy.container docker-control.container dashboard.container
+(
+    cat "$ROOT/os/quadlet/payout/fixture.env"
+    echo MONERO_VIEW_KEY=sentinel-view-key
+) >"$SANDBOX/view-key.env"
+QVK="$SANDBOX/quadlet-viewkey-out"
+run_sourced "$SANDBOX" render_quadlet_units "$SANDBOX/view-key.env" "$QVK" >/dev/null
+assert_eq "#4198: no quadlet unit carries the Monero view key" "$(grep -rl sentinel-view-key "$QVK" || true)" ""
+assert_contains "#4198: wallet-rpc mounts the view key file read-only" "$(cat "$QVK/wallet-rpc.container")" "Volume=/opt/pithead/data/monero-view-key.secret:/run/secrets/monero_view_key:ro"
+wallet_rpc_block="$(awk '/^  wallet-rpc:/{f=1;next} f&&/^  [a-z]/{f=0} f' "$ROOT/docker-compose.yml")"
+assert_not_contains "#4198: compose wallet-rpc never carries the view key in its environment" "$wallet_rpc_block" "MONERO_VIEW_KEY"
+assert_contains "#4198: compose wallet-rpc mounts the view key as a secret" "$wallet_rpc_block" "- monero_view_key"
 compose_control_env=$(awk '/^  docker-control:/{f=1;next} f&&/^  [a-z]/{f=0} f&&/^    environment:/{e=1;next} e&&/^      - /{sub(/^      - /,"");print;next} e{exit}' "$ROOT/docker-compose.yml" | sort | tr '\n' ' ')
 assert_eq "compose parse finds the docker-control environment (control)" "$compose_control_env" "ALLOW_START=1 ALLOW_STOP=1 POST=1 "
 assert_eq "quadlet remote docker-control Environment matches compose's (#4769)" \
@@ -191,9 +202,11 @@ assert_eq "#2899: tari-wallet has the same 10 s container stop timeout as Compos
 sed -e 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=payout_confirm/' -e 's/^TOR_COMPOSE_PROFILES=.*/TOR_COMPOSE_PROFILES=/' \
     -e 's/^MONERO_NODE_HOST=.*/MONERO_NODE_HOST=192.0.2.10/' -e 's/^MONERO_RPC_PORT=.*/MONERO_RPC_PORT=28081/' \
     "$ROOT/os/quadlet/payout/fixture.env" >"$SANDBOX/remote-payout.env"
-printf 'PAYOUT_NODE_REMOTE=true\nPAYOUT_NODE_PROXY=172.28.0.25:9050\n' >>"$SANDBOX/remote-payout.env"
+printf 'PAYOUT_NODE_REMOTE=true\nPAYOUT_NODE_PROXY=172.28.0.25:9050\nMONERO_VIEW_KEY=sentinel-view-key\n' >>"$SANDBOX/remote-payout.env"
 QREMOTE="$SANDBOX/quadlet-remote-payout-out"
 run_sourced "$SANDBOX" render_quadlet_units "$SANDBOX/remote-payout.env" "$QREMOTE" >/dev/null
+assert_eq "#4198: no remote-node quadlet unit names or carries the Monero view key" "$(grep -rlE 'sentinel-view-key|MONERO_VIEW_KEY' "$QREMOTE" || true)" ""
+assert_contains "#4198: the remote-node wallet-rpc mounts the view key file read-only" "$(cat "$QREMOTE/wallet-rpc.container")" "Volume=/opt/pithead/data/monero-view-key.secret:/run/secrets/monero_view_key:ro"
 assert_eq "#2866: a remote node renders no local Monero unit" "$([ -e "$QREMOTE/monerod.container" ] && echo present || echo absent)" "absent"
 assert_eq "#2866: the remote wallet unit does not wait for a local Monero unit" "$(grep -cE '^(After|Requires)=monerod.service$' "$QREMOTE/wallet-rpc.container")" "0"
 assert_contains "#2866: the remote wallet unit scans the configured node through the rendered proxy" \
