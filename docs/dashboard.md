@@ -1850,7 +1850,10 @@ the host, with no SSH:
    `./pithead up` (its Tor-only egress rules and its own image tags; it pulls no release images
    and re-verifies their signatures as every `up` does). The control-runner units are repointed only
    after that check passes, so an aborted upgrade leaves the previous install's units serving the
-   restarted dashboard; the previous dir stays intact as the rollback copy. Without a `current ->`
+   restarted dashboard; the previous dir stays intact as the rollback copy. An upgrade that has
+   started a newer Tari major restarts nothing, because that would interrupt Tari's
+   [one-way database migration](operations.md#updating-the-stack). It leaves the new stack as it is, and
+   the dashboard's control requests go unanswered until you finish the upgrade from the host. Without a `current ->`
    symlink naming a previous `pithead-vX.Y.Z` beside the new dir there is nothing to restart: the
    upgrade says so and leaves the new stack as it is. Any other layout (a plain `pithead/` extract, or data
    directories living inside the install dir) gets the bundle extracted in place instead — and
@@ -1891,7 +1894,8 @@ The button never appears on a source checkout — the runner refuses the request
 install updates with `git pull`. If the upgrade fails, the result says so in the view: a failed
 release lookup or bundle download changes nothing; a failure in `pithead upgrade` before it starts
 the new containers leaves the previous ones as they were; once they are started, a failed start or an
-unhealthy service on the versioned layout restarts the previous release's stack. In place, the
+unhealthy service on the versioned layout restarts the previous release's stack, unless a newer Tari
+major has started. In place, the
 containers already recreated run the new images and any others stay on the previous ones. When the new
 containers fail to start or a service stays unhealthy, the last line of the log gives Compose's own
 reason, or names whichever of the dashboard, P2Pool and Tor ran out of time, with its status, and
