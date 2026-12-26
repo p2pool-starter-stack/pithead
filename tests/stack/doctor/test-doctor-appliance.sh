@@ -88,10 +88,6 @@ echo "== unit: check_data_wipe_note — doctor surfaces the wipe note, a support
 mk_tmpdir CDW
 mkdir -p "$CDW/esp"
 export PITHEAD_PRESEED_DIR="$CDW/esp"
-# Stands in for /run (tmpfs): data_wipe_note()'s one-shot cache has to live in a file, never a
-# shell variable, because every caller reads it through `$(...)` command substitution, which
-# forks a subshell (#1208 job 557/560 — a variable-based cache never worked, since a subshell's
-# writes to it vanish when the subshell exits).
 export PITHEAD_DATA_WIPE_NOTE_CACHE="$CDW/wipe-note-cache.json"
 
 out=$(PITHEAD_APPLIANCE=0 run_sourced "$SANDBOX" check_data_wipe_note 2>&1)

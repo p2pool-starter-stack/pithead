@@ -104,7 +104,7 @@ class RecoveryBase(unittest.TestCase):
             "schema": 1,
             "original_job": 12,
             "original_commit": "a" * 40,
-            "recovery_issues": ["bench-ci#2019", "pithead#3483"],
+            "recovery_issues": ["bench-ci#1", "pithead#3483"],
         }
         self.docker.contents = existing.archive({"payout-wallet": b"a cache that moved on"})
         self.saved = {p.name: p.read_bytes() for p in self.directory.iterdir()}
@@ -258,7 +258,7 @@ class RecoveryTest(RecoveryBase):
             "original_commit": "a" * 40,
             "successor_job": 13,
             "successor_commit": "b" * 40,
-            "recovery_issues": ["bench-ci#1249"],
+            "recovery_issues": ["bench-ci#1"],
         }
         self.docker.contents = self.original
         retire.supersede(

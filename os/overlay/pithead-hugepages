@@ -1,25 +1,4 @@
 #!/bin/bash
-# Boot-time hugepages sizing: fit the baked RandomX reservation to the RAM actually present.
-#
-# The rootfs bakes vm.nr_hugepages=3072 (6 GiB of 2 MiB pages) into /etc/sysctl.d/ — sized for
-# the supported 16 GB machine. A RandomX dataset that lands in hugetlbfs is not counted by its
-# cgroup (#78 spike); one that does not costs p2pool 2592 MiB of ordinary RAM, which its 4 GiB
-# cap holds (a 1 GiB cap OOM-looped it at every start, #2562) but the machine pays. On a smaller
-# machine the unconditional 6 GiB silently starves everything else instead (#977) — no check,
-# no message, a box that just thrashes. This unit runs right after systemd-sysctl on every
-# boot, before either boot owner starts a container — the pool is still idle, so resizing it
-# never steals pages from a running miner. Running first is not enough on its own: pithead's
-# own later writers grow the pool too (setup's optimize_kernel, and RigForge via the rendered
-# local-miner headroom), so the marker below records the chosen page count and BOTH of those
-# writers take that record as their authority — the cap on optimize_kernel's grow, the value
-# the local-miner render declares as headroom. Without the record they would re-inflate the
-# pool this unit just shrank, on the very same boot.
-#
-# A degraded boot leaves a two-line marker in /run (volatile on purpose — RAM cannot change
-# without a reboot): the operator prose first, then "pages=N", the machine-readable record of
-# the decision. doctor's memory section repeats the prose as a WARN, never a FAIL: the A/B
-# commit gate takes doctor's exit code, and a degraded-but-serving box must still commit its
-# slot. pithead's hugepages_decision_pages reads the pages= line.
 set -uo pipefail
 
 # Env-overridable so the stack tests can run this against fixtures, matching pithead-sync and

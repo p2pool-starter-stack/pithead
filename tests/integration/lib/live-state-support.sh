@@ -1,9 +1,4 @@
 # shellcheck shell=bash
-# Private snapshots for exact rollback of writable live mount sources. A data-dir bind mount (where
-# the chain lives) is cloned with cp --reflink=always: on a filesystem that cannot CoW the gate
-# refuses cleanly, never starts a full copy of a chain with the stack down and no headroom check.
-# Only a named volume (the small, bounded wallet DBs, kept on the container engine's own storage
-# root, never on the stack's reflink filesystem — #2057, job 1192) is copied with --reflink=auto.
 
 capture_state_snapshots() { # <stateful mount TSV>
     local source type reflink parent base snap nonce prior covered kept=""
@@ -14,9 +9,6 @@ capture_state_snapshots() { # <stateful mount TSV>
     UPGRADE_SNAPSHOT_REASON=""
     while IFS=$'\t' read -r source type; do
         [ -n "$source" ] || continue
-        # A named label per sub-check (job 1181's tmpfs fix cleared the mounts filter, but the
-        # combined message it fed still hid which of these four steps a NEW failure stops at) —
-        # never the source path itself, only the mount's own basename (e.g. "tor", "p2pool").
         if [[ "$source" != /* || "$source" = / ]]; then
             UPGRADE_SNAPSHOT_REASON="not-absolute"
             return 1
@@ -137,26 +129,13 @@ cleanup_state_snapshots() {
 }
 
 derived_state_fingerprint() {
-    # v1.20.0, the image gate's baseline, predates control_unit_dir (#2057, job 1152): guard the
-    # call rather than requiring it, the same tolerance baseline_up already gives container_engine.
-    # A CLI without it never installed the control-runner units either, so the loop below reports
-    # them "absent" against an unresolved path, exactly as it does for any other genuinely-missing
-    # file — the fingerprint still covers everything that CLI's host state actually has.
     rx 'set -euo pipefail; source ./pithead; d=""; declare -F control_unit_dir >/dev/null && d=$(control_unit_dir); { for p in .env Caddyfile; do [ -f "$p" ] && sha256sum "$p" || exit 1; done; [ -d build ] || exit 1; find build -type f -exec sha256sum {} +; for p in "$d/pithead-control.path" "$d/pithead-control.service" /run/systemd/system/ssh.service.d/pithead.conf /run/pithead-ssh/authorized_keys; do if [ -f "$p" ]; then sudo -n sha256sum "$p" || exit 1; else echo "absent $p"; fi; done; systemctl show -p UnitFileState --value pithead-control.path; systemctl show -p ActiveState --value pithead-control.path; sudo -n passwd -S root | awk "{print \$2}"; } | sort | sha256sum | cut -d" " -f1'
 }
 
-# Remove the control-runner units so the restored release's render re-provisions its own. A CLI
-# that predates control_unit_dir (v1.20.0, which also turns on errexit when sourced — job 1229
-# stopped here) never installed any: the units on the box are the ones the upgraded release put
-# there, so ask that release's CLI where, and leave nothing behind that the old one cannot manage.
-# Stop and disable the path unit first, the way the product's own removal does: a running unit
-# stays active after its file is deleted, and v1.20.0's render never re-provisions it.
 reset_control_units_for_render() { # [dir of the release that may have installed them]
     rx "[ \"\$(uname -s)\" = Linux ] || exit 0; ask() { (cd \"\$1\" 2>/dev/null && bash -c 'source ./pithead >/dev/null 2>&1 </dev/null; declare -F control_unit_dir >/dev/null && control_unit_dir' 2>/dev/null); }; d=\$(ask .) || d=\$(ask $(quote_arg "${1:-.}")) || exit 0; [ -n \"\$d\" ] || exit 0; sudo -n systemctl disable --now pithead-control.path >/dev/null 2>&1 || true; sudo -n rm -f \"\$d/pithead-control.path\" \"\$d/pithead-control.service\" && sudo -n systemctl daemon-reload"
 }
 
-# --baseline-schema reads a restored older release's DB, which lacks the candidate-only tables the
-# post-upgrade read requires (job 1257: the restore's read of v1.20.0's DB came back empty).
 dashboard_durable_rows() { # <fixed capture epoch> [--baseline-schema]
     local payload require=--require-current-schema
     [ "${2:-}" != --baseline-schema ] || require=""
@@ -211,9 +190,6 @@ _pred_xvb_routed_visible() {
         [ -n "$routed" ] && [ "$routed" != "0.00 H/s" ]
 }
 
-# Which pre-upgrade capture came back empty, and why, in fixed labels and public service names
-# only: a ref carries the registry, which can be private topology (#2057, job 1089 reported only
-# "stateful mounts or candidate refs are incomplete").
 first_party_ref_shapes() { # <service/ref lines> -> service:reason for each ref first_party_registry refuses
     local service ref repo image registry found=""
     while read -r service ref; do
@@ -262,10 +238,6 @@ upgrade_capture_gaps() { # <mounts> <mounts-rc> <all-refs> <first-refs> <registr
     printf '%s\n' "${gaps[*]:-}"
 }
 
-# One canonical form for a "service ref" list, so a signed bundle's pin and what a container engine
-# reports back compare equal when they name the same bytes (job 158 on a832bc1d): inspect drops
-# the tag off a tag@digest ref and expands a short name to docker.io/[library/]. The digest is
-# kept whole; only the tag and that registry prefix are dropped.
 canonical_refs() { # <service/ref lines>
     local service ref name digest
     while read -r service ref; do
@@ -278,19 +250,10 @@ canonical_refs() { # <service/ref lines>
     done <<<"$1" | sort
 }
 
-# Which data dir of the baseline resolves inside its own version dir, if any. `pithead upgrade`
-# only deploys to a fresh version dir when none does; otherwise it upgrades in place, because the
-# new release would re-derive its default paths under the new dir and come up beside its own data
-# (44-control-upgrade-and-lifecycle.sh). This gate always stages a fresh dir, so it needs the same
-# precondition, or it measures a layout the product refuses (job 158: chain, Tor and dashboard
-# dirs re-derived empty under the candidate).
 data_dirs_inside_install() { # <install dir> -> the variable names that resolve inside it
     rx "for v in MONERO_DATA_DIR TARI_DATA_DIR P2POOL_DATA_DIR TOR_DATA_DIR DASHBOARD_DATA_DIR; do d=\$(grep -m1 \"^\$v=\" .env | cut -d= -f2-); [ -n \"\$d\" ] || continue; d=\$(cd \"\$d\" 2>/dev/null && pwd -P || printf %s \"\$d\"); case \"\$d\" in $(quote_arg "$1") | $(quote_arg "$1")/*) printf '%s\n' \"\$v\" ;; esac; done"
 }
 
-# Which durable-row categories lost lines across the upgrade, as "<category>:<count>" — the probe's
-# first field is a table or kv_store class name (migration-state-probe.py), never a value, so it is
-# safe to print where the row hashes are not worth printing (job 1206 said only "one or more").
 telemetry_rows_lost() { # <before-lines> <after-lines>
     comm -23 <(printf '%s\n' "$1" | carried_rows | sort) <(printf '%s\n' "$2" | carried_rows | sort) |
         awk 'NF { n[$1]++ } END { for (k in n) printf "%s:%d\n", k, n[k] }' | sort | paste -sd, -
@@ -302,9 +265,6 @@ stack_cli_has() { # <function>
     rx "bash -c 'source ./pithead >/dev/null 2>&1 </dev/null; declare -F $1 >/dev/null' 2>/dev/null"
 }
 
-# Run one start step in this shell (baseline_up's counted skip must survive), and keep the fixed
-# text of its own [ERROR] line if it fails (job 1247 stopped at "render" with
-# the output discarded).
 start_step() { # <command...>
     local out rc=0
     out="$(mktemp)" || return 1
@@ -316,17 +276,11 @@ start_step() { # <command...>
     return "$rc"
 }
 
-# Bring the restored baseline back up, one named step at a time; $BASELINE_START_STEP says which
-# stopped it (job 1213 reported only "start"). Runs in this shell, not a subshell, so baseline_up's
-# counted skip survives.
 start_restored_baseline() {
     # shellcheck disable=SC2034 # both read by live-upgrade-support.sh:restore_upgrade_baseline
     BASELINE_START_STEP=reset-units BASELINE_START_ERROR=""
     reset_control_units_for_render "$UPGRADE_CANDIDATE_DIR" || return 1
     BASELINE_START_STEP=render
-    # `render` arrived after v1.20.0 (job 1256: "Unknown command: render"). A CLI without it has
-    # nothing to re-derive: its `restore` already put config.json, .env and Caddyfile back from
-    # the archive, and the checks below still compare them exactly.
     if stack_cli_has render_derived; then
         start_step pithead render || return 1
     fi
@@ -336,8 +290,6 @@ start_restored_baseline() {
     wait_status_ok 300 || return 1
     BASELINE_START_STEP=worker-set
     wait_for 240 5 "the exact baseline worker set" _pred_worker_set "$UPGRADE_BEFORE_WORKERS" || return 1
-    # Stratum hashes reset on a p2pool restart and climb once the proxy reconnects; resettle
-    # before the restore samples state, as the pre-upgrade capture does (job 1257 read a cold 0).
     BASELINE_START_STEP=mining
     wait_miner_running || return 1
     wait_stratum_hashes || return 1

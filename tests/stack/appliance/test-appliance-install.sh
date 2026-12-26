@@ -126,11 +126,6 @@ echo "== unit: data_wipe_note / publish_data_wipe_note — the wipe note reader 
 mk_tmpdir DWN
 mkdir -p "$DWN/esp" "$DWN/spool"
 export PITHEAD_PRESEED_DIR="$DWN/esp"
-# Stands in for /run (tmpfs) across this whole block: every real caller reads through
-# `note=$(data_wipe_note)`, which forks a subshell, so the one-shot cache MUST live in a file, not
-# a shell variable (#1208 job 557/560 — an earlier fix cached in a variable and never worked,
-# since a subshell's writes to it vanish when the subshell exits). "a later boot" below is
-# simulated by removing this file, the same way a reboot clears tmpfs.
 export PITHEAD_DATA_WIPE_NOTE_CACHE="$DWN/wipe-note-cache.json"
 
 run_sourced "$SANDBOX" data_wipe_note >/dev/null 2>&1
@@ -149,11 +144,6 @@ assert_eq "the same-boot cache is chmod 600, not left ambient-umask readable" \
 assert_eq "the last line's reason is carried through" "$(printf '%s' "$note" | jq -r '.reason')" \
     "unrecoverable /data reinitialized — everything on it was lost"
 
-# MUTATION PROOF (#1208, tier4-kvm job 557/560): a second read of the SAME wipe, in a SEPARATE
-# process — exactly how every real caller invokes this — must return the SAME note, not silence:
-# the .pending marker is already consumed, so only the same-boot cache is left to answer from.
-# This is the regression tier4-kvm caught twice: a variable-based cache is invisible across the
-# subshell command substitution forks, so this assertion is the one that would have failed then.
 note2=$(run_sourced "$SANDBOX" data_wipe_note)
 assert_eq "a second read, separate process, SAME boot -> the SAME note, never silence" "$note2" "$note"
 assert_contains "the underlying log line survives — only the marker is consumed" \
@@ -193,10 +183,6 @@ printf '2026-08-21T09:00:00Z unrecoverable /data reinitialized — everything on
 run_sourced "$SANDBOX" publish_data_wipe_note "$DWN/spool" >/dev/null 2>&1
 assert_eq "a real note reaches the spool" "$(jq -r '.recovery' "$DWN/spool/data-wiped.json")" "true"
 
-# MUTATION PROOF (#1208, tier4-kvm job 557): firstboot-wizard calls stage_wizard_spool TWICE
-# before the wizard container ever serves a single request — once before its retry loop, once as
-# the loop's first statement — each a SEPARATE `publish_data_wipe_note` process via command
-# substitution. Both must still see the real note, not overwrite each other with "{}".
 run_sourced "$SANDBOX" publish_data_wipe_note "$DWN/spool" >/dev/null 2>&1
 assert_eq "two publishes in SEPARATE processes, same boot, both see the real note (#1208 regression)" \
     "$(jq -r '.recovery' "$DWN/spool/data-wiped.json")" "true"

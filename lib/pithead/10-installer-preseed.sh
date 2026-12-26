@@ -27,27 +27,6 @@ preseed_token() {
     printf '%s' "$t"
 }
 
-# The note pithead-data-reset leaves on the ESP when it reinitializes /data (#1062, #1121): an
-# append-only log, one "<UTC timestamp> <reason>" line per wipe. Reads only the LAST line — the
-# most recent event is the one an operator needs — and prints one JSON object on success:
-# {when, reason, recovery}. "recovery" is false for a deliberate factory-reset (nothing to warn
-# about, the operator asked for it) and true for the wedged-/data case, where the next move is
-# restoring a backup rather than walking through setup as if this were a fresh machine.
-#
-# One-shot (#1208): the log is never cleared, so gate on a SEPARATE ".pending" marker
-# record_wipe() drops beside it and consume that marker (never the log) on a successful read — the
-# first caller to surface the note, doctor's check_data_wipe_note or the wizard's
-# publish_data_wipe_note, is the only one that ever sees it. A later record_wipe() re-arms the
-# marker, so a genuinely new wipe still gets reported.
-#
-# Cached in a tmpfs file for the rest of THIS BOOT after the first read (#1208): every caller
-# reads through `note=$(data_wipe_note)`, and command substitution always forks a subshell — a
-# shell variable set inside one is invisible to the next `$(...)` call, so a plain in-memory cache
-# is a no-op here (a real bug this fix went through once: #1208 job 557/560). stage_wizard_spool
-# re-stages the whole spool on every wizard loop iteration — including the very first, before the
-# container has even started once — so without a cache that SURVIVES across subshells, that second
-# call finds the marker the first one already consumed and overwrites the still-unseen banner with
-# "{}". /run is tmpfs: gone on reboot, so a later boot reads the marker file fresh with no cache.
 DATA_WIPE_NOTE_CACHE="${PITHEAD_DATA_WIPE_NOTE_CACHE:-/run/pithead-data-wipe-note.json}"
 #
 # rc 1: no wipe pending (never happened, or already surfaced), unreadable, or a line with no

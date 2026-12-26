@@ -2,28 +2,6 @@
 # shellcheck disable=SC2154,SC2034  # ip/jar/SCRIPT_DIR are run.sh's; `token` is local so _setup_again_session's write stays here
 # shellcheck source=tests/os/lib/redact-addr.sh
 source "${BASH_SOURCE[0]%/*}/lib/redact-addr.sh"
-#
-# #1867: the rig whose pool host does not resolve to an IPv4 address. Sourced by tests/os/run.sh and
-# run inside phase_rig on the rig the set-up-again legs leave mining, committed on slot A.
-#
-# RigForge refuses a writable control path it cannot pin to ONE source, so render_rig_miner_config
-# leaves control OFF for such a rig (tier 1 proves that rendering). What only a booted appliance can
-# prove is the other half of the same fact: that the wizard writes it into the handoff spool, so the
-# card the operator reads says the control path is off and why instead of naming an adopt form the
-# rig will never answer.
-#
-# The pool is the guest's OWN sshd, dialed by its IPv6 loopback LITERAL, `[::1]`: job 114 showed
-# `ip6-localhost` is the wrong host for this case on a booted appliance — systemd-resolved (and this
-# very codebase's own worker_adopt.py loopback-alias list) treats it as a general localhost alias and
-# answers it on BOTH families, so `getent ahostsv4` found an A record for it same as for `localhost`.
-# A raw `[::1]` literal never enters NSS at all: `getent ahostsv4` only matches A records for names
-# (or parseable IPv4 literals), and `::1` is neither, so it reliably comes back empty. The dial itself
-# still reaches it (bash's /dev/tcp connects the literal directly, no resolution needed), so the form
-# is still accepted; a host that fails the dial altogether is refused there and never produces a card,
-# which is a different path.
-#
-# The leg restores the rig to 127.0.0.1:22 before it returns — the phase's update and coordinator
-# legs run after it — and that restore doubles as the positive control: the field is conditional.
 
 RIG_OFF_REASON="the pool host does not resolve to an IPv4 address to pin it to"
 

@@ -30,7 +30,7 @@ UPGRADE_BEFORE_MONERO=""
 UPGRADE_BEFORE_TARI=""
 UPGRADE_BEFORE_MONERO_ID=""
 UPGRADE_BEFORE_TARI_ID=""
-UPGRADE_TRUST_STEP="" # the check prepare_candidate_bundle refused at (job 1046); fixed words only
+UPGRADE_TRUST_STEP=""
 _UPGRADE_RESTORE_ARMED=0
 _UPGRADE_FOREIGN_TRAP=""
 
@@ -110,7 +110,7 @@ first_party_registry() { # <service/ref lines>
         [ -n "$service" ] && [ -n "$ref" ] || return 1
         repo="${ref%@*}"
         image="${repo##*/}"
-        case "$service:${image%%:*}" in # inspect drops the tag off tag@digest (job 1142)
+        case "$service:${image%%:*}" in
         tor:pithead-tor | monerod:pithead-monero | p2pool:pithead-p2pool | xmrig-proxy:pithead-xmrig-proxy | dashboard:pithead-dashboard) ;;
         *) return 1 ;;
         esac
@@ -126,7 +126,7 @@ _pred_worker_set() { [ "$(worker_names)" = "$1" ]; }
 all_running_refs() {
     rx 'docker compose ps --services --status running 2>/dev/null | sort | while read -r s; do c=$(docker compose ps -q "$s" | head -n1); [ -n "$c" ] || exit 1; docker inspect --format "$s {{.Config.Image}}" "$c"; done'
 }
-stateful_mounts() { # tmpfs excluded (job 1181): no host Source to snapshot, unlike a bind at the same destination
+stateful_mounts() {
     rx 'set -euo pipefail; docker compose ps --services --status running | while read -r s; do [ -n "$s" ] || continue; c=$(docker compose ps -q "$s" | head -n1); [ -n "$c" ]; docker inspect "$c" | jq -r --arg s "$s" '\''.[0].Mounts[] | select(.RW == true and .Type != "tmpfs" and (.Destination | IN("/var/lib/tor","/home/ubuntu/.bitmonero","/home/ubuntu/wallets","/var/tari/node","/var/tari/wallet","/home/ubuntu","/data","/clearnet-state","/control/requests","/var/log/caddy"))) | [$s,.Destination,.Source,.Type] | @tsv'\''; done | sort'
 }
 normalized_stateful_mounts() { # <version-dir> <mount TSV>
@@ -187,9 +187,6 @@ ensure_cosign_image() {
         docker pull -q "$LIVE_COSIGN_IMAGE" >/dev/null 2>&1
 }
 
-# Registry trust mirrors verify_release_images (03-release-verify.sh), which the candidate's own
-# `pithead upgrade` runs next: the signed candidate's cosign.registry-ca.crt for a TLS debug
-# registry, else plain HTTP for a non-ghcr registry on a debug variant (job 1046).
 run_trusted_image_cosign() {
     local ca="$UPGRADE_STAGE_DIR/pithead/cosign.registry-ca.crt" registry_args=() mounts=(-v "$UPGRADE_IMAGE_TRUSTED_KEY:/trusted.pub:ro")
     if [ -n "$UPGRADE_STAGE_DIR" ] && [ -f "$ca" ]; then

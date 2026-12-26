@@ -16,8 +16,6 @@ _image_upgrade_input_run() { # <sub-step> <redacted-command> <command...>
     _image_upgrade_input_failure "$step" "$display" "$rc"
 }
 
-# The same reserved-node inputs the stack phase passes on (#2057). The host is a name or an IPv4
-# literal; since bench-ci#386 the bench hands over its own name, resolved on this host below.
 _image_upgrade_inputs_valid() {
     local host port
     for host in "${PITHEAD_OS_MONERO_NODE_HOST:-}" "${PITHEAD_OS_TARI_NODE_HOST:-}"; do
@@ -29,9 +27,6 @@ _image_upgrade_inputs_valid() {
     [ -n "${PITHEAD_REGISTRY:-}" ]
 }
 
-# Job 978 failed at remote-node-reachable: the guest cannot resolve the bench's name the way this
-# host does (single label, IPv6-only on the LAN). Resolve it here, once, to its first IPv4
-# address and hand the guest only that literal. The failure names the sub-step, never the host.
 _image_upgrade_node_v4() { # <sub-step> <name-or-literal>
     local address
     address="$(getent ahostsv4 "$2" 2>/dev/null | awk 'NR == 1 { print $1 }')"
@@ -121,12 +116,6 @@ _image_upgrade_prepare_inputs() {
     fi
     ok "candidate bundle rejects a signature from the wrong key"
 
-    # Job 698 (#2057): the remote node's own get_info answers 401 unauthenticated — it requires
-    # RPC login, and p2pool's --rpc-login was empty, which is why it never got past its own
-    # startup no matter how reachable the host/port were. PITHEAD_OS_MONERO_NODE_USERNAME/
-    # _PASSWORD are already forwarded through the same `sudo env` as PITHEAD_OS_MONERO_NODE_HOST
-    # (bench-preparation.md/operations.md), just never read here; empty (the historical default)
-    # still means "no auth", unchanged.
     monero_v4="$(_image_upgrade_node_v4 monero-node-address "$PITHEAD_OS_MONERO_NODE_HOST")" || return $?
     tari_v4="$(_image_upgrade_node_v4 tari-node-address "$PITHEAD_OS_TARI_NODE_HOST")" || return $?
     if (
@@ -150,9 +139,6 @@ _image_upgrade_prepare_inputs() {
     fi
     _image_upgrade_input_run generated-config 'chmod <generated-config>' \
         chmod 0600 "$stage/config.json" || return $?
-    # The harness reads one file outside its own tree by relative path: hugepage-probe.sh's
-    # REDUCED_PAGES pin in os/overlay/pithead-hugepages (#2685). Without it the guest's
-    # harness reported "got []" (job 1229).
     _image_upgrade_input_run candidate-bundle 'tar --no-xattrs -czf <harness> tests/integration os/overlay/pithead-hugepages scripts/cosign-image.sh build/cosign' \
         tar --no-xattrs -czf "$stage/harness.tar.gz" tests/integration os/overlay/pithead-hugepages scripts/cosign-image.sh build/cosign || return $?
 }

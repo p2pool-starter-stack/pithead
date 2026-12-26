@@ -143,7 +143,6 @@ mv config.json.os2333-clearnet config.json
 jq -e ".p2pool.clearnet == true" config.json >/dev/null'
 }
 
-# SC2034: dashboard_curl reads DASH_USER/DASH_PASS from this frame (dynamic scope; job 1182).
 # shellcheck disable=SC2034
 phase_provision_remote_node_regressions() { # <dashboard-user> <dashboard-password>
     local DASH_USER="$1" DASH_PASS="$2" rc=0 RESERVED_NODE_APPLIED=0
@@ -392,7 +391,6 @@ _startup_since_self_test() (
     [ "$out" = $'PITHEAD_P2POOL_STARTED=2026-09-24 22:06:05.123456789 +0000 UTC\nMergeMiningClientTari ok' ]
 )
 
-# The proposal changes only monero.* and tari.* against the config live at preview (default-deny refused p2pool.clearnet, job 1044); an early failure still restores the snapshot.
 _reserved_node_proposal_scope_self_test() (
     local out clearnet=false restored=0
     PITHEAD_OS_MONERO_NODE_HOST=mh PITHEAD_OS_MONERO_RPC_PORT=1 PITHEAD_OS_MONERO_ZMQ_PORT=2 PITHEAD_OS_TARI_NODE_HOST=th PITHEAD_OS_TARI_GRPC_PORT=3

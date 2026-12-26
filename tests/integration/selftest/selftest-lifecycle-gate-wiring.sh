@@ -68,7 +68,7 @@ run_support_bundle() { :; }
 run_cli_wizard_defaults() { :; }
 run_restore_dashboard_probe() { :; }
 run_tari_background_sync() { :; }
-assert_mining_probe_ready() { [ "$1" = "source image fixture (bench-ci#1276)" ]; }
+assert_mining_probe_ready() { probe_label=$1; }
 service_state() { echo 'running none'; }
 svc_state_of() { printf '%s' "${1%% *}"; }
 run_lifecycle
@@ -76,6 +76,7 @@ run_lifecycle
 [ -z "${IT_LC_STEP:-}" ]
 [ "$wallet_proof_calls" = 1 ]
 [ "$recovery_proof_calls" = 1 ]
+[ "${probe_label:-}" = "source image fixture" ]
 [ "$(awk '{print $2}' "$fixture/lifecycle-gate.log")" = $'before-wizard-defaults\nbefore-restart\nafter-restart\nbefore-image-down\nafter-image-up\nbefore-source-image' ]
 [ "$gated" = 'run_cli_wizard_defaults run_support_bundle run_source_image_reconcile run_restore_dashboard_probe run_tari_background_sync ' ]
 echo 'selftest-lifecycle-gate-wiring: all six lifecycle/image boundaries passed'
