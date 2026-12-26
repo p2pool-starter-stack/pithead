@@ -54,8 +54,8 @@ for i in 1 2 3 4; do echo "$RL_RETRY"; echo "$RL_OTHER"; done
 STUB
 cat >"$RL_BIN/drain" <<'STUB'
 #!/bin/sh
-echo $$ >"$RL_STATE/pidfile"
 trap 'echo term >"$RL_STATE/termfile"; echo "stopping on TERM"; exit 5' TERM
+echo $$ >"$RL_STATE/pidfile"
 (
     i=0
     while [ ! -e "$RL_STATE/release" ] && [ "$i" -lt 100 ]; do

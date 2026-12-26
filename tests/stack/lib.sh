@@ -181,8 +181,8 @@ SANDBOX="$(cd "$_sbx" && pwd -P)"
 trap 'rm -rf "$SANDBOX"' EXIT
 export PITHEAD_RESTORE_SUBMISSION_DIR="$SANDBOX/.run/restore-submit" PITHEAD_RESTORE_STAGE_ROOT="$SANDBOX/.run/restore-stage" \
     PITHEAD_RESTORE_CARRY_DIR="$SANDBOX/.run/restore-carry"
-export PITHEAD_UNIT_DIR="$SANDBOX/.run/units"
-mkdir -p "$PITHEAD_UNIT_DIR"
+export PITHEAD_UNIT_DIR="$SANDBOX/.run/units" ENTRYPOINT_RUN_DIR="$SANDBOX/.run/entrypoint"
+mkdir -p "$PITHEAD_UNIT_DIR" "$ENTRYPOINT_RUN_DIR"
 install_host_fence
 
 make_stubs() {

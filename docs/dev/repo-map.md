@@ -459,7 +459,8 @@ P2Pool and XMRig Proxy image build jobs. It checks that the daemon's last lines,
 `tests/stack/test-xmrig-proxy-entrypoint.sh` runs both entrypoints on the host with stub daemons:
 a `date` stub steps the filter's clock across the one-minute limit, and a second stop signal
 arrives while the filter drains. `ENTRYPOINT_RUN_DIR` moves the entrypoint's fifo and `.proc`
-link out of `/tmp` for that test; the images and Compose never set it. The e2e running-state
+link out of `/tmp`; `tests/stack/lib.sh` points it into the suite's sandbox, and the images and
+Compose never set it. The e2e running-state
 battery (`tests/integration/lib/run-state.sh`) reads the socket proxies' and monerod's container
 logs with `service_log_count`, whose control is
 `tests/integration/selftest/selftest-service-log-count.sh`.
