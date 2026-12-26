@@ -52,8 +52,8 @@ class TorHistoryMixin:
             return False
         self._history_outage = None
         self._pending_history = None
-        self._clear_history = True
-        return True
+        self._clear_history = config.DASHBOARD_CONTROL_ENABLED
+        return self._clear_history
 
     def _request_history(self, observe=False):
         if self._pending_history is not None:

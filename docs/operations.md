@@ -1105,7 +1105,7 @@ probes pass, the dashboard heal reads the cache age from the host every 30 minut
 consensus requests `tor-recover` after a random delay of up to 30 minutes, counts as one
 disruptive action under the daily cap above, and is retried no sooner than the six-hour
 cooldown. A routine reading is written to the control audit only when it finds a stale consensus or a saturated history,
-and none is requested while `dashboard.control.enabled` is off. Readings resume after an outage once egress
+and none is requested while `dashboard.control.enabled` is off, nor a clear of the outage record after one ends. Readings resume after an outage once egress
 returns, including when an operator or Docker restarted Tor during it.
 
 A Tari node or local monerod with no peers for 20 minutes while probes pass is the reason
