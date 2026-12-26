@@ -101,10 +101,11 @@ so untracked local files never enter it.
 
 - `github_gates` has one entry per job of every workflow that triggers on `pull_request`:
   the workflow and job, the job's `if:` condition, the pull-request path and branch filters
-  (`"all"` when there is none), the runner platforms, the matrix axes (the five Shell blocks
+  (`"all"` when there is none), the runner platforms, the matrix axes (the six Shell blocks
   with the suites each sources, the nine prerequisite fragments), the Make targets the job
   reaches, the test files those commands name or glob, and the coverage thresholds they
-  enforce (80% total, 90% changed-line). A test script a step names directly under
+  enforce (80% total, 90% changed-line). A `case` pattern alone on its line in a step is a
+  filter, so the filenames in it are not recorded as tests. A test script a step names directly under
   `tests/<area>/` is a harness when it names other scripts in its directory: the entry adds
   every script there that it, or a script it pulls in, names. Per harness, `harness_sources`
   lists the scripts the harness names itself, and `harness_calls` the top-level shell functions
@@ -228,15 +229,17 @@ assertions; `tests/stack/run.sh` itself is the tier-1 shell **suite** — it sou
 file rather than holding assertions of its own (see the test-inventory note under
 [Production-readiness posture](#production-readiness-posture) for how that sourcing is checked).
 
-`run.sh` cuts its source order into five contiguous blocks, and the Shell workflow runs each block
+`run.sh` cuts its source order into six contiguous blocks, and the Shell workflow runs each block
 as its own job (#2631). `bash tests/stack/run.sh 2` runs block 2 alone. With no argument it runs
-all five in turn, each in a fresh process, and prints the summed count. A block starts with nothing
+all six in turn, each in a fresh process, and prints the summed count. A block starts with nothing
 but `lib.sh`. Shared control and backup builders initialize the nine #2048 prerequisite fragments
 without sourcing predecessors; a separate Shell matrix runs each with only `lib.sh` in a fresh
 process. Both matrices must pass for the required Shell status to pass. Block 3 keeps the four dependent
 approval/SSRF fragments together; block 4 starts the independent editable-key round trips,
-worker masking and spool audit from a fresh fixture. Each block retains its 12-minute timeout;
-the split gives both expensive control groups separate budgets. Before any block runs,
+worker masking and spool audit from a fresh fixture. Block 5 ends at the wizard group and block 6
+starts the appliance and lifecycle fragments, so neither half of the former block 5 carries the
+whole 12-minute budget alone. Each block retains its 12-minute timeout;
+the splits give the expensive groups separate budgets. Before any block runs,
 `run.sh` checks that every suite file sits in exactly one block, that sourced fragments have domain
 accounting, and that the workflow matrix lists every block. Audit parser failures stop execution;
 tally producer failures and counts that are not nonnegative integers stop the full-run verdict.
