@@ -258,7 +258,7 @@ echo "== unit: every rendered fixed secret and variable secret stays out of chan
 for secret_key in DASHBOARD_AUTH_HASH_B64 TELEGRAM_BOT_TOKEN XMRIG_API_TOKEN \
     MONERO_NODE_USERNAME MONERO_NODE_PASSWORD MONERO_VIEW_KEY TARI_VIEW_KEY \
     PROXY_STRATUM_PASSWORD HEALTHCHECKS_PING_URL NTFY_URL NTFY_TOKEN XVB_STANDBY_SOURCE \
-    NOTIFY_WEBHOOK_URLS; do
+    NOTIFY_WEBHOOK_URLS DASHBOARD_PROXY_SECRET; do
     secret_msg=$(run_sourced "$C" describe_change "$secret_key" "OLD_SECRET_$secret_key" "NEW_SECRET_$secret_key")
     assert_not_contains "$secret_key preview hides its old value" "$secret_msg" "OLD_SECRET_"
     assert_not_contains "$secret_key preview hides its new value" "$secret_msg" "NEW_SECRET_"

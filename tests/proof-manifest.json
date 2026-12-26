@@ -6709,6 +6709,7 @@
         "dashboard/tests/web/test_auth.py",
         "dashboard/tests/web/test_config_commit.py",
         "dashboard/tests/web/test_config_documents.py",
+        "dashboard/tests/web/test_front_only.py",
         "dashboard/tests/web/test_miner_connection.py",
         "dashboard/tests/web/test_node_location.py",
         "dashboard/tests/web/test_server_control_routes_disabled.py",

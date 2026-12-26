@@ -1,6 +1,7 @@
 import asyncio
 import threading
 import time
+from functools import partial
 from unittest import mock
 
 from aiohttp import web
@@ -10,6 +11,7 @@ from mining_dashboard.main import build_app
 from mining_dashboard.service import data_loop_watch as dlw
 from mining_dashboard.service.data_service import DataService
 from mining_dashboard.service.notify import healthchecks as hc_mod
+from tests.conftest import PROXY_SECRET
 from tests.test_healthcheck_script import _run as run_healthcheck
 
 
@@ -124,13 +126,13 @@ async def test_container_healthcheck_fails_while_storage_is_locked(aiohttp_clien
     with mock.patch.object(DataService, "run", side_effect=RuntimeError("loop dead")):
         app = build_app()
         cli = await aiohttp_client(app)
-        port = cli.server.port
+        probe = partial(run_healthcheck, cli.server.port, DASHBOARD_PROXY_SECRET=PROXY_SECRET)
         assert (await cli.get("/api/state", headers=PAGE)).status == 200
-        healthy = await asyncio.to_thread(run_healthcheck, port)
+        healthy = await asyncio.to_thread(probe)
         locked, _ = await _while_storage_is_locked(
-            app["state_manager"], lambda: asyncio.to_thread(run_healthcheck, port)
+            app["state_manager"], lambda: asyncio.to_thread(probe)
         )
-        released = await asyncio.to_thread(run_healthcheck, port)
+        released = await asyncio.to_thread(probe)
     assert healthy == 0
     assert locked != 0
     assert released == 0
