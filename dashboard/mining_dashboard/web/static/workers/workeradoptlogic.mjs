@@ -14,6 +14,10 @@ const HOST_RE = /^[A-Za-z0-9._-]{1,253}$/;
 const TOKEN_RE = /^[!-~]{1,128}$/;
 const RIG_ID_RE = /^[0-9a-f]{32}$/;
 
+export function isValidRigId(rigId) {
+  return RIG_ID_RE.test((rigId || "").trim());
+}
+
 export const DEFAULT_API_PORT = "8081";
 export const DEFAULT_CONTROL_PORT = "8082";
 

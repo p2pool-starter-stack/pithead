@@ -1,3 +1,13 @@
+validate_network_subnet() {
+    case "$NETWORK_PREFIX" in
+    10.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].* | 192.168.* | 100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].*) return 0 ;;
+    esac
+    if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ]; then
+        error "network.subnet must be in 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10, the private and CGNAT ranges (got \"${NETWORK_PREFIX}.0/24\")."
+    fi
+    warn "network.subnet \"${NETWORK_PREFIX}.0/24\" is outside 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 and 100.64.0.0/10; the dashboard may refuse to dial it without a proxy. Change it with setup or apply."
+}
+
 parse_and_validate_config() {
     log "Parsing configuration..."
     validate_config_document
@@ -122,18 +132,13 @@ parse_and_validate_config() {
 
     validate_payout_keys
 
-    # Bridge network subnet (#180): configurable so the stack can avoid colliding with a 172.28.0.0/24
-    # already in use on the host (Docker else errors "Pool overlaps with other one on this address
-    # space" and the install fails). The structured fixed-IP layout is preserved — services keep their
-    # .25–.31 host octets, the host-networked dashboard reaches them by IP, and the #122 SSRF guard
-    # keys off the CIDR — only the /24 base moves. Everything derives from NETWORK_PREFIX (the first
-    # three octets). Must be an X.Y.Z.0/24 block.
     NETWORK_SUBNET=$(jq -r '.network.subnet // "172.28.0.0/24"' "$CONFIG_FILE")
     case "$NETWORK_SUBNET" in
     *.0/24) NETWORK_PREFIX="${NETWORK_SUBNET%.0/24}" ;;
     *) error "network.subnet must be an X.Y.Z.0/24 block (got \"$NETWORK_SUBNET\")." ;;
     esac
     is_ipv4 "${NETWORK_PREFIX}.0" || error "network.subnet is not a valid IPv4 /24 (got \"$NETWORK_SUBNET\")."
+    validate_network_subnet
     TOR_EGRESS_FIREWALL=$(normalize_bool "$(config_bool '.network.tor_egress_firewall' true)")
     if [ "$TOR_EGRESS_FIREWALL" != true ] && is_appliance; then
         if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ]; then
