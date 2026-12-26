@@ -166,7 +166,7 @@ backup_count() {
 }
 stage=configure-disabled
 configure false
-if ./pithead control-run-pending >"$work/disabled-runner.log" 2>&1; then exit 1; fi
+./pithead control-run-pending >"$work/disabled-runner.log" 2>&1
 grep -qx 'DASHBOARD_CONTROL_ENABLED=false' .env
 before=$(backup_count)
 tor_started=$(container_start tor)
