@@ -333,9 +333,6 @@ p2pool-heal) _run_phase p2pool-heal phase_p2pool_heal ;;
 monerod-redial) _run_phase monerod-redial phase_monerod_redial ;;
 monerod-powercut) _run_phase monerod-powercut phase_monerod_powercut ;;
 all)
-    # ALL of them. This arm once ran five of eight while the release checklist told a maintainer
-    # that step 1 covered everything — the mid-write and mid-commit power cuts, the corrupt-bundle
-    # refusal, the factory reset, the wedged-/data recovery and the media channel omitted (#1064).
     _run_phase boot phase_boot
     _run_phase update phase_update
     _run_phase install phase_install
