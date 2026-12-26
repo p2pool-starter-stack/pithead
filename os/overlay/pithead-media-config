@@ -132,7 +132,7 @@ media_validate_config() { # <candidate-json>
         return 0
     fi
     rm -f "$tmp" "${tmp}.bak-1x"
-    printf '%s' "$err" | tail -n 1 | tr -d '[:cntrl:]' | tail -c 200 >&2
+    printf '%s' "$err" | tail -n 1 | tr -d '[:cntrl:]' | tail -c 500 >&2
     return 1
 }
 

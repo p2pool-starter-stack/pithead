@@ -28,13 +28,7 @@ _image_upgrade_inputs_valid() {
 }
 
 _image_upgrade_node_v4() { # <sub-step> <name-or-literal>
-    local address
-    address="$(getent ahostsv4 "$2" 2>/dev/null | awk 'NR == 1 { print $1 }')"
-    [[ "$address" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || {
-        _image_upgrade_input_failure "$1" 'getent ahostsv4 <node-host>' 2
-        return 2
-    }
-    printf '%s\n' "$address"
+    remote_node_v4 "$2" || _image_upgrade_input_failure "$1" 'getent ahostsv4 <node-host>' 2
 }
 
 _image_upgrade_owner_config() { # <monero host> <tari host> <stage>; reference config on stdin

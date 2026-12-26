@@ -125,10 +125,11 @@ PITHEAD_REGISTRY=<host:port> PITHEAD_REGISTRY_CA=<ca.crt> PITHEAD_REGISTRY_COSIG
     os/build-image.sh --ssh /tmp/pithead-os-test.pub # battery runs as root and uses root's key
 os/rauc/mkimage.sh --dev                      # bootable image -> os/rauc/build/system.img
 sudo env PITHEAD_REGISTRY=<host:port> PITHEAD_REGISTRY_CA=<ca.crt> PITHEAD_REGISTRY_COSIGN_PUB=<cosign.pub> \
+    PITHEAD_OS_PAYOUT_MONERO=<monero-address> PITHEAD_OS_PAYOUT_TARI=<tari-address> \
     tests/os/run.sh --image os/rauc/build/system.img
 ```
 
-`sudo` resets the environment (`env_reset`), so the override has to be passed THROUGH it — the phases carry those inputs through both `_build_image` and its static image verification, so an exported variable that sudo drops produces exactly the zero-container appliance this avoids.
+`sudo` resets the environment (`env_reset`), so the override, and both payout variables, have to be passed THROUGH it — the phases carry those inputs through both `_build_image` and its static image verification, so an exported variable that sudo drops produces exactly the zero-container appliance this avoids.
 
 `PITHEAD_REGISTRY` is not optional on a tree whose `VERSION` is unreleased, and that is the usual
 case here. Only the wizard's dashboard image is baked into the appliance, so at first boot every
@@ -151,6 +152,8 @@ first thing to put build-log lines on the battery's stdout, so `PITHEAD_REGISTRY
 regex — the failing image ref survives, because which ref failed is the diagnostic and the bench
 host is not. Under `sed` the value's own characters were part of the program: a `|` dropped the
 whole tail, and a `\` or `[` leaked the raw host while still looking masked.
+A pull error also names the registry host without its port and resolved addresses, so the host alone
+is masked too, and every address after `dial`/`read`/`write` `tcp`/`udp` or `lookup ... on` becomes `<address>`.
 
 `tests/os/tor-health-evidence.sh` covers a third row the same way (#2359, a recurrence of #1945's
 unresolved half): the restore leg's source-provisioning machine can fail with tor never becoming
@@ -413,7 +416,7 @@ the host's `/etc`.
   ESP pre-seed path, then attaches a second removable stick carrying a changed `config.json` and
   reboots. The wallet the stick changes to is the named throwaway `MEDIA_WALLET_ALT` — the same
   never-fundable key the v1.20.0 restore fixture derives from its public seed, because the stick
-  needs a second primary address; the starting payouts are the owner's public wallets. Asserts the exact diff appears on the console (the changed wallet address in full, read
+  needs a second primary address; the starting payouts are the wallets from the environment. Asserts the exact diff appears on the console (the changed wallet address in full, read
   directly from the serial file so an early match cannot be lost to a broken pipe, a
   changed secret only named, never shown), the countdown applies the change, the changed setting
   takes effect, and the stick is consumed so it cannot re-apply. A second reboot proves pulling
@@ -646,13 +649,13 @@ This is distinct from the remote-node row below, where a missing input stays a c
 **failure**: the classes are for rows the configuration excludes, never for inputs the bench
 forgot.
 
-Guests that reach real nodes can mine on mainnet, so every guest configured by the battery pays
-the wallets in `PITHEAD_OS_PAYOUT_MONERO` and `PITHEAD_OS_PAYOUT_TARI` (the test host supplies the
-owner's addresses); without them the harness uses its labelled throwaway addresses. The run
-refuses before any guest exists when `PITHEAD_OS_MONERO_NODE_HOST` or `PITHEAD_OS_TARI_NODE_HOST` is
-set and either payout variable is empty, naming the variable and never a value. The media guest
-never reaches a chain node, so its sticks use their own labelled throwaway addresses rather than
-the payouts. The v1.20.0 restore fixture (`tests/os/fixtures/v1.20.0`) deliberately restores a
+The battery has no wallet defaults. `PITHEAD_OS_PAYOUT_MONERO` and `PITHEAD_OS_PAYOUT_TARI` are
+required on every run and every phase; the test host passes in the owner's addresses. When either
+is unset or empty, `run.sh` exits non-zero before `require_host`, before any guest exists, naming the
+missing variable and never a value. Every guest the battery configures pays those wallets,
+including the media sticks, whose guest never reaches a chain node. GitHub-hosted checks run no
+battery, so they need neither variable.
+The v1.20.0 restore fixture (`tests/os/fixtures/v1.20.0`) deliberately restores a
 throwaway identity and a fixture donor id on a guest whose node hosts are the unreachable fixture
 address, so it never mines; the restore leg asserts that host is unchanged after the restore. XvB keeps its default
 `xvb.donor_id` of `auto`, the first 8 characters of that Monero address, so XvB hash is the
@@ -661,7 +664,9 @@ owner's; `selftest-owner-payouts.sh` fails if any guest config sets the donor id
 The provision phase's remote-node consumer row is mandatory and takes reserved, reachable test
 nodes from `PITHEAD_OS_MONERO_NODE_HOST`, `PITHEAD_OS_MONERO_RPC_PORT`,
 `PITHEAD_OS_MONERO_ZMQ_PORT`, `PITHEAD_OS_TARI_NODE_HOST`, and
-`PITHEAD_OS_TARI_GRPC_PORT`. `PITHEAD_OS_MONERO_NODE_USERNAME` and
+`PITHEAD_OS_TARI_GRPC_PORT`. Like image-upgrade, the provision, stack and rig phases resolve the
+Monero node host on the test host and give the guest its first IPv4 address, because Pithead
+refuses a name there. `PITHEAD_OS_MONERO_NODE_USERNAME` and
 `PITHEAD_OS_MONERO_NODE_PASSWORD` may be empty when the test node allows it; when supplied they
 must be disposable test-only credentials, never an operator credential. Supply these to the
 root-run battery without overriding `HOME`. The login is a Monero-node credential, not endpoint
@@ -792,3 +797,21 @@ and Homebrew Bash in one job, keeping GNU utilities off PATH. The macOS job is
 requested only when the probe, its libraries, the dashboard HTTP helper the
 self-test loads or the workflow change (or on a push),
 and an always-reporting check passes when it is skipped.
+
+## Focused two-slot config-reset recovery
+
+Run `--phase recovery`; the phase is not part of `--phase all`. It downloads the latest
+published appliance image, verifies its `.sha256`, and gives a scratch copy the candidate's
+test signing certificate, the harness SSH key and the `debug` variant stamp. It provisions
+that release in slot A, installs the candidate into B with `os-update` and waits for B to commit itself, then runs
+`config-reset -y` and wizard setup. The reset runs through `reset-config-probe.sh` with its
+unmount retry off, so Compose shutdown must exit 0 on its first attempt. It records every
+project container ID, including stopped instances, and requires each of them to be gone
+before provisioning, after setup and after the extra reboots. The first readable census decides;
+an engine that stays unreadable fails.
+
+Monero and Tari chain sentinels, the machine identity and the Tor hidden-service keys must
+survive. The dashboard must own the web ports, B must remain committed, and A must still
+hold the previous release. Factory reset, archive restore and Set up again are not covered.
+`selftest-recovery.sh` and `selftest-recovery-flows.sh` are the tier-1 controls, run by
+`make test-os-selftest`.
