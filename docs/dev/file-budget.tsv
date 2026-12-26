@@ -28,7 +28,6 @@ dashboard/tests/frontend/workers/workeradopt.test.mjs	422
 dashboard/tests/frontend/workers/workerview.test.mjs	409
 dashboard/tests/helper/test_http.py	495
 dashboard/tests/service/health/test_monerod_redial.py	541
-dashboard/tests/service/health/test_tor_heal.py	401
 dashboard/tests/service/network/test_egress.py	448
 dashboard/tests/service/test_annotation_coverage.py	579
 dashboard/tests/service/test_collapsed_return_channels.py	402
