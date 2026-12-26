@@ -158,7 +158,7 @@ fv_run() { # <doctor json, or ""> -> "flag=<json> verdict=<json> outcome=<..> co
         source "$ROOT/os/overlay/pithead-boot" 2>/dev/null
         OS_INFLIGHT=data/os-update/in-flight.json
         OS_STATE_DIR=data/control/results
-        BOOT_DOCTOR_JSON="$FV/doctor.json"
+        BOOT_DOCTOR_JSON="$FV/doctor.json" BOOT_STATUS_LOG="$FV/status.log"
         PITHEAD_REBOOT_CMD=true fail_boot "the stack never became healthy (serving + doctor + status)" 2>/dev/null
     )
     flag=$(jq -rc '.blocking // "absent"' "$FV/data/os-update/in-flight.json" 2>/dev/null)
