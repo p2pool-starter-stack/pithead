@@ -451,6 +451,8 @@ before its window closes leaves nothing running: the run's `cleanup` calls `netw
 tears the recorder container down and prints a red row for the unclosed window.
 The opt-in KVM `monerod-redial` phase streams `monerod-redial-guest.sh` into a guest to prove the dashboard's
 monerod re-dial after a Tor restart, the peerless restart, its cooldown and daily cap through the appliance control path.
+The opt-in KVM `api-poll` phase streams `api-poll-guest.sh` into a guest to compare one hour of Podman API
+journal lines without and with the shared container snapshot, and to name the clients by stopping them (#4887).
 The restrictive-checkout image probe is `tests/stack/standalone/test_image_permissions.sh`,
 run by image CI and the lifecycle phase through `run-source-image.sh`.
 The offline image assertion is `tests/stack/standalone/test_tor_saturated_image.sh`,

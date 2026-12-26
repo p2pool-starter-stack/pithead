@@ -10,7 +10,7 @@ from mining_dashboard.client.tari.tari_client import TariClient
 from mining_dashboard.client.xmrig_client import (
     XMRigWorkerClient,
 )
-from mining_dashboard.collector.containers import get_container_health
+from mining_dashboard.collector.containers import get_cached_container_health
 from mining_dashboard.collector.logs import get_monero_sync_status
 from mining_dashboard.collector.pools import (
     get_network_stats,
@@ -365,7 +365,7 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                     # it's the only source for "is the dashboard container itself crash-looping"
                     # (#490).
                     container_states = (
-                        await get_container_health()
+                        await get_cached_container_health()
                         if (self.alert_service.enabled or DASHBOARD_FAIL_CLOSED)
                         else {}
                     )

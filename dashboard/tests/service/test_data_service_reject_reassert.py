@@ -47,7 +47,7 @@ class TestRejectReassert:
     async def test_mining_guard_refreshes_the_snapshot(self):
         svc = self._svc()
         states = {PROXY: {"running": True}}
-        with patch.object(ds_mod, "get_container_health", AsyncMock(return_value=states)):
+        with patch.object(ds_mod, "get_cached_container_health", AsyncMock(return_value=states)):
             await svc._update_mining_guard({}, {})
         assert svc.container_snapshot is states
 

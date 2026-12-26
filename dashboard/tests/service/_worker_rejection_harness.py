@@ -21,7 +21,9 @@ class MiningGuardHarness:
     async def _cycle(self, svc, p2pool=None, health=None, sync=None, containers=None, signals=None):
         monero_sync = {"health": health or {"level": "green"}, **(sync or {})}
         with (
-            patch.object(ds_mod, "get_container_health", AsyncMock(return_value=containers or {})),
+            patch.object(
+                ds_mod, "get_cached_container_health", AsyncMock(return_value=containers or {})
+            ),
             patch.object(
                 pools_collector,
                 "get_p2pool_log_signals",

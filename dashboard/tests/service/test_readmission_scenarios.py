@@ -248,7 +248,9 @@ async def _cycle(svc, w):
         monero_sync["synchronized"] = w["synchronized"]
     monero_down = svc.monero_health.update(w["reachable"])
     with (
-        patch.object(ds_mod, "get_container_health", AsyncMock(return_value=w["containers"])),
+        patch.object(
+            ds_mod, "get_cached_container_health", AsyncMock(return_value=w["containers"])
+        ),
         patch.object(
             pools_collector,
             "get_p2pool_log_signals",

@@ -234,7 +234,28 @@ Use a **separate** check for the host timer if you want to tell "the host is up"
 
 ### Data loop stalled
 
-The dashboard's data loop runs the mining guard, the healers and every alert. A poll counts as
+The dashboard's data loop runs the mining guard, the healers and every alert. Container health
+comes from an inspect sweep over the read-only Docker proxy (`GET /containers/<name>/json` for each
+monitored container). The engine has no push channel the dashboard can use through that proxy, so
+the loop polls: a crash loop, an unhealthy container or a restart outside the healers shows up only
+in a fresh inspect.
+
+The mining guard and the alert sweep read a shared snapshot. A snapshot younger than 20 seconds is
+reused, and callers that arrive while a sweep is running wait for that sweep instead of starting
+another one. In a normal 30-second poll the alert sweep therefore reuses the guard's snapshot; when
+a step between them takes longer than 20 seconds, such as waiting for worker rejection, the alert
+sweep makes its own. An empty sweep (proxy down) is not kept.
+
+The healers never use the snapshot. Each decision to stop, start or cycle a container, and each
+settle check after a stop, makes a fresh sweep, so a container the fail-closed gate or the LAN
+safety hold has just stopped is never started from an older reading. A fresh sweep also refreshes
+the shared snapshot unless a newer sweep has already done so.
+
+The two socket-proxy containers' Compose healthchecks probe the engine's `/_ping` every 30
+seconds, on the appliance as on a Docker host; every other container healthcheck runs inside its
+container and does not reach the engine API.
+
+A poll counts as
 completed only when it reaches its end without an error, after the healers have run. When none has
 completed for 15 minutes, `/api/state` puts a **Data loop stalled** badge first in the header, with
 the minutes since the last completed poll in its tooltip. Until the first poll completes, the time
