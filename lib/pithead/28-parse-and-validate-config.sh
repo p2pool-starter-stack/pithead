@@ -193,6 +193,7 @@ parse_and_validate_config() {
 
     migrate_legacy_workers
     migrate_removed_telegram_control
+    migrate_removed_config_keys
     migrate_xvb_na_endpoint
     validate_worker_endpoints
     validate_energy_config
@@ -362,12 +363,16 @@ parse_and_validate_config() {
             error "dashboard.auth.password must be 8–128 characters (letters, digits, and symbols including non-ASCII are fine; no control characters or double-quotes)."
         fi
         DASHBOARD_AUTH_PW_FP=$(printf '%s' "$dash_pw" | sha256_hex)
-        local prev_fp prev_hash
+        local prev_fp prev_hash dash_pw_bytes
         prev_fp=$(env_get DASHBOARD_AUTH_PW_FP)
         prev_hash=$(env_get DASHBOARD_AUTH_HASH_B64)
         if [ "$DASHBOARD_AUTH_PW_FP" = "$prev_fp" ] && [ -n "$prev_hash" ]; then
-            DASHBOARD_AUTH_HASH_B64="$prev_hash" # password unchanged — keep the stable hash
+            DASHBOARD_AUTH_HASH_B64="$prev_hash"
         else
+            dash_pw_bytes=$(printf '%s' "$dash_pw" | wc -c | tr -d '[:space:]')
+            if [ "$dash_pw_bytes" -gt 72 ]; then
+                error "dashboard.auth.password is $dash_pw_bytes bytes; the dashboard login hash accepts at most 72 bytes. Shorten it — a non-ASCII character costs two to four bytes."
+            fi
             DASHBOARD_AUTH_HASH_B64=$(caddy_hash_password_b64 "$dash_pw") ||
                 error "Could not hash dashboard.auth.password (is Docker running and the Caddy image pulled? Run '$0 setup' first)."
         fi

@@ -278,6 +278,30 @@ serves them as `blocks`, `disk_growth`, and `xvb_history`, range-filtered the sa
 overlay reads `xvb_history`; only `disk_growth` is persistence and API exposure alone, no
 renderer yet.
 
+The project donation feature keeps one more series, `donation_history`: one row per controller
+cycle with the routed fraction and whether the cycle succeeded, retained 30 days. The store has
+no XvB gate, so rows are kept whether or not XvB is enabled; the switching controller that writes
+them is not built yet. A write is refused, with a `donation:` warning, when its timestamp is not
+a positive finite number or its fraction is outside 0 to 1. Pruning never reaches past 30 days
+before the current time, so a row stamped in the future cannot delete valid history. A read
+returns only rows with a timestamp up to the current time and a fraction from 0 to 1.
+
+The state record (debt in seconds, last slice time, status, the time the endpoint went down, the
+slice end and the reduced percentage) is stored as JSON under the `donation_state` key. A record
+is invalid when it cannot be decoded, when its status is unknown, when a time or the debt is
+not a number, negative or not finite, or when the reduced percentage is outside 0 to 10. An invalid record
+reads as the default and logs one `donation:` warning until the stored value changes. Saving an
+invalid record raises `ValueError` and stores nothing.
+
+`/api/state` serves a `donation` block and the `donation_history` series. Without a valid baked
+destination the block is `{"available": false}`. Otherwise it carries `enabled`, `percent`,
+`status` (`off`, `idle`, `donating`, `fallback` or `reduced`), `recipient`, `address`, `route`
+(`tor` or `direct`), `minutes_today`, `slice_ends_at` (while donating), `reduced_percent` (while
+reduced), `endpoint_down_since` (while in fallback) and `estimate` (`null`). `minutes_today` sums
+the routed fraction of each successful cycle from UTC midnight to the current time, times the
+10-minute cycle. The series query reads only the selected range or zoom window, and past 700
+points it averages rows into buckets that cover every row. No page renders the block yet.
+
 A sustained outage of a required node stops `xmrig-proxy` so workers fail over to their
 configured backup pools. A `Workers rejected` badge shows; confirmed recovery restarts the
 proxy. Monero is always required, for local and remote nodes. The dashboard probes the
@@ -778,9 +802,9 @@ sync screen gives that location for Tari too. The **Stack Topology & Egress** di
 remote `monerod` or `tari` outside the host zone and captions its route as LAN, Clearnet, or
 Unverified. The diagram also draws three
 host-OS nodes below the stack (time sync, OS and release fetches, image pulls) under a scope pill that
-says whether host traffic is audited or not observed; a warning appears when the host audit counted
-flows outside the allowlist, and a notice appears when the audit table is not loaded
-([Privacy](privacy.md)). The difference is
+says whether host traffic is audited or not observed; a line counts the new outbound packets the
+host audit saw since it loaded, expected traffic included, and a notice appears when the audit table
+is not loaded ([Privacy](privacy.md)). The difference is
 operational: a node you run is yours to restart and resync, and a node you point at
 (`monero.mode: remote`, `tari.mode: remote`) is somebody else's to fix, so it is
 the first thing worth knowing when one stalls. It also makes the remote-node setting visible
