@@ -32,7 +32,6 @@ out=$(sed -n '/^if in_block 6; then$/,/^fi$/p' "$SB_RUN" |
     sed -n 's/.*source "\$HERE\/\([^"]*\)".*/\1/p' | head -1)
 assert_eq "block 6 starts with the release group" "$out" "release/test-release.sh"
 
-# An audit parser failure with no stdout used to look exactly like a clean layout.
 out=$(
     awk() {
         echo "seeded awk failure" >&2
