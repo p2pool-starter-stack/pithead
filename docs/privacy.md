@@ -221,6 +221,8 @@ What the running stack sends to the internet, connection by connection.
 | Dashboard **Tor egress probe** (#424) | `www.google.com/generate_204` and `www.cloudflare.com/cdn-cgi/trace` | No account identifier; each endpoint sees a distinct Tor exit circuit, not your IP | ✅ **always** Tor (`socks5h` with a fresh SOCKS username) | **off** | Opt-in (`tor.auto_heal: true`); failed egress is corroborated on a second circuit and target. Bounded NEWNYM requests precede a host-gated state reset and then one possible Tor restart. The reset backs up state and resets guards only with a reset reason, corroborating evidence, onion identity checks, the mutation lock and a six-hour cooldown. DIY stays opt-in; appliances enable auto-heal when absent. |
 | Dashboard **Tari explorer reference** (#2464) | `textexplore.tari.com` (or `tari.explorer_url`) | nothing about you — the explorer sees a **Tor exit**, not your IP, and the request carries no address or height | ✅ **always** Tor (`socks5h`) | **on** while Tari is local or remote | once an hour; the explorer's tip is the one height that is not your node's own opinion, so it is what catches a node on a dead fork. A blank `tari.explorer_url` turns it off; a failed fetch keeps the last good tip for up to two intervals (then drops it), so a retained tip still contributes but never produces a false red |
 | **Webhook / ntfy** alert sinks (#380) | your configured URLs | alert texts; the endpoint sees a **Tor exit**, not your IP | ✅ Tor (`socks5h`), except a private IP literal host | opt-in (set `notifications.webhooks` / `notifications.ntfy.url`; off until set) | a URL whose host is a private or loopback IP literal (RFC 1918, `100.64/10`, `fc00::/7`, `127.0.0.0/8`, `::1`) is posted directly because Tor exits can't reach private addresses; a LAN webhook given by hostname now goes through Tor and must be changed to its IP literal |
+| Appliance **time sync** (`systemd-timesyncd`) | the NTP server your router announces, otherwise Debian's pool (`0.debian.pool.ntp.org` to `3.debian.pool.ntp.org`, UDP 123) | **your real IP**, to the time server | ❌ clearnet | on (appliance only) | — |
+| Appliance **time fallback** (`htpdate` at first boot and setup again) | `www.debian.org` (plain HTTP, port 80) | **your real IP**, to that server | ❌ clearnet | only while the clock is not NTP-synchronized (appliance only) | — |
 
 `socks5h` (used for the XvB stats fetch) routes DNS resolution through Tor too, so the hostname isn't
 resolved on the clearnet either. The host-networked dashboard reaches the bridge's Tor SOCKS at
@@ -270,19 +272,21 @@ network can read it. LAN means only that the traffic does not reach the internet
 
 ## Build / setup-time egress
 
-These run once, at install or `pithead apply`, and inherently reveal your IP to the host you
-download from. They cannot be Tor-routed transparently, but they are integrity-pinned so a network
-attacker can't substitute what you receive.
+These run at install, `pithead apply` or an upgrade, except the image signature read, which a release
+install repeats at each start. They inherently reveal your IP to the host you download from. They
+cannot be Tor-routed transparently, but they are integrity-pinned so a network attacker can't
+substitute what you receive.
 
 | What | Destination | When |
 |---|---|---|
 | Source clone / release bundle | `github.com` | install / update (`git checkout vX.Y.Z` or downloading the release bundle) |
 | Component binaries (monerod / p2pool / xmrig-proxy) | `downloads.getmonero.org`, `github.com` | **image build only** — verified against a published **SHA256** / checksum. A release install *pulls* prebuilt images instead, so it never runs these. |
-| Container images | **`ghcr.io`** (the `pithead-*` images, #44, and Tari), Docker Hub (caddy, socket-proxy) | image **pull** on a release install / `pithead upgrade`, or build from source. All pinned by **`@sha256:` digest** (#135). |
+| Container images | **`ghcr.io`** (the `pithead-*` images, #44, and Tari), Docker Hub (caddy, socket-proxy) | image **pull** on a release install / `pithead upgrade`, or build from source. All pinned by **`@sha256:` digest** (#135). A release install also reads the `pithead-*` image signatures from `ghcr.io` each time the stack starts, even when the images are already on the machine. |
+| Signature trust data | `tuf-repo-cdn.sigstore.dev` | only when `install.sh` finds a `cosign` program already installed on the host, and once on a one-click upgrade from 2.0.4 or earlier |
 
 Mitigation: run the install/build behind a VPN or with `torsocks`, or pre-pull the images and clone
 on another machine and copy them over. The downloads are pinned (SHA256 + image digests), so the
-risk is the one-time IP disclosure, not tampering.
+risk is the IP disclosure, not tampering. Pre-pulling the images does not stop the signature read.
 
 ---
 
