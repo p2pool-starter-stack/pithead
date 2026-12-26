@@ -10,6 +10,7 @@ source "${BASH_SOURCE[0]%/*}/lib/redact-addr.sh"
 # Both take `_ssh` and `$ip` from run.sh; PROVISIONING_POLL_S is the fixture test's fast poll.
 
 provisioning_units() { # four fields, space-separated: "<firstboot ActiveState> <boot ActiveState> <firstboot ConditionResult> <boot ConditionResult>"
+    local SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}"
     _ssh "systemctl show -p ActiveState --value pithead-firstboot.service 2>/dev/null
           systemctl show -p ActiveState --value pithead-boot.service 2>/dev/null
           systemctl show -p ConditionResult --value pithead-firstboot.service 2>/dev/null
@@ -66,13 +67,22 @@ provisioning_settled() { # $1 seconds -> 0 once no provisioning unit is activati
 # leg then took its backup anyway. That backup restarts the stack through pithead-boot, which
 # reboots the guest on the same unhealthy tor, so the failure dump that followed read nothing.
 # The caller reds the row here instead, while the failed stack is still there to read.
-provisioning_setup_failed() { # 0 when either provisioning unit ended `failed` this boot
-    case " $(provisioning_units) " in *" failed "*) return 0 ;; esac
-    return 1
+provisioning_setup_failed() {
+    local n st
+    for n in 1 2 3; do
+        st=$(provisioning_units)
+        # shellcheck disable=SC2086
+        set -- $st
+        if [ "$#" -eq 4 ] && provisioning_terminal_state "$1" && provisioning_terminal_state "$2"; then
+            case " $st " in *" failed "*) return 0 ;; *) return 1 ;; esac
+        fi
+        [ "$n" -eq 3 ] || sleep "${PROVISIONING_POLL_S:-15}"
+    done
+    return 0
 }
 
 provisioning_state() { # one line for a verdict: unit states + whether one ran, plus the wizard's error if it failed
-    local r st
+    local r st SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}"
     r=$(_ssh "cat /data/pithead/data/firstboot/error.txt 2>/dev/null" 2>/dev/null | os_redact_addr | tr -d '[:cntrl:]' | head -c 160)
     st=$(provisioning_units)
     # shellcheck disable=SC2086  # intentional split: four fields on a guest that answered
