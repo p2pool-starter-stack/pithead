@@ -3,7 +3,7 @@
 echo "== unit: network.subnet private-range gate (#4947) =="
 for bad in 172.40.0.0/24 8.8.8.0/24 172.32.0.0/24 100.63.0.0/24 192.169.0.0/24; do
     seed_env
-    printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "network":{"subnet":"'"$bad"'"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+    printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "network":{"subnet":"'"$bad"'"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
     out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
     rc=$?
     assert_rc "non-private network.subnet $bad rejected" "$rc" "1"
@@ -12,21 +12,21 @@ for bad in 172.40.0.0/24 8.8.8.0/24 172.32.0.0/24 100.63.0.0/24 192.169.0.0/24; 
 done
 for good in 10.84.0.0/24 172.31.0.0/24 192.168.4.0/24 100.64.0.0/24 100.127.0.0/24; do
     seed_env
-    printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "network":{"subnet":"'"$good"'"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+    printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "network":{"subnet":"'"$good"'"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
     out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
     assert_rc "private network.subnet $good accepted" "$?" "0"
     assert_not_contains "private network.subnet $good is not refused" "$out" "must be in a supported private range"
 done
 seed_env
 printf 'NETWORK_SUBNET=172.40.0.0/24\n' >>"$V/.env"
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "network":{"subnet":"172.40.0.0/24"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "network":{"subnet":"172.40.0.0/24"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "apply with a stored non-private subnet succeeds" "$?" "0"
 assert_not_contains "stored non-private subnet in .env is not refused" "$out" "must be in a supported private range"
 assert_contains "grandfathered subnet warns" "$out" "already-deployed"
 
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "network":{"subnet":"010.0.0.0/24"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "network":{"subnet":"010.0.0.0/24"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "network.subnet with a leading-zero octet rejected" "$?" "1"
 
@@ -35,7 +35,7 @@ subnet_src="$subnet_box/source"
 mkdir -p "$subnet_src" "$subnet_box/target/bin" "$subnet_box/stage"
 cp "$STACK" "$subnet_box/target/pithead"
 cp "$V/bin/docker" "$V/bin/sudo" "$subnet_box/target/bin/"
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "network":{"subnet":"172.40.0.0/24"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$subnet_src/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "network":{"subnet":"172.40.0.0/24"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$subnet_src/config.json"
 printf 'NETWORK_SUBNET=172.40.0.0/24\n' >"$subnet_src/.env"
 : >"$subnet_src/Caddyfile"
 tar -czf "$subnet_box/archive" -C / "${subnet_src#/}/config.json" "${subnet_src#/}/.env" "${subnet_src#/}/Caddyfile"
