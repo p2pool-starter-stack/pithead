@@ -4235,6 +4235,7 @@
             "ok",
             "on_exit",
             "os_redact_addr",
+            "os_redact_net",
             "p2pool_current_startup_merge_lines",
             "package_absent",
             "package_appliance_cleanup",
