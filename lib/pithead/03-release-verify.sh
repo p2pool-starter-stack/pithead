@@ -23,7 +23,7 @@ cosign_run() {
     if bin=$(cosign_host_bin); then
         args=("${@/#\/w\//$PWD/}")
         home=$(mktemp -d) || return 1
-        HOME="$home" "$bin" "${args[@]}" && rc=0 || rc=$?
+        HOME="$home" SIGSTORE_CT_LOG_PUBLIC_KEY_FILE=/dev/null "$bin" "${args[@]}" && rc=0 || rc=$?
         rm -rf "$home"
         return "$rc"
     fi
