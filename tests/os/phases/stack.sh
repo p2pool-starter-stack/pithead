@@ -290,6 +290,10 @@ phase_stack() {
         it_skip_phase "stack" "no reserved remote Monero node for this bench — set PITHEAD_OS_MONERO_NODE_HOST, PITHEAD_OS_MONERO_RPC_PORT and PITHEAD_OS_MONERO_ZMQ_PORT to run it" missing
         return
     fi
+    mh=$(remote_node_v4 "$mh") || {
+        bad "stack: the reserved Monero node host has no IPv4 address on this test host"
+        return 1
+    }
 
     local img
     img=$(_build_image stack-v1) || {
