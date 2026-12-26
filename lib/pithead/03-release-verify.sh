@@ -176,17 +176,14 @@ tari_started_newer_major_than() {
     if ! line=$(docker inspect --type container --format '{{.State.Status}} {{.Config.Image}}' tari 2>&1); then
         lowered=$(printf '%s' "$line" | tr '[:upper:]' '[:lower:]')
         case "$lowered" in
-        *no\ such*) return 1 ;;
+        *no\ such\ container* | *no\ such\ object*) return 1 ;;
         esac
         TARI_INSPECT_FAILURE=$(printf '%s' "$line" | tr -d '[:cntrl:]' | tail -c 300)
         return 2
     fi
-    read -r status image <<<"$line"
+    read -r status image <<<"${line##*$'\n'}"
     [ "$status" != created ] || return 1
-    if ! running=$(tari_image_major "$image"); then
-        TARI_INSPECT_FAILURE="tari container reports an unparseable image: ${image:-none}"
-        return 2
-    fi
+    running=$(tari_image_major "$image") || return 1
     previous=$(tari_image_major "$(awk '$1 == "image:" && $2 ~ /\/minotari_node:/ { print $2; exit }' "$1/docker-compose.yml" 2>/dev/null)") || previous=0
     [ "$previous" -lt "$running" ]
 }
@@ -206,7 +203,8 @@ restore_previous_stack() {
         warn "$root/current does not resolve to a previous pithead-vX.Y.Z install under $root, so the previous stack was not restored — restart it from its own directory with ./pithead up."
         return 0
     fi
-    tari_started_newer_major_than "$prev"; local rc=$?
+    local rc=0
+    tari_started_newer_major_than "$prev" || rc=$?
     if [ "$rc" -eq 0 ]; then
         warn "The previous stack in $prev was not restarted: this release started a newer Tari major, whose one-way database migration must not be interrupted. Do not stop or restart the stack while 'docker logs tari' shows the migration running; once it ends, run ./pithead upgrade in $PWD."
         return 0
