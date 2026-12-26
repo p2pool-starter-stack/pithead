@@ -88,8 +88,8 @@ echo "== unit: wallet-entrypoint view-only gen.json omits spendkey (#714) =="
     export PITHEAD_TEST_SOURCE=1
     source "$ROOT/build/monero/wallet-entrypoint.sh"
     export GEN_JSON="$SANDBOX/wallet-gen.json" WALLET_FILE="$SANDBOX/payout-wallet"
-    export MONERO_WALLET_ADDRESS="48exampleAddr" MONERO_VIEW_KEY="deadbeefdeadbeef"
-    write_gen_json 3000000
+    export MONERO_WALLET_ADDRESS="48exampleAddr" MONERO_VIEW_KEY_FILE_IN="$SANDBOX/view-key"
+    echo deadbeefdeadbeef >"$MONERO_VIEW_KEY_FILE_IN" && write_gen_json 3000000
 )
 WGEN="$(cat "$SANDBOX/wallet-gen.json")"
 if printf '%s' "$WGEN" | jq -e . >/dev/null 2>&1; then ok "wallet gen.json is valid JSON (#714)"; else bad "wallet gen.json is valid JSON (#714)" "jq rejected: $WGEN"; fi
@@ -129,7 +129,7 @@ if [ -f "$HCDIR/.payout-scanning" ]; then bad "healthcheck: RPC up clears the sc
 mk_curl 7 # RPC down + NO marker (scan already finished once): a real fault, not scan tolerance.
 assert_eq "healthcheck: RPC down after scan done -> unhealthy (#718)" "$(run_hc)" "1"
 printf '#!/bin/sh\nexit 0\n' >"$HCBIN/monero-wallet-rpc" && chmod +x "$HCBIN/monero-wallet-rpc"
-run_wep() { rm -f "$HCDIR/.payout-scanning" && PATH="$HCBIN:$PATH" WALLET_DIR="$HCDIR" GEN_JSON="$SANDBOX/wgen.json" PAYOUT_SCAN_HEIGHT=2500000 bash "$ROOT/build/monero/wallet-entrypoint.sh" >/dev/null 2>&1; } # every start marks a scan (#718): a reopen's catch-up blocks the RPC too (#2756)
+run_wep() { echo deadbeefdeadbeef >"$SANDBOX/wep-view-key" && rm -f "$HCDIR/.payout-scanning" && PATH="$HCBIN:$PATH" WALLET_DIR="$HCDIR" GEN_JSON="$SANDBOX/wgen.json" PAYOUT_SCAN_HEIGHT=2500000 MONERO_VIEW_KEY_FILE_IN="$SANDBOX/wep-view-key" bash "$ROOT/build/monero/wallet-entrypoint.sh" >/dev/null 2>&1; }
 run_wep
 if [ -f "$HCDIR/.payout-scanning" ]; then ok "wallet-entrypoint marks the scan on create"; else bad "wallet-entrypoint marks the scan on create" "no marker"; fi
 : >"$HCDIR/payout-wallet" && run_wep
@@ -218,6 +218,8 @@ out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "apply with a view key succeeds" "$?" "0"
 assert_eq "payout confirm enabled renders true" "$(run_sourced "$V" env_get_file "$V/.env" PAYOUT_CONFIRM_ENABLED)" "true"
 assert_eq "view key rendered into .env" "$(run_sourced "$V" env_get_file "$V/.env" MONERO_VIEW_KEY)" "$VIEWKEY"
+monero_secret="$(run_sourced "$V" env_get_file "$V/.env" MONERO_VIEW_KEY_FILE)"
+assert_eq "monero view key file is owner-only (600) and carries the key" "$(stat -c '%a' "$monero_secret" 2>/dev/null || stat -f '%Lp' "$monero_secret"):$(cat "$monero_secret")" "600:$VIEWKEY"
 assert_contains "wallet-rpc profile added" "$(run_sourced "$V" env_get_file "$V/.env" COMPOSE_PROFILES)" "payout_confirm"
 assert_eq "payout confirmation keeps Tor's profiles (#2859)" "$(run_sourced "$V" env_get_file "$V/.env" TOR_COMPOSE_PROFILES)" "$tor_profiles_before"
 [ -n "$(run_sourced "$V" env_get_file "$V/.env" WALLET_RPC_PASSWORD)" ] && ok "wallet-rpc password generated" || bad "wallet-rpc password generated" "empty"
