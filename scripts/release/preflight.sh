@@ -244,7 +244,7 @@ cosign_image_pin() { grep -a -oE '^readonly COSIGN_IMAGE="[^"]+"' pithead | head
 # mount at /w with every path relative to it, and HOME=/tmp so cosign does not warn about a TUF cache
 # it cannot write. Same shape the install side runs, so a mount or path mistake shows up here first.
 verifier_verify_blob() { # <probe-dir> <image>
-    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$1:/w:ro" -w /w "$2" \
+    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e SIGSTORE_CT_LOG_PUBLIC_KEY_FILE=/dev/null -v "$1:/w:ro" -w /w "$2" \
         verify-blob --key cosign.pub --signature blob.sig --insecure-ignore-tlog=true blob >/dev/null 2>&1
 }
 

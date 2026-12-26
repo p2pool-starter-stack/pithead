@@ -19,14 +19,13 @@ cosign_available() {
 # cosign.pub sits next to this script, and the bundle + .sig it verifies on a one-click upgrade go
 # under CONTROL_DIR, which is derived as "$PWD/data/control" and is not operator-settable. A caller
 # that ever needs a path outside $PWD must add its own mount rather than assume this one covers it.
-# HOME=/tmp: cosign caches TUF material under $HOME and prints a multi-line warning when it cannot
-# write there — noise on every verify, and the operator is not meant to see this run at all.
 # The image pull is quiet and happens once; without it docker streams pull progress mid-`up`.
 cosign_run() {
     docker image inspect "$COSIGN_IMAGE" >/dev/null 2>&1 ||
         docker pull -q "$COSIGN_IMAGE" >/dev/null 2>&1 ||
         return 1
     docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+        -e SIGSTORE_CT_LOG_PUBLIC_KEY_FILE=/dev/null \
         -v "$PWD:/w:ro" -w /w "$COSIGN_IMAGE" "$@"
 }
 
