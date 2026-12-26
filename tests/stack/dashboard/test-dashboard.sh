@@ -493,6 +493,8 @@ rm -rf "$SP"
 
 echo "== black-box: dashboard auth lifecycle (#8) =="
 # Hashing uses the pinned Caddy image and stubbed `caddy hash-password` for the offline lifecycle.
+: >"$V/Caddyfile"
+chmod 664 "$V/Caddyfile"
 cp "$ROOT/docker-compose.yml" "$V/docker-compose.yml"
 AUTH_LOG="$V/auth-docker.log"
 
@@ -503,6 +505,7 @@ printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","n
 out="$(cd "$V" && DOCKER_LOG="$AUTH_LOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 rc=$?
 assert_rc "auth enable applies cleanly" "$rc" "0"
+assert_eq "apply removes Caddyfile group-write" "$(file_mode "$V/Caddyfile")" 644
 assert_eq "auth username persisted" "$(run_sourced "$V" env_get_file "$V/.env" DASHBOARD_AUTH_USER)" "admin"
 hash1="$(run_sourced "$V" env_get_file "$V/.env" DASHBOARD_AUTH_HASH_B64)"
 fp1="$(run_sourced "$V" env_get_file "$V/.env" DASHBOARD_AUTH_PW_FP)"
