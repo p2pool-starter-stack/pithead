@@ -46,12 +46,6 @@ mc_rc=$?
 assert_eq "a stuck console read does not freeze the confirm gate (it returns within the 15s bound)" "$mc_rc" "0"
 assert_eq "with the media pulled, a stuck console read still aborts the pending change" "$mc_out" "abort"
 
-# Positive control on a real pty in the kernel-default canonical mode. First the fixture itself
-# (the pty IS canonical — otherwise the legs below prove nothing), then a bare 'a' and a bare 'n'
-# must each come back through the REAL media_read_key at once. Last, the mechanism the getty's
-# safety rests on: a read the OUTER bound kills mid-flight must leave the tty canonical (bash
-# restores it on a terminating signal), or a stuck iteration would strand the login prompt in
-# one-character mode. `timeout 1` around an inner `read -t 30` makes the kill the only way out.
 mc_pty=$(
     PITHEAD_MEDIA_SRC="$ROOT/os/overlay/pithead-media-config" python3 - <<'PY' 2>/dev/null
 import os, pty, subprocess, termios, time
@@ -72,12 +66,50 @@ def leg(cmd, feed):
 read_key = ["bash", "-c", 'source "$1"; media_read_key 2', "_", src]
 c1, o1, r1, _ = leg(read_key, b"a")
 _, o2, r2, _ = leg(read_key, b"n")
-_, _, r3, a3 = leg(["timeout", "1", "bash", "-c", 'read -r -t 30 -N 1 k <"$PITHEAD_MEDIA_TTY"'], b"")
+def kill_leg():
+    m, s = pty.openpty()
+    env = dict(os.environ, PITHEAD_MEDIA_TTY=os.ttyname(s))
+    p = subprocess.Popen(["bash", "-c", 'source "$1"; media_read_key 30', "_", src], env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+    deadline = time.monotonic() + 10
+    while termios.tcgetattr(s)[3] & termios.ICANON and time.monotonic() < deadline:
+        time.sleep(0.01)
+    kids = {}
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            stat = open(f"/proc/{pid}/stat", "rb").read().rsplit(b")", 1)[1].split()
+            kids.setdefault(int(stat[1]), []).append(int(pid))
+        except Exception:
+            pass
+    leaf = None
+    stack = list(kids.get(p.pid, []))
+    while stack:
+        pid = stack.pop()
+        try:
+            argv = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0")
+            if os.path.basename(argv[0]) == b"bash" and b"read -r -t" in b" ".join(argv[1:]):
+                leaf = pid
+                break
+        except Exception:
+            pass
+        stack.extend(kids.get(pid, []))
+    if leaf is None:
+        p.kill()
+        p.communicate()
+        os.close(m); os.close(s)
+        return -1, 0
+    os.kill(leaf, 9)
+    p.communicate(timeout=10)
+    after = bool(termios.tcgetattr(s)[3] & termios.ICANON)
+    os.close(m); os.close(s)
+    return p.returncode, int(after)
+r3, a3 = kill_leg()
 print(f"canon={c1} a={o1}:{r1} n={o2}:{r2} killed_rc={r3} canon_after_kill={a3}")
 PY
 )
 assert_contains "control: the test pty is in canonical mode, where a plain byte read would wait for Enter" "$mc_pty" "canon=1 "
 assert_contains "a bare 'a' on a canonical console is delivered at once by the bounded read" "$mc_pty" " a=a:0 "
 assert_contains "a bare 'n' on a canonical console is delivered at once by the bounded read" "$mc_pty" " n=n:0 "
-assert_contains "a read killed by the outer bound leaves the console canonical (the login prompt stays usable)" "$mc_pty" "killed_rc=124 canon_after_kill=1"
+assert_contains "a read killed mid-flight leaves the console canonical (the login prompt stays usable)" "$mc_pty" "killed_rc=1 canon_after_kill=1"
 rm -f "$STUCK_TTY" "$PRESENT_STATE"
