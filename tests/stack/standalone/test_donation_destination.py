@@ -70,7 +70,13 @@ class DonationDestinationTest(unittest.TestCase):
         )
         self.assertEqual(
             result.stdout.splitlines(),
-            ["dashboard/mining_dashboard/config/donation_destination.py"],
+            [
+                "dashboard/mining_dashboard/config/donation_destination.py",
+                "lib/pithead/02b-tor-egress-apply.sh",
+                "os/overlay/pithead-sync",
+                "os/rootfs/Dockerfile",
+                "scripts/release/bundle.sh",
+            ],
         )
 
     def assert_no_drift(self, address, documents):

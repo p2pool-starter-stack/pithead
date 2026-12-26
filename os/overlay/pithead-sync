@@ -27,6 +27,13 @@ if [ -f "$SRC/cosign.registry-ca.crt" ]; then
 else
     rm -f "$DST/cosign.registry-ca.crt"
 fi
+DON=dashboard/mining_dashboard/config/donation.json
+if [ -f "$SRC/$DON" ]; then
+    mkdir -p "$DST/${DON%/*}"
+    land_file "$SRC/$DON" "$DST/$DON" 644
+else
+    rm -f "$DST/$DON"
+fi
 [ -f "$DST/pithead" ] && chmod 755 "$DST/pithead"
 # Config templates that services bind-mount: program data, replaced wholesale.
 #

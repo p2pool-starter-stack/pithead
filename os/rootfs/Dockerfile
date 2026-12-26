@@ -95,6 +95,7 @@ COPY pithead pithead-completion.bash VERSION config.reference.json config.core-k
 # dashboard/Dockerfile isn't among them (moved out of build/, #1106; see
 # KNOWN-ISSUES.md) — is_source_checkout() keys off its presence here, so shipping one by accident
 # would make the appliance think it's a dev checkout, tag :dev, never pull, and SKIP cosign.
+COPY dashboard/mining_dashboard/config/donation.json /opt/pithead/dashboard/mining_dashboard/config/donation.json
 COPY build/monero/bitmonero.conf.template /opt/pithead/build/monero/bitmonero.conf.template
 COPY build/tari/ /opt/pithead/build/tari/
 COPY build/tari-wallet/ /opt/pithead/build/tari-wallet/

@@ -363,7 +363,8 @@ direct. The firewall exempts only xmrig-proxy while XvB is enabled and this choi
 switching Tor back on or disabling XvB removes the exemption at apply. The XvB pool sees your
 home IP while donating. The exception is per container address, not per destination, so while it
 is active it also opens whatever else xmrig-proxy dials directly. The same holds for the project
-donation: with `donation.enabled` true and `donation.tor` false, the firewall exempts xmrig-proxy
+donation: with `donation.enabled` true and `donation.tor` false and an available
+clearnet destination baked into the image, the firewall exempts xmrig-proxy
 (the same address, one rule even when both choices are active) and the project endpoint sees your
 home IP; each choice keeps its own boot marker, so turning one off leaves the other's exemption. To stop the egress entirely instead, disable XvB (`"xvb": { "enabled": false }`), which also
 stops the (already Tor-routed, #163) stats fetch.
@@ -430,7 +431,8 @@ be explicitly opted into.
 The [fail-closed egress firewall](#enforced-fail-closed-not-just-configured-270) admits direct IPv4
 egress from the selected node's own container during first sync, from P2Pool when
 `p2pool.clearnet` is true, and from xmrig-proxy when XvB is enabled with `xvb.tor` false or
-the project donation is enabled with `donation.tor` false.
+the project donation is enabled with `donation.tor` false and an available
+clearnet destination is baked into the image.
 Every other container stays restricted, and the IPv6 backstop remains in place.
 The host checks that the node's live `ACCEPT` is scoped to its address and precedes the subnet's
 blocking `DROP`; a broad or later exception does not count as active. The chosen node gets

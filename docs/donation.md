@@ -6,9 +6,14 @@ Hashpower donation is under development and unavailable. The shipped destination
 fields are empty; this adds no setting, mining route or network connection.
 
 The destination belongs to the image, outside operator configuration. Its source is
-`dashboard/mining_dashboard/config/donation.json`; only
-`dashboard/mining_dashboard/config/donation_destination.py` loads it. The loader
-reads no environment variables or operator config. Tests may supply a fixture path.
+`dashboard/mining_dashboard/config/donation.json`. The dashboard loads it through
+`dashboard/mining_dashboard/config/donation_destination.py`, and the CLI reads it
+in `lib/pithead/02b-tor-egress-apply.sh` to decide whether an available clearnet
+destination justifies the xmrig-proxy firewall exemption. The loader reads no
+environment variables or operator config. Release bundles and the appliance image ship
+the file at the same relative path for the CLI. The CLI honours a
+`DONATION_DESTINATION_FILE` path override that exists for tests; `pithead egress-status`
+runs without it, so do not set it on a live host.
 A missing, unreadable or malformed destination returns `available: false` with a
 field-specific reason that omits the supplied value.
 
