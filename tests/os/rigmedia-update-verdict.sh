@@ -12,19 +12,8 @@ rigmedia_update_identity_verdict() {
 rigmedia_update_rig_id_verdict() {
     jq -e -n --argjson b "${1:-null}" --argjson a "${2:-null}" '
         ($b | type) == "object" and ($a | type) == "object" and
-        (($a.rig_id // "") | type) == "string" and (($a.rig_id // "") | length) > 0 and
-        ((($b.rig_id // "") | type) == "string") and
-        ((($b.rig_id // "") == "") or $a.rig_id == $b.rig_id)' >/dev/null 2>&1 || return 1
-}
-
-rigmedia_update_rig_id_absent() {
-    [ -n "$1" ] && printf '%s' "$1" | jq -e '.rig_id == ""' >/dev/null 2>&1 || return 1
-}
-
-rigmedia_update_rig_id_not_yet() {
-    local rc=0
-    grep -rqE 'rig[_-]id' "${1:-lib/pithead}" --exclude=27-defaults-and-config-validation.sh || rc=$?
-    [ "$rc" = 1 ]
+        ($b.rig_id | type) == "string" and ($b.rig_id | test("^[0-9a-f]{32}$")) and
+        $a.rig_id == $b.rig_id' >/dev/null 2>&1 || return 1
 }
 
 rigmedia_update_slot() {

@@ -22,7 +22,8 @@ expect() {
     [ "$rc" = "$want" ] || fail "$label: rc $rc, want $want"
 }
 
-before='{"role":"rig","rig_json":"aa","access_token":"bb","miner_token":"cc","rig_id":"kvm-rigmedia-seed"}'
+fixture_id=a1b2c3d4e5f60718293a4b5c6d7e8f90
+before='{"role":"rig","rig_json":"aa","access_token":"bb","miner_token":"cc","rig_id":"'"$fixture_id"'"}'
 mutate() { jq -c "$1" <<<"$before"; }
 
 expect identity-unchanged 0 rigmedia_update_identity_verdict "$before" "$before"
@@ -40,28 +41,16 @@ expect identity-before-missing 1 rigmedia_update_identity_verdict "" "$before"
 expect identity-ignores-rig-id 0 rigmedia_update_identity_verdict "$before" "$(mutate '.rig_id = ""')"
 
 expect rig-id-kept 0 rigmedia_update_rig_id_verdict "$before" "$before"
-expect rig-id-minted-when-absent 0 rigmedia_update_rig_id_verdict "$(mutate '.rig_id = ""')" "$before"
-expect rig-id-minted-when-field-absent 0 rigmedia_update_rig_id_verdict "$(mutate 'del(.rig_id)')" "$before"
+expect rig-id-absent-before 1 rigmedia_update_rig_id_verdict "$(mutate '.rig_id = ""')" "$before"
+expect rig-id-field-absent-before 1 rigmedia_update_rig_id_verdict "$(mutate 'del(.rig_id)')" "$before"
 expect rig-id-lost 1 rigmedia_update_rig_id_verdict "$before" "$(mutate '.rig_id = ""')"
 expect rig-id-deleted-after 1 rigmedia_update_rig_id_verdict "$before" "$(mutate 'del(.rig_id)')"
-expect rig-id-drifted 1 rigmedia_update_rig_id_verdict "$before" "$(mutate '.rig_id = "other"')"
+expect rig-id-reminted 1 rigmedia_update_rig_id_verdict "$before" "$(mutate '.rig_id = "00000000000000000000000000000000"')"
 expect rig-id-still-absent 1 rigmedia_update_rig_id_verdict "$(mutate '.rig_id = ""')" "$(mutate '.rig_id = ""')"
+expect rig-id-malformed-kept 1 rigmedia_update_rig_id_verdict "$(mutate '.rig_id = "other"')" "$(mutate '.rig_id = "other"')"
 expect rig-id-not-string-before 1 rigmedia_update_rig_id_verdict "$(mutate '.rig_id = 7')" "$before"
 expect rig-id-not-string-after 1 rigmedia_update_rig_id_verdict "$before" "$(mutate '.rig_id = 7')"
 expect rig-id-after-garbage 1 rigmedia_update_rig_id_verdict "$before" "{"
-
-expect rig-id-absent 0 rigmedia_update_rig_id_absent "$(mutate '.rig_id = ""')"
-expect rig-id-replaced-not-absent 1 rigmedia_update_rig_id_absent "$(mutate '.rig_id = "other"')"
-expect rig-id-empty-snapshot-not-absent 1 rigmedia_update_rig_id_absent ""
-expect rig-id-garbage-not-absent 1 rigmedia_update_rig_id_absent "{"
-
-mkdir -p "$scratch/src-none" "$scratch/src-mint"
-printf 'access_token\n' >"$scratch/src-none/14.sh"
-printf 'rig_id\n' >"$scratch/src-none/27-defaults-and-config-validation.sh"
-printf 'jq .rig_id rig.json\n' >"$scratch/src-mint/14.sh"
-expect rig-id-not-yet 0 rigmedia_update_rig_id_not_yet "$scratch/src-none"
-expect rig-id-required-once-minted 1 rigmedia_update_rig_id_not_yet "$scratch/src-mint"
-expect rig-id-required-when-source-unreadable 1 rigmedia_update_rig_id_not_yet "$scratch/absent" 2>/dev/null
 
 slot_a='BOOT_IMAGE=/vmlinuz root=/dev/x rauc.slot=A quiet'
 slot_b='BOOT_IMAGE=/vmlinuz root=/dev/y rauc.slot=B quiet'
@@ -91,9 +80,6 @@ expect committed-unreadable 1 rigmedia_update_committed "" B
 ok() { printf 'ok: %s\n' "$*" >>"$scratch/rows"; }
 bad() { printf 'bad: %s\n' "$*" >>"$scratch/rows"; }
 info() { :; }
-# shellcheck source=tests/integration/lib/skip-accounting.sh
-source "$HERE/../integration/lib/skip-accounting.sh"
-it_warn() { printf 'skip: %s\n' "$*" >>"$scratch/rows"; }
 sleep() { :; }
 bundle_build_evidence() { :; }
 _rig_mining_up() { [ "$SCEN" != no-mining ]; }
@@ -102,7 +88,7 @@ _wait_new_boot() { [ "$SCEN" != no-return ]; }
 _reboot_wait() {
     [ "$SCEN" != no-second-boot ] || return 1
     [ "$SCEN" != second-boot-leaves-slot ] || printf 'A' >"$scratch/slot"
-    [ "$SCEN" != second-boot-worker-garbled ] || printf '{' >"$scratch/guest.1/$worker_rel"
+    [ "$SCEN" != second-boot-config-garbled ] || printf '{' >"$scratch/guest.1/$config_rel"
 }
 _build_bundle() {
     [ "$SCEN" != build-fails ] || return 1
@@ -145,10 +131,6 @@ _ssh() {
         rm -f "$scratch/seam"
         printf 'seam-removed\n' >>"$scratch/restore"
         ;;
-    RIG_ID=*)
-        [ "$SCEN" = seed-fails ] && return 1
-        printf '%s\n' "$cmd" >"$scratch/seeded"
-        ;;
     'bash -s') sed "s#\([=< ]\)/data/#\1$scratch/guest.$(cat "$scratch/phase")/#g" | bash -s ;;
     'cat /proc/cmdline') printf 'BOOT_IMAGE=/vmlinuz rauc.slot=%s quiet\n' "$(slot_now)" ;;
     'pgrep -x tor'*) tor_now ;;
@@ -179,33 +161,32 @@ _ssh() {
     esac
 }
 
-worker_rel=rigforge/data/worker/xmrig/build/config.json
+config_rel=rigforge/config.json
+miner_config() { printf '{"ACCESS_TOKEN":"%s","rig_id":"%s"}\n' "$1" "$2"; }
 guest_seed() {
     local d=$1
     rm -rf "$d"
-    mkdir -p "$d/pithead" "$d/${worker_rel%/*}"
+    mkdir -p "$d/pithead" "$d/${config_rel%/*}"
     printf 'rig\n' >"$d/pithead/machine-role"
     printf '{"access_token":"bb"}\n' >"$d/pithead/rig.json"
-    printf '{"ACCESS_TOKEN":"cc"}\n' >"$d/rigforge/config.json"
-    printf '{"pools":[{"rig-id":"%s"}]}\n' "$RIGMEDIA_UPDATE_SEED_ID" >"$d/$worker_rel"
+    miner_config cc "$fixture_id" >"$d/$config_rel"
 }
 run_leg() {
     SCEN=$1
     rm -rf "$scratch/rows" "$scratch/fetched" "$scratch/fail-cleanup" "$scratch/restore" "$scratch/seam" "$scratch/checked" "$scratch/unexpected" "$scratch/server.pid"
     printf 'A' >"$scratch/slot"
     printf '0' >"$scratch/phase"
-    IT_SKIPPED_BY_DESIGN=0 IT_SKIPPED_MISSING=0
     guest_seed "$scratch/guest.0"
     guest_seed "$scratch/guest.1"
     local after="$scratch/guest.1"
     case "$SCEN" in
-    identity-drift) printf '{"ACCESS_TOKEN":"other"}\n' >"$after/rigforge/config.json" ;;
-    rig-id-lost) printf '{"pools":[{}]}\n' >"$after/$worker_rel" ;;
-    rig-id-replaced) printf '{"pools":[{"rig-id":"other"}]}\n' >"$after/$worker_rel" ;;
-    worker-garbled) printf '{' >"$after/$worker_rel" ;;
-    worker-empty) : >"$after/$worker_rel" ;;
-    worker-no-pool) printf '{"pools":[]}\n' >"$after/$worker_rel" ;;
-    worker-missing) rm "$after/$worker_rel" ;;
+    identity-drift) miner_config other "$fixture_id" >"$after/$config_rel" ;;
+    rig-id-never-minted) printf '{"ACCESS_TOKEN":"cc"}\n' >"$scratch/guest.0/$config_rel" ;;
+    rig-id-lost) printf '{"ACCESS_TOKEN":"cc"}\n' >"$after/$config_rel" ;;
+    rig-id-replaced) miner_config cc 00000000000000000000000000000000 >"$after/$config_rel" ;;
+    config-garbled) printf '{' >"$after/$config_rel" ;;
+    config-empty) : >"$after/$config_rel" ;;
+    config-missing) rm "$after/$config_rel" ;;
     esac
     rigmedia_update_leg "$scratch/target.img" >/dev/null 2>&1
     LEG_RC=$?
@@ -289,39 +270,25 @@ run_leg identity-drift
 want_row identity-drift '^bad: after the update: the rig.s identity drifted'
 want_row identity-drift '^ok: after the update: the miner rig-id is kept'
 
-rigmedia_update_rig_id_not_yet() { return 0; }
-run_leg rig-id-lost
-want_row rig-id-lost '^skip: skipped leg after the update: the miner rig-id is kept: expected-not-yet until pithead#4014'
-want_row rig-id-lost '^skip: skipped leg second boot: the miner rig-id is kept'
-want_no_row rig-id-lost '^bad:'
-want_row rig-id-lost '^ok: after the update: role, rig.json'
-cases=$((cases + 1))
-[ "$IT_SKIPPED_BY_DESIGN/$IT_SKIPPED_MISSING" = 2/0 ] || fail "rig-id-lost: by-design/missing skips $IT_SKIPPED_BY_DESIGN/$IT_SKIPPED_MISSING, want 2/0"
+for scen in rig-id-lost rig-id-replaced; do
+    run_leg "$scen"
+    for at in 'after the update' 'second boot'; do
+        want_row "$scen" "^ok: $at: role, rig.json"
+        want_row "$scen" "^bad: $at: the miner rig-id was lost, changed or unreadable"
+    done
+done
 
-run_leg rig-id-replaced
-want_row rig-id-replaced '^bad: after the update: the miner rig-id was lost, changed or unreadable'
-want_row rig-id-replaced '^bad: second boot: the miner rig-id was lost, changed or unreadable'
-want_no_row rig-id-replaced '^skip:'
-
-for scen in worker-garbled worker-empty worker-no-pool worker-missing; do
+for scen in config-garbled config-empty config-missing; do
     run_leg "$scen"
     for at in 'after the update' 'second boot'; do
         want_row "$scen" "^bad: $at: the rig.s identity drifted"
         want_row "$scen" "^bad: $at: the miner rig-id was lost, changed or unreadable"
     done
-    want_no_row "$scen" '^skip:'
 done
 
-run_leg second-boot-worker-garbled
-want_row second-boot-worker-garbled '^ok: after the update: the miner rig-id is kept'
-want_row second-boot-worker-garbled '^bad: second boot: the miner rig-id was lost, changed or unreadable'
-want_no_row second-boot-worker-garbled '^skip:'
-
-rigmedia_update_rig_id_not_yet() { return 1; }
-run_leg rig-id-lost
-want_row rig-id-lost '^bad: after the update: the miner rig-id was lost, changed or unreadable'
-want_row rig-id-lost '^bad: second boot: the miner rig-id was lost, changed or unreadable'
-source "$HERE/rigmedia-update-verdict.sh"
+run_leg second-boot-config-garbled
+want_row second-boot-config-garbled '^ok: after the update: the miner rig-id is kept'
+want_row second-boot-config-garbled '^bad: second boot: the miner rig-id was lost, changed or unreadable'
 
 run_leg no-mining
 want_row no-mining '^bad: the stick rig stopped mining on the new slot'
@@ -357,10 +324,11 @@ run_leg build-fails
 want_row build-fails 'bundle build failed'
 [ -s "$scratch/fail-cleanup" ] || fail "build-fails: the rigmedia failure cleanup did not run"
 
-run_leg seed-fails
-[ "$LEG_RC" = 1 ] || fail "seed-fails: leg returned $LEG_RC, want 1"
-want_row seed-fails 'could not seed a rig-id'
-want_clean seed-fails
+run_leg rig-id-never-minted
+[ "$LEG_RC" = 1 ] || fail "rig-id-never-minted: leg returned $LEG_RC, want 1"
+want_row rig-id-never-minted 'identity snapshot before the update is unusable'
+want_no_row rig-id-never-minted 'the miner rig-id is kept'
+want_clean rig-id-never-minted
 
 if [ "$failures" -ne 0 ]; then
     printf 'rigmedia update leg self-test: FAIL (%s of %s cases)\n' "$failures" "$cases" >&2

@@ -267,7 +267,9 @@ an existing deployment, even with `PITHEAD_SETUP_AGAIN=1`. A rig accepted with t
 `access_token`; a different worker name mints a new one on the next render. The `rig_id` is
 identity, not a credential: `firstboot_consume_rig` carries it across every Set up again, so a
 renamed rig keeps its history. A `rig.json` written before the rig id existed — by hand or
-by an older image — gains one at the next config render and keeps it after that. `record_machine_role` removes `rig.json` when the accepted role is not `rig`, so a
+by an older image — gains one at the next config render and keeps it after that. A disk install
+chosen from Set up again that does not complete (card not confirmed, staging or install failed)
+removes `rig.json`, id included, so the next submission mints a new one. `record_machine_role` removes `rig.json` when the accepted role is not `rig`, so a
 role's data goes with the role. A coordinator's `config.json` is NOT removed by a change to `rig`:
 it is operator data, and the factory reset is the erase.
 
