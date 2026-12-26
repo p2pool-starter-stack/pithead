@@ -42,6 +42,11 @@ tar -czf "$subnet_box/archive" -C / "${subnet_src#/}/config.json" "${subnet_src#
 PITHEAD_RESTORE_STAGE_ROOT="$subnet_box/stage" PATH="$subnet_box/target/bin:$PATH" \
     run_sourced "$subnet_box/target" restore_apply "$subnet_box/archive" "" "$subnet_box/err" "$subnet_box/restored.json" >/dev/null 2>&1
 assert_rc "setup-page restore accepts an archive's deployed non-private subnet" "$?" "0"
+PITHEAD_CONFIG_FILE="$subnet_box/restored.json" PITHEAD_CONFIG_SET=1 PATH="$subnet_box/target/bin:$PATH" \
+    run_sourced "$subnet_box/target" parse_and_validate_config >/dev/null 2>&1
+assert_rc "installer re-validation accepts the restored candidate" "$?" "0"
+run_sourced "$subnet_box/target" clear_setup_candidate "$subnet_box/restored.json" >/dev/null 2>&1
+assert_eq "clearing the candidate removes the deployed-subnet record" "$(find "$subnet_box" -maxdepth 1 -name 'restored.json*')" ""
 PATH="$V/bin:$PATH" run_sourced "$V" restore_canonicalize_derived "$subnet_src/config.json" "$subnet_src/.env" "$subnet_src/Caddyfile" >/dev/null 2>&1
 assert_rc "CLI restore accepts an archive's deployed non-private subnet" "$?" "0"
 assert_contains "restored .env keeps the deployed subnet" "$(cat "$subnet_src/.env")" "NETWORK_SUBNET=172.40.0.0/24"

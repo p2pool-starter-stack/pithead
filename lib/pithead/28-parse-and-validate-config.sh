@@ -137,7 +137,7 @@ parse_and_validate_config() {
     *) _subnet_range_ok=0 ;;
     esac
     if [ "${_subnet_range_ok:-1}" != 1 ]; then
-        if [ -n "$(env_get NETWORK_SUBNET)" ] && [ "$(env_get NETWORK_SUBNET)" = "$NETWORK_SUBNET" ]; then
+        if [ "$(env_get NETWORK_SUBNET)" = "$NETWORK_SUBNET" ] || [ "$(cat "$CONFIG_FILE.deployed-subnet" 2>/dev/null)" = "$NETWORK_SUBNET" ]; then
             warn "network.subnet \"$NETWORK_SUBNET\" is outside the supported private ranges (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10); keeping the already-deployed subnet so this update does not fail. The dashboard cannot reach the proxy on a public subnet; change network.subnet to a range in that list."
         else
             error "network.subnet must be in a supported private range: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or 100.64.0.0/10 (got \"$NETWORK_SUBNET\")."

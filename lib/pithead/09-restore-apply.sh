@@ -226,10 +226,12 @@ restore_apply() ( # <archive> <passphrase> <errfile> [<config-only-dest>] [<dest
 
     if [ -n "$cfg_dest" ]; then
         # The private installer card needs the preserved generated password as well as config.
-        if ! restore_card_stratum_seed "$staged_cfg" "$tree/$root$ENV_FILE" "$tmp/stratum-password" ||
+        if ! env_get_file "$tree/$root$ENV_FILE" NETWORK_SUBNET >"$tmp/deployed-subnet" ||
+            ! restore_setup_publish_file "$tmp/deployed-subnet" "$cfg_dest.deployed-subnet" ||
+            ! restore_card_stratum_seed "$staged_cfg" "$tree/$root$ENV_FILE" "$tmp/stratum-password" ||
             ! restore_setup_publish_file "$tmp/stratum-password" "$cfg_dest.stratum-password" ||
             ! restore_setup_publish_file "$staged_cfg" "$cfg_dest"; then
-            rm -f "$cfg_dest.stratum-password"
+            rm -f "$cfg_dest.stratum-password" "$cfg_dest.deployed-subnet"
             printf 'could not apply the backup files' >"$errf"
             return 1
         fi

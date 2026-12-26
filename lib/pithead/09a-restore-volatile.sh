@@ -21,7 +21,7 @@ clear_restore_stage() { # <volatile-stage-dir>
 }
 clear_setup_candidate() { # <secret-file>...
     local file sidecars=()
-    for file in "$@"; do sidecars+=("$file.stratum-password"); done
+    for file in "$@"; do sidecars+=("$file.stratum-password" "$file.deployed-subnet"); done
     rm -f -- "$@" "${sidecars[@]}" || {
         warn "Could not clear temporary setup credentials — do not leave the machine unattended."
         return 1
