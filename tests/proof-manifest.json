@@ -7855,6 +7855,7 @@
         "tests/integration/selftest/selftest-run-modules.sh",
         "tests/integration/selftest/selftest-run-state-tari-observation.sh",
         "tests/integration/selftest/selftest-safety-restore-reason.sh",
+        "tests/integration/selftest/selftest-service-log-count.sh",
         "tests/integration/selftest/selftest-service-present.sh",
         "tests/integration/selftest/selftest-skip-accounting.sh",
         "tests/integration/selftest/selftest-source-image-ready.sh",
