@@ -104,9 +104,6 @@ COMPOSE_PROFILES=local_node
 EOF
 }
 cfg_L() { # <dashboard-extra-json>  e.g. ',"data_dir":"/pinned"'
-    # $VALID_PRIMARY, not $WALLET: same trap as modules 7/8 -- $WALLET is only assigned inside
-    # build_val_sandbox() (lib.sh), never called in this file, and $VALID_PRIMARY is the lib.sh
-    # top-level fixture WALLET equals in that function's local/checksum-valid case.
     printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p","data_dir":"%s/monero"}, "tari":{"wallet_address":"'"$VALID_TARI"'","data_dir":"%s/tari"}, "p2pool":{"pool":"main","data_dir":"%s/p2pool"}, "tor":{"data_dir":"%s/tor"}, "dashboard":{"secure":true,"host":"box.lan"%s} }\n' \
         "$VALID_PRIMARY" "$SHARED" "$SHARED" "$SHARED" "$SHARED" "$1" >"$L/config.json"
 }
@@ -133,7 +130,6 @@ assert_eq "upgrade maintains current -> pithead-v9.9.9" "$(readlink "$SANDBOX/bo
 assert_eq "upgrade leaves the migrated DB alone" "$(cat "$SHARED/dashboard/mining_data.db")" "proddb"
 # Scattered custom dirs (no single parent): the classic in-install ./data default stands.
 seed_L
-# $VALID_PRIMARY, not $WALLET -- same trap as above.
 printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p","data_dir":"%s/monero"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' \
     "$VALID_PRIMARY" "$SHARED" >"$L/config.json"
 (cd "$L" && PATH="$L/bin:$PATH" ./pithead apply -y) >/dev/null 2>&1

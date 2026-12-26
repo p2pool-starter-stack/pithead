@@ -104,3 +104,28 @@ class TestWorkerDetailRigId:
         d = _detail(monkeypatch, "rig1", workers=[{"name": "rig1", "status": "online"}])
         assert d["rig_id"] is None
         assert _detail(monkeypatch, "ghost", workers=[])["rig_id"] is None
+
+
+class TestWorkerDetailLocalMiner:
+    def test_the_built_in_miner_is_flagged_and_never_editable(self, monkeypatch):
+        d = _detail(
+            monkeypatch,
+            "pithead",
+            workers=[
+                {"name": "pithead", "status": "online", "ip": "this machine", "local_miner": True}
+            ],
+            descriptors=[
+                {"name": "pithead", "host": "127.0.0.1", "port": 8081, "local_miner": True}
+            ],
+        )
+        assert d["local_miner"] is True
+        assert d["editable"] is False
+
+    def test_an_ordinary_worker_is_not_flagged(self, monkeypatch):
+        d = _detail(
+            monkeypatch,
+            "rig1",
+            workers=[{"name": "rig1", "status": "online", "ip": "10.0.0.9"}],
+        )
+        assert d["local_miner"] is False
+        assert _detail(monkeypatch, "ghost")["local_miner"] is False

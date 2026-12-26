@@ -365,6 +365,7 @@ Then the tiered battery, lowest tier first — the same rule as
 
 ```bash
 sudo env PITHEAD_REGISTRY=<host:port> PITHEAD_REGISTRY_CA=<ca.crt> PITHEAD_REGISTRY_COSIGN_PUB=<cosign.pub> \
+    PITHEAD_OS_PAYOUT_MONERO=<monero-address> PITHEAD_OS_PAYOUT_TARI=<tari-address> \
     tests/os/run.sh --phase boot --image os/rauc/build/system.img
 ```
 
