@@ -6,10 +6,10 @@ It does not install tools or prepare a chain snapshot.
 
 ## Source and build
 
-The source pin is Monero `v0.18.5.4`, commit
-`85f036ba7019cd36f08e8a38a27c37ea7b522618`. The builder verifies the complete
+The source pin is Monero `v0.18.5.5`, commit
+`618450bc6b3c9fc87f82156c9b6153f6af00b814`. The builder verifies the complete
 source archive against SHA-256
-`f27d011bb0b4c8b8597c650bd9ca61d011a91ebb318d113c18049a85d0610793`
+`830daf25437e9e97f6f41241a9cda646e1224519ff4c97c031d00419e90f4784`
 before reading its LMDB files. A mismatch with the supported version in
 `build/monero/Dockerfile` fails the build. Update both pins together when changing
 the supported Monero implementation; a matching version string alone is not
