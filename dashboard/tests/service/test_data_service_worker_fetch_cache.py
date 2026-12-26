@@ -39,6 +39,7 @@ async def _poll(svc, proxy, payload, now, direct=None, worker=None):
     proxy.get_workers.return_value = payload
     worker = worker or MagicMock()
     worker.get_stats = AsyncMock(return_value=direct or {})
+    worker.is_local_miner = MagicMock(return_value=False)
     tari = MagicMock()
     tari.get_sync_status = AsyncMock(return_value={"is_syncing": False, "reachable": True})
     with (
