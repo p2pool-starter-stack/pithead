@@ -44,7 +44,7 @@ remote_node_refusal() {
     msg="$1.remote.host \"$2\" $why (10.x, 172.16-31.x, 192.168.x, 100.64-127.x or fc00::/7). Set the private IP address of the node."
     if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ] && [ "${PITHEAD_CONFIG_RESTORED:-0}" != 1 ]; then error "$msg"; fi
     REMOTE_NODE_MIGRATION="${REMOTE_NODE_MIGRATION:+$REMOTE_NODE_MIGRATION,}$1"
-    warn "$msg The node counts as down until then."
+    warn "$msg The node counts as down until then." || true
 }
 
 remote_node_hosts_fp() {
