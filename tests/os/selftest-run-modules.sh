@@ -282,7 +282,7 @@ for evidence in 'could not hash the blank internal target disk' 'could not list 
 done
 expected_all='phase_boot phase_update phase_install phase_provision phase_setup_defaults phase_rig phase_rigmedia phase_media phase_fault phase_reset phase_image_upgrade phase_stack'
 help_output="$(bash "$HERE/run.sh" --help)" || exit $?
-[[ "$help_output" == "Usage: tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|all]" ]] || exit 1
+[[ "$help_output" == "Usage: tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|recovery|all]" ]] || exit 1
 actual_all="$(sed -n '/^all)/,/^    ;;/p' "$HERE/run.sh" | sed -n 's/^    _run_phase [a-z-]* \(phase_[a-z_]*\)$/\1/p' | tr '\n' ' ' | sed 's/ $//')"
 [ "$actual_all" = "$expected_all" ] || exit 1
 (

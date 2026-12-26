@@ -39,7 +39,7 @@ miner_backup_trial() { :; }
 _stack_run_integration() { printf 'gate %s\n' "$*"; }
 _stack_proxy_workers_leg() { :; }
 out=$(PITHEAD_OS_MONERO_NODE_HOST=node.example phase_stack)
-[ "$(grep -c -e '--remote-monero-host 192\.0\.2\.7 ' <<<"$out")" = 2 ] &&
+[ "$(grep -c -e '--remote-monero-host 192\.0\.2\.7 ' <<<"$out")" = 3 ] &&
     grep -qx 'provision 192.0.2.7 tari tari.example' <<<"$out" || fail "the stack phase passes: $out"
 out=$(PITHEAD_OS_MONERO_NODE_HOST=v6only.example phase_stack) && fail "the stack phase ran without an address"
 [[ "$out" == "bad: stack: "* && "$out" != *v6only* ]] || fail "the stack phase reports: $out"
