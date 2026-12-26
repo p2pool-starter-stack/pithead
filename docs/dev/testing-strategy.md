@@ -794,6 +794,7 @@ make test-integration ARGS="--host user@box --dir pithead --lifecycle --fault-in
 PITHEAD_REGISTRY=<host:port> PITHEAD_REGISTRY_CA=<ca.crt> PITHEAD_REGISTRY_COSIGN_PUB=<cosign.pub> os/build-image.sh --ssh
 os/rauc/mkimage.sh --dev
 sudo env PITHEAD_REGISTRY=<host:port> PITHEAD_REGISTRY_CA=<ca.crt> PITHEAD_REGISTRY_COSIGN_PUB=<cosign.pub> \
+    PITHEAD_OS_PAYOUT_MONERO=<monero-address> PITHEAD_OS_PAYOUT_TARI=<tari-address> \
     tests/os/run.sh --image os/rauc/build/system.img  # sudo's env_reset drops exported vars
 ```
 

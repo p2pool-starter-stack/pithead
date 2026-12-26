@@ -7972,6 +7972,7 @@
         "tests/integration/selftest/selftest-monero-caught-up.sh",
         "tests/integration/selftest/selftest-monero-p2p.sh",
         "tests/integration/selftest/selftest-monero-peer-wait.sh",
+        "tests/integration/selftest/selftest-no-payout-vector-defaults.sh",
         "tests/integration/selftest/selftest-node-sync-egress.sh",
         "tests/integration/selftest/selftest-onion-baseline-diagnostics.sh",
         "tests/integration/selftest/selftest-onion-targets.sh",
