@@ -313,10 +313,6 @@ jq_assert "tari console wallet pinned by digest (#1137)" \
     '.services["tari-wallet"].image == "ghcr.io/tari-project/minotari_console_wallet:v6.3.0-mainnet@sha256:f7ed5e6242d2ab8ec166a28cfcf588d24b1274ea7fad581c63066a030ce521fb"'
 jq_assert "both Tari images carry the same tag (#1137)" \
     '[.services["tari"].image, .services["tari-wallet"].image] | map(split("@")[0] | split(":")[-1]) | unique | length == 1'
-# Compose healthchecks close the #904 gap. `pithead status` and the dashboard's container-health
-# alert (#337) read these states, and a service without a check reports Up even when dead inside —
-# so with every profile active (this render), no service may lack one, and each of the five late
-# arrivals probes real readiness with tooling its own image ships.
 jq_assert "every service carries a healthcheck (#904)" \
     '[.services[] | select(.healthcheck == null)] | length == 0'
 jq_assert "xmrig-proxy healthcheck probes the control API via script (#904)" \
