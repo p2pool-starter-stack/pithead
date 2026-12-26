@@ -67,9 +67,8 @@ restore_discard_stage() {
 
 restore_exit_cleanup() {
     restore_discard_stage
-    if [ "${RESTORE_COMMIT_STARTED:-0}" -eq 1 ] && [ "${RESTORE_FINISHED:-0}" -eq 0 ]; then
+    [ "${RESTORE_COMMIT_STARTED:-0}" -eq 1 ] &&
         warn "Restore did not finish and is not complete. Run restore again."
-    fi
     return 0
 }
 
@@ -268,6 +267,7 @@ restore_commit_stage() {
         restore_discard_stage
         error "Restore could not resolve the invoking operator's ownership — nothing was restored."
     fi
+    RESTORE_COMMIT_STARTED=1
     for path in "${RESTORE_FIXED_PATHS[@]}"; do
         rel="${path#/}"
         local mode=600

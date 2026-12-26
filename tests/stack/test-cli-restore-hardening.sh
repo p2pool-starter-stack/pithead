@@ -241,6 +241,15 @@ out="$(cd "$BK" && PATH="$BK/bin:$PATH" ./pithead restore -y "$CR/malformed-pres
 assert_rc "restore rejects malformed preserved-secret values" "$?" 1
 assert_eq "malformed preserved-secret refusal leaves live env untouched" "$(cat "$BK/.env")" LIVE-ENV
 
+printf 'LIVE-ENV-LOOKUP\n' >"$BK/.env"
+printf 'LIVE-CADDY-LOOKUP\n' >"$BK/Caddyfile"
+out="$(cd "$BK" && env -u SUDO_USER USER=no-such-operator-4990 PATH="$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
+assert_rc "unresolvable operator ownership refuses the restore" "$?" 1
+assert_contains "unresolvable operator ownership names the refusal" "$out" "could not resolve the invoking operator's ownership"
+assert_not_contains "unresolvable operator ownership does not claim an unfinished restore" "$out" "Restore did not finish"
+assert_eq "unresolvable operator ownership leaves live env untouched" "$(cat "$BK/.env")" LIVE-ENV-LOOKUP
+assert_eq "unresolvable operator ownership leaves live Caddyfile untouched" "$(cat "$BK/Caddyfile")" LIVE-CADDY-LOOKUP
+
 mkdir "$CR/sig-bin"
 cat >"$CR/sig-bin/sudo" <<'EOF'
 #!/usr/bin/env bash

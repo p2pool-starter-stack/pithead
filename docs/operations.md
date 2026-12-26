@@ -850,7 +850,7 @@ WAL, shared-memory and rollback-journal sidecars before copying the archived dat
 sidecars. A crashed destination writer's committed rows cannot override the archived rows.
 Without an archived database, restore does not perform this sidecar cleanup.
 
-If a signal ends `./pithead restore` after it has started replacing files, the command prints that the restore did not finish and is not complete, and says to run restore again. A restore that finishes, or one that ends before it changes any file, does not print that message.
+If a signal such as TERM or HUP ends `./pithead restore` after it has started replacing files, the command prints that the restore did not finish and is not complete, and says to run restore again. A restore that finishes, or one that ends before it changes any file, does not print that message. Only the `Restore complete.` line confirms a finished restore: a signal that runs no cleanup, such as KILL, or a power loss prints nothing, so the absence of the unfinished message alone does not prove the restore finished.
 
 > NOTE: The archive stores the source box's absolute paths, and `restore` puts every file back
 > exactly where it came from, after validating the destinations. A different installation path
