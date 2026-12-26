@@ -116,9 +116,6 @@ class TestSyncGateDecision:
         network_height=0,
         p2p=None,
     ):
-        # End the iteration at the Tor healer, past the gate and the snapshot save. A
-        # BaseException skips the loop's `except Exception`, so reaching it proves nothing earlier
-        # in the body raised and skipped the gate.
         svc.tor_healer.check = AsyncMock(side_effect=_PastTheGate)
         worker_client = MagicMock()
         worker_client.get_stats = AsyncMock(return_value={})
