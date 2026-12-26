@@ -10,7 +10,7 @@ source "$HERE/../lib.sh"
 source "$HERE/../lib/borrow-fixture.sh"
 # shellcheck source=tests/integration/lib/rig-supply.sh
 source "$HERE/../lib/rig-supply.sh"
-# shellcheck source=tests/integration/lib/detached-harness.sh  # run_harness's REAL collaborators
+# shellcheck source=tests/integration/lib/detached-harness.sh
 source "$HERE/../lib/detached-harness.sh"
 
 E2E_SRC="$HERE/../e2e.sh"
