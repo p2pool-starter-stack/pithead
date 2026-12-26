@@ -76,6 +76,15 @@ error() { printf '%s\\n' "$*" >&2; exit 1; }
             self.shell("validate_monero_backups", {"monero": {"backup_nodes": [NODE]}}).returncode,
             0,
         )
+        for host, warned in (("192.168.1.20", 0), ("backup.example", 1), ("9.9.9.9", 1)):
+            with self.subTest(host=host):
+                result = self.shell(
+                    "PITHEAD_CONFIG_SET=1 validate_monero_backups",
+                    {"monero": {"backup_nodes": [dict(NODE, host=host)]}},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                warning = f'[WARNING] monero.backup_nodes[0].host "{host}" is not a private IP'
+                self.assertEqual((result.stdout + result.stderr).count(warning), warned)
         for login in ("", "alice", "alice:", "alice:pass:word"):
             with self.subTest(login=login):
                 result = self.shell(
@@ -211,8 +220,10 @@ preflight_monero_backups "$CONFIG_FILE"'''
         for name in ("p2pool.container", "dashboard.container"):
             (out / name).touch(mode=0o644)
             (out / name).chmod(0o644)
+        compose = ROOT / "docker-compose.yml"
         result = self.shell(
-            f'umask 022; render_quadlet_units "{env_file}" "{out}" && test "$(umask)" = 0022'
+            f'umask 022; QUADLET_COMPOSE_FILE="{compose}" render_quadlet_units "{env_file}" "{out}"'
+            ' && test "$(umask)" = 0022'
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(out.stat().st_mode & 0o777, 0o700)

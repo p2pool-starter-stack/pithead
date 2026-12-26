@@ -1,5 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2154  # ip, token, jar and SERIAL are run.sh's — the guest address, the session, the console log
+# shellcheck source=tests/os/lib/redact-addr.sh
+source "${BASH_SOURCE[0]%/*}/lib/redact-addr.sh"
 #
 # The boot menu's "Set up again" entry, tier 4 (#1318). Sourced by tests/os/run.sh and run inside
 # phase_rig on the guest the reboot leg just left: a provisioned rig, mining, slot A committed.
@@ -106,6 +108,15 @@ _setup_again_rig_submit() {
 # Legs 1 and 2, on a committed, mining rig. $1 = the token the provisioning card showed,
 # $2 = the provisioning session's one-time token. Leaves the rig mining as kvm-rig.
 rig_setup_again_legs() {
+    netwatch_mining_hour "RigForge rig"
+    netwatch_window_start "set up again (RigForge rig)"
+    _rig_setup_again_legs_body "$@"
+    local rc=$?
+    netwatch_window_stop "set up again (RigForge rig)"
+    return "$rc"
+}
+
+_rig_setup_again_legs_body() {
     local tok0="$1" token="$2" jar="" cmd st n card_tok saved sa_card_address=""
     info "set-up-again leg 1 (#1318) — the menu entry opens the wizard beside the saved rig; Keep it"
     _setup_again_boot 300 || return
@@ -196,6 +207,14 @@ rig_setup_again_legs() {
 # coordinator replaces the role and its data. ($1, the last session's token, is no longer what
 # the session keys on — see _setup_again_boot — but run.sh still hands it over.)
 rig_setup_again_coordinator_leg() {
+    netwatch_window_start "set up again (Pithead appliance role)"
+    _rig_setup_again_coordinator_leg_body "$@"
+    local rc=$?
+    netwatch_window_stop "set up again (Pithead appliance role)"
+    return "$rc"
+}
+
+_rig_setup_again_coordinator_leg_body() {
     local token="$1" jar="" cmd scode tries=0 n=0 role
     info "set-up-again leg 3 — Set up again as a coordinator replaces the role (from slot B)"
     # The COMMIT leg's reboot left GRUB's try-count on B raised (B_TRY=1) until pithead-boot
@@ -218,6 +237,16 @@ rig_setup_again_coordinator_leg() {
     *pithead.setup=1*rauc.slot=B* | *rauc.slot=B*pithead.setup=1*) ok "after the update the setup entry followed the default to slot B" ;;
     *) bad "the setup entry did not follow the default to slot B — cmdline: $(printf '%s' "$cmd" | cut -c1-160)" ;;
     esac
+    n=0
+    while [ "$n" -lt 12 ]; do
+        case "$(_ssh 'grub-editenv /boot/efi/grub/grubenv list' 2>/dev/null | tr -d '\r' | tr '\n' ' ')" in
+        *"B_OK=1 "*"B_TRY=0"* | *"B_TRY=0"*"B_OK=1"*) break ;;
+        esac
+        sleep 5
+        n=$((n + 1))
+    done
+    [ "$n" -lt 12 ] && ok "with the page open the updated slot stays committed (B_OK=1 B_TRY=0): abandoning it boots B again (#3960)" ||
+        bad "slot B is not committed 60 s into the set-up-again page — a reboot would fall back to A (#3960)"
     _setup_again_session || return
     scode=$(curl -sSk -b "$jar" --data "monero_wallet=$HARNESS_WALLET&tari_wallet=$HARNESS_TARI&pool=mini&role=pithead" "https://$ip/submit" -o /dev/null -w '%{http_code}' 2>/dev/null)
     [ "$scode" = "200" ] || {
@@ -231,7 +260,7 @@ rig_setup_again_coordinator_leg() {
         tries=$((tries + 1))
     done
     [ "$tries" -lt 24 ] && ok "a coordinator's credentials card appeared on the set-up-again page" ||
-        bad "no coordinator card appeared — the config was not accepted (error: $(_ssh "cat $SA_SPOOL/error.txt" 2>/dev/null | cut -c1-160))"
+        bad "no coordinator card appeared — the config was not accepted (error: $(_ssh "cat $SA_SPOOL/error.txt" 2>/dev/null | os_redact_addr | cut -c1-160))"
     curl -sSk -b "$jar" -X POST "https://$ip/handoff-ack" -o /dev/null 2>/dev/null || true
     rm -f "$jar"
     while [ "$n" -lt 18 ]; do

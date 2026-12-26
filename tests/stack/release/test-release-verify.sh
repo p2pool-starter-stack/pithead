@@ -76,6 +76,8 @@ assert_contains "cosign receives the debug-registry CA, named inside the install
 assert_not_contains "TLS debug verification never permits HTTP" "$(cat "$VRI/cosign.log")" "--allow-http-registry"
 assert_contains "the CA rides the install-dir mount cosign_run already had" "$(cat "$VRI/docker.log")" "-v $VRI:/w:ro"
 assert_not_contains "no second bind mount is added for the CA" "$(cat "$VRI/docker.log")" ":/registry-ca.crt:"
+assert_contains "the verifier fetches no trust root it does not use" "$(cat "$VRI/docker.log")" \
+    "-e SIGSTORE_CT_LOG_PUBLIC_KEY_FILE=/dev/null "
 rm -f "$VRI/cosign.registry-ca.crt"
 
 # Without a CA, the existing debug-build route configures podman for the registry's HTTP endpoint.
@@ -109,6 +111,30 @@ out="$(PATH="$VRI/bin:/usr/bin:/bin" COSIGN_RC=1 COSIGN_STDERR='Error: Get "http
 assert_rc "unreachable registry -> pull aborts (fail closed)" "$?" "1"
 assert_contains "unreachable registry is named as such" "$out" "could not complete for ghcr.io/test/pithead-tor@$TOR_DG — cosign reports a network error"
 assert_not_contains "unreachable registry is not called a key mismatch" "$out" "does not match the release key"
+
+out="$(PATH="$VRI/bin:/usr/bin:/bin" COSIGN_RC=1 \
+    COSIGN_STDERR='Error: Get "https://reg.invalid/v2/": read tcp 192.0.2.1:443: read: connection reset by peer' \
+    PITHEAD_REGISTRY="ghcr.io/test" STACK_VERSION="v9.9.9" run_sourced "$VRI" verify_release_images 2>&1)"
+assert_rc "read-reset registry -> pull aborts (fail closed, #4042)" "$?" "1"
+assert_contains "read-reset registry is named as a network error (#4042)" "$out" \
+    "could not complete for ghcr.io/test/pithead-tor@$TOR_DG — cosign reports a network error"
+assert_not_contains "read-reset registry is not called a key mismatch (#4042)" "$out" "does not match the release key"
+
+out="$(PATH="$VRI/bin:/usr/bin:/bin" COSIGN_RC=1 \
+    COSIGN_STDERR='Error: Get "https://reg.invalid/v2/": read tcp 192.0.2.1:443->198.51.100.7:443: read: connection timed out' \
+    PITHEAD_REGISTRY="ghcr.io/test" STACK_VERSION="v9.9.9" run_sourced "$VRI" verify_release_images 2>&1)"
+assert_rc "read-timeout registry -> pull aborts (fail closed, #4042)" "$?" "1"
+assert_contains "read-timeout registry is named as a network error (#4042)" "$out" \
+    "could not complete for ghcr.io/test/pithead-tor@$TOR_DG — cosign reports a network error"
+assert_not_contains "read-timeout registry is not called a key mismatch (#4042)" "$out" "does not match the release key"
+
+out="$(PATH="$VRI/bin:/usr/bin:/bin" COSIGN_RC=1 \
+    COSIGN_STDERR='Error: Get "https://reg.invalid/v2/": read tcp 192.0.2.1:443->198.51.100.7:443: i/o timeout' \
+    PITHEAD_REGISTRY="ghcr.io/test" STACK_VERSION="v9.9.9" run_sourced "$VRI" verify_release_images 2>&1)"
+assert_rc "deadline read-timeout registry -> pull aborts (fail closed, #4042)" "$?" "1"
+assert_contains "deadline read-timeout registry is named as a network error (#4042)" "$out" \
+    "could not complete for ghcr.io/test/pithead-tor@$TOR_DG — cosign reports a network error"
+assert_not_contains "deadline read-timeout registry is not called a key mismatch (#4042)" "$out" "does not match the release key"
 
 # cosign.pub present but the compose is NOT digest-pinned (a pre-#461 or tampered bundle): FAIL
 # CLOSED (#451). Without a digest there's nothing to bind verification to the pulled bytes, so the
@@ -325,7 +351,7 @@ write_pinned_compose "$VRA"
 printf 'fake release public key' >"$VRA/cosign.pub"
 cat >"$VRA/hostcosign" <<'COSIGN'
 #!/usr/bin/env bash
-printf '[host-cosign] cwd=%s home=%s %s\n' "$PWD" "$HOME" "$*" >>"${COSIGN_LOG:?}"
+printf '[host-cosign] cwd=%s home=%s ct-log-key=%s %s\n' "$PWD" "$HOME" "${SIGSTORE_CT_LOG_PUBLIC_KEY_FILE:-unset}" "$*" >>"${COSIGN_LOG:?}"
 exit "${COSIGN_RC:-0}"
 COSIGN
 cat >"$VRA/bin/docker" <<'DOCKER'
@@ -358,7 +384,7 @@ assert_rc "an image that is not held still verifies through the baked binary" "$
 assert_eq "only the image that is not held is verified" "$(wc -l <"$VRA/cosign.log" | tr -d ' ')" "1"
 vra_home=$(sed -n 's/.* home=\([^ ]*\) .*/\1/p' "$VRA/cosign.log" | head -1)
 [ -n "$vra_home" ] && [ ! -e "$vra_home" ] && ok "the baked binary's private HOME is removed afterwards" || bad "the baked binary's private HOME is removed afterwards" "home: ${vra_home:-none}"
-assert_contains "the unheld image is verified at its pinned digest" "$(cat "$VRA/cosign.log")" "verify --key cosign.pub --private-infrastructure ghcr.io/p2pool-starter-stack/pithead-dashboard@sha256:$(hex64 5)"
+assert_contains "the unheld image is verified at its pinned digest without a trust-data fetch" "$(cat "$VRA/cosign.log")" "ct-log-key=/dev/null verify --key cosign.pub --private-infrastructure ghcr.io/p2pool-starter-stack/pithead-dashboard@sha256:$(hex64 5)"
 assert_not_contains "the baked binary never runs with the shared /tmp as HOME" "$(cat "$VRA/cosign.log")" "home=/tmp "
 
 : >"$VRA/local"

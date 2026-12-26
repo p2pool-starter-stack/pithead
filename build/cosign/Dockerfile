@@ -1,0 +1,1 @@
+FROM ghcr.io/sigstore/cosign/cosign:v2.6.6@sha256:c0a27beac000421ab241a3e6e5a26e2abf4a1b33b984303f32712903a120b9d5

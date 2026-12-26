@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
-# Dependency-free test suite for pithead (no bats required).
-#
-# Usage: tests/stack/run.sh [BLOCK]
-#   (none)  every block in turn, each in its own bash process, then the summed verdict
-#   BLOCK   one block, 1..STACK_BLOCKS: what each leg of the Shell workflow's matrix runs
-#
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-STACK_BLOCKS=5
+STACK_BLOCKS=6
 # shellcheck source=tests/stack/lib.sh
 source "$HERE/lib.sh"
 # shellcheck source=tests/stack/lib/suite-blocks.sh
@@ -64,12 +58,17 @@ if in_block 1; then
     _d0=$((PASS + FAIL)) && source "$HERE/test-suite-blocks.sh" && domain_ran test-suite-blocks.sh "$_d0" "$?" || domain_ran test-suite-blocks.sh "$_d0" "$?"
     # shellcheck source=tests/stack/doctor/test-doctor.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/doctor/test-doctor.sh" && domain_ran test-doctor.sh "$_d0" "$?" || domain_ran test-doctor.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/doctor/test-doctor-disk.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/doctor/test-doctor-disk.sh" && domain_ran test-doctor-disk.sh "$_d0" "$?" || domain_ran test-doctor-disk.sh "$_d0" "$?"
     # shellcheck source=tests/stack/doctor/test-doctor-wallet.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/doctor/test-doctor-wallet.sh" && domain_ran test-doctor-wallet.sh "$_d0" "$?" || domain_ran test-doctor-wallet.sh "$_d0" "$?"
     # shellcheck source=tests/stack/doctor/test-doctor-onions.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/doctor/test-doctor-onions.sh" && domain_ran test-doctor-onions.sh "$_d0" "$?" || domain_ran test-doctor-onions.sh "$_d0" "$?"
     # shellcheck source=tests/stack/control/test-control-upgrade.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-upgrade.sh" && domain_ran test-control-upgrade.sh "$_d0" "$?" || domain_ran test-control-upgrade.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-upgrade-health-gate.sh" && domain_ran test-control-upgrade-health-gate.sh "$_d0" "$?" || domain_ran test-control-upgrade-health-gate.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-upgrade-sync-hold.sh" && domain_ran test-control-upgrade-sync-hold.sh "$_d0" "$?" || domain_ran test-control-upgrade-sync-hold.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-upgrade-tari-restore.sh" && domain_ran test-control-upgrade-tari-restore.sh "$_d0" "$?" || domain_ran test-control-upgrade-tari-restore.sh "$_d0" "$?"
     # shellcheck source=tests/stack/control/test-control-upgrade-lock.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-upgrade-lock.sh" && domain_ran test-control-upgrade-lock.sh "$_d0" "$?" || domain_ran test-control-upgrade-lock.sh "$_d0" "$?"
     # shellcheck source=tests/stack/control/test-control-worker-upgrade-all.sh disable=SC2015
@@ -86,6 +85,8 @@ if in_block 1; then
     _d0=$((PASS + FAIL)) && source "$HERE/dashboard/test-dashboard-exposure-live.sh" && domain_ran test-dashboard-exposure-live.sh "$_d0" "$?" || domain_ran test-dashboard-exposure-live.sh "$_d0" "$?"
     # shellcheck source=tests/stack/dashboard/test-dashboard-onion.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/dashboard/test-dashboard-onion.sh" && domain_ran test-dashboard-onion.sh "$_d0" "$?" || domain_ran test-dashboard-onion.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/dashboard/test-dashboard-login.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/dashboard/test-dashboard-login.sh" && domain_ran test-dashboard-login.sh "$_d0" "$?" || domain_ran test-dashboard-login.sh "$_d0" "$?"
     # shellcheck source=tests/stack/dashboard/test-sync-progress-hold.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/dashboard/test-sync-progress-hold.sh" && domain_ran test-sync-progress-hold.sh "$_d0" "$?" || domain_ran test-sync-progress-hold.sh "$_d0" "$?"
     # shellcheck source=tests/stack/dashboard/test-onion-apply-password.sh disable=SC2015
@@ -154,9 +155,6 @@ if in_block 2; then
     _d0=$((PASS + FAIL)) && source "$HERE/secrets/test-secrets.sh" && domain_ran test-secrets.sh "$_d0" "$?" || domain_ran test-secrets.sh "$_d0" "$?"
     # shellcheck source=tests/stack/secrets/test-apply-sidecar.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/secrets/test-apply-sidecar.sh" && domain_ran test-apply-sidecar.sh "$_d0" "$?" || domain_ran test-apply-sidecar.sh "$_d0" "$?"
-
-    # shellcheck source=tests/stack/test-rig-worker.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/test-rig-worker.sh" && domain_ran test-rig-worker.sh "$_d0" "$?" || domain_ran test-rig-worker.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-connection-announce.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-connection-announce.sh" && domain_ran test-connection-announce.sh "$_d0" "$?" || domain_ran test-connection-announce.sh "$_d0" "$?"
     # shellcheck source=tests/stack/control/test-control-status-vocabulary.sh disable=SC2015
@@ -165,6 +163,8 @@ if in_block 2; then
     _d0=$((PASS + FAIL)) && source "$HERE/test-monero-tari.sh" && domain_ran test-monero-tari.sh "$_d0" "$?" || domain_ran test-monero-tari.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-sync-gate-rearm.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-sync-gate-rearm.sh" && domain_ran test-sync-gate-rearm.sh "$_d0" "$?" || domain_ran test-sync-gate-rearm.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/test-remote-monero-address.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/test-remote-monero-address.sh" && domain_ran test-remote-monero-address.sh "$_d0" "$?" || domain_ran test-remote-monero-address.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-monero-wallet-scan.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-monero-wallet-scan.sh" && domain_ran test-monero-wallet-scan.sh "$_d0" "$?" || domain_ran test-monero-wallet-scan.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-recovery-address-gates.sh disable=SC2015
@@ -197,18 +197,16 @@ if in_block 2; then
     _d0=$((PASS + FAIL)) && source "$HERE/test-monero-chain.sh" && domain_ran test-monero-chain.sh "$_d0" "$?" || domain_ran test-monero-chain.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-clearnet-firewall.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-clearnet-firewall.sh" && domain_ran test-clearnet-firewall.sh "$_d0" "$?" || domain_ran test-clearnet-firewall.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/test-host-firewall.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/test-host-firewall.sh" && domain_ran test-host-firewall.sh "$_d0" "$?" || domain_ran test-host-firewall.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/test-egress-map.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/test-egress-map.sh" && domain_ran test-egress-map.sh "$_d0" "$?" || domain_ran test-egress-map.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-tor-egress-direction.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-tor-egress-direction.sh" && domain_ran test-tor-egress-direction.sh "$_d0" "$?" || domain_ran test-tor-egress-direction.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-tor-egress-boot.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-tor-egress-boot.sh" && domain_ran test-tor-egress-boot.sh "$_d0" "$?" || domain_ran test-tor-egress-boot.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-tor-egress-check.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-tor-egress-check.sh" && domain_ran test-tor-egress-check.sh "$_d0" "$?" || domain_ran test-tor-egress-check.sh "$_d0" "$?"
-
     # shellcheck source=tests/stack/control/test-control-core.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-core.sh" && domain_ran test-control-core.sh "$_d0" "$?" || domain_ran test-control-core.sh "$_d0" "$?"
-
     # shellcheck source=tests/stack/secrets/test-secrets-masking.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/secrets/test-secrets-masking.sh" && domain_ran test-secrets-masking.sh "$_d0" "$?" || domain_ran test-secrets-masking.sh "$_d0" "$?"
 fi
@@ -222,39 +220,35 @@ if in_block 3; then
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-secret-and-dial-guards.sh" && domain_ran test-control-secret-and-dial-guards.sh "$_d0" "$?" || domain_ran test-control-secret-and-dial-guards.sh "$_d0" "$?"
     # shellcheck source=tests/stack/control/test-control-ssrf-host-local.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-ssrf-host-local.sh" && domain_ran test-control-ssrf-host-local.sh "$_d0" "$?" || domain_ran test-control-ssrf-host-local.sh "$_d0" "$?"
-
 fi
 
 # Keep the approval/SSRF dependency group together; independent round trips get their own budget.
 if in_block 4; then
     # shellcheck source=tests/stack/control/test-control-editable-allowlist.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-editable-allowlist.sh" && domain_ran test-control-editable-allowlist.sh "$_d0" "$?" || domain_ran test-control-editable-allowlist.sh "$_d0" "$?"
-
     # shellcheck source=tests/stack/test-worker-config.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-worker-config.sh" && domain_ran test-worker-config.sh "$_d0" "$?" || domain_ran test-worker-config.sh "$_d0" "$?"
 
     echo "== black-box: notification secrets masked in the prefill copy (#848) =="
-    # The ntfy topic URL + token are bearer credentials, and each notifications.webhooks[] entry IS a
-    # bearer URL (query strings carry tokens). All must be sentineled in the world-readable masked copy
-    # — one LEAK- marker across every set secret proves the whole set at once; a blank webhook entry and
-    # the non-secret notifications.tor flag must survive so the editor can still render the form.
     jq '.notifications = {
         webhooks: ["https://hooks.example/LEAK-hookA", "", "https://hooks.example/LEAK-hookB"],
-        ntfy: {url: "https://ntfy.example/LEAK-ntfyurl", token: "LEAK-ntfytoken"},
-        tor: true}' "$C/config.json" >"$C/config.json.tmp" && mv "$C/config.json.tmp" "$C/config.json"
+        ntfy: {url: "https://ntfy.example/LEAK-ntfyurl", token: "LEAK-ntfytoken"}}' "$C/config.json" >"$C/config.json.tmp" && mv "$C/config.json.tmp" "$C/config.json"
     run_sourced "$C" render_masked_config "$C/data/control" >/dev/null 2>&1
     assert_eq "ntfy url masked to the sentinel" "$(jq -c '.notifications.ntfy.url' "$MASKED" 2>/dev/null)" '{"__secret__":true}'
     assert_eq "ntfy token masked to the sentinel" "$(jq -c '.notifications.ntfy.token' "$MASKED" 2>/dev/null)" '{"__secret__":true}'
     assert_eq "first webhook entry masked to the sentinel with its slot (#2373)" "$(jq -c '.notifications.webhooks[0]' "$MASKED" 2>/dev/null)" '{"__secret__":true,"slot":0}'
     assert_eq "third webhook entry masked to the sentinel with its slot (#2373)" "$(jq -c '.notifications.webhooks[2]' "$MASKED" 2>/dev/null)" '{"__secret__":true,"slot":2}'
     assert_eq "a blank webhook entry stays blank in the masked copy" "$(jq -r '.notifications.webhooks[1]' "$MASKED" 2>/dev/null)" ""
-    assert_eq "the non-secret notifications.tor flag survives" "$(jq -r '.notifications.tor' "$MASKED" 2>/dev/null)" "true"
     case "$(cat "$MASKED")" in
     *LEAK-*) bad "masked copy holds no notification secret" "a notification secret leaked into $MASKED" ;;
     *) ok "masked copy holds no notification secret" ;;
     esac
     # shellcheck source=tests/stack/test-spool-audit.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-spool-audit.sh" && domain_ran test-spool-audit.sh "$_d0" "$?" || domain_ran test-spool-audit.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/test-rig-worker.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/test-rig-worker.sh" && domain_ran test-rig-worker.sh "$_d0" "$?" || domain_ran test-rig-worker.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/test-host-firewall.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/test-host-firewall.sh" && domain_ran test-host-firewall.sh "$_d0" "$?" || domain_ran test-host-firewall.sh "$_d0" "$?"
 fi
 if in_block 5; then
     # shellcheck source=tests/stack/test-confirm-approval.sh disable=SC2015
@@ -279,6 +273,14 @@ if in_block 5; then
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-power-verbs.sh" && domain_ran test-control-power-verbs.sh "$_d0" "$?" || domain_ran test-control-power-verbs.sh "$_d0" "$?"
     # shellcheck source=tests/stack/control/test-control-diagnostics.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-diagnostics.sh" && domain_ran test-control-diagnostics.sh "$_d0" "$?" || domain_ran test-control-diagnostics.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/control/test-control-support-bundle.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-support-bundle.sh" && domain_ran test-control-support-bundle.sh "$_d0" "$?" || domain_ran test-control-support-bundle.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/control/test-support-bundle-diy.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/control/test-support-bundle-diy.sh" && domain_ran test-support-bundle-diy.sh "$_d0" "$?" || domain_ran test-support-bundle-diy.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/control/test-control-export-only.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-export-only.sh" && domain_ran test-control-export-only.sh "$_d0" "$?" || domain_ran test-control-export-only.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/control/test-support-bundle-snapshots.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/control/test-support-bundle-snapshots.sh" && domain_ran test-support-bundle-snapshots.sh "$_d0" "$?" || domain_ran test-support-bundle-snapshots.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-grub-hugepages.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-grub-hugepages.sh" && domain_ran test-grub-hugepages.sh "$_d0" "$?" || domain_ran test-grub-hugepages.sh "$_d0" "$?"
     bash "$HERE/test_setup_build_interrupt.sh"
@@ -291,6 +293,8 @@ if in_block 5; then
     _d0=$((PASS + FAIL)) && source "$HERE/test-wizard-tari.sh" && domain_ran test-wizard-tari.sh "$_d0" "$?" || domain_ran test-wizard-tari.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-wizard-addresses.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-wizard-addresses.sh" && domain_ran test-wizard-addresses.sh "$_d0" "$?" || domain_ran test-wizard-addresses.sh "$_d0" "$?"
+fi
+if in_block 6; then
     # shellcheck source=tests/stack/control/test-control-provisioning.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-provisioning.sh" && domain_ran test-control-provisioning.sh "$_d0" "$?" || domain_ran test-control-provisioning.sh "$_d0" "$?"
     # shellcheck source=tests/stack/control/test-control-runner-drain.sh disable=SC2015
@@ -313,10 +317,8 @@ if in_block 5; then
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-rig-token-landing.sh" && domain_ran test-appliance-rig-token-landing.sh "$_d0" "$?" || domain_ran test-appliance-rig-token-landing.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-wizard-spool.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-wizard-spool.sh" && domain_ran test-appliance-wizard-spool.sh "$_d0" "$?" || domain_ran test-appliance-wizard-spool.sh "$_d0" "$?"
-
     # shellcheck source=tests/stack/appliance/test-appliance-setup-again.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-setup-again.sh" && domain_ran test-appliance-setup-again.sh "$_d0" "$?" || domain_ran test-appliance-setup-again.sh "$_d0" "$?"
-
     # shellcheck source=tests/stack/appliance/test-appliance-boot.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-boot.sh" && domain_ran test-appliance-boot.sh "$_d0" "$?" || domain_ran test-appliance-boot.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-baked-images.sh disable=SC2015
@@ -329,25 +331,22 @@ if in_block 5; then
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-boot-stack-health.sh" && domain_ran test-appliance-boot-stack-health.sh "$_d0" "$?" || domain_ran test-appliance-boot-stack-health.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-cert-advisory.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-cert-advisory.sh" && domain_ran test-appliance-cert-advisory.sh "$_d0" "$?" || domain_ran test-appliance-cert-advisory.sh "$_d0" "$?"
-
+    # shellcheck source=tests/stack/appliance/test-appliance-boot-network-advisory.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-boot-network-advisory.sh" && domain_ran test-appliance-boot-network-advisory.sh "$_d0" "$?" || domain_ran test-appliance-boot-network-advisory.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-boot-release.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-boot-release.sh" && domain_ran test-appliance-boot-release.sh "$_d0" "$?" || domain_ran test-appliance-boot-release.sh "$_d0" "$?"
-
     # shellcheck source=tests/stack/appliance/test-appliance-build-compose-source.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-build-compose-source.sh" && domain_ran test-appliance-build-compose-source.sh "$_d0" "$?" || domain_ran test-appliance-build-compose-source.sh "$_d0" "$?"
-
     # shellcheck source=tests/stack/appliance/test-appliance-os-update.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-os-update.sh" && domain_ran test-appliance-os-update.sh "$_d0" "$?" || domain_ran test-appliance-os-update.sh "$_d0" "$?"
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-boot-labels.sh" && domain_ran test-appliance-boot-labels.sh "$_d0" "$?" || domain_ran test-appliance-boot-labels.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-os-update-verbs.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-os-update-verbs.sh" && domain_ran test-appliance-os-update-verbs.sh "$_d0" "$?" || domain_ran test-appliance-os-update-verbs.sh "$_d0" "$?"
-
     # shellcheck source=tests/stack/appliance/test-appliance-data-floor.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-data-floor.sh" && domain_ran test-appliance-data-floor.sh "$_d0" "$?" || domain_ran test-appliance-data-floor.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-os-update-lock.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-os-update-lock.sh" && domain_ran test-appliance-os-update-lock.sh "$_d0" "$?" || domain_ran test-appliance-os-update-lock.sh "$_d0" "$?"
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-os-update-reboot.sh" && domain_ran test-appliance-os-update-reboot.sh "$_d0" "$?" || domain_ran test-appliance-os-update-reboot.sh "$_d0" "$?"
-
     # shellcheck source=tests/stack/appliance/test-appliance-kernel-boot.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-kernel-boot.sh" && domain_ran test-appliance-kernel-boot.sh "$_d0" "$?" || domain_ran test-appliance-kernel-boot.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-serial-getty.sh disable=SC2015
@@ -358,13 +357,14 @@ if in_block 5; then
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-reset.sh" && domain_ran test-appliance-reset.sh "$_d0" "$?" || domain_ran test-appliance-reset.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-reset-slot.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-reset-slot.sh" && domain_ran test-appliance-reset-slot.sh "$_d0" "$?" || domain_ran test-appliance-reset-slot.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-overlay-heal.sh" && domain_ran test-appliance-overlay-heal.sh "$_d0" "$?" || domain_ran test-appliance-overlay-heal.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-stack-stop.sh" && domain_ran test-appliance-stack-stop.sh "$_d0" "$?" || domain_ran test-appliance-stack-stop.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-reset-slot-boot.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-reset-slot-boot.sh" && domain_ran test-appliance-reset-slot-boot.sh "$_d0" "$?" || domain_ran test-appliance-reset-slot-boot.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-reset-lock.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-reset-lock.sh" && domain_ran test-appliance-reset-lock.sh "$_d0" "$?" || domain_ran test-appliance-reset-lock.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-caddyfile-optional-env.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-caddyfile-optional-env.sh" && domain_ran test-appliance-caddyfile-optional-env.sh "$_d0" "$?" || domain_ran test-appliance-caddyfile-optional-env.sh "$_d0" "$?"
-
     # shellcheck source=tests/stack/appliance/test-appliance-rotate-secrets-lock.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-rotate-secrets-lock.sh" && domain_ran test-appliance-rotate-secrets-lock.sh "$_d0" "$?" || domain_ran test-appliance-rotate-secrets-lock.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-firstboot-install-lock.sh disable=SC2015
@@ -377,18 +377,14 @@ if in_block 5; then
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-boot-verdicts.sh" && domain_ran test-appliance-boot-verdicts.sh "$_d0" "$?" || domain_ran test-appliance-boot-verdicts.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-machine-id-journal.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-machine-id-journal.sh" && domain_ran test-appliance-machine-id-journal.sh "$_d0" "$?" || domain_ran test-appliance-machine-id-journal.sh "$_d0" "$?"
-
     # shellcheck source=tests/stack/appliance/test-appliance-media.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-media.sh" && domain_ran test-appliance-media.sh "$_d0" "$?" || domain_ran test-appliance-media.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-media-console.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-media-console.sh" && domain_ran test-appliance-media-console.sh "$_d0" "$?" || domain_ran test-appliance-media-console.sh "$_d0" "$?"
-
     # shellcheck source=tests/stack/test-rauc-loop-wait.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-rauc-loop-wait.sh" && domain_ran test-rauc-loop-wait.sh "$_d0" "$?" || domain_ran test-rauc-loop-wait.sh "$_d0" "$?"
-
     # shellcheck source=tests/stack/test-lifecycle.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-lifecycle.sh" && domain_ran test-lifecycle.sh "$_d0" "$?" || domain_ran test-lifecycle.sh "$_d0" "$?"
-
     # shellcheck source=tests/stack/doctor/test-doctor-surface.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/doctor/test-doctor-surface.sh" && domain_ran test-doctor-surface.sh "$_d0" "$?" || domain_ran test-doctor-surface.sh "$_d0" "$?"
     # shellcheck source=tests/stack/doctor/test-doctor-memory.sh disable=SC2015

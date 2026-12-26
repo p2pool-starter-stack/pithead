@@ -19,12 +19,8 @@ os_state_write() { # <control-dir> <json>
         mv "$1/results/.os-update-state.tmp" "$1/results/os-update-state.json"
 }
 
-# ponytail: test seam for the KVM battery — a root-owned `os-update-test-base` file beside the
-# checkout redirects the release lookup and the bundle download to a local URL (and drops the
-# Tor SOCKS, which cannot reach the bench). The ownership check stops a non-root plant from
-# steering root's downloads; verification still runs for real against the slot keyring either
-# way, so the seam can redirect WHERE the bytes come from but never what installs.
 os_update_test_base() {
+    [ -f "${PITHEAD_TEST_MARKER_FILE:-/etc/pithead-test-marker}" ] || return 1
     local f="$PWD/os-update-test-base"
     { [ -f "$f" ] && [ -O "$f" ]; } || return 1
     tr -d ' \t\r\n' <"$f"
@@ -80,30 +76,68 @@ control_os_gate() { # <cdir> <id> <actor> <action> — rc 0 = proceed (budget co
     return 0
 }
 
-# The local-bundle refusals shared by os-verify and os-install (install re-runs them so a result
-# can never go stale between the two clicks). Echoes the refusal reason; empty = pass. Returns 0
-# for a real verdict — the caller deletes a refused bundle, only bundles that verify may sit
-# staged — and 3 when the refusal is not a verdict on the bundle, where the caller KEEPS it:
-# deleting a multi-GB Tor download is a verdict too. That is rauc failing to run, which has not
-# earned one, and a /data volume short of the room a Tari migration needs, where freeing space is
-# the fix and the same bundle installs after it.
+os_clock_epoch() {
+    printf '%s' "${PITHEAD_CLOCK_EPOCH:-$(date +%s)}"
+}
+
+os_epoch_text() {
+    date -u -d "@$1" '+%Y-%m-%d %H:%M UTC' 2>/dev/null || date -u -r "$1" '+%Y-%m-%d %H:%M UTC'
+}
+
+os_keyring_not_before() {
+    local start epoch newest=0 keyring="${PITHEAD_RAUC_KEYRING_FILE:-/etc/rauc/keyring.pem}"
+    [ -r "$keyring" ] || return 0
+    while IFS= read -r start; do
+        epoch=$(date -u -d "$start" +%s 2>/dev/null) || continue
+        [ "$epoch" -le "$newest" ] || newest=$epoch
+    done < <(awk '/-----BEGIN/{b=""} {b=b $0 "\n"} /-----END/{c="openssl x509 -noout -startdate"; printf "%s", b | c; close(c)}' \
+        "$keyring" 2>/dev/null | sed -n 's/^notBefore=//p' || true)
+    [ "$newest" -eq 0 ] || printf '%s' "$newest"
+    return 0
+}
+
+os_clock_floor_reason() {
+    local now floor
+    now=$(os_clock_epoch)
+    floor=$(os_keyring_not_before)
+    case "$floor" in '' | *[!0-9]*) return 0 ;; esac
+    [ "$now" -ge "$floor" ] && return 0
+    printf '%s' "this machine's clock reads $(os_epoch_text "$now"), earlier than its release keyring was issued ($(os_epoch_text "$floor")), so the clock is wrong and a signature check against it cannot be trusted. Connect the machine to the network so it sets its time, or set it with 'timedatectl set-time', then retry. Nothing was changed."
+}
+
+os_rauc_clock_reason() {
+    local verdict
+    case "$1" in
+    *"certificate has expired"*) verdict="expired" ;;
+    *"not yet valid"*) verdict="not yet valid" ;;
+    *) return 0 ;;
+    esac
+    printf '%s' "RAUC found the bundle's signing certificate $verdict at this machine's clock ($(os_epoch_text "$(os_clock_epoch)")). If that date is wrong, fix the clock and retry. If it is right, the release certificate chain on this machine no longer covers the bundle: see 'Signing key lifetime and rotation' in docs/dev/release-server.md. Nothing was changed."
+}
+
 os_verify_bundle_reason() { # <bundle> <target-tag>
     local bundle="$1" tag="$2" rc=0
-    # Signature first: `rauc info` verifies the bundle signature against the system keyring
-    # before it prints anything, so an unsigned or mis-signed file fails here, before any
-    # metadata is trusted. A nonzero exit is only a signature verdict when rauc actually ran
-    # and judged the file — an exec failure or a crash (rc 126/127, or death by signal) gets
-    # one retry and then its own honest reason instead of masquerading as a bad signature.
-    rauc info "$bundle" >/dev/null 2>&1 || rc=$?
+    local clock_reason info_err
+    clock_reason=$(os_clock_floor_reason)
+    if [ -n "$clock_reason" ]; then
+        printf '%s' "$clock_reason"
+        return 3
+    fi
+    info_err=$(rauc info "$bundle" 2>&1 >/dev/null) || rc=$?
     if [ "$rc" -ge 126 ]; then
         rc=0
-        rauc info "$bundle" >/dev/null 2>&1 || rc=$?
+        info_err=$(rauc info "$bundle" 2>&1 >/dev/null) || rc=$?
         if [ "$rc" -ge 126 ]; then
             printf '%s' "rauc could not run to judge the downloaded bundle — the file was kept; retry, and check the host journal if this repeats."
             return 3
         fi
     fi
     if [ "$rc" -ne 0 ]; then
+        clock_reason=$(os_rauc_clock_reason "$info_err")
+        if [ -n "$clock_reason" ]; then
+            printf '%s' "$clock_reason"
+            return 3
+        fi
         printf '%s' "the downloaded file failed signature verification against this machine's release keys — it was deleted; check for updates and download again."
         return 0
     fi
@@ -154,4 +188,32 @@ os_verify_bundle_reason() { # <bundle> <target-tag>
         return 3
     fi
     return 0
+}
+
+CONTROL_RESTART_COOLDOWN_S=120
+
+control_restart_refusal() { # <control-dir>; echoes the reason, empty = proceed
+    local step to last=0 now
+    now=$(date +%s)
+    [ ! -f "$1/restart-at" ] || [ -L "$1/restart-at" ] || read -r last <"$1/restart-at" || last=0
+    [[ "$last" =~ ^[0-9]+$ ]] || last=0
+    if [ "$last" -le "$now" ] && [ $((now - last)) -lt "$CONTROL_RESTART_COOLDOWN_S" ]; then
+        printf 'a restart was already requested %s seconds ago — nothing was restarted; try again in %s seconds.' "$((now - last))" "$((CONTROL_RESTART_COOLDOWN_S - (now - last)))"
+        return 0
+    fi
+    step=$(jq -r '.step // ""' "$1/results/os-update-state.json" 2>/dev/null) || step=""
+    to=$(jq -r '.to // ""' "$(os_update_inflight_file)" 2>/dev/null) || to=""
+    case "$step" in
+    downloading | installing | verifying | reboot-pending)
+        printf 'an OS update is in progress (%s) — restarting the stack now could interrupt it. Nothing was restarted; try again once the update has finished.' "$step"
+        return 0
+        ;;
+    esac
+    if [ -n "$to" ] && [ "$(os_running_version)" = "$to" ]; then
+        printf 'the installed OS update v%s is still being committed — restarting now could roll the machine back. Nothing was restarted; try again once it is committed.' "$to"
+        return 0
+    fi
+    if ! (PITHEAD_LOCK_TIMEOUT=0 mutation_lock_acquire restart) >/dev/null 2>&1; then
+        printf 'another host operation (a config apply, backup, restore or upgrade) is running — nothing was restarted; try again once it has finished.'
+    fi
 }

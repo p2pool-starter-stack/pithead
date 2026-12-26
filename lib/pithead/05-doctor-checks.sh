@@ -93,6 +93,19 @@ check_hugepages_degraded() {
     dr_warn hugepages-degraded "$(head -n 1 "$marker" | tr '\t' ' ')"
 }
 
+check_appliance_firewall_optout() {
+    is_appliance || return 0
+    [ "$(normalize_bool "$(config_bool '.network.tor_egress_firewall' true 2>/dev/null || echo true)")" = "true" ] && return 0
+    dr_warn appliance-firewall-optout "config.json sets network.tor_egress_firewall=false, which the appliance does not allow: the firewall is enforced anyway. Remove the key or set it to true."
+}
+
+check_monero_remote_host() {
+    local host refusal
+    host=$(jq -r 'select(.monero.mode == "remote") | .monero.remote.host // empty' "$CONFIG_FILE" 2>/dev/null) || return 0
+    is_valid_host "$host" && refusal=$(monero_remote_host_refusal "$host") || return 0
+    dr_warn monero-remote-host "$refusal"
+}
+
 check_hugepages_reserved() {
     local meminfo="${PITHEAD_MEMINFO:-/proc/meminfo}" total free need who="this machine needs for RandomX" short
     total=$(awk '/^HugePages_Total/{print $2}' "$meminfo" 2>/dev/null || true)
@@ -247,8 +260,9 @@ monerod_peers_and_tip() { # <user> <pass> <url>
     counts=$(monerod_peer_counts)
     [ -z "$counts" ] || read -r out inn <<<"$counts"
     if [ -n "$1" ]; then
-        hdr=$(curl -fsS --max-time 8 --digest -u "$1:$2" -H 'Content-Type: application/json' \
-            -d '{"jsonrpc":"2.0","id":"0","method":"get_last_block_header"}' "$3/json_rpc" 2>/dev/null)
+        hdr=$(printf 'user = %s\n' "$(printf '%s:%s' "$1" "$2" | jq -Rs .)" |
+            curl -fsS --max-time 8 --digest --config - -H 'Content-Type: application/json' \
+                -d '{"jsonrpc":"2.0","id":"0","method":"get_last_block_header"}' "$3/json_rpc" 2>/dev/null)
     else
         hdr=$(curl -fsS --max-time 8 -H 'Content-Type: application/json' \
             -d '{"jsonrpc":"2.0","id":"0","method":"get_last_block_header"}' "$3/json_rpc" 2>/dev/null)

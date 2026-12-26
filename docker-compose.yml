@@ -96,7 +96,7 @@ services:
       - PITHEAD_PROFILE=${PITHEAD_PROFILE:-balance}
       - MONERO_CLEARNET_SYNC=${MONERO_CLEARNET_SYNC:-false}
       - MONERO_PREP_THREADS=${MONERO_PREP_THREADS}
-      - MONERO_OUT_PEERS=${MONERO_OUT_PEERS:-48}
+      - MONERO_OUT_PEERS=${MONERO_OUT_PEERS:-24}
       - NETWORK_PREFIX=${NETWORK_PREFIX:-172.28.0}
       - MONERO_RPC_BIND=${MONERO_RPC_BIND:-127.0.0.1}
       - MONERO_ZMQ_BIND=${MONERO_ZMQ_BIND:-127.0.0.1}
@@ -172,6 +172,8 @@ services:
       - /tmp:size=16m,mode=1777
     volumes:
       - wallet_data:/home/ubuntu/wallets
+    secrets:
+      - monero_view_key
     environment:
       - MONERO_NODE_USERNAME=${MONERO_NODE_USERNAME}
       - MONERO_NODE_PASSWORD=${MONERO_NODE_PASSWORD}
@@ -181,10 +183,7 @@ services:
       - PAYOUT_NODE_PROXY=${PAYOUT_NODE_PROXY:-}
       - WALLET_RPC_USERNAME=${WALLET_RPC_USERNAME:-wallet}
       - WALLET_RPC_PASSWORD=${WALLET_RPC_PASSWORD}
-      # View-only wallet material (#381). The view key is a SECRET (reveals incoming amounts/timing);
-      # it is written to a tmpfs file by the entrypoint and never appears on the command line.
       - MONERO_WALLET_ADDRESS=${MONERO_WALLET_ADDRESS}
-      - MONERO_VIEW_KEY=${MONERO_VIEW_KEY}
       - PAYOUT_SCAN_HEIGHT=${PAYOUT_SCAN_HEIGHT:-auto}
       - PAYOUT_SCAN_GRACE_SEC=${PAYOUT_SCAN_GRACE_SEC:-86400}
     ports:
@@ -717,6 +716,9 @@ services:
       - DONATION_PERCENT=${DONATION_PERCENT:-0}
       - DONATION_TOR_ENABLED=${DONATION_TOR_ENABLED:-true}
       - XVB_DONATION_LEVEL=${XVB_DONATION_LEVEL:-auto}
+      - DONATION_ENABLED=${DONATION_ENABLED:-false}
+      - DONATION_PERCENT=${DONATION_PERCENT:-0}
+      - DONATION_TOR_ENABLED=${DONATION_TOR_ENABLED:-true}
       # Backup-stack warm-standby source (#249): the primary dashboard's read-only /api/xvb-standby
       # URL. Blank (default) = off; only a failover pair's backup sets it.
       - XVB_STANDBY_SOURCE=${XVB_STANDBY_SOURCE:-}
@@ -811,16 +813,9 @@ services:
       - HASHRATE_DROP_THRESHOLD_PCT=${HASHRATE_DROP_THRESHOLD_PCT:-50}
       - HASHRATE_DROP_MINUTES=${HASHRATE_DROP_MINUTES:-10}
       - TELEGRAM_COMMANDS_ENABLED=${TELEGRAM_COMMANDS_ENABLED:-false}
-      # --- Operator alerts: webhook + ntfy sinks (#380) ---
-      # Push-only siblings of the Telegram alerter: every alert also POSTs as JSON to each
-      # webhook URL and as plain text to the ntfy topic URL. Off by default (no URLs). The
-      # URLs and the ntfy token are secrets sourced from the owner-only .env and never logged.
-      # NOTIFY_TOR keeps the POSTs on the bridge Tor SOCKS (default), so endpoints see a Tor
-      # exit, not the host IP; false is the LAN/self-hosted carve-out. See docs/telegram.md.
       - NOTIFY_WEBHOOK_URLS=${NOTIFY_WEBHOOK_URLS:-}
       - NTFY_URL=${NTFY_URL:-}
       - NTFY_TOKEN=${NTFY_TOKEN:-}
-      - NOTIFY_TOR=${NOTIFY_TOR:-true}
     healthcheck:
       # HTTP liveness (#904): HEAD /api/state against the app's fixed loopback bind — a 200
       # proves the server answers where Caddy proxies AND that state assembly works, the state a
@@ -937,7 +932,7 @@ services:
   # Bridges the local 127.0.0.1 application binding to the LAN
   # Serves HTTPS or HTTP depending on configuration
   caddy:
-    image: caddy:2.11.7@sha256:36c24ad91a7ff7bc4c87fe22bfa8df3c4b18da0773d73fc12ee2c52b98c0bb7e
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     container_name: caddy
     # Memory ceiling (#132 — see monerod). Reverse proxy + local TLS only (~13 MiB observed).
     mem_limit: 128m
@@ -1002,6 +997,8 @@ volumes:
 # Delivering the view key this way (not via `environment:`) keeps it out of `docker inspect` — the acceptance
 # criterion that separates #462 from #381 (Tari has no JSON-import path to hide the key behind).
 secrets:
+  monero_view_key:
+    file: ${MONERO_VIEW_KEY_FILE:-./data/monero-view-key.secret}
   tari_wallet_secret:
     file: ${TARI_WALLET_SECRET_FILE:-./data/tari-wallet-secret.env}
 

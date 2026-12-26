@@ -113,7 +113,7 @@ export class RigInspector extends WorkerInspect {
     if (!detail.editable)
       return html`<h3>Manage this rig</h3>
         <p>Managing is separate from mining: this rig keeps mining either way. After you apply, the form confirms the saved entry; managed telemetry appears after the next poll of the rig.</p>
-        <${AdoptRigForm} name=${this.props.name} ip=${detail.ip} onAdopted=${() => this.load()} />`;
+        <${AdoptRigForm} name=${this.props.name} ip=${detail.ip} rigId=${detail.rig_id} onAdopted=${() => this.load()} />`;
     const { mode, tableEdits, editText, jsonError, busy, result } = this.state;
     return html`<h3>Update this rig</h3>
       ${

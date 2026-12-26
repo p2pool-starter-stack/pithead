@@ -225,6 +225,21 @@ out="$(RUNNING_CONTAINERS="monerod" CURL_RC=7 PATH="$DRBIN:$PATH" run_sourced "$
 assert_contains "monerod sync: RPC silent -> info skip" "$out" "did not answer"
 out="$(RUNNING_CONTAINERS="" PATH="$DRBIN:$PATH" run_sourced "$SANDBOX" check_monerod_synchronized 2>&1)"
 assert_eq "monerod sync: no container -> silent skip" "$out" ""
+mkdir -p "$SANDBOX/authbin"
+cat >"$SANDBOX/authbin/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"${0%/*}/args.log"
+cat >>"${0%/*}/stdin.log"
+printf '%s' "${CURL_BODY:-}"
+EOF
+chmod +x "$SANDBOX/authbin/curl"
+printf 'MONERO_NODE_USERNAME=op\nMONERO_NODE_PASSWORD=pw-S3cret\n' >"$SANDBOX/.env"
+RUNNING_CONTAINERS="monerod" CURL_BODY='{"status":"OK","synchronized":true}' PATH="$SANDBOX/authbin:$DRBIN:$PATH" \
+    run_sourced "$SANDBOX" check_monerod_synchronized </dev/null >/dev/null 2>&1
+assert_contains "monerod sync: both node probes ran" "$(cat "$SANDBOX/authbin/args.log")" "/json_rpc"
+assert_not_contains "monerod sync: the node login is not in curl's arguments" "$(cat "$SANDBOX/authbin/args.log")" "pw-S3cret"
+assert_eq "monerod sync: both node probes read the login on standard input" "$(grep -c '^user = "op:pw-S3cret"$' "$SANDBOX/authbin/stdin.log")" "2"
+rm -rf "$SANDBOX/authbin" "$SANDBOX/.env"
 
 echo "== unit: clock_sync_status (mining is time-sensitive) =="
 # doctor's NTP check classifies timedatectl's NTPSynchronized: yes→synced, no→unsynced, else unknown.
@@ -251,8 +266,7 @@ echo "== unit: check_disk_grouped (mocked df) =="
 # A df stub on PATH so check_disk_grouped sees a scripted filesystem layout. DF_MAP maps each path
 # df is queried for to a mount point ("path=mount" space-separated): the data dirs (disk_fs_mount
 # resolves the mount from these) AND the mount points themselves (check_disk_grouped reads free
-# space via the mount, not the possibly-missing dir — #179). DF_AVAIL_KB / DF_AVAIL_H give the
-# (single) free figure every mount reports. Real temp dirs make disk_fs_mount resolve without walking up.
+# space via the mount, not the possibly-missing dir — #179). DF_AVAIL_KB / DF_AVAIL_H give the one free figure.
 DISK="$SANDBOX/disk"
 mkdir -p "$DISK/bin"
 cat >"$DISK/bin/df" <<'EOF'
@@ -265,7 +279,8 @@ for kv in $DF_MAP; do [ "${kv%%=*}" = "$path" ] && mount="${kv#*=}"; done
 echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
 if [ "$human" = 1 ]; then echo "src 9 9 ${DF_AVAIL_H} 1% $mount"; else echo "src 9 9 ${DF_AVAIL_KB} 1% $mount"; fi
 EOF
-chmod +x "$DISK/bin/df"
+printf '#!/bin/sh\nexit 7\n' >"$DISK/bin/curl"
+chmod +x "$DISK/bin/df" "$DISK/bin/curl"
 DM="$DISK/data"
 mkdir -p "$DM/monero" "$DM/tari" "$DM/p2pool" "$DM/dashboard" "$DM/tor"
 md="$DM/monero" td="$DM/tari" pd="$DM/p2pool" dd="$DM/dashboard" rd="$DM/tor"

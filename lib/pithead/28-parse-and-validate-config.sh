@@ -121,6 +121,13 @@ parse_and_validate_config() {
         [ "$(profile_name)" != privacy ] || PAYOUT_NODE_PROXY="${NETWORK_PREFIX}.25:9050"
     fi
     TOR_EGRESS_FIREWALL=$(normalize_bool "$(config_bool '.network.tor_egress_firewall' true)")
+    if [ "$TOR_EGRESS_FIREWALL" != true ] && is_appliance; then
+        if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ]; then
+            error "network.tor_egress_firewall=false is not allowed on the appliance: outbound traffic is Tor only. Remove the key or set it to true."
+        fi
+        warn "network.tor_egress_firewall=false is not allowed on the appliance: the firewall stays enforced. Remove the key or set it to true in config.json."
+        TOR_EGRESS_FIREWALL=true
+    fi
     # Tor guard self-heal (#424); OPT-IN, default off — a tor restart drops all circuits, so the
     # stack never restarts its privacy boundary unbidden. Renders to .env for the dashboard,
     # which owns the probe/restart loop (dashboard .../service/tor_heal.py).
@@ -145,14 +152,11 @@ parse_and_validate_config() {
     if [ "$MONERO_MODE" == "remote" ]; then
         MONERO_REMOTE_HOST=$(jq -r '.monero.remote.host // empty' "$CONFIG_FILE")
         [ -n "$MONERO_REMOTE_HOST" ] || error "monero.mode is \"remote\" but monero.remote.host is not set in $CONFIG_FILE."
-        is_valid_host "$MONERO_REMOTE_HOST" || error "monero.remote.host must be a hostname or IP literal (letters, digits, and . : _ - only, ≤253 chars). Got \"$MONERO_REMOTE_HOST\"."
+        validate_monero_remote_host
         MONERO_REMOTE_RPC_PORT=$(jq -r '.monero.remote.rpc_port // 18081' "$CONFIG_FILE")
         is_valid_port "$MONERO_REMOTE_RPC_PORT" || error "monero.remote.rpc_port must be a TCP port 1–65535. Got \"$MONERO_REMOTE_RPC_PORT\"."
         MONERO_REMOTE_ZMQ_PORT=$(jq -r '.monero.remote.zmq_port // 18083' "$CONFIG_FILE")
         is_valid_port "$MONERO_REMOTE_ZMQ_PORT" || error "monero.remote.zmq_port must be a TCP port 1–65535. Got \"$MONERO_REMOTE_ZMQ_PORT\"."
-        if [ "$PAYOUT_CONFIRM_ENABLED" = true ] && [ "$(profile_name)" = privacy ] && payout_host_off_tor "$MONERO_REMOTE_HOST"; then
-            error "monero.view_key is set but the Privacy profile scans payouts only through Tor, and Tor cannot reach monero.remote.host \"$MONERO_REMOTE_HOST\" (private or local address). Use a publicly reachable node, switch profile, or unset monero.view_key."
-        fi
     fi
     validate_monero_backups
     if [ "$TARI_MODE" == "remote" ]; then
@@ -174,6 +178,8 @@ parse_and_validate_config() {
     migrate_legacy_workers
     migrate_removed_telegram_control
     migrate_telegram_alert_level
+    migrate_removed_config_keys
+    migrate_xvb_na_endpoint
     validate_worker_endpoints
     validate_energy_config
 
@@ -272,6 +278,14 @@ parse_and_validate_config() {
     for d in "$MONERO_DIR" "$TARI_DIR" "$P2POOL_DIR" "$TOR_DATA_DIR" "$DASHBOARD_DIR" "$CLEARNET_STATE_DIR" "$CONTROL_DIR" "$CADDY_LOG_DIR" "$PROXY_TLS_DIR"; do
         assert_safe_dir "$d"
     done
+    local _dk _dj _dirs=("$MONERO_DIR" "$TARI_DIR" "$P2POOL_DIR" "$TOR_DATA_DIR" "$DASHBOARD_DIR") _keys=(monero.data_dir tari.data_dir p2pool.data_dir tor.data_dir dashboard.data_dir)
+    for _dk in "${!_dirs[@]}"; do
+        for _dj in "${!_dirs[@]}"; do
+            [ "$_dk" -lt "$_dj" ] || continue
+            [[ "${_dirs[_dk]%/}/" == "${_dirs[_dj]%/}/"* || "${_dirs[_dj]%/}/" == "${_dirs[_dk]%/}/"* ]] || continue
+            error "${_keys[_dk]} (${_dirs[_dk]}) and ${_keys[_dj]} (${_dirs[_dj]}) overlap — one data directory is inside the other; reset or removal of one would destroy the other."
+        done
+    done
 
     DASHBOARD_HOST=$(resolve_default "$(config_get .dashboard.host)" "")
     if [ -n "$DASHBOARD_HOST" ] && ! is_valid_host "$DASHBOARD_HOST"; then
@@ -285,8 +299,7 @@ parse_and_validate_config() {
     if [ -n "$HOST_PORT" ] && ! is_valid_port "$HOST_PORT"; then
         error "dashboard.port must be a whole number between 1 and 65535, or \"auto\" (got \"$HOST_PORT\")."
     fi
-    # Ensure a strict true/false string is returned, defaulting to true
-    DASHBOARD_SECURE=$(jq -r 'if .dashboard.secure != null then .dashboard.secure | tostring else "true" end' "$CONFIG_FILE")
+    DASHBOARD_SECURE=$(normalize_bool "$(config_bool '.dashboard.secure' true)")
     # Deliberate opt-in to serving the dashboard on a globally-routable address. Default false:
     # the appliance auto-publishes every address it holds, and on any network passing IPv6 through
     # that silently included a public one. The supported off-LAN route is the onion service.
@@ -312,16 +325,17 @@ parse_and_validate_config() {
         if ! printf '%s' "$DASHBOARD_AUTH_USER" | grep -qE '^[A-Za-z0-9._@-]{1,64}$'; then
             error "dashboard.auth.username must be 1–64 chars of letters, digits, and . _ @ - (got \"$DASHBOARD_AUTH_USER\")."
         fi
-        if ! printf '%s' "$dash_pw" | grep -qE '^[[:print:]]{8,128}$' || printf '%s' "$dash_pw" | grep -q '"'; then
-            error "dashboard.auth.password must be 8–128 printable characters with no double-quotes."
+        if ! printf '%s' "$dash_pw" | jq -Rse 'length >= 8 and length <= 128 and (contains("\"") | not)' >/dev/null; then
+            error "dashboard.auth.password must be 8–128 characters (letters, digits, and symbols including non-ASCII are fine; no control characters or double-quotes)."
         fi
         DASHBOARD_AUTH_PW_FP=$(printf '%s' "$dash_pw" | sha256_hex)
         local prev_fp prev_hash
         prev_fp=$(env_get DASHBOARD_AUTH_PW_FP)
         prev_hash=$(env_get DASHBOARD_AUTH_HASH_B64)
         if [ "$DASHBOARD_AUTH_PW_FP" = "$prev_fp" ] && [ -n "$prev_hash" ]; then
-            DASHBOARD_AUTH_HASH_B64="$prev_hash" # password unchanged — keep the stable hash
+            DASHBOARD_AUTH_HASH_B64="$prev_hash"
         else
+            require_hashable_password "$dash_pw"
             DASHBOARD_AUTH_HASH_B64=$(caddy_hash_password_b64 "$dash_pw") ||
                 error "Could not hash dashboard.auth.password (is Docker running and the Caddy image pulled? Run '$0 setup' first)."
         fi
@@ -350,12 +364,10 @@ parse_and_validate_config() {
         if [ -z "$dash_pw" ]; then
             error "dashboard.onion.enabled is true but dashboard.auth.password is empty. Publishing the dashboard as a Tor onion exposes a control panel at a stable address — it must sit behind a login. Set a strong dashboard.auth.password (16+ characters) and re-run."
         fi
-        if [ "$(printf '%s' "$dash_pw" | wc -c)" -lt 16 ]; then
+        if ! printf '%s' "$dash_pw" | jq -Rse 'length >= 16' >/dev/null; then
             error "dashboard.auth.password must be at least 16 characters when dashboard.onion.enabled is true (a published .onion is online-brute-forceable and per-IP throttling is meaningless over Tor). Use a passphrase."
         fi
-        # Reject obviously weak 16+ char choices the length floor alone would pass: a single repeated
-        # character, or a well-known weak pattern. Not a full dictionary — the floor handles the rest.
-        if [ "$(printf '%s' "$dash_pw" | fold -w1 | sort -u | wc -l | tr -d ' ')" -eq 1 ]; then
+        if printf '%s' "$dash_pw" | jq -Rse 'explode | unique | length == 1' >/dev/null; then
             error "dashboard.auth.password is a single repeated character — choose a real passphrase."
         fi
         case "$(printf '%s' "$dash_pw" | tr 'A-Z' 'a-z')" in

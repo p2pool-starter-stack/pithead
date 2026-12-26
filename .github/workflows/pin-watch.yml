@@ -37,14 +37,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
-          # NOT `set -e`: a non-zero exit here means "one or more lookups could not run", which is
-          # a result to publish, not a reason to skip publishing it. The exit code is carried to
-          # the last step instead, so a watcher that could not do its job says so in the artefact
-          # a human reads AND fails the run.
-          bash scripts/watch/pin-watch.sh >report.md
-          rc=$?
-          # An empty report is itself a failure to report — never publish silence.
-          [ -s report.md ] || { echo "The pin watcher produced no report at all — see the run log." >report.md; rc=1; }
+          rc=0
+          bash scripts/watch/pin-watch-report.sh report.md || rc=$?
           echo "rc=$rc" >>"$GITHUB_OUTPUT"
       - name: Publish it to this lane's tracking issue
         env:
@@ -80,8 +74,7 @@ jobs:
           Review the component upgrade issues and newer Tari prereleases before changing pins.
           BODY
           )
-          n=$(gh issue list --state open --limit 200 --json number,title \
-            --jq "map(select(.title == \"$TITLE\")) | .[0].number // empty")
+          n=$(bash scripts/watch/find-open-issue.sh "$TITLE")
           if [ "$RC" != "0" ] && [ -n "$n" ]; then
             prev=$(gh issue view "$n" --json body --jq .body | grep -a "^_Last fully successful check:" || true)
             if [ -n "$prev" ]; then
@@ -99,5 +92,3 @@ jobs:
         run: |
           echo "::error::one or more upstream checks or upgrade issue actions failed; see the report and run log"
           exit 1
-      - name: Check third-party image pins against their registries
-        run: bash scripts/release/resolve-pins.sh

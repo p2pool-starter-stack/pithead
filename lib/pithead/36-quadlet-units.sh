@@ -1,10 +1,6 @@
 render_quadlet_units() (
     local envf="$1" outdir="$2"
-    [ -f "$envf" ] || error "render-quadlet: env file not found: $envf"
-    umask 077
-    mkdir -p "$outdir"
-    chmod 0700 "$outdir"
-    find "$outdir" -maxdepth 1 -type f \( -name '*.container' -o -name '*.network' \) -exec chmod 0600 {} +
+    quadlet_refuse_control_chars "$envf"
     _qenv() { env_get_file "$envf" "$1"; }
     _qenvq() {
         local v
@@ -14,17 +10,19 @@ render_quadlet_units() (
         v=${v//%/%%}
         printf '"%s=%s"' "$1" "$v"
     }
-    # Every emitted unit has run on the bench (render-then-prove): the remote set in the #78
-    # spike, the local-node units 2026-07-24, and the payout-wallet units the same day (real
-    # throwaway monero wallet; tari view-only wallet on a canonical scalar). A new profile or
-    # service starts life refused here until it has a bench run behind it.
-    local profiles tor_profiles reg ver prefix subnet
+    local profiles tor_profiles reg ver prefix subnet composef
     profiles=$(_qenv COMPOSE_PROFILES)
     tor_profiles=$(_qenv TOR_COMPOSE_PROFILES)
     reg=$(_qenv PITHEAD_REGISTRY)
     ver=$(_qenv STACK_VERSION)
+    [ -n "${reg:=${PITHEAD_REGISTRY:-}}" ] && [ -n "${ver:=${STACK_VERSION:-}}" ] || error "render-quadlet: PITHEAD_REGISTRY and STACK_VERSION need build provenance or nonempty env-file values."
     prefix=$(_qenv NETWORK_PREFIX)
     subnet=$(_qenv NETWORK_SUBNET)
+    umask 077
+    quadlet_require_compose_images "$profiles"
+    mkdir -p "$outdir"
+    chmod 0700 "$outdir"
+    find "$outdir" -maxdepth 1 -type f \( -name '*.container' -o -name '*.network' \) -exec chmod 0600 {} +
     cat >"$outdir/mining.network" <<EOF
 [Network]
 NetworkName=mining_net
@@ -111,7 +109,7 @@ After=tor.service
 Requires=tor.service
 [Container]
 ContainerName=tari
-Image=ghcr.io/tari-project/minotari_node:v6.0.1-pre.0-mainnet@sha256:23ce381b74e48cf67677dfe85c800daf54a155a610c595c94b16db6b186950ec
+Image=$(_qcompose_image tari)
 Network=mining.network
 IP=$prefix.27
 User=1000:1000
@@ -143,7 +141,6 @@ WantedBy=multi-user.target
 EOF
         ;;
     esac
-
     case ",$profiles," in
     *,payout_confirm,*)
         cat >"$outdir/wallet-rpc.container" <<EOF
@@ -156,8 +153,9 @@ Image=$reg/pithead-monero:$ver
 Network=mining.network
 IP=$prefix.30
 Entrypoint=/usr/local/bin/wallet-entrypoint.sh
-Environment=$(_qenvq MONERO_NODE_USERNAME) $(_qenvq MONERO_NODE_PASSWORD) $(quadlet_wallet_node "$profiles" "$prefix") WALLET_RPC_USERNAME=wallet $(_qenvq WALLET_RPC_PASSWORD) $(_qenvq MONERO_WALLET_ADDRESS) $(_qenvq MONERO_VIEW_KEY) $(_qenvq PAYOUT_SCAN_HEIGHT)
+Environment=$(_qenvq MONERO_NODE_USERNAME) $(_qenvq MONERO_NODE_PASSWORD) $(quadlet_wallet_node "$profiles" "$prefix") WALLET_RPC_USERNAME=wallet $(_qenvq WALLET_RPC_PASSWORD) $(_qenvq MONERO_WALLET_ADDRESS) $(_qenvq PAYOUT_SCAN_HEIGHT)
 Volume=pithead-wallet-data:/home/ubuntu/wallets
+Volume=$(_qenv MONERO_VIEW_KEY_FILE):/run/secrets/monero_view_key:ro
 Tmpfs=/tmp:size=16m,mode=1777
 PublishPort=127.0.0.1:18082:18082
 ReadOnly=true
@@ -187,7 +185,7 @@ After=tari.service
 Requires=tari.service
 [Container]
 ContainerName=tari-wallet
-Image=ghcr.io/tari-project/minotari_console_wallet:v6.0.1-pre.0-mainnet@sha256:6f1f7d8990d304466f70a0379dcef4825c29b785c10d7fc7dff4d89163ed1b9d
+Image=$(_qcompose_image tari-wallet)
 Network=mining.network
 IP=$prefix.31
 User=0:0
@@ -294,7 +292,7 @@ EOF
 Description=pithead caddy
 [Container]
 ContainerName=caddy
-Image=docker.io/library/caddy:2.11.7@sha256:36c24ad91a7ff7bc4c87fe22bfa8df3c4b18da0773d73fc12ee2c52b98c0bb7e
+Image=$(_qcompose_image caddy)
 Network=host
 Volume=$(_qenv QUADLET_CADDYFILE):/etc/caddy/Caddyfile:ro
 Volume=pithead-caddy-data:/data
@@ -319,7 +317,7 @@ EOF
 Description=pithead read socket proxy
 [Container]
 ContainerName=docker-proxy
-Image=docker.io/tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+Image=$(_qcompose_image docker-proxy)
 Network=proxy.network
 Environment=CONTAINERS=1 LOGS=1
 Volume=$proxy_sock:/var/run/docker.sock:ro
@@ -340,9 +338,9 @@ EOF
 Description=pithead control socket proxy
 [Container]
 ContainerName=docker-control
-Image=docker.io/tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459
+Image=$(_qcompose_image docker-control)
 Network=proxy.network
-Environment=CONTAINERS=1 POST=1 ALLOW_START=1 ALLOW_STOP=1
+Environment=POST=1 ALLOW_START=1 ALLOW_STOP=1
 Volume=$proxy_sock:/var/run/docker.sock:ro
 Tmpfs=/run
 Tmpfs=/tmp
@@ -375,7 +373,7 @@ ContainerName=dashboard
 Environment=$(_qenvq PROXY_STRATUM_PASSWORD) $(_qenvq PROXY_STRATUM_TLS) $(_qenvq STRATUM_TLS_FINGERPRINT)
 Image=$reg/pithead-dashboard:$ver
 Network=host
-Environment=$(_qenvq PITHEAD_PROFILE) $(_qenvq HOST_IP) $(_qenvq TZ DASHBOARD_TZ) $(_qenvq TARI_EXPLORER_URL) $(_qenvq MONERO_NODE_HOST) $(_qenvq MONERO_RPC_URL) $(_qenvq MONERO_BACKUP_NODES) $(_qenvq MONERO_ZMQ_PORT) $(_qenvq MONERO_NODE_USERNAME) $(_qenvq MONERO_NODE_PASSWORD) $(_qenvq MONERO_PRUNE) $(_qenvq MONERO_CLEARNET_SYNC) $(_qenvq TARI_CLEARNET_SYNC) CLEARNET_STATE_DIR=/clearnet-state $(_qenvq TOR_EGRESS_FIREWALL) $(_qenvq TOR_AUTO_HEAL) $(_qenvq P2POOL_CLEARNET) $(_qenvq P2POOL_URL) $(_qenvq MONERO_WALLET_ADDRESS) $(_qenvq TARI_WALLET_ADDRESS) $(_qenvq STRATUM_PORT) $(_qenvq STRATUM_BIND) $(_qenvq TARI_REQUIRED) $(_qenvq TARI_GRPC_ADDRESS) $(_qenvq XVB_ENABLED) $(_qenvq XVB_TOR_ENABLED) $(_qenvq XVB_DONATION_LEVEL) PROXY_HOST=$prefix.29 $(_qenvq PROXY_API_PORT) $(_qenvq PROXY_AUTH_TOKEN) DOCKER_PROXY_URL=tcp://127.0.0.1:12375 DOCKER_CONTROL_URL=tcp://127.0.0.1:12376 LOCAL_MONERO_HOST=$prefix.26 MINING_NET_CIDR=$subnet TOR_SOCKS_PROXY=socks5h://$prefix.25:9050${payout_env} $(_qenvq DASHBOARD_CHECK_UPDATES) $(_qenvq DASHBOARD_CONTROL_ENABLED) $(_qenvq DASHBOARD_MODE) $(_qenvq PITHEAD_DIAG_CONTAINERS) $(_qenvq DASHBOARD_FAIL_CLOSED) $(_qenvq DASHBOARD_ONION_ENABLED) $(_qenvq DASHBOARD_ONION_ADDRESS) $(_qenvq DASHBOARD_ONION_CLIENT_AUTH) $(_qenvq TELEGRAM_LEVEL)
+Environment=$(_qenvq PITHEAD_PROFILE) $(_qenvq HOST_IP) $(_qenvq TZ DASHBOARD_TZ) $(_qenvq TARI_EXPLORER_URL) $(_qenvq MONERO_NODE_HOST) $(_qenvq MONERO_RPC_URL) $(_qenvq MONERO_BACKUP_NODES) $(_qenvq MONERO_ZMQ_PORT) $(_qenvq MONERO_NODE_USERNAME) $(_qenvq MONERO_NODE_PASSWORD) $(_qenvq MONERO_PRUNE) $(_qenvq MONERO_CLEARNET_SYNC) $(_qenvq TARI_CLEARNET_SYNC) CLEARNET_STATE_DIR=/clearnet-state $(_qenvq TOR_EGRESS_FIREWALL) $(_qenvq TOR_AUTO_HEAL) $(_qenvq P2POOL_CLEARNET) $(_qenvq P2POOL_URL) $(_qenvq MONERO_WALLET_ADDRESS) $(_qenvq TARI_WALLET_ADDRESS) $(_qenvq STRATUM_PORT) $(_qenvq STRATUM_BIND) $(_qenvq TARI_REQUIRED) $(_qenvq TARI_GRPC_ADDRESS) $(_qenvq XVB_ENABLED) $(_qenvq XVB_TOR_ENABLED) $(_qenvq XVB_DONATION_LEVEL) $(_qenvq DONATION_ENABLED) $(_qenvq DONATION_PERCENT) $(_qenvq DONATION_TOR_ENABLED) PROXY_HOST=$prefix.29 $(_qenvq PROXY_API_PORT) $(_qenvq PROXY_AUTH_TOKEN) DOCKER_PROXY_URL=tcp://127.0.0.1:12375 DOCKER_CONTROL_URL=tcp://127.0.0.1:12376 LOCAL_MONERO_HOST=$prefix.26 MINING_NET_CIDR=$subnet TOR_SOCKS_PROXY=socks5h://$prefix.25:9050${payout_env} $(_qenvq DASHBOARD_CHECK_UPDATES) $(_qenvq DASHBOARD_CONTROL_ENABLED) $(_qenvq DASHBOARD_MODE) $(_qenvq PITHEAD_DIAG_CONTAINERS) $(_qenvq DASHBOARD_FAIL_CLOSED) $(_qenvq DASHBOARD_ONION_ENABLED) $(_qenvq DASHBOARD_ONION_ADDRESS) $(_qenvq DASHBOARD_ONION_CLIENT_AUTH) $(_qenvq TELEGRAM_LEVEL)
 Environment=$(_qenvq TARI_MODE)
 Volume=$(_qenv P2POOL_DATA_DIR)/stats:/app/stats:ro
 Volume=$(_qenv DASHBOARD_DATA_DIR):/data

@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 CHECKS = (
+    ("appliance-firewall-optout", "check_appliance_firewall_optout"),
     ("clearnet-initial-sync", "check_clearnet_initial_sync"),
     ("clock-sync", "doctor"),
     ("container-engine", "doctor"),
@@ -11,6 +12,7 @@ CHECKS = (
     ("container-restarts", "check_container_restarts"),
     ("container-status", "doctor"),
     ("control-units", "check_control_units"),
+    ("coreutils", "check_coreutils"),
     ("cpu-avx2", "doctor"),
     ("dashboard-answers", "check_dashboard_answers"),
     ("dashboard-certificate", "check_appliance_cert"),
@@ -28,6 +30,7 @@ CHECKS = (
     ("disk-space", "check_disk_grouped"),
     ("environment-file", "doctor"),
     ("free-ram", "doctor"),
+    ("host-egress-audit", "check_host_egress_audit"),
     ("hugepages", "check_hugepages_reserved"),
     ("hugepages-degraded", "check_hugepages_degraded"),
     ("lan-guard", "check_lan_guard"),
@@ -36,6 +39,7 @@ CHECKS = (
     ("memory-platform", "doctor"),
     ("monero-address-type", "doctor"),
     ("monero-chain", "check_monero_chain"),
+    ("monero-remote-host", "check_monero_remote_host"),
     ("monerod-peers-and-tip", "monerod_peers_and_tip"),
     ("monerod-synchronized", "check_monerod_synchronized"),
     ("node-onion-address", "doctor"),
@@ -63,6 +67,7 @@ STUB_IDS = (
     "container-restarts",
     "container-status",
     "control-units",
+    "coreutils",
     "cpu-avx2",
     "dashboard-answers",
     "data-directories",
@@ -74,6 +79,7 @@ STUB_IDS = (
     "disk-space",
     "environment-file",
     "free-ram",
+    "host-egress-audit",
     "hugepages",
     "monero-address-type",
     "node-onion-address",

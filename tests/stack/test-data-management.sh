@@ -17,7 +17,7 @@ control_config mini
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 EVIL_DIR="$SANDBOX/other-service-vol/monero" # absolute, NOT blocklisted, NOT under $C/data
 preview_move() {                             # <monero.data_dir>
-    jq -n --arg w "$WALLET" --arg id "$UUID7" --arg dd "$1" '{id:$id,action:"preview",actor:"admin",config:{
+    jq -n --arg w "$CFG_VECTOR_XMR" --arg id "$UUID7" --arg dd "$1" '{id:$id,action:"preview",actor:"admin",config:{
         monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",data_dir:$dd},
         tari:{mode:"local",wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"mini"},
         dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS/$UUID7.json"
@@ -60,8 +60,15 @@ DASHBOARD_ROOT="$(run_sourced "$C" env_get_file "$C/.env" DASHBOARD_DATA_DIR)"
 CONTROL_ROOT="$(run_sourced "$C" env_get_file "$C/.env" CONTROL_DIR)"
 CLEARNET_ROOT="$(run_sourced "$C" env_get_file "$C/.env" CLEARNET_STATE_DIR)"
 mkdir -p "$DASHBOARD_ROOT" "$CONTROL_ROOT/requests" "$CLEARNET_ROOT" "$C/data/symlink-target"
+ln -s "$C/data/symlink-target" "$DASHBOARD_ROOT/pivot"
+preview_move "$DASHBOARD_ROOT/pivot/monero"
+assert_eq "a monero dir under the dashboard dir is refused at preview" \
+    "$(jq -r '.status' "$RESULTS/$UUID7.json" 2>/dev/null)" "rejected"
+assert_contains "the dashboard-dir refusal names the overlap" \
+    "$(jq -r '.log' "$RESULTS/$UUID7.json" 2>/dev/null)" "overlap"
+rm -f "$DASHBOARD_ROOT/pivot"
 WRITABLE_CASE=0
-for WRITABLE_ROOT in "$DASHBOARD_ROOT" "$CONTROL_ROOT/requests" "$CLEARNET_ROOT"; do
+for WRITABLE_ROOT in "$CONTROL_ROOT/requests" "$CLEARNET_ROOT"; do
     WRITABLE_CASE=$((WRITABLE_CASE + 1))
     ln -s "$C/data/symlink-target" "$WRITABLE_ROOT/pivot"
     preview_move "$WRITABLE_ROOT/pivot/monero"
@@ -90,12 +97,40 @@ assert_eq "a first dashboard.data_dir render promises no carry" \
     "$(run_sourced "$C" describe_change DASHBOARD_DATA_DIR "" "$C/data/dashboard")" \
     "CONFIRM	DASHBOARD_DATA_DIR: unset → $C/data/dashboard — the dashboard keeps its database here."
 preview_dashboard_move "$C/data"
-printf '{"id":"%s","action":"commit","actor":"admin","confirm":"APPLY"}\n' "$UUID7" >"$REQS/$UUID7.json"
-run_pending >/dev/null
 assert_eq "dashboard cannot mount the shared data ancestor" \
     "$(jq -r '.status' "$RESULTS/$UUID7.json")" "rejected"
 assert_contains "shared data ancestor refusal names the overlap" \
-    "$(jq -r '.error' "$RESULTS/$UUID7.json")" "overlap"
+    "$(jq -r '.log' "$RESULTS/$UUID7.json")" "overlap"
+for OS_UPDATE_CASE in "$C/data/staging/os-update" "$C/data/staging/os-update/dashboard" "$C/data/staging" "$C/data/os-update"; do
+    export PITHEAD_OS_UPDATE_DIR="$C/data/staging/os-update"
+    [ "$OS_UPDATE_CASE" != "$C/data/os-update" ] || unset PITHEAD_OS_UPDATE_DIR
+    preview_dashboard_move "$OS_UPDATE_CASE"
+    printf '{"id":"%s","action":"commit","actor":"admin","confirm":"APPLY"}\n' "$UUID7" >"$REQS/$UUID7.json"
+    run_pending >/dev/null
+    unset PITHEAD_OS_UPDATE_DIR
+    assert_eq "dashboard data folder overlapping the OS-update staging folder is refused" \
+        "$(jq -r '.status' "$RESULTS/$UUID7.json")" "rejected"
+    assert_contains "OS-update staging refusal names the folder" \
+        "$(jq -r '.error' "$RESULTS/$UUID7.json")" "os-update.staging"
+done
+for HOST_CASE in lan-guard.marker:lan-guard lan-guard.marker:lan-guard/dashboard firstboot.spool:firstboot firstboot.spool:firstboot/dashboard; do
+    preview_dashboard_move "$C/data/${HOST_CASE#*:}"
+    printf '{"id":"%s","action":"commit","actor":"admin","confirm":"APPLY"}\n' "$UUID7" >"$REQS/$UUID7.json"
+    run_pending >/dev/null
+    assert_eq "dashboard data folder overlapping a root-written host folder is refused" \
+        "$(jq -r '.status' "$RESULTS/$UUID7.json")" "rejected"
+    assert_contains "root-written host folder refusal names the folder" \
+        "$(jq -r '.error' "$RESULTS/$UUID7.json")" "${HOST_CASE%%:*}"
+done
+printf 'x\n' >"$C/data/plain-file"
+preview_dashboard_move "$C/data/plain-file"
+printf '{"id":"%s","action":"commit","actor":"admin","confirm":"APPLY"}\n' "$UUID7" >"$REQS/$UUID7.json"
+run_pending >/dev/null
+assert_eq "dashboard data folder that is an existing plain file is refused" \
+    "$(jq -r '.status' "$RESULTS/$UUID7.json")" "rejected"
+assert_contains "plain-file refusal says why" \
+    "$(jq -r '.error' "$RESULTS/$UUID7.json")" "not a folder"
+rm -f "$C/data/plain-file"
 TOR_ROOT="$(run_sourced "$C" env_get_file "$C/.env" TOR_DATA_DIR)"
 jq -n --slurpfile live "$C/config.json" --arg id "$UUID7" --arg old "$TOR_ROOT" --arg new "$C/data/tor-v2" \
     '{id:$id,action:"preview",actor:"admin",config:($live[0] | .dashboard.data_dir=$old | .tor.data_dir=$new)}' >"$REQS/$UUID7.json"
@@ -150,7 +185,7 @@ assert_contains "broad shared parent does not widen the allowlist" \
     "$(jq -r '.error' "$RESULTS/$UUID7.json")" "outside the stack data root"
 mv "$C/.env.before-broad-root" "$C/.env"
 # (5) The SAME path from the HOST shell still applies — the tighter rule is control-only.
-jq -n --arg w "$WALLET" --arg dd "$EVIL_DIR" '{monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",data_dir:$dd},
+jq -n --arg w "$CFG_VECTOR_XMR" --arg dd "$EVIL_DIR" '{monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",data_dir:$dd},
     tari:{mode:"local",wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"mini"},
     dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}' >"$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
@@ -162,7 +197,7 @@ echo "== black-box: a NON-destructive commit still proceeds with no token (#33) 
 # DEST/CONFIRM — it commits with no confirmation at all.
 control_config mini
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
-jq -n --arg w "$WALLET" --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:{
+jq -n --arg w "$CFG_VECTOR_XMR" --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},
     tari:{mode:"local",wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"nano"},
     dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS/$UUID3.json"

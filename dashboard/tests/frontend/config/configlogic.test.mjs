@@ -262,7 +262,7 @@ const NOTIFY_CFG = {
     bot_token: { __secret__: true },
     daily_summary_time: "08:00",
   },
-  notifications: { ntfy: { url: "https://ntfy.sh/x" }, tor: true },
+  notifications: { ntfy: { url: "https://ntfy.sh/x", token: { __secret__: true } } },
   healthchecks: { ping_url: { __secret__: true } },
 };
 
@@ -275,7 +275,7 @@ test("nestSection: notifications.* / healthchecks.* pull out into subgroups, res
     ["telegram.bot_token", "telegram.daily_summary_time"],
   );
   const byLabel = Object.fromEntries(subgroups.map((g) => [g.label, g.fields.map((f) => f.key)]));
-  assert.deepEqual(byLabel["ntfy / webhook"].sort(), ["notifications.ntfy.url", "notifications.tor"]);
+  assert.deepEqual(byLabel["ntfy / webhook"].sort(), ["notifications.ntfy.token", "notifications.ntfy.url"]);
   assert.deepEqual(byLabel.Healthchecks, ["healthchecks.ping_url"]);
 });
 

@@ -42,6 +42,7 @@ run_case() (
     stack_never_up_evidence() { return 1; }
     phase_coordinator_setup_again() { event "setup-again:$1:$2"; }
     _phase_reset_config() { event reset-config; }
+    _phase_reset_stack_stop() { event reset-stack-stop; }
     _phase_reset_slot() { event reset-slot; }
     it_skip_leg() { event "skip:$*"; }
     _reboot_wait() {
@@ -156,8 +157,8 @@ grep -Fq 'ok:/data SURVIVED the corrupt superblock' "$success"
 grep -Fq 'ok:the ESP wipe log did not grow (1 line(s)' "$success"
 grep -Fq 'ok:a genuinely new boot is silent' "$success"
 if grep -q '^direct-virsh:\|^bad:' "$success"; then exit 1; fi
-grep -E '^(reset-config$|reset-slot$|poweroff$|vm-state:1$|attach:|corrupt:|detach:|vm-start$|wait-ssh:300$|ok:/data SURVIVED|ok:the ESP wipe log did not grow|ok:a genuinely new boot is silent)' "$success" >"$work/success-order"
-printf '%s\n' reset-config reset-slot poweroff vm-state:1 \
+grep -E '^(reset-config$|reset-stack-stop$|reset-slot$|poweroff$|vm-state:1$|attach:|corrupt:|detach:|vm-start$|wait-ssh:300$|ok:/data SURVIVED|ok:the ESP wipe log did not grow|ok:a genuinely new boot is silent)' "$success" >"$work/success-order"
+printf '%s\n' reset-config reset-stack-stop reset-slot poweroff vm-state:1 \
     "attach:-P $work/success/loop $work/success/disk" \
     'corrupt:if=/dev/zero of='"$work/success/loop"'p4 bs=1 seek=1080 count=2 conv=notrunc' \
     "detach:-d $work/success/loop" vm-start wait-ssh:300 \

@@ -10,7 +10,7 @@ echo "== black-box: editable-allowlist commit round-trip, every key (#522) =="
 # through the approval gate and land in config.json — not just pass a describe_change unit check.
 # Fresh baseline with each tunable at a known value so every row below is a genuine single-key
 # env diff (pool flips P2POOL_FLAGS + P2POOL_PORT, both allowlisted).
-jq -n --arg w "$WALLET" '{
+jq -n --arg w "$CFG_VECTOR_XMR" '{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",mem_limit:"4g",prep_blocks_threads:4,prune:false},
     tari:{mode:"local",wallet_address:"'"$VALID_TARI"'",mem_limit:"3g"}, p2pool:{pool:"main"},
     xvb:{enabled:true,donation_level:"donor"}, telegram:{daily_summary_time:"08:00"},
@@ -81,7 +81,7 @@ roundtrip_confirm "MONERO_CLEARNET_SYNC" '.monero.clearnet_initial_sync=true' '.
 assert_eq "firewall on: MONERO_CLEARNET_SYNC remains selected" "$(env_now MONERO_CLEARNET_SYNC)" "true"
 assert_eq "firewall on: TARI_CLEARNET_SYNC remains selected" "$(env_now TARI_CLEARNET_SYNC)" "true"
 roundtrip_confirm "TARI_DATA_DIR" '.tari.data_dir="'"$C"'/data/tari2"' '.tari.data_dir' "$C/data/tari2"
-roundtrip_confirm "MONERO_OUT_PEERS" '.monero.out_peers=24' '.monero.out_peers' "24"
+roundtrip_confirm "MONERO_OUT_PEERS" '.monero.out_peers=32' '.monero.out_peers' "32"
 roundtrip_confirm "MONERO_DATA_DIR" '.monero.data_dir="'"$C"'/data/monero2"' '.monero.data_dir' "$C/data/monero2"
 roundtrip_confirm "P2POOL_DATA_DIR" '.p2pool.data_dir="'"$C"'/data/p2pool2"' '.p2pool.data_dir' "$C/data/p2pool2"
 roundtrip_confirm "TOR_DATA_DIR" '.tor.data_dir="'"$C"'/data/tor2"' '.tor.data_dir' "$C/data/tor2"
@@ -139,10 +139,8 @@ roundtrip_local_login "MONERO_NODE_PASSWORD" \
     '.monero.node_password' "os1924-pass" "os1924-user" "os1924-pass"
 rm -f "$C/Caddyfile.before-node-login"
 
-# On a remote chain, a password-only edit must authenticate with the STAGED login before config.json
-# moves: a deterministic 401 proves the shared trigger (without the login keys it commits, red).
 cp "$C/config.json" "$C/local.before-login-preflight.json"
-jq '.monero.mode="remote" | .monero.remote={host:"node.test",rpc_port:18081,zmq_port:18083}' \
+jq '.monero.mode="remote" | .monero.remote={host:"192.168.50.8",rpc_port:18081,zmq_port:18083}' \
     "$C/config.json" >"$C/remote.json"
 cp "$C/remote.json" "$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
@@ -201,7 +199,7 @@ echo "== black-box: node-endpoint keys ignore remote.* on a non-remote chain (#1
 # case can never be reached on a real config, because a non-remote chain's *.remote.* fields never
 # reach the render. That argument had nothing under tests/ pinning it; this does, against the
 # rendered .env rather than the render_env source.
-jq -n --arg w "$WALLET" '{
+jq -n --arg w "$CFG_VECTOR_XMR" '{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",
             remote:{host:"evil.example.com",rpc_port:9,zmq_port:9}},
     tari:{mode:"local",wallet_address:"'"$VALID_TARI"'",remote:{host:"evil.example.com",grpc_port:9}},
@@ -240,18 +238,15 @@ cp "$C/off.json" "$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 assert_eq "tari.remote.host is inert when tari.mode is off" "$(env_now TARI_GRPC_ADDRESS)" "172.28.0.27:18142"
 
-# THE FIRING CONTROL: the SAME remote fields DO move the render once the chain actually IS remote —
-# proving the assertions above pin inertness on a non-remote chain, not that render_env ignores
-# remote.* everywhere, which would pass this whole section having tested nothing.
-jq -n --arg w "$WALLET" '{
+jq -n --arg w "$CFG_VECTOR_XMR" '{
     monero:{mode:"remote",wallet_address:$w,node_username:"",node_password:"",
-            remote:{host:"evil.example.com",rpc_port:9,zmq_port:9}},
-    tari:{mode:"local",wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"evil.example.com",grpc_port:9}},
+            remote:{host:"192.168.50.9",rpc_port:9,zmq_port:9}},
+    tari:{wallet_address:"'"$VALID_TARI"'",mode:"remote",remote:{host:"evil.example.com",grpc_port:9}},
     p2pool:{pool:"main"},
     dashboard:{secure:true,host:"box.lan",
                auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}' >"$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
-assert_eq "the same monero.remote.host moves the render once remote (firing control)" "$(env_now MONERO_NODE_HOST)" "evil.example.com"
+assert_eq "the same monero.remote.host moves the render once remote (firing control)" "$(env_now MONERO_NODE_HOST)" "192.168.50.9"
 assert_eq "the same tari.remote.host moves the render once remote (firing control)" "$(env_now TARI_GRPC_ADDRESS)" "evil.example.com:9"
 
 jq --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:(. | .tari.remote.host="active-tari.example")}' "$C/config.json" >"$REQS/$UUID3.json"
@@ -347,7 +342,7 @@ SILENT_SPEND="$(printf 'c%.0s' $(seq 64))" # 64 hex — a well-formed Tari PUBLI
 echo "== black-box: a settable key is never invisible to the approval gate (#1929 follow-up) =="
 # Baseline with NO tari view key, so the spend key is the lone key the candidate moves and the
 # parser never looks at it.
-jq -n --arg w "$WALLET" '{
+jq -n --arg w "$CFG_VECTOR_XMR" '{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},
     tari:{mode:"local",wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"main"},
     dashboard:{secure:true,host:"box.lan",

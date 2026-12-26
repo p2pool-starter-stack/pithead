@@ -35,6 +35,7 @@ views.HOST_IP = "Unknown Host"
 header.detect_host_ipv4 = lambda: "100.68.38.126"
 # The host egress-status file (#2599) is absent here; pin the verified resting state.
 egress_status.egress_firewall_state = lambda *a, **k: egress_status.ENFORCED
+egress_status.STATUS_PATH = "/nonexistent/egress-status.json"
 # The dashboard onion (#1853) is read from the process environment at call time, so clear it:
 # otherwise this regenerates differently on a box that happens to have an onion provisioned.
 for _var in ("DASHBOARD_ONION_ENABLED", "DASHBOARD_ONION_ADDRESS", "DASHBOARD_ONION_CLIENT_AUTH"):
@@ -127,6 +128,7 @@ def _state_mgr():
     # Embedded directly in the payload (#249) — an unpinned MagicMock here is not JSON
     # serializable, unlike the list-shaped methods that iterate as empty. No standby held.
     sm.get_xvb_standby.return_value = None
+    sm.get_ping_failures.return_value = []
     return sm
 
 

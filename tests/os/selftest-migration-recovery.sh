@@ -205,6 +205,59 @@ for mode in advancing stalled malformed unhealthy; do
     if [ "$mode" = advancing ]; then expected=pass; else expected=fail; fi
     [ "$result" = "$expected" ] || fail "mining poll $mode"
 done
+for mode in persists late never writer_fails; do
+    (
+        SCRIPT_DIR=$HERE MIGRATION_SEED_POLLS=3
+        : >"$T/info"
+        : >"$T/polls"
+        ok() { :; }
+        bad() { :; }
+        info() { echo "$1" >>"$T/info"; }
+        sleep() { :; }
+        _ssh() {
+            case "$1" in
+            *'podman stop dashboard'*)
+                echo "$1" >"$T/writer"
+                [ "$mode" != writer_fails ] || {
+                    echo 'writer: boom'
+                    return 1
+                }
+                ;;
+            *'podman inspect dashboard'*) printf 'sha256:%064d\n' 7 ;;
+            *'podman exec dashboard'*)
+                echo x >>"$T/polls"
+                n=$(wc -l <"$T/polls")
+                echo "attempt $n: no snapshot row"
+                case "$mode" in
+                persists | writer_fails) return 0 ;;
+                late) [ "$n" -ge 3 ] ;;
+                *) return 1 ;;
+                esac
+                ;;
+            *'podman ps -a'*) echo 'Exited (1) 2 seconds ago' ;;
+            *) fail "unexpected seed query: $1" ;;
+            esac
+        }
+        if migration_seed_old; then rc=0; else rc=$?; fi
+        case "$mode" in
+        persists | late)
+            [ "$rc" -eq 0 ] || fail "seed $mode failed"
+            grep -q "podman inspect dashboard --format '{{range .Config.Env}}" "$T/writer" || fail 'writer does not read the dashboard environment'
+            grep -q -- '--env-file' "$T/writer" || fail 'writer does not receive the dashboard environment'
+            grep -q 'trap' "$T/writer" || fail 'writer leaves the environment file behind'
+            ;;
+        never)
+            [ "$rc" -ne 0 ] || fail 'seed without a snapshot passed'
+            grep -q 'no persisted snapshot after 3 polls; last exit 1, output: attempt 3: no snapshot row' "$T/info" || fail 'poll failure reason missing'
+            grep -q 'dashboard state: Exited (1) 2 seconds ago' "$T/info" || fail 'dashboard state missing'
+            ;;
+        writer_fails)
+            [ "$rc" -ne 0 ] || fail 'failed writer passed'
+            grep -q 'the old writer failed, ssh exit 1, output: writer: boom' "$T/info" || fail 'writer failure reason missing'
+            ;;
+        esac
+    )
+done
 unset -f date sleep _ssh
 # The real phase must not substitute remote readiness for any held-boot evidence.
 # shellcheck disable=SC2034 # sourced helpers read runner globals.

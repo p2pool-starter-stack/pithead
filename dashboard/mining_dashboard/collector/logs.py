@@ -15,9 +15,15 @@ from mining_dashboard.config.config import (
     LOCAL_MONERO_HOST,
     LOG_TAIL_LINES,
     MONERO_NODE_HOST,
+    MONERO_RPC_URL,
     NETWORK_STATS_PATH,
 )
-from mining_dashboard.helper.http import MAX_RESPONSE_BYTES, bounded_read
+from mining_dashboard.helper.http import (
+    MAX_RESPONSE_BYTES,
+    NoUsableProxy,
+    bounded_read,
+    refuse_direct_public,
+)
 
 logger = logging.getLogger("LogCollector")
 
@@ -59,7 +65,7 @@ def _log_cap(tail):
 _monero_client = MoneroClient()
 
 
-async def fetch_docker_logs(container_name, tail=None):
+async def fetch_docker_logs(container_name, tail=None, since=None):
     """
     Fetches logs from a container via the Docker Socket Proxy.
     Handles the Docker binary stream format (multiplexed stdout/stderr).
@@ -75,6 +81,8 @@ async def fetch_docker_logs(container_name, tail=None):
     # Docker Engine API: /containers/{id}/logs
     url = f"{base_url}/containers/{container_name}/logs"
     params = {"stdout": 1, "stderr": 1, "tail": tail}
+    if since is not None:
+        params["since"] = int(since)
 
     try:
         async with aiohttp.ClientSession() as session:
@@ -240,7 +248,10 @@ async def get_monero_sync_status():
     if rpc_status is not None:
         rpc_status["reachable"] = True
         return rpc_status
-    # P2Pool stats can remain stale after a remote outage. They are no proof of reachability.
+    try:
+        refuse_direct_public(MONERO_RPC_URL, None)
+    except NoUsableProxy:
+        return {"is_syncing": False, "reachable": True, "refused": True}
     status = await _get_remote_monero_sync_status()
     status["reachable"] = False
     return status

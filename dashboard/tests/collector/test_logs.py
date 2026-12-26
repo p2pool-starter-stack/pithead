@@ -1,6 +1,8 @@
 import struct
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 import mining_dashboard.collector.logs as logs
 from mining_dashboard.helper.http import MAX_RESPONSE_BYTES
 
@@ -85,6 +87,20 @@ class TestFetchDockerLogs:
         with patch.object(logs.aiohttp, "ClientSession", return_value=_AsyncCM(session)):
             out = await logs.fetch_docker_logs("monerod")
         assert out == ["hello"]
+
+    async def test_since_is_sent_to_the_engine(self):
+        session = MagicMock()
+        session.get.return_value = _AsyncCM(_FakeResp(200, _frame("hello")))
+        with patch.object(logs.aiohttp, "ClientSession", return_value=_AsyncCM(session)):
+            await logs.fetch_docker_logs("p2pool", tail=5, since=1234.9)
+        assert session.get.call_args.kwargs["params"]["since"] == 1234
+
+    async def test_since_is_omitted_by_default(self):
+        session = MagicMock()
+        session.get.return_value = _AsyncCM(_FakeResp(200, _frame("hello")))
+        with patch.object(logs.aiohttp, "ClientSession", return_value=_AsyncCM(session)):
+            await logs.fetch_docker_logs("monerod")
+        assert "since" not in session.get.call_args.kwargs["params"]
 
     async def test_non_200_returns_error(self):
         session = MagicMock()
@@ -269,6 +285,35 @@ class TestDispatch:
             ),
         ):
             assert await logs.get_monero_sync_status() == {"is_syncing": False, "reachable": False}
+
+    @pytest.mark.parametrize(
+        ("host", "refused"),
+        [
+            ("node.example", True),
+            ("9.9.9.9", True),
+            ("[2606:4700:4700::1111]", True),
+            ("192.168.50.10", False),
+            ("100.64.0.1", False),
+            ("[fd00::10]", False),
+        ],
+    )
+    async def test_an_address_the_dashboard_may_not_dial_is_refused_not_down(self, host, refused):
+        with (
+            patch.object(logs, "MONERO_NODE_HOST", host),
+            patch.object(logs, "MONERO_RPC_URL", f"http://{host}:18081"),
+            patch.object(logs._monero_client, "get_sync_status", return_value=None),
+            patch.object(
+                logs,
+                "_get_remote_monero_sync_status",
+                AsyncMock(return_value={"is_syncing": False}),
+            ),
+        ):
+            status = await logs.get_monero_sync_status()
+        assert status == (
+            {"is_syncing": False, "reachable": True, "refused": True}
+            if refused
+            else {"is_syncing": False, "reachable": False}
+        )
 
 
 class _FakeFile:

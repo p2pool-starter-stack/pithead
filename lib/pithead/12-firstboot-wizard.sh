@@ -27,7 +27,7 @@ firstboot_wizard() {
     done
     if [ -f "$PRESEED_DIR/pithead-rig.json" ] && ! installer_mode_available && [ ! -f "$PWD/rig.json" ]; then
         if jq -e 'type == "object" and ((.pool // "") | length > 0) and ((.access_token // "") | test("^[0-9a-f]{32}$"))' "$PRESEED_DIR/pithead-rig.json" >/dev/null 2>&1 &&
-            install -m 600 "$PRESEED_DIR/pithead-rig.json" "$PWD/rig.json" 2>/dev/null; then
+            install_file "$PRESEED_DIR/pithead-rig.json" "$PWD/rig.json" 2>/dev/null; then
             record_machine_role rig
             scrub_staged_rig consumed # spent, and it may hold a stratum password
             _console "This machine is now a RigForge rig ($(jq -r '.worker // "unnamed"' "$PWD/rig.json" 2>/dev/null))."
@@ -196,13 +196,8 @@ firstboot_wizard() {
                         continue
                     fi
                     wizard_install_begin "$spool"
-                    # Stage the accepted settings onto the running ESP: the installer carries
-                    # them to the target's ESP, and the first boot from disk lands them on its
-                    # /data (the top of this function). The stick keeps NEITHER copy — rig.json
-                    # on its /data would turn the stick itself into a rig at the next boot, and
-                    # a leftover ESP file would seed every later machine.
                     mount -o remount,rw /boot/efi 2>/dev/null || true
-                    if ! install -m 600 "$PWD/rig.json" /boot/efi/pithead-rig.json; then
+                    if ! install_file "$PWD/rig.json" /boot/efi/pithead-rig.json; then
                         rm -f "$spool/installing" "$spool/handoff.json" "$spool/handoff-ack" "$spool/install-request" "$PWD/rig.json"
                         printf 'Could not stage the rig settings for the installed system — nothing was installed.' | wizard_spool_publish "$spool" error.txt cat
                         wizard_clear_submission_transaction "$spool" || return 1
@@ -255,14 +250,10 @@ firstboot_wizard() {
                 continue
             fi
             if [ "$rec" -eq 0 ] || firstboot_consume_spool "$spool" "$candidate"; then
-                # Every candidate keeps the address safety floor; a restored archive skips only
-                # the later release's live reachability probe (#2230).
-                local pf_err
-                if ! pf_err=$(remote_node_addresses_allowed "$candidate") || { [ "$rec" -ne 0 ] && ! pf_err=$(preflight_remote_nodes "$candidate"); }; then
-                    printf '%s' "$pf_err" | tail -c 300 | wizard_spool_publish "$spool" error.txt cat
+                local pf_err restored=$((rec == 0))
+                if ! pf_err=$(PITHEAD_CONFIG_RESTORED=$restored remote_node_addresses_allowed "$candidate") || { [ "$rec" -ne 0 ] && ! pf_err=$(preflight_remote_nodes "$candidate"); }; then
+                    printf '%s' "$pf_err" | tail -c 500 | wizard_spool_publish "$spool" error.txt cat
                     wizard_publish_retry_config "$spool" "$candidate" "$installer" 2>/dev/null
-                    # Same bare-keep hazard as a rejected restore: the config candidate is gone,
-                    # so a staged keep install-request would install WITHOUT it on the next pass.
                     clear_setup_candidate "$candidate" || true
                     rm -f "$spool/install-request"
                     wizard_clear_restore_state "$rec" "$spool" "$restore_spool" || return 1
@@ -273,17 +264,9 @@ firstboot_wizard() {
                 log "Configuration accepted — provisioning now."
                 ensure_appliance_dashboard_password "$spool" "$candidate" || error "Could not prepare the dashboard login — provisioning stopped."
                 apply_appliance_defaults "$candidate" || true
-                # The candidate was validated BEFORE those two ran, so until #1066 the config the
-                # operator was told had been accepted was not the config about to be provisioned.
-                # Validate what actually lands: anything the appliance itself injects has to pass
-                # the same gate, and a collision must hand the form back HERE — while the page is
-                # still up — rather than fail after it has gone dark.
                 local post_err
-                # Same isolation the other two validator calls use: a fresh bash so the
-                # validator's own error() exit cannot take this loop with it, and CONFIG_FILE
-                # (readonly) is aimed by the env var rather than reassigned.
-                if ! post_err=$(PITHEAD_CONFIG_FILE="$candidate" PITHEAD_CONFIG_SET=1 bash -c "source '${BASH_SOURCE[0]}' && parse_and_validate_config" 2>&1); then
-                    printf '%s' "$post_err" | tail -c 300 | wizard_spool_publish "$spool" error.txt cat
+                if ! post_err=$(PITHEAD_CONFIG_FILE="$candidate" PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=$restored bash -c "source '${BASH_SOURCE[0]}' && parse_and_validate_config" 2>&1); then
+                    printf '%s' "$post_err" | tail -c 500 | wizard_spool_publish "$spool" error.txt cat
                     wizard_publish_retry_config "$spool" "$candidate" "$installer" 2>/dev/null
                     clear_setup_candidate "$candidate" "${candidate}.bak-1x" || true
                     rm -f "$spool/install-request"
@@ -292,9 +275,8 @@ firstboot_wizard() {
                     sleep 2
                     continue
                 fi
-                # Rename BEFORE the handoff below (#2350): `(setup)` further down applied it too
                 local DASHBOARD_HOST stratum_addr dash_user dash_pass miner_connection
-                miner_connection=$(wizard_prepare_miner_connection "$candidate" "$installer" "$spool") || error "Could not prepare miner connection credentials safely."
+                miner_connection=$(PITHEAD_CONFIG_RESTORED=$restored wizard_prepare_miner_connection "$candidate" "$installer" "$spool") || error "Could not prepare miner connection credentials safely."
                 DASHBOARD_HOST=$(resolve_default "$(config_get .dashboard.host "$candidate" 2>/dev/null)" "")
                 local name_warning
                 name_warning=$(machine_name_warning "$DASHBOARD_HOST" machine)
@@ -353,9 +335,9 @@ firstboot_wizard() {
                     local carry staged_ok=1
                     carry=$(restore_carry_dir)
                     if [ ! -f "$carry/archive" ]; then
-                        install -m 600 "$candidate" /boot/efi/pithead-config.json || staged_ok=0
+                        install_file "$candidate" /boot/efi/pithead-config.json || staged_ok=0
                     fi
-                    install -m 600 /dev/null /boot/efi/pithead-setup-wizard || staged_ok=0
+                    install_file /dev/null /boot/efi/pithead-setup-wizard || staged_ok=0
                     if [ "$staged_ok" -ne 1 ]; then
                         rm -f "$spool/installing" "$spool/handoff.json" "$spool/handoff-ack" "$spool/install-request"
                         printf 'Could not stage the configuration for the installed system — nothing was installed.' | wizard_spool_publish "$spool" error.txt cat
@@ -412,15 +394,9 @@ firstboot_wizard() {
                 local kept_copy=0
                 if wizard_setup_failed "$setup_rc"; then kept_copy=1; fi
                 prepare_wizard_spool "$spool" || return 1
-                # The reopened page gets BOTH halves of a usable retry: the reason it failed, and
-                # the configuration that failed — nobody re-pastes a 95-character address the
-                # machine still holds. The accept path wiped the spool, so both are restored here.
-                grep -a "\[ERROR\]" "$setup_log" | tail -n 1 | tr -d '[:cntrl:]' | tail -c 300 | wizard_spool_publish "$spool" error.txt cat
+                grep -a "\[ERROR\]" "$setup_log" | tail -n 1 | tr -d '[:cntrl:]' | tail -c 500 | wizard_spool_publish "$spool" error.txt cat
                 [ -n "$(wizard_spool_read "$spool" error.txt)" ] || printf 'Provisioning failed — see the machine console for detail.' | wizard_spool_publish "$spool" error.txt cat
                 wizard_spool_publish "$spool" setup-failed true || return 1
-                # Prefill from what THIS run failed on. The copy when it was made, the live file
-                # otherwise — never a config.json.failed left by an earlier attempt, which would
-                # hand the operator back answers they had already moved past.
                 if [ "$kept_copy" -eq 1 ]; then
                     wizard_spool_publish "$spool" last-attempt.json jq -c . "$PWD/config.json.failed" 2>/dev/null || true
                 elif [ -f "$PWD/config.json" ]; then

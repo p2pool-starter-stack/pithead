@@ -17,6 +17,7 @@ if [ "${1:-}" = --case ]; then
     BUILD_DATE=fixture
     PUBLISHED_IMAGES=()
     mkdir -p "$WORKDIR/appliance" "$WORKDIR/root/etc/rauc" "$WORKDIR/root/opt/pithead" "$WORKDIR/root/opt/rigforge"
+    printf 'pithead-os Debian bash 5.2.15-2\n' >"$WORKDIR/os-packages.txt"
     printf 'release root\n' >"$WORKDIR/keyring"
     cp "$WORKDIR/keyring" "$WORKDIR/root/etc/rauc/keyring.pem"
     printf '%s\n' "$GIT_COMMIT" >"$WORKDIR/root/opt/pithead/BUILD_COMMIT"
@@ -115,6 +116,7 @@ if [ "${1:-}" = --case ]; then
     }
     cosign() { [ "$scenario" != bad-install-signature ]; }
     confirm() { return 0; }
+    require_gated_commit() { :; }
     git() { printf 'git %s\n' "$*" >>"$WORKDIR/writes"; }
     gh() {
         case "$*" in
@@ -146,13 +148,14 @@ if [ "${1:-}" = --case ]; then
     write_manifest "$WORKDIR/ingredients-$TAG.md"
     cat "$WORKDIR/appliance-rigforge.md" >>"$WORKDIR/ingredients-$TAG.md"
     append_bundle_sha256 "$WORKDIR/ingredients-$TAG.md" "$WORKDIR/pithead.tar.gz"
-    for asset in "$WORKDIR/pithead.tar.gz" "$WORKDIR/pithead.tar.gz.sig" "$WORKDIR/ingredients-$TAG.md" "$WORKDIR"/appliance/*; do
+    cp "$WORKDIR/os-packages.txt" "$WORKDIR/os-packages-$TAG.txt"
+    for asset in "$WORKDIR/pithead.tar.gz" "$WORKDIR/pithead.tar.gz.sig" "$WORKDIR/ingredients-$TAG.md" "$WORKDIR/os-packages-$TAG.txt" "$WORKDIR"/appliance/*; do
         jq -n --arg name "${asset##*/}" --argjson size "$(wc -c <"$asset")" --arg digest "sha256:$(sha256sum "$asset" | cut -d' ' -f1)" '{name:$name,size:$size,digest:$digest}'
     done | jq -s . >"$WORKDIR/remote-assets.json"
     publish
     grep -Fxq draft=true "$WORKDIR/create-args"
     [ -s "$WORKDIR/writes" ]
-    for name in pithead.tar.gz pithead.tar.gz.sig "ingredients-$TAG.md" "pithead-os-$TAG.img.xz" "pithead-os-$TAG.img.xz.sha256" "pithead-os-$TAG.raucb" "pithead-os-$TAG.raucb.sha256"; do
+    for name in pithead.tar.gz pithead.tar.gz.sig "ingredients-$TAG.md" "os-packages-$TAG.txt" "pithead-os-$TAG.img.xz" "pithead-os-$TAG.img.xz.sha256" "pithead-os-$TAG.raucb" "pithead-os-$TAG.raucb.sha256"; do
         grep -Eq "/$name$" "$WORKDIR/gh-args"
     done
     grep -Fq "baked RigForge: \`$ref\` (version \`1.2.3\`)" "$WORKDIR/ingredients-$TAG.md"

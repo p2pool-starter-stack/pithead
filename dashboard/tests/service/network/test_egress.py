@@ -96,28 +96,14 @@ def test_price_feed_is_tor_when_enabled_inactive_otherwise(_posture):
 
 
 def test_alert_sinks_tor_when_configured_inactive_otherwise(_posture):
-    # Configuring a webhook/ntfy sink adds a dashboard Tor egress (#380); off → inactive.
     assert _conn(_posture(), "dashboard", "alert sinks")["route"] == INACTIVE
     on = _posture(notify_sinks_enabled=True)
     assert _conn(on, "dashboard", "alert sinks")["route"] == TOR
     assert on["summary"]["leaks"] == 0  # Tor-routed, so never a leak
 
 
-def test_alert_sinks_clearnet_public_endpoint_leaks_despite_firewall(_posture):
-    # notifications.tor=false with a public endpoint: the dashboard is host-networked, so the #270
-    # firewall can't cover it — every alert POST exposes the host IP.
-    p = _posture(notify_sinks_enabled=True, notify_tor=False, firewall=True)
-    conn = _conn(p, "dashboard", "alert sinks")
-    assert conn["route"] == CLEARNET
-    assert conn.get("blocked_by_firewall") is None
-    assert p["summary"]["leaks"] == 1
-    assert p["summary"]["all_tor"] is False
-
-
 def test_alert_sinks_lan_carveout_is_local_not_a_leak(_posture):
-    # The LAN carve-out: notifications.tor=false with every sink on a private IP. The POST never
-    # leaves your network — route is local, and it must NOT count toward the leak total.
-    p = _posture(notify_sinks_enabled=True, notify_tor=False, notify_sinks_private=True)
+    p = _posture(notify_sinks_enabled=True, notify_sinks_private=True)
     assert _conn(p, "dashboard", "alert sinks")["route"] == LOCAL
     assert p["summary"]["leaks"] == 0
     assert p["summary"]["all_tor"] is True
@@ -136,10 +122,8 @@ def test_sinks_all_private_requires_ip_literal_proof():
     assert _sinks_all_private(["http://localhost/hook"]) is False  # still a hostname, same rule
     assert _sinks_all_private(["http://8.8.8.8/hook"]) is False
     assert _sinks_all_private(["http://user@8.8.8.8/hook"]) is False  # userinfo can't hide the host
-    # IPv4-mapped IPv6 targets a public v4 address — must NOT classify private (needs the
-    # CPython >= 3.11.10 mapped-address rules; pinned here so a runtime downgrade can't unlock it).
     assert _sinks_all_private(["http://[::ffff:8.8.8.8]/hook"]) is False
-    assert _sinks_all_private(["http://100.64.0.1/hook"]) is False  # CGNAT/Tailscale — documented
+    assert _sinks_all_private(["http://100.64.0.1/hook"]) is True
     assert _sinks_all_private([]) is False
     assert _sinks_all_private(["", "  "]) is False
     assert _sinks_all_private(["not a url"]) is False
@@ -283,13 +267,9 @@ def test_topology_alert_sinks_edge_tracks_the_route(_topo):
 
     assert sink_edges(_topo(notify_sinks_enabled=True))[0]["route"] == TOR
     assert sink_edges(_topo())[0]["route"] == INACTIVE
-    # Public clearnet endpoint → straight to the internet node, tagged as a real leak.
-    clearnet = _topo(notify_sinks_enabled=True, notify_tor=False, firewall=True)
-    (edge,) = sink_edges(clearnet)
-    assert edge["to"] == "internet" and edge["route"] == CLEARNET and edge["leak"] is True
     # LAN carve-out: no placeable node for a LAN appliance, so no edge — but the shared summary
     # still reports no leak, so the badge and the egress list stay honest.
-    local = _topo(notify_sinks_enabled=True, notify_tor=False, notify_sinks_private=True)
+    local = _topo(notify_sinks_enabled=True, notify_sinks_private=True)
     assert sink_edges(local) == []
     assert local["summary"]["leaks"] == 0 and local["summary"]["all_tor"] is True
 
@@ -326,7 +306,6 @@ _KNOBS = (
     "healthchecks_enabled",
     "telegram_enabled",
     "notify_sinks_enabled",
-    "notify_tor",
     "notify_sinks_private",
 )
 
@@ -354,7 +333,7 @@ TOPOLOGY_NODE_IDS = {
     "docker",
     "tor",
     "internet",
-}
+} | {"host-time-sync", "host-updates", "host-containers"}
 
 
 def test_topology_nodes_match_the_canonical_set():

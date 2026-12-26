@@ -32,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        block: [1, 2, 3, 4, 5]
+        block: [1, 2, 3, 4, 5, 6]
         impl: ["", "help,status,payout-keys,config-document,caddy-render,env-render,doctor"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -100,25 +100,42 @@ jobs:
         env:
           FRAGMENT: ${{ matrix.fragment }}
 
+  coreutils-fileops:
+    name: Coreutils file-ops (Ubuntu 26.04, unstubbed)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the generated CLI
+        run: make pithead
+      - name: Run the file-operations self-test on the runner image
+        run: bash tests/integration/selftest/selftest-coreutils-fileops.sh
+
   shell:
-    # The required status check. Branch protection names this context, so it stays one job that is
-    # green only when every block and independent prerequisite passes.
     name: Shell tests (pithead suite)
-    needs: [shell-block, shell-fragment]
+    needs: [shell-block, shell-fragment, coreutils-fileops, shell-standalone]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Every block passed
-        run: '[ "$RESULT" = success ] && [ "$FRAGMENTS" = success ] || { echo "the pithead suite ended: blocks=$RESULT prerequisites=$FRAGMENTS"; exit 1; }'
+        run: '[ "$RESULT" = success ] && [ "$FRAGMENTS" = success ] && [ "$FILEOPS" = success ] && [ "$STANDALONE" = success ] || { echo "the pithead suite ended: blocks=$RESULT prerequisites=$FRAGMENTS fileops=$FILEOPS standalone=$STANDALONE"; exit 1; }'
         env:
           RESULT: ${{ needs.shell-block.result }}
           FRAGMENTS: ${{ needs.shell-fragment.result }}
+          FILEOPS: ${{ needs.coreutils-fileops.result }}
+          STANDALONE: ${{ needs.shell-standalone.result }}
 
-  shell-standalone:
-    name: Shell tests (standalone suites + tooling)
+  shell-standalone-shard:
+    name: Shell standalone shard (${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [recovery-contracts, integration-selftest, os-selftest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -126,6 +143,7 @@ jobs:
       - name: Build the generated CLI
         run: make pithead
       - name: Run Tor recovery contracts
+        if: matrix.shard == 'recovery-contracts'
         env:
           TMPDIR: ${{ runner.temp }}
         run: |
@@ -133,9 +151,13 @@ jobs:
           bash tests/stack/standalone/test_tor_bootstrap_recovery.sh
           bash tests/stack/standalone/test_tor_heal_outage_recovery.sh
           bash tests/stack/standalone/test_tor_lifecycle_receipts.sh
+          bash tests/stack/standalone/test_tor_unsaturated_reset.sh
+          bash tests/stack/standalone/test_tor_reset.sh
       - name: Run onion runtime convergence contract
+        if: matrix.shard == 'recovery-contracts'
         run: bash tests/stack/standalone/test_onion_runtime.sh
       - name: Prove the interrupted-build diagnostic fails on RC3
+        if: matrix.shard == 'recovery-contracts'
         env:
           TMPDIR: ${{ runner.temp }}
         run: |
@@ -152,6 +174,7 @@ jobs:
           grep -Fq 'missing [Tor image build or startup failed (exit 130)]' "$historical/red.log"
           grep -Eq '^setup build interruption: [0-9]+ passed, 8 failed$' "$historical/red.log"
       - name: Install real GRUB tooling and a host kernel
+        if: matrix.shard == 'recovery-contracts'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends grub-common grub-pc-bin
@@ -162,12 +185,15 @@ jobs:
           dpkg-query -W grub-common grub-pc-bin
           find /boot -maxdepth 1 -type f -name 'vmlinuz-*' -printf '%f\n'
       - name: Run Monero backup contracts
+        if: matrix.shard == 'recovery-contracts'
         run: python3 tests/stack/standalone/test_monero_backups.py
       - name: Run real GRUB cloud-default regression
+        if: matrix.shard == 'recovery-contracts'
         env:
           TMPDIR: ${{ runner.temp }}
         run: bash tests/stack/standalone/test_grub_hugepages_real.sh
       - name: Prove the real GRUB regression fails on RC2
+        if: matrix.shard == 'recovery-contracts'
         env:
           TMPDIR: ${{ runner.temp }}
         run: |
@@ -183,32 +209,56 @@ jobs:
           cat "$historical/red.log"
           grep -Fq 'GRUB entries missing HugePages parameters exactly once' "$historical/red.log"
       - name: Run real-image data-reset suite
-        # Real ext4 damage against the product's own repair escalation (#1062). Unprivileged —
-        # e2fsprogs on plain files — and it hard-fails rather than skips when CI lacks the tools.
+        if: matrix.shard == 'recovery-contracts'
         run: bash tests/stack/standalone/test_data_reset.sh
       - name: Run directory line-break regression
+        if: matrix.shard == 'recovery-contracts'
         run: bash tests/stack/standalone/test_directory_linebreaks.sh
       - name: Run per-piece implementation launcher suite
+        if: matrix.shard == 'recovery-contracts'
         run: bash tests/stack/standalone/test_impl_launcher.sh
       - name: Run OS-update recovery suite
-        # #1050 dead-end states re-arm and report.
+        if: matrix.shard == 'recovery-contracts'
         run: bash tests/stack/standalone/test_os_update_recovery.sh
       - name: Run first-boot journal suite
-        # #1030 journal persistence across interrupts.
+        if: matrix.shard == 'recovery-contracts'
         run: bash tests/stack/standalone/test_firstboot_journal.sh
       - name: Run appliance hugepages suite
-        # #1103 co-location refusal on the reduced tier.
+        if: matrix.shard == 'recovery-contracts'
         run: bash tests/stack/standalone/test_appliance_hugepages.sh
       - name: Run clearnet marker attestation contract
+        if: matrix.shard == 'recovery-contracts'
         run: python3 tests/stack/standalone/test_clearnet_attestation.py
       - name: Run stratum port preflight contract
+        if: matrix.shard == 'recovery-contracts'
         run: python3 tests/stack/standalone/test_stratum_port.py
+      - name: Run Quadlet image provenance contract
+        if: matrix.shard == 'recovery-contracts'
+        run: python3 tests/stack/standalone/test_quadlet_provenance.py
       - name: Test-inventory drift check
+        if: matrix.shard == 'recovery-contracts'
         run: bash tests/inventory.sh > /dev/null
-      - name: Run integration harness self-test
-        run: make test-integration-selftest
       - name: Run repository tooling checks
+        if: matrix.shard == 'recovery-contracts'
         run: make test-tools
+      - name: Run integration harness self-test
+        if: matrix.shard == 'integration-selftest'
+        run: make test-integration-harness-selftest
+      - name: Run OS self-test
+        if: matrix.shard == 'os-selftest'
+        run: make test-os-selftest
+
+  shell-standalone:
+    name: Shell tests (standalone suites + tooling)
+    needs: [shell-standalone-shard]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every standalone shard passed
+        run: '[ "$SHARDS" = success ] || { echo "the standalone suites ended: shards=$SHARDS"; exit 1; }'
+        env:
+          SHARDS: ${{ needs.shell-standalone-shard.result }}
 
   bridge-awk:
     name: Container bridge awk portability (Debian 12)
@@ -229,37 +279,97 @@ jobs:
               make test-bridge-awk
             '
 
+  soak-macos-needed:
+    name: Soak self-test (macOS) gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Decide whether the macOS soak self-test is needed
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git fetch --no-tags origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" || ! git rev-parse --verify --quiet "refs/remotes/origin/$BASE_REF^{commit}" >/dev/null; then
+            echo "run=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! changed=$(git diff --name-only --no-renames "origin/$BASE_REF...HEAD"); then
+            echo "run=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          run=false
+          while IFS= read -r file; do
+            case "$file" in
+              tests/os/soak-probe.sh|tests/os/soak-record.sh|tests/os/soak-read.sh|tests/os/soak-selftest.sh|tests/os/soak-local.py|dashboard/mining_dashboard/helper/http.py|.github/workflows/shell.yml)
+                run=true
+                ;;
+            esac
+          done <<EOF
+          $changed
+          EOF
+          echo "run=$run" >>"$GITHUB_OUTPUT"
+
   soak-macos:
-    name: Soak self-test (macOS, ${{ matrix.bash }})
+    name: Soak self-test (macOS, runner)
+    needs: [soak-macos-needed]
+    if: needs.soak-macos-needed.outputs.run == 'true'
     runs-on: macos-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        bash: [system, homebrew]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install jq and Homebrew Bash
         run: brew install jq bash
-      - name: Run soak self-test with BSD userland
+      - name: Run soak self-test with system Bash and BSD userland
         env:
-          BASH_FLAVOR: ${{ matrix.bash }}
           TMPDIR: ${{ runner.temp }}
         run: |
           tools="$RUNNER_TEMP/soak-tools"
           mkdir -p "$tools"
           ln -s "$(command -v jq)" "$tools/jq"
-          if [ "$BASH_FLAVOR" = homebrew ]; then
-            ln -s "$(brew --prefix bash)/bin/bash" "$tools/bash"
-          else
-            ln -s /bin/bash "$tools/bash"
-          fi
-          # Keep GNU coreutils, sed and timeout off PATH, including in driver children.
+          ln -s /bin/bash "$tools/bash"
           export PATH="$tools:/usr/bin:/bin:/usr/sbin:/sbin"
           bash --version
           bash tests/os/soak-probe.sh --self-test
+      - name: Run soak self-test with Homebrew Bash and BSD userland
+        if: always()
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          tools="$RUNNER_TEMP/soak-tools-homebrew"
+          mkdir -p "$tools"
+          ln -s "$(command -v jq)" "$tools/jq"
+          prefix=$(brew --prefix bash)
+          ln -s "$prefix/bin/bash" "$tools/bash"
+          export PATH="$tools:/usr/bin:/bin:/usr/sbin:/sbin"
+          bash --version
+          bash tests/os/soak-probe.sh --self-test
+
+  soak-macos-check:
+    name: Soak self-test (macOS)
+    needs: [soak-macos-needed, soak-macos]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The macOS soak self-test passed or was not needed
+        run: '[ "$RESULT" = success ] || { [ "$GATE" = success ] && [ "$RESULT" = skipped ]; } || { echo "the macOS soak self-test ended: gate=$GATE result=$RESULT"; exit 1; }'
+        env:
+          GATE: ${{ needs.soak-macos-needed.result }}
+          RESULT: ${{ needs.soak-macos.result }}
 
   backup-window-python:
     name: Backup-window contracts (Python ${{ matrix.python }})
@@ -273,7 +383,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
       - name: Run backup-window fixtures with the selected interpreter

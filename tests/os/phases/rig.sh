@@ -1,4 +1,6 @@
 # shellcheck shell=bash
+# shellcheck source=tests/os/lib/redact-addr.sh
+source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh" && source "${BASH_SOURCE[0]%/*}/../lib/uplink-v6.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
 _rig_mining_up() { # <tries>, 10 s apart — 0 once the xmrig unit is active with its process up
     local n=0
@@ -65,12 +67,9 @@ phase_rig() {
         _wait_setup_page 120 &&
             ok "#1843: the machine falls to the setup page instead of mining unadoptably" ||
             bad "#1843: the setup page never came up after the refusal"
-        # POSITIVE evidence that the guard itself ran, which the two checks above cannot give:
-        # a pristine image with nothing staged passes both for the wrong reason. This line comes
-        # from the guard's own else-branch (lib/pithead/12-firstboot-wizard.sh).
         land_warn=$(_ssh "journalctl -b --no-pager -o cat | grep -m1 unusable" 2>/dev/null | tr -d '\r')
         [ -n "$land_warn" ] &&
-            ok "#1843: the guard ran — boot journal: $(printf '%s' "$land_warn" | cut -c1-140)" ||
+            ok "#1843: the guard ran — boot journal: $(printf '%s' "$land_warn" | os_redact_addr | cut -c1-140)" ||
             bad "#1843: no 'unusable' line in the boot journal — the guard never ran on this boot"
         # Refused is still readable: the file may carry a stratum password and a VFAT ESP keeps
         # no mode 600, so the refusal scrubs it exactly as the consumed path does.
@@ -87,7 +86,6 @@ phase_rig() {
         return
     }
     ok "image boots ($ip)"
-
     local tries=0
     token=""
     while [ -z "$token" ] && [ "$tries" -lt 40 ]; do
@@ -152,17 +150,19 @@ phase_rig() {
         ok "the rig mines (xmrig unit active, process running) with no reboot in between"
     else
         bad "the rig never started mining (unit: $(_ssh 'systemctl is-active xmrig' 2>/dev/null || echo unknown))"
-        info "  firstboot journal tail: $(_ssh "journalctl -u pithead-firstboot -n 8 --no-pager -o cat" 2>/dev/null | tr '\n' ' ' | cut -c1-300)"
+        info "  firstboot journal tail: $(_ssh "journalctl -u pithead-firstboot -n 8 --no-pager -o cat" 2>/dev/null | os_redact_addr | tr '\n' ' ' | cut -c1-300)"
     fi
+    uplink_v6_row
     [ "$(_ssh 'cat /data/pithead/machine-role' | tr -d '\r\n')" = "rig" ] && ok "the role marker says rig" || bad "the role marker is not rig"
     [ "$(_ssh 'hostnamectl --static; hostname' | tr -d '\r' | uniq)" = "kvm-rig" ] && ok "the rig's worker name is its static and live hostname" || bad "the rig's hostname is not its worker name"
+    rig_egress_audit_leg
     [ -z "$(_ssh 'ls /data/pithead/config.json 2>/dev/null')" ] &&
         ok "no coordinator config was ever written (a rig has none)" ||
         bad "a config.json appeared on a rig — the coordinator contract leaked into the rig role"
     if _ssh "jq -e '.pools[0].url == \"127.0.0.1:22\" and .pools[0].user == \"kvm-rig\"' /data/rigforge/config.json >/dev/null"; then
         ok "the miner's config is derived from rig.json (pool + worker name)"
     else
-        bad "the rig's miner config does not match its answers ($(_ssh "jq -c '.pools' /data/rigforge/config.json 2>/dev/null" | cut -c1-100))"
+        bad "the rig's miner config does not match its answers ($(_ssh "jq -c '.pools' /data/rigforge/config.json 2>/dev/null" | os_redact_addr | cut -c1-100))"
     fi
     # #1836: the rig's token guards every API, the sister feed the coordinator probes exists, and the
     # writable control path is pinned to the pool host — 127.0.0.1 here, so the guest probes itself over
@@ -172,7 +172,7 @@ phase_rig() {
     [ -n "$card_tok" ] && [ "$card_tok" = "$rtok" ] && ok "the rig card showed the SAME token the miner enforces" || bad "the card's token ('${card_tok:0:8}') is not the miner's ('${rtok:0:8}')"
     _ssh "jq -e '.api == \"enabled\" and .control == \"enabled\" and .api_allow_from == \"127.0.0.1\" and (has(\"control_upgrade\") | not)' /data/rigforge/config.json >/dev/null" &&
         ok "sister API + control enabled, pinned to the pool host; control_upgrade untouched" ||
-        bad "the rig's API keys are not what #1836 renders: $(_ssh "jq -c 'del(.pools, .ACCESS_TOKEN)' /data/rigforge/config.json" | cut -c1-120)"
+        bad "the rig's API keys are not what #1836 renders: $(_ssh "jq -c 'del(.pools, .ACCESS_TOKEN)' /data/rigforge/config.json" | os_redact_addr | cut -c1-120)"
     _rig_http() { _ssh "curl -s -m 5 -o /dev/null -w '%{http_code}' $*" 2>/dev/null | tr -d '\r'; }
     while [ "$ptries" -lt 12 ] && [ "$(_rig_http -H "'Authorization: Bearer $rtok'" http://127.0.0.1:8081/1/summary)" != "200" ]; do
         sleep 5
@@ -237,13 +237,13 @@ phase_rig() {
         ok "a rig that never ran the helper holds no off-host connection beyond pool, ssh, time sync and DNS" ||
         bad "unexpected off-host connections on a rig that never ran the helper: $odd_conn"
 
-    tor_run=$(_ssh "PITHEAD_TOR_TIMEOUT=300 pithead-tor sh -c 'ss -ltn 2>/dev/null | grep -q 127.0.0.1:9253 && echo LISTENER-UP; curl -sS -m 90 -o /dev/null -w %{http_code} https://api.github.com/repos/p2pool-starter-stack/pithead/releases/latest' 2>&1; echo rc=\$?" 2>/dev/null | tr -d '\r' | tr '\n' ' ')
+    tor_run=$(_ssh "PITHEAD_TOR_TIMEOUT=300 pithead-tor sh -c 'ss -ltn 2>/dev/null | grep -q 127.0.0.1:9253 && echo LISTENER-UP; curl -sS -m 90 -D - https://check.torproject.org/api/ip' 2>&1; echo rc=\$?" 2>/dev/null | tr -d '\r' | tr '\n' ' ')
     [[ "$tor_run" == *LISTENER-UP* ]] &&
         ok "the helper holds the SOCKS listener on loopback while its command runs" ||
         bad "the caller saw no SOCKS listener during the run: $tor_run"
-    [[ "$tor_run" == *200* ]] &&
-        ok "the helper's command fetched over a live Tor circuit (the release API answered 200)" ||
-        bad "the release API was not fetched over Tor during the run: $tor_run"
+    [[ "$tor_run" =~ (^|[[:space:]])HTTP/[0-9.]+\ 200[[:space:]] && "$tor_run" == *'"IsTor":true'* ]] &&
+        ok "the helper's command fetched over a live Tor circuit (check.torproject.org answered 200 and reported a Tor exit)" ||
+        bad "check.torproject.org was not fetched over Tor during the run: $tor_run"
     [ -z "$(_ssh 'pgrep -x tor 2>/dev/null' | tr -d '\r')" ] &&
         ok "Tor stopped when the helper's command ended" ||
         bad "tor is still running after the helper returned"
@@ -253,7 +253,6 @@ phase_rig() {
     ! _ssh 'ls -d /run/pithead-tor.* >/dev/null 2>&1' &&
         ok "the helper left no state on /run" ||
         bad "state from a helper run still sits on /run"
-
     fail_run=$(_ssh "PITHEAD_TOR_TIMEOUT=1 pithead-tor true 2>&1; echo rc=\$?" 2>/dev/null | tr -d '\r' | tr '\n' ' ')
     [[ "$fail_run" == *"did not complete"* ]] &&
         ok "a run whose circuit never comes up fails with a clear reason" ||
@@ -297,12 +296,10 @@ phase_rig() {
     [ -n "$meta0" ] && [ "$meta1" = "$meta0" ] &&
         ok "no drift across the reboot: config_meta revision and last_change_id are unchanged" ||
         bad "config_meta changed across the reboot (Pithead would flag drift): $meta0 -> ${meta1:-unreadable}"
-    # XMRig starts before pithead-boot finishes its final mark-good and exit, so its active state
-    # alone is not proof that this RemainAfterExit unit has settled. The shared wait also proves
-    # that the boot unit, rather than the condition-skipped wizard, ran this boot.
     provisioning_settled 60 && [ "$(_ssh 'systemctl is-active pithead-boot' | tr -d '\r\n')" = "active" ] &&
         ok "pithead-boot owns a provisioned rig's boot" ||
         bad "pithead-boot did not finish active on the provisioned rig boot"
+    rig_egress_audit_unit_check "after the reboot"
     unit_ran_this_boot pithead-firstboot &&
         bad "the first-boot wizard ran again on a provisioned rig" ||
         ok "the wizard window is closed on a provisioned rig (no setup page on every boot)"
@@ -428,18 +425,17 @@ phase_rig() {
         return
     }
     marker=$(_ssh cat /etc/pithead-test-marker | tr -d '\r\n')
-    [ "$marker" = "v2" ] && ok "COMMIT: the update persists on the rig across reboot" ||
-        bad "expected v2 on the rig after commit, got '$marker'"
+    [ "$marker" = "v2" ] && ok "COMMIT: the update persists on the rig across reboot" || bad "expected v2 on the rig after commit, got '$marker'"
+    rig_update_leg
 
-    # #2063: no accepted share has ever been proven on the appliance channel — this rig's own pool
-    # is its own sshd (#796), by design. A coordinator this battery itself boots in remote-node mode
-    # (#2062's precondition) clears the sync gate, so the rig can mine into a real p2pool instead.
     local rn_mh="${PITHEAD_OS_MONERO_NODE_HOST:-}" rn_rpc="${PITHEAD_OS_MONERO_RPC_PORT:-}" rn_zmq="${PITHEAD_OS_MONERO_ZMQ_PORT:-}"
     if [ -z "$rn_mh" ] || [ -z "$rn_rpc" ] || [ -z "$rn_zmq" ]; then
         it_skip_leg "the rig mines an accepted share against a booted coordinator (#2063)" \
             "no reserved remote Monero node for this bench — set PITHEAD_OS_MONERO_NODE_HOST, PITHEAD_OS_MONERO_RPC_PORT and PITHEAD_OS_MONERO_ZMQ_PORT to run it" missing
         it_skip_leg "M10 mining: accepted shares resume after a coordinator power cut (#3077)" \
             "no reserved remote Monero node for this bench" missing
+    elif ! rn_mh=$(remote_node_v4 "$rn_mh"); then
+        bad "share leg: the reserved Monero node host has no IPv4 address on this test host"
     else
         rig_share_leg "$img" "$rn_mh" "$rn_rpc" "$rn_zmq" \
             "${PITHEAD_OS_MONERO_NODE_USERNAME:-}" "${PITHEAD_OS_MONERO_NODE_PASSWORD:-}" \

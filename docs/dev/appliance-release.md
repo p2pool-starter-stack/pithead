@@ -32,7 +32,15 @@ itself.
 
 The rootfs Dockerfile builds Docker Compose and Cosign from exact upstream
 commits, checks each commit against its release tag, and asserts the binaries'
-reported versions. Both source fetches use HTTP/1.1 with three attempts. Each
+reported versions. Each release tag is read from a Go tools module,
+`os/rootfs/tools/compose/go.mod` and `os/rootfs/tools/cosign/go.mod`, through
+`os/rootfs/tools/module-version.sh`; the modules exist so Dependabot's `gomod`
+ecosystem sees both versions. A Dependabot bump moves the version only. The matching
+`COMPOSE_COMMIT` or `COSIGN_COMMIT` ARG moves by hand, and the build refuses a commit
+that is not the tagged one. Resolve it with
+`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`.
+
+Both source fetches use HTTP/1.1 with three attempts. Each
 clone and detached checkout shares a 180-second deadline, with a 5-second kill
 grace and 5/10-second delays between attempts: at most 570 seconds for fetch
 recovery per repository. Every retry starts in a clean temporary directory.
@@ -41,30 +49,43 @@ A tag mismatch fails immediately; exhausted transfers or unavailable commits
 fail the image build before any appliance assertion can execute. These limits
 do not bound module downloads or compilation.
 
-The Go builder is pinned by digest at [1.26.11](https://go.dev/doc/devel/release#go1.26.0) to clear
-[CVE-2026-111943](https://github.com/p2pool-starter-stack/pithead/issues/3585)
-and [CVE-2026-97054](https://github.com/p2pool-starter-stack/pithead/issues/4265)
-in both binaries' standard library.
+The Go builder is pinned by digest at [1.27.5](https://go.dev/doc/devel/release#go1.27.0) to clear
+[CVE-2026-111943](https://github.com/p2pool-starter-stack/pithead/issues/3585),
+[CVE-2026-97054](https://github.com/p2pool-starter-stack/pithead/issues/4265)
+and the Go 1.27.4 findings of
+[#4798](https://github.com/p2pool-starter-stack/pithead/issues/4798)
+in both binaries' standard library. Cosign v3.1.6 declares `go 1.27`, so the builder is a Go 1.27 image.
 
-The rootfs install list names `apt`, `gzip`, `libpcre2-8-0`, `libsqlite3-0`, `perl-base` and
-`zlib1g` only to pull the distro's security build past the digest-pinned base
-(#1438, #2104, #3923); `xxd` stays out because the rootfs has no consumer (#1380).
+The rootfs install list names `apt`, `gzip`, `libc-bin`, `libc6`, `libpcre2-8-0`, `libsqlite3-0`,
+`perl-base` and `zlib1g` only to pull the distro's security build past the digest-pinned base
+(#1438, #2104, #3923, #4702); `xxd` stays out because the rootfs has no consumer (#1380).
 
-Compose builds at v5.7.2, whose containerd v2.4.2 clears
-[CVE-2026-95839](https://github.com/p2pool-starter-stack/pithead/issues/4291).
-`COMPOSE_GO_RAISES` raises x/net to v0.62.0 for
-[CVE-2026-78661](https://github.com/p2pool-starter-stack/pithead/issues/3931); Compose v5.7.2 already
-selects x/mod v0.41.0 and grpc v1.85.0. `COSIGN_GO_RAISES` raises x/mod to v0.41.0, x/net to
-v0.62.0 and grpc to v1.83.2. Cosign also raises klauspost/compress to v1.18.7
-for [CVE-2026-63209](https://github.com/p2pool-starter-stack/pithead/issues/3585),
-and go-jose/v4 to v4.1.6 for
-[CVE-2026-116587](https://github.com/p2pool-starter-stack/pithead/issues/3761).
-Compose already selects compress v1.19.2 from its pinned upstream source.
-The build asserts the compiled Go version of both binaries and Cosign's
-compiled compress and go-jose versions before copying them into the rootfs.
+Compose builds at v5.7.2. `COMPOSE_GO_RAISES` raises its containerd from v2.4.2, which clears
+[CVE-2026-95839](https://github.com/p2pool-starter-stack/pithead/issues/4291), to v2.4.4 for
+[CVE-2026-156993, CVE-2026-156994 and CVE-2026-53490](https://github.com/p2pool-starter-stack/pithead/issues/4952).
+It also raises x/net to v0.64.0 for
+[CVE-2026-78661](https://github.com/p2pool-starter-stack/pithead/issues/3931),
+[CVE-2026-97044 and CVE-2026-97047](https://github.com/p2pool-starter-stack/pithead/issues/4798). containerd v2.4.4
+requires klauspost/compress v1.20.3, so it needs no raise of its own here; Compose v5.7.2 already selects x/mod v0.41.0 and grpc v1.85.0.
+`COSIGN_GO_RAISES` raises x/net to v0.64.0 (#4798) and klauspost/compress from v1.20.1 to v1.20.2
+(#4713): Cosign v3.1.6 already selects x/mod v0.43.0, grpc v1.85.0
+and go-jose/v4 v4.1.9 (carrying the v4.1.6 fix for
+[CVE-2026-116587](https://github.com/p2pool-starter-stack/pithead/issues/3761)),
+and a raise below a selected version would downgrade it. v3.1.6 is the floor: it is the first
+release clearing the four cosign advisories of 2026-12-03 — GHSA-2x42-5f92-cm4x,
+GHSA-vv3j-mww7-7h5p, GHSA-m887-h3mp-ww97 (CVE-2026-154345) and GHSA-8984-84r5-8mvx (#4868).
+The x/net raise also lifts x/mod to v0.42.0 in the Compose build and x/crypto to v0.60.0 in both builds.
+The build raises compress to v1.20.3 in Compose and v1.20.2 in Cosign, both past the fix for
+[CVE-2026-116591](https://github.com/p2pool-starter-stack/pithead/issues/4713), and the
+Cosign tools manifest keeps the same v1.20.2 floor on klauspost/compress so the manifest
+Dependabot reads matches the build; `tests/stack/test-harness-tooling.sh` pins it.
+The build asserts the compiled Go version and compress version of both binaries and Cosign's
+compiled go-jose version before copying them into the rootfs, and Compose's containerd version.
 
 Module raises modify upstream's module graph, including transitive dependencies
-selected by Go's minimum-version selection. Upstream `go.sum` authenticates its
+selected by Go's minimum-version selection. containerd v2.4.4 imports modules that Compose's
+`go.sum` does not list, so the build runs `go get ./cmd` after the raises; it records those entries
+and changes no selected version. Upstream `go.sum` authenticates its
 existing entries; raised modules use Go's module checksum verification.
 Cosign reports a dirty tree because those raises modify its sources.
 Remove a raise when a pinned upstream release makes it redundant. Require the
@@ -227,6 +248,26 @@ ignores the slot-qualified marker). A non-migrating install clears any stale mar
 The `db_schema` field the plan also lists stays out until something reads it — an
 unread manifest field is a claim, not a contract.
 
+**Where the dashboard's own migrations run (#3998).** The `data_migration` hold covers chain
+data only, and every candidate boot can fall back before it commits, migrating or not. So
+`pithead-boot` defers the dashboard's SQLite migrations relative to the commit as well. After
+rendering, it reads the booted slot's good state from `rauc status --output-format=json`;
+until the slot is marked good it writes `.os-schema-held` into the dashboard's data directory.
+While that marker stands the dashboard keeps the `payouts` table in the previous release's
+shape — created that way on a fresh database, with the payout identity rebuild skipped, and
+read and written through that shape — so a fallback into the previous release finds the schema
+it can write and keeps recording payouts. When the health gate passes, `mark-good` runs first;
+the boot then removes the marker and restarts the dashboard, and the deferred migration runs
+there — after the commit, on a slot no fallback can leave. A boot onto a slot that is already
+committed removes a stale marker instead. An unknown slot state (no `rauc.slot` boot
+argument, a failing or unparseable `rauc status`, no `jq`) defers, a marker that cannot be written
+fails the boot with the slot left uncommitted, and a restart that faults after commit logs a `FAULT`
+line without uncommitting the slot. This deferral needs no bundle
+declaration: it arms on every uncommitted appliance boot. It currently holds one migration,
+the 2.0.3 payout identity rebuild; a release that ships a different schema change an earlier
+release cannot read safely must add it to the same hold in `storage_schema.py` — additive
+changes alone may stay outside it.
+
 ## Development loop
 
 Everything runs from the repo root on a Linux box with docker, KVM and libvirt. The
@@ -310,8 +351,9 @@ a new one:
 ```sh
 PITHEAD_RAUC_CERT=<build>/os/rauc/certs/cert.pem \
 PITHEAD_RAUC_KEY=<build>/os/rauc/certs/key.pem \
-PITHEAD_DATA_MIGRATION=true PITHEAD_MIN_OS_VERSION=2.0.0 \
-  os/rauc/mkbundle.sh          # no --dev: naming the key IS the signal, so declare the migration fields
+PITHEAD_DATA_MIGRATION=false PITHEAD_MIN_OS_VERSION= \
+  os/rauc/mkbundle.sh   # no --dev: naming the key IS the signal, so declare the migration fields —
+                        # this bundle does not migrate; a migrating one declares true and X.Y.Z
 ```
 
 Confirm before copying anything, by comparing fingerprints — the target's trusted chain is at
@@ -322,7 +364,7 @@ openssl x509 -in /etc/rauc/keyring.pem -noout -fingerprint -sha256
 ```
 
 Check the variant first as well: an update from a debug build to a release bundle removes the SSH
-channel you are driving it over, and `--yes` skips the guard that would have asked.
+channel you are driving it over, and `--yes` is refused across a variant change, so answer the prompt.
 
 The rootfs Dockerfile installs the OS, RigForge toolchain, and selected updater in one layer,
 then removes apt lists and downloaded packages before committing it. Marker changes reuse that
@@ -337,6 +379,7 @@ Then the tiered battery, lowest tier first — the same rule as
 
 ```bash
 sudo env PITHEAD_REGISTRY=<host:port> PITHEAD_REGISTRY_CA=<ca.crt> PITHEAD_REGISTRY_COSIGN_PUB=<cosign.pub> \
+    PITHEAD_OS_PAYOUT_MONERO=<monero-address> PITHEAD_OS_PAYOUT_TARI=<tari-address> \
     tests/os/run.sh --phase boot --image os/rauc/build/system.img
 ```
 
@@ -474,7 +517,7 @@ obvious way: a mains outage took the build bench down overnight and it was still
 the morning.
 
 M11–M14 are the rig-role steps: rig install and mining, dashboard-driven adopt and config push,
-rig power-loss and update, and run-from-USB. M11–M13 stay a manual procedure today — see
+rig power-loss and update, and run-from-USB. M11 and M13 keep a manual procedure for their physical halves — see
 [the rig-role manual battery](manual-qa/appliance/rig-battery.md) — because the `rig` KVM phase (`tests/os/phases/rig.sh`) covers only the virtualized subset: it proves the
 wizard's rig card and role select, that a rig submits toward a pool, volatile journald, an unaided
 plain reboot, a virsh power cut with unattended mining and slot commit recovery, and the A/B update
@@ -482,18 +525,19 @@ leg committing on a rig. Its own share leg (#2063) then re-points the rig at a S
 guest the battery itself boots as a remote-node coordinator (the same precondition as #2062) and
 proves an accepted share both ways — the rig's own worker and the coordinator's built-in miner —
 then cuts the coordinator's power, verifies a new boot, and requires both accepted counters to
-advance again (#3077). What it still does not prove: MSR
-tuning or hugepages via `doctor` (a KVM guest cannot take RandomX MSR writes), a dashboard-driven
-adopt or config push, or firmware Restore-on-AC-Power-Loss on a real rig — those still need a real
+advance again (#3077). #3996 added the M11 hashrate floor and the fail-closed `--require-complete`,
+and the adopt leg (`tests/os/rig-adopt-leg.sh`, M12) automates a dashboard-driven adopt and config
+push. What it still does not prove: MSR
+tuning or hugepages via `doctor` (a KVM guest cannot take RandomX MSR writes), or firmware
+Restore-on-AC-Power-Loss on a real rig — those still need a real
 loaner box. M14 — run-from-USB, never installed — is now the `rigmedia` KVM phase
 (`tests/os/phases/rigmedia.sh`, #2069): it boots the image as removable media beside a blank
 internal disk and answers RigForge without installing, and asserts the rig mines from the stick,
 no containers, volatile journald, an unaided reboot returns it mining, and the blank disk stays
 untouched; it does not touch the bootloader "Set up again" path (#1318), which stays whatever
 reaches the wizard again from a stick-run rig needs by hand. No bench release e2e scenario for the
-rig role exists yet. Converting M11–M13, and naming a bench e2e for what KVM cannot prove, is
-tracked as #1886's first gap; the numbering here stays stable so old release records still point
-at the same steps once that lands.
+rig role exists yet. What is left — M11's physical half and M13's Keep-everything pass — is tracked as #3995; the
+numbering here stays stable so old release records still point at the same steps once those land.
 
 **M15 — backup and restore end to end.** On a provisioned machine, record the payout wallet,
 the dashboard's onion address, and the current time. From **Backup**, create a backup and save
@@ -563,18 +607,18 @@ integrated into an image and the full battery runs.
 The branch mechanics are the DIY doc's ([releasing.md](releasing.md#branch-mechanics)): the prep
 commit carries the version bump and draft notes, and the final cut commit refreshes and dates
 those notes on `develop`. `main` fast-forwards only when `release.sh` publishes the tag. Both
-channels share the final cut commit, one version and one GitHub Release.
+channels share the final cut commit, one version and one GitHub Release. For a release
+[cut beside `develop`](releasing.md#cutting-a-release-beside-develop), the final cut commit is the
+release commit on the version branch, and its heading carries the planned release day.
 
 1. On the cut date, land the final cut commit: refresh the top `CHANGELOG.md` section for every
    operator-visible change included since prep and set its heading to the current UTC date.
    `release.sh` publishes that heading verbatim. Every gate, build and tag below uses that final
    cut commit. Run `make lint && make test`. Do not hand-run the KVM battery on this commit:
-   submit the four bench-ci `tier4-kvm` jobs on this exact SHA from
-   [Releasing § Which gates are automated](releasing.md#which-gates-are-automated-and-which-are-not):
-   the boot and rig groups, the provision job against the seeded baseline and the crossupdate job
-   from the previous release. Record every job ID in the release issue. Follow the same section for
-   wallet preparation and the final status-gated e2e leg. An e2e failure must not cancel any KVM
-   job. Stage 1 requires a green `bench-ci/tier4` status on this SHA. `make lint-sh`
+   run every appliance phase in the [release gate checklist](releasing.md#release-gate-checklist)
+   on this exact SHA. Record every result in the release issue.
+   Follow the same section for wallet preparation and the final status-gated e2e leg. An e2e failure must not cancel any appliance
+   phase result. Stage 1 requires the configured full-suite status, green, on this SHA. `make lint-sh`
    refuses to run on any shellcheck but the pinned one and names the
    version it found alongside the one it wants; `make -s print-shellcheck-version` prints the pin.
    A distro build reports different findings over the same files, so a skew reds the cut for
@@ -592,7 +636,9 @@ channels share the final cut commit, one version and one GitHub Release.
    export PITHEAD_RAUC_KEYRING=~/.config/pithead-release/rauc-root.pem
    export PITHEAD_RAUC_CERT=~/.config/pithead-release/rauc-signer.pem
    export PITHEAD_RAUC_KEY=~/.config/pithead-release/rauc-signer.key
-   export PITHEAD_DATA_MIGRATION=false PITHEAD_MIN_OS_VERSION=
+   # declare the data-migration contract above for this release, migrating or not
+   # migrating:     export PITHEAD_DATA_MIGRATION=true PITHEAD_MIN_OS_VERSION=X.Y.Z
+   # not migrating: export PITHEAD_DATA_MIGRATION=false PITHEAD_MIN_OS_VERSION=
    make release ARGS="--draft"
    ```
 
@@ -604,7 +650,7 @@ channels share the final cut commit, one version and one GitHub Release.
    the bundle against that keyring, and checks version, variant, compatibility and migration
    declarations. The ingredients manifest records the baked RigForge ref and version.
 
-   All seven assets are verified locally before draft creation, then uploaded to that draft.
+   All eight assets are verified locally before draft creation, then uploaded to that draft.
    Their remote names, sizes and SHA-256 digests must match before the pipeline reports success.
    A failed upload or remote check removes only the newly created draft; the tag stays spent. Missing signing
    inputs, stale image identity, a signature failure, a misnamed or damaged asset, or a checksum
@@ -696,7 +742,7 @@ channels share the final cut commit, one version and one GitHub Release.
    collected in [the manual QA guides](manual-qa/README.md); walk them alongside
    this list.
 5. The pipeline has already attached the `.img.xz`, `.raucb`, their two `.sha256` files,
-   the signed DIY bundle and the ingredients manifest to the draft. Confirm all seven assets
+   the signed DIY bundle, the ingredients manifest and the OS package list to the draft. Confirm all eight assets
    and the manual results. **Only the owner publishes the draft**, once. There is no automatic
    final publication or separate publication-resume command. Published assets are immutable;
    a failed manual check spends the tag and needs a new version, never replacement assets.

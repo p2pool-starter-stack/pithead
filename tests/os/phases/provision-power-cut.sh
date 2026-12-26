@@ -172,16 +172,12 @@ if [ -n "$mu" ]; then curl -fsS --max-time 8 --digest -u "$mu:$mp" "$murl/get_in
         jq -r '.height // empty' 2>/dev/null
 }
 
-# An unreadable post-cut RPC (#2452/#2471): the guest journal shows only podman restarting a
-# container that exits about 100 ms after each start, never monerod's reason. Print the
-# container state, its log tail and the tail of bitmonero.log from the data volume into the job
-# log, which the bench keeps as an artifact, before the guest is recycled.
 _monerod_evidence() {
     printf '     --- monerod evidence (#2471) ---\n'
     _ssh "podman ps -a --filter name=monerod --format '{{.Names}} {{.Status}}' 2>&1
           echo '-- podman logs --tail 30 monerod --'; podman logs --tail 30 monerod 2>&1
           d=\$(podman inspect monerod --format '{{range .Mounts}}{{if eq .Destination \"/home/ubuntu/.bitmonero\"}}{{.Source}}{{end}}{{end}}' 2>/dev/null)
-          echo \"-- \${d:=/data/pithead/data/monero}/bitmonero.log (last 60 lines) --\"
-          tail -n 60 \"\$d/bitmonero.log\" 2>&1" 2>/dev/null |
-        tr -d '\r' | sed 's/^/     | /'
+          echo \"-- bitmonero.log (last 60 lines) --\"
+          { tail -n 60 \"\${d:=/data/pithead/data/monero}/bitmonero.log\" 2>/dev/null || echo 'bitmonero.log: unreadable'; }" 2>/dev/null |
+        tr -d '\r' | os_redact_addr | sed 's/^/     | /'
 }

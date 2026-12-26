@@ -1,15 +1,14 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?source through tests/stack/run.sh}"
-WALLET="${WALLET:-$VALID_PRIMARY}"
 core_reads=$(awk '/^wizard_ask_core\(\) \{/,/^\}/' "$STACK" | grep -c '^\s*read -r')
 shape_reads=$(awk '/^wizard_ask_shape\(\) \{/,/^\}/' "$STACK" | grep -c '^\s*read -r')
 assert_eq "core prompts cover only wallet and node configuration" "$core_reads" "8"
 assert_eq "shape prompts are unchanged" "$shape_reads" "6"
 W1="$SANDBOX/wizard-defaults"
 mkdir -p "$W1"
-printf '%s\n\n2\n%s\n\n\n\n\n' "$WALLET" "$VALID_TARI" | run_sourced "$W1" run_wizard >"$W1/output" 2>&1
+printf '%s\n\n2\n%s\n\n\n\n\n' "$CFG_VECTOR_XMR" "$VALID_TARI" | run_sourced "$W1" run_wizard >"$W1/output" 2>&1
 w1_cfg="$(cat "$W1/config.json")"
-assert_eq "wallet answer survives" "$(jq -r '.monero.wallet_address' <<<"$w1_cfg")" "$WALLET"
+assert_eq "wallet answer survives" "$(jq -r '.monero.wallet_address' <<<"$w1_cfg")" "$CFG_VECTOR_XMR"
 assert_eq "Tari answer survives" "$(jq -r '.tari.wallet_address' <<<"$w1_cfg")" "$VALID_TARI"
 assert_eq "pool tier inherits mini" "$(jq -r '.p2pool | has("pool")' <<<"$w1_cfg")" false
 assert_eq "username is admin" "$(jq -r '.dashboard.auth.username' <<<"$w1_cfg")" admin
@@ -32,19 +31,19 @@ for removed in "Pool tier [" "Dashboard username [" "Dashboard password (" "Ente
 done
 WLM="$SANDBOX/wizard-local-miner"
 mkdir -p "$WLM"
-printf '%s\n\n2\n%s\n\n\n\ny\n' "$WALLET" "$VALID_TARI" | run_sourced "$WLM" run_wizard >/dev/null 2>&1
+printf '%s\n\n2\n%s\n\n\n\ny\n' "$CFG_VECTOR_XMR" "$VALID_TARI" | run_sourced "$WLM" run_wizard >/dev/null 2>&1
 assert_eq "local miner remains opt-in" "$(jq -r '.local_miner.enabled' "$WLM/config.json")" true
 W3="$SANDBOX/wizard-remote"
 mkdir -p "$W3"
-printf '%s\nn\nnode.example.com\n\n\ny\nremoteuser\nremotepass\n2\n%s\n\n\n\n\n' "$WALLET" "$VALID_TARI" | run_sourced "$W3" run_wizard >/dev/null 2>&1
+printf '%s\nn\nnode.example.com\n\n\ny\nremoteuser\nremotepass\n2\n%s\n\n\n\n\n' "$CFG_VECTOR_XMR" "$VALID_TARI" | run_sourced "$W3" run_wizard >/dev/null 2>&1
 assert_eq "remote node parameters survive" "$(jq -c '[.monero.mode,.monero.remote.host,.monero.remote.rpc_port,.monero.remote.zmq_port,.monero.node_username,.monero.node_password]' "$W3/config.json")" '["remote","node.example.com",18081,18083,"remoteuser","remotepass"]'
 W4="$SANDBOX/wizard-remote-noauth"
 mkdir -p "$W4"
-printf '%s\nn\nremote2.example.com\n\n\nn\n2\n%s\n\n\n\n\n' "$WALLET" "$VALID_TARI" | run_sourced "$W4" run_wizard >/dev/null 2>&1
+printf '%s\nn\nremote2.example.com\n\n\nn\n2\n%s\n\n\n\n\n' "$CFG_VECTOR_XMR" "$VALID_TARI" | run_sourced "$W4" run_wizard >/dev/null 2>&1
 assert_eq "remote auth can remain empty" "$(jq -c '[.monero.node_username,.monero.node_password]' "$W4/config.json")" '["",""]'
 W2="$SANDBOX/wizard-full"
 mkdir -p "$W2"
-printf '%s\n\n2\n%s\ny\ny\ny\nmybottoken123\n987654321\n' "$WALLET" "$VALID_TARI" | run_sourced "$W2" run_wizard >/dev/null 2>&1
+printf '%s\n\n2\n%s\ny\ny\ny\nmybottoken123\n987654321\n' "$CFG_VECTOR_XMR" "$VALID_TARI" | run_sourced "$W2" run_wizard >/dev/null 2>&1
 w2_cfg="$(cat "$W2/config.json")"
 assert_eq "fast sync applies to both local chains" "$(jq -c '[.monero.clearnet_initial_sync,.tari.clearnet_initial_sync]' <<<"$w2_cfg")" '[true,true]'
 assert_eq "remote access enables onion" "$(jq -r '.dashboard.onion.enabled' <<<"$w2_cfg")" true
@@ -64,7 +63,7 @@ cp "$STACK" "$SU/pithead"
 cp "$ROOT/docker-compose.yml" "$SU/docker-compose.yml"
 cp "$ROOT/build/tari/config.toml.template" "$SU/build/tari/"
 make_stubs "$SU/bin"
-printf '%s\n\n2\n%s\n\n\n\n\n\n\n\n' "$WALLET" "$VALID_TARI" | run_sourced "$SU" run_wizard >/dev/null 2>&1
+printf '%s\n\n2\n%s\n\n\n\n\n\n\n\n' "$CFG_VECTOR_XMR" "$VALID_TARI" | run_sourced "$SU" run_wizard >/dev/null 2>&1
 if [ -f "$SU/config.json" ]; then ok "setup e2e: wizard stage produces config.json"; else bad "setup e2e: wizard stage produces config.json" "no file at $SU/config.json"; fi
 su_out="$(cd "$SU" && printf '\nn\n' | DOCKER_LOG=/dev/null PATH="$SU/bin:$PATH" ./pithead setup --skip-deps --skip-optimize 2>&1)"
 su_rc=$?
@@ -126,7 +125,7 @@ HOST_IP=box.lan
 DEPLOYMENT_COMPLETED=true
 COMPOSE_PROFILES=local_node
 EOF
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$RT/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$RT/config.json"
 printf 'ONIONKEY-ORIG\n' >"$RT/data/tor/hs_ed25519_secret_key"
 printf 'DBDATA-ORIG\n' >"$RT/data/dashboard/dashboard.db"
 (cd "$RT" && PATH="$RT/bin:$PATH" PITHEAD_BACKUP_PASSPHRASE=hunter2 ./pithead backup -y >/dev/null 2>&1)
@@ -147,7 +146,7 @@ printf 'CADDY-ORIG\n' >"$RT/Caddyfile"
 preseed_out=$(cd "$RT" && PATH="$RT/bin:$PATH" PITHEAD_PRESEED_DIR="$RTESP" run_sourced "$RT" consume_preseed_restore 2>&1 && echo rc0)
 assert_contains "consume_preseed_restore lands the carried archive" "$preseed_out" "rc0"
 assert_eq "the restored config.json carries the source wallet" \
-    "$([ -f "$RT/config.json" ] && grep -q "$WALLET" "$RT/config.json" && echo yes)" "yes"
+    "$([ -f "$RT/config.json" ] && grep -q "$CFG_VECTOR_XMR" "$RT/config.json" && echo yes)" "yes"
 assert_eq "the restored .env's completion marker is cleared, not carried forward (#1239)" \
     "$(cd "$RT" && run_sourced "$RT" env_get_file "$RT/.env" DEPLOYMENT_COMPLETED)" "false"
 
@@ -174,7 +173,7 @@ mkdir -p "$SUT/build/tari" "$SUT/dashboard"
 cp "$STACK" "$SUT/pithead"
 cp "$ROOT/build/tari/config.toml.template" "$SUT/build/tari/"
 make_stubs "$SUT/bin"
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini","stratum_tls":true}, "dashboard":{"secure":false} }\n' "$WALLET" >"$SUT/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini","stratum_tls":true}, "dashboard":{"secure":false} }\n' "$CFG_VECTOR_XMR" >"$SUT/config.json"
 sut_out="$(cd "$SUT" && printf '\nn\n' | DOCKER_LOG=/dev/null PATH="$SUT/bin:$PATH" ./pithead setup --skip-deps --skip-optimize 2>&1)"
 assert_rc "setup with stratum_tls exits 0" "$?" "0"
 [ -f "$SUT/data/proxy-tls/cert.pem" ] && [ -f "$SUT/data/proxy-tls/key.pem" ] &&
@@ -201,8 +200,6 @@ wkf_reset() { # <present|absent>  — the machine-role marker
     rm -rf "$WKF"
     mkdir -p "$WKF"
     cp "$STACK" "$WKF/pithead"
-    # A fixed literal, not a fixture constant: wizard_keep_failed_config never parses the file,
-    # so borrowing $WALLET would only buy an ordering dependency on another domain file.
     printf '{"submitted":"the operator answers"}\n' >"$WKF/config.json"
     # 644, NOT 600, and that is the whole point of the fixture. A copy tool derives the new
     # file's mode from the source, so a 600 source makes "the copy is 600" true of `cp` as much
@@ -282,7 +279,7 @@ wkf_out=$(
     # shellcheck disable=SC1090
     source "$STACK"
     set +e
-    install() { return 1; }
+    install_file() { return 1; }
     wizard_keep_failed_config 2>&1
 )
 wkf_rc=$?
