@@ -5,8 +5,7 @@ TARI_STRAND_TAG="pithead-e2e-fault-tari-stranded"
 TARI_POLL_SLACK=120
 TARI_DISCONNECT_MAX=1500
 
-# iptables inside the running tari container's network namespace; prints nothing when tari has no pid.
-tari_ns_ipt() { # <iptables args...>
+tari_ns_ipt() {
     rx "p=\$(docker inspect -f '{{.State.Pid}}' tari 2>/dev/null); [ \"\${p:-0}\" -gt 0 ] && sudo -n nsenter -t \"\$p\" -n iptables $*" 2>/dev/null
 }
 

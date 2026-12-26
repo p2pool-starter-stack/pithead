@@ -262,7 +262,7 @@ assert_contains "a console that cannot be kept is named in the verdict" "$verdic
 pcut() {
     (
         want="$1"
-        echo 0 >"$FBV/destroys" # a file: fault_power_cut calls virsh inside $(...)
+        echo 0 >"$FBV/destroys"
         virsh() {
             local n
             n=$(cat "$FBV/destroys")
