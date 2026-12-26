@@ -25,6 +25,13 @@ out=$(sed -n '/^if in_block 4; then$/,/^fi$/p' "$SB_RUN" |
 assert_eq "independent round trips have a separate block and retain mask/audit order" "$out" \
     $'control/test-control-editable-allowlist.sh\ntest-worker-config.sh\ntest-spool-audit.sh'
 
+out=$(sed -n '/^if in_block 1; then$/,/^fi$/p' "$SB_RUN" |
+    sed -n 's/.*source "\$HERE\/\([^"]*\)".*/\1/p' | tail -1)
+assert_eq "block 1 ends at the dashboard group" "$out" "dashboard/test-onion-apply-password.sh"
+out=$(sed -n '/^if in_block 6; then$/,/^fi$/p' "$SB_RUN" |
+    sed -n 's/.*source "\$HERE\/\([^"]*\)".*/\1/p' | head -1)
+assert_eq "block 6 starts with the release group" "$out" "release/test-release.sh"
+
 # An audit parser failure with no stdout used to look exactly like a clean layout.
 out=$(
     awk() {

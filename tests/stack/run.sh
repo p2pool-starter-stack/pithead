@@ -7,7 +7,7 @@
 #
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-STACK_BLOCKS=5
+STACK_BLOCKS=6
 # shellcheck source=tests/stack/lib.sh
 source "$HERE/lib.sh"
 # shellcheck source=tests/stack/lib/suite-blocks.sh
@@ -99,55 +99,6 @@ if in_block 1; then
         [ "$FAIL" -eq 0 ] && [ "$PASS" -gt 0 ]
     ' _ "$HERE"
     assert_rc "test-dashboard-onion.sh does not depend on run.sh's source order (#1330)" "$?" "0"
-    # shellcheck source=tests/stack/release/test-release.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/release/test-release.sh" && domain_ran test-release.sh "$_d0" "$?" || domain_ran test-release.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/release/test-release-notes.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-notes.sh" && domain_ran test-release-notes.sh "$_d0" "$?" || domain_ran test-release-notes.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/release/test-release-toolchain.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-toolchain.sh" && domain_ran test-release-toolchain.sh "$_d0" "$?" || domain_ran test-release-toolchain.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/release/test-release-publish.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-publish.sh" && domain_ran test-release-publish.sh "$_d0" "$?" || domain_ran test-release-publish.sh "$_d0" "$?"
-    _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-registry.sh" && domain_ran test-release-registry.sh "$_d0" "$?" || domain_ran test-release-registry.sh "$_d0" "$?"
-    _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-rehearsal.sh" && domain_ran test-release-rehearsal.sh "$_d0" "$?" || domain_ran test-release-rehearsal.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/release/test-release-rootfs-publish.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-rootfs-publish.sh" && domain_ran test-release-rootfs-publish.sh "$_d0" "$?" || domain_ran test-release-rootfs-publish.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/test-unit-helpers.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/test-unit-helpers.sh" && domain_ran test-unit-helpers.sh "$_d0" "$?" || domain_ran test-unit-helpers.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/test-status-sync-hold.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/test-status-sync-hold.sh" && domain_ran test-status-sync-hold.sh "$_d0" "$?" || domain_ran test-status-sync-hold.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/test-cli.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/test-cli.sh" && domain_ran test-cli.sh "$_d0" "$?" || domain_ran test-cli.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/test-deps-python.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/test-deps-python.sh" && domain_ran test-deps-python.sh "$_d0" "$?" || domain_ran test-deps-python.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/test-config.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/test-config.sh" && domain_ran test-config.sh "$_d0" "$?" || domain_ran test-config.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/test-config-document.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/test-config-document.sh" && domain_ran test-config-document.sh "$_d0" "$?" || domain_ran test-config-document.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/test-render-quadlet.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/test-render-quadlet.sh" && domain_ran test-render-quadlet.sh "$_d0" "$?" || domain_ran test-render-quadlet.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/doctor/test-doctor-appliance.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/doctor/test-doctor-appliance.sh" && domain_ran test-doctor-appliance.sh "$_d0" "$?" || domain_ran test-doctor-appliance.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/appliance/test-appliance-setup.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-setup.sh" && domain_ran test-appliance-setup.sh "$_d0" "$?" || domain_ran test-appliance-setup.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/appliance/test-appliance-restore.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-restore.sh" && domain_ran test-appliance-restore.sh "$_d0" "$?" || domain_ran test-appliance-restore.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/appliance/test-appliance-restore-legacy.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-restore-legacy.sh" && domain_ran test-appliance-restore-legacy.sh "$_d0" "$?" || domain_ran test-appliance-restore-legacy.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/appliance/test-appliance-restore-publish.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-restore-publish.sh" && domain_ran test-appliance-restore-publish.sh "$_d0" "$?" || domain_ran test-appliance-restore-publish.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/appliance/test-appliance-restore-reject.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-restore-reject.sh" && domain_ran test-appliance-restore-reject.sh "$_d0" "$?" || domain_ran test-appliance-restore-reject.sh "$_d0" "$?"
-    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-restore-commit.sh" && domain_ran test-appliance-restore-commit.sh "$_d0" "$?" || domain_ran test-appliance-restore-commit.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/test-backup.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/test-backup.sh" && domain_ran test-backup.sh "$_d0" "$?" || domain_ran test-backup.sh "$_d0" "$?"
-    _d0=$((PASS + FAIL)) && source "$HERE/test-backup-data-paths.sh" && domain_ran test-backup-data-paths.sh "$_d0" "$?" || domain_ran test-backup-data-paths.sh "$_d0" "$?"
-    _d0=$((PASS + FAIL)) && source "$HERE/test-backup-recovery.sh" && domain_ran test-backup-recovery.sh "$_d0" "$?" || domain_ran test-backup-recovery.sh "$_d0" "$?"
-    _d0=$((PASS + FAIL)) && source "$HERE/test-backup-stop-scope.sh" && domain_ran test-backup-stop-scope.sh "$_d0" "$?" || domain_ran test-backup-stop-scope.sh "$_d0" "$?"
-    _d0=$((PASS + FAIL)) && source "$HERE/test-cli-restore-hardening.sh" && domain_ran test-cli-restore-hardening.sh "$_d0" "$?" || domain_ran test-cli-restore-hardening.sh "$_d0" "$?"
-    _d0=$((PASS + FAIL)) && source "$HERE/test-cli-restore-sqlite.sh" && domain_ran test-cli-restore-sqlite.sh "$_d0" "$?" || domain_ran test-cli-restore-sqlite.sh "$_d0" "$?"
-    _d0=$((PASS + FAIL)) && source "$HERE/test-restore-configless.sh" && domain_ran test-restore-configless.sh "$_d0" "$?" || domain_ran test-restore-configless.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/test-install-verify.sh disable=SC2015
-    _d0=$((PASS + FAIL)) && source "$HERE/test-install-verify.sh" && domain_ran test-install-verify.sh "$_d0" "$?" || domain_ran test-install-verify.sh "$_d0" "$?"
 fi
 if in_block 2; then
     # shellcheck source=tests/stack/secrets/test-secrets.sh disable=SC2015
@@ -395,6 +346,57 @@ if in_block 5; then
     _d0=$((PASS + FAIL)) && source "$HERE/doctor/test-doctor-memory.sh" && domain_ran test-doctor-memory.sh "$_d0" "$?" || domain_ran test-doctor-memory.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-lock-reinvoke-wiring.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-lock-reinvoke-wiring.sh" && domain_ran test-lock-reinvoke-wiring.sh "$_d0" "$?" || domain_ran test-lock-reinvoke-wiring.sh "$_d0" "$?"
+fi
+if in_block 6; then
+    # shellcheck source=tests/stack/release/test-release.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/release/test-release.sh" && domain_ran test-release.sh "$_d0" "$?" || domain_ran test-release.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/release/test-release-notes.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-notes.sh" && domain_ran test-release-notes.sh "$_d0" "$?" || domain_ran test-release-notes.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/release/test-release-toolchain.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-toolchain.sh" && domain_ran test-release-toolchain.sh "$_d0" "$?" || domain_ran test-release-toolchain.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/release/test-release-publish.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-publish.sh" && domain_ran test-release-publish.sh "$_d0" "$?" || domain_ran test-release-publish.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-registry.sh" && domain_ran test-release-registry.sh "$_d0" "$?" || domain_ran test-release-registry.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-rehearsal.sh" && domain_ran test-release-rehearsal.sh "$_d0" "$?" || domain_ran test-release-rehearsal.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/release/test-release-rootfs-publish.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-rootfs-publish.sh" && domain_ran test-release-rootfs-publish.sh "$_d0" "$?" || domain_ran test-release-rootfs-publish.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/test-unit-helpers.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/test-unit-helpers.sh" && domain_ran test-unit-helpers.sh "$_d0" "$?" || domain_ran test-unit-helpers.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/test-status-sync-hold.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/test-status-sync-hold.sh" && domain_ran test-status-sync-hold.sh "$_d0" "$?" || domain_ran test-status-sync-hold.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/test-cli.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/test-cli.sh" && domain_ran test-cli.sh "$_d0" "$?" || domain_ran test-cli.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/test-deps-python.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/test-deps-python.sh" && domain_ran test-deps-python.sh "$_d0" "$?" || domain_ran test-deps-python.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/test-config.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/test-config.sh" && domain_ran test-config.sh "$_d0" "$?" || domain_ran test-config.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/test-config-document.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/test-config-document.sh" && domain_ran test-config-document.sh "$_d0" "$?" || domain_ran test-config-document.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/test-render-quadlet.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/test-render-quadlet.sh" && domain_ran test-render-quadlet.sh "$_d0" "$?" || domain_ran test-render-quadlet.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/doctor/test-doctor-appliance.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/doctor/test-doctor-appliance.sh" && domain_ran test-doctor-appliance.sh "$_d0" "$?" || domain_ran test-doctor-appliance.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/appliance/test-appliance-setup.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-setup.sh" && domain_ran test-appliance-setup.sh "$_d0" "$?" || domain_ran test-appliance-setup.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/appliance/test-appliance-restore.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-restore.sh" && domain_ran test-appliance-restore.sh "$_d0" "$?" || domain_ran test-appliance-restore.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/appliance/test-appliance-restore-legacy.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-restore-legacy.sh" && domain_ran test-appliance-restore-legacy.sh "$_d0" "$?" || domain_ran test-appliance-restore-legacy.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/appliance/test-appliance-restore-publish.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-restore-publish.sh" && domain_ran test-appliance-restore-publish.sh "$_d0" "$?" || domain_ran test-appliance-restore-publish.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/appliance/test-appliance-restore-reject.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-restore-reject.sh" && domain_ran test-appliance-restore-reject.sh "$_d0" "$?" || domain_ran test-appliance-restore-reject.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-restore-commit.sh" && domain_ran test-appliance-restore-commit.sh "$_d0" "$?" || domain_ran test-appliance-restore-commit.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/test-backup.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/test-backup.sh" && domain_ran test-backup.sh "$_d0" "$?" || domain_ran test-backup.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/test-backup-data-paths.sh" && domain_ran test-backup-data-paths.sh "$_d0" "$?" || domain_ran test-backup-data-paths.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/test-backup-recovery.sh" && domain_ran test-backup-recovery.sh "$_d0" "$?" || domain_ran test-backup-recovery.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/test-backup-stop-scope.sh" && domain_ran test-backup-stop-scope.sh "$_d0" "$?" || domain_ran test-backup-stop-scope.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/test-cli-restore-hardening.sh" && domain_ran test-cli-restore-hardening.sh "$_d0" "$?" || domain_ran test-cli-restore-hardening.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/test-cli-restore-sqlite.sh" && domain_ran test-cli-restore-sqlite.sh "$_d0" "$?" || domain_ran test-cli-restore-sqlite.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/test-restore-configless.sh" && domain_ran test-restore-configless.sh "$_d0" "$?" || domain_ran test-restore-configless.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/test-install-verify.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/test-install-verify.sh" && domain_ran test-install-verify.sh "$_d0" "$?" || domain_ran test-install-verify.sh "$_d0" "$?"
 fi
 host_fence_final_check
 [ -z "$_tally" ] || printf '%s %s %s\n' "$STACK_BLOCK" "$PASS" "$FAIL" >>"$_tally"
