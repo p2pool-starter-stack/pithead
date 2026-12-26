@@ -55,11 +55,51 @@ bundle_build_evidence() { # [log-path]
 # pattern is quoted (true back to bash 3.2, which is what macOS still ships), so no character in
 # the value can change what the replacement does.
 _bundle_mask() {
-    local line
+    local line host prefix rest addr needle before segment
+    host=''
+    case "${PITHEAD_REGISTRY:-}" in
+        *:* ) host=${PITHEAD_REGISTRY%:*} ;;
+    esac
     while IFS= read -r line || [ -n "$line" ]; do
         [ -z "${PITHEAD_REGISTRY:-}" ] || line=${line//"$PITHEAD_REGISTRY"/'<registry>'}
+        [ -z "$host" ] || line=${line//"$host"/'<registry>'}
         [ -z "${PITHEAD_REGISTRY_CA:-}" ] || line=${line//"$PITHEAD_REGISTRY_CA"/'<registry-ca>'}
         [ -z "${PITHEAD_REGISTRY_COSIGN_PUB:-}" ] || line=${line//"$PITHEAD_REGISTRY_COSIGN_PUB"/'<registry-cosign-pub>'}
+        prefix=''
+        rest=$line
+        while [[ $rest == *'lookup '* ]]; do
+            segment=${rest%'lookup '*}
+            prefix+="$segment"'lookup '
+            rest=${rest#"$segment"'lookup '}
+            case "$rest" in
+                *' on '* ) ;;
+                *) break ;;
+            esac
+            before=${rest%' on '*}
+            prefix+="$before"' on '
+            rest=${rest#"$before"' on '}
+            addr=${rest%%[[:space:]]*}
+            if [ -n "$addr" ] && [ "$addr" != '<address>' ]; then
+                rest=${rest#"$addr"}
+                prefix+='<address>'
+            fi
+        done
+        line="$prefix$rest"
+        for needle in 'dial tcp ' 'dial tcp: '; do
+            prefix=''
+            rest=$line
+            while [[ $rest == *"$needle"* ]]; do
+                segment=${rest%"$needle"*}
+                prefix+="$segment$needle"
+                rest=${rest#"$segment$needle"}
+                addr=${rest%%[[:space:]]*}
+                if [ -n "$addr" ] && [ "$addr" != '<address>' ] && [ "$addr" != 'lookup' ]; then
+                    rest=${rest#"$addr"}
+                    prefix+='<address>'
+                fi
+            done
+            line="$prefix$rest"
+        done
         printf '%s\n' "$line"
     done
 }
@@ -120,6 +160,21 @@ _bundle_build_evidence_self_test() {
         case "$out" in *'ghcr.io/p2pool-starter-stack line'*) ;; *) f=$((f + 1)) ;; esac # sibling survived
         case "$out" in *'--- last '*) ;; *) f=$((f + 1)) ;; esac                         # the tail is still there
     done
+    {
+        printf 'lookup bench.invalid on 192.0.2.10:53: no such host\n'
+        printf 'dial tcp 192.0.2.10:5000: connect: connection refused\n'
+        printf 'lookup other.invalid on 198.51.100.20:53: no such host\n'
+        printf 'dial tcp: lookup other.invalid on 198.51.100.20:53: no such host\n'
+        printf 'dial tcp [2001:db8::1]:5000: connect: connection refused\n'
+        printf 'unrelated line naming ghcr.io/p2pool-starter-stack/pithead-dashboard:v9\n'
+    } >"$dir/resolver.log"
+    out=$(PITHEAD_REGISTRY=bench.invalid:5000 bundle_build_evidence "$dir/resolver.log")
+    case "$out" in *bench.invalid*) f=$((f + 1)) ;; esac
+    case "$out" in *192.0.2.10*) f=$((f + 1)) ;; esac
+    case "$out" in *198.51.100.20*) f=$((f + 1)) ;; esac
+    case "$out" in *2001:db8::1*) f=$((f + 1)) ;; esac
+    case "$out" in *'<address>'*) ;; *) f=$((f + 1)) ;; esac
+    case "$out" in *'ghcr.io/p2pool-starter-stack/pithead-dashboard:v9'*) ;; *) f=$((f + 1)) ;; esac
     rm -rf "$dir"
     [ "$f" -eq 0 ] || {
         printf 'bundle-build-evidence self-test FAILED: %s checks\n' "$f"
