@@ -9,12 +9,12 @@ baked_third_party_refs() { # <staged compose>
 verify_baked_image() { # <first-party ref with @sha256 digest>
     [ -z "${TEST_REGISTRY:-}" ] || return 0
     local cosign_image
-    cosign_image=$(grep -oE '^readonly COSIGN_IMAGE="[^"]+"' lib/pithead/03-release-verify.sh | cut -d'"' -f2)
+    cosign_image=$(bash scripts/cosign-image.sh)
     [ -n "$cosign_image" ] && [ -s cosign.pub ] || {
         echo "build-image: no pinned cosign image or cosign.pub to verify $1" >&2
         return 1
     }
-    docker run --rm -e HOME=/tmp -v "$PWD:/w:ro" -w /w "$cosign_image" verify --key cosign.pub --private-infrastructure "$1" >/dev/null || {
+    docker run --rm -e HOME=/tmp -e SIGSTORE_CT_LOG_PUBLIC_KEY_FILE=/dev/null -v "$PWD:/w:ro" -w /w "$cosign_image" verify --key cosign.pub --private-infrastructure "$1" >/dev/null || {
         echo "build-image: signature verification FAILED for $1" >&2
         return 1
     }
