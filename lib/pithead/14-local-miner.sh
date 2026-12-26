@@ -191,14 +191,14 @@ render_local_miner_config() {
     if [ "$(config_bool '.local_miner.enabled' false 2>/dev/null || echo false)" != "true" ]; then
         # Derived means derived: switched off, the config goes away — the boot leg then has
         # nothing to start, and a stale stratum password does not linger on /data.
-        rm -f "$dir/config.json"
+        remove_local_miner_config "$dir"
         return 0
     fi
     if local_miner_hugepages_blocked; then
         # Same treatment as switched off (#1103): a reduced-RAM box cannot also fit a co-located
         # miner without double-counting the stack's own reservation. provision_local_miner is
         # the one that warns the operator; this only keeps the derived file from existing.
-        rm -f "$dir/config.json"
+        remove_local_miner_config "$dir"
         return 0
     fi
     if [ ! -d "$dir" ]; then
@@ -209,11 +209,7 @@ render_local_miner_config() {
     port=$(stratum_port_effective)
     secret=$(env_get PROXY_STRATUM_PASSWORD 2>/dev/null || true)
     ceiling=$(local_miner_pool_ceiling_mb "$dir")
-    (tmp=$(mktemp "$dir/config.json.XXXXXX") && jq -n --arg url "127.0.0.1:$port" --arg pass "$secret" --argjson reserve "$(($(hugepages_decision_pages) * 2))" \
-        --argjson ceiling "$ceiling" \
-        '{pools: [({url: $url} + (if $pass != "" then {pass: $pass} else {} end))], hugepages_reserve_extra_mb: $reserve}
-         + (if $ceiling > 0 then {hugepages_pool_ceiling_mb: $ceiling} else {} end)' \
-        >"$tmp" && mv -f "$tmp" "$dir/config.json")
+    write_local_miner_config "$dir" "$port" "$secret" "$ceiling" || return 1
     log "Local miner config rendered to $dir/config.json (pool 127.0.0.1:$port)."
 }
 

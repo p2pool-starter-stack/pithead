@@ -1,43 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Appliance setup domain (#1105 Phase 1, appliance lane): the firstboot provisioning path an
-# appliance walks the first time it is powered on, and the uninstall contract that path has to
-# survive — the wizard's minted pairing token and its spool consume (#77 phase 3), and the
-# black-box guarantee that `uninstall` removes only what the stack rendered and keeps the
-# operator's own files (#77 phase 1). The restore-at-setup leg (firstboot_consume_restore) is a
-# different behaviour boundary and lives in test-appliance-restore.sh (#2195).
-# Sourced by tests/stack/run.sh.
-#
-# Re-derivations:
-# - $V, $WALLET and seed_env(): all three are lib.sh's build_val_sandbox() — $V and $WALLET as
-#   globals, seed_env() as a function defined inside that builder's body, so it does not exist
-#   until the builder has run. In run.sh these arrived ambiently from the far-earlier config and
-#   dashboard domains, which call the builder for their own reasons; neither is an appliance-setup
-#   concern, so this file self-arms instead of inheriting. build_val_sandbox() is idempotent — a
-#   fixed $SANDBOX/val path, mkdir -p, and template copies, with no removal of the .env or
-#   config.json this domain writes — so the call is a safe re-affirm as currently sourced, and it
-#   is what makes the file sourceable standalone under `set -u`.
-# - The neighbouring warning against this exact call, and why it does not reach it.
-#   test-doctor-appliance.sh — sourced one stanza above this file — warns explicitly against
-#   calling build_val_sandbox() again, because doing so would reset the shared "$SANDBOX/val" out
-#   from under the config-validation / dashboard / payout sections that were still threaded through
-#   run.sh when that comment was written; it mirrors the builder's body under a non-colliding name
-#   instead. That warning is about CLOBBERING A NEIGHBOUR, and it does not reach this call: every
-#   domain file sourced after this one that reads $V or seed_env() outside a comment self-arms at
-#   its own entry, and the builder writes neither the .env nor the config.json this domain writes.
-#   It is cited here rather than left implicit because "idempotent" is the word a future author
-#   will reuse without re-running that audit, and a build_val_sandbox call placed elsewhere in this
-#   neighbourhood could genuinely clobber, exactly as that warning says.
-# - $VALID_TARI is a plain lib.sh top-level constant, not build_val_sandbox()-scoped, so it needs
-#   no arming here.
-# - $SANDBOX, $ROOT and $STACK are lib.sh top-level globals, as are the assertion helpers this
-#   domain calls (assert_eq, assert_rc, assert_contains, ok, bad) and run_sourced.
-# - The uninstall section closes by re-rendering the sandbox .env and config.json, because
-#   `uninstall -y` has just deleted them. That tail is retained here verbatim rather than dropped:
-#   the source stanza sits at this block's exact former position in run.sh, so the re-render still
-#   precedes exactly the successors it preceded before, and execution order is unchanged by the
-#   move. Relocating the stanza would make that tail a live ordering decision rather than a
-#   no-op, which is why the anchor is the block's own vacated position.
 build_val_sandbox
 
 echo "== unit: firstboot wizard token + spool consume (#77 phase 3) =="
@@ -51,7 +13,7 @@ assert_eq "tokens vary" "$([ "$tok" = "$tok2" ] && echo same || echo differ)" "d
 WSPOOL="$V/data/firstboot-test"
 mkdir -p "$WSPOOL"
 rm -f "$V/config.json"
-printf '{ "monero": {"wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini","stratum_password":"auto"}, "dashboard":{"workers":[{"name":"legacy-rig","token":"fixture-secret"}]} }\n' "$WALLET" >"$WSPOOL/config.json"
+printf '{ "monero": {"wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini","stratum_password":"auto"}, "dashboard":{"workers":[{"name":"legacy-rig","token":"fixture-secret"}]} }\n' "$CFG_VECTOR_XMR" >"$WSPOOL/config.json"
 out=$(cd "$V" && PATH="$V/bin:$PATH" run_sourced "$V" firstboot_consume_spool "$WSPOOL" && echo rc0)
 assert_contains "valid submission accepted" "$out" "rc0"
 assert_eq "valid submission installs config.json" "$([ -f "$V/config.json" ] && echo yes)" "yes"
@@ -67,7 +29,7 @@ out=$(run_sourced "$V" firstboot_consume_spool "$WSPOOL" || echo "rc$?")
 assert_contains "empty spool is rc2" "$out" "rc2"
 rm -rf "$WSPOOL"
 # Restore the sandbox config for later sections.
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 # A missing env file is a hard error, not an empty render.
 out=$(run_sourced "$SANDBOX" render_quadlet_units "$SANDBOX/no-such.env" "$SANDBOX/quadlet-none" 2>&1)
 assert_contains "render-quadlet missing env errors" "$out" "env file not found"
@@ -83,7 +45,7 @@ echo "== black-box: uninstall keeps every byte of data and prints the three-colu
 # uninstall's own logic — abort the whole script. Render a real, complete .env here so this
 # section proves uninstall's OWN behaviour instead of depending on a same-file predecessor.
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 kept_dir="$V/"'kept $literal'
 jq --arg dir "$kept_dir" '.monero.data_dir = $dir' "$V/config.json" >"$V/config.json.tmp" && mv "$V/config.json.tmp" "$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
@@ -98,6 +60,7 @@ for d in data/control data/clearnet-state data/caddy-logs data/proxy-tls; do
 done
 assert_eq "uninstall fixture: apply created every derived state dir" "$missing_derived" ""
 : >"$V/data/tari-wallet-secret.env" # apply only populates this with a Tari view key configured; force it present for the test
+: >"$V/data/monero-view-key.secret"
 
 # Drop a marker into every kept path so "byte-identical before/after" is provable, not assumed.
 mkdir -p "$V/backups"
@@ -236,6 +199,7 @@ assert_eq "uninstall removes the clearnet-state dir" "$([ -d "$V/data/clearnet-s
 assert_eq "uninstall removes the Caddy access-log dir" "$([ -d "$V/data/caddy-logs" ] || echo gone)" "gone"
 assert_eq "uninstall removes the stratum TLS dir" "$([ -d "$V/data/proxy-tls" ] || echo gone)" "gone"
 assert_eq "uninstall removes the Tari wallet secret file" "$([ -f "$V/data/tari-wallet-secret.env" ] || echo gone)" "gone"
+assert_eq "uninstall removes the Monero view key file" "$([ -f "$V/data/monero-view-key.secret" ] || echo gone)" "gone"
 assert_eq "uninstall keeps config.json" "$([ -f "$V/config.json" ] && echo yes)" "yes"
 assert_eq "uninstall keeps backups/" "$([ -d "$V/backups" ] && echo yes)" "yes"
 assert_eq "uninstall keeps every *_DATA_DIR byte-identical (hash before == after)" "$(hash_kept)" "$hash_before"
@@ -277,7 +241,7 @@ make_stubs "$V/bin"
 rm -f "$V/bin/systemctl"
 unset UNINSTALL_UNITS
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 # A derived key an operator pointed at the data root is refused, never `rm -rf`'d: .env is
 # editable, and no edit may turn uninstall into the removal of the chains under it.
@@ -331,7 +295,7 @@ assert_eq "uninstall keeps the data root a derived key points at" "$(cat "$V/dat
 assert_eq "uninstall keeps a derived-named dir outside the path setup gives it" \
     "$(cat "$SANDBOX/elsewhere/clearnet-state/guard.txt" 2>/dev/null)" "marker"
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 
 echo "== unit: a failed wizard setup hands back a machine that can be re-provisioned (#2050) =="

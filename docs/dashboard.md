@@ -305,7 +305,8 @@ points it averages rows into buckets that cover every row. No page renders the b
 A sustained outage of a required node stops `xmrig-proxy` so workers fail over to their
 configured backup pools. A `Workers rejected` badge shows; confirmed recovery restarts the
 proxy. Monero is always required, for local and remote nodes. The dashboard probes the
-configured Monero RPC; stale P2Pool stats do not count as reachability. Monero uses a 90-second outage debounce; Tari uses 15 minutes. Both require 60 seconds
+configured Monero RPC; stale P2Pool stats do not count as reachability. A stored Monero node that is
+not a private IP address is not probed, so only the triggers below cover it. Monero uses a 90-second outage debounce; Tari uses 15 minutes. Both require 60 seconds
 of confirmed reachability for recovery. Readmission waits for every required node
 to be confirmed healthy, so a dashboard restart mid-outage does not admit workers prematurely.
 
@@ -802,9 +803,9 @@ sync screen gives that location for Tari too. The **Stack Topology & Egress** di
 remote `monerod` or `tari` outside the host zone and captions its route as LAN, Clearnet, or
 Unverified. The diagram also draws three
 host-OS nodes below the stack (time sync, OS and release fetches, image pulls) under a scope pill that
-says whether host traffic is audited or not observed; a warning appears when the host audit counted
-flows outside the allowlist, and a notice appears when the audit table is not loaded
-([Privacy](privacy.md)). The difference is
+says whether host traffic is audited or not observed; a line counts the new outbound packets the
+host audit saw since it loaded, expected traffic included, and a notice appears when the audit table
+is not loaded ([Privacy](privacy.md)). The difference is
 operational: a node you run is yours to restart and resync, and a node you point at
 (`monero.mode: remote`, `tari.mode: remote`) is somebody else's to fix, so it is
 the first thing worth knowing when one stalls. It also makes the remote-node setting visible
@@ -1837,8 +1838,25 @@ the host, with no SSH:
    [versioned deploy layout](operations.md#the-deploy-box-layout) — a `pithead-vX.Y.Z` install
    dir with its data directories outside it — the bundle is extracted into a fresh sibling
    `pithead-v<new>/`, `config.json`, `.env`, and the control spool are carried over, and the new
-   dir's `./pithead upgrade` runs; on success `current ->` repoints there and the previous dir
-   stays intact as the rollback copy. Any other layout (a plain `pithead/` extract, or data
+   dir's `./pithead upgrade` runs; it waits until the dashboard, P2Pool and Tor all report healthy
+   together (Tor gets as long as its own healthcheck allows to bootstrap, and a running P2Pool gets
+   up to 13.5 minutes, because it serves miners only once the restarted Monero node has synchronized
+   again), and only then does `current ->` repoint. While the dashboard holds the miner until the
+   chains sync, the upgrade starts P2Pool before it can serve miners, so a P2Pool that is stopped, or
+   that keeps running but turns unhealthy, counts as held, not failed; expect that upgrade to wait
+   about three minutes. A P2Pool that keeps restarting before its healthcheck turns unhealthy still
+   fails. If a service stays unhealthy or its state cannot be read within that bound, or Compose
+   fails partway through the restart, the upgrade names the service, leaves `current ->`
+   where it was, and restarts the previous release's stack from its own dir with that release's own
+   `./pithead up` (its Tor-only egress rules and its own image tags; it pulls no release images
+   and re-verifies their signatures as every `up` does). The control-runner units are repointed only
+   after that check passes, so an aborted upgrade leaves the previous install's units serving the
+   restarted dashboard; the previous dir stays intact as the rollback copy. An upgrade that has
+   started a newer Tari major restarts nothing, because that would interrupt Tari's
+   [one-way database migration](operations.md#updating-the-stack). It leaves the new stack as it is, and
+   the dashboard's control requests go unanswered until you finish the upgrade from the host. Without a `current ->`
+   symlink naming a previous `pithead-vX.Y.Z` beside the new dir there is nothing to restart: the
+   upgrade says so and leaves the new stack as it is. Any other layout (a plain `pithead/` extract, or data
    directories living inside the install dir) gets the bundle extracted in place instead — and
    because no previous dir survives there, the runner first copies `config.json` and `.env` to
    timestamped `.bak-upgrade-*` siblings, refusing to proceed if it cannot; the newest three
@@ -1875,12 +1893,25 @@ later ride out the restart.
 
 The button never appears on a source checkout — the runner refuses the request there, since a dev
 install updates with `git pull`. If the upgrade fails, the result says so in the view: a failed
-release lookup or bundle download changes nothing; a failure during `pithead upgrade` leaves
-containers that were not yet recreated on the previous images. On a host, the result keeps the
+release lookup or bundle download changes nothing; a failure in `pithead upgrade` before it starts
+the new containers leaves the previous ones as they were; once they are started, a failed start or an
+unhealthy service on the versioned layout restarts the previous release's stack, unless a newer Tari
+major has started. In place, the
+containers already recreated run the new images and any others stay on the previous ones. When the new
+containers fail to start or a service stays unhealthy, the last line of the log gives Compose's own
+reason, or names whichever of the dashboard, P2Pool and Tor ran out of time, with its status, and
+separately any that was still within its own limit. On a host, the result keeps the
 recovery command separate from the upgrade log. On an appliance, the card labels the tail as the
 machine's own log and does not show the host-only command or backup paths. There is no automatic
-rollback — the images of the previous release stay on disk, and `docker compose` state is
-recoverable the same way as a failed CLI upgrade. The host result names the restore point
+rollback for an in-place upgrade — the images of the previous release stay on disk, and
+`docker compose` state is recoverable the same way as a failed CLI upgrade. On the versioned layout
+the restart of the previous stack is attempted automatically; when the log says it failed, run
+`./pithead up` in the previous `pithead-vX.Y.Z` dir, which the result's recovery line names. After an
+upgrade that started a newer Tari major there is no such restart, because it would interrupt the
+[Tari database migration](operations.md#updating-the-stack): the log says so. The failed
+upgrade leaves its own `pithead-v<new>/` behind: once the previous stack is running, remove that dir
+before retrying from the dashboard, or the retry finds it and upgrades the previous install in place. The
+host result names the restore point
 ([#637](https://github.com/p2pool-starter-stack/pithead/issues/637)):
 on the versioned layout, the previous `pithead-vX.Y.Z` dir; in place, the pre-upgrade
 `config.json`/`.env` copies.
