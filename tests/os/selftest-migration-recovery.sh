@@ -260,7 +260,21 @@ source "$HERE/phases/provision-migration.sh"
 monero_container=$(awk '$0 == "  monerod:" {service=1} service && /container_name:/ {print $2; exit}' "$HERE/../../docker-compose.yml")
 tari_container=$(awk '$0 == "  tari:" {service=1} service && /container_name:/ {print $2; exit}' "$HERE/../../docker-compose.yml")
 [ -n "$monero_container" ] && [ -n "$tari_container" ] || fail 'chain container names missing from Compose'
-for missing in none candidate commit hold claim stopped startup startup_monerod startup_tari marker fallback_fail; do
+(
+    os_redact_addr() { cat; }
+    _ssh() {
+        case "$1" in
+        *'podman inspect'*) printf 'p2pool running healthy\nxmrig-proxy exited\nactive\n{"monero":"remote","tari":"remote"}\nrestore-snapshot-present\n' ;;
+        *'podman exec'*) printf 'ready 7 42\n' ;;
+        *) fail "unexpected deadline-evidence query: $1" ;;
+        esac
+    }
+    out=$(migration_mining_deadline_evidence 100)
+    grep -q 'post-commit mining deadline' <<<"$out" || fail 'mining deadline evidence has no header'
+    grep -q 'xmrig-proxy exited' <<<"$out" || fail 'mining deadline evidence lost service state'
+    grep -q 'readiness sample at deadline: ready 7 42' <<<"$out" || fail 'mining deadline evidence lost readiness sample'
+)
+for missing in none candidate commit hold claim stopped startup startup_monerod startup_tari marker fallback_fail remote_fail wait_fail; do
     (
         pv_user=user pv_pass=pass marker=""
         calls="$T/calls"
@@ -314,8 +328,13 @@ for missing in none candidate commit hold claim stopped startup startup_monerod 
         migration_remote_recovery() {
             grep -qx boot "$calls" || fail 'remote before boot'
             echo remote >>"$calls"
+            [ "$missing" != remote_fail ]
         }
-        migration_wait_for_mining() { grep -qx remote "$calls" || fail 'recovery without configuration'; }
+        migration_wait_for_mining() {
+            grep -qx remote "$calls" || fail 'recovery without configuration'
+            [ "$missing" != wait_fail ]
+        }
+        migration_mining_deadline_evidence() { echo evidence >>"$calls"; }
         approval_restore_pending() { echo restore >>"$calls"; }
         phase_provision_chain_fault_after_release() { grep -qx restore "$calls" || fail 'fault before restore'; }
         phase_provision_same_version_fallback() {
@@ -330,6 +349,18 @@ for missing in none candidate commit hold claim stopped startup startup_monerod 
             grep -qx same-version "$calls" || fail 'same-version leg did not run'
             ! grep -qx floor "$calls" || fail 'floor install started on an unverified guest'
             grep -q 'data-floor fallback leg was not exercised' "$T/bad" || fail 'unexercised floor leg not reported'
+            exit 0
+        fi
+        if [ "$missing" = remote_fail ]; then
+            grep -qx remote "$calls" || fail 'remote reconfiguration was not attempted'
+            ! grep -qx evidence "$calls" || fail 'deadline evidence collected without a mining wait'
+            grep -q 'remote reconfiguration did not apply' "$T/bad" || fail 'unapplied remote reconfiguration reported as missing hold or commit evidence'
+            exit 0
+        fi
+        if [ "$missing" = wait_fail ]; then
+            grep -qx remote "$calls" || fail 'mining wait ran without remote reconfiguration'
+            grep -qx evidence "$calls" || fail 'mining timeout collected no guest evidence'
+            grep -q 'mining never became ready after the applied remote commit' "$T/bad" || fail 'mining timeout reported as missing hold or commit evidence'
             exit 0
         fi
         if [ "$missing" = none ]; then
