@@ -178,7 +178,7 @@ tari_started_newer_major_than() {
         case "$lowered" in
         *no\ such*) return 1 ;;
         esac
-        TARI_INSPECT_FAILURE=$(printf '%s' "$line" | tr -d '[:cntrl:]' | head -c 300)
+        TARI_INSPECT_FAILURE=$(printf '%s' "$line" | tr -d '[:cntrl:]' | tail -c 300)
         return 2
     fi
     read -r status image <<<"$line"
