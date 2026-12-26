@@ -41,6 +41,10 @@ info() { :; }
         case "$*" in *'/api/state'*) printf '{}' ;; esac
     }
     _ssh() {
+        case "$*" in *ActiveState* | *error.txt*)
+            [ "${SSH_TIMEOUT:-5400}" -le 20 ] || echo "unbounded:${SSH_TIMEOUT:-5400}" >>"$work/trace"
+            ;;
+        esac
         case "$*" in
         *'podman ps'*) printf 'dashboard\ncaddy\np2pool\n' ;;
         *ActiveState*)
@@ -49,6 +53,10 @@ info() { :; }
             case "$scenario" in
             finishes) [ "$(grep -c '^probe$' "$work/trace")" -lt 2 ] || first=inactive ;;
             failed) first=failed ;;
+            dropped)
+                [ "$(grep -c '^probe$' "$work/trace")" -eq 1 ] || return 255
+                first=failed
+                ;;
             esac
             printf '%s\ninactive\nyes\nno\n' "$first"
             ;;
@@ -57,10 +65,10 @@ info() { :; }
     date() {
         local now
         now=$(cat "$work/clock")
-        [ "$scenario" = finishes ] || now=$((now + 600))
+        if [ "$scenario" = finishes ]; then now=$((now + 60)); else now=$((now + 600)); fi
         echo "$now" | tee "$work/clock"
     }
-    for scenario in finishes failed stuck; do
+    for scenario in finishes failed dropped stuck; do
         : >"$work/trace"
         echo 0 >"$work/clock"
         rc=0
@@ -74,13 +82,19 @@ info() { :; }
             grep -q '^bad:coordinator: provisioning never finished, or its setup failed' "$work/trace" ||
                 fail "$scenario: no row says what happened"
         fi
+        ! grep '^unbounded:' "$work/trace" || fail "$scenario: a stalled probe could outlive the wait"
     done
 )
 
-mkdir "$work/bin" "$work/guest"
+mkdir "$work/bin" "$work/guest" "$work/tmp"
 cat >"$work/bin/podman" <<'SH'
 #!/usr/bin/env bash
+if [ -n "${FAIL_AT:-}" ] && [[ "$*" == *"$FAIL_AT"* ]]; then
+    echo 'fixture: permission denied' >&2
+    exit 125
+fi
 case "$*" in
+'rm -f caddy') for dir in "$TMPDIR"/*/; do mkdir -p "$dir/up"; done ;;
 *RestartCount*) echo x >>restarts && wc -l <restarts ;;
 *ImageName*) echo fixture-image ;;
 *State.Status*) echo running ;;
@@ -93,19 +107,34 @@ cat >"$work/guest/pithead" <<'SH'
 case "${0##*/} $1" in
 'pithead status') echo 'caddy restarting' && exit 1 ;;
 'pithead doctor') echo 'caddy is restarting or restarted during the health check' && exit 1 ;;
-'pithead up') printf 'PASSWORD=fixture-secret\nfixture: up was refused\n' >&2 && exit 1 ;;
+'pithead up')
+    echo x >>ups
+    printf 'PASSWORD=fixture-secret\nregistry.example:5000/pithead-tor and 192.0.2.0/24\nfixture: up was refused\n' >&2
+    exit 1
+    ;;
 esac
 SH
 chmod +x "$work/bin/podman" "$work/bin/timeout" "$work/guest/pithead"
 sed "s|^cd /data/pithead\$|cd '$work/guest'|" "$here/container-restart-leg.sh" >"$work/container-restart-leg.sh"
 grep -Fq "cd '$work/guest'" "$work/container-restart-leg.sh" || fail 'the leg fixture did not leave /data/pithead'
 : >"$work/trace"
-_ssh() { PATH="$work/bin:$PATH" bash -c "$1" 2>"$SSH_ERR"; }
+_ssh() { TMPDIR="$work/tmp" PATH="$work/bin:$PATH" bash -c "$1" 2>"$SSH_ERR"; }
 rc=0
 SCRIPT_DIR="$work" _stack_container_restart_leg >"$work/out" || rc=$?
 cat "$work/out" >>"$work/trace"
 [ "$rc" -eq 1 ] || fail "leg: returned $rc, not 1"
 grep -Fq 'restart detection leg: restoring caddy failed' "$work/out" || fail 'leg: the row does not name the failed step'
 grep -Fq 'fixture: up was refused' "$work/out" || fail 'leg: the row does not say why up failed'
-! grep -Fq fixture-secret "$work/out" || fail 'leg: the row printed an unredacted value'
+! grep -Eq 'fixture-secret|registry\.example|192\.0\.2\.' "$work/out" || fail 'leg: the row printed an unredacted value'
+[ "$(wc -l <"$work/guest/ups")" -eq 2 ] || fail 'leg: restoring caddy was not attempted twice'
+
+for step in 'inspect -f {{.ImageName}}' 'run -d'; do
+    rc=0
+    FAIL_AT="$step" SCRIPT_DIR="$work" _stack_container_restart_leg >"$work/out" || rc=$?
+    [ "$rc" -ne 0 ] || fail "leg: passed although podman $step failed"
+    grep -F 'failed step:' "$work/out" | grep -Fq "podman ${step%% *}" || {
+        cat "$work/out" >>"$work/trace"
+        fail "leg: the row does not name podman ${step%% *}"
+    }
+done
 echo 'selftest-coordinator-settled: PASS'

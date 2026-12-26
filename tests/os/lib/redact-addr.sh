@@ -37,3 +37,8 @@ os_redact_addr_lines() (
         printf '%s\n' "$line" | _os_redact_addr_filter
     done
 )
+os_redact_net() (
+    # shellcheck source=lib/pithead/07a-support-bundle-collect.sh
+    source "${BASH_SOURCE[0]%/*}/../../../lib/pithead/07a-support-bundle-collect.sh" &&
+        bundle_redact_addrs | sed -E 's#[A-Za-z0-9.-]+:[0-9]{4,5}([^0-9A-Za-z]|$)#[redacted-host]\1#g'
+)

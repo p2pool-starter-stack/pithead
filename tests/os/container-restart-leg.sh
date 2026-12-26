@@ -4,11 +4,11 @@ set -euo pipefail
 cd /data/pithead
 work=$(mktemp -d)
 restore_caddy() {
-    local rc=0
+    local rc=0 out
     podman rm -f caddy >/dev/null 2>&1 || rc=1
-    timeout 90 ./pithead up >"$work/up" 2>&1 || {
+    out=$(timeout 90 ./pithead up 2>&1) || {
         rc=1
-        tail -n 5 "$work/up" >&2
+        printf '%s\n' "$out" | tail -n 5 >&2
     }
     return "$rc"
 }
@@ -23,6 +23,7 @@ on_exit() {
     exit "$rc"
 }
 trap on_exit EXIT
+trap 'echo "restart detection leg: failed step: $BASH_COMMAND" >&2' ERR
 
 image=$(podman inspect -f '{{.ImageName}}' caddy)
 podman inspect caddy | jq -r '.[0].Config.Labels | to_entries[] | "\(.key)=\(.value)"' >"$work/caddy.labels"
