@@ -296,7 +296,8 @@ the version PR is merged, the release is cut from the version branch instead:
 
 1. The last commit on that branch before it merges the newer `develop` is the release commit. It
    carries the new `VERSION` and the finished changelog section, dated with the planned release
-   day.
+   day. The CI workflow does not run on a `release/` push, so run `make lint && make test` on the
+   release commit.
 2. The branch then merges `develop`. Entries for changes that are not in the release go under
    `[Unreleased]`.
 3. The PR into `develop` names the release commit and merges with `gh pr merge <n> --merge`. A
@@ -312,7 +313,8 @@ the version PR is merged, the release is cut from the version branch instead:
 A fix the release still needs goes on a branch from the release commit, with its own PR into
 `develop`. The head of that PR is reviewed by a non-author session and has green required checks
 before the fix commit becomes the new release commit. The PR merges with `--merge`, like the
-version PR, and every checklist item runs again on the new release commit.
+version PR, and every checklist item runs again on the new release commit, except seeding: the
+baseline already held stays valid. If it was evicted, seed the same older commit again.
 
 ### Forward merges into release-line branches
 
@@ -607,7 +609,8 @@ commit is the release commit on the version branch. Tiers 1 to 3 remain GitHub c
   - fault and reset;
   - image-upgrade;
   - stack;
-  - provision and setup-defaults, against the seeded baseline, on the host that keeps it;
+  - provision, against the seeded baseline, on the host that keeps it;
+  - setup-defaults, which needs no baseline;
   - crossupdate, the update from the previous release (the path existing installs take), on a
     host that keeps that release's image;
   - realupgrade ([#4193](https://github.com/p2pool-starter-stack/pithead/issues/4193)): it
