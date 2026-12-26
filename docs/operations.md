@@ -1134,6 +1134,15 @@ or 64 or more pending circuits; or the bootstrap observations above (95% at `cir
 established circuit, the same Tor instance, three minutes apart). It uses sudo for read-only access to Tor-owned state
 and identity keys.
 
+Tor runs with `AvoidDiskWrites 1` ([#4445](https://github.com/p2pool-starter-stack/pithead/issues/4445)), so the
+`state` file that `tor-recover`, `doctor`, the dashboard's history observation and the support bundle's guard snapshot
+read can lag the running Tor. Tor 0.4.9 repairs a saturated circuit-build history itself. A repair made when Tor loads the file is
+written shortly after the start. A repair made while Tor runs is written within an hour instead of at once, and a guard
+change within 10 minutes instead of 30 seconds; until then the file can still read saturated. A clean Tor stop always
+writes the current state, and `tor-recover apply` reads the file again after stopping Tor. If a history that read
+saturated no longer does, `apply` keeps the state, starts Tor again and reports failure; that attempt starts the
+six-hour cooldown.
+
 `./pithead tor-recover apply` rechecks the evidence under the mutation lock, verifies onion
 identity keys, backs up only Tor's `state`, and restarts Tor. It re-dials a running local Monero
 after the actual restart. If Compose left Monero Created behind unhealthy Tor, recovery starts

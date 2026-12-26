@@ -13,6 +13,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- Tor's `torrc` now sets `AvoidDiskWrites 1`, which tells Tor to write its state file less often. A saturated circuit history that Tor repairs while it runs reaches the file within an hour instead of at once, so `tor-recover` and `doctor` can read the older state until then (#4445).
 - The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
 
 ## [2.0.5] - 2027-01-04

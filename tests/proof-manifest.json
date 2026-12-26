@@ -8187,6 +8187,7 @@
         "tests/integration/selftest/selftest-telemetry-schema-drift.sh",
         "tests/integration/selftest/selftest-tor-control-dial.sh",
         "tests/integration/selftest/selftest-tor-probe-fault.sh",
+        "tests/integration/selftest/selftest-tor-state-writes.sh",
         "tests/integration/selftest/selftest-uninstall-round-trip.sh",
         "tests/integration/selftest/selftest-upgrade-layout.sh",
         "tests/integration/selftest/selftest-verify-image-package-absence.sh",
