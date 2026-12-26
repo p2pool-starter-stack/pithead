@@ -793,6 +793,9 @@ setting instead of keeping it, name it with a value of `null`. At boot:
   countdown run out applies the change. If the confirmation never reaches the physical console
   (a serial line can lose a message to a login prompt claiming it at the wrong moment), the same
   line is always in the journal: `journalctl -u pithead-boot` on that machine.
+  Each keypress check is bounded by an external timeout as well as the shell's own, because a
+  console shared with a login prompt can ignore the latter; if a check fails or is killed, the
+  console's previous mode is restored so the login prompt stays usable.
 - Once applied, the file is deleted from the stick, the same way the installer clears its own
   pre-seed, so the same change cannot reapply on a later boot. Reinsert a fresh export to make
   another change.

@@ -202,18 +202,13 @@ media_read_key() {
         sleep "$1" 2>/dev/null
         return 1
     }
-    local saved="" rc tmp
-    if [ -c "$tty" ]; then
-        saved=$(stty -g <"$tty" 2>/dev/null)
-    fi
-    tmp=$(mktemp) || return 1
+    local saved=""
+    [ -c "$tty" ] && saved=$(timeout --foreground 1 stty -g <"$tty" 2>/dev/null)
     # shellcheck disable=SC2016
-    timeout "$(($1 + 1))" bash -c 'if [ -n "$3" ]; then trap '\''stty "$3" <"$2" 2>/dev/null; exit 1'\'' TERM INT HUP; fi; read -r -t "$1" -N 1 k <"$2" 2>/dev/null || exit 1; printf %s "$k" >"$4"' _ "$1" "$tty" "$saved" "$tmp" 2>/dev/null
-    rc=$?
-    [ -n "$saved" ] && stty "$saved" <"$tty" 2>/dev/null
-    k=$(cat "$tmp" 2>/dev/null)
-    rm -f "$tmp"
-    [ "$rc" -eq 0 ] || return 1
+    k=$(timeout "$(($1 + 1))" bash -c 'read -r -t "$1" -N 1 k <"$2" 2>/dev/null || exit 1; printf %s "$k"' _ "$1" "$tty" 2>/dev/null) || {
+        [ -z "$saved" ] || timeout --foreground 1 stty "$saved" <"$tty" 2>/dev/null
+        return 1
+    }
     [ -n "$k" ] || return 1
     printf '%s' "$k"
 }

@@ -70,7 +70,9 @@ def kill_leg():
     m, s = pty.openpty()
     env = dict(os.environ, PITHEAD_MEDIA_TTY=os.ttyname(s))
     p = subprocess.Popen(["bash", "-c", 'source "$1"; media_read_key 30', "_", src], env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
-    time.sleep(0.5)
+    deadline = time.monotonic() + 10
+    while termios.tcgetattr(s)[3] & termios.ICANON and time.monotonic() < deadline:
+        time.sleep(0.01)
     kids = {}
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
@@ -85,7 +87,8 @@ def kill_leg():
     while stack:
         pid = stack.pop()
         try:
-            if b"read -r -t" in open(f"/proc/{pid}/cmdline", "rb").read():
+            argv = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0")
+            if os.path.basename(argv[0]) == b"bash" and b"read -r -t" in b" ".join(argv[1:]):
                 leaf = pid
                 break
         except Exception:
