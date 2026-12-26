@@ -8,7 +8,7 @@ RG_MARK="$V/data/dashboard/sync-gate-reset"
 rg_marked() { if [ -e "$RG_MARK" ]; then echo marked; else echo none; fi; }
 rg_apply() { # <monero-json> <tari-json> <pool>
     printf '{ "monero": {"wallet_address":"%s","node_username":"u","node_password":"p",%s}, "tari":{"wallet_address":"'"$VALID_TARI"'"%s}, "p2pool":{"pool":"%s"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' \
-        "$WALLET" "$1" "$2" "$3" >"$V/config.json"
+        "$CFG_VECTOR_XMR" "$1" "$2" "$3" >"$V/config.json"
     (cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
     echo "rc=$? $(rg_marked)" # the apply must succeed AND leave the gate as wanted
 }
