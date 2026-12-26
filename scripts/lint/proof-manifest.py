@@ -18,7 +18,7 @@ VERSION = 1
 FILE_RE = re.compile(r"(?<![\w./$-])((?:\./)?[A-Za-z0-9_][\w./*-]*\.(?:sh|py|mjs))\b")
 DIR_RE = re.compile(r"(?<![\w./$-])((?:tests|dashboard/tests|scripts)/[\w./-]*[\w-])(?![\w./*-])")
 MAKE_RE = re.compile(r"\bmake\s+((?:-s\s+)?[a-z][\w-]*(?:\s+[a-z][\w-]*)*)")
-NOT_RUN = re.compile(r"(?:[^\s()]+(?:\s*\|\s*[^\s()]+)*\))?").fullmatch
+NOT_RUN = re.compile(r"(?:[^\s()|]+(?:\s*\|\s*[^\s()|]+)*\))?").fullmatch
 TEST_SUFFIXES = (".sh", ".py", ".mjs")
 EXTRA_ROOTS = {
     "test-dashboard": ["dashboard/tests"],
