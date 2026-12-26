@@ -4,7 +4,6 @@ source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
 # shellcheck source=tests/os/proxy-workers-leg.sh
 source "${BASH_SOURCE[0]%/*}/../proxy-workers-leg.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
-# The stack phase (#2062): tests/integration/run.sh (the DIY gate, what release-gate.yml runs)
 # has never once run against the appliance runtime — podman through the docker shim, read-only
 # root, the stack in /data/pithead, the control runner as a systemd unit. Every other appliance
 # phase provisions in LOCAL node mode, and a scratch KVM disk can never hold a synced chain, so
