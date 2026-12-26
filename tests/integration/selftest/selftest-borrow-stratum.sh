@@ -103,6 +103,22 @@ assert_eq "a TLS stack's rotation switches the bench pool to the pinned TLS endp
     "$(jq -c '.pools[0] | [.pass, .tls, .["tls-fingerprint"] == $fp]' --arg fp "$FP" "$d/config.json")" '["tls-secret",true,true]'
 restore_borrowed_stratum_password
 
+printf '%s\n' PROXY_STRATUM_PASSWORD=held-secret PROXY_STRATUM_TLS=false >"$E2E_DIR/.env"
+MINER_ROTATE_CFG_BACKUP="$d/config.json.e2e-rotate"
+cp "$d/config.json" "$d/before-no-hold"
+rm -f "$d/reloaded"
+miner_reload() { : >"$d/reloaded"; }
+CI_RIG_RECOVERY_HOLD=0
+rotate_borrowed_stratum_password
+assert_rc "credential writes require the runner's durable-hold capability" "$?" 1
+assert_eq "refused write leaves the borrowed config, its anchor and the miner untouched" \
+    "$(cmp -s "$d/config.json" "$d/before-no-hold" && test ! -e "$MINER_ROTATE_CFG_BACKUP" && test ! -e "$d/reloaded" && echo untouched)" untouched
+CI_RIG_RECOVERY_HOLD=1
+rotate_borrowed_stratum_password
+assert_rc "the same fixture accepts the write once the runner holds the rig" "$?" 0
+assert_eq "  and the credential reaches the bench pool" "$(jq -r '.pools[0].pass' "$d/config.json")" held-secret
+restore_borrowed_stratum_password
+
 rotate_ack() {
     local t
     t="$(mktemp -d)"
@@ -136,7 +152,7 @@ drive_scenario_rotation() {
         it_step() { :; }
         it_pass() { :; }
         it_fail() { echo "failure:$1"; }
-        pithead() { :; }
+        pithead() { [ "${FINISHING:-0}" = 0 ] || return "${BASELINE_RC:-0}"; }
         push_config() { echo push; }
         wait_status_ok() { :; }
         wait_monero_synced() { :; }
@@ -156,6 +172,7 @@ drive_scenario_rotation() {
                 run_scenario sparse "$override"
                 echo end
             done
+            FINISHING=1
             finish_scenario_stratum
         } | sed "/^$/d" | paste -sd, -
     )
@@ -173,6 +190,9 @@ assert_eq "consecutive password scenarios ask for the credential again and resto
 assert_eq "an unacknowledged rotation is still followed by a restore request" \
     "$(drive_scenario_rotation rig1 0 1 1 "$PW")" \
     "push,rearm:rotate-stratum,miner-wait,hashes,assert,end,push,rearm:restore-stratum"
+assert_eq "a failed baseline apply is recorded and the rig is still restored" \
+    "$(BASELINE_RC=1 && drive_scenario_rotation rig1 0 1 0 "$PW")" \
+    "push,rearm:rotate-stratum,miner-wait,hashes,assert,end,push,failure:baseline re-applied after the scenarios (#4371),rearm:restore-stratum"
 assert_eq "no reserved rig means no rotation" \
     "$(drive_scenario_rotation '' 0 1 0 "$PW")" "push,miner-wait,hashes,assert,end"
 assert_eq "a run without mining asserts never rotates" \

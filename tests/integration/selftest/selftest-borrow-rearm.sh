@@ -162,10 +162,6 @@ assert_eq "a failed xmrig reload refuses the re-arm" "$(
     repoint_miner >/dev/null 2>&1
     echo $?
 )" "1"
-CI_RIG_RECOVERY_HOLD=0
-rotate_borrowed_stratum_password
-assert_rc "credential writes require the runner's durable-hold capability" "$?" 1
-assert_eq "refused write leaves the restored borrowed password unchanged" "$(jq -r '.pools[0].pass' "$d/config.json")" rig
 
 assert_rc "rotation without a controller transport fails closed" "$(
     IT_BORROW_REARM_REQUEST=""

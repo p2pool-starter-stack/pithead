@@ -820,8 +820,11 @@ and `no_rig: true` for its bench-ci proof; the required safety backup runs autom
   consecutive password scenarios. The first scenario applied without a password has the controller
   restore the rig's pre-rotation config. If the scenarios end with the rig still rotated, the
   harness re-applies the baseline config and restores the rig, so RigForge control, lifecycle and
-  later phases start with a matching proxy and miner. A restore is requested even when the rotation
-  was not acknowledged, and a restore with nothing to undo is a verified no-op.
+  later phases start with a matching proxy and miner. If that baseline apply fails, the harness
+  records a failed row and still restores the rig. The proxy may then keep the scenario's password,
+  so mining failures in later phases of that run can follow from the failed apply. A restore is
+  requested even when the rotation was not acknowledged, and a restore with nothing to undo is a
+  verified no-op.
 - Posture propagated. `MONERO_RPC_BIND`, `DASHBOARD_SECURE`, `XVB_ENABLED`, and `TARI_REQUIRED`
   in `.env` match the config; the Caddyfile uses the right scheme.
 - Deploying scenarios exercise LAN guard recovery; `--check` does not run this battery.
