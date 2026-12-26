@@ -71,7 +71,6 @@ resumed() {
     eval "$hashes_wait"
     [ -z "$failures" ]
 }
-# A miner that reconnected under a second before the poll is listed but not yet counted.
 if resumed '{"stratum":{"total_hashes":5},"proxy_workers":0}'; then exit 1; fi
 if resumed '{"stratum":{"total_hashes":0},"proxy_workers":1}'; then exit 1; fi
 resumed '{"stratum":{"total_hashes":5},"proxy_workers":1}'
