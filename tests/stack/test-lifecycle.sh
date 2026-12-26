@@ -27,3 +27,5 @@ source "$HERE/lifecycle/keep-running.sh" || return $?
 source "$HERE/lifecycle/tari-upgrade-space.sh" || return $?
 # shellcheck source=tests/stack/lifecycle/root-step-links.sh
 source "$HERE/lifecycle/root-step-links.sh" || return $?
+# shellcheck source=tests/stack/lifecycle/os-versions.sh
+source "$HERE/lifecycle/os-versions.sh" || return $?
