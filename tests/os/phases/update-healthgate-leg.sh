@@ -79,12 +79,10 @@ _update_healthgate_leg_body() {
         return
     }
     marker=$(SSH_TIMEOUT=20 _ssh cat /etc/pithead-test-marker 2>/dev/null)
-    [ "$marker" = "v3fault" ] && ok "leg 5: the fault slot booted (v3fault)" || {
+    [ "$marker" = "v3fault" ] && ok "leg 5: the fault slot booted (v3fault) (#2383)" || {
         bad "leg 5: expected v3fault booted after install, got '${marker:-none}'"
         return
     }
-    # The gate loops up to 90x10s before rebooting itself once (#1065) — bound generously for that
-    # plus image loading and stack start on the fallback slot.
     fdeadline=$(($(date +%s) + 1800))
     fmarker=""
     while [ "$(date +%s)" -lt "$fdeadline" ]; do
@@ -93,25 +91,27 @@ _update_healthgate_leg_body() {
         sleep 15
     done
     if [ "$fmarker" = "v2" ]; then
-        ok "leg 5: FALLBACK — the unhealthy dashboard held the gate and the guest fell back to v2"
+        ok "leg 5: FALLBACK — the unhealthy dashboard held the gate and the guest fell back to v2 (#2383)"
     else
-        bad "leg 5: expected the guest back on v2 after the fault boot's gate refusal, got '${fmarker:-none}' (30 min bound)"
+        bad "leg 5: expected the guest back on v2 after the fault boot's gate refusal, got '${fmarker:-none}' (30 min bound) (#2383)"
         return
     fi
-    if tail -c "+$((fserial_mark + 1))" "$SERIAL" | grep -F 'Pithead is still starting (' | grep -F 'of about 16 minutes). Leave it powered on: if an update never becomes healthy, the machine goes back to the previous version by itself.' >/dev/null; then
-        ok "leg 5: the fault boot's serial console reports health-gate progress and automatic update fallback"
-    else
-        bad "leg 5: the fault boot's serial console has no health-gate progress and automatic update fallback line"
-    fi
+    local serial_rc=0
+    healthgate_serial_progress_seen "$SERIAL" "$fserial_mark" || serial_rc=$?
+    case "$serial_rc" in
+    0) ok "leg 5: the fault boot's serial console reports health-gate progress and automatic update fallback (#2436, #3203)" ;;
+    2) bad "leg 5: the fault boot's serial console log could not be read from its mark, so the gate wait's console was not judged (#2436, #3203)" ;;
+    *) bad "leg 5: the fault boot's serial console has no line carrying both the health-gate progress and the automatic update fallback text during the gate wait (#2436, #3203)" ;;
+    esac
     if _ssh "journalctl -u pithead-boot -b -1 2>/dev/null | grep -F 'Pithead is still starting (' | grep -F 'of about 16 minutes). Leave it powered on: if an update never becomes healthy, the machine goes back to the previous version by itself.' >/dev/null"; then
-        ok "leg 5: the fault boot's journal reports health-gate progress and automatic update fallback"
+        ok "leg 5: the fault boot's journal reports health-gate progress and automatic update fallback (#2436, #3203)"
     else
-        bad "leg 5: the fault boot's journal has no health-gate progress and automatic update fallback line"
+        bad "leg 5: the fault boot's journal has no health-gate progress and automatic update fallback line (#2436, #3203)"
     fi
     if _ssh "journalctl -u pithead-boot -b -1 2>/dev/null | grep -q 'container dashboard'"; then
-        ok "leg 5: the fault boot's journal names the dashboard container that held the gate"
+        ok "leg 5: the fault boot's journal names the dashboard container that held the gate (#2383)"
     else
-        bad "leg 5: no 'container dashboard' line in the fault boot's journal — the gate did not name the cause"
+        bad "leg 5: no 'container dashboard' line in the fault boot's journal — the gate did not name the cause (#2383)"
     fi
     local flag
     flag=$(_ssh "cat /data/pithead/data/os-update/in-flight.json" 2>/dev/null)
@@ -146,12 +146,27 @@ _update_healthgate_leg_body() {
 }
 
 phase_update_healthgate_leg() {
-    local fail_before=$FAIL
+    local fail_before=$FAIL good_bundle=""
+    if [ "${LEG4_PITHEAD_BOOT_PROVED:-0}" = "1" ]; then
+        good_bundle=$(preserve_migration_bundle "$1") || good_bundle=""
+    fi
     _update_healthgate_leg_body
     if [ "$FAIL" -gt "$fail_before" ]; then
         rollback_evidence "$SERIAL.leg5-evidence"
         info "leg 5 failure evidence (boot journal, verdict, grubenv, doctor) kept at $SERIAL.leg5-evidence"
         bash scripts/sanitize-test-log.sh --lines 200 "$SERIAL.leg5-evidence"
+    fi
+    fail_before=$FAIL
+    if [ -n "$good_bundle" ] || [ "${LEG4_PITHEAD_BOOT_PROVED:-0}" != "1" ]; then
+        update_fresh_slot_reset_leg "$good_bundle" || true
+        [ -z "$good_bundle" ] || rm -f "$good_bundle"
+    else
+        bad "leg F: the v2 bundle could not be kept before leg 5 rebuilt it, so the leg did not run (#4352)"
+    fi
+    if [ "$FAIL" -gt "$fail_before" ]; then
+        rollback_evidence "$SERIAL.legF-evidence"
+        info "leg F failure evidence (boot journal, verdict, grubenv, doctor) kept at $SERIAL.legF-evidence"
+        bash scripts/sanitize-test-log.sh --lines 200 "$SERIAL.legF-evidence"
     fi
     phase_update_signing_legs
     phase_update_wedged_tor_legs

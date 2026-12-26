@@ -144,4 +144,6 @@ Walk each of these on purpose at least once:
   confirms that the physical network presents the same address shape.
 - Configuring **by paste** for both addresses (M6: a new machine on a disk that fits both chains
   is asked for both, and on a smaller disk for the Monero address only, #3099): a wallet address
-  typed by hand is a support ticket waiting to happen.
+  typed by hand is a support ticket waiting to happen. The refusals of a pasted subaddress and of
+  trailing whitespace are automated in the `provision` KVM phase (#4352). What stays on the box is
+  the real clipboard paste of both addresses into a real browser, and the provisioned stack after it.
