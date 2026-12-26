@@ -314,6 +314,7 @@
   "host_addr": "100.68.38.126",
   "host_ip": "Unknown Host",
   "last_update": "00:00:00",
+  "miner_held": false,
   "monero": {
     "db_size": "\u2014",
     "health": {

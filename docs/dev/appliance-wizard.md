@@ -301,7 +301,9 @@ the same "validate before mutating real state" idiom `consume_preseed_config` al
    not share one consistent root, need the administrative restore workflow.
 3. Validate the staged `config.json` through the same fresh-process `parse_and_validate_config`
    call `firstboot_consume_spool` uses. A valid restored remote-node configuration is not redialed
-   under a later release's new-configuration preflight policy.
+   under a later release's new-configuration preflight policy. A restored `monero.remote.host` that
+   is a name or a public address is kept with a warning and is not looked up; the same value typed
+   into the form is refused.
 4. Regenerate `.env` and `Caddyfile` from the validated configuration, retaining only opaque
    generated secrets and Tor identity from the archived environment. The restored dashboard
    password remains in `config.json`; its archived bcrypt hash and fingerprint are kept exactly

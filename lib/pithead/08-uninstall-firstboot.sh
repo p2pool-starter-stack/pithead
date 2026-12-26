@@ -210,7 +210,7 @@ firstboot_consume_spool() ( # <spool-dir> [<config-dest>]
         wizard_spool_publish "$spool" applied true || return 1
         return 0
     fi
-    printf '%s' "$err" | tail -n 2 | tr -d '[:cntrl:]' | tail -c 240 | wizard_spool_publish "$spool" error.txt cat
+    printf '%s' "$err" | tail -n 2 | tr -d '[:cntrl:]' | tail -c 500 | wizard_spool_publish "$spool" error.txt cat
     rm -f "$spool/config.json"
     wizard_clear_submission_transaction "$spool" || return 1
     return 1

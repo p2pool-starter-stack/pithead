@@ -39,6 +39,11 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   removed, so it only added a `Skipping obsolete configuration option` warning at every start
   without silencing the IP-only SOCKS warnings it was meant to mute. Those warnings are
   documented as expected, with the reason, in Operations (#4755).
+- A remote Monero node set by host name or public IP address no longer leaves a stack not mining
+  without a reason. `setup`, `apply` and dashboard changes refuse such an address and name the
+  private ranges to use. A stack that already has one keeps mining after the update, and a backup
+  that holds one still restores: `upgrade`, `restore` and `./pithead doctor` warn, and the
+  dashboard's Node Health row says what to change. Tari is not affected (#4924).
 - On a Docker install with a `*_lan_access` switch on, `monerod` and `tari` come back after a Docker
   restart or a stop and start with no reboot in between: `pithead up` starts
   `pithead-lan-hold.service`, and `docker.service` now wants it (#4695).
@@ -55,10 +60,19 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   withheld past 999% is explained in visible text — other stacks paying to the same address, or
   this box idle or unrecorded for most of the window — instead of blaming an idle miner in a
   tooltip (#4228).
+- The appliance no longer runs the `htpdate` service, which asked `www.ntp.org` and
+  `www.example.com` for the time over plain HTTP, outside Tor, about every 30 minutes. First boot and
+  Set up again still ask `www.debian.org` when NTP has not set the clock. On a network that blocks
+  NTP, other boots no longer correct the clock (#4961).
 - The egress panel no longer calls Caddy firewalled. Caddy runs on the host network, so the
   container egress fence never covered it; its per-service posture now says so, like the
   host-networked dashboard's already did (#4197).
 - The coordinator's built-in miner now shows its own telemetry and mining location in Workers. Pithead renders the miner's loopback API (port 8081, token kept across renders) and gives the dashboard that one trusted endpoint; the row is marked "this machine" instead of showing the Docker bridge gateway, and says "api unreachable" when the miner's API does not answer. Other miners on the bridge are still not probed (#4650).
+- Checking release signatures no longer contacts `tuf-repo-cdn.sigstore.dev` outside Tor. The
+  verifier downloaded trust data there at every start, which a check against Pithead's own key never
+  uses. Two cases still make that connection: a one-click upgrade from 2.0.4 or earlier, once,
+  because the installed version runs the check, and `install.sh` on a host that already has its
+  own `cosign` (#4982).
 - A loopback-only appliance no longer installs `pithead-lan.timer` at boot only to remove it minutes
   later: a stopped node container that publishes nothing is no longer watched, a failed read of a
   running container still is, a configured LAN bind stays watched with every node stopped, and boot
