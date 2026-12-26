@@ -43,7 +43,7 @@ HOST_IP=box.lan
 DEPLOYMENT_COMPLETED=true
 COMPOSE_PROFILES=local_node
 ENVEOF
-    printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"%s"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" "$VALID_TARI" >"$1/config.json"
+    printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"%s"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" "$VALID_TARI" >"$1/config.json"
     printf 'CADDY-ORIG\n' >"$1/Caddyfile"
     printf 'ONIONKEY-ORIG\n' >"$1/data/tor/hs_ed25519_secret_key"
     printf 'DBDATA-ORIG\n' >"$1/data/dashboard/dashboard.db"
