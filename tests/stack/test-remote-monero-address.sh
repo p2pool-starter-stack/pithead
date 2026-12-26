@@ -109,6 +109,8 @@ rma_placeholder "upgrade" node.example
 rma_out=$(run_sourced "$RMA" eval 'warn() { return 1; }; parse_and_validate_config >/dev/null 2>&1; echo "$MONERO_REMOTE_HOST $REMOTE_NODE_MIGRATION"')
 assert_eq "a warning that cannot be printed still leaves the placeholder" "$rma_out" "127.0.0.1 monero"
 jq '.dashboard += {secure:true,onion:{enabled:true},auth:{username:"admin",password:"a long onion passphrase"}}' "$RMA/config.json" >"$RMA/c.tmp" && mv "$RMA/c.tmp" "$RMA/config.json"
+sed -i '/^DASHBOARD_AUTH_/d' "$RMA/.env"
+printf 'DASHBOARD_AUTH_HASH_B64=%s\nDASHBOARD_AUTH_PW_FP=%s\n' "$(printf '$2b$14$%053d' 0 | base64 -w0)" "$(printf 'a long onion passphrase' | sha256sum | cut -d' ' -f1)" >>"$RMA/.env"
 rma_poison
 rma_out=$(cd "$RMA" && PATH="$RMA/bin:$PATH" bash -c '. ./pithead; provision_tor() { :; }; rotate_dashboard_onion -y' "$RMA/pithead" 2>&1)
 assert_contains "onion rotation carries on with a stored name" "$rma_out" "[WARNING] monero.remote.host \"node.example\" $RMA_TEXT"
