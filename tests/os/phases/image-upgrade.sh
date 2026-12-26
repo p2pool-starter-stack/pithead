@@ -4,6 +4,8 @@
 IMAGE_UPGRADE_HOST_STAGE=""
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/input-failure.sh"
+# shellcheck source=tests/os/lib/redact-addr.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/redact-addr.sh"
 _image_upgrade_input_failure() { image_upgrade_input_failure "$@"; }
 
 _image_upgrade_input_run() { # <sub-step> <redacted-command> <command...>
@@ -27,17 +29,27 @@ _image_upgrade_inputs_valid() {
     [ -n "${PITHEAD_REGISTRY:-}" ]
 }
 
-# Job 978 failed at remote-node-reachable: the guest cannot resolve the bench's name the way this
-# host does (single label, IPv6-only on the LAN). Resolve it here, once, to its first IPv4
-# address and hand the guest only that literal. The failure names the sub-step, never the host.
 _image_upgrade_node_v4() { # <sub-step> <name-or-literal>
-    local address
-    address="$(getent ahostsv4 "$2" 2>/dev/null | awk 'NR == 1 { print $1 }')"
-    [[ "$address" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || {
-        _image_upgrade_input_failure "$1" 'getent ahostsv4 <node-host>' 2
-        return 2
-    }
-    printf '%s\n' "$address"
+    remote_node_v4 "$2" || _image_upgrade_input_failure "$1" 'getent ahostsv4 <node-host>' 2
+}
+
+_image_upgrade_owner_config() { # <monero host> <tari host> <stage>; reference config on stdin
+    local stage="$3"
+    jq \
+        --arg monero_wallet "$HARNESS_WALLET" --arg tari_wallet "$HARNESS_TARI" \
+        --arg monero_host "$1" --argjson monero_rpc "$PITHEAD_OS_MONERO_RPC_PORT" \
+        --argjson monero_zmq "$PITHEAD_OS_MONERO_ZMQ_PORT" --arg tari_host "$2" \
+        --arg monero_user "${PITHEAD_OS_MONERO_NODE_USERNAME:-}" \
+        --rawfile monero_pass "$stage/monero-pass" '
+            .monero.wallet_address = $monero_wallet |
+            .monero.mode = "remote" | .monero.remote.host = $monero_host |
+            .monero.remote.rpc_port = $monero_rpc | .monero.remote.zmq_port = $monero_zmq |
+            (if $monero_user != "" then .monero.node_username = $monero_user else . end) |
+            (if $monero_pass != "" then .monero.node_password = $monero_pass else . end) |
+            .tari.wallet_address = $tari_wallet | .tari.mode = "remote" |
+            .tari.remote.host = $tari_host | .p2pool.pool = "mini" |
+            .local_miner.enabled = true | .xvb.enabled = false
+        '
 }
 
 _image_upgrade_prepare_inputs() {
@@ -118,21 +130,8 @@ _image_upgrade_prepare_inputs() {
         _image_upgrade_input_failure generated-config 'printf <node-password> > <private-file>' "$rc"
         return "$rc"
     fi
-    if tar -xOf "$stage/v1.20.0.tar.gz" pithead/config.reference.json 2>/dev/null | jq \
-        --arg monero_wallet "$HARNESS_WALLET" --arg tari_wallet "$HARNESS_TARI" \
-        --arg monero_host "$monero_v4" --argjson monero_rpc "$PITHEAD_OS_MONERO_RPC_PORT" \
-        --argjson monero_zmq "$PITHEAD_OS_MONERO_ZMQ_PORT" --arg tari_host "$tari_v4" \
-        --arg monero_user "${PITHEAD_OS_MONERO_NODE_USERNAME:-}" \
-        --rawfile monero_pass "$stage/monero-pass" '
-            .monero.wallet_address = $monero_wallet |
-            .monero.mode = "remote" | .monero.remote.host = $monero_host |
-            .monero.remote.rpc_port = $monero_rpc | .monero.remote.zmq_port = $monero_zmq |
-            (if $monero_user != "" then .monero.node_username = $monero_user else . end) |
-            (if $monero_pass != "" then .monero.node_password = $monero_pass else . end) |
-            .tari.wallet_address = $tari_wallet | .tari.mode = "remote" |
-            .tari.remote.host = $tari_host | .p2pool.pool = "mini" |
-            .local_miner.enabled = true | .xvb.enabled = false
-        ' >"$stage/config.json" 2>/dev/null; then
+    if tar -xOf "$stage/v1.20.0.tar.gz" pithead/config.reference.json 2>/dev/null |
+        _image_upgrade_owner_config "$monero_v4" "$tari_v4" "$stage" >"$stage/config.json" 2>/dev/null; then
         :
     else
         rc=$?
@@ -145,8 +144,8 @@ _image_upgrade_prepare_inputs() {
     # The harness reads one file outside its own tree by relative path: hugepage-probe.sh's
     # REDUCED_PAGES pin in os/overlay/pithead-hugepages (#2685). Without it the guest's
     # harness reported "got []" (job 1229).
-    _image_upgrade_input_run candidate-bundle 'tar --no-xattrs -czf <harness> tests/integration os/overlay/pithead-hugepages' \
-        tar --no-xattrs -czf "$stage/harness.tar.gz" tests/integration os/overlay/pithead-hugepages || return $?
+    _image_upgrade_input_run candidate-bundle 'tar --no-xattrs -czf <harness> tests/integration os/overlay/pithead-hugepages scripts/cosign-image.sh build/cosign' \
+        tar --no-xattrs -czf "$stage/harness.tar.gz" tests/integration os/overlay/pithead-hugepages scripts/cosign-image.sh build/cosign || return $?
 }
 
 _image_upgrade_sign_wrong_key() { # <private stage>
@@ -176,7 +175,7 @@ _image_upgrade_read_guest_failure() {
     guest_stage="${guest_stage%% exit=*}"
     exit_status="${marker##* exit=}"
     case "$guest_stage" in
-    guest-preflight | remote-node-reachable | reflink-file | reflink-format | reflink-mountpoint | reflink-mount-loop | reflink-verify | bundle-trust | baseline-install | baseline-compat | baseline-setup | local-miner-tree | local-miner-role | local-miner-render | local-miner-rigforge | local-miner-unit | miner-share | upgrade-gate | unattributed) ;;
+    guest-preflight | remote-node-reachable | reflink-file | reflink-format | reflink-mountpoint | reflink-mount-loop | reflink-verify | local-chain-mount | local-chain-before | local-chain-after | local-chain-rollback | bundle-trust | baseline-install | baseline-compat | baseline-setup | local-miner-tree | local-miner-role | local-miner-render | local-miner-rigforge | local-miner-unit | miner-share | upgrade-gate | unattributed) ;;
     *) return 1 ;;
     esac
     [[ "$exit_status" =~ ^[0-9]+$ ]] && [ "$marker" = "stage=$guest_stage exit=$exit_status" ] || return 1
@@ -201,6 +200,7 @@ _image_upgrade_read_miner_readiness() {
 phase_image_upgrade() {
     info "phase: image-upgrade (signed v1.20.0 -> candidate on guest-local reflink XFS)"
     local ip="" rc=0 cleanup_rc=0 head guest_failure="" miner_readiness=""
+    image_upgrade_local_chain_skip_unset
     _image_upgrade_inputs_valid || {
         bad "image-upgrade requires PITHEAD_OS_MONERO_NODE_HOST, PITHEAD_OS_MONERO_RPC_PORT, PITHEAD_OS_MONERO_ZMQ_PORT, PITHEAD_OS_TARI_NODE_HOST, and PITHEAD_REGISTRY"
         return
@@ -228,10 +228,9 @@ phase_image_upgrade() {
         bad "could not stage the private upgrade inputs inside the guest"
         return
     }
-    _ssh "bash /run/pithead-image-upgrade/image-upgrade-guest.sh $head" || {
-        rc=$?
-        guest_failure="$(_image_upgrade_read_guest_failure || true)"
-    }
+    _ssh "bash /run/pithead-image-upgrade/image-upgrade-guest.sh $head" | os_redact_addr_lines
+    rc=${PIPESTATUS[0]}
+    [ "$rc" -eq 0 ] || guest_failure="$(_image_upgrade_read_guest_failure || true)"
     miner_readiness="$(_image_upgrade_read_miner_readiness || true)"
     _image_upgrade_clear_guest_inputs || cleanup_rc=1
     if [ -n "$miner_readiness" ]; then
@@ -247,4 +246,6 @@ phase_image_upgrade() {
     else
         bad "deployed image upgrade gate failed (${guest_failure:-stage=unattributed exit=$rc})"
     fi
+    image_upgrade_certificate_continuity_leg
+    image_upgrade_local_chain_leg
 }

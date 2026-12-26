@@ -2,7 +2,7 @@ import json
 import logging
 import os
 
-from mining_dashboard.config.worker_endpoints import load_energy_config, load_worker_endpoints
+from mining_dashboard.config.worker_endpoints import load_endpoints, load_energy_config
 
 logger = logging.getLogger("Config")
 
@@ -164,19 +164,14 @@ XVB_DONOR_ID = os.environ.get("XVB_DONOR_ID", "")
 # Feature Flag: Toggles the XvB algorithmic switching logic
 ENABLE_XVB = os.environ.get("XVB_ENABLED", "true").lower() == "true"
 
-# The bridge container's Tor SOCKS proxy, shared by every dashboard call that must reach clearnet
-# without leaking the host IP: the XvB stats fetch + raffle registration (#163), the update check
-# (#224), and the Healthchecks.io ping (#79). socks5h resolves the target host via Tor too (no local
-# DNS leak). The host-networked dashboard reaches it at 172.28.0.25:9050 (tracks the subnet, #180).
-TOR_SOCKS_PROXY = os.environ.get("TOR_SOCKS_PROXY", "socks5h://172.28.0.25:9050")
+TOR_SOCKS_PROXY = os.environ.get("TOR_SOCKS_PROXY", "").strip()
+if not TOR_SOCKS_PROXY:
+    raise RuntimeError("TOR_SOCKS_PROXY is empty or unset; outbound is Tor only (#4146)")
 
-# Route XvB DONATION MINING through Tor by default too (#166), not just the stats fetch (#163): while
-# donating, the proxy connects to na.xmrvsbeast.com, which would otherwise expose the host IP. The
-# algo controller sets this host:port as the XvB pool's per-pool `socks5` field (xmrig-proxy resolves
-# that pool's DNS proxy-side). `xvb.tor: false` opts out (direct, for max yield). The host:port is
-# derived from TOR_SOCKS_PROXY (so a custom subnet, #180, carries through) with the scheme stripped —
-# xmrig wants a bare host:port.
 XVB_TOR_ENABLED = os.environ.get("XVB_TOR_ENABLED", "true").lower() == "true"
+DONATION_ENABLED = os.environ.get("DONATION_ENABLED", "false").lower() == "true"
+DONATION_PERCENT = float(os.environ.get("DONATION_PERCENT", "0"))
+DONATION_TOR_ENABLED = os.environ.get("DONATION_TOR_ENABLED", "true").lower() == "true"
 XVB_TOR_SOCKS5 = TOR_SOCKS_PROXY.split("://", 1)[-1]
 
 # XvB raffle-registration endpoint (#263). Mining to the XvB pool isn't enough to enter the raffle —
@@ -265,7 +260,7 @@ def current_worker_endpoints():
     tokens_env = os.environ.get("WORKER_API_TOKENS", "")
     if DASHBOARD_WORKERS is not None:
         return DASHBOARD_WORKERS
-    return load_worker_endpoints(HOST_CONFIG_PATH, WORKER_READ_TOKENS_PATH, tokens_env)
+    return load_endpoints(HOST_CONFIG_PATH, WORKER_READ_TOKENS_PATH, tokens_env)
 
 
 DASHBOARD_ENERGY = load_energy_config(HOST_CONFIG_PATH)
@@ -360,12 +355,10 @@ DASHBOARD_FAIL_CLOSED = os.environ.get("DASHBOARD_FAIL_CLOSED", "false").strip()
 NODE_DOWN_AFTER_SEC = int(os.environ.get("NODE_DOWN_AFTER_SEC", 90))
 NODE_RECOVERY_AFTER_SEC = int(os.environ.get("NODE_RECOVERY_AFTER_SEC", 60))
 
-# Peer-loss staleness (#972): a reachable monerod reporting `synchronized: false` must persist
-# this long before the out-of-sync alert fires. 10 minutes rides out normal tip-lag blips AND
-# the coupled monerod restart after a tor recreate (compose depends_on restart / tor_heal), so
-# only a node that genuinely failed to re-peer alarms. Env-only (tests/mini-stack), not a
-# config.json knob — nobody should have to tune a detector.
 NODE_STALE_AFTER_SEC = int(os.environ.get("NODE_STALE_AFTER_SEC", 600))
+MINING_GUARD_GRACE_SEC = int(os.environ.get("MINING_GUARD_GRACE_SEC", 600))
+P2POOL_ZMQ_STALE_SEC = int(os.environ.get("P2POOL_ZMQ_STALE_SEC", 600))
+P2POOL_LAG_BLOCKS = int(os.environ.get("P2POOL_LAG_BLOCKS", 5))
 
 # --- Healthchecks.io dead-man's switch (Issue #79) ---
 # Optional external liveness monitor. Set a ping URL and the dashboard loop pings it every cycle;
@@ -466,11 +459,6 @@ TELEGRAM_DAILY_SUMMARY_TIME = os.environ.get("TELEGRAM_DAILY_SUMMARY_TIME", "08:
 NOTIFY_WEBHOOK_URLS = os.environ.get("NOTIFY_WEBHOOK_URLS", "").split()
 NTFY_URL = os.environ.get("NTFY_URL", "").strip()
 NTFY_TOKEN = os.environ.get("NTFY_TOKEN", "").strip()
-# Route the webhook/ntfy POSTs over Tor (default), so the endpoint sees a Tor exit, not the host
-# IP — the same egress rule as Telegram (#340). notifications.tor:false opts out for LAN /
-# self-hosted endpoints (Tor exits can't reach RFC1918 addresses); flipping it makes clearnet
-# endpoints see the host IP.
-NOTIFY_TOR = os.environ.get("NOTIFY_TOR", "true").strip().lower() == "true"
 
 # Hashrate-degradation detector (Issue #99). Flags a sustained drop in total hashrate below
 # HASHRATE_DROP_THRESHOLD_PCT of its trailing baseline for HASHRATE_DROP_MINUTES minutes — surfaced

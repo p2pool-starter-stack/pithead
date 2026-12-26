@@ -72,7 +72,7 @@ gh_release_fetch() { # <owner/repo>; sets GH_RELEASE_JSON on success, GH_RELEASE
     # says the limit was exceeded. Without -f, curl's own non-zero exit now means only a transport
     # failure, which is exactly the distinction that was missing.
     if ! out=$(curl -sS --max-time 60 --max-filesize "$CURL_CAP_SMALL" -w '\n%{http_code}' \
-        --socks5-hostname "$GH_SOCKS" -H 'Accept: application/vnd.github+json' \
+        --proto =https --socks5-hostname "$GH_SOCKS" -H 'Accept: application/vnd.github+json' \
         "https://api.github.com/repos/$repo/releases/latest" 2>/dev/null); then
         GH_RELEASE_HINT="could not reach the GitHub release API over Tor — nothing was changed. $retry_hint"
         # rc 2, not 1: no HTTP response came back from GitHub, so this is distinct from every
@@ -176,7 +176,7 @@ render_masked_config() { # <control-dir>
     # Validate before jq can collapse members or mask template credentials. Invalidate stale
     # prefill and worker credentials too; the dashboard must not accept yesterday's good copy.
     if ! reason=$(config_document_error "$CONFIG_FILE"); then
-        rm -f "$mdir/config.json" "$mdir/worker-read-tokens.json"
+        rm -f "$mdir/config.json" "$mdir/worker-read-tokens.json" "$mdir/local-miner.json"
         if jq -n --arg reason "$reason" '{_config_document_error:$reason}' >"$tmp" &&
             chmod 644 "$tmp" && mv "$tmp" "$mdir/config.json"; then
             warn "Invalid configuration: $reason."
@@ -224,12 +224,14 @@ render_masked_config() { # <control-dir>
         if mv "$tmp" "$mdir/config.json" 2>/dev/null; then
             render_worker_read_tokens "$mdir" ||
                 warn "Could not render the per-rig read credentials — protected RigForge feeds will stay unavailable."
+            render_local_miner_endpoint "$mdir" ||
+                warn "Could not render the built-in miner's probe endpoint — its Workers row will show no telemetry."
         else
-            rm -f "$tmp" "$mdir/worker-read-tokens.json"
+            rm -f "$tmp" "$mdir/worker-read-tokens.json" "$mdir/local-miner.json"
             warn "Could not write $mdir/config.json — the dashboard editor prefill may be stale."
         fi
     else
-        rm -f "$tmp" "$mdir/worker-read-tokens.json"
+        rm -f "$tmp" "$mdir/worker-read-tokens.json" "$mdir/local-miner.json"
         warn "Could not render the masked config copy — the dashboard editor prefill may be stale."
     fi
 }

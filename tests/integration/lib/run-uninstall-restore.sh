@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 : "${INTEGRATION_RUN_SUITE:?source via the suite runner}"
 UNINSTALL_RECOVERY_DIR=""
+source "${BASH_SOURCE[0]%/*}/recovery-census.sh" || return $?
 
 _uninstall_restore_cell() {
     local channel archive before config secrets failed_before="$IT_FAIL"

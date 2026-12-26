@@ -6,42 +6,18 @@ compose_pinned_digest() {
         grep -oE 'sha256:[0-9a-f]+' | head -1
 }
 
-# The verifier runs as a container, not a host binary (#1072). cosign has no Ubuntu apt package, so
-# requiring it on the host made signing a hidden prerequisite that no doc listed and no dependency
-# check installed: a fresh bundle install dead-ended at first `up`, and every fielded install cut
-# before signing engaged hit the same wall on its first signed upgrade — after the download, the
-# extract, and the control-unit re-provision (#1070). Docker is already a hard prerequisite and the
-# very next step of both callers pulls images with it, so running cosign this way costs the operator
-# nothing to install and nothing to know about.
-#
-# The @sha256 pin is LOAD-BEARING, not cosmetic housekeeping: verifying release images by first
-# pulling a verifier image is itself an unverified pull, and the digest is the only thing that
-# closes it. Pinned, a hostile registry can serve nothing but the exact bytes named here or fail the
-# pull outright; on a tag it could serve a "cosign" that exits 0 on everything and silently turn the
-# whole gate off. Bootstrapping is therefore trust-on-first-use exactly as downloading the binary
-# from GitHub was — no weaker, and pinned to bytes rather than to a mutable tag. Never relax this to
-# a tag, and treat bumping it as a supply-chain change.
-readonly COSIGN_IMAGE="ghcr.io/sigstore/cosign/cosign@sha256:4bedb8de1c5c1abd8dea60de704ba449402d238623fa8bb33d2ccaa9beffcbf5" # v2.6.3
+readonly COSIGN_IMAGE="@COSIGN_IMAGE@"
 
-# Verification is possible at all — i.e. we can run the verifier. Kept as its own predicate so the
-# callers' fail-closed refusals read the same as they did when this was `command -v cosign`.
 cosign_available() {
     command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1
 }
 
-# Run cosign in a container, with the install dir mounted read-only at /w as its working dir.
-# ponytail: ONE mount, because every file cosign is ever handed lives under the install dir —
-# cosign.pub sits next to this script, and the bundle + .sig it verifies on a one-click upgrade go
-# under CONTROL_DIR, which is derived as "$PWD/data/control" and is not operator-settable. A caller
-# that ever needs a path outside $PWD must add its own mount rather than assume this one covers it.
-# HOME=/tmp: cosign caches TUF material under $HOME and prints a multi-line warning when it cannot
-# write there — noise on every verify, and the operator is not meant to see this run at all.
-# The image pull is quiet and happens once; without it docker streams pull progress mid-`up`.
 cosign_run() {
     docker image inspect "$COSIGN_IMAGE" >/dev/null 2>&1 ||
         docker pull -q "$COSIGN_IMAGE" >/dev/null 2>&1 ||
         return 1
     docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+        -e SIGSTORE_CT_LOG_PUBLIC_KEY_FILE=/dev/null \
         -v "$PWD:/w:ro" -w /w "$COSIGN_IMAGE" "$@"
 }
 
@@ -117,11 +93,8 @@ verify_release_images() {
             # prints via `echo -e`, so an attacker-controlled registry response could otherwise
             # inject ANSI escapes into the operator's terminal (#376 review).
             said=$(printf '%s' "$out" | tr -d '[:cntrl:]' | tail -c 300)
-            # #2735: cosign exits 1 for an unreachable registry too, and calling that a key mismatch
-            # sent the operator hunting a tampered image. Match Go's own dial errors only, and never
-            # vouch for the image: the text rides the same untrusted channel as the note above.
             case "$out" in
-            *"dial tcp "*": connect: "* | *"dial tcp "*": i/o timeout"* | *"dial tcp: lookup "*)
+            *"dial tcp "*": connect: "* | *"dial tcp "*": i/o timeout"* | *"dial tcp: lookup "* | *"read tcp "*": i/o timeout"* | *"read tcp "*": read: connection reset by peer"* | *"read tcp "*": read: connection timed out"*)
                 error "Signature verification could not complete for $image — cosign reports a network error reaching the registry, so the image is UNVERIFIED; refusing to pull or restart, nothing was changed. Check this machine's network path to the registry and retry. cosign said: $said"
                 ;;
             esac
@@ -131,28 +104,129 @@ verify_release_images() {
     log "All 5 release images verify against their pinned digest (cosign.pub)."
 }
 
-# Compose can report a container "Running" after --build even when its tag now points at a
-# different image. Compare immutable IDs, not tags: source checkouts reuse :dev across upgrades.
-reconcile_source_upgrade_images() {
+dashboard_holds_miner() {
+    curl -fsS --max-time 3 "http://127.0.0.1:8000/api/state" 2>/dev/null | jq -e '.miner_held == true' >/dev/null 2>&1
+}
+
+wait_services_healthy() {
+    local -a svcs=(dashboard p2pool tor) state=() bound=()
+    local i cid line cs hs sp iv rt elapsed=0 started=$SECONDS ok hold=0 pending
+    for i in "${!svcs[@]}"; do
+        state[i]=unknown
+        bound[i]=120
+    done
+    while true; do
+        ok=1
+        for i in "${!svcs[@]}"; do
+            state[i]=unknown
+            cid=$(docker compose ps -a -q "${svcs[$i]}" 2>/dev/null) || cid=""
+            if [ -n "$cid" ] && line=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{if .Config.Healthcheck}}{{.Config.Healthcheck.StartPeriod.Seconds}} {{.Config.Healthcheck.Interval.Seconds}} {{.Config.Healthcheck.Retries}}{{else}}0 0 0{{end}}' "$cid" 2>/dev/null); then
+                read -r cs hs sp iv rt <<<"$line"
+                case "$sp" in '' | *[!0-9]*) sp=0 ;; esac
+                case "$iv" in '' | *[!0-9]*) iv=0 ;; esac
+                case "$rt" in '' | *[!0-9]*) rt=0 ;; esac
+                bound[i]=$((sp + iv * rt + 60))
+                [ "${bound[$i]}" -lt 120 ] && bound[i]=120
+                if [ "$cs" = running ]; then
+                    state[i]=${hs:-unknown}
+                    [ "${svcs[$i]}" != p2pool ] || bound[i]=$((bound[i] + 600))
+                else
+                    state[i]=${cs:-unknown}
+                fi
+            fi
+            if [ "${svcs[$i]}" = p2pool ]; then
+                case "${state[$i]}" in
+                created | exited | stopped | unhealthy)
+                    [ "$hold" = 1 ] || ! dashboard_holds_miner || hold=1
+                    [ "$hold" = 0 ] || state[i]=held
+                    ;;
+                esac
+            fi
+            case "${state[$i]}" in healthy | none | held) ;; *) ok=0 ;; esac
+        done
+        [ "$ok" = 1 ] && break
+        pending=""
+        UNHEALTHY_SERVICES=""
+        for i in "${!svcs[@]}"; do
+            case "${state[$i]}" in healthy | none | held) continue ;; esac
+            if [ "$elapsed" -ge "${bound[$i]}" ]; then
+                warn "Upgrade: ${svcs[$i]} did not become healthy within ${bound[$i]}s (status: ${state[$i]})."
+                UNHEALTHY_SERVICES="${UNHEALTHY_SERVICES:+$UNHEALTHY_SERVICES, }${svcs[$i]} (status: ${state[$i]})"
+            else
+                pending="${pending:+$pending, }${svcs[$i]} (status: ${state[$i]})"
+            fi
+        done
+        if [ -n "$UNHEALTHY_SERVICES" ]; then
+            UNHEALTHY_SERVICES+="${pending:+; still within its own limit: $pending}"
+            return 1
+        fi
+        sleep 2
+        elapsed=$((elapsed + 2))
+        if [ $((SECONDS - started)) -gt "$elapsed" ]; then
+            elapsed=$((SECONDS - started))
+        fi
+    done
+    log "All enabled services healthy."
+    return 0
+}
+
+tari_started_newer_major_than() {
+    local line status image running previous
+    line=$(docker inspect --type container --format '{{.State.Status}} {{.Config.Image}}' tari 2>/dev/null) || return 1
+    read -r status image <<<"$line"
+    [ "$status" != created ] || return 1
+    running=$(tari_image_major "$image") || return 1
+    previous=$(tari_image_major "$(awk '$1 == "image:" && $2 ~ /\/minotari_node:/ { print $2; exit }' "$1/docker-compose.yml" 2>/dev/null)") || previous=0
+    [ "$previous" -lt "$running" ]
+}
+
+restore_previous_stack() {
+    local root here prev
+    is_versioned_install_dir "$PWD" || return 0
+    if [ ! -L "$(dirname "$PWD")/current" ]; then
+        warn "$(dirname "$PWD") has no current symlink, so there is no previous release to restore — the new stack is left as it is."
+        return 0
+    fi
+    root=$(cd -- "$(dirname "$PWD")" && pwd -P) || return 0
+    here=$(pwd -P)
+    prev=$(cd -- "$root/current" 2>/dev/null && pwd -P) || prev=""
+    [ "$prev" != "$here" ] || return 0
+    if [ -z "$prev" ] || ! is_versioned_install_dir "$prev" || [ "$(dirname "$prev")" != "$root" ] || [ ! -x "$prev/pithead" ]; then
+        warn "$root/current does not resolve to a previous pithead-vX.Y.Z install under $root, so the previous stack was not restored — restart it from its own directory with ./pithead up."
+        return 0
+    fi
+    if tari_started_newer_major_than "$prev"; then
+        warn "The previous stack in $prev was not restarted: this release started a newer Tari major, whose one-way database migration must not be interrupted. Do not stop or restart the stack while 'docker logs tari' shows the migration running; once it ends, run ./pithead upgrade in $PWD."
+        return 0
+    fi
+    log "Restoring the previous stack from $prev (current -> still points there)."
+    (cd -- "$prev" && env -u STACK_VERSION -u PITHEAD_VERSION -u PITHEAD_GIT_COMMIT -u PITHEAD_GIT_BRANCH -u MONERO_RESTART -u TARI_RESTART PITHEAD_PULL=never ./pithead up) ||
+        warn "Could not restart the previous stack — run 'cd $prev && ./pithead up' to bring it back, or fix the new release and run ./pithead upgrade in $PWD."
+}
+
+reconcile_compose_images() {
     local config services svc image cid declared running
     config=$(docker compose config --format json) || return 1
     services=$(docker compose config --services) || return 1
     while IFS= read -r svc; do
         [ -n "$svc" ] || continue
-        # The e2e harness deliberately keeps identical chain nodes across checkout changes.
         case " ${PITHEAD_KEEP_RUNNING:-} " in *" $svc "*) continue ;; esac
+        if [ "${PITHEAD_HOLD_CHAIN:-0}" = 1 ]; then
+            case " $REVENUE_CHAIN_CONTAINERS " in *" $svc "*) continue ;; esac
+        fi
         image=$(jq -r --arg svc "$svc" '.services[$svc].image // empty' <<<"$config") || return 1
         [ -n "$image" ] || {
-            warn "No declared image for $svc after upgrade."
+            warn "No declared image for $svc after startup."
             return 1
         }
         cid=$(docker compose ps -a -q "$svc") || return 1
         [ -n "$cid" ] || {
-            warn "No container for $svc after upgrade."
+            warn "No container for $svc after startup."
             return 1
         }
         declared=$(docker image inspect --format '{{.Id}}' "$image") || return 1
         running=$(docker inspect --format '{{.Image}}' "$cid") || return 1
+        [ -n "$declared" ] && [ -n "$running" ] || return 1
         if [ "$running" != "$declared" ]; then
             log "Recreating $svc: its container still uses the previous image."
             compose_up_checked -d --no-deps --force-recreate "$svc" || return 1
@@ -204,54 +278,32 @@ stack_upgrade() {
     provision_console_login
     log "Re-rendered generated config for the current release."
     migrate_compose_project
-    # (Re)assert the Tor-only egress firewall BEFORE compose — same ordering as stack_up (#276), for
-    # the same reason: if the firewall isn't already installed (e.g. `down` then `upgrade`), starting
-    # containers first opens a startup window where a clearnet app (Tari, #271) can dial out unfenced
-    # before the rules go in (#291). In normal operation it's already installed from `up` and this
-    # is a cheap idempotent re-apply. Runs after the .env render above so the toggle/subnet are
-    # current.
-    apply_tor_egress_firewall # Tor-only egress (#270), consistent with up/apply
-    # One-time move of the dashboard data out of the install dir (#455) — after the .env commit
-    # (a failed move is retried on re-run) and before the recreate mounts the new location.
+    apply_tor_egress_firewall
     migrate_dashboard_data
-    # Source checkout: rebuild the images from build/. Release install: pull the new published images
-    # instead — force a re-pull so a moved tag is refreshed (#44).
     if is_source_checkout; then
-        # Source checkouts build the first-party images locally (--build); compose_up_checked pulls
-        # a bumped third-party digest, a missing image, before its `--pull never` up (#2654).
         compose_up_checked -d --build || error "Upgrade failed during 'docker compose up' — see the error above."
-        reconcile_source_upgrade_images || error "Upgrade failed to recreate a container on its rebuilt image."
+        reconcile_compose_images || error "Upgrade failed to recreate a container on its rebuilt image."
     else
-        verify_release_images # #376: fail closed BEFORE the pull when a release key is on disk
-        PITHEAD_PULL=always compose_up_checked -d || error "Upgrade failed during 'docker compose up' — see the error above."
+        verify_release_images
+        if ! PITHEAD_PULL=always compose_up_checked -d; then
+            restore_previous_stack
+            error "Upgrade failed during 'docker compose up': ${COMPOSE_UP_ERROR:-see the error above.}"
+        fi
     fi
-    # #356: if the dashboard onion (#343) was just turned on, the recreated tor generated its hostname —
-    # read it back into .env so `status`/`onion-client-key` show the address (mirrors apply's capture at
-    # the end of a change). No-op when the onion is off or already captured. Without this, enabling the
-    # onion via `upgrade` left the address uncaptured (apply's capture only runs when config changed).
-    # #546: and regenerate the Caddyfile + restart caddy, exactly like apply's capture — the render
-    # preamble above ran while the address was still the placeholder, so without this the HTTPS onion
-    # vhost (#360) would never appear (the next apply no-ops on an unchanged config).
     if [ "${DASHBOARD_ONION_ENABLED:-false}" == "true" ] && onion_missing "${DASHBOARD_ONION:-}"; then
         if provision_dashboard_onion && render_env; then
             generate_caddyfile
-            docker compose restart caddy
+            if ! docker compose restart caddy; then
+                restore_previous_stack
+                error "Upgrade failed restarting caddy after the onion address was captured — see the error above."
+            fi
         fi
     fi
-    update_current_symlink # #455: only a SUCCESSFUL upgrade moves the `current ->` pointer
-    # #33: converge the control-runner units on the current toggle — LAST, and deliberately after
-    # update_current_symlink. #1070: a fresh-dir one-click deploy runs this function from the NEW
-    # version dir while `current ->` still points at the old one, so provisioning it early (where it
-    # used to sit, before the image gate) pointed the units at a directory that had not become the
-    # install yet. Any abort in between — the image gate, a failed pull, a health-gate failure —
-    # then left the path unit watching a spool the running dashboard never writes to, silently
-    # killing the control channel and with it the one-click upgrade that would have fixed it. The
-    # units are host-global and name an absolute path, so the only safe moment to repoint them is
-    # after this dir IS `current`. A failure before here now leaves the old install's units intact
-    # and still serving. Do not move this back above the pull.
-    # `steal`: this dir just became `current`, so repointing the units here is the definition of a
-    # legitimate takeover — the old versioned dir still exists (it is the rollback), and without
-    # the escape the ownership guard would refuse and leave the units on the previous install.
+    if ! wait_services_healthy; then
+        restore_previous_stack
+        error "Upgrade aborted: not healthy within the time limit: ${UNHEALTHY_SERVICES:-see the warning above}."
+    fi
+    update_current_symlink
     provision_control_runner steal
     provision_egress_check_units steal
     provision_lan_guard_check_units steal

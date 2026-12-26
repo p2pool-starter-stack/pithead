@@ -3,8 +3,10 @@
 # mount; worker endpoints also join bound read-only tokens from env. config.py passes paths to
 # avoid a circular import; worker endpoints are reloaded for atomic host updates.
 
+import ipaddress
 import json
 import logging
+import os
 import re
 
 logger = logging.getLogger("Config")
@@ -34,6 +36,7 @@ logger = logging.getLogger("Config")
 _WORKER_NAME_RE = re.compile(r"^[\x21-\x7e]{1,128}$")
 _WORKER_HOST_RE = re.compile(r"^[A-Za-z0-9._-]{1,253}$")
 _READ_TOKEN_RE = re.compile(r"^[0-9a-f]{64}$")
+_WORKER_RIG_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
 
 def _valid_watts(v):
@@ -162,9 +165,67 @@ def load_worker_endpoints(path, read_tokens_path=None, tokens_env="") -> list[di
                 port,
             ):
                 entry["read_token"] = probe_token["token"]
+        if "rig_id" in item:
+            rig_id = item["rig_id"]
+            if not isinstance(rig_id, str) or not _WORKER_RIG_ID_RE.fullmatch(rig_id):
+                continue
+            entry["rig_id"] = rig_id
         seen.add(name)
         out.append(entry)
     return out
+
+
+def load_endpoints(path, read_tokens_path=None, tokens_env="") -> list[dict]:
+    out = load_worker_endpoints(path, read_tokens_path, tokens_env)
+    if read_tokens_path:
+        local = load_local_miner(
+            os.path.join(os.path.dirname(read_tokens_path), "local-miner.json")
+        )
+        if local and all(e["name"] != local["name"] for e in out):
+            out.append(local)
+    return out
+
+
+def from_gateway(source_ip, bridge_net) -> bool:
+    host, _, port = str(source_ip).strip().partition(":")
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        addr = None
+    return addr is not None and (not port or port.isdigit()) and addr == bridge_net[1]
+
+
+def visible_endpoints(entries, source_ip, bridge_net):
+    if from_gateway(source_ip, bridge_net):
+        return entries
+    return [e for e in entries if not e.get("local_miner")]
+
+
+def load_local_miner(path) -> dict | None:
+    try:
+        with open(path) as f:
+            row = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if (
+        isinstance(row, dict)
+        and isinstance(row.get("name"), str)
+        and _WORKER_NAME_RE.fullmatch(row["name"])
+        and row.get("host") == "127.0.0.1"
+        and isinstance(row.get("port"), int)
+        and not isinstance(row["port"], bool)
+        and 1 <= row["port"] <= 65535
+        and isinstance(row.get("read_token"), str)
+        and _READ_TOKEN_RE.fullmatch(row["read_token"])
+    ):
+        return {
+            "name": row["name"],
+            "host": "127.0.0.1",
+            "port": row["port"],
+            "read_token": row["read_token"],
+            "local_miner": True,
+        }
+    return None
 
 
 def load_energy_config(path):

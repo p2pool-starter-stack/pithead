@@ -14,12 +14,7 @@ prepare_control_dirs() {
     if is_appliance && [ ! -f "$CONTROL_DIR/results/os-update-state.json" ]; then
         os_state_write "$CONTROL_DIR" '{"step":"idle"}'
     fi
-    # Re-render the masked prefill copy on every setup/apply/upgrade (#440) — any path that can
-    # change config.json runs through here, so the copy can never serve a stale schema for long.
     render_masked_config "$CONTROL_DIR"
-    # Caddy access-log dir (#349): root-owned so the capability-stripped caddy container (uid 0,
-    # no CAP_DAC_OVERRIDE) can write it; the dashboard (uid 1000) reads it via a ro mount — the
-    # Caddyfile's `mode 0644` keeps the files readable.
     mkdir -p "$CADDY_LOG_DIR"
     ensure_owner "$CADDY_LOG_DIR" 0 0
 }
@@ -69,19 +64,20 @@ ensure_owner() {
 # owned by the uid its container runs as. ensure_owner is conditional, so a routine apply stays
 # sudo-free once ownership is correct; the first run after the non-root switch migrates the data.
 ensure_directories() {
-    local d created=()
+    local d
     for d in "$MONERO_DIR" "$TARI_DIR" "$P2POOL_DIR" "$TOR_DATA_DIR" "$DASHBOARD_DIR" "$PROXY_TLS_DIR"; do
-        [ -d "$d" ] || { mkdir -p "$d" && created+=("$d"); }
+        [ -d "$d" ] || mkdir -p "$d"
     done
-    mkdir -p "$P2POOL_DIR/stats"
+    # shellcheck disable=SC2174
+    mkdir -p -m 755 "$P2POOL_DIR/stats"
     ensure_owner "$TOR_DATA_DIR" 100 101
     ensure_owner "$MONERO_DIR" "$APP_UID" "$APP_GID"
     ensure_owner "$TARI_DIR" "$APP_UID" "$APP_GID"
     ensure_owner "$P2POOL_DIR" "$APP_UID" "$APP_GID"
     ensure_owner "$DASHBOARD_DIR" "$APP_UID" "$APP_GID"
+    ensure_owner "$PROXY_TLS_DIR" "$APP_UID" "$APP_GID"
     prepare_control_dirs    # #33: spool dirs exist + requests/ writable by the dashboard uid
     ensure_stratum_tls_cert # #261: keypair exists before compose mounts $PROXY_TLS_DIR
-    [ "${#created[@]}" -gt 0 ] && sudo chmod -R 755 "$P2POOL_DIR/stats"
     return 0
 }
 
@@ -96,6 +92,7 @@ ensure_stratum_tls_cert() {
     [ -f "$PROXY_TLS_DIR/cert.pem" ] && [ -f "$PROXY_TLS_DIR/key.pem" ] && return 0
     command -v openssl >/dev/null 2>&1 ||
         error "p2pool.stratum_tls is true but openssl is not installed — it is needed once, to generate the stratum certificate."
+    [ -w "$PROXY_TLS_DIR" ] || sudo chown "$(id -u)" "$PROXY_TLS_DIR"
     log "Generating the stratum TLS certificate — self-signed; rigs pin its fingerprint..."
     (
         umask 077
@@ -297,11 +294,16 @@ resolve_dashboard_host() {
         [ -z "$machine_name" ] || HOST_IP="$machine_name.local"
         log "Using dashboard hostname '$HOST_IP' from $CONFIG_FILE."
     elif [ "$allow_prompt" == "interactive" ]; then
-        local default_host
+        local default_host eof=""
         default_host="${PRESERVED_HOST_IP:-$(hostname)}"
         echo "The stack needs to know what hostname you will use to access the dashboard in your browser."
-        read -r -p "Enter Hostname [$default_host]: " input_host || true
-        HOST_IP="${input_host:-$default_host}"
+        while :; do
+            read -r -p "Enter Hostname [$default_host]: " input_host || eof=1
+            HOST_IP="${input_host:-$default_host}"
+            is_valid_host "$HOST_IP" && break
+            [ -z "$eof" ] || error "'$HOST_IP' is not a valid hostname or IP address."
+            echo "  ✗ '$HOST_IP' is not a valid hostname or IP address (letters, digits, dots, hyphens, colons only; no https:// or spaces). Try again." >&2
+        done
     else
         # "auto"/unset on a non-interactive run (e.g. apply): always the machine hostname, so
         # setting dashboard.host back to "auto" reverts HOST_IP instead of keeping a stale value.

@@ -1,31 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Lifecycle & data domain (#1105 Phase 1, appliance lane): the stack's recovery paths, scoped
-# restarts, and filesystem ownership discipline — `restart`'s whole-stack vs. tor-only vs.
-# monerod-only scoping (#424/#972), the mkdir-before-chown ordering that keeps
-# prepare_directories/reset_dashboard from EACCES-ing a non-default operator uid (#550),
-# ensure_owner's conditional whole-tree recursive chown (#255), `up` staying "everything but the
-# chain" under an appliance migration hold (#851) plus the Healthchecks.io ping-URL render (#79),
-# `upgrade` re-rendering stale generated config while preserving secrets (#128), `apply` recovering
-# from a failed `compose up` with a retry marker instead of a silent no-op (#125), `up` warning
-# about relocated/missing data dirs instead of silently starting a fresh resync (#126), and
-# `apply`'s no-change branch still converging the control-runner units so doctor's own prescribed
-# fix ("run pithead apply") is never a no-op (#33).
-# Sourced by tests/stack/run.sh.
-#
-# Re-derivations:
-# - $V / $WALLET: lib.sh's build_val_sandbox() sets both; the "config validation" black-box calls it once,
-#   ahead of the migration-hold/upgrade/apply-recovery sections below that read them — that section lives
-#   in tests/stack/test-config.sh, whose stanza run.sh sources before this file (a generic multi-field
-#   validator, not a lifecycle concern). build_val_sandbox() is idempotent (a fixed $SANDBOX/val path,
-#   mkdir -p, template copies), so calling it again here is a safe no-op re-affirm as currently sourced.
-# - $DOCKER_LOG: the "apply preserves secrets + propagates" black-box sets it ($V/docker.log); it lives in
-#   test-secrets.sh, sourced ahead of this file (a generic multi-key regression, not a lifecycle concern).
-# - Everything else below (restart, the two ownership sections, upgrade re-render, apply-recovery,
-#   up's relocated-dir warning, and the control-units convergence check) builds its own throwaway
-#   dir under $SANDBOX (or runs a fully stubbed subshell against $SANDBOX directly) and needs no
-#   re-derivation at all — none of it reads or writes the shared $C control sandbox, so none of it
-#   carries the results-dir-pollution risk the rig-worker cut's token-mask pair hit.
 build_val_sandbox
 DOCKER_LOG="$V/docker.log"
 echo "== unit: stack_restart — scoped tor restart (#424) =="
@@ -39,11 +13,23 @@ RSTLOG="$SANDBOX/restart-docker.log"
 out="$(DOCKER_LOG="$RSTLOG" PATH="$RSTBIN:$PATH" run_sourced "$SANDBOX" stack_restart 2>&1)"
 assert_contains "bare restart restarts the whole stack" "$(cat "$RSTLOG")" "compose restart"
 assert_not_contains "bare restart is not tor-scoped" "$(cat "$RSTLOG")" "compose restart tor"
+assert_contains "bare restart re-dials monerod once Tor is bootstrapped" "$(cat "$RSTLOG")" "compose restart monerod"
 : >"$RSTLOG"
 out="$(DOCKER_LOG="$RSTLOG" PATH="$RSTBIN:$PATH" run_sourced "$SANDBOX" stack_restart tor 2>&1)"
 assert_contains "restart tor restarts only the tor container" "$(cat "$RSTLOG")" "compose restart tor"
 assert_contains "restart tor warns that circuits drop" "$out" "circuits drop"
 assert_contains "restart tor points at the doctor verify" "$out" "doctor"
+assert_eq "monerod is restarted after tor, never before" \
+    "$(grep -n 'compose restart' "$RSTLOG" | sed 's/^[0-9]*://' | tr '\n' ',')" \
+    "[docker] compose restart tor,[docker] compose restart monerod,"
+: >"$RSTLOG"
+out="$(DOCKER_LOG="$RSTLOG" MONEROD_RUNNING=false PATH="$RSTBIN:$PATH" run_sourced "$SANDBOX" stack_restart tor 2>&1)"
+assert_not_contains "a stopped monerod is not started by the re-dial" "$(cat "$RSTLOG")" "compose restart monerod"
+: >"$RSTLOG"
+out="$(DOCKER_LOG="$RSTLOG" TOR_HEALTH=starting PITHEAD_TOR_REDIAL_POLLS=2 PITHEAD_TOR_REDIAL_POLL_S=0 PATH="$RSTBIN:$PATH" run_sourced "$SANDBOX" stack_restart tor 2>&1)"
+assert_rc "restart tor fails when Tor never bootstraps" "$?" "1"
+assert_contains "the failure says monerod was not restarted" "$out" "monerod was not restarted"
+assert_not_contains "monerod is not restarted against an unbootstrapped Tor" "$(cat "$RSTLOG")" "compose restart monerod"
 : >"$RSTLOG"
 # `restart monerod` (#972): the manual re-peer leg after a tor restart left the node out of sync.
 out="$(DOCKER_LOG="$RSTLOG" PATH="$RSTBIN:$PATH" run_sourced "$SANDBOX" stack_restart monerod 2>&1)"
@@ -159,13 +145,13 @@ source "$HERE/lifecycle/migration-hold.sh" || return $?
 
 # Healthchecks.io (#79): absent => no ping URL (off).
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && DOCKER_LOG="$DOCKER_LOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_eq "healthchecks off by default (no ping URL)" "$(run_sourced "$V" env_get_file "$V/.env" HEALTHCHECKS_PING_URL)" ""
 
 # A ping URL propagates verbatim to .env (the URL is the on switch; Tor is always used).
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"}, "healthchecks":{"ping_url":"https://hc-ping.com/abc"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"}, "healthchecks":{"ping_url":"https://hc-ping.com/abc"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && DOCKER_LOG="$DOCKER_LOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_eq "healthchecks ping_url propagated" "$(run_sourced "$V" env_get_file "$V/.env" HEALTHCHECKS_PING_URL)" "https://hc-ping.com/abc"
 
@@ -188,7 +174,7 @@ HOST_IP=box.lan
 DEPLOYMENT_COMPLETED=true
 COMPOSE_PROFILES=local_node
 EOF
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" >"$U/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$U/config.json"
 UL="$U/docker.log"
 : >"$UL"
 out="$(cd "$U" && DOCKER_LOG="$UL" PATH="$U/bin:$PATH" ./pithead upgrade 2>&1)"
@@ -236,7 +222,7 @@ HOST_IP=box.lan
 DEPLOYMENT_COMPLETED=true
 COMPOSE_PROFILES=local_node
 EOF
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" >"$A/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$A/config.json"
 # First apply: real config delta committed, but `compose up` FAILS -> marker left, rc 1, guidance.
 out="$(cd "$A" && DOCKER_LOG="$A/docker.log" FAIL_UP=1 PATH="$A/bin:$PATH" ./pithead apply -y 2>&1)"
 rc=$?
@@ -295,7 +281,7 @@ DEPLOYMENT_COMPLETED=true
 COMPOSE_PROFILES=local_node
 MONERO_OUT_PEERS=48
 EOF
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p","out_peers":49}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" >"$R2/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p","out_peers":49}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$R2/config.json"
 RACE_CNT="$R2/race-count"
 out="$(cd "$R2" && RACE_CNT_FILE="$RACE_CNT" PATH="$R2/bin:$PATH" ./pithead apply -y 2>&1)"
 rc=$?
@@ -382,6 +368,7 @@ apply_noop_steps() {
     ) | grep -xE 'provision|compose' | tr '\n' ','
 }
 : >"$SANDBOX/.env"
+printf '{}\n' >"$SANDBOX/config.json"
 assert_eq "a no-change apply still converges the control units, and recreates nothing" \
     "$(apply_noop_steps)" "provision,"
 unset apply_noop_steps

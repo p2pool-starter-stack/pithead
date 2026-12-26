@@ -67,15 +67,6 @@ mkdir -p "$OUSB/bin"
 # hatches for #1041's error-surfacing tests: RAUC_INFO_RC/RAUC_INFO_ERR fail `info` (a signature
 # verdict) with a chosen message on stderr, RAUC_INSTALL_RC/RAUC_INSTALL_ERR do the same for
 # `install`. Both default to a clean 0/no-output — every test above this one never sets them.
-#
-# RAUC_INFO_OUT_JSON (#1093): most callers below never set this, so `info` behaves exactly as
-# before — cat RAUC_INFO_OUT regardless of the `--output-format` the caller actually passed,
-# which is precisely the gap #1093 named: a caller that regressed to --output-format=json would
-# still get the hand-written shell-format fixture back, so the drift could never turn any
-# assertion red. The migration-floor real-fixture block below sets RAUC_INFO_OUT_JSON so `info`
-# answers format-honestly: shell gets RAUC_INFO_OUT, json gets RAUC_INFO_OUT_JSON — two REAL
-# `rauc info` captures of the same bundle (tests/stack/fixtures/rauc-info/), not two hand-written
-# stand-ins that already agree with the parser by construction.
 cat >"$OUSB/bin/rauc" <<'EOF'
 #!/usr/bin/env bash
 echo "[rauc] $*" >>"${RAUC_LOG:?}"
@@ -95,11 +86,15 @@ install)
     [ -n "${RAUC_INSTALL_ERR:-}" ] && echo "$RAUC_INSTALL_ERR" >&2
     exit "${RAUC_INSTALL_RC:-0}"
     ;;
+status)
+    [ "$2" != --output-format=json ] || printf '{"slots":[{"rootfs.0":{"bootname":"A","state":"booted","boot_status":"good"}}]}\n'
+    ;;
 esac
 exit 0
 EOF
 chmod +x "$OUSB/bin/rauc"
 touch "$OUSB/bundle.raucb"
+printf 'rauc.slot=A\n' >"$OUSB/cmdline"
 export RAUC_LOG="$OUSB/calls"
 
 printf 'debug\n' >"$OUSB/variant-debug"
@@ -143,22 +138,27 @@ assert_rc "debug box + release bundle, no --yes -> refused" "$rc" "1"
 assert_contains "the refusal names the SSH loss" "$out" "removes SSH"
 assert_not_contains "rauc install was NOT reached" "$(cat "$RAUC_LOG")" "install"
 : >"$RAUC_LOG"
-ourun "$OUSB/variant-debug" "$OUSB/info-release.txt" bundle.raucb --yes >/dev/null 2>&1
-assert_rc "--yes acknowledges the warning and proceeds" "$?" "0"
-assert_contains "rauc install ran with the bundle" "$(cat "$RAUC_LOG")" "install bundle.raucb"
-# The #854 direction: a hardened release box taking a debug bundle GAINS a root SSH backdoor. Non-
-# interactive stdin reads EOF -> refused, and rauc install must never be reached — the silent
-# install is exactly the backdoor this guards.
-: >"$RAUC_LOG"
 out=$(ourun "$OUSB/variant-release" "$OUSB/info-debug.txt" bundle.raucb 2>&1)
 rc=$?
 assert_rc "release box + debug bundle, no --yes -> refused" "$rc" "1"
 assert_contains "the refusal names the root SSH it would gain" "$out" "root SSH"
 assert_not_contains "rauc install was NOT reached on the gain-a-shell refusal" "$(cat "$RAUC_LOG")" "install"
+assert_contains "pithead help states the --yes variant-change refusal" "$(bash "$STACK" help 2>&1)" "Refused
+                                                 across a debug/release variant change and for
+                                                 a bundle with no variant stamp"
+for ou_flip in debug:release release:debug debug:unknown release:unknown; do
+    ou_box=${ou_flip%%:*} ou_bundle=${ou_flip#*:} ou_info="$OUSB/info-${ou_flip#*:}.txt"
+    [ "$ou_bundle" = unknown ] && ou_info=""
+    : >"$RAUC_LOG"
+    out=$(ourun "$OUSB/variant-$ou_box" "$ou_info" bundle.raucb --yes 2>&1)
+    assert_rc "--yes across a $ou_box -> $ou_bundle variant change is refused" "$?" "1"
+    assert_contains "the $ou_box -> $ou_bundle refusal names the change" "$out" "Refusing --yes across a $ou_box -> $ou_bundle variant change"
+    assert_not_contains "rauc install was NOT reached under --yes for $ou_box -> $ou_bundle" "$(cat "$RAUC_LOG")" "install"
+done
 : >"$RAUC_LOG"
-ourun "$OUSB/variant-release" "$OUSB/info-debug.txt" bundle.raucb --yes >/dev/null 2>&1
-assert_rc "--yes acknowledges the backdoor warning and proceeds" "$?" "0"
-assert_contains "rauc install ran with the debug bundle after --yes" "$(cat "$RAUC_LOG")" "install bundle.raucb"
+ourun "$OUSB/variant-release" "$OUSB/info-release.txt" bundle.raucb --yes >/dev/null 2>&1
+assert_rc "--yes with no variant change still installs" "$?" "0"
+assert_contains "rauc install ran under --yes with no variant change" "$(cat "$RAUC_LOG")" "install bundle.raucb"
 : >"$RAUC_LOG"
 ourun "$OUSB/variant-release" "$OUSB/info-release.txt" bundle.raucb >/dev/null 2>&1
 assert_rc "release -> release installs with no prompt" "$?" "0"
@@ -268,13 +268,14 @@ unset -f ometa
 ourun_v() { # <running-version> <floor-file> <info-json> [os-update args...]
     local rv="$1" ff="$2" ij="$3"
     shift 3
+    [ -n "${MARKER_FILE:-}" ] || rm -f "$OUSB/marker-scratch"
     (
         cd "$OUSB" || exit
         PATH="$OUSB/bin:$PATH"
         # shellcheck disable=SC1090
         source "$STACK"
         set +e
-        PITHEAD_VERSION="$rv" PITHEAD_DATA_FLOOR_FILE="$ff" \
+        PITHEAD_VERSION="$rv" PITHEAD_DATA_FLOOR_FILE="$ff" PITHEAD_CMDLINE="$OUSB/cmdline" \
             PITHEAD_MIGRATION_MARKER_FILE="${MARKER_FILE:-$OUSB/marker-scratch}" \
             RAUC_INFO_OUT="$ij" PITHEAD_VARIANT_FILE="$OUSB/variant-release" os_update "$@" </dev/null
     )
@@ -373,13 +374,14 @@ unset -f rmeta
 ourun_v_realfixture() { # <running-version> <floor-file> <shell-fixture> <json-fixture> [os-update args...]
     local rv="$1" ff="$2" ijs="$3" ijj="$4"
     shift 4
+    rm -f "$OUSB/marker-scratch"
     (
         cd "$OUSB" || exit
         PATH="$OUSB/bin:$PATH"
         # shellcheck disable=SC1090
         source "$STACK"
         set +e
-        PITHEAD_VERSION="$rv" PITHEAD_DATA_FLOOR_FILE="$ff" \
+        PITHEAD_VERSION="$rv" PITHEAD_DATA_FLOOR_FILE="$ff" PITHEAD_CMDLINE="$OUSB/cmdline" \
             PITHEAD_MIGRATION_MARKER_FILE="${MARKER_FILE:-$OUSB/marker-scratch}" \
             RAUC_INFO_OUT="$ijs" RAUC_INFO_OUT_JSON="$ijj" \
             PITHEAD_VARIANT_FILE="$OUSB/variant-release" os_update "$@" </dev/null
@@ -395,13 +397,10 @@ assert_eq "the real bundle's own declared floor is recorded, not a stand-in valu
 unset -f ourun_v_realfixture
 unset RIS RIJ FWR
 
-# #851 marker lifecycle: a migrating install leaves the pending marker (stamped with the bundle's
-# version) for the next boot's chain hold; a non-migrating install clears a stale one — it
-# supersedes a migrating install that never booted.
 MK="$OUSB/marker-mig"
 rm -f "$MK"
 MARKER_FILE="$MK" ourun_v "1.10.0" "$OUSB/floor-scratch" "$OUSB/info-mig.txt" bundle.raucb >/dev/null 2>&1
-assert_eq "a data_migration install writes the pending marker with the bundle version" "$(tr -d ' \n' <"$MK" 2>/dev/null)" "1.17.0"
+assert_eq "a data_migration install writes the pending marker with the bundle version and spare slot" "$(tr -d ' \n' <"$MK" 2>/dev/null)" "1.17.0|B"
 MARKER_FILE="$MK" ourun_v "1.10.0" "$OUSB/floor-scratch" "$OUSB/info-1170.txt" bundle.raucb >/dev/null 2>&1
 assert_eq "a non-migrating install clears a stale pending marker" "$([ -f "$MK" ] && echo present || echo absent)" "absent"
 

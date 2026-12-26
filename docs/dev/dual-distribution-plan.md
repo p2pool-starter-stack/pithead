@@ -90,6 +90,16 @@ the DIY channel changes nothing.
      `HealthStartPeriod=`; `--remove-orphans` → obsolete, systemd owns lifecycle.
   5. Tooling uses stop-then-start: `systemctl restart` racing an in-flight start job
      fails spuriously.
+  6. Each `Environment=` value taken from `.env` is one quoted assignment
+     (`Environment="A=1 2" B=3`) and every such value passes the same escaper —
+     `systemd.exec` space-splits the line, so a value holding a space silently
+     lost its tail before #2040. `\`,
+     `"` and `%` are escaped, but only for single-line values: the escaper does not
+     handle CR or LF, which `.env` decoding re-creates from `\n` and `\r` inside
+     double quotes, so `render-quadlet` refuses (naming the key, writing no unit)
+     when any `--env` value holds one (#4176). `%` is doubled (systemd expands specifiers in unit
+     files); `$` stays literal so `${VAR}` expands in `ExecStart`, never in an
+     `Environment=` value.
 - Docker-API consumers (dashboard start/stop/logs via the two socket proxies) point at
   Podman's Docker-compat socket on the appliance; the four endpoints used
   (`GET containers/json`, `GET logs`, `POST start`, `POST stop`) are spike-verified.
@@ -373,8 +383,11 @@ minimization instead:
 - Only-when-unprovisioned, and the window closes permanently at handoff.
 - The token is **short and human-typable** — 6 characters from an unambiguous
   alphabet (no 0/O/1/l), e.g. `pit-X7KM2Q`, printed on the console/terminal. It is
-  used once to reach the form; attempts are throttled and N failures mint a fresh
-  token. No form field renders before it.
+  used once to reach the form. The fifth failure from one direct peer starts a fixed
+  60-second cooldown for that peer; blocked requests do not extend it, the token remains
+  valid, and authenticated sessions continue. A custom token pre-seeded on removable media
+  needs at least 16 letters, digits or dashes after the optional `pit-` prefix. No form field
+  renders before authentication.
 - The wizard collects wallet **addresses** and shape choices only. The dashboard
   password is generated host-side and **displayed once** at handoff; view keys and
   other secrets are day-2 entries through the authenticated HTTPS dashboard.
@@ -430,7 +443,8 @@ the #54 matrix per cut, same mandate as the targeted e2e.
   (`build/*`, `dashboard/`, `docker-compose.yml`, `os/rootfs`), the weekly CI sweeps rebuild and
   Trivy-scan the stack images (ci.yml) and the rootfs (os-rootfs.yml), and
   pin-watch.yml files an issue when one of the hand-pinned upstreams (docker-compose,
-  cosign, and the baked RigForge tree) falls behind its latest release. A
+  cosign, and the baked RigForge tree) falls behind its latest release, and
+  tor-bump.yml opens a `dependencies` PR when Alpine ships a newer tor (#4158). A
   security-relevant bump landing on the integration branch is a release trigger,
   not just a green check.
 

@@ -27,6 +27,7 @@
 #   --skip-integration   Skip the #54 live integration matrix (still runs `make test`).
 #   --skip-smoke         Skip the staged-image smoke verification.
 #   --draft              Create the GitHub Release as a DRAFT (held for review; publish it by hand).
+#   --publish            Create the GitHub Release already published. A real cut refuses unless this or --draft is given.
 #   --allow-dirty        Permit a dirty tree for --dry-run only.
 #   --unsigned           Publish WITHOUT cosign signatures. One-click upgrades refuse an unsigned
 #                        release once cosign.pub is committed — deliberate, loud, and rarely right.
@@ -43,13 +44,9 @@
 #   PITHEAD_REGISTRY_READ_RETRIES / PITHEAD_REGISTRY_READ_BACKOFF  Reads: 12 attempts, 10 s delay.
 #   PITHEAD_REGISTRY_WRITE_RETRIES  Total write attempts (1-10, default: 3).
 #   PITHEAD_REGISTRY_WRITE_BACKOFF  First write delay (0-60 s, default: 10); doubles up to 60 s.
-#   BENCH_CI_APP_ID       Numeric id of the installed bench-ci GitHub App (required, no default).
-#   BENCH_CI_APP_SLUG     Slug of that same App: pithead-bench-ci (required, no default).
 #   RELEASE_INTEGRATION_ARGS  Extra args passed to `make test-integration ARGS=...` (the #54 gate).
 #   PITHEAD_RELEASE_ENV    Env file (default: $RELEASE_KEY_DIR/env); explicit missing file is fatal.
 #   RELEASE_TOOL_PATH      Colon-separated absolute tool directories prepended to PATH.
-#   The env file may set BENCH_CI_APP_ID, BENCH_CI_APP_SLUG, RELEASE_INTEGRATION_ARGS,
-#   and RELEASE_TOOL_PATH; values are literal and existing environment settings win.
 #   RELEASE_SMOKE_CMD       Optional command run during the smoke stage for a fuller functional check.
 #   COSIGN_KEY / COSIGN_PASSWORD  Release signing (#376): path to the cosign private key on this box
 #                           and its passphrase. Promoted digests + the bundle get key signatures;
@@ -131,6 +128,7 @@ SKIP_SMOKE=0
 ALLOW_DIRTY=0
 ASSUME_YES=0
 DRAFT=0
+PUBLISH=0
 UNSIGNED=0
 
 while [ $# -gt 0 ]; do
@@ -145,6 +143,7 @@ while [ $# -gt 0 ]; do
     --skip-integration) SKIP_INTEGRATION=1 ;;
     --skip-smoke) SKIP_SMOKE=1 ;;
     --draft) DRAFT=1 ;;
+    --publish) PUBLISH=1 ;;
     --allow-dirty) ALLOW_DIRTY=1 ;;
     --unsigned) UNSIGNED=1 ;;
     -y | --yes) ASSUME_YES=1 ;;
@@ -158,6 +157,7 @@ while [ $# -gt 0 ]; do
 done
 
 [[ "$RC" =~ ^[0-9]+$ ]] || die "--rc must be a number (got '$RC')."
+[ "$DRAFT" -eq 0 ] || [ "$PUBLISH" -eq 0 ] || die "--draft and --publish are mutually exclusive."
 
 # --- State (filled by the stages) ----------------------------------------------------------------
 
@@ -263,6 +263,7 @@ pin() {
     p2pool) grep -oE '^ARG P2POOL_VERSION=.*' build/p2pool/Dockerfile | cut -d= -f2 ;;
     monero) grep -oE '^ARG MONERO_VERSION=.*' build/monero/Dockerfile | cut -d= -f2 ;;
     xmrig-proxy) grep -oE '^ARG XMRIG_PROXY_VERSION=.*' build/xmrig-proxy/Dockerfile | cut -d= -f2 ;;
+    tor) grep -oE '^ARG TOR_VERSION=.*' build/tor/Dockerfile | cut -d= -f2 ;;
     tor-base) grep -oE '^FROM [^ ]+' build/tor/Dockerfile | head -1 | awk '{print $2}' ;;
     # `tari` is the NODE, deliberately, because scripts/watch/pin-watch.sh reads this arm for upstream
     # currency and both Tari images come from one upstream repo — a second row there would say the
@@ -293,14 +294,15 @@ source "$RELEASE_LIB_DIR/bundle.sh"
 main() {
     log "Pithead release pipeline (#44)$([ "$DRY_RUN" -eq 1 ] && echo '  [DRY RUN]')"
     preflight
-    require_bench_tier4
-    WORKDIR="$(mktemp -d)" # holds the captured digests, the ingredients manifest and the bundle
+    require_release_status_gate
+    WORKDIR="$(mktemp -d)"
     test_gate
     build_images
     stage_push
     smoke_test
+    capture_packages
     promote
-    sign_images # #376 — signs the digests promote re-tagged
+    sign_images
     if [ "${PITHEAD_REHEARSAL:-0}" = 1 ]; then
         ok "Rehearsal complete: nothing was tagged or published"
         return 0

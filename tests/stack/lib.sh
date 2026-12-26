@@ -27,6 +27,8 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/doctor-stubs.sh" || ex
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/backup-fixtures.sh" || exit 1
 # shellcheck source=tests/stack/lib/control-fixtures.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/control-fixtures.sh" || exit 1
+# shellcheck source=tests/stack/lib/host-fence.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/host-fence.sh" || exit 1
 # shellcheck source=tests/stack/lib/config-read-sites.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/config-read-sites.sh"
 
@@ -177,11 +179,12 @@ mk_tmpdir _sbx
 # shellcheck disable=SC2154
 SANDBOX="$(cd "$_sbx" && pwd -P)"
 trap 'rm -rf "$SANDBOX"' EXIT
-# The restore handoff roots default to root-only /run paths; a non-root suite must never reach them.
 export PITHEAD_RESTORE_SUBMISSION_DIR="$SANDBOX/.run/restore-submit" PITHEAD_RESTORE_STAGE_ROOT="$SANDBOX/.run/restore-stage" \
     PITHEAD_RESTORE_CARRY_DIR="$SANDBOX/.run/restore-carry"
+export PITHEAD_UNIT_DIR="$SANDBOX/.run/units"
+mkdir -p "$PITHEAD_UNIT_DIR"
+install_host_fence
 
-# A fake docker that records calls and answers the few queries setup/apply make.
 make_stubs() {
     local bin="$1"
     mkdir -p "$bin"
@@ -191,6 +194,11 @@ echo "[docker] $*" >> "${DOCKER_LOG:-/dev/null}"
 case "$*" in
   "compose version"|"info") exit 0 ;;
   "exec tor test -f "*) exit 0 ;;
+  "compose ps -a -q "*) echo "stub-${*: -1}" ;;
+  "inspect --format "*" stub-"*) echo "running healthy 60 30 3" ;;
+  "inspect tor --format {{.State.Health.Status}}") echo "${TOR_HEALTH:-healthy}" ;;
+  "inspect monerod --format {{.State.Running}}") echo "${MONEROD_RUNNING:-true}" ;;
+  "inspect tari --format {{.State.Running}}") echo "${TARI_RUNNING-true}" ;;
   "exec tor cat /var/lib/tor/monero/hostname") echo "mona.onion" ;;
   "exec tor cat /var/lib/tor/tari/hostname")   echo "taria.onion" ;;
   "exec tor cat /var/lib/tor/p2pool/hostname") echo "p2pa.onion" ;;
@@ -215,12 +223,15 @@ case "$*" in
       echo "-A DOCKER-USER -p tcp -m tcp --dport $port -m conntrack --ctstate NEW -m comment --comment pithead-lan-guard -j PITHEAD-LAN"
     done ;;
   'iptables -S FORWARD') echo '-A FORWARD -j DOCKER-USER' ;;
+  # Drain piped input like the real command, so a writer under pipefail never takes SIGPIPE.
+  iptables-restore* | ip6tables-restore* | 'nft -f -'* | tee\ * | chpasswd*) cat >/dev/null ;;
 esac
 exit 0
 EOF
     printf '#!/usr/bin/env bash\nexit 0\n' >"$bin/iptables"
     printf '#!/usr/bin/env bash\ncat >/dev/null\n' >"$bin/iptables-restore"
     chmod +x "$bin/docker" "$bin/sudo" "$bin/iptables" "$bin/iptables-restore"
+    ! command -v python3 >/dev/null 2>&1 || install -m 755 "$ROOT/tests/stack/fixtures/python3-shim" "$bin/python3"
 }
 
 # --- shared test fixtures hoisted from run.sh (#1105 Phase 1, module 1b), verbatim ---------
@@ -235,6 +246,7 @@ EOF
 # project publishes a stable integrated donation address. The checksum-INVALID primary is the KVM
 # harness wallet that slipped the shape-only gate and crash-looped a provisioned appliance.
 VALID_PRIMARY="48edfHu7V9Z84YzzMa6fUueoELZ9ZRXq9VetWzYGzKt52XU5xvqgzYnDK9URnRoJMk1j8nLwEVsaSWJ4fhdUyZijBGUicoD"
+CFG_VECTOR_XMR="$VALID_PRIMARY"
 VALID_SUBADDR="888tNkZrPN6JsEgekjMnABU4TBzc2Dt29EPAvkRxbANsAnjyPbb3iQ1YBRk1UXcdRsiKc9dhwMVgN5S9cQUiyoogDavup3H"
 VALID_INTEGRATED="4JMJg6ic6R584YzzMa6fUueoELZ9ZRXq9VetWzYGzKt52XU5xvqgzYnDK9URnRoJMk1j8nLwEVsaSWJ4fhdUyZijGDpDGTWtLM516v46mB"
 
@@ -249,7 +261,12 @@ VALID_TARI="126J92Yow5y9UoRFd1DNujPmVFq9C1ZeiYWT95UKxz5Y1rzbfjtHg4SCZS1dk83ivzt3
 VALID_TARI_EMOJI="🐢📟🍼🌈🍓🚓➕🎸🍆🍷🎣🍗📿😂🥊⏰🍯👾🤔👒🍾👀🍼🌊🎷📟😈🚨👙🍈🌈🛵🤢🍔🔋👙🚽🤑🎽🎓🎓🐀🐜🐴🥄🚿📷💰👶👍🎉🍄🎢🔌🐋🚰🚑💅👢🦂🐬🐋🍗🍸🎹🏀🍄"
 VALID_TARI_SINGLE="1224yPceFvbksLKQ8JE6APDzVY2D6P3SpXwB5LLC3BH4F7oF"
 
-# Order-of-two-ops extractor for the firewall-before-compose regressions (#291).
+stub_host_addrs() {
+    HOST_ADDRS_STUB=$1 HOST_NAME_STUB=${2-$1}
+    hostname() { if [ "${1:-}" = -I ]; then printf '%s\n' "$HOST_ADDRS_STUB"; else printf '%s\n' "$HOST_NAME_STUB"; fi; }
+    container_bridge_addrs() { :; }
+}
+
 fw_then_compose() { printf '%s\n' "$1" | grep -xE 'firewall|compose' | tr '\n' ','; }
 
 write_fake_docker() { # <bin-dir> — the containerized verifier's stand-in (#1072)
@@ -297,9 +314,6 @@ write_unreachable_docker() { # <bin-dir> — docker present, daemon down: the "c
 file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null; }
 file_uid() { stat -c %u "$1" 2>/dev/null || stat -f %u "$1" 2>/dev/null; }
 
-# The config-validation/black-box sandbox: builds $V, defines seed_env and the reference
-# $WALLET. Body is the verbatim block run.sh built inline (indentation left untouched so the
-# seed_env heredoc keeps its column-0 terminator).
 build_val_sandbox() {
     V="$SANDBOX/val"
     mkdir -p "$V/build/tari" "$V/dashboard"
@@ -319,23 +333,10 @@ DEPLOYMENT_COMPLETED=true
 COMPOSE_PROFILES=local_node
 EOF
     }
-    # Defaulted, not assigned outright, so a domain file that set its own WALLET before calling
-    # this keeps it. See build_control_sandbox for why both builders default it (#1305).
-    WALLET="${WALLET:-$VALID_PRIMARY}" # checksum-valid mainnet primary (the XMRig donation address) — #250 gates the type, #829 the checksum
 }
 
 # The control-channel sandbox: builds $C, defines CTRL_LOG, seed_control_env, control_config.
 build_control_sandbox() {
-    # control_config() below reads $WALLET, but $WALLET was only ever assigned by
-    # build_val_sandbox(). The two calls have always landed in ONE process with val running first,
-    # so control worked by accident of ordering — first inside run.sh, and now across the domain
-    # files run.sh sources. (No file or distance named on purpose: #1105 keeps moving both, and a
-    # location nobody re-measures is how a comment starts lying.) A domain file
-    # that calls this builder without val — or any section that crosses a process boundary into a
-    # bash-invoked file — would abort on an unbound variable under `set -u`. Defaulting it here
-    # makes this builder self-contained and retires the whole class (#1305); it fails loud rather
-    # than writing a broken config.json, but it should not fail at all.
-    WALLET="${WALLET:-$VALID_PRIMARY}"
     C="$SANDBOX/control"
     mkdir -p "$C/build/tari" "$C/dashboard" \
         "$C/data/monero" "$C/data/tari" "$C/data/p2pool/stats" "$C/data/tor" "$C/data/dashboard"
@@ -365,7 +366,7 @@ EOF
               "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"%s"},
               "dashboard":{"secure":true,"host":"box.lan",
                            "auth":{"username":"admin","password":"a control passphrase"},
-                           "control":{"enabled":true}} }\n' "$WALLET" "$1" >"$C/config.json"
+                           "control":{"enabled":true}} }\n' "$CFG_VECTOR_XMR" "$1" >"$C/config.json"
     }
 }
 

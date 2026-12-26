@@ -57,6 +57,7 @@ eb_boot() { # <unit text> <chain file>
         case "$line" in ExecStart=*) ;; *) continue ;; esac
         cmd="${line#ExecStart=}" tolerant=0
         case "$cmd" in -*) tolerant=1 cmd="${cmd#-}" ;; esac
+        case "$cmd" in /bin/bash\ *) continue ;; esac
         read -r -a w <<<"$cmd"
         case "${w[1]}" in
         -N) ;;
@@ -115,6 +116,27 @@ SYSTEMCTL_ENABLED=0 eb_run apply_tor_egress_firewall >/dev/null 2>&1
 assert_contains "a changed subnet rewrites the unit" "$(cat "$EB_UNIT")" "-s 172.29.0.0/24 -j DROP"
 printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"
 
+echo "== unit: with the egress map present the boot unit also restores the log-only audit table (#4195) =="
+EB_AUD="$EB/auditmap"
+mkdir -p "$EB_AUD/data"
+printf 'role\tdestination\ttoday\ttarget\troute\tenforcer\ttest\nappliance\tpool lan\tallow\tallow\tlan\tlan-guard\tnone\n' >"$EB_AUD/data/egress-map.tsv"
+BUA=$(PATH="$EB/bin:$PATH" run_sourced "$EB_AUD" render_tor_egress_boot_unit /usr/sbin/iptables 172.28.0.0/24 172.28.0.25)
+assert_contains "the audit table is loaded by a tolerant line, so it can never block the fence" \
+    "$BUA" "ExecStart=-/bin/bash -c "
+assert_contains "the inline nft script carries the logged would_drop counter" "$BUA" "would_drop"
+assert_eq "exactly one bash loader line runs in this render" \
+    "$(printf '%s\n' "$BUA" | grep -c '/bin/bash -c ')" "1"
+assert_eq "the inline audit script carries no terminal drop or reject" \
+    "$(printf '%s\n' "$BUA" | grep '/bin/bash -c ' | grep -Ec '(^|[[:space:]])(drop|reject)([[:space:]]|$)')" "0"
+BUN=$(PATH="$EB/bin:$PATH" run_sourced "$SANDBOX" render_tor_egress_boot_unit /usr/sbin/iptables 172.28.0.0/24 172.28.0.25)
+assert_not_contains "no map means no audit line — never an invented table" "$BUN" "would_drop"
+
+mkdir -p "$EB/data"
+cp "$EB_AUD/data/egress-map.tsv" "$EB/data/egress-map.tsv"
+eb_run apply_tor_egress_firewall >/dev/null 2>&1
+assert_contains "apply bakes the map's audit table into the boot unit" "$(cat "$EB_UNIT")" "would_drop"
+rm -rf "$EB/data" "$EB_AUD"
+
 rm -f "$EB_UNIT"
 EB_APPLIANCE=1 eb_run apply_tor_egress_firewall >/dev/null 2>&1
 assert_eq "the appliance gets no unit (pithead-boot owns its boot path)" "$([ -e "$EB_UNIT" ] && echo present)" ""
@@ -166,3 +188,29 @@ dr=$(SYSTEMCTL_ENABLED=1 eb_doctor)
 assert_contains "the live rules still read as installed" "$dr" "fail-closed via iptables"
 assert_contains "a missing boot unit WARNs that a reboot drops the rules" "$dr" "will NOT survive a reboot"
 assert_not_contains "no reboot WARN once the unit is enabled" "$(SYSTEMCTL_ENABLED=0 eb_doctor)" "will NOT survive a reboot"
+printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=false\n' >"$EB/.env"
+assert_contains "DIY opt-out: doctor claims only Tor-routed commands (#4709)" "$(eb_doctor)" "The container fence is off; only Tor-routed commands are claimed"
+printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"
+EAL="$SANDBOX/egress-audit-boot"
+mkdir -p "$EAL/bin"
+printf '#!/usr/bin/env bash\nexec "$@"\n' >"$EAL/bin/sudo"
+printf '#!/usr/bin/env bash\necho Linux\n' >"$EAL/bin/uname"
+printf '#!/usr/bin/env bash\n[ "$1" = -f ] || exit 1\ncat >"%s/loaded.nft"\n' "$EAL" >"$EAL/bin/nft"
+chmod +x "$EAL"/bin/*
+printf 'role\tdestination\ttoday\ttarget\troute\tenforcer\ttest\nappliance\tpublished node ports\tlan\tlan\tlan\tnone\tnone\nrig\tpool\tallow\tallow\thost\tnone\tnone\n' >"$EAL/map.tsv"
+eal_boot() {
+    rm -f "$EAL/loaded.nft" "$EAL/state"
+    PATH="$EAL/bin:$PATH" PITHEAD_EGRESS_AUDIT_SLICE="$ROOT/lib/pithead/02f-host-egress-audit.sh" \
+        PITHEAD_EGRESS_AUDIT_MAP="$EAL/map.tsv" PITHEAD_EGRESS_AUDIT_STATE="$EAL/state" \
+        PITHEAD_MACHINE_ROLE_FILE="$1" bash "$ROOT/os/overlay/pithead-egress-audit" 2>&1
+    cat "$EAL/loaded.nft" 2>/dev/null
+}
+printf 'rig\n' >"$EAL/role-rig"
+printf 'pithead\n' >"$EAL/role-pithead"
+out=$(eal_boot "$EAL/role-rig")
+assert_contains "a rig boot loads the audit table" "$out" "Log-only host egress audit table loaded"
+assert_not_contains "a rig boot renders the rig rows, which this test map gives no LAN route" "$out" 'comment "lan"'
+out=$(eal_boot "$EAL/role-pithead")
+assert_contains "a coordinator boot loads the appliance rows, with their LAN route" "$out" 'comment "lan"'
+out=$(eal_boot "$EAL/no-role")
+assert_contains "a boot before the wizard writes a role loads the appliance rows" "$out" 'comment "lan"'

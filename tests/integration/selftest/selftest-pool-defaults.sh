@@ -34,11 +34,14 @@ drive_pool() { # <scenario|lifecycle> <config> [overrides]
         wait_monero_synced() { :; }
         secret_fingerprint() { printf 'test-fingerprint'; }
         upgrade_secret_fingerprints() { printf 'test-fingerprint'; }
-        env_on_box() { :; }
+        env_on_box() { [ "$1" != DASHBOARD_SECURE ] || printf false; }
         has_compose_profile() { return 1; }
         run_cli_wizard_defaults() { :; }
         lifecycle_gate_sample() { :; }
+        run_support_bundle() { :; }
         run_source_image_reconcile() { :; }
+        run_image_permissions() { :; }
+        run_restore_dashboard_probe() { :; }
         run_tari_background_sync() { :; }
         sync_gate_marker_state() { printf absent; }
         run_connection_announcements() { :; }

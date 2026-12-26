@@ -114,16 +114,7 @@ describe_change() {
             msg="Stratum access-password DISABLED — any rig that can reach :3333 may mine again."
         elif [ -z "$old" ]; then
             flag=DEST
-            # The DIY hint points at .env / 'status' to recover an auto-generated password; the
-            # appliance has neither a shell nor a dashboard surface that reveals a secret value
-            # (#33's own trust boundary — masked config never round-trips a secret to the
-            # container), so there is no remedy to name here. Drop the instruction rather than
-            # invent one (#1139).
-            if is_appliance; then
-                msg="Stratum access-password ENABLED — rigs must now send the matching 'pass' or they're rejected; the xmrig-proxy container is recreated."
-            else
-                msg="Stratum access-password ENABLED — rigs must now send the matching 'pass' (find it in .env / './pithead status') or they're rejected; the xmrig-proxy container is recreated."
-            fi
+            msg="Stratum access-password ENABLED — rigs must now send the matching 'pass' (find it in the dashboard's Connect a miner panel) or they're rejected; the xmrig-proxy container is recreated."
         else
             flag=DEST
             msg="Stratum access-password CHANGED — update every rig's 'pass' to match or they're rejected; the xmrig-proxy container is recreated."
@@ -284,7 +275,7 @@ describe_change() {
         ;;
     TOR_AUTO_HEAL)
         if [ "$new" == "true" ]; then
-            msg="Tor egress self-heal ENABLED — when clearnet egress through Tor stays broken for 15 min, the dashboard tries two NEWNYM circuit refreshes before one container restart (max 3 actions per outage, 30-min cooldown; only the restart drops mining connections); the dashboard container is recreated."
+            msg="Tor egress self-heal ENABLED — when clearnet egress through Tor stays broken for 15 min, the dashboard tries two NEWNYM circuit refreshes, then a host-gated Tor state reset, then one container restart (max 4 actions per outage, 30-min cooldown; the restart drops mining connections, and the state reset restarts Tor too); the dashboard container is recreated."
         # The DIY fix names 'doctor' + a scoped tor restart, both CLI-only; the appliance has no
         # shell to run either from, and there is no dashboard control that restarts tor alone
         # (#1139) — so this side just states the fact instead of a remedy it cannot offer.
@@ -364,8 +355,7 @@ describe_change() {
     TARI_WALLET_BIRTHDAY)
         msg="Tari payout wallet birthday: $old → $new (days since 2022-01-01) — only affects a first-time wallet creation."
         ;;
-    TARI_SPEND_PUBLIC_KEY | TARI_WALLET_GRPC_ADDRESS | TARI_WALLET_SECRET_FILE)
-        # The last two are fixed internals that co-change with the view-key toggle and stay silent. The FIRST is OPERATOR-SETTABLE (tari.spend_public_key) and must never be: an empty message never reaches the porcelain (40-apply-and-render.sh drops the row), which is all control_approval_gate reads — so a silent settable key commits with no typed token and no approval. It is a PUBLIC key, safe to echo.
+    TARI_SPEND_PUBLIC_KEY | TARI_WALLET_GRPC_ADDRESS | TARI_WALLET_SECRET_FILE | MONERO_VIEW_KEY_FILE)
         if [ "$key" = TARI_SPEND_PUBLIC_KEY ]; then msg="Tari payout confirmation spend key: ${old:-unset} → ${new:-unset}."; else msg=""; fi
         ;;
     *)

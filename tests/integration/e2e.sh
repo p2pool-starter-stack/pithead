@@ -39,6 +39,7 @@ MINER_HOST="${MINER_HOST:-}"
 CANONICAL_DIR="${CANONICAL_DIR:-/srv/code/pithead}"
 E2E_DIR="${E2E_DIR:-/srv/code/pithead-e2e}"
 MINER_XMRIG_CONFIG="${MINER_XMRIG_CONFIG:-/opt/rigforge/data/worker/xmrig/build/config.json}"
+MINER_E2E_BACKUP_DIR="${MINER_E2E_BACKUP_DIR:-/opt/rigforge/data/e2e-backups}"
 GIT_REMOTE_URL="${GIT_REMOTE_URL:-https://github.com/p2pool-starter-stack/pithead.git}"
 MODE="targeted" # targeted (default, lean) | check | matrix (full sweep, opt-in)
 WORKERS=1
@@ -85,18 +86,18 @@ OPTIONS:
                       targeted — one canonical scenario, lifecycle, auth and RigForge.
                       check — readiness/current-state reads. matrix — all destructive phases.
   --scenario <name> with --mode matrix, run only this existing scenario plus the matrix-only phases
-  --harness-arg <f> run this run.sh phase instead of the mode's (repeatable, allowlisted; --sweep = every scenario)
+  --harness-arg <f> run this run.sh phase instead of the mode's (repeatable; incl. --fault-injection-ssh; --sweep = every scenario)
   --workers <n>     positive workers expected mining through the stack (default: 1 — the borrowed miner)
   --bench <host>    SSH host of the test bench to deploy onto (or set BENCH_HOST)
   --miner <host>    SSH host of the miner to borrow (or set MINER_HOST)
   --no-miner        do not borrow a miner; skip its two mining assertions
   --remote-monero-host <h> [--remote-monero-rpc-port <p>] [--remote-monero-zmq-port <p>]
-  --remote-tari-host <h>  pass external node endpoints through to the live harness
+  --remote-tari-host <h>  pass external node endpoints through to the live harness; the Monero host is a private IP address
   --skip-preflight  skip the bench-chains-synced pre-flight
   --keep            don't restore at the end (leave the branch deployed + miner repointed — debugging)
   -h, --help        this help
 
-ENV OVERRIDES: BENCH_HOST, MINER_HOST, CANONICAL_DIR, E2E_DIR, MINER_XMRIG_CONFIG, GIT_REMOTE_URL, and
+ENV OVERRIDES: BENCH_HOST, MINER_HOST, CANONICAL_DIR, E2E_DIR, MINER_XMRIG_CONFIG, MINER_E2E_BACKUP_DIR, GIT_REMOTE_URL, and
   RIG_HOST, RIG_NAME, IT_RIG_TOKEN, IT_RIG_ROLLBACK_CHANGES, IT_RIG_POOLS_PROBE, RIG_CONTROL_PORT, RIGFORGE_CONFIG, RIGFORGE_BOOTSTRAP_VERSION,
   IT_MONERO_VIEW_KEY, IT_TARI_VIEW_KEY, IT_TARI_SPEND_PUBLIC_KEY (payout-confirm row; sent to the harness on stdin)
   IT_SCRATCH_DIR (existing target scratch directory; inherited as TMPDIR by target commands and the detached harness)
@@ -136,7 +137,7 @@ while [ $# -gt 0 ]; do
         shift
         ;;
     --remote-monero-host | --remote-monero-rpc-port | --remote-monero-zmq-port | --remote-tari-host)
-        add_remote_node_arg "$1" "${2:-}" || die "$1 takes a bare hostname or IPv4 address, or a TCP port 1-65535."
+        add_remote_node_arg "$1" "${2:-}" || die "$1 takes a bare hostname or IPv4 address (for --remote-monero-host, a private IPv4 address), or a TCP port 1-65535."
         shift 2
         ;;
     --skip-preflight)
@@ -260,7 +261,7 @@ restore_all() {
     # STACK_VERSION=dev for any source checkout (export_build_provenance), so baseline and branch SHARE the
     # `:dev` tag, which deploy_branch's build has already overwritten. `apply && up` then brings the BRANCH
     # back up under the baseline's name; a failed upgrade must not fall back to apply/up.
-    local restore_cmd="./pithead apply -y && ./pithead up"
+    local restore_cmd="./pithead apply -y && ./pithead up" restore_ready=0
     if on_bench "test -f '$RESTORE_DIR/dashboard/Dockerfile'"; then
         step "$RESTORE_DIR is a source checkout — restoring with 'pithead upgrade' so ITS images are rebuilt, not the branch's reused (#272)"
         restore_cmd="./pithead upgrade"
@@ -274,7 +275,7 @@ restore_all() {
         fi
         # Job 1677: status passed before the sync gate stopped p2pool. Wait for its release.
         if wait_synced 1500 restore && wait_bench_healthy 300 && wait_restore_mining_ready 1500; then
-            ok "baseline stack healthy again"
+            restore_ready=1
         else
             warn "baseline stack did not regain synced chains and running mining services before restore proof"
             RESTORE_PROOF_FAILED=1
@@ -303,6 +304,9 @@ restore_all() {
         warn "  This is separate from the credential proof above and needs a different repair — see the lines above."
         [ "$CONTROL_VERDICT_BEFORE" = "stranded" ] &&
             warn "  This run DID strand them (verdict before the restore: stranded), and the restore did not put them back."
+    fi
+    if [ "$restore_ready" = 1 ] && [ "$RESTORE_PROOF_FAILED" != 1 ] && [ "$CONTROL_PROOF_FAILED" != 1 ]; then
+        if recheck_restore_mining 600; then ok "baseline stack healthy again"; else RESTORE_PROOF_FAILED=1; fi
     fi
     if [ "$RESTORE_PROOF_FAILED" = "1" ] || [ "$CONTROL_PROOF_FAILED" = "1" ]; then
         if [ "$RESTORE_PROOF_FAILED" = "1" ]; then
@@ -394,12 +398,11 @@ preflight() {
     else
         warn "couldn't resolve the live stack's working dir — restore will use CANONICAL_DIR=$CANONICAL_DIR."
     fi
-    # The images the baseline is on (and whether it has the #2460/#2599 egress units), captured before
-    # deploy_branch rebuilds the first-party images — on a source-checkout box under the very tag the
-    # baseline resolves to — and installs that unit. Neither can be told apart afterwards, so the
-    # record is taken here or not at all. Read by verify_restore_proof.
-    EGRESS_UNIT_BEFORE="$(egress_boot_unit_state)" EGRESS_CHECK_BEFORE="$(egress_boot_unit_state pithead-egress.timer)"
-    LAN_UNIT_BEFORE="$(egress_boot_unit_state pithead-lan-guard.service)" HOLD_UNIT_BEFORE="$(egress_boot_unit_state pithead-lan-hold.service)" LAN_CHECK_BEFORE="$(egress_boot_unit_state pithead-lan.timer)"
+    RESTORED=1
+    if ! capture_restore_unit_states && [ "$MODE" != check ]; then
+        die "Required pre-run unit state is unknown; refusing before backup, wallet capture or deployment."
+    fi
+    RESTORED=0
     if BASELINE_IMAGES="$(stack_image_census)" && [ -n "$BASELINE_IMAGES" ]; then
         ok "baseline image census: $(printf '%s\n' "$BASELINE_IMAGES" | grep -c .) service(s) recorded"
     else
@@ -531,19 +534,19 @@ borrow_miner() {
     # Unreadable clears and restores NOTHING — a config half-written by a run that died mid-restore
     # looks exactly like this, and must not cost the only copy of the original.
     local leftover borrowed verdict="the recovery above found no un-restored borrow to undo. Read as the rig's own permanent bench pool: the backup taken next records it and the restore returns to it."
-    leftover="$(on_miner "ls -1 '$MINER_XMRIG_CONFIG'.e2e-orig.* 2>/dev/null | sort | head -n1" || true)"
+    leftover="$(on_miner "ls -1 -- '$MINER_E2E_BACKUP_DIR'/*.e2e-orig.* '$MINER_XMRIG_CONFIG'.e2e-orig.* 2>/dev/null | awk '{k=\$0; sub(/^.*\\.e2e-orig\\./,\"\",k); print k \"\\t\" \$0}' | sort | cut -f2- | head -n1" || true)"
     borrowed="$(on_miner "jq -r --arg b '$BENCH_HOST' 'if (((.pools[0].url // \"\") | ascii_downcase | contains(\$b | ascii_downcase)) or any(.pools[]?; .[\"rig-id\"]? == \"pithead-e2e\")) then \"yes\" else \"no\" end' '$MINER_XMRIG_CONFIG' 2>/dev/null" || true)"
     if [ "$borrowed" = "yes" ] && [ -n "$leftover" ]; then
         verdict="it survived the recovery above, which restored this rig from its OLDEST backup, so it predates THIS run's borrow. If an earlier run reported HAND-REPAIR, that ambiguity is still unresolved."
         warn "$MINER_HOST is still borrowed by an earlier e2e run that never restored it; $leftover holds its pre-borrow config. Restoring from it now, BEFORE this run's backup is minted (#1178)."
-        on_miner "cp -a '$leftover' '$MINER_XMRIG_CONFIG' && chmod 600 '$MINER_XMRIG_CONFIG' && rm -f '$MINER_XMRIG_CONFIG'.e2e-orig.*" || die "Failed to restore $MINER_HOST from $leftover."
+        on_miner "cp -a '$leftover' '$MINER_XMRIG_CONFIG' && chmod 600 '$MINER_XMRIG_CONFIG' && rm -f '$MINER_XMRIG_CONFIG'.e2e-orig.* '$MINER_E2E_BACKUP_DIR'/*.e2e-orig.*" || die "Failed to restore $MINER_HOST from $leftover."
     elif [ "$borrowed" = "yes" ]; then
         verdict="the recovery above could NOT undo the borrow it found — no .e2e-orig.* survived, so this is EITHER the rig's own permanent bench pool OR that un-undoable REORDER, and nothing on the rig tells them apart. HAND-REPAIR before trusting this run's restore."
         warn "$MINER_HOST looks borrowed but NO .e2e-orig.* backup survives, so the pre-borrow state is unrecoverable. Stripping any tagged pool; a pure REORDER cannot be undone and this run's backup will record it."
         on_miner "jq '.pools |= [.[] | select(.[\"rig-id\"]? != \"pithead-e2e\")]' '$MINER_XMRIG_CONFIG' > '$MINER_XMRIG_CONFIG.e2e.tmp' && mv '$MINER_XMRIG_CONFIG.e2e.tmp' '$MINER_XMRIG_CONFIG' && chmod 600 '$MINER_XMRIG_CONFIG'" || die "Failed to strip leftover tagged pool(s) from $MINER_HOST config."
     elif [ "$borrowed" = "no" ] && [ -n "$leftover" ]; then
         warn "$MINER_HOST carries leftover e2e backup(s) but does not look borrowed — RigForge regenerates this file on every apply. Clearing them as stale, so 'oldest' keeps meaning the original."
-        on_miner "rm -f '$MINER_XMRIG_CONFIG'.e2e-orig.*" || die "Failed to clear stale e2e backups on $MINER_HOST."
+        on_miner "rm -f '$MINER_XMRIG_CONFIG'.e2e-orig.* '$MINER_E2E_BACKUP_DIR'/*.e2e-orig.*" || die "Failed to clear stale e2e backups on $MINER_HOST."
     elif [ "$borrowed" != "no" ]; then
         warn "could not read $MINER_HOST's pool list, so it cannot be judged borrowed or clean — leaving the config AND any backup(s) untouched. A half-written config looks exactly like this."
     fi
@@ -567,7 +570,8 @@ borrow_miner() {
         warn "  Verify by hand if that surprises you: jq '.pools[].url' $MINER_XMRIG_CONFIG on $MINER_HOST"
         ;;
     esac
-    MINER_CFG_BACKUP="$MINER_XMRIG_CONFIG.e2e-orig.$(on_miner 'date +%Y%m%d-%H%M%S')"
+    on_miner "install -d -m 700 '$MINER_E2E_BACKUP_DIR' 2>/dev/null || sudo -n install -d -m 700 -o \"\$(id -un)\" -g \"\$(id -gn)\" '$MINER_E2E_BACKUP_DIR'" || die "Failed to create the e2e miner backup dir $MINER_E2E_BACKUP_DIR on $MINER_HOST (mode 700, owned by the SSH user)."
+    MINER_CFG_BACKUP="$MINER_E2E_BACKUP_DIR/$(basename "$MINER_XMRIG_CONFIG").e2e-orig.$(on_miner 'date +%Y%m%d-%H%M%S')"
     on_miner "cp -a '$MINER_XMRIG_CONFIG' '$MINER_CFG_BACKUP'" || die "Failed to back up the miner config."
     step "miner config backed up → $MINER_CFG_BACKUP"
     repoint_miner || die "Failed to repoint the miner config."
@@ -599,23 +603,22 @@ run_harness() {
     [ "$MODE" = "check" ] && target_dir="$RESTORE_DIR"
     case "$MODE" in
     check) phases="--check" ;;
-    targeted) phases="${TARGETED_SCENARIO_ARGS---scenario local-pruned-main-secure-tari}${HARNESS_PHASE_ARGS:- --auth-fail-closed --lifecycle}" ;; # readiness/check run inline first (below); NOT here — run.sh returns after --readiness
-    matrix) phases="${SCENARIO:+--scenario $(quote_arg "$SCENARIO")}${HARNESS_PHASE_ARGS:- --safety-backup --lifecycle --fault-injection --auth-fail-closed --hardening --subnet}" ;;
+    targeted) phases="${TARGETED_SCENARIO_ARGS---scenario local-pruned-main-secure-tari}${HARNESS_PHASE_ARGS:- --auth-fail-closed --lifecycle --svc-restart}" ;;
+    matrix) phases="${SCENARIO:+--scenario $(quote_arg "$SCENARIO")}${HARNESS_PHASE_ARGS:- --safety-backup --lifecycle --reset-dashboard --fault-injection --auth-fail-closed --svc-restart --hardening --subnet}" ;;
     esac
     [ "${#REMOTE_NODE_ARGS[@]}" -eq 0 ] || printf -v remote_args ' %q' "${REMOTE_NODE_ARGS[@]}"
-    # RigForge read (#185/#235/#260) + the WRITE paths (#513/#514/#516/#517/#1002b/#1236): both need a
-    # REAL rig, both self-skip loudly without one. The write half was matrix-only until #1364. rig_supply
     if [ "$BORROW_MINER" = "1" ] && [ "$MODE" != "check" ]; then
         rig_supply
         [ -n "$RIG_NAME" ] || die "Borrowed rig NAME unavailable from $RIGFORGE_CONFIG."
-        [ -n "${HARNESS_PHASE_ARGS:-}" ] || phases="$phases --rigforge --rigforge-control" # hand-picked phases replace these too (bench-ci#878)
+        [ -n "${HARNESS_PHASE_ARGS:-}" ] || phases="$phases --rigforge --rigforge-control"
         phases="$phases --rig-name $(quote_arg "$RIG_NAME")${RIG_HOST:+ --rig-host $(quote_arg "$RIG_HOST") --rig-control-port $(quote_arg "$RIG_CONTROL_PORT")}${RIGFORGE_BOOTSTRAP_VERSION:+ --rigforge-bootstrap-version $(quote_arg "$RIGFORGE_BOOTSTRAP_VERSION")}"
     fi
-    # #905: no borrowed miner means no worker will ever appear — tell the harness to SKIP its two
-    # mining assertions (workers online, stratum hashes) instead of failing a healthy stack.
     local no_mining=""
     [ "$BORROW_MINER" = "1" ] || no_mining="--no-mining-asserts"
     phases="$phases${HARNESS_SCENARIO_ARGS:-}$remote_args $no_mining"
+    case " ${HARNESS_PHASE_ARGS:-} " in
+    *" --fault-injection-ssh "*) phases="$phases --fault-ssh-dest $(quote_arg "$BENCH_HOST")" ;;
+    esac
     log "Running the live harness on $BENCH_HOST (mode=$MODE, detached so an SSH drop can't kill it)"
     printf '%s\n' "  → phases: $phases  (workers=$WORKERS)" | redact_remote_output
     harness_install_runner || die "Failed to install the detached harness runner."

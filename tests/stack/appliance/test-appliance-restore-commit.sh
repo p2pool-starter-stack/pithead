@@ -1,14 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2016 # the injected mv/cp wrappers are single-quoted on purpose: they expand inside run_sourced
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-#
-# Restore-at-setup commit (#2689): restore_apply publishes the accepted items all or nothing. A
-# failure part-way through the commit puts back every item it already replaced, removes what the
-# chain merge added, and leaves no staged or set-aside copy behind. The pre-commit rejections
-# (passphrase, layout, size) are test-appliance-restore.sh's; this file injects failures after
-# validation, where the live side is already being written.
-# Sourced by tests/stack/run.sh. $SANDBOX, $ROOT, $STACK, $VALID_TARI, $WALLET and the assertion
-# helpers are lib.sh's; build_val_sandbox arms $WALLET the way test-appliance-restore.sh does.
 
 build_val_sandbox
 
@@ -25,7 +17,7 @@ chmod +x "$RC/bin/docker"
 # (a file and a directory) that only the archive has.
 RCA="$RC/archive-root"
 mkdir -p "$RCA/${RC#/}/data/tor" "$RCA/${RC#/}/data/dashboard" "$RCA/${RC#/}/data/monero/sub"
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"%s"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"archive.lan"} }\n' "$WALLET" "$VALID_TARI" >"$RCA/${RC#/}/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"%s"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"archive.lan"} }\n' "$CFG_VECTOR_XMR" "$VALID_TARI" >"$RCA/${RC#/}/config.json"
 cat >"$RCA/${RC#/}/.env" <<'EOF'
 MONERO_ONION_ADDRESS=dddddddddddddddddddddddddddddddddddddddddddddddddddddddd.onion
 PROXY_AUTH_TOKEN=abcdef0123456789abcdef01
@@ -94,7 +86,7 @@ assert_eq "a failed commit on a fresh machine leaves no staged or set-aside copy
 
 # A failure while staging, before any swap, touches nothing live.
 rc_plant_live
-rc_apply 'install() { [[ "${*: -1}" = "$PWD"/Caddyfile.restore.* ]] && return 1; command install "$@"; }'
+rc_apply 'cp() { [[ "${*: -1}" = "$PWD"/Caddyfile.restore.* ]] && return 1; command cp "$@"; }'
 assert_rc "a commit that fails while staging the Caddyfile reports failure" "$?" 1
 assert_contains "the failed staging says nothing was changed" "$(cat "$RC/error")" 'nothing on this machine was changed'
 assert_eq "a failed staging leaves every live item as it was" "$(rc_live_state)" "$rc_before"

@@ -48,8 +48,8 @@ _recovery_wait_slot() {
 
 _slot_invariant_reboot() {
     local label="$1"
-    if _reboot_wait reboot 300 && _recovery_wait_slot B recovery "$RECOVERY_HEAD" &&
-        _reboot_wait reboot 300 && _recovery_wait_slot B recovery "$RECOVERY_HEAD"; then
+    if _reboot_wait reboot 300 && _recovery_wait_slot B candidate "$RECOVERY_HEAD" &&
+        _reboot_wait reboot 300 && _recovery_wait_slot B candidate "$RECOVERY_HEAD"; then
         ok "$label: committed candidate and fallback survive the extra reboot"
     else
         bad "$label: committed candidate and fallback survive the extra reboot"
@@ -70,11 +70,17 @@ _recovery_project_ids() {
 }
 
 _recovery_identity() {
-    SSH_TIMEOUT=30 _ssh 'set -e; set -o pipefail; cd /data/pithead
-jq -cS . config.json | sha256sum | cut -d" " -f1
-values=$(grep -E "^(MONERO_WALLET_ADDRESS|MONERO_VIEW_KEY|TARI_WALLET_ADDRESS|TARI_WALLET_PASSWORD|TARI_VIEW_KEY|TARI_SPEND_PUBLIC_KEY|PROXY_AUTH_TOKEN|PROXY_STRATUM_PASSWORD|XMRIG_API_TOKEN|DASHBOARD_AUTH_USER|DASHBOARD_AUTH_HASH_B64|DASHBOARD_AUTH_PW_FP|MONERO_NODE_USERNAME|MONERO_NODE_PASSWORD|WALLET_RPC_USERNAME|WALLET_RPC_PASSWORD|[A-Z]+_ONION_ADDRESS|DASHBOARD_ONION_CLIENT_(PUBKEY|PRIVKEY))=" .env | sort)
-test -n "$values"
-printf "%s\n" "$values" | sha256sum | cut -d" " -f1'
+    SSH_TIMEOUT=30 _ssh "$(
+        cat <<'GUEST'
+set -e; set -o pipefail
+sha256sum /etc/machine-id | cut -d" " -f1
+podman exec tor sh -c 'set -e
+for file in /var/lib/tor/*/hostname; do
+    test -s "$file"
+    sha256sum "$file" "${file%/hostname}/hs_ed25519_public_key" "${file%/hostname}/hs_ed25519_secret_key"
+done' | sha256sum | cut -d" " -f1
+GUEST
+    )"
 }
 
 recovery_identity_matches() {
@@ -87,12 +93,14 @@ recovery_identity_matches() {
 _recovery_post_op() {
     local label="$1" before="$2" until=$((SECONDS + 120)) after
     while [ "$SECONDS" -lt "$until" ]; do
-        if after=$(_recovery_project_ids) && recovery_ids_disjoint "$before" "$after"; then
+        if after=$(_recovery_project_ids); then
+            recovery_ids_disjoint "$before" "$after" || break
             ok "$label: no pre-operation project container survives"
             return 0
         fi
         sleep 5
     done
+    printf 'pre-operation ids:\n%s\ncensus:\n%s\n' "$before" "${after:-empty or unreadable}" >&2
     bad "$label: no pre-operation project container survives"
     return 1
 }

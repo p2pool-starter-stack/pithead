@@ -1,42 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Appliance identity domain (#1105 Phase 1, appliance lane): who the appliance says it is, and
-# everything the machine derives from that answer. The browsable name a headless setup resolves —
-# never the bare hostname, which served a name no LAN client could look up; the ssh access derived
-# from it, key-only and /run-resident, absent when disabled and refused outright when enabled with
-# no key (#786); the control-runner units rendered into /run because the appliance's root is
-# read-only (#791); and the TLS certificate that has to agree with the name list Caddy actually
-# serves — that it exists whenever the Caddyfile names it, that its SAN list and Caddy's site list
-# agree for a given identity (#1132), that appliance_site_names stays engine-free while the live
-# check excludes proxy_net's gateway, that check_appliance_cert warns rather than fails when the
-# engine cannot be asked, that it re-mints when the served names change and not otherwise, and
-# that a wiped wizard spool re-arms so a retry keeps its TLS rather than making the console's
-# printed fingerprint a lie (#1063).
-# Sourced by tests/stack/run.sh.
-#
-# The block is contiguous and its source stanza sits at its exact former position, so execution
-# order is unchanged — a pure relocation, not a regrouping.
-#
-# Taken deliberately, and worth naming because it is the one arguable member: the control-runner
-# units rendering into /run (#791). Its topical neighbours — provision_control_runner's ownership
-# and foreign-install guards — live in tests/stack/control/test-control-provisioning.sh, so a reader looking
-# for control-runner work will find most of it there. It travels here because it is a consequence of
-# the appliance's read-only root rather than of the control channel, and because it sits inside the
-# contiguous run: excluding it would buy a tidier topic at the cost of the property that makes this
-# cut cheap, namely that nothing executes in a different order afterwards. If a reviewer disagrees,
-# moving it to a control file later is independent of this cut and costs one range.
-#
-# Left behind, deliberately: preflight_remote_nodes' dial-before-commit check, which follows this
-# block and reads as identity-adjacent because provisioning is what consumes both. It belongs to
-# the remote-node contract, not to who the machine is.
-#
-# `$WALLET` is read below and is not this file's to assume. lib.sh's two sandbox builders default it
-# (build_val_sandbox, build_control_sandbox), and neither is called from here — so in the suite it
-# survives only because an earlier run.sh section happened to build a sandbox first. Sourcing in
-# place preserves that accident, which is why the suite is green with or without this line. Seed it
-# from the same constant those builders use, so the file states its own dependency rather than
-# inheriting one; `:-` keeps a caller's value, so nothing in the suite changes.
-WALLET="${WALLET:-$VALID_PRIMARY}"
 
 echo "== unit: headless setup resolves the appliance's browsable name, never the bare hostname =="
 # 'interactive' with no terminal is an EOF that silently picked $(hostname) — the appliance's
@@ -90,7 +53,7 @@ ssh_run unknown '{"ssh":{"enabled":true,"authorized_key":"ssh-ed25519 AAAATEST k
 unset SSHSB ssh_run
 VSB="$SANDBOX/vsb"
 mkdir -p "$VSB" && cp "$ROOT/VERSION" "$VSB/VERSION"
-printf '{ "monero": {"wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "ssh":{"enabled":true,"authorized_key":"ssh-ed25519 AAAATEST legacy@test"} }' "$WALLET" >"$VSB/config.json"
+printf '{ "monero": {"wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "ssh":{"enabled":true,"authorized_key":"ssh-ed25519 AAAATEST legacy@test"} }' "$CFG_VECTOR_XMR" >"$VSB/config.json"
 vout=$(
     cd "$VSB" || exit
     # shellcheck disable=SC1090
@@ -100,7 +63,7 @@ vout=$(
     PITHEAD_APPLIANCE=1 PITHEAD_VARIANT_FILE="$VSB/variant" parse_and_validate_config 2>&1
 )
 assert_eq "carried release SSH config does not block boot validation" "$vout" ""
-assert_eq "boot render keeps carried config legacy; apply and setup treat it as new" "$(sed -n '/^render_derived()/,/^}/p' "$STACK" | grep -c PITHEAD_CONFIG_SET) $(sed -n '/^apply()/,/^}/p' "$STACK" | grep -c PITHEAD_CONFIG_SET) $(sed -n '/^setup()/,/^}/p' "$STACK" | grep -c PITHEAD_CONFIG_SET)" "0 1 1"
+assert_eq "boot render keeps carried config legacy; apply and setup treat it as new" "$(sed -n '/^render_derived()/,/^}/p' "$STACK" | grep -c PITHEAD_CONFIG_SET) $(sed -n '/^apply()/,/^}/p' "$STACK" | grep -c PITHEAD_CONFIG_SET) $(sed -n '/^setup_confirmed()/,/^}/p' "$STACK" | grep -c PITHEAD_CONFIG_SET)" "0 1 1"
 printf release >"$VSB/variant"
 vout=$(
     cd "$VSB" || exit
@@ -137,7 +100,7 @@ pcr791_run() { # <PITHEAD_APPLIANCE value> — run the install branch, echo reco
     )
 }
 : >"$PCR791/calls"
-pcr791_run 1 >/dev/null 2>&1
+PITHEAD_UNIT_DIR='' pcr791_run 1 >/dev/null 2>&1
 appl_out=$(cat "$PCR791/calls")
 assert_contains "appliance -> units written under /run/systemd/system" "$appl_out" "sudo:tee /run/systemd/system/pithead-control.service"
 assert_contains "appliance -> enablement is --runtime" "$appl_out" "systemctl enable --runtime --now"
@@ -185,7 +148,7 @@ nl_render() { # sets $NL/Caddyfile and mints $NL/tls/wizard.crt for the given id
         source "$STACK" 2>/dev/null
         set +e
         is_appliance() { return 0; }
-        hostname() { if [ "${1:-}" = "-I" ]; then printf '%s' "$NL_IPS"; else printf '%s' "$NL_HOSTNAME"; fi; }
+        stub_host_addrs "$NL_IPS" "$NL_HOSTNAME"
         # Real (persistent) assignments, not command-prefix ones — appliance_site_names below
         # must see the SAME HOST_IP/DASHBOARD_HOST generate_caddyfile just rendered with, and a
         # prefix assignment scopes to one command only.
@@ -260,7 +223,7 @@ ast_names() {
         source "$STACK" 2>/dev/null
         set +e
         is_appliance() { return 0; }
-        hostname() { if [ "${1:-}" = "-I" ]; then printf '192.168.1.50 172.28.0.1 172.19.0.1'; else printf 'coordinator'; fi; }
+        stub_host_addrs '192.168.1.50 172.28.0.1 172.19.0.1' coordinator
         # shellcheck disable=SC2034
         HOST_IP=""
         # shellcheck disable=SC2034
@@ -325,7 +288,7 @@ cab_run() { # <hostname -I answer> <mint|doctor>
         }
         HOST_IP="rig1.local"
         CAB_IPS="$1"
-        hostname() { if [ "${1:-}" = "-I" ]; then printf '%s' "$CAB_IPS"; else printf 'rig1'; fi; }
+        stub_host_addrs "$CAB_IPS" rig1
         if [ "$2" = mint ]; then appliance_mint_cert >/dev/null; else check_appliance_cert 2>&1; fi
     )
 }
@@ -394,7 +357,7 @@ cab_run_pinned() {
             esac
         }
         HOST_IP="rig1.local"
-        hostname() { if [ "${1:-}" = "-I" ]; then printf '192.168.1.20 172.28.0.1 172.19.0.1'; else printf 'rig1'; fi; }
+        stub_host_addrs '192.168.1.20 172.28.0.1 172.19.0.1' rig1
         check_appliance_cert 2>&1
     )
 }
@@ -423,7 +386,7 @@ rm_run() {
         source "$STACK" 2>/dev/null
         set +e
         is_appliance() { return 0; }
-        hostname() { if [ "${1:-}" = "-I" ]; then printf '%s' "$RM_IPS"; else printf 'rig1'; fi; }
+        stub_host_addrs "$RM_IPS" rig1
         appliance_mint_cert
     )
 }

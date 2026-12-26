@@ -2,13 +2,10 @@
 
 The `recovery` phase exercises recovery after destructive operations on a real two-slot appliance.
 
-Run it as a separate `tier4-kvm` job with `phases: ["recovery"]` and
-`old_image_commit` set to the full source SHA of the previous release. The runner must supply
-an attested image for that exact source; the phase fails if it is missing. It boots and provisions
-that image, waits for its health commit, installs the candidate with `pithead os-update`, and
-waits for the candidate to commit without marking either slot good itself. The previous image
-may lack a test marker; its exact source SHA remains mandatory. Fixture preparation reports the
-failed boot, SSH, provisioning, health or identity stage without printing wizard credentials.
+Run it as a separate `tier4-kvm` job with `phases: ["recovery"]`; the phase is not part of
+`--phase all`. [The harness README](README.md#two-slot-recovery) describes how it builds the
+previous-release A and candidate B slots. A failed preparation stage is named without printing
+wizard credentials.
 
 ## Applicable cells
 
@@ -33,6 +30,8 @@ instead of DIY uninstall. Those combinations are also recorded `by-design`, with
 
 Before each destructive cell, take an encrypted backup off the guest, capture every project
 container ID, and plant sentinels in both configured Monero and Tari chain directories.
+The first cell, `config-reset` then wizard setup, takes no backup and additionally requires
+Compose shutdown to exit 0 without its retry, and unchanged machine and Tor identities.
 After reset, require the actual setup page and a readable all-state container census containing
 none of the old IDs. Config reset preserves the sentinels; factory reset erases both before any
 recovery route runs. Factory reset cannot erase the external backup used by the restore cells.

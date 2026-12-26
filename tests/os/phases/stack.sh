@@ -1,6 +1,9 @@
 # shellcheck shell=bash
+# shellcheck source=tests/os/lib/redact-addr.sh
+source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
+# shellcheck source=tests/os/proxy-workers-leg.sh
+source "${BASH_SOURCE[0]%/*}/../proxy-workers-leg.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
-# The stack phase (#2062): tests/integration/run.sh (the DIY gate, what release-gate.yml runs)
 # has never once run against the appliance runtime — podman through the docker shim, read-only
 # root, the stack in /data/pithead, the control runner as a systemd unit. Every other appliance
 # phase provisions in LOCAL node mode, and a scratch KVM disk can never hold a synced chain, so
@@ -52,11 +55,20 @@ stack_browser_config() {
     fi
 }
 
-# Run one tests/integration/run.sh invocation against the provisioned guest, fold its pass/fail
-# into this battery, and surface its skip accounting (tests/integration/lib/skip-accounting.sh) —
-# the harness's three named buckets, by-design / covered / missing — in THIS battery's own
-# summary, so an appliance-channel skip reads as a counted, classified gap rather than silence.
-_stack_run_integration() { # <label> <extra args...>
+_stack_report_skipped_names() {
+    sed -e 's/\x1b\[[0-9;?]*[A-Za-z]//g' -e 's/\r//g' "$2" | tr -d '\000-\010\013-\037\177' | awk '
+        /^\[ITEST\] .+ summary .+$/ { inblock = 0; held = ""; seen = 1; next }
+        seen && /^\[ITEST\] did NOT run:$/ { inblock = 1; held = "did NOT run:\n"; next }
+        inblock && /^\[ITEST\]/ { inblock = 0; next }
+        inblock && /^[[:space:]]*$/ { next }
+        inblock { sub(/^ +/, ""); held = held "  " $0 "\n"; next }
+        END { printf "%s", held }
+    ' | os_redact_addr | while IFS= read -r line; do
+        info "  [$1] $line"
+    done
+}
+
+_stack_run_integration() {
     local label="$1" out rc
     shift
     out=$(mktemp)
@@ -88,7 +100,7 @@ _stack_run_integration() { # <label> <extra args...>
         # of those needs a different fix. This flows into the same kvm-<phase>.log artifact the
         # rest of the battery already writes through, so it costs nothing to keep.
         bad "DIY gate vs. appliance channel: $label (exit $rc)"
-        sed 's/\x1b\[[0-9;]*m//g' "$out"
+        os_redact_addr <"$out" | sed 's/\x1b\[[0-9;]*m//g'
         # The DIY gate's own per-scenario capture (lib.sh:capture_artifacts) writes status/doctor/
         # compose/api-state into results/<scenario>/ on THIS host, and bench-ci collects fixed paths
         # only — so job 497 could not answer "what did `pithead status` actually say" for a leg that
@@ -100,14 +112,19 @@ _stack_run_integration() { # <label> <extra args...>
             "$SCRIPT_DIR/../integration/results"/*/api-state.json; do
             [ -f "$f" ] || continue
             info "  [$label] --- ${f#*results/} ---"
-            sed 's/\x1b\[[0-9;]*m//g' "$f" | head -n 60
+            os_redact_addr <"$f" | sed 's/\x1b\[[0-9;]*m//g' | head -n 60
         done
     fi
-    # The merge-mining round-trip's row rides along on a pass too: it is the one row whose verdict
-    # (a chain_id read from the Tari node, #1397/#2326) is this channel's evidence on its own.
-    grep -a -e 'of which:' -e '(#1397)' "$out" | sed 's/\x1b\[[0-9;]*m//g' | while IFS= read -r line; do
+    {
+        if [ "$rc" -eq 0 ]; then
+            grep -a -e 'of which:' -e '(#1397)' "$out" | grep -a -v -e 'skipped leg ' -e 'SKIPPED ' -e '^ *- \['
+        else
+            grep -a -e 'of which:' -e '(#1397)' "$out"
+        fi
+    } | os_redact_addr | sed 's/\x1b\[[0-9;]*m//g' | while IFS= read -r line; do
         info "  [$label] ${line#*ITEST] }"
     done
+    [ "$rc" -eq 0 ] && _stack_report_skipped_names "$label" "$out"
     rm -f "$out"
     return "$rc"
 }
@@ -173,7 +190,7 @@ _provision_remote_node_coordinator() { # <image> <monero-host> <rpc> <zmq> <user
         # /submit probes the reserved node's reachability synchronously (wizard_node_probe.py)
         # and 400s with the probe's own reason — surface it, not just the status code, since a
         # remote-node submit failure is far more often a bad host/port/firewall than bad JSON.
-        bad "coordinator remote-node config submit did not return 200 (got ${scode:-none}: $(tr -d '\n' <"$sbody" | cut -c1-500))"
+        bad "coordinator remote-node config submit did not return 200 (got ${scode:-none}: $(tr -d '\n' <"$sbody" | os_redact_addr | cut -c1-500))"
         rm -f "$jar" "$sbody"
         return 1
     }
@@ -239,6 +256,29 @@ _provision_remote_node_coordinator() { # <image> <monero-host> <rpc> <zmq> <user
         bad "coordinator containers never came up (running: '${names:-none}')"
         return 1
     fi
+    local -x SSH_TIMEOUT=20
+    if provisioning_settled 820 && ! provisioning_setup_failed; then
+        ok "coordinator: provisioning finished before anything touches the stack ($(provisioning_state))"
+    else
+        bad "coordinator: provisioning never finished, or its setup failed ($(provisioning_state))"
+        return 1
+    fi
+}
+
+_stack_container_restart_leg() {
+    local payload out rc=0
+    payload=$(base64 <"$SCRIPT_DIR/container-restart-leg.sh" | tr -d '\n')
+    out=$(mktemp)
+    SSH_TIMEOUT=480 _ssh "printf %s '$payload' | base64 -d | bash 2>&1" >"$out" || rc=$?
+    if [ "$rc" -eq 0 ] && grep -Fq 'restart detection leg: PASS' "$out"; then
+        ok "status and doctor detect an observed Caddy crash loop and recover after restoration (#3391)"
+    else
+        [ "$rc" -ne 0 ] || rc=1
+        bad "status and doctor did not prove Caddy crash-loop detection and recovery (#3391, exit $rc)"
+        os_redact_addr <"$out" | sed 's/\x1b\[[0-9;]*m//g' | os_redact_net | tail -n 20
+    fi
+    rm -f "$out"
+    return "$rc"
 }
 
 phase_stack() {
@@ -250,6 +290,10 @@ phase_stack() {
         it_skip_phase "stack" "no reserved remote Monero node for this bench — set PITHEAD_OS_MONERO_NODE_HOST, PITHEAD_OS_MONERO_RPC_PORT and PITHEAD_OS_MONERO_ZMQ_PORT to run it" missing
         return
     fi
+    mh=$(remote_node_v4 "$mh") || {
+        bad "stack: the reserved Monero node host has no IPv4 address on this test host"
+        return 1
+    }
 
     local img
     img=$(_build_image stack-v1) || {
@@ -257,28 +301,21 @@ phase_stack() {
         return 1
     }
     _provision_remote_node_coordinator "$img" "$mh" "$rpc" "$zmq" "$mu" "$mp" "$th" "$grpc" || return 1
+    _stack_container_restart_leg || return 1
 
-    # The DIY gate itself: a non-destructive read, then the destructive phases the appliance
-    # channel has never run — its first live coverage of each (#2062). The two parity rows this
-    # guest cannot satisfy are named, with their own issues, after the invocations below.
-    #
-    # Every invocation below names --scenario (or, for --check, returns before the matrix is
-    # even reached). Without one, tests/integration/run.sh's own default is to iterate its FULL
-    # 15-scenario matrix first — almost all of it monero.mode=local, which this remote-node-only
-    # guest can only run by starting a local monerod from scratch each time. That cost over two
-    # hours and starved xvb-routing-smoke of its own budget the first time this ran for real
-    # (#2062); the local matrix is the DIY gate's own job on its own bench, not this phase's.
+    local miner_rc=0
+    miner_backup_trial || miner_rc=$?
+    if [ "$miner_rc" != 0 ] && [ "$miner_rc" != 77 ]; then
+        bad "local miner fails dashboard backup strand recovery (#3375)"
+    fi
+
     local remote_extra=(--remote-monero-host "$mh" --remote-monero-rpc-port "$rpc" --remote-monero-zmq-port "$zmq")
     [ -z "$th" ] || remote_extra+=(--remote-tari-host "$th")
-    # --check needs the remote endpoints too, not just the scenario runs: run-state.sh reads
-    # $REMOTE_MONERO_HOST with no fallback for the ZMQ probe, so without them it dials an empty
-    # host and reports connect-refused against a node that is in fact publishing. Job 397 proved
-    # it both ways in one run — the same two ZMQ rows passed in the scenario leg, which carries
-    # these flags, and failed in this one, which did not.
     _stack_run_integration "check (non-destructive live-state assertion)" --check "${remote_extra[@]}"
     _stack_run_integration "lifecycle, fault-injection, hardening, auth-fail-closed" \
         --scenario remote-main-secure-tari "${remote_extra[@]}" \
         --lifecycle --fault-injection --hardening --auth-fail-closed
+    _stack_proxy_workers_leg
     # Two more parity rows from #2062's table are deliberately NOT driven here, because this guest
     # cannot satisfy their inputs and a row that cannot pass proves nothing where it sits:
     #   * remote-tari-main-secure sets monero.mode=local (tests/integration/scenarios.sh), so it

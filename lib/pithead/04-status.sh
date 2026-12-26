@@ -140,7 +140,12 @@ stack_status() {
         return 1
     fi
 
-    local problems=0 proxy_state="" p2pool_state="" node_down=0 chain_hold=0
+    local problems=0 proxy_state="" p2pool_state="" node_down=0 chain_hold=0 restarting_names restart_read_ok=1
+    restarting_names=$(container_restarting_names) || restart_read_ok=0
+    if [ "$restart_read_ok" -eq 0 ]; then
+        printf '  %b✗%b %-13s restart observation failed\n' "$C_RED" "$C_RESET" containers
+        problems=$((problems + 1))
+    fi
     os_migration_hold_active && chain_hold=1
     local s cid info state health
     while IFS= read -r s; do
@@ -166,8 +171,12 @@ stack_status() {
             health=${info##* }
         fi
 
-        # A migration marker authorizes only the explicit pre-commit stop of chain services.
-        # Missing/stopped is expected; restarting or running-unhealthy still takes the normal fault path.
+        if grep -Fqx -- "$s" <<<"$restarting_names"; then
+            printf '  %b✗%b %-13s restarting (possible crash loop — check logs)\n' "$C_RED" "$C_RESET" "$s"
+            problems=$((problems + 1))
+            continue
+        fi
+
         if [ "$chain_hold" = 1 ]; then
             case " $REVENUE_CHAIN_CONTAINERS " in
             *" $s "*)
@@ -256,9 +265,6 @@ stack_status() {
     if onion_line=$(dashboard_onion_status); then
         log "Dashboard onion (remote access): $onion_line"
     fi
-    # #208: RigForge's setup prompt (and docs/workers.md) tell the operator the stratum
-    # access-password is "shown by 'pithead status'" — honor that contract here. No-op when
-    # auth is off; the same secret already lives in the owner-only .env.
     announce_stratum_auth
     announce_stratum_tls # #261: same contract for the TLS pin — status repeats the fingerprint
     if [ "$problems" -eq 0 ]; then

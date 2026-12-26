@@ -13,14 +13,674 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
-- `pithead apply` now finishes a caddy restart that an earlier, interrupted apply never completed, so the dashboard login always matches the rendered config (#3332).
-- `pithead restore` after `pithead config-reset` no longer refuses on the appliance with "could not verify that the stack is stopped": the configless running-container check lists container states once instead of asking Podman for the `restarting` state it does not have (#3346).
-- A fleet `workers.api_port` outside 1-65535 (or not an integer) is now refused at dashboard preview and by `pithead apply`, instead of rendering an invalid `XMRIG_API_PORT` (#3358).
-- A Configuration preview is now rejected at commit if the live config changed after it was made, so a stale preview from another tab can no longer silently overwrite a newer edit; preview again (#3352).
-- A one-field save in the dashboard Configuration view no longer adds untouched default arrays (`workers.list`, `notifications.webhooks`) to a minimal `config.json` (#3355).
-- A Configuration change rejected before anything was written (a stale preview, a missing confirmation) is now reported as not applied or saved, not as "saved but is not running" (#3376).
+- The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
 
-## [2.0.0] - 2026-10-03
+## [2.0.5] - 2027-01-04
+
+Pithead 2.0.5 is a patch release after 2.0.4. It keeps webhook and ntfy alerts on Tor, adds a view of the
+host's own outbound traffic, restarts a stalled monerod and rotates stuck Tor guards, retries alerts that
+could not be delivered, fixes the Workers hashrate columns and a clean-shutdown fault on the appliance,
+and updates Monero, Tor and several image and toolchain packages.
+
+It removes one configuration key, `notifications.tor`, and changes no defaults. RigForge stays at 1.19.0.
+Read **Before you upgrade** first: seven cases need a change before or right after the update.
+
+### Before you upgrade
+
+1. **Alerts to a LAN host by name** (webhook or ntfy, such as `http://alerts-server/...`, used with `notifications.tor: false`): change the address to the host's private IP. A name is always sent over Tor and will not reach a LAN host.
+2. **If `config.json` has `notifications.tor`**: delete the key. `true` is dropped for you; any other value stops `apply`, and upgrades drop it with a warning, so alerts that went direct will go over Tor.
+3. **Appliance reached over IPv6 only**: give it an IPv4 address. The wired interface no longer takes IPv6 from router advertisements or DHCPv6.
+4. **Appliance with `network.tor_egress_firewall: false`**: the firewall is now enforced anyway. Anything that relied on direct outbound traffic stops. Remove the key before upgrading and before taking a backup: after the upgrade, dashboard saves are refused until it is removed, removing it must be saved together with another change, and a backup that holds it cannot be restored (#4928).
+5. **Non-ASCII dashboard password used with onion access**: it needs at least 16 characters (bytes counted before). On the appliance, change a shorter one before you update, or the update rolls back to 2.0.4. After updating, keep an ASCII password while you may still need to go back to 2.0.4, which may not boot with a non-ASCII one.
+6. **Remote Monero node set by host name or public IP address**: set `monero.remote.host` to the node's private IP address. An existing stack keeps mining if the egress firewall lets P2Pool reach the node, and a backup that holds the old address still restores, with a warning. Until the address is changed, the dashboard does not read that node, other configuration changes are refused, and miners fail over about 10 minutes later than before when the node goes down.
+7. **A tool of your own that calls `get_transaction_pool` on the node's published RPC port** stops working: Monero 0.18.5.5 refuses that call there. Pithead's own services do not use it.
+
+### Added
+
+- The **Stack Topology & Egress** panel shows the host's own traffic: a scope pill, host nodes for time sync, OS and release fetches and image pulls, and a count of the new outbound packets the host audit saw, expected traffic included. The audit loads on the appliance and on source checkouts, not on release-bundle installs. The audit only counts and logs; it blocks nothing. `doctor` shows the same counters, and `GET /api/system/egress-audit` exposes them (#4293, #4426, #4943).
+- The dashboard shows **Data loop stalled** when it has completed no poll for 15 minutes, and **Dashboard storage busy** when it is serving an older reading because the database is locked (#4720).
+- A rig that reports an identity id is matched by that id, then by name, then by address, so it keeps its record when renamed. A rig reports one only if `rig_id` (32 lowercase hex characters) is set in its RigForge `config.json`; it is empty by default, and appliance rigs do not set one yet. Adopting such a rig records the id as the optional `workers.list[].rig_id`. Two machines reporting one id are flagged and controls are blocked for that record until one is re-keyed; moved hardware is logged as information (#4535, #4646).
+- Each release attaches `os-packages-<tag>.txt`, the list of OS packages in every published image (#4407).
+
+### Changed
+
+- Webhook and ntfy alerts always go over Tor, except to a private IP address, which is now posted directly. The switch that sent every alert directly is gone, so a LAN target given by host name no longer works (#4723).
+- The appliance no longer accepts `network.tor_egress_firewall=false`: a change that sets it is refused, and a saved value is overridden with a warning (#4723).
+- The appliance's wired network uses DHCP for IPv4 only and ignores IPv6 router advertisements (#4722).
+- Outbound dashboard traffic uses a separate Tor circuit for each purpose (notifications, update checks, health probes, XvB and prices), and a public address with no usable proxy is refused instead of being dialled directly (#4260, #4304, #4347, #4360, #4361, #4363).
+- Password length is counted in characters, the same way in every locale. A non-ASCII password now needs 16 characters, not 16 bytes, where the 16-character minimum applies (#4484).
+- Tor is updated to 0.4.9.18 (#4683).
+- Monero is updated from 0.18.5.1 to 0.18.5.5. The node's published RPC port now refuses `get_transaction_pool`, so a tool of your own that calls it there stops working. Pithead's own services do not call it (#4910).
+- `monero.remote.host` must be a private IP address when you set it. `setup`, `apply` and dashboard changes refuse a host name or a public IP address; the browser setup page accepts a name on your network and stores the address it has at that moment. An address already stored, or restored from a backup, is kept with a warning. The dashboard reads the node only at a private address (#4260, #4925).
+
+### Removed
+
+- The `notifications.tor` configuration key. `true` is dropped with one log line. Any other value stops `apply` with a message naming the key; boot, `setup`, `backup` and restore drop it with a warning, so an appliance update does not fail on it (#4726).
+
+### Fixed
+
+Mining and node health
+
+- A stack that already has a remote Monero node set by host name or public IP address keeps mining after the update if the egress firewall lets P2Pool reach the node, and a backup that holds such an address still restores. `upgrade`, `restore` and `doctor` warn, and the dashboard's Node Health row says **Not read** and what to change. If that node goes down, miners fail over about 10 minutes later than with a private address (#4925, #4924).
+- A monerod that keeps live peers but stops storing blocks is restarted, within one restart budget shared with the other monerod healers (#4200).
+- Tor no longer logs an obsolete-option warning at every start: the `WarnUnsafeSocks` setting is removed. Its IP-only SOCKS warnings still print; Operations explains why they are expected (#4782).
+- With `tor.auto_heal`, a Tor stuck at 95% with circuits refused rotates its guards instead of restarting; a saturated circuit history still gets the state reset, and disruptive steps wait while circuits are completing and are at least 60 minutes apart (#4339, #4627, #4712).
+- The dashboard readmits `xmrig-proxy` within the normal recovery window after a stack recreate, instead of holding it for up to 10 minutes on a reading that had not come back yet (#4256).
+- The dashboard stops the mining proxy again if it is running while a required node is still down (#4480).
+- The mining guard keeps an active hold when it can no longer read the container it is holding on (#4471).
+- XvB remainder donations are no longer cut short against the wrong cap, which could push the donation above its cap (#4473).
+- The appliance's miner recovery no longer loses its signal on an unreadable reading, and a backup no longer restarts the built-in miner twice (#4705).
+- While the CLI holds the host lock, the dashboard waits at most 30 seconds for it and carries on, instead of freezing state updates and alerts (#4478).
+
+Alerts
+
+- An alert that no channel accepted is retried, including "payout confirmed" (#4421, #4475).
+- A container already unhealthy when the dashboard starts raises an alert and later a recovery message (#4474).
+- One failed Tari explorer fetch no longer produces a false "following the chain again" (#4476).
+
+Dashboard
+
+- The appliance's built-in miner shows its own readings in Workers, marked **this machine**, instead of appearing as a rig that is not adopted (#4714).
+- The Workers table has one 1m and one 10m hashrate column, using the rig's own reading when it mines here, so a hashing rig no longer reads 0.00 H/s (#4721).
+- DOWN rows sort together in the Uptime column, and rigs that send no name are tracked separately (#4472, #4718).
+- **Adopt this rig** and the upgrade controls look like buttons (#4716).
+- An expired session reloads to the sign-in page at once instead of sitting on "Reloading…" (#4408).
+- The **Expected vs Actual** card says the payout side is wallet-wide, shows "at least N%" when history is shorter than the window, and explains a withheld percent (#4267).
+- The newest point is no longer missing from some charts (#4877).
+- The egress panel no longer calls host-networked Caddy firewalled, no longer shows the old "dev donation" label, and does not trust a status file dated in the future (#4257, #4834, #4844).
+- After a System update the control no longer offers the version just installed. This takes effect from the update after this one (#4761).
+- Lower dashboard CPU and disk writes: the health check no longer starts Python, state and metrics requests do less work, the worker detail page is indexed, and unchanged rows are not rewritten (#4469, #4470, #4477, #4514, #4605).
+
+Appliance
+
+- The appliance no longer runs `htpdate`, which asked two public websites for the time over plain HTTP, outside Tor, about every 30 minutes. First boot and Set up again still ask `www.debian.org` when NTP has not set the clock. On a network that blocks NTP, other boots no longer correct the clock (#4962).
+- Containers stop in order at shutdown, and empty directories left under an unmounted overlay are cleared at boot, so a later stop or reset no longer fails with "directory not empty" (#4696).
+- The support bundle keeps every boot when it is over its size cap, collects each container's log, and reports a unit that is not installed as missing (#4715).
+- The boot waits up to a minute for an IPv4 address before writing the Caddyfile and certificate, so a late address is no longer left out (#4715).
+- A loopback-only appliance no longer installs the LAN check timer only to remove it (#4675).
+- An OS update refused because of the clock or an expired certificate says so, instead of reporting a failed signature and deleting the staged bundle (#4616).
+
+Command line and setup
+
+- On a release install, `upgrade` makes the new version the current one only after the dashboard, P2Pool and Tor are healthy. If they do not become healthy, or the start fails, it starts the previous version again and says which service was the cause. A P2Pool that is running but slow to start can take up to 13.5 minutes before that happens. If the new version had already started a newer Tari major version, the previous version is not started again, and the message says what to do (#4406).
+- When a command-line `restore` fails, or is stopped with Ctrl-C or `kill`, while it replaces files, the previous `config.json`, `.env` and `Caddyfile` are put back. Data folders already copied are not undone. After `kill -9` or a power loss nothing is put back; the previous files stay beside the new ones as `*.restore-old.*` copies (#4493).
+- A dashboard password longer than 72 bytes is refused with the limit named, instead of failing later with a misleading message (#4858).
+- On Docker installs with LAN access on, `monerod` and `tari` come back after a Docker restart without a reboot (#4719).
+- `doctor` and setup count data already stored before warning about disk space (#4744).
+- `apply` with `p2pool.stratum_tls` creates the certificate when the account running it cannot write to `data/proxy-tls` (a root-owned folder, or an account other than uid 1000) (#4351, #4943).
+- Interrupted writes of configuration and secret files no longer leave a partial file; `doctor` names the coreutils implementation, for hosts such as Ubuntu 26.04 (#4571).
+- A factory reset whose reboot fails is disarmed instead of firing at the next boot (#4483).
+- The setup prompt validates a typed host name (#4486).
+- A registry connection reset is reported as a network error, not as a release key mismatch (#4642).
+- `version` and the timer commands no longer run `git` (#4485).
+
+### Security
+
+- Checking release signatures no longer contacts `tuf-repo-cdn.sigstore.dev` outside Tor at every start. Two cases still do: a one-click upgrade from 2.0.4 or earlier, once, and `install.sh` on a host that already has its own `cosign` (#4983).
+- Hardening of how replies from rigs and the XvB service are checked, how the dashboard's requests to the host are handled, how host steps write files, how the node login is passed to tools, how the Tor-only egress rules are kept while the stack stops, is reset or is uninstalled, and how one-click upgrade downloads are fetched.
+- The appliance's container control proxy is granted only start and stop, matching Docker installs (#4790).
+- Stricter input checks when the appliance writes service units, and release images no longer honour the OS update test override (#4258, #4297).
+- The dashboard, monero, p2pool and xmrig-proxy images install current glibc builds and the shadow-utils fix for CVE-2026-150246 (`login` and `passwd` 1:4.13+dfsg1-4ubuntu3.4 in the monero, p2pool and xmrig-proxy images; `login.defs` and `passwd` 1:4.17.5-0+deb13u1 in the dashboard image). The dashboard image also takes the fixed libzstd (#4604, #4706, #4807, #4849).
+- The Tor image takes the fixed busybox, and the Caddy image digest is updated (#4683, #4849).
+- The appliance's Docker Compose and Cosign are rebuilt on Go 1.27.5 with `golang.org/x/net` v0.64.0 and a `klauspost/compress` past CVE-2026-116591 (v1.20.3 in Compose, v1.20.2 in Cosign). Compose takes containerd v2.4.4, which addresses CVE-2026-156993, CVE-2026-156994 and CVE-2026-53490; Pithead uses none of the affected functions. Cosign moves to 3.1.6 with `go-jose` v4.1.9, which fixes GHSA-2x42-5f92-cm4x, GHSA-vv3j-mww7-7h5p, GHSA-m887-h3mp-ww97 (CVE-2026-154345) and GHSA-8984-84r5-8mvx (#4330, #4753, #4849, #4871, #4952).
+- The dashboard moves to urllib3 2.8.1, which fixes CVE-2026-141414 (a server the dashboard reads could make it buffer a chunked response past its size cap), CVE-2026-141412, CVE-2026-141413 and CVE-2026-141415 (#4940).
+- The release verifier image moves to Cosign 2.6.6, which fixes GHSA-fx35-mq7g-6g98, GHSA-vv3j-mww7-7h5p and GHSA-m887-h3mp-ww97; the next `up` or `upgrade` fetches it (#4849).
+
+### Known issues in 2.0.5
+
+The [known issues listed for 2.0.4](https://github.com/p2pool-starter-stack/pithead/blob/main/CHANGELOG.md#known-issues-in-204), including those it carries over from 2.0.3, 2.0.2, 2.0.1 and 2.0.0, still apply, except #4121 and #4192, which are fixed above. The 2.0.0 note on reopening System update (#3430) still applies to the update to 2.0.5: reload the page before using System update again. These are new or still open:
+
+- With Tari payout confirmation on (`tari.view_key`), someone who knows your Tari address can make the view-only wallet show an incoming amount that is fake ([GHSA-g2r4-jvjg-h942](https://github.com/tari-project/tari/security/advisories/GHSA-g2r4-jvjg-h942)) or that the sender can take back ([GHSA-5r6r-2862-6rxx](https://github.com/tari-project/tari/security/advisories/GHSA-5r6r-2862-6rxx)). The Tari update planned for 2.0.6 (#4856) is for the first. The second lists no patched version, so do not expect that update to fix it.
+
+- Updating rigs from the dashboard, announced for 2.0.5 in the 2.0.4 notes, is not in this release. An appliance rig is still updated by booting a newer USB stick or re-flashing it (#1837, #4140).
+- After a stack recreate the proxy could stay stopped for minutes. A fix is included, but it is not yet confirmed on a live run (#4138).
+- Tor's cached directory can go stale on a long-running appliance, leaving nodes without peers until a restart (#4261).
+- A rig can announce itself as `pithead.local`, and name conflicts are not reported (#4648).
+- Header "Total Hashrate" and "shares in window" can read wrong for a while after a proxy outage or restart (#4590, #4592).
+- An unhealthy appliance update can fall back late and block rollback (#3674).
+- Tari over Tor can be offline for long periods (#2508).
+- Scanner finding (CVE-2026-140044) in the busybox of the Docker socket proxy image, awaiting a fixed image (#4676).
+
+## [2.0.4] - 2026-11-24
+
+Pithead 2.0.4 is a patch release after 2.0.3. It bakes RigForge 1.19.0 into the appliance image
+(read the RigForge-only note below before updating such a rig), moves XvB donation mining to the EU
+server, adds a sign-in page, a windowed support-bundle and log export, per-service and Restart all
+buttons in Service diagnostics, and a Tor auto-heal that no longer stalls, stops serving stratum work
+when the node cannot make valid work so rigs fail over to their backup pool, labels where each rig
+mines, and clears the image-scan findings in the Go toolchain and containerd.
+
+It adds and removes no Pithead configuration keys. It changes these defaults: `monero.out_peers` from
+48 to 24 (#4078), `xvb.url` to the EU server with a saved NA host moved on the next apply (#4308), Tor's
+`SocksPort` binds the bridge address instead of the wildcard address (#4047), and Caddy moves to 2.11.9.
+
+### Added
+
+- `./pithead support-bundle` on a Docker host takes `--since` and `--until` (or `--hours`) and writes the
+  same windowed `.zip` and manifest as the appliance: every container's full log for the window instead of
+  the last 200 lines, the DIY egress and LAN-guard units from the journal, and an engine or journal that
+  cannot be read recorded in the manifest (#4130).
+- The appliance support bundle (the **Support bundle** card and `pithead recovery-bundle`) now carries state snapshots beside the journal: `doctor.json`, monerod, Tari and P2Pool status, Tor control-port and guard state (never a key), network, time, container (exit codes and image digests), RAUC, boot-slot and coredump records, Caddy access logs for the window with credentials removed, the files saved under `/data/pithead/support/`, a `/data/pithead` marker listing, and an uncapped dashboard history export with `ping_failures` and the control audit events. Every step has a time limit and the whole collection a total limit; a step that times out or fails is recorded in `manifest.json` and the bundle is still produced (#4128).
+- The Service diagnostics card has a **Restart all** button (typed `RESTART`, refused during an OS
+  update, an uncommitted slot, a held host lock or a restart in the last two minutes, and riding out the dashboard's own restart) and a
+  **Reset Tor state** button on the Tor card that runs the existing gated Tor recovery with its own
+  30-minute budget and returns the gate's refusal reason (#4064, #4063).
+- The dashboard and the configuration view now open on a sign-in page instead of the browser's
+  password prompt. It has a "Remember me" box (30 days, renewed while in use; otherwise the session
+  ends when the browser closes or after 8 hours idle) and a "Sign out" button. Changing the password
+  ends every session, wrong passwords are rate-limited, and scripts keep using HTTP basic auth with
+  the same credentials (#4089). On a full data disk an existing session still passes the gate, a
+  restarted dashboard still starts and reports `db_healthy:false`, and signing in says the data disk is
+  full instead of failing with a server error (#4199).
+- The dashboard's **Export logs** card (Backup tab) has a time-frame picker (last 1 h, 6 h, 24 h, 72 h or 7 days, or a custom start and end), shows how far back the logs reach and flags a range that goes further, and collects and downloads the `support-bundle-<UTC timestamp>.zip` with one click, showing the window the manifest recorded. It is always available, on the appliance and on DIY, whether or not `dashboard.control.enabled` is on: with the switch off the host runner serves only the export, and config editing, restart and the other control actions stay off. With a dashboard password set, every export route needs the login (#4129).
+- The appliance update channel is read as untrusted data: https-only fetches to the release hosts
+  over Tor with remote DNS, response size caps, release-tag validation before any URL or path, and
+  stale or replayed channel reporting in Check for updates (#4011). The appliance rootfs also carries
+  the on-demand Tor client the rig update will use in 2.0.5 (#4139).
+- The Service diagnostics card has a **Restart** button for each of tor, monerod, wallet-rpc, tari,
+  tari-wallet, p2pool and xmrig-proxy. It goes through the host control channel, is refused while the
+  LAN guard is not ready or the host lock is busy, allows one restart per service every 120 seconds
+  and is audited (#4062).
+- The header shows **Mining paused here** and its reason (stratum closed, node out of sync, node syncing or
+  P2Pool isolated) with the number of rigs on a backup pool, and the dashboard shows a **Monero node
+  offline** banner when monerod is red or, with `tor.auto_heal` on, when Tor egress has been down past
+  the 15-minute window. The banner needs no Tor to display (#4073, #4079).
+- The Workers table says where each rig mines: "on backup pool", "not connected to this Pithead" or
+  "mining location unknown". Rigs mining elsewhere no longer count in Workers Alive or Total Hashrate,
+  a `DOWN` row explains itself, the rig's own hashrate has a separate "Rig telemetry 1m" column, and a
+  proxy client with no rig name is listed as an unnamed proxy worker (#4071, #4072).
+- Failed Healthchecks pings are recorded in a ring table and shown on the health page, without the
+  ping URL (#4037).
+
+### Changed
+
+- When P2Pool or monerod cannot make valid work (a peerless monerod that still reports synchronized, a
+  monerod stalled behind P2Pool's peers, P2Pool without peers or ZMQ, or a monerod, p2pool or tor
+  container down or unhealthy), the dashboard now stops `xmrig-proxy` after a debounce so rigs fail
+  over to their backup pool, and readmits them only when every trigger has been clear for 60 seconds.
+  Before, only an unreachable node stopped the proxy. The log names every trigger that held the proxy
+  and why readmission stayed blocked (#4046, #4165). After a stack recreate the proxy can stay stopped
+  for minutes even though every service is healthy; the root-cause fix is planned for 2.0.5 (#4138,
+  #4160).
+- The Healthchecks.io ping runs in its own task every 60 seconds with a 30-second hard deadline and a
+  fresh-circuit retry, so a stalled collector or a long apply no longer reads as a down server, and the
+  Tor healer's first repair comes after 5 minutes of failure instead of 15 (#4135).
+- Tor's `SocksPort` binds the bridge address instead of the wildcard address and `WarnUnsafeSocks 0`
+  silences the IP-only SOCKS warnings that monerod and Tari gossip dials produced several times a
+  minute (#4047).
+- Caddy is updated from 2.11.7 to 2.11.9.
+- XvB donation mining now defaults to `eu.xmrvsbeast.com:4247`, because XMRvsBeast is retiring its NA servers. A saved `xvb.url` on `na.xmrvsbeast.com` (any port) is moved to the EU host with the same port on the next apply, the prior file is kept as `config.json.bak-xvb-na`, a custom host is left alone, and Tor routing is unchanged (#4308).
+- The appliance support bundle (the dashboard's **Support bundle** card and `pithead recovery-bundle`) is now one `.zip` for a chosen start and end time (`--since` and `--until` on the CLI, `since` and `until` on the control request; `hours` still works). It holds the whole system journal, the kernel log, the boot list and a journal per Pithead and quadlet unit read from the installed unit files, redacted, with a `manifest.json` that records the windows, the oldest retained entry, the journald usage and every truncated, empty, missing or failed file. Oversize files keep their oldest and newest lines instead of the bundle being refused, and the journald cap is raised from 200 MiB to 400 MiB to cover 168 hours at the log volume reported for a loaded test box (#4127).
+- The appliance image bakes RigForge 1.19.0. Its prebuilt XMRig is the same 6.26.0 pin with the zero donation default and minimum, so a fresh image and an upgraded rig start mining without an XMRig rebuild; the vendored RigForge contract fixtures move to v1.19.0 with the pin (#4230, #4300).
+
+### Fixed
+
+- After an apply or restart that restarts monerod, the dashboard no longer stops `xmrig-proxy` about
+  90 seconds after monerod is synchronized again. The "P2Pool reports monerod is not synchronized"
+  guard now counts only a line from the last 30 seconds, instead of any line from the last 2 minutes
+  (#4138).
+- A rig whose miner stays at zero hashrate or without a pool connection for 120 seconds (for example after the coordinator's stratum port restarts) now has its XMRig restarted by `pithead-miner-recovery`, at most once every 300 seconds (#4387).
+- On the appliance, a built-in miner that lost its stratum connection because `xmrig-proxy` was
+  recreated (an apply, a compose restart or a recovery-boot migration) is restarted at once instead
+  of after five minutes of idle readings. The root cause of the stall is still not established
+  (#3375).
+- On the appliance, opening **Set up again** on a committed slot no longer leaves the boot-slot try
+  flag raised, so powering off or rebooting without choosing no longer boots the previous release
+  (#3960).
+- P2Pool with no incoming or outgoing peers for 15 minutes is restarted with a 20, 40 and 80 minute
+  backoff, at most three times a day, with an audit row and a warning when the cap is reached. A
+  monerod with no outgoing peers for 5 minutes after any Tor start is restarted once per Tor start,
+  with or without `tor.auto_heal` (#4077, #4076).
+- On the appliance, when the boot health gate cannot clear the chain-service migration hold it prints
+  a FAULT line naming the recovery and releases the chain services anyway, instead of leaving node,
+  P2Pool and proxy down with nothing in the boot journal (#3983).
+- A release now tags and bundles exactly the commit that was gated: publish refuses if HEAD moved or the
+  tree is dirty, a tag already on origin or an already-promoted registry tag stops the cut, and the
+  tag is created on the gated commit (release tooling only).
+- On the appliance, a wedged Tor — one whose boot never finishes because the circuit-build history
+  on the data partition is saturated — no longer costs the committed slot its fallback. The boot
+  health gate commits when the dashboard answers and every failing check is that network fault,
+  names the fault in the boot log and in the update's recorded outcome, and leaves the return to the
+  previous version unspent for a copy that is genuinely broken. That includes the case where
+  `compose up` itself refuses because Tor is unhealthy: the boot now goes on to the gate window
+  instead of rebooting at once (#4049).
+- `./pithead restart tor`, a bare `restart` and the dashboard's restart now wait for Tor to report
+  bootstrapped and then restart a running monerod themselves, so it re-dials through the new Tor
+  instead of staying at 0 peers when compose did not cycle it (#4063); a bare restart and Restart all then also restart the tari container, when the stack has one, so it starts after Tor (#4064).
+- The Tor egress auto-heal no longer stalls when the host refuses NEWNYM. A rejected refresh now
+  spends its rung and the ladder moves on to a host-gated state reset and then a Tor restart,
+  capped at four per rolling day, instead of repeating NEWNYM forever. `tor-recover` accepts a
+  sustained outage, a wedged control port or a stalled bootstrap as reset reasons when egress is
+  still down, the heal reads Tor's control-port circuit state, and giving up is written to the
+  host audit log. Past the cap the heal keeps probing every 15 minutes and re-alerts at most once
+  an hour, naming the outage length, until one recovery notice on egress returning (#4075).
+- A dashboard tab left open across a restart, rollback or update now reloads itself: it notices a
+  changed version or the first successful refresh after the disconnected banner, shows "Pithead was
+  updated or restarted. Reloading…" and reloads once the dashboard answers, at most once every 2
+  minutes (#4057). OS-update and Configuration requests from a stale tab show "Pithead restarted or
+  the page is out of date. Reloading…" instead of `HTTP 401`, `HTTP 403` or the browser's own network
+  error, show the server's text for other failures, and a plain-text error no longer surfaces as a
+  JSON `SyntaxError` (#4058). An unsaved Configuration draft survives the reload in the tab's
+  `sessionStorage`, without any secret you typed (#4060).
+- Rig upgrade, Adopt rig, Backup, the onion client-key request and the service diagnostics show the
+  same stale-page message and reload instead of `HTTP 401`, `HTTP 403` or a browser network error, and
+  show the server's text for other failures (#4059).
+- Payout confirmation skips a scan when the view-only wallet does not hold the configured payout address,
+  so an address change no longer files the old wallet's payouts under the new address or alerts on them.
+- XvB request failures no longer write the payout address or the submit URL into the dashboard log.
+- The setup wizard keeps a worker's `api_token` instead of dropping it.
+- The setup wizard's failed screen no longer breaks when the host's error text ends in a cut-off character.
+- A failed write when applying a configuration change from the dashboard returns a server error and is
+  logged, instead of reporting "Body must be JSON".
+- Tor's `MaxClientCircuitsPending` is raised to 64 and `monero.out_peers` now defaults to 24 (was 48),
+  so monerod, Tari and P2Pool onion dials no longer sit at Tor's pending-circuit ceiling right after
+  boot. A `config.json` without `monero.out_peers` re-renders at 24 on the next apply; an explicit value
+  is kept (#4078).
+- On the appliance, the dashboard's own schema migrations no longer run before the booted A/B slot
+  commits. `pithead-boot` defers them while the slot is uncommitted, so an update that falls back
+  leaves the previous release on the schema it understands, still recording payouts (#3998).
+- On the appliance, the address watch no longer restarts a dashboard Caddy that already serves the
+  current files. When an apply, `up` or a control commit re-renders the dashboard certificate or the
+  Caddyfile, it restarts Caddy itself, and the next five-minute watch tick now records those files
+  and names them in its log instead of restarting a current Caddy and blaming an address change that
+  did not happen. The watch restarts Caddy only when its own render moved the files it serves — or
+  for the restart a failed attempt of its own left owed — and only while it holds the stack mutation
+  lock, so its restart no longer overlaps an apply, an `up` or a control operation; a busy lock
+  defers the render and the restart to the next tick, and when an apply lands in the same tick gap
+  as an address change the apply's restart stands (#3987).
+- The Service diagnostics card's log and health-check controls are styled as buttons instead of plain
+  text (#4109).
+- A configuration whose data directories are nested (for example `p2pool.data_dir` containing
+  `monero.data_dir`) is refused, naming both keys, instead of letting a reset of one wipe the other.
+- A data directory written with a trailing slash (`/srv/`, `/home/user/`) is held to the same system,
+  home and mount-root refusal as the same path without one.
+- `./pithead config-reset` now also removes the Tari wallet database volume, whose password lives only in
+  the removed `.env`, so Tari payout confirmation no longer breaks after a reset.
+- The `curl | bash` installer reattaches the terminal before `./pithead setup`, and stops with a clear
+  message when none is available.
+- A hand-edited `dashboard.secure` of `"TRUE"`, `1` or `"yes"` now renders the TLS Caddyfile, matching
+  `doctor`, instead of silently serving plain HTTP.
+
+### Security
+
+- The appliance rootfs builds Docker Compose and Cosign with Go 1.26.11, clearing CVE-2026-97054
+  in both binaries' standard library (#4265), and builds Compose v5.7.2, whose containerd v2.4.2
+  clears CVE-2026-95839 (#4291, #4279).
+
+### Notes
+
+- **RigForge-only appliances: 2.0.4 changes the rig — RigForge 1.19.0.** RigForge 1.19.0 seeds
+  `tor_socks5` `127.0.0.1:9050` on an appliance rig and fails closed when nothing listens there, and
+  the appliance rig runs no Tor proxy at that address. A rig therefore refuses `upgrade --check`, the
+  XMRig clone and a remote upgrade, and `doctor` warns on its `tor-socks5` row. The rig rewrites its miner
+  config on every boot without `tor_socks5`, so an override set on the rig does not persist. RigForge also refuses a `DONATION` above 0 while `tor_socks5` is set, because the donation pool
+  would dial direct, and this applies to a saved value too: a 2.0.3 rig with `DONATION` above 0 stops
+  mining after the update, because its miner setup fails on the next boot. Before updating such a rig,
+  set `DONATION` to 0 in the dashboard's Workers view. A rig
+  with `DONATION` 0 keeps mining on the prebuilt miner. `threads` is now honored and capped, so a rig
+  that mined every core before this settles at the capped count after the next apply, with a lower
+  hashrate (rigforge#588 and rigforge#632). A validated
+  `xmrig` config overlay plus configurable RandomX modes give owners control over miner settings. The baked XMRig is unchanged
+  (6.26.0, zero donation default and minimum), so the built-in miner and upgraded rigs keep mining
+  without a rebuild. Updating a rig still needs the USB stick, and re-flashing a rig that runs from
+  its stick wipes its setup and token, so it must be adopted again. Updating rigs from the Pithead
+  dashboard is planned for 2.0.5 (#1837).
+
+### Known issues in 2.0.4
+
+The [known issues listed for 2.0.3](https://github.com/p2pool-starter-stack/pithead/blob/main/CHANGELOG.md#known-issues-in-203),
+including those it carries over from 2.0.2, 2.0.1 and 2.0.0, still apply, except #3960, #3987
+and #3998, which are fixed above, and the RigForge `threads` issue (rigforge#588), which RigForge
+1.19.0 fixes (see the RigForge-only note above). #3375 is closed: the restarts above mitigate it,
+but its cause is not established, so the stall can recur. These five are new, and each is planned
+for 2.0.5:
+
+- After a stack recreate (an apply, an update, a reboot or Restart all), the dashboard can stop
+  `xmrig-proxy` and leave it stopped for minutes after every service is healthy, so rigs mine on
+  their backup pool or not at all. A test saw it stay stopped for at least 4.6 minutes. The cause is
+  not found. The dashboard log names the reason it stopped the proxy and the time it was readmitted,
+  and the support bundle carries that log. No workaround has been established (#4138, #4160).
+- After a Tor restart, Tor can sit at "Bootstrapped 95%" for about an hour. Monerod, Tari and P2Pool
+  have no Tor until it ends, and a second restart does not help because it keeps the same guards.
+  The healer, an update or a reboot can trigger it. Alerts travel over Tor, so the outage can be
+  silent. The cause is inferred, not confirmed (#4121).
+- Tor's cached directory can go stale on an appliance that has run for days. After a restart Tor can
+  stay at "Requesting descriptors" for many minutes, or clearnet probes can pass while onion peers
+  fail and leave Tari or monerod without peers, and Tor auto-heal sees nothing wrong or its last
+  step does not cure it. Appliance owners have no shell for the manual cure (#4261).
+- A monerod that keeps live outgoing peers but stores no new block is not restarted on its own. Use
+  Service diagnostics' **Restart** button for monerod (#4192).
+- The support-bundle download is proven on appliance hardware for a baseline stack and with Tor
+  wedged, but not yet with monerod stopped. The bundle is meant to record the monerod snapshot as
+  unavailable and still complete, and that is untested on the appliance (#4131).
+
+## [2.0.3] - 2026-11-10
+
+Pithead 2.0.3 is a patch release after 2.0.2. It bakes RigForge 1.18.1 into the appliance image,
+keeps the appliance's built-in miner running (it restarts one that has lost its connection to the
+proxy for five minutes, and starts it again after a command-line restore and `up`), keeps an
+appliance update from stamping the configuration of a slot that rolls back, keeps payout history
+separate for each payout wallet, hardens the setup wizard, stops setup and apply from printing the
+stratum password, makes support bundles owner-only, and clears the image-scan findings in apt,
+zlib, musl, golang.org/x/net and go-jose raised since 2.0.2. The miner restart is a mitigation:
+its root cause is not established (#3375 stays open).
+
+It adds, removes and renames no Pithead configuration keys and changes no default of one. It
+changes component versions only in the appliance image, which bakes RigForge 1.18.1 and reseeds
+its prebuilt XMRig on first boot, and in the dashboard, whose grpcio moves to 1.85.1. Monero,
+P2Pool, Tari, Tor and xmrig-proxy are unchanged. On first start the dashboard migrates its
+database to keep payout history per wallet: receipts saved without a wallet identity stay under
+`unknown` and are not counted, the first scan of the configured wallet starts again from block
+zero, and confirmation alerts can repeat (#3901). No action is needed, except that an appliance
+`pithead-token.txt` pre-seed now needs at least 16 characters after an optional `pit-` (#3898).
+Entries below apply to both channels unless they say otherwise; the built-in miner, the RigForge
+bake and the config stamp deferral are appliance only.
+
+### Security
+
+- The images and the appliance rootfs pull the distro's security builds of apt (CVE-2026-109518)
+  and zlib (CVE-2026-76844, CVE-2026-85091) past their digest-pinned bases (#3923).
+- The Tor image pulls the patched musl and musl-utils past its digest-pinned base
+  (CVE-2026-107891, #3929).
+- The appliance rootfs raises golang.org/x/net to 0.62.0 in the Cosign and Docker Compose it
+  builds, clearing CVE-2026-78661 in both binaries (#3931).
+- The appliance rootfs raises go-jose to 4.1.6 in the Cosign it builds, clearing CVE-2026-116587
+  (HIGH). The 2.0.2 appliance carried go-jose 4.1.4 (#3762, #3761).
+- `pithead support-bundle` writes the archive owner-only from creation and moves it into place, so
+  other local users can no longer read it while it is being written. A failed archive step now
+  fails the command and leaves no partial file (#3841, #3757).
+- On the appliance, the setup wizard shows stored setup and installer error details only to the
+  current wizard session. Unauthenticated status requests get generic text, and every status
+  response is sent no-store (#3907).
+- Setup announcements, `pithead status`, secret-rotation warnings and change descriptions no
+  longer print the stratum password, so the appliance journal does not retain it. They report
+  that authentication is on and point to the dashboard's Connect a miner panel (#3906).
+
+### Changed
+
+- The appliance image bakes RigForge 1.18.1. Its prebuilt XMRig carries RigForge's donation
+  default and minimum of 0, a `pools` edit from Worker Inspect on an appliance rig is refused
+  (set the pool in Pithead configuration), and an appliance upgraded from 2.0.2
+  reseeds the prebuilt XMRig on first boot instead of keeping the one 2.0.2 shipped (#3817).
+- Base images and dependencies refreshed: the Ubuntu base digest of the Monero, P2Pool and
+  xmrig-proxy images (#3962), the appliance rootfs's pinned Go builder image (golang
+  1.26.10-trixie) and Debian trixie-slim base digests (#3917), and grpcio 1.85.1 in the dashboard
+  (#3918).
+- On the appliance, a `pithead-token.txt` pre-seed must hold at least 16 letters, digits or
+  dashes after an optional `pit-` prefix (it was 4). A shorter token is ignored without a message
+  and the setup page uses a new token shown only on the console, so a headless install needs a
+  longer pre-seeded token (#3898).
+
+### Fixed
+
+- On the appliance, a built-in miner that stays at 0 H/s is restarted automatically. A check every
+  30 seconds restarts XMRig when the xmrig-proxy worker list has shown no connection for the
+  built-in miner for five minutes while it is enabled and running. Other connected rigs do not
+  hide a disconnected built-in miner. Unreadable readings, a stopped miner, the rig role or a
+  busy stack operation reset that window, a disabled miner is not started, and the check holds
+  the stack lock only briefly and never while it reads the proxy, so `pithead tor-recover` is
+  not refused because of it. This restarts the miner but does not remove the cause of the stall
+  (#3386, #3375).
+- On the appliance, `pithead up` starts the enabled built-in miner after the stack starts, so after
+  `config-reset`, a restore and `pithead up` the saved workers reconnect. Boot leaves miner setup
+  until the new slot commits, and setup run by the boot defers to it; interactive setup starts the
+  miner once, after its stack-start prompt (#3624, #3623).
+- On the appliance, `pithead up` re-renders the built-in miner's configuration from the current
+  stratum port and password whenever the miner is enabled, so after a command-line `restore` the
+  miner no longer starts with credentials that differ from the restored `.env` and has its shares
+  rejected by the proxy (#3863, #3862).
+- DIY: a checkout made under a restrictive umask such as `umask 077` now builds images whose
+  runtime scripts and templates their non-root service users can read, so Tor no longer fails
+  before setup completes (#3552, #3431).
+- On the appliance, a rolled-back OS update no longer leaves `config.json` stamped by the newer
+  version, which blocked saving in the older one. The stamp now waits until the new slot commits.
+  A machine that already rolled back from 2.0.2 keeps its newer stamp and needs a later update or a
+  one-time re-stamp (#3914, #3910).
+- On the appliance, the dashboard no longer asks for a second reboot while an installed update is
+  still being verified. After the reboot, the new copy of the system moves the stored update
+  status to verifying before its health checks finish, the header shows the verification window,
+  and a reboot asked for in that window is refused with the reason shown on the dashboard and the
+  rejection recorded in the control log. A reboot then would have returned the machine to the
+  previous version before the update was ever decided. An update interrupted before its
+  verification reached a verdict is now reported as interrupted, not as failed health checks
+  (#3909).
+- On the appliance, an OS update that carries a chain data migration records its protection before
+  the new system is activated. The candidate holds chain services until its slot commits. A
+  failed or superseded install restores the previous data floor only after the running slot is
+  confirmed committed and the spare slot is durably disabled, and a fallback boot keeps the
+  candidate protected until its own slot commits (#3894).
+- On the appliance, a set-up-again boot keeps the setup URL and one-time token on the serial and
+  VGA consoles when the login prompt starts. The announcement is also published as a root-only
+  login-prompt issue fragment, removed when the wizard exits (#3805, #3803).
+- On the appliance, wrong setup-token attempts are counted per client. The fifth failure from one
+  client starts a 60-second cooldown (HTTP 429 with Retry-After) for that client only, instead of
+  stopping the wizard and discarding every operator's session, and the token no longer changes
+  after failures (#3898).
+- On the appliance, data recovery stops when it cannot allocate its read-only probe directory,
+  instead of treating the failure as an unmountable data partition and going on to repair or
+  reformat it without ever probing it. A requested factory reset still wipes the data partition,
+  but now refuses, fails the unit and keeps the reset request when a mount directory cannot be
+  allocated (#3896, #3885).
+- A restore over an existing install removes the destination dashboard database's leftover WAL,
+  SHM and journal files before copying the archived database, so a crashed writer's log can no
+  longer replay old rows over the restored data (#3897).
+- `pithead backup` refuses when the five data directories in the configuration differ from the
+  applied `.env` (after an unapplied data-path edit), instead of succeeding with the dashboard
+  database missing from the archive. The check runs before the prompts and again under the
+  mutation lock (#3904, #3877).
+- `pithead apply` records a retry marker before it publishes changed configuration. If service
+  configuration or container recreation then fails, fixing the reported error and re-running
+  `./pithead apply` regenerates the service configuration and retries container recreation even
+  when the environment already matches. The marker and any pending sync-gate reset scope stay
+  until apply succeeds, and the dashboard commit and the CLI use the same recovery (#3899, #3883).
+- A dashboard configuration commit holds the mutation lock from preview validation through apply,
+  so a concurrent command-line apply waits for it instead of interleaving with the copy of the
+  staged configuration and the apply. A lock timeout rejects the commit and is audited
+  (#3892, #3884).
+- `pithead apply` no longer replaces the live Tari wallet secret before you confirm. The new
+  secret is staged and published only after you confirm, so declining the wallet prompt cannot
+  leave the old environment paired with new secret material (#3893, #3875).
+- Payout history and scan cursors are kept per payout wallet. Switching the payout address no
+  longer credits earlier receipts to the new wallet or skips its receipts below the previous
+  wallet's highest block, and each wallet's history survives switches and restarts. On upgrade,
+  receipts saved without a wallet identity move to an `unknown` identity and leave current totals,
+  and the first scan of each wallet can send confirmation alerts again (#3901, #3874).
+- The dashboard no longer records a false `rig-drift` audit entry and Inspect drift line for each
+  rig after a RigForge upgrade changes how its configuration revision is derived. A revision
+  move across a RigForge version change is treated as a re-base (#3925, #3915).
+- Worker Inspect keeps the upgrade result line and unsaved edits after a one-click RigForge
+  upgrade, and re-reads the rig every 3 seconds for up to 90 seconds until it reports the new
+  version instead of showing the pre-upgrade state (#3947).
+- The coordinator no longer offers **Upgrade rig…** for a rig whose RigForge reports being an
+  appliance, and a worker upgrade request for one is refused before any lookup or connection. An
+  appliance rig updates with its own signed OS image. The report needs a RigForge newer than the
+  1.18.1 baked into this release, so until a rig runs one, the offer still appears for it
+  (#3968, #3961).
+- With the Tor egress firewall on, a remote Monero or Tari node entered by a dual-stack LAN name is
+  now accepted on its private IPv4 answer, in the first-boot wizard and in a day-two configuration
+  commit, instead of being refused with the egress-firewall message (#2351, #2419).
+
+### Known issues in 2.0.3
+
+The [known issues listed for 2.0.2](https://github.com/p2pool-starter-stack/pithead/blob/main/CHANGELOG.md#known-issues-in-202),
+including those it carries over from 2.0.1 and 2.0.0, still apply, except #3623, #3431, #2351
+and #3761, which are fixed above, and #3375, which is mitigated above. The RigForge pool-edit issue
+from 2.0.0 (rigforge#583) is fixed on the appliance by the RigForge 1.18.1 entry above. The
+`threads` issue (rigforge#588) is not: 2.0.3 still runs a RigForge that ignores `threads`. These
+four remain open and are planned for 2.0.4:
+
+- On the appliance, a built-in miner that stalls after a dashboard backup or a recovery boot is
+  now restarted automatically once the proxy has seen no connection from it for five minutes.
+  Until then the dashboard shows 0 H/s for it. The cause of the stall is not established, so it
+  can recur; `sudo systemctl restart xmrig` recovers it at once (#3375).
+- On the appliance, if you open "Set up again" in the boot menu and then reboot or power off
+  without choosing Keep it or accepting the form, the next boot can run the previous release
+  instead of the current one, and it can keep doing so on later boots until the next update
+  installs. Settings and data are not changed. Always finish the page with Keep it before
+  restarting. This applies only to a machine that has already taken an update (#3960).
+- On the appliance, saving a setting that changes the dashboard certificate or the Caddyfile (for
+  example the dashboard password, the secure toggle, port or hostname) can restart the dashboard's
+  web server a second time up to five minutes later, and the log (`journalctl -u
+  pithead-address-watch`) blames a change of the machine's addresses even if none changed. The
+  dashboard is briefly unavailable each time; reload it. Mining is not affected (#3987).
+- On the appliance, if an update to 2.0.3 fails its health checks and falls back to 2.0.2, the
+  2.0.2 dashboard runs on the database 2.0.3 has already migrated. It does not record or alert
+  payouts confirmed while it runs, and its payout totals can read higher than they are.
+  Installing 2.0.3 again rescans and corrects both, and no receipts are lost (#3998).
+
+The 2.0.0 note on reopening System update after an update (#3430) still applies: reload the page
+before using System update again.
+
+## [2.0.2] - 2026-10-31
+
+Pithead 2.0.2 is a patch release after 2.0.1. It makes a command-line restore refresh the
+dashboard configuration, catches an occupied stratum port before Configuration applies it, and
+makes the commands that act on data directories refuse a path with a line break in it. It changes
+no configuration keys and no component version, and runs no data migration. Entries below apply
+to both channels unless they say otherwise.
+
+### Fixed
+
+- A command-line restore over an existing install refreshes the dashboard configuration before
+  startup, so Configuration and the earnings calculator use the restored values (#3432).
+- Configuration preview and apply refuse an occupied stratum port before committing the change,
+  keeping the running proxy and mining intact. The check runs only when the port changes and does
+  not reserve the port (#3417).
+- `reset-dashboard` refuses a data directory whose path in `.env` contains a carriage return or
+  line feed, so it never deletes a truncated path. The other data-directory checks refuse such a
+  path too (#3502).
+- First-start guidance names the chains your setup actually has to sync before mining starts
+  (#3598).
+- DIY: building the Monero, P2Pool and xmrig-proxy images from a source checkout tries
+  `apt-get update` up to three times, pausing 5 and then 10 seconds, so a mirror that is briefly
+  mid-sync no longer fails those builds at the index update. The package install is not retried
+  (#1802).
+- The appliance release gate accepts a measured Secure Boot non-boot for every version as
+  unsupported by design. An unmeasured guest still fails; Secure Boot must remain off (#3678).
+
+### Security
+
+- The dashboard development lock raises filelock to 4.2.4 and virtualenv to 21.14.13 to clear their
+  dependency advisories. Both are development tooling only and are absent from the dashboard image
+  (#3662, #3014).
+
+### Known issues in 2.0.2
+
+The [known issues listed for 2.0.1](https://github.com/p2pool-starter-stack/pithead/blob/main/CHANGELOG.md#known-issues-in-201),
+including those it carries over from 2.0.0, still apply, except #3432 and #3417, which are fixed
+above. Four issues are planned for 2.0.3, including #3375 from the 2.0.1 list:
+
+- On the appliance, the built-in miner can stay at 0 H/s after a dashboard backup or a recovery
+  boot. The dashboard shows 0 H/s for it. Run `sudo systemctl restart xmrig` or reboot (#3375).
+- On the appliance, after `config-reset`, a restore and `pithead up`, the stack starts but the
+  enabled built-in miner may not start, so its saved workers do not reconnect. No workaround has
+  been established (#3623).
+- DIY: a checkout made under a restrictive umask such as `umask 077` builds images whose files
+  their non-root service users cannot read, and Tor then fails before setup completes. Make the
+  checkout under the usual `umask 022` (#3431).
+- With the default Tor egress firewall, the setup wizard and Configuration refuse a remote node
+  hostname whose DNS answer includes an IPv6 address, as on a dual-stack LAN, even when it also
+  resolves to a private IPv4 address. Enter the node's private IPv4 address instead (#2351).
+
+One more is open. The appliance's cosign binary is the same build as in 2.0.1. It carries go-jose
+4.1.4, which scanners report as CVE-2026-116587 (HIGH, fixed in go-jose 4.1.6). Whether Pithead's
+use of cosign is exposed has not been established (#3761).
+
+## [2.0.1] - 2026-10-25
+
+Pithead 2.0.1 is the first patch release after 2.0.0. It keeps the dashboard certificate you already
+trust across an appliance update, makes `pithead status` and `pithead doctor` report a container
+that keeps restarting, makes an updated appliance run the images of its new version, fixes
+appliance setup, restore and Set up again paths that could leave the setup page up, skip a rig's
+settings or keep a coordinator from returning to service, and clears the image-scan findings raised
+since 2.0.0. It changes no configuration keys and no component version, and runs no data migration.
+Entries below apply to both channels unless they say otherwise.
+
+### Changed
+
+- The egress panel and the network topology list the dashboard's Tari explorer fetch. It shows as a
+  Tor route when the explorer URL is set and Tari is not off, and as inactive otherwise (#2606).
+- Building the Monero image bounds each download of the Monero archive at 300 seconds and, if the
+  first source fails to transfer, tries a second official source. The pinned SHA-256 is still
+  checked before the archive is accepted (#3477).
+- Base images and dependencies refreshed: the Ubuntu base digest of the Monero, P2Pool and
+  xmrig-proxy images (#3313), and aiohttp 3.14.5 with yarl 1.25.1 in the dashboard (#3470). Caddy
+  2.11.7 is pinned to the rebuild upstream published on 2026-10-21: the same Caddy release on a
+  newer Alpine 3.23 base.
+
+### Fixed
+
+- **An appliance update keeps the dashboard certificate you already trust (#3414).** An address
+  that was briefly missing at boot could make the appliance replace its self-signed certificate
+  with a new one for the same addresses, so the browser asked for trust again and the open tab
+  could not reconnect. The appliance now keeps the existing certificate and key while they cover
+  every current name. A new address or hostname that the certificate does not cover, or a damaged
+  or mismatched pair, still gets a new certificate.
+- **An appliance update runs the containers on the images of its new version (#3593).** After an
+  update, the dashboard container could keep running an image other than the one the new version
+  ships, so the update committed and answered healthy while the dashboard's fixes were not applied.
+  Starting the stack on the appliance now compares every container's image with the one its Compose
+  file declares and recreates a container that differs. If the comparison or the recreation fails,
+  the start fails. DIY installs are unchanged.
+- **`pithead status` and `pithead doctor` report a container that keeps restarting as unhealthy
+  (#3391).** Podman, which the appliance uses, has no `restarting` state, so a crash-looping
+  service could read as running between exits. Both commands now compare two reads taken three
+  seconds apart and fail on a restarting state, a rising restart count or a changed start time, on
+  Docker and on Podman. Intentional sync and migration holds are not flagged. The appliance's boot
+  health gate does not run this check and keeps its 2.0.0 behavior (#3622).
+- A Configuration change rejected before anything was written (a stale preview, a missing confirmation) is now reported as not applied or saved, not as "saved but is not running" (#3376).
+- The dashboard's Connect a miner card and the Workers Alive hint follow the stratum bind: a
+  loopback-only listener is shown as local connections only, and a specific bind address is shown
+  instead of the LAN address (#3384).
+- DIY: the guides explain how to verify and trust Caddy's local root CA once, instead of accepting
+  the dashboard certificate, whose warning returns after each renewal of Caddy's 12-hour
+  certificates (#3435).
+- **A command-line restore that lands while the appliance setup page is starting now brings the
+  dashboard back (#3390).** First boot could read the restored `config.json` as configuration it
+  had kept, hold on to the setup page's web ports and stay on the setup page. The setup page now
+  closes when a restore lands during startup.
+- **Installing a RigForge rig to an internal disk from the installer applies the rig's settings
+  (#3076).** With the default keep policy, the install could take the plain reinstall path and
+  finish without applying the submitted rig settings or publishing the rig card the coordinator
+  uses to add it.
+- **Finishing "Set up again" on an appliance coordinator returns it to service (#3075).**
+  Submitting the setup form after choosing Set up again in the boot menu ran the headless setup
+  path, which refused the existing deployment, so the coordinator did not come back. Submitting
+  the form now applies the answers and starts the stack again, keeping the chains, the onion
+  address and the machine identity. Keep it still restores the machine unchanged.
+
+### Security
+
+- The dashboard image carries certifi 2026.10.19, which no longer bundles the emSign ECC Root CA -
+  G3 root named in GHSA-6q48-6c7w-9gw2 (#3554).
+- The appliance rootfs builds Cosign and Docker Compose with Go 1.26.10 and raises Cosign's
+  klauspost/compress to 1.18.7. This clears CVE-2026-63209 in Cosign and CVE-2026-111943 in the Go
+  standard library of both binaries (#3585).
+- The dashboard's development lock raises virtualenv, which pre-commit pulls in, to 21.14.9 and
+  clears its Dependabot alerts. virtualenv is development tooling only and is not in the dashboard
+  image (#3014).
+- The dashboard and CLI warning for a clearnet sync that has not yet moved back to Tor clears only
+  when the transition marker is also a regular file owned by root with no group or other write
+  permission. A process that could write to the dashboard's state could previously replay the
+  host's marker text in place and clear the warning (#3440).
+
+### Known issues in 2.0.1
+
+These three ship in 2.0.1. #3375 is planned for 2.0.3; #3432 is fixed in 2.0.2. The known issues
+listed for 2.0.0 still apply, except #3414, #3376, #3384, #3435 and #3390, which are fixed above.
+
+- On the appliance, the built-in miner can stay at 0 H/s after a dashboard backup or a recovery
+  boot. The dashboard shows 0 H/s for it. Run `sudo systemctl restart xmrig` or reboot (#3375).
+- After a command-line restore over an existing install (`down`, `restore`, `up`), the dashboard
+  keeps serving the pre-restore configuration, including in the earnings calculator. The first save
+  from Configuration can then re-propose the old values and undo part of the restore. Run
+  `./pithead apply` once, then `./pithead restart`. A restore from the setup wizard is not affected
+  (#3432).
+- The appliance does not boot with Secure Boot on: the firmware refuses its unsigned bootloader.
+  Secure Boot is not supported and no signing work is planned. Turn Secure Boot off in the firmware
+  before you boot the stick, as the install guide says. 2.0.0 has the same limitation (#2187).
+
+## [2.0.0] - 2026-10-13
 
 ### Upgrading from 1.20.x
 
@@ -99,7 +759,7 @@ otherwise. The appliance guide is [`docs/appliance.md`](docs/appliance.md).
 
 Beta means the feature is optional and off unless you turn it on, and a defect seen only with it
 enabled may ship as a known issue. These are beta in 2.0.0; the label lives in the docs, this
-changelog and the wizard text only, and dashboard badges come in 2.0.1.
+changelog and the wizard text only.
 
 - **Tari merge-mining:** off by default in the setup wizards (beta); upgrades and configs that omit
   `tari.mode` keep the bundled node. A yes in a new-install wizard also writes
@@ -133,8 +793,8 @@ changelog and the wizard text only, and dashboard badges come in 2.0.1.
   behaviour has had no soak time yet.
 
 - On the appliance, the built-in miner can stay at 0 H/s after a dashboard backup or a recovery
-  boot. The dashboard shows 0 H/s for it. Run `sudo systemctl restart xmrig` or reboot. Fixed in
-  2.0.1 ([#3375](https://github.com/p2pool-starter-stack/pithead/issues/3375)).
+  boot. The dashboard shows 0 H/s for it. Run `sudo systemctl restart xmrig` or reboot. Planned for
+  2.0.3 ([#3375](https://github.com/p2pool-starter-stack/pithead/issues/3375)).
 - After a dashboard update, the appliance can mint a new self-signed certificate for the same
   addresses, so the browser asks you to trust it again. Fixed in 2.0.1
   ([#3414](https://github.com/p2pool-starter-stack/pithead/issues/3414)).
@@ -143,18 +803,22 @@ changelog and the wizard text only, and dashboard badges come in 2.0.1.
   2.0.1 ([#3390](https://github.com/p2pool-starter-stack/pithead/issues/3390)).
 - Setting the stratum port in Configuration to a port another service already uses is not caught
   by the preview. Apply then fails part-way with the proxy stopped; Configuration's recovery
-  restores it ([#3417](https://github.com/p2pool-starter-stack/pithead/issues/3417)).
-- After a rejected stale Configuration change, the message can say it was saved
+  restores it. Fixed in 2.0.2
+  ([#3417](https://github.com/p2pool-starter-stack/pithead/issues/3417)).
+- After a rejected stale Configuration change, the message can say it was saved. Fixed in 2.0.1
   ([#3376](https://github.com/p2pool-starter-stack/pithead/issues/3376)).
 - The Configuration preview can warn about a sidechain/PPLNS reset for a routing-only change
-  ([#3382](https://github.com/p2pool-starter-stack/pithead/issues/3382)), or about Tari sync
-  settings that are off ([#3383](https://github.com/p2pool-starter-stack/pithead/issues/3383)).
-- The dashboard can show a LAN stratum URL for a loopback-only listener
+  ([#3382](https://github.com/p2pool-starter-stack/pithead/issues/3382), planned for 2.1.0), or about
+  Tari sync settings that are off ([#3383](https://github.com/p2pool-starter-stack/pithead/issues/3383)).
+- The dashboard can show a LAN stratum URL for a loopback-only listener. Fixed in 2.0.1
   ([#3384](https://github.com/p2pool-starter-stack/pithead/issues/3384)).
 - An Advanced JSON edit that slips in a null webhook entry saves it without the preview listing
-  it. Nothing is sent. Fixed in 2.0.1
+  it. Nothing is sent. Planned for 2.1.0
   ([#3388](https://github.com/p2pool-starter-stack/pithead/issues/3388)).
-- The preview shows a null worker API port as "unset"; the effective port is 8080
+- A saved `workers.api_port: null` means the default port, 8080, but the preview shows it as
+  "unset". It also stops the dashboard from attaching worker API read tokens for workers that use
+  the fleet port, so their authenticated worker API reads fail. Omit `workers.api_port`, or set it
+  to `8080`. Planned for 2.1.0
   ([#3377](https://github.com/p2pool-starter-stack/pithead/issues/3377)).
 - Dark mode can make text in dialogs
   ([#3378](https://github.com/p2pool-starter-stack/pithead/issues/3378)), password placeholders
@@ -166,6 +830,29 @@ changelog and the wizard text only, and dashboard badges come in 2.0.1.
   ([#3357](https://github.com/p2pool-starter-stack/pithead/issues/3357)).
 - Recovery after an interrupted image build during DIY source setup is undocumented
   ([#3348](https://github.com/p2pool-starter-stack/pithead/issues/3348)).
+- After an update from System update, reopening System update in the same tab can still offer the
+  version you just installed, with Download. Reload the page before using System update again.
+  Planned for 2.1.0. During an update the page runs the code of the release you are updating from,
+  so the fix applies to updates started from 2.1.0 onward: reload after an update from any earlier
+  release too ([#3430](https://github.com/p2pool-starter-stack/pithead/issues/3430)).
+- After a command-line restore over an existing install (`down`, `restore`, `up`), the dashboard
+  keeps serving the pre-restore configuration, including in the earnings calculator. The first save
+  from Configuration can then re-propose the old values and undo part of the restore. Run
+  `./pithead apply` once, then `./pithead restart`. A restore from the setup wizard is not
+  affected. Fixed in 2.0.2
+  ([#3432](https://github.com/p2pool-starter-stack/pithead/issues/3432)).
+- On DIY, the dashboard's HTTPS certificate comes from Caddy's internal CA, which issues 12-hour
+  certificates and renews them before they expire. If you accepted the certificate itself in the
+  browser, the warning comes back after each renewal. Trust Caddy's local root CA once instead:
+  `docker cp caddy:/data/caddy/pki/authorities/local/root.crt caddy-local-root.crt` copies it out
+  (use `sudo` if your user cannot run Docker); add it to your system or browser trust store. Fixed
+  in 2.0.1 ([#3435](https://github.com/p2pool-starter-stack/pithead/issues/3435)).
+- RigForge 1.18.0 does not apply the `threads` setting or its tuned thread count. XMRig 6.26.0
+  ignores the value as RigForge writes it and runs its own automatic, cache-sized profile instead,
+  which can use every core. A `threads` cap cannot keep cores free; leave `threads` empty. The
+  appliance's built-in miner sets no cap and is unaffected. The fix is tracked in
+  [rigforge#588](https://github.com/p2pool-starter-stack/rigforge/issues/588), which has no
+  release yet; 2.0.1 still pins RigForge 1.18.0.
 
 ### Added
 
@@ -368,6 +1055,11 @@ changelog and the wizard text only, and dashboard badges come in 2.0.1.
 
 ### Fixed
 
+- `pithead apply` now finishes a caddy restart that an earlier, interrupted apply never completed, so the dashboard login always matches the rendered config (#3332).
+- `pithead restore` after `pithead config-reset` no longer refuses on the appliance with "could not verify that the stack is stopped": the configless running-container check lists container states once instead of asking Podman for the `restarting` state it does not have (#3346).
+- A fleet `workers.api_port` outside 1-65535 (or not an integer) is now refused at dashboard preview and by `pithead apply`, instead of rendering an invalid `XMRIG_API_PORT` (#3358).
+- A Configuration preview is now rejected at commit if the live config changed after it was made, so a stale preview from another tab can no longer silently overwrite a newer edit; preview again (#3352).
+- A one-field save in the dashboard Configuration view no longer adds untouched default arrays (`workers.list`, `notifications.webhooks`) to a minimal `config.json` (#3355).
 - **After a dashboard update, the original tab leaves "Rebooting" by itself** once the appliance
   reports the new version ([#3415](https://github.com/p2pool-starter-stack/pithead/issues/3415)).
 - **An upgrade with a data migration commits unattended.** This holds even when a mining release

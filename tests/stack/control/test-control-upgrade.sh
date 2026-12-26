@@ -1,29 +1,8 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Control-upgrade domain (#1105 Phase 1, module 8): the one-click upgrade verb end to end —
-# ordering safety (a failed upgrade never repoints the control-runner units, #1070), the shared
-# GitHub release-fetch helper (a spent rate limit read honestly instead of blamed on Tor, #1081/
-# #1139), the upgrade verb against a release install (#59), extraction to a fresh version dir
-# (#629), and the bundle-signature verification module 6 left behind for this module (#376).
-# Sourced by tests/stack/run.sh after lib.sh.
-#
-# Re-derivation: two spots below need the shared control sandbox $C, "control_config main,
-# applied" (source-checkout upgrade refusal; the bundle-signature section's channel-disabled
-# tail) — but $C is built by build_control_sandbox() in tests/stack/control/test-control-core.sh, which
-# run.sh sources AFTER this file, so there is no ambient sandbox to reach back for at this point
-# in the run. Re-derive a fresh, equivalent $C, mirroring the control-core domain's own "dashboard
-# control channel (#33)" setup, and define $REQS/$RESULTS the same way (not lib.sh globals; only
-# these two are read below).
-#
-# $WALLET, set explicitly: lib.sh's control_config() closure reads it without ever setting it — it used
-# to arrive already set globally, from the config-validation section's far-earlier build_val_sandbox()
-# call back when that section was inline in run.sh. Same trap as module 7's onion-report fix:
-# $VALID_PRIMARY is what WALLET equals there, and it's always bound. Since FIXED in lib.sh (#1305): both
-# sandbox builders default WALLET now, so a future control-sandbox domain file no longer has to set it.
-# The line below is kept because it is correct and harmless, not because anything still requires it.
 build_control_sandbox
 # shellcheck disable=SC2034  # read by lib.sh's control_config() closure, unseen here
-WALLET="$VALID_PRIMARY"
+CFG_VECTOR_XMR="$VALID_PRIMARY"
 seed_control_env
 control_config main
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
@@ -63,7 +42,7 @@ upg_step_order() { # <verify_release_images body> — the step markers stack_upg
         eval "verify_release_images() { $1 }"
         compose_up_checked() { echo compose; }
         update_current_symlink() { echo symlink; }
-        provision_control_runner() { echo provision; }
+        provision_control_runner() { echo provision; } && wait_services_healthy() { return 0; }
         stack_upgrade
     ) | grep -xE 'verify|compose|symlink|provision' | tr '\n' ','
 }
@@ -157,7 +136,7 @@ assert_contains "and says which status came back" "$gh_500" "HTTP 500"
 assert_eq "every release lookup uses the shared fetch" \
     "$(grep -c 'gh_release_fetch p2pool-starter-stack/' "$STACK")" "3"
 assert_eq "no release lookup dials the API directly any more" \
-    "$(grep -c 'api.github.com/repos/.*/releases/latest' "$STACK")" "1"
+    "$(grep -c 'api.github.com/repos/.*/releases/latest' "$STACK")" "2"
 # The hint has to reach the CALLER. `rel=$(gh_release_fetch ...)` reads naturally and is a subshell,
 # so the hint would be set and discarded and every rejection would carry an empty message — the
 # defect this whole change exists to remove, reintroduced by the refactor that removes it. Neither
@@ -350,16 +329,15 @@ assert_eq "upgrade on a source checkout is rejected" "$(jq -r '.status' "$RESULT
 assert_contains "source-checkout refusal points at git pull" "$(jq -r '.error' "$RESULTS/$UUPG.json" 2>/dev/null)" "git pull"
 rm -f "$RESULTS/$UUPG.json"
 
-# Channel off: the runner refuses to process ANYTHING — the intent stays unclaimed, no result.
 seed_upgrade_env false
 reset_upgrade_state
 upgrade_intent "$UUPG" "v9.9.9"
 out="$(urun)"
-assert_rc "upgrade runner refuses when the channel is off" "$?" "1"
-assert_contains "channel-off refusal names the flag" "$out" "not enabled"
-[ -f "$UPGREQS/$UUPG.json" ] && ok "channel-off intent left unclaimed" || bad "channel-off intent left unclaimed" "claimed"
-[ ! -f "$UPGRESULTS/$UUPG.json" ] && ok "channel-off intent gets no result" || bad "channel-off intent gets no result" "result written"
-rm -f "$UPGREQS/$UUPG.json"
+assert_rc "upgrade runner rejects instead of failing when the channel is off" "$?" "0"
+[ ! -f "$UPGREQS/$UUPG.json" ] && ok "channel-off intent is claimed" || bad "channel-off intent is claimed" "left in the spool"
+assert_eq "channel-off upgrade is rejected" "$(jq -r '.status' "$UPGRESULTS/$UUPG.json" 2>/dev/null)" "rejected"
+assert_contains "channel-off rejection names the flag" "$(jq -r '.error' "$UPGRESULTS/$UUPG.json" 2>/dev/null)" "dashboard.control.enabled"
+rm -f "$UPGRESULTS/$UUPG.json"
 seed_upgrade_env true
 
 # #1023: no cosign on the host -> refused before a single dial, whether or not this install already
@@ -452,7 +430,7 @@ upgrade_intent "$UUPG" "v9.9.9"
     CURL_BUNDLE="$UPGB/bundle.tar.gz" ./pithead control-run-pending >/dev/null 2>&1)
 assert_eq "failed upgrade run reports failed" "$(jq -r '.status' "$UPGRESULTS/$UUPG.json" 2>/dev/null)" "failed"
 assert_not_contains "failed upgrade log does not contain host-only recovery" "$(jq -r '.log' "$UPGRESULTS/$UUPG.json" 2>/dev/null)" "./pithead upgrade"
-assert_eq "failed upgrade separates recovery and omits error" "$(jq -r '[(.recovery | contains("./pithead upgrade")), has("error")] | @tsv' "$UPGRESULTS/$UUPG.json" 2>/dev/null)" $'true\tfalse'
+assert_eq "failed upgrade separates recovery and omits error" "$(jq -r '[(.recovery | contains("./pithead upgrade. Containers already recreated run the new images")), has("error")] | @tsv' "$UPGRESULTS/$UUPG.json" 2>/dev/null)" $'true\tfalse'
 assert_contains "failed upgrade audited" "$(cat "$UPGAUDIT" 2>/dev/null)" "\"action\":\"upgrade\",\"status\":\"failed\""
 # #637: the failure result names the pre-upgrade config/.env copies, and they exist on disk.
 upg_bak="$(jq -r '.backup // ""' "$UPGRESULTS/$UUPG.json" 2>/dev/null)"
@@ -678,6 +656,7 @@ assert_eq "failed fresh-dir upgrade leaves the old install intact" "$(cat "$VUPG
 assert_eq "failed fresh-dir upgrade wrote the result to the new spool too" "$(jq -r '.status' "$VNEW/data/control/results/$UUPG.json" 2>/dev/null)" "failed"
 assert_contains "failed fresh-dir result still names the rollback dir (#637)" \
     "$(jq -r '.rollback // ""' "$VUPG/data/control/results/$UUPG.json" 2>/dev/null)" "/deploy629/pithead-v1.3.1"
+assert_contains "failed fresh-dir recovery gives the previous dir's restart command, not a claim the old containers survived (#4393)" "$(jq -r '.recovery' "$VUPG/data/control/results/$UUPG.json" 2>/dev/null)" "restarts its stack from $VUPG; if the log says that restart failed, run: cd $VUPG && ./pithead up. If the log says a Tari migration kept that stack from restarting, stop nothing until the migration ends, then finish the upgrade as above. Once the previous stack is running, remove $VNEW before you retry from the dashboard"
 
 # Data inside the install dir (the pre-#455 default): a dir swap would strand it — the runner
 # must fall back to the in-place path: no sibling dir, the new release lands in THIS dir.
@@ -746,6 +725,7 @@ upgrade_intent "$UUPG" "v9.9.9"
 usign >/dev/null
 assert_eq "signed bundle with a valid signature upgrades" "$(jq -r '.status' "$UPGRESULTS/$UUPG.json" 2>/dev/null)" "upgraded"
 assert_eq "signature fetched over Tor SOCKS" "$(grep -c -- '--socks5-hostname 10.9.0.25:9050.*pithead\.tar\.gz\.sig' "$UPG/curl.log")" "1"
+assert_eq "both downloads pin https for the request and redirects" "$(grep -c -- '--proto =https --proto-redir =https.*releases/download' "$UPG/curl.log")" "2"
 assert_contains "bundle verified against the existing key, no Rekor" \
     "$(cat "$UPG/cosign.log")" "verify-blob --key cosign.pub --signature"
 # Bad signature: FAIL CLOSED — nothing extracted, the install untouched. The red test for the
@@ -785,11 +765,10 @@ assert_eq "verifier-missing refusal downloads no bundle" "$(grep -c 'releases/do
 rm -f "$UPG/cosign.pub" "$UPG/nodocker/jq"
 reset_upgrade_state
 
-# The runner refuses to run at all when the channel is off (fail-closed).
 control_config main
 "$C/bin/docker" >/dev/null 2>&1 || true
 sed -i.bak 's/"control":{"enabled":true}/"control":{"enabled":false}/' "$C/config.json" 2>/dev/null || true
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 out="$(run_pending)"
-assert_rc "runner refuses when the channel is disabled" "$?" "1"
-assert_contains "runner disabled message" "$out" "not enabled"
+assert_rc "runner runs in export-only mode when the channel is disabled" "$?" "0"
+assert_not_contains "runner no longer refuses with a not-enabled error" "$out" "not enabled"

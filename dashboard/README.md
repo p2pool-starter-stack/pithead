@@ -16,6 +16,34 @@ The server is a data API; the browser renders the UI. There is no server-side te
   strings and semantic tokens (`variant: "ok"`, `level: "high"`) and emits no HTML. The same
   `Metrics` is meant to back future consumers (Telegram #45, calculator #12) without re-deriving
   from the raw dict.
+- Each `workers[]` row carries `mining`, the rig's own connection verdict (#4071):
+  `{"state", "pool"}` with `state` one of `mining_here`, `on_backup`, `not_connected` or
+  `unknown`. It is read from the `connection` block (`pool` as `host:port`, `uptime`) of the rig's
+  summary feed, the shape rigforge's `tests/contract/v1/feed.json` pins. A live pool whose host
+  is one of this host's names (`HOST_IP`, the detected host IPv4, a specific `STRATUM_BIND`, the
+  host name and `<host name>.local`, so `pithead.local`, or loopback) is `mining_here` on
+  `STRATUM_PORT` and `on_backup` on any other port. A pool at another IP address is `on_backup`
+  once this host knows a non-loopback address of its own. A pool named by a host name the
+  dashboard cannot match, or a pool string without a port, is `unknown`: it is never verified as
+  foreign. `pool` carries the reported string. A rig with no live connection (`uptime` 0) is
+  `not_connected`, and a rig that answers without a `connection` block is `unknown`. "Workers
+  Alive" (`proxy_workers`), the total hashrate, the per-window totals and the "Mining paused
+  here" header's backup-rig count use these verdicts: the counters take only stratum-side values
+  of online rows that are not `on_backup` or `not_connected`. The rig's own hashrate is the
+  `telemetry_h10`, `telemetry_h60` and `telemetry_h15` fields (H/s, `null` when not
+  probed); it is never summed into a total.
+  The Workers table (#4072) renders the verdict in each row as "on backup pool: <pool>", "not
+  connected to this Pithead" or "mining location unknown", never lists a rig mining elsewhere as
+  alive, and explains a `DOWN` row that still has telemetry as "telemetry only — not this
+  Pithead" (or "no live connection here" when only the proxy's decaying rate remains). The 1m and 10m columns (`h60`/`h15`, with `h60_str`/`h15_str` and a `h60_title`/`h15_title`
+  tooltip naming source and window) pick one figure per window server-side (#4591). The rig's
+  own figure fills a cell only for an online rig whose verdict is `mining_here`: 1m is the rig's
+  60 s rate, else the proxy 1m when above 0; 10m is the proxy 10m when above 0, else the rig's 15m
+  rate (labelled 15m in the tooltip). With no usable reading the cell is `—` (`null`) with a
+  tooltip, so 0.00 H/s appears only when the rig itself reports 0. A rig mining elsewhere keeps
+  its note, and its own rate appears only in the tooltip. A proxy client with no rig name (`-` or empty) is a row named `unnamed proxy worker
+  (<address>)` with `unnamed: true`, shown with its address and proxy hashrate and without a
+  Worker Inspect link.
 - The client (`static/dashboard.js` + `components.mjs`) is a small Preact app, rendered with `htm`
   tagged templates (no JSX, no build step). It polls `/api/state` every 30s and renders
   declaratively, so the chart instance, table sort, selected range, and the simple/advanced view
@@ -53,8 +81,10 @@ mining_dashboard/
 ├── web/               # server.py (transport: / shell + /api/state + middleware),
 │                      #   views.py (build_state: the JSON state object), charts.py (the chart
 │                      #   window/range hub views.py re-exports), xvb_views.py (XvB, earnings
-│                      #   and top-bar badges), infra_views.py (host, rig, energy, proxy,
-│                      #   Tari and sync sections), series_views.py (share health, blocks,
+│                      #   and top-bar badges), paused_badge.py (the "Mining paused here" line),
+│                      #   infra_views.py (host, rig, energy, proxy,
+│                      #   Tari and sync sections; logs as "WebViews" like views.py),
+│                      #   worker_windows.py (Workers 1m/10m cells), series_views.py (share health, blocks,
 │                      #   payouts, disk growth, XvB history, hashrate and cadence),
 │                      #   templates/index.html (static shell),
 │                      #   static/ (Preact app + dashboard.css + vendored libs)
@@ -71,7 +101,7 @@ It is an installable package (`pyproject.toml`): all internal imports are absolu
 uv sync --locked --extra test
 ```
 
-Requests keeps its SOCKS support. The dependency metadata requires urllib3 2.8.0 or
+Requests keeps its SOCKS support. The dependency metadata requires urllib3 2.8.1 or
 newer for HTTPS proxy TLS isolation and bounded chunk-size parsing; `uv.lock` pins
 the installed version. Regenerate the lock when changing dependency requirements.
 

@@ -1,38 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Appliance reset domain (#1105 Phase 1, appliance lane): the two-tier reset, and the boot-time
-# wipe that carries out its heavier half. config-reset clears the operator's configuration and the
-# rendered files that came from it while leaving the chain data alone, because re-running setup must
-# not cost a resync; factory-reset does not wipe anything itself but arms a marker the next boot
-# acts on, and refuses outright anywhere that is not an appliance. pithead-data-reset is that next
-# boot: it decides reformat-versus-skip fail-safe, so a wedged /data can be recovered without a
-# healthy one ever being destroyed by a misread, it leaves evidence behind that the wipe really
-# happened rather than reporting success from a no-op (#1062), and it resolves the partition to
-# operate on by PARTLABEL on the disk actually booted from, never by a bare label that a second
-# disk could answer for (#926). Sourced by tests/stack/run.sh.
-#
-# $WALLET IS SEEDED BELOW — do not delete it as redundant. The config-reset section writes a
-# config.json and reads $WALLET to do it, but nothing in this file calls either sandbox builder.
-# lib.sh sets WALLET only inside build_val_sandbox and build_control_sandbox, as a defaulted
-# assignment, which retires the coupling for anything that CALLS a builder and does nothing at all
-# for anything that does not. This file calls neither, so without the seed it cannot be sourced on
-# its own under set -u. The seed defaults, so an ambient value still wins, and it falls back to
-# lib.sh's checksum-valid dummy — never a real address.
-#
-# Three names look like the same hazard on a first pass and are not. $VALID_PRIMARY — the fallback
-# in the seed line above — and $VALID_TARI, which sits on the same printf as $WALLET, are both
-# assigned by lib.sh at top level, so they are genuinely ambient and need no seed of their own; the
-# way to tell them from $WALLET is where lib.sh assigns the name, not how it reads at the call site.
-# $REPAIR_LOG reads as unassigned to a scan anchored at line-start, because it is the second name on
-# an export line inside this file — every read of it here is defaulted in any case.
-#
-# Otherwise: $ROOT, $SANDBOX and $STACK come from the harness as they do for every domain file,
-# along with lib.sh's assert_eq, assert_rc, assert_contains and assert_not_contains. The three
-# functions the reset decision itself is made of — boot_disk_part, data_reset_decision and
-# record_wipe — come from os/overlay/pithead-data-reset, which the sections source for themselves
-# before each call rather than inheriting it from anywhere. Every other name is assigned here.
-
-WALLET="${WALLET:-$VALID_PRIMARY}"
 
 echo "== black-box: config-reset clears config, keeps the chains (appliance two-tier reset) =="
 # A throwaway deployment: config.json + rendered files + data dirs. docker is a noop; the reboot is
@@ -44,7 +11,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' >"$CR/bin/docker"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$CR/bin/sudo"
 chmod +x "$CR/bin/docker" "$CR/bin/sudo"
 seed_cr() {
-    printf '{ "monero":{"mode":"local","wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'"} }\n' "$WALLET" >"$CR/config.json"
+    printf '{ "monero":{"mode":"local","wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'"} }\n' "$CFG_VECTOR_XMR" >"$CR/config.json"
     printf 'DEPLOYMENT_COMPLETED=true\nHOST_IP=box.lan\n' >"$CR/.env"
     : >"$CR/Caddyfile"
     printf 'pithead\n' >"$CR/machine-role" # every provisioned machine gets one (#2347), not just rigs
@@ -75,6 +42,12 @@ assert_eq "config-reset KEEPS the monero chain" "$([ -f "$CR/data/monero/blockch
 assert_eq "config-reset KEEPS the Tor onion key" "$([ -f "$CR/data/tor/hostname" ] && echo kept)" "kept"
 assert_eq "config-reset off the appliance does not reboot" "$([ -f "$rebooted" ] || echo no)" "no"
 assert_contains "config-reset hints how to reconfigure" "$out" "firstboot-wizard"
+seed_cr
+printf '#!/usr/bin/env bash\necho "$*" >>"$CR_DOCKER_LOG"\ncase "$1 $2" in "volume ls") echo pithead_tari_wallet_db ;; "volume inspect") echo pithead/tari_wallet_db ;; esac\nexit 0\n' >"$CR/bin/docker"
+: >"$CR/docker.log"
+(cd "$CR" && CR_DOCKER_LOG="$CR/docker.log" PITHEAD_APPLIANCE=0 PITHEAD_REBOOT_CMD=true PATH="$CR/bin:$PATH" ./pithead config-reset -y >/dev/null 2>&1)
+assert_contains "config-reset removes the Tari wallet db volume with .env" "$(cat "$CR/docker.log")" "volume rm pithead_tari_wallet_db"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$CR/bin/docker"
 # On the appliance: same wipe, but it reboots into first-boot setup.
 seed_cr
 rm -f "$rebooted"
@@ -129,6 +102,17 @@ out=$(cd "$FR" && PITHEAD_APPLIANCE=1 PITHEAD_PRESEED_DIR="$FR/esp" PITHEAD_REBO
 assert_rc "factory-reset succeeds" "$?" "0"
 assert_eq "factory-reset arms the ESP marker AND reboots" \
     "$([ -f "$marker" ] && [ -f "$rebooted" ] && echo armed-and-rebooting)" "armed-and-rebooting"
+rm -f "$marker"
+out=$(cd "$FR" && PITHEAD_APPLIANCE=1 PITHEAD_PRESEED_DIR="$FR/esp" PITHEAD_REBOOT_CMD=false PATH="$FR/bin:$PATH" ./pithead factory-reset -y 2>&1)
+assert_contains "failed reboot after factory-reset says the reset was not done" "$out" "factory reset was NOT done"
+assert_eq "failed reboot after factory-reset disarms the marker" "$([ -f "$marker" ] || echo none)" "none"
+printf '#!/bin/sh\ncase "$*" in *pithead-reset*) exit 1 ;; esac\nexec /bin/rm "$@"\n' >"$FR/bin/rm"
+chmod +x "$FR/bin/rm"
+out=$(cd "$FR" && PITHEAD_APPLIANCE=1 PITHEAD_PRESEED_DIR="$FR/esp" PITHEAD_REBOOT_CMD=false PATH="$FR/bin:$PATH" ./pithead factory-reset -y 2>&1)
+rm -f "$FR/bin/rm"
+assert_contains "a marker that cannot be removed after a failed reboot is reported as still armed" "$out" "next boot WILL erase /data"
+assert_eq "that marker is still on the ESP" "$([ -f "$marker" ] && echo armed)" "armed"
+rm -f "$marker"
 # ESP not writable: refuse loudly, reboot nothing (a box that quietly did nothing is the trap).
 rm -f "$rebooted"
 out=$(cd "$FR" && PITHEAD_APPLIANCE=1 PITHEAD_PRESEED_DIR="$FR/no-such-esp" PITHEAD_REBOOT_CMD="touch $rebooted" PATH="$FR/bin:$PATH" ./pithead factory-reset -y 2>&1) || true

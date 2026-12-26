@@ -2,7 +2,7 @@
 # Pure guest-proof controls against the generated CLI; no containers or SSH.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-export TMPDIR="${TMPDIR:-${RUNNER_TEMP:?}}"
+export TMPDIR="${TMPDIR:-${RUNNER_TEMP:-/tmp}}"
 work=$(mktemp -d "${TMPDIR:?}/tor-recovery-refusal-selftest.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 echo '== guest healthy Tor recovery refusal controls =='
@@ -67,6 +67,29 @@ for failure in read parse; do
     fi
     unset SUDO_STATE_READ_FAIL STATE_PARSE_ERROR
 done
+exec 8>>"$work/stack/.pithead.lock"
+flock 8
+bash "$work/guest.sh" >"$work/lock-released" 2>&1 8>&- &
+guest_pid=$!
+while kill -0 "$guest_pid" 2>/dev/null && ! grep -Fq 'lock held (exit 75); retrying' "$work/lock-released"; do sleep 0.1; done
+flock -u 8
+wait "$guest_pid" || {
+    cat "$work/lock-released" >&2
+    exit 1
+}
+grep -Fq 'lock held (exit 75); retrying' "$work/lock-released"
+grep -Fq 'PASS: guest healthy Tor recovery check' "$work/lock-released"
+flock 8
+sed 's/-ge 25 /-ge 2 /' "$work/guest.sh" >"$work/guest-short.sh"
+if bash "$work/guest-short.sh" >"$work/lock-stuck" 2>&1 8>&-; then exit 1; fi
+grep -Fq 'healthy Tor recovery check exits 75, expected 1' "$work/lock-stuck"
+exec 8>&-
+sed "2i\\
+if [ \"\${1:-}\" = tor-recover ] \&\& [ ! -e '$work/failed-once' ]; then touch '$work/failed-once'; exit 17; fi" \
+    "$ROOT/pithead" >"$work/stack/pithead"
+if bash "$work/guest.sh" >"$work/other-exit" 2>&1; then exit 1; fi
+grep -Fq 'healthy Tor recovery check exits 17, expected 1' "$work/other-exit"
+cp "$ROOT/pithead" "$work/stack/pithead"
 rm "$work/stack/tor/state"
 if bash "$work/guest.sh" >"$work/missing-state" 2>&1; then exit 1; fi
 
@@ -74,8 +97,9 @@ if bash "$work/guest.sh" >"$work/missing-state" 2>&1; then exit 1; fi
 eval "$(sed -n '/^_phase_provision_initial_body() {/,/    # The fresh-chain sync gate/p' "$ROOT/tests/os/phases/provision-initial.sh" | sed '$d')
 }"
 # shellcheck disable=SC2034 # The extracted provisioning function reads these globals.
-SERIAL="$work/serial" SCRIPT_DIR="$ROOT/tests/os" jar="$work/jar" ip=fixture
+SERIAL="$work/serial" SSH_ERR="$work/ssh-err" SCRIPT_DIR="$ROOT/tests/os" jar="$work/jar" ip=fixture
 printf 'pit-FIXTUR\n' >"$SERIAL"
+source "$ROOT/tests/os/lib/redact-addr.sh"
 info() { :; }
 ok() { printf '%s\n' "$*" >>"$work/rows"; }
 bad() { printf '%s\n' "$*" >>"$work/failed-rows"; }
@@ -86,6 +110,7 @@ _wait_setup_page() { :; }
 phase_wizard_redirect() { :; }
 stage_dashboard_exposure_addresses() { :; }
 provision_node_preflight() { :; }
+provision_node_preflight_accepts_reserved_name() { :; }
 provision_setup_failure_recovery() { :; }
 provision_browser_submit() { echo 200; }
 wizard_miner_connection_card_valid() { :; }
@@ -106,11 +131,12 @@ _ssh() {
     'timeout 40 bash -s')
         [ "$SSH_TIMEOUT" = 45 ] && [ -s "$work/settled" ] || return 91
         cat >"$work/streamed-script"
+        [ "$guest_rc" = 0 ] || printf 'FAIL: healthy Tor recovery check exits 75, expected 1 TOKEN=hidden\n' >"$SSH_ERR"
         return "$guest_rc"
         ;;
     esac
 }
-for guest_rc in 0 17; do
+for guest_rc in 0 1 124; do
     rm -f "$work/rows" "$work/failed-rows" "$work/settled" "$work/streamed-script"
     _phase_provision_initial_body
     cmp "$ROOT/tests/os/tor-recovery-refusal-guest.sh" "$work/streamed-script"
@@ -118,7 +144,8 @@ for guest_rc in 0 17; do
         grep -Fq 'guest healthy Tor recovery refusal exits 1' "$work/rows"
         [ ! -e "$work/failed-rows" ]
     else
-        grep -Fq 'guest healthy Tor recovery refusal proof failed' "$work/failed-rows"
+        grep -Fq "refusal proof failed (#3262): exit $guest_rc, guest stderr: FAIL: healthy Tor recovery check exits 75, expected 1" "$work/failed-rows"
+        if grep -Fq 'TOKEN=hidden' "$work/failed-rows"; then exit 1; fi
         if grep -Fq 'guest healthy Tor recovery refusal exits 1' "$work/rows"; then exit 1; fi
     fi
 done

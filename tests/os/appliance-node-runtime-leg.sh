@@ -178,6 +178,7 @@ _reserved_node_regressions() {
             return
         fi
     done
+    mh=$(remote_node_v4 "$mh") || { bad "the reserved Monero node host has no IPv4 address on this test host" && return 1; }
     live=$(sensitive_live_config) || {
         bad "reserved-node leg NOT exercised: the dashboard never served /api/config"
         return 1
@@ -200,12 +201,10 @@ _reserved_node_regressions() {
         bad "reserved-node fixture could not set p2pool.clearnet host-side"
         return 1
     }
-    # Re-read after the fixture: a proposal built on the stale config would revert clearnet.
     live=$(sensitive_live_config) || {
         bad "dashboard config unreadable after the clearnet fixture"
         return 1
     }
-    # Endpoint and login land through one confirmed proposal (#2333/#2367).
     proposed=$(remote_node_proposal "$live" "$mh" "$rpc" "$zmq" "$mu" "$mp" "$th" "$grpc") || {
         bad "reserved-node proposal could not be constructed"
         return
@@ -218,8 +217,8 @@ _reserved_node_regressions() {
     status=$(printf '%s' "$preview" | jq -r '.status // "unreadable"')
     destructive=$(printf '%s' "$preview" | jq -r '.destructive // false')
     approval_required=$(printf '%s' "$preview" | jq -r '.approval_required // false')
-    mh_shown=$(printf '%s' "$preview" | jq -e --arg mh "$mh" 'any(.preview_values[]?; .key == "monero.remote.host" and .new == $mh)' >/dev/null 2>&1 && echo true || echo false)
-    th_shown=$(printf '%s' "$preview" | jq -e --arg th "$th" 'any(.preview_values[]?; .key == "tari.remote.host" and .new == $th)' >/dev/null 2>&1 && echo true || echo false)
+    mh_shown=$(endpoint_shown "$preview" "$live" monero "$mh" && echo true || echo false)
+    th_shown=$(endpoint_shown "$preview" "$live" tari "$th" && echo true || echo false)
     login_warned=true
     if [ -n "$mu" ] && ! printf '%s' "$preview" | jq -e 'any(.changes[]?; .key == "MONERO_NODE_USERNAME" and .flag == "CONFIRM")' >/dev/null 2>&1; then
         login_warned=false
@@ -266,9 +265,7 @@ _reserved_node_regressions() {
         bad "reserved-node audit did not bind the current request and applied status, or carried an approver"
         node_ok=0
     }
-    if ! printf '%s' "$preview" | jq -e --arg mh "$mh" --arg th "$th" '
-        any(.preview_values[]; .key == "monero.remote.host" and .new == $mh) and
-        any(.preview_values[]; .key == "tari.remote.host" and .new == $th)' >/dev/null; then
+    if ! endpoint_shown "$preview" "$live" monero "$mh" || ! endpoint_shown "$preview" "$live" tari "$th"; then
         bad "reserved-node preview omitted an endpoint the operator must see before confirming ($(reserved_node_preview_payload "$preview"))"
         node_ok=0
     fi
@@ -405,9 +402,10 @@ _reserved_node_proposal_scope_self_test() (
     local_node_login_edit() { return 0; }
     dashboard_config_body() { printf '%s' "$1" | jq -c '{config:.}'; }
     reserved_node_clearnet_fixture() { clearnet=true; }
+    remote_node_v4() { [ "$1" = mh ] && printf '192.0.2.7\n'; }
     sensitive_preview() {
         printf '%s' "$1" | jq -e --argjson live "$(sensitive_live_config)" \
-            '.config | del(.monero, .tari) == ($live | del(.monero, .tari))' >/dev/null && out=scoped
+            '.config | .monero.remote.host == "192.0.2.7" and del(.monero, .tari) == ($live | del(.monero, .tari))' >/dev/null && out=scoped
         return 1
     }
     ok() { :; } && bad() { :; } && phase_provision_xvb_routing() { return 1; } # a red leg still restores

@@ -81,10 +81,36 @@ to `data/control/results/egress-status.json`. The dashboard reads that file:
   missing, nothing is shown as blocked, and one `clearnet_exposed` alert goes out. A second alert
   goes out when the check reads enforced again. Run `./pithead up` to reinstall the rules. The
   check never reinstalls them itself, so a flush stays visible until you act on it.
-- **Unverified** (no status file yet, an unreadable ruleset, no check for six minutes, or a file
-  whose fields are not a JSON integer `rc` and a finite JSON number `checked_at`): the panel and
-  badge warn that the state is unverified, and no alert goes out. A malformed file never reads as
-  enforced.
+- **Unverified** (no status file yet, an unreadable ruleset, no check for six minutes, a
+  `checked_at` in the future, or a file whose fields are not a JSON integer `rc` and a finite JSON
+  number `checked_at`): the panel and badge warn that the state is unverified, and no alert goes
+  out. A malformed file never reads as enforced.
+
+The same file carries the log-only host egress audit counters. The audit loads on the appliance and on
+source checkouts; a release-bundle install does not include it, and `doctor` says so. The dashboard
+serves the counters at `GET /api/system/egress-audit` and in `/api/state` as `egress_audit`:
+`{loaded, would_drop, counters, host_violations, unmonitored}`. `loaded` is true only when the audit
+table is present and the check is fresh. `host_violations` equals `would_drop`: the new outbound
+packets counted since the table loaded, other than loopback, replies and, for IPv4, private
+destinations. Despite its name it is not a count of violations. Expected host traffic raises it: time
+sync (`www.debian.org`), release and OS update fetches (`api.github.com`, `github.com`), container image
+pulls (`ghcr.io`, Docker Hub) and local network announcements. Nothing is blocked, and the count alone
+does not show a leak; to check for one, compare your router's connection log with the destinations on
+this page. When the table is not loaded (a release-bundle install, a missing file, a check older than
+six minutes, or a `checked_at` in the future) `unmonitored` is true and the panel says host traffic is
+not observed.
+On the appliance a boot unit loads the table on every boot from the
+map rows of the machine's role: the rig rows when `/data/pithead/machine-role` reads `rig`, the
+appliance rows otherwise. A rig's first boot runs before the wizard writes that file, so it loads the
+appliance rows. RigForge v1.19.0, the release the appliance bakes, does not touch the table in its
+setup pass. A RigForge release with its own loader (rigforge#910) reloads the table in the setup pass
+only when the rig rows render a different table; with the shipped map both roles render the same
+table, so it leaves the table and its counters as they are. The unit writes its load line to the
+journal and the console, so a rig, which turns its journal volatile once it mines, still shows the
+line on its console.
+The **Stack Topology & Egress** panel draws three host-OS nodes (time sync, OS and
+release fetches, image pulls) outside the stack. Their edges show as allowlisted clearnet when the
+audit is loaded and as Unverified otherwise, never as Tor. The count does not change the summary line.
 
 Opting out with `network.tor_egress_firewall: false` removes the timer. If a removal step fails
 (stopping the timer, deleting its unit files, or reloading systemd), `apply` names the step and
@@ -101,7 +127,7 @@ other interface untouched. If a v6 subnet is present but the bridge interface ca
 
 - Needs root (the firewall rules), like the GRUB/HugePages steps; removed at `pithead down`. The
   DIY boot unit stays through `down` and is removed by `uninstall` or by opting out.
-- Opt out with `network.tor_egress_firewall: false` (then routing falls back to per-app config only).
+- Opt out with `network.tor_egress_firewall: false` on a DIY install (then routing falls back to per-app config only, and `doctor` says only Tor-routed commands are claimed). The appliance rejects the setting on edit and apply; a config that already holds it boots with the firewall enforced and a `doctor` warning.
 - The accepted destinations are the private ranges only: `10.0.0.0/8`, `172.16.0.0/12`,
   `192.168.0.0/16`, and `100.64.0.0/10` (CGNAT, so Tailscale addresses work). A remote Monero or
   Tari node must sit in one of them — a node at a public IP is dropped with everything else, by
@@ -109,7 +135,7 @@ other interface untouched. If a v6 subnet is present but the bridge interface ca
 - The host-networked dashboard and caddy aren't on the bridge; the dashboard's external calls go
   over the Tor SOCKS (`socks5h`, [#163](#runtime-egress)/#224), except for configured remote
   nodes. With `tari.mode: remote` the dashboard reads that node over gRPC directly; with
-  `monero.mode: remote` it probes the configured RPC directly. Both are un-proxied,
+  `monero.mode: remote` it probes the configured RPC directly, at a private IP address only. Both are un-proxied,
   like p2pool's remote-node connections.
 - Verify it live with [`tests/integration/benchmarks/bench-verify-egress.sh`](../tests/integration/benchmarks/bench-verify-egress.sh): the `tor` arm requires zero app-container public connections, while `p2pool-choice` requires P2Pool peers and zero other app dials. It names each connection as an outbound dial or an inbound client on a published port.
 
@@ -119,7 +145,7 @@ Compose project. At boot, the LAN guard runs first and Pithead reinstalls the eg
 its LAN-port jumps before starting containers, so the guard's return path still reaches the DROP.
 Until the host attests a selected first sync's Tor transition, a failed live firewall readback
 prevents Compose startup. A selected
-P2Pool or XvB exception also refuses startup on refresh failure; after a choice is disabled, its
+P2Pool, XvB or donation exception also refuses startup on refresh failure; after a choice is disabled, its
 marker keeps that refusal through firewall opt-out until an enabled refresh proves the stale rule
 gone. Ordinary startup retains the firewall warning. Before Docker creates its first network,
 the absent `FORWARD` jump is allowed only when Docker confirms the mining network is absent and no
@@ -195,32 +221,43 @@ What the running stack sends to the internet, connection by connection.
 | Dashboard **XvB stats** fetch | `xmrvsbeast.com` | your Monero **wallet** (no longer your IP) | ✅ Tor (`socks5h`, #163) | on, only if XvB enabled | `XVB_ENABLED=false` stops it |
 | Dashboard **XvB raffle registration** (#263) | `xmrvsbeast.com` | your Monero **wallet** (no longer your IP) | ✅ Tor (`socks5h`, same path as the stats fetch) | on, only if XvB enabled; fires once you have a PPLNS share | `XVB_ENABLED=false`, or set `XVB_SUBMIT_URL` to a disable sentinel (`off`), to stop it |
 | Dashboard **XvB winners fetch** (raffle-wins display) | `xmrvsbeast.com` | nothing — the winners file is public and the request carries no wallet | ✅ Tor (`socks5h`, same path as the stats fetch) | on, only if XvB enabled | `XVB_ENABLED=false` stops it |
-| **XvB donation mining** (only while donating) | `na.xmrvsbeast.com:4247` via Tor | — | ✅ **Tor** (per-pool `socks5`, DNS proxy-side) by default (#166) | on while donating | opt out with `xvb.tor: false` (exposes IP for max yield); `xvb.enabled: false` stops it entirely |
+| **XvB donation mining** (only while donating) | `eu.xmrvsbeast.com:4247` via Tor | — | ✅ **Tor** (per-pool `socks5`, DNS proxy-side) by default (#166) | on while donating | opt out with `xvb.tor: false` (exposes IP for max yield); `xvb.enabled: false` stops it entirely |
 | Dashboard **XvB warm-standby pull** (#249) | the primary stack you named | nothing about you — the primary sees a **Tor exit**, not your IP | ✅ Tor (`socks5h`) for an onion or any source not provably private; only a private, loopback or link-local IP *literal* dials direct as a LAN hop (a hostname can't be proven private without DNS, so it rides Tor) | opt-in (`xvb.standby.source`; off until set) | unset `xvb.standby.source` to stop it |
 | Dashboard **update check** (#224, plus the per-worker RigForge badge #596) | `api.github.com` | nothing about you — GitHub sees a **Tor exit**, not your IP; the RigForge check sends no rig versions, it only reads the latest release | ✅ Tor (`socks5h`) | **on** | `dashboard.check_for_updates: false` opts out of both; cached, fails silently offline |
 | **Caddy** TLS (dashboard HTTPS) | local only | — | n/a — `tls internal`, **no ACME / no external CA** | on | clean (no egress) |
 | **Telegram** bot (#121) | `api.telegram.org` | nothing about you — Telegram sees a **Tor exit**, not your IP | ✅ **always** Tor (`socks5h`, #340) | **off** | opt-in; both the alert sends and the command poll ride Tor |
 | Dashboard **Healthchecks** ping (#79) | `hc-ping.com` (or self-hosted) | nothing about you — the endpoint sees a **Tor exit**, not your IP | ✅ **always** Tor (`socks5h`) | opt-in (set `healthchecks.ping_url`; off until set) | the ping URL must be Tor-reachable (hosted, public, or an onion self-hosted instance) — there is no clearnet mode |
 | Dashboard **price feed** (#520) | `api.coingecko.com` | nothing about you — CoinGecko sees a **Tor exit**, not your IP | ✅ **always** Tor (`socks5h`) | **off** | opt-in (`dashboard.energy.price_feed: true`); fetches the XMR + XTM spot prices every 15 min; fails silently, static config prices are the fallback |
-| Dashboard **Tor egress probe** (#424) | `www.google.com/generate_204` and `www.cloudflare.com/cdn-cgi/trace` | No account identifier; each endpoint sees a distinct Tor exit circuit, not your IP | ✅ **always** Tor (`socks5h` with a fresh SOCKS username) | **off** | Opt-in (`tor.auto_heal: true`); failed egress is corroborated on a second circuit and target. Bounded NEWNYM requests precede one possible Tor restart. For saturated history, the final action instead invokes host-gated state recovery: it backs up state and resets guards only with the exact signature, corroborating evidence, onion identity checks, the mutation lock and a six-hour cooldown. DIY stays opt-in; appliances enable auto-heal when absent. |
-| Dashboard **Tari explorer reference** (#2464) | `textexplore.tari.com` (or `tari.explorer_url`) | nothing about you — the explorer sees a **Tor exit**, not your IP, and the request carries no address or height | ✅ **always** Tor (`socks5h`) | **on** while Tari is local or remote | once an hour; the explorer's tip is the one height that is not your node's own opinion, so it is what catches a node on a dead fork. A blank `tari.explorer_url` turns it off; a failed fetch contributes nothing to the verdict |
-| **Webhook / ntfy** alert sinks (#380) | your configured URLs | alert texts; the endpoint sees a **Tor exit**, not your IP | ✅ Tor (`socks5h`) by default | opt-in (set `notifications.webhooks` / `notifications.ntfy.url`; off until set) | `notifications.tor: false` is the LAN carve-out (Tor exits can't reach private addresses) — with it, a **clearnet** endpoint sees your host IP on every alert |
+| Dashboard **Tor egress probe** (#424) | `www.google.com/generate_204` and `www.cloudflare.com/cdn-cgi/trace` | No account identifier; each endpoint sees a distinct Tor exit circuit, not your IP | ✅ **always** Tor (`socks5h` with a fresh SOCKS username) | **off** | Opt-in (`tor.auto_heal: true`); failed egress is corroborated on a second circuit and target. Bounded NEWNYM requests precede a host-gated state reset and then one possible Tor restart. The reset backs up state and resets guards only with a reset reason, corroborating evidence, onion identity checks, the mutation lock and a six-hour cooldown. DIY stays opt-in; appliances enable auto-heal when absent. |
+| Dashboard **Tari explorer reference** (#2464) | `textexplore.tari.com` (or `tari.explorer_url`) | nothing about you — the explorer sees a **Tor exit**, not your IP, and the request carries no address or height | ✅ **always** Tor (`socks5h`) | **on** while Tari is local or remote | once an hour; the explorer's tip is the one height that is not your node's own opinion, so it is what catches a node on a dead fork. A blank `tari.explorer_url` turns it off; a failed fetch keeps the last good tip for up to two intervals (then drops it), so a retained tip still contributes but never produces a false red |
+| **Webhook / ntfy** alert sinks (#380) | your configured URLs | alert texts; the endpoint sees a **Tor exit**, not your IP | ✅ Tor (`socks5h`), except a private IP literal host | opt-in (set `notifications.webhooks` / `notifications.ntfy.url`; off until set) | a URL whose host is a private or loopback IP literal (RFC 1918, `100.64/10`, `fc00::/7`, `127.0.0.0/8`, `::1`) is posted directly because Tor exits can't reach private addresses; a LAN webhook given by hostname now goes through Tor and must be changed to its IP literal |
+| Appliance **time sync** (`systemd-timesyncd`) | the NTP server your router announces, otherwise Debian's pool (`0.debian.pool.ntp.org` to `3.debian.pool.ntp.org`, UDP 123) | **your real IP**, to the time server | ❌ clearnet | on (appliance only) | — |
+| Appliance **time fallback** (`htpdate` at first boot and setup again) | `www.debian.org` (plain HTTP, port 80) | **your real IP**, to that server | ❌ clearnet | only while the clock is not NTP-synchronized (appliance only) | — |
 
 `socks5h` (used for the XvB stats fetch) routes DNS resolution through Tor too, so the hostname isn't
 resolved on the clearnet either. The host-networked dashboard reaches the bridge's Tor SOCKS at
 `172.28.0.25:9050`.
 
-A remote node given as a hostname (`monero.remote.host` or `tari.remote.host`) is the exception:
+The shared HTTP helper refuses to connect directly (#4146): unless the URL's host is a private IP
+literal — loopback, RFC 1918, link-local, CGNAT `100.64.0.0/10`, IPv6 `::1`, or ULA `fc00::/7` — the
+request must carry a usable proxy for its scheme, and the refusal raises before any socket opens. A
+hostname is never a private literal; it can't be proven private without a DNS lookup. An IPv4-mapped
+IPv6 literal is judged by its embedded IPv4 address. A call without a proxy for both `http` and `https`
+never follows redirects, so a redirect cannot leave the proxy. `TOR_SOCKS_PROXY`
+is a required setting: with it empty or unset the dashboard refuses to start, and every Tor-routed
+fetch above reports a failure instead of silently reaching the endpoint over the host IP.
+
+A remote Tari node given as a hostname (`tari.remote.host`) is the exception, and so is a Monero node
+that an older release stored by name (`monero.remote.host` now accepts only a private IP address):
 p2pool's socat bridge (above) only moves the TCP connection itself off the SOCKS5 proxy, so the
 DNS lookup that turns that hostname into an IP still happens on the clearnet, via the container's
 own resolver — same exposure as any of the closed clearnet DNS lookups above, but this one has no
 toggle. Use an IP literal instead if that lookup itself is a concern.
 
 The dashboard's egress panel classifies the alert-sink carve-out by what it can prove from the
-config alone: with `notifications.tor: false`, the sinks show as **local** — not a counted leak —
+config alone: the sinks show as **local** — not a counted leak —
 only when every configured endpoint is a private or loopback IP literal, since such a POST never
-leaves your network. A hostname can't be proven private without a DNS lookup, so a hostname
-endpoint with Tor off counts as **clearnet**, a real leak.
+leaves your network. Any other endpoint, hostnames included, is shown as **Tor**.
 
 The topology diagram moves a remote monerod or Tari node outside the host zone and shows both
 gRPC/RPC hops to it without expanding the internal mesh. A private, loopback or link-local IP
@@ -246,19 +283,21 @@ network can read it. LAN means only that the traffic does not reach the internet
 
 ## Build / setup-time egress
 
-These run once, at install or `pithead apply`, and inherently reveal your IP to the host you
-download from. They cannot be Tor-routed transparently, but they are integrity-pinned so a network
-attacker can't substitute what you receive.
+These run at install, `pithead apply` or an upgrade, except the image signature read, which a release
+install repeats at each start. They inherently reveal your IP to the host you download from. They
+cannot be Tor-routed transparently, but they are integrity-pinned so a network attacker can't
+substitute what you receive.
 
 | What | Destination | When |
 |---|---|---|
 | Source clone / release bundle | `github.com` | install / update (`git checkout vX.Y.Z` or downloading the release bundle) |
 | Component binaries (monerod / p2pool / xmrig-proxy) | `downloads.getmonero.org`, `github.com` | **image build only** — verified against a published **SHA256** / checksum. A release install *pulls* prebuilt images instead, so it never runs these. |
-| Container images | **`ghcr.io`** (the `pithead-*` images, #44), `quay.io` (Tari), Docker Hub (caddy, socket-proxy) | image **pull** on a release install / `pithead upgrade`, or build from source. All pinned by **`@sha256:` digest** (#135). |
+| Container images | **`ghcr.io`** (the `pithead-*` images, #44), `quay.io` (Tari), Docker Hub (caddy, socket-proxy) | image **pull** on a release install / `pithead upgrade`, or build from source. All pinned by **`@sha256:` digest** (#135). A release install also reads the `pithead-*` image signatures from `ghcr.io` each time the stack starts, even when the images are already on the machine. |
+| Signature trust data | `tuf-repo-cdn.sigstore.dev` | only when `install.sh` finds a `cosign` program already installed on the host, and once on a one-click upgrade from 2.0.4 or earlier |
 
 Mitigation: run the install/build behind a VPN or with `torsocks`, or pre-pull the images and clone
 on another machine and copy them over. The downloads are pinned (SHA256 + image digests), so the
-risk is the one-time IP disclosure, not tampering.
+risk is the IP disclosure, not tampering. Pre-pulling the images does not stop the signature read.
 
 ---
 
@@ -304,9 +343,27 @@ the loss is uncles/late shares, not rejects; see the box above), and `--no-clear
 peer set to onion-only. The Tor-by-default flip was gated on that benchmark, which is why it's a v1.1
 change (#165), not a v1.0 default. The opt-out works with the default egress firewall on (#2790).
 
+### Pithead project donations
+
+Hashpower donation is unavailable while the image’s destination fields are empty, and no
+project-donation egress appears in the egress list or the topology view. Once a destination is
+baked in, both views list the route: inactive while `donation.enabled` is off, and over Tor when it
+is on (Tor is the default route). With `donation.tor: false`, a clearnet destination is dialled over
+clearnet. The summary shows that as your chosen exposure, never a leak, and the route rides the same
+scoped xmrig-proxy firewall exemption as the XvB opt-out (see
+[XvB donation mining](#xvb-donation-mining-166---tor-by-default)). An onion destination cannot be
+reached over clearnet, so with `donation.tor: false` both views show it inactive and labelled
+"onion endpoint unreachable while donation.tor is false", with no exposure claim. The CLI still
+opens the xmrig-proxy donation exemption in that state, even though no clearnet destination uses
+it (#4875). The topology view
+draws the project donation in its own lane beside the XvB donation, so each edge keeps its own
+colour and tooltip. The summary line lists every applicable warning together: clearnet leaks, each
+clearnet route you chose, and the count of unverified paths.
+See [Project donations](donation.md) for the baked destination and its validation contract.
+
 ### XvB donation mining (#166) — ✅ Tor by default
 
-When the optimizer donates to XMRvsBeast (XvB), it points the proxy at `na.xmrvsbeast.com:4247`. As
+When the optimizer donates to XMRvsBeast (XvB), it points the proxy at `eu.xmrvsbeast.com:4247`. As
 of v1.1 that connection routes through Tor by default: `algo_service` sets a per-pool `socks5` on the
 XvB pool object it pushes to xmrig-proxy (the pool's DNS is resolved proxy-side, like the stats fetch
 in #163), so donation mining no longer exposes your home IP. No action needed.
@@ -315,7 +372,11 @@ Opt out for maximum yield (stratum-over-Tor adds latency that can raise rejected
 hashrate): set `xvb.tor: false` and re-run `./pithead apply`; the donation connection then dials
 direct. The firewall exempts only xmrig-proxy while XvB is enabled and this choice is active;
 switching Tor back on or disabling XvB removes the exemption at apply. The XvB pool sees your
-home IP while donating. To stop the egress entirely instead, disable XvB (`"xvb": { "enabled": false }`), which also
+home IP while donating. The exception is per container address, not per destination, so while it
+is active it also opens whatever else xmrig-proxy dials directly. The same holds for the project
+donation: with `donation.enabled` true and `donation.tor` false, the firewall exempts xmrig-proxy
+(the same address, one rule even when both choices are active) and the project endpoint sees your
+home IP; each choice keeps its own boot marker, so turning one off leaves the other's exemption. To stop the egress entirely instead, disable XvB (`"xvb": { "enabled": false }`), which also
 stops the (already Tor-routed, #163) stats fetch.
 
 > NOTE: the xmrig-proxy dev-fee `--donate-level` is pinned to `0` by default (`proxy.donate_level`,
@@ -350,7 +411,7 @@ switch, or the exposure banner keeps warning about a sync that isn't happening.
 
 | | Tor-only (default) | Clearnet initial sync (opt-in) |
 |---|---|---|
-| **Monero** P2P | over Tor (`proxy=172.28.0.25:9050`) | **direct to clearnet seed nodes** (proxy line dropped), `out-peers` 48 → **32** + P2Pool v4.18's recommended **priority nodes** (`p2pmd.xmrvsbeast.com`, `nodes.hashvault.pro`) for fast, reliable sync |
+| **Monero** P2P | over Tor (`proxy=172.28.0.25:9050`) | **direct to clearnet seed nodes** (proxy line dropped), `out-peers` 24 → **32** + P2Pool v4.18's recommended **priority nodes** (`p2pmd.xmrvsbeast.com`, `nodes.hashvault.pro`) for fast, reliable sync |
 | **Monero** tx broadcast | over Tor (`tx-proxy=`) | **still over Tor** — unchanged |
 | **Tari** transport | Tor SOCKS (`type = "socks5"`) | **TCP** (`type = "tcp"`) |
 | **Tari** seeds | onion `peer_seeds`, `dns_seeds = []` | **`dns_seeds = ["seeds.tari.com"]`** (onion seeds are unreachable without Tor), onion `public_addresses` dropped |
@@ -379,7 +440,8 @@ be explicitly opted into.
 
 The [fail-closed egress firewall](#enforced-fail-closed-not-just-configured-270) admits direct IPv4
 egress from the selected node's own container during first sync, from P2Pool when
-`p2pool.clearnet` is true, and from xmrig-proxy when XvB is enabled with `xvb.tor` false.
+`p2pool.clearnet` is true, and from xmrig-proxy when XvB is enabled with `xvb.tor` false or
+the project donation is enabled with `donation.tor` false.
 Every other container stays restricted, and the IPv6 backstop remains in place.
 The host checks that the node's live `ACCEPT` is scoped to its address and precedes the subnet's
 blocking `DROP`; a broad or later exception does not count as active. The chosen node gets
@@ -468,7 +530,7 @@ single-purpose appliance. One consequence is worth recording explicitly:
   host verifies the live Tor daemon and firewall rules.
 - [ ] Run the initial install/build behind a VPN or `torsocks`.
 - [ ] Telegram (#121) and Healthchecks (#79) both always run over Tor (Telegram sees only a Tor exit, #340), so either is safe to enable — for Healthchecks, make sure its ping URL is Tor-reachable (hosted `hc-ping.com`, or an onion/public self-hosted instance).
-- [ ] Webhook/ntfy alert sinks (#380) ride Tor by default too; leave `notifications.tor` on unless every configured endpoint is on your own network — with it off, clearnet endpoints see your host IP on every alert.
+- [ ] Webhook/ntfy alert sinks (#380) ride Tor too, except a URL whose host is a private IP literal; a LAN webhook given by hostname must be changed to its IP.
 - [ ] Run `./pithead doctor`; it surfaces the public-IP exposure check among its diagnostics.
 
 ---

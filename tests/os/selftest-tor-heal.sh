@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Pure harness controls: no containers, guests or network service.
 set -euo pipefail
-export TMPDIR="${TMPDIR:-${RUNNER_TEMP:?}}"
+export TMPDIR="${TMPDIR:-${RUNNER_TEMP:-/tmp}}"
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 work=$(mktemp -d "${TMPDIR:?}/tor-heal-selftest.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -65,7 +65,7 @@ STUB
     gateway=192.0.2.1
     eval "$(sed -n '/^configure() {/,/^}/p' "$ROOT/tests/os/tor-heal-guest.sh")"
     configure false
-    jq -e '.tor.auto_heal == false and .notifications.tor == false' config.json >/dev/null
+    jq -e '.tor.auto_heal == false and (.notifications | has("tor") | not)' config.json >/dev/null
     configure true
     jq -e '.tor.auto_heal == true and (.notifications.webhooks | length == 1)' config.json >/dev/null
 )
@@ -86,8 +86,8 @@ printf 'apply completed\n'
 STUB
     chmod +x pithead
     printf 'omitted-log-prefix\n' >"$work/diagnostic.log"
-    head -c 5000 /dev/zero | tr '\0' x >>"$work/diagnostic.log"
-    printf '\nretained-log-tail\n' >>"$work/diagnostic.log"
+    head -c 5000 /dev/zero | tr '\0' _ >>"$work/diagnostic.log"
+    printf '\nretained-log-tail --wallet 4%s\n' "$(head -c 94 /dev/zero | tr '\0' A)" >>"$work/diagnostic.log"
     # shellcheck disable=SC2034 # extracted restore() reads this guest global.
     sink_started=$3
     systemctl() {
@@ -99,7 +99,7 @@ STUB
         if [ "$*" = 'compose stop tor' ]; then return "$stop_rc"; fi
     }
     stop_rc=$2
-    eval "$(sed -n '/^restore() {/,/^}/p' "$ROOT/tests/os/tor-heal-guest.sh")"
+    eval "$(sed -n '/^scrub() {/p;/^restore() {/,/^}/p' "$ROOT/tests/os/tor-heal-guest.sh")"
     trap restore EXIT
     exit "$1"
 )
@@ -111,6 +111,8 @@ grep -q 'Guest restoration exit: 0; original exit: 17' "$work/restore-original-f
 grep -q 'Guest command log: restore.log' "$work/restore-original-failure"
 grep -q 'retained-log-tail' "$work/restore-original-failure"
 if grep -q 'omitted-log-prefix' "$work/restore-original-failure"; then exit 1; fi
+if grep -q 'AAAAAAAAAAAAAAAAAAAA' "$work/restore-original-failure"; then exit 1; fi
+grep -q '\[redacted-address\]' "$work/restore-original-failure"
 [ ! -e "$work/restore-17-0/sink-stopped" ]
 if restore_case 0 19 1 >"$work/restore-failure"; then exit 1; else [ "$?" = 1 ]; fi
 grep -q 'Guest restoration exit: 1; original exit: 0' "$work/restore-failure"
@@ -122,6 +124,35 @@ sink_stop_rc=21
 if restore_case 0 0 1 >"$work/restore-sink-failure"; then exit 1; else [ "$?" = 1 ]; fi
 grep -q 'Guest restoration exit: 1; original exit: 0' "$work/restore-sink-failure"
 unset sink_stop_rc
+poison_case() (
+    mode=$1
+    data="$work/poison-$mode"
+    work="$work/poison-$mode"
+    mkdir -p "$work"
+    printf 'TotalBuildTimes 42\nCircuitBuildTimeBin 60000 7\nData 1\n' >"$work/original-state"
+    docker() {
+        case "$*" in
+        'compose stop tor') return 0 ;;
+        'compose start tor')
+            if [ "$mode" = repaired ]; then
+                printf 'TotalBuildTimes 5\nCircuitBuildTimeBin 60000 5\n' >"$data/state"
+            fi
+            ;;
+        'exec tor sh -c '*) printf '250 OK\r\n250 OK\r\n' ;;
+        *) return 0 ;;
+        esac
+    }
+    sleep() { :; }
+    eval "$(sed -n '/^saturated() {/,/^}/p;/^write_poison() {/,/^}/p;/^poison() {/,/^}/p' "$ROOT/tests/os/tor-heal-guest.sh")"
+    poison
+    saturated "$data/state"
+)
+poison_case repaired
+poison_case preserving
+grep -E '^stage=(recovery-stop|host-recovery)$' "$ROOT/tests/os/tor-heal-guest.sh" |
+    tr '\n' ' ' | grep -qx 'stage=recovery-stop stage=host-recovery '
+grep -Fq 'newnym_applied "$started")" -lt 2' "$ROOT/tests/os/tor-heal-guest.sh"
+
 # Run the actual preamble in a child: failures inside helpers must identify the stage.
 sed '/^cd \/data\/pithead/,$d' "$ROOT/tests/os/tor-heal-guest.sh" >"$work/failure-preamble.sh"
 cat >>"$work/failure-preamble.sh" <<'STUB'
@@ -131,7 +162,13 @@ fail_helper
 STUB
 if bash "$work/failure-preamble.sh" >"$work/failure-stage" 2>&1; then exit 1; fi
 grep -q 'Tor heal guest failed at inside-helper' "$work/failure-stage"
-# The enabled leg must start from a healthy Tor: the disabled leg ends network-disabled (job 2213).
 grep -E '^stage=(observe-disabled|reset-tor|configure-enabled)$' "$ROOT/tests/os/tor-heal-guest.sh" |
     tr '\n' ' ' | grep -qx 'stage=observe-disabled stage=reset-tor stage=configure-enabled '
+tr '\n' ' ' <"$ROOT/dashboard/mining_dashboard/service/health/tor_heal_history.py" |
+    sed 's/"[[:space:]]*"//g' >"$work/heal-texts"
+grep -o 'contains("[^"]*")' "$ROOT/tests/os/tor-heal-guest.sh" | sed 's/^contains("//; s/")$//' | sort -u >"$work/guest-texts"
+[ "$(wc -l <"$work/guest-texts")" -eq 2 ]
+while IFS= read -r text; do
+    grep -Fq "$text" "$work/heal-texts"
+done <"$work/guest-texts"
 echo 'tor-heal harness controls PASS'

@@ -1,51 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Rig/worker domain (#1105 Phase 1, appliance lane): the merge-mining rig's stratum-facing
-# surface and the control channel's per-rig worker-config/worker-upgrade verbs — xmrig-proxy's
-# stratum auth + donate-level knobs (#152/#173), the co-located built-in miner's opt-in announce
-# of the pool URL + stratum secret to a RigForge install (#593), stratum-over-TLS render and the
-# cert lifecycle a rig pins its fingerprint to (#261), and the worker-config/worker-upgrade verbs
-# end to end — fail-closed resolution from the HOST's config.json only, never the intent
-# (#185/#597), the accept/poll/terminal state machine against a stubbed rig control API, the
-# GitHub release-tag derive + anti-beacon throttle, and the rig-refusal/timeout/stale-terminal
-# edges (#597).
-# Sourced by tests/stack/run.sh.
-#
-# Left behind, code-checked (not markers):
-# - The "xmrig-proxy entrypoint: unset password appends no flag" assertion sitting inside
-#   "rotate-secrets failure path" (#378) is a side-effect check of THAT test group, not this
-#   domain — it stays with it, and that group now lives in test-secrets.sh.
-# - The per-worker token-mask pair ("per-worker token mask + host-side restore", legacy
-#   workers.list[], #172/#679/#506 — the 1.x alias is gone) was a NAMED leave-behind here,
-#   deferred to a future $C-sandbox-cluster pass. It has since moved to test-worker-config.sh,
-#   and the control-core cluster it was waiting on was cut into test-control-core.sh by #1105
-#   R12 — so this bullet survives only for the episode below, and for the RETRACTION of it.
-#   RETRACTED (#1105 R12): the mechanism this bullet gave for that episode does NOT reproduce
-#   at the tip. It claimed `./pithead apply -y` on a fresh sandbox writes into
-#   $C/data/control/results/, so a re-derived $C leaked extra result files into the directory a
-#   later malformed-id assertion counts. Four independent re-derivations agree it cannot: every
-#   control_write_result call sits on the run-pending/upgrade/verb/backup paths and none on
-#   apply; the only apply-path write into results/ is os_state_write inside
-#   prepare_control_dirs, gated behind is_appliance(); is_appliance() needs PITHEAD_APPLIANCE=1
-#   or both /etc/rauc/system.conf and /usr/local/sbin/pithead-install, which no sandbox run has;
-#   and lib.sh control_config() writes only $C/config.json. THE RED WAS REAL — the attempt did
-#   take the suite to 2901/1 — but it was never committed, so no tree can settle WHY, and no
-#   replacement mechanism is guessed here in place of the refuted one. The RULE it was cited for
-#   — a pure consumer of the control sandbox must not build a second one — rests on its own
-#   evidence, argued in test-control-core.sh and in the consumer domains own headers.
-#
-# Re-derivations:
-# - $V / $WALLET: lib.sh's build_val_sandbox() sets both; the "config validation" black-box calls
-#   it once, ahead of the stratum/xmrig/miner-announce sections below that read them — that
-#   section lives in test-config.sh, sourced ahead of this file (a generic multi-field validator,
-#   not rig-specific). build_val_sandbox() is idempotent (a fixed $SANDBOX/val path, mkdir -p,
-#   template copies), so calling it again here is a safe no-op re-affirm as currently sourced.
-# - $DOCKER_LOG: the "apply preserves secrets + propagates" black-box sets it ($V/docker.log); it lives
-#   in test-secrets.sh, sourced ahead of this file (a generic multi-key regression, not rig-specific).
-# - The worker-config/worker-upgrade verbs below need no control-sandbox re-derivation at all:
-#   each case builds its own throwaway dir under $SANDBOX and points PITHEAD_CONFIG_FILE at it,
-#   never touching $C — proven by exactly this after-proof once the token-mask pair above was
-#   pulled back out.
 build_val_sandbox
 DOCKER_LOG="$V/docker.log"
 
@@ -53,17 +7,14 @@ echo "== black-box: xmrig-proxy knobs (#152 stratum auth, #173 donate-level) =="
 # stratum_password "auto" generates + persists a stable secret and surfaces it for rigs; an explicit
 # proxy.donate_level propagates verbatim.
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini","stratum_password":"auto"}, "proxy":{"donate_level":1}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini","stratum_password":"auto"}, "proxy":{"donate_level":1}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && DOCKER_LOG="$DOCKER_LOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 sp1="$(run_sourced "$V" env_get_file "$V/.env" PROXY_STRATUM_PASSWORD)"
 case "$sp1" in ?*) ok "stratum_password auto generated a secret" ;; *) bad "stratum_password auto generated a secret" "got empty" ;; esac
 assert_eq "donate-level explicit propagated" "$(run_sourced "$V" env_get_file "$V/.env" PROXY_DONATE_LEVEL)" "1"
 assert_contains "stratum auth surfaced for rigs" "$(run_sourced "$V" announce_stratum_auth 2>&1)" "Stratum authentication is ON"
 
-echo "== unit: announce_local_miner hands off the stratum URL + secret only when opted in (#593) =="
-# The local-miner opt-in surfaces the two values a co-located RigForge install needs (pool URL +
-# stratum secret) and NOTHING else — off by default, loopback when the bind allows it, the bound
-# LAN address when it doesn't (the #593 stratum_bind edge case), and RigForge-owns-tuning stated.
+echo "== unit: announce_local_miner hands off stratum connection details only when opted in (#593) =="
 LM="$SANDBOX/lm"
 mkdir -p "$LM"
 printf 'STRATUM_BIND=0.0.0.0\nSTRATUM_PORT=3333\nPROXY_STRATUM_PASSWORD=s3cr3t\n' >"$LM/.env"
@@ -73,11 +24,12 @@ assert_eq "opt-out prints nothing" "$(run_sourced "$LM" announce_local_miner 2>&
 # Absent block also prints nothing (default false).
 printf '{}' >"$LM/config.json"
 assert_eq "absent local_miner prints nothing" "$(run_sourced "$LM" announce_local_miner 2>&1)" ""
-# Opt-in, 0.0.0.0 bind: loopback URL + the secret + the RigForge-owns-tuning note.
 printf '{"local_miner":{"enabled":true}}' >"$LM/config.json"
 lm_out="$(run_sourced "$LM" announce_local_miner 2>&1)"
 assert_contains "opt-in surfaces loopback pool URL" "$lm_out" "127.0.0.1:3333"
-assert_contains "opt-in surfaces the stratum secret" "$lm_out" "s3cr3t"
+assert_contains "opt-in reports stratum authentication" "$lm_out" "Stratum authentication is ON"
+assert_contains "opt-in directs to the dashboard" "$lm_out" "Connect a miner"
+assert_not_contains "opt-in withholds the stratum secret" "$lm_out" "s3cr3t"
 assert_contains "opt-in states RigForge owns host tuning" "$lm_out" "RigForge"
 # Custom port + specific LAN bind: target the bound address, not hardcoded loopback (#593 edge case).
 printf 'STRATUM_BIND=192.168.1.9\nSTRATUM_PORT=4444\nPROXY_STRATUM_PASSWORD=s3cr3t\n' >"$LM/.env"
@@ -105,7 +57,7 @@ assert_eq "stratum TLS off by default" "$(run_sourced "$V" env_get_file "$V/.env
 # STABLE across a second apply (the fingerprint is what every rig pins — regenerating it on each
 # apply would break every TLS rig).
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini","stratum_tls":true}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini","stratum_tls":true}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && DOCKER_LOG="$DOCKER_LOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_eq "stratum TLS renders true" "$(run_sourced "$V" env_get_file "$V/.env" PROXY_STRATUM_TLS)" "true"
 [ -f "$V/data/proxy-tls/cert.pem" ] && [ -f "$V/data/proxy-tls/key.pem" ] &&
@@ -341,6 +293,13 @@ PATH="$WUT/bin:$PATH" CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$WUT/config.json"
 assert_contains "upgrade inside the 10-min lookup window (no cached tag) is rejected" \
     "$(jq -r '.error // ""' "$WUT/results/$w6.json")" "retry in a few minutes"
 assert_eq "the throttled upgrade made NO network dial" "$(cat "$WUT/dials.log" 2>/dev/null)" ""
+wua="a0a0a0a0-a0a0-4a0a-8a0a-a0a0a0a0a0a0"
+printf '{"id":"%s","action":"worker-upgrade","actor":"admin","worker":"rig1","version":"v1.11.2","appliance":true}\n' "$wua" >"$WUT/appliance.json"
+PATH="$WUT/bin:$PATH" CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$WUT/config.json" \
+    run_sourced_e "$SANDBOX" control_process_request "$WUT/appliance.json" "$WUT" >/dev/null 2>&1
+assert_contains "upgrade of an appliance rig is rejected with the OS-image message" \
+    "$(jq -r '.error // ""' "$WUT/results/$wua.json")" "OS image"
+assert_eq "the appliance rejection makes no network dial" "$(cat "$WUT/dials.log" 2>/dev/null)" ""
 
 echo "== control channel: worker upgrade drives the rig to each terminal (#597) =="
 # A stub curl stands in for the rig's control API (and would catch any unexpected GitHub dial: the
