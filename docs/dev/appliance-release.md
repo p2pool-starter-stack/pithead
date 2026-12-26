@@ -591,10 +591,8 @@ release commit on the version branch, and its heading carries the planned releas
    operator-visible change included since prep and set its heading to the current UTC date.
    `release.sh` publishes that heading verbatim. Every gate, build and tag below uses that final
    cut commit. Run `make lint && make test`. Do not hand-run the KVM battery on this commit:
-   run the eight appliance phase groups on this exact SHA from
-   [Releasing § Which gates are automated](releasing.md#which-gates-are-automated-and-which-are-not):
-   the boot group, the rig group as its four splits, provision against the seeded baseline,
-   crossupdate from the previous release and realupgrade. Record every result in the release issue.
+   run every appliance phase in the [release gate checklist](releasing.md#release-gate-checklist)
+   on this exact SHA. Record every result in the release issue.
    Follow the same section for wallet preparation and the final status-gated e2e leg. An e2e failure must not cancel any appliance
    phase result. Stage 1 requires the configured full-suite status, green, on this SHA. `make lint-sh`
    refuses to run on any shellcheck but the pinned one and names the
