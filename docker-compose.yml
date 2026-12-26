@@ -343,8 +343,6 @@ services:
       - SETUID
       - SETGID
       - KILL
-    # Immutable root filesystem (#377). The wallet DB lives in the named volume; the wrapper writes
-    # only /tmp (tmpfs). Nothing else is written.
     read_only: true
     tmpfs:
       - /tmp:size=32m,mode=1777
