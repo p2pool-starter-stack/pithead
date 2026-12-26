@@ -19,9 +19,9 @@ assert_eq "local baseline applies" "$(rg_apply '"mode":"local"' '' main | cut -d
 rm -f "$RG_MARK"
 assert_eq "unchanged re-apply leaves the gate alone" "$(rg_apply '"mode":"local"' '' main)" "rc=0 none"
 assert_eq "a change that keeps both nodes leaves the gate alone" "$(rg_apply '"mode":"local"' '' mini)" "rc=0 none"
-assert_eq "monero local -> remote re-arms the gate" "$(rg_apply '"mode":"remote","remote":{"host":"node.example"}' '' mini)" "rc=0 marked"
+assert_eq "monero local -> remote re-arms the gate" "$(rg_apply '"mode":"remote","remote":{"host":"192.168.50.10"}' '' mini)" "rc=0 marked"
 rm -f "$RG_MARK"
-assert_eq "a new monero remote port re-arms the gate" "$(rg_apply '"mode":"remote","remote":{"host":"node.example","rpc_port":28081}' '' mini)" "rc=0 marked"
+assert_eq "a new monero remote port re-arms the gate" "$(rg_apply '"mode":"remote","remote":{"host":"192.168.50.10","rpc_port":28081}' '' mini)" "rc=0 marked"
 rm -f "$RG_MARK"
 assert_eq "monero remote -> local re-arms the gate" "$(rg_apply '"mode":"local"' '' mini)" "rc=0 marked"
 rm -f "$RG_MARK"
@@ -42,13 +42,11 @@ assert_eq "Tari enable uses a Tari-only reset" "$(cat "$RG_MARK")" tari-only
 assert_eq "pending full reset survives a Tari-only apply" "$(rg_apply '"mode":"local"' ',"mode":"remote","remote":{"host":"tari.example.com"}' mini)" "rc=0 marked"
 assert_eq "pending full reset stays full" "$(cat "$RG_MARK")" ""
 rm -f "$RG_MARK"
-assert_eq "simultaneous changes re-arm" "$(rg_apply '"mode":"remote","remote":{"host":"node.example"}' '' mini)" "rc=0 marked"
+assert_eq "simultaneous changes re-arm" "$(rg_apply '"mode":"remote","remote":{"host":"192.168.50.10"}' '' mini)" "rc=0 marked"
 assert_eq "Monero reset wins over Tari" "$(cat "$RG_MARK")" ""
 rm -f "$RG_MARK"
-# A recreate that failed after the commit is retried on an unchanged .env: the retry marker carries
-# the re-arm, so the retry still plants it; a retry with nothing to re-arm plants nothing.
 printf 'rearm-tari-only\n' >"$V/.env.apply-incomplete"
-assert_eq "a retried Tari recreate succeeds" "$(rg_apply '"mode":"remote","remote":{"host":"node.example"}' '' mini)" "rc=0 marked"
+assert_eq "a retried Tari recreate succeeds" "$(rg_apply '"mode":"remote","remote":{"host":"192.168.50.10"}' '' mini)" "rc=0 marked"
 assert_eq "retry preserves Tari-only scope" "$(cat "$RG_MARK")" tari-only
 rm -f "$RG_MARK"
 printf 'rearm-sync-gate\n' >"$V/.env.apply-incomplete"
@@ -57,11 +55,9 @@ assert_eq "the successful retry clears its retry marker" "$([ -e "$V/.env.apply-
 rm -f "$RG_MARK"
 : >"$V/.env.apply-incomplete"
 assert_eq "a retry with no node change leaves the gate alone" "$(rg_apply '"mode":"local"' '' mini)" "rc=0 none"
-# A symlink planted at the marker path (the dashboard's uid owns the directory) is replaced, never
-# followed: its target keeps its content, and the gate is still re-armed by a regular file.
 printf 'keep\n' >"$V/rg-target"
 ln -s "$V/rg-target" "$RG_MARK"
-assert_eq "a planted marker symlink is replaced on re-arm" "$(rg_apply '"mode":"remote","remote":{"host":"node.example"}' '' mini)" "rc=0 marked"
+assert_eq "a planted marker symlink is replaced on re-arm" "$(rg_apply '"mode":"remote","remote":{"host":"192.168.50.10"}' '' mini)" "rc=0 marked"
 assert_eq "the planted symlink's target is unchanged" "$(cat "$V/rg-target")" keep
 assert_eq "the re-armed marker is a regular file" "$([ -f "$RG_MARK" ] && [ ! -L "$RG_MARK" ] && echo regular || echo other)" regular
 rm -f "$RG_MARK"
@@ -71,11 +67,9 @@ assert_eq "a directory at the marker path fails the apply" "$(rg_apply '"mode":"
 assert_eq "the failed re-arm is kept for the retry" "$(cat "$V/.env.apply-incomplete" 2>/dev/null)" rearm-sync-gate
 assert_eq "the planted directory is untouched" "$(ls "$RG_MARK")" keep
 rm -rf "$RG_MARK" "$V/.env.apply-incomplete"
-# A failed publication must not let a stale Tari-only marker stand in for a full reset: with the
-# directory read-only and the privileged retry denied, apply aborts before recreation and keeps its retry marker.
 cp "$V/bin/sudo" "$V/sudo.stub" && chmod +x "$V/sudo.stub" && printf '#!/usr/bin/env bash\n[ "${2:-}" = bash ] || [ "${1:-}" = bash ] && exit 1\nexec "%s" "$@"\n' "$V/sudo.stub" >"$V/bin/sudo"
 mkdir -p "$V/data/dashboard" && printf 'tari-only\n' >"$RG_MARK" && chmod 555 "$V/data/dashboard"
-assert_eq "a failed full reset aborts the apply" "$(rg_apply '"mode":"remote","remote":{"host":"node.example"}' '' mini | cut -d" " -f1)" "rc=1"
+assert_eq "a failed full reset aborts the apply" "$(rg_apply '"mode":"remote","remote":{"host":"192.168.50.10"}' '' mini | cut -d" " -f1)" "rc=1"
 chmod 755 "$V/data/dashboard"
 assert_eq "the stale Tari-only marker is not mistaken for the reset" "$(cat "$RG_MARK")" tari-only
 assert_eq "the failed full reset keeps its retry marker" "$(cat "$V/.env.apply-incomplete" 2>/dev/null)" rearm-sync-gate

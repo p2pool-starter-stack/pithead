@@ -163,6 +163,8 @@ if in_block 2; then
     _d0=$((PASS + FAIL)) && source "$HERE/test-monero-tari.sh" && domain_ran test-monero-tari.sh "$_d0" "$?" || domain_ran test-monero-tari.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-sync-gate-rearm.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-sync-gate-rearm.sh" && domain_ran test-sync-gate-rearm.sh "$_d0" "$?" || domain_ran test-sync-gate-rearm.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/test-remote-monero-address.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/test-remote-monero-address.sh" && domain_ran test-remote-monero-address.sh "$_d0" "$?" || domain_ran test-remote-monero-address.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-monero-wallet-scan.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-monero-wallet-scan.sh" && domain_ran test-monero-wallet-scan.sh "$_d0" "$?" || domain_ran test-monero-wallet-scan.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-recovery-address-gates.sh disable=SC2015
