@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 : "${OS_RUN_SUITE:?source via the suite runner}"
-_rigmedia_remove_target() { # <path> — retain evidence under --keep
-    [ "$KEEP" -eq 1 ] || rm -f "$1"
+_rigmedia_remove_target() {
+    [ "$KEEP" -eq 1 ] || [ -z "$1" ] || rm -f "$1"
 }
 
 _rigmedia_stage_image() { # <image> <scratch-disk>
@@ -32,7 +32,7 @@ _rigmedia_journal() {
 
 _rigmedia_before_hash_or_cleanup() { # <target>
     RIGMEDIA_HASH=$(_rigmedia_hash "$1") || {
-        bad "could not hash the blank internal target disk"
+        bad "could not hash the seeded internal target disk"
         _rigmedia_fail_cleanup "$1"
         return 1
     }
@@ -99,10 +99,20 @@ _rigmedia_fail_cleanup() { # <target> — retain a stopped inspectable guest und
 
 phase_rigmedia() {
     info "phase: rigmedia (M14, #1829 — a rig that boots the stick and never installs)"
-    # The install phase's own boot shape (image on a removable USB bus, boot.order=1) beside a
-    # blank internal disk — but here the internal disk is the thing under test BY STAYING BLANK:
-    # a rig that answers RigForge must never touch it, unlike the install phase's own target.
-    local img target_disk="/srv/code/bench-vm/pithead-rigmedia-target.img" token jar body scode card empty_before empty_after journal
+    local failed_before=$FAIL
+    _rigmedia_cycle with-internal
+    [ "$KEEP" -eq 0 ] || [ "$FAIL" -eq "$failed_before" ] || return 0
+    _rigmedia_cycle stick-only
+}
+
+_rigmedia_cycle() {
+    local mode=$1 img target_disk="" token jar body scode card hash_before hash_after journal
+    local -a internal_disk=()
+    info "rigmedia cycle: $mode"
+    if [ "$mode" = with-internal ]; then
+        target_disk="/srv/code/bench-vm/pithead-rigmedia-target.img"
+        internal_disk=(--disk "path=$target_disk,format=raw,bus=virtio,boot.order=2")
+    fi
 
     img=$(_build_image v1) || {
         bad "image build failed (/tmp/os-fault-build.log)"
@@ -116,13 +126,20 @@ phase_rigmedia() {
         _rigmedia_fail_cleanup "$target_disk"
         return
     }
-    qemu-img create -f raw "$target_disk" 30G >/dev/null || {
-        bad "could not create the blank internal target disk"
-        _rigmedia_fail_cleanup "$target_disk"
-        return
-    }
-    _rigmedia_before_hash_or_cleanup "$target_disk" || return
-    empty_before=$RIGMEDIA_HASH
+    if [ -n "$target_disk" ]; then
+        qemu-img create -f raw "$target_disk" 30G >/dev/null || {
+            bad "could not create the blank internal target disk"
+            _rigmedia_fail_cleanup "$target_disk"
+            return
+        }
+        rigmedia_disk_prepare "$target_disk" || {
+            bad "could not build the existing-OS internal disk fixture (GPT, ESP, root)"
+            _rigmedia_fail_cleanup "$target_disk"
+            return
+        }
+        _rigmedia_before_hash_or_cleanup "$target_disk" || return
+        hash_before=$RIGMEDIA_HASH
+    fi
     : >"$SERIAL"
     kvm_preflight || {
         _rigmedia_fail_cleanup "$target_disk"
@@ -133,7 +150,7 @@ phase_rigmedia() {
         --boot uefi,firmware.feature0.name=secure-boot,firmware.feature0.enabled=no \
         --import \
         --disk "path=$DISK,format=raw,bus=usb,removable=on,boot.order=1" \
-        --disk "path=$target_disk,format=raw,bus=virtio,boot.order=2" \
+        "${internal_disk[@]}" \
         --network network=default,model=virtio --graphics none \
         --serial "file,path=$SERIAL" --noautoconsole >/dev/null 2>&1 || {
         bad "virt-install failed to define the rigmedia VM"
@@ -147,6 +164,8 @@ phase_rigmedia() {
         return
     }
     ok "image boots as removable media ($ip)"
+    rigmedia_disk_rows "$mode" "first boot"
+    rigmedia_disk_repart_rows
 
     local tries=0
     token=""
@@ -174,11 +193,6 @@ phase_rigmedia() {
         return
     }
 
-    # Same faked pool as the rig phase (#796): this leg is about the STICK, not the network — the
-    # rig phase already carries the accepted-share gap. disk=usb is the wizard's own "run from
-    # this stick" token (server.py's _submit_rig): the one disk value that is not an install
-    # target, so no install-request is ever published (dashboard/tests/web's own coverage of the
-    # same branch: test_run_from_this_stick_is_first_class_for_the_rig_role_only).
     body="role=rig&rig_pool=127.0.0.1:22&rig_worker=kvm-rigmedia&disk=usb"
     scode=$(curl -sSk -b "$jar" --data "$body" "https://$ip/submit" -o /dev/null -w '%{http_code}' 2>/dev/null)
     [ "$scode" = "200" ] || {
@@ -245,12 +259,15 @@ phase_rigmedia() {
         bad "the stick-run rig did not return mining after the reboot"
 
     rigmedia_update_leg "$target_disk" || return
+    rigmedia_disk_rows "$mode" "after the update and reboot cycle"
 
     _rigmedia_quiesce_or_cleanup "$target_disk" || return
-    _rigmedia_after_hash_or_cleanup "$target_disk" || return
-    empty_after=$RIGMEDIA_HASH
-    [ "$empty_after" = "$empty_before" ] &&
-        ok "the empty target disk is still empty — a stick-run rig never touched it" ||
-        bad "the target disk changed even though the rig never installed to it"
-    _rigmedia_remove_target "$target_disk"
+    if [ -n "$target_disk" ]; then
+        _rigmedia_after_hash_or_cleanup "$target_disk" || return
+        hash_after=$RIGMEDIA_HASH
+        rigmedia_disk_hash_verdict "$hash_before" "$hash_after" &&
+            ok "the existing-OS internal disk is byte-identical after first boot, the wizard, mining, a reboot and the update cycle" ||
+            bad "the existing-OS internal disk changed ($hash_before before, ${hash_after:-none} after) even though the rig never installed to it"
+        _rigmedia_remove_target "$target_disk"
+    fi
 }

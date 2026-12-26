@@ -122,12 +122,17 @@ reinstalls a rig over its own `/data` yet (#3995).*
 - It mines from the stick.
 - A reboot returns it to mining.
 - `pithead rig-update` writes the stick's spare slot, the rig reboots into it and commits it, and the role, `rig.json`, the tokens and the miner rig-id are unchanged.
+- With another disk in the machine that holds an existing OS, that disk is not touched by the first boot, the wizard, mining, a reboot or the update: `systemd-repart` and `/data` use the stick only.
+- With the stick as the only disk, the same cycle completes and boots the new slot.
 - Reaching the wizard again needs the bootloader path (#1318).
 
 *Replaced by: the `rigmedia` KVM phase (`tests/os/phases/rigmedia.sh`), which boots the image as
-removable media beside a blank internal disk, answers RigForge with no install offered, and
-asserts the stick-run rig mines the baked binary with no containers, volatile journald, an unaided
-reboot returns it mining, and the blank disk stays byte-for-byte untouched. Its update leg
+removable media, answers RigForge with no install offered, and asserts the stick-run rig mines
+the baked binary with no containers, volatile journald and an unaided reboot returns it mining. It
+runs twice (#4545): beside a virtio disk holding an existing OS (a GPT with a FAT ESP and an ext4
+root), whose sha256 is the same before first boot and after the update cycle, with the guest's
+disk inventory, `/data` and the `systemd-repart` journal all naming only the stick; and with the
+stick as the only disk, which completes the cycle and boots the new slot. Its update leg
 (`tests/os/rigmedia-update-leg.sh`, #4543) then ages the running version, serves a v2 bundle
 from the bench-local release seam, and runs `rig-update check` and `install`: the other slot
 boots (`rauc.slot` flips), `rig-update.json` settles `updated`, the new slot self-commits, the rig
@@ -138,7 +143,9 @@ channel over Tor and finds Tor stopped afterwards. The leg drives the verb, not 
 token API (rigforge#684 is not landed), and the two rig-id rows are a by-design skip
 (expected-not-yet) for an absent id until pithead#4014 (rigforge#680) mints ids, when they
 become required; a replaced id or an unreadable worker config fails.
-Still manual: reaching the wizard again via the bootloader path (#1318) on a stick-run rig, and stick wear, firmware and wall-clock on real
-USB media.*
+Still manual: reaching the wizard again via
+the bootloader path (#1318) on a stick-run rig, stick wear, firmware and wall-clock on real
+USB media, and real multi-disk hardware: the fixture disk is OS-shaped and mountable, not a disk
+real firmware boots, so a firmware that prefers another disk's ESP is not modelled.*
 
 **Record:** N/A as a hand-run row: the `rigmedia` KVM phase covers it.

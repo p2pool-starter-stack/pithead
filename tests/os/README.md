@@ -395,10 +395,25 @@ the host's `/etc`.
   original value, and proves the unpinned bench host still cannot reach the control port;
   `selftest-rig-adopt.sh` covers those paths without a guest.
 - **rigmedia** — M14, #1829/#2069: the other rig a user can have. Boots the image as removable
-  media beside a blank internal disk (the install phase's own boot shape, USB bus,
-  `removable=on`) and answers `RigForge` without ever installing. Asserts the rig mines from the
-  stick, no containers, volatile journald, an unaided reboot returns it mining, and the blank
-  disk stays byte-for-byte untouched. Reaching the wizard again from a stick-run rig needs the
+  media (the install phase's own boot shape, USB bus, `removable=on`) and answers `RigForge`
+  without ever installing. It runs the whole cycle twice. The first cycle (#4545, case A) adds a
+  30 GiB virtio disk after the stick in boot order that already holds an existing OS: a GPT, a
+  256 MiB FAT ESP ("EFI System Partition") with a stub `EFI/BOOT/BOOTX64.EFI` and
+  `loader/loader.conf`, and a 512 MiB ext4 `existing-root` with an `os-release`, a kernel stub and
+  an init stub. The fixture models a populated, mountable OS-shaped disk whose labels differ from
+  the appliance's; it is not a disk firmware can boot, and real multi-disk firmware stays manual.
+  The second cycle (case B) has the stick as the only disk. Each cycle asserts the rig mines from
+  the stick, no containers, volatile journald and an unaided reboot returns it mining. Its first
+  boot and the end of its update cycle also assert, from the guest, the disk inventory (the stick
+  carries `esp,system-a,system-b,data` on the USB bus; case A shows exactly one more disk with only
+  the fixture's two partitions; case B shows none) and that `/data` and the generated
+  `data.mount` both name the stick's fourth partition. After first boot, `systemd-repart`'s
+  journal must name the stick and no other device. Case A hashes the whole
+  internal disk before first boot and after the update cycle and requires it byte-identical.
+  `rigmedia-disk-verdict.sh` holds those verdicts and `rigmedia-disk-leg.sh` the fixture, the
+  guest probe and the rows; `selftest-rigmedia-disk.sh` pins them, the fixture's cleanup on every
+  failing step and the order of the two cycles (a failed case A under `--keep` leaves its guest
+  alone). Reaching the wizard again from a stick-run rig needs the
   bootloader path (#1318) and is not this leg's job. Its update leg (#4543,
   `rigmedia-update-leg.sh`) runs `pithead rig-update check` and `install` against the bench-local
   release seam with the running version aged: Tor is asserted idle before and after the check and

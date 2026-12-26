@@ -168,6 +168,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/rig-update-leg.sh"
 # shellcheck source=tests/os/rigmedia-update-leg.sh
 . "$SCRIPT_DIR/rigmedia-update-leg.sh"
+# shellcheck source=tests/os/rigmedia-disk-leg.sh
+. "$SCRIPT_DIR/rigmedia-disk-leg.sh"
 # shellcheck source=tests/os/appliance-miner-recovery.sh
 . "$SCRIPT_DIR/appliance-miner-recovery.sh"
 # shellcheck source=tests/os/rig-share-leg.sh
