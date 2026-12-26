@@ -24,7 +24,7 @@ eab_run() {
     (
         cd "$EAB/pithead" || exit
         export PATH="$EAU/bin:$PATH" PITHEAD_EGRESS_AUDIT_STATE="$EAB/state"
-        # shellcheck disable=SC1091
+        # shellcheck source=/dev/null
         source ./pithead
         set +e
         "$@"

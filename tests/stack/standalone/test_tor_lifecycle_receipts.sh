@@ -57,6 +57,7 @@ if [ "${1:-}" = fixture ]; then
         finish_lan_guard_after_up() { return 0; }
     fi
     lan_guard_restore_stopped() { :; }
+    start_lan_guard_hold() { :; }
     mutation_lock_path() { echo ignored; }
     compose_up() { lan_guard_compose_up "$@"; }
     compose_up_checked() { compose_up "$@"; }
