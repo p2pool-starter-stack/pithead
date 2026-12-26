@@ -3,14 +3,14 @@
 # Security regressions for confirmed worker descriptors and masked remote capabilities (#1959).
 # Position-locked after test-control-add-only-ssrf.sh: gate_try() and the shared control sandbox are
 # provided there. The next domain rebuilds its own baseline, so this fragment may commit freely.
-: "${C:?}" "${CTRL_LOG:?}" "${SANDBOX:?}" "${WALLET:?}" "${VALID_TARI:?}" "${REQS:?}" "${RESULTS:?}"
+: "${C:?}" "${CTRL_LOG:?}" "${SANDBOX:?}" "${CFG_VECTOR_XMR:?}" "${VALID_TARI:?}" "${REQS:?}" "${RESULTS:?}"
 declare -F gate_try >/dev/null || {
     printf 'gate_try is unavailable\n' >&2
     return 1
 }
 
 echo "== black-box: confirmed worker secrets and dial targets stay bound (#1959) =="
-jq -n --arg w "$WALLET" '{
+jq -n --arg w "$CFG_VECTOR_XMR" '{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},
     tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"mini"},
     workers:{api_port:8080,api_auth:"token",api_token:"fleet-token",list:[

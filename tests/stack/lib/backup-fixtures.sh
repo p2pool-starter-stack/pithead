@@ -1,7 +1,6 @@
 # shellcheck shell=bash
 # Shared archive fixture: backup and administrative restore build it in fresh processes.
 build_backup_sandbox() {
-    WALLET="${WALLET:-$VALID_PRIMARY}"
     # Stub docker/sudo while exercising a real archive round-trip for keys, dashboard DB, and Tor state.
     # The archive stores paths relative to '/', all confined to the sandbox (asserted below).
     # Use the sandbox's PHYSICAL path (pwd -P): `restore` extracts at '/', and on macOS the /var ->
@@ -37,7 +36,7 @@ HOST_IP=box.lan
 DEPLOYMENT_COMPLETED=true
 COMPOSE_PROFILES=local_node
 EOF
-    printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$BK/config.json"
+    printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$BK/config.json"
     printf 'CADDY-ORIG\n' >"$BK/Caddyfile"
     printf 'ONIONKEY-ORIG\n' >"$BK/data/tor/hs_ed25519_secret_key"
     printf 'CircuitBuildAbandonedCount 1000\n' >"$BK/data/tor/state"
