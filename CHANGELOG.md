@@ -112,6 +112,7 @@ Command line and setup
 
 ### Security
 
+- With `monero.view_key` set, the private view key reaches `wallet-rpc` as an owner-only file mounted read-only, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
 - Checking release signatures no longer contacts `tuf-repo-cdn.sigstore.dev` outside Tor at every start. Two cases still do: a one-click upgrade from 2.0.4 or earlier, once, and `install.sh` on a host that already has its own `cosign` (#4983).
 - Hardening of how replies from rigs and the XvB service are checked, how the dashboard's requests to the host are handled, how host steps write files, how the node login is passed to tools, how the Tor-only egress rules are kept while the stack stops, is reset or is uninstalled, and how one-click upgrade downloads are fetched.
 - The appliance's container control proxy is granted only start and stop, matching Docker installs (#4790).
