@@ -117,13 +117,6 @@ check_appliance_firewall_optout() {
     dr_warn "config.json sets network.tor_egress_firewall=false, which the appliance does not allow: the firewall is enforced anyway. Remove the key or set it to true."
 }
 
-check_monero_remote_host() {
-    local host refusal
-    host=$(jq -r 'select(.monero.mode == "remote") | .monero.remote.host // empty' "$CONFIG_FILE" 2>/dev/null) || return 0
-    is_valid_host "$host" && refusal=$(monero_remote_host_refusal "$host") || return 0
-    dr_warn "$refusal"
-}
-
 check_hugepages_reserved() {
     local meminfo="${PITHEAD_MEMINFO:-/proc/meminfo}" total free need who="this machine needs for RandomX" short
     total=$(awk '/^HugePages_Total/{print $2}' "$meminfo" 2>/dev/null || true)
@@ -201,8 +194,14 @@ check_release_verification() {
 # explorer fetched over Tor). The container healthcheck stays process liveness on purpose, and a READY
 # P2Pool merge-mine channel is no proof either. Prints "level<TAB>reasons — next: advice", or nothing
 # when the dashboard has no verdict (not running, Tari off, or the loop has not run yet).
+remote_node_migrated() {
+    case ",$(env_get REMOTE_NODE_MIGRATION 2>/dev/null)," in *",$1,"*) return 0 ;; esac
+    return 1
+}
+
 tari_chain_verdict() {
     command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 0
+    ! remote_node_migrated tari || return 0
     curl -fsS --max-time 5 "http://127.0.0.1:8000/api/state" 2>/dev/null |
         jq -r '.tari.health // empty | [.level, ((.reasons | join("; ")) + " — next: " + .advice)] | @tsv' 2>/dev/null || true
 }
@@ -242,6 +241,7 @@ tari_chain_status_line() {
 # remote node whose peers are not visible, or the loop has not run yet).
 monero_chain_verdict() {
     command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 0
+    ! remote_node_migrated monero || return 0
     curl -fsS --max-time 5 "http://127.0.0.1:8000/api/state" 2>/dev/null |
         jq -r '.monero.health // empty | select(.level == "green" or .level == "red") | [.level, ((.reasons | join("; ")) + " — next: " + .advice)] | @tsv' 2>/dev/null || true
 }
@@ -319,4 +319,38 @@ monerod_peers_and_tip() { # <user> <pass> <url>
     else
         dr_ok "monerod peers: ${out} out / ${inn:-?} in${note}."
     fi
+}
+
+stored_remote_host() {
+    if [ "$1" = monero ]; then
+        [ "$(jq -r '.monero.mode // "local"' "$CONFIG_FILE" 2>/dev/null)" != remote ] || jq -r '.monero.remote.host // empty' "$CONFIG_FILE"
+    else
+        [ "$(jq -r '.tari.mode // "local"' "$CONFIG_FILE" 2>/dev/null)" != remote ] || jq -r '.tari.remote.host // empty' "$CONFIG_FILE"
+    fi
+}
+
+remote_node_env_stale() {
+    local h
+    for h in "$(env_get MONERO_NODE_HOST)" "$(env_get TARI_GRPC_ADDRESS | sed -E 's/:[0-9]+$//; s/^\[(.*)\]$/\1/')"; do
+        [ -z "$h" ] || [ "$h" = 127.0.0.1 ] || is_private_ip_literal "$h" || return 0
+    done
+    return 1
+}
+
+remote_node_migration_text() {
+    local n node why="$REMOTE_NODE_OTHER_TEXT"
+    n=$(env_get REMOTE_NODE_MIGRATION)
+    [ -n "$n" ] || return 0
+    for node in ${n//,/ }; do
+        case "$(ip_literal_class "$(stored_remote_host "$node")")" in name) why="$REMOTE_NODE_REFUSAL_TEXT" ;; esac
+    done
+    printf "remote node down (%s): %s — set its private IP in config.json and run ./pithead apply, or set it on the dashboard's Configuration view" "${n//,/, }" "$why"
+}
+
+check_remote_node_migration() {
+    local t
+    t=$(remote_node_migration_text)
+    [ -z "$t" ] || dr_warn "$t"
+    ! remote_node_env_stale || dr_warn_surface "The stack is still set to use a remote node by a host name or a public address, which is no longer allowed. Set the node's private IP address in config.json and run './pithead apply', or run './pithead upgrade' to start without that node." "The stack is still set to use a remote node by a host name or a public address, which is no longer allowed. Restart the machine, then set the node's private IP address on the dashboard's Configuration view."
+    return 0
 }

@@ -25,9 +25,9 @@ assert_eq "a new monero remote port re-arms the gate" "$(rg_apply '"mode":"remot
 rm -f "$RG_MARK"
 assert_eq "monero remote -> local re-arms the gate" "$(rg_apply '"mode":"local"' '' mini)" "rc=0 marked"
 rm -f "$RG_MARK"
-assert_eq "tari local -> remote re-arms the gate" "$(rg_apply '"mode":"local"' ',"mode":"remote","remote":{"host":"tari.example.com"}' mini)" "rc=0 marked"
+assert_eq "tari local -> remote re-arms the gate" "$(rg_apply '"mode":"local"' ',"mode":"remote","remote":{"host":"192.168.1.51"}' mini)" "rc=0 marked"
 rm -f "$RG_MARK"
-assert_eq "a new tari remote host re-arms the gate" "$(rg_apply '"mode":"local"' ',"mode":"remote","remote":{"host":"tari2.example.com"}' mini)" "rc=0 marked"
+assert_eq "a new tari remote host re-arms the gate" "$(rg_apply '"mode":"local"' ',"mode":"remote","remote":{"host":"192.168.1.52"}' mini)" "rc=0 marked"
 rm -f "$RG_MARK"
 assert_eq "tari remote -> local re-arms the gate" "$(rg_apply '"mode":"local"' '' mini)" "rc=0 marked"
 assert_eq "Tari-only reset is typed" "$(cat "$RG_MARK")" tari-only
@@ -39,7 +39,7 @@ assert_eq "Tari enable succeeds" "$(rg_apply '"mode":"local"' '' mini)" "rc=0 ma
 assert_eq "Tari enable uses a Tari-only reset" "$(cat "$RG_MARK")" tari-only
 # A pending full reset is never weakened by a later Tari-only change.
 : >"$RG_MARK"
-assert_eq "pending full reset survives a Tari-only apply" "$(rg_apply '"mode":"local"' ',"mode":"remote","remote":{"host":"tari.example.com"}' mini)" "rc=0 marked"
+assert_eq "pending full reset survives a Tari-only apply" "$(rg_apply '"mode":"local"' ',"mode":"remote","remote":{"host":"192.168.1.51"}' mini)" "rc=0 marked"
 assert_eq "pending full reset stays full" "$(cat "$RG_MARK")" ""
 rm -f "$RG_MARK"
 assert_eq "simultaneous changes re-arm" "$(rg_apply '"mode":"remote","remote":{"host":"192.168.50.10"}' '' mini)" "rc=0 marked"
@@ -77,4 +77,4 @@ mv "$V/sudo.stub" "$V/bin/sudo"
 rm -f "$RG_MARK" "$V/.env.apply-incomplete"
 
 assert_contains "Tari mode preview explains continued Monero mining" "$(run_sourced "$SANDBOX" describe_change TARI_MODE off local)" "Monero mining continues; merge-mining starts when Tari has synced"
-assert_contains "Tari endpoint preview explains continued Monero mining" "$(run_sourced "$SANDBOX" describe_change TARI_GRPC_ADDRESS old.example:18142 new.example:18142)" "Monero mining continues; merge-mining starts when Tari has synced"
+assert_contains "Tari endpoint preview explains continued Monero mining" "$(run_sourced "$SANDBOX" describe_change TARI_GRPC_ADDRESS 192.168.1.62:18142 192.168.1.63:18142)" "Monero mining continues; merge-mining starts when Tari has synced"

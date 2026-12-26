@@ -297,7 +297,7 @@ class TestDispatch:
             ("[fd00::10]", False),
         ],
     )
-    async def test_an_address_the_dashboard_may_not_dial_is_refused_not_down(self, host, refused):
+    async def test_an_address_the_dashboard_may_not_dial_is_down_and_named(self, host, refused):
         with (
             patch.object(logs, "MONERO_NODE_HOST", host),
             patch.object(logs, "MONERO_RPC_URL", f"http://{host}:18081"),
@@ -310,7 +310,7 @@ class TestDispatch:
         ):
             status = await logs.get_monero_sync_status()
         assert status == (
-            {"is_syncing": False, "reachable": True, "refused": True}
+            {"is_syncing": False, "reachable": False, "refused": True}
             if refused
             else {"is_syncing": False, "reachable": False}
         )

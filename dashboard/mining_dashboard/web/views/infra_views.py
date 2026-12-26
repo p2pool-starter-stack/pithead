@@ -17,6 +17,10 @@ import time
 
 from mining_dashboard.client.rigforge_freshness import feed_stale
 from mining_dashboard.config import config
+from mining_dashboard.config.remote_node_migration import (
+    REMOTE_NODE_MIGRATION_VERDICT,
+    remote_node_migrated,
+)
 from mining_dashboard.helper.utils import format_disk_size, format_duration
 from mining_dashboard.service.health.update_checker import compute_update
 from mining_dashboard.web.views.rigforge_views import _num
@@ -345,7 +349,11 @@ def build_tari(data):
     tari_stats = data.get("tari", {})
     tari_active = tari_stats.get("active", False)
     t_addr = tari_stats.get("address", "Unknown")
-    health = (data.get("tari_sync") or {}).get("health")
+    health = (
+        dict(REMOTE_NODE_MIGRATION_VERDICT)
+        if remote_node_migrated("tari")
+        else (data.get("tari_sync") or {}).get("health")
+    )
     status = tari_stats.get("status", "Waiting...") if tari_active else "Waiting..."
     if health and health.get("level") != "green":
         # A READY channel is not a node on the chain (#2464): the verdict's reasons and next step

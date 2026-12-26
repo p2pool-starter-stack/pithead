@@ -162,7 +162,7 @@ export function renderSetup(app) {
                 ? html`<div class="wizard-when">
                     <${Field} label="Node host">
                         <input value=${v("moneroRemoteHost") || ""} onInput=${on("moneroRemoteHost")}
-                            placeholder="192.168.1.10 or my-node.local" autocomplete="off" spellcheck=${false} />
+                            placeholder="192.168.1.10" autocomplete="off" spellcheck=${false} />
                     <//>
                     <${Field} label="RPC port">
                         <input value=${v("moneroRemoteRpc") ?? 18081} onInput=${on("moneroRemoteRpc")}

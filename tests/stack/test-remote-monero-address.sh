@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
 CFG_VECTOR_XMR="$VALID_PRIMARY"
-echo "== black-box: a remote Monero node needs a private IP address (#4924) =="
+echo "== black-box: a remote Monero node needs a private IP address, and a stored one that is not is down (#4924, #4710) =="
 RMA="$SANDBOX/remote-monero-address"
 mkdir -p "$RMA/bin"
 cp "$STACK" "$RMA/pithead" && chmod +x "$RMA/pithead"
@@ -37,7 +37,11 @@ assert_rc "setup refuses a remote Monero node given by name" "$?" "1"
 assert_contains "setup names the field and the value" "$rma_out" "[ERROR] monero.remote.host \"node.example\" $RMA_TEXT"
 rma_config 192.168.50.10 tari.example
 rma_out=$(rma_run setup --skip-deps --skip-optimize)
-assert_rc "setup accepts a private address, and a Tari node by name" "$?" "0"
+assert_rc "setup refuses a remote Tari node given by name" "$?" "1"
+assert_contains "setup names the Tari field and the value" "$rma_out" "[ERROR] tari.remote.host \"tari.example\" $RMA_TEXT"
+rma_config 192.168.50.10 192.168.50.11
+rma_out=$(rma_run setup --skip-deps --skip-optimize)
+assert_rc "setup accepts private addresses for both nodes" "$?" "0"
 assert_not_contains "an accepted node prints no address message" "$rma_out" "$RMA_TEXT"
 assert_not_contains "doctor stays quiet on an accepted node" "$(rma_run doctor)" "$RMA_TEXT"
 
@@ -69,19 +73,68 @@ for rma_host in node.example "$(printf 'n%.0s' {1..245}).example"; do
 done
 rm -rf "$rma_spool"
 
-rma_config node.example
+rma_stored() { run_sourced "$RMA" env_get_file "$RMA/.env" "$1"; }
+rma_placeholder() {
+    echo "-- $1 --"
+    assert_eq "the Monero placeholder is rendered, not the stored address" "$(rma_stored MONERO_NODE_HOST) $(rma_stored MONERO_RPC_URL)" "127.0.0.1 http://127.0.0.1:18081"
+    assert_eq "the down flag names the node" "$(rma_stored REMOTE_NODE_MIGRATION)" "${3:-monero}"
+    assert_not_contains "the stored address reaches no .env value" "$(cat "$RMA/.env")" "$2"
+    assert_eq "config.json keeps the stored address" "$(jq -r .monero.remote.host "$RMA/config.json")" "$2"
+    assert_eq "no name is looked up" "$(cat "$RMA/lookups" 2>/dev/null)" ""
+}
+printf '#!/bin/sh\necho "$*" >>"%s/lookups"\nexit 2\n' "$RMA" >"$RMA/bin/getent"
+chmod +x "$RMA/bin/getent"
+rma_config node.example tari.example
 rma_out=$(rma_run render)
-assert_rc "the boot render keeps a machine that already names its node by host name" "$?" "0"
-assert_contains "the boot render says what to change" "$rma_out" "[WARNING] monero.remote.host \"node.example\" $RMA_TEXT"
-assert_eq "the boot render keeps the configured node" "$(run_sourced "$RMA" env_get_file "$RMA/.env" MONERO_NODE_HOST)" "node.example"
-assert_contains "doctor warns about the stored name" "$(rma_run doctor)" "monero.remote.host \"node.example\" $RMA_TEXT"
-rma_out=$(jq -n '{monero:{mode:"remote",remote:{host:"node.example\nfail\tinjected row"}}}' >"$RMA/injected.json" && PITHEAD_CONFIG_FILE="$RMA/injected.json" run_sourced "$RMA" eval 'dr_warn() { echo "$1"; }; check_monero_remote_host' 2>&1)
-assert_eq "doctor prints nothing of a stored host that is not host-shaped" "$rma_out" ""
+assert_rc "a render keeps a machine that already names its nodes by host name" "$?" "0"
+assert_contains "the render says what to change for Monero" "$rma_out" "[WARNING] monero.remote.host \"node.example\" $RMA_TEXT"
+assert_contains "the render says what to change for Tari" "$rma_out" "[WARNING] tari.remote.host \"tari.example\" $RMA_TEXT"
+rma_placeholder "render" node.example monero,tari
+assert_eq "render: the Tari placeholder is rendered" "$(rma_stored TARI_GRPC_ADDRESS)" "127.0.0.1:18142"
+assert_contains "doctor names both nodes as down" "$(rma_run doctor)" "remote node down (monero, tari)"
+rma_config node.example
+rma_out=$(PITHEAD_CONFIG_RESTORED=1 rma_run apply -y)
+assert_rc "apply with a hand-set restore flag carries on" "$?" "0"
+rma_placeholder "hand-set restore flag" node.example
+rma_poison() { sed -i -e 's/^MONERO_NODE_HOST=.*/MONERO_NODE_HOST=node.example/' -e 's/^MONERO_RPC_URL=.*/MONERO_RPC_URL=http:\/\/node.example:18081/' -e '/^REMOTE_NODE_MIGRATION/d' "$RMA/.env"; }
+rma_poison
+assert_contains "doctor names a stored host an older .env still uses" "$(rma_run doctor)" "still set to use a remote node"
+cp "$RMA/.env" "$RMA/env.before"
+rma_out=$(rma_run up)
+assert_rc "up refuses an older .env that still uses a stored name" "$?" "1"
+assert_contains "that refusal names the way out" "$rma_out" "upgrade' to start without that node"
+assert_eq "a refused up publishes no pending configuration" "$(cmp -s "$RMA/.env" "$RMA/env.before" && echo same)" "same"
+rma_config 192.168.50.10
+rma_out=$(rma_run up)
+assert_rc "up still refuses once only config.json is corrected" "$?" "1"
+rma_config node.example
+rma_poison
+rma_out=$(cd "$RMA" && PATH="$RMA/bin:$PATH" bash -c '. ./pithead; tari_upgrade_space_precheck() { exit 0; }; stack_upgrade' "$RMA/pithead" 2>&1)
+assert_rc "upgrade carries on with a stored name" "$?" "0"
+assert_contains "upgrade says what to change" "$rma_out" "[WARNING] monero.remote.host \"node.example\" $RMA_TEXT"
+rma_placeholder "upgrade" node.example
+rma_out=$(run_sourced "$RMA" eval 'warn() { return 1; }; parse_and_validate_config >/dev/null 2>&1; echo "$MONERO_REMOTE_HOST $REMOTE_NODE_MIGRATION"')
+assert_eq "a warning that cannot be printed still leaves the placeholder" "$rma_out" "127.0.0.1 monero"
+jq '.dashboard += {secure:true,onion:{enabled:true},auth:{username:"admin",password:"a long onion passphrase"}}' "$RMA/config.json" >"$RMA/c.tmp" && mv "$RMA/c.tmp" "$RMA/config.json"
+sed -i '/^DASHBOARD_AUTH_/d' "$RMA/.env"
+printf 'DASHBOARD_AUTH_HASH_B64=%s\nDASHBOARD_AUTH_PW_FP=%s\n' "$(printf '$2b$14$%053d' 0 | base64 -w0)" "$(printf 'a long onion passphrase' | sha256sum | cut -d' ' -f1)" >>"$RMA/.env"
+rma_poison
+rma_out=$(cd "$RMA" && PATH="$RMA/bin:$PATH" bash -c '. ./pithead; provision_tor() { :; }; rotate_dashboard_onion -y' "$RMA/pithead" 2>&1)
+assert_contains "onion rotation carries on with a stored name" "$rma_out" "[WARNING] monero.remote.host \"node.example\" $RMA_TEXT"
+rma_placeholder "onion rotation" node.example
+rma_config 9.9.9.9
+rma_run render >/dev/null
+assert_contains "doctor gives the public-address reason for a public address" "$(rma_run doctor)" "remote node down (monero): only a private IP literal is allowed"
+rma_config node.example
+rma_run render >/dev/null
 rma_out=$(run_sourced "$RMA" eval 'check_prerequisites() { :; }; preflight_resources() { exit 0; }; setup_confirmed' 2>&1)
 assert_rc "setup on a provisioned machine still refuses the stored name" "$?" "1"
 assert_contains "that refusal names the field and the value" "$rma_out" "[ERROR] monero.remote.host \"node.example\" $RMA_TEXT"
-jq '.monero.mode = "local"' "$RMA/config.json" >"$RMA/c.tmp" && mv "$RMA/c.tmp" "$RMA/config.json"
-assert_not_contains "doctor ignores the stored name on a local node" "$(rma_run doctor)" "$RMA_TEXT"
+jq '.monero.remote.host = "192.168.50.10"' "$RMA/config.json" >"$RMA/c.tmp" && mv "$RMA/c.tmp" "$RMA/config.json"
+rma_out=$(rma_run apply -y)
+assert_rc "apply accepts the private address that replaces the stored name" "$?" "0"
+assert_eq "the replaced address is used and the flag is cleared" "$(rma_stored MONERO_NODE_HOST)|$(rma_stored REMOTE_NODE_MIGRATION)|$(rma_stored REMOTE_NODE_MIGRATION_FP)" "192.168.50.10||"
+assert_not_contains "doctor stays quiet once the address is replaced" "$(rma_run doctor)" "remote node down"
 
 cat >"$RMA/bin/sudo" <<'EOF'
 #!/usr/bin/env bash
@@ -90,12 +143,12 @@ exec "$@"
 EOF
 mkdir -p "$RMA/data/tor" "$RMA/data/dashboard" "$RMA/esp"
 printf 'KEY\n' >"$RMA/data/tor/hs_ed25519_secret_key"
-rma_stored() { run_sourced "$RMA" env_get_file "$RMA/.env" "$1"; }
 rma_backup() {
     rma_config "$1"
     rma_run render >/dev/null
     rm -rf "$RMA/backups"
     PITHEAD_BACKUP_PASSPHRASE=hunter2 rma_run backup -y >/dev/null
+    assert_rc "backup carries on with a stored address" "$?" "0"
     rma_config 192.168.50.10
     rma_run render >/dev/null
 }
@@ -104,7 +157,7 @@ rma_backup 9.9.9.9
 rma_out=$(rma_restore)
 assert_rc "a command-line restore accepts a stored public address" "$?" "0"
 assert_contains "the command-line restore says what to change" "$rma_out" "[WARNING] monero.remote.host \"9.9.9.9\" $RMA_TEXT"
-assert_eq "the command-line restore keeps the stored address" "$(rma_stored MONERO_NODE_HOST)" "9.9.9.9"
+rma_placeholder "command-line restore" 9.9.9.9
 
 rma_config "$rma_host"
 jq '.p2pool.pool = "huge"' "$RMA/config.json" >"$RMA/c.tmp" && mv "$RMA/c.tmp" "$RMA/config.json"
@@ -128,7 +181,7 @@ cp "$RMA/restored.json" "$RMA/config.json"
 rma_out=$(rma_run setup --skip-deps --skip-optimize)
 assert_rc "setup after a restore keeps the restored name" "$?" "0"
 assert_contains "setup after a restore says what to change" "$rma_out" "[WARNING] monero.remote.host \"node.example\" $RMA_TEXT"
-assert_eq "the restored machine keeps its node" "$(rma_stored MONERO_NODE_HOST)" "node.example"
+rma_placeholder "setup after a restore" node.example
 
 RMA_WIZARD='rma_submit() { [ ! -e "$RMA/submitted" ] || exit 9; : >"$RMA/submitted"; cp "$RMA/restored.json" "$RMA/config.json"; }; wizard_issue_file() { printf "%s/console.issue" "$PWD"; }; agetty() { :; }; container_engine() { echo true; }; export_build_provenance() { :; }; stage_wizard_spool() { :; }; load_baked_images() { :; }; preseed_token() { return 1; }; wizard_mint_token() { echo token; }; wizard_keep_requested() { return 1; }; firstboot_consume_rig() { return 2; }; firstboot_consume_restore() { [ "$RMA_REC" = 0 ] || return "$RMA_REC"; rma_submit; }; firstboot_consume_spool() { rma_submit; }; _resolve_host_ips() { echo "$1" >>"$RMA/lookups"; echo 192.168.50.10; }; preflight_remote_nodes() { :; }; ensure_appliance_dashboard_password() { :; }; apply_appliance_defaults() { :; }; wizard_spool_has() { return 0; }; wizard_spool_publish() { [ "$2" != error.txt ] || cat; }; record_machine_role() { :; }; setup_confirmed() { echo setup-reached; }; control_audit_provisioned() { return 0; }; firstboot_wizard'
 rma_wizard() {
@@ -143,12 +196,17 @@ assert_contains "the restored name reaches setup" "$rma_out" "setup-reached"
 assert_eq "the setup page does not look the restored name up" "$([ -e "$RMA/lookups" ] || echo none)" "none"
 rma_out=$(rma_wizard 2)
 assert_rc "the setup page refuses the same name when it is typed in" "$?" "9"
-assert_contains "the refusal of a typed name says what to change" "$rma_out" "$RMA_TEXT"
+assert_contains "the refusal of a typed name says what to change" "$rma_out" "hostname no longer allowed, use an IP literal"
 printf '{"monero":{"mode":"remote","remote":{"host":"node.example"}},"tari":{"mode":"remote","remote":{"host":"169.254.169.254"}}}' >"$RMA/tari.json"
 PITHEAD_CONFIG_RESTORED=1 run_sourced "$RMA" remote_node_addresses_allowed "$RMA/tari.json" >/dev/null 2>&1
-assert_rc "a restore still checks the Tari node address" "$?" "1"
+assert_rc "a restore leaves a stored Tari address to the placeholder" "$?" "0"
 printf '{"monero":{"mode":"remote","remote":{"host":"169.254.169.254"}}}' >"$RMA/tari.json"
 PITHEAD_CONFIG_RESTORED=1 run_sourced "$RMA" remote_node_addresses_allowed "$RMA/tari.json" >/dev/null 2>&1
-assert_rc "a restore still refuses a link-local Monero address" "$?" "1"
+assert_rc "a restore leaves a stored link-local Monero address to the placeholder" "$?" "0"
+rma_v6() { jq -n --argjson fw "$1" '{network:{tor_egress_firewall:$fw},monero:{mode:"remote",remote:{host:"fd00::10"}},tari:{mode:"remote",remote:{host:"192.168.50.11"}}}' >"$RMA/v6.json" && run_sourced "$RMA" remote_node_addresses_allowed "$RMA/v6.json" >/dev/null 2>&1; }
+rma_v6 true
+assert_rc "an IPv6 node is refused while the egress firewall is on" "$?" "1"
+rma_v6 false
+assert_rc "an IPv6 node is accepted with the egress firewall off" "$?" "0"
 unset RMA RMA_TEXT RMA_WIZARD rma_onion rma_out rma_got rma_host rma_spool
-unset -f rma_config rma_run rma_class rma_stored rma_backup rma_restore rma_wizard
+unset -f rma_config rma_run rma_class rma_placeholder rma_poison rma_v6 rma_stored rma_backup rma_restore rma_wizard

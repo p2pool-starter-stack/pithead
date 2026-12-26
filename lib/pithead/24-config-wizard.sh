@@ -238,7 +238,7 @@ wizard_ask_tari() {
         error "A Tari payout address is required to merge-mine Tari — the rewards would have nowhere to go. Answer 1 (No) to mine Monero only. Aborting."
 
     if [ "$TARI_MODE_WIZ" == "remote" ]; then
-        read -r -p "Enter Tari Node Host (IP or Domain): " TARI_REMOTE_HOST || true
+        read -r -p "Enter Tari Node Host (private IP address): " TARI_REMOTE_HOST || true
         read -r -p "Enter Tari gRPC Port [18142]: " TARI_REMOTE_GRPC || true
         TARI_REMOTE_GRPC=$(wizard_port "$TARI_REMOTE_GRPC" 18142)
     fi

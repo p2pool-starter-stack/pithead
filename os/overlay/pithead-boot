@@ -326,6 +326,7 @@ wait_lan_ipv4
 rendered_addresses=$(boot_addresses)
 ./pithead render || fail_boot "the derived config could not be rendered"
 record_boot_addresses "$rendered_addresses"
+boot_remote_node_notice
 schema_hold_arm || fail_boot "the dashboard schema hold marker could not be written"
 if [ "$hold_chain" = 1 ]; then
     PITHEAD_HOLD_CHAIN=1 ./pithead up || boot_up_failed $?

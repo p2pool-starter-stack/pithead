@@ -202,9 +202,7 @@ describe_change() {
     DASHBOARD_AUTH_USER)
         msg="Dashboard login username: $old → $new."
         ;;
-    DASHBOARD_AUTH_PW_FP)
-        # Internal fingerprint — always co-changes with DASHBOARD_AUTH_HASH_B64, which already
-        # carries the user-facing message. Emit no message so the preview shows one line, not two.
+    DASHBOARD_AUTH_PW_FP | REMOTE_NODE_MIGRATION | REMOTE_NODE_MIGRATION_FP)
         msg=""
         ;;
     DASHBOARD_CONTROL_ENABLED)

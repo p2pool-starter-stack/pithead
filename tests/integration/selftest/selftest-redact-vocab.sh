@@ -48,7 +48,7 @@ RENDER="$(cd "$HERE/../../.." && pwd)/lib/pithead/33-render-env.sh"
 
 # Hand-classified, and the classification IS the judgement this file encodes. A screened key in
 # none of these lists fails below BY NAME, so the rendered schema cannot drift past it.
-MUST_REDACT="TARI_EXPLORER_URL DASHBOARD_AUTH_HASH_B64 DASHBOARD_AUTH_PW_FP DASHBOARD_AUTH_USER
+MUST_REDACT="TARI_EXPLORER_URL DASHBOARD_AUTH_HASH_B64 DASHBOARD_AUTH_PW_FP REMOTE_NODE_MIGRATION_FP DASHBOARD_AUTH_USER
 DASHBOARD_ONION_CLIENT_PRIVKEY DASHBOARD_ONION_CLIENT_PUBKEY HEALTHCHECKS_PING_URL
 MONERO_NODE_PASSWORD MONERO_NODE_USERNAME MONERO_VIEW_KEY MONERO_WALLET_ADDRESS
 NOTIFY_WEBHOOK_URLS NTFY_TOKEN NTFY_URL PROXY_AUTH_TOKEN PROXY_STRATUM_PASSWORD TARI_SPEND_PUBLIC_KEY
@@ -127,7 +127,7 @@ if len(keys) < 100:
 # INVARIANT: this screen must be a SUPERSET of redact()'s KEY=value vocabulary, or a key carrying
 # one of those suffixes is never classified and the drift alarm below cannot fire for it.
 SCREEN = re.compile(r"(password|passwd|secret|token|login|username|user|key|wallet|address|seed"
-                    r"|mnemonic|credential|urls?|auth|hash|hash_b64|pw_fp|fp|_id|onion)$", re.I)
+                    r"|mnemonic|credential|urls?|auth|hash|hash_b64|pw_fp|migration_fp|fp|_id|onion)$", re.I)
 for k in keys:
     if SCREEN.search(k):
         print(k)

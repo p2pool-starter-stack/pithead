@@ -1,3 +1,8 @@
+from mining_dashboard.config.remote_node_migration import (
+    REMOTE_NODE_MIGRATION_ADVICE,
+    REMOTE_NODE_MIGRATION_REASON,
+    remote_node_migrated,
+)
 from mining_dashboard.service.health.tor_heal import (
     BROKEN_AFTER_SEC,
     COOLDOWN_SEC,
@@ -8,11 +13,7 @@ from mining_dashboard.service.health.tor_heal import (
 )
 
 TITLE = "Monero node offline"
-REFUSED_TITLE = "Monero node not read"
-REFUSED_REASON = (
-    "monero.remote.host is not a private IP address. "
-    "Set the node's private IP address on the Configuration view"
-)
+REFUSED_TITLE = "Remote node down: address not allowed"
 DOCTOR_ADVICE = "Run './pithead doctor' for current evidence."
 
 
@@ -61,17 +62,32 @@ def _heal_lines(heal):
     return lines
 
 
+def _refused_reasons(health):
+    refused = [
+        node
+        for node in ("monero", "tari")
+        if remote_node_migrated(node) or (node == "monero" and health.get("refused"))
+    ]
+    return [
+        f"{node}.remote.host: {REMOTE_NODE_MIGRATION_REASON}; {REMOTE_NODE_MIGRATION_ADVICE}."
+        for node in refused
+    ]
+
+
 def build_node_alert(data):
     health = (data.get("monero_sync") or {}).get("health") or {}
     heal = data.get("tor_heal") or {}
+    refused = _refused_reasons(health)
     reasons = []
-    if health.get("level") == "red":
+    if health.get("level") == "red" and not health.get("refused"):
         reasons.extend(health.get("reasons") or [])
     broken = heal.get("broken_sec")
     if broken is not None and broken >= BROKEN_AFTER_SEC:
         reasons.append(f"Tor clearnet egress has failed for {_minutes(broken)} min")
-    if not reasons and health.get("refused"):
-        return {"title": REFUSED_TITLE, "reasons": [f"{REFUSED_REASON}."], "heal": []}
-    if not reasons:
+    if not refused and not reasons:
         return None
-    return {"title": TITLE, "reasons": reasons, "heal": _heal_lines(heal)}
+    return {
+        "title": REFUSED_TITLE if refused else TITLE,
+        "reasons": refused + reasons,
+        "heal": _heal_lines(heal) if reasons else [],
+    }

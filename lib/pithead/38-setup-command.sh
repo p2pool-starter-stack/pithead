@@ -24,7 +24,7 @@ setup_confirmed() {
     ensure_config_exists
     ensure_onion_password
     local restored=0
-    if ! is_deployed && [ "$(env_get MONERO_NODE_HOST)" = "$(jq -r '.monero.remote.host // empty' "$CONFIG_FILE" 2>/dev/null)" ]; then restored=1; fi
+    if ! is_deployed && remote_node_hosts_restored; then restored=1; fi
     PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=$restored parse_and_validate_config
     preflight_resources
     check_stratum_exposure setup

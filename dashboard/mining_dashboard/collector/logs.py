@@ -18,6 +18,10 @@ from mining_dashboard.config.config import (
     MONERO_RPC_URL,
     NETWORK_STATS_PATH,
 )
+from mining_dashboard.config.remote_node_migration import (
+    refused_node_reading,
+    remote_node_migrated,
+)
 from mining_dashboard.helper.http import (
     MAX_RESPONSE_BYTES,
     NoUsableProxy,
@@ -242,6 +246,8 @@ async def _get_monero_sync_status_from_logs():
 
 async def get_monero_sync_status():
     """Probe the configured node's RPC; use logs or P2Pool stats only as display fallbacks."""
+    if remote_node_migrated("monero"):
+        return refused_node_reading()
     if MONERO_NODE_HOST == LOCAL_MONERO_HOST:
         return await _get_local_monero_sync_status()
     rpc_status = await asyncio.to_thread(_monero_client.get_sync_status)
@@ -251,7 +257,7 @@ async def get_monero_sync_status():
     try:
         refuse_direct_public(MONERO_RPC_URL, None)
     except NoUsableProxy:
-        return {"is_syncing": False, "reachable": True, "refused": True}
+        return refused_node_reading()
     status = await _get_remote_monero_sync_status()
     status["reachable"] = False
     return status

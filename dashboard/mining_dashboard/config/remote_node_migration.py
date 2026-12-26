@@ -1,0 +1,22 @@
+import os
+
+REMOTE_NODE_MIGRATION_REASON = (
+    "hostname no longer allowed, use an IP literal (a private address only)"
+)
+REMOTE_NODE_MIGRATION_ADVICE = (
+    "set the node's private IP address on the Configuration view and apply the change"
+)
+REMOTE_NODE_MIGRATION_VERDICT = {
+    "level": "red",
+    "reasons": [REMOTE_NODE_MIGRATION_REASON],
+    "advice": REMOTE_NODE_MIGRATION_ADVICE,
+    "refused": True,
+}
+
+
+def remote_node_migrated(node: str) -> bool:
+    return node in os.environ.get("REMOTE_NODE_MIGRATION", "").split(",")
+
+
+def refused_node_reading() -> dict:
+    return {"is_syncing": False, "reachable": False, "refused": True}

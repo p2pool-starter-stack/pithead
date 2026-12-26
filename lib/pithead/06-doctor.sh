@@ -148,7 +148,6 @@ doctor() {
     check_stratum_listening
     check_tor_running
     check_appliance_firewall_optout
-    check_monero_remote_host
     check_egress_firewall_installed
     check_host_egress_audit
     check_lan_guard
@@ -333,6 +332,7 @@ doctor() {
     fi
 
     check_data_wipe_note
+    check_remote_node_migration
 
     check_coreutils
 

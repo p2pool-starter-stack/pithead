@@ -1,8 +1,11 @@
 """The XMR Network card's node block (#2499, and #32's DB size): what monerod is, how big its DB is,
 and whether it is at the tip with peers."""
 
+from mining_dashboard.config.remote_node_migration import (
+    REMOTE_NODE_MIGRATION_VERDICT,
+    remote_node_migrated,
+)
 from mining_dashboard.helper.utils import format_duration
-from mining_dashboard.service.health.node_alert import REFUSED_REASON
 
 HEALTH_TIP = (
     "Green means monerod is synchronized at the network tip with outgoing peers and its height "
@@ -27,9 +30,7 @@ def _health(health):
         health = {**health, "reasons": ["Node is syncing — no at-tip verdict"]}
     elif level == "unknown":
         why = (
-            f"Not read: {REFUSED_REASON}"
-            if health.get("refused")
-            else "Node not answering — see its down status"
+            "Node not answering — see its down status"
             if health.get("reachable") is False
             else "Peers not visible right now — no health verdict"
         )
@@ -61,5 +62,9 @@ def build_monero(data, metrics):
     return {
         "mode": metrics.monero_mode,
         "db_size": _db_size(monero_sync),
-        "health": _health(monero_sync.get("health")),
+        "health": _health(
+            REMOTE_NODE_MIGRATION_VERDICT
+            if remote_node_migrated("monero")
+            else monero_sync.get("health")
+        ),
     }

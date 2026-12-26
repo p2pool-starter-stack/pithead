@@ -29,6 +29,11 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Changed
 
+- A remote Monero or Tari node must be given by its private IP address. A stack that already has a
+  host name or a public address there **stops using that node after this update**, including a stack
+  that 2.0.5 kept mining: mining stops until you set the private IP address. The update is not rolled
+  back, and the console, `status`, `doctor` and the dashboard give the reason. `setup`, `apply` and
+  dashboard changes refuse such an address for both nodes (#4710).
 - Monero is updated from v0.18.5.1 to v0.18.5.5. The node's published RPC port now refuses
   `get_transaction_pool`, so a tool of your own that calls it there stops working. Pithead's own
   services do not call it (#4953).

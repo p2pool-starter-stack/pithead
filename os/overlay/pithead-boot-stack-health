@@ -234,3 +234,13 @@ record_boot_addresses() {
     [ -f "$state" ] || printf '%s' "$1" >"$state"
     return 0
 }
+
+boot_remote_node_notice() {
+    local text console
+    text=$(bash -c '. ./pithead; remote_node_migration_text' 2>/dev/null) || return 0
+    [ -n "$text" ] || return 0
+    echo "pithead-boot: $text — the slot is not rolled back for this"
+    for console in /dev/tty1 /dev/ttyS0; do
+        [ -w "$console" ] && { printf 'pithead-boot: %s\n' "$text" >"$console"; } 2>/dev/null || true
+    done
+}

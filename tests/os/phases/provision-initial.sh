@@ -84,7 +84,7 @@ _phase_provision_initial_body() {
         rm -f "$jar"
         return 1
     }
-    provision_node_preflight_accepts_reserved_name "$ip" "$jar" || {
+    provision_node_preflight_refuses_hostname "$ip" "$jar" || {
         rm -f "$jar"
         return 1
     }
