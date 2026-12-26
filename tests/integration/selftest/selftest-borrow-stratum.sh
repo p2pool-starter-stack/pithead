@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$HERE/../lib.sh"
+source "$HERE/../lib/borrow-fixture.sh"
+source "$HERE/../lib/borrow-rearm.sh"
+
+echo "== The borrowed rig's stratum credential follows the live stack (#4371) =="
+HANDLER_SRC="$(sed -n '/^handle_borrow_rearm() {/,/^}$/p' "$HERE/../lib/borrow-fixture.sh")"
+MAIN_SRC="$(sed -n '/^main() {$/,/^}$/p' "$HERE/../run.sh")"
+control_line="$(printf '%s\n' "$MAIN_SRC" | grep -n 'run_rigforge_control ||' | cut -d: -f1)"
+lifecycle_line="$(printf '%s\n' "$MAIN_SRC" | grep -n 'run_lifecycle' | cut -d: -f1)"
+
+d="$(mktemp -d)"
+trap 'rm -rf "$d"' EXIT
+printf '%s' '{"pools":[{"url":"original.example:3333","user":"wallet","pass":"rig"}]}' >"$d/config.json"
+export BENCH_HOST=bench.example MINER_XMRIG_CONFIG="$d/config.json" CI_RIG_RECOVERY_HOLD=1
+on_miner() { eval "$1"; }
+miner_reload() { : >"$d/reloaded"; }
+miner_service_active() { return 0; }
+wait_for() {
+    shift 3
+    "$@"
+}
+step() { :; }
+warn() { :; }
+repoint_miner
+mkdir "$d/bench"
+export E2E_DIR="$d/bench"
+on_bench() { eval "$1"; }
+printf '%s\n' PROXY_STRATUM_PASSWORD=new-secret PROXY_STRATUM_TLS=false >"$E2E_DIR/.env"
+MINER_ROTATE_CFG_BACKUP="$d/config.json.e2e-rotate"
+rm -f "$d/reloaded"
+rotate_borrowed_stratum_password
+assert_rc "credential rotation succeeds against the bench pool" "$?" 0
+assert_eq "credential rotation changes only the borrowed test pool password" \
+    "$(jq -c '[.pools[] | [.url, .pass]]' "$d/config.json")" '[["bench.example:3333","new-secret"],["original.example:3333","rig"]]'
+assert_eq "credential rotation reloads xmrig" "$(test -f "$d/reloaded" && echo yes)" yes
+rm -f "$d/reloaded"
+rotate_borrowed_stratum_password
+assert_rc "an unchanged credential is accepted" "$?" 0
+assert_eq "an unchanged credential neither rewrites nor restarts xmrig" "$(test -f "$d/reloaded" && echo restarted || echo untouched)" untouched
+mkdir "$d/inherited"
+printf '%s' '{"pools":[{"url":"bench.example:3333","tls":false,"pass":"new-secret"},{"url":"original.example:3333","pass":"rig"}]}' >"$d/inherited/config.json"
+cp "$d/inherited/config.json" "$d/inherited/before"
+assert_eq "an inherited matching credential is neither rewritten, backed up nor restarted" "$(
+    MINER_XMRIG_CONFIG="$d/inherited/config.json" MINER_ROTATE_CFG_BACKUP="$d/inherited/config.json.e2e-rotate"
+    miner_reload() { : >"$d/inherited/reloaded"; }
+    rotate_borrowed_stratum_password &&
+        cmp -s "$d/inherited/config.json" "$d/inherited/before" &&
+        test ! -e "$d/inherited/config.json.e2e-rotate" && test ! -e "$d/inherited/reloaded" && echo untouched
+)" untouched
+restore_borrowed_stratum_password
+assert_eq "verified config and service restoration clears the phase anchor" "$MINER_ROTATE_CFG_BACKUP" ""
+assert_eq "credential rotation restores the exact borrowed config" \
+    "$(jq -r '.pools[0].pass' "$d/config.json")" "rig"
+cp "$d/config.json" "$d/before-noop-restore"
+MINER_ROTATE_CFG_BACKUP="$d/config.json.e2e-rotate"
+restore_borrowed_stratum_password
+assert_rc "a restore after a rotation that never wrote is a verified no-op" "$?" 0
+assert_eq "  and it leaves the borrowed config alone" "$(cmp -s "$d/config.json" "$d/before-noop-restore" && echo same)" same
+assert_eq "  and it clears the anchor name" "$MINER_ROTATE_CFG_BACKUP" ""
+
+miner_reload() { return 1; }
+printf '%s\n' PROXY_STRATUM_PASSWORD=second-secret >"$E2E_DIR/.env"
+MINER_ROTATE_CFG_BACKUP="$d/config.json.e2e-rotate"
+rotate_borrowed_stratum_password || true
+restore_borrowed_stratum_password >/dev/null 2>&1
+assert_rc "failed service restoration refuses acknowledgement" "$?" 1
+assert_eq "failed service restoration retains the exact restore anchor" "$(test -f "$MINER_ROTATE_CFG_BACKUP" && echo yes)" yes
+miner_reload() { return 0; }
+miner_service_active() { return 1; }
+restore_borrowed_stratum_password >/dev/null 2>&1
+assert_rc "a restart exit zero without active service is not restoration" "$?" 1
+assert_eq "inactive service still retains its recovery anchor" "$(test -f "$MINER_ROTATE_CFG_BACKUP" && echo yes)" yes
+miner_service_active() { return 0; }
+restore_borrowed_stratum_password >/dev/null 2>&1
+miner_service_active() { return 0; }
+
+POOLS='{"pools":[{"url":"bench.example:3333","tls":false,"pass":"x"},{"url":"stratum+tcp://bench.example.evil:3333","pass":"fallback"},{"url":"bench.example:3399","rig-id":"pithead-e2e-failover","pass":"failover"},{"url":"stratum+ssl://Bench.Example:3333","pass":"y"}]}'
+FP="$(printf 'a%.0s' $(seq 64))"
+printf 'tls-secret' >"$d/pw"
+assert_eq "a TLS stack pins its fingerprint on every exact bench endpoint and nowhere else" \
+    "$(printf '%s' "$POOLS" | borrowed_stratum_pools bench.example true "$FP" "$d/pw" | jq -c '[.pools[] | [.pass, .tls, .["tls-fingerprint"]]]')" \
+    "[[\"tls-secret\",true,\"$FP\"],[\"fallback\",null,null],[\"failover\",null,null],[\"tls-secret\",true,\"$FP\"]]"
+assert_eq "a plaintext stack clears any stale pin" \
+    "$(printf '%s' '{"pools":[{"url":"bench.example:3333","tls":true,"tls-fingerprint":"old"}]}' | borrowed_stratum_pools bench.example false "" "$d/pw" | jq -c '.pools[0] | [.tls, .["tls-fingerprint"]]')" \
+    '[false,null]'
+assert_eq "a config with no exact bench endpoint is refused" "$(
+    printf '%s' '{"pools":[{"url":"bench.example.evil:3333","pass":"keep"}]}' | borrowed_stratum_pools bench.example false "" "$d/pw" >/dev/null 2>&1 || echo refused
+)" refused
+
+printf '%s\n' PROXY_STRATUM_PASSWORD=tls-secret PROXY_STRATUM_TLS=true STRATUM_TLS_FINGERPRINT=not-a-fingerprint >"$E2E_DIR/.env"
+MINER_ROTATE_CFG_BACKUP="$d/config.json.e2e-rotate"
+cp "$d/config.json" "$d/before-bad-pin"
+rotate_borrowed_stratum_password
+assert_rc "a TLS stack without a valid fingerprint is never sent the credential" "$?" 1
+assert_eq "  and the borrowed config is untouched" "$(cmp -s "$d/config.json" "$d/before-bad-pin" && echo same)" same
+printf '%s\n' PROXY_STRATUM_PASSWORD=tls-secret PROXY_STRATUM_TLS=true "STRATUM_TLS_FINGERPRINT=$FP" >"$E2E_DIR/.env"
+rotate_borrowed_stratum_password
+assert_eq "a TLS stack's rotation switches the bench pool to the pinned TLS endpoint" \
+    "$(jq -c '.pools[0] | [.pass, .tls, .["tls-fingerprint"] == $fp]' --arg fp "$FP" "$d/config.json")" '["tls-secret",true,true]'
+restore_borrowed_stratum_password
+
+printf '%s\n' PROXY_STRATUM_PASSWORD=held-secret PROXY_STRATUM_TLS=false >"$E2E_DIR/.env"
+MINER_ROTATE_CFG_BACKUP="$d/config.json.e2e-rotate"
+cp "$d/config.json" "$d/before-no-hold"
+rm -f "$d/reloaded"
+miner_reload() { : >"$d/reloaded"; }
+CI_RIG_RECOVERY_HOLD=0
+rotate_borrowed_stratum_password
+assert_rc "credential writes require the runner's durable-hold capability" "$?" 1
+assert_eq "refused write leaves the borrowed config, its anchor and the miner untouched" \
+    "$(cmp -s "$d/config.json" "$d/before-no-hold" && test ! -e "$MINER_ROTATE_CFG_BACKUP" && test ! -e "$d/reloaded" && echo untouched)" untouched
+CI_RIG_RECOVERY_HOLD=1
+rotate_borrowed_stratum_password
+assert_rc "the same fixture accepts the write once the runner holds the rig" "$?" 0
+assert_eq "  and the credential reaches the bench pool" "$(jq -r '.pools[0].pass' "$d/config.json")" held-secret
+restore_borrowed_stratum_password
+
+rotate_ack() {
+    local t
+    t="$(mktemp -d)"
+    (
+        eval "$HANDLER_SRC"
+        on_bench() { case "$1" in "cat '"*) printf 'run-9 rotate-stratum 1' ;; *) cat >"$t/ack" ;; esac }
+        rotate_borrowed_stratum_password() { return "$ROTATE_RESULT"; }
+        wait_workers() { : >"$t/workers"; }
+        ROTATE_RESULT="$1"
+        handle_borrow_rearm "$t/req" "$t/ack" run-9 >/dev/null 2>&1
+        echo "$?|$(cat "$t/ack" 2>/dev/null || echo none)|$(test -e "$t/workers" && echo waited || echo none)"
+    )
+    rm -rf "$t"
+}
+assert_eq "the controller acknowledges a verified credential change without waiting for workers" \
+    "$(rotate_ack 0)" "0|run-9 rotate-stratum 1|none"
+assert_eq "a failed credential change is never acknowledged" "$(rotate_ack 1)" "1|none|none"
+
+drive_scenario_rotation() {
+    (
+        # shellcheck disable=SC2034
+        INTEGRATION_RUN_SUITE=1
+        source "$HERE/../lib/run-matrix.sh"
+        # shellcheck disable=SC2034
+        BASELINE_CONFIG='{}' RIG_NAME="$1" SKIP_MINING_ASSERTS="$2" IT_FAIL=0
+        CI_RIG_RECOVERY_HOLD="$3" ROTATE_RC="$4"
+        shift 4
+        OUT_DIR="$(mktemp -d)"
+        trap 'rm -rf "$OUT_DIR"' EXIT
+        it_log() { :; }
+        it_step() { :; }
+        it_pass() { :; }
+        it_fail() { echo "failure:$1"; }
+        pithead() { [ "${FINISHING:-0}" = 0 ] || return "${BASELINE_RC:-0}"; }
+        push_config() { echo push; }
+        wait_status_ok() { :; }
+        wait_monero_synced() { :; }
+        wait_pool_ready() { :; }
+        wait_hashes_flowing() { echo hashes; }
+        wait_tari_synced() { :; }
+        wait_miner_running() { echo miner-wait; }
+        wait_borrow_rearm() {
+            echo "rearm:$1"
+            [ "$1" != rotate-stratum ] || return "$ROTATE_RC"
+        }
+        assert_scenario() { echo assert; }
+        restore_firewall_after_clearnet() { :; }
+        capture_artifacts() { :; }
+        {
+            for override in "$@"; do
+                run_scenario sparse "$override"
+                echo end
+            done
+            FINISHING=1
+            finish_scenario_stratum
+        } | sed "/^$/d" | paste -sd, -
+    )
+}
+PW=p2pool.stratum_password=auto
+assert_eq "a stratum-password scenario rotates the rig before the miner wait and keeps it until the stack drops the password" \
+    "$(drive_scenario_rotation rig1 0 1 0 "$PW" p2pool.pool=main)" \
+    "push,rearm:rotate-stratum,miner-wait,hashes,assert,end,push,rearm:restore-stratum,miner-wait,hashes,assert,end"
+assert_eq "a password scenario last re-applies the baseline and restores the rig before later phases" \
+    "$(drive_scenario_rotation rig1 0 1 0 p2pool.pool=main "$PW")" \
+    "push,miner-wait,hashes,assert,end,push,rearm:rotate-stratum,miner-wait,hashes,assert,end,push,rearm:restore-stratum"
+assert_eq "consecutive password scenarios ask for the credential again and restore once" \
+    "$(drive_scenario_rotation rig1 0 1 0 "$PW" "$PW")" \
+    "push,rearm:rotate-stratum,miner-wait,hashes,assert,end,push,rearm:rotate-stratum,miner-wait,hashes,assert,end,push,rearm:restore-stratum"
+assert_eq "an unacknowledged rotation is still followed by a restore request" \
+    "$(drive_scenario_rotation rig1 0 1 1 "$PW")" \
+    "push,rearm:rotate-stratum,miner-wait,hashes,assert,end,push,rearm:restore-stratum"
+assert_eq "a failed baseline apply is recorded and the rig is still restored" \
+    "$(BASELINE_RC=1 && drive_scenario_rotation rig1 0 1 0 "$PW")" \
+    "push,rearm:rotate-stratum,miner-wait,hashes,assert,end,push,failure:baseline re-applied after the scenarios (#4371),rearm:restore-stratum"
+assert_eq "no reserved rig means no rotation" \
+    "$(drive_scenario_rotation '' 0 1 0 "$PW")" "push,miner-wait,hashes,assert,end"
+assert_eq "a run without mining asserts never rotates" \
+    "$(drive_scenario_rotation rig1 1 1 0 "$PW")" "push,assert,end"
+assert_eq "a run without the recovery hold never rotates" \
+    "$(drive_scenario_rotation rig1 0 0 0 "$PW")" "push,miner-wait,hashes,assert,end"
+assert_eq "a scenario without a stratum password never rotates" \
+    "$(drive_scenario_rotation rig1 0 1 0 p2pool.pool=main)" "push,miner-wait,hashes,assert,end"
+
+scenario_loop_line="$(printf '%s\n' "$MAIN_SRC" | grep -n 'done < <(scenario_matrix)' | cut -d: -f1)"
+finish_line="$(printf '%s\n' "$MAIN_SRC" | grep -n '^    finish_scenario_stratum$' | cut -d: -f1)"
+assert_eq "the scenario credential is settled after the scenarios and before RigForge control and lifecycle" \
+    "$([ "$scenario_loop_line" -lt "$finish_line" ] && [ "$finish_line" -lt "$control_line" ] && [ "$finish_line" -lt "$lifecycle_line" ] && echo yes)" "yes"
+
+echo "selftest-borrow-stratum: $IT_PASS passed, $IT_FAIL failed"
+[ "$IT_FAIL" -eq 0 ] || exit 1
