@@ -4,7 +4,7 @@ _rigmedia_remove_target() {
     [ "$KEEP" -eq 1 ] || [ -z "$1" ] || rm -f "$1"
 }
 
-_rigmedia_stage_image() { # <image> <scratch-disk>
+_rigmedia_stage_image() {
     cp "$1" "$2" || {
         bad "could not stage the removable-media image"
         return 1
@@ -30,7 +30,7 @@ _rigmedia_journal() {
     printf '%s\n' "$journal"
 }
 
-_rigmedia_before_hash_or_cleanup() { # <target>
+_rigmedia_before_hash_or_cleanup() {
     RIGMEDIA_HASH=$(_rigmedia_hash "$1") || {
         bad "could not hash the seeded internal target disk"
         _rigmedia_fail_cleanup "$1"
