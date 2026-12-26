@@ -5,6 +5,7 @@ source "${BASH_SOURCE[0]%/*}/rigmedia-update-leg.sh"
 source "${BASH_SOURCE[0]%/*}/rigmedia-refusal-verdict.sh"
 
 RIGMEDIA_FALLBACK_MARKER=vfail
+RIGMEDIA_FALLBACK_START_DELAY=75
 
 _rigmedia_fallback_bundle() {
     local version=$1 wt out cert key keyring stage rc
@@ -20,7 +21,7 @@ _rigmedia_fallback_bundle() {
         git archive HEAD | tar -x -C "$wt" &&
             printf '%s\n' "$version" >"$wt/VERSION" &&
             mkdir -p "$stage/etc/systemd/system/xmrig.service.d" &&
-            printf '[Service]\nExecStartPre=/bin/false\n' >"$stage/etc/systemd/system/xmrig.service.d/pithead-test-break.conf" &&
+            printf '[Service]\nExecStartPre=/bin/sh -c "sleep %s; exit 1"\n' "$RIGMEDIA_FALLBACK_START_DELAY" >"$stage/etc/systemd/system/xmrig.service.d/pithead-test-break.conf" &&
             (
                 cd "$wt" &&
                     PITHEAD_UPDATER=rauc PITHEAD_TEST_SSH_PUBKEY="$(cat "$KEY.pub")" PITHEAD_TEST_MARKER="$RIGMEDIA_FALLBACK_MARKER" \

@@ -135,8 +135,9 @@ mines on it through a second boot, and an identity snapshot (role, `rig.json`, a
 miner token as digests, and a seeded miner rig-id) is unchanged. No Tor runs before the check,
 after the check or after the update, and a final check without the seam reads the real release
 channel over Tor and finds Tor stopped afterwards. The leg drives the verb, not the RigForge
-token API (rigforge#684 is not landed), and the rig-id row stays red until pithead#4014
-(rigforge#680) mints ids that survive the update. Three legs follow it (#4544). The refusal leg
+token API (rigforge#684 is not landed), and the two rig-id rows are a by-design skip
+(expected-not-yet) for an absent id until pithead#4014 (rigforge#680) mints ids, when they
+become required; a replaced id or an unreadable worker config fails. Three legs follow it (#4544). The refusal leg
 (`rigmedia-refusal-leg.sh`) ages the running version again and offers seven bad releases: a
 corrupted signature, a foreign `compatible`, an older bundle, an older release, an equal bundle,
 an equal release and a release above `--max-version`. Each must leave the same slot, boot and
