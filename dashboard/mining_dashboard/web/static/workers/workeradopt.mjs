@@ -126,6 +126,9 @@ export class AdoptRigForm extends Component {
   render() {
     const { host, apiPort, controlPort, token, rigId, busy, result, preview, confirmText } =
       this.state;
+    if (this.props.localMiner) {
+      return html`<p class="text-muted text-small">This is the built-in miner on this machine. The dashboard reads it over loopback, so it is not adopted or edited here.</p>`;
+    }
     return html`
       <div class="adopt-rig">
         <p class="text-muted text-xs">

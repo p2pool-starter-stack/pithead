@@ -111,6 +111,7 @@ class TestSyncGateDecision:
         svc.tor_healer.check = AsyncMock(side_effect=_PastTheGate)
         worker_client = MagicMock()
         worker_client.get_stats = AsyncMock(return_value={})
+        worker_client.is_local_miner = MagicMock(return_value=False)
         tari_client = MagicMock()
         tari_client.get_sync_status = AsyncMock(return_value=dict(tari_sync))
         if monero_sync is not None:
