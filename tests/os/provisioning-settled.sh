@@ -10,8 +10,7 @@ source "${BASH_SOURCE[0]%/*}/lib/redact-addr.sh"
 # Both take `_ssh` and `$ip` from run.sh; PROVISIONING_POLL_S is the fixture test's fast poll.
 
 provisioning_units() { # four fields, space-separated: "<firstboot ActiveState> <boot ActiveState> <firstboot ConditionResult> <boot ConditionResult>"
-    local SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}"
-    _ssh "systemctl show -p ActiveState --value pithead-firstboot.service 2>/dev/null
+    SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}" _ssh "systemctl show -p ActiveState --value pithead-firstboot.service 2>/dev/null
           systemctl show -p ActiveState --value pithead-boot.service 2>/dev/null
           systemctl show -p ConditionResult --value pithead-firstboot.service 2>/dev/null
           systemctl show -p ConditionResult --value pithead-boot.service 2>/dev/null" 2>/dev/null |
@@ -82,8 +81,8 @@ provisioning_setup_failed() {
 }
 
 provisioning_state() { # one line for a verdict: unit states + whether one ran, plus the wizard's error if it failed
-    local r st SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}"
-    r=$(_ssh "cat /data/pithead/data/firstboot/error.txt 2>/dev/null" 2>/dev/null | os_redact_addr | tr -d '[:cntrl:]' | head -c 160)
+    local r st
+    r=$(SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}" _ssh "cat /data/pithead/data/firstboot/error.txt 2>/dev/null" 2>/dev/null | os_redact_addr | tr -d '[:cntrl:]' | head -c 160)
     st=$(provisioning_units)
     # shellcheck disable=SC2086  # intentional split: four fields on a guest that answered
     set -- $st
