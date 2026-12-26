@@ -89,11 +89,11 @@ stack_uninstall() {
     [ -n "$control_dir" ] || control_dir="$checkout_dir/data/control"
     # #2379 §1: the Tari view-key secret file — chmod 600, holds MINOTARI_WALLET_PASSWORD in the
     # clear — is fixed under ./data (33-render-env.sh), not a *_DIR key in .env.
-    local secret_file="$checkout_dir/data/tari-wallet-secret.env"
+    local secret_file="$checkout_dir/data/tari-wallet-secret.env" monero_secret_file="$checkout_dir/data/monero-view-key.secret"
 
     local kept_list derived_list unit down_out
     kept_list=$(printf '%s\n' "${kept_dirs[@]}" | sort -u | tr '\n' ' ')
-    derived_list=$(printf '%s\n' "${derived_dirs[@]}" "$secret_file" | sort -u | tr '\n' ' ')
+    derived_list=$(printf '%s\n' "${derived_dirs[@]}" "$secret_file" "$monero_secret_file" | sort -u | tr '\n' ' ')
 
     warn "DESTRUCTIVE: stops the stack and removes everything pithead put on this host. Deletes no data."
     log "Removed: containers, networks and images; the caddy_data/wallet_data/tari_wallet_db volumes; this checkout's control-runner and egress-sync units; the egress firewall rules and their pithead-egress.service boot unit and pithead-egress.timer check; the LAN-only source rule, its pithead-lan-guard.service boot unit, pithead-lan-hold.service and pithead-lan.timer check; .env, Caddyfile, build/tari/config.toml and .pithead-first-run-done in $checkout_dir, and: ${derived_list}"
@@ -131,7 +131,7 @@ stack_uninstall() {
     done
     CONTROL_DIR="$control_dir" provision_control_runner remove || units_left=1
     [ "$units_left" -eq 0 ] || error "Uninstall stopped before removing .env: a Pithead systemd unit could not be fully removed; see the warning above. Fix it, then run '$0 uninstall' again."
-    rm -f "$secret_file"
+    rm -f "$secret_file" "$monero_secret_file"
     rm -f .env Caddyfile build/tari/config.toml .pithead-first-run-done
     local failed=0
     for d in "${derived_dirs[@]}"; do
@@ -210,7 +210,7 @@ firstboot_consume_spool() ( # <spool-dir> [<config-dest>]
         wizard_spool_publish "$spool" applied true || return 1
         return 0
     fi
-    printf '%s' "$err" | tail -n 2 | tr -d '[:cntrl:]' | tail -c 240 | wizard_spool_publish "$spool" error.txt cat
+    printf '%s' "$err" | tail -n 2 | tr -d '[:cntrl:]' | tail -c 500 | wizard_spool_publish "$spool" error.txt cat
     rm -f "$spool/config.json"
     wizard_clear_submission_transaction "$spool" || return 1
     return 1

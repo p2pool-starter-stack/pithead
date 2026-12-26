@@ -6,7 +6,7 @@ cp "$ROOT/docker-compose.yml" "$V/docker-compose.yml"
 dash_pw_apply() {
     seed_env
     [ -z "${4:-}" ] || printf '%s\n' "$4" >>"$V/.env"
-    jq -n --arg w "$WALLET" --arg t "$VALID_TARI" --arg p "$2" --argjson o "$([ -n "${3:-}" ] && echo true || echo false)" \
+    jq -n --arg w "$CFG_VECTOR_XMR" --arg t "$VALID_TARI" --arg p "$2" --argjson o "$([ -n "${3:-}" ] && echo true || echo false)" \
         '{monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},tari:{wallet_address:$t},p2pool:{pool:"main"},dashboard:{secure:true,host:"box.lan",onion:{enabled:$o},auth:{username:"admin",password:$p}}}' >"$V/config.json"
     (cd "$V" && LC_ALL="$1" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)
 }
@@ -39,8 +39,8 @@ echo "== black-box: onion password dry-run refusal and cancelled apply =="
 # Manual QA must distinguish a read-only validation failure from normal apply, which writes
 # a generated password before asking for confirmation. Drive the real CLI with Docker stubbed.
 onion_apply_password_cases() {
-    # shellcheck disable=SC2034 # WALLET is consumed by shared control fixture helpers.
-    local SANDBOX="$SANDBOX/onion-apply-password" C CTRL_LOG WALLET
+    # shellcheck disable=SC2034
+    local SANDBOX="$SANDBOX/onion-apply-password" C CTRL_LOG CFG_VECTOR_XMR="$CFG_VECTOR_XMR"
     local out rc generated
     build_control_sandbox
     seed_control_env
