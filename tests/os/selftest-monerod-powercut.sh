@@ -37,6 +37,31 @@ case "$(powercut_exit_note 78)" in *"LAN-only guard (#2749)"*) ;; *) fail "exit 
 case "$(powercut_exit_note 1)" in *"exit code 1"*) ;; *) fail "exit 1 not reported" ;; esac
 case "$(powercut_exit_note "")" in *unreadable*) ;; *) fail "an empty exit code must read as unreadable" ;; esac
 
+gate="p2pool xmrig-proxy"
+states=$'boot 1000\ncaddy true 1010 0\nmonerod true 1020 0\nxmrig-proxy true 1030 0\nend'
+out=$(powercut_container_verdict "$gate" <<<"$states") || fail "all running did not pass: $out"
+held_state=$'boot 1000\ncaddy true 1010 0\nmonerod true 1020 0\nxmrig-proxy false 1030 0\nend'
+out=$(powercut_container_verdict "$gate" <<<"$held_state") || fail "a gate container held after starting in this boot failed: $out"
+case "$out" in *"held=xmrig-proxy "*) ;; *) fail "the held gate container is not reported: $out" ;; esac
+for code in 137 143; do
+    powercut_container_verdict "$gate" <<<"${held_state/xmrig-proxy false 1030 0/xmrig-proxy false 1030 $code}" >/dev/null || fail "a gate stop with exit $code failed"
+done
+out=$(powercut_container_verdict "$gate" <<<"${held_state/xmrig-proxy false 1030 0/xmrig-proxy false 900 0}") && fail "a gate container last started before this boot passed"
+case "$out" in *"missing=xmrig-proxy "*) ;; *) fail "the stale gate container is not named: $out" ;; esac
+powercut_container_verdict "$gate" <<<"${held_state/xmrig-proxy false 1030 0/xmrig-proxy false 1030 1}" >/dev/null && fail "a crashed gate container passed"
+out=$(powercut_container_verdict "$gate" <<<"${held_state/caddy true 1010 0/caddy false 1010 0}") && fail "a stopped non-gate container passed"
+case "$out" in *"missing=caddy "*) ;; *) fail "the stopped non-gate container is not named: $out" ;; esac
+powercut_container_verdict "$gate" <<<"${held_state/caddy true 1010 0/caddy absent 0 none}" >/dev/null && fail "an absent container passed"
+rc=0
+powercut_container_verdict "$gate" <<<$'boot 1000\ncaddy true 1010 0' >/dev/null || rc=$?
+[ "$rc" = 2 ] || fail "a state read without its end marker was not unreadable (rc $rc)"
+rc=0
+powercut_container_verdict "$gate" <<<"" >/dev/null || rc=$?
+[ "$rc" = 2 ] || fail "an empty state read was not unreadable (rc $rc)"
+rc=0
+powercut_container_verdict "$gate" <<<$'caddy true 1010 0\nend' >/dev/null || rc=$?
+[ "$rc" = 2 ] || fail "a state read without the boot time was not unreadable (rc $rc)"
+
 powercut_budget_allows 100 5400 || fail "budget refused an early start"
 powercut_budget_allows 5400 5400 && fail "budget allowed a start at the limit"
 
@@ -128,6 +153,38 @@ s3_out=$(
 ) || fail "scenario 3 aborted when the boot-id read failed"
 case "$s3_out" in *REPRODUCED*) fail "a failed boot-id read was reported as a reproduction: $s3_out" ;; esac
 case "$s3_out" in *"S3 stopped at cut 1: the boot-id step failed"*S3-RETURNED*) ;; *) fail "scenario 3 did not name the failed boot-id step: $s3_out" ;; esac
+
+mkdir -p "$work/bin"
+cat >"$work/bin/podman" <<'STUB'
+#!/usr/bin/env bash
+case "$2:$4" in
+caddy:*Running*) [ "${POWERCUT_STUB_CADDY:-up}" = up ] && echo true || echo false ;;
+xmrig-proxy:*Running*) echo false ;;
+*:*StartedAt.Unix*) date +%s ;;
+*:*ExitCode*) echo 0 ;;
+*) exit 1 ;;
+esac
+STUB
+chmod +x "$work/bin/podman"
+recovered_out=$(
+    POWERCUT_CONTAINERS_SEC=2
+    ok() { printf 'ok: %s\n' "$*"; }
+    bad() { printf 'bad: %s\n' "$*"; }
+    sleep() { :; }
+    _ssh() {
+        local cmd="$1"
+        PATH="$work/bin:$PATH" bash -c "$cmd"
+    }
+    _monerod_height() { echo 5; }
+    _powercut_died() { echo 0; }
+    _powercut_evidence() { :; }
+    _powercut_recovered "R1" "caddy xmrig-proxy " && echo R1-OK
+    POWERCUT_STUB_CADDY=down
+    export POWERCUT_STUB_CADDY
+    _powercut_recovered "R2" "caddy xmrig-proxy " || echo R2-FAILED
+)
+case "$recovered_out" in *"ok: R1: every container returned within 2 s (xmrig-proxy started in this boot, then held stopped by the dashboard sync gate)"*R1-OK*) ;; *) fail "a held gate container was not accepted through the guest state read: $recovered_out" ;; esac
+case "$recovered_out" in *"bad: R2: not every container returned within 2 s (missing: caddy ;"*R2-FAILED*) ;; *) fail "a stopped container was not reported through the guest state read: $recovered_out" ;; esac
 
 phase_file="$ROOT/tests/os/phases/monerod-powercut.sh"
 bash -n "$phase_file"

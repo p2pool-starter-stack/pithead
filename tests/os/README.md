@@ -56,8 +56,10 @@ while the stack is live and nothing has been flushed: it never runs `sync` first
 cuts at offsets of 0, 1, 3, 8, 15 and 30 s, then 0, 1, 3, 8, 15 and 60 s, counted from monerod's container `StartedAt`
 in the boot being cut. Before each timed cut the phase runs `podman restart -t 0 monerod`, so every offset is
 measured from a fresh container start, including the first cut and the cuts after a recovery (the 30 and 60 s cuts land while it syncs). Each cut logs the observed offset. After each cut every
-container must return within 420 s, monerod must answer `get_info` within a further 180 s and must have at most three
-container `died` events in that boot. Scenario 2 cuts again 5, 20 and 60 s into each of the next three boots and then
+container that ran before the first cut must return within 420 s, monerod must answer `get_info` within a further 180 s
+and must have at most three container `died` events in that boot. The dashboard's sync gate (#35) holds p2pool and
+xmrig-proxy stopped while monerod syncs, so either one also counts as returned when it started in that boot and then
+stopped with exit 0, 137 or 143. Scenario 2 cuts again 5, 20 and 60 s into each of the next three boots and then
 holds the last boot to the same bounds. Scenario 3 repeats the first six cuts with `db-sync-mode=fast` for this guest only.
 The appliance runs monerod under compose, so each boot it bind-mounts a fast-mode copy of the config template over the
 template file the container mounts and restarts monerod; the mount lives in `/run`, so it vanishes with each cut and is

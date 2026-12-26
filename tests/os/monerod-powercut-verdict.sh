@@ -10,6 +10,7 @@ POWERCUT_CONTROL_OFFSETS="0 1 3 8 15 30"
 POWERCUT_SCENARIO3_START_LIMIT=5400
 POWERCUT_SCENARIO4_START_LIMIT=7200
 POWERCUT_CONTROL_END_LIMIT=8400
+POWERCUT_GATE_CONTAINERS="p2pool xmrig-proxy"
 
 powercut_offsets() {
     case "$1" in
@@ -68,4 +69,39 @@ powercut_control_verdict() {
     else
         printf 'not reproduced with db-sync-mode=fast: %s of %s cuts recovered' "$total" "$total"
     fi
+}
+
+powercut_container_verdict() {
+    local gate=" $1 " boot="" name running started code missing="" held="" seen=0 ended=0
+    while read -r name running started code; do
+        case "$name" in
+        "") continue ;;
+        boot)
+            boot="$running"
+            continue
+            ;;
+        end)
+            ended=1
+            continue
+            ;;
+        esac
+        seen=$((seen + 1))
+        [ "$running" = true ] && continue
+        case "$gate" in
+        *" $name "*)
+            if [[ "$boot" =~ ^[0-9]+$ ]] && [[ "$started" =~ ^[0-9]+$ ]] && [ "$started" -ge "$boot" ]; then
+                case "$code" in
+                0 | 137 | 143)
+                    held="$held$name "
+                    continue
+                    ;;
+                esac
+            fi
+            ;;
+        esac
+        missing="$missing$name "
+    done
+    [ "$ended" = 1 ] && [ "$seen" -gt 0 ] && [[ "$boot" =~ ^[0-9]+$ ]] || return 2
+    printf 'missing=%s\nheld=%s\n' "$missing" "$held"
+    [ -z "$missing" ]
 }

@@ -95,22 +95,54 @@ _powercut_restore() {
         return 1
     }
 }
+_powercut_container_states() {
+    # shellcheck disable=SC2034
+    local SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}"
+    _ssh "bash -s -- $1" <<'GUEST' 2>/dev/null | tr -d '\r'
+    started() {
+        local p sa
+        p=$(podman inspect "$1" --format '{{.State.StartedAt.Unix}}' 2>/dev/null)
+        case "$p" in
+        "" | *[!0-9]*)
+            p=0
+            sa=$(podman inspect "$1" --format '{{.State.StartedAt}}' 2>/dev/null | cut -d" " -f1-3)
+            [ -z "$sa" ] || p=$(date -d "$sa" +%s 2>/dev/null || echo 0)
+            ;;
+        esac
+        printf '%s' "$p"
+    }
+    n=$(date +%s)
+    printf 'boot %s\n' "$((n - $(cut -d. -f1 /proc/uptime)))"
+    for c in "$@"; do
+        r=$(podman inspect "$c" --format '{{.State.Running}}' 2>/dev/null) || r=absent
+        e=$(podman inspect "$c" --format '{{.State.ExitCode}}' 2>/dev/null) || e=none
+        printf '%s %s %s %s\n' "$c" "${r:-absent}" "$(started "$c")" "${e:-none}"
+    done
+    echo end
+GUEST
+}
 _powercut_recovered() {
     # shellcheck disable=SC2034
     local SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}"
-    local label="$1" names_before="$2" deadline names="" height="" died verdict
+    local label="$1" names_before="$2" deadline height="" died verdict cstate="" cverdict="" crc=2 held missing
     deadline=$(($(date +%s) + POWERCUT_CONTAINERS_SEC))
     while [ "$(date +%s)" -lt "$deadline" ]; do
-        names=$(_ssh "podman ps --format '{{.Names}}'" 2>/dev/null | LC_ALL=C sort | tr '\n' ' ')
-        [ "$names" = "$names_before" ] && break
+        cstate=$(_powercut_container_states "$names_before")
+        crc=0
+        cverdict=$(powercut_container_verdict "$POWERCUT_GATE_CONTAINERS" <<<"$cstate") || crc=$?
+        [ "$crc" -eq 0 ] && break
         sleep 10
     done
-    if [ "$names" != "$names_before" ]; then
-        bad "$label: not every container returned within $POWERCUT_CONTAINERS_SEC s (wanted: '$names_before'; running: '${names:-none}')"
+    if [ "$crc" -ne 0 ]; then
+        missing=$(sed -n 's/^missing=//p' <<<"$cverdict")
+        [ "$crc" -eq 2 ] && missing="container state unreadable"
+        bad "$label: not every container returned within $POWERCUT_CONTAINERS_SEC s (missing: ${missing:-none}; state: $(tr '\n' ';' <<<"${cstate:-none}"))"
         _powercut_evidence
         return 1
     fi
-    ok "$label: every container returned within $POWERCUT_CONTAINERS_SEC s"
+    held=$(sed -n 's/^held=//p' <<<"$cverdict")
+    [ -z "$held" ] || held=" (${held% } started in this boot, then held stopped by the dashboard sync gate)"
+    ok "$label: every container returned within $POWERCUT_CONTAINERS_SEC s$held"
     deadline=$(($(date +%s) + POWERCUT_RPC_SEC))
     while [ "$(date +%s)" -lt "$deadline" ]; do
         height=$(_monerod_height)
