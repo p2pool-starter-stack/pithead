@@ -11,6 +11,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
+
 ## [2.0.5] - 2027-01-04
 
 Pithead 2.0.5 is a patch release after 2.0.4. It keeps webhook and ntfy alerts on Tor, adds a view of the
