@@ -352,14 +352,13 @@ doctor() {
     return 0
 }
 
-# `doctor --json` (#77 phase 1): the machine-readable doctor — same checks, same exit semantics.
-# JSON on stdout, the human report on stderr, so `pithead doctor --json | jq` works while a
-# watching operator still sees progress. This is the appliance commit gate's input (phase 2) and
-# rides inside every support bundle; the appliance's engine-aware check variants land behind the
-# same shape (plan § phase 2).
-doctor_json() {
+doctor_json() (
     local rc=0
-    DR_JSON_FILE=$(mktemp)
+    DR_JSON_FILE=$(mktemp) || exit 1
+    trap 'rm -f -- "$DR_JSON_FILE"' EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     doctor >&2 || rc=$?
     jq -Rs --arg version "$PITHEAD_VERSION" --argjson rc "$rc" \
         'split("\n") | map(select(length > 0) | split("\t") | {status: .[0], message: .[1]})
@@ -369,7 +368,5 @@ doctor_json() {
                       fail: map(select(.status == "fail")) | length,
                       info: map(select(.status == "info")) | length},
             checks: .}' "$DR_JSON_FILE"
-    rm -f "$DR_JSON_FILE"
-    unset DR_JSON_FILE
-    return "$rc"
-}
+    exit "$rc"
+)

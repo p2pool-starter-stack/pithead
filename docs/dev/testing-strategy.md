@@ -619,6 +619,23 @@ Tor-isolation probe fails on this channel while discarding its own diagnostics, 
 unreadable from here — #2444, which needs the probe to report what it saw before anyone decides what
 the failure means.
 
+The boot health gate has a 960-second elapsed-time deadline after stack startup.
+`tests/os/selftest-boot-gate-deadline.sh`, discovered by `make test-integration-selftest`,
+exercises stuck diagnostics, partial timed-out verdicts, unhealthy status with exit zero,
+certificate-render timeouts, failed Caddy restarts, late success and healthy
+commit through the production loop. It also checks that a timed-out probe keeps the
+earlier fault evidence, that a network-only commit is refused without a completed dashboard,
+doctor and status result or with a Caddy restart pending, and that a hung container engine cannot hold the Tor check.
+`tests/os/selftest-boot-gate-evidence.sh` runs the production loop and final decision against
+real child processes. It covers a hung Tor lookup and doctor inside the reserved decision time,
+a slot that turns healthy in that time, wall-clock steps, a blocked console,
+failed lookups that still print output, status and doctor reports that cannot be created,
+saved or completed, the CLI's own status report without a service list, a restarted proxy that
+serves its default site, a render that replaces the certificate and then hangs, slow SOCKS failures and doctor's temporary files.
+The KVM `update` phase's leg 5 requires unattended fallback and retained previous-boot
+journal timing within 960 seconds plus five seconds of journal tolerance. The
+`provision` phase also exercises same-version migration and data-floor fallback.
+
 | Situation | Trigger | Tier |
 |---|---|---|
 | Wizard Q&A → `config.json`, spool round-trips, token gate, error re-display | `dashboard/tests/web/test_wizard_*.py` (pytest) + `dashboard/tests/frontend/wizard/wizard*.test.mjs` (node) | 1 ✅ |

@@ -161,11 +161,14 @@ stack_status() {
             continue
         fi
 
-        cid=$(docker compose ps -aq "$s" 2>/dev/null | head -n1 || true)
-        if [ -z "$cid" ]; then
+        if ! cid=$(docker compose ps -aq "$s" 2>/dev/null); then
+            state="unknown"
+            health="none"
+        elif [ -z "$cid" ]; then
             state="missing"
             health="none"
         else
+            cid=${cid%%$'\n'*}
             info=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid" 2>/dev/null || echo "unknown none")
             state=${info%% *}
             health=${info##* }

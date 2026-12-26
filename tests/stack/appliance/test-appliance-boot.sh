@@ -288,7 +288,7 @@ echo "== unit: the A/B commit gate consumes doctor --json, not just the curl (#8
 GR="$SANDBOX/gate-ready"
 mkdir -p "$GR"
 gr_run() { # <doctor-exit> <code> <size> -> ready|held
-    printf '#!/usr/bin/env bash\nexit %s\n' "$1" >"$GR/pithead"
+    printf '#!/usr/bin/env bash\necho "{\\"checks\\":[]}"\nexit %s\n' "$1" >"$GR/pithead"
     chmod +x "$GR/pithead"
     (
         cd "$GR" || exit 1
@@ -563,7 +563,7 @@ bg_run() { # <cwd> — one fail_boot in a sandbox, printing "<reboots> <counter>
     (
         cd "$1" 2>/dev/null || exit 1
         source "$ROOT/os/overlay/pithead-boot" 2>/dev/null
-        PITHEAD_REBOOT_CMD="touch $BG/rebooted.$$" fail_boot "the stack never became healthy (serving + doctor + status)" 2>&1
+        BOOT_STATUS_LOG="$BG/status.log" PITHEAD_REBOOT_CMD="touch $BG/rebooted.$$" fail_boot "the stack never became healthy (serving + doctor + status)" 2>&1
     )
 }
 rm -f "$BG"/rebooted.*
@@ -598,7 +598,7 @@ rm -f "$BG"/rebooted.*
 bg_out3=$(
     cd "$BGX" && rmdir "$BGX"
     source "$ROOT/os/overlay/pithead-boot" 2>/dev/null
-    PITHEAD_REBOOT_CMD="touch $BG/rebooted.$$" fail_boot "the stack never became healthy (serving + doctor + status)" 2>&1
+    BOOT_STATUS_LOG="$BG/status.log" PITHEAD_REBOOT_CMD="touch $BG/rebooted.$$" fail_boot "the stack never became healthy (serving + doctor + status)" 2>&1
 )
 assert_eq "a counter it cannot write means it does NOT reboot" "$(ls "$BG"/rebooted.* 2>/dev/null | wc -l | tr -d ' ')" "0"
 assert_contains "and it says a reboot it cannot count is a reboot loop" "$bg_out3" "a reboot it cannot count is a reboot loop"

@@ -315,14 +315,8 @@ check_revenue_containers() {
     return 0
 }
 
-# doctor (#424): Tor can bootstrap to 100% yet sit on a FAILING GUARD — circuits build but
-# clearnet exits time out, silently killing Healthchecks pings, Telegram, and XvB stats while
-# mining (onion/established circuits) keeps working, so the stack otherwise looks healthy. One
-# SOCKS request through the tor container to a robust no-content endpoint distinguishes "Tor
-# down" (container health already shows that) from "Tor up but exits failing" — the state that
-# may need a circuit refresh; this single probe is only a warning. WARN not FAIL: Tor weather is transient and this
-# must not fail cron health gates on a slow circuit.
 check_tor_clearnet_egress() {
+    [ "${PITHEAD_BOOT_GATE:-0}" = 1 ] && return 0
     if ! container_is_running tor; then
         # A tor-only outage is FAILed by check_tor_running; this test can't probe egress without a
         # live tor either way, so it just info-skips.
@@ -359,15 +353,8 @@ check_tor_circuit_history() {
     dr_fail_surface "Tor's circuit-build-time history is saturated and clearnet egress is down — NEWNYM cannot clear it. Run './pithead tor-recover check', then './pithead tor-recover apply'." "Tor's circuit-build-time history is saturated and clearnet egress is down. When auto-heal is enabled, its final step requests host-gated state recovery; otherwise enable auto-heal or ask an operator to run the recovery check."
 }
 
-# doctor (#972): a monerod that survived a tor restart with every SOCKS peer dead looks healthy —
-# container up, healthcheck green (it only probes the RPC), height even creeping on occasional
-# lucky dials — while `get_info` reports `synchronized: false` and mining sits on a stale tip.
-# Probe from the host with the .env digest creds (the monerod image carries no curl) and trust
-# the RAW `synchronized` flag, like the dashboard's out-of-sync alert: a stranded node can report
-# a stale target_height of 0, so any height math reads it as caught up — the flag is the node's
-# own verdict. WARN not FAIL: a node mid-initial-sync legitimately reports the same thing for
-# days. Silently skips when no monerod container runs (remote mode, stack down).
 check_monerod_synchronized() {
+    [ "${PITHEAD_BOOT_GATE:-0}" = 1 ] && return 0
     container_is_running monerod || return 0
     if ! command -v curl >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
         dr_info "Monero sync check skipped — needs curl and jq."
