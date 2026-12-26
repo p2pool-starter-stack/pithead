@@ -62,7 +62,7 @@ gate() (
     # shellcheck disable=SC2034
     OS_INFLIGHT="$place/inflight" hold_chain=0 migration_fingerprint='' gate_target=https://localhost/
     # shellcheck disable=SC2034
-    gate_resolve_args=() BOOT_GATE_WAIT_SECONDS=60 BOOT_GATE_PROBE_SECONDS=${PROBE_SECONDS:-2}
+    gate_resolve_args=() BOOT_GATE_WAIT_SECONDS=${WINDOW:-60} BOOT_GATE_PROBE_SECONDS=${PROBE_SECONDS:-2}
     # shellcheck disable=SC2034
     PITHEAD_REBOOT_CMD=refused_at
     refused_at() { printf '%s\n' "$SECONDS" >"$place/refused"; }
@@ -87,7 +87,7 @@ committed() { grep -qx 'rauc status mark-good' "$place/trace"; }
 refuses() {
     gate "$1" && fail "$name returned success"
     ! committed || fail "$name marked the slot good"
-    [ "$(cat "$place/refused")" -le 61 ] || fail "$name refused at second $(cat "$place/refused") of 60"
+    [ "$(cat "$place/refused")" -le 60 ] || fail "$name refused at second $(cat "$place/refused") of 60"
     [ "$(jq -r '.blocking | join("|")' "$place/inflight")" = "$2" ] ||
         fail "$name recorded $(jq -c .blocking "$place/inflight")"
     [ -z "$(find "$place" -name '*.pithead.*' -print -quit)$(find "$place/tmp" -mindepth 1 -print -quit)" ] ||
@@ -121,6 +121,10 @@ deadline_cases() {
     stub bin/curl <<<'echo probe >>trace; [ "$(grep -c probe trace)" -ge 7 ] || exit 7; printf "401 0"'
     stub bin/docker <<<'case "$*" in inspect*) echo "running healthy" ;; *) echo cid ;; esac'
     commits loop
+
+    begin 'network fault behind a dashboard that answers late'
+    stub bin/curl <<<'echo probe >>trace; [ "$(grep -c probe trace)" -ge 20 ] || exit 7; printf "401 0"'
+    WINDOW=200 commits loop
 
     begin 'Tor that is still starting at the reserve point'
     stub do-doctor <<<'echo "{\"checks\":[]}"'
@@ -263,6 +267,12 @@ STUB
     commits loop
     [ "$(cat "$place/trace")" = $'probe old\ndoctor\nrender\nrestart\nrender\nrendered\nprobe new\ndoctor\nstatus\nrauc status mark-good\nlocal-miner' ] ||
         fail 'a timed-out render was not repaired before the commit'
+    begin 'certificate advisory that clears before the commit'
+    stub do-doctor <<<'[ "$(grep -c doctor trace)" -ge 2 ] || { echo "{\"checks\":[{\"status\":\"fail\",\"message\":\"The dashboard certificate does not cover: fixture\"}]}"; exit 1; }; echo "{\"checks\":[]}"'
+    stub do-status <<<'[ "$(grep -c status trace)" -ge 2 ] || echo "  … tor starting (health check pending)"; echo "All expected services are up."'
+    commits loop
+    grep -q 'doctor reports healthy' "$place/log" || fail 'a cleared certificate fault was recorded as advisory'
+
     begin 'render that replaces the certificate and always hangs'
     stub do-doctor <<<"$cert_doctor"
     stub do-render <<<'echo new >tls/wizard.crt; sleep 20; echo rendered >>trace'

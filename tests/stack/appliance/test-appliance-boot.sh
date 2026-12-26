@@ -288,7 +288,7 @@ echo "== unit: the A/B commit gate consumes doctor --json, not just the curl (#8
 GR="$SANDBOX/gate-ready"
 mkdir -p "$GR"
 gr_run() { # <doctor-exit> <code> <size> -> ready|held
-    printf '#!/usr/bin/env bash\nexit %s\n' "$1" >"$GR/pithead"
+    printf '#!/usr/bin/env bash\necho "{\\"checks\\":[]}"\nexit %s\n' "$1" >"$GR/pithead"
     chmod +x "$GR/pithead"
     (
         cd "$GR" || exit 1

@@ -14,11 +14,9 @@ gate_clock() {
 }
 gate_polling() {
     gate_clock
-    [ "$gate_now" -ge "$((gate_deadline - 3))" ] || return 0
     # shellcheck disable=SC2154
-    [ "$gate_deadline" -lt "$gate_final_deadline" ] || return 1
-    gate_deadline=$gate_final_deadline
-    if [ "$(gate_tor_transport_verdict)" = wedged ] && gate_network_advisory_commit; then exit 0; fi
+    [ "$gate_now" -lt "$((gate_deadline - 3))" ] || gate_deadline=$gate_final_deadline
+    if [ "$gate_deadline" = "$gate_final_deadline" ] && [ "$(gate_tor_transport_verdict)" = wedged ] && gate_network_advisory_commit; then exit 0; fi
     gate_clock
     [ "$gate_now" -lt "$((gate_deadline - 3))" ]
 }

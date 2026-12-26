@@ -372,7 +372,7 @@ assert_eq "the healthy pass publishes its verdict through the shared function, s
     "$(grep -c 'boot_publish_os_update_verdict "\$gate_advisory"' "$ROOT/os/overlay/pithead-boot")" "1"
 assert_eq "the reserve point is the only caller of the classifier" \
     "$(grep -h 'gate_network_advisory_commit;' "$ROOT/os/overlay/pithead-boot" "$ROOT/os/overlay/pithead-boot-stack-health")" \
-    '    if [ "$(gate_tor_transport_verdict)" = wedged ] && gate_network_advisory_commit; then exit 0; fi'
+    '    if [ "$gate_deadline" = "$gate_final_deadline" ] && [ "$(gate_tor_transport_verdict)" = wedged ] && gate_network_advisory_commit; then exit 0; fi'
 assert_eq "the certificate-only trigger stays exactly as #1265 wrote it (this change adds no other mid-loop advisory)" \
     "$(grep -c 'gate_blocked_only_by_cert; then' "$ROOT/os/overlay/pithead-boot")" "1"
 assert_eq "the boot gate's three-signal pass path is unchanged by this change (regression pin)" \

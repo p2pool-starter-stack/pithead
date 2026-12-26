@@ -346,7 +346,7 @@ gate_attempt=0
 rm -f "$BOOT_DOCTOR_JSON" "$BOOT_STATUS_LOG"
 while gate_polling; do
     gate_attempt=$((gate_attempt + 1))
-    gate_doctor_ran=0 gate_pass=0
+    gate_doctor_ran=0 gate_pass=0 gate_advisory=''
     gate_timeout_reason='' gate_unavailable_reason=''
     gate_probe_dashboard
     if gate_ready "${code:-000}" "${size:-0}"; then
@@ -385,7 +385,7 @@ while gate_polling; do
         done
     fi
     gate_clock
-    gate_remaining=$((gate_deadline - gate_now))
+    gate_remaining=$((gate_deadline - 3 - gate_now))
     [ "$gate_remaining" -le 10 ] || gate_remaining=10
     [ "$gate_remaining" -le 0 ] || sleep "$gate_remaining"
 done

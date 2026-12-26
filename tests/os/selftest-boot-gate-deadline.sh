@@ -112,12 +112,8 @@ for scenario in unhealthy early-timeout slow-dashboard slow-doctor slow-status s
             SECONDS=$((SECONDS + duration))
             case "$operation" in
             doctor)
-                [ "$scenario" = slow-render ] || {
-                    printf '{"checks":[]}\n'
-                    return 0
-                }
-                printf '{"checks":[{"status":"fail","message":"The dashboard certificate does not cover: test"}]}\n'
-                return 1
+                printf '{"checks":[{"status":"%s"}]}\n' "$([ "$scenario" = slow-render ] && echo fail || echo ok)"
+                [ "$scenario" != slow-render ]
                 ;;
             status)
                 case "$scenario" in

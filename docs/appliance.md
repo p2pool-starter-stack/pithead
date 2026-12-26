@@ -480,8 +480,8 @@ to the screen, serial console and journal, with a 16-minute health-gate deadline
 reminder to leave the machine powered on. The deadline starts after render and stack
 startup; it includes probes, certificate re-minting and pauses, and a clock correction during
 the wait neither shortens nor extends it. After 14 minutes 24 seconds the gate checks Tor. If Tor is
-running but not ready, it makes the network-only decision described below. If that does not commit the
-slot, polling continues to the deadline. A refusal is logged within the 16 minutes even when the last
+running but not ready, it makes the network-only decision described below, and repeats it before each
+later check until the deadline. A refusal is logged within the 16 minutes even when the last
 check hangs. Each diagnostic or
 re-mint command has a 30-second limit and a two-second forced-kill grace, shortened
 to the remaining time. The deadline governs the health verdict and repairs,
