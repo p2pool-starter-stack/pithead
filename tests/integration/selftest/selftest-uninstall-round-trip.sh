@@ -15,7 +15,9 @@ eval "$(extract kept_chain_files_snippet)"
 eval "$(extract run_uninstall_round_trip)"
 # shellcheck source=tests/integration/lib/run-lifecycle-wallet-fixture.sh
 INTEGRATION_RUN_SUITE=1 source "$HERE/../lib/run-lifecycle-wallet-fixture.sh" || exit $?
-# shellcheck disable=SC2034 # read by the extracted functions and rx
+# shellcheck source=tests/integration/lib/run-uninstall-systemd.sh
+source "$HERE/../lib/run-uninstall-systemd.sh" || exit $?
+# shellcheck disable=SC2034
 IT_MODE=local KEPT_SNAPSHOT_SUDO=""
 
 T="$(mktemp -d)"
@@ -124,6 +126,8 @@ drive() { # <case> -> round-trip-rc|failures
         IT_REMOTE_DIR="$B" IT_PITHEAD="$T/fake-pithead" IT_PASS=0 IT_FAIL=0
         export FAKE_CASE="$1"
         it_step() { :; }
+        arm_uninstall_systemd_state() { :; }
+        verify_uninstall_systemd_state() { :; }
         it_skip_leg() { printf '%s|%s|%s' "$1" "$2" "$3" >"$B/skip"; }
         wait_status_ok() { :; }
         env_on_box() { rx "grep -E '^$1=' .env 2>/dev/null | head -n1 | cut -d= -f2-"; }

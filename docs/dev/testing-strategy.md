@@ -53,6 +53,17 @@ and site-list assertions with each implementation. Docker bridge detection uses 
 hexadecimal suffix and an exact length check, without awk interval expressions;
 LAN bridges such as `br0` and `br-lan` remain eligible addresses.
 
+The lifecycle uninstall round trip starts with an active-exited egress boot service and a
+failed LAN-check service. A host provisioned loopback-only has no LAN pair, so the round
+trip installs a checkout-owned LAN-check fixture; a pair another checkout owns is left
+untouched and must survive uninstall. The arming row names whether the LAN guard is installed,
+because its ordering on `pithead-egress.service` makes systemd list that unit after its file is
+gone. The round trip independently polls the manager inventory after uninstall and rejects
+retained owned records or an unreadable inventory. The systemd removal unit suite covers scoped
+cleanup, command failures, units unloaded between stop and reset, the line an installed LAN guard
+holds, half-installed pairs, an in-flight LAN check, a control request that outlives its drain, a
+retry after a failed removal and foreign-checkout ownership.
+
 The root `pithead` tested at tiers 1–4 is generated and git-ignored. Each Make test entry point
 that reads it depends on the `pithead` build target, while the live E2E provisioner builds it after
 cleaning its source checkout. A clean clone therefore exercises the same generated CLI as a local

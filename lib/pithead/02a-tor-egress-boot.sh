@@ -122,12 +122,57 @@ provision_tor_egress_boot_unit() { # <subnet> <tor_ip> [sync-ip ...]
     fi
 }
 
-# Disable and delete the unit (opt-out, uninstall). Only our unit name, never another firewall's.
+systemd_unit_records() {
+    local listing
+    listing=$(systemctl list-units --all --plain --no-legend "$@" 2>/dev/null) || return 1
+    awk 'NF && !($2 == "not-found" && $3 == "inactive" && $4 == "dead")' <<<"$listing"
+}
+
+systemd_unit_record_absent() {
+    local records
+    records=$(systemd_unit_records "$1") && [ -z "$records" ]
+}
+
+clear_systemd_unit_state() {
+    local state attempt
+    if [ "${2:-}" = wait ]; then
+        for ((attempt = 0; ; attempt++)); do
+            state=$(systemctl show -p ActiveState --value "$1" 2>/dev/null) || return 1
+            case "$state" in activating | active | deactivating | reloading) ;; *) break ;; esac
+            [ "$attempt" -lt "${PITHEAD_UNIT_SETTLE_TRIES:-360}" ] || return 1
+            sleep 0.5
+        done
+    elif ! sudo systemctl stop "$1" >/dev/null 2>&1; then
+        systemd_unit_record_absent "$1" || return 1
+    fi
+    sudo systemctl reset-failed "$1" >/dev/null 2>&1 || systemd_unit_record_absent "$1"
+}
+
+removed_systemd_units_absent() {
+    local records
+    records=$(systemd_unit_records "$@") || {
+        warn "systemd:inventory-unreadable — could not list $* after deleting the unit files."
+        return 1
+    }
+    [ -n "$records" ] || return 0
+    warn "systemd:record-remains — systemd still lists a deleted unit: ${records//$'\n'/; }"
+    return 1
+}
+
 remove_tor_egress_boot_unit() {
     local unit_dir
     unit_dir=$(control_unit_dir)
     [ -e "$unit_dir/$TOR_EGRESS_BOOT_UNIT" ] || return 0
-    sudo systemctl disable "$TOR_EGRESS_BOOT_UNIT" >/dev/null 2>&1 || true
-    sudo rm -f "$unit_dir/$TOR_EGRESS_BOOT_UNIT" || true
-    sudo systemctl daemon-reload >/dev/null 2>&1 || true
+    if ! sudo systemctl disable "$TOR_EGRESS_BOOT_UNIT" >/dev/null 2>&1 ||
+        ! clear_systemd_unit_state "$TOR_EGRESS_BOOT_UNIT"; then
+        warn "egress-boot:stop-failed — could not disable, stop and clear $TOR_EGRESS_BOOT_UNIT; its unit file stays so a retry can remove it."
+        return 1
+    fi
+    if ! sudo rm -f "$unit_dir/$TOR_EGRESS_BOOT_UNIT" ||
+        [ -e "$unit_dir/$TOR_EGRESS_BOOT_UNIT" ] ||
+        ! sudo systemctl daemon-reload >/dev/null 2>&1 ||
+        ! removed_systemd_units_absent "$TOR_EGRESS_BOOT_UNIT"; then
+        warn "egress-boot:removal-incomplete — $TOR_EGRESS_BOOT_UNIT removal could not be verified."
+        return 1
+    fi
 }
