@@ -17,8 +17,7 @@ assert_eq "the extraction is the whole run_harness function" \
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 LAUNCH_FILE="$WORK/launch" STDIN_FILE="$WORK/stdin" PREPARE_FILE="$WORK/prepare" STEP_FILE="$WORK/steps"
-# The payout-confirm keys come from the caller's environment; start from none, whatever CI exports.
-unset IT_MONERO_VIEW_KEY IT_TARI_VIEW_KEY IT_TARI_SPEND_PUBLIC_KEY
+unset IT_MONERO_VIEW_KEY IT_TARI_VIEW_KEY IT_TARI_SPEND_PUBLIC_KEY IT_REMOTE_MONERO_USERNAME IT_REMOTE_MONERO_PASSWORD
 
 capture_launch() { # <rollback> <pools> [rig-lock-wait]; the IT_*_VIEW_KEY globals pass through
     : >"$LAUNCH_FILE"
@@ -31,7 +30,7 @@ capture_launch() { # <rollback> <pools> [rig-lock-wait]; the IT_*_VIEW_KEY globa
         # finished rather than one that failed. Same guard as selftest-e2e-phases.sh.
         exec </dev/null
         # shellcheck disable=SC2034 # read by the eval'd real run_harness
-        MODE=matrix BORROW_MINER=0 WORKERS=1 BENCH_HOST=bench E2E_DIR=/srv/code/pithead-e2e SCENARIO="" RIG_LOCK_WAIT="${3:-}"
+        MODE="${CAPTURE_E2E_MODE:-matrix}" BORROW_MINER=0 WORKERS=1 BENCH_HOST=bench E2E_DIR=/srv/code/pithead-e2e RESTORE_DIR=/srv/code/pithead SCENARIO="" RIG_LOCK_WAIT="${3:-}"
         # shellcheck disable=SC2034 # read by the eval'd real run_harness
         HARNESS_PHASE_ARGS=" --rotate-onion" ROTATE_FIXTURE_ATTESTATION=/srv/code/pithead-e2e/data/rotate-onion-fixture.A1b2C3
         # shellcheck disable=SC2034 # read by the eval'd real run_harness
@@ -68,8 +67,7 @@ capture_launch() { # <rollback> <pools> [rig-lock-wait]; the IT_*_VIEW_KEY globa
 }
 
 execute_launch() { # <stdin-file> <capture-file>
-    # env -u: the launched runner must see only what the stream carried, never this shell's exports.
-    CAPTURE_FILE="$2" CAPTURE_MODE="${3:-complete}" LIB="$HERE/../lib.sh" env -u IT_MONERO_VIEW_KEY -u IT_TARI_VIEW_KEY -u IT_TARI_SPEND_PUBLIC_KEY bash -c '
+    CAPTURE_FILE="$2" CAPTURE_MODE="${3:-complete}" LIB="$HERE/../lib.sh" env -u IT_MONERO_VIEW_KEY -u IT_TARI_VIEW_KEY -u IT_TARI_SPEND_PUBLIC_KEY -u IT_REMOTE_MONERO_USERNAME -u IT_REMOTE_MONERO_PASSWORD bash -c '
         rm() { :; }; cd() { :; }
         grep() {
             if [ "${!#}" = /test/state ]; then
@@ -80,11 +78,10 @@ execute_launch() { # <stdin-file> <capture-file>
             fi
         }
         nohup() {
-            printf "ROLLBACK_BEGIN\n%s\nROLLBACK_END\nPOOLS_BEGIN\n%s\nPOOLS_END\nRIG_LOCK_WAIT=%s\nMONERO_VIEW_KEY=%s\nTARI_VIEW_KEY=%s\nTARI_SPEND_PUBLIC_KEY=%s\nATTEST[%s]\nARGV[%s]\n" \
-                "$IT_RIG_ROLLBACK_CHANGES" "$IT_RIG_POOLS_PROBE" "$RIG_LOCK_WAIT" "$IT_MONERO_VIEW_KEY" "$IT_TARI_VIEW_KEY" "$IT_TARI_SPEND_PUBLIC_KEY" "$IT_ROTATE_ONION_FIXTURE_ATTESTATION" "$*" >"$CAPTURE_FILE"
+            printf "ROLLBACK_BEGIN\n%s\nROLLBACK_END\nPOOLS_BEGIN\n%s\nPOOLS_END\nRIG_LOCK_WAIT=%s\nMONERO_VIEW_KEY=%s\nTARI_VIEW_KEY=%s\nTARI_SPEND_PUBLIC_KEY=%s\nREMOTE_USER=%s\nREMOTE_PASS=%s\nREMOTE_PASS_LEN=%s\nATTEST[%s]\nARGV[%s]\n" \
+                "$IT_RIG_ROLLBACK_CHANGES" "$IT_RIG_POOLS_PROBE" "$RIG_LOCK_WAIT" "$IT_MONERO_VIEW_KEY" "$IT_TARI_VIEW_KEY" "$IT_TARI_SPEND_PUBLIC_KEY" "$IT_REMOTE_MONERO_USERNAME" "$IT_REMOTE_MONERO_PASSWORD" "${#IT_REMOTE_MONERO_PASSWORD}" "$IT_ROTATE_ONION_FIXTURE_ATTESTATION" "$*" >"$CAPTURE_FILE"
             [ "$CAPTURE_MODE" != incomplete ] || return 0
             [ "$CAPTURE_MODE" != delayed ] || sleep .3
-            # The harness-side consumer, fed the environment the runner received.
             # shellcheck source=tests/integration/lib.sh
             source "$LIB"
             if resolve_overrides "payout_confirm=env"; then
@@ -92,17 +89,20 @@ execute_launch() { # <stdin-file> <capture-file>
             else
                 printf "PAYOUT_CONFIRM=skip [%s]\n" "$SKIP_REASON" >>"$CAPTURE_FILE"
             fi
+            REMOTE_MONERO_HOST=node.example BASELINE_PRUNE=1
+            if resolve_overrides "monero.mode=remote"; then printf "REMOTE_SCENARIO=run\n"; else printf "REMOTE_SCENARIO=skip [%s]\n" "$SKIP_REASON"; fi >>"$CAPTURE_FILE"
+            if resolve_overrides "monero.mode=local monero.prune=true"; then printf "LOCAL_SCENARIO=run\n"; else printf "LOCAL_SCENARIO=skip\n"; fi >>"$CAPTURE_FILE"
             printf "CAPTURE_COMPLETE\n" >>"$CAPTURE_FILE"
         }
         eval "$1"
     ' _ "$(cat "$LAUNCH_FILE")" <"$1" >/dev/null
 }
 
-echo "== exact nine-record transport, multiline decode, environment, and argv hygiene =="
+echo "== exact eleven-record transport, multiline decode, environment, and argv hygiene =="
 ROLLBACK=$'{"pools":[\n{"url":"127.0.0.1:1"}]}' POOLS='[{"url":"probe:1"}]'
 capture_launch "$ROLLBACK" "$POOLS"
-assert_eq "the producer emits exactly nine records" "$(awk 'END {print NR}' "$STDIN_FILE")" 9
-EXPECTED="$(printf 'tok\nactor\n0123456789abcdef0123456789abcdef\n%s\n%s\n\n\n\n%s' \
+assert_eq "the producer emits exactly eleven records" "$(awk 'END {print NR}' "$STDIN_FILE")" 11
+EXPECTED="$(printf 'tok\nactor\n0123456789abcdef0123456789abcdef\n%s\n%s\n\n\n\n\n\n%s' \
     'eyJwb29scyI6Wwp7InVybCI6IjEyNy4wLjAuMToxIn1dfQ==' 'W3sidXJsIjoicHJvYmU6MSJ9XQ==' \
     '/srv/code/pithead-e2e/data/rotate-onion-fixture.A1b2C3')"
 assert_eq "record values and order are exact" "$(cat "$STDIN_FILE")" "$EXPECTED"
@@ -151,12 +151,48 @@ IT_MONERO_VIEW_KEY=$'mvk\nextra' capture_launch "$ROLLBACK" "$POOLS"
 assert_eq "a view key with a newline refuses to launch" "$?" 1
 assert_eq "a view key with a newline never reaches the remote launch" "$(if [ -s "$LAUNCH_FILE" ]; then echo 1; else echo 0; fi)" 0
 
+echo "== the external node's RPC login reaches the harness environment, never argv =="
+capture_launch "$ROLLBACK" "$POOLS"
+assert_contains "unset login arrives empty" "$CAPTURED" $'REMOTE_USER=\nREMOTE_PASS=\n'
+assert_contains "the log names the unset login" "$(cat "$STEP_FILE")" \
+    "external node RPC login forwarded to the harness: IT_REMOTE_MONERO_USERNAME=unset IT_REMOTE_MONERO_PASSWORD=unset"
+RMU=rpcuser-example RMP=rpcpass-0123456789
+IT_REMOTE_MONERO_USERNAME="$RMU" IT_REMOTE_MONERO_PASSWORD="$RMP" capture_launch "$ROLLBACK" "$POOLS"
+assert_eq "the login is records nine and ten, base64, in order" "$(sed -n '9,10p' "$STDIN_FILE")" "$(printf '%s\n%s' "$(printf '%s' "$RMU" | base64)" "$(printf '%s' "$RMP" | base64)")"
+assert_eq "the fixture attestation remains the final record with a login" "$(tail -n 1 "$STDIN_FILE")" "/srv/code/pithead-e2e/data/rotate-onion-fixture.A1b2C3"
+execute_launch "$STDIN_FILE" "$WORK/login"
+assert_contains "the login reaches the runner environment" "$(cat "$WORK/login")" "$(printf 'REMOTE_USER=%s\nREMOTE_PASS=%s' "$RMU" "$RMP")"
+assert_contains "a valid login lets the remote scenario run" "$(cat "$WORK/login")" "REMOTE_SCENARIO=run"
+LOGIN_ARGV="$(sed -n 's/^ARGV\[\(.*\)\]$/\1/p' "$WORK/login")"
+assert_contains "the runner argv was captured" "$LOGIN_ARGV" "/srv/code/pithead-e2e"
+assert_contains "the log names the supplied login" "$(cat "$STEP_FILE")" \
+    "external node RPC login forwarded to the harness: IT_REMOTE_MONERO_USERNAME=set IT_REMOTE_MONERO_PASSWORD=set"
+for k in "$RMU" "$RMP"; do
+    assert_eq "login value ${k%%-*} stays out of the log" "$(contains "$(cat "$STEP_FILE")" "$k")" no
+    assert_eq "login value ${k%%-*} stays off the remote command line" "$(contains "$(cat "$LAUNCH_FILE")" "$k")" no
+    assert_eq "login value ${k%%-*} stays out of the runner argv" "$(contains "$LOGIN_ARGV" "$k")" no
+done
+for mode in matrix targeted check; do
+    IT_REMOTE_MONERO_USERNAME="$RMU" IT_REMOTE_MONERO_PASSWORD=$'pw-trailing\n' CAPTURE_E2E_MODE="$mode" capture_launch "$ROLLBACK" "$POOLS"
+    assert_eq "$mode: a password with a trailing newline still launches" "$?" 0
+    assert_eq "$mode: the record count is unchanged by the newline" "$(awk 'END {print NR}' "$STDIN_FILE")" 11
+    execute_launch "$STDIN_FILE" "$WORK/nl-$mode"
+    assert_contains "$mode: the trailing newline survives decoding" "$(cat "$WORK/nl-$mode")" "REMOTE_PASS_LEN=12"
+    assert_contains "$mode: the invalid login skips the remote scenario" "$(cat "$WORK/nl-$mode")" "REMOTE_SCENARIO=skip [IT_REMOTE_MONERO_USERNAME and IT_REMOTE_MONERO_PASSWORD must"
+    assert_contains "$mode: the invalid login leaves local scenarios running" "$(cat "$WORK/nl-$mode")" "LOCAL_SCENARIO=run"
+    assert_contains "$mode: the attestation still arrives last" "$(cat "$WORK/nl-$mode")" "ATTEST[/srv/code/pithead-e2e/data/rotate-onion-fixture.A1b2C3]"
+done
+IT_REMOTE_MONERO_USERNAME="$RMU" IT_REMOTE_MONERO_PASSWORD=$'pw\nextra' capture_launch "$ROLLBACK" "$POOLS"
+execute_launch "$STDIN_FILE" "$WORK/nl-mid"
+assert_contains "an embedded newline skips only the remote scenario" "$(cat "$WORK/nl-mid")" $'REMOTE_SCENARIO=skip'
+assert_contains "an embedded newline leaves local scenarios running" "$(cat "$WORK/nl-mid")" "LOCAL_SCENARIO=run"
+
 echo "== empty values remain supplied, while missing records and encoder errors fail closed =="
 capture_launch "" ""
 execute_launch "$STDIN_FILE" "$WORK/empty"
 assert_contains "empty rollback survives as an environment entry" "$(cat "$WORK/empty")" $'ROLLBACK_BEGIN\n\nROLLBACK_END'
 assert_contains "empty pools survives as an environment entry" "$(cat "$WORK/empty")" $'POOLS_BEGIN\n\nPOOLS_END'
-printf 'tok\nactor\n0123456789abcdef0123456789abcdef\nrb\npb\nmvk\ntvk\ntspk\n' >"$WORK/truncated"
+printf 'tok\nactor\n0123456789abcdef0123456789abcdef\nrb\npb\nmvk\ntvk\ntspk\ncm11\ncm1w\n' >"$WORK/truncated"
 execute_launch "$WORK/truncated" "$WORK/missing" 2>/dev/null
 assert_eq "a truncated stream refuses to launch" "$?" 1
 base64() { return 9; }
