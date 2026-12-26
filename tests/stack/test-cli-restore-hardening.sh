@@ -273,10 +273,10 @@ cr_restore_signalled_early() {
 }
 
 cr_assert_untouched() {
-    assert_eq "$1 leaves the live config" "$(cat "$BK/config.json")" "$(cat "$CR/pre-config")"
-    assert_eq "$1 leaves the live env" "$(cat "$BK/.env")" EARLY-ENV
-    assert_eq "$1 leaves the live Caddyfile" "$(cat "$BK/Caddyfile")" EARLY-CADDY
-    assert_eq "$1 leaves no staging directory" "$(find "$signal_dir/stage" -mindepth 1 -maxdepth 1 -type d)" ""
+    assert_eq "a signal before the commit leaves the live config" "$(cat "$BK/config.json")" "$(cat "$CR/pre-config")"
+    assert_eq "a signal before the commit leaves the live env" "$(cat "$BK/.env")" EARLY-ENV
+    assert_eq "a signal before the commit leaves the live Caddyfile" "$(cat "$BK/Caddyfile")" EARLY-CADDY
+    assert_eq "a signal before the commit leaves no staging directory" "$(find "$signal_dir/stage" -mindepth 1 -maxdepth 1 -type d)" ""
 }
 
 mkdir "$CR/many"
@@ -288,16 +288,16 @@ tar -czf "$CR/many.tar.gz" -C "$CR/many" "${BK#/}/config.json" "${BK#/}/.env" "$
 cr_restore_signalled_early TERM tar "$CR/many.tar.gz"
 assert_rc "kill during the unpack ends the restore" "$?" 143
 assert_eq "kill during the unpack waits for it before cleaning up" "$(test -f "$signal_dir/pid.stage-kept" && echo yes)" yes
-cr_assert_untouched "kill during the unpack"
+cr_assert_untouched
 
 cr_restore_signalled_early INT tar "$CR_ARCHIVE"
 assert_rc "kill -INT during the unpack ends the restore" "$?" 130
-cr_assert_untouched "kill -INT during the unpack"
+cr_assert_untouched
 
 if command -v flock >/dev/null 2>&1; then
     cr_restore_signalled_early INT flock "$CR_ARCHIVE"
     assert_rc "kill -INT at the lock ends the restore" "$?" 130
-    cr_assert_untouched "kill -INT at the lock"
+    cr_assert_untouched
 
     cr_prepare_early
     (
@@ -327,7 +327,7 @@ if command -v flock >/dev/null 2>&1; then
     wait "$cr_holder" 2>/dev/null
     wait "$cr_waiter"
     assert_rc "kill during the lock wait keeps the signal status" "$?" 143
-    cr_assert_untouched "kill during the lock wait"
+    cr_assert_untouched
     unset cr_holder cr_waiter
 fi
 
