@@ -197,20 +197,21 @@ _quiet_repeats() {
 _exec_quiet() {
     _qr_pat=$1 _qr_end=$2 _qr_name=$3
     shift 3
-    _qr_fifo="/tmp/$_qr_name-log.fifo"
+    _qr_dir=${ENTRYPOINT_RUN_DIR:-/tmp}
+    _qr_fifo="$_qr_dir/$_qr_name-log.fifo"
     rm -f "$_qr_fifo"
     mkfifo "$_qr_fifo" 2>/dev/null || {
         echo "[$_qr_name-entrypoint] cannot create the log fifo: retry lines are not rate-limited" >&2
-        ln -sfn "/proc/$$" "/tmp/$_qr_name.proc" 2>/dev/null || :
+        ln -sfn "/proc/$$" "$_qr_dir/$_qr_name.proc" 2>/dev/null || :
         exec "$@"
     }
     _qr_pid='' _qr_stop=''
-    trap '_qr_stop=1; [ -z "$_qr_pid" ] || kill -TERM "$_qr_pid" 2>/dev/null' TERM INT
+    trap '_qr_stop=1; [ -z "$_qr_pid" ] || kill -TERM "$_qr_pid" 2>/dev/null || :' TERM INT
     _quiet_repeats "$_qr_pat" "$_qr_end" "$_qr_name" <"$_qr_fifo" &
     _qr_filter=$!
     "$@" >"$_qr_fifo" 2>&1 &
     _qr_pid=$!
-    ln -sfn "/proc/$_qr_pid" "/tmp/$_qr_name.proc" 2>/dev/null || :
+    ln -sfn "/proc/$_qr_pid" "$_qr_dir/$_qr_name.proc" 2>/dev/null || :
     [ -z "$_qr_stop" ] || kill -TERM "$_qr_pid" 2>/dev/null || :
     while :; do
         _qr_rc=0

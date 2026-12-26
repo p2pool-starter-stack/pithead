@@ -456,6 +456,13 @@ run by image CI and the lifecycle phase through `run-source-image.sh`.
 The wrapper-entrypoint probe is `tests/stack/standalone/test_entrypoint_drain.sh`, run by the
 P2Pool and XMRig Proxy image build jobs. It checks that the daemon's last lines, exit status and
 `docker stop` shutdown reach the container log through the retry-line filter.
+`tests/stack/test-xmrig-proxy-entrypoint.sh` runs both entrypoints on the host with stub daemons:
+a `date` stub steps the filter's clock across the one-minute limit, and a second stop signal
+arrives while the filter drains. `ENTRYPOINT_RUN_DIR` moves the entrypoint's fifo and `.proc`
+link out of `/tmp` for that test; the images and Compose never set it. The e2e running-state
+battery (`tests/integration/lib/run-state.sh`) reads the socket proxies' and monerod's container
+logs with `service_log_count`, whose control is
+`tests/integration/selftest/selftest-service-log-count.sh`.
 The offline image assertion is `tests/stack/standalone/test_tor_saturated_image.sh`,
 run by the Tor image build job. It verifies either startup repair of all 1000 abandoned
 observations and an empty persisted history, or the legacy warning and shutdown-write
