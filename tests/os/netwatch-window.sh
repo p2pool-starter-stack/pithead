@@ -150,7 +150,11 @@ netwatch_mining_hour() {
 }
 
 netwatch_htpdate_row() {
-    local st=""
-    st=$(_ssh 'systemctl is-enabled htpdate 2>&1' | tr -d '\r\n') || st=""
-    ok "htpdate unit on the booted image reads ${st:-unreadable} (#4196: recorded for the egress audit, the result is posted to the parent issue)"
+    local enabled="" active=""
+    enabled=$(_ssh 'systemctl is-enabled htpdate 2>&1; true' | tr -d '\r\n') || enabled=""
+    active=$(_ssh 'systemctl is-active htpdate 2>&1; true' | tr -d '\r\n') || active=""
+    case "$enabled/$active" in
+    masked/inactive | disabled/inactive) ok "htpdate daemon is $enabled and inactive on the booted image (#4196)" ;;
+    *) bad "htpdate daemon may poll on its own: enabled=${enabled:-unreadable} active=${active:-unreadable} (#4196)" ;;
+    esac
 }

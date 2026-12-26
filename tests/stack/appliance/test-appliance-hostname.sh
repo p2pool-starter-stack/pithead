@@ -242,7 +242,7 @@ unset MD
 echo "== unit: tor_egress_firewall=false is refused on the appliance and accepted on DIY (#4709) =="
 FWB="$SANDBOX/fwb"
 mkdir -p "$FWB" && cp "$ROOT/VERSION" "$FWB/VERSION"
-printf '{ "monero": {"wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "network":{"tor_egress_firewall":false} }' "$WALLET" >"$FWB/config.json"
+printf '{ "monero": {"wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "network":{"tor_egress_firewall":false} }' "$CFG_VECTOR_XMR" >"$FWB/config.json"
 fw_parse() {
     (
         cd "$FWB" || exit
