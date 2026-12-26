@@ -13,6 +13,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- On an appliance with the log-only host egress audit table not loaded, `pithead doctor` now says to
+  restart the machine, and `./pithead up` loads the table from the egress map in the image when the
+  install directory has none (#4955).
 - The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
 
 ## [2.0.5] - 2027-01-04
@@ -99,7 +102,6 @@ Appliance
 - The boot waits up to a minute for an IPv4 address before writing the Caddyfile and certificate, so a late address is no longer left out (#4715).
 - A loopback-only appliance no longer installs the LAN check timer only to remove it (#4675).
 - An OS update refused because of the clock or an expired certificate says so, instead of reporting a failed signature and deleting the staged bundle (#4616).
-- When the log-only host egress audit table is not loaded, `pithead doctor` says to restart the machine, and `./pithead up` can load it from the map in the image (#4955).
 
 Command line and setup
 
