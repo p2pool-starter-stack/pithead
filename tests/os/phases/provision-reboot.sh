@@ -29,11 +29,10 @@ _phase_provision_reboot() {
     info "reboot leg — the stack must come back on its own (pithead-boot)"
     _ssh "echo '# corrupted by the harness — a regenerated boot must not serve this' > /data/pithead/Caddyfile" 2>/dev/null ||
         bad "could not corrupt the Caddyfile before the reboot"
-    # And drop the baked-archive digest records: the wizard wrote them at first boot, so their
-    # mere presence afterwards proves nothing. Gone, they must come back — that is
-    # pithead-boot's own loader running on a provisioned machine (#798).
     _ssh "rm -f /data/pithead/data/.loaded-*.sha" 2>/dev/null ||
         bad "could not drop the digest records before the reboot"
+    _ssh "jq '.network.tor_egress_firewall = false' /data/pithead/config.json >/run/fw-optout.json && cat /run/fw-optout.json >/data/pithead/config.json && rm -f /run/fw-optout.json" 2>/dev/null ||
+        bad "could not store a firewall opt-out before the reboot (#4928)"
     _reboot_wait reboot 300 || {
         bad "guest never returned from the reboot"
         return 1
@@ -61,6 +60,11 @@ _phase_provision_reboot() {
     else
         bad "provisioning never finished, or its setup failed; the day-two legs cannot run ($(provisioning_state))"
         return 1
+    fi
+    if _ssh "jq -e '(.network // {}) | has(\"tor_egress_firewall\") | not' /data/pithead/config.json >/dev/null && grep -qx TOR_EGRESS_FIREWALL=true /data/pithead/.env"; then
+        ok "the boot dropped a stored firewall opt-out and kept the firewall on (#4928)"
+    else
+        bad "a stored firewall opt-out survived the boot, or the firewall was rendered off (#4928)"
     fi
     tries=0
     local answered=0
