@@ -115,6 +115,10 @@ def test_vendored_contract_bytes_match_the_producer_at_the_baked_ref():
         )
 
 
+_URL = "https://example.invalid/contract.json"
+_OUTCOMES = (pytest.fail.Exception, pytest.skip.Exception)
+
+
 class _StubResponse:
     def __init__(self, status_code, content=b""):
         self.status_code = status_code
@@ -132,25 +136,25 @@ def _stub_requests_get(monkeypatch, responses):
         return response
 
     monkeypatch.setattr(requests, "get", fake_get)
-    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(time, "sleep", calls.append)
     return calls
 
 
 @pytest.mark.parametrize("status", [429, 500, 503])
 def test_get_retries_retryable_status_then_returns_200(monkeypatch, status):
     calls = _stub_requests_get(monkeypatch, [_StubResponse(status), _StubResponse(200, b"payload")])
-    resp = _get("https://example.invalid/contract.json")
+    resp = _get(_URL)
     assert resp.status_code == 200
     assert resp.content == b"payload"
-    assert len(calls) == 2
+    assert calls == [_URL, 1, _URL]
 
 
 @pytest.mark.parametrize("status", [429, 503])
 def test_get_persistent_retryable_status_returns_after_one_retry(monkeypatch, status):
     calls = _stub_requests_get(monkeypatch, [_StubResponse(status), _StubResponse(status)])
-    resp = _get("https://example.invalid/contract.json")
+    resp = _get(_URL)
     assert resp.status_code == status
-    assert len(calls) == 2
+    assert calls == [_URL, 1, _URL]
 
 
 def test_get_retries_exception_then_returns_200(monkeypatch):
@@ -158,9 +162,9 @@ def test_get_retries_exception_then_returns_200(monkeypatch):
         monkeypatch,
         [requests.ConnectionError("unreachable"), _StubResponse(200, b"payload")],
     )
-    resp = _get("https://example.invalid/contract.json")
+    resp = _get(_URL)
     assert resp.status_code == 200
-    assert len(calls) == 2
+    assert calls == [_URL, 1, _URL]
 
 
 def test_get_persistent_exception_propagates_after_one_retry(monkeypatch):
@@ -169,16 +173,16 @@ def test_get_persistent_exception_propagates_after_one_retry(monkeypatch):
         [requests.ConnectionError("unreachable"), requests.ConnectionError("unreachable")],
     )
     with pytest.raises(requests.ConnectionError):
-        _get("https://example.invalid/contract.json")
-    assert len(calls) == 2
+        _get(_URL)
+    assert calls == [_URL, 1, _URL]
 
 
 @pytest.mark.parametrize("status", [200, 403, 404])
 def test_get_does_not_retry_other_statuses(monkeypatch, status):
     calls = _stub_requests_get(monkeypatch, [_StubResponse(status)])
-    resp = _get("https://example.invalid/contract.json")
+    resp = _get(_URL)
     assert resp.status_code == status
-    assert len(calls) == 1
+    assert calls == [_URL]
 
 
 def test_check_retries_transient_503_then_passes(monkeypatch):
@@ -188,14 +192,25 @@ def test_check_retries_transient_503_then_passes(monkeypatch):
         responses.append(_StubResponse(200, (_CONTRACT / name).read_bytes()))
     calls = _stub_requests_get(monkeypatch, responses)
     test_vendored_contract_bytes_match_the_producer_at_the_baked_ref()
-    assert len(calls) == 2 * len(_FILES)
+    assert len(calls) == 3 * len(_FILES)
+    assert calls[1::3] == [1] * len(_FILES)
 
 
 def test_check_persistent_503_fails_in_ci(monkeypatch):
     monkeypatch.setenv("CI", "1")
     _stub_requests_get(monkeypatch, [_StubResponse(503), _StubResponse(503)])
-    with pytest.raises(BaseException, match="could not verify"):
+    with pytest.raises(_OUTCOMES, match="could not verify") as caught:
         test_vendored_contract_bytes_match_the_producer_at_the_baked_ref()
+    assert caught.type is pytest.fail.Exception
+
+
+def test_check_persistent_503_skips_locally(monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    _stub_requests_get(monkeypatch, [_StubResponse(503), _StubResponse(503)])
+    with pytest.raises(_OUTCOMES, match="could not verify") as caught:
+        test_vendored_contract_bytes_match_the_producer_at_the_baked_ref()
+    assert caught.type is pytest.skip.Exception
 
 
 def test_check_404_still_fails(monkeypatch):
