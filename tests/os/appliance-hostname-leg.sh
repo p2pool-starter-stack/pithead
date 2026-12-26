@@ -188,14 +188,32 @@ assert_appliance_hostname_identity() { # <label> <context> <dashboard-user> <das
     return 1
 }
 
+assert_rig_hostname_identity() {
+    local worker="$1" kernel static published
+    kernel=$(_ssh 'hostname' 2>/dev/null | tr -d '\r\n')
+    static=$(_ssh 'hostnamectl --static' 2>/dev/null | tr -d '\r\n')
+    published=$(_ssh 'busctl --system call org.freedesktop.Avahi / org.freedesktop.Avahi.Server GetHostNameFqdn' 2>/dev/null | tr -d '\r' | sed -n 's/^s "\(.*\)"$/\1/p')
+    if [ "$kernel" = "$worker" ] && [ "$static" = "$worker" ] && [ "$published" = "$worker.local" ]; then
+        ok "the rig took its worker name as its hostname and publishes $worker.local, not pithead (#4648)"
+    else
+        bad "the rig's names are kernel '${kernel:-none}', static '${static:-none}', published '${published:-none}'; expected $worker and $worker.local (#4648)"
+    fi
+}
+
 phase_provision_hostname_regressions() { # <dashboard-user> <dashboard-password>
-    local DASH_USER="$1" DASH_PASS="$2" before after live proposed preview
+    local DASH_USER="$1" DASH_PASS="$2" before after live proposed preview published
     # The card the operator actually read is the wizard's own handoff, and it exists only here —
     # $handoff_body is the initial leg's local, reached the way pv_user/pv_pass are (#2350). Hand
     # it to the shared verdict so the wizard point judges the real artifact; every later point
     # composes the same card from the live source instead.
     # shellcheck disable=SC2154  # handoff_body is the initial leg's local (dynamic scope)
     assert_appliance_hostname_identity fixture-box "wizard hostname" "$DASH_USER" "$DASH_PASS" "$handoff_body" || return
+    published=$(_ssh 'busctl --system call org.freedesktop.Avahi / org.freedesktop.Avahi.Server GetHostNameFqdn' 2>/dev/null | tr -d '\r' | sed -n 's/^s "\(.*\)"$/\1/p')
+    if [ "$published" = fixture-box.local ]; then
+        ok "the name Avahi publishes is the name the console, card and certificate carry (#4648)"
+    else
+        bad "Avahi publishes ${published:-nothing}, not fixture-box.local (#4648)"
+    fi
 
     # Preview is pure even though this name change requires the combined configuration approval
     # path. Compare the privileged side effects as well as config: a dry-run that restarted Avahi

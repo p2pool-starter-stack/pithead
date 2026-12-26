@@ -174,7 +174,7 @@ chk "miner unit drop-in fences BOTH hugepage sysfs subtrees (#1724)" 'grep -qxF 
 echo "==> docker-export artefacts (all six members)"
 chk "no /.dockerenv" '[ ! -e "$ROOT/.dockerenv" ]'
 chk "pseudo-fs mount points exist" '[ -d "$ROOT/proc" ] && [ -d "$ROOT/sys" ] && [ -d "$ROOT/dev" ] && [ -d "$ROOT/run" ]'
-chk "/etc/hostname is pithead" '[ "$(cat "$ROOT/etc/hostname")" = "pithead" ]'
+chk "/etc/hostname is pithead-wizard" '[ "$(cat "$ROOT/etc/hostname")" = "pithead-wizard" ]'
 chk "/etc/hosts resolves localhost" 'grep -q "127.0.0.1 localhost" "$ROOT/etc/hosts"'
 chk "/etc/resolv.conf -> resolved stub" '[ -L "$ROOT/etc/resolv.conf" ]'
 

@@ -114,7 +114,7 @@ longer from a USB stick** — prints the address and a one-time token:
 
 ```
   Pithead setup wizard is ready. From a browser on this network, open:
-      https://pithead.local
+      https://pithead-wizard.local
       https://192.168.1.42   (if the name above does not resolve)
 
   One-time token: pit-K7M2QX
@@ -124,6 +124,35 @@ longer from a USB stick** — prints the address and a one-time token:
   this machine signed its own. Check it matches before continuing --
   SHA-256: A1:B2:C3:...
 ```
+
+**The machine's network name.** Every appliance image starts as `pithead-wizard.local`, never `pithead.local`, so a second
+appliance on the same network cannot answer for your coordinator. Before it announces the
+name, the machine asks the network whether it is taken. If it is, it uses the first free
+number: `pithead-wizard-1.local`, then `-2`, and so on. The console, the setup page, the
+certificate and the cards all show the name the machine actually announces, including after
+such a rename. Booting a new appliance never renames another host.
+
+After setup the machine renames itself:
+
+- a coordinator becomes `pithead.local`, or the name you chose in "Name this machine". If that
+  name is taken on the network it uses the first free number and shows it on the console and
+  the setup cards;
+- a rig takes its worker name (lower-cased, anything but letters, digits and `-` turned into
+  `-`), so the router's client list shows the rig under its worker name and not under
+  `pithead`. It never announces `pithead.local`.
+
+A name the machine claims after setup is remembered, so a later boot keeps it without asking
+the network again; a coordinator that was already deployed when it took this behaviour keeps its
+current name the same way. A machine that runs from the USB stick remembers nothing and asks at
+every boot, because the stick can move to another machine. `apply` and its preview ask before they
+render, so the dashboard address, certificate and preview carry the name the machine is about to
+take. When the network cannot be asked, the machine uses the name and asks again at the next boot.
+
+The worker name the setup page suggests for a rig is `rig-` and six random hexadecimal
+characters, so two fresh rigs are very unlikely to suggest the same name. Setting up an installed rig
+again suggests its current worker name, and leaving the field blank keeps it. Known limit: the page
+does not check the name against the workers the coordinator already knows; a rig set up
+again under an existing worker name is deliberately treated as that same rig.
 
 **Your browser will warn you once, and that is expected.** The machine makes its own
 certificate — the *same* one it keeps using for the dashboard afterwards, so you accept it once

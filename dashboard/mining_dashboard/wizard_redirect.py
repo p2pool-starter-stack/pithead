@@ -33,16 +33,17 @@ def redirect_host(request: web.Request) -> str:
     """Honour only names the appliance owns; never use the container's socket address.
 
     The host passes non-bridge interface addresses to the container. Unknown Host headers
-    fall back to the first such address, or pithead.local when none is available. This keeps
+    fall back to the first such address, or the appliance's published name when none is available. This keeps
     a forged header from redirecting the operator off the appliance during password setup.
     """
     addresses = host_addresses()
     claimed = host_only(request.host or "")
-    own = {*addresses, "pithead.local", socket.gethostname(), socket.getfqdn()}
+    mdns_name = os.environ.get("WIZARD_MDNS_NAME") or "pithead-wizard.local"
+    own = {*addresses, mdns_name, socket.gethostname(), socket.getfqdn()}
     known = {n.lower().rstrip(".") for n in own if n}
     if claimed.lower().rstrip(".") in known:
         return claimed
-    return addresses[0] if addresses else "pithead.local"
+    return addresses[0] if addresses else mdns_name
 
 
 async def redirect_to_tls(request: web.Request) -> web.Response:

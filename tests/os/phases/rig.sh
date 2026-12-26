@@ -148,7 +148,6 @@ phase_rig() {
     curl -sSk -b "$jar" -X POST "https://$ip/handoff-ack" -o /dev/null 2>/dev/null || true
     rm -f "$jar"
 
-    # ---- the machine that came out: a rig, not a small coordinator ------------------------
     if _rig_mining_up 36; then
         ok "the rig mines (xmrig unit active, process running) with no reboot in between"
     else
@@ -157,6 +156,7 @@ phase_rig() {
     fi
     uplink_v6_row
     [ "$(_ssh 'cat /data/pithead/machine-role' | tr -d '\r\n')" = "rig" ] && ok "the role marker says rig" || bad "the role marker is not rig"
+    assert_rig_hostname_identity kvm-rig
     rig_egress_audit_leg
     [ -z "$(_ssh 'ls /data/pithead/config.json 2>/dev/null')" ] &&
         ok "no coordinator config was ever written (a rig has none)" ||

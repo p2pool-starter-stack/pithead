@@ -15,7 +15,7 @@ apply_dry_run() {
         if onion_missing "$P2POOL_ONION" || ! is_deployed; then
             error "Stack is not fully provisioned. Run '$0 setup' first."
         fi
-        resolve_dashboard_host # non-interactive
+        plan_dashboard_host
         DEPLOYMENT_COMPLETED=true
         render_env "$newenv"
     } >&2
@@ -61,8 +61,9 @@ render_derived() {
     parse_and_validate_config
     load_preserved_state
     ensure_directories
-    resolve_dashboard_host # non-interactive
     reconcile_appliance_hostname
+    appliance_record_render_addresses
+    resolve_dashboard_host
     DEPLOYMENT_COMPLETED=true
     render_env "$ENV_FILE"
     provision_node_onions
@@ -183,7 +184,7 @@ apply() {
     fi
 
     ensure_directories
-    resolve_dashboard_host # non-interactive
+    plan_dashboard_host
     DEPLOYMENT_COMPLETED=true
 
     local newenv="$PITHEAD_ENV_STAGE"

@@ -247,6 +247,9 @@ installer's TLS identity to target data and computes the public fingerprint. The
 `tests/integration/lib/miner-connection.sh` checks the running dashboard against the installed
 password and certificate. Both have mutation self-tests beside their harnesses.
 
+`lib/pithead/31b-appliance-mdns-name.sh` probes the LAN for a free `.local` label, derives the
+appliance's role-based name (wizard, coordinator or rig worker) and reads the name Avahi publishes.
+
 `lib/pithead/12a-wizard-addresses.sh` supplies non-bridge host addresses for the
 setup container and prints the journal and physical-console connection announcements.
 It atomically publishes the same details to a private temporary getty issue file, so

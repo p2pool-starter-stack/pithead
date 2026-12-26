@@ -13,6 +13,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- A second appliance on a network no longer announces `pithead.local`. Images start as `pithead-wizard.local`, probe the network and take the first free `-N` name, and a rig takes its worker name as its hostname and DHCP name after setup. The console, setup page and certificate show the name Avahi actually announces, and a rig's suggested worker name is `rig-` and six random hex characters (#4648).
 - The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
 
 ## [2.0.5] - 2027-01-04
