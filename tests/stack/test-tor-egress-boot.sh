@@ -20,6 +20,7 @@ cat >"$EB/bin/systemctl" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >>"$EB/systemctl.log"
 [ "\$1" = is-enabled ] && exit "\${SYSTEMCTL_ENABLED:-1}"
+[ "\$*" = "show -p Requires --value docker.service" ] && echo "\${DOCKER_REQUIRES:-docker.socket sysinit.target}"
 exit 0
 EOF
 chmod +x "$EB"/bin/*
@@ -111,6 +112,9 @@ assert_not_contains "and never starts or restarts it" "$(cat "$EB/systemctl.log"
 rm -f "$EB/systemctl.log"
 SYSTEMCTL_ENABLED=0 eb_run apply_tor_egress_firewall >/dev/null 2>&1
 assert_not_contains "a re-apply with the same unit, already enabled, does not reload systemd" "$(cat "$EB/systemctl.log")" "daemon-reload"
+rm -f "$EB/systemctl.log"
+DOCKER_REQUIRES="docker.socket pithead-egress.service sysinit.target" SYSTEMCTL_ENABLED=0 eb_run apply_tor_egress_firewall >/dev/null 2>&1
+assert_contains "a docker.service that still requires the unit gets its links reset (#4641)" "$(cat "$EB/systemctl.log")" "reenable pithead-egress.service"
 printf 'NETWORK_SUBNET=172.29.0.0/24\nNETWORK_PREFIX=172.29.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"
 SYSTEMCTL_ENABLED=0 eb_run apply_tor_egress_firewall >/dev/null 2>&1
 assert_contains "a changed subnet rewrites the unit" "$(cat "$EB_UNIT")" "-s 172.29.0.0/24 -j DROP"
