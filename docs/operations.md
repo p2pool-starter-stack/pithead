@@ -854,6 +854,12 @@ its bind mount for the rest of the appliance's life (#2329).
 the extraction read the same bytes. Restore removes that directory when it exits, but not after
 `kill -9` or a power loss.
 
+`./pithead restore` changes no live file until it has unpacked and checked the archive and taken the
+lock that keeps other `pithead` commands out. Ctrl-C or `kill <pid>` before then ends restore and
+removes the staging directory, after the running step, such as the unpack, has finished. While
+restore waits for the lock, `kill <pid>` ends it at once; `kill -INT <pid>` ends it when the wait is
+over.
+
 If `./pithead restore` fails, or is interrupted, while it installs a fixed file, clears the dashboard
 database sidecars or copies a data directory, it puts `config.json`, `.env` and the `Caddyfile` back
 as they were before the restore and removes any of them that the restore added. While it does that it

@@ -90,6 +90,7 @@ tests/stack/doctor/test-doctor.sh	470
 tests/stack/firewall/tor-egress-enforcement.sh	444
 tests/stack/standalone/test_compose.sh	462
 tests/stack/test-backup.sh	476
+tests/stack/test-cli-restore-hardening.sh	456
 tests/stack/test-cli.sh	410
 tests/stack/test-config.sh	705
 tests/stack/test-monero-tari.sh	557
