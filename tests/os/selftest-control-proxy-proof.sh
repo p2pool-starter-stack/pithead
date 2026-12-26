@@ -51,10 +51,16 @@ printf '%s\n' "$fixed_line" >"$fixture/unit"
     eval "$restore_source"
     plant_pre_fix_env "$fixture/unit"
     grep -qxF "$pre_fix_line" "$fixture/unit"
-    ! grep -q "$fixed_line" "$fixture/unit"
+    if grep -q "$fixed_line" "$fixture/unit"; then
+        echo 'FAIL: the planted unit still carries the fixed Environment line' >&2
+        exit 1
+    fi
     restore_fixed_env "$fixture/unit"
     grep -qxF "$fixed_line" "$fixture/unit"
-    ! grep -q "$pre_fix_line" "$fixture/unit"
+    if grep -q "$pre_fix_line" "$fixture/unit"; then
+        echo 'FAIL: the restored unit still carries the pre-fix Environment line' >&2
+        exit 1
+    fi
 )
 printf 'Environment=other=1\n' >"$fixture/other"
 if (
@@ -97,7 +103,10 @@ grep -qxF 'Network=fixture-net' "$fixture/output"
 grep -qxF 'PublishPort=127.0.0.1:12396:2375' "$fixture/output"
 grep -qxF 'Environment=POST=1 ALLOW_START=1 ALLOW_STOP=1' "$fixture/output"
 grep -qxF 'Volume=/run/podman/podman.sock:/var/run/docker.sock:ro' "$fixture/output"
-! grep -q '12376' "$fixture/output"
+if grep -q '12376' "$fixture/output"; then
+    echo 'FAIL: the fixture rewrite left the live port 12376' >&2
+    exit 1
+fi
 for drift in missing-name duplicate-name missing-image missing-network missing-env duplicate-env missing-publish extra-publish; do
     case "$drift" in
     missing-name) awk '!/^ContainerName=/' "$fixture/dc-unit" >"$fixture/drift" ;;
