@@ -165,6 +165,31 @@ assert_eq "a write cut short is discarded instead of installed" \
 assert_eq "a terminated write leaves no copy of the credential" \
     "$(drive_interrupted_write mv "$STAGED_MODE; kill -TERM \$PPID; sleep 0.2; exit 1")" "rc=1 pass=rig exposed=0 staged=0 untouched mode=-rw-------"
 
+drive_pool_rewrite() {
+    local t
+    t="$(mktemp -d)"
+    (
+        mkdir "$t/bin"
+        printf '#!/bin/sh\n%s\n' "$2" >"$t/bin/mv"
+        chmod 700 "$t/bin/mv"
+        printf '%s' '{"pools":[{"url":"bench.example:3333","pass":"staged-secret"}]}' >"$t/config.json"
+        chmod 600 "$t/config.json"
+        MINER_XMRIG_CONFIG="$t/config.json"
+        on_miner() { PATH="$t/bin:$PATH" sh -c "$1"; }
+        miner_reload() { : >"$t/reloaded"; }
+        "$1" 3399 2>/dev/null
+        echo "rc=$? $(jq -c '[.pools[] | [.url, .pass]]' "$t/config.json") files=$(grep -rl staged-secret "$t" | wc -l | tr -d ' ') $(test -e "$t/reloaded" && echo reloaded || echo untouched) mode=$(cat "$t/mode" 2>/dev/null)"
+    )
+    rm -rf "$t"
+}
+for rewrite in repoint_miner failover_miner_pool; do
+    assert_eq "$rewrite leaves no copy of the credential after a failed rename" "$(drive_pool_rewrite "$rewrite" "$STAGED_MODE; exit 1")" \
+        'rc=1 [["bench.example:3333","staged-secret"]] files=1 untouched mode=-rw-------'
+done
+assert_eq "the failover pool is added without the stack's credential" "$(drive_pool_rewrite failover_miner_pool 'exec /bin/mv "$@"')" \
+    'rc=0 [["bench.example:3399",null],["bench.example:3333","staged-secret"]] files=1 reloaded mode='
+assert_eq "every rewrite of the borrowed miner's config is staged" "$(grep -c 'e2e\.tmp' "$HERE/../e2e.sh" "$HERE/../lib/borrow-fixture.sh" | cut -d: -f2 | tr '\n' ' ')" "0 0 "
+
 rotate_ack() {
     local t
     t="$(mktemp -d)"

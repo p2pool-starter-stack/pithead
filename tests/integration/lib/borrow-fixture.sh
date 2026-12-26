@@ -12,8 +12,7 @@ repoint_miner() {
             | (if any(.pools[]?; .url | ascii_downcase | contains(\$b)) then .
              else .pools = ([ (.pools[0]) + {url: (\$b + \":3333\"), tls: false, daemon: false, \"rig-id\": \"pithead-e2e\"} ] + .pools) end)
             | .pools |= ([.[] | select(.url | ascii_downcase | contains(\$b))] + [.[] | select(.url | ascii_downcase | contains(\$b) | not)])' \
-            '$MINER_XMRIG_CONFIG' > '$MINER_XMRIG_CONFIG.e2e.tmp' \
-        && mv '$MINER_XMRIG_CONFIG.e2e.tmp' '$MINER_XMRIG_CONFIG' && chmod 600 '$MINER_XMRIG_CONFIG'
+            '$MINER_XMRIG_CONFIG' | bash -c '$MINER_CFG_INSTALL' _ '$MINER_XMRIG_CONFIG'
     " || return 1
     local primary
     primary="$(on_miner "jq -r '.pools[0].url' '$MINER_XMRIG_CONFIG'")"
@@ -32,9 +31,8 @@ failover_miner_pool() {
     on_miner "
         jq --arg b '$BENCH_HOST' --arg f '$BENCH_HOST:$1' '
             [.pools[] | select(.url | ascii_downcase | contains(\$b))] as \$here
-            | .pools = ([ (\$here[0] + {url: \$f, \"rig-id\": \"pithead-e2e-failover\"}) ] + .pools)' \
-            '$MINER_XMRIG_CONFIG' > '$MINER_XMRIG_CONFIG.e2e.tmp' \
-        && mv '$MINER_XMRIG_CONFIG.e2e.tmp' '$MINER_XMRIG_CONFIG' && chmod 600 '$MINER_XMRIG_CONFIG'
+            | .pools = ([ (\$here[0] + {url: \$f, \"rig-id\": \"pithead-e2e-failover\"} | del(.pass)) ] + .pools)' \
+            '$MINER_XMRIG_CONFIG' | bash -c '$MINER_CFG_INSTALL' _ '$MINER_XMRIG_CONFIG'
     " || return 1
     miner_reload && wait_for 60 2 "the failed-over miner service" miner_service_active
 }

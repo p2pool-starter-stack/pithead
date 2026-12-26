@@ -230,7 +230,7 @@ restore_all() {
             case "$surviving_tagged" in "" | *[!0-9]*) surviving_tagged=0 ;; esac
             if [ "$surviving_tagged" -gt 0 ]; then
                 warn "restore left $surviving_tagged pool(s) tagged rig-id=pithead-e2e in $MINER_HOST's config (should never happen) — stripping them now."
-                on_miner "jq '.pools |= [.[] | select(.[\"rig-id\"]? != \"pithead-e2e\")]' '$MINER_XMRIG_CONFIG' > '$MINER_XMRIG_CONFIG.e2e.tmp' && mv '$MINER_XMRIG_CONFIG.e2e.tmp' '$MINER_XMRIG_CONFIG' && chmod 600 '$MINER_XMRIG_CONFIG'" &&
+                on_miner "jq '.pools |= [.[] | select(.[\"rig-id\"]? != \"pithead-e2e\")]' '$MINER_XMRIG_CONFIG' | bash -c '$MINER_CFG_INSTALL' _ '$MINER_XMRIG_CONFIG'" &&
                     miner_reload
             fi
         else
@@ -543,7 +543,7 @@ borrow_miner() {
     elif [ "$borrowed" = "yes" ]; then
         verdict="the recovery above could NOT undo the borrow it found — no .e2e-orig.* survived, so this is EITHER the rig's own permanent bench pool OR that un-undoable REORDER, and nothing on the rig tells them apart. HAND-REPAIR before trusting this run's restore."
         warn "$MINER_HOST looks borrowed but NO .e2e-orig.* backup survives, so the pre-borrow state is unrecoverable. Stripping any tagged pool; a pure REORDER cannot be undone and this run's backup will record it."
-        on_miner "jq '.pools |= [.[] | select(.[\"rig-id\"]? != \"pithead-e2e\")]' '$MINER_XMRIG_CONFIG' > '$MINER_XMRIG_CONFIG.e2e.tmp' && mv '$MINER_XMRIG_CONFIG.e2e.tmp' '$MINER_XMRIG_CONFIG' && chmod 600 '$MINER_XMRIG_CONFIG'" || die "Failed to strip leftover tagged pool(s) from $MINER_HOST config."
+        on_miner "jq '.pools |= [.[] | select(.[\"rig-id\"]? != \"pithead-e2e\")]' '$MINER_XMRIG_CONFIG' | bash -c '$MINER_CFG_INSTALL' _ '$MINER_XMRIG_CONFIG'" || die "Failed to strip leftover tagged pool(s) from $MINER_HOST config."
     elif [ "$borrowed" = "no" ] && [ -n "$leftover" ]; then
         warn "$MINER_HOST carries leftover e2e backup(s) but does not look borrowed — RigForge regenerates this file on every apply. Clearing them as stale, so 'oldest' keeps meaning the original."
         on_miner "rm -f '$MINER_XMRIG_CONFIG'.e2e-orig.* '$MINER_E2E_BACKUP_DIR'/*.e2e-orig.*" || die "Failed to clear stale e2e backups on $MINER_HOST."
