@@ -249,9 +249,7 @@ tor_recover() { # check | apply; explicit operator action only
         tor_recovery_refusal
         return 1
     fi
-    if tor_recovery_state_saturated "$state"; then
-        reason=saturated
-    elif ! reason=$(tor_recovery_unsaturated_reason "$dir"); then
+    if ! reason=$(tor_recovery_reason "$dir"); then
         warn "Tor recovery refused: circuit history is not saturated."
         mutation_lock_release
         tor_recovery_refusal
@@ -267,7 +265,7 @@ tor_recover() { # check | apply; explicit operator action only
         first=$(tor_recovery_info) || first=
     fi
     if [ "$reason" != saturated ]; then
-        log "Tor circuit history is not saturated; reset reason: $reason."
+        log "Tor recovery reset reason: $reason."
     elif [ "$outage" -eq 1 ]; then
         log "Tor circuit history is saturated; the dashboard heal recorded two failed recovery rounds over a sustained outage and clearnet egress is still down."
     elif [ -n "$first" ]; then

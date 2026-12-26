@@ -130,6 +130,7 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin, TorRestartMixin):
             if self._attempts == 0 and not self._newnym_unconfirmed and not self.saturated_history:
                 self._failing_since = None
                 self._ok_streak = 0
+                self._close_history_outage()
                 return None
             self._ok_streak += 1
             if self._ok_streak < RECOVERY_CONFIRM_PROBES:
@@ -350,14 +351,12 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin, TorRestartMixin):
                 self._newnym_unconfirmed = False
                 self._newnym_retried = False
                 self._warned_saturated = False
-                self._pending_history = None
                 self.saturated_history = False
                 self.circuits_wedged = False
                 self.circuits_completing = False
                 self._built_seen = None
-                if self._history_outage is not None:
-                    self._history_outage = None
-                    self._clear_history = True
+                self._pending_history = None
+                if self._close_history_outage():
                     self._request_history()
                 if self._notify is not None:
                     await self._notify(

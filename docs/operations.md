@@ -1072,9 +1072,10 @@ bootstrap, a failed clearnet probe, or unavailable chain RPC alone cannot author
 reports invalid circuit build timing, run `./pithead tor-recover check`. A refused precondition
 prints its warning and exits 1 without the unexpected-abort diagnostic; no recovery is applied.
 This read-only check
-validates the live Tor data mount and the saturated history signature, or, without it, one of the
-unsaturated reset reasons below. When local Monero RPC
-answers, it requires peerless, stalled Monero across three minutes (0 outgoing peers at one height,
+validates the live Tor data mount and one reset reason. It checks a stale directory cache and a
+peerless node first (both below), so a saturated history never hides them; then the saturated history
+signature; then, without that signature, the egress-dependent reasons below. For a saturated history,
+when local Monero RPC answers, it requires peerless, stalled Monero across three minutes (0 outgoing peers at one height,
 whatever `synchronized` says: monerod keeps its last value after losing every peer), with real
 outgoing peer counts read through the authenticated in-container admin helper. When RPC is unavailable,
 it instead requires two cookie-authenticated Tor observations three minutes apart: bootstrap
@@ -1087,7 +1088,7 @@ The healer requests these readings from the first round after 5 minutes of corro
 NEWNYM budget remains separate. After the automatic action budget is spent, read-only observations continue every 30 minutes.
 The host retains the last two spaced rounds. Evidence older than one hour since the last observation is
 refused. A Tor whose egress answers is refused, unless its cached consensus
-is stale (below). Without a saturated history, a reset needs both clearnet targets to fail through
+is stale or the dashboard names a peerless node (both below). Without a saturated history, a reset needs both clearnet targets to fail through
 Tor's SOCKS at that moment and one of: the sustained heal outage above; two control-port readings
 a minute apart that both show no established circuit or 64 or more pending circuits; or the
 bootstrap observations above (the same progress below 100%, no established circuit, the same Tor
@@ -1103,7 +1104,9 @@ does not reach the directory authorities together. Neither value is a setting. W
 probes pass, the dashboard heal reads the cache age from the host every 30 minutes, first 30 minutes after it starts and never while a host operation holds the pithead lock (so it cannot collide with `setup` or `apply`); a stale
 consensus requests `tor-recover` after a random delay of up to 30 minutes, counts as one
 disruptive action under the daily cap above, and is retried no sooner than the six-hour
-cooldown. A routine reading is written to the control audit only when it finds a stale consensus or a saturated history.
+cooldown. A routine reading is written to the control audit only when it finds a stale consensus or a saturated history,
+and none is requested while `dashboard.control.enabled` is off. Readings resume after an outage once egress
+returns, including when an operator or Docker restarted Tor during it.
 
 A Tari node or local monerod with no peers for 20 minutes while probes pass is the reason
 `peerless-tari` or `peerless-monerod`. The heal logs it with the cache age, then requests

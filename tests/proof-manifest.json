@@ -6538,6 +6538,7 @@
         "dashboard/tests/service/health/test_tor_heal_guard_rotation.py",
         "dashboard/tests/service/health/test_tor_heal_ladder.py",
         "dashboard/tests/service/health/test_tor_heal_monerod_budget.py",
+        "dashboard/tests/service/health/test_tor_heal_observation_gate.py",
         "dashboard/tests/service/health/test_tor_heal_recover.py",
         "dashboard/tests/service/health/test_tor_heal_refinements.py",
         "dashboard/tests/service/health/test_tor_heal_refresh.py",

@@ -229,6 +229,48 @@ control_process_request "$WORK/recover.json" "$WORK/control"
 grep -qx tari "$WORK/redials"
 rm -f "$WORK/tor/cached-certs"
 
+echo "== a backup path planted while Tor stops is never followed =="
+for planted in directory-cache.backup state.backup; do
+    rm -f "$WORK/control/tor-recovery-at" "$WORK/stopped"
+    rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
+    unsaturated
+    seed_cache $((TOR_RECOVERY_CONSENSUS_STALE_SEC + 3600))
+    mkdir "$WORK/outside"
+    (
+        eval "unplanted_$(declare -f docker)"
+        docker() {
+            unplanted_docker "$@"
+            [ "$*" != 'compose stop tor' ] || ln -s "$WORK/outside" "$WORK/tor/$planted.$(cat "$WORK/control/tor-recovery-at")"
+        }
+        control_process_request "$WORK/recover.json" "$WORK/control"
+    )
+    [ "$(jq -r .status "$WORK/result")" = failed ]
+    [ -z "$(ls -A "$WORK/outside")" ]
+    [ -f "$WORK/tor/cached-microdesc-consensus" ]
+    [ ! -e "$WORK/stopped" ]
+    find "$WORK/tor" -maxdepth 1 -type l -delete
+    rm -rf "$WORK/outside"
+done
+
+echo "== a saturated history does not hide a stale consensus or a peerless node =="
+rm -f "$WORK/control/tor-recovery-at" "$WORK/stopped"
+rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*
+saturated() { printf 'CircuitBuildAbandonedCount 1000\nTotalBuildTimes 1000\n' >"$WORK/tor/state"; }
+saturated
+tor_recovery_state_saturated "$WORK/tor/state"
+seed_cache 600
+if tor_recover check; then exit 1; fi
+: >"$WORK/log"
+TOR_RECOVERY_PEERLESS=tari tor_recover check
+grep -q 'reset reason: peerless-tari' "$WORK/log"
+seed_cache $((TOR_RECOVERY_CONSENSUS_STALE_SEC + 3600))
+tor_recover check
+grep -q 'reset reason: stale-consensus' "$WORK/log"
+control_process_request "$WORK/recover.json" "$WORK/control"
+[ "$(jq -r .status "$WORK/result")" = applied ]
+[ ! -e "$WORK/tor/state" ]
+ls "$WORK"/tor/state.backup.* "$WORK"/tor/directory-cache.backup.*/cached-microdesc-consensus >/dev/null
+
 echo "== a peerless Tari is a reset reason while egress and the consensus are fine =="
 rm -f "$WORK/control/tor-recovery-at" "$WORK/stopped" "$WORK/redials"
 rm -rf "$WORK"/tor/directory-cache.backup.* "$WORK"/tor/state.backup.*

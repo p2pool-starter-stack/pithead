@@ -1,6 +1,9 @@
 import fcntl
 from unittest.mock import AsyncMock, patch
 
+import pytest
+
+from mining_dashboard.config import config
 from mining_dashboard.service.health import tor_heal_history
 from mining_dashboard.service.health.tor_heal import PROBE_INTERVAL_SEC, TorEgressHealer
 from mining_dashboard.service.health.tor_heal_history import (
@@ -10,6 +13,11 @@ from mining_dashboard.service.health.tor_heal_history import (
     STALE_RETRY_SEC,
     local_peer_health,
 )
+
+
+@pytest.fixture(autouse=True)
+def control_channel(monkeypatch):
+    monkeypatch.setattr(config, "DASHBOARD_CONTROL_ENABLED", True)
 
 
 class Host:

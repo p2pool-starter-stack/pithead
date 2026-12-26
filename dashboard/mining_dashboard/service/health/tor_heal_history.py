@@ -6,6 +6,7 @@ import random
 import time
 import uuid
 
+from mining_dashboard.config import config
 from mining_dashboard.service import control_service, request_spool
 from mining_dashboard.service.health.tor_heal_exhausted import MAX_DISRUPTIVE_PER_DAY
 
@@ -45,6 +46,14 @@ class TorHistoryMixin:
     _peerless_spent = frozenset()
     _observe_next = None
     _jitter = staticmethod(random.uniform)
+
+    def _close_history_outage(self) -> bool:
+        if self._history_outage is None:
+            return False
+        self._history_outage = None
+        self._pending_history = None
+        self._clear_history = True
+        return True
 
     def _request_history(self, observe=False):
         if self._pending_history is not None:
@@ -263,7 +272,11 @@ class TorHistoryMixin:
             return False
         if self._observe_next is None:
             self._observe_next = now + OBSERVE_INTERVAL_SEC
-        elif now >= self._observe_next and self._host_lock_free():
+        elif (
+            config.DASHBOARD_CONTROL_ENABLED
+            and now >= self._observe_next
+            and self._host_lock_free()
+        ):
             self._observe_next = now + OBSERVE_INTERVAL_SEC
             self._request_history(observe=True)
         peerless = self._peerless_services(now)

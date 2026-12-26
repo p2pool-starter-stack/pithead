@@ -43,16 +43,18 @@ tor_recovery_backup_state() {
         return 0
     fi
     sudo test -f "$1" && ! sudo test -L "$1" || return 1
+    sudo test ! -e "$2" && sudo test ! -L "$2" || return 1
     [ "$3" != saturated ] || tor_recovery_state_saturated "$1" || return 1
     sudo mv -n -- "$1" "$2" && ! sudo test -e "$1" && sudo test -f "$2"
 }
 
 tor_recovery_move_cache() {
-    local name
+    local name made=0
     for name in $TOR_RECOVERY_CACHE_FILES; do
         sudo test -e "$1/$name" || sudo test -L "$1/$name" || continue
         sudo test -f "$1/$name" && sudo test ! -L "$1/$name" || return 1
-        sudo test -d "$2" || sudo mkdir -- "$2" || return 1
+        [ "$made" = 1 ] || sudo mkdir -- "$2" || return 1
+        made=1
         sudo mv -n -- "$1/$name" "$2/$name" && sudo test ! -e "$1/$name" || return 1
     done
     tor_recovery_prune_cache_backups "$1" "${2##*/}"
@@ -88,14 +90,21 @@ tor_recovery_peerless_reason() {
     printf 'peerless-%s\n' "$TOR_RECOVERY_PEERLESS"
 }
 
-tor_recovery_unsaturated_reason() {
-    local reason
+tor_recovery_reason() {
     if tor_recovery_consensus_stale "$1"; then
         printf 'stale-consensus\n'
-        return 0
     elif tor_recovery_peerless_reason; then
         return 0
-    elif tor_recovery_heal_outage "$(env_get CONTROL_DIR)"; then
+    elif tor_recovery_state_saturated "$1/state"; then
+        printf 'saturated\n'
+    else
+        tor_recovery_unsaturated_reason
+    fi
+}
+
+tor_recovery_unsaturated_reason() {
+    local reason
+    if tor_recovery_heal_outage "$(env_get CONTROL_DIR)"; then
         reason=sustained-outage
     elif tor_recovery_circuits_wedged; then
         reason=circuits-pending
