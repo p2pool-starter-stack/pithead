@@ -104,7 +104,8 @@ so untracked local files never enter it.
   (`"all"` when there is none), the runner platforms, the matrix axes (the six Shell blocks
   with the suites each sources, the nine prerequisite fragments), the Make targets the job
   reaches, the test files those commands name or glob, and the coverage thresholds they
-  enforce (80% total, 90% changed-line). A test script a step names directly under
+  enforce (80% total, 90% changed-line). A `case` pattern alone on its line in a step is a
+  filter, so the filenames in it are not recorded as tests. A test script a step names directly under
   `tests/<area>/` is a harness when it names other scripts in its directory: the entry adds
   every script there that it, or a script it pulls in, names. Per harness, `harness_sources`
   lists the scripts the harness names itself, and `harness_calls` the top-level shell functions

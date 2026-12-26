@@ -66,6 +66,10 @@ if "tests/os/phases/pool-heal.sh" not in [
     for t in p["tests"]
 ]:
     fail("p2pool-heal phase file not mapped")
+if gates["shell/soak-macos-needed"]["tests"]:
+    fail("a watch-list case arm in the soak gate is recorded as a test it runs")
+if "tests/os/soak-probe.sh" not in gates["shell/soak-macos"]["tests"]:
+    fail("the macOS soak job lost the probe it runs")
 if "tests/os/selftest-tls-continuity.sh" not in gates["shell/shell-standalone-shard"]["tests"]:
     fail("globbed OS selftests missing from the standalone gate")
 
