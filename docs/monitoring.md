@@ -246,6 +246,12 @@ another one. In a normal 30-second poll the alert sweep therefore reuses the gua
 a step between them takes longer than 20 seconds, such as waiting for worker rejection, the alert
 sweep makes its own. An empty sweep (proxy down) is not kept.
 
+The alert sweep makes its read only when an alert sink is configured or `dashboard.fail_closed` is
+on. A container that is missing or whose inspect fails is left out of the snapshot, not reported as
+unhealthy, and one without a healthcheck has no health status. A LAN-access node container on a
+Docker host has restart policy `no`; if it has not started since the host booted, the snapshot marks
+it as held since boot and not as crashed.
+
 The healers never use the snapshot. Each decision to stop, start or cycle a container, and each
 settle check after a stop, makes a fresh sweep, so a container the fail-closed gate or the LAN
 safety hold has just stopped is never started from an older reading. A fresh sweep also refreshes

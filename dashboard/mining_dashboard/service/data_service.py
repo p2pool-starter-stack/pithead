@@ -354,12 +354,6 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                         if self.alert_service.enabled
                         else None
                     )
-                    # Per-container restart/health snapshot for the crash-loop/unhealthy alert
-                    # (#337) — 9 inspect calls against the read-only docker-proxy, skipped
-                    # entirely while Telegram is off AND dashboard.fail_closed is off (same cost
-                    # discipline as alert_metrics). fail_closed needs it even with Telegram off:
-                    # it's the only source for "is the dashboard container itself crash-looping"
-                    # (#490).
                     container_states = (
                         await get_cached_container_health()
                         if (self.alert_service.enabled or DASHBOARD_FAIL_CLOSED)

@@ -202,25 +202,6 @@ async def get_cached_container_health():
 
 
 async def _fetch_container_health():
-    """
-    Per-container restart/health snapshot via the READ-ONLY Docker socket proxy (#337).
-
-    Inspects each stack container (``GET /containers/<name>/json`` — the read proxy's
-    CONTAINERS=1 ruleset allows it, see docker-compose.yml `docker-proxy`) and returns
-    ``{name: {"running", "restarting", "restart_count", "health", "unsupervised", "exit_code",
-    "held_since_boot", "started_at"}}``. ``started_at`` is ``State.StartedAt`` as epoch seconds
-    (``None`` when unreadable). ``health`` is
-    ``State.Health.Status`` (never the human "Up 2 hours (unhealthy)" list string) and is
-    ``None`` when the container has no healthcheck — no signal, not "unhealthy". A missing
-    container (404) or an unreachable proxy skips that name rather than raising, so remote
-    mode and a proxy blip never break the data loop.
-
-    ``unsupervised`` is restart policy "no", which pithead sets only on a LAN-access node container of
-    a DIY Docker host (#2749): nothing but ``./pithead up`` or pithead-lan-hold.service at boot starts
-    it. ``held_since_boot`` is true when it has not started since the host booted (its ``StartedAt``
-    is older than the boot), which is the hold after a failed LAN guard rather than a crash.
-    """
-    # Ensure URL scheme is http for aiohttp, even if env var is tcp://
     base_url = DOCKER_PROXY_URL
     if base_url.startswith("tcp://"):
         base_url = base_url.replace("tcp://", "http://")
