@@ -209,14 +209,10 @@ run_scenario() {
         fi
     fi
 
-    # Wait for the stack to settle on real readiness signals before asserting. The miner/hash
-    # waits are pointless with --no-mining-asserts (nothing will ever connect) — skip the stall.
     wait_status_ok 240 || true
     wait_monero_synced 120 || true
     reconcile_rig_stratum "$config"
     [ "$SKIP_MINING_ASSERTS" = "1" ] || wait_miner_running 180 || true
-    # p2pool infers its sidechain from connected peers, so after a pool switch it reads "Unknown"
-    # until peers on the new chain connect — wait for the dashboard to classify it (issue #54).
     local _pool
     _pool="$(jq_get "$config" '.p2pool.pool')"
     _pool="${_pool:-mini}"
@@ -282,8 +278,7 @@ finish_scenario_stratum() {
     reconcile_rig_stratum "$BASELINE_CONFIG"
 }
 
-# A chosen chain's clearnet flag reaches its daemon even with the firewall on (#2678).
-clearnet_flag_effective() { # <config> <chain: monero|tari> -> true|false
+clearnet_flag_effective() {
     [ "$(jq_get "$1" ".$2.clearnet_initial_sync")" = "true" ] && echo true || echo false
 }
 
