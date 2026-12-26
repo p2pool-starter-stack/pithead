@@ -131,6 +131,34 @@ assert_eq "the inline audit script carries no terminal drop or reject" \
 BUN=$(PATH="$EB/bin:$PATH" run_sourced "$SANDBOX" render_tor_egress_boot_unit /usr/sbin/iptables 172.28.0.0/24 172.28.0.25)
 assert_not_contains "no map means no audit line — never an invented table" "$BUN" "would_drop"
 
+echo "== unit: systemd and then bash hand nft the rendered audit table, quotes intact (#4385) =="
+eb_systemd_decode() {
+    python3 -I -c '
+import re, sys
+m = re.fullmatch(r"ExecStart=-/bin/bash -c \x27(.*)\x27", sys.argv[1])
+pairs = {"\\\\": "\\", "\\\"": "\"", "\\\x27": "\x27", "\\n": "\n", "%%": "%", "$$": "$"}
+def one(t):
+    tok = t.group(0)
+    if tok in pairs:
+        return pairs[tok]
+    if tok[0] in "\\%$\x27":
+        sys.exit("systemd would not pass through: " + tok)
+    return tok
+sys.stdout.write(re.sub(r"(?s)[\\%$].|.", one, m.group(1)))
+' "$1"
+}
+mkdir -p "$EB_AUD/nftstub"
+printf '#!/bin/sh\ncat >"%s"\n' "$EB_AUD/nft.in" >"$EB_AUD/nftstub/nft"
+chmod +x "$EB_AUD/nftstub/nft"
+cp "$ROOT/data/egress-map.tsv" "$EB_AUD/data/egress-map.tsv"
+BUQ=$(PATH="$EB_AUD/nftstub:$PATH" run_sourced "$EB_AUD" render_tor_egress_boot_unit /usr/sbin/iptables 172.28.0.0/24 172.28.0.25)
+BUQ_CMD=$(eb_systemd_decode "$(printf '%s\n' "$BUQ" | grep '^ExecStart=-/bin/bash -c ')")
+PATH="$EB_AUD/nftstub:$PATH" bash -c "$BUQ_CMD"
+assert_eq "nft receives exactly what render_host_egress_audit_nft prints" "$(cat "$EB_AUD/nft.in" 2>/dev/null)" \
+    "$(run_sourced "$EB_AUD" render_host_egress_audit_nft appliance)"
+assert_contains "with the log prefix still quoted" "$(cat "$EB_AUD/nft.in" 2>/dev/null)" \
+    'log prefix "pithead-egress-audit: "'
+
 mkdir -p "$EB/data"
 cp "$EB_AUD/data/egress-map.tsv" "$EB/data/egress-map.tsv"
 eb_run apply_tor_egress_firewall >/dev/null 2>&1

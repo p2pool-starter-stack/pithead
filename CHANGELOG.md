@@ -11,9 +11,14 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ## [Unreleased]
 
+### Added
+
+- An on-box egress watchdog: every egress check compares the host audit table's `would_drop` counter with the previous check and records `clean`, `allowlisted`, `operator-choice`, `leaking` or `not-observed` in `egress-status.json`, with the rise and the time it was first seen. The host audit table counts the flows the egress map lists for the host and the clearnet paths the operator chose apart, so only traffic outside both reads `leaking`. `doctor` and `./pithead egress-status` show it, and a rise sends one `clearnet_exposed` alert, cleared once the counter stops rising for a check interval (#4385).
+
 ### Fixed
 
 - The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
+- On a DIY Docker host, the boot unit's host egress audit line lost its quotes under systemd, so the audit table was missing after a reboot until the next `./pithead up` (#4385).
 
 ## [2.0.5] - 2027-01-04
 

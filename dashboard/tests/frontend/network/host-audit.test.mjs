@@ -22,6 +22,10 @@ test('counted packets: a neutral line that names the count and says expected tra
     assert.doesNotMatch(out, /c-bad|allowlist|violations|host-audit-unmonitored/i);
 });
 
+test('the panel counts would_drop, expected traffic included, not the narrower host_violations', () => {
+    assert.match(view(audit({ would_drop: 9, host_violations: 2 })), /9 new outbound packets counted/);
+});
+
 test('a single counted packet is singular', () => {
     assert.match(view(audit({ would_drop: 1, host_violations: 1 })), /1 new outbound packet counted/);
 });
