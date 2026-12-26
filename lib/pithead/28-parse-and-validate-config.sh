@@ -152,19 +152,11 @@ parse_and_validate_config() {
     if [ "$MONERO_MODE" == "remote" ]; then
         MONERO_REMOTE_HOST=$(jq -r '.monero.remote.host // empty' "$CONFIG_FILE")
         [ -n "$MONERO_REMOTE_HOST" ] || error "monero.mode is \"remote\" but monero.remote.host is not set in $CONFIG_FILE."
-        is_valid_host "$MONERO_REMOTE_HOST" || error "monero.remote.host must be a hostname or IP literal (letters, digits, and . : _ - only, ≤253 chars). Got \"$MONERO_REMOTE_HOST\"."
-        local host_refusal
-        if host_refusal=$(monero_remote_host_refusal "$MONERO_REMOTE_HOST"); then
-            [ "${PITHEAD_CONFIG_SET:-0}" != 1 ] || [ "${PITHEAD_CONFIG_RESTORED:-0}" = 1 ] || error "$host_refusal"
-            warn "$host_refusal"
-        fi
+        validate_monero_remote_host
         MONERO_REMOTE_RPC_PORT=$(jq -r '.monero.remote.rpc_port // 18081' "$CONFIG_FILE")
         is_valid_port "$MONERO_REMOTE_RPC_PORT" || error "monero.remote.rpc_port must be a TCP port 1–65535. Got \"$MONERO_REMOTE_RPC_PORT\"."
         MONERO_REMOTE_ZMQ_PORT=$(jq -r '.monero.remote.zmq_port // 18083' "$CONFIG_FILE")
         is_valid_port "$MONERO_REMOTE_ZMQ_PORT" || error "monero.remote.zmq_port must be a TCP port 1–65535. Got \"$MONERO_REMOTE_ZMQ_PORT\"."
-        if [ "$PAYOUT_CONFIRM_ENABLED" = true ] && [ "$(profile_name)" = privacy ] && payout_host_off_tor "$MONERO_REMOTE_HOST"; then
-            error "monero.view_key is set but the Privacy profile scans payouts only through Tor, and Tor cannot reach monero.remote.host \"$MONERO_REMOTE_HOST\" (private or local address). Use a publicly reachable node, switch profile, or unset monero.view_key."
-        fi
     fi
     validate_monero_backups
     if [ "$TARI_MODE" == "remote" ]; then
@@ -337,16 +329,13 @@ parse_and_validate_config() {
             error "dashboard.auth.password must be 8–128 characters (letters, digits, and symbols including non-ASCII are fine; no control characters or double-quotes)."
         fi
         DASHBOARD_AUTH_PW_FP=$(printf '%s' "$dash_pw" | sha256_hex)
-        local prev_fp prev_hash dash_pw_bytes
+        local prev_fp prev_hash
         prev_fp=$(env_get DASHBOARD_AUTH_PW_FP)
         prev_hash=$(env_get DASHBOARD_AUTH_HASH_B64)
         if [ "$DASHBOARD_AUTH_PW_FP" = "$prev_fp" ] && [ -n "$prev_hash" ]; then
             DASHBOARD_AUTH_HASH_B64="$prev_hash"
         else
-            dash_pw_bytes=$(printf '%s' "$dash_pw" | wc -c | tr -d '[:space:]')
-            if [ "$dash_pw_bytes" -gt 72 ]; then
-                error "dashboard.auth.password is $dash_pw_bytes bytes; the dashboard login hash accepts at most 72 bytes. Shorten it — a non-ASCII character costs two to four bytes."
-            fi
+            require_hashable_password "$dash_pw"
             DASHBOARD_AUTH_HASH_B64=$(caddy_hash_password_b64 "$dash_pw") ||
                 error "Could not hash dashboard.auth.password (is Docker running and the Caddy image pulled? Run '$0 setup' first)."
         fi

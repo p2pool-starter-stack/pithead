@@ -202,7 +202,7 @@ What the running stack sends to the internet, connection by connection.
 | **Tari** P2P | Tari network | — | `performance`: direct TCP; `balance`/`privacy`: Tor SOCKS (`type = "socks5"`) | on | profile and explicit sync flags govern local nodes; remote or off mode forces sync false |
 | **Tari** DNS seeds + Pulse (`seeds.tari.com`, `checkpoints.tari.com`) | DNS resolvers | "this IP runs Tari" | ✅ **closed** — `dns_seeds = []` and onion `peer_seeds` prevent seed lookups; Pulse's advisory lookup fails at the isolated loopback resolver, so no DNS packet leaves the host (#162) | n/a | `performance` or an explicit clearnet sync override re-enables the `seeds.tari.com` DNS seed |
 | **P2Pool** merge-mine gRPC to a remote Tari node (only if `tari.mode: remote`) | the node you configured | **your real IP**, to that node's operator | ❌ clearnet — same posture as monerod's own remote-node RPC above | **off** — the bundled local Tari node is the default and this leg only exists in remote mode | use a node on your LAN or reachable over WireGuard; a `.onion` remote isn't supported yet (see [Configuration › Remote Tari node](configuration.md#remote-tari-node)) |
-| **Payout wallet** scan through a remote Monero node (only if `monero.mode: remote` and `monero.view_key` is set) | the node you configured | the wallet's scan requests and timing, to that node's operator; the view key is never sent | `privacy`: ✅ Tor SOCKS, refused for a node Tor cannot reach; `balance`/`performance`: ❌ direct | **off** — needs a view key and a remote node | leave `monero.view_key` empty. Only the configured node is dialled, and the egress firewall stays as set; Balance admits private-network addresses only |
+| **Payout wallet** scan through a remote Monero node (only if `monero.mode: remote` and `monero.view_key` is set) | the node you configured | the wallet's scan requests and timing, to that node's operator; the view key is never sent | `privacy`: ✅ Tor SOCKS, refused for a private address, which Tor cannot reach; `balance`/`performance`: ❌ direct | **off** — needs a view key and a remote node | leave `monero.view_key` empty. Only the configured node is dialled, and the egress firewall stays as set; Balance admits private-network addresses only |
 | **Dashboard** sync poll to a remote Monero node (only if `monero.mode: remote`) | the configured RPC | **your real IP**, to that node's operator | ❌ direct HTTP with configured RPC digest auth | **off** — local Monero is the default | use a node on your LAN or reachable over WireGuard; polling detects outages so workers fail over |
 | **Dashboard** sync poll to a remote Tari node (only if `tari.mode: remote`) | the node you configured | **your real IP**, to that node's operator | ❌ clearnet — a plaintext gRPC dial, and the host-networked dashboard sits outside the Tor-egress firewall | **off** — only exists in remote mode | same as the p2pool leg above: LAN or WireGuard |
 | **P2Pool** inbound peers | reach you via onion | — | ✅ onion hidden service | on | — |
@@ -238,9 +238,9 @@ never follows redirects, so a redirect cannot leave the proxy. `TOR_SOCKS_PROXY`
 is a required setting: with it empty or unset the dashboard refuses to start, and every Tor-routed
 fetch above reports a failure instead of silently reaching the endpoint over the host IP.
 
-A remote Tari node given as a hostname (`tari.remote.host`) is the exception, and so are a
-`monero.backup_nodes[].host` given as a hostname and a Monero node that an older release stored by
-name (`monero.remote.host` now accepts only a private IP address):
+A remote Tari node given as a hostname (`tari.remote.host`) is the exception, and so is a Monero node
+that an older release stored by name (`monero.remote.host` and `monero.backup_nodes[].host` now accept
+only a private IP address):
 p2pool's socat bridge (above) only moves the TCP connection itself off the SOCKS5 proxy, so the
 DNS lookup that turns that hostname into an IP still happens on the clearnet, via the container's
 own resolver — same exposure as any of the closed clearnet DNS lookups above, but this one has no

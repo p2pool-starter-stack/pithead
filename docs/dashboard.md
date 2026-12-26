@@ -1356,14 +1356,14 @@ leave the key empty and no wallet is rendered. It is opt-in and adds no configur
 - **Trust.** The remote node's operator sees the wallet's scan requests and their timing, and can hide
   or misreport payouts. The wallet runs with `--untrusted-daemon`. The view key is never sent to the node. The change
   preview names the node and the route and needs typed `APPLY`.
-- **Route by profile.** Privacy scans only through Tor, and apply refuses a node Tor cannot reach
-  (a private, loopback, link-local or CGNAT address, or an unqualified or `.local` name) with a one-line
-  reason. The wallet hands a hostname to Tor unresolved, so the host does no DNS lookup for it.
+- **Route by profile.** Balance and Performance connect directly. Privacy scans only through Tor, and
+  Tor cannot reach a private address. Apply accepts only a private address for `monero.remote.host`,
+  so it refuses this feature under Privacy with a one-line reason. A public node that is already stored
+  keeps scanning through Tor. The wallet hands a hostname to Tor unresolved, so the host does no DNS lookup for it.
   `monero-wallet-rpc` starts behind a proxy only with daemon certificate checks off
   (`--daemon-ssl-allow-any-cert`), which changes nothing for a plain-HTTP node.
-  Balance and Performance connect directly. Under Balance the egress firewall stays on and
-  admits only private-network addresses, so Balance reaches a remote node on your LAN or over WireGuard,
-  not a public one. Performance has no firewall.
+  Under Balance the egress firewall stays on and admits only private-network addresses, so Balance
+  reaches a remote node on your LAN or over WireGuard, not a public one. Performance has no firewall.
 - **Failure is visible.** The Earnings page says "Tracking may be incomplete" with the reason when the
   node is unreachable or still syncing, the wallet is not answering, a scan failed, or the wallet has
   scanned more than 10 blocks fewer than the node reports. An empty history is never shown as

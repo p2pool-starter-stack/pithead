@@ -83,6 +83,13 @@ def test_healthy_primary_does_not_wait_for_unavailable_backups(monkeypatch):
         client.get_sync_status.assert_not_called()
 
 
+def test_unread_primary_keeps_serving_without_a_probe(monkeypatch):
+    pool = backups(monkeypatch)
+    with patch.object(mb, "zmq_publisher") as publisher:
+        assert pool.serving({"is_syncing": False, "reachable": True, "refused": True}) == "primary"
+    publisher.assert_not_called()
+
+
 def test_primary_rpc_cannot_supply_backup_zmq(monkeypatch):
     pool = backups(monkeypatch)
     for client in pool.clients:

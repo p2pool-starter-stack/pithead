@@ -24,6 +24,7 @@ rp_config() {
           tari:{wallet_address:$t,mode:"off"},p2pool:{pool:"main"},dashboard:{secure:true,host:"box.lan"}}' >"$V/config.json"
 }
 rp_apply() { (cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1); }
+rp_render() { (cd "$V" && PATH="$V/bin:$PATH" ./pithead render 2>&1); }
 rp_env() { run_sourced "$V" env_get_file "$V/.env" "$1"; }
 
 seed_env
@@ -38,7 +39,7 @@ assert_eq "remote payout adds the wallet profile without a local node" "$(rp_env
 assert_not_contains "remote payout never prints the view key" "$out" "$PAYOUT_VIEW1"
 
 seed_env
-rp_config performance remote node.example.com
+rp_config performance remote 192.168.1.5
 out="$(rp_apply)"
 assert_rc "remote node with a view key applies under Performance" "$?" 0
 assert_eq "Performance scans the remote node directly" "$(rp_env PAYOUT_NODE_REMOTE)|$(rp_env PAYOUT_NODE_PROXY)" "true|"
@@ -46,7 +47,10 @@ assert_eq "Performance scans the remote node directly" "$(rp_env PAYOUT_NODE_REM
 seed_env
 rp_config privacy remote node.example.com
 out="$(rp_apply)"
-assert_rc "Privacy applies a public remote node through Tor" "$?" 0
+assert_rc "Privacy apply refuses a public remote node" "$?" 1
+assert_contains "the refusal asks for a private address" "$out" 'monero.remote.host "node.example.com" is not a private IP address'
+out="$(rp_render)"
+assert_rc "Privacy renders a stored public remote node through Tor" "$?" 0
 assert_eq "Privacy routes the payout scan through the Tor SOCKS port" "$(rp_env PAYOUT_NODE_REMOTE)|$(rp_env PAYOUT_NODE_PROXY)" "true|172.28.0.25:9050"
 
 seed_env

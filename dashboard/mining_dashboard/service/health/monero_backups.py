@@ -84,7 +84,7 @@ class MoneroBackups:
             )
 
     def serving(self, primary_sync):
-        if (
+        if primary_sync.get("refused") or (
             primary_sync.get("reachable") is True
             and synced(primary_sync)
             and zmq_publisher(*self.primary)

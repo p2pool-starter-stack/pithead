@@ -41,7 +41,28 @@ sys.exit(not (a.is_private or a in ipaddress.ip_network("100.64.0.0/10")))
 
 monero_remote_host_refusal() {
     ! is_private_ip_literal "$1" || return 1
-    printf 'monero.remote.host "%s" is not a private IP address (10.x, 172.16-31.x, 192.168.x or 100.64-127.x). Set the private IP address of the node.' "$1"
+    printf '%s "%s" is not a private IP address (10.x, 172.16-31.x, 192.168.x or 100.64-127.x). Set the private IP address of the node.' "${2:-monero.remote.host}" "$1"
+}
+
+require_private_monero_host() {
+    local refusal
+    refusal=$(monero_remote_host_refusal "$2" "$1") || return 0
+    [ "${PITHEAD_CONFIG_SET:-0}" != 1 ] || [ "${PITHEAD_CONFIG_RESTORED:-0}" = 1 ] || error "$refusal"
+    warn "$refusal"
+}
+
+validate_monero_remote_host() {
+    is_valid_host "$MONERO_REMOTE_HOST" || error "monero.remote.host must be a hostname or IP literal (letters, digits, and . : _ - only, ≤253 chars). Got \"$MONERO_REMOTE_HOST\"."
+    require_private_monero_host monero.remote.host "$MONERO_REMOTE_HOST"
+    if [ "$PAYOUT_CONFIRM_ENABLED" = true ] && [ "$(profile_name)" = privacy ] && payout_host_off_tor "$MONERO_REMOTE_HOST"; then
+        error "monero.view_key is set but the Privacy profile scans payouts only through Tor, and Tor cannot reach monero.remote.host \"$MONERO_REMOTE_HOST\" (private or local address). Switch profile or unset monero.view_key."
+    fi
+}
+
+require_hashable_password() {
+    local bytes
+    bytes=$(printf '%s' "$1" | wc -c | tr -d '[:space:]')
+    [ "$bytes" -le 72 ] || error "dashboard.auth.password is $bytes bytes; the dashboard login hash accepts at most 72 bytes. Shorten it — a non-ASCII character costs two to four bytes."
 }
 
 is_valid_port() {

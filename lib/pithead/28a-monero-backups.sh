@@ -30,6 +30,7 @@ validate_monero_backups() {
     while IFS= read -r entry; do
         host=$(jq -r .host <<<"$entry")
         is_valid_host "$host" || error "monero.backup_nodes[$index].host must be a hostname or IP literal."
+        require_private_monero_host "monero.backup_nodes[$index].host" "$host"
         index=$((index + 1))
     done < <(jq -c '(.monero.backup_nodes // [])[]' "$CONFIG_FILE")
     reason=$(monero_backup_addresses_allowed "$CONFIG_FILE") || error "$reason"
