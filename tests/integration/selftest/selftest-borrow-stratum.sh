@@ -82,13 +82,13 @@ POOLS='{"pools":[{"url":"bench.example:3333","tls":false,"pass":"x"},{"url":"str
 FP="$(printf 'a%.0s' $(seq 64))"
 printf 'tls-secret' >"$d/pw"
 assert_eq "a TLS stack pins its fingerprint on every exact bench endpoint and nowhere else" \
-    "$(printf '%s' "$POOLS" | borrowed_stratum_pools bench.example true "$FP" "$d/pw" | jq -c '[.pools[] | [.pass, .tls, .["tls-fingerprint"]]]')" \
+    "$(printf '%s' "$POOLS" | borrowed_stratum_pools bench.example true "$FP" "$d/pw" 3333 | jq -c '[.pools[] | [.pass, .tls, .["tls-fingerprint"]]]')" \
     "[[\"tls-secret\",true,\"$FP\"],[\"fallback\",null,null],[\"failover\",null,null],[\"tls-secret\",true,\"$FP\"]]"
 assert_eq "a plaintext stack clears any stale pin" \
-    "$(printf '%s' '{"pools":[{"url":"bench.example:3333","tls":true,"tls-fingerprint":"old"}]}' | borrowed_stratum_pools bench.example false "" "$d/pw" | jq -c '.pools[0] | [.tls, .["tls-fingerprint"]]')" \
+    "$(printf '%s' '{"pools":[{"url":"bench.example:3333","tls":true,"tls-fingerprint":"old"}]}' | borrowed_stratum_pools bench.example false "" "$d/pw" 3333 | jq -c '.pools[0] | [.tls, .["tls-fingerprint"]]')" \
     '[false,null]'
 assert_eq "a config with no exact bench endpoint is refused" "$(
-    printf '%s' '{"pools":[{"url":"bench.example.evil:3333","pass":"keep"}]}' | borrowed_stratum_pools bench.example false "" "$d/pw" >/dev/null 2>&1 || echo refused
+    printf '%s' '{"pools":[{"url":"bench.example.evil:3333","pass":"keep"}]}' | borrowed_stratum_pools bench.example false "" "$d/pw" 3333 >/dev/null 2>&1 || echo refused
 )" refused
 
 printf '%s\n' PROXY_STRATUM_PASSWORD=tls-secret PROXY_STRATUM_TLS=true STRATUM_TLS_FINGERPRINT=not-a-fingerprint >"$E2E_DIR/.env"
@@ -119,6 +119,52 @@ assert_rc "the same fixture accepts the write once the runner holds the rig" "$?
 assert_eq "  and the credential reaches the bench pool" "$(jq -r '.pools[0].pass' "$d/config.json")" held-secret
 restore_borrowed_stratum_password
 
+TWO_PORTS='{"pools":[{"url":"bench.example:4444","tls":false,"pass":"primary"},{"url":"bench.example:3333","tls":false,"pass":"other"}]}'
+drive_port() {
+    local t
+    t="$(mktemp -d)"
+    (
+        printf '%s\n' "STRATUM_PORT=$1" PROXY_STRATUM_PASSWORD=port-secret PROXY_STRATUM_TLS=false >"$t/.env"
+        printf '%s' "$TWO_PORTS" >"$t/config.json"
+        E2E_DIR="$t" MINER_XMRIG_CONFIG="$t/config.json" MINER_ROTATE_CFG_BACKUP="$t/anchor"
+        miner_reload() { : >"$t/reloaded"; }
+        rotate_borrowed_stratum_password
+        echo "rc=$? $(jq -c '[.pools[].pass]' "$t/config.json") $(test -e "$t/reloaded" && echo reloaded || echo untouched)"
+    )
+    rm -rf "$t"
+}
+assert_eq "a stack on port 4444 sends the credential to that port only" "$(drive_port 4444)" 'rc=0 ["port-secret","other"] reloaded'
+assert_eq "a stack on port 3333 sends the credential to that port only" "$(drive_port 3333)" 'rc=0 ["primary","port-secret"] reloaded'
+assert_eq "a stack on a port no pool uses sends the credential nowhere" "$(drive_port 5555)" 'rc=1 ["primary","other"] untouched'
+assert_eq "an unreadable stack port sends the credential nowhere" "$(drive_port 33x)" 'rc=1 ["primary","other"] untouched'
+
+drive_interrupted_write() {
+    local t
+    t="$(mktemp -d)"
+    (
+        mkdir "$t/bin"
+        printf '#!/bin/sh\n%s\n' "$2" >"$t/bin/$1"
+        chmod 700 "$t/bin/$1"
+        printf '%s\n' PROXY_STRATUM_PASSWORD=staged-secret PROXY_STRATUM_TLS=false >"$t/.env"
+        printf '%s' '{"pools":[{"url":"bench.example:3333","tls":false,"pass":"rig"}]}' >"$t/config.json"
+        touch "$t/config.json.e2e.tmp"
+        chmod 644 "$t/config.json.e2e.tmp"
+        E2E_DIR="$t" MINER_XMRIG_CONFIG="$t/config.json" MINER_ROTATE_CFG_BACKUP="$t/anchor"
+        on_miner() { case "$1" in *e2e-stage*) PATH="$t/bin:$PATH" sh -c "$1" ;; *) eval "$1" ;; esac }
+        miner_reload() { : >"$t/reloaded"; }
+        rotate_borrowed_stratum_password 2>/dev/null
+        echo "rc=$? pass=$(jq -r '.pools[0].pass' "$t/config.json") exposed=$(grep -rl staged-secret "$t" --exclude=.env | wc -l | tr -d ' ') staged=$(find "$t" -name '*e2e-stage*' | wc -l | tr -d ' ') $(test -e "$t/reloaded" && echo reloaded || echo untouched) mode=$(cat "$t/mode" 2>/dev/null)"
+    )
+    rm -rf "$t"
+}
+STAGED_MODE='for f in "${0%/bin/*}"/config.json.e2e-stage.*; do ls -l "$f" | cut -c1-10 >"${0%/bin/*}/mode"; done'
+assert_eq "a failed rename leaves no copy of the credential, even beside a stale readable file" \
+    "$(drive_interrupted_write mv "$STAGED_MODE; exit 1")" "rc=1 pass=rig exposed=0 staged=0 untouched mode=-rw-------"
+assert_eq "a write cut short is discarded instead of installed" \
+    "$(drive_interrupted_write cat 'head -c 60')" "rc=1 pass=rig exposed=0 staged=0 untouched mode="
+assert_eq "a terminated write leaves no copy of the credential" \
+    "$(drive_interrupted_write mv "$STAGED_MODE; kill -TERM \$PPID; sleep 0.2; exit 1")" "rc=1 pass=rig exposed=0 staged=0 untouched mode=-rw-------"
+
 rotate_ack() {
     local t
     t="$(mktemp -d)"
@@ -143,7 +189,7 @@ drive_scenario_rotation() {
         INTEGRATION_RUN_SUITE=1
         source "$HERE/../lib/run-matrix.sh"
         # shellcheck disable=SC2034
-        BASELINE_CONFIG='{}' RIG_NAME="$1" SKIP_MINING_ASSERTS="$2" IT_FAIL=0
+        BASELINE_CONFIG="${BASELINE:-{\}}" RIG_NAME="$1" SKIP_MINING_ASSERTS="$2" IT_FAIL=0
         CI_RIG_RECOVERY_HOLD="$3" ROTATE_RC="$4"
         shift 4
         OUT_DIR="$(mktemp -d)"
@@ -153,8 +199,11 @@ drive_scenario_rotation() {
         it_pass() { :; }
         it_fail() { echo "failure:$1"; }
         pithead() { [ "${FINISHING:-0}" = 0 ] || return "${BASELINE_RC:-0}"; }
-        push_config() { echo push; }
-        wait_status_ok() { :; }
+        push_config() {
+            echo push
+            [ "${FINISHING:-0}" = 0 ] || return "${PUSH_RC:-0}"
+        }
+        wait_status_ok() { [ "${FINISHING:-0}" = 0 ] || return "${STATUS_RC:-0}"; }
         wait_monero_synced() { :; }
         wait_pool_ready() { :; }
         wait_hashes_flowing() { echo hashes; }
@@ -163,6 +212,7 @@ drive_scenario_rotation() {
         wait_borrow_rearm() {
             echo "rearm:$1"
             [ "$1" != rotate-stratum ] || return "$ROTATE_RC"
+            return "${RESTORE_RC:-0}"
         }
         assert_scenario() { echo assert; }
         restore_firewall_after_clearnet() { :; }
@@ -173,7 +223,7 @@ drive_scenario_rotation() {
                 echo end
             done
             FINISHING=1
-            finish_scenario_stratum
+            finish_scenario_stratum || echo gated
         } | sed "/^$/d" | paste -sd, -
     )
 }
@@ -190,9 +240,21 @@ assert_eq "consecutive password scenarios ask for the credential again and resto
 assert_eq "an unacknowledged rotation is still followed by a restore request" \
     "$(drive_scenario_rotation rig1 0 1 1 "$PW")" \
     "push,rearm:rotate-stratum,miner-wait,hashes,assert,end,push,rearm:restore-stratum"
-assert_eq "a failed baseline apply is recorded and the rig is still restored" \
-    "$(BASELINE_RC=1 && drive_scenario_rotation rig1 0 1 0 "$PW")" \
-    "push,rearm:rotate-stratum,miner-wait,hashes,assert,end,push,failure:baseline re-applied after the scenarios (#4371),rearm:restore-stratum"
+ROTATED="push,rearm:rotate-stratum,miner-wait,hashes,assert,end,push"
+BASE_FAIL="failure:baseline re-applied after the scenarios"
+AUTH_BASELINE='{"p2pool":{"stratum_password":"auto","stratum_tls":false}}'
+assert_eq "a failed baseline write is recorded, the rig restored and later phases gated" \
+    "$(PUSH_RC=1 && drive_scenario_rotation rig1 0 1 0 "$PW")" "$ROTATED,$BASE_FAIL,rearm:restore-stratum,gated"
+assert_eq "a failed baseline apply is recorded, the rig restored and later phases gated" \
+    "$(BASELINE_RC=1 && drive_scenario_rotation rig1 0 1 0 "$PW")" "$ROTATED,$BASE_FAIL,rearm:restore-stratum,gated"
+assert_eq "a baseline that never reports OK is recorded, the rig restored and later phases gated" \
+    "$(STATUS_RC=1 && drive_scenario_rotation rig1 0 1 0 "$PW")" "$ROTATED,$BASE_FAIL,rearm:restore-stratum,gated"
+assert_eq "an unverified rig restore gates later phases" \
+    "$(RESTORE_RC=1 && drive_scenario_rotation rig1 0 1 0 "$PW")" "$ROTATED,rearm:restore-stratum,gated"
+assert_eq "an authenticated baseline that fails to apply restores the rig instead of rotating it again" \
+    "$(BASELINE="$AUTH_BASELINE" BASELINE_RC=1 && drive_scenario_rotation rig1 0 1 0 "$PW")" "$ROTATED,$BASE_FAIL,rearm:restore-stratum,gated"
+assert_eq "an authenticated baseline that applies restores the rig, then checks its credential" \
+    "$(BASELINE="$AUTH_BASELINE" && drive_scenario_rotation rig1 0 1 0 "$PW")" "$ROTATED,rearm:restore-stratum,rearm:rotate-stratum"
 assert_eq "no reserved rig means no rotation" \
     "$(drive_scenario_rotation '' 0 1 0 "$PW")" "push,miner-wait,hashes,assert,end"
 assert_eq "a run without mining asserts never rotates" \
@@ -203,9 +265,29 @@ assert_eq "a scenario without a stratum password never rotates" \
     "$(drive_scenario_rotation rig1 0 1 0 p2pool.pool=main)" "push,miner-wait,hashes,assert,end"
 
 scenario_loop_line="$(printf '%s\n' "$MAIN_SRC" | grep -n 'done < <(scenario_matrix)' | cut -d: -f1)"
-finish_line="$(printf '%s\n' "$MAIN_SRC" | grep -n '^    finish_scenario_stratum$' | cut -d: -f1)"
+finish_line="$(printf '%s\n' "$MAIN_SRC" | grep -n 'if ! finish_scenario_stratum; then' | cut -d: -f1)"
 assert_eq "the scenario credential is settled after the scenarios and before RigForge control and lifecycle" \
     "$([ "$scenario_loop_line" -lt "$finish_line" ] && [ "$finish_line" -lt "$control_line" ] && [ "$finish_line" -lt "$lifecycle_line" ] && echo yes)" "yes"
+
+GATE_SRC="$(printf '%s\n' "$MAIN_SRC" | sed -n '/^    local rig_control_ok=1/,/run_subnet_scenario$/p')"
+drive_gate() {
+    (
+        for flag in $(printf '%s\n' "$GATE_SRC" | grep -o 'RUN_[A-Z_]*[A-Z]' | sort -u); do printf -v "$flag" 1; done
+        eval "finish_scenario_stratum() { return $1; }"
+        it_skip_phase() { echo "skip:$1"; }
+        it_fail() { echo "failure:$1"; }
+        wait_borrow_rearm() { :; }
+        for fn in $(printf '%s\n' "$GATE_SRC" | grep -oE '\brun_[a-z_]+' | sort -u); do eval "$fn() { echo ran; }"; done
+        eval "gate() { $GATE_SRC
+        }"
+        gate
+    )
+}
+assert_eq "the gate harness sees every later phase run on a verified baseline" \
+    "$(drive_gate 0 | sort | uniq -c | awk '{print $2, ($1 > 14 ? "all" : $1)}')" "ran all"
+assert_eq "an unverified baseline runs no later phase and reports each one as skipped" \
+    "$(drive_gate 1 | sort | tr '\n' ' ')" \
+    "skip:alert-egress skip:auth-fail-closed skip:failover-view skip:fault-injection skip:hardening skip:lifecycle skip:mergemine-localnet skip:mergemine-submit skip:monero-stranded skip:reset-dashboard skip:rigforge skip:rigforge-control skip:rotate-onion skip:rotate-secrets skip:subnet skip:svc-restart skip:tari-stranded skip:xvb-routing "
 
 echo "selftest-borrow-stratum: $IT_PASS passed, $IT_FAIL failed"
 [ "$IT_FAIL" -eq 0 ] || exit 1

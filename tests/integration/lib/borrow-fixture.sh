@@ -39,9 +39,13 @@ failover_miner_pool() {
     miner_reload && wait_for 60 2 "the failed-over miner service" miner_service_active
 }
 
+MINER_CFG_INSTALL='staged=$(mktemp "$1.e2e-stage.XXXXXX") || exit 1
+trap "rm -f \"\$staged\"" EXIT
+cat >"$staged" && jq -e . "$staged" >/dev/null && chmod 600 "$staged" && mv "$staged" "$1"'
+
 borrowed_stratum_pools() {
-    jq -e --arg b "$1" --argjson tls "$2" --arg fp "$3" --rawfile p "$4" '
-        def bench: (.url // "" | ascii_downcase | sub("^[a-z][a-z0-9+.-]*://"; "")) == (($b | ascii_downcase) + ":3333");
+    jq -e --arg b "$1" --argjson tls "$2" --arg fp "$3" --rawfile p "$4" --arg port "$5" '
+        def bench: (.url // "" | ascii_downcase | sub("^[a-z][a-z0-9+.-]*://"; "")) == (($b | ascii_downcase) + ":" + $port);
         def current: .pass == $p and (.tls // false) == $tls and (if $tls then .["tls-fingerprint"] == $fp else (.["tls-fingerprint"] // null) == null end);
         if any(.pools[]?; bench) | not then error("no pool points at the bench stratum")
         elif all(.pools[] | select(bench); current) then .
@@ -55,7 +59,7 @@ borrowed_stratum_env() {
 rotate_borrowed_stratum_password() {
     [ "${CI_RIG_RECOVERY_HOLD:-0}" = 1 ] || return 1
     [ -n "${MINER_ROTATE_CFG_BACKUP:-}" ] || return 1
-    local pass tls fp current next
+    local pass tls fp port current next
     pass="$(borrowed_stratum_env PROXY_STRATUM_PASSWORD)" && [ -n "$pass" ] || return 1
     tls="$(borrowed_stratum_env PROXY_STRATUM_TLS)" || return 1
     fp="$(borrowed_stratum_env STRATUM_TLS_FINGERPRINT)" || return 1
@@ -64,11 +68,14 @@ rotate_borrowed_stratum_password() {
     else
         tls=false
     fi
+    port="$(borrowed_stratum_env STRATUM_PORT)" || return 1
+    port="${port:-3333}"
+    [[ "$port" =~ ^[0-9]{1,5}$ ]] || return 1
     current="$(on_miner "cat '$MINER_XMRIG_CONFIG'")" || return 1
-    next="$(printf '%s' "$current" | borrowed_stratum_pools "$BENCH_HOST" "$tls" "$fp" <(printf '%s' "$pass"))" || return 1
+    next="$(printf '%s' "$current" | borrowed_stratum_pools "$BENCH_HOST" "$tls" "$fp" <(printf '%s' "$pass") "$port")" || return 1
     [ "$(printf '%s' "$current" | jq -S .)" != "$(printf '%s' "$next" | jq -S .)" ] || return 0
     on_miner "test -e '$MINER_ROTATE_CFG_BACKUP' || cp -a '$MINER_XMRIG_CONFIG' '$MINER_ROTATE_CFG_BACKUP'" || return 1
-    printf '%s\n' "$next" | on_miner "umask 077; cat > '$MINER_XMRIG_CONFIG.e2e.tmp' && mv '$MINER_XMRIG_CONFIG.e2e.tmp' '$MINER_XMRIG_CONFIG' && chmod 600 '$MINER_XMRIG_CONFIG'" || return 1
+    printf '%s\n' "$next" | on_miner "bash -c '$MINER_CFG_INSTALL' _ '$MINER_XMRIG_CONFIG'" || return 1
     [ "$(on_miner "cat '$MINER_XMRIG_CONFIG'" | jq -S .)" = "$(printf '%s' "$next" | jq -S .)" ] || return 1
     miner_reload
 }

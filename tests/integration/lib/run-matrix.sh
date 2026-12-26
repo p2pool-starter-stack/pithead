@@ -259,23 +259,27 @@ reconcile_rig_stratum() {
     [ "$SKIP_MINING_ASSERTS" != "1" ] && [ -n "${RIG_NAME:-}" ] && [ "${CI_RIG_RECOVERY_HOLD:-0}" = 1 ] || return 0
     if printf '%s' "$1" | jq -e '.p2pool.stratum_password | strings | length > 0' >/dev/null 2>&1; then
         RIG_STRATUM_ROTATED=1
-        wait_borrow_rearm rotate-stratum || true
+        wait_borrow_rearm rotate-stratum
     elif [ "${RIG_STRATUM_ROTATED:-0}" = 1 ]; then
         wait_borrow_rearm restore-stratum && RIG_STRATUM_ROTATED=0
     fi
-    return 0
 }
 
 finish_scenario_stratum() {
     [ "${RIG_STRATUM_ROTATED:-0}" = 1 ] || return 0
+    local log="$OUT_DIR/scenario-baseline.apply.log" reason=""
     it_step "re-applying the baseline config so later phases start with a matching proxy and miner (#4371)…"
-    push_config "$BASELINE_CONFIG"
-    if pithead apply -y >"$OUT_DIR/scenario-baseline.apply.log" 2>&1; then
-        wait_status_ok 240 || true
-    else
-        it_fail "baseline re-applied after the scenarios (#4371)" "see $OUT_DIR/scenario-baseline.apply.log"
+    if ! push_config "$BASELINE_CONFIG"; then
+        reason="could not write the baseline config.json; nothing was applied"
+    elif ! pithead apply -y >"$log" 2>&1; then
+        reason="see $log"
+    elif ! wait_status_ok 240; then
+        reason="pithead status did not return to OK within 240s"
     fi
-    reconcile_rig_stratum "$BASELINE_CONFIG"
+    [ -z "$reason" ] || it_fail "baseline re-applied after the scenarios" "$reason"
+    wait_borrow_rearm restore-stratum || return 1
+    RIG_STRATUM_ROTATED=0
+    [ -z "$reason" ] && reconcile_rig_stratum "$BASELINE_CONFIG"
 }
 
 clearnet_flag_effective() {
