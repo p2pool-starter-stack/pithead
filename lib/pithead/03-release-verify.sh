@@ -317,7 +317,10 @@ stack_upgrade() {
                 restore_previous_stack
                 error "Upgrade failed restarting caddy after the onion address was captured — see the error above."
             fi
-            refresh_dashboard_onion_runtime
+            if ! compose_up_checked -d --no-deps dashboard; then
+                restore_previous_stack
+                error "Upgrade failed refreshing the dashboard onion address: ${COMPOSE_UP_ERROR:-see the error above.}"
+            fi
         fi
     fi
     if ! wait_services_healthy; then
