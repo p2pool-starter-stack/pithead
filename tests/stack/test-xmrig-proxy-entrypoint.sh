@@ -44,7 +44,7 @@ cat >"$RL_BIN/emit" <<'STUB'
 #!/bin/sh
 for i in 1 2 3 4 5; do echo "$RL_RETRY"; echo "$RL_OTHER"; done
 echo "ERROR real failure"
-echo "$RL_RETRY"
+echo "$RL_RETRY" >&2
 echo "partial-no-newline" | tr -d '\n'
 exit "${RL_EXIT:-0}"
 STUB
@@ -66,6 +66,16 @@ echo $$ >"$RL_STATE/pidfile"
 ) &
 while :; do sleep 0.1; done
 STUB
+cat >"$RL_BIN/ticks" <<'STUB'
+#!/bin/sh
+echo $$ >"$RL_STATE/pidfile"
+i=0
+while [ "$i" -lt 100 ]; do
+    echo tick
+    sleep 0.05
+    i=$((i + 1))
+done
+STUB
 cat >"$RL_CLOCK/date" <<'STUB'
 #!/bin/sh
 read -r now <"$RL_NOW"
@@ -73,7 +83,7 @@ tail -n +2 "$RL_NOW" >"$RL_NOW.next"
 mv "$RL_NOW.next" "$RL_NOW"
 echo "$now"
 STUB
-chmod +x "$RL_BIN/emit" "$RL_BIN/pairs" "$RL_BIN/drain" "$RL_CLOCK/date"
+chmod +x "$RL_BIN/emit" "$RL_BIN/pairs" "$RL_BIN/drain" "$RL_BIN/ticks" "$RL_CLOCK/date"
 rl_shown() {
     local line shown=""
     while IFS= read -r line; do
@@ -88,7 +98,7 @@ rl_shown() {
     done
     printf '%s' "${shown# }"
 }
-rl_once="" rl_other="" rl_hidden="" rl_err="" rl_tail="" rl_rc="" rl_term="" rl_again="" rl_drain="" rl_many=""
+rl_once="" rl_other="" rl_hidden="" rl_err="" rl_tail="" rl_rc="" rl_term="" rl_again="" rl_drain="" rl_many="" rl_pipe=""
 rl_esc=$(printf '\033')
 for svc in p2pool xmrig-proxy; do
     cp "$RL_BIN/emit" "$RL_BIN/$svc"
@@ -158,6 +168,20 @@ NOTICE  ${rl_esc}[0;36m2026-12-12 10:00:01.0000${rl_esc}[0m ${rl_esc}[0;90mP2Poo
     done
     wait "$rl_pid" 2>/dev/null
     rl_many="$rl_many $svc:$?:$(cat "$RL_RUN/terms" 2>/dev/null)"
+    rm -f "$RL_RUN/pidfile"
+    cp "$RL_BIN/ticks" "$RL_BIN/$svc"
+    PATH="$RL_BIN:$PATH" ENTRYPOINT_RUN_DIR="$RL_RUN" RL_STATE="$RL_RUN" "$rl_sh" "$ROOT/build/$svc/entrypoint.sh" >/dev/null 2>&1 &
+    rl_pid=$!
+    for _ in $(seq 1 50); do
+        [ -s "$RL_RUN/pidfile" ] && break
+        sleep 0.1
+    done
+    rl_daemon=$(cat "$RL_RUN/pidfile" 2>/dev/null)
+    for rl_child in $(pgrep -P "$rl_pid"); do
+        [ "$rl_child" = "$rl_daemon" ] || kill -KILL "$rl_child" 2>/dev/null
+    done
+    wait "$rl_pid" 2>/dev/null
+    rl_pipe="$rl_pipe $svc:$?"
 done
 assert_eq "known retry line shows once per minute" "${rl_once# }" "p2pool:1 xmrig-proxy:1"
 assert_eq "another retry line shows once per minute on its own limit" "${rl_other# }" "p2pool:1 xmrig-proxy:1"
@@ -168,4 +192,5 @@ assert_eq "a final line without a newline passes through" "${rl_tail# }" "p2pool
 assert_eq "the child's exit status propagates" "${rl_rc# }" "p2pool:7 xmrig-proxy:7"
 assert_eq "the proc link names the daemon and TERM to the wrapper reaches it" "${rl_term# }" "p2pool:yes:term xmrig-proxy:yes:term"
 assert_eq "a second stop signal during the drain keeps waiting and exits with the daemon's status" "${rl_drain# }" "p2pool:yes:5:1 xmrig-proxy:yes:5:1"
+assert_eq "a dead filter breaks the daemon's next write instead of blocking it" "${rl_pipe# }" "p2pool:141 xmrig-proxy:141"
 assert_eq "five stop signals while the daemon is still stopping are all forwarded and end with its status" "${rl_many# }" "p2pool:5:5 xmrig-proxy:5:5"
