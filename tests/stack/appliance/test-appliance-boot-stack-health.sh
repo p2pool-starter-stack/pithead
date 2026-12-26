@@ -64,7 +64,7 @@ _bsh_status() { # <chain-state> <health>
             "compose ps") ;;
             "compose config --services") printf 'caddy\nmonerod\n' ;;
             "compose ps -aq caddy") printf 'caddy\n' ;;
-            "compose ps -aq monerod") [ "$chain_state" != missing ] && printf 'monerod\n' ;;
+            "compose ps -aq monerod") [ "$chain_state" = missing ] || printf 'monerod\n' ;;
             inspect*caddy) printf 'running healthy\n' ;;
             inspect*monerod) printf '%s %s\n' "$chain_state" "$chain_health" ;;
             esac

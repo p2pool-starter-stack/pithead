@@ -37,22 +37,20 @@ BOOT_FAIL_COUNT=.boot-gate-failures
 BOOT_DOCTOR_JSON=/run/pithead-boot-doctor.json
 fail_boot() {
     echo "pithead-boot: $1 — slot left uncommitted so A/B fallback stays armed" >&2
-    local status_problems
-    local gate_deadline='' probe_problem="${gate_timeout_reason:-}"
+    local status_problems probe_problems
+    local gate_deadline='' timed_out="$gate_timeout_reason" unavailable="$gate_unavailable_reason"
     boot_status || true
-    if [ -n "$probe_problem" ]; then
-        echo "pithead-boot: health probe exceeded its time budget: $probe_problem" >&2
-    fi
+    probe_problems=$(gate_probe_problems "$timed_out" "${unavailable:-$gate_unavailable_reason}")
+    [ -z "$probe_problems" ] || printf '%s\n' "$probe_problems" | sed 's/^/pithead-boot: /' >&2
     status_problems=$(boot_status_blocking)
-    if [ "${gate_remint_state:-}" = restart-pending ]; then
-        status_problems="${status_problems}${status_problems:+$'\n'}container caddy: certificate restart failed"
-    fi
+    [ "$gate_render_pending" = 0 ] || status_problems+="${status_problems:+$'\n'}container caddy: certificate render failed"
+    [ "${gate_remint_state:-}" != restart-pending ] || status_problems+="${status_problems:+$'\n'}container caddy: certificate restart failed"
     [ -n "$status_problems" ] && printf '%s\n' "$status_problems" | sed 's/^/pithead-boot: held by /' >&2
     if [ -n "${OS_INFLIGHT:-}" ] && [ -f "$OS_INFLIGHT" ] && command -v jq >/dev/null 2>&1; then
         local doctor_msgs='[]'
         [ -s "$BOOT_DOCTOR_JSON" ] && doctor_msgs=$(jq -c '[.checks[]? | select(.status == "fail") | .message]' "$BOOT_DOCTOR_JSON" 2>/dev/null || echo '[]')
-        jq --argjson d "$doctor_msgs" --arg s "$status_problems" --arg p "$probe_problem" \
-            '.gate = "failed" | .blocking = ($d + (if $s == "" then [] else ($s | split("\n")) end) + (if $p == "" then [] else ["Health probe exceeded its time budget: " + $p] end))' \
+        jq --argjson d "$doctor_msgs" --arg s "$status_problems" --arg p "$probe_problems" \
+            '.gate = "failed" | .blocking = ($d + ($s | split("\n")) + ($p | split("\n")))' \
             "$OS_INFLIGHT" >"$OS_INFLIGHT.tmp" 2>/dev/null && mv -f "$OS_INFLIGHT.tmp" "$OS_INFLIGHT" || rm -f "$OS_INFLIGHT.tmp"
     fi
     local n=0
@@ -157,12 +155,8 @@ gate_remint_give_up() { [ "$gate_remint_state" = failed ] || gate_remint_state=$
 gate_remint_cert() {
     [ "$boot_remints" -lt "$BOOT_REMINT_MAX" ] || gate_remint_give_up exhausted || return 1
     boot_remints=$((boot_remints + 1))
-    local crt before after
-    crt="${PITHEAD_TLS_DIR:-data/tls}/wizard.crt"
-    before=$(sha256sum "$crt" 2>/dev/null | cut -d' ' -f1)
-    gate_run render ./pithead render >/dev/null 2>&1 || gate_remint_give_up failed || return 1
-    after=$(sha256sum "$crt" 2>/dev/null | cut -d' ' -f1)
-    if [ "$before" = "$after" ]; then
+    gate_render || [ "$gate_remint_state" = restart-pending ] || gate_remint_give_up failed || return 1
+    if [ "$gate_remint_state" != restart-pending ]; then
         gate_remint_state=unchanged
         echo "pithead-boot: doctor reports the dashboard certificate does not cover a served name, but render minted no new certificate ($boot_remints/$BOOT_REMINT_MAX) — render and doctor disagree about the names; that is this machine's address list, not the slot, so the gate records it and commits"
         return 1
@@ -345,14 +339,15 @@ gate_resolve_args=()
 gate_rs=$(gate_resolve_spec "$gate_host" "$gate_port")
 [ -n "$gate_rs" ] && gate_resolve_args=(--resolve "$gate_rs")
 gate_wait_started=$SECONDS
-gate_deadline=$((gate_wait_started + BOOT_GATE_WAIT_SECONDS))
+gate_final_deadline=$((gate_wait_started + BOOT_GATE_WAIT_SECONDS))
+gate_deadline=$((gate_wait_started + BOOT_GATE_WAIT_SECONDS * 9 / 10))
 echo "pithead-boot: health gate started; deadline $BOOT_GATE_WAIT_SECONDS seconds"
 gate_attempt=0
 rm -f "$BOOT_DOCTOR_JSON" "$BOOT_STATUS_LOG"
 while [ "$SECONDS" -lt "$((gate_deadline - 2))" ]; do
     gate_attempt=$((gate_attempt + 1))
     gate_doctor_ran=0 gate_pass=0
-    gate_timeout_reason=''
+    gate_timeout_reason='' gate_unavailable_reason=''
     gate_probe_dashboard
     if gate_ready "${code:-000}" "${size:-0}"; then
         gate_pass=1
@@ -360,7 +355,7 @@ while [ "$SECONDS" -lt "$((gate_deadline - 2))" ]; do
         gate_remint_cert || true
         gate_cert_advisory_ready && gate_pass=1
     fi
-    if [ "$gate_pass" = 1 ] && [ "$SECONDS" -lt "$gate_deadline" ]; then
+    if [ "$gate_pass" = 1 ] && [ "$SECONDS" -lt "$gate_final_deadline" ]; then
         rauc status mark-good && sync || fail_boot "the booted slot could not be committed"
         boot_gate_passed
         commit_config_stamp
@@ -392,5 +387,6 @@ while [ "$SECONDS" -lt "$((gate_deadline - 2))" ]; do
     [ "$gate_remaining" -le 10 ] || gate_remaining=10
     sleep "$gate_remaining"
 done
+gate_deadline=$gate_final_deadline
 if [ "$(gate_tor_transport_verdict)" = wedged ] && gate_network_advisory_commit; then exit 0; fi
 fail_boot "the stack never became healthy (serving + doctor + status)"

@@ -478,19 +478,31 @@ The machine installs an update, reboots into the new version, and checks that th
 came up. While the health gate waits, every sixth failed check prints elapsed minutes
 to the screen, serial console and journal, with a 16-minute health-gate deadline and a
 reminder to leave the machine powered on. The deadline starts after render and stack
-startup; it includes probes, certificate re-minting and pauses. Each diagnostic or
+startup; it includes probes, certificate re-minting and pauses. Polling stops after 14 minutes
+24 seconds, and the last 96 seconds are reserved for the final decision, so a refusal is logged
+within the 16 minutes even when the last check hangs. Each diagnostic or
 re-mint command has a 30-second limit and a two-second forced-kill grace, shortened
-to the remaining deadline. The deadline governs the health verdict and repairs,
-not RAUC's subsequent slot commit. A timed-out probe cannot commit a slot,
-and a failed Caddy restart must succeed before the next health verdict can pass.
-A failed gate reads the container status once more, then records the failing checks and
-containers as the rollback cause, followed by the last command that timed out in the final
-check or the network-only check after it. The network-only check drops an earlier
-dashboard, doctor or status timeout once the dashboard answers or that command completes;
-a dashboard that still does not answer keeps it. A Tor check timeout is not recorded.
-A probe that times out does not erase the last completed result. After the
-deadline, the network-only commit needs a completed dashboard, doctor and status result
-and no pending Caddy restart, and its Tor check has the same 30-second limit. Console writes are
+to the remaining time. The deadline governs the health verdict and repairs,
+not RAUC's subsequent slot commit or the one 30-second container status reading that a failed
+gate takes before it restarts the machine.
+
+A probe commits nothing unless it completed. A probe that timed out, could not run, or could not
+save its report counts as no evidence, and so does a failed container lookup. A failed Caddy restart is
+retried before the next dashboard request, and only an answer received after that restart counts.
+If a certificate re-mint fails or times out, the slot stays uncommitted until a later render
+completes and Caddy has restarted with any certificate that changed.
+
+When every remaining fault is this machine's network, the final decision can still commit the
+slot with the fault recorded. It needs a completed dashboard, doctor and status result, a Tor
+container that is running, and no repair outstanding. The gate's doctor leaves out the
+clearnet and Monero synchronization probes, which only warn, and tests its two Tor targets at the
+same time, so an outage of up to 15 seconds per request fits the 30-second limit.
+
+A failed gate records the failing checks and containers as the rollback cause, followed by the
+last command that timed out and the last one that returned no usable result, in the final check or the
+network-only check after it. The network-only check drops an earlier dashboard, doctor or
+status problem once that probe completes. A Tor check timeout is not recorded.
+A probe that does not complete does not erase the last completed result. Console writes are
 best-effort, and a missing console does not stop the journal message or health gate.
 A gate that passes in its first minute prints no progress line.
 If the stack does not start, or the machine fails to boot, **the machine

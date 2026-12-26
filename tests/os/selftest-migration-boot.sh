@@ -175,8 +175,10 @@ gate_case() (
     PITHEAD_RELEASE_UP_TRIES=1 PITHEAD_RELEASE_UP_PAUSE=0 source "$ROOT/os/overlay/pithead-boot"
     # shellcheck disable=SC2034 # read by the extracted production loop
     gate_doctor_ran=0 gate_advisory="" hold_chain="$hold" OS_INFLIGHT="$dir/absent"
-    # shellcheck disable=SC2034 # read by the extracted production loop
+    # shellcheck disable=SC2034
     gate_target=fixture gate_resolve_args=()
+    # shellcheck disable=SC2034
+    BOOT_DOCTOR_JSON="$dir/doctor.json" BOOT_STATUS_LOG="$dir/status.log"
     gate_probe_header() { :; }
     curl() { printf '200 1\n'; }
     gate_ready() { return 0; }

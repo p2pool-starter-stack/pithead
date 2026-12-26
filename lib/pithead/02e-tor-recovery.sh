@@ -81,19 +81,21 @@ tor_recovery_heal_outage() { # <control dir>; read-only
         .observed_at <= $now + 60' "$record" >/dev/null 2>&1
 }
 
-# Clearnet egress must still be down now: both independent targets fail through Tor's SOCKS.
 tor_recovery_egress_down() {
-    local prefix url auth
+    local prefix url auth pid down=0
+    local -a pids=()
     command -v curl >/dev/null 2>&1 || return 1
     prefix=$(env_get NETWORK_PREFIX 2>/dev/null) || prefix=
     [ -n "$prefix" ] || prefix=172.28.0
     for url in https://www.google.com/generate_204 https://www.cloudflare.com/cdn-cgi/trace; do
         auth="tor-recover-$$-$RANDOM-$RANDOM"
-        # Any HTTP response proves egress, including a target's 4xx/5xx; isolate fresh circuits.
-        if curl -sS --max-time 15 --proxy-user "$auth:isolate" --socks5-hostname "${prefix}.25:9050" -o /dev/null "$url" 2>/dev/null; then
-            return 1
-        fi
+        curl -sS --max-time 15 --proxy-user "$auth:isolate" --socks5-hostname "${prefix}.25:9050" -o /dev/null "$url" 2>/dev/null &
+        pids+=("$!")
     done
+    for pid in "${pids[@]}"; do
+        wait "$pid" || down=$((down + 1))
+    done
+    [ "$down" = "${#pids[@]}" ]
 }
 
 # monerod keeps its last `synchronized` value after losing every peer, so the flag is not part of the

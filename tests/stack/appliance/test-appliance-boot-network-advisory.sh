@@ -141,6 +141,10 @@ assert_eq "no doctor file at all refuses the advisory commit" \
     "$(_bnv_net wedged '' '' NOFILE)" "not"
 assert_eq "a malformed doctor file refuses the advisory commit" \
     "$(_bnv_net wedged '' 'not json' J)" "not"
+assert_eq "a doctor report without a check list refuses the advisory commit" \
+    "$(_bnv_net wedged "$BNV_BRANCH_TORLINE" '{}' J)" "not"
+assert_eq "a container whose state could not be read vetoes the window even while wedged" \
+    "$(_bnv_net wedged "container monerod: unknown" "$(_bnv_dj fail "$BNV_BRANCH_SAT")" J)" "not"
 _BNV_LONG=$(printf 'x%.0s' $(seq 700))
 assert_eq "the advisory is bounded so one wall of text cannot flood the banner" \
     "$(_bnv_net wedged '' "$(_bnv_dj fail "${BNV_BRANCH_SAT}${_BNV_LONG}")" J | awk '{print length($0) - 9}')" "480"
@@ -263,7 +267,9 @@ doctor)
 local-miner) echo local-miner >>miner.log ;;
 status)
     cat status-fixture.log
-    grep -q '✗\|UNHEALTHY' status-fixture.log && exit 1
+    grep -q '✗\|UNHEALTHY' status-fixture.log || exit 0
+    echo '1 service(s) need attention (see above).'
+    exit 1
     ;;
 esac
 exit 0

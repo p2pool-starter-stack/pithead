@@ -3,7 +3,10 @@
 BOOT_STATUS_LOG=/run/pithead-boot-status.log
 BOOT_GATE_WAIT_SECONDS=960
 BOOT_GATE_PROBE_SECONDS=30
+GATE_UNAVAILABLE=125
 gate_timeout_reason=''
+gate_unavailable_reason=''
+gate_render_pending=0
 gate_run() {
     local probe=$1 budget=$BOOT_GATE_PROBE_SECONDS result=0 remaining
     shift
@@ -23,6 +26,8 @@ gate_run() {
 }
 gate_probe_dashboard() {
     local reply result=0
+    code=000 size=0
+    gate_repair || return 0
     # shellcheck disable=SC2154
     reply=$(gate_probe_header | gate_run dashboard curl --header @- -kso /dev/null -w '%{http_code} %{size_download}' --max-time 5 \
         --noproxy '*' --connect-to '::127.0.0.1:' "${gate_resolve_args[@]}" "$gate_target" 2>/dev/null) || result=$?
@@ -40,42 +45,85 @@ gate_restart_caddy() {
         return 1
     fi
 }
+gate_render() {
+    local crt before after result=0
+    crt="${PITHEAD_TLS_DIR:-data/tls}/wizard.crt"
+    before=$(sha256sum "$crt" 2>/dev/null | cut -d' ' -f1)
+    gate_run render ./pithead render >/dev/null 2>&1 || result=$?
+    after=$(sha256sum "$crt" 2>/dev/null | cut -d' ' -f1)
+    [ "$before" = "$after" ] || gate_remint_state=restart-pending
+    gate_render_pending=$((result != 0))
+    return "$result"
+}
+gate_repair_pending() { [ "${gate_remint_state:-}" = restart-pending ] || [ "$gate_render_pending" = 1 ]; }
+gate_repair() {
+    if [ "$gate_render_pending" = 1 ]; then
+        gate_render || return 1
+        [ "$gate_remint_state" != failed ] || gate_remint_state=''
+    fi
+    [ "${gate_remint_state:-}" != restart-pending ] || gate_restart_caddy
+}
 boot_status_blocking() {
     [ -s "$BOOT_STATUS_LOG" ] || return 0
     grep -E '(✗|⚠.*UNHEALTHY)' "$BOOT_STATUS_LOG" 2>/dev/null |
         sed -E 's/^[[:space:]]*(✗|⚠)[[:space:]]+([^[:space:]]+)[[:space:]]+/container \2: /'
 }
-gate_timed_out() { [ "$1" = 124 ] || [ "$1" = 137 ]; }
+gate_incomplete() { [ "$1" != 0 ] && [ "$1" != 1 ]; }
+gate_probe_unavailable() {
+    gate_unavailable_reason=$1
+    return "$GATE_UNAVAILABLE"
+}
+gate_probe_completed() {
+    [ "$gate_timeout_reason" != "$1" ] || gate_timeout_reason=''
+    [ "$gate_unavailable_reason" != "$1" ] || gate_unavailable_reason=''
+}
+gate_probe_problems() {
+    [ -z "$1" ] || printf 'Health probe exceeded its time budget: %s\n' "$1"
+    [ -z "$2" ] || printf 'Health probe returned no usable result: %s\n' "$2"
+}
 boot_status() {
     local t result=0
-    t=$(mktemp "${BOOT_STATUS_LOG}.pithead.XXXXXXXXXX") || return 1
+    t=$(mktemp "${BOOT_STATUS_LOG}.pithead.XXXXXXXXXX") || {
+        gate_probe_unavailable status
+        return
+    }
     chmod 600 -- "$t" || {
         rm -f -- "$t"
-        return 1
+        gate_probe_unavailable status
+        return
     }
     gate_run status env PITHEAD_BOOT_GATE=1 ./pithead status >"$t" 2>&1 || result=$?
-    if gate_timed_out "$result" && [ -s "$BOOT_STATUS_LOG" ] && [ -z "$(BOOT_STATUS_LOG=$t boot_status_blocking)" ]; then
+    case "$result" in
+    0 | 124 | 137) ;;
+    1) grep -q 'service(s) need attention' "$t" || result=$GATE_UNAVAILABLE ;;
+    *) result=$GATE_UNAVAILABLE ;;
+    esac
+    if gate_incomplete "$result" && [ -s "$BOOT_STATUS_LOG" ] && [ -z "$(BOOT_STATUS_LOG=$t boot_status_blocking)" ]; then
         rm -f -- "$t"
-        return "$result"
+    else
+        mv -f -- "$t" "$BOOT_STATUS_LOG" || {
+            rm -f -- "$t"
+            result=$GATE_UNAVAILABLE
+        }
     fi
-    mv -f -- "$t" "$BOOT_STATUS_LOG" || {
-        rm -f -- "$t"
-        return 1
-    }
+    [ "$result" != "$GATE_UNAVAILABLE" ] || gate_probe_unavailable status
     return "$result"
 }
 boot_doctor() {
-    local t result=0
-    t=$(mktemp "${BOOT_DOCTOR_JSON}.pithead.XXXXXXXXXX") || return 124
-    gate_run doctor env PITHEAD_BOOT_GATE=1 ./pithead doctor --json >"$t" 2>/dev/null || result=$?
-    if gate_timed_out "$result"; then
-        rm -f -- "$t"
-        return "$result"
-    fi
-    mv -f -- "$t" "$BOOT_DOCTOR_JSON" || {
-        rm -f -- "$t"
-        return 124
+    local d result=0
+    d=$(mktemp -d "${BOOT_DOCTOR_JSON}.pithead.XXXXXXXXXX") || {
+        gate_probe_unavailable doctor
+        return
     }
+    TMPDIR=$d gate_run doctor env PITHEAD_BOOT_GATE=1 ./pithead doctor --json >"$d/doctor.json" 2>/dev/null || result=$?
+    case "$result" in
+    0 | 124 | 137) ;;
+    1) jq -e '.checks | type == "array"' "$d/doctor.json" >/dev/null 2>&1 || result=$GATE_UNAVAILABLE ;;
+    *) result=$GATE_UNAVAILABLE ;;
+    esac
+    gate_incomplete "$result" || mv -f -- "$d/doctor.json" "$BOOT_DOCTOR_JSON" || result=$GATE_UNAVAILABLE
+    rm -rf -- "$d"
+    [ "$result" != "$GATE_UNAVAILABLE" ] || gate_probe_unavailable doctor
     return "$result"
 }
 boot_status_ready() {
@@ -88,12 +136,12 @@ gate_answer_is_dashboard() { # <http_code> <size_download>
 }
 
 gate_ready() {
-    if [ "${gate_remint_state:-}" = restart-pending ]; then gate_restart_caddy || return 1; fi
+    ! gate_repair_pending || return 1
     gate_answer_is_dashboard "$1" "$2" || return 1
     local doctor_result=0
     gate_doctor_ran=1
     boot_doctor || doctor_result=$?
-    if gate_timed_out "$doctor_result"; then
+    if gate_incomplete "$doctor_result"; then
         gate_doctor_ran=0
         return 1
     fi
@@ -174,10 +222,11 @@ schema_hold_release() {
         echo "pithead-boot: FAULT — the committed slot could not restart the dashboard to run its deferred database migrations; run 'docker compose restart dashboard' from /data/pithead" >&2
 }
 gate_tor_transport_verdict() {
-    local cid info state health BOOT_TOR_VERDICT=down gate_deadline=''
-    cid=$(gate_run tor docker compose ps -aq tor 2>/dev/null | head -n 1)
+    local cid info state health BOOT_TOR_VERDICT=down
+    cid=$(gate_run tor docker compose ps -aq tor 2>/dev/null) || cid=''
+    cid=${cid%%$'\n'*}
     [ -n "$cid" ] || { printf 'down\n'; return 0; }
-    info=$(gate_run tor docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid" 2>/dev/null)
+    info=$(gate_run tor docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid" 2>/dev/null) || info=''
     [ -n "$info" ] || { printf 'down\n'; return 0; }
     state=${info%% *}
     health=${info##* }
@@ -194,6 +243,7 @@ gate_blocked_only_by_network() {
     command -v jq >/dev/null 2>&1 || return 1
     [ -s "${BOOT_DOCTOR_JSON:-}" ] || return 1
     jq -e --arg tor "$1" --arg sat "Tor's circuit-build-time history is saturated" '
+        select(.checks | type == "array") |
         ($tor != "down") as $torup |
         ($tor == "wedged") as $w |
         [.checks[]? | select(.status == "fail") | .message] |
@@ -206,7 +256,7 @@ gate_blocked_only_by_network() {
     while IFS= read -r line; do
         [ -n "$line" ] || continue
         case "$line" in
-        *[Rr]estarting*) bad=1 ;;
+        *[Rr]estarting* | *': unknown') bad=1 ;;
         'container monero: chain '* | 'container tari: chain '*) ;;
         'container tor: '* | 'container monerod: '* | 'container tari: '* | 'container wallet-rpc: '* | 'container tari-wallet: '*)
             [ "$1" = wedged ] || bad=1 ;;
@@ -235,10 +285,9 @@ boot_publish_os_update_verdict() {
     fi
     rm -f "$OS_INFLIGHT"
 }
-gate_probe_completed() { [ "$gate_timeout_reason" != "$1" ] || gate_timeout_reason=''; }
 gate_network_advisory_commit() {
-    local gs gh gp gate_target rs gate_resolve_args=() code size blocked verdict gate_deadline='' probe_result=0
-    [ "${gate_remint_state:-}" != restart-pending ] || return 1
+    local gs gh gp gate_target rs gate_resolve_args=() code size blocked verdict probe_result=0
+    ! gate_repair_pending || return 1
     IFS='|' read -r gs gh gp <<<"$(gate_url)"
     gate_target=$(gate_target_url "$gs" "$gh" "$gp")
     rs=$(gate_resolve_spec "$gh" "$gp")
@@ -247,15 +296,17 @@ gate_network_advisory_commit() {
     gate_answer_is_dashboard "$code" "$size" || return 1
     gate_probe_completed dashboard
     boot_doctor || probe_result=$?
-    ! gate_timed_out "$probe_result" || return 1
+    ! gate_incomplete "$probe_result" || return 1
     gate_probe_completed doctor
     probe_result=0
     boot_status || probe_result=$?
-    ! gate_timed_out "$probe_result" || return 1
+    ! gate_incomplete "$probe_result" || return 1
     gate_probe_completed status
     blocked=$(boot_status_blocking)
     verdict=$(gate_tor_transport_verdict)
+    [ "$verdict" != down ] || return 1
     gate_blocked_only_by_network "$verdict" "$blocked" || return 1
+    [ -z "${gate_deadline:-}" ] || [ "$SECONDS" -lt "$gate_deadline" ] || return 1
     rauc status mark-good && sync || return 1
     boot_gate_passed
     commit_config_stamp

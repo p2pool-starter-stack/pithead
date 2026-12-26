@@ -100,7 +100,7 @@ rm_out=$(
     echo "call2 rc=$? restarted=$(restarted)"
     export STUB_MINT=cert-v3 STUB_RENDER_RC=1
     gate_remint_cert
-    echo "call3 rc=$? restarted=$(restarted)"
+    echo "call3 rc=$? restarted=$(restarted) pending=$gate_render_pending"
     export STUB_MINT=cert-v4 STUB_RENDER_RC=0
     gate_remint_cert
     echo "call4 rc=$? restarted=$(restarted)"
@@ -110,7 +110,7 @@ assert_contains "a changed certificate: rc 0 and Caddy restarted" "$rm_out" "cal
 assert_contains "  …saying so on the console, with the count" "$rm_out" "re-minted the dashboard certificate for an address that arrived after render (1/3)"
 assert_contains "an unchanged certificate: rc 1 and NO restart" "$rm_out" "call2 rc=1 restarted=no"
 assert_contains "  …saying render and doctor disagree, and that the gate records it and commits" "$rm_out" "render minted no new certificate (2/3) — render and doctor disagree about the names; that is this machine's address list, not the slot, so the gate records it and commits"
-assert_contains "render failing: rc 1 and NO restart, even though the file moved" "$rm_out" "call3 rc=1 restarted=no"
+assert_contains "render failing after it replaced the certificate: Caddy restarts and the render stays owed" "$rm_out" "call3 rc=0 restarted=yes pending=1"
 assert_contains "the fourth call is refused (BOOT_REMINT_MAX=3)" "$rm_out" "call4 rc=1 restarted=no"
 assert_contains "  …before render runs: three renders for four calls" "$rm_out" "renders=3"
 
@@ -284,7 +284,7 @@ fs_run() { # <doctor json, or ""> <status log body, or ""> -> "flag=<json>"
     mkdir -p "$FS/data/os-update" "$FS/data/control/results"
     printf '{"from":"1.0.0","to":"1.0.1"}\n' >"$FS/data/os-update/in-flight.json"
     [ -n "$1" ] && printf '%s\n' "$1" >"$FS/doctor.json"
-    printf '#!/usr/bin/env bash\nprintf "%%s\\n" %q\nexit 1\n' "$2" >"$FS/pithead"
+    printf '#!/usr/bin/env bash\nprintf "%%s\\n" %q "1 service(s) need attention (see above)."\nexit 1\n' "$2" >"$FS/pithead"
     chmod +x "$FS/pithead" # fail_boot must refresh this real status output
     (
         cd "$FS" || exit 1

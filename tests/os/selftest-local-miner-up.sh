@@ -97,6 +97,8 @@ import sys
 
 script = pathlib.Path(sys.argv[1]).read_text()
 script = script.replace('cd /data/pithead || exit 1', '''cd "$BOOT_TEST_ROOT" || exit 1
+BOOT_DOCTOR_JSON="$BOOT_TEST_ROOT/doctor.json"
+BOOT_STATUS_LOG="$BOOT_TEST_ROOT/status.log"
 gate_url() { printf 'http|fixture|80'; }
 gate_target_url() { printf 'http://fixture/'; }
 gate_resolve_spec() { :; }

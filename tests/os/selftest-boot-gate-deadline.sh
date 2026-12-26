@@ -160,7 +160,17 @@ done
     cd "$scratch/stack"
     gate_remint_state=restart-pending
     PITHEAD_CADDY_RESTART_CMD=false
-    gate_ready 200 10 && fail 'a failed Caddy restart permitted commit'
+    gate_target=https://localhost/.pithead-boot-health
+    gate_resolve_args=()
+    gate_probe_header() { :; }
+    timeout() {
+        shift 2
+        "$@"
+    }
+    curl() { printf '200 10'; }
+    gate_ready 200 10 && fail 'a pending Caddy restart permitted commit'
+    gate_probe_dashboard
+    [ "$code" = 000 ] || fail 'the dashboard was probed behind a failed Caddy restart'
     [ "$gate_remint_state" = restart-pending ] || fail 'a failed Caddy restart lost its pending state'
     PITHEAD_CADDY_RESTART_CMD=true
     cat >pithead <<'HEALTHY'
@@ -171,9 +181,9 @@ status) printf 'healthy\n' ;;
 esac
 HEALTHY
     chmod +x pithead
-    if gate_ready 000 0; then fail 'an unavailable dashboard committed after restart'; fi
-    [ "$gate_remint_state" = reminted ] || fail 'an unavailable dashboard prevented Caddy restart recovery'
-    gate_ready 200 10 || fail 'a recovered Caddy restart still prevented commit'
+    gate_probe_dashboard
+    [ "$gate_remint_state" = reminted ] || fail 'the probe did not retry the Caddy restart'
+    gate_ready "$code" "$size" || fail 'a recovered Caddy restart still prevented commit'
     [ "$gate_remint_state" = reminted ] || fail 'a successful restart did not clear its pending state'
 )
 printf '{"to":"fault"}\n' >"$scratch/inflight.json"
@@ -238,7 +248,7 @@ jq -e '.blocking == ["container dashboard: UNHEALTHY", "Health probe exceeded it
     fail 'the rollback cause named an earlier fault instead of the current one'
 (
     cd "$scratch/stack"
-    gate_deadline=$SECONDS
+    gate_deadline=$((SECONDS + 60))
     gate_timeout_reason=''
     timeout() {
         shift 2
@@ -270,7 +280,7 @@ window_end() {
         rm -f "$BOOT_FAIL_COUNT"
         OS_INFLIGHT="$scratch/inflight.json"
         PITHEAD_REBOOT_CMD=true
-        gate_deadline=$SECONDS
+        gate_deadline=$((SECONDS + 60))
         gate_timeout_reason=$loop_reason
         gate_remint_state=$remint
         printf '{"checks":[{"status":"fail","message":"%s"}]}\n' "$network_fault" >"$BOOT_DOCTOR_JSON"
