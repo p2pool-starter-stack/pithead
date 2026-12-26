@@ -11,8 +11,6 @@ from unittest.mock import patch
 FIXTURE = Path(__file__).with_name("test_tor_saturated_image.sh")
 TEMPLATE = Path(__file__).resolve().parents[3] / "build" / "tor" / "torrc.template"
 
-# These functions emulate only daemon I/O. The fixture's assertions, readiness,
-# shutdown ordering, state moves and EXIT diagnostics execute unchanged under sh.
 STUBS = r"""
 tor() {
     starts=$((starts + 1))
