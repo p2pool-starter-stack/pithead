@@ -33,6 +33,7 @@ for fault in none backup uninstall restore residue config secrets old-container 
             ls*) printf 'backups/pithead-backup-fixture.tar.gz.enc' ;;
             mv*) touch "$OUT_DIR/private/archive.enc" ;;
             'test ! -e .env') [ -e "$OUT_DIR/removed" ] ;;
+            './pithead render && '*) touch "$OUT_DIR/rescued" ;;
             *' restore -y '*)
                 [ "$fault" != restore ] || return 1
                 touch "$OUT_DIR/restored"
@@ -70,6 +71,13 @@ for fault in none backup uninstall restore residue config secrets old-container 
                 exit 1
             }
         fi
+        rescued=no want=yes
+        [ ! -e "$OUT_DIR/rescued" ] || rescued=yes
+        case "$fault" in none | backup | census | cleanup) want=no ;; esac
+        [ "$rescued" = "$want" ] || {
+            printf 'FAIL: %s rescue=%s\n' "$fault" "$rescued"
+            exit 1
+        }
         if [ "$fault" = none ]; then
             [ "$outcome:$IT_FAIL" = 0:0 ] || {
                 cat "$OUT_DIR/output"

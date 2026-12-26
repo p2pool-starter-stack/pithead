@@ -2,8 +2,7 @@
 : "${OS_RUN_SUITE:?source via the suite runner}"
 
 _recovery_wizard_restore() {
-    local token jar="${1:-}" code
-    if [ -z "$jar" ]; then _setup_again_session || return 1; fi
+    local jar="$1" code
     code=$(curl -sSk --max-time 120 -b "$jar" -F "archive=@$RECOVERY_ARCHIVE" \
         -F 'passphrase=recovery matrix fixture' "https://$ip/submit-restore" -o /dev/null -w '%{http_code}')
     if [ "$code" != 200 ]; then
@@ -11,6 +10,21 @@ _recovery_wizard_restore() {
         return 1
     fi
     _recovery_handoff "$jar"
+}
+
+_recovery_firstboot_session() {
+    local mark="$1" token="" tries=0
+    while [ -z "$token" ] && [ "$tries" -lt 40 ]; do
+        token=$(tail -c "+$((mark + 1))" "$SERIAL" | tr -d '\r' | grep -oE 'pit-[A-Z0-9]{6}' | tail -1)
+        [ -n "$token" ] || sleep 3
+        tries=$((tries + 1))
+    done
+    [ -n "$token" ] && _wait_setup_page 180 || return 1
+    jar=$(mktemp) || return 1
+    if ! curl -fsSk -c "$jar" -d "token=$token" "https://$ip/auth" -o /dev/null || ! grep -q wizard_session "$jar"; then
+        rm -f "$jar"
+        return 1
+    fi
 }
 
 _recovery_handoff() {

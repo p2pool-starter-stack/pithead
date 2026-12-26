@@ -26,6 +26,10 @@ instead of DIY uninstall. Those combinations are also recorded `by-design`, with
 [the two resets](../../docs/appliance.md#starting-over-the-two-resets) and
 [DIY uninstall](../../docs/operations.md#what-uninstall-removes).
 
+The cells run in this order: the `config-reset` cells, the **Set up again** cells, then the
+`factory-reset` cells. The first failure stops the run. A first-boot wizard is entered with the
+console token of that boot; **Set up again** also checks the token against the boot journal.
+
 ## Assertions
 
 Before each destructive cell, take an encrypted backup off the guest, capture every project
@@ -49,6 +53,8 @@ The saved-settings cells require a saved coordinator role. **Keep it** must pres
 configuration hash. All three cells run the same commit and extra-reboot checks.
 The DIY lifecycle cells require healthy web ownership, original configuration and secret
 fingerprints after restore, and no surviving pre-operation project containers.
+If the DIY uninstall cell fails after `uninstall`, the harness runs `render` and `up` to return the
+box to a working stack. The failed row stays.
 
 `selftest-recovery.sh` checks slot/source/TRY/fallback parsing and both reboot boundaries.
 Its explicit rejection controls fail if a wrong source, an overlapping container ID or a changed

@@ -27,6 +27,7 @@ _uninstall_restore_cell() {
     rx "mv -- $(quote_arg "$archive") $(quote_arg "$UNINSTALL_RECOVERY_DIR/archive.enc")" || return 1
     archive="$UNINSTALL_RECOVERY_DIR/archive.enc"
     before=$(recovery_project_census) && [ -n "$before" ] || return 1
+    UNINSTALL_RECOVERY_REMOVED=1
     if ! pithead uninstall -y 2>&1 | redact >"$OUT_DIR/uninstall-restore.uninstall.log"; then
         it_fail "uninstall recovery removes the stack" "uninstall failed"
         return 1
@@ -60,7 +61,13 @@ uninstall_recovery_cleanup() {
 
 run_uninstall_restore() {
     local result=0
+    UNINSTALL_RECOVERY_REMOVED=0
     _uninstall_restore_cell || result=1
+    if [ "$result" -ne 0 ] && [ "$UNINSTALL_RECOVERY_REMOVED" = 1 ]; then
+        rx "$IT_PITHEAD render && PITHEAD_PULL=missing $IT_PITHEAD up" 2>&1 |
+            redact >"$OUT_DIR/uninstall-restore.rescue.log" ||
+            it_warn "uninstall recovery could not re-render and restart the stack after its failure"
+    fi
     uninstall_recovery_cleanup || result=1
     [ "$result" -ne 0 ] || return 0
     it_fail "uninstall -> CLI restore recovery cell" "preparation, operation, recovery invariant or cleanup failed"

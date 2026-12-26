@@ -20,11 +20,12 @@ _recovery_backup() {
 }
 
 _recovery_reset_cell() {
-    local operation="$1" route="$2" label="$1 -> $2" before mark dirs dir cmd expected failed=0 identity
+    local operation="$1" route="$2" label="$1 -> $2" before mark dirs dir cmd expected failed=0 identity jar=""
+    RECOVERY_STAGE="fixture and backup"
     _recovery_wait_slot B candidate "$RECOVERY_HEAD" && _recovery_backup || return 1
     dirs=$(_recovery_chain_sentinels) && before=$(_recovery_project_ids) && [ -n "$before" ] || return 1
     mark=$(wc -c <"$SERIAL") || return 1
-    SA_SERIAL_OFFSET=$mark
+    RECOVERY_STAGE="$operation and return to setup"
     _reboot_wait "cd /data/pithead && ./pithead $operation -y" 300 && _wait_setup_page 120 || {
         bad "$label: reset returns to the setup page"
         return 1
@@ -43,9 +44,10 @@ _recovery_reset_cell() {
             failed=1
         fi
     done <<<"$dirs"
+    RECOVERY_STAGE="$route"
     case "$route" in
     wizard-setup) _wizard_provision_capture "$mark" || return 1 ;;
-    wizard-restore) _recovery_wizard_restore || return 1 ;;
+    wizard-restore) _recovery_firstboot_session "$mark" && _recovery_wizard_restore "$jar" || return 1 ;;
     cli-restore)
         _ssh 'mkdir -p /data/pithead/backups' &&
             timeout 300 scp -i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -q \
@@ -53,6 +55,7 @@ _recovery_reset_cell() {
             _ssh 'cd /data/pithead && ./pithead down && PITHEAD_BACKUP_PASSPHRASE="recovery matrix fixture" ./pithead restore -y backups/recovery-matrix.tar.gz.enc && ./pithead up' || return 1
         ;;
     esac
+    RECOVERY_STAGE="health, identity and extra reboot"
     if _reset_slot_good_stack && _recovery_dashboard_ready; then
         ok "$label: healthy stack and dashboard own the web ports"
     else
@@ -75,6 +78,7 @@ _recovery_reset_cell() {
 
 _recovery_saved_setup() {
     local route="$1" label="Set up again -> $1" token jar="" saved before after code cfg
+    RECOVERY_STAGE="backup and set-up-again boot"
     _recovery_wait_slot B candidate "$RECOVERY_HEAD" && _recovery_backup || return 1
     before=$(_ssh 'sha256sum /data/pithead/config.json') || return 1
     _setup_again_boot 300 && _setup_again_session || return 1
@@ -82,10 +86,12 @@ _recovery_saved_setup() {
         rm -f "$jar"
         return 1
     }
-    jq -e '.role == "pithead"' <<<"$saved" >/dev/null || {
+    RECOVERY_STAGE="saved role"
+    jq -e '.role == "pithead" or .role == "both"' <<<"$saved" >/dev/null || {
         rm -f "$jar"
         return 1
     }
+    RECOVERY_STAGE="$route"
     case "$route" in
     keep)
         curl -fsSk --max-time 10 -b "$jar" -X POST "https://$ip/keep-role" >/dev/null || {
@@ -113,6 +119,7 @@ _recovery_saved_setup() {
         _recovery_handoff "$jar" || return 1
         ;;
     esac
+    RECOVERY_STAGE="health, configuration and extra reboot"
     _reset_slot_good_stack && _recovery_dashboard_ready || return 1
     if [ "$route" = wizard-setup ]; then
         _ssh "jq -e '.dashboard.energy.cost_per_kwh == 0.12345' /data/pithead/config.json" >/dev/null || {
@@ -147,22 +154,28 @@ _recovery_matrix() {
     return "$status"
 }
 
+_recovery_matrix_cell() {
+    _recovery_reset_cell "$1" "$2" || {
+        bad "$1 -> $2: recovery matrix cell failed (${RECOVERY_STAGE:-unknown stage})"
+        return 1
+    }
+}
+
 _recovery_matrix_cells() {
-    for operation in config-reset factory-reset; do
-        for route in wizard-setup wizard-restore cli-restore; do
-            [ "$operation:$route" != config-reset:wizard-setup ] || continue
-            _recovery_reset_cell "$operation" "$route" || {
-                bad "$operation -> $route: recovery matrix cell failed"
-                return 1
-            }
-        done
-        it_skip_leg "$operation -> Set up again" "resets erase saved settings; docs/appliance.md#set-up-again" by-design
+    local RECOVERY_STAGE=""
+    for route in wizard-restore cli-restore; do
+        _recovery_matrix_cell config-reset "$route" || return 1
     done
+    it_skip_leg "config-reset -> Set up again" "resets erase saved settings; docs/appliance.md#set-up-again" by-design
     for route in keep wizard-setup wizard-restore; do
         _recovery_saved_setup "$route" || {
-            bad "Set up again -> $route: saved-settings operation failed"
+            bad "Set up again -> $route: saved-settings operation failed (${RECOVERY_STAGE:-unknown stage})"
             return 1
         }
     done
+    for route in wizard-setup wizard-restore cli-restore; do
+        _recovery_matrix_cell factory-reset "$route" || return 1
+    done
+    it_skip_leg "factory-reset -> Set up again" "resets erase saved settings; docs/appliance.md#set-up-again" by-design
     it_skip_leg "appliance -> DIY uninstall" "uninstall is the DIY removal path; docs/operations.md#what-uninstall-removes" by-design
 }

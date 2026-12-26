@@ -28,7 +28,7 @@ SERIAL="$scratch/serial"
     if recovery_identity_matches "$original" "$(_recovery_fingerprint)"; then exit 1; fi
 )
 
-for broken in none config-reset:cli-restore factory-reset:wizard-setup saved:keep; do
+for broken in none config-reset:cli-restore saved:keep factory-reset:wizard-setup; do
     (
         ran="" RECOVERY_HEAD=unused
         bad() { :; }
@@ -45,7 +45,7 @@ for broken in none config-reset:cli-restore factory-reset:wizard-setup saved:kee
         _recovery_matrix || status=1
         if [ "$broken" = none ]; then
             [ "$status" = 0 ]
-            [ "$ran" = ' config-reset:wizard-restore config-reset:cli-restore factory-reset:wizard-setup factory-reset:wizard-restore factory-reset:cli-restore saved:keep saved:wizard-setup saved:wizard-restore' ]
+            [ "$ran" = ' config-reset:wizard-restore config-reset:cli-restore saved:keep saved:wizard-setup saved:wizard-restore factory-reset:wizard-setup factory-reset:wizard-restore factory-reset:cli-restore' ]
         else
             [ "$status" = 1 ] && [ "${ran##* }" = "$broken" ]
         fi
@@ -88,7 +88,8 @@ for operation in config-reset factory-reset; do
                     esac
                 }
                 _wizard_provision_capture() { [ "$fault" != setup ]; }
-                _recovery_wizard_restore() { [ "$fault" != setup ]; }
+                _recovery_firstboot_session() { jar="$scratch/jar"; }
+                _recovery_wizard_restore() { [ "$1" = "$scratch/jar" ] && [ "$fault" != setup ]; }
                 timeout() { :; }
                 _reset_slot_good_stack() { [ "$fault" != health ]; }
                 _recovery_dashboard_ready() { [ "$fault" != health ]; }
@@ -130,7 +131,11 @@ for route in keep wizard-setup wizard-restore; do
             _ssh() {
                 case "$1" in
                 *saved-role.json*)
-                    if [ "$fault" = saved ]; then printf '{"role":"rig"}'; else printf '{"role":"pithead"}'; fi
+                    if [ "$fault" = saved ]; then
+                        printf '{"role":"rig"}'
+                    elif [ "$route" = wizard-restore ]; then
+                        printf '{"role":"both"}'
+                    else printf '{"role":"pithead"}'; fi
                     ;;
                 jq*) [ "$fault" != ignored ] ;;
                 'sha256sum '*)
@@ -166,6 +171,34 @@ for route in keep wizard-setup wizard-restore; do
             fi
         )
     done
+done
+
+for fault in none no-token page auth cookie; do
+    (
+        source "$HERE/recovery-wizard.sh"
+        ip=guest.invalid jar=""
+        SERIAL="$scratch/firstboot-serial"
+        printf 'pit-OLD000\n' >"$SERIAL"
+        mark=$(wc -c <"$SERIAL")
+        [ "$fault" = no-token ] || printf 'pit-NEW111\r\n' >>"$SERIAL"
+        sleep() { :; }
+        _wait_setup_page() { [ "$fault" != page ]; }
+        curl() {
+            [[ "$*" == *'token=pit-NEW111 '* ]] && [ "$fault" != auth ] || return 1
+            local previous="" argument
+            for argument in "$@"; do
+                [ "$previous" != -c ] || [ "$fault" = cookie ] || printf wizard_session >"$argument"
+                previous=$argument
+            done
+        }
+        if [ "$fault" = none ]; then
+            _recovery_firstboot_session "$mark" && grep -q wizard_session "$jar"
+            rm -f "$jar"
+        elif _recovery_firstboot_session "$mark"; then
+            printf 'FAIL: first-boot session accepted %s\n' "$fault" >&2
+            exit 1
+        fi
+    )
 done
 
 for fault in none missing-card bad-card ack; do
