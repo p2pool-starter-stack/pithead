@@ -270,19 +270,21 @@ network can read it. LAN means only that the traffic does not reach the internet
 
 ## Build / setup-time egress
 
-These run once, at install or `pithead apply`, and inherently reveal your IP to the host you
-download from. They cannot be Tor-routed transparently, but they are integrity-pinned so a network
-attacker can't substitute what you receive.
+These run at install, `pithead apply` or an upgrade, except the image signature read, which a release
+install repeats at each start. They inherently reveal your IP to the host you download from. They
+cannot be Tor-routed transparently, but they are integrity-pinned so a network attacker can't
+substitute what you receive.
 
 | What | Destination | When |
 |---|---|---|
 | Source clone / release bundle | `github.com` | install / update (`git checkout vX.Y.Z` or downloading the release bundle) |
 | Component binaries (monerod / p2pool / xmrig-proxy) | `downloads.getmonero.org`, `github.com` | **image build only** — verified against a published **SHA256** / checksum. A release install *pulls* prebuilt images instead, so it never runs these. |
-| Container images | **`ghcr.io`** (the `pithead-*` images, #44), `quay.io` (Tari), Docker Hub (caddy, socket-proxy) | image **pull** on a release install / `pithead upgrade`, or build from source. All pinned by **`@sha256:` digest** (#135). A release install also reads the `pithead-*` image signatures from `ghcr.io` each time the stack starts. |
+| Container images | **`ghcr.io`** (the `pithead-*` images, #44), `quay.io` (Tari), Docker Hub (caddy, socket-proxy) | image **pull** on a release install / `pithead upgrade`, or build from source. All pinned by **`@sha256:` digest** (#135). A release install also reads the `pithead-*` image signatures from `ghcr.io` each time the stack starts, even when the images are already on the machine. |
+| Signature trust data | `tuf-repo-cdn.sigstore.dev` | only when `install.sh` finds a `cosign` program already installed on the host, and once on a one-click upgrade from 2.0.4 or earlier |
 
 Mitigation: run the install/build behind a VPN or with `torsocks`, or pre-pull the images and clone
 on another machine and copy them over. The downloads are pinned (SHA256 + image digests), so the
-risk is the one-time IP disclosure, not tampering.
+risk is the IP disclosure, not tampering. Pre-pulling the images does not stop the signature read.
 
 ---
 
