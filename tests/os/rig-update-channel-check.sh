@@ -23,8 +23,9 @@ _channel_check_with_retry() {
             return 0
         fi
         CHANNEL_REFUSALS=$((CHANNEL_REFUSALS + 1))
+        [ "$n" -lt "$CHANNEL_CHECK_ATTEMPTS" ] || break
         echo "rig-update leg: the release channel refused attempt $n of $CHANNEL_CHECK_ATTEMPTS over Tor; retrying on a fresh circuit" >&2
-        [ "$n" -lt "$CHANNEL_CHECK_ATTEMPTS" ] && sleep "$CHANNEL_CHECK_PAUSE"
+        sleep "$CHANNEL_CHECK_PAUSE"
     done
     return 1
 }

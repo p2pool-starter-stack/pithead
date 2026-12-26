@@ -4,6 +4,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HERE/../.." || exit 1
 # shellcheck source=tests/os/rig-update-channel-check.sh
 source "$HERE/rig-update-channel-check.sh"
+CHANNEL_CHECK_ATTEMPTS=4
 # shellcheck source=tests/os/rigmedia-update-leg.sh
 source "$HERE/rigmedia-update-leg.sh"
 # shellcheck source=tests/os/aged-version.sh
