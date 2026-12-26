@@ -209,7 +209,7 @@ while [ $# -gt 0 ]; do
         shift 2
         ;;
     -h | --help)
-        printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|power|all]\n'
+        printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|recovery|power|all]\n'
         sed -n '2,60p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
@@ -277,6 +277,8 @@ source "$SCRIPT_DIR/phases/tor-heal-dropcells.sh" || exit $?
 source "$SCRIPT_DIR/phases/pool-heal.sh" || exit $?
 # shellcheck source=tests/os/phases/monerod-redial.sh
 source "$SCRIPT_DIR/phases/monerod-redial.sh" || exit $?
+# shellcheck source=tests/os/phases/recovery.sh
+source "$SCRIPT_DIR/phases/recovery.sh" || exit $?
 # shellcheck source=tests/os/phases/power.sh
 source "$SCRIPT_DIR/phases/power.sh" || exit $?
 require_owner_payouts
@@ -313,6 +315,7 @@ rigmedia) _run_phase rigmedia phase_rigmedia ;;
 media) _run_phase media phase_media ;;
 fault) _run_phase fault phase_fault ;;
 reset) _run_phase reset phase_reset ;;
+recovery) _run_phase recovery phase_recovery ;;
 image-upgrade) _run_phase image-upgrade phase_image_upgrade ;;
 crossupdate) _run_phase crossupdate phase_crossupdate ;;
 realupgrade) _run_phase realupgrade phase_realupgrade ;;
