@@ -1213,9 +1213,10 @@ the dashboard logs once that it has stopped, and the manual fix stays:
 ```
 
 Only a running local monerod is cycled: a stopped one (held by the LAN-access guard on a DIY host, see #2749)
-is never started, and a remote node is never touched. A cycle's failed start is attempted up to three
-times in all, five seconds apart, and the attempts stop once one succeeds. The cap and spacing are held
-in the dashboard's memory, so a dashboard restart clears them.
+is never started, and a remote node is never touched. When a cycle's start request fails, the dashboard
+sends it again after five seconds, at most three requests in total. If all three fail, it makes no
+further attempt and monerod stays stopped until you run `./pithead restart monerod`. The cap and spacing
+are held in the dashboard's memory, so a dashboard restart clears them.
 
 The clocks start when the dashboard first sees the node and again whenever it stops answering, so
 a dashboard restart or a monerod restart never reads as a stall; a node that does not answer shows
