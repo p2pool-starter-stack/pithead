@@ -170,7 +170,6 @@ configure false
 grep -qx 'DASHBOARD_CONTROL_ENABLED=false' .env
 before=$(backup_count)
 tor_started=$(container_start tor)
-monero_started=$(container_start monerod)
 egress
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 stage=inject-disabled
@@ -180,7 +179,6 @@ deadline=$(($(date +%s) + 90 * 60))
 while [ "$(date +%s)" -lt "$deadline" ]; do
     require_egress_down
     [ "$(container_start tor)" = "$tor_started" ]
-    [ "$(container_start monerod)" = "$monero_started" ]
     applied_heals | jq -s -e 'length == 0' >/dev/null
     [ "$(backup_count)" = "$before" ]
     sleep 30

@@ -351,6 +351,7 @@ _phase_provision_initial_body() {
     miner_toggle_out=$(_ssh 'TMPDIR=/data bash -s' <"$SCRIPT_DIR/appliance-local-miner-leg.sh" 2>&1)
     miner_toggle_rc=$?
     if [ "$miner_toggle_rc" -eq 0 ]; then ok "local-miner apply toggle probe completes (#3090)"; else bad "local-miner apply toggle probe failed (#3090)"; fi
+    [ "$miner_toggle_rc" -eq 0 ] || info "  $(printf '%s\n' "$miner_toggle_out" | grep '^local-miner: ' | tr '\n' ' ')"
     local miner_toggle_marker
     for miner_toggle_marker in \
         'disable apply stopped xmrig and removed derived config without reboot' \
