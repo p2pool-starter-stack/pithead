@@ -4,6 +4,8 @@ from mining_dashboard.config.config import NODE_DOWN_AFTER_SEC, P2POOL_ZMQ_STALE
 from mining_dashboard.service import data_setup
 from mining_dashboard.service.health.mining_guard import MiningGuard
 from mining_dashboard.service.health.node_alert import REFUSED_REASON, build_node_alert
+from mining_dashboard.service.metrics import _sync_metric
+from mining_dashboard.web.views.infra_views import build_sync
 from mining_dashboard.web.views.monero_view import build_monero
 from tests.service._data_service_support import *  # noqa: F403
 
@@ -321,6 +323,27 @@ class TestSyncGateDecision:
         await self._iterate(svc, {"is_syncing": True, "reachable": True}, monero_sync=reading)
         assert svc.latest_data["global_sync"] is True
         assert build_node_alert(svc.latest_data) == _REFUSED_ALERT
+
+    @pytest.mark.parametrize("network_height", [0, 800000])
+    async def test_a_refused_node_address_is_not_shown_finished_while_tari_syncs(
+        self, monkeypatch, network_height
+    ):
+        monkeypatch.setattr(data_setup, "monero_is_local", lambda: False)
+        svc = self._started_with(None, set())
+        reading = await self._refused_reading("node.example")
+        await self._iterate(
+            svc,
+            {"is_syncing": True, "reachable": True},
+            monero_sync=reading,
+            network_height=network_height,
+        )
+        assert svc.latest_data["global_sync"] is True
+        assert "percent" not in svc.latest_data["monero_sync"]
+        metrics = MagicMock(
+            monero=_sync_metric(svc.latest_data["monero_sync"]),
+            tari=_sync_metric(svc.latest_data["tari_sync"]),
+        )
+        assert build_sync(metrics, "")["monero"]["state"] == "loading"
 
     @pytest.mark.parametrize("past_stale", [0, 1])
     async def test_a_refused_node_address_stops_the_proxy_on_a_stale_block_feed(self, past_stale):

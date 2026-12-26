@@ -288,7 +288,11 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                     tari_syncing_passive = is_tari_syncing and not global_sync
 
                     if global_sync:
-                        if not is_monero_syncing and "percent" not in monero_sync:
+                        if (
+                            not is_monero_syncing
+                            and "percent" not in monero_sync
+                            and not monero_sync.get("refused")
+                        ):
                             h = network_stats.get("height", 1)
                             monero_sync.update({"percent": 100, "current": h, "target": h})
                         if not is_tari_syncing and "percent" not in tari_sync:

@@ -39,15 +39,14 @@ from mining_dashboard.service.mining_verdict import mines_elsewhere
 
 @dataclass(frozen=True)
 class SyncMetric:
-    """One chain's sync/health state (Issues #31, #51)."""
-
     percent: int
     current: int
     target: int
     remaining: int
-    has_target: bool  # a real target height is known (vs. still discovering it)
-    done: bool  # fully synced
-    down: bool  # debounced unreachable (node-health monitor)
+    has_target: bool
+    done: bool
+    down: bool
+    refused: bool = False
 
 
 @dataclass(frozen=True)
@@ -303,7 +302,6 @@ def _avg_xvb_over_window(history, window_seconds):
 
 
 def _sync_metric(sync):
-    """Build a :class:`SyncMetric` from a chain's raw ``*_sync`` dict."""
     percent = sync.get("percent", 0) or 0
     current = sync.get("current", 0) or 0
     target = sync.get("target", 0) or 0
@@ -314,13 +312,10 @@ def _sync_metric(sync):
         target=target,
         remaining=target - current,
         has_target=has_target,
-        # "done" = the chain reports itself caught up. A synced monerod returns target_height: 0, so
-        # the percent>=100 path never fires for it — which left a fully-synced node stuck at "loading"
-        # (found in the #180 live validation). Trust the authoritative reachable + not-is_syncing
-        # signal too; Tari already reports current==target/percent=100, so it's unaffected.
         done=(sync.get("reachable", False) and not sync.get("is_syncing", True))
         or (has_target and percent >= 100),
         down=bool(sync.get("down", False)),
+        refused=bool(sync.get("refused")),
     )
 
 
