@@ -35,6 +35,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- An appliance that saved `network.tor_egress_firewall: false` on an earlier release no longer
+  refuses dashboard saves: the boot removes the key, logs a warning and keeps the firewall on.
+  Restoring a backup that holds `false` now succeeds the same way. A new `false` is still refused
+  (#4928).
 - Tor's torrc no longer sets `WarnUnsafeSocks`: the image's Tor 0.4.9 treats the option as
   removed, so it only added a `Skipping obsolete configuration option` warning at every start
   without silencing the IP-only SOCKS warnings it was meant to mute. Those warnings are
