@@ -10,7 +10,6 @@ source "${BASH_SOURCE[0]%/*}/lib/redact-addr.sh"
 # Both take `_ssh` and `$ip` from run.sh; PROVISIONING_POLL_S is the fixture test's fast poll.
 
 provisioning_units() { # four fields, space-separated: "<firstboot ActiveState> <boot ActiveState> <firstboot ConditionResult> <boot ConditionResult>"
-    local SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}"
     _ssh "systemctl show -p ActiveState --value pithead-firstboot.service 2>/dev/null
           systemctl show -p ActiveState --value pithead-boot.service 2>/dev/null
           systemctl show -p ConditionResult --value pithead-firstboot.service 2>/dev/null
@@ -39,21 +38,22 @@ provisioning_ran_verdict() {
     return 0
 }
 
-provisioning_settled() { # $1 seconds -> 0 once no provisioning unit is activating AND one of them ran, 1 at the deadline
+provisioning_settled() {
     local deadline=$(($(date +%s) + $1)) st
+    PROVISIONING_SETTLED=""
     while [ "$(date +%s)" -lt "$deadline" ]; do
         if ! st=$(provisioning_units); then
             sleep "${PROVISIONING_POLL_S:-15}"
             continue
         fi
-        # shellcheck disable=SC2086  # intentional split: exactly four fields must answer
+        # shellcheck disable=SC2086
         set -- $st
-        # Word-anchored: `deactivating` contains `activating` and is a unit on its way OUT, not in.
         case " $st " in
-        *" activating "*) sleep "${PROVISIONING_POLL_S:-15}" ;;
+        *" activating "* | *" deactivating "*) sleep "${PROVISIONING_POLL_S:-15}" ;;
         *)
             if [ "$#" -eq 4 ] && provisioning_terminal_state "$1" && provisioning_terminal_state "$2" &&
                 provisioning_ran_verdict "$1" "$2" "$3" "$4" >/dev/null; then
+                PROVISIONING_SETTLED=$st
                 return 0
             fi
             sleep "${PROVISIONING_POLL_S:-15}"
@@ -62,27 +62,13 @@ provisioning_settled() { # $1 seconds -> 0 once no provisioning unit is activati
     done
     return 1
 }
-# Settled is not succeeded (#2725). A wizard whose `(setup)` died on an unhealthy tor ends with
-# pithead-firstboot `failed`, which provisioning_settled accepts as terminal; job 1194's restore
-# leg then took its backup anyway. That backup restarts the stack through pithead-boot, which
-# reboots the guest on the same unhealthy tor, so the failure dump that followed read nothing.
-# The caller reds the row here instead, while the failed stack is still there to read.
+
 provisioning_setup_failed() {
-    local n st
-    for n in 1 2 3; do
-        st=$(provisioning_units)
-        # shellcheck disable=SC2086
-        set -- $st
-        if [ "$#" -eq 4 ] && provisioning_terminal_state "$1" && provisioning_terminal_state "$2"; then
-            case " $st " in *" failed "*) return 0 ;; *) return 1 ;; esac
-        fi
-        [ "$n" -eq 3 ] || sleep "${PROVISIONING_POLL_S:-15}"
-    done
-    return 0
+    case "${PROVISIONING_SETTLED:-failed}" in *failed*) return 0 ;; *) return 1 ;; esac
 }
 
 provisioning_state() { # one line for a verdict: unit states + whether one ran, plus the wizard's error if it failed
-    local r st SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}"
+    local r st
     r=$(_ssh "cat /data/pithead/data/firstboot/error.txt 2>/dev/null" 2>/dev/null | os_redact_addr | tr -d '[:cntrl:]' | head -c 160)
     st=$(provisioning_units)
     # shellcheck disable=SC2086  # intentional split: four fields on a guest that answered

@@ -22,8 +22,9 @@ bad() { printf 'bad:%s\n' "$*" >>"$work/trace"; }
 info() { :; }
 
 (
-    export PROVISIONING_POLL_S=0
-    sleep() { :; }
+    spend() { echo $(($(cat "$work/clock") + ${1%.*})) >"$work/clock"; }
+    sleep() { spend "$1"; }
+    date() { cat "$work/clock"; }
     _vm_boot_disk() { :; }
     _wait_ssh() { :; }
     _wait_setup_page() { :; }
@@ -41,48 +42,41 @@ info() { :; }
         case "$*" in *'/api/state'*) printf '{}' ;; esac
     }
     _ssh() {
-        case "$*" in *ActiveState* | *error.txt*)
-            [ "${SSH_TIMEOUT:-5400}" -le 20 ] || echo "unbounded:${SSH_TIMEOUT:-5400}" >>"$work/trace"
-            ;;
-        esac
+        case "$scenario:$*" in stuck:*ActiveState* | stuck:*error.txt*) spend "${SSH_TIMEOUT:-5400}" ;; esac
         case "$*" in
         *'podman ps'*) printf 'dashboard\ncaddy\np2pool\n' ;;
         *ActiveState*)
             echo probe >>"$work/trace"
-            local first=activating
+            local first=activating ran=yes rc=0 n
+            n=$(grep -c '^probe$' "$work/trace")
             case "$scenario" in
-            finishes) [ "$(grep -c '^probe$' "$work/trace")" -lt 2 ] || first=inactive ;;
+            finishes) [ "$n" -le 4 ] || first=inactive ;;
             failed) first=failed ;;
-            dropped)
-                [ "$(grep -c '^probe$' "$work/trace")" -eq 1 ] || return 255
-                first=failed
-                ;;
+            stopping) if [ "$n" -le 2 ]; then first=deactivating; else first=failed; fi ;;
+            dropped) if [ "$n" -eq 1 ]; then first=failed; else first=inactive rc=255; fi ;;
+            cut) first=inactive rc=255 ;;
+            skipped) first=inactive ran=no ;;
             esac
-            printf '%s\ninactive\nyes\nno\n' "$first"
+            printf '%s\ninactive\n%s\nno\n' "$first" "$ran"
+            return "$rc"
             ;;
         esac
     }
-    date() {
-        local now
-        now=$(cat "$work/clock")
-        if [ "$scenario" = finishes ]; then now=$((now + 60)); else now=$((now + 600)); fi
-        echo "$now" | tee "$work/clock"
-    }
-    for scenario in finishes failed dropped stuck; do
+    for scenario in finishes failed stopping dropped cut skipped stuck; do
         : >"$work/trace"
         echo 0 >"$work/clock"
         rc=0
         _provision_remote_node_coordinator img node 1 2 user pass '' 0 || rc=$?
         if [ "$scenario" = finishes ]; then
             [ "$rc" -eq 0 ] || fail "$scenario: refused a finished provisioning"
-            awk '/^probe$/ { n++ } /^ok:coordinator: provisioning finished/ { seen = n >= 2 } END { exit !seen }' \
+            awk '/^probe$/ { n++ } /^ok:coordinator: provisioning finished/ { seen = n > 4 } END { exit !seen }' \
                 "$work/trace" || fail "$scenario: did not wait for provisioning to finish"
         else
             [ "$rc" -eq 1 ] || fail "$scenario: returned $rc, not 1"
             grep -q '^bad:coordinator: provisioning never finished, or its setup failed' "$work/trace" ||
                 fail "$scenario: no row says what happened"
         fi
-        ! grep '^unbounded:' "$work/trace" || fail "$scenario: a stalled probe could outlive the wait"
+        [ "$(cat "$work/clock")" -le 900 ] || fail "$scenario: the wait and its report took $(cat "$work/clock") s, not 900"
     done
 )
 
@@ -109,7 +103,7 @@ case "${0##*/} $1" in
 'pithead doctor') echo 'caddy is restarting or restarted during the health check' && exit 1 ;;
 'pithead up')
     echo x >>ups
-    printf 'PASSWORD=fixture-secret\nregistry.example:5000/pithead-tor and 192.0.2.0/24\nfixture: up was refused\n' >&2
+    printf 'PASSWORD=fixture-secret\nregistry.example:5000/a registry.example:443/b registry.example/c\nlookup registry.example on 192.0.2.0/24\nfixture: up was refused\n' >&2
     exit 1
     ;;
 esac
@@ -128,7 +122,7 @@ grep -Fq 'fixture: up was refused' "$work/out" || fail 'leg: the row does not sa
 ! grep -Eq 'fixture-secret|registry\.example|192\.0\.2\.' "$work/out" || fail 'leg: the row printed an unredacted value'
 [ "$(wc -l <"$work/guest/ups")" -eq 2 ] || fail 'leg: restoring caddy was not attempted twice'
 
-for step in 'inspect -f {{.ImageName}}' 'run -d'; do
+for step in 'inspect -f {{.ImageName}}' 'inspect caddy' 'run -d'; do
     rc=0
     FAIL_AT="$step" SCRIPT_DIR="$work" _stack_container_restart_leg >"$work/out" || rc=$?
     [ "$rc" -ne 0 ] || fail "leg: passed although podman $step failed"
