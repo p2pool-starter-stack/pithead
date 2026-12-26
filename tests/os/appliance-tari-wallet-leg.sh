@@ -42,9 +42,6 @@ tari_wallet_integrity_log_status() {
     case "$grep_rc" in 0) return 1 ;; 1) return 0 ;; *) return 2 ;; esac
 }
 
-# #2657: the console wallet must not be PID 1 (a zombie PID 1 cannot be signalled), and a stop must
-# complete: rc 0 and the container down within the timeout plus a margin. How fast the wallet itself
-# shuts down on SIGTERM is the wallet's business, so the exit code is reported, not judged.
 tari_wallet_pid1_is_init() { case "$1" in podman-init | catatonit | docker-init) return 0 ;; *) return 1 ;; esac }
 tari_wallet_stop_ok() { # <stop-rc> <elapsed-s> <running>
     [ "$1" -eq 0 ] && [ "$2" -lt 75 ] && [ "$3" = false ]

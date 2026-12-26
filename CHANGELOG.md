@@ -28,8 +28,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - Bump the Tari node and wallet to v6.3.0-mainnet, digest-pinned, and move the vendored gRPC schema
   to the v6.3.0 tag (`c0055e8`). The wallet now handles SIGTERM, and its stop timeout rises from 10
   to 60 seconds so the shutdown can finish instead of ending in SIGKILL (#2919, tari#8063); a
-  wallet that does not exit makes `./pithead down` wait that long. Upstream removed the template-registration and
-  validator-eviction-proof RPCs, which no dashboard caller uses. The v6.3.0 payout wallet migrates
+  wallet that does not exit makes a stop, restart, upgrade or apply wait that long. Upstream removed
+  the template-registration and validator-eviction-proof RPCs, which no dashboard caller uses. The
+  v6.3.0 payout wallet migrates
   its database on first start, one way: it can mark previously imported outputs invalid, and an
   older wallet cannot read the result. Going back to an earlier Pithead version (an appliance
   slot fallback, or starting the kept previous directory on a Docker install) is a downgrade of
