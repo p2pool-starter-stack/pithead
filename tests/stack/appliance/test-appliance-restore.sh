@@ -131,12 +131,8 @@ assert_contains "wizard restore accepts a backup holding a firewall opt-out (#49
 assert_contains "wizard restore warns that the firewall stays enforced" "$out" "the firewall stays enforced"
 assert_eq "wizard restore drops the restored opt-out" "$(jq -r '(.network // {}) | has("tor_egress_firewall")' "$RS/config.json")" false
 rm -rf "$RH"
-rm -f "$RSPOOL/applied" "$RS/config.json" # clean slate for the rejection cases below
+rm -f "$RSPOOL/applied" "$RS/config.json"
 
-# 1b) Installer door (installer=1): the config surfaces for the credentials card, but the
-# machine itself is NOT restored — decrypted keys must never rest on the stick — and the
-# accepted archive + passphrase park in the volatile carry dir, never the ESP, for the install
-# branch to apply straight onto the target's data (install_restore_to_target, below).
 printf 'STICK-CADDY\n' >"$RS/Caddyfile"
 printf 'STICK-DB\n' >"$RS/data/dashboard/dashboard.db"
 cp "$rarchive" "$RSPOOL/restore-archive"

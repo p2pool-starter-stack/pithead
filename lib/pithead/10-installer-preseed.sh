@@ -250,18 +250,9 @@ strip_config_secrets() { # <config-file> -> stripped JSON on stdout
               .dashboard.control.enabled, .dashboard.onion.enabled, .network.tor_egress_firewall)' "$1" 2>/dev/null
 }
 
-# Reinstall pre-fill (#794). When the offered targets include exactly one disk that already
-# carries an install, mount its data partition READ-ONLY, read the previous config, strip the
-# secrets and publish the remainder as the page's starting point — the same last-attempt.json
-# channel the pre-seed path fills. The operator sees the answers the machine already knew and
-# changes what they came to change; a bench box once had its remote-Tari setting silently
-# defaulted back to a local chain by this gap. Host-side only (the container never mounts
-# anything) and pure convenience: every failure path returns 1 and the page simply opens
-# blank — nothing here may block an install. rc 0 = a pre-fill was published.
-prefill_from_previous_install() { # <spool-dir>
+prefill_from_previous_install() {
     local spool="$1" disk part mnt cfg rc=1
     disk=$(wizard_spool_read "$spool" disks.tsv | awk -F'\t' '$5 == "pithead-with-data" {print $1}')
-    # Two candidates would make the pre-fill a guess about WHICH machine's answers; offer none.
     [ -n "$disk" ] && [ "$(printf '%s\n' "$disk" | wc -l)" -eq 1 ] || return 1
     part=$(lsblk -lnpo NAME,PARTLABEL "/dev/$disk" 2>/dev/null | awk '$2 == "data" {print $1; exit}')
     [ -n "$part" ] || return 1

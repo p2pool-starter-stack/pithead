@@ -142,9 +142,6 @@ parse_and_validate_config() {
         warn "network.tor_egress_firewall=false is not allowed on the appliance: the firewall stays enforced."
         TOR_EGRESS_FIREWALL=true
     fi
-    # Tor guard self-heal (#424); OPT-IN, default off — a tor restart drops all circuits, so the
-    # stack never restarts its privacy boundary unbidden. Renders to .env for the dashboard,
-    # which owns the probe/restart loop (dashboard .../service/tor_heal.py).
     TOR_AUTO_HEAL=$(normalize_bool "$(config_bool '.tor.auto_heal' false)")
     TARI_EXPLORER_URL=$(jq -r '.tari.explorer_url // "https://textexplore.tari.com/?json"' "$CONFIG_FILE")
     # Surfaced for the dashboard's egress-posture panel (#170); mirrors what p2pool_outbound_flags reads.
