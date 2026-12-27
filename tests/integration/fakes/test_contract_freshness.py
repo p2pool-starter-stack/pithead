@@ -86,6 +86,7 @@ def _get(url, budget=_RETRY_BUDGET_S):
         wait = _retry_after(resp)
         if wait is None or wait <= 0:
             wait = delay
+        wait = min(wait, _RETRY_MAX_DELAY_S)
         if elapsed + wait > budget:
             raise _RetryExhausted(
                 f"RigForge's raw host answered HTTP {resp.status_code} after {attempts} "
@@ -185,6 +186,15 @@ def test_get_honours_retry_after(monkeypatch):
     resp = _get(_URL)
     assert resp.status_code == 200
     assert calls == [_URL, 7, _URL]
+
+
+def test_get_caps_a_long_retry_after(monkeypatch):
+    calls = _stub_requests_get(
+        monkeypatch,
+        [_StubResponse(429, headers={"Retry-After": "120"}), _StubResponse(200, b"payload")],
+    )
+    assert _get(_URL).status_code == 200
+    assert calls == [_URL, _RETRY_MAX_DELAY_S, _URL]
 
 
 def test_get_retries_exception_then_returns_200(monkeypatch):
