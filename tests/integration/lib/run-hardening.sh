@@ -330,8 +330,6 @@ run_hardening() {
         it_fail "GUI credential rotation renders Caddyfile 0644 (#3418)" "$probe_out"
     fi
 
-    # Restore the baseline ourselves: re-applying with control off uninstalls the path unit, so the
-    # root systemd unit never outlives the phase even though the end-of-run restore would also do it.
     it_step "restoring baseline (disables control, removes the path unit)…"
     push_config "$BASELINE_CONFIG"
     pithead apply -y >/dev/null 2>&1

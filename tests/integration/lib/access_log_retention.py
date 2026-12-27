@@ -55,7 +55,7 @@ class Caddy:
             options += 'header = "Content-Type: application/json"\n'
             options += 'header = "X-Pithead-Control: 1"\n'
             options += "data = " + json.dumps(json.dumps(payload)) + "\n"
-        result = subprocess.run(  # noqa: S603 - fixed curl flags, no shell; login stays on stdin.
+        result = subprocess.run(  # noqa: S603
             [
                 self.curl,
                 "-ksS",

@@ -514,7 +514,6 @@ assert_eq "sync progress: dashboard down -> silent" \
 rm -rf "$SP"
 
 echo "== black-box: dashboard auth lifecycle (#8) =="
-# Hashing uses the pinned Caddy image and stubbed `caddy hash-password` for the offline lifecycle.
 : >"$V/Caddyfile"
 chmod 664 "$V/Caddyfile"
 cp "$ROOT/docker-compose.yml" "$V/docker-compose.yml"

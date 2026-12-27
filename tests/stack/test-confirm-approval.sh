@@ -211,9 +211,9 @@ assert_rc "control_validate_approval refuses a wrong one" \
     )" "1"
 
 echo "== black-box: the dashboard password commits behind typed APPLY and the approval envelope (#2367) =="
-chmod 664 "$C/Caddyfile"
 jq -n --slurpfile live "$C/config.json" --arg id "$UUID3" \
     '{id:$id,action:"preview",actor:"admin",config:($live[0] | .dashboard.auth.password="replacement-password")}' >"$C/pw-preview.json"
+chmod 664 "$C/Caddyfile"
 cp "$C/pw-preview.json" "$REQS/$UUID3.json" && run_pending >/dev/null
 jq -n --arg id "$UUID3" '{id:$id,action:"commit",actor:"admin",confirm:"APPLY"}' >"$REQS/$UUID3.json" && run_pending >/dev/null
 assert_eq "dashboard password repoint with APPLY alone is refused" "$(jq -r '.status' "$RESULTS/$UUID3.json")" "rejected"
