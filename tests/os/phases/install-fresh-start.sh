@@ -5,9 +5,7 @@
 _phase_install_fresh_start() {
     info "Fresh Start reinstall — first boot, wizard, unaided reboot, RAUC commit (#2447)"
     local seed token="" jar scode tries=0 rstatus="" rootdev
-    # Read the target ESP while the installer still owns the guest. A good status
-    # after reboot cannot prove pithead-install seeded the copied grubenv.
-    # shellcheck disable=SC2016  # expanded by the guest shell
+    # shellcheck disable=SC2016
     seed=$(_ssh 'T=$(mktemp -d) && mount -o ro /dev/vda1 "$T" && grub-editenv "$T/grub/grubenv" list; rc=$?; umount "$T" 2>/dev/null; rmdir "$T"; exit $rc' 2>/dev/null | tr '\n' ' ')
     if [ "$(_genv_field "$seed" A_OK)" = 1 ] && [ "$(_genv_field "$seed" B_OK)" = 0 ]; then
         ok "Fresh Start seeded the target grubenv before its first boot (#2352, #2447): $seed"

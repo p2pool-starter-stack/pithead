@@ -21,10 +21,7 @@ wizard_state_poll() {
     WIZ_STATE_WHY="http=$http curl=$crc after ${tries}x5s body=$raw"
     return 1
 }
-# #2076: the fake Telegram credentials this used to seed (PROVISION_FAKE_APPROVAL) are gone with
-# the approval round-trip. Seeding them now would also FAIL the commit gate's closed-schema guard,
-# since `telegram.control` is no longer a path in config.reference.json.
-provision_browser_config() { # <served-config>
+provision_browser_config() {
     printf '%s' "$1" | jq -c --arg m "$HARNESS_WALLET" --arg t "$HARNESS_TARI" --arg h "${PROVISION_DASHBOARD_HOST:-}" \
         '.monero.wallet_address = $m | .monero.mode = "local" | .tari.wallet_address = $t |
          .tari.mode = "local" | .p2pool.pool = "mini" | .local_miner.enabled = true |

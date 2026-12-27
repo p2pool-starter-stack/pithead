@@ -23,8 +23,8 @@
 # `none`) — that field comes from RAUC re-deriving the selection at report time, the same
 # `Failed getting primary slot: ... No bootable slot found` warning path the field report hit.
 _read_genv() { _ssh "grub-editenv /boot/efi/grub/grubenv list" 2>/dev/null | tr '\n' ' '; }
-_genv_field() { printf '%s' "$1" | grep -oE "(^| )$2=[^ ]*" | tail -1 | cut -d= -f2; }        # <genv> <KEY>
-_rauc_status() { _ssh "rauc status 2>&1" 2>/dev/null | sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g'; } # ANSI-stripped
+_genv_field() { printf '%s' "$1" | grep -oE "(^| )$2=[^ ]*" | tail -1 | cut -d= -f2; }
+_rauc_status() { _ssh "rauc status 2>&1" 2>/dev/null | sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g'; }
 _assert_rauc_committed() {
     local label="$1" rstatus
     rstatus=$(_rauc_status)
