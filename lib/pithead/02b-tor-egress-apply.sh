@@ -15,8 +15,7 @@ tor_egress_sync_ips() {
     [ "${EGRESS_SYNC_CLOSE_CHAIN:-}" != tari ] && [ "$(env_get TARI_CLEARNET_SYNC 2>/dev/null)" = true ] &&
         { [ "$(env_get PITHEAD_PROFILE 2>/dev/null)" = performance ] || { [ ! -e "$marker" ] && [ ! -L "$marker" ]; }; } && printf '%s\n' "$prefix.27"
     [ "$(env_get P2POOL_CLEARNET 2>/dev/null)" = true ] && printf '%s\n' "$prefix.28"
-    [ "$(env_get XVB_ENABLED 2>/dev/null)" = true ] &&
-        [ "$(env_get XVB_TOR_ENABLED 2>/dev/null)" = false ] && printf '%s\n' "$prefix.29"
+    if tor_egress_choice_active xvb || tor_egress_choice_active donation; then printf '%s\n' "$prefix.29"; fi
     return 0
 }
 
@@ -28,7 +27,9 @@ tor_egress_choice_active() {
     p2pool) [ "$(env_get P2POOL_CLEARNET 2>/dev/null)" = true ] ;;
     xvb) [ "$(env_get XVB_ENABLED 2>/dev/null)" = true ] &&
         [ "$(env_get XVB_TOR_ENABLED 2>/dev/null)" = false ] ;;
-    *) tor_egress_choice_active monero || tor_egress_choice_active tari || tor_egress_choice_active p2pool || tor_egress_choice_active xvb ;;
+    donation) [ "$(env_get DONATION_ENABLED 2>/dev/null)" = true ] &&
+        [ "$(env_get DONATION_TOR_ENABLED 2>/dev/null)" = false ] ;;
+    *) tor_egress_choice_active monero || tor_egress_choice_active tari || tor_egress_choice_active p2pool || tor_egress_choice_active xvb || tor_egress_choice_active donation ;;
     esac
 }
 
@@ -38,7 +39,7 @@ prune_tor_egress_choice_markers() {
     local marker choice
     marker=$(tor_egress_choice_marker)
     [ ! -L "$marker" ] || return 1
-    for choice in monero tari p2pool xvb; do
+    for choice in monero tari p2pool xvb donation; do
         tor_egress_choice_active "$choice" && continue
         if [ -e "$marker/$choice" ] || [ -L "$marker/$choice" ]; then
             rmdir "$marker/$choice" || return 1
@@ -51,7 +52,7 @@ arm_tor_egress_choice_marker() {
     local marker choice
     marker=$(tor_egress_choice_marker)
     [ ! -L "$marker" ] && { mkdir "$marker" 2>/dev/null || [ -d "$marker" ]; } || return 1
-    for choice in monero tari p2pool xvb; do
+    for choice in monero tari p2pool xvb donation; do
         tor_egress_choice_active "$choice" || continue
         [ ! -L "$marker/$choice" ] &&
             { mkdir "$marker/$choice" 2>/dev/null || [ -d "$marker/$choice" ]; } || return 1
@@ -154,6 +155,7 @@ apply_tor_egress_firewall() {
         fi
         [ "${1:-}" = refresh ] || provision_tor_egress_boot_unit "$subnet" "$tor_ip" "${sync_ips[@]}"
     fi
+    apply_host_egress_audit || true
     [ "${1:-}" = refresh ] || provision_egress_sync_runner || return 1
     [ "${1:-}" != refresh ] || return "$applied"
     return 0
@@ -300,7 +302,7 @@ apply_tor_egress_nft() { # <subnet> <tor_ip> [sync-ip ...]
     # all. Guarding the assignment is what makes the branch it guards able to run.
     br=$(mining_net_ipv6_bridge) || rc=$?
     if [ "$rc" -eq 3 ]; then
-        warn "egress-apply:v6-bridge-unresolved — mining_net has an IPv6 subnet but its bridge interface could not be resolved. REFUSING to install a v4-only egress firewall that would leave IPv6 clearnet un-fenced. Recreate mining_net or set network.tor_egress_firewall=false to acknowledge."
+        warn "egress-apply:v6-bridge-unresolved — mining_net has an IPv6 subnet but its bridge interface could not be resolved. REFUSING to install a v4-only egress firewall that would leave IPv6 clearnet un-fenced. Recreate mining_net. A DIY host can instead set network.tor_egress_firewall=false to acknowledge; the appliance cannot."
         return 1
     fi
     # One transaction: a failed load leaves the table already there, whole (#2672).

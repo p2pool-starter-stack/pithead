@@ -107,6 +107,8 @@ _wait_dhcp_ip() {
     event "wait-dhcp $1"
     return "$dhcp_rc"
 }
+netwatch_window_start() { :; }
+netwatch_window_stop() { :; }
 secure_boot_boot_verdict() {
     event "secure-verdict $1 $2 $3"
     return 0

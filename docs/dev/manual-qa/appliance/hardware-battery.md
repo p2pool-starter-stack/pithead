@@ -59,6 +59,8 @@ still needs hands on real hardware.
 *Covered by: `fault` phase Fault A (destroy mid-write, `tests/os/phases/fault.sh`) — pull the
 plug at the wall on real hardware to confirm Restore on AC Power Loss, not the write itself.*
 
+*Scripted on real hardware, once wired: [hardware power-loss harness](../../hil-power-loss.md).*
+
 **What you do:**
 
 1. On real hardware, during the update's write phase, pull the plug at the wall. [13.11](13b-updates-restore-and-media.md#1311-pull-the-plug-during-an-update-m8) has the steps.
