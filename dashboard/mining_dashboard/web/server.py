@@ -1,5 +1,7 @@
 import asyncio
 import logging
+
+import aiohttp
 import math
 import mimetypes
 import os
@@ -194,6 +196,71 @@ async def handle_control_commit(request):
         logger.exception("Error submitting control commit")
         return web.json_response({"error": "Failed to submit the commit request."}, status=500)
     # The preview result (same id) is still on disk; wait for the runner to overwrite it.
+    res = await control_service.wait_result(rid, done=lambda r: r.get("status") != "previewed")
+    if res is None:
+        return web.json_response({"id": rid, "status": "pending"}, status=202)
+    return web.json_response({"id": rid, **res})
+
+
+async def handle_change_password(request):
+    _require_control_header(request)
+    try:
+        body = await request.json()
+    except Exception:
+        raise web.HTTPBadRequest(text="Body must be JSON.") from None
+    if not isinstance(body, dict):
+        raise web.HTTPBadRequest(text="Body must be a JSON object.")
+    current, new, confirm = body.get("current"), body.get("new"), body.get("confirm")
+    if not all(isinstance(v, str) for v in (current, new, confirm)):
+        raise web.HTTPBadRequest(text="current, new and confirm must be strings.")
+    err = auth.validate_password_change(current, new, confirm)
+    if err:
+        return web.json_response({"error": err}, status=400)
+    actor = request.headers.get("X-Auth-User", "")
+    if not actor:
+        raise web.HTTPUnauthorized(text="Authentication required.")
+    attempts, key = request.app["auth"]["attempts"], f"pwchange:{auth.client_key(request)}"
+    wait = attempts.retry_after(key)
+    if wait:
+        raise web.HTTPTooManyRequests(
+            text="Too many password attempts. Try again shortly.",
+            headers={"Retry-After": str(wait)},
+        )
+    try:
+        ok = await auth.verify_password(request, actor, current)
+    except (aiohttp.ClientError, TimeoutError):
+        logger.warning("Password-change verifier unreachable")
+        return web.json_response(
+            {"error": "The password check is temporarily unavailable."}, status=503
+        )
+    if not ok:
+        attempts.failed(key)
+        logger.warning(
+            "Dashboard password change refused: wrong current password from %s",
+            auth.client_key(request),
+        )
+        return web.json_response({"error": "The current password is incorrect."}, status=401)
+    try:
+        proposed = control_service.read_config()
+    except Exception:
+        logger.exception("Error reading config for password change")
+        return web.json_response({"error": "Failed to read the stack config."}, status=500)
+    proposed.setdefault("dashboard", {}).setdefault("auth", {})["password"] = new
+    try:
+        rid = control_service.submit("preview", proposed, actor)
+        res = await control_service.wait_result(rid)
+    except Exception:
+        logger.exception("Error submitting password-change preview")
+        return web.json_response({"error": "Failed to submit the password change."}, status=500)
+    if res is None:
+        return web.json_response({"id": rid, "status": "pending"}, status=202)
+    if res.get("status") != "previewed":
+        return web.json_response({"id": rid, **res})
+    try:
+        control_service.submit("commit", actor=actor, intent_id=rid, confirm="APPLY")
+    except Exception:
+        logger.exception("Error submitting password-change commit")
+        return web.json_response({"error": "Failed to submit the password change."}, status=500)
     res = await control_service.wait_result(rid, done=lambda r: r.get("status") != "previewed")
     if res is None:
         return web.json_response({"id": rid, "status": "pending"}, status=202)
@@ -604,6 +671,7 @@ def create_app(state_manager, latest_data_ref, notify=None):
                 web.get("/api/config", handle_config),
                 web.post("/api/control/preview", handle_control_preview),
                 web.post("/api/control/commit", handle_control_commit),
+                web.post("/api/auth/change-password", handle_change_password),
                 web.post("/api/control/upgrade", handle_control_upgrade),
                 web.get("/api/control/result", handle_control_result),
                 web.get("/api/audit", handle_audit_log),
