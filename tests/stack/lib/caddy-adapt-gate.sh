@@ -1,21 +1,7 @@
 # shellcheck shell=bash
 
-caddy_adapt_gate_redact() {
-    sed -E \
-        -e 's#[[:alpha:]][[:alnum:]+.-]*://[^[:space:]"<>]+#[url]#g' \
-        -e 's#((signature|token|credential|password|passwd|secret|policy|key-pair-id)=)[^&[:space:]"]+#\1[redacted]#gI' \
-        -e 's#((bearer|basic) )[[:alnum:]+/=._~-]{8,}#\1[redacted]#gI' \
-        -e 's#@sha256:#\x01#g' \
-        -e 's#[^[:space:]"/@]+:[^[:space:]"/@]+@[^[:space:]"]+#[address]#g' \
-        -e 's#\x01#@sha256:#g' \
-        -e 's#(dial (tcp|udp)[46]? )[^[:space:]",]+#\1[address]#g' \
-        -e 's#(lookup )[^[:space:]:",]+#\1[address]#g' \
-        -e 's#\b([0-9]{1,3}\.){3}[0-9]{1,3}(:[0-9]+)?\b#[address]#g' \
-        -e 's#\[?([[:xdigit:]]{0,4}:){2,7}[[:xdigit:]]{0,4}(%[[:alnum:]]+)?(\]:[0-9]+)?#[address]#g' \
-        -e 's#\b([[:alnum:]_-]+\.)+[[:alnum:]-]+:[0-9]{2,5}\b#[address]#g' \
-        -e 's#\b[[:alpha:]][[:alnum:]-]*:[0-9]{4,5}\b#[address]#g' \
-        -e 's#\b([[:alnum:]_-]+\.)+(local|localdomain|lan|internal|intranet|corp|home|arpa|onion|ts\.net)\b#[address]#gI'
-}
+CADDY_GATE_RECORD='^\{"level":"error",.*"msg":'
+CADDY_GATE_DOCKER_PHRASES='error response from daemon|cannot connect to the docker daemon|toomanyrequests|too many failed login attempts|too many requests|rate limit|unauthorized|incorrect username or password|authentication required|access denied|access forbidden|manifest unknown|no matching manifest|invalid reference format|not found|no such image|no such host|server misbehaving|proxyconnect|connection refused|connection reset|no route to host|network is unreachable|i/o timeout|tls handshake timeout|context deadline exceeded|request canceled|unexpected eof|certificate signed by unknown authority|certificate is valid for|certificate has expired|failed to verify certificate|bad gateway|service unavailable|gateway timeout|internal server error|unexpected http status: [0-9]{3}|status code:? [0-9]{3}|no space left on device|read-only file system|cannot allocate memory|permission denied|operation not permitted|failed to register layer|failed size validation|filesystem layer verification failed|oci runtime|failed to create task|executable file not found|exec format error|error mounting'
 
 caddy_adapt_gate_classify() {
     local rc="$1" out="$2" err="$3"
@@ -23,7 +9,7 @@ caddy_adapt_gate_classify() {
         printf 'adapt\n'
     elif [ "$rc" -eq 125 ]; then
         printf 'runtime\n'
-    elif [ "$rc" -eq 1 ] && grep -qE '^\{"level":"error",.*"msg":' "$err"; then
+    elif [ "$rc" -eq 1 ] && grep -qE "$CADDY_GATE_RECORD" "$err"; then
         printf 'reject\n'
     else
         printf 'inconclusive\n'
@@ -31,8 +17,15 @@ caddy_adapt_gate_classify() {
 }
 
 caddy_adapt_gate_diagnostic() {
+    local err="$2" found
     printf '%s\n' "$1"
-    tail -n 20 "$2" | caddy_adapt_gate_redact | cut -c1-600 | sed 's/^/    /'
+    found="$(grep -E "$CADDY_GATE_RECORD" "$err" | tail -n 5 | sed -E \
+        -e 's#\b([0-9]{1,3}\.){3}[0-9]{1,3}\b#[address]#g' \
+        -e 's#([[:xdigit:]]{1,4}:){1,7}:([[:xdigit:]]{1,4}(:[[:xdigit:]]{1,4})*)?#[address]#g' \
+        -e 's#([[:xdigit:]]{1,4}:){7}[[:xdigit:]]{1,4}#[address]#g')" || true
+    [ -n "$found" ] || found="$(grep -oiE "$CADDY_GATE_DOCKER_PHRASES" "$err" | awk '!seen[tolower($0)]++')" || true
+    [ -n "$found" ] || found="$(caddy_adapt_gate_line_count "$err") line(s) of unrecognized output withheld"
+    printf '%s\n' "$found" | sed 's/^/    /'
 }
 
 caddy_adapt_gate_prepare() {
@@ -44,8 +37,7 @@ caddy_adapt_gate_prepare() {
         rc=0
         timeout --kill-after=5 "$deadline" "$CADDY_TEST_DOCKER" pull "$CADDY_TEST_IMAGE" >/dev/null 2>"$err" || rc=$?
         [ "$rc" -ne 0 ] || return 0
-        [ "$rc" -ne 124 ] || printf 'no answer within %ss\n' "$deadline" >>"$err"
-        caddy_adapt_gate_diagnostic "docker pull $CADDY_TEST_IMAGE: attempt $attempt of 3 exited $rc" "$err" >>"$CADDY_TEST_DIAGNOSTIC_LOG"
+        caddy_adapt_gate_diagnostic "docker pull $CADDY_TEST_IMAGE: attempt $attempt of 3 exited $rc (124 means no answer within ${deadline}s)" "$err" >>"$CADDY_TEST_DIAGNOSTIC_LOG"
     done
     return 1
 }

@@ -66,7 +66,7 @@ coe_render() {
         rm -f Caddyfile
         for coe_name in $(compgen -e); do
             case "$coe_name" in
-            PATH | HOME | TMPDIR | PITHEAD_RESTORE_* | CADDY_TEST_*) ;;
+            PATH | HOME | TMPDIR | DOCKER_* | SSH_AUTH_SOCK | XDG_* | PITHEAD_RESTORE_* | CADDY_TEST_*) ;;
             *) unset "$coe_name" ;;
             esac
         done
