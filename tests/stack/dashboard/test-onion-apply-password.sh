@@ -120,6 +120,8 @@ LAW_API_CADDY="$(
         DASHBOARD_ONION_ENABLED=true DASHBOARD_ONION=abcd234onionname.onion NETWORK_PREFIX=172.28.0 generate_caddyfile >/dev/null 2>&1
     cat Caddyfile
 )"
+assert_contains "a locked page request is sent to sign-in by default" "$LAW_LAN" "redir @pithead_page /login 303"
+assert_not_contains "api mode never redirects to the absent sign-in page" "$LAW_API_CADDY" "redir @pithead_page"
 assert_contains "api mode rewrites the boot probe to the state API" "$LAW_API_CADDY" "rewrite @boot_health /api/state"
 assert_not_contains "api mode no longer rewrites the boot probe to the UI root" "$LAW_API_CADDY" "rewrite @boot_health /"$'\n'
 

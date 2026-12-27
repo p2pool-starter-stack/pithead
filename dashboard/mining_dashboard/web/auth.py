@@ -190,7 +190,7 @@ async def check(request):
         request.headers.get(EPOCH_HEADER, ""),
     )
     if session is None:
-        if _wants_page(request):
+        if config.DASHBOARD_MODE != "api" and _wants_page(request):
             raise web.HTTPSeeOther("/login", headers={"Cache-Control": "no-store"})
         raise web.HTTPUnauthorized(text="Authentication required.")
     username, _, refresh = session

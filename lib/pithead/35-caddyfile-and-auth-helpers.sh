@@ -51,7 +51,8 @@ caddy_hash_password_b64() {
 
 generate_caddyfile() {
     local target="${1:-Caddyfile}" mint_appliance_cert="${2:-true}"
-    local auth="" gate verify_site="" proxy_user_hdr="" epoch
+    local auth="" gate verify_site="" proxy_user_hdr="" epoch boot_target=/ page_redirect='        redir @pithead_page /login 303'
+    [ "${DASHBOARD_MODE:-dashboard}" != api ] || { boot_target=/api/state && page_redirect=""; }
     if [ -n "${DASHBOARD_AUTH_HASH_B64:-}" ]; then
         local hash
         hash=$(printf '%s' "$DASHBOARD_AUTH_HASH_B64" | openssl base64 -d -A)
@@ -77,7 +78,7 @@ generate_caddyfile() {
             '    }' \
             '    route @pithead_basic {' \
             '        vars pithead_basic 1' \
-            '        redir @pithead_page /login 303' \
+            "$page_redirect" \
             "$auth" \
             '        request_header X-Auth-User {http.auth.user.id}' \
             '    }' \
@@ -318,9 +319,8 @@ $(_bind_line)
     local boot_capability boot_marker=""
     boot_capability=$(printf 'pithead-boot-health-v1:%s' "${DASHBOARD_AUTH_HASH_B64:-}" | sha256_hex)
     [ -z "$auth" ] || boot_marker='        log_append @boot_health <pithead_probe boot-health-v1'
-    local scheme=http boot_target=/
+    local scheme=http
     [ "$DASHBOARD_SECURE" != "true" ] || scheme=https
-    [ "${DASHBOARD_MODE:-dashboard}" != api ] || boot_target=/api/state
     log "Generating Caddyfile for $scheme ($site_hosts$port_suffix)$([ -n "$auth" ] && echo ' with login')..."
     cat <<EOF >>"$target"
 $(_site_addresses "$scheme") {

@@ -62,3 +62,16 @@ class TestUiRoutesPerMode:
         cli = await aiohttp_client(wizard.make_app())
         assert (await cli.get("/setup", allow_redirects=False)).status == 200
         assert (await cli.get("/static/dashboard.css")).status == 200
+
+    @pytest.mark.parametrize("mode, status", [("dashboard", 303), ("api", 401), ("both", 303)])
+    async def test_a_locked_page_request_only_redirects_where_a_sign_in_page_exists(
+        self, aiohttp_client, monkeypatch, mode, status
+    ):
+        cli, sm = await served(aiohttp_client, monkeypatch, mode)
+        resp = await cli.get(
+            "/api/auth/check",
+            headers={"Accept": "text/html", "X-Forwarded-Uri": "/metrics"},
+            allow_redirects=False,
+        )
+        assert resp.status == status
+        sm.close()
