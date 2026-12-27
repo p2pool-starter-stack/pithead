@@ -60,18 +60,24 @@ EOF
     fi
 }
 
-# Render with <stack> after sourcing <envfile>, in one subshell, exactly as a real caller does.
-# Prints stdout+stderr; the Caddyfile is left in $COE for inspection.
-coe_render() { # <stack> <envfile>
+coe_render() {
     (
         cd "$COE" || exit 127
         rm -f Caddyfile
+        for coe_name in $(compgen -e); do
+            case "$coe_name" in
+            PATH | HOME | TMPDIR | PITHEAD_RESTORE_* | CADDY_TEST_*) ;;
+            *) unset "$coe_name" ;;
+            esac
+        done
+        export PITHEAD_APPLIANCE=0
         set -a
-        # shellcheck disable=SC1090  # fixture path is dynamic by design
+        # shellcheck disable=SC1090
         . "$2"
         set +a
-        # shellcheck disable=SC1090  # STACK path is dynamic by design
+        # shellcheck disable=SC1090
         . "$1"
+        hostname() { printf '192.168.1.50\n'; }
         set +e
         generate_caddyfile
     ) 2>&1
@@ -100,11 +106,6 @@ coe_dump() {
     printf '%s\n' "--- render output (stdout+stderr) ---"
     printf '%s\n' "$1"
     printf '%s\n' "--- end render output ---"
-    if [ -s "${CADDY_TEST_STDERR_LOG:-}" ]; then
-        printf '%s\n' "--- adapt gate stderr ---"
-        sed -n '1,40p' "$CADDY_TEST_STDERR_LOG"
-        printf '%s\n' "--- end adapt gate stderr ---"
-    fi
 }
 
 echo "== black-box: the shipped pithead renders without the optional dashboard auth key (#1246) =="

@@ -1,80 +1,107 @@
 # shellcheck shell=bash
 
-export CADDY_TEST_GATE_READY="${CADDY_TEST_GATE_READY:-0}"
-CADDY_TEST_GATE_REASON=""
+caddy_adapt_gate_redact() {
+    sed -E \
+        -e 's#[[:alpha:]][[:alnum:]+.-]*://[^[:space:]"<>]+#[url]#g' \
+        -e 's#((signature|token|credential|password|passwd|secret|policy|key-pair-id)=)[^&[:space:]"]+#\1[redacted]#gI' \
+        -e 's#((bearer|basic) )[[:alnum:]+/=._~-]{8,}#\1[redacted]#gI' \
+        -e 's#@sha256:#\x01#g' \
+        -e 's#[^[:space:]"/@]+:[^[:space:]"/@]+@[^[:space:]"]+#[address]#g' \
+        -e 's#\x01#@sha256:#g' \
+        -e 's#(dial (tcp|udp)[46]? )[^[:space:]",]+#\1[address]#g' \
+        -e 's#(lookup )[^[:space:]:",]+#\1[address]#g' \
+        -e 's#\b([0-9]{1,3}\.){3}[0-9]{1,3}(:[0-9]+)?\b#[address]#g' \
+        -e 's#\[?([[:xdigit:]]{0,4}:){2,7}[[:xdigit:]]{0,4}(%[[:alnum:]]+)?(\]:[0-9]+)?#[address]#g' \
+        -e 's#\b([[:alnum:]_-]+\.)+[[:alnum:]-]+:[0-9]{2,5}\b#[address]#g' \
+        -e 's#\b[[:alpha:]][[:alnum:]-]*:[0-9]{4,5}\b#[address]#g' \
+        -e 's#\b([[:alnum:]_-]+\.)+(local|localdomain|lan|internal|intranet|corp|home|arpa|onion|ts\.net)\b#[address]#gI'
+}
 
 caddy_adapt_gate_classify() {
-    local rc="$1" err="$2"
-    if [ "$rc" -eq 0 ]; then
+    local rc="$1" out="$2" err="$3"
+    if [ "$rc" -eq 0 ] && [ -s "$out" ]; then
         printf 'adapt\n'
-    elif [ "$rc" -eq 125 ] ||
-        grep -qEi 'error response from daemon|cannot connect to the docker daemon|failed to connect to the docker api|pull access denied|toomanyrequests|unauthorized: (incorrect username or password|authentication required)|denied: requested access to the resource is denied|oci runtime error' \
-            "$err" 2>/dev/null; then
+    elif [ "$rc" -eq 125 ]; then
         printf 'runtime\n'
-    else
+    elif [ "$rc" -eq 1 ] && grep -qE '^\{"level":"error",.*"msg":' "$err"; then
         printf 'reject\n'
+    else
+        printf 'inconclusive\n'
     fi
 }
 
+caddy_adapt_gate_diagnostic() {
+    printf '%s\n' "$1"
+    tail -n 20 "$2" | caddy_adapt_gate_redact | cut -c1-600 | sed 's/^/    /'
+}
+
 caddy_adapt_gate_prepare() {
-    local attempts="${CADDY_TEST_GATE_PULL_ATTEMPTS:-3}" attempt=1 rc err
-    CADDY_TEST_GATE_READY=0
-    CADDY_TEST_GATE_REASON=""
-    : >"$CADDY_TEST_STDERR_LOG"
-    while [ "$attempt" -le "$attempts" ]; do
-        err="$CADDY_TEST_TMP/gate-pull.$attempt"
+    local deadline="${1:-120}" attempt rc err="$CADDY_TEST_TMP/gate-pull.err"
+    if timeout --kill-after=5 "$deadline" "$CADDY_TEST_DOCKER" image inspect "$CADDY_TEST_IMAGE" >/dev/null 2>&1; then
+        return 0
+    fi
+    for attempt in 1 2 3; do
         rc=0
-        "$CADDY_TEST_DOCKER" pull "$CADDY_TEST_IMAGE" >/dev/null 2>"$err" || rc=$?
-        if [ "$rc" -eq 0 ]; then
-            CADDY_TEST_GATE_READY=1
-            return 0
-        fi
-        {
-            printf 'docker pull %s attempt %s of %s exited %s\n' \
-                "$CADDY_TEST_IMAGE" "$attempt" "$attempts" "$rc"
-            sed -n '1,40p' "$err"
-        } >>"$CADDY_TEST_STDERR_LOG"
-        CADDY_TEST_GATE_REASON="docker could not pull the pinned Caddy image (attempt $attempt of $attempts, exit $rc)"
-        attempt=$((attempt + 1))
+        timeout --kill-after=5 "$deadline" "$CADDY_TEST_DOCKER" pull "$CADDY_TEST_IMAGE" >/dev/null 2>"$err" || rc=$?
+        [ "$rc" -ne 0 ] || return 0
+        [ "$rc" -ne 124 ] || printf 'no answer within %ss\n' "$deadline" >>"$err"
+        caddy_adapt_gate_diagnostic "docker pull $CADDY_TEST_IMAGE: attempt $attempt of 3 exited $rc" "$err" >>"$CADDY_TEST_DIAGNOSTIC_LOG"
     done
     return 1
 }
 
+caddy_adapt_gate_run() {
+    local label="$1" target="$2" attempt
+    CADDY_GATE_ERR="$CADDY_TEST_TMP/gate-run.err"
+    for attempt in 1 2; do
+        CADDY_GATE_RC=0
+        timeout --kill-after=5 60 "$CADDY_TEST_DOCKER" run --rm -i "$CADDY_TEST_IMAGE" \
+            caddy adapt --config - --adapter caddyfile \
+            <"$target" >"$CADDY_TEST_TMP/gate-run.out" 2>"$CADDY_GATE_ERR" || CADDY_GATE_RC=$?
+        CADDY_GATE_CLASS="$(caddy_adapt_gate_classify "$CADDY_GATE_RC" "$CADDY_TEST_TMP/gate-run.out" "$CADDY_GATE_ERR")"
+        [ "$CADDY_GATE_CLASS" = runtime ] && [ "$attempt" -eq 1 ] || break
+        caddy_adapt_gate_diagnostic "$label: docker exited 125 before Caddy ran, retrying once" "$CADDY_GATE_ERR" >>"$CADDY_TEST_DIAGNOSTIC_LOG"
+    done
+}
+
 caddy_adapt_gate_adapt() {
-    local target="$1" adapted rc class attempt=1 err
-    if [ "$CADDY_TEST_GATE_READY" != 1 ]; then
-        printf '%s\n' "$target" >>"$CADDY_TEST_UNCHECKED_LOG"
-        printf '%s: %s\n' "$target" "$CADDY_TEST_GATE_REASON" >>"$CADDY_TEST_ENV_LOG"
+    local target="$1" label meaning
+    label="render $(caddy_adapt_gate_line_count "$CADDY_TEST_ATTEMPT_LOG") ($target)"
+    caddy_adapt_gate_run "$label" "$target"
+    case "$CADDY_GATE_CLASS" in
+    adapt)
+        printf '%s\n' "$target" >>"$CADDY_TEST_ADAPT_LOG"
+        return 0
+        ;;
+    runtime) meaning="docker could not run the pinned image" ;;
+    reject) meaning="Caddy rejected the file" ;;
+    *) meaning="no verdict from Caddy" ;;
+    esac
+    caddy_adapt_gate_diagnostic "$label: $meaning (exit $CADDY_GATE_RC)" "$CADDY_GATE_ERR" |
+        tee -a "$CADDY_TEST_DIAGNOSTIC_LOG" >&2
+    return 1
+}
+
+caddy_adapt_gate_collision_check() {
+    local target="$CADDY_TEST_TMP/invalid.caddyfile"
+    cat >"$target" <<'EOF'
+https://example.invalid {
+    bind 127.0.0.1    basic_auth {
+        admin $2y$14$UNITTESTbcrypthashvalue000000000000000000000000000000
+    }
+}
+EOF
+    caddy_adapt_gate_run "#1037 collision check" "$target"
+    if [ "$CADDY_GATE_CLASS" = reject ] && grep -qF "parsing caddyfile tokens for 'bind'" "$CADDY_GATE_ERR"; then
+        echo "  ✓ parser rejects a bind/basic_auth directive collision"
         return 0
     fi
-    while :; do
-        err="$CADDY_TEST_TMP/gate-adapt.$attempt"
-        rc=0
-        adapted="$("$CADDY_TEST_DOCKER" run --rm -i "$CADDY_TEST_IMAGE" \
-            caddy adapt --config - --adapter caddyfile <"$target" 2>"$err")" || rc=$?
-        class="$(caddy_adapt_gate_classify "$rc" "$err")"
-        if [ "$class" = adapt ] && [ -z "$adapted" ]; then
-            class=reject
-        fi
-        if [ "$class" = adapt ]; then
-            printf '%s\n' "$target" >>"$CADDY_TEST_ADAPT_LOG"
-            return 0
-        fi
-        {
-            printf 'caddy adapt of %s: exit %s, class %s, attempt %s\n' "$target" "$rc" "$class" "$attempt"
-            sed -n '1,40p' "$err"
-        } >>"$CADDY_TEST_STDERR_LOG"
-        if [ "$class" = reject ]; then
-            printf '%s\n' "$target" >>"$CADDY_TEST_FAILURE_LOG"
-            return 1
-        fi
-        if [ "$attempt" -ge "${CADDY_TEST_GATE_RUN_ATTEMPTS:-2}" ]; then
-            printf '%s\n' "$target" >>"$CADDY_TEST_UNCHECKED_LOG"
-            printf '%s: docker could not run the pinned image (exit %s)\n' "$target" "$rc" >>"$CADDY_TEST_ENV_LOG"
-            return 0
-        fi
-        attempt=$((attempt + 1))
-    done
+    if [ "$CADDY_GATE_CLASS" = adapt ]; then
+        echo "FAIL: Caddy accepted the bind/basic_auth directive collision" >&2
+    else
+        caddy_adapt_gate_diagnostic "FAIL: the #1037 collision check did not get the expected Caddy rejection ($CADDY_GATE_CLASS, exit $CADDY_GATE_RC)" "$CADDY_GATE_ERR" >&2
+    fi
+    return 1
 }
 
 caddy_adapt_gate_line_count() {
@@ -84,25 +111,18 @@ caddy_adapt_gate_line_count() {
 }
 
 caddy_adapt_gate_count_gate() {
-    local attempted adapted failed unchecked
+    local attempted adapted
     attempted="$(caddy_adapt_gate_line_count "$CADDY_TEST_ATTEMPT_LOG")"
     adapted="$(caddy_adapt_gate_line_count "$CADDY_TEST_ADAPT_LOG")"
-    failed="$(caddy_adapt_gate_line_count "$CADDY_TEST_FAILURE_LOG")"
-    unchecked="$(caddy_adapt_gate_line_count "$CADDY_TEST_UNCHECKED_LOG")"
-    if [ "$attempted" -gt 0 ] && [ "$attempted" -eq "$adapted" ] &&
-        [ "$failed" -eq 0 ] && [ "$unchecked" -eq 0 ]; then
+    if [ "$attempted" -gt 0 ] && [ "$attempted" -eq "$adapted" ]; then
         echo "  ✓ Caddy adapted all $adapted Caddyfiles generated by the existing render scenarios"
         return 0
     fi
-    echo "FAIL: Caddy adapted $adapted of $attempted generated files ($failed rejected, $unchecked unchecked)" >&2
+    echo "FAIL: Caddy adapted $adapted of $attempted generated files" >&2
     return 1
 }
 
 caddy_adapt_gate_install_override() {
-    if [ "${CADDY_TEST_GATE_INSTALLED:-0}" = 1 ]; then
-        return 0
-    fi
-    CADDY_TEST_GATE_INSTALLED=1
     eval "$(declare -f generate_caddyfile | sed '1s/generate_caddyfile/_generate_caddyfile_unchecked/')"
     generate_caddyfile() {
         local target="${1:-Caddyfile}"

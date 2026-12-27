@@ -34,47 +34,22 @@ CADDY_TEST_DOCKER="$(command -v docker)"
 export CADDY_TEST_DOCKER
 export CADDY_TEST_IMAGE="$CADDY_IMAGE" CADDY_TEST_TMP="$TMP"
 export CADDY_TEST_ATTEMPT_LOG="$TMP/attempted.log" CADDY_TEST_ADAPT_LOG="$TMP/adapted.log"
-export CADDY_TEST_FAILURE_LOG="$TMP/failed.log" CADDY_TEST_UNCHECKED_LOG="$TMP/unchecked.log"
-export CADDY_TEST_ENV_LOG="$TMP/environment.log" CADDY_TEST_STDERR_LOG="$TMP/adapt-stderr.log"
+export CADDY_TEST_DIAGNOSTIC_LOG="$TMP/diagnostic.log"
 : >"$CADDY_TEST_ATTEMPT_LOG"
 : >"$CADDY_TEST_ADAPT_LOG"
-: >"$CADDY_TEST_FAILURE_LOG"
-: >"$CADDY_TEST_UNCHECKED_LOG"
-: >"$CADDY_TEST_ENV_LOG"
-: >"$CADDY_TEST_STDERR_LOG"
+: >"$CADDY_TEST_DIAGNOSTIC_LOG"
 
 caddy_adapt_gate_prepare || {
     echo "FAIL: the Caddyfile parser gate could not acquire the pinned Caddy image" >&2
-    sed -n '1,60p' "$CADDY_TEST_STDERR_LOG" >&2
+    cat "$CADDY_TEST_DIAGNOSTIC_LOG" >&2
     exit 1
 }
 
 echo "== generated Caddyfiles parse with the shipped Caddy =="
-
-cat >"$TMP/invalid.caddyfile" <<'EOF'
-https://example.invalid {
-    bind 127.0.0.1    basic_auth {
-        admin $2y$14$UNITTESTbcrypthashvalue000000000000000000000000000000
-    }
+caddy_adapt_gate_collision_check || {
+    cat "$CADDY_TEST_DIAGNOSTIC_LOG" >&2
+    exit 1
 }
-EOF
-invalid_rc=0
-docker run --rm -i "$CADDY_IMAGE" caddy adapt --config - --adapter caddyfile \
-    <"$TMP/invalid.caddyfile" >"$TMP/invalid.json" 2>"$TMP/invalid.err" || invalid_rc=$?
-invalid_class="$(caddy_adapt_gate_classify "$invalid_rc" "$TMP/invalid.err")"
-case "$invalid_class" in
-runtime)
-    echo "FAIL: the #1037 collision check never reached Caddy (exit $invalid_rc)" >&2
-    sed -n '1,40p' "$TMP/invalid.err" >&2
-    exit 1
-    ;;
-adapt)
-    echo "FAIL: Caddy accepted the bind/basic_auth directive collision" >&2
-    sed -n '1,40p' "$TMP/invalid.json" >&2
-    exit 1
-    ;;
-esac
-echo "  ✓ parser rejects a bind/basic_auth directive collision"
 
 STACK_WITH_ADAPT="$TMP/pithead-with-caddy-adapt"
 cp "$ROOT/pithead" "$STACK_WITH_ADAPT"
@@ -105,17 +80,15 @@ run_suite "$ROOT/tests/stack/dashboard/test-dashboard-login.sh" || ((suite_failu
 run_suite "$ROOT/tests/stack/appliance/test-appliance-caddyfile-optional-env.sh" || ((suite_failures += 1))
 run_suite "$ROOT/tests/stack/appliance/test-appliance-identity.sh" || ((suite_failures += 1))
 
-caddy_adapt_gate_dump() {
-    sed -n '1,120p' "$CADDY_TEST_STDERR_LOG" >&2
-    sed -n '1,40p' "$CADDY_TEST_ENV_LOG" >&2
-}
-
+gate_rc=0
 if [ "$suite_failures" -ne 0 ]; then
     echo "FAIL: $suite_failures existing Caddyfile render suite(s) failed" >&2
-    caddy_adapt_gate_dump
-    exit 1
+    gate_rc=1
 fi
-if ! caddy_adapt_gate_count_gate; then
-    caddy_adapt_gate_dump
-    exit 1
+caddy_adapt_gate_count_gate || gate_rc=1
+if [ -s "$CADDY_TEST_DIAGNOSTIC_LOG" ]; then
+    echo "--- docker and Caddy diagnostics ---" >&2
+    cat "$CADDY_TEST_DIAGNOSTIC_LOG" >&2
+    echo "--- end diagnostics ---" >&2
 fi
+exit "$gate_rc"
