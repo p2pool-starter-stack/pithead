@@ -141,11 +141,12 @@ bundle_redact_log() {
     local xmr_shape
     xmr_shape="s/(^|[^0-9A-Za-z])([48]${b58}{94}(${b58}{11})?)([^0-9A-Za-z]|\$)/\1[redacted-address]\4/g"
     local name='([A-Za-z0-9_]*(PASSWORD|PASSWD|SECRET|TOKEN|TOKENS|LOGIN|USERNAME|USER|KEY|WALLET|WALLET_ADDRESS|PING_URL|EXPLORER_URL|NTFY_URL|WEBHOOK_URLS|HASH_B64|PW_FP|DONOR_ID|SOURCE))='
-    local json='^[[:space:]]*(["{]|\[["{[])'
+    local str='"([^"\\]|\\.)*"'
+    local json="^[[:space:]]*([{[]|$str)([][{}:,.+[:space:]0-9-]|[0-9][eE][+-]?[0-9]|true|false|null|$str)*\$"
     LC_ALL=C sed -E \
         -e "s/$name"'([^"\\]|\\.)*/\1=[redacted]/g' \
         -e "/$json/!s/$name"'.*/\1=[redacted]/' \
-        -e "/$json/s/$name"'\[redacted\]"[^]},:[:space:]].*/\1=[redacted]/' \
+        -e "/$json/s/$name"'\[redacted\]"[[:space:]]*[^]},:[:space:]].*/\1=[redacted]/' \
         -e 's/(--rpc-login|--http-access-token|--tls-fingerprint)[= ][^ ]+/\1 [redacted]/g' \
         -e 's/(--wallet[ =])[^-[:space:]][^[:space:]]*/\1[redacted-address]/g' \
         -e 's/(--merge-mine[ =][^[:space:]]+[[:space:]]+)[^-[:space:]][^[:space:]]*/\1[redacted-address]/g' \

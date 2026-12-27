@@ -352,6 +352,11 @@ assert_eq "a value after an invalid UTF-8 byte is redacted, and the next line st
 for _line in '"x" A_KEY="hunter2" tail' '{ argv[]=podman run -e A_KEY="hunter2 x" img ; }' '[{"a":"x"}] A_KEY="hunter2"'; do
     body_redacted "a quoted value on a line that only starts like JSON is redacted" "$_line" "hunter2"
 done
+for _line in '"x" A_KEY=" hunter2"' '{ x } KEY=":hunter2"' '{ argv[]=podman run -e A_KEY=",hunter2" img ; }' \
+    '{"a":"b"} KEY=hun" ter2' '{"a":"b"} KEY="]hunter2"' '"x" A_KEY="}hunter2"' '"run -e A_KEY=" 123456" img"'; do
+    OUT="$(printf '%s\n' "$_line" | brl)"
+    assert_eq "a line that is not JSON is hidden from NAME= to its end" "$OUT" "${_line%%KEY=*}KEY=[redacted]"
+done
 body_redacted "a NAME=VALUE pair after a non-word character is redacted" "(DB_PASSWORD=s3cr3tPw)" "s3cr3tPw"
 
 echo "== unit: a redacted NAME=VALUE pair leaves the doctor report parseable (#4888) =="
@@ -360,7 +365,7 @@ assert_eq "a compact JSON string keeps its closing quote and brace" "$OUT" '{"ms
 assert_eq "a JSON list entry keeps its closing quote and bracket" "$(printf '["KEY=hunter2"]\n' | brl)" '["KEY=[redacted]"]'
 assert_eq "a quote inside a plain-text value does not end the masking" "$(printf 'svc: {"a":1} KEY=hunter2"x\n' | brl)" 'svc: {"a":1} KEY=[redacted]'
 assert_eq "a log level in square brackets is not taken for JSON" "$(printf '[info] KEY=hunter2"x\n' | brl)" '[info] KEY=[redacted]'
-for _json in '{"warn":"missing /srv/SOURCE=hunter2","ok":true}' '["PATH=/bin","KEY=hunter2 \"x","ok"]' '{"env":["A_KEY=hunter2","B=1","C_TOKEN=hunter2"],"ok":true}' '[{"a":"KEY=hunter2"},"ok"]' '[["KEY=hunter2"],"ok"]'; do
+for _json in '{"warn":"missing /srv/SOURCE=hunter2","ok":true}' '["PATH=/bin","KEY=hunter2 \"x","ok"]' '{"env":["A_KEY=hunter2","B=1","C_TOKEN=hunter2"],"ok":true}' '[{"a":"KEY=hunter2"},"ok"]' '[["KEY=hunter2"],"ok"]' '[1,"KEY=hunter2","ok"]' '[true,null,-1.5e+3,"KEY=hunter2","ok"]'; do
     OUT="$(printf '%s\n' "$_json" | brl)"
     assert_eq "a one-line JSON record keeps every other field" \
         "$(printf '%s' "$OUT" | jq -c 'tojson | [contains("hunter2"), contains("ok")]' 2>&1)" "[false,true]"
