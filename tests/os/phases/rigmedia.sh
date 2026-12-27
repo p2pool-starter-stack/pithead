@@ -97,11 +97,21 @@ _rigmedia_fail_cleanup() { # <target> — retain a stopped inspectable guest und
     _rigmedia_remove_target "$1"
 }
 
+_rigmedia_preserve_console() {
+    [ -f "$SERIAL.failed" ] || [ ! -s "$SERIAL" ] || cp "$SERIAL" "$SERIAL.failed" 2>/dev/null
+}
+
 phase_rigmedia() {
     info "phase: rigmedia (M14, #1829 — a rig that boots the stick and never installs)"
     local failed_before=$FAIL
     _rigmedia_cycle with-internal
-    [ "$KEEP" -eq 0 ] || [ "$FAIL" -eq "$failed_before" ] || return 0
+    if [ "$FAIL" -ne "$failed_before" ]; then
+        _rigmedia_preserve_console
+    fi
+    if [ "$KEEP" -eq 1 ] && [ "$FAIL" -ne "$failed_before" ]; then
+        info "rigmedia cycle: stick-only skipped (--keep retains the failed with-internal cycle for inspection)"
+        return 0
+    fi
     _rigmedia_cycle stick-only
 }
 

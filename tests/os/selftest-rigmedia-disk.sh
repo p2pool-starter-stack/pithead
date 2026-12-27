@@ -212,27 +212,100 @@ done
 
 (
     FAIL=0 KEEP=0 cycles=""
-    info() { :; }
+    info() { printf '%s\n' "$*" >>"$scratch/info.log"; }
     _rigmedia_cycle() {
         cycles+="$1 "
+        if [ "$1" = with-internal ]; then
+            printf 'first console\n' >"$SERIAL"
+        else
+            : >"$SERIAL"
+            printf 'second console\n' >"$SERIAL"
+        fi
         FAIL=$((FAIL + ${RIGMEDIA_SELFTEST_FAILS:-0}))
         return "${RIGMEDIA_SELFTEST_RC:-0}"
     }
+    SERIAL="$scratch/serial"
+    rm -f "$SERIAL.failed" "$scratch/info.log"
     phase_rigmedia
     [ "$cycles" = "with-internal stick-only " ] || exit 1
+    [ ! -f "$SERIAL.failed" ] || exit 1
     cycles="" KEEP=1 RIGMEDIA_SELFTEST_FAILS=0
     phase_rigmedia
     [ "$cycles" = "with-internal stick-only " ] || exit 1
     cycles="" KEEP=0 RIGMEDIA_SELFTEST_FAILS=1
     phase_rigmedia
     [ "$cycles" = "with-internal stick-only " ] || exit 1
+    [ "$(cat "$SERIAL.failed")" = "first console" ] || exit 1
     cycles="" KEEP=1 RIGMEDIA_SELFTEST_FAILS=1
+    : >"$scratch/info.log"
     phase_rigmedia
     [ "$cycles" = "with-internal " ] || exit 1
+    grep -q 'rigmedia cycle: stick-only skipped' "$scratch/info.log" || exit 1
     cycles="" KEEP=0 RIGMEDIA_SELFTEST_FAILS=1 RIGMEDIA_SELFTEST_RC=1
     phase_rigmedia
     [ "$cycles" = "with-internal stick-only " ]
 ) || fail "phase cycle order"
+
+(
+    FAIL=0 KEEP=0 ip="" calls=""
+    info() { :; }
+    ok() { :; }
+    bad() {
+        printf 'bad: %s\n' "$1" >&2
+        return 1
+    }
+    SERIAL="$scratch/cycle-serial"
+    DISK="$scratch/cycle-disk"
+    VM="rigmedia-selftest"
+    _build_image() { printf '%s\n' /fake.img; }
+    vm_destroy_or_refuse() { :; }
+    _rigmedia_stage_image() { :; }
+    qemu-img() { :; }
+    rigmedia_disk_prepare() { calls+="prepare "; }
+    _rigmedia_before_hash_or_cleanup() { RIGMEDIA_HASH=before; }
+    _rigmedia_after_hash_or_cleanup() { RIGMEDIA_HASH=after; }
+    _rigmedia_remove_target() { :; }
+    kvm_preflight() { :; }
+    virt-install() { :; }
+    _wait_dhcp_ip() { ip=127.0.0.1; }
+    _wait_ssh() { printf 'pit-ABC123\n' >"$SERIAL"; }
+    rigmedia_disk_rows() { calls+="disk-rows:$1:$2 "; }
+    rigmedia_disk_repart_rows() { calls+="repart-rows "; }
+    _wait_setup_page() { :; }
+    curl() {
+        local arg prev="" url="" jar=""
+        for arg in "$@"; do
+            [ "$prev" = -c ] && jar=$arg
+            case "$arg" in https://*) url=$arg ;; esac
+            prev=$arg
+        done
+        case "$url" in
+        */auth) printf 'wizard_session\n' >>"$jar" ;;
+        */api/handoff) printf '{"worker":{}}' ;;
+        */submit | */handoff-ack) printf '200' ;;
+        esac
+        return 0
+    }
+    _rig_mining_up() { :; }
+    _ssh() { :; }
+    _rigmedia_containers_or_cleanup() { RIGMEDIA_CONTAINERS=""; }
+    _rigmedia_journal_or_cleanup() { RIGMEDIA_JOURNAL=1; }
+    _reboot_wait() { :; }
+    rigmedia_update_leg() { calls+="update-leg "; }
+    _rigmedia_quiesce_or_cleanup() { :; }
+    rigmedia_disk_hash_verdict() { calls+="hash-verdict:$1:$2 "; }
+    _rigmedia_cycle with-internal
+    [ "$calls" = "prepare disk-rows:with-internal:first boot repart-rows update-leg disk-rows:with-internal:after the update and reboot cycle hash-verdict:before:after " ] || {
+        printf 'unexpected cycle calls: %s\n' "$calls" >&2
+        exit 1
+    }
+    calls=""
+    _rigmedia_cycle stick-only
+    [ "$calls" = "disk-rows:stick-only:first boot repart-rows update-leg disk-rows:stick-only:after the update and reboot cycle " ] || {
+        printf 'unexpected stick-only cycle calls: %s\n' "$calls" >&2
+        exit 1
+    }
+) || fail "cycle disk and hash calls"
 
 [ "$failures" -eq 0 ] || exit 1
 echo "rigmedia-disk: PASS"

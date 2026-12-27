@@ -29,10 +29,6 @@
 #           #2062's `stack` phase boots), the rig re-pointed at its stratum, and BOTH the rig's own
 #           worker and the coordinator's built-in miner showing an accepted share on
 #           /api/state — a bench with no reserved node counts it a `missing` leg skip.
-#   rigmedia (M14, #1829/#2069) boot the image as removable media, same as install's first leg,
-#           beside a blank internal disk that must stay untouched; answer "RigForge" and never
-#           install. Mines from the stick, no containers, volatile journald, an unaided reboot
-#           returns it mining, and the blank disk is still blank.
 #   media   physical-presence config channel (#786 sub-issue D): a removable stick applied at boot
 #           shows its exact diff on the console, counts down, applies, and consumes itself; pulling
 #           it mid-countdown cancels the change. A minimal stick (#965) changes only what it names;
@@ -214,7 +210,16 @@ while [ $# -gt 0 ]; do
         ;;
     -h | --help)
         printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|recovery|all]\n'
-        sed -n '2,60p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,56p' "$0" | sed 's/^# \{0,1\}//' | awk '
+            /^  media / {
+                print "  rigmedia (M14, #1829/#2069) boot the image as removable media, same as install'\''s first leg,"
+                print "          and never install. One cycle runs twice: beside a seeded internal disk holding an"
+                print "          existing OS and ESP, whose sha256 must stay byte-identical through the wizard, mining,"
+                print "          a reboot and the stick update, and then with the stick as the only disk. Both cycles"
+                print "          mine from the stick, run no containers, keep journald volatile, return mining unaided"
+                print "          after a reboot, and repart and the update name only the stick."
+            }
+            { print }'
         exit 0
         ;;
     *)
