@@ -4,7 +4,7 @@ rig_update_pending() {
     local f
     f=$(rig_update_state_file)
     [ -f "$f" ] || return 0
-    jq -r 'select(.state == "pending") | .to // empty' "$f" 2>/dev/null || true
+    jq -r 'select(.state == "pending" or .state == "installed") | .to // empty' "$f" 2>/dev/null || true
 }
 
 rig_update_state_write() {
@@ -24,7 +24,7 @@ rig_update_keeps_verdict() {
     local f
     f=$(rig_update_state_file)
     [ -f "$f" ] || return 1
-    jq -e '.state == "pending" or .state == "rolled_back"' "$f" >/dev/null 2>&1
+    jq -e '.state == "pending" or .state == "installed" or .state == "rolled_back" or .state == "interrupted"' "$f" >/dev/null 2>&1
 }
 
 rig_update_refuse() {
@@ -308,7 +308,8 @@ rig_update_install() {
         rig_update_refuse "${reason:-the bundle could not be verified — nothing was installed.}" "$target"
     fi
     printf 'rig-update: %s verified against this machine release keyring — writing it to the spare slot\n' "$RIG_TAG"
-    if ! rig_update_state_write pending "$(os_running_version)" "$target" ""; then
+    if ! rm -f "$(rig_update_state_file).installed" ||
+        ! rig_update_state_write pending "$(os_running_version)" "$target" ""; then
         rig_update_cleanup
         error "the update status file could not be written — nothing was installed and the rig was not rebooted."
     fi
@@ -327,6 +328,8 @@ rig_update_install() {
         rig_update_state_write refused "$(os_running_version)" "$target" "$reason" || true
         error "$reason"
     fi
+    printf '%s\n' "$target" >"$(rig_update_state_file).installed" || true
+    rig_update_state_write installed "$(os_running_version)" "$target" "" || true
     rig_update_cleanup
     sync
     printf 'rig-update: v%s is written to the spare slot — rebooting now to boot it\n' "$target"
@@ -335,36 +338,43 @@ rig_update_install() {
 }
 
 rig_update_boot_record() {
-    local f to from now tmp
+    local f state to from now tmp reason echo_line verdict
     rm -f "$(os_update_staging_dir)"/pithead-os-*.raucb "$(os_update_staging_dir)"/*.partial
     f=$(rig_update_state_file)
     [ -f "$f" ] || return 0
     command -v jq >/dev/null 2>&1 || return 0
-    to=$(jq -r 'select(.state == "pending") | .to // empty' "$f" 2>/dev/null) || to=""
+    state=$(jq -r 'select(.state == "pending" or .state == "installed") | .state // empty' "$f" 2>/dev/null) || state=""
+    [ -n "$state" ] || return 0
+    to=$(jq -r '.to // empty' "$f" 2>/dev/null) || to=""
     [ -n "$to" ] || return 0
+    if [ "$state" = "pending" ] && [ "$(cat "$f.installed" 2>/dev/null)" = "$to" ]; then state=installed; fi
     from=$(jq -r '.from // ""' "$f" 2>/dev/null) || from=""
     now=$(date +%s)
     tmp="$f.tmp"
     if [ "$to" = "$(os_running_version)" ]; then
-        if jq -n --arg fr "$from" --arg t "$to" --argjson ts "$now" \
-            '{state:"updated",from:$fr,to:$t,ts:$ts}' >"$tmp" 2>/dev/null; then
+        if jq -n --arg fr "$from" --arg t "$to" --argjson ts "$now" '{state:"updated",from:$fr,to:$t,ts:$ts}' >"$tmp" 2>/dev/null; then
             mv -f "$tmp" "$f"
+            rm -f "$f.installed"
             echo "pithead-boot: the rig's update to v$to booted with the miner up — verdict updated"
-        else
-            rm -f "$tmp"
-        fi
+        else rm -f "$tmp"; fi
         return 0
     fi
     rauc status mark-bad other >/dev/null 2>&1 || true
     sync
-    if jq -n --arg fr "$from" --arg t "$to" --argjson ts "$now" \
-        '{state:"rolled_back",from:$fr,to:$t,ts:$ts,reason:"the miner never came up on the updated slot — the bootloader fell back"}' \
-        >"$tmp" 2>/dev/null; then
-        mv -f "$tmp" "$f"
-        echo "pithead-boot: the rig's v$to update never committed — this boot runs the previous version, the failed slot is marked bad and the verdict recorded"
+    if [ "$state" = "installed" ]; then
+        verdict=rolled_back
+        reason="the miner never came up on the updated slot — the bootloader fell back"
+        echo_line="pithead-boot: the rig's v$to update never committed — this boot runs the previous version, the failed slot is marked bad and the verdict recorded"
     else
-        rm -f "$tmp"
+        verdict=interrupted
+        reason="the update to v$to did not finish — this boot runs the previous version"
+        echo_line="pithead-boot: the rig's v$to update did not finish — this boot runs the previous version, the slot is marked bad and the verdict recorded"
     fi
+    if jq -n --arg fr "$from" --arg t "$to" --arg r "$reason" --arg st "$verdict" --argjson ts "$now" '{state:$st,from:$fr,to:$t,ts:$ts,reason:$r}' >"$tmp" 2>/dev/null; then
+        mv -f "$tmp" "$f"
+        rm -f "$f.installed"
+        echo "$echo_line"
+    else rm -f "$tmp"; fi
     return 0
 }
 
