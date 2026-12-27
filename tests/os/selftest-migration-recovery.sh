@@ -265,14 +265,14 @@ tari_container=$(awk '$0 == "  tari:" {service=1} service && /container_name:/ {
     _ssh() {
         case "$1" in
         *'podman inspect'*) printf 'p2pool running healthy\nxmrig-proxy exited\nactive\n{"monero":"remote","tari":"remote"}\nrestore-snapshot-present\n' ;;
-        *'podman exec'*) printf 'ready 7 42\n' ;;
+        *'podman exec'*) printf 'not-ready {"synchronized":false}\n' && return 1 ;;
         *) fail "unexpected deadline-evidence query: $1" ;;
         esac
     }
     out=$(migration_mining_deadline_evidence 100)
     grep -q 'post-commit mining deadline' <<<"$out" || fail 'mining deadline evidence has no header'
     grep -q 'xmrig-proxy exited' <<<"$out" || fail 'mining deadline evidence lost service state'
-    grep -q 'readiness sample at deadline: ready 7 42' <<<"$out" || fail 'mining deadline evidence lost readiness sample'
+    grep -q 'readiness sample at deadline: not-ready {"synchronized":false}' <<<"$out" || fail 'mining deadline evidence lost readiness sample'
 )
 for missing in none candidate commit hold claim stopped startup startup_monerod startup_tari marker fallback_fail remote_fail wait_fail; do
     (

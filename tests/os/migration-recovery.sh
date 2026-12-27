@@ -116,7 +116,7 @@ if test -e /data/pithead/data/control/.os1966-original-config.json; then echo re
         tr -d '\r\033' | os_redact_addr | sed 's/^/     · /'
     local payload sample
     payload=$(base64 <"$SCRIPT_DIR/migration-readiness.py" | tr -d '\n')
-    sample=$(SSH_TIMEOUT=20 _ssh "printf %s '$payload' | base64 -d | podman exec -i dashboard python3 - '$1'" 2>/dev/null) || sample=""
+    sample=$(SSH_TIMEOUT=20 _ssh "printf %s '$payload' | base64 -d | podman exec -i dashboard python3 - '$1'" 2>/dev/null) || :
     printf '     · readiness sample at deadline: %s\n' "${sample:-unavailable}"
 }
 
