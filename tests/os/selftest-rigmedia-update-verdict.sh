@@ -2,10 +2,15 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HERE/../.." || exit 1
+# shellcheck source=tests/os/rig-update-channel-check.sh
+source "$HERE/rig-update-channel-check.sh"
+CHANNEL_CHECK_ATTEMPTS=4
 # shellcheck source=tests/os/rigmedia-update-leg.sh
 source "$HERE/rigmedia-update-leg.sh"
 # shellcheck source=tests/os/aged-version.sh
 source "$HERE/aged-version.sh"
+guest_version=$(tr -d ' \t\r\n' <VERSION)
+guest_aged=$(aged_version "$guest_version")
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 cases=0
@@ -120,11 +125,11 @@ tor_now() {
 _ssh() {
     local cmd="$*"
     case "$cmd" in
-    'cat /data/pithead/VERSION') [ "$SCEN" = version-unreadable ] || printf '2.0.4\n' ;;
+    'cat /data/pithead/VERSION') [ "$SCEN" = version-unreadable ] || printf '%s\n' "$guest_version" ;;
     "printf 'http://"*) printf '%s\n' "$cmd" >"$scratch/seam" ;;
-    "printf '%s\n' '2.0.3'"*) printf '2.0.3' >"$scratch/version" ;;
-    "printf '%s\n' '2.0.4'"*)
-        printf '2.0.4' >"$scratch/version"
+    "printf '%s\n' '$guest_aged'"*) printf '%s' "$guest_aged" >"$scratch/version" ;;
+    "printf '%s\n' '$guest_version'"*)
+        printf '%s' "$guest_version" >"$scratch/version"
         printf 'restored\n' >>"$scratch/restore"
         ;;
     'rm -f /data/pithead/os-update-test-base')
@@ -137,11 +142,23 @@ _ssh() {
     *"rig-update check"*"os-update-test-base"*) : ;;
     'rm -f /data/pithead/os-update-test-base &&'*"rig-update check"*)
         : >"$scratch/fetched"
-        [ "$SCEN" = fetch-fails ] && printf 'rig-update: the release channel could not be read\n' || printf 'rig-update: running v2.0.4, release channel offers v2.0.4 (1 bytes)\n'
+        printf 'x\n' >>"$scratch/fetches"
+        case "$SCEN" in
+        fetch-fails) printf 'rig-update: the release channel could not be read\n' ;;
+        fetch-refused-always) printf 'the update channel answered HTTP 403 — nothing was changed\n' ;;
+        fetch-refused-once)
+            if [ "$(wc -l <"$scratch/fetches")" -eq 1 ]; then
+                printf 'the update channel answered HTTP 429 — nothing was changed\n'
+            else
+                printf 'rig-update: running v%s, release channel offers v%s (1 bytes)\n' "$guest_version" "$guest_version"
+            fi
+            ;;
+        *) printf 'rig-update: running v%s, release channel offers v%s (1 bytes)\n' "$guest_version" "$guest_version" ;;
+        esac
         ;;
     *"rig-update check"*)
         : >"$scratch/checked"
-        printf 'rig-update: running v2.0.3, release channel offers v%s (12 bytes) — nothing installed.\n' "$(tr -d ' \t\r\n' <VERSION)"
+        printf 'rig-update: running v%s, release channel offers v%s (12 bytes) — nothing installed.\n' "$guest_aged" "$guest_version"
         ;;
     *"rig-update install"*)
         [ "$SCEN" = slot-unchanged ] || printf 'B' >"$scratch/slot"
@@ -173,7 +190,7 @@ guest_seed() {
 }
 run_leg() {
     SCEN=$1
-    rm -rf "$scratch/rows" "$scratch/fetched" "$scratch/fail-cleanup" "$scratch/restore" "$scratch/seam" "$scratch/checked" "$scratch/unexpected" "$scratch/server.pid"
+    rm -rf "$scratch/rows" "$scratch/fetched" "$scratch/fail-cleanup" "$scratch/restore" "$scratch/seam" "$scratch/checked" "$scratch/unexpected" "$scratch/server.pid" "$scratch/fetches"
     printf 'A' >"$scratch/slot"
     printf '0' >"$scratch/phase"
     guest_seed "$scratch/guest.0"
@@ -188,7 +205,7 @@ run_leg() {
     config-empty) : >"$after/$config_rel" ;;
     config-missing) rm "$after/$config_rel" ;;
     esac
-    rigmedia_update_leg "$scratch/target.img" >/dev/null 2>&1
+    rigmedia_update_leg "$scratch/target.img" >/dev/null 2>"$scratch/stderr"
     LEG_RC=$?
     cases=$((cases + 1))
 }
@@ -205,7 +222,7 @@ want_no_row() {
 want_clean() {
     cases=$((cases + 1))
     [ ! -e "$scratch/seam" ] || fail "$1: the seam file was left on the guest"
-    [ "$(cat "$scratch/version" 2>/dev/null)" = "2.0.4" ] || fail "$1: the aged VERSION was not restored"
+    [ "$(cat "$scratch/version" 2>/dev/null)" = "$guest_version" ] || fail "$1: the aged VERSION was not restored"
     if [ -f "$scratch/server.pid" ] && kill -0 "$(cat "$scratch/server.pid")" 2>/dev/null; then
         kill "$(cat "$scratch/server.pid")" 2>/dev/null
         fail "$1: the release server was left running"
@@ -253,6 +270,18 @@ want_row tor-after-fetch '^bad: Tor kept running after the fetch'
 
 run_leg fetch-fails
 want_row fetch-fails '^bad: the Tor check did not report the channel'
+
+run_leg fetch-refused-once
+want_no_row fetch-refused-once '^bad:'
+want_row fetch-refused-once '^ok: rig-update check on the stick reads the real release channel over Tor'
+cases=$((cases + 1))
+grep -q 'the channel refused 1 attempt(s) before answering' "$scratch/stderr" || fail "fetch-refused-once: the refusal count was not recorded"
+
+run_leg fetch-refused-always
+want_row fetch-refused-always '^bad: the external release channel refused all 4 Tor attempts'
+want_no_row fetch-refused-always '^ok: rig-update check on the stick reads the real release channel'
+cases=$((cases + 1))
+[ "$(wc -l <"$scratch/fetches")" -eq 4 ] || fail "fetch-refused-always: the check did not stop at 4 attempts"
 
 run_leg marker-old
 want_row marker-old '^bad: expected marker v2 on the new slot'

@@ -134,7 +134,8 @@ boots (`rauc.slot` flips), `rig-update.json` settles `updated`, the new slot sel
 mines on it through a second boot, and an identity snapshot (role, `rig.json`, access token,
 miner token as digests, and the minted `rig_id` in RigForge's config) is unchanged. No Tor runs before the check,
 after the check or after the update, and a final check without the seam reads the real release
-channel over Tor and finds Tor stopped afterwards. The leg drives the verb, not the RigForge
+channel over Tor, with up to four attempts while the answer is HTTP 403 or 429, and finds Tor stopped
+afterwards. The leg drives the verb, not the RigForge
 token API (rigforge#684 is not landed). The two rig-id rows fail for an absent, replaced or
 unreadable id.
 Still manual: reaching the wizard again via the bootloader path (#1318) on a stick-run rig, and stick wear, firmware and wall-clock on real
