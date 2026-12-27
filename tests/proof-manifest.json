@@ -1245,6 +1245,7 @@
             "local_node_login_runtime_verdict",
             "log",
             "m10_height_verdict",
+            "migration_mining_deadline_evidence",
             "migration_old_commit_valid",
             "migration_prepare_old",
             "migration_release_deadline_evidence",
