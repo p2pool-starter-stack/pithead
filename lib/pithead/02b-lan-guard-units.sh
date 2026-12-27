@@ -167,7 +167,10 @@ start_lan_guard_hold() {
         warn "lan-guard:hold-start-failed — could not start $LAN_GUARD_HOLD_UNIT; a Docker restart will not bring the nodes back until it runs."
 }
 
-# Write and enable <unit> with <text>, or leave it when it already matches and is enabled.
+install_lan_guard_units() {
+    install_lan_guard_unit "$1" "$LAN_GUARD_BOOT_UNIT" "$2" && install_lan_guard_unit "$1" "$LAN_GUARD_HOLD_UNIT" "$3"
+}
+
 install_lan_guard_unit() { # <unit dir> <unit> <text>
     if [ "$(cat "$1/$2" 2>/dev/null)" = "$3" ] && systemctl is-enabled "$2" >/dev/null 2>&1; then
         return 0
@@ -186,11 +189,9 @@ provision_lan_guard_boot_unit() { # <port>...
         c=$(lan_guard_container "$p")
         [[ " ${containers[*]} " == *" $c "* ]] || containers+=("$c")
     done
-    # The marker path goes into a unit command line: only a plain path, or no unit (loopback).
     [[ "$PWD" =~ ^[A-Za-z0-9._/-]+$ ]] || return 1
-    install_lan_guard_unit "$unit_dir" "$LAN_GUARD_BOOT_UNIT" "$(render_lan_guard_boot_unit "$ipt" "$PWD/$LAN_GUARD_MARKER" "$@")" &&
-        install_lan_guard_unit "$unit_dir" "$LAN_GUARD_HOLD_UNIT" "$(render_lan_guard_hold_unit "$docker" "$ipt" "$@")" ||
-        return 1
+    boot_unit_locked install_lan_guard_units "$unit_dir" "$(render_lan_guard_boot_unit "$ipt" "$PWD/$LAN_GUARD_MARKER" "$@")" \
+        "$(render_lan_guard_hold_unit "$docker" "$ipt" "$@")" || return 1
     systemctl is-active --quiet "$LAN_GUARD_BOOT_UNIT" || sudo systemctl start "$LAN_GUARD_BOOT_UNIT" >/dev/null 2>&1 || return 1
     for c in "${containers[@]}"; do
         if [ "$c" = tari ]; then export TARI_RESTART=no; else export MONERO_RESTART=no; fi
@@ -198,31 +199,32 @@ provision_lan_guard_boot_unit() { # <port>...
     log "At boot, ${containers[*]} start only once the LAN-only source rule is back ($LAN_GUARD_HOLD_UNIT); Docker does not restart them; after a crash $LAN_GUARD_CHECK_TIMER does, within 2 minutes, while the rule is live."
 }
 
-# Disable and delete both units (switches off, uninstall); 1 if a step fails or a unit or want stays.
-remove_lan_guard_boot_unit() {
-    local unit_dir lg_unit lg_removed=0 lg_foreign=0 lg_keep="" rc=0
+remove_lan_guard_boot_unit() { boot_unit_locked delete_lan_guard_boot_units; }
+
+delete_lan_guard_boot_units() {
+    local unit_dir lg_unit lg_wants="" lg_kept lg_removable=() lg_removed=0 rc=0
     unit_dir=$(control_unit_dir)
     for lg_unit in "$LAN_GUARD_HOLD_UNIT" "$LAN_GUARD_BOOT_UNIT"; do
-        [ -e "$unit_dir/$lg_unit" ] || continue
-        if boot_unit_foreign "$unit_dir/$lg_unit"; then
-            lg_foreign=1
-            lg_keep+=" $lg_unit"
-            log "Keeping $lg_unit: it belongs to another checkout ($(boot_unit_owner_dir "$unit_dir/$lg_unit")) that still exists. To take it over, apply here with the protection on."
-            continue
+        if [ -e "$unit_dir/$lg_unit" ]; then
+            lg_kept=0
+            boot_unit_kept "$unit_dir/$lg_unit" || lg_kept=$?
+            [ "$lg_kept" != 2 ] || rc=1
+            [ "$lg_kept" = 1 ] || continue
+            sudo systemctl disable "$lg_unit" >/dev/null 2>&1 || rc=1
+            sudo rm -f "$unit_dir/$lg_unit" || rc=1
+            lg_removed=1
         fi
-        sudo systemctl disable "$lg_unit" >/dev/null 2>&1 || rc=1
-        sudo rm -f "$unit_dir/$lg_unit" || rc=1
-        lg_removed=1
+        lg_removable+=("$lg_unit")
     done
+    [ "${#lg_removable[@]}" != 0 ] || return "$rc"
     [ "$lg_removed" = 0 ] || sudo systemctl daemon-reload >/dev/null 2>&1 || rc=1
-    for lg_unit in "$LAN_GUARD_HOLD_UNIT" "$LAN_GUARD_BOOT_UNIT"; do
-        case " $lg_keep " in *" $lg_unit "*) continue ;; esac
-        [ ! -e "$unit_dir/$lg_unit" ] || rc=1
-    done
-    if [ "$lg_foreign" = 0 ] && command -v systemctl >/dev/null 2>&1; then
-        lg_unit=$(systemctl show -p Wants --value docker.service multi-user.target 2>/dev/null) || rc=1
-        ! grep -qE 'pithead-lan-(guard|hold)\.service' <<<"$lg_unit" || rc=1
+    if command -v systemctl >/dev/null 2>&1; then
+        lg_wants=$(systemctl show -p Wants --value docker.service multi-user.target 2>/dev/null) || rc=1
     fi
+    for lg_unit in "${lg_removable[@]}"; do
+        [ ! -e "$unit_dir/$lg_unit" ] || rc=1
+        case " ${lg_wants//$'\n'/ } " in *" $lg_unit "*) rc=1 ;; esac
+    done
     return "$rc"
 }
 

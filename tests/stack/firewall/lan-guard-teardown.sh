@@ -106,10 +106,34 @@ assert_eq "...leaving both units" "$(test -e "$LG_UNIT" && test -e "$LG_HOLD" &&
 cp "$LGD/.env.on" "$LGD/.env"
 LG_LIVE=1 lg apply_lan_guard >/dev/null
 lg_own "$LG_HOLD" "$LGD/sibling"
-lg_out="$(LG_WANTS="pithead-lan-guard.service pithead-lan-hold.service" lg "$lg_uninstall_cmd" 2>&1)"
+lg_out="$(LG_WANTS="pithead-lan-hold.service" lg "$lg_uninstall_cmd" 2>&1)"
 assert_contains "uninstall with one sibling-owned and one own unit completes" "$lg_out" "Uninstalled."
 assert_eq "...removing the own unit and keeping the sibling's" "$(test -e "$LG_UNIT" && echo guard-present)$(test -e "$LG_HOLD" && echo hold-present)" "hold-present"
 cp "$LGD/.env.on" "$LGD/.env"
+for lg_f in "$LG_UNIT" "$LG_HOLD"; do
+    LG_LIVE=1 lg apply_lan_guard >/dev/null
+    lg_own "$lg_f" "$LGD/sibling"
+    lg_rc=0
+    LG_WANTS=$'pithead-lan-guard.service\npithead-lan-hold.service' lg remove_lan_guard_boot_unit >/dev/null || lg_rc=$?
+    assert_eq "keeping a sibling's ${lg_f##*/} does not hide a stale want on the unit removed beside it" \
+        "$lg_rc $(cd "$LGD/units" && ls pithead-lan-guard.service pithead-lan-hold.service 2>/dev/null)" "1 ${lg_f##*/}"
+done
+LG_LIVE=1 lg apply_lan_guard >/dev/null
+lg_own "$LG_UNIT" "$LGD/sibling"
+lg_own "$LG_HOLD" "$LGD/sibling"
+lg_out="$(LG_LIVE=1 lg 'compose_up -d' 2>&1)"
+assert_eq "up's compose step takes both LAN units over" \
+    "$(grep -hxF "# pithead-owner=$(cd "$LGD" && pwd -P)" "$LG_UNIT" "$LG_HOLD" | wc -l | tr -d ' ')" "2"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$LGD/bin/flock"
+chmod +x "$LGD/bin/flock"
+lg_rc=0
+lg_out="$(lg remove_lan_guard_boot_unit 2>&1)" || lg_rc=$?
+assert_eq "without the shared lock neither LAN unit is removed and the cleanup fails" \
+    "$lg_rc $(test -e "$LG_UNIT" && test -e "$LG_HOLD" && echo present)" "1 present"
+printf '# pithead-owner=%s\n' "$LGD/sibling" >"$LG_HOLD"
+lg_out="$(LG_LIVE=1 lg 'provision_lan_guard_boot_unit 18142' 2>&1)"
+assert_eq "...and an install without it writes nothing" "$(cat "$LG_HOLD")" "# pithead-owner=$LGD/sibling"
+rm -f "$LGD/bin/flock"
 LG_LIVE=1 lg apply_lan_guard >/dev/null
 lg_own "$LG_UNIT" "$LGD/sibling"
 lg_own "$LG_HOLD" "$LGD/sibling"

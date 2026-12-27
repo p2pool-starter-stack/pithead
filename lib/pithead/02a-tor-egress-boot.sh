@@ -34,16 +34,42 @@ resolve_owner_path() {
 }
 
 boot_unit_owner_dir() {
-    local owner_dir
-    owner_dir=$(LC_ALL=C sed -n 's|^# pithead-owner=\(/.*\)$|\1|p' "$1" 2>/dev/null | head -n 1)
+    local text owner_dir
+    text=$(cat "$1" 2>/dev/null) || text=$(sudo cat "$1" 2>/dev/null) || return 1
+    owner_dir=$(LC_ALL=C sed -n '/^# pithead-owner=\//{s/^# pithead-owner=//p;q;}' <<<"$text")
     [ -n "$owner_dir" ] || return 0
     resolve_owner_path "$owner_dir"
 }
 
 boot_unit_foreign() {
-    local owner
-    owner=$(boot_unit_owner_dir "$1")
-    [ -n "$owner" ] && [ "$owner" != "$(pwd -P)" ] && { [ -d "$owner" ] || sudo test -d "$owner"; }
+    local state=present
+    [ -n "$2" ] && [ "$2" != "$(pwd -P)" ] || return 1
+    [ -d "$2" ] || state=$(sudo sh -c 'if test -d "$1"; then echo present; else echo gone; fi' sh "$2" 2>/dev/null)
+    case "$state" in
+    present) log "Keeping ${1##*/}: it belongs to another checkout (${2//\\/\\\\}) that still exists. To take it over, run './pithead up' here with the protection on." ;;
+    gone) return 1 ;;
+    *) return 2 ;;
+    esac
+}
+
+boot_unit_kept() {
+    local owner rc=0
+    if owner=$(boot_unit_owner_dir "$1"); then boot_unit_foreign "$1" "$owner" || rc=$?; else rc=2; fi
+    [ "$rc" != 2 ] || warn "boot-unit:owner-unknown — could not check which checkout owns ${1##*/}, so it was not removed. Retry with working sudo."
+    return "$rc"
+}
+
+boot_unit_locked() {
+    (
+        unit_dir=$(control_unit_dir)
+        if [ -d "$unit_dir" ] && command -v flock >/dev/null 2>&1; then
+            if ! exec 7<"$unit_dir" || ! flock -w "$PITHEAD_LOCK_TIMEOUT" 7; then
+                warn "boot-unit:lock-failed — could not lock $unit_dir against another checkout; its boot units were not changed."
+                exit 1
+            fi
+        fi
+        "$@"
+    )
 }
 
 render_tor_egress_boot_unit() {
@@ -130,36 +156,35 @@ tor_egress_boot_unit_applies() {
     [ "$(container_engine)" = docker ]
 }
 
-# Write and enable the unit, or leave it when it already matches and is enabled, which keeps a
-# routine apply from reloading systemd. Enable, not --now: the live rules are apply's job, and
-# starting the unit here would insert them a second time.
 provision_tor_egress_boot_unit() { # <subnet> <tor_ip> [sync-ip ...]
     tor_egress_boot_unit_applies || return 0
-    local ipt unit_dir want
-    ipt=$(command -v iptables) || return 0
+    command -v iptables >/dev/null || return 0
+    boot_unit_locked install_tor_egress_boot_unit "$@" ||
+        warn "egress-boot:unit-install-failed — could not install $TOR_EGRESS_BOOT_UNIT. The firewall is live now, but a host reboot will bring the containers back WITHOUT it until './pithead up' runs."
+}
+
+install_tor_egress_boot_unit() {
+    local unit_dir want
     unit_dir=$(control_unit_dir)
-    want=$(render_tor_egress_boot_unit "$ipt" "$@")
+    want=$(render_tor_egress_boot_unit "$(command -v iptables)" "$@")
     if [ "$(cat "$unit_dir/$TOR_EGRESS_BOOT_UNIT" 2>/dev/null)" = "$want" ] &&
         systemctl is-enabled "$TOR_EGRESS_BOOT_UNIT" >/dev/null 2>&1; then
         return 0
     fi
-    if printf '%s\n' "$want" | sudo tee "$unit_dir/$TOR_EGRESS_BOOT_UNIT" >/dev/null &&
-        sudo systemctl daemon-reload && sudo systemctl enable "$TOR_EGRESS_BOOT_UNIT" >/dev/null 2>&1; then
+    printf '%s\n' "$want" | sudo tee "$unit_dir/$TOR_EGRESS_BOOT_UNIT" >/dev/null &&
+        sudo systemctl daemon-reload && sudo systemctl enable "$TOR_EGRESS_BOOT_UNIT" >/dev/null 2>&1 &&
         log "Tor-egress firewall will be restored at boot, before Docker starts the containers ($TOR_EGRESS_BOOT_UNIT)."
-    else
-        warn "egress-boot:unit-install-failed — could not install $TOR_EGRESS_BOOT_UNIT. The firewall is live now, but a host reboot will bring the containers back WITHOUT it until './pithead up' runs."
-    fi
 }
 
-# Disable and delete the unit (opt-out, uninstall). Only our unit name, never another firewall's.
-remove_tor_egress_boot_unit() {
-    local unit_dir
+remove_tor_egress_boot_unit() { boot_unit_locked delete_tor_egress_boot_unit; }
+
+delete_tor_egress_boot_unit() {
+    local unit_dir kept=0
     unit_dir=$(control_unit_dir)
     [ -e "$unit_dir/$TOR_EGRESS_BOOT_UNIT" ] || return 0
-    if boot_unit_foreign "$unit_dir/$TOR_EGRESS_BOOT_UNIT"; then
-        log "Keeping $TOR_EGRESS_BOOT_UNIT: it belongs to another checkout ($(boot_unit_owner_dir "$unit_dir/$TOR_EGRESS_BOOT_UNIT")) that still exists. To take it over, apply here with the protection on."
-        return 0
-    fi
+    boot_unit_kept "$unit_dir/$TOR_EGRESS_BOOT_UNIT" || kept=$?
+    [ "$kept" != 0 ] || return 0
+    [ "$kept" = 1 ] || return 1
     sudo systemctl disable "$TOR_EGRESS_BOOT_UNIT" >/dev/null 2>&1 || true
     sudo rm -f "$unit_dir/$TOR_EGRESS_BOOT_UNIT" || true
     sudo systemctl daemon-reload >/dev/null 2>&1 || true

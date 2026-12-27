@@ -108,7 +108,7 @@ stack_uninstall() {
         }
     fi
     mutation_lock_acquire uninstall
-    remove_tor_egress_boot_unit
+    remove_tor_egress_boot_unit || error "uninstall stopped: $TOR_EGRESS_BOOT_UNIT could not be checked or removed; retry."
     remove_host_egress_audit
     for unit in remove_egress_check_units remove_lan_guard_check_units; do "$unit" || units_left=1; done
     if down_out=$(docker compose down --remove-orphans -v 2>&1); then
