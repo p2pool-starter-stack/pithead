@@ -2,10 +2,13 @@
 # shellcheck disable=SC2154,SC2034
 
 rig_small_guest_leg() {
-    local img="$1" rc=0
+    local img="$1" rc=0 failed_before="$FAIL"
     local saved_vm="$VM" saved_disk="$DISK" saved_serial="$SERIAL" saved_ip="$ip"
     VM="${saved_vm}-small" DISK="${saved_disk%.img}-small.img" SERIAL="${saved_serial%.log}-small.log" ip=""
     _rig_small_guest_run "$img" || rc=1
+    if [ "$FAIL" -gt "$failed_before" ] && [ -s "$SERIAL" ]; then
+        info "small guest console tail: $(tr -d '\r' <"$SERIAL" | grep -v '^$' | tail -15 | tr '\n' ' ' | tail -c 900)"
+    fi
     virsh destroy "$VM" >/dev/null 2>&1 || true
     virsh undefine "$VM" --nvram >/dev/null 2>&1 || true
     rm -f "$DISK" "$SERIAL"
@@ -124,7 +127,7 @@ _rig_small_guest_run() {
         ok "the image still bakes the 3072-page default — the coordinator keeps its reservation" ||
         bad "the baked sysctl is not what the rootfs declares: '${sysfile:0:60}'"
     pool=$(_ssh 'cat /proc/sys/vm/nr_hugepages 2>/dev/null' | tr -d '\r\n ')
-    [ "$pool" != "3072" ] &&
+    [ -n "$pool" ] && [ "$pool" != "3072" ] &&
         ok "#4010: the baked 3072-page default did not stick on the rig — the pool held ${pool:-?} pages at check time, whatever the miner sized, never the machine-wide reservation" ||
         bad "#4010: the rig's pool still holds the baked 3072 pages — the rig over-reserved instead of leaving the sizing to the miner"
     [ "$(_ssh 'systemctl is-active pithead-hugepages' | tr -d '\r\n')" = "active" ] &&
@@ -194,9 +197,9 @@ _rig_small_guest_run() {
     done
     hrsrc="sister feed"
     if [ "$hr" = "0" ] || [ -z "$light" ]; then
-        info "  a black-holed pool assigns no work, so the feed and any mode line stay silent — measuring the machine's own bench in the rendered mode"
+        info "  a black-holed pool assigns no work, so the feed and any mode line stay silent — measuring the machine's own bench with the installed miner's RandomX settings"
         SSH_TIMEOUT=400
-        bcmd='bx=$(readlink /proc/$(pgrep -x xmrig | head -1)/exe 2>/dev/null); [ -x "$bx" ] || bx=/data/rigforge/data/worker/xmrig/build/xmrig; timeout 100 systemctl stop xmrig; timeout 30 sh -c "echo 0 >/proc/sys/vm/nr_hugepages" 2>/dev/null; printf "{\"algo\":\"randomx\",\"pools\":[],\"randomx\":{\"mode\":\"auto\"},\"colors\":false}" >/tmp/pb4010.json; echo "bench-cfg $(cat /tmp/pb4010.json)"; echo "bench-bin $("$bx" --version 2>&1 | head -1)"; timeout 150 "$bx" -c /tmp/pb4010.json --bench=1048576 --print-time=10 </dev/null 2>&1 | cat >/tmp/pb4010.out; echo "bench-exit ${PIPESTATUS[0]}"; head -30 /tmp/pb4010.out; echo "bench-tail-follows"; tail -40 /tmp/pb4010.out'
+        bcmd='bx=$(readlink /proc/$(pgrep -x xmrig | head -1)/exe 2>/dev/null); [ -x "$bx" ] || bx=/data/rigforge/data/worker/xmrig/build/xmrig; timeout 100 systemctl stop xmrig; timeout 30 sh -c "echo 0 >/proc/sys/vm/nr_hugepages" 2>/dev/null; jq -c "{algo:\"randomx\",pools:[],randomx:(.randomx // {}),colors:false}" /data/rigforge/data/worker/xmrig/build/config.json >/tmp/pb4010.json; echo "bench-cfg $(cat /tmp/pb4010.json)"; echo "bench-bin $("$bx" --version 2>&1 | head -1)"; timeout 150 "$bx" -c /tmp/pb4010.json --bench=1M --print-time=10 </dev/null 2>&1 | cat >/tmp/pb4010.out; echo "bench-exit ${PIPESTATUS[0]}"; head -30 /tmp/pb4010.out; echo "bench-tail-follows"; tail -40 /tmp/pb4010.out'
         _wait_ssh 120
         bench=$(_ssh "$bcmd")
         if [ -z "$bench" ]; then
