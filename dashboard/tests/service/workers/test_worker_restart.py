@@ -49,3 +49,15 @@ def test_worker_detail_reports_whether_the_rig_can_restart(monkeypatch, version,
         sm.close()
     assert detail["restart_supported"] is expected
     assert gone["restart_supported"] is False
+
+
+def test_a_restart_does_not_start_a_new_config_version_in_the_hashrate_history():
+    sm = StateManager(db_path=":memory:")
+    try:
+        sm.add_worker_config_version("rig1", "cfg", "applied", {"DONATION": 1}, None, ts=1.0)
+        sm.add_worker_config_version(
+            "rig1", "again", "applied", {}, None, ts=2.0, change_type="restart"
+        )
+        assert [v["change_id"] for v in sm.get_worker_hashrate_by_config("rig1")] == ["cfg"]
+    finally:
+        sm.close()

@@ -359,21 +359,10 @@ class MiningStoreMixin(PayoutAlertRetryMixin):
     def get_worker_hashrate_by_config(
         self, worker: str, since: float = 0.0
     ) -> list[dict[str, Any]]:
-        """Correlate `worker`'s measured hashrate (worker_history) to the config version active at
-        each sample's timestamp (#492 — rides #185's worker_config + #196's worker_history). Each
-        *applied* worker_config row is a version boundary; a sample belongs to the most recent
-        applied change at or before its ts, so an operator can compare "config #3 did X, config #4
-        did Y" empirically. Bucketing is in Python (bisect) — the version count is small (`limit`
-        below) and this reads far more clearly than a correlated-subquery/window-function SQL
-        version. Returns one row per version, newest first, matching get_worker_config_history:
-        `{change_id, ts, reason, sample_count, avg_h15, min_h15, max_h15}` (the h15 fields are
-        `None` for a version with zero samples). Samples that predate the first applied change have
-        no known version and are dropped — out of scope: correlate to a KNOWN version, don't guess
-        at pre-history config."""
         versions = [
             row
             for row in reversed(self.get_worker_config_history(worker, limit=200) or [])
-            if row.get("status") == "applied"
+            if row.get("status") == "applied" and row.get("type") != "restart"
         ]
         if not versions:
             return []
