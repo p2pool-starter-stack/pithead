@@ -1,9 +1,12 @@
 import asyncio
+import os
+import sqlite3
 from types import SimpleNamespace
 
 import pytest
 
-from mining_dashboard.service.storage_service import StateManager
+if not os.environ.get("TOR_SOCKS_PROXY", "").strip():
+    os.environ["TOR_SOCKS_PROXY"] = "socks5h://127.0.0.1:9050"
 
 
 @pytest.fixture(autouse=True)
@@ -32,6 +35,8 @@ def _prune_sampler_off(monkeypatch):
 @pytest.fixture
 def state_manager():
     """A real StateManager backed by an in-memory SQLite database."""
+    from mining_dashboard.service.storage_service import StateManager
+
     sm = StateManager(db_path=":memory:")
     yield sm
     sm.close()
@@ -47,3 +52,36 @@ def _fast_control_result_poll(monkeypatch):
     monkeypatch.setattr(
         "mining_dashboard.service.control_service.asyncio", SimpleNamespace(sleep=yield_poll)
     )
+
+
+@pytest.fixture
+def full_disk(monkeypatch):
+    def make(store, statements=("INSERT", "UPDATE", "DELETE", "CREATE"), message=None):
+        if isinstance(statements, str):
+            statements = (statements,)
+        inner = store._conn
+
+        class FullDiskConnection:
+            def execute(self, sql, *args, **kwargs):
+                if sql.lstrip().upper().startswith(tuple(statements)):
+                    if message:
+                        raise sqlite3.DatabaseError(message)
+                    raise sqlite3.OperationalError("database or disk is full")
+                return inner.execute(sql, *args, **kwargs)
+
+            def cursor(self):
+                return inner.cursor()
+
+            def close(self):
+                return inner.close()
+
+            def __enter__(self):
+                inner.__enter__()
+                return self
+
+            def __exit__(self, *exc):
+                return inner.__exit__(*exc)
+
+        monkeypatch.setattr(store, "_conn", FullDiskConnection())
+
+    return make

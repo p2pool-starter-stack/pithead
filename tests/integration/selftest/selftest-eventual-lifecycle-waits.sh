@@ -130,7 +130,7 @@ drive() (
         _settle_worker_apply_maxt) [ "$(cat "$work/output")" = 'applied|max_temp_c|c1' ] || return 1 ;;
         _settle_history_row) [ "$(cat "$work/output")" = applied ] || return 1 ;;
         _wait_control_status) [ "$(cat "$work/output")" = applied ] || return 1 ;;
-        _poll_upgrade_result) [ "$(cat "$work/output")" = applied ] || return 1 ;;
+        _poll_upgrade_result) [ "$UPGRADE_RESULT_STATUS" = applied ] || return 1 ;;
         _await_egress_state) [ "$(cat "$work/output")" = missing ] || return 1 ;;
         esac
         [ "$reads" -ge 3 ] || return 1

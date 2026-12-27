@@ -124,6 +124,8 @@ test-appliance-identity.sh|1
 test-appliance-identity.sh|f
 test-appliance-os-update.sh|RIJ
 test-appliance-os-update.sh|RIS
+test-appliance-os-update.sh|ou_box
+test-appliance-os-update.sh|ou_bundle
 test-appliance-reset-slot.sh|rs_case
 test-appliance-rig-config-merge.sh|rcm_invalid
 test-apply-retry.sh|label
@@ -137,6 +139,7 @@ test-cli.sh|_sb
 test-cli.sh|_sw
 test-cli.sh|first_run_case
 test-config-document.sh|raw
+test-config-document.sh|sec
 test-config-document.sh|verb
 test-config.sh|2
 test-config.sh|bad_port
@@ -155,6 +158,7 @@ test-control-editable-allowlist.sh|1
 test-control-editable-allowlist.sh|inactive_guidance
 test-control-editable-allowlist.sh|k
 test-control-editable-allowlist.sh|target_profile
+test-control-lifecycle-verbs.sh|1
 test-control-perimeter-tier3.sh|gate_who
 test-control-perimeter-tier3.sh|label
 test-control-secret-and-dial-guards.sh|EDIT
@@ -169,6 +173,7 @@ test-manual-qa-oracle.sh|id
 test-monero-tari.sh|_vjs
 test-monero-tari.sh|_vn
 test-monero-tari.sh|_vp
+test-onion-apply-password.sh|label
 test-payout-wallet-pairs.sh|chain
 test-payout-wallet-pairs.sh|field
 test-payout-wallet-pairs.sh|k
@@ -177,13 +182,17 @@ test-payout-wallet-pairs.sh|signal
 test-payout-wallet-pairs.sh|state
 test-recovery-address-gates.sh|_rag_v
 test-recovery-address-gates.sh|label
+test-release-toolchain.sh|rt_flag
 test-release-verify.sh|pin_case
 test-release.sh|comp
 test-release.sh|pin_rel
 test-release.sh|svc
 test-render-quadlet.sh|f
 test-render-quadlet.sh|profile
+test-render-quadlet.sh|qk
+test-render-quadlet.sh|ql
 test-render-quadlet.sh|qnode
+test-render-quadlet.sh|qvar
 test-restore-configless.sh|rcf_status
 test-rig-worker.sh|3
 test-secrets-masking.sh|1
@@ -191,8 +200,12 @@ test-secrets.sh|host_ram_mb
 test-secrets.sh|mem
 test-spool-audit.sh|audit_lines
 test-spool-audit.sh|audit_size
+test-spool-audit.sh|entry
 test-suite-blocks.sh|1
 test-suite-blocks.sh|arg
+test-support-bundle-diy.sh|sw_b
+test-support-bundle-diy.sh|sw_bad
+test-support-bundle-diy.sh|sw_c
 test-tor-network.sh|v
 test-tor-port-validation.sh|invalid_port
 test-unit-helpers.sh|t_human

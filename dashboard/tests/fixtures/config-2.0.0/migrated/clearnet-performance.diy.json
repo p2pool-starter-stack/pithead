@@ -13,9 +13,7 @@
   "network": {
     "tor_egress_firewall": false
   },
-  "notifications": {
-    "tor": false
-  },
+  "notifications": {},
   "p2pool": {
     "clearnet": true
   },

@@ -304,7 +304,9 @@ the same "validate before mutating real state" idiom `consume_preseed_config` al
    not share one consistent root, need the administrative restore workflow.
 3. Validate the staged `config.json` through the same fresh-process `parse_and_validate_config`
    call `firstboot_consume_spool` uses. A valid restored remote-node configuration is not redialed
-   under a later release's new-configuration preflight policy.
+   under a later release's new-configuration preflight policy. A restored `monero.remote.host` that
+   is a name or a public address is kept with a warning and is not looked up; the same value typed
+   into the form is refused.
 4. Regenerate `.env` and `Caddyfile` from the validated configuration, retaining only opaque
    generated secrets and Tor identity from the archived environment. The restored dashboard
    password remains in `config.json`; its archived bcrypt hash and fingerprint are kept exactly
@@ -546,11 +548,16 @@ Five steps, each answering a hardware-validated failure:
    or block the slot commit — the stack serving is the product's health, the miner is a
    passenger (`|| true`). The appliance checks an active, enabled local miner every 30 seconds.
    A successful proxy worker-list reading that finds the proxy container restarted since the
-   previous reading while the local miner still has no connection queues an immediate XMRig
+   recorded identity while the local miner still has no connection queues an immediate XMRig
    restart — a proxy replaced underneath a live miner is the stall XMRig never recovers from
-   itself, so it does not wait out the window. Otherwise five minutes of successful proxy
+   itself, so it does not wait out the window. The guard brackets each reading with the container
+   identity and moves the recorded identity only on a successful reading that saw no change
+   across it, so a proxy recreated during a failed or connected reading still reads as a
+   recreation on the next reading. Otherwise five minutes of successful proxy
    worker-list readings with no connection for the local miner’s rendered identity queue an
-   XMRig restart, logged by `pithead-miner-recovery.service`.
+   XMRig restart, logged by `pithead-miner-recovery.service`. On a rig the same service reads the rig's
+   own XMRig API and restarts XMRig after 120 seconds without a pool connection or hashing with no new
+   share, with a 300 second cooldown between restarts.
    Other connected rigs do not reset that window. Missing readings, a connected local miner, a stopped
    miner, or a busy stack operation reset that window. The guard holds the mutation lock only for
    that busy check and around the restart, never while it reads the proxy, so a zero-wait command
