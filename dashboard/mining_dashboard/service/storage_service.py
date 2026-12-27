@@ -45,15 +45,8 @@ _WINDOW_EXTRA_COLUMNS = [
     if col not in _BASE_HISTORY_COLS
 ]
 
-# raffle_wins is permanent-in-practice like payouts, but its rows are mirrored from an UNTRUSTED
-# public file (see client/xvb_client.parse_winners), so it is bounded by row count instead of
-# unbounded: keep the newest N. Decades of legit wins fit; a hostile feed cannot grow it past this.
 RAFFLE_WINS_MAX_ROWS = 5000
 
-# Table names carrying a per-table write-health signal (see get_table_health / _table_write_ok).
-# It stays HERE and stays a plain name list: __init__ is its only reader, it seeds a dict of
-# health entries from it, and it never dispatches into a method — so the three tables whose
-# writers moved to telemetry_store.py (#1369) need no indirection back out of this module.
 _TELEMETRY_TABLES = ("blocks", "xvb_history", "network_history", "disk_growth", "worker_history")
 
 
@@ -64,13 +57,6 @@ class StateManager(
     WorkerConfigStoreMixin,
     EventLogStoreMixin,
 ):
-    """
-    Manages persistent application state including hashrate history and mining mode statistics.
-
-    Handles atomic file I/O to prevent data corruption and ensures state consistency
-    across application restarts.
-    """
-
     def __init__(self, db_path: str = None):
         self.logger = logging.getLogger("StateManager")
         self.db_path = db_path if db_path is not None else DB_FILE_PATH

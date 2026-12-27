@@ -247,8 +247,6 @@ class StorageSchemaMixin:
         )
 
     def _create_indexes(self):
-        """Creates indexes. Called after migrations so the indexed columns are guaranteed to
-        exist even on a database created by an older schema version."""
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_ts ON history(timestamp)")
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_share_ts ON shares(ts)")
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_share_stats_ts ON share_stats(ts)")
