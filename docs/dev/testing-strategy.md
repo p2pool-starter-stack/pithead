@@ -356,7 +356,7 @@ and require tier-4 appliance proof when changed.
 
 | Situation | Trigger | Tier |
 |---|---|---|
-| sync state loading/syncing/done; pruned/full/unknown; db_size | metrics | 1 ✅ |
+| sync state loading/syncing/done/unavailable; pruned/full/unknown; db_size | metrics | 1 ✅ |
 | badges (node-down, workers-rejected, miner-held, passive-Tari, pruned/full, low-HR) | metrics | 1 ✅ |
 | system levels (cpu/mem/disk/hugepages), worker pool/online, chart outage breaks | metrics | 1 ✅ |
 | dashboard DB writes failing → `db_healthy:false` (#131) | data dir read-only | 1 ✅ (flag logic) · 4 ▶ (`--fault-injection`, #202) |
