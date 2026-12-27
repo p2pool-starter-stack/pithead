@@ -269,7 +269,7 @@ run_uninstall_round_trip() {
         p="$(env_on_box "$key")"
         [ -n "$p" ] && derived+=("$p")
     done
-    derived+=(data/tari-wallet-secret.env .env)
+    derived+=(data/tari-wallet-secret.env data/monero-view-key.secret .env)
     onion_before="$(env_on_box MONERO_ONION_ADDRESS)"
     local local_node=""
     has_compose_profile "$(env_on_box COMPOSE_PROFILES)" local_node && local_node=1

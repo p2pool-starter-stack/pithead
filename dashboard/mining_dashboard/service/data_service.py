@@ -45,10 +45,6 @@ from mining_dashboard.config.config import (
     monero_is_local,
     tari_is_local,
 )
-from mining_dashboard.config.remote_node_migration import (
-    refused_node_reading,
-    remote_node_migrated,
-)
 from mining_dashboard.helper.utils import (
     DEFAULT_PPLNS_WINDOW,
     format_hashrate,
@@ -238,11 +234,7 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                         )
 
                     monero_sync = await get_monero_sync_status()
-                    tari_sync = (
-                        refused_node_reading()
-                        if remote_node_migrated("tari")
-                        else await tari_client.get_sync_status()
-                    )
+                    tari_sync = await self._read_tari(tari_client)
 
                     # Raw per-node "fully synced" signals for the sync gate (Issue #35),
                     # captured BEFORE the network-height UI override below. `chain_synced`
@@ -296,7 +288,11 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                     tari_syncing_passive = is_tari_syncing and not global_sync
 
                     if global_sync:
-                        if not is_monero_syncing and "percent" not in monero_sync:
+                        if (
+                            not is_monero_syncing
+                            and "percent" not in monero_sync
+                            and not monero_sync.get("refused")
+                        ):
                             h = network_stats.get("height", 1)
                             monero_sync.update({"percent": 100, "current": h, "target": h})
                         if not is_tari_syncing and "percent" not in tari_sync:

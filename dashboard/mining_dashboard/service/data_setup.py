@@ -22,6 +22,7 @@ from mining_dashboard.config.config import (
 )
 from mining_dashboard.config.remote_node_migration import (
     REMOTE_NODE_MIGRATION_VERDICT,
+    refused_node_reading,
     remote_node_migrated,
 )
 from mining_dashboard.service.data_helpers import (
@@ -302,6 +303,11 @@ class DataSetupMixin:
             return
         monero_sync["health"] = self.monero_chain.observe(monero_sync, local=monero_is_local())
         self.latest_data["tor_heal"] = tor_heal_status(self.tor_healer)
+
+    async def _read_tari(self, tari_client):
+        if remote_node_migrated("tari"):
+            return refused_node_reading()
+        return await tari_client.get_sync_status()
 
     async def _observe_tari(self, tari_client, tari_sync):
         """One cycle of Tari health: the debounced node-down flag (#31), returned, and the chain

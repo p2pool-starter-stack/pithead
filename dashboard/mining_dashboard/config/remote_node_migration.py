@@ -4,7 +4,8 @@ REMOTE_NODE_MIGRATION_REASON = (
     "hostname no longer allowed, use an IP literal (a private address only)"
 )
 REMOTE_NODE_MIGRATION_ADVICE = (
-    "set the node's private IP address on the Configuration view and apply the change"
+    "set the node's private IP address on the Configuration view and apply the change, "
+    "or edit config.json and run './pithead apply'"
 )
 REMOTE_NODE_MIGRATION_VERDICT = {
     "level": "red",

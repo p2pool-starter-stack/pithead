@@ -14,12 +14,14 @@ export function Gauge({ percent, state }) {
   const inner =
     state === "done"
       ? html`<span class="status-ok check-big">✔</span>`
-      : state === "loading"
-        ? "…"
-        : percent + "%";
+      : state === "unavailable"
+        ? "—"
+        : state === "loading"
+          ? "…"
+          : percent + "%";
   return html`
     <div class="loader-container">
-        <div class="progress-wheel" style=${{ "--p": percent + "%" }}></div>
+        <div class="progress-wheel" style=${{ "--p": (percent ?? 0) + "%" }}></div>
         <div class="progress-text" role="status" aria-live="polite">${inner}</div>
     </div>`;
 }
@@ -54,8 +56,12 @@ export function SyncView({ sync }) {
                 <h2 class="text-accent text-center">Monero Sync</h2>
                 <${Gauge} percent=${sync.monero.percent} state=${sync.monero.state} />
                 <div class="status-text">
-                    Synced: ${sync.monero.current} / ${sync.monero.target}<br/>
-                    <small>(${sync.monero.remaining} blocks left)</small><br/>
+                    ${
+                      sync.monero.state === "unavailable"
+                        ? html`Node down: address not allowed, no progress<br/>`
+                        : html`Synced: ${sync.monero.current} / ${sync.monero.target}<br/>
+                    <small>(${sync.monero.remaining} blocks left)</small><br/>`
+                    }
                     <small class="text-muted">${sync.monero.mode} · DB ${sync.monero.db_size}</small>
                 </div>
             </div>

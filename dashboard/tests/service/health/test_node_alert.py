@@ -1,4 +1,10 @@
+from mining_dashboard.config.remote_node_migration import (
+    REMOTE_NODE_MIGRATION_ADVICE,
+    REMOTE_NODE_MIGRATION_REASON,
+    REMOTE_NODE_MIGRATION_VERDICT,
+)
 from mining_dashboard.service.health.node_alert import (
+    REFUSED_TITLE,
     TITLE,
     build_node_alert,
     tor_heal_status,
@@ -11,6 +17,7 @@ from mining_dashboard.service.health.tor_heal import (
 )
 
 RED = {"level": "red", "reasons": ["0 outgoing peers for 12 min"]}
+REFUSED = f"monero.remote.host: {REMOTE_NODE_MIGRATION_REASON}; {REMOTE_NODE_MIGRATION_ADVICE}."
 
 
 class _Clock:
@@ -37,6 +44,30 @@ def test_disabled_healer_reports_only_that():
 def test_green_monero_and_healthy_tor_raise_nothing():
     assert build_node_alert(_data()) is None
     assert build_node_alert({}) is None
+
+
+def test_refused_reason_names_config_json_and_apply():
+    assert "config.json" in REMOTE_NODE_MIGRATION_ADVICE
+    assert "./pithead apply" in REMOTE_NODE_MIGRATION_ADVICE
+    assert "Configuration view" in REMOTE_NODE_MIGRATION_ADVICE
+
+
+def test_refused_address_alongside_broken_tor_names_both_reasons():
+    healer, clock = _healer()
+    healer.decide(False, clock.t)
+    clock.t += BROKEN_AFTER_SEC
+    healer.decide(False, clock.t)
+    clock.t += 60
+    alert = build_node_alert(_data(REMOTE_NODE_MIGRATION_VERDICT, tor_heal_status(healer)))
+    assert alert["reasons"] == [
+        REFUSED,
+        "Tor clearnet egress has failed for 16 min",
+    ]
+
+
+def test_refused_address_is_named_once_with_its_own_title():
+    alert = build_node_alert(_data(REMOTE_NODE_MIGRATION_VERDICT))
+    assert alert == {"title": REFUSED_TITLE, "reasons": [REFUSED], "heal": []}
 
 
 def test_red_monero_verdict_names_the_node_offline_with_its_reasons():

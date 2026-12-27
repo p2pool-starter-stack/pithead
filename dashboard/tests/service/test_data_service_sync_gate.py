@@ -1,7 +1,13 @@
 # ruff: noqa: F403, F405
 import mining_dashboard.collector.logs as logs_mod
+from mining_dashboard.config.remote_node_migration import (
+    REMOTE_NODE_MIGRATION_ADVICE,
+    REMOTE_NODE_MIGRATION_REASON,
+)
 from mining_dashboard.service import data_setup
 from mining_dashboard.service.health.node_alert import REFUSED_TITLE, build_node_alert
+from mining_dashboard.service.metrics import _sync_metric
+from mining_dashboard.web.views.infra_views import build_sync
 from mining_dashboard.web.views.monero_view import build_monero
 from tests.service._data_service_support import *  # noqa: F403
 
@@ -103,8 +109,7 @@ def _restored(sm):
 _REFUSED_ALERT = {
     "title": REFUSED_TITLE,
     "reasons": [
-        "monero.remote.host: hostname no longer allowed, use an IP literal (a private address only); "
-        "set the node's private IP address on the Configuration view and apply the change."
+        f"monero.remote.host: {REMOTE_NODE_MIGRATION_REASON}; {REMOTE_NODE_MIGRATION_ADVICE}."
     ],
     "heal": [],
 }
@@ -331,6 +336,30 @@ class TestSyncGateDecision:
         await self._iterate(svc, {"is_syncing": True, "reachable": True}, monero_sync=reading)
         assert svc.latest_data["global_sync"] is True
         assert build_node_alert(svc.latest_data) == _REFUSED_ALERT
+
+    @pytest.mark.parametrize("network_height", [0, 800000])
+    async def test_a_refused_node_address_is_not_shown_finished_while_tari_syncs(
+        self, monkeypatch, network_height
+    ):
+        monkeypatch.setattr(data_setup, "monero_is_local", lambda: False)
+        svc = self._started_with(None, set())
+        reading = await self._refused_reading(monkeypatch)
+        await self._iterate(
+            svc,
+            {"is_syncing": True, "reachable": True},
+            monero_sync=reading,
+            network_height=network_height,
+        )
+        assert svc.latest_data["global_sync"] is True
+        assert "percent" not in svc.latest_data["monero_sync"]
+        saved = {**reading, "percent": 100, "current": 800000, "target": 800000}
+        restored = self._started_with({"monero_sync": saved}, set())
+        assert restored.latest_data["monero_sync"] == saved
+        for data in (svc.latest_data, restored.latest_data):
+            metrics = MagicMock(monero=_sync_metric(data["monero_sync"]), tari=_sync_metric({}))
+            card = build_sync(metrics, "")["monero"]
+            assert card["state"] == "unavailable"
+            assert {card[k] for k in ("percent", "current", "target", "remaining")} == {None}
 
 
 async def test_migration_reset_with_real_persisted_release(tmp_path, monkeypatch):
