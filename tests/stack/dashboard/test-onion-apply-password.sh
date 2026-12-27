@@ -151,24 +151,26 @@ assert_contains "mode api is a CONFIRM row" "$(mode_preview dashboard api)" "CON
 assert_contains "mode api says the log API is served" "$(mode_preview dashboard api)" "the log API (/api/logs/<service>) is served"
 assert_contains "mode dashboard says the log API answers 404" "$(mode_preview api dashboard)" "answer 404"
 assert_contains "mode both serves both" "$(mode_preview dashboard both)" "alongside the web dashboard"
+assert_not_contains "first render of the default mode stays silent" "$(mode_preview "" dashboard)" "Dashboard mode"
+assert_not_contains "unchanged mode stays silent" "$(mode_preview dashboard dashboard)" "Dashboard mode"
 
 law_apply_pw() {
     law_apply ",\"mode\":\"$1\",\"auth\":{\"username\":\"admin\",\"password\":\"correct horse battery\"}$2"
 }
-PITHEAD_APPLIANCE=1 law_apply ',"mode":"api"'
+PITHEAD_APPLIANCE=1 PITHEAD_RIGFORGE_DIR="$V/rigforge" law_apply ',"mode":"api"'
 assert_rc "appliance api without control is refused" "$LAW_RC" "1"
 assert_contains "appliance refusal names the control channel" "$LAW_OUT" "dashboard.control.enabled"
 assert_contains "appliance refusal names the lockout" "$LAW_OUT" "no shell"
-PITHEAD_APPLIANCE=0 law_apply ',"mode":"api"'
+PITHEAD_APPLIANCE=0 PITHEAD_RIGFORGE_DIR="$V/rigforge" law_apply ',"mode":"api"'
 assert_rc "DIY api without control still applies" "$LAW_RC" "0"
 assert_contains "DIY api without control warns of the lockout" "$LAW_OUT" "change the configuration back"
-PITHEAD_APPLIANCE=1 law_apply_pw api ',"control":{"enabled":true}'
+PITHEAD_APPLIANCE=1 PITHEAD_RIGFORGE_DIR="$V/rigforge" law_apply_pw api ',"control":{"enabled":true}'
 assert_rc "appliance api with control validates" "$LAW_RC" "0"
 assert_not_contains "api with control does not warn" "$LAW_OUT" "change the configuration back"
-PITHEAD_APPLIANCE=1 law_apply ',"mode":"dashboard"'
+PITHEAD_APPLIANCE=1 PITHEAD_RIGFORGE_DIR="$V/rigforge" law_apply ',"mode":"dashboard"'
 assert_rc "appliance mode dashboard without control validates" "$LAW_RC" "0"
 assert_not_contains "mode dashboard does not warn" "$LAW_OUT" "change the configuration back"
-PITHEAD_APPLIANCE=1 law_apply ',"mode":"both"'
+PITHEAD_APPLIANCE=1 PITHEAD_RIGFORGE_DIR="$V/rigforge" law_apply ',"mode":"both"'
 assert_rc "appliance mode both without control validates" "$LAW_RC" "0"
 assert_not_contains "mode both does not warn" "$LAW_OUT" "change the configuration back"
 
