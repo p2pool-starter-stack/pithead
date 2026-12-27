@@ -62,7 +62,7 @@ mk_tmpdir RBS
 mkdir -p "$RBS/opt-pithead" "$RBS/opt-rigforge/prebuilt/rust"
 rb_seed() {
     printf '%s' "$1" >"$RBS/opt-rigforge/prebuilt/rust/rigforge"
-    (cd "$RBS/opt-rigforge/prebuilt/rust" && sha256sum rigforge >rigforge.sha256)
+    sha256sum "$RBS/opt-rigforge/prebuilt/rust/rigforge" | cut -d' ' -f1 >"$RBS/opt-rigforge/prebuilt/rust/.sha256"
 }
 rb_sync() {
     PITHEAD_SYNC_SRC="$RBS/opt-pithead" PITHEAD_SYNC_DST="$RBS/data/pithead" \
@@ -96,7 +96,7 @@ assert_eq "tampered seed: exactly one refusal line" "$(printf '%s\n' "$out" | gr
 assert_eq "tampered seed: the tree sync still ran" "$(cat "$RBS/data/rigforge/rigforge.sh")" "program"
 assert_contains "tampered seed: sync reports completion" "$out" "program tree synced"
 
-rm -f "$RBS/opt-rigforge/prebuilt/rust/rigforge.sha256"
+rm -f "$RBS/opt-rigforge/prebuilt/rust/.sha256"
 out=$(rb_sync)
 assert_contains "seed without a checksum record is refused" "$out" "REFUSED rigforge binary"
 assert_eq "seed without a checksum record: previous binary kept" "$(cat "$RB_BIN")" "rust-v1"
@@ -114,17 +114,33 @@ out=$(rb_sync)
 assert_eq "mode drift on an unchanged binary is repaired" "$(stat -c %a "$RB_BIN")" "755"
 assert_contains "mode drift: reinstall announced" "$out" "installed at"
 
-printf '%s  other\n' "$(sha256sum <"$RBS/opt-rigforge/prebuilt/rust/rigforge" | cut -d' ' -f1)" >"$RBS/opt-rigforge/prebuilt/rust/rigforge.sha256"
-printf 'evil' >"$RBS/opt-rigforge/prebuilt/rust/rigforge"
+chmod 777 "$(dirname "$RB_BIN")"
+printf 'stale' >"$RB_BIN.new"
 out=$(rb_sync)
-assert_contains "a record naming another file is refused" "$out" "REFUSED rigforge binary: checksum mismatch"
-assert_eq "a record naming another file: previous binary kept" "$(cat "$RB_BIN")" "rust-v2"
+assert_eq "mode drift on the install directory is repaired" "$(stat -c %a "$(dirname "$RB_BIN")")" "755"
+assert_eq "a leftover temp file from an interrupted sync is cleared" "$(ls "$(dirname "$RB_BIN")")" "rigforge"
+
+for rb_record in '' 'not-a-digest' "$(printf 'x' | sha256sum | cut -d' ' -f1)"; do
+    rb_seed 'evil'
+    printf '%s\n' "$rb_record" >"$RBS/opt-rigforge/prebuilt/rust/.sha256"
+    out=$(rb_sync)
+    assert_contains "a record of '${rb_record:0:12}' is refused" "$out" "REFUSED rigforge binary: checksum mismatch"
+    assert_eq "a record of '${rb_record:0:12}': previous binary kept" "$(cat "$RB_BIN")" "rust-v2"
+done
+
+rb_seed 'rust-v3'
+ln -s "$RBS/nowhere" "$RBS/opt-rigforge/prebuilt/rust/link"
+mv -fT "$RBS/opt-rigforge/prebuilt/rust/link" "$RBS/opt-rigforge/prebuilt/rust/.sha256"
+out=$(rb_sync)
+assert_rc "a dangling checksum record: sync still completes" "$?" "0"
+assert_eq "a dangling checksum record: exactly one refusal line" "$(printf '%s\n' "$out" | grep -c REFUSED)" "1"
+rm -f "$RBS/opt-rigforge/prebuilt/rust/.sha256"
 
 rb_seed 'rust-v3'
 mv "$RBS/opt-rigforge/prebuilt/rust/rigforge" "$RBS/real-seed"
 ln -s "$RBS/real-seed" "$RBS/opt-rigforge/prebuilt/rust/rigforge"
 out=$(rb_sync)
-assert_contains "a symlinked seed is refused" "$out" "REFUSED rigforge binary"
+assert_contains "a symlinked seed is refused" "$out" "REFUSED rigforge binary: checksum mismatch"
 assert_eq "a symlinked seed: previous binary kept" "$(cat "$RB_BIN")" "rust-v2"
 rm -f "$RBS/opt-rigforge/prebuilt/rust/rigforge"
 
@@ -142,6 +158,13 @@ mkdir "$RB_BIN"
 out=$(rb_sync)
 assert_contains "a directory at the install path is refused" "$out" "REFUSED rigforge binary"
 if [ -z "$(ls -A "$RB_BIN")" ]; then ok "a directory at the install path stays empty"; else bad "a directory at the install path stays empty" "written into"; fi
+
+rm -rf "$RBS/data/rigforge-bin"
+printf 'file' >"$RBS/data/rigforge-bin"
+out=$(rb_sync)
+assert_rc "a failed install: sync still completes" "$?" "0"
+assert_contains "a failed install is refused by name" "$out" "REFUSED rigforge binary: install failed"
+assert_contains "a failed install: the rest of the sync still ran" "$out" "program tree synced"
 rm -rf "$RBS"
 unset -f rb_seed rb_sync
-unset RBS RBSCRIPT RB_BIN out
+unset RBS RBSCRIPT RB_BIN rb_record out

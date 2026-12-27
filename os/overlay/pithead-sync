@@ -65,30 +65,31 @@ if [ -d "$RF_SRC" ]; then
     rf_seed="$RF_SRC/prebuilt/rust"
     if [ -e "$rf_seed/rigforge" ] || [ -L "$rf_seed/rigforge" ]; then
         rf_want=""
-        if [ -f "$rf_seed/rigforge" ] && [ ! -L "$rf_seed/rigforge" ] && [ -f "$rf_seed/rigforge.sha256" ] && [ ! -L "$rf_seed/rigforge.sha256" ]; then
-            rf_want=$(awk 'NF == 2 && $2 == "rigforge" && $1 ~ /^[0-9a-f]{64}$/ { print $1 }' "$rf_seed/rigforge.sha256")
+        rf_have=""
+        if [ -f "$rf_seed/rigforge" ] && [ ! -L "$rf_seed/rigforge" ] && [ -f "$rf_seed/.sha256" ] && [ ! -L "$rf_seed/.sha256" ]; then
+            rf_want=$(cat "$rf_seed/.sha256" 2>/dev/null || true)
+            rf_have=$(sha256sum "$rf_seed/rigforge" 2>/dev/null | cut -d' ' -f1 || true)
         fi
-        rf_have=$(sha256sum <"$rf_seed/rigforge" 2>/dev/null | cut -d' ' -f1 || true)
-        if [ -n "$rf_want" ] && [ "$rf_want" = "$rf_have" ]; then
-            rf_bin_dir=$(dirname "$RF_BIN")
-            if [ -d "$RF_BIN" ] || [ -L "$rf_bin_dir" ]; then
-                echo "pithead-sync: REFUSED rigforge binary: install location is not a plain path; keeping the installed version" >&2
-            elif ! cmp -s "$rf_seed/rigforge" "$RF_BIN" || [ "$(stat -c %a:%u "$RF_BIN" 2>/dev/null)" != "755:$(id -u)" ]; then
-                rf_owner=()
-                [ "$(id -u)" = 0 ] && rf_owner=(-o root -g root)
-                rf_tmp="$RF_BIN.new.$$"
-                if mkdir -p "$rf_bin_dir" && chmod 755 "$rf_bin_dir" &&
-                    { [ "$(id -u)" != 0 ] || chown root:root "$rf_bin_dir"; } &&
-                    install -m 755 "${rf_owner[@]}" "$rf_seed/rigforge" "$rf_tmp" &&
-                    [ "$(sha256sum <"$rf_tmp" | cut -d' ' -f1)" = "$rf_want" ] && mv -fT "$rf_tmp" "$RF_BIN"; then
-                    echo "pithead-sync: rigforge binary installed at $RF_BIN"
-                else
-                    rm -f "$rf_tmp"
-                    echo "pithead-sync: REFUSED rigforge binary: install failed; keeping the installed version" >&2
-                fi
-            fi
-        else
+        rf_bin_dir=$(dirname "$RF_BIN")
+        rf_tmp="$RF_BIN.new"
+        rf_uid=$(id -u)
+        rf_owner=()
+        [ "$rf_uid" = 0 ] && rf_owner=(-o root -g root)
+        if [ -z "$rf_want" ] || [ "$rf_want" != "$rf_have" ]; then
             echo "pithead-sync: REFUSED rigforge binary: checksum mismatch or missing record; keeping the installed version" >&2
+        elif [ -d "$RF_BIN" ] || [ -L "$rf_bin_dir" ]; then
+            echo "pithead-sync: REFUSED rigforge binary: install location is not a plain path; keeping the installed version" >&2
+        elif ! cmp -s "$rf_seed/rigforge" "$RF_BIN" ||
+            [ "$(stat -c %a:%u "$RF_BIN" 2>/dev/null)" != "755:$rf_uid" ] ||
+            [ "$(stat -c %a:%u "$rf_bin_dir" 2>/dev/null)" != "755:$rf_uid" ]; then
+            if install -d -m 755 "${rf_owner[@]}" "$rf_bin_dir" && rm -rf "$rf_tmp" &&
+                install -m 755 "${rf_owner[@]}" "$rf_seed/rigforge" "$rf_tmp" &&
+                [ "$(sha256sum "$rf_tmp" | cut -d' ' -f1)" = "$rf_want" ] && mv -fT "$rf_tmp" "$RF_BIN"; then
+                echo "pithead-sync: rigforge binary installed at $RF_BIN"
+            else
+                rm -rf "$rf_tmp" || true
+                echo "pithead-sync: REFUSED rigforge binary: install failed; keeping the installed version" >&2
+            fi
         fi
     fi
     echo "pithead-sync: rigforge tree synced to $RF_DST (state preserved)"
