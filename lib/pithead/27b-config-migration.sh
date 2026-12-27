@@ -20,7 +20,7 @@ def unset($c; $path): ($c | getpath($path | p)) == null;
       | .[0] // "balance") as $chosen
 | ($table.profiles[$chosen]) as $row
 | reduce (($governed + ($v2 | map(.path))) | unique)[] as $path (.profile = $chosen;
-    if unset($cfg; $path) and (($explicit | index($path)) == null) then
+    if unset($cfg; $path) and (($explicit | index($path)) == null or ($cfg.donation.enabled | tostring) == "true") then
         (if ($row | has($path)) then $row[$path] else ($defaults | getpath($path | p)) end) as $new
         | if old($path) != $new then setpath($path | p; old($path)) else . end
     else . end)'

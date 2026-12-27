@@ -132,7 +132,8 @@ the backup or the write fails, the apply stops and the original file is untouche
    values kept. A partial match is never promoted, because Performance keeps clearnet open after
    an initial sync finishes and Privacy turns off clearnet inbound peering.
    `donation.tor` joins the match only when the file sets it explicitly: 2.0.0 had no project
-   donation, so an absent value never blocks a profile and is never pinned.
+   donation, so an absent value never blocks a profile. It is written as `true` when
+   `donation.enabled` is `true` and the chosen profile would select the direct route.
 2. Every governed or default-changed key that is absent and whose 2.0.0 value differs from the
    chosen profile or the new default is written out with its 2.0.0 value, so the running stack
    does not change: `tari.mode` `local`, `xvb.enabled` `true`, `dashboard.tari_required` `true`,

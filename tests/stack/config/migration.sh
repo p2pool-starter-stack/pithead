@@ -127,6 +127,9 @@ for mg_case in 'clearnet-performance performance' 'privacy-shaped privacy' 'diy-
     PITHEAD_APPLIANCE=0 run_sourced "$MG_INFER" migrate_config_to_2_1 >/dev/null 2>&1
     assert_eq "$mg_fixture infers $mg_expected" "$(jq -r .profile "$MG_INFER/config.json")" "$mg_expected"
 done
+jq '.donation={"enabled":true,"percent":1}' "$MG_DATA/inputs/clearnet-performance.json" >"$MG_INFER/config.json"
+PITHEAD_APPLIANCE=0 run_sourced "$MG_INFER" migrate_config_to_2_1 >/dev/null 2>&1
+assert_eq "an enabled donation keeps its Tor route through the migration" "$(jq -r '"\(.profile) \(.donation.tor)"' "$MG_INFER/config.json")" "performance true"
 jq '.p2pool.clearnet=true | .tor.auto_heal=true' "$MG_DATA/inputs/diy-login.json" >"$MG_INFER/config.json"
 PITHEAD_APPLIANCE=0 run_sourced "$MG_INFER" migrate_config_to_2_1 >/dev/null 2>&1
 assert_eq "a mixed config migrates to balance" "$(jq -r .profile "$MG_INFER/config.json")" balance

@@ -74,8 +74,9 @@ def migrate_to_2_1(cfg: dict, platform: str = "diy") -> tuple[dict, list[str]]:
     migrated = deepcopy(cfg)
     migrated["profile"] = chosen
     changes = [f"profile → {chosen}"]
+    donating = str(_get(cfg, "donation.enabled")).lower() == "true"
     for path in sorted({*governed, *v2}):
-        if _get(cfg, path) is not None or path in explicit_only:
+        if _get(cfg, path) is not None or (path in explicit_only and not donating):
             continue
         new = rows[chosen][path] if path in rows[chosen] else _get(defaults, path)
         if old(path) != new:

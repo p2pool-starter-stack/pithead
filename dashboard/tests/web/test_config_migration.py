@@ -96,6 +96,14 @@ def test_absent_donation_route_does_not_block_or_get_pinned():
     assert not any("donation" in change for change in changes)
 
 
+def test_an_enabled_donation_keeps_its_tor_route_through_the_migration():
+    cfg = {**PERFORMANCE_SHAPED, "donation": {"enabled": True, "percent": 1}}
+    migrated, changes = prepare_config(cfg, REFERENCE, platform="diy")
+    assert migrated["profile"] == "performance"
+    assert migrated["donation"]["tor"] is True
+    assert "donation.tor → pinned" in changes
+
+
 def test_explicit_donation_route_counts_toward_the_inferred_profile():
     cfg = {**PERFORMANCE_SHAPED, "donation": {"tor": True}}
     migrated, _ = prepare_config(cfg, REFERENCE, platform="diy")

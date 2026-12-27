@@ -29,6 +29,16 @@ def test_donation_route_follows_the_profile_and_an_explicit_value_wins(profile):
     assert explicit["donation"]["tor"] is (profile == "performance")
 
 
+def test_resubmitting_performance_keeps_an_explicit_tor_route():
+    cfg = {
+        "profile": "performance",
+        "donation": {"enabled": True, "percent": 1, "tor": True},
+    }
+    ref = {"donation": {"enabled": False, "percent": 0, "tor": True}}
+    written = explicit_wizard_config(cfg, ref, previous_profile="performance")
+    assert written["donation"]["tor"] is True
+
+
 def test_selection_clears_governed_values_and_keeps_unrelated_values():
     cfg = {"p2pool": {"clearnet": False, "pool": "nano"}, "workers": {"api_token": "old"}}
     selected = select_profile(cfg, "privacy")
