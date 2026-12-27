@@ -103,6 +103,12 @@ Local worker hashrate remains visible. The cards return to their figures on the 
 when that bootstrap state clears. P2Pool's data API has no explicit sync flag or progress
 percentage; this detects its initial minimum-difficulty view, not later stalls or peer loss.
 
+After a restart P2Pool first mines a private chain at low difficulty and counts the shares it finds
+there, although they never reach the real sidechain. Once a poll has seen P2Pool on that chain, the
+dashboard records none of those shares, nor a share found in the one poll in which P2Pool joins its
+sidechain, so **Shares in Window** does not jump after a restart. **Luck** can read near 0 % until
+P2Pool joins, because it is measured against the low difficulty that P2Pool reports until then.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/launch/simple.png">
   <img alt="Operational dashboard — Simple view" src="./images/launch/simple-light.png">
@@ -209,7 +215,7 @@ A strip of headline KPIs sits below the top bar:
 
 | KPI | Meaning |
 |---|---|
-| **Total Hashrate** | Your combined hashrate across all workers. |
+| **Total Hashrate (live)** | Your combined hashrate right now, across every online rig that is not mining elsewhere. Each rig counts its own 10-second rate; a rig whose API gives no fresh rate counts the proxy's 1-minute rate for it, then the 10-minute rate. |
 | **Shares in Window** | Shares you currently hold in the P2Pool PPLNS window (green when above zero). |
 | **Raffle Eligible** | Whether you'd actually win **and** collect an XvB raffle payout: green **Yes**, red **No**. (Full definition in [Overview](#overview).) |
 | **Blocks Found** | P2Pool sidechain blocks your node has found. |
@@ -404,7 +410,8 @@ plotted point is. Short windows (1–10 min) react within a poll or two, so a ri
 shows up fast. Long windows (12–24 h) ride out the noise to show the trend. The choice is remembered
 across reloads. Two things to know:
 
-- `10 Min` is the default and matches the dashboard's headline hashrate.
+- `10 Min` is the default and plots the 10-minute total that Telegram and Prometheus report. The
+  headline **Total Hashrate (live)** uses shorter windows, so it moves before this line does.
 - The longer windows need that much rig uptime to fill. Right after a (re)start, `12 Hr`/`24 Hr` read
   low and climb until enough history exists. Per-window history is kept only *going forward* from the
   version that introduced this control, so those lines are flat at the far-left edge of a long range
@@ -416,7 +423,7 @@ The summary panel pulls the key numbers together:
 
 | Field | Meaning |
 |---|---|
-| **Total Hashrate** | Your combined hashrate across all workers. |
+| **Total Hashrate (live)** | Your combined hashrate right now, the same figure as in the [hero band](#hero-band). |
 | **Mining Mode** | What the stack is routing hashrate to right now (e.g. P2Pool, XvB, or a split). |
 | **Workers Alive** | How many rigs are connected and online right now. |
 | **Current Tier** | The XvB tier you're currently holding, the one cleared by the **lower of your credited 1h and 24h** donation averages, so a recent hashrate drop shows up right away. |
