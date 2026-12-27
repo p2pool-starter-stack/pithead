@@ -7223,6 +7223,7 @@
       "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [
+        "tests/stack/standalone/test_caddy_adapt_gate.sh",
         "tests/stack/standalone/test_caddyfile.sh",
         "tests/stack/standalone/test_compose.sh",
         "tests/stack/standalone/test_tari_wallet_permissions.sh"

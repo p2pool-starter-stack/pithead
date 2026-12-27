@@ -52,6 +52,7 @@ test-netwatch: ## netwatch passive flow-audit: classifier verdicts + the test-to
 test-compose: pithead ## Validate Compose hardening and generated Caddyfiles
 	bash tests/stack/standalone/test_compose.sh
 	bash tests/stack/standalone/test_tari_wallet_permissions.sh
+	bash tests/stack/standalone/test_caddy_adapt_gate.sh
 	bash tests/stack/standalone/test_caddyfile.sh
 
 test-integration-selftest: test-integration-harness-selftest test-os-selftest ## Integration harness logic and local transport fixtures (no live host needed)
