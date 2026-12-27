@@ -424,6 +424,7 @@ class XMRigWorkerClient:
                     payload = json.loads(body)
                     if isinstance(payload, dict):
                         payload = usable_reply(payload)
+                        payload.pop("local_miner", None)
                         self._warned.pop(host, None)
                         payload["api_ok"], payload["adopted"] = True, adopted
                         payload["identity_change"] = False
