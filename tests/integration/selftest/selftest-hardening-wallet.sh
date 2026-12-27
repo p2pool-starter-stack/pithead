@@ -37,8 +37,8 @@ wallet_leg() {
 }
 for view in "$PAYOUT_VIEW1" ''; do
     rm -rf "$SANDBOX/control"
-    # shellcheck disable=SC2034 # consumed by build_control_sandbox/control_config
-    WALLET="$PAYOUT_MONERO1"
+    # shellcheck disable=SC2034
+    CFG_VECTOR_XMR="$PAYOUT_MONERO1"
     build_control_sandbox
     cp "$ROOT/VERSION" "$C/VERSION"
     seed_control_env

@@ -23,11 +23,10 @@ ip=""
 SSH_ERR="/tmp/pithead-os-ssh.err"
 HOST_SCRATCH="${TMPDIR:-/tmp}/pithead-os-scratch.$$"
 rm -f "$SERIAL.failed"
-# Defaults are the owner's public wallets (the README donation wallet and the owner's Tari wallet); bench jobs override both.
 # shellcheck disable=SC2034  # shared through the assembled runner scope
-HARNESS_WALLET="${PITHEAD_OS_PAYOUT_MONERO:-486aGn4qhH1MkaASjnEWMDN7stD1SVtPF5fvihmjffeBE5ACL1u1jU95KxiqmoiaPZMexi4R4W11MLXut66XWVVF8wjAE5R}"
+HARNESS_WALLET="${PITHEAD_OS_PAYOUT_MONERO:-}"
 # shellcheck disable=SC2034  # shared through the assembled runner scope
-HARNESS_TARI="${PITHEAD_OS_PAYOUT_TARI:-122UBBqoZF1HPFbd1NMNfvCesDzhso9a8wDxVqQCkdUn9RCN8A1huPbyabT9W4o5bXzkxzYR2AC2kmgoLrbQKxQL4rG}"
+HARNESS_TARI="${PITHEAD_OS_PAYOUT_TARI:-}"
 
 # Every remote call is bounded. CORRECTION (this comment used to claim Debian socket-activates sshd —
 # disproven): os/rootfs/Dockerfile only ever `systemctl enable`/`disable`s the plain ssh.service; no
@@ -103,6 +102,16 @@ _reboot_wait() { # $1 = the command that reboots the guest, $2 = seconds to wait
     [ -n "$before" ] || return 1
     _ssh "$1" >/dev/null 2>&1 || true # the session dies with the reboot
     _wait_new_boot "$before" "$2"
+}
+_poweroff_wait() {
+    local start=$SECONDS budget="${1:-60}" state='' deadline=$((SECONDS + ${1:-60}))
+    SSH_TIMEOUT="$budget" _ssh 'systemctl poweroff' >/dev/null 2>&1 || true
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        state=$(timeout "$((deadline - SECONDS > 0 ? deadline - SECONDS : 1))" virsh domstate "$VM" 2>/dev/null) || state=''
+        [ "$state" = "shut off" ] && info "guest powered off $((SECONDS - start))s after the request" && return 0
+        sleep 1
+    done
+    info "guest reads '${state:-unreadable}' at its poweroff deadline — teardown forces it" && return 1
 }
 # Classify why _wait_ssh gave up, using only signals that do NOT need a working SSH session — the
 # guest either isn't running, isn't the one we're still probing, or is running and refusing the
@@ -265,16 +274,12 @@ _rollback_cmd() {
 }
 
 require_owner_payouts() {
-    local v node=0 missing=""
-    for v in PITHEAD_OS_MONERO_NODE_HOST PITHEAD_OS_TARI_NODE_HOST; do
-        [ -z "${!v:-}" ] || node=1
-    done
-    [ "$node" = 1 ] || return 0
+    local v missing=""
     for v in PITHEAD_OS_PAYOUT_MONERO PITHEAD_OS_PAYOUT_TARI; do
         [ -n "${!v:-}" ] || missing="$missing $v"
     done
     [ -z "$missing" ] || {
-        echo "refusing to run: node inputs are set but the owner payout variable(s) are empty:$missing" >&2
+        echo "refusing to run: the owner payout variable(s) are unset or empty:$missing" >&2
         exit 2
     }
 }
@@ -357,22 +362,23 @@ require_clean_bench() {
 }
 cleanup() {
     local approval_cleanup_rc=0
+    declare -F netwatch_window_abort >/dev/null && netwatch_window_abort
     package_appliance_cleanup || approval_cleanup_rc=$?
     declare -F approval_fixture_cleanup >/dev/null && approval_fixture_cleanup || approval_cleanup_rc=$?
     if [ "$FAIL" -gt 0 ] && [ -s "$SERIAL" ] && [ ! -f "$SERIAL.failed" ]; then # Preserve the console on failure.
-        cp "$SERIAL" "$SERIAL.failed" 2>/dev/null &&
-            info "console from the failed run kept at $SERIAL.failed"
+        cp "$SERIAL" "$SERIAL.failed" 2>/dev/null && info "console from the failed run kept at $SERIAL.failed"
     fi
     rm -rf -- "$HOST_SCRATCH" || approval_cleanup_rc=1
     case "${IMAGE_UPGRADE_HOST_STAGE:-}" in
     /tmp/pithead-os-image-upgrade.*) rm -rf -- "$IMAGE_UPGRADE_HOST_STAGE" || approval_cleanup_rc=1 ;;
     esac
     if [ "$KEEP" -eq 1 ]; then
-        info "left VM '$VM' and $DISK in place (--keep)"
+        info "left VM '$VM', $DISK${LOCAL_CHAIN_COPY:+ and $LOCAL_CHAIN_COPY} in place (--keep)"
         [ "$approval_cleanup_rc" -eq 0 ] || exit "$approval_cleanup_rc"
         return
     fi
     vm_destroy && rm -f "$DISK" "$SERIAL" "$SSH_ERR" || approval_cleanup_rc=1
+    declare -F local_chain_copy_cleanup >/dev/null && { local_chain_copy_cleanup || approval_cleanup_rc=1; }
     [ "$approval_cleanup_rc" -eq 0 ] || exit "$approval_cleanup_rc"
 }
 trap cleanup EXIT
