@@ -22,7 +22,8 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   key (the proxy control token, the Tari explorer URL, any key named for a token, password, secret, auth,
   key, credential or cookie); they report that it changed. The worker API auth mode is printed only when both
   values are known modes. The dashboard's review dialog and the USB-stick configuration screen no longer
-  show the Tari explorer URL or the worker API auth value.
+  show the Tari explorer URL or the worker API auth value, and the USB-stick screen no longer shows a
+  per-rig `api_token`.
 
 ## [2.0.5] - 2027-01-04
 
