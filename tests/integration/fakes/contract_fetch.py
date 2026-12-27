@@ -42,7 +42,9 @@ def fetch(url, remaining):
         error = child.stderr.decode(errors="replace").strip()
         if child.returncode == 3:
             raise requests.ConnectionError(error)
-        raise RuntimeError(f"the contract fetch process failed: {error}")
+        raise RuntimeError(
+            f"the contract fetch process failed with exit status {child.returncode}: {error}"
+        )
     head, _, content = child.stdout.partition(b"\n")
     return types.SimpleNamespace(**json.loads(head), content=content)
 

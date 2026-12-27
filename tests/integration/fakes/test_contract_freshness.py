@@ -22,6 +22,7 @@ import os
 import pathlib
 import re
 import socket
+import sys
 import threading
 import time
 
@@ -283,6 +284,34 @@ def test_fetch_reports_a_malformed_redirect_as_unreachable(monkeypatch, location
     with pytest.raises(requests.ConnectionError):
         contract_fetch.fetch(url, 30)
     thread.join(5)
+
+
+@pytest.mark.parametrize(
+    ("end", "status", "error"),
+    [("echo broken >&2; exit 1", 1, "broken"), ("kill -KILL $$", -9, "")],
+    ids=["exit", "signal"],
+)
+def test_fetch_reports_a_crashed_process_with_its_exit_status(
+    monkeypatch, tmp_path, end, status, error
+):
+    child = tmp_path / "child"
+    child.write_text(f"#!/bin/sh\n{end}\n")
+    child.chmod(0o755)
+    monkeypatch.setattr(sys, "executable", str(child))
+    with pytest.raises(RuntimeError) as caught:
+        contract_fetch.fetch(_URL, 30)
+    assert str(caught.value) == (
+        f"the contract fetch process failed with exit status {status}: {error}"
+    )
+
+
+def test_check_errors_on_a_crashed_fetch_without_retrying_or_skipping(monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    calls = _stub_fetch(monkeypatch, [RuntimeError("crashed")])
+    with pytest.raises(RuntimeError, match="crashed"):
+        test_vendored_contract_bytes_match_the_producer_at_the_baked_ref()
+    assert len(calls) == 1
 
 
 def test_get_retries_exception_then_returns_200(monkeypatch):
