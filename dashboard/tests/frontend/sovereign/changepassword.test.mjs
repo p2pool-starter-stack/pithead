@@ -84,6 +84,22 @@ test("submitChangePassword: polls a pending result until applied", async () => {
   assert.ok(urls.some((u) => u === "/api/control/result?id=rid-1"));
 });
 
+test("submitChangePassword: a previewed result left uncommitted is retried once", async () => {
+  let posts = 0;
+  const out = await withStubs(
+    async (url) => {
+      if (url.startsWith("/api/control/result")) return response(200, { status: "previewed" });
+      posts += 1;
+      return posts === 1
+        ? response(202, { id: "rid-1", status: "pending" })
+        : response(200, { status: "applied" });
+    },
+    () => submitChangePassword(CURRENT, NEW, NEW),
+  );
+  assert.equal(out.status, "applied");
+  assert.equal(posts, 2);
+});
+
 test("signBackIn: true only on an ok login", async () => {
   assert.equal(await withStubs(async () => response(200, {}), () => signBackIn("admin", NEW)), true);
   assert.equal(

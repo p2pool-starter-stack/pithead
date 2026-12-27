@@ -125,6 +125,7 @@ class TestChangePassword:
         assert commit["actor"] == "admin"
         assert commit["intent_id"] == RID
         assert commit["confirm"] == "APPLY"
+        assert commit["approval"] == {"payout_suffixes": {}}
 
     async def test_wrong_current_password_is_401_and_stages_nothing(self, stack, monkeypatch):
         submitted = fake_flow(monkeypatch, [{"status": "previewed"}, {"status": "applied"}])
@@ -150,6 +151,16 @@ class TestChangePassword:
         resp = await change(stack, new=CURRENT, confirm=CURRENT)
         assert resp.status == 400
         assert submitted == []
+
+    async def test_new_equal_to_a_wrong_current_is_401_not_400(self, stack, monkeypatch):
+        submitted = fake_flow(monkeypatch, [{"status": "previewed"}, {"status": "applied"}])
+        resp = await change(stack, current="wrong-guess", new="wrong-guess", confirm="wrong-guess")
+        assert resp.status == 401
+        assert submitted == []
+
+    async def test_oversized_field_is_400(self, stack, monkeypatch):
+        fake_flow(monkeypatch, [{"status": "previewed"}, {"status": "applied"}])
+        assert (await change(stack, current="x" * 257)).status == 400
 
     async def test_missing_control_header_is_403(self, stack, monkeypatch):
         fake_flow(monkeypatch, [{"status": "previewed"}, {"status": "applied"}])

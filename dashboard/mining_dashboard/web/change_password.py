@@ -17,6 +17,8 @@ def _require_control_header(request):
 
 async def handle_change_password(request):
     _require_control_header(request)
+    if request.content_length is None or request.content_length > auth.MAX_LOGIN_BYTES:
+        raise web.HTTPBadRequest(text="Invalid password change request.")
     try:
         body = await request.json()
     except Exception:
@@ -26,19 +28,19 @@ async def handle_change_password(request):
     current, new, confirm = body.get("current"), body.get("new"), body.get("confirm")
     if not all(isinstance(v, str) for v in (current, new, confirm)):
         raise web.HTTPBadRequest(text="current, new and confirm must be strings.")
-    err = auth.validate_password_change(current, new, confirm)
-    if err:
-        return web.json_response({"error": err}, status=400)
+    if any(len(v) > auth.MAX_FIELD_CHARS for v in (current, new, confirm)):
+        raise web.HTTPBadRequest(text="Fields must be at most 256 characters.")
     actor = request.headers.get("X-Auth-User", "")
     if not actor:
         raise web.HTTPUnauthorized(text="Authentication required.")
-    attempts, key = request.app["auth"]["attempts"], f"pwchange:{auth.client_key(request)}"
+    attempts, key = request.app["auth"]["attempts"], auth.client_key(request)
     wait = attempts.retry_after(key)
-    if wait:
+    if wait or request.app["auth"]["busy"] >= auth.MAX_CONCURRENT_VERIFY:
         raise web.HTTPTooManyRequests(
             text="Too many password attempts. Try again shortly.",
-            headers={"Retry-After": str(wait)},
+            headers={"Retry-After": str(wait or auth.FAILURE_WINDOW)},
         )
+    request.app["auth"]["busy"] += 1
     try:
         ok = await auth.verify_password(request, actor, current)
     except (aiohttp.ClientError, TimeoutError):
@@ -46,6 +48,8 @@ async def handle_change_password(request):
         return web.json_response(
             {"error": "The password check is temporarily unavailable."}, status=503
         )
+    finally:
+        request.app["auth"]["busy"] -= 1
     if not ok:
         attempts.failed(key)
         logger.warning(
@@ -53,6 +57,9 @@ async def handle_change_password(request):
             auth.client_key(request),
         )
         return web.json_response({"error": "The current password is incorrect."}, status=401)
+    err = auth.validate_password_change(current, new, confirm)
+    if err:
+        return web.json_response({"error": err}, status=400)
     try:
         proposed = control_service.read_config()
     except Exception:
@@ -70,7 +77,13 @@ async def handle_change_password(request):
     if res.get("status") != "previewed":
         return web.json_response({"id": rid, **res})
     try:
-        control_service.submit("commit", actor=actor, intent_id=rid, confirm="APPLY")
+        control_service.submit(
+            "commit",
+            actor=actor,
+            intent_id=rid,
+            confirm="APPLY",
+            approval={"payout_suffixes": {}},
+        )
     except Exception:
         logger.exception("Error submitting password-change commit")
         return web.json_response({"error": "Failed to submit the password change."}, status=500)

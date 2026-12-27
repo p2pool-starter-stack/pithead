@@ -16,14 +16,21 @@ export function validatePasswordChange(current, next, confirm) {
 }
 
 export async function submitChangePassword(current, next, confirm) {
-  const res = await fetch("/api/auth/change-password", {
-    method: "POST",
-    headers: CONTROL_HEADERS,
-    body: JSON.stringify({ current, new: next, confirm }),
-  });
-  const out = await res.json().catch(() => null);
-  if (res.status === 202 && out?.id) return pollResult(out.id, "previewed");
-  return out;
+  const post = async () => {
+    const res = await fetch("/api/auth/change-password", {
+      method: "POST",
+      headers: CONTROL_HEADERS,
+      body: JSON.stringify({ current, new: next, confirm }),
+    });
+    return res.json().catch(() => null);
+  };
+  let out = await post();
+  if (!out?.id || out.status !== "pending") return out;
+  out = await pollResult(out.id, "pending");
+  if (out.status !== "previewed") return out;
+  out = await post();
+  if (!out?.id || out.status !== "pending") return out;
+  return pollResult(out.id, "previewed");
 }
 
 export async function signBackIn(username, password) {
