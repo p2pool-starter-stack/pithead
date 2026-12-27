@@ -370,7 +370,7 @@ describe_change() {
         ;;
     TARI_EXPLORER_URL)
         if [ -z "$new" ]; then
-            msg="Tari explorer reference DISABLED — URL cleared; the dashboard container is recreated."
+            msg="Tari explorer URL cleared — the dashboard container is recreated."
         else
             msg="Tari explorer URL updated — the dashboard container is recreated."
         fi

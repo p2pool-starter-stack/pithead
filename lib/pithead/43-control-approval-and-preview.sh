@@ -343,6 +343,8 @@ control_preview() { # <request-file> <id> <actor> <control-dir>
     rm -f "$errf"
 }
 
+readonly CONTROL_PREVIEW_HIDDEN_PATHS='[["tari","explorer_url"],["workers","api_auth"]]'
+
 control_commit() (
     local id="$1" actor="$2" cdir="$3" confirm="${4:-}" approval="${5:-null}"
     local staged="$cdir/staged/$id.json" logf="$cdir/staged/.$id.log" rc=0 carried_ssh=0

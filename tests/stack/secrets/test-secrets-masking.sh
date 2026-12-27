@@ -167,7 +167,7 @@ case "$(cat "$RESULTS/$CRED_UUID.json")$(cat "$AUDIT")" in
 *) ok "control result and audit log never carry the rotated token" ;;
 esac
 set_proxy_token ORIGINALTOKEN
-for cred_case in "PROXY_AUTH_TOKEN" "XMRIG_API_AUTH" "TARI_EXPLORER_URL" "FUTURE_API_TOKEN" "FUTURE_PASSWORD" "FUTURE_SECRET" "FUTURE_AUTH_KEY" "FUTURE_CREDENTIAL" "FUTURE_COOKIE" "FUTURE_PASSPHRASE"; do
+for cred_case in "PROXY_AUTH_TOKEN" "XMRIG_API_AUTH" "TARI_EXPLORER_URL" "FUTURE_API_TOKEN" "FUTURE_PASSWORD" "FUTURE_SECRET" "FUTURE_OAUTH" "FUTURE_SIGNING_KEY" "FUTURE_CREDENTIAL" "FUTURE_COOKIE" "FUTURE_PASSPHRASE"; do
     cred_msg="$(run_sourced "$SANDBOX" describe_change "$cred_case" credold-7f3a credtok-9d41)"
     case "$cred_msg" in
     *credold-7f3a* | *credtok-9d41*) bad "credential-shaped key preview never echoes a value" "$cred_case leaked: $cred_msg" ;;
@@ -178,8 +178,8 @@ done
 assert_contains "fallback names the credential key" "$(run_sourced "$SANDBOX" describe_change FUTURE_API_TOKEN a b)" "FUTURE_API_TOKEN updated"
 assert_contains "proxy token row says it was regenerated" "$(run_sourced "$SANDBOX" describe_change PROXY_AUTH_TOKEN a b)" "token regenerated"
 assert_contains "worker api auth mode is still shown" "$(run_sourced "$SANDBOX" describe_change XMRIG_API_AUTH none token)" "none → token"
-assert_contains "a cleared explorer url reads as disabled" "$(run_sourced "$SANDBOX" describe_change TARI_EXPLORER_URL credold-7f3a "")" "DISABLED"
-assert_not_contains "a set explorer url does not read as disabled" "$(run_sourced "$SANDBOX" describe_change TARI_EXPLORER_URL "" credtok-9d41)" "DISABLED"
+assert_contains "a cleared explorer url reads as cleared" "$(run_sourced "$SANDBOX" describe_change TARI_EXPLORER_URL credold-7f3a "")" "Tari explorer URL cleared"
+assert_contains "a set explorer url reads as updated" "$(run_sourced "$SANDBOX" describe_change TARI_EXPLORER_URL "" credtok-9d41)" "Tari explorer URL updated"
 assert_contains "non-credential keys keep the generic old to new line" "$(run_sourced "$SANDBOX" describe_change FUTURE_THING a b)" "FUTURE_THING: a → b."
 assert_eq "an unknown old auth mode is not echoed" "$(run_sourced "$SANDBOX" describe_change XMRIG_API_AUTH credold-7f3a token)" $'INFO\tWorker API auth mode updated.'
 assert_eq "an unknown new auth mode is not echoed" "$(run_sourced "$SANDBOX" describe_change XMRIG_API_AUTH token credtok-9d41)" $'INFO\tWorker API auth mode updated.'

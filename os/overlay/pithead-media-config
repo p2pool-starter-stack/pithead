@@ -136,7 +136,6 @@ media_validate_config() { # <candidate-json>
     return 1
 }
 
-# Fails closed: without the secret list the diff would print raw values.
 _secret_paths_json() {
     local out
     out=$(bash -c "source '$PITHEAD_BIN' && jq -cn \"\$CONTROL_SECRET_PATHS + \$CONTROL_PREVIEW_HIDDEN_PATHS\"" 2>/dev/null) || return 1

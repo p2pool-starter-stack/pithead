@@ -186,7 +186,7 @@ EOF
 diffout=$(
     export PITHEAD_MEDIA_BIN="$MC/pithead"
     source "$ROOT/os/overlay/pithead-media-config"
-    SECRET_PATHS_JSON=$(_secret_paths_json) # the real fetch, against the sandboxed pithead copy
+    SECRET_PATHS_JSON=$(_secret_paths_json)
     media_config_diff "$MC/good.json" "$MC/changed.json"
     media_config_diff "$MC/good.json" <(echo '{"dashboard":{"workers":[{"api_token":"a-new-dashboard-password"}]}}')
 )
