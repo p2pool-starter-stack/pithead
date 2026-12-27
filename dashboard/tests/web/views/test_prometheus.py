@@ -166,6 +166,14 @@ class TestBatchSignals:
         )
         assert 'pithead_node_sync_percent{chain="monero"} 0' in measured.splitlines()
 
+    def test_tari_sync_percent_omitted_when_refused(self):
+        reading = {"is_syncing": False, "reachable": False, "refused": True}
+        body = render_prometheus(
+            _metrics(tari=_sync_metric(reading)), disk_percent=0, db_healthy=True
+        )
+        assert 'pithead_node_sync_percent{chain="tari"}' not in body
+        assert 'pithead_node_sync_percent{chain="monero"}' in body
+
     def test_cumulative_counters_typed_counter(self):
         body = render_prometheus(
             _metrics(),

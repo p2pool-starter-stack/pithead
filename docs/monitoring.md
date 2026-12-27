@@ -289,8 +289,8 @@ rejected shares (`pithead_shares_rejected_total`), and pool blocks found
 loop's snapshot is — alert on it growing past a few update intervals to catch a wedged loop
 that would otherwise keep scraping as healthy. The reject-rate gauge is omitted while no shares
 were submitted in the window (no shares is not 0% rejected). `pithead_node_sync_percent` has no
-Monero sample while a remote node is refused because its address is not a private IP address: the
-node is not read, so there is no percentage to report. The endpoint renders the same metrics
+sample for a remote Monero or Tari node that is refused because its address is not a private IP
+address: the node is not read, so there is no percentage to report. The endpoint renders the same metrics
 snapshot the dashboard UI uses; it is always on and needs no configuration.
 
 `/metrics` is served on the same routes as the dashboard itself: Caddy fronts it on the

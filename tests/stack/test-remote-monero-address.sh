@@ -118,6 +118,9 @@ sed -e '/^NETWORK_SUBNET=/d' -e 's/^MONERO_NODE_HOST=.*/MONERO_NODE_HOST=198.18.
 printf 'NETWORK_SUBNET=198.18.5.0/24\n' >>"$RMA/local.env"
 PITHEAD_ENV_FILE="$RMA/local.env" run_sourced "$RMA" remote_node_env_stale
 assert_rc "bundled nodes on a custom stack subnet are not a stale remote node" "$?" "1"
+sed -i 's/^MONERO_NODE_HOST=.*/MONERO_NODE_HOST=198.18.5.26.nip.io/' "$RMA/local.env"
+PITHEAD_ENV_FILE="$RMA/local.env" run_sourced "$RMA" remote_node_env_stale
+assert_rc "a host name that starts with the stack subnet is still stale" "$?" "0"
 rma_out=$(cd "$RMA" && PATH="$RMA/bin:$PATH" bash -c '. ./pithead; tari_upgrade_space_precheck() { exit 0; }; stack_upgrade' "$RMA/pithead" 2>&1)
 assert_rc "upgrade carries on with a stored name" "$?" "0"
 assert_contains "upgrade says what to change" "$rma_out" "[WARNING] monero.remote.host \"node.example\" $RMA_TEXT"
