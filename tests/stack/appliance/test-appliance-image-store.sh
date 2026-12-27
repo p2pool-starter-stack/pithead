@@ -2,6 +2,7 @@
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
 echo "== unit: load_baked_images — a store damaged by an interrupted write is rebuilt =="
 mk_tmpdir RSB
+RSB=$(cd "$RSB" && pwd -P)
 mkdir -p "$RSB/images" "$RSB/bin" "$RSB/data"
 printf 'archive' >"$RSB/images/dashboard.tar.gz"
 cat >"$RSB/bin/podman" <<'EOF'

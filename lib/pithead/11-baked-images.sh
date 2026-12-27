@@ -1,28 +1,3 @@
-# Baked container-image archives (/opt/pithead/images) are DERIVED, like every rendered file:
-# they ship in the read-only slot, the engine's storage lives on /data — which survives
-# reinstalls and A/B updates by design — and every release tags its images identically
-# (pithead-dashboard:vX.Y.Z). Keying on "does the tag exist" therefore pins a machine to the
-# first image it ever loaded: a keep-reinstall or an A/B update boots the new slot and keeps
-# serving the old containers (#798, and a bench box served a weeks-old setup page for the same
-# reason). The archive's digest is the honest key: load on change, record the digest beside
-# the storage it describes, and let 'up' recreate containers on the image-id change. Both boot
-# owners run this — pithead-boot on provisioned machines, the first-boot wizard before it
-# serves — so every path converges on the shipped images, and a normal boot pays one sha256
-# per archive.
-# An unclean reset — a power cut, or the hardware watchdog firing while slow media is mid-write —
-# can leave containers/storage with ZERO-LENGTH `lower` files. containers/storage splits an
-# empty-but-present `lower` on ":" into one EMPTY element, joins that onto the graph root and
-# readlinks THAT directory, so every container start dies with
-# "readlink <graphroot>/overlay: invalid argument". The digest records in load_baked_images then
-# report the images as already loaded, so nothing ever reloads: the damage survives every later
-# boot, the wizard never serves, and the console sits on "preparing the setup page" forever. That
-# is how an appliance ended up unable to install from its own stick — the store was broken by the
-# reset, not by anything the wizard did. A correct BASE layer carries no `lower` file at all, so a
-# zero-length one is damage, never a legitimate state.
-#
-# ponytail: rebuilds the WHOLE store, so a machine past provisioning re-pulls whatever is not
-# baked (only the dashboard is). Fine as a floor — a store in this state starts no container at
-# all, so re-pulling beats staying dead. Narrow it to the baked set if that ever bites.
 image_store_damaged() {
     local ids id
     find "$1/overlay" -maxdepth 2 -name lower -size 0 -print -quit 2>/dev/null | grep -q . && return 0
@@ -33,7 +8,7 @@ image_store_damaged() {
     return 1
 }
 
-repair_broken_image_store() { # $1: container engine
+repair_broken_image_store() {
     local engine="$1" root
     root=$("$engine" info --format '{{.Store.GraphRoot}}' 2>/dev/null) || return 0
     [ -n "$root" ] || return 0
@@ -51,7 +26,7 @@ repair_broken_image_store() { # $1: container engine
         warn "Part of the old container image store could not be deleted yet — the next boot finishes it."
 }
 
-load_baked_images() { # $1 (optional): image ref whose absence forces a load despite a matching digest
+load_baked_images() {
     local required="${1:-}" dir="${PITHEAD_IMAGES_DIR:-/opt/pithead/images}"
     local engine archive sha rec recorded load_pid t0 load_rc
     engine=$(container_engine)

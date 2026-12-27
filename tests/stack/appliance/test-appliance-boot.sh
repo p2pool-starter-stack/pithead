@@ -1,55 +1,7 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Sourced by tests/stack/run.sh.
-#
-# THIS CUT REORDERED, and that is the part worth knowing about it. When the cut was taken the block
-# was not contiguous in run.sh: it was three parts, with the appliance-install and rig-miner source
-# stanzas between the first and the second, and the kernel, RAUC, mkbundle and reset sections
-# between the second and the third. (That describes run.sh as it stood at the cut; later cuts will
-# move those neighbours, which is why it is written in the past tense rather than as a claim about
-# the file you are reading today.) The source stanza was placed at the MIDDLE part's former
-# position, so that part — the largest, and the one carrying the boot-order contracts — kept its
-# exact place in the run. The other two moved: the image-store part later, past the two appliance
-# domain files, and the health-gate part earlier, ahead of the kernel/RAUC/mkbundle/reset block.
-#
-# Why that is safe, argued rather than asserted. The image-store part now runs after the two
-# appliance domain files instead of before them. It leaks nothing: every variable it sets and every
-# helper function it defines is unset as its own section ends, so those domains cannot inherit
-# anything from it, and it reads nothing they assign — both extend $PATH per call site as a command
-# prefix rather than replacing this shell's, and neither leaves a name behind that this part names.
-# The health-gate and release-gate part now runs before the kernel, RAUC, mkbundle and reset
-# sections instead of after them. It reads only $ROOT and $SANDBOX, writes only inside its own
-# subdirectory, and shares no name with that block in either direction: nothing there reads what
-# this part leaves set, and nothing here reads what that block assigns.
-#
-# That argument is a coupling analysis, so it was checked against the run rather than trusted: the
-# before and after suite logs were compared as an ORDERED sequence of section headers, not only as a
-# multiset. A sorted multiset destroys order by definition, a header count cannot see a permutation
-# and a log-line total cannot either, so those three instruments would pass a cut that shuffled the
-# suite arbitrarily. Any later cut that moves a non-contiguous block owes the same ordered check.
-#
-# Left behind, deliberately: the host-installer cluster — uninstall keeping the operator's files
-# and install.sh's host gate (#77 phase 1), and its download verification failing closed (#868).
-# Those read names that no longer have an owner in run.sh: they survive only because a sibling
-# domain file happens to build a sandbox earlier in the run, and moving them anywhere before that
-# accident is retired would carry the accident along. They belong to the standalone-source sweep
-# (#1387), not to this cut.
-#
-# Re-derivations: none, and nothing needed seeding. $ROOT, $SANDBOX and $HERE come from run.sh's
-# harness, as they do for every domain file, along with lib.sh's ok, bad, assert_eq,
-# assert_contains, assert_not_contains and assert_rc helpers. Every other name is assigned here.
-# Two names read as ambient on a first pass and are not: PODMAN_IMAGE_PRESENT is read only in a
-# defaulted expansion, so it is safe under set -u whether or not it is set; and BUILT,
-# PITHEAD_EXPECT_COMMIT and expect appear only inside single-quoted bodies written out as a
-# generated verify script, where they are that script's names rather than reads in this shell.
-# A single-quoted body is not a read — check the quoting before believing a coupling.
 
 echo "== unit: load_baked_images — the archive digest, not the tag, decides a load (#798) =="
-# Every build tags its images identically and the engine's storage lives on /data, which
-# survives reinstalls and A/B updates — so "does the tag exist" pins a machine to the first
-# image it ever loaded. Both boot owners (pithead-boot and the first-boot wizard) run this ONE
-# loader; the digest record beside the store is what makes a keep-reinstall or A/B update
-# converge on the shipped containers.
 mk_tmpdir WSB
 mkdir -p "$WSB/images" "$WSB/bin"
 printf 'v1-archive' >"$WSB/images/dashboard.tar.gz"
@@ -102,11 +54,6 @@ rm -rf "$WSB"
 unset WSB WREC WV2SHA
 
 echo "== unit: load_baked_images — a slow load narrates itself, a fast one stays quiet =="
-# `podman load` prints nothing a console sees and runs for MINUTES on USB media (3m47s measured
-# on the bench) behind a line promising "a minute or two" — so a working box looked hung, twice.
-# A rising elapsed count is what tells slow apart from stuck. The load stays in the FOREGROUND
-# and the heartbeat is the background job: polling a backgrounded load with `kill -0` would make
-# a fast load pay a full sleep, because a finished-but-unwaited child still answers.
 mk_tmpdir HSB
 mkdir -p "$HSB/images" "$HSB/bin" "$HSB/data"
 printf 'archive' >"$HSB/images/dashboard.tar.gz"
