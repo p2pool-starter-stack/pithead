@@ -2094,6 +2094,7 @@
             "_rigmedia_hash",
             "_rigmedia_journal",
             "_rigmedia_journal_or_cleanup",
+            "_rigmedia_preserve_console",
             "_rigmedia_quiesce",
             "_rigmedia_quiesce_or_cleanup",
             "_rigmedia_remove_target",
