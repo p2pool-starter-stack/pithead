@@ -134,7 +134,8 @@ export class MachinesPage extends Component {
             }}>
             <span class="rig-name">${row.name}</span>
             <span class="rig-status">${row.status}${row.note ? html` <span class="rig-note">${row.note}</span>` : null}</span>
-            <span class="rig-rate">${row.hashrate}</span>
+            <span class="rig-rate"><span class="rig-window">1m</span> ${row.oneMinute}</span>
+            <span class="rig-rate"><span class="rig-window">10m</span> ${row.tenMinute}</span>
             ${shares ? html`<span class="rig-extra">Accepted ${row.accepted ?? "unavailable"} · rejected ${row.rejected ?? "unavailable"} · ${row.version ? `RigForge ${row.version}` : "version not reported"}</span>` : null}
           </button></li>`,
         )}</ul>`

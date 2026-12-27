@@ -6,20 +6,28 @@ export const SORTS = {
   hashrate: "Hashrate",
 };
 
-export function rigRate(worker) {
-  return (
-    [worker?.telemetry_h60, worker?.h60, worker?.h15].map(Number).find((rate) => rate > 0) ?? 0
-  );
-}
+const ELSEWHERE = { on_backup: "On backup pool", not_connected: "Not connected" };
 
 export function rigView(worker) {
   const online = worker?.status === "online";
-  const hashrate = rigRate(worker);
-  const reporting = online && hashrate > 0;
+  const elsewhere = online ? ELSEWHERE[worker.mining?.state] : undefined;
+  const readings = online && !elsewhere ? [worker.rate_10m, worker.rate_1m] : [];
+  const rate = readings.find((value) => value > 0);
+  const reporting = rate !== undefined;
+  const silent = readings.includes(0);
+  const cell = (value) => {
+    if (!online || elsewhere) return "—";
+    if (value > 0) return fmtHashrate(value);
+    if (reporting) return "—";
+    return value === 0 ? fmtHashrate(0) : "Unavailable";
+  };
   const behind = worker?.rigforge_update?.available === true;
-  const status = !online ? "Offline" : behind ? "Behind" : "Mining";
+  const status = !online ? "Offline" : (elsewhere ?? (behind ? "Behind" : "Mining"));
   const note = online
-    ? [!reporting && "Hashrate unavailable", worker.adopted !== true && "unmanaged"]
+    ? [
+        !reporting && !silent && !elsewhere && "Hashrate unavailable",
+        worker.adopted !== true && "unmanaged",
+      ]
         .filter(Boolean)
         .join(" · ") || null
     : null;
@@ -29,8 +37,9 @@ export function rigView(worker) {
     note,
     attention: !online || behind || !reporting,
     reporting,
-    hashrate: reporting ? fmtHashrate(hashrate) : online ? "Unavailable" : "Offline",
-    rate: reporting ? hashrate : -1,
+    oneMinute: cell(worker?.rate_1m),
+    tenMinute: cell(worker?.rate_10m),
+    rate: rate ?? -1,
     version: worker?.rigforge?.version || null,
     latest: worker?.rigforge_update?.latest || null,
     accepted: worker?.accepted_str ?? null,

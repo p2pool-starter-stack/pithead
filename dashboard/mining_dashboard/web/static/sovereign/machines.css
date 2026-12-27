@@ -11,6 +11,7 @@
 .connect-facts dt,
 .rig-health dt,
 .rig-note,
+.rig-window,
 .rig-extra {
   color: var(--muted);
 }
@@ -32,7 +33,7 @@
 }
 .rig-row {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) repeat(2, minmax(0, 1fr));
   gap: 0.25rem 1rem;
   width: 100%;
   margin-bottom: 0.5rem;
@@ -72,7 +73,11 @@
 }
 @media (max-width: 40rem) {
   .rig-row {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rig-name,
+  .rig-status {
+    grid-column: 1 / -1;
   }
   .rig-rate {
     text-align: left;

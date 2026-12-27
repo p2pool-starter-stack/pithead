@@ -13,7 +13,7 @@ const healthy = () => ({
   monero: { health: { level: "green" } }, db_healthy: true, badges: [],
   hashrate: { total: "1.5 kH/s", mode_name: "P2Pool" },
   sync: { monero: { state: "done" }, tari: { state: "loading" } },
-  workers: [{ name: "rig-a", status: "online", h60: 1500 }], chart: { p2pool: [], xvb: [] },
+  workers: [{ name: "rig-a", status: "online", rate_1m: 1500 }], chart: { p2pool: [], xvb: [] },
 });
 
 test("healthy, off, empty, stale and partial-fleet overview stay truthful on every platform", () => {
@@ -30,9 +30,9 @@ test("healthy, off, empty, stale and partial-fleet overview stay truthful on eve
     assert.equal((out.match(/<button|<input/g) || []).length, 0);
     assert.equal((out.match(/<article/g) || []).length, 3);
     assert.equal(out.includes("Appliance OS"), platform === "appliance");
-    state.workers[0] = { name: "rig-a", status: "online", h60: 0, telemetry_h60: 1500 };
+    state.workers[0] = { name: "rig-a", status: "online", rate_1m: 0, rate_10m: 1500 };
     assert.match(renderToString(html`<${Overview} state=${state} connected=${true} range="24h" />`), /1 of 1 mining/);
-    state.workers.push({ name: "rig-b", status: "offline", h60: null });
+    state.workers.push({ name: "rig-b", status: "offline", rate_1m: null });
     out = renderToString(html`<${Overview} state=${state} connected=${false} range="24h" />`);
     assert.match(out, /1 of 2 mining/);
     assert.match(out, /Disconnected/);

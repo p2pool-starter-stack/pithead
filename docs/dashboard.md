@@ -127,13 +127,26 @@ built yet: the rolling upgrade belongs to
 [#3823](https://github.com/p2pool-starter-stack/pithead/issues/3823), and until then the per-rig
 upgrade sits in the inspector's Advanced section.
 
-The rig list shows each rig's name, status and 1-minute hashrate. The statuses are **Mining**,
-**Offline** and **Behind**, where Behind means a newer RigForge release is available. A rig the
-stack does not manage still reads Mining, with a quiet **unmanaged** tag. An offline rig, or an
-online rig that reports no hashrate, says so instead of showing zero. Rigs that need attention
-(offline, behind or not reporting) come first, then the rest by name. Duplicate names keep their
-host order. The headline counts only rigs reporting hashrate as mining. On a phone each rig is a
-single-column card. The list renders every rig without paging. The 100-rig browser fixture asserts
+The rig list shows each rig's name, status, and 1-minute and 10-minute hashrate. The statuses are
+**Mining**, **Offline**, **Behind** (a newer RigForge release is available), **On backup pool** and
+**Not connected** (the rig's own report says its miner is not mining on this Pithead). A rig the
+stack does not manage still reads Mining, with a quiet **unmanaged** tag.
+
+The server picks each rate once per rig, and the list does not say where it came from. The 1-minute
+value is the rig's own 60-second reading when its API answered, it is mining on this Pithead and the
+reading is above zero; otherwise it is the proxy's 1-minute rate. The 10-minute value is the proxy's
+10-minute rate, or the 1-minute value while the proxy has none. A rig that is offline, on a backup
+pool or not connected shows a dash and is not counted as mining or in the Overview total. A rig with
+a rate in one window shows a dash in the other rather than zero. **0.00 H/s** appears only when the
+rig itself reports zero and no proxy rate exists, and **Unavailable** only when no source has a
+value. The Overview total is the sum of the 10-minute values. The list has no 24-hour column: the
+rig's API has no 24-hour window, and the proxy's 24-hour rate reads zero or partial for a rig seen
+for less than a day. The inspector shows the 24-hour average from recorded history.
+
+Rigs that need attention (offline, behind, elsewhere or not reporting) come first, then the rest by
+name. Duplicate names keep their host order. The headline counts only rigs reporting hashrate as
+mining. On a phone each rig is a card with the two rates side by side. The list renders every rig
+without paging. The 100-rig browser fixture asserts
 that it fits 375 px without horizontal scroll and records the time from opening the page to the
 last rig appearing.
 The list's **Advanced** section holds find, sort (attention first, name or hashrate), and a

@@ -443,7 +443,7 @@
   "overview": {
     "effort": null,
     "hashrate_24h": "10.35 kH/s",
-    "hashrate_now": "10.00 kH/s",
+    "hashrate_now": "5.10 kH/s",
     "history_window": {
       "from": 1735689000,
       "to": 1735689300
@@ -966,6 +966,8 @@
       },
       "name": "rig-alpha",
       "pool": "p2pool",
+      "rate_10m": 5100,
+      "rate_1m": 5100,
       "reject_flag": null,
       "rejected": 1,
       "rejected_str": "1",
@@ -1022,6 +1024,8 @@
       },
       "name": "rig-bravo",
       "pool": "p2pool",
+      "rate_10m": null,
+      "rate_1m": null,
       "reject_flag": null,
       "rejected": 40,
       "rejected_str": "40",

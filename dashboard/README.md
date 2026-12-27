@@ -31,7 +31,12 @@ The server is a data API; the browser renders the UI. There is no server-side te
   here" header's backup-rig count use these verdicts: the counters take only stratum-side values
   of online rows that are not `on_backup` or `not_connected`. The rig's own hashrate is the
   `telemetry_h10`, `telemetry_h60` and `telemetry_h15` fields (H/s, `null` when not
-  probed); it is never summed into a total.
+  probed); it never enters the totals above. The Sovereign preview reads `rate_1m` and
+  `rate_10m` (H/s, `null` for no reading, offline or mining elsewhere): 1m is the rig's 60 s rate
+  when the verdict is `mining_here` and it is above 0, else the proxy 1m when above 0, else 0 only
+  if the rig reports 0; 10m is the proxy 10m when above 0, else `rate_1m`. Its Overview live total
+  (`overview.hashrate_now`) is the sum of `rate_10m`. `total_live_h15`, which the XvB controller,
+  `/metrics` and the current dashboard read, is unchanged.
   The Workers table (#4072) renders the verdict in each row as "on backup pool: <pool>", "not
   connected to this Pithead" or "mining location unknown", never lists a rig mining elsewhere as
   alive, and explains a `DOWN` row that still has telemetry as "telemetry only — not this
