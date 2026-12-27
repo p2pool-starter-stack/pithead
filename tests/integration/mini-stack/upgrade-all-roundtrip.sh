@@ -9,6 +9,10 @@ wua_wait_rig() {
     return 1
 }
 
+wua_rig_status() {
+    curl -fsS -m 5 "http://$1:8082/status" -H "Authorization: Bearer $2" 2>/dev/null | jq -r '.status // ""'
+}
+
 wua_rig_field() {
     jq -r --arg n "$2" --arg f "$3" '.rigs[] | select(.name == $n) | .[$f] // ""' "$1"
 }
@@ -26,7 +30,7 @@ wua_seed_and_drain() {
 }
 
 wua_phase_refusal() {
-    local id ip_a ip_b rf reason n
+    local id ip_a ip_b rf reason n state
     id=$(cat /proc/sys/kernel/random/uuid)
     ip_a=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' itest-fake-rig-a 2>/dev/null)
     ip_b=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' itest-fake-rig-b 2>/dev/null)
@@ -47,11 +51,11 @@ wua_phase_refusal() {
             "no result file; runner said: $(tail -n 2 "$SANDBOX/upgrade-all-refusal.log" 2>/dev/null | tr '\n' ' ')"
         return 1
     fi
-    if [ "$(jq -r '.status' "$rf")" = "completed" ]; then
-        c_ok "the bridge-address run settles as completed without dialing either rig"
+    state="run=$(jq -r '.status' "$rf") a=$(wua_rig_status "$ip_a" itest-rig-token-a) b=$(wua_rig_status "$ip_b" itest-rig-token-b)"
+    if [ "$state" = "run=completed a=idle b=idle" ]; then
+        c_ok "the bridge-address run settles as completed and neither rig received an upgrade"
     else
-        c_bad "the bridge-address run settles as completed without dialing either rig" \
-            "status=$(jq -r '.status' "$rf")"
+        c_bad "the bridge-address run settles as completed and neither rig received an upgrade" "$state"
     fi
     for n in fake-rig-a fake-rig-b; do
         reason=$(wua_rig_field "$rf" "$n" reason)
@@ -79,21 +83,8 @@ wua_make_rig_ns() {
 }
 
 wua_unauthenticated_code() {
-    python3 - "$1" <<'PY'
-import sys
-import urllib.error
-import urllib.request
-
-try:
-    urllib.request.urlopen(urllib.request.Request(
-        "http://%s:8082/upgrade" % sys.argv[1],
-        data=b'{"version":"v9.9.9"}', method="POST"), timeout=5)
-    print("open")
-except urllib.error.HTTPError as e:
-    print(e.code)
-except Exception:
-    print("unreachable")
-PY
+    curl -s -m 5 -o /dev/null -w '%{http_code}' -H "Content-Type: application/json" \
+        -d '{"version":"v9.9.9"}' "http://$1:8082/upgrade"
 }
 
 wua_start_seam_rig() {
@@ -103,16 +94,18 @@ wua_start_seam_rig() {
 }
 
 wua_phase_rollout() {
-    local id rf n
+    local id rf n code
     if ! sudo -n true 2>"$SANDBOX/upgrade-all-sudo.err"; then
         c_bad "the veth+netns seam can be built (needs passwordless sudo)" \
             "$(tail -n 1 "$SANDBOX/upgrade-all-sudo.err" 2>/dev/null)"
         return 1
     fi
     WUA_SEAM_UP=1
-    WUA_FAKE_DIR=$(mktemp -d /tmp/pithead-wua.XXXXXX) || return 1
-    chmod 755 "$WUA_FAKE_DIR"
-    install -m 644 "$ROOT_DIR/tests/integration/fakes/fake_rig_control.py" "$WUA_FAKE_DIR/"
+    if ! WUA_FAKE_DIR=$(mktemp -d /tmp/pithead-wua.XXXXXX) || ! chmod 755 "$WUA_FAKE_DIR" ||
+        ! install -m 644 "$ROOT_DIR/tests/integration/fakes/fake_rig_control.py" "$WUA_FAKE_DIR/"; then
+        c_bad "the seam fake is staged where an unprivileged user can read it" "mktemp, chmod or install failed under /tmp"
+        return 1
+    fi
     sudo -n ip netns del pithead-rig-a >/dev/null 2>&1
     sudo -n ip netns del pithead-rig-b >/dev/null 2>&1
     sudo -n ip link del ph3834-va >/dev/null 2>&1
@@ -141,7 +134,7 @@ wua_phase_rollout() {
             "no result file; runner said: $(tail -n 2 "$SANDBOX/upgrade-all-rollout.log" 2>/dev/null | tr '\n' ' ')"
         return 1
     fi
-    log "seam run: $(jq -c '{status, counts, rigs: [.rigs[] | {name, status, change_id}]}' "$rf")"
+    log "seam run: $(jq -c '{status, counts, rigs: [.rigs[] | {name, status, change_id, reason}]}' "$rf")"
     if [ "$(jq -r '.counts.applied' "$rf")" = "2" ] && [ "$(jq -r '.status' "$rf")" = "completed" ]; then
         c_ok "worker-upgrade-all rolls both fake rigs to v9.9.9 over real sockets (#3834)"
     else
@@ -149,18 +142,19 @@ wua_phase_rollout() {
             "$(jq -c '{status, counts}' "$rf")"
     fi
     for n in fake-rig-a fake-rig-b; do
-        if [ "$(wua_rig_field "$rf" "$n" status)" = "applied" ] && [ -n "$(wua_rig_field "$rf" "$n" change_id)" ]; then
-            c_ok "$n settles applied with a change_id from its own control API"
+        if [ "$(wua_rig_field "$rf" "$n" status)" = "applied" ] && [ -n "$(wua_rig_field "$rf" "$n" change_id)" ] &&
+            [ "$(wua_rig_field "$rf" "$n" reason)" = "fake rig $n updated to v9.9.9" ]; then
+            c_ok "$n settles applied with the change_id and outcome its own control API returned"
         else
-            c_bad "$n settles applied with a change_id from its own control API" \
-                "status=$(wua_rig_field "$rf" "$n" status) change_id=$(wua_rig_field "$rf" "$n" change_id)"
+            c_bad "$n settles applied with the change_id and outcome its own control API returned" \
+                "$(jq -c --arg n "$n" '.rigs[] | select(.name == $n)' "$rf")"
         fi
     done
-    if [ "$(wua_unauthenticated_code 10.245.77.2)" = "401" ]; then
-        c_ok "the dialed control API is bearer-mandatory on the wire, not on faith"
+    code=$(wua_unauthenticated_code 10.245.77.2)
+    if [ "$code" = "401" ]; then
+        c_ok "the dialed control API refuses an upgrade without its bearer token"
     else
-        c_bad "the dialed control API is bearer-mandatory on the wire, not on faith" \
-            "unauthenticated POST /upgrade was not refused with 401"
+        c_bad "the dialed control API refuses an upgrade without its bearer token" "HTTP $code, expected 401"
     fi
 }
 
@@ -192,6 +186,10 @@ worker_upgrade_all_cleanup() {
 
 assert_worker_upgrade_all() {
     log "scenario 0b: update-all over two fake rigs — refused on the bridge, rolled on a seam (#3834)"
+    if [ -n "${PITHEAD_TEST_HOST:-}" ]; then
+        log "SKIP scenario 0b: the Docker host is $PITHEAD_TEST_HOST, so this machine owns neither the bridge nor the seam"
+        return
+    fi
     if ! cp "$C/config.json" "$C/config.json.wua-bak"; then
         c_bad "the update-all fixture can protect the sandbox config" "cp of $C/config.json failed"
         return

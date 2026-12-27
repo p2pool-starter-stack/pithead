@@ -49,7 +49,7 @@ replace the Linux shell suite or the required live rendering proof.
 
 ```bash
 make test-container       # all of the below in the pinned Linux image (any host with Docker)
-make test-container ARGS="make test-mini-stack"   # tier 3 in the image (host daemon via the socket)
+make test-container ARGS="make test-mini-stack"   # tier 3 in the image (host daemon via the socket); skips scenario 0b
 # Tier 4's live driver runs in the image too. It carries an ssh client, and `--ssh` mounts your
 # ~/.ssh read-only so the harness reaches the reserved box. Opt-in on purpose: no other tier needs
 # the keys, and a mounted ~/.ssh is readable by anything the tiers execute.
@@ -63,7 +63,7 @@ bash -uo pipefail -c 'source tests/stack/lib.sh; source tests/stack/test-spool-a
 make test-fakes           # tier-2 contract test (real clients vs fakes)
 make test-integration-selftest   # the integration harness's own logic
 make test-inventory       # write a generated (git-ignored) coverage list to docs/dev/test-inventory.md
-make test-mini-stack      # tier-3 docker mini-stack (needs docker)
+make test-mini-stack      # tier-3 docker mini-stack (needs docker and passwordless sudo)
 make test-integration ARGS="--host user@box --dir pithead --check"   # tier-4 live, non-destructive
 ```
 

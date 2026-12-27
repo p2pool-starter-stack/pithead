@@ -810,7 +810,7 @@ cannot import `requests` and `uv` exists, and otherwise uses `python3`.
 | 1 — shell suite (`tests/stack/`) | **Linux, GNU coreutils, non-root**, `iproute2`, and a longer tool list than it looks: `bash`, `jq` **1.7 or newer**, `e2fsprogs`, a system `python3` on PATH, `xxd`, `sudo`, and a **UTF-8 locale**. Refuses on Darwin (#2041); root bypasses the permission-denied fixtures. Missing system Python, xxd, or a UTF-8 locale fails *quietly* — see the note below. | Yes — the container is how a non-Linux host runs this at all |
 | 1 — netwatch selftest | Docker: it builds the pinned harness images and asks each tool for its version. | Yes (host daemon via the socket) |
 | 2 — fakes contract | `uv` only. Docker-free by design. | Yes |
-| 3 — mini-stack | Docker, Compose v2, **and buildx**. Without the buildx plugin Compose falls back to the classic builder, which rejects the `RUN --mount=type=cache` in `dashboard/Dockerfile`, and the tier dies at `docker compose build failed` with nothing naming the cause. The driver must also reach the fakes' host-published ports — from inside a container that is `PITHEAD_TEST_HOST`, not `127.0.0.1`. | Yes |
+| 3 — mini-stack | Docker, Compose v2, **and buildx**. Without the buildx plugin Compose falls back to the classic builder, which rejects the `RUN --mount=type=cache` in `dashboard/Dockerfile`, and the tier dies at `docker compose build failed` with nothing naming the cause. The driver must also reach the fakes' host-published ports — from inside a container that is `PITHEAD_TEST_HOST`, not `127.0.0.1`. Scenario 0b (update-all over two fake rigs) also needs passwordless `sudo`, `iproute2` and `setpriv`, because it builds two network namespaces on the Docker host; it fails on a host without them. | Yes, except scenario 0b, which prints `SKIP`: the container does not own the Docker host's bridges. |
 | 4 — live matrix | `ssh` (or `--local`), plus a **reserved, provisioned, already-synced stack** to point at. The harness applies configs and recreates containers, so it owns that box for the run even though it only reads the chain dirs. | The driver does. The box is external either way — the container removes a toolchain dependency, not the hardware reservation. |
 | 1 — standalone soak probe self-test | Linux or macOS, Bash 3.2 or newer, Python 3 and jq. `bash tests/os/soak-probe.sh --self-test` uses canned readings and stubbed SSH. Linux runs through the shell suite; the Shell workflow checks system and Homebrew Bash with BSD userland on macOS. | Yes, but not required |
 | 4 — appliance battery | **Native Linux with KVM and libvirt**, hugepages, root, a built image, and a reachable registry for bench builds (#2043). | **No.** No container supplies `/dev/kvm` on macOS or Windows. This tier stays on the Linux bench. |
@@ -863,7 +863,7 @@ Two host-level constraints apply to the container itself:
 ```bash
 make test                 # tiers 1 + 2 (+ harness self-test) — every-PR, no docker/server
 make test-fakes           # tier 2 contract test on its own
-make test-mini-stack      # tier 3 — needs docker
+make test-mini-stack      # tier 3 — needs docker and passwordless sudo
 make test-integration ARGS="--host user@box --dir pithead --lifecycle --fault-injection"  # tier 4
 # tier 4, appliance channel (KVM bench). PITHEAD_REGISTRY is NOT optional while VERSION is
 # unreleased: build-image.sh bakes pithead-<service>:v$(cat VERSION) from that registry, and
