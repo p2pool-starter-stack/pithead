@@ -1,8 +1,6 @@
 # Pinned by digest (#135) so the ubuntu:24.04 tag can't be silently re-pointed.
 FROM ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
 
-# Define XMRig Proxy version and SHA256 hash for binary verification
-# Refer to https://github.com/xmrig/xmrig-proxy/releases for validation
 ARG XMRIG_PROXY_VERSION=6.27.0
 ARG XMRIG_PROXY_HASH=d04f45c6f9cf870f9a7d434cf629cda69dffe560ff8b06041d0574866eb9f763
 
