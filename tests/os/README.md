@@ -68,8 +68,10 @@ The appliance runs monerod under compose, so each boot it bind-mounts a fast-mod
 template file the container mounts and restarts monerod; the mount lives in `/run`, so it vanishes with each cut and is
 re-applied, and the last step unmounts it. If the guest does not render `db-sync-mode=fast`, the log says why and a counted
 `missing` skip records it. Scenario 3 prints one informational line and never fails the phase: not reproduced, reproduced
-(monerod did not return, did not answer `get_info` or died too often) or not determined (another container did not
-return), with the failed check and monerod's error line. Scenario 4 fills the data volume to a 64 MiB margin, cuts once and prints the
+(monerod did not return, did not answer `get_info` or died too often, and its newest `died` event in that boot has
+a readable exit code other than 78) or not determined (another check failed, monerod has no readable `died` exit code,
+as when it hangs or never started, or the exit is the LAN-only guard's 78), with the failed check, that exit code and
+monerod's error line. Scenario 4 fills the data volume to a 64 MiB margin, cuts once and prints the
 monerod evidence block; it is informational too, removes its fill file afterwards and is skipped with a logged reason
 when monerod does not answer `get_info` before the fill. Scenarios 3 and 4 start only within
 90 and 120 minutes of the phase start and scenario 3 makes no new cut after 140 minutes; scenarios 1 and 2 have no budget

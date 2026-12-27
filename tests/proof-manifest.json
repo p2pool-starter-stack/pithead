@@ -6364,6 +6364,7 @@
             "_powercut_died",
             "_powercut_error_line",
             "_powercut_evidence",
+            "_powercut_exit_code",
             "_powercut_full_volume_body",
             "_powercut_guest_started",
             "_powercut_informational_off",

@@ -67,7 +67,7 @@ powercut_container_verdict "$gate" <<<$'caddy true 1010 0\nend' >/dev/null || rc
 powercut_budget_allows 100 5400 || fail "budget refused an early start"
 powercut_budget_allows 5400 5400 && fail "budget allowed a start at the limit"
 
-msg=$(powercut_control_verdict 1 4 'ERROR: Failed to open db' 'monerod did not answer get_info')
+msg=$(powercut_control_verdict 1 4 'ERROR: Failed to open db' 'monerod did not answer get_info' 1)
 case "$msg" in "REPRODUCED #2773"*"answer get_info"*"Failed to open db"*) ;; *) fail "reproduction not reported with its error line: $msg" ;; esac
 msg=$(powercut_control_verdict 0 6 '')
 case "$msg" in "not reproduced"*) ;; *) fail "clean control not reported: $msg" ;; esac
@@ -182,6 +182,7 @@ tari:*Running*) echo false ;;
 monerod:*Running*) [ "${POWERCUT_STUB_MONEROD:-up}" = up ] && echo true || echo false ;;
 *:*StartedAt.Unix*) date +%s ;;
 *:*ExitCode*) echo 0 ;;
+--stream=false:*) echo "${POWERCUT_STUB_DIED-135}" ;;
 *) exit 1 ;;
 esac
 STUB
@@ -208,7 +209,7 @@ case "$recovered_out" in *"bad: R2: not every container returned within 2 s (mis
 
 control() {
     (
-        export POWERCUT_STUB_MONEROD="$2" PATH="$work/bin:$PATH"
+        export POWERCUT_STUB_DIED="${POWERCUT_STUB_DIED-135}" POWERCUT_STUB_MONEROD="$2" PATH="$work/bin:$PATH"
         POWERCUT_CONTAINERS_SEC=1 POWERCUT_RPC_SEC=1 POWERCUT_STARTED=$(date +%s)
         ok() { :; }
         bad() { :; }
@@ -235,12 +236,18 @@ case "$out" in *"REPRODUCED #2773"*"failed check: monerod did not return"*) ;; *
 out=$(control "monerod " up)
 case "$out" in *"REPRODUCED #2773"*"failed check: monerod did not answer get_info"*) ;; *) fail "a silent monerod is not a reproduction: $out" ;; esac
 
+for died in 78 ''; do
+    out=$(POWERCUT_STUB_DIED=$died control "monerod " down)
+    case "$out" in *REPRODUCED*) fail "a monerod with died exit '$died' was reported as a reproduction: $out" ;; esac
+done
+
 addr=$(printf '4%.0s' {1..95})
 secret='rpc-login=monero:synthetic-pw'
 started_line='2026-01-01 00:00:00.000 I New log categories: *:WARNING,daemon.rpc.payment:ERROR'
 error_line() (
     _ssh() {
-        printf '%b' "$LOG"; return "${LOG_RC:-0}"
+        printf '%b' "$LOG"
+        return "${LOG_RC:-0}"
     }
     _powercut_error_line || true
 )

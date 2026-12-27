@@ -58,7 +58,7 @@ powercut_budget_allows() {
 }
 
 powercut_control_verdict() {
-    local failed_cuts="$1" total="$2" error_line="$3" check="${4:-}"
+    local failed_cuts="$1" total="$2" error_line="$3" check="${4:-}" code="${5:-}"
     if ! [[ "$failed_cuts" =~ ^[0-9]+$ ]] || ! [[ "$total" =~ ^[0-9]+$ ]]; then
         printf 'not determined: cut counts unreadable (failed: %s, total: %s)' "${failed_cuts:-unreadable}" "${total:-unreadable}"
         return 0
@@ -67,11 +67,12 @@ powercut_control_verdict() {
         printf 'not reproduced with db-sync-mode=fast: %s of %s cuts recovered' "$total" "$total"
         return 0
     fi
-    case "$check" in
-    monerod*) printf 'REPRODUCED #2773 with db-sync-mode=fast: %s of %s cuts left monerod unreadable' "$failed_cuts" "$total" ;;
-    *) printf 'not determined with db-sync-mode=fast: %s of %s cuts failed a check that does not show monerod unreadable' "$failed_cuts" "$total" ;;
-    esac
-    printf '; failed check: %s; error line: %s' "${check:-unknown}" "${error_line:-none captured}"
+    if [[ "$check" = monerod* ]] && [[ "$code" =~ ^[0-9]+$ ]] && [ "$code" -ne 78 ]; then
+        printf 'REPRODUCED #2773 with db-sync-mode=fast: monerod failed after %s of %s cuts' "$failed_cuts" "$total"
+    else
+        printf 'not determined with db-sync-mode=fast: %s of %s cuts failed a check without a monerod crash' "$failed_cuts" "$total"
+    fi
+    printf '; failed check: %s; %s; error line: %s' "${check:-unknown}" "$(powercut_exit_note "$code")" "${error_line:-none captured}"
 }
 
 powercut_container_verdict() {

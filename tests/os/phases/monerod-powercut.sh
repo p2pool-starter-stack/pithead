@@ -35,8 +35,11 @@ _powercut_died() {
 ev=$(podman events --stream=false --since "$b" --filter container=monerod --filter event=died --format "{{.Time}}" 2>/dev/null) || { echo unreadable; exit 0; }
 printf "%s\n" "$ev" | grep -c . || true' 2>/dev/null | tr -d '\r\n'
 }
+_powercut_exit_code() {
+    _ssh 'b=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
+podman events --stream=false --since "$b" --filter container=monerod --filter event=died --format "{{.ContainerExitCode}}" 2>/dev/null | tail -n 1' 2>/dev/null | tr -d '\r\n'
+}
 _powercut_evidence() {
-    local code
     _monerod_evidence
     printf '     --- monerod power-cut evidence (#4765) ---\n'
     _ssh 'echo "state-error: $(podman inspect monerod --format "{{.State.Error}}" 2>&1)"
@@ -47,9 +50,7 @@ d=$(podman inspect monerod --format "{{range .Mounts}}{{if eq .Destination \"/ho
 echo "-- findmnt of the data mount --"
 findmnt -no TARGET,FSTYPE,OPTIONS --target "${d:-/data/pithead/data/monero}" 2>&1' 2>/dev/null |
         tr -d '\r' | os_redact_addr | sed 's/^/     | /'
-    code=$(_ssh 'b=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
-podman events --stream=false --since "$b" --filter container=monerod --filter event=died --format "{{.ContainerExitCode}}" 2>/dev/null | tail -n 1' 2>/dev/null | tr -d '\r\n')
-    printf '     | %s\n' "$(powercut_exit_note "$code")"
+    printf '     | %s\n' "$(powercut_exit_note "$(_powercut_exit_code)")"
 }
 _powercut_error_line() {
     local log
@@ -251,7 +252,7 @@ rm -rf /run/powercut-control
 podman restart monerod >/dev/null' >/dev/null 2>&1 || true
 }
 _powercut_scenario_control() {
-    local off n=0 failed=0 reason line="" check=""
+    local off n=0 failed=0 reason line="" check="" code=""
     _powercut_informational_on
     info "scenario 3 — db-sync-mode=fast control, offsets: $(powercut_offsets control)"
     for off in $(powercut_offsets control); do
@@ -272,6 +273,7 @@ _powercut_scenario_control() {
             if [ "$POWERCUT_FAIL_STAGE" = recovery ]; then
                 failed=$((failed + 1))
                 check=$POWERCUT_FAIL_CHECK
+                code=$(_powercut_exit_code)
                 line=$(_powercut_error_line)
             else
                 info "S3 stopped at cut $n: the $POWERCUT_FAIL_STAGE step failed, so the series is incomplete"
@@ -280,7 +282,7 @@ _powercut_scenario_control() {
             break
         fi
     done
-    [ "$n" -eq 0 ] || info "S3 (informational, never fails the phase): $(powercut_control_verdict "$failed" "$n" "$line" "$check")"
+    [ "$n" -eq 0 ] || info "S3 (informational, never fails the phase): $(powercut_control_verdict "$failed" "$n" "$line" "$check" "$code")"
     if _wait_ssh 300; then
         _powercut_control_teardown
         _powercut_recovered "S3.restore" "$1" >/dev/null 2>&1 || info "S3: the guest did not settle after the control override was removed"
