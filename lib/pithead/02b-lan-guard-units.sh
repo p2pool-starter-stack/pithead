@@ -172,16 +172,14 @@ install_lan_guard_units() {
 }
 
 install_lan_guard_unit() { # <unit dir> <unit> <text>
-    if [ "$(cat "$1/$2" 2>/dev/null)" = "$3" ] && systemctl is-enabled "$2" >/dev/null 2>&1; then
-        return 0
-    fi
+    boot_unit_current "$1/$2" "$3" && return 0
     printf '%s\n' "$3" | sudo tee "$1/$2" >/dev/null &&
         sudo systemctl daemon-reload && sudo systemctl enable "$2" >/dev/null 2>&1
 }
 
 provision_lan_guard_boot_unit() { # <port>...
     tor_egress_boot_unit_applies || return 0
-    local ipt docker unit_dir p c containers=()
+    local ipt docker unit_dir guard hold p c containers=()
     ipt=$(command -v iptables) || return 1
     docker=$(command -v docker) || return 1
     unit_dir=$(control_unit_dir)
@@ -190,8 +188,10 @@ provision_lan_guard_boot_unit() { # <port>...
         [[ " ${containers[*]} " == *" $c "* ]] || containers+=("$c")
     done
     [[ "$PWD" =~ ^[A-Za-z0-9._/-]+$ ]] || return 1
-    boot_unit_locked install_lan_guard_units "$unit_dir" "$(render_lan_guard_boot_unit "$ipt" "$PWD/$LAN_GUARD_MARKER" "$@")" \
-        "$(render_lan_guard_hold_unit "$docker" "$ipt" "$@")" || return 1
+    guard=$(render_lan_guard_boot_unit "$ipt" "$PWD/$LAN_GUARD_MARKER" "$@")
+    hold=$(render_lan_guard_hold_unit "$docker" "$ipt" "$@")
+    { boot_unit_current "$unit_dir/$LAN_GUARD_BOOT_UNIT" "$guard" && boot_unit_current "$unit_dir/$LAN_GUARD_HOLD_UNIT" "$hold"; } ||
+        boot_unit_locked install_lan_guard_units "$unit_dir" "$guard" "$hold" || return 1
     systemctl is-active --quiet "$LAN_GUARD_BOOT_UNIT" || sudo systemctl start "$LAN_GUARD_BOOT_UNIT" >/dev/null 2>&1 || return 1
     for c in "${containers[@]}"; do
         if [ "$c" = tari ]; then export TARI_RESTART=no; else export MONERO_RESTART=no; fi
@@ -199,7 +199,15 @@ provision_lan_guard_boot_unit() { # <port>...
     log "At boot, ${containers[*]} start only once the LAN-only source rule is back ($LAN_GUARD_HOLD_UNIT); Docker does not restart them; after a crash $LAN_GUARD_CHECK_TIMER does, within 2 minutes, while the rule is live."
 }
 
-remove_lan_guard_boot_unit() { boot_unit_locked delete_lan_guard_boot_units; }
+remove_lan_guard_boot_unit() {
+    local unit_dir
+    unit_dir=$(control_unit_dir)
+    if [ -e "$unit_dir/$LAN_GUARD_HOLD_UNIT" ] || [ -e "$unit_dir/$LAN_GUARD_BOOT_UNIT" ]; then
+        boot_unit_locked delete_lan_guard_boot_units
+    else
+        delete_lan_guard_boot_units
+    fi
+}
 
 delete_lan_guard_boot_units() {
     local unit_dir lg_unit lg_wants="" lg_kept lg_removable=() lg_removed=0 rc=0

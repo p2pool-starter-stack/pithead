@@ -322,10 +322,12 @@ every two minutes, and alerts when the rules go missing while the stack runs. Ea
 records the checkout that installed it in a `# pithead-owner=` line; `uninstall` and a firewall
 opt-out keep a unit whose owner is another checkout that still exists, and log that they did. If
 the owner cannot be checked, the unit stays: `uninstall` stops with an error, and an opt-out warns.
-A superseded version directory kept for rollback counts as an existing checkout. To take a unit
-over, run `./pithead up` from the current directory with the protection on; an `apply` with no
-configuration change does not rewrite boot units. After that, an opt-out or `uninstall` there
-removes it. A unit with no owner line, such as one installed by an earlier release, is removed. See
+A superseded version directory kept for rollback counts as an existing checkout. To take the units
+over, run `PITHEAD_STEAL_CONTROL_UNITS=1 ./pithead up` from the current directory with the
+protection on. The variable also moves the timers that check the rules, without which `up` stops
+when another checkout owns the LAN check; an `apply` with no configuration change does not rewrite
+boot units. After that, an opt-out or `uninstall` there removes them. A unit with no owner line,
+such as one installed by an earlier release, is removed. See
 [Privacy › Enforced fail-closed](privacy.md#enforced-fail-closed-not-just-configured-270).
 
 ---

@@ -121,8 +121,15 @@ done
 LG_LIVE=1 lg apply_lan_guard >/dev/null
 lg_own "$LG_UNIT" "$LGD/sibling"
 lg_own "$LG_HOLD" "$LGD/sibling"
-lg_out="$(LG_LIVE=1 lg 'compose_up -d' 2>&1)"
-assert_eq "up's compose step takes both LAN units over" \
+LG_LIVE=1 lg 'provision_lan_guard_check_units steal' >/dev/null
+lg_f="$LGD/units/pithead-lan-check.service"
+awk -v a="=$(cd "$LGD" && pwd -P)" -v b="=$LGD/sibling" '{ sub(a "/pithead", b "/pithead") } 1' "$lg_f" >"$lg_f.new" && mv "$lg_f.new" "$lg_f"
+assert_contains "the sibling owns the LAN check unit too" "$(cat "$lg_f")" "ExecStart=$LGD/sibling/pithead lan-guard-check"
+lg_up='for lg_fn in validate_config_document warn_missing_data_dirs migrate_compose_project verify_release_images provision_local_miner print_clearnet_banner announce_dashboard_url print_first_run_epilogue provision_egress_check_units; do eval "$lg_fn() { :; }"; done; compose_up_checked() { compose_up "$@"; }; stack_up'
+lg_rc=0
+lg_out="$(PITHEAD_STEAL_CONTROL_UNITS=1 LG_LIVE=1 lg "$lg_up" 2>&1)" || lg_rc=$?
+assert_eq "the advised up succeeds beside a sibling's LAN check unit" "$lg_rc" "0"
+assert_eq "...and takes both LAN boot units over" \
     "$(grep -hxF "# pithead-owner=$(cd "$LGD" && pwd -P)" "$LG_UNIT" "$LG_HOLD" | wc -l | tr -d ' ')" "2"
 printf '#!/usr/bin/env bash\nexit 1\n' >"$LGD/bin/flock"
 chmod +x "$LGD/bin/flock"
