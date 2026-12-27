@@ -23,7 +23,7 @@ host's own outbound traffic, restarts a stalled monerod and rotates stuck Tor gu
 could not be delivered, fixes the Workers hashrate columns and a clean-shutdown fault on the appliance,
 and updates Monero, Tor and several image and toolchain packages.
 
-It removes one configuration key, `notifications.tor`, and changes no defaults. RigForge stays at 1.19.0.
+It removes one configuration key, `notifications.tor`, adds one optional key that the dashboard writes itself, `workers.list[].rig_id`, opens no new port to the network and changes no defaults. RigForge stays at 1.19.0.
 Read **Before you upgrade** first: eight cases need a change before or right after the update.
 
 ### Before you upgrade
@@ -35,7 +35,7 @@ Read **Before you upgrade** first: eight cases need a change before or right aft
 5. **Non-ASCII dashboard password used with onion access**: it needs at least 16 characters (bytes counted before). On the appliance, change a shorter one before you update, or the update rolls back to 2.0.4. After updating, keep an ASCII password while you may still need to go back to 2.0.4, which may not boot with a non-ASCII one.
 6. **Remote Monero node set by host name or public IP address**: set `monero.remote.host` to the node's private IP address. An existing stack keeps mining if the egress firewall lets P2Pool reach the node, and a backup that holds the old address still restores, with a warning. Until the address is changed, the dashboard does not read that node, other configuration changes are refused, and miners fail over about 10 minutes later than before when the node goes down. No "Monero node down" alert is sent for it, and Telegram `/status` and `/sync` show it as synced (#5030).
 7. **A tool of your own that calls `get_transaction_pool` on the node's published RPC port** stops working: Monero 0.18.5.5 refuses that call there. Pithead's own services do not use it.
-8. **Appliance on a network that blocks NTP (UDP 123)**: allow NTP to the server your router announces or to Debian's pool. After first boot the appliance no longer corrects its clock over HTTP, and Tor needs a correct clock (#4962).
+8. **Appliance on a network that blocks NTP (UDP 123)**: allow NTP to the server your router announces or to Debian's pool. Only first boot and Set up again still correct the clock over HTTP, and Tor needs a correct clock (#4962).
 
 ### Added
 
@@ -136,7 +136,7 @@ The [known issues listed for 2.0.4](https://github.com/p2pool-starter-stack/pith
 - `upgrade` stops if P2Pool or Tor is not healthy within 13.5 minutes, for example while the Monero node is unreachable or catching up, or while Tor is stuck below 100% (#4121). Nothing is lost: run `./pithead upgrade` again once the node is synced and Tor has finished starting (#5029).
 - An appliance that starts while the internet is down stays off, also after the internet returns: the image signature check at start needs the network. This can happen when a power cut takes the router down too. Reboot the appliance once the internet is back (#5032).
 - A power cut while the appliance starts its containers can damage the stored container images. The repair at the next start can fail, and the stack then stays off with a misleading signature error in the journal. Funds, settings and chain data are not affected; the view-only payout wallets are set up again from your view keys. A fix is planned for 2.0.6 (#5026).
-- The Monero payout view key still reaches `wallet-rpc` as an environment value, so whoever can run `docker inspect` on the host can read it (#4198).
+- The Monero payout view key still reaches `wallet-rpc` as an environment value, so whoever can run `docker inspect` on the host can read it, on the appliance also with `podman inspect` or `systemctl show` (#4198).
 - Updating rigs from the dashboard, announced for 2.0.5 in the 2.0.4 notes, is not in this release. An appliance rig is still updated by booting a newer USB stick or re-flashing it (#1837, #4140).
 - After a stack recreate the proxy could stay stopped for minutes. A fix is included, but it is not yet confirmed on a live run (#4138).
 - Tor's cached directory can go stale on a long-running appliance, leaving nodes without peers until a restart (#4261).
