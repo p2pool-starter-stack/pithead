@@ -276,6 +276,15 @@ def test_fetch_reports_a_transport_failure_as_unreachable(monkeypatch):
     thread.join(5)
 
 
+@pytest.mark.parametrize("location", [b"http://[bad/", b"http://h:99999999/"])
+def test_fetch_reports_a_malformed_redirect_as_unreachable(monkeypatch, location):
+    answer = b"HTTP/1.1 302 Found\r\nLocation: " + location + b"\r\nContent-Length: 0\r\n\r\n"
+    url, thread = _serve_once(monkeypatch, lambda conn: conn.sendall(answer))
+    with pytest.raises(requests.ConnectionError):
+        contract_fetch.fetch(url, 30)
+    thread.join(5)
+
+
 def test_get_retries_exception_then_returns_200(monkeypatch):
     calls = _stub_fetch(
         monkeypatch,

@@ -87,7 +87,7 @@ def get(url, budget=RETRY_BUDGET_S):
 def main(url, timeout):
     try:
         resp = requests.get(url, timeout=float(timeout))
-    except requests.RequestException as exc:
+    except (requests.RequestException, ValueError) as exc:
         print(exc, file=sys.stderr)
         return 3
     head = {
