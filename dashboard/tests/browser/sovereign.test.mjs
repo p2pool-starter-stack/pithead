@@ -34,8 +34,10 @@ window.preview = initSovereign({ hasUnsavedChanges: () => dirty,
   await expect(page.getByLabel("Draft value")).toHaveValue("retained draft");
   const historyLength = await page.evaluate(() => history.length);
   for (let attempt = 0; attempt < 2; attempt++) {
-    page.once("dialog", (dialog) => dialog.dismiss());
-    await page.evaluate(() => history.back());
+    await Promise.all([
+      page.waitForEvent("dialog").then((dialog) => dialog.dismiss()),
+      page.evaluate(() => history.back()),
+    ]);
     await expect.poll(() => new URL(page.url()).searchParams.get("page")).toBe("settings");
     expect(await page.evaluate(() => history.length)).toBe(historyLength);
   }

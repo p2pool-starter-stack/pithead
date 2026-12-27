@@ -31,6 +31,7 @@ class TestTelemetryBackboneHooks:
     ):
         worker_client = MagicMock()
         worker_client.get_stats = AsyncMock(return_value=worker_stats or {})
+        worker_client.is_local_miner = MagicMock(return_value=False)
         tari_client = MagicMock()
         tari_client.get_sync_status = AsyncMock(
             return_value={"is_syncing": False, "reachable": True}
@@ -169,7 +170,7 @@ class TestTelemetryBackboneHooks:
         )
         rows = sm.get_worker_history()
         assert len(rows) == 1
-        assert rows[0]["h15"] == 3000.0
+        assert rows[0]["h15"] == 2000.0
         assert rows[0]["rate"] == 3000.0
         assert rows[0]["source"] == "rig"
 
@@ -246,58 +247,42 @@ class TestWorkerHistoryRow:
 
         return _worker_history_row(worker, now_ts)
 
+    def _probed(self, stale=False, **figures):
+        return self._row({"name": "rig1", "api_ok": True, "rigforge": {"stale": stale}, **figures})
+
     def test_fresh_rig_report_is_sourced_to_the_rig(self):
-        row = self._row(
-            {
-                "name": "rig1",
-                "api_ok": True,
-                "rigforge": {"stale": False},
-                "h15": 1000.0,
-                "h60": 900.0,
-            }
-        )
-        assert row["rate"] == 1000.0
-        assert row["source"] == "rig"
+        row = self._probed(telemetry_h15=3000.0, telemetry_h60=2900.0, h15=2000.0, h60=1000.0)
+        assert (row["source"], row["rate"], row["h15"]) == ("rig", 3000.0, 2000.0)
 
     def test_stale_rigforge_feed_is_sourced_to_the_proxy(self):
-        row = self._row(
-            {
-                "name": "rig1",
-                "api_ok": True,
-                "rigforge": {"stale": True},
-                "h15": 3000.0,
-                "h60": 2900.0,
-                "proxy_h15": 2000.0,
-                "proxy_h60": 1000.0,
-            }
+        row = self._probed(
+            stale=True, telemetry_h15=3000.0, telemetry_h60=2900.0, h15=2000.0, h60=1000.0
         )
-        assert row["source"] == "proxy"
-        assert row["rate"] == 2000.0
+        assert (row["source"], row["rate"]) == ("proxy", 2000.0)
 
     def test_stale_feed_on_a_young_connection_records_the_proxy_minute(self):
-        row = self._row(
-            {
-                "name": "rig1",
-                "api_ok": True,
-                "rigforge": {"stale": True},
-                "h15": 3000.0,
-                "h60": 2900.0,
-                "proxy_h15": 0,
-                "proxy_h60": 1000.0,
-            }
+        row = self._probed(
+            stale=True, telemetry_h15=3000.0, telemetry_h60=2900.0, h15=0, h60=1000.0
         )
-        assert row["rate"] == 1000.0
+        assert (row["source"], row["rate"]) == ("proxy", 1000.0)
+
+    def test_fresh_rig_without_a_reading_yet_records_the_proxy_figure(self):
+        row = self._probed(telemetry_h15=None, telemetry_h60=None, h15=0, h60=1000.0)
+        assert (row["source"], row["rate"]) == ("proxy", 1000.0)
+
+    def test_rig_reported_zero_is_not_replaced_by_the_proxy_average(self):
+        row = self._probed(telemetry_h15=0.0, telemetry_h60=0.0, h15=2000.0, h60=1000.0)
+        assert (row["source"], row["rate"]) == ("rig", 0)
 
     def test_no_direct_probe_is_sourced_to_the_proxy(self):
         assert self._row({"name": "rig1", "h15": 1000.0})["source"] == "proxy"
         assert self._row({"name": "rig1", "api_ok": False, "h15": 1000.0})["source"] == "proxy"
 
-    def test_young_connection_records_h60_instead_of_zero(self):
-        row = self._row(
-            {"name": "rig1", "api_ok": True, "rigforge": {"stale": False}, "h15": 0, "h60": 480.0}
-        )
-        assert row["h15"] == 0
-        assert row["rate"] == 480.0
+    def test_young_connection_records_the_minute_reading_instead_of_zero(self):
+        rig = self._probed(telemetry_h15=None, telemetry_h60=480.0, h15=0, h60=0)
+        assert (rig["source"], rig["rate"], rig["h15"]) == ("rig", 480.0, 0)
+        proxy = self._row({"name": "rig1", "h15": 0, "h60": 470.0})
+        assert (proxy["source"], proxy["rate"], proxy["h15"]) == ("proxy", 470.0, 0)
 
     def test_zero_everywhere_records_zero(self):
         row = self._row({"name": "rig1", "h15": 0, "h60": 0})

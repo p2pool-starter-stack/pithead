@@ -3,8 +3,14 @@ import os
 
 import requests
 
-from mining_dashboard.config.config import NOTIFICATION_PROXY as TOR_SOCKS_PROXY
-from mining_dashboard.helper.http import raise_for_success, request_failure_class
+from mining_dashboard.config.config import TOR_SOCKS_PROXY
+from mining_dashboard.helper.http import (
+    PROXY_PURPOSE_NOTIFY,
+    purpose_proxy_map,
+    raise_for_success,
+    refuse_direct_public,
+    request_failure_class,
+)
 from mining_dashboard.service.notify.alert_levels import level_delivers, normalize_level
 
 logger = logging.getLogger("TelegramNotifier")
@@ -50,9 +56,7 @@ class TelegramNotifier:
         self.level = normalize_level(level)
         self.timeout = timeout
         self._api_base = api_base.rstrip("/")
-        # Route over the bridge Tor SOCKS proxy so the host IP is never exposed to Telegram.
-        # tor_proxy is a test seam; the default wires the configured proxy.
-        self._proxies = {"http": tor_proxy, "https": tor_proxy} if tor_proxy else None
+        self._proxies = purpose_proxy_map(tor_proxy, PROXY_PURPOSE_NOTIFY)
         self.enabled = bool(self.bot_token and self.chat_id)
         self.last_failure = ""
 
@@ -69,6 +73,7 @@ class TelegramNotifier:
 
         url = f"{self._api_base}/bot{self.bot_token}/sendMessage"
         try:
+            refuse_direct_public(url, self._proxies)
             with requests.post(
                 url,
                 json={
