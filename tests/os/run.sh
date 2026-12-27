@@ -156,7 +156,7 @@ while [ $# -gt 0 ]; do
         shift 2
         ;;
     -h | --help)
-        printf '%s\n' 'Usage: tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|recovery|all]'
+        printf '%s\n' 'Usage: tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-saturated|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|recovery|all]'
         exit 0
         ;;
     *)
@@ -216,6 +216,8 @@ source "$SCRIPT_DIR/phases/realupgrade.sh" || exit $?
 source "$SCRIPT_DIR/phases/stack.sh" || exit $?
 # shellcheck source=tests/os/phases/tor-heal.sh
 source "$SCRIPT_DIR/phases/tor-heal.sh" || exit $?
+# shellcheck source=tests/os/phases/tor-heal-saturated.sh
+source "$SCRIPT_DIR/phases/tor-heal-saturated.sh" || exit $?
 # shellcheck source=tests/os/phases/tor-heal-exhausted.sh
 source "$SCRIPT_DIR/phases/tor-heal-exhausted.sh" || exit $?
 # shellcheck source=tests/os/phases/tor-heal-dropcells.sh
@@ -268,6 +270,7 @@ realupgrade-main) _run_phase realupgrade-main phase_realupgrade_main ;;
 realupgrade-negctl) _run_phase realupgrade-negctl phase_realupgrade_negctl ;;
 stack) _run_phase stack phase_stack ;;
 tor-heal) _run_phase tor-heal phase_tor_heal ;;
+tor-heal-saturated) _run_phase tor-heal-saturated phase_tor_heal_saturated ;;
 tor-heal-exhausted) _run_phase tor-heal-exhausted phase_tor_heal_exhausted ;;
 tor-heal-dropcells) _run_phase tor-heal-dropcells phase_tor_heal_dropcells ;;
 p2pool-heal) _run_phase p2pool-heal phase_p2pool_heal ;;
