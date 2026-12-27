@@ -260,7 +260,8 @@ if in_block 6; then
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-wizard-spool.sh" && domain_ran test-appliance-wizard-spool.sh "$_d0" "$?" || domain_ran test-appliance-wizard-spool.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-setup-again.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-setup-again.sh" && domain_ran test-appliance-setup-again.sh "$_d0" "$?" || domain_ran test-appliance-setup-again.sh "$_d0" "$?"
-
+    # shellcheck source=tests/stack/appliance/test-appliance-image-store.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-image-store.sh" && domain_ran test-appliance-image-store.sh "$_d0" "$?" || domain_ran test-appliance-image-store.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-boot.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-boot.sh" && domain_ran test-appliance-boot.sh "$_d0" "$?" || domain_ran test-appliance-boot.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-boot-remint.sh disable=SC2015

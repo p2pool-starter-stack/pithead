@@ -325,7 +325,8 @@ remote_node_env_stale() {
     subnet=$(env_get NETWORK_SUBNET)
     subnet=${subnet:-172.28.0.0/24}
     for h in "$(env_get MONERO_NODE_HOST)" "$(env_get TARI_GRPC_ADDRESS | sed -E 's/:[0-9]+$//; s/^\[(.*)\]$/\1/')"; do
-        case "$h" in "" | 127.0.0.1 | "${subnet%.*}".*) continue ;; esac
+        case "$h" in "" | 127.0.0.1) continue ;; esac
+        if _is_canonical_ipv4 "$h" && [ "${h%.*}" = "${subnet%.*}" ]; then continue; fi
         is_private_ip_literal "$h" || return 0
     done
     return 1
