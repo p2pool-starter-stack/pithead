@@ -93,13 +93,10 @@ class Metrics:
     global_syncing: bool
     monero: SyncMetric
     tari: SyncMetric
-    monero_mode: str  # "Pruned" / "Full" / "Unknown"
-    tari_mining: bool  # Tari merge-mining active
-    # XvB raffle registration (#263). Defaulted so direct Metrics(...) constructors needn't set them.
-    xvb_registered_at: float = 0.0  # epoch secs of last successful registration; 0.0 = never
-    xvb_registration_state: str = ""  # ""|registered|invalid|failing — drives the badge
-    # True when the xmrvsbeast.com fetch has gone quiet (#311) — credited 1h/24h are frozen,
-    # so the UI greys them and the controller holds its split. Same predicate as the controller.
+    monero_mode: str
+    tari_mining: bool
+    xvb_registered_at: float = 0.0
+    xvb_registration_state: str = ""
     xvb_stale: bool = False
     own_pplns_weight: float = 0.0
     last_block_ts: float = 0.0
@@ -108,16 +105,7 @@ class Metrics:
     total_now: float = 0.0
     tari_difficulty: float = 0.0
     tari_reward: float = 0.0
-    # Window-matched routed average for the expected-vs-actual card (#808, one shared 30d window
-    # since #817): the expectation over the trailing 30d must use the hashrate that actually ran
-    # THAT window, not the current 1h figure — a fleet that grew or shrank mid-window would
-    # otherwise be judged against the wrong baseline. History retention (30 days) covers it
-    # exactly. Defaulted so direct Metrics(...) constructors needn't set it.
     p2pool_30d: float = 0.0
-    # Does each node run on THIS machine, or somebody else's (#1040)? A remote node's health is
-    # not the operator's to fix, which is the whole reason the UI has to say which it is. Both
-    # default to local — the stock setup — so direct Metrics(...) constructors needn't set them.
-    # tari_local is None when tari.mode is off: there is no Tari node, local or remote, to report.
     monero_local: bool = True
     tari_local: bool | None = True
 

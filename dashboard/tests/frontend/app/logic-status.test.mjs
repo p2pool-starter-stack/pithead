@@ -26,12 +26,10 @@ test('heroKpis: surfaces the six headline numbers under stable labels, in order'
 });
 
 test('heroKpis: the raffle slots vanish while XvB is disabled — no N/A dead weight', () => {
-    // The mode badge says XvB is off, once; the band should not repeat it as two empty KPIs.
     assert.deepEqual(
         heroKpis(_heroState({ xvb_calc: { enabled: false } })).map((k) => k.label),
         ['Total Hashrate (live)', 'Shares in Window', 'Blocks Found', 'Mining Mode'],
     );
-    // A payload without the section at all (old server) behaves like disabled — never a crash.
     assert.deepEqual(
         heroKpis(_heroState({ xvb_calc: undefined })).map((k) => k.label),
         ['Total Hashrate (live)', 'Shares in Window', 'Blocks Found', 'Mining Mode'],
@@ -41,11 +39,11 @@ test('heroKpis: the raffle slots vanish while XvB is disabled — no N/A dead we
 test('heroKpis: wires each KPI to its build_state field', () => {
     const k = _byLabel(_heroState());
     assert.equal(k['Total Hashrate (live)'].value, '10.50 kH/s');
-    assert.equal(k['Shares in Window'].value, 5);            // shares_window.count
-    assert.equal(k['Raffle Eligible'].value, 'Yes');         // raffle_eligible.label
-    assert.equal(k['Blocks Found'].value, 42);               // pool.blocks
-    assert.equal(k['XvB Tier'].value, 'Donor (1.00 kH/s+)'); // hashrate.tier
-    assert.equal(k['Mining Mode'].value, 'P2POOL');          // hashrate.mode_name
+    assert.equal(k['Shares in Window'].value, 5);
+    assert.equal(k['Raffle Eligible'].value, 'Yes');
+    assert.equal(k['Blocks Found'].value, 42);
+    assert.equal(k['XvB Tier'].value, 'Donor (1.00 kH/s+)');
+    assert.equal(k['Mining Mode'].value, 'P2POOL');
 });
 
 test('heroKpis: shares colour reflects the ok flag', () => {

@@ -128,10 +128,10 @@ for CASE in success transient empty-history low-history floor-history burst-reco
     echo "$history" >"$STATE/history"
     rc=0
     PATH="$td/bin:$PATH" TMPDIR="$STATE/scratch" bash "$td/probe.sh" "$STATE/data dir" >"$STATE/log" 2>&1 || rc=$?
-    [ -f "$STATE/running" ] # Every return path must start the writer again.
+    [ -f "$STATE/running" ]
     if [ "$CASE" = restore-fails ]; then
         [ "$rc" -ne 0 ]
-        [ -n "$(ls -A "$STATE/scratch")" ] # Keep a failed restore's backup.
+        [ -n "$(ls -A "$STATE/scratch")" ]
         [ "$(grep -c 'original stats restored' "$STATE/log")" = 0 ]
         continue
     fi
@@ -172,7 +172,6 @@ for CASE in success transient empty-history low-history floor-history burst-reco
 done
 echo 'selftest-p2pool-sync-fault: 17 cases passed (positive, empty history, low history, history at the floor, share burst, join, lost share, pre-fix, recovery, missing evidence, raw drift, preparation, restoration, signal)'
 
-# Diagnostics from a failed target must be redacted before an assertion can print them.
 echo "== P2Pool syncing fault redacts failed target diagnostics before assertions =="
 OUT_DIR="$td"
 env_on_box() { printf '%s' "$td/data dir"; }

@@ -16,6 +16,18 @@ The server is a data API; the browser renders the UI. There is no server-side te
   strings and semantic tokens (`variant: "ok"`, `level: "high"`) and emits no HTML. The same
   `Metrics` is meant to back future consumers (Telegram #45, calculator #12) without re-deriving
   from the raw dict.
+- `Metrics` fields whose values need a key: `monero_mode` is `Pruned` or `Full` for a local node and
+  `Unknown` for a remote one; `tari_mining` is true while P2Pool's stats list a Tari merge-mining
+  chain, whether or not the link to the Tari node is up. `monero_local` and `tari_local` say whether
+  each node runs on this machine (#1040), because the operator cannot fix a remote node from here;
+  `tari_local` is `None` when `tari.mode` is `off`. `xvb_registered_at` is the epoch second of the
+  last successful XvB registration, 0 for never, and `xvb_registration_state` is empty,
+  `registered`, `invalid` or `failing` (#263). `xvb_stale` is true when XvB is on and the last
+  xmrvsbeast.com fetch is too old to trust (#311): the credited 1h and 24h figures are then frozen,
+  so the UI marks them ⚠ and the XvB controller, which uses the same check, stops steering by them.
+  `p2pool_30d` is the P2Pool-routed average over the 30 days that the Earnings — Expected vs Actual
+  card covers (#808, #817), so a fleet that grew or shrank is compared with the hashrate it ran;
+  history is kept for the same 30 days.
 - Each `workers[]` row carries `mining`, the rig's own connection verdict (#4071):
   `{"state", "pool"}` with `state` one of `mining_here`, `on_backup`, `not_connected` or
   `unknown`. It is read from the `connection` block (`pool` as `host:port`, `uptime`) of the rig's
@@ -63,8 +75,8 @@ The server is a data API; the browser renders the UI. There is no server-side te
   of the last 24 hours: after a sidechain switch less than 24 hours before that upgrade, shares on
   the new sidechain stay unrecorded until the old rows age out of the 24 hours.
   Own PPLNS weight is the sum of the recorded share difficulties in the window. The header strip
-  shows "Raffle Eligible" and "XvB Tier" only while XvB is on; "Raffle Eligible" reads Yes only in
-  a donor tier while this node holds a PPLNS share.
+  shows "Raffle Eligible" and "XvB Tier" only while XvB is on; a payload without `xvb_calc` counts
+  as off. "Raffle Eligible" reads Yes only in a donor tier while this node holds a PPLNS share.
   The Workers table (#4072) renders the verdict in each row as "on backup pool: <pool>", "not
   connected to this Pithead" or "mining location unknown", never lists a rig mining elsewhere as
   alive, and explains a `DOWN` row that still has telemetry as "telemetry only — not this
@@ -80,7 +92,9 @@ The server is a data API; the browser renders the UI. There is no server-side te
 - The client (`static/dashboard.js` + `components.mjs`) is a small Preact app, rendered with `htm`
   tagged templates (no JSX, no build step). It polls `/api/state` every 30s and renders
   declaratively, so the chart instance, table sort, selected range, and the simple/advanced view
-  all survive each refresh. UI state lives on the client; data lives on the server.
+  all survive each refresh. UI state lives on the client; data lives on the server. The My P2Pool
+  Node Stats, Global P2Pool Stats and XMR Network cards show the figures an operator checks first and
+  keep the rest behind "Show all (N)" (`MoreStats`).
 
 Everything is served from `/static`: the vendored Preact, htm and Chart.js (`static/vendor/`), plus
 the app modules and `dashboard.css`. Nothing is inlined and the libraries are eval-free, so the

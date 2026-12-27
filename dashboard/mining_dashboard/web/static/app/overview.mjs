@@ -51,9 +51,6 @@ function Overview({ state }) {
 function NodeStats({ state }) {
   const hr = state.hashrate,
     st = state.stratum;
-  // Headline = the figures an operator actually checks first (mode, total hashrate, routed
-  // averages, share health); stratum windows, connections, effort and the rest are drill-down
-  // detail behind the "show more" toggle (progressive disclosure).
   const headline = html`
             <${StatCard} label="Mining Mode" value=${hr.mode_name} cls=${cVar(hr.mode_variant)} />
             <${StatCard} label="Total Hashrate (live)" value=${hr.total} cls="text-accent" />
