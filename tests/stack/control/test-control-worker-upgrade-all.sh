@@ -205,4 +205,11 @@ wr13="a1a1a1a1-0013-4013-9013-a1a1a1a1a1a1"
 wr_run "$wr13" rig-a 0
 assert_contains "a restart over the per-drain budget is rejected" "$(jq -r '.error' "$WR_LAST/results/$wr13.json")" "already in this cycle"
 assert_eq "none of the refused restarts dialed" "$(cat "$WR/$wr11/dials.log" "$WR/$wr12/dials.log" "$WR/$wr13/dials.log" 2>/dev/null)" ""
+wr14="a1a1a1a1-0014-4014-9014-a1a1a1a1a1a1"
+mkdir -p "$WR/$wr14/staged" "$WR/$wr14/results" "$WR/$wr14/audit"
+printf '{"id":"%s","action":"worker-restart","actor":"admin","worker":"rig-a","duplicate_identity":true}\n' "$wr14" >"$WR/$wr14/req.json"
+WR_DIR="$WR/$wr14" PATH="$WR/bin:$PATH" CONTROL_WR_BUDGET=1 PITHEAD_CONFIG_FILE="$WR/config.json" \
+    run_sourced_e "$SANDBOX" control_process_request "$WR/$wr14/req.json" "$WR/$wr14" >/dev/null 2>&1
+assert_contains "a restart of a duplicate-identity rig is refused with the cure" "$(jq -r '.error' "$WR/$wr14/results/$wr14.json")" "its own worker name, rig id and access token"
+assert_eq "the duplicate-identity restart never dialed" "$(cat "$WR/$wr14/dials.log" 2>/dev/null)" ""
 unset WR_POST_BODY WR_STATUS_BODY

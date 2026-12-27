@@ -258,13 +258,6 @@ print(json.dumps({"full": repr(name), "token": repr(token(name)), "host": host,
 
     run_rigforge_restart "$rig"
 
-    # #1990 release-gate row: everything above just drove a real burst of control requests
-    # (worker-apply, pools, reverse, rollback, upgrade) through the real host-side runner, each
-    # one writing (and control_prune_results pruning) results/ for real. Not a stress test of the
-    # caps themselves — tier 1 already drives control_prune_results directly against synthetic
-    # excess — this proves the routine runs on a real drain without breaking anything it touches.
-    # Defaults mirror lib/pithead/49-control-request-loop.sh and docs/dashboard.md#backup-view;
-    # change all three together.
     local cdir results_count results_bytes_kb
     cdir="$(env_on_box CONTROL_DIR)"
     if [ -n "$cdir" ]; then

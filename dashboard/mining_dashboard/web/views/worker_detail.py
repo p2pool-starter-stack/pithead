@@ -264,18 +264,11 @@ def build_worker_detail(name, data, state_mgr, range_arg="all", window=None):
         "rigforge": _rigforge_display(worker.get("rigforge"), worker.get("status") == "online")
         if worker
         else None,
-        # {available, latest, url} | None — this rig runs an older RigForge (#596).
         "rigforge_update": rigforge_update_for(worker, (data or {}).get("rigforge_release")),
         "writable_keys": sorted(WORKER_WRITABLE_KEYS),
         "restart_supported": supports_restart(worker.get("rigforge") if worker else None),
-        # Rig's own current writable-key values (#1235); None means "could not read", not empty.
         "rig_config": rig_config,
-        # The rig's own record of its last config change, and our verdict on it (#1345). Both None
-        # for a rig that cannot answer — the client renders that as silence, not as "unknown".
         "rig_config_meta": rig_meta,
-        # ``matched``: a row = found, ``{}`` = no such row, ``None`` = the lookup itself failed.
-        # Either failed read still fails closed — the rendered list going unread does not make the
-        # verdict trustworthy, and both come off the same handle, so they fail together in practice.
         "config_origin": config_origin(
             rig_meta,
             bool(matched),

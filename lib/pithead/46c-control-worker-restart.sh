@@ -12,6 +12,10 @@ control_worker_restart() {
     }
     local worker
     worker=$(jq -r '.worker // ""' "$file")
+    if duplicate_identity_refusal "$file" "$worker"; then
+        _wr_reject "$DUPLICATE_IDENTITY_ERR"
+        return 0
+    fi
     if ! resolve_worker_target "$worker" "restart"; then
         _wr_reject "$RESOLVE_WORKER_ERR"
         return 0

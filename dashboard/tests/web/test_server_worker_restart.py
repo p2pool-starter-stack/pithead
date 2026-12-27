@@ -1,4 +1,5 @@
 # ruff: noqa: F403, F405
+from mining_dashboard.service.workers import worker_identity
 from tests.web._server_support import *  # noqa: F403
 
 
@@ -63,3 +64,17 @@ class TestWorkerRestart:
         )
         assert resp.status == 500
         assert "spool dir gone" not in await resp.text()
+
+    async def test_duplicate_identity_is_stamped_for_the_host_to_refuse(
+        self, worker_client, control_spool, monkeypatch
+    ):
+        rid = str(uuid.uuid4())
+        monkeypatch.setattr(control_service.uuid, "uuid4", lambda: uuid.UUID(rid))
+        monkeypatch.setattr(worker_identity, "_faulted_names", frozenset({"rig1"}))
+        worker_client.app["latest_data"]["workers"][0]["rigforge"] = _fresh_version("1.21.0")
+        resp = await worker_client.post(
+            "/api/control/worker-restart", json={"worker": "rig1"}, headers=CONTROL_HEADERS
+        )
+        assert resp.status == 202
+        req = json.loads((control_spool / "requests" / f"{rid}.json").read_text())
+        assert req["duplicate_identity"] is True
