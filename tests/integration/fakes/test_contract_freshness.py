@@ -309,8 +309,9 @@ def test_check_errors_on_a_crashed_fetch_without_retrying_or_skipping(monkeypatc
     monkeypatch.delenv("CI", raising=False)
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     calls = _stub_fetch(monkeypatch, [RuntimeError("crashed")])
-    with pytest.raises(RuntimeError, match="crashed"):
+    with pytest.raises((RuntimeError, *_OUTCOMES), match="crashed") as caught:
         test_vendored_contract_bytes_match_the_producer_at_the_baked_ref()
+    assert caught.type is RuntimeError
     assert len(calls) == 1
 
 
