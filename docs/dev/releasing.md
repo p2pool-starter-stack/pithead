@@ -59,6 +59,11 @@ reports and never bumps: a Tari or
 request to merge. Dependabot covers the base images it can see and is set to ignore minor and major
 bumps on the component pins for the same reason.
 
+The same run appends a digest check (`scripts/watch/pin-watch-report.sh` calls
+`scripts/release/resolve-pins.sh` in report mode): a tag that upstream re-pointed to a new digest is
+listed in the issue without failing the run, while a lookup that could not run fails it. A run with
+any failed lookup drops the "Last fully successful check" stamp, so the issue keeps the previous one.
+
 Four pins that no Dependabot ecosystem can read are bumped by `.github/workflows/pin-bump.yml`, which runs
 daily and on `workflow_dispatch` (a dispatch defaults to a dry run that only reports). For each of the
 `monero`, `p2pool` and `xmrig-proxy` ARG pairs, `scripts/watch/pin-bump.sh` reads the latest stable
@@ -68,10 +73,26 @@ publishes for it (Monero: the entry in `hashes.txt`, whose signature is not veri
 hash never lands. The appliance's `RIGFORGE_VERSION`/`RIGFORGE_REF` pair has no asset to download: the
 script resolves the latest release tag to the commit it names, and the pin is that commit, which the
 rootfs build fetches as a commit-pinned archive. Monero only moves within its pinned minor: a release in
-a new minor is reported and never proposed, because that move stays a human decision (#1129). The Actions token
-opens these PRs, so they trigger no checks of their own: a maintainer pushes to the branch to start
-tiers 1 to 3, and the PR body names the live proof (a deployed stack, or an appliance boot) it needs before merge. A newer
+a new minor is reported and never proposed, because that move stays a human decision (#1129). The developer
+App opens these PRs, so tiers 1 to 3 run as their own checks, and the PR body names the live proof (a deployed stack, or an appliance boot) it needs before merge. A newer
 release supersedes the open PR for an older one of the same component, and a closed PR is taken as declined.
+
+Both bump workflows, this one and `tor-bump.yml` below, push their branch and open their PR with a
+token for the developer App, minted in each run by `actions/create-github-app-token` for this
+repository only; the repository setting that lets the Actions token create pull requests stays off
+(#4677). They need a one-time setup by the owner: an environment named `pin-bump`, limited to the
+`develop` branch, with the variable `PIN_BUMP_APP_CLIENT_ID` (the App's client ID) and the secret `PIN_BUMP_APP_KEY`
+(a private key of the App made for this use alone, so it can be revoked without touching its other
+keys). Until both are set, each run fails at the settings check and names the missing setting, before
+it pushes anything; a run on any other branch never receives the key, so a dry run works only from
+`develop`. Every failed run comments on, or opens, an `infra` tracking issue named after the workflow
+(per component for the shipped pins), a missing setting or a revoked key included: the report uses
+the Actions token, which may open issues, so it works whether or not the run minted the App token.
+After closing the PRs it supersedes, each run deletes the `bot/<component>-<version>` branches of its
+component other than the one for the release it wants (all of them when the pin is current), with or
+without a PR (`scripts/watch/stale-bump-branches.sh`); a dry run deletes nothing. A branch an
+earlier run pushed without its PR is adopted: the run opens the PR for it, and the steps after the
+push still run from the run's own checkout, never from the branch's older tree.
 
 Advisories are the one thing the watch cannot see: `monerod`, `p2pool` and `xmrig-proxy` install
 sha256-verified static binaries with no package metadata, so the Trivy sweep reports no CVEs for
@@ -108,9 +129,9 @@ that has stopped looks different from one with nothing to say.
 
 ## The Monday sweep, and who reads it
 
-CI runs a weekly CVE sweep on Mondays at 05:00 UTC from `develop`. It answers two questions with
-two jobs: `build-images` rebuilds the stack images from the branch and scans them, while
-`os-rootfs.yml` does the same for the appliance rootfs, so a fixable CVE is caught before a cut;
+CI runs a weekly CVE sweep on Mondays at 05:00 UTC from `develop`: `build-images` rebuilds the stack
+images from the branch and scans them, while `os-rootfs.yml` does the same for the appliance rootfs,
+so a fixable CVE is caught before a cut. A second sweep runs every day in `security-sweep.yml`:
 `sweep-shipped` scans all six images already published, each tag resolved to a digest, so a CVE in
 the bytes users are running is caught after one.
 
@@ -136,13 +157,14 @@ A scheduled run has no pull request, so nothing draws a person to its result. On
 rebuild scan went red and nobody was told for seven days
 ([#1377](https://github.com/p2pool-starter-stack/pithead/issues/1377)).
 [`scheduled-run-watch.yml`](../../.github/workflows/scheduled-run-watch.yml) is that run's reader.
-It runs every Monday at 08:00 UTC, enumerates every workflow with a declared `schedule:`, and reads
+It runs every day at 08:00 UTC, enumerates every workflow with a declared `schedule:`, and reads
 each workflow's server-filtered scheduled-run history. The report marks a run LATE after 12 hours
 and MISSED after one full declared period. LATE is informational and MISSED is a reported finding;
 neither makes the watcher fail. A schedule with no history gets one full period from the commit that
 declared its cron before it can be MISSED. Every MISSED row names its nominal slot and links the runs
 that bound the gap; when the gap starts at the declaration boundary, it names that boundary and the
-first observed run. The issue also keeps the sweep result and its six most recent runs.
+first observed run. The history request returns the newest 100 runs; when a workflow has more, the
+oldest fetched run is the boundary, so a long daily history is not reported as missed. The issue also keeps the sweep result and its six most recent runs.
 Six rows rather than one because a single red says little and a streak says the gate has stopped
 being an instrument — the weekly link check was red for nine consecutive Mondays before anyone noticed
 ([#1419](https://github.com/p2pool-starter-stack/pithead/issues/1419)).
@@ -158,6 +180,43 @@ GitHub-wide schedule shutdown, including the 60-day inactivity case, stops both 
 in-repository observer. The carried-forward successful-check stamp makes that gap readable to an
 observer outside GitHub. A nightly run on the validation host or a developer tick is where that external assertion belongs;
 this workflow does not claim it ([#1418](https://github.com/p2pool-starter-stack/pithead/issues/1418)).
+
+A second issue, "Security: a scheduled scan or watch run is red", carries the `security` label and
+lists every other workflow whose newest completed scheduled run is not green, so a broken scan cannot
+hide CVEs. Only a `success` conclusion is green: a cancelled or skipped run, including a job
+cancelled at its timeout, is listed. The issue closes itself once the next scheduled run of every
+listed workflow is green. When the watch could not read any workflow's history, the step fails and
+the issue is left as it was rather than closed. A history that is readable for some workflows still raises the alert, and the
+alert step runs even when the cadence report or its issue update failed.
+
+Every tracker is found by its exact title among open issues opened by `github-actions[bot]`
+(`scripts/watch/find-open-issue.sh`; `TRACKER_AUTHOR` overrides it), so an issue someone else opens
+under the same title is never edited or closed.
+
+## The daily security sweep
+
+[`security-sweep.yml`](../../.github/workflows/security-sweep.yml) runs every day at 05:30 UTC and
+never fails a pull request. For `develop`, `main` and every `develop-v*` branch it checks the ref out
+and runs osv-scanner over its tracked `uv.lock`, `package-lock.json`, `Cargo.lock` and `go.mod` files
+(fixable HIGH and CRITICAL advisories only; an advisory with no severity label is ranked by the
+scanner's CVSS group score, 7.0 and above being HIGH) and online zizmor
+over its workflows, then keeps one `security`-labelled issue per ref up to date: edited in place, one
+comment when the finding set changes, closed when the ref is clean. The issue lists the lockfile
+advisories, which are public upstream data, and gives the workflow findings only as a count by
+severity. The scan job uploads only those severities and a SHA-256 fingerprint of the findings' audit
+names and locations, and the issue's change marker covers both, so a replaced finding of the same
+severity, or a finding whose severity changed, still counts as a change. The fingerprint reveals
+nothing that running zizmor on the public workflows would not; a maintainer reviews the findings and reports any real one
+privately. A run goes red only when a
+scan could not run or its report could not be read; that ref's issue then stays as it was, and the
+other refs are still reported.
+Vulnerabilities in the monerod, p2pool and xmrig-proxy binaries are not detected by any scanner here;
+`pin-watch.yml` only reports newer upstream releases.
+
+The same workflow runs the published-image sweep (`sweep-shipped`) every day. Its tracker keeps the
+title "Shipped-image CVE sweep (weekly report)" because that title is the lookup key: renaming it
+would leave the previous workflow, after a revert, filing a second issue. A sweep with a missing
+image still publishes its report, marked UNCHECKED, and then fails the run.
 
 ## Published images: GHCR, single-tag model
 
@@ -189,7 +248,8 @@ from its slices and refuses a different generated artifact.
 
 ### Branch mechanics
 
-Releases are cut from `develop`. Land the release-prep commit (`VERSION`, `pyproject.toml`, and a
+Releases are cut from `develop`, or [beside it](#cutting-a-release-beside-develop) when `develop`
+has already moved on to a later release. Land the release-prep commit (`VERSION`, `pyproject.toml`, and a
 draft `CHANGELOG.md` entry) as a normal PR. On the cut date, land a final cut commit on `develop`
 that refreshes the changelog for every included operator-visible change and sets its heading to
 the current UTC date. Run the pipeline with the final cut commit checked out: the tag lands on it,
@@ -229,6 +289,33 @@ Release notes, where operators actually read it. The branch model itself is in
 
 [#1076]: https://github.com/p2pool-starter-stack/pithead/issues/1076
 
+### Cutting a release beside develop
+
+`develop` is not held while a release is tested. When it takes changes for a later release before
+the version PR is merged, the release is cut from the version branch instead:
+
+1. The last commit on that branch before it merges the newer `develop` is the release commit. It
+   carries the new `VERSION` and the finished changelog section, dated with the planned release
+   day. The CI workflow does not run on a `release/` push, so run `make lint && make test` on the
+   release commit.
+2. The branch then merges `develop`. Entries for changes that are not in the release go under
+   `[Unreleased]`.
+3. The PR into `develop` names the release commit and merges with `gh pr merge <n> --merge`. A
+   squash would leave the tagged commit outside `develop`'s history, and `main` would no longer be
+   an ancestor of `develop`.
+4. The [release gate checklist](#release-gate-checklist) runs on the release commit. Seeding the
+   provision baseline and the provision phase wait until the PR is merged: that phase accepts a
+   baseline only from `develop`'s history, and until then no commit there carries the new `VERSION`.
+   The status gate rehearsal, the other appliance phases and the rootfs scan can start before the
+   merge. Wallet preparation, the e2e run and the final status check follow provision, so they wait
+   too.
+
+A fix the release still needs goes on a branch from the release commit, with its own PR into
+`develop`. The head of that PR is reviewed by a non-author session and has green required checks
+before the fix commit becomes the new release commit. The PR merges with `--merge`, like the
+version PR, and every checklist item runs again on the new release commit, except seeding: the
+baseline already held stays valid. If it was evicted, seed the same older commit again.
+
 ### Forward merges into release-line branches
 
 `develop` carries the next patch release, and every security and bug fix lands there. A
@@ -263,10 +350,10 @@ the head, merge with a merge commit:
 gh pr merge <n> --merge
 ```
 
-This is the one PR that is not squashed. A squash or rebase mints new commits, so `develop`
+A forward merge is not squashed. A squash or rebase mints new commits, so `develop`
 never becomes an ancestor of the release line, and every later forward merge conflicts again on
-changes that were already merged. Merge commits are enabled on the repository for this case and
-the fold below only.
+changes that were already merged. Merge commits are enabled on the repository for this case, the
+fold below, and [a release cut beside `develop`](#cutting-a-release-beside-develop) only.
 
 [#3664]: https://github.com/p2pool-starter-stack/pithead/issues/3664
 
@@ -484,17 +571,18 @@ and from the configured publisher. The `main` ruleset requires the same status p
 publisher's `integration_id`, both provisioned under
 [#2237](https://github.com/p2pool-starter-stack/pithead/issues/2237). The validation host
 publishes it after the full live suite; `release.sh` checks the exact SHA, context, App slug, and
-numeric App id before stage 1. `release-gate.yml` stays dispatch-only as an operator tool,
-because a self-hosted runner on a key-holding public-repo box is not registered. It previously
-carried a `push: [main]` trigger behind a repo variable nobody set, so every merge recorded a
-*skipped* run, and a skipped job is green, which made `main` display a passing live-node gate
-that had never once executed
+numeric App id before stage 1. `release-gate.yml`, the manual dispatch tool for a self-hosted
+runner that was never registered, was deleted (#4242); it never executed. It previously carried
+a `push: [main]` trigger behind a repo variable nobody set, so every merge recorded a *skipped*
+run, and a skipped job is green, which made `main` display a passing live-node gate that had
+never once executed
 ([#1048](https://github.com/p2pool-starter-stack/pithead/issues/1048)).
 
 #### Release gate checklist
 
 Work through it on the final cut commit, and repeat any item whose evidence names an older
-commit. Tiers 1 to 3 remain GitHub checks.
+commit. For a release [cut beside `develop`](#cutting-a-release-beside-develop), the final cut
+commit is the release commit on the version branch. Tiers 1 to 3 remain GitHub checks.
 
 - [ ] **Rehearse** the status gate on a `develop` commit before the freeze, then repeat it on
   the final cut commit. The publisher accepts `main`, `release/*`, or a tag as the ref, not
@@ -503,9 +591,10 @@ commit. Tiers 1 to 3 remain GitHub checks.
   ([#3260](https://github.com/p2pool-starter-stack/pithead/issues/3260),
   [#3267](https://github.com/p2pool-starter-stack/pithead/issues/3267)) need an old image with
   the same `VERSION` as the candidate: an earlier `develop` build of this release, never the
-  previous release. Use the first `develop` commit that carries the new `VERSION`, and keep that
-  build protected from cache eviction on one validation host: the hold is refused while that
-  host is short of disk headroom, which includes any running appliance job, so keep other
+  previous release. Use the first `develop` commit that carries the new `VERSION`. For a release cut
+  beside `develop`, that is the first version-branch commit that carries it, and the version PR must
+  be merged before this item starts. Keep that build protected from cache eviction on one
+  validation host: the hold is refused while that host is short of disk headroom, which includes any running appliance job, so keep other
   appliance runs off it until the hold is confirmed, and confirm the build is still there right
   before the provision run. Run the seeding job with only the boot phase; its verdict does not
   matter and no run may depend on it, because a failed predecessor cancels its dependents. The cut cannot seed itself: the baseline must be strictly
@@ -520,7 +609,8 @@ commit. Tiers 1 to 3 remain GitHub checks.
   - fault and reset;
   - image-upgrade;
   - stack;
-  - provision and setup-defaults, against the seeded baseline, on the host that keeps it;
+  - provision, against the seeded baseline, on the host that keeps it;
+  - setup-defaults, which needs no baseline;
   - crossupdate, the update from the previous release (the path existing installs take), on a
     host that keeps that release's image;
   - realupgrade ([#4193](https://github.com/p2pool-starter-stack/pithead/issues/4193)): it
@@ -554,6 +644,11 @@ commit. Tiers 1 to 3 remain GitHub checks.
   after reviewing failures confined to rigforge-control harness rows. Submit it only after every earlier phase has completed with `success`: the aggregate status
   depends on the phases that run on the same host, and the provision and crossupdate runs live
   on other hosts, so confirm those two yourself first.
+- [ ] **Scan the appliance rootfs on the exact commit to be tagged.** The "Build + scan the
+  appliance rootfs" run (`os-rootfs.yml`, job `rootfs-image`) is green on that commit, from the
+  `push` of its `release/<full-sha>` ref (the push the status-gate rehearsal already makes). Record
+  the run link in the release issue. A red scan blocks the cut. Repeat this item after any change
+  to the cut commit, like the other items.
 - [ ] **Confirm the status.** The exact commit's newest status under the configured context is
   `success` and its creator is the configured App. Record the SHA and every result in the
   release issue before running `release.sh`.
@@ -578,7 +673,6 @@ the `realupgrade` phase ([#3911](https://github.com/p2pool-starter-stack/pithead
 | Release signing environment + pinned verifier | `release.sh` stage 1 | the cut | yes |
 | Staged-image smoke (pull back, check version) | `release.sh` stage 5 | the cut | yes |
 | `release-smoke` (real cosign, real #59 upgrade) | after publish | you | no — the assets already exist |
-| `release-gate.yml` tier-4 live matrix | never — unclaimable until a runner registers for `[self-hosted, pithead-release]` | nobody | no |
 | Live `--check` sweep on the validation host | after deploy | you | no |
 
 The two human-run rows are policy, not automation: the release is not finished until they are green.
@@ -646,7 +740,8 @@ round trip above must pass on it.
   state.
 - The verifier is a container, not a host binary
   ([#1072](https://github.com/p2pool-starter-stack/pithead/issues/1072)): `cosign_run` invokes a
-  digest-pinned `cosign` image with the install dir mounted read-only. Operators install nothing,
+  digest-pinned `cosign` image with the install dir mounted read-only. That is its only mount, so
+  every file it checks must be under the install dir. Operators install nothing,
   and cosign never appears in the prerequisites. Requiring it on the host made signing a hidden
   dependency that no prerequisite listed and no dependency check installed — a fresh bundle install
   dead-ended at first `up`, and every install cut before signing engaged hit the same wall on its

@@ -6,7 +6,7 @@ coreutils_banner() {
 
 detect_coreutils() {
     GNU_FEATURES=()
-    local d
+    local d du_out
     d=$(mktemp -d) || return 1
     printf 'x' >"$d/s" || {
         rm -rf -- "$d"
@@ -34,7 +34,8 @@ detect_coreutils() {
     [ "$(printf 'abcd' | head -c 2)" = ab ] || GNU_FEATURES+=('head -c')
     [ "$(printf 'v1.10\nv1.9\n' | sort -V | head -n 1)" = v1.9 ] || GNU_FEATURES+=('sort -V')
     [ "$(printf 'b\0a\0' | sort -z | tr '\0' ' ')" = 'a b ' ] || GNU_FEATURES+=('sort -z')
-    du -sck -- "$d" 2>/dev/null | head -n 1 | grep -Eq '^[0-9]+[[:space:]]' ||
+    du_out=$(du -sck -- "$d" 2>/dev/null) || du_out=
+    grep -Eq '^[0-9]+[[:space:]]' <<<"${du_out%%$'\n'*}" ||
         GNU_FEATURES+=('du -sk')
     realpath -m -- "$d/nope/deeper" 2>/dev/null | grep -q '/nope/deeper$' ||
         GNU_FEATURES+=('realpath -m')

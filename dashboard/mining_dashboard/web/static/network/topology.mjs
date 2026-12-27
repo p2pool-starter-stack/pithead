@@ -75,11 +75,10 @@ const nodeCls = (n) =>
         ? "topo-node"
         : "topo-node topo-ext";
 
-// SVG path for an edge. Most edges are a straight border-to-border segment; the three that would
-// otherwise cross the daemon column are routed orthogonally through a clear lane (xmrig-proxy and
-// dashboard reach the Tor hub over the top / under the bottom; p2pool→tari skips monerod between
-// them). Lanes: y=42 (top), y=312 (bottom), x=372 (right gutter), x=254 (left gutter).
 export function edgePath(e, a, b) {
+  if (e.from === "xmrig-proxy" && e.label?.startsWith("Project donation")) {
+    return `M${a.x + a.w / 2 + 14},${a.y} V32 H382 V${b.y + b.h / 2 + 10} H${b.x}`;
+  }
   if (e.from === "xmrig-proxy" && (e.to === "tor" || e.to === "internet")) {
     return `M${a.x + a.w / 2},${a.y} V42 H372 V${b.y + b.h / 2} H${b.x}`;
   }

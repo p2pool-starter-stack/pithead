@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from mining_dashboard.config.config import load_worker_endpoints
+from mining_dashboard.config.worker_endpoints import load_worker_endpoints
 
 RIG_ID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
 

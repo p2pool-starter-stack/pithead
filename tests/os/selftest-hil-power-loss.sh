@@ -61,7 +61,7 @@ HIL_POLL_SLEEP=0
 HIL_BOOT_TIMEOUT=2
 HIL_PROBE_TIMEOUT=5
 HIL_CUT_SECONDS=0
-HIL_WRITE_TIMEOUT=5
+HIL_WRITE_TIMEOUT=45
 HIL_OUTLET_TIMEOUT=1
 CONF
     printf '# model hashrate\nm1 1000\nm0 0\nm2 1000 1\nm3 1000 x\n' >"$d/baseline"
@@ -87,6 +87,7 @@ prep() {
     absentmodel) sed -i 's/^HIL_RIG_MODEL=.*/HIL_RIG_MODEL=absent/' "$d/conf" ;;
     rigrole) sed -i 's/^HIL_ROLE=.*/HIL_ROLE=rig/; /^HIL_HEIGHT_CMD=/d' "$d/conf" ;;
     noheight) sed -i '/^HIL_HEIGHT_CMD=/d' "$d/conf" ;;
+    stall | hang) sed -i 's/^HIL_WRITE_TIMEOUT=.*/HIL_WRITE_TIMEOUT=5/' "$d/conf" ;;
     esac
     D="$d"
 }
