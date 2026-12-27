@@ -17,9 +17,14 @@ this leg stand alone rather than inherit the sibling's blind spot.
 The pin is a full sha, so content-at-ref is immutable: this answer only changes when the pin moves.
 """
 
+import datetime
+import email.utils
 import os
 import pathlib
+import queue
 import re
+import socket
+import threading
 import time
 
 import pytest
@@ -48,6 +53,7 @@ def _baked_ref():
 
 _RETRY_BUDGET_S = 60.0
 _RETRY_MAX_DELAY_S = 16.0
+_REQUEST_TIMEOUT_S = 15.0
 
 
 class _RetryExhausted(requests.RequestException):
@@ -55,46 +61,66 @@ class _RetryExhausted(requests.RequestException):
 
 
 def _retry_after(resp):
+    value = str(resp.headers.get("Retry-After", "")).strip()
+    if re.fullmatch(r"[0-9]+", value):
+        return int(value)
     try:
-        value = int(str(resp.headers.get("Retry-After", "")).strip())
-    except ValueError:
+        when = email.utils.parsedate_to_datetime(value)
+    except (TypeError, ValueError):
         return None
-    return value if value >= 0 else None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=datetime.UTC)
+    return when.timestamp() - time.time()
+
+
+def _fetch(url, remaining):
+    outcome = queue.Queue()
+
+    def run():
+        try:
+            outcome.put(requests.get(url, timeout=min(_REQUEST_TIMEOUT_S, remaining)))
+        except Exception as exc:
+            outcome.put(exc)
+
+    threading.Thread(target=run, daemon=True).start()
+    result = outcome.get(timeout=remaining)
+    if isinstance(result, Exception):
+        raise result
+    return result
 
 
 def _get(url, budget=_RETRY_BUDGET_S):
     started = time.monotonic()
     attempts = 0
     delay = 1.0
-    while True:
+    problem = "gave no answer"
+    while (remaining := budget - (time.monotonic() - started)) > 0:
         attempts += 1
         try:
-            resp = requests.get(url, timeout=15)
+            resp = _fetch(url, remaining)
+        except queue.Empty:
+            problem = "did not finish answering"
+            break
         except requests.RequestException as exc:
-            elapsed = time.monotonic() - started
-            if elapsed + delay > budget:
-                raise _RetryExhausted(
-                    f"RigForge's raw host could not be reached after {attempts} attempts "
-                    f"over {elapsed:.1f}s: {exc}"
-                ) from exc
-            time.sleep(delay)
-            delay = min(delay * 2, _RETRY_MAX_DELAY_S)
-            continue
-        if resp.status_code != 429 and resp.status_code < 500:
-            return resp
-        elapsed = time.monotonic() - started
-        wait = _retry_after(resp)
-        if wait is None or wait <= 0:
+            problem = f"could not be reached ({exc})"
             wait = delay
-        wait = min(wait, _RETRY_MAX_DELAY_S)
-        if elapsed + wait > budget:
-            raise _RetryExhausted(
-                f"RigForge's raw host answered HTTP {resp.status_code} after {attempts} "
-                f"attempts over {elapsed:.1f}s — throttled or unavailable, which says "
-                f"nothing about the ref"
+        else:
+            if resp.status_code != 429 and resp.status_code < 500:
+                return resp
+            problem = (
+                f"answered HTTP {resp.status_code} (throttled or unavailable, which says "
+                f"nothing about the ref)"
             )
+            requested = _retry_after(resp)
+            wait = delay if requested is None else min(max(requested, 1), _RETRY_MAX_DELAY_S)
+        if time.monotonic() - started + wait >= budget:
+            break
         time.sleep(wait)
         delay = min(delay * 2, _RETRY_MAX_DELAY_S)
+    raise _RetryExhausted(
+        f"RigForge's raw host {problem} after {attempts} attempts "
+        f"over {time.monotonic() - started:.1f}s"
+    )
 
 
 def test_vendored_contract_bytes_match_the_producer_at_the_baked_ref():
@@ -136,12 +162,16 @@ class _StubResponse:
         self.headers = headers or {}
 
 
-def _stub_requests_get(monkeypatch, responses):
+_EPOCH = 1_000_000
+
+
+def _stub_requests_get(monkeypatch, responses, request_s=0.0, oversleep_s=0.0):
     calls = []
     clock = [0.0]
 
     def fake_get(url, timeout=None):
         calls.append(url)
+        clock[0] += request_s
         response = responses.pop(0)
         if isinstance(response, Exception):
             raise response
@@ -149,11 +179,12 @@ def _stub_requests_get(monkeypatch, responses):
 
     def fake_sleep(seconds):
         calls.append(seconds)
-        clock[0] += seconds
+        clock[0] += seconds + oversleep_s
 
     monkeypatch.setattr(requests, "get", fake_get)
     monkeypatch.setattr(time, "sleep", fake_sleep)
     monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(time, "time", lambda: _EPOCH + clock[0])
     return calls
 
 
@@ -172,10 +203,10 @@ def test_get_retries_several_retryable_statuses_then_returns_200(monkeypatch, st
 @pytest.mark.parametrize("status", [429, 503])
 def test_get_persistent_retryable_status_raises_after_budget(monkeypatch, status):
     calls = _stub_requests_get(monkeypatch, [_StubResponse(status)] * 10)
-    with pytest.raises(_RetryExhausted, match="3 attempts over 3\\.0s") as caught:
-        _get(_URL, budget=3)
+    with pytest.raises(_RetryExhausted, match="4 attempts over 7\\.0s") as caught:
+        _get(_URL, budget=14)
     assert str(status) in str(caught.value)
-    assert calls == [_URL, 1, _URL, 2, _URL]
+    assert calls == [_URL, 1, _URL, 2, _URL, 4, _URL]
 
 
 def test_get_honours_retry_after(monkeypatch):
@@ -197,6 +228,77 @@ def test_get_caps_a_long_retry_after(monkeypatch):
     assert calls == [_URL, _RETRY_MAX_DELAY_S, _URL]
 
 
+@pytest.mark.parametrize(
+    ("header", "wait"),
+    [
+        ("0", 1),
+        (email.utils.formatdate(_EPOCH + 52, usegmt=True), 5),
+        (email.utils.formatdate(_EPOCH, usegmt=True), 1),
+    ],
+    ids=["zero", "http-date", "past-http-date"],
+)
+def test_get_honours_retry_after_near_exhaustion(monkeypatch, header, wait):
+    calls = _stub_requests_get(
+        monkeypatch,
+        [_StubResponse(503)] * 6
+        + [_StubResponse(503, headers={"Retry-After": header}), _StubResponse(200, b"payload")],
+    )
+    assert _get(_URL).status_code == 200
+    assert calls[-3:] == [_URL, wait, _URL]
+
+
+def test_get_backs_off_on_an_unreadable_retry_after(monkeypatch):
+    calls = _stub_requests_get(
+        monkeypatch,
+        [_StubResponse(503, headers={"Retry-After": "soon"}), _StubResponse(200, b"payload")],
+    )
+    assert _get(_URL).status_code == 200
+    assert calls == [_URL, 1, _URL]
+
+
+def test_get_counts_request_time_against_the_budget(monkeypatch):
+    calls = _stub_requests_get(monkeypatch, [_StubResponse(503)] * 2, request_s=2.5)
+    with pytest.raises(_RetryExhausted, match="1 attempts over 2\\.5s"):
+        _get(_URL, budget=3)
+    assert calls == [_URL]
+
+
+def test_get_starts_no_request_after_an_oversleep(monkeypatch):
+    calls = _stub_requests_get(monkeypatch, [_StubResponse(503)] * 2, oversleep_s=10)
+    with pytest.raises(_RetryExhausted, match="1 attempts over 11\\.0s"):
+        _get(_URL, budget=3)
+    assert calls == [_URL, 1]
+
+
+def test_get_cuts_off_a_response_that_trickles_past_the_deadline(monkeypatch):
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    server = socket.create_server(("127.0.0.1", 0))
+    server.settimeout(5)
+    stop = threading.Event()
+
+    def trickle():
+        conn, _ = server.accept()
+        with conn:
+            conn.recv(4096)
+            conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n")
+            for _ in range(100):
+                if stop.wait(0.05):
+                    return
+                conn.sendall(b"x")
+
+    thread = threading.Thread(target=trickle, daemon=True)
+    thread.start()
+    started = time.monotonic()
+    try:
+        with pytest.raises(_RetryExhausted, match="1 attempts over"):
+            _get(f"http://127.0.0.1:{server.getsockname()[1]}/", budget=0.5)
+        assert time.monotonic() - started < 3
+    finally:
+        stop.set()
+        thread.join()
+        server.close()
+
+
 def test_get_retries_exception_then_returns_200(monkeypatch):
     calls = _stub_requests_get(
         monkeypatch,
@@ -212,9 +314,9 @@ def test_get_persistent_exception_raises_after_budget(monkeypatch):
         monkeypatch,
         [requests.ConnectionError("unreachable")] * 10,
     )
-    with pytest.raises(_RetryExhausted, match="3 attempts over 3\\.0s"):
-        _get(_URL, budget=3)
-    assert calls == [_URL, 1, _URL, 2, _URL]
+    with pytest.raises(_RetryExhausted, match="4 attempts over 7\\.0s"):
+        _get(_URL, budget=14)
+    assert calls == [_URL, 1, _URL, 2, _URL, 4, _URL]
 
 
 @pytest.mark.parametrize("status", [200, 403, 404])
