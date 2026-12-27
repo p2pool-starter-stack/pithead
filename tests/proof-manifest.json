@@ -7973,9 +7973,11 @@
         "tests/integration/mini-stack/run-mini-stack.sh": [
           "assert_payout_control_roundtrip",
           "assert_svc_restart_control_roundtrip",
+          "assert_worker_upgrade_all",
           "control_roundtrip_cleanup",
           "control_roundtrip_setup",
-          "scenario_payout_confirmation"
+          "scenario_payout_confirmation",
+          "worker_upgrade_all_cleanup"
         ],
         "tests/integration/mini-stack/test-boot-health-proxy.sh": [],
         "tests/integration/mini-stack/test-real-wallets.sh": [],
@@ -7985,7 +7987,8 @@
         "tests/integration/mini-stack/run-mini-stack.sh": [
           "tests/integration/mini-stack/control-roundtrip.sh",
           "tests/integration/mini-stack/run-payout-scenario.sh",
-          "tests/integration/mini-stack/telegram-command-wire.py"
+          "tests/integration/mini-stack/telegram-command-wire.py",
+          "tests/integration/mini-stack/upgrade-all-roundtrip.sh"
         ],
         "tests/integration/mini-stack/test-boot-health-proxy.sh": [
           "tests/integration/mini-stack/boot-health-front-proxy.py",
@@ -8026,7 +8029,8 @@
         "tests/integration/mini-stack/telegram-command-wire.py",
         "tests/integration/mini-stack/test-boot-health-proxy.sh",
         "tests/integration/mini-stack/test-real-wallets.sh",
-        "tests/integration/mini-stack/test-wallet-socks.sh"
+        "tests/integration/mini-stack/test-wallet-socks.sh",
+        "tests/integration/mini-stack/upgrade-all-roundtrip.sh"
       ],
       "workflow": "integration-mini-stack.yml"
     },
