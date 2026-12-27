@@ -1,8 +1,8 @@
 # Pinned by digest (#135) so the ubuntu:24.04 tag can't be silently re-pointed.
 FROM ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
 
-ARG P2POOL_VERSION=v4.18.1
-ARG P2POOL_HASH=eeab5aca0edf4756cb295c5fda5b2d5344208aecbbdcb2ffd8471dfe14e6c2c5
+ARG P2POOL_VERSION=v4.19
+ARG P2POOL_HASH=c42ba92288309cf322b48febdd0db2f97ba322d460ef778907fb0f5dc809c91c
 
 RUN for attempt in 1 2 3; do apt-get update && break || { [ "$attempt" = 3 ] && exit 1; sleep "$((attempt * 5))"; }; done && apt-get install -y \
     apt \
