@@ -21,10 +21,20 @@ WALLET_DIR="${WALLET_DIR:-/var/tari/wallet}"
 SECRET_FILE="${TARI_WALLET_SECRET_FILE_IN:-/run/secrets/tari_wallet_secret}"
 GRPC_BIND="${TARI_WALLET_GRPC_BIND:-/ip4/0.0.0.0/tcp/18143}"
 BASE_NODE_GRPC="${TARI_BASE_NODE_GRPC_ADDRESS:-127.0.0.1:18142}"
-# The v6 wallet scans through the base node's HTTP wallet query service (port 9000), not gRPC. Both
-# the primary and the fallback URL name the LOCAL node: the stock fallback is Tari's public
-# rpc.tari.com, which would scan over clearnet (#2731). The host is the one the gRPC address names.
-NODE_URL="http://${BASE_NODE_GRPC%%:*}:9000"
+
+node_url_from_grpc() {
+    local addr="$1" host
+    case "$addr" in
+    \[*\]) host="$addr" ;;
+    \[*\]:*) host="${addr%:*}" ;;
+    *:*:*) host="[${addr%:*}]" ;;
+    *:*) host="${addr%:*}" ;;
+    *) host="$addr" ;;
+    esac
+    printf 'http://%s:9000\n' "$host"
+}
+
+NODE_URL="$(node_url_from_grpc "$BASE_NODE_GRPC")"
 
 # Days since 2022-01-01, Tari's birthday genesis (BIRTHDAY_GENESIS_FROM_UNIX_EPOCH = 1640995200).
 TARI_BIRTHDAY_GENESIS=1640995200

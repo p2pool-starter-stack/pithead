@@ -89,7 +89,8 @@ try:
 except Exception:
     print("error")
 PY
-) 2>/dev/null || reset_window
+) 2>/dev/null || reading=error
+[ "$reading" != error ] || exit 0
 proxy_now=$(timeout 5 podman inspect -f '{{.State.StartedAt}}' xmrig-proxy 2>/dev/null) || proxy_now=
 seen_proxy=$(cat "$STATE.proxy" 2>/dev/null || true)
 [ "$reading" = idle ] || {

@@ -16,8 +16,7 @@ _phase_install_fresh_start() {
         return 1
     fi
 
-    _ssh 'systemctl poweroff' 2>/dev/null || true
-    sleep 8
+    _poweroff_wait 60 || true
     vm_destroy_or_refuse || return
     : >"$SERIAL"
     kvm_preflight || exit 1
@@ -111,8 +110,7 @@ _phase_install_fresh_start() {
     done
     _assert_rauc_committed "after Fresh Start boot 2"
 
-    _ssh 'systemctl poweroff' 2>/dev/null || true
-    sleep 8
+    _poweroff_wait 60 || true
     vm_destroy_or_refuse || return
     : >"$SERIAL"
     kvm_preflight || exit 1

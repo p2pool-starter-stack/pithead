@@ -1,4 +1,6 @@
 # shellcheck shell=bash
+# shellcheck source=tests/os/lib/uplink-v6.sh
+source "${BASH_SOURCE[0]%/*}/../lib/uplink-v6.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
 phase_boot() {
     info "phase: boot"
@@ -83,6 +85,8 @@ phase_boot() {
     else
         bad "boot did not correct image media to internal on the virtio disk"
     fi
+
+    uplink_v6_row
 
     phase_wizard_redirect
 

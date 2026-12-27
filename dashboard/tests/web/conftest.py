@@ -136,6 +136,8 @@ def _state_mgr():
         sm.get_blocks.return_value = blocks or []
         sm.get_disk_growth.return_value = disk_growth or []
         sm.get_xvb_history.return_value = xvb_history or []
+        sm.get_donation_history.return_value = []
+        sm.get_kv.return_value = None
         sm.get_ping_failures.return_value = []
         return sm
 

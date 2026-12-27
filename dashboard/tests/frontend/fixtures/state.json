@@ -80,6 +80,10 @@
   "dashboard_onion": null,
   "db_healthy": true,
   "disk_growth": [],
+  "donation": {
+    "available": false
+  },
+  "donation_history": [],
   "earnings": {
     "available": false,
     "block_reward": "0.0000 XMR",
@@ -175,7 +179,7 @@
           },
           {
             "route": "inactive",
-            "to": "dev donation"
+            "to": "xmrig-proxy built-in fee"
           }
         ],
         "firewalled": true,
@@ -310,6 +314,7 @@
   "host_addr": "100.68.38.126",
   "host_ip": "Unknown Host",
   "last_update": "00:00:00",
+  "miner_held": false,
   "monero": {
     "db_size": "\u2014",
     "health": {
@@ -753,14 +758,17 @@
       "accepted_str": "1,200",
       "adopted": null,
       "api_ok": null,
-      "h15": 0,
-      "h15_str": "0.00 H/s",
+      "h15": null,
+      "h15_str": "\u2014",
+      "h15_title": "No usable 10m reading yet",
       "h60": 5100,
       "h60_str": "5.10 kH/s",
+      "h60_title": "Proxy 1m reading",
       "identity_change": null,
       "invalid": 0,
       "ip": "192.168.1.10",
       "ip_sort": 3232235786,
+      "local_miner": false,
       "mining": {
         "pool": null,
         "state": "unknown"
@@ -796,7 +804,6 @@
       "telemetry_h10": null,
       "telemetry_h15": null,
       "telemetry_h60": null,
-      "telemetry_str": "\u2014",
       "unnamed": false,
       "uptime": 0,
       "uptime_str": "0m 0s"
@@ -806,14 +813,17 @@
       "accepted_str": "800",
       "adopted": null,
       "api_ok": null,
-      "h15": 0,
-      "h15_str": "0.00 H/s",
+      "h15": null,
+      "h15_str": "\u2014",
+      "h15_title": "Worker is offline",
       "h60": 4800,
       "h60_str": "4.80 kH/s",
+      "h60_title": "Worker is offline; last proxy 1m reading",
       "identity_change": null,
       "invalid": 0,
       "ip": "192.168.1.11",
       "ip_sort": 3232235787,
+      "local_miner": false,
       "mining": {
         "pool": null,
         "state": "unknown"
@@ -849,7 +859,6 @@
       "telemetry_h10": null,
       "telemetry_h15": null,
       "telemetry_h60": null,
-      "telemetry_str": "\u2014",
       "unnamed": false,
       "uptime": 0,
       "uptime_str": "0m 0s"

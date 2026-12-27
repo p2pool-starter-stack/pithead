@@ -43,9 +43,7 @@ control_tor_newnym() ( # <control-dir> <id> <actor>; isolate the lock's exit-on-
 )
 
 control_process_request() { # <claimed-file> <control-dir>
-    local file="$1" cdir="$2" id action actor size chain
-    # Refuse a symlinked / non-regular claimed file (graft #437): a symlink dropped in requests/
-    # could point the root runner at any host file. Skip + audit, never follow it.
+    local file="$1" cdir="$2" id action actor size chain rc
     if [ -L "$file" ] || [ ! -f "$file" ]; then
         warn "Control request is a symlink or not a regular file — refused."
         control_audit "$cdir/audit/control.log" "" "" "invalid" "refused-nonregular"
@@ -76,11 +74,7 @@ control_process_request() { # <claimed-file> <control-dir>
         control_audit "$cdir/audit/control.log" "$id" "" "invalid" "rejected"
         return 0
     fi
-    # `container` and `lines` ride the read-only diagnostics verbs (#943). They widen this closed
-    # schema for EVERY action, exactly as `worker`/`changes` already do — the check is a shape
-    # guard, and the value guard is per-verb: control_diag_logs takes the container name only if it
-    # matches a member of its own fixed allowlist, and clamps the count host-side.
-    if [ "$(jq -r '(.action == "tor-history") as $history | [keys[] | select(. != "id" and . != "action" and . != "config" and . != "actor" and . != "version" and . != "worker" and . != "changes" and . != "confirm" and . != "approval" and . != "container" and . != "lines" and . != "chain" and . != "appliance" and . != "hours" and . != "since" and . != "until" and (($history == false) or (. != "outage" and . != "observed_at")))] | length' "$file")" != "0" ]; then
+    if [ "$(jq -r '(.action == "tor-history") as $history | [keys[] | select(. != "id" and . != "action" and . != "config" and . != "actor" and . != "version" and . != "worker" and . != "changes" and . != "confirm" and . != "approval" and . != "container" and . != "lines" and . != "chain" and . != "appliance" and . != "duplicate_identity" and . != "hours" and . != "since" and . != "until" and (($history == false) or (. != "outage" and . != "observed_at")))] | length' "$file")" != "0" ]; then
         control_write_result "$cdir/results" "$id" "$(jq -n '{status:"rejected",error:"unexpected keys in request",ts:(now|floor)}')"
         control_audit "$cdir/audit/control.log" "$id" "" "invalid" "rejected"
         return 0
@@ -149,9 +143,9 @@ control_process_request() { # <claimed-file> <control-dir>
             ! jq -e '.actor == "tor-heal" and (.outage | type == "string" and (. == "" or test("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"))) and (.observed_at | type == "number" and . == floor and . >= 0)' "$file" >/dev/null; then
             control_write_result "$cdir/results" "$id" "$(jq -n '{status:"rejected",error:"invalid history request",ts:(now|floor)}')"
             control_audit "$cdir/audit/control.log" "$id" "$actor" "$action" "rejected"
-        elif ! control_tor_history "$cdir" "$id" "$actor" "$(jq -r .outage "$file")" "$(jq -r .observed_at "$file")"; then
-            control_write_result "$cdir/results" "$id" "$(jq -n '{status:"failed",error:"history observation unavailable",ts:(now|floor)}')"
-            control_audit "$cdir/audit/control.log" "$id" "$actor" "$action" "failed"
+        else
+            control_tor_history "$cdir" "$id" "$actor" "$(jq -r .outage "$file")" "$(jq -r .observed_at "$file")" && rc=0 || rc=$?
+            [ "$rc" = 0 ] || control_tor_history_refusal "$cdir" "$id" "$actor" "$rc"
         fi
         ;;
     preview) control_preview "$file" "$id" "$actor" "$cdir" ;;

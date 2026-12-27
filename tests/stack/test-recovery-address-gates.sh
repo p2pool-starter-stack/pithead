@@ -208,6 +208,7 @@ new Function("document","navigator","URL","Blob","module", src)(
   document, {}, { createObjectURL: () => "", revokeObjectURL(){} }, class {}, mod);
 const got = Object.keys(mod.exports).filter(k => typeof mod.exports[k] === "function").sort().join(" ");
 if (process.env.RAG_SCENARIO === "--exports") { console.log(got); process.exit(0); }
+if (process.env.RAG_SCENARIO === "--auth") { console.log(mod.exports.checkAuth("admin", process.env.RAG_PW, process.env.RAG_ONION === "1")[Number(process.env.RAG_PART || 0)]); process.exit(0); }
 if (typeof mod.exports.build !== "function") { console.error("the page does not export build()"); process.exit(2); }
 const scn = JSON.parse(process.env.RAG_SCENARIO);
 for (const id of Object.keys(scn))
@@ -240,6 +241,28 @@ _rag_drive() { # <mutation|-> <scenario json>
 assert_eq "recovery page build(): the page exports every function this suite drives" \
     "$(_rag_build - --exports)" \
     "build checkAuth checkTari checkXmr moneroAddressType tariAddressType"
+
+_rag_auth() { RAG_PW="$1" _rag_build - --auth; }
+_rag_auth_onion() { RAG_ONION=1 RAG_PW="$1" _rag_build - --auth; }
+assert_not_contains "recovery page checkAuth: a non-ASCII password is accepted like the CLI does" "$(_rag_auth 'pässwörd-12345')" "err"
+assert_eq "recovery page checkAuth: 7 characters are refused whatever their byte count" "$(_rag_auth 'ääääääx')" "err"
+assert_eq "recovery page checkAuth: 73 ASCII characters warn over the 72-byte hash limit" "$(_rag_auth "$(printf 'a%.0s' $(seq 73))")" "warn"
+assert_eq "recovery page checkAuth: 37 two-byte characters warn over the 72-byte hash limit" "$(_rag_auth "$(printf 'ä%.0s' $(seq 37))")" "warn"
+_rag_long=$(RAG_PART=1 _rag_auth "$(printf 'ä%.0s' $(seq 37))")
+assert_contains "recovery page checkAuth: the over-limit field names both counts" "$_rag_long" "37 characters and 74 bytes"
+assert_contains "recovery page checkAuth: ... and the hashing limit" "$_rag_long" "at most 72 bytes"
+assert_contains "recovery page checkAuth: ... and that the machine's current password is the exception" "$_rag_long" "unless it is exactly the password the machine already uses"
+assert_eq "recovery page checkAuth: onion still refuses 73 repeated characters outright" "$(_rag_auth_onion "$(printf 'a%.0s' $(seq 73))")" "err"
+assert_eq "recovery page checkAuth: 72 ASCII characters are within the 72-byte hash limit" "$(_rag_auth "$(printf 'a%.0s' $(seq 72))")" "ok"
+assert_eq "recovery page checkAuth: 36 two-byte characters are within the 72-byte hash limit" "$(_rag_auth "$(printf 'ä%.0s' $(seq 36))")" "ok"
+assert_eq "recovery page checkAuth: a tab is refused" "$(_rag_auth "$(printf 'password\tlong')")" "err"
+assert_eq "recovery page checkAuth: a C1 control character is refused like the CLI does" "$(_rag_auth "$(printf 'password\xc2\x85long')")" "err"
+assert_eq "recovery page checkAuth: a double-quote is refused" "$(_rag_auth 'pass"word-long')" "err"
+assert_eq "recovery page checkAuth: onion refuses 8 two-byte characters like the CLI does" "$(_rag_auth_onion 'äöüäöüäö')" "err"
+assert_eq "recovery page checkAuth: onion refuses 12 Cyrillic characters like the CLI does" "$(_rag_auth_onion 'парольпароль')" "err"
+assert_eq "recovery page checkAuth: onion counts 8 emoji as 8 characters, not 16 UTF-16 units" "$(_rag_auth_onion '😀😁😂😃😄😅😆😇')" "err"
+assert_eq "recovery page checkAuth: onion accepts 16 non-ASCII characters" "$(_rag_auth_onion 'пароль-пароль-äö')" "ok"
+assert_eq "recovery page checkAuth: without onion, 8 two-byte characters only warn" "$(_rag_auth 'äöüäöüäö')" "warn"
 
 # 1. Dashboard login ticked, username typed, password left blank. This is the recovery path
 #    docs/appliance.md points a locked-out operator at.
@@ -279,6 +302,14 @@ _rag_drive - "{\"on-xmr\":{\"checked\":true},\"f-xmr\":{\"value\":\"$VALID_PRIMA
 assert_rc "recovery page build(): valid-pair scenario drove the shipped page" "$_rag_rc" 0
 assert_eq "recovery page build(): two valid addresses read Ready." "$_rag_out" "Ready."
 
+_rag_pw=$(printf 'a%.0s' $(seq 73))
+_rag_drive - "{\"on-auth\":{\"checked\":true},\"f-user\":{\"value\":\"recovery\"},\"f-pass\":{\"value\":\"$_rag_pw\"}}"
+assert_rc "recovery page build(): over-limit password scenario drove the shipped page" "$_rag_rc" 0
+assert_contains "recovery page build(): an over-limit password is still written to the stick" "$_rag_file" "$_rag_pw"
+assert_contains "recovery page build(): ... with the username it may be renaming" "$_rag_file" "recovery"
+assert_eq "recovery page build(): ... and the summary makes the refusal conditional" "$_rag_out" \
+    "The password is over 72 bytes, so the machine will refuse this file unless that is already its password."
+
 # 5. MUTATION CONTROL: put the defect back, one line at a time, and watch scenario 2 flip. A blank
 #    Monero address counted as blocking rather than omitted is exactly the shape that shipped, and
 #    it must make the message promise a refusal for a field the file still does not carry.
@@ -290,7 +321,7 @@ assert_contains "recovery page build() CONTROL: ... and now DOES promise a refus
     "$_rag_out" "refuse"
 
 unset -f _rag_build _rag_drive
-unset _rag_rc _rag_out _rag_file
+unset _rag_rc _rag_out _rag_file _rag_long _rag_pw
 unset _rag_page _rag_cases _rag_js _rag_i _rag_v _rag_damm _rag_keccak _rag_tari_net
 unset _rag_tari_bits _rag_mon_overflow
 unset _rag_seen_monero _rag_seen_tari RAG_PAGE

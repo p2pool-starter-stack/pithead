@@ -6,6 +6,8 @@ ARG XMRIG_PROXY_HASH=d04f45c6f9cf870f9a7d434cf629cda69dffe560ff8b06041d0574866eb
 
 RUN for attempt in 1 2 3; do apt-get update && break || { [ "$attempt" = 3 ] && exit 1; sleep "$((attempt * 5))"; }; done && apt-get install -y \
     apt \
+    libc-bin libc6 \
+    login passwd \
     wget ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
