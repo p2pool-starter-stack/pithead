@@ -137,6 +137,10 @@ lg 'control_unit_dir() { echo look >>sibling/looked; [ "$(grep -c look sibling/l
 rm -f "$LGD/sibling/looked"
 assert_eq "a sibling's install that starts while nothing is here to remove is left alone" \
     "$lg_rc $(test -e "$LG_HOLD" && echo present)" "0 present"
+rm -f "$LG_HOLD"
+lg_rc=0
+LG_WANTS="pithead-lan-hold.service" lg remove_lan_guard_boot_unit >/dev/null || lg_rc=$?
+assert_eq "a stale want with no unit file left fails the cleanup" "$lg_rc" "1"
 mv "$LG_UNIT.own" "$LG_UNIT" && mv "$LG_HOLD.own" "$LG_HOLD"
 lg_own "$LG_HOLD" "$LGD/sibling/x/.."
 lg_rc=0

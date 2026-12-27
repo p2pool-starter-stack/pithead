@@ -7835,6 +7835,7 @@
         "tests/stack/doctor/test-doctor-surface.sh",
         "tests/stack/doctor/test-doctor-wallet.sh",
         "tests/stack/doctor/test-doctor.sh",
+        "tests/stack/firewall/boot-unit-ownership.sh",
         "tests/stack/firewall/choice-exemptions.sh",
         "tests/stack/firewall/choice-startup.sh",
         "tests/stack/firewall/host-egress-audit-bundle.sh",
