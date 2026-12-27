@@ -86,6 +86,16 @@ class TestStateApi:
         sm.close()
         assert "Tari syncing 42%" in texts
 
+    @pytest.mark.parametrize("held", [True, False])
+    async def test_miner_hold_is_a_field_of_its_own(self, aiohttp_client, held):
+        data = {"shares": [], "workers": [], "global_sync": True, "miner_held": held}
+        sm = StateManager(db_path=":memory:")
+        cli = await aiohttp_client(create_app(sm, data))
+        state = await (await cli.get("/api/state")).json()
+        sm.close()
+        assert state["syncing"] is True
+        assert state["miner_held"] is held
+
     async def test_state_error_is_sanitized_json(self, aiohttp_client, app_data):
         # A state manager whose get_history blows up forces the except branch -> JSON 500.
         bad_sm = MagicMock()

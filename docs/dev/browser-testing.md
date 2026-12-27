@@ -72,7 +72,8 @@ journeys mount production controls and stub only their API boundaries. They neve
 OpenSSL, tar and gzip solely to generate and verify synthetic encrypted archives; those tools are required
 by `make test-browser`. The shared Playwright fixture rejects external traffic and fails on missing static assets or
 uncaught browser errors. These journeys use visible controls and native downloads, without
-fixed sleeps or retries.
+fixed sleeps or retries. An automatic worker-scoped fixture opens and closes one throwaway context before a worker's
+first test, so a cold Firefox start is not charged to that test's 30 s timeout (#4772).
 
 The HTTPS fixture compresses uncompressed tar output with Node's built-in gzip implementation,
 so its gzip integrity check remains strict on both GNU and BSD tar hosts.

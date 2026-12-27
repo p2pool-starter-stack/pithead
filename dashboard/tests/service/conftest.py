@@ -17,16 +17,6 @@ for themselves, so every call site reads exactly as it did before and only the s
 ``_SAFE`` stays a module constant rather than a fixture because no test asks for it directly; it is
 read only by ``_posture`` and ``_topo``.
 
-**``_SAFE`` is the UNION of the two dicts it replaces, and that changes what one module tracks.**
-``test_egress.SAFE`` carried three keys ``test_node_route.SAFE`` did not — ``notify_sinks_enabled``,
-``notify_tor``, ``notify_sinks_private`` — and no shared key disagreed. Passing those three is a
-no-op *by construction*: ``compute_egress_posture`` and ``compute_topology`` both default them to
-``False``/``True``/``False``, which is exactly what the egress dict supplies (egress.py, both
-signatures). The consequence to know about: the node-route tests now PIN those three rather than
-inheriting them, so a change to those defaults no longer reaches them. That was measured before the
-merge, not assumed — every override set those tests pass produced byte-identical output under
-either dict, while seeding ``notify_sinks_enabled=True`` moved it.
-
 Deliberately NOT consolidated — the name is shared, the code is not:
 
 * ``_monitor`` is defined by test_worker_presence.py, test_node_health.py and
@@ -67,7 +57,6 @@ _SAFE = {
     "healthchecks_enabled": False,
     "telegram_enabled": False,
     "notify_sinks_enabled": False,
-    "notify_tor": True,
     "notify_sinks_private": False,
 }
 

@@ -126,7 +126,7 @@ consume_preseed_restore() {
         return 3
     fi
     warn "The carried restore archive was rejected — falling back to the setup page."
-    warn "  $(tail -c 200 "$errf" 2>/dev/null | tr -d '[:cntrl:]')"
+    warn "  $(tail -c 500 "$errf" 2>/dev/null | tr -d '[:cntrl:]')"
     rm -f "$errf"
     mount -o remount,rw "$PRESEED_DIR" 2>/dev/null || true
     rm -f "$a" "$pf" 2>/dev/null || rc=3
@@ -154,7 +154,7 @@ consume_preseed_config() { # <dest-config-path>
     fi
     rm -f "$tmp" "${tmp}.bak-1x"
     warn "The pre-seeded $f was rejected — falling back to the setup page."
-    warn "  $(printf '%s' "$err" | tail -n 1 | tr -d '[:cntrl:]' | tail -c 200)"
+    warn "  $(printf '%s' "$err" | tail -n 1 | tr -d '[:cntrl:]' | tail -c 500)"
     return 1
 }
 
@@ -322,7 +322,7 @@ consume_install_request() ( # <spool-dir> [required-wipe] [volatile-restore-carr
     if err=$("$(install_bin)" "${install_args[@]}" 2>&1); then
         if [ -n "$carry" ] && [ -f "$carry/archive" ] &&
             ! err=$(install_restore_to_target "/dev/$target" "$carry" "$resolved" 2>&1); then
-            printf '%s' "$err" | tail -n 2 | tr -d '[:cntrl:]' | tail -c 240 | wizard_spool_publish "$spool" error.txt cat
+            printf '%s' "$err" | tail -n 2 | tr -d '[:cntrl:]' | tail -c 500 | wizard_spool_publish "$spool" error.txt cat
             warn "Install to /dev/$target completed, but its restore failed."
             return 1
         fi

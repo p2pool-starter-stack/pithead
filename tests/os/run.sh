@@ -5,6 +5,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/hugepages-boot-verdict.sh"
 # shellcheck source=tests/os/secure-boot-boot-verdict.sh
 . "$SCRIPT_DIR/secure-boot-boot-verdict.sh"
+# shellcheck source=tests/os/host-egress-audit-boot-verdict.sh
+. "$SCRIPT_DIR/host-egress-audit-boot-verdict.sh"
+# shellcheck source=tests/os/rig-egress-audit-leg.sh
+. "$SCRIPT_DIR/rig-egress-audit-leg.sh"
 # shellcheck source=tests/os/failure-evidence.sh
 . "$SCRIPT_DIR/failure-evidence.sh"
 # shellcheck source=tests/os/staging-failure-evidence.sh
@@ -33,15 +37,21 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/aged-version.sh"
 # shellcheck source=tests/os/rollback-verdict.sh
 . "$SCRIPT_DIR/rollback-verdict.sh"
+# shellcheck source=tests/os/require-complete-verdict.sh
+. "$SCRIPT_DIR/require-complete-verdict.sh"
 # shellcheck source=tests/os/provision-browser-submit.sh
 . "$SCRIPT_DIR/provision-browser-submit.sh"
 . "$SCRIPT_DIR/image-upgrade-certificate-leg.sh"
+# shellcheck source=tests/os/image-upgrade-local-chain-leg.sh
+. "$SCRIPT_DIR/image-upgrade-local-chain-leg.sh"
 # shellcheck source=tests/os/appliance-hostname-leg.sh
 . "$SCRIPT_DIR/appliance-hostname-leg.sh"
 # shellcheck source=tests/os/appliance-diagnostics-leg.sh
 . "$SCRIPT_DIR/appliance-diagnostics-leg.sh"
 # shellcheck source=tests/os/appliance-power-leg.sh
 . "$SCRIPT_DIR/appliance-power-leg.sh"
+# shellcheck source=tests/os/appliance-recovery-bundle-leg.sh
+. "$SCRIPT_DIR/appliance-recovery-bundle-leg.sh"
 # shellcheck source=tests/os/appliance-config-approval-leg.sh
 . "$SCRIPT_DIR/appliance-config-approval-leg.sh"
 # shellcheck source=tests/os/appliance-earnings-leg.sh
@@ -85,18 +95,32 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/setup-failure-recovery-leg.sh"
 # shellcheck source=tests/os/control-runner-recovery-leg.sh
 . "$SCRIPT_DIR/control-runner-recovery-leg.sh"
+# shellcheck source=tests/os/appliance-support-bundle-leg.sh
+. "$SCRIPT_DIR/appliance-support-bundle-leg.sh"
+# shellcheck source=tests/os/appliance-support-bundle-proof-leg.sh
+. "$SCRIPT_DIR/appliance-support-bundle-proof-leg.sh"
 # shellcheck source=tests/os/setup-again-leg.sh
 . "$SCRIPT_DIR/setup-again-leg.sh"
 # shellcheck source=tests/os/wizard-console-leg.sh
 . "$SCRIPT_DIR/wizard-console-leg.sh"
+# shellcheck source=tests/os/netwatch-window.sh
+. "$SCRIPT_DIR/netwatch-window.sh"
 # shellcheck source=tests/os/rig-config-meta-wait.sh
 . "$SCRIPT_DIR/rig-config-meta-wait.sh"
 # shellcheck source=tests/os/rig-control-off-leg.sh
 . "$SCRIPT_DIR/rig-control-off-leg.sh"
+# shellcheck source=tests/os/rig-update-channel-check.sh
+. "$SCRIPT_DIR/rig-update-channel-check.sh"
+# shellcheck source=tests/os/rig-update-leg.sh
+. "$SCRIPT_DIR/rig-update-leg.sh"
+# shellcheck source=tests/os/rigmedia-update-leg.sh
+. "$SCRIPT_DIR/rigmedia-update-leg.sh"
 # shellcheck source=tests/os/appliance-miner-recovery.sh
 . "$SCRIPT_DIR/appliance-miner-recovery.sh"
 # shellcheck source=tests/os/rig-share-leg.sh
 . "$SCRIPT_DIR/rig-share-leg.sh"
+# shellcheck source=tests/os/rig-failure-evidence.sh
+. "$SCRIPT_DIR/rig-failure-evidence.sh"
 . "$SCRIPT_DIR/boot-label-serial-verdict.sh"
 # shellcheck source=tests/os/fault-boot-verdict.sh
 . "$SCRIPT_DIR/fault-boot-verdict.sh"
@@ -104,9 +128,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/m10-height-verdict.sh"
 IMAGE=""
 KEEP=0
+REQUIRE_COMPLETE=0
 PHASE="all"
+# shellcheck disable=SC2034
 VM="pithead-os-test"
+# shellcheck disable=SC2034
 DISK="/srv/code/bench-vm/pithead-os-test.img"
+# shellcheck disable=SC2034
 SERIAL="/tmp/pithead-os-serial.log"
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -115,7 +143,12 @@ while [ $# -gt 0 ]; do
         shift 2
         ;;
     --keep)
+        # shellcheck disable=SC2034
         KEEP=1
+        shift
+        ;;
+    --require-complete)
+        REQUIRE_COMPLETE=1
         shift
         ;;
     --phase)
@@ -123,7 +156,7 @@ while [ $# -gt 0 ]; do
         shift 2
         ;;
     -h | --help)
-        printf '%s\n' 'Usage: tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|stack|tor-heal|all]'
+        printf '%s\n' 'Usage: tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|recovery|all]'
         exit 0
         ;;
     *)
@@ -136,6 +169,7 @@ done
 PASS=0
 FAIL=0
 
+# shellcheck disable=SC2034
 OS_RUN_SUITE=1
 # shellcheck source=tests/os/lib/core.sh
 source "$SCRIPT_DIR/lib/core.sh" || exit $?
@@ -152,6 +186,10 @@ source "$SCRIPT_DIR/phases/update.sh" || exit $?
 source "$SCRIPT_DIR/phases/update-dashboard.sh" || exit $?
 # shellcheck source=tests/os/phases/update-healthgate-leg.sh
 source "$SCRIPT_DIR/phases/update-healthgate-leg.sh" || exit $?
+# shellcheck source=tests/os/phases/update-wedged-tor-legs.sh
+source "$SCRIPT_DIR/phases/update-wedged-tor-legs.sh" || exit $?
+# shellcheck source=tests/os/phases/update-signing-legs.sh
+source "$SCRIPT_DIR/phases/update-signing-legs.sh" || exit $?
 # shellcheck source=tests/os/phases/install.sh
 source "$SCRIPT_DIR/phases/install.sh" || exit $?
 # shellcheck source=tests/os/phases/provision.sh
@@ -172,10 +210,23 @@ source "$SCRIPT_DIR/phases/reset.sh" || exit $?
 source "$SCRIPT_DIR/phases/image-upgrade.sh" || exit $?
 # shellcheck source=tests/os/phases/crossupdate.sh
 source "$SCRIPT_DIR/phases/crossupdate.sh" || exit $?
+# shellcheck source=tests/os/phases/realupgrade.sh
+source "$SCRIPT_DIR/phases/realupgrade.sh" || exit $?
 # shellcheck source=tests/os/phases/stack.sh
 source "$SCRIPT_DIR/phases/stack.sh" || exit $?
 # shellcheck source=tests/os/phases/tor-heal.sh
 source "$SCRIPT_DIR/phases/tor-heal.sh" || exit $?
+# shellcheck source=tests/os/phases/tor-heal-exhausted.sh
+source "$SCRIPT_DIR/phases/tor-heal-exhausted.sh" || exit $?
+# shellcheck source=tests/os/phases/tor-heal-dropcells.sh
+source "$SCRIPT_DIR/phases/tor-heal-dropcells.sh" || exit $?
+# shellcheck source=tests/os/phases/pool-heal.sh
+source "$SCRIPT_DIR/phases/pool-heal.sh" || exit $?
+# shellcheck source=tests/os/phases/monerod-redial.sh
+source "$SCRIPT_DIR/phases/monerod-redial.sh" || exit $?
+# shellcheck source=tests/os/phases/recovery.sh
+source "$SCRIPT_DIR/phases/recovery.sh" || exit $?
+require_owner_payouts
 require_host
 require_clean_bench
 if [ "$PHASE" = "boot" ] || [ "$PHASE" = "all" ]; then
@@ -191,7 +242,7 @@ fi
 # without each phase file having to get its own accounting right: if a phase call adds nothing to
 # PASS, FAIL or any skip bucket, the wrapper itself records the phase as a `missing` skip — an
 # absent input is exactly what "an input would have run it" means.
-_run_phase() { # <phase-name> <phase-function>
+_run_phase() {
     local before=$((PASS + FAIL + IT_SKIPPED + IT_SKIPPED_PHASES + IT_SKIPPED_LEGS))
     "$2"
     local after=$((PASS + FAIL + IT_SKIPPED + IT_SKIPPED_PHASES + IT_SKIPPED_LEGS))
@@ -209,10 +260,18 @@ rigmedia) _run_phase rigmedia phase_rigmedia ;;
 media) _run_phase media phase_media ;;
 fault) _run_phase fault phase_fault ;;
 reset) _run_phase reset phase_reset ;;
+recovery) _run_phase recovery phase_recovery ;;
 image-upgrade) _run_phase image-upgrade phase_image_upgrade ;;
 crossupdate) _run_phase crossupdate phase_crossupdate ;;
+realupgrade) _run_phase realupgrade phase_realupgrade ;;
+realupgrade-main) _run_phase realupgrade-main phase_realupgrade_main ;;
+realupgrade-negctl) _run_phase realupgrade-negctl phase_realupgrade_negctl ;;
 stack) _run_phase stack phase_stack ;;
 tor-heal) _run_phase tor-heal phase_tor_heal ;;
+tor-heal-exhausted) _run_phase tor-heal-exhausted phase_tor_heal_exhausted ;;
+tor-heal-dropcells) _run_phase tor-heal-dropcells phase_tor_heal_dropcells ;;
+p2pool-heal) _run_phase p2pool-heal phase_p2pool_heal ;;
+monerod-redial) _run_phase monerod-redial phase_monerod_redial ;;
 all)
     # ALL of them. This arm once ran five of eight while the release checklist told a maintainer
     # that step 1 covered everything — the mid-write and mid-commit power cuts, the corrupt-bundle
@@ -236,6 +295,8 @@ all)
     ;;
 esac
 
+require_complete_row=$(require_complete_verdict "$REQUIRE_COMPLETE" "$IT_SKIPPED_MISSING") || true
+[ -z "$require_complete_row" ] || bad "$require_complete_row"
 printf '\nos harness: \033[1;32m%d passed\033[0m, \033[1;31m%d failed\033[0m\n' "$PASS" "$FAIL"
 # The three buckets stay SEPARATE, and the breakdown under them is worded exactly as
 # tests/integration/lib/run-safety.sh's summary() words it (#1083/#1365), so the two tier-4
