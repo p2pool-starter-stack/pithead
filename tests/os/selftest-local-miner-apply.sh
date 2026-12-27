@@ -21,7 +21,14 @@ if [ "${OMIT_CONVERGENCE:-0}" != 1 ]; then
         rm -f "$FIXTURE_ROOT/active" "$FIXTURE_ROOT/rigforge/config.json"
     fi
 fi
-echo 'No configuration changes detected'
+flags='--mini --no-upnp'
+[ "$(jq -r '.local_miner.enabled' config.json)" != true ] || flags='--mini --light-mode --no-upnp'
+if [ "${LIGHT_MODE_FOLLOWS_MINER:-0}" = 1 ] && [ "$(cat .env)" != "P2POOL_FLAGS=$flags" ]; then
+    echo "P2POOL_FLAGS=$flags" >.env
+    echo 'Configuration applied.'
+else
+    echo 'No configuration changes detected'
+fi
 FAKE
 cat >"$fixture/bin/systemctl" <<'FAKE'
 #!/usr/bin/env bash
@@ -40,6 +47,10 @@ grep -Fq 'local-miner: enable apply started xmrig and rendered its pool without 
 grep -Fq 'local-miner: original configuration restored' "$fixture/output"
 cmp "$fixture/original.json" "$fixture/stack/config.json"
 echo 'PASS: both guest toggle assertions complete and original config is restored'
+echo 'P2POOL_FLAGS=--mini --light-mode --no-upnp' >"$fixture/stack/.env"
+LIGHT_MODE_FOLLOWS_MINER=1 bash "$fixture/probe.sh" >"$fixture/output" 2>&1
+grep -Fq 'local-miner: enable apply started xmrig and rendered its pool without reboot' "$fixture/output"
+echo 'PASS: an automatic light-mode flip with the miner is accepted'
 if OMIT_CONVERGENCE=1 bash "$fixture/probe.sh" >"$fixture/output" 2>&1; then
     echo 'FAIL: absent miner convergence was accepted' >&2
     exit 1
