@@ -57,7 +57,11 @@ def explicit_wizard_config(cfg: dict, ref: dict, *, previous_profile: str = "bal
     toggles = [path for path, value in row.items() if isinstance(value, bool)]
     for path in [*TABLE["materialize"], *toggles]:
         block, key = path.split(".")
-        if isinstance(cfg.get(block), dict) and key in cfg[block] and cfg[block][key] != row.get(path):
+        if (
+            isinstance(cfg.get(block), dict)
+            and key in cfg[block]
+            and cfg[block][key] != row.get(path)
+        ):
             written.setdefault(block, {})[key] = cfg[block][key]
     auth = cfg.get("dashboard", {}).get("auth")
     if isinstance(auth, dict) and auth.get("password") == "":
