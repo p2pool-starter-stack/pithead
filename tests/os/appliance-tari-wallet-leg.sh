@@ -21,10 +21,39 @@ _tari_wallet_state() {
     _ssh "podman inspect tari-wallet --format '{{.State.Running}} {{.RestartCount}}'" 2>/dev/null | tr -d '\r'
 }
 
-# Query the pinned wallet through the dashboard's existing gRPC client. Never print the address.
+tari_wallet_log_tail() {
+    _ssh "podman logs --tail $1 tari-wallet 2>&1" 2>/dev/null | tr -d '\r' | os_redact_addr | sed 's/^/     | /'
+}
+
+tari_wallet_snapshot_stderr() {
+    local captured
+    captured=$(tr -d '\r' <"${SSH_ERR:-/dev/null}" 2>/dev/null | sed '/^Warning: Permanently added /d' | os_redact_addr | tail -3 | paste -s -d ';' - | cut -c1-200)
+    printf '%s\n' "${captured:-no stderr from the guest}"
+}
+
 _tari_wallet_snapshot() {
     local snapshot
-    snapshot=$(_ssh "podman exec dashboard python -c 'import hashlib, grpc, sys; from mining_dashboard.client.tari.generated import types_pb2, wallet_pb2, wallet_pb2_grpc; channel=grpc.insecure_channel(\"127.0.0.1:18143\"); wallet=wallet_pb2_grpc.WalletStub(channel); version=wallet.GetVersion(wallet_pb2.GetVersionRequest(), timeout=10).version; address=wallet.GetCompleteAddress(types_pb2.Empty(), timeout=10).one_sided_address_base58; address or sys.exit(\"wallet address unavailable\"); state=wallet.GetState(wallet_pb2.GetStateRequest(), timeout=10); print(version, hashlib.sha256(address.encode()).hexdigest(), state.scanned_height, state.balance.available_balance)'" 2>/dev/null) || return 1
+    snapshot=$(_ssh "podman exec dashboard python -c 'import hashlib, sys
+import grpc
+from mining_dashboard.client.tari.generated import types_pb2, wallet_pb2, wallet_pb2_grpc
+
+def report(name, fn):
+    try:
+        return fn()
+    except grpc.RpcError as error:
+        status = error.code()
+        sys.stderr.write(\"%s: %s\n\" % (name, getattr(status, \"name\", status)))
+        sys.exit(3)
+
+channel = grpc.insecure_channel(\"127.0.0.1:18143\")
+wallet = wallet_pb2_grpc.WalletStub(channel)
+version = report(\"GetVersion\", lambda: wallet.GetVersion(wallet_pb2.GetVersionRequest(), timeout=10)).version
+address = report(\"GetCompleteAddress\", lambda: wallet.GetCompleteAddress(types_pb2.Empty(), timeout=10)).one_sided_address_base58
+if not address:
+    sys.exit(\"wallet address unavailable\")
+state = report(\"GetState\", lambda: wallet.GetState(wallet_pb2.GetStateRequest(), timeout=10))
+print(version, hashlib.sha256(address.encode()).hexdigest(), state.scanned_height, state.balance.available_balance)
+'") || return 1
     printf '%s\n' "${snapshot//$'\r'/}"
 }
 
@@ -56,7 +85,7 @@ tari_wallet_swap_filter() {
 }
 
 phase_provision_tari_wallet() { # <phase-rc>
-    local unexercised=bad deadline state restarts health owner argv node pid1 t0 stop_rc stop_s exit_code running dispositions before after version identity height balance after_version after_identity after_height after_balance image_name image_digest expected_image db_before db_after log_status snapshot_rc
+    local unexercised=bad deadline state restarts health owner argv node pid1 t0 stop_rc stop_s exit_code running dispositions before after version identity height balance after_version after_identity after_height after_balance image_name image_digest expected_image db_before db_after log_status snapshot_rc snapshot_error
     [ "${1:-0}" -eq 0 ] || unexercised=info
     info "phase: the view-only Tari payout wallet under podman quadlets (#462/#2731)"
     if ! SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}" _ssh true 2>/dev/null; then
@@ -90,7 +119,7 @@ mv config.json.tari-wallet-test config.json
     if [ "${state%% *}" != true ]; then
         bad "Tari wallet: the tari-wallet container never ran (${state:-absent})"
         # The wallet's own words, which the guest journal does not carry.
-        _ssh "podman logs --tail 15 tari-wallet 2>&1" 2>/dev/null | tr -d '\r' | os_redact_addr | sed 's/^/     | /'
+        tari_wallet_log_tail 15
     else
         # One wallet start, then 60 s: a wallet that cannot write its volume exits within seconds.
         restarts="${state##* }"
@@ -153,11 +182,14 @@ mv config.json.tari-wallet-test config.json
     fi
     before=$(_tari_wallet_snapshot)
     snapshot_rc=$?
+    snapshot_error=''
+    if [ "$snapshot_rc" -ne 0 ]; then snapshot_error=$(tari_wallet_snapshot_stderr); fi
     read -r version identity height balance <<<"$before"
     if [ "$snapshot_rc" -eq 0 ] && [ -n "$identity" ] && [[ "$version" = *6.0.1-pre.0* ]] && [[ "$height" =~ ^[0-9]+$ ]] && [[ "$balance" =~ ^[0-9]+$ ]]; then
         ok "Tari wallet: pinned wallet answers address and state RPCs before stop"
     else
-        bad "Tari wallet: pinned wallet did not answer address and state RPCs before stop"
+        bad "Tari wallet: pinned wallet did not answer address and state RPCs before stop${snapshot_error:+ — $snapshot_error}"
+        tari_wallet_log_tail 40
     fi
     db_before=$(_ssh "podman exec tari-wallet find /var/tari/wallet -name console_wallet.db -type f -exec stat -c %i {} \;" 2>/dev/null | tr -d '\r\n')
     if [[ "$db_before" =~ ^[0-9]+$ ]]; then ok "Tari wallet: persisted SQLite database exists before stop"; else bad "Tari wallet: persisted SQLite database was not found before stop"; fi
@@ -185,11 +217,14 @@ mv config.json.tari-wallet-test config.json
     if [ "$health" = healthy ]; then ok "Tari wallet: the stopped wallet restarted healthy (#2899)"; else bad "Tari wallet: the stopped wallet did not restart healthy (#2899)"; fi
     after=$(_tari_wallet_snapshot)
     snapshot_rc=$?
+    snapshot_error=''
+    if [ "$snapshot_rc" -ne 0 ]; then snapshot_error=$(tari_wallet_snapshot_stderr); fi
     read -r after_version after_identity after_height after_balance <<<"$after"
     if [ "$snapshot_rc" -eq 0 ] && [ -n "$identity" ] && [ "$after_version" = "$version" ] && [ "$after_identity" = "$identity" ] && [ "$after_balance" = "$balance" ] && [[ "$height" =~ ^[0-9]+$ ]] && [[ "$after_height" =~ ^[0-9]+$ ]] && [ "$after_height" -ge "$height" ]; then
         ok "Tari wallet: the restarted wallet preserved its public identity and reported state (#2899)"
     else
-        bad "Tari wallet: the restarted wallet's identity or reported state changed or its RPC failed (#2899)"
+        bad "Tari wallet: the restarted wallet's identity or reported state changed or its RPC failed (#2899)${snapshot_error:+ — $snapshot_error}"
+        tari_wallet_log_tail 40
     fi
     db_after=$(_ssh "podman exec tari-wallet find /var/tari/wallet -name console_wallet.db -type f -exec stat -c %i {} \;" 2>/dev/null | tr -d '\r\n')
     if [ -n "$db_before" ] && [ "$db_after" = "$db_before" ]; then ok "Tari wallet: the same persisted SQLite database reopened after restart (#2899)"; else bad "Tari wallet: the persisted SQLite database changed or is missing after restart (#2899)"; fi
@@ -202,8 +237,60 @@ mv config.json.tari-wallet-test config.json
     esac
     approval_restore_pending || bad "Tari wallet cleanup (restoring the original config) failed"
 }
+_tari_wallet_phase_self_test() (
+    local rows out key long
+    rows=$(mktemp) || exit 1
+    out=$(mktemp) || exit 1
+    trap 'rm -f "$rows" "$out"' EXIT
+    key=$(printf 'ab%.0s' {1..32})
+    long=$(printf 'E%.0s' {1..95})
+    ok() { printf '%s\n' "$1" >>"$rows"; }
+    info() { :; }
+    bad() { printf '%s\n' "$1" >>"$rows"; }
+    sleep() { :; }
+    _control_requests_drained() { return 0; }
+    approval_capture_restore_snapshot() { return 0; }
+    approval_restore_pending() { return 0; }
+    _tari_wallet_state() { printf 'true 0\n'; }
+    tari_wallet_integrity_log_status() { return 0; }
+    _ssh() {
+        case "$1" in
+        *"python -c"*)
+            if [ "$TARI_TEST_SNAPSHOT_OK" = 1 ]; then
+                printf '6.0.1-pre.0 deadbeef 1 2\n'
+            else
+                printf 'GetState: DEADLINE_EXCEEDED\n' >"$SSH_ERR"
+                return 3
+            fi
+            ;;
+        *"podman logs --tail 40"*) printf 'wallet reopened %s view_key=%s\n' "$long" "$key" ;;
+        *Health.Status*) printf 'healthy\n' ;;
+        *State.ExitCode*) printf '0\n' ;;
+        *State.Running*) printf 'false\n' ;;
+        *TARI_GRPC_ADDRESS*) printf '127.0.0.1:18142\n' ;;
+        *cmdline*) printf 'wallet.http_server_url=http://127.0.0.1:9000 wallet.fallback_http_server_url=http://127.0.0.1:9000 ' ;;
+        *'stat -c %u'*) printf '1000\n' ;;
+        *console_wallet.db*) printf '4242\n' ;;
+        *ImageName*) printf 'ghcr.io/tari-project/minotari_console_wallet sha256:6f1f7d8990d304466f70a0379dcef4825c29b785c10d7fc7dff4d89163ed1b9d\n' ;;
+        */proc/1/comm*) printf 'podman-init\n' ;;
+        *SigIgn*) printf '/proc/9/status SigIgn: 0\n' ;;
+        esac
+    }
+    TARI_TEST_SNAPSHOT_OK=''
+    phase_provision_tari_wallet 0 >"$out"
+    [ "$(grep -cxF '     | wallet reopened [redacted-address] view_key=[redacted]' "$out")" = 2 ] || exit 1
+    grep -q 'did not answer address and state RPCs before stop — GetState: DEADLINE_EXCEEDED' "$rows" || exit 1
+    grep -q "RPC failed (#2899) — GetState: DEADLINE_EXCEEDED" "$rows" || exit 1
+    : >"$rows"
+    TARI_TEST_SNAPSHOT_OK=1
+    phase_provision_tari_wallet 0 >"$out"
+    if grep -q 'wallet reopened' "$out"; then exit 1; fi
+    grep -q 'the restarted wallet preserved its public identity and reported state (#2899)' "$rows" || exit 1
+    if grep -q 'DEADLINE_EXCEEDED' "$rows"; then exit 1; fi
+)
 _tari_wallet_self_test() {
     local f=0
+    SSH_ERR=$(mktemp) || return 1
     tari_wallet_pid1_is_init podman-init && tari_wallet_pid1_is_init catatonit || f=$((f + 1))
     tari_wallet_pid1_is_init minotari_console && f=$((f + 1))
     tari_wallet_pid1_is_init '' && f=$((f + 1))
@@ -221,7 +308,7 @@ _tari_wallet_self_test() {
         _ssh() {
             local code=${1#*python -c \'}
             code=${code%\'}
-            python3 - "$code" <<'PY'
+            python3 - "$code" 2>"$SSH_ERR" <<'PY'
 import os, sys, types
 for name in ('mining_dashboard', 'mining_dashboard.client', 'mining_dashboard.client.tari'):
     module = types.ModuleType(name)
@@ -229,14 +316,24 @@ for name in ('mining_dashboard', 'mining_dashboard.client', 'mining_dashboard.cl
     sys.modules[name] = module
 grpc = types.ModuleType('grpc')
 grpc.insecure_channel = lambda _: None
+class RpcError(Exception):
+    def __init__(self, status): self.status = status
+    def code(self): return self.status
+grpc.RpcError = RpcError
 sys.modules['grpc'] = grpc
 generated = types.ModuleType('mining_dashboard.client.tari.generated')
 generated.types_pb2 = types.SimpleNamespace(Empty=lambda: None)
 generated.wallet_pb2 = types.SimpleNamespace(GetVersionRequest=lambda: None, GetStateRequest=lambda: None)
+def stall(name):
+    if os.environ.get('TARI_TEST_STALL_RPC') == name:
+        raise RpcError(types.SimpleNamespace(name='DEADLINE_EXCEEDED'))
 class Wallet:
-    def GetVersion(self, *args, **kwargs): return types.SimpleNamespace(version='6.0.1-pre.0')
-    def GetCompleteAddress(self, *args, **kwargs): return types.SimpleNamespace(one_sided_address_base58=os.environ['TARI_TEST_ADDRESS'])
-    def GetState(self, *args, **kwargs): return types.SimpleNamespace(scanned_height=1, balance=types.SimpleNamespace(available_balance=2))
+    def GetVersion(self, *args, **kwargs):
+        stall('GetVersion'); return types.SimpleNamespace(version='6.0.1-pre.0')
+    def GetCompleteAddress(self, *args, **kwargs):
+        stall('GetCompleteAddress'); return types.SimpleNamespace(one_sided_address_base58=os.environ['TARI_TEST_ADDRESS'])
+    def GetState(self, *args, **kwargs):
+        stall('GetState'); return types.SimpleNamespace(scanned_height=1, balance=types.SimpleNamespace(available_balance=2))
 generated.wallet_pb2_grpc = types.SimpleNamespace(WalletStub=lambda _: Wallet())
 sys.modules[generated.__name__] = generated
 exec(sys.argv[1])
@@ -247,7 +344,31 @@ PY
         [[ "$snapshot" = '6.0.1-pre.0 1703fc6dc8c522dae6b309a8363e0c0ddd56559a543b3a7f7a6f83747b8ce2ed 1 2' ]] || exit 1
         export TARI_TEST_ADDRESS=''
         _tari_wallet_snapshot >/dev/null 2>&1 && exit 1
+        export TARI_TEST_ADDRESS=public-test-address
+        for stalled in GetVersion GetCompleteAddress GetState; do
+            export TARI_TEST_STALL_RPC=$stalled
+            rc=0
+            out=$(_tari_wallet_snapshot) || rc=$?
+            [ "$rc" -ne 0 ] || exit 1
+            [ -z "$out" ] || exit 1
+            [ "$(tari_wallet_snapshot_stderr)" = "$stalled: DEADLINE_EXCEEDED" ] || exit 1
+        done
+        : >"$SSH_ERR"
+        [ "$(tari_wallet_snapshot_stderr)" = 'no stderr from the guest' ] || exit 1
         exit 0
+    ) || f=$((f + 1))
+    (
+        long=$(printf 'E%.0s' {1..95})
+        printf 'wallet reopened %s\nGetState: DEADLINE_EXCEEDED\n' "$long" >"$SSH_ERR"
+        out=$(tari_wallet_snapshot_stderr) || exit 1
+        [[ "$out" == *'GetState: DEADLINE_EXCEEDED'* ]] || exit 1
+        [[ "$out" == *'[redacted-address]'* ]] || exit 1
+        [[ "$out" != *"$long"* ]] || exit 1
+        printf "Warning: Permanently added '192.0.2.7' (ED25519) to the list of known hosts.\nGetState: DEADLINE_EXCEEDED\n" >"$SSH_ERR"
+        [ "$(tari_wallet_snapshot_stderr)" = 'GetState: DEADLINE_EXCEEDED' ] || exit 1
+        printf '%0400d\n' 0 >"$SSH_ERR"
+        out=$(tari_wallet_snapshot_stderr) || exit 1
+        [ "${#out}" -le 200 ] || exit 1
     ) || f=$((f + 1))
     (
         _ssh() { return 255; }
@@ -263,6 +384,8 @@ PY
         tari_wallet_integrity_log_status
     )
     [ "$?" -eq 1 ] || f=$((f + 1))
+    _tari_wallet_phase_self_test || f=$((f + 1))
+    rm -f "$SSH_ERR"
     [ "$f" -eq 0 ] || {
         printf 'appliance-tari-wallet-leg self-test: %s failed\n' "$f" >&2
         return 1
