@@ -62,7 +62,7 @@ _update_healthgate_leg_body() {
     if [ "$(printf '%s' "$out" | jq -r '.status')" = "installed" ]; then
         ok "leg 5: fault bundle installed into the spare slot through the dashboard action"
     else
-        bad "leg 5: the dashboard could not check, download, verify and install the fault bundle (got: $(printf '%s' "$out" | os_redact_addr | cut -c1-200))"
+        bad "leg 5: the dashboard could not check, download, verify and install the fault bundle (got: $(printf '%s' "$out" | os_redact_addr | os_redact_net | LC_ALL=C tr -c '[:print:]' ' ' | cut -c1-200))"
         return
     fi
     fserial_mark=$(wc -c <"$SERIAL") || {
@@ -79,8 +79,9 @@ _update_healthgate_leg_body() {
         return
     }
     marker=$(SSH_TIMEOUT=20 _ssh cat /etc/pithead-test-marker 2>/dev/null)
+    [[ $marker =~ ^v[0-9]+[a-z]*$ ]] || marker=""
     [ "$marker" = "v3fault" ] && ok "leg 5: the fault slot booted (v3fault) (#2383)" || {
-        bad "leg 5: expected v3fault booted after install, got '${marker:-none}'"
+        bad "leg 5: expected v3fault booted after install, got '${marker:-none or unrecognised}'"
         return
     }
     fdeadline=$(($(date +%s) + 1800))
@@ -88,12 +89,13 @@ _update_healthgate_leg_body() {
     while [ "$(date +%s)" -lt "$fdeadline" ]; do
         fmarker=$(SSH_TIMEOUT=20 _ssh cat /etc/pithead-test-marker 2>/dev/null)
         [ "$fmarker" = "v2" ] && break
+        [[ $fmarker =~ ^v[0-9]+[a-z]*$ ]] || fmarker=""
         sleep 15
     done
     if [ "$fmarker" = "v2" ]; then
         ok "leg 5: FALLBACK — the unhealthy dashboard held the gate and the guest fell back to v2 (#2383)"
     else
-        bad "leg 5: expected the guest back on v2 after the fault boot's gate refusal, got '${fmarker:-none}' (30 min bound) (#2383)"
+        bad "leg 5: expected the guest back on v2 after the fault boot's gate refusal, got '${fmarker:-none or unrecognised}' (30 min bound) (#2383)"
         return
     fi
     local serial_rc=0

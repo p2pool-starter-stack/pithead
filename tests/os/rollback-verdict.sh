@@ -10,7 +10,7 @@ rollback_blocking_check() {
         return 1
     fi
     if ! printf '%s' "$json" | jq -e --arg n "$needle" "$path.blocking | any(type == \"string\" and contains(\$n))" >/dev/null 2>&1; then
-        printf 'blocking does not name "%s": %s' "$needle" "$(printf '%s' "$json" | jq -c "$path.blocking" | os_redact_addr | cut -c1-200)"
+        printf 'blocking does not name "%s": %s' "$needle" "$(printf '%s' "$json" | jq -c "$path.blocking" | os_redact_addr | os_redact_net | LC_ALL=C tr -c '[:print:]' ' ' | cut -c1-200)"
         return 1
     fi
 }
@@ -33,15 +33,18 @@ rollback_banner_served() {
 }
 
 _rollback_evidence_read() {
-    local left=$(($1 - SECONDS)) rc
+    local left=$(($1 - SECONDS)) out rc=0
     printf '\n== %s\n' "$2"
     [ "$left" -gt 0 ] || {
         echo 'not collected: the evidence deadline has passed'
         return 0
     }
     [ "$left" -le 60 ] || left=60
-    SSH_TIMEOUT="$left" _ssh "$3" 2>&1 | os_redact_addr
-    rc=${PIPESTATUS[0]}
+    out=$(SSH_TIMEOUT="$left" _ssh "$3" 2>&1) || rc=$?
+    if [ "$rc" = 124 ]; then
+        case "$out" in *$'\n'*) out=${out%$'\n'*} ;; *) out="" ;; esac
+    fi
+    printf '%s\n' "$out" | os_redact_addr | os_redact_net
     [ "$rc" != 124 ] || printf '\nread stopped after %ss\n' "$left"
 }
 
@@ -51,8 +54,8 @@ rollback_evidence() {
         _rollback_evidence_read "$deadline" "verdict" "cat /data/pithead/data/control/results/os-update-state.json"
         _rollback_evidence_read "$deadline" "in-flight" "cat /data/pithead/data/os-update/in-flight.json"
         _rollback_evidence_read "$deadline" "grubenv" "grub-editenv /boot/efi/grub/grubenv list"
-        _rollback_evidence_read "$deadline" "pithead-boot journal (previous boot)" "journalctl -u pithead-boot -b -1 -o short-iso --no-pager"
-        _rollback_evidence_read "$deadline" "pithead-boot journal (this boot)" "journalctl -u pithead-boot -b 0 -o short-iso --no-pager"
+        _rollback_evidence_read "$deadline" "pithead-boot journal (previous boot)" "journalctl -u pithead-boot -b -1 -o short --no-pager"
+        _rollback_evidence_read "$deadline" "pithead-boot journal (this boot)" "journalctl -u pithead-boot -b 0 -o short --no-pager"
         _rollback_evidence_read "$deadline" "doctor" "cd /data/pithead && PITHEAD_ENGINE=podman ./pithead doctor --json"
     } >"$dest" 2>&1 || true
 }

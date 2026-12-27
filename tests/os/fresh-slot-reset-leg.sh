@@ -1,8 +1,8 @@
 # shellcheck shell=bash disable=SC2154
 _fresh_slot_booted() {
-    printf '%s' "$1" | jq -e ".boot_primary as \$p | (.booted | type == \"string\" and length > 0) and (.booted as \$b |
+    printf '%s' "$1" | jq -es "length == 1 and (.[0] | .boot_primary as \$p | (.booted | type == \"string\" and length > 0) and (.booted as \$b |
         [.slots[] | to_entries[] | select(.value.state == \"booted\" and .value.bootname == \$b)] |
-        length == 1 and ($2))" >/dev/null 2>&1
+        length == 1 and ($2)))" >/dev/null 2>&1
 }
 fresh_slot_booted_bad() { _fresh_slot_booted "$1" '.[0].value.boot_status == "bad"'; }
 fresh_slot_recovered() { _fresh_slot_booted "$1" '.[0].value.boot_status == "good" and .[0].key == $p'; }

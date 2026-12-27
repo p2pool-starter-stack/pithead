@@ -41,7 +41,8 @@ printf 'PASS: recovery needs the booted slot good and selected for the next boot
 fresh_slot_reset_route rootfs.0 'not json' >/dev/null && fail 'an unreadable status gave a route'
 printf 'PASS: stayed, fell back and unreadable booted slots are told apart\n'
 [ "$(fresh_slot_status_summary "$fresh")" = 'booted rootfs.1 reads bad, next boot none' ] || fail "a summary was wrong: $(fresh_slot_status_summary "$fresh")"
-for hostile in "$(rauc_json B good $'bad\r\033[31m' $'rootfs.1\nFORGED')" $'broken\rFORGED\033[31m' "$(rauc_json B good bad '')FORGED"; do
+for hostile in "$(rauc_json B good $'bad\r\033[31m' $'rootfs.1\nFORGED')" $'broken\rFORGED\033[31m' "$(rauc_json B good bad '')FORGED" \
+    '{"booted":"A","slots":[{"FORGED":{"bootname":"A","state":"booted","boot_status":"good"}}]}'"$fell_back"; do
     summary=$(fresh_slot_status_summary "$hostile")
     ! LC_ALL=C grep -E $'FORGED|[^ -~]' <<<"$summary" || fail 'a summary carried raw status text'
 done
@@ -139,13 +140,16 @@ curl() {
     [ "$served" != down ] || return 7
     printf '%s' "$served"
 }
-virsh() {
-    case "$1" in
-    domstate) printf 'running\n' ;;
-    domifaddr) printf 'vnet0 mac ipv4 %s/24\n' "$lease" ;;
-    esac
-}
-served=v2 dhcp_wait=0 commit_after="" console='' lease=$ip
+cat >"$scratch/bin/virsh" <<'STUB'
+#!/bin/sh
+case "$1" in
+domstate) echo running ;;
+domifaddr) echo "vnet0 mac ipv4 $LEASE/24" ;;
+esac
+STUB
+PATH="$scratch/bin:$PATH"
+served=v2 dhcp_wait=0 commit_after="" console=''
+export LEASE=$ip
 run_leg() {
     printf '%s\n' "$@" >"$scratch/reads"
     : >"$scratch/rows"
@@ -227,11 +231,11 @@ console=$'GNU GRUB\nLinux version 6.12\033[31mFORGED\n'
 run_leg "$start" "$window" down
 red_with 'no new boot answered SSH within 10 minutes (probe: key-rejected, not disqualifying)' 'sshd rejects the key'
 no_raw 'the test key path' synthetic-key-path
-lease=192.0.2.77
+LEASE=192.0.2.77
 run_leg "$start" "$window" down
 red_with 'probe: lease-changed, not disqualifying' 'the lease changes'
 no_raw 'a pair of leases' '192\.0\.2\.77, was probing 192\.0\.2\.10'
-lease=$ip console=$'noise FORGED\n'
+LEASE=$ip console=$'noise FORGED\n'
 run_leg "$start" "$window" down
 red_with 'BRICKED by a reset inside' 'nothing boots after the reset'
 no_raw 'console text' FORGED
