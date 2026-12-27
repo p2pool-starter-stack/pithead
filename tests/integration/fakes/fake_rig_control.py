@@ -84,7 +84,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if not self._authorized():
-            self._send(401, {"error": "missing or invalid bearer token"})
+            self._send(401, {"error": "missing or invalid bearer token"}, close=True)
             return
         with _LOCK:
             pages = {
@@ -92,7 +92,7 @@ class Handler(BaseHTTPRequestHandler):
                 "/events": {"upgrades": _STATE["upgrades"], "events": list(_EVENTS)},
             }
         if self.path not in pages:
-            self._send(404, {"error": "not found"})
+            self._send(404, {"error": "not found"}, close=True)
             return
         self._send(200, pages[self.path])
 

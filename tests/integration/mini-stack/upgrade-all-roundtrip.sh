@@ -90,7 +90,7 @@ wua_phase_refusal() {
 
 wua_addr_free() {
     local routes
-    routes=$(ip -4 route show table all match "$1" 2>/dev/null) || return 1
+    routes=$(ip -o -4 route show table all match "$1" 2>/dev/null) || return 1
     awk 'NF && $1 != "default" { covered = 1 } END { exit covered }' <<<"$routes"
 }
 
