@@ -1,5 +1,3 @@
-// The Configuration view's inline warnings (configwarnings.mjs, #2367): each high-consequence
-// field names its cost in the form before any preview round-trip.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";

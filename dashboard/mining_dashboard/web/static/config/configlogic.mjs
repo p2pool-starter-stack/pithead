@@ -1,19 +1,3 @@
-// Pure logic for the Configuration view (#33), kept DOM-free so node --test covers it.
-//
-// GET /api/config returns the live config.json with every set secret masked to the
-// {__secret__: true} sentinel, plus _core_keys — the wizard's core-key shortlist
-// (config.core-keys.json, #502/#529), the SAME shared artifact, not a hand-maintained duplicate —
-// and _editable_keys (#613), the config paths the control gate will actually commit (see
-// markEditable below). buildSections groups the flattened config into LOGICAL sections (#611) —
-// display groups an operator recognizes (Wallets & payout, Monero node, …), not "one section per
-// top-level config.json key" — so a 14-key grab-bag like `dashboard.*` splits across the sections
-// it actually belongs to. regroupCore (#529) then pulls the core-key fields out of THOSE sections
-// into one pinned group on top, mirroring the RATIFIED Wave-0 decision. applyEdits folds the
-// user's edits back into a proposed config for POST /api/control/preview — it takes the flat field
-// list regardless of which display section it renders in, so config.json itself, the staged
-// preview, and the gate are all untouched by this display-only regroup. A secret left blank keeps
-// its sentinel — the server swaps it for the live value ("unchanged").
-
 import { pathGet } from "./configsync.mjs";
 import { FIELD_WARNINGS, VIEW_KEY_REMOTE_WARNING } from "./configwarnings.mjs";
 import { parseConfigDocument } from "./jsondocument.mjs";
