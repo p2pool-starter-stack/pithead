@@ -17,9 +17,7 @@
   "network": {
     "tor_egress_firewall": true
   },
-  "notifications": {
-    "tor": true
-  },
+  "notifications": {},
   "p2pool": {
     "clearnet": false,
     "stratum_password": "fixture-stratum-pass",

@@ -21,12 +21,6 @@ async def test_scan_distinguishes_empty_answer_from_unreachable():
     assert await client.scan() == ([], False)
 
 
-async def test_legacy_payout_method_keeps_a_normalization_failure_quiet():
-    client = TariWalletClient()
-    client.scan = AsyncMock(side_effect=ValueError("bad transaction"))
-    assert await client.get_confirmed_payouts() == []
-
-
 async def test_embedded_payment_id_emoji_matches_wallet_raw_keys():
     key = bytes(range(64))
     wallet_raw = b"\x00\x02" + key + b"\x00"
@@ -116,16 +110,16 @@ class TestConstruction:
         assert c._channel is None and c._stub is None
 
 
-class TestGetConfirmedPayouts:
+class TestScan:
     async def test_parses_confirmed_inbound_payouts(self):
         client, _ = _client_with_stub(
             _tx(tx_id=11, amount=250_000, height=100, ts=1000),
             _tx(tx_id=22, amount=500_000, height=101, ts=2000),
         )
-        out = await client.get_confirmed_payouts(min_height=0)
+        out, answered = await client.scan(min_height=0)
+        assert answered is True
         assert [p["txid"] for p in out] == ["11", "22"]
-        assert out[0]["amount_atomic"] == 250_000
-        assert out[0]["amount_xtm"] == 0.25  # 250_000 µT / 1e6
+        assert out[0] == {"txid": "11", "height": 100, "ts": 1000.0, "amount_atomic": 250_000}
         assert out[1]["height"] == 101 and out[1]["ts"] == 2000.0
 
     async def test_min_height_filters_below_the_tip(self):
@@ -133,34 +127,30 @@ class TestGetConfirmedPayouts:
             _tx(tx_id=1, height=100),
             _tx(tx_id=2, height=300),
         )
-        out = await client.get_confirmed_payouts(min_height=200)
+        out = (await client.scan(min_height=200))[0]
         assert [p["txid"] for p in out] == ["2"]
 
     async def test_unmined_transactions_are_skipped(self):
-        # A payout is confirmed only once mined into a block (height > 0). A pending tx (height 0)
-        # must not be recorded — it isn't ground truth yet.
         client, _ = _client_with_stub(_tx(tx_id=1, height=0), _tx(tx_id=2, height=5))
-        out = await client.get_confirmed_payouts()
+        out = (await client.scan())[0]
         assert [p["txid"] for p in out] == ["2"]
 
     async def test_cancelled_transactions_are_skipped(self):
         client, _ = _client_with_stub(_tx(tx_id=1, is_cancelled=True), _tx(tx_id=2))
-        out = await client.get_confirmed_payouts()
+        out = (await client.scan())[0]
         assert [p["txid"] for p in out] == ["2"]
 
     async def test_outbound_non_coinbase_is_skipped(self):
-        # An OUTBOUND transfer that isn't a coinbase status is not an incoming payout.
         client, _ = _client_with_stub(
-            _tx(tx_id=1, direction=2, status=0),  # OUTBOUND, plain
-            _tx(tx_id=2, direction=1),  # INBOUND
+            _tx(tx_id=1, direction=2, status=0),
+            _tx(tx_id=2, direction=1),
         )
-        out = await client.get_confirmed_payouts()
+        out = (await client.scan())[0]
         assert [p["txid"] for p in out] == ["2"]
 
     async def test_coinbase_status_counts_even_if_direction_unknown(self):
-        # A coinbase reported with an UNKNOWN direction still counts via the coinbase-status set.
         client, _ = _client_with_stub(_tx(tx_id=9, direction=0, status=5))
-        out = await client.get_confirmed_payouts()
+        out = (await client.scan())[0]
         assert [p["txid"] for p in out] == ["9"]
 
     async def test_locked_confirmed_statuses_count_even_if_direction_unknown(self):
@@ -169,7 +159,7 @@ class TestGetConfirmedPayouts:
         client, _ = _client_with_stub(
             *(_tx(tx_id=s, direction=0, status=s) for s in (14, 15, 16, 17)),
         )
-        out = await client.get_confirmed_payouts()
+        out = (await client.scan())[0]
         assert [p["txid"] for p in out] == ["15", "16", "17"]
 
     async def test_non_numeric_field_is_skipped_not_aborting_scan(self):
@@ -179,17 +169,15 @@ class TestGetConfirmedPayouts:
             _tx(tx_id=1, amount="not-a-number", height=10),
             _tx(tx_id=2, amount=20, height=11),
         )
-        out = await client.get_confirmed_payouts()
+        out = (await client.scan())[0]
         assert [p["txid"] for p in out] == ["2"]
 
     async def test_out_of_range_amount_is_skipped_not_aborting_scan(self):
-        # A poison amount (>= 2**63) must skip just that row, not abort the whole scan — otherwise
-        # min_height never advances and the bad row is re-fetched forever (#381 hardening).
         client, _ = _client_with_stub(
-            _tx(tx_id=1, amount=2**63, height=10),  # overflows INTEGER
-            _tx(tx_id=2, amount=42, height=11),  # good
+            _tx(tx_id=1, amount=2**63, height=10),
+            _tx(tx_id=2, amount=42, height=11),
         )
-        out = await client.get_confirmed_payouts()
+        out = (await client.scan())[0]
         assert [p["txid"] for p in out] == ["2"]
 
     async def test_grpc_error_returns_empty(self):
@@ -203,10 +191,9 @@ class TestGetConfirmedPayouts:
         client._channel = MagicMock()
         client._channel.close = AsyncMock()
         client._stub = stub
-        assert await client.get_confirmed_payouts() == []
-        # The channel is reset so the next call reconnects.
+        assert await client.scan() == ([], False)
         assert client._channel is None
 
     async def test_no_transactions_reads_empty(self):
         client, _ = _client_with_stub()
-        assert await client.get_confirmed_payouts() == []
+        assert await client.scan() == ([], True)

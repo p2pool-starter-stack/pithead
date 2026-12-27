@@ -369,8 +369,8 @@ ps_run 'activating\ninactive\n' 1 settled
 assert_rc "the wizard still activating at the deadline: not settled" "$?" "1"
 ps_run 'inactive\nactivating\n' 1 settled
 assert_rc "pithead-boot's up still activating at the deadline: not settled" "$?" "1"
-ps_run 'deactivating\ninactive\n' 5 settled
-assert_rc "deactivating is a unit on its way OUT, not in: settled (the match is word-anchored)" "$?" "0"
+ps_run 'deactivating\ninactive\n' 1 settled
+assert_rc "a unit still deactivating can yet end failed: not settled" "$?" "1"
 ps_run 'failed\ninactive\n' 5 settled
 assert_rc "a failed wizard unit has let go of the lock: settled" "$?" "0"
 ps_run '' 1 settled

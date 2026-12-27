@@ -157,7 +157,7 @@ run_scenario() {
 
     local scenario_base="$BASELINE_CONFIG"
     if [ "$name" = profile-privacy ]; then
-        scenario_base=$(printf '%s' "$BASELINE_CONFIG" | jq 'del(.monero.clearnet_initial_sync,.tari.clearnet_initial_sync,.p2pool.clearnet,.network.tor_egress_firewall,.xvb.tor,.notifications.tor,.tor.auto_heal,.p2pool.stratum_password,.p2pool.stratum_tls,.workers.api_auth,.workers.api_token)')
+        scenario_base=$(printf '%s' "$BASELINE_CONFIG" | jq 'del(.monero.clearnet_initial_sync,.tari.clearnet_initial_sync,.p2pool.clearnet,.network.tor_egress_firewall,.xvb.tor,.tor.auto_heal,.p2pool.stratum_password,.p2pool.stratum_tls,.workers.api_auth,.workers.api_token)')
     fi
     local config
     # shellcheck disable=SC2086  # RESOLVED is a space-separated list of override tokens, on purpose

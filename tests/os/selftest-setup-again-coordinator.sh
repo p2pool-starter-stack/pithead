@@ -15,6 +15,8 @@ bad() { printf '%s\n' "$*" >>"$scratch/fail"; }
 sleep() { [ "$1" = 5 ] || fail "unexpected sleep"; }
 _setup_again_boot() { [ "$1" = 300 ] || fail "unexpected boot wait"; }
 _setup_again_session() { jar="$scratch/cookies"; }
+netwatch_window_start() { :; }
+netwatch_window_stop() { :; }
 _ssh() {
     case "$*" in
     'grub-editenv /boot/efi/grub/grubenv list') printf 'B_OK=1 B_TRY=0\n' ;;
