@@ -6,6 +6,8 @@ work=$(mktemp -d "${TMPDIR:?}/monerod-powercut-selftest.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 # shellcheck disable=SC2034
 OS_RUN_SUITE=1 SCRIPT_DIR="$ROOT/tests/os" VM=selftest SERIAL="$work/serial"
+# shellcheck source=tests/os/lib/redact-addr.sh
+source "$ROOT/tests/os/lib/redact-addr.sh"
 # shellcheck source=tests/os/monerod-powercut-verdict.sh
 source "$ROOT/tests/os/monerod-powercut-verdict.sh"
 # shellcheck source=tests/os/phases/monerod-powercut.sh
@@ -65,8 +67,8 @@ powercut_container_verdict "$gate" <<<$'caddy true 1010 0\nend' >/dev/null || rc
 powercut_budget_allows 100 5400 || fail "budget refused an early start"
 powercut_budget_allows 5400 5400 && fail "budget allowed a start at the limit"
 
-msg=$(powercut_control_verdict 1 4 'ERROR: Failed to open db')
-case "$msg" in "REPRODUCED #2773"*"Failed to open db"*) ;; *) fail "reproduction not reported with its error line: $msg" ;; esac
+msg=$(powercut_control_verdict 1 4 'ERROR: Failed to open db' 'monerod did not answer get_info')
+case "$msg" in "REPRODUCED #2773"*"answer get_info"*"Failed to open db"*) ;; *) fail "reproduction not reported with its error line: $msg" ;; esac
 msg=$(powercut_control_verdict 0 6 '')
 case "$msg" in "not reproduced"*) ;; *) fail "clean control not reported: $msg" ;; esac
 powercut_control_verdict 0 6 '' >/dev/null || fail "the control verdict must never fail"
@@ -136,6 +138,22 @@ s4_out=$(
 ) || fail "scenario 4 aborted when the data mount read came back empty"
 case "$s4_out" in *"S4 skipped: the monerod data mount is unreadable"*S4-RETURNED*) ;; *) fail "scenario 4 did not skip cleanly: $s4_out" ;; esac
 
+s4_out=$(
+    info() { printf '%s\n' "$*"; }
+    _ssh() {
+        case "$1" in
+        *Mounts*) echo /data/monero-fixture ;;
+        df*) echo 999999999 ;;
+        *fallocate*) echo FILLED >&2 ;;
+        esac
+    }
+    _monerod_height() { :; }
+    _boot_id() { return 1; }
+    _powercut_full_volume_body "a b c" 2>&1
+)
+case "$s4_out" in *FILLED* | *"scenario 4"*) fail "scenario 4 filled the volume of a monerod that answers no get_info: $s4_out" ;; esac
+case "$s4_out" in *"S4 skipped: monerod does not answer get_info"*) ;; *) fail "scenario 4 did not log why it skipped: $s4_out" ;; esac
+
 s3_out=$(
     set -u
     ok() { :; }
@@ -160,6 +178,8 @@ cat >"$work/bin/podman" <<'STUB'
 case "$2:$4" in
 caddy:*Running*) [ "${POWERCUT_STUB_CADDY:-up}" = up ] && echo true || echo false ;;
 xmrig-proxy:*Running*) echo false ;;
+tari:*Running*) echo false ;;
+monerod:*Running*) [ "${POWERCUT_STUB_MONEROD:-up}" = up ] && echo true || echo false ;;
 *:*StartedAt.Unix*) date +%s ;;
 *:*ExitCode*) echo 0 ;;
 *) exit 1 ;;
@@ -186,7 +206,78 @@ recovered_out=$(
 case "$recovered_out" in *"ok: R1: every container returned within 2 s (xmrig-proxy started in this boot, then held stopped by the dashboard sync gate)"*R1-OK*) ;; *) fail "a held gate container was not accepted through the guest state read: $recovered_out" ;; esac
 case "$recovered_out" in *"bad: R2: not every container returned within 2 s (missing: caddy ;"*R2-FAILED*) ;; *) fail "a stopped container was not reported through the guest state read: $recovered_out" ;; esac
 
+control() {
+    (
+        export POWERCUT_STUB_MONEROD="$2" PATH="$work/bin:$PATH"
+        POWERCUT_CONTAINERS_SEC=1 POWERCUT_RPC_SEC=1 POWERCUT_STARTED=$(date +%s)
+        ok() { :; }
+        bad() { :; }
+        info() { printf '%s\n' "$*"; }
+        sleep() { command sleep 1; }
+        _ssh() { bash -c "$1"; }
+        _monerod_height() { :; }
+        _powercut_evidence() { :; }
+        _powercut_error_line() { :; }
+        _powercut_control_apply() { return 0; }
+        _powercut_cycle() {
+            POWERCUT_FAIL_STAGE=recovery
+            _powercut_recovered "$2" "$3"
+        }
+        _wait_ssh() { return 1; }
+        _powercut_scenario_control "$1"
+    )
+}
+out=$(control "monerod tari " up)
+case "$out" in *REPRODUCED*) fail "a missing tari was reported as a reproduction: $out" ;; esac
+case "$out" in *"failed check: containers did not return (missing: tari)"*) ;; *) fail "the failed check is not named: $out" ;; esac
+out=$(control "monerod " down)
+case "$out" in *"REPRODUCED #2773"*"failed check: monerod did not return"*) ;; *) fail "a monerod that did not return is not a reproduction: $out" ;; esac
+out=$(control "monerod " up)
+case "$out" in *"REPRODUCED #2773"*"failed check: monerod did not answer get_info"*) ;; *) fail "a silent monerod is not a reproduction: $out" ;; esac
+
+addr=$(printf '4%.0s' {1..95})
+secret='rpc-login=monero:synthetic-pw'
+started_line='2026-01-01 00:00:00.000 I New log categories: *:WARNING,daemon.rpc.payment:ERROR'
+error_line() (
+    _ssh() {
+        printf '%b' "$LOG"; return "${LOG_RC:-0}"
+    }
+    _powercut_error_line || true
+)
+out=$(LOG="E Failed to open db\n$started_line\n" error_line)
+[ "$out" = 'E Failed to open db' ] || fail "the log-categories line hid the error line: $out"
+out=$(LOG="$started_line\n" error_line)
+[ -z "$out" ] || fail "the log-categories line was reported as an error: $out"
+out=$(LOG_RC=1 LOG='Error: no such container\n' error_line)
+[ "$out" = 'monerod log unreadable' ] || fail "a failed log read is not reported as unreadable: $out"
+out=$(LOG='' error_line)
+[ "$out" = 'monerod log unreadable' ] || fail "an empty log read is not reported as unreadable: $out"
+out=$(LOG="E refused $addr $secret\n" error_line)
+case "$out" in *"$addr"* | *synthetic-pw*) fail "the error line is not redacted: $out" ;; esac
+case "$out" in *'[redacted-address]'*) ;; *) fail "the redacted error line was lost: $out" ;; esac
+
+evidence_out=$(
+    _monerod_evidence() { :; }
+    _ssh() {
+        case "$1" in
+        *'{{.ContainerExitCode}}"'*'| tail -n 1') printf '78\n' ;;
+        *State.Error*) printf 'state-error: %s %s\n' "$addr" "$secret" ;;
+        *) echo 0 ;;
+        esac
+    }
+    _powercut_evidence
+)
+case "$evidence_out" in *"$addr"* | *synthetic-pw*) fail "the power-cut evidence is not redacted: $evidence_out" ;; esac
+case "$evidence_out" in *'LAN-only guard (#2749)'*) ;; *) fail "the exit code did not come from the died event: $evidence_out" ;; esac
+
+out=$(
+    _ssh() { PATH="$work/bin:$PATH" bash -c "$1"; }
+    _powercut_started
+)
+[[ "$out" =~ ^[1-9][0-9]*\  ]] || fail "the container start time was not read through the guest: $out"
+
 phase_file="$ROOT/tests/os/phases/monerod-powercut.sh"
+[ "$(grep -c 'StartedAt.Unix' "$phase_file")" = 1 ] || fail "the StartedAt parse is written more than once"
 bash -n "$phase_file"
 grep -qF 'monerod-powercut) _run_phase monerod-powercut phase_monerod_powercut' "$ROOT/tests/os/run.sh" || fail "phase is not dispatched"
 grep -q "printf 'tests/os/run.sh --image .*|monerod-powercut|.*all\]" "$ROOT/tests/os/run.sh" || fail "phase is not in the usage text"

@@ -10,14 +10,23 @@ _powercut_informational_off() {
     eval "$POWERCUT_SAVED_OK"
     eval "$POWERCUT_SAVED_BAD"
 }
+_powercut_guest_started() {
+    local p sa
+    p=$(podman inspect "$1" --format '{{.State.StartedAt.Unix}}' 2>/dev/null)
+    case "$p" in
+    "" | *[!0-9]*)
+        p=0
+        sa=$(podman inspect "$1" --format '{{.State.StartedAt}}' 2>/dev/null | cut -d" " -f1-3)
+        [ -z "$sa" ] || p=$(date -d "$sa" +%s 2>/dev/null || echo 0)
+        ;;
+    esac
+    printf '%s' "$p"
+}
 _powercut_started() {
     # shellcheck disable=SC2034
     local SSH_TIMEOUT=20
-    _ssh 'p=$(podman inspect monerod --format "{{.State.StartedAt.Unix}}" 2>/dev/null)
-case "$p" in "" | *[!0-9]*)
-    p=0; sa=$(podman inspect monerod --format "{{.State.StartedAt}}" 2>/dev/null | cut -d" " -f1-3)
-    [ -z "$sa" ] || p=$(date -d "$sa" +%s 2>/dev/null || echo 0) ;;
-esac
+    _ssh "$(declare -f _powercut_guest_started)"'
+p=$(_powercut_guest_started monerod)
 n=$(date +%s); u=$(cut -d. -f1 /proc/uptime)
 printf "%s %s %s\n" "$p" "$n" "$((n - u))"' 2>/dev/null | tr -d '\r'
 }
@@ -30,20 +39,26 @@ _powercut_evidence() {
     local code
     _monerod_evidence
     printf '     --- monerod power-cut evidence (#4765) ---\n'
-    _ssh 'echo "exit-code: $(podman inspect monerod --format "{{.State.ExitCode}}" 2>&1)"
-echo "state-error: $(podman inspect monerod --format "{{.State.Error}}" 2>&1)"
+    _ssh 'echo "state-error: $(podman inspect monerod --format "{{.State.Error}}" 2>&1)"
 echo "-- first died event of this boot --"
 b=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
 podman events --stream=false --since "$b" --filter container=monerod --filter event=died --format "{{.Time}} {{.Name}} exit={{.ContainerExitCode}}" 2>&1 | head -n 1
 d=$(podman inspect monerod --format "{{range .Mounts}}{{if eq .Destination \"/home/ubuntu/.bitmonero\"}}{{.Source}}{{end}}{{end}}" 2>/dev/null)
 echo "-- findmnt of the data mount --"
 findmnt -no TARGET,FSTYPE,OPTIONS --target "${d:-/data/pithead/data/monero}" 2>&1' 2>/dev/null |
-        tr -d '\r' | sed 's/^/     | /'
-    code=$(_ssh 'podman inspect monerod --format "{{.State.ExitCode}}"' 2>/dev/null | tr -d '\r\n')
+        tr -d '\r' | os_redact_addr | sed 's/^/     | /'
+    code=$(_ssh 'b=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
+podman events --stream=false --since "$b" --filter container=monerod --filter event=died --format "{{.ContainerExitCode}}" 2>/dev/null | tail -n 1' 2>/dev/null | tr -d '\r\n')
     printf '     | %s\n' "$(powercut_exit_note "$code")"
 }
 _powercut_error_line() {
-    _ssh 'podman logs --tail 80 monerod 2>&1 | grep -iE "error|fail|refus|corrupt|mdb_" | tail -n 1' 2>/dev/null | tr -d '\r' | head -c 400
+    local log
+    if ! log=$(_ssh 'podman logs --tail 80 monerod 2>&1' 2>/dev/null) || [ -z "$log" ]; then
+        printf 'monerod log unreadable'
+        return 0
+    fi
+    printf '%s\n' "$log" | tr -d '\r' | grep -v 'New log categories' | grep -iE 'error|fail|refus|corrupt|mdb_' |
+        tail -n 1 | os_redact_addr | head -c 400
 }
 _powercut_cut() {
     local offset="$1" label="$2" fresh="${3:-1}" deadline line s="" n="" b="" t0 wait_s floor
@@ -98,28 +113,19 @@ _powercut_restore() {
 _powercut_container_states() {
     # shellcheck disable=SC2034
     local SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}"
-    _ssh "bash -s -- $1" <<'GUEST' 2>/dev/null | tr -d '\r'
-    started() {
-        local p sa
-        p=$(podman inspect "$1" --format '{{.State.StartedAt.Unix}}' 2>/dev/null)
-        case "$p" in
-        "" | *[!0-9]*)
-            p=0
-            sa=$(podman inspect "$1" --format '{{.State.StartedAt}}' 2>/dev/null | cut -d" " -f1-3)
-            [ -z "$sa" ] || p=$(date -d "$sa" +%s 2>/dev/null || echo 0)
-            ;;
-        esac
-        printf '%s' "$p"
-    }
+    {
+        declare -f _powercut_guest_started
+        cat <<'GUEST'
     n=$(date +%s)
     printf 'boot %s\n' "$((n - $(cut -d. -f1 /proc/uptime)))"
     for c in "$@"; do
         r=$(podman inspect "$c" --format '{{.State.Running}}' 2>/dev/null) || r=absent
         e=$(podman inspect "$c" --format '{{.State.ExitCode}}' 2>/dev/null) || e=none
-        printf '%s %s %s %s\n' "$c" "${r:-absent}" "$(started "$c")" "${e:-none}"
+        printf '%s %s %s %s\n' "$c" "${r:-absent}" "$(_powercut_guest_started "$c")" "${e:-none}"
     done
     echo end
 GUEST
+    } | _ssh "bash -s -- $1" 2>/dev/null | tr -d '\r'
 }
 _powercut_recovered() {
     # shellcheck disable=SC2034
@@ -136,6 +142,8 @@ _powercut_recovered() {
     if [ "$crc" -ne 0 ]; then
         missing=$(sed -n 's/^missing=//p' <<<"$cverdict")
         [ "$crc" -eq 2 ] && missing="container state unreadable"
+        POWERCUT_FAIL_CHECK="containers did not return (missing: ${missing% })"
+        case " $missing " in *" monerod "*) POWERCUT_FAIL_CHECK="monerod did not return (missing: ${missing% })" ;; esac
         bad "$label: not every container returned within $POWERCUT_CONTAINERS_SEC s (missing: ${missing:-none}; state: $(tr '\n' ';' <<<"${cstate:-none}"))"
         _powercut_evidence
         return 1
@@ -150,6 +158,7 @@ _powercut_recovered() {
         sleep 5
     done
     if [ -z "$height" ]; then
+        POWERCUT_FAIL_CHECK='monerod did not answer get_info'
         bad "$label: monerod did not answer get_info within a further $POWERCUT_RPC_SEC s (#2773)"
         _powercut_evidence
         return 1
@@ -159,6 +168,7 @@ _powercut_recovered() {
     if verdict=$(powercut_died_verdict "$died"); then
         ok "$label: $verdict"
     else
+        POWERCUT_FAIL_CHECK=$verdict
         bad "$label: $verdict"
         _powercut_evidence
         return 1
@@ -241,7 +251,7 @@ rm -rf /run/powercut-control
 podman restart monerod >/dev/null' >/dev/null 2>&1 || true
 }
 _powercut_scenario_control() {
-    local off n=0 failed=0 reason line=""
+    local off n=0 failed=0 reason line="" check=""
     _powercut_informational_on
     info "scenario 3 — db-sync-mode=fast control, offsets: $(powercut_offsets control)"
     for off in $(powercut_offsets control); do
@@ -261,6 +271,7 @@ _powercut_scenario_control() {
         if ! _powercut_cycle "$off" "S3.$n" "$1"; then
             if [ "$POWERCUT_FAIL_STAGE" = recovery ]; then
                 failed=$((failed + 1))
+                check=$POWERCUT_FAIL_CHECK
                 line=$(_powercut_error_line)
             else
                 info "S3 stopped at cut $n: the $POWERCUT_FAIL_STAGE step failed, so the series is incomplete"
@@ -269,7 +280,7 @@ _powercut_scenario_control() {
             break
         fi
     done
-    [ "$n" -eq 0 ] || info "S3 (informational, never fails the phase): $(powercut_control_verdict "$failed" "$n" "$line")"
+    [ "$n" -eq 0 ] || info "S3 (informational, never fails the phase): $(powercut_control_verdict "$failed" "$n" "$line" "$check")"
     if _wait_ssh 300; then
         _powercut_control_teardown
         _powercut_recovered "S3.restore" "$1" >/dev/null 2>&1 || info "S3: the guest did not settle after the control override was removed"
@@ -303,6 +314,10 @@ _powercut_full_volume_body() {
         info "S4 skipped: the data volume's free space is unreadable or under 256 MiB (read: ${avail:-unreadable})"
         return 0
     fi
+    [ -n "$(_monerod_height)" ] || {
+        info "S4 skipped: monerod does not answer get_info before the fill, so a cut would not test a full volume"
+        return 0
+    }
     info "scenario 4 — data volume filled to a 64 MiB margin ($avail bytes were free)"
     _ssh "fallocate -l $((avail - 67108864)) '$POWERCUT_FILL' && sync" >/dev/null 2>&1 || {
         info "S4 skipped: the guest could not fill the data volume"

@@ -58,17 +58,20 @@ powercut_budget_allows() {
 }
 
 powercut_control_verdict() {
-    local failed_cuts="$1" total="$2" error_line="$3"
+    local failed_cuts="$1" total="$2" error_line="$3" check="${4:-}"
     if ! [[ "$failed_cuts" =~ ^[0-9]+$ ]] || ! [[ "$total" =~ ^[0-9]+$ ]]; then
         printf 'not determined: cut counts unreadable (failed: %s, total: %s)' "${failed_cuts:-unreadable}" "${total:-unreadable}"
         return 0
     fi
-    if [ "$failed_cuts" -gt 0 ]; then
-        printf 'REPRODUCED #2773 with db-sync-mode=fast: %s of %s cuts left monerod unreadable; error line: %s' \
-            "$failed_cuts" "$total" "${error_line:-none captured}"
-    else
+    if [ "$failed_cuts" -eq 0 ]; then
         printf 'not reproduced with db-sync-mode=fast: %s of %s cuts recovered' "$total" "$total"
+        return 0
     fi
+    case "$check" in
+    monerod*) printf 'REPRODUCED #2773 with db-sync-mode=fast: %s of %s cuts left monerod unreadable' "$failed_cuts" "$total" ;;
+    *) printf 'not determined with db-sync-mode=fast: %s of %s cuts failed a check that does not show monerod unreadable' "$failed_cuts" "$total" ;;
+    esac
+    printf '; failed check: %s; error line: %s' "${check:-unknown}" "${error_line:-none captured}"
 }
 
 powercut_container_verdict() {

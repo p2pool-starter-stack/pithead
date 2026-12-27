@@ -67,13 +67,15 @@ holds the last boot to the same bounds. Scenario 3 repeats the first six cuts wi
 The appliance runs monerod under compose, so each boot it bind-mounts a fast-mode copy of the config template over the
 template file the container mounts and restarts monerod; the mount lives in `/run`, so it vanishes with each cut and is
 re-applied, and the last step unmounts it. If the guest does not render `db-sync-mode=fast`, the log says why and a counted
-`missing` skip records it. Scenario 3 prints one informational line, reproduced (with monerod's error line) or not
-reproduced, and never fails the phase. Scenario 4 fills the data volume to a 64 MiB margin, cuts once and prints the
-monerod evidence block; it is informational too, and removes its fill file afterwards. Scenarios 3 and 4 start only within
+`missing` skip records it. Scenario 3 prints one informational line and never fails the phase: not reproduced, reproduced
+(monerod did not return, did not answer `get_info` or died too often) or not determined (another container did not
+return), with the failed check and monerod's error line. Scenario 4 fills the data volume to a 64 MiB margin, cuts once and prints the
+monerod evidence block; it is informational too, removes its fill file afterwards and is skipped with a logged reason
+when monerod does not answer `get_info` before the fill. Scenarios 3 and 4 start only within
 90 and 120 minutes of the phase start and scenario 3 makes no new cut after 140 minutes; scenarios 1 and 2 have no budget
 check, so submit the phase with `--timeout-minutes 240`. A failure prints the `--- monerod evidence (#2471) ---` block
-plus monerod's exit code and error from `podman inspect`, the first `died` event of the boot and the `findmnt` options of
-the data mount; exit 78 is reported as the LAN-only guard (#2749), not as this bug. `monerod-powercut-verdict.sh` holds
+plus monerod's error from `podman inspect`, the first `died` event of the boot, the `findmnt` options of the data mount
+and the exit code of the newest `died` event; exit 78 is reported as the LAN-only guard (#2749), not as this bug. `monerod-powercut-verdict.sh` holds
 the offsets, bounds and verdicts, and `selftest-monerod-powercut.sh` covers them and the phase wrapper without a guest.
 A `virsh destroy` loses only the guest's page cache: writes the guest already sent to its virtual disk survive on the
 host. A KVM cut is therefore gentler than a real power loss, which can also drop the drive's write cache, so a clean
