@@ -13,7 +13,7 @@ MONERO_ONION=fixture TARI_ONION=fixture P2POOL_ONION=fixture DASHBOARD_ONION=""
 DASHBOARD_ONION_CLIENT_PUBKEY="" DASHBOARD_ONION_CLIENT_PRIVKEY="" HOST_IP=localhost
 read_render() {
     local key
-    for key in PITHEAD_PROFILE P2POOL_FLAGS P2POOL_CLEARNET TOR_EGRESS_FIREWALL XVB_TOR_ENABLED NOTIFY_TOR TOR_AUTO_HEAL PROXY_STRATUM_TLS XMRIG_API_AUTH PROXY_STRATUM_PASSWORD XMRIG_API_TOKEN MONERO_CLEARNET_SYNC TARI_CLEARNET_SYNC; do
+    for key in PITHEAD_PROFILE P2POOL_FLAGS P2POOL_CLEARNET TOR_EGRESS_FIREWALL XVB_TOR_ENABLED TOR_AUTO_HEAL PROXY_STRATUM_TLS XMRIG_API_AUTH PROXY_STRATUM_PASSWORD XMRIG_API_TOKEN MONERO_CLEARNET_SYNC TARI_CLEARNET_SYNC; do
         printf -v "$key" '%s' "$(env_get "$key")"
     done
 }
@@ -24,20 +24,20 @@ for profile in performance balance privacy; do
     parse_and_validate_config >"$WORK/parse.log"
     render_env >"$WORK/render.log"
     read_render
-    printf "testing %s: %s:%s:%s:%s:%s:%s:%s:%s:%s\n" "$profile" "$MONERO_CLEARNET_SYNC" "$TARI_CLEARNET_SYNC" "$P2POOL_CLEARNET" "$TOR_EGRESS_FIREWALL" "$XVB_TOR_ENABLED" "$NOTIFY_TOR" "$TOR_AUTO_HEAL" "$PROXY_STRATUM_TLS" "$XMRIG_API_AUTH"
+    printf "testing %s: %s:%s:%s:%s:%s:%s:%s:%s\n" "$profile" "$MONERO_CLEARNET_SYNC" "$TARI_CLEARNET_SYNC" "$P2POOL_CLEARNET" "$TOR_EGRESS_FIREWALL" "$XVB_TOR_ENABLED" "$TOR_AUTO_HEAL" "$PROXY_STRATUM_TLS" "$XMRIG_API_AUTH"
     [ "$PITHEAD_PROFILE" = "$profile" ]
     [[ "$P2POOL_FLAGS" == *--no-upnp* ]]
     if [ "$profile" = performance ]; then
-        [ "$MONERO_CLEARNET_SYNC:$TARI_CLEARNET_SYNC:$P2POOL_CLEARNET:$TOR_EGRESS_FIREWALL:$XVB_TOR_ENABLED:$NOTIFY_TOR:$TOR_AUTO_HEAL:$PROXY_STRATUM_TLS:$XMRIG_API_AUTH" = true:true:true:false:false:false:false:false:none ]
+        [ "$MONERO_CLEARNET_SYNC:$TARI_CLEARNET_SYNC:$P2POOL_CLEARNET:$TOR_EGRESS_FIREWALL:$XVB_TOR_ENABLED:$TOR_AUTO_HEAL:$PROXY_STRATUM_TLS:$XMRIG_API_AUTH" = true:true:true:false:false:false:false:none ]
         [[ "$P2POOL_FLAGS" != *--socks5* && "$P2POOL_FLAGS" != *--no-clearnet-p2p* ]]
         [ -z "$PROXY_STRATUM_PASSWORD$XMRIG_API_TOKEN" ]
     elif [ "$profile" = balance ]; then
-        [ "$MONERO_CLEARNET_SYNC:$TARI_CLEARNET_SYNC:$P2POOL_CLEARNET:$TOR_EGRESS_FIREWALL:$XVB_TOR_ENABLED:$NOTIFY_TOR:$TOR_AUTO_HEAL:$PROXY_STRATUM_TLS:$XMRIG_API_AUTH" = false:false:false:true:true:true:true:false:none ]
+        [ "$MONERO_CLEARNET_SYNC:$TARI_CLEARNET_SYNC:$P2POOL_CLEARNET:$TOR_EGRESS_FIREWALL:$XVB_TOR_ENABLED:$TOR_AUTO_HEAL:$PROXY_STRATUM_TLS:$XMRIG_API_AUTH" = false:false:false:true:true:true:false:none ]
         [[ "$P2POOL_FLAGS" == *--socks5* && "$P2POOL_FLAGS" != *--no-clearnet-p2p* ]]
         [ -z "$PROXY_STRATUM_PASSWORD$XMRIG_API_TOKEN" ]
         [ "$(profile_status)" = "Profile: balance" ]
     else
-        [ "$MONERO_CLEARNET_SYNC:$TARI_CLEARNET_SYNC:$P2POOL_CLEARNET:$TOR_EGRESS_FIREWALL:$XVB_TOR_ENABLED:$NOTIFY_TOR:$TOR_AUTO_HEAL:$PROXY_STRATUM_TLS:$XMRIG_API_AUTH" = false:false:false:true:true:true:true:true:token ]
+        [ "$MONERO_CLEARNET_SYNC:$TARI_CLEARNET_SYNC:$P2POOL_CLEARNET:$TOR_EGRESS_FIREWALL:$XVB_TOR_ENABLED:$TOR_AUTO_HEAL:$PROXY_STRATUM_TLS:$XMRIG_API_AUTH" = false:false:false:true:true:true:true:token ]
         [[ "$P2POOL_FLAGS" == *--socks5* && "$P2POOL_FLAGS" == *--no-clearnet-p2p* ]]
         [[ "$PROXY_STRATUM_PASSWORD" =~ ^[0-9a-f]{24}$ && "$XMRIG_API_TOKEN" =~ ^[0-9a-f]{48}$ ]]
         token_before="$XMRIG_API_TOKEN" password_before="$PROXY_STRATUM_PASSWORD"

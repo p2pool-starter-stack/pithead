@@ -3,7 +3,7 @@ import logging
 import os
 
 from mining_dashboard.config.defaults import TABLE, default_of
-from mining_dashboard.config.worker_endpoints import load_energy_config, load_worker_endpoints
+from mining_dashboard.config.worker_endpoints import load_endpoints, load_energy_config
 
 logger = logging.getLogger("Config")
 
@@ -147,7 +147,9 @@ XVB_DONOR_ID = os.environ.get("XVB_DONOR_ID", "")
 ENABLE_XVB = os.environ.get("XVB_ENABLED", str(default_of("xvb.enabled"))).lower() == "true"
 
 PITHEAD_PROFILE = os.environ.get("PITHEAD_PROFILE", "balance")
-TOR_SOCKS_PROXY = os.environ.get("TOR_SOCKS_PROXY", "socks5h://172.28.0.25:9050")
+TOR_SOCKS_PROXY = os.environ.get("TOR_SOCKS_PROXY", "").strip()
+if not TOR_SOCKS_PROXY:
+    raise RuntimeError("TOR_SOCKS_PROXY is empty or unset; outbound is Tor only (#4146)")
 
 XVB_TOR_ENABLED = os.environ.get("XVB_TOR_ENABLED", "true").lower() == "true"
 DONATION_ENABLED = (
@@ -158,8 +160,6 @@ DONATION_TOR_ENABLED = (
     os.environ.get("DONATION_TOR_ENABLED", str(default_of("donation.tor"))).lower() == "true"
 )
 XVB_TOR_SOCKS5 = TOR_SOCKS_PROXY.split("://", 1)[-1]
-OUTBOUND_TOR_PROXY = "" if PITHEAD_PROFILE == "performance" else TOR_SOCKS_PROXY
-XVB_HTTP_PROXY = TOR_SOCKS_PROXY if XVB_TOR_ENABLED else ""
 
 _XVB_SUBMIT_DEFAULT = "https://xmrvsbeast.com/cgi-bin/p2pool_bonus_submit_api.cgi"
 _XVB_SUBMIT_DISABLE_SENTINELS = {"off", "none", "false", "disabled", "0"}
@@ -235,7 +235,7 @@ def current_worker_endpoints():
     tokens_env = os.environ.get("WORKER_API_TOKENS", "")
     if DASHBOARD_WORKERS is not None:
         return DASHBOARD_WORKERS
-    return load_worker_endpoints(HOST_CONFIG_PATH, WORKER_READ_TOKENS_PATH, tokens_env)
+    return load_endpoints(HOST_CONFIG_PATH, WORKER_READ_TOKENS_PATH, tokens_env)
 
 
 DASHBOARD_ENERGY = load_energy_config(HOST_CONFIG_PATH)
@@ -312,12 +312,10 @@ DASHBOARD_FAIL_CLOSED = os.environ.get("DASHBOARD_FAIL_CLOSED", "false").strip()
 NODE_DOWN_AFTER_SEC = int(os.environ.get("NODE_DOWN_AFTER_SEC", 90))
 NODE_RECOVERY_AFTER_SEC = int(os.environ.get("NODE_RECOVERY_AFTER_SEC", 60))
 
-# Peer-loss staleness (#972): a reachable monerod reporting `synchronized: false` must persist
-# this long before the out-of-sync alert fires. 10 minutes rides out normal tip-lag blips AND
-# the coupled monerod restart after a tor recreate (compose depends_on restart / tor_heal), so
-# only a node that genuinely failed to re-peer alarms. Env-only (tests/mini-stack), not a
-# config.json knob — nobody should have to tune a detector.
 NODE_STALE_AFTER_SEC = int(os.environ.get("NODE_STALE_AFTER_SEC", 600))
+MINING_GUARD_GRACE_SEC = int(os.environ.get("MINING_GUARD_GRACE_SEC", 600))
+P2POOL_ZMQ_STALE_SEC = int(os.environ.get("P2POOL_ZMQ_STALE_SEC", 600))
+P2POOL_LAG_BLOCKS = int(os.environ.get("P2POOL_LAG_BLOCKS", 5))
 
 # --- Healthchecks.io dead-man's switch (Issue #79) ---
 # Optional external liveness monitor. Set a ping URL and the dashboard loop pings it every cycle;
@@ -367,8 +365,6 @@ TELEGRAM_DAILY_SUMMARY_TIME = os.environ.get("TELEGRAM_DAILY_SUMMARY_TIME", "08:
 NOTIFY_WEBHOOK_URLS = os.environ.get("NOTIFY_WEBHOOK_URLS", "").split()
 NTFY_URL = os.environ.get("NTFY_URL", "").strip()
 NTFY_TOKEN = os.environ.get("NTFY_TOKEN", "").strip()
-NOTIFY_TOR = os.environ.get("NOTIFY_TOR", "true").strip().lower() == "true"
-NOTIFICATION_PROXY = TOR_SOCKS_PROXY if NOTIFY_TOR else ""
 
 HASHRATE_DROP_THRESHOLD_PCT = int(float(os.environ.get("HASHRATE_DROP_THRESHOLD_PCT", 50)))
 HASHRATE_DROP_MINUTES = int(float(os.environ.get("HASHRATE_DROP_MINUTES", 10)))

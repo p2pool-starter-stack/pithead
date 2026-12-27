@@ -8,7 +8,6 @@
 # address, aborted without one, and wrote no tari.mode — and a missing tari.mode parses as "local"
 # (lib/pithead/28-parse-and-validate-config.sh, the default that keeps a 1.x upgrade merge-mining),
 # so the only way to decline was to hand-edit config.json after setup and re-run apply.
-WALLET="${WALLET:-$VALID_PRIMARY}" # exactly build_val_sandbox's own default; a no-op under run.sh
 
 echo "== unit: the Tari question's prompt count is pinned (#1916) =="
 # Same reasoning as test-wizard-setup.sh's pins for the other two stages: every Enter-through answer
@@ -58,7 +57,7 @@ chmod +x "$WT/bin/du"
 echo "== unit: Enter-through is NO on a new install, and tari.mode is written EXPLICITLY (#1916, #3333) =="
 for size in ROOMY SMALL; do
     kb="WT_${size}_KB" h="WT_${size}_H"
-    out="$(wt_run "default-$size" "${!kb}" "${!h}" "$WALLET\n\n\n\n\n\n\n\n\n\n")"
+    out="$(wt_run "default-$size" "${!kb}" "${!h}" "$CFG_VECTOR_XMR\n\n\n\n\n\n\n\n\n\n")"
     c="$(wt_cfg "default-$size")"
     assert_eq "$size disk Enter-through: tari.mode is written, and it is off" "$(jq -r '.tari.mode' <<<"$c")" "off"
     assert_eq "$size disk Enter-through: NO tari.wallet_address — nothing merge-mines, so nothing is paid" \
@@ -80,13 +79,13 @@ assert_not_contains "fresh-install guide never derives the Tari default from fre
 
 echo "== unit: a data disk that already holds a Tari chain keeps local as the Enter default (#3333) =="
 mkdir -p "$WT/default-held/data/tari"
-out="$(WDU_KB=209715200 wt_run default-held "$WT_ROOMY_KB" "$WT_ROOMY_H" "$WALLET\n\n\n$VALID_TARI\n\n\n\n\n\n\n\n")"
+out="$(WDU_KB=209715200 wt_run default-held "$WT_ROOMY_KB" "$WT_ROOMY_H" "$CFG_VECTOR_XMR\n\n\n$VALID_TARI\n\n\n\n\n\n\n\n")"
 c="$(wt_cfg default-held)"
 assert_eq "held chain Enter-through: tari.mode is local" "$(jq -r '.tari.mode' <<<"$c")" "local"
 assert_eq "held chain Enter-through: the payout address is stored" "$(jq -r '.tari.wallet_address' <<<"$c")" "$VALID_TARI"
 assert_contains "held chain: the line says why local is the default" "$out" "keeping merge-mining on is the default"
 mkdir -p "$WT/default-small-chain/data/tari"
-WDU_KB=1048576 wt_run default-small-chain "$WT_ROOMY_KB" "$WT_ROOMY_H" "$WALLET\n\n\n\n\n\n\n\n\n\n" >/dev/null
+WDU_KB=1048576 wt_run default-small-chain "$WT_ROOMY_KB" "$WT_ROOMY_H" "$CFG_VECTOR_XMR\n\n\n\n\n\n\n\n\n\n" >/dev/null
 assert_eq "a part-synced chain below half the budget does not flip the default" \
     "$(jq -r '.tari.mode' <<<"$(wt_cfg default-small-chain)")" "off"
 
@@ -95,20 +94,20 @@ echo "== unit: the disk figure shown is the stack's own budget, and follows mone
 # lands on that filesystem, which is what doctor and preflight_resources measure too. A remote
 # Monero node keeps its chain on another host, so its 320 GiB drops out of the comparison.
 assert_contains "local Monero: the whole stack's budget, 320+200+5+2+1" \
-    "$(wt_run note-local "$WT_ROOMY_KB" "$WT_ROOMY_H" "$WALLET\n\n1\n\n\n\n\n\n\n\n")" "needs ~528 GiB"
+    "$(wt_run note-local "$WT_ROOMY_KB" "$WT_ROOMY_H" "$CFG_VECTOR_XMR\n\n1\n\n\n\n\n\n\n\n")" "needs ~528 GiB"
 assert_contains "remote Monero: Monero's chain drops out of the budget" \
-    "$(wt_run note-remote "$WT_ROOMY_KB" "$WT_ROOMY_H" "$WALLET\nn\nnode.example.com\n\n\nn\n1\n\n\n\n\n\n\n")" "needs ~208 GiB"
+    "$(wt_run note-remote "$WT_ROOMY_KB" "$WT_ROOMY_H" "$CFG_VECTOR_XMR\nn\nnode.example.com\n\n\nn\n1\n\n\n\n\n\n\n")" "needs ~208 GiB"
 
 echo "== unit: an explicit answer beats the disk-derived default, both ways (#1916) =="
 c="$(
-    wt_run roomy-declined "$WT_ROOMY_KB" "$WT_ROOMY_H" "$WALLET\n\n1\ny\n\n\n\n" >/dev/null
+    wt_run roomy-declined "$WT_ROOMY_KB" "$WT_ROOMY_H" "$CFG_VECTOR_XMR\n\n1\ny\n\n\n\n" >/dev/null
     wt_cfg roomy-declined
 )"
 assert_eq "answering 1 on a roomy host still declines" "$(jq -r '.tari.mode' <<<"$c")" "off"
 assert_eq "declining Tari keeps the pool tier automatic" "$(jq -r '.p2pool | has("pool")' <<<"$c")" false
 assert_eq "the next answer selects fast sync without an address prompt" "$(jq -r .monero.clearnet_initial_sync <<<"$c")" true
 c="$(
-    wt_run small-accepted "$WT_SMALL_KB" "$WT_SMALL_H" "$WALLET\n\n2\n$VALID_TARI\n\n\n\n\n\n\n\n" >/dev/null
+    wt_run small-accepted "$WT_SMALL_KB" "$WT_SMALL_H" "$CFG_VECTOR_XMR\n\n2\n$VALID_TARI\n\n\n\n\n\n\n\n" >/dev/null
     wt_cfg small-accepted
 )"
 assert_eq "answering 2 on a small host still runs the bundled node" "$(jq -r '.tari.mode' <<<"$c")" "local"
@@ -117,7 +116,7 @@ assert_eq "a Yes on a new install writes dashboard.tari_required false (#3333)" 
 assert_eq "a No explicitly writes dashboard.tari_required false" "$(jq -r '.dashboard.tari_required' <<<"$(wt_cfg roomy-declined)")" "false"
 
 echo "== unit: an unrecognised answer falls back to the default rather than guessing (#1916) =="
-out="$(wt_run garbage "$WT_ROOMY_KB" "$WT_ROOMY_H" "$WALLET\n\nbanana\n\n\n\n\n\n\n\n")"
+out="$(wt_run garbage "$WT_ROOMY_KB" "$WT_ROOMY_H" "$CFG_VECTOR_XMR\n\nbanana\n\n\n\n\n\n\n\n")"
 assert_contains "an unrecognised answer says so" "$out" "Not 1/2/3"
 assert_eq "an unrecognised answer takes the default, which is off" "$(jq -r '.tari.mode' <<<"$(wt_cfg garbage)")" "off"
 
@@ -126,7 +125,7 @@ echo "== unit: answer 3 writes tari.mode remote with the node it was given (#191
 # without tari.remote.host, so a wizard that wrote the mode and asked nothing would produce a
 # config that fails the very next command. The gRPC port is deliberately answered with a
 # non-number — jq --argjson aborts on one, which would have thrown away every answer already given.
-wt_run remote-node "$WT_ROOMY_KB" "$WT_ROOMY_H" "$WALLET\n\n3\n$VALID_TARI\ntari.example.com\nbanana\n\n\n\n\n\n\n" >/dev/null
+wt_run remote-node "$WT_ROOMY_KB" "$WT_ROOMY_H" "$CFG_VECTOR_XMR\n\n3\n$VALID_TARI\ntari.example.com\nbanana\n\n\n\n\n\n\n" >/dev/null
 c="$(wt_cfg remote-node)"
 assert_eq "answer 3: tari.mode remote" "$(jq -r '.tari.mode' <<<"$c")" "remote"
 assert_eq "answer 3: the node host is carried through" "$(jq -r '.tari.remote.host' <<<"$c")" "tari.example.com"
@@ -137,7 +136,7 @@ assert_eq "answer 3: the payout address is still required and stored" "$(jq -r '
 echo "== unit: saying yes and then giving no address aborts loudly (#1916) =="
 # The required-field check did not disappear with the decline — it moved behind the answer. A yes
 # with nowhere to be paid is still a refusal, and it must not write a half-configured config.json.
-out="$(wt_run yes-no-address "$WT_ROOMY_KB" "$WT_ROOMY_H" "$WALLET\n\n2\n\n\n\n\n\n\n\n")"
+out="$(wt_run yes-no-address "$WT_ROOMY_KB" "$WT_ROOMY_H" "$CFG_VECTOR_XMR\n\n2\n\n\n\n\n\n\n\n")"
 assert_contains "a yes with no payout address is refused" "$out" "Tari payout address is required"
 assert_contains "and the refusal names the answer that avoids it" "$out" "Answer 1 (No)"
 [ ! -f "$WT/yes-no-address/config.json" ] &&
@@ -145,9 +144,9 @@ assert_contains "and the refusal names the answer that avoids it" "$out" "Answer
     bad "a refused Tari answer writes no config.json" "a file was written at $WT/yes-no-address/config.json"
 
 echo "== unit: wizard fast sync warns for local chains and excludes remote chains =="
-out="$(wt_run fast "$WT_ROOMY_KB" "$WT_ROOMY_H" "$WALLET\n\n2\n$VALID_TARI\ny\n\n\n\n")"
+out="$(wt_run fast "$WT_ROOMY_KB" "$WT_ROOMY_H" "$CFG_VECTOR_XMR\n\n2\n$VALID_TARI\ny\n\n\n\n")"
 assert_contains "fast sync warns about both networks" "$out" "exposes your IP address to the Monero network and the Tari network until the initial sync finishes"
-out="$(wt_run private "$WT_SMALL_KB" "$WT_SMALL_H" "$WALLET\n\n1\n\n\n\n\n\n")"
+out="$(wt_run private "$WT_SMALL_KB" "$WT_SMALL_H" "$CFG_VECTOR_XMR\n\n1\n\n\n\n\n\n")"
 c="$(wt_cfg private)"
 assert_eq "private setup generates its admin login" "$(jq -r '.dashboard.auth | .username == "admin" and (.password | test("^[A-Za-z0-9]{32}$"))' <<<"$c")" true
 assert_eq "new install inherits private sync from Balance" "$(jq -rc '[.monero.clearnet_initial_sync,.tari.clearnet_initial_sync]' <<<"$c")" '[null,null]'
@@ -176,7 +175,7 @@ _wf_empty_password() {
     run_wizard
 }
 mkdir -p "$WT/failed-password"
-out=$(printf '%b' "$WALLET\n\n1\n\n\n\n" | run_sourced "$WT/failed-password" _wf_empty_password 2>&1)
+out=$(printf '%b' "$CFG_VECTOR_XMR\n\n1\n\n\n\n" | run_sourced "$WT/failed-password" _wf_empty_password 2>&1)
 assert_contains "default login aborts if generation produces an empty password" "$out" "Could not generate a dashboard password"
 [ ! -f "$WT/failed-password/config.json" ] && ok "failed password generation writes no config" || bad "failed password generation writes no config" "config.json exists"
 unset -f _wf_rng_rejected _wf_empty_password
@@ -226,7 +225,7 @@ cp "$ROOT/docker-compose.yml" "$STO/docker-compose.yml"
 cp "$ROOT/build/tari/config.toml.template" "$STO/build/tari/"
 make_stubs "$STO/bin"
 cp "$WT/bin/df" "$STO/bin/df"
-printf '%b' "$WALLET\n\n1\n\n\n\n\n\n\n\n" |
+printf '%b' "$CFG_VECTOR_XMR\n\n1\n\n\n\n\n\n\n\n" |
     PATH="$STO/bin:$PATH" WDF_KB="$WT_ROOMY_KB" WDF_H="$WT_ROOMY_H" run_sourced "$STO" run_wizard >/dev/null 2>&1
 assert_eq "setup e2e (declined): the wizard wrote tari.mode off" \
     "$(jq -r '.tari.mode' "$STO/config.json" 2>/dev/null)" "off"

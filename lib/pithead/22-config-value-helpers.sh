@@ -27,11 +27,41 @@ payout_host_off_tor() {
     return 0
 }
 
-# A bare TCP port, 1–65535, no leading zero. Used to validate dashboard.port (#740) before it is
-# rendered into the Caddyfile site address — the digits-only shape also guarantees no space/newline/`{`
-# can slip in and break the Caddyfile or inject a directive, the same threat is_valid_host guards for
-# the host. The `[1-9]` lead rejects a leading zero (e.g. `0899`), which would otherwise reach `-le`
-# as an invalid octal literal and error instead of cleanly failing.
+is_private_ip_literal() {
+    python3 -I -c '
+import ipaddress, sys
+try:
+    a = ipaddress.ip_address(sys.argv[1])
+except ValueError:
+    sys.exit(1)
+a = getattr(a, "ipv4_mapped", None) or a
+sys.exit(not (a.is_private or a in ipaddress.ip_network("100.64.0.0/10")))
+' "$1"
+}
+
+monero_remote_host_refusal() {
+    ! is_private_ip_literal "$1" || return 1
+    printf '%s "%s" is not a private IP address (10.x, 172.16-31.x, 192.168.x or 100.64-127.x). Set the private IP address of the node.' "${2:-monero.remote.host}" "$1"
+}
+
+validate_monero_remote_host() {
+    local host_refusal
+    is_valid_host "$MONERO_REMOTE_HOST" || error "monero.remote.host must be a hostname or IP literal (letters, digits, and . : _ - only, ≤253 chars). Got \"$MONERO_REMOTE_HOST\"."
+    if host_refusal=$(monero_remote_host_refusal "$MONERO_REMOTE_HOST"); then
+        [ "${PITHEAD_CONFIG_SET:-0}" != 1 ] || [ "${PITHEAD_CONFIG_RESTORED:-0}" = 1 ] || error "$host_refusal"
+        warn "$host_refusal"
+    fi
+    if [ "$PAYOUT_CONFIRM_ENABLED" = true ] && [ "$(profile_name)" = privacy ] && payout_host_off_tor "$MONERO_REMOTE_HOST"; then
+        error "monero.view_key is set but the Privacy profile scans payouts only through Tor, and Tor cannot reach monero.remote.host \"$MONERO_REMOTE_HOST\" (private or local address). Switch profile or unset monero.view_key."
+    fi
+}
+
+require_hashable_password() {
+    local bytes
+    bytes=$(printf '%s' "$1" | wc -c | tr -d '[:space:]')
+    [ "$bytes" -le 72 ] || error "dashboard.auth.password is $bytes bytes; the dashboard login hash accepts at most 72 bytes. Shorten it — a non-ASCII character costs two to four bytes."
+}
+
 is_valid_port() {
     [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$1" -le 65535 ]
 }

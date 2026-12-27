@@ -1,27 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# The global-address guard fences both site names AND bind addresses: Caddy's wildcard
-# listener matches Host content, so filtering only the site list is insufficient.
-# dashboard_sync_progress re-renders /api/state with one curl (#384).
-#
-# The dashboard-onion cluster (vhost render, client-auth crypto, rotate/upgrade/apply capture
-# flows, status) is its own domain in test-dashboard-onion.sh, conventionally sourced after this
-# one in run.sh. It used to read two globals this file sets ($auth_hb64, $caddy_https) as a
-# cross-file source-order dependency; #1330 re-derives both locally there instead, so this file's
-# source position no longer matters to it.
-# Sourced by tests/stack/run.sh.
-#
-# Re-derivations:
-# - $V / $WALLET: lib.sh's build_val_sandbox() sets both; the "config validation" black-box calls
-#   it once, but that section lives in test-config.sh, sourced AFTER this file — so nothing has
-#   built $V by the time the dashboard-auth-lifecycle black-box below runs (docker-compose.yml
-#   copy, .env/config.json writes via `seed_env`, $V/bin stubs), so this file needs its own copy.
-#   build_val_sandbox() is idempotent (a fixed $SANDBOX/val path, mkdir -p, template copies), so
-#   calling it again here is a safe no-op re-affirm, the same re-derivation test-lifecycle.sh uses.
-# - Everything else below sources the real $STACK fresh per subshell against a throwaway dir under
-#   $SANDBOX and needs no re-derivation: none of it reads or writes the shared $C control sandbox
-#   ($REQS/$RESULTS/$STAGED/$AUDIT/$MASKED) — that is not built until the "dashboard control
-#   channel" section in test-control-core.sh, sourced after this file and test-dashboard-onion.sh.
 build_val_sandbox
 
 echo "== unit: dashboard auth (#8) =="
@@ -233,14 +211,8 @@ caddy_onion="$(
     cat Caddyfile
 )"
 assert_eq "insecure+onion: both vhosts bind, never one wildcard and one specific" \
-    "$(printf '%s' "$caddy_onion" | grep -c '^    bind ')" "2"
+    "$(printf '%s' "$caddy_onion" | grep -c '^    bind ')" "3"
 
-# The invariant, checked by counting rather than by naming the blocks: EVERY site block in the
-# rendered file carries a bind, or none does. A hardcoded count only proves the blocks that
-# happened to render, and that is exactly how the HTTPS onion vhost shipped unbound — it renders
-# only once DASHBOARD_ONION holds a provisioned address, so every test that left it empty saw a
-# correct file. `_site_count` counts site openers (a line starting at column 0 and ending in `{`);
-# the global options block opens with a bare `{`, which the leading-character class excludes.
 _site_count() { printf '%s' "$1" | grep -cE '^[^[:space:]{].*\{[[:space:]]*$'; }
 _bind_count() { printf '%s' "$1" | grep -c '^    bind '; }
 # shellcheck disable=SC1090  # STACK path is dynamic by design
@@ -259,12 +231,8 @@ caddy_onion_https="$(
         generate_caddyfile >/dev/null 2>&1
     cat Caddyfile
 )"
-# Six blocks since #1123 took :80 over and #1132 took :443's own empty-200 default: the two LAN
-# vhosts (the known-host :80 redirect and the HTTPS one), the :80 catch-all, the :443 catch-all,
-# and the two onion vhosts. The number is worth pinning rather than deriving — it is what caught
-# the redirect blocks arriving without anyone re-counting.
-assert_eq "secure+onion+provisioned: the HTTPS onion vhost renders (6 site blocks)" \
-    "$(_site_count "$caddy_onion_https")" "6"
+assert_eq "secure+onion+provisioned: the HTTPS onion vhost renders (7 site blocks)" \
+    "$(_site_count "$caddy_onion_https")" "7"
 assert_eq "secure+onion+provisioned: every site block binds — no unbound wildcard on :443" \
     "$(_bind_count "$caddy_onion_https")" "$(_site_count "$caddy_onion_https")"
 
@@ -292,17 +260,9 @@ caddy_onion_https_diy="$(
         generate_caddyfile >/dev/null 2>&1
     cat Caddyfile
 )"
-assert_eq "DIY secure+onion+provisioned: no site block binds" \
-    "$(_bind_count "$caddy_onion_https_diy")" "0"
+assert_eq "DIY secure+onion+provisioned: only the loopback verifier binds" \
+    "$(_bind_count "$caddy_onion_https_diy")" "1"
 
-# No two site blocks may name the same scheme://address. Caddy rejects the WHOLE file with
-# "ambiguous site definition" and, under Restart=always, crash-loops — dashboard and onion down
-# together. This is reachable because `hostname -I` reports the container-bridge gateway (it is a
-# real host address), so it landed in the auto-expanded LAN list AND in the onion block, which
-# serves on exactly that address. With dashboard.secure:false the two schemes match and the file
-# is unadaptable. Counting binds cannot see this, which is why it is a separate structural check:
-# these two assertions together are the cheap tier-1 stand-in for the real `caddy adapt` gate
-# tracked in #1037.
 _dupe_sites() {
     printf '%s' "$1" | grep -E '^[^[:space:]{].*\{[[:space:]]*$' |
         sed 's/[[:space:]]*{[[:space:]]*$//' | tr ',' '\n' | tr -d ' ' | grep -v '^$' |
@@ -344,8 +304,8 @@ caddy_onion_off="$(
         generate_caddyfile >/dev/null 2>&1
     cat Caddyfile
 )"
-assert_eq "DIY insecure+onion: neither vhost binds — no wildcard/specific clash" \
-    "$(printf '%s' "$caddy_onion_off" | grep -c '^    bind ')" "0"
+assert_eq "DIY insecure+onion: neither vhost binds — only the loopback verifier does" \
+    "$(printf '%s' "$caddy_onion_off" | grep -c '^    bind ')" "1"
 unset -f _caddy_appliance
 unset -f _site_count _bind_count
 unset -f _dupe_sites
@@ -534,7 +494,7 @@ AUTH_LOG="$V/auth-docker.log"
 
 # (1) ENABLE: a password turns on basic_auth — hash + fingerprint persisted, plaintext never stored.
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "proxy":{"donate_level":0}, "dashboard":{"secure":true,"host":"box.lan","auth":{"username":"admin","password":"hunter2hunter2"}} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "proxy":{"donate_level":0}, "dashboard":{"secure":true,"host":"box.lan","auth":{"username":"admin","password":"hunter2hunter2"}} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 : >"$AUTH_LOG"
 out="$(cd "$V" && DOCKER_LOG="$AUTH_LOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 rc=$?
@@ -555,7 +515,7 @@ esac
 
 # (2) REUSE: re-applying (here nudging an unrelated knob) keeps the SAME hash and does NOT re-hash —
 # bcrypt is salted, so a stable fingerprint is what keeps the Caddyfile from churning every apply.
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "proxy":{"donate_level":1}, "dashboard":{"secure":true,"host":"box.lan","auth":{"username":"admin","password":"hunter2hunter2"}} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "proxy":{"donate_level":1}, "dashboard":{"secure":true,"host":"box.lan","auth":{"username":"admin","password":"hunter2hunter2"}} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 : >"$AUTH_LOG"
 out="$(cd "$V" && DOCKER_LOG="$AUTH_LOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_eq "unchanged password keeps the same hash" "$(run_sourced "$V" env_get_file "$V/.env" DASHBOARD_AUTH_HASH_B64)" "$hash1"
@@ -565,7 +525,7 @@ case "$(cat "$AUTH_LOG")" in
 esac
 
 # (3) CHANGE: a new password re-hashes (fingerprint changes) and recreates the caddy container.
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "proxy":{"donate_level":1}, "dashboard":{"secure":true,"host":"box.lan","auth":{"username":"admin","password":"freshpass99"}} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "proxy":{"donate_level":1}, "dashboard":{"secure":true,"host":"box.lan","auth":{"username":"admin","password":"freshpass99"}} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 : >"$AUTH_LOG"
 out="$(cd "$V" && DOCKER_LOG="$AUTH_LOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_contains "password rotation disables container logs" "$(cat "$AUTH_LOG")" "run --rm -i --log-driver none "
@@ -574,7 +534,7 @@ assert_eq "changed password updates fingerprint" "$([ "$(run_sourced "$V" env_ge
 assert_contains "auth change recreates caddy" "$(cat "$AUTH_LOG")" "restart caddy"
 
 # (4) DISABLE: clearing the password drops basic_auth — hash cleared, dashboard reachable again.
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "proxy":{"donate_level":1}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "proxy":{"donate_level":1}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && DOCKER_LOG="$AUTH_LOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_eq "auth disable clears the hash" "$(run_sourced "$V" env_get_file "$V/.env" DASHBOARD_AUTH_HASH_B64)" ""
 case "$(cat "$V/Caddyfile")" in
