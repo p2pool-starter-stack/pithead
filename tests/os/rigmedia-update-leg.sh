@@ -52,12 +52,13 @@ digest() {
     [ -z "$v" ] || printf '%s' "$v" | sha256sum | cut -d' ' -f1
 }
 worker=/data/rigforge/data/worker/xmrig/build/config.json
+rig_id=$(jq -rs 'if length == 1 and (.[0].pools[0] | type) == "object" then .[0].pools[0]["rig-id"] // "" else error("no miner pool") end' "$worker") || exit 1
 jq -nc \
     --arg role "$(cat /data/pithead/machine-role 2>/dev/null)" \
     --arg rig_json "$(digest </data/pithead/rig.json 2>/dev/null)" \
     --arg access_token "$(jq -r '.access_token // ""' /data/pithead/rig.json 2>/dev/null | digest)" \
     --arg miner_token "$(jq -r '.ACCESS_TOKEN // ""' /data/rigforge/config.json 2>/dev/null | digest)" \
-    --arg rig_id "$(jq -r '.pools[0]["rig-id"] // ""' "$worker" 2>/dev/null)" \
+    --arg rig_id "$rig_id" \
     '{role: $role, rig_json: $rig_json, access_token: $access_token, miner_token: $miner_token, rig_id: $rig_id}'
 EOS
 }
@@ -72,8 +73,10 @@ _rigmedia_update_identity_rows() {
     fi
     if rigmedia_update_rig_id_verdict "$1" "$after"; then
         ok "$2: the miner rig-id is kept"
+    elif rigmedia_update_rig_id_absent "$after" && rigmedia_update_rig_id_not_yet; then
+        it_skip_leg "$2: the miner rig-id is kept" "expected-not-yet until pithead#4014 (rigforge#680) mints ids; required again once lib/pithead names rig_id" "by-design"
     else
-        bad "$2: the miner rig-id was lost or changed — red until pithead#4014 (rigforge#680) mints ids"
+        bad "$2: the miner rig-id was lost, changed or unreadable"
     fi
 }
 

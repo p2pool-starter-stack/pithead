@@ -40,7 +40,7 @@ esac
 # dashboard now submits) stages with the LIVE values merged back in, and a sentinel for an UNSET
 # secret collapses to "" instead of leaking a dict into config.json.
 UUID5="55555555-5555-4555-8555-555555555555"
-jq -n --arg w "$WALLET" --arg id "$UUID5" '{id:$id, action:"preview", actor:"admin", config:{
+jq -n --arg w "$CFG_VECTOR_XMR" --arg id "$UUID5" '{id:$id, action:"preview", actor:"admin", config:{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:{"__secret__":true}},
     tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"main"}, workers:{api_token:{"__secret__":true}},
     telegram:{bot_token:{"__secret__":true},chat_id:"-100123"},
@@ -78,7 +78,7 @@ echo "== black-box: .env line-injection guard (#33 hardening, per field) =="
 # (RCE). parse_and_validate_config (the chokepoint both preview dry-run and real commit run) must
 # reject a control character in EVERY string leaf. Build a full valid config, then poison one field.
 inject_reject() { # <label> <jq-setter expr using $v>
-    jq -n --arg w "$WALLET" --arg v $'legit\nPITHEAD_REGISTRY=evil.tld/attacker' \
+    jq -n --arg w "$CFG_VECTOR_XMR" --arg v $'legit\nPITHEAD_REGISTRY=evil.tld/attacker' \
         '{monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},
           tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"main"},
           dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}
@@ -95,7 +95,7 @@ inject_reject "api_token" '(.workers={api_token:$v})'
 inject_reject "ping_url" '(.healthchecks={ping_url:$v})'
 inject_reject "chat_id" '(.telegram={chat_id:$v})'
 # Positive: legitimate tokens (no control chars) still validate.
-jq -n --arg w "$WALLET" \
+jq -n --arg w "$CFG_VECTOR_XMR" \
     '{monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},
       tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"main"},
       telegram:{bot_token:"123456:legit-ABC_def"}, workers:{api_token:"tok_legit123"},
@@ -104,7 +104,7 @@ jq -n --arg w "$WALLET" \
 out="$(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply --dry-run --porcelain 2>&1)"
 assert_rc "legitimate secrets still validate" "$?" "0"
 # No second line reaches .env: a poisoned config rejected at `apply -y` never renders the attacker key.
-jq -n --arg w "$WALLET" --arg v $'legit\nPITHEAD_REGISTRY=evil.tld/attacker' \
+jq -n --arg w "$CFG_VECTOR_XMR" --arg v $'legit\nPITHEAD_REGISTRY=evil.tld/attacker' \
     '{monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},
       tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"main"}, telegram:{bot_token:$v},
       dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}' >"$C/config.json"
@@ -115,7 +115,7 @@ echo "== black-box: control channel on a published onion requires client-auth (#
 # A root-capable, funds-redirecting mutation channel must not sit behind only a brute-forceable
 # password on an anonymously-reachable onion. control+onion+client_auth=false → refused.
 onion_control_config() { # <onion-enabled> <client-auth> -> writes config.json
-    jq -n --arg w "$WALLET" --argjson onion "$1" --argjson ca "$2" \
+    jq -n --arg w "$CFG_VECTOR_XMR" --argjson onion "$1" --argjson ca "$2" \
         '{monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},
           tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"main"},
           dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a strong control passphrase"},
