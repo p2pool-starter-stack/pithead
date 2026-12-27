@@ -18,9 +18,13 @@ export function SyncView({ state, history, connected, now = Date.now() / 1000 })
     <div class="sync-nodes">${["monero", "tari"]
       .filter((name) => name === "monero" || status?.chains?.tari)
       .map((name) => {
-        const node = status?.chains?.[name] || {};
-        const { local: localNode } = node;
         const chain = state.sync?.[name];
+        const unread = chain?.state === "unavailable";
+        const node = {
+          ...status?.chains?.[name],
+          ...(unread ? { reachable: null, synced: null, healthy: null } : {}),
+        };
+        const { local: localNode } = node;
         const measured = history?.eta(name, chain) ?? null;
         const eta =
           stale || node.reachable !== true
@@ -41,7 +45,7 @@ export function SyncView({ state, history, connected, now = Date.now() / 1000 })
               : null;
         return html`<article class="panel sync-node" aria-label=${name === "monero" ? "Monero sync" : "Tari sync"}>
         <h3>${name === "monero" ? "Monero" : "Tari"} · ${localNode === true ? "Local node" : localNode === false ? "Remote node" : "Node location unknown"}</h3>
-        <p class="sync-headline">${progress === null ? "Progress unknown" : `${progress}%`} · ${eta === 0 ? "Sync complete" : eta === null ? "Estimate unavailable" : `Roughly ${duration(eta)} left`}</p>
+        <p class="sync-headline">${unread ? "Node not read: progress unavailable" : `${progress === null ? "Progress unknown" : `${progress}%`} · ${eta === 0 ? "Sync complete" : eta === null ? "Estimate unavailable" : `Roughly ${duration(eta)} left`}`}</p>
         <progress max="100" value=${progress ?? undefined} aria-label=${`${name} sync progress`}></progress>
         <dl><dt>Reachability</dt><dd>${verdict(node.reachable, "Reachable", "Unreachable")}</dd>
           <dt>Synchronization</dt><dd>${verdict(node.synced, "Synced", "Not synced")}</dd>

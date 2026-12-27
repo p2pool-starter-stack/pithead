@@ -580,7 +580,8 @@ derived thing on the appliance. The worker appears in the dashboard's Workers Al
 miner's own API is enabled on loopback port 8081 with a token pithead mints and keeps, and the
 dashboard probes it there; the proxy reports the miner from the Docker bridge gateway, so that
 row is matched by the miner's name and gateway source, shown as "this machine", and never
-adopted. If the API does not answer, the row says "api unreachable". Apply
+adopted. A `local_miner` field in a rig's API reply is ignored: only that name-and-gateway
+match marks a row as this machine. If the API does not answer, the row says "api unreachable". Apply
 starts or stops the built-in miner without rebooting, even when this is the only setting changed.
 `up` also converges the built-in miner after starting the stack, including after a shell restore
 following config-reset and reboot. Boot-owned startup defers miner setup until after the A/B
