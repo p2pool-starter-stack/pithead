@@ -139,7 +139,8 @@ before=$(backup_count)
 stage=inject-disabled
 poison
 stage=observe-disabled
-deadline=$(($(date +%s) + 90 * 60))
+disabled_started=$(date +%s)
+deadline=$((disabled_started + 90 * 60))
 while [ "$(date +%s)" -lt "$deadline" ]; do
     if ! saturated "$data/state"; then
         [ "$(backup_count)" = "$before" ]
@@ -147,9 +148,14 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
     fi
     saturated "$data/state"
     [ "$(backup_count)" = "$before" ]
+    if find "$control/results" -maxdepth 1 -name '*.json' -type f -exec \
+        jq -e --argjson started "$disabled_started" 'select((.action == "tor-newnym" or .action == "tor-dropguards" or .action == "tor-recover") and .status == "applied" and .ts >= $started)' {} \; 2>/dev/null |
+        grep -E 'tor-(newnym|dropguards|recover)' >/dev/null; then
+        false
+    fi
     sleep 30
 done
-echo 'PASS: auto-heal off preserves saturated state throughout the full recovery window (#3118)'
+echo 'PASS: auto-heal off applies no healing to a saturated history throughout the full recovery window (#3118)'
 : >"$work/alerts.jsonl"
 stage=reset-tor
 reset_tor

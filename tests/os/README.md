@@ -117,7 +117,9 @@ The opt-in `tor-heal-saturated` phase provisions its own local-node guest and po
 file with a saturated circuit-build history (every build abandoned, no completed observation). Tor
 0.4.9 repairs such a history when it loads it and rewrites the file on every clean exit (#4122), so
 the guest disables Tor's network and re-writes the history until it survives three checks. With
-auto-heal off it must stay saturated for 90 minutes with no state backup. With auto-heal on, the
+auto-heal off, 90 minutes must pass with no state backup and no applied NEWNYM, guard rotation or
+state reset; the guest writes the history again whenever Tor rewrites it, so this leg does not show
+that the history survives on its own. With auto-heal on, the
 saturation alert must arrive within 25 minutes; after two applied NEWNYM or guard-rotation results
 the guest stops Tor, writes the history again and requires the host state reset, a backup holding
 the saturated history, a new state that is not saturated, unchanged onion keys, a healthy Tor and

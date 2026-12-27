@@ -69,7 +69,6 @@ STUB
     work="$work/reset-verdict" control="$work/control" data="$work/data" before=0
     mkdir -p "$work" "$control" "$data"
     printf '100\n' >"$control/tor-recovery-at"
-    printf 'key\n' >"$work/identities"
     identities() { echo key; }
     docker() { return 0; }
     sleep() { echo "$(($(cat "$work/clock") + 30))" >"$work/clock"; }
@@ -83,6 +82,7 @@ STUB
     reset='{"text":"Tor heal reset circuit state and guards through tor-recover;"}'
     poisoned() { printf 'CircuitBuildAbandonedCount 1000\nTotalBuildTimes 1000\n'; }
     verdict() {
+        echo key >"$work/identities"
         printf 'TotalBuildTimes 5\n' >"$data/state"
         poisoned >"$data/state.backup.100"
         printf '%s\n' "$alerted" "$reset" >"$work/alerts.jsonl"
@@ -91,7 +91,7 @@ STUB
         bash -e "$work/verdict.sh"
     }
     verdict >/dev/null
-    for broken in 'poisoned >"$data/state"' ': >"$data/state.backup.100"' 'rm "$data/state.backup.100"' \
+    for broken in 'poisoned >"$data/state"' ': >"$data/state"' 'echo other >"$work/identities"' ': >"$data/state.backup.100"' 'rm "$data/state.backup.100"' \
         'printf "%s\n" "$alerted" >"$work/alerts.jsonl"' 'printf "%s\n" "$reset" >"$work/alerts.jsonl"' \
         'printf "%s\n" "$alerted" "$reset" "$reset" >"$work/alerts.jsonl"'; do
         if verdict "$broken" >/dev/null 2>&1; then
@@ -99,6 +99,40 @@ STUB
             exit 1
         fi
     done
+)
+
+(
+    work="$work/observe-disabled" control="$work/control" data="$work/data" before=0
+    mkdir -p "$work" "$control/results" "$data"
+    date() { cat "$work/clock"; }
+    sleep() { echo "$(($(cat "$work/clock") + 1800))" >"$work/clock"; }
+    backup_count() { find "$data" -name 'state.backup.*' | wc -l | tr -d ' '; }
+    eval "$(sed -n '/^saturated() {/,/^}/p;/^write_poison() {/,/^}/p' "$guest")"
+    export -f date sleep backup_count saturated write_poison
+    export work control data before
+    sed -n '/^stage=observe-disabled/,/^echo .PASS: auto-heal off/p' "$guest" >"$work/disabled.sh"
+    observe() {
+        rm -f "$control/results"/*.json "$data"/state.backup.*
+        : >"$work/original-state"
+        write_poison
+        echo 1000 >"$work/clock"
+        eval "${1:-:}"
+        bash -e "$work/disabled.sh"
+    }
+    observe >/dev/null
+    observe 'printf "TotalBuildTimes 5\n" >"$data/state"' >/dev/null
+    observe 'printf "{\"status\":\"rejected\",\"action\":\"tor-newnym\",\"ts\":1001}\n" >"$control/results/a.json"' >/dev/null
+    observe 'printf "{\"status\":\"applied\",\"action\":\"tor-newnym\",\"ts\":999}\n" >"$control/results/a.json"' >/dev/null
+    for action in tor-newnym tor-dropguards tor-recover; do
+        if observe "printf '{\"status\":\"applied\",\"action\":\"$action\",\"ts\":1001}\\n' >\"\$control/results/a.json\"" >/dev/null 2>&1; then
+            echo "auto-heal off accepted an applied $action" >&2
+            exit 1
+        fi
+    done
+    if observe ': >"$data/state.backup.1"' >/dev/null 2>&1; then
+        echo 'auto-heal off accepted a state backup' >&2
+        exit 1
+    fi
 )
 
 restore_case() (

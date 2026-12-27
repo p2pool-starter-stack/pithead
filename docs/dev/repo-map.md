@@ -553,7 +553,7 @@ The opt-in KVM `tor-heal` phase streams `tor-heal-guest.sh` into an isolated gue
 to prove No login egress recovery through host NEWNYM and the host state reset,
 plus auto-heal off and unrelated-request rejection with production timers. The
 opt-in KVM `tor-heal-saturated` phase streams `tor-heal-saturated-guest.sh` into its own guest to
-prove the same heal resets a saturated circuit-build history, and that auto-heal off leaves it. The
+prove the same heal resets a saturated circuit-build history, and that auto-heal off applies no healing to it. The
 opt-in KVM `tor-heal-exhausted` phase streams `tor-heal-exhausted-guest.sh` into its own guest
 to prove a spent NEWNYM budget still reaches the state reset on an unsaturated history. The opt-in
 KVM `tor-heal-dropcells` phase streams `tor-heal-dropcells-guest.sh` into its own guest to prove the
