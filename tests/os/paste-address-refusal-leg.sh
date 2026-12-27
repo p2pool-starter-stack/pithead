@@ -1,6 +1,4 @@
 # shellcheck shell=bash
-# shellcheck source=tests/os/lib/redact-addr.sh
-source "${BASH_SOURCE[0]%/*}/lib/redact-addr.sh"
 paste_refusal_verdict() {
     printf '%s' "$1" | jq -e --arg address "$2" --arg fragment "$3" '
         .stage == "setup" and (.error | type == "string" and contains($fragment)) and
@@ -9,15 +7,19 @@ paste_refusal_verdict() {
 paste_handoff_not_ready() {
     [ "$1" = 404 ] && printf '%s' "$2" | jq -e 'type == "object" and keys == ["error"] and .error == "not ready"' >/dev/null 2>&1
 }
+paste_http_status() {
+    if [[ $1 =~ ^[0-9]{3}$ ]]; then printf '%s' "$1"; else printf 'none'; fi
+}
 paste_refusal_diag() {
     local stage error
     stage=$(printf '%s' "$1" | jq -r '.stage | select(IN("setup", "failed", "handoff", "done", "installer", "installing"))' 2>/dev/null) || stage=""
-    [ -n "$stage" ] || stage=unknown
-    error=$(printf '%s' "$1" | jq -r '.error | strings' 2>/dev/null | LC_ALL=C tr -c '[:print:]' ' ' | os_redact_addr | cut -c1-160)
-    printf 'stage=%s error=%s' "$stage" "$error"
+    [[ $stage =~ ^[a-z]+$ ]] || stage=unknown
+    error=$(printf '%s' "$1" | jq -r --arg fragment "$3" 'if (.error // "") == "" then "none" elif (.error | type == "string" and contains($fragment)) then "expected" else "other" end' 2>/dev/null) || error=unreadable
+    [[ $error =~ ^(none|expected|other)$ ]] || error=unreadable
+    printf 'HTTP %s, stage=%s, explanation=%s' "$(paste_http_status "$2")" "$stage" "$error"
 }
 provision_paste_refusal() {
-    local ip="$1" jar="$2" label="$3" address="$4" fragment="$5" cfg code state="" deadline reply hcode hbody tries=0
+    local ip="$1" jar="$2" label="$3" address="$4" fragment="$5" cfg code state="" shttp="" deadline reply hcode hbody tries=0
     wizard_state_poll "$ip" "$jar" '.config // empty' || {
         bad "paste leg: no served config to submit $label ($WIZ_STATE_WHY) (#4352)"
         return 1
@@ -34,24 +36,26 @@ provision_paste_refusal() {
         sleep 3
     done
     [ "$code" = 200 ] || {
-        bad "paste leg: the wizard did not accept $label for the host to judge (HTTP ${code:-none}) (#4352)"
+        bad "paste leg: the wizard did not accept $label for the host to judge (HTTP $(paste_http_status "$code")) (#4352)"
         return 1
     }
     deadline=$(($(date +%s) + 120))
     while [ "$(date +%s)" -lt "$deadline" ]; do
-        state=$(curl -sSk -b "$jar" -m 5 "https://$ip/api/wizard-state" 2>/dev/null)
-        paste_refusal_verdict "$state" "$address" "$fragment" && break
+        reply=$(curl -sSk -b "$jar" -m 5 -w '\n%{http_code}' "https://$ip/api/wizard-state" 2>/dev/null) || reply=""
+        shttp=${reply##*$'\n'}
+        state=${reply%$'\n'*}
+        [ "$shttp" = 200 ] && paste_refusal_verdict "$state" "$address" "$fragment" && break
         sleep 3
     done
-    if ! paste_refusal_verdict "$state" "$address" "$fragment"; then
-        bad "paste leg: $label was not refused with the expected explanation ($(paste_refusal_diag "$state")) (#4352)"
+    if [ "$shttp" != 200 ] || ! paste_refusal_verdict "$state" "$address" "$fragment"; then
+        bad "paste leg: $label was not refused with the expected explanation ($(paste_refusal_diag "$state" "$shttp" "$fragment")) (#4352)"
         return 1
     fi
     reply=$(curl -sSk -b "$jar" -m 5 -w '\n%{http_code}' "https://$ip/api/handoff" 2>/dev/null) || reply=""
     hcode=${reply##*$'\n'}
     hbody=${reply%$'\n'*}
     paste_handoff_not_ready "$hcode" "$hbody" || {
-        bad "paste leg: after refusing $label the authenticated handoff read did not answer 404 not ready (HTTP ${hcode:-none}) (#4352)"
+        bad "paste leg: after refusing $label the authenticated handoff read did not answer 404 not ready (HTTP $(paste_http_status "$hcode")) (#4352)"
         return 1
     }
     if _ssh 'test ! -e /data/pithead/config.json'; then

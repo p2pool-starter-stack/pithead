@@ -24,28 +24,35 @@ rollback_verdict_check() {
 }
 
 rollback_banner_served() {
-    local deadline=$(($(date +%s) + ${3:-0}))
+    local deadline=$(($(date +%s) + ${2:-0}))
     while :; do
-        curl -sSk -u "$2" -m 20 "https://$1/static/system/osverdict.mjs" 2>/dev/null | grep -qF 'Blocked by: ' && return 0
+        dashboard_curl -sSk -m 20 "https://$1/static/system/osverdict.mjs" 2>/dev/null | grep -F 'Blocked by: ' >/dev/null && return 0
         [ "$(date +%s)" -lt "$deadline" ] || return 1
         sleep 10
     done
 }
 
+_rollback_evidence_read() {
+    local left=$(($1 - SECONDS)) rc
+    printf '\n== %s\n' "$2"
+    [ "$left" -gt 0 ] || {
+        echo 'not collected: the evidence deadline has passed'
+        return 0
+    }
+    [ "$left" -le 60 ] || left=60
+    SSH_TIMEOUT="$left" _ssh "$3" 2>&1 | os_redact_addr
+    rc=${PIPESTATUS[0]}
+    [ "$rc" != 124 ] || printf '\nread stopped after %ss\n' "$left"
+}
+
 rollback_evidence() {
-    local dest="$1"
+    local dest="$1" deadline=$((SECONDS + ${ROLLBACK_EVIDENCE_TIMEOUT:-180}))
     {
-        echo "== verdict"
-        _ssh "cat /data/pithead/data/control/results/os-update-state.json" 2>&1 | os_redact_addr_lines
-        echo "== in-flight"
-        _ssh "cat /data/pithead/data/os-update/in-flight.json" 2>&1 | os_redact_addr_lines
-        echo "== grubenv"
-        _ssh "grub-editenv /boot/efi/grub/grubenv list" 2>&1 | os_redact_addr_lines
-        echo "== doctor"
-        _ssh "cd /data/pithead && PITHEAD_ENGINE=podman ./pithead doctor --json" 2>&1 | os_redact_addr_lines
-        echo "== pithead-boot journal (previous boot)"
-        _ssh "journalctl -u pithead-boot -b -1 -o short-iso --no-pager" 2>&1 | os_redact_addr_lines
-        echo "== pithead-boot journal (this boot)"
-        _ssh "journalctl -u pithead-boot -b 0 -o short-iso --no-pager" 2>&1 | os_redact_addr_lines
+        _rollback_evidence_read "$deadline" "verdict" "cat /data/pithead/data/control/results/os-update-state.json"
+        _rollback_evidence_read "$deadline" "in-flight" "cat /data/pithead/data/os-update/in-flight.json"
+        _rollback_evidence_read "$deadline" "grubenv" "grub-editenv /boot/efi/grub/grubenv list"
+        _rollback_evidence_read "$deadline" "pithead-boot journal (previous boot)" "journalctl -u pithead-boot -b -1 -o short-iso --no-pager"
+        _rollback_evidence_read "$deadline" "pithead-boot journal (this boot)" "journalctl -u pithead-boot -b 0 -o short-iso --no-pager"
+        _rollback_evidence_read "$deadline" "doctor" "cd /data/pithead && PITHEAD_ENGINE=podman ./pithead doctor --json"
     } >"$dest" 2>&1 || true
 }

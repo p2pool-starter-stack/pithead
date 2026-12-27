@@ -45,7 +45,7 @@ curl() {
         [ "$handoff_reply" != unreadable ] || return 7
         printf '%s\n%s' "$handoff_reply" "$handoff_code"
         ;;
-    *wizard-state*) printf '%s' "$refused" ;;
+    *wizard-state*) printf '%s\n%s' "$refused" "$state_code" ;;
     *) fail "unexpected curl: $*" ;;
     esac
 }
@@ -63,7 +63,7 @@ flow_case() {
     [ "$rc" = "$1" ] || fail "$2: returned $rc, expected $1: $(cat "$scratch/out")"
     printf 'PASS: %s\n' "$2"
 }
-submit_code=200 handoff_reply='{"error":"not ready"}' handoff_code=404 config_exists=0
+state_code=200 submit_code=200 handoff_reply='{"error":"not ready"}' handoff_code=404 config_exists=0
 flow_case 0 'a refused paste with nothing provisioned'
 submit_code=500
 flow_case 1 'a submit the wizard did not accept'
@@ -90,11 +90,28 @@ flow_case 1 'a submit that stays in conflict'
 submit_code=200 refused=$(jq -nc --arg address "$sub" '{stage:"setup\nFORGED: injected",error:"line one\nFORGED: line two\r\u001b[31m",config:{monero:{wallet_address:$address}}}')
 flow_case 1 'a refusal with a multiline stage and error'
 [ "$(grep -c '' "$scratch/out")" = 1 ] || fail "a multiline stage or error produced more than one log line: $(cat "$scratch/out")"
-grep -q 'stage=unknown error=line one FORGED: line two' "$scratch/out" || fail "the stage was not fixed or the error not flattened: $(cat "$scratch/out")"
-! grep -q $'\x1b' "$scratch/out" || fail 'a terminal control reached the log'
-printf 'PASS: an unrecognised stage prints as unknown and the error prints as one bounded line\n'
-long=$(jq -nc --arg e "$(printf 'x%.0s' $(seq 400))" '{stage:"setup",error:$e}')
-[ "$(paste_refusal_diag "$long" | wc -c)" -le 190 ] || fail 'a long error was not bounded'
-printf 'PASS: a long error is bounded\n'
-case "$(paste_refusal_diag '{"stage":"done","error":""}')" in 'stage=done error='*) ;; *) false ;; esac || fail 'a provisioned stage was hidden as unknown'
-printf 'PASS: a provisioned wizard prints its done stage\n'
+grep -q '(HTTP 200, stage=unknown, explanation=other)' "$scratch/out" || fail "the failure line was not the fixed fields: $(cat "$scratch/out")"
+! grep -qE $'\x1b|FORGED' "$scratch/out" || fail "response text reached the log: $(cat "$scratch/out")"
+printf 'PASS: an unrecognised stage and error print as fixed words\n'
+diag_case() {
+    [ "$(paste_refusal_diag "$2" "$3" 'SUBADDRESS')" = "$1" ] || fail "$4: $(paste_refusal_diag "$2" "$3" 'SUBADDRESS')"
+    printf 'PASS: %s\n' "$4"
+}
+diag_case 'HTTP 200, stage=done, explanation=none' '{"stage":"done","error":""}' 200 'a provisioned wizard prints its done stage'
+diag_case 'HTTP 200, stage=setup, explanation=expected' '{"stage":"setup","error":"a SUBADDRESS"}' 200 'an answer that was not kept is told apart from a missing explanation'
+diag_case 'HTTP none, stage=unknown, explanation=unreadable' '<html>' 'password=x' 'an unreadable reply prints no response text'
+secret=synthetic-pw-7f3a
+refused=$(state setup "cannot reach http://operator:$secret@node.invalid:18081" "$sub")
+flow_case 1 'a refusal whose error carries URL userinfo'
+! grep -qE "$secret|operator|node.invalid" "$scratch/out" || fail "URL userinfo reached the log: $(cat "$scratch/out")"
+refused=$good state_code=500
+flow_case 1 'an explanation served with a server error'
+grep -q 'HTTP 500' "$scratch/out" || fail "the status was not named: $(cat "$scratch/out")"
+eval "$(sed -n '/^wizard_state_poll() {/,/^}/p' "$HERE/provision-browser-submit.sh")"
+state_code=200
+for refused in "{\"password\":\"$secret\"}" "$secret <html>"; do
+    flow_case 1 'a wizard state with no config that carries a password'
+    grep -q 'http=200 curl=0' "$scratch/out" || fail "the failed read was not named: $(cat "$scratch/out")"
+    ! grep -qE "$secret|password" "$scratch/out" || fail "a response prefix reached the log: $(cat "$scratch/out")"
+done
+printf 'PASS: no failure line prints a credential from a response\n'

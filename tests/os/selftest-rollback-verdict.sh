@@ -30,15 +30,15 @@ for bad_flag in '{"to":"2.0.2"}' '{"blocking":[]}' '{"blocking":["doctor: x"]}' 
     fi
 done
 
-curl() { printf '%s' "$served"; }
+dashboard_curl() { printf '%s' "$served"; }
 served='text Blocked by: text'
-rollback_banner_served 192.0.2.1 u:p
+rollback_banner_served 192.0.2.1
 served='return "no cause named";'
-if rollback_banner_served 192.0.2.1 u:p; then
+if rollback_banner_served 192.0.2.1; then
     echo "banner module without Blocked by accepted" >&2
     exit 1
 fi
-unset -f curl
+unset -f dashboard_curl
 
 _ssh() { printf 'out(%s)\n' "$1"; }
 dest=$(mktemp)
@@ -59,4 +59,15 @@ for want in \
         exit 1
     }
 done
+_ssh() { timeout "$SSH_TIMEOUT" sleep 60; }
+started=$SECONDS
+ROLLBACK_EVIDENCE_TIMEOUT=2 rollback_evidence "$dest"
+[ $((SECONDS - started)) -le 10 ] || {
+    echo "a stalled guest held failure collection for $((SECONDS - started))s" >&2
+    exit 1
+}
+grep -qF 'read stopped after 2s' "$dest" && [ "$(grep -c 'not collected: the evidence deadline has passed' "$dest")" -ge 4 ] || {
+    echo "a stalled read or an uncollected section was not named: $(cat "$dest")" >&2
+    exit 1
+}
 echo "rollback verdict helpers: ok"

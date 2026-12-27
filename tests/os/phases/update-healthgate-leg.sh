@@ -100,7 +100,7 @@ _update_healthgate_leg_body() {
     healthgate_serial_progress_seen "$SERIAL" "$fserial_mark" || serial_rc=$?
     case "$serial_rc" in
     0) ok "leg 5: the fault boot's serial console reports health-gate progress and automatic update fallback (#2436, #3203)" ;;
-    2) bad "leg 5: the fault boot's serial console log could not be read from its mark, so the gate wait's console was not judged (#2436, #3203)" ;;
+    2) bad "leg 5: the serial console log could not be read from its mark or does not show the system start of both the fault boot and the fallback boot, so the gate wait's console was not judged (#2436, #3203)" ;;
     *) bad "leg 5: the fault boot's serial console has no line carrying both the health-gate progress and the automatic update fallback text during the gate wait (#2436, #3203)" ;;
     esac
     if _ssh "journalctl -u pithead-boot -b -1 2>/dev/null | grep -F 'Pithead is still starting (' | grep -F 'of about 16 minutes). Leave it powered on: if an update never becomes healthy, the machine goes back to the previous version by itself.' >/dev/null"; then
@@ -121,7 +121,7 @@ _update_healthgate_leg_body() {
         bad "leg 5: in-flight record after the fallback: $out"
     fi
     # shellcheck disable=SC2154
-    if rollback_banner_served "$ip" "$DASH_USER:$DASH_PASS" 300; then
+    if rollback_banner_served "$ip" 300; then
         ok "leg 5: the dashboard serves a banner that names the blocking check ('Blocked by:')"
     else
         bad "leg 5: the served banner module has no 'Blocked by:' cause"
@@ -167,6 +167,7 @@ phase_update_healthgate_leg() {
         rollback_evidence "$SERIAL.legF-evidence"
         info "leg F failure evidence (boot journal, verdict, grubenv, doctor) kept at $SERIAL.legF-evidence"
         bash scripts/sanitize-test-log.sh --lines 200 "$SERIAL.legF-evidence"
+        [ ! -s "$SERIAL.legF-private" ] || info "leg F raw diagnostics kept on the bench at $SERIAL.legF-private, not printed"
     fi
     phase_update_signing_legs
     phase_update_wedged_tor_legs
