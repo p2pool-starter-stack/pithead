@@ -1,42 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Sourced by tests/stack/run.sh.
-#
-# Left behind, code-checked (not markers):
-# - The "xmrig-proxy entrypoint: unset password appends no flag" assertion sitting inside
-#   "rotate-secrets failure path" (#378) is a side-effect check of THAT test group, not this
-#   domain — it stays with it, and that group now lives in test-secrets.sh.
-# - The per-worker token-mask pair ("per-worker token mask + host-side restore", legacy
-#   workers.list[], #172/#679/#506 — the 1.x alias is gone) was a NAMED leave-behind here,
-#   deferred to a future $C-sandbox-cluster pass. It has since moved to test-worker-config.sh,
-#   and the control-core cluster it was waiting on was cut into test-control-core.sh by #1105
-#   R12 — so this bullet survives only for the episode below, and for the RETRACTION of it.
-#   RETRACTED (#1105 R12): the mechanism this bullet gave for that episode does NOT reproduce
-#   at the tip. It claimed `./pithead apply -y` on a fresh sandbox writes into
-#   $C/data/control/results/, so a re-derived $C leaked extra result files into the directory a
-#   later malformed-id assertion counts. Four independent re-derivations agree it cannot: every
-#   control_write_result call sits on the run-pending/upgrade/verb/backup paths and none on
-#   apply; the only apply-path write into results/ is os_state_write inside
-#   prepare_control_dirs, gated behind is_appliance(); is_appliance() needs PITHEAD_APPLIANCE=1
-#   or both /etc/rauc/system.conf and /usr/local/sbin/pithead-install, which no sandbox run has;
-#   and lib.sh control_config() writes only $C/config.json. THE RED WAS REAL — the attempt did
-#   take the suite to 2901/1 — but it was never committed, so no tree can settle WHY, and no
-#   replacement mechanism is guessed here in place of the refuted one. The RULE it was cited for
-#   — a pure consumer of the control sandbox must not build a second one — rests on its own
-#   evidence, argued in test-control-core.sh and in the consumer domains own headers.
-#
-# Re-derivations:
-# - $V / $WALLET: lib.sh's build_val_sandbox() sets both; the "config validation" black-box calls
-#   it once, ahead of the stratum/xmrig/miner-announce sections below that read them — that
-#   section lives in test-config.sh, sourced ahead of this file (a generic multi-field validator,
-#   not rig-specific). build_val_sandbox() is idempotent (a fixed $SANDBOX/val path, mkdir -p,
-#   template copies), so calling it again here is a safe no-op re-affirm as currently sourced.
-# - $DOCKER_LOG: the "apply preserves secrets + propagates" black-box sets it ($V/docker.log); it lives
-#   in test-secrets.sh, sourced ahead of this file (a generic multi-key regression, not rig-specific).
-# - The worker-config/worker-upgrade verbs below need no control-sandbox re-derivation at all:
-#   each case builds its own throwaway dir under $SANDBOX and points PITHEAD_CONFIG_FILE at it,
-#   never touching $C — proven by exactly this after-proof once the token-mask pair above was
-#   pulled back out.
 build_val_sandbox
 DOCKER_LOG="$V/docker.log"
 
@@ -44,7 +7,7 @@ echo "== black-box: xmrig-proxy knobs (#152 stratum auth, #173 donate-level) =="
 # stratum_password "auto" generates + persists a stable secret and surfaces it for rigs; an explicit
 # proxy.donate_level propagates verbatim.
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini","stratum_password":"auto"}, "proxy":{"donate_level":1}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini","stratum_password":"auto"}, "proxy":{"donate_level":1}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && DOCKER_LOG="$DOCKER_LOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 sp1="$(run_sourced "$V" env_get_file "$V/.env" PROXY_STRATUM_PASSWORD)"
 case "$sp1" in ?*) ok "stratum_password auto generated a secret" ;; *) bad "stratum_password auto generated a secret" "got empty" ;; esac
@@ -94,7 +57,7 @@ assert_eq "stratum TLS off by default" "$(run_sourced "$V" env_get_file "$V/.env
 # STABLE across a second apply (the fingerprint is what every rig pins — regenerating it on each
 # apply would break every TLS rig).
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini","stratum_tls":true}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini","stratum_tls":true}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && DOCKER_LOG="$DOCKER_LOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_eq "stratum TLS renders true" "$(run_sourced "$V" env_get_file "$V/.env" PROXY_STRATUM_TLS)" "true"
 [ -f "$V/data/proxy-tls/cert.pem" ] && [ -f "$V/data/proxy-tls/key.pem" ] &&

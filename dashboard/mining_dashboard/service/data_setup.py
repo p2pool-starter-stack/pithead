@@ -1,5 +1,6 @@
 import logging
 import os
+from functools import partial
 
 from mining_dashboard.client.docker.docker_control import DockerControl
 from mining_dashboard.client.monero.monero_wallet_client import MoneroWalletClient
@@ -14,20 +15,23 @@ from mining_dashboard.config.config import (
     HASHRATE_DROP_THRESHOLD_PCT,
     NODE_STALE_AFTER_SEC,
     TARI_MODE,
+    TOR_SOCKS_PROXY,
     UPDATE_CHECK_INTERVAL,
     WORKER_FALLOFF_SEC,
     monero_is_local,
 )
-from mining_dashboard.config.config import (
-    OUTBOUND_TOR_PROXY as TOR_SOCKS_PROXY,
-)
 from mining_dashboard.service.data_helpers import (
     WorkerLifecycle,
 )
+from mining_dashboard.service.data_loop_watch import PollClock
 from mining_dashboard.service.health.degradation import DegradationMonitor
+from mining_dashboard.service.health.mining_guard import MiningGuard
 from mining_dashboard.service.health.monero_backups import MoneroBackups
 from mining_dashboard.service.health.monero_health import MoneroChainHealth
+from mining_dashboard.service.health.monerod_redial import MonerodRedial, MonerodRestartBudget
+from mining_dashboard.service.health.node_alert import tor_heal_status
 from mining_dashboard.service.health.node_health import NodeHealthMonitor
+from mining_dashboard.service.health.p2pool_heal import P2PoolPeerHealer
 from mining_dashboard.service.health.tari_health import TariChainHealth
 from mining_dashboard.service.health.tor_heal import TorEgressHealer
 from mining_dashboard.service.health.update_checker import GitHubReleaseClient, UpdateChecker
@@ -36,6 +40,7 @@ from mining_dashboard.service.notify.alert_service import AlertService
 from mining_dashboard.service.notify.healthchecks import HealthchecksClient
 from mining_dashboard.service.sync_status import SyncStatus
 from mining_dashboard.service.worker_probe import WorkerProber
+from mining_dashboard.service.workers.worker_identity import RigIdentityTracker
 from mining_dashboard.service.xvb.price_feed import CoinGeckoClient, PriceFeed
 
 logger = logging.getLogger("DataService")
@@ -81,6 +86,7 @@ class DataSetupMixin:
         self._last_proxy_workers = []
         self._last_proxy_workers_at = None
         self._prober = WorkerProber()
+        self._identity = RigIdentityTracker()
         # Share-health delta baseline (#116): the previous poll's cumulative proxy /summary
         # totals; None until the first poll seeds it (and again after a counter reset).
         self._last_share_totals = None
@@ -153,9 +159,11 @@ class DataSetupMixin:
         }
 
         self.docker_control = DockerControl()
+        self.poll_clock = PollClock(waited=self.docker_control.lock_waited)
         self.monero_health = NodeHealthMonitor()
         self.monero_backups = MoneroBackups()
         self.monero_pool_health = NodeHealthMonitor()
+        self.monero_on_backup = False
         self.tari_health = NodeHealthMonitor(
             down_after=TARI_NODE_DOWN_AFTER_SEC, ever_up=TARI_MODE != "off"
         )
@@ -175,7 +183,9 @@ class DataSetupMixin:
         # Healthchecks.io dead-man's switch (Issue #79). Disabled by default — when off this is
         # a no-op. When on, each cycle pings a unique URL; the alert fires externally on the
         # *absence* of a ping, so it survives a host death the in-stack notifier can't report.
-        self.healthchecks = HealthchecksClient.from_config()
+        self.healthchecks = HealthchecksClient.from_config(
+            record_failure=self.state_manager.record_ping_failure
+        )
 
         # Auto-transition a clearnet initial-sync node back to Tor once it's synced (#234). Reuses
         # the same docker control proxy as the #31 failover (start/stop only). on_transition surfaces
@@ -205,13 +215,27 @@ class DataSetupMixin:
         # restarts) unless enabled. Reuses the #31 docker-control proxy (start/stop only)
         # to restart tor when clearnet egress is stuck on a failing guard; the recovery
         # note rides the Telegram notifier, which works again exactly when the heal worked.
+        self.monerod_budget = MonerodRestartBudget()
         self.tor_healer = TorEgressHealer(
-            self.docker_control, notify=self.alert_service.tor_heal_alert
+            self.docker_control,
+            notify=self.alert_service.tor_heal_alert,
+            ping_failing_since=lambda: self.healthchecks.failing_since,
+            monerod_budget=self.monerod_budget,
+        )
+        self.monerod_redial = MonerodRedial(
+            self.docker_control,
+            audit=self._audit_monerod_restart,
+            enabled=monero_is_local(),
+            budget=self.monerod_budget,
         )
         # Tari chain health (#2464): a live, reachable node that stopped following the chain (stale
         # tip, no peers, behind the explorer). Detection and alert only; the alert rides the same
         # always-on sender as the tor-heal note.
         self.tari_chain = TariChainHealth(notify=self.alert_service.tor_heal_alert)
+        self.p2pool_healer = P2PoolPeerHealer(
+            self.docker_control,
+            audit=partial(self._record_audit_event, "p2pool-heal", "p2pool-heal"),
+        )
         # Hashrate-degradation detector (Issue #99): flags a sustained total-hashrate drop and its
         # recovery. Runs every cycle (cheap, self-contained EMA baseline) so it can mark the chart
         # even with Telegram off; a loss also drives a hashrate_loss alert.
@@ -222,6 +246,7 @@ class DataSetupMixin:
         # True while we've stopped the proxy to reject workers. Persisted in the snapshot so
         # a dashboard restart mid-outage still readmits workers once the node recovers.
         self.workers_rejected = False
+        self.mining_guard = MiningGuard()
 
         # Hold the miner (p2pool + xmrig-proxy) until the required chain(s) finish syncing
         # (Issue #35). One-way latch: `miner_released` flips True the first time the gate is
@@ -258,11 +283,14 @@ class DataSetupMixin:
             self.miner_released = bool(self.latest_data.get("miner_released", False))
         self._restore_sync_gate()
 
+    async def _audit_monerod_restart(self, reason, status):
+        await self._record_audit_event(
+            "health", "monerod-redial", "restart", status, f"monerod {reason}"
+        )
+
     def _observe_monero(self, monero_sync):
-        """Attach the monerod peers-and-tip verdict (#2499) as ``monero_sync["health"]`` for the
-        card, /api/state, doctor and the alert edges. A remote node gets the "peers not visible"
-        verdict: its peer set is not ours to judge."""
         monero_sync["health"] = self.monero_chain.observe(monero_sync, local=monero_is_local())
+        self.latest_data["tor_heal"] = tor_heal_status(self.tor_healer)
 
     async def _observe_tari(self, tari_client, tari_sync):
         """One cycle of Tari health: the debounced node-down flag (#31), returned, and the chain

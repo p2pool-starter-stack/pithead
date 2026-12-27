@@ -5,7 +5,7 @@ from mining_dashboard.web.server import create_app
 from mining_dashboard.wizard import server as wizard
 from tests.web._server_support import StateManager
 
-UI_PATHS = ("/", "/static/dashboard.css", "/ui-preview")
+UI_PATHS = ("/", "/login", "/static/dashboard.css", "/ui-preview")
 DATA_PATHS = ("/api/state", "/metrics", "/api/miner-connection", "/api/xvb-standby", "/api/access")
 CONTROL_PATHS = ("/api/config", "/api/audit")
 

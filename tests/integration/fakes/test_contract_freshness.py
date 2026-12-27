@@ -20,6 +20,7 @@ The pin is a full sha, so content-at-ref is immutable: this answer only changes 
 import os
 import pathlib
 import re
+import time
 
 import pytest
 import requests
@@ -46,12 +47,18 @@ def _baked_ref():
 
 
 def _get(url):
-    """One retry. A single transient failure must not red a PR; a producer that is genuinely
-    unreachable still must, so the second exception propagates to the caller untouched."""
-    try:
-        return requests.get(url, timeout=15)
-    except requests.RequestException:
-        return requests.get(url, timeout=15)
+    for attempt in range(2):
+        try:
+            resp = requests.get(url, timeout=15)
+        except requests.RequestException:
+            if attempt:
+                raise
+        else:
+            if resp.status_code != 429 and resp.status_code < 500:
+                return resp
+        if attempt:
+            return resp
+        time.sleep(1)
 
 
 def test_vendored_contract_bytes_match_the_producer_at_the_baked_ref():
@@ -106,3 +113,113 @@ def test_vendored_contract_bytes_match_the_producer_at_the_baked_ref():
             f"that ref and update PROVENANCE. Until then every contract assertion in this directory "
             f"is measured against a wire shape no rig sends (#1426)."
         )
+
+
+_URL = "https://example.invalid/contract.json"
+_OUTCOMES = (pytest.fail.Exception, pytest.skip.Exception)
+
+
+class _StubResponse:
+    def __init__(self, status_code, content=b""):
+        self.status_code = status_code
+        self.content = content
+
+
+def _stub_requests_get(monkeypatch, responses):
+    calls = []
+
+    def fake_get(url, timeout=None):
+        calls.append(url)
+        response = responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    monkeypatch.setattr(requests, "get", fake_get)
+    monkeypatch.setattr(time, "sleep", calls.append)
+    return calls
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+def test_get_retries_retryable_status_then_returns_200(monkeypatch, status):
+    calls = _stub_requests_get(monkeypatch, [_StubResponse(status), _StubResponse(200, b"payload")])
+    resp = _get(_URL)
+    assert resp.status_code == 200
+    assert resp.content == b"payload"
+    assert calls == [_URL, 1, _URL]
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_get_persistent_retryable_status_returns_after_one_retry(monkeypatch, status):
+    calls = _stub_requests_get(monkeypatch, [_StubResponse(status), _StubResponse(status)])
+    resp = _get(_URL)
+    assert resp.status_code == status
+    assert calls == [_URL, 1, _URL]
+
+
+def test_get_retries_exception_then_returns_200(monkeypatch):
+    calls = _stub_requests_get(
+        monkeypatch,
+        [requests.ConnectionError("unreachable"), _StubResponse(200, b"payload")],
+    )
+    resp = _get(_URL)
+    assert resp.status_code == 200
+    assert calls == [_URL, 1, _URL]
+
+
+def test_get_persistent_exception_propagates_after_one_retry(monkeypatch):
+    calls = _stub_requests_get(
+        monkeypatch,
+        [requests.ConnectionError("unreachable"), requests.ConnectionError("unreachable")],
+    )
+    with pytest.raises(requests.ConnectionError):
+        _get(_URL)
+    assert calls == [_URL, 1, _URL]
+
+
+@pytest.mark.parametrize("status", [200, 403, 404])
+def test_get_does_not_retry_other_statuses(monkeypatch, status):
+    calls = _stub_requests_get(monkeypatch, [_StubResponse(status)])
+    resp = _get(_URL)
+    assert resp.status_code == status
+    assert calls == [_URL]
+
+
+def test_check_retries_transient_503_then_passes(monkeypatch):
+    responses = []
+    for name in _FILES:
+        responses.append(_StubResponse(503))
+        responses.append(_StubResponse(200, (_CONTRACT / name).read_bytes()))
+    calls = _stub_requests_get(monkeypatch, responses)
+    test_vendored_contract_bytes_match_the_producer_at_the_baked_ref()
+    assert len(calls) == 3 * len(_FILES)
+    assert calls[1::3] == [1] * len(_FILES)
+
+
+def test_check_persistent_503_fails_in_ci(monkeypatch):
+    monkeypatch.setenv("CI", "1")
+    _stub_requests_get(monkeypatch, [_StubResponse(503), _StubResponse(503)])
+    with pytest.raises(_OUTCOMES, match="could not verify") as caught:
+        test_vendored_contract_bytes_match_the_producer_at_the_baked_ref()
+    assert caught.type is pytest.fail.Exception
+
+
+def test_check_persistent_503_skips_locally(monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    _stub_requests_get(monkeypatch, [_StubResponse(503), _StubResponse(503)])
+    with pytest.raises(_OUTCOMES, match="could not verify") as caught:
+        test_vendored_contract_bytes_match_the_producer_at_the_baked_ref()
+    assert caught.type is pytest.skip.Exception
+
+
+def test_check_404_still_fails(monkeypatch):
+    _stub_requests_get(monkeypatch, [_StubResponse(404)])
+    with pytest.raises(AssertionError, match="does not serve"):
+        test_vendored_contract_bytes_match_the_producer_at_the_baked_ref()
+
+
+def test_check_mismatched_bytes_still_fail(monkeypatch):
+    _stub_requests_get(monkeypatch, [_StubResponse(200, b"stale")])
+    with pytest.raises(AssertionError, match="NOT what RigForge emits"):
+        test_vendored_contract_bytes_match_the_producer_at_the_baked_ref()
