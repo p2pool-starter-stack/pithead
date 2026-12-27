@@ -164,7 +164,7 @@ def compute_topology(
 
     host_route = CLEARNET if host_audit_loaded else UNKNOWN
     edges += [
-        edge("host-time-sync", "internet", host_route, "htpdate time sync", "egress"),
+        edge("host-time-sync", "internet", host_route, "NTP time sync", "egress"),
         edge("host-updates", "internet", host_route, "release + OS update fetches", "egress"),
         edge("host-containers", "internet", host_route, "container image pulls", "egress"),
     ]
