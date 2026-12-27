@@ -212,6 +212,36 @@ class TestTelemetryBackboneHooks:
         assert rows[0]["rate"] == 400.0
         assert rows[0]["source"] == "rig"
 
+    @pytest.mark.parametrize(
+        ("connection", "recorded"),
+        [
+            ({"pool": "192.168.1.5:3333", "uptime": 600}, [("rig", 3000.0)]),
+            ({"pool": "10.9.9.9:3333", "uptime": 600}, []),
+            ({"pool": "", "uptime": 0}, []),
+        ],
+        ids=["mining here", "on a backup pool", "not connected"],
+    )
+    async def test_worker_history_hook_leaves_a_gap_while_a_rig_mines_elsewhere(
+        self, monkeypatch, connection, recorded
+    ):
+        monkeypatch.setattr(ds_mod.mv, "local_stratum_hosts", lambda: {"192.168.1.5"})
+        svc, sm, proxy = self._svc()
+        worker_row = ["rig1", "10.0.0.1", 1, 0, 0, 0, 0, 0, 1.0, 2.0, 0, 0, 0]
+        proxy.get_workers.return_value = {"workers": [worker_row]}
+        proxy.get_summary.return_value = {"results": {}}
+        await self._run_one(
+            svc,
+            worker_stats={
+                "api_ok": True,
+                "kind": "mine",
+                "connection": connection,
+                "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "hashrate": {"total": [3100.0, 2900.0, 3000.0]},
+                "rigforge": {"version": "1.0.0"},
+            },
+        )
+        assert [(r["source"], r["rate"]) for r in sm.get_worker_history()] == recorded
+
     async def test_worker_history_hook_skips_offline_workers(self):
         svc, sm, proxy = self._svc()
         offline_row = ["rig1", "10.0.0.1", 0, 0, 0, 0, 0, 0, 1.0, 2.0, 0, 0, 0]  # connections=0

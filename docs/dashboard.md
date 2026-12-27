@@ -829,8 +829,9 @@ not recorded** for a sample stored before sources were kept, which plots its rec
 range long enough that one point averages several samples, the point is rig-reported only when
 every sample was, proxy (approximate) when any was the proxy's, and source not recorded otherwise.
 A connection too young to fill that window plots its ~1-minute reading instead of a bogus zero. The
-dashboard takes no sample while a rig is offline; two or more capture cycles without a sample leave
-a gap in the line rather than a false 0. There's no averaging-window toggle here (unlike the
+dashboard takes no sample while a rig is offline, or while the rig's own report puts it on a backup
+pool or on no pool at all; two or more capture cycles without a sample leave a gap in the line
+rather than a false 0. There's no averaging-window toggle here (unlike the
 [main chart](#hashrate-chart)) — each sample stores one recorded value.
 Every config apply and rig upgrade in the change history below also marks the chart, so a step in
 the line has a visible cause; hover a marker for what changed. A rejected or rolled-back attempt

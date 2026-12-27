@@ -53,6 +53,7 @@ from mining_dashboard.helper.utils import (
     shares_in_pplns_window,
 )
 from mining_dashboard.service import audit_service, payout_sync
+from mining_dashboard.service import mining_verdict as mv
 from mining_dashboard.service.data_audit import (
     _RIG_EDIT_CAP_PER_HOUR,
     _RIG_EDIT_WINDOW_SEC,
@@ -557,7 +558,7 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                         worker_rows = [
                             _worker_history_row(w, now_ts)
                             for w in final_workers
-                            if w.get("status") == "online"
+                            if w.get("status") == "online" and not mv.mines_elsewhere(w)
                         ]
                         if worker_rows:
                             await asyncio.to_thread(
