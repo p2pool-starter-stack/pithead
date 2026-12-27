@@ -74,12 +74,22 @@ planted=PLANTED7f3a
 address=4$(printf 'A%.0s' {1..79})
 for cut in 124 255; do
     _ssh() {
-        printf '1798329767.123456 pithead pithead-boot[9]: gate wait\n'
+        case "$1" in
+        journalctl*'-o short-unix'*) printf '1798329767.123456 pithead pithead-boot[9]: gate wait\n' ;;
+        journalctl*) printf 'Dec 26 18:08:12 pithead pithead-boot[9]: gate wait\n' ;;
+        esac
+        printf 'image caddy:2.11.9@sha256:0123456789abcdef\n'
         printf 'node %s at 192.0.2.7\n' "http://operator:$planted@node.invalid:18081" "http://operator:a/$planted@node.invalid" "http://operator:a@$planted@node.invalid" "operator:$planted@node.invalid"
         printf '%s' "$address"
         return "$cut"
     }
     rollback_evidence "$dest.$cut"
+    [ "$(grep -c '^node \[redacted\]@\[redacted-host\]' "$dest.$cut")" = 24 ] &&
+        [ "$(grep -cF '1798329767.123456 pithead pithead-boot[9]: gate wait' "$dest.$cut")" = 2 ] &&
+        [ "$(grep -cF 'caddy:2.11.9@sha256:0123456789abcdef' "$dest.$cut")" = 6 ] || {
+        echo "an evidence line, its time or an image digest was dropped instead of redacted: $(cat "$dest.$cut")" >&2
+        exit 1
+    }
     cat "$dest.$cut" >>"$dest"
     rm -f "$dest.$cut"
 done
@@ -89,8 +99,4 @@ if grep -E "$planted|operator|node\.invalid|192\.0\.2\.7|AAAA" "$dest" >&2; then
     echo "evidence kept URL userinfo, a host, an address or a cut wallet" >&2
     exit 1
 fi
-grep -qF 'node ' "$dest" && grep -qF '1798329767.123456 pithead pithead-boot[9]: gate wait' "$dest" || {
-    echo "the evidence line or its time was dropped instead of redacted: $(cat "$dest")" >&2
-    exit 1
-}
 echo "rollback verdict helpers: ok"

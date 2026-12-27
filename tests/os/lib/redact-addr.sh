@@ -40,7 +40,11 @@ os_redact_addr_lines() (
 os_redact_net() (
     # shellcheck source=lib/pithead/07a-support-bundle-collect.sh
     source "${BASH_SOURCE[0]%/*}/../../../lib/pithead/07a-support-bundle-collect.sh" &&
-        sed -E 's#[^][:space:]"/:]+:[^[:space:]"]*@[^[:space:]"/,]*#[redacted]@[redacted-host]#g' | bundle_redact_addrs | sed -E \
+        sed -E \
+            -e $'s#@(sha256:[0-9a-f])#\x01\\1#g' \
+            -e 's#[^][:space:]"/:]+:[^[:space:]"]*@[^[:space:]"/,]*#[redacted]@[redacted-host]#g' \
+            -e $'s#\x01#@#g' |
+        bundle_redact_addrs | sed -E \
             -e 's#[A-Za-z0-9.-]*[A-Za-z][A-Za-z0-9.-]*:[0-9]{2,5}([^0-9A-Za-z]|$)#[redacted-host]\1#g' \
             -e 's#([A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]*/#[redacted-host]/#g' \
             -e 's#lookup [^ ]+#lookup [redacted-host]#g'
