@@ -68,7 +68,7 @@ rb_sync() {
     PATH="$RBS/stub:$PATH" PITHEAD_SYNC_SRC="$RBS/opt-pithead" PITHEAD_SYNC_DST="$RBS/data/pithead" \
         PITHEAD_SYNC_RIGFORGE_SRC="$RBS/opt-rigforge" PITHEAD_SYNC_RIGFORGE_DST="$RBS/data/rigforge" \
         PITHEAD_SYNC_RIGFORGE_BIN="$RBS/data/rigforge-bin/rigforge" \
-        bash "$RBSCRIPT" 2>&1
+        timeout 20 bash "$RBSCRIPT" 2>&1
 }
 RB_BIN="$RBS/data/rigforge-bin/rigforge"
 printf 'program' >"$RBS/opt-rigforge/rigforge.sh"
@@ -89,12 +89,13 @@ if [ -e "$RBS/data/rigforge/prebuilt" ]; then bad "seed is never synced into the
 assert_contains "good seed: install is announced" "$out" "rigforge binary installed"
 
 printf 'tampered' >"$RBS/opt-rigforge/prebuilt/rust/rigforge"
+printf 'program-v2' >"$RBS/opt-rigforge/rigforge.sh"
 out=$(rb_sync)
 assert_rc "tampered seed: sync still completes" "$?" "0"
 assert_eq "tampered seed: previous binary kept" "$(cat "$RB_BIN")" "rust-v1"
 assert_contains "tampered seed: one loud refusal line" "$out" "REFUSED rigforge binary: checksum mismatch"
 assert_eq "tampered seed: exactly one refusal line" "$(printf '%s\n' "$out" | grep -c REFUSED)" "1"
-assert_eq "tampered seed: the tree sync still ran" "$(cat "$RBS/data/rigforge/rigforge.sh")" "program"
+assert_eq "tampered seed: the tree sync still ran" "$(cat "$RBS/data/rigforge/rigforge.sh")" "program-v2"
 assert_contains "tampered seed: sync reports completion" "$out" "program tree synced"
 
 rm -f "$RBS/opt-rigforge/prebuilt/rust/.sha256"
@@ -175,11 +176,12 @@ assert_contains "another file's digest is refused" "$out" "REFUSED rigforge bina
 assert_eq "another file's digest: previous binary kept" "$(cat "$RB_BIN")" "rust-v2"
 
 rb_seed 'rust-v3'
-ln -s "$RBS/nowhere" "$RBS/opt-rigforge/prebuilt/rust/link"
-mv -fT "$RBS/opt-rigforge/prebuilt/rust/link" "$RBS/opt-rigforge/prebuilt/rust/.sha256"
+mv "$RBS/opt-rigforge/prebuilt/rust/.sha256" "$RBS/real-record"
+ln -s "$RBS/real-record" "$RBS/opt-rigforge/prebuilt/rust/.sha256"
 out=$(rb_sync)
-assert_rc "a dangling checksum record: sync still completes" "$?" "0"
-assert_eq "a dangling checksum record: exactly one refusal line" "$(printf '%s\n' "$out" | grep -c REFUSED)" "1"
+assert_rc "a symlinked record: sync still completes" "$?" "0"
+assert_eq "a symlinked record: exactly one refusal line" "$(printf '%s\n' "$out" | grep -c REFUSED)" "1"
+assert_eq "a symlinked record: previous binary kept" "$(cat "$RB_BIN")" "rust-v2"
 rm -f "$RBS/opt-rigforge/prebuilt/rust/.sha256"
 
 rb_seed 'rust-v3'
@@ -198,6 +200,12 @@ assert_contains "a symlinked install directory is refused" "$out" "REFUSED rigfo
 assert_eq "a symlinked install directory: nothing written through it" "$(cat "$RBS/real-bin/rigforge")" "rust-v2"
 rm -f "$RBS/data/rigforge-bin"
 mv "$RBS/real-bin" "$RBS/data/rigforge-bin"
+
+rm -f "$RB_BIN"
+mkfifo -m 755 "$RB_BIN"
+out=$(rb_sync)
+assert_rc "a FIFO at the install path does not hang the sync" "$?" "0"
+assert_eq "a FIFO at the install path is replaced" "$([ -f "$RB_BIN" ] && cat "$RB_BIN")" "rust-v4"
 
 rm -f "$RB_BIN"
 mkdir "$RB_BIN"

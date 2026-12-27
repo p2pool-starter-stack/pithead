@@ -74,12 +74,12 @@ if [ -d "$RF_SRC" ]; then
         rf_uid=$(id -u)
         rf_gid=$(id -g)
         if [ -z "$rf_want" ] || [ "$rf_want" != "$rf_have" ]; then
-            echo "pithead-sync: REFUSED rigforge binary: checksum mismatch or missing record; keeping the installed version" >&2
-        elif [ -d "$RF_BIN" ] || [ -L "$rf_bin_dir" ]; then
-            echo "pithead-sync: REFUSED rigforge binary: install location is not a plain path; keeping the installed version" >&2
-        elif ! cmp -s "$rf_seed/rigforge" "$RF_BIN" ||
-            [ "$(stat -c %a:%u:%g "$RF_BIN" 2>/dev/null)" != "755:$rf_uid:$rf_gid" ] ||
-            [ "$(stat -c %a:%u:%g "$rf_bin_dir" 2>/dev/null)" != "755:$rf_uid:$rf_gid" ]; then
+            echo "pithead-sync: REFUSED rigforge binary: checksum mismatch, or the seed or its record is missing or not a plain file; keeping the installed version" >&2
+        elif [ -L "$rf_bin_dir" ]; then
+            echo "pithead-sync: REFUSED rigforge binary: install directory is a symlink; keeping the installed version" >&2
+        elif [ ! -f "$RF_BIN" ] ||
+            [ "$(stat -c %a:%u:%g "$rf_bin_dir" "$RF_BIN" | sort -u)" != "755:$rf_uid:$rf_gid" ] ||
+            ! cmp -s "$rf_seed/rigforge" "$RF_BIN"; then
             if install -d -m 755 -o "$rf_uid" -g "$rf_gid" "$rf_bin_dir" && rm -rf "$rf_tmp" &&
                 install -m 755 -o "$rf_uid" -g "$rf_gid" "$rf_seed/rigforge" "$rf_tmp" &&
                 [ "$(sha256sum "$rf_tmp" | cut -d' ' -f1)" = "$rf_want" ] && mv -fT "$rf_tmp" "$RF_BIN"; then
