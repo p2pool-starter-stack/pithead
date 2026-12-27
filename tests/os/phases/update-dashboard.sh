@@ -142,7 +142,7 @@ phase_update_dashboard() { # <good-bundle-path> <serial-byte-offset-before-this-
         [ "$(printf '%s' "$out" | jq -r '.version')" = "$tag" ]; then
         ok "leg 4: check derived the published release ($tag, $(printf '%s' "$out" | jq -r '.size') bytes)"
     else
-        bad "leg 4: check did not derive the release (got: $(printf '%s' "$out" | os_redact_addr | cut -c1-200))"
+        bad "leg 4: check did not derive the release (got: $(_leg4_excerpt 200 "$out"))"
         _leg4_srv_stop
         return
     fi
@@ -155,7 +155,7 @@ phase_update_dashboard() { # <good-bundle-path> <serial-byte-offset-before-this-
         printf '%s' "$out" | grep -q "no usable release tag"; then
         ok "leg 4: a tainted release tag is refused by name"
     else
-        bad "leg 4: a tainted release tag was not refused (got: $(printf '%s' "$out" | cut -c1-200))"
+        bad "leg 4: a tainted release tag was not refused (got: $(_leg4_excerpt 200 "$out"))"
     fi
     printf '{"tag_name":"%s","html_url":"http://bench.invalid/rel","assets":[{"name":"pithead-os-%s.raucb","size":%s}]}' \
         "$tag" "$tag" "$size" >"$srv/releases-latest.json"
@@ -165,7 +165,7 @@ phase_update_dashboard() { # <good-bundle-path> <serial-byte-offset-before-this-
         printf '%s' "$out" | grep -q "stale or frozen"; then
         ok "leg 4: a channel that has not advanced is reported stale"
     else
-        bad "leg 4: a frozen channel was not flagged (got: $(printf '%s' "$out" | cut -c1-200))"
+        bad "leg 4: a frozen channel was not flagged (got: $(_leg4_excerpt 200 "$out"))"
     fi
     {
         printf '{"tag_name":"%s","assets":[{"name":"pithead-os-%s.raucb","size":%s}],"pad":"' "$tag" "$tag" "$size"
@@ -178,7 +178,7 @@ phase_update_dashboard() { # <good-bundle-path> <serial-byte-offset-before-this-
         printf '%s' "$out" | grep -q "size cap"; then
         ok "leg 4: a listing over the size cap is refused"
     else
-        bad "leg 4: an oversized listing was not refused (got: $(printf '%s' "$out" | cut -c1-120))"
+        bad "leg 4: an oversized listing was not refused (got: $(_leg4_excerpt 120 "$out"))"
     fi
     printf '{"tag_name":"%s","html_url":"http://bench.invalid/rel","assets":[{"name":"pithead-os-%s.raucb","size":%s}]}' \
         "$tag" "$tag" "$size" >"$srv/releases-latest.json"
@@ -188,7 +188,7 @@ phase_update_dashboard() { # <good-bundle-path> <serial-byte-offset-before-this-
         [ "$(printf '%s' "$out" | jq -r '.version')" = "$tag" ]; then
         ok "leg 4: the channel recovers after the hostile listings"
     else
-        bad "leg 4: the check did not recover (got: $(printf '%s' "$out" | cut -c1-200))"
+        bad "leg 4: the check did not recover (got: $(_leg4_excerpt 200 "$out"))"
         _leg4_srv_stop
         return
     fi
@@ -201,14 +201,14 @@ phase_update_dashboard() { # <good-bundle-path> <serial-byte-offset-before-this-
     if [ "$(printf '%s' "$out" | jq -r '.status')" = "downloaded" ]; then
         ok "leg 4: bundle downloaded to /data for the floor leg"
     else
-        bad "leg 4: download for the floor leg did not complete (got: $(printf '%s' "$out" | os_redact_addr | cut -c1-200))"
+        bad "leg 4: download for the floor leg did not complete (got: $(_leg4_excerpt 200 "$out"))"
     fi
     out=$(_os_step '{"action":"verify"}' 120)
     st=$(printf '%s' "$out" | jq -r '.status')
     if [ "$st" = "rejected" ] && printf '%s' "$out" | jq -r '.error' | grep -q "failed its gate.*the floor version or newer installs"; then
         ok "leg 4: FLOOR ABOVE THE RUNNING VERSION REFUSED — verify refuses with the failed-migration premise and the open route"
     else
-        bad "leg 4: verify under a floor above the running version did not refuse with the true premise (got: $(printf '%s' "$out" | os_redact_addr | cut -c1-200))"
+        bad "leg 4: verify under a floor above the running version did not refuse with the true premise (got: $(_leg4_excerpt 200 "$out"))"
     fi
     if ! _ssh "test -f /data/pithead/data/os-update/pithead-os-$tag.raucb"; then
         ok "leg 4: the floor-refused bundle was deleted"
@@ -222,13 +222,13 @@ phase_update_dashboard() { # <good-bundle-path> <serial-byte-offset-before-this-
     cp "$srv/bad.raucb" "$srv/pithead-os-$tag.raucb"
     out=$(_os_step "{\"action\":\"download\",\"version\":\"$tag\"}" 900)
     [ "$(printf '%s' "$out" | jq -r '.status')" = "downloaded" ] ||
-        bad "leg 4: download of the corrupted bundle did not complete (got: $(printf '%s' "$out" | os_redact_addr | cut -c1-200))"
+        bad "leg 4: download of the corrupted bundle did not complete (got: $(_leg4_excerpt 200 "$out"))"
     out=$(_os_step '{"action":"verify"}' 120)
     st=$(printf '%s' "$out" | jq -r '.status')
     if [ "$st" = "rejected" ] && printf '%s' "$out" | jq -r '.error' | grep -q "signature"; then
         ok "leg 4: BAD SIGNATURE REFUSED — verify rejects the corrupted bundle with the honest error"
     else
-        bad "leg 4: verify of the corrupted bundle did not refuse on signature (got: $(printf '%s' "$out" | os_redact_addr | cut -c1-200))"
+        bad "leg 4: verify of the corrupted bundle did not refuse on signature (got: $(_leg4_excerpt 200 "$out"))"
     fi
     if ! _ssh "test -f /data/pithead/data/os-update/pithead-os-$tag.raucb"; then
         ok "leg 4: the mis-signed bundle was deleted"
@@ -257,16 +257,14 @@ phase_update_dashboard() { # <good-bundle-path> <serial-byte-offset-before-this-
         grep -q "^pithead-os-$tag.raucb bytes=4194304-\$" "$srv/.requests.log" 2>/dev/null; then
         ok "leg 4: RESUME PROVEN — the download continued from the interrupted 4 MiB, not from zero (server witnessed the Range request)"
     else
-        bad "leg 4: the download did not resume from the staged prefix (got: $(printf '%s' "$out" | os_redact_addr | cut -c1-200); server saw: $(cat "$srv/.requests.log" 2>/dev/null | tr '\n' ';'))"
+        bad "leg 4: the download did not resume from the staged prefix (got: $(_leg4_excerpt 200 "$out"); server saw: $(cat "$srv/.requests.log" 2>/dev/null | tr '\n' ';'))"
     fi
 
-    # Verify + install: the good bundle passes for real, the install writes the spare slot while
-    # the stack keeps running, and the in-flight flag arms the post-reboot verdict.
     out=$(_os_step '{"action":"verify"}' 180)
     if [ "$(printf '%s' "$out" | jq -r '.status')" = "verified" ]; then
         ok "leg 4: the good bundle verifies (signature + compatible + version)"
     else
-        bad "leg 4: the good bundle failed verify (got: $(printf '%s' "$out" | os_redact_addr | cut -c1-200))"
+        bad "leg 4: the good bundle failed verify (got: $(_leg4_excerpt 200 "$out"))"
         _leg4_srv_stop
         return
     fi
@@ -274,10 +272,8 @@ phase_update_dashboard() { # <good-bundle-path> <serial-byte-offset-before-this-
     if [ "$(printf '%s' "$out" | jq -r '.status')" = "installed" ]; then
         ok "leg 4: install wrote the spare slot through the dashboard action"
     else
-        bad "leg 4: install did not complete (got: $(printf '%s' "$out" | os_redact_addr | cut -c1-200))"
-        # The runner deletes .install.log on a failed install and the result carries only a whitelisted last line
-        # (#1651: one gate red said "[ERROR] rauc install failed", guest gone) — keep the guest's own account.
-        SSH_TIMEOUT=120 _ssh "{ echo '== pithead-control.service (the root runner)'; journalctl -b -u pithead-control.service -o short-iso --no-pager -n 200; echo '== journal rauc/os-install lines'; journalctl -b -o short-iso --no-pager | grep -aiE 'rauc|os.install|os-update' | tail -300; echo '== rauc status'; rauc status; echo '== df'; df -h /data /tmp; echo '== free'; free -m; echo '== oom'; dmesg | grep -aiE 'oom|killed process'; } 2>&1" >"$SERIAL.leg4-install" || true
+        bad "leg 4: install did not complete (got: $(_leg4_excerpt 200 "$out"))"
+        _leg4_install_capture "$SERIAL.leg4-install"
         [ -s "$SERIAL.leg4-install" ] && info "install diagnostics kept at $SERIAL.leg4-install" || info "install diagnostics capture came back EMPTY (guest unreachable, or the 120 s cap hit) — read $SERIAL.failed"
         _leg4_srv_stop
         return
@@ -398,3 +394,5 @@ phase_update_dashboard() { # <good-bundle-path> <serial-byte-offset-before-this-
     fi
     _leg4_srv_stop
 }
+_leg4_excerpt() { printf '%s' "$2" | os_redact_addr | cut -c1-"$1"; }
+_leg4_install_capture() { SSH_TIMEOUT=120 _ssh "{ echo '== pithead-control.service (the root runner)'; journalctl -b -u pithead-control.service -o short-iso --no-pager -n 200; echo '== journal rauc/os-install lines'; journalctl -b -o short-iso --no-pager | grep -aiE 'rauc|os.install|os-update' | tail -300; echo '== rauc status'; rauc status; echo '== df'; df -h /data /tmp; echo '== free'; free -m; echo '== oom'; dmesg | grep -aiE 'oom|killed process'; } 2>&1" | os_redact_addr_lines >"$1" || true; }

@@ -123,6 +123,8 @@ test-appliance-identity.sh|1
 test-appliance-identity.sh|f
 test-appliance-os-update.sh|RIJ
 test-appliance-os-update.sh|RIS
+test-appliance-os-update.sh|ou_box
+test-appliance-os-update.sh|ou_bundle
 test-appliance-reset-slot.sh|rs_case
 test-appliance-rig-config-merge.sh|rcm_invalid
 test-apply-retry.sh|label
@@ -159,6 +161,7 @@ test-doctor-surface.sh|_s
 test-doctor.sh|ip
 test-grub-hugepages.sh|mode
 test-grub-hugepages.sh|param
+test-onion-apply-password.sh|label
 test-payout-wallet-pairs.sh|chain
 test-payout-wallet-pairs.sh|field
 test-payout-wallet-pairs.sh|k
@@ -167,11 +170,15 @@ test-payout-wallet-pairs.sh|signal
 test-payout-wallet-pairs.sh|state
 test-recovery-address-gates.sh|_rag_v
 test-recovery-address-gates.sh|label
+test-release-toolchain.sh|rt_flag
 test-release-verify.sh|pin_case
 test-release.sh|comp
 test-release.sh|pin_rel
 test-release.sh|svc
 test-render-quadlet.sh|f
+test-render-quadlet.sh|qk
+test-render-quadlet.sh|ql
+test-render-quadlet.sh|qvar
 test-restore-configless.sh|rcf_status
 test-rig-worker.sh|3
 test-secrets-masking.sh|1
@@ -183,6 +190,9 @@ test-spool-audit.sh|audit_size
 test-spool-audit.sh|entry
 test-suite-blocks.sh|1
 test-suite-blocks.sh|arg
+test-support-bundle-diy.sh|sw_b
+test-support-bundle-diy.sh|sw_bad
+test-support-bundle-diy.sh|sw_c
 test-tor-network.sh|v
 test-tor-port-validation.sh|invalid_port
 test-unit-helpers.sh|t_human
