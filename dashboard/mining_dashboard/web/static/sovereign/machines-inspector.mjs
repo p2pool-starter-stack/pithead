@@ -133,12 +133,8 @@ export class RigInspector extends WorkerInspect {
         earnings=${this.props.earnings} canEdit=${!blocked && !busy} onDone=${() => this.load()} />`
           : null
       }
-      ${
-        detail.restart_supported
-          ? html`<${RigRestart} name=${this.props.name} canEdit=${!blocked && !busy}
-        onDone=${() => this.load()} />`
-          : null
-      }
+      <${RigRestart} name=${this.props.name} supported=${detail.restart_supported} canEdit=${!blocked && !busy}
+        onDone=${() => this.load(true)} />
       <h3>Configuration</h3>
       <div role="group" aria-label="Configuration view">
         <button type="button" aria-pressed=${mode === "table"} onClick=${() => this.setMode("table")}>Table</button>

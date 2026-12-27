@@ -1,4 +1,6 @@
 # ruff: noqa: F403, F405
+import asyncio
+
 from mining_dashboard.service.workers import worker_identity
 from tests.web._server_support import *  # noqa: F403
 
@@ -78,3 +80,35 @@ class TestWorkerRestart:
         assert resp.status == 202
         req = json.loads((control_spool / "requests" / f"{rid}.json").read_text())
         assert req["duplicate_identity"] is True
+
+    async def test_the_settled_restart_is_recorded_as_one_this_dashboard_sent(
+        self, worker_client, control_spool, monkeypatch
+    ):
+        rid = str(uuid.uuid4())
+        monkeypatch.setattr(control_service.uuid, "uuid4", lambda: uuid.UUID(rid))
+        worker_client.app["latest_data"]["workers"][0]["rigforge"] = _fresh_version("1.21.0")
+        (control_spool / "results").mkdir(parents=True, exist_ok=True)
+        (control_spool / "results" / f"{rid}.json").write_text(
+            json.dumps({"status": "applied", "change_id": "0123456789abcdef"})
+        )
+        resp = await worker_client.post(
+            "/api/control/worker-restart", json={"worker": "rig1"}, headers=CONTROL_HEADERS
+        )
+        assert resp.status == 202
+        await asyncio.gather(*worker_client.app["_bg_tasks"])
+        assert worker_client.sm.worker_config_change_known("0123456789abcdef")
+        row = worker_client.sm.get_worker_config_history("rig1")[0]
+        assert (row["type"], row["status"], row["changes"]) == ("restart", "applied", {})
+
+    async def test_a_failing_result_wait_records_nothing(self, worker_client, monkeypatch):
+        async def boom(*a, **k):
+            raise OSError("spool gone")
+
+        monkeypatch.setattr(control_service, "wait_result", boom)
+        worker_client.app["latest_data"]["workers"][0]["rigforge"] = _fresh_version("1.21.0")
+        resp = await worker_client.post(
+            "/api/control/worker-restart", json={"worker": "rig1"}, headers=CONTROL_HEADERS
+        )
+        assert resp.status == 202
+        await asyncio.gather(*worker_client.app["_bg_tasks"])
+        assert not worker_client.sm.get_worker_config_history("rig1")

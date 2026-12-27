@@ -170,8 +170,11 @@ v1.21.0 or newer, the first release with a restart verb; a rig on an older relea
 feed has gone stale, shows no Restart. **Restart rig…** asks for a confirmation, and the miner
 then stops hashing for about a minute. The panel shows the rig's settled answer (applied, failed,
 rejected or throttled), not that the request was accepted; past the host runner's 90-second poll
-it says the restart is still running on the rig. Close is not held while a restart runs. The
-inspector shows no chart ranges and no per-rig change history.
+it says the restart is still running on the rig. Unsaved config edits are kept, and the panel
+stays up with its outcome even if the rig's feed goes quiet while it restarts. A rig that shares its
+rig id with another machine is refused. The restart is recorded in the rig's change history, so it
+is not audited as an out-of-band rig edit. Close is not held while a restart runs. The inspector
+shows no chart ranges and no per-rig change history.
 
 ## Overview in the lean preview
 

@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { html } from "../../../mining_dashboard/web/static/app/preact.mjs";
 import { RigInspector } from "../../../mining_dashboard/web/static/sovereign/machines-inspector.mjs";
 import { RigRestart } from "../../../mining_dashboard/web/static/sovereign/machines-restart.mjs";
+import { HistoryRow } from "../../../mining_dashboard/web/static/config/confighistory.mjs";
+import { markerLabel } from "../../../mining_dashboard/web/static/workers/workerlogic.mjs";
 import { renderToString } from "../helpers/render.mjs";
 import { installStaleProbe, reply, STALE } from "../helpers/stalepage.mjs";
 
@@ -32,7 +34,7 @@ test("Restart sits in Advanced only for a managed rig whose release offers it", 
 });
 
 function restartInstance(props = {}) {
-  const inst = new RigRestart({ name: "rig1", canEdit: true, onDone: () => {}, ...props });
+  const inst = new RigRestart({ name: "rig1", supported: true, canEdit: true, onDone: () => {}, ...props });
   inst.setState = (patch) => Object.assign(inst.state, typeof patch === "function" ? patch(inst.state, inst.props) : patch);
   return inst;
 }
@@ -107,4 +109,39 @@ test("an expired session or a lost connection is an error that reloads the page,
     assert.equal(inst.state.result.error, STALE);
     assert.equal(probe.reloads.length, 1);
   }
+});
+
+test("a rig whose feed goes stale mid-restart keeps the panel and its outcome, with no new button", () => {
+  const inst = restartInstance({ supported: false });
+  assert.equal(renderToString(inst.render()), "");
+  inst.state.busy = true;
+  assert.match(renderToString(inst.render()), /Restarting/);
+  inst.state.busy = false;
+  inst.state.result = { status: "applied" };
+  const out = renderToString(inst.render());
+  assert.match(out, /Applied/);
+  assert.doesNotMatch(out, /Restart rig…|Confirm restart/);
+});
+
+test("a settled restart refreshes the rig without discarding unsaved edits", () => {
+  const seen = [];
+  class Spy extends Ready {
+    load(passive) {
+      seen.push(passive);
+    }
+  }
+  const inspector = new Spy({ name: "rig", writable: true, shared: 1, worker: { name: "rig" }, detail: detail() });
+  const find = (node) => {
+    if (Array.isArray(node)) return node.map(find).find(Boolean);
+    if (!node || typeof node !== "object") return null;
+    return node.type === RigRestart ? node : find(node.props?.children);
+  };
+  find(inspector.renderAdvanced(inspector.state.detail)).props.onDone({ status: "applied" });
+  assert.deepEqual(seen, [true]);
+});
+
+test("a restart history row and chart marker read as a restart", () => {
+  assert.equal(markerLabel({ type: "restart", status: "applied" }), "Restarted");
+  assert.equal(markerLabel({ type: "restart", status: "failed", reason: "never live" }), "Restart failed — never live");
+  assert.match(renderToString(HistoryRow({ row: { type: "restart", status: "applied", changes: {} } })), />restart</);
 });

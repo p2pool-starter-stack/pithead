@@ -31,17 +31,19 @@ export class RigRestart extends Component {
   }
 
   render() {
-    const { canEdit } = this.props;
+    const { canEdit, supported } = this.props;
     const { armed, busy, result } = this.state;
+    if (!supported && !busy && !result) return null;
     return html`<h3>Restart</h3>
       <p>Restarts this rig's miner. It stops hashing for about a minute while it comes back.</p>
       ${
         busy
           ? html`<p role="status">Restarting — waiting for the rig to report hashrate again…</p>`
-          : armed
+          : armed && supported
             ? html`<button type="button" disabled=${!canEdit} onClick=${() => this.restart()}>Confirm restart</button>
               <button type="button" onClick=${() => this.setState({ armed: false })}>Cancel</button>`
-            : html`<button type="button" disabled=${!canEdit} onClick=${() => this.setState({ armed: true, result: null })}>Restart rig…</button>`
+            : supported &&
+              html`<button type="button" disabled=${!canEdit} onClick=${() => this.setState({ armed: true, result: null })}>Restart rig…</button>`
       }
       <${StatusLine} result=${result} />`;
   }
