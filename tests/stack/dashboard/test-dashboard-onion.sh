@@ -211,6 +211,7 @@ printf '{"dashboard":{"onion":{"enabled":true}}}' >"$upg_autopw_dir/config.json"
     is_source_checkout() { return 1; }
     docker() { :; }
     log() { :; }
+    wait_services_healthy() { return 0; }
     stack_upgrade >/dev/null 2>&1
 )
 upg_genpw="$(jq -r '.dashboard.auth.password // ""' "$upg_autopw_dir/config.json")"
@@ -279,6 +280,7 @@ upg_capture() { # <onion_enabled> <current_onion> -> "captured" when provision r
     }
     export DASHBOARD_ONION_ENABLED="$1"
     export DASHBOARD_ONION="$2"
+    wait_services_healthy() { return 0; }
     stack_upgrade
 }
 assert_contains "upgrade captures the onion address when enabled + uncaptured (#356)" "$(upg_capture true '')" "captured"

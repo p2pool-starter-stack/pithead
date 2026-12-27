@@ -15,6 +15,7 @@ appliance	www.google.com and www.cloudflare.com tor auto-heal probes (opt-in, vi
 appliance	textexplore.tari.com fork-guard tip reference (via the tor container SOCKS)	allow	allow	tor	none	none
 appliance	webhook and ntfy alert sinks (opt-in user URLs; private IP literals dial direct, every other host goes via Tor)	allow	allow	tor	none	none
 appliance	www.debian.org htpdate time sync (firstboot and setup-again units)	allow	allow	host	none	none
+appliance	0-3.debian.pool.ntp.org NTP, UDP 123 (systemd-timesyncd)	allow	allow	host	none	none
 appliance	github.com release bundle and RAUC bundle downloads	build	build	host	none	tests/stack/test-install-verify.sh
 appliance	ghcr.io and Docker Hub container image pulls	build	build	host	none	tests/stack/standalone/test_quadlet_provenance.py
 appliance	published node ports 18081, 18083 and 18142 (LAN-only source fence)	lan	lan	lan	lan-guard	tests/stack/firewall/lan-guard.sh
