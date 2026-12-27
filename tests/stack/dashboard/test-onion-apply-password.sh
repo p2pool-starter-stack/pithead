@@ -148,6 +148,7 @@ assert_contains "mode both to dashboard names the recreated container" "$(mode_p
 assert_contains "mode both to api names the transition" "$(mode_preview both api)" "Dashboard mode: both → api"
 assert_contains "mode both to api names the recreated container" "$(mode_preview both api)" "the dashboard container is recreated (caddy is not) and it takes effect on apply"
 assert_contains "mode api is a CONFIRM row" "$(mode_preview dashboard api)" "CONFIRM"
+assert_not_contains "mode both is not a CONFIRM row" "$(mode_preview dashboard both)" "CONFIRM"
 assert_contains "mode api says the log API is served" "$(mode_preview dashboard api)" "the log API (/api/logs/<service>) is served"
 assert_contains "mode dashboard says the log API answers 404" "$(mode_preview api dashboard)" "answer 404"
 assert_contains "mode both serves both" "$(mode_preview dashboard both)" "alongside the web dashboard"
@@ -173,6 +174,15 @@ assert_not_contains "mode dashboard does not warn" "$LAW_OUT" "change the config
 PITHEAD_APPLIANCE=1 PITHEAD_RIGFORGE_DIR="$V/rigforge" law_apply ',"mode":"both"'
 assert_rc "appliance mode both without control validates" "$LAW_RC" "0"
 assert_not_contains "mode both does not warn" "$LAW_OUT" "change the configuration back"
+mode_caddyfile() {
+    rm -f "$V/Caddyfile"
+    PITHEAD_APPLIANCE=0 PITHEAD_RIGFORGE_DIR="$V/rigforge" law_apply ",\"mode\":\"$1\""
+    cat "$V/Caddyfile"
+}
+CADDY_DASHBOARD="$(mode_caddyfile dashboard)"
+assert_contains "mode dashboard renders a Caddyfile" "$CADDY_DASHBOARD" "reverse_proxy"
+assert_eq "mode api leaves the Caddyfile alone, so caddy keeps running" "$(mode_caddyfile api)" "$CADDY_DASHBOARD"
+assert_eq "mode both leaves the Caddyfile alone, so caddy keeps running" "$(mode_caddyfile both)" "$CADDY_DASHBOARD"
 
 echo "== dashboard.auth.password over 72 bytes is refused before hashing =="
 dash_pw_hash_log=""
