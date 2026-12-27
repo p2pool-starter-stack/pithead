@@ -14,6 +14,8 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+REFERENCE = re.compile(r"[!-~](?:[ -~]{0,198}[!-~])?")
+
 # RPC sees only an isolated tmpfs copy. The fixture file password is empty, as in
 # build/monero/wallet-entrypoint.sh. No daemon, published port or live mount exists.
 OPEN_COPY = r"""
@@ -98,11 +100,7 @@ def request_data(raw):
     if (
         not isinstance(refs, list)
         or not 1 <= len(refs) <= 16
-        or any(
-            not isinstance(ref, str)
-            or not re.fullmatch(r"(?:pithead|bench-ci)#[1-9][0-9]{0,9}", ref)
-            for ref in refs
-        )
+        or any(not isinstance(ref, str) or not REFERENCE.fullmatch(ref) for ref in refs)
         or len(set(refs)) != len(refs)
     ):
         raise ValueError("invalid supersession recovery references")

@@ -4,6 +4,8 @@ import re
 import uuid
 from datetime import UTC, datetime
 
+from mining_dashboard.client.docker.docker_control import LockBusy
+
 logger = logging.getLogger("TorHeal")
 
 
@@ -44,15 +46,22 @@ class TorLifecycleMixin:
             requested = True
 
         result = False
+        deferred = False
         try:
             result = await getattr(self._docker, action)(
                 self.CONTAINER, on_identity=identified, **kwargs
             )
             return result
+        except LockBusy:
+            deferred = True
+            raise
         finally:
-            if not requested:
-                identified("unavailable")
-            self._tor_receipt(operation, identity, action, "confirmed" if result else "unconfirmed")
+            if not deferred:
+                if not requested:
+                    identified("unavailable")
+                self._tor_receipt(
+                    operation, identity, action, "confirmed" if result else "unconfirmed"
+                )
 
     def _tor_recovery_result(self, result):
         operation, identity = getattr(self, "_host_receipt", ("unavailable", "unavailable"))

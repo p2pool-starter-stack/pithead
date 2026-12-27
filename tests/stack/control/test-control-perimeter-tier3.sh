@@ -19,13 +19,13 @@ VALID_TARI="$PAYOUT_TARI1"
 
 echo "== black-box: perimeter settings require confirmation and then apply (#1959) =="
 # Baseline from the host CLI, never the gate, so what the cases below protect is real.
-jq -n --arg w "$WALLET" \
+jq -n --arg w "$CFG_VECTOR_XMR" \
     '{monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},
     tari:{mode:"local",wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"nano",stratum_password:"s3cretpw"},
     dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},
                control:{enabled:true}}}' >"$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
-assert_contains "perimeter baseline applied from the host CLI" "$(cat "$C/.env")" "MONERO_WALLET_ADDRESS=$WALLET"
+assert_contains "perimeter baseline applied from the host CLI" "$(cat "$C/.env")" "MONERO_WALLET_ADDRESS=$CFG_VECTOR_XMR"
 # The wallet-change alarm baseline lives in the dashboard DB. Bundle its data-dir move with the
 # payout change below and pin that the refused commit leaves that row where it was.
 LIVE_DASHBOARD_DIR="$(run_sourced "$C" env_get_file "$C/.env" DASHBOARD_DATA_DIR)"
@@ -33,7 +33,7 @@ MOVED_DASHBOARD_DIR="$C/data/dashboard-moved"
 mkdir -p "$LIVE_DASHBOARD_DIR"
 python3 -c 'import sqlite3,sys
 db=sqlite3.connect(sys.argv[1]); db.execute("CREATE TABLE IF NOT EXISTS kv_store (key TEXT PRIMARY KEY, value TEXT)"); db.execute("INSERT OR REPLACE INTO kv_store VALUES (?,?)", ("payout_wallet",sys.argv[2])); db.commit()' \
-    "$LIVE_DASHBOARD_DIR/mining_data.db" "$WALLET"
+    "$LIVE_DASHBOARD_DIR/mining_data.db" "$CFG_VECTOR_XMR"
 
 # A 1.x legacy descriptor can still be masked/restored for migration, but changing it must stop
 # before preview: otherwise the restored live bearer would be returned in preview_values.
@@ -53,9 +53,9 @@ assert_eq "payout swap is refused without confirmation" "$(jq -r '.status' "$RES
 gate_try "$C/cand.json" APPLY "$(jq -n --arg s "${ATTACKER_WALLET: -8}" '{payout_suffixes:{monero:$s}}')"
 assert_eq "payout swap plus dashboard-data move is refused" "$(jq -r '.status' "$RESULTS/$UUID5.json" 2>/dev/null)" "rejected"
 assert_contains "combined refusal preserves the wallet alarm baseline" "$(jq -r '.error' "$RESULTS/$UUID5.json")" "wallet-change alarm"
-assert_eq "combined refusal keeps the payout address" "$(jq -r '.monero.wallet_address' "$C/config.json")" "$WALLET"
+assert_eq "combined refusal keeps the payout address" "$(jq -r '.monero.wallet_address' "$C/config.json")" "$CFG_VECTOR_XMR"
 assert_eq "refused dashboard-data move leaves the baseline at the old path" \
-    "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT value FROM kv_store WHERE key=\"payout_wallet\"").fetchone()[0])' "$LIVE_DASHBOARD_DIR/mining_data.db")" "$WALLET"
+    "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT value FROM kv_store WHERE key=\"payout_wallet\"").fetchone()[0])' "$LIVE_DASHBOARD_DIR/mining_data.db")" "$CFG_VECTOR_XMR"
 if [ -e "$MOVED_DASHBOARD_DIR/mining_data.db" ]; then bad "combined refusal does not create a new dashboard database" "created anyway"; else ok "combined refusal does not create a new dashboard database"; fi
 # Drop the seeded database: a later confirmed dashboard.data_dir round-trip copies it (#2360), and
 # the copy left behind here would make the move back refuse a non-empty target.
@@ -105,7 +105,7 @@ confirm_scalar() { # <label> <jq-filter> <read-filter> <expected>
 echo "== black-box: each moved perimeter class confirms and applies (#1959) =="
 confirm_scalar "stratum password" '.p2pool.stratum_password="rotated-secret"' '.p2pool.stratum_password' "rotated-secret"
 confirm_scalar "stratum bind" '.p2pool.stratum_bind="127.0.0.1"' '.p2pool.stratum_bind' "127.0.0.1"
-confirm_scalar "XvB endpoint" '.xvb.url="eu.xmrvsbeast.com:4247"' '.xvb.url' "eu.xmrvsbeast.com:4247"
+confirm_scalar "XvB endpoint" '.xvb.url="us.xmrvsbeast.com:4247"' '.xvb.url' "us.xmrvsbeast.com:4247"
 confirm_scalar "XvB Tor route" '.xvb.tor=false' '.xvb.tor' "false"
 confirm_scalar "dashboard host" '.dashboard.host="confirmed.lan"' '.dashboard.host' "confirmed.lan"
 confirm_scalar "dashboard username" '.dashboard.auth.username="operator"' '.dashboard.auth.username' "operator"
@@ -162,6 +162,7 @@ for gate_flag in 0 1; do
         gate_who=appliance
         gate_wallet="$ATTACKER_WALLET"
         gate_view="$PAYOUT_VIEW1"
+        jq 'del(.network.tor_egress_firewall)' "$C/config.json" >"$C/nofw.json" && cat "$C/nofw.json" >"$C/config.json"
     }
     jq --arg u "rpc-user$gate_flag" --arg p "rpc-secret$gate_flag" \
         '.monero.node_username=$u | .monero.node_password=$p' "$C/config.json" >"$C/cand.json"
