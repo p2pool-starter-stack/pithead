@@ -97,7 +97,7 @@ restore_exit_cleanup() {
     return 0
 }
 
-restore_destination_safe() { # <path> <file|dir>
+restore_destination_safe() {
     local path="$1" kind="$2" probe="$1"
     [ ! -L "$path" ] || return 1
     if [ -e "$path" ]; then
