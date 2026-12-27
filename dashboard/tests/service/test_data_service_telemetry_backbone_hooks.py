@@ -192,6 +192,29 @@ class TestTelemetryBackboneHooks:
         assert rows[0]["source"] == "proxy"
         assert rows[0]["rate"] == 2000.0
 
+    async def test_worker_history_hook_ages_a_frozen_feed_by_its_own_stamp(self):
+        svc, sm, proxy = self._svc()
+        worker_row = ["rig1", "10.0.0.1", 1, 0, 0, 0, 0, 0, 1.0, 2.0, 0, 0, 0]
+        proxy.get_workers.return_value = {"workers": [worker_row]}
+        proxy.get_summary.return_value = {"results": {}}
+        frozen = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 300))
+        first_read = {"generated_at": frozen, "stale": False, "version": "1.0.0"}
+        svc.latest_data["workers"] = [
+            {"name": "rig1", "ip": "10.0.0.1", "rigforge": first_read},
+        ]
+        await self._run_one(
+            svc,
+            worker_stats={
+                "api_ok": True,
+                "kind": "mine",
+                "generated_at": frozen,
+                "hashrate": {"total": [3100.0, 2900.0, 3000.0]},
+                "rigforge": {"version": "1.0.0"},
+            },
+        )
+        assert svc.latest_data["workers"][0]["rigforge"]["stale"] is False
+        assert [(r["source"], r["rate"]) for r in sm.get_worker_history()] == [("proxy", 2000.0)]
+
     async def test_worker_history_hook_reads_h60_while_h15_is_still_zero(self):
         svc, sm, proxy = self._svc()
         worker_row = ["rig1", "10.0.0.1", 1, 0, 0, 0, 0, 0, 0.0, 0.0, 0, 0, 0]
@@ -277,47 +300,69 @@ class TestWorkerHistoryRow:
 
         return _worker_history_row(worker, now_ts)
 
-    def _probed(self, stale=False, **figures):
-        return self._row({"name": "rig1", "api_ok": True, "rigforge": {"stale": stale}, **figures})
+    def _probed(self, report_age=0, **fields):
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(1000 - report_age))
+        rigforge = {"generated_at": stamp, "stale": False}
+        return self._row({"name": "rig1", "api_ok": True, "rigforge": rigforge, **fields})
+
+    def _sample(self, row):
+        return (row["source"], row["rate"], row["h15"])
 
     def test_fresh_rig_report_is_sourced_to_the_rig(self):
         row = self._probed(telemetry_h15=3000.0, telemetry_h60=2900.0, h15=2000.0, h60=1000.0)
-        assert (row["source"], row["rate"], row["h15"]) == ("rig", 3000.0, 2000.0)
+        assert self._sample(row) == ("rig", 3000.0, 2000.0)
 
-    def test_stale_rigforge_feed_is_sourced_to_the_proxy(self):
-        row = self._probed(
-            stale=True, telemetry_h15=3000.0, telemetry_h60=2900.0, h15=2000.0, h60=1000.0
-        )
-        assert (row["source"], row["rate"]) == ("proxy", 2000.0)
+    def test_aged_report_is_sourced_to_the_proxy_whatever_its_stored_flag_says(self):
+        figures = {"telemetry_h15": 3000.0, "telemetry_h60": 2900.0}
+        row = self._probed(report_age=61, **figures, h15=2000.0, h60=1000.0)
+        assert self._sample(row) == ("proxy", 2000.0, 2000.0)
+        row = self._probed(report_age=61, **figures, h15=0, h60=1000.0)
+        assert self._sample(row) == ("proxy", 1000.0, 0)
+        row = self._probed(report_age=60, **figures, h15=2000.0, h60=1000.0)
+        assert row["source"] == "rig"
 
-    def test_stale_feed_on_a_young_connection_records_the_proxy_minute(self):
-        row = self._probed(
-            stale=True, telemetry_h15=3000.0, telemetry_h60=2900.0, h15=0, h60=1000.0
-        )
-        assert (row["source"], row["rate"]) == ("proxy", 1000.0)
+    def test_plain_xmrig_without_a_rigforge_block_is_sourced_to_the_rig(self):
+        row = self._row({"name": "rig1", "api_ok": True, "telemetry_h15": 3000.0, "h15": 2000.0})
+        assert self._sample(row) == ("rig", 3000.0, 2000.0)
 
     def test_fresh_rig_without_a_reading_yet_records_the_proxy_figure(self):
         row = self._probed(telemetry_h15=None, telemetry_h60=None, h15=0, h60=1000.0)
-        assert (row["source"], row["rate"]) == ("proxy", 1000.0)
-
-    def test_rig_reported_zero_is_not_replaced_by_the_proxy_average(self):
-        row = self._probed(telemetry_h15=0.0, telemetry_h60=0.0, h15=2000.0, h60=1000.0)
-        assert (row["source"], row["rate"]) == ("rig", 0)
+        assert self._sample(row) == ("proxy", 1000.0, 0)
 
     def test_no_direct_probe_is_sourced_to_the_proxy(self):
         assert self._row({"name": "rig1", "h15": 1000.0})["source"] == "proxy"
         assert self._row({"name": "rig1", "api_ok": False, "h15": 1000.0})["source"] == "proxy"
 
-    def test_young_connection_records_the_minute_reading_instead_of_zero(self):
-        rig = self._probed(telemetry_h15=None, telemetry_h60=480.0, h15=0, h60=0)
-        assert (rig["source"], rig["rate"], rig["h15"]) == ("rig", 480.0, 0)
-        proxy = self._row({"name": "rig1", "h15": 0, "h60": 470.0})
-        assert (proxy["source"], proxy["rate"], proxy["h15"]) == ("proxy", 470.0, 0)
+    @pytest.mark.parametrize(
+        ("windows", "rate"),
+        [((None, 480.0, 470.0), 480.0), ((None, None, 470.0), 470.0), ((0.0, 0.0, 460.0), 460.0)],
+        ids=["ten-minute window empty", "first minute", "downstream proxy, zero until filled"],
+    )
+    def test_young_rig_records_its_shortest_filled_window(self, windows, rate):
+        h15, h60, h10 = windows
+        row = self._probed(telemetry_h15=h15, telemetry_h60=h60, telemetry_h10=h10, uptime=30)
+        assert self._sample(row) == ("rig", rate, 0)
 
-    def test_zero_everywhere_records_zero(self):
-        row = self._row({"name": "rig1", "h15": 0, "h60": 0})
-        assert row["rate"] == 0
-        assert row["source"] == "proxy"
+    def test_young_proxy_connection_records_the_minute_reading(self):
+        row = self._row({"name": "rig1", "h15": 0, "h60": 470.0, "uptime": 90})
+        assert self._sample(row) == ("proxy", 470.0, 0)
+
+    def test_zero_is_recorded_only_once_the_ten_minute_window_can_have_filled(self):
+        idle = {"name": "rig1", "h15": 0, "h60": 0}
+        assert self._row({**idle, "uptime": 599}) is None
+        assert self._sample(self._row({**idle, "uptime": 600})) == ("proxy", 0, 0)
+        rig = {"telemetry_h15": 0.0, "telemetry_h60": 0.0, "h15": 2000.0, "h60": 1000.0}
+        assert self._probed(**rig, uptime=599) is None
+        assert self._sample(self._probed(**rig, uptime=600)) == ("rig", 0, 2000.0)
+
+    def test_only_a_fresh_report_can_place_a_rig_elsewhere(self):
+        away = {"mining": {"state": "not_connected", "pool": None}, "telemetry_h15": 3000.0}
+        assert self._probed(**away, h15=2000.0) is None
+        assert self._sample(self._probed(report_age=61, **away, h15=2000.0)) == (
+            "proxy",
+            2000.0,
+            2000.0,
+        )
 
     def test_row_still_carries_the_legacy_keys(self):
         row = self._row(

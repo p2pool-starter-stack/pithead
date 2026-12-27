@@ -24,7 +24,10 @@ RETAINED = {
 
 
 def row_bytes(row):
-    return json.dumps(list(row), separators=(",", ":"), sort_keys=True).encode()
+    values = list(row)
+    while values and values[-1] is None:
+        values.pop()
+    return json.dumps(values, separators=(",", ":"), sort_keys=True).encode()
 
 
 def value_shape(raw):
@@ -129,7 +132,17 @@ if sys.argv[1:] == ["--self-test"]:
             raise RuntimeError(f"a lost {lost} audit row was accepted")
         db.execute("ROLLBACK TO audit")
         db.execute("RELEASE audit")
+    db.execute("INSERT INTO worker_history VALUES (100, 'kept')")
     before = snapshot(db, 100)
+    db.execute("ALTER TABLE worker_history ADD COLUMN rate REAL")
+    if before != snapshot(db, 100):
+        raise RuntimeError("a nullable column added by a migration was reported as a lost row")
+    db.execute("SAVEPOINT samples")
+    db.execute("UPDATE worker_history SET value=NULL")
+    if before == snapshot(db, 100):
+        raise RuntimeError("a worker_history value lost to NULL was accepted")
+    db.execute("ROLLBACK TO samples")
+    db.execute("RELEASE samples")
     try:
         snapshot(db, 100, require_current=True)
     except RuntimeError:

@@ -24,9 +24,9 @@ for stmt in (
 ):
     conn.execute(stmt)
 if arm == "fresh":
-    conn.execute("CREATE TABLE worker_history (ts REAL, name TEXT, h15 REAL, accepted INTEGER, rejected INTEGER)")
+    conn.execute("CREATE TABLE worker_history (ts REAL, name TEXT, h15 REAL, accepted INTEGER, rejected INTEGER, rate REAL, source TEXT)")
 if arm == "extra":
-    conn.execute("CREATE TABLE worker_history (ts REAL, name TEXT, h15 REAL, accepted INTEGER, rejected INTEGER, rig_id TEXT)")
+    conn.execute("CREATE TABLE worker_history (ts REAL, name TEXT, h15 REAL, accepted INTEGER, rejected INTEGER, rate REAL, source TEXT, rig_id TEXT)")
 conn.commit()
 PY
 }
@@ -54,9 +54,9 @@ expect fresh-schema "$out" "[PASS] telemetry DB is valid and has the expected po
 }
 out="$(seed_db extra && assert_telemetry_tables_present)"
 expect extra-column "$out" "[FAIL] telemetry DB is valid and has the expected post-upgrade schema (#196)"
-expect extra-column "$out" "schema drift in: worker_history: want ['ts', 'name', 'h15', 'accepted', 'rejected'] got ['ts', 'name', 'h15', 'accepted', 'rejected', 'rig_id']"
+expect extra-column "$out" "schema drift in: worker_history: want ['ts', 'name', 'h15', 'accepted', 'rejected', 'rate', 'source'] got ['ts', 'name', 'h15', 'accepted', 'rejected', 'rate', 'source', 'rig_id']"
 out="$(seed_db missing && assert_telemetry_tables_present)"
-expect missing-table "$out" "schema drift in: worker_history: want ['ts', 'name', 'h15', 'accepted', 'rejected'] got []"
+expect missing-table "$out" "schema drift in: worker_history: want ['ts', 'name', 'h15', 'accepted', 'rejected', 'rate', 'source'] got []"
 rx() { :; }
 out="$(seed_db fresh && assert_telemetry_tables_present)"
 expect no-verdict "$out" "could not query the telemetry DB in the dashboard container"

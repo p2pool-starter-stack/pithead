@@ -828,11 +828,13 @@ a point shows its value and that source: **rig-reported**, **proxy (approximate)
 not recorded** for a sample stored before sources were kept, which plots its recorded `h15`. On a
 range long enough that one point averages several samples, the point is rig-reported only when
 every sample was, proxy (approximate) when any was the proxy's, and source not recorded otherwise.
-A connection too young to fill that window plots its ~1-minute reading instead of a bogus zero. The
-dashboard takes no sample while a rig is offline, or while the rig's own report puts it on a backup
-pool or on no pool at all; two or more capture cycles without a sample leave a gap in the line
-rather than a false 0. There's no averaging-window toggle here (unlike the
-[main chart](#hashrate-chart)) — each sample stores one recorded value.
+Until those windows fill, a sample uses the shortest reading that has a value; a zero is stored only
+once the rig has been up for ten minutes. The dashboard takes no sample while a rig is offline, or
+while its fresh report confirms it is on a backup pool or on no pool. A backup pool given by hostname
+can't be confirmed, so that rig is sampled until the proxy marks it offline, five minutes after its
+last share by default. Ten minutes or more between samples leave a gap in the line rather than a
+false 0. There's no averaging-window toggle here (unlike the [main chart](#hashrate-chart)) — each
+sample stores one recorded value.
 Every config apply and rig upgrade in the change history below also marks the chart, so a step in
 the line has a visible cause; hover a marker for what changed. A rejected or rolled-back attempt
 still gets a marker, muted rather than dropped, since it tried but nothing on the rig actually
