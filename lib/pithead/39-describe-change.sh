@@ -229,8 +229,7 @@ describe_change() {
         else
             local mode_effect
             case "$new" in
-            api) mode_effect="the log API (/api/logs/<service>) is served" ;;
-            both) mode_effect="the log API (/api/logs/<service>) is served alongside the web dashboard" ;;
+            api | both) mode_effect="the log API (/api/logs/<service>) is served alongside the web dashboard" ;;
             *) mode_effect="the log API routes answer 404 and the web dashboard is served" ;;
             esac
             [ "$new" == "api" ] && flag=CONFIRM
