@@ -189,11 +189,6 @@ check_release_verification() {
     fi
 }
 
-# Tari chain verdict (#2464), read from the dashboard: the node's gRPC has no host-side client, and
-# the dashboard already weighs the signals (tip unchanged 30 min, 0 peers 10 min, behind the public
-# explorer fetched over Tor). The container healthcheck stays process liveness on purpose, and a READY
-# P2Pool merge-mine channel is no proof either. Prints "level<TAB>reasons — next: advice", or nothing
-# when the dashboard has no verdict (not running, Tari off, or the loop has not run yet).
 remote_node_migrated() {
     case ",$(env_get REMOTE_NODE_MIGRATION 2>/dev/null)," in *",$1,"*) return 0 ;; esac
     return 1
@@ -235,10 +230,6 @@ tari_chain_status_line() {
     return 0
 }
 
-# Monero chain verdict (#2499), the dashboard's peers-and-tip reading of monerod (0 outgoing peers
-# for 10 min, or no new height for 30) from /api/state .monero.health. Same shape as the Tari one:
-# "level<TAB>reasons — next: advice", nothing when there is no verdict (dashboard not answering, a
-# remote node whose peers are not visible, or the loop has not run yet).
 monero_chain_verdict() {
     command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 0
     ! remote_node_migrated monero || return 0
@@ -330,11 +321,18 @@ stored_remote_host() {
 }
 
 remote_node_env_stale() {
-    local h
+    local h subnet
+    subnet=$(env_get NETWORK_SUBNET)
+    subnet=${subnet:-172.28.0.0/24}
     for h in "$(env_get MONERO_NODE_HOST)" "$(env_get TARI_GRPC_ADDRESS | sed -E 's/:[0-9]+$//; s/^\[(.*)\]$/\1/')"; do
-        [ -z "$h" ] || [ "$h" = 127.0.0.1 ] || is_private_ip_literal "$h" || return 0
+        case "$h" in "" | 127.0.0.1 | "${subnet%.*}".*) continue ;; esac
+        is_private_ip_literal "$h" || return 0
     done
     return 1
+}
+
+require_no_stale_remote_node() {
+    ! remote_node_env_stale || error "The stack is still set to use a remote node by a host name or a public address, which is no longer allowed. Set the node's private IP address in config.json and run '$0 apply', or run '$0 upgrade' to start without that node."
 }
 
 remote_node_migration_text() {

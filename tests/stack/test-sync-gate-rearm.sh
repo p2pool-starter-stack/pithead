@@ -37,7 +37,6 @@ assert_eq "Tari off uses a Tari-only reset" "$(cat "$RG_MARK")" tari-only
 rm -f "$RG_MARK"
 assert_eq "Tari enable succeeds" "$(rg_apply '"mode":"local"' '' mini)" "rc=0 marked"
 assert_eq "Tari enable uses a Tari-only reset" "$(cat "$RG_MARK")" tari-only
-# A pending full reset is never weakened by a later Tari-only change.
 : >"$RG_MARK"
 assert_eq "pending full reset survives a Tari-only apply" "$(rg_apply '"mode":"local"' ',"mode":"remote","remote":{"host":"192.168.1.51"}' mini)" "rc=0 marked"
 assert_eq "pending full reset stays full" "$(cat "$RG_MARK")" ""

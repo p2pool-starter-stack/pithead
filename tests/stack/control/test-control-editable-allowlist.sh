@@ -209,13 +209,6 @@ for k in $CONFIRM_TIER1_EXEMPT; do
 done
 
 echo "== black-box: node-endpoint keys ignore remote.* on a non-remote chain (#1924) =="
-# 43-control-approval-and-preview.sh decides WHETHER TO PROBE from the changed porcelain key;
-# preflight_remote_nodes decides WHETHER TO DIAL from the staged chain MODE. Those are different
-# predicates, and an rc of 0 from the dial means either "every arm answered" or "no arm was dialled"
-# — the gate cannot tell those apart. The CONFIRM_TIER1_EXEMPT comment above argues the silent-skip
-# case can never be reached on a real config, because a non-remote chain's *.remote.* fields never
-# reach the render. That argument had nothing under tests/ pinning it; this does, against the
-# rendered .env rather than the render_env source.
 jq -n --arg w "$CFG_VECTOR_XMR" '{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",
             remote:{host:"192.168.1.72",rpc_port:9,zmq_port:9}},
@@ -229,8 +222,6 @@ assert_eq "monero.remote.rpc_port is inert on a local monero chain" "$(env_now M
 assert_eq "monero.remote.zmq_port is inert on a local monero chain" "$(env_now MONERO_ZMQ_PORT)" "18083"
 assert_eq "tari.remote.host is inert on a local tari chain" "$(env_now TARI_GRPC_ADDRESS)" "172.28.0.27:18142"
 
-# Inert endpoints still appear as confirmed settings in the editor. They carry no porcelain env
-# row until the chain enters remote mode, so the host must gate their source paths directly.
 jq '.monero.remote.host="192.168.1.71" | .tari.remote.grpc_port=10' "$C/config.json" >"$C/cand.json"
 jq --arg id "$UUID5" '{id:$id,action:"preview",actor:"admin",config:.}' "$C/cand.json" >"$C/data/control/requests/$UUID5.json"
 run_pending >/dev/null
@@ -267,21 +258,6 @@ assert_eq "the same monero.remote.host moves the render once remote (firing cont
 assert_eq "the same tari.remote.host moves the render once remote (firing control)" "$(env_now TARI_GRPC_ADDRESS)" "192.168.1.72:9"
 
 echo "== black-box: the compose-profile token set is closed (#1929) =="
-# WHY THIS GUARD EXISTS. COMPOSE_PROFILES is on the confirm allowlist so that a tari.mode switch
-# commits with a typed APPLY instead of the Telegram tier — but that var is NOT tari's alone. What
-# stops it widening monero's door is describe_change's DEST row on a local_node flip, and what stops
-# a FUTURE profile inheriting the confirm tier for free is nothing at all. So pin the token set: add
-# one and this reddens, forcing the allowlist comment in 42-control-policy-and-host-checks.sh to be
-# re-read rather than inherited.
-#
-# Derived from the SHIPPED artifact, not retyped — a hand list cannot notice a token nobody
-# remembered, which is the whole failure mode.
-#
-# `grep -a` is NOT decoration (#2086). The built pithead trips grep's binary heuristic on some
-# filesystems — Docker Desktop's file sharing is one — and grep then prints "binary file matches"
-# instead of the matches, so the extractor returns NOTHING and the equality row below compares ""
-# to "" and passes. That is precisely what happened on the first Linux run of this file, and only
-# the two COUNT rows caught it; the set-equality row was green by construction.
 profile_tokens() { grep -a -oE 'profiles="(\$\{profiles:\+\$profiles,\})?[a-z_]+"' "$STACK" | sed 's/.*}//;s/profiles="//;s/"$//' | sort -u | tr '\n' ' ' | sed 's/ $//'; }
 # FIRING CONTROL: an extractor that silently stopped matching prints "" and every comparison below
 # would read as a clean, closed set. Prove it found something first.

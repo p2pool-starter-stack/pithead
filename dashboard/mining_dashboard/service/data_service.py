@@ -236,13 +236,6 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                     monero_sync = await get_monero_sync_status()
                     tari_sync = await self._read_tari(tari_client)
 
-                    # Raw per-node "fully synced" signals for the sync gate (Issue #35),
-                    # captured BEFORE the network-height UI override below. `chain_synced`
-                    # counts only an explicit reachable, not-syncing reading, so an unreachable
-                    # node or an empty result is never mistaken for synced (#31, #2472). Reading
-                    # the raw signal also avoids a deadlock: the height override is fed by
-                    # p2pool's stats file, which reads 0 while p2pool is held — falsely
-                    # "syncing" forever.
                     monero_synced = chain_synced(monero_sync)
                     tari_synced = chain_synced(tari_sync)
 
@@ -299,9 +292,6 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                             h = tari_stats.get("height", 0)
                             tari_sync.update({"percent": 100, "current": h, "target": h})
 
-                    # 3. Node-down detection + worker rejection (Issue #31). Debounce each
-                    # node's live reachability into a stable DOWN flag; monerod-down always
-                    # rejects; Tari-down rejects when Tari is required.
                     self.monero_health.ever_up |= bool(monero_sync.get("refused"))
                     monero_down = self.monero_health.update(monero_sync.get("reachable", True))
                     tari_down = await self._observe_tari(tari_client, tari_sync)

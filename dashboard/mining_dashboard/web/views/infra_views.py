@@ -356,8 +356,6 @@ def build_tari(data):
     )
     status = tari_stats.get("status", "Waiting...") if tari_active else "Waiting..."
     if health and health.get("level") != "green":
-        # A READY channel is not a node on the chain (#2464): the verdict's reasons and next step
-        # replace the channel state, and the client prints this text as it stands.
         status = f"Not following the chain: {'; '.join(health.get('reasons') or [])}. {health.get('advice', '')}"
 
     return {

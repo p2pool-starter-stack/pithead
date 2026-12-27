@@ -36,7 +36,6 @@ mk_tmpdir PFSB
 printf '{"monero":{"mode":"local"},"tari":{"mode":"local"}}' >"$PFSB/local.json"
 run_sourced "$PFSB" preflight_remote_nodes "$PFSB/local.json" >/dev/null 2>&1
 assert_rc "all-local config -> nothing to dial, rc 0" "$?" "0"
-# 127.0.0.1:1 — reliably closed; the dial must fail fast and NAME the endpoint.
 printf '{"monero":{"mode":"local"},"tari":{"mode":"remote","remote":{"host":"192.168.254.254","grpc_port":1}}}' >"$PFSB/bad.json"
 out=$(
     cd "$PFSB" || exit
@@ -106,12 +105,6 @@ assert_contains "the Tari refusal carries the migration message" "$out" "hostnam
 assert_not_contains "the Tari refusal never points at the LAN-access switch" "$out" "grpc_lan_access"
 assert_eq "no lookup ran for the Tari hostname" "$(cat "$PFSB/getent.log")" ""
 
-# The ZMQ half. A TCP connect proves reachability and NOTHING else, and on the ZMQ port that gap
-# is load-bearing: docker's userland proxy binds a published host port and accepts the connection
-# itself, so a containerised node whose publisher failed to bind answers the dial rc 0. The
-# verdict is pure over the greeting the peer sent, so every failure class is a fixture here
-# rather than a socket. The first is CAPTURED from a live monerod; the rest are the shapes a
-# live node will not produce.
 PFZ_LIVE=ff00000000000000007f03014e554c4c000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 PFZ_READY_PUB=04190552454144590b536f636b65742d5479706500000003505542
 PFZ_READY_SUB=04190552454144590b536f636b65742d5479706500000003535542
@@ -171,8 +164,6 @@ out=$(
 )
 assert_rc "reachable ZMQ publisher -> rc 0" "$?" "0"
 
-# The host-side check is the trusted re-check used by firstboot and dashboard config commits.
-# It must match the newer Python wizard probe on auth, response bounds and get_info shape.
 printf '{"monero":{"mode":"remote","node_username":"remoteuser","node_password":"remotepass","remote":{"host":"192.168.50.8","rpc_port":18081,"zmq_port":18083}},"tari":{"mode":"local"}}' >"$PFSB/rpc.json"
 out=$(
     cd "$PFSB" || exit

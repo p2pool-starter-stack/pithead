@@ -64,11 +64,10 @@ def render_prometheus(
         ("pithead_network_difficulty", "", m.network_difficulty),
         ("pithead_network_height", "", m.network_height),
         *(
-            []
-            if m.monero.refused
-            else [("pithead_node_sync_percent", '{chain="monero"}', m.monero.percent)]
+            ("pithead_node_sync_percent", f'{{chain="{chain}"}}', node.percent)
+            for chain, node in (("monero", m.monero), ("tari", m.tari))
+            if not node.refused
         ),
-        ("pithead_node_sync_percent", '{chain="tari"}', m.tari.percent),
         ("pithead_node_down", '{chain="monero"}', m.monero.down),
         ("pithead_node_down", '{chain="tari"}', m.tari.down),
         ("pithead_syncing", "", m.global_syncing),

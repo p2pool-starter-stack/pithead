@@ -99,8 +99,6 @@ assert_contains "remote Monero: Monero's chain drops out of the budget" \
     "$(wt_run note-remote "$WT_ROOMY_KB" "$WT_ROOMY_H" "$CFG_VECTOR_XMR\nn\n192.168.1.50\n\n\nn\n1\n\n\n\n\n\n\n")" "needs ~208 GiB"
 
 echo "== unit: an explicit answer beats the disk-derived default, both ways (#1916) =="
-# The probe picks the DEFAULT, never the answer. An operator with a big disk who does not want Tari
-# and one with a small disk who has an external drive in mind must both be able to say so.
 c="$(
     wt_run roomy-declined "$WT_ROOMY_KB" "$WT_ROOMY_H" "$CFG_VECTOR_XMR\n\n1\nnano\n\n\n\n\n\n\n" >/dev/null
     wt_cfg roomy-declined
@@ -123,10 +121,6 @@ assert_contains "an unrecognised answer says so" "$out" "Not 1/2/3"
 assert_eq "an unrecognised answer takes the default, which is off" "$(jq -r '.tari.mode' <<<"$(wt_cfg garbage)")" "off"
 
 echo "== unit: answer 3 writes tari.mode remote with the node it was given (#1916) =="
-# The third answer has to collect a host: parse_and_validate_config refuses tari.mode "remote"
-# without tari.remote.host, so a wizard that wrote the mode and asked nothing would produce a
-# config that fails the very next command. The gRPC port is deliberately answered with a
-# non-number — jq --argjson aborts on one, which would have thrown away every answer already given.
 wt_run remote-node "$WT_ROOMY_KB" "$WT_ROOMY_H" "$CFG_VECTOR_XMR\n\n3\n$VALID_TARI\n192.168.1.51\nbanana\n\n\n\n\n\n\n" >/dev/null
 c="$(wt_cfg remote-node)"
 assert_eq "answer 3: tari.mode remote" "$(jq -r '.tari.mode' <<<"$c")" "remote"

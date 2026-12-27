@@ -1,6 +1,3 @@
-"""The XMR Network card's node block (#2499, and #32's DB size): what monerod is, how big its DB is,
-and whether it is at the tip with peers."""
-
 from mining_dashboard.config.remote_node_migration import (
     REMOTE_NODE_MIGRATION_VERDICT,
     remote_node_migrated,

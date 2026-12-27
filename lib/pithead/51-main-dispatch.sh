@@ -80,7 +80,7 @@ main() {
     up)
         _reject_options up "$@"
         require_deployed
-        ! remote_node_env_stale || error "The stack is still set to use a remote node by a host name or a public address, which is no longer allowed. Set the node's private IP address in config.json and run '$0 apply', or run '$0 upgrade' to start without that node."
+        require_no_stale_remote_node
         stack_up
         ;;
     down)
@@ -89,6 +89,7 @@ main() {
         ;;
     restart)
         require_deployed
+        require_no_stale_remote_node
         stack_restart "$@"
         ;;
     tor-recover)
@@ -130,6 +131,7 @@ main() {
     recovery-bundle) recovery_bundle "$@" ;;
     reset-dashboard)
         require_deployed
+        require_no_stale_remote_node
         reset_dashboard "$@"
         ;;
     config-reset) config_reset "$@" ;;

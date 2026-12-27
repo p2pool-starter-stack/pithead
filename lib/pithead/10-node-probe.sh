@@ -20,7 +20,7 @@ remote_node_address() {
     printf '%s' "$2"
 }
 
-zmq_greeting_ok() { # <hex>; rc 0 only for a well-formed ZMTP >=3 greeting
+zmq_greeting_ok() {
     local g="${1,,}" tail
     tail=${g:64}
     [ "${#g}" -eq 128 ] && [ "${g:0:2}" = ff ] && [ "${g:18:2}" = 7f ] &&

@@ -245,7 +245,6 @@ async def _get_monero_sync_status_from_logs():
 
 
 async def get_monero_sync_status():
-    """Probe the configured node's RPC; use logs or P2Pool stats only as display fallbacks."""
     if remote_node_migrated("monero"):
         return refused_node_reading()
     if MONERO_NODE_HOST == LOCAL_MONERO_HOST:

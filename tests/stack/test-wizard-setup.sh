@@ -54,8 +54,6 @@ assert_eq "opt-in path: local_miner.enabled written true (#593)" "$(jq -r '.loca
 unset wlm_cfg
 
 echo "== unit: wizard — remote node branch is unchanged by the ask/write split (#502) =="
-# The remote-node prompts (host/RPC/ZMQ/auth) were only moved into wizard_ask_core, not touched —
-# this catches the refactor breaking the variable handoff to wizard_write_config.
 W3="$SANDBOX/wizard-remote"
 mkdir -p "$W3"
 printf '%s\nn\n192.168.1.50\n\n\ny\nremoteuser\nremotepass\n2\n%s\n\n\n\n\n\n\n\n' \
@@ -70,9 +68,6 @@ assert_eq "remote path: auth creds carried through" \
 unset w3_cfg
 
 echo "== unit: wizard — remote node WITHOUT auth + an explicit nano pool tier (#502) =="
-# Two case arms neither W1 (defaults -> mini) nor W2/W3 (main / auth'd remote) reach: REMOTE_AUTH
-# answered "n" (the un-auth'd remote branch skips both credential prompts, leaving them "") and
-# the pool-tier case's "nano" arm. Same run_wizard helper, non-default answers on both axes.
 W4="$SANDBOX/wizard-remote-noauth-nano"
 mkdir -p "$W4"
 printf '%s\nn\n192.168.1.64\n\n\nn\n2\n%s\nnano\n\n\n\n\n\n\n' \
@@ -174,16 +169,6 @@ assert_eq "setup leaves the config.json hostname untouched" "$(jq -r '.monero.re
 unset WH wh_out
 
 echo "== black-box: a restored coordinator's carried DEPLOYMENT_COMPLETED does not strand headless setup (#1239) =="
-# Live-guest evidence (#1239): a restored coordinator's .env carries the SOURCE machine's own
-# DEPLOYMENT_COMPLETED=true. Pre-fix, is_deployed() read that literally and setup()'s headless
-# guard (#924, proven above) fired on the box's OWN carried marker and fatally refused before
-# prepare_directories/render_env/provision_tor ever ran — `podman ps -a` on the live guest: zero
-# containers, forever, with a dark dashboard and no automatic recovery. restore_apply is the ONE
-# commit point both restore doors share (firstboot_consume_restore's spool channel and
-# consume_preseed_restore's ESP channel, exercised here — the exact door #1239's live guest hit at
-# boot), so clearing the carried marker there — a just-restored box has NOT completed deployment
-# on THIS hardware — fixes both without touching setup()'s guard, which must keep refusing an
-# operator re-running setup on a genuinely live box (proven immediately above, and again below).
 RT="$SANDBOX/restore-stranding"
 mkdir -p "$RT/build/tari" "$RT/dashboard" "$RT/data/tor" "$RT/data/dashboard"
 : >"$RT/dashboard/Dockerfile"

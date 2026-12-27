@@ -310,9 +310,6 @@ class DataSetupMixin:
         return await tari_client.get_sync_status()
 
     async def _observe_tari(self, tari_client, tari_sync):
-        """One cycle of Tari health: the debounced node-down flag (#31), returned, and the chain
-        verdict (#2464) attached as ``tari_sync["health"]`` for the panel, /api/state and doctor.
-        Off mode has no node to judge; the peer count is asked only of a node that answered."""
         if TARI_MODE == "off":
             return False
         if remote_node_migrated("tari"):

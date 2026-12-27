@@ -103,12 +103,21 @@ cp "$RMA/.env" "$RMA/env.before"
 rma_out=$(rma_run up)
 assert_rc "up refuses an older .env that still uses a stored name" "$?" "1"
 assert_contains "that refusal names the way out" "$rma_out" "upgrade' to start without that node"
+for rma_verb in restart "reset-dashboard -y"; do
+    # shellcheck disable=SC2086
+    rma_out=$(rma_run $rma_verb)
+    assert_contains "a restart or dashboard reset is refused the same way" "$rma_out" "still set to use a remote node"
+done
 assert_eq "a refused up publishes no pending configuration" "$(cmp -s "$RMA/.env" "$RMA/env.before" && echo same)" "same"
 rma_config 192.168.50.10
 rma_out=$(rma_run up)
 assert_rc "up still refuses once only config.json is corrected" "$?" "1"
 rma_config node.example
 rma_poison
+sed -e '/^NETWORK_SUBNET=/d' -e 's/^MONERO_NODE_HOST=.*/MONERO_NODE_HOST=198.18.5.26/' -e 's/^TARI_GRPC_ADDRESS=.*/TARI_GRPC_ADDRESS=198.18.5.27:18142/' "$RMA/.env" >"$RMA/local.env"
+printf 'NETWORK_SUBNET=198.18.5.0/24\n' >>"$RMA/local.env"
+PITHEAD_ENV_FILE="$RMA/local.env" run_sourced "$RMA" remote_node_env_stale
+assert_rc "bundled nodes on a custom stack subnet are not a stale remote node" "$?" "1"
 rma_out=$(cd "$RMA" && PATH="$RMA/bin:$PATH" bash -c '. ./pithead; tari_upgrade_space_precheck() { exit 0; }; stack_upgrade' "$RMA/pithead" 2>&1)
 assert_rc "upgrade carries on with a stored name" "$?" "0"
 assert_contains "upgrade says what to change" "$rma_out" "[WARNING] monero.remote.host \"node.example\" $RMA_TEXT"
@@ -208,5 +217,5 @@ rma_v6 true
 assert_rc "an IPv6 node is refused while the egress firewall is on" "$?" "1"
 rma_v6 false
 assert_rc "an IPv6 node is accepted with the egress firewall off" "$?" "0"
-unset RMA RMA_TEXT RMA_WIZARD rma_onion rma_out rma_got rma_host rma_spool
+unset RMA RMA_TEXT RMA_WIZARD rma_onion rma_out rma_got rma_host rma_verb rma_spool
 unset -f rma_config rma_run rma_class rma_placeholder rma_poison rma_v6 rma_stored rma_backup rma_restore rma_wizard
