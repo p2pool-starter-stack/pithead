@@ -86,9 +86,7 @@ remove_lan_guard_check_units() {
 
 lan_guard_container() { if [ "$1" = 18142 ]; then echo tari; else echo monerod; fi; } # <port> -> its node
 
-# The unit text for <iptables> <marker> <port>.... Fails closed: DROP first, RETURNs above it, jumps
-# last, so a start that stops halfway drops every source. `-D` first: a restart does not stack jumps.
-render_lan_guard_boot_unit() { # <iptables> <marker path> <port>...
+render_lan_guard_boot_unit() {
     local ipt="$1" marker="$2" p lg_jump i owner
     owner=$(boot_unit_owner)
     shift 2
@@ -127,9 +125,7 @@ WantedBy=docker.service
 EOF
 }
 
-# The hold unit for <docker> <iptables> <port>.... A failed guard never starts it (Requires=); a guard
-# still "active" after the rule went fails the live -C checks. `-`: a removed container is no failure.
-render_lan_guard_hold_unit() { # <docker> <iptables> <port>...
+render_lan_guard_hold_unit() {
     local docker="$1" ipt="$2" p c containers=() owner
     owner=$(boot_unit_owner)
     shift 2
@@ -171,13 +167,13 @@ install_lan_guard_units() {
     install_lan_guard_unit "$1" "$LAN_GUARD_BOOT_UNIT" "$2" && install_lan_guard_unit "$1" "$LAN_GUARD_HOLD_UNIT" "$3"
 }
 
-install_lan_guard_unit() { # <unit dir> <unit> <text>
+install_lan_guard_unit() {
     boot_unit_current "$1/$2" "$3" && return 0
     printf '%s\n' "$3" | sudo tee "$1/$2" >/dev/null &&
         sudo systemctl daemon-reload && sudo systemctl enable "$2" >/dev/null 2>&1
 }
 
-provision_lan_guard_boot_unit() { # <port>...
+provision_lan_guard_boot_unit() {
     tor_egress_boot_unit_applies || return 0
     local ipt docker unit_dir guard hold p c containers=()
     ipt=$(command -v iptables) || return 1
@@ -205,12 +201,22 @@ remove_lan_guard_boot_unit() {
     if [ -e "$unit_dir/$LAN_GUARD_HOLD_UNIT" ] || [ -e "$unit_dir/$LAN_GUARD_BOOT_UNIT" ]; then
         boot_unit_locked delete_lan_guard_boot_units
     else
-        delete_lan_guard_boot_units
+        lan_guard_wants_clear "$LAN_GUARD_HOLD_UNIT" "$LAN_GUARD_BOOT_UNIT"
     fi
 }
 
+lan_guard_wants_clear() {
+    local wants unit unit_dir
+    command -v systemctl >/dev/null 2>&1 || return 0
+    unit_dir=$(control_unit_dir)
+    wants=$(systemctl show -p Wants --value docker.service multi-user.target 2>/dev/null) || return 1
+    for unit in "$@"; do
+        case " ${wants//$'\n'/ } " in *" $unit "*) [ -e "$unit_dir/$unit" ] || return 1 ;; esac
+    done
+}
+
 delete_lan_guard_boot_units() {
-    local unit_dir lg_unit lg_wants="" lg_kept lg_removable=() lg_removed=0 rc=0
+    local unit_dir lg_unit lg_kept lg_gone=() rc=0
     unit_dir=$(control_unit_dir)
     for lg_unit in "$LAN_GUARD_HOLD_UNIT" "$LAN_GUARD_BOOT_UNIT"; do
         if [ -e "$unit_dir/$lg_unit" ]; then
@@ -220,19 +226,13 @@ delete_lan_guard_boot_units() {
             [ "$lg_kept" = 1 ] || continue
             sudo systemctl disable "$lg_unit" >/dev/null 2>&1 || rc=1
             sudo rm -f "$unit_dir/$lg_unit" || rc=1
-            lg_removed=1
+            [ ! -e "$unit_dir/$lg_unit" ] || rc=1
         fi
-        lg_removable+=("$lg_unit")
+        lg_gone+=("$lg_unit")
     done
-    [ "${#lg_removable[@]}" != 0 ] || return "$rc"
-    [ "$lg_removed" = 0 ] || sudo systemctl daemon-reload >/dev/null 2>&1 || rc=1
-    if command -v systemctl >/dev/null 2>&1; then
-        lg_wants=$(systemctl show -p Wants --value docker.service multi-user.target 2>/dev/null) || rc=1
-    fi
-    for lg_unit in "${lg_removable[@]}"; do
-        [ ! -e "$unit_dir/$lg_unit" ] || rc=1
-        case " ${lg_wants//$'\n'/ } " in *" $lg_unit "*) rc=1 ;; esac
-    done
+    [ "${#lg_gone[@]}" != 0 ] || return "$rc"
+    sudo systemctl daemon-reload >/dev/null 2>&1 || rc=1
+    lan_guard_wants_clear "${lg_gone[@]}" || rc=1
     return "$rc"
 }
 

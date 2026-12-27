@@ -1,20 +1,3 @@
-# --- Tor-only egress across a DIY host reboot (#2460) --------------------------------------------
-# DOCKER-USER lives in the kernel, so a reboot empties it, while every container comes back on its
-# own (`restart: unless-stopped`) the moment dockerd starts. Nothing ran `pithead up` in between,
-# so a DIY host rebooted into a mining stack with no fail-closed egress at all: production ran 17
-# days that way, dashboard green. The appliance does not have this gap — pithead-boot runs `up`,
-# which installs the firewall before compose — so this is the Docker/DIY path only.
-#
-# The fix is a oneshot unit ordered Before=docker.service and pulled in by it (WantedBy), so every
-# docker start — boot, or socket activation — first puts the tagged rules into DOCKER-USER. Docker
-# adopts an existing DOCKER-USER without flushing it and adds the FORWARD jump itself: the same
-# mechanism the before-compose install in stack_up already relies on.
-#
-# The unit carries the rules INLINE, rendered from tor_egress_rules, and never calls this CLI:
-# - no `docker` call, which under socket activation would wait on docker.service, which waits on
-#   this unit: a boot-time deadlock.
-# The rules are box-global (one tag, one chain), so the unit is too: the last apply writes it, as
-# the last apply writes the live rules.
 TOR_EGRESS_BOOT_UNIT="pithead-egress.service"
 
 boot_unit_owner() {
@@ -57,7 +40,8 @@ boot_unit_kept() {
     local owner shown
     if owner=$(boot_unit_owner_dir "$1"); then
         [ -n "$owner" ] && [ "$owner" != "$(pwd -P)" ] || return 1
-        shown=${owner//\\/\\\\}
+        shown=${owner//[[:cntrl:]]/?}
+        shown=${shown//\\/\\\\}
         case "$(boot_unit_owner_state "$owner")" in
         present)
             log "Keeping ${1##*/}: it belongs to another checkout ($shown) that still exists. To take it over, run 'PITHEAD_STEAL_CONTROL_UNITS=1 ./pithead up' here with the protection on."
@@ -187,7 +171,7 @@ tor_egress_boot_unit_applies() {
     [ "$(container_engine)" = docker ]
 }
 
-provision_tor_egress_boot_unit() { # <subnet> <tor_ip> [sync-ip ...]
+provision_tor_egress_boot_unit() {
     tor_egress_boot_unit_applies || return 0
     command -v iptables >/dev/null || return 0
     local want

@@ -16,14 +16,7 @@ control_unit_dir() {
     fi
 }
 
-# Physical directory the installed control units name, or "" when there is no service unit or its
-# ExecStart is unparseable. One checkout has two spellings — the `current` symlink and the versioned
-# dir it points at (production units carry the versioned spelling) — so this resolves to a PHYSICAL
-# path; comparing the literal string would call our own unit foreign. A stranded unit usually names
-# a directory that no longer exists, so resolve the deepest existing ancestor and keep the rest
-# verbatim: the caller still gets a comparable, printable path instead of an empty answer.
-# The egress check pair (#2599) passes its own service and verb.
-control_units_owner_dir() { # [service] [verb]
+control_units_owner_dir() {
     local unit_dir owner_dir
     unit_dir=$(control_unit_dir)
     owner_dir=$(sed -n "s|^ExecStart=\\(/.*\\)/pithead ${2:-control-run-pending}\$|\\1|p" \
@@ -32,12 +25,6 @@ control_units_owner_dir() { # [service] [verb]
     resolve_owner_path "$owner_dir"
 }
 
-# Bounded wait for the root runner to finish a request it already claimed (#2363): a `.claim.*`
-# file next to $CONTROL_DIR exists only while control_run_pending is actively working one
-# (49-control-request-loop.sh claims by mv before parsing a byte). Measured on systemd 255: none of
-# the calls below (stop .path, unit rewrite, daemon-reload, enable --now) stops a running oneshot,
-# so this does not rescue a runner from being killed. It makes the re-provision wait for an
-# in-flight result before it swaps the units under it.
 control_runner_wait_idle() {
     local waited=0 max_wait=30 cdir="${CONTROL_DIR:-$PWD/data/control}" own_claim=""
     # A dashboard commit runs a child `pithead apply -y` while its parent runner still holds the

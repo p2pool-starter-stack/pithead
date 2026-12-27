@@ -49,7 +49,8 @@ by channel:
   `FORWARD → DOCKER-USER` jump when it creates the network, so the chain is traversed on egress.
   A reboot empties the chain, and the containers restart on their own when Docker starts, so
   `pithead` also installs `pithead-egress.service`: a oneshot unit ordered before
-  `docker.service` and pulled in by it, carrying the same rules. Each boot unit records the
+  `docker.service` and pulled in by it, carrying the same rules. It never calls Docker or the CLI,
+  which would wait on the Docker start it precedes. Each boot unit records the
   checkout that installed it, and uninstall or a firewall opt-out leaves a unit owned by another
   existing checkout alone. It inserts the `DROP` first,
   so a start that fails halfway blocks more than intended rather than less. Its P2Pool and XvB

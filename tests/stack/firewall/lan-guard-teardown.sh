@@ -131,6 +131,19 @@ lg_out="$(PITHEAD_STEAL_CONTROL_UNITS=1 LG_LIVE=1 lg "$lg_up" 2>&1)" || lg_rc=$?
 assert_eq "the advised up succeeds beside a sibling's LAN check unit" "$lg_rc" "0"
 assert_eq "...and takes both LAN boot units over" \
     "$(grep -hxF "# pithead-owner=$(cd "$LGD" && pwd -P)" "$LG_UNIT" "$LG_HOLD" | wc -l | tr -d ' ')" "2"
+mv "$LG_UNIT" "$LG_UNIT.own" && mv "$LG_HOLD" "$LG_HOLD.own"
+lg_rc=0
+lg 'control_unit_dir() { echo look >>sibling/looked; [ "$(grep -c look sibling/looked)" != 2 ] || : >"'"$LG_HOLD"'"; printf %s "$PITHEAD_UNIT_DIR"; }; systemctl() { echo pithead-lan-hold.service; }; remove_lan_guard_boot_unit' >/dev/null || lg_rc=$?
+rm -f "$LGD/sibling/looked"
+assert_eq "a sibling's install that starts while nothing is here to remove is left alone" \
+    "$lg_rc $(test -e "$LG_HOLD" && echo present)" "0 present"
+mv "$LG_UNIT.own" "$LG_UNIT" && mv "$LG_HOLD.own" "$LG_HOLD"
+lg_own "$LG_HOLD" "$LGD/sibling/x/.."
+lg_rc=0
+lg_out="$(lg 'boot_unit_owner_state() { return 1; }; remove_lan_guard_boot_unit' 2>&1)" || lg_rc=$?
+assert_eq "a LAN unit whose owner cannot be checked is kept and the cleanup fails" \
+    "$lg_rc $(test -e "$LG_HOLD" && echo present)" "1 present"
+LG_LIVE=1 lg apply_lan_guard >/dev/null
 printf '#!/usr/bin/env bash\nexit 1\n' >"$LGD/bin/flock"
 chmod +x "$LGD/bin/flock"
 lg_rc=0
