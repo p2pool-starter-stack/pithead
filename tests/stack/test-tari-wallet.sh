@@ -1,10 +1,7 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# The view-only Tari payout wallet's entrypoint and the node side it scans through (#462, #2731).
-# A sibling of test-monero-tari.sh, which is at its budget ceiling; $V, $WALLET, $TVIEW and $TSPEND
-# come from it. Sourced by tests/stack/run.sh.
 
-: "${ROOT:?}" "${V:?}" "${WALLET:?}" "${TVIEW:?}" "${TSPEND:?}"
+: "${ROOT:?}" "${V:?}" "${CFG_VECTOR_XMR:?}" "${TVIEW:?}" "${TSPEND:?}"
 
 echo "== black-box: tari.payout_scan_birthday validation (#523) =="
 # The restore-point birthday is validated only on the view-key path (it feeds the tari-wallet). It
@@ -13,24 +10,24 @@ echo "== black-box: tari.payout_scan_birthday validation (#523) =="
 # only the birthday is under test.
 # (1) A non-integer birthday (a block height, say) is refused.
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'","view_key":"%s","spend_public_key":"%s","payout_scan_birthday":"height-3200000"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" "$TVIEW" "$TSPEND" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'","view_key":"%s","spend_public_key":"%s","payout_scan_birthday":"height-3200000"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" "$TVIEW" "$TSPEND" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "non-integer birthday rejected" "$?" "1"
 assert_contains "non-integer birthday message names the field" "$out" "tari.payout_scan_birthday"
 # (2) A day after today is refused: Tari counts from 2022-01-01, so a 1970-based 20000 is 2076 (#2731).
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'","view_key":"%s","spend_public_key":"%s","payout_scan_birthday":"20000"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" "$TVIEW" "$TSPEND" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'","view_key":"%s","spend_public_key":"%s","payout_scan_birthday":"20000"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" "$TVIEW" "$TSPEND" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "1970-based birthday rejected" "$?" "1"
 assert_contains "1970-based birthday message names the unit" "$out" "days since 2022-01-01"
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'","view_key":"%s","spend_public_key":"%s","payout_scan_birthday":"99999999999999999999"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" "$TVIEW" "$TSPEND" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'","view_key":"%s","spend_public_key":"%s","payout_scan_birthday":"99999999999999999999"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" "$TVIEW" "$TSPEND" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "overflowing birthday rejected" "$?" "1"
 assert_contains "overflowing birthday message names the unit" "$out" "days since 2022-01-01"
 # (3) A valid past birthday applies and reflects verbatim into .env.
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'","view_key":"%s","spend_public_key":"%s","payout_scan_birthday":"1000"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" "$TVIEW" "$TSPEND" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'","view_key":"%s","spend_public_key":"%s","payout_scan_birthday":"1000"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" "$TVIEW" "$TSPEND" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "valid birthday accepted" "$?" "0"
 assert_eq "valid birthday reflected into .env" "$(run_sourced "$V" env_get_file "$V/.env" TARI_WALLET_BIRTHDAY)" "1000"
@@ -85,6 +82,15 @@ assert_eq "explicit birthday verbatim" "$(TARI_WALLET_BIRTHDAY=1425 PITHEAD_TEST
 # The wallet scans over the node's HTTP wallet service on the host of its gRPC address, and both the
 # primary and the fallback URL are that local node (the stock fallback is the public rpc.tari.com).
 assert_eq "scan URL is the local node's :9000" "$(TARI_BASE_NODE_GRPC_ADDRESS=172.28.0.27:18142 PITHEAD_TEST_SOURCE=1 bash -c 'source "$1"; echo "$NODE_URL"' _ "$ROOT/build/tari-wallet/entrypoint.sh")" "http://172.28.0.27:9000"
+tw_url() { TARI_BASE_NODE_GRPC_ADDRESS="$1" PITHEAD_TEST_SOURCE=1 bash -c 'source "$1"; echo "$NODE_URL"' _ "$ROOT/build/tari-wallet/entrypoint.sh"; }
+assert_eq "scan URL keeps the brackets of an IPv6 node and its port" "$(tw_url "[fd00::5]:18142")" "http://[fd00::5]:9000"
+assert_eq "scan URL keeps the brackets of a longer unique-local IPv6 node" "$(tw_url "[fd12:3456:789a::1]:18142")" "http://[fd12:3456:789a::1]:9000"
+assert_eq "scan URL brackets an unbracketed IPv6 node" "$(tw_url "fd00::5:18142")" "http://[fd00::5]:9000"
+assert_eq "scan URL of a bracketed IPv6 node without a port" "$(tw_url "[fd00::5]")" "http://[fd00::5]:9000"
+assert_eq "scan URL of an IPv4 node" "$(tw_url "10.1.2.3:18142")" "http://10.1.2.3:9000"
+assert_eq "scan URL of a hostname node with a port" "$(tw_url "tari:18142")" "http://tari:9000"
+assert_eq "scan URL of a hostname node without a port" "$(tw_url "tari")" "http://tari:9000"
+assert_eq "scan URL defaults to the local node" "$(env -u TARI_BASE_NODE_GRPC_ADDRESS PITHEAD_TEST_SOURCE=1 bash -c 'source "$1"; echo "$NODE_URL"' _ "$ROOT/build/tari-wallet/entrypoint.sh")" "http://127.0.0.1:9000"
 tw_entry="$(cat "$ROOT/build/tari-wallet/entrypoint.sh")"
 assert_contains "wallet primary URL set" "$tw_entry" '-p "wallet.http_server_url=$NODE_URL"'
 assert_contains "wallet fallback URL pinned local" "$tw_entry" '-p "wallet.fallback_http_server_url=$NODE_URL"'

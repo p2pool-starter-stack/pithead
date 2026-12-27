@@ -279,6 +279,7 @@ cat >"$VER/bin/docker" <<'FAKEDOCKER'
 #!/usr/bin/env bash
 mount=""
 for a in "$@"; do case "$a" in *:/w:ro) mount="${a%%:/w:ro}" ;; esac done
+case " $* " in *" -e SIGSTORE_CT_LOG_PUBLIC_KEY_FILE=/dev/null "*) ;; *" verify-blob "*) exit 1 ;; esac
 case " $* " in *" version "*)
     exit "${VERIFIER_DEAD:-0}"
     ;;

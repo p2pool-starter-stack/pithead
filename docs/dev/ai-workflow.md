@@ -114,8 +114,9 @@ so the new head needs its own review.
 The order matters, because the required checks are strict: bring the branch up to
 date with `develop` first (`gh pr update-branch <n>`), let the checks go green at
 that head, review that head, then merge right away with `gh pr merge <n> --squash`,
-the same shape every commit on `develop` has. Two merges are not squashed: a forward
-merge into a `develop-v*` line, and folding a line back into `develop`. Both merge
+the same shape every commit on `develop` has. Three merges are not squashed: a
+forward merge into a `develop-v*` line, folding a line back into `develop`, and a
+[release cut beside `develop`](releasing.md#cutting-a-release-beside-develop). All three merge
 with `--merge`; see
 [Forward merges](releasing.md#forward-merges-into-release-line-branches). Do not
 use `--admin`, and do not enable auto-merge. When a change needs a live test on a

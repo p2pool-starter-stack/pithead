@@ -102,17 +102,8 @@ def test_alert_sinks_tor_when_configured_inactive_otherwise(_posture):
     assert on["summary"]["leaks"] == 0  # Tor-routed, so never a leak
 
 
-def test_alert_sinks_clearnet_public_endpoint_leaks_despite_firewall(_posture):
-    p = _posture(notify_sinks_enabled=True, notify_tor=False, firewall=True)
-    conn = _conn(p, "dashboard", "alert sinks")
-    assert conn["route"] == CLEARNET
-    assert conn.get("blocked_by_firewall") is None
-    assert p["summary"]["leaks"] == 1
-    assert p["summary"]["all_tor"] is False
-
-
 def test_alert_sinks_lan_carveout_is_local_not_a_leak(_posture):
-    p = _posture(notify_sinks_enabled=True, notify_tor=False, notify_sinks_private=True)
+    p = _posture(notify_sinks_enabled=True, notify_sinks_private=True)
     assert _conn(p, "dashboard", "alert sinks")["route"] == LOCAL
     assert p["summary"]["leaks"] == 0
     assert p["summary"]["all_tor"] is True
@@ -276,13 +267,9 @@ def test_topology_alert_sinks_edge_tracks_the_route(_topo):
 
     assert sink_edges(_topo(notify_sinks_enabled=True))[0]["route"] == TOR
     assert sink_edges(_topo())[0]["route"] == INACTIVE
-    # Public clearnet endpoint → straight to the internet node, tagged as a real leak.
-    clearnet = _topo(notify_sinks_enabled=True, notify_tor=False, firewall=True)
-    (edge,) = sink_edges(clearnet)
-    assert edge["to"] == "internet" and edge["route"] == CLEARNET and edge["leak"] is True
     # LAN carve-out: no placeable node for a LAN appliance, so no edge — but the shared summary
     # still reports no leak, so the badge and the egress list stay honest.
-    local = _topo(notify_sinks_enabled=True, notify_tor=False, notify_sinks_private=True)
+    local = _topo(notify_sinks_enabled=True, notify_sinks_private=True)
     assert sink_edges(local) == []
     assert local["summary"]["leaks"] == 0 and local["summary"]["all_tor"] is True
 
@@ -319,7 +306,6 @@ _KNOBS = (
     "healthchecks_enabled",
     "telegram_enabled",
     "notify_sinks_enabled",
-    "notify_tor",
     "notify_sinks_private",
 )
 
