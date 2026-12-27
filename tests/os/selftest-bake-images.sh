@@ -13,8 +13,9 @@ fail() {
 }
 hex64() { printf '%s' "$1" | awk '{ s=""; for (i = 0; i < 64; i++) s = s $0; print s }'; }
 registry=registry.example/fixture
-mkdir -p os/build/stage os/rootfs/images lib/pithead
-cp "$ROOT/lib/pithead/03-release-verify.sh" lib/pithead/
+mkdir -p os/build/stage os/rootfs/images scripts build/cosign
+cp "$ROOT/scripts/cosign-image.sh" scripts/
+cp "$ROOT/build/cosign/Dockerfile" build/cosign/
 printf 'fixture key\n' >cosign.pub
 write_compose() {
     local n=1 svc
@@ -53,6 +54,7 @@ grep -qxF "tag $registry/pithead-monero:v9@sha256:$(hex64 2) $registry/pithead-m
 [ "$(gzip -dc os/rootfs/images/caddy.tar.gz)" = 'archive-of-caddy:2.11.7' ] || fail 'caddy archive holds another image'
 if grep -q 'tari\|dashboard' calls; then fail 'bake touched the opt-in Tari image or the wizard image'; fi
 [ "$(grep -c '^run ' calls)" = 4 ] || fail 'each first-party image is cosign-verified exactly once'
+[ "$(grep -c "^run .* -e SIGSTORE_CT_LOG_PUBLIC_KEY_FILE=/dev/null .* $(bash scripts/cosign-image.sh) verify " calls)" = 4 ] || fail 'a signature check does not use the pinned cosign or may fetch trust data'
 grep -q "^run .* verify --key cosign.pub --private-infrastructure $registry/pithead-p2pool:v9@sha256:$(hex64 3)\$" calls || fail 'verify is not bound to the pinned digest'
 
 rm -f os/rootfs/images/*

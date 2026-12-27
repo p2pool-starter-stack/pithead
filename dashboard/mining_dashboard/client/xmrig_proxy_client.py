@@ -117,6 +117,12 @@ class XMRigProxyClient:
         response.raise_for_status()
         return response.json()
 
+    def get_miners(self):
+        url = f"{self.base_url}/1/miners"
+        response = bounded_request("GET", url, timeout=5, session=self.session)
+        response.raise_for_status()
+        return response.json()
+
     def get_config(self):
         """
         Get the current configuration of the proxy.
