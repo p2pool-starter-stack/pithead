@@ -86,6 +86,26 @@ the panel holds the switches until you go back to the switches, which re-reads t
 is on the Settings page always; the switches need an active session on a host whose control channel
 is on, and without one the page says so.
 
+### Dashboard password in the lean preview
+
+Settings has a **Dashboard password** group that asks for the current password and the new one
+twice. The new password takes 8 to 128 characters and at most 72 bytes, with no double quotes or
+control characters, and it differs from the current one. With the dashboard onion on, the host also
+requires 16 characters and refuses weak patterns. On the appliance it is also the console `root`
+password.
+
+A wrong current password is refused and counts toward the sign-in rate limit. The change goes
+through the host's existing preview and commit, which write the audit entry. The host restarts
+Caddy, every signed-in browser is signed out, and this one signs in again with the new password
+(without "Remember me"). Keep the page open until it says so. If it cannot confirm the change, it
+says to sign in with the new password and, if that is refused, with the current one.
+
+The group commits a password change only. When the host's preview shows any other change, such as
+a hand edit to `config.json` that has not been applied, the password stays as it was until that
+change is applied or undone. The group needs an active session on a host whose control channel is
+on. The default dashboard changes the password in its
+[Configuration view](#configuration-view).
+
 ### Tor diagnostics in the lean preview
 
 Settings also has a **Tor diagnostics** group
@@ -1603,10 +1623,6 @@ wallet, so the view refuses to run without one), and an explicit value always wi
 install CLI-only, set `dashboard.control.enabled: false` and run `./pithead apply`. A
 **Configuration** button sits next to the Simple/Advanced toggle whether or not the channel is on;
 with it off, the view explains how to turn it on and nothing else.
-
-The everyday form does not render `dashboard.auth.password`: changing the sign-in password lives in
-Settings › Dashboard password, which asks for the current password and the new one twice and runs
-the same preview + commit path. The Advanced JSON pane still edits the key directly.
 
 The panel does not show the `config_version` stamp. Only a newer stamp shows a card warning
 that saving is blocked while the config contains settings this version does not know:

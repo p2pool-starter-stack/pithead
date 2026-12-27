@@ -285,13 +285,7 @@ export class SettingsPage extends Component {
           Change the sign-in password for this dashboard. Every other signed-in browser is signed
           out; this one stays signed in with the new password.
         </p>
-        ${
-          writable
-            ? html`<${ChangePassword} username=${state?.auth_user} />`
-            : html`<p class="muted">
-              Changing the password needs an active session on a controllable host.
-            </p>`
-        }
+        <${ChangePassword} username=${state?.auth_user} writable=${writable} />
       </section>
       <section class="panel" aria-labelledby="tor-diagnostics-title">
         <h2 id="tor-diagnostics-title">Tor diagnostics</h2>

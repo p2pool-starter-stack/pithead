@@ -2,6 +2,15 @@ import { Component, html } from "../app/preact.mjs";
 import { pollResult } from "../config/configview.mjs";
 
 const CONTROL_HEADERS = { "Content-Type": "application/json", "X-Pithead-Control": "1" };
+const POLL_MS = 2000;
+const COMMIT_POLL_MAX = 150;
+const LOGIN_TRIES = 90;
+const LOGIN_REFUSALS = 3;
+const GATEWAY = [502, 503, 504];
+const UNCONFIRMED =
+  "The change could not be confirmed. Reload and sign in with the new password; if it is refused, use the current one.";
+
+const pause = () => new Promise((resolve) => setTimeout(resolve, POLL_MS));
 
 export function validatePasswordChange(current, next, confirm) {
   if (!next || next.length < 8) return "The new password must be at least 8 characters.";
@@ -15,39 +24,87 @@ export function validatePasswordChange(current, next, confirm) {
   return "";
 }
 
-export async function submitChangePassword(current, next, confirm) {
-  const post = async () => {
-    const res = await fetch("/api/auth/change-password", {
+async function post(fields) {
+  let res;
+  let text;
+  try {
+    res = await fetch("/api/auth/change-password", {
       method: "POST",
       headers: CONTROL_HEADERS,
-      body: JSON.stringify({ current, new: next, confirm }),
+      body: JSON.stringify(fields),
     });
-    return res.json().catch(() => null);
-  };
-  let out = await post();
-  if (!out?.id || out.status !== "pending") return out;
-  out = await pollResult(out.id, "pending");
-  if (out.status !== "previewed") return out;
-  out = await post();
-  if (!out?.id || out.status !== "pending") return out;
-  return pollResult(out.id, "previewed");
+    text = await res.text();
+  } catch {
+    return { status: "dropped" };
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    return GATEWAY.includes(res.status) ? { status: "dropped" } : { error: text };
+  }
+}
+
+async function watchCommit(id) {
+  for (let i = 0; i < COMMIT_POLL_MAX; i++) {
+    await pause();
+    let out;
+    try {
+      const res = await fetch(`/api/control/result?id=${encodeURIComponent(id)}`);
+      if (res.status === 401) return { status: "signed-out" };
+      if (!res.ok || res.status === 202) continue;
+      out = await res.json();
+    } catch {
+      continue;
+    }
+    if (out.status !== "previewed") return out;
+  }
+  return { status: "unknown" };
+}
+
+export async function submitChangePassword(current, next, confirm) {
+  const fields = { current, new: next, confirm };
+  let out = await post(fields);
+  if (out.status === "pending") {
+    const { id } = out;
+    const preview = await pollResult(id, "pending");
+    if (preview.status !== "previewed") return preview;
+    out = await post({ ...fields, id });
+  }
+  return out.status === "committing" ? watchCommit(out.id) : out;
 }
 
 export async function signBackIn(username, password) {
-  const res = await fetch("/api/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password, remember: false }),
-  });
-  return res.ok;
+  let refusals = 0;
+  for (let i = 0; i < LOGIN_TRIES && refusals < LOGIN_REFUSALS; i++) {
+    if (i) await pause();
+    let res;
+    try {
+      res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password, remember: false }),
+      });
+    } catch {
+      continue;
+    }
+    if (res.ok) return true;
+    if (res.status === 401) refusals++;
+    else if (!GATEWAY.includes(res.status)) return false;
+  }
+  return false;
 }
 
 export class ChangePassword extends Component {
   state = { phase: "form", error: "", current: "", next: "", confirm: "" };
 
+  finish(phase, error = "") {
+    this.setState({ phase, error, current: "", next: "", confirm: "" });
+  }
+
   submit = async (event) => {
     event.preventDefault();
     const { current, next, confirm } = this.state;
+    const { username } = this.props;
     const err = validatePasswordChange(current, next, confirm);
     if (err) {
       this.setState({ error: err });
@@ -56,30 +113,25 @@ export class ChangePassword extends Component {
     this.setState({ phase: "working", error: "" });
     try {
       const out = await submitChangePassword(current, next, confirm);
-      if (out?.status === "applied") {
-        if (this.props.username && (await signBackIn(this.props.username, next))) {
-          this.setState({ phase: "done", current: "", next: "", confirm: "" });
-          return;
-        }
-        this.setState({
-          phase: "form",
-          error:
-            "The password changed, but signing back in failed. Sign in again with the new password.",
-          current: "",
-          next: "",
-          confirm: "",
-        });
+      if (["applied", "signed-out", "dropped"].includes(out.status)) {
+        if (username && (await signBackIn(username, next))) this.finish("done");
+        else
+          this.finish(
+            "form",
+            out.status === "applied"
+              ? "The password changed, but signing back in failed. Sign in again with the new password."
+              : UNCONFIRMED,
+          );
         return;
       }
-      this.setState({
-        phase: "form",
-        error: out?.error || "The password change was not applied.",
-        current: "",
-        next: "",
-        confirm: "",
-      });
+      this.finish(
+        "form",
+        out.status === "unknown"
+          ? UNCONFIRMED
+          : out.error || "The password change was not applied.",
+      );
     } catch (e) {
-      this.setState({ phase: "form", error: String(e?.message || e), current: "" });
+      this.finish("form", String(e?.message || e));
     }
   };
 
@@ -96,8 +148,16 @@ export class ChangePassword extends Component {
         </button>
       </div>`;
     const working = phase === "working";
+    const alert = error ? html`<p role="alert">${error}</p>` : null;
+    if (!working && this.props.writable === false)
+      return html`<div>
+        ${alert}
+        <p class="muted">
+          Changing the password needs an active session on a controllable host.
+        </p>
+      </div>`;
     return html`<form onSubmit=${this.submit}>
-      ${error ? html`<p role="alert">${error}</p>` : null}
+      ${alert}
       <p class="muted">
         At least 8 characters. On the appliance this password is also the console root login, so
         it changes there too.

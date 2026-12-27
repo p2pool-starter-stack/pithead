@@ -231,7 +231,12 @@ async def refresh_middleware(request, handler):
 
 def setup(app):
     auth_sessions.create_schema(app["state_manager"])
-    app["auth"] = {"attempts": Attempts(), "busy": 0, "verify_url": VERIFY_URL}
+    app["auth"] = {
+        "attempts": Attempts(),
+        "busy": 0,
+        "staged": {},
+        "verify_url": VERIFY_URL,
+    }
     app.add_routes(
         [
             web.get("/login", login_page),

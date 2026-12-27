@@ -186,11 +186,11 @@ test("buildSections: field types follow the JSON value", () => {
   assert.equal(fields["monero.prune"].type, "boolean");
   assert.equal(fields["monero.remote.rpc_port"].type, "number");
   assert.equal(fields["monero.wallet_address"].type, "text");
-  assert.equal(fields["p2pool.pool"].type, "select");
+  assert.equal(fields["p2pool.pool"].type, "select"); // fixed choices
   assert.deepEqual(fields["p2pool.pool"].options, ["main", "mini", "nano"]);
-  assert.equal(fields["monero.node_password"].type, "secret");
-  assert.equal(fields["monero.node_password"].value, "");
-  assert.equal(fields["dashboard.auth.password"], undefined);
+  assert.equal(fields["dashboard.auth.password"].type, "secret"); // sentinel → secret input
+  assert.equal(fields["dashboard.auth.password"].value, "");
+  // An UNSET secret arrives as "" and renders as a plain text field (nothing to keep).
   assert.equal(fields["p2pool.stratum_password"].type, "text");
 });
 
@@ -220,9 +220,10 @@ test("regroupCore: lifts core-key fields into one pinned group, out of their (lo
   // monero.prune stays behind in Monero node, untouched...
   const moneroNode = sections.find((s) => s.name === "Monero node");
   assert.ok(moneroNode.fields.some((f) => f.key === "monero.prune"));
+  // ...dashboard.auth.username is lifted out of Dashboard & access, dashboard.auth.password stays.
   const dashboardAccess = sections.find((s) => s.name === "Dashboard & access");
   assert.ok(!dashboardAccess.fields.some((f) => f.key === "dashboard.auth.username"));
-  assert.ok(!dashboardAccess.fields.some((f) => f.key === "dashboard.auth.password"));
+  assert.ok(dashboardAccess.fields.some((f) => f.key === "dashboard.auth.password"));
 });
 
 test("regroupCore: a section left with no remaining fields is dropped, not shown empty", () => {
@@ -306,13 +307,15 @@ test("markEditable: a missing/empty editable set fails CLOSED — every field no
 });
 
 test("markEditable: a field absent from every set (editable/confirm/approval) stays non-editable", () => {
-  const editableKeys = ["monero.wallet_address", "p2pool.pool"];
+  const editableKeys = ["monero.wallet_address", "p2pool.pool"]; // dashboard.auth.* deliberately absent
   const dashboardAccess = markEditable(buildSections(CFG), editableKeys).find(
     (s) => s.name === "Dashboard & access",
   );
-  const host = dashboardAccess.fields.find((f) => f.key === "dashboard.host");
-  assert.equal(host.editable, false);
+  const password = dashboardAccess.fields.find((f) => f.key === "dashboard.auth.password");
+  assert.equal(password.editable, false);
 });
+
+// --- Confirm-gated set (#719) -------------------------------------------------------------------
 
 const fieldsByKey = (sections) =>
   Object.fromEntries(sections.flatMap((s) => s.fields).map((f) => [f.key, f]));
@@ -338,7 +341,7 @@ test("markEditable: approval and default metadata are explicit on the intended f
   assert.equal(byKey["monero.wallet_address"].editable, true);
   assert.equal(byKey["monero.wallet_address"].approval, true);
   assert.equal(byKey["monero.wallet_address"].defaulted, true);
-  assert.equal(byKey["dashboard.host"].editable, false);
+  assert.equal(byKey["dashboard.auth.password"].editable, false);
 });
 
 test("LOGICAL_GROUPS: every purpose group has operator guidance and no reference field falls into Other", () => {

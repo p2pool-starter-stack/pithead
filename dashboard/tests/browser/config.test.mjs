@@ -190,7 +190,8 @@ test("an untouched masked password stays a sentinel in the preview payload", asy
   });
 
   await mount(ui);
-  await expect(page.getByPlaceholder("set — leave blank to keep")).toHaveCount(0);
+  const password = page.getByPlaceholder("set — leave blank to keep");
+  await expect(password).toHaveValue("");
   await page.getByRole("combobox", { name: /^p2pool\.pool/ }).selectOption("main");
   await page.getByRole("button", { name: "Save & preview changes" }).click();
   await expect(page.getByRole("dialog", { name: "Review changes" })).toBeVisible();
