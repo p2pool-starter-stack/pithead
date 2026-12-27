@@ -1,9 +1,7 @@
-FROM node:20-bookworm-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
-# The versions come from the Makefile — it is the one place either is written (#1679, #1688) — and
-# are passed in by scripts/test-container.sh via `make -s print-*-version`. The sha256s are tied to
-# one tarball each, so bumping a version without its sha fails the build loudly instead of pulling
-# something unverified. That is the same property ci.yml and shell.yml rely on for their copies.
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
+
 ARG SHELLCHECK_VERSION
 ARG SHFMT_VERSION
 # Per-arch, because an image that skips the check on the host it actually runs on verifies
@@ -16,8 +14,8 @@ ARG SHELLCHECK_SHA256_aarch64=12b331c1d2db6b9eb13cfca64306b1b157a86eb69db83023e2
 
 # hadolint ignore=DL3008,DL3009
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    bash ca-certificates coreutils curl e2fsprogs findutils git gnupg iproute2 make \
-    openssh-client python3 sudo xxd \
+    bash ca-certificates coreutils curl e2fsprogs findutils gettext-base git gnupg iproute2 make \
+    openssh-client python3 python3-yaml sudo xxd \
     procps tar xz-utils \
     && install -m 0755 -d /etc/apt/keyrings \
     && curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc \
@@ -73,10 +71,22 @@ RUN arch="$(dpkg --print-architecture)" \
     && install -m 0755 /tmp/jq /usr/local/bin/jq \
     && rm -f /tmp/jq
 
-# uv, pinned to the digest ci.yml installs (#2078: one uv, one lock, both sides). 0.10.10 carried
-# two fixable HIGH CVEs in its own vendored Rust deps (quinn-proto GHSA-4w2j-m93h-cj5j,
-# rustls-webpki GHSA-82j2-j2ch-gfr8) — measured on this exact digest, clean on this one (#2084).
-COPY --from=ghcr.io/astral-sh/uv:0.12.13@sha256:b485bd65cc2cf1c9a93b3554012c9c3778cf7b1b5fd3d3096ce9e1226c97e1e6 /uv /uvx /usr/local/bin/
+ARG GO_VERSION=1.27.5
+ARG GO_SHA256_amd64=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
+ARG GO_SHA256_arm64=6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb
+RUN arch="$(dpkg --print-architecture)" \
+    && case "$arch" in \
+    amd64) go_sha="$GO_SHA256_amd64" ;; \
+    arm64) go_sha="$GO_SHA256_arm64" ;; \
+    *) echo "unsupported arch: $arch" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL -o /tmp/go.tgz "https://go.dev/dl/go${GO_VERSION}.linux-${arch}.tar.gz" \
+    && echo "${go_sha}  /tmp/go.tgz" | sha256sum -c - \
+    && tar -xzf /tmp/go.tgz -C /usr/local \
+    && rm -f /tmp/go.tgz
+ENV PATH=/usr/local/go/bin:$PATH
+
+COPY --from=uv /uv /uvx /usr/local/bin/
 
 # The suite expects a NON-ROOT user: several fixtures assert permission-denied, and root bypasses
 # every one of them — they would pass while proving nothing. UID/GID come from the invoking host so

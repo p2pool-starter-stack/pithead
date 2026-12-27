@@ -10,9 +10,9 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-VERSION = "v0.18.5.4"
-COMMIT = "85f036ba7019cd36f08e8a38a27c37ea7b522618"
-ARCHIVE_SHA256 = "f27d011bb0b4c8b8597c650bd9ca61d011a91ebb318d113c18049a85d0610793"
+VERSION = "v0.18.5.5"
+COMMIT = "618450bc6b3c9fc87f82156c9b6153f6af00b814"
+ARCHIVE_SHA256 = "830daf25437e9e97f6f41241a9cda646e1224519ff4c97c031d00419e90f4784"
 SOURCE_URL = f"https://codeload.github.com/monero-project/monero/tar.gz/{COMMIT}"
 FILES = ("mdb.c", "midl.c", "midl.h", "lmdb.h", "mdb_copy.c", "mdb_stat.c", "LICENSE", "COPYRIGHT")
 FLAGS = ["-O2", "-pthread"]

@@ -22,7 +22,7 @@ def tari_disk_default(budget: dict, disks: list[dict], target: str, wipe: str = 
 
 def fast_sync_warning(cfg: dict) -> str:
     if cfg.get("profile") == "performance":
-        return "Performance exposes your IP: local nodes, P2Pool, XvB, alerts, release checks and price feeds use the normal internet without Tor."
+        return "Performance exposes your IP: local nodes, P2Pool and XvB donation mining use the normal internet without Tor."
     if cfg.get("profile") == "privacy":
         return "Privacy requires every rig to use the new password and worker API token; TLS is optional per connection."
     networks = []

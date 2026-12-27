@@ -1,4 +1,5 @@
 import { Component, html } from "../app/preact.mjs";
+import { controlFetch, staleError } from "../config/controlclient.mjs";
 import { CONTROL_HEADERS, pollWorkerResult, StatusLine } from "../workers/workerupgrade.mjs";
 
 const RESTART_POLL_MAX = 150;
@@ -13,11 +14,12 @@ export class RigRestart extends Component {
     this.setState({ armed: false, busy: true, result: { status: "running" } });
     let out;
     try {
-      const res = await fetch("/api/control/worker-restart", {
+      const res = await controlFetch("/api/control/worker-restart", {
         method: "POST",
         headers: CONTROL_HEADERS,
         body: JSON.stringify({ worker: this.props.name }),
       });
+      if (res.status === 401 || res.status === 403) throw staleError();
       out = await res.json();
       if (res.status === 202 && out.id) out = await pollWorkerResult(out.id, RESTART_POLL_MAX);
       else if (!res.ok) out = { status: "rejected", error: out.error || `HTTP ${res.status}` };

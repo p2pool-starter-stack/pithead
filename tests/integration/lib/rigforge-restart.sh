@@ -41,7 +41,8 @@ run_rigforge_restart() {
         return 0
     fi
     it_pass "a restart leaves the dashboard for the host runner (#3825)"
-    status="$(_poll_upgrade_result "$id" "$IT_RESTART_SETTLE_TIMEOUT")"
+    _poll_upgrade_result "$id" "$IT_RESTART_SETTLE_TIMEOUT"
+    status="$UPGRADE_RESULT_STATUS"
     if [ "$status" = "throttled" ]; then
         it_skip_leg "rig restart (#3825)" \
             "the rig refused with its own 60-second restart window — a restart just before this one makes the verb unavailable this run" \
@@ -54,7 +55,7 @@ run_rigforge_restart() {
     fi
     if [ "$status" != "applied" ]; then
         it_fail "the one-click restart reaches a real applied terminal (#3825)" \
-            "expected applied, got [${status:-<no terminal inside ${IT_RESTART_SETTLE_TIMEOUT}s>}]"
+            "expected applied, got [${status:-<no terminal inside ${IT_RESTART_SETTLE_TIMEOUT}s>}]${status:+ — $(_upgrade_result_detail "$UPGRADE_RESULT_BODY")}"
         return 0
     fi
     it_pass "the one-click restart reaches a real applied terminal (#3825)"

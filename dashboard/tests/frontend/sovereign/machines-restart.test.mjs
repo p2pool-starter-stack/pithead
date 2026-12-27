@@ -4,6 +4,7 @@ import { html } from "../../../mining_dashboard/web/static/app/preact.mjs";
 import { RigInspector } from "../../../mining_dashboard/web/static/sovereign/machines-inspector.mjs";
 import { RigRestart } from "../../../mining_dashboard/web/static/sovereign/machines-restart.mjs";
 import { renderToString } from "../helpers/render.mjs";
+import { installStaleProbe, reply, STALE } from "../helpers/stalepage.mjs";
 
 class Ready extends RigInspector {
   constructor(props) {
@@ -88,4 +89,22 @@ test("a refusal and a failed restart each render their own settled status", asyn
     ? { ok: true, status: 202, json: async () => ({ id: "x" }) }
     : { ok: true, status: 200, json: async () => ({ status: "failed", reason: "miner never reported a hashrate" }) }, () => failed.restart());
   assert.match(renderToString(failed.render()), /Failed.*miner never reported a hashrate/s);
+});
+
+test("an expired session or a lost connection is an error that reloads the page, not a pending restart", async () => {
+  for (const handler of [
+    async () => reply(403),
+    async () => {
+      throw new TypeError("offline");
+    },
+  ]) {
+    const probe = installStaleProbe();
+    const inst = restartInstance();
+    await withFetch(handler, () => inst.restart());
+    await probe.settle();
+    assert.equal(inst.state.busy, false);
+    assert.equal(inst.state.result.status, "error");
+    assert.equal(inst.state.result.error, STALE);
+    assert.equal(probe.reloads.length, 1);
+  }
 });
