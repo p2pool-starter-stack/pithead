@@ -23,15 +23,32 @@
 # ponytail: rebuilds the WHOLE store, so a machine past provisioning re-pulls whatever is not
 # baked (only the dashboard is). Fine as a floor — a store in this state starts no container at
 # all, so re-pulling beats staying dead. Narrow it to the baked set if that ever bites.
+image_store_damaged() { # $1: graph root
+    local ids id
+    find "$1/overlay" -maxdepth 2 -name lower -size 0 -print -quit 2>/dev/null | grep -q . && return 0
+    ids=$(jq -r '.[] | select(.flags.incomplete != true) | .id' "$1/overlay-layers/layers.json" 2>/dev/null) || return 1
+    for id in $ids; do
+        [ -d "$1/overlay/$id" ] || return 0
+    done
+    return 1
+}
+
 repair_broken_image_store() { # $1: container engine
     local engine="$1" root
     root=$("$engine" info --format '{{.Store.GraphRoot}}' 2>/dev/null) || return 0
-    { [ -n "$root" ] && [ -d "$root/overlay" ]; } || return 0
-    find "$root/overlay" -maxdepth 2 -name lower -size 0 -print -quit 2>/dev/null | grep -q . || return 0
-    warn "The container image store is damaged (an interrupted write left empty layer metadata) — rebuilding it."
+    [ -n "$root" ] || return 0
+    root=$(readlink -f "$root") || return 0
+    rm -rf "${root:?}".broken-* 2>/dev/null || true
+    image_store_damaged "$root" || return 0
+    warn "The container image store is damaged (an interrupted write left broken layer metadata) — rebuilding it."
     "$engine" rm -af >/dev/null 2>&1 || true
-    rm -rf "${root:?}"
-    rm -f "$PWD/data"/.loaded-*.sha
+    if ! { rm -f "$PWD/data"/.loaded-*.sha && mv "$root" "$root.broken-$$"; } 2>/dev/null; then
+        warn "Could not move the damaged container image store aside — the next boot tries again."
+        return 0
+    fi
+    mkdir -m 700 "$root" 2>/dev/null || true
+    rm -rf "${root:?}.broken-$$" 2>/dev/null ||
+        warn "Part of the old container image store could not be deleted yet — the next boot finishes it."
 }
 
 load_baked_images() { # $1 (optional): image ref whose absence forces a load despite a matching digest
