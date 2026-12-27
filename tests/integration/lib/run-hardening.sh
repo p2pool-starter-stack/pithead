@@ -94,13 +94,8 @@ _remove_control_units() {
     rx "HARDENING_EXPECTED_CONTROL=$(quote_arg "$cdir") HARDENING_EXPECTED_UNITS=$(quote_arg "$unit_dir") bash -c $(quote_arg "$snippet")"
 }
 
-# Tier-4 hardening phase (#377/#33/#424): the v1.4 host-mutation + hardening surfaces that ONLY a
-# real box proves — a read-only rootfs actually rejecting a write, the systemd path unit actually
-# firing on a spooled request, and a tor restart restoring real clearnet egress. Local mode only
-# (needs the real containers, data dirs, and systemd). Everything it changes is reverted by the
-# end-of-run config restore; it also re-applies the baseline itself so the root path unit never lingers.
 run_hardening() {
-    # shellcheck disable=SC2034  # read by lib.sh:it_fail to label captured failures
+    # shellcheck disable=SC2034
     IT_CURRENT_SCENARIO="hardening"
     echo ""
     it_log "── v1.4 hardening phase (#377/#33/#424) ────────────"
