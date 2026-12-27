@@ -4,11 +4,6 @@
 tari_reads=$(awk '/^wizard_ask_tari\(\) \{/,/^\}/' "$STACK" | grep -c '^\s*read -r')
 assert_eq "wizard_ask_tari has exactly 1 read prompt (the payout address)" "$tari_reads" "1"
 
-# A df stub on PATH so the disk-derived default is decided by the fixture, not by whatever the
-# machine running the suite happens to have free. Every query answers for one filesystem mounted at
-# /data; WDF_KB / WDF_H say how much is free on it. disk_fs_mount walks $PWD/data up to the sandbox
-# dir, so the stub has to answer for both that path and the mount it reports — ignoring the path
-# argument entirely is what makes it answer for both.
 WT="$SANDBOX/wizard-tari"
 mkdir -p "$WT/bin"
 cat >"$WT/bin/df" <<'EOF'

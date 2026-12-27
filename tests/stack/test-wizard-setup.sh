@@ -191,17 +191,6 @@ unset SUT sut_out
 unset w1_cfg w2_cfg pointer_out expected_prompts
 
 echo "== unit: a failed setup keeps the machine's configuration (#1059) =="
-# The wizard's response to a non-zero `(setup)`. It used to be
-# `mv -f config.json config.json.failed 2>/dev/null || rm -f config.json`, and it discarded a
-# configuration that was valid enough to have rendered .env, provisioned Tor and started
-# containers — the live capture that found this was a concurrent `backup` calling stack_down out
-# from under setup's in-flight `compose up`, not a bad config. When the mv failed, for a reason
-# it had already thrown away down 2>/dev/null, the fallback DELETED the file outright.
-#
-# Moving it aside was there to re-arm the setup wizard, and that needs BOTH of
-# pithead-firstboot.service's ANDed conditions (asserted in run.sh's appliance-unit section).
-# record_machine_role runs unconditionally on the accept path, so on every reachable failure the
-# marker already holds the window shut and the move buys nothing.
 WKF="$SANDBOX/wizard-keep-failed"
 wkf_reset() { # <present|absent>  — the machine-role marker
     rm -rf "$WKF"
