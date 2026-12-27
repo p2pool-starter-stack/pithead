@@ -41,6 +41,12 @@ the `Makefile` pins, as a non-root user. It needs Docker on the host and nothing
 verdict is the one CI reaches. Tier 4's appliance battery stays out — it needs KVM and libvirt on
 the machine itself, which no container supplies on macOS or Windows.
 
+The standalone Quadlet provenance regression also runs on macOS with Bash 5 or
+newer on `PATH` and Python 3.9 or newer. Run `make`, then
+`python3 tests/stack/standalone/test_quadlet_provenance.py`. It checks image
+selection and all three fixture sets without starting containers; it does not
+replace the Linux shell suite or the required live rendering proof.
+
 ```bash
 make test-container       # all of the below in the pinned Linux image (any host with Docker)
 make test-container ARGS="make test-mini-stack"   # tier 3 in the image (host daemon via the socket)
@@ -51,7 +57,7 @@ make test-container ARGS="--ssh make test-integration ARGS='--host user@box --di
 make test                 # local gates; needs Docker, but no live test server
 make test-dashboard       # dashboard pytest + 80% coverage gate
 make test-stack           # pithead shell suite
-bash tests/stack/run.sh 3 # one of the shell suite's five blocks, as one CI leg runs it
+bash tests/stack/run.sh 3 # one of the shell suite's six blocks, as one CI leg runs it
 # Run one #2048 prerequisite independently, with no predecessor fragment:
 bash -uo pipefail -c 'source tests/stack/lib.sh; source tests/stack/test-spool-audit.sh; [ "$PASS" -gt 0 ] && [ "$FAIL" -eq 0 ]'
 make test-fakes           # tier-2 contract test (real clients vs fakes)
@@ -209,7 +215,7 @@ make test-browser
 ```
 
 On Linux, add `--with-deps` to the local install command. The separate `browser.yml` workflow
-runs Chromium, Firefox, WebKit and mobile Chromium in the digest-pinned Playwright 1.64.1
+runs Chromium, Firefox, WebKit and mobile Chromium in the digest-pinned Playwright 1.65.1
 Noble image, matching the npm lockfile. The image supplies browsers and their system libraries;
 CI installs only Make, unzip and the locked npm packages before running `make test-browser`.
 This job uses the image's Node 24 and a root-owned `HOME` so Firefox can launch as the container user.

@@ -194,23 +194,9 @@ assert_share_stats_live() {
     fi
 }
 
-# Telemetry-persistence backbone (#196): five additive SQLite tables (blocks, xvb_history,
-# network_history, disk_growth, worker_history), each created via `CREATE TABLE IF NOT EXISTS` at
-# StateManager init — schema-only, no capture needed to observe it. Proves the migration actually
-# ran against a REAL, already-populated DB on the upgrade path. Row presence is deliberately NOT
-# asserted: capture cadences are hourly/5-min, so a single e2e run won't fill them, and the write
-# path is already proven at tier 1 (test_data_service.py's capture-hook tests). No sqlite3 CLI
-# ships in the dashboard image (#282 keeps it to bash + iproute2), so query via the venv's own
-# python3 — the SQL uses `?` placeholders throughout so the one-liner needs no embedded single
-# quotes and stays safely bash-single-quotable.
 assert_telemetry_tables_present() {
-    # "table exists" said nothing about whether an upgrade migrated it correctly, and nothing about
-    # whether the file survived. quick_check proves the DB is not corrupt; the column lists pin the
-    # post-upgrade schema of the five backbone series. These five take no additive migrations (only
-    # `history` and `worker_config` do), so an exact match is the right contract — and any future
-    # column added here SHOULD land in this list deliberately.
     local verdict
-    verdict="$(rx "docker exec dashboard python3 -c 'import sqlite3;c=sqlite3.connect(\"/data/mining_data.db\");want={\"blocks\":[\"ts\",\"height\",\"difficulty\"],\"xvb_history\":[\"ts\",\"avg_1h\",\"avg_24h\",\"fail_count\",\"donation_fraction\",\"mode\"],\"network_history\":[\"ts\",\"difficulty\",\"height\",\"reward\",\"pool_hashrate\"],\"disk_growth\":[\"ts\",\"monero_db_bytes\",\"disk_used_gb\",\"disk_total_gb\"],\"worker_history\":[\"ts\",\"name\",\"h15\",\"accepted\",\"rejected\"]};bad=[n for n,cols in want.items() if [r[1] for r in c.execute(f\"PRAGMA table_info({n})\")]!=cols];qc=c.execute(\"PRAGMA quick_check\").fetchone()[0];print(\"ok\" if qc==\"ok\" and not bad else (\"quick_check: \"+qc if qc!=\"ok\" else \"schema drift in: \"+\",\".join(sorted(bad))))'" 2>/dev/null)"
+    verdict="$(rx "docker exec dashboard python3 -c 'import sqlite3;c=sqlite3.connect(\"/data/mining_data.db\");want={\"blocks\":[\"ts\",\"height\",\"difficulty\"],\"xvb_history\":[\"ts\",\"avg_1h\",\"avg_24h\",\"fail_count\",\"donation_fraction\",\"mode\"],\"network_history\":[\"ts\",\"difficulty\",\"height\",\"reward\",\"pool_hashrate\"],\"disk_growth\":[\"ts\",\"monero_db_bytes\",\"disk_used_gb\",\"disk_total_gb\"],\"worker_history\":[\"ts\",\"name\",\"h15\",\"accepted\",\"rejected\"]};got={n:[r[1] for r in c.execute(f\"PRAGMA table_info({n})\")] for n in want};bad=[n for n in want if got[n]!=want[n]];qc=c.execute(\"PRAGMA quick_check\").fetchone()[0];print(\"ok\" if qc==\"ok\" and not bad else (\"quick_check: \"+qc if qc!=\"ok\" else \"schema drift in: \"+\"; \".join(f\"{n}: want {want[n]} got {got[n]}\" for n in sorted(bad))))'" 2>/dev/null)"
     if [ "$verdict" = "ok" ]; then
         it_pass "telemetry DB is valid and has the expected post-upgrade schema (#196: blocks/xvb_history/network_history/disk_growth/worker_history)"
     else

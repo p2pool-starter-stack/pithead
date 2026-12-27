@@ -116,10 +116,18 @@ assert_eq "no test or script needs RUNNER_* or GITHUB_* to be set" \
 
 echo "== unit: #2879 rootfs dependency refresh =="
 dockerfile="$ROOT/os/rootfs/Dockerfile"
-assert_eq "Compose release pin" "$(sed -n 's/^ARG COMPOSE_VERSION=//p' "$dockerfile")" "v5.7.2"
+tools="$ROOT/os/rootfs/tools"
+assert_eq "Compose release pin" "$("$tools/module-version.sh" "$tools/compose/go.mod" github.com/docker/compose/v5)" "v5.7.2"
 assert_eq "Compose commit pin" "$(sed -n 's/^ARG COMPOSE_COMMIT=//p' "$dockerfile")" "ed25575984c8dbd1ad137c93002d782f52478809"
-assert_eq "Compose keeps only the x/net floor" "$(sed -n 's/^ARG COMPOSE_GO_RAISES=//p' "$dockerfile")" '"golang.org/x/net@v0.62.0"'
-assert_eq "Cosign keeps the x/mod, x/net, grpc, compress and go-jose floors" "$(sed -n 's/^ARG COSIGN_GO_RAISES=//p' "$dockerfile")" '"golang.org/x/mod@v0.41.0 golang.org/x/net@v0.62.0 google.golang.org/grpc@v1.83.2 github.com/klauspost/compress@v1.18.7 github.com/go-jose/go-jose/v4@v4.1.6"'
+assert_eq "Compose raises x/net and containerd" "$(sed -n 's/^ARG COMPOSE_GO_RAISES=//p' "$dockerfile")" \
+    '"golang.org/x/net@v0.64.0 github.com/containerd/containerd/v2@v2.4.4"'
+assert_eq "Cosign release pin" "$("$tools/module-version.sh" "$tools/cosign/go.mod" github.com/sigstore/cosign/v3)" "v3.1.6"
+assert_eq "Cosign compress floor is past CVE-2026-116591" "$("$tools/module-version.sh" "$tools/cosign/go.mod" github.com/klauspost/compress)" "v1.20.2"
+assert_eq "the rootfs Dockerfile keeps no version ARG beside the tools modules" \
+    "$(grep -cE '^ARG (COMPOSE|COSIGN)_VERSION=' "$dockerfile" || true)" "0"
+assert_eq "Cosign commit pin" "$(sed -n 's/^ARG COSIGN_COMMIT=//p' "$dockerfile")" "252f10a80ba871152a12e5ee324ad1e02c85d079"
+assert_eq "Cosign raises x/net and klauspost/compress" "$(sed -n 's/^ARG COSIGN_GO_RAISES=//p' "$dockerfile")" \
+    '"golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"'
 assert_eq "only the two live Trivy exceptions remain" \
     "$(grep -E '^CVE-' "$ROOT/.config/trivyignore")" \
     $'CVE-2026-23949\nCVE-2026-24049'
@@ -153,18 +161,28 @@ assert_rc "every real healthcheck script exists where its own Dockerfile promise
 echo "== unit: image builds retry apt update (#1802) =="
 for image in monero p2pool xmrig-proxy; do assert_contains "image build retries apt update with delayed, bounded backoff (#1802)" "$(cat "$ROOT/build/$image/Dockerfile")" 'for attempt in 1 2 3; do apt-get update && break || { [ "$attempt" = 3 ] && exit 1; sleep "$((attempt * 5))"; }; done'; done
 echo "== unit: image builds pull base security fixes past the digest pin (#3923, #3929) =="
+for image in monero p2pool xmrig-proxy; do assert_contains "ubuntu image build lists login and passwd to pull the shadow-utils security build past the digest pin (#4828)" "$(cat "$ROOT/build/$image/Dockerfile")" 'login passwd \'; done
+for alpine_image in build/tor tests/integration/tor-client tests/netwatch; do assert_contains "alpine image build pulls the base's busybox and musl past the digest pin with the openssl libs (#3929, #4676)" "$(cat "$ROOT/$alpine_image/Dockerfile")" 'apk add --no-cache --upgrade busybox busybox-binsh ssl_client libcrypto3 libssl3 musl musl-utils'; done
+assert_contains "tor image pins the apk tor package to an explicit version (#4125)" "$(cat "$ROOT/build/tor/Dockerfile")" '"tor=${TOR_VERSION}"'
+assert_contains "tor image build fails unless the installed tor reports the pinned version (#4125)" "$(cat "$ROOT/build/tor/Dockerfile")" 'tor --version | grep -F "Tor version ${TOR_VERSION%-r*}."'
+assert_contains "tor image names the upstream version floor its build must not go below (#4263)" "$(cat "$ROOT/build/tor/Dockerfile")" 'ARG TOR_MIN_VERSION=0.4.9.17'
+assert_contains "tor image build refuses a pin below the floor before apk runs (#4263)" "$(cat "$ROOT/build/tor/Dockerfile")" '"${TOR_VERSION%-r*}" "$TOR_MIN_VERSION" | sort -V'
+assert_eq "the pinned tor version satisfies its own floor (#4263)" \
+    "$(printf '%s\n%s\n' "$(sed -n 's/^ARG TOR_VERSION=//p' "$ROOT/build/tor/Dockerfile" | head -1 | sed 's/-r[0-9]*$//')" "$(sed -n 's/^ARG TOR_MIN_VERSION=//p' "$ROOT/build/tor/Dockerfile" | head -1)" | sort -V | head -1)" \
+    "$(sed -n 's/^ARG TOR_MIN_VERSION=//p' "$ROOT/build/tor/Dockerfile" | head -1)"
+assert_contains "tor image creates tor as 100:101 before apk can hand those ids to another package" "$(cat "$ROOT/build/tor/Dockerfile")" $'RUN addgroup -S -g 101 tor \\\n    && adduser -S -D -H -h /var/lib/tor -s /sbin/nologin -u 100 -G tor -g tor tor \\\n    && apk add '
+assert_contains "tor image build fails unless tor is 100:101, the owner pithead gives the tor data folder" "$(cat "$ROOT/build/tor/Dockerfile")" '[ "$(id -u tor):$(id -g tor)" = 100:101 ]'
+assert_contains "pithead hands the tor data folder to the same 100:101" "$(cat "$ROOT/lib/pithead/29-preserved-state-and-dirs.sh")" 'chown -R 100:101 "$TOR_DATA_DIR"'
 for image in monero p2pool xmrig-proxy; do assert_contains "ubuntu image build lists libc6 and libc-bin to pull the glibc security build past the digest pin (#4743)" "$(cat "$ROOT/build/$image/Dockerfile")" 'libc-bin libc6 \'; done
-for alpine_image in tests/integration/tor-client tests/netwatch; do assert_contains "alpine image build pulls the base's musl past the digest pin with the openssl libs (#3929)" "$(cat "$ROOT/$alpine_image/Dockerfile")" 'apk add --no-cache --upgrade libcrypto3 libssl3 musl musl-utils'; done
 assert_contains "netwatch build pulls the base's zlib with the rest (#3929)" "$(cat "$ROOT/tests/netwatch/Dockerfile")" 'musl musl-utils zlib'
 for debian_image in build/monero build/p2pool build/xmrig-proxy dashboard os/rootfs; do assert_contains "debian image build lists apt to pull its security build (#3923)" "$(cat "$ROOT/$debian_image/Dockerfile")" 'apt \'; done
-assert_contains "tor image creates tor as 100:101 before apk can hand those ids to another package (#4743)" "$(cat "$ROOT/build/tor/Dockerfile")" $'RUN addgroup -S -g 101 tor \\\n    && adduser -S -D -H -h /var/lib/tor -s /sbin/nologin -u 100 -G tor -g tor tor \\\n    && apk add --no-cache --upgrade busybox busybox-binsh ssl_client libcrypto3 libssl3 musl musl-utils tor'
-assert_contains "tor image build fails unless tor is 100:101, the owner pithead gives the tor data folder (#4743)" "$(cat "$ROOT/build/tor/Dockerfile")" '[ "$(id -u tor):$(id -g tor)" = 100:101 ]'
 for deb_pkg in libc-bin libc6 libzstd1; do assert_contains "dashboard image build lists the glibc and zstd packages to pull their security builds (#4743)" "$(cat "$ROOT/dashboard/Dockerfile")" "    $deb_pkg \\"; done
 for debian_image in dashboard os/rootfs; do assert_contains "debian image build lists zlib1g to pull its security build (#3923)" "$(cat "$ROOT/$debian_image/Dockerfile")" 'zlib1g'; done
+for glibc_image in dashboard build/monero build/p2pool build/xmrig-proxy os/rootfs; do
+    assert_contains "glibc image build lists libc-bin to pull its security build past the digest pin" "$(cat "$ROOT/$glibc_image/Dockerfile")" 'libc-bin'
+    assert_contains "glibc image build lists libc6 to pull its security build past the digest pin" "$(cat "$ROOT/$glibc_image/Dockerfile")" 'libc6'
+done
 echo "== unit: patch-coverage overlap self-test (#1000) =="
-# diff-cover exits 0 on "No lines with coverage information" — a vacuous pass. The wrapper's
-# overlap check is what turns that into a loud not-applicable pass or a real failure; its
-# --self-test drives fixtures through both branches plus the file-present quiet pass.
 bash "$ROOT/scripts/lint/patch-coverage.sh" --self-test >/dev/null 2>&1
 assert_rc "patch-coverage wrapper self-test passes" "$?" "0"
 
@@ -199,6 +217,9 @@ assert_rc "#2871 serial match survives a large log under pipefail" "$?" "0"
 echo "== unit: #3049 floor-fallback staging self-test =="
 bash "$ROOT/tests/os/selftest-floor-staging.sh" >/dev/null 2>&1
 assert_rc "#3049 failed bundle staging never invokes os-update; success still does" "$?" "0"
+echo "== unit: #3299 floor-fallback host-cleanup self-test =="
+bash "$ROOT/tests/os/selftest-floor-cleanup.sh" >/dev/null 2>&1
+assert_rc "#3299 floor-fallback leg leaves no bundle, build log or rootfs tag on the host" "$?" "0"
 echo "== unit: #1676 version-aging helper self-test =="
 # tests/os/run.sh's leg 4 must make the guest claim a version OLDER than the bundle it is about to
 # install, and every minor release-prep tip is x.y.0 — the shape the helper used to refuse, which

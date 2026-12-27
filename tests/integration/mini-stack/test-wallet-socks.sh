@@ -9,7 +9,9 @@ MONERO_ADDR=44yQXfkWZNmJ8QgRfFWTzmJ8QgRfFWTzmJ8QgRfFWTzmJ7suhUXwdrDJ8QgRfFWTzmJ8
 VIEW1=0100000000000000000000000000000000000000000000000000000000000000
 fails=0
 SCRATCH="$(mktemp -d "${TMPDIR:-${RUNNER_TEMP:-/tmp}}/pithead-socks.XXXXXX")"
-export TARI_WALLET_SECRET_FILE="$SCRATCH/tari-wallet-secret.env" WALLET_RPC_PASSWORD=itest
+export TARI_WALLET_SECRET_FILE="$SCRATCH/tari-wallet-secret.env" MONERO_VIEW_KEY_FILE="$SCRATCH/monero-view-key.secret" WALLET_RPC_PASSWORD=itest
+printf '%s\n' "$VIEW1" >"$MONERO_VIEW_KEY_FILE"
+chmod 644 "$MONERO_VIEW_KEY_FILE"
 export TOR_DATA_DIR="$SCRATCH/tor" MONERO_DATA_DIR="$SCRATCH/monero" TARI_DATA_DIR="$SCRATCH/tari"
 export P2POOL_DATA_DIR="$SCRATCH/p2pool" DASHBOARD_DATA_DIR="$SCRATCH/dashboard"
 export PROXY_API_PORT=3344 PROXY_AUTH_TOKEN=itest
@@ -37,7 +39,7 @@ start_wallet() {
         -e "MONERO_NODE_HOST=$2" -e MONERO_RPC_PORT=18089 \
         -e MONERO_NODE_USERNAME=itest -e MONERO_NODE_PASSWORD=itest \
         -e WALLET_RPC_PASSWORD=itest -e PAYOUT_SCAN_HEIGHT=1 \
-        -e "MONERO_WALLET_ADDRESS=$MONERO_ADDR" -e "MONERO_VIEW_KEY=$VIEW1" \
+        -e "MONERO_WALLET_ADDRESS=$MONERO_ADDR" -v "$MONERO_VIEW_KEY_FILE:/run/secrets/monero_view_key:ro" \
         --entrypoint /usr/local/bin/wallet-entrypoint.sh "$IMAGE" >/dev/null
 }
 

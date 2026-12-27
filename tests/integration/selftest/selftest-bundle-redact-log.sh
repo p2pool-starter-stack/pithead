@@ -5,7 +5,7 @@
 # THE DEFECT. `stack_support_bundle` scrubbed container logs with one argv pattern naming three
 # flags (`--rpc-login`, `--http-access-token`, `--tls-fingerprint`). The p2pool launch line it was
 # written for carries three MORE secrets, verified at source in `docker-compose.yml:416-423` and
-# `lib/pithead/36-quadlet-units.sh:233`: the Monero address after `--wallet`, the Tari address as
+# `lib/pithead/36-quadlet-units.sh:234`: the Monero address after `--wallet`, the Tari address as
 # the bare positional after `--merge-mine tari://<host:port>`, and the service onion after
 # `--onion-address`. The same function's `.env` half already redacts WALLET and ONION keys, so one
 # artifact shipped two policies — redacting these values out of `env.redacted` and back in through
