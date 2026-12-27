@@ -59,13 +59,13 @@ unset -f slb_probe
 echo "== unit: pithead-sync installs the RigForge Rust binary only on checksum pass (#4532) =="
 RBSCRIPT="$ROOT/os/overlay/pithead-sync"
 mk_tmpdir RBS
-mkdir -p "$RBS/opt-pithead" "$RBS/opt-rigforge/prebuilt/rust"
+mkdir -p "$RBS/opt-pithead" "$RBS/opt-rigforge/prebuilt/rust" "$RBS/stub"
 rb_seed() {
     printf '%s' "$1" >"$RBS/opt-rigforge/prebuilt/rust/rigforge"
     sha256sum "$RBS/opt-rigforge/prebuilt/rust/rigforge" | cut -d' ' -f1 >"$RBS/opt-rigforge/prebuilt/rust/.sha256"
 }
 rb_sync() {
-    PITHEAD_SYNC_SRC="$RBS/opt-pithead" PITHEAD_SYNC_DST="$RBS/data/pithead" \
+    PATH="$RBS/stub:$PATH" PITHEAD_SYNC_SRC="$RBS/opt-pithead" PITHEAD_SYNC_DST="$RBS/data/pithead" \
         PITHEAD_SYNC_RIGFORGE_SRC="$RBS/opt-rigforge" PITHEAD_SYNC_RIGFORGE_DST="$RBS/data/rigforge" \
         PITHEAD_SYNC_RIGFORGE_BIN="$RBS/data/rigforge-bin/rigforge" \
         bash "$RBSCRIPT" 2>&1
@@ -84,6 +84,7 @@ assert_rc "good seed: sync runs clean" "$?" "0"
 assert_eq "good seed: binary installed" "$(cat "$RB_BIN" 2>/dev/null)" "rust-v1"
 assert_eq "good seed: mode 0755" "$(stat -c %a "$RB_BIN" 2>/dev/null)" "755"
 assert_eq "good seed: directory not writable by others" "$(stat -c %a "$(dirname "$RB_BIN")")" "755"
+assert_eq "good seed: the sync's own user and group own both" "$(stat -c %u:%g "$RB_BIN" "$(dirname "$RB_BIN")" | sort -u)" "$(id -u):$(id -g)"
 if [ -e "$RBS/data/rigforge/prebuilt" ]; then bad "seed is never synced into the tree" "synced"; else ok "seed is never synced into the tree"; fi
 assert_contains "good seed: install is announced" "$out" "rigforge binary installed"
 
@@ -119,6 +120,41 @@ printf 'stale' >"$RB_BIN.new"
 out=$(rb_sync)
 assert_eq "mode drift on the install directory is repaired" "$(stat -c %a "$(dirname "$RB_BIN")")" "755"
 assert_eq "a leftover temp file from an interrupted sync is cleared" "$(ls "$(dirname "$RB_BIN")")" "rigforge"
+
+RB_INSTALL=$(command -v install)
+export RB_INSTALL RB_LOG="$RBS/install.log"
+cat >"$RBS/stub/id" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+-u) echo "$RB_UID" ;;
+-g) echo "$RB_GID" ;;
+esac
+STUB
+cat >"$RBS/stub/install" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$RB_LOG"
+args=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+    -o | -g) shift 2 ;;
+    *) args+=("$1") && shift ;;
+    esac
+done
+"$RB_INSTALL" "${args[@]}" || exit 1
+[ -z "${RB_TEAR:-}" ] || [ -d "${args[-1]}" ] || printf 'torn' >>"${args[-1]}"
+STUB
+chmod +x "$RBS/stub/id" "$RBS/stub/install"
+RB_UID=4242 RB_GID=$(id -g) rb_sync >/dev/null
+assert_eq "an owner change: directory and binary are reinstalled for the sync's own user" "$(grep -c -- '-o 4242 ' "$RB_LOG")" "2"
+: >"$RB_LOG"
+RB_UID=$(id -u) RB_GID=4343 rb_sync >/dev/null
+assert_eq "a group change: directory and binary are reinstalled for the sync's own group" "$(grep -c -- '-g 4343 ' "$RB_LOG")" "2"
+rb_seed 'rust-torn'
+out=$(RB_UID=$(id -u) RB_GID=$(id -g) RB_TEAR=1 rb_sync)
+assert_contains "a copy that differs from its record is refused" "$out" "REFUSED rigforge binary: install failed"
+assert_eq "a copy that differs from its record: previous binary kept" "$(cat "$RB_BIN")" "rust-v2"
+assert_eq "a copy that differs from its record: no temp file left" "$(ls "$(dirname "$RB_BIN")")" "rigforge"
+rm -f "$RBS/stub/id" "$RBS/stub/install"
 
 rb_seed 'evil'
 printf '\n' >"$RBS/opt-rigforge/prebuilt/rust/.sha256"
@@ -177,4 +213,4 @@ assert_contains "a failed install is refused by name" "$out" "REFUSED rigforge b
 assert_contains "a failed install: the rest of the sync still ran" "$out" "program tree synced"
 rm -rf "$RBS"
 unset -f rb_seed rb_sync
-unset RBS RBSCRIPT RB_BIN out
+unset RBS RBSCRIPT RB_BIN RB_INSTALL RB_LOG out

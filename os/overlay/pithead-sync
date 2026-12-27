@@ -39,7 +39,6 @@ if [ -d "$SRC/build" ]; then
     rm -rf "${DST:?}/build"
     cp -a "$SRC/build" "$DST/build"
 fi
-# An images/ copy from an older layout is dead weight on the data partition — reclaim it.
 rm -rf "${DST:?}/images"
 
 if [ -d "$RF_SRC" ]; then
@@ -73,17 +72,16 @@ if [ -d "$RF_SRC" ]; then
         rf_bin_dir=$(dirname "$RF_BIN")
         rf_tmp="$RF_BIN.new"
         rf_uid=$(id -u)
-        rf_owner=()
-        [ "$rf_uid" = 0 ] && rf_owner=(-o root -g root)
+        rf_gid=$(id -g)
         if [ -z "$rf_want" ] || [ "$rf_want" != "$rf_have" ]; then
             echo "pithead-sync: REFUSED rigforge binary: checksum mismatch or missing record; keeping the installed version" >&2
         elif [ -d "$RF_BIN" ] || [ -L "$rf_bin_dir" ]; then
             echo "pithead-sync: REFUSED rigforge binary: install location is not a plain path; keeping the installed version" >&2
         elif ! cmp -s "$rf_seed/rigforge" "$RF_BIN" ||
-            [ "$(stat -c %a:%u "$RF_BIN" 2>/dev/null)" != "755:$rf_uid" ] ||
-            [ "$(stat -c %a:%u "$rf_bin_dir" 2>/dev/null)" != "755:$rf_uid" ]; then
-            if install -d -m 755 "${rf_owner[@]}" "$rf_bin_dir" && rm -rf "$rf_tmp" &&
-                install -m 755 "${rf_owner[@]}" "$rf_seed/rigforge" "$rf_tmp" &&
+            [ "$(stat -c %a:%u:%g "$RF_BIN" 2>/dev/null)" != "755:$rf_uid:$rf_gid" ] ||
+            [ "$(stat -c %a:%u:%g "$rf_bin_dir" 2>/dev/null)" != "755:$rf_uid:$rf_gid" ]; then
+            if install -d -m 755 -o "$rf_uid" -g "$rf_gid" "$rf_bin_dir" && rm -rf "$rf_tmp" &&
+                install -m 755 -o "$rf_uid" -g "$rf_gid" "$rf_seed/rigforge" "$rf_tmp" &&
                 [ "$(sha256sum "$rf_tmp" | cut -d' ' -f1)" = "$rf_want" ] && mv -fT "$rf_tmp" "$RF_BIN"; then
                 echo "pithead-sync: rigforge binary installed at $RF_BIN"
             else
@@ -94,9 +92,6 @@ if [ -d "$RF_SRC" ]; then
     fi
     echo "pithead-sync: rigforge tree synced to $RF_DST (state preserved)"
 fi
-# repart formats /data with ext4's default 5% root reserve — ~50 GB lost on a 1 TB disk that
-# exists to hold chain data. 0.5% keeps a real safety margin (the pre-repart layout used the
-# same figure). tune2fs is idempotent and instant, so every boot is the simplest correct hook.
 DATA_DEV=$(findmnt -no SOURCE /data 2>/dev/null || true)
 [ -n "$DATA_DEV" ] && tune2fs -m 0.5 "$DATA_DEV" >/dev/null 2>&1 || true
 
