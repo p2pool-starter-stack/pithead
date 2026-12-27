@@ -12,8 +12,6 @@
 #   2. a wallet address in JSON (`"wallet": "4…"`). Same reason — `"key": "value"` has no `=`.
 #
 # Both are live in `capture_artifacts`' bundle: the p2pool container logs its own argv, and
-# `cat config.json` is captured verbatim. That bundle is what release-gate.yml uploads under
-# the step name "Upload artifacts (redacted)".
 #
 # What makes this worth a file rather than a line: the artifact LOOKED redacted. The onion in
 # that same argv line does get replaced, so a reader sees redaction visibly happening and reads

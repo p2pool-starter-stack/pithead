@@ -26,25 +26,22 @@ from mining_dashboard.helper.utils import (
     format_hashrate,
     format_time_abs,
 )
+from mining_dashboard.service.health.node_alert import build_node_alert
 from mining_dashboard.service.health.update_checker import parse_semver
 from mining_dashboard.service.host_resources import build_host_resources
 from mining_dashboard.service.metrics import build_metrics
 from mining_dashboard.service.network.egress import egress_posture_from_config
+from mining_dashboard.service.network.egress_status import host_audit_state
 from mining_dashboard.service.network.topology import topology_from_config
 from mining_dashboard.service.payout_identity import configured_wallet_id
 from mining_dashboard.service.pool_tier import suggest_pool_tier
 from mining_dashboard.service.workers.donation import fleet_donation
 from mining_dashboard.version import resolve_version
 from mining_dashboard.web.miner_connection import stratum_state
-from mining_dashboard.web.views.charts import (
-    _filter_events,  # noqa: F401 — re-export for worker_detail.py
-    build_chart,
-    canonical_window,  # noqa: F401 — re-export for server.py
-    parse_window,  # noqa: F401 — re-export for server.py
-)
+from mining_dashboard.web.views.charts import build_chart
+from mining_dashboard.web.views.donation_views import build_donation, build_donation_history
 from mining_dashboard.web.views.header import dashboard_onion, host_display_addr
 from mining_dashboard.web.views.infra_views import (
-    _rigforge_display,  # noqa: F401 — re-export for worker_detail.py
     _shorten,
     build_energy,
     build_proxy_summary,
@@ -52,12 +49,11 @@ from mining_dashboard.web.views.infra_views import (
     build_system,
     build_tari,
     build_workers,
-    rigforge_update_for,  # noqa: F401 — re-export for worker_detail.py
 )
 from mining_dashboard.web.views.monero_view import build_monero
 from mining_dashboard.web.views.overview_views import build_mining_activity, build_overview
+from mining_dashboard.web.views.paused_badge import paused_badges
 from mining_dashboard.web.views.series_views import (
-    _gauge_series,  # noqa: F401 — re-export for worker_detail.py
     _mode_palette,
     _window_reject_pct,
     build_blocks,
@@ -242,10 +238,8 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
     )
     metrics = build_metrics(data, state_mgr, history)
     db_healthy = state_mgr.is_db_healthy()
-
     mode_tok, p2p_tok, xvb_tok = _mode_palette(metrics.mode)
     pool_net = build_pool_network(data, metrics)
-
     # Built once, consumed twice: the Earnings card reads the full payload, the expected-vs-actual
     # summary (#808) rolls the same figures up — one build, so the two can't disagree.
     earnings = build_earnings(
@@ -297,6 +291,7 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
     badges = build_badges(
         data, metrics, mode_tok, db_healthy, wallet_change=recent_wallet_change(state_mgr)
     )
+    badges[:0] = paused_badges(data, metrics)
     badges.append(_egress_badge(egress["summary"]))
 
     disk_growth = state_mgr.get_disk_growth()
@@ -311,6 +306,7 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         ),
         "syncing": metrics.global_syncing,
         "tari_gates_sync": bool(config.TARI_REQUIRED and not data.get("sync_gate_monero_only")),
+        "miner_held": bool(data.get("miner_held")),
         "page_title": "Pithead Dashboard - Syncing"
         if metrics.global_syncing
         else "Pithead Dashboard",
@@ -354,17 +350,12 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         "raffle_eligible": build_raffle_eligibility(metrics),
         "raffle_wins": build_raffle_log(raffle_wins),
         "proxy_workers": metrics.workers_online,
-        # Confirmed payouts (#381): the stored list rides in when the feature is on, else None
-        # (feature off → earnings shows only the estimate). Built above, before the payload.
         "earnings": earnings,
-        # Expected vs actual, one row per stream (#808) — the Simple view's earnings figure.
-        # Built above, from the face-value earnings dict, before the #902 tempering.
         "earnings_summary": earnings_summary,
         "xvb_calc": build_xvb_calc(metrics, state_mgr, realization=xvb_realized),
-        # On a backup stack, the XvB controller state last pulled from the primary (#249) — held as
-        # standby, adopted only at failover. None on a single stack (nothing pulls). Inspectable so
-        # an operator can confirm the backup is warm before it takes over.
         "xvb_standby": state_mgr.get_xvb_standby(),
+        "donation": build_donation(state_mgr),
+        "donation_history": build_donation_history(state_mgr, range_arg, window),
         "tari": build_tari(data),
         "workers": build_workers(data.get("workers", []), data.get("rigforge_release")),
         "xmrig_donation": fleet_donation(data.get("workers", [])),
@@ -378,6 +369,9 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         "xvb_history": build_xvb_history(state_mgr.get_xvb_history(), range_arg, window),
         "egress": egress,
         "topology": topology,
+        "egress_audit": host_audit_state(),
+        "ping_failures": state_mgr.get_ping_failures(8),
+        "node_alert": build_node_alert(data),
         "chart": build_chart(
             history,
             data.get("shares", []),

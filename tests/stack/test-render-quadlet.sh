@@ -22,6 +22,8 @@ assert_eq "Quadlet fixtures store identical units once" \
     "$(find "$ROOT/os/quadlet" -type f \( -name '*.container' -o -name '*.network' \) -exec sha256sum {} + | cut -d ' ' -f 1 | sort | uniq -d)" ""
 
 QOUT="$SANDBOX/quadlet-out"
+# shellcheck disable=SC2034
+QUADLET_COMPOSE_FILE="$ROOT/docker-compose.yml"
 run_sourced "$SANDBOX" render_quadlet_units "$ROOT/os/quadlet/fixture.env" "$QOUT" >/dev/null
 assert_contains "remote Quadlet Tor receives P2Pool onion port (#2936)" \
     "$(sed -n 's/^Environment=//p' "$QOUT/tor.container")" '"P2POOL_PORT=37888"'
@@ -80,6 +82,18 @@ compose_dash_keys=$(awk '/^  dashboard:/{f=1;next} f&&/^  [a-z]/{f=0} f' "$ROOT/
 quadlet_dash_keys=$(sed -n 's/^Environment=//p' "$QOUT/dashboard.container" | grep -oE '"DASHBOARD_[A-Za-z0-9_]+=' | sed -E 's/^"//; s/=$//' | sort -u)
 assert_eq "compose parse sees the dashboard service's own keys (control)" "$(printf '%s\n' "$compose_dash_keys" | grep -c '^DASHBOARD_CONTROL_ENABLED$')" "1"
 assert_eq "every DASHBOARD_* key compose gives the dashboard is on the quadlet unit (#1896)" "$(comm -23 <(printf '%s\n' "$compose_dash_keys") <(printf '%s\n' "$quadlet_dash_keys") | tr '\n' ' ')" ""
+compose_donation_keys=$(awk '/^  dashboard:/{f=1;next} f&&/^  [a-z]/{f=0} f' "$ROOT/docker-compose.yml" | sed -nE 's/^ +- ([A-Z_]+)=.*/\1/p' | grep '^DONATION_' | sort -u)
+quadlet_donation_keys=$(sed -n 's/^Environment=//p' "$QOUT/dashboard.container" | grep -oE '"DONATION_[A-Za-z0-9_]+=' | sed -E 's/^"//; s/=$//' | sort -u)
+assert_eq "compose parse sees the three DONATION_* keys (control)" "$(printf '%s\n' "$compose_donation_keys" | wc -l | tr -d ' ')" "3"
+assert_eq "every DONATION_* key compose gives the dashboard is on the quadlet unit (#3694)" "$(comm -23 <(printf '%s\n' "$compose_donation_keys") <(printf '%s\n' "$quadlet_donation_keys") | tr '\n' ' ')" ""
+QDON="$SANDBOX/quadlet-donation-out"
+sed -E 's|^DONATION_ENABLED=.*|DONATION_ENABLED=true|; s|^DONATION_PERCENT=.*|DONATION_PERCENT=5|; s|^DONATION_TOR_ENABLED=.*|DONATION_TOR_ENABLED=false|' \
+    "$ROOT/os/quadlet/fixture.env" >"$SANDBOX/donation.env"
+run_sourced "$SANDBOX" render_quadlet_units "$SANDBOX/donation.env" "$QDON" >/dev/null
+qdon_line=$(sed -n 's/^Environment=//p' "$QDON/dashboard.container")
+assert_contains "#3694: DONATION_ENABLED=true reaches the dashboard unit" "$qdon_line" '"DONATION_ENABLED=true"'
+assert_contains "#3694: DONATION_PERCENT=5 reaches the dashboard unit" "$qdon_line" '"DONATION_PERCENT=5"'
+assert_contains "#3694: DONATION_TOR_ENABLED=false reaches the dashboard unit" "$qdon_line" '"DONATION_TOR_ENABLED=false"'
 # systemd.exec reads Environment= as a SPACE-separated list of KEY=VALUE, so an unquoted value
 # holding a space ends its assignment and systemd drops the remainder as malformed — silently: the
 # unit starts and the container simply runs without the flags it was configured with (#2040).
@@ -106,6 +120,39 @@ assert_eq "#2040 arming: the fixture really carries a literal % and a %H specifi
 assert_eq "#2040: literal % is doubled so systemd does not expand %H to the hostname" \
     "$qpct_line" '"P2POOL_FLAGS=--x 50%% --host %%H" "P2POOL_PORT=37888" NETWORK_PREFIX=172.28.0'
 
+for qcase in 'WALLET_RPC_PASSWORD|pass\nwanted-by=nobody|LF' 'WALLET_RPC_PASSWORD|pass\rwanted-by=nobody|CR' 'P2POOL_URL|p2pool\nPodmanArgs=--privileged|raw-interpolated LF'; do
+    IFS='|' read -r qk qv ql <<<"$qcase"
+    QCTL="$SANDBOX/quadlet-ctl-out"
+    rm -rf "$QCTL"
+    {
+        grep -v "^$qk=" "$ROOT/os/quadlet/payout/fixture.env"
+        printf '%s="%s"\n' "$qk" "$qv"
+    } >"$SANDBOX/ctl.env"
+    assert_eq "#4176 arming ($ql): the env file really carries the escaped control character" \
+        "$(grep -cxF "$qk=\"$qv\"" "$SANDBOX/ctl.env")" "1"
+    QCTLRC=0
+    QCTLOUT=$(run_sourced "$SANDBOX" render_quadlet_units "$SANDBOX/ctl.env" "$QCTL" 2>&1) || QCTLRC=$?
+    assert_eq "#4176 ($ql): a decoded control character in $qk exits non-zero" "$QCTLRC" "1"
+    assert_contains "#4176 ($ql): the refusal names the key" "$QCTLOUT" "$qk"
+    assert_eq "#4176 ($ql): the refusal happens before any unit file is created" \
+        "$(find "$QCTL" 2>/dev/null | wc -l | tr -d ' ')" "0"
+done
+
+for qvar in PITHEAD_REGISTRY STACK_VERSION; do
+    QCTL="$SANDBOX/quadlet-ctl-out"
+    rm -rf "$QCTL"
+    grep -v "^$qvar=" "$ROOT/os/quadlet/payout/fixture.env" >"$SANDBOX/ctl-nofallback.env"
+    QCTLRC=0
+    QCTLOUT=$(
+        export "$qvar=reg.example"$'\nPodmanArgs=--privileged'
+        run_sourced "$SANDBOX" render_quadlet_units "$SANDBOX/ctl-nofallback.env" "$QCTL" 2>&1
+    ) || QCTLRC=$?
+    assert_eq "#4176: a newline in the $qvar process fallback exits non-zero" "$QCTLRC" "1"
+    assert_contains "#4176: the refusal names $qvar" "$QCTLOUT" "$qvar"
+    assert_eq "#4176: the $qvar fallback refusal happens before any unit file is created" \
+        "$(find "$QCTL" 2>/dev/null | wc -l | tr -d ' ')" "0"
+done
+
 QLOCAL="$SANDBOX/quadlet-local-out"
 run_sourced "$SANDBOX" render_quadlet_units "$ROOT/os/quadlet/local/fixture.env" "$QLOCAL" >/dev/null
 assert_contains "local Quadlet Tor receives P2Pool onion port (#2936)" \
@@ -131,14 +178,35 @@ assert_quadlet_parity payout "$ROOT/os/quadlet/payout" "$QPAY" \
     mining.network proxy.network tor.container monerod.container tari.container \
     wallet-rpc.container tari-wallet.container p2pool.container xmrig-proxy.container \
     caddy.container docker-proxy.container docker-control.container dashboard.container
+(
+    cat "$ROOT/os/quadlet/payout/fixture.env"
+    echo MONERO_VIEW_KEY=sentinel-view-key
+) >"$SANDBOX/view-key.env"
+QVK="$SANDBOX/quadlet-viewkey-out"
+run_sourced "$SANDBOX" render_quadlet_units "$SANDBOX/view-key.env" "$QVK" >/dev/null
+assert_eq "#4198: no quadlet unit carries the Monero view key" "$(grep -rl sentinel-view-key "$QVK" || true)" ""
+assert_contains "#4198: wallet-rpc mounts the view key file read-only" "$(cat "$QVK/wallet-rpc.container")" "Volume=/opt/pithead/data/monero-view-key.secret:/run/secrets/monero_view_key:ro"
+wallet_rpc_block="$(awk '/^  wallet-rpc:/{f=1;next} f&&/^  [a-z]/{f=0} f' "$ROOT/docker-compose.yml")"
+assert_not_contains "#4198: compose wallet-rpc never carries the view key in its environment" "$wallet_rpc_block" "MONERO_VIEW_KEY"
+assert_contains "#4198: compose wallet-rpc mounts the view key as a secret" "$wallet_rpc_block" "- monero_view_key"
+compose_control_env=$(awk '/^  docker-control:/{f=1;next} f&&/^  [a-z]/{f=0} f&&/^    environment:/{e=1;next} e&&/^      - /{sub(/^      - /,"");print;next} e{exit}' "$ROOT/docker-compose.yml" | sort | tr '\n' ' ')
+assert_eq "compose parse finds the docker-control environment (control)" "$compose_control_env" "ALLOW_START=1 ALLOW_STOP=1 POST=1 "
+assert_eq "quadlet remote docker-control Environment matches compose's (#4769)" \
+    "$(sed -n 's/^Environment=//p' "$QOUT/docker-control.container" | tr ' ' '\n' | sort | tr '\n' ' ')" "$compose_control_env"
+assert_eq "quadlet local docker-control Environment matches compose's (#4769)" \
+    "$(sed -n 's/^Environment=//p' "$QLOCAL/docker-control.container" | tr ' ' '\n' | sort | tr '\n' ' ')" "$compose_control_env"
+assert_eq "quadlet payout docker-control Environment matches compose's (#4769)" \
+    "$(sed -n 's/^Environment=//p' "$QPAY/docker-control.container" | tr ' ' '\n' | sort | tr '\n' ' ')" "$compose_control_env"
 assert_eq "#2657: tari-wallet runs under podman's init (RunInit)" "$(grep -c '^RunInit=true$' "$QPAY/tari-wallet.container")" "1"
 assert_eq "#2899: tari-wallet has the same 10 s container stop timeout as Compose" "$(awk '/^\[Container\]$/{in_container=1;next} /^\[/{in_container=0} in_container && /^StopTimeout=10$/{n++} END{print n+0}' "$QPAY/tari-wallet.container")" "1"
 sed -e 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=payout_confirm/' -e 's/^TOR_COMPOSE_PROFILES=.*/TOR_COMPOSE_PROFILES=/' \
     -e 's/^MONERO_NODE_HOST=.*/MONERO_NODE_HOST=192.0.2.10/' -e 's/^MONERO_RPC_PORT=.*/MONERO_RPC_PORT=28081/' \
     "$ROOT/os/quadlet/payout/fixture.env" >"$SANDBOX/remote-payout.env"
-printf 'PAYOUT_NODE_REMOTE=true\nPAYOUT_NODE_PROXY=172.28.0.25:9050\n' >>"$SANDBOX/remote-payout.env"
+printf 'PAYOUT_NODE_REMOTE=true\nPAYOUT_NODE_PROXY=172.28.0.25:9050\nMONERO_VIEW_KEY=sentinel-view-key\n' >>"$SANDBOX/remote-payout.env"
 QREMOTE="$SANDBOX/quadlet-remote-payout-out"
 run_sourced "$SANDBOX" render_quadlet_units "$SANDBOX/remote-payout.env" "$QREMOTE" >/dev/null
+assert_eq "#4198: no remote-node quadlet unit names or carries the Monero view key" "$(grep -rlE 'sentinel-view-key|MONERO_VIEW_KEY' "$QREMOTE" || true)" ""
+assert_contains "#4198: the remote-node wallet-rpc mounts the view key file read-only" "$(cat "$QREMOTE/wallet-rpc.container")" "Volume=/opt/pithead/data/monero-view-key.secret:/run/secrets/monero_view_key:ro"
 assert_eq "#2866: a remote node renders no local Monero unit" "$([ -e "$QREMOTE/monerod.container" ] && echo present || echo absent)" "absent"
 assert_eq "#2866: the remote wallet unit does not wait for a local Monero unit" "$(grep -cE '^(After|Requires)=monerod.service$' "$QREMOTE/wallet-rpc.container")" "0"
 assert_contains "#2866: the remote wallet unit scans the configured node through the rendered proxy" \
@@ -159,3 +227,30 @@ assert_eq "quadlet Tari node and wallet images match compose (#2624)" \
 assert_eq "tari-wallet quadlet can repair and drop uid (#2454)" "$(grep -Ec '^(User=0:0|AddCapability=CHOWN DAC_OVERRIDE SETUID SETGID)$' "$QPAY/tari-wallet.container")" "2"
 assert_contains "tari-wallet healthcheck probes gRPC (#2498)" "$(cat "$QPAY/tari-wallet.container")" "HealthCmd=/wallet-config/wallet-healthcheck.sh"
 assert_eq "local render emits no wallet units" "$(find "$QLOCAL" -name 'wallet-rpc.container' -o -name 'tari-wallet.container' | wc -l | tr -d ' ')" "0"
+
+QBUMP="$SANDBOX/quadlet-compose-bump-out"
+sed -E 's|^    image: caddy:[^ ]+$|    image: caddy:9.9.9@sha256:0000000000000000000000000000000000000000000000000000000000000000|' \
+    "$ROOT/docker-compose.yml" >"$SANDBOX/compose-bump.yml"
+assert_eq "#4252 arming: the compose copy really carries the bumped caddy ref" \
+    "$(grep -c '^    image: caddy:9.9.9@sha256:0000000000000000000000000000000000000000000000000000000000000000$' "$SANDBOX/compose-bump.yml")" "1"
+(QUADLET_COMPOSE_FILE="$SANDBOX/compose-bump.yml" \
+    run_sourced "$SANDBOX" render_quadlet_units "$ROOT/os/quadlet/fixture.env" "$QBUMP" >/dev/null)
+assert_eq "#4252: a bumped compose caddy ref renders qualified as before, unedited" \
+    "$(sed -n 's/^Image=//p' "$QBUMP/caddy.container")" \
+    "docker.io/library/caddy:9.9.9@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+compose_proxy=$(awk '/^  docker-proxy:/{f=1;next} f&&/^  [a-z]/{f=0} f&&/^    image:/{print $2; exit}' "$ROOT/docker-compose.yml")
+assert_eq "#4252 arming: the compose parse sees the socket-proxy pin (control)" \
+    "$(printf '%s\n' "$compose_proxy" | grep -cE '^tecnativa/docker-socket-proxy:v[0-9.]+@sha256:[0-9a-f]{64}$')" "1"
+assert_eq "#4252: an untouched service still renders its own compose ref, not the bumped one" \
+    "$(sed -n 's/^Image=//p' "$QBUMP/docker-proxy.container" "$QBUMP/docker-control.container" | sort -u)" "docker.io/$compose_proxy"
+QNOIMG="$SANDBOX/quadlet-compose-no-img-out"
+sed '/^    image: caddy:/d' "$ROOT/docker-compose.yml" >"$SANDBOX/compose-noimg.yml"
+assert_eq "#4252 arming: the compose copy really lost the caddy image line" \
+    "$(grep -c '^    image: caddy:' "$SANDBOX/compose-noimg.yml")" "0"
+QNOIMGRC=0
+QNOIMGOUT=$( (QUADLET_COMPOSE_FILE="$SANDBOX/compose-noimg.yml" \
+    run_sourced "$SANDBOX" render_quadlet_units "$ROOT/os/quadlet/fixture.env" "$QNOIMG" 2>&1)) || QNOIMGRC=$?
+assert_eq "#4252: a compose file without the service pin exits non-zero" "$QNOIMGRC" "1"
+assert_contains "#4252: the refusal names the service and the compose file" "$QNOIMGOUT" "no image for service caddy"
+assert_eq "#4252: the refusal happens before any unit file is created" \
+    "$(find "$QNOIMG" 2>/dev/null | wc -l | tr -d ' ')" "0"
