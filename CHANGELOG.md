@@ -19,8 +19,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 ### Security
 
 - The apply preview and the console change list no longer print the old or new value of a credential-shaped
-  key (the proxy control token, any key named for a token, password, secret, auth, key, credential or
-  cookie); they report that it changed.
+  key (the proxy control token, the Tari explorer URL, any key named for a token, password, secret, auth,
+  key, credential or cookie); they report that it changed. The worker API auth mode is printed only when both
+  values are known modes. The dashboard's review dialog and the USB-stick configuration screen no longer
+  show the Tari explorer URL or the worker API auth value.
 
 ## [2.0.5] - 2027-01-04
 

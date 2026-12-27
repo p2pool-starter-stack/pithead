@@ -362,10 +362,11 @@ describe_change() {
         msg="Proxy control API token regenerated — the dashboard and xmrig-proxy containers are recreated."
         ;;
     XMRIG_API_AUTH)
-        case "$new" in
-        none | name | token) msg="Worker API auth mode: $old → $new." ;;
-        *) msg="Worker API auth mode updated." ;;
-        esac
+        if [[ "$old" =~ ^(none|name|token)$ && "$new" =~ ^(none|name|token)$ ]]; then
+            msg="Worker API auth mode: $old → $new."
+        else
+            msg="Worker API auth mode updated."
+        fi
         ;;
     TARI_EXPLORER_URL)
         if [ -z "$new" ]; then

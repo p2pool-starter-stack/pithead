@@ -16,6 +16,8 @@ readonly CONTROL_SECRET_PATHS='[
     ["notifications","ntfy","token"],
     ["xvb","standby","source"]]'
 
+readonly CONTROL_PREVIEW_HIDDEN_PATHS='[["tari","explorer_url"],["workers","api_auth"]]'
+
 # #690: bound every host-runner curl so a hostile/MITM'd rig or release response can't stream an
 # unbounded body into memory ($( )) or onto disk (-o) inside the --max-time window. --max-filesize
 # aborts BOTH before the transfer (when Content-Length is honest) AND mid-stream once received

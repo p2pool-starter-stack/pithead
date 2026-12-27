@@ -181,3 +181,22 @@ assert_contains "worker api auth mode is still shown" "$(run_sourced "$SANDBOX" 
 assert_contains "a cleared explorer url reads as disabled" "$(run_sourced "$SANDBOX" describe_change TARI_EXPLORER_URL credold-7f3a "")" "DISABLED"
 assert_not_contains "a set explorer url does not read as disabled" "$(run_sourced "$SANDBOX" describe_change TARI_EXPLORER_URL "" credtok-9d41)" "DISABLED"
 assert_contains "non-credential keys keep the generic old to new line" "$(run_sourced "$SANDBOX" describe_change FUTURE_THING a b)" "FUTURE_THING: a → b."
+assert_eq "an unknown old auth mode is not echoed" "$(run_sourced "$SANDBOX" describe_change XMRIG_API_AUTH credold-7f3a token)" $'INFO\tWorker API auth mode updated.'
+assert_eq "an unknown new auth mode is not echoed" "$(run_sourced "$SANDBOX" describe_change XMRIG_API_AUTH token credtok-9d41)" $'INFO\tWorker API auth mode updated.'
+
+echo "== black-box: the dashboard preview result carries no explorer URL or auth value =="
+CRED_UUID="77777777-7777-4777-8777-777777777777"
+control_config main
+jq '.tari.explorer_url="https://u:credold-7f3a@explorer.invalid/" | .workers.api_auth="credold-auth-7f3a"' "$C/config.json" >"$C/cred.json" && mv "$C/cred.json" "$C/config.json"
+(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
+jq --arg id "$CRED_UUID" '{id:$id,action:"preview",actor:"admin",config:(.tari.explorer_url="https://u:credtok-9d41@explorer.invalid/" | .workers.api_auth="none")}' "$C/config.json" >"$REQS/$CRED_UUID.json"
+run_pending >/dev/null
+assert_eq "explorer URL preview completes" "$(jq -r '.status' "$RESULTS/$CRED_UUID.json" 2>/dev/null)" "previewed"
+assert_contains "the explorer change is still named" "$(jq -r '.changes[].msg' "$RESULTS/$CRED_UUID.json" 2>/dev/null)" "Tari explorer URL updated"
+case "$(cat "$RESULTS/$CRED_UUID.json")" in
+*credold-* | *credtok-*) bad "preview result carries neither old nor new value" "$(jq -c '.preview_values' "$RESULTS/$CRED_UUID.json")" ;;
+*) ok "preview result carries neither old nor new value" ;;
+esac
+rm -f "$RESULTS/$CRED_UUID.json" "$C/data/control/staged/$CRED_UUID.json"
+control_config main
+(cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)

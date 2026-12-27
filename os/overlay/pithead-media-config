@@ -143,7 +143,7 @@ media_validate_config() { # <candidate-json>
 # raw secret values to every console and the journal. Unknown must mean "refuse", never "show".
 _secret_paths_json() {
     local out
-    out=$(bash -c "source '$PITHEAD_BIN' && printf '%s' \"\$CONTROL_SECRET_PATHS\"" 2>/dev/null) || return 1
+    out=$(bash -c "source '$PITHEAD_BIN' && jq -cn \"\$CONTROL_SECRET_PATHS + \$CONTROL_PREVIEW_HIDDEN_PATHS\"" 2>/dev/null) || return 1
     printf '%s' "$out" | jq -e 'type == "array" and length > 0' >/dev/null 2>&1 || return 1
     printf '%s' "$out"
 }

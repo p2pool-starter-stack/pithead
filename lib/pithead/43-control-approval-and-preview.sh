@@ -275,11 +275,11 @@ control_preview() { # <request-file> <id> <actor> <control-dir>
             approval_required=true
         fi
         result=$(printf '%s\n' "$out" | jq -R -s --argjson approval_required "$approval_required" \
-            --argjson secret_paths "$CONTROL_SECRET_PATHS" --slurpfile ref "$REFERENCE_CONFIG" \
+            --argjson secret_paths "$CONTROL_SECRET_PATHS" --argjson preview_hidden "$CONTROL_PREVIEW_HIDDEN_PATHS" --slurpfile ref "$REFERENCE_CONFIG" \
             --slurpfile live "$CONFIG_FILE" --slurpfile staged "$staged" '
             def dotted($p): $p | map(tostring) | join(".");
             def hidden($p):
-              any($secret_paths[]; . == $p)
+              any(($secret_paths + $preview_hidden)[]; . == $p)
               or ($p[0:2] == ["workers","list"] and ($p[-1] == "token" or $p[-1] == "api_token"))
               or ($p[0:2] == ["dashboard","workers"] and ($p[-1] == "token" or $p[-1] == "api_token"))
               or $p[0:2] == ["notifications","webhooks"];
