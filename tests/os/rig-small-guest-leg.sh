@@ -127,9 +127,11 @@ _rig_small_guest_run() {
         ok "the image still bakes the 3072-page default — the coordinator keeps its reservation" ||
         bad "the baked sysctl is not what the rootfs declares: '${sysfile:0:60}'"
     pool=$(_ssh 'cat /proc/sys/vm/nr_hugepages 2>/dev/null' | tr -d '\r\n ')
-    [ -n "$pool" ] && [ "$pool" != "3072" ] &&
-        ok "#4010: the baked 3072-page default did not stick on the rig — the pool held ${pool:-?} pages at check time, whatever the miner sized, never the machine-wide reservation" ||
-        bad "#4010: the rig's pool still holds the baked 3072 pages — the rig over-reserved instead of leaving the sizing to the miner"
+    case "$pool" in
+    '' | *[!0-9]*) bad "#4010: the rig's hugepage pool could not be read" ;;
+    3072) bad "#4010: the rig's pool still holds the baked 3072 pages — the rig over-reserved instead of leaving the sizing to the miner" ;;
+    *) ok "hugepage pool on the 2 GiB rig at check time: $pool pages (this guest cannot hold 3072; the rig-role line and the marker rows carry the role fork)" ;;
+    esac
     [ "$(_ssh 'systemctl is-active pithead-hugepages' | tr -d '\r\n')" = "active" ] &&
         ok "pithead-hugepages ran and stayed active on the rig" ||
         bad "pithead-hugepages is '$(_ssh 'systemctl is-active pithead-hugepages' 2>/dev/null | tr -d '\r\n')' on the rig"
@@ -225,7 +227,16 @@ _rig_small_guest_run() {
     [ "$cls" != "zero" ] &&
         ok "hashrate class recorded for a 2 GiB, 1 vCPU rig: $cls ($hr H/s, $hrsrc)" ||
         bad "neither the sister feed nor the machine's own bench produced a nonzero hashrate on the 2 GiB rig"
+    _rig_small_guest_fast_mode
     if [ "$cls" = "zero" ]; then
         info "  sister feed said: $(printf '%s' "$summ" | jq -c '{hashrate: (.hashrate // ."hash-rate"), tune: (.rigforge.tune // .tune // "?")}' 2>/dev/null | cut -c1-240)"
     fi
+}
+
+_rig_small_guest_fast_mode() {
+    local SSH_TIMEOUT=400 cmd out
+    cmd='bx=/data/rigforge/data/worker/xmrig/build/xmrig; timeout 100 systemctl stop xmrig; printf "{\"algo\":\"randomx\",\"pools\":[],\"randomx\":{\"mode\":\"fast\"},\"colors\":false}" >/tmp/pb4010-fast.json; timeout 150 "$bx" -c /tmp/pb4010-fast.json --bench=1M --print-time=10 </dev/null 2>&1 | cat >/tmp/pb4010-fast.out; echo "fast-exit ${PIPESTATUS[0]}"; grep -E "randomx|speed 10s" /tmp/pb4010-fast.out | tail -6; journalctl -k -b --no-pager -o cat | grep -im1 -E "out of memory|oom-kill"'
+    _wait_ssh 120
+    out=$(_ssh "$cmd")
+    info "  measurement, forced fast mode on this guest (exit 124 = still running at the 150 s cap): $(printf '%s' "$out" | tr '\r\n' '  ' | tail -c 900)"
 }

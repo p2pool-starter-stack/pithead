@@ -1772,6 +1772,7 @@
             "_rig_share_abort",
             "_rig_share_coord_teardown",
             "_rig_share_state",
+            "_rig_small_guest_fast_mode",
             "_rig_small_guest_run",
             "_runtime_epoch_self_test",
             "_serve_update_dir",
