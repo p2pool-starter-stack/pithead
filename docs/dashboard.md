@@ -1358,7 +1358,7 @@ leave the key empty and no wallet is rendered. It is opt-in and adds no configur
   preview names the node and the route and needs typed `APPLY`.
 - **Warning.** One sentence says all of this: "The remote node's operator can see this wallet's scan requests and
   their timing, and can hide or misreport payouts. Only use a node you run or fully trust." `pithead apply` prints it
-  whenever a view key is set with a remote node, the change preview shows it beside the typed `APPLY`, and the
+  whenever it accepts a view key with a remote node (Balance and Performance; Privacy refuses first), the change preview shows it beside the typed `APPLY`, and the
   `monero.view_key` field in Payouts carries it while the combination is saved. It never blocks a node you chose; the
   route rules below still apply.
 - **Route by profile.** Balance and Performance connect directly. Privacy scans only through Tor, and
