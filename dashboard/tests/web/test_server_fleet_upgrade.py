@@ -240,7 +240,7 @@ class TestFleetUpgradeStart:
         await asyncio.gather(*fleet_client.app["_bg_tasks"])
         assert fleet_client.sent == []
 
-    async def test_a_failing_summary_sink_still_refreshes_telemetry(
+    async def test_a_failing_sink_or_probe_does_not_stop_the_telemetry_refresh(
         self, fleet_client, monkeypatch
     ):
         rid = str(uuid.uuid4())
@@ -252,13 +252,18 @@ class TestFleetUpgradeStart:
                 "action": "worker-upgrade-all",
                 "status": "completed",
                 "version": "v1.15.0",
-                "rigs": [{"name": "rig-a", "status": "accepted", "change_id": "c1"}],
+                "rigs": [
+                    {"name": "rig-a", "status": "accepted", "change_id": "c1"},
+                    {"name": "rig-b", "status": "accepted", "change_id": "c2"},
+                ],
             },
         )
         probed = []
 
         async def refresh(latest_data, name, version, res):
             probed.append(name)
+            if name == "rig-a":
+                raise RuntimeError("probe down")
 
         async def boom(text):
             raise OSError("sink down")
@@ -268,7 +273,7 @@ class TestFleetUpgradeStart:
         assert (await self._post(fleet_client)).status == 202
         while fleet_client.app["_bg_tasks"]:
             await asyncio.gather(*list(fleet_client.app["_bg_tasks"]), return_exceptions=True)
-        assert probed == ["rig-a"]
+        assert probed == ["rig-a", "rig-b"]
 
     async def test_one_rig_failing_to_record_does_not_stop_the_rest(
         self, fleet_client, monkeypatch
