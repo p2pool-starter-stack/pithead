@@ -3,17 +3,6 @@
 source "${BASH_SOURCE[0]%/*}/lib/redact-addr.sh"
 # shellcheck source=tests/os/lib/tari-wallet-checks.sh
 source "${BASH_SOURCE[0]%/*}/lib/tari-wallet-checks.sh"
-# The view-only Tari payout wallet under the appliance's quadlets (#462/#2731). Sourced by
-# tests/os/run.sh.
-#
-# The e2e channel proves the wallet on Docker; this is its only Podman coverage. The wallet volume
-# must be writable by the image's uid-1000 user or the wallet crash-loops creating its config dir,
-# which is how #462 shipped. The leg sets a view key and spend key with a host-side apply (the
-# dashboard refuses those keys by design) and checks that the wallet stays up, reports healthy,
-# owns its volume, wrote its own config into it and names only the local node. A scratch guest has no synced Tari
-# chain, so finding payouts is the e2e row's job, not this one. The address and keys are the public
-# synthetic pair for private scalar 1 (the Ristretto basepoint): apply checks that the view key
-# belongs to the address, and no funds use them. The config is restored after.
 TARI_WALLET_TEST_ADDRESS=12M2aZjsSvTTcaFyzLxARkvwdxv8UHJeJBA6E1pEoP967ydCL8tv17vktNDHhqDgFg5LxtHrp9Wsd1cuhyW1p6fzimM
 TARI_WALLET_TEST_VIEW_KEY=0100000000000000000000000000000000000000000000000000000000000000
 TARI_WALLET_TEST_SPEND_KEY=e2f2ae0a6abc4e71a884a961c500515f58e30b6aa582dd8db6a65945e08d2d76
@@ -59,7 +48,6 @@ print(version, hashlib.sha256(address.encode()).hexdigest(), state.scanned_heigh
     printf '%s\n' "${snapshot//$'\r'/}"
 }
 
-# 0: readable and clean; 1: integrity error; 2: logs unavailable.
 tari_wallet_integrity_log_status() {
     local log grep_rc
     log=$(_ssh "podman logs --tail 200 tari-wallet" 2>&1) || return 2
