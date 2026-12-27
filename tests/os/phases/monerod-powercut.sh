@@ -36,6 +36,8 @@ ev=$(podman events --stream=false --since "$b" --filter container=monerod --filt
 printf "%s\n" "$ev" | grep -c . || true' 2>/dev/null | tr -d '\r\n'
 }
 _powercut_exit_code() {
+    # shellcheck disable=SC2034
+    local SSH_TIMEOUT=20
     _ssh 'b=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
 podman events --stream=false --since "$b" --filter container=monerod --filter event=died --format "{{.ContainerExitCode}}" 2>/dev/null | tail -n 1' 2>/dev/null | tr -d '\r\n'
 }
@@ -53,6 +55,8 @@ findmnt -no TARGET,FSTYPE,OPTIONS --target "${d:-/data/pithead/data/monero}" 2>&
     printf '     | %s\n' "$(powercut_exit_note "$(_powercut_exit_code)")"
 }
 _powercut_error_line() {
+    # shellcheck disable=SC2034
+    local SSH_TIMEOUT=20
     local log
     if ! log=$(_ssh 'podman logs --tail 80 monerod 2>&1' 2>/dev/null) || [ -z "$log" ]; then
         printf 'monerod log unreadable'

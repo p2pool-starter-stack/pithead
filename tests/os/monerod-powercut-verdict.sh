@@ -70,7 +70,7 @@ powercut_control_verdict() {
     if [[ "$check" = monerod* ]] && [[ "$code" =~ ^[0-9]+$ ]] && [ "$code" -ne 78 ]; then
         printf 'REPRODUCED #2773 with db-sync-mode=fast: monerod failed after %s of %s cuts' "$failed_cuts" "$total"
     else
-        printf 'not determined with db-sync-mode=fast: %s of %s cuts failed a check without a monerod crash' "$failed_cuts" "$total"
+        printf 'not determined with db-sync-mode=fast: %s of %s cuts failed a check, and no #2773 crash was shown' "$failed_cuts" "$total"
     fi
     printf '; failed check: %s; %s; error line: %s' "${check:-unknown}" "$(powercut_exit_note "$code")" "${error_line:-none captured}"
 }
