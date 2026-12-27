@@ -6,7 +6,7 @@ renderer is a pure function, so tier 1 proves it completely.
 
 import re
 
-from mining_dashboard.service.metrics import Metrics, SyncMetric
+from mining_dashboard.service.metrics import Metrics, SyncMetric, _sync_metric
 from mining_dashboard.web.views.prometheus import CONTENT_TYPE, render_prometheus
 
 
@@ -151,6 +151,20 @@ class TestBatchSignals:
         # None = no shares submitted in the window; omit the sample rather than lying 0%.
         body = render_prometheus(_metrics(), disk_percent=0, db_healthy=True, reject_pct_1h=None)
         assert "pithead_share_reject_pct" not in body
+
+    def test_monero_sync_percent_omitted_only_when_refused(self):
+        reading = {"is_syncing": False, "reachable": True, "refused": True, "percent": 100}
+        refused = render_prometheus(
+            _metrics(monero=_sync_metric(reading)), disk_percent=0, db_healthy=True
+        ).splitlines()
+        assert not [x for x in refused if x.startswith('pithead_node_sync_percent{chain="monero"}')]
+        assert 'pithead_node_sync_percent{chain="tari"} 42' in refused
+        assert 'pithead_node_down{chain="monero"} 0' in refused
+        zero = {"is_syncing": True, "reachable": True, "percent": 0, "current": 0, "target": 9}
+        measured = render_prometheus(
+            _metrics(monero=_sync_metric(zero)), disk_percent=0, db_healthy=True
+        )
+        assert 'pithead_node_sync_percent{chain="monero"} 0' in measured.splitlines()
 
     def test_cumulative_counters_typed_counter(self):
         body = render_prometheus(
