@@ -43,8 +43,7 @@ class _Handler(socketserver.BaseRequestHandler):
             client.sendall(b"\x05\x05\x00\x01" + b"\x00" * 6)
             return
         client.sendall(b"\x05\x00\x00\x01" + b"\x00" * 6)
-        # ponytail: 1s loopback idle limit; make it configurable if a slower fake needs reuse.
-        while ready := select.select((client, target), (), (), 1)[0]:
+        while ready := select.select((client, target), (), (), owner.idle_timeout)[0]:
             for source in ready:
                 if not (data := source.recv(65536)):
                     return
@@ -52,8 +51,9 @@ class _Handler(socketserver.BaseRequestHandler):
 
 
 class FakeSocks:
-    def __init__(self, refuse=False, host="127.0.0.1", port=0):
+    def __init__(self, refuse=False, host="127.0.0.1", port=0, idle_timeout=30):
         self.refuse = refuse
+        self.idle_timeout = idle_timeout
         self.connected = False
         self._server = _Server((host, port), _Handler)
         self._server.owner = self
