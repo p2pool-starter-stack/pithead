@@ -93,7 +93,7 @@ _phase_install_restore() {
     else
         bad "restore leg: could not take the source backup, the hardware run read Backup did not complete (#2364, #1059)"
         backup_failure_evidence
-        # shellcheck disable=SC2154  # shared through the assembled runner scope
+        # shellcheck disable=SC2154
         rm -f "$target_disk"
         return 1
     fi

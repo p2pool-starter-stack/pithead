@@ -257,7 +257,11 @@ the host's `/etc`.
   then boot the target and prove the copied system is COMPLETE — the `/var` overlay made an
   incomplete copy easy to produce and invisible to every other phase. Then the reinstall leg:
   `/data` must survive a second install over the same disk, and the three-way wipe choice
-  (`keep`/`data`/`all`) is asserted on the raw partition. After Fresh Start returns to the
+  (`keep`/`data`/`all`) is asserted on the raw partition.
+  `phases/install-commit.sh` proves the commit after a USB install (#2352): the first installed boot
+  runs firstboot, which writes `config.json`, so `pithead-boot` can commit only on the next boot. It
+  reads the primary slot from `rauc status`, because GRUB resets `A_TRY` to 0 on any boot with no
+  selectable slot, committed or not. After Fresh Start returns to the
   installer, wait up to 180 seconds for the setup page before the remaining wipe and plant
   writes; SSH readiness alone precedes firstboot's read-only target probes. A previous 1.x `xmrig_proxy` setting
   must appear under `xvb` in the reinstall pre-fill, never survive under its removed name. The

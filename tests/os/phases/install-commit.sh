@@ -1,27 +1,5 @@
 # shellcheck shell=bash
 : "${OS_RUN_SUITE:?source via the suite runner}"
-# #2352: a fresh USB install left both RAUC slots reading `bad` on a physical box, and
-# pithead-boot's health-gated commit never ran on the disk's first provisioned boot. mkimage.sh's
-# grubenv seed is asserted for the IMAGE in verify-image.sh; pithead-install's copy of that seed
-# onto the INSTALLED disk had never been checked at all. Runs right after _phase_install_initial,
-# on the same guest, so $ip and the SSH connection it left are still good.
-#
-# Boot 1 (the reboot into the disk that install-initial.sh already drove) CANNOT end committed:
-# pithead-boot.service's ConditionPathExists needs config.json, and config.json does not exist
-# until pithead-firstboot writes it — on THIS boot, as part of consuming the staged preseed. The
-# two units are mutually exclusive by construction (provisioning-settled.sh), so a headless
-# install's first boot is always firstboot's, never pithead-boot's; the commit is necessarily
-# deferred to the NEXT boot. That handoff is exactly what this leg measures: does pithead-boot
-# actually run and commit once config.json exists, or does the slot stay stuck the way the field
-# report found it (both slots `bad`, "Activated: none")?
-#
-# grubenv's A_TRY=0 is NOT proof of a commit by itself: GRUB's own "nothing selectable" branch
-# (grub.cfg) clears a stale A_TRY back to 0 on EVERY boot where no slot is currently selectable,
-# committed or not — GRUB does this at bootloader time, before the OS or RAUC ever runs. The only
-# signal that actually distinguishes "RAUC committed this slot" from "GRUB fell back to its
-# hardcoded default" is `rauc status` itself resolving a primary slot (`Activated: rootfs.N`, not
-# `none`) — that field comes from RAUC re-deriving the selection at report time, the same
-# `Failed getting primary slot: ... No bootable slot found` warning path the field report hit.
 _read_genv() { _ssh "grub-editenv /boot/efi/grub/grubenv list" 2>/dev/null | tr '\n' ' '; }
 _genv_field() { printf '%s' "$1" | grep -oE "(^| )$2=[^ ]*" | tail -1 | cut -d= -f2; }
 _rauc_status() { _ssh "rauc status 2>&1" 2>/dev/null | sed -E 's/\x1b\[[0-9;]*[a-zA-Z]//g'; }
