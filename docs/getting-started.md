@@ -174,11 +174,11 @@ Setup walks through five stages. It's interactive on the first run and safe to r
       reject Monero mining. A testnet address or a bad checksum is refused and asked again.
       Change it later by editing `tari.mode` and running `./pithead apply`, or from the
       dashboard's Configuration view.
-   3. **Profile.** `1` Performance, `2` Balance (Enter) or `3` Privacy. Performance syncs the
-      Monero and Tari chains over clearnet and sends nothing through Tor, so your IP address is
-      visible to those networks until the initial sync finishes. Balance sends everything
-      through Tor. Privacy adds onion-only P2Pool peers and a generated rig password and worker
-      token. See [Profiles](configuration.md#profiles).
+   3. **Profile.** `1` Performance, `2` Balance (Enter) or `3` Privacy. Performance keeps the
+      Monero and Tari nodes and P2Pool on clearnet, so your IP address is visible to those
+      networks for as long as the profile is selected. Balance sends their traffic through Tor.
+      Privacy adds onion-only P2Pool peers and a generated rig password and worker token. See
+      [Profiles](configuration.md#profiles).
 
    The stack runs its own Monero node and generates its RPC credentials. Setup inherits the
    `mini` P2Pool sidechain default, and generates a random 32-character alphanumeric dashboard

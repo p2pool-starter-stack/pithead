@@ -76,9 +76,12 @@ cp "$WORK/next" "$CONFIG_FILE"
 render_env >"$WORK/render.log"
 read_render
 [ "$DONATION_TOR_ENABLED" = false ]
-jq '.profile="performance" | .donation.enabled=true' "$CONFIG_FILE" >"$WORK/next"
+jq '.profile="performance" | .donation.enabled=true | del(.donation.tor)' "$CONFIG_FILE" >"$WORK/next"
 cp "$WORK/next" "$CONFIG_FILE"
 [[ "$(describe_change PITHEAD_PROFILE balance performance)" == *"The project donation connects directly."* ]]
+jq '.donation.tor=true' "$CONFIG_FILE" >"$WORK/next"
+cp "$WORK/next" "$CONFIG_FILE"
+[[ "$(describe_change PITHEAD_PROFILE balance performance)" != *"project donation connects"* ]]
 jq '.donation.enabled=false' "$CONFIG_FILE" >"$WORK/next"
 cp "$WORK/next" "$CONFIG_FILE"
 [[ "$(describe_change PITHEAD_PROFILE balance performance)" != *"project donation connects"* ]]

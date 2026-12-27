@@ -46,7 +46,7 @@ w2_cfg="$(cat "$W2/config.json")"
 assert_eq "a blank Tari wallet writes tari.mode off" "$(jq -r '.tari.mode' <<<"$w2_cfg")" off
 assert_eq "a blank Tari wallet stores no address" "$(jq -r '.tari | has("wallet_address")' <<<"$w2_cfg")" false
 assert_eq "choosing 1 records Performance" "$(jq -r '.profile' <<<"$w2_cfg")" performance
-assert_contains "Performance prints the sync-exposure warning" "$(cat "$W2/output")" "your IP address is visible to those networks"
+assert_contains "Performance prints the sync-exposure warning" "$(cat "$W2/output")" "your IP address is visible to those networks for as long as this profile is selected"
 W3="$SANDBOX/wizard-privacy"
 mkdir -p "$W3"
 printf '%s\n\nprivacy\n' "$CFG_VECTOR_XMR" | run_sourced "$W3" run_wizard >/dev/null 2>&1

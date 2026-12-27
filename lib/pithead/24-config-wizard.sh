@@ -67,7 +67,7 @@ wizard_ask_tari() {
 wizard_ask_profile() {
     echo ""
     echo "--- Profile ---"
-    echo "  1) Performance — fastest sync and best yield. Nothing leaves through Tor, so fast sync shows your IP address to the Monero and Tari networks."
+    echo "  1) Performance — fastest sync and best yield. Monero, Tari and P2Pool traffic leaves without Tor, so those networks see your IP address."
     echo "  2) Balance — everything leaves through Tor. This is the default."
     echo "  3) Privacy — Balance, plus P2Pool peers only over onion connections and a generated rig password and worker token."
     read -r -p "Profile [2]: " IN_PROFILE || true
@@ -81,7 +81,7 @@ wizard_ask_profile() {
         ;;
     esac
     if [ "$WIZ_PROFILE" = performance ]; then
-        warn "Performance syncs the Monero and Tari chains over clearnet: your IP address is visible to those networks until the initial sync finishes."
+        warn "Performance keeps the Monero and Tari nodes and P2Pool on clearnet: your IP address is visible to those networks for as long as this profile is selected."
     fi
 }
 
