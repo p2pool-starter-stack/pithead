@@ -238,7 +238,8 @@ the host's `/etc`.
   words; raw command output stays on the bench in `/tmp/pithead-os-serial.log.legF-private`, mode 0600.
   Leg 5's console check reads only the fault boot, from its `Welcome to Debian GNU/Linux` line to the
   fallback boot's (GRUB draws its banner twice per boot). `rollback_evidence` collects for at most
-  three minutes, so a stalled guest leaves time for the later legs. On an
+  three minutes, so a stalled guest leaves time for the later legs. It redacts wallets, hosts,
+  addresses and URL logins, and prints journal times as Unix seconds. On an
   unprovisioned guest nothing commits a slot, so a reset there leaves both slots `bad` with no
   primary; that is why the leg needs leg 4's guest and is skipped, missing, without it.
   The served marker is read with the dashboard login, because a provisioned dashboard answers 401

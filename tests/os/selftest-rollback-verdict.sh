@@ -70,21 +70,27 @@ grep -qF 'read stopped after 2s' "$dest" && [ "$(grep -c 'not collected: the evi
     echo "a stalled read or an uncollected section was not named: $(cat "$dest")" >&2
     exit 1
 }
-secret=synthetic-pw-7f3a
+planted=PLANTED7f3a
 address=4$(printf 'A%.0s' {1..79})
-_ssh() {
-    printf 'node http://operator:%s@node.invalid:18081 at 192.0.2.7\n%s' "$secret" "$address"
-    return 124
-}
-rollback_evidence "$dest"
-flag="{\"blocking\":[\"node http://operator:$secret@192.0.2.7:18081 down\"]}"
+for cut in 124 255; do
+    _ssh() {
+        printf '1798329767.123456 pithead pithead-boot[9]: gate wait\n'
+        printf 'node %s at 192.0.2.7\n' "http://operator:$planted@node.invalid:18081" "http://operator:a/$planted@node.invalid" "http://operator:a@$planted@node.invalid" "operator:$planted@node.invalid"
+        printf '%s' "$address"
+        return "$cut"
+    }
+    rollback_evidence "$dest.$cut"
+    cat "$dest.$cut" >>"$dest"
+    rm -f "$dest.$cut"
+done
+flag="{\"blocking\":[\"node http://operator:$planted@192.0.2.7:18081 down\"]}"
 rollback_blocking_check "$flag" . "container dashboard" >>"$dest" && exit 1
-if grep -E "$secret|operator|node\.invalid|192\.0\.2\.7|AAAA" "$dest" >&2; then
+if grep -E "$planted|operator|node\.invalid|192\.0\.2\.7|AAAA" "$dest" >&2; then
     echo "evidence kept URL userinfo, a host, an address or a cut wallet" >&2
     exit 1
 fi
-grep -qF 'node http://[redacted]@' "$dest" || {
-    echo "the evidence line was dropped instead of redacted: $(cat "$dest")" >&2
+grep -qF 'node ' "$dest" && grep -qF '1798329767.123456 pithead pithead-boot[9]: gate wait' "$dest" || {
+    echo "the evidence line or its time was dropped instead of redacted: $(cat "$dest")" >&2
     exit 1
 }
 echo "rollback verdict helpers: ok"

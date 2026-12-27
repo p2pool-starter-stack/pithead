@@ -100,18 +100,18 @@ diag_case() {
 diag_case 'HTTP 200, stage=done, explanation=none' '{"stage":"done","error":""}' 200 'a provisioned wizard prints its done stage'
 diag_case 'HTTP 200, stage=setup, explanation=expected' '{"stage":"setup","error":"a SUBADDRESS"}' 200 'an answer that was not kept is told apart from a missing explanation'
 diag_case 'HTTP none, stage=unknown, explanation=unreadable' '<html>' 'password=x' 'an unreadable reply prints no response text'
-secret=synthetic-pw-7f3a
-refused=$(state setup "cannot reach http://operator:$secret@node.invalid:18081" "$sub")
+planted=PLANTED7f3a
+refused=$(state setup "cannot reach http://operator:$planted@node.invalid:18081" "$sub")
 flow_case 1 'a refusal whose error carries URL userinfo'
-! grep -qE "$secret|operator|node.invalid" "$scratch/out" || fail "URL userinfo reached the log: $(cat "$scratch/out")"
+! grep -qE "$planted|operator|node.invalid" "$scratch/out" || fail "URL userinfo reached the log: $(cat "$scratch/out")"
 refused=$good state_code=500
 flow_case 1 'an explanation served with a server error'
 grep -q 'HTTP 500' "$scratch/out" || fail "the status was not named: $(cat "$scratch/out")"
 eval "$(sed -n '/^wizard_state_poll() {/,/^}/p' "$HERE/provision-browser-submit.sh")"
 state_code=200
-for refused in "{\"password\":\"$secret\"}" "$secret <html>"; do
+for refused in "{\"password\":\"$planted\"}" "$planted <html>"; do
     flow_case 1 'a wizard state with no config that carries a password'
     grep -q 'http=200 curl=0' "$scratch/out" || fail "the failed read was not named: $(cat "$scratch/out")"
-    ! grep -qE "$secret|password" "$scratch/out" || fail "a response prefix reached the log: $(cat "$scratch/out")"
+    ! grep -qE "$planted|password" "$scratch/out" || fail "a response prefix reached the log: $(cat "$scratch/out")"
 done
 printf 'PASS: no failure line prints a credential from a response\n'

@@ -40,8 +40,14 @@ _rollback_evidence_read() {
         return 0
     }
     [ "$left" -le 60 ] || left=60
-    out=$(SSH_TIMEOUT="$left" _ssh "$3" 2>&1) || rc=$?
-    if [ "$rc" = 124 ]; then
+    out=$(
+        SSH_TIMEOUT="$left" _ssh "$3" 2>&1
+        rc=$?
+        printf '.'
+        exit "$rc"
+    ) || rc=$?
+    out=${out%.}
+    if [ "$rc" != 0 ]; then
         case "$out" in *$'\n'*) out=${out%$'\n'*} ;; *) out="" ;; esac
     fi
     printf '%s\n' "$out" | os_redact_addr | os_redact_net
@@ -54,8 +60,8 @@ rollback_evidence() {
         _rollback_evidence_read "$deadline" "verdict" "cat /data/pithead/data/control/results/os-update-state.json"
         _rollback_evidence_read "$deadline" "in-flight" "cat /data/pithead/data/os-update/in-flight.json"
         _rollback_evidence_read "$deadline" "grubenv" "grub-editenv /boot/efi/grub/grubenv list"
-        _rollback_evidence_read "$deadline" "pithead-boot journal (previous boot)" "journalctl -u pithead-boot -b -1 -o short --no-pager"
-        _rollback_evidence_read "$deadline" "pithead-boot journal (this boot)" "journalctl -u pithead-boot -b 0 -o short --no-pager"
+        _rollback_evidence_read "$deadline" "pithead-boot journal (previous boot)" "journalctl -u pithead-boot -b -1 -o short-unix --no-pager"
+        _rollback_evidence_read "$deadline" "pithead-boot journal (this boot)" "journalctl -u pithead-boot -b 0 -o short-unix --no-pager"
         _rollback_evidence_read "$deadline" "doctor" "cd /data/pithead && PITHEAD_ENGINE=podman ./pithead doctor --json"
     } >"$dest" 2>&1 || true
 }
