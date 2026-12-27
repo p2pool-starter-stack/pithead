@@ -338,7 +338,7 @@ class TestWorkerHistoryRow:
         [((None, 480.0, 470.0), 480.0), ((None, None, 470.0), 470.0), ((0.0, 0.0, 460.0), 460.0)],
         ids=["ten-minute window empty", "first minute", "downstream proxy, zero until filled"],
     )
-    def test_young_rig_records_its_shortest_filled_window(self, windows, rate):
+    def test_young_rig_records_its_longest_filled_window(self, windows, rate):
         h15, h60, h10 = windows
         row = self._probed(telemetry_h15=h15, telemetry_h60=h60, telemetry_h10=h10, uptime=30)
         assert self._sample(row) == ("rig", rate, 0)
@@ -347,10 +347,12 @@ class TestWorkerHistoryRow:
         row = self._row({"name": "rig1", "h15": 0, "h60": 470.0, "uptime": 90})
         assert self._sample(row) == ("proxy", 470.0, 0)
 
-    def test_zero_is_recorded_only_once_the_ten_minute_window_can_have_filled(self):
-        idle = {"name": "rig1", "h15": 0, "h60": 0}
-        assert self._row({**idle, "uptime": 599}) is None
-        assert self._sample(self._row({**idle, "uptime": 600})) == ("proxy", 0, 0)
+    def test_proxy_zero_is_never_a_sample_because_a_restarted_proxy_reads_zero_too(self):
+        unfilled = {"h15": 0.0, "h60": 0.0, "uptime": 259200}
+        assert self._row({"name": "rig1", **unfilled}) is None
+        assert self._probed(report_age=61, telemetry_h15=3000.0, **unfilled) is None
+
+    def test_rig_reported_zero_counts_once_its_ten_minute_window_can_have_filled(self):
         rig = {"telemetry_h15": 0.0, "telemetry_h60": 0.0, "h15": 2000.0, "h60": 1000.0}
         assert self._probed(**rig, uptime=599) is None
         assert self._sample(self._probed(**rig, uptime=600)) == ("rig", 0, 2000.0)

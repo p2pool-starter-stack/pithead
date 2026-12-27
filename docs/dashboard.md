@@ -828,8 +828,9 @@ a point shows its value and that source: **rig-reported**, **proxy (approximate)
 not recorded** for a sample stored before sources were kept, which plots its recorded `h15`. On a
 range long enough that one point averages several samples, the point is rig-reported only when
 every sample was, proxy (approximate) when any was the proxy's, and source not recorded otherwise.
-Until those windows fill, a sample uses the shortest reading that has a value; a zero is stored only
-once the rig has been up for ten minutes. The dashboard takes no sample while a rig is offline, or
+Until those windows fill, a sample uses the longest window that has a value. A zero is stored only
+when the rig itself reports one after ten minutes of uptime: the proxy also reads 0 before its
+windows fill, so its zero is no reading. The dashboard takes no sample while a rig is offline, or
 while its fresh report confirms it is on a backup pool or on no pool. A backup pool given by hostname
 can't be confirmed, so that rig is sampled until the proxy marks it offline, five minutes after its
 last share by default. Ten minutes or more between samples leave a gap in the line rather than a

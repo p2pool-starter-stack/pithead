@@ -98,7 +98,7 @@ def _worker_history_row(w, now_ts):
     rig = [reading for reading in windows if reading is not None]
     source, readings = ("rig", rig) if fresh and rig else ("proxy", [w.get("h15"), w.get("h60")])
     rate = next((reading for reading in readings if reading), 0)
-    if not rate and (w.get("uptime") or 0) < _WORKER_WINDOW_SEC:
+    if not rate and (source == "proxy" or (w.get("uptime") or 0) < _WORKER_WINDOW_SEC):
         return None
     return {
         "ts": now_ts,
