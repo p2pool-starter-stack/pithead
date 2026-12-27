@@ -41,7 +41,6 @@ main() {
 
     local cmd="${1:-}"
     if [ -n "$cmd" ]; then shift; fi
-    PITHEAD_COMMAND="$cmd"
 
     # #493: -h/--help on any subcommand prints help and exits 0 before ANY side effect. `logs` is the
     # one deliberate passthrough (its args go to `docker compose logs`), so it opts out and forwards
@@ -81,6 +80,7 @@ main() {
     up)
         _reject_options up "$@"
         require_deployed
+        require_no_stale_remote_node
         stack_up
         ;;
     down)
@@ -89,6 +89,7 @@ main() {
         ;;
     restart)
         require_deployed
+        require_no_stale_remote_node
         stack_restart "$@"
         ;;
     tor-recover)
@@ -130,6 +131,7 @@ main() {
     recovery-bundle) recovery_bundle "$@" ;;
     reset-dashboard)
         require_deployed
+        require_no_stale_remote_node
         reset_dashboard "$@"
         ;;
     config-reset) config_reset "$@" ;;

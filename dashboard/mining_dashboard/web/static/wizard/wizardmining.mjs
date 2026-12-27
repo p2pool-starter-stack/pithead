@@ -57,13 +57,13 @@ export const TariSection = ({ answer, v, on }) => html`<h2>Tari merge-mining</h2
           answer === "remote" &&
           html`<${Field} label="Node host">
             <input value=${v("tariRemoteHost") || ""} onInput=${on("tariRemoteHost")}
-                placeholder="192.168.1.10 or my-node.local" autocomplete="off" spellcheck=${false} />
+                placeholder="192.168.1.10" autocomplete="off" spellcheck=${false} />
         <//>
         <${Field} label="gRPC port">
             <input value=${v("tariRemoteGrpc") ?? 18142} onInput=${on("tariRemoteGrpc")}
                 inputmode="numeric" pattern="[0-9]+" />
         <//>
-        <${Note}>An IP or a hostname both work. Only over a network you trust — this connection
+        <${Note}>Use the node's private IP address. Only over a network you trust — this connection
         is not encrypted.<//>`
         }
       </div>`

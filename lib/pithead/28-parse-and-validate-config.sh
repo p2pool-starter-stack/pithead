@@ -149,18 +149,6 @@ parse_and_validate_config() {
     TARI_EXPLORER_URL=$(jq -r '.tari.explorer_url // "https://textexplore.tari.com/?json"' "$CONFIG_FILE")
     # Surfaced for the dashboard's egress-posture panel (#170); mirrors what p2pool_outbound_flags reads.
     P2POOL_CLEARNET=$(normalize_bool "$(config_bool '.p2pool.clearnet' false)")
-    # Remote-node host/port validation (#103). The central control-char guard above already stops a
-    # newline forging an .env line, but a remote.host also flows into shell/URL sinks it doesn't
-    # cover: monero's into the p2pool `--host` arg, tari's into `--merge-mine tari://…` AND the socat
-    # bridge command `TCP:$_mmhost:$_mmport` (build/p2pool/entrypoint.sh), where a comma is read as a
-    # socat address-option separator (`TCP:host,fork,…`). So charset-guard both with the same
-    # is_valid_host/is_valid_port used for dashboard.host/.port — no comma/space/`{` reaches a sink.
-    # These resolve once here and are reused verbatim by render_env (globals, like MONERO_MODE above),
-    # so the value that passes validation is exactly the value rendered — no second jq read, no drift.
-    # Cleared to empty first (defensive): each real `apply` is a fresh process so these start unset,
-    # but clearing them keeps the invariant "globals reflect only the current config" true even if a
-    # future caller ever parses twice in one process — a stale remote host must never survive into a
-    # later local-mode render.
     MONERO_REMOTE_HOST="" MONERO_REMOTE_RPC_PORT="" MONERO_REMOTE_ZMQ_PORT="" REMOTE_NODE_MIGRATION=""
     TARI_REMOTE_HOST="" TARI_REMOTE_GRPC_PORT=""
     if [ "$MONERO_MODE" == "remote" ]; then
@@ -195,6 +183,7 @@ parse_and_validate_config() {
 
     migrate_legacy_workers
     migrate_removed_telegram_control
+    migrate_removed_config_keys
     migrate_xvb_na_endpoint
     validate_worker_endpoints
     validate_energy_config
@@ -364,12 +353,16 @@ parse_and_validate_config() {
             error "dashboard.auth.password must be 8–128 characters (letters, digits, and symbols including non-ASCII are fine; no control characters or double-quotes)."
         fi
         DASHBOARD_AUTH_PW_FP=$(printf '%s' "$dash_pw" | sha256_hex)
-        local prev_fp prev_hash
+        local prev_fp prev_hash dash_pw_bytes
         prev_fp=$(env_get DASHBOARD_AUTH_PW_FP)
         prev_hash=$(env_get DASHBOARD_AUTH_HASH_B64)
         if [ "$DASHBOARD_AUTH_PW_FP" = "$prev_fp" ] && [ -n "$prev_hash" ]; then
-            DASHBOARD_AUTH_HASH_B64="$prev_hash" # password unchanged — keep the stable hash
+            DASHBOARD_AUTH_HASH_B64="$prev_hash"
         else
+            dash_pw_bytes=$(printf '%s' "$dash_pw" | wc -c | tr -d '[:space:]')
+            if [ "$dash_pw_bytes" -gt 72 ]; then
+                error "dashboard.auth.password is $dash_pw_bytes bytes; the dashboard login hash accepts at most 72 bytes. Shorten it — a non-ASCII character costs two to four bytes."
+            fi
             DASHBOARD_AUTH_HASH_B64=$(caddy_hash_password_b64 "$dash_pw") ||
                 error "Could not hash dashboard.auth.password (is Docker running and the Caddy image pulled? Run '$0 setup' first)."
         fi

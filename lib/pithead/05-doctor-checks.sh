@@ -117,17 +117,6 @@ check_appliance_firewall_optout() {
     dr_warn "config.json sets network.tor_egress_firewall=false, which the appliance does not allow: the firewall is enforced anyway. Remove the key or set it to true."
 }
 
-# The Memory section's HugePages verdict. A pool counts as reserved only when it holds this
-# machine's budget (hugepages_decision_pages: the full 3072 pages, or the appliance's recorded
-# reduced pool), and never less than P2Pool's own RandomX pages — any non-zero pool used to read
-# OK, and a bench said OK at 186 pages (#2610). A short pool is a WARN, never a FAIL: the
-# appliance's A/B commit gate takes doctor's exit code. Below P2Pool's dataset the wording states
-# the cost: P2Pool puts its dataset and caches in up to 2592 MiB of ordinary RAM, which its 4 GiB
-# memory limit holds (#2562) but the rest of the machine loses. Above that a short pool says the
-# same conditionally: monerod builds no dataset unless it mines, but its two RandomX caches and a
-# scratchpad page per hashing thread share the pool, so no fixed size short of the budget
-# guarantees P2Pool its 1040.
-# Reads PITHEAD_MEMINFO, the overlay's override, so the stack suite runs it against fixtures.
 check_hugepages_reserved() {
     local meminfo="${PITHEAD_MEMINFO:-/proc/meminfo}" total free need who="this machine needs for RandomX" short
     total=$(awk '/^HugePages_Total/{print $2}' "$meminfo" 2>/dev/null || true)
@@ -200,11 +189,6 @@ check_release_verification() {
     fi
 }
 
-# Tari chain verdict (#2464), read from the dashboard: the node's gRPC has no host-side client, and
-# the dashboard already weighs the signals (tip unchanged 30 min, 0 peers 10 min, behind the public
-# explorer fetched over Tor). The container healthcheck stays process liveness on purpose, and a READY
-# P2Pool merge-mine channel is no proof either. Prints "level<TAB>reasons — next: advice", or nothing
-# when the dashboard has no verdict (not running, Tari off, or the loop has not run yet).
 remote_node_migrated() {
     case ",$(env_get REMOTE_NODE_MIGRATION 2>/dev/null)," in *",$1,"*) return 0 ;; esac
     return 1
@@ -246,10 +230,6 @@ tari_chain_status_line() {
     return 0
 }
 
-# Monero chain verdict (#2499), the dashboard's peers-and-tip reading of monerod (0 outgoing peers
-# for 10 min, or no new height for 30) from /api/state .monero.health. Same shape as the Tari one:
-# "level<TAB>reasons — next: advice", nothing when there is no verdict (dashboard not answering, a
-# remote node whose peers are not visible, or the loop has not run yet).
 monero_chain_verdict() {
     command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 0
     ! remote_node_migrated monero || return 0
@@ -332,16 +312,43 @@ monerod_peers_and_tip() { # <user> <pass> <url>
     fi
 }
 
+stored_remote_host() {
+    if [ "$1" = monero ]; then
+        [ "$(jq -r '.monero.mode // "local"' "$CONFIG_FILE" 2>/dev/null)" != remote ] || jq -r '.monero.remote.host // empty' "$CONFIG_FILE"
+    else
+        [ "$(jq -r '.tari.mode // "local"' "$CONFIG_FILE" 2>/dev/null)" != remote ] || jq -r '.tari.remote.host // empty' "$CONFIG_FILE"
+    fi
+}
+
+remote_node_env_stale() {
+    local h subnet
+    subnet=$(env_get NETWORK_SUBNET)
+    subnet=${subnet:-172.28.0.0/24}
+    for h in "$(env_get MONERO_NODE_HOST)" "$(env_get TARI_GRPC_ADDRESS | sed -E 's/:[0-9]+$//; s/^\[(.*)\]$/\1/')"; do
+        case "$h" in "" | 127.0.0.1 | "${subnet%.*}".*) continue ;; esac
+        is_private_ip_literal "$h" || return 0
+    done
+    return 1
+}
+
+require_no_stale_remote_node() {
+    ! remote_node_env_stale || error "The stack is still set to use a remote node by a host name or a public address, which is no longer allowed. Set the node's private IP address in config.json and run '$0 apply', or run '$0 upgrade' to start without that node."
+}
+
 remote_node_migration_text() {
-    local n
+    local n node why="$REMOTE_NODE_OTHER_TEXT"
     n=$(env_get REMOTE_NODE_MIGRATION)
     [ -n "$n" ] || return 0
-    printf 'remote node down (%s): %s — set its private IP in config.json or on the dashboard setup page, then run ./pithead apply' "${n//,/, }" "$REMOTE_NODE_REFUSAL_TEXT"
+    for node in ${n//,/ }; do
+        case "$(ip_literal_class "$(stored_remote_host "$node")")" in name) why="$REMOTE_NODE_REFUSAL_TEXT" ;; esac
+    done
+    printf "remote node down (%s): %s — set its private IP in config.json and run ./pithead apply, or set it on the dashboard's Configuration view" "${n//,/, }" "$why"
 }
 
 check_remote_node_migration() {
     local t
     t=$(remote_node_migration_text)
     [ -z "$t" ] || dr_warn "$t"
+    ! remote_node_env_stale || dr_warn_surface "The stack is still set to use a remote node by a host name or a public address, which is no longer allowed. Set the node's private IP address in config.json and run './pithead apply', or run './pithead upgrade' to start without that node." "The stack is still set to use a remote node by a host name or a public address, which is no longer allowed. Restart the machine, then set the node's private IP address on the dashboard's Configuration view."
     return 0
 }

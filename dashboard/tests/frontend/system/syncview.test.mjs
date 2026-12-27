@@ -103,3 +103,33 @@ test("the added copy is in the HEADER, not smeared across the chain cards (#1886
   assert.doesNotMatch(header, /Monero Sync/);
   assert.doesNotMatch(header, /blocks left/);
 });
+
+test("a refused Monero node shows no progress figures while Tari keeps its own (#4996)", () => {
+  const monero = {
+    ...SYNCING.monero,
+    state: "unavailable",
+    percent: null,
+    current: null,
+    target: null,
+    remaining: null,
+  };
+  const out = renderToString(SyncView({ sync: { ...SYNCING, monero } }));
+  const [card, tari] = out.split("Monero Sync")[1].split("Tari Sync");
+  assert.match(card, /Node down: address not allowed, no progress/);
+  assert.match(card, /—/);
+  assert.match(card, /--p:\s*0%/);
+  assert.doesNotMatch(card, /Synced:|blocks left|check-big|null/);
+  assert.match(tari, /Synced: 40,000 \/ 500,000/);
+  assert.match(tari, /460,000 blocks left/);
+});
+
+test("a refused Tari node shows no progress figures while Monero keeps its own (#4710)", () => {
+  const blank = { percent: null, current: null, target: null, remaining: null };
+  const tari = { ...SYNCING.tari, ...blank, state: "unavailable" };
+  const [monero, card] = renderToString(SyncView({ sync: { ...SYNCING, tari } }))
+    .split("Monero Sync")[1]
+    .split("Tari Sync");
+  assert.match(card, /Node down: address not allowed, no progress/);
+  assert.doesNotMatch(card, /Synced:|blocks left|check-big|null/);
+  assert.match(monero, /Synced:/);
+});

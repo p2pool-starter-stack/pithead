@@ -15,6 +15,9 @@ class _Client:
         self.probed.append(name)
         return self.answers.get(name, {"api_ok": False, "adopted": False})
 
+    def is_local_miner(self, ip, name):
+        return False
+
 
 def _w(name, status):
     return {"name": name, "ip": "8.8.8.8", "status": status, "uptime": 0}

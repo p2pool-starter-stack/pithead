@@ -93,12 +93,10 @@ def _project_donation_note(destination, enabled, tor):
     return ""
 
 
-def _notify_route(enabled, tor, private):
+def _notify_route(enabled, private):
     if not enabled:
         return INACTIVE
-    if tor:
-        return TOR
-    return LOCAL if private else CLEARNET
+    return LOCAL if private else TOR
 
 
 def node_route(address, *, is_local):

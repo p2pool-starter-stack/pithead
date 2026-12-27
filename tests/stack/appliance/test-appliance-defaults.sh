@@ -36,7 +36,6 @@ mk_tmpdir PFSB
 printf '{"monero":{"mode":"local"},"tari":{"mode":"local"}}' >"$PFSB/local.json"
 run_sourced "$PFSB" preflight_remote_nodes "$PFSB/local.json" >/dev/null 2>&1
 assert_rc "all-local config -> nothing to dial, rc 0" "$?" "0"
-# 127.0.0.1:1 — reliably closed; the dial must fail fast and NAME the endpoint.
 printf '{"monero":{"mode":"local"},"tari":{"mode":"remote","remote":{"host":"192.168.254.254","grpc_port":1}}}' >"$PFSB/bad.json"
 out=$(
     cd "$PFSB" || exit
@@ -106,12 +105,6 @@ assert_contains "the Tari refusal carries the migration message" "$out" "hostnam
 assert_not_contains "the Tari refusal never points at the LAN-access switch" "$out" "grpc_lan_access"
 assert_eq "no lookup ran for the Tari hostname" "$(cat "$PFSB/getent.log")" ""
 
-# The ZMQ half. A TCP connect proves reachability and NOTHING else, and on the ZMQ port that gap
-# is load-bearing: docker's userland proxy binds a published host port and accepts the connection
-# itself, so a containerised node whose publisher failed to bind answers the dial rc 0. The
-# verdict is pure over the greeting the peer sent, so every failure class is a fixture here
-# rather than a socket. The first is CAPTURED from a live monerod; the rest are the shapes a
-# live node will not produce.
 PFZ_LIVE=ff00000000000000007f03014e554c4c000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 PFZ_READY_PUB=04190552454144590b536f636b65742d5479706500000003505542
 PFZ_READY_SUB=04190552454144590b536f636b65742d5479706500000003535542
@@ -171,8 +164,6 @@ out=$(
 )
 assert_rc "reachable ZMQ publisher -> rc 0" "$?" "0"
 
-# The host-side check is the trusted re-check used by firstboot and dashboard config commits.
-# It must match the newer Python wizard probe on auth, response bounds and get_info shape.
 printf '{"monero":{"mode":"remote","node_username":"remoteuser","node_password":"remotepass","remote":{"host":"192.168.50.8","rpc_port":18081,"zmq_port":18083}},"tari":{"mode":"local"}}' >"$PFSB/rpc.json"
 out=$(
     cd "$PFSB" || exit
@@ -309,9 +300,9 @@ for node in monero tari; do
     for h in node.invalid 10.0.0.1.example.com 8.8.8.8 127.0.0.1 169.254.169.254 fe80::1 ::ffff:8.8.8.8 fd00::1%eth0 010.0.0.1; do
         seed_env
         if [ "$node" = monero ]; then
-            printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"%s"}}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" "$h" >"$V/config.json"
+            printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"%s"}}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" "$h" >"$V/config.json"
         else
-            printf '{ "monero": {"mode":"local","wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'","mode":"remote","remote":{"host":"%s"}}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" "$h" >"$V/config.json"
+            printf '{ "monero": {"mode":"local","wallet_address":"%s"}, "tari":{"wallet_address":"'"$VALID_TARI"'","mode":"remote","remote":{"host":"%s"}}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" "$h" >"$V/config.json"
         fi
         out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
         assert_rc "apply refuses a refused remote node host" "$?" "1"
@@ -319,7 +310,7 @@ for node in monero tari; do
     done
 done
 seed_env
-printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"node.invalid"}}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"node.invalid"}}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_contains "a hostname is refused with the migration message" "$out" "hostname no longer allowed, use an IP literal"
 getent_log="$V/getent.log"
@@ -328,12 +319,12 @@ chmod +x "$V/bin/getent"
 : >"$getent_log"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_eq "a hostname config never reaches getent" "$(cat "$getent_log")" ""
-printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"192.168.1.50"}}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"192.168.1.50"}}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "a private literal is applied" "$?" "0"
 assert_eq "a private literal is rendered unchanged" "$(run_sourced "$V" env_get_file "$V/.env" MONERO_NODE_HOST)" "192.168.1.50"
 assert_eq "a private literal sets no migration flag" "$(run_sourced "$V" env_get_file "$V/.env" REMOTE_NODE_MIGRATION)" ""
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'","mode":"remote","remote":{"host":"fd12:3456::51"}}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'","mode":"remote","remote":{"host":"fd12:3456::51"}}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "a private IPv6 tari node is applied" "$?" "0"
 assert_eq "a private IPv6 tari node is bracketed in host:port" "$(run_sourced "$V" env_get_file "$V/.env" TARI_GRPC_ADDRESS)" "[fd12:3456::51]:18142"
@@ -342,9 +333,9 @@ rm -f "$V/bin/getent"
 echo "== boot migration keeps a refused remote node down without rolling back (#4710) =="
 for h in node.invalid 8.8.8.8; do
     seed_env
-    printf '{ "monero": {"mode":"remote","wallet_address":"%s","node_username":"nodeuser","node_password":"nodepass","remote":{"host":"%s"}}, "tari":{"wallet_address":"'"$VALID_TARI"'","mode":"remote","remote":{"host":"tari.invalid"}}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" "$h" >"$V/config.json"
-    out="$(cd "$V" && PITHEAD_REMOTE_NODE_MIGRATION=1 PATH="$V/bin:$PATH" ./pithead render 2>&1)"
-    assert_rc "boot tolerates a refused host" "$?" "0"
+    printf '{ "monero": {"mode":"remote","wallet_address":"%s","node_username":"nodeuser","node_password":"nodepass","remote":{"host":"%s"}}, "tari":{"wallet_address":"'"$VALID_TARI"'","mode":"remote","remote":{"host":"tari.invalid"}}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" "$h" >"$V/config.json"
+    out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead render 2>&1)"
+    assert_rc "a render tolerates a refused stored host" "$?" "0"
     assert_contains "boot names the migration text" "$out" "hostname no longer allowed, use an IP literal"
     assert_eq "boot renders the monero placeholder, never the host" "$(run_sourced "$V" env_get_file "$V/.env" MONERO_NODE_HOST)" "127.0.0.1"
     assert_eq "boot renders no node login toward the placeholder" "$(run_sourced "$V" env_get_file "$V/.env" MONERO_NODE_USERNAME)$(run_sourced "$V" env_get_file "$V/.env" MONERO_NODE_PASSWORD)" ""
@@ -364,15 +355,7 @@ out="$(cd "$V" && bash -c '. "$1"; boot_remote_node_notice' _ "$ROOT/os/overlay/
 assert_eq "no flag, no boot notice" "$out" ""
 assert_contains "without the flag doctor reads the red chain verdict" "$(cd "$V" && RED='{"monero":{"health":{"level":"red","reasons":["r"],"advice":"a"}}}' bash -c '. ./pithead; curl() { printf "%s" "$RED"; }; monero_chain_verdict')" "red"
 seed_env
-printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"node.invalid"}}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
-out="$(cd "$V" && PITHEAD_REMOTE_NODE_MIGRATION=1 PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
-assert_rc "the boot env does not relax apply" "$?" "1"
-assert_contains "apply with the boot env still refuses with the migration message" "$out" "hostname no longer allowed, use an IP literal"
-seed_env
-printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"node.invalid"}}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"}, "remote_node_migration": true }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"remote","wallet_address":"%s","remote":{"host":"node.invalid"}}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false,"host":"box.lan"}, "remote_node_migration": true }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "no config key can switch the tolerance on" "$?" "1"
 assert_contains "the key changes nothing: the migration message still comes back" "$out" "hostname no longer allowed, use an IP literal"
-out="$(cd "$V" && PITHEAD_REMOTE_NODE_MIGRATION=0 PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
-assert_rc "only the value 1 switches the tolerance on" "$?" "1"
-assert_contains "any other value still gets the migration message" "$out" "hostname no longer allowed, use an IP literal"

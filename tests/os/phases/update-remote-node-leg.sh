@@ -145,8 +145,9 @@ _update_remote_node_leg_body() {
         _ssh 'cd /data/pithead && grep "^REMOTE_NODE_MIGRATION=" .env; stat -c "env-mtime=%y" .env; ./pithead status 2>&1 | tail -n 15' 2>&1 | os_redact_addr | cut -c1-200 | sed 's/^/leg 6 status diag: /'
     fi
     brc=0
-    _ssh 'grep -qF "REMOTE_NODE_MIGRATION=" /data/pithead/docker-compose.yml' || brc=$?
-    if [ "$brc" = 1 ]; then
+    # shellcheck disable=SC2016
+    _ssh 'grep -qF "REMOTE_NODE_MIGRATION=" /data/pithead/docker-compose.yml; rc=$?; [ "$rc" != 1 ] || ! grep -q "^tag " /opt/pithead/COMPOSE_SOURCE || rc=10; exit "$rc"' || brc=$?
+    if [ "$brc" = 10 ]; then
         it_skip_leg "leg 6: the dashboard state reports the migrated remote node (#4710)" \
             "this image ships the docker-compose.yml of its already-released VERSION tag (#1215), which passes no REMOTE_NODE_MIGRATION to the dashboard; an image for the next, untagged version ships the tree's file and runs this check" missing
     else
@@ -163,9 +164,9 @@ _update_remote_node_leg_body() {
             _ssh 'echo "dashboard-env=[$(docker exec dashboard printenv REMOTE_NODE_MIGRATION 2>&1)] env-file=[$(grep ^REMOTE_NODE_MIGRATION= /data/pithead/.env)]"; docker logs --since 10m dashboard 2>&1 | grep -m 3 "Data Collection Error"; curl -sS --max-time 5 -o /tmp/leg6-state.json -w "api-state-http=%{http_code}\n" http://127.0.0.1:8000/api/state; jq -c ".monero.health" /tmp/leg6-state.json; rm -f /tmp/leg6-state.json' 2>&1 | os_redact_addr | cut -c1-300 | sed 's/^/leg 6 dashboard diag: /'
         fi
     fi
-    out=$(_ssh 'cd /data/pithead && PITHEAD_REMOTE_NODE_MIGRATION=1 ./pithead apply -y 2>&1; echo "apply-rc=$?"')
+    out=$(_ssh 'cd /data/pithead && ./pithead apply -y 2>&1; echo "apply-rc=$?"')
     if grep -qF 'hostname no longer allowed, use an IP literal' <<<"$out" && grep -qxF 'apply-rc=1' <<<"$out"; then
-        ok "leg 6: an operator 'apply' on the same config still refuses the hostname, boot env set or not"
+        ok "leg 6: an operator 'apply' on the same config still refuses the hostname"
     else
         bad "leg 6: an operator 'apply' did not refuse the hostname config"
     fi

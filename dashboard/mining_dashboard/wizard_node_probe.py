@@ -264,7 +264,6 @@ async def _probe(
 
 
 async def probe_remote_nodes(cfg: dict) -> dict:
-    """Check every endpoint the candidate's real p2pool consumer will use."""
     checks = []
     if _mode(cfg, "monero") == "remote":
         host, rpc = _endpoint(cfg, "monero", "rpc_port", 18081)

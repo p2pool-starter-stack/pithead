@@ -23,7 +23,9 @@ setup_confirmed() {
     check_prerequisites
     ensure_config_exists
     ensure_onion_password
-    PITHEAD_CONFIG_SET=1 parse_and_validate_config
+    local restored=0
+    if ! is_deployed && remote_node_hosts_restored; then restored=1; fi
+    PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=$restored parse_and_validate_config
     preflight_resources
     check_stratum_exposure setup
     load_preserved_state

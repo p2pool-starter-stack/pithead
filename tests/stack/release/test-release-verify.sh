@@ -76,6 +76,8 @@ assert_contains "cosign receives the debug-registry CA, named inside the install
 assert_not_contains "TLS debug verification never permits HTTP" "$(cat "$VRI/cosign.log")" "--allow-http-registry"
 assert_contains "the CA rides the install-dir mount cosign_run already had" "$(cat "$VRI/docker.log")" "-v $VRI:/w:ro"
 assert_not_contains "no second bind mount is added for the CA" "$(cat "$VRI/docker.log")" ":/registry-ca.crt:"
+assert_contains "the verifier fetches no trust root it does not use" "$(cat "$VRI/docker.log")" \
+    "-e SIGSTORE_CT_LOG_PUBLIC_KEY_FILE=/dev/null "
 rm -f "$VRI/cosign.registry-ca.crt"
 
 # Without a CA, the existing debug-build route configures podman for the registry's HTTP endpoint.

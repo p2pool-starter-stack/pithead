@@ -1,6 +1,6 @@
 # shellcheck shell=bash disable=SC2034
 : "${STACK_SUITE:?source via the stack suite}"
-echo "== regression: apply generates the stratum cert in an existing foreign-owned empty PROXY_TLS_DIR (#4341) =="
+echo "== regression: apply generates the stratum cert in an existing foreign-owned empty PROXY_TLS_DIR (#4341, #4936) =="
 if [ "$(id -u)" = 0 ] || [ "$(id -u)" = 1000 ]; then
     echo "  - skipped: needs a non-root caller whose uid differs from APP_UID (1000)"
 else
@@ -22,10 +22,11 @@ else
         announce_stratum_tls() { :; }
         prepare_control_dirs() { :; }
         sudo() {
-            if [ "$1" = chown ]; then
-                chmod -R u+w "${@: -1}"
-            fi
-            return 0
+            [ "$1" = chown ] && [ "${*: -1}" = "$PROXY_TLS_DIR" ] || return 0
+            case " $* " in
+            *" $(id -u) "*) chmod u+w "$PROXY_TLS_DIR" ;;
+            *) chmod u-w "$PROXY_TLS_DIR" ;;
+            esac
         }
         stat_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
         crt="$PROXY_TLS_DIR/cert.pem"
@@ -34,8 +35,10 @@ else
         rc=$?
         first=$(cksum "$crt" 2>/dev/null)
         ensure_directories >/dev/null 2>&1
-        echo "$rc $(stat_mode "$key") $(stat_mode "$crt") $([ -n "$first" ] && [ "$first" = "$(cksum "$crt")" ] && echo same)"
+        back=$([ -w "$PROXY_TLS_DIR" ] || echo handed-back)
+        chmod u+w "$PROXY_TLS_DIR"
+        echo "$rc $(stat_mode "$key") $(stat_mode "$crt") $([ -n "$first" ] && [ "$first" = "$(cksum "$crt")" ] && echo same) $back"
     )
-    assert_eq "apply generates the stratum cert in a foreign-owned empty dir: rc 0, key 600, cert 644, stable across applies" \
-        "$tls_gen" "0 600 644 same"
+    assert_eq "apply generates the stratum cert in a foreign-owned empty dir: rc 0, key 600, cert 644, stable across applies, dir back with the app uid" \
+        "$tls_gen" "0 600 644 same handed-back"
 fi

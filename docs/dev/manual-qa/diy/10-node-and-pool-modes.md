@@ -112,13 +112,13 @@ Only a first install waits for both chains.
 
 1. On the second machine, with the Configuration view on, change the Monero node host to a LAN address where nothing listens, and click **Save & preview changes**.
 2. Repeat with a public IP address.
-3. Repeat with a misspelt hostname.
+3. Repeat with a hostname.
 
 **What you should see:**
 
 - The LAN address is refused with a reason that names the problem (nothing answering), and nothing is applied.
-- The public IP address is refused because the firewall allows only private addresses.
-- The misspelt hostname is reported as a name that does not resolve, not as a firewall problem.
+- The public IP address is refused with `only a private IP literal is allowed`.
+- The hostname is refused with `hostname no longer allowed, use an IP literal`, and nothing looks it up.
 
 **Record:** PASS, FAIL or N/A in the results sheet.
 
