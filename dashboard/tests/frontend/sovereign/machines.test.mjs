@@ -33,6 +33,22 @@ test("rig cells read the merged 1m and 10m rates and never show a false zero", (
   assert.deepEqual([behind.status, behind.attention, behind.version, behind.latest], ["Behind", true, "0.9.0", "1.0.0"]);
 });
 
+test("each rate source case renders from the server's merged pair", () => {
+  const cases = {
+    "proxy only": [{ rate_1m: 100, rate_10m: 200 }, "100.00 H/s", "200.00 H/s"],
+    "rig only": [{ rate_1m: 300, rate_10m: 300 }, "300.00 H/s", "300.00 H/s"],
+    "both fresh": [{ rate_1m: 300, rate_10m: 200 }, "300.00 H/s", "200.00 H/s"],
+    "rig stale": [{ rate_1m: 100, rate_10m: 100, mining: { state: "unknown" } }, "100.00 H/s", "100.00 H/s"],
+    neither: [{ rate_1m: null, rate_10m: null }, "Unavailable", "Unavailable"],
+    offline: [{ status: "offline", rate_1m: null, rate_10m: null }, "—", "—"],
+    "younger than the proxy window": [{ rate_1m: 100, rate_10m: 100 }, "100.00 H/s", "100.00 H/s"],
+  };
+  for (const [name, [input, one, ten]] of Object.entries(cases)) {
+    const row = rigView(rig(input));
+    assert.deepEqual([row.oneMinute, row.tenMinute], [one, ten], name);
+  }
+});
+
 test("a rig whose verdict says another pool is not mining here and keeps its state", () => {
   for (const [state, status] of [["on_backup", "On backup pool"], ["not_connected", "Not connected"]]) {
     const worker = rig({ rate_1m: 9000, rate_10m: 9000, mining: { state } });

@@ -127,6 +127,8 @@ class TestWorkerRows:
         ({"status": "offline", "h60": 100, "h15": 200}, (None, None)),
         ({"mining": {"state": "on_backup"}, "h60": 100, "telemetry_h60": 300}, (None, None)),
         ({"mining": {"state": "unknown"}, "h60": 0, "telemetry_h60": 300}, (None, None)),
+        ({"mining": {"state": "unknown"}, "h60": 100, "telemetry_h60": 300}, (100, 100)),
+        ({"mining": {"state": "api_unreachable"}, "h60": 100, "h15": 200}, (100, 200)),
     ],
 )
 def test_merged_rates(worker, expected):
