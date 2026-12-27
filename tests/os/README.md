@@ -361,7 +361,7 @@ the host's `/etc`.
   provisioned stack is live — every earlier power cut in the battery landed on a bare guest
   (`fault`) or was a clean reboot; this is the first that hits a provisioned one. After EVERY cut,
   asserts every container returns, the image store stays runnable (the #1029 class — present, digest-matched
-  and unrunnable — checked the same way the product's own `repair_broken_image_store` checks it),
+  and unrunnable — checked for the zero-length layer metadata `repair_broken_image_store` looks for),
   monerod stays readable at or above the height read and flushed to disk just before that cut
   (its default db-sync-mode does not fsync each block (batched flushes), so an unflushed height
   is not owed back; #2557), and the miner and the boot-gated slot commit both survive. A KVM
