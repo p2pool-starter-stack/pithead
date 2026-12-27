@@ -186,7 +186,7 @@ test("buildSections: field types follow the JSON value", () => {
   assert.equal(fields["monero.prune"].type, "boolean");
   assert.equal(fields["monero.remote.rpc_port"].type, "number");
   assert.equal(fields["monero.wallet_address"].type, "text");
-  assert.equal(fields["p2pool.pool"].type, "select"); // fixed choices
+  assert.equal(fields["p2pool.pool"].type, "select");
   assert.deepEqual(fields["p2pool.pool"].options, ["main", "mini", "nano"]);
   assert.equal(fields["monero.node_password"].type, "secret");
   assert.equal(fields["monero.node_password"].value, "");
