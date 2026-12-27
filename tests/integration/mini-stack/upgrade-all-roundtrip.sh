@@ -70,6 +70,16 @@ wua_phase_refusal() {
     done
 }
 
+wua_seam_down() {
+    local ns
+    for ns in pithead-rig-a pithead-rig-b; do
+        sudo -n ip netns pids "$ns" 2>/dev/null | xargs -r sudo -n kill >/dev/null 2>&1
+        sudo -n ip netns del "$ns" >/dev/null 2>&1
+    done
+    sudo -n ip link del ph3834-va >/dev/null 2>&1
+    sudo -n ip link del ph3834-vb >/dev/null 2>&1
+}
+
 wua_make_rig_ns() {
     sudo -n ip netns add "$1" || return 1
     sudo -n ip link add "$2" type veth peer name "$3" || return 1
@@ -94,7 +104,7 @@ wua_start_seam_rig() {
 }
 
 wua_phase_rollout() {
-    local id rf n code
+    local id rf n code got
     if ! sudo -n true 2>"$SANDBOX/upgrade-all-sudo.err"; then
         c_bad "the veth+netns seam can be built (needs passwordless sudo)" \
             "$(tail -n 1 "$SANDBOX/upgrade-all-sudo.err" 2>/dev/null)"
@@ -106,10 +116,7 @@ wua_phase_rollout() {
         c_bad "the seam fake is staged where an unprivileged user can read it" "mktemp, chmod or install failed under /tmp"
         return 1
     fi
-    sudo -n ip netns del pithead-rig-a >/dev/null 2>&1
-    sudo -n ip netns del pithead-rig-b >/dev/null 2>&1
-    sudo -n ip link del ph3834-va >/dev/null 2>&1
-    sudo -n ip link del ph3834-vb >/dev/null 2>&1
+    wua_seam_down
     if ! wua_make_rig_ns pithead-rig-a ph3834-va ph3834-aa 10.245.77 ||
         ! wua_make_rig_ns pithead-rig-b ph3834-vb ph3834-ab 10.245.78; then
         c_bad "the veth+netns seam comes up on the runner host" "sudo ip refused the link or netns setup"
@@ -122,7 +129,7 @@ wua_phase_rollout() {
             "no GET /status on either veth rig; last: [$(tail -n 2 "$SANDBOX/upgrade-all-rig-a.log" 2>/dev/null | tr '\n' ' ')] [$(tail -n 2 "$SANDBOX/upgrade-all-rig-b.log" 2>/dev/null | tr '\n' ' ')]"
         return 1
     fi
-    c_ok "two netns fake rigs answer on addresses outside every bridge on the host"
+    c_ok "two netns fake rigs answer over their own veth links"
     jq -n '{workers: {list: [
         {name: "fake-rig-a", host: "10.245.77.2", control_port: 8082, token: "itest-rig-token-a"},
         {name: "fake-rig-b", host: "10.245.78.2", control_port: 8082, token: "itest-rig-token-b"}]}}' >"$C/config.json"
@@ -142,12 +149,11 @@ wua_phase_rollout() {
             "$(jq -c '{status, counts}' "$rf")"
     fi
     for n in fake-rig-a fake-rig-b; do
-        if [ "$(wua_rig_field "$rf" "$n" status)" = "applied" ] && [ -n "$(wua_rig_field "$rf" "$n" change_id)" ] &&
-            [ "$(wua_rig_field "$rf" "$n" reason)" = "fake rig $n updated to v9.9.9" ]; then
-            c_ok "$n settles applied with the change_id and outcome its own control API returned"
+        got="$(wua_rig_field "$rf" "$n" status) $(wua_rig_field "$rf" "$n" change_id) $(wua_rig_field "$rf" "$n" reason)"
+        if [ "$got" = "applied 0000000000000001 fake rig $n updated to v9.9.9" ]; then
+            c_ok "$n took one upgrade and its own control API reported the outcome"
         else
-            c_bad "$n settles applied with the change_id and outcome its own control API returned" \
-                "$(jq -c --arg n "$n" '.rigs[] | select(.name == $n)' "$rf")"
+            c_bad "$n took one upgrade and its own control API reported the outcome" "$got"
         fi
     done
     code=$(wua_unauthenticated_code 10.245.77.2)
@@ -171,23 +177,18 @@ wua_restore_config() {
 }
 
 worker_upgrade_all_cleanup() {
-    local ns
     if [ -n "${WUA_SEAM_UP:-}" ]; then
-        for ns in pithead-rig-a pithead-rig-b; do
-            sudo -n ip netns pids "$ns" 2>/dev/null | xargs -r sudo -n kill >/dev/null 2>&1
-            sudo -n ip netns del "$ns" >/dev/null 2>&1
-        done
-        sudo -n ip link del ph3834-va >/dev/null 2>&1
-        sudo -n ip link del ph3834-vb >/dev/null 2>&1
+        wua_seam_down
         [ -n "${WUA_FAKE_DIR:-}" ] && rm -rf "$WUA_FAKE_DIR"
+        WUA_SEAM_UP=""
     fi
     wua_restore_config
 }
 
 assert_worker_upgrade_all() {
     log "scenario 0b: update-all over two fake rigs — refused on the bridge, rolled on a seam (#3834)"
-    if [ -n "${PITHEAD_TEST_HOST:-}" ]; then
-        log "SKIP scenario 0b: the Docker host is $PITHEAD_TEST_HOST, so this machine owns neither the bridge nor the seam"
+    if [ "$HOST_ADDR" != 127.0.0.1 ]; then
+        log "SKIP scenario 0b: the Docker host is $HOST_ADDR, so this machine owns neither the bridge nor the seam"
         return
     fi
     if ! cp "$C/config.json" "$C/config.json.wua-bak"; then
@@ -197,5 +198,5 @@ assert_worker_upgrade_all() {
     cp "$C/data/control/masked/config.json" "$C/masked-config.json.wua-bak" 2>/dev/null
     wua_phase_refusal || true
     wua_phase_rollout || true
-    wua_restore_config
+    worker_upgrade_all_cleanup
 }

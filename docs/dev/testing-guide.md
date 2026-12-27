@@ -125,7 +125,7 @@ axes fail `make test-integration-selftest`. No code changes needed.
 
 Add a scenario to `tests/integration/mini-stack/run-mini-stack.sh`: drive the fakes via their
 `/control` endpoints (`set_monerod`/`set_tari`) and assert real container state with
-`assert_state` / `assert_stays`. `make test-mini-stack` (needs docker).
+`assert_state` / `assert_stays`. `make test-mini-stack` (needs docker and passwordless sudo).
 
 ### Visual check (frontend, pre-PR)
 
