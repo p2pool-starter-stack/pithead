@@ -16,6 +16,7 @@ rig_small_guest_leg() {
 _rig_small_guest_run() {
     local img="$1" token="" tries=0 jar body scode sysfile pool after mounts unitlog
     local mode rtok light hr cls summ bench="" bline="" hrsrc="sister feed" ptries=0 oom rtries=0 htries card="" ctries=0 arc=0
+    local lightre='not enough memory for RandomX dataset\|switching to slow mode\|light mode'
     local SSH_TIMEOUT=180
     info "small-guest leg (#4010) — the rig role on a 2 GiB, 1 vCPU machine: it must mine, not over-reserve"
     cp "$img" "$DISK" || {
@@ -180,8 +181,8 @@ _rig_small_guest_run() {
     [ "$mode" = "auto" ] &&
         ok "#4010: the rig's render asks for RandomX mode auto — the machine picks the mode it can hold" ||
         bad "#4010: the rendered RandomX mode is '${mode:-unreadable}', not auto"
-    light=$(_ssh "journalctl -u xmrig -b --no-pager -o cat | grep -im1 'light mode\|1 GB mode'" 2>/dev/null | tr -d '\r')
-    [ -n "$light" ] || light=$(_ssh "grep -im1 'light mode\|1 GB mode' /data/rigforge/data/worker/xmrig/build/config.log /data/rigforge/data/worker/xmrig/*.log 2>/dev/null")
+    light=$(_ssh "journalctl -u xmrig -b --no-pager -o cat | grep -im1 '$lightre'" 2>/dev/null | tr -d '\r')
+    [ -n "$light" ] || light=$(_ssh "grep -him1 '$lightre' /data/rigforge/data/worker/xmrig/build/config.log /data/rigforge/data/worker/xmrig/*.log 2>/dev/null")
     rtok=$(_ssh "jq -r '.ACCESS_TOKEN // \"\"' /data/rigforge/config.json" | tr -d '\r')
     hr=0
     while [ "$hr" = "0" ] && [ "$ptries" -lt 6 ]; do
@@ -195,7 +196,7 @@ _rig_small_guest_run() {
     if [ "$hr" = "0" ] || [ -z "$light" ]; then
         info "  a black-holed pool assigns no work, so the feed and any mode line stay silent — measuring the machine's own bench in the rendered mode"
         SSH_TIMEOUT=400
-        bcmd='bx=$(readlink /proc/$(pgrep -x xmrig | head -1)/exe 2>/dev/null); [ -x "$bx" ] || bx=/data/rigforge/data/worker/xmrig/build/xmrig; timeout 100 systemctl stop xmrig; timeout 30 sh -c "echo 0 >/proc/sys/vm/nr_hugepages" 2>/dev/null; printf "{\"algo\":\"randomx\",\"pools\":[],\"randomx\":{\"mode\":\"light\"},\"colors\":false}" >/tmp/pb4010.json; echo "bench-cfg $(cat /tmp/pb4010.json)"; echo "bench-bin $("$bx" --version 2>&1 | head -1)"; echo "bench-help $(timeout 20 "$bx" --help 2>&1 | grep -iE "benchmark|dry-run" | tr "\n" " ")"; timeout 150 "$bx" -c /tmp/pb4010.json --bench=1048576 --print-time=10 </dev/null >/tmp/pb4010.out 2>&1; echo "bench-exit $?"; head -30 /tmp/pb4010.out; echo "bench-tail-follows"; tail -40 /tmp/pb4010.out'
+        bcmd='bx=$(readlink /proc/$(pgrep -x xmrig | head -1)/exe 2>/dev/null); [ -x "$bx" ] || bx=/data/rigforge/data/worker/xmrig/build/xmrig; timeout 100 systemctl stop xmrig; timeout 30 sh -c "echo 0 >/proc/sys/vm/nr_hugepages" 2>/dev/null; printf "{\"algo\":\"randomx\",\"pools\":[],\"randomx\":{\"mode\":\"auto\"},\"colors\":false}" >/tmp/pb4010.json; echo "bench-cfg $(cat /tmp/pb4010.json)"; echo "bench-bin $("$bx" --version 2>&1 | head -1)"; timeout 150 "$bx" -c /tmp/pb4010.json --bench=1048576 --print-time=10 </dev/null 2>&1 | cat >/tmp/pb4010.out; echo "bench-exit ${PIPESTATUS[0]}"; head -30 /tmp/pb4010.out; echo "bench-tail-follows"; tail -40 /tmp/pb4010.out'
         _wait_ssh 120
         bench=$(_ssh "$bcmd")
         if [ -z "$bench" ]; then
@@ -206,8 +207,7 @@ _rig_small_guest_run() {
         SSH_TIMEOUT=180
         bline=$(printf '%s' "$bench" | tr -d '\r' | sed -nE 's/.*speed 10s\/60s\/15m ([0-9.]+) .* ([kM]?H\/s).*/\1 \2/p' | tail -1)
         [ -n "$bline" ] || bline=$(printf '%s' "$bench" | tr -d '\r' | grep -oE '[0-9]+([.][0-9]+)? (H|kH|MH)/s' | tail -1)
-        [ -z "$light" ] && light=$(printf '%s' "$bench" | tr -d '\r' | grep -im1 'light mode\|1 GB mode')
-        [ -z "$light" ] && printf '%s' "$bench" | tr -d '\r' | grep -qiE '\] +randomx' && ! printf '%s' "$bench" | grep -qi 'dataset' && light="the bench built the RandomX cache and no dataset"
+        [ -z "$light" ] && light=$(printf '%s' "$bench" | tr -d '\r' | grep -im1 "$lightre")
         if [ "$hr" = "0" ] && [ -n "$bline" ]; then
             hr=$(printf '%s' "$bline" | awk '{ v = $1 + 0; if ($2 == "kH/s") v *= 1000; if ($2 == "MH/s") v *= 1000000; print v }')
             hrsrc="local bench"
