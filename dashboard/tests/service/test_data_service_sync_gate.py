@@ -339,11 +339,14 @@ class TestSyncGateDecision:
         )
         assert svc.latest_data["global_sync"] is True
         assert "percent" not in svc.latest_data["monero_sync"]
-        metrics = MagicMock(
-            monero=_sync_metric(svc.latest_data["monero_sync"]),
-            tari=_sync_metric(svc.latest_data["tari_sync"]),
-        )
-        assert build_sync(metrics, "")["monero"]["state"] == "loading"
+        saved = {**reading, "percent": 100, "current": 800000, "target": 800000}
+        restored = self._started_with({"monero_sync": saved}, set())
+        assert restored.latest_data["monero_sync"] == saved
+        for data in (svc.latest_data, restored.latest_data):
+            metrics = MagicMock(monero=_sync_metric(data["monero_sync"]), tari=_sync_metric({}))
+            card = build_sync(metrics, "")["monero"]
+            assert card["state"] == "unavailable"
+            assert {card[k] for k in ("percent", "current", "target", "remaining")} == {None}
 
     @pytest.mark.parametrize("past_stale", [0, 1])
     async def test_a_refused_node_address_stops_the_proxy_on_a_stale_block_feed(self, past_stale):

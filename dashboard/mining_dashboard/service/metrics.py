@@ -302,9 +302,11 @@ def _avg_xvb_over_window(history, window_seconds):
 
 
 def _sync_metric(sync):
-    percent = sync.get("percent", 0) or 0
-    current = sync.get("current", 0) or 0
-    target = sync.get("target", 0) or 0
+    refused = bool(sync.get("refused"))
+    progress = {} if refused else sync
+    percent = progress.get("percent", 0) or 0
+    current = progress.get("current", 0) or 0
+    target = progress.get("target", 0) or 0
     has_target = target > 0
     return SyncMetric(
         percent=percent,
@@ -315,7 +317,7 @@ def _sync_metric(sync):
         done=(sync.get("reachable", False) and not sync.get("is_syncing", True))
         or (has_target and percent >= 100),
         down=bool(sync.get("down", False)),
-        refused=bool(sync.get("refused")),
+        refused=refused,
     )
 
 

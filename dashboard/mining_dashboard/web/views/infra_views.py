@@ -370,16 +370,16 @@ def build_tari(data):
 def build_sync(metrics, monero_db_size):
     def section(sm, extra=None):
         if sm.refused:
-            state = "loading"
+            out = dict.fromkeys(("percent", "current", "target", "remaining"))
+            out["state"] = "unavailable"
         else:
-            state = "done" if sm.done else ("loading" if not sm.has_target else "syncing")
-        out = {
-            "state": state,
-            "percent": sm.percent,
-            "current": sm.current,
-            "target": sm.target,
-            "remaining": sm.remaining,
-        }
+            out = {
+                "state": "done" if sm.done else ("syncing" if sm.has_target else "loading"),
+                "percent": sm.percent,
+                "current": sm.current,
+                "target": sm.target,
+                "remaining": sm.remaining,
+            }
         if extra:
             out.update(extra)
         return out
