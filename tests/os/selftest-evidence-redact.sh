@@ -89,6 +89,9 @@ source "$HERE/phases/update-dashboard.sh"
     for line in "password=$v" "api_token: $v" "{\\\"token\\\":\\\"$v\\\"}"; do
         case "$(printf '%s\n' "$line" | os_redact_addr)" in *"$v"*) exit 32 ;; esac
     done
+    for line in "\"x\" A_KEY=\" $v\"" "{ x } A_KEY=\":$v\"" "{ argv[]=podman run -e A_KEY=\",$v\" img ; }"; do
+        case "$(printf '%s\n' "$line" | os_redact_addr)" in *"$v"*) exit 33 ;; esac
+    done
     [ "$(printf 'LOG_LEVEL=debug\n' | os_redact_addr)" = 'LOG_LEVEL=debug' ] || exit 26
 ) || fail "os_redact_addr let a named credential through or broke its line (exit $?)"
 

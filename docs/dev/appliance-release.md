@@ -597,6 +597,7 @@ release commit on the version branch, and its heading carries the planned releas
 
 1. On the cut date, land the final cut commit: refresh the top `CHANGELOG.md` section for every
    operator-visible change included since prep and set its heading to the current UTC date.
+   For a release cut beside `develop`, keep the planned date: changing it makes a new release commit.
    `release.sh` publishes that heading verbatim. Every gate, build and tag below uses that final
    cut commit. Run `make lint && make test`. Do not hand-run the KVM battery on this commit:
    run every appliance phase in the [release gate checklist](releasing.md#release-gate-checklist)

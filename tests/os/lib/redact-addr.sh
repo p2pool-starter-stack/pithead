@@ -1,16 +1,11 @@
 # shellcheck shell=bash
 _os_redact_addr_filter() {
-    local up='PASSWORD|PASSWD|SECRET|TOKENS?|LOGIN|USERNAME|USER|KEY|WALLET|WALLET_ADDRESS|PING_URL|EXPLORER_URL|NTFY_URL|WEBHOOK_URLS|HASH_B64|PW_FP|DONOR_ID|SOURCE'
-    local low name rules=()
-    low=$(printf '%s' "$up" | tr '[:upper:]' '[:lower:]')
-    for name in "[A-Za-z0-9_]*($up)" "[a-z0-9_]*($low)"; do
-        rules+=(
-            -e "s/($name)=[\"{[].*\$/\\1=[redacted]/"
-            -e "s/($name)='[^']*'/\\1=[redacted]/g"
-            -e "s/($name)=[^\"'{[][^\"]*(\"|\$)/\\1=[redacted]\\3/g"
-        )
-    done
-    rules+=(
+    local low='password|passwd|secret|tokens?|login|username|user|key|wallet|wallet_address|ping_url|explorer_url|ntfy_url|webhook_urls|hash_b64|pw_fp|donor_id|source'
+    local name="[a-z0-9_]*($low)" rules
+    rules=(
+        -e "s/($name)=[\"{[].*\$/\\1=[redacted]/"
+        -e "s/($name)='[^']*'/\\1=[redacted]/g"
+        -e "s/($name)=[^\"'{[][^\"]*(\"|\$)/\\1=[redacted]\\3/g"
         -e "s/(\"[A-Za-z0-9_]*($low)\"[[:space:]]*:[[:space:]]*\")([^\"\\\\]|\\\\.)*/\\1[redacted]/g"
         -e "s/(\\\\\"[A-Za-z0-9_]*($low)\\\\\"[[:space:]]*:[[:space:]]*\\\\\")([^\"\\\\]|\\\\[^\"])*/\\1[redacted]/g"
         -e "s/([a-z0-9_]*($low):[[:space:]]+)[^[:space:]\"{[][^[:space:],}]*/\\1[redacted]/g"
