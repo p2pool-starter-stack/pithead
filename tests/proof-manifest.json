@@ -7525,6 +7525,7 @@
         "dashboard/tests/web/test_server_control_routes_enabled.py",
         "dashboard/tests/web/test_server_fleet_upgrade.py",
         "dashboard/tests/web/test_server_metrics_endpoint.py",
+        "dashboard/tests/web/test_server_mode_ui_routes.py",
         "dashboard/tests/web/test_server_responsive_layout.py",
         "dashboard/tests/web/test_server_security_headers.py",
         "dashboard/tests/web/test_server_security_log_routes.py",
