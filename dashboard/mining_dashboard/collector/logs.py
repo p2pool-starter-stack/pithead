@@ -15,9 +15,15 @@ from mining_dashboard.config.config import (
     LOCAL_MONERO_HOST,
     LOG_TAIL_LINES,
     MONERO_NODE_HOST,
+    MONERO_RPC_URL,
     NETWORK_STATS_PATH,
 )
-from mining_dashboard.helper.http import MAX_RESPONSE_BYTES, bounded_read
+from mining_dashboard.helper.http import (
+    MAX_RESPONSE_BYTES,
+    NoUsableProxy,
+    bounded_read,
+    refuse_direct_public,
+)
 
 logger = logging.getLogger("LogCollector")
 
@@ -242,7 +248,10 @@ async def get_monero_sync_status():
     if rpc_status is not None:
         rpc_status["reachable"] = True
         return rpc_status
-    # P2Pool stats can remain stale after a remote outage. They are no proof of reachability.
+    try:
+        refuse_direct_public(MONERO_RPC_URL, None)
+    except NoUsableProxy:
+        return {"is_syncing": False, "reachable": True, "refused": True}
     status = await _get_remote_monero_sync_status()
     status["reachable"] = False
     return status

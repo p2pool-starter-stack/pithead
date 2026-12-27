@@ -34,20 +34,20 @@ _netwatch_meta_set() {
 netwatch_scope_flows() {
     awk -v box="$1" -v gw="$2" '
         BEGIN { split(gw, g, "."); pre = g[1] "." g[2] "." g[3] }
-        $2 == box || $3 == box || index($2, pre ".") == 1 || index($3, pre ".") == 1 { print }
+        !($2 == gw && $3 == gw) && ($2 == box || $3 == box || index($2, pre ".") == 1 || index($3, pre ".") == 1) { print }
     '
 }
 
 netwatch_verdict_row() {
     case "$2" in
     0)
-        printf '  \033[1;32m✓\033[0m netwatch %s: %s — capture alive (#4196, non-required leg)\n' "$1" "$3"
+        printf '  \033[1;32m✓\033[0m netwatch %s: %s — capture alive (#4988, non-required leg)\n' "$1" "$3"
         ;;
     1)
-        printf '  \033[1;31m✗\033[0m netwatch %s (non-required leg, #4196): %s — the classifier refused flows the config does not permit\n' "$1" "$3"
+        printf '  \033[1;31m✗\033[0m netwatch %s (non-required leg, #4988): %s — the classifier refused flows the config does not permit\n' "$1" "$3"
         ;;
     *)
-        printf '  \033[1;31m✗\033[0m netwatch %s (non-required leg, #4196): DEAD CAPTURE — %s — silence from a dead instrument is not a clean network\n' "$1" "$3"
+        printf '  \033[1;31m✗\033[0m netwatch %s (non-required leg, #4988): DEAD CAPTURE — %s — silence from a dead instrument is not a clean network\n' "$1" "$3"
         ;;
     esac
 }
@@ -104,7 +104,7 @@ netwatch_window_stop() {
     n_all=${n_all:-0}
     n_kept=${n_kept:-0}
     [ "$n_kept" != "$n_all" ] &&
-        info "netwatch: $n_kept of $n_all recorded flows touch the guest or the virbr0 subnet; the rest is bench-side host traffic outside the audited subject"
+        info "netwatch: $n_kept of $n_all recorded flows touch the guest or the virbr0 subnet; the rest is bench-side host traffic, including the host talking to its own bridge address"
     mv "$scoped" "$out/flows.tsv"
     _ssh 'cat /data/pithead/config.json 2>/dev/null' | tr -d '\r' >"$out/config.json" 2>/dev/null
     jq -e . "$out/config.json" >/dev/null 2>&1 || printf '{}\n' >"$out/config.json"
@@ -150,7 +150,11 @@ netwatch_mining_hour() {
 }
 
 netwatch_htpdate_row() {
-    local st=""
-    st=$(_ssh 'systemctl is-enabled htpdate 2>&1' | tr -d '\r\n') || st=""
-    ok "htpdate unit on the booted image reads ${st:-unreadable} (#4196: recorded for the egress audit, the result is posted to the parent issue)"
+    local enabled="" active=""
+    enabled=$(_ssh 'systemctl is-enabled htpdate 2>&1; true' | tr -d '\r\n') || enabled=""
+    active=$(_ssh 'systemctl is-active htpdate 2>&1; true' | tr -d '\r\n') || active=""
+    case "$enabled/$active" in
+    masked/inactive | disabled/inactive) ok "htpdate daemon is $enabled and inactive on the booted image (#4196)" ;;
+    *) bad "htpdate daemon may poll on its own: enabled=${enabled:-unreadable} active=${active:-unreadable} (#4196)" ;;
+    esac
 }

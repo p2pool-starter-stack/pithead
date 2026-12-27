@@ -68,6 +68,7 @@ class MoneroChainHealth:
                 "advice": "",
                 "peers_visible": False,
                 "reachable": reachable,
+                "refused": sync.get("refused") is True,
             }
             return self.verdict
         height = sync.get("height")
