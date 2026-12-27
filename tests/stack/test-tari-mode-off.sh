@@ -22,7 +22,7 @@ echo "== black-box: tari.mode off — merge-mining is opt-in (#1855) =="
 # config with NO tari.mode key still parses as "local" and still starts the bundled node. This is
 # what every 1.x config looks like.
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "a config with no tari.mode applies cleanly" "$?" "0"
 assert_eq "missing tari.mode still means local" "$(run_sourced "$V" env_get_file "$V/.env" TARI_MODE)" "local"
@@ -33,14 +33,14 @@ assert_eq "missing tari.mode leaves Tari BLOCKING, exactly as 1.x did" "$(run_so
 # address. The gate reads $TARI_MODE, so a default that ever drifted to "off" would let a config
 # with neither key through here — silently, and looking exactly like a pass.
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "no tari.mode and no tari.wallet_address is still rejected" "$?" "1"
 assert_contains "and the refusal is the wallet-address one" "$out" "wallet addresses"
 
 # (2) off: accepted, rendered, and the bundled node stays out of the profile list.
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"mode":"off"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"mode":"off"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "tari.mode off applies cleanly" "$?" "0"
 assert_eq "tari.mode off reaches the containers as TARI_MODE" "$(run_sourced "$V" env_get_file "$V/.env" TARI_MODE)" "off"
@@ -58,7 +58,7 @@ ok "tari.mode off does not require a tari.wallet_address (config in (2) has none
 # away, but compose resolves EVERY interpolation in the file at parse time, profiled-off services
 # included, so an empty value fails `compose up` outright rather than at startup.
 # TARI_WALLET_ADDRESS fails worse and more quietly. p2pool's `--merge-mine tari://<addr> <wallet>`
-# triple is one unquoted line in the appliance's Quadlet unit (36-quadlet-units.sh:233), and
+# triple is one unquoted line in the appliance's Quadlet unit (36-quadlet-units.sh:234), and
 # systemd Exec= splits on whitespace and emits no empty word — so an empty wallet does not pass an
 # empty argument, it VANISHES, and p2pool reads the NEXT flag as its payout address. That is an
 # argv shift, not a bad value. #1903 will drop the triple when off and retire this; it is not
@@ -86,7 +86,7 @@ assert_eq "tari.mode off makes Tari non-blocking, so the stack still mines Moner
 # message said "unsupported with tari.mode: remote" — true when remote was the only other value,
 # and a lie the moment a third one exists.
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"mode":"off","view_key":"%s","spend_public_key":"%s"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" "$TOFF_VIEW" "$TOFF_SPEND" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"mode":"off","view_key":"%s","spend_public_key":"%s"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" "$TOFF_VIEW" "$TOFF_SPEND" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "tari view key with tari.mode off rejected" "$?" "1"
 assert_contains "off view-key message names the field" "$out" "tari.view_key"
@@ -100,7 +100,7 @@ esac
 # already asserts a bogus value is REJECTED; what is new is that an operator reading the error can
 # discover "off" from it, which is the only place the CLI tells them the mode exists.
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'","mode":"bogus"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'","mode":"bogus"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_rc "bogus tari.mode still rejected" "$?" "1"
 # Labels are literal, not a loop variable: #1740 holds every PASS line to a value the suite has

@@ -1,6 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-WALLET="${WALLET:-$VALID_PRIMARY}"
 
 tari_reads=$(awk '/^wizard_ask_tari\(\) \{/,/^\}/' "$STACK" | grep -c '^\s*read -r')
 assert_eq "wizard_ask_tari has exactly 1 read prompt (the payout address)" "$tari_reads" "1"
@@ -39,7 +38,7 @@ DU
 chmod +x "$WT/bin/du"
 
 echo "== unit: a blank Tari wallet asks nothing more and writes tari.mode off =="
-out="$(wt_run blank "$WALLET\n\n\n")"
+out="$(wt_run blank "$CFG_VECTOR_XMR\n\n\n")"
 c="$(wt_cfg blank)"
 assert_eq "blank Tari: tari.mode is written, and it is off" "$(jq -r '.tari.mode' <<<"$c")" "off"
 assert_eq "blank Tari: no payout address is stored" "$(jq -r '.tari | has("wallet_address")' <<<"$c")" "false"
@@ -55,7 +54,7 @@ assert_contains "fresh-install step 1.4a agrees with the blank-Tari config" \
     "$WT_DEFAULT_EXPECTATION" "Fresh Enter-through expectation: \`tari_mode=$(jq -r '.tari.mode' <<<"$c")\`"
 
 echo "== unit: a filled Tari wallet writes the bundled node =="
-out="$(wt_run filled "$WALLET\n$VALID_TARI\n\n")"
+out="$(wt_run filled "$CFG_VECTOR_XMR\n$VALID_TARI\n\n")"
 c="$(wt_cfg filled)"
 assert_eq "filled Tari: tari.mode is local" "$(jq -r '.tari.mode' <<<"$c")" "local"
 assert_eq "filled Tari: the address is stored" "$(jq -r '.tari.wallet_address' <<<"$c")" "$VALID_TARI"
@@ -63,10 +62,10 @@ assert_eq "filled Tari: dashboard.tari_required is false on a new install (#3333
 assert_contains "filled Tari: the line says the bundled node runs" "$out" "bundled Tari node"
 
 echo "== unit: Tari checksum and wrong-network answers re-prompt =="
-out="$(wt_run retry "$WALLET\n${VALID_TARI%?}X\ngarbage\n$VALID_TARI\n\n")"
+out="$(wt_run retry "$CFG_VECTOR_XMR\n${VALID_TARI%?}X\ngarbage\n$VALID_TARI\n\n")"
 assert_contains "a bad checksum or format is refused" "$out" "✗"
 assert_eq "the valid address after the refusals is stored" "$(jq -r '.tari.wallet_address' <<<"$(wt_cfg retry)")" "$VALID_TARI"
-out="$(wt_run eof "$WALLET\n")"
+out="$(wt_run eof "$CFG_VECTOR_XMR\n")"
 assert_contains "end of input at the Tari prompt aborts loudly" "$out" "End of input while reading the Tari payout address"
 [ ! -f "$WT/eof/config.json" ] && ok "an aborted Tari prompt writes no config.json" || bad "an aborted Tari prompt writes no config.json" "file written"
 
@@ -94,7 +93,7 @@ _wf_empty_password() {
     run_wizard
 }
 mkdir -p "$WT/failed-password"
-out=$(printf '%b' "$WALLET\n\n1\n\n\n\n" | run_sourced "$WT/failed-password" _wf_empty_password 2>&1)
+out=$(printf '%b' "$CFG_VECTOR_XMR\n\n1\n\n\n\n" | run_sourced "$WT/failed-password" _wf_empty_password 2>&1)
 assert_contains "default login aborts if generation produces an empty password" "$out" "Could not generate a dashboard password"
 [ ! -f "$WT/failed-password/config.json" ] && ok "failed password generation writes no config" || bad "failed password generation writes no config" "config.json exists"
 unset -f _wf_rng_rejected _wf_empty_password
@@ -135,7 +134,7 @@ cp "$ROOT/docker-compose.yml" "$STO/docker-compose.yml"
 cp "$ROOT/build/tari/config.toml.template" "$STO/build/tari/"
 make_stubs "$STO/bin"
 cp "$WT/bin/df" "$STO/bin/df"
-printf '%b' "$WALLET\n\n\n" |
+printf '%b' "$CFG_VECTOR_XMR\n\n\n" |
     PATH="$STO/bin:$PATH" WDF_KB="$WT_ROOMY_KB" WDF_H="$WT_ROOMY_H" run_sourced "$STO" run_wizard >/dev/null 2>&1
 assert_eq "setup e2e (declined): the wizard wrote tari.mode off" \
     "$(jq -r '.tari.mode' "$STO/config.json" 2>/dev/null)" "off"

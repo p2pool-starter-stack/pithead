@@ -30,6 +30,40 @@
   font-weight: 600;
 }
 
+.btn {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 6px 16px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  transition: all 0.2s;
+}
+.btn:hover:not(:disabled) {
+  background: rgba(128, 128, 128, 0.15);
+  border-color: var(--text-muted);
+}
+.btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn-primary {
+  background: var(--accent-emphasis);
+  border-color: var(--accent-emphasis);
+  color: #fff;
+  font-weight: 600;
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-emphasis);
+  border-color: var(--accent-emphasis);
+  filter: brightness(1.12);
+}
+
 /* Theme switcher (Issue #43; moved into the header, #1860): light / auto / dark, in flow next to
  * the version badges, on the same .toggle-group/.btn-toggle pattern as the view switch. The
  * chosen mode is persisted in localStorage and re-applied before the first paint (see

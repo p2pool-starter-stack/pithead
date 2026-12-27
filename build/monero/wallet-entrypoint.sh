@@ -6,6 +6,7 @@ WALLET_DIR="${WALLET_DIR:-/home/ubuntu/wallets}"
 WALLET_FILE="" # selected after the test-source guard
 SCAN_MARKER="$WALLET_DIR/.payout-scanning"
 GEN_JSON="${GEN_JSON:-/tmp/gen.json}"
+view_key() { tr -d '\r\n' <"${MONERO_VIEW_KEY_FILE_IN:-/run/secrets/monero_view_key}" 2>/dev/null || true; }
 case "${MONERO_NODE_HOST:-127.0.0.1}" in
 *:*) DAEMON_ADDRESS="[${MONERO_NODE_HOST}]:${MONERO_RPC_PORT:-18081}" ;;
 *) DAEMON_ADDRESS="${MONERO_NODE_HOST:-127.0.0.1}:${MONERO_RPC_PORT:-18081}" ;;
@@ -64,7 +65,7 @@ legacy_address_matches() (
 
 select_wallet() {
     local identity legacy owner suffix
-    identity=$(printf '%s\n%s\n' "${MONERO_WALLET_ADDRESS:-}" "${MONERO_VIEW_KEY:-}" | sha256sum)
+    identity=$(printf '%s\n%s\n' "${MONERO_WALLET_ADDRESS:-}" "$(view_key)" | sha256sum)
     identity="${identity%% *}"
     WALLET_FILE="$WALLET_DIR/payout-wallet-$identity"
     legacy="$WALLET_DIR/payout-wallet"
@@ -98,7 +99,8 @@ select_wallet() {
 # breaks the wallet outright. An absent spendkey IS the view-only form — exactly what a payout-
 # confirmation wallet needs (#714). umask 077 so the file (it holds the view key) is owner-only.
 write_gen_json() {
-    local height="$1"
+    local height="$1" key
+    key=$(view_key)
     (
         umask 077
         cat >"$GEN_JSON" <<EOF
@@ -108,7 +110,7 @@ write_gen_json() {
   "scan_from_height": $height,
   "password": "",
   "address": "${MONERO_WALLET_ADDRESS:-}",
-  "viewkey": "${MONERO_VIEW_KEY:-}"
+  "viewkey": "$key"
 }
 EOF
     )
@@ -117,6 +119,11 @@ EOF
 # When sourced by the shell test harness, expose the functions and stop — don't render or exec.
 if [ "${PITHEAD_TEST_SOURCE:-0}" = "1" ]; then
     return 0 2>/dev/null || exit 0
+fi
+
+if [ -z "$(view_key)" ]; then
+    echo "Monero view key file is empty or unreadable; refusing to open the payout wallet." >&2
+    exit 1
 fi
 
 mkdir -p "$WALLET_DIR"

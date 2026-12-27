@@ -32,7 +32,7 @@ The same figure is published as `/api/state.xmrig_donation`:
 
 ## Availability and destination
 
-The feature ships off by default, with empty destination constants. The setting appears only
+The feature ships off by default, with an empty baked destination. The setting appears only
 in releases that publish a project endpoint. An empty destination means no project donation
 route, setting, chart band or egress row appears. This page describes the supported behavior
 when a destination is published; it is not an announcement that the endpoint is live.
@@ -51,8 +51,33 @@ P2Pool earnings you give up while that hashrate mines for the project.
 
 This is separate from XMRig's built-in 1 % developer fee, xmrig-proxy's
 [`proxy.donate_level`](configuration.md#configuration-reference), and the
-[XvB donation](privacy.md#xvb-donation-mining-166---tor-by-default) used to hold a raffle tier.
+[XvB donation](privacy.md#xvb-donation-mining-166) used to hold a raffle tier.
 None of those pays Pithead.
+
+### Destination source and approval
+
+The destination belongs to the image, outside operator configuration. Its source is
+`dashboard/mining_dashboard/config/donation.json`; only
+`dashboard/mining_dashboard/config/donation_destination.py` loads it. The loader
+reads no environment variables or operator config. Tests may supply a fixture path.
+A missing, unreadable or malformed destination returns `available: false` with a
+field-specific reason that omits the supplied value.
+
+A destination needs a recipient of 1–40 characters, a 95-character primary Monero
+address, an endpoint with a port from 1 to 65535, and an `onion` or `clearnet` kind.
+Onion endpoints use a 56-character base32 host followed by `.onion` and no TLS
+fingerprint. Clearnet endpoints require a 64-character hexadecimal TLS fingerprint.
+The Python loader checks address shape; the stack test uses the existing
+`monero_address_type` checksum gate.
+
+Changing the destination requires an owner-approved PR. Update the SHA-256 pin in
+`dashboard/tests/config/test_donation_destination.py` in that PR and align every
+project address in the README, this guide and [privacy guide](privacy.md).
+The dashboard provenance test checks every byte of the file. The repository-wide
+reader and documentation checks run with the checksum test through `make test-tools`,
+where the complete source checkout is available. While the shipped address is
+empty, the checksum and documentation drift checks explicitly report that they
+skip it; the checksum fixture still runs.
 
 ## Cost
 
