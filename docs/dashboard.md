@@ -32,9 +32,16 @@ The `/api/state` field `tari_gates_sync` reports that effective Tari gate.
 
 The preview keeps the last successful snapshot when polling fails, labels it stale, offers Retry,
 and asks the operator to sign in again when the session expires. Earnings shows recorded payouts
-and Machines lists the rigs; the Overview and Settings bodies are still being built. The preview does not
+and Machines lists the rigs; Overview and the Settings LAN access group are described below, and
+the remaining Settings bodies are still being built. The preview does not
 announce a cutover from the legacy UI. The
-drawer supplies its container and Appearance controls; Maintenance and Inspect belong to
+drawer supplies its container and Appearance controls. Advanced > Maintenance offers **Reboot**
+and **Power off** on an appliance with dashboard control enabled; these controls are absent on DIY.
+Type `REBOOT` or `POWEROFF` to confirm. Reboot pauses mining and reconnects this page; power-off
+stops the appliance until someone presses its physical power button. The host accepts one power
+request per drain and refuses the same action for five minutes, including across reboots.
+If it cannot persist the cooldown, it refuses the request without ordering a restart or shutdown.
+Other Maintenance and Inspect controls belong to
 [#2540](https://github.com/p2pool-starter-stack/pithead/issues/2540).
 
 ### Earnings in the lean preview
@@ -60,6 +67,49 @@ the existing preview, typed confirmations and apply-result contract. Electricity
 kWh in the configured currency; zero leaves power cost unset. Read-only hosts and disconnected
 sessions show neither control. Tier and expert Earnings settings remain in Advanced under the
 Settings work. The preview adds no hashrate scenario, coin tabs or assumptions toggle.
+
+### LAN access in the lean preview
+
+Settings opens with a **LAN access** group: one switch each for the Monero wallet RPC
+(`monero.rpc_lan_access`), Monero ZMQ (`monero.zmq_lan_access`) and Tari gRPC
+(`tari.grpc_lan_access`), each with a one-line purpose. A switched-on service shows the exact
+address to use — the host and the port it publishes (18081, 18083, 18142) — with the detected LAN
+IP beside it and a copy button, plus a short note on connecting a wallet or a second stack. The
+group only ever shares these ports on the local network or a machine-local VPN: the stack's LAN-only
+source rule limits them to local-network and CGNAT/VPN sources, and the panel says so. Reviewing a
+change runs the host's existing
+apply path — preview, confirmation, commit — so the confirmation and audit entry are the ones the
+control channel already keeps, and only the affected services restart. **Check the LAN rule now**
+runs the host diagnostics and reads its LAN-guard rows; a switch that is on without its rule is
+reported as a fault, never as working, and a successful apply triggers the check. After an apply
+the panel holds the switches until you go back to the switches, which re-reads the host. The group
+is on the Settings page always; the switches need an active session on a host whose control channel
+is on, and without one the page says so.
+
+### Tor diagnostics in the lean preview
+
+Settings also has a **Tor diagnostics** group
+([#4262](https://github.com/p2pool-starter-stack/pithead/issues/4262)). **Check Tor now** runs the
+host diagnostics once and shows the read-only Tor snapshot it returns. The snapshot tells the Tor
+failure classes apart: a flood of pending circuits, a stale consensus, a stalled bootstrap, bad
+guards or a short network dip. Like the LAN check, it needs an active session on a host whose
+control channel is on. The same table appears under **Tor** in the [Service diagnostics](#service-diagnostics) card after **Run health check**, because that check returns the same snapshot.
+
+| Field | What it shows |
+| --- | --- |
+| Control port | `ok` only when Tor answered every query and closed the session. Otherwise `unreachable`: the control port refused, stalled past 5 seconds, cut the reply short, or the Tor container could not be reached within 10 seconds. The snapshot is still returned, without partial counts. |
+| Version | The running Tor version. |
+| Bootstrap | Progress percentage and phase tag (`done` when complete), and when Tor last logged a `Bootstrapped` line. The time is read from the newest 20,000 Tor log lines and shows `unknown` when none are left. The snapshot also records `circuit_established` and `enough_dir_info` from the control port. |
+| Consensus | Valid-after and valid-until times, and the age (now minus valid-after). It is read from the control port when Tor returns both times; otherwise it is read from the cached consensus in Tor's data directory, and if that file has no times the age is the file's modification age. The source is shown. |
+| Guards | Entry guards counted by status (`up`, `down`, `never-connected` and so on). |
+| Circuits | Circuits counted by state and purpose, for example `LAUNCHED HS_SERVICE_HSDIR 12`. |
+
+The snapshot holds counts and fixed tokens only. Guard fingerprints and nicknames, relay paths,
+onion addresses and client addresses are never read into it. A value outside the fixed shapes is shown as
+`other` (guard status, bootstrap tag), left out (circuits) or shown as `unknown` (version,
+times). The same snapshot is in the `diag-doctor` result, in `./pithead support-bundle` as
+`tor-diagnostics.json`, and, as a one-line summary of the latest snapshot taken during the heal
+round, in the Tor auto-heal alerts (saturated history, host recovery result and recovered).
 
 ### Machines in the lean preview
 
@@ -102,12 +152,64 @@ Apply and the upgrade; an unsaved edit stays in the editor. When a shared name b
 inspector reloads the rig and drops an edit typed against the other rig's values. An unadopted rig gets the
 existing adopt form (host, ports, token, typed APPLY), which confirms the saved entry; managed
 telemetry follows the next poll of the rig. For an adopted rig, **Update this rig** offers the
-upgrade when the rig is behind and its release page is reported, and otherwise says why not. The
-configuration editor follows as a Table or JSON with the existing writable keys, validation, Load
+upgrade when the rig is behind and its release page is reported, and otherwise says why not.
+**Connection** shows the rig's saved address and ports: **Save address** repoints or edits it, and
+**Remove this rig** deletes its descriptor. A blank token keeps the stored one only while the
+address is unchanged; a new address needs the token entered again. Both preview the change, name
+each added, repointed or removed rig, and apply only after typed APPLY; removing a rig stops the
+dashboard managing it and leaves the miner running. The configuration editor follows as a Table or JSON with the existing writable keys, validation, Load
 from file and apply polling. Close is disabled while a configuration apply runs; an in-progress
 upgrade is not held. Closing the inspector returns focus to the rig and keeps the list's scroll position.
+A `worker` destination from a link such as Overview's offline-rig attention item opens that rig's
+inspector when the page loads; a name no rig reports shows the list as normal. Closing an inspector
+that a destination link opened returns focus to the page title, and navigating away closes it —
+but while an edit is unsaved or an apply runs, the inspector counts as an unsaved change, so
+browser Back asks first and keeps the dialog, exactly like the inspector's own Close guards.
 The inspector shows no chart ranges and no per-rig change history. **Restart** is not offered:
 no rig restart verb exists yet ([#3825](https://github.com/p2pool-starter-stack/pithead/issues/3825)).
+
+## Overview in the lean preview
+
+Overview shows the last reported hashrate, its 24-hour average, P2Pool shares found since
+that process started, and the most recent confirmed Monero payout. No earnings estimate
+appears until the dynamic PPLNS-window correction is available. Missing readings say
+Unavailable; disconnected or old snapshots remain labelled as last recorded data.
+
+The single Chart range control selects Day, Week or Month. Drag or pinch to zoom,
+Shift-drag or the arrow keys to pan, and use + or − to zoom from the keyboard. Double tap,
+double click or Home resets the zoom. Ordinary scrolling still scrolls the page.
+Real timestamps and missing-data gaps are retained. Confirmed payout links open Activity.
+When donation readings exist, the strip below the chart uses the same time axis and the
+legend distinguishes sampled routed shares from configured shares with estimated timing.
+Unavailable project or XMRig readings are disclosed rather than inferred as Off.
+
+Attention conditions use the approved display order: offline rigs, unsynced nodes, Tor
+under Balance or Privacy, disk, update, backup, wallet change, configuration, failed shares
+and pool-tier advice. This is display order, not a severity ranking. Duplicate rig names
+are ordered by their connection identity. The offline-rig item names the rig and links to
+Machines carrying a `worker` destination; following it opens that rig's inspector directly. Pool advice consumes the backend field owned by the automatic-defaults implementation:
+24 hours of measured hashrate, with provisional bands below 10 kH/s for nano, 10 to below
+100 kH/s for mini, and 100 kH/s or above for main. Insufficient history or an already
+suitable tier produces no suggestion. Overview never calculates a second policy or switches
+the tier. An absent or malformed field is unavailable.
+
+Backup evidence belongs to Settings. The proposed durable contract is
+`backup_status.state` with `success` plus `last_success_at` in epoch seconds, or `unknown`
+with a null timestamp. Only the host-confirmed successful backup flow may establish success;
+queued, accepted or running work does not. Missing, unreadable or unmigrated records remain
+unknown, with a link to Backup. Missing or rotated audit logs never mean no backup exists.
+This consumer contract is awaiting the Settings producer and integration proof. Configuration
+warnings remain explicitly unavailable until their producer reports them.
+
+Activity combines up to 1,000 retained mining events, independently of chart zoom, with separately fetched settings
+and access records. Only timestamps, source categories and fixed outcome descriptions
+appear; actor names, request paths, configuration values and secrets do not. Authenticated
+dashboard visits are access records, not distinct session sign-ins. Unavailable or rotated
+sources have an empty-state explanation. Advanced › Activity has Day, Week, Month and All
+retained presets. Advanced › Inspect holds extra chart series, node detail, pool-wide
+statistics, network readings, the XvB tier when enabled and configured topology.
+
+The legacy dashboard remains available until cutover; its documentation below applies to it.
 
 ---
 
@@ -256,8 +358,20 @@ on the initial loading screen and during chain sync. Reload the page or open the
 a new tab to inspect a browser warning or login prompt. On an appliance, an address change can
 replace the certificate even when the hostname stays the same. Compare a replacement
 certificate's SHA-256 fingerprint with the current one on the appliance console; stop on a
-mismatch and accept only a match. Polling reconnects after trust is restored. The page cannot
-distinguish certificate, network and authentication failures.
+mismatch and accept only a match. Polling reconnects after trust is restored. Certificate and
+network failures look alike; an expired session does not — a refresh answered 401 reloads the
+tab to the sign-in page, as described below.
+
+A tab remembers the version from its first successful refresh. When a later refresh reports a
+different version, or the first successful refresh after the disconnected banner, the page shows
+"Pithead was updated or restarted. Reloading…" and reloads itself, so an open tab does not keep
+running old code after a restart, rollback or update. A refresh answered 401 — an expired
+session — shows "Pithead restarted or the page is out of date. Reloading…" and reloads on the
+first poll, landing on the sign-in page. The page reloads only after the dashboard
+has answered, never into a browser error page, and at most once every 2 minutes per tab: a
+trigger inside that window shows the message but leaves the reload to a later refresh. The page
+also checks once when the window regains focus or becomes visible. An update-dialog step in
+progress holds the reload until it finishes or fails; the Configuration draft is kept across it.
 
 ### Top bar
 
@@ -267,6 +381,13 @@ switches from GB to TB once the volume reaches 1 TB, on the same scale in the Te
 reply. An `XMR Pruned` / `XMR Full` badge sits with the other badges beside the stack name, showing
 the bundled node's blockchain mode. It appears for a local node only — with `monero.mode: remote`
 the pruning state is unknown, so neither badge is shown.
+
+A red `Mining paused here: <reason>` badge leads the badges whenever this Pithead is not serving
+work. The reason is the first that holds of: `stratum closed`, `node out of sync` (the local
+Monero health verdict is red), `node syncing`, and `P2Pool isolated` (P2Pool is running with no
+peers). When rigs have moved to a backup pool the line ends with `, N rigs on backup pool`, counted
+from the workers whose mining verdict is `on_backup`; the clause is omitted at zero. The line
+clears on the next poll once the condition ends.
 
 When the dashboard host is a name (not already an IP), the machine's IP shows beside it as
 `hostname @ ip` (e.g. `pithead.local @ 192.168.1.42`), a way back in when the hostname doesn't
@@ -309,6 +430,16 @@ The first two also push a Telegram alert (`hugepages`, `low_ram`) when first det
 on; the wallet badge pairs with the `wallet_changed` alert; AVX2 is badge-only (see
 [Telegram Bot](telegram.md#choosing-which-alerts-you-get)). All active warning badges are echoed in
 the bot's `/status` reply.
+
+### Monero node offline banner
+
+When monerod is red (no outgoing peers, or a height that has stopped moving) or, with `tor.auto_heal`
+on, Tor clearnet egress has failed past the auto-heal's 15-minute broken window, a red banner above the dashboard reads
+**Monero node offline** and lists the reasons. With auto-heal on it also adds the heal state: the
+last action and its age, the cooldown before the next one, and, once the three attempts of an outage
+are spent, a line saying the auto-heal has stopped and to run `./pithead doctor`. The banner is
+computed from the dashboard's existing health verdicts and served over the LAN, so it needs no Tor
+and no Telegram, the two paths that fail together in a Tor outage. It clears when the verdicts do.
 
 ### Hero band
 
@@ -438,12 +569,94 @@ on recent behavior, never a guaranteed disk-full countdown. Other states are
 values are refreshed at the existing collection cadence, and no additional host reads or
 storage writes are introduced.
 
+The project donation feature keeps one more series, `donation_history`: one row per controller
+cycle with the routed fraction and whether the cycle succeeded, retained 30 days. The store has
+no XvB gate, so rows are kept whether or not XvB is enabled; the switching controller that writes
+them is not built yet. A write is refused, with a `donation:` warning, when its timestamp is not
+a positive finite number or its fraction is outside 0 to 1. Pruning never reaches past 30 days
+before the current time, so a row stamped in the future cannot delete valid history. A read
+returns only rows with a timestamp up to the current time and a fraction from 0 to 1.
+
+The state record (debt in seconds, last slice time, status, the time the endpoint went down, the
+slice end and the reduced percentage) is stored as JSON under the `donation_state` key. A record
+is invalid when it cannot be decoded, when its status is unknown, when a time or the debt is
+not a number, negative or not finite, or when the reduced percentage is outside 0 to 10. An invalid record
+reads as the default and logs one `donation:` warning until the stored value changes. Saving an
+invalid record raises `ValueError` and stores nothing.
+
+`/api/state` serves a `donation` block and the `donation_history` series. Without a valid baked
+destination the block is `{"available": false}`. Otherwise it carries `enabled`, `percent`,
+`status` (`off`, `idle`, `donating`, `fallback` or `reduced`), `recipient`, `address`, `route`
+(`tor` or `direct`), `minutes_today`, `slice_ends_at` (while donating), `reduced_percent` (while
+reduced), `endpoint_down_since` (while in fallback) and `estimate` (`null`). `minutes_today` sums
+the routed fraction of each successful cycle from UTC midnight to the current time, times the
+10-minute cycle. The series query reads only the selected range or zoom window, and past 700
+points it averages rows into buckets that cover every row. No page renders the block yet.
+
 A sustained outage of a required node stops `xmrig-proxy` so workers fail over to their
 configured backup pools. A `Workers rejected` badge shows; confirmed recovery restarts the
 proxy. Monero is always required, for local and remote nodes. The dashboard probes the
-configured Monero RPC; stale P2Pool stats do not count as reachability. Monero uses a 90-second outage debounce; Tari uses 15 minutes. Both require 60 seconds
+configured Monero RPC; stale P2Pool stats do not count as reachability. A stored Monero node that is
+not a private IP address is not probed, so only the triggers below cover it. Monero uses a 90-second outage debounce; Tari uses 15 minutes. Both require 60 seconds
 of confirmed reachability for recovery. Readmission waits for every required node
 to be confirmed healthy, so a dashboard restart mid-outage does not admit workers prematurely.
+
+Work that P2Pool or monerod cannot make valid also stops `xmrig-proxy`, so a rig is never left
+hashing a stale tip. A monerod with zero peers still reports itself synchronized, so the guard
+does not rely on that flag. Each trigger below must hold continuously for its wait, then stay
+clear before it releases:
+
+| Trigger | Holds when | Waits before stopping |
+|---|---|---|
+| Monero node unhealthy | the Monero card is red: out of sync for 10 minutes (`NODE_STALE_AFTER_SEC`), 0 outgoing peers for 10 minutes, or no new height for 30 minutes | the card's own clocks: 10 minutes out of sync or peerless, 30 minutes without a new height |
+| Monero node has 0 outgoing peers | the current reading shows 0 outgoing peers | `MINING_GUARD_GRACE_SEC`, default 600 s |
+| Monero node not synchronized | monerod's own `synchronized` flag is false | `MINING_GUARD_GRACE_SEC` |
+| Monero node behind P2Pool's peers | at least two different peers appear in P2Pool's log in the last 2 minutes as at least `P2POOL_LAG_BLOCKS` (default 5) blocks ahead, and monerod's height has not moved for 15 minutes | `NODE_DOWN_AFTER_SEC`, default 90 s |
+| P2Pool reports monerod is not synchronized | P2Pool logged `monerod is not synchronized` in the last 30 seconds (it repeats the line every second while it waits, so a burst that has ended stops holding) | `NODE_DOWN_AFTER_SEC` |
+| P2Pool has no sidechain peers | P2Pool reports 0 outgoing and 0 incoming connections | `MINING_GUARD_GRACE_SEC` |
+| P2Pool has no ZMQ messages | P2Pool's last ZMQ message is older than `P2POOL_ZMQ_STALE_SEC`, default 600 s | `NODE_DOWN_AFTER_SEC` |
+| `monerod`, `p2pool` or `tor` container down | the container is not running, is restarting, or its healthcheck is `starting` or `unhealthy` (Tor's check is bootstrap complete); a container the stack does not run is skipped | `NODE_DOWN_AFTER_SEC` |
+
+The current-reading rows exist so that a dashboard restart during a pause cannot readmit rigs onto
+a node that is still peerless or unsynchronized. An active hold whose key is missing from its input
+(the Docker proxy, P2Pool's stats or its logs) is kept; its recovery timer resets while the key is
+missing and the normal `NODE_RECOVERY_AFTER_SEC` window applies once a healthy reading returns. An
+active hold whose container is permanently removed lasts until the dashboard restarts, because the
+key can never reappear. A trigger that has not fired drops out
+the moment its reading goes away: a recreate rotates P2Pool's stats, and a hold no reading
+supports must not keep the proxy stopped for ten minutes with nothing to show for it — the cost of
+a dropped reading is readmission onto a P2Pool of unknown peer state, chosen over an invisible
+hold. A read that flaps away before a trigger fires restarts that trigger's wait, so flaky input
+delays a stop rather than producing a hold with no visible cause. A monerod that is unreachable is
+the existing outage above. The three Monero node rows describe the primary node. With
+[`monero.backup_nodes`](configuration.md) set, they count as clear while the primary is not
+usable and a backup is synchronized with its ZMQ feed answering, because the backup then serves
+the work. A brief dip inside the wait stops nothing. The `Workers rejected` badge
+names the active trigger and when it began, and `/api/state` carries the same as `mining_pause`;
+the time is when the trigger began holding, not when it fired. A trigger clears after 60 seconds
+(`NODE_RECOVERY_AFTER_SEC`) without it, and readmission waits for every trigger to clear; once the
+last one has, the proxy starts again on the next poll cycle. A guarded container inside its
+healthcheck start period (`starting`) counts as a fault like `unhealthy`: after `apply`,
+**Restart all** or a per-service restart the guard holds until each container's own verdict in the
+table above clears, then the recovery window runs and the proxy readmits. The dashboard stops only
+`xmrig-proxy`: the stratum port closes, connected rigs get a disconnect, and
+P2Pool keeps running. The built-in local miner is a rig on the same stratum, so it stops with them.
+
+The dashboard log records each transition once. The stop line, `Mining work is not valid (...)`,
+names every holding trigger, including a Monero or Tari outage past its debounce. While the proxy
+stays stopped, a `xmrig-proxy stays stopped: ...` line names what blocks readmission and repeats
+only when that set changes. The readmission line gives the seconds since the stop, or says the stop
+predates the dashboard process after a restart. The support bundle's dashboard container log carries both for the chosen window.
+
+The lag row reads P2Pool's own `peer ... is ahead on mainchain` log line. It also needs two peers and
+a stalled monerod height, because a hostile peer can make P2Pool log that line, and it is not used for a
+remote node, which has no height-progress verdict. Limits: after a dashboard restart the "no new
+height for 30 minutes" clock starts again.
+
+xmrig keeps retrying its first pool while it mines on a backup and switches back by itself
+when the login succeeds (`FailoverStrategy` in the xmrig source), so rigs return once
+`xmrig-proxy` restarts. The bench fault-injection phase checks this with a borrowed rig: its active pool
+leaves the stack when the stratum closes and comes back on its own after readmission.
 
 With [`dashboard.tari_required: true`](configuration.md) (the default), a Tari outage also
 rejects workers, for local and remote Tari nodes. This costs Monero revenue until Tari recovers:
@@ -523,8 +736,8 @@ trailing **30-day** window:
 
 | Row | Expected | Actual |
 |---|---|---|
-| **Monero + XvB (30d)** | The P2Pool linear estimate at your **30-day average** routed hashrate — the hashrate that actually ran the window — **plus** the XvB share for your current tier, when XvB is on and the estimate is fresh (the label drops "+ XvB" otherwise). Once enough of your wins have confirmed payouts to measure, the XvB share is XvB's published figure **scaled to what your wins actually paid** — the tooltip names the measured percentage and sample. Until then the published face value stands, and the tooltip says it is an upper bound. | All confirmed on-chain payouts over the window ([payout confirmation](#payout-confirmation)), with a percent-of-expected. The percent is withheld past 999% — a box idle for most of the window that still confirmed normal payouts would otherwise show a five-digit ratio against a near-zero expectation; the row's tooltip says so. |
-| **Tari (30d)** | Expected **blocks** (hashrate × window ÷ Tari difficulty). Tari is merge-mined solo, so blocks are the honest unit — at fractions of a block per month, zero found is the normal case, not a fault. | Blocks found (each confirmed Tari payout is one solo-found block) and the XTM they paid. |
+| **Monero + XvB (30d)** | The P2Pool linear estimate at your **30-day average** routed hashrate — the hashrate that actually ran the window — **plus** the XvB share for your current tier, when XvB is on and the estimate is fresh (the label drops "+ XvB" otherwise). Once enough of your wins have confirmed payouts to measure, the XvB share is XvB's published figure **scaled to what your wins actually paid** — the tooltip names the measured percentage and sample. Until then the published face value stands, and the tooltip says it is an upper bound. | All confirmed on-chain payouts to your configured address over the window ([payout confirmation](#payout-confirmation)) — **wallet-wide**: every stack or rig paying that address counts, while Expected covers only this stack, and a footnote on the card says so. With a percent-of-expected; a percent computed while the payout history on record is shorter than the window reads as a lower bound, "at least N%". Past 999% the percent is withheld and the card says why in visible text, typically: the address also receives payouts earned elsewhere, or this box was idle or unrecorded for most of the window, and either turns the ratio into noise. |
+| **Tari (30d)** | Expected **blocks** (hashrate × window ÷ Tari difficulty). Tari is merge-mined solo, so blocks are the honest unit — at fractions of a block per month, zero found is the normal case, not a fault. | All confirmed payouts to the configured address over the window (each is one solo-found block) and the XTM they paid. |
 | **XvB wins (30d)** | Forecast wins for your tier, from XvB's own winners file: how often your tier's rounds are drawn ÷ how many qualifiers they have (summed with the lower donor rounds you also qualify for). While no tier is held yet — a fleet still ramping, or an operator weighing whether donating is worth it — the forecast uses your **target** tier instead. `—` while the file hasn't been read or has gone stale. | Raffle wins recorded in the window, and how long ago the most recent win on record landed (which can predate the window). |
 
 Monero and XvB share one row **on both sides** deliberately: an XvB win pays out through ordinary
@@ -535,7 +748,7 @@ wins row tracks only that wins keep landing.
 
 Rows degrade honestly rather than guess: a stream with [payout confirmation](#payout-confirmation)
 off shows a link into Configuration instead of a zero that would read as "earned nothing" — except
-Tari under a remote node, where the view key that link points at is one `tari.mode: remote` rejects,
+Tari under a remote node, where `tari.mode: remote` rejects the view key that link points at,
 so the Tari row instead says confirmation isn't available there; the XvB row disappears when XvB is
 off; a `*` marks a window that reaches back past the oldest recorded payout.
 
@@ -632,11 +845,13 @@ doesn't come back to a live hashrate — rolls it back on its own. The panel sho
 (applied / rejected / rolled back — or failed with the rig's reason, when its own rollback
 path broke) and appends it to the history.
 
-> NOTE: `DONATION` below the rig's built-in minimum has no effect. Appliance rigs run stock XMRig,
-> which ignores a donate level under 1 and keeps donating 1%; a RigForge-built rig has the same
-> floor at the level it was compiled with, and lowering it needs a rebuild. Worker Inspect shows the
-> value in the rig's `config.json`, not the rate the miner runs, because the rig's feed does not
-> report XMRig's live donate level.
+> NOTE: An appliance rig defaults `DONATION` to 0 and honours any value from 0 up; the compiled
+> minimum is 0 from RigForge 1.18.1, and a RigForge build older than that needs an upgrade first. Worker
+> Inspect shows the value in the rig's `config.json`, not the rate the miner runs, because the rig's feed
+> does not report XMRig's live donate level.
+>
+> A `pools` edit from Worker Inspect on an appliance rig is refused with `appliance-pools-read-only`;
+> change the pool in Pithead configuration instead.
 
 > **Remote rig control is beta in 2.0.0.** An appliance rig listens for control at every boot,
 > pinned to the coordinator and gated by its token; dashboard writes need the rig adopted first.
@@ -751,6 +966,10 @@ dashboard can account for — because someone applied a change through it, or th
 its own — the line goes quiet, even though the earlier move stands. The durable record is the
 `rig-drift` row in the Security panel, which is written once and never withdrawn; this line is a
 statement about the config in front of you.
+
+A revision that moves in the same poll that shows a different RigForge version is a re-base by the
+upgrade, not an edit, so it writes no `rig-drift` row and raises no line. A dashboard upgraded
+past a rig's last seen version has no stored version for it and treats its first move the same way.
 
 Neither check has an all-clear. Both either report a disagreement or say nothing at all, and their
 silence is not evidence: a clear line would be a reassurance bounded by everything listed above,
@@ -877,12 +1096,19 @@ says so instead of guessing.
 **XMR Network** and **Tari Merge-Mining** say whether each node runs here or somewhere else; the
 sync screen gives that location for Tari too. The **Stack Topology & Egress** diagram moves a
 remote `monerod` or `tari` outside the host zone and captions its route as LAN, Clearnet, or
-Unverified. The difference is
+Unverified. The diagram also draws three
+host-OS nodes below the stack (time sync, OS and release fetches, image pulls) under a scope pill that
+says whether host traffic is audited or not observed; a line counts the new outbound packets the
+host audit saw since it loaded, expected traffic included, and a notice appears when the audit table
+is not loaded ([Privacy](privacy.md)). The difference is
 operational: a node you run is yours to restart and resync, and a node you point at
 (`monero.mode: remote`, `tari.mode: remote`) is somebody else's to fix, so it is
 the first thing worth knowing when one stalls. It also makes the remote-node setting visible
 without opening `config.json`. A row reads `—` when the dashboard cannot tell — a payload from
-before this shipped, rather than a node it has decided is local.
+before this shipped, rather than a node it has decided is local. The card also keeps the dead-man's
+switch honest: a **Monitoring ping** line under the diagram shows the recent failed Healthchecks.io
+pings — timestamps and reason classes, nothing else — or says none failed.
+[Monitoring](monitoring.md) says what is recorded and why the ping URL itself is never part of it.
 
 The what-if earnings calculator and the XvB tier calculator live only in Advanced view. Simple view
 shows a one-time banner pointing there; it goes away once you dismiss it or open Advanced view, and
@@ -1024,12 +1250,26 @@ feed (with age) or config.json — so no fiat figure is ever unattributed.
 Everything above is a **model**. The earnings card also shows what actually landed in your wallet,
 when you give the stack a way to check the chain. Set `monero.view_key` (the private **view** key
 for your payout address) and the stack runs a **view-only** `monero-wallet-rpc` against your local
-node, scanning for confirmed incoming payouts. P2Pool pays each miner's share directly in a Monero
-block's coinbase, so the wallet is the only ground truth that a payout arrived. The Monero tab of
+node or, with `monero.mode: remote`, the remote node you configured (see
+[Payout confirmation through a remote Monero node](#payout-confirmation-through-a-remote-monero-node)), scanning for confirmed incoming payouts. P2Pool pays each miner's share directly in a Monero
+block's coinbase, so the wallet is the only ground truth that a payout arrived. A payout counts as
+confirmed once its block is mined, not when the coinbase output becomes spendable 60 blocks later,
+so a payout that cannot be spent yet is recorded and alerted once. The Monero tab of
 the earnings card then shows a **Confirmed on-chain** block under the estimate — and a
-`payout_confirmed` alert fires once per payout (Telegram and the other sinks). The Tari tab carries
+`payout_confirmed` alert fires once per payout (Telegram and the other sinks). If every channel fails, the dashboard keeps the alert queued, retries it each five-minute payout scan, and stops after one channel accepts it or seven days. The Tari tab carries
 the same **Confirmed on-chain** block in XTM once Tari payout confirmation is on (see the Tari note
 below).
+
+Receipt history and scan progress are separate for each configured wallet on each chain.
+Switching from wallet A to B starts B's history independently; switching back restores A's
+receipts and cursor. Dashboard totals, chart markers, Telegram earnings and completeness
+markers use only the current wallet. Equivalent Tari address encodings share one identity.
+
+On upgrade, receipts saved without a wallet identity remain in the database under `unknown`.
+They do not contribute to current totals or scan progress. The first scan for each wallet
+starts from height zero and records the receipts it finds under that wallet's identity;
+rediscovered legacy receipts can therefore trigger confirmation alerts again. No receipts
+are assigned to a wallet merely because it is configured during the upgrade.
 
 | Figure | What it sums |
 |---|---|
@@ -1037,7 +1277,7 @@ below).
 | **Confirmed 24h** | The trailing 24 hours from now. Deliberately a different span from **Yesterday**, so the two disagree during the day. |
 | **Running 7d** | The trailing 7 days from now. |
 | **Running 30d** | The trailing 30 days from now. |
-| **Confirmed all-time** | Every payout recorded, however far back. |
+| **Confirmed all-time** | Every payout recorded for the current wallet, however far back. |
 | **Last payout** | Time since the most recent confirmed payout, hover for the payout count. |
 
 A running window is marked with a `*` when it reaches back further than the oldest payout on
@@ -1083,8 +1323,7 @@ health grace does not delay the card or alert.
 > backend process. It stays on the box: the view-only `monero-wallet-rpc` is published only to the
 > host loopback (`127.0.0.1:18082`), runs
 > non-root with a read-only root filesystem, and authenticates the dashboard with a generated
-> password. **Phase 1 is local node only** — scanning through a third-party daemon would change the
-> trust story, so a view key set with `monero.mode: remote` is refused. To change payout wallets, replace
+> password. To change payout wallets, replace
 > the address and its matching `monero.view_key`; apply rejects a mismatched pair. Leave `monero.view_key` empty (the
 > default) and none of this runs — the card shows only the estimate.
 
@@ -1107,6 +1346,37 @@ and provide readable logs with no database-integrity errors before the forced st
 Local Tari node only. Its restore point is a **birthday** (`tari.payout_scan_birthday`, days since
 2022-01-01, as Tari Universe's `wallet_birthday`), not a block height. The wallet scans only through
 the local node's wallet HTTP service on the internal network, never Tari's public fallback node. Leave `tari.view_key` empty and none of the Tari half runs.
+
+#### Payout confirmation through a remote Monero node
+
+With `monero.mode: remote`, setting `monero.view_key` starts the same view-only wallet without a local
+`monerod` and points it at `monero.remote.host`, `rpc_port` and the node login. Nothing else changes:
+leave the key empty and no wallet is rendered. It is opt-in and adds no configuration key.
+
+- **Trust.** The remote node's operator sees the wallet's scan requests and their timing, and can hide
+  or misreport payouts. The wallet runs with `--untrusted-daemon`. The view key is never sent to the node. The change
+  preview names the node and the route and needs typed `APPLY`.
+- **Route by profile.** Balance and Performance connect directly. Privacy scans only through Tor, and
+  Tor cannot reach a private address. Apply accepts only a private address for `monero.remote.host`,
+  so it refuses this feature under Privacy with a one-line reason. A public node that is already stored
+  keeps scanning through Tor. The wallet hands a hostname to Tor unresolved, so the host does no DNS lookup for it.
+  `monero-wallet-rpc` starts behind a proxy only with daemon certificate checks off
+  (`--daemon-ssl-allow-any-cert`), which changes nothing for a plain-HTTP node.
+  Under Balance the egress firewall stays on and admits only private-network addresses, so Balance
+  reaches a remote node on your LAN or over WireGuard, not a public one. Performance has no firewall.
+- **Failure is visible.** The Earnings page says "Tracking may be incomplete" with the reason when the
+  node is unreachable or still syncing, the wallet is not answering, a scan failed, or the wallet has
+  scanned more than 10 blocks fewer than the node reports. An empty history is never shown as
+  complete, and nothing falls back to a local node. "Complete" means the wallet reached the height
+  the node reports, so it is the node's word: it cannot prove the node hid a payout.
+- **Plaintext hop.** The wallet's RPC login and requests reach a direct remote node unencrypted, like
+  the other remote-node legs, so use a LAN or WireGuard node, or Privacy's Tor route.
+- **Tari is not supported.** `tari.view_key` with `tari.mode: remote` is refused and the message says
+  payout confirmation through a remote node is Monero only. The pinned Tari wallet scans only through the local node's
+  wallet HTTP service.
+- **Same secrets.** The view key reaches the wallet the same way as with a local node, as an owner-only
+  host file mounted read-only into the wallet container; it appears in no container environment, log or
+  command line. The owner-only `.env` also keeps it. No spend key is read, stored or rendered.
 
 Each address/view-key pair keeps a separate view-only wallet. Changing the pair opens its wallet
 and keeps the previous one; reverting reopens the saved scan progress. Apply verifies that each
@@ -1326,11 +1596,13 @@ there is nothing to configure.
 
 ## Configuration view
 
-Edit `config.json` from the dashboard. Off by default: set `dashboard.control.enabled: true` in
-`config.json`, set a `dashboard.auth.password` (required — this channel can change the payout
-wallet, so it refuses to run without a login), and run `./pithead apply`. A **Configuration**
-button sits next to the Simple/Advanced toggle whether or not the channel is on; with it off, the
-view explains how to turn it on and nothing else.
+Edit `config.json` from the dashboard. On wherever a dashboard login is set: with
+`dashboard.control.enabled` absent the editor turns itself on for any machine whose
+`dashboard.auth.password` is set — the login is required (this channel can change the payout
+wallet, so the view refuses to run without one), and an explicit value always wins. To keep an
+install CLI-only, set `dashboard.control.enabled: false` and run `./pithead apply`. A
+**Configuration** button sits next to the Simple/Advanced toggle whether or not the channel is on;
+with it off, the view explains how to turn it on and nothing else.
 
 The panel does not show the `config_version` stamp. Only a newer stamp shows a card warning
 that saving is blocked while the config contains settings this version does not know:
@@ -1360,8 +1632,8 @@ wizard's pattern — the first page and the config tab now behave identically.) 
   in the same order as [`config.reference.json`](../config.reference.json), instead of one section per top-level `config.json`
   key, so a grab-bag key like `dashboard` (auth, remote access, the energy calculator, alert
   thresholds, …) splits across the sections its fields actually belong to. Each section is a
-  collapsed `<details>` as before; within **Notifications**, the 27 `telegram.events` toggles, the
-  ntfy/webhook sinks, and Healthchecks each nest one level deeper into their own collapsed sub-group
+  collapsed `<details>` as before; within **Notifications**, the
+  ntfy/webhook sinks and Healthchecks each nest one level deeper into their own collapsed sub-group
   ([#612](https://github.com/p2pool-starter-stack/pithead/issues/612)) instead of dominating the
   section's field list. Rows in a section whose fields span more than one top-level key carry their
   full dotted path (`monero.view_key`, `tari.view_key`) so two leaves with the same name read as two
@@ -1395,9 +1667,17 @@ including invalid JSON. **Unsaved changes** beside the Configuration button mark
 edits. Return to Configuration to finish them; the marker clears after a successful apply or
 **Discard edits**. When the stack enters its synchronization screen the editor is hidden, not
 unmounted, so the draft and the marker are still there when the dashboard returns. The page only
-shows the loading screen before its first state response, when no editor exists yet. Drafts are
-not stored across a browser reload or close. The page cannot observe an HTTP authentication change,
-so a re-authenticated tab keeps its draft until it is reloaded
+shows the loading screen before its first state response, when no editor exists yet. An unsaved
+draft is also kept in the tab's `sessionStorage`, so it survives a reload, automatic or manual: the
+reloaded editor shows the draft, the **Unsaved changes** marker and a line saying the draft was
+restored. Text that is not valid JSON is never stored: after a reload the editor shows the last
+valid state of the draft, without the broken edit. **Discard edits**, **Discard draft and
+reload from host** and a successful apply clear it; closing the tab drops it. The stored copy never
+holds a secret you typed: every secret field the server masks (the API tokens and passwords, the
+Monero and Tari view keys, the ping, ntfy and standby URLs, the webhook list and each worker token)
+goes back to the value the page received, its `__secret__` marker or empty, so retype a new
+secret after a reload. The page cannot observe an HTTP authentication
+change, so a re-authenticated tab keeps its draft until it is reloaded
 ([#3323](https://github.com/p2pool-starter-stack/pithead/issues/3323) tracks a reset).
 
 The flow mirrors the CLI's `apply`:
@@ -1449,7 +1729,19 @@ The flow mirrors the CLI's `apply`:
    draft with the host's configuration. After a successful apply, **Back to the form** reloads it.
    The error card shown when the commit request itself fails (an HTTP error, an unreadable response,
    or a poll timeout; a timeout does not mean the apply failed) offers the same two actions. Only a
-   failed first load, which has no draft, offers a plain **Reload**.
+   failed first load, which has no draft, offers a plain **Reload**. A non-2xx answer shows the
+   response text, or `HTTP` and the status when it is empty. A request that cannot reach the
+   dashboard, or that is answered 401 or 403 (what a tab from before a restart gets), shows
+   "Pithead restarted or the page is out of date. Reloading…" and the page reloads once the
+   dashboard answers. A restart during the apply is not that case: the commit keeps polling for
+   its result.
+
+Rig upgrade, Adopt rig, Backup, the onion client-key request and the service diagnostics
+behave the same way: a request that cannot reach the dashboard, or that is answered 401 or 403,
+shows "Pithead restarted or the page is out of date. Reloading…" and the page reloads once the
+dashboard answers; any other non-2xx answer shows the response text, or `HTTP` and the status when
+it is empty. For other failures Diagnostics names the request, for example "Could not submit the health
+check: …". Polling for a spooled result and Backup's wait through the stack restart are unchanged.
 
 Every reference setting belongs to a policy class. The ordinary allowlist covers routine
 operations; all remaining values confirm unless they are in the physical-presence set. Typed
@@ -1641,9 +1933,11 @@ that is gone from the dashboard, and the host's own `control.log` — which the 
 
 ### Service diagnostics
 
-Two read-only questions you can ask the host, in the same card stack as the config editor and
-under the same `dashboard.control.enabled` flag. Neither changes anything: they run a check and
-report, which is why neither asks you to confirm.
+Two read-only questions you can ask the host and three recovery actions, in the same card stack
+as the config editor and under the same `dashboard.control.enabled` flag. The two questions change
+nothing: they run a check and report, which is why neither asks you to confirm. The actions change
+the machine and always ask first: restarting one service (see [Restart a service](#restart-a-service)),
+and **Restart all** and **Reset Tor state** (see [Restart all and reset Tor](#restart-all-and-reset-tor)).
 
 **Run health check** runs the host's own `pithead doctor` and shows what it found — the same
 checks the CLI prints, failures first, with the host's summary counts above them. This is the one
@@ -1672,6 +1966,29 @@ regenerates a missing hidden service for the Monero node, the Tari node, or the 
 those verdicts ask you to save a change rather than to find a console. P2Pool's is the exception:
 apply refuses to finish while that one is missing, so no dashboard surface can regenerate it.
 
+#### Restart a service
+
+Each service card with a restart control has a **Restart** button next to its log: `tor`,
+`monerod`, `wallet-rpc`, `tari`, `tari-wallet`, `p2pool` and `xmrig-proxy`. `dashboard`, `caddy`,
+`docker-proxy` and `docker-control` have none, and the host refuses them if asked: restarting the
+page you are reading or the proxy in front of it would cut off the answer. The button opens a
+confirmation naming what else is interrupted (restarting `tor` also restarts `monerod`; restarting
+`monerod` interrupts `wallet-rpc`; a wallet pauses its sync and payouts briefly), and sends nothing
+until you confirm. The button stays disabled while the host works, then shows the result or the
+host's reason for refusing. A `tor` restart can take several minutes, because the host waits for
+Tor to report bootstrapped before it restarts `monerod`.
+
+The host decides, not the dashboard. It restarts only a service on its fixed list, with
+`docker compose restart <service>` under the same lock as `apply`, `upgrade` and `backup`. It
+refuses, with a reason and without queueing, while another of those operations holds the lock,
+while the LAN-only source rule for a published port is not in place, and when the same service was
+restarted in the last 120 seconds. After a `tor` restart it waits up to five minutes, still
+holding the lock, for Tor to report bootstrapped, then restarts a running `monerod` so it re-dials
+its peers through the new circuits, as `./pithead restart tor` does. If Tor does not bootstrap in
+that time, or `monerod` cannot be restarted, the result is `failed` and says to restart `monerod`
+once Tor is healthy. Every request is recorded in the control audit log with the actor, the action
+`svc-restart`, the service and the outcome (`started`, `rejected`, `applied` or `failed`).
+
 One thing reads differently here than at a terminal: the report is redacted on its way to the
 browser, so where `pithead doctor` prints your dashboard's onion address in full, this panel shows
 it as `[redacted].onion`. That is the only address the redaction changes here. The report names the
@@ -1684,7 +2001,9 @@ when client authorization is on and the config editor with it, a **Show client k
 it, because on a machine with no shell an address nothing can open is the same as no address at
 all. The key is not in this container: the button asks the host, the host answers once through the
 read-only results spool and then wipes its copy, and the reveal is recorded in the [config-change
-log](#access-log-and-recent-config-changes). This panel still redacts the address.
+log](#access-log-and-recent-config-changes). This panel still redacts the address. When apply or
+upgrade first discovers the onion address, or rotation replaces it, the dashboard is recreated
+with the rendered address so the header reflects it in the same operation.
 
 A `[redacted].onion` here is not a promise that the address is absent from
 the browser — scroll up and it is in the header on both the Compose stack and the appliance. When
@@ -1713,6 +2032,57 @@ daemon, use the support bundle or the console.
 If you pick a service the host will not read logs for, the host refuses and the panel shows its
 reason as-is rather than guessing at one.
 
+#### Restart all and reset Tor
+
+**Restart all** restarts every container of the stack through the host's `restart` verb. It asks
+you to type `RESTART`, and it says that mining stops briefly, that the dashboard goes offline and
+comes back on its own, and that the machine is not rebooted. The page then shows an offline state,
+polls the host's result every two seconds for up to ten minutes, and reloads when the restart
+finished; if the stack has not answered by then it says so and leaves the page for you to reload.
+The host refuses, and the panel shows its reason, while an OS update is downloading, installing,
+verifying or waiting for its reboot, while the new slot is still being committed (a restart then
+could roll the machine back), and while another host operation (a config apply, backup, restore or
+upgrade) holds the mutation lock; it reports busy instead of queueing. Every request is audited
+with its actor, action and status, and a second request inside two minutes of the last is rejected with the time left. After the restart the host waits for Tor to report bootstrapped
+and restarts monerod so it re-dials through the new Tor, then restarts the tari container, when the stack has one, so it starts after Tor. The restart verb is available on the DIY
+stack and the appliance.
+
+**Reset Tor state**, on the Tor card, asks the host to run the same gated `tor-recover apply` that
+the Tor auto-heal uses, as the signed-in user instead of `tor-heal`. Its confirmation names what it
+discards (Tor's circuit history, moved aside as a backup; onion addresses are kept) and that the
+host can refuse. Every gate stays in force: `tor.auto_heal` must be on, the circuit history must
+be saturated, a stalled Monero or Tor bootstrap must corroborate it, no other host operation may
+hold the lock, and the six-hour recovery cooldown applies. A refusal comes back as the gate's own
+sentence in the panel. The button also has its own 30-minute budget: a repeat inside it is
+rejected with the time left, so it cannot be pressed repeatedly. A successful reset restarts Tor
+and re-dials a running monerod.
+
+### Log API
+
+`GET /api/logs/<service>` returns the last lines of one service's log, and
+`GET /api/logs/<service>/follow` streams new lines as server-sent events. Both are off by default:
+they exist only when `dashboard.mode` is `api` or `both` (see
+[Configuration](configuration.md#configuration-reference)); in the default `dashboard` mode both
+answer 404. They do not need `dashboard.control.enabled`.
+
+| | |
+|---|---|
+| Services | `tor`, `monerod`, `tari`, `p2pool`, `xmrig-proxy`, `dashboard`, `docker-proxy`, `docker-control`, `caddy`: the host's `PITHEAD_DIAG_CONTAINERS`, passed to the dashboard through its environment. Anything else, including the wallet daemons, answers 404. |
+| Tail | `lines` from 1 to 500 (default 200); `since` takes the `since` value of an earlier response and returns only newer lines. The JSON body is `{service, lines: [{ts, line}], since, truncated}`. `truncated` is true when older lines were dropped to stay under 256 KiB, or when `since` was given and a full page came back, so lines between the cursor and the page may be missing. |
+| Follow | One `data:` event per line, with the line's timestamp as the event id. At most 20 lines a second per stream. The stream ends with an `end` event after 60 s with no new line (`idle`) or 15 minutes in total (`lifetime`). A fifth concurrent follower gets 429. Pass `since` (or let `EventSource` send `Last-Event-ID`) to resume from a cursor; without either the stream starts at the current time. An `event: gap` means lines were skipped because a poll returned a full page, and an `event: error` means the Docker proxy could not be read (sent once per outage). A client that stops reading for 10 s is dropped. |
+| Size | Every JSON response is at most 256 KiB. |
+| Access | Behind the dashboard login, which must be set: a request with no authenticated user gets 401. Every request, refused ones included, writes an audit row with source `api`. The routes sit in the same Caddy site as the dashboard, so they are reachable wherever the dashboard is: the LAN address and, if you set `dashboard.expose_public_ip`, the public address, both behind the login. The onion sites answer 404. Responses carry `Cache-Control: no-store`. |
+
+Every line goes through the support bundle's redactor (`dashboard/mining_dashboard/service/logs/redact.sed`,
+the one pattern list that `./pithead support-bundle` and the API share): `--rpc-login`,
+`--http-access-token` and `--tls-fingerprint` values, `--wallet` and `--merge-mine` addresses, onion
+addresses, and any Monero address in the text. The redactor works one line at a time. Still readable:
+a Tari address in body text, IP addresses and hostnames, and a password or token that does not follow
+one of those flags. Do not point an untrusted reader at this API.
+
+The API has no role split yet: any user who can log in can read these logs. A viewer role and
+dedicated machine credentials arrive with the login sessions work (#3895).
+
 ## Backup view
 
 **Backup** is its own entry in the toggle above the chart, beside Simple, Advanced and
@@ -1732,9 +2102,71 @@ set up without a dashboard login, it points at **Set up again** in the boot menu
 labels it as the machine's own backup log, so commands in that log do not read as instructions for
 the browser.
 
+A second card lives on the same tab: **Export logs**
+([#4036](https://github.com/p2pool-starter-stack/pithead/issues/4036),
+[#4129](https://github.com/p2pool-starter-stack/pithead/issues/4129)). It collects one redacted
+`.zip` of the system journal for a bug report: the whole journal, the kernel log, the boot list and
+a per-unit journal for every Pithead and quadlet unit, the dashboard's health history, `doctor` output,
+monerod, Tari and P2Pool status, Tor control-port and guard state, network, time and container state,
+Caddy access logs for the window, the files saved under `/data/pithead/support/`, versions, the RAUC
+slot state, and the config's key shape with every value dropped. Every step has a time limit, so a
+wedged service shows up in `manifest.json` instead of stalling the export.
+
+**Export without the control channel.** The card and its routes work whatever
+`dashboard.control.enabled` says, and without turning on config editing. With the switch off, the
+host runner still answers the export and nothing else: it rejects every other request with the
+reason, and the config editor, restart, upgrade and the other control actions stay off. Every
+export route is behind the dashboard login when a dashboard password is set: the sign-in gate
+covers the whole API except the sign-in paths, so a request with no login is refused. When no
+password is set the export is served to whoever can reach the dashboard, like the rest of the
+dashboard, which is why the zip is redacted. The request still needs the `X-Pithead-Control`
+header the other control posts need.
+
+**To export logs:**
+
+1. Open the **Backup** tab and find the **Export logs** card. Under the heading it says how far
+   back the logs on this machine reach.
+2. Pick a **Time frame**: last 1 hour, 6 hours, 24 hours, 72 hours (the default) or 7 days, or
+   **Custom range** and give a start and an end (in the browser's time zone). A custom range with
+   no start or end, a start after the end or an end in the future is refused before anything
+   is sent.
+3. If the range reaches back further than the logs do, the card says so before you start; the
+   bundle then begins at the oldest retained entry.
+4. Click **Export logs**. The card shows that the host is collecting (a few minutes on a busy
+   machine) and the download starts by itself when the zip is ready, as
+   `support-bundle-<UTC timestamp>.zip`. Afterwards the card shows the window that came back in
+   the manifest, and a **Download again** link that works for at least an hour.
+5. To report a bug, open a [new issue](https://github.com/p2pool-starter-stack/pithead/issues/new),
+   describe what you saw and when, and drag the zip into the comment box. GitHub accepts files up
+   to 25 MB; for a larger zip, ask in the issue how to share it. The zip is redacted on the host,
+   but a public issue is public, so open `manifest.json` and a log or two first if the
+   machine's logs are sensitive to you.
+
+The card names its failures. A bad range is `Invalid range` with the reason; a second export less
+than a minute after the last says so; a failed collection shows the host's message; and a zip that
+was collected but cannot be fetched says the download is unavailable and that you should export
+again.
+
+**What is in the zip, and how big it gets.** `bundle/manifest.json` lists every file with its
+window, size and state, every step that failed or timed out, the requested and the effective
+window, the oldest retained journal entry and the journald disk usage and settings. Every line
+passes the same redactor the diagnostics log tail uses. A file over its 16 MiB budget keeps its
+oldest quarter and newest three quarters with a marker saying how many lines were dropped, the
+files together are held to 64 MiB, and the manifest records every cut: nothing is refused for
+size, and nothing is cut to 2 MiB. The request is audited like every other control request.
+The finished zip waits in the same results spool, with the same retention a backup gets, and
+nothing leaves the box until the download. A box whose stack never came up cannot serve the
+dashboard, so it builds the same zip from the console instead: `pithead recovery-bundle` in
+[Operations](operations.md).
+
+**On a Docker host** the same card builds the same zip from every container's log for the window (stopped containers included) and the journal of the DIY egress and LAN-guard units, with the host's `doctor` report, the masked config and the redacted `.env`; `./pithead support-bundle --since 2026-11-15T10:00:00Z --until 2026-11-15T12:00:00Z` writes it from a shell. A journal this user cannot read, or a stopped engine, is listed under `failures` in `manifest.json` instead of failing the export.
+
 **Retention.** The host prunes control results and backup archives so they cannot fill `/data`.
 A fresh archive stays downloadable for at least one hour after the backup completes; past that
-window, only the 3 most recent archives are kept. Ordinary control-request results (config
+window, only the 3 most recent archives are kept, backups and support bundles alike. An expired
+archive past those 3 is removed with its result; the 3 that remain stay downloadable until a newer
+one displaces them or the byte cap evicts them, so a support bundle can outlive the hour the card
+quotes. Ordinary control-request results (config
 previews, applies, upgrades) age out after a day or once more than 200 accumulate. Whatever these
 limits leave behind is capped at 512 MiB total, oldest first, unless the files that must remain
 (`os-update-state.json`, the result of a request still in flight, or a fresh backup pair) alone
@@ -1762,8 +2194,25 @@ the host, with no SSH:
    [versioned deploy layout](operations.md#the-deploy-box-layout) — a `pithead-vX.Y.Z` install
    dir with its data directories outside it — the bundle is extracted into a fresh sibling
    `pithead-v<new>/`, `config.json`, `.env`, and the control spool are carried over, and the new
-   dir's `./pithead upgrade` runs; on success `current ->` repoints there and the previous dir
-   stays intact as the rollback copy. Any other layout (a plain `pithead/` extract, or data
+   dir's `./pithead upgrade` runs; it waits until the dashboard, P2Pool and Tor all report healthy
+   together (Tor gets as long as its own healthcheck allows to bootstrap, and a running P2Pool gets
+   up to 13.5 minutes, because it serves miners only once the restarted Monero node has synchronized
+   again), and only then does `current ->` repoint. While the dashboard holds the miner until the
+   chains sync, the upgrade starts P2Pool before it can serve miners, so a P2Pool that is stopped, or
+   that keeps running but turns unhealthy, counts as held, not failed; expect that upgrade to wait
+   about three minutes. A P2Pool that keeps restarting before its healthcheck turns unhealthy still
+   fails. If a service stays unhealthy or its state cannot be read within that bound, or Compose
+   fails partway through the restart, the upgrade names the service, leaves `current ->`
+   where it was, and restarts the previous release's stack from its own dir with that release's own
+   `./pithead up` (its Tor-only egress rules and its own image tags; it pulls no release images
+   and re-verifies their signatures as every `up` does). The control-runner units are repointed only
+   after that check passes, so an aborted upgrade leaves the previous install's units serving the
+   restarted dashboard; the previous dir stays intact as the rollback copy. An upgrade that has
+   started a newer Tari major restarts nothing, because that would interrupt Tari's
+   [one-way database migration](operations.md#updating-the-stack). It leaves the new stack as it is, and
+   the dashboard's control requests go unanswered until you finish the upgrade from the host. Without a `current ->`
+   symlink naming a previous `pithead-vX.Y.Z` beside the new dir there is nothing to restart: the
+   upgrade says so and leaves the new stack as it is. Any other layout (a plain `pithead/` extract, or data
    directories living inside the install dir) gets the bundle extracted in place instead — and
    because no previous dir survives there, the runner first copies `config.json` and `.env` to
    timestamped `.bak-upgrade-*` siblings, refusing to proceed if it cannot; the newest three
@@ -1800,12 +2249,25 @@ later ride out the restart.
 
 The button never appears on a source checkout — the runner refuses the request there, since a dev
 install updates with `git pull`. If the upgrade fails, the result says so in the view: a failed
-release lookup or bundle download changes nothing; a failure during `pithead upgrade` leaves
-containers that were not yet recreated on the previous images. On a host, the result keeps the
+release lookup or bundle download changes nothing; a failure in `pithead upgrade` before it starts
+the new containers leaves the previous ones as they were; once they are started, a failed start or an
+unhealthy service on the versioned layout restarts the previous release's stack, unless a newer Tari
+major has started. In place, the
+containers already recreated run the new images and any others stay on the previous ones. When the new
+containers fail to start or a service stays unhealthy, the last line of the log gives Compose's own
+reason, or names whichever of the dashboard, P2Pool and Tor ran out of time, with its status, and
+separately any that was still within its own limit. On a host, the result keeps the
 recovery command separate from the upgrade log. On an appliance, the card labels the tail as the
 machine's own log and does not show the host-only command or backup paths. There is no automatic
-rollback — the images of the previous release stay on disk, and `docker compose` state is
-recoverable the same way as a failed CLI upgrade. The host result names the restore point
+rollback for an in-place upgrade — the images of the previous release stay on disk, and
+`docker compose` state is recoverable the same way as a failed CLI upgrade. On the versioned layout
+the restart of the previous stack is attempted automatically; when the log says it failed, run
+`./pithead up` in the previous `pithead-vX.Y.Z` dir, which the result's recovery line names. After an
+upgrade that started a newer Tari major there is no such restart, because it would interrupt the
+[Tari database migration](operations.md#updating-the-stack): the log says so. The failed
+upgrade leaves its own `pithead-v<new>/` behind: once the previous stack is running, remove that dir
+before retrying from the dashboard, or the retry finds it and upgrades the previous install in place. The
+host result names the restore point
 ([#637](https://github.com/p2pool-starter-stack/pithead/issues/637)):
 on the versioned layout, the previous `pithead-vX.Y.Z` dir; in place, the pre-upgrade
 `config.json`/`.env` copies.
@@ -1827,7 +2289,10 @@ drives the appliance's A/B update from the browser, one explicit step at a time,
 control channel as everything else on this page: the dashboard container only asks, and the host
 re-derives and re-verifies every step itself. **Close** dismisses the dialog in one click, including
 after an update-check error, and returns focus to **OS updates**. **Retry** remains available
-when there is a target to download.
+when there is a target to download. A step that cannot reach the dashboard, or that is answered
+401 or 403, shows "Pithead restarted or the page is out of date. Reloading…" and the page reloads
+once the dashboard answers; any other refusal shows the response text, or `HTTP` and the status
+when it is empty.
 
 1. **Check.** The host asks the release API (over Tor) for the latest release and its OS bundle.
    The dashboard's passive new-release badge covers the same ground hourly, from inside the
@@ -1857,10 +2322,16 @@ when there is a target to download.
    or reboot at the console. Reboot pauses mining — typically under five minutes. The page
    waits and reconnects when the dashboard returns.
 
-After the reboot the machine health-checks itself before committing the new version — the same
-gate every appliance boot runs. A banner reports the outcome: updated to the new version, or
-rolled back to the previous one automatically because a check did not pass inside the window.
-When the host records which check held the gate, the banner names it. A rollback on its own is
+After the reboot the machine is already running the new version, and it health-checks itself
+before committing it — the same gate every appliance boot runs. While that verification is in
+progress the header says **"Verifying the update to vX — leave the machine running"**, and
+nothing on the page asks for a second reboot: a reboot now would fall back to the previous
+version before the update ever had its checks decided, so the host refuses one and says why,
+in the message and in the control log. A banner reports the outcome: updated to the new
+version, or rolled back to the previous one automatically because a check did not pass inside
+the window. When the host records which check held the gate, the banner names it. An update
+interrupted before its verification reached a verdict — a power cut mid-verification, say — is
+reported as interrupted, not as failed health checks. A rollback on its own is
 not evidence that the release was faulty: a check can fail for a reason the update did not cause,
 and the named cause is what tells the two apart before you retry. Either way the machine ends on
 a working system; wallets, settings, and chain data live on the data partition and are never part

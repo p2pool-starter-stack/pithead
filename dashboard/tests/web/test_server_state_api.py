@@ -86,6 +86,16 @@ class TestStateApi:
         sm.close()
         assert "Tari syncing 42%" in texts
 
+    @pytest.mark.parametrize("held", [True, False])
+    async def test_miner_hold_is_a_field_of_its_own(self, aiohttp_client, held):
+        data = {"shares": [], "workers": [], "global_sync": True, "miner_held": held}
+        sm = StateManager(db_path=":memory:")
+        cli = await aiohttp_client(create_app(sm, data))
+        state = await (await cli.get("/api/state")).json()
+        sm.close()
+        assert state["syncing"] is True
+        assert state["miner_held"] is held
+
     async def test_state_error_is_sanitized_json(self, aiohttp_client, app_data):
         # A state manager whose get_history blows up forces the except branch -> JSON 500.
         bad_sm = MagicMock()
@@ -95,5 +105,26 @@ class TestStateApi:
         assert resp.status == 500
         body = await resp.json()
         assert "error" in body
-        assert "SECRET internal detail" not in str(body)  # no leak
-        assert "X-Frame-Options" in resp.headers  # headers still applied
+        assert "SECRET internal detail" not in str(body)
+        assert "X-Frame-Options" in resp.headers
+
+
+async def test_state_exposes_pool_suggestion_without_changing_tier(aiohttp_client):
+    import time
+
+    sm = StateManager(db_path=":memory:")
+    now = time.time()
+    sm.state["hashrate_history"] = [
+        {"timestamp": now - 86401, "v": 5000},
+        {"timestamp": now, "v": 5000},
+    ]
+    data = {"p2pool": {"type": "Main"}}
+    cli = await aiohttp_client(create_app(sm, data))
+    body = await (await cli.get("/api/state")).json()
+    assert body["pool_tier_suggestion"] == {
+        "tier": "nano",
+        "hashrate_24h": 5000,
+        "provisional": True,
+    }
+    assert data["p2pool"]["type"] == "Main"
+    sm.close()

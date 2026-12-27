@@ -189,14 +189,14 @@ render_local_miner_config() {
     local dir
     dir=$(rigforge_dir)
     if [ "$(config_get .local_miner.enabled 2>/dev/null || echo false)" != "true" ]; then
-        rm -f "$dir/config.json"
+        remove_local_miner_config "$dir"
         return 0
     fi
     if local_miner_hugepages_blocked; then
         # Same treatment as switched off (#1103): a reduced-RAM box cannot also fit a co-located
         # miner without double-counting the stack's own reservation. provision_local_miner is
         # the one that warns the operator; this only keeps the derived file from existing.
-        rm -f "$dir/config.json"
+        remove_local_miner_config "$dir"
         return 0
     fi
     if [ ! -d "$dir" ]; then
@@ -207,11 +207,7 @@ render_local_miner_config() {
     port=$(stratum_port_effective)
     secret=$(env_get PROXY_STRATUM_PASSWORD 2>/dev/null || true)
     ceiling=$(local_miner_pool_ceiling_mb "$dir")
-    jq -n --arg url "127.0.0.1:$port" --arg pass "$secret" --argjson reserve "$(($(hugepages_decision_pages) * 2))" \
-        --argjson ceiling "$ceiling" \
-        '{pools: [({url: $url} + (if $pass != "" then {pass: $pass} else {} end))], hugepages_reserve_extra_mb: $reserve}
-         + (if $ceiling > 0 then {hugepages_pool_ceiling_mb: $ceiling} else {} end)' \
-        >"$dir/config.json"
+    write_local_miner_config "$dir" "$port" "$secret" "$ceiling" || return 1
     log "Local miner config rendered to $dir/config.json (pool 127.0.0.1:$port)."
 }
 
@@ -267,7 +263,7 @@ provision_local_miner() {
         systemctl stop xmrig.service >/dev/null 2>&1 || true
         return 0
     fi
-    [ -f "$dir/config.json" ] || render_local_miner_config
+    render_local_miner_config
     if rigforge_setup_run; then
         log "Local miner is up — it appears in the dashboard's Workers view."
     else
@@ -398,6 +394,7 @@ provision_rig_miner() {
     # function is called BARE from the boot path (pithead-boot -> `pithead local-miner`, errexit
     # armed) but under `|| true` from the wizard — a failure inside it passed first boot and
     # killed every boot after, which is the one signature a full gate is needed to see.
+    (reconcile_rig_hostname) || warn "Could not apply the rig's name as this machine's hostname."
     rig_minimize_writes || true
     render_rig_miner_config || return 1
     if rigforge_setup_run; then

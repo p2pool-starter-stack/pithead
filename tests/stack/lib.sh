@@ -46,18 +46,16 @@ if [ "$(uname -s)" = "Darwin" ] && [ "${PITHEAD_UNTRUSTED_MACOS_RUN:-0}" != "1" 
     exit 1
 fi
 
-# The operator's PITHEAD_* knobs must not reach the assertions (#1922). Scripts the suite SOURCES read
-# them at source time -- release.sh:52-53 sets REGISTRY/IMAGE_PREFIX before any function runs -- so a
-# test that asserts a default was really asserting whatever the caller exported. That made release.sh's
-# own blocking `make test` gate red exactly when release.sh was used the way its PITHEAD_REGISTRY knob
-# documents: a LAN-registry RC cut. Derived from the live environment rather than a hand-kept list, so a
-# knob added to release.sh tomorrow is scrubbed without touching this line. A test that WANTS a knob set
-# assigns it in its own subshell, which still works. PITHEAD_UNTRUSTED_MACOS_RUN is kept: it is the
-# operator's answer to the refusal above, and run.sh re-sources this file in nested `bash` (#1330).
 for _knob in $(compgen -e -X '!PITHEAD_*'); do
-    [ "$_knob" = PITHEAD_UNTRUSTED_MACOS_RUN ] || unset "$_knob"
+    case "$_knob" in
+    PITHEAD_UNTRUSTED_MACOS_RUN | PITHEAD_TEST_IMPL) ;;
+    *) unset "$_knob" ;;
+    esac
 done
 unset _knob
+if [ -n "${PITHEAD_TEST_IMPL:-}" ]; then
+    export PITHEAD_IMPL="$PITHEAD_TEST_IMPL"
+fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 STACK="$ROOT/pithead"
@@ -194,6 +192,11 @@ echo "[docker] $*" >> "${DOCKER_LOG:-/dev/null}"
 case "$*" in
   "compose version"|"info") exit 0 ;;
   "exec tor test -f "*) exit 0 ;;
+  "compose ps -a -q "*) echo "stub-${*: -1}" ;;
+  "inspect --format "*" stub-"*) echo "running healthy 60 30 3" ;;
+  "inspect tor --format {{.State.Health.Status}}") echo "${TOR_HEALTH:-healthy}" ;;
+  "inspect monerod --format {{.State.Running}}") echo "${MONEROD_RUNNING:-true}" ;;
+  "inspect tari --format {{.State.Running}}") echo "${TARI_RUNNING-true}" ;;
   "exec tor cat /var/lib/tor/monero/hostname") echo "mona.onion" ;;
   "exec tor cat /var/lib/tor/tari/hostname")   echo "taria.onion" ;;
   "exec tor cat /var/lib/tor/p2pool/hostname") echo "p2pa.onion" ;;
@@ -218,12 +221,15 @@ case "$*" in
       echo "-A DOCKER-USER -p tcp -m tcp --dport $port -m conntrack --ctstate NEW -m comment --comment pithead-lan-guard -j PITHEAD-LAN"
     done ;;
   'iptables -S FORWARD') echo '-A FORWARD -j DOCKER-USER' ;;
+  # Drain piped input like the real command, so a writer under pipefail never takes SIGPIPE.
+  iptables-restore* | ip6tables-restore* | 'nft -f -'* | tee\ * | chpasswd*) cat >/dev/null ;;
 esac
 exit 0
 EOF
     printf '#!/usr/bin/env bash\nexit 0\n' >"$bin/iptables"
     printf '#!/usr/bin/env bash\ncat >/dev/null\n' >"$bin/iptables-restore"
     chmod +x "$bin/docker" "$bin/sudo" "$bin/iptables" "$bin/iptables-restore"
+    ! command -v python3 >/dev/null 2>&1 || install -m 755 "$ROOT/tests/stack/fixtures/python3-shim" "$bin/python3"
 }
 
 # --- shared test fixtures hoisted from run.sh (#1105 Phase 1, module 1b), verbatim ---------
@@ -238,6 +244,7 @@ EOF
 # project publishes a stable integrated donation address. The checksum-INVALID primary is the KVM
 # harness wallet that slipped the shape-only gate and crash-looped a provisioned appliance.
 VALID_PRIMARY="48edfHu7V9Z84YzzMa6fUueoELZ9ZRXq9VetWzYGzKt52XU5xvqgzYnDK9URnRoJMk1j8nLwEVsaSWJ4fhdUyZijBGUicoD"
+CFG_VECTOR_XMR="$VALID_PRIMARY"
 VALID_SUBADDR="888tNkZrPN6JsEgekjMnABU4TBzc2Dt29EPAvkRxbANsAnjyPbb3iQ1YBRk1UXcdRsiKc9dhwMVgN5S9cQUiyoogDavup3H"
 VALID_INTEGRATED="4JMJg6ic6R584YzzMa6fUueoELZ9ZRXq9VetWzYGzKt52XU5xvqgzYnDK9URnRoJMk1j8nLwEVsaSWJ4fhdUyZijGDpDGTWtLM516v46mB"
 
@@ -305,9 +312,6 @@ write_unreachable_docker() { # <bin-dir> — docker present, daemon down: the "c
 file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null; }
 file_uid() { stat -c %u "$1" 2>/dev/null || stat -f %u "$1" 2>/dev/null; }
 
-# The config-validation/black-box sandbox: builds $V, defines seed_env and the reference
-# $WALLET. Body is the verbatim block run.sh built inline (indentation left untouched so the
-# seed_env heredoc keeps its column-0 terminator).
 build_val_sandbox() {
     V="$SANDBOX/val"
     mkdir -p "$V/build/tari" "$V/dashboard"
@@ -327,23 +331,10 @@ DEPLOYMENT_COMPLETED=true
 COMPOSE_PROFILES=local_node
 EOF
     }
-    # Defaulted, not assigned outright, so a domain file that set its own WALLET before calling
-    # this keeps it. See build_control_sandbox for why both builders default it (#1305).
-    WALLET="${WALLET:-$VALID_PRIMARY}" # checksum-valid mainnet primary (the XMRig donation address) — #250 gates the type, #829 the checksum
 }
 
 # The control-channel sandbox: builds $C, defines CTRL_LOG, seed_control_env, control_config.
 build_control_sandbox() {
-    # control_config() below reads $WALLET, but $WALLET was only ever assigned by
-    # build_val_sandbox(). The two calls have always landed in ONE process with val running first,
-    # so control worked by accident of ordering — first inside run.sh, and now across the domain
-    # files run.sh sources. (No file or distance named on purpose: #1105 keeps moving both, and a
-    # location nobody re-measures is how a comment starts lying.) A domain file
-    # that calls this builder without val — or any section that crosses a process boundary into a
-    # bash-invoked file — would abort on an unbound variable under `set -u`. Defaulting it here
-    # makes this builder self-contained and retires the whole class (#1305); it fails loud rather
-    # than writing a broken config.json, but it should not fail at all.
-    WALLET="${WALLET:-$VALID_PRIMARY}"
     C="$SANDBOX/control"
     mkdir -p "$C/build/tari" "$C/dashboard" \
         "$C/data/monero" "$C/data/tari" "$C/data/p2pool/stats" "$C/data/tor" "$C/data/dashboard"
@@ -370,10 +361,10 @@ EOF
     }
     control_config() { # <pool> [extra dashboard keys...] -> writes $C/config.json
         printf '{ "monero":{"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"},
-              "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"%s"},
+              "tari":{"mode":"local","wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"%s"}, "profile":"balance",
               "dashboard":{"secure":true,"host":"box.lan",
                            "auth":{"username":"admin","password":"a control passphrase"},
-                           "control":{"enabled":true}} }\n' "$WALLET" "$1" >"$C/config.json"
+                           "control":{"enabled":true}} }\n' "$CFG_VECTOR_XMR" "$1" >"$C/config.json"
     }
 }
 
@@ -386,4 +377,5 @@ run_wizard() {
     wizard_ask_core
     wizard_ask_shape
     wizard_write_config
+    wizard_print_pointer
 }

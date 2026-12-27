@@ -56,15 +56,13 @@ assert_contains "skip still names --remote-monero-host" "$SKIP_REASON" "--remote
 
 echo "== run.sh refuses a host:port string for --remote-monero-host (#1491) =="
 
-# Assert the REASON, not the exit code: run.sh also exits non-zero for "no --host/--local", so an
-# rc-only case passes whether or not the host:port guard exists at all.
 out=$(bash "$HERE/../run.sh" --remote-monero-host 10.0.0.5:18081 2>&1)
 assert_rc "host:port is refused" "$?" "2"
-assert_contains "refusal explains the bare-host rule" "$out" "BARE host or IP"
+assert_contains "refusal explains the bare-host rule" "$out" "BARE private IP address"
 
 out=$(bash "$HERE/../run.sh" --remote-monero-host 'node;echo INJECTED' --local 2>&1)
 assert_rc "Monero shell payload is refused before rendering" "$?" "2"
-assert_contains "Monero refusal names the host grammar" "$out" "unsupported characters"
+assert_contains "Monero refusal names the host grammar" "$out" "unsupported characters. Use the node's private IPv4 address"
 
 out=$(bash "$HERE/../run.sh" --remote-tari-host 'node"|.network.subnet="INJECTED' --local 2>&1)
 assert_rc "Tari jq payload is refused before rendering" "$?" "2"

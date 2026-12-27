@@ -39,44 +39,18 @@
 # media-only set below remains outside all of it: no browser approval makes one of those changes
 # committable. Echoes a reason on refusal.
 
-# The direct-commit env keys: bounded operational tuning that needs neither APPLY nor the approval
-# envelope. Every other schema-backed value falls through to confirmation, including the
-# WALLET_CHANGED and CLEARNET_EXPOSED tamper alarms (#2367), which are left off this list so that
-# silencing one always needs the typed APPLY and envelope. Space-separated exact env-key names.
-#
-# NOTE (2026-08 audit): TELEGRAM_EVENT_RAFFLE_WIN was missing from this list for a while — the one
-# event toggle out of step with its 24 siblings, all otherwise editable. If you add a new event
-# toggle, list it here AND in control_service.EDITABLE_ENV_KEY_PATHS (dashboard) — the drift
-# guard only catches a mismatch between the two, not an omission from both.
 CONTROL_DASHBOARD_EDITABLE_KEYS='P2POOL_FLAGS P2POOL_PORT
     XVB_ENABLED XVB_DONATION_LEVEL TARI_REQUIRED DASHBOARD_FAIL_CLOSED
     DASHBOARD_CHECK_UPDATES DASHBOARD_TZ
     MONERO_MEM_LIMIT TARI_MEM_LIMIT MONERO_PREP_THREADS
     HASHRATE_DROP_THRESHOLD_PCT HASHRATE_DROP_MINUTES TELEGRAM_DAILY_SUMMARY_TIME
-    TELEGRAM_EVENT_NODE_DOWN TELEGRAM_EVENT_NODE_RECOVERED
-    TELEGRAM_EVENT_WORKER_OFFLINE TELEGRAM_EVENT_WORKER_RECOVERED
-    TELEGRAM_EVENT_WORKER_JOINED TELEGRAM_EVENT_WORKER_LEFT
-    TELEGRAM_EVENT_SYNC_FINISHED TELEGRAM_EVENT_DISK_SPACE
-    TELEGRAM_EVENT_DB_UNHEALTHY TELEGRAM_EVENT_DB_RESET TELEGRAM_EVENT_XVB_NO_SHARE
-    TELEGRAM_EVENT_XVB_REGISTRATION TELEGRAM_EVENT_NEW_RELEASE
-    TELEGRAM_EVENT_STACK_ONLINE TELEGRAM_EVENT_DAILY_SUMMARY
-    TELEGRAM_EVENT_HASHRATE_LOW TELEGRAM_EVENT_HASHRATE_LOSS
-    TELEGRAM_EVENT_HUGEPAGES TELEGRAM_EVENT_LOW_RAM
-    TELEGRAM_EVENT_HIGH_REJECT_RATE TELEGRAM_EVENT_BLOCK_FOUND
-    TELEGRAM_EVENT_PAYOUT_FOUND TELEGRAM_EVENT_PAYOUT_CONFIRMED TELEGRAM_EVENT_CONTAINER_UNHEALTHY
-    TELEGRAM_EVENT_RAFFLE_WIN'
+    TELEGRAM_LEVEL'
 
-# Explicit confirm keys (#719) tell the form which existing operational fields need APPLY and retain
-# their direction-specific preview copy. Unlisted schema-backed values receive the same treatment
-# dynamically at preview and commit. Node endpoints and the node RPC login (#2368) also run the
-# host-side reachability/authentication preflight; data
-# directories keep the tighter destination allowlist. COMPOSE_PROFILES and its Tor node subset
-# ride with tari.mode; test-control-editable-allowlist.sh pins the rendered token set.
-CONTROL_DASHBOARD_CONFIRM_KEYS='MONERO_DATA_DIR TARI_DATA_DIR P2POOL_DATA_DIR TOR_DATA_DIR DASHBOARD_DATA_DIR
+CONTROL_DASHBOARD_CONFIRM_KEYS='PITHEAD_PROFILE MONERO_DATA_DIR TARI_DATA_DIR P2POOL_DATA_DIR TOR_DATA_DIR DASHBOARD_DATA_DIR
     STRATUM_PORT MONERO_CLEARNET_SYNC TARI_CLEARNET_SYNC MONERO_PRUNE
     MONERO_OUT_PEERS TARI_MODE COMPOSE_PROFILES TOR_COMPOSE_PROFILES
     MONERO_NODE_HOST MONERO_RPC_PORT MONERO_ZMQ_PORT TARI_GRPC_ADDRESS
-    MONERO_NODE_USERNAME MONERO_NODE_PASSWORD'
+    MONERO_NODE_USERNAME MONERO_NODE_PASSWORD MONERO_BACKUP_NODES P2POOL_BACKUP_ARGS_B64'
 
 # The approval-gated editable set (2026-09-13 perimeter audit): env keys the dashboard MAY commit behind the typed
 # approval envelope. This is the NARROWEST of the three tiers and the one to be most suspicious of,
@@ -84,16 +58,6 @@ CONTROL_DASHBOARD_CONFIRM_KEYS='MONERO_DATA_DIR TARI_DATA_DIR P2POOL_DATA_DIR TO
 # It exists at all because #1978's "every leaf has a route" is a real goal for an appliance with no
 # host shell; what the 2026-09-13 perimeter audit removed is the "everything not otherwise listed" rule that silently swept
 # the entire security perimeter into it once #2076 took the second identity away.
-#
-# Today it is two BOOLEAN toggles on a channel that cannot move value or reach a credential, plus
-# HOST_IP. The Telegram toggles switch a channel #2076 made READ-ONLY, so neither can be used to
-# commit anything, and both are instantly reversible by the same route. HOST_IP is the validated
-# dashboard.host: changing it remints the local certificate and changes the machine's mDNS
-# identity, so it requires the same envelope. The two tamper alarms on that channel are NOT here:
-# silencing one is how a wallet swap goes unnoticed, so they take the stricter unlisted route
-# (typed APPLY and the envelope, with a DEST row naming what stops alerting, #2367).
-# TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID take that route too — repointing the alarm is silencing
-# it by another name.
 #
 # XVB_STANDBY_SOURCE was in a draft of this list, picked off an enumeration of what the old
 # "everything else" tier had swept up. It is a URL — the primary dashboard's /api/xvb-standby
@@ -106,17 +70,12 @@ CONTROL_DASHBOARD_CONFIRM_KEYS='MONERO_DATA_DIR TARI_DATA_DIR P2POOL_DATA_DIR TO
 # The env row is not generally committable: control_worker_append (42-control-approval-helpers.sh)
 # allows only a typed, SSRF-checked append and 43- admits that row only for such an append.
 # dashboard.energy.price_feed and local_miner.enabled render no env row; 43- checks them by path.
-# Mirrored on the dashboard side by config_operations.APPROVAL_PATHS and drift-guarded like the two
-# lists above; a key added here without its path there is invisible in the editor, and a path added
-# there without its key here is offered to the operator and then refused host-side.
-# Space-separated exact env-key names.
-CONTROL_DASHBOARD_APPROVAL_KEYS='TELEGRAM_ENABLED TELEGRAM_COMMANDS_ENABLED HOST_IP'
+CONTROL_DASHBOARD_APPROVAL_KEYS='TELEGRAM_COMMANDS_ENABLED HOST_IP'
 
-# Config-path distinctions hidden inside a direct env row. P2POOL_FLAGS also carries p2pool.pool,
-# which remains ordinary, so the host checks p2pool.clearnet separately. Inactive remote-node
-# fields produce no env row, but keep the same CONFIRM-only contract as active node endpoints.
 CONTROL_DASHBOARD_APPROVAL_PATHS='p2pool.clearnet'
-CONTROL_DASHBOARD_CONFIRM_PATHS='monero.remote.host
+CONTROL_DASHBOARD_CONFIRM_PATHS='profile
+monero.backup_nodes
+monero.remote.host
 monero.remote.rpc_port
 monero.remote.zmq_port
 tari.remote.host
@@ -132,7 +91,7 @@ control_committable_re() {
 # approval gate cannot forget the login when only a credential changes. Every key here must also be
 # confirm-gated; the probe itself no-ops for a local chain.
 CONTROL_NODE_PREFLIGHT_KEYS='MONERO_NODE_HOST MONERO_RPC_PORT MONERO_ZMQ_PORT
-    MONERO_NODE_USERNAME MONERO_NODE_PASSWORD TARI_GRPC_ADDRESS'
+    MONERO_NODE_USERNAME MONERO_NODE_PASSWORD TARI_GRPC_ADDRESS MONERO_BACKUP_NODES P2POOL_BACKUP_ARGS_B64'
 
 # Physical-presence-only configuration, matching pithead-media-config's never-approve boundary:
 # only the retired SSH settings. Exact dotted paths/prefixes, space separated. Checked against

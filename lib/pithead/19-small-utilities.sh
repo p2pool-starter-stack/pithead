@@ -91,18 +91,12 @@ normalize_bool() {
     esac
 }
 
-# Read a JSON boolean from $CONFIG_FILE honouring an explicit `false`. jq's `//` treats `false` (not
-# just `null`) as empty, so `<path> // true` silently coerces a configured false back to the default —
-# we null-check instead. Args: <jq-path-expr> <default:true|false>. Pure given $CONFIG_FILE so it
-# unit-tests in isolation (#294 — this bug had broken the #270 firewall opt-out and xvb.tor=false).
-# An optional third argument reads a staged config without changing the process-wide CONFIG_FILE.
 config_bool() {
-    jq -r "if $1 == null then $2 else $1 end" "${3:-$CONFIG_FILE}"
+    local fallback
+    fallback=$(profile_default "${1#.}" "$2" "${3:-$CONFIG_FILE}") || return 1
+    jq -r "if $1 == null then $fallback else $1 end" "${3:-$CONFIG_FILE}"
 }
 
-# Monero pruning as the .env-style flag the dashboard reads: 1 (on) / 0 (off). Pruning is on
-# unless config explicitly sets monero.prune:false — via config_bool so that explicit false is
-# honoured, not coerced (#294). Tolerates a missing/unreadable config (defaults to pruned).
 monero_prune_flag() {
     [ "$(config_bool '.monero.prune' true 2>/dev/null || echo true)" = "true" ] && echo 1 || echo 0
 }
@@ -136,17 +130,12 @@ env_changed_keys() {
 # without pithead just gets the empty fallbacks (badge shows a generic dev marker). The release
 # pipeline additionally sets PITHEAD_RELEASE=1 so the badge shows the clean vX.Y.Z.
 export_build_provenance() {
-    local commit=""
     export PITHEAD_VERSION="" PITHEAD_GIT_COMMIT="" PITHEAD_GIT_BRANCH=""
     [ -f VERSION ] && PITHEAD_VERSION="$(tr -d ' \t\r\n' <VERSION 2>/dev/null || true)"
-    if git rev-parse --git-dir >/dev/null 2>&1; then
-        commit="$(git rev-parse --short HEAD 2>/dev/null || true)"
-        PITHEAD_GIT_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
-        if [ -n "$commit" ] && ! git diff --quiet HEAD 2>/dev/null; then
-            commit="${commit}-dirty"
-        fi
-        PITHEAD_GIT_COMMIT="$commit"
-    fi
+    case "${1:-}" in
+    version | -V | --version | egress-status | lan-guard-check) ;;
+    *) export_git_provenance ;;
+    esac
 
     # Image coordinates for docker-compose's `image:` refs (#44). A source checkout (build/ present)
     # builds the first-party images locally and tags them `:dev`; a release install (no build/, just
@@ -159,6 +148,19 @@ export_build_provenance() {
         STACK_VERSION="v$PITHEAD_VERSION"
     else
         STACK_VERSION="dev"
+    fi
+}
+
+export_git_provenance() {
+    local commit=""
+    export PITHEAD_GIT_COMMIT="" PITHEAD_GIT_BRANCH=""
+    if git rev-parse --git-dir >/dev/null 2>&1; then
+        commit="$(git rev-parse --short HEAD 2>/dev/null || true)"
+        PITHEAD_GIT_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+        if [ -n "$commit" ] && ! git diff --quiet HEAD 2>/dev/null; then
+            commit="${commit}-dirty"
+        fi
+        PITHEAD_GIT_COMMIT="$commit"
     fi
 }
 
@@ -177,7 +179,7 @@ require_deployed() {
 # True for a system, home, or bare mount root that must never become a recursive data-operation
 # target. Kept separate so the dashboard's narrower destination allowlist uses the exact same floor.
 _data_dir_is_broad_root() {
-    local d="$1" rest
+    local d="${1%/}" rest
     case "$d" in
     "" | / | // | /. | /root | /home | /etc | /usr | /var | /var/lib | /opt | /srv | /mnt | /media | /tmp | /bin | /sbin | /lib | /lib64 | /boot | /dev | /proc | /sys | /Users | /Applications | "${HOME:-/root}" | "/home/$REAL_USER" | "/Users/$REAL_USER")
         return 0
@@ -234,6 +236,28 @@ safe_sed() {
     else
         sed -i "$pattern" "$file"
     fi
+}
+
+install_file() {
+    local tmp mode="${3:-600}"
+    tmp=$(mktemp "${2}.pithead.XXXXXXXXXX") || return 1
+    if cp -- "$1" "$tmp" && chmod "$mode" "$tmp" && mv -f -- "$tmp" "$2"; then
+        return 0
+    fi
+    rm -f -- "$tmp"
+    return 1
+}
+
+sudo_install_file() {
+    local tmp
+    tmp=$(sudo mktemp "${2}.pithead.XXXXXXXXXX") || return 1
+    if sudo cp -- "$1" "$tmp" && sudo chmod "$3" "$tmp" &&
+        { [ -z "${4:-}" ] || sudo chown -- "$4" "$tmp"; } &&
+        sudo mv -f -- "$tmp" "$2"; then
+        return 0
+    fi
+    sudo rm -f -- "$tmp"
+    return 1
 }
 
 # Like safe_sed, but with sudo — for editing root-owned system files such as /etc/default/grub.

@@ -25,6 +25,7 @@ source "$HERE/lib.sh" || exit $?
 # shellcheck source=tests/integration/scenarios.sh
 source "$HERE/scenarios.sh" || exit $?
 source "$HERE/lib/rigforge-apply-settle.sh" || exit $?
+source "$HERE/lib/backup-prune.sh" || exit $?
 # shellcheck source=tests/integration/lib/rig-key-ledger.sh
 source "$HERE/lib/rig-key-ledger.sh" || exit $? # must precede any module that marks a write (#1379)
 # shellcheck source=tests/integration/lib/rigforge-writable-keys.sh
@@ -40,6 +41,8 @@ source "$HERE/lib/zmq-probe.sh" || exit $?
 source "$HERE/lib/zmq-block.sh" || exit $?
 # shellcheck source=tests/integration/lib/mergemine-probe.sh
 source "$HERE/lib/mergemine-probe.sh" || exit $?
+# shellcheck source=tests/integration/lib/post-op-invariants.sh
+source "$HERE/lib/post-op-invariants.sh" || exit $?
 # shellcheck source=tests/integration/lib/hugepage-probe.sh
 source "$HERE/lib/hugepage-probe.sh" || exit $?
 
@@ -54,12 +57,17 @@ ONLY_SCENARIO=""
 CHECK_ONLY=0
 READINESS=0
 RUN_LIFECYCLE=0
+RUN_RESET_DASHBOARD=0
 RUN_FAULTS=0
+FAULT_SSH=0
+FAULT_SSH_DEST=""
 RUN_AUTH_FAIL_CLOSED=0
+RUN_SVC_RESTART=0
 RUN_HARDENING=0
 RUN_ROTATE_ONION=0
 RUN_RIGFORGE=0
 RUN_RIGFORGE_CONTROL=0
+RUN_FAILOVER_VIEW=0
 RUN_SUBNET=0
 RUN_ROTATE_SECRETS=0
 RUN_IMAGE_UPGRADE=0
@@ -76,7 +84,10 @@ RIG_NAME=""
 RIGFORGE_BOOTSTRAP_VERSION=""
 RIG_CONTROL_PORT="8082"
 SAFETY_BACKUP=0
+BACKUP_ONLY=0
 SAFETY_ARCHIVE=""
+RESET_DASHBOARD_DECOY_DASHBOARD=""
+RESET_DASHBOARD_DECOY_P2POOL=""
 SAFETY_RESTORE_FAILED=0
 SAFETY_RESTORE_FAIL_REASON=""
 _SAFETY_RESTORE_ARMED=0
@@ -97,6 +108,8 @@ BASELINE_SECRET_FP=""
 BASELINE_EXACT_SECRET_FP=""
 
 INTEGRATION_RUN_SUITE=1
+# shellcheck source=tests/integration/lib/run-usage.sh
+source "$HERE/lib/run-usage.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-cli.sh
 source "$HERE/lib/run-cli.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-matrix.sh
@@ -125,16 +138,26 @@ source "$HERE/lib/run-connection-announcements.sh" || exit $?
 source "$HERE/lib/run-reset-restore.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-pool-preview.sh
 source "$HERE/lib/run-pool-preview.sh" || exit $?
+# shellcheck source=tests/integration/lib/run-support-bundle.sh
+source "$HERE/lib/run-support-bundle.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-lifecycle.sh
 source "$HERE/lib/run-lifecycle.sh" || exit $?
+# shellcheck source=tests/integration/lib/run-reset-dashboard.sh
+source "$HERE/lib/run-reset-dashboard.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-rotate-secrets.sh
 source "$HERE/lib/run-rotate-secrets.sh" || exit $?
+# shellcheck source=tests/integration/lib/run-monero-backups.sh
+source "$HERE/lib/run-monero-backups.sh" || exit $?
+# shellcheck source=tests/integration/lib/run-fault-helpers.sh
+source "$HERE/lib/run-fault-helpers.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-faults.sh
 source "$HERE/lib/run-faults.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-pool-sync-fault.sh
 source "$HERE/lib/run-pool-sync-fault.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-tor-probe-fault.sh
 source "$HERE/lib/run-tor-probe-fault.sh" || exit $?
+# shellcheck source=tests/integration/lib/run-pool-peer-loss.sh
+source "$HERE/lib/run-pool-peer-loss.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-egress-status.sh
 source "$HERE/lib/run-egress-status.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-webhook-validation.sh
@@ -144,8 +167,14 @@ source "$HERE/lib/run-auth-probe.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-hardening.sh
 source "$HERE/lib/run-hardening.sh" || exit $?
 source "$HERE/lib/run-tari-off-preview.sh" || exit $?
+# shellcheck source=tests/integration/lib/run-stack-actions.sh
+source "$HERE/lib/run-stack-actions.sh" || exit $?
+# shellcheck source=tests/integration/lib/run-svc-restart.sh
+source "$HERE/lib/run-svc-restart.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-rotate-onion.sh
 source "$HERE/lib/run-rotate-onion.sh" || exit $?
+# shellcheck source=tests/integration/lib/tor-lifecycle-receipts.sh
+source "$HERE/lib/tor-lifecycle-receipts.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-safety.sh
 source "$HERE/lib/run-safety.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-rigforge.sh
@@ -166,6 +195,8 @@ source "$HERE/lib/run-tari-stranded.sh" || exit $?
 source "$HERE/lib/run-monero-stranded.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-mergemine-localnet.sh
 source "$HERE/lib/run-mergemine-localnet.sh" || exit $?
+# shellcheck source=tests/integration/lib/run-failover-view.sh
+source "$HERE/lib/run-failover-view.sh" || exit $?
 # --- Main -------------------------------------------------------------------
 
 main() {
@@ -218,7 +249,18 @@ main() {
     fi
 
     # Optional rollback net for the destructive phases that follow.
+    [ "$BACKUP_ONLY" != 1 ] || arm_safety_abort_restore
     if ! safety_backup; then
+        summary
+        return
+    fi
+    if [ "$BACKUP_ONLY" = 1 ]; then
+        safety_cleanup || {
+            summary
+            return
+        }
+        SAFETY_ARCHIVE=""
+        it_pass "backup-only selection completed; scenarios and lifecycle operations excluded"
         summary
         return
     fi
@@ -273,21 +315,24 @@ main() {
     local lifecycle_ok=1 _gated
     LIFECYCLE_STACK_INTACT=0
     if [ "$rig_control_ok" != 1 ]; then
-        for _gated in LIFECYCLE:lifecycle ROTATE_SECRETS:rotate-secrets FAULTS:fault-injection AUTH_FAIL_CLOSED:auth-fail-closed HARDENING:hardening ROTATE_ONION:rotate-onion \
+        for _gated in LIFECYCLE:lifecycle RESET_DASHBOARD:reset-dashboard ROTATE_SECRETS:rotate-secrets FAULTS:fault-injection AUTH_FAIL_CLOSED:auth-fail-closed SVC_RESTART:svc-restart HARDENING:hardening ROTATE_ONION:rotate-onion \
             XVB_ROUTING:xvb-routing ALERT_EGRESS:alert-egress MERGEMINE_SUBMIT:mergemine-submit TARI_STRANDED:tari-stranded MONERO_STRANDED:monero-stranded \
-            MERGEMINE_LOCALNET:mergemine-localnet SUBNET:subnet; do
+            MERGEMINE_LOCALNET:mergemine-localnet FAILOVER_VIEW:failover-view SUBNET:subnet; do
             local _flag="RUN_${_gated%%:*}"
             [ "${!_flag}" = 1 ] && it_skip_phase "${_gated#*:}" "the rigforge-control phase failed, so the rig is not back on its baseline"
         done
     fi
     [ "$rig_control_ok" = 1 ] && [ "$RUN_SUBNET" = "1" ] && run_subnet_scenario
     if [ "$rig_control_ok" = 1 ] && [ "$RUN_LIFECYCLE" = "1" ]; then
+        local lifecycle_fails="$IT_FAIL"
         run_p2pool_preview || lifecycle_ok=0
         run_lifecycle || lifecycle_ok=0
+        [ "$lifecycle_ok" = 1 ] || [ "$IT_FAIL" -gt "$lifecycle_fails" ] ||
+            it_fail "lifecycle phase stopped${IT_LC_STEP:+ at $IT_LC_STEP} without recording a failure" "the rows above show how far it got"
     fi
     if [ "$rig_control_ok" = 1 ] && [ "$RUN_FAULTS" = "1" ]; then
         if [ "$lifecycle_ok" = 1 ] || [ "$LIFECYCLE_STACK_INTACT" = 1 ]; then
-            if ! run_fault_injection; then
+            if ! run_fault_injection_maybe; then
                 SAFETY_RESTORE_FAILED=1
                 it_fail "fault phase storage verified before continuing" "ENOSPC cleanup unverified; retain the safety archive for operator recovery"
                 hugepages_finish
@@ -298,8 +343,10 @@ main() {
             it_skip_phase "fault-injection" "the lifecycle phase failed, so there is no healthy stack to inject faults into (#2501)"
         fi
     fi # fault-injection gate
+    [ "$rig_control_ok" = 1 ] && [ "$RUN_RESET_DASHBOARD" = "1" ] && run_reset_dashboard
     [ "$rig_control_ok" = 1 ] && [ "$RUN_ROTATE_SECRETS" = "1" ] && run_rotate_secrets
     [ "$rig_control_ok" = 1 ] && [ "$RUN_AUTH_FAIL_CLOSED" = "1" ] && run_auth_fail_closed
+    [ "$rig_control_ok" = 1 ] && [ "$RUN_SVC_RESTART" = "1" ] && run_svc_restart
     [ "$rig_control_ok" = 1 ] && [ "$RUN_HARDENING" = "1" ] && run_hardening
     [ "$rig_control_ok" = 1 ] && [ "$RUN_ROTATE_ONION" = "1" ] && run_rotate_onion
     [ "$rig_control_ok" = 1 ] && [ "$RUN_XVB_ROUTING" = "1" ] && run_xvb_routing_smoke
@@ -308,6 +355,7 @@ main() {
     [ "$rig_control_ok" = 1 ] && [ "$RUN_TARI_STRANDED" = "1" ] && run_tari_stranded
     [ "$rig_control_ok" = 1 ] && [ "$RUN_MONERO_STRANDED" = "1" ] && run_monero_stranded
     [ "$rig_control_ok" = 1 ] && [ "$RUN_MERGEMINE_LOCALNET" = "1" ] && run_mergemine_localnet
+    [ "$rig_control_ok" = 1 ] && [ "$RUN_FAILOVER_VIEW" = "1" ] && run_failover_view
 
     # An image gate always returns the exact old release and its quiesced writable state. Other runs
     # roll back only on failure, then put config.json back where it started. Drop the archive only

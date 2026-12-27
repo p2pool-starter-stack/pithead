@@ -1,4 +1,6 @@
 # shellcheck shell=bash
+# shellcheck source=tests/os/lib/redact-addr.sh
+source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
 phase_fault() {
     info "phase: fault injection — a brick is disqualifying, not deducted"
@@ -39,8 +41,8 @@ phase_fault() {
         info "fault A$i — destroy mid-write"
         _ssh "nohup sh -c '$(_install_cmd /data/update.bundle)' >/tmp/inst.log 2>&1 &" || true
         sleep 12
-        verdict=$(fault_power_cut "$VM") || {
-            bad "A$i: the power cut did not take — the domain was still up after a minute of virsh destroy, so no boot was judged: $verdict"
+        verdict=$(fault_power_cut) || {
+            bad "A$i: the power cut was not confirmed, so no boot was judged: $verdict"
             return
         }
         sleep 3
@@ -48,10 +50,8 @@ phase_fault() {
             bad "A$i: could not set the console aside before restarting the guest — its boot could not be judged, so the leg stops here"
             return
         }
-        # A start that fails leaves no guest to judge: that is the harness, not a brick (#2746:
-        # jobs 220 and 129 read an A1 console with not one byte after the cut).
-        start_out=$(virsh start "$VM" 2>&1) || {
-            bad "A$i: virsh start failed after the cut, so no boot was judged: $(tr -s '\n' ' ' <<<"$start_out" | cut -c1-200)"
+        start_out=$(vm_start 2>&1) || {
+            bad "A$i: VM start failed after the cut, so no boot was judged: $(tr -s '\n' ' ' <<<"$start_out" | cut -c1-200)"
             return
         }
         # A hard power cycle can hand the guest a NEW DHCP lease; without re-reading it here,
@@ -69,7 +69,7 @@ phase_fault() {
             bad "A$i: $verdict"
             return
         else
-            bad "A$i: BRICKED — $verdict — domain: $(virsh domstate "$VM" --reason 2>&1 | head -1) (disqualifying)"
+            bad "A$i: BRICKED — $verdict — domain: $(vm_state --reason 2>&1 | head -1) (disqualifying)"
             return
         fi
     done
@@ -87,7 +87,7 @@ phase_fault() {
     out=$(_ssh "$(_install_cmd /data/update.bundle) 2>&1") || corrupt_rc=$?
     if printf '%s' "$out" | grep -qi "panic"; then
         bad "C: the updater PANICKED on a corrupt bundle instead of refusing it"
-        info "  $(printf '%s' "$out" | grep -i panic | head -1 | cut -c1-150)"
+        info "  $(printf '%s' "$out" | grep -i panic | os_redact_addr | head -1 | cut -c1-150)"
     elif [ "$corrupt_rc" -eq 0 ]; then
         # The old check only asserted the absence of "panic" — an install that quietly ACCEPTED
         # the tampered bundle read as a pass. The refusal itself is the assertion.
@@ -120,7 +120,7 @@ phase_fault() {
     before=$(_boot_id) || bad "could not read the boot id before the install — a reconnect and a reboot would look alike"
     [ -n "$before" ] || return
     out=$(_ssh "$(_install_and_boot_cmd /data/update.bundle) 2>&1" || true)
-    [ -n "$out" ] && info "install output: $(printf '%s' "$out" | tail -3 | tr '\n' ' ' | cut -c1-160)"
+    [ -n "$out" ] && info "install output: $(printf '%s' "$out" | os_redact_addr | tail -3 | tr '\n' ' ' | cut -c1-160)"
     _wait_new_boot "$before" 300 || {
         bad "guest never returned after installing v2"
         return
@@ -134,8 +134,8 @@ phase_fault() {
     fi
     _ssh "nohup sh -c '$(_commit_cmd)' >/tmp/commit.log 2>&1 &" || true
     sleep 1
-    verdict=$(fault_power_cut "$VM") || {
-        bad "B: the power cut did not take — the domain was still up after a minute of virsh destroy, so no boot was judged: $verdict"
+    verdict=$(fault_power_cut) || {
+        bad "B: the power cut was not confirmed, so no boot was judged: $verdict"
         return
     }
     sleep 3
@@ -143,10 +143,8 @@ phase_fault() {
         bad "B: could not set the console aside before restarting the guest — its boot could not be judged, so the leg stops here"
         return
     }
-    # A start that fails leaves no guest to judge: that is the harness, not a brick (#2746:
-    # jobs 220 and 129 read an A1 console with not one byte after the cut).
-    start_out=$(virsh start "$VM" 2>&1) || {
-        bad "B: virsh start failed after the cut, so no boot was judged: $(tr -s '\n' ' ' <<<"$start_out" | cut -c1-200)"
+    start_out=$(vm_start 2>&1) || {
+        bad "B: VM start failed after the cut, so no boot was judged: $(tr -s '\n' ' ' <<<"$start_out" | cut -c1-200)"
         return
     }
     _wait_dhcp_ip 60 || true # same stale-lease hazard as fault A above
@@ -159,7 +157,7 @@ phase_fault() {
         bad "B: $verdict"
         return
     else
-        bad "B: BRICKED — $verdict — domain: $(virsh domstate "$VM" --reason 2>&1 | head -1) (disqualifying)"
+        bad "B: BRICKED — $verdict — domain: $(vm_state --reason 2>&1 | head -1) (disqualifying)"
         return
     fi
 
@@ -191,8 +189,11 @@ phase_fault() {
         ok "still updatable after fault injection"
     else
         bad "no longer accepts an update after fault injection"
-        printf '%s\n' "$out" | tail -12 | sed 's/^/       /'
+        printf '%s\n' "$out" | os_redact_addr | tail -12 | sed 's/^/       /'
     fi
+
+    info "fault E — recovery-bundle with the stack down (#4038)"
+    phase_fault_recovery_bundle
 
     # Fault D (#2067c, the #1029 class): cut power WHILE a FRESH guest's first boot is loading its
     # baked container images from the archive (lib/pithead/11-baked-images.sh) — the interrupted
@@ -235,8 +236,8 @@ phase_fault() {
         bad "D: the first-boot image load finished before the cut — cannot exercise the interruption"
         return
     fi
-    verdict=$(fault_power_cut "$VM") || {
-        bad "D: the power cut during the image load did not take — the domain was still up after a minute of virsh destroy, so no boot was judged: $verdict"
+    verdict=$(fault_power_cut) || {
+        bad "D: the power cut during the image load was not confirmed, so no boot was judged: $verdict"
         return
     }
     sleep 3
@@ -245,7 +246,7 @@ phase_fault() {
         bad "D: could not set the console aside before restarting the guest — its boot could not be judged, so the leg stops here"
         return
     }
-    virsh start "$VM" >/dev/null 2>&1 || {
+    vm_start >/dev/null 2>&1 || {
         bad "D: could not restore power after the image-load cut"
         return
     }
@@ -276,8 +277,7 @@ phase_fault() {
         elif [ $? -eq 2 ]; then
             bad "D: $verdict"
         else
-            # Narrowing the match makes a red actionable only if it says what the console DID say.
-            bad "D: BRICKED — $verdict — domain: $(virsh domstate "$VM" --reason 2>&1 | head -1) (disqualifying)"
+            bad "D: BRICKED — $verdict — domain: $(vm_state --reason 2>&1 | head -1) (disqualifying)"
         fi
         return
     fi

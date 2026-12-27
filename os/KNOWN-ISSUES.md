@@ -279,7 +279,7 @@ the machine pays in ordinary RAM rather than a restart loop. Only p2pool builds 
 monerod v0.18.5.1 allocates one only when `MONERO_RANDOMX_FULL_MEM` is set or it mines, and the
 stack does neither (#2681).
 
-The reduced pool's 2048 pages are MEASURED (#2685), not derived: a tier4-e2e run samples each
+The reduced pool's 2048 pages are MEASURED (#2685), not derived: an e2e run samples each
 daemon's own `/proc/<pid>/smaps_rollup` every 10 s across a synced local-node scenario, lifecycle
 and auth-fail-closed, and takes the peak — job 1115@701013bb1faaea1a9a337cde16dbe79fbca797d1 measured p2pool at 1305 pages and
 monerod at 129 (an upper bound: its per-thread verification scratchpads scale with the measuring
@@ -287,7 +287,7 @@ bench's own thread count, above a reduced-tier appliance's). Combined peak 1434,
 processes' second-seed caches (a seed switch is roughly every 2.8 days, so a normal run does not
 exercise them), +10% margin, rounded up to the next 512-page step: 2048.
 `tests/integration/lib/hugepage-probe.sh` carries the bound `combined peak + 256 <= REDUCED_PAGES`
-as a standing gate row against this same overlay file, on every tier4-e2e run, and #2486 (p2pool
+as a standing gate row against this same overlay file, on every e2e run, and #2486 (p2pool
 `--light-mode` on this tier, which would remove the dataset) reruns the measurement when it lands.
 Degrades are announced on every console, journaled, and repeated by `doctor` as a WARN — never a
 FAIL, so the A/B commit gate still commits a degraded-but-serving slot. Running before the boot
@@ -382,19 +382,15 @@ not proven.
 
 ## Open
 
-- **Installing to a disk still needs a human (#979).** Pre-seeding (`pithead-token.txt` /
-  `pithead-config.json` on the ESP) covers configuration headlessly and the installer carries
-  both onto the target, so a fleet can be flashed and provisioned from one file. Choosing
-  which disk to erase is deliberately NOT automated — an unattended installer that picks a
-  disk itself will eventually pick the wrong one. A pre-seeded target would need to name the
-  disk by serial, not by `/dev/` path, and that is unbuilt.
 - **Part of the host-CLI surface is still unreachable on the appliance (#786).** The GA
   trio closed the sharpest losses: dashboard backup export (#908), restore at setup
   (#909), and the media config channel (#910) — which also carries the settings the
   dashboard never exposes, so "changing these later means reinstalling" no longer holds.
   The CLI remainder is on the dashboard too now — support bundle, doctor detail, rotations
   (#913). What remains rides the post-GA fast-follows: out-of-band approval at the commit gate
-  (#911) and fleet descriptor editing (#912).
+  (#911). Appliance reboot and clean power-off are available
+  in the lean UI preview's Advanced > Maintenance section (#2384). KVM covers shutdown and a
+  simulated button restart; real firmware's physical power button still needs the manual M17 check.
 - **The manual hardware battery has run once, on a dev image, and is incomplete (#2044).** The
   operator ran it on one physical box on 2026-09-18 and 2026-09-19 against a debug image built
   from `develop` at `1b0da07016`; the per-step results are in the manual release checklist's
@@ -405,11 +401,13 @@ not proven.
   restore after #2364's fix, and the M16 node-endpoint `APPLY`. Open findings from the run: #2351,
   #2367, #2436, #2447. A dev image is not the shipping image: the final image still
   needs the soak (#1652) and pre-publication verification (#1653), which #394's gate list names
-  beside this battery. (M11–M14 are the rig-role steps and stay manual today — see the manual
-  release checklist — because the `rig` KVM phase does not yet prove MSR/hugepages, a dashboard
-  adopt, or a stick-root boot (its share leg, #2063, does now prove an accepted share, against a
-  second guest the battery itself boots as a coordinator); converting what it can is #1886's
-  first gap.)
+  beside this battery. (M11–M14 are the rig-role steps: M12 and M14 are automated on this branch,
+  while M11 and M13 stay partly manual — see the manual release checklist — because the `rig` KVM
+  phase does not yet prove MSR/hugepages, the physical boot half, the Keep-everything reinstall
+  (#3995), or a stick-root-boot wizard return (its share leg, #2063, does now prove an accepted
+  share, against a second guest the battery itself boots as a coordinator, since #3996 with a
+  hashrate floor and fail-closed skips, and since #3994 its adopt leg proves the dashboard adoption
+  and config push); converting what it can is #1886's first gap.)
 - **Secure Boot is unsupported by design (#2187).** [Disable Secure Boot before booting
   the appliance](../docs/appliance.md#2-boot-the-machine-from-the-stick). The KVM battery keeps
   measuring the result: every other guest in `tests/os/run.sh` pins
@@ -442,8 +440,8 @@ not proven.
   the same edit `restore_apply` already makes on the carried-.env door (#1239). Both fixed on this
   branch; unverified until the next run.
 - **The battery's image must be built against a registry that actually has its tags (#2043).**
-  Root-caused: this is the #978 entry below, reached from the battery side. Only the wizard image
-  is baked, so at first boot every other service is a pull of `pithead-<service>:v$(cat VERSION)`
+  Root-caused: this is the #978 entry below, reached from the battery side. Before #978 only the
+  wizard image was baked, so at first boot every other service was a pull of `pithead-<service>:v$(cat VERSION)`
   — and while VERSION leads the last release, those tags exist nowhere public. An image built
   with plain `--ssh` keeps the default registry (`TEST_REGISTRY` needs `PITHEAD_REGISTRY` set
   too), so the wizard submit and `setup` succeed, leg 4 captures a dashboard login, and then no
@@ -464,9 +462,8 @@ not proven.
   A `--phase all` run in a configuration that CAN pass has now been made (2026-09-10, 189/3): the
   four zero-container legs pass and this cause is cleared. What remains failing is tracked as #1956,
   #2050 and #2051.
-- **Only the wizard image is baked in (#978).** The rest of the stack still pulls at
-  provision time, so the plan's "first boot works offline" property is partial: the setup
-  page works without a network, provisioning does not. Baking the full set roughly triples
-  the image and inflates every update bundle — sized deliberately, not forgotten. This is also
-  why the KVM battery needs `PITHEAD_REGISTRY` (#2043): the consequence of the partial bake is
-  that every battery run depends on a registry that can serve the VERSION being tested.
+- **Tari images are pulled at enable time (#978).** The image bakes every always-on service,
+  so default-profile provisioning needs no registry. The opt-in Tari images are still pulled
+  when Tari is turned on, which is a clearnet fetch of `quay.io`; see `docs/privacy.md`. The
+  KVM battery still needs `PITHEAD_REGISTRY` (#2043), because the build bakes the images from a
+  registry that can serve the VERSION being tested.

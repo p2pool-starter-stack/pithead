@@ -20,14 +20,20 @@ setup() {
 setup_confirmed() {
     mutation_lock_acquire setup
 
+    ! is_appliance || load_baked_images
     check_prerequisites
     ensure_config_exists
     ensure_onion_password
-    PITHEAD_CONFIG_SET=1 parse_and_validate_config
+    local restored=0
+    if ! is_deployed && [ "$(env_get MONERO_NODE_HOST)" = "$(jq -r '.monero.remote.host // empty' "$CONFIG_FILE" 2>/dev/null)" ]; then restored=1; fi
+    PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=$restored parse_and_validate_config
     preflight_resources
     check_stratum_exposure setup
     load_preserved_state
     resolve_dashboard_host "interactive"
+    local name_warning
+    name_warning=$(machine_name_warning "${DASHBOARD_HOST:-}" machine)
+    [ -z "$name_warning" ] || warn "$name_warning"
     reconcile_appliance_hostname
     prepare_directories
     render_env
@@ -47,12 +53,13 @@ setup_confirmed() {
     log "Deployment preparation complete!"
     mutation_lock_release
     announce_dashboard_url
+    [ -z "${IN_DASH_PASS:-}" ] || wizard_print_pointer
     if [ "$REBOOT_REQUIRED" = true ]; then
         echo -e "\n${C_YELLOW}[!] ATTENTION: System optimization requires a reboot.${C_RESET}"
         echo "Please run: 'sudo reboot' now."
         echo "After reboot, start the stack with: '$0 up'"
     else
-        prompt_start_stack
-        provision_local_miner || true
+        PITHEAD_DEFER_LOCAL_MINER=1 prompt_start_stack
+        [ "${PITHEAD_DEFER_LOCAL_MINER:-0}" = 1 ] || provision_local_miner || true
     fi
 }

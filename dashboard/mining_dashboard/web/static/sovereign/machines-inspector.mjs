@@ -3,6 +3,8 @@ import { AdoptRigForm } from "../workers/workeradopt.mjs";
 import { buildFields, detailSnapshot } from "../workers/workerlogic.mjs";
 import { RigUpgrade, StatusLine } from "../workers/workerupgrade.mjs";
 import { WorkerField, WorkerInspect } from "../workers/workerview.mjs";
+import { rigDonation } from "./donation-model.mjs";
+import { DonationControl } from "./machines-donation.mjs";
 import { rigHealth, rigView } from "./machines-model.mjs";
 
 export class RigInspector extends WorkerInspect {
@@ -12,6 +14,7 @@ export class RigInspector extends WorkerInspect {
   }
 
   componentDidUpdate(previous) {
+    this.props.onDirtyChange?.("rig-inspector", this.state.busy || this.isDirty());
     if (previous.shared > 1 && !(this.props.shared > 1) && this.state.phase === "ready") {
       this.load();
       return;
@@ -25,6 +28,9 @@ export class RigInspector extends WorkerInspect {
       this.load(true);
   }
 
+  componentWillUnmount() {
+    this.props.onDirtyChange?.("rig-inspector", false);
+  }
   async load(passive = false) {
     if (this.state.phase !== "ready") return super.load();
     try {
@@ -68,6 +74,7 @@ export class RigInspector extends WorkerInspect {
     const version = detail.rigforge?.version;
     const latest = detail.rigforge_update?.latest;
     const shared = this.props.shared > 1;
+    const donation = rigDonation(this.props.worker, shared ? null : detail.rig_config);
     return html`${
       shared
         ? html`<p role="note">${this.props.shared} rigs report the name ${this.props.name}. Status and shares are for the rig you opened; the rest is for the first rig the host lists with that name, so changes are off until each rig has its own name.</p>`
@@ -85,6 +92,7 @@ export class RigInspector extends WorkerInspect {
         <div><dt>24 h hashrate</dt><dd>${health.average ? `${health.average} average` : "Unavailable"}</dd></div>
         <div><dt>Accepted shares</dt><dd>${row.accepted ?? "Unavailable"}</dd></div>
         <div><dt>Rejected shares</dt><dd>${row.rejected ?? "Unavailable"}</dd></div>
+        <div><dt>XMRig developers</dt><dd>${donation.text}${donation.mismatch ? ` · ${donation.mismatch}` : ""}</dd></div>
       </dl>
       <details class="rig-advanced">
         <summary>Advanced</summary>
@@ -105,7 +113,7 @@ export class RigInspector extends WorkerInspect {
     if (!detail.editable)
       return html`<h3>Manage this rig</h3>
         <p>Managing is separate from mining: this rig keeps mining either way. After you apply, the form confirms the saved entry; managed telemetry appears after the next poll of the rig.</p>
-        <${AdoptRigForm} name=${this.props.name} ip=${detail.ip} onAdopted=${() => this.load()} />`;
+        <${AdoptRigForm} name=${this.props.name} ip=${detail.ip} rigId=${detail.rig_id} onAdopted=${() => this.load()} />`;
     const { mode, tableEdits, editText, jsonError, busy, result } = this.state;
     return html`<h3>Update this rig</h3>
       ${
@@ -115,6 +123,14 @@ export class RigInspector extends WorkerInspect {
             ? html`<${RigUpgrade} name=${this.props.name} update=${detail.rigforge_update}
             canEdit=${!blocked} busy=${busy} onDone=${() => this.load()} />`
             : html`<p>This rig is on the latest release it reports.</p>`
+      }
+      <h3>Connection</h3>
+      <${AdoptRigForm} existing=${true} name=${this.props.name} onAdopted=${() => this.load()} />
+      ${
+        detail.writable_keys?.includes("DONATION")
+          ? html`<${DonationControl} name=${this.props.name} worker=${this.props.worker} rigConfig=${detail.rig_config}
+        earnings=${this.props.earnings} canEdit=${!blocked && !busy} onDone=${() => this.load()} />`
+          : null
       }
       <h3>Configuration</h3>
       <div role="group" aria-label="Configuration view">

@@ -2,9 +2,37 @@
 
 The project donation sends an opt-in time slice of your hashrate to a stratum endpoint run for Pithead.
 
+## XMRig developer donation
+
+XMRig, the miner your rigs run, donates a share of its time to the XMRig developers. Each
+rig has its own level. The proxy has none: `proxy.donate_level` stays 0 and is not shown in
+the dashboard. A rig that mines through Pithead's proxy sends its donation through that proxy,
+so the level adds no direct internet connection from the rig.
+
+- **Set it per rig.** Machines › rig › Advanced › Support the XMRig developers offers Off, 1 %,
+  2 % and 5 % (XMRig donates whole percents only). Review shows the share, the time (for 1 %:
+  1 minute in every 100 minutes, roughly 15 minutes a day) and the estimated cost at the rig's
+  current hashrate. Typing `APPLY` writes the rig's `DONATION` through the control path.
+- **Default is Off** for rigs RigForge builds (rigforge#603). Pithead never changes a rig's level except by that explicit action;
+  adopting a rig shows its current level.
+- **The shown level is the miner's own report** (`donate_level` in its summary), not only the
+  configured one. When they differ the panel says so. A running level above the configured one
+  needs a RigForge update to lower; a lower one applies after the miner restarts.
+- **Unmanaged rigs** (no control path) and stock XMRig rigs show the level read-only, or
+  "Own donation: unknown". Stock XMRig donates at least 1 %. They have no control.
+- **Fleet view.** Earnings shows the hashrate-weighted share and how many rigs donate. It
+  reports "unavailable" when any hashing rig does not report a level, never 0 %. The expected
+  earnings figures (still unavailable on that page) are to subtract this share (#3840); the Overview
+  strip reads the same `xmrig_donation` figure.
+- **To stop**, set the rig to Off and wait for the miner to report 0 %.
+
+The same figure is published as `/api/state.xmrig_donation`:
+`{"available", "percent", "rigs", "donating", "unknown"}`; `percent` is present only when
+`available` is true.
+
 ## Availability and destination
 
-The feature ships off by default, with empty destination constants. The setting appears only
+The feature ships off by default, with an empty baked destination. The setting appears only
 in releases that publish a project endpoint. An empty destination means no project donation
 route, setting, chart band or egress row appears. This page describes the supported behavior
 when a destination is published; it is not an announcement that the endpoint is live.
@@ -23,16 +51,43 @@ P2Pool earnings you give up while that hashrate mines for the project.
 
 This is separate from XMRig's built-in 1 % developer fee, xmrig-proxy's
 [`proxy.donate_level`](configuration.md#configuration-reference), and the
-[XvB donation](privacy.md#xvb-donation-mining-166---tor-by-default) used to hold a raffle tier.
+[XvB donation](privacy.md#xvb-donation-mining-166) used to hold a raffle tier.
 None of those pays Pithead.
+
+### Destination source and approval
+
+The destination belongs to the image, outside operator configuration. Its source is
+`dashboard/mining_dashboard/config/donation.json`; only
+`dashboard/mining_dashboard/config/donation_destination.py` loads it. The loader
+reads no environment variables or operator config. Tests may supply a fixture path.
+A missing, unreadable or malformed destination returns `available: false` with a
+field-specific reason that omits the supplied value.
+
+A destination needs a recipient of 1–40 characters, a 95-character primary Monero
+address, an endpoint with a port from 1 to 65535, and an `onion` or `clearnet` kind.
+Onion endpoints use a 56-character base32 host followed by `.onion` and no TLS
+fingerprint. Clearnet endpoints require a 64-character hexadecimal TLS fingerprint.
+The Python loader checks address shape; the stack test uses the existing
+`monero_address_type` checksum gate.
+
+Changing the destination requires an owner-approved PR. Update the SHA-256 pin in
+`dashboard/tests/config/test_donation_destination.py` in that PR and align every
+project address in the README, this guide and [privacy guide](privacy.md).
+The dashboard provenance test checks every byte of the file. The repository-wide
+reader and documentation checks run with the checksum test through `make test-tools`,
+where the complete source checkout is available. While the shipped address is
+empty, the checksum and documentation drift checks explicitly report that they
+skip it; the checksum fixture still runs.
 
 ## Cost
 
-`donation.percent` selects an integer percentage from 1 to 10. The nominal time per day is
+`donation.percent` selects a percentage from 0.1 to 10 (default 0 while donation is disabled). The nominal time per day is
 `1,440 × percentage / 100` minutes:
 
 | Percentage | Minutes per day |
 |---|---|
+| 0.1 % | 1.44 |
+| 0.25 % | 3.6 |
 | 1 % | 14.4 |
 | 2 % | 28.8 |
 | 5 % | 72 |

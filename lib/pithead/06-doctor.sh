@@ -138,20 +138,14 @@ doctor() {
     check_stratum_exposure doctor
     check_stratum_listening
     check_tor_running
+    check_appliance_firewall_optout
+    check_monero_remote_host
     check_egress_firewall_installed
+    check_host_egress_audit
     check_lan_guard
     check_tor_clearnet_egress
     check_tor_circuit_history
-    # Clearnet initial sync (#183): warn until the host attests both live Tor and the closed
-    # exception; a dashboard-written marker alone does not clear the warning.
-    if [ -f "$ENV_FILE" ] && clearnet_sync_active; then
-        local _cn=""
-        monero_clearnet_exposed && _cn="Monero"
-        tari_clearnet_exposed && _cn="${_cn:+$_cn + }Tari"
-        dr_warn clearnet-initial-sync "CLEARNET initial sync or Tor transition is pending for $_cn — this host's IP may be exposed until the host verifies Tor and the closed firewall exception (Monero tx-broadcast stays on Tor). See $DOCS_URL/docs/privacy.md#optional-clearnet-initial-sync-off-by-default. The dashboard retries automatically; this WARN clears after host verification."
-    else
-        dr_ok clearnet-initial-sync "No clearnet initial sync active — all node P2P is Tor-only."
-    fi
+    check_clearnet_initial_sync
 
     if printf '%s' "$(env_get P2POOL_FLAGS 2>/dev/null)" | grep -q -- '--socks5'; then
         local _p2args
@@ -166,12 +160,6 @@ doctor() {
     # --- Disk: free space per underlying filesystem ---
     echo ""
     echo "Disk:"
-    # Treat the stack as one unit: group the five data dirs by the filesystem they live on and check
-    # each filesystem ONCE against the combined requirement of the dirs sharing it (so dirs on the
-    # same volume yield a single line, not one redundant "N GB free" line per dir). Dirs come from
-    # .env when present, else the default ./data layout. check_disk_grouped is read-only (df -P only,
-    # on existing ancestors) and never creates anything. The component order MUST match its arg list:
-    # monero, tari, p2pool, dashboard, tor.
     local mono_dir tari_dir p2pool_dir dash_dir tor_dir doctor_prune
     if [ -f "$ENV_FILE" ]; then
         mono_dir=$(env_get MONERO_DATA_DIR)
@@ -284,6 +272,7 @@ doctor() {
     fi
 
     check_appliance_cert
+    check_dashboard_host_drift
 
     # --- Containers (best-effort) ---
     echo ""
@@ -314,6 +303,8 @@ doctor() {
     fi
 
     check_data_wipe_note
+
+    check_coreutils
 
     # --- Summary ---
     echo ""

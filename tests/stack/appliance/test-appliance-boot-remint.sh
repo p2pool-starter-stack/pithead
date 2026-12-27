@@ -178,7 +178,7 @@ fv_two=$(fv_run "$(dj fail "$COVER" fail 'monerod is not running')")
 assert_contains "two failing checks: both on the flag, in doctor's order" "$fv_two" "flag=[\"$COVER\",\"monerod is not running\"]"
 assert_contains "…the console names the first" "$fv_two" "held by: The dashboard certificate"
 fv_none=$(fv_run "")
-assert_contains "no doctor file: nothing added to the flag" "$fv_none" "flag=absent"
+assert_contains "no doctor file: the flag records the failed gate with no causes" "$fv_none" "flag=[]"
 assert_contains "…the verdict carries an empty list and is still rolled_back" "$fv_none" "verdict=[] outcome=rolled_back"
 assert_not_contains "…and the console line is the plain one" "$fv_none" "held by"
 echo "== unit: the A/B commit gate also consumes 'pithead status', a third signal (#2383) =="
@@ -300,7 +300,7 @@ assert_eq "doctor clean, status names the unhealthy dashboard -> the flag carrie
 assert_eq "both fail: doctor's message first, then status's container row" \
     "$(fs_run "$(dj fail "$COVER")" '  ✗ caddy         restarting (possible crash loop — check logs)')" \
     "flag=[\"$COVER\",\"container caddy: restarting (possible crash loop — check logs)\"]"
-assert_eq "neither fails -> nothing added" "$(fs_run '' '')" "flag=absent"
+assert_eq "neither fails -> no causes added to the failed flag" "$(fs_run '' '')" "flag=[]"
 unset -f fs_run
 unset FS
 
@@ -369,8 +369,8 @@ ps_run 'activating\ninactive\n' 1 settled
 assert_rc "the wizard still activating at the deadline: not settled" "$?" "1"
 ps_run 'inactive\nactivating\n' 1 settled
 assert_rc "pithead-boot's up still activating at the deadline: not settled" "$?" "1"
-ps_run 'deactivating\ninactive\n' 5 settled
-assert_rc "deactivating is a unit on its way OUT, not in: settled (the match is word-anchored)" "$?" "0"
+ps_run 'deactivating\ninactive\n' 1 settled
+assert_rc "a unit still deactivating can yet end failed: not settled" "$?" "1"
 ps_run 'failed\ninactive\n' 5 settled
 assert_rc "a failed wizard unit has let go of the lock: settled" "$?" "0"
 ps_run '' 1 settled

@@ -29,17 +29,24 @@ cleanup() {
     exit "$rc"
 }
 trap cleanup EXIT
+trap 'printf "local-miner: probe failed at line %s\n" "$LINENO"' ERR
 [ "$(jq -r '.local_miner.enabled' config.json)" = true ]
 restored_miner_matches
 boot=$(cat /proc/sys/kernel/random/boot_id)
-env_before=$(sha256sum .env)
+env_without_light_mode() { sed '/^P2POOL_FLAGS=/s/--light-mode //' .env | sha256sum; }
+env_before=$(env_without_light_mode)
 for enabled in false true; do
     jq --argjson enabled "$enabled" '.local_miner.enabled = $enabled' config.json >"$fixture/next.json"
     cp "$fixture/next.json" config.json
+    env_prev=$(sha256sum .env)
     # Capture privately inside the guest; the CLI deliberately prints the password.
     ./pithead apply -y >"$fixture/apply.log" 2>&1
-    grep -Fq 'No configuration changes detected' "$fixture/apply.log"
-    [ "$(sha256sum .env)" = "$env_before" ]
+    if [ "$(sha256sum .env)" = "$env_prev" ]; then
+        grep -Fq 'No configuration changes detected' "$fixture/apply.log"
+    else
+        grep -Fq 'Configuration applied.' "$fixture/apply.log"
+    fi
+    [ "$(env_without_light_mode)" = "$env_before" ]
     [ "$(cat /proc/sys/kernel/random/boot_id)" = "$boot" ]
     if [ "$enabled" = false ]; then
         ! systemctl is-active --quiet xmrig.service

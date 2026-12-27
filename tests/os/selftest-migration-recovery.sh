@@ -124,6 +124,13 @@ fail() {
     }
     provisioning_settled() { :; }
     provisioning_setup_failed() { return 1; }
+    (
+        bad() { printf '%s' "$*" >"$T/bad"; }
+        _wizard_provision_capture() { fail 'version mismatch reached provisioning'; }
+        _ssh() { if [ "$1" = 'cat /opt/pithead/VERSION' ]; then echo 0.0.0; else git rev-parse origin/develop; fi; }
+        if migration_prepare_old; then fail 'unequal baseline version accepted'; fi
+        grep -Fq "old=0.0.0 candidate=$(tr -d '[:space:]' <VERSION)" "$T/bad" || fail 'version refusal does not name both versions'
+    )
     sensitive_live_config() {
         python3 - "$HERE" "$T/form" <<'PYFIX'
 import importlib.util, json, sys
@@ -198,6 +205,59 @@ for mode in advancing stalled malformed unhealthy; do
     if [ "$mode" = advancing ]; then expected=pass; else expected=fail; fi
     [ "$result" = "$expected" ] || fail "mining poll $mode"
 done
+for mode in persists late never writer_fails; do
+    (
+        SCRIPT_DIR=$HERE MIGRATION_SEED_POLLS=3
+        : >"$T/info"
+        : >"$T/polls"
+        ok() { :; }
+        bad() { :; }
+        info() { echo "$1" >>"$T/info"; }
+        sleep() { :; }
+        _ssh() {
+            case "$1" in
+            *'podman stop dashboard'*)
+                echo "$1" >"$T/writer"
+                [ "$mode" != writer_fails ] || {
+                    echo 'writer: boom'
+                    return 1
+                }
+                ;;
+            *'podman inspect dashboard'*) printf 'sha256:%064d\n' 7 ;;
+            *'podman exec dashboard'*)
+                echo x >>"$T/polls"
+                n=$(wc -l <"$T/polls")
+                echo "attempt $n: no snapshot row"
+                case "$mode" in
+                persists | writer_fails) return 0 ;;
+                late) [ "$n" -ge 3 ] ;;
+                *) return 1 ;;
+                esac
+                ;;
+            *'podman ps -a'*) echo 'Exited (1) 2 seconds ago' ;;
+            *) fail "unexpected seed query: $1" ;;
+            esac
+        }
+        if migration_seed_old; then rc=0; else rc=$?; fi
+        case "$mode" in
+        persists | late)
+            [ "$rc" -eq 0 ] || fail "seed $mode failed"
+            grep -q "podman inspect dashboard --format '{{range .Config.Env}}" "$T/writer" || fail 'writer does not read the dashboard environment'
+            grep -q -- '--env-file' "$T/writer" || fail 'writer does not receive the dashboard environment'
+            grep -q 'trap' "$T/writer" || fail 'writer leaves the environment file behind'
+            ;;
+        never)
+            [ "$rc" -ne 0 ] || fail 'seed without a snapshot passed'
+            grep -q 'no persisted snapshot after 3 polls; last exit 1, output: attempt 3: no snapshot row' "$T/info" || fail 'poll failure reason missing'
+            grep -q 'dashboard state: Exited (1) 2 seconds ago' "$T/info" || fail 'dashboard state missing'
+            ;;
+        writer_fails)
+            [ "$rc" -ne 0 ] || fail 'failed writer passed'
+            grep -q 'the old writer failed, ssh exit 1, output: writer: boom' "$T/info" || fail 'writer failure reason missing'
+            ;;
+        esac
+    )
+done
 unset -f date sleep _ssh
 # The real phase must not substitute remote readiness for any held-boot evidence.
 # shellcheck disable=SC2034 # sourced helpers read runner globals.
@@ -208,13 +268,13 @@ source "$HERE/phases/provision-migration.sh"
 monero_container=$(awk '$0 == "  monerod:" {service=1} service && /container_name:/ {print $2; exit}' "$HERE/../../docker-compose.yml")
 tari_container=$(awk '$0 == "  tari:" {service=1} service && /container_name:/ {print $2; exit}' "$HERE/../../docker-compose.yml")
 [ -n "$monero_container" ] && [ -n "$tari_container" ] || fail 'chain container names missing from Compose'
-for missing in none candidate commit hold claim stopped startup startup_monerod startup_tari marker; do
+for missing in none candidate commit hold claim stopped startup startup_monerod startup_tari marker fallback_fail; do
     (
         pv_user=user pv_pass=pass marker=""
         calls="$T/calls"
         : >"$calls"
         ok() { :; }
-        bad() { :; }
+        bad() { echo "$1" >>"$T/bad"; }
         info() { :; }
         sleep() { :; }
         migration_prepare_old() { :; }
@@ -266,15 +326,52 @@ for missing in none candidate commit hold claim stopped startup startup_monerod 
         migration_wait_for_mining() { grep -qx remote "$calls" || fail 'recovery without configuration'; }
         approval_restore_pending() { echo restore >>"$calls"; }
         phase_provision_chain_fault_after_release() { grep -qx restore "$calls" || fail 'fault before restore'; }
-        phase_provision_same_version_fallback() { echo same-version >>"$calls"; }
+        phase_provision_same_version_fallback() {
+            echo same-version >>"$calls"
+            [ "$missing" != fallback_fail ]
+        }
         phase_provision_floor_fallback_leg() { echo floor >>"$calls"; }
-        _phase_provision_migration
+        rm -f "$T/bad"
+        if _phase_provision_migration; then rc=0; else rc=$?; fi
+        if [ "$missing" = fallback_fail ]; then
+            [ "$rc" -ne 0 ] || fail 'failed same-version fallback did not fail the phase'
+            grep -qx same-version "$calls" || fail 'same-version leg did not run'
+            ! grep -qx floor "$calls" || fail 'floor install started on an unverified guest'
+            grep -q 'data-floor fallback leg was not exercised' "$T/bad" || fail 'unexercised floor leg not reported'
+            exit 0
+        fi
         if [ "$missing" = none ]; then
             grep -qx remote "$calls" || fail 'complete commit proof did not recover'
         elif grep -qx remote "$calls"; then
             fail "$missing proof was replaced by remote readiness"
         fi
         grep -qx same-version "$calls" && grep -qx floor "$calls" || fail 'fallback coverage lost'
+    )
+done
+for case in clean gate state hold; do
+    (
+        cd "$HERE/../.." || exit 1
+        : >"$T/bad"
+        ok() { :; }
+        bad() { echo "$1" >>"$T/bad"; }
+        _build_bundle() { echo "$T/fault"; }
+        _floor_stage() { :; }
+        _floor_os_update() { :; }
+        _floor_fallback_wait() { :; }
+        _floor_state() { if [ "$case" = state ]; then echo wrong; else echo "9||"; fi; }
+        _ssh() {
+            case "$1" in
+            'cat /data/pithead/.os-data-floor') echo 9 ;;
+            *'fallback stays armed'*) [ "$case" != gate ] ;;
+            *'holding chain services'*) [ "$case" = hold ] ;;
+            esac
+        }
+        if phase_provision_same_version_fallback; then rc=0; else rc=$?; fi
+        if [ "$case" = clean ]; then
+            [ "$rc" -eq 0 ] && [ ! -s "$T/bad" ] || fail 'clean fallback was reported unsettled'
+        else
+            [ "$rc" -ne 0 ] && [ -s "$T/bad" ] || fail "$case fallback failure returned success"
+        fi
     )
 done
 echo 'selftest-migration-recovery: PASS'

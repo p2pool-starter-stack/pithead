@@ -1,36 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Control-runner provisioning domain (#1105 Phase 1, appliance lane): the two sections that prove
-# provision_control_runner only ever touches the systemd units belonging to the checkout invoking
-# it. The unit names pithead-control.{path,service} are box-global, but a release bench holds
-# several checkouts at once — live stack, e2e harness, bundle-smoke temp dirs — so a checkout with
-# control disabled used to remove whatever units it found, including the live stack's runner (#33).
-# The second half is the install side of the same rule: an existing unit whose ExecStart names a
-# foreign directory is left alone and said so, an unparseable ExecStart is left alone, the tool's
-# own drifted unit is converged in place, and a bench that wants the steal is given an explicit
-# opt-in (#1190).
-# Sourced by tests/stack/run.sh.
-#
-# The block is contiguous and its source stanza sits at its exact former position, so execution
-# order is unchanged — a pure relocation, not a regrouping.
-#
-# THIS FILE IS STANDALONE-SOURCEABLE, and that is the correct call here — the OPPOSITE of the
-# spool-audit / confirm-approval disclosure precedent, which a reviewer coming from R9 will reach
-# for first. Those files are pure CONSUMERS of the shared control sandbox and are position-locked
-# by what a sibling section accumulated. This domain is not: it never calls build_control_sandbox
-# (grepped: zero in this file, one in test-control-core.sh, where R12 moved the builder call
-# out of run.sh), it reads nothing under $C/$RESULTS/$STAGED/$AUDIT,
-# and every fixture it needs it builds itself under its own two trees. Run out of position it
-# would still assert exactly what it asserts here.
-#
-# Re-derivations. $SANDBOX and $STACK come from lib.sh, both assigned at COLUMN 1 at top level,
-# outside every function body — so neither is the ordering dependency the $WALLET case turned out
-# to be. (Re-derive by reading the indent in lib.sh, not by line number.) Every other name is assigned here: $PCR
-# and $PCI (the two scratch trees), the pcr_run/pci_run helpers, and $out. Provider functions
-# called: assert_contains, assert_eq, assert_not_contains. A word-boundary sweep of all of
-# tests/stack/ finds $PCR and $PCI only inside this file — nothing else in the suite reads what
-# it creates. (Use a word boundary: a bare $PCR pattern also matches $PCR791 in
-# test-appliance-identity.sh, which is a different variable, not a coupling.)
 
 : "${SANDBOX:?}" "${STACK:?}"
 
@@ -62,7 +31,7 @@ pcr_run() { # <owner-dir|-> <run-dir> — seed units owned by owner-dir ('-' = n
         log() { :; }
         sudo() { echo "sudo:$*"; } # record instead of executing; the disable call's output is redirected in-function
         unset CONTROL_DIR
-        PITHEAD_UNIT_DIR="$PCR/units" DASHBOARD_CONTROL_ENABLED=false provision_control_runner
+        PITHEAD_UNIT_DIR="$PCR/units" provision_control_runner remove
     )
 }
 
@@ -122,8 +91,11 @@ pci_run() { # <owner-dir|-|garbage> <run-dir> [steal-env] [fn-arg] — seed a se
         log() { :; }
         # Record instead of executing — into a side file, because the install branch redirects
         # `sudo tee`'s stdout to /dev/null, so an echoing stub would be invisible there.
-        sudo() { echo "sudo:$*" >>"$PCI/calls"; }
-        PITHEAD_UNIT_DIR="$PCI/units" DASHBOARD_CONTROL_ENABLED="${5:-true}" TOR_AUTO_HEAL="${6:-false}" \
+        sudo() {
+            echo "sudo:$*" >>"$PCI/calls"
+            [ -z "${PCI_SUDO_FAIL:-}" ]
+        }
+        PITHEAD_UNIT_DIR="$PCI/units" DASHBOARD_CONTROL_ENABLED="${PCI_CONTROL:-${5:-true}}" TOR_AUTO_HEAL="${6:-false}" \
             CONTROL_DIR="$2/data/control" PITHEAD_STEAL_CONTROL_UNITS="${3:-0}" \
             provision_control_runner ${4:+"$4"} 2>&1
         cat "$PCI/calls" 2>/dev/null
@@ -151,8 +123,11 @@ assert_contains "install: no units at all -> fresh install unaffected by the gua
     "$(pci_run - "$PCI/mine")" "sudo:tee $PCI/units/pithead-control.service"
 assert_contains "install: No login with auto-heal installs the restricted runner" \
     "$(pci_run - "$PCI/mine" 0 '' false true)" "sudo:tee $PCI/units/pithead-control.service"
-assert_not_contains "install: No login with auto-heal off installs no runner" \
-    "$(pci_run - "$PCI/mine" 0 '' false false)" "sudo:tee"
+assert_contains "install: control off -> the runner is still installed for the support bundle export (#4129)" \
+    "$(PCI_CONTROL=false pci_run - "$PCI/mine")" "sudo:tee $PCI/units/pithead-control.service"
+out="$(PCI_CONTROL=false PCI_SUDO_FAIL=1 pci_run - "$PCI/mine")"
+assert_contains "install: control off and no passwordless sudo -> warns and installs nothing, apply keeps going" "$out" "passwordless sudo is not available"
+assert_not_contains "install: control off and no passwordless sudo -> no unit written" "$out" "sudo:tee"
 unset PCI pci_run out
 
 echo "== unit: the rendered control unit PINS the engine it was provisioned with (#2059) =="

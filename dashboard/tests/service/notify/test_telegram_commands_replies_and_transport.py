@@ -154,7 +154,7 @@ def test_reply_for_earnings_rolls_up_stored_payouts(monkeypatch):
         "tari": [{"ts": yday, "amount_atomic": 2_000_000}],  # 2 XTM
     }
     bot = _bot(monkeypatch, latest_data={"network": {"reward": 600_000_000_000}}, p2pool_1h=8000.0)
-    bot.data_service.state_manager.get_payouts = stored.get
+    bot.data_service.state_manager.get_payouts = lambda chain, wallet_id: stored.get(chain)
     reply = bot.reply_for("/earnings")
     assert "Confirmed XMR: yesterday 1.0000 XMR" in reply  # piconero divisor
     assert "Confirmed XTM: yesterday 2.0000 XTM" in reply  # microTari divisor
@@ -166,7 +166,7 @@ def test_reply_for_earnings_skips_the_chain_whose_wallet_is_off(monkeypatch):
     monkeypatch.setattr(tc.config, "TARI_PAYOUT_CONFIRM_ENABLED", False)
     asked = []
 
-    def _payouts(chain):
+    def _payouts(chain, wallet_id):
         asked.append(chain)
         return []
 
@@ -240,7 +240,10 @@ def test_get_updates_parses_results_over_tor(monkeypatch):
     monkeypatch.setattr(tc, "bounded_get", fake_get)
     assert bot._get_updates(tc.LONG_POLL_SECONDS) == [{"update_id": 8}]
     assert "bottok" in seen["url"] and seen["params"]["offset"] == 7  # token + offset forwarded
-    assert seen["proxies"] == {"http": "socks5h://tor:9050", "https": "socks5h://tor:9050"}
+    assert seen["proxies"] == {
+        "http": "socks5h://notify:isolate@tor:9050",
+        "https": "socks5h://notify:isolate@tor:9050",
+    }
     # (connect, read) tuple with the read timeout outlasting Telegram's long-poll hold — drop the
     # tuple (or shrink the read side) and every legitimate long poll aborts mid-hold (#698).
     connect, read = seen["timeout"]
@@ -295,7 +298,7 @@ def test_send_posts_over_tor(monkeypatch):
     assert (
         "bottok" in seen["url"] and seen["body"]["chat_id"] == "42" and seen["body"]["text"] == "hi"
     )
-    assert seen["proxies"]["https"] == "socks5h://tor:9050"
+    assert seen["proxies"]["https"] == "socks5h://notify:isolate@tor:9050"
 
 
 def test_send_swallows_network_error(monkeypatch):

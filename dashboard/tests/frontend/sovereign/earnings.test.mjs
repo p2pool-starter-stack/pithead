@@ -40,6 +40,16 @@ test("unknown, missing, partial and unreachable tracking cannot read as zero ear
   }
 });
 
+test("a remote-node scan that is behind or cut off names its reason instead of reading as complete", () => {
+  const tracking = { complete: false, reason: "the remote node is unreachable" };
+  const summary = { enabled: true, reachable: true, partial: { "30d": false }, tracking };
+  assert.equal(trackingNotice(summary), "Tracking may be incomplete: the remote node is unreachable.");
+  const state = fixture();
+  state.earnings.confirmed = summary;
+  assert.match(page(state), /Tracking may be incomplete: the remote node is unreachable\./);
+  assert.equal(trackingNotice({ ...summary, tracking: { complete: true, reason: null } }), null);
+});
+
 test("returns stay withheld for arbitrary network rates, bad prices, disconnect and very low hashrate", () => {
   for (const price of [null, -1, NaN, Infinity, 0, 10000]) {
     const state = fixture();
@@ -130,4 +140,12 @@ test("scoped edits reuse host preview, preserve masked secrets and unknown keys,
     await editor.commit();
     assert.equal(requests.length, 3);
   } finally { globalThis.fetch = original; }
+});
+
+test("the fleet donation line links to Machines and never reads unknown as off", () => {
+  const state = { ...fixture(), xmrig_donation: { available: true, percent: 1, rigs: 3, donating: 2, unknown: 0 } };
+  const out = page(state);
+  assert.match(out, /XMRig developers: 1 % of hashrate on 2 of 3 rigs\. <a href="[^"]*page=machines[^"]*">Machines<\/a>/);
+  assert.doesNotMatch(out, /page=machines[^"]*advanced/);
+  assert.match(page({ ...fixture(), xmrig_donation: { available: false, rigs: 2, donating: 0, unknown: 2 } }), /combined share unavailable/);
 });
