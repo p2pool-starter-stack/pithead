@@ -274,7 +274,7 @@ tari_container=$(awk '$0 == "  tari:" {service=1} service && /container_name:/ {
     grep -q 'xmrig-proxy exited' <<<"$out" || fail 'mining deadline evidence lost service state'
     grep -q 'readiness sample at deadline: not-ready {"synchronized":false}' <<<"$out" || fail 'mining deadline evidence lost readiness sample'
 )
-for missing in none candidate commit hold claim stopped startup startup_monerod startup_tari marker fallback_fail remote_fail wait_fail; do
+for missing in none candidate commit hold claim stopped startup startup_monerod startup_tari marker fallback_fail remote_fail wait_fail clock_fail; do
     (
         pv_user=user pv_pass=pass marker=""
         calls="$T/calls"
@@ -320,7 +320,7 @@ for missing in none candidate commit hold claim stopped startup startup_monerod 
             *'pithead-boot-status.log'*) [ "$missing" != stopped ] ;;
             *'podman inspect '*) eval "$1" ;;
             *'test -f /data/pithead/.os-migration-pending'*) [ "$missing" = marker ] ;;
-            'date +%s') echo 100 ;;
+            'date +%s') [ "$missing" != clock_fail ] && echo 100 ;;
             *'chain services released'*) return 0 ;;
             *) fail "unexpected guest query: $1" ;;
             esac
@@ -351,16 +351,16 @@ for missing in none candidate commit hold claim stopped startup startup_monerod 
             grep -q 'data-floor fallback leg was not exercised' "$T/bad" || fail 'unexercised floor leg not reported'
             exit 0
         fi
-        if [ "$missing" = remote_fail ]; then
-            grep -qx remote "$calls" || fail 'remote reconfiguration was not attempted'
-            ! grep -qx evidence "$calls" || fail 'deadline evidence collected without a mining wait'
-            grep -q 'remote reconfiguration did not apply' "$T/bad" || fail 'unapplied remote reconfiguration reported as missing hold or commit evidence'
-            exit 0
-        fi
-        if [ "$missing" = wait_fail ]; then
-            grep -qx remote "$calls" || fail 'mining wait ran without remote reconfiguration'
-            grep -qx evidence "$calls" || fail 'mining timeout collected no guest evidence'
-            grep -q 'mining never became ready after the applied remote commit' "$T/bad" || fail 'mining timeout reported as missing hold or commit evidence'
+        trace=''
+        case "$missing" in
+        clock_fail) want='guest clock could not be read' ;;
+        remote_fail) want='remote reconfiguration was not confirmed applied' trace='remote ' ;;
+        wait_fail) want='mining never became ready after the applied remote commit' trace='remote evidence ' ;;
+        *) want='' ;;
+        esac
+        if [ -n "$want" ]; then
+            grep -q "$want" "$T/bad" || fail "$missing reported the wrong recovery verdict"
+            [ "$(grep -xE 'remote|evidence' "$calls" | tr '\n' ' ')" = "$trace" ] || fail "$missing ran the wrong recovery steps"
             exit 0
         fi
         if [ "$missing" = none ]; then

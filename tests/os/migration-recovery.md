@@ -35,10 +35,10 @@ Missing hold or commit evidence prevents remote recovery configuration. The
 existing reserved `PITHEAD_OS_MONERO_*` and `PITHEAD_OS_TARI_*` inputs are then
 applied through the authenticated configuration flow. A fresh persisted release,
 direct synchronized RPC, healthy mining services and an increasing hash counter
-establish recovery. The three ways this leg can fail keep separate verdicts:
+establish recovery. Each way this leg can fail keeps its own verdict:
 missing hold or commit evidence blocks the remote reconfiguration outright; an
-unapplied remote commit is reported as such and the mining wait is not
-attempted; and a mining wait that expires after an applied commit prints the
+unreadable guest clock or a remote commit not confirmed applied is reported as
+such and the mining wait is not attempted; and a mining wait that expires after an applied commit prints the
 guest's mining service state, configured node modes and one fresh readiness
 sample at the deadline. A sample that is not ready names the persisted release,
 snapshot age, workers, hashes and node answer it read, so a transient control
