@@ -98,7 +98,17 @@ pulls (`ghcr.io`, Docker Hub) and local network announcements. Nothing is blocke
 does not show a leak; to check for one, compare your router's connection log with the destinations on
 this page. When the table is not loaded (a release-bundle install, a missing file, a check older than
 six minutes, or a `checked_at` in the future) `unmonitored` is true and the panel says host traffic is
-not observed. The **Stack Topology & Egress** panel draws three host-OS nodes (time sync, OS and
+not observed.
+On the appliance a boot unit loads the table on every boot from the
+map rows of the machine's role: the rig rows when `/data/pithead/machine-role` reads `rig`, the
+appliance rows otherwise. A rig's first boot runs before the wizard writes that file, so it loads the
+appliance rows. RigForge v1.19.0, the release the appliance bakes, does not touch the table in its
+setup pass. A RigForge release with its own loader (rigforge#910) reloads the table in the setup pass
+only when the rig rows render a different table; with the shipped map both roles render the same
+table, so it leaves the table and its counters as they are. The unit writes its load line to the
+journal and the console, so a rig, which turns its journal volatile once it mines, still shows the
+line on its console.
+The **Stack Topology & Egress** panel draws three host-OS nodes (time sync, OS and
 release fetches, image pulls) outside the stack. Their edges show as allowlisted clearnet when the
 audit is loaded and as Unverified otherwise, never as Tor. The count does not change the summary line.
 
@@ -125,7 +135,7 @@ other interface untouched. If a v6 subnet is present but the bridge interface ca
 - The host-networked dashboard and caddy aren't on the bridge; the dashboard's external calls go
   over the Tor SOCKS (`socks5h`, [#163](#runtime-egress)/#224), except for configured remote
   nodes. With `tari.mode: remote` the dashboard reads that node over gRPC directly; with
-  `monero.mode: remote` it probes the configured RPC directly. Both are un-proxied,
+  `monero.mode: remote` it probes the configured RPC directly, at a private IP address only. Both are un-proxied,
   like p2pool's remote-node connections.
 - Verify it live with [`tests/integration/benchmarks/bench-verify-egress.sh`](../tests/integration/benchmarks/bench-verify-egress.sh): the `tor` arm requires zero app-container public connections, while `p2pool-choice` requires P2Pool peers and zero other app dials. It names each connection as an outbound dial or an inbound client on a published port.
 
@@ -237,7 +247,8 @@ never follows redirects, so a redirect cannot leave the proxy. `TOR_SOCKS_PROXY`
 is a required setting: with it empty or unset the dashboard refuses to start, and every Tor-routed
 fetch above reports a failure instead of silently reaching the endpoint over the host IP.
 
-A remote node given as a hostname (`monero.remote.host` or `tari.remote.host`) is the exception:
+A remote Tari node given as a hostname (`tari.remote.host`) is the exception, and so is a Monero node
+that an older release stored by name (`monero.remote.host` now accepts only a private IP address):
 p2pool's socat bridge (above) only moves the TCP connection itself off the SOCKS5 proxy, so the
 DNS lookup that turns that hostname into an IP still happens on the clearnet, via the container's
 own resolver — same exposure as any of the closed clearnet DNS lookups above, but this one has no
