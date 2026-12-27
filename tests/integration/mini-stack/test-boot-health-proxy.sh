@@ -96,7 +96,7 @@ grep -qx '        rewrite @boot_health /api/state' "$scratch/Caddyfile"
 docker run -d --name "$name-caddy" --network "$name" \
     -v "$scratch/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$name-logs:/var/log/caddy" "$image" >/dev/null
 docker run -d --name "$name-dashboard" --network "container:$name-caddy" \
-    -v "$name-logs:/access-log:ro" -e UPDATE_INTERVAL=2 -e DASHBOARD_MODE=api pithead-dashboard:itest >/dev/null
+    -v "$name-logs:/access-log:ro" -e UPDATE_INTERVAL=2 -e TOR_SOCKS_PROXY=socks5h://172.28.0.25:9050 -e DASHBOARD_MODE=api pithead-dashboard:itest >/dev/null
 run_driver "container:$name-caddy" api-unlocked 127.0.0.1
 echo '  ✓ with dashboard.mode=api the boot probe is answered from /api/state and the UI paths 404 through Caddy'
 
@@ -106,6 +106,6 @@ generate_caddyfile "$scratch/Caddyfile"
 docker run -d --name "$name-caddy" --network "$name" \
     -v "$scratch/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$name-logs:/var/log/caddy" "$image" >/dev/null
 docker run -d --name "$name-dashboard" --network "container:$name-caddy" \
-    -v "$name-logs:/access-log:ro" -e UPDATE_INTERVAL=2 -e DASHBOARD_MODE=api pithead-dashboard:itest >/dev/null
+    -v "$name-logs:/access-log:ro" -e UPDATE_INTERVAL=2 -e TOR_SOCKS_PROXY=socks5h://172.28.0.25:9050 -e DASHBOARD_MODE=api pithead-dashboard:itest >/dev/null
 run_driver "container:$name-caddy" api-locked 127.0.0.1
 echo '  ✓ with dashboard.mode=api and a login, Basic clients reach the API and nothing redirects to /login'
