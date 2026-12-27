@@ -197,8 +197,20 @@ done
 reset
 script run.default 125 "" "planted unknown failure"
 capture caddy_adapt_gate_adapt "$GATE_TMP/target"
-assert_contains "unknown text is counted" "$GATE_OUT" "1 line(s) of unrecognized output withheld"
+assert_contains "unknown text is counted" "$GATE_OUT" "(1 stderr line(s); text outside known docker phrases is withheld)"
 assert_not_contains "but not printed" "$GATE_OUT" "planted"
+reset
+printf '125\n' >"$FAKE_DOCKER_SCRIPT/run.default.rc"
+printf 'Error response from daemon: planted cause' >"$FAKE_DOCKER_SCRIPT/run.default.err"
+capture caddy_adapt_gate_adapt "$GATE_TMP/target"
+assert_contains "a partly known message says that text was withheld" "$GATE_OUT" "Error response from daemon
+    (1 stderr line(s); text outside known docker phrases is withheld)"
+for cause in EOF "connection timed out" "server gave HTTP response" "Temporary failure in name resolution" "no basic auth credentials"; do
+    reset
+    script run.default 125 "" "Error response from daemon: Get \"https://planted.example/v2/\": $cause"
+    capture caddy_adapt_gate_adapt "$GATE_TMP/target"
+    assert_contains "a common registry failure keeps its class" "$GATE_OUT" "    $cause"
+done
 reset
 script run.default 125 "" "docker: $(printf 'wrapped %.0s' $(seq 1 200)): permission denied"
 capture caddy_adapt_gate_adapt "$GATE_TMP/target"
@@ -245,7 +257,7 @@ source "$1/tests/stack/appliance/test-appliance-caddyfile-optional-env.sh"
 RUN
 cat >"$GATE_TMP/failing-stack" <<'STACK_STUB'
 generate_caddyfile() {
-    echo "render-marker mode=${PITHEAD_APPLIANCE:-} onion=${DASHBOARD_ONION_ENABLED:-} docker=${DOCKER_HOST:-} $(hostname -I)"
+    echo "render-marker mode=${PITHEAD_APPLIANCE:-} onion=${DASHBOARD_ONION_ENABLED:-} docker=${DOCKER_HOST:-}${SSH_AUTH_SOCK:-}${XDG_RUNTIME_DIR:-} $(hostname -I) auth=${DASHBOARD_AUTH_HASH_B64:+set} ${BASH_SOURCE[0]##*/}"
     : "${DASHBOARD_AUTH_HASH_B64:-}"
     return 1
 }
@@ -253,11 +265,14 @@ STACK_STUB
 printf '#!/bin/sh\necho 10.9.8.7\n' >"$GATE_TMP/bin/hostname"
 chmod +x "$GATE_TMP/bin/hostname"
 printf 'inherited-file-marker\n' >"$GATE_TMP/inherited"
-capture env PATH="$GATE_TMP/bin:$PATH" PITHEAD_APPLIANCE=1 DASHBOARD_ONION_ENABLED=true DOCKER_HOST=fake-daemon \
+capture env PATH="$GATE_TMP/bin:$PATH" PITHEAD_APPLIANCE=1 DASHBOARD_ONION_ENABLED=true DOCKER_HOST=fake- SSH_AUTH_SOCK=dae XDG_RUNTIME_DIR=mon \
     CADDY_TEST_STDERR_LOG="$GATE_TMP/inherited" CADDY_TEST_DIAGNOSTIC_LOG="$GATE_TMP/inherited" \
     bash "$GATE_TMP/run-fragment" "$ROOT" "$GATE_TMP/failing-stack"
 assert_contains "a failed row prints the render output, isolated from the host" "$GATE_OUT" "render-marker mode=0 onion= docker=fake-daemon 192.168.1.50"
-assert_eq "each of the three rc rows prints its own" "$(grep -cFe "--- render output" "$GATE_TMP/output")" "3"
+assert_eq "each of the three rc rows prints its own render" \
+    "$(grep -A1 -Fe "--- render output" "$GATE_TMP/output" | sed -n 's/.*192.168.1.50 //p')" "auth= failing-stack
+auth=set failing-stack
+auth=set pithead-mutant"
 assert_not_contains "no discovered host address is printed" "$GATE_OUT" "10.9.8.7"
 assert_not_contains "no inherited file is printed" "$GATE_OUT" "inherited-file-marker"
 

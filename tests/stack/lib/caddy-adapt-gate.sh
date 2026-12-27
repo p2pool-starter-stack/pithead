@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 
 CADDY_GATE_RECORD='^\{"level":"error",.*"msg":'
-CADDY_GATE_DOCKER_PHRASES='error response from daemon|cannot connect to the docker daemon|toomanyrequests|too many failed login attempts|too many requests|rate limit|unauthorized|incorrect username or password|authentication required|access denied|access forbidden|manifest unknown|no matching manifest|invalid reference format|not found|no such image|no such host|server misbehaving|proxyconnect|connection refused|connection reset|no route to host|network is unreachable|i/o timeout|tls handshake timeout|context deadline exceeded|request canceled|unexpected eof|certificate signed by unknown authority|certificate is valid for|certificate has expired|failed to verify certificate|bad gateway|service unavailable|gateway timeout|internal server error|unexpected http status: [0-9]{3}|status code:? [0-9]{3}|no space left on device|read-only file system|cannot allocate memory|permission denied|operation not permitted|failed to register layer|failed size validation|filesystem layer verification failed|oci runtime|failed to create task|executable file not found|exec format error|error mounting'
+CADDY_GATE_DOCKER_PHRASES='error response from daemon|cannot connect to the docker daemon|toomanyrequests|too many failed login attempts|too many requests|rate limit|unauthorized|incorrect username or password|authentication required|access denied|access forbidden|manifest unknown|no matching manifest|invalid reference format|not found|no such image|no such host|server misbehaving|proxyconnect|connection refused|connection reset|connection timed out|temporary failure in name resolution|no basic auth credentials|server gave http response|no route to host|network is unreachable|i/o timeout|tls handshake timeout|context deadline exceeded|request canceled|\beof\b|certificate signed by unknown authority|certificate is valid for|certificate has expired|failed to verify certificate|bad gateway|service unavailable|gateway timeout|internal server error|unexpected http status: [0-9]{3}|status code:? [0-9]{3}|no space left on device|read-only file system|cannot allocate memory|permission denied|operation not permitted|failed to register layer|failed size validation|filesystem layer verification failed|oci runtime|failed to create task|executable file not found|exec format error|error mounting'
 
 caddy_adapt_gate_classify() {
     local rc="$1" out="$2" err="$3"
@@ -24,7 +24,9 @@ caddy_adapt_gate_diagnostic() {
         -e 's#([[:xdigit:]]{1,4}:){1,7}:([[:xdigit:]]{1,4}(:[[:xdigit:]]{1,4})*)?#[address]#g' \
         -e 's#([[:xdigit:]]{1,4}:){7}[[:xdigit:]]{1,4}#[address]#g')" || true
     [ -n "$found" ] || found="$(grep -oiE "$CADDY_GATE_DOCKER_PHRASES" "$err" | awk '!seen[tolower($0)]++')" || true
-    [ -n "$found" ] || found="$(caddy_adapt_gate_line_count "$err") line(s) of unrecognized output withheld"
+    grep -qE "$CADDY_GATE_RECORD" "$err" ||
+        found="${found:+$found
+}($(grep -c '' "$err" || true) stderr line(s); text outside known docker phrases is withheld)"
     printf '%s\n' "$found" | sed 's/^/    /'
 }
 
