@@ -347,16 +347,29 @@ body_redacted "a generic NAME_TOKEN=<value> pair is redacted" "export WEBHOOK_TO
 body_redacted "a bare KEY=<value> pair is redacted" "KEY=s3cr3tKeyValue" "s3cr3tKeyValue"
 body_kept "the name of a redacted NAME=VALUE pair survives" "MINOTARI_WALLET_VIEW_PRIVATE_KEY=$HEX64" "MINOTARI_WALLET_VIEW_PRIVATE_KEY=[redacted]"
 
-OUT="$(printf 'PASSWORD=ab\377cdsecretvalue\n' | LC_ALL=C.UTF-8 brl)"
-case "$OUT" in
-*secretvalue*) it_fail "a value after an invalid UTF-8 byte is redacted in a UTF-8 locale" "value survived: $OUT" ;;
-*) it_pass "a value after an invalid UTF-8 byte is redacted in a UTF-8 locale" ;;
-esac
+OUT="$(printf 'PASSWORD=ab\377cdsecretvalue\nnext line\n' | LC_ALL=C.UTF-8 brl)"
+assert_eq "a value after an invalid UTF-8 byte is redacted, and the next line stays" "$OUT" $'PASSWORD=[redacted]\nnext line'
+for _line in '"x" A_KEY="hunter2" tail' '{ argv[]=podman run -e A_KEY="hunter2 x" img ; }' '[{"a":"x"}] A_KEY="hunter2"'; do
+    body_redacted "a quoted value on a line that only starts like JSON is redacted" "$_line" "hunter2"
+done
+for _line in '"x" A_KEY=" hunter2"' '{ x } KEY=":hunter2"' '{ argv[]=podman run -e A_KEY=",hunter2" img ; }' \
+    '{"a":"b"} KEY=hun" ter2' '{"a":"b"} KEY="]hunter2"' '"x" A_KEY="}hunter2"' '"run -e A_KEY=" 123456" img"'; do
+    OUT="$(printf '%s\n' "$_line" | brl)"
+    assert_eq "a line that is not JSON is hidden from NAME= to its end" "$OUT" "${_line%%KEY=*}KEY=[redacted]"
+done
 body_redacted "a NAME=VALUE pair after a non-word character is redacted" "(DB_PASSWORD=s3cr3tPw)" "s3cr3tPw"
 
 echo "== unit: a redacted NAME=VALUE pair leaves the doctor report parseable (#4888) =="
 OUT="$(printf '%s\n' '{"msg":"MONERO_RPC_PASSWORD=hunter2"}' | brl)"
 assert_eq "a compact JSON string keeps its closing quote and brace" "$OUT" '{"msg":"MONERO_RPC_PASSWORD=[redacted]"}'
+assert_eq "a JSON list entry keeps its closing quote and bracket" "$(printf '["KEY=hunter2"]\n' | brl)" '["KEY=[redacted]"]'
+assert_eq "a quote inside a plain-text value does not end the masking" "$(printf 'svc: {"a":1} KEY=hunter2"x\n' | brl)" 'svc: {"a":1} KEY=[redacted]'
+assert_eq "a log level in square brackets is not taken for JSON" "$(printf '[info] KEY=hunter2"x\n' | brl)" '[info] KEY=[redacted]'
+for _json in '{"warn":"missing /srv/SOURCE=hunter2","ok":true}' '["PATH=/bin","KEY=hunter2 \"x","ok"]' '{"env":["A_KEY=hunter2","B=1","C_TOKEN=hunter2"],"ok":true}' '[{"a":"KEY=hunter2"},"ok"]' '[["KEY=hunter2"],"ok"]' '[1,"KEY=hunter2","ok"]' '[true,null,-1.5e+3,"KEY=hunter2","ok"]'; do
+    OUT="$(printf '%s\n' "$_json" | brl)"
+    assert_eq "a one-line JSON record keeps every other field" \
+        "$(printf '%s' "$OUT" | jq -c 'tojson | [contains("hunter2"), contains("ok")]' 2>&1)" "[false,true]"
+done
 DOC="$(jq -n '{checks: [{message: "MONERO_RPC_PASSWORD=hunter2one"}, {message: "set KEY=\"hunter2two\""}, {message: "TOKEN=hunter2three", id: "rpc"}]}')"
 OUT="$(printf '%s\n' "$DOC" | brl)"
 assert_eq "a pretty-printed report still parses, with every value gone" \
@@ -370,16 +383,6 @@ for _part in firsttoken secondtoken; do
     body_redacted "a two-URL WEBHOOK_URLS value loses its $_part" \
         "NOTIFY_WEBHOOK_URLS=https://a.example.com/h?t=firsttoken https://b.example.com/h?t=secondtoken" "$_part"
 done
-OUT="$(printf 'WORKER_API_TOKENS=tokOne,tokTwo\n' | redact)"
-case "$OUT" in
-*tokTwo*) it_fail "the integration redact() masks a TOKENS list too" "value survived: $OUT" ;;
-*) it_pass "the integration redact() masks a TOKENS list too" ;;
-esac
-OUT="$(printf '{"api_tokens": "tokThree"}\n' | redact)"
-case "$OUT" in
-*tokThree*) it_fail "the integration redact() masks a JSON tokens key too" "value survived: $OUT" ;;
-*) it_pass "the integration redact() masks a JSON tokens key too" ;;
-esac
 
 echo "== unit: every suffix redact() masks, the product redactor masks too (#4888) =="
 VOCAB="$(sed -n 's/.*\[A-Za-z0-9_\]\*(\([A-Z][A-Z0-9_|]*\)).*/\1/p' "$HERE/../lib.sh")"
@@ -391,6 +394,7 @@ done
 echo "== unit: a NAME=VALUE pair without a credential suffix survives (#4888) =="
 body_kept "MINOTARI_NETWORK=mainnet survives" "MINOTARI_NETWORK=mainnet" "MINOTARI_NETWORK=mainnet"
 body_kept "TZ=UTC survives" "TZ=UTC" "TZ=UTC"
+body_kept "a credential word without an equals sign survives" "enter the SSH KEY for rig1" "enter the SSH KEY for rig1"
 
 echo "selftest-bundle-redact-log: $IT_PASS passed, $IT_FAIL failed"
 [ "$IT_FAIL" -eq 0 ] || exit 1

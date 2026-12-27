@@ -2013,8 +2013,10 @@ carries.
 **Show recent log** returns the last 200 lines from one service, redacted on the host by the same
 redactor the [support bundle](operations.md) uses — so a credential a service echoed on its
 launch line does not reach the browser. Neither does a Monero payout address written into ordinary
-log text, which p2pool does every time it reports a payout. Pick the service from the list; the
-host caps the line count and the total size itself, whatever the page asks for.
+log text, which p2pool does every time it reports a payout. Neither does the rest of the line after
+`NAME=`, when the name ends in an upper-case credential word such as `PASSWORD`, `TOKEN`, `KEY`,
+`USER` or `WALLET`; in a line of JSON, only the rest of that string is hidden. Pick the service from
+the list; the host caps the line count and the total size itself, whatever the page asks for.
 
 One gap is worth knowing about rather than assuming away: a **Tari** address in log text is
 scrubbed on a launch line and nowhere else. Its three valid forms are 91, 48 and 67 characters
@@ -2022,9 +2024,9 @@ long and one of them is not even alphanumeric, so nothing recognises it by shape
 Monero address and the onion are recognised. Read a tail before you paste it somewhere public.
 
 Two services are deliberately missing from that list: `wallet-rpc` and `tari-wallet`. The
-redactor is built around the credentials and addresses services print when they start, plus the
-two values it can recognise anywhere by shape, and the wallet daemons are the two most likely to
-print key or address material in some other shape. The
+redactor is built around the credentials and addresses services print when they start, `NAME=`
+pairs, and the two values it can recognise anywhere by shape, and the wallet daemons are the two most
+likely to print key or address material in some other shape. The
 support bundle may still collect them, because it lands on the host as a file you review before
 sharing it; this panel streams to a browser, which is not the same thing. To debug a wallet
 daemon, use the support bundle or the console.
@@ -2080,9 +2082,9 @@ addresses, any Monero address in the text, and the value of any `NAME=VALUE` pai
 ends in `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`, `TOKENS`, `LOGIN`, `USERNAME`, `USER`, `KEY`, `WALLET`,
 `WALLET_ADDRESS`, `PING_URL`, `EXPLORER_URL`, `NTFY_URL`, `WEBHOOK_URLS`, `HASH_B64`, `PW_FP`,
 `DONOR_ID` or `SOURCE` (the list the integration tests' `redact()` uses). The rest of the line after
-the `=` is replaced, except a closing run of quotes, backslashes, brackets, commas and spaces, which
-is kept so a JSON report with one string per line still parses. The redactor works one line at a
-time. Still readable: a Tari address in body text, IP addresses and hostnames, and a password or
+the `=` is replaced. In a line of JSON, only the rest of that string is replaced, so a report still
+parses; a line counts as JSON only when all of it splits into JSON tokens. The redactor works one line
+at a time. Still readable: a Tari address in body text, IP addresses and hostnames, and a password or
 token that follows neither those flags nor a `NAME=` with one of those suffixes. Do not point an
 untrusted reader at this API.
 

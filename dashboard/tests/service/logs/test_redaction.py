@@ -19,11 +19,33 @@ def test_shared_vector(name, raw, expected):
     assert redaction.redact_line(raw) == expected
 
 
-def test_a_pattern_file_with_a_non_substitution_line_is_refused(tmp_path):
+@pytest.mark.parametrize(
+    "command",
+    [
+        "y/abc/xyz/",
+        "/a/d",
+        "/a/!!s/a/b/",
+        "/a/I s/a/b/",
+        "/a/,/b/s/a/b/",
+        "2s/a/b/",
+        "s/a/b/2",
+        "//s/a/b/",
+        "s//b/",
+        "s/a/&/",
+    ],
+)
+def test_a_pattern_file_with_an_unknown_command_is_refused(tmp_path, command):
     bad = tmp_path / "bad.sed"
-    bad.write_text("s/a/b/g\ny/abc/xyz/\n")
+    bad.write_text(f"s/a/b/g\n{command}\n")
     with pytest.raises(ValueError, match="bad.sed:2"):
         redaction.load_rules(bad)
+
+
+def test_a_line_test_and_a_missing_g_flag_mean_what_they_mean_to_sed(tmp_path, monkeypatch):
+    rules = tmp_path / "rules.sed"
+    rules.write_text("/^j/s/a/1/\n/^j/!s/a/2/g\n")
+    monkeypatch.setattr(redaction, "_RULES", redaction.load_rules(rules))
+    assert redaction.redact_line("jaa\nxaa") == "j1a\nx22"
 
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -55,3 +77,28 @@ def test_a_long_word_with_no_assignment_is_redacted_in_linear_time():
     started = time.monotonic()
     assert redaction.redact_line(line) == line
     assert time.monotonic() - started < 2
+
+
+@pytest.mark.parametrize(
+    ("head", "unit", "tail"),
+    [
+        ("", '"', ""),
+        ("", "\\", ""),
+        ('"', "a", ""),
+        ('{"a":"KEY=', "a", ""),
+        ('["KEY=', '\\"', ""),
+        ("[", '"a"', "x"),
+        ("[", '"\\""', "x"),
+        ("[", "1e5,", "x"),
+        ("[", " ", "x"),
+        ("[", '"KEY=" ', "x"),
+        ("", 'KEY="', ""),
+        ("", "a_KEY ", ""),
+        ("", "KEY", ""),
+    ],
+)
+def test_a_hostile_line_is_redacted_in_linear_time(head, unit, tail):
+    line = head + unit * (20000 // len(unit)) + tail
+    started = time.process_time()
+    redaction.redact_line(line)
+    assert time.process_time() - started < 1

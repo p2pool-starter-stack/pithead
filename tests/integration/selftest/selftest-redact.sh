@@ -388,5 +388,10 @@ OUT="$(printf '{"api_token":12345678,"password":null}\n' | redact)"
 assert_contains "KNOWN GAP (#1590) — a non-string secret value is NOT reached" "$OUT" "12345678"
 it_warn "KNOWN GAPS (#1590): escaped-JSON and non-string values are unreachable by the name rule — measured absent from every captured artifact, not fixed"
 
+for _line in "WORKER_API_TOKENS=$SENTINEL,$SENTINEL" "{\"worker_api_tokens\":\"$SENTINEL\"}"; do
+    OUT="$(printf '%s\n' "$_line" | redact)"
+    assert_eq "a TOKENS name is redacted in both vocabularies" "${OUT//$SENTINEL/LEAK}" "${OUT}"
+done
+
 echo "selftest-redact: $IT_PASS passed, $IT_FAIL failed"
 [ "$IT_FAIL" -eq 0 ] || exit 1
