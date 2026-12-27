@@ -2,6 +2,7 @@ import { Component, createRef, html } from "../app/preact.mjs";
 import { pathGet } from "../config/configsync.mjs";
 import { ConfigView, PreviewModal } from "../config/configview.mjs";
 import { runDiag } from "../system/diagview.mjs";
+import { ChangePassword } from "./changepassword.mjs";
 import { TorDiagnostics } from "./tor-diagnostics.mjs";
 
 export const LAN_SERVICES = [
@@ -277,6 +278,14 @@ export class SettingsPage extends Component {
               Sign in with an active session on a controllable host to change these switches.
             </p>`
         }
+      </section>
+      <section class="panel" aria-labelledby="change-password-title">
+        <h2 id="change-password-title">Dashboard password</h2>
+        <p>
+          Change the sign-in password for this dashboard. Every other signed-in browser is signed
+          out; this one stays signed in with the new password.
+        </p>
+        <${ChangePassword} username=${state?.auth_user} writable=${writable} />
       </section>
       <section class="panel" aria-labelledby="tor-diagnostics-title">
         <h2 id="tor-diagnostics-title">Tor diagnostics</h2>

@@ -66,6 +66,10 @@ def _set(cfg, path, value):
     node[path[-1]] = value
 
 
+def read_explicit_config():
+    return mask_secrets(_load_host_config())
+
+
 def mask_secrets(cfg):
     for path in SECRET_PATHS:
         found, value = _get(cfg, path)
