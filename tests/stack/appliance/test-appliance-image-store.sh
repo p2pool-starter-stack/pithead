@@ -9,7 +9,7 @@ cat >"$RSB/bin/podman" <<'EOF'
 echo "[podman] $*" >>"${PODMAN_LOG:-/dev/null}"
 case "$1" in
 info) printf '%s\n' "${FAKE_GRAPHROOT:-}" ;;
-image) exit 0 ;; # the image ALWAYS exists — that is the point of this test
+image) exit 0 ;;
 load) exit 0 ;;
 rm) exit 0 ;;
 esac
@@ -36,7 +36,7 @@ grep -q "load -i" "$PODMAN_LOG" &&
     ok "a healthy store still honours the digest record"
 
 mk_store
-: >"$RSB/store/overlay/base/lower" # zero-length: the corruption itself
+: >"$RSB/store/overlay/base/lower"
 : >"$PODMAN_LOG"
 rbl >/dev/null 2>&1
 [ -d "$RSB/store/overlay" ] &&

@@ -23,7 +23,7 @@
 # ponytail: rebuilds the WHOLE store, so a machine past provisioning re-pulls whatever is not
 # baked (only the dashboard is). Fine as a floor — a store in this state starts no container at
 # all, so re-pulling beats staying dead. Narrow it to the baked set if that ever bites.
-image_store_damaged() { # $1: graph root
+image_store_damaged() {
     local ids id
     find "$1/overlay" -maxdepth 2 -name lower -size 0 -print -quit 2>/dev/null | grep -q . && return 0
     ids=$(jq -r '.[] | select(.flags.incomplete != true) | .id' "$1/overlay-layers/layers.json" 2>/dev/null) || return 1

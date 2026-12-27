@@ -1,17 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Appliance boot domain (#1105 Phase 1, appliance lane): what an appliance does between power-on
-# and a slot it is willing to keep. The baked image store is loaded by archive digest rather than
-# by tag, and narrates a slow load
-# without narrating a fast one (#798). pithead-boot then wires the miner leg AFTER the slot commit,
-# the A/B commit gate reads doctor --json rather than trusting the curl alone (#852), and the boot
-# health probe asks the dashboard's own site and can tell it apart from anything else answering
-# (#1140). The verdict helpers that gate the commit are here with it — os_update_rollback_verdict's
-# rolled_back case, provable without a KVM boot (#1051), and revenue_container_verdict's honesty
-# about syncing versus crashed (#852) — along with pithead-sync's rigforge leg, which replaces the
-# program while preserving state and seeding the prebuilt. Last, the two contracts that decide what
-# a bad boot is allowed to do: a boot failing its health gate reboots itself once and only once
-# (#1065), and the appliance battery's release gate does not lie about what it ran (#1064).
 # Sourced by tests/stack/run.sh.
 #
 # THIS CUT REORDERED, and that is the part worth knowing about it. When the cut was taken the block
