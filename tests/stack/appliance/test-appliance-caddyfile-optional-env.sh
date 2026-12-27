@@ -114,8 +114,6 @@ assert_rc "#1246: render survives a .env with no DASHBOARD_AUTH_HASH_B64" "$coe_
 [ "$coe_rc" -eq 0 ] || coe_dump "$coe_out"
 assert_eq "#1246: it renders a real Caddyfile and degrades to no auth block" "$(coe_state)" "no-auth"
 
-# Positive control for the classifier: it MUST report with-auth when the key is present. "no-auth"
-# is worth nothing until the same instrument has been shown finding an auth block that is there.
 coe_ctrl="$(coe_render "$STACK" "$coe_full")"
 coe_ctrl_rc=$?
 assert_eq "#1246 control: the auth block IS rendered when the key is present" "$(coe_state)" "with-auth"
@@ -126,8 +124,6 @@ echo "== black-box: the same render with the default respelled off aborts instea
 coe_mutant="$COE/pithead-mutant"
 sed 's|\${DASHBOARD_AUTH_HASH_B64:-}|$DASHBOARD_AUTH_HASH_B64|' "$STACK" >"$coe_mutant"
 chmod +x "$coe_mutant"
-# A sed that matched nothing writes an unchanged file, and every assertion below would then be
-# testing the shipped artifact twice while reading as a mutation battery.
 if cmp -s "$STACK" "$coe_mutant"; then
     bad "#1246 mutant applied" "sed matched nothing: \${DASHBOARD_AUTH_HASH_B64:-} not found in \$STACK"
 else
@@ -142,8 +138,6 @@ assert_contains "#1246 mutant: without the default, the absent key aborts the re
     "$coe_out" "DASHBOARD_AUTH_HASH_B64: unbound variable"
 assert_eq "#1246 mutant: and the abort leaves no Caddyfile at all" "$(coe_state)" "missing"
 
-# The mutation must be targeted. If the mutant failed on the PRESENT key too, the cases above would
-# be reporting a broken copy of pithead rather than the guard being load-bearing.
 coe_mutant_out="$(coe_render "$coe_mutant" "$coe_full")"
 coe_rc=$?
 assert_rc "#1246 mutant: still renders fine when the key IS present" "$coe_rc" 0
