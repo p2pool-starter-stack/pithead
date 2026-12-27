@@ -8,7 +8,7 @@ export function validatePasswordChange(current, next, confirm) {
   if (next.length > 128) return "The new password must be at most 128 characters.";
   if (new TextEncoder().encode(next).length > 72)
     return "The new password is too long: the login hash accepts at most 72 bytes.";
-  if (/["\u0000-\u001f\u007f]/.test(next))
+  if ([...next].some((c) => c === '"' || c < " " || c === "\u007f"))
     return "The new password must not contain double quotes or control characters.";
   if (next === current) return "The new password must be different from the current password.";
   if (next !== confirm) return "The two new passwords do not match.";

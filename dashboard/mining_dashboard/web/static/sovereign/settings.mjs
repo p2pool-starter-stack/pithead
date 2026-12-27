@@ -1,8 +1,8 @@
 import { Component, createRef, html } from "../app/preact.mjs";
 import { pathGet } from "../config/configsync.mjs";
 import { ConfigView, PreviewModal } from "../config/configview.mjs";
-import { ChangePassword } from "./changepassword.mjs";
 import { runDiag } from "../system/diagview.mjs";
+import { ChangePassword } from "./changepassword.mjs";
 import { TorDiagnostics } from "./tor-diagnostics.mjs";
 
 export const LAN_SERVICES = [
@@ -289,7 +289,7 @@ export class SettingsPage extends Component {
           writable
             ? html`<${ChangePassword} username=${state?.auth_user} />`
             : html`<p class="muted">
-              Sign in with an active session on a controllable host to change the password.
+              Changing the password needs an active session on a controllable host.
             </p>`
         }
       </section>

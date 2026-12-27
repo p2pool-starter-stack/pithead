@@ -232,7 +232,7 @@ test("the settings page renders the Dashboard password form only on a controllab
   for (const state of [{ control_enabled: false }, null]) {
     const out = renderToString(new SettingsPage({ state }).render());
     assert.doesNotMatch(out, /Current password/);
-    assert.match(out, /Sign in with an active session on a controllable host/);
+    assert.match(out, /Changing the password needs an active session/);
   }
 });
 

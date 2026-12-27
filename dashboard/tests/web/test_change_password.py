@@ -194,3 +194,60 @@ class TestChangePassword:
         fake_flow(monkeypatch, [{"status": "previewed"}, {"status": "applied"}])
         stack.app["auth"]["verify_url"] = "http://127.0.0.1:9/"
         assert (await change(stack)).status == 503
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "not json",
+            "[]",
+            json.dumps({"current": CURRENT, "new": NEW, "confirm": 1}),
+            "x" * (auth.MAX_LOGIN_BYTES + 1),
+        ],
+    )
+    async def test_malformed_body_is_400(self, stack, monkeypatch, verifier_calls, body):
+        submitted = fake_flow(monkeypatch, [])
+        resp = await stack.post(
+            "/api/auth/change-password",
+            data=body,
+            headers={"X-Pithead-Control": "1", "X-Auth-User": "admin"},
+        )
+        assert resp.status == 400
+        assert verifier_calls == []
+        assert submitted == []
+
+    async def test_missing_actor_is_401(self, stack, monkeypatch, verifier_calls):
+        submitted = fake_flow(monkeypatch, [])
+        resp = await stack.post(
+            "/api/auth/change-password",
+            json={"current": CURRENT, "new": NEW, "confirm": NEW},
+            headers={"X-Pithead-Control": "1"},
+        )
+        assert resp.status == 401
+        assert verifier_calls == []
+        assert submitted == []
+
+    async def test_unreadable_config_is_500(self, stack, monkeypatch, password_spool):
+        submitted = fake_flow(monkeypatch, [])
+        (password_spool / "config.json").write_text("{")
+        assert (await change(stack)).status == 500
+        assert submitted == []
+
+    async def test_pending_preview_returns_202_without_commit(self, stack, monkeypatch):
+        submitted = fake_flow(monkeypatch, [None])
+        resp = await change(stack)
+        assert resp.status == 202
+        assert (await resp.json()) == {"id": RID, "status": "pending"}
+        assert [s["action"] for s in submitted] == ["preview"]
+
+    @pytest.mark.parametrize("failing", ["preview", "commit"])
+    async def test_failed_submit_is_500(self, stack, monkeypatch, failing):
+        fake_flow(monkeypatch, [{"status": "previewed"}])
+        submit = control_service.submit
+
+        def broken(action, *args, **kw):
+            if action == failing:
+                raise OSError("spool unwritable")
+            return submit(action, *args, **kw)
+
+        monkeypatch.setattr(control_service, "submit", broken)
+        assert (await change(stack)).status == 500
