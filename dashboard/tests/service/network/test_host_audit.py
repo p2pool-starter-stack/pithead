@@ -159,6 +159,7 @@ def test_host_nodes_are_always_on_the_diagram():
 def test_host_edges_are_allowlisted_clearnet_when_audit_is_loaded():
     edges = [e for e in _topo(host_audit_loaded=True)["edges"] if e["from"] in HOST_IDS]
     assert {e["from"] for e in edges} == HOST_IDS
+    assert {e["from"]: e["label"] for e in edges}["host-time-sync"] == "NTP time sync"
     for e in edges:
         assert e["to"] == "internet"
         assert e["route"] == CLEARNET
