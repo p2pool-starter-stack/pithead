@@ -34,7 +34,9 @@ async def verifier_calls():
 
 @pytest.fixture
 def password_spool(tmp_path, monkeypatch):
-    (tmp_path / "config.json").write_text(json.dumps({"dashboard": {"auth": {"username": "admin"}}}))
+    (tmp_path / "config.json").write_text(
+        json.dumps({"dashboard": {"auth": {"username": "admin"}}})
+    )
     (tmp_path / "requests").mkdir()
     (tmp_path / "results").mkdir()
     monkeypatch.setattr(control_service.config, "DASHBOARD_CONTROL_ENABLED", True)
@@ -71,7 +73,9 @@ def fake_flow(monkeypatch, results):
     submitted = []
 
     def submit(action, cfg=None, actor="", intent_id=None, **kw):
-        submitted.append({"action": action, "cfg": cfg, "actor": actor, "intent_id": intent_id, **kw})
+        submitted.append(
+            {"action": action, "cfg": cfg, "actor": actor, "intent_id": intent_id, **kw}
+        )
         return intent_id or RID
 
     async def wait_result(rid, done=None, timeout_s=None):

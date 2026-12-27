@@ -71,13 +71,10 @@ test("form mode: the core section renders pinned fields; each natural section is
 test("form mode: a core key is lifted out of its own section (no duplicate row)", () => {
   const inst = readyView();
   const out = renderToString(inst.render());
-  // dashboard.auth.username is core (rendered with its FULL key, since the pinned card mixes
-  // several sections); dashboard.auth.password stays behind in the dashboard <details> (rendered
-  // with its short relative label, since the section heading already says "dashboard").
   const matches = out.match(/config-field-name">[^<]*username/g) || [];
-  assert.equal(matches.length, 1); // rendered once (in Core), not twice
-  assert.match(out, /config-field-name">dashboard\.auth\.username/); // full key inside Core
-  assert.match(out, /config-field-name">auth\.password/); // relative label inside its section
+  assert.equal(matches.length, 1);
+  assert.match(out, /config-field-name">dashboard\.auth\.username/);
+  assert.doesNotMatch(out, /config-field-name">[^<]*auth\.password/);
 });
 
 test("form mode: a section mixing top-level keys renders full labels — no two rows both named view_key (#611)", () => {

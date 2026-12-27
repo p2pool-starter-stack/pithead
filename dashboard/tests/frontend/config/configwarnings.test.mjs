@@ -25,8 +25,7 @@ test("buildSections: high-consequence fields carry their inline warning", () => 
   assert.match(fields["xvb.tor"].warning, /home IP.*XvB/);
   assert.match(fields["monero.wallet_address"].warning, /payout address/);
   assert.equal(fields["monero.prune"].warning, undefined);
-  // #2367: the password and hostname name their consequence before the operator confirms.
-  assert.match(fields["dashboard.auth.password"].warning, /logged out|locks this session/);
+  assert.equal(fields["dashboard.auth.password"], undefined);
   assert.match(fields["dashboard.host"].warning, /approval-gated day-two rename/);
   assert.match(fields["dashboard.host"].warning, /Rigs using the old name stop mining/);
   assert.match(fields["dashboard.host"].warning, /Set up again on each rig.*new name/);

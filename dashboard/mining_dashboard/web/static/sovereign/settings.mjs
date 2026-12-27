@@ -1,6 +1,7 @@
 import { Component, createRef, html } from "../app/preact.mjs";
 import { pathGet } from "../config/configsync.mjs";
 import { ConfigView, PreviewModal } from "../config/configview.mjs";
+import { ChangePassword } from "./changepassword.mjs";
 import { runDiag } from "../system/diagview.mjs";
 import { TorDiagnostics } from "./tor-diagnostics.mjs";
 
@@ -275,6 +276,20 @@ export class SettingsPage extends Component {
               <${LanGuardStatus} ref=${this.guard} />`
             : html`<p class="muted">
               Sign in with an active session on a controllable host to change these switches.
+            </p>`
+        }
+      </section>
+      <section class="panel" aria-labelledby="change-password-title">
+        <h2 id="change-password-title">Dashboard password</h2>
+        <p>
+          Change the sign-in password for this dashboard. Every other signed-in browser is signed
+          out; this one stays signed in with the new password.
+        </p>
+        ${
+          writable
+            ? html`<${ChangePassword} username=${state?.auth_user} />`
+            : html`<p class="muted">
+              Sign in with an active session on a controllable host to change the password.
             </p>`
         }
       </section>

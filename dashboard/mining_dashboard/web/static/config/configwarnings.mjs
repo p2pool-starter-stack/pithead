@@ -13,8 +13,6 @@ export const FIELD_WARNINGS = {
     "Monero payout address is changing — future mining rewards go to the new address.",
   "tari.wallet_address":
     "Tari payout address is changing — future merge-mining rewards go to the new address.",
-  "dashboard.auth.password":
-    "Dashboard login password changing — every signed-in session is logged out, this one included, a mistyped password locks you out, and on the appliance it is also the console root login. Keep another way to reach this machine handy before you confirm.",
   "telegram.bot_token":
     "Telegram bot token changing — a wrong token stops every Telegram alert, the tamper alarms included, and another bot's token sends them to that bot's owner.",
   "telegram.chat_id":

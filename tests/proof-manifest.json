@@ -7513,6 +7513,7 @@
         "dashboard/tests/test_version.py",
         "dashboard/tests/test_worker_adoption.py",
         "dashboard/tests/web/test_auth.py",
+        "dashboard/tests/web/test_change_password.py",
         "dashboard/tests/web/test_config_commit.py",
         "dashboard/tests/web/test_config_defaults.py",
         "dashboard/tests/web/test_config_documents.py",

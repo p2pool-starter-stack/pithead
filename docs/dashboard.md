@@ -1604,6 +1604,10 @@ install CLI-only, set `dashboard.control.enabled: false` and run `./pithead appl
 **Configuration** button sits next to the Simple/Advanced toggle whether or not the channel is on;
 with it off, the view explains how to turn it on and nothing else.
 
+The everyday form does not render `dashboard.auth.password`: changing the sign-in password lives in
+Settings › Dashboard password, which asks for the current password and the new one twice and runs
+the same preview + commit path. The Advanced JSON pane still edits the key directly.
+
 The panel does not show the `config_version` stamp. Only a newer stamp shows a card warning
 that saving is blocked while the config contains settings this version does not know:
 update the OS first. Form, JSON and API edits to the stamp are ignored, and previews and recent

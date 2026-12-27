@@ -286,7 +286,7 @@ sit behind the confirmation above, while `telegram.level` commits directly.
 | `telegram.chat_id` | Configuration view, Notifications; warns a wrong id stops delivery or sends alerts to another chat | Confirm preview + typed `APPLY` + approval envelope |
 | `telegram.level` | Settings page, Alerts; the preview names the alert kinds that start or stop | Direct commit |
 | `dashboard.host` | Configuration view, Dashboard & access; warns this is the approval-gated day-two rename (#2236) before confirming | Confirm preview + typed approval envelope |
-| `dashboard.auth.password` | Configuration view, Dashboard & access (masked, blank keeps it); warns a mistyped password locks this session out and, on the appliance, also changes the console `root` login | Confirm preview + typed `APPLY` + approval envelope (a live login credential change) |
+| `dashboard.auth.password` | Settings › Dashboard password (current, new, confirm); the everyday Configuration form no longer renders it — Advanced JSON still edits it directly. The form states it is also the console `root` login on the appliance | The form verifies the current password, then runs the same preview + commit path as the Configuration view (typed `APPLY` + approval envelope, a live login credential change); every other session ends, this browser signs back in with the new password |
 | `healthchecks.ping_url` | Configuration view, Notifications › Healthchecks (masked, blank keeps it); warns a wrong URL stops the pings or pings someone else's check | Confirm preview + typed `APPLY` + approval envelope |
 
 `workers.list` has its own checks. The dashboard can add, repoint, edit, reorder and remove rigs.

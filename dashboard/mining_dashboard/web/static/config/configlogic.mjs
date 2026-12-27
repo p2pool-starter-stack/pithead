@@ -229,7 +229,8 @@ export function buildSections(cfg) {
   const byGroup = new Map();
   for (const g of LOGICAL_GROUPS) byGroup.set(g.name, []);
   byGroup.set(OTHER_GROUP, []);
-  for (const f of fields) byGroup.get(classifyGroup(f.key)).push(f);
+  for (const f of fields)
+    if (f.key !== "dashboard.auth.password") byGroup.get(classifyGroup(f.key)).push(f);
   const sections = [];
   for (const [name, groupFields] of byGroup)
     if (groupFields.length)
