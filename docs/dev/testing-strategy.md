@@ -101,7 +101,7 @@ so untracked local files never enter it.
 
 - `github_gates` has one entry per job of every workflow that triggers on `pull_request`:
   the workflow and job, the job's `if:` condition, the pull-request path and branch filters
-  (`"all"` when there is none), the runner platforms, the matrix axes (the six Shell blocks
+  (`"all"` when there is none), the runner platforms, the matrix axes (the seven Shell blocks
   with the suites each sources, the nine prerequisite fragments), the Make targets the job
   reaches, the test files those commands name or glob, and the coverage thresholds they
   enforce (80% total, 90% changed-line). A `case` pattern alone on its line in a step is a
@@ -229,9 +229,10 @@ assertions; `tests/stack/run.sh` itself is the tier-1 shell **suite** — it sou
 file rather than holding assertions of its own (see the test-inventory note under
 [Production-readiness posture](#production-readiness-posture) for how that sourcing is checked).
 
-`run.sh` cuts its source order into six contiguous blocks, and the Shell workflow runs each block
+`run.sh` cuts its source order into seven contiguous blocks, and the Shell workflow runs each block
 as its own job (#2631). `bash tests/stack/run.sh 2` runs block 2 alone. With no argument it runs
-all six in turn, each in a fresh process, and prints the summed count. A block starts with nothing
+all seven in turn, each in a fresh process, and prints the summed count. Block 1 ends at the dashboard
+group and block 7 holds the release, config, appliance-restore and backup fragments. A block starts with nothing
 but `lib.sh`. Shared control and backup builders initialize the nine #2048 prerequisite fragments
 without sourcing predecessors; a separate Shell matrix runs each with only `lib.sh` in a fresh
 process. Both matrices must pass for the required Shell status to pass. Block 3 keeps the four dependent
@@ -325,7 +326,7 @@ The deploy-time axes — each changes a real runtime path. Full table and assert
 | Running but **unhealthy** → exit 1 | healthcheck fails (SIGSTOP) | 4 ▶ (`--fault-injection`) |
 | Miner created/exited under sync-hold / failover → exit **0** (intentional) | held / rejected | 1 ✅ · 4 ▶ |
 | Any service explicitly **restarting** in either engine snapshot, or whose restart count/start time advances between them, → exit 1; Docker backoff with stable metadata still fails, while stable running history, first start, running replacements and held miners pass | crash loop visible as Docker/Podman state or between point-in-time reads | 1 ✅ (`selftest-container-restarts.sh`) · 4 ▶ (`stack`: Caddy crash loop, baseline miss, `status` and `doctor` detection, restoration) |
-| A stop reaches the payout wallet (#2657/#2899): `tari-wallet` runs under an init (compose `init: true`; the quadlet renderer's `RunInit=true`) because its wrapper `exec`s `minotari_console_wallet`, which would otherwise be PID 1; the pinned gRPC wallet has no signal-driven shutdown, so Compose and the rendered Quadlet use a 10 s stop timeout and may kill it | `docker stop` / `podman stop` | 1 ✅ (`standalone/test_compose.sh`; `test-render-quadlet.sh` asserts `RunInit=true` and `StopTimeout=10`) · 4 ▶ (`local-pruned-main-payout-confirm`, when the bench supplies a Tari view key; the appliance's `appliance-tari-wallet-leg.sh` checks the pinned image and wallet RPC version, records signal dispositions, requires the default 10 s `podman stop` to finish with the container down in under 25 s, reports the exit code, then checks the same SQLite inode, a nonempty public address compared by fingerprint, wallet state RPC and readable database-integrity logs after restart; the quadlet units are not deployed yet) |
+| A stop reaches the payout wallet (#2657/#2899): `tari-wallet` runs under an init (compose `init: true`; the quadlet renderer's `RunInit=true`) because its wrapper `exec`s `minotari_console_wallet`, which would otherwise be PID 1; the pinned gRPC wallet has no signal-driven shutdown, so Compose and the rendered Quadlet use a 10 s stop timeout and may kill it | `docker stop` / `podman stop` | 1 ✅ (`standalone/test_compose.sh`; `test-render-quadlet.sh` asserts `RunInit=true` and `StopTimeout=10`) · 4 ▶ (`local-pruned-main-payout-confirm`, when the bench supplies a Tari view key; the appliance's `appliance-tari-wallet-leg.sh` checks the pinned image and wallet RPC version, records signal dispositions, requires the default 10 s `podman stop` to finish with the container down in under 25 s, reports the exit code, then checks the same SQLite inode, a nonempty public address compared by fingerprint, wallet state RPC and readable database-integrity logs after restart. A wallet read that fails names the RPC that failed and its gRPC status on the red row and prints the wallet's last 40 log lines, through the harness redactor (`os_redact_addr`), so the row says which call went unanswered instead of only that one did (#4866); the quadlet units are not deployed yet) |
 | Chain service missing/stopped under an active data-migration hold → exit **0**; restarting/unhealthy still exits 1 | migration marker matches running version | 1 ✅ · 4 ▶ |
 | Remote mode ignores monerod | profile off | 1 ✅ · 4 ▶ |
 | A stop reaches the Tari node (#2627): `tari` runs under an init (compose `init: true`; the quadlet renderer's `RunInit=true`) because the wrapper and upstream's start script both `exec`, which would leave `minotari_node` as PID 1; a PID 1 that reaps nothing can turn zombie and then cannot be signalled | `docker stop` / `podman stop` | 1 ✅ (`standalone/test_compose.sh`; `test-render-quadlet.sh`) · 4 ▶ (compose on the appliance's podman: PID 1 is podman's init, `appliance-tari-mode-leg.sh`; the quadlet units are not deployed yet) |
