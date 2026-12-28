@@ -27,10 +27,6 @@ import {
 import { Component, Fragment, html } from "./preact.mjs";
 import { DevFooter, HeroBand, ThemeSwitcher } from "./ui.mjs";
 
-// One-time discoverability hint (#425): the earnings + XvB tier calculators are Advanced-view
-// cards, invisible from the default Simple view. Points at Advanced until the operator acts on
-// it (the inline button switches views; dashboard.js retires the hint on any Advanced visit) or
-// dismisses it outright; `ui.hintDismissed` persists in localStorage, so it shows once per browser.
 function AdvancedHint({ ui, onView, onDismissHint }) {
   if (ui.view !== "simple" || ui.hintDismissed) return null;
   return html`

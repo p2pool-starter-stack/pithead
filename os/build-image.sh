@@ -60,8 +60,6 @@ done
 BUILD_KIND="appliance release"
 [ -z "${PITHEAD_TEST_SSH_PUBKEY:-}" ] || BUILD_KIND="appliance debug"
 
-# apt_fetch_failure_hint (#929): detect an apt fetch failure and print a rebuild command.
-# Split out so it's testable without docker (tests/stack/run.sh covers it).
 apt_fetch_failure_hint() {
     if grep -qE '404  Not Found|Unable to fetch some archives' <<<"$1"; then
         echo "==> apt could not fetch a package (the mirror may have changed during this build)." >&2
@@ -315,9 +313,6 @@ docker save "$WIZARD_IMAGE" | gzip -1 >os/rootfs/images/dashboard.tar.gz
 printf '%s%s\n' "$BUILD_COMMIT" "$BUILD_DIRTY" >os/rootfs/BUILD_COMMIT
 echo "==> staging rootfs from commit ${BUILD_COMMIT}${BUILD_DIRTY}"
 
-# Overridable so a parallel release build cannot collide with a harness build on the same host.
-# It is an env var and NOT an edit to this file: the build stamps its own commit, and a sed
-# against the working tree would mark every release image "-dirty" and fail its own gate.
 ROOTFS_TAG="${PITHEAD_ROOTFS_TAG:-pithead-os-rootfs}"
 
 echo "==> rootfs: container build + export"
