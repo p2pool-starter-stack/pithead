@@ -91,7 +91,8 @@ def parse_command(text):
 
 
 def _node_state(sync):
-    """One-glance node health from a :class:`~mining_dashboard.service.metrics.SyncMetric`."""
+    if sync.refused:
+        return "⚠️ not read"
     if sync.down:
         return "\U0001f534 down"
     if sync.done:
@@ -211,6 +212,8 @@ def format_workers(workers, host_label=""):
 
 
 def _sync_line(name, sync):
+    if sync.refused:
+        return f"{name}: ⚠️ node not read"
     if sync.down:
         return f"{name}: \U0001f534 node down"
     if sync.done:
