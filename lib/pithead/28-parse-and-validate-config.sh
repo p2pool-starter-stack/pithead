@@ -136,7 +136,7 @@ parse_and_validate_config() {
     is_ipv4 "${NETWORK_PREFIX}.0" || error "network.subnet is not a valid IPv4 /24 (got \"$NETWORK_SUBNET\")."
     TOR_EGRESS_FIREWALL=$(normalize_bool "$(config_bool '.network.tor_egress_firewall' true)")
     if [ "$TOR_EGRESS_FIREWALL" != true ] && is_appliance; then
-        if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ] && [ "${PITHEAD_CONFIG_RESTORED:-0}" != 1 ]; then
+        if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ] && [ "${PITHEAD_CONFIG_RESTORED_FIREWALL:-0}" != 1 ]; then
             error "network.tor_egress_firewall=false is not allowed on the appliance: outbound traffic is Tor only. Remove the key or set it to true."
         fi
         warn "network.tor_egress_firewall=false is not allowed on the appliance: the firewall stays enforced."

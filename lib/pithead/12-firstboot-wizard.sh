@@ -266,7 +266,7 @@ firstboot_wizard() {
                 ensure_appliance_dashboard_password "$spool" "$candidate" || error "Could not prepare the dashboard login — provisioning stopped."
                 apply_appliance_defaults "$candidate" || true
                 local post_err
-                if ! post_err=$(PITHEAD_CONFIG_FILE="$candidate" PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=$restored bash -c "source '${BASH_SOURCE[0]}' && parse_and_validate_config" 2>&1); then
+                if ! post_err=$(PITHEAD_CONFIG_FILE="$candidate" PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=$restored PITHEAD_CONFIG_RESTORED_FIREWALL=$restored bash -c "source '${BASH_SOURCE[0]}' && parse_and_validate_config" 2>&1); then
                     printf '%s' "$post_err" | tail -c 500 | wizard_spool_publish "$spool" error.txt cat
                     wizard_publish_retry_config "$spool" "$candidate" "$installer" 2>/dev/null
                     clear_setup_candidate "$candidate" "${candidate}.bak-1x" || true

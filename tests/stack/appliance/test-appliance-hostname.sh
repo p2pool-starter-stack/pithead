@@ -359,5 +359,10 @@ rm -f "$C/.env"
 fwout=$(cd "$C" && printf '\nn\n' | DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" PITHEAD_APPLIANCE=1 ./pithead setup --skip-deps --skip-optimize 2>&1)
 assert_rc "setup on an undeployed appliance refuses a fresh false" "$?" "1"
 assert_contains "and setup names the appliance rule" "$fwout" "not allowed on the appliance"
+jq '.monero.mode = "remote" | .monero.remote.host = "node.example" | .network.tor_egress_firewall = false' "$C/config.json" >"$C/c.tmp" && mv "$C/c.tmp" "$C/config.json"
+printf 'MONERO_NODE_HOST=node.example\nDEPLOYMENT_COMPLETED=false\n' >"$C/.env"
+fwout=$(cd "$C" && printf '\nn\n' | DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" PITHEAD_APPLIANCE=1 ./pithead setup --skip-deps --skip-optimize 2>&1)
+assert_rc "setup after an interrupted first provisioning refuses a fresh false" "$?" "1"
+assert_contains "and that setup names the appliance rule" "$fwout" "not allowed on the appliance"
 C="$fw_c" CTRL_LOG="$fw_log"
 unset FWB fwout fw_parse fw_render fw_doctor fw_key fw_save fw_c fw_log fw_sb
