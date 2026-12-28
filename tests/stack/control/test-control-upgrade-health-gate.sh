@@ -255,8 +255,25 @@ assert_eq "no current at all restores nothing and says so (#4393)" \
     "$(upg_restore_case ':')" "WARN: SB has no current symlink, so there is no previous release to restore — the new stack is left as it is.,rc=0,"
 
 echo "== unit: capture_tor_pre_upgrade_state records tor's status and health before the rebuild (#5029) =="
+capture_tor_pre_upgrade_case() {
+    (
+        cd "$SANDBOX" || exit
+        # shellcheck disable=SC1090
+        source "$STACK"
+        set +e
+        docker() {
+            if [ "$1" = compose ]; then
+                echo "cid-$5"
+                return 0
+            fi
+            echo "running starting"
+        }
+        capture_tor_pre_upgrade_state
+        printf 'captured=%s' "$TOR_PRE_UPGRADE_STATE"
+    )
+}
 assert_eq "the pre-upgrade tor state is captured for the health gate to compare against" \
-    "$(cd "$SANDBOX" && source "$STACK" && docker() { if [ "$1" = compose ]; then echo "cid-$5"; else echo "running starting"; fi; } && capture_tor_pre_upgrade_state && printf 'captured=%s' "$TOR_PRE_UPGRADE_STATE")" \
+    "$(capture_tor_pre_upgrade_case)" \
     "captured=running starting"
 
 echo "== unit: the health gate sizes its bound on the container's own start_period, interval and retries (#4393) =="
