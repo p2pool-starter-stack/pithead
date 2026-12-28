@@ -74,6 +74,7 @@ tests/os/failure-evidence.sh	567
 tests/os/phases/install-restore.sh	414
 tests/os/phases/rig.sh	448
 tests/os/phases/update.sh	413
+tests/os/selftest-migration-recovery.sh	408
 tests/os/selftest-miner-recovery.sh	412
 tests/os/selftest-run-modules.sh	462
 tests/os/verify-image.sh	402

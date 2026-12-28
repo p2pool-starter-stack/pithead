@@ -433,7 +433,7 @@ the host's `/etc`.
   integer also fails before flushing or cutting power. After EVERY cut, the leg
   asserts every container returns and provisioning settles within 900 seconds without failed setup
   before recovery checks or the next cut, the image store stays runnable (the #1029 class — present, digest-matched
-  and unrunnable — checked the same way the product's own `repair_broken_image_store` checks it),
+  and unrunnable — checked for the zero-length layer metadata `repair_broken_image_store` looks for),
   monerod stays readable at or above the height read and flushed to disk just before that cut
   (its default db-sync-mode does not fsync each block (batched flushes), so an unflushed height
   is not owed back; #2557), and the miner and the boot-gated slot commit both survive. A KVM
@@ -500,6 +500,11 @@ the host's `/etc`.
   `pithead` role marker, coordinator config creation and removal of rig data.
   `selftest-setup-again-coordinator.sh` exercises that POST and rejects a `both`
   marker with fake transport; the real transition runs in the `rig` phase.
+  The rig-update leg (`tests/os/rig-update-leg.sh`) also drives RigForge's `POST /update-check`
+  (rigforge#700) twice: against the bench-local release seam, and over Tor against the real release
+  channel, after which no Tor may be left running. An image whose RigForge does not ship the route
+  records one `by-design` skip per call. An image that ships it without the unit on the rig, or a
+  rig the probe cannot read, fails the leg (`selftest-rig-update-route.sh`).
 - **rigmedia** — M14, #1829/#2069: the other rig a user can have. Boots the image as removable
   media beside a blank internal disk (the install phase's own boot shape, USB bus,
   `removable=on`) and answers `RigForge` without ever installing. Asserts the rig mines from the
@@ -511,7 +516,9 @@ the host's `/etc`.
   after the update, the other slot boots and self-commits, the rig mines through a second boot,
   and role, `rig.json`, both tokens and a seeded miner rig-id are unchanged
   (`rigmedia-update-verdict.sh`, `selftest-rigmedia-update-verdict.sh`). A last check without the
-  seam reads the real release channel over Tor and requires Tor stopped afterwards. The two
+  seam reads the real release channel over Tor, retrying an HTTP 403 or 429 answer on the same
+  bound as the disk rig's check (`rig-update-channel-check.sh`), and requires Tor stopped
+  afterwards. The two
   rig-id rows report a by-design skip (expected-not-yet) when the id is read back absent (a replaced id
   or an unreadable worker config still fails), until the
   rig-side code in `lib/pithead` names `rig_id` (pithead#4014 mints it); then they are
@@ -728,25 +735,29 @@ harness (`tests/integration/lib/skip-accounting.sh`, #1083/#1444), sourced rathe
 re-implemented so the two tier-4 summaries read the same way (#2064). It prints the three buckets
 separately — scenarios, phases, legs — and the class breakdown under them in the integration
 summary's own wording, so the two can be compared line for line. For a run with no other skips,
-the rig and update phases contribute four skip rows:
+the rig and update phases contribute six skip rows:
 
 ```
 os harness: <N> passed, 0 failed
-skipped: 0 scenarios, 0 phases, 4 legs
-  of which: 2 missing (an input would have run it), 1 by-design (this run's mode excludes it), 1 covered elsewhere
+skipped: 0 scenarios, 0 phases, 6 legs
+  of which: 2 missing (an input would have run it), 3 by-design (this run's mode excludes it), 1 covered elsewhere
 ```
 
-These four rows are the rig phase's one by-design row, the update phase's two missing rows,
-and leg 4's covered row. `--phase update` contributes three rows (`2 missing, 0 by-design,
-1 covered`), and `--phase rig` contributes the by-design row. These counts assume update leg 4
-reaches its commit verdict; otherwise its covered row becomes missing.
+These six rows are the rig phase's three by-design rows, the update phase's two missing rows,
+and leg 4's covered row. Two of the rig phase's rows are the RigForge `POST /update-check` calls,
+skipped while the pinned RigForge does not ship that route; a RigForge that ships it runs both,
+which leaves four rows with one by-design. `--phase update` contributes three rows (`2 missing,
+0 by-design, 1 covered`), and `--phase rig` contributes its three by-design rows. These counts
+assume update leg 4 reaches its commit verdict; otherwise its covered row becomes missing.
 
-Conditional skips add to these counts. Without Node.js on the harness host, the rig phase adds
-one missing leg for the card's rendered text. Without reserved Monero-node inputs, it adds two
-missing legs for coordinator mining and recovery after a coordinator power cut. Other phases
-also count their unavailable-fixture skips. The provision phase's reserved-node row is a
-mandatory assertion, including when the node requires an RPC login; missing required inputs
-fail rather than add a skip.
+Conditional skips add to these counts. An unset `PITHEAD_OS_LOCAL_CHAIN_ROOT` adds the
+image-upgrade phase's by-design row, and a reserved Tari node that is unset or given as an IPv4
+address adds the provision phase's missing accepted-by-name row (#2351). Without Node.js on the
+harness host, the rig phase adds one missing leg for the card's rendered text (#1867). Without
+reserved Monero-node inputs, it adds two missing legs for coordinator mining (#2063) and recovery
+after a coordinator power cut. Other phases also count their unavailable-fixture skips. The provision
+phase's reserved-node row is a mandatory assertion, including when the node requires an RPC login;
+missing required inputs fail rather than add a skip.
 
 A passing `stack` channel also prints the DIY gate's `did NOT run:` block under its channel label
 (#4697): each entry's class, kind, name and reason, once. Only the block that follows the gate's own
@@ -772,7 +783,9 @@ box have covered it?**
 - `by-design` — no. A rig guest has no dashboard, control API or compose stack, so the
   dashboard-scoped legs cannot apply to it under any phase. Recorded at phase entry, before the
   first fallible step, because a fact known before anything runs must not be reported only by the
-  runs that get far enough to reach it.
+  runs that get far enough to reach it. A RigForge that predates `POST /update-check` is the same
+  class: the pin fixes what the image ships, so a release run cannot supply the route. That is read
+  from the rig, so it is recorded where the leg runs.
 - `covered` — it was proven elsewhere in THIS run, and the reason says where. The update phase's
   legs 1-3 never provision, so nothing pithead-boot owns runs there; leg 4 provisions the same
   guest and asserts the commit verdict, so the row is recorded **after** leg 4, classed on what
