@@ -19,9 +19,9 @@ var moneroBlockSizes = map[int]int{
 	2:  1,
 }
 
-func Monero(value string, verify bool, keyOnly bool) string {
+func Monero(value string, keyOnly bool) string {
 	shape := moneroShape(value)
-	if shape == "invalid" || !verify {
+	if shape == "invalid" {
 		return shape
 	}
 

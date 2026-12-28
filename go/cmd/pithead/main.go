@@ -38,9 +38,9 @@ func runAddressHelper(stdin io.Reader, stdout io.Writer) int {
 	if fields[1] != "0" && fields[1] != "1" {
 		return 1
 	}
-	verdict := address.Monero(fields[2], true, fields[1] == "1")
+	verdict := address.Monero(fields[2], fields[1] == "1")
 	if fields[0] == "tari" {
-		verdict = address.Tari(fields[2], true, fields[1] == "1")
+		verdict = address.Tari(fields[2], fields[1] == "1")
 	}
 	return writeField(stdout, verdict)
 }

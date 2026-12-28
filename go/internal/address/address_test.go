@@ -36,18 +36,15 @@ func TestMonero(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := Monero(tc.value, true, false); got != tc.want {
+			if got := Monero(tc.value, false); got != tc.want {
 				t.Fatalf("Monero() = %q, want %q", got, tc.want)
 			}
 		})
 	}
 }
 
-func TestMoneroShapeOnlyAndKey(t *testing.T) {
-	if got := Monero("4"+strings.Repeat("A", 94), false, false); got != "primary" {
-		t.Fatalf("shape-only Monero() = %q, want primary", got)
-	}
-	if got := Monero(validMoneroPrimary, true, true); got != "1e7f5d11ab6a2f499d2213a0195b670457d9d9637d48cbaf237760b10f0be45b" {
+func TestMoneroKeyOnly(t *testing.T) {
+	if got := Monero(validMoneroPrimary, true); got != "1e7f5d11ab6a2f499d2213a0195b670457d9d9637d48cbaf237760b10f0be45b" {
 		t.Fatalf("key-only Monero() = %q", got)
 	}
 }
@@ -60,8 +57,8 @@ func TestMoneroByteShape(t *testing.T) {
 		{"4🐢" + strings.Repeat("A", 90), "primary"},
 		{"4\xff" + strings.Repeat("A", 93), "primary"},
 	} {
-		if got := Monero(test.value, false, false); got != test.want {
-			t.Fatalf("Monero(%q, false, false) = %q; want %q", test.value, got, test.want)
+		if got := moneroShape(test.value); got != test.want {
+			t.Fatalf("moneroShape(%q) = %q; want %q", test.value, got, test.want)
 		}
 	}
 }
@@ -98,27 +95,24 @@ func TestTari(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := Tari(tc.value, true, false); got != tc.want {
+			if got := Tari(tc.value, false); got != tc.want {
 				t.Fatalf("Tari() = %q, want %q", got, tc.want)
 			}
 		})
 	}
 }
 
-func TestTariUncheckedAndKeys(t *testing.T) {
+func TestTariKeys(t *testing.T) {
 	if count := utf8.RuneCountInString(tariEmoji); count != 256 {
 		t.Fatalf("Tari emoji alphabet has %d entries", count)
 	}
-	if got := Tari(validTari, false, false); got != "unchecked" {
-		t.Fatalf("unchecked Tari() = %q", got)
-	}
-	if got := Tari(validTari, true, true); got != "003c0223f2be5917384926cbe1a3cd32a907963a933c035801e3f99d1902f3e924d09dfde45e45456b7a8935fecfc0ebea431548d105d2f098a488820526395a61" {
+	if got := Tari(validTari, true); got != "003c0223f2be5917384926cbe1a3cd32a907963a933c035801e3f99d1902f3e924d09dfde45e45456b7a8935fecfc0ebea431548d105d2f098a488820526395a61" {
 		t.Fatalf("dual key-only Tari() = %q", got)
 	}
-	if got := Tari(validTariEmoji, true, true); got != "003c0223f2be5917384926cbe1a3cd32a907963a933c035801e3f99d1902f3e924d09dfde45e45456b7a8935fecfc0ebea431548d105d2f098a488820526395a61" {
+	if got := Tari(validTariEmoji, true); got != "003c0223f2be5917384926cbe1a3cd32a907963a933c035801e3f99d1902f3e924d09dfde45e45456b7a8935fecfc0ebea431548d105d2f098a488820526395a61" {
 		t.Fatalf("emoji key-only Tari() = %q", got)
 	}
-	if got := Tari(validTariSingle, true, true); got != "00d09dfde45e45456b7a8935fecfc0ebea431548d105d2f098a488820526395a61" {
+	if got := Tari(validTariSingle, true); got != "00d09dfde45e45456b7a8935fecfc0ebea431548d105d2f098a488820526395a61" {
 		t.Fatalf("single key-only Tari() = %q", got)
 	}
 }

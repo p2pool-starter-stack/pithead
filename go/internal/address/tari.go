@@ -17,10 +17,7 @@ const tariEmoji = "🐢📟🌈🌊🎯🐋🌙🤔🌕⭐🎋🌰🌴🌵🌲�
 	"💰💳💵💺💻💼📈📜📌📎📖📿📡⏰📱📷🔋🔌🚰🔑🔔🔥🔦🔧🔨🔩🔪🔫🔬🔭🔮🔱" +
 	"🗽😂😇😈🤑😍😎😱😷🤢👍👶🚀🚁🚂🚚🚑🚒🚓🛵🚗🚜🚢🚦🚧🚨🚪🚫🚲🚽🚿🧲"
 
-func Tari(value string, verify bool, keyOnly bool) string {
-	if !verify {
-		return "unchecked"
-	}
+func Tari(value string, keyOnly bool) string {
 	if !utf8.ValidString(value) {
 		return "invalid"
 	}
