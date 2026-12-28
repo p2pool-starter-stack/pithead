@@ -1913,7 +1913,9 @@ machine's own log and does not show the host-only command or backup paths. There
 rollback for an in-place upgrade — the images of the previous release stay on disk, and
 `docker compose` state is recoverable the same way as a failed CLI upgrade. On the versioned layout
 the restart of the previous stack is attempted automatically; when the log says it failed, run
-`./pithead up` in the previous `pithead-vX.Y.Z` dir, which the result's recovery line names. After an
+`./pithead up` in the previous `pithead-vX.Y.Z` dir, which the result's recovery line names. If the log
+also says that Tari payout confirmation is stopped, run `docker stop tari-wallet` right after it: the
+previous wallet must not work on a database a newer one has changed. After an
 upgrade that started a newer Tari major there is no such restart, because it would interrupt the
 [Tari database migration](operations.md#updating-the-stack): the log says so. The failed
 upgrade leaves its own `pithead-v<new>/` behind: once the previous stack is running, remove that dir
