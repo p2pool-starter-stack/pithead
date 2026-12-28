@@ -8,7 +8,7 @@ fi
 budget=$1
 file=$2
 shift 2
-memory_mib=${SHELLCHECK_FILE_MEMORY_MIB:-4096}
+memory_mib=${SHELLCHECK_FILE_MEMORY_MIB:-3584}
 if [[ ! "$budget" =~ ^[1-9][0-9]*$ ]]; then
     printf 'shellcheck-budget: budget must be a positive integer of seconds, got [%s]\n' "$budget" >&2
     exit 2

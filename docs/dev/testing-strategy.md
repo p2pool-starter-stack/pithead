@@ -757,26 +757,27 @@ Two host-level constraints apply to the container itself:
 
 - **Memory — at least 7 GiB for the engine.** `lint-sh` is the memory peak of the whole suite
   (#1206). It runs one shellcheck process per file, four at a time (#2632). A full run with the
-  pinned version peaked at 6.1 GiB (#5047). The largest single process is the generated `pithead`
-  at 4.4 GiB. The four largest files together come to 12.2 GiB, which is less than the 16 GiB of a
-  GitHub runner, and they sit more than 150 files apart in the list, so they do not overlap in
-  practice. The symptom of a shortfall is a bare `Killed` after the shellcheck line, or
-  `Terminated` on a GitHub runner, naming neither memory nor a file, so raise the allocation
-  before running the full `make test` in the container. Every other target measured here fits
-  comfortably; `test-container` warns when the engine is below the bar. No single file may hold a
-  check past `SHELLCHECK_FILE_BUDGET` seconds (120): `scripts/lint/shellcheck-budget.sh` kills it
-  at the budget and names the file (#4026). On Linux it also kills a shellcheck that passes 4096
-  MiB (`SHELLCHECK_FILE_MEMORY_MIB`), which is less than one analysis of the CLI takes, and names
-  the file (#5047). `pithead` itself has no memory limit. A test that sources a variable path like
-  `"$ROOT/pithead"` is followed by `-x` and re-analyses the sourced file once per source line, so
-  such a suite puts `# shellcheck source=/dev/null` above those lines when the sourced file is
-  linted on its own. The wrapper checks `tests/os/run.sh` without `-x`: it sources more than 80
-  harness files that are each linted on their own, and following them took 44 s on an idle machine
-  and crossed the budget on loaded runners (#4669). Its variables read only by those files carry
-  `# shellcheck disable=SC2034`. `tests/os/selftest-shellcheck-budget.sh` runs the real `lint-sh`
-  recipe with a recording shellcheck and checks that selection. Its fixture is a scratch git
-  repository, and a hook or wrapper can run it with `GIT_INDEX_FILE` or `GIT_DIR` set, so it first
-  clears every variable `git rev-parse --local-env-vars` lists.
+  pinned version peaked at 6.1 GiB (#5047). The largest single process is the generated `pithead` at
+  4.0 GiB. The four largest files together come to 11.8 GiB, which is less than the 16 GiB of a
+  GitHub runner, and they sit more than 130 files apart in the list, so they do not overlap in
+  practice. The symptom of a shortfall is a bare `Killed` after the shellcheck line, or `Terminated`
+  on a GitHub runner, naming neither memory nor a file, so raise the allocation before running the
+  full `make test` in the container. Every other target measured here fits comfortably;
+  `test-container` warns when the engine is below the bar. No single file may hold a check past
+  `SHELLCHECK_FILE_BUDGET` seconds (120): `scripts/lint/shellcheck-budget.sh` kills it at the budget
+  and names the file (#4026). On Linux it also kills a shellcheck that passes 3584 MiB
+  (`SHELLCHECK_FILE_MEMORY_MIB`) and names the file (#5047). That limit sits between the largest
+  other file (3.1 GiB) and one analysis of the CLI (4.0 GiB). `pithead` itself has no memory limit.
+  A test that sources a variable path like `"$ROOT/pithead"` is followed by `-x` and re-analyses the
+  sourced file once per source line, so such a suite puts `# shellcheck source=/dev/null` above
+  those lines when the sourced file is linted on its own. The wrapper checks `tests/os/run.sh`
+  without `-x`: it sources more than 80 harness files that are each linted on their own, and
+  following them took 44 s on an idle machine and crossed the budget on loaded runners (#4669). Its
+  variables read only by those files carry `# shellcheck disable=SC2034`.
+  `tests/os/selftest-shellcheck-budget.sh` runs the real `lint-sh` recipe with a recording
+  shellcheck and checks that selection. Its fixture is a scratch git repository, and a hook or
+  wrapper can run it with `GIT_INDEX_FILE` or `GIT_DIR` set, so it first clears every variable `git
+  rev-parse --local-env-vars` lists.
   `tests/os/selftest-shellcheck-budget-git-env.sh` runs it under an inherited `GIT_INDEX_FILE`,
   `GIT_DIR` with `GIT_WORK_TREE`, and `GIT_COMMON_DIR` with `GIT_OBJECT_DIRECTORY`, each pointed
   at a scratch repository. It requires a PASS each time and an unchanged repository afterwards,
