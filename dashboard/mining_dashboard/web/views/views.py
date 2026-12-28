@@ -249,10 +249,15 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         ),
         xvb_day=xvb_current_tier_reward_day(metrics, state_mgr),
     )
+    if config.PAYOUT_CONFIRM_ENABLED:
+        earnings["confirmed"]["unattributed_count"] = state_mgr.count_unattributed_payouts(
+            "monero", configured_wallet_id("monero")
+        )
+    if config.TARI_PAYOUT_CONFIRM_ENABLED:
+        earnings["tari_confirmed"]["unattributed_count"] = state_mgr.count_unattributed_payouts(
+            "tari", configured_wallet_id("tari")
+        )
 
-    # XvB honesty figures (#866/#872), computed once and shared by the earnings summary and the
-    # tier calculator so the two can never disagree: the forecast win rate from XvB's own winners
-    # file, and the measured fraction of the published reward this wallet's wins actually paid.
     xvb_wins_day = xvb_realized = None
     if metrics.xvb_enabled:
         xvb_tiers = state_mgr.get_tiers()
@@ -292,6 +297,7 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
 
     return {
         "syncing": metrics.global_syncing,
+        "miner_held": bool(data.get("miner_held")),
         "page_title": "Pithead Dashboard - Syncing"
         if metrics.global_syncing
         else "Pithead Dashboard",

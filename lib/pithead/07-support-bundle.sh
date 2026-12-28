@@ -19,7 +19,7 @@ DASHBOARD_CHECK_UPDATES DASHBOARD_CONTROL_ENABLED DASHBOARD_DATA_DIR DASHBOARD_E
 DASHBOARD_FAIL_CLOSED DASHBOARD_ONION_CLIENT_AUTH DASHBOARD_ONION_ENABLED DASHBOARD_SECURE
 DASHBOARD_TZ DEPLOYMENT_COMPLETED HASHRATE_DROP_MINUTES HASHRATE_DROP_THRESHOLD_PCT HOST_PORT
 MONERO_CLEARNET_SYNC MONERO_DATA_DIR MONERO_MEM_LIMIT MONERO_OUT_PEERS MONERO_PREP_THREADS
-MONERO_PRUNE MONERO_RPC_BIND MONERO_RPC_PORT MONERO_WALLET_RPC_URL MONERO_ZMQ_BIND MONERO_ZMQ_PORT
+MONERO_PRUNE MONERO_RPC_BIND MONERO_RPC_PORT MONERO_VIEW_KEY_FILE MONERO_WALLET_RPC_URL MONERO_ZMQ_BIND MONERO_ZMQ_PORT
 NETWORK_PREFIX NETWORK_SUBNET P2POOL_CLEARNET P2POOL_DATA_DIR P2POOL_FLAGS P2POOL_PORT
 P2POOL_URL PAYOUT_CONFIRM_ENABLED PAYOUT_SCAN_HEIGHT PITHEAD_TLS_DIR PROXY_API_PORT
 PROXY_DONATE_LEVEL PROXY_STRATUM_TLS PROXY_TLS_DIR STRATUM_BIND STRATUM_PORT TARI_CLEARNET_SYNC
@@ -140,7 +140,13 @@ bundle_redact_log() {
     local b58='[1-9A-HJ-NP-Za-km-z]'
     local xmr_shape
     xmr_shape="s/(^|[^0-9A-Za-z])([48]${b58}{94}(${b58}{11})?)([^0-9A-Za-z]|\$)/\1[redacted-address]\4/g"
-    sed -E \
+    local name='([A-Za-z0-9_]*(PASSWORD|PASSWD|SECRET|TOKEN|TOKENS|LOGIN|USERNAME|USER|KEY|WALLET|WALLET_ADDRESS|PING_URL|EXPLORER_URL|NTFY_URL|WEBHOOK_URLS|HASH_B64|PW_FP|DONOR_ID|SOURCE))='
+    local str='"([^"\\]|\\.)*"'
+    local json="^[[:space:]]*([{[]|$str)([][{}:,.+[:space:]0-9-]|[0-9][eE][+-]?[0-9]|true|false|null|$str)*\$"
+    LC_ALL=C sed -E \
+        -e "s/$name"'([^"\\]|\\.)*/\1=[redacted]/g' \
+        -e "/$json/!s/$name"'.*/\1=[redacted]/' \
+        -e "/$json/s/$name"'\[redacted\]"[[:space:]]*[^]},:[:space:]].*/\1=[redacted]/' \
         -e 's/(--rpc-login|--http-access-token|--tls-fingerprint)[= ][^ ]+/\1 [redacted]/g' \
         -e 's/(--wallet[ =])[^-[:space:]][^[:space:]]*/\1[redacted-address]/g' \
         -e 's/(--merge-mine[ =][^[:space:]]+[[:space:]]+)[^-[:space:]][^[:space:]]*/\1[redacted-address]/g' \

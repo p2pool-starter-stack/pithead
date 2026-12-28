@@ -39,6 +39,8 @@ source "$ROOT/tests/os/phases/tor-heal.sh"
 source "$ROOT/tests/os/phases/pool-heal.sh"
 # shellcheck source=tests/os/phases/monerod-redial.sh
 source "$ROOT/tests/os/phases/monerod-redial.sh"
+# shellcheck source=tests/os/phases/monerod-powercut.sh
+source "$ROOT/tests/os/phases/monerod-powercut.sh"
 _phase_provision_initial() {
     printf '%s' "${OS_RESERVED_NODE_CONSUMER:-consumer}" >"$work/flag"
     return 1
@@ -50,6 +52,9 @@ phase_p2pool_heal >>"$work/out" 2>&1 || true
 grep -qx 0 "$work/flag"
 rm "$work/flag"
 phase_monerod_redial >>"$work/out" 2>&1 || true
+grep -qx 0 "$work/flag"
+rm "$work/flag"
+phase_monerod_powercut >>"$work/out" 2>&1 || true
 grep -qx 0 "$work/flag"
 rm "$work/flag"
 
