@@ -85,15 +85,12 @@ assert_eq "a lock timeout is not retried as a network wait" \
 unset -f boot_network_probe
 
 WIZC="$SANDBOX/wizcontend"
-wizard_fail_probe() { # <exit status of setup> -> "<config>|<copy>|<verdict>|<rc>"
+wizard_fail_probe() {
     local out rc=0 verdict=other
     rm -rf "$WIZC"
     mkdir -p "$WIZC"
     printf '{"monero":{}}\n' >"$WIZC/config.json"
     out=$(run_sourced "$WIZC" wizard_setup_failed "$1" 2>&1) || rc=$?
-    # Keyed on a sentence ONLY one branch writes, for the reason the boot probe above gives: both
-    # branches mention reopening the setup window, so that shared phrase would let either stand in
-    # for the other.
     case "$out" in *"contention, NOT a problem with the configuration"*) verdict=contended ;; esac
     case "$out" in *"so it can be corrected"*) verdict="$verdict+badconfig" ;; esac
     printf '%s|%s|%s|%s' \

@@ -180,12 +180,10 @@ PITHEAD_LOCK_TIMEOUT="${PITHEAD_LOCK_TIMEOUT:-300}"
 PITHEAD_EX_LOCK_TIMEOUT=75
 PITHEAD_EX_REGISTRY_UNREACHABLE=76
 
-is_versioned_install_dir() { # <dir> — the `pithead-vX.Y.Z` shape control_upgrade's #629 deploy creates
+is_versioned_install_dir() {
     [[ "$(basename "$1")" =~ ^pithead-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
 }
-# Prints the live install when <dir> is a superseded version dir: `current` beside it resolves to
-# another directory. rc 1 for the live dir itself, any other layout, or a dangling `current`.
-superseded_by_live_install() { # <dir, physical path>
+superseded_by_live_install() {
     local live
     is_versioned_install_dir "$1" && [ -L "$(dirname "$1")/current" ] || return 1
     live=$(cd "$(dirname "$1")/current" 2>/dev/null && pwd -P) || return 1
