@@ -19,12 +19,12 @@ the wizard's defaults. After apply, the host's persisted `config.json` must
 explicitly report local Monero; a missing, malformed or remote-mode config
 fails before seeding. The fixture does not infer mode from an absent dotenv
 key. It enables the guest miner, waits
-for an existing snapshot, stops the old dashboard and seeds its release through
+for an existing snapshot (up to 30 polls, 2 s apart, `MIGRATION_SEED_POLLS` overrides), stops the old dashboard and seeds its release through
 that inspected image's `StateManager.save_snapshot`. It records the dashboard
 image ID. The writer runs as UID:GID 1000:1000 against its existing database
 mount, without network access. An independent SQLite connection must confirm
 persistence; the database's owner, mode and inode must stay unchanged. The old
-dashboard stays stopped until upgrade.
+dashboard stays stopped until upgrade. A failed seed prints its reason as an `info` line: the last poll's exit status and output with the dashboard container's state and log tail, or the writer's output.
 
 The candidate's migration boot must record its BUILD_COMMIT, durable marker
 claim with the booted A/B slot, P2Pool and proxy stopped at the ordinary health
@@ -35,10 +35,19 @@ Missing hold or commit evidence prevents remote recovery configuration. The
 existing reserved `PITHEAD_OS_MONERO_*` and `PITHEAD_OS_TARI_*` inputs are then
 applied through the authenticated configuration flow. A fresh persisted release,
 direct synchronized RPC, healthy mining services and an increasing hash counter
-establish recovery. The original local configuration is restored before the
+establish recovery. Each way this leg can fail keeps its own verdict:
+missing hold or commit evidence blocks the remote reconfiguration outright; an
+unreadable guest clock or a remote commit not confirmed applied is reported as
+such and the mining wait is not attempted; and a mining wait that expires after an applied commit prints the
+guest's mining service state, configured node modes and one fresh readiness
+sample at the deadline. A sample that is not ready names the persisted release,
+snapshot age, workers, hashes and node answer it read, so a transient control
+failure or a reserved-node outage is distinguishable from a product defect in the
+recovery path. The original local configuration is restored before the
 same-version and floor-fallback legs. Before building a fault bundle, the battery
-retains the good bundle in `TMPDIR` when set, otherwise beside the built bundle
-in its job-owned build directory. The retained copy uses a `.saved` suffix so
+retains the good bundle in the run's scratch directory, which the battery's exit
+cleanup removes with the floor-fallback bundle, so no saved bundle outlives the
+run. The retained copy uses a `.saved` suffix so
 the builder’s `*.raucb` discovery cannot select it instead of a later fault
 bundle. An unset or empty `TMPDIR` does not prevent the fallback proof.
 

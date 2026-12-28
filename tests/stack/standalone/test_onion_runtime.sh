@@ -39,6 +39,8 @@ run_fixture() (
     tari_upgrade_space_precheck() { :; }
     verify_release_images() { :; }
     update_current_symlink() { :; }
+    wait_services_healthy() { cp runtime.env gated.env; }
+    restore_previous_stack() { : >restored; }
     is_appliance() { return 1; }
     is_source_checkout() { return 1; }
     is_deployed() { return 0; }
@@ -80,6 +82,10 @@ for spec in apply:new apply:known apply:disabled apply:failed upgrade:new upgrad
             exit 1
         }
         if [ "$verb" = apply ]; then test -f "$fixture/$spec/.env.apply-incomplete"; fi
+        if [ "$verb" = upgrade ]; then
+            test -f "$fixture/$spec/restored"
+            test ! -e "$fixture/$spec/gated.env"
+        fi
     else
         [ "$rc" -eq 0 ] || {
             cat "$fixture/$spec/output"
@@ -91,6 +97,10 @@ for spec in apply:new apply:known apply:disabled apply:failed upgrade:new upgrad
             exit 1
         }
         if [ "$verb" = apply ]; then test ! -e "$fixture/$spec/.env.apply-incomplete"; fi
+        if [ "$verb" = upgrade ]; then
+            grep -qx "DASHBOARD_ONION_ADDRESS=$expected" "$fixture/$spec/gated.env"
+            test ! -e "$fixture/$spec/restored"
+        fi
         if [ "$mode" = known ] || [ "$mode" = disabled ]; then
             [ "$(wc -l <"$fixture/$spec/up.calls" | tr -d ' ')" -eq 1 ]
         fi

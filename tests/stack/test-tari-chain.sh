@@ -39,11 +39,11 @@ assert_contains "tari chain: status prints the amber line" "$out" "0 peer connec
 
 echo "== black-box: tari.explorer_url renders to .env (#2464) =="
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 (cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 assert_eq "tari.explorer_url defaults to the text explorer" "$(run_sourced "$V" env_get_file "$V/.env" TARI_EXPLORER_URL)" "https://textexplore.tari.com/?json"
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'","explorer_url":""}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$V/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'","explorer_url":""}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 (cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 assert_eq "no automatic-restart setting renders: detection only (#2827 has remediation)" "$(grep -c '^TARI_AUTO_RESTART=' "$V/.env")" "0"
 assert_eq "a blank tari.explorer_url renders blank (reference off)" "$(run_sourced "$V" env_get_file "$V/.env" TARI_EXPLORER_URL)" ""

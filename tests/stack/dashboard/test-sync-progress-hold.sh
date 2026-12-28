@@ -28,4 +28,8 @@ unset sh_rows sh_guide
 printf 'TARI_REQUIRED=true\n' >"$SH/env"
 out="$(PITHEAD_ENV_FILE="$SH/env" CURL_BODY="$sh_mixed" PATH="$SH/bin:$PATH" run_sourced "$SANDBOX" dashboard_sync_progress 2>&1)"
 assert_contains "required tari row is listed" "$out" "tari"
+sh_refused='{"syncing":true,"sync":{"monero":{"state":"unavailable","percent":null,"current":null,"target":null,"remaining":null},"tari":{"state":"syncing","percent":42,"current":100,"target":238,"remaining":138}}}'
+out="$(PITHEAD_ENV_FILE="$SH/env" CURL_BODY="$sh_refused" PATH="$SH/bin:$PATH" run_sourced "$SANDBOX" dashboard_sync_progress 2>&1)"
+assert_contains "required tari still holds beside a refused monero node" "$out" "42% (100 / 238 blocks, 138 to go)"
+assert_not_contains "a refused monero node is not listed as syncing" "$out" "monero"
 rm -rf "$SH"

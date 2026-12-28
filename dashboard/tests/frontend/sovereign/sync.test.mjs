@@ -144,6 +144,16 @@ test("an old done gauge cannot override the node's explicit unsynced verdict", (
 });
 
 
+test("a refused Monero node shows no progress, not a finished sync (#4996)", () => {
+  const state = reading(100);
+  state.sync.monero = { state: "unavailable", percent: null, current: null, target: null, remaining: null };
+  state.sync_status.chains.monero = { local: false, node: "node.example:18081", reachable: true, synced: true, healthy: true };
+  const out = renderToString(html`<${SyncView} state=${state} history=${createSyncHistory()} connected=${true} now=${100} />`);
+  assert.match(out, /Node not read: progress unavailable/);
+  assert.match(out, /Unknown \/ Unknown · Unknown remaining/);
+  assert.doesNotMatch(out, /100%|Sync complete|Reachable|Synced|SYNCED|Stable reachability|null/);
+});
+
 test("synced required nodes with a host hold wait for services rather than another sync", () => {
   const state = reading(100);
   state.sync_status.chains.monero.synced = true;
