@@ -29,6 +29,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - On an appliance with the log-only host egress audit table not loaded, `pithead doctor` now says to
   restart the machine, and `./pithead up` loads the table from the egress map in the image when the
   install directory has none (#4955).
+- Tor's `torrc` now sets `AvoidDiskWrites 1`, which tells Tor to write its state file less often. A saturated circuit history that Tor repairs while it runs reaches the file within an hour instead of at once, so `tor-recover` and `doctor` can read the older state until then (#4445).
 - The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
 - The support bundle and the dashboard's service logs now also hide what follows `NAME=` when the name ends in an upper-case credential word, as in `MINOTARI_WALLET_VIEW_PRIVATE_KEY=…` or `MONERO_RPC_PASSWORD=…` (#4888).
 - The appliance no longer stays down when the rebuild of a damaged container image store is interrupted: the store is moved aside before it is deleted, and a store that is missing layer directories is rebuilt too (#5026).

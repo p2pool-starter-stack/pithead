@@ -229,11 +229,9 @@ describe_change() {
         msg="Dashboard onion client-auth → $([ "$new" == "true" ] && echo ON || echo OFF)$([ "$new" == "true" ] && echo " — the onion won't respond without your client key" || echo " — the onion is password-only")."
         ;;
     DASHBOARD_ONION_ADDRESS | DASHBOARD_ONION_CLIENT_PUBKEY)
-        # Provisioned values that co-change with the toggle above; keep the preview to one line.
         msg=""
         ;;
-    DASHBOARD_ONION_CLIENT_PRIVKEY)
-        # Secret client key — never echo it into the change preview / logs.
+    DASHBOARD_ONION_CLIENT_PRIVKEY | DASHBOARD_PROXY_SECRET)
         msg=""
         ;;
     HOST_IP)
