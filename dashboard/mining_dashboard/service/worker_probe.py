@@ -31,6 +31,8 @@ class WorkerProber:
         for w, r in zip(workers, results, strict=True):
             if client.is_local_miner(w["ip"], w["name"]):
                 r["local_miner"] = True
+            else:
+                r.pop("local_miner", None)
         self._answered = {
             (w["name"], w["ip"]) for w, r in zip(workers, results, strict=True) if r.get("api_ok")
         }

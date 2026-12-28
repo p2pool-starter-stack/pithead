@@ -11,6 +11,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ## [Unreleased]
 
+### Changed
+
+- The appliance's Docker Compose moves to v5.8.0, still with containerd v2.4.4.
+
 ### Added
 
 - Tor recovers from a stale directory cache: the container moves a cached consensus older than 12 hours
@@ -24,7 +28,16 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- The appliance's Podman events go to a file (`events_logger = "file"`) instead of the journal, so
+  routine health-check events no longer fill it (#4884); the egress check no longer calls `sudo`
+  when it already runs as root (#4886); and the miner-recovery guard re-reads the proxy through
+  `podman exec` about every two minutes, not every 30 seconds, while the miner is connected (#4885).
+- On an appliance with the log-only host egress audit table not loaded, `pithead doctor` now says to
+  restart the machine, and `./pithead up` loads the table from the egress map in the image when the
+  install directory has none (#4955).
 - The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
+- The support bundle and the dashboard's service logs now also hide what follows `NAME=` when the name ends in an upper-case credential word, as in `MINOTARI_WALLET_VIEW_PRIVATE_KEY=…` or `MONERO_RPC_PASSWORD=…` (#4888).
+- The appliance no longer stays down when the rebuild of a damaged container image store is interrupted: the store is moved aside before it is deleted, and a store that is missing layer directories is rebuilt too (#5026).
 
 ## [2.0.5] - 2027-01-04
 
@@ -33,8 +46,8 @@ host's own outbound traffic, restarts a stalled monerod and rotates stuck Tor gu
 could not be delivered, fixes the Workers hashrate columns and a clean-shutdown fault on the appliance,
 and updates Monero, Tor and several image and toolchain packages.
 
-It removes one configuration key, `notifications.tor`, and changes no defaults. RigForge stays at 1.19.0.
-Read **Before you upgrade** first: seven cases need a change before or right after the update.
+It removes one configuration key, `notifications.tor`, adds one optional key that the dashboard writes itself, `workers.list[].rig_id`, opens no new port to the network and changes no defaults. The built-in miner now has an API that listens only on the machine itself (127.0.0.1:8081). RigForge stays at 1.19.0.
+Read **Before you upgrade** first: eight cases need a change before or right after the update.
 
 ### Before you upgrade
 
@@ -43,8 +56,9 @@ Read **Before you upgrade** first: seven cases need a change before or right aft
 3. **Appliance reached over IPv6 only**: give it an IPv4 address. The wired interface no longer takes IPv6 from router advertisements or DHCPv6.
 4. **Appliance with `network.tor_egress_firewall: false`**: the firewall is now enforced anyway. Anything that relied on direct outbound traffic stops. Remove the key before upgrading and before taking a backup: after the upgrade, dashboard saves are refused until it is removed, removing it must be saved together with another change, and a backup that holds it cannot be restored (#4928).
 5. **Non-ASCII dashboard password used with onion access**: it needs at least 16 characters (bytes counted before). On the appliance, change a shorter one before you update, or the update rolls back to 2.0.4. After updating, keep an ASCII password while you may still need to go back to 2.0.4, which may not boot with a non-ASCII one.
-6. **Remote Monero node set by host name or public IP address**: set `monero.remote.host` to the node's private IP address. An existing stack keeps mining if the egress firewall lets P2Pool reach the node, and a backup that holds the old address still restores, with a warning. Until the address is changed, the dashboard does not read that node, other configuration changes are refused, and miners fail over about 10 minutes later than before when the node goes down.
+6. **Remote Monero node set by host name or public IP address**: set `monero.remote.host` to the node's private IP address. An existing stack keeps mining if the egress firewall lets P2Pool reach the node, and a backup that holds the old address still restores, with a warning. Until the address is changed, the dashboard does not read that node, other configuration changes are refused, and miners fail over about 10 minutes later than before when the node goes down. No "Monero node down" alert is sent for it, and Telegram `/status` and `/sync` show it as synced (#5030).
 7. **A tool of your own that calls `get_transaction_pool` on the node's published RPC port** stops working: Monero 0.18.5.5 refuses that call there. Pithead's own services do not use it.
+8. **Appliance on a network that blocks NTP (UDP 123)**: allow NTP to the server your router announces or to Debian's pool. Only first boot and Set up again still correct the clock over HTTP, and Tor needs a correct clock (#4962).
 
 ### Added
 
@@ -62,7 +76,7 @@ Read **Before you upgrade** first: seven cases need a change before or right aft
 - Password length is counted in characters, the same way in every locale. A non-ASCII password now needs 16 characters, not 16 bytes, where the 16-character minimum applies (#4484).
 - Tor is updated to 0.4.9.18 (#4683).
 - Monero is updated from 0.18.5.1 to 0.18.5.5. The node's published RPC port now refuses `get_transaction_pool`, so a tool of your own that calls it there stops working. Pithead's own services do not call it (#4910).
-- `monero.remote.host` must be a private IP address when you set it. `setup`, `apply` and dashboard changes refuse a host name or a public IP address; the browser setup page accepts a name on your network and stores the address it has at that moment. An address already stored, or restored from a backup, is kept with a warning. The dashboard reads the node only at a private address (#4260, #4925).
+- `monero.remote.host` must be a private IP address when you set it. `setup`, `apply` and dashboard changes refuse a host name or a public IP address; the browser setup page accepts a name on your network and stores the address it has at that moment. `upgrade`, boot and restore keep an address already stored, with a warning; `apply` and dashboard changes are refused until it is changed. The dashboard reads the node only at a private address (#4260, #4925).
 
 ### Removed
 
@@ -75,7 +89,7 @@ Mining and node health
 - A stack that already has a remote Monero node set by host name or public IP address keeps mining after the update if the egress firewall lets P2Pool reach the node, and a backup that holds such an address still restores. `upgrade`, `restore` and `doctor` warn, and the dashboard's Node Health row says **Not read** and what to change. If that node goes down, miners fail over about 10 minutes later than with a private address (#4925, #4924).
 - A monerod that keeps live peers but stops storing blocks is restarted, within one restart budget shared with the other monerod healers (#4200).
 - Tor no longer logs an obsolete-option warning at every start: the `WarnUnsafeSocks` setting is removed. Its IP-only SOCKS warnings still print; Operations explains why they are expected (#4782).
-- With `tor.auto_heal`, a Tor stuck at 95% with circuits refused rotates its guards instead of restarting; a saturated circuit history still gets the state reset, and disruptive steps wait while circuits are completing and are at least 60 minutes apart (#4339, #4627, #4712).
+- With `tor.auto_heal`, which is on by default only on the appliance, a Tor stuck at 95% with circuits refused is asked to pick new guards instead of being restarted, at most twice in 24 hours; a saturated circuit history still gets the state reset, and disruptive steps wait while circuits are completing and are at least 60 minutes apart. New guards and the state reset also need `dashboard.control.enabled`, which is on by default only on an appliance with a login (#4339, #4627, #4712).
 - The dashboard readmits `xmrig-proxy` within the normal recovery window after a stack recreate, instead of holding it for up to 10 minutes on a reading that had not come back yet (#4256).
 - The dashboard stops the mining proxy again if it is running while a required node is still down (#4480).
 - The mining guard keeps an active hold when it can no longer read the container it is holding on (#4471).
@@ -113,7 +127,7 @@ Appliance
 
 Command line and setup
 
-- On a release install, `upgrade` makes the new version the current one only after the dashboard, P2Pool and Tor are healthy. If they do not become healthy, or the start fails, it starts the previous version again and says which service was the cause. A P2Pool that is running but slow to start can take up to 13.5 minutes before that happens. If the new version had already started a newer Tari major version, the previous version is not started again, and the message says what to do (#4406).
+- On a release install, `upgrade` makes the new version the current one only after the dashboard, P2Pool and Tor are healthy; a P2Pool that the dashboard holds back while the node is not ready also passes. If they do not become healthy, or the start fails, it says which service was the cause and tries to start the previous version again. That needs a versioned `pithead-vX.Y.Z` install whose `current` link still points to an earlier version beside it. If that start fails too, the message gives the command for it. On any other release install, and after a one-click upgrade done in place, the previous version is not started again: containers that were already replaced run the new version, the others still run the previous one. Fix the cause and run `./pithead upgrade` again. With a P2Pool that is running but slow to start, it can take up to 13.5 minutes until `upgrade` gives up. If the new version had already started a newer Tari major version, the previous version is not started again, and the message says what to do (#4406).
 - When a command-line `restore` fails, or is stopped with Ctrl-C or `kill`, while it replaces files, the previous `config.json`, `.env` and `Caddyfile` are put back. Data folders already copied are not undone. After `kill -9` or a power loss nothing is put back; the previous files stay beside the new ones as `*.restore-old.*` copies (#4493).
 - A dashboard password longer than 72 bytes is refused with the limit named, instead of failing later with a misleading message (#4858).
 - On Docker installs with LAN access on, `monerod` and `tari` come back after a Docker restart without a reboot (#4719).
@@ -139,10 +153,13 @@ Command line and setup
 
 ### Known issues in 2.0.5
 
-The [known issues listed for 2.0.4](https://github.com/p2pool-starter-stack/pithead/blob/main/CHANGELOG.md#known-issues-in-204), including those it carries over from 2.0.3, 2.0.2, 2.0.1 and 2.0.0, still apply, except #4121 and #4192, which are fixed above. The 2.0.0 note on reopening System update (#3430) still applies to the update to 2.0.5: reload the page before using System update again. These are new or still open:
+The [known issues listed for 2.0.4](https://github.com/p2pool-starter-stack/pithead/blob/main/CHANGELOG.md#known-issues-in-204), including those it carries over from 2.0.3, 2.0.2, 2.0.1 and 2.0.0, still apply, except #4192, which is fixed above, and #4121 where both `tor.auto_heal` and `dashboard.control.enabled` are on: Tor is then asked to pick new guards, at most twice in 24 hours. Both are on by default on an appliance with a login; any other install still has #4121. The 2.0.0 note on reopening System update (#3430) still applies to the update to 2.0.5: reload the page before using System update again. These are new or still open:
 
 - With Tari payout confirmation on (`tari.view_key`), someone who knows your Tari address can make the view-only wallet show an incoming amount that is fake ([GHSA-g2r4-jvjg-h942](https://github.com/tari-project/tari/security/advisories/GHSA-g2r4-jvjg-h942)) or that the sender can take back ([GHSA-5r6r-2862-6rxx](https://github.com/tari-project/tari/security/advisories/GHSA-5r6r-2862-6rxx)). The Tari update planned for 2.0.6 (#4856) is for the first. The second lists no patched version, so do not expect that update to fix it.
-
+- `upgrade` stops if P2Pool or Tor is not healthy within 13.5 minutes, for example while the Monero node is unreachable or catching up and the dashboard is not holding P2Pool back, or while Tor is stuck below 100% (#4121). Nothing is lost: once the node is synced and Tor has finished starting, run `./pithead upgrade` again in the folder of the new version (#5029).
+- An appliance that runs the stack and starts while the internet is down restarts once by itself. If the internet is still down then, the machine stays on but the stack stays off, also after the internet returns: the image signature check at start needs the network. This can happen when a power cut takes the router down too. Reboot the appliance once the internet is back. An appliance rig does not run this check (#5032).
+- A power cut while the appliance starts its containers can damage the stored container images. The repair at the next start can fail, and the stack then stays off with a misleading signature error in the journal. Funds, settings and chain data are not affected; the view-only payout wallets are set up again from your view keys. A fix is planned for 2.0.6 (#5026).
+- The Monero payout view key still reaches `wallet-rpc` as an environment value, so whoever can run `docker inspect` on the host can read it, on the appliance with `podman inspect` (#4198).
 - Updating rigs from the dashboard, announced for 2.0.5 in the 2.0.4 notes, is not in this release. An appliance rig is still updated by booting a newer USB stick or re-flashing it (#1837, #4140).
 - After a stack recreate the proxy could stay stopped for minutes. A fix is included, but it is not yet confirmed on a live run (#4138).
 - Tor's cached directory can go stale on a long-running appliance, leaving nodes without peers until a restart (#4261).
