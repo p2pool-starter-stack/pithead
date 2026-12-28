@@ -9,6 +9,8 @@ import pytest
 
 from mining_dashboard import wizard_node_probe
 
+_OS_TESTS = Path(__file__).resolve().parents[3] / "tests" / "os"
+
 
 @pytest.mark.parametrize("host", ["172.28.0.26", "::ffff:172.28.0.26", "172.28.0.1"])
 def test_the_stacks_own_network_is_refused_as_an_address(host):
@@ -43,9 +45,9 @@ def test_a_private_ipv6_node_is_accepted_while_the_egress_firewall_is_off(host):
     assert wizard_node_probe._resolved_address(host, cfg) == host
 
 
+@pytest.mark.skipif(not _OS_TESTS.is_dir(), reason="needs the repo checkout's tests/os")
 async def test_the_kvm_preflight_rows_expect_what_the_probe_answers():
-    root = Path(__file__).resolve().parents[3]
-    phase = (root / "tests/os/phases/provision-initial.sh").read_text(encoding="utf-8")
+    phase = (_OS_TESTS / "phases" / "provision-initial.sh").read_text(encoding="utf-8")
     call = r'provision_node_preflight "\$ip" "\$jar" (\S+) (\S+) \\\n\s+"([^"]+)"'
     rows = {host: (reason, text) for host, reason, text in re.findall(call, phase)}
     assert set(rows) == {'"$ip"', "127.0.0.1"}
