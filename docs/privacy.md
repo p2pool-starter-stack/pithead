@@ -126,7 +126,7 @@ the watchdog verdict into `host_audit`:
 | `operator-choice` | Only a path the operator chose rose (`monero`/`tari.clearnet_initial_sync`, `p2pool.clearnet`, `xvb.tor`/`donation.tor: false`). |
 | `allowlisted` | Only flows listed for the host in `data/egress-map.tsv` rose (time sync, release fetches, image pulls). |
 | `clean` | No alerting counter rose: `outside`, `allowlisted` and `choice` are all unchanged. |
-| `not-observed` | No audit table, an unreadable table, or a counter that is not a number. |
+| `not-observed` | No audit table, an unreadable table, a table without the `would_drop` counter, or a counter that is not a number. |
 
 The map's `audit` column names the destination protocol and port of each host-route row
 (`allowlisted tcp 443`, `allowlisted udp 123`, `choice:monero tcp 18080`); a choice is counted as chosen only while its own config switch is on (Monero and Tari have one each), so with

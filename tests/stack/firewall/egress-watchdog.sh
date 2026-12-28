@@ -156,6 +156,26 @@ EAU_NFT_TABLE_RC=1 eau_status egress_status >/dev/null
 assert_eq "an absent audit table is not-observed, never clean" "$(eau_wd .host_audit.watchdog)" '"not-observed"'
 SUDO_DENY=1 eau_status egress_status >/dev/null
 assert_eq "an unreadable audit table is not-observed too" "$(eau_wd .host_audit.watchdog)" '"not-observed"'
+eau_set 0 0 0
+eau_status egress_status >/dev/null
+eau_set 4 0 0
+assert_contains "a rise from a genuine zero is a leak" "$(eau_status egress_status)" "watchdog=leaking (rise 4 since the last check)"
+EAU_LEAK_BASE=$(cat "$EAU/ctl/results/.egress-audit-prev")
+for eau_case in '{nftables: [{table: {}}, {chain: {}}]}' \
+    '{nftables: [{rule: {comment: "allowlisted", expr: [{counter: {packets: 9, bytes: 0}}]}}]}' \
+    '{nftables: [{rule: {comment: "would_drop", expr: [{counter: {packets: null, bytes: 0}}]}}]}'; do
+    jq -n "$eau_case" >"$EAU/json"
+    eau_status egress_status >/dev/null
+    assert_eq "a table without a usable would_drop counter is not-observed, never clean: $eau_case" \
+        "$(eau_wd '[.host_audit.verdict, .host_audit.watchdog]')" '["unreadable","not-observed"]'
+    assert_eq "and it keeps the baseline and the time first seen: $eau_case" \
+        "$(cat "$EAU/ctl/results/.egress-audit-prev")" "$EAU_LEAK_BASE"
+done
+eau_set 4 0 0
+assert_contains "the leak clears only when a valid check shows no further rise" "$(eau_status egress_status)" "watchdog=clean (rise 0"
+eau_set 0 0 0
+assert_contains "a genuine zero is a valid count" "$(eau_status egress_status)" "watchdog=clean"
+assert_eq "and it becomes the baseline" "$(cat "$EAU/ctl/results/.egress-audit-prev")" "0 - 0 0"
 printf 'appliance\tdonation\tallow\tallow\thost\tnone\tnone\tchoice:donation tcp 4247\n' >>"$EAU/map-nolan.tsv"
 assert_contains "the donation clearnet choice renders its own choice class on the port XvB shares" \
     "$(run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-nolan.tsv" "" "donation")" 'tcp dport { 4247 } counter comment "choice"'

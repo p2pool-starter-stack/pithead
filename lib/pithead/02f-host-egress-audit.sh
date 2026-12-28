@@ -157,12 +157,12 @@ host_egress_audit_counters() {
     command -v jq >/dev/null 2>&1 || return 3
     tor_egress_priv nft list tables >/dev/null 2>&1 || return 3
     out=$(tor_egress_priv nft -j list table inet "$HOST_EGRESS_AUDIT_NFT_TABLE" 2>/dev/null) || return 1
-    jq -c 'def counters: [.nftables[]? | select(has("rule")) | (.rule.expr[]? | select(has("counter")) | .counter | {packets, bytes})];
-        def wd: [.nftables[]? | select(has("rule")) | .rule | select(.comment == "would_drop")
-            | .expr[]? | select(has("counter")) | .counter.packets] | add // 0;
-        def by($c): [.nftables[]? | select(has("rule")) | .rule | select(.comment == $c)
-            | .expr[]? | select(has("counter")) | .counter.packets] | add // 0;
-        by("allowlisted") as $a | by("choice") as $o | by("noise") as $n
-        | {counters: counters, would_drop: wd, allowlisted: $a, choice: $o, noise: $n,
-           outside: ([wd - $a - $o - $n, 0] | max)}' <<<"$out"
+    jq -ce 'def counters: [.nftables[]? | select(has("rule")) | (.rule.expr[]? | select(has("counter")) | .counter | {packets, bytes})];
+        def class($c): [.nftables[]? | select(has("rule")) | .rule | select(.comment == $c)
+            | .expr[]? | select(has("counter")) | .counter.packets];
+        def by($c): class($c) | add // 0;
+        select((class("would_drop") | length) > 0 and all(counters[]; .packets | type == "number"))
+        | by("would_drop") as $w | by("allowlisted") as $a | by("choice") as $o | by("noise") as $n
+        | {counters: counters, would_drop: $w, allowlisted: $a, choice: $o, noise: $n,
+           outside: ([$w - $a - $o - $n, 0] | max)}' <<<"$out" || return 3
 }
