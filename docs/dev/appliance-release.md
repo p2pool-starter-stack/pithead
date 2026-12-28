@@ -49,13 +49,13 @@ The rootfs install list names `apt`, `gzip`, `libc-bin`, `libc6`, `libpcre2-8-0`
 `perl-base` and `zlib1g` only to pull the distro's security build past the digest-pinned base
 (#1438, #2104, #3923, #4702); `xxd` stays out because the rootfs has no consumer (#1380).
 
-Compose builds at v5.7.2. `COMPOSE_GO_RAISES` raises its containerd from v2.4.2, which clears
+Compose builds at v5.8.0. `COMPOSE_GO_RAISES` raises its containerd from v2.4.2, which clears
 [CVE-2026-95839](https://github.com/p2pool-starter-stack/pithead/issues/4291), to v2.4.4 for
 [CVE-2026-156993, CVE-2026-156994 and CVE-2026-53490](https://github.com/p2pool-starter-stack/pithead/issues/4952).
 It also raises x/net to v0.64.0 for
 [CVE-2026-78661](https://github.com/p2pool-starter-stack/pithead/issues/3931),
 [CVE-2026-97044 and CVE-2026-97047](https://github.com/p2pool-starter-stack/pithead/issues/4798). containerd v2.4.4
-requires klauspost/compress v1.20.3, so it needs no raise of its own here; Compose v5.7.2 already selects x/mod v0.41.0 and grpc v1.85.0.
+requires klauspost/compress v1.20.3, so it needs no raise of its own here.
 `COSIGN_GO_RAISES` raises x/net to v0.64.0 (#4798) and klauspost/compress from v1.20.1 to v1.20.2
 (#4713): Cosign v3.1.6 already selects x/mod v0.43.0, grpc v1.85.0
 and go-jose/v4 v4.1.9 (carrying the v4.1.6 fix for

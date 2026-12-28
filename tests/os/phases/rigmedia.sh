@@ -269,6 +269,11 @@ _rigmedia_cycle() {
         bad "the stick-run rig did not return mining after the reboot"
 
     rigmedia_update_leg "$target_disk" || return
+    if [ -n "$target_disk" ]; then
+        rigmedia_refusal_leg "$target_disk" || return
+        rigmedia_fallback_leg "$target_disk" || return
+        rigmedia_revoke_leg
+    fi
     rigmedia_disk_rows "$mode" "after the update and reboot cycle"
 
     _rigmedia_quiesce_or_cleanup "$target_disk" || return

@@ -300,10 +300,13 @@ done
     _rigmedia_journal_or_cleanup() { RIGMEDIA_JOURNAL=1; }
     _reboot_wait() { :; }
     rigmedia_update_leg() { calls+="update-leg "; }
+    rigmedia_refusal_leg() { calls+="refusal-leg "; }
+    rigmedia_fallback_leg() { calls+="fallback-leg "; }
+    rigmedia_revoke_leg() { calls+="revoke-leg "; }
     _rigmedia_quiesce_or_cleanup() { :; }
     rigmedia_disk_hash_verdict() { calls+="hash-verdict:$1:$2 "; }
     _rigmedia_cycle with-internal
-    [ "$calls" = "prepare disk-rows:with-internal:first boot repart-rows update-leg disk-rows:with-internal:after the update and reboot cycle hash-verdict:before:after " ] || {
+    [ "$calls" = "prepare disk-rows:with-internal:first boot repart-rows update-leg refusal-leg fallback-leg revoke-leg disk-rows:with-internal:after the update and reboot cycle hash-verdict:before:after " ] || {
         printf 'unexpected cycle calls: %s\n' "$calls" >&2
         exit 1
     }
