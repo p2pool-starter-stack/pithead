@@ -62,6 +62,11 @@ cosign_container_path() { # <path>
 #   cosign.pub present, image not pinned     -> ABORT: with no digest there's nothing to bind the
 #                                               verification to the pulled bytes (the #451 window)
 #   any signature that fails to verify       -> ABORT naming the image; nothing pulled or restarted
+registry_unreachable_error() {
+    echo -e "${C_RED}[ERROR]${C_RESET} $1" >&2
+    exit "${PITHEAD_EX_REGISTRY_UNREACHABLE:-76}"
+}
+
 verify_release_images() {
     is_source_checkout && return 0
     if [ ! -f cosign.pub ]; then
@@ -95,7 +100,7 @@ verify_release_images() {
             said=$(printf '%s' "$out" | tr -d '[:cntrl:]' | tail -c 300)
             case "$out" in
             *"dial tcp "*": connect: "* | *"dial tcp "*": i/o timeout"* | *"dial tcp: lookup "* | *"read tcp "*": i/o timeout"* | *"read tcp "*": read: connection reset by peer"* | *"read tcp "*": read: connection timed out"*)
-                error "Signature verification could not complete for $image — cosign reports a network error reaching the registry, so the image is UNVERIFIED; refusing to pull or restart, nothing was changed. Check this machine's network path to the registry and retry. cosign said: $said"
+                registry_unreachable_error "Signature verification could not complete for $image — cosign reports a network error reaching the registry, so the image is UNVERIFIED; refusing to pull or restart, nothing was changed. Check this machine's network path to the registry and retry. cosign said: $said"
                 ;;
             esac
             error "Signature verification FAILED for $image — the published image does not match the release key; refusing to pull or restart, nothing was changed. cosign said: $said"

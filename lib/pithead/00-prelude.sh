@@ -183,6 +183,7 @@ PITHEAD_LOCK_TIMEOUT="${PITHEAD_LOCK_TIMEOUT:-300}"
 # collided with the firstboot wizard's `setup` would spend that fallback on a slot that is fine
 # and then misdiagnose itself. 75 is sysexits.h's EX_TEMPFAIL — retry, nothing is wrong here.
 PITHEAD_EX_LOCK_TIMEOUT=75
+PITHEAD_EX_REGISTRY_UNREACHABLE=76
 
 # WHERE the lock lives, and it is deliberately not the install directory.
 #

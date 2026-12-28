@@ -95,6 +95,19 @@ boot_up_failed() { # <exit status of ./pithead up>
     fail_boot "the stack could not be brought up"
 }
 
+PITHEAD_EX_REGISTRY_UNREACHABLE=76 BOOT_NETWORK_PAUSE=${PITHEAD_BOOT_NETWORK_PAUSE:-30}
+boot_up_once() { if [ "$hold_chain" = 1 ]; then PITHEAD_HOLD_CHAIN=1 ./pithead up; else ./pithead up; fi; }
+boot_up_with_network_retry() {
+    local try=1 rc
+    while true; do
+        if boot_up_once; then return 0; else rc=$?; fi
+        [ "$rc" = "$PITHEAD_EX_REGISTRY_UNREACHABLE" ] || return "$rc"
+        echo "pithead-boot: waiting for the network — the release registry could not be reached (try $try); the stack is not up and this is not a failed start. Retrying in ${BOOT_NETWORK_PAUSE}s — the A/B fallback stays armed and unspent." >&2
+        ${PITHEAD_BOOT_NETWORK_SLEEP:-sleep} "$BOOT_NETWORK_PAUSE"
+        try=$((try + 1))
+    done
+}
+
 # The dashboard's own site address, read from the .env this boot has just rendered (#1140).
 #
 # This probe used to dial https://localhost/, and said in a comment that localhost is a listed site
@@ -327,11 +340,7 @@ rendered_addresses=$(boot_addresses)
 ./pithead render || fail_boot "the derived config could not be rendered"
 record_boot_addresses "$rendered_addresses"
 schema_hold_arm || fail_boot "the dashboard schema hold marker could not be written"
-if [ "$hold_chain" = 1 ]; then
-    PITHEAD_HOLD_CHAIN=1 ./pithead up || boot_up_failed $?
-else
-    ./pithead up || boot_up_failed $?
-fi
+boot_up_with_network_retry || boot_up_failed $?
 
 IFS='|' read -r gate_scheme gate_host gate_port <<<"$(gate_url)"
 gate_target=$(gate_target_url "$gate_scheme" "$gate_host" "$gate_port")

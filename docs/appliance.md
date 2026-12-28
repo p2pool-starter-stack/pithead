@@ -498,6 +498,13 @@ wait, so the machine does not spend its one restart on it. It stays powered on, 
 logs that it was waiting rather than failing, and keeps the return to the previous version
 available. Start it again once the other operation has finished.
 
+A second case does not count as a failed start either: the machine came up before the
+internet did, so the signature check on the release images cannot reach the registry.
+The machine waits and retries the start, naming the wait in the journal, until the
+registry answers — a signature that does not match still stops the start at once. It
+does not restart, and it does not spend its one return to the previous version on a
+network that may simply not be up yet.
+
 Updates are applied from the dashboard: an **OS updates** control in the header checks
 for a new release, downloads its signed image to the data partition (over Tor, resumable
 — mining keeps running), verifies the file on the machine before anything is written to

@@ -39,6 +39,51 @@ assert_eq "any other failed up still reads as a bad slot and falls back" \
     "$(boot_up_probe 1)" "1|rebooted|other+slotfailure"
 unset -f boot_up_probe
 
+boot_network_probe() { # <comma list of exits for successive ups> -> "<tries>|<rc>|<counter>|<waiting?>"
+    local out rc=0
+    rm -f "$BOOTC/.boot-gate-failures" "$BOOTC/tries"
+    out=$( (
+        cd "$BOOTC" || exit 9
+        # shellcheck disable=SC1090
+        source "$ROOT/os/overlay/pithead-boot"
+        # shellcheck disable=SC2034
+        BOOT_FAIL_COUNT="$BOOTC/.boot-gate-failures"
+        # shellcheck disable=SC2034
+        BOOT_NETWORK_PAUSE=0
+        # shellcheck disable=SC2034
+        PITHEAD_BOOT_NETWORK_SLEEP=:
+        # shellcheck disable=SC2034
+        hold_chain=0
+        boot_up_once() {
+            local n=0
+            [ -f "$BOOTC/tries" ] && n=$(tr -cd '0-9' <"$BOOTC/tries")
+            n=$((n + 1))
+            echo "$n" >"$BOOTC/tries"
+            local seq="${BOOT_NETWORK_SEQ:-76}"
+            local i rest
+            i=1
+            while [ "$i" -lt "$n" ]; do
+                seq="${seq#*,}"
+                i=$((i + 1))
+            done
+            return "${seq%%,*}"
+        }
+        BOOT_NETWORK_SEQ="$1"
+        boot_up_with_network_retry
+    ) 2>&1) || rc=$?
+    printf '%s|%s|%s|%s' \
+        "$(cat "$BOOTC/tries" 2>/dev/null || echo none)" "$rc" \
+        "$(cat "$BOOTC/.boot-gate-failures" 2>/dev/null || echo none)" \
+        "$(case "$out" in *"waiting for the network"*) echo waiting ;; *) echo no-waiting ;; esac)"
+}
+assert_eq "registry unreachable then reachable brings the stack up by itself, uncounted" \
+    "$(boot_network_probe '76,76,0')" "3|0|none|waiting"
+assert_eq "a bad signature is not retried as a network wait" \
+    "$(boot_network_probe '1')" "1|1|none|no-waiting"
+assert_eq "a lock timeout is not retried as a network wait" \
+    "$(boot_network_probe '75')" "1|75|none|no-waiting"
+unset -f boot_network_probe
+
 # THE WIZARD'S HALF OF THE SAME ROUTING — the leg #1342 left unrouted, recreating #1059's shape.
 #
 # The block above proves the BOOT leg tells contention from a bad slot. `setup` runs inside a
