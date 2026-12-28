@@ -84,18 +84,6 @@ assert_eq "a lock timeout is not retried as a network wait" \
     "$(boot_network_probe '75')" "1|75|none|no-waiting"
 unset -f boot_network_probe
 
-# THE WIZARD'S HALF OF THE SAME ROUTING — the leg #1342 left unrouted, recreating #1059's shape.
-#
-# The block above proves the BOOT leg tells contention from a bad slot. `setup` runs inside a
-# mutating window too and can lose the same race, but every non-zero (setup) was routed as a
-# provisioning failure: the operator is told their configuration is wrong and asked to correct it,
-# on a first boot where there is no shell to contradict it. Worse, that path calls
-# wizard_keep_failed_config, which REMOVES config.json when the machine-role marker never landed —
-# and record_machine_role is best-effort (`printf ... || true`).
-#
-# THE FIXTURE IS CHOSEN TO MAKE THE REMOVAL REACHABLE: config.json present, machine-role ABSENT.
-# With the marker present nothing is removed on either branch, both rows would read "kept", and
-# this pair could not fail for any change to the routing.
 WIZC="$SANDBOX/wizcontend"
 wizard_fail_probe() { # <exit status of setup> -> "<config>|<copy>|<verdict>|<rc>"
     local out rc=0 verdict=other
