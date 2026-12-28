@@ -81,6 +81,7 @@ def parse_rigforge(payload, now=None):
         "appliance": appliance,
         "stamp": stamp,
         "version": rf.get("version"),
+        "os_version": rf.get("os_version"),
         "miner_down": rf.get("xmrig_api") == "unreachable",
         "power": {"watts": power.get("watts"), "hs_per_watt": power.get("hs_per_watt")},
         "tune": {

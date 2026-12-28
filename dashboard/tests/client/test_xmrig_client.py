@@ -441,6 +441,14 @@ def test_parse_rigforge_appliance_keys_absent():
     rf = parse_rigforge({"rigforge": RIGFORGE_BLOCK})
     assert rf["appliance"] is False
     assert rf["stamp"] is None
+    assert rf["os_version"] is None
+
+
+def test_parse_rigforge_os_version_carries_through():
+    block = {**RIGFORGE_BLOCK, "appliance": True, "os_version": "2.1.0"}
+    rf = parse_rigforge({"rigforge": block})
+    assert rf["os_version"] == "2.1.0"
+    assert rf["version"] == "1.7.0"
 
 
 # --- Control-apply status mirrored into the enriched feed (#579) ---------------------------------
