@@ -211,9 +211,11 @@ function confirmedBlock(c, fmt, unit) {
                      title=${"Across " + n + " confirmed payout" + (n === 1 ? "" : "s")} />
       </div>
       ${anyPartial ? html`<p class="text-muted text-xs">${note}</p>` : null}
-      ${(c.unattributed_count || 0) > 0
-        ? html`<p class="text-muted text-xs">${c.unattributed_count} older payout${c.unattributed_count === 1 ? "" : "s"} stored from before payouts were tracked per wallet — not shown here, as they can't be proven to belong to this wallet.</p>`
-        : null}
+      ${
+        (c.unattributed_count || 0) > 0
+          ? html`<p class="text-muted text-xs">${c.unattributed_count} older payout${c.unattributed_count === 1 ? "" : "s"} stored from before payouts were tracked per wallet — not shown here, as they can't be proven to belong to this wallet.</p>`
+          : null
+      }
     </div>`;
 }
 
