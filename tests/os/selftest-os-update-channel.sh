@@ -324,6 +324,7 @@ EOF
 chmod +x "$SB/bin2/curl"
 chan_call() {
     set +u
+    # shellcheck source=/dev/null
     cd "$SB" && source "$CLI"
     set +e
     PITHEAD_TEST_MARKER_FILE="$SB/no-marker" CURL_LOG="$SB/retry.log" CH_COUNT="$SB/retry.count" \
@@ -332,14 +333,16 @@ chan_call() {
     rc=$?
     printf '%s|%s|%s|%s' "$rc" "$(cat "$SB/retry.count" 2>/dev/null)" "$(grep -c -- '--socks5-hostname 127.0.0.1:9253' "$SB/retry.log" 2>/dev/null)" "$OS_CHANNEL_HINT"
 }
-: >"$SB/retry.log"; rm -f "$SB/retry.count" "$SB/retry.out"
+: >"$SB/retry.log"
+rm -f "$SB/retry.count" "$SB/retry.out"
 out=$(chan_call 4 "403,429,200")
 check "403 then 429 then 200 retries on fresh circuits and succeeds" "${out%%|*}" "0"
 check "the retried fetch dialled three times" "$(printf '%s' "$out" | cut -d'|' -f2)" "3"
 check "every retry stayed over Tor" "$(printf '%s' "$out" | cut -d'|' -f3)" "3"
 check "each retry used a different SOCKS user" "$(grep -o -- '--proxy-user [^ ]*' "$SB/retry.log" | sort -u | wc -l | tr -d ' ')" "3"
 check "the retried fetch wrote the body" "$([ -f "$SB/retry.out" ] && cat "$SB/retry.out" || echo absent)" '{"ok":true}'
-: >"$SB/retry.log"; rm -f "$SB/retry.count" "$SB/retry.out"
+: >"$SB/retry.log"
+rm -f "$SB/retry.count" "$SB/retry.out"
 out=$(chan_call 3 "429,429,429")
 check "refusals on every try give up" "${out%%|*}" "1"
 check "the bound is honoured" "$(printf '%s' "$out" | cut -d'|' -f2)" "3"
@@ -347,12 +350,14 @@ check_has "all-refused hint names the shared Tor exits" "$out" "GitHub is refusi
 check_has "all-refused hint clears the machine" "$out" "nothing is wrong with this machine"
 check_has "all-refused hint says to try again later" "$out" "Try again later"
 check "no file is left after all-refused" "$([ -f "$SB/retry.out" ] && echo present || echo absent)" "absent"
-: >"$SB/retry.log"; rm -f "$SB/retry.count" "$SB/retry.out"
+: >"$SB/retry.log"
+rm -f "$SB/retry.count" "$SB/retry.out"
 out=$(chan_call 3 "500,200")
 check "a 500 is not retried" "${out%%|*}" "1"
 check "a 500 dialled once" "$(printf '%s' "$out" | cut -d'|' -f2)" "1"
 check_has "a 500 keeps the HTTP hint" "$out" "HTTP 500"
-: >"$SB/retry.log"; rm -f "$SB/retry.count" "$SB/retry.out"
+: >"$SB/retry.log"
+rm -f "$SB/retry.count" "$SB/retry.out"
 out=$(chan_call 3 "403,200" head /dev/null)
 check "a head fetch retries a 403 too" "${out%%|*}" "0"
 check "the head retry dialled twice" "$(printf '%s' "$out" | cut -d'|' -f2)" "2"
