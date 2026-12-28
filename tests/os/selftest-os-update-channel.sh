@@ -318,7 +318,7 @@ printf '%s' "$n" >"$CH_COUNT"
 code=$(printf '%s' "${CH_SEQ:?}" | tr ',' '\n' | sed -n "${n}p")
 [ -n "$code" ] || code=$(printf '%s' "$CH_SEQ" | tr ',' '\n' | tail -1)
 printf 'HTTP/1.1 %s X\r\n\r\n' "$code" >"$hdr"
-[ "$code" = "200" ] && [ -n "$out" ] && printf '{"ok":true}' >"$out"
+[ -n "$out" ] && printf '{"ok":true}' >"$out"
 printf '%s' "$code"
 EOF
 chmod +x "$SB/bin2/curl"
@@ -350,6 +350,7 @@ check_has "all-refused hint names the shared Tor exits" "$out" "GitHub is refusi
 check_has "all-refused hint clears the machine" "$out" "nothing is wrong with this machine"
 check_has "all-refused hint says to try again later" "$out" "Try again later"
 check "no file is left after all-refused" "$([ -f "$SB/retry.out" ] && echo present || echo absent)" "absent"
+check "no temp file is left after all-refused" "$(compgen -G "$SB/retry.out.channel.tmp.*" >/dev/null && echo present || echo absent)" "absent"
 : >"$SB/retry.log"
 rm -f "$SB/retry.count" "$SB/retry.out"
 out=$(chan_call 3 "500,200")
@@ -362,6 +363,30 @@ out=$(chan_call 3 "403,200" head /dev/null)
 check "a head fetch retries a 403 too" "${out%%|*}" "0"
 check "the head retry dialled twice" "$(printf '%s' "$out" | cut -d'|' -f2)" "2"
 check "the head retry prints the URL" "$(cat "$SB/retry.stdout")" "https://api.github.com/repos/p2pool-starter-stack/pithead/releases/latest"
+chan_call_unset() {
+    set +u
+    # shellcheck source=/dev/null
+    cd "$SB" && source "$CLI"
+    set +e
+    PITHEAD_TEST_MARKER_FILE="$SB/no-marker" CURL_LOG="$SB/retry.log" CH_COUNT="$SB/retry.count" \
+        PATH="$SB/bin2:$PATH" CH_SEQ="$1" \
+        os_channel_fetch get "https://api.github.com/repos/p2pool-starter-stack/pithead/releases/latest" "$SB/retry.out" 1000 "127.0.0.1:9253" >"$SB/retry.stdout" 2>/dev/null
+    rc=$?
+    printf '%s|%s' "$rc" "$(cat "$SB/retry.count" 2>/dev/null)"
+}
+: >"$SB/retry.log"
+rm -f "$SB/retry.count" "$SB/retry.out"
+out=$(chan_call_unset "403,403,403,403,200")
+check "an unset attempt bound defaults to four tries" "${out%%|*}" "1"
+check "the default bound dialled four times" "$(printf '%s' "$out" | cut -d'|' -f2)" "4"
+: >"$SB/retry.log"
+rm -f "$SB/retry.count" "$SB/retry.out"
+out=$(chan_call 0 "403,200")
+check "a zero attempt bound means one try" "$(printf '%s' "$out" | cut -d'|' -f2)" "1"
+: >"$SB/retry.log"
+rm -f "$SB/retry.count" "$SB/retry.out"
+out=$(chan_call abc "429,429,429,429,200")
+check "an invalid attempt bound falls back to four tries" "$(printf '%s' "$out" | cut -d'|' -f2)" "4"
 rm -f "$SB/retry.log" "$SB/retry.count" "$SB/retry.out" "$SB/retry.stdout"
 
 if [ "$FAILURES" -ne 0 ]; then

@@ -46,7 +46,11 @@ os_channel_fetch() {
         hop=0
         retry=0
         proxy_user=""
-        if [ -n "$socks" ]; then proxy_user="pithead-channel-$$-$attempt:x"; fi
+        if [ -n "$socks" ]; then
+            OS_CHANNEL_CALL_SEQ=${OS_CHANNEL_CALL_SEQ:-0}
+            OS_CHANNEL_CALL_SEQ=$((OS_CHANNEL_CALL_SEQ + 1))
+            proxy_user="pithead-channel-$$-$OS_CHANNEL_CALL_SEQ-$attempt:x"
+        fi
         while :; do
             hop=$((hop + 1))
             if [ "$hop" -gt 5 ]; then
