@@ -277,6 +277,7 @@ class DataSetupMixin:
             # restored `rigforge_release` would keep serving stale per-worker badges until the
             # first poll cycle. The checker re-fetches on its cadence; drop it on restore.
             loaded_snapshot.pop("rigforge_release", None)
+            loaded_snapshot.pop("pithead_release", None)
             for worker in loaded_snapshot.get("workers", []):
                 rigforge = worker.get("rigforge") or {}
                 if rigforge and "generated_at" not in rigforge:

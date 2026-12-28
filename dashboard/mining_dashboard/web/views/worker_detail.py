@@ -42,7 +42,11 @@ from mining_dashboard.config import config
 from mining_dashboard.helper.utils import format_hashrate, format_time_abs
 from mining_dashboard.service.control_service import WORKER_WRITABLE_KEYS
 from mining_dashboard.web.views.charts import _filter_events
-from mining_dashboard.web.views.infra_views import _rigforge_display, rigforge_update_for
+from mining_dashboard.web.views.infra_views import (
+    _rigforge_display,
+    appliance_update_for,
+    rigforge_update_for,
+)
 from mining_dashboard.web.views.series_views import _gauge_series
 
 # How far back the provenance match may look. Named rather than left to the storage layer's default
@@ -264,7 +268,8 @@ def build_worker_detail(name, data, state_mgr, range_arg="all", window=None):
         if worker
         else None,
         # {available, latest, url} | None — this rig runs an older RigForge (#596).
-        "rigforge_update": rigforge_update_for(worker, (data or {}).get("rigforge_release")),
+        "rigforge_update": appliance_update_for(worker, (data or {}).get("pithead_release"))
+        or rigforge_update_for(worker, (data or {}).get("rigforge_release")),
         "writable_keys": sorted(WORKER_WRITABLE_KEYS),
         # Rig's own current writable-key values (#1235); None means "could not read", not empty.
         "rig_config": rig_config,

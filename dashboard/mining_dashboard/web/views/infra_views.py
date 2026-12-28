@@ -129,10 +129,38 @@ def rigforge_update_for(worker, release):
     version = rigforge.get("version")
     if not version:
         return None
-    return compute_update(version, release.get("tag"), release.get("url"))
+    result = compute_update(version, release.get("tag"), release.get("url"))
+    if result:
+        result = {**result, "kind": "rigforge"}
+    return result
 
 
-def build_workers(workers, rigforge_release=None):
+def appliance_update_for(worker, pithead_release):
+    """The per-worker Pithead OS new-release callout for appliance rigs (#4016): ``{available,
+    latest, url, kind: "os"}`` or ``None``.
+
+    Appliance rigs carry RigForge inside their OS bundle, so their upgrade target is a Pithead
+    release, derived from the rig's reported ``os_version`` and the fleet-wide cached latest
+    Pithead release. A rig with no ``os_version`` has no rig-side updater and gets no callout
+    here — the row's ``updater absent`` warning carries that instead. The ``kind`` lets the
+    client label the callout as an OS release, not a RigForge one."""
+    if not worker or not pithead_release:
+        return None
+    rigforge = worker.get("rigforge") or {}
+    if rigforge.get("appliance") is not True:
+        return None
+    if feed_stale(rigforge):
+        return None
+    os_version = rigforge.get("os_version")
+    if not os_version:
+        return None
+    result = compute_update(os_version, pithead_release.get("tag"), pithead_release.get("url"))
+    if result:
+        result = {**result, "kind": "os"}
+    return result
+
+
+def build_workers(workers, rigforge_release=None, pithead_release=None):
     """Worker rows as data: raw numeric fields (for client-side sorting) alongside their
     formatted display strings, plus a pool token for the badge. Online first, then by name."""
     rows = []
@@ -181,7 +209,8 @@ def build_workers(workers, rigforge_release=None):
                     "rigforge": _rigforge_display(
                         worker.get("rigforge"), worker.get("status") == "online"
                     ),
-                    "rigforge_update": rigforge_update_for(worker, rigforge_release),
+                    "rigforge_update": appliance_update_for(worker, pithead_release)
+                    or rigforge_update_for(worker, rigforge_release),
                 }
             )
         except Exception as e:

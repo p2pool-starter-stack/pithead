@@ -342,7 +342,9 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         "donation": build_donation(state_mgr),
         "donation_history": build_donation_history(state_mgr, range_arg, window),
         "tari": build_tari(data),
-        "workers": build_workers(data.get("workers", []), data.get("rigforge_release")),
+        "workers": build_workers(
+            data.get("workers", []), data.get("rigforge_release"), data.get("pithead_release")
+        ),
         "energy": build_energy(data.get("workers", []), data.get("prices")),
         "proxy_summary": build_proxy_summary(data),
         "share_stats": build_share_stats(share_stats, range_arg, window),

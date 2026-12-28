@@ -275,7 +275,12 @@ class TestRigforgeUpdate:
     def test_behind_rig_gets_the_callout(self):
         w = _versioned(self._W, "1.11.1")
         out = rigforge_update_for(w, self._REL)
-        assert out == {"available": True, "latest": "v1.11.2", "url": "https://h/v1.11.2"}
+        assert out == {
+            "available": True,
+            "latest": "v1.11.2",
+            "url": "https://h/v1.11.2",
+            "kind": "rigforge",
+        }
 
     def test_current_rig_never_badges_its_own_version(self):
         w = _versioned(self._W, "1.11.2")

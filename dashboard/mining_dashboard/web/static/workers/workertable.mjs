@@ -28,8 +28,9 @@ function RigForgeChips({ rf }) {
 // moves inside the dialog. No dialog (control channel off) falls back to the old link-only badge.
 const RigUpdateBadge = ({ up, name, onInspect }) => {
   if (!up || !up.available) return null;
-  const title = "A newer RigForge release is available: " + up.latest,
-    label = html`rf ${up.latest} available ↗`;
+  const isOs = up.kind === "os";
+  const title = (isOs ? "A newer Pithead OS release is available: " : "A newer RigForge release is available: ") + up.latest,
+    label = html`${isOs ? "os" : "rf"} ${up.latest} available ↗`;
   if (onInspect)
     return html` <button type="button" class="badge badge-accent" onClick=${() => onInspect(name)} title=${title}>${label}</button>`;
   return up.url

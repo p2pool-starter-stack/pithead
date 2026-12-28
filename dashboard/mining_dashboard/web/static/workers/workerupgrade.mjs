@@ -92,17 +92,19 @@ export class RigUpgrade extends Component {
   render() {
     const { update, canEdit, busy } = this.props;
     const { upgArmed, upgBusy, upgResult } = this.state;
+    const isOs = update?.kind === "os";
     return html`
         ${
-          // This rig runs an older RigForge (#596) — the badge links to the release notes;
-          // with the control channel on and an operator-set host, the one-click upgrade
-          // button (#597) appears beside it: arm → confirm → POST → poll (a rig rebuild can
-          // take ~10 min; the rig rolls back on a build that doesn't come back live).
+          // This rig runs an older RigForge (#596) or, on an appliance rig, an older Pithead
+          // OS (#4016) — the badge links to the release notes; with the control channel on
+          // and an operator-set host, the one-click upgrade button (#597) appears beside it:
+          // arm → confirm → POST → poll (a rig rebuild can take ~10 min; the rig rolls back
+          // on a build that doesn't come back live).
           update && update.available && update.url
             ? html`<p class="mt-1"><a class="badge badge-accent" href=${update.url}
                         target="_blank" rel="noopener noreferrer"
-                        title=${"A newer RigForge release is available: " + update.latest}
-                     >New RigForge release ${update.latest} available ↗</a>${
+                        title=${(isOs ? "A newer Pithead OS release is available: " : "A newer RigForge release is available: ") + update.latest}
+                     >${isOs ? "New Pithead OS release" : "New RigForge release"} ${update.latest} available ↗</a>${
                        canEdit && !upgBusy
                          ? upgArmed
                            ? html` <button class="btn btn-primary" disabled=${busy}
@@ -110,7 +112,9 @@ export class RigUpgrade extends Component {
                                  onClick=${() => this.upgrade()}>Confirm upgrade</button>
                                <button class="btn" onClick=${() => this.setState({ upgArmed: false })}>Cancel</button>`
                            : html` <button class="btn" disabled=${busy}
-                                 title="Upgrade this rig's RigForge to the latest release (its miner may rebuild, ~10 min)"
+                                 title=${isOs
+                                   ? "Upgrade this appliance rig's OS to the latest release (it reboots and rolls back if the new image does not come up)"
+                                   : "Upgrade this rig's RigForge to the latest release (its miner may rebuild, ~10 min)"}
                                  onClick=${() => this.setState({ upgArmed: true, upgResult: null })}>Upgrade rig…</button>`
                          : null
 }${
