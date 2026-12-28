@@ -123,14 +123,14 @@ class TestLogin:
     async def test_concurrent_verifications_beyond_the_cap_are_refused(self, stack):
         release = asyncio.Event()
         started = []
-        real = auth._verify
+        real = auth.verify_password
 
         async def held(request, username, password):
             started.append(username)
             await release.wait()
             return await real(request, username, password)
 
-        auth._verify = held
+        auth.verify_password = held
         try:
             pending = [
                 asyncio.ensure_future(
@@ -148,7 +148,7 @@ class TestLogin:
             release.set()
             assert [r.status for r in await asyncio.gather(*pending)] == [200] * len(pending)
         finally:
-            auth._verify = real
+            auth.verify_password = real
             release.set()
         assert stack.app["auth"]["busy"] == 0
 

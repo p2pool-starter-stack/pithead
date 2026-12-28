@@ -31,8 +31,15 @@ assert_eq "block 5 holds the control, doctor and wizard fragments" "$(printf '%s
 assert_eq "block 5 ends with the wizard group" "$(printf '%s\n' "$out" | tail -1)" "test-wizard-addresses.sh"
 out=$(sed -n '/^if in_block 6; then$/,/^fi$/p' "$SB_RUN" |
     sed -n 's/.*source "\$HERE\/\([^"]*\)".*/\1/p')
-assert_eq "block 6 holds the appliance and lifecycle fragments" "$(printf '%s\n' "$out" | grep -c .)" "51"
+assert_eq "block 6 holds the appliance and lifecycle fragments" "$(printf '%s\n' "$out" | grep -c .)" "52"
 assert_eq "block 6 starts after the wizard group" "$(printf '%s\n' "$out" | head -1)" "control/test-control-provisioning.sh"
+
+out=$(sed -n '/^if in_block 1; then$/,/^fi$/p' "$SB_RUN" |
+    sed -n 's/.*source "\$HERE\/\([^"]*\)".*/\1/p' | tail -1)
+assert_eq "block 1 ends at the dashboard group" "$out" "dashboard/test-onion-apply-password.sh"
+out=$(sed -n '/^if in_block 7; then$/,/^fi$/p' "$SB_RUN" |
+    sed -n 's/.*source "\$HERE\/\([^"]*\)".*/\1/p' | head -1)
+assert_eq "block 7 starts with the release group" "$out" "release/test-release.sh"
 
 out=$(
     awk() {

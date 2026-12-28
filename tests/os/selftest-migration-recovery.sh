@@ -268,7 +268,21 @@ source "$HERE/phases/provision-migration.sh"
 monero_container=$(awk '$0 == "  monerod:" {service=1} service && /container_name:/ {print $2; exit}' "$HERE/../../docker-compose.yml")
 tari_container=$(awk '$0 == "  tari:" {service=1} service && /container_name:/ {print $2; exit}' "$HERE/../../docker-compose.yml")
 [ -n "$monero_container" ] && [ -n "$tari_container" ] || fail 'chain container names missing from Compose'
-for missing in none candidate commit hold claim stopped startup startup_monerod startup_tari marker fallback_fail; do
+(
+    os_redact_addr() { cat; }
+    _ssh() {
+        case "$1" in
+        *'podman inspect'*) printf 'p2pool running healthy\nxmrig-proxy exited\nactive\n{"monero":"remote","tari":"remote"}\nrestore-snapshot-present\n' ;;
+        *'podman exec'*) printf 'not-ready {"synchronized":false}\n' && return 1 ;;
+        *) fail "unexpected deadline-evidence query: $1" ;;
+        esac
+    }
+    out=$(migration_mining_deadline_evidence 100)
+    grep -q 'post-commit mining deadline' <<<"$out" || fail 'mining deadline evidence has no header'
+    grep -q 'xmrig-proxy exited' <<<"$out" || fail 'mining deadline evidence lost service state'
+    grep -q 'readiness sample at deadline: not-ready {"synchronized":false}' <<<"$out" || fail 'mining deadline evidence lost readiness sample'
+)
+for missing in none candidate commit hold claim stopped startup startup_monerod startup_tari marker fallback_fail remote_fail wait_fail clock_fail; do
     (
         pv_user=user pv_pass=pass marker=""
         calls="$T/calls"
@@ -314,7 +328,7 @@ for missing in none candidate commit hold claim stopped startup startup_monerod 
             *'pithead-boot-status.log'*) [ "$missing" != stopped ] ;;
             *'podman inspect '*) eval "$1" ;;
             *'test -f /data/pithead/.os-migration-pending'*) [ "$missing" = marker ] ;;
-            'date +%s') echo 100 ;;
+            'date +%s') [ "$missing" != clock_fail ] && echo 100 ;;
             *'chain services released'*) return 0 ;;
             *) fail "unexpected guest query: $1" ;;
             esac
@@ -322,8 +336,13 @@ for missing in none candidate commit hold claim stopped startup startup_monerod 
         migration_remote_recovery() {
             grep -qx boot "$calls" || fail 'remote before boot'
             echo remote >>"$calls"
+            [ "$missing" != remote_fail ]
         }
-        migration_wait_for_mining() { grep -qx remote "$calls" || fail 'recovery without configuration'; }
+        migration_wait_for_mining() {
+            grep -qx remote "$calls" || fail 'recovery without configuration'
+            [ "$missing" != wait_fail ]
+        }
+        migration_mining_deadline_evidence() { echo evidence >>"$calls"; }
         approval_restore_pending() { echo restore >>"$calls"; }
         phase_provision_chain_fault_after_release() { grep -qx restore "$calls" || fail 'fault before restore'; }
         phase_provision_same_version_fallback() {
@@ -338,6 +357,18 @@ for missing in none candidate commit hold claim stopped startup startup_monerod 
             grep -qx same-version "$calls" || fail 'same-version leg did not run'
             ! grep -qx floor "$calls" || fail 'floor install started on an unverified guest'
             grep -q 'data-floor fallback leg was not exercised' "$T/bad" || fail 'unexercised floor leg not reported'
+            exit 0
+        fi
+        trace=''
+        case "$missing" in
+        clock_fail) want='guest clock could not be read' ;;
+        remote_fail) want='remote reconfiguration was not confirmed applied' trace='remote ' ;;
+        wait_fail) want='mining never became ready after the applied remote commit' trace='remote evidence ' ;;
+        *) want='' ;;
+        esac
+        if [ -n "$want" ]; then
+            grep -q "$want" "$T/bad" || fail "$missing reported the wrong recovery verdict"
+            [ "$(grep -xE 'remote|evidence' "$calls" | tr '\n' ' ')" = "$trace" ] || fail "$missing ran the wrong recovery steps"
             exit 0
         fi
         if [ "$missing" = none ]; then

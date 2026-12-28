@@ -1,4 +1,5 @@
 from mining_dashboard.service.health.node_alert import (
+    REFUSED_REASON,
     TITLE,
     build_node_alert,
     tor_heal_status,
@@ -37,6 +38,30 @@ def test_disabled_healer_reports_only_that():
 def test_green_monero_and_healthy_tor_raise_nothing():
     assert build_node_alert(_data()) is None
     assert build_node_alert({}) is None
+
+
+def test_refused_reason_names_config_json_and_apply():
+    assert "config.json" in REFUSED_REASON
+    assert "./pithead apply" in REFUSED_REASON
+    assert "Configuration view" in REFUSED_REASON
+
+
+def test_refused_address_alongside_broken_tor_names_both_reasons():
+    healer, clock = _healer()
+    healer.decide(False, clock.t)
+    clock.t += BROKEN_AFTER_SEC
+    healer.decide(False, clock.t)
+    clock.t += 60
+    alert = build_node_alert(_data({"level": "green", "refused": True}, tor_heal_status(healer)))
+    assert alert["reasons"] == [
+        "Tor clearnet egress has failed for 16 min",
+        f"{REFUSED_REASON}.",
+    ]
+
+
+def test_refused_address_alongside_red_monero_names_both_reasons():
+    alert = build_node_alert(_data({**RED, "refused": True}))
+    assert alert["reasons"] == [*RED["reasons"], f"{REFUSED_REASON}."]
 
 
 def test_red_monero_verdict_names_the_node_offline_with_its_reasons():
