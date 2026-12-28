@@ -95,18 +95,18 @@ path (`PITHEAD_SELF`).
 Every config path (setup, apply, the appliance wizard spool and the dashboard
 control runner) validates payout addresses through the same three functions:
 
-- `monero_address_type` classifies a Monero mainnet address as `primary`,
+- Monero: `monero_address_type` classifies a Monero mainnet address as `primary`,
   `integrated`, `subaddress`, `checksum` or `invalid`. P2Pool can pay only a
   primary address. After the prefix and length gate it decodes block-wise
   base58 and checks the network byte and the four-byte checksum, which uses
   legacy Keccak-256 rather than SHA3. Without a working `python3` the shape
   verdict stands alone.
-- `tari_address_type` answers `ok`, `checksum`, `network`, `invalid` or
+- Tari: `tari_address_type` answers `ok`, `checksum`, `network`, `invalid` or
   `unchecked`. It accepts base58 and emoji forms, single or dual, with an
   optional payment id (RFC-0155), and checks length, the one-byte DammSum
   checksum, the network byte and the feature bits in the order Tari's own
   parser does. Without `python3` the verdict is `unchecked`.
-- `payout_public_view_key` derives a public view key from a canonical private
+- View keys: `payout_public_view_key` derives a public view key from a canonical private
   scalar, not an Ed25519 seed, and fails closed when it cannot validate. The
   arithmetic is variable-time, so it is for validation only and never for
   signing.
