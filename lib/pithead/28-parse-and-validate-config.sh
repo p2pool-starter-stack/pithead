@@ -385,7 +385,7 @@ parse_and_validate_config() {
     DASHBOARD_CONTROL_ENABLED=$(normalize_bool "$(config_bool '.dashboard.control.enabled' "$(control_enabled_default)")")
     if [ "$DASHBOARD_MODE" == "api" ] && [ "$DASHBOARD_CONTROL_ENABLED" != "true" ]; then
         if is_appliance; then
-            error "dashboard.mode is \"api\" but dashboard.control.enabled is false. \"api\" is for running without the web dashboard, and the appliance has no shell, so nothing would be left to manage it with. Set dashboard.control.enabled: true (it needs dashboard.auth.password) to keep a way to change the configuration, or use dashboard.mode \"dashboard\" or \"both\" to keep the web dashboard, and re-run."
+            error "dashboard.mode is \"api\" but dashboard.control.enabled is false. An appliance needs the control channel in this mode: without it the configuration cannot be changed over the network, only at the machine itself. Set dashboard.control.enabled: true (it needs dashboard.auth.password), or use dashboard.mode \"dashboard\" or \"both\", which do not need it, and re-run."
         fi
         warn "dashboard.mode is \"api\" and dashboard.control.enabled is false: nothing here can change the configuration back except editing $CONFIG_FILE by hand and re-running '$0 apply'. Enable dashboard.control.enabled or keep that file reachable."
     fi

@@ -162,8 +162,8 @@ law_apply_pw() {
 PITHEAD_APPLIANCE=1 PITHEAD_RIGFORGE_DIR="$V/rigforge" law_apply ',"mode":"api"'
 assert_rc "appliance api without control is refused" "$LAW_RC" "1"
 assert_contains "appliance refusal names the control channel" "$LAW_OUT" "dashboard.control.enabled"
-assert_contains "appliance refusal names the lockout" "$LAW_OUT" "no shell"
-assert_contains "appliance refusal says what each way out keeps" "$LAW_OUT" "to keep a way to change the configuration, or use dashboard.mode \"dashboard\" or \"both\" to keep the web dashboard"
+assert_contains "appliance refusal names the lockout" "$LAW_OUT" "cannot be changed over the network, only at the machine itself"
+assert_contains "appliance refusal names both ways out" "$LAW_OUT" "Set dashboard.control.enabled: true (it needs dashboard.auth.password), or use dashboard.mode \"dashboard\" or \"both\", which do not need it"
 PITHEAD_APPLIANCE=0 PITHEAD_RIGFORGE_DIR="$V/rigforge" law_apply ',"mode":"api"'
 assert_rc "DIY api without control still applies" "$LAW_RC" "0"
 assert_contains "DIY api without control warns of the lockout" "$LAW_OUT" "change the configuration back"
