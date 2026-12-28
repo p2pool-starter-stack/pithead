@@ -40,10 +40,11 @@ you apply the change, not while the screen is up.
 Sync Mode gives each chain its own progress card:
 
 - **Monero Sync**: verified block height vs. the network tip, with blocks remaining. A green check
-  means the chain is caught up. It also shows Pruned or Full mode and the on-disk DB size (also in
-  the **XMR Network** panel of the operational view) — local node only; with `monero.mode: remote`
-  the mode reads `Unknown`, since the stack doesn't probe a node it doesn't run — so you can confirm a reused chain matches your
-  `monero.prune` setting.
+  means the chain is caught up; a remote node refused because its address is not a private IP address
+  is not read, so its card shows `—` and "Node not read" with no block counts. It also shows Pruned
+  or Full mode and the on-disk DB size (also in the **XMR Network** panel of the operational view) —
+  local node only; with `monero.mode: remote` the mode reads `Unknown`, since the stack doesn't probe
+  a node it doesn't run — so you can confirm a reused chain matches your `monero.prune` setting.
 - **Tari Sync**: the same, as a percentage ring, for the Minotari chain.
 
 The top bar shows live host telemetry throughout: CPU, load average, RAM, HugePages (to confirm
@@ -970,7 +971,9 @@ receipts and cursor. Dashboard totals, chart markers, Telegram earnings and comp
 markers use only the current wallet. Equivalent Tari address encodings share one identity.
 
 On upgrade, receipts saved without a wallet identity remain in the database under `unknown`.
-They do not contribute to current totals or scan progress. The first scan for each wallet
+They do not contribute to current totals or scan progress, and the **Confirmed on-chain** block
+says how many older payouts are stored but not shown, since they cannot be proven to belong to
+the current wallet. The first scan for each wallet
 starts from height zero and records the receipts it finds under that wallet's identity;
 rediscovered legacy receipts can therefore trigger confirmation alerts again. No receipts
 are assigned to a wallet merely because it is configured during the upgrade.
@@ -1683,8 +1686,10 @@ carries.
 **Show recent log** returns the last 200 lines from one service, redacted on the host by the same
 redactor the [support bundle](operations.md) uses — so a credential a service echoed on its
 launch line does not reach the browser. Neither does a Monero payout address written into ordinary
-log text, which p2pool does every time it reports a payout. Pick the service from the list; the
-host caps the line count and the total size itself, whatever the page asks for.
+log text, which p2pool does every time it reports a payout. Neither does the rest of the line after
+`NAME=`, when the name ends in an upper-case credential word such as `PASSWORD`, `TOKEN`, `KEY`,
+`USER` or `WALLET`; in a line of JSON, only the rest of that string is hidden. Pick the service from
+the list; the host caps the line count and the total size itself, whatever the page asks for.
 
 One gap is worth knowing about rather than assuming away: a **Tari** address in log text is
 scrubbed on a launch line and nowhere else. Its three valid forms are 91, 48 and 67 characters
@@ -1692,9 +1697,9 @@ long and one of them is not even alphanumeric, so nothing recognises it by shape
 Monero address and the onion are recognised. Read a tail before you paste it somewhere public.
 
 Two services are deliberately missing from that list: `wallet-rpc` and `tari-wallet`. The
-redactor is built around the credentials and addresses services print when they start, plus the
-two values it can recognise anywhere by shape, and the wallet daemons are the two most likely to
-print key or address material in some other shape. The
+redactor is built around the credentials and addresses services print when they start, `NAME=`
+pairs, and the two values it can recognise anywhere by shape, and the wallet daemons are the two most
+likely to print key or address material in some other shape. The
 support bundle may still collect them, because it lands on the host as a file you review before
 sharing it; this panel streams to a browser, which is not the same thing. To debug a wallet
 daemon, use the support bundle or the console.

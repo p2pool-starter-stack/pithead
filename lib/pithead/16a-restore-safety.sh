@@ -59,6 +59,12 @@ restore_member_allowed() {
     return 1
 }
 
+restore_trap_signals() {
+    trap 'trap "" HUP INT TERM; exit 129' HUP
+    trap 'trap "" HUP INT TERM; exit 130' INT
+    trap 'trap "" HUP INT TERM; exit 143' TERM
+}
+
 restore_discard_stage() {
     trap '' HUP INT TERM
     local stage="${RESTORE_STAGE_DIR:-}"
