@@ -71,8 +71,8 @@ render_cadence() {
                  or (.declaredAt | type) != "number" then
                 {workflow: .path, cron: .cron, last: "unknown", state: {kind: "unchecked"}}
               else (slot($now; $p)) as $latest
-                | (slot(($w.declaredAt // $now); $p)) as $before_declared
-                | (if $before_declared <= ($w.declaredAt // $now) then $before_declared + $p.period else $before_declared end) as $first
+                | (if ($w.totalCount | type) == "number" and $w.totalCount > ($valid | length) and ($valid | length) > 0 then ([$w.declaredAt, ($valid | map(.epoch) | min)] | max) else $w.declaredAt end) as $declared | (slot(($declared // $now); $p)) as $before_declared
+                | (if $before_declared <= ($declared // $now) then $before_declared + $p.period else $before_declared end) as $first
                 | ([$valid[] | . + {slot: slot(.epoch; $p)} | select(.slot >= $first)] | sort_by(.slot) | group_by(.slot) | map(last)) as $observed
                 | ($observed | first) as $old | ($observed | last) as $new
                 | ((if $old != null and $old.slot > $first then [range($first; $old.slot; $p.period) | {slot: ., before: null, after: $old}] else [] end) + interior_gap($observed; $p)) as $gaps
@@ -108,10 +108,10 @@ render_report() {
     local dir="$1" runs newest id url created status conclusion rc=0
 
     printf 'Every workflow schedule declared on the default branch is compared with its run history.\n'
-    printf 'The Monday run of `ci.yml` is also the CVE sweep — `build-images` scans a rebuild of this\n'
-    printf 'branch (#833) and `sweep-shipped` scans the published digests (#1313). A scheduled run\n'
+    printf 'The Monday run of `ci.yml` is also a CVE sweep — `build-images` scans a rebuild of this\n'
+    printf 'branch (#833) — and `security-sweep.yml` scans the published digests daily (#1313). A scheduled run\n'
     printf 'has no pull request, so nothing draws anyone to its red tick. This issue is its reader\n'
-    printf '(#1377); it is rewritten in place every week.\n\n'
+    printf '(#1377); it is rewritten in place every day.\n\n'
 
     render_cadence "$dir" || rc=$?
 

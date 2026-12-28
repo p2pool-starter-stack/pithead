@@ -104,7 +104,6 @@ services:
       NOTIFY_WEBHOOK_URLS: "${NOTIFY_WEBHOOK_URLS-http://fake-sink:9000/webhook}"
       NTFY_URL: "${NTFY_URL-http://fake-sink:9000/ntfy}"
       NTFY_TOKEN: "itest-token"
-      NOTIFY_TOR: "false"
     depends_on: [fake-monerod, fake-tari, fake-wallet-rpc, fake-tari-wallet, docker-control, docker-proxy, p2pool, xmrig-proxy, fake-hc, fake-sink, fake-socks]
 
   fake-monerod:

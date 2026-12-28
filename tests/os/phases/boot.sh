@@ -1,4 +1,6 @@
 # shellcheck shell=bash
+# shellcheck source=tests/os/lib/uplink-v6.sh
+source "${BASH_SOURCE[0]%/*}/../lib/uplink-v6.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
 phase_boot() {
     info "phase: boot"
@@ -83,6 +85,8 @@ phase_boot() {
     else
         bad "boot did not correct image media to internal on the virtio disk"
     fi
+
+    uplink_v6_row
 
     phase_wizard_redirect
 
@@ -215,6 +219,13 @@ GETTY_DROPIN
             printf '     · journal dirs %s -> %s; journalctl -b: %s kernel lines, %s from pithead-machine-id\n' "$jd_before" "$jd_after" "$(_ssh 'journalctl -b -k -q --no-pager 2>/dev/null | wc -l' | tr -d '\r\n ')" "$jb"
             verdict=$(journal_boot_verdict "$jd_before" "$jd_after" "$jb") && ok "$verdict" || bad "$verdict"
             verdict=$(journal_home_verdict "$(_ssh "$JOURNAL_HOME_PROBE" 2>/dev/null | tr -d '\r')") && ok "$verdict" || bad "$verdict"
+            {
+                read -r ev_logger
+                read -r ev_healthy
+                read -r ev_failed
+                read -r ev_leaked
+            } < <(_ssh "$PODMAN_EVENTS_PROBE" 2>/dev/null | tr -d '\r')
+            verdict=$(journal_events_verdict "$ev_logger" "$ev_healthy" "$ev_failed" "$ev_leaked") && ok "$verdict" || bad "$verdict"
             jt1=$(date +%s)
             {
                 read -r jt_st

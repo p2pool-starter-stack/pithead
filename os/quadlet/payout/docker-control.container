@@ -4,7 +4,7 @@ Description=pithead control socket proxy
 ContainerName=docker-control
 Image=ghcr.io/p2pool-starter-stack/pithead-socket-proxy:v1.14.0
 Network=proxy.network
-Environment=CONTAINERS=1 POST=1 ALLOW_START=1 ALLOW_STOP=1
+Environment=POST=1 ALLOW_START=1 ALLOW_STOP=1
 Volume=/run/podman/podman.sock:/var/run/docker.sock:ro
 Tmpfs=/run
 Tmpfs=/tmp

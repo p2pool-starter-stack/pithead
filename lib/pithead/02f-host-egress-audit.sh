@@ -49,7 +49,12 @@ render_host_egress_audit_nft() {
 apply_host_egress_audit() {
     [ "$OS_TYPE" = "Linux" ] || return 0
     command -v nft >/dev/null 2>&1 || return 0
-    local map="${1:-data/egress-map.tsv}" role out state
+    local map="${1:-}" role out state
+    if [ -z "$map" ]; then
+        map="data/egress-map.tsv"
+        [ -r "$map" ] || map="${PITHEAD_EGRESS_AUDIT_SHARE_MAP:-/usr/share/pithead/egress-map.tsv}"
+    fi
+    [ -r "$map" ] || return 0
     role=$(host_egress_audit_role)
     out=$(render_host_egress_audit_nft "$role" "$map") || {
         warn "egress-audit:render-failed — could not render the log-only host egress audit table from $map; the audit view is not loaded."
@@ -72,6 +77,14 @@ apply_host_egress_audit() {
     fi
 }
 
+warn_host_egress_audit_absent() {
+    if ! is_appliance && [ ! -r data/egress-map.tsv ]; then
+        dr_info "Host egress audit check skipped — this install does not include the audit; it loads on the appliance and on source checkouts."
+        return 0
+    fi
+    dr_warn_surface "The log-only host egress audit table is not loaded — nothing on this host counts or logs what a host-wide default drop would have blocked. Run './pithead up' to load it; boots restore it from then on." "The log-only host egress audit table is not loaded on this machine. Restart the machine to load it."
+}
+
 remove_host_egress_audit() {
     [ "$OS_TYPE" = "Linux" ] || return 0
     command -v nft >/dev/null 2>&1 || return 0
@@ -83,8 +96,8 @@ host_egress_audit_counters() {
     local out
     command -v nft >/dev/null 2>&1 || return 2
     command -v jq >/dev/null 2>&1 || return 3
-    sudo -n nft list tables >/dev/null 2>&1 || return 3
-    out=$(sudo -n nft -j list table inet "$HOST_EGRESS_AUDIT_NFT_TABLE" 2>/dev/null) || return 1
+    tor_egress_priv nft list tables >/dev/null 2>&1 || return 3
+    out=$(tor_egress_priv nft -j list table inet "$HOST_EGRESS_AUDIT_NFT_TABLE" 2>/dev/null) || return 1
     jq -c 'def counters: [.nftables[]? | select(has("rule")) | (.rule.expr[]? | select(has("counter")) | .counter | {packets, bytes})];
         def wd: [.nftables[]? | select(has("rule")) | .rule | select(.comment == "would_drop")
             | .expr[]? | select(has("counter")) | .counter.packets] | add // 0;

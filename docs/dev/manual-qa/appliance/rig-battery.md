@@ -121,13 +121,38 @@ reinstalls a rig over its own `/data` yet (#3995).*
 
 - It mines from the stick.
 - A reboot returns it to mining.
+- `pithead rig-update` writes the stick's spare slot, the rig reboots into it and commits it, and the role, `rig.json`, the tokens and the miner rig-id are unchanged.
 - Reaching the wizard again needs the bootloader path (#1318).
 
 *Replaced by: the `rigmedia` KVM phase (`tests/os/phases/rigmedia.sh`), which boots the image as
 removable media beside a blank internal disk, answers RigForge with no install offered, and
 asserts the stick-run rig mines the baked binary with no containers, volatile journald, an unaided
-reboot returns it mining, and the blank disk stays byte-for-byte untouched. Still manual: reaching
-the wizard again via the bootloader path (#1318) on a stick-run rig, and stick wear / wall-clock
-on real USB media.*
+reboot returns it mining, and the blank disk stays byte-for-byte untouched. Its update leg
+(`tests/os/rigmedia-update-leg.sh`, #4543) then ages the running version, serves a v2 bundle
+from the bench-local release seam, and runs `rig-update check` and `install`: the other slot
+boots (`rauc.slot` flips), `rig-update.json` settles `updated`, the new slot self-commits, the rig
+mines on it through a second boot, and an identity snapshot (role, `rig.json`, access token,
+miner token as digests, and the minted `rig_id` in RigForge's config) is unchanged. No Tor runs before the check,
+after the check or after the update, and a final check without the seam reads the real release
+channel over Tor, with up to four attempts while the answer is HTTP 403 or 429, and finds Tor stopped
+afterwards. The leg drives the verb, not the RigForge
+token API (rigforge#684 is not landed). The two rig-id rows fail for an absent, replaced or
+unreadable id.
+Three legs follow it (#4544). The refusal leg
+(`rigmedia-refusal-leg.sh`) ages the running version again and offers seven bad releases: a
+corrupted signature, a foreign `compatible`, an older bundle, an older release, an equal bundle,
+an equal release and a release above `--max-version`. Each must leave the same slot, boot and
+marker, nothing staged, the rig mining, and `rig-update.json` at `refused` with the reason. The
+fallback leg (`rigmedia-fallback-leg.sh`) installs a bundle stamped one patch newer whose
+`xmrig.service` cannot start: the new slot boots without a miner, the bootloader returns to the
+old slot by itself, `rig-update.json` settles `rolled_back` from the running to the stamped
+version, the failed slot is marked bad, mining resumes and the next boot stays on the old slot.
+The revoke leg (`rigmedia-revoke-leg.sh`) calls `POST /release` on the rig with its master token
+and expects `401` for the old token on the read and control routes, the new token reading the
+feed, and mining continuing; on an image whose baked RigForge lacks the call (rigforge#681) it is
+a counted `missing` skip, and the old token is not durable across a stick reboot until
+pithead#4854. The leg covers the rig-side call only; Remove rig on the coordinator does not make
+it yet (pithead#4016). Still manual: reaching the wizard again via the bootloader path (#1318) on a stick-run rig, and stick wear, firmware and wall-clock on real
+USB media.*
 
 **Record:** N/A as a hand-run row: the `rigmedia` KVM phase covers it.

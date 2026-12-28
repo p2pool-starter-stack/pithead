@@ -130,7 +130,11 @@ certificate — the *same* one it keeps using for the dashboard afterwards, so y
 and the warning does not return across updates, stopped-stack restores, or dashboard password
 changes while that certificate covers the current names. A temporarily absent address does not
 replace it. A new address or hostname that it does not cover requires a new certificate and
-one new trust decision. An unusable keypair also requires replacement. The machine —
+one new trust decision. At boot the machine waits up to 60 seconds for an IPv4 address
+(`PITHEAD_BOOT_IPV4_WAIT` in the environment of `pithead-boot.service`) before it writes the
+certificate and the Caddyfile; an address that arrives later is added by
+`pithead-address-watch.timer` within five minutes, also while the boot is still starting, unless
+another Pithead operation holds the lock then, in which case it is added on the next tick after. An unusable keypair also requires replacement. The machine —
 there is no authority that could vouch for a box on your network. The warning means "nobody
 else vouched for this", not "something is wrong". Compare the fingerprint on the console with
 the one your browser shows under the warning's details. Stop on a mismatch; continue only after
@@ -430,7 +434,7 @@ client key. Without a console, reinstall with **Fresh start, keep the blockchain
 
 ## What the machine does on its own
 
-Three things the appliance sets for itself, that a machine you installed the stack on yourself
+Four things the appliance sets for itself, that a machine you installed the stack on yourself
 would not:
 
 - **It resets itself if it hangs.** The image arms the hardware watchdog built into the
@@ -448,6 +452,23 @@ would not:
   saying before the reboot is still there to be read or bundled afterwards, as far back as the
   cap reaches. A rig is the deliberate exception: its journal stays volatile, because its system
   may be the stick it runs from and nothing on a rig is worth wearing that stick out to keep.
+- **It stops the stack in order at shutdown.** `pithead-stack-stop.service` runs
+  `podman stop --all` when the machine shuts down or reboots, and a drop-in on every
+  `libpod-*.scope` unit orders the container scopes after it, so each container is stopped by
+  its own stop timeout before systemd tears the scopes down. The Podman API service, the address
+  watch and the miner recovery are ordered before the stop unit too, so they are already stopped
+  and nothing starts a container while it runs; the socket is left out of that order because
+  it would form a boot ordering cycle, and a socket-activated restart of the API service during
+  shutdown is refused by the shutdown transaction. Without that order, systemd killed
+  the container processes, Podman restarted them under the `unless-stopped` policy while their
+  overlay mounts were being removed, and the restart created the image's working directory
+  inside the unmounted `merged` directory. Every later stop or removal of that container then
+  failed with "replacing mount point ... directory not empty". Before it brings the stack up,
+  each boot also runs `pithead-overlay-heal`, first among the pre-start steps and in its own mount
+  namespace, which removes empty directories left beneath a container's unmounted `merged`
+  directory. It logs one warning per removal with the prefix `pithead-overlay-heal:`
+  (`journalctl -b | grep pithead-overlay-heal`), a `pithead-overlay-heal: checked` line when it
+  has finished, and it reports but never touches anything else it finds there.
 
 ## Updates
 
@@ -784,8 +805,9 @@ setting instead of keeping it, name it with a value of `null`. At boot:
 
 - If the staged file changes nothing — every setting it names already holds that value — the
   console says so and the boot carries on without stopping.
-- If it differs, the console prints every changed setting: the old value, the new value, and
-  for a password, token or RPC credential, that it changed — never what it changed to. Wallet
+- If it differs, the console prints every changed setting with its old and new value. For a
+  password, a token, an RPC credential, the Tari explorer URL (`tari.explorer_url`) and the
+  worker API auth setting (`workers.api_auth`), it prints only that the setting changed. Wallet
   addresses print in full; confirming the payout address is the point of the display.
 - The console then counts down 60 seconds. Pulling the stick during the countdown cancels the
   change, and the console says so — nothing is applied. On a machine with a keyboard attached,
@@ -793,6 +815,9 @@ setting instead of keeping it, name it with a value of `null`. At boot:
   countdown run out applies the change. If the confirmation never reaches the physical console
   (a serial line can lose a message to a login prompt claiming it at the wrong moment), the same
   line is always in the journal: `journalctl -u pithead-boot` on that machine.
+  Each keypress check is bounded by an external timeout as well as the shell's own, because a
+  console shared with a login prompt can ignore the latter; if a check fails or is killed, the
+  console's previous mode is restored so the login prompt stays usable.
 - Once applied, the file is deleted from the stick, the same way the installer clears its own
   pre-seed, so the same change cannot reapply on a later boot. Reinsert a fresh export to make
   another change.

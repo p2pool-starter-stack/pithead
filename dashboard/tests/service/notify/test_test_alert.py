@@ -49,7 +49,6 @@ def test_default_path_uses_the_real_sink_factories(monkeypatch):
     monkeypatch.setattr(notify_sinks_mod, "NOTIFY_WEBHOOK_URLS", ["https://hook.invalid/test"])
     monkeypatch.setattr(notify_sinks_mod, "NTFY_URL", "https://ntfy.invalid/topic")
     monkeypatch.setattr(notify_sinks_mod, "NTFY_TOKEN", "")
-    monkeypatch.setattr(notify_sinks_mod, "NOTIFY_TOR", False)
 
     with patch("requests.post", return_value=_response(200)) as post:
         assert test_alert.run_test_alert(output=StringIO()) is True

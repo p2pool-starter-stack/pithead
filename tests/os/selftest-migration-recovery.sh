@@ -197,6 +197,59 @@ for mode in advancing stalled malformed unhealthy; do
     if [ "$mode" = advancing ]; then expected=pass; else expected=fail; fi
     [ "$result" = "$expected" ] || fail "mining poll $mode"
 done
+for mode in persists late never writer_fails; do
+    (
+        SCRIPT_DIR=$HERE MIGRATION_SEED_POLLS=3
+        : >"$T/info"
+        : >"$T/polls"
+        ok() { :; }
+        bad() { :; }
+        info() { echo "$1" >>"$T/info"; }
+        sleep() { :; }
+        _ssh() {
+            case "$1" in
+            *'podman stop dashboard'*)
+                echo "$1" >"$T/writer"
+                [ "$mode" != writer_fails ] || {
+                    echo 'writer: boom'
+                    return 1
+                }
+                ;;
+            *'podman inspect dashboard'*) printf 'sha256:%064d\n' 7 ;;
+            *'podman exec dashboard'*)
+                echo x >>"$T/polls"
+                n=$(wc -l <"$T/polls")
+                echo "attempt $n: no snapshot row"
+                case "$mode" in
+                persists | writer_fails) return 0 ;;
+                late) [ "$n" -ge 3 ] ;;
+                *) return 1 ;;
+                esac
+                ;;
+            *'podman ps -a'*) echo 'Exited (1) 2 seconds ago' ;;
+            *) fail "unexpected seed query: $1" ;;
+            esac
+        }
+        if migration_seed_old; then rc=0; else rc=$?; fi
+        case "$mode" in
+        persists | late)
+            [ "$rc" -eq 0 ] || fail "seed $mode failed"
+            grep -q "podman inspect dashboard --format '{{range .Config.Env}}" "$T/writer" || fail 'writer does not read the dashboard environment'
+            grep -q -- '--env-file' "$T/writer" || fail 'writer does not receive the dashboard environment'
+            grep -q 'trap' "$T/writer" || fail 'writer leaves the environment file behind'
+            ;;
+        never)
+            [ "$rc" -ne 0 ] || fail 'seed without a snapshot passed'
+            grep -q 'no persisted snapshot after 3 polls; last exit 1, output: attempt 3: no snapshot row' "$T/info" || fail 'poll failure reason missing'
+            grep -q 'dashboard state: Exited (1) 2 seconds ago' "$T/info" || fail 'dashboard state missing'
+            ;;
+        writer_fails)
+            [ "$rc" -ne 0 ] || fail 'failed writer passed'
+            grep -q 'the old writer failed, ssh exit 1, output: writer: boom' "$T/info" || fail 'writer failure reason missing'
+            ;;
+        esac
+    )
+done
 unset -f date sleep _ssh
 # The real phase must not substitute remote readiness for any held-boot evidence.
 # shellcheck disable=SC2034 # sourced helpers read runner globals.
@@ -207,7 +260,21 @@ source "$HERE/phases/provision-migration.sh"
 monero_container=$(awk '$0 == "  monerod:" {service=1} service && /container_name:/ {print $2; exit}' "$HERE/../../docker-compose.yml")
 tari_container=$(awk '$0 == "  tari:" {service=1} service && /container_name:/ {print $2; exit}' "$HERE/../../docker-compose.yml")
 [ -n "$monero_container" ] && [ -n "$tari_container" ] || fail 'chain container names missing from Compose'
-for missing in none candidate commit hold claim stopped startup startup_monerod startup_tari marker fallback_fail; do
+(
+    os_redact_addr() { cat; }
+    _ssh() {
+        case "$1" in
+        *'podman inspect'*) printf 'p2pool running healthy\nxmrig-proxy exited\nactive\n{"monero":"remote","tari":"remote"}\nrestore-snapshot-present\n' ;;
+        *'podman exec'*) printf 'not-ready {"synchronized":false}\n' && return 1 ;;
+        *) fail "unexpected deadline-evidence query: $1" ;;
+        esac
+    }
+    out=$(migration_mining_deadline_evidence 100)
+    grep -q 'post-commit mining deadline' <<<"$out" || fail 'mining deadline evidence has no header'
+    grep -q 'xmrig-proxy exited' <<<"$out" || fail 'mining deadline evidence lost service state'
+    grep -q 'readiness sample at deadline: not-ready {"synchronized":false}' <<<"$out" || fail 'mining deadline evidence lost readiness sample'
+)
+for missing in none candidate commit hold claim stopped startup startup_monerod startup_tari marker fallback_fail remote_fail wait_fail clock_fail; do
     (
         pv_user=user pv_pass=pass marker=""
         calls="$T/calls"
@@ -253,7 +320,7 @@ for missing in none candidate commit hold claim stopped startup startup_monerod 
             *'pithead-boot-status.log'*) [ "$missing" != stopped ] ;;
             *'podman inspect '*) eval "$1" ;;
             *'test -f /data/pithead/.os-migration-pending'*) [ "$missing" = marker ] ;;
-            'date +%s') echo 100 ;;
+            'date +%s') [ "$missing" != clock_fail ] && echo 100 ;;
             *'chain services released'*) return 0 ;;
             *) fail "unexpected guest query: $1" ;;
             esac
@@ -261,8 +328,13 @@ for missing in none candidate commit hold claim stopped startup startup_monerod 
         migration_remote_recovery() {
             grep -qx boot "$calls" || fail 'remote before boot'
             echo remote >>"$calls"
+            [ "$missing" != remote_fail ]
         }
-        migration_wait_for_mining() { grep -qx remote "$calls" || fail 'recovery without configuration'; }
+        migration_wait_for_mining() {
+            grep -qx remote "$calls" || fail 'recovery without configuration'
+            [ "$missing" != wait_fail ]
+        }
+        migration_mining_deadline_evidence() { echo evidence >>"$calls"; }
         approval_restore_pending() { echo restore >>"$calls"; }
         phase_provision_chain_fault_after_release() { grep -qx restore "$calls" || fail 'fault before restore'; }
         phase_provision_same_version_fallback() {
@@ -277,6 +349,18 @@ for missing in none candidate commit hold claim stopped startup startup_monerod 
             grep -qx same-version "$calls" || fail 'same-version leg did not run'
             ! grep -qx floor "$calls" || fail 'floor install started on an unverified guest'
             grep -q 'data-floor fallback leg was not exercised' "$T/bad" || fail 'unexercised floor leg not reported'
+            exit 0
+        fi
+        trace=''
+        case "$missing" in
+        clock_fail) want='guest clock could not be read' ;;
+        remote_fail) want='remote reconfiguration was not confirmed applied' trace='remote ' ;;
+        wait_fail) want='mining never became ready after the applied remote commit' trace='remote evidence ' ;;
+        *) want='' ;;
+        esac
+        if [ -n "$want" ]; then
+            grep -q "$want" "$T/bad" || fail "$missing reported the wrong recovery verdict"
+            [ "$(grep -xE 'remote|evidence' "$calls" | tr '\n' ' ')" = "$trace" ] || fail "$missing ran the wrong recovery steps"
             exit 0
         fi
         if [ "$missing" = none ]; then

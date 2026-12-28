@@ -82,6 +82,7 @@ lan_guard_compose_up() { # <compose up arguments>
     PITHEAD_LOCK_FILE="$(mutation_lock_path)" docker compose up "${up_args[@]}" || rc=$?
     if [ "$rc" = 0 ]; then
         finish_lan_guard_after_up "${up_args[@]}" || rc=1
+        [ "$rc" != 0 ] || start_lan_guard_hold
     else
         lan_guard_restore_stopped
     fi
