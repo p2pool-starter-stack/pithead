@@ -173,7 +173,10 @@ structurally cannot.
   build a PATH that drops the inherited one. `test-harness-tooling.sh` runs a canary down each route and
   every block ends by checking the stubs still lead PATH. A fixture stubs everything else it reaches:
   other `sudo` commands, read-only `systemctl` queries, the dashboard on `127.0.0.1:8000`, the Avahi
-  config (`PITHEAD_AVAHI_CONF`). A fixture whose path reaches `apply_tor_egress_firewall` stubs it too:
+  config (`PITHEAD_AVAHI_CONF`). A privileged fragment passes `PITHEAD_UNIT_DIR` into its
+  `sudo -n env` line, and `host_fence_final_check` compares the checksums of
+  `/etc/systemd/system/pithead*` with the start of the run, so a fragment that reaches the live
+  unit directory fails the suite. A fixture whose path reaches `apply_tor_egress_firewall` stubs it too:
   the fenced `iptables -S` reads as an absent rule and warns.
   A test that genuinely needs a tool (Go 1.21 or newer for the raise-watch self-test) fails by
   naming it and its version, and the release preflight requires it; it never skips.

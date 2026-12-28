@@ -95,7 +95,13 @@ esac
 exit 0
 SYSCTL
 chmod +x "$SB/bin/systemctl"
-export SB_JOURNAL_LOG="$SB/journal.log" SB_ADDR SB_ONION
+cat >"$SB/bin/docker" <<'DOCKERSTUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$SB_DOCKER_LOG"
+exit 0
+DOCKERSTUB
+chmod +x "$SB/bin/docker"
+export SB_DOCKER_LOG="$SB/docker.log" SB_JOURNAL_LOG="$SB/journal.log" SB_ADDR SB_ONION
 SB_NOW=$(date +%s) && export SB_NOW
 sb_iso() { date -u -d "@$((SB_NOW + $1))" +%Y-%m-%dT%H:%M:%SZ; }
 sb_unzip() {
@@ -166,6 +172,10 @@ assert_contains "monerod journal lines land in its per-unit file" \
     "$(cat "$SB/extract1/bundle/logs/monerod.service.log")" "monerod:"
 assert_contains "tor bootstrap state is collected" \
     "$(cat "$SB/extract1/bundle/tor.txt")" "Bootstrapped 100%"
+assert_contains "the bundle listed containers through the stub, not the host" \
+    "$(cat "$SB/docker.log" 2>/dev/null)" "ps -a --format {{.Names}}"
+assert_eq "the stub lists no containers, so no container log is collected" \
+    "$(find "$SB/extract1/bundle/containers" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 
 echo "== control channel: the unit list comes from the installed unit files, not a hand-kept string =="
 assert_eq "an installed pithead service the old list never held is collected" \
