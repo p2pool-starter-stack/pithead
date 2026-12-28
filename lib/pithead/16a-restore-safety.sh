@@ -297,7 +297,6 @@ restore_commit_stage() {
         restore_discard_stage
         error "Restore could not resolve the invoking operator's ownership — nothing was restored."
     fi
-    RESTORE_COMMIT_STARTED=1
     for path in "${RESTORE_FIXED_PATHS[@]}"; do
         rel="${path#/}"
         local mode=600
@@ -310,6 +309,7 @@ restore_commit_stage() {
             error "Restore could not keep a copy of $path — nothing more was restored."
         fi
         RESTORE_FIXED_BACKUPS+=("$path"$'\t'"$backup")
+        RESTORE_COMMIT_STARTED=1
         sudo_install_file "$RESTORE_STAGE_DIR/$rel" "$path" "$mode" "$owner_uid:$owner_gid" || {
             restore_discard_stage
             error "Restore failed while committing $path; inspect the destination before retrying."
