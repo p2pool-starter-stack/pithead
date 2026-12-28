@@ -8,6 +8,7 @@ ensure_control_fixture
 echo "== black-box: confirm-gate — an in-scope disruptive change needs a typed APPLY (#719) =="
 assert_eq "reference default enables XvB" "$(jq -r '.xvb.enabled' "$ROOT/config.reference.json")" "true"
 assert_eq "a config without xvb.enabled renders the same enabled state" "$(grep '^XVB_ENABLED=' "$C/.env" | cut -d= -f2-)" "true"
+assert_eq "a config without xvb.url renders the EU endpoint" "$(grep '^XVB_POOL_URL=' "$C/.env" | cut -d= -f2-)" "eu.xmrvsbeast.com:4247"
 UUID3="33333333-3333-4333-8333-333333333333"
 # Clean baseline: pool mini, clearnet off, the host's egress firewall off (only then does a clearnet flag reach .env, #2649), applied.
 control_config mini && jq '.network.tor_egress_firewall=false' "$C/config.json" >"$C/cand.json" && mv "$C/cand.json" "$C/config.json"
@@ -15,7 +16,7 @@ control_config mini && jq '.network.tor_egress_firewall=false' "$C/config.json" 
 # Candidate turns on Monero clearnet initial sync — describe_change flags this CONFIRM (#719): an
 # in-scope disruptive change (host IP exposed during IBD), confirm-gated rather than host-only DEST.
 preview_clearnet() {
-    jq -n --arg w "$WALLET" --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:{
+    jq -n --arg w "$CFG_VECTOR_XMR" --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:{
         monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",clearnet_initial_sync:true},
         tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"mini"}, network:{tor_egress_firewall:false},
         dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS/$UUID3.json"
@@ -54,7 +55,7 @@ echo "== black-box: sensitive changes need the typed payout-confirmation envelop
 # shape the host validates. #2076 removed the Telegram tap that used to follow it; what remains is
 # the envelope itself, which is the dashboard stating that the operator confirmed a sensitive
 # change and supplying any payout suffixes for the host to re-check.
-jq -n --arg w "$WALLET" --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:{
+jq -n --arg w "$CFG_VECTOR_XMR" --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",rpc_lan_access:true},
     tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"mini"},
     dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS/$UUID3.json"
@@ -67,7 +68,7 @@ assert_eq "unconfirmed perimeter change did not touch config.json" "$(jq -r '.mo
 # Re-preview because every refused commit consumes its staged copy. An envelope carrying ANY key
 # beyond payout_suffixes is rejected outright — the dashboard cannot smuggle an actor, a preview id
 # or a self-asserted approver past the host, which is why the shape check outlived the tap.
-jq -n --arg w "$WALLET" --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:{
+jq -n --arg w "$CFG_VECTOR_XMR" --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",rpc_lan_access:true},
     tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"mini"},
     dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS/$UUID3.json"
@@ -75,7 +76,7 @@ run_pending >/dev/null
 jq -n --arg id "$UUID3" '{id:$id,action:"commit",actor:"admin",confirm:"APPLY",approval:{preview_id:$id,actor:"mallory",approver:"tg-7",payout_suffixes:{}}}' >"$REQS/$UUID3.json"
 run_pending >/dev/null
 assert_eq "an envelope with any extra key is refused" "$(jq -r '.status' "$RESULTS/$UUID3.json")" "rejected"
-jq -n --arg w "$WALLET" --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:{
+jq -n --arg w "$CFG_VECTOR_XMR" --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",rpc_lan_access:true},
     tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"mini"},
     dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS/$UUID3.json"
@@ -133,11 +134,11 @@ run_pending >/dev/null
 assert_eq "a confirmed adopt appends rig-2 after rig-1" "$(jq -r '.status' "$RESULTS/$APPEND_UUID.json"):$(jq -c '[.workers.list[].name]' "$C/config.json")" 'applied:["rig-1","rig-2"]'
 # A confirm-key in its heavy direction (prune disable) is now approval-gated too: it still needs
 # typed APPLY, but is no longer impossible for a shell-less appliance operator.
-jq -n --arg w "$WALLET" '{monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",prune:true},
+jq -n --arg w "$CFG_VECTOR_XMR" '{monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",prune:true},
     tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"mini"},
     dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}' >"$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
-jq -n --arg w "$WALLET" --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:{
+jq -n --arg w "$CFG_VECTOR_XMR" --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",prune:false},
     tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"mini"},
     dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS/$UUID3.json"
@@ -160,26 +161,26 @@ run_pending >/dev/null
 assert_eq "invalid payout address is refused during preview" "$(jq -r '.status' "$RESULTS/$UUID3.json")" "rejected"
 assert_contains "invalid payout preview names its checksum" "$(jq -r '.log' "$RESULTS/$UUID3.json")" "checksum"
 BAD_TARI="${VALID_TARI%?}B"
-jq -n --arg w "$WALLET" --arg tari "$BAD_TARI" --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:{
+jq -n --arg w "$CFG_VECTOR_XMR" --arg tari "$BAD_TARI" --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:{
     monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p",prune:false},
     tari:{wallet_address:$tari}, p2pool:{pool:"mini"},
     dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS/$UUID3.json"
 run_pending >/dev/null
 assert_eq "invalid Tari payout is refused during preview" "$(jq -r '.status' "$RESULTS/$UUID3.json")" "rejected"
 assert_contains "invalid Tari preview names its checksum" "$(jq -r '.log' "$RESULTS/$UUID3.json")" "checksum"
-jq -n --arg old "$WALLET" --arg new "$NEW_WALLET" --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:{
+jq -n --arg old "$CFG_VECTOR_XMR" --arg new "$NEW_WALLET" --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:{
     monero:{mode:"local",wallet_address:$new,node_username:"u",node_password:"p",prune:false},
     tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"mini"},
     dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}}}}' >"$REQS/$UUID3.json"
 run_pending >/dev/null
 assert_eq "payout preview is offered for confirmation" "$(jq -r '.status' "$RESULTS/$UUID3.json")" "previewed"
 assert_eq "payout preview requires typed confirmation" "$(jq -r '.destructive' "$RESULTS/$UUID3.json")" "true"
-assert_contains "payout preview shows the full old address" "$(jq -r '.preview_values[].old' "$RESULTS/$UUID3.json")" "$WALLET"
+assert_contains "payout preview shows the full old address" "$(jq -r '.preview_values[].old' "$RESULTS/$UUID3.json")" "$CFG_VECTOR_XMR"
 assert_contains "payout preview shows the full new address" "$(jq -r '.preview_values[].new' "$RESULTS/$UUID3.json")" "$NEW_WALLET"
 jq -n --arg id "$UUID3" '{id:$id,action:"commit",actor:"admin",confirm:"APPLY",approval:{payout_suffixes:{monero:"wrong"}}}' >"$REQS/$UUID3.json"
 run_pending >/dev/null
 assert_eq "wrong payout suffix is refused" "$(jq -r '.status' "$RESULTS/$UUID3.json")" "rejected"
-assert_eq "wrong payout suffix changed no funds destination" "$(jq -r '.monero.wallet_address' "$C/config.json")" "$WALLET"
+assert_eq "wrong payout suffix changed no funds destination" "$(jq -r '.monero.wallet_address' "$C/config.json")" "$CFG_VECTOR_XMR"
 # A fresh preview plus the exact suffix and APPLY token commits the ruled dashboard change.
 jq -n --arg new "$NEW_WALLET" --arg id "$UUID3" '{id:$id,action:"preview",actor:"admin",config:{
     monero:{mode:"local",wallet_address:$new,node_username:"u",node_password:"p",prune:false},
@@ -268,7 +269,7 @@ echo "== black-box: a REMOVED config key is migrated away, not refused (#2076) =
 # would brick this very commit path — which is why the migration is proven HERE, beside the gate it
 # protects, rather than in tests/stack/test-config.sh (at its file-budget ceiling; CONTRIBUTING.md
 # — File budget gate). Runs last in this domain: it rewrites $C/config.json and nothing follows.
-jq -n --arg w "$WALLET" '{monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},
+jq -n --arg w "$CFG_VECTOR_XMR" '{monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},
     tari:{wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"mini"},
     dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},control:{enabled:true}},
     telegram:{enabled:true,bot_token:"tg_tok_2076",chat_id:"-1001",commands:{enabled:true},
@@ -320,7 +321,7 @@ fi
     bad "successful target setup records wizard provenance" "audit was not called"
 [ ! -f "$PROV/setup-wizard" ] && ok "successful audit consumes installer provenance marker" ||
     bad "successful audit consumes installer provenance marker" "marker remains"
-assert_contains "installer stages explicit provenance for the target" "$(grep 'install -m 600 /dev/null /boot/efi/pithead-setup-wizard' "$ROOT/lib/pithead/12-firstboot-wizard.sh")" "pithead-setup-wizard"
+assert_contains "installer stages explicit provenance for the target" "$(grep 'install_file /dev/null /boot/efi/pithead-setup-wizard' "$ROOT/lib/pithead/12-firstboot-wizard.sh")" "pithead-setup-wizard"
 assert_contains "installer carries the explicit provenance marker onto the target ESP" \
     "$(sed -n '/for seed in pithead-config.json/,/done/p' "$ROOT/os/installer/pithead-install")" "pithead-setup-wizard"
 assert_contains "direct wizard success records provenance" "$(grep 'control_audit_provisioned.*PWD/data/control' "$ROOT/lib/pithead/12-firstboot-wizard.sh")" "control_audit_provisioned"

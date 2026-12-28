@@ -67,7 +67,7 @@ _run_lifecycle() {
     lifecycle_mining_step run_source_image_reconcile run_source_image_reconcile || lifecycle_stopped run_source_image_reconcile || return 1
     lifecycle_mining_step run_restore_dashboard_probe run_restore_dashboard_probe || lifecycle_stopped run_restore_dashboard_probe || return 1
     lifecycle_mining_step run_tari_background_sync run_tari_background_sync || lifecycle_stopped run_tari_background_sync || return 1
-    local cur_pool fp_before other restore_tls_before
+    local cur_pool fp_before other restore_tls_before rt_dir="$OUT_DIR/lifecycle-restore"
     run_image_permissions || lifecycle_stopped run_image_permissions || return 1
     cur_pool="$(jq_get "$BASELINE_CONFIG" '.p2pool.pool')"
     cur_pool="${cur_pool:-mini}"
@@ -93,11 +93,12 @@ _run_lifecycle() {
             "$(rx "stat -c %u $(quote_arg "$own_probe") 2>/dev/null")" "1000"
         rx "sudo rm -f $(quote_arg "$own_probe")" >/dev/null 2>&1 || true
     fi
-    # .pool.type lags a sidechain switch until peers on the new chain connect — wait + three-way
-    # verdict, don't assert cold on a peer-timing state (#54, #687).
     assert_pool_switched "pool actually changed" "$(pool_label "$other")"
-    # Node-down failover (#31): stop monerod -> status non-zero (node down), dashboard rejects
-    # workers (xmrig-proxy stopped) -> start monerod -> readmitted -> status 0 again.
+    if has_compose_profile "$(env_on_box COMPOSE_PROFILES)" local_node; then
+        prove_readmit_after_recreate
+    else
+        it_skip_leg "xmrig-proxy readmission bound after the pool recreate (#4166)" "remote mode: no local guarded services to watch" "by-design"
+    fi
     if has_compose_profile "$(env_on_box COMPOSE_PROFILES)" local_node; then
         it_step "stopping monerod to exercise node-down failover…"
         lifecycle_mining_step node-down rx "docker compose stop monerod >/dev/null 2>&1"
@@ -113,8 +114,9 @@ _run_lifecycle() {
         it_skip_leg "node-down failover" "remote mode: no local monerod to stop" "by-design"
     fi
     restore_tls_before=$(dashboard_tls_identity) || restore_tls_before=""
+    it_selfcheck_run_logged "$rt_dir" || lifecycle_ok=0
     it_step "backup → restore round-trip…"
-    if pithead backup -y --no-encrypt >/dev/null 2>&1; then
+    if it_run_logged "$rt_dir" backup pithead backup -y --no-encrypt; then
         local arch
         arch="$(rx 'ls -t backups/pithead-backup-*.tar.gz 2>/dev/null | head -n1')"
         if [ -n "$arch" ]; then
@@ -129,11 +131,11 @@ _run_lifecycle() {
                 it_fail "backed-up pool state readable" "dashboard did not report pool.type before restore"
                 lifecycle_ok=0
             # Diverge from the backed-up state, then restore it back.
-            elif push_config "$(render_scenario_config "$BASELINE_CONFIG" "p2pool.pool=$other")" &&
-                pithead apply -y >/dev/null 2>&1 &&
-                pithead down >/dev/null 2>&1 &&
-                pithead restore -y "$arch" >/dev/null 2>&1 &&
-                pithead up >/dev/null 2>&1; then
+            elif it_run_logged "$rt_dir" config-write push_config "$(render_scenario_config "$BASELINE_CONFIG" "p2pool.pool=$other")" &&
+                it_run_logged "$rt_dir" apply pithead apply -y &&
+                it_run_logged "$rt_dir" down pithead down &&
+                it_run_logged "$rt_dir" restore pithead restore -y "$arch" &&
+                it_run_logged "$rt_dir" up pithead up; then
                 if wait_status_ok 240; then
                     it_pass "status OK after restore"
                 else
@@ -166,7 +168,7 @@ _run_lifecycle() {
                 fi
                 [ "$IT_FAIL" -le "$failures_before" ] || lifecycle_ok=0
             else
-                it_fail "backup restore round-trip succeeded" "apply, down, restore, or up returned non-zero"
+                it_fail "backup restore round-trip succeeded" "$IT_STEP_NAME returned non-zero (rc $IT_STEP_RC)${IT_STEP_LOG:+; see $IT_STEP_LOG}"
                 lifecycle_ok=0
             fi
             rx "rm -f $(quote_arg "$arch")" >/dev/null 2>&1 || true
@@ -175,7 +177,7 @@ _run_lifecycle() {
             lifecycle_ok=0
         fi
     else
-        it_fail "pithead backup succeeded" "backup returned non-zero"
+        it_fail "pithead backup succeeded" "backup returned non-zero (rc $IT_STEP_RC)${IT_STEP_LOG:+; see $IT_STEP_LOG}"
         lifecycle_ok=0
     fi
     # Confirmed dashboard.data_dir carry (#2360): DASHBOARD_DATA_DIR is CONFIRM-class both from
@@ -187,7 +189,7 @@ _run_lifecycle() {
         local carry_old carry_new carry_epoch rows_before rows_after
         carry_old="$(env_on_box DASHBOARD_DATA_DIR)"
         if [ -n "$carry_old" ]; then
-            carry_epoch="$(rx 'date +%s')"
+            carry_epoch="$(rx 'echo $(($(date +%s) - 120))')"
             carry_new="${carry_old}-carried-$carry_epoch"
             rows_before="$(dashboard_durable_rows "$carry_epoch")"
             if [ -z "$rows_before" ]; then
@@ -214,11 +216,11 @@ _run_lifecycle() {
             # The product correctly refuses to overwrite the old, still-complete directory on a
             # reverse move. Stop first and remove only this test's verified copy, so suite cleanup
             # can return to its original configuration without discarding the source database.
-            if pithead down >/dev/null 2>&1 && rx "rm -rf -- $(quote_arg "$carry_new")" >/dev/null 2>&1 &&
-                push_config "$BASELINE_CONFIG" && pithead apply -y >/dev/null 2>&1 && wait_status_ok 180; then
+            if it_run_logged "$rt_dir" cleanup-down pithead down && it_run_logged "$rt_dir" cleanup-remove rx "rm -rf -- $(quote_arg "$carry_new")" && it_run_logged "$rt_dir" cleanup-config push_config "$BASELINE_CONFIG" &&
+                it_run_logged "$rt_dir" cleanup-apply pithead apply -y && it_run_logged "$rt_dir" cleanup-health wait_status_ok 180; then
                 it_pass "dashboard carry cleanup restored its baseline safely"
             else
-                it_fail "dashboard carry cleanup restored its baseline safely" "the stack was not stopped, its test copy was not removed, or the baseline did not return healthy"
+                it_fail "dashboard carry cleanup restored its baseline safely" "$IT_STEP_NAME returned non-zero (rc $IT_STEP_RC)${IT_STEP_LOG:+; see $IT_STEP_LOG}"
                 lifecycle_ok=0
             fi
         else
@@ -267,7 +269,7 @@ run_uninstall_round_trip() {
         p="$(env_on_box "$key")"
         [ -n "$p" ] && derived+=("$p")
     done
-    derived+=(data/tari-wallet-secret.env .env)
+    derived+=(data/tari-wallet-secret.env data/monero-view-key.secret .env)
     onion_before="$(env_on_box MONERO_ONION_ADDRESS)"
     local local_node=""
     has_compose_profile "$(env_on_box COMPOSE_PROFILES)" local_node && local_node=1
@@ -374,12 +376,14 @@ _pred_monerod_missing() { _monerod_is missing; }
 _pred_monerod_unhealthy() { _monerod_is running unhealthy; }
 _pred_monerod_healthy() { _monerod_is running healthy; }
 _pred_proxy_stopped() { [ "$(svc_state_of "$(service_state xmrig-proxy)")" != "running" ]; }
+_pred_proxy_running() { [ "$(svc_state_of "$(service_state xmrig-proxy)")" = "running" ]; }
+_pred_guarded_services_healthy() {
+    local s
+    _pred_monerod_healthy && _pred_tor_healthy || return 1
+    s="$(service_state p2pool)"
+    [ "$(svc_state_of "$s")" = "running" ] && { [ "$(svc_health_of "$s")" = "healthy" ] || [ "$(svc_health_of "$s")" = "none" ]; }
+}
 _pred_failover_armed() {
-    # `/api/state` never carried the raw monero_sync/miner_released/workers_rejected fields
-    # (docs/dev/testing-strategy.md §F: this class of internal state is surfaced through
-    # `sync.monero.state` and the badges list, never as its own machine-queryable booleans) —
-    # so read the same contract the dashboard's own client reads, not internal names that were
-    # never part of the response.
     local st badges
     st="$(api_state)"
     badges="$(jq_get "$st" '.badges | map(.text) | join("")')"
@@ -394,4 +398,21 @@ _pred_tor_healthy() {
     local s
     s="$(service_state tor)"
     [ "$(svc_state_of "$s")" = "running" ] && { [ "$(svc_health_of "$s")" = "healthy" ] || [ "$(svc_health_of "$s")" = "none" ]; }
+}
+
+READMIT_BOUND_SEC=150
+prove_readmit_after_recreate() {
+    if ! wait_for 600 10 "guarded services healthy after the pool recreate (#4166)" _pred_guarded_services_healthy; then
+        it_fail "guarded services healthy after the pool recreate (#4166)" \
+            "monerod, p2pool or tor did not report healthy within 600s of the pool recreate"
+        return 0
+    fi
+    if wait_for "$READMIT_BOUND_SEC" 5 "xmrig-proxy running within the readmission bound (#4166)" _pred_proxy_running; then
+        it_pass "xmrig-proxy running within the readmission bound after the pool recreate (#4166)"
+    else
+        it_fail "xmrig-proxy running within the readmission bound after the pool recreate (#4166)" \
+            "xmrig-proxy still not running ${READMIT_BOUND_SEC}s after monerod, p2pool and tor reported healthy; dashboard reason lines:"
+        rx "timeout 30 docker compose logs --no-color --since 60m dashboard 2>&1 | grep -a -e 'not valid' -e 'readmit' -e 'holding' | tail -n 5" 2>/dev/null |
+            redact | sed 's/^/        /'
+    fi
 }

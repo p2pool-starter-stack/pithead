@@ -16,7 +16,24 @@ const PING_REASON_LABELS = {
 // component and the route of each link, derived from live config (service/egress.py), so it can't
 // drift from reality. The glanceable summary rides in the header badges + the line below; the older
 // per-component egress list lives on as an expandable drawer for the full text detail / a11y.
-function ComponentHealth({ topology, egress, ping_failures }) {
+function hostAuditNotice(audit) {
+  if (!audit) return null;
+  if (!audit.loaded) {
+    return html`<div class="host-audit c-warn" id="host-audit-unmonitored">
+        Host traffic is not monitored: the egress audit table is not loaded, so time sync, updates and image pulls are not observed.
+    </div>`;
+  }
+  const n = audit.host_violations;
+  const counted =
+    n > 0
+      ? `${n} new outbound packet${n === 1 ? "" : "s"} counted`
+      : "no new outbound packets counted";
+  return html`<div class="host-audit" id="host-audit-loaded">
+        Host egress audit loaded: ${counted} since it loaded. Expected traffic is included, such as time sync, updates, image pulls and local network announcements. Nothing is blocked. If you suspect a leak, compare your router's connection log with the expected destinations in the privacy guide (Privacy & network egress).
+    </div>`;
+}
+
+function ComponentHealth({ topology, egress, ping_failures, egress_audit }) {
   if (!topology) return null;
   const { level, leaks } = topology.summary;
   const ok = level === "ok";
@@ -29,6 +46,10 @@ function ComponentHealth({ topology, egress, ping_failures }) {
         <div class=${"egress-summary c-" + summaryClass}>
             ${ok ? "🛡️" : "⚠️"} ${topology.summary.label}
         </div>
+        <div class="scope-pill" id="egress-scope">
+            Scope: stack + host · host traffic ${egress_audit?.loaded ? "audited" : "not observed"}
+        </div>
+        ${hostAuditNotice(egress_audit)}
         <div class=${"ping-summary c-" + (pingsOk ? "ok" : "warn")}>
             <span class="egress-name">Monitoring ping</span>${" "}
             ${

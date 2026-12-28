@@ -126,13 +126,6 @@ remove_deactivated_profile_containers() {
         warn "Could not remove the deactivated container(s): ${gone[*]} — remove them manually with 'docker rm -f ${gone[*]}'."
 }
 
-# #2595: compose recreates a container by creating its replacement as "<old id[:12]>_<name>",
-# removing the old one, then renaming the replacement. A pass that aborts in between (another
-# service's start failing cancels the rest) leaves the replacement beside the old container, and a
-# later pass removes the old one as surplus but never renames: compose finds the service by label.
-# Bench job 840 ran monerod as "4556c4f42f1d_monerod" from then on, so everything that addresses it
-# by name (exec, stop, the dashboard's control calls) missed it. Rename such a leftover once its
-# name is free; while the old container still holds it, the next pass decides which one survives.
 restore_recreate_names() {
     local names name
     names=$(docker ps -a --filter label=com.docker.compose.project=pithead --format '{{.Names}}' 2>/dev/null) || return 0
@@ -185,10 +178,9 @@ scope_keep_running() { # <compose up flags and services...>
     KEEP_SCOPED_ARGS=("${opts[@]}" --no-deps "${KEEP_SCOPED_ARGS[@]}")
 }
 
-# Run `docker compose up` with live output; on failure, explain a bridge-subnet collision (#180) if
-# that's what Docker rejected. Returns compose's own exit code.
 compose_up_checked() {
     local tmp out rc _attempt
+    COMPOSE_UP_ERROR=""
     if [ -n "${PITHEAD_KEEP_RUNNING:-}" ]; then
         scope_keep_running "$@" || return 1
         [ "${#KEEP_SCOPED_ARGS[@]}" -gt 0 ] || return 0
@@ -232,6 +224,9 @@ compose_up_checked() {
         esac
         break
     done
+    COMPOSE_UP_ERROR=$(awk 'NF { last = $0 }
+        NF && !/\[(pithead|WARNING)\]|^ *(Container|Network|Volume|Image) |^[0-9a-f]+$/ { reason = $0 }
+        END { print substr(reason == "" ? last : reason, 1, 300) }' <<<"$out" | tr -d '[:cntrl:]\\')
     explain_subnet_collision "$out"
     return "$rc"
 }
@@ -294,14 +289,12 @@ stack_down() {
     mutation_lock_acquire down
     log "Stopping stack..."
     if [ -f "$ENV_FILE" ]; then
-        remove_tor_egress_firewall
         docker compose down || error "Stack failed to stop — see the error above."
     else
         configless_stack_down
-        remove_tor_egress_firewall
     fi
-    # After the stop (#2749): the nodes never listen on a LAN port without the rule, and a failed
-    # stop leaves it in place.
+    remove_tor_egress_when_idle ||
+        warn "A stack container is still active or could not be checked, so the Tor-only egress rules stay. See what runs with 'docker ps', stop it, then run '$0 down' again to remove them."
     lan_guard_teardown down
     log "Stack stopped."
     mutation_lock_release
@@ -319,7 +312,6 @@ stack_down() {
 stack_down_except_caddy() {
     mutation_lock_acquire down
     log "Stopping the stack for the backup (caddy — the reverse proxy — stays up; nothing of its own is in the archive)..."
-    remove_tor_egress_firewall
     local services
     # Split the listing from the filter (the #2059 trap, documented in 02-tor-egress.sh): under
     # `set -Eeuo pipefail` a grep that matches nothing fails the whole assignment and errexit
@@ -333,8 +325,8 @@ stack_down_except_caddy() {
     if ! docker compose stop $services; then
         error "Stack failed to stop — see the error above."
     fi
-    # After the stop, as in stack_down (#2749). If a node still runs or the marker stays, the rule
-    # stays too, and the backup goes on: the archive does not depend on it.
+    remove_tor_egress_when_idle caddy ||
+        warn "A stack container other than caddy is still active or could not be checked, so the Tor-only egress rules stay and the backup goes on. See what runs with 'docker ps'; '$0 down' removes the rules once nothing is active."
     remove_lan_guard || warn "lan-guard:rule-kept — monerod or tari may still run, or $LAN_GUARD_MARKER could not be deleted; the LAN-only source rule stays."
     log "Stack stopped (caddy left running)."
     mutation_lock_release

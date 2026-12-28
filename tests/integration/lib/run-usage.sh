@@ -25,8 +25,8 @@ MATRIX:
   --no-mining-asserts    SKIP mining assertions (workers online, stratum hashes, cold-cache
                          mining recovery) and the Tor clearnet probe fault, which requires a
                          live miner. Each skip is logged; other assertions stay binding (#905).
-  --remote-monero-host <h>  external node for the remote-mode scenario — a BARE host or IP, never
-                            host:port (pithead appends the port itself, #1491)
+  --remote-monero-host <h>  external node for the remote-mode scenario — a BARE private IP address,
+                            never a name (pithead refuses it) or host:port
   --remote-monero-rpc-port <p>  that node's RPC port, when it is not the default 18081
   --remote-monero-zmq-port <p>  that node's ZMQ port, when it is not the default 18083
   --remote-tari-host <h>  bare host or IPv4 address for an external Tari node (#103)
@@ -102,6 +102,9 @@ MATRIX:
                          reads it. Non-destructive; self-skips if no rigforge rig is connected.
   --rigforge-control     run the real RigForge control, reversible-write, and upgrade legs.
                          DESTRUCTIVE-then-restored; local mode and an opted-in real rig required.
+  --failover-view        move the borrowed rig to a second pool the harness serves and back; assert the
+                         Workers row, Workers Alive, Total Hashrate and the paused banner follow each
+                         transition (#4074). DESTRUCTIVE-then-restored; needs --rig-name and a reserved rig.
   --rig-host <h>         the borrowed rig's LAN host/IP for control dials — needed to inject a
                          workers.list[] descriptor when the box's baseline lacks one (#513/#514/#506).
   --rig-name <name>      exact borrowed rig NAME from its protected RigForge config.

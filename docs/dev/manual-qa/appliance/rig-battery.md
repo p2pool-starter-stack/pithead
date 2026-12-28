@@ -76,7 +76,8 @@ physically backed, so the `doctor` line here stays hardware-only too.*
 after the accepted-share rows. It uses the existing two guests, enables the coordinator control
 channel, previews and commits an adoption with typed `APPLY`, and polls for an adopted worker with
 a reachable API. Worker descriptors reload on each poll; adoption does not require a separate
-dashboard restart. The leg changes `DONATION`, waits for the matching `change_id` in worker history
+dashboard restart. The leg changes `watchdog_interval_min` (#4184; a `DONATION` probe from the
+fleet-standard 0 would donate the mining rig's dev fee), waits for the matching `change_id` in worker history
 to reach `applied`, checks the rig's own config and unchanged pools, restores the original effective
 value (read from the rig's reported config when the raw key is absent), and checks that the unpinned
 bench host still cannot reach the control port. It prints elapsed seconds without the card token.
@@ -130,13 +131,24 @@ show — and a real stick and wall switch.*
 
 - It mines from the stick.
 - A reboot returns it to mining.
+- `pithead rig-update` writes the stick's spare slot, the rig reboots into it and commits it, and the role, `rig.json`, the tokens and the miner rig-id are unchanged.
 - Reaching the wizard again needs the bootloader path (#1318).
 
 *Replaced by: the `rigmedia` KVM phase (`tests/os/phases/rigmedia.sh`), which boots the image as
 removable media beside a blank internal disk, answers RigForge with no install offered, and
 asserts the stick-run rig mines the baked binary with no containers, volatile journald, an unaided
-reboot returns it mining, and the blank disk stays byte-for-byte untouched. Still manual: reaching
-the wizard again via the bootloader path (#1318) on a stick-run rig, and stick wear / wall-clock
-on real USB media.*
+reboot returns it mining, and the blank disk stays byte-for-byte untouched. Its update leg
+(`tests/os/rigmedia-update-leg.sh`, #4543) then ages the running version, serves a v2 bundle
+from the bench-local release seam, and runs `rig-update check` and `install`: the other slot
+boots (`rauc.slot` flips), `rig-update.json` settles `updated`, the new slot self-commits, the rig
+mines on it through a second boot, and an identity snapshot (role, `rig.json`, access token,
+miner token as digests, and the minted `rig_id` in RigForge's config) is unchanged. No Tor runs before the check,
+after the check or after the update, and a final check without the seam reads the real release
+channel over Tor, with up to four attempts while the answer is HTTP 403 or 429, and finds Tor stopped
+afterwards. The leg drives the verb, not the RigForge
+token API (rigforge#684 is not landed). The two rig-id rows fail for an absent, replaced or
+unreadable id.
+Still manual: reaching the wizard again via the bootloader path (#1318) on a stick-run rig, and stick wear, firmware and wall-clock on real
+USB media.*
 
 **Record:** N/A as a hand-run row: the `rigmedia` KVM phase covers it.

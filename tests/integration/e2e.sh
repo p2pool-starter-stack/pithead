@@ -92,7 +92,7 @@ OPTIONS:
   --miner <host>    SSH host of the miner to borrow (or set MINER_HOST)
   --no-miner        do not borrow a miner; skip its two mining assertions
   --remote-monero-host <h> [--remote-monero-rpc-port <p>] [--remote-monero-zmq-port <p>]
-  --remote-tari-host <h>  pass external node endpoints through to the live harness
+  --remote-tari-host <h>  pass external node endpoints through to the live harness; the Monero host is a private IP address
   --skip-preflight  skip the bench-chains-synced pre-flight
   --keep            don't restore at the end (leave the branch deployed + miner repointed — debugging)
   -h, --help        this help
@@ -137,7 +137,7 @@ while [ $# -gt 0 ]; do
         shift
         ;;
     --remote-monero-host | --remote-monero-rpc-port | --remote-monero-zmq-port | --remote-tari-host)
-        add_remote_node_arg "$1" "${2:-}" || die "$1 takes a bare hostname or IPv4 address, or a TCP port 1-65535."
+        add_remote_node_arg "$1" "${2:-}" || die "$1 takes a bare hostname or IPv4 address (for --remote-monero-host, a private IPv4 address), or a TCP port 1-65535."
         shift 2
         ;;
     --skip-preflight)
@@ -261,7 +261,7 @@ restore_all() {
     # STACK_VERSION=dev for any source checkout (export_build_provenance), so baseline and branch SHARE the
     # `:dev` tag, which deploy_branch's build has already overwritten. `apply && up` then brings the BRANCH
     # back up under the baseline's name; a failed upgrade must not fall back to apply/up.
-    local restore_cmd="./pithead apply -y && ./pithead up"
+    local restore_cmd="./pithead apply -y && ./pithead up" restore_ready=0
     if on_bench "test -f '$RESTORE_DIR/dashboard/Dockerfile'"; then
         step "$RESTORE_DIR is a source checkout — restoring with 'pithead upgrade' so ITS images are rebuilt, not the branch's reused (#272)"
         restore_cmd="./pithead upgrade"
@@ -275,7 +275,7 @@ restore_all() {
         fi
         # Job 1677: status passed before the sync gate stopped p2pool. Wait for its release.
         if wait_synced 1500 restore && wait_bench_healthy 300 && wait_restore_mining_ready 1500; then
-            ok "baseline stack healthy again"
+            restore_ready=1
         else
             warn "baseline stack did not regain synced chains and running mining services before restore proof"
             RESTORE_PROOF_FAILED=1
@@ -304,6 +304,9 @@ restore_all() {
         warn "  This is separate from the credential proof above and needs a different repair — see the lines above."
         [ "$CONTROL_VERDICT_BEFORE" = "stranded" ] &&
             warn "  This run DID strand them (verdict before the restore: stranded), and the restore did not put them back."
+    fi
+    if [ "$restore_ready" = 1 ] && [ "$RESTORE_PROOF_FAILED" != 1 ] && [ "$CONTROL_PROOF_FAILED" != 1 ]; then
+        if recheck_restore_mining 600; then ok "baseline stack healthy again"; else RESTORE_PROOF_FAILED=1; fi
     fi
     if [ "$RESTORE_PROOF_FAILED" = "1" ] || [ "$CONTROL_PROOF_FAILED" = "1" ]; then
         if [ "$RESTORE_PROOF_FAILED" = "1" ]; then

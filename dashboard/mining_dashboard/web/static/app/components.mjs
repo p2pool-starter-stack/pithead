@@ -105,7 +105,7 @@ class DashboardView extends Component {
         }
         ${
           backupView
-            ? html`<div class="card-stack"><${BackupPanel} enabled=${state.control_enabled} appliance=${!!state.os_update} active=${!suspended} /><${SupportBundlePanel} enabled=${state.control_enabled} /></div>`
+            ? html`<div class="card-stack"><${BackupPanel} enabled=${state.control_enabled} appliance=${!!state.os_update} active=${!suspended} /><${SupportBundlePanel} /></div>`
             : null
         }
         ${
@@ -136,7 +136,7 @@ class DashboardView extends Component {
         <div class="grid grid-columns">
             <${GlobalStats} state=${state} />
             <${NetworkCard} state=${state} />
-            <${ComponentHealth} topology=${state.topology} egress=${state.egress} ping_failures=${state.ping_failures} />
+            <${ComponentHealth} topology=${state.topology} egress=${state.egress} ping_failures=${state.ping_failures} egress_audit=${state.egress_audit} />
         </div>`
         }
     </div>`;
