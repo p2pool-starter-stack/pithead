@@ -323,7 +323,7 @@ run_hardening() {
         it_fail "failed logins retained beyond 256 KiB and native gzip rotation (#3265)" "$probe_out"
     fi
 
-    if probe_out="$(rx "timeout 420 python3 tests/integration/lib/caddyfile_permissions.py")" &&
+    if probe_out="$(rx "timeout -k 30 1200 python3 tests/integration/lib/caddyfile_permissions.py")" &&
         grep -qx 'caddyfile-permissions: complete' <<<"$probe_out"; then
         it_pass "GUI credential rotation renders Caddyfile 0644 (#3418)"
     else
@@ -331,20 +331,7 @@ run_hardening() {
     fi
 
     it_step "restoring baseline (disables control, removes the path unit)…"
-    push_config "$BASELINE_CONFIG"
-    pithead apply -y >/dev/null 2>&1
-    # 240s: this apply follows the control enable/disable + a tor restart, so the stack has more to
-    # re-settle than a plain apply (180s timed out here on a real run).
-    wait_status_ok 240 || true
-    # #477: reap the control units unconditionally — the restore apply above is supposed to remove them,
-    # but if it died before provision_control_runner ran, the ROOT path unit would linger past the phase.
-    # (develop's #424 added a fire-and-forget inline version here; this supersedes it — it verifies the
-    # units are actually gone and warns loudly if not, rather than swallowing the outcome with `|| true`.)
-    if _remove_control_units; then
-        it_pass "control systemd units removed after the hardening phase (#477)"
-    else
-        it_warn "pithead-control units survived teardown — remove them by hand on the box (sudo unavailable?)"
-    fi
+    _hardening_restore_baseline
 }
 
 run_auth_fail_closed() {

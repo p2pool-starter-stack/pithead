@@ -183,6 +183,7 @@ class RetentionControls(unittest.TestCase):
                 argv, options = run.call_args.args[0], run.call_args.kwargs["input"]
                 self.assertNotIn(client.good, " ".join(argv))
                 self.assertNotIn("synthetic-new-password", " ".join(argv))
+                self.assertEqual(argv[1], "-q")
                 self.assertIn("-", argv)
                 self.assertIn("user = " + json.dumps(client.good), options)
                 if body is not None:

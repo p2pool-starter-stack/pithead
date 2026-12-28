@@ -36,6 +36,10 @@ docker run -d --name "$name-caddy" --network "$name" \
     -v "$scratch/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$name-logs:/var/log/caddy" "$image" >/dev/null
 docker run -d --name "$name-dashboard" --network "container:$name-caddy" \
     -v "$name-logs:/access-log:ro" -e UPDATE_INTERVAL=2 -e TOR_SOCKS_PROXY=socks5h://172.28.0.25:9050 pithead-dashboard:itest >/dev/null
+reload_rendered() {
+    docker exec -i "$name-caddy" sh -c 'cat >/tmp/Caddyfile && caddy reload --config /tmp/Caddyfile --adapter caddyfile' \
+        <"$scratch/Caddyfile" >/dev/null
+}
 # The driver runs once on the loopback side, once across the bridge as an untrusted client.
 run_driver() {
     docker run --rm -i --network "$1" -e DASHBOARD_AUTH_HASH_B64 --entrypoint python pithead-dashboard:itest - "$2" "$3" <"$ROOT/tests/integration/mini-stack/boot-health-proxy.py"
@@ -67,11 +71,11 @@ old_cookie=$(printf '%s\n' "$login_out" | sed -n 's/^COOKIE=//p')
 [ -n "$old_cookie" ]
 DASHBOARD_AUTH_HASH_B64=$(printf '%s\n' rotated-password | docker run --rm -i "$image" caddy hash-password | openssl base64 -A)
 generate_caddyfile "$scratch/Caddyfile"
-docker exec "$name-caddy" caddy reload --config /etc/caddy/Caddyfile >/dev/null
+reload_rendered
 docker run --rm -i --network "container:$name-caddy" -e OLD_COOKIE="$old_cookie" -e DASHBOARD_AUTH_HASH_B64 --entrypoint python \
     pithead-dashboard:itest - rotated 127.0.0.1 <"$ROOT/tests/integration/mini-stack/boot-health-proxy.py"
 DASHBOARD_AUTH_HASH_B64=""
 generate_caddyfile "$scratch/Caddyfile"
-docker exec "$name-caddy" caddy reload --config /etc/caddy/Caddyfile >/dev/null
+reload_rendered
 run_driver "container:$name-caddy" unlocked 127.0.0.1
 echo '  ✓ rendered Caddy boot marker survives auth and cannot suppress network login failures'

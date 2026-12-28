@@ -279,9 +279,12 @@ $(_bind_line)
 "
     fi
 
-    [ ! -e "$target" ] || chmod 644 "$target"
-    : >"$target"
-    chmod 644 "$target"
+    local publish="$target"
+    if [ -L "$publish" ] || { [ -e "$publish" ] && [ ! -f "$publish" ]; }; then
+        error "Refusing to render $publish: it is a link or not a regular file. Remove it, then retry."
+    fi
+    target=$(mktemp "${publish}.pithead.XXXXXXXXXX") || error "Could not stage $publish."
+    PITHEAD_CADDY_STAGE="$target"
     [ -n "$global_block" ] && printf '%s' "$global_block" >>"$target"
     [ -n "$redirect_block" ] && printf '%s' "$redirect_block" >>"$target"
     # The appliance hands its ONE certificate to Caddy — the same file the setup page served, so
@@ -392,4 +395,6 @@ $gate
 EOF
         fi
     fi
+    chmod 644 "$target" && mv -f -- "$target" "$publish" ||
+        error "Could not publish $publish; the previous file is unchanged."
 }

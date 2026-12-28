@@ -49,7 +49,7 @@ class Caddy:
         self.curl = shutil.which("curl")
         require(bool(self.curl), "curl is required for the live proxy test")
 
-    def request(self, uri, wrong=False, payload=None):
+    def request(self, uri, wrong=False, payload=None, timeout=15):
         options = "user = " + json.dumps(self.bad if wrong else self.good) + "\n"
         if payload is not None:
             options += 'header = "Content-Type: application/json"\n'
@@ -58,11 +58,12 @@ class Caddy:
         result = subprocess.run(  # noqa: S603
             [
                 self.curl,
+                "-q",
                 "-ksS",
                 "--noproxy",
                 "*",
                 "--max-time",
-                "15",
+                str(timeout),
                 "-K",
                 "-",
                 "--resolve",
@@ -74,7 +75,7 @@ class Caddy:
             input=options,
             capture_output=True,
             text=True,
-            timeout=20,
+            timeout=timeout + 5,
             check=False,
         )
         require(result.returncode == 0, "Caddy transport failed")
