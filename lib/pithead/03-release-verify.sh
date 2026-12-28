@@ -181,7 +181,8 @@ tari_started_newer_major_than() {
         TARI_INSPECT_FAILURE=$(printf '%s' "$line" | tr -d '[:cntrl:]' | tail -c 300)
         return 2
     fi
-    read -r status image <<<"${line##*$'\n'}"
+    read -r status image <<<"$(printf '%s\n' "$line" | awk '$1 ~ /^[a-z]+$/ && NF >= 2 { last = $0 } END { print last }')"
+    [ -n "$image" ] || return 1
     [ "$status" != created ] || return 1
     running=$(tari_image_major "$image") || return 1
     previous=$(tari_image_major "$(awk '$1 == "image:" && $2 ~ /\/minotari_node:/ { print $2; exit }' "$1/docker-compose.yml" 2>/dev/null)") || previous=0

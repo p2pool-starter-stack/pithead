@@ -1897,7 +1897,7 @@ install updates with `git pull`. If the upgrade fails, the result says so in the
 release lookup or bundle download changes nothing; a failure in `pithead upgrade` before it starts
 the new containers leaves the previous ones as they were; once they are started, a failed start or an
 unhealthy service on the versioned layout restarts the previous release's stack, unless a newer Tari
-major has started. In place, the
+major has started or whether one has started could not be checked. In place, the
 containers already recreated run the new images and any others stay on the previous ones. When the new
 containers fail to start or a service stays unhealthy, the last line of the log gives Compose's own
 reason, or names whichever of the dashboard, P2Pool and Tor ran out of time, with its status, and
@@ -1909,7 +1909,9 @@ rollback for an in-place upgrade — the images of the previous release stay on 
 the restart of the previous stack is attempted automatically; when the log says it failed, run
 `./pithead up` in the previous `pithead-vX.Y.Z` dir, which the result's recovery line names. After an
 upgrade that started a newer Tari major there is no such restart, because it would interrupt the
-[Tari database migration](operations.md#updating-the-stack): the log says so. The failed
+[Tari database migration](operations.md#updating-the-stack): the log says so. The same applies
+when the check itself fails, for example because Docker does not answer: the previous stack is
+left down on purpose, and the upgrade is finished from the host once Docker responds. The failed
 upgrade leaves its own `pithead-v<new>/` behind: once the previous stack is running, remove that dir
 before retrying from the dashboard, or the retry finds it and upgrades the previous install in place. The
 host result names the restore point

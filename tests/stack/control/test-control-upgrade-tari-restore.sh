@@ -37,6 +37,10 @@ upg_restore_tari() {
                 echo "Emulate Docker CLI using podman." >&2
                 echo "$tari_line"
                 ;;
+            noisy-after)
+                echo "$tari_line"
+                echo "Emulate Docker CLI using podman." >&2
+                ;;
             *) if [ -n "$tari_line" ]; then echo "$tari_line"; else
                 echo "Error: No such object: tari" >&2
                 return 1
@@ -72,6 +76,8 @@ assert_eq "a missing Docker socket is not read as a missing container (#4997)" \
     "$(upg_restore_tari "" "$tari5" socket-gone | grep -c 'could not be checked (failed to connect.*no such file or directory')" "1"
 assert_eq "a stderr notice on a successful inspect does not hide a newer Tari major (#4997)" \
     "$(upg_restore_tari "running $tari6" "$tari5" noisy)" "$kept"
+assert_eq "a stderr notice after a successful inspect does not hide a newer Tari major (#4997)" \
+    "$(upg_restore_tari "running $tari6" "$tari5" noisy-after)" "$kept"
 assert_eq "an explicit no-such-container inspect error still allows the restore (#4997)" \
     "$(upg_restore_tari "" "$tari5" missing)" "$restored"
 unset tari5 tari6 restored kept
