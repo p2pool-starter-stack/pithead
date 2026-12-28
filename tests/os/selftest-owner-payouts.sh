@@ -17,26 +17,14 @@ unset PITHEAD_OS_PAYOUT_MONERO PITHEAD_OS_PAYOUT_TARI PITHEAD_OS_MONERO_NODE_HOS
     # shellcheck source=tests/os/lib/core.sh
     source "$HERE/lib/core.sh" || exit 1
     trap - EXIT
-    # shellcheck source=tests/os/provision-browser-submit.sh
-    source "$HERE/provision-browser-submit.sh" || exit 1
-    # shellcheck source=tests/os/appliance-node-runtime-leg.sh
-    source "$HERE/appliance-node-runtime-leg.sh" || exit 1
-    # shellcheck source=tests/os/phases/stack.sh
-    source "$HERE/phases/stack.sh" || exit 1
-    default_m=$HARNESS_WALLET default_t=$HARNESS_TARI
-    [ -n "$default_m" ] && [ -n "$default_t" ] || exit 11
-    cfg=$(stack_browser_config '{}' mh 1 2 u p th 3) || exit 12
-    printf '%s' "$cfg" | jq -e --arg m "$default_m" --arg t "$default_t" \
-        '.monero.wallet_address == $m and .tari.wallet_address == $t' >/dev/null || exit 13
-    cfg=$(stack_browser_config '{}' mh 1 2 u p "" 0) || exit 14
-    printf '%s' "$cfg" | jq -e --arg m "$default_m" '.monero.wallet_address == $m' >/dev/null || exit 15
+    [ -z "$HARNESS_WALLET" ] && [ -z "$HARNESS_TARI" ] || exit 11
     (
         export PITHEAD_OS_PAYOUT_MONERO="" PITHEAD_OS_PAYOUT_TARI=""
         source "$HERE/lib/core.sh" || exit 1
         trap - EXIT
-        [ "$HARNESS_WALLET" = "$default_m" ] && [ "$HARNESS_TARI" = "$default_t" ]
-    ) || exit 16
-) || fail "defaults without payout variables changed (exit $?)"
+        [ -z "$HARNESS_WALLET" ] && [ -z "$HARNESS_TARI" ]
+    ) || exit 12
+) || fail "the harness wallets are not empty without payout variables (exit $?)"
 
 (
     export PITHEAD_OS_PAYOUT_MONERO=$OWNER_M PITHEAD_OS_PAYOUT_TARI=$OWNER_T
@@ -84,9 +72,13 @@ for node in PITHEAD_OS_MONERO_NODE_HOST=nodehost-sentinel PITHEAD_OS_TARI_NODE_H
     case "$out" in *"$OWNER_M"*) fail "refusal printed the monero value" ;; esac
     guard "$node" PITHEAD_OS_PAYOUT_MONERO=$OWNER_M PITHEAD_OS_PAYOUT_TARI=$OWNER_T || fail "refused with both payouts set for $node"
 done
-guard PITHEAD_OS_RIG_SHARE_WINDOW_SEC=5 || fail "refused without node variables"
-guard PITHEAD_OS_MONERO_NODE_USERNAME=user-sentinel PITHEAD_OS_MONERO_NODE_PASSWORD=pass-sentinel || fail "refused on node credentials alone"
-guard PITHEAD_OS_MONERO_NODE_HOST="" || fail "refused with an empty node variable"
+out=$(refused PITHEAD_OS_RIG_SHARE_WINDOW_SEC=5)
+case "$out" in *PITHEAD_OS_PAYOUT_MONERO*PITHEAD_OS_PAYOUT_TARI*) ;; *) fail "refusal without node variables does not name both variables" ;; esac
+out=$(refused PITHEAD_OS_PAYOUT_MONERO=$OWNER_M)
+case "$out" in *PITHEAD_OS_PAYOUT_TARI*) ;; *) fail "refusal with only monero set does not name the tari variable" ;; esac
+out=$(refused PITHEAD_OS_PAYOUT_TARI=$OWNER_T)
+case "$out" in *PITHEAD_OS_PAYOUT_MONERO*) ;; *) fail "refusal with only tari set does not name the monero variable" ;; esac
+guard PITHEAD_OS_PAYOUT_MONERO=$OWNER_M PITHEAD_OS_PAYOUT_TARI=$OWNER_T || fail "refused with both payouts set and no node variables"
 
 (
     source "$HERE/restore-live-state-verdict.sh" || exit 1
@@ -105,8 +97,9 @@ if grep -nE '(^|[^A-Za-z_])\.?xvb\.donor_id *=|donor_id *:' "$HERE"/*.sh "$HERE"
     fail "a guest config sets xvb.donor_id; it must stay auto so the identity is the owner's wallet prefix"
 fi
 strays=$(grep -HnE '\b4[0-9AB][0-9A-Za-z]{90,}|\b12[0-9A-Za-z]{80,}' "$HERE"/*.sh "$HERE"/phases/*.sh "$HERE"/lib/*.sh |
-    grep -Ev '^[^:]*(/selftest-[^:]*|/lib/core\.sh|/phases/media\.sh):' |
-    grep -Ev '/appliance-tari-wallet-leg\.sh:[0-9]+:TARI_WALLET_TEST_ADDRESS=' | cut -d: -f1,2 || true)
+    grep -Ev '^[^:]*/selftest-[^:]*:' |
+    grep -Ev '/appliance-tari-wallet-leg\.sh:[0-9]+:TARI_WALLET_TEST_ADDRESS=' |
+    grep -Ev '/phases/media\.sh:[0-9]+:MEDIA_WALLET_ALT=' | cut -d: -f1,2 || true)
 [ -z "$strays" ] || fail "a wallet literal outside core.sh reaches a guest: $strays"
 
 (
@@ -120,8 +113,8 @@ strays=$(grep -HnE '\b4[0-9AB][0-9A-Za-z]{90,}|\b12[0-9A-Za-z]{80,}' "$HERE"/*.s
             '.local_miner.enabled == false and .tari.wallet_address != $t and .monero.wallet_address == $m' >/dev/null || exit 11
 ) || fail "the Tari wallet leg swap leaves the miner on while node inputs are set (exit $?)"
 
-! grep -qE 'HARNESS_(WALLET|TARI)' "$HERE/phases/media.sh" ||
-    fail "media.sh uses the owner payouts; its sticks must keep their own throwaway addresses"
+grep -qE 'HARNESS_(WALLET|TARI)' "$HERE/phases/media.sh" ||
+    fail "media.sh does not take its stick payouts from the environment"
 ! grep -q 'DONATION' "$HERE/rig-adopt-leg.sh" ||
     fail "rig-adopt-leg.sh touches DONATION on a guest that mines at the coordinator"
 
@@ -198,4 +191,4 @@ grep -q 'os_redact_addr | tail -c' "$HERE/phases/tor-heal.sh" &&
     grep -q 'scrub <"$logfile" | tail -c' "$HERE/tor-heal-guest.sh" ||
     fail "tor-heal output is cut by bytes before redaction"
 
-echo 'selftest-owner-payouts: PASS (overrides, fallbacks, early refusal, no values echoed, no donor id, no stray wallet literal)'
+echo 'selftest-owner-payouts: PASS (overrides, no fallbacks, refusal on every run, no values echoed, no donor id, no stray wallet literal)'

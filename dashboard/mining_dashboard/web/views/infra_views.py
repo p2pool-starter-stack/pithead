@@ -137,7 +137,6 @@ def build_workers(workers, rigforge_release=None):
     formatted display strings, plus a pool token for the badge. Online first, then by name."""
     rows = []
     sorted_workers = sorted(workers, key=lambda x: (x["status"] != "online", x["name"] or ""))
-
     for worker in sorted_workers:
         try:
             active_pool = worker.get("active_pool", "")
@@ -177,6 +176,7 @@ def build_workers(workers, rigforge_release=None):
                     "telemetry_h15": worker.get("telemetry_h15"),
                     "api_ok": worker.get("api_ok"),
                     "adopted": worker.get("adopted"),
+                    "local_miner": bool(worker.get("local_miner")),
                     "identity_change": worker.get("identity_change"),
                     "rigforge": _rigforge_display(
                         worker.get("rigforge"), worker.get("status") == "online"
@@ -368,24 +368,22 @@ def build_tari(data):
 
 
 def build_sync(metrics, monero_db_size):
-    """Sync-screen state for both chains, mapping each SyncMetric to the client's 3-state
-    gauge: 'done' (caught up — checked first, since a synced node may have no target height),
-    'loading' (no target/data yet), else 'syncing'."""
-
     def section(sm, extra=None):
-        state = "done" if sm.done else ("loading" if not sm.has_target else "syncing")
-        out = {
-            "state": state,
-            "percent": sm.percent,
-            "current": sm.current,
-            "target": sm.target,
-            "remaining": sm.remaining,
-        }
+        if sm.refused:
+            out = dict.fromkeys(("percent", "current", "target", "remaining"))
+            out["state"] = "unavailable"
+        else:
+            out = {
+                "state": "done" if sm.done else ("syncing" if sm.has_target else "loading"),
+                "percent": sm.percent,
+                "current": sm.current,
+                "target": sm.target,
+                "remaining": sm.remaining,
+            }
         if extra:
             out.update(extra)
         return out
 
-    # `local` (#1040) lives here: sync.* is the only per-node block covering BOTH chains.
     mono = {"mode": metrics.monero_mode, "db_size": monero_db_size, "local": metrics.monero_local}
     tari = {"local": metrics.tari_local}
     return {"monero": section(metrics.monero, mono), "tari": section(metrics.tari, tari)}

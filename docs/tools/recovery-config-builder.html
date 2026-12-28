@@ -270,7 +270,7 @@ function checkAuth(user, pass, onion) {
   if (user !== "" && !/^[A-Za-z0-9._@-]{1,64}$/.test(user))
     return ["err", "The username must be 1–64 characters of letters, digits, and . _ @ -"];
   if (pass === "") return ["err", "Enter the new password. Without one the file leaves this whole setting out, so the machine keeps the login it has."];
-  var chars = Array.from(pass);
+  var chars = Array.from(pass), bytes = new TextEncoder().encode(pass).length;
   if (chars.some(function (c) { var n = c.codePointAt(0); return n < 32 || (n >= 127 && n <= 159); }))
     return ["err", "The password cannot contain control characters such as a tab or a newline."];
   if (pass.indexOf('"') >= 0) return ["err", "The password cannot contain a double-quote."];
@@ -287,7 +287,7 @@ function checkAuth(user, pass, onion) {
   } else if (chars.length < 16) {
     return ["warn", "Accepted. If this machine publishes the dashboard as an onion, tick the box above — the machine then requires 16 characters or more."];
   }
-  return ["ok", "Looks good."];
+  return bytes > 72 ? ["warn", "This one is " + chars.length + " characters and " + bytes + " bytes, and the sign-in hash takes at most 72 bytes. The machine refuses it unless it is exactly the password the machine already uses.", "The password is over 72 bytes, so the machine will refuse this file unless that is already its password."] : ["ok", "Looks good."];
 }
 
 function checkXmr(a) {
@@ -365,7 +365,7 @@ function build() {
   $("btn-dl").disabled = !any;
   $("btn-copy").disabled = !any;
 
-  var out = $("m-out"), say = [];
+  var out = $("m-out"), say = v && v[2] ? [v[2]] : [];
   // Two failures, said separately: a BLOCKING field is IN the file and the machine really will refuse
   // it; an OMITTED one never reaches the machine, so nothing is refused and that setting stays as it is.
   if (blocking) say.push((blocking === 1 ? "One setting above has a problem" : blocking + " settings above have problems") + " the machine will catch. You can still save the file — the machine will refuse it and say why.");
