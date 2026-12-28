@@ -358,6 +358,26 @@ describe_change() {
     TARI_SPEND_PUBLIC_KEY | TARI_WALLET_GRPC_ADDRESS | TARI_WALLET_SECRET_FILE | MONERO_VIEW_KEY_FILE)
         if [ "$key" = TARI_SPEND_PUBLIC_KEY ]; then msg="Tari payout confirmation spend key: ${old:-unset} → ${new:-unset}."; else msg=""; fi
         ;;
+    PROXY_AUTH_TOKEN)
+        msg="Proxy control API token regenerated — the dashboard and xmrig-proxy containers are recreated."
+        ;;
+    XMRIG_API_AUTH)
+        if [[ "$old" =~ ^(none|name|token)$ && "$new" =~ ^(none|name|token)$ ]]; then
+            msg="Worker API auth mode: $old → $new."
+        else
+            msg="Worker API auth mode updated."
+        fi
+        ;;
+    TARI_EXPLORER_URL)
+        if [ -z "$new" ]; then
+            msg="Tari explorer URL cleared — the dashboard container is recreated."
+        else
+            msg="Tari explorer URL updated — the dashboard container is recreated."
+        fi
+        ;;
+    *TOKEN* | *PASS* | *SECRET* | *AUTH* | *KEY* | *CREDENTIAL* | *COOKIE*)
+        msg="$key updated — the value is not shown."
+        ;;
     *)
         msg="$key: $old → $new."
         ;;
