@@ -61,8 +61,6 @@ assert_eq "compose gives the dashboard a blank TARI_EXPLORER_URL when .env blank
 assert_eq "compose gives the dashboard the default TARI_EXPLORER_URL when .env omits it" "$(explorer_compose_value missing)" "https://textexplore.tari.com/?json"
 assert_eq "compose gives the dashboard a configured TARI_EXPLORER_URL" "$(explorer_compose_value custom)" "https://explorer.example.invalid/?json"
 
-# Under pithead's own `set -eo pipefail` a dashboard that does not answer must not abort status: the
-# verdict line is extra, and #2464 must not change status's exit code (CI caught curl's exit 7).
 tari_status_strict() { set -eo pipefail && tari_chain_status_line && echo "rc=0"; }
 assert_eq "tari chain: dashboard down under pipefail leaves status's line empty, rc 0" \
     "$(CURL_RC=7 PATH="$DRBIN:$PATH" run_sourced "$SANDBOX" tari_status_strict 2>&1)" "rc=0"
