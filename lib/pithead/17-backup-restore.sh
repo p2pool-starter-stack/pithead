@@ -246,6 +246,7 @@ stack_restore() {
 
     RESTORE_STAGE_DIR="" RESTORE_FIXED_BACKUPS=() RESTORE_FIXED_KEEP=""
     trap restore_discard_stage EXIT
+    restore_trap_signals
     RESTORE_STAGE_DIR=$(mktemp -d) || error "Could not create a private restore staging directory."
     if ! (umask 077 && cp -- "$archive" "$RESTORE_STAGE_DIR/.archive" && chmod 600 "$RESTORE_STAGE_DIR/.archive"); then
         restore_discard_stage
@@ -313,13 +314,12 @@ stack_restore() {
     fi
 
     restore_stage_archive "$archive" "$encrypted" "$pass"
+    trap - HUP TERM
     mutation_lock_acquire restore
+    restore_trap_signals
     restore_require_stack_stopped
     restore_recheck_destinations
     log "Restoring from $archive_source ..."
-    trap 'trap "" HUP INT TERM; exit 129' HUP
-    trap 'trap "" HUP INT TERM; exit 130' INT
-    trap 'trap "" HUP INT TERM; exit 143' TERM
     restore_commit_stage
     trap - HUP INT TERM
 
