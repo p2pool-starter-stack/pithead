@@ -80,7 +80,7 @@ stage_dashboard_exposure_networkd_addresses() {
 
 stage_dashboard_exposure_addresses() {
     local iface ula staged_ula=0
-    # shellcheck disable=SC2154 # set by tests/os/lib/core.sh after the guest gets DHCP.
+    # shellcheck disable=SC2154
     iface=$(_ssh "ip -o -4 addr show | awk -v a='$ip/' 'index(\$4,a)==1 {print \$2; exit}'" | tr -d '\r\n')
     [ -n "$iface" ] || {
         bad "could not identify the guest LAN interface for the dashboard exposure row"

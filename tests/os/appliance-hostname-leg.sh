@@ -200,13 +200,9 @@ assert_rig_hostname_identity() {
     fi
 }
 
-phase_provision_hostname_regressions() { # <dashboard-user> <dashboard-password>
+phase_provision_hostname_regressions() {
     local DASH_USER="$1" DASH_PASS="$2" before after live proposed preview published
-    # The card the operator actually read is the wizard's own handoff, and it exists only here —
-    # $handoff_body is the initial leg's local, reached the way pv_user/pv_pass are (#2350). Hand
-    # it to the shared verdict so the wizard point judges the real artifact; every later point
-    # composes the same card from the live source instead.
-    # shellcheck disable=SC2154  # handoff_body is the initial leg's local (dynamic scope)
+    # shellcheck disable=SC2154
     assert_appliance_hostname_identity fixture-box "wizard hostname" "$DASH_USER" "$DASH_PASS" "$handoff_body" || return
     published=$(_ssh 'busctl --system call org.freedesktop.Avahi / org.freedesktop.Avahi.Server GetHostNameFqdn' 2>/dev/null | tr -d '\r' | sed -n 's/^s "\(.*\)"$/\1/p')
     if [ "$published" = fixture-box.local ]; then
@@ -215,9 +211,6 @@ phase_provision_hostname_regressions() { # <dashboard-user> <dashboard-password>
         bad "Avahi publishes ${published:-nothing}, not fixture-box.local (#4648)"
     fi
 
-    # Preview is pure even though this name change requires the combined configuration approval
-    # path. Compare the privileged side effects as well as config: a dry-run that restarted Avahi
-    # or minted a certificate would be visible here even if config.json stayed unchanged.
     before=$(hostname_runtime_snapshot fixture-box)
     live=$(dashboard_curl -fsSk -m 8 "https://$ip/api/config" 2>/dev/null) || {
         bad "hostname preview: live config could not be read"

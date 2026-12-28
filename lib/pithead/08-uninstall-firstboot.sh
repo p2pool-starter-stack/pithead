@@ -343,7 +343,7 @@ firstboot_consume_rig() ( # <spool-dir>
         return 1
     fi
     local keep_tok="" keep_id=""
-    keep_id=$(jq -r '.rig_id // ""' "$PWD/rig.json" 2>/dev/null)
+    keep_id=$(jq -r '.rig_id // ""' "$PWD/rig.json" 2>/dev/null) || keep_id=""
     worker="${worker:-$(rig_default_worker)}"
     [ "$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)" = "$worker" ] &&
         keep_tok=$(jq -r '.access_token // ""' "$PWD/rig.json" 2>/dev/null)

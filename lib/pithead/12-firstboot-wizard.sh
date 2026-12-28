@@ -217,18 +217,13 @@ firstboot_wizard() {
                     wizard_install_finish "$engine" "$spool" "Installation complete — switching off now." "It will come up as the rig you just confirmed."
                     return
                 fi
-                # Run from this medium — or an installed machine choosing the rig role: the
-                # answers stay on THIS machine's /data and the marker closes the wizard window.
                 record_machine_role rig
                 wizard_spool_publish "$spool" applied true
-                sleep 8 # long enough for the page's poll to show the saved state
+                sleep 8
                 "$engine" rm -f pithead-wizard >/dev/null 2>&1 || true
                 wizard_clear_submission_transaction "$spool" || return 1
                 (reconcile_appliance_hostname rig) || warn "The rig's local network name could not be set; it keeps its current name."
                 _console "Rig settings saved: $rig_worker ($(appliance_published_name)) -> stratum+tcp://$rig_pool."
-                # Mine now, on this boot. Every later boot goes through pithead-boot, whose own
-                # condition now covers the marker just written — there is no second wizard and no
-                # reboot to wait for, the same way an accepted coordinator config runs setup here.
                 provision_rig_miner || true
                 return 0
             fi
@@ -288,10 +283,6 @@ firstboot_wizard() {
                 dash_user=$(jq -r '.dashboard.auth.username // "admin"' "$candidate")
                 dash_pass=$(jq -r '.dashboard.auth.password // ""' "$candidate")
                 _console "" "Point your miners at this machine:" "    $stratum_addr"
-                # Publish over the setup TLS session and hold provisioning until they confirm
-                # they saved it (or 10 minutes pass — an unattended pre-seeded run must not
-                # hang forever), because the page goes DARK during provisioning and the
-                # credentials must not vanish with it.
                 jq -n --arg u "$dash_user" --arg p "$dash_pass" \
                     --arg d "https://$machine_label.local" --arg s "$stratum_addr" \
                     --argjson miner "$miner_connection" \

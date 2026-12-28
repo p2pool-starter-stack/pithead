@@ -77,11 +77,6 @@ home_allow() {
     esac
 }
 
-# .local is only ever fine when it names the product's own documented mDNS address, the
-# well-known malformed-mDNS artifact a misconfigured device publishes when it calls itself
-# "localhost" (os/KNOWN-ISSUES.md documents the failure mode generically; it's avahi's own
-# behavior, not any real device's name), or the setup wizard's own remote-host placeholder hint
-# text (the same wizard.mjs field also hints 192.168.1.10 — see ipv4_allow()).
 local_allow() {
     case "$1" in
     pithead.local | pithead-wizard.local | localhost.local | my-node.local) return 0 ;;

@@ -26,7 +26,6 @@ phase_wizard_redirect() {
     else
         bad "wizard plain LAN URL did not redirect to the same address and setup HTTP 200 (#3234)"
     fi
-    # Explicit resolution exercises the documented name even when the harness lacks mDNS.
     if wizard_redirect_probe pithead-wizard.local; then
         ok "wizard plain mDNS host redirects to the same name and follows to setup HTTP 200 (#3234)"
     else

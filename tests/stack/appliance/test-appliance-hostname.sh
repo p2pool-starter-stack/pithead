@@ -31,10 +31,6 @@ hn_run() {
                 ;;
             esac
         }
-        # hostnamectl is the one call left to fix #2350: it must land BOTH names from the single
-        # `hostnamectl hostname NAME` verb, so a reader of either — `hostname` (transient) or
-        # `hostnamectl --static` — sees the same applied name. ensure_etc_overlay is the real
-        # /etc-overlay mount; a no-op here, unit-proven on its own in the mDNS suite below.
         ensure_etc_overlay() { return 0; }
         appliance_mdns_interfaces() { [ -e dropped ] || printf 'enp1s0'; }
         sleep() { [ -z "${HN_LEASE_BACK:-}" ] || rm -f dropped; }
@@ -134,8 +130,6 @@ hn_run() {
                 }
                 ;;
             setup)
-                # Stop just after setup's first render, before any Tor/disk work. The real
-                # setup entry path (including validation and hostname hook) still executes.
                 is_deployed() { return 1; }
                 render_env() {
                     printf '%s' "$HOST_IP" >setup-host
@@ -236,7 +230,7 @@ md_run() { # <operation> [conf-body-mode]
         noline) printf '[server]\nuse-ipv6=no\n' >avahi.conf ;;
         missing) rm -f avahi.conf ;;
         esac
-        # shellcheck disable=SC2034  # read by the sourced Avahi helper
+        # shellcheck disable=SC2034
         PITHEAD_AVAHI_CONF="$PWD/avahi.conf"
         ensure_etc_overlay() { printf 'overlay\n' >>calls; }
         appliance_mdns_taken() { return 1; }
@@ -257,7 +251,7 @@ md_run() { # <operation> [conf-body-mode]
             appliance_reconcile_mdns_interfaces && printf 'changed\n' || printf 'unchanged\n'
             ;;
         reconcile)
-            # shellcheck disable=SC2034  # read by sourced hostname helpers
+            # shellcheck disable=SC2034
             DASHBOARD_HOST=auto PITHEAD_DRY_RUN=0
             hostname() { printf 'pithead'; }
             hostnamectl() { printf 'old-name'; }
@@ -281,8 +275,6 @@ assert_eq "a config with no allow-interfaces line reports no change" "$(md_run w
 no allow-interfaces line'
 assert_eq "no avahi config at all is left alone" "$(md_run write missing)" 'unchanged
 no allow-interfaces line'
-# The wiring the defect needed: an appliance on the default "auto" name has no label to reconcile
-# and was returning before Avahi was ever touched, so it kept announcing itself on the bridges.
 assert_eq "an auto-named appliance still refreshes Avahi" "$(md_run reconcile)" \
     'calls=overlay overlay hostnamectl hostname pithead networkctl reconfigure enp1s0 systemctl try-restart avahi-daemon.service '
 unset MD

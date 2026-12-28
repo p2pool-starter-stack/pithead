@@ -221,23 +221,8 @@ populate_slot() { # $1 = mounted rootfs
         echo '::1 localhost ip6-localhost ip6-loopback'
     } >"$root/etc/hosts"
     ln -sf ../run/systemd/resolve/stub-resolv.conf "$root/etc/resolv.conf"
-    # /etc/hostname is the FOURTH bind-mount artefact: docker overlays it per container, so the
-    # rootfs Dockerfile's write never left the build. The machine then calls itself "localhost",
-    # avahi publishes localhost.local, and caddy renders a site nobody can reach.
     echo 'pithead-wizard' >"$root/etc/hostname"
 
-    # Writable state, declared explicitly because the root is READ-ONLY. That is the point of the
-    # appliance: the stack cannot be mutated at runtime, only replaced wholesale by an update.
-    #   /data — operator state (config, wallets, chains, container storage), survives updates
-    #   /var  — machine state (logs, runtime), an OVERLAY so the new slot's /var shows through
-    #           after an update while local machine state persists. A bind mount would pin the old
-    #           slot's /var forever; the overlay keeps the stack fresh and the state local.
-    # RAUC has no persist/state model, so this is ours to own. Rugix declares it in two lines of
-    # [[persist]] and keeps an /etc overlay on the data partition besides.
-    # /data and /boot/efi are NOT here: pithead-mount-generator derives them from the disk the
-    # system actually booted from, because every pithead disk carries the same labels by design
-    # and LABEL= picks whichever udev saw last when two are present. Only the /var overlay is
-    # static — it names paths, not devices, so it cannot pick a wrong disk.
     cat >>"$root/etc/fstab" <<'FSTAB'
 overlay /var overlay lowerdir=/var,upperdir=/data/overlay/var,workdir=/data/overlay/var-work,x-systemd.requires-mounts-for=/data 0 0
 FSTAB
