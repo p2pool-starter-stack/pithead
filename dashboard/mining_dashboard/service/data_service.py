@@ -372,7 +372,7 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                     await self.alert_service.process(
                         monero_down=monero_down,
                         monero_refused=bool(monero_sync.get("refused")),
-                        monero_stale=monero_stale,  # #972 out-of-sync; health: #2499
+                        monero_stale=monero_stale,
                         monero_health=monero_sync["health"],
                         tari_down=tari_down,
                         tari_required=TARI_REQUIRED,

@@ -93,8 +93,6 @@ def parse_command(text):
 
 
 def _human_count(n):
-    """Compact SI-suffixed number for large figures like network difficulty (380_000_000_000 →
-    '380.00 G'). Small values pass through as a plain integer."""
     n = float(n or 0)
     for unit in ("", "K", "M", "G", "T", "P"):
         if abs(n) < 1000:
@@ -204,7 +202,6 @@ def format_workers(workers, host_label=""):
 
 
 def format_sync(metrics, host_label=""):
-    """Monero + Tari sync progress — the answer to '/sync'."""
     return "\n".join(
         [
             f"{_prefix(host_label)}\U0001f504 Sync status",
