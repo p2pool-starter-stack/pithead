@@ -85,6 +85,8 @@ assert_stays() { # assert_stays <label> <container> <state> <seconds>
 HOST_ADDR="${PITHEAD_TEST_HOST:-127.0.0.1}"
 # shellcheck source=tests/integration/mini-stack/control-roundtrip.sh
 source "$HERE/control-roundtrip.sh"
+# shellcheck source=tests/integration/mini-stack/upgrade-all-roundtrip.sh
+source "$HERE/upgrade-all-roundtrip.sh"
 set_monerod() { ctl "http://$HOST_ADDR:28081/control" "{\"mode\":\"$1\"}" || c_bad "set monerod $1" "control POST failed"; }
 set_tari() { ctl "http://$HOST_ADDR:28152/control" "{\"mode\":\"$1\"}" || c_bad "set tari $1" "control POST failed"; }
 
@@ -156,6 +158,7 @@ teardown() {
         compose logs --no-color dashboard 2>&1 | tail -300 || true
     fi
     compose --profile wallet-outage down -v --remove-orphans >/dev/null 2>&1 || true
+    worker_upgrade_all_cleanup
     control_roundtrip_cleanup
     rm -f "$LOCK_FILE"
 }
@@ -179,6 +182,7 @@ log "waiting for the dashboard API"
 wait_dashboard_api && c_ok "dashboard API is up" || c_bad "dashboard API is up" "no /api/state after ~60s"
 assert_payout_control_roundtrip
 assert_svc_restart_control_roundtrip
+assert_worker_upgrade_all
 
 log "scenario 0: /api/state exposes a well-formed #170 topology + egress contract"
 contract="$(

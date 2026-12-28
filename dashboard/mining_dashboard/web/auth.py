@@ -94,7 +94,28 @@ async def login_page(request):
     return web.FileResponse(LOGIN_TEMPLATE, headers={"Cache-Control": "no-store"})
 
 
-async def _verify(request, username, password):
+PASSWORD_MIN_CHARS = 8
+PASSWORD_MAX_CHARS = 128
+PASSWORD_MAX_BYTES = 72
+
+
+def validate_password_change(current, new, confirm) -> str:
+    if not new or len(new) < PASSWORD_MIN_CHARS:
+        return "The new password must be at least 8 characters."
+    if len(new) > PASSWORD_MAX_CHARS:
+        return "The new password must be at most 128 characters."
+    if len(new.encode("utf-8")) > PASSWORD_MAX_BYTES:
+        return "The new password is too long: the login hash accepts at most 72 bytes."
+    if '"' in new or any(ord(ch) < 32 or ord(ch) == 127 for ch in new):
+        return "The new password must not contain double quotes or control characters."
+    if new == current:
+        return "The new password must be different from the current password."
+    if new != confirm:
+        return "The two new passwords do not match."
+    return ""
+
+
+async def verify_password(request, username, password):
     raw = f"{username}:{password}".encode()
     headers = {"Authorization": "Basic " + base64.b64encode(raw).decode()}
     timeout = aiohttp.ClientTimeout(total=5)
@@ -136,7 +157,7 @@ async def login(request):
         )
     request.app["auth"]["busy"] += 1
     try:
-        ok = await _verify(request, username, password)
+        ok = await verify_password(request, username, password)
     except (aiohttp.ClientError, TimeoutError):
         logger.warning("Sign-in verifier unreachable")
         raise web.HTTPServiceUnavailable(text="Sign-in is temporarily unavailable.") from None
@@ -211,7 +232,12 @@ async def refresh_middleware(request, handler):
 
 def setup(app):
     auth_sessions.create_schema(app["state_manager"])
-    app["auth"] = {"attempts": Attempts(), "busy": 0, "verify_url": VERIFY_URL}
+    app["auth"] = {
+        "attempts": Attempts(),
+        "busy": 0,
+        "staged": {},
+        "verify_url": VERIFY_URL,
+    }
     app.add_routes(
         [
             web.post("/api/auth/login", login),

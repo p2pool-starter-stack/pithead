@@ -86,6 +86,26 @@ the panel holds the switches until you go back to the switches, which re-reads t
 is on the Settings page always; the switches need an active session on a host whose control channel
 is on, and without one the page says so.
 
+### Dashboard password in the lean preview
+
+Settings has a **Dashboard password** group that asks for the current password and the new one
+twice. The new password takes 8 to 128 characters and at most 72 bytes, with no double quotes or
+control characters, and it differs from the current one. With the dashboard onion on, the host also
+requires 16 characters and refuses weak patterns. On the appliance it is also the console `root`
+password.
+
+A wrong current password is refused and counts toward the sign-in rate limit. The change goes
+through the host's existing preview and commit, which write the audit entry. The host restarts
+Caddy, every signed-in browser is signed out, and this one signs in again with the new password
+(without "Remember me"). Keep the page open until it says so. If it cannot confirm the change, it
+says to sign in with the new password and, if that is refused, with the current one.
+
+The group commits a password change only. When the host's preview shows any other change, such as
+a hand edit to `config.json` that has not been applied, the password stays as it was until that
+change is applied or undone. The group needs an active session on a host whose control channel is
+on. The default dashboard changes the password in its
+[Configuration view](#configuration-view).
+
 ### Tor diagnostics in the lean preview
 
 Settings also has a **Tor diagnostics** group
@@ -2013,8 +2033,10 @@ carries.
 **Show recent log** returns the last 200 lines from one service, redacted on the host by the same
 redactor the [support bundle](operations.md) uses — so a credential a service echoed on its
 launch line does not reach the browser. Neither does a Monero payout address written into ordinary
-log text, which p2pool does every time it reports a payout. Pick the service from the list; the
-host caps the line count and the total size itself, whatever the page asks for.
+log text, which p2pool does every time it reports a payout. Neither does the rest of the line after
+`NAME=`, when the name ends in an upper-case credential word such as `PASSWORD`, `TOKEN`, `KEY`,
+`USER` or `WALLET`; in a line of JSON, only the rest of that string is hidden. Pick the service from
+the list; the host caps the line count and the total size itself, whatever the page asks for.
 
 One gap is worth knowing about rather than assuming away: a **Tari** address in log text is
 scrubbed on a launch line and nowhere else. Its three valid forms are 91, 48 and 67 characters
@@ -2022,9 +2044,9 @@ long and one of them is not even alphanumeric, so nothing recognises it by shape
 Monero address and the onion are recognised. Read a tail before you paste it somewhere public.
 
 Two services are deliberately missing from that list: `wallet-rpc` and `tari-wallet`. The
-redactor is built around the credentials and addresses services print when they start, plus the
-two values it can recognise anywhere by shape, and the wallet daemons are the two most likely to
-print key or address material in some other shape. The
+redactor is built around the credentials and addresses services print when they start, `NAME=`
+pairs, and the two values it can recognise anywhere by shape, and the wallet daemons are the two most
+likely to print key or address material in some other shape. The
 support bundle may still collect them, because it lands on the host as a file you review before
 sharing it; this panel streams to a browser, which is not the same thing. To debug a wallet
 daemon, use the support bundle or the console.
@@ -2076,9 +2098,15 @@ answer 404. They do not need `dashboard.control.enabled`.
 Every line goes through the support bundle's redactor (`dashboard/mining_dashboard/service/logs/redact.sed`,
 the one pattern list that `./pithead support-bundle` and the API share): `--rpc-login`,
 `--http-access-token` and `--tls-fingerprint` values, `--wallet` and `--merge-mine` addresses, onion
-addresses, and any Monero address in the text. The redactor works one line at a time. Still readable:
-a Tari address in body text, IP addresses and hostnames, and a password or token that does not follow
-one of those flags. Do not point an untrusted reader at this API.
+addresses, any Monero address in the text, and the value of any `NAME=VALUE` pair whose upper-case name
+ends in `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`, `TOKENS`, `LOGIN`, `USERNAME`, `USER`, `KEY`, `WALLET`,
+`WALLET_ADDRESS`, `PING_URL`, `EXPLORER_URL`, `NTFY_URL`, `WEBHOOK_URLS`, `HASH_B64`, `PW_FP`,
+`DONOR_ID` or `SOURCE` (the list the integration tests' `redact()` uses). The rest of the line after
+the `=` is replaced. In a line of JSON, only the rest of that string is replaced, so a report still
+parses; a line counts as JSON only when all of it splits into JSON tokens. The redactor works one line
+at a time. Still readable: a Tari address in body text, IP addresses and hostnames, and a password or
+token that follows neither those flags nor a `NAME=` with one of those suffixes. Do not point an
+untrusted reader at this API.
 
 The API has no role split yet: any user who can log in can read these logs. A viewer role and
 dedicated machine credentials arrive with the login sessions work (#3895).

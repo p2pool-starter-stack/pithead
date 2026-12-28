@@ -7242,6 +7242,7 @@
         "dashboard/tests/frontend/network/onionurl.test.mjs",
         "dashboard/tests/frontend/network/topology-project-donation.test.mjs",
         "dashboard/tests/frontend/network/topology.test.mjs",
+        "dashboard/tests/frontend/sovereign/changepassword.test.mjs",
         "dashboard/tests/frontend/sovereign/donation.test.mjs",
         "dashboard/tests/frontend/sovereign/earnings.test.mjs",
         "dashboard/tests/frontend/sovereign/machines.test.mjs",
@@ -7513,6 +7514,7 @@
         "dashboard/tests/test_version.py",
         "dashboard/tests/test_worker_adoption.py",
         "dashboard/tests/web/test_auth.py",
+        "dashboard/tests/web/test_change_password.py",
         "dashboard/tests/web/test_config_commit.py",
         "dashboard/tests/web/test_config_defaults.py",
         "dashboard/tests/web/test_config_documents.py",
@@ -7685,6 +7687,7 @@
         "dashboard/tests/frontend/network/onionurl.test.mjs",
         "dashboard/tests/frontend/network/topology-project-donation.test.mjs",
         "dashboard/tests/frontend/network/topology.test.mjs",
+        "dashboard/tests/frontend/sovereign/changepassword.test.mjs",
         "dashboard/tests/frontend/sovereign/donation.test.mjs",
         "dashboard/tests/frontend/sovereign/earnings.test.mjs",
         "dashboard/tests/frontend/sovereign/machines.test.mjs",
@@ -7973,9 +7976,11 @@
         "tests/integration/mini-stack/run-mini-stack.sh": [
           "assert_payout_control_roundtrip",
           "assert_svc_restart_control_roundtrip",
+          "assert_worker_upgrade_all",
           "control_roundtrip_cleanup",
           "control_roundtrip_setup",
-          "scenario_payout_confirmation"
+          "scenario_payout_confirmation",
+          "worker_upgrade_all_cleanup"
         ],
         "tests/integration/mini-stack/test-boot-health-proxy.sh": [],
         "tests/integration/mini-stack/test-real-wallets.sh": [],
@@ -7985,7 +7990,8 @@
         "tests/integration/mini-stack/run-mini-stack.sh": [
           "tests/integration/mini-stack/control-roundtrip.sh",
           "tests/integration/mini-stack/run-payout-scenario.sh",
-          "tests/integration/mini-stack/telegram-command-wire.py"
+          "tests/integration/mini-stack/telegram-command-wire.py",
+          "tests/integration/mini-stack/upgrade-all-roundtrip.sh"
         ],
         "tests/integration/mini-stack/test-boot-health-proxy.sh": [
           "tests/integration/mini-stack/boot-health-front-proxy.py",
@@ -8026,7 +8032,8 @@
         "tests/integration/mini-stack/telegram-command-wire.py",
         "tests/integration/mini-stack/test-boot-health-proxy.sh",
         "tests/integration/mini-stack/test-real-wallets.sh",
-        "tests/integration/mini-stack/test-wallet-socks.sh"
+        "tests/integration/mini-stack/test-wallet-socks.sh",
+        "tests/integration/mini-stack/upgrade-all-roundtrip.sh"
       ],
       "workflow": "integration-mini-stack.yml"
     },
