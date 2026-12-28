@@ -28,7 +28,7 @@ _failover_aggregates_json() {
         def hs: capture("^(?<v>[0-9.]+) (?<u>[kMG]?)H/s$") | (.v | tonumber) * ({"": 1, "k": 1e3, "M": 1e6, "G": 1e9}[.u]);
         def live: if .telemetry_live != null then .telemetry_live elif (.proxy_h60 // 0) != 0 then .proxy_h60 elif .proxy_connections == 0 then 0 else (.proxy_h15 // 0) end;
         [.workers[]? | select(.status == "online" and ((.mining.state // "unknown") | IN("on_backup", "not_connected") | not))] as $here
-        | ($here | all(.telemetry_live == null or (.telemetry_live == .telemetry_h10 and .proxy_connections == 1 and ((.rigforge.stale // false) | not)))) as $sources
+        | ($here | all(.telemetry_live == null or (.telemetry_live == .telemetry_h10 and (.proxy_connections // 1) == 1 and ((.rigforge.stale // false) | not)))) as $sources
         | ([$here[] | select(.telemetry_live != null) | .ip]) as $read
         | (($here | map(select(.proxy_connections != 0 or (.ip | IN($read[]) | not)) | live) | add) // 0) as $expected
         | (.hashrate.total | hs) as $total

@@ -68,6 +68,7 @@ check "a reading counted on the old row too is refused" refused _failover_aggreg
 check "a row that lost its connection counts its 1m rate beside another rig's reading" 0 _failover_aggregates_json "$(state 2 "21.00 kH/s" "" "$(row other online mining_here 9000 6000 null null false 0 192.0.2.11)" "$live_rig")"
 check "a row that lost its connection never counts its 10-minute rate" 0 _failover_aggregates_json "$(state 1 "0.00 H/s" "" "$(row old online mining_here 9000 0 null null false 0)")"
 check "a connected rig between shares counts its 10-minute rate" 0 _failover_aggregates_json "$(state 1 "9.00 kH/s" "" "$(row slow online mining_here 9000 0 null)")"
+check "a reading on a row whose connection count is unknown passes" 0 _failover_aggregates_json "$(state 1 "15.00 kH/s" "" "$(row rig1 online mining_here 5000 50000 15000 15000 false null)")"
 check "one rig's reading for a name with two connections is refused" refused _failover_aggregates_json "$(state 1 "15.00 kH/s" "" "$(row shared online mining_here 17000 17000 15000 15000 false 2)")"
 check "a moved rig's live rate stays out of the total" 0 _failover_aggregates_json "$(state 1 "1.90 kH/s" "" "$(row rig1 online on_backup 0 0 9000 9000)" "$(row rig2 online mining_here 2000 1900 2100)")"
 check "malformed totals are refused" refused _failover_aggregates_json '{"proxy_workers":1,"hashrate":{"total":"n/a"},"workers":[]}'
