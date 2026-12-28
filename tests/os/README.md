@@ -60,6 +60,37 @@ payout address. A scratch guest cannot hold a synced chain, so recovery is judge
 Exit 77 (monerod never has peers) is a counted `missing` skip. The phase takes about two and a half hours, capped at 208 minutes after provisioning: submit it with `--timeout-minutes 240`.
 `selftest-monerod-redial.sh` exercises the wrapper and the guest's peer parsing without a guest.
 
+The opt-in `monerod-powercut` phase (#4765, for #2773) provisions a local-node guest and cuts its power with `virsh destroy`
+while the stack is live and nothing has been flushed: it never runs `sync` first, unlike the M10 leg. Scenario 1 makes 12
+cuts at offsets of 0, 1, 3, 8, 15 and 30 s, then 0, 1, 3, 8, 15 and 60 s, counted from monerod's container `StartedAt`
+in the boot being cut. Before each timed cut the phase runs `podman restart -t 0 monerod`, so every offset is
+measured from a fresh container start, including the first cut and the cuts after a recovery (the 30 and 60 s cuts land while it syncs). Each cut logs the observed offset. After each cut every
+container that ran before the first cut must return within 420 s, monerod must answer `get_info` within a further 180 s
+and must have at most three container `died` events in that boot. The dashboard's sync gate (#35) holds p2pool and
+xmrig-proxy stopped while monerod syncs, so either one also counts as returned when it started in that boot and then
+stopped with exit 0, 137 or 143. Scenario 2 cuts again 5, 20 and 60 s into each of the next three boots and then
+holds the last boot to the same bounds. Scenario 3 repeats the first six cuts with `db-sync-mode=fast` for this guest only.
+The appliance runs monerod under compose, so each boot it bind-mounts a fast-mode copy of the config template over the
+template file the container mounts and restarts monerod; the mount lives in `/run`, so it vanishes with each cut and is
+re-applied, and the last step unmounts it. If the guest does not render `db-sync-mode=fast`, the log says why and a counted
+`missing` skip records it. Scenario 3 prints one informational line and never fails the phase: not reproduced (every cut recovered, or monerod
+answered `get_info` but died too often, which the line then says), reproduced (monerod did not return or did not answer
+`get_info`, and it has a readable exit code other than 78 from that boot) or not determined (another check failed,
+monerod has no such exit code, as when it hangs or never started, or the exit is the LAN-only guard's 78), with the
+failed check, that exit code and monerod's error line. The exit code is the one of the newest `died` event in that boot.
+Without such an event it comes from one `podman inspect` of a stopped container that started in that boot. The error
+line is monerod's last error-level line or a later entrypoint message, and a warning only when there is neither. Scenario 4 fills the data volume to a 64 MiB margin, cuts once and prints the
+monerod evidence block; it is informational too, removes its fill file afterwards and is skipped with a logged reason
+when monerod does not answer `get_info` before the fill. Scenarios 3 and 4 start only within
+90 and 120 minutes of the phase start and scenario 3 makes no new cut after 140 minutes; scenarios 1 and 2 have no budget
+check, so submit the phase with `--timeout-minutes 240`. A failure prints the `--- monerod evidence (#2471) ---` block
+plus monerod's error from `podman inspect`, the first `died` event of the boot, the `findmnt` options of the data mount
+and the exit code found as in scenario 3; exit 78 is reported as the LAN-only guard (#2749), not as this bug. `monerod-powercut-verdict.sh` holds
+the offsets, bounds and verdicts, and `selftest-monerod-powercut.sh` covers them and the phase wrapper without a guest.
+A `virsh destroy` loses only the guest's page cache: writes the guest already sent to its virtual disk survive on the
+host. A KVM cut is therefore gentler than a real power loss, which can also drop the drive's write cache, so a clean
+result does not cover that case. The phase changes no product code or configuration.
+
 The opt-in `tor-heal` phase provisions a local-node guest and faults only that guest's Tor.
 It retains the production timers: 90 minutes with auto-heal disabled, then up to 95 minutes
 with it enabled. It requires the first-round diagnosis within 25 minutes, a host recovery
@@ -422,7 +453,25 @@ the host's `/etc`.
   bound as the disk rig's check (`rig-update-channel-check.sh`), and requires Tor stopped
   afterwards. The two
   rig-id rows require the 32-hex `rig_id` read before the update to be the one read after it and
-  on the second boot.
+  on the second boot. Three legs follow it (#4544), all through
+  the verb. `rigmedia-refusal-leg.sh` offers seven bad releases (corrupted signature, foreign
+  `compatible`, older bundle, older release, equal bundle, equal release, release above
+  `--max-version`) and requires the same slot, boot and marker, nothing staged, the rig mining
+  and `rig-update.json` at `refused` with the reason; the bundles are tiny, signed with the dev
+  chain on the bench host. `rigmedia-fallback-leg.sh` builds a bundle stamped one patch newer
+  from `git archive HEAD` whose `xmrig.service` drop-in fails `ExecStartPre` after 75 s (long
+  enough to read the new slot before it reboots), installs it, and
+  requires the bootloader to return the rig to the old slot, `rolled_back` in `rig-update.json`,
+  the failed slot marked bad, mining and a second boot on the old slot. `rigmedia-revoke-leg.sh`
+  posts `POST /release` with the master token and requires `401` for the old token on the read
+  and control routes, `200` for the new token on the feed and mining to continue; it is a counted
+  `missing` skip while the baked RigForge has no such call (rigforge#681), and a bench job that
+  must run it passes `options.rigforge_ref` for a RigForge commit that has it. A probe for the call
+  that gets no answer or cannot read the control server fails the leg. The leg covers the rig-side
+  call only; Remove rig on the coordinator does not make it yet (pithead#4016). The verdicts are
+  pinned by `selftest-rigmedia-refusal-verdict.sh`, and the three legs, the fallback wait and
+  the refusal and fallback cleanup on failure by `selftest-rigmedia-legs.sh`; the revoke leg
+  runs last and re-keys the throwaway rig, so it restores nothing.
 - **media** — the physical-presence configuration channel (#786 sub-issue D): provisions via the
   ESP pre-seed path, then attaches a second removable stick carrying a changed `config.json` and
   reboots. The wallet the stick changes to is the named throwaway `MEDIA_WALLET_ALT` — the same
