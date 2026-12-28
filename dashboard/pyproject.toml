@@ -30,7 +30,6 @@ test = [
   "pytest-aiohttp>=1.0",
   # diff-cover (#286): patch-coverage gate — new/changed lines must be >=90% covered.
   "diff-cover>=10.5.0",
-  # hypothesis (#284): property-based tests asserting invariants on the money/numeric logic.
   "hypothesis>=6.165.9",
 ]
 dev = ["ruff==0.17.8", "pre-commit>=4.6.2"]
