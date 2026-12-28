@@ -245,7 +245,10 @@ the host's `/etc`.
   The served marker is read with the dashboard login, because a provisioned dashboard answers 401
   without it. `selftest-fresh-slot-reset.sh` covers the verdicts, a truncated read, a stalled
   reset, a late fallback, the wrong slot, a second reboot, a late commit, the wrong bundle, an
-  unreadable marker, a silent dashboard and the text of failure rows. Without leg F the phase ran
+  unreadable marker, a silent or late dashboard and the text of failure rows.
+  `selftest-update-healthgate-leg.sh` drives leg 5's failure rows with hostile guest replies.
+  `selftest-guest-read-bounds.sh` runs the shared boot id, lease and domain state reads against a
+  `virsh` that never returns and answers that are not a boot id. Without leg F the phase ran
   about 143 minutes on the bench, so with it the phase passes the 150-minute default: submit `update` to bench-ci with `--timeout-minutes 240`.
 - **install** — first submit RigForge with a blank internal disk, acknowledge its card and boot
   from that disk alone. Poll for the same token in the installed rig and miner configurations,

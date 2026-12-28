@@ -137,7 +137,7 @@ date() { printf '%s' "$SECONDS"; }
 curl() {
     printf '%s\n' "$*" >>"$scratch/argv"
     [ "$1" = --config ] && [ "$(cat "$2")" = "user = \"$DASH_USER:$DASH_PASS\"" ] || return 22
-    [ "$served" != down ] || return 7
+    [ "$served" != down ] && [ "$SECONDS" -ge "$(($(cat "$scratch/resets") + served_after))" ] || return 7
     printf '%s' "$served"
 }
 cat >"$scratch/bin/virsh" <<'STUB'
@@ -148,7 +148,14 @@ domifaddr) echo "vnet0 mac ipv4 $LEASE/24" ;;
 esac
 STUB
 PATH="$scratch/bin:$PATH"
-served=v2 dhcp_wait=0 commit_after="" console=''
+served=v2 served_after=0 dhcp_wait=0 commit_after="" commit_answered="" console=''
+eval "_read$(declare -f _fresh_slot_probe)"
+_fresh_slot_probe() {
+    local read_rc=0
+    _read_fresh_slot_probe "$@" || read_rc=$?
+    [ -z "$commit_answered" ] || [ "$probe_status" != "$fell_back" ] || SECONDS=$(($(cat "$scratch/resets") + commit_answered))
+    return "$read_rc"
+}
 export LEASE=$ip
 run_leg() {
     printf '%s\n' "$@" >"$scratch/reads"
@@ -199,7 +206,19 @@ green 'a commit 1700 seconds after the reset, behind a delayed reconnect'
 commit_after=1810
 run_leg "$start" "$window" down down down down "$(at "$new" v2 "$falling")"
 red_with 'within 30 minutes of the reset pithead-boot did not leave' 'a delayed reconnect pushes the commit past 30 minutes from the reset'
-dhcp_wait=0 commit_after=""
+commit_after=1700 served_after=1750
+run_leg "$start" "$window" down down down down "$(at "$new" v2 "$falling")"
+green 'a dashboard that first serves 1750 seconds after the reset'
+served_after=1810
+run_leg "$start" "$window" down down down down "$(at "$new" v2 "$falling")"
+red_with 'within 5 minutes of the commit and 30 minutes of the reset' 'the commit lands inside 30 minutes of the reset and the dashboard answers only after them'
+commit_after="" served_after=500
+run_leg "$start" "$window" "$(at "$new" v2 "$fell_back")"
+red_with 'within 5 minutes of the commit and 30 minutes of the reset' 'the dashboard answers more than 5 minutes after an early commit'
+commit_after=1700 served_after=0 commit_answered=1801
+run_leg "$start" "$window" down down down down "$(at "$new" v2 "$falling")"
+red_with 'within 30 minutes of the reset pithead-boot did not leave' 'the read that shows the commit returns after 30 minutes'
+dhcp_wait=0 commit_after="" commit_answered=""
 run_leg "$(at "$old" v2 "$falling")" "$window" "$(at "$new" v2 "$fell_back")"
 red_with 'does not boot a committed slot selected for the next boot' 'the current slot is not committed before the install'
 [ ! -s "$scratch/staged" ] || fail 'a bundle was staged over the only good slot'
