@@ -49,7 +49,6 @@
 #           on-disk state meets new code for real (#2056). Not run by --phase all: it needs
 #           $PITHEAD_OLD_IMAGE, which only a job that asked for it carries.
 #   all     every phase above except crossupdate, in that order — media, fault and reset included
-#           since #1064; rigmedia added since #2069; image-upgrade added for #2057; stack since #2062; rigkeep since #3995
 #   stack   the DIY gate (tests/integration/run.sh) against a remote-node guest (#2062, § J):
 #           a non-destructive --check, then --lifecycle --fault-injection --hardening
 #           --auth-fail-closed on remote-main-secure-tari. A bench with no reserved node is a
