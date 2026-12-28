@@ -26,6 +26,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   starting the kept previous directory by hand) needs that rescan too.
   The release that carries this pin must declare a data migration (`PITHEAD_DATA_MIGRATION=true`) in
   its appliance bundle.
+- The appliance's Docker Compose moves to v5.8.0, still with containerd v2.4.4.
 
 ### Fixed
 
@@ -36,6 +37,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - Stopping the Tari payout wallet no longer has to end in SIGKILL: its container drops every
   capability and lacked `KILL`, so its init could not pass the stop signal to the wallet. Compose
   and the Quadlet unit now keep it (#2919).
+- On an appliance with the log-only host egress audit table not loaded, `pithead doctor` now says to
+  restart the machine, and `./pithead up` loads the table from the egress map in the image when the
+  install directory has none (#4955).
 - The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
 - The support bundle and the dashboard's service logs now also hide what follows `NAME=` when the name ends in an upper-case credential word, as in `MINOTARI_WALLET_VIEW_PRIVATE_KEY=…` or `MONERO_RPC_PASSWORD=…` (#4888).
 - The appliance no longer stays down when the rebuild of a damaged container image store is interrupted: the store is moved aside before it is deleted, and a store that is missing layer directories is rebuilt too (#5026).
