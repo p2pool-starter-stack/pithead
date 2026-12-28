@@ -17,7 +17,8 @@ The workflow for contributing bug fixes, docs changes, and features.
 The dashboard uses [uv](https://docs.astral.sh/uv/) for dependency management; a hashed
 `uv.lock` pins every transitive dependency for reproducible installs. Its Python tooling
 ([`ruff`](https://docs.astral.sh/ruff/) lint + format, [`pre-commit`](https://pre-commit.com/))
-lives in the `dev` extra. Install uv, then from the repo root:
+lives in the `dev` extra. `ruff` is pinned to one version, not a floor, so local, `pre-commit`
+and CI runs report the same lint results. Install uv, then from the repo root:
 
 ```bash
 uv sync --project dashboard --extra dev    # deps + tooling into dashboard/.venv, from the lock
@@ -298,8 +299,9 @@ moves.
 
 - A PR into `develop` merges on green required checks plus a review of its head
   SHA by a session that did not author it, human-driven or automated; see [AI workflow](docs/dev/ai-workflow.md#review-and-handoff). The
-  merge is a squash, and only the owner's account performs it. Two merges are not
-  squashed: a forward merge into a `develop-v*` line, and folding a line back into `develop`;
+  merge is a squash, and only the owner's account performs it. Three merges are not
+  squashed: a forward merge into a `develop-v*` line, folding a line back into `develop`, and
+  merging a [release cut beside `develop`](docs/dev/releasing.md#cutting-a-release-beside-develop);
   see [Releasing](docs/dev/releasing.md#forward-merges-into-release-line-branches). A PR into
   `main` also needs the [code owner](.github/CODEOWNERS).
 

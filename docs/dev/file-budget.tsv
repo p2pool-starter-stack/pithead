@@ -6,6 +6,7 @@ dashboard/mining_dashboard/config/config.py	689
 dashboard/mining_dashboard/service/control_service.py	414
 dashboard/mining_dashboard/service/data_helpers.py	430
 dashboard/mining_dashboard/service/data_service.py	635
+dashboard/mining_dashboard/service/mining_store.py	429
 dashboard/mining_dashboard/service/notify/alert_edges.py	453
 dashboard/mining_dashboard/service/notify/alert_service.py	518
 dashboard/mining_dashboard/service/notify/telegram_formatters.py	501
@@ -42,10 +43,9 @@ dashboard/tests/web/views/test_infra_views.py	580
 dashboard/tests/web/views/test_views.py	750
 docs/tools/recovery-config-builder.html	424
 lib/pithead/12-firstboot-wizard.sh	426
-lib/pithead/14-local-miner.sh	410
 lib/pithead/21-doctor-stack-checks.sh	413
 lib/pithead/28-parse-and-validate-config.sh	464
-lib/pithead/33-render-env.sh	481
+lib/pithead/33-render-env.sh	480
 lib/pithead/36-quadlet-units.sh	418
 lib/pithead/48-os-update-verbs.sh	404
 scripts/build-pithead-selftest.sh	416
@@ -57,7 +57,7 @@ tests/integration/fakes/test_contract.py	437
 tests/integration/lib.sh	686
 tests/integration/lib/live-upgrade-support.sh	413
 tests/integration/lib/run-lifecycle.sh	418
-tests/integration/lib/wallet-fixture.py	442
+tests/integration/lib/wallet-fixture.py	440
 tests/integration/selftest/selftest-abort-traps.sh	408
 tests/integration/selftest/selftest-e2e-phases.sh	501
 tests/integration/selftest/selftest-lifecycle-miners.sh	424
@@ -91,8 +91,10 @@ tests/stack/doctor/test-doctor.sh	470
 tests/stack/firewall/tor-egress-enforcement.sh	444
 tests/stack/standalone/test_compose.sh	462
 tests/stack/test-backup.sh	476
+tests/stack/test-cli-restore-hardening.sh	456
 tests/stack/test-cli.sh	410
 tests/stack/test-config.sh	705
 tests/stack/test-monero-tari.sh	545
 tests/stack/test-rig-worker.sh	616
+tests/stack/test-tor-egress-check.sh	406
 tests/stack/test-tor-network.sh	776

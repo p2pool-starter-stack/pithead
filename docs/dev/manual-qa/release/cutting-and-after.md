@@ -101,9 +101,10 @@ The [Run sheet](../README.md#run-sheet) runs 12.1–12.3 ([Upgrade from the dash
 
 1. Run the post-publish smoke against the published tag, including the upgrade path from the previous release on a box that actually runs it.
 2. Confirm `main` fast-forwarded to the tag — `release.sh` does this at publish. If the push was refused, run the command it printed by hand.
-3. Sync `develop` → the integration branch, so the next cut does not diverge.
-4. Record the per-[rig](../README.md#glossary) performance baselines you actually re-tagged (see [RELEASING.md in RigForge](https://github.com/p2pool-starter-stack/rigforge/blob/main/RELEASING.md)).
-5. Reset the rigs' checkouts afterwards — a dirty checkout aborts the next tag deploy.
+3. Raise `VERSION` on `develop` to the next patch ([the rule](../../releasing.md#single-source-of-truth)). Do it after the smoke, which reads the checkout's `VERSION` when you name no version, and before the next step.
+4. Sync `develop` → the integration branch, so the next cut does not diverge.
+5. Record the per-[rig](../README.md#glossary) performance baselines you actually re-tagged (see [RELEASING.md in RigForge](https://github.com/p2pool-starter-stack/rigforge/blob/main/RELEASING.md)).
+6. Reset the rigs' checkouts afterwards — a dirty checkout aborts the next tag deploy.
 
 ## Watch the operator experience, not just the asserts
 

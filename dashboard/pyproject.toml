@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mining-dashboard"
-version = "2.0.4"
+version = "2.0.6"
 description = "Monitoring dashboard and XvB switching engine for Pithead"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -30,12 +30,9 @@ test = [
   "pytest-aiohttp>=1.0",
   # diff-cover (#286): patch-coverage gate — new/changed lines must be >=90% covered.
   "diff-cover>=10.5.0",
-  # hypothesis (#284): property-based tests asserting invariants on the money/numeric logic.
   "hypothesis>=6.165.9",
 ]
-# Developer tooling (Wave 7, #280). Pinned so local, pre-commit, and CI all run the SAME ruff
-# — lint output is version-sensitive, so a floor would let CI and a contributor disagree.
-dev = ["ruff==0.17.6", "pre-commit>=4.6.2"]
+dev = ["ruff==0.17.8", "pre-commit>=4.6.2"]
 
 [tool.setuptools.packages.find]
 include = ["mining_dashboard*"]
