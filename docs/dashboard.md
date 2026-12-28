@@ -980,7 +980,9 @@ receipts and cursor. Dashboard totals, chart markers, Telegram earnings and comp
 markers use only the current wallet. Equivalent Tari address encodings share one identity.
 
 On upgrade, receipts saved without a wallet identity remain in the database under `unknown`.
-They do not contribute to current totals or scan progress. The first scan for each wallet
+They do not contribute to current totals or scan progress, and the **Confirmed on-chain** block
+says how many older payouts are stored but not shown, since they cannot be proven to belong to
+the current wallet. The first scan for each wallet
 starts from height zero and records the receipts it finds under that wallet's identity;
 rediscovered legacy receipts can therefore trigger confirmation alerts again. No receipts
 are assigned to a wallet merely because it is configured during the upgrade.
@@ -1383,7 +1385,8 @@ The flow mirrors the CLI's `apply`:
    error message; nothing is applied. The host validates and stages from one private copy of the
    claimed request, so a writer holding the original spool file open cannot change it mid-preview.
    Sensitive changes also show complete old and new non-secret
-   values; secret values remain masked.
+   values; secret values remain masked. A changed Tari explorer URL is named without its value,
+   and so is a worker API auth setting unless both values are `none`, `name` or `token`.
    A preview belongs to the config it was made against: if another tab or `./pithead apply`
    changes the config before you confirm, the commit is rejected with "preview again" and nothing
    is written, so a stale preview never overwrites the newer change

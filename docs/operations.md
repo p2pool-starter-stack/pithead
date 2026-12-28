@@ -356,7 +356,8 @@ on, and remove them when it is off:
 
 The unit names are global to the host, so removal is ownership-checked: a checkout with the flag
 off only removes units whose `ExecStart` points at itself, comparing physical paths so the
-`current` symlink and the versioned directory it targets count as the same checkout. Another
+`current` symlink and the versioned directory it targets count as the same checkout. A path unit left
+without its service is removed unless it watches another checkout's requests. Another
 checkout on the same box (an e2e harness, a bundle smoke test) therefore cannot delete the live
 stack's runner and strand its queued requests. That physical-path comparison also decides whether
 `apply` needs to touch the runner at all: an `apply` whose config did not change re-provisions
@@ -373,7 +374,8 @@ the stack (a commit, a lifecycle verb, an upgrade) takes the lock inside its own
 shell command. If one is in flight when `apply` re-provisions, it is waiting for the lock `apply`
 holds, so the 30-second wait runs out, `apply` finishes, and the request then runs. None of these
 calls stops a runner that is working a request: on systemd 255 the running service finishes and
-writes its result. A request still sitting in `requests/` is
+writes its result. Only [`uninstall`](#what-uninstall-removes) stops one, after the same 30 seconds.
+A request still sitting in `requests/` is
 untouched, and `pithead-control.path` fires for it as soon as the path unit is enabled again.
 A first install, and the `pithead render` that runs on every appliance boot, have no runner to
 drain and take no lock.
@@ -643,13 +645,22 @@ want it gone.
 | item | what |
 |---|---|
 | containers + networks | the `pithead` compose project, `mining_net`, `proxy_net` |
-| images | every ref from `docker compose config --images` |
+| images | every ref from `docker compose config --images`; an image another container still uses stays |
 | named volumes | `caddy_data`, `wallet_data`, `tari_wallet_db` — pithead's, not yours: the wallet volumes are view-only wallets that rebuild from the view keys in the kept `config.json`, and `caddy_data` is ACME state Caddy re-issues. On startup, `tari-wallet` repairs a root-owned volume before running as uid 1000. Uninstall removes the Tari wallet volume even when its payout profile is disabled, after checking its Compose ownership labels. If Docker cannot list, inspect, or remove that volume, uninstall stops before deleting `.env` so the operator can retry. |
-| systemd units | `pithead-control.path` / `.service`, this checkout's only |
+| systemd units | `pithead-control.path` / `.service` and `pithead-egress-sync.path` / `.service`, this checkout's only; the firewall boot services and check timers. Each unit is stopped and its failed state cleared before its file is deleted, then systemd is reloaded and must hold no record of it. Another checkout's runner, sync and check units are preserved. When a unit cannot be removed, uninstall names it, stops before deleting the rendered files and derived state below, so `.env` and both view-key files stay, and returns non-zero without printing “Uninstalled.”. A unit that could not be stopped or deleted keeps its file, and a second `./pithead uninstall` retries it. When the reload or the record check failed, the file is already gone and a second run does not check that unit again: run `sudo systemctl daemon-reload` and look at `systemctl list-units --all 'pithead-*'` first. |
 | firewall | the Tor-egress rules this checkout installed, and their `pithead-egress.service` boot unit; the LAN-only source rule, its `pithead-lan-guard.service` boot unit, `pithead-lan-hold.service`, and `pithead-lan.timer` check |
 | rendered files | `.env`, `Caddyfile`, `build/tari/config.toml`, `.pithead-first-run-done` |
 | derived state dirs | `data/control/` (control spool + audit trail), `data/clearnet-state/`, `data/caddy-logs/`, `data/proxy-tls/` (the stratum TLS keypair), `data/tari-wallet-secret.env` (the Tari view-key secret), and `data/monero-view-key.secret` (the Monero view key) — each removed individually by path, never `rm -rf data/` |
 | version symlink | `<parent>/current`, only when it points at this checkout |
+
+A running LAN check is never stopped: `uninstall` waits up to three minutes for it to finish, so its
+emergency stop of LAN-publishing nodes still lands, and removes the pair only once those nodes are
+confirmed stopped. The control runner gets 30 seconds to finish a request it has already claimed. A
+request still running after that is stopped and may leave no result.
+
+`systemctl list-units --all` can show a removed unit as `not-found inactive dead` while another
+installed unit orders itself against it, as `pithead-lan-guard.service` does with
+`pithead-egress.service`. That line holds no state, and `uninstall` does not count it as a record.
 
 **Kept — yours, never touched:** the Monero, Tari, P2Pool, Tor, and dashboard data dirs;
 `config.json`; `backups/`.
@@ -1154,6 +1165,15 @@ heal outage above; two control-port readings a minute apart that both show no es
 or 64 or more pending circuits; or the bootstrap observations above (95% at `circuit_create`, no
 established circuit, the same Tor instance, three minutes apart). It uses sudo for read-only access to Tor-owned state
 and identity keys.
+
+Tor runs with `AvoidDiskWrites 1` ([#4445](https://github.com/p2pool-starter-stack/pithead/issues/4445)), so the
+`state` file that `tor-recover`, `doctor`, the dashboard's history observation and the support bundle's guard snapshot
+read can lag the running Tor. Tor 0.4.9 repairs a saturated circuit-build history itself. A repair made when Tor loads the file is
+written shortly after the start. A repair made while Tor runs is written within an hour instead of at once, and a guard
+change within 10 minutes instead of 30 seconds; until then the file can still read saturated. A clean Tor stop always
+writes the current state, and `tor-recover apply` reads the file again after stopping Tor. If a history that read
+saturated no longer does, `apply` keeps the state, starts Tor again and reports failure; that attempt starts the
+six-hour cooldown.
 
 `./pithead tor-recover apply` rechecks the evidence under the mutation lock, verifies onion
 identity keys, backs up only Tor's `state`, and restarts Tor. It re-dials a running local Monero
