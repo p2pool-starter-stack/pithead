@@ -91,7 +91,6 @@ hn_run() {
             printf 'kernel=%s static=%s calls=%s\n' "$(hostname)" "$(hostnamectl --static)" "$(wc -l <calls)"
             ;;
         apply | dry | dryshow | render | setup)
-            # Drive the real verb's ordering; replace only unrelated services and I/O.
             for f in require_env ensure_onion_password parse_and_validate_config load_preserved_state \
                 ensure_directories mutation_lock_acquire mutation_lock_release provision_node_onions \
                 inject_service_configs provision_control_runner provision_onion_client_auth \
