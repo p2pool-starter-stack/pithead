@@ -11,6 +11,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ## [Unreleased]
 
+### Changed
+
+- The appliance's Docker Compose moves to v5.8.0, still with containerd v2.4.4.
+
 ### Fixed
 
 - The appliance's Podman events go to a file (`events_logger = "file"`) instead of the journal, so
