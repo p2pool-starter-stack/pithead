@@ -166,16 +166,12 @@ rm -f "$CR/fail-bin/mv"
 printf 'EXISTING-ENV\n' >"$BK/.env"
 printf 'EXISTING-CADDY\n' >"$BK/Caddyfile"
 rm -f "$BK/config.json"
-mkdir "$CR/fail-bin2"
-printf '#!/usr/bin/env bash\n[ "${!#}" != "$FAIL_COPY_DEST" ] || exit 1\nexec /bin/cp "$@"\n' >"$CR/fail-bin2/cp"
-chmod +x "$CR/fail-bin2/cp"
-out="$(cd "$BK" && FAIL_COPY_DEST="$BK/data/dashboard/" PATH="$CR/fail-bin2:$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
+out="$(cd "$BK" && FAIL_COPY_DEST="$BK/data/dashboard/" PATH="$CR/fail-bin:$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
 assert_rc "failed data copy with missing config.json exits 1" "$?" 1
 assert_not_contains "missing config.json is not restored on failure" "$(test -f "$BK/config.json" && echo yes)" yes
 assert_eq "existing .env survives put-back" "$(cat "$BK/.env")" EXISTING-ENV
 assert_eq "existing Caddyfile survives put-back" "$(cat "$BK/Caddyfile")" EXISTING-CADDY
 assert_eq "rollback of added file leaves no .restore-old copy" "$(find "$BK" -maxdepth 1 -name 'config.json.restore-old.*')" ""
-rm -f "$CR/fail-bin2/cp"
 
 cp "$CR/pre-config" "$BK/config.json"
 mkdir "$CR/fail-bin3"
@@ -226,6 +222,7 @@ cr_restore_with_signals() {
 
 cr_assert_put_back() {
     assert_not_contains "an interrupted put-back reports no false failure" "$out" "could not put"
+    assert_contains "a restore that ends after it starts replacing files says so" "$out" "Restore did not finish and is not complete. Run restore again."
     assert_eq "an interrupted put-back still restores the config" "$(cat "$BK/config.json")" "$(cat "$CR/pre-config")"
     assert_eq "an interrupted put-back still restores the env" "$(cat "$BK/.env")" SIG-PRE-ENV
     assert_eq "an interrupted put-back still restores the Caddyfile" "$(cat "$BK/Caddyfile")" SIG-PRE-CADDY
@@ -275,6 +272,7 @@ cr_restore_signalled_early() {
 }
 
 cr_assert_untouched() {
+    assert_not_contains "a signal before the commit does not claim an unfinished restore" "$out" "Restore did not finish"
     assert_eq "a signal before the commit leaves the live config" "$(cat "$BK/config.json")" "$(cat "$CR/pre-config")"
     assert_eq "a signal before the commit leaves the live env" "$(cat "$BK/.env")" EARLY-ENV
     assert_eq "a signal before the commit leaves the live Caddyfile" "$(cat "$BK/Caddyfile")" EARLY-CADDY
@@ -454,30 +452,5 @@ cr_archive "$CR/malformed-preserved.tar.gz"
 out="$(cd "$BK" && PATH="$BK/bin:$PATH" ./pithead restore -y "$CR/malformed-preserved.tar.gz" 2>&1)"
 assert_rc "restore rejects malformed preserved-secret values" "$?" 1
 assert_eq "malformed preserved-secret refusal leaves live env untouched" "$(cat "$BK/.env")" LIVE-ENV
-
-printf 'LIVE-ENV-LOOKUP\n' >"$BK/.env"
-printf 'LIVE-CADDY-LOOKUP\n' >"$BK/Caddyfile"
-out="$(cd "$BK" && env -u SUDO_USER USER=no-such-operator-4990 PATH="$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
-assert_rc "unresolvable operator ownership refuses the restore" "$?" 1
-assert_contains "unresolvable operator ownership names the refusal" "$out" "could not resolve the invoking operator's ownership"
-assert_not_contains "unresolvable operator ownership does not claim an unfinished restore" "$out" "Restore did not finish"
-assert_eq "unresolvable operator ownership leaves live env untouched" "$(cat "$BK/.env")" LIVE-ENV-LOOKUP
-assert_eq "unresolvable operator ownership leaves live Caddyfile untouched" "$(cat "$BK/Caddyfile")" LIVE-CADDY-LOOKUP
-
-mkdir "$CR/sig-bin"
-cat >"$CR/sig-bin/sudo" <<'EOF'
-#!/usr/bin/env bash
-if [ "$1" = cp ] && [ "$3" = --remove-destination ] && [ ! -f "$CR_SIG_MARKER" ]; then
-    : >"$CR_SIG_MARKER"
-    kill -TERM "$PPID" || true
-fi
-exec "$CR_SIG_BK/bin/sudo" "$@"
-EOF
-chmod +x "$CR/sig-bin/sudo"
-out="$(cd "$BK" && CR_SIG_MARKER="$CR/sig-killed" CR_SIG_BK="$BK" PATH="$CR/sig-bin:$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
-assert_rc "signal during the first data copy ends restore" "$?" 143
-assert_contains "signal after commit starts says restore did not finish" "$out" "Restore did not finish"
-assert_contains "signal after commit starts says to run restore again" "$out" "Run restore again."
-assert_eq "signal shim actually fired during the data copy" "$(test -f "$CR/sig-killed" && echo yes)" yes
 unset -f cr_archive
 unset CR ROOTS CR_ARCHIVE CR_DASH_FP CR_DASH_HASH CR_KEPT CR_REHASH out

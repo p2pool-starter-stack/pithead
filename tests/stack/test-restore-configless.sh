@@ -160,6 +160,11 @@ rm -f "$BK"/backups/*.enc
 assert_rc "default recovery fixture creates an encrypted backup" "$?" 0
 RCF_DEFAULT=$(find "$BK/backups" -name '*.enc' -print -quit)
 rm -f "$BK/config.json" "$BK/.env" "$BK/Caddyfile"
+out=$(cd "$BK" && env -u SUDO_USER USER=no-such-operator-4990 PITHEAD_BACKUP_PASSPHRASE='reset recovery fixture' PATH="$BK/bin:$PATH" ./pithead restore -y "$RCF_DEFAULT" 2>&1)
+assert_rc "restore refuses an operator account that does not exist" "$?" 1
+assert_contains "missing operator account names the refusal" "$out" "could not resolve the invoking operator's ownership"
+assert_not_contains "missing operator account does not claim an unfinished restore" "$out" "Restore did not finish"
+assert_eq "missing operator account writes no config" "$([ -e "$BK/config.json" ] || echo absent)" absent
 out=$(cd "$BK" && PITHEAD_BACKUP_PASSPHRASE='reset recovery fixture' PATH="$BK/bin:$PATH" ./pithead restore -y "$RCF_DEFAULT" 2>&1)
 assert_rc "fresh default-path restore needs no configuration or reset record" "$?" 0
 assert_eq "fresh default restore preserves dashboard data" "$(cat "$BK/data/dashboard/dashboard.db")" DBDATA-ORIG
