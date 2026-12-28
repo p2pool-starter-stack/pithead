@@ -26,7 +26,7 @@ function healthy(ui) {
   };
   ui.state.sync.monero.state = "done";
   ui.state.syncing = false;
-  ui.state.workers = [{ name: "rig-alpha", status: "online", h60: 1500 }];
+  ui.state.workers = [{ name: "rig-alpha", status: "online", rate_1m: 1500, rate_10m: 1450 }];
   ui.state.chart = {
     p2pool: [
       { x: now - 3600000, y: 1500 },
