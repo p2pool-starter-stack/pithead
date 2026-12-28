@@ -252,7 +252,6 @@ assert_running_state() {
                 "$(rx "docker exec $svc awk '/^backend docker-events/ {b = 1; next} /^(backend|frontend)/ {b = 0} b && \$1 == \"timeout\" && \$2 == \"server\" {print \$3}' /tmp/haproxy.cfg" 2>/dev/null)" "10m"
             assert_eq "$svc log has no missing-timeouts warning (#4159)" "$(service_log_count "$svc" 'missing timeouts' 2>/dev/null)" "0"
         done
-        assert_eq "monerod log has no txpool not-found line (#4159)" "$(service_log_count monerod 'Transaction not found in pool' 2>/dev/null)" "0"
         [ "$tmode" = "local" ] && assert_eq "runtime uid of tari is 1000 (#255/#91)" "$(rx "docker exec tari id -u" 2>/dev/null)" "1000" || it_skip_leg "runtime uid of tari is 1000 (#255/#91)" "tari.mode=$tmode (#1855) — no tari container to inspect" by-design
         assert_num_ge "monerod DNS checkpoints disabled (#161)" \
             "$(rx "docker exec monerod grep -c '^disable-dns-checkpoints=1' /home/ubuntu/.bitmonero/bitmonero.conf 2>/dev/null")" 1

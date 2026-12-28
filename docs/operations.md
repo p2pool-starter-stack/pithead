@@ -1340,7 +1340,7 @@ Each row below is a decision from the log triage (#4047, #4159).
 | dashboard | `401 GET /.pithead-boot-health` | The boot gate's own request. Caddy marks it only on a loopback connection that carries the private boot capability, and the Access log view hides marked requests. Anyone else requesting that path still appears and counts as a failed login. |
 | caddy | "Caddyfile input is not formatted" | Fixed: the rendered Caddyfile is formatted as `caddy fmt` writes it. |
 | caddy | "HTTP/2 skipped because it requires TLS" on :80; UDP receive buffer | Fixed: the rendered Caddyfile serves HTTP/1.1 on plain listeners and HTTP/1.1 and HTTP/2 on TLS ones, with HTTP/3 off. Caddy no longer opens a UDP listener, so the receive-buffer warning goes away and no sysctl is needed. |
-| monerod | "Transaction not found in pool" | Hidden with `log-level=0,txpool:FATAL`. Peer-count and sync lines are not touched. |
+| monerod | "Transaction not found in pool" | Expected, and not hidden. monerod prints it when P2Pool submits a block that another P2Pool node found and the block names a transaction that is not in this node's pool. P2Pool logs `submit_block (external blob): daemon returned error: Block not accepted` at the same moment. The line belongs to monerod's core log category (`cn`), which also carries "Failed to initialize a database" and "Error opening database". Silencing the category would hide those, so the log level stays `0`. |
 | monerod | hourly "Incoming connections disabled" | Expected in Tor-only mode: the node accepts no inbound peers. It shares the `global` log category with the sync lines, so it is not filtered. |
 
 **The dashboard data looks broken and you want a clean slate.**

@@ -171,7 +171,5 @@ assert_eq "caddyfile plain :80 listener drops h2" "${cf_80# }" "protocols h1 pro
 assert_contains "caddyfile: the HTTPS redirect option stays when :80 is taken over" "$(cat "$CF/Caddyfile.true-")" "auto_https disable_redirects"
 assert_not_contains "caddyfile: plain mode never disables redirects" "$(cat "$CF/Caddyfile.false-")" "auto_https"
 
-echo "== monerod log level hides only the txpool noise (#4159) =="
-MONERO_LOG_LEVEL=$(sed -n 's/^log-level=//p' "$ROOT/build/monero/bitmonero.conf.template")
-assert_eq "monerod: level 0 plus a txpool override" "$MONERO_LOG_LEVEL" "0,txpool:FATAL"
-assert_not_contains "monerod: the global category that carries sync lines is not silenced" "$MONERO_LOG_LEVEL" "global"
+echo "== monerod keeps its core error lines (#4159) =="
+assert_eq "monerod: level 0 with no category silenced" "$(sed -n 's/^log-level=//p' "$ROOT/build/monero/bitmonero.conf.template")" "0"

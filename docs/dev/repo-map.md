@@ -468,7 +468,7 @@ a `date` stub steps the filter's clock across the one-minute limit, and a second
 arrives while the filter drains. `ENTRYPOINT_RUN_DIR` moves the entrypoint's fifo and `.proc`
 link out of `/tmp`; `tests/stack/lib.sh` points it into the suite's sandbox, and the images and
 Compose never set it. The e2e running-state
-battery (`tests/integration/lib/run-state.sh`) reads the socket proxies' and monerod's container
+battery (`tests/integration/lib/run-state.sh`) reads the socket proxies' container
 logs with `service_log_count`, whose control is
 `tests/integration/selftest/selftest-service-log-count.sh`.
 The offline image assertion is `tests/stack/standalone/test_tor_saturated_image.sh`,
