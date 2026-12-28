@@ -28,6 +28,15 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - The support bundle and the dashboard's service logs now also hide what follows `NAME=` when the name ends in an upper-case credential word, as in `MINOTARI_WALLET_VIEW_PRIVATE_KEY=…` or `MONERO_RPC_PASSWORD=…` (#4888).
 - The appliance no longer stays down when the rebuild of a damaged container image store is interrupted: the store is moved aside before it is deleted, and a store that is missing layer directories is rebuilt too (#5026).
 
+### Security
+
+- The apply preview and the console change list no longer print the old or new value of the proxy control
+  token, the Tari explorer URL, or a key that has no description of its own and is named for a token,
+  password, secret, auth, key, credential or cookie; they report that it changed. The worker API auth mode
+  is printed only when both values are known modes. The dashboard's review dialog and the USB-stick
+  configuration screen no longer show the Tari explorer URL or the worker API auth value, and the USB-stick
+  screen no longer shows a per-rig `api_token` (#4848).
+
 ## [2.0.5] - 2027-01-04
 
 Pithead 2.0.5 is a patch release after 2.0.4. It keeps webhook and ntfy alerts on Tor, adds a view of the
