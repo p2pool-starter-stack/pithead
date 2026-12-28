@@ -145,6 +145,10 @@ implementations byte for byte on a fixture table, on the helper protocol, and
 on every fallback path; `make test-go-payout-keys-parity` runs it, and
 `make test-go` runs the Go unit tests beside it.
 
+The default for `payout-keys` stays `bash`. A selected call still starts
+`python3` once, to check that the reference could answer in full, and then
+starts the Go binary, so it is slower than the reference.
+
 ## Testing both modes
 
 `tests/stack/lib.sh` scrubs the operator's `PITHEAD_*` variables (see the
