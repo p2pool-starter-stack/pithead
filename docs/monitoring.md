@@ -236,9 +236,9 @@ Use a **separate** check for the host timer if you want to tell "the host is up"
 
 The dashboard's data loop runs the mining guard, the healers and every alert. Container health
 comes from an inspect sweep over the read-only Docker proxy (`GET /containers/<name>/json` for each
-monitored container). The engine has no push channel the dashboard can use through that proxy, so
-the loop polls: a crash loop, an unhealthy container or a restart outside the healers shows up only
-in a fresh inspect.
+monitored container). The collector reads `RestartCount`, `Health.Status` and `StartedAt` by inspect
+and has no event subscriber, so the loop polls: a crash loop, an unhealthy container or a restart
+outside the healers shows up only in a fresh inspect.
 
 The mining guard and the alert sweep read a shared snapshot. A snapshot younger than 20 seconds is
 reused, and callers that arrive while a sweep is running wait for that sweep instead of starting

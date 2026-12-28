@@ -66,6 +66,7 @@ class TestCachedHealth:
     async def test_a_caller_mutating_its_result_leaves_the_cache_intact(self):
         session = _session(_tor_sweep("healthy"))
         with patch.object(containers.aiohttp, "ClientSession", return_value=_AsyncCM(session)):
+            await containers.get_cached_container_health()
             (await containers.get_cached_container_health())["tor"]["health"] = "unhealthy"
             assert (await containers.get_cached_container_health())["tor"]["health"] == "healthy"
 
