@@ -75,8 +75,8 @@ version_order() { # <pinned> <upstream>
     local -a left right
     a=$(norm "$1")
     b=$(norm "$2")
-    [[ "$a" =~ ^[0-9]+(\.[0-9]+){2,3}(-[a-z]+\.[0-9]+)?$ &&
-        "$b" =~ ^[0-9]+(\.[0-9]+){2,3}(-[a-z]+\.[0-9]+)?$ ]] || return 1
+    [[ "$a" =~ ^[0-9]+(\.[0-9]+){1,3}(-[a-z]+\.[0-9]+)?$ &&
+        "$b" =~ ^[0-9]+(\.[0-9]+){1,3}(-[a-z]+\.[0-9]+)?$ ]] || return 1
     IFS=. read -r -a left <<<"${a%%-*}"
     IFS=. read -r -a right <<<"${b%%-*}"
     for ((i = 0; i < 4; i++)); do
@@ -164,7 +164,7 @@ latest_release() { # <owner/repo> -> tag on stdout, rc 1 on any failure
     tag=$(gh api "repos/$1/releases/latest" --jq .tag_name 2>/dev/null) || return 1
     # Third-party input. A tag that is not shaped like a version must not be compared, printed into
     # an issue body, or otherwise trusted.
-    [[ "$tag" =~ ^v?[0-9]+(\.[0-9]+){2,3}(-[a-z]+\.[0-9]+)?$ ]] || return 1
+    [[ "$tag" =~ ^v?[0-9]+(\.[0-9]+){1,3}(-[a-z]+\.[0-9]+)?$ ]] || return 1
     printf '%s' "$tag"
 }
 
