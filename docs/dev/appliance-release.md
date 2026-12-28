@@ -43,7 +43,9 @@ that is not the tagged one. Resolve it with
 Both source fetches use HTTP/1.1 with three attempts. Each
 clone and detached checkout shares a 180-second deadline, with a 5-second kill
 grace and 5/10-second delays between attempts: at most 570 seconds for fetch
-recovery per repository. Every retry starts in a clean temporary directory.
+recovery per repository. Every attempt clones into its own temporary directory:
+`timeout` returns before a killed `git` has finished deleting its clone, and in a
+shared directory that cleanup would break the next attempt.
 Git diagnostics and attempt/exit markers remain in the image-build log.
 A tag mismatch fails immediately; exhausted transfers or unavailable commits
 fail the image build before any appliance assertion can execute. These limits
