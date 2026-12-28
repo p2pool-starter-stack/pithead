@@ -139,10 +139,11 @@ alert when the verdict turns `leaking` and one when a later check reads anything
 which is a check interval without a rise in `outside`. `not-observed` and a check older than six minutes keep
 the last verdict and send nothing. Opting out of the firewall turns the watchdog alert off too.
 
-Opting out with `network.tor_egress_firewall: false` removes the timer. If a removal step fails
-(stopping the timer, deleting its unit files, or reloading systemd), `apply` names the step and
-does not report the timer removed, and `uninstall` exits non-zero instead of printing
-`Uninstalled.`
+Opting out with `network.tor_egress_firewall: false` removes the timer and, on a DIY install, the
+boot unit. If a step of the timer's removal fails (stopping the timer, deleting its unit files, or
+reloading systemd), `apply` names the step and does not report the timer removed. If the boot unit
+cannot be removed, `apply` stops with an error, because the unit would put the rules back at the
+next boot. `uninstall` exits non-zero in both cases instead of printing `Uninstalled.`
 
 The allow-set matches on IPv4 addresses because the mining bridge is IPv4-only by design. On the
 appliance path the firewall also fences IPv6: if the mining network ever gains an IPv6 subnet, an
