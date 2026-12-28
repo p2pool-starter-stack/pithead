@@ -101,6 +101,9 @@ eau_set() {
 echo "== egress-status: the watchdog compares would_drop across consecutive checks (#4385) =="
 eau_wd() { jq -c "$1" "$EAU/ctl/results/egress-status.json"; }
 rm -f "$EAU/ctl/results/.egress-audit-prev"
+SUDO_DENY=1 PATH="$EAU/root-bin:$PATH" eau_status egress_status >/dev/null
+assert_eq "root: the watchdog baseline is saved although sudo refuses" "$(cat "$EAU/ctl/results/.egress-audit-prev" 2>&1)" "55 - 0 0"
+rm -f "$EAU/ctl/results/.egress-audit-prev"
 cp "$EAU/json" "$EAU/json.base"
 eau_status egress_status >/dev/null
 assert_eq "a first check has no baseline, so it is clean, never a leak" "$(eau_wd .host_audit.watchdog)" '"clean"'

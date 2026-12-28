@@ -103,13 +103,13 @@ egress_status() {
         printf 'host-audit: %s watchdog=not-observed\n' "$audit_state"
         return 0
     fi
-    sudo mkdir -p "$state_dir" 2>/dev/null || true
+    tor_egress_priv mkdir -p "$state_dir" 2>/dev/null || true
     if ! {
-        printf '%s %s %s %s\n' "$wd" "${first_seen:--}" "$al" "$ch" | sudo tee "$state_file.tmp" >/dev/null 2>&1 &&
-            sudo mv -f "$state_file.tmp" "$state_file" >/dev/null 2>&1
+        printf '%s %s %s %s\n' "$wd" "${first_seen:--}" "$al" "$ch" | tor_egress_priv tee "$state_file.tmp" >/dev/null 2>&1 &&
+            tor_egress_priv mv -f "$state_file.tmp" "$state_file" >/dev/null 2>&1
     }; then
         warn "egress-watchdog:baseline-unwritable — could not write the watchdog baseline to $state_file; a check with no saved baseline re-baselines and reads clean, so the timer keeps its verdict only while the file is writable."
-        sudo rm -f "$state_file.tmp" 2>/dev/null || true
+        tor_egress_priv rm -f "$state_file.tmp" 2>/dev/null || true
     fi
     printf 'host-audit: present (outside the allowlist %s packets) watchdog=%s (rise %d since the last check)\n' \
         "$wd" "$watchdog" "$delta"

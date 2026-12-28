@@ -345,7 +345,7 @@ echo "== egress-status as root: the audit counters are read without sudo (#4886)
 mkdir -p "$EAU/root-bin"
 printf '#!/usr/bin/env bash\necho 0\n' >"$EAU/root-bin/id" && chmod +x "$EAU/root-bin/id"
 out=$(SUDO_DENY=1 PATH="$EAU/root-bin:$PATH" eau_status egress_status)
-assert_contains "root: the counters are read although sudo refuses" "$out" "host-audit: present (would_drop 55 packets)"
+assert_contains "root: the counters are read although sudo refuses" "$out" "host-audit: present (outside the allowlist 55 packets)"
 
 # shellcheck source=/dev/null
 source "$HERE/firewall/host-egress-audit-bundle.sh" || return $?
