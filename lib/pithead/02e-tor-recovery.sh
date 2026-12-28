@@ -98,9 +98,7 @@ tor_recovery_egress_down() {
     [ "$down" = "${#pids[@]}" ]
 }
 
-# monerod keeps its last `synchronized` value after losing every peer, so the flag is not part of the
-# signature: zero outgoing peers at one height across the window is the stall (#3033).
-tor_recovery_signature() { # <state file> <first Monero get_info> <second get_info>
+tor_recovery_signature() {
     local first="$2" second="$3"
     tor_recovery_state_saturated "$1" || return 1
     jq -e --argjson next "$second" '

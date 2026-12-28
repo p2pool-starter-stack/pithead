@@ -173,7 +173,7 @@ gate_case() (
     migration_fingerprint=$(os_migration_fingerprint)
     # shellcheck source=/dev/null
     PITHEAD_RELEASE_UP_TRIES=1 PITHEAD_RELEASE_UP_PAUSE=0 source "$ROOT/os/overlay/pithead-boot"
-    # shellcheck disable=SC2034 # read by the extracted production loop
+    # shellcheck disable=SC2034
     gate_doctor_ran=0 gate_advisory="" hold_chain="$hold" OS_INFLIGHT="$dir/absent"
     # shellcheck disable=SC2034
     gate_target=fixture gate_resolve_args=()

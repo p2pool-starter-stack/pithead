@@ -155,19 +155,9 @@ grep -q 'rig\.json' <(grep -h '^ConditionPathExists=' "$BOOTUNIT" "$FBUNIT") &&
 unset BOOTSCRIPT BOOTUNIT FBUNIT mg_line lm_line rig_line li_line rig_branch
 
 echo "== unit: the A/B commit gate consumes doctor --json, not just the curl (#852) =="
-# The gate that used to be a bare curl to https://localhost/ committed any slot whose dashboard
-# answered — even one whose mining services had crashed. The fix pairs the curl with doctor's
-# exit code. Assert the wiring: both signals gate the same mark-good, curl first (cheap).
-# BOTH signals must gate mark-good (#852): a slot whose dashboard answers but whose mining
-# containers have crashed must NOT commit. This was a grep of the boot script until #1140, and the
-# doctor half of that grep matched the file's own HEADER COMMENT — it stayed green with the doctor
-# call deleted from the commit condition outright. The pairing now lives in gate_ready and is
-# driven here with a stubbed `pithead`, so deleting either half goes red.
-# Mutation run: drop the doctor call from gate_ready -> "a crashed stack does not commit" goes red;
-# drop the gate_answer_is_dashboard call -> "the default vhost does not commit" goes red.
 GR="$SANDBOX/gate-ready"
 mkdir -p "$GR"
-gr_run() { # <doctor-exit> <code> <size> -> ready|held
+gr_run() {
     printf '#!/usr/bin/env bash\necho "{\\"checks\\":[]}"\nexit %s\n' "$1" >"$GR/pithead"
     chmod +x "$GR/pithead"
     (

@@ -318,8 +318,6 @@ check_revenue_containers() {
 check_tor_clearnet_egress() {
     [ "${PITHEAD_BOOT_GATE:-0}" = 1 ] && return 0
     if ! container_is_running tor; then
-        # A tor-only outage is FAILed by check_tor_running; this test can't probe egress without a
-        # live tor either way, so it just info-skips.
         dr_info "Tor clearnet-egress check skipped — the tor container isn't running."
         return 0
     fi

@@ -287,7 +287,7 @@ fs_run() { # <doctor json, or ""> <status log body, or ""> -> "flag=<json>"
     printf '{"from":"1.0.0","to":"1.0.1"}\n' >"$FS/data/os-update/in-flight.json"
     [ -n "$1" ] && printf '%s\n' "$1" >"$FS/doctor.json"
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" %q "1 service(s) need attention (see above)."\nexit 1\n' "$2" >"$FS/pithead"
-    chmod +x "$FS/pithead" # fail_boot must refresh this real status output
+    chmod +x "$FS/pithead"
     (
         cd "$FS" || exit 1
         # shellcheck disable=SC1090
