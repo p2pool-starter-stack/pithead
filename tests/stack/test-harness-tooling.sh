@@ -128,9 +128,8 @@ assert_eq "the rootfs Dockerfile keeps no version ARG beside the tools modules" 
 assert_eq "Cosign commit pin" "$(sed -n 's/^ARG COSIGN_COMMIT=//p' "$dockerfile")" "252f10a80ba871152a12e5ee324ad1e02c85d079"
 assert_eq "Cosign raises x/net and klauspost/compress" "$(sed -n 's/^ARG COSIGN_GO_RAISES=//p' "$dockerfile")" \
     '"golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"'
-assert_eq "only the two live Trivy exceptions remain" \
-    "$(grep -E '^CVE-' "$ROOT/.config/trivyignore")" \
-    $'CVE-2026-23949 exp:2026-12-20\nCVE-2026-24049 exp:2026-12-20'
+assert_eq "no Trivy exception remains" "$(grep -vE '^(#|$)' "$ROOT/.config/trivyignore")" ""
+assert_contains "the dashboard image drops the base's setuptools and wheel" "$(cat "$ROOT/dashboard/Dockerfile")" '&& python -m pip uninstall -y --root-user-action=ignore setuptools wheel'
 
 echo "== unit: resolve-pins self-test (#1137) =="
 bash "$ROOT/scripts/release/resolve-pins.sh" --self-test >/dev/null 2>&1
