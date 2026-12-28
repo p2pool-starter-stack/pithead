@@ -90,7 +90,7 @@ hn_run() {
             reconcile_appliance_hostname
             printf 'kernel=%s static=%s calls=%s\n' "$(hostname)" "$(hostnamectl --static)" "$(wc -l <calls)"
             ;;
-        apply | dry | render | setup)
+        apply | dry | dryshow | render | setup)
             # Drive the real verb's ordering; replace only unrelated services and I/O.
             for f in require_env ensure_onion_password parse_and_validate_config load_preserved_state \
                 ensure_directories mutation_lock_acquire mutation_lock_release provision_node_onions \
@@ -122,6 +122,11 @@ hn_run() {
                 }
                 ;;
             dry) apply --dry-run >/dev/null ;;
+            dryshow)
+                describe_change() { printf 'INFO\t%s\n' "$3"; }
+                printf 'preview=%s\n' "$(apply --dry-run 2>/dev/null)"
+                exit 0
+                ;;
             render)
                 render_derived
                 [ -z "${HN_SHOW:-}" ] || {
@@ -189,8 +194,18 @@ assert_eq "a lease slower than the wait is missing from the recorded addresses, 
 rm -f "$HN/dropped"
 assert_eq "apply renders this machine's own name when its last announcement failed" "$(HN_SHOW=1 HN_PUB=stale.local hn_run appliance old-name apply)" 'env=old-name.local caddy=old-name.local published=stale.local'
 assert_eq "apply keeps the number Avahi gave this machine on a conflict" "$(HN_SHOW=1 HN_PUB=old-name-2.local hn_run appliance old-name apply)" 'env=old-name-2.local caddy=old-name-2.local published=old-name-2.local'
+printf 'pithead old-name\n' >"$HN/machine-name"
+assert_eq "auto apply ignores a stale published name for its remembered label" "$(HN_SHOW=1 HN_PUB=stale.local hn_run appliance "" apply)" 'env=old-name.local caddy=old-name.local published=stale.local'
+assert_eq "auto apply keeps a number Avahi gave its remembered label" "$(HN_SHOW=1 HN_PUB=old-name-2.local hn_run appliance "" apply)" 'env=old-name-2.local caddy=old-name-2.local published=old-name-2.local'
+rm -f "$HN/machine-name"
 assert_contains "failed apply keeps old hostname" "$(hn_run appliance garden-box apply failed)" 'kernel=old-name static=old-name calls=0'
+assert_eq "failed apply remembers no claim" "$([ ! -e "$HN/machine-name" ] && echo absent || echo present)" 'absent'
 assert_eq "dry-run does not touch either hostname or Avahi" "$(hn_run appliance garden-box dry)" 'kernel=old-name static=old-name calls=0'
+printf 'old-name old-name\n' >"$HN/machine-name"
+: >"$HN/taken-garden-box"
+assert_eq "preview of a taken label shows the number the machine will take" "$(hn_run appliance garden-box dryshow)" 'preview=  • garden-box-1.local'
+rm -f "$HN/taken-garden-box"
+assert_eq "preview of a removed label shows the default name the machine will take" "$(hn_run appliance "" dryshow)" 'preview=  • pithead.local'
 assert_eq "Docker apply with external DNS preserves host" "$(hn_run docker example.test apply)" 'kernel=old-name static=old-name calls=0'
 unset HN
 
