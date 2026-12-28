@@ -162,8 +162,6 @@ add_tari_prerelease_report() { # <pinned tag>; updates report text and failure c
 latest_release() { # <owner/repo> -> tag on stdout, rc 1 on any failure
     local tag
     tag=$(gh api "repos/$1/releases/latest" --jq .tag_name 2>/dev/null) || return 1
-    # Third-party input. A tag that is not shaped like a version must not be compared, printed into
-    # an issue body, or otherwise trusted.
     [[ "$tag" =~ ^v?[0-9]+(\.[0-9]+){1,3}(-[a-z]+\.[0-9]+)?$ ]] || return 1
     printf '%s' "$tag"
 }
