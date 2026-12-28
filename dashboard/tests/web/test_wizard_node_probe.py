@@ -286,12 +286,9 @@ def test_every_address_outside_the_private_ranges_is_refused_before_a_probe(host
         "192.168.1.20",
         "100.64.0.1",
         "100.127.255.255",
-        "fc00::1",
-        "fd12:3456::1",
-        "::ffff:10.1.2.3",
     ],
 )
-def test_each_private_class_is_accepted_as_the_literal_itself(host):
+def test_each_private_ipv4_class_is_accepted_as_the_literal_itself(host):
     assert wizard_node_probe._resolved_address(host) == host
 
 

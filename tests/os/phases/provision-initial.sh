@@ -75,12 +75,13 @@ _phase_provision_initial_body() {
         rm -f "$jar"
         return 1
     }
-    provision_node_preflight "$ip" "$jar" unreachable.invalid dns \
-        "The node name did not resolve to an address." "the unreachable Tari consumer" || {
+    provision_node_preflight "$ip" "$jar" "$ip" unusable \
+        "did not complete Tari's GetTipInfo gRPC call" "a private address where no Tari node answers" || {
         rm -f "$jar"
         return 1
     }
-    provision_node_preflight "$ip" "$jar" 127.0.0.1 address container "a loopback Tari endpoint" || {
+    provision_node_preflight "$ip" "$jar" 127.0.0.1 address \
+        "Only a private address is accepted" "a loopback Tari endpoint" || {
         rm -f "$jar"
         return 1
     }

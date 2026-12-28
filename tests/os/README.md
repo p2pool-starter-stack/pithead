@@ -307,14 +307,13 @@ the host's `/etc`.
   unconfirmed route is a counted failure. The leg never starts or stops the proxy: the gate owns it.
   The state, TCP and log diagnostics are read-only too. Without an applied reserved-node approval
   the leg does not run, and says so in one red row.
-  Before the successful attempt, an
-  unreachable remote node must be refused by preflight with its safe form values retained, and
-  a name resolving only to the bench's reserved node's private address must be accepted and
-  pinned to that resolved address, not the name (#2351; skipped, missing, without a reserved
-  node configured). Because a configuration preview lists only changed values, the later
+  Before the successful attempt, preflight must refuse three remote nodes: the guest's own private
+  address, where no Tari node answers, and a loopback address, each with the safe form values
+  retained, and nodes given by name, with `hostname no longer allowed, use an IP literal` and no
+  resolved address (`provision_node_preflight_refuses_hostname`, #4710). Because a configuration preview lists only changed values, the later
   reserved-node preview checks (`endpoint_shown` in `tests/os/preview-endpoint.sh`) count an
   endpoint as shown when the preview lists it, or when the live config already uses that host and
-  the chain is or becomes remote; this covers the host the by-name leg leaves in place. A separate injected post-validation setup fault must open a recoverable
+  the chain is or becomes remote. A separate injected post-validation setup fault must open a recoverable
   failed page and retry with those values. The successful wizard submission names the appliance
   `fixture-box`; the
   running kernel, rendered dashboard address, served certificate and active mDNS service must all
@@ -623,9 +622,10 @@ exit code.
 The image-upgrade phase fails closed unless `PITHEAD_OS_MONERO_NODE_HOST`,
 `PITHEAD_OS_MONERO_RPC_PORT`, `PITHEAD_OS_MONERO_ZMQ_PORT`, and `PITHEAD_OS_TARI_NODE_HOST` are
 set, the same inputs the stack phase reads. These are endpoint names, never values committed to
-the repository. The harness resolves each node host on the bench host with `getent ahostsv4` and
-gives the guest only the first IPv4 address; a host with no IPv4 address fails as a
-`monero-node-address` or `tari-node-address` input failure that does not print the host. The guest
+the repository. Before any phase, `run.sh` resolves each node host that is set and is not an IPv4
+address on the bench host with `getent ahostsv4` and gives the phases the first IPv4 address. If a
+name has none, the run stops with exit 2 and `refusing to run: <variable> does not resolve to an
+IPv4 address`, whichever phase was asked for; the message names the variable, not the host. The guest
 script prints `stage=<name> passed` or `stage=<name> failed` (with `primitive=tcp zmq` or
 `primitive=rpc http` for the remote-node probe) to its serial console and the harness log. These
 lines never include a host or port. During the gate the script runs the shipped
@@ -660,12 +660,13 @@ enumerates on the pinned RigForge — the rig phase's three by-design rows, the 
 missing rows, and leg 4's covered row. Two of the rig phase's rows are the RigForge
 `POST /update-check` calls, skipped while the pinned RigForge does not ship that route; a RigForge
 that ships it runs both, which leaves four rows with one by-design. The bench's inputs add rows: an
-unset `PITHEAD_OS_LOCAL_CHAIN_ROOT` adds the image-upgrade phase's by-design row, and a reserved Tari
-node that is unset or given as an IPv4 address adds the provision phase's missing accepted-by-name
-row (#2351). A harness host without `node` adds the rig phase's missing card-render row (#1867), and
-an unset reserved Monero node adds its missing accepted-share row (#2063). Narrower invocations print
+unset `PITHEAD_OS_LOCAL_CHAIN_ROOT` adds the image-upgrade phase's by-design row. A harness host
+without `node` adds the rig phase's missing card-render row (#1867), and an unset reserved Monero
+node adds its missing accepted-share row (#2063). Narrower invocations print
 their own phase's rows: with every input supplied, `--phase update` prints `3 legs`
-(`2 missing, 0 by-design, 1 covered`) and `--phase rig` prints its three by-design rows.
+(`2 missing, 0 by-design, 1 covered`) and `--phase rig` prints its three by-design rows. The update
+phase adds one missing row, leg 6's dashboard-state check, when the image's `VERSION` is already
+tagged and that tag's Compose file does not pass `REMOTE_NODE_MIGRATION` to the dashboard (#1215).
 
 A passing `stack` channel also prints the DIY gate's `did NOT run:` block under its channel label
 (#4697): each entry's class, kind, name and reason, once. Only the block that follows the gate's own

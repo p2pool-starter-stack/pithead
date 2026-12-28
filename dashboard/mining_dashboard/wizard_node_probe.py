@@ -71,6 +71,11 @@ def _stack_network(cfg: dict | None) -> ipaddress.IPv4Network:
     return ipaddress.IPv4Network(_DEFAULT_STACK_SUBNET)
 
 
+def _firewall_enabled(cfg: dict | None) -> bool:
+    network = (cfg or {}).get("network")
+    return not isinstance(network, dict) or network.get("tor_egress_firewall") is not False
+
+
 def _resolved_address(host: str, cfg: dict | None = None) -> str | tuple[str, str]:
     if not host or not all(c.isalnum() or c in ".:_-" for c in host) or len(host) > 253:
         return "address", "The node address is not a valid IP literal."
@@ -80,13 +85,20 @@ def _resolved_address(host: str, cfg: dict | None = None) -> str | tuple[str, st
         return "hostname", "hostname no longer allowed, use an IP literal"
     if isinstance(ip, ipaddress.IPv4Address) and str(ip) != host:
         return "hostname", "hostname no longer allowed, use an IP literal"
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+    is_ipv6 = isinstance(ip, ipaddress.IPv6Address)
+    if is_ipv6 and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
     if not any(ip in network for network in _DIRECT_NETWORKS) or ip in _stack_network(cfg):
         return (
             "address",
             "Only a private address is accepted: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, "
             "100.64.0.0/10 or fc00::/7. Use the node machine's LAN or VPN address.",
+        )
+    if is_ipv6 and _firewall_enabled(cfg):
+        return (
+            "address",
+            "P2Pool cannot reach an IPv6 address while the Tor egress firewall is on. "
+            "Use the node's private IPv4 address.",
         )
     return host
 

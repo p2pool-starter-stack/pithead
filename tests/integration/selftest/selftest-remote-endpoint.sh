@@ -66,7 +66,7 @@ assert_contains "Monero refusal names the host grammar" "$out" "unsupported char
 
 out=$(bash "$HERE/../run.sh" --remote-tari-host 'node"|.network.subnet="INJECTED' --local 2>&1)
 assert_rc "Tari jq payload is refused before rendering" "$?" "2"
-assert_contains "Tari refusal names the host grammar" "$out" "unsupported characters"
+assert_contains "Tari refusal names the host grammar" "$out" "unsupported characters. Use the node's private IPv4 address"
 
 out=$(bash "$HERE/../run.sh" --remote-tari-host tari.example:18142 --local 2>&1)
 assert_rc "Tari host:port is refused before rendering" "$?" "2"
@@ -74,11 +74,11 @@ assert_contains "Tari host:port refusal names the separate port" "$out" "grpc_po
 
 out=$(bash "$HERE/../e2e.sh" --remote-tari-host tari.example:18142 --help 2>&1)
 assert_rc "e2e refuses a Tari host:port before preflight" "$?" "1"
-assert_contains "e2e Tari refusal names the bare-host grammar" "$out" "bare hostname or IPv4"
+assert_contains "e2e Tari refusal names the host grammar" "$out" "private IPv4 address"
 
 out=$(bash "$HERE/../e2e.sh" --remote-monero-host 'node;echo INJECTED' --help 2>&1)
 assert_rc "e2e refuses a remote host before preflight" "$?" "1"
-assert_contains "e2e refusal names the host grammar" "$out" "bare hostname or IPv4"
+assert_contains "e2e refusal names the host grammar" "$out" "private IPv4 address"
 
 out=$(bash "$HERE/../e2e.sh" --remote-monero-rpc-port abc --help 2>&1)
 assert_rc "e2e refuses a remote port before preflight" "$?" "1"

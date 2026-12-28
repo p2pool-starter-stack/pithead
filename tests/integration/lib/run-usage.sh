@@ -29,7 +29,7 @@ MATRIX:
                             never a name (pithead refuses it) or host:port
   --remote-monero-rpc-port <p>  that node's RPC port, when it is not the default 18081
   --remote-monero-zmq-port <p>  that node's ZMQ port, when it is not the default 18083
-  --remote-tari-host <h>  bare host or IPv4 address for an external Tari node (#103)
+  --remote-tari-host <h>  private IPv4 address of an external Tari node, never a name
   --pruned-data-dir <d>  synced PRUNED monero data dir (enables the pruned case when the
                          box's baseline is full)
   --full-data-dir <d>    synced FULL monero data dir (enables the full case when the box's

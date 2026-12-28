@@ -286,11 +286,11 @@ phase_provision_control_regressions() { # <dashboard-user> <dashboard-password>
     esac
 }
 _recovery_self_test() {
-    local response='{"error":"The node name did not resolve to an address.","node_probe":{"ok":false,"configured":1,"probed":1,"probes":[{"target":"tari","reason":"dns","ok":false}]}}' state='{"stage":"setup","config":{"monero":{"wallet_address":"wallet"},"tari":{"remote":{"host":"unreachable.invalid"}}}}'
-    node_preflight_refused "$response" "$state" wallet unreachable.invalid dns "The node name did not resolve to an address." || return 1
-    ! node_preflight_refused "${response/\"dns\"/\"protocol\"}" "$state" wallet unreachable.invalid dns "" || return 1
-    ! node_preflight_refused "$response" "${state/\"setup\"/\"failed\"}" wallet unreachable.invalid dns "" || return 1
-    ! node_preflight_refused "$response" "${state/\"wallet\"/\"lost\"}" wallet unreachable.invalid dns "" || return 1
+    local response='{"error":"The endpoint did not complete Tari'"'"'s GetTipInfo gRPC call.","node_probe":{"ok":false,"configured":1,"probed":1,"probes":[{"target":"tari","reason":"unusable","ok":false}]}}' state='{"stage":"setup","config":{"monero":{"wallet_address":"wallet"},"tari":{"remote":{"host":"10.20.30.40"}}}}'
+    node_preflight_refused "$response" "$state" wallet 10.20.30.40 unusable "did not complete Tari's GetTipInfo gRPC call" || return 1
+    ! node_preflight_refused "${response/\"unusable\"/\"protocol\"}" "$state" wallet 10.20.30.40 unusable "" || return 1
+    ! node_preflight_refused "$response" "${state/\"setup\"/\"failed\"}" wallet 10.20.30.40 unusable "" || return 1
+    ! node_preflight_refused "$response" "${state/\"wallet\"/\"lost\"}" wallet 10.20.30.40 unusable "" || return 1
     node_preflight_loopback_self_test || return 1
     local HARNESS_WALLET=wallet HARNESS_TARI=tari PROVISION_DASHBOARD_HOST=fixture-box cfg
     cfg=$(provision_browser_config '{"telegram":{"bot_token":"","chat_id":""}}') || return 1

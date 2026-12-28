@@ -1,4 +1,4 @@
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -48,6 +48,17 @@ async def test_tari_verdict_is_red_with_the_migration_text_even_when_reachable()
     assert down is False
     assert sync["health"]["level"] == "red"
     assert sync["health"]["reasons"] == [REASON]
+
+
+@pytest.mark.parametrize(("flag", "calls"), [("tari", 0), ("monero", 1), ("", 1)])
+async def test_the_tari_client_is_never_called_for_a_flagged_node(monkeypatch, flag, calls):
+    monkeypatch.setenv("REMOTE_NODE_MIGRATION", flag)
+    client = MagicMock()
+    client.get_sync_status = AsyncMock(return_value={"reachable": True, "is_syncing": False})
+    reading = await _svc()._read_tari(client)
+    assert client.get_sync_status.await_count == calls
+    assert reading["reachable"] is (calls == 1)
+    assert reading.get("refused", False) is (calls == 0)
 
 
 def test_unflagged_monero_keeps_its_own_verdict():
