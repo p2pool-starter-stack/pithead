@@ -429,6 +429,7 @@
             "scrub",
             "secure_boot_boot_verdict",
             "stage",
+            "started",
             "step",
             "unstrand",
             "uplink_v6_row",
@@ -439,7 +440,9 @@
           ],
           "phase": "boot",
           "tests": [
+            "tests/os/appliance-chain-fault-leg.sh",
             "tests/os/build-label-boot-leg.sh",
+            "tests/os/chain-fault-timing.sh",
             "tests/os/hil/fake-ssh.sh",
             "tests/os/host-egress-audit-boot-verdict.sh",
             "tests/os/hugepages-boot-verdict.sh",
