@@ -35,12 +35,32 @@ grep -Fq "$label" <<<"$out" || fail 'the budget failure must name the file'
 grep -Fq 'budget' <<<"$out" || fail 'the budget failure must name the budget'
 grep -Fq 'source=/dev/null' <<<"$out" || fail 'the budget failure must point at the source hint'
 
+if [ -r /proc/self/status ]; then
+    hold='import sys, time; held = b"x" * (256 << 20); time.sleep(float(sys.argv[1]))'
+    start=$SECONDS
+    rc=0
+    out=$(SHELLCHECK_FILE_MEMORY_MIB=64 bash "$guard" 60 "$label" python3 -c "$hold" 45 2>&1) || rc=$?
+    elapsed=$((SECONDS - start))
+    [ "$rc" -eq 1 ] || fail "a file past the memory limit must fail, got $rc"
+    [ "$elapsed" -lt 10 ] || fail "a file past the memory limit was still running after ${elapsed}s"
+    grep -Fq "$label" <<<"$out" || fail 'the memory failure must name the file'
+    grep -Fq 'past its 64 MiB budget' <<<"$out" || fail 'the memory failure must name the limit'
+    grep -Fq 'source=/dev/null' <<<"$out" || fail 'the memory failure must point at the source hint'
+    SHELLCHECK_FILE_MEMORY_MIB=1024 bash "$guard" 60 "$label" python3 -c "$hold" 0.5 || fail 'a file under the memory limit must pass'
+    SHELLCHECK_FILE_MEMORY_MIB=64 bash "$guard" 60 pithead python3 -c "$hold" 0.5 || fail 'the generated CLI must have no memory limit'
+else
+    printf 'selftest-shellcheck-budget: SKIP: no /proc here, so the memory limit is not checked\n'
+fi
+
 rc=0
 bash "$guard" 0 "$label" true >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "a zero budget must be refused, got $rc"
 rc=0
 bash "$guard" "$label" true >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "a missing budget must be refused, got $rc"
+rc=0
+SHELLCHECK_FILE_MEMORY_MIB=0 bash "$guard" 30 "$label" true >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 2 ] || fail "a zero memory limit must be refused, got $rc"
 
 SC_PIN=$(make -s -C "$ROOT" print-shellcheck-version)
 SHFMT_PIN=$(make -s -C "$ROOT" print-shfmt-version)
