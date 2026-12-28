@@ -177,16 +177,26 @@ cat >"$work/bin/podman" <<'STUB'
 #!/usr/bin/env bash
 case "$2:$4" in
 monerod:exit-code=*) echo "exit-code=${POWERCUT_STUB_EXIT:-0} running=$([ "${POWERCUT_STUB_MONEROD:-up}" = up ] && echo true || echo false)" ;;
+monerod:*Running*StartedAt*)
+    state="false ${POWERCUT_STUB_EXIT:-0}"
+    [ "${POWERCUT_STUB_MONEROD:-up}" = down ] && [ ! -e "${POWERCUT_STUB_RACE:-/nonexistent}" ] || state="true 0"
+    [ -z "${POWERCUT_STUB_RACE:-}" ] || : >"$POWERCUT_STUB_RACE"
+    echo "$state $(date -d "@${POWERCUT_STUB_STARTED:-$(date +%s)}" "+%F %T.5 %z %Z")"
+    exit "${POWERCUT_STUB_INSPECT_RC:-0}"
+    ;;
 caddy:*Running*) [ "${POWERCUT_STUB_CADDY:-up}" = up ] && echo true || echo false ;;
 xmrig-proxy:*Running*) echo false ;;
 tari:*Running*) echo false ;;
-monerod:*Running*) [ "${POWERCUT_STUB_MONEROD:-up}" = up ] && echo true || echo false ;;
+monerod:*Running*)
+    [ "${POWERCUT_STUB_MONEROD:-up}" = up ] || [ -e "${POWERCUT_STUB_RACE:-/nonexistent}" ] && echo true || echo false
+    [ -z "${POWERCUT_STUB_RACE:-}" ] || : >"$POWERCUT_STUB_RACE"
+    ;;
 *:*StartedAt.Unix*) echo "${POWERCUT_STUB_STARTED:-$(date +%s)}" ;;
 --stream=false:*)
     echo "${POWERCUT_STUB_DIED-135}"
     exit "${POWERCUT_STUB_EVENTS_RC:-0}"
     ;;
-*:*ExitCode*) echo "${POWERCUT_STUB_EXIT:-0}" ;;
+*:*ExitCode*) [ -e "${POWERCUT_STUB_RACE:-/nonexistent}" ] && echo 0 || echo "${POWERCUT_STUB_EXIT:-0}" ;;
 *) exit 1 ;;
 esac
 STUB
@@ -249,6 +259,20 @@ out=$(POWERCUT_STUB_EXIT=1 POWERCUT_STUB_DIED='' control "monerod " down)
 case "$out" in *"REPRODUCED #2773"*"monerod exit code 1;"*) ;; *) fail "a monerod stopped in this boot without a died event lost its inspect exit code: $out" ;; esac
 out=$(POWERCUT_STUB_EXIT=1 POWERCUT_STUB_DIED='' control "monerod " up)
 case "$out" in *REPRODUCED*) fail "a running monerod's inspect exit code was taken as a crash: $out" ;; esac
+exit_code() (
+    export POWERCUT_STUB_DIED='' POWERCUT_STUB_MONEROD="${POWERCUT_STUB_MONEROD:-down}" POWERCUT_STUB_EXIT=1
+    export POWERCUT_STUB_RACE POWERCUT_STUB_INSPECT_RC
+    _ssh() { PATH="$work/bin:$PATH" bash -c "$1"; }
+    _powercut_exit_code
+)
+out=$(POWERCUT_STUB_RACE="$work/restarted" exit_code)
+[ "$out" = 1 ] || fail "a restart during the read changed the stopped instance's exit code: $out"
+out=$(POWERCUT_STUB_INSPECT_RC=125 exit_code)
+[ "$out" = unreadable ] || fail "a failed inspect that printed a state was accepted: $out"
+out=$(POWERCUT_STUB_STARTED=1 exit_code)
+[ -z "$out" ] || fail "an exit code from an earlier boot was accepted: $out"
+out=$(POWERCUT_STUB_MONEROD=up exit_code)
+[ -z "$out" ] || fail "a running monerod reported an exit code: $out"
 out=$(POWERCUT_STUB_DIED=1 POWERCUT_STUB_EVENTS_RC=125 control "monerod " up)
 case "$out" in *REPRODUCED*) fail "a failed event read was taken as a crash: $out" ;; esac
 out=$(CONTROL_HEIGHT=5 POWERCUT_STUB_DIED=$'0\n0\n0\n0' control "monerod " up)
@@ -284,6 +308,14 @@ out=$(LOG="$stamp\tI 0 errors\n$stamp\tE Exception in main: Permission denied\n$
 [ "$out" = "$stamp"$'\tE Exception in main: Permission denied' ] || fail "the error-level line was not selected: $out"
 out=$(LOG="$stamp\tE Exception in main\nmv: cannot stat: failed\n" error_line)
 [ "$out" = 'mv: cannot stat: failed' ] || fail "a later entrypoint failure was not selected: $out"
+db_failed='Failed to commit a transaction to the db: Input/output error'
+out=$(LOG="$stamp\tE Exception in cleanup_handle_incoming_blocks: $db_failed\n$stamp\tW $db_failed\n" error_line)
+[ "$out" = "$stamp"$'\tE Exception in cleanup_handle_incoming_blocks: '"$db_failed" ] || fail "a later warning hid the error: $out"
+out=$(LOG="$stamp\tW $db_failed\n$stamp\tW Still syncing\n" error_line)
+[ "$out" = "$stamp"$'\tW '"$db_failed" ] || fail "a failure warning was lost although no error was logged: $out"
+no_template='/usr/local/bin/entrypoint.sh: line 68: /home/ubuntu/bitmonero.conf.template: No such file or directory'
+out=$(LOG="$stamp\tE Exception in main\nInitializing Monero configuration from template...\n$no_template\n" error_line)
+[ "$out" = "$no_template" ] || fail "the entrypoint's missing-template diagnostic was not selected: $out"
 out=$(LOG_RC=1 LOG='Error: no such container\n' error_line)
 [ "$out" = 'monerod log unreadable' ] || fail "a failed log read is not reported as unreadable: $out"
 out=$(LOG='' error_line)
@@ -296,8 +328,8 @@ evidence_out=$(
     _monerod_evidence() { :; }
     _ssh() {
         case "$1" in
-        *_powercut_guest_started*) printf '78\n' ;;
         *State.Error*) printf 'state-error: %s %s\n' "$addr" "$secret" ;;
+        *ContainerExitCode*) printf '78\n' ;;
         *) echo 0 ;;
         esac
     }

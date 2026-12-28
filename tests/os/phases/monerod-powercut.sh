@@ -41,14 +41,17 @@ _powercut_exit_code() {
     # shellcheck disable=SC2034
     local SSH_TIMEOUT=20
     local code
-    code=$(_ssh "$(declare -f _powercut_guest_started)"'
-b=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
+    code=$(_ssh 'b=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
 ev=$(podman events --stream=false --since "$b" --filter container=monerod --filter event=died --format "{{.ContainerExitCode}}" 2>/dev/null) || exit 1
 if [ -n "$ev" ]; then
     printf "%s\n" "$ev" | tail -n 1
-elif [ "$(podman inspect monerod --format "{{.State.Running}}" 2>/dev/null)" = false ] && [ "$(_powercut_guest_started monerod)" -ge "$b" ]; then
-    podman inspect monerod --format "{{.State.ExitCode}}" 2>/dev/null || exit 1
-fi' 2>/dev/null) || code=unreadable
+    exit 0
+fi
+s=$(podman inspect monerod --format "{{.State.Running}} {{.State.ExitCode}} {{.State.StartedAt}}" 2>/dev/null) || exit 1
+set -- $s
+[ "$1" = false ] || exit 0
+at=$(date -d "$3 $4 $5" +%s 2>/dev/null) || exit 1
+[ "$at" -lt "$b" ] || printf "%s\n" "$2"' 2>/dev/null) || code=unreadable
     printf '%s' "$code" | tr -d '\r\n'
 }
 _powercut_evidence() {
@@ -74,9 +77,11 @@ _powercut_error_line() {
         return 0
     fi
     printf '%s\n' "$log" | tr -d '\r' | awk '
-/New log categories/ || /^[0-9-]+ [0-9:.]+[ \t]+[IDTV][ \t]/ { next }
-/^[0-9-]+ [0-9:.]+[ \t]+[EF][ \t]/ || tolower($0) ~ /error|fail|refus|corrupt|mdb_/ { last = $0 }
-END { if (last != "") print last }' | os_redact_addr | head -c 400
+/New log categories/ { next }
+{ hit = tolower($0) ~ /error|fail|refus|corrupt|mdb_/ }
+/^[0-9-]+ [0-9:.]+[ \t]+[A-Z][ \t]/ { if ($3 ~ /^[EF]$/) last = $0; else if ($3 == "W" && hit) warn = $0; next }
+hit || /: line [0-9]+: / { last = $0 }
+END { if (last == "") last = warn; if (last != "") print last }' | os_redact_addr | head -c 400
 }
 _powercut_cut() {
     local offset="$1" label="$2" fresh="${3:-1}" deadline line s="" n="" b="" t0 wait_s floor
