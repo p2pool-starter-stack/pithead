@@ -60,9 +60,6 @@ control_os_refuse() { # <cdir> <id> <actor> <action> <status rejected|failed> <r
     control_audit "$1/audit/control.log" "$2" "$3" "$4" "$5"
 }
 
-# The gate every os-* verb opens with: appliance only, and at most ONE os verb per drain — a
-# download or install holds the single-threaded root runner for minutes, so a compromised
-# container queueing a flood must not starve commit/restart intents (the worker-upgrade lesson).
 control_os_gate() {
     local budget="${5:-CONTROL_OS_BUDGET}" what="OS-update"
     [ "$budget" = CONTROL_OS_BUDGET ] || what=power

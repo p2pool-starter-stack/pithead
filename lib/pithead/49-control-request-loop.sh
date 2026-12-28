@@ -80,8 +80,6 @@ control_process_request() { # <claimed-file> <control-dir>
         return 0
     fi
     actor=$(jq -r '.actor // ""' "$file")
-    # The actor rides into the audit log; it originates from Caddy's X-Auth-User but the container
-    # writes the file, so re-validate it against the basic_auth username charset.
     [[ -n "$actor" && "$actor" =~ ^[A-Za-z0-9._@-]{0,64}$ ]] || actor="untrusted"
     action=$(jq -r '.action // ""' "$file")
     ! control_power_after_order "$cdir" "$id" "$actor" "${action:-none}" || return 0
@@ -335,9 +333,6 @@ control_run_pending() {
     # the spool can't hold the root runner for an unbounded stretch — the leftovers wait for the
     # next path-unit fire.
     local max=50 max_s="${CONTROL_DRAIN_BUDGET_S:-300}" start=$SECONDS
-    # Per-drain worker-apply DIAL budget (#185 hardening): worker-apply is the only action that blocks
-    # the runner on a network round-trip, so cap how many dial per drain (the rest reject with a retry
-    # hint). control_worker_apply reads + decrements this in the same shell.
     CONTROL_WA_BUDGET=5
     CONTROL_WU_BUDGET=1
     # shellcheck disable=SC2034
