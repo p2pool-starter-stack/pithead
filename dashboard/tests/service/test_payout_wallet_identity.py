@@ -265,6 +265,22 @@ def test_count_unattributed_payouts_counts_only_unknown_rows(tmp_path, monkeypat
         store.close()
 
 
+def test_count_unattributed_payouts_is_zero_when_it_cannot_be_read(tmp_path):
+    from mining_dashboard.service.storage_service import StateManager
+
+    store = StateManager(db_path=str(tmp_path / "unreadable.db"))
+    try:
+        store.add_payouts("monero", "unknown", [_row(77, 7000)])
+        store._payouts_have_wallet = False
+        assert store.count_unattributed_payouts("monero") == 0
+        store._payouts_have_wallet = True
+        store._conn.execute("DROP TABLE payouts")
+        assert store.count_unattributed_payouts("monero") == 0
+    finally:
+        store.close()
+    assert store.count_unattributed_payouts("monero") == 0
+
+
 def test_failed_legacy_migration_rolls_back_without_losing_receipts():
     from mining_dashboard.service.storage_service import StateManager
 
