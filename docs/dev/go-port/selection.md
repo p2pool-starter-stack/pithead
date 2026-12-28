@@ -117,16 +117,18 @@ helper, found through `PITHEAD_GO_BINARY`, then `SCRIPT_DIR`, then the stack
 file's own directory so that sourced suites select too. The slice exports
 `PITHEAD_IMPL_LAUNCHED=1` on that call — the same marker the launcher exports
 before execing the Go side — and the binary answers helper mode only with both
-markers set, so a stray `PITHEAD_GO_HELPER` in a shell cannot turn an ordinary
-invocation of the binary into a silent helper. `PITHEAD_GO_HELPER`
+markers set. The launcher unsets `PITHEAD_GO_HELPER` before it execs the Go
+side, so a stray one in a shell cannot turn an ordinary invocation into a
+silent helper. `PITHEAD_GO_HELPER`
 names the helper: `payout-keys-address` classifies one address,
 `payout-keys-derive` derives a public view key. A request and its answer are
 NUL-terminated fields on stdin and stdout; a private view key travels only
 over stdin, never in argv or the environment. The helper exits 0 only when
 the full request succeeded.
 
-Any anomaly — missing or unstartable binary, a failing python3, a nonzero
-helper exit, extra or unterminated fields, an answer outside the expected
+Any anomaly — missing or unstartable binary, a failing python3, an address or
+key over 4096 characters (the reference passes it to `python3` as an argument,
+which the kernel bounds), a nonzero helper exit, extra or unterminated fields, an answer outside the expected
 shape — falls back to the Bash reference implementation for that call, which
 is also what answers when the piece is not selected. The Go side may therefore
 never disagree with Bash byte for byte, and the degraded answers (shape-only
@@ -134,7 +136,10 @@ classification, `unchecked`, no python3) must come from the same fallback
 whichever implementation was reached.
 
 For its own argv the binary follows the Go-side contract above, so executing
-it directly hands every verb back to the reference.
+it directly hands every verb back to the reference. That handoff sets
+`PITHEAD_IMPL=bash`, so while a verb piece such as `doctor` is still unported,
+selecting it together with `payout-keys` runs that verb's address checks in
+Bash.
 `tests/stack/standalone/test_go_payout_keys_parity.sh` compares the two
 implementations byte for byte on a fixture table, on the helper protocol, and
 on every fallback path; `make test-go-payout-keys-parity` runs it, and
@@ -145,12 +150,14 @@ on every fallback path; `make test-go-payout-keys-parity` runs it, and
 `tests/stack/lib.sh` scrubs the operator's `PITHEAD_*` variables (see the
 [testing guide](../testing-guide.md#commands) for the two it keeps), then
 exports `PITHEAD_IMPL` from `PITHEAD_TEST_IMPL` when that is set, so the
-existing suites run unchanged under a selection. The Shell
-workflow's `shell-block` matrix runs every `run.sh` block twice: once with no
-selection (the table default) and once with `PITHEAD_TEST_IMPL` listing every
-piece. Every `pithead` call the suites make in that leg passes through the
-selection, and either the fallback path or the Go side's handoff back to Bash
-must keep the assertions of the default leg; the fallback contract itself is asserted per
+existing suites run unchanged under a selection. Under `PITHEAD_TEST_IMPL` it
+also points `PITHEAD_GO_BINARY` at a built `go/bin/pithead`, because the
+suites' sandboxes copy the CLI alone. The Shell workflow's `shell-block`
+matrix runs every `run.sh` block twice: once with no selection (the table
+default) and once with `PITHEAD_TEST_IMPL` listing every piece. Every
+`pithead` call the suites make in that leg passes through the selection, and
+both the fallback path and the Go side's handoff back to Bash must keep the
+assertions of the default leg; the fallback contract itself is asserted per
 verb in `tests/stack/standalone/test_impl_launcher.sh`. Both Shell jobs build
-`go/bin/pithead` (`make go-build`), so a selected leg runs the Go
-implementation rather than only its fallback path.
+`go/bin/pithead` (`make go-build`), so a selected leg runs the Go helpers
+rather than only their fallback path.

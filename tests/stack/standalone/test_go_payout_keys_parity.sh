@@ -30,16 +30,23 @@ tari_single=1224yPceFvbksLKQ8JE6APDzVY2D6P3SpXwB5LLC3BH4F7oF
 tari_emoji='🐢📟🍼🌈🍓🚓➕🎸🍆🍷🎣🍗📿😂🥊⏰🍯👾🤔👒🍾👀🍼🌊🎷📟😈🚨👙🍈🌈🛵🤢🍔🔋👙🚽🤑🎽🎓🎓🐀🐜🐴🥄🚿📷💰👶👍🎉🍄🎢🔌🐋🚰🚑💅👢🦂🐬🐋🍗🍸🎹🏀🍄'
 scalar="01$(printf '00%.0s' $(seq 31))"
 
+# shellcheck disable=SC2016
+WATCH='python3() { [ "$1" != - ] || : >"$REFERENCE_RAN"; command python3 "$@"; }'
+
 run_case() {
-    local rc=0
-    if [ "$2" = "-" ]; then
-        env "PITHEAD_IMPL=$1" bash -c 'source "$1" >/dev/null 2>&1 || exit 9
-            shift; "$@"' _ "$STACK" "$3" "$4" >"$WORK/out.$5" 2>"$WORK/err.$5" || rc=$?
-    else
-        env "PITHEAD_IMPL=$1" "$2" bash -c 'source "$1" >/dev/null 2>&1 || exit 9
-            shift; "$@"' _ "$STACK" "$3" "$4" >"$WORK/out.$5" 2>"$WORK/err.$5" || rc=$?
-    fi
+    local rc=0 assign=()
+    [ "$2" = "-" ] || assign=("$2")
+    rm -f "$WORK/ref.$5"
+    env "PITHEAD_IMPL=$1" "REFERENCE_RAN=$WORK/ref.$5" ${assign[@]+"${assign[@]}"} \
+        bash -c 'source "$1" >/dev/null 2>&1 || exit 9
+            eval "$2"; shift 2; "$@"' _ "$STACK" "$WATCH" "$3" "$4" >"$WORK/out.$5" 2>"$WORK/err.$5" || rc=$?
     printf '%s' "$rc" >"$WORK/rc.$5"
+}
+
+go_answered() {
+    CHECKS=$((CHECKS + 1))
+    [ "$(cat "$WORK/rc.b")" != 0 ] || [ ! -e "$WORK/ref.g" ] ||
+        fail "$1: the Bash reference answered for the selected Go path"
 }
 
 compare_sides() {
@@ -67,6 +74,7 @@ parity() {
     else
         run_case bash "$3" "$2" "$4" b
         run_case payout-keys "$3" "$2" "$4" g
+        go_answered "$1"
     fi
     compare_sides "$1"
 }
@@ -127,31 +135,25 @@ tari key-only bad	tari_address_type	TARI_ADDRESS_KEY_ONLY=1	not-an-address
 TABLE
 
 run_derive() {
-    local mode rc bin="${4:-}" shim="${5:-}"
+    local mode tag rc bin="${4:-}" shim="${5:-}" assign=()
+    [ -z "$bin" ] || assign=("PITHEAD_GO_BINARY=$bin")
     for mode in bash payout-keys; do
+        case "$mode" in
+        bash) tag=b ;;
+        *) tag=g ;;
+        esac
         rc=0
-        if [ -n "$bin" ]; then
-            PITHEAD_GO_BINARY="$bin" env "PITHEAD_IMPL=$mode" bash -c 'source "$1" >/dev/null 2>&1 || exit 9
-                [ -n "${4:-}" ] && python3() { return 127; }
+        rm -f "$WORK/ref.$tag"
+        env "PITHEAD_IMPL=$mode" "REFERENCE_RAN=$WORK/ref.$tag" ${assign[@]+"${assign[@]}"} \
+            bash -c 'source "$1" >/dev/null 2>&1 || exit 9
+                eval "$5"
+                [ -z "$4" ] || python3() { return 127; }
                 payout_public_view_key "$2" "$3"' \
-                _ "$STACK" "$2" "$3" "$shim" >"$WORK/out.$mode" 2>"$WORK/err.$mode" || rc=$?
-        else
-            env "PITHEAD_IMPL=$mode" bash -c 'source "$1" >/dev/null 2>&1 || exit 9
-                [ -n "${4:-}" ] && python3() { return 127; }
-                payout_public_view_key "$2" "$3"' \
-                _ "$STACK" "$2" "$3" "$shim" >"$WORK/out.$mode" 2>"$WORK/err.$mode" || rc=$?
-        fi
-        printf '%s' "$rc" >"$WORK/rc.$mode"
+            _ "$STACK" "$2" "$3" "$shim" "$WATCH" >"$WORK/out.$tag" 2>"$WORK/err.$tag" || rc=$?
+        printf '%s' "$rc" >"$WORK/rc.$tag"
     done
-    CHECKS=$((CHECKS + 1))
-    cmp -s "$WORK/out.bash" "$WORK/out.payout-keys" &&
-        cmp -s "$WORK/err.bash" "$WORK/err.payout-keys" ||
-        fail "$1: output differs between the Bash reference and the Go path" \
-            "bash: [$(cat "$WORK/out.bash")] go: [$(cat "$WORK/out.payout-keys")]"
-    CHECKS=$((CHECKS + 1))
-    [ "$(cat "$WORK/rc.bash")" = "$(cat "$WORK/rc.payout-keys")" ] ||
-        fail "$1: exit status differs"
-    printf '.'
+    compare_sides "$1"
+    [ -n "$shim$bin" ] || go_answered "$1"
 }
 
 run_derive 'derive monero scalar' monero "$scalar"
@@ -165,6 +167,30 @@ run_derive 'derive empty scalar' monero ""
 run_derive 'derive empty chain' "" "$scalar"
 run_derive 'derive unknown chain' ripple "$scalar"
 run_derive 'derive without a live python3' monero "$scalar" "" pyshim
+
+oversize() {
+    local mode tag rc
+    for mode in bash payout-keys; do
+        case "$mode" in
+        bash) tag=b ;;
+        *) tag=g ;;
+        esac
+        rc=0
+        env "PITHEAD_IMPL=$mode" bash -c 'source "$1" >/dev/null 2>&1 || exit 9
+            printf -v long "%140000s" ""
+            case "$2" in
+            payout_public_view_key) "$2" monero "$long$3" ;;
+            *) "$2" "${long// /A}" ;;
+            esac' _ "$STACK" "$2" "$scalar" >"$WORK/out.$tag" 2>"$WORK/err.$tag" || rc=$?
+        sed 's/^.*line [0-9]*: //' "$WORK/err.$tag" >"$WORK/err.tmp" && cp "$WORK/err.tmp" "$WORK/err.$tag"
+        printf '%s' "$rc" >"$WORK/rc.$tag"
+    done
+    compare_sides "$1"
+}
+
+oversize 'tari argument past the exec limit' tari_address_type
+oversize 'monero argument past the exec limit' monero_address_type
+oversize 'derive scalar past the exec limit' payout_public_view_key
 
 echo
 
@@ -328,6 +354,12 @@ go_out=$(PITHEAD_GO_REFERENCE="$STACK" "$BINARY" definitely-not-a-verb 2>&1) && 
 [ "$go_out" = "$bad_out" ] && [ "$go_rc" = "$bad_rc" ] ||
     fail "the handoff must forward argv and the exit status unchanged" \
         "bash rc=$bad_rc [$bad_out] go rc=$go_rc [$go_out]"
+bump
+
+go_out=$(PITHEAD_IMPL=help PITHEAD_GO_HELPER=payout-keys-derive PITHEAD_GO_BINARY="$BINARY" \
+    "$STACK" version </dev/null 2>&1) && go_rc=0 || go_rc=$?
+[ "$go_out" = "$bash_out" ] && [ "$go_rc" = "$bash_rc" ] ||
+    fail "a launched verb must ignore a stray helper selector" "got rc=$go_rc [$go_out]"
 bump
 
 printf '\nPASS: payout-keys Go/Bash byte parity (%s checks)\n' "$CHECKS"

@@ -4,6 +4,7 @@ _payout_keys_go_derive() {
     monero | tari) ;;
     *) return 125 ;;
     esac
+    [ "${#secret}" -le 4096 ] || return 125
     binary=$(_payout_keys_go_bin) || return 125
     {
         IFS= read -r -d '' derived && IFS= read -r -d '' helper_rc && [ "$helper_rc" = 0 ] &&

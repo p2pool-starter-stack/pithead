@@ -25,6 +25,7 @@ _payout_keys_go_classify() {
     tari) [ "${TARI_ADDRESS_KEY_ONLY:-}" != 1 ] || key_only=1 ;;
     *) return 125 ;;
     esac
+    [ "${#address}" -le 4096 ] || return 125
     binary=$(_payout_keys_go_bin) || return 125
     {
         IFS= read -r -d '' verdict && IFS= read -r -d '' helper_rc && [ "$helper_rc" = 0 ] &&
