@@ -971,7 +971,9 @@ receipts and cursor. Dashboard totals, chart markers, Telegram earnings and comp
 markers use only the current wallet. Equivalent Tari address encodings share one identity.
 
 On upgrade, receipts saved without a wallet identity remain in the database under `unknown`.
-They do not contribute to current totals or scan progress. The first scan for each wallet
+They do not contribute to current totals or scan progress, and the **Confirmed on-chain** block
+says how many older payouts are stored but not shown, since they cannot be proven to belong to
+the current wallet. The first scan for each wallet
 starts from height zero and records the receipts it finds under that wallet's identity;
 rediscovered legacy receipts can therefore trigger confirmation alerts again. No receipts
 are assigned to a wallet merely because it is configured during the upgrade.
