@@ -261,6 +261,14 @@ done
     vm_destroy_or_refuse() { :; }
     _rigmedia_stage_image() { :; }
     qemu-img() { :; }
+    export TMPDIR="$scratch"
+    rm() {
+        local arg
+        for arg in "$@"; do
+            case "$arg" in "" | -* | "$scratch"/*) ;; *) return 0 ;; esac
+        done
+        command rm "$@"
+    }
     rigmedia_disk_prepare() { calls+="prepare "; }
     _rigmedia_before_hash_or_cleanup() { RIGMEDIA_HASH=before; }
     _rigmedia_after_hash_or_cleanup() { RIGMEDIA_HASH=after; }
