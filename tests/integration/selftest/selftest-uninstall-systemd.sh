@@ -101,6 +101,18 @@ for mode in owned fixture foreign; do
     esac
 done
 
+setup_box appliance absent
+rm "$BOX/units/pithead-egress.service"
+echo 'is_appliance() { true; }' >"$BOX/checkout/pithead"
+arm_uninstall_systemd_state
+expect "an appliance skips the arming row and touches no unit" "0|0|0|no" "$?|$passes|$failures|$([ -e "$BOX/calls" ] && echo yes || echo no)"
+
+setup_box no-boot-unit absent
+rm "$BOX/units/pithead-egress.service"
+echo 'is_appliance() { false; }' >"$BOX/checkout/pithead"
+arm_uninstall_systemd_state
+expect "a missing egress boot unit still fails the row outside the appliance" "0|1" "$passes|$failures"
+
 setup_box restore absent
 FAIL_START=pithead-egress.service arm_uninstall_systemd_state
 expect "a failed arming fails the row" "0|1" "$passes|$failures"
