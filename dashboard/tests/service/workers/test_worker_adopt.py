@@ -12,6 +12,8 @@ specific broken test, not a vague coverage drop:
     kill that.
 """
 
+from pathlib import Path
+
 import pytest
 
 from mining_dashboard.service.workers.worker_adopt import (
@@ -20,6 +22,7 @@ from mining_dashboard.service.workers.worker_adopt import (
     FLEET_API_PORT_ERROR,
     HOST_RE,
     NAME_RE,
+    RIG_ID_RE,
     TOKEN_RE,
     host_is_internal,
     new_worker_entries,
@@ -29,6 +32,9 @@ from mining_dashboard.service.workers.worker_adopt import (
 )
 
 VALID_ENTRY = {"name": "rig1", "host": "10.0.0.9", "control_port": 8082, "token": "tok-123"}
+_INTERNAL_HOST_VECTORS = (
+    Path(__file__).parents[2] / "fixtures" / "rule-vectors" / "internal-host.txt"
+)
 
 
 def test_regexes_have_no_intra_repo_drift():
@@ -55,6 +61,17 @@ def test_regexes_have_no_intra_repo_drift():
     assert NAME_RE.pattern == r"^[!-~]{1,128}$"
     assert TOKEN_RE.pattern == r"^[!-~]{1,128}$"
     assert HOST_RE.pattern == r"^[A-Za-z0-9._-]{1,253}$"
+
+
+def test_rig_id_regex_has_no_intra_repo_drift():
+    from pathlib import Path
+
+    here = Path(__file__).resolve()
+    pithead_path = next((p / "pithead" for p in here.parents if (p / "pithead").is_file()), None)
+    if pithead_path is None:
+        pytest.skip("pithead CLI not present in this test context (dashboard-only image)")
+    assert 'test("^[0-9a-f]{32}$")' in pithead_path.read_text()
+    assert RIG_ID_RE.pattern == r"^[0-9a-f]{32}$"
 
 
 class TestValidateWorkerDescriptor:
@@ -361,6 +378,12 @@ class TestHostIsInternal:
         # time on the host; see tests/stack/control/test-control-add-only-ssrf.sh for that coverage.
         assert host_is_internal("a-hostname-that-is-not-a-known-alias", {}) is False
 
+    @pytest.mark.parametrize("row", _INTERNAL_HOST_VECTORS.read_text().splitlines())
+    def test_agrees_with_the_shared_internal_host_vectors(self, row):
+        host, subnet, expected = row.split(" ")
+        live = {} if subnet == "-" else {"network": {"subnet": subnet}}
+        assert host_is_internal(host, live) is (expected == "internal")
+
 
 class TestFleetApiPort:
     @pytest.mark.parametrize("port", [1, 8080, 65535])
@@ -379,3 +402,21 @@ class TestFleetApiPort:
     )
     def test_invalid_refused(self, port):
         assert validate_fleet_api_port({"workers": {"api_port": port}}) == FLEET_API_PORT_ERROR
+
+
+class TestRigIdEntry:
+    RIG_ID = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
+
+    def test_valid_rig_id_accepted(self):
+        assert validate_worker_descriptor({**VALID_ENTRY, "rig_id": self.RIG_ID}) == ""
+
+    @pytest.mark.parametrize("bad", ["", "   ", "0" * 31, "0" * 33, "A" * 32, "g" * 32, None, 123])
+    def test_malformed_rig_id_refused(self, bad):
+        assert "rig_id" in validate_worker_descriptor({**VALID_ENTRY, "rig_id": bad})
+
+    def test_bad_rig_id_refused_through_the_fleet_gate(self):
+        rig2 = {"name": "rig2", "host": "10.0.0.10", "token": "tok-456", "rig_id": "nope"}
+        live = {"workers": {"list": [VALID_ENTRY]}}
+        staged = {"workers": {"list": [VALID_ENTRY, rig2]}}
+        err = validate_new_worker_entries(live, staged)
+        assert "rig_id" in err and "rig2" in err

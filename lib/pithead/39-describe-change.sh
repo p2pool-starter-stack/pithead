@@ -8,7 +8,7 @@ describe_change() {
             ;;
         esac
     fi
-    if describe_profile_change "$key" "$old" "$new" || describe_notification_change "$key" "$old" "$new" || describe_exposure_change "$key" "$old" "$new"; then
+    if describe_profile_change "$key" "$old" "$new" || describe_notification_change "$key" "$old" "$new" || describe_exposure_change "$key" "$old" "$new" || describe_payout_change "$key" "$old" "$new"; then
         printf '%s\t%s' "$flag" "$msg"
         return
     fi
@@ -293,7 +293,7 @@ describe_change() {
         ;;
     TOR_AUTO_HEAL)
         if [ "$new" == "true" ]; then
-            msg="Tor egress self-heal ENABLED — when clearnet egress through Tor stays broken for 15 min, the dashboard tries two NEWNYM circuit refreshes before one container restart (max 3 actions per outage, 30-min cooldown; only the restart drops mining connections); the dashboard container is recreated."
+            msg="Tor egress self-heal ENABLED — when clearnet egress through Tor stays broken for 15 min, the dashboard tries two NEWNYM circuit refreshes, then a host-gated Tor state reset, then one container restart (max 4 actions per outage, 30-min cooldown; the restart drops mining connections, and the state reset restarts Tor too); the dashboard container is recreated."
         # The DIY fix names 'doctor' + a scoped tor restart, both CLI-only; the appliance has no
         # shell to run either from, and there is no dashboard control that restarts tor alone
         # (#1139) — so this side just states the fact instead of a remedy it cannot offer.
@@ -323,21 +323,7 @@ describe_change() {
             msg="Tari clearnet sync DISABLED — the Tari base node returns to Tor-only transport. tari is recreated."
         fi
         ;;
-    MONERO_VIEW_KEY)
-        # Secret (#381): the private view key reveals every incoming payout amount/time — never
-        # echo its value into the change preview / logs.
-        if [ -z "$new" ]; then
-            msg="Payout confirmation view key CLEARED — the view-only wallet-rpc is removed."
-        elif [ -z "$old" ]; then
-            flag=DEST
-            msg="Payout confirmation view key SET — a view-only monero-wallet-rpc starts and scans the local node for confirmed payouts (it can see incoming amounts, never spend)."
-        else
-            flag=DEST
-            msg="Payout confirmation view key CHANGED — a new view-only wallet is opened for this address (the previous one is kept)."
-        fi
-        ;;
     WALLET_RPC_PASSWORD)
-        # Secret (#381): auto-generated wallet-rpc login — never echo the value.
         msg="Payout wallet-rpc credential updated."
         ;;
     PAYOUT_CONFIRM_ENABLED)
@@ -373,8 +359,7 @@ describe_change() {
     TARI_WALLET_BIRTHDAY)
         msg="Tari payout wallet birthday: $old → $new (days since 2022-01-01) — only affects a first-time wallet creation."
         ;;
-    TARI_SPEND_PUBLIC_KEY | TARI_WALLET_GRPC_ADDRESS | TARI_WALLET_SECRET_FILE)
-        # The last two are fixed internals that co-change with the view-key toggle and stay silent. The FIRST is OPERATOR-SETTABLE (tari.spend_public_key) and must never be: an empty message never reaches the porcelain (40-apply-and-render.sh drops the row), which is all control_approval_gate reads — so a silent settable key commits with no typed token and no approval. It is a PUBLIC key, safe to echo.
+    TARI_SPEND_PUBLIC_KEY | TARI_WALLET_GRPC_ADDRESS | TARI_WALLET_SECRET_FILE | MONERO_VIEW_KEY_FILE)
         if [ "$key" = TARI_SPEND_PUBLIC_KEY ]; then msg="Tari payout confirmation spend key: ${old:-unset} → ${new:-unset}."; else msg=""; fi
         ;;
     *)

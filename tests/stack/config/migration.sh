@@ -10,11 +10,13 @@ mg_normalize() {
     local line
     while IFS= read -r line; do
         case "$line" in
-        PITHEAD_PROFILE=* | COMPOSE_PROJECT_NAME=*) continue ;;
+        PITHEAD_PROFILE=* | COMPOSE_PROJECT_NAME=* | TELEGRAM_ENABLED=* | TELEGRAM_EVENT_*=* | TELEGRAM_LEVEL=* | NOTIFY_TOR=* | MONERO_VIEW_KEY_FILE=*) continue ;;
         P2POOL_FLAGS=*)
             line=${line% --no-clearnet-p2p}
             line=${line% --no-upnp}
             ;;
+        XVB_POOL_URL=na.xmrvsbeast.com:*) line=XVB_POOL_URL=eu.${line#XVB_POOL_URL=na.} ;;
+        MONERO_OUT_PEERS=48) line=MONERO_OUT_PEERS=24 ;;
         esac
         printf '%s\n' "$line"
     done
@@ -39,7 +41,7 @@ for mg_input in "$MG_DATA"/inputs/*.json; do
         mkdir -p "$mg_dir/render"
         cp "$mg_input" "$mg_dir/config.json"
         cp "$ROOT/VERSION" "$mg_dir/VERSION"
-        PITHEAD_APPLIANCE="$mg_flag" run_sourced "$mg_dir" migrate_config_to_2_1 >/dev/null 2>&1
+        PITHEAD_APPLIANCE="$mg_flag" run_sourced "$mg_dir" eval 'migrate_config_to_2_1; migrate_telegram_alert_level; migrate_removed_config_keys' >/dev/null 2>&1
         assert_rc "$mg_name $mg_platform migrates" "$?" 0
         assert_eq "$mg_name $mg_platform migrated settings" \
             "$(jq -S 'del(.config_version)' "$mg_dir/config.json")" "$(cat "$MG_DATA/migrated/$mg_name.$mg_platform.json")"
@@ -47,11 +49,12 @@ for mg_input in "$MG_DATA"/inputs/*.json; do
         assert_eq "$mg_name $mg_platform migrated mode" "$(file_mode "$mg_dir/config.json")" 600
         assert_eq "$mg_name $mg_platform backup mode" "$(file_mode "$mg_dir/config.json.bak-2.0")" 600
         cp "$mg_dir/config.json" "$mg_dir/once"
-        PITHEAD_APPLIANCE="$mg_flag" run_sourced "$mg_dir" migrate_config_to_2_1 >/dev/null 2>&1
+        PITHEAD_APPLIANCE="$mg_flag" run_sourced "$mg_dir" eval 'migrate_config_to_2_1; migrate_telegram_alert_level; migrate_removed_config_keys' >/dev/null 2>&1
         cmp -s "$mg_dir/config.json" "$mg_dir/once" && ok "$mg_name $mg_platform second run changes nothing" || bad "$mg_name $mg_platform second run changes nothing" changed
         if mg_got=$(PITHEAD_APPLIANCE="$mg_flag" mg_render "$mg_dir/render" "$mg_input" "$mg_flag"); then
             assert_eq "$mg_name $mg_platform renders the v2.0.0 environment" "$(mg_normalize <<<"$mg_got")" \
                 "$(mg_normalize <"$MG_FX/golden/$mg_name.$mg_platform.env")"
+            case "$mg_got" in *$'\nTELEGRAM_LEVEL='"$(jq -r '.telegram.level // "off"' "$mg_dir/config.json")"$'\n'*) ok "$mg_name $mg_platform renders the migrated Telegram level" ;; *) bad "$mg_name $mg_platform renders the migrated Telegram level" "differs" ;; esac
             if [ "$(jq -r .profile "$mg_dir/config.json")" = privacy ]; then
                 assert_contains "$mg_name $mg_platform privacy keeps inbound peering on Tor" "$mg_got" "--no-clearnet-p2p"
             else
@@ -64,6 +67,39 @@ for mg_input in "$MG_DATA"/inputs/*.json; do
     done
 done
 [ "$mg_checked" -ge 30 ] && ok "migration covered $mg_checked fixture and platform pairs" || bad "migration covered every fixture" "$mg_checked"
+
+MG_NOTICE="$MG/editor-notice"
+mkdir -p "$MG_NOTICE"
+cp "$MG_DATA/inputs/diy-login.json" "$MG_NOTICE/config.json"
+cp "$ROOT/VERSION" "$MG_NOTICE/VERSION"
+mg_notice="$(PITHEAD_APPLIANCE=0 run_sourced "$MG_NOTICE" migrate_config_to_2_1 2>&1)"
+assert_rc "a logged-in DIY config migrates" "$?" 0
+assert_eq "the first apply prints one settings-editor notice (#3579)" \
+    "$(printf '%s\n' "$mg_notice" | grep -c 'settings editor is now on')" "1"
+assert_contains "the notice says how to turn it off (#3579)" "$mg_notice" "dashboard.control.enabled to false"
+assert_eq "the migration writes no control key (#3579)" \
+    "$(jq -r 'if (.dashboard.control // null) == null then "absent" else "present" end' "$MG_NOTICE/config.json")" absent
+assert_eq "the migrated render turns the editor on (#3579)" \
+    "$(PITHEAD_APPLIANCE=0 run_sourced "$MG_NOTICE" control_enabled_default)" "true"
+mg_second="$(PITHEAD_APPLIANCE=0 run_sourced "$MG_NOTICE" migrate_config_to_2_1 2>&1)"
+assert_eq "the notice is printed once, not every apply (#3579)" \
+    "$(printf '%s\n' "$mg_second" | grep -c 'settings editor is now on')" "0"
+MG_NOTICE_SET="$MG/editor-notice-set"
+mkdir -p "$MG_NOTICE_SET"
+cp "$MG_DATA/inputs/appliance-control.json" "$MG_NOTICE_SET/config.json"
+cp "$ROOT/VERSION" "$MG_NOTICE_SET/VERSION"
+mg_set_notice="$(PITHEAD_APPLIANCE=0 run_sourced "$MG_NOTICE_SET" migrate_config_to_2_1 2>&1)"
+assert_eq "an explicit control value gets no notice (#3579)" \
+    "$(printf '%s\n' "$mg_set_notice" | grep -c 'settings editor is now on')" "0"
+MG_NOTICE_FALSE="$MG/editor-notice-explicit-false"
+mkdir -p "$MG_NOTICE_FALSE"
+jq '.dashboard.control={enabled:false}' "$MG_DATA/inputs/diy-login.json" >"$MG_NOTICE_FALSE/config.json"
+cp "$ROOT/VERSION" "$MG_NOTICE_FALSE/VERSION"
+mg_false_notice="$(PITHEAD_APPLIANCE=0 run_sourced "$MG_NOTICE_FALSE" migrate_config_to_2_1 2>&1)"
+assert_eq "an explicit false gets no editor notice (#3579)" \
+    "$(printf '%s\n' "$mg_false_notice" | grep -c 'settings editor is now on')" "0"
+assert_eq "the explicit false survives migration (#3579)" \
+    "$(jq -r '.dashboard.control.enabled' "$MG_NOTICE_FALSE/config.json")" "false"
 
 MG_DRY="$MG/dry"
 mkdir -p "$MG_DRY"

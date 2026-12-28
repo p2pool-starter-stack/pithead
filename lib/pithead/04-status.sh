@@ -37,16 +37,16 @@ sys.exit(0 if valid else 1)
 PY
 }
 clearnet_sync_active() { monero_clearnet_exposed || tari_clearnet_exposed; }
+performance_clearnet_active() { tor_egress_choice_active monero || tor_egress_choice_active tari; }
 
 container_state_is_stopped() { # <state> [status]; the only states a deliberate hold can produce
     case "$1" in created | exited | stopped) return 0 ;; "") case "${2:-}" in Created* | Exited* | Stopped*) return 0 ;; esac ;; esac
     return 1
 }
 
-# Loud, persistent CLEARNET-SYNC banner (#183). Names the daemon(s) whose chosen clearnet sync
-# has not yet been attested on Tor. Prints nothing once both have host verification.
 print_clearnet_banner() {
     local who=""
+    performance_clearnet_active && return 0
     monero_clearnet_exposed && who="Monero"
     tari_clearnet_exposed && who="${who:+$who + }Tari"
     [ -n "$who" ] || return 0
@@ -81,24 +81,14 @@ dashboard_syncing() {
     curl -fsS --max-time 3 "http://127.0.0.1:8000/api/state" 2>/dev/null | jq -er '.syncing | if type == "boolean" then tostring else empty end' 2>/dev/null
 }
 
-# Re-render the dashboard's live per-chain initial-sync progress (#384) as human lines for `status`,
-# so a held miner shows real numbers instead of only "check the dashboard". Prints nothing unless the
-# dashboard's global gate (.syncing) is on, so `.syncing=false` with a Tari row stuck at "loading"
-# never reads as a hold (#3351), and never lists Tari while TARI_REQUIRED=false. Reads the same /api/state
-# the UI does (127.0.0.1:8000 — host-local, no auth) and prints one line per chain that isn't synced
-# yet. No ETA: the block rate isn't sampled here, so 'remaining' blocks is the honest figure. Prints
-# nothing and returns non-zero when every chain is done, the dashboard app isn't answering yet (stack
-# still starting, or down), or jq is missing — so `status` degrades quietly.
 dashboard_sync_progress() {
     command -v jq >/dev/null 2>&1 || return 1
     local body rows tari_required
     tari_required=$(env_get TARI_REQUIRED 2>/dev/null || true)
     body=$(curl -fsS --max-time 3 "http://127.0.0.1:8000/api/state" 2>/dev/null) || return 1
-    # Only the dashboard's own global gate (.syncing) holds the miner; a non-required Tari row
-    # (tari.mode off, or dashboard.tari_required false) is passive and never listed (#3351).
     rows=$(printf '%s' "$body" | jq -r --arg tari_required "${tari_required:-true}" '
         select(.syncing == true) | (.sync // {}) | to_entries[]
-        | select(.value.state != "done")
+        | select(.value.state != "done" and .value.state != "unavailable")
         | select(.key != "tari" or $tari_required != "false")
         | [.key,
            (.value.state // "loading"),

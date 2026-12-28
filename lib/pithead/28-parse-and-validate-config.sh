@@ -65,21 +65,10 @@ parse_and_validate_config() {
     *) error "monero.mode must be \"local\" or \"remote\" (got \"$MONERO_MODE\")." ;;
     esac
 
-    # On-chain payout confirmation (#381). The operator supplies the PRIVATE VIEW KEY for
-    # monero.wallet_address; the stack runs a view-only monero-wallet-rpc against the LOCAL node to
-    # confirm payouts actually landed. The view key is a SECRET (it reveals all incoming amounts and
-    # timing to anyone who can read config.json/.env) — handled like node_password: never logged or
-    # echoed. Empty (the default) = feature off, nothing new runs. Phase 1 is LOCAL NODE ONLY:
-    # scanning through a third-party daemon changes the trust story, so a view key set on a remote
-    # node is refused, loudly — the wrong way to fail is silent.
     MONERO_VIEW_KEY=$(jq -r '.monero.view_key // empty' "$CONFIG_FILE")
     PAYOUT_SCAN_HEIGHT=$(jq -r '.monero.payout_scan_height // "auto"' "$CONFIG_FILE")
     PAYOUT_CONFIRM_ENABLED=false
     if [ -n "$MONERO_VIEW_KEY" ]; then
-        if [ "$MONERO_MODE" != "local" ]; then
-            error "monero.view_key is set but monero.mode is \"$MONERO_MODE\". On-chain payout confirmation scans against the LOCAL node only — a remote/third-party daemon changes the trust story. Unset monero.view_key, or switch to a local node."
-        fi
-        # A view key is 64 lowercase hex chars. Reject a malformed value before it reaches the wallet.
         if ! printf '%s' "$MONERO_VIEW_KEY" | grep -qE '^[0-9a-f]{64}$'; then
             error "monero.view_key must be the 64-character hex SECRET VIEW KEY for monero.wallet_address (Monero GUI: Settings › Wallet › Show seed & keys › 'Secret view key'; monero-wallet-cli: viewkey). See $DOCS_URL/docs/dashboard.md#getting-your-view-keys. Got ${#MONERO_VIEW_KEY} chars."
         fi
@@ -91,25 +80,14 @@ parse_and_validate_config() {
         PAYOUT_CONFIRM_ENABLED=true
     fi
 
-    # Tari on-chain payout confirmation (#462), the sibling of #381 for the merge-mine half. The
-    # operator supplies the PRIVATE VIEW KEY plus the PUBLIC SPEND KEY for the Tari payout address;
-    # the stack runs a view-only minotari_console_wallet against the LOCAL Tari node to confirm a
-    # merge-mine coinbase actually landed. The view key is a SECRET (reveals all incoming amounts and
-    # timing) — handled like node_password: never logged or echoed, delivered to the container in a
-    # read-only bind-mounted owner-only file, never the command line or `docker inspect`. Empty =
-    # feature off. Phase 1 is LOCAL NODE ONLY: a view key with a remote Tari node (#103) is refused,
-    # mirroring monero.mode — scanning through a third-party node changes the trust story.
-    # tari.payout_scan_birthday is Tari's restore point: DAYS SINCE 2022-01-01 (#2731), so a fresh
-    # wallet doesn't rescan from genesis. TARI_MODE was already parsed and validated above.
     TARI_VIEW_KEY=$(jq -r '.tari.view_key // empty' "$CONFIG_FILE")
     TARI_SPEND_PUBLIC_KEY=$(jq -r '.tari.spend_public_key // empty' "$CONFIG_FILE")
     TARI_WALLET_BIRTHDAY=$(jq -r '.tari.payout_scan_birthday // "auto"' "$CONFIG_FILE")
     TARI_PAYOUT_CONFIRM_ENABLED=false
     if [ -n "$TARI_VIEW_KEY" ]; then
         if [ "$TARI_MODE" != "local" ]; then
-            error "tari.view_key is set but tari.mode is \"$TARI_MODE\". Payout confirmation scans the LOCAL Tari node, so it needs tari.mode: local — unset tari.view_key, or use a local Tari node."
+            error "tari.view_key is set but tari.mode is \"$TARI_MODE\". Payout confirmation through a remote node is supported for Monero only; the Tari wallet scans through the local Tari node, so it needs tari.mode: local — unset tari.view_key, or use a local Tari node."
         fi
-        # Tari view / public-spend keys are 64 lowercase hex chars (32-byte Ristretto scalar / point).
         if ! printf '%s' "$TARI_VIEW_KEY" | grep -qE '^[0-9a-f]{64}$'; then
             error "tari.view_key must be the 64-character hex PRIVATE VIEW KEY for the Tari payout address (Tari Universe: 'view_private_key_hex' in config_wallet.json; minotari_console_wallet: export-view-key-and-spend-key). See $DOCS_URL/docs/dashboard.md#getting-your-view-keys. Got ${#TARI_VIEW_KEY} chars."
         fi
@@ -137,9 +115,19 @@ parse_and_validate_config() {
     *) error "network.subnet must be an X.Y.Z.0/24 block (got \"$NETWORK_SUBNET\")." ;;
     esac
     is_ipv4 "${NETWORK_PREFIX}.0" || error "network.subnet is not a valid IPv4 /24 (got \"$NETWORK_SUBNET\")."
-    # Fail-closed Tor-only egress firewall (#270); default on. Renders to .env so `up` can read it.
-    # config_bool (not a plain `// true`) so an explicit false actually disables it — see #294.
+    PAYOUT_NODE_REMOTE=false PAYOUT_NODE_PROXY=""
+    if [ "$PAYOUT_CONFIRM_ENABLED" = true ] && [ "$MONERO_MODE" = remote ]; then
+        PAYOUT_NODE_REMOTE=true
+        [ "$(profile_name)" != privacy ] || PAYOUT_NODE_PROXY="${NETWORK_PREFIX}.25:9050"
+    fi
     TOR_EGRESS_FIREWALL=$(normalize_bool "$(config_bool '.network.tor_egress_firewall' true)")
+    if [ "$TOR_EGRESS_FIREWALL" != true ] && is_appliance; then
+        if [ "${PITHEAD_CONFIG_SET:-0}" = 1 ]; then
+            error "network.tor_egress_firewall=false is not allowed on the appliance: outbound traffic is Tor only. Remove the key or set it to true."
+        fi
+        warn "network.tor_egress_firewall=false is not allowed on the appliance: the firewall stays enforced. Remove the key or set it to true in config.json."
+        TOR_EGRESS_FIREWALL=true
+    fi
     # Tor guard self-heal (#424); OPT-IN, default off — a tor restart drops all circuits, so the
     # stack never restarts its privacy boundary unbidden. Renders to .env for the dashboard,
     # which owns the probe/restart loop (dashboard .../service/tor_heal.py).
@@ -164,7 +152,7 @@ parse_and_validate_config() {
     if [ "$MONERO_MODE" == "remote" ]; then
         MONERO_REMOTE_HOST=$(jq -r '.monero.remote.host // empty' "$CONFIG_FILE")
         [ -n "$MONERO_REMOTE_HOST" ] || error "monero.mode is \"remote\" but monero.remote.host is not set in $CONFIG_FILE."
-        is_valid_host "$MONERO_REMOTE_HOST" || error "monero.remote.host must be a hostname or IP literal (letters, digits, and . : _ - only, ≤253 chars). Got \"$MONERO_REMOTE_HOST\"."
+        validate_monero_remote_host
         MONERO_REMOTE_RPC_PORT=$(jq -r '.monero.remote.rpc_port // 18081' "$CONFIG_FILE")
         is_valid_port "$MONERO_REMOTE_RPC_PORT" || error "monero.remote.rpc_port must be a TCP port 1–65535. Got \"$MONERO_REMOTE_RPC_PORT\"."
         MONERO_REMOTE_ZMQ_PORT=$(jq -r '.monero.remote.zmq_port // 18083' "$CONFIG_FILE")
@@ -189,6 +177,9 @@ parse_and_validate_config() {
 
     migrate_legacy_workers
     migrate_removed_telegram_control
+    migrate_telegram_alert_level
+    migrate_removed_config_keys
+    migrate_xvb_na_endpoint
     validate_worker_endpoints
     validate_energy_config
 
@@ -287,6 +278,14 @@ parse_and_validate_config() {
     for d in "$MONERO_DIR" "$TARI_DIR" "$P2POOL_DIR" "$TOR_DATA_DIR" "$DASHBOARD_DIR" "$CLEARNET_STATE_DIR" "$CONTROL_DIR" "$CADDY_LOG_DIR" "$PROXY_TLS_DIR"; do
         assert_safe_dir "$d"
     done
+    local _dk _dj _dirs=("$MONERO_DIR" "$TARI_DIR" "$P2POOL_DIR" "$TOR_DATA_DIR" "$DASHBOARD_DIR") _keys=(monero.data_dir tari.data_dir p2pool.data_dir tor.data_dir dashboard.data_dir)
+    for _dk in "${!_dirs[@]}"; do
+        for _dj in "${!_dirs[@]}"; do
+            [ "$_dk" -lt "$_dj" ] || continue
+            [[ "${_dirs[_dk]%/}/" == "${_dirs[_dj]%/}/"* || "${_dirs[_dj]%/}/" == "${_dirs[_dk]%/}/"* ]] || continue
+            error "${_keys[_dk]} (${_dirs[_dk]}) and ${_keys[_dj]} (${_dirs[_dj]}) overlap — one data directory is inside the other; reset or removal of one would destroy the other."
+        done
+    done
 
     DASHBOARD_HOST=$(resolve_default "$(config_get .dashboard.host)" "")
     if [ -n "$DASHBOARD_HOST" ] && ! is_valid_host "$DASHBOARD_HOST"; then
@@ -300,8 +299,7 @@ parse_and_validate_config() {
     if [ -n "$HOST_PORT" ] && ! is_valid_port "$HOST_PORT"; then
         error "dashboard.port must be a whole number between 1 and 65535, or \"auto\" (got \"$HOST_PORT\")."
     fi
-    # Ensure a strict true/false string is returned, defaulting to true
-    DASHBOARD_SECURE=$(jq -r 'if .dashboard.secure != null then .dashboard.secure | tostring else "true" end' "$CONFIG_FILE")
+    DASHBOARD_SECURE=$(normalize_bool "$(config_bool '.dashboard.secure' true)")
     # Deliberate opt-in to serving the dashboard on a globally-routable address. Default false:
     # the appliance auto-publishes every address it holds, and on any network passing IPv6 through
     # that silently included a public one. The supported off-LAN route is the onion service.
@@ -327,16 +325,17 @@ parse_and_validate_config() {
         if ! printf '%s' "$DASHBOARD_AUTH_USER" | grep -qE '^[A-Za-z0-9._@-]{1,64}$'; then
             error "dashboard.auth.username must be 1–64 chars of letters, digits, and . _ @ - (got \"$DASHBOARD_AUTH_USER\")."
         fi
-        if ! printf '%s' "$dash_pw" | grep -qE '^[[:print:]]{8,128}$' || printf '%s' "$dash_pw" | grep -q '"'; then
-            error "dashboard.auth.password must be 8–128 printable characters with no double-quotes."
+        if ! printf '%s' "$dash_pw" | jq -Rse 'length >= 8 and length <= 128 and (contains("\"") | not)' >/dev/null; then
+            error "dashboard.auth.password must be 8–128 characters (letters, digits, and symbols including non-ASCII are fine; no control characters or double-quotes)."
         fi
         DASHBOARD_AUTH_PW_FP=$(printf '%s' "$dash_pw" | sha256_hex)
         local prev_fp prev_hash
         prev_fp=$(env_get DASHBOARD_AUTH_PW_FP)
         prev_hash=$(env_get DASHBOARD_AUTH_HASH_B64)
         if [ "$DASHBOARD_AUTH_PW_FP" = "$prev_fp" ] && [ -n "$prev_hash" ]; then
-            DASHBOARD_AUTH_HASH_B64="$prev_hash" # password unchanged — keep the stable hash
+            DASHBOARD_AUTH_HASH_B64="$prev_hash"
         else
+            require_hashable_password "$dash_pw"
             DASHBOARD_AUTH_HASH_B64=$(caddy_hash_password_b64 "$dash_pw") ||
                 error "Could not hash dashboard.auth.password (is Docker running and the Caddy image pulled? Run '$0 setup' first)."
         fi
@@ -365,12 +364,10 @@ parse_and_validate_config() {
         if [ -z "$dash_pw" ]; then
             error "dashboard.onion.enabled is true but dashboard.auth.password is empty. Publishing the dashboard as a Tor onion exposes a control panel at a stable address — it must sit behind a login. Set a strong dashboard.auth.password (16+ characters) and re-run."
         fi
-        if [ "$(printf '%s' "$dash_pw" | wc -c)" -lt 16 ]; then
+        if ! printf '%s' "$dash_pw" | jq -Rse 'length >= 16' >/dev/null; then
             error "dashboard.auth.password must be at least 16 characters when dashboard.onion.enabled is true (a published .onion is online-brute-forceable and per-IP throttling is meaningless over Tor). Use a passphrase."
         fi
-        # Reject obviously weak 16+ char choices the length floor alone would pass: a single repeated
-        # character, or a well-known weak pattern. Not a full dictionary — the floor handles the rest.
-        if [ "$(printf '%s' "$dash_pw" | fold -w1 | sort -u | wc -l | tr -d ' ')" -eq 1 ]; then
+        if printf '%s' "$dash_pw" | jq -Rse 'explode | unique | length == 1' >/dev/null; then
             error "dashboard.auth.password is a single repeated character — choose a real passphrase."
         fi
         case "$(printf '%s' "$dash_pw" | tr 'A-Z' 'a-z')" in
@@ -380,11 +377,12 @@ parse_and_validate_config() {
         esac
     fi
 
-    # Dashboard control channel (#33). Opt-in, default off. When on, the dashboard's Configuration
-    # view can stage config changes that the host-side runner (control-run-pending) validates and
-    # applies. That is a host-mutation channel that can change the payout wallet, so FAIL CLOSED:
-    # refuse to enable it on a dashboard with no login (mirrors the onion-without-password refusal).
-    DASHBOARD_CONTROL_ENABLED=$(normalize_bool "$(config_bool '.dashboard.control.enabled' false)")
+    DASHBOARD_MODE=$(jq -r '.dashboard.mode // "dashboard"' "$CONFIG_FILE")
+    case "$DASHBOARD_MODE" in
+    dashboard | api | both) ;;
+    *) error "dashboard.mode must be \"dashboard\", \"api\" or \"both\" (got \"$DASHBOARD_MODE\")." ;;
+    esac
+    DASHBOARD_CONTROL_ENABLED=$(normalize_bool "$(config_bool '.dashboard.control.enabled' "$(control_enabled_default)")")
     if [ "$DASHBOARD_CONTROL_ENABLED" == "true" ] && [ -z "$dash_pw" ]; then
         error "dashboard.control.enabled is true but dashboard.auth.password is empty. Config editing from the dashboard can change the payout wallet and run '$0 apply' — it must sit behind a login. Set dashboard.auth.password and re-run."
     fi

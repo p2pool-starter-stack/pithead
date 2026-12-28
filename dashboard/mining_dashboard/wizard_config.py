@@ -4,11 +4,15 @@ import re
 from copy import deepcopy
 
 from mining_dashboard.config.defaults import default_of
-from mining_dashboard.config.migration import migrate_to_2_1, migration_due
+from mining_dashboard.config.migration import (
+    migrate_telegram_level,
+    migrate_to_2_1,
+    migration_due,
+)
 
 _XVB_ALIASES = ("enabled", "url", "donor_id")
 _XVB_ALIAS_V1_DEFAULTS = {"enabled": True, "url": "na.xmrvsbeast.com:4247", "donor_id": "auto"}
-_WORKER_FIELDS = {"name", "host", "port", "control_port", "token", "watts"}
+_WORKER_FIELDS = {"name", "host", "port", "control_port", "token", "api_token", "watts", "rig_id"}
 
 MACHINE_NAME_RULE = (
     "Name this machine: 1–63 lowercase letters, digits or hyphens, starting and ending "
@@ -187,6 +191,8 @@ def prepare_config(
     if due and platform:
         prepared, migrated = migrate_to_2_1(prepared, platform)
         changes.extend(migrated)
+    prepared, level_changes = migrate_telegram_level(prepared)
+    changes.extend(level_changes)
     if reference:
         prepared = _known_only(prepared, reference, changes)
     return prepared, list(dict.fromkeys(changes))

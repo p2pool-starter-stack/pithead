@@ -19,13 +19,13 @@ VALID_TARI="$PAYOUT_TARI1"
 
 echo "== black-box: perimeter settings require confirmation and then apply (#1959) =="
 # Baseline from the host CLI, never the gate, so what the cases below protect is real.
-jq -n --arg w "$WALLET" \
+jq -n --arg w "$CFG_VECTOR_XMR" \
     '{monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},
     tari:{mode:"local",wallet_address:"'"$VALID_TARI"'"}, p2pool:{pool:"nano",stratum_password:"s3cretpw"},
     dashboard:{secure:true,host:"box.lan",auth:{username:"admin",password:"a control passphrase"},
                control:{enabled:true}}}' >"$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
-assert_contains "perimeter baseline applied from the host CLI" "$(cat "$C/.env")" "MONERO_WALLET_ADDRESS=$WALLET"
+assert_contains "perimeter baseline applied from the host CLI" "$(cat "$C/.env")" "MONERO_WALLET_ADDRESS=$CFG_VECTOR_XMR"
 # The wallet-change alarm baseline lives in the dashboard DB. Bundle its data-dir move with the
 # payout change below and pin that the refused commit leaves that row where it was.
 LIVE_DASHBOARD_DIR="$(run_sourced "$C" env_get_file "$C/.env" DASHBOARD_DATA_DIR)"
@@ -33,7 +33,7 @@ MOVED_DASHBOARD_DIR="$C/data/dashboard-moved"
 mkdir -p "$LIVE_DASHBOARD_DIR"
 python3 -c 'import sqlite3,sys
 db=sqlite3.connect(sys.argv[1]); db.execute("CREATE TABLE IF NOT EXISTS kv_store (key TEXT PRIMARY KEY, value TEXT)"); db.execute("INSERT OR REPLACE INTO kv_store VALUES (?,?)", ("payout_wallet",sys.argv[2])); db.commit()' \
-    "$LIVE_DASHBOARD_DIR/mining_data.db" "$WALLET"
+    "$LIVE_DASHBOARD_DIR/mining_data.db" "$CFG_VECTOR_XMR"
 
 # A 1.x legacy descriptor can still be masked/restored for migration, but changing it must stop
 # before preview: otherwise the restored live bearer would be returned in preview_values.
@@ -53,9 +53,9 @@ assert_eq "payout swap is refused without confirmation" "$(jq -r '.status' "$RES
 gate_try "$C/cand.json" APPLY "$(jq -n --arg s "${ATTACKER_WALLET: -8}" '{payout_suffixes:{monero:$s}}')"
 assert_eq "payout swap plus dashboard-data move is refused" "$(jq -r '.status' "$RESULTS/$UUID5.json" 2>/dev/null)" "rejected"
 assert_contains "combined refusal preserves the wallet alarm baseline" "$(jq -r '.error' "$RESULTS/$UUID5.json")" "wallet-change alarm"
-assert_eq "combined refusal keeps the payout address" "$(jq -r '.monero.wallet_address' "$C/config.json")" "$WALLET"
+assert_eq "combined refusal keeps the payout address" "$(jq -r '.monero.wallet_address' "$C/config.json")" "$CFG_VECTOR_XMR"
 assert_eq "refused dashboard-data move leaves the baseline at the old path" \
-    "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT value FROM kv_store WHERE key=\"payout_wallet\"").fetchone()[0])' "$LIVE_DASHBOARD_DIR/mining_data.db")" "$WALLET"
+    "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT value FROM kv_store WHERE key=\"payout_wallet\"").fetchone()[0])' "$LIVE_DASHBOARD_DIR/mining_data.db")" "$CFG_VECTOR_XMR"
 if [ -e "$MOVED_DASHBOARD_DIR/mining_data.db" ]; then bad "combined refusal does not create a new dashboard database" "created anyway"; else ok "combined refusal does not create a new dashboard database"; fi
 # Drop the seeded database: a later confirmed dashboard.data_dir round-trip copies it (#2360), and
 # the copy left behind here would make the move back refuse a non-empty target.
@@ -105,7 +105,7 @@ confirm_scalar() { # <label> <jq-filter> <read-filter> <expected>
 echo "== black-box: each moved perimeter class confirms and applies (#1959) =="
 confirm_scalar "stratum password" '.p2pool.stratum_password="rotated-secret"' '.p2pool.stratum_password' "rotated-secret"
 confirm_scalar "stratum bind" '.p2pool.stratum_bind="127.0.0.1"' '.p2pool.stratum_bind' "127.0.0.1"
-confirm_scalar "XvB endpoint" '.xvb.url="eu.xmrvsbeast.com:4247"' '.xvb.url' "eu.xmrvsbeast.com:4247"
+confirm_scalar "XvB endpoint" '.xvb.url="us.xmrvsbeast.com:4247"' '.xvb.url' "us.xmrvsbeast.com:4247"
 confirm_scalar "XvB Tor route" '.xvb.tor=false' '.xvb.tor' "false"
 confirm_scalar "dashboard host" '.dashboard.host="confirmed.lan"' '.dashboard.host' "confirmed.lan"
 confirm_scalar "dashboard username" '.dashboard.auth.username="operator"' '.dashboard.auth.username' "operator"
@@ -131,12 +131,12 @@ assert_eq "Tari private view key lands in config.json" "$(jq -r '.tari.view_key'
 # POSITIVE CONTROL. The tier was narrowed, not emptied: without this row every assertion above
 # would also pass if the envelope path had been broken outright rather than scoped, and a gate
 # that refuses everything is not the property the 2026-09-13 perimeter audit claims.
-jq '.telegram={enabled:true,bot_token:"123456:legit-ABC_def",chat_id:"1111"}' "$C/config.json" >"$C/cand.json" && mv "$C/cand.json" "$C/config.json"
+jq '.telegram={commands:{enabled:true},bot_token:"123456:legit-ABC_def",chat_id:"1111"}' "$C/config.json" >"$C/cand.json" && mv "$C/cand.json" "$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
-jq '.telegram.enabled=false' "$C/config.json" >"$C/cand.json"
+jq '.telegram.commands.enabled=false' "$C/config.json" >"$C/cand.json"
 gate_try "$C/cand.json" APPLY "$SELF_ENVELOPE"
 assert_eq "an APPROVAL-tier key still commits with the envelope" "$(jq -r '.status' "$RESULTS/$UUID5.json" 2>/dev/null)" "applied"
-assert_eq "the approval-tier change landed" "$(jq -r '.telegram.enabled' "$C/config.json")" "false"
+assert_eq "the approval-tier change landed" "$(jq -r '.telegram.commands.enabled' "$C/config.json")" "false"
 # A hostname changes the appliance's certificate and mDNS identity. It is approval-tier rather
 # than host-only: a bare hostname is validated before render and this route is the appliance's
 # only day-two path. The envelope control below reddens if HOST_IP falls back to default-deny.
@@ -148,12 +148,88 @@ jq '.dashboard.host="bare-box"' "$C/config.json" >"$C/cand.json"
 gate_try "$C/cand.json" APPLY ""
 assert_eq "an approval-gated dashboard hostname is refused without the envelope" "$(jq -r '.status' "$RESULTS/$UUID5.json" 2>/dev/null)" "rejected"
 assert_eq "the refused bare hostname did not land" "$(jq -r '.dashboard.host' "$C/config.json")" "next-box"
-# ...and since #2367 the alarm toggles on that same channel confirm rather than refuse: with typed
-# APPLY and the envelope the operator can switch one off (the preview names the cost first).
 jq '.telegram.events={wallet_changed:false}' "$C/config.json" >"$C/cand.json"
 gate_try "$C/cand.json" APPLY "$SELF_ENVELOPE"
-assert_eq "the wallet-changed alarm switches off with typed APPLY and the envelope" "$(jq -r '.status' "$RESULTS/$UUID5.json" 2>/dev/null)" "applied"
-assert_eq "the alarm-off landed in config.json" "$(jq -r '.telegram.events.wallet_changed' "$C/config.json")" "false"
+assert_eq "a removed per-event alarm key is refused even with typed APPLY and the envelope" "$(jq -r '.status' "$RESULTS/$UUID5.json" 2>/dev/null)" "rejected"
+assert_eq "the refused alarm key did not land" "$(jq -r '.telegram.events // "unset"' "$C/config.json")" "unset"
+
+echo "== black-box: the same gates guard DIY and the appliance alike (#3579) =="
+for gate_flag in 0 1; do
+    gate_who=DIY
+    gate_wallet="$PAYOUT_MONERO2"
+    gate_view="$PAYOUT_VIEW2"
+    [ "$gate_flag" == 1 ] && {
+        gate_who=appliance
+        gate_wallet="$ATTACKER_WALLET"
+        gate_view="$PAYOUT_VIEW1"
+        jq 'del(.network.tor_egress_firewall)' "$C/config.json" >"$C/nofw.json" && cat "$C/nofw.json" >"$C/config.json"
+    }
+    jq --arg u "rpc-user$gate_flag" --arg p "rpc-secret$gate_flag" \
+        '.monero.node_username=$u | .monero.node_password=$p' "$C/config.json" >"$C/cand.json"
+    (
+        export PITHEAD_APPLIANCE="$gate_flag"
+        gate_try "$C/cand.json"
+    )
+    assert_eq "node credentials are refused without confirmation on $gate_who" "$(jq -r '.status' "$RESULTS/$UUID5.json")" "rejected"
+    (
+        export PITHEAD_APPLIANCE="$gate_flag"
+        gate_try "$C/cand.json" APPLY "$SELF_ENVELOPE"
+    )
+    assert_eq "node credentials apply with typed APPLY and the envelope on $gate_who" "$(jq -r '.status' "$RESULTS/$UUID5.json")" "applied"
+    jq --arg w "$gate_wallet" --arg v "$gate_view" '.monero.wallet_address=$w | .monero.view_key=$v' "$C/config.json" >"$C/cand.json"
+    (
+        export PITHEAD_APPLIANCE="$gate_flag"
+        jq --arg id "$UUID5" '{id:$id,action:"preview",actor:"admin",config:.}' "$C/cand.json" >"$REQS/$UUID5.json"
+        run_pending >/dev/null
+    )
+    assert_eq "payout address preview stages on $gate_who" \
+        "$(jq -r '[.status, .error // ""] | join(" :: ") | sub(" :: $"; "")' "$RESULTS/$UUID5.json")" "previewed"
+    (
+        export PITHEAD_APPLIANCE="$gate_flag"
+        jq -n --arg id "$UUID5" '{id:$id,action:"commit",actor:"admin"}' >"$REQS/$UUID5.json"
+        run_pending >/dev/null
+    )
+    assert_eq "payout address is refused without confirmation on $gate_who" "$(jq -r '.status' "$RESULTS/$UUID5.json")" "rejected"
+    (
+        export PITHEAD_APPLIANCE="$gate_flag"
+        jq --arg id "$UUID5" '{id:$id,action:"preview",actor:"admin",config:.}' "$C/cand.json" >"$REQS/$UUID5.json"
+        run_pending >/dev/null
+        jq -n --arg id "$UUID5" --arg s "${gate_wallet: -8}" \
+            '{id:$id,action:"commit",actor:"admin",confirm:"APPLY",approval:{payout_suffixes:{monero:$s}}}' >"$REQS/$UUID5.json"
+        run_pending >/dev/null
+    )
+    assert_eq "payout address applies behind the payout-suffix confirmation on $gate_who" \
+        "$(jq -r '[.status, .error // ""] | join(" :: ") | sub(" :: $"; "")' "$RESULTS/$UUID5.json")" "applied"
+    assert_eq "the confirmed payout address landed on $gate_who" "$(jq -r '.monero.wallet_address' "$C/config.json")" "$gate_wallet"
+    jq --arg p "second-control-passphrase-$gate_flag" '.dashboard.auth.password=$p' "$C/config.json" >"$C/cand.json"
+    (
+        export PITHEAD_APPLIANCE="$gate_flag"
+        gate_try "$C/cand.json"
+    )
+    assert_eq "the dashboard password is refused without confirmation on $gate_who" "$(jq -r '.status' "$RESULTS/$UUID5.json")" "rejected"
+    (
+        export PITHEAD_APPLIANCE="$gate_flag"
+        gate_try "$C/cand.json" APPLY "$SELF_ENVELOPE"
+    )
+    assert_eq "the dashboard password applies with typed APPLY and the envelope on $gate_who" "$(jq -r '.status' "$RESULTS/$UUID5.json")" "applied"
+    jq '.ssh={enabled:false,authorized_key:"x"}' "$C/config.json" >"$C/cand.json"
+    (
+        export PITHEAD_APPLIANCE="$gate_flag"
+        gate_try "$C/cand.json" APPLY "$SELF_ENVELOPE"
+    )
+    assert_eq "the retired ssh path is refused even with APPLY and the envelope on $gate_who" "$(jq -r '.status' "$RESULTS/$UUID5.json")" "rejected"
+    assert_eq "the refused ssh path did not land on $gate_who" "$(jq -r '.ssh // "absent"' "$C/config.json")" "absent"
+done
+
+echo "== black-box: a staged profile change commits end to end (#3579) =="
+jq '.profile="privacy"' "$C/config.json" >"$C/cand-profile.json"
+gate_try "$C/cand-profile.json"
+assert_eq "profile switch is refused without the typed APPLY" "$(jq -r '.status' "$RESULTS/$UUID5.json")" "rejected"
+gate_try "$C/cand-profile.json" APPLY "$SELF_ENVELOPE"
+assert_eq "profile switch commits end to end with the typed APPLY" \
+    "$(jq -r '[.status, .error // ""] | join(" :: ") | sub(" :: $"; "")' "$RESULTS/$UUID5.json")" "applied"
+assert_eq "the committed profile landed" "$(jq -r '.profile' "$C/config.json")" "privacy"
+rm -f "$C/cand-profile.json"
 
 # Switching the control channel off is how an attacker locks the operator out of the remedy. It
 # runs last because an applied disable correctly stops this test's own remaining spool requests.

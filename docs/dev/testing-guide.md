@@ -26,15 +26,30 @@ scored 3708 passed / 148 failed, so a result from there is not evidence either w
 `PITHEAD_UNTRUSTED_MACOS_RUN=1` overrides the refusal for portability debugging, and is named for
 what the result is worth.
 
+`tests/stack/lib.sh` unsets every `PITHEAD_*` variable the caller exported before a suite runs
+(#1922): scripts the suite sources read those knobs at source time, so a test asserting a default
+would otherwise assert whatever the operator set (`release.sh` reads its registry knobs when
+sourced). A test that wants a knob sets it in its own subshell. The scrub keeps two: `PITHEAD_UNTRUSTED_MACOS_RUN`, and
+`PITHEAD_TEST_IMPL`, which it re-exports as `PITHEAD_IMPL` so the unchanged suites run under a
+per-piece implementation selection (#4214). The Shell workflow runs every `run.sh` block twice,
+once with no selection and once with every piece selected; see
+[selection](go-port/selection.md#testing-both-modes).
+
 `make test-container` is the answer to that refusal rather than a way around it: it runs the same
 targets in `tests/runner/Dockerfile`, a pinned Debian image carrying the toolchain at the versions
 the `Makefile` pins, as a non-root user. It needs Docker on the host and nothing else, so the
 verdict is the one CI reaches. Tier 4's appliance battery stays out — it needs KVM and libvirt on
 the machine itself, which no container supplies on macOS or Windows.
 
+The standalone Quadlet provenance regression also runs on macOS with Bash 5 or
+newer on `PATH` and Python 3.9 or newer. Run `make`, then
+`python3 tests/stack/standalone/test_quadlet_provenance.py`. It checks image
+selection and all three fixture sets without starting containers; it does not
+replace the Linux shell suite or the required live rendering proof.
+
 ```bash
 make test-container       # all of the below in the pinned Linux image (any host with Docker)
-make test-container ARGS="make test-mini-stack"   # tier 3 in the image (host daemon via the socket)
+make test-container ARGS="make test-mini-stack"   # tier 3 in the image (host daemon via the socket); skips scenario 0b
 # Tier 4's live driver runs in the image too. It carries an ssh client, and `--ssh` mounts your
 # ~/.ssh read-only so the harness reaches the reserved box. Opt-in on purpose: no other tier needs
 # the keys, and a mounted ~/.ssh is readable by anything the tiers execute.
@@ -42,13 +57,13 @@ make test-container ARGS="--ssh make test-integration ARGS='--host user@box --di
 make test                 # local gates; needs Docker, but no live test server
 make test-dashboard       # dashboard pytest + 80% coverage gate
 make test-stack           # pithead shell suite
-bash tests/stack/run.sh 3 # one of the shell suite's five blocks, as one CI leg runs it
+bash tests/stack/run.sh 3 # one of the shell suite's seven blocks, as one CI leg runs it
 # Run one #2048 prerequisite independently, with no predecessor fragment:
 bash -uo pipefail -c 'source tests/stack/lib.sh; source tests/stack/test-spool-audit.sh; [ "$PASS" -gt 0 ] && [ "$FAIL" -eq 0 ]'
 make test-fakes           # tier-2 contract test (real clients vs fakes)
 make test-integration-selftest   # the integration harness's own logic
 make test-inventory       # write a generated (git-ignored) coverage list to docs/dev/test-inventory.md
-make test-mini-stack      # tier-3 docker mini-stack (needs docker)
+make test-mini-stack      # tier-3 docker mini-stack (needs docker and passwordless sudo)
 make test-integration ARGS="--host user@box --dir pithead --check"   # tier-4 live, non-destructive
 ```
 
@@ -110,7 +125,7 @@ axes fail `make test-integration-selftest`. No code changes needed.
 
 Add a scenario to `tests/integration/mini-stack/run-mini-stack.sh`: drive the fakes via their
 `/control` endpoints (`set_monerod`/`set_tari`) and assert real container state with
-`assert_state` / `assert_stays`. `make test-mini-stack` (needs docker).
+`assert_state` / `assert_stays`. `make test-mini-stack` (needs docker and passwordless sudo).
 
 ### Visual check (frontend, pre-PR)
 
@@ -200,7 +215,7 @@ make test-browser
 ```
 
 On Linux, add `--with-deps` to the local install command. The separate `browser.yml` workflow
-runs Chromium, Firefox, WebKit and mobile Chromium in the digest-pinned Playwright 1.64.1
+runs Chromium, Firefox, WebKit and mobile Chromium in the digest-pinned Playwright 1.65.1
 Noble image, matching the npm lockfile. The image supplies browsers and their system libraries;
 CI installs only Make, unzip and the locked npm packages before running `make test-browser`.
 This job uses the image's Node 24 and a root-owned `HOME` so Firefox can launch as the container user.

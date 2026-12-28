@@ -51,7 +51,7 @@ wizard_ask_core() {
     else
         MONERO_MODE_WIZ="remote"
         echo "Remote node selected."
-        read -r -p "Enter Remote Node Host (IP or Domain): " REMOTE_HOST || true
+        read -r -p "Enter Remote Node Host (private IP address): " REMOTE_HOST || true
         read -r -p "Enter Remote RPC Port [18081]: " REMOTE_RPC || true
         read -r -p "Enter Remote ZMQ Port [18083]: " REMOTE_ZMQ || true
         REMOTE_RPC=$(wizard_port "$REMOTE_RPC" 18081)
@@ -281,7 +281,7 @@ wizard_write_config() {
     fi
 
     if [ -n "$TELEGRAM_BOT_TOKEN" ]; then
-        cfg=$(jq --arg t "$TELEGRAM_BOT_TOKEN" --arg c "$TELEGRAM_CHAT_ID" '.telegram = {enabled: true, bot_token: $t, chat_id: $c}' <<<"$cfg")
+        cfg=$(jq --arg t "$TELEGRAM_BOT_TOKEN" --arg c "$TELEGRAM_CHAT_ID" '.telegram = {bot_token: $t, chat_id: $c}' <<<"$cfg")
     fi
 
     cfg=$(jq --argjson enabled "${LOCAL_MINER:-$(default_of local_miner.enabled)}" \

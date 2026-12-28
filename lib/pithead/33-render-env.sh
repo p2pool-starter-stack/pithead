@@ -1,3 +1,14 @@
+write_secret_sidecar() {
+    local file="$1" target="$2" enabled="$3" label="$4" tmp foreign ok=false
+    tmp=$(umask 077 && mktemp "$(dirname "$file")/.$(basename "${file%.*}").XXXXXX") || error "Could not create a temp file in $(dirname "$file")."
+    printf '%s\n' "$5" >"$tmp" &&
+        foreign=$(find "$tmp" -maxdepth 0 ! -uid "$APP_UID" -print) &&
+        { [ -z "$foreign" ] || chown "$APP_UID:$APP_GID" "$tmp" 2>/dev/null || sudo chown "$APP_UID:$APP_GID" "$tmp"; } &&
+        mv -fT -- "$tmp" "$target" && ok=true
+    [ "$ok" = true ] || { rm -f "$tmp" && [ "$target" = "$file" ] && [ "$enabled" != true ]; } ||
+        error "Could not write $file owned by uid $APP_UID for the $label; the previous file is kept."
+}
+
 render_env() {
     local target="${1:-$ENV_FILE}" project profile
     profile=$(profile_name)
@@ -39,10 +50,6 @@ render_env() {
     tari_grpc_lan=$(jq -r '.tari.grpc_lan_access // false' "$CONFIG_FILE")
     if [ "$tari_grpc_lan" == "true" ]; then tari_grpc_bind="0.0.0.0"; else tari_grpc_bind="127.0.0.1"; fi
 
-    # On-chain payout confirmation (#381): the view-only wallet-rpc service only starts when its
-    # compose profile is active, which is only when a view key is set on a local node. Off = no
-    # container, dashboard unchanged. PAYOUT_CONFIRM_ENABLED is set by parse_and_validate_config
-    # (which also refuses a view key on a remote node and validates the key/height).
     if [ "${PAYOUT_CONFIRM_ENABLED:-false}" == "true" ]; then
         profiles="${profiles:+$profiles,}payout_confirm"
     fi
@@ -79,13 +86,8 @@ render_env() {
         [ "$prep_threads" -gt 8 ] && prep_threads=8
     fi
 
-    # Outbound peer target (#595): over Tor, each outbound peer is roughly one long-lived circuit,
-    # so out-peers is the biggest steady-state knob on Tor's CPU (circuit maintenance + rebuild).
-    # The default STAYS 48 — more peers means more aggregate bandwidth during a Tor initial sync,
-    # and a new operator's first run is exactly that. Once synced, 32 (P2Pool's clearnet
-    # recommendation) cuts monerod's circuit count by a third with no mining impact.
     local out_peers
-    out_peers=$(jq -r '.monero.out_peers // 48' "$CONFIG_FILE")
+    out_peers=$(jq -r '.monero.out_peers // 24' "$CONFIG_FILE")
     if ! [[ "$out_peers" =~ ^[0-9]+$ ]] || [ "$out_peers" -lt 8 ] || [ "$out_peers" -gt 1024 ]; then
         error "monero.out_peers must be an integer between 8 and 1024 (got \"$out_peers\")."
     fi
@@ -129,7 +131,7 @@ render_env() {
     xvb_enabled=$(config_get .xvb.enabled)
     xvb_tor=$(normalize_bool "$(config_bool '.xvb.tor' true)")
     xvb_url=$(jq -r '.xvb.url // empty' "$CONFIG_FILE")
-    [ -z "$xvb_url" ] && xvb_url="na.xmrvsbeast.com:4247"
+    [ -z "$xvb_url" ] && xvb_url="eu.xmrvsbeast.com:4247"
     xvb_donor=$(jq -r '.xvb.donor_id // empty' "$CONFIG_FILE")
     case "$xvb_donor" in
     "" | auto | DYNAMIC_ID) xvb_donor="${MONERO_WALLET:0:8}" ;;
@@ -180,65 +182,22 @@ render_env() {
     fi
     worker_api_tokens_json=$(jq -c '(.workers.api_port // 8080) as $port | reduce ((.workers.list // [])[] | select((.name // "") != "" and (.host // "") != "" and (.api_token // "") != "")) as $worker ({}; .[$worker.name] //= {host: $worker.host, port: ($worker.port // $port), token: $worker.api_token})' "$CONFIG_FILE") # read-only probe tokens only; control tokens stay host-only
 
-    local tg_enabled tg_token tg_chat tg_commands
-    tg_enabled=$(jq -r 'if .telegram.enabled != null then .telegram.enabled | tostring else "false" end' "$CONFIG_FILE")
+    local tg_level tg_token tg_chat tg_commands tg_summary_time
+    tg_level=$(jq -r '.telegram.level // "off"' "$CONFIG_FILE")
     tg_token=$(jq -r '.telegram.bot_token // empty' "$CONFIG_FILE")
     tg_chat=$(jq -r '.telegram.chat_id // empty' "$CONFIG_FILE")
     tg_commands=$(jq -r 'if .telegram.commands.enabled != null then .telegram.commands.enabled | tostring else "false" end' "$CONFIG_FILE")
-    # One toggle per event, defaulting to true when the key is absent.
-    tg_event() { jq -r --arg k "$1" 'if .telegram.events[$k] != null then .telegram.events[$k] | tostring else "true" end' "$CONFIG_FILE"; }
-    local tg_ev_node_down tg_ev_node_recovered tg_ev_worker_offline tg_ev_worker_recovered
-    local tg_ev_worker_joined tg_ev_worker_left tg_ev_sync_finished tg_ev_disk_space tg_ev_db_unhealthy tg_ev_db_reset
-    local tg_ev_xvb_no_share tg_ev_clearnet_exposed tg_ev_xvb_registration tg_ev_new_release tg_ev_stack_online
-    local tg_ev_daily_summary tg_summary_time tg_ev_hashrate_low tg_ev_hashrate_loss
-    local tg_ev_hugepages tg_ev_low_ram tg_ev_wallet_changed tg_ev_high_reject_rate
-    local tg_ev_block_found tg_ev_payout_found tg_ev_payout_confirmed tg_ev_container_unhealthy
-    local tg_ev_raffle_win
     local hr_drop_threshold hr_drop_minutes
-    tg_ev_node_down=$(tg_event node_down)
-    tg_ev_node_recovered=$(tg_event node_recovered)
-    tg_ev_worker_offline=$(tg_event worker_offline)
-    tg_ev_worker_recovered=$(tg_event worker_recovered)
-    tg_ev_worker_joined=$(tg_event worker_joined)
-    tg_ev_worker_left=$(tg_event worker_left)
-    tg_ev_sync_finished=$(tg_event sync_finished)
-    tg_ev_disk_space=$(tg_event disk_space)
-    tg_ev_db_unhealthy=$(tg_event db_unhealthy)
-    tg_ev_db_reset=$(tg_event db_reset)
-    tg_ev_xvb_no_share=$(tg_event xvb_no_share)
-    tg_ev_clearnet_exposed=$(tg_event clearnet_exposed)
-    tg_ev_xvb_registration=$(tg_event xvb_registration)
-    tg_ev_new_release=$(tg_event new_release)
-    tg_ev_stack_online=$(tg_event stack_online)
-    tg_ev_daily_summary=$(tg_event daily_summary)
-    tg_ev_hashrate_low=$(tg_event hashrate_low)
-    tg_ev_hashrate_loss=$(tg_event hashrate_loss)
-    tg_ev_hugepages=$(tg_event hugepages)
-    tg_ev_low_ram=$(tg_event low_ram)
-    tg_ev_wallet_changed=$(tg_event wallet_changed)
-    tg_ev_high_reject_rate=$(tg_event high_reject_rate)
-    tg_ev_block_found=$(tg_event block_found)
-    tg_ev_payout_found=$(tg_event payout_found)
-    tg_ev_payout_confirmed=$(tg_event payout_confirmed)
-    tg_ev_container_unhealthy=$(tg_event container_unhealthy)
-    tg_ev_raffle_win=$(tg_event raffle_win)
     # Degradation detector (#99): drop-below-% and sustained-minutes; defaults 50 / 10.
     hr_drop_threshold=$(jq -r '.dashboard.hashrate_drop_threshold // 50' "$CONFIG_FILE")
     hr_drop_minutes=$(jq -r '.dashboard.hashrate_drop_minutes // 10' "$CONFIG_FILE")
     # Local time (HH:MM) for the daily digest; default 08:00.
     tg_summary_time=$(jq -r '.telegram.daily_summary_time // "08:00"' "$CONFIG_FILE")
 
-    # Webhook + ntfy alert sinks (#380). Push-only siblings of the Telegram alerter: every alert
-    # also POSTs to each notifications.webhooks URL (as JSON) and to the notifications.ntfy.url
-    # topic (as the message body). All off by default — no URLs, nothing runs. The URLs and the
-    # ntfy token are secrets (webhook query strings often carry tokens): they live only in the
-    # owner-only .env and are never echoed or logged. notifications.tor (default true) keeps the
-    # POSTs on Tor so endpoints see a Tor exit, not this host's IP; false is the LAN carve-out.
-    local notify_webhooks ntfy_url ntfy_token notify_tor
+    local notify_webhooks ntfy_url ntfy_token
     notify_webhooks=$(jq -r '(.notifications.webhooks // []) | join(" ")' "$CONFIG_FILE")
     ntfy_url=$(jq -r '.notifications.ntfy.url // empty' "$CONFIG_FILE")
     ntfy_token=$(jq -r '.notifications.ntfy.token // empty' "$CONFIG_FILE")
-    notify_tor=$(config_bool '.notifications.tor' true)
 
     #     exceed physical RAM and the host OOMs before Tari's own limit ever fires.
     #   - a ~25% reserve (>=2 GB) of what's left, for monerod/p2pool/Tor/the dashboard/the OS/page
@@ -287,19 +246,13 @@ render_env() {
 
     log "Monero block-prep threads: $prep_threads | pool: $pool_type | mode: $MONERO_MODE"
 
-    local tari_secret_file="$PWD/data/tari-wallet-secret.env" tari_secret_tmp tari_foreign tari_secret_ok=false
-    local tari_secret_target="${2:-$tari_secret_file}"
+    local tari_secret_file="$PWD/data/tari-wallet-secret.env" monero_secret_file="$PWD/data/monero-view-key.secret"
     if [ "$target" != "$PITHEAD_ENV_DRYRUN" ]; then
         mkdir -p "$PWD/data"
-        tari_secret_tmp=$(umask 077 && mktemp "$PWD/data/.tari-wallet-secret.XXXXXX") || error "Could not create a temp file in $PWD/data."
-        printf 'MINOTARI_WALLET_VIEW_PRIVATE_KEY=%s\nMINOTARI_WALLET_SPEND_KEY=%s\nMINOTARI_WALLET_PASSWORD=%s\n' \
-            "$TARI_VIEW_KEY" "$TARI_SPEND_PUBLIC_KEY" "$TARI_WALLET_PASSWORD" >"$tari_secret_tmp" &&
-            tari_foreign=$(find "$tari_secret_tmp" -maxdepth 0 ! -uid "$APP_UID" -print) &&
-            { [ -z "$tari_foreign" ] || chown "$APP_UID:$APP_GID" "$tari_secret_tmp" 2>/dev/null || sudo chown "$APP_UID:$APP_GID" "$tari_secret_tmp"; } &&
-            mv -fT -- "$tari_secret_tmp" "$tari_secret_target" && tari_secret_ok=true
-        # An owner that cannot be checked or corrected keeps the previous file, and fails an enabled wallet.
-        [ "$tari_secret_ok" = true ] || { rm -f "$tari_secret_tmp" && [ "$tari_secret_target" = "$tari_secret_file" ] && [ "${TARI_PAYOUT_CONFIRM_ENABLED:-false}" != true ]; } ||
-            error "Could not write $tari_secret_file owned by uid $APP_UID for the Tari payout wallet; the previous file is kept."
+        write_secret_sidecar "$tari_secret_file" "${2:-$tari_secret_file}" "${TARI_PAYOUT_CONFIRM_ENABLED:-false}" "Tari payout wallet" \
+            "$(printf 'MINOTARI_WALLET_VIEW_PRIVATE_KEY=%s\nMINOTARI_WALLET_SPEND_KEY=%s\nMINOTARI_WALLET_PASSWORD=%s' \
+                "$TARI_VIEW_KEY" "$TARI_SPEND_PUBLIC_KEY" "$TARI_WALLET_PASSWORD")"
+        write_secret_sidecar "$monero_secret_file" "${3:-$monero_secret_file}" "${PAYOUT_CONFIRM_ENABLED:-false}" "Monero payout wallet" "$MONERO_VIEW_KEY"
     fi
 
     (
@@ -316,6 +269,7 @@ P2POOL_BACKUP_ARGS_B64=$(dotenv_render_value "$(monero_backup_args)")
 MONERO_BACKUP_NODES=$(dotenv_render_value "$(jq -c '.monero.backup_nodes // []' "$CONFIG_FILE")")
 MONERO_WALLET_ADDRESS=$(dotenv_render_value "$MONERO_WALLET")
 MONERO_VIEW_KEY=$(dotenv_render_value "$MONERO_VIEW_KEY")
+MONERO_VIEW_KEY_FILE=$(dotenv_render_value "$monero_secret_file")
 PAYOUT_SCAN_HEIGHT=$(dotenv_render_value "$PAYOUT_SCAN_HEIGHT")
 PAYOUT_CONFIRM_ENABLED=$(dotenv_render_value "$PAYOUT_CONFIRM_ENABLED")
 WALLET_RPC_USERNAME=wallet
@@ -358,44 +312,16 @@ DASHBOARD_CHECK_UPDATES=$(dotenv_render_value "$check_for_updates")
 TARI_MEM_LIMIT=$(dotenv_render_value "$tari_mem_limit")
 HEALTHCHECKS_PING_URL=$(dotenv_render_value "$hc_ping_url")
 XVB_STANDBY_SOURCE=$(dotenv_render_value "$xvb_standby_source")
-TELEGRAM_ENABLED=$(dotenv_render_value "$tg_enabled")
+TELEGRAM_LEVEL=$(dotenv_render_value "$tg_level")
 TELEGRAM_BOT_TOKEN=$(dotenv_render_value "$tg_token")
 TELEGRAM_CHAT_ID=$(dotenv_render_value "$tg_chat")
 TELEGRAM_COMMANDS_ENABLED=$(dotenv_render_value "$tg_commands")
-TELEGRAM_EVENT_NODE_DOWN=$(dotenv_render_value "$tg_ev_node_down")
-TELEGRAM_EVENT_NODE_RECOVERED=$(dotenv_render_value "$tg_ev_node_recovered")
-TELEGRAM_EVENT_WORKER_OFFLINE=$(dotenv_render_value "$tg_ev_worker_offline")
-TELEGRAM_EVENT_WORKER_RECOVERED=$(dotenv_render_value "$tg_ev_worker_recovered")
-TELEGRAM_EVENT_WORKER_JOINED=$(dotenv_render_value "$tg_ev_worker_joined")
-TELEGRAM_EVENT_WORKER_LEFT=$(dotenv_render_value "$tg_ev_worker_left")
-TELEGRAM_EVENT_SYNC_FINISHED=$(dotenv_render_value "$tg_ev_sync_finished")
-TELEGRAM_EVENT_DISK_SPACE=$(dotenv_render_value "$tg_ev_disk_space")
-TELEGRAM_EVENT_DB_UNHEALTHY=$(dotenv_render_value "$tg_ev_db_unhealthy")
-TELEGRAM_EVENT_DB_RESET=$(dotenv_render_value "$tg_ev_db_reset")
-TELEGRAM_EVENT_XVB_NO_SHARE=$(dotenv_render_value "$tg_ev_xvb_no_share")
-TELEGRAM_EVENT_CLEARNET_EXPOSED=$(dotenv_render_value "$tg_ev_clearnet_exposed")
-TELEGRAM_EVENT_XVB_REGISTRATION=$(dotenv_render_value "$tg_ev_xvb_registration")
-TELEGRAM_EVENT_NEW_RELEASE=$(dotenv_render_value "$tg_ev_new_release")
-TELEGRAM_EVENT_STACK_ONLINE=$(dotenv_render_value "$tg_ev_stack_online")
-TELEGRAM_EVENT_DAILY_SUMMARY=$(dotenv_render_value "$tg_ev_daily_summary")
-TELEGRAM_EVENT_HASHRATE_LOW=$(dotenv_render_value "$tg_ev_hashrate_low")
-TELEGRAM_EVENT_HASHRATE_LOSS=$(dotenv_render_value "$tg_ev_hashrate_loss")
-TELEGRAM_EVENT_HUGEPAGES=$(dotenv_render_value "$tg_ev_hugepages")
-TELEGRAM_EVENT_LOW_RAM=$(dotenv_render_value "$tg_ev_low_ram")
-TELEGRAM_EVENT_WALLET_CHANGED=$(dotenv_render_value "$tg_ev_wallet_changed")
-TELEGRAM_EVENT_HIGH_REJECT_RATE=$(dotenv_render_value "$tg_ev_high_reject_rate")
-TELEGRAM_EVENT_BLOCK_FOUND=$(dotenv_render_value "$tg_ev_block_found")
-TELEGRAM_EVENT_PAYOUT_FOUND=$(dotenv_render_value "$tg_ev_payout_found")
-TELEGRAM_EVENT_PAYOUT_CONFIRMED=$(dotenv_render_value "$tg_ev_payout_confirmed")
-TELEGRAM_EVENT_CONTAINER_UNHEALTHY=$(dotenv_render_value "$tg_ev_container_unhealthy")
-TELEGRAM_EVENT_RAFFLE_WIN=$(dotenv_render_value "$tg_ev_raffle_win")
 HASHRATE_DROP_THRESHOLD_PCT=$(dotenv_render_value "$hr_drop_threshold")
 HASHRATE_DROP_MINUTES=$(dotenv_render_value "$hr_drop_minutes")
 TELEGRAM_DAILY_SUMMARY_TIME=$(dotenv_render_value "$tg_summary_time")
 NOTIFY_WEBHOOK_URLS=$(dotenv_render_value "$notify_webhooks")
 NTFY_URL=$(dotenv_render_value "$ntfy_url")
 NTFY_TOKEN=$(dotenv_render_value "$ntfy_token")
-NOTIFY_TOR=$(dotenv_render_value "$notify_tor")
 MONERO_MEM_LIMIT=$(dotenv_render_value "$monero_mem_limit")
 P2POOL_URL=$(dotenv_render_value "${NETWORK_PREFIX}.28:3333")
 NETWORK_SUBNET=$(dotenv_render_value "$NETWORK_SUBNET")
@@ -438,6 +364,8 @@ DASHBOARD_AUTH_USER=$(dotenv_render_value "$DASHBOARD_AUTH_USER")
 DASHBOARD_AUTH_HASH_B64=$(dotenv_render_value "$DASHBOARD_AUTH_HASH_B64")
 DASHBOARD_AUTH_PW_FP=$(dotenv_render_value "$DASHBOARD_AUTH_PW_FP")
 DASHBOARD_CONTROL_ENABLED=$(dotenv_render_value "$DASHBOARD_CONTROL_ENABLED")
+DASHBOARD_MODE=$(dotenv_render_value "$DASHBOARD_MODE")
+PITHEAD_DIAG_CONTAINERS=$(dotenv_render_value "${PITHEAD_DIAG_CONTAINERS// /,}")
 CONTROL_DIR=$(dotenv_render_value "$CONTROL_DIR")
 CADDY_LOG_DIR=$(dotenv_render_value "$CADDY_LOG_DIR")
 HOST_IP=$(dotenv_render_value "$HOST_IP")
@@ -445,8 +373,8 @@ PITHEAD_TLS_DIR=$(dotenv_render_value "$(appliance_tls_dir)")
 HOST_PORT=$(dotenv_render_value "$HOST_PORT")
 DEPLOYMENT_COMPLETED=$(dotenv_render_value "${DEPLOYMENT_COMPLETED:-false}")
 EOF
+        [ "${PAYOUT_NODE_REMOTE:-false}" != true ] ||
+            printf 'PAYOUT_NODE_REMOTE=true\nPAYOUT_NODE_PROXY=%s\n' "$(dotenv_render_value "${PAYOUT_NODE_PROXY:-}")" >>"$target"
     )
-    # Contains the node RPC password; keep it owner-only (belt-and-braces — the umask above
-    # already created it 600; a chmod failure now aborts loudly instead of passing silently).
     chmod 600 "$target"
 }

@@ -63,7 +63,7 @@ return to those checks after completing the appliance setup.
 
 > 🔎 `setup` checks this for you. Before it starts anything, `./pithead setup` runs a best-effort
 > pre-flight on free disk and total RAM. If free disk is below the enforced budget (528 GiB
-> with both nodes local) or RAM is below the 16 GB floor, it prints a warning. The disk figure follows the node
+> with both nodes local, less what the data directories already store, and never under a 20 GiB floor) or RAM is below the 16 GB floor, it prints a warning. The disk figure follows the node
 > modes you configured; the 16 GB RAM warning fires regardless. It never blocks setup, so you can
 > proceed on a smaller host at your own risk. See **[Hardware Requirements](hardware.md)**.
 
@@ -170,7 +170,10 @@ Setup walks through five stages. It's interactive on the first run and safe to r
      a random 32-character alphanumeric dashboard password and shows it once in the final handoff; if setup stops before then, read
      `dashboard.auth.password` from the owner-only `config.json`.
      To disable dashboard login, explicitly set `dashboard.auth.password` to an empty string in
-     **Advanced** or `config.json`; there is no no-login prompt.
+     **Advanced** or `config.json`; there is no no-login prompt. That login also turns on the
+     dashboard's [Configuration view](dashboard.md#configuration-view) — every logged-in machine
+     is configurable from the browser; set `dashboard.control.enabled` to `false` to keep
+     configuration on the command line.
    - **Merge-mine Tari? (beta)** Three answers: no, run the bundled Tari node here, or use a Tari
      node you already run. Tari runs on pre-release upstream software, so Enter means no. Yes
      downloads and syncs a Tari chain over Tor, which takes days. A yes asks for your Tari payout address, and "a node I already run" asks

@@ -25,12 +25,19 @@ import asyncio
 import logging
 import time
 
-from mining_dashboard.config.config import MONERO_WALLET_ADDRESS, TARI_WALLET_ADDRESS
+from mining_dashboard.config import config
+from mining_dashboard.config.config import (
+    MONERO_WALLET_ADDRESS,
+    TARI_WALLET_ADDRESS,
+    monero_is_local,
+)
 from mining_dashboard.service.payout_identity import configured_wallet_id
 
 logger = logging.getLogger("DataService")
 
 DOWN_ALERT_ATTEMPTS = 3
+SCAN_LAG_BLOCKS = 10
+PAYOUT_ALERT_RETRY_SEC = 7 * 86400
 
 
 async def run_isolated(label, step):
@@ -50,16 +57,42 @@ async def run_isolated(label, step):
         logger.error("Poll step failed, continuing with the rest of the poll — %s: %s", label, e)
 
 
+async def _send_payout_alert(alert_service, chain, txid, amount):
+    try:
+        result = await alert_service.payout_confirmed_alert(chain, amount, txid)
+    except Exception as e:  # noqa: BLE001
+        logger.error("%s payout alert for %s… raised: %s", chain, txid[:8], e)
+        result = False
+    return result is not False
+
+
+async def _retry_payout_alerts(state_manager, alert_service, chain, wallet_id):
+    pending = await asyncio.to_thread(state_manager.get_payout_alert_retries, chain, wallet_id)
+    for p in pending:
+        expired = time.time() - p["first_ts"] > PAYOUT_ALERT_RETRY_SEC
+        if expired or await _send_payout_alert(alert_service, chain, p["txid"], p["amount_atomic"]):
+            await asyncio.to_thread(
+                state_manager.clear_payout_alert_retry, chain, wallet_id, p["txid"]
+            )
+
+
 async def sync_monero(state_manager, wallet_client, alert_service):
     chain = "monero"
     wallet_id = configured_wallet_id(chain)
     if wallet_id is None:
         return False
+    addresses = await asyncio.to_thread(wallet_client.payout_addresses)
+    if addresses is None:
+        return False
+    if config.MONERO_WALLET_ADDRESS.strip() not in addresses:
+        return True
     min_height = await asyncio.to_thread(state_manager.get_payout_max_height, chain, wallet_id)
     payouts, answered = await asyncio.to_thread(wallet_client.scan, min_height)
-    if not answered or not payouts:
-        return answered
-    new_rows = await asyncio.to_thread(state_manager.add_payouts, chain, wallet_id, payouts)
+    new_rows = []
+    if answered and payouts:
+        new_rows = await asyncio.to_thread(
+            state_manager.add_payouts, chain, wallet_id, payouts, True
+        )
     for r in new_rows:
         logger.info(
             "Payout confirmed on-chain: %.6f XMR (tx %s…) at height %d (#381)",
@@ -67,7 +100,7 @@ async def sync_monero(state_manager, wallet_client, alert_service):
             r["txid"][:8],
             r["height"],
         )
-        await alert_service.payout_confirmed_alert(chain, r["amount_atomic"], r["txid"])
+    await _retry_payout_alerts(state_manager, alert_service, chain, wallet_id)
     return answered
 
 
@@ -76,11 +109,18 @@ async def sync_tari(state_manager, tari_wallet_client, alert_service):
     wallet_id = configured_wallet_id(chain)
     if wallet_id is None:
         return False
+    addresses, match = await tari_wallet_client.payout_addresses(config.TARI_WALLET_ADDRESS)
+    if addresses is None:
+        return False
+    if not match:
+        return True
     min_height = await asyncio.to_thread(state_manager.get_payout_max_height, chain, wallet_id)
     payouts, answered = await tari_wallet_client.scan(min_height)
-    if not answered or not payouts:
-        return answered
-    new_rows = await asyncio.to_thread(state_manager.add_payouts, chain, wallet_id, payouts)
+    new_rows = []
+    if answered and payouts:
+        new_rows = await asyncio.to_thread(
+            state_manager.add_payouts, chain, wallet_id, payouts, True
+        )
     for r in new_rows:
         logger.info(
             "Tari payout confirmed on-chain: %.6f XTM (tx %s…) at height %d (#462)",
@@ -88,12 +128,35 @@ async def sync_tari(state_manager, tari_wallet_client, alert_service):
             r["txid"][:8],
             r["height"],
         )
-        await alert_service.payout_confirmed_alert(chain, r["amount_atomic"], r["txid"])
+    await _retry_payout_alerts(state_manager, alert_service, chain, wallet_id)
     return answered
 
 
+def remote_tracking(reachable, scan_answered, wallet_height, node):
+    reason = None
+    node = node or {}
+    node_height = node.get("height") or node.get("target") or 0
+    if not node:
+        reason = "the remote node has not been read yet"
+    elif not node.get("reachable"):
+        reason = "the remote node is unreachable"
+    elif node.get("is_syncing"):
+        reason = "the remote node is still syncing"
+    elif not reachable:
+        reason = "the payout wallet is not answering"
+    elif scan_answered is False:
+        reason = "the payout scan failed"
+    elif wallet_height is None:
+        reason = "the wallet height is unavailable"
+    elif node_height <= 0:
+        reason = "the remote node height is unavailable"
+    elif wallet_height + SCAN_LAG_BLOCKS < node_height:
+        reason = f"the wallet has scanned {wallet_height} of {node_height} blocks"
+    return {"complete": reason is None, "reason": reason}
+
+
 async def observe_wallet(
-    chain, client, monitor, expected, previous, alert_service, scan_answered=None
+    chain, client, monitor, expected, previous, alert_service, scan_answered=None, node=None
 ):
     """Probe each cycle; payout scans remain on their slower cadence."""
     if chain == "tari":
@@ -127,7 +190,7 @@ async def observe_wallet(
                 DOWN_ALERT_ATTEMPTS,
                 e,
             )
-    return {
+    status = {
         "reachable": reachable,
         "down": monitor.down,
         "since": since,
@@ -136,18 +199,24 @@ async def observe_wallet(
         "wallet_address": addresses[0] if match is False else None,
         "down_alert_failures": failures,
     }
+    if node is not None:
+        wallet_height = await asyncio.to_thread(client.height) if addresses is not None else None
+        status["tracking"] = remote_tracking(reachable, scan_answered, wallet_height, node)
+    return status
 
 
 async def observe_enabled_wallets(service):
     """Fast wallet checks run every data cycle, separately from the five-minute payout scan."""
     health = service.latest_data.setdefault("payout_wallet", {})
-    for chain, client, monitor, expected, scan_answered in (
+    monero_node = None if monero_is_local() else service.latest_data.get("monero_sync") or {}
+    for chain, client, monitor, expected, scan_answered, node in (
         (
             "monero",
             service.wallet_client,
             service.monero_wallet_health,
             MONERO_WALLET_ADDRESS,
             service.monero_wallet_scan_answered,
+            monero_node,
         ),
         (
             "tari",
@@ -155,6 +224,7 @@ async def observe_enabled_wallets(service):
             service.tari_wallet_health,
             TARI_WALLET_ADDRESS,
             service.tari_wallet_scan_answered,
+            None,
         ),
     ):
         if client is None:
@@ -169,6 +239,7 @@ async def observe_enabled_wallets(service):
                 health.get(chain),
                 service.alert_service,
                 scan_answered,
+                node,
             )
         except Exception as e:  # noqa: BLE001 — one wallet must not skip the other or the poll
             logger.error("%s payout wallet probe failed: %s", chain, e)
