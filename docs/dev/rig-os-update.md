@@ -41,17 +41,17 @@ On request only, never on a schedule. A request names no URL: the rig fetches th
 
 - The rig installs with `pithead os-update -y --reboot`, which writes the idle slot and then reboots. The reboot interrupts mining for the length of the boot.
 - On the new slot the rig branch of `os/overlay/pithead-boot` commits as soon as `xmrig.service` is active. Nothing checks hashing or pool reachability. This is by design, and it is the only gate a delivered bundle passes.
-- If the miner never comes up, the slot stays uncommitted and the next boot returns to the previous slot, with the reason recorded; #4018 proves that return on the stick KVM leg.
+- If the miner never comes up, the slot stays uncommitted and the next boot returns to the previous slot, with the reason recorded; #4018 proves that return on the stick KVM leg. If power is lost during the install, before its completion is recorded, the next boot finds the record still `pending` and, unless it runs the target version, settles it as `interrupted`: the update did not finish, with no claim about whether the new slot booted.
 - `rig.json`, the `ACCESS_TOKEN`, the role and settings live on `/data` and are unchanged by the swap.
 
 ### Status file
 
 The rig keeps its last request outcome in `/data/pithead/rig-update.json` (`$PWD/rig-update.json` on the rig checkout), written by `pithead rig-update` before the reboot and settled by the rig branch of `pithead-boot` on the next boot through `pithead rig-update boot-record`. Fields:
 
-- `state` — `pending` (written after the bundle verified and before the spare slot is written, so a status file that cannot be written aborts the install before anything changes; settled by the next boot, or replaced by `refused` if the slot write fails), `refused` (a refusal — the running slot was untouched and the rig kept mining), `updated` (the pending slot booted with the miner up and committed), or `rolled_back` (the miner never came up there; the bootloader fell back and the failed slot was marked bad).
-- `from`, `to` — the running version at the time and the target version, bare `X.Y.Z`; `to` is the version a pending install is waiting on, and a pending record blocks a new install until the reboot settles it. A refusal, including a failure of the Tor helper (clock, bootstrap or lock), never overwrites a `pending` record or a `rolled_back` verdict.
+- `state` — `pending` (written after the bundle verified and before the spare slot is written, so a status file that cannot be written aborts the install before anything changes; replaced by `installed` once the slot write succeeds, or by `refused` if the slot write fails), `installed` (the slot write succeeded and the rig is rebooting to boot it; settled by the next boot), `refused` (a refusal — the running slot was untouched and the rig kept mining), `updated` (the written slot booted with the miner up and committed), `rolled_back` (the written slot booted without the miner; the bootloader fell back and the failed slot was marked bad), or `interrupted` (the next boot runs another version and found `pending` still in place with no completion marker for `to`, so the update did not finish — power may have been lost mid-write, or just after the write and before its completion was recorded; the other slot is marked bad). The completion marker sits beside the status file, holds the target version, is removed before each new `pending` record, and is what the boot record trusts when the `installed` write itself did not land.
+- `from`, `to` — the running version at the time and the target version, bare `X.Y.Z`; `to` is the version a pending or installed update is waiting on, and such a record blocks a new install until the reboot settles it. A refusal, including a failure of the Tor helper (clock, bootstrap or lock), never overwrites a `pending` or `installed` record or a `rolled_back` or `interrupted` verdict.
 - `ts` — Unix seconds of the last state change.
-- `reason` — present on refusals and on `rolled_back`: the one-line why, the same text printed to the console. The journal carries the same lines.
+- `reason` — present on refusals and on `rolled_back` and `interrupted`: the one-line why, the same text printed to the console. The journal carries the same lines.
 
 A status read is what the feed (#4014) surfaces; the file is plain JSON, world-readable, and lives on `/data`, so it survives the slot swap.
 
@@ -80,4 +80,11 @@ Each is separate; `#1837` closes with the last.
 | 4 | #4016: the coordinator's Upgrade rig and Update all | `tier4-e2e` |
 | 5 | #4018: the stick KVM legs — update over Tor, fallback, revoke, internal disk untouched | `tier4-kvm`, one bounded run, no soak |
 
-The update half of row 5 on the stick layout is the `rigmedia` phase's update leg (#4543): check, install into the spare slot, self-commit and unchanged identity, driven through the verb until rigforge#684 lands. Fallback, revoke and the standalone stick rig remain separate legs.
+Row 5 on the stick layout is the `rigmedia` phase, driven through the verb until rigforge#684 lands:
+
+- The update leg (#4543) checks, installs into the spare slot, self-commits and keeps the identity.
+- The refusal leg (#4544) offers seven bad releases: a corrupted signature, a foreign `compatible`, an older bundle, an older release, an equal bundle, an equal release and a release above `--max-version`. Each leaves the rig on its slot and boot, mining, with `rig-update.json` at `refused` and the reason in it.
+- The fallback leg (#4544) installs a bundle whose `xmrig.service` never starts. The spare slot stays uncommitted, the bootloader returns the rig to the old slot, `rig-update.json` settles `rolled_back` and the failed slot is marked bad.
+- The revoke leg (#4544) covers the rig-side call only: it calls `POST /release` on the rig itself and expects `401` for the old token on the read and control routes while the rig keeps mining. Nothing on the coordinator makes that call yet, so Remove rig ending a rig's access is unproven until pithead#4016 lands. It needs a RigForge that has the call (rigforge#681); on an image whose pinned RigForge lacks it, the leg is a counted `missing` skip. The old token is not durable across a stick reboot until pithead#4854 lands.
+
+The standalone stick rig and the internal-disk-untouched row remain separate legs.

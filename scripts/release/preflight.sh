@@ -240,11 +240,8 @@ resolve_signing() {
 # pin in a signing preflight is the worst shape of failure this function has.
 cosign_image_pin() { grep -a -oE '^readonly COSIGN_IMAGE="[^"]+"' pithead | head -1 | cut -d'"' -f2; }
 
-# One verify-blob through the pinned container, mirroring pithead's cosign_run: a single read-only
-# mount at /w with every path relative to it, and HOME=/tmp so cosign does not warn about a TUF cache
-# it cannot write. Same shape the install side runs, so a mount or path mistake shows up here first.
-verifier_verify_blob() { # <probe-dir> <image>
-    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$1:/w:ro" -w /w "$2" \
+verifier_verify_blob() {
+    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e SIGSTORE_CT_LOG_PUBLIC_KEY_FILE=/dev/null -v "$1:/w:ro" -w /w "$2" \
         verify-blob --key cosign.pub --signature blob.sig --insecure-ignore-tlog=true blob >/dev/null 2>&1
 }
 

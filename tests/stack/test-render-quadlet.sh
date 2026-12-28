@@ -1,28 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Quadlet-render parity domain (#1105 Phase 1, appliance lane): the one section that pins
-# render_quadlet_units against the os/quadlet fixtures committed from the #78 spike. It renders
-# each of its three modes off that mode's fixture env file — the default remote-node set, the
-# local-node set, and the payout-confirm set — and diffs every emitted unit against the
-# checked-in file byte-for-byte. Two negative assertions pin what each mode must NOT emit: the
-# remote render carries no node units, and the local render carries no wallet units. The rendered
-# Tari node and wallet images must equal the compose stack's pins (#2624). The fixtures ran live on the bench, so a
-# diff here means the renderer drifted from something proven, not that a fixture went stale
-# (#77 phase 1).
-# Sourced by tests/stack/run.sh.
-#
-# The block is contiguous and its source stanza sits at its exact former position, so execution
-# order is unchanged — a pure relocation, not a regrouping.
-#
-# Re-derivations. $ROOT and $SANDBOX come from lib.sh, where both are assigned at COLUMN 1 at top
-# level, outside every function body — so neither is the ordering dependency the $WALLET case
-# turned out to be. (Re-derive by grepping lib.sh for the assignment and reading the indent, not
-# by line number: a citation into another file is the perishable part of any claim here.) Every other name is assigned here: $QOUT, $QLOCAL, $QPAY, the loops'
-# own $f and $svc, and $compose_tari. The only provider functions called are run_sourced, assert_eq
-# and assert_contains. Every write lands in
-# the three $SANDBOX/quadlet-*-out trees, and a sweep of all of tests/stack/ finds those three
-# paths named ONLY in this block — nothing else in the suite reads what this file creates, so it
-# carries no ambient-fixture coupling in either direction.
 
 : "${ROOT:?}" "${SANDBOX:?}"
 
@@ -193,6 +170,17 @@ for f in mining.network proxy.network tor.container monerod.container tari.conta
     caddy.container docker-proxy.container docker-control.container dashboard.container; do
     assert_eq "quadlet payout parity: $f" "$(diff -u "$ROOT/os/quadlet/payout/$f" "$QPAY/$f" 2>&1 | head -c 300)" ""
 done
+(
+    cat "$ROOT/os/quadlet/payout/fixture.env"
+    echo MONERO_VIEW_KEY=sentinel-view-key
+) >"$SANDBOX/view-key.env"
+QVK="$SANDBOX/quadlet-viewkey-out"
+run_sourced "$SANDBOX" render_quadlet_units "$SANDBOX/view-key.env" "$QVK" >/dev/null
+assert_eq "#4198: no quadlet unit carries the Monero view key" "$(grep -rl sentinel-view-key "$QVK" || true)" ""
+assert_contains "#4198: wallet-rpc mounts the view key file read-only" "$(cat "$QVK/wallet-rpc.container")" "Volume=/opt/pithead/data/monero-view-key.secret:/run/secrets/monero_view_key:ro"
+wallet_rpc_block="$(awk '/^  wallet-rpc:/{f=1;next} f&&/^  [a-z]/{f=0} f' "$ROOT/docker-compose.yml")"
+assert_not_contains "#4198: compose wallet-rpc never carries the view key in its environment" "$wallet_rpc_block" "MONERO_VIEW_KEY"
+assert_contains "#4198: compose wallet-rpc mounts the view key as a secret" "$wallet_rpc_block" "- monero_view_key"
 compose_control_env=$(awk '/^  docker-control:/{f=1;next} f&&/^  [a-z]/{f=0} f&&/^    environment:/{e=1;next} e&&/^      - /{sub(/^      - /,"");print;next} e{exit}' "$ROOT/docker-compose.yml" | sort | tr '\n' ' ')
 assert_eq "compose parse finds the docker-control environment (control)" "$compose_control_env" "ALLOW_START=1 ALLOW_STOP=1 POST=1 "
 assert_eq "quadlet remote docker-control Environment matches compose's (#4769)" \

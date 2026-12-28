@@ -162,7 +162,7 @@ realupgrade_attach_and_patch() {
         return 1
     }
     if mount "${loop}p2" "$mnt"; then
-        realupgrade_patch_root "$mnt" "$2" "$3" "$4" || rc=1
+        "${5:-realupgrade_patch_root}" "$mnt" "$2" "$3" "$4" || rc=1
         umount "$mnt" || {
             printf 'realupgrade: umount of the patched root failed\n' >&2
             rc=1

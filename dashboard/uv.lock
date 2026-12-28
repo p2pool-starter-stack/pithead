@@ -866,7 +866,7 @@ wheels = [
 
 [[package]]
 name = "mining-dashboard"
-version = "2.0.4"
+version = "2.0.5"
 source = { editable = "." }
 dependencies = [
     { name = "aiofiles" },
@@ -906,7 +906,7 @@ requires-dist = [
     { name = "pytest-cov", marker = "extra == 'test'", specifier = ">=5" },
     { name = "requests", extras = ["socks"], specifier = ">=2.34.2" },
     { name = "ruff", marker = "extra == 'dev'", specifier = "==0.17.8" },
-    { name = "urllib3", specifier = ">=2.8.0" },
+    { name = "urllib3", specifier = ">=2.8.1" },
 ]
 provides-extras = ["test", "dev"]
 

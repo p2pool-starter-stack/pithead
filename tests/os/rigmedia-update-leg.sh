@@ -3,7 +3,6 @@
 source "${BASH_SOURCE[0]%/*}/rigmedia-update-verdict.sh"
 
 RIGMEDIA_UPDATE_PORT=8934
-RIGMEDIA_UPDATE_SEED_ID=kvm-rigmedia-seed
 
 _rigmedia_update_fixtures_clean() {
     [ -z "${RIGMEDIA_UPDATE_PID:-}" ] || kill "$RIGMEDIA_UPDATE_PID" 2>/dev/null || true
@@ -34,16 +33,6 @@ _rigmedia_update_state() {
     _ssh "jq -r '.state // \"\"' /data/pithead/rig-update.json" 2>/dev/null | tr -d '\r\n'
 }
 
-_rigmedia_update_seed_rig_id() {
-    _ssh "RIG_ID='$RIGMEDIA_UPDATE_SEED_ID' bash -s" <<'EOS'
-f=/data/rigforge/data/worker/xmrig/build/config.json
-jq --arg id "$RIG_ID" '.pools[0]["rig-id"] = $id' "$f" >"$f.seed" && cat "$f.seed" >"$f"
-rc=$?
-rm -f "$f.seed"
-exit "$rc"
-EOS
-}
-
 _rigmedia_update_snapshot() {
     _ssh 'bash -s' <<'EOS' | tr -d '\r'
 digest() {
@@ -51,13 +40,12 @@ digest() {
     v=$(cat)
     [ -z "$v" ] || printf '%s' "$v" | sha256sum | cut -d' ' -f1
 }
-worker=/data/rigforge/data/worker/xmrig/build/config.json
 jq -nc \
     --arg role "$(cat /data/pithead/machine-role 2>/dev/null)" \
     --arg rig_json "$(digest </data/pithead/rig.json 2>/dev/null)" \
     --arg access_token "$(jq -r '.access_token // ""' /data/pithead/rig.json 2>/dev/null | digest)" \
     --arg miner_token "$(jq -r '.ACCESS_TOKEN // ""' /data/rigforge/config.json 2>/dev/null | digest)" \
-    --arg rig_id "$(jq -r '.pools[0]["rig-id"] // ""' "$worker" 2>/dev/null)" \
+    --arg rig_id "$(jq -r '.rig_id // ""' /data/rigforge/config.json 2>/dev/null)" \
     '{role: $role, rig_json: $rig_json, access_token: $access_token, miner_token: $miner_token, rig_id: $rig_id}'
 EOS
 }
@@ -73,7 +61,7 @@ _rigmedia_update_identity_rows() {
     if rigmedia_update_rig_id_verdict "$1" "$after"; then
         ok "$2: the miner rig-id is kept"
     else
-        bad "$2: the miner rig-id was lost or changed — red until pithead#4014 (rigforge#680) mints ids"
+        bad "$2: the miner rig-id was lost, changed or unreadable"
     fi
 }
 
@@ -91,7 +79,7 @@ _rigmedia_update_wait_committed() {
 
 _rigmedia_update_publish() {
     local tag size
-    tag="v$(tr -d ' \t\r\n' <VERSION)"
+    tag="${3:-v$(tr -d ' \t\r\n' <VERSION)}"
     RIGMEDIA_UPDATE_SRV=$(mktemp -d) || return 1
     cp "$1" "$RIGMEDIA_UPDATE_SRV/pithead-os-$tag.raucb" || return 1
     size=$(wc -c <"$RIGMEDIA_UPDATE_SRV/pithead-os-$tag.raucb" | tr -d ' ')
@@ -143,13 +131,8 @@ rigmedia_update_leg() {
             _rigmedia_update_abort "$target" "rigmedia update leg: could not age the stick rig's running version to $aged"
             return
         }
-    _rigmedia_update_seed_rig_id ||
-        {
-            _rigmedia_update_abort "$target" "rigmedia update leg: could not seed a rig-id into the miner config"
-            return
-        }
     snap_before=$(_rigmedia_update_snapshot)
-    printf '%s' "$snap_before" | jq -e --arg id "$RIGMEDIA_UPDATE_SEED_ID" '.role == "rig" and .rig_id == $id' >/dev/null 2>&1 ||
+    printf '%s' "$snap_before" | jq -e '.role == "rig" and (.rig_id | test("^[0-9a-f]{32}$"))' >/dev/null 2>&1 ||
         {
             _rigmedia_update_abort "$target" "rigmedia update leg: the identity snapshot before the update is unusable"
             return
@@ -230,10 +213,20 @@ rigmedia_update_leg() {
         bad "the new slot lost its commit on the second boot"
     _rigmedia_update_identity_rows "$snap_before" "second boot"
 
-    out=$(_ssh "rm -f /data/pithead/os-update-test-base && cd /data/pithead && PITHEAD_TOR_TIMEOUT=300 ./pithead rig-update check 2>&1")
+    _channel_check_with_retry
+    out="$CHANNEL_OUT"
     case "$out" in
-    *"release channel offers v"*) ok "rig-update check on the stick reads the real release channel over Tor" ;;
-    *) bad "the Tor check did not report the channel (got: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200))" ;;
+    *"release channel offers v"*)
+        ok "rig-update check on the stick reads the real release channel over Tor"
+        [ "$CHANNEL_REFUSALS" -eq 0 ] || echo "rigmedia update leg: the channel refused $CHANNEL_REFUSALS attempt(s) before answering" >&2
+        ;;
+    *)
+        if _channel_refusal "$out"; then
+            bad "the external release channel refused all $CHANNEL_CHECK_ATTEMPTS Tor attempts to the stick (got: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200))"
+        else
+            bad "the Tor check did not report the channel (got: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200))"
+        fi
+        ;;
     esac
     rigmedia_update_tor_idle "$(_rigmedia_update_tor)" &&
         ok "Tor stopped after the fetch" || bad "Tor kept running after the fetch"
