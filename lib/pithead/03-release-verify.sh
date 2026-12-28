@@ -180,8 +180,18 @@ tari_started_newer_major_than() {
     [ "$previous" -lt "$running" ]
 }
 
+tari_wallet_started_from_other_image_than() {
+    local line status image previous
+    line=$(docker inspect --type container --format '{{.State.Status}} {{.Config.Image}}' tari-wallet 2>/dev/null) || return 1
+    read -r status image <<<"$line"
+    [ "$status" != created ] || return 1
+    [[ "$image" == */minotari_console_wallet:* ]] || return 1
+    previous=$(awk '$1 == "image:" && $2 ~ /\/minotari_console_wallet:/ { print $2; exit }' "$1/docker-compose.yml" 2>/dev/null) || previous=""
+    [ "$previous" != "$image" ]
+}
+
 restore_previous_stack() {
-    local root here prev
+    local root here prev wallet_changed=0
     is_versioned_install_dir "$PWD" || return 0
     if [ ! -L "$(dirname "$PWD")/current" ]; then
         warn "$(dirname "$PWD") has no current symlink, so there is no previous release to restore — the new stack is left as it is."
@@ -199,9 +209,13 @@ restore_previous_stack() {
         warn "The previous stack in $prev was not restarted: this release started a newer Tari major, whose one-way database migration must not be interrupted. Do not stop or restart the stack while 'docker logs tari' shows the migration running; once it ends, run ./pithead upgrade in $PWD."
         return 0
     fi
+    ! tari_wallet_started_from_other_image_than "$prev" || wallet_changed=1
     log "Restoring the previous stack from $prev (current -> still points there)."
     (cd -- "$prev" && env -u STACK_VERSION -u PITHEAD_VERSION -u PITHEAD_GIT_COMMIT -u PITHEAD_GIT_BRANCH -u MONERO_RESTART -u TARI_RESTART PITHEAD_PULL=never ./pithead up) ||
         warn "Could not restart the previous stack — run 'cd $prev && ./pithead up' to bring it back, or fix the new release and run ./pithead upgrade in $PWD."
+    [ "$wallet_changed" = 1 ] || return 0
+    docker stop tari-wallet >/dev/null 2>&1 || true
+    warn "Tari payout confirmation is stopped: this release started a newer Tari wallet, and the previous one may not open the wallet database after that. Mining and payouts go on. Fix the new release and run ./pithead upgrade in $PWD; the newer wallet then continues with that database. To stay on the previous release instead, run 'docker rm tari-wallet && docker volume rm pithead_tari_wallet_db', then ./pithead up in $prev: the wallet scans again from tari.payout_scan_birthday."
 }
 
 reconcile_compose_images() {

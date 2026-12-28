@@ -19,9 +19,11 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   upgrade or apply wait that long. Upstream removed the template-registration and
   validator-eviction-proof RPCs, which no dashboard caller uses. The v6.3.0 payout wallet migrates
   its database on first start, one way: it can mark previously imported outputs invalid, and an
-  older wallet cannot read the result. Going back to an earlier Pithead version (an appliance slot
-  fallback, or starting the kept previous directory on a Docker install) is a downgrade of that
-  database; recover by clearing the wallet volume and rescanning from `tari.payout_scan_birthday`.
+  older wallet cannot read the result. When a Docker upgrade fails and goes back to the previous
+  release by itself, it now leaves the wallet stopped and names both ways on: finish the upgrade, or
+  clear the wallet volume and rescan from `tari.payout_scan_birthday`. Mining and payouts go on
+  meanwhile. Any other way back to an earlier Pithead version (an appliance slot fallback, or
+  starting the kept previous directory by hand) needs that rescan too.
   The release that carries this pin must declare a data migration (`PITHEAD_DATA_MIGRATION=true`) in
   its appliance bundle.
 
