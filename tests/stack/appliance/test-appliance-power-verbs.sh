@@ -255,10 +255,22 @@ assert_eq "a flood of junk requests adds at most 50 audit lines" "$(grep -c '"st
 assert_eq "the whole flood is gone before the power command" "$(tr -d ' ' <"$PWC/order.log.left")" "0"
 pwreset
 
+rm -f "$PWC/flood"/*.json
+for n in $(seq 60); do printf '{"id":"%08x-0000-4aaa-8aaa-%012x","action":"restart","actor":"admin"}\n' "$n" "$n" >"$PWC/flood/$n.json"; done
+pwintent "$UP1" power-shutdown SHUTDOWN
+pwrun PW_STOP_ADD="-P $PWC/flood/*.json" >/dev/null
+assert_eq "a flood of valid requests gets at most 50 rejected results" "$(find "$PWRES" -maxdepth 1 -name '*.json' ! -name "$UP1.json" | wc -l | tr -d ' ')" "50"
+assert_eq "a flood of valid requests adds at most 50 rejected audit lines" "$(grep -c '"status":"rejected"' "$PWAUDIT" || true)" "50"
+assert_eq "a flood of valid requests leaves the queue empty before the power command" "$(tr -d ' ' <"$PWC/order.log.left")" "0"
+assert_eq "a flood of valid requests leaves nothing queued after the power command" "$(find "$PWREQS" -name '*.json' | wc -l | tr -d ' ')" "0"
+rm -f "$PWC/flood"/*.json
+pwreset
+
 mkdir "$PWRES/.$UP1.tmp"
 pwintent "$UP1" power-shutdown SHUTDOWN
 pwrun >/dev/null
 assert_eq "no stack stop or power command when the result cannot be written" "$(cat "$PWC/order.log")" ""
+assert_eq "the cooldown stamp is removed when the result cannot be written" "$([ -e "$PWC/data/control/power-cooldown" ] && echo present || echo absent)" "absent"
 rmdir "$PWRES/.$UP1.tmp"
 pwreset
 

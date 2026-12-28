@@ -29,7 +29,7 @@ phase_power() {
     for attempt in $(seq 1 40); do
         id=$(printf '4084bb%02d-bbbb-4bbb-8bbb-bbbbbbbbbbbb' "$attempt")
         out=$(_ssh "id=$id; printf '%s\n' '{\"id\":\"$id\",\"action\":\"power-reboot\",\"actor\":\"admin\",\"confirm\":\"REBOOT\"}' > $cdir/requests/$id.json; $plant" 2>/dev/null)
-        printf '%s' "$out" | jq -r '.error // ""' | grep -q 'lock' || break
+        printf '%s' "$out" | jq -r '.error // ""' | grep -Eq 'lock|in flight' || break
         sleep 15
     done
     if [ "$(printf '%s' "$out" | jq -r '.status')" = "rebooting" ]; then
@@ -69,7 +69,7 @@ phase_power() {
     for attempt in $(seq 1 40); do
         id=$(printf '4084cc%02d-cccc-4ccc-8ccc-cccccccccccc' "$attempt")
         out=$(_ssh "id=$id; printf '%s\n' '{\"id\":\"$id\",\"action\":\"power-shutdown\",\"actor\":\"admin\",\"confirm\":\"SHUTDOWN\"}' > $cdir/requests/$id.json; $plant_dup" 2>/dev/null)
-        printf '%s' "$out" | jq -r '.error // ""' | grep -q 'lock' || break
+        printf '%s' "$out" | jq -r '.error // ""' | grep -Eq 'lock|in flight' || break
         sleep 15
     done
     if [ "$(printf '%s' "$out" | jq -r '.status')" = "shutting-down" ]; then

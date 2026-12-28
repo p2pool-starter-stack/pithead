@@ -102,8 +102,7 @@ control_power() {
     local rc=0
     control_power_run "$cdir" "$id" "$actor" "$action" || rc=$?
     case "$rc" in
-    0) ;;
-    3) CONTROL_POWER_ORDERED=1 ;;
+    0 | 3) ;;
     *) control_os_refuse "$cdir" "$id" "$actor" "$action" rejected "host mutation lock unavailable — nothing was changed." ;;
     esac
 }
