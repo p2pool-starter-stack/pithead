@@ -1,3 +1,7 @@
+_payout_keys_go_selected() {
+    declare -F _pithead_impl_selected >/dev/null && _pithead_impl_selected payout-keys
+}
+
 _payout_keys_go_python_live() {
     local probe
     probe=$(python3 -c 'print("ready")' 2>/dev/null && printf '.')
@@ -80,7 +84,7 @@ _payout_keys_go_classify() {
 
 monero_address_type() {
     local shape verdict
-    if _pithead_impl_selected payout-keys &&
+    if _payout_keys_go_selected &&
         verdict=$(_payout_keys_go_classify monero "$1"); then
         printf '%s\n' "$verdict"
         return
@@ -201,7 +205,7 @@ PYEOF
 
 tari_address_type() {
     local verdict
-    if _pithead_impl_selected payout-keys &&
+    if _payout_keys_go_selected &&
         verdict=$(_payout_keys_go_classify tari "$1"); then
         printf '%s\n' "$verdict"
         return

@@ -262,10 +262,17 @@ stub() {
     printf '%s\n' "$WORK/$1.sh"
 }
 
-fail3=$(stub fail3 'printf "ok\0"; exit 3')
+# shellcheck disable=SC2016
+wrong='case "$PITHEAD_GO_HELPER:$(cat | tr "\000" " ")" in
+payout-keys-derive:*) printf "5c%.0s" $(seq 32) ;;
+*:monero*) printf subaddress ;;
+*) printf network ;;
+esac'
+
+fail3=$(stub fail3 "$wrong"'; printf "\0"; exit 3')
 halluc=$(stub halluc 'cat >/dev/null; printf "HALLUCINATED\0"')
 noterm=$(stub noterm 'cat >/dev/null; printf ok')
-extraf=$(stub extraf 'cat >/dev/null; printf "ok\0tail\0"')
+extraf=$(stub extraf "$wrong"'; printf "\0000\0"')
 missing=$(stub missing 'exit 127')
 answer=$(stub answer 'cat >/dev/null; printf "subaddress\0"')
 
@@ -281,6 +288,7 @@ parity 'extra fields fall back (tari)' tari_address_type - "$tari_dual" "$extraf
 parity 'a missing binary falls back (tari)' tari_address_type - "$tari_dual" "$missing"
 run_derive 'a derive helper failure falls back' monero "$scalar" "$fail3"
 run_derive 'a derive key off the shape gate falls back' monero "$scalar" "$halluc"
+run_derive 'a derive helper extra field falls back' monero "$scalar" "$extraf"
 run_derive 'a missing derive binary falls back' monero "$scalar" "$WORK/no-such-binary"
 
 out=$(PITHEAD_IMPL=payout-keys PITHEAD_GO_BINARY="$answer" bash -c \
@@ -349,7 +357,7 @@ go_out=$(PITHEAD_GO_REFERENCE="$STACK" "$BINARY" version 2>&1) && go_rc=0 || go_
         "bash rc=$bash_rc [$bash_out] go rc=$go_rc [$go_out]"
 bump
 
-go_out=$(PITHEAD_IMPL=status PITHEAD_GO_REFERENCE="$STACK" "$BINARY" version 2>&1) && go_rc=0 || go_rc=$?
+go_out=$(PITHEAD_IMPL=no-such-piece PITHEAD_GO_REFERENCE="$STACK" "$BINARY" version 2>&1) && go_rc=0 || go_rc=$?
 [ "$go_out" = "$bash_out" ] && [ "$go_rc" = "$bash_rc" ] ||
     fail "the handoff must force PITHEAD_IMPL=bash for argv it does not own" \
         "got rc=$go_rc [$go_out]"
@@ -366,6 +374,15 @@ go_out=$(PITHEAD_IMPL=help PITHEAD_GO_HELPER=payout-keys-derive PITHEAD_GO_BINAR
     "$STACK" version </dev/null 2>&1) && go_rc=0 || go_rc=$?
 [ "$go_out" = "$bash_out" ] && [ "$go_rc" = "$bash_rc" ] ||
     fail "a launched verb must ignore a stray helper selector" "got rc=$go_rc [$go_out]"
+bump
+
+alone=$(PITHEAD_IMPL=payout-keys bash -c 'source "$1/25-address-types.sh"; source "$1/25b-payout-keys.sh"
+    monero_address_type "$2"; tari_address_type "$3"; payout_public_view_key monero "$4"' \
+    _ "$ROOT/lib/pithead" "$xmr" "$tari_dual" "$scalar" 2>&1) && alone_rc=0 || alone_rc=$?
+[ "$alone_rc" = 0 ] &&
+    [ "$alone" = "$(printf 'primary\nok\n5866666666666666666666666666666666666666666666666666666666666666')" ] ||
+    fail "the address slices sourced without the launcher must answer in Bash with nothing on stderr" \
+        "got rc=$alone_rc [$alone]"
 bump
 
 printf '\nPASS: payout-keys Go/Bash byte parity (%s checks)\n' "$CHECKS"

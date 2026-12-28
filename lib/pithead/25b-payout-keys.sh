@@ -26,7 +26,7 @@ _payout_keys_go_derive() {
 
 payout_public_view_key() {
     local derived
-    if _pithead_impl_selected payout-keys &&
+    if _payout_keys_go_selected &&
         derived=$(_payout_keys_go_derive "$1" "$2"); then
         printf '%s\n' "$derived"
         return
