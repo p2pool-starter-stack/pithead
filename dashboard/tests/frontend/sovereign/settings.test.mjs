@@ -222,6 +222,20 @@ test("the LAN rule starts unchecked and a failed rule is an alert", async () => 
   assert.match(out, /role="alert"/);
 });
 
+test("the settings page renders the Dashboard password form only on a controllable session", () => {
+  const writable = renderToString(
+    new SettingsPage({ state: { control_enabled: true, auth_user: "admin" } }).render(),
+  );
+  assert.match(writable, /<h2 id="change-password-title">Dashboard password<\/h2>/);
+  assert.match(writable, /Current password/);
+  assert.match(writable, /also the console root login/);
+  for (const state of [{ control_enabled: false }, null]) {
+    const out = renderToString(new SettingsPage({ state }).render());
+    assert.doesNotMatch(out, /Current password/);
+    assert.match(out, /Changing the password needs an active session/);
+  }
+});
+
 test("the settings page renders the LAN access group only on a controllable session", () => {
   const writable = renderToString(
     new SettingsPage({ state: { control_enabled: true, host_ip: "pithead.local" } }).render(),

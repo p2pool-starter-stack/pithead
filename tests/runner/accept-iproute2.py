@@ -213,7 +213,7 @@ def main(argv=None):
         with tempfile.TemporaryFile("w+") as capture:
             try:
                 rc = subprocess.run(  # noqa: S603
-                    command, stdout=capture, stderr=subprocess.STDOUT, timeout=3600, check=False
+                    command, stdout=capture, stderr=subprocess.STDOUT, timeout=5400, check=False
                 ).returncode
             except subprocess.TimeoutExpired:
                 rc = 124

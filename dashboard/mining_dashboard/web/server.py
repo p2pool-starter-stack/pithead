@@ -16,7 +16,7 @@ from mining_dashboard.service import audit_service, control_service
 from mining_dashboard.service.health.update_checker import parse_semver
 from mining_dashboard.service.metrics import build_metrics, share_reject_pct
 from mining_dashboard.service.workers import worker_adopt, worker_refresh
-from mining_dashboard.web import auth, fleet_upgrade_views, state_cache
+from mining_dashboard.web import auth, change_password, fleet_upgrade_views, state_cache
 from mining_dashboard.web.config_commit import approval_envelope, config_request
 from mining_dashboard.web.miner_connection import handle_miner_connection
 from mining_dashboard.web.views import diagnostics_views, download_views, log_views, sovereign_views
@@ -604,6 +604,7 @@ def create_app(state_manager, latest_data_ref, notify=None):
                 web.get("/api/config", handle_config),
                 web.post("/api/control/preview", handle_control_preview),
                 web.post("/api/control/commit", handle_control_commit),
+                web.post("/api/auth/change-password", change_password.handle_change_password),
                 web.post("/api/control/upgrade", handle_control_upgrade),
                 web.get("/api/control/result", handle_control_result),
                 web.get("/api/audit", handle_audit_log),
