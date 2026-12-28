@@ -268,8 +268,18 @@ printf '9.9.9\n' >"$PG/rel/VERSION"
 cat >"$PG/bin/git" <<'GITEOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$PG_GIT_LOG"
+if [ -n "${PG_UNBORN:-}" ]; then
+    case "$*" in
+    "rev-parse -q --verify HEAD") exit 1 ;;
+    "rev-parse HEAD") echo HEAD; exit 1 ;;
+    "rev-parse --abbrev-ref HEAD") echo HEAD; exit 0 ;;
+    "diff --quiet HEAD") exit 1 ;;
+    esac
+    exit 0
+fi
 case "$*" in
 "rev-parse --short=7 HEAD") echo abc12345 ;;
+"rev-parse -q --verify HEAD") echo abc1234def5678901234567890abcdef1234567 ;;
 "rev-parse HEAD") echo abc1234def5678901234567890abcdef1234567 ;;
 "rev-parse --abbrev-ref HEAD") echo topic ;;
 "diff --quiet HEAD") [ -z "${PG_DIRTY:-}" ] || exit 1 ;;
@@ -301,6 +311,14 @@ assert_contains "provenance: release version output is unchanged" \
 assert_eq "provenance: a dirty source checkout is still marked" \
     "$(cd "$PG/dev" && PG_DIRTY=1 PG_GIT_LOG="$PG/git.log" PATH="$PG/bin:$PATH" ./pithead version)" \
     "pithead dev (topic @ abc1234-dirty, VERSION 9.9.9)"
+assert_eq "provenance: an unborn HEAD still says unknown" \
+    "$(cd "$PG/dev" && PG_UNBORN=1 PG_GIT_LOG="$PG/git.log" PATH="$PG/bin:$PATH" ./pithead version)" \
+    "pithead dev (HEAD @ unknown, VERSION 9.9.9)"
+pg_unborn_exports() {
+    # shellcheck disable=SC1090
+    (cd "$PG/dev" && export PG_UNBORN=1 PG_GIT_LOG="$PG/git.log" PATH="$PG/bin:$PATH" && source "$STACK" && set +e && export_build_provenance up && printf '%s|%s' "$PITHEAD_GIT_COMMIT" "$PITHEAD_GIT_COMMIT_FULL")
+}
+assert_eq "provenance: an unborn HEAD exports an empty commit" "$(pg_unborn_exports)" "|"
 assert_eq "provenance: doctor computes it once, not twice" "$(pg_calls "$PG/dev" doctor)" "5"
 pg_exports() {
     # shellcheck disable=SC1090
