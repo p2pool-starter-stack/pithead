@@ -40,7 +40,6 @@ reload_rendered() {
     docker exec -i "$name-caddy" sh -c 'cat >/tmp/Caddyfile && caddy reload --config /tmp/Caddyfile --adapter caddyfile' \
         <"$scratch/Caddyfile" >/dev/null
 }
-# The driver runs once on the loopback side, once across the bridge as an untrusted client.
 run_driver() {
     docker run --rm -i --network "$1" -e DASHBOARD_AUTH_HASH_B64 --entrypoint python pithead-dashboard:itest - "$2" "$3" <"$ROOT/tests/integration/mini-stack/boot-health-proxy.py"
 }

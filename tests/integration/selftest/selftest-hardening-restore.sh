@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2034  # globals are read by the sourced and eval'd production code
+# shellcheck disable=SC2034
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -24,7 +24,7 @@ export PATH="$TMP/bin:$PATH" SYSTEMCTL_LOG="$TMP/systemctl.log"
 IT_MODE=local IT_REMOTE_DIR="$TMP"
 BASELINE_CONFIG='{"dashboard":{"auth":{"password":"baseline"},"control":{"enabled":false}}}'
 
-restore() { # <apply-rc> <applied-config> <caddy-mode>
+restore() {
     : >"$SYSTEMCTL_LOG"
     echo '{"dashboard":{"auth":{"password":"temporary"}}}' >"$TMP/config.json"
     echo caddy >"$TMP/Caddyfile"
@@ -62,7 +62,7 @@ assert_contains "a Caddyfile left group-writable blocks later phases" "$(restore
 echo "== a lost baseline skips the phases that follow hardening =="
 GATE_SRC="$(sed -n '/^    if \[ "${HARDENING_BASELINE_LOST:-0}" = 1 \]; then$/,/^    fi$/p' "$HERE/../run.sh")"
 assert_contains "the gate is extractable" "$GATE_SRC" "rig_control_ok=0"
-gate() { # <lost>
+gate() {
     local rig_control_ok=1 _gated
     local HARDENING_BASELINE_LOST="$1" RUN_ROTATE_ONION=1 RUN_SUBNET=1
     local RUN_XVB_ROUTING=0 RUN_ALERT_EGRESS=0 RUN_MERGEMINE_SUBMIT=0 RUN_TARI_STRANDED=0
