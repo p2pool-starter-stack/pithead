@@ -31,13 +31,15 @@ tari_emoji='🐢📟🍼🌈🍓🚓➕🎸🍆🍷🎣🍗📿😂🥊⏰🍯�
 scalar="01$(printf '00%.0s' $(seq 31))"
 
 # shellcheck disable=SC2016
-WATCH='python3() { [ "$1" != - ] || : >"$REFERENCE_RAN"; command python3 "$@"; }'
+WATCH='eval "real$(declare -f _payout_keys_go_classify)"; eval "real$(declare -f _payout_keys_go_derive)"
+_payout_keys_go_classify() { real_payout_keys_go_classify "$@" && : >"$GO_ANSWERED"; }
+_payout_keys_go_derive() { real_payout_keys_go_derive "$@" && : >"$GO_ANSWERED"; }'
 
 run_case() {
     local rc=0 assign=()
     [ "$2" = "-" ] || assign=("$2")
-    rm -f "$WORK/ref.$5"
-    env "PITHEAD_IMPL=$1" "REFERENCE_RAN=$WORK/ref.$5" ${assign[@]+"${assign[@]}"} \
+    rm -f "$WORK/answered.$5"
+    env "PITHEAD_IMPL=$1" "GO_ANSWERED=$WORK/answered.$5" ${assign[@]+"${assign[@]}"} \
         bash -c 'source "$1" >/dev/null 2>&1 || exit 9
             eval "$2"; shift 2; "$@"' _ "$STACK" "$WATCH" "$3" "$4" >"$WORK/out.$5" 2>"$WORK/err.$5" || rc=$?
     printf '%s' "$rc" >"$WORK/rc.$5"
@@ -45,7 +47,7 @@ run_case() {
 
 go_answered() {
     CHECKS=$((CHECKS + 1))
-    [ "$(cat "$WORK/rc.b")" != 0 ] || [ ! -e "$WORK/ref.g" ] ||
+    [ "$(cat "$WORK/rc.b")" != 0 ] || [ -e "$WORK/answered.g" ] ||
         fail "$1: the Bash reference answered for the selected Go path"
 }
 
@@ -100,6 +102,8 @@ while IFS=$'\t' read -r name fn assign arg; do
     case "$arg" in
     @xmr) arg="$xmr" ;;
     @xmr_sub) arg="$xmr_sub" ;;
+    @xmr_typo) arg="${xmr%?}E" ;;
+    @xmr_sub_typo) arg="${xmr_sub%?}J" ;;
     @tari) arg="$tari_dual" ;;
     @tari_single) arg="$tari_single" ;;
     @tari_emoji) arg="$tari_emoji" ;;
@@ -109,13 +113,13 @@ done <<'TABLE'
 monero primary	monero_address_type	-	@xmr
 monero subaddress	monero_address_type	-	@xmr_sub
 monero integrated	monero_address_type	-	4JMJg6ic6R584YzzMa6fUueoELZ9ZRXq9VetWzYGzKt52XU5xvqgzYnDK9URnRoJMk1j8nLwEVsaSWJ4fhdUyZijGDpDGTWtLM516v46mB
-monero bad checksum	monero_address_type	-	4AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
-monero bad subaddress checksum	monero_address_type	-	8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+monero bad checksum	monero_address_type	-	@xmr_typo
+monero bad subaddress checksum	monero_address_type	-	@xmr_sub_typo
 monero non-base58	monero_address_type	-	40000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 monero one char too many	monero_address_type	-	48edfHu7V9Z84YzzMa6fUueoELZ9ZRXq9VetWzYGzKt52XU5xvqgzYnDK9URnRoJMk1j8nLwEVsaSWJ4fhdUyZijBGUicoDx
 monero not an address	monero_address_type	-	not-an-address
 monero empty	monero_address_type	-
-monero non-ascii	monero_address_type	-	4🐢AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+monero non-ascii	monero_address_type	-	4🐢AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 monero key-only	monero_address_type	MONERO_ADDRESS_KEY_ONLY=1	@xmr
 monero key-only bad	monero_address_type	MONERO_ADDRESS_KEY_ONLY=1	not-an-address
 monero key-only off	monero_address_type	MONERO_ADDRESS_KEY_ONLY=0	@xmr
@@ -143,8 +147,8 @@ run_derive() {
         *) tag=g ;;
         esac
         rc=0
-        rm -f "$WORK/ref.$tag"
-        env "PITHEAD_IMPL=$mode" "REFERENCE_RAN=$WORK/ref.$tag" ${assign[@]+"${assign[@]}"} \
+        rm -f "$WORK/answered.$tag"
+        env "PITHEAD_IMPL=$mode" "GO_ANSWERED=$WORK/answered.$tag" ${assign[@]+"${assign[@]}"} \
             bash -c 'source "$1" >/dev/null 2>&1 || exit 9
                 eval "$5"
                 [ -z "$4" ] || python3() { return 127; }
@@ -160,7 +164,9 @@ run_derive 'derive monero scalar' monero "$scalar"
 run_derive 'derive tari scalar' tari "02$(printf '00%.0s' $(seq 31))"
 run_derive 'derive uppercase hex' monero "0A$(printf '00%.0s' $(seq 31))"
 run_derive 'derive zero scalar' monero "$(printf '00%.0s' $(seq 32))"
-run_derive 'derive above group order' monero "$(printf '00%.0s' $(seq 30))FF0F"
+order="edd3f55c1a631258d69cf7a2def9de14$(printf '00%.0s' $(seq 15))10"
+run_derive 'derive the group order itself' monero "$order"
+run_derive 'derive one below the group order' monero "ec${order#ed}"
 run_derive 'derive odd length' monero 010
 run_derive 'derive bad hex' monero "$(printf 'zz%.0s' 1)$(printf '00%.0s' $(seq 31))"
 run_derive 'derive empty scalar' monero ""
