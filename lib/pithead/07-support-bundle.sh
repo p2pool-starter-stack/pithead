@@ -92,7 +92,7 @@ bundle_redact_env() {
 }
 
 bundle_redact_log() {
-    sed -E -e "$BUNDLE_REDACT_SED"
+    LC_ALL=C sed -E -e "$BUNDLE_REDACT_SED"
 }
 
 bundle_support_journal_unreadable() {

@@ -67,6 +67,8 @@ test("mixed conditions use the approved display order and stable worker ordering
   }
   state.profile.name = "Performance";
   assert.equal(attention(state).some((item) => item.kind === "tor"), false);
+  state.sync.monero.state = "unavailable";
+  assert.equal(attention(state).some((item) => item.kind === "node"), false);
 });
 
 test("chart preserves timestamp gaps and hides disabled donations instead of inventing zero readings", () => {

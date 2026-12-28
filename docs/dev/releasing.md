@@ -159,15 +159,15 @@ the next rebuild without an ignore (#1438, #3923, #3929).
 
 The Tor image pins its apk package by `ARG TOR_VERSION` in `build/tor/Dockerfile`, because Alpine's
 repository would otherwise change the Tor in the image between builds with no commit here (#4125): the
-0.4.9.17 bump changed state-file semantics and turned the `tor-heal` proof red. `apk add` refuses a pin
-the repository no longer carries, and the build then runs `tor --version` and fails unless it reports the
-pinned version. The Dockerfile also names the base's openssl and musl libs in `--upgrade` and installs
+0.4.9.17 bump changed state-file semantics and turned the saturated-history appliance proof red.
+`apk add` refuses a pin the repository no longer carries, and the build then runs `tor --version` and
+fails unless it reports the pinned version. The Dockerfile also names the base's openssl and musl libs in `--upgrade` and installs
 netcat for the bootstrap healthcheck; it deliberately omits `xxd`, which busybox already provides (#1372).
 Alpine moves the pin: `.github/workflows/tor-bump.yml` runs daily, reads the `tor` package for the pinned
 Alpine branch, and when Alpine carries a newer one opens a `dependencies`-labelled PR against `develop`
 that edits only the pin (`scripts/watch/tor-bump.sh`, #4158) — the apk package no Dependabot ecosystem
-can see. Every bump, from the watcher or by hand, re-runs the live `tor-heal` appliance phase before it
-merges: it is the live proof of Tor's state-file behaviour. The release notes name the shipped Tor in
+can see. Every bump, from the watcher or by hand, re-runs the live `tor-heal-saturated` appliance phase
+before it merges: it is the live proof of Tor's state-file behaviour. The release notes name the shipped Tor in
 the `tor` pin row.
 
 A scheduled run has no pull request, so nothing draws a person to its result. On 2026-08-17 the
@@ -313,8 +313,9 @@ the version PR is merged, the release is cut from the version branch instead:
 
 1. The last commit on that branch before it merges the newer `develop` is the release commit. It
    carries the new `VERSION` and the finished changelog section, dated with the planned release
-   day. The CI workflow does not run on a `release/` push, so run `make lint && make test` on the
-   release commit.
+   day. The `VERSION` bump lands in an earlier commit, because the provision baseline must carry it
+   and be strictly older than the release commit. The CI workflow does not run on a `release/` push,
+   so run `make lint && make test` on the release commit.
 2. The branch then merges `develop`. Entries for changes that are not in the release go under
    `[Unreleased]`.
 3. The PR into `develop` names the release commit and merges with `gh pr merge <n> --merge`. A
