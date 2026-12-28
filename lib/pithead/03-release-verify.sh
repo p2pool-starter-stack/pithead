@@ -108,9 +108,34 @@ dashboard_holds_miner() {
     curl -fsS --max-time 3 "http://127.0.0.1:8000/api/state" 2>/dev/null | jq -e '.miner_held == true' >/dev/null 2>&1
 }
 
+monero_not_ready() {
+    curl -fsS --max-time 3 "http://127.0.0.1:8000/api/state" 2>/dev/null |
+        jq -e '(.monero_sync // {}) | .is_syncing == true or .synchronized == false or .reachable == false' >/dev/null 2>&1
+}
+
+container_state_health() {
+    local cid line
+    cid=$(docker compose ps -a -q "$1" 2>/dev/null) || return 1
+    [ -n "$cid" ] || return 1
+    line=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid" 2>/dev/null) || return 1
+    [ -n "$line" ] || return 1
+    printf '%s\n' "$line"
+}
+
+capture_tor_pre_upgrade_state() {
+    TOR_PRE_UPGRADE_STATE=$(container_state_health tor 2>/dev/null) || TOR_PRE_UPGRADE_STATE=""
+}
+
 wait_services_healthy() {
-    local -a svcs=(dashboard p2pool tor) state=() bound=()
+    local -a svcs=(dashboard p2pool tor) state=() bound=() deferrable=() deferred_warned=()
     local i cid line cs hs sp iv rt elapsed=0 started=$SECONDS ok hold=0 pending
+    UPGRADE_DEFERRED_SERVICES=""
+    for i in "${!svcs[@]}"; do
+        state[i]=unknown
+        bound[i]=120
+        deferrable[i]=0
+        deferred_warned[i]=0
+    done
     for i in "${!svcs[@]}"; do
         state[i]=unknown
         bound[i]=120
@@ -119,6 +144,8 @@ wait_services_healthy() {
         ok=1
         for i in "${!svcs[@]}"; do
             state[i]=unknown
+            deferrable[i]=0
+            cs=""
             cid=$(docker compose ps -a -q "${svcs[$i]}" 2>/dev/null) || cid=""
             if [ -n "$cid" ] && line=$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}} {{if .Config.Healthcheck}}{{.Config.Healthcheck.StartPeriod.Seconds}} {{.Config.Healthcheck.Interval.Seconds}} {{.Config.Healthcheck.Retries}}{{else}}0 0 0{{end}}' "$cid" 2>/dev/null); then
                 read -r cs hs sp iv rt <<<"$line"
@@ -142,6 +169,24 @@ wait_services_healthy() {
                     ;;
                 esac
             fi
+            case "${svcs[$i]}" in
+            p2pool)
+                if [ "$cs" = running ] && [ "${state[$i]}" = unhealthy ] && monero_not_ready; then
+                    deferrable[i]=1
+                fi
+                ;;
+            tor)
+                if [ "$cs" = running ]; then
+                    case "${state[$i]}" in
+                    starting | unhealthy)
+                        case " ${TOR_PRE_UPGRADE_STATE:-} " in
+                        *" running starting "* | *" running unhealthy "*) deferrable[i]=1 ;;
+                        esac
+                        ;;
+                    esac
+                fi
+                ;;
+            esac
             case "${state[$i]}" in healthy | none | held) ;; *) ok=0 ;; esac
         done
         [ "$ok" = 1 ] && break
@@ -149,6 +194,21 @@ wait_services_healthy() {
         UNHEALTHY_SERVICES=""
         for i in "${!svcs[@]}"; do
             case "${state[$i]}" in healthy | none | held) continue ;; esac
+            if [ "${deferrable[$i]:-0}" = 1 ] && [ "$elapsed" -ge "${bound[$i]}" ]; then
+                if [ "${deferred_warned[$i]:-0}" = 0 ]; then
+                    deferred_warned[i]=1
+                    case "${svcs[$i]}" in
+                    p2pool)
+                        warn "Upgrade: p2pool is unhealthy because the Monero node is not ready (syncing, down, or not synchronized) — keeping the new version; P2Pool waits for the node. Check './pithead doctor' and the dashboard Monero sync; if P2Pool does not recover after the node syncs, run './pithead upgrade' again."
+                        ;;
+                    tor)
+                        warn "Upgrade: tor was already ${TOR_PRE_UPGRADE_STATE:-unhealthy} before the upgrade and is still ${state[$i]} — keeping the new version. Wait for Tor to finish bootstrapping, then run './pithead doctor'; if Tor stays stuck, run './pithead restart tor'."
+                        ;;
+                    esac
+                    UPGRADE_DEFERRED_SERVICES="${UPGRADE_DEFERRED_SERVICES:+$UPGRADE_DEFERRED_SERVICES, }${svcs[$i]} (status: ${state[$i]})"
+                fi
+                continue
+            fi
             if [ "$elapsed" -ge "${bound[$i]}" ]; then
                 warn "Upgrade: ${svcs[$i]} did not become healthy within ${bound[$i]}s (status: ${state[$i]})."
                 UNHEALTHY_SERVICES="${UNHEALTHY_SERVICES:+$UNHEALTHY_SERVICES, }${svcs[$i]} (status: ${state[$i]})"
@@ -160,13 +220,18 @@ wait_services_healthy() {
             UNHEALTHY_SERVICES+="${pending:+; still within its own limit: $pending}"
             return 1
         fi
+        [ -n "$pending" ] || break
         sleep 2
         elapsed=$((elapsed + 2))
         if [ $((SECONDS - started)) -gt "$elapsed" ]; then
             elapsed=$((SECONDS - started))
         fi
     done
-    log "All enabled services healthy."
+    if [ -n "${UPGRADE_DEFERRED_SERVICES:-}" ]; then
+        log "Upgrade completed with deferred services: $UPGRADE_DEFERRED_SERVICES."
+    else
+        log "All enabled services healthy."
+    fi
     return 0
 }
 
@@ -280,6 +345,7 @@ stack_upgrade() {
     migrate_compose_project
     apply_tor_egress_firewall
     migrate_dashboard_data
+    capture_tor_pre_upgrade_state
     if is_source_checkout; then
         compose_up_checked -d --build || error "Upgrade failed during 'docker compose up' — see the error above."
         reconcile_compose_images || error "Upgrade failed to recreate a container on its rebuilt image."

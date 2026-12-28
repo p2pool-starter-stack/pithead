@@ -564,6 +564,13 @@ the new release *before* pulling/rebuilding, so a release that changes a config 
 `.env` var takes effect, not just the new image. Data directories and `config.json` are untouched, so
 blockchain sync and settings survive an upgrade.
 
+After rebuilding, `upgrade` waits for the dashboard, P2Pool and Tor to become healthy and restores the
+previous version if they do not. Two pre-existing states do not count against the new version: an
+unhealthy P2Pool while the Monero node is still syncing or unreachable completes the upgrade with a
+warning that P2Pool waits for the node, and Tor that was already bootstrapping before the upgrade and
+is still bootstrapping completes it with a warning naming the next steps. A container that crashes or
+keeps restarting still fails the upgrade and restores the previous version.
+
 An upgrade to a new Tari major version, such as 5.x to 6.x, migrates the node database on its first
 start by writing a compacted copy beside the old one. Before it starts or recreates any container,
 `upgrade` compares the major version of the existing `tari` container with the one the new release
