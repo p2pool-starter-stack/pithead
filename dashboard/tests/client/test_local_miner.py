@@ -37,6 +37,16 @@ async def test_a_non_gateway_row_is_never_tagged_as_the_local_miner(local_endpoi
 
 
 @pytest.mark.asyncio
+async def test_a_reply_cannot_claim_to_be_the_local_miner(local_endpoints):
+    row = {"name": "rig9", "ip": "10.0.0.7", "status": "online", "uptime": 5}
+    session = FakeSession(response=FakeResponse(200, {"uptime": 9, "local_miner": True}))
+    [result] = await WorkerProber().probe(XMRigWorkerClient(session), [row])
+    assert "local_miner" not in result
+    [w] = _merge_direct_stats([row], [result], "3333")
+    assert w["ip"] == "10.0.0.7" and "local_miner" not in w
+
+
+@pytest.mark.asyncio
 async def test_own_miner_is_probed_at_the_rendered_host_and_port(local_endpoints):
     session = FakeSession(response=FakeResponse(200, {"uptime": 5}))
     result = await XMRigWorkerClient(session).get_stats(GATEWAY, "pithead")
