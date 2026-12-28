@@ -222,9 +222,10 @@ COPY os/overlay/pithead-boot.service os/overlay/pithead-setup-again.service os/o
 COPY os/overlay/pithead-boot os/overlay/pithead-boot-stack-health os/overlay/pithead-boot-version os/overlay/pithead-address-watch os/overlay/pithead-miner-recovery /usr/local/sbin/
 COPY os/overlay/pithead-egress-audit.service /etc/systemd/system/pithead-egress-audit.service
 COPY os/overlay/pithead-egress-audit /usr/local/sbin/pithead-egress-audit
+RUN mkdir -p /etc/containers/containers.conf.d
+COPY os/rootfs/pithead-podman-events.conf /etc/containers/containers.conf.d/pithead-events.conf
 COPY os/rootfs/pithead-egress-audit-slice /usr/local/share/pithead/02f-host-egress-audit.sh
 COPY data/egress-map.tsv /usr/share/pithead/egress-map.tsv
-# Physical-presence configuration channel (#786 sub-issue D): pithead-boot's one stage before render; no unit of its own.
 COPY os/overlay/pithead-media-config /usr/local/sbin/pithead-media-config
 # Hugepages sizing (#977): the sysctl.d reservation above is sized for the supported 16 GB machine;
 # this unit corrects it every boot on smaller RAM — loudly — before either boot owner starts a
@@ -276,7 +277,7 @@ RUN mkdir -p /etc/ssh/sshd_config.d \
 # masked: this image bakes its own locale/timezone, and the console password is pithead's.
 RUN mkdir -p /etc/systemd/system-preset \
     && printf 'disable *\n' > /etc/systemd/system-preset/00-pithead.preset \
-    && systemctl mask systemd-firstboot.service tor.service tor@default.service
+    && systemctl mask systemd-firstboot.service tor.service tor@default.service htpdate.service
 RUN chmod +x /usr/local/sbin/pithead-sync /usr/local/sbin/pithead-boot /usr/local/sbin/pithead-boot-version /usr/local/sbin/pithead-media-config /usr/local/sbin/pithead-hugepages /usr/local/sbin/pithead-address-watch /usr/local/sbin/pithead-miner-recovery /usr/local/sbin/pithead-data-reset /usr/local/sbin/pithead-ssh-host-keys /usr/local/sbin/pithead-machine-id /usr/local/sbin/pithead-journal-persist /usr/local/sbin/pithead-tor /usr/lib/systemd/system-generators/pithead-mount-generator
 # The updater is chosen per image. The package install above includes RAUC only when selected;
 # leaving PITHEAD_UPDATER empty builds the same rootfs with no updater at all.

@@ -134,19 +134,19 @@ unset -f reset_probe_case
 unset -f condition_wait_case
 
 echo "== unit: provisioning_setup_failed — a settled provisioning is not a succeeded one (#2725) =="
-# Job 1194: firstboot ended `failed` (tor unhealthy), provisioning_settled accepted that as
-# terminal, and the restore leg backed up a failed stack. Mutation run: return 1 unconditionally
-# -> the first case flips and the leg goes back to taking its backup over a dead setup.
-psf() { # <four provisioning_units fields> -> 0 when the restore leg must stop
+psf() {
     (
         # shellcheck disable=SC1091
         source "$ROOT/tests/os/provisioning-settled.sh"
         fields=("$@")
-        _ssh() { printf '%s\n' "${fields[@]}"; } # the guest's four systemctl answers, one per line
+        _ssh() { printf '%s\n' "${fields[@]}"; }
+        [ "$#" -eq 0 ] || provisioning_settled 5
+        fields=(inactive inactive yes no)
         provisioning_setup_failed && echo stop || echo go
     )
 }
 assert_eq "firstboot ran and failed (job 1194): stop" "$(psf failed inactive yes no)" "stop"
+assert_eq "nothing settled yet: stop" "$(psf)" "stop"
 assert_eq "boot ran and failed: stop" "$(psf inactive failed no yes)" "stop"
 assert_eq "firstboot ran and finished: go" "$(psf inactive inactive yes no)" "go"
 assert_eq "boot ran and is active: go" "$(psf inactive active no yes)" "go"
