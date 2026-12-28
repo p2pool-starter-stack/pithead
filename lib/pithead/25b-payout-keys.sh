@@ -1,7 +1,3 @@
-# Derive a public view key from a canonical private scalar, not an Ed25519 seed.
-# Python is required when confirmation is enabled: an unavailable validator fails closed.
-# The secret travels in the child environment, never argv or output. This is validation,
-# not signing; the arithmetic is variable-time and must not be used to spend funds.
 _payout_keys_go_derive() {
     local chain="$1" secret="$2" binary derived helper_rc extra
     case "$chain" in
@@ -27,7 +23,7 @@ _payout_keys_go_derive() {
     printf '%s\n' "$derived"
 }
 
-payout_public_view_key() { # <monero|tari> <private-view-key>
+payout_public_view_key() {
     local derived
     if _pithead_impl_selected payout-keys &&
         derived=$(_payout_keys_go_derive "$1" "$2"); then

@@ -92,8 +92,26 @@ path (`PITHEAD_SELF`).
 
 ## The payout-keys piece (#4220)
 
-`monero_address_type`, `tari_address_type`, and `payout_public_view_key`
-consult `_pithead_impl_selected payout-keys` at their own layer. When the
+Every config path (setup, apply, the appliance wizard spool and the dashboard
+control runner) validates payout addresses through the same three functions:
+
+- `monero_address_type` classifies a Monero mainnet address as `primary`,
+  `integrated`, `subaddress`, `checksum` or `invalid`. P2Pool can pay only a
+  primary address. After the prefix and length gate it decodes block-wise
+  base58 and checks the network byte and the four-byte checksum, which uses
+  legacy Keccak-256 rather than SHA3. Without a working `python3` the shape
+  verdict stands alone.
+- `tari_address_type` answers `ok`, `checksum`, `network`, `invalid` or
+  `unchecked`. It accepts base58 and emoji forms, single or dual, with an
+  optional payment id (RFC-0155), and checks length, the one-byte DammSum
+  checksum, the network byte and the feature bits in the order Tari's own
+  parser does. Without `python3` the verdict is `unchecked`.
+- `payout_public_view_key` derives a public view key from a canonical private
+  scalar, not an Ed25519 seed, and fails closed when it cannot validate. The
+  arithmetic is variable-time, so it is for validation only and never for
+  signing.
+
+All three consult `_pithead_impl_selected payout-keys` at their own layer. When the
 piece is selected the Bash slice runs the same `go/bin/pithead` binary as a
 helper, found through `PITHEAD_GO_BINARY`, then `SCRIPT_DIR`, then the stack
 file's own directory so that sourced suites select too. The slice exports
@@ -130,9 +148,9 @@ exports `PITHEAD_IMPL` from `PITHEAD_TEST_IMPL` when that is set, so the
 existing suites run unchanged under a selection. The Shell
 workflow's `shell-block` matrix runs every `run.sh` block twice: once with no
 selection (the table default) and once with `PITHEAD_TEST_IMPL` listing every
-piece. Until a piece ships a Go binary, every `pithead` call the suites make
-in that leg passes through the selection and fallback path and must keep the
-assertions of the default leg; the fallback contract itself is asserted per
+piece. Every `pithead` call the suites make in that leg passes through the
+selection, and either the fallback path or the Go side's handoff back to Bash
+must keep the assertions of the default leg; the fallback contract itself is asserted per
 verb in `tests/stack/standalone/test_impl_launcher.sh`. Both Shell jobs build
 `go/bin/pithead` (`make go-build`), so a selected leg runs the Go
 implementation rather than only its fallback path.
