@@ -1,4 +1,5 @@
 from mining_dashboard.service.health.node_alert import (
+    REFUSED_REASON,
     TITLE,
     build_node_alert,
     tor_heal_status,
@@ -37,6 +38,30 @@ def test_disabled_healer_reports_only_that():
 def test_green_monero_and_healthy_tor_raise_nothing():
     assert build_node_alert(_data()) is None
     assert build_node_alert({}) is None
+
+
+def test_refused_reason_names_config_json_and_apply():
+    assert "config.json" in REFUSED_REASON
+    assert "./pithead apply" in REFUSED_REASON
+    assert "Configuration view" in REFUSED_REASON
+
+
+def test_refused_address_alongside_broken_tor_names_both_reasons():
+    healer, clock = _healer()
+    healer.decide(False, clock.t)
+    clock.t += BROKEN_AFTER_SEC
+    healer.decide(False, clock.t)
+    clock.t += 60
+    alert = build_node_alert(_data({"level": "green", "refused": True}, tor_heal_status(healer)))
+    assert alert["reasons"] == [
+        "Tor clearnet egress has failed for 16 min",
+        f"{REFUSED_REASON}.",
+    ]
+
+
+def test_refused_address_alongside_red_monero_names_both_reasons():
+    alert = build_node_alert(_data({**RED, "refused": True}))
+    assert alert["reasons"] == [*RED["reasons"], f"{REFUSED_REASON}."]
 
 
 def test_red_monero_verdict_names_the_node_offline_with_its_reasons():
@@ -79,7 +104,7 @@ def test_spent_attempt_cap_says_it_realerts():
     healer, clock = _healer()
     healer.decide(False, clock.t)
     for _ in range(MAX_ATTEMPTS):
-        clock.t += BROKEN_AFTER_SEC if healer._attempts == 0 else COOLDOWN_SEC
+        clock.t += BROKEN_AFTER_SEC if healer._attempts == 0 else 2 * COOLDOWN_SEC
         assert healer.decide(False, clock.t) == "heal"
     alert = build_node_alert(_data(RED, tor_heal_status(healer)))
     assert alert["heal"][0].startswith("Tor auto-heal last action: recovery attempt")
@@ -87,3 +112,26 @@ def test_spent_attempt_cap_says_it_realerts():
         f"Tor auto-heal is past its cap after {MAX_ATTEMPTS} attempts"
     )
     assert "./pithead doctor" in alert["heal"][1]
+
+
+def test_next_disruptive_rung_names_the_sixty_minute_spacing():
+    healer, clock = _healer()
+    healer.decide(False, clock.t)
+    healer._attempts = 3
+    healer._last_attempt = clock.t
+    clock.t += COOLDOWN_SEC
+    alert = build_node_alert(_data(heal=tor_heal_status(healer)))
+    assert alert["heal"][1] == f"Next action after a {COOLDOWN_SEC // 60} min cooldown."
+
+
+def test_the_first_disruptive_rung_waits_only_the_thirty_minute_cooldown():
+    healer, clock = _healer()
+    healer.decide(False, clock.t)
+    healer._attempts = 2
+    healer._last_attempt = clock.t
+    clock.t += COOLDOWN_SEC + 60
+    alert = build_node_alert(_data(heal=tor_heal_status(healer)))
+    assert alert["heal"] == [
+        f"Tor auto-heal last action: recovery attempt, 31 min ago (attempt 2 of {MAX_ATTEMPTS})."
+    ]
+    assert healer.decide(False, clock.t) == "heal"

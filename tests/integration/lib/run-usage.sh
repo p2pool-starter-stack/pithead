@@ -25,8 +25,8 @@ MATRIX:
   --no-mining-asserts    SKIP mining assertions (workers online, stratum hashes, cold-cache
                          mining recovery) and the Tor clearnet probe fault, which requires a
                          live miner. Each skip is logged; other assertions stay binding (#905).
-  --remote-monero-host <h>  external node for the remote-mode scenario — a BARE host or IP, never
-                            host:port (pithead appends the port itself, #1491)
+  --remote-monero-host <h>  external node for the remote-mode scenario — a BARE private IP address,
+                            never a name (pithead refuses it) or host:port
   --remote-monero-rpc-port <p>  that node's RPC port, when it is not the default 18081
   --remote-monero-zmq-port <p>  that node's ZMQ port, when it is not the default 18083
   --remote-tari-host <h>  bare host or IPv4 address for an external Tari node (#103)

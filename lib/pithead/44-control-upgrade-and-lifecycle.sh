@@ -102,7 +102,7 @@ control_upgrade() { # <request-file> <id> <actor> <control-dir>
     control_audit "$cdir/audit/control.log" "$id" "$actor" "upgrade" "started"
     # Bundle URL built from the HOST-derived tag only; fetched over the same Tor SOCKS.
     local bundle="$cdir/staged/.$id.tar.gz" logf="$cdir/staged/.$id.log"
-    if ! curl -fsSL --max-time 900 --max-filesize "$CURL_CAP_BUNDLE" --socks5-hostname "$GH_SOCKS" -o "$bundle" \
+    if ! curl -fsSL --proto =https --proto-redir =https --max-time 900 --max-filesize "$CURL_CAP_BUNDLE" --socks5-hostname "$GH_SOCKS" -o "$bundle" \
         "https://github.com/p2pool-starter-stack/pithead/releases/download/$tag/pithead.tar.gz" 2>/dev/null; then
         rm -f "$bundle"
         _upg_fail "could not download the $tag release bundle over Tor — the stack keeps running v$PITHEAD_VERSION."
@@ -115,7 +115,7 @@ control_upgrade() { # <request-file> <id> <actor> <control-dir>
     # TLS to GitHub plus tag pinning — with one loud line in the journal.
     if [ -f cosign.pub ]; then
         local sig="$cdir/staged/.$id.tar.gz.sig"
-        if ! curl -fsSL --max-time 120 --max-filesize "$CURL_CAP_SMALL" --socks5-hostname "$GH_SOCKS" -o "$sig" \
+        if ! curl -fsSL --proto =https --proto-redir =https --max-time 120 --max-filesize "$CURL_CAP_SMALL" --socks5-hostname "$GH_SOCKS" -o "$sig" \
             "https://github.com/p2pool-starter-stack/pithead/releases/download/$tag/pithead.tar.gz.sig" 2>/dev/null; then
             rm -f "$bundle" "$sig"
             _upg_fail "the $tag release carries no bundle signature (pithead.tar.gz.sig) — refusing to install it unverified; the stack keeps running v$PITHEAD_VERSION."
@@ -246,7 +246,7 @@ control_upgrade() { # <request-file> <id> <actor> <control-dir>
         else
             for rdir in "$cdir" "$new_dir/data/control"; do
                 control_write_result "$rdir/results" "$id" "$(jq -n --arg v "$tag" --arg e "$(tail -c 2000 "$logf")" --arg d "$new_dir" --arg r "$cwd" \
-                    '{status:"failed",version:$v,rollback:$r,log:$e,recovery:("Finish the upgrade from the host: cd " + $d + " && ./pithead upgrade. Containers not yet recreated keep running the previous images."),ts:(now|floor)}')"
+                    '{status:"failed",version:$v,rollback:$r,log:$e,recovery:("Finish the upgrade from the host: cd " + $d + " && ./pithead upgrade. When the new stack fails to start or become healthy, the upgrade leaves current -> on the previous release and, if current names one, restarts its stack from " + $r + "; if the log says that restart failed, run: cd " + $r + " && ./pithead up. If the log says a Tari migration kept that stack from restarting, stop nothing until the migration ends, then finish the upgrade as above. Once the previous stack is running, remove " + $d + " before you retry from the dashboard, or the retry upgrades in place over " + $r + "."),ts:(now|floor)}')"
                 control_audit "$rdir/audit/control.log" "$id" "$actor" "upgrade" "failed"
             done
         fi
@@ -333,7 +333,7 @@ control_upgrade() { # <request-file> <id> <actor> <control-dir>
         else
             control_write_result "$cdir/results" "$id" "$(jq -n --arg v "$tag" --arg e "$(tail -c 2000 "$logf")" \
                 --arg b "$bak_paths" \
-                '{status:"failed",version:$v,backup:$b,log:$e,recovery:"Finish the upgrade from the host with ./pithead upgrade. Containers not yet recreated keep running the previous images.",ts:(now|floor)}')"
+                '{status:"failed",version:$v,backup:$b,log:$e,recovery:"Finish the upgrade from the host with ./pithead upgrade. Containers already recreated run the new images, and any not yet recreated keep running the previous ones.",ts:(now|floor)}')"
             control_audit "$cdir/audit/control.log" "$id" "$actor" "upgrade" "failed"
         fi
         rm -f "$logf"

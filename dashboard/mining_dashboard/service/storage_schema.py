@@ -6,27 +6,6 @@ from mining_dashboard.config.config import (
     HISTORY_RETENTION_SEC,
 )
 
-# The append-only telemetry series lives in telemetry_store.py (#1369) — a MIXIN, so StateManager
-# below keeps one DB handle, one lock and one transaction scope. Both retention constants are
-# re-exported here rather than merely moved: `storage_service.XVB_HISTORY_RETENTION_SEC` and
-# `...NETWORK_HISTORY_RETENTION_SEC` were public module attributes before the split and importers
-# (tests included) bind them from this module, so the import surface must not change.
-from mining_dashboard.service.telemetry_store import (  # noqa: F401 — re-export, see above
-    NETWORK_HISTORY_RETENTION_SEC,
-    XVB_HISTORY_RETENTION_SEC,
-    TelemetryStoreMixin,
-)
-
-# The `worker_config` accessors live in worker_config_store.py (#1369) — a MIXIN on the same
-# terms, taken to make room for #1369's exact-id lookup once this file reached its budget ceiling.
-# `_RECONCILE_TERMINAL` moved with `reconcile_worker_config_status`, its only reader, and is
-# re-exported here for the same reason the retention constants above are: it was a module
-# attribute of THIS module before the split and a test binds it from here.
-from mining_dashboard.service.workers.worker_config_store import (  # noqa: F401 — re-export, see above
-    _RECONCILE_TERMINAL,
-    WorkerConfigStoreMixin,
-)
-
 # The 10m window reuses the original v_p2pool/v_xvb pair; every other window in
 # HASHRATE_WINDOW_COLUMNS gets its own additive history column (#168). This flat, insertion-ordered
 # list drives the CREATE, the migration, the INSERT, and the SELECT so they can never drift apart.
@@ -166,6 +145,11 @@ class StorageSchemaMixin:
             "(ts REAL, accepted INTEGER, rejected INTEGER, invalid INTEGER, expired INTEGER)"
         )
         self._create_payouts_table()
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS payout_alert_retry "
+            "(chain TEXT, wallet_id TEXT, txid TEXT, amount_atomic INTEGER, first_ts REAL, "
+            "PRIMARY KEY (chain, wallet_id, txid))"
+        )
         # Per-worker config-change history for the Worker Inspect page (#185). RigForge keeps no
         # config history on the rig, so Pithead owns it: one row per change the dashboard applied,
         # with the writable-key `changes` we sent (each row IS a diff from the prior state, by
@@ -204,14 +188,15 @@ class StorageSchemaMixin:
             "CREATE TABLE IF NOT EXISTS raffle_wins "
             "(block_id TEXT PRIMARY KEY, ts REAL, hashrate REAL, height INTEGER, tier TEXT)"
         )
-        # xvb_history: XvB scalars sampled ~5 min wall-clock. 30-day retention.
         self._conn.execute(
             "CREATE TABLE IF NOT EXISTS xvb_history "
             "(ts REAL, avg_1h REAL, avg_24h REAL, fail_count INTEGER, "
             "donation_fraction REAL, mode TEXT)"
         )
-        # network_history: Monero network difficulty/height/reward + the pool's own hashrate,
-        # sampled hourly wall-clock. 90-day retention.
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS donation_history "
+            "(ts REAL, routed_fraction REAL, mode TEXT, ok INTEGER)"
+        )
         self._conn.execute(
             "CREATE TABLE IF NOT EXISTS network_history "
             "(ts REAL, difficulty REAL, height INTEGER, reward REAL, pool_hashrate REAL)"
@@ -266,10 +251,16 @@ class StorageSchemaMixin:
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_blocks_ts ON blocks(ts)")
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_xvb_history_ts ON xvb_history(ts)")
         self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_donation_history_ts ON donation_history(ts)"
+        )
+        self._conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_network_history_ts ON network_history(ts)"
         )
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_disk_growth_ts ON disk_growth(ts)")
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_worker_history_ts ON worker_history(ts)")
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_worker_history_name_ts ON worker_history(name, ts)"
+        )
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_events_ts ON audit_events(ts)")
 
     def _create_payouts_table(self):
