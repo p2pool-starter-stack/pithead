@@ -47,6 +47,19 @@ printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","n
 (cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 assert_eq "no automatic-restart setting renders: detection only (#2827 has remediation)" "$(grep -c '^TARI_AUTO_RESTART=' "$V/.env")" "0"
 assert_eq "a blank tari.explorer_url renders blank (reference off)" "$(run_sourced "$V" env_get_file "$V/.env" TARI_EXPLORER_URL)" ""
+explorer_compose_value() {
+    local _expr _state="$1"
+    # shellcheck disable=SC2016
+    _expr="$(grep -o 'TARI_EXPLORER_URL=${[^}]*}' "$ROOT/docker-compose.yml" | head -n 1 | cut -d= -f2-)"
+    case "$_state" in
+        blank) TARI_EXPLORER_URL="" eval "printf '%s' \"$_expr\"" ;;
+        missing) (unset TARI_EXPLORER_URL; eval "printf '%s' \"$_expr\"") ;;
+        custom) TARI_EXPLORER_URL="https://explorer.example.invalid/?json" eval "printf '%s' \"$_expr\"" ;;
+    esac
+}
+assert_eq "compose gives the dashboard a blank TARI_EXPLORER_URL when .env blanks it" "$(explorer_compose_value blank)" ""
+assert_eq "compose gives the dashboard the default TARI_EXPLORER_URL when .env omits it" "$(explorer_compose_value missing)" "https://textexplore.tari.com/?json"
+assert_eq "compose gives the dashboard a configured TARI_EXPLORER_URL" "$(explorer_compose_value custom)" "https://explorer.example.invalid/?json"
 
 # Under pithead's own `set -eo pipefail` a dashboard that does not answer must not abort status: the
 # verdict line is extra, and #2464 must not change status's exit code (CI caught curl's exit 7).
