@@ -11,7 +11,7 @@ phase_power() {
     DASH_USER=$pv_user
     DASH_PASS=$pv_pass
     info "power — host power-reboot and power-shutdown on the committed, provisioned guest (#4084)"
-    local cdir=/data/pithead/data/control before out id dup deadline audit
+    local cdir=/data/pithead/data/control before out id dup plant_dup deadline audit
     local rid_bad="4084aaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
     local plant="for i in \$(seq 90); do [ -f $cdir/results/\$id.json ] && break; sleep 2; done; jq -c . $cdir/results/\$id.json"
     before=$(_boot_id) || {
@@ -64,9 +64,11 @@ phase_power() {
     done
     ok "power: the stack and dashboard came back after the reboot"
     _ssh "rm -f $cdir/power-cooldown"
+    dup=4084dddd-dddd-4ddd-8ddd-dddddddddddd
+    plant_dup="for i in \$(seq 1800); do [ -f $cdir/results/\$id.json ] && break; sleep 0.1; done; grep -q shutting-down $cdir/results/\$id.json && printf '%s\n' '{\"id\":\"$dup\",\"action\":\"power-shutdown\",\"actor\":\"admin\",\"confirm\":\"SHUTDOWN\"}' > $cdir/requests/$dup.json; jq -c . $cdir/results/\$id.json"
     for attempt in $(seq 1 40); do
         id=$(printf '4084cc%02d-cccc-4ccc-8ccc-cccccccccccc' "$attempt")
-        out=$(_ssh "id=$id; printf '%s\n' '{\"id\":\"$id\",\"action\":\"power-shutdown\",\"actor\":\"admin\",\"confirm\":\"SHUTDOWN\"}' > $cdir/requests/$id.json; $plant" 2>/dev/null)
+        out=$(_ssh "id=$id; printf '%s\n' '{\"id\":\"$id\",\"action\":\"power-shutdown\",\"actor\":\"admin\",\"confirm\":\"SHUTDOWN\"}' > $cdir/requests/$id.json; $plant_dup" 2>/dev/null)
         printf '%s' "$out" | jq -r '.error // ""' | grep -q 'lock' || break
         sleep 15
     done
@@ -76,9 +78,6 @@ phase_power() {
         bad "power: power-shutdown did not answer shutting-down (got: $(printf '%s' "$out" | cut -c1-200))"
         return
     fi
-    dup=4084dddd-dddd-4ddd-8ddd-dddddddddddd
-    _ssh "printf '%s\n' '{\"id\":\"$dup\",\"action\":\"power-shutdown\",\"actor\":\"admin\",\"confirm\":\"SHUTDOWN\"}' > $cdir/requests/$dup.json" >/dev/null 2>&1 ||
-        bad "power: could not queue a duplicate power-shutdown during the stack stop"
     deadline=$(($(date +%s) + 300))
     until [ "$(virsh domstate "$VM" 2>/dev/null | head -1)" = "shut off" ]; do
         [ "$(date +%s)" -lt "$deadline" ] || {
@@ -110,7 +109,7 @@ phase_power() {
     if _ssh "[ ! -e $cdir/requests/$dup.json ] && jq -e '.status == \"rejected\" and (.error | contains(\"under way\"))' $cdir/results/$dup.json" >/dev/null 2>&1; then
         ok "power: a duplicate power-shutdown sent during the stop was rejected and did not stay queued for the next boot"
     else
-        bad "power: the duplicate power-shutdown was not rejected before the power-off"
+        bad "power: the duplicate power-shutdown was not rejected before the power-off (got: $(_ssh "cat $cdir/results/$dup.json || ls $cdir/requests" 2>&1 | cut -c1-200))"
     fi
     if _ssh "journalctl -b -1 -u pithead-control.service --no-pager | grep -F 'Stack stopped before power-shutdown'" >/dev/null 2>&1; then
         ok "power: the stack stop ran before the power-off"
