@@ -256,11 +256,48 @@ def test_count_unattributed_payouts_counts_only_unknown_rows(tmp_path, monkeypat
     wallet_id = payout_identity.configured_wallet_id(chain)
     store = StateManager(db_path=str(db_path))
     try:
-        assert store.count_unattributed_payouts(chain) == 1
+        assert store.count_unattributed_payouts(chain, wallet_id) == 1
         assert store.count_unattributed_payouts("tari" if chain == "monero" else "monero") == 0
         store.add_payouts(chain, wallet_id, [_row(77, 7100)])
-        assert store.count_unattributed_payouts(chain) == 1
+        assert store.count_unattributed_payouts(chain, wallet_id) == 1
         assert [row["amount_atomic"] for row in store.get_payouts(chain, wallet_id)] == [7100]
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("chain", ["monero", "tari"])
+def test_count_unattributed_payouts_excludes_receipts_refound_under_current_wallet(
+    tmp_path, monkeypatch, chain
+):
+    from mining_dashboard.service.storage_service import StateManager
+
+    db_path = tmp_path / "legacy-refound.db"
+    connection = sqlite3.connect(db_path)
+    connection.execute(
+        "CREATE TABLE payouts (chain TEXT, txid TEXT, height INTEGER, ts REAL, "
+        "amount_atomic INTEGER, PRIMARY KEY (chain, txid))"
+    )
+    connection.execute(
+        "INSERT INTO payouts (chain, txid, height, ts, amount_atomic) VALUES (?, ?, ?, ?, ?)",
+        (chain, _SHARED_TXID, 77, 77.0, 7000),
+    )
+    connection.execute(
+        "INSERT INTO payouts (chain, txid, height, ts, amount_atomic) VALUES (?, ?, ?, ?, ?)",
+        (chain, "not-refound", 88, 88.0, 8800),
+    )
+    connection.commit()
+    connection.close()
+
+    _set_wallet(monkeypatch, chain, _WALLET_A)
+    from mining_dashboard.service import payout_identity
+
+    wallet_id = payout_identity.configured_wallet_id(chain)
+    store = StateManager(db_path=str(db_path))
+    try:
+        assert store.count_unattributed_payouts(chain, wallet_id) == 2
+        store.add_payouts(chain, wallet_id, [_row(77, 7000)])
+        assert store.count_unattributed_payouts(chain, wallet_id) == 1
+        assert [row["amount_atomic"] for row in store.get_payouts(chain, wallet_id)] == [7000]
     finally:
         store.close()
 

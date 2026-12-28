@@ -250,10 +250,12 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         xvb_day=xvb_current_tier_reward_day(metrics, state_mgr),
     )
     if config.PAYOUT_CONFIRM_ENABLED:
-        earnings["confirmed"]["unattributed_count"] = state_mgr.count_unattributed_payouts("monero")
+        earnings["confirmed"]["unattributed_count"] = state_mgr.count_unattributed_payouts(
+            "monero", configured_wallet_id("monero")
+        )
     if config.TARI_PAYOUT_CONFIRM_ENABLED:
         earnings["tari_confirmed"]["unattributed_count"] = state_mgr.count_unattributed_payouts(
-            "tari"
+            "tari", configured_wallet_id("tari")
         )
 
     xvb_wins_day = xvb_realized = None
