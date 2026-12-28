@@ -24,8 +24,8 @@ check() {
 
 row() {
     jq -cn --arg n "$1" --arg s "$2" --arg m "$3" --argjson h15 "$4" --argjson h60 "$5" --argjson t "$6" \
-        --argjson live "${7:-null}" --argjson stale "${8:-false}" \
-        '{name:$n,status:$s,mining:{state:$m,pool:"pool.example:3399"},h15:$h15,h60:$h60,proxy_h15:$h15,proxy_h60:$h60,telemetry_h10:$t,telemetry_live:$live,rigforge:{stale:$stale}}'
+        --argjson live "${7:-null}" --argjson stale "${8:-false}" --argjson conns "${9:-1}" --arg ip "${10:-192.0.2.10}" \
+        '{name:$n,ip:$ip,status:$s,mining:{state:$m,pool:"pool.example:3399"},h15:$h15,h60:$h60,proxy_connections:$conns,proxy_h15:$h15,proxy_h60:$h60,telemetry_h10:$t,telemetry_live:$live,rigforge:{stale:$stale}}'
 }
 state() {
     local alive="$1" total="$2" badge="$3"
@@ -61,6 +61,14 @@ check "a rig measuring 0 H/s counts 0" 0 _failover_aggregates_json "$(state 1 "0
 check "a measured 0 replaced by the proxy rate is refused" refused _failover_aggregates_json "$(state 1 "4.00 kH/s" "" "$zero_rig")"
 check "a live rate taken from a stale RigForge feed is refused" refused _failover_aggregates_json "$(state 1 "15.00 kH/s" "" "$(row rig1 online mining_here 5000 50000 15000 15000 true)")"
 check "a live rate that is not the rig's own reading is refused" refused _failover_aggregates_json "$(state 1 "15.00 kH/s" "" "$(row rig1 online mining_here 5000 50000 9000 15000)")"
+old_name="$(row old online mining_here 9000 6000 15000 null false 0)"
+check "a renamed rig counts its reading once" 0 _failover_aggregates_json "$(state 2 "15.00 kH/s" "" "$old_name" "$live_rig")"
+check "a renamed rig's old row added to its reading is refused" refused _failover_aggregates_json "$(state 2 "21.00 kH/s" "" "$old_name" "$live_rig")"
+check "a reading counted on the old row too is refused" refused _failover_aggregates_json "$(state 2 "30.00 kH/s" "" "$(row old online mining_here 9000 0 15000 15000 false 0)" "$live_rig")"
+check "a row that lost its connection counts its 1m rate beside another rig's reading" 0 _failover_aggregates_json "$(state 2 "21.00 kH/s" "" "$(row other online mining_here 9000 6000 null null false 0 192.0.2.11)" "$live_rig")"
+check "a row that lost its connection never counts its 10-minute rate" 0 _failover_aggregates_json "$(state 1 "0.00 H/s" "" "$(row old online mining_here 9000 0 null null false 0)")"
+check "a connected rig between shares counts its 10-minute rate" 0 _failover_aggregates_json "$(state 1 "9.00 kH/s" "" "$(row slow online mining_here 9000 0 null)")"
+check "one rig's reading for a name with two connections is refused" refused _failover_aggregates_json "$(state 1 "15.00 kH/s" "" "$(row shared online mining_here 17000 17000 15000 15000 false 2)")"
 check "a moved rig's live rate stays out of the total" 0 _failover_aggregates_json "$(state 1 "1.90 kH/s" "" "$(row rig1 online on_backup 0 0 9000 9000)" "$(row rig2 online mining_here 2000 1900 2100)")"
 check "malformed totals are refused" refused _failover_aggregates_json '{"proxy_workers":1,"hashrate":{"total":"n/a"},"workers":[]}'
 check "banner names one rig singular" 0 _failover_banner_matches "$paused_one"

@@ -52,8 +52,19 @@ The server is a data API; the browser renders the UI. There is no server-side te
   proxy's 1-minute rate (`h60`), else the 10-minute rate. `telemetry_live` is set only when a
   miner-kind probe (not a proxy-kind one) answered with a number, and, for a RigForge rig, only
   when its `generated_at` stamp is fresh; a stale, missing or unreadable stamp leaves it unset,
-  so that rig counts its proxy rate. A rig that reports 0 H/s counts 0. Each row in
-  `/api/state` carries `telemetry_live`, `proxy_h60` and `proxy_h15`, the inputs of this choice.
+  so that rig counts its proxy rate. A rig that reports 0 H/s counts 0.
+  A reading is one miner's rate, while the proxy keeps one row per worker name, so
+  `service/live_total.py` counts each miner once. The proxy's open-connection count for the name
+  (`proxy_connections`) decides what a row can count. With one connection it can count a reading.
+  With several, the name covers several miners and the row counts its proxy rate, which is their
+  sum. With none, the row is what a renamed, stopped or moved rig leaves behind: the proxy's last
+  accepted share keeps it online for up to 300 seconds. It then counts only its 1-minute rate, and
+  nothing while a connected row with the same `ip` counts a reading. When several connected rows
+  reach the same miner API, the reading goes to the row whose 10-minute rate is closest to it; the
+  1-minute rate holds about two shares per rig, too few to match on. In the first minutes after
+  a proxy restart the 10-minute rates are still filling, so on a host with two miners and one API
+  the reading can go to the wrong row. Each row in `/api/state` carries `telemetry_live`,
+  `proxy_connections`, `proxy_h60` and `proxy_h15`, the inputs of this choice.
   "Shares in window" and luck count P2Pool shares that the dashboard recorded (#4592); luck is
   shares in window divided by `p2pool_1h x pplns_window x block_time / sidechain difficulty`,
   times 100. New shares are the increase of P2Pool's cumulative `shares_found` counter between

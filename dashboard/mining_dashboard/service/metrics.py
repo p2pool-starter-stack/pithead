@@ -28,13 +28,13 @@ from mining_dashboard.helper.time_rows import window_rows
 from mining_dashboard.helper.utils import (
     DEFAULT_PPLNS_WINDOW,
     get_tier_info,
-    live_hashrate,
     pplns_block_time,
     pplns_weight_in_window,
     resolve_target_threshold,
     shares_in_pplns_window,
     xvb_stats_are_stale,
 )
+from mining_dashboard.service.live_total import live_total
 from mining_dashboard.service.mining_verdict import mines_elsewhere
 
 
@@ -199,11 +199,7 @@ def build_metrics(latest_data, state_mgr, history=None):
 
     return Metrics(
         total_h15=total_h15,
-        total_now=sum(
-            live_hashrate(w)
-            for w in workers
-            if w.get("status") == "online" and not mines_elsewhere(w)
-        ),
+        total_now=live_total(workers),
         p2pool_1h=p2pool_1h,
         p2pool_24h=p2pool_24h,
         p2pool_30d=p2pool_30d,

@@ -216,7 +216,7 @@ A strip of headline KPIs sits below the top bar:
 
 | KPI | Meaning |
 |---|---|
-| **Total Hashrate (live)** | Your combined hashrate right now, across every online rig that is not mining elsewhere. Each rig counts its own 10-second rate; a rig whose API gives no fresh rate counts the proxy's 1-minute rate for it, then the 10-minute rate. |
+| **Total Hashrate (live)** | Your combined hashrate right now, across every online rig that is not mining elsewhere. Each rig counts its own 10-second rate; a rig whose API gives no fresh rate counts the proxy's 1-minute rate for it, then the 10-minute rate. A rig you rename counts once, although its old name stays in the worker table for a while. Rigs that share one worker name count the proxy's combined rate for that name. |
 | **Shares in Window** | Shares you currently hold in the P2Pool PPLNS window (green when above zero). |
 | **Raffle Eligible** | Whether you'd actually win **and** collect an XvB raffle payout: green **Yes**, red **No**. (Full definition in [Overview](#overview).) |
 | **Blocks Found** | P2Pool sidechain blocks your node has found. |

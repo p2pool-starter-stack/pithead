@@ -175,6 +175,7 @@ def build_workers(workers, rigforge_release=None):
                     "telemetry_h60": worker.get("telemetry_h60"),
                     "telemetry_h15": worker.get("telemetry_h15"),
                     "telemetry_live": worker.get("telemetry_live"),
+                    "proxy_connections": worker.get("connections"),
                     "proxy_h60": worker.get("h60", 0),
                     "proxy_h15": worker.get("h15", 0),
                     "api_ok": worker.get("api_ok"),
