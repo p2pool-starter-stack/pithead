@@ -340,7 +340,6 @@ def format_xvb(metrics, host_label=""):
         f"Routed to XvB: {format_hashrate(metrics.xvb_routed_1h)} (1h)",
         f"Credited by XvB: {format_hashrate(metrics.xvb_1h)} (1h) · {format_hashrate(metrics.xvb_24h)} (24h)",
     ]
-    # The share half of raffle eligibility (#158): no PPLNS share means XvB wins are skipped.
     if metrics.shares_in_window > 0:
         lines.append("PPLNS share: \U0001f7e2 held (raffle-eligible)")
     else:
