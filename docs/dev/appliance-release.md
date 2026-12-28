@@ -580,9 +580,9 @@ integrated into an image and the full battery runs.
 
 ## Cutting a release
 
-The branch mechanics are the DIY doc's ([releasing.md](releasing.md#branch-mechanics)): the prep
-commit carries the version bump and draft notes, and the final cut commit refreshes and dates
-those notes on `develop`. `main` fast-forwards only when `release.sh` publishes the tag. Both
+The branch mechanics are the DIY doc's ([releasing.md](releasing.md#branch-mechanics)):
+`VERSION` was raised after the last release, the prep commit carries the draft notes, and the final
+cut commit refreshes and dates those notes on `develop`. `main` fast-forwards only when `release.sh` publishes the tag. Both
 channels share the final cut commit, one version and one GitHub Release. For a release
 [cut beside `develop`](releasing.md#cutting-a-release-beside-develop), the final cut commit is the
 release commit on the version branch, and its heading carries the planned release day.
@@ -600,7 +600,7 @@ release commit on the version branch, and its heading carries the planned releas
    version it found alongside the one it wants; `make -s print-shellcheck-version` prints the pin.
    A distro build reports different findings over the same files, so a skew reds the cut for
    nothing — install the pin from [`release-server.md`](release-server.md#the-lintrelease-toolchain).
-2. Confirm `VERSION` still holds the version set by the prep commit. The tag is `v<VERSION>` and
+2. Confirm `VERSION` holds the version you are releasing. The tag is `v<VERSION>` and
    every artifact derives from it — `STACK_VERSION` is the single place the registry tag comes from.
    The compose file the image ships comes from that tag whenever it already exists and from the tree only while it does not;
    at this step it does not, so the release build bakes the tree's copy, and the tag `release.sh`

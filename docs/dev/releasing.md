@@ -298,21 +298,17 @@ Release notes, where operators actually read it. The branch model itself is in
 the version PR is merged, the release is cut from the version branch instead:
 
 1. The last commit on that branch before it merges the newer `develop` is the release commit. It
-   carries the new `VERSION` and the finished changelog section, dated with the planned release
-   day. The `VERSION` bump lands in an earlier commit, because the provision baseline must carry it
-   and be strictly older than the release commit. The CI workflow does not run on a `release/` push,
-   so run `make lint && make test` on the release commit.
+   carries the finished changelog section, dated with the planned release day. `VERSION` is already
+   the release's: `develop` was raised to it after the last release. The CI workflow does not run on
+   a `release/` push, so run `make lint && make test` on the release commit.
 2. The branch then merges `develop`. Entries for changes that are not in the release go under
    `[Unreleased]`.
 3. The PR into `develop` names the release commit and merges with `gh pr merge <n> --merge`. A
    squash would leave the tagged commit outside `develop`'s history, and `main` would no longer be
    an ancestor of `develop`.
-4. The [release gate checklist](#release-gate-checklist) runs on the release commit. Seeding the
-   provision baseline and the provision phase wait until the PR is merged: that phase accepts a
-   baseline only from `develop`'s history, and until then no commit there carries the new `VERSION`.
-   The status gate rehearsal, the other appliance phases and the rootfs scan can start before the
-   merge. Wallet preparation, the e2e run and the final status check follow provision, so they wait
-   too.
+4. The [release gate checklist](#release-gate-checklist) runs on the release commit. No item waits
+   for the PR to merge: the provision phase accepts a baseline only from `develop`'s history, and
+   `develop` has carried this `VERSION` since the last release.
 
 A fix the release still needs goes on a branch from the release commit, with its own PR into
 `develop`. The head of that PR is reviewed by a non-author session and has green required checks
@@ -595,9 +591,7 @@ commit is the release commit on the version branch. Tiers 1 to 3 remain GitHub c
   ([#3260](https://github.com/p2pool-starter-stack/pithead/issues/3260),
   [#3267](https://github.com/p2pool-starter-stack/pithead/issues/3267)) need an old image with
   the same `VERSION` as the candidate: an earlier `develop` build of this release, never the
-  previous release. Use the first `develop` commit that carries the new `VERSION`. For a release cut
-  beside `develop`, that is the first version-branch commit that carries it, and the version PR must
-  be merged before this item starts. Keep that build protected from cache eviction on one
+  previous release. Use the `develop` commit that raised `VERSION` after the last release. Keep that build protected from cache eviction on one
   validation host: the hold is refused while that host is short of disk headroom, which includes any running appliance job, so keep other
   appliance runs off it until the hold is confirmed, and confirm the build is still there right
   before the provision run. Run the seeding job with only the boot phase; its verdict does not
@@ -886,7 +880,7 @@ A published `vX.Y.Z` tag is immutable: an active tag ruleset blocks deleting or 
 `v*` tag, so a released version number can never be re-cut — the v1.6.0 withdrawal burned that
 number for good. When a published release turns out broken:
 
-1. Supersede it: bump `VERSION` and cut the next patch through the full gate. Promotion re-points
+1. Supersede it: cut the next patch, whose `VERSION` `develop` already carries, through the full gate. Promotion re-points
    `:latest` at the good digests.
 2. Edit the bad GitHub Release's notes to a "Superseded by the next patch — do not use" warning,
    and say so in `CHANGELOG.md` (the 1.0.0 tombstone and the 1.6.1 "Supersedes 1.6.0" header are
