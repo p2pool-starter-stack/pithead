@@ -53,7 +53,11 @@ upg_restore_wallet() {
         chmod +x pithead-v9.9.8/pithead
         ln -sfn pithead-v9.9.8 current
         rm -f .tari-wallet-db-image
-        [ -z "${4:-}" ] || echo "$4" >.tari-wallet-db-image
+        case "${4:-}" in
+        "") ;;
+        unwritable) mkdir .tari-wallet-db-image ;;
+        *) echo "$4" >.tari-wallet-db-image ;;
+        esac
         wallet_line="$1"
         [ -z "$2" ] || printf '  tari-wallet:\n    image: %s\n' "$2" >pithead-v9.9.8/docker-compose.yml
         cd pithead-v9.9.9 || exit
@@ -73,7 +77,8 @@ upg_restore_wallet() {
         restore_previous_stack
         echo "rc=$?"
         cat "$SANDBOX/wallet.calls"
-        grep -c 'docker volume rm pithead_tari_wallet_db' "$SANDBOX/wallet.warn"
+        grep -c "docker volume rm pithead_tari_wallet_db && rm -f $(cd .. && pwd -P)/.tari-wallet-db-image', then ./pithead up in" "$SANDBOX/wallet.warn"
+        grep -o "Could not write .*run 'docker stop tari-wallet'" "$SANDBOX/wallet.warn" | sed 's|/.*/||'
         grep -o "pithead up; docker stop tari-wallet' to bring it back" "$SANDBOX/wallet.warn"
         cat "$SANDBOX/.tari-wallet-db-image" 2>/dev/null
     ) | sed 's/@sha256.*//' | tr '\n' ','
@@ -104,5 +109,8 @@ assert_eq "and one whose wallet container is gone (#2919)" \
     "$(upg_restore_wallet "" "$wallet_old" 0 "$wallet_new")" "$stopped"
 assert_eq "a database last changed by the previous release's own wallet keeps it running (#2919)" \
     "$(upg_restore_wallet "exited $wallet_old" "$wallet_old" 0 "$wallet_old")" "rc=0,up,0,${wallet_old%@*},"
-rm -f "$SANDBOX/.tari-wallet-db-image"
+assert_eq "a record that cannot be written still stops the wallet, and says so (#2919)" \
+    "$(upg_restore_wallet "running $wallet_new" "$wallet_old" 0 unwritable 2>/dev/null)" \
+    "rc=0,up,stop,1,Could not write .tari-wallet-db-image — if the next upgrade fails too, run 'docker stop tari-wallet',"
+rmdir "$SANDBOX/.tari-wallet-db-image"
 unset wallet_old wallet_new stopped
