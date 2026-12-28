@@ -9,6 +9,8 @@ from mining_dashboard.helper.utils import (
     format_xmr,
     format_xtm,
 )
+from mining_dashboard.service.notify.telegram_node_state import node_state as _node_state
+from mining_dashboard.service.notify.telegram_node_state import sync_line as _sync_line
 from mining_dashboard.service.xvb.earnings import (
     xmr_per_hs_day,
     xtm_per_hs_day,
@@ -88,15 +90,6 @@ def parse_command(text):
     if not cmd:
         return None
     return cmd if cmd in _ALL_COMMANDS else "unknown"
-
-
-def _node_state(sync):
-    """One-glance node health from a :class:`~mining_dashboard.service.metrics.SyncMetric`."""
-    if sync.down:
-        return "\U0001f534 down"
-    if sync.done:
-        return "\U0001f7e2 synced"
-    return f"⏳ syncing {sync.percent:.1f}%"
 
 
 def _human_count(n):
@@ -208,16 +201,6 @@ def format_workers(workers, host_label=""):
         else:
             lines.append(f"\U0001f534 {w.get('name', '?')} — offline")
     return "\n".join(lines)
-
-
-def _sync_line(name, sync):
-    if sync.down:
-        return f"{name}: \U0001f534 node down"
-    if sync.done:
-        return f"{name}: \U0001f7e2 synced"
-    if sync.has_target:
-        return f"{name}: ⏳ {sync.percent:.1f}% ({sync.current:,}/{sync.target:,})"
-    return f"{name}: ⏳ syncing {sync.percent:.1f}%"
 
 
 def format_sync(metrics, host_label=""):

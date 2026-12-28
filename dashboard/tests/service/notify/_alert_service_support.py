@@ -43,6 +43,7 @@ def _ev(
     svc,
     *,
     monero_down=False,
+    monero_refused=False,
     monero_stale=False,
     tari_down=False,
     tari_required=True,
@@ -72,6 +73,7 @@ def _ev(
 ):
     return svc.evaluate(
         monero_down=monero_down,
+        monero_refused=monero_refused,
         monero_stale=monero_stale,
         tari_down=tari_down,
         tari_required=tari_required,

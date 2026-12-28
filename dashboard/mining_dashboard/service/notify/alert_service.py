@@ -18,6 +18,7 @@ from mining_dashboard.service.notify.alert_retry import AlertOutbox
 from mining_dashboard.service.notify.egress_firewall_edges import EgressFirewallEdgesMixin
 from mining_dashboard.service.notify.monero_health_edges import MoneroHealthEdgesMixin
 from mining_dashboard.service.notify.notify_sinks import config_sinks
+from mining_dashboard.service.notify.refused_edges import RefusedEdgesMixin
 from mining_dashboard.service.notify.tari_node_edges import TariNodeEdgesMixin
 from mining_dashboard.service.notify.telegram_notifier import TelegramNotifier
 from mining_dashboard.service.workers.worker_presence import WorkerPresenceMonitor
@@ -41,7 +42,11 @@ def build_default_notifier():
 
 
 class AlertService(
-    AlertEdgesMixin, EgressFirewallEdgesMixin, MoneroHealthEdgesMixin, TariNodeEdgesMixin
+    AlertEdgesMixin,
+    EgressFirewallEdgesMixin,
+    MoneroHealthEdgesMixin,
+    RefusedEdgesMixin,
+    TariNodeEdgesMixin,
 ):
     """
     Turns the data loop's per-cycle signals into a small set of debounced operator alerts and
@@ -214,6 +219,7 @@ class AlertService(
         self,
         *,
         monero_down,
+        monero_refused=False,
         monero_stale=False,
         monero_health=None,
         tari_down,
@@ -259,6 +265,7 @@ class AlertService(
 
         # --- Node down / recovered (consume NodeHealthMonitor edges) ---
         alerts += self._node_edges("Monero", monero_down, "_prev_monero_down")
+        alerts += self._refused_edges(monero_refused, now)
         alerts += self._stale_edges(monero_stale)
         alerts += self._monero_health_edges(monero_health)
         # Required controls worker failover, never whether a Tari outage alerts.
