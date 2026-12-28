@@ -121,6 +121,7 @@ verify_uninstall_systemd_state() {
             remove_uninstall_systemd_fixture
             return 1
         fi
+        [ -z "$IT_UNINSTALL_FOREIGN" ] || inventory=$(awk '!($2 == "not-found" && $3 == "inactive" && $4 == "dead")' <<<"$inventory")
         if [ -z "$inventory" ]; then
             [ "$foreign_ok" = 1 ] || return 1
             it_pass "uninstall removes every Pithead systemd manager record"

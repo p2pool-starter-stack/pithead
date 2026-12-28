@@ -150,6 +150,19 @@ passes=0 failures=0
 rm "$BOX"/*.state
 verify_uninstall_systemd_state
 expect "an empty owned inventory with the foreign pair kept passes" "0|2|0" "$?|$passes|$failures"
+passes=0 failures=0
+sleep() { :; }
+real_state=$(cat "$T/bin/systemctl")
+printf '#!/usr/bin/env bash\necho "pithead-egress.service not-found inactive dead pithead-egress.service"\n' >"$T/bin/systemctl"
+verify_uninstall_systemd_state >/dev/null
+expect "a bare stub a kept foreign unit refers to is not a leftover" "0|2|0" "$?|$passes|$failures"
+passes=0 failures=0
+printf '#!/usr/bin/env bash\necho "pithead-egress.service not-found active exited pithead-egress.service"\n' >"$T/bin/systemctl"
+verify_uninstall_systemd_state >/dev/null
+expect "an active record beside a kept foreign unit still fails" "1|1" "$?|$failures"
+printf '%s\n' "$real_state" >"$T/bin/systemctl"
+unset -f sleep
+passes=0 failures=0
 rm "$BOX/units/pithead-lan-check.service"
 passes=0 failures=0
 verify_uninstall_systemd_state

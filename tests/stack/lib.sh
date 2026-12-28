@@ -224,7 +224,6 @@ case "$*" in
     done ;;
   'iptables -S FORWARD') echo '-A FORWARD -j DOCKER-USER' ;;
   'sh -c '*/pithead-boot-units.lock) exec "$@" ;;
-  # Drain piped input like the real command, so a writer under pipefail never takes SIGPIPE.
   iptables-restore* | ip6tables-restore* | 'nft -f -'* | tee\ * | chpasswd*) cat >/dev/null ;;
 esac
 exit 0
