@@ -19,17 +19,16 @@ atomicity check comes back clean.
 
 import random
 import sqlite3
+import sys
+import time
 from typing import Any
 
 from mining_dashboard.config.config import HISTORY_RETENTION_SEC
+from mining_dashboard.service.donation.record import in_range
 
-# v1.7 telemetry backbone retention (#196 Wave-0 proposal), living with the writers that are its
-# only consumers. disk_growth is permanent (no pruning — a small table, like payouts); the other
-# two extend the existing 30-day HISTORY_RETENTION_SEC convention. Each table gets its OWN
-# retention (independent of `history`'s), by design. Both names are re-exported from
-# `storage_service` so that import surface is unchanged by the split (#1369).
-XVB_HISTORY_RETENTION_SEC = HISTORY_RETENTION_SEC  # 30 days
-NETWORK_HISTORY_RETENTION_SEC = 90 * 24 * 3600  # 90 days
+XVB_HISTORY_RETENTION_SEC = HISTORY_RETENTION_SEC
+DONATION_HISTORY_RETENTION_SEC = HISTORY_RETENTION_SEC
+NETWORK_HISTORY_RETENTION_SEC = 90 * 24 * 3600
 
 
 class TelemetryStoreMixin:
@@ -88,6 +87,61 @@ class TelemetryStoreMixin:
                 return rows
         except sqlite3.Error as e:
             self.logger.error(f"XvB History Read Error: {e}")
+            return []
+
+    def add_donation_history(
+        self, ts: float, routed_fraction: float = 0.0, mode: str = "", ok: bool = True
+    ) -> None:
+        if not (
+            in_range(ts, sys.float_info.min, sys.float_info.max) and in_range(routed_fraction, 0, 1)
+        ):
+            self.logger.warning("donation: history row refused, timestamp or fraction is invalid")
+            return
+        ts = float(ts)
+        mode = str(mode).encode("utf-8", "replace").decode("utf-8")[:64]
+        try:
+            with self._db_lock:
+                if not self._conn:
+                    return
+                with self._conn:
+                    self._conn.execute(
+                        "INSERT INTO donation_history (ts, routed_fraction, mode, ok) "
+                        "VALUES (?, ?, ?, ?)",
+                        (ts, float(routed_fraction), mode, 1 if ok else 0),
+                    )
+                    if random.random() < 0.05:  # noqa: S311
+                        self._conn.execute(
+                            "DELETE FROM donation_history WHERE ts < ?",
+                            (min(ts, time.time()) - DONATION_HISTORY_RETENTION_SEC,),
+                        )
+        except sqlite3.Error as e:
+            self._db_error("Donation History Insert Error", e)
+
+    def get_donation_history(
+        self, since: float = 0.0, until: float | None = None
+    ) -> list[dict[str, Any]]:
+        try:
+            with self._db_lock:
+                if not self._conn:
+                    return []
+                cursor = self._conn.cursor()
+                cursor.execute(
+                    "SELECT ts, routed_fraction, CAST(mode AS BLOB) AS mode, ok FROM donation_history "
+                    "WHERE ts >= ? AND ts <= ? AND routed_fraction >= 0 AND routed_fraction <= 1 "
+                    "ORDER BY ts ASC",
+                    (max(since, 0.0), time.time() if until is None else until),
+                )
+                return [
+                    {
+                        "ts": row["ts"],
+                        "routed_fraction": row["routed_fraction"],
+                        "mode": (row["mode"] or b"").decode("utf-8", "replace"),
+                        "ok": 1 if row["ok"] == 1 else 0,
+                    }
+                    for row in cursor.fetchall()
+                ]
+        except sqlite3.Error as e:
+            self.logger.error(f"Donation History Read Error: {e}")
             return []
 
     def add_network_history(

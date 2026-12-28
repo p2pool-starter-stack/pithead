@@ -120,7 +120,7 @@ apply_tor_egress_firewall() {
     if [ "$(normalize_bool "$enabled")" != "true" ]; then
         remove_tor_egress_firewall
         warn "Tor-only egress firewall is OFF (network.tor_egress_firewall=false) — a misconfigured app could reach clearnet."
-        remove_tor_egress_boot_unit
+        remove_tor_egress_boot_unit || return 1
         [ "${1:-}" = refresh ] || provision_egress_sync_runner || return 1
         return 0
     fi
@@ -232,6 +232,32 @@ EOF
     }
 }
 
+remove_egress_sync_runner() {
+    [ "$OS_TYPE" = Linux ] && command -v systemctl >/dev/null 2>&1 || return 0
+    local unit_dir rc=0
+    unit_dir=$(control_unit_dir)
+    [ -e "$unit_dir/pithead-egress-sync.service" ] || [ -e "$unit_dir/pithead-egress-sync.path" ] || return 0
+    if ! path_pair_is_ours pithead-egress-sync egress-run-pending; then
+        log "Leaving the egress-sync runner units alone — they are not this checkout's."
+        return 0
+    fi
+    sudo systemctl disable --now pithead-egress-sync.path >/dev/null 2>&1 ||
+        [ ! -e "$unit_dir/pithead-egress-sync.path" ] || rc=1
+    clear_systemd_unit_state pithead-egress-sync.path || rc=1
+    clear_systemd_unit_state pithead-egress-sync.service || rc=1
+    if [ "$rc" != 0 ]; then
+        warn "egress-sync:stop-failed — could not stop and clear pithead-egress-sync.path and its service; the unit files stay so a retry can remove them."
+        return 1
+    fi
+    if ! sudo rm -f "$unit_dir/pithead-egress-sync.service" "$unit_dir/pithead-egress-sync.path" ||
+        [ -e "$unit_dir/pithead-egress-sync.service" ] || [ -e "$unit_dir/pithead-egress-sync.path" ] ||
+        ! sudo systemctl daemon-reload >/dev/null 2>&1 ||
+        ! removed_systemd_units_absent pithead-egress-sync.path pithead-egress-sync.service; then
+        warn "egress-sync:removal-incomplete — pithead-egress-sync.path and its service could not be verified removed."
+        return 1
+    fi
+}
+
 egress_sync_run_pending() {
     local cdir file name id chain ok claimed
     cdir=$(env_get CONTROL_DIR 2>/dev/null)
@@ -297,7 +323,7 @@ apply_tor_egress_nft() { # <subnet> <tor_ip> [sync-ip ...]
     # all. Guarding the assignment is what makes the branch it guards able to run.
     br=$(mining_net_ipv6_bridge) || rc=$?
     if [ "$rc" -eq 3 ]; then
-        warn "egress-apply:v6-bridge-unresolved — mining_net has an IPv6 subnet but its bridge interface could not be resolved. REFUSING to install a v4-only egress firewall that would leave IPv6 clearnet un-fenced. Recreate mining_net or set network.tor_egress_firewall=false to acknowledge."
+        warn "egress-apply:v6-bridge-unresolved — mining_net has an IPv6 subnet but its bridge interface could not be resolved. REFUSING to install a v4-only egress firewall that would leave IPv6 clearnet un-fenced. Recreate mining_net. A DIY host can instead set network.tor_egress_firewall=false to acknowledge; the appliance cannot."
         return 1
     fi
     # One transaction: a failed load leaves the table already there, whole (#2672).

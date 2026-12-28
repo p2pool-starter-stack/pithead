@@ -2,7 +2,7 @@ import json
 import logging
 import os
 
-from mining_dashboard.config.worker_endpoints import load_energy_config, load_worker_endpoints
+from mining_dashboard.config.worker_endpoints import load_endpoints, load_energy_config
 
 logger = logging.getLogger("Config")
 
@@ -260,7 +260,7 @@ def current_worker_endpoints():
     tokens_env = os.environ.get("WORKER_API_TOKENS", "")
     if DASHBOARD_WORKERS is not None:
         return DASHBOARD_WORKERS
-    return load_worker_endpoints(HOST_CONFIG_PATH, WORKER_READ_TOKENS_PATH, tokens_env)
+    return load_endpoints(HOST_CONFIG_PATH, WORKER_READ_TOKENS_PATH, tokens_env)
 
 
 DASHBOARD_ENERGY = load_energy_config(HOST_CONFIG_PATH)
@@ -459,11 +459,6 @@ TELEGRAM_DAILY_SUMMARY_TIME = os.environ.get("TELEGRAM_DAILY_SUMMARY_TIME", "08:
 NOTIFY_WEBHOOK_URLS = os.environ.get("NOTIFY_WEBHOOK_URLS", "").split()
 NTFY_URL = os.environ.get("NTFY_URL", "").strip()
 NTFY_TOKEN = os.environ.get("NTFY_TOKEN", "").strip()
-# Route the webhook/ntfy POSTs over Tor (default), so the endpoint sees a Tor exit, not the host
-# IP — the same egress rule as Telegram (#340). notifications.tor:false opts out for LAN /
-# self-hosted endpoints (Tor exits can't reach RFC1918 addresses); flipping it makes clearnet
-# endpoints see the host IP.
-NOTIFY_TOR = os.environ.get("NOTIFY_TOR", "true").strip().lower() == "true"
 
 # Hashrate-degradation detector (Issue #99). Flags a sustained drop in total hashrate below
 # HASHRATE_DROP_THRESHOLD_PCT of its trailing baseline for HASHRATE_DROP_MINUTES minutes — surfaced

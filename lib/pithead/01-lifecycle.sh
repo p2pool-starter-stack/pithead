@@ -128,13 +128,6 @@ remove_deactivated_profile_containers() {
         warn "Could not remove the deactivated container(s): ${gone[*]} — remove them manually with 'docker rm -f ${gone[*]}'."
 }
 
-# #2595: compose recreates a container by creating its replacement as "<old id[:12]>_<name>",
-# removing the old one, then renaming the replacement. A pass that aborts in between (another
-# service's start failing cancels the rest) leaves the replacement beside the old container, and a
-# later pass removes the old one as surplus but never renames: compose finds the service by label.
-# Bench job 840 ran monerod as "4556c4f42f1d_monerod" from then on, so everything that addresses it
-# by name (exec, stop, the dashboard's control calls) missed it. Rename such a leftover once its
-# name is free; while the old container still holds it, the next pass decides which one survives.
 restore_recreate_names() {
     local names name
     names=$(docker ps -a --filter label=com.docker.compose.project=pithead --format '{{.Names}}' 2>/dev/null) || return 0
@@ -187,10 +180,9 @@ scope_keep_running() { # <compose up flags and services...>
     KEEP_SCOPED_ARGS=("${opts[@]}" --no-deps "${KEEP_SCOPED_ARGS[@]}")
 }
 
-# Run `docker compose up` with live output; on failure, explain a bridge-subnet collision (#180) if
-# that's what Docker rejected. Returns compose's own exit code.
 compose_up_checked() {
     local tmp out rc _attempt
+    COMPOSE_UP_ERROR=""
     if [ -n "${PITHEAD_KEEP_RUNNING:-}" ]; then
         scope_keep_running "$@" || return 1
         [ "${#KEEP_SCOPED_ARGS[@]}" -gt 0 ] || return 0
@@ -234,6 +226,9 @@ compose_up_checked() {
         esac
         break
     done
+    COMPOSE_UP_ERROR=$(awk 'NF { last = $0 }
+        NF && !/\[(pithead|WARNING)\]|^ *(Container|Network|Volume|Image) |^[0-9a-f]+$/ { reason = $0 }
+        END { print substr(reason == "" ? last : reason, 1, 300) }' <<<"$out" | tr -d '[:cntrl:]\\')
     explain_subnet_collision "$out"
     return "$rc"
 }

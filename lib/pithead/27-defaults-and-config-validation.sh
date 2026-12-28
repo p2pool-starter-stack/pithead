@@ -215,6 +215,37 @@ migrate_removed_telegram_control() {
     fi
 }
 
+readonly REMOVED_CONFIG_KEYS=(
+    'notifications.tor|true|webhook and ntfy alerts always ride Tor, except to a private IP literal, which is posted directly|give a LAN webhook or ntfy target as an IP address instead of a hostname'
+)
+migrate_removed_config_keys() {
+    local entry key tor_only why instead path owner tmp note say
+    [ -f "$CONFIG_FILE" ] || return 0
+    for entry in "${REMOVED_CONFIG_KEYS[@]}"; do
+        IFS='|' read -r key tor_only why instead <<<"$entry"
+        path=$(jq -cn --arg k "$key" '$k | split(".")')
+        jq -e --argjson p "$path" 'any(paths; . == $p)' "$CONFIG_FILE" >/dev/null 2>&1 || continue
+        note="$key was removed ($why); dropped it from $CONFIG_FILE." say=log
+        if ! jq -e --argjson p "$path" --argjson v "$tor_only" 'getpath($p) == $v' "$CONFIG_FILE" >/dev/null 2>&1; then
+            [ "${PITHEAD_STRICT_REMOVED_KEYS:-0}" -eq 1 ] &&
+                error "$key was removed: $why. $CONFIG_FILE sets it to something other than $tor_only; delete the key, and $instead."
+            note="$key was removed: $why. $CONFIG_FILE set it to something other than $tor_only; dropped it, so $instead." say=warn
+        fi
+        [ "$PITHEAD_DRY_RUN" -eq 1 ] && continue
+        owner=$(stat -c '%u:%g' "$CONFIG_FILE" 2>/dev/null || stat -f '%u:%g' "$CONFIG_FILE" 2>/dev/null) || owner=""
+        tmp=$(umask 077 && mktemp "${CONFIG_FILE}.XXXXXX") || tmp=""
+        if [ -n "$tmp" ] &&
+            jq --argjson p "$path" 'delpaths([$p])' "$CONFIG_FILE" >"$tmp" 2>/dev/null &&
+            { [ -z "$owner" ] || chown "$owner" "$tmp" 2>/dev/null || true; } &&
+            mv "$tmp" "$CONFIG_FILE"; then
+            "$say" "$note"
+        else
+            [ -z "$tmp" ] || rm -f "$tmp"
+            warn "Could not drop the removed $key key from $CONFIG_FILE — delete it by hand; the dashboard config editor refuses commits until then."
+        fi
+    done
+}
+
 # XvB is retiring its NA servers in favour of eu.xmrvsbeast.com (#4308): a saved xvb.url on the NA
 # host moves to the EU host with the same port. Nothing else in the file changes, a custom host is
 # left alone, and the prior file is kept as ${CONFIG_FILE}.bak-xvb-na. Best effort: the NA name

@@ -24,11 +24,13 @@ function hostAuditNotice(audit) {
     </div>`;
   }
   const n = audit.host_violations;
-  return n > 0
-    ? html`<div class="host-audit c-bad" id="host-audit-violations">
-        ⚠️ host_violations: ${n} — ${n} host packet${n === 1 ? "" : "s"} hit the egress audit gate outside the allowlist. Review your allowlist.
-    </div>`
-    : html`<div class="host-audit c-ok" id="host-audit-clean">Host egress audit loaded: no traffic outside the allowlist.</div>`;
+  const counted =
+    n > 0
+      ? `${n} new outbound packet${n === 1 ? "" : "s"} counted`
+      : "no new outbound packets counted";
+  return html`<div class="host-audit" id="host-audit-loaded">
+        Host egress audit loaded: ${counted} since it loaded. Expected traffic is included, such as time sync, updates, image pulls and local network announcements. Nothing is blocked. If you suspect a leak, compare your router's connection log with the expected destinations in the privacy guide (Privacy & network egress).
+    </div>`;
 }
 
 function ComponentHealth({ topology, egress, ping_failures, egress_audit }) {

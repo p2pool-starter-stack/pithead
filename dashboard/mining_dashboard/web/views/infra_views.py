@@ -17,13 +17,12 @@ import time
 
 from mining_dashboard.client.rigforge_freshness import feed_stale
 from mining_dashboard.config import config
-from mining_dashboard.helper.utils import format_disk_size, format_duration, format_hashrate
+from mining_dashboard.helper.utils import format_disk_size, format_duration
 from mining_dashboard.service.health.update_checker import compute_update
 from mining_dashboard.web.views.rigforge_views import _num
 from mining_dashboard.web.views.rigforge_views import rigforge_display as _rigforge_display
+from mining_dashboard.web.views.worker_windows import worker_windows
 
-# Same logger name as views.py on purpose: these sections were emitting under "WebViews" before the
-# split and a rename would silently change every operator's log output.
 logger = logging.getLogger("WebViews")
 
 
@@ -138,7 +137,6 @@ def build_workers(workers, rigforge_release=None):
     formatted display strings, plus a pool token for the badge. Online first, then by name."""
     rows = []
     sorted_workers = sorted(workers, key=lambda x: (x["status"] != "online", x["name"] or ""))
-
     for worker in sorted_workers:
         try:
             active_pool = worker.get("active_pool", "")
@@ -150,14 +148,11 @@ def build_workers(workers, rigforge_release=None):
                 pool = "unknown"
 
             uptime = worker.get("uptime", 0)
-            h60 = worker.get("h60", 0)
-            h15 = worker.get("h15", 0)
             accepted = worker.get("accepted", 0)
             rejected = worker.get("rejected", 0)
             invalid = worker.get("invalid", 0)
             rejected_str = f"{rejected:,} (+{invalid:,} inv)" if invalid else f"{rejected:,}"
             unnamed = str(worker["name"] or "").strip() in ("", "-")
-            telemetry_h60 = worker.get("telemetry_h60")
             rows.append(
                 {
                     "name": f"unnamed proxy worker ({worker['ip']})" if unnamed else worker["name"],
@@ -168,10 +163,7 @@ def build_workers(workers, rigforge_release=None):
                     "status": "online" if worker["status"] == "online" else "offline",
                     "uptime": uptime,
                     "uptime_str": format_duration(uptime),
-                    "h60": h60,
-                    "h60_str": format_hashrate(h60),
-                    "h15": h15,
-                    "h15_str": format_hashrate(h15),
+                    **worker_windows(worker),
                     "accepted": accepted,
                     "accepted_str": f"{accepted:,}",
                     "rejected": rejected,
@@ -180,13 +172,11 @@ def build_workers(workers, rigforge_release=None):
                     "reject_flag": _reject_flag(accepted, rejected),
                     "mining": worker.get("mining") or {"state": "unknown", "pool": None},
                     "telemetry_h10": worker.get("telemetry_h10"),
-                    "telemetry_h60": telemetry_h60,
-                    "telemetry_str": "—"
-                    if telemetry_h60 is None
-                    else format_hashrate(telemetry_h60),
+                    "telemetry_h60": worker.get("telemetry_h60"),
                     "telemetry_h15": worker.get("telemetry_h15"),
                     "api_ok": worker.get("api_ok"),
                     "adopted": worker.get("adopted"),
+                    "local_miner": bool(worker.get("local_miner")),
                     "identity_change": worker.get("identity_change"),
                     "rigforge": _rigforge_display(
                         worker.get("rigforge"), worker.get("status") == "online"
@@ -378,24 +368,22 @@ def build_tari(data):
 
 
 def build_sync(metrics, monero_db_size):
-    """Sync-screen state for both chains, mapping each SyncMetric to the client's 3-state
-    gauge: 'done' (caught up — checked first, since a synced node may have no target height),
-    'loading' (no target/data yet), else 'syncing'."""
-
     def section(sm, extra=None):
-        state = "done" if sm.done else ("loading" if not sm.has_target else "syncing")
-        out = {
-            "state": state,
-            "percent": sm.percent,
-            "current": sm.current,
-            "target": sm.target,
-            "remaining": sm.remaining,
-        }
+        if sm.refused:
+            out = dict.fromkeys(("percent", "current", "target", "remaining"))
+            out["state"] = "unavailable"
+        else:
+            out = {
+                "state": "done" if sm.done else ("syncing" if sm.has_target else "loading"),
+                "percent": sm.percent,
+                "current": sm.current,
+                "target": sm.target,
+                "remaining": sm.remaining,
+            }
         if extra:
             out.update(extra)
         return out
 
-    # `local` (#1040) lives here: sync.* is the only per-node block covering BOTH chains.
     mono = {"mode": metrics.monero_mode, "db_size": monero_db_size, "local": metrics.monero_local}
     tari = {"local": metrics.tari_local}
     return {"monero": section(metrics.monero, mono), "tari": section(metrics.tari, tari)}

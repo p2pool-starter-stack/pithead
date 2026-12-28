@@ -1,7 +1,6 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034,SC2154
 : "${OS_RUN_SUITE:?source via the suite runner}"
-OS_RESERVED_NODE_CONSUMER=0
 # shellcheck source=tests/os/realupgrade-helpers.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../realupgrade-helpers.sh"
 # shellcheck source=tests/os/realupgrade-legs.sh
@@ -314,6 +313,7 @@ _ru_leg_run() {
 
 _ru_run() {
     local legs="$1"
+    local OS_RESERVED_NODE_CONSUMER=0
     info "phase: realupgrade, legs $legs (a published appliance image aged, then upgraded through the dashboard to the candidate built from HEAD)"
     realupgrade_legs_valid "$legs" || {
         bad "realupgrade legs '$legs' is not a comma list of upgrade, soak, negctl (soak needs upgrade)"

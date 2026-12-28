@@ -47,6 +47,10 @@ const ApiBadge = ({ w, onInspect }) => {
       ? html` <button type="button" class="badge badge-bad" onClick=${() => onInspect(w.name)} title=${title}>identity changed</button>`
       : html` <span class="badge badge-bad" title=${title}>identity changed</span>`;
   }
+  if (w.local_miner)
+    return w.api_ok === false
+      ? html` <span class="badge badge-bad" title="The dashboard could not read the built-in miner's API on this machine (it may be stopped or still starting).">api unreachable</span>`
+      : html` <span class="badge badge-outline" title="The miner built into this machine. The dashboard reads it over loopback; it needs no adopting.">this machine</span>`;
   if (w.api_ok !== false) return null;
   if (w.adopted)
     return html` <span class="badge badge-bad" title="The dashboard couldn't read this worker's xmrig API, so uptime and per-miner hashrate are unavailable (it still mines — figures come from the proxy). Check workers.api_auth / api_port, or the miner's xmrig http settings.">api ⚠</span>`;
@@ -134,15 +138,14 @@ function WorkersTable({ workers, summary, ui, onSort, hostIp, stratumPort, local
                             }</td>
                             <td>${w.ip}</td>
                             <td>${uptimeCell(w)}</td>
-                            <td>${w.h60_str}</td>
-                            <td>${w.h15_str}</td>
+                            <td title=${w.h60_title}>${w.h60_str}</td>
+                            <td title=${w.h15_title}>${w.h15_str}</td>
                             <td>${w.accepted_str}</td>
                             <td>${w.rejected_str}${
                               w.reject_flag
                                 ? html` <span class="badge badge-bad" title=${w.reject_flag.title}>${w.reject_flag.text}</span>`
                                 : null
                             }</td>
-                            <td class="text-muted" title="Hashrate the rig reports for itself, wherever it mines">${w.telemetry_str}</td>
                         </tr>`;
                     })}
                 </tbody>

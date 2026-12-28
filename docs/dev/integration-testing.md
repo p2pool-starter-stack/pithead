@@ -204,7 +204,7 @@ tests/integration/run.sh --local --dir /home/miner/pithead --lifecycle
 
 # A single scenario (see --list for names)
 tests/integration/run.sh --host miner@10.0.0.5 --scenario remote-main-secure-tari \
-    --remote-monero-host node.example --remote-monero-rpc-port 28081 \
+    --remote-monero-host 10.0.0.6 --remote-monero-rpc-port 28081 \
     --remote-monero-zmq-port 28083 --remote-tari-host tari.example
 
 # Cover the OPPOSITE prune mode. The box mines one mode against its live chain; the other is
@@ -219,7 +219,7 @@ tests/integration/run.sh --local --dir /srv/pithead/current --workers 2 --safety
     --candidate-bundle /srv/candidates/pithead.tar.gz /srv/candidates/pithead.tar.gz.sig \
       /etc/pithead-release/cosign.pub --lifecycle --xvb-routing-smoke
 
-# Repeatable focused XvB smoke (also exposed as the release-gate workflow's `xvb` dispatch).
+# Repeatable focused XvB smoke — the mode combination the deleted `release-gate.yml` ran.
 tests/integration/run.sh --local --dir /srv/pithead/current --workers 2 --safety-backup \
     --scenario local-pruned-main-secure-tari --xvb-routing-smoke
 ```
@@ -236,7 +236,7 @@ Useful flags (full list in `run.sh --help`):
 | `--scenario <name>` | Run just one scenario. |
 | `--workers <n>` | Miners expected online while mining (default `2`). |
 | `--no-mining-asserts` | Skip mining assertions — workers online ≥ `--workers`, stratum total hashes > 0 and cold-cache mining recovery — and the entire Tor clearnet probe fault, which requires a live mining witness. Each skip is logged; the Tor fault is classified `by-design` before any live probe or mutation. Other assertions stay binding. Use this for a box with no miner connected. `e2e.sh --no-miner` passes this automatically ([#905](https://github.com/p2pool-starter-stack/pithead/issues/905)). |
-| `--remote-monero-host <h>` | Bare host or IP for the external Monero node used by the `remote` scenario. Pair it with `--remote-monero-rpc-port` or `--remote-monero-zmq-port` when the node does not use ports 18081 and 18083. `e2e.sh` accepts the same flags and carries them through its read-only pregate and detached harness run. |
+| `--remote-monero-host <h>` | Private IP address of the external Monero node used by the `remote` scenario; Pithead refuses a host name there. Pair it with `--remote-monero-rpc-port` or `--remote-monero-zmq-port` when the node does not use ports 18081 and 18083. `e2e.sh` accepts the same flags and carries them through its read-only pregate and detached harness run. |
 | `--remote-tari-host <h>` | Bare host or IPv4 address for the external Tari node used by the `tari.mode=remote` scenario ([#103](https://github.com/p2pool-starter-stack/pithead/issues/103)). Pithead renders `tari.remote.grpc_port` separately; `e2e.sh` accepts and forwards the host. |
 | `--pruned-data-dir` / `--full-data-dir` | Synced alt DB to enable the opposite prune mode. |
 | `--lifecycle` | Also run the lifecycle phase (restart, setup/up/apply connection announcements including an unchanged apply, bounded worker return after a changed proxy start time (fresh proxy worker-list readings through a quoted Python argument in local and SSH modes: 480 seconds for reconnection, then 600 seconds for an accepted share per worker; cached dashboard counts do not qualify; no pre-step online worker or `SKIP_MINING_ASSERTS=1` produces a counted by-design skip for the mining comparison while the lifecycle command still runs; config-reset saves the pre-reset worker set before dispatch, preserving it if the reboot disconnects SSH and across the stopped restore/up span in both ordinary encrypted recovery and the wizard-startup restore fixture; private worker-set state uses `TMPDIR`, optional `RUNNER_TEMP`, or the platform temporary directory outside published results and is removed when the phase returns; unreadable preconditions and failed reconnect/share bounds retain bounded proxy/network, endpoint and host-miner unit diagnostics in that private directory, redact and emit them when the phase returns so command-output redirects cannot hide them, then remove the directory; tokens and full container environments are excluded), apply secret-preservation, backup→restore, which must keep every wallet, proxy, dashboard, RPC, and onion secret category exact (the onion key reads need passwordless sudo), then uninstall→setup). Before the Tari trial, the independent dashboard restore probe builds a separate candidate-schema configuration from supported baseline keys, preserving every wallet/payout field and saving the original baseline unchanged. Missing keys stay absent, using runtime defaults rather than inserting illustrative reference values. It takes a new backup, changes the energy cost, runs down → restore → up, and requires both dashboard APIs to return the archived value before any cleanup apply or restart. The retained probe output includes guest stderr and fixed failure-stage labels. Cleanup restores the original bytes and waits up to 240 seconds for consecutive healthy status reads; unverified cleanup retains its private recovery copy. Lifecycle verifies the original configuration hash, secret fingerprints and Tari mode even if the probe fails. The newer-backup refusal guard is unchanged. Same-box restore must preserve the prior sync-gate marker state (absent or durable Tari-only policy) and leave P2Pool running; introduced, changed or unreadable marker state fails. The Tari off→local trial requires proxy continuity, advancing proxy hash counts across the Tari-enable window regardless of Tari state (at least 120 seconds, with no 120-second hash stall), and later merge-mining templates; it retains allowlisted per-poll observation timestamps, worker/hash counts, sync progress and template state in `tari-enable/samples.jsonl`. The announcement probe confirms the supported setup rerun through a terminal with `tests/integration/tools/connection-setup-pty.py`, answers each prompt when it appears, skips host tuning, and declines startup; it compares credentials on the target and retains only assertion results, the exit code, and fixed failure-stage labels in `connection-announcements.log`; raw CLI output and credentials are not retained. The confirmed dashboard data-dir carry saves redacted apply output to `dashboard-carry.apply.log`. Restore command, health, unreadable verification input, or failed restored pool/secrets assertion prevents later fault injection, which the summary then lists under "did NOT run"; peer-timing pool warnings remain non-fatal. |
@@ -273,7 +273,14 @@ Both the forward worker-set wait and the rollback worker-set/proxy-count wait us
 and compares both worker readings from the same response; a persistent wrong worker set or
 insufficient proxy count still fails restoration after the bound. An informational row records
 whether the host miner MainPID changed and whether the miner recovery agent logged a restart
-during rollback; unavailable observations do not establish recovery. The pure
+during rollback from the appliance unit's journal only; unavailable observations do not establish recovery. The guest's own
+`/data/pithead` layout is absent, so the shipped `pithead-miner-recovery.timer` skips its checks
+there. The guest script therefore runs the shipped `pithead-miner-recovery` agent every 30 seconds
+against the install directory (`current`) and its version-directory lock from the start of the gate until it ends and prints the number of
+miner restarts it made, so a miner left on a connection the recreated proxy never consumes (the
+shape of #3375, seen in job 5107, #4783) is restarted the way the appliance restarts it. When the forward
+worker-set wait still times out, the gate logs the miner's MainPID, the stratum connections with
+their largest receive queue and the last xmrig journal lines. The pure
 `selftest-restore-baseline-workers.sh` covers delayed convergence, timeout, wrong names and an
 earlier healthy reading followed by disconnection, and runs in the tier-1 selftest glob.
 The phase reports the seconds the miner took to reach the four states the gate reads, and bounds
@@ -907,8 +914,10 @@ and `no_rig: true` for its bench-ci proof; the required safety backup runs autom
   `purpose_proxy` and reads the exit address from `https://1.1.1.1/cdn-cgi/trace`. The row passes only when
   both purposes answer, the addresses differ and the probe prints its own verdict line. It proves the
   helper-built credentials get separate circuits on a live Tor; each product caller's wiring is
-  covered by its own unit tests. Two circuits can share an exit relay by chance, so on a
-  collision the probe retries once with fresh `-2` purpose labels before failing. The probe prints only the
+  covered by its own unit tests. Two circuits can share an exit relay by chance, and a Tor that was
+  just restarted can take longer than one 30-second fetch to build the first circuit for a new
+  credential, so on a collision or a purpose that gets no answer the probe retries with fresh
+  `-2` and `-3` purpose labels (three attempts in all) before failing. The probe prints only the
   label and address family, never an address or a credential.
 - Payout confirmation is live (the view-key row only). `PAYOUT_CONFIRM_ENABLED`/
   `TARI_PAYOUT_CONFIRM_ENABLED` in `.env` match the config, and the dashboard's own
@@ -1567,8 +1576,16 @@ tree unnoticed.
 `tests/integration/selftest/selftest.sh` exercises the harness's pure logic with no server: config
 rendering and value typing, expectation derivation (profile gating), secret redaction, the
 SSH/local exec wrapper, JSON parsing, and matrix axis coverage. It runs in CI on every PR (the
-`shell-standalone` job in `.github/workflows/shell.yml`) and via `make test-integration-selftest`,
+`integration-selftest` and `os-selftest` legs of the `shell-standalone-shard` matrix in
+`.github/workflows/shell.yml`, aggregated by the required `shell-standalone` job and the `shell` job) and
+via `make test-integration-selftest`, which runs `test-integration-harness-selftest` and
+`test-os-selftest` in series,
 so the harness itself is held to the same lint/test standard as the rest of the stack.
+
+The `shell` and `shell-standalone` jobs are the required status contexts that branch protection names; each stays one job that is green only when every child it needs passed. A suite under `tests/stack/standalone/` is globbed by no CI job and `make test-stack` never runs in CI, so a new
+suite must be added by name as a step of the `recovery-contracts` leg of `shell-standalone-shard`; the
+guard `scripts/lint/test-shell-aggregate.py` (run by `make test-tools`) pins the legs, their step selectors and
+the aggregates' needs sets.
 
 Several self-tests sit beside it as standalone files, picked up by the same globbed target.
 `selftest-e2e-forwarded-env.sh` waits for the fake detached writer's completion marker
@@ -1742,6 +1759,27 @@ rather than naming files is what lets the refusal say which spelling failed. The
 `test_data_reset.sh` by name, which put one lane's filename inside another lane's assertion and gave
 the same red whether that file had been renamed or the whole spelling had drained away
 ([#1796](https://github.com/p2pool-starter-stack/pithead/issues/1796)).
+
+`selftest-telemetry-schema-drift.sh` runs the real telemetry check — the python
+`assert_telemetry_tables_present` executes inside the dashboard container — against a
+synthesized SQLite file, with `rx` stubbed to swap the DB path. Its row failed fleet-wide during
+the [#4659](https://github.com/p2pool-starter-stack/pithead/issues/4659) window reading
+`schema drift in: worker_history` and nothing else: the same bench at the same commit produced
+both verdicts, so the drift was bench-local DB state no code change explained, and the verdict
+could not name what the check had actually seen. The one-liner now prints, per drifted table,
+the expected columns against the columns it found (`want ... got ...`), and the self-test pins
+all four verdict shapes: a fresh schema passes; an extra column fails by name carrying both
+lists; a missing table fails with `got []`; an unreadable DB falls back to the `could not query`
+wording. It holds two invariants mechanically as well: no sqlite3 CLI ships in the dashboard
+image ([#282](https://github.com/p2pool-starter-stack/pithead/issues/282) keeps it to bash +
+iproute2), so the check must query through the container's own python3, and the one-liner is
+embedded in a bash single-quoted string, so it must carry no single quotes — the self-test
+extracts the program between those quotes, so an embedded quote fails the test rather than the
+box. Row presence stays unasserted: capture cadences are hourly/5-min, a single e2e run will not
+fill the tables, and the write path is proven at tier 1 (`test_data_service.py`'s capture-hook
+tests). `quick_check` still proves the file is not corrupt, and the exact column match is the
+intended contract — the five #196 backbone tables take no additive migration, so any future
+column must land in the expected list deliberately.
 
 ---
 
