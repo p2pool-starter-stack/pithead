@@ -136,14 +136,7 @@ def rigforge_update_for(worker, release):
 
 
 def appliance_update_for(worker, pithead_release):
-    """The per-worker Pithead OS new-release callout for appliance rigs (#4016): ``{available,
-    latest, url, kind: "os"}`` or ``None``.
-
-    Appliance rigs carry RigForge inside their OS bundle, so their upgrade target is a Pithead
-    release, derived from the rig's reported ``os_version`` and the fleet-wide cached latest
-    Pithead release. A rig with no ``os_version`` has no rig-side updater and gets no callout
-    here — the row's ``updater absent`` warning carries that instead. The ``kind`` lets the
-    client label the callout as an OS release, not a RigForge one."""
+    """Pithead OS new-release callout for appliance rigs, or ``None``."""
     if not worker or not pithead_release:
         return None
     rigforge = worker.get("rigforge") or {}
