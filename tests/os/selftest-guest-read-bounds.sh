@@ -33,7 +33,7 @@ export VM=guest KEY=synthetic-key-path SSH_ERR="$scratch/ssh-err" ANSWER=''
 guest_read() {
     : >"$BOUNDS"
     rc=0
-    out=$(HANG="$1" PATH="$scratch/bin:$PATH" "$real_timeout" 8 bash -c '
+    out=$(HANG="$1" PATH="$scratch/bin:$PATH" "$real_timeout" 15 bash -c '
         set -uo pipefail
         source "$READERS"
         sleep() { :; }
@@ -46,9 +46,9 @@ bounded() {
         fail "$1 was not bounded to 10 seconds: $(tr '\n' ' ' <"$BOUNDS")"
     printf 'PASS: %s is bounded to 10 seconds\n' "$1"
 }
-guest_read none '_wait_dhcp_ip 1 && printf "%s" "$ip"'
+guest_read none '_wait_dhcp_ip 60 && printf "%s" "$ip"'
 [ "$rc" = 0 ] && [ "$out" = 192.0.2.10 ] || fail "a published lease was not read: rc $rc, '$out'"
-guest_read domifaddr '_wait_dhcp_ip 1'
+guest_read domifaddr '_wait_dhcp_ip 3'
 [ "$rc" = 1 ] || fail "a hung lease read returned $rc"
 bounded 'a hung lease read while waiting for an address'
 guest_read domstate '_ssh_unreachable_reason 192.0.2.10'

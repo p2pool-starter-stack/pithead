@@ -246,7 +246,8 @@ the host's `/etc`.
   without it. `selftest-fresh-slot-reset.sh` covers the verdicts, a truncated read, a stalled
   reset, a late fallback, the wrong slot, a second reboot, a late commit, the wrong bundle, an
   unreadable marker, a silent or late dashboard and the text of failure rows.
-  `selftest-update-healthgate-leg.sh` drives leg 5's failure rows with hostile guest replies.
+  `selftest-update-healthgate-leg.sh` feeds hostile guest text to leg 5's install reply and
+  slot marker failure rows.
   `selftest-guest-read-bounds.sh` runs the shared boot id, lease and domain state reads against a
   `virsh` that never returns and answers that are not a boot id. Without leg F the phase ran
   about 143 minutes on the bench, so with it the phase passes the 150-minute default: submit `update` to bench-ci with `--timeout-minutes 240`.

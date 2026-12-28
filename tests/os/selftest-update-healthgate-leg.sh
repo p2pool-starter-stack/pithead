@@ -68,7 +68,7 @@ for install_reply in "{\"status\":\"failed\",\"error\":\"$login\"}" \
     red_row 'a hostile install reply' 'could not check, download, verify and install'
 done
 install_reply=$installed
-for hostile in "$login" 192.0.2.10 $'v3fault\r\033[31mplanted' $'v3fault\nplanted'; do
+for hostile in "$login" "$login/v3" 192.0.2.10 $'v3fault\r\033[31mplanted' $'v3fault\nplanted'; do
     first_marker=$hostile later_marker=v2
     red_row 'a hostile marker after the fault boot' "got 'none or unrecognised'"
     first_marker=v3fault later_marker=$hostile
