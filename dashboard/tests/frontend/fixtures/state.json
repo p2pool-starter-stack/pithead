@@ -821,7 +821,7 @@
       {
         "from": "host-time-sync",
         "kind": "egress",
-        "label": "htpdate time sync",
+        "label": "NTP time sync",
         "route": "unknown",
         "to": "internet"
       },

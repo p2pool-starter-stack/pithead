@@ -313,8 +313,9 @@ the version PR is merged, the release is cut from the version branch instead:
 
 1. The last commit on that branch before it merges the newer `develop` is the release commit. It
    carries the new `VERSION` and the finished changelog section, dated with the planned release
-   day. The CI workflow does not run on a `release/` push, so run `make lint && make test` on the
-   release commit.
+   day. The `VERSION` bump lands in an earlier commit, because the provision baseline must carry it
+   and be strictly older than the release commit. The CI workflow does not run on a `release/` push,
+   so run `make lint && make test` on the release commit.
 2. The branch then merges `develop`. Entries for changes that are not in the release go under
    `[Unreleased]`.
 3. The PR into `develop` names the release commit and merges with `gh pr merge <n> --merge`. A
