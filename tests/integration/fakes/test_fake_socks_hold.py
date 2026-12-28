@@ -7,6 +7,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import pytest
 import requests
 
 _HERE = pathlib.Path(__file__).resolve().parent
@@ -31,25 +32,56 @@ class _DelayHandler(BaseHTTPRequestHandler):
         pass
 
 
-def _start_delay_server():
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _DelayHandler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    return server
+def _session():
+    session = requests.Session()
+    session.trust_env = False
+    return session
 
 
 def test_relay_keeps_a_connection_open_through_a_hold_longer_than_the_sinks():
-    with _start_delay_server() as server, FakeSocks() as relay:
-        started = time.monotonic()
-        response = requests.get(
-            f"http://127.0.0.1:{server.server_address[1]}/held",
-            proxies=relay.proxies,
-            timeout=5,
-        )
-        elapsed = time.monotonic() - started
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _DelayHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with FakeSocks() as relay:
+            started = time.monotonic()
+            response = _session().get(
+                f"http://127.0.0.1:{server.server_address[1]}/held",
+                proxies=relay.proxies,
+                timeout=5,
+            )
+            elapsed = time.monotonic() - started
+    finally:
+        server.shutdown()
+        thread.join(timeout=3)
+        server.server_close()
     assert elapsed >= _DelayHandler.delay
     assert response.json() == {"held": True}
     assert relay.connected
+
+
+def test_short_idle_timeout_expires_before_the_delayed_response():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _DelayHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with FakeSocks(idle_timeout=0.3) as relay:
+            with pytest.raises(requests.exceptions.ConnectionError):
+                _session().get(
+                    f"http://127.0.0.1:{server.server_address[1]}/held",
+                    proxies=relay.proxies,
+                    timeout=5,
+                )
+    finally:
+        server.shutdown()
+        thread.join(timeout=3)
+        server.server_close()
+    assert relay.connected
+
+
+def test_negative_idle_timeout_is_rejected():
+    with pytest.raises(ValueError):
+        FakeSocks(idle_timeout=-1)
 
 
 def test_relay_delivers_the_sink_long_poll_hold(tmp_path):
@@ -64,7 +96,7 @@ def test_relay_delivers_the_sink_long_poll_hold(tmp_path):
     try:
         with FakeSocks() as relay:
             started = time.monotonic()
-            response = requests.get(
+            response = _session().get(
                 f"http://127.0.0.1:{server.server_port}/bottest/getUpdates",
                 params={"timeout": 25, "offset": 99},
                 proxies=relay.proxies,
