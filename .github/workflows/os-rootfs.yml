@@ -7,10 +7,9 @@ on:
       - "release/**"
   pull_request:
   schedule:
-    - cron: "0 6 * * 1" # Mondays 06:00 UTC, after ci.yml's 05:00 image sweep
+    - cron: "0 6 * * 1"
   workflow_dispatch:
 
-# Least privilege (#282): read-only, same as ci.yml.
 permissions:
   contents: read
 

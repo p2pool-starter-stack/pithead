@@ -120,9 +120,6 @@ restart_proxy_for_new_stratum_cert() {
         warn "xmrig-proxy could not be restarted; run './pithead restart' so it picks up the new key pair."
 }
 
-# Surface the stratum TLS state + the fingerprint rigs must pin (#261) — the companion to
-# announce_stratum_auth: the fingerprint is what RigForge setup asks for (pools[].tls-fingerprint).
-# Public data (it's the cert's own digest), so printing it is safe anywhere.
 announce_stratum_tls() {
     # Callable with or without a prior parse (status vs apply): fall back to the rendered .env.
     local enabled="${STRATUM_TLS:-}" dir="${PROXY_TLS_DIR:-}"

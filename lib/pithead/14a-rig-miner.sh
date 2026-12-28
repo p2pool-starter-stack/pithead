@@ -52,9 +52,9 @@ render_rig_miner_config() {
         ACCESS_TOKEN: env.JQ_TOK, api: "enabled", rig_id: .rig_id}
         + (if $allow == "" then {} else {control: "enabled", api_allow_from: $allow} end)' \
         "$PWD/rig.json" >"$tmp" 2>/dev/null && mv -fT -- "$tmp" "$dir/config.json" || {
-        rm -f "$tmp"
-        return 1
-    }
+            rm -f "$tmp"
+            return 1
+        }
     chmod 600 "$dir/config.json" 2>/dev/null || true
 }
 

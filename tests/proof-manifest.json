@@ -285,6 +285,7 @@
         "tests/os/selftest-install-keep-plant.sh",
         "tests/os/selftest-install-rig-dispatch.sh",
         "tests/os/selftest-install-rig.sh",
+        "tests/os/selftest-install-wipe-tree.sh",
         "tests/os/selftest-journal-boot-verdict.sh",
         "tests/os/selftest-lan-guard-apply-output.sh",
         "tests/os/selftest-local-chain-continuity.sh",
@@ -370,7 +371,8 @@
         "tests/os/selftest-wizard-redirect.sh",
         "tests/os/selftest-wizard-startup-restore.sh",
         "tests/os/selftest-wizard-startup.sh",
-        "tests/os/selftest-xvb-poll-clock.sh"
+        "tests/os/selftest-xvb-poll-clock.sh",
+        "tests/os/selftest-xvb-short-leg.sh"
       ],
       "phases": [
         {
@@ -4278,6 +4280,17 @@
             "_xvb_real_tor_fetch_retry",
             "_xvb_route_is",
             "_xvb_routing_actuation",
+            "_xvb_short_no_route",
+            "_xvb_short_prove",
+            "_xvb_short_restore",
+            "_xvb_short_route_ok",
+            "_xvb_short_route_payload",
+            "_xvb_short_route_shape",
+            "_xvb_short_route_wait",
+            "_xvb_short_set_on",
+            "_xvb_short_state",
+            "_xvb_short_state_is",
+            "_xvb_short_wait",
             "_xvb_wait_for_gate_release",
             "_xvb_wait_for_proxy_api",
             "_xvb_wait_for_tor",
@@ -4376,6 +4389,7 @@
             "phase_provision_sensitive_regressions",
             "phase_provision_xvb_routing",
             "phase_stack",
+            "phase_stack_xvb_short",
             "plant",
             "provision_browser_config",
             "provision_browser_submit",
@@ -4436,6 +4450,7 @@
             "tests/os/appliance-xvb-gate-wait.sh",
             "tests/os/appliance-xvb-proxy-diag.sh",
             "tests/os/appliance-xvb-routing-leg.sh",
+            "tests/os/appliance-xvb-short-leg.sh",
             "tests/os/build-label-fixture.sh",
             "tests/os/chain-fault-timing.sh",
             "tests/os/check-wizard-archive.py",
@@ -7099,6 +7114,7 @@
         "dashboard/tests/frontend/workers/workerpoolcredentials.test.mjs",
         "dashboard/tests/frontend/workers/workerview-donation.test.mjs",
         "dashboard/tests/frontend/workers/workerview-local-miner.test.mjs",
+        "dashboard/tests/frontend/workers/workerview-pools.test.mjs",
         "dashboard/tests/frontend/workers/workerview-upgrade.test.mjs",
         "dashboard/tests/frontend/workers/workerview.test.mjs",
         "dashboard/tests/frontend/xvb/xvb_missing_inputs.test.mjs",
@@ -7265,6 +7281,7 @@
         "dashboard/tests/service/test_worker_revision.py",
         "dashboard/tests/service/test_worker_secret_mask.py",
         "dashboard/tests/service/test_worker_snapshot_freshness.py",
+        "dashboard/tests/service/test_xvb_winners_gate_window.py",
         "dashboard/tests/service/workers/test_worker_adopt.py",
         "dashboard/tests/service/workers/test_worker_change_audit.py",
         "dashboard/tests/service/workers/test_worker_config_surrogates.py",
@@ -7497,6 +7514,7 @@
         "dashboard/tests/frontend/workers/workerpoolcredentials.test.mjs",
         "dashboard/tests/frontend/workers/workerview-donation.test.mjs",
         "dashboard/tests/frontend/workers/workerview-local-miner.test.mjs",
+        "dashboard/tests/frontend/workers/workerview-pools.test.mjs",
         "dashboard/tests/frontend/workers/workerview-upgrade.test.mjs",
         "dashboard/tests/frontend/workers/workerview.test.mjs",
         "dashboard/tests/frontend/xvb/xvb_missing_inputs.test.mjs",
@@ -7711,6 +7729,7 @@
         "scripts/lint/lint-topology-classes.sh",
         "scripts/lint/lint-trivy-installer-cache.sh",
         "scripts/lint/selftest-file-budget-release.sh",
+        "scripts/watch/trivyignore-expiry.sh",
         "scripts/watch/trivyignore-watch.sh"
       ],
       "workflow": "ci.yml"
@@ -7789,11 +7808,7 @@
         "ubuntu-latest"
       ],
       "pull_request_branches": "all",
-      "pull_request_paths": [
-        "os/**",
-        ".github/workflows/os-rootfs.yml",
-        ".config/trivyignore"
-      ],
+      "pull_request_paths": "all",
       "tests": [
         "os/build-image.sh"
       ],
@@ -7828,6 +7843,7 @@
           "tests/stack/control/test-control-core.sh",
           "tests/stack/control/test-control-status-vocabulary.sh",
           "tests/stack/secrets/test-apply-sidecar.sh",
+          "tests/stack/secrets/test-secrets-env-handoff.sh",
           "tests/stack/secrets/test-secrets-masking.sh",
           "tests/stack/secrets/test-secrets.sh",
           "tests/stack/test-clearnet-firewall.sh",
@@ -7843,6 +7859,7 @@
           "tests/stack/test-remote-monero-address.sh",
           "tests/stack/test-sync-gate-rearm.sh",
           "tests/stack/test-tari-chain.sh",
+          "tests/stack/test-tari-config-render.sh",
           "tests/stack/test-tari-fork-rewind.sh",
           "tests/stack/test-tari-lmdb.sh",
           "tests/stack/test-tari-mode-off.sh",
@@ -8096,6 +8113,7 @@
           "tests/stack/release/test-release-verify.sh",
           "tests/stack/release/test-release.sh",
           "tests/stack/secrets/test-apply-sidecar.sh",
+          "tests/stack/secrets/test-secrets-env-handoff.sh",
           "tests/stack/secrets/test-secrets-masking.sh",
           "tests/stack/secrets/test-secrets.sh",
           "tests/stack/test-backup-data-paths.sh",
@@ -8139,6 +8157,7 @@
           "tests/stack/test-suite-blocks.sh",
           "tests/stack/test-sync-gate-rearm.sh",
           "tests/stack/test-tari-chain.sh",
+          "tests/stack/test-tari-config-render.sh",
           "tests/stack/test-tari-fork-rewind.sh",
           "tests/stack/test-tari-lmdb.sh",
           "tests/stack/test-tari-mode-off.sh",
@@ -8262,6 +8281,7 @@
         "tests/stack/control/test-dashboard-carry.sh",
         "tests/stack/control/test-support-bundle-diy.sh",
         "tests/stack/control/test-support-bundle-snapshots.sh",
+        "tests/stack/dashboard/caddy-admin-off.sh",
         "tests/stack/dashboard/test-dashboard-bridge-bind.sh",
         "tests/stack/dashboard/test-dashboard-exposure-live.sh",
         "tests/stack/dashboard/test-dashboard-login.sh",
@@ -8279,6 +8299,7 @@
         "tests/stack/doctor/test-doctor.sh",
         "tests/stack/firewall/choice-exemptions.sh",
         "tests/stack/firewall/choice-startup.sh",
+        "tests/stack/firewall/egress-run-pending.sh",
         "tests/stack/firewall/host-egress-audit-bundle.sh",
         "tests/stack/firewall/lan-guard-check.sh",
         "tests/stack/firewall/lan-guard-entrypoints.sh",
@@ -8322,6 +8343,7 @@
         "tests/stack/release/test-release.sh",
         "tests/stack/run.sh",
         "tests/stack/secrets/test-apply-sidecar.sh",
+        "tests/stack/secrets/test-secrets-env-handoff.sh",
         "tests/stack/secrets/test-secrets-masking.sh",
         "tests/stack/secrets/test-secrets.sh",
         "tests/stack/test-backup-data-paths.sh",
@@ -8365,6 +8387,7 @@
         "tests/stack/test-suite-blocks.sh",
         "tests/stack/test-sync-gate-rearm.sh",
         "tests/stack/test-tari-chain.sh",
+        "tests/stack/test-tari-config-render.sh",
         "tests/stack/test-tari-fork-rewind.sh",
         "tests/stack/test-tari-lmdb.sh",
         "tests/stack/test-tari-mode-off.sh",
@@ -8496,6 +8519,7 @@
       "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [
+        "scripts/ci/compose-image-scan.sh",
         "scripts/lint/proof-manifest.py",
         "scripts/lint/test-ci-image-registries.py",
         "scripts/lint/test-ci-uv-install.py",
@@ -8691,6 +8715,7 @@
         "tests/os/selftest-install-keep-plant.sh",
         "tests/os/selftest-install-rig-dispatch.sh",
         "tests/os/selftest-install-rig.sh",
+        "tests/os/selftest-install-wipe-tree.sh",
         "tests/os/selftest-journal-boot-verdict.sh",
         "tests/os/selftest-lan-guard-apply-output.sh",
         "tests/os/selftest-local-chain-continuity.sh",
@@ -8777,6 +8802,7 @@
         "tests/os/selftest-wizard-startup-restore.sh",
         "tests/os/selftest-wizard-startup.sh",
         "tests/os/selftest-xvb-poll-clock.sh",
+        "tests/os/selftest-xvb-short-leg.sh",
         "tests/stack/standalone/test_appliance_hugepages.sh",
         "tests/stack/standalone/test_appliance_release_docs.py",
         "tests/stack/standalone/test_clearnet_attestation.py",
@@ -8950,6 +8976,42 @@
       "pull_request_paths": "all",
       "tests": [],
       "workflow": "shell.yml"
+    },
+    {
+      "condition": null,
+      "events": [
+        "pull_request"
+      ],
+      "id": "supply-chain/dependency-review",
+      "job": "dependency-review",
+      "make_targets": [],
+      "matrix": {},
+      "name": "Dependency review",
+      "platforms": [
+        "ubuntu-latest"
+      ],
+      "pull_request_branches": "all",
+      "pull_request_paths": "all",
+      "tests": [],
+      "workflow": "supply-chain.yml"
+    },
+    {
+      "condition": null,
+      "events": [
+        "pull_request"
+      ],
+      "id": "supply-chain/compose-image-scan",
+      "job": "compose-image-scan",
+      "make_targets": [],
+      "matrix": {},
+      "name": "Compose image scan",
+      "platforms": [
+        "ubuntu-latest"
+      ],
+      "pull_request_branches": "all",
+      "pull_request_paths": "all",
+      "tests": [],
+      "workflow": "supply-chain.yml"
     },
     {
       "condition": null,

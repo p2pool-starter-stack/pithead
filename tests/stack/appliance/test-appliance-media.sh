@@ -6,9 +6,6 @@
 # sources os/overlay/pithead-media-config rather than relying on ambient functions.
 
 echo "== unit: pithead-media-config — physical-presence media channel (#786 sub-issue D) =="
-# Source the boot leg (functions only — its main is guarded) and drive its pieces with stubbed
-# lsblk/mount/umount and a real (sandboxed) copy of pithead for validation — the same two-layer
-# style pithead-data-reset's block above uses: fake the hardware, keep the decision logic real.
 MC="$SANDBOX/media-config"
 mkdir -p "$MC/bin"
 cp "$ROOT/pithead" "$ROOT/config.reference.json" "$ROOT/config.core-keys.json" "$MC/"

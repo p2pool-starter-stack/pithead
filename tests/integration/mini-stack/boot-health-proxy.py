@@ -121,7 +121,6 @@ elif mode in {"external", "proxy"}:
         "Forwarded": "for=127.0.0.1",
         "User-Agent": "curl",
     }
-    # Wait for the front proxy without creating a login failure.
     for _ in range(300):
         try:
             if request("/", GOOD_AUTH)[0] == 200:

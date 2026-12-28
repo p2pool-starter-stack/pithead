@@ -133,9 +133,6 @@ assert_eq "only the two live Trivy exceptions remain" \
     $'CVE-2026-23949 exp:2026-12-20\nCVE-2026-24049 exp:2026-12-20'
 
 echo "== unit: resolve-pins self-test (#1137) =="
-# pin-watch.sh above compares VERSIONS; it does not ask whether a pinned tag@sha256 digest still
-# matches what its registry serves for that tag. This is the check that does, and its --self-test
-# drives the exact half-done bump #1137 is about (tag moved, old digest left in the file) red.
 bash "$ROOT/scripts/release/resolve-pins.sh" --self-test >/dev/null 2>&1
 assert_rc "resolve-pins self-test passes" "$?" "0"
 

@@ -1,8 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# LAN-only rules, loopback fallback, doctor verdicts and boot hold (#2616/#2749).
-# The transition fragment covers failed Compose (#2902); live dial and boot tests are in integration.
-# Sourced by tests/stack/run.sh.
 LGD="$SANDBOX/lan-guard"
 mkdir -p "$LGD/bin"
 cat >"$LGD/bin/sudo" <<'SUDO'
@@ -11,8 +8,6 @@ while [ $# -gt 0 ]; do case "$1" in -n | -H | -E) shift ;; *) break ;; esac; don
 [ -n "${LG_SUDO_FAIL:-}" ] && exit 1
 exec "$@"
 SUDO
-# iptables: the chain and our jumps read back only when LG_LIVE=1, so "restore exited zero" and
-# "the rule is live" can disagree.
 cat >"$LGD/bin/iptables" <<'IPT'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"${LG_IPT_LOG:-/dev/null}"

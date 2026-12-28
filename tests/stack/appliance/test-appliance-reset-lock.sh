@@ -26,7 +26,7 @@ RSLSUDO="$RSL/sudo.log"
 RSLMARKER="$RSL/esp/pithead-reset"
 RSLREBOOTED="$RSL/.rebooted"
 
-rsl_seed() { # a provisioned box with clean logs: re-armed before EVERY run, contended or not
+rsl_seed() {
     printf '{}\n' >"$RSL/config.json"
     cat >"$RSL/.env" <<EOF
 TOR_EGRESS_FIREWALL=false

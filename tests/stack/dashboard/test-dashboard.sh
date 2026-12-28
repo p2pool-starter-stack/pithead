@@ -129,15 +129,14 @@ case "$bindline" in
 *"::1") ok "the bind directive stands alone on its line" ;;
 *) bad "the bind directive stands alone on its line" "another directive was glued on: $bindline" ;;
 esac
-# Opt-in restores the old behaviour for a deployment that genuinely wants it.
-# shellcheck disable=SC1090  # STACK path is dynamic by design
+# shellcheck disable=SC1090
 caddy_optin="$(_caddy_appliance true)"
 assert_contains "the opt-in publishes the global v6 again" "$caddy_optin" "2001:db8::1"
 case "$(printf '%s\n' "$caddy_optin" | grep '^    bind ' | grep -vx '    bind 127.0.0.1')" in
 "") ok "the opt-in leaves the listener open" ;;
 *) bad "the opt-in leaves the listener open" "a bind line was still emitted" ;;
 esac
-# shellcheck disable=SC1090  # STACK path is dynamic by design
+# shellcheck disable=SC1090
 caddy_pinned="$(
     # shellcheck disable=SC1090
     cd "$SANDBOX" && source "$STACK" 2>/dev/null

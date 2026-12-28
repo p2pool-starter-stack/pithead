@@ -82,8 +82,7 @@ case "$https_site" in
 *) bad "onion HTTPS vhost uses tls internal" "no 'tls internal' on the https onion site" ;;
 esac
 assert_contains "onion HTTPS vhost carries the same counted basic check (#343)" "$https_site" "uri /api/auth/basic"
-# Not yet provisioned (placeholder address) -> HTTP onion vhost only, no HTTPS one (a later apply adds it).
-# shellcheck disable=SC1090  # STACK path is dynamic by design
+# shellcheck disable=SC1090
 caddy_onion_ph="$(
     cd "$SANDBOX" && source "$STACK" 2>/dev/null
     set +e

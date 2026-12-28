@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Static verification of a built appliance image — the release gate's cheapest phase.
-#
-# Mounts the image read-only and checks everything a boot test cannot see quickly and a human
-# checking by hand forgets under pressure: that no test material shipped, that every baked fix is
-# actually in the artifact, and that the boot path's load-bearing files sit where the firmware
-# and GRUB will look. Each check exists because its absence shipped, or nearly shipped, once.
-#
-#   sudo tests/os/verify-image.sh IMAGE            release expectations (test artifacts REFUSED)
-#   sudo tests/os/verify-image.sh IMAGE --test     harness-build expectations (SSH key expected)
-#
-# Exit: 0 all checks pass, 1 otherwise.
 set -uo pipefail
 
 # Directory-independent: this script assumes cwd == repo root for the relative paths later on

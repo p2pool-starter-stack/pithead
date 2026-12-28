@@ -58,7 +58,7 @@ caddy_at_up="$(
     for f in mutation_lock_acquire mutation_lock_release log require_env ensure_onion_password parse_and_validate_config \
         load_preserved_state ensure_directories resolve_dashboard_host render_env tari_upgrade_space_precheck \
         provision_node_onions inject_service_configs provision_ssh_access provision_console_login migrate_compose_project \
-        apply_tor_egress_firewall migrate_dashboard_data verify_release_images update_current_symlink \
+        apply_tor_egress_firewall migrate_dashboard_data verify_release_images wait_services_healthy update_current_symlink \
         provision_control_runner provision_egress_check_units provision_lan_guard_check_units; do eval "$f() { :; }"; done
     compose_up_checked() { cp Caddyfile Caddyfile.at-up; }
     PITHEAD_ENV_STAGE="$PWD/.env.stage" ENV_FILE="$PWD/.env" HOST_IP=box.lan DASHBOARD_AUTH_USER=admin \
