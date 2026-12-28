@@ -658,8 +658,6 @@ assert_contains "failed fresh-dir result still names the rollback dir (#637)" \
     "$(jq -r '.rollback // ""' "$VUPG/data/control/results/$UUPG.json" 2>/dev/null)" "/deploy629/pithead-v1.3.1"
 assert_contains "failed fresh-dir recovery gives the previous dir's restart command, not a claim the old containers survived (#4393)" "$(jq -r '.recovery' "$VUPG/data/control/results/$UUPG.json" 2>/dev/null)" "restarts its stack from $VUPG; if the log says that restart failed, run: cd $VUPG && ./pithead up. If the log says a Tari migration kept that stack from restarting, stop nothing until the migration ends, then finish the upgrade as above. If the log says the Tari major could not be checked, the previous stack was deliberately not started: do not start it or go back to the previous release; finish the upgrade as above once Docker responds and any migration has ended. Once the previous stack is running, remove $VNEW before you retry from the dashboard"
 
-# Data inside the install dir (the pre-#455 default): a dir swap would strand it — the runner
-# must fall back to the in-place path: no sibling dir, the new release lands in THIS dir.
 reset_v629_state
 mkdir -p "$VUPG/data/monero" # must exist: the guard canonicalizes via cd/pwd -P
 cat >"$VUPG/.env" <<EOF
