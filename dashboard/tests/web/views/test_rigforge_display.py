@@ -51,15 +51,14 @@ class TestRigForgeDisplay:
         }
         disp = self._display(parsed)
         assert disp["version"] == "1.7.0"
-        # A healthy rig lists only its live numbers; static detail stays in Worker Inspect (#3031).
-        assert self._chip_texts(disp) == ["142 W", "62°C"]
+        assert self._chip_texts(disp) == ["rf 1.7.0", "142 W", "62°C"]
         titles = {c["text"]: c["title"] for c in disp["chips"]}
         assert titles["142 W"] == "Power draw / efficiency: 142 W · 86.9 H/s·W"
         assert titles["62°C"] == "Watchdog temperature / ceiling: 62°C / 85°C"
 
-        # The detail table (#507) keeps every metric as a label/value pair.
-        assert len(disp["stats"]) == 7
+        assert len(disp["stats"]) == 8
         stats = self._stats(disp)
+        assert stats["RigForge"]["value"] == "1.7.0"
         assert stats["Governor"]["value"] == "performance"
         assert stats["Governor"]["variant"] == "ok"
         assert stats["HugePages"]["value"] == "1280"
@@ -85,11 +84,10 @@ class TestRigForgeDisplay:
                 "watchdog": {"enabled": True, "thermal_hold": False, "temp_c": 62},
             }
         )
-        assert self._chip_texts(disp) == ["gov: powersave", "142 W", "62°C"]
-        assert "Governor" in self._stats(disp) and len(disp["stats"]) == 7
+        assert self._chip_texts(disp) == ["rf 1.7.0", "gov: powersave", "142 W", "62°C"]
+        assert "Governor" in self._stats(disp) and len(disp["stats"]) == 8
 
     def test_stats_split_label_from_value_and_colour_warn_states(self):
-        # The label/value split powers the detail table; a bad/warn metric colours its own value.
         disp = self._display(
             {
                 "version": "1.7.0",
@@ -208,7 +206,24 @@ class TestRigForgeDisplay:
         )
         texts = self._chip_texts(disp)
         assert "thermal hold" in texts
-        assert not any("°C" in t for t in texts)  # the hold chip replaces the temp chip
+        assert not any("°C" in t for t in texts)
+
+    def test_os_version_chip_and_stat(self):
+        disp = self._display({"version": "1.19.0", "appliance": True, "os_version": "2.1.0"})
+        assert self._chip_texts(disp) == ["rf 1.19.0", "os 2.1.0"]
+        assert self._stats(disp)["OS"]["value"] == "2.1.0"
+
+    def test_appliance_without_os_version_warns_updater_absent(self):
+        disp = self._display({"version": "1.19.0", "appliance": True, "os_version": None})
+        chips = {c["text"]: c for c in disp["chips"]}
+        assert chips["updater absent"]["variant"] == "warn"
+        assert "Re-flash" in chips["updater absent"]["title"]
+        assert self._stats(disp)["Updater"]["value"] == "updater absent"
+
+    def test_standalone_without_os_version_has_no_updater_warning(self):
+        disp = self._display({"version": "1.19.0", "appliance": False, "os_version": None})
+        assert "updater absent" not in self._chip_texts(disp)
+        assert "OS" not in self._stats(disp)
 
     def test_list_chip_for_efficiency_only_and_temp_without_ceiling(self):
         disp = self._display(

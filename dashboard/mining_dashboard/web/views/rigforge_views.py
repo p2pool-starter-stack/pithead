@@ -71,6 +71,34 @@ def rigforge_display(rf, proxy_online=False):
             ),
         )
 
+    if rf.get("version"):
+        add(
+            "RigForge",
+            rf["version"],
+            f"rf {rf['version']}",
+            "outline",
+            "RigForge version reported by the rig's feed.",
+            {"text": f"rf {rf['version']}", "title": "RigForge version reported by the rig's feed."},
+        )
+    if rf.get("os_version"):
+        add(
+            "OS",
+            rf["os_version"],
+            f"os {rf['os_version']}",
+            "outline",
+            "Appliance OS version reported by the rig's feed.",
+            {"text": f"os {rf['os_version']}", "title": "Appliance OS version reported by the rig's feed."},
+        )
+    elif rf.get("appliance") is True:
+        add(
+            "Updater",
+            "updater absent",
+            "updater absent",
+            "warn",
+            "This appliance rig reports no OS version, so it has no rig-side updater. "
+            "Re-flash the stick or keep everything as-is; do not upgrade it from here.",
+        )
+
     health = rf.get("health") or {}
     if health.get("throttling") is True:
         add("CPU", "throttling", "throttling", "bad", "CPU is thermal/power throttling.")
