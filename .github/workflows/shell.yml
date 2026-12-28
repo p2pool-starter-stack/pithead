@@ -30,9 +30,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     strategy:
-      fail-fast: false # a red block should not hide the verdicts of the other blocks
+      fail-fast: false
       matrix:
-        block: [1, 2, 3, 4, 5, 6]
+        block: [1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -174,6 +174,9 @@ jobs:
       - name: Run Quadlet image provenance contract
         if: matrix.shard == 'recovery-contracts'
         run: python3 tests/stack/standalone/test_quadlet_provenance.py
+      - name: Systemd removal state
+        if: matrix.shard == 'recovery-contracts'
+        run: python3 tests/stack/standalone/test_systemd_removal.py
       - name: Test-inventory drift check
         if: matrix.shard == 'recovery-contracts'
         run: bash tests/inventory.sh > /dev/null

@@ -53,6 +53,17 @@ and site-list assertions with each implementation. Docker bridge detection uses 
 hexadecimal suffix and an exact length check, without awk interval expressions;
 LAN bridges such as `br0` and `br-lan` remain eligible addresses.
 
+The lifecycle uninstall round trip starts with an active-exited egress boot service and a
+failed LAN-check service. A host provisioned loopback-only has no LAN pair, so the round
+trip installs a checkout-owned LAN-check fixture; a pair another checkout owns is left
+untouched and must survive uninstall. The arming row names whether the LAN guard is installed,
+because its ordering on `pithead-egress.service` makes systemd list that unit after its file is
+gone. The round trip independently polls the manager inventory after uninstall and rejects
+retained owned records or an unreadable inventory. The systemd removal unit suite covers scoped
+cleanup, command failures, units unloaded between stop and reset, the line an installed LAN guard
+holds, half-installed pairs, an in-flight LAN check, a control request that outlives its drain, a
+retry after a failed removal and foreign-checkout ownership.
+
 The root `pithead` tested at tiers 1–4 is generated and git-ignored. Each Make test entry point
 that reads it depends on the `pithead` build target, while the live E2E provisioner builds it after
 cleaning its source checkout. A clean clone therefore exercises the same generated CLI as a local
@@ -101,7 +112,7 @@ so untracked local files never enter it.
 
 - `github_gates` has one entry per job of every workflow that triggers on `pull_request`:
   the workflow and job, the job's `if:` condition, the pull-request path and branch filters
-  (`"all"` when there is none), the runner platforms, the matrix axes (the six Shell blocks
+  (`"all"` when there is none), the runner platforms, the matrix axes (the seven Shell blocks
   with the suites each sources, the nine prerequisite fragments), the Make targets the job
   reaches, the test files those commands name or glob, and the coverage thresholds they
   enforce (80% total, 90% changed-line). A `case` pattern alone on its line in a step is a
@@ -229,9 +240,10 @@ assertions; `tests/stack/run.sh` itself is the tier-1 shell **suite** — it sou
 file rather than holding assertions of its own (see the test-inventory note under
 [Production-readiness posture](#production-readiness-posture) for how that sourcing is checked).
 
-`run.sh` cuts its source order into six contiguous blocks, and the Shell workflow runs each block
+`run.sh` cuts its source order into seven contiguous blocks, and the Shell workflow runs each block
 as its own job (#2631). `bash tests/stack/run.sh 2` runs block 2 alone. With no argument it runs
-all six in turn, each in a fresh process, and prints the summed count. A block starts with nothing
+all seven in turn, each in a fresh process, and prints the summed count. Block 1 ends at the dashboard
+group and block 7 holds the release, config, appliance-restore and backup fragments. A block starts with nothing
 but `lib.sh`. Shared control and backup builders initialize the nine #2048 prerequisite fragments
 without sourcing predecessors; a separate Shell matrix runs each with only `lib.sh` in a fresh
 process. Both matrices must pass for the required Shell status to pass. Block 3 keeps the four dependent
@@ -325,7 +337,7 @@ The deploy-time axes — each changes a real runtime path. Full table and assert
 | Running but **unhealthy** → exit 1 | healthcheck fails (SIGSTOP) | 4 ▶ (`--fault-injection`) |
 | Miner created/exited under sync-hold / failover → exit **0** (intentional) | held / rejected | 1 ✅ · 4 ▶ |
 | Any service explicitly **restarting** in either engine snapshot, or whose restart count/start time advances between them, → exit 1; Docker backoff with stable metadata still fails, while stable running history, first start, running replacements and held miners pass | crash loop visible as Docker/Podman state or between point-in-time reads | 1 ✅ (`selftest-container-restarts.sh`) · 4 ▶ (`stack`: Caddy crash loop, baseline miss, `status` and `doctor` detection, restoration) |
-| A stop reaches the payout wallet (#2657/#2899): `tari-wallet` runs under an init (compose `init: true`; the quadlet renderer's `RunInit=true`) because its wrapper `exec`s `minotari_console_wallet`, which would otherwise be PID 1; the pinned gRPC wallet has no signal-driven shutdown, so Compose and the rendered Quadlet use a 10 s stop timeout and may kill it | `docker stop` / `podman stop` | 1 ✅ (`standalone/test_compose.sh`; `test-render-quadlet.sh` asserts `RunInit=true` and `StopTimeout=10`) · 4 ▶ (`local-pruned-main-payout-confirm`, when the bench supplies a Tari view key; the appliance's `appliance-tari-wallet-leg.sh` checks the pinned image and wallet RPC version, records signal dispositions, requires the default 10 s `podman stop` to finish with the container down in under 25 s, reports the exit code, then checks the same SQLite inode, a nonempty public address compared by fingerprint, wallet state RPC and readable database-integrity logs after restart; the quadlet units are not deployed yet) |
+| A stop reaches the payout wallet (#2657/#2899): `tari-wallet` runs under an init (compose `init: true`; the quadlet renderer's `RunInit=true`) because its wrapper `exec`s `minotari_console_wallet`, which would otherwise be PID 1; the pinned gRPC wallet has no signal-driven shutdown, so Compose and the rendered Quadlet use a 10 s stop timeout and may kill it | `docker stop` / `podman stop` | 1 ✅ (`standalone/test_compose.sh`; `test-render-quadlet.sh` asserts `RunInit=true` and `StopTimeout=10`) · 4 ▶ (`local-pruned-main-payout-confirm`, when the bench supplies a Tari view key; the appliance's `appliance-tari-wallet-leg.sh` checks the pinned image and wallet RPC version, records signal dispositions, requires the default 10 s `podman stop` to finish with the container down in under 25 s, reports the exit code, then checks the same SQLite inode, a nonempty public address compared by fingerprint, wallet state RPC and readable database-integrity logs after restart. A wallet read that fails names the RPC that failed and its gRPC status on the red row and prints the wallet's last 40 log lines, through the harness redactor (`os_redact_addr`), so the row says which call went unanswered instead of only that one did (#4866); the quadlet units are not deployed yet) |
 | Chain service missing/stopped under an active data-migration hold → exit **0**; restarting/unhealthy still exits 1 | migration marker matches running version | 1 ✅ · 4 ▶ |
 | Remote mode ignores monerod | profile off | 1 ✅ · 4 ▶ |
 | A stop reaches the Tari node (#2627): `tari` runs under an init (compose `init: true`; the quadlet renderer's `RunInit=true`) because the wrapper and upstream's start script both `exec`, which would leave `minotari_node` as PID 1; a PID 1 that reaps nothing can turn zombie and then cannot be signalled | `docker stop` / `podman stop` | 1 ✅ (`standalone/test_compose.sh`; `test-render-quadlet.sh`) · 4 ▶ (compose on the appliance's podman: PID 1 is podman's init, `appliance-tari-mode-leg.sh`; the quadlet units are not deployed yet) |
@@ -355,7 +367,7 @@ and require tier-4 appliance proof when changed.
 
 | Situation | Trigger | Tier |
 |---|---|---|
-| sync state loading/syncing/done; pruned/full/unknown; db_size | metrics | 1 ✅ |
+| sync state loading/syncing/done/unavailable; pruned/full/unknown; db_size | metrics | 1 ✅ |
 | badges (node-down, workers-rejected, miner-held, passive-Tari, pruned/full, low-HR) | metrics | 1 ✅ |
 | system levels (cpu/mem/disk/hugepages), worker pool/online, chart outage breaks | metrics | 1 ✅ |
 | dashboard DB writes failing → `db_healthy:false` (#131) | data dir read-only | 1 ✅ (flag logic) · 4 ▶ (`--fault-injection`, #202) |
@@ -473,7 +485,7 @@ it — the worker-API **auth model is the #315 none/name/token matrix**, not the
 | Worker-API auth header per mode (none/name/token), endpoint-bound read-only `workers.list[].api_token` override (never the write-capable `.token`), SSRF guard rejects a miner-IP/name host | `XMRigWorkerClient` logic | 1 ✅ (`test_xmrig_client`, `test_worker_read_auth`) |
 | Real client authenticates + parses the enriched `/1/summary` over a real socket — none/name/token matrix, wrong-token 401, miner-down body (rigforge#99 shape) | real client vs fake worker API | 2 ✅ (`fakes/fake_worker_api.py` + `test_contract.py`) |
 | The same socket carries the three blocks that drive Worker Inspect: the rig's effective writable `config` (#1235), its `config_meta` provenance (#1345), and the mirrored `control` outcome (#579) — including the fresh-rig `control: null` shape and a non-terminal status, both of which must reconcile nothing | real client vs fake worker API | 2 ✅ (`fakes/test_contract.py`) |
-| Our fake cannot drift from what a real worker emits (#1412): its `rigforge` key set is compared both ways against a vendored copy of RigForge's own `tests/contract/v1/feed.json`, that copy is pinned to the baked `RIGFORGE_REF` so a pin bump without a re-vendor reds here — and because that ref line is hand-edited text, the vendored bytes are separately byte-compared against RigForge's own copy at the baked ref, so editing `PROVENANCE` alone can no longer green a stale fixture, and a producer the check cannot reach fails in CI rather than skipping (#1426); a connection error, HTTP 429 or 5xx is retried once after one second before it counts as unreachable (#4949) — and every status word in `control-status.json` must be classified terminal or known-non-terminal, on a vocabulary asserted non-empty so an emptied fixture cannot pass having checked nothing | vendored producer fixtures | 2 ✅ (`fakes/contract/v1/` + `test_contract.py` + `test_contract_freshness.py`) |
+| Our fake cannot drift from what a real worker emits (#1412): its `rigforge` key set is compared both ways against a vendored copy of RigForge's own `tests/contract/v1/feed.json`, that copy is pinned to the baked `RIGFORGE_REF` so a pin bump without a re-vendor reds here — and because that ref line is hand-edited text, the vendored bytes are separately byte-compared against RigForge's own copy at the baked ref, so editing `PROVENANCE` alone can no longer green a stale fixture, and a producer the check cannot reach fails in CI rather than skipping (#1426); a connection error, HTTP 429 or 5xx is retried with doubling waits (1s, 2s, 4s, … capped at 16s; a `Retry-After` in seconds or as an HTTP date sets the wait instead, held between 1s and 16s) under a 60-second deadline per file: a request still in flight at the deadline is killed, and no request starts and no answer is accepted after it, before it counts as unreachable, and the failure names the attempt count and elapsed time, while a fetch process that crashes is neither retried nor skipped and errors the check with its exit status (#4949, #5012) — and every status word in `control-status.json` must be classified terminal or known-non-terminal, on a vocabulary asserted non-empty so an emptied fixture cannot pass having checked nothing | vendored producer fixtures | 2 ✅ (`fakes/contract/v1/` + `test_contract.py` + `test_contract_freshness.py` + `contract_fetch.py`) |
 | The control-status vocabulary's third site (#1422): `dashboard`'s two Python constants are guarded against each other by name, but the `pithead` script's own `control_worker_apply`/`control_worker_upgrade` poll loops carry the same words as literal `case` arms nowhere cross-checked — a word RigForge adds and neither arm matches falls through to "keep polling" and times out as a normal-looking `accepted`, the rigforge#320 noop/throttled history repeating unseen. The two arms are shell literals, so a grep needs no rig: their union must equal the terminal words in the same vendored `control-status.json` the tier-2 guard above anchors to | `pithead` source | 1 ✅ (`tests/stack/control/test-control-status-vocabulary.sh`) |
 | Duplicate rig identity (#4182): one rig id seen from two machine addresses in the proxy's connection listing, each connection matched to a row's feed id by its exact worker name — two connections on one merged proxy row, or two online rows with one feed id — raises a fault that decays when one source goes quiet, survives a poll whose feed probe fails, and clears once one copy is re-keyed and adopted under its own worker name, rig id and token (driven through the real probe client), after which apply and upgrade spool unstamped, while two connections from one address or a stale row IP never raise it; one source with changed display hints, even after a gap longer than the window, is an info event, not a fault; `worker-apply` and `worker-upgrade` refuse a faulted worker before any dial | two simulated sources on the pinned proxy's own `/1/workers` and `/1/miners` payload shapes / real in-memory `StateManager` / stub `curl` that records dials | 1 ✅ (`dashboard/tests/service/workers/test_worker_identity.py`, `dashboard/tests/service/workers/test_worker_identity_tracker.py`, `tests/stack/control/test-control-status-vocabulary.sh`) |
 | Dashboard parses proxy `/workers` rows → worker list + hashrate aggregation; offline drop-off window | metrics / `worker_presence` | 1 ✅ |
