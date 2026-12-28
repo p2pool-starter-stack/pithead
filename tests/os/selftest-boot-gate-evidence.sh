@@ -78,7 +78,7 @@ gate() (
     BOOT_GATE_CLOCK=${CLOCK:-/dev/null}
     sleep() { SECONDS=$((SECONDS + ${CLOCK_STEP:-$1})); }
     # shellcheck disable=SC2034
-    gate_deadline=20 gate_final_deadline=60 gate_timeout_reason=${LOOP_TIMEOUT:-} gate_remint_state=${REMINT:-}
+    gate_deadline=20 gate_final_deadline=60 gate_timeout_reason=${LOOP_TIMEOUT:-} gate_unavailable_reason=${LOOP_UNAVAILABLE:-} gate_remint_state=${REMINT:-}
     SECONDS=0
     [ "$1" = loop ] || SECONDS=20
     # shellcheck disable=SC1090
@@ -101,6 +101,7 @@ down='monerod is down (created)'
 late='Health probe exceeded its time budget:'
 none='Health probe returned no usable result:'
 
+console_tee='echo "console $1" >>trace; exec "$(PATH=${PATH#*:} command -v tee)" "$@"'
 deadline_cases() {
     begin 'network fault with complete evidence'
     commits end
@@ -121,7 +122,18 @@ deadline_cases() {
     stub do-doctor <<<'echo "{\"checks\":[]}"'
     stub bin/curl <<<'echo probe >>trace; [ "$(grep -c probe trace)" -ge 7 ] || exit 7; printf "401 0"'
     stub bin/docker <<<'case "$*" in inspect*) echo "running healthy" ;; *) echo cid ;; esac'
+    stub bin/tee <<<"$console_tee"
     commits loop
+    ! grep -q '^console ' "$place/trace" || fail 'the console was written inside the last ten seconds'
+
+    begin 'blocked console before the reserved time'
+    mkfifo "$place/console"
+    stub do-doctor <<<'echo "{\"checks\":[]}"'
+    stub bin/curl <<<'echo probe >>trace; [ "$(grep -c probe trace)" -ge 20 ] || exit 7; printf "401 0"'
+    stub bin/docker <<<'case "$*" in inspect*) echo "running healthy" ;; *) echo cid ;; esac'
+    stub bin/tee <<<"$console_tee"
+    WINDOW=200 commits loop
+    [ "$(grep -c '^console ' "$place/trace")" = 3 ] || fail "the blocked console was written $(grep -c '^console ' "$place/trace") times"
 
     begin 'network fault behind a dashboard that answers late'
     stub bin/curl <<<'echo probe >>trace; [ "$(grep -c probe trace)" -ge 20 ] || exit 7; printf "401 0"'
@@ -188,6 +200,17 @@ evidence_cases() {
     begin 'status that dies after a network row'
     stub do-status <<<'echo "  ⚠ tor UNHEALTHY"; exit 1'
     refuses end "$down|container tor: UNHEALTHY|$none status"
+    for code in 2 127 139; do
+        begin "status that names a network row and exits $code"
+        stub do-status <<<"echo '  ⚠ tor UNHEALTHY'; exit $code"
+        refuses end "$down|container tor: UNHEALTHY|$none status"
+        begin "doctor that writes a report and exits $code"
+        stub do-doctor <<<"echo '{\"checks\":[{\"status\":\"fail\",\"message\":\"$down\"}]}'; exit $code"
+        refuses end "$none doctor"
+    done
+    begin 'doctor that reports again after an unusable attempt'
+    stub do-status <<<'echo "  ⚠ dashboard UNHEALTHY"; echo "1 service(s) need attention (see above)."; exit 1'
+    LOOP_UNAVAILABLE=doctor refuses end "$down|container dashboard: UNHEALTHY"
     begin 'doctor capture that cannot be created'
     NO_CAPTURE="$place/doctor.json" refuses end "$none doctor"
     begin 'doctor capture that cannot be published'
@@ -284,6 +307,12 @@ STUB
     stub do-status <<<'[ "$(grep -c status trace)" -ge 2 ] || echo "  … tor starting (health check pending)"; echo "All expected services are up."'
     commits loop
     grep -q 'doctor reports healthy' "$place/log" || fail 'a cleared certificate fault was recorded as advisory'
+
+    begin 'certificate that no render can cover after every attempt first failed'
+    stub do-doctor <<<"$cert_doctor"
+    stub do-render <<<'[ $(($(grep -c "^render$" trace) % 2)) = 0 ]'
+    WINDOW=200 commits loop
+    grep -q 'as its only failing check' "$place/log" || fail 'the exhausted certificate repair was not recorded as advisory'
 
     begin 'render that replaces the certificate and always hangs'
     stub do-doctor <<<"$cert_doctor"
