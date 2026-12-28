@@ -36,9 +36,7 @@ from mining_dashboard.service.payout_identity import configured_wallet_id
 from mining_dashboard.version import resolve_version
 from mining_dashboard.web.miner_connection import stratum_state
 from mining_dashboard.web.views.charts import build_chart
-
-# The header's address block lives in web/views/header.py (#1853): the hostname/IP line and the
-# .onion URL under it are ways IN to the machine, not readings off it.
+from mining_dashboard.web.views.donation_views import build_donation, build_donation_history
 from mining_dashboard.web.views.header import dashboard_onion, host_display_addr
 from mining_dashboard.web.views.infra_views import (
     _shorten,
@@ -251,10 +249,15 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         ),
         xvb_day=xvb_current_tier_reward_day(metrics, state_mgr),
     )
+    if config.PAYOUT_CONFIRM_ENABLED:
+        earnings["confirmed"]["unattributed_count"] = state_mgr.count_unattributed_payouts(
+            "monero", configured_wallet_id("monero")
+        )
+    if config.TARI_PAYOUT_CONFIRM_ENABLED:
+        earnings["tari_confirmed"]["unattributed_count"] = state_mgr.count_unattributed_payouts(
+            "tari", configured_wallet_id("tari")
+        )
 
-    # XvB honesty figures (#866/#872), computed once and shared by the earnings summary and the
-    # tier calculator so the two can never disagree: the forecast win rate from XvB's own winners
-    # file, and the measured fraction of the published reward this wallet's wins actually paid.
     xvb_wins_day = xvb_realized = None
     if metrics.xvb_enabled:
         xvb_tiers = state_mgr.get_tiers()
@@ -294,6 +297,7 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
 
     return {
         "syncing": metrics.global_syncing,
+        "miner_held": bool(data.get("miner_held")),
         "page_title": "Pithead Dashboard - Syncing"
         if metrics.global_syncing
         else "Pithead Dashboard",
@@ -336,25 +340,16 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         "raffle_eligible": build_raffle_eligibility(metrics),
         "raffle_wins": build_raffle_log(raffle_wins),
         "proxy_workers": metrics.workers_online,
-        # Confirmed payouts (#381): the stored list rides in when the feature is on, else None
-        # (feature off → earnings shows only the estimate). Built above, before the payload.
         "earnings": earnings,
-        # Expected vs actual, one row per stream (#808) — the Simple view's earnings figure.
-        # Built above, from the face-value earnings dict, before the #902 tempering.
         "earnings_summary": earnings_summary,
         "xvb_calc": build_xvb_calc(metrics, state_mgr, realization=xvb_realized),
-        # On a backup stack, the XvB controller state last pulled from the primary (#249) — held as
-        # standby, adopted only at failover. None on a single stack (nothing pulls). Inspectable so
-        # an operator can confirm the backup is warm before it takes over.
         "xvb_standby": state_mgr.get_xvb_standby(),
+        "donation": build_donation(state_mgr),
+        "donation_history": build_donation_history(state_mgr, range_arg, window),
         "tari": build_tari(data),
         "workers": build_workers(data.get("workers", []), data.get("rigforge_release")),
-        # Fleet power draw / efficiency and (once a price is set) net profit after power (#260),
-        # with live feed prices (#520) when dashboard.energy.price_feed is on.
         "energy": build_energy(data.get("workers", []), data.get("prices")),
         "proxy_summary": build_proxy_summary(data),
-        # Persisted per-poll share-health deltas + trailing 24h reject rate (#116). Kept out of
-        # proxy_summary so its (cumulative) shape stays unchanged for existing clients.
         "share_stats": build_share_stats(share_stats, range_arg, window),
         "reject_pct_24h": _window_reject_pct(share_stats, 24 * 3600),
         "blocks": build_blocks(state_mgr.get_blocks(), range_arg, window),

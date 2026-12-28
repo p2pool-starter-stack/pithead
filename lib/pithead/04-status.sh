@@ -86,7 +86,7 @@ dashboard_sync_progress() {
     body=$(dashboard_state 3) || return 1
     rows=$(printf '%s' "$body" | jq -r --arg tari_required "${tari_required:-true}" '
         select(.syncing == true) | (.sync // {}) | to_entries[]
-        | select(.value.state != "done")
+        | select(.value.state != "done" and .value.state != "unavailable")
         | select(.key != "tari" or $tari_required != "false")
         | [.key,
            (.value.state // "loading"),

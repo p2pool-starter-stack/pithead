@@ -21,7 +21,7 @@ cat >"$tmp/bin/gh" <<'GH'
 #!/usr/bin/env bash
 case "$1 $2" in
 "api --paginate")
-    [ -z "${OPEN_ISSUE:-}" ] || printf '%s\t%s\n' "$OPEN_ISSUE" "$TITLE"
+    [ -z "${OPEN_ISSUE:-}" ] || printf '%s\t%s\tgithub-actions[bot]\n' "$OPEN_ISSUE" "$TITLE"
     ;;
 "issue view") printf '_Last fully successful check: 2026-01-05_\n' ;;
 "issue edit" | "issue close" | "issue create") printf '%s %s\n' "$1" "$2" >>"$GH_LOG" ;;

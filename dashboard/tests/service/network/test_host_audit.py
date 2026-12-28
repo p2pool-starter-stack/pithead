@@ -82,6 +82,12 @@ def test_missing_stale_or_malformed_file_is_unmonitored(tmp_path):
     assert host_audit_state(str(bad), now=NOW) == UNMONITORED
 
 
+@pytest.mark.parametrize("ahead", [1, 60, 3 * 120])
+def test_a_future_check_is_unmonitored(tmp_path, ahead):
+    future = _write(tmp_path, _present(5), checked_at=NOW + ahead)
+    assert host_audit_state(future, now=NOW) == UNMONITORED
+
+
 def test_counters_keep_only_integer_packet_byte_pairs(tmp_path):
     junk = [
         {"packets": 1, "bytes": 2, "x": "y"},
@@ -145,6 +151,7 @@ def test_host_nodes_are_always_on_the_diagram():
 def test_host_edges_are_allowlisted_clearnet_when_audit_is_loaded():
     edges = [e for e in _topo(host_audit_loaded=True)["edges"] if e["from"] in HOST_IDS]
     assert {e["from"] for e in edges} == HOST_IDS
+    assert {e["from"]: e["label"] for e in edges}["host-time-sync"] == "NTP time sync"
     for e in edges:
         assert e["to"] == "internet"
         assert e["route"] == CLEARNET
