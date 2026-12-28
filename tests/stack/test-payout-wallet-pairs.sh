@@ -61,6 +61,32 @@ out="$(pair_apply)"
 assert_rc "both matching pairs apply with the Tari view key only" "$?" 0
 assert_eq "Tari spend key derived in the secret file" \
     "$(sed -n 's/^MINOTARI_WALLET_SPEND_KEY=//p' "$V/data/tari-wallet-secret.env")" "$PAYOUT_TARI_PUBLIC1"
+seed_env
+pair_config
+xtrace_out="$(cd "$V" && PATH="$V/bin:$PATH" bash -x ./pithead apply -y 2>&1)"
+assert_rc "bash -x apply succeeds with both view keys configured" "$?" 0
+assert_not_contains "bash -x apply prints neither configured view key" "$xtrace_out" "$PAYOUT_VIEW1"
+xtrace_driver="$SANDBOX/payout-xtrace-driver.sh"
+cat >"$xtrace_driver" <<'DRIVER'
+#!/usr/bin/env bash
+cd "$1" || exit 1
+source ./pithead
+set +e
+set +x
+MONERO_VIEW_KEY="$2" TARI_VIEW_KEY="$2" MONERO_WALLET="$3" TARI_WALLET="$4" TARI_SPEND_PUBLIC_KEY=""
+set -x
+validate_payout_keys
+rc=$?
+case $- in *x*) printf 'XTRACE_RESTORED\n' ;; *) printf 'XTRACE_LOST\n' ;; esac
+exit "$rc"
+DRIVER
+xtrace_out="$(bash -x "$xtrace_driver" "$V" "$PAYOUT_VIEW1" "$PAYOUT_MONERO1" "$PAYOUT_TARI1" 2>&1)"
+assert_rc "validate_payout_keys under bash -x succeeds with both keys selected" "$?" 0
+assert_not_contains "bash -x validate_payout_keys prints neither selected view key" "$xtrace_out" "$PAYOUT_VIEW1"
+assert_contains "bash -x validate_payout_keys restores xtrace with keys selected" "$xtrace_out" "XTRACE_RESTORED"
+xtrace_out="$(bash -x "$xtrace_driver" "$V" "" "$PAYOUT_MONERO1" "$PAYOUT_TARI1" 2>&1)"
+assert_rc "validate_payout_keys under bash -x succeeds with no keys selected" "$?" 0
+assert_contains "bash -x validate_payout_keys restores xtrace with no keys selected" "$xtrace_out" "XTRACE_RESTORED"
 # The appliance's Tari wallet leg applies its own synthetic address and keys; they must pass.
 leg="$ROOT/tests/os/appliance-tari-wallet-leg.sh"
 leg_var() { sed -n "s/^$1=//p" "$leg"; }
