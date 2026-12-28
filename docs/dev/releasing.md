@@ -31,8 +31,11 @@ The product version lives in a top-level [`VERSION`](../../VERSION) file: plain 
 - The dashboard's `pyproject.toml` is kept in lockstep (packaging metadata only); a shell test fails
   if it drifts from `VERSION`.
 
-> NOTE: `VERSION` holds the last released version. Set it to the version you want to publish; the
-> `pyproject.toml` metadata must match, enforced by the drift-guard test.
+> NOTE: on `develop`, `VERSION` holds the next version to publish. Raise it as soon as a release is
+> out; the `pyproject.toml` metadata must match, enforced by the drift-guard test. A test appliance
+> takes its compose file from the tag `VERSION` names, and from the tree when that tag does not exist.
+> Left at the released version, `VERSION` makes every appliance test run new code with the old compose
+> file.
 
 ## Component pins = an ingredients manifest
 
@@ -249,8 +252,8 @@ from its slices and refuses a different generated artifact.
 ### Branch mechanics
 
 Releases are cut from `develop`, or [beside it](#cutting-a-release-beside-develop) when `develop`
-has already moved on to a later release. Land the release-prep commit (`VERSION`, `pyproject.toml`, and a
-draft `CHANGELOG.md` entry) as a normal PR. On the cut date, land a final cut commit on `develop`
+has already moved on to a later release. `VERSION` and `pyproject.toml` were raised after the last
+release. Land the release-prep commit (a draft `CHANGELOG.md` entry) as a normal PR. On the cut date, land a final cut commit on `develop`
 that refreshes the changelog for every included operator-visible change and sets its heading to
 the current UTC date. Run the pipeline with the final cut commit checked out: the tag lands on it,
 and `release.sh` then moves `main` to the tagged commit with a fast-forward push. `main` keeps its
