@@ -1,7 +1,6 @@
-// Inline warnings for the Configuration view's high-consequence fields, split out of
-// configlogic.mjs (#2367). The form shows each before any preview round-trip; the host preview
-// (lib/pithead/39*-describe-change*.sh) names the same cost again before the operator confirms.
-// The pool text carries describe_change's P2POOL_FLAGS warning; the wallet texts its DEST messages.
+export const VIEW_KEY_REMOTE_WARNING =
+  "The remote node's operator can see this wallet's scan requests and their timing, and can hide or misreport payouts. Only use a node you run or fully trust.";
+
 export const FIELD_WARNINGS = {
   "p2pool.pool":
     "P2Pool sidechain changing — p2pool re-syncs the new sidechain and your PPLNS window resets (XvB shares reset too).",

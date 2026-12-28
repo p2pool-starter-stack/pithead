@@ -18,6 +18,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - Appliance reboot and clean power-off in the lean UI preview's Advanced > Maintenance section,
   with typed confirmation and host-side cooldowns (#2384).
 - Opt-in payout confirmation through a remote Monero node: `monero.view_key` with `monero.mode: remote` starts the view-only wallet against the configured node. The Privacy profile scans only through Tor, which cannot reach the private address that `monero.remote.host` needs, so `apply` refuses the combination there. Earnings names the reason when tracking is incomplete. Tari stays local-node only (#2866).
+- A view key set with a remote Monero node now shows one warning in `pithead apply`, the change preview and the Payouts setting: the node's operator sees scan requests and timing and can hide or misreport payouts (#4787).
 
 ### Fixed
 
