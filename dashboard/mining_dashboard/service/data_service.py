@@ -619,9 +619,6 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                     self.latest_data["rigforge_release"] = await asyncio.to_thread(
                         self.rigforge_update_checker.latest_release_cached, time.time()
                     )
-                    # The Pithead counterpart (#4016): raw {tag, url} of the latest Pithead
-                    # release, for appliance rigs' OS upgrade callouts. Same throttle/cache
-                    # contract; None when the check is disabled.
                     self.latest_data["pithead_release"] = await asyncio.to_thread(
                         self.update_checker.latest_release_cached, time.time()
                     )

@@ -136,7 +136,6 @@ def rigforge_update_for(worker, release):
 
 
 def appliance_update_for(worker, pithead_release):
-    """Pithead OS new-release callout for appliance rigs, or ``None``."""
     if not worker or not pithead_release:
         return None
     rigforge = worker.get("rigforge") or {}
