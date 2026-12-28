@@ -94,6 +94,22 @@ class MiningStoreMixin(PayoutAlertRetryMixin):
             self.logger.error(f"Payout Read Error: {e}")
             return []
 
+    def count_unattributed_payouts(self, chain: str) -> int:
+        if not self._payouts_have_wallet:
+            return 0
+        try:
+            with self._db_lock:
+                if not self._conn:
+                    return 0
+                row = self._conn.execute(
+                    "SELECT COUNT(*) FROM payouts WHERE chain = ? AND wallet_id = 'unknown'",
+                    (chain,),
+                ).fetchone()
+                return int(row[0]) if row else 0
+        except sqlite3.Error as e:
+            self.logger.error(f"Payout Unattributed Count Error: {e}")
+            return 0
+
     def get_payout_max_height(self, chain: str, wallet_id: str | None) -> int:
         if not wallet_id:
             return 0

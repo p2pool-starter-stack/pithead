@@ -15,6 +15,19 @@ test('EarningsCard shows the fallback when stats are down, the calculator when a
     assert.match(up, /id="whatif-hr"/);
 });
 
+test('EarningsCard notices older payouts stored but not shown (#4452)', () => {
+    const s = clone();
+    s.earnings.available = true;
+    s.earnings.confirmed = { enabled: true, count: 1, xmr_24h: 0, xmr_7d: 0, xmr_30d: 0, xmr_all: 0, xmr_yesterday: 0, partial: {}, unattributed_count: 2 };
+    const up = renderApp({ state: s });
+    assert.match(up, /2 older payouts stored from before payouts were tracked per wallet/);
+    assert.match(up, /can.t be proven to belong to this wallet/);
+    s.earnings.confirmed.unattributed_count = 0;
+    assert.doesNotMatch(renderApp({ state: s }), /older payout/);
+    s.earnings.confirmed.unattributed_count = 1;
+    assert.match(renderApp({ state: s }), /1 older payout stored from before/);
+});
+
 test('EarningsCard leads with solo time-to-block + per-block reward, day as avg (#117)', () => {
     // Merge-mining live: the honest solo headline is time-to-block and the whole per-block reward.
     const s = clone();

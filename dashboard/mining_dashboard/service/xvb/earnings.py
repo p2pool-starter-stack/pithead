@@ -110,7 +110,12 @@ def previous_local_day(now):
 
 
 def confirmed_payouts_summary(
-    payouts, now=None, divisor=ATOMIC_PER_XMR, unit="xmr", wallet_status=None
+    payouts,
+    now=None,
+    divisor=ATOMIC_PER_XMR,
+    unit="xmr",
+    wallet_status=None,
+    unattributed_count=0,
 ):
     """Roll confirmed on-chain payouts into running totals + a count (#381/#462/#787).
 
@@ -168,6 +173,7 @@ def confirmed_payouts_summary(
         # Oldest payout on record — where the history these windows are drawn from begins. 0 when
         # nothing is confirmed yet, which marks every running window partial.
         "since_ts": since_ts,
+        "unattributed_count": int(unattributed_count or 0),
         "partial": {w: since_ts <= 0 or since_ts > starts[w] for w in RUNNING_WINDOWS},
     }
     summary.update({f"{unit}_{w}": v / divisor for w, v in atomic.items()})

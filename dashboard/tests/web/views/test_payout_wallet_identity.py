@@ -70,6 +70,32 @@ def test_state_series_earnings_and_completeness_read_current_wallet_only(
         store.close()
 
 
+def test_build_state_counts_unattributed_payouts_without_showing_them(tmp_path, monkeypatch, _data):
+    from mining_dashboard.service import payout_identity
+    from mining_dashboard.service.storage_service import StateManager
+
+    monkeypatch.setattr(config, "PAYOUT_CONFIRM_ENABLED", True)
+    monkeypatch.setattr(config, "TARI_PAYOUT_CONFIRM_ENABLED", True)
+    store = StateManager(db_path=str(tmp_path / "unattributed.db"))
+    now = time.time()
+    try:
+        for chain in ("monero", "tari"):
+            wallet_id = _set_wallet(monkeypatch, payout_identity, chain, _WALLET_A)
+            store.add_payouts(chain, "unknown", [_payout("older-history", now - 40 * 86_400, 9)])
+            store.add_payouts(chain, wallet_id, [_payout("current", now - 60, 2)])
+
+        state = build_state(_data(), store, "all")
+
+        assert state["earnings"]["confirmed"]["unattributed_count"] == 1
+        assert state["earnings"]["tari_confirmed"]["unattributed_count"] == 1
+        assert state["earnings"]["confirmed"]["count"] == 1
+        assert state["earnings"]["confirmed"]["xmr_all"] == 2 / 1_000_000_000_000
+        assert state["earnings"]["tari_confirmed"]["count"] == 1
+        assert state["earnings"]["tari_confirmed"]["xtm_all"] == 2 / 1_000_000
+    finally:
+        store.close()
+
+
 def test_missing_current_identity_exposes_no_payout_history(tmp_path, monkeypatch, _data):
     from mining_dashboard.service import payout_identity
     from mining_dashboard.service.storage_service import StateManager

@@ -249,6 +249,12 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         ),
         xvb_day=xvb_current_tier_reward_day(metrics, state_mgr),
     )
+    if config.PAYOUT_CONFIRM_ENABLED:
+        earnings["confirmed"]["unattributed_count"] = state_mgr.count_unattributed_payouts("monero")
+    if config.TARI_PAYOUT_CONFIRM_ENABLED:
+        earnings["tari_confirmed"]["unattributed_count"] = state_mgr.count_unattributed_payouts(
+            "tari"
+        )
 
     # XvB honesty figures (#866/#872), computed once and shared by the earnings summary and the
     # tier calculator so the two can never disagree: the forecast win rate from XvB's own winners
