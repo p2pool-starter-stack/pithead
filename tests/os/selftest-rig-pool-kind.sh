@@ -63,18 +63,7 @@ for _ in $(seq 50); do
 done
 [ -f "$work/plain.port" ] && [ -f "$work/tls.port" ] || {
     echo "listeners did not start"
-    mkdir -p "$work/plant/spool"
-printf 'root-only-secret' >"$work/plant/secret"
-ln -s "$work/plant/secret" "$work/plant/spool/rig-warning.txt"
-printf '%s' "{\"pool\":\"127.0.0.1:$PLAIN_PORT\",\"worker\":\"shed-3\"}" >"$work/plant/spool/rig-request.json"
-rc=0
-consume_case "$work/plant" "$work/plant/spool" >"$work/plant/out.log" 2>&1 || rc=$?
-[ "$rc" = 0 ] && [ ! -e "$work/plant/spool/rig-warning.txt" ] && [ ! -L "$work/plant/spool/rig-warning.txt" ] &&
-    [ "$(cat "$work/plant/secret")" = "root-only-secret" ] &&
-    ok "a planted rig-warning.txt is removed before the dial: a reachable pool leaves no warning" ||
-    bad "planted rig-warning.txt survived a reachable submission"
-
-kill "$listeners" 2>/dev/null
+    kill "$listeners" 2>/dev/null
     exit 1
 }
 PLAIN_PORT=$(cat "$work/plain.port")
@@ -188,6 +177,32 @@ run_case oldshape "{\"pool\":\"127.0.0.1:$PLAIN_PORT\",\"worker\":\"shed-3\",\"s
     [ "$(jq -r 'has("tls") or has("paired") or has("tls_fingerprint")' "$work/oldshape/rig.json")" = "false" ] &&
     ok "an old rig.json submission still lands, with no new keys" ||
     bad "old rig.json submission"
+
+mkdir -p "$work/plant/spool"
+printf 'root-only-secret' >"$work/plant/secret"
+ln -s "$work/plant/secret" "$work/plant/spool/rig-warning.txt"
+read_warning() (
+    cd "$work/plant"
+    source "$ROOT/pithead" >/dev/null 2>&1
+    wizard_spool_read "$work/plant/spool" rig-warning.txt 2>/dev/null
+)
+out=$(read_warning) || true
+[ -z "$out" ] &&
+    ok "the host read refuses a planted rig-warning.txt symlink" ||
+    bad "the host read followed a planted rig-warning.txt symlink"
+printf '{"pool":"127.0.0.1:%s","worker":"shed-3"}' "$PLAIN_PORT" >"$work/plant/spool/rig-request.json"
+rc=0
+consume_case "$work/plant" "$work/plant/spool" >"$work/plant/out.log" 2>&1 || rc=$?
+[ "$rc" = 0 ] && [ ! -e "$work/plant/spool/rig-warning.txt" ] && [ ! -L "$work/plant/spool/rig-warning.txt" ] &&
+    [ "$(cat "$work/plant/secret")" = "root-only-secret" ] &&
+    ok "a planted rig-warning.txt is removed before the dial: a reachable pool leaves no warning" ||
+    bad "planted rig-warning.txt survived a reachable submission"
+
+mkdir -p "$work/plantdir/spool/rig-warning.txt"
+run_case plantdir '{"pool":"127.0.0.1:9","worker":"shed-3"}' 0
+grep -q "cannot reach a pool at 127.0.0.1:9" "$work/plantdir/spool/rig-warning.txt" 2>/dev/null &&
+    ok "a directory planted at rig-warning.txt cannot suppress the warning" ||
+    bad "a planted directory suppressed the warning"
 
 kill "$listeners" 2>/dev/null
 printf '%s passed, %s failed\n' "$pass" "$fail"
