@@ -89,11 +89,11 @@ stack_uninstall() {
     [ -n "$control_dir" ] || control_dir="$checkout_dir/data/control"
     # #2379 §1: the Tari view-key secret file — chmod 600, holds MINOTARI_WALLET_PASSWORD in the
     # clear — is fixed under ./data (33-render-env.sh), not a *_DIR key in .env.
-    local secret_file="$checkout_dir/data/tari-wallet-secret.env"
+    local secret_file="$checkout_dir/data/tari-wallet-secret.env" monero_secret_file="$checkout_dir/data/monero-view-key.secret"
 
     local kept_list derived_list unit down_out
     kept_list=$(printf '%s\n' "${kept_dirs[@]}" | sort -u | tr '\n' ' ')
-    derived_list=$(printf '%s\n' "${derived_dirs[@]}" "$secret_file" | sort -u | tr '\n' ' ')
+    derived_list=$(printf '%s\n' "${derived_dirs[@]}" "$secret_file" "$monero_secret_file" | sort -u | tr '\n' ' ')
 
     warn "DESTRUCTIVE: stops the stack and removes everything pithead put on this host. Deletes no data."
     log "Removed: containers, networks and images; the caddy_data/wallet_data/tari_wallet_db volumes; this checkout's control-runner units; the egress firewall rules and their pithead-egress.service boot unit and pithead-egress.timer check; the LAN-only source rule, its pithead-lan-guard.service boot unit, pithead-lan-hold.service and pithead-lan.timer check; .env, Caddyfile, build/tari/config.toml and .pithead-first-run-done in $checkout_dir, and: ${derived_list}"
@@ -129,7 +129,7 @@ stack_uninstall() {
     # stderr kept: the drain's timeout warning is the message for a request still in flight.
     CONTROL_DIR="$control_dir" provision_control_runner remove || true
     # The view-key secret goes first: nothing after it may leave a 0600 key behind.
-    rm -f "$secret_file"
+    rm -f "$secret_file" "$monero_secret_file"
     rm -f .env Caddyfile build/tari/config.toml .pithead-first-run-done
     local failed=0
     for d in "${derived_dirs[@]}"; do
@@ -342,16 +342,16 @@ firstboot_consume_rig() ( # <spool-dir>
         wizard_clear_submission_transaction "$spool" || return 1
         return 1
     fi
-    # The control token (#1836) survives a "Set up again" that keeps the role AND the worker name
-    # (#1318): the coordinator adopted THIS worker with THIS token. Any other change mints a new one.
-    local keep_tok=""
+    local keep_tok="" keep_id=""
+    keep_id=$(jq -r '.rig_id // ""' "$PWD/rig.json" 2>/dev/null)
     [ "$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)" = "${worker:-$(hostname)}" ] &&
         keep_tok=$(jq -r '.access_token // ""' "$PWD/rig.json" 2>/dev/null)
     if ! (
         umask 077
-        jq --arg w "${worker:-$(hostname)}" --arg t "$keep_tok" '{pool: .pool, worker: $w}
+        jq --arg w "${worker:-$(hostname)}" --arg t "$keep_tok" --arg i "$keep_id" '{pool: .pool, worker: $w}
         + (if (.stratum_password // "") == "" then {} else {stratum_password: .stratum_password} end)
-        + (if $t == "" then {} else {access_token: $t} end)' \
+        + (if $t == "" then {} else {access_token: $t} end)
+        + (if $i == "" then {} else {rig_id: $i} end)' \
             "$req" >"${snap%/*}/rig.json" 2>/dev/null && mv -fT "${snap%/*}/rig.json" "$PWD/rig.json"
     ); then
         rm -f "$spool/rig-request.json" "$PWD/rig.json"

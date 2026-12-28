@@ -191,3 +191,65 @@ assert_not_contains "no reboot WARN once the unit is enabled" "$(SYSTEMCTL_ENABL
 printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=false\n' >"$EB/.env"
 assert_contains "DIY opt-out: doctor claims only Tor-routed commands (#4709)" "$(eb_doctor)" "The container fence is off; only Tor-routed commands are claimed"
 printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"
+
+echo "== root caller reads the ruleset directly; a non-root caller keeps the sudo fallback (#4886) =="
+ER="$SANDBOX/egress-root"
+mkdir -p "$ER/bin"
+printf 'NETWORK_SUBNET=172.28.0.0/24\nTOR_EGRESS_FIREWALL=true\n' >"$ER/.env"
+cat >"$ER/bin/id" <<'EOF2'
+#!/usr/bin/env bash
+[ "$1" = -u ] && { echo "${FAKE_UID:-0}"; exit 0; }
+exec /usr/bin/id "$@"
+EOF2
+cat >"$ER/bin/sudo" <<EOF2
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"$ER/sudo.log"
+[ "\${SUDO_REFUSE:-0}" = 1 ] && exit 1
+while [ \$# -gt 0 ]; do case "\$1" in -n) shift ;; *) break ;; esac; done
+exec "\$@"
+EOF2
+cat >"$ER/bin/nft" <<EOF2
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"$ER/nft.log"
+case "\$*" in "list tables") exit 0 ;; esac
+exit 1
+EOF2
+chmod +x "$ER"/bin/*
+er_rc() {
+    local rc=0
+    : >"$ER/sudo.log"
+    : >"$ER/nft.log"
+    FAKE_UID="$1" SUDO_REFUSE="${2:-0}" PITHEAD_ENGINE=podman PATH="$ER/bin:$PATH" \
+        run_sourced "$ER" tor_egress_enforced >/dev/null 2>&1 || rc=$?
+    echo "$rc"
+}
+assert_eq "root: an absent table reads as not enforced (rc 1)" "$(er_rc 0)" "1"
+assert_eq "root: sudo is never invoked" "$(wc -c <"$ER/sudo.log" | tr -d ' ')" "0"
+assert_contains "root: nft is read directly" "$(cat "$ER/nft.log")" "list tables"
+assert_eq "non-root: an absent table still reads as not enforced (rc 1)" "$(er_rc 1000)" "1"
+assert_contains "non-root: the read goes through sudo -n" "$(cat "$ER/sudo.log")" "-n nft list tables"
+assert_eq "non-root: a sudo refusal is unreadable (rc 3), never absent" "$(er_rc 1000 1)" "3"
+
+EAL="$SANDBOX/egress-audit-boot"
+mkdir -p "$EAL/bin"
+printf '#!/usr/bin/env bash\nexec "$@"\n' >"$EAL/bin/sudo"
+printf '#!/usr/bin/env bash\necho Linux\n' >"$EAL/bin/uname"
+printf '#!/usr/bin/env bash\n[ "$1" = -f ] || exit 1\ncat >"%s/loaded.nft"\n' "$EAL" >"$EAL/bin/nft"
+chmod +x "$EAL"/bin/*
+printf 'role\tdestination\ttoday\ttarget\troute\tenforcer\ttest\nappliance\tpublished node ports\tlan\tlan\tlan\tnone\tnone\nrig\tpool\tallow\tallow\thost\tnone\tnone\n' >"$EAL/map.tsv"
+eal_boot() {
+    rm -f "$EAL/loaded.nft" "$EAL/state"
+    PATH="$EAL/bin:$PATH" PITHEAD_EGRESS_AUDIT_SLICE="$ROOT/lib/pithead/02f-host-egress-audit.sh" \
+        PITHEAD_EGRESS_AUDIT_MAP="$EAL/map.tsv" PITHEAD_EGRESS_AUDIT_STATE="$EAL/state" \
+        PITHEAD_MACHINE_ROLE_FILE="$1" bash "$ROOT/os/overlay/pithead-egress-audit" 2>&1
+    cat "$EAL/loaded.nft" 2>/dev/null
+}
+printf 'rig\n' >"$EAL/role-rig"
+printf 'pithead\n' >"$EAL/role-pithead"
+out=$(eal_boot "$EAL/role-rig")
+assert_contains "a rig boot loads the audit table" "$out" "Log-only host egress audit table loaded"
+assert_not_contains "a rig boot renders the rig rows, which this test map gives no LAN route" "$out" 'comment "lan"'
+out=$(eal_boot "$EAL/role-pithead")
+assert_contains "a coordinator boot loads the appliance rows, with their LAN route" "$out" 'comment "lan"'
+out=$(eal_boot "$EAL/no-role")
+assert_contains "a boot before the wizard writes a role loads the appliance rows" "$out" 'comment "lan"'
