@@ -53,7 +53,23 @@ netwatch_verdict_row() {
 }
 
 _netwatch_unexpected_summary() {
-    sed -n -E 's/^  ([^ ]+) ([^ ]+) -> ([^ :]+):([0-9]+)  x([0-9]+)  \[([^]]+)\]$/     netwatch unexpected: \1 src \2 dst \3 port \4 events \5 [\6]/p'
+    local htpdate_runs="${1:-0}" debian_ips="${2:-}"
+    awk -v runs="$htpdate_runs" -v debian="$debian_ips" '
+        BEGIN { n = split(debian, d, ","); for (i = 1; i <= n; i++) if (d[i] != "") known[d[i]] = 1 }
+        /^  [^ ]+ [^ ]+ -> [^ :]+:[0-9]+  x[0-9]+  \[[^]]+\]$/ {
+            split($0, f, /[ \t]+/); proto = f[2]; src = f[3];
+            split(f[5], dp, ":"); dst = dp[1]; port = dp[2];
+            sub(/^x/, "", f[6]); count = f[6]; rule = f[7];
+            sub(/^\[/, "", rule); sub(/\]$/, "", rule);
+            line = sprintf("     netwatch unexpected: %s src %s dst %s port %s events %s [%s]", proto, src, dst, port, count, rule);
+            if (dst in known) line = line " dst-host: www.debian.org";
+            if (port == 80 && rule == "CLEARNET-PLAINTEXT-HTTP-egress") {
+                if (runs > 0) line = line sprintf(" htpdate: %d firstboot journal run(s) in window", runs);
+                else line = line " htpdate: no firstboot journal run in window";
+            }
+            print line;
+        }
+    '
 }
 
 netwatch_window_start() {
@@ -115,7 +131,17 @@ netwatch_window_stop() {
     flows=$(NW_MODE=perimeter NW_RESOLVER_IP="$gw" NETWATCH_ENGINE="$engine" \
         bash "${NW_CLI:-$SCRIPT_DIR/../netwatch/netwatch.sh}" verify --out "$out" --config "$out/config.json" 2>&1) || rc=$?
     printf '%s\n' "$flows" | sed 's/^/     /'
-    [ "$rc" -eq 1 ] && printf '%s\n' "$flows" | _netwatch_unexpected_summary
+    if [ "$rc" -eq 1 ]; then
+        local started htpdate_runs debian_ips
+        started=$(sed -n 's/^NW_STARTED=//p' "$out/meta.env" 2>/dev/null | head -n 1)
+        htpdate_runs=0
+        if [ -n "$started" ]; then
+            htpdate_runs=$(_ssh "journalctl -u pithead-firstboot.service -u pithead-setup-again.service --since \"$started\" --no-pager -o cat 2>/dev/null" 2>/dev/null | grep -c 'Set time:' || true)
+            htpdate_runs=${htpdate_runs:-0}
+        fi
+        debian_ips=$(getent hosts www.debian.org 2>/dev/null | awk '{print $1}' | paste -sd, - || true)
+        printf '%s\n' "$flows" | _netwatch_unexpected_summary "$htpdate_runs" "$debian_ips"
+    fi
     seen=$(printf '%s\n' "$flows" | sed -n 's/^netwatch: \([0-9][0-9]*\) unique flows observed$/\1/p')
     bad=$(printf '%s\n' "$flows" | sed -n 's/^netwatch: \([0-9][0-9]*\) UNEXPECTED flow.*/\1/p')
     case "$rc" in

@@ -22,7 +22,13 @@ it_skip_leg() {
     skips="${skips:+$skips|}$1|$3"
     printf '  ! skipped leg %s (%s)\n' "$1" "$3"
 }
-_ssh() { cat "$work/ssh-out" 2>/dev/null; }
+_ssh() {
+    case "${1:-}" in
+    *journalctl*) printf 'Set time: 2026-01-01 00:00:01\nSet time: 2026-01-01 00:00:02\nSet time: 2026-01-01 00:00:03\nSet time: 2026-01-01 00:00:04\n' ;;
+    *) cat "$work/ssh-out" 2>/dev/null ;;
+    esac
+}
+getent() { printf '203.0.113.7 www.debian.org\n'; }
 plain() { sed $'s/\033\\[[0-9;]*m//g'; }
 ip=192.168.122.99
 SCRIPT_DIR="$HERE"
@@ -115,7 +121,9 @@ grep -qx 'NW_BOX_IP=192.168.122.99' "$meta" && ok "stop recorded the live guest 
 export NW_STUB_VERIFY=unexpected
 out=$(netwatch_window_start "u" 2>&1 && netwatch_window_stop "u" 2>&1 | plain)
 case "$out" in *"✗ netwatch u (non-required leg, #4988): 1 unexpected flow(s) among 3 recorded"*) ok ;; *) bad "the unexpected-flow window row is wrong: $out" ;; esac
-case "$out" in *"netwatch unexpected: tcp src 192.168.122.99 dst 203.0.113.7 port 80 events 18 [CLEARNET-PLAINTEXT-HTTP-egress]"*) ok ;; *) bad "the unexpected-flow summary lost the flow's protocol, port or event count: $out" ;; esac
+case "$out" in *"netwatch unexpected: tcp src 192.168.122.99 dst 203.0.113.7 port 80 events 18 [CLEARNET-PLAINTEXT-HTTP-egress] dst-host: www.debian.org htpdate: 4 firstboot journal run(s) in window"*) ok ;; *) bad "the unexpected-flow summary lost the flow's protocol, port, event count, destination host or htpdate evidence: $out" ;; esac
+redacted=$(printf '%s\n' "$out" | sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/<ipv4>/g')
+case "$redacted" in *"netwatch unexpected: tcp src <ipv4> dst <ipv4> port 80 events 18 [CLEARNET-PLAINTEXT-HTTP-egress] dst-host: www.debian.org htpdate: 4 firstboot journal run(s) in window"*) ok ;; *) bad "the unexpected-flow summary does not name the flow after address redaction: $redacted" ;; esac
 export NW_STUB_VERIFY=dead
 out=$(netwatch_window_start "d" 2>&1 && netwatch_window_stop "d" 2>&1 | plain)
 case "$out" in *"DEAD CAPTURE — no flows at all were recorded"*) ok ;; *) bad "the dead-capture window row is wrong: $out" ;; esac
