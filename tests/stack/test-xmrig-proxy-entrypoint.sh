@@ -66,6 +66,12 @@ echo $$ >"$RL_STATE/pidfile"
 ) &
 while :; do sleep 0.1; done
 STUB
+cat >"$RL_BIN/exitcode" <<'STUB'
+#!/bin/sh
+trap 'exit "$RL_EXITCODE"' TERM
+echo $$ >"$RL_STATE/pidfile"
+while :; do sleep 0.1; done
+STUB
 cat >"$RL_BIN/ticks" <<'STUB'
 #!/bin/sh
 echo $$ >"$RL_STATE/pidfile"
@@ -83,7 +89,7 @@ tail -n +2 "$RL_NOW" >"$RL_NOW.next"
 mv "$RL_NOW.next" "$RL_NOW"
 echo "$now"
 STUB
-chmod +x "$RL_BIN/emit" "$RL_BIN/pairs" "$RL_BIN/drain" "$RL_BIN/ticks" "$RL_CLOCK/date"
+chmod +x "$RL_BIN/emit" "$RL_BIN/pairs" "$RL_BIN/drain" "$RL_BIN/exitcode" "$RL_BIN/ticks" "$RL_CLOCK/date"
 rl_shown() {
     local line shown=""
     while IFS= read -r line; do
@@ -98,7 +104,7 @@ rl_shown() {
     done
     printf '%s' "${shown# }"
 }
-rl_once="" rl_other="" rl_hidden="" rl_err="" rl_tail="" rl_rc="" rl_term="" rl_again="" rl_drain="" rl_many="" rl_pipe=""
+rl_once="" rl_other="" rl_hidden="" rl_err="" rl_tail="" rl_rc="" rl_term="" rl_again="" rl_drain="" rl_many="" rl_pipe="" rl_exitcode=""
 rl_esc=$(printf '\033')
 for svc in p2pool xmrig-proxy; do
     cp "$RL_BIN/emit" "$RL_BIN/$svc"
@@ -169,6 +175,20 @@ NOTICE  ${rl_esc}[0;36m2026-12-12 10:00:01.0000${rl_esc}[0m ${rl_esc}[0;90mP2Poo
     wait "$rl_pid" 2>/dev/null
     rl_many="$rl_many $svc:$?:$(cat "$RL_RUN/terms" 2>/dev/null)"
     rm -f "$RL_RUN/pidfile"
+    cp "$RL_BIN/exitcode" "$RL_BIN/$svc"
+    for rl_code in 255 127 200; do
+        rm -f "$RL_RUN/pidfile"
+        PATH="$RL_BIN:$PATH" ENTRYPOINT_RUN_DIR="$RL_RUN" RL_STATE="$RL_RUN" RL_EXITCODE="$rl_code" "$rl_sh" "$ROOT/build/$svc/entrypoint.sh" >/dev/null 2>&1 &
+        rl_pid=$!
+        for _ in $(seq 1 50); do
+            [ -s "$RL_RUN/pidfile" ] && break
+            sleep 0.1
+        done
+        kill -TERM "$rl_pid" 2>/dev/null
+        wait "$rl_pid" 2>/dev/null
+        rl_exitcode="$rl_exitcode $svc:$rl_code:$?"
+    done
+    rm -f "$RL_RUN/pidfile"
     cp "$RL_BIN/ticks" "$RL_BIN/$svc"
     PATH="$RL_BIN:$PATH" ENTRYPOINT_RUN_DIR="$RL_RUN" RL_STATE="$RL_RUN" "$rl_sh" "$ROOT/build/$svc/entrypoint.sh" >/dev/null 2>&1 &
     rl_pid=$!
@@ -194,3 +214,4 @@ assert_eq "the proc link names the daemon and TERM to the wrapper reaches it" "$
 assert_eq "a second stop signal during the drain keeps waiting and exits with the daemon's status" "${rl_drain# }" "p2pool:yes:5:1 xmrig-proxy:yes:5:1"
 assert_eq "a dead filter breaks the daemon's next write instead of blocking it" "${rl_pipe# }" "p2pool:141 xmrig-proxy:141"
 assert_eq "five stop signals while the daemon is still stopping are all forwarded and end with its status" "${rl_many# }" "p2pool:5:5 xmrig-proxy:5:5"
+assert_eq "a daemon that exits 255 or 127 on TERM keeps its status, and one that exits 200 keeps it after the daemon is seen gone" "${rl_exitcode# }" "p2pool:255:255 p2pool:127:127 p2pool:200:200 xmrig-proxy:255:255 xmrig-proxy:127:127 xmrig-proxy:200:200"
