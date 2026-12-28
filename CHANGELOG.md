@@ -18,6 +18,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   that 2.0.5 kept mining: mining stops until you set the private IP address. The update is not rolled
   back, and the console, `status`, `doctor` and the dashboard give the reason. `setup`, `apply` and
   dashboard changes refuse such an address for both nodes (#4710).
+- The appliance's Docker Compose moves to v5.8.0, still with containerd v2.4.4.
 
 ### Fixed
 
@@ -25,9 +26,21 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   routine health-check events no longer fill it (#4884); the egress check no longer calls `sudo`
   when it already runs as root (#4886); and the miner-recovery guard re-reads the proxy through
   `podman exec` about every two minutes, not every 30 seconds, while the miner is connected (#4885).
+- On an appliance with the log-only host egress audit table not loaded, `pithead doctor` now says to
+  restart the machine, and `./pithead up` loads the table from the egress map in the image when the
+  install directory has none (#4955).
 - The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
 - The support bundle and the dashboard's service logs now also hide what follows `NAME=` when the name ends in an upper-case credential word, as in `MINOTARI_WALLET_VIEW_PRIVATE_KEY=…` or `MONERO_RPC_PASSWORD=…` (#4888).
 - The appliance no longer stays down when the rebuild of a damaged container image store is interrupted: the store is moved aside before it is deleted, and a store that is missing layer directories is rebuilt too (#5026).
+
+### Security
+
+- The apply preview and the console change list no longer print the old or new value of the proxy control
+  token, the Tari explorer URL, or a key that has no description of its own and is named for a token,
+  password, secret, auth, key, credential or cookie; they report that it changed. The worker API auth mode
+  is printed only when both values are known modes. The dashboard's review dialog and the USB-stick
+  configuration screen no longer show the Tari explorer URL or the worker API auth value, and the USB-stick
+  screen no longer shows a per-rig `api_token` (#4848).
 
 ## [2.0.5] - 2027-01-04
 

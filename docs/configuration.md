@@ -163,7 +163,8 @@ which the host re-checks against the staged file. These are typo protection and 
 friction, not a second identity — a signed-in session that can set a field can also fill the
 confirm box. The Telegram approval that once sat here was removed in #2076. The preview shows full
 old and new non-secret values, while credentials and capability URLs stay masked and never echo
-back after commit. No setting is refused from the dashboard (#2367); `config_version` is the
+back after commit. The Tari explorer URL, and a worker API auth value other than `none`, `name` or
+`token`, are named as changed without the value. No setting is refused from the dashboard (#2367); `config_version` is the
 read-only exception, hidden from the panel. The high-consequence ones
 warn in the form and name their cost again in the host preview before you confirm: the dashboard
 password; the Telegram bot token, chat id and Healthchecks ping URL, where a wrong value stops
