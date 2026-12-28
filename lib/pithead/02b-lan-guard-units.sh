@@ -77,10 +77,14 @@ remove_lan_guard_check_units() {
     [ -e "$unit_dir/$LAN_GUARD_CHECK_SERVICE" ] || [ -e "$unit_dir/$LAN_GUARD_CHECK_TIMER" ] || return 0
     if [ -e "$unit_dir/$LAN_GUARD_CHECK_SERVICE" ] &&
         [ "$(control_units_owner_dir "$LAN_GUARD_CHECK_SERVICE" lan-guard-check)" != "$(pwd -P)" ]; then return 0; fi
-    sudo systemctl disable --now "$LAN_GUARD_CHECK_TIMER" >/dev/null 2>&1 || rc=1
+    sudo systemctl disable --now "$LAN_GUARD_CHECK_TIMER" >/dev/null 2>&1 || [ ! -e "$unit_dir/$LAN_GUARD_CHECK_TIMER" ] || rc=1
+    clear_systemd_unit_state "$LAN_GUARD_CHECK_TIMER" || rc=1
+    clear_systemd_unit_state "$LAN_GUARD_CHECK_SERVICE" wait || rc=1
+    [ "$rc" = 0 ] || return "$rc"
     sudo rm -f "$unit_dir/$LAN_GUARD_CHECK_TIMER" "$unit_dir/$LAN_GUARD_CHECK_SERVICE" || rc=1
     sudo systemctl daemon-reload >/dev/null 2>&1 || rc=1
     [ ! -e "$unit_dir/$LAN_GUARD_CHECK_TIMER" ] && [ ! -e "$unit_dir/$LAN_GUARD_CHECK_SERVICE" ] || rc=1
+    removed_systemd_units_absent "$LAN_GUARD_CHECK_TIMER" "$LAN_GUARD_CHECK_SERVICE" || rc=1
     return "$rc"
 }
 
@@ -216,7 +220,7 @@ lan_guard_wants_clear() {
 }
 
 delete_lan_guard_boot_units() {
-    local unit_dir lg_unit lg_kept lg_gone=() rc=0
+    local unit_dir lg_unit lg_kept lg_gone=() lg_removed=0 rc=0
     unit_dir=$(control_unit_dir)
     for lg_unit in "$LAN_GUARD_HOLD_UNIT" "$LAN_GUARD_BOOT_UNIT"; do
         if [ -e "$unit_dir/$lg_unit" ]; then
@@ -224,14 +228,22 @@ delete_lan_guard_boot_units() {
             boot_unit_kept "$unit_dir/$lg_unit" || lg_kept=$?
             [ "$lg_kept" != 2 ] || rc=1
             [ "$lg_kept" = 1 ] || continue
-            sudo systemctl disable "$lg_unit" >/dev/null 2>&1 || rc=1
+            if ! sudo systemctl disable "$lg_unit" >/dev/null 2>&1 ||
+                ! clear_systemd_unit_state "$lg_unit"; then
+                rc=1
+                continue
+            fi
             sudo rm -f "$unit_dir/$lg_unit" || rc=1
             [ ! -e "$unit_dir/$lg_unit" ] || rc=1
+            lg_removed=1
         fi
         lg_gone+=("$lg_unit")
     done
     [ "${#lg_gone[@]}" != 0 ] || return "$rc"
-    sudo systemctl daemon-reload >/dev/null 2>&1 || rc=1
+    if [ "$lg_removed" != 0 ]; then
+        sudo systemctl daemon-reload >/dev/null 2>&1 || rc=1
+        removed_systemd_units_absent "${lg_gone[@]}" || rc=1
+    fi
     lan_guard_wants_clear "${lg_gone[@]}" || rc=1
     return "$rc"
 }

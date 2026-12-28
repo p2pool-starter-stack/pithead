@@ -25,14 +25,25 @@ control_units_owner_dir() {
     resolve_owner_path "$owner_dir"
 }
 
+path_pair_is_ours() {
+    local unit_dir watched
+    unit_dir=$(control_unit_dir)
+    if [ -e "$unit_dir/$1.service" ]; then
+        [ "$(control_units_owner_dir "$1.service" "$2")" = "$(pwd -P)" ]
+        return
+    fi
+    watched=$(sed -n 's|^PathExistsGlob=\(/.*\)/requests/\*\.json$|\1|p' "$unit_dir/$1.path" 2>/dev/null | head -n 1)
+    [ ! -d "$watched" ] || [ "$watched" -ef "$PWD/data/control" ]
+}
+
 control_runner_wait_idle() {
-    local waited=0 max_wait=30 cdir="${CONTROL_DIR:-$PWD/data/control}" own_claim=""
-    # A dashboard commit runs a child `pithead apply -y` while its parent runner still holds the
-    # claim; waiting on that one would wait on itself (control_run_pending exports its pid).
+    local waited=0 max_wait=30 cdir="${CONTROL_DIR:-$PWD/data/control}" own_claim="" outcome
+    outcome="re-provisioning the runner anyway. The request keeps running and writes its result when it finishes."
+    [ "${1:-}" != remove ] || outcome="stopping it and removing the runner. The request may leave no result."
     [ -n "${PITHEAD_CONTROL_RUNNER_PID:-}" ] && own_claim="$cdir/.claim.$PITHEAD_CONTROL_RUNNER_PID"
     while compgen -G "$cdir/.claim.*" | grep -Fvxq "$own_claim"; do
         if [ "$waited" -ge "$max_wait" ]; then
-            warn "Timed out after ${max_wait}s waiting for an in-flight control request to finish — re-provisioning the runner anyway. The request keeps running and writes its result when it finishes."
+            warn "Timed out after ${max_wait}s waiting for an in-flight control request to finish — $outcome"
             return 0
         fi
         sleep 1
@@ -68,36 +79,33 @@ provision_control_runner() {
     case "$unit_dir" in /run/*) enable_args=(enable --runtime --now) ;; esac
     if [ "${1:-}" = remove ]; then
         if [ -e "$unit_dir/pithead-control.path" ] || [ -e "$unit_dir/pithead-control.service" ]; then
-            # The unit names are box-global but a box can hold several checkouts (release bench:
-            # live stack + e2e harness + bundle-smoke tmp dirs). Only remove units whose ExecStart
-            # points at THIS checkout — deleting a sibling's runner strands its dashboard control
-            # requests unprocessed (the editor hangs at "Previewing…" until that stack's next
-            # apply/upgrade reinstalls the units).
-            # Ownership compares PHYSICAL paths: one checkout has two spellings — the `current`
-            # symlink and the versioned dir it points at (production units carry the versioned
-            # spelling). A literal $PWD compare would call our own unit foreign and never remove
-            # it. If the unit's dir is gone, resolve the deepest existing ancestor and keep the
-            # rest verbatim; an unparseable ExecStart is foreign (fail safe, leave it alone).
-            if [ -e "$unit_dir/pithead-control.service" ]; then
-                local owner_dir
-                owner_dir=$(control_units_owner_dir)
-                if [ -z "$owner_dir" ] || [ "$owner_dir" != "$(pwd -P)" ]; then
-                    log "Leaving the dashboard control runner units alone — they belong to another checkout."
-                    return 0
-                fi
+            if ! path_pair_is_ours pithead-control control-run-pending; then
+                log "Leaving the dashboard control runner units alone — they belong to another checkout."
+                return 0
             fi
             log "Removing the dashboard control runner units..."
-            # Stop the trigger FIRST (#2363) — no new claim can start once .path is down — then
-            # wait for one already in flight, and only then take the units away.
-            # The mutation window covers the drain and the removal; apply/uninstall already hold
-            # it, so this is a counted no-op for them. The runner itself never takes it.
+            local rc=0 unit
             mutation_lock_acquire apply
             sudo systemctl stop pithead-control.path >/dev/null 2>&1 || true
-            control_runner_wait_idle
-            sudo systemctl disable --now pithead-control.path >/dev/null 2>&1 || true
-            sudo rm -f "$unit_dir/pithead-control.path" "$unit_dir/pithead-control.service"
-            sudo systemctl daemon-reload
+            control_runner_wait_idle remove
+            sudo systemctl disable --now pithead-control.path >/dev/null 2>&1 ||
+                [ ! -e "$unit_dir/pithead-control.path" ] || rc=1
+            for unit in pithead-control.path pithead-control.service; do
+                clear_systemd_unit_state "$unit" || rc=1
+            done
+            if [ "$rc" = 0 ]; then
+                if ! sudo rm -f "$unit_dir/pithead-control.path" "$unit_dir/pithead-control.service" ||
+                    [ -e "$unit_dir/pithead-control.path" ] || [ -e "$unit_dir/pithead-control.service" ] ||
+                    ! sudo systemctl daemon-reload >/dev/null 2>&1 ||
+                    ! removed_systemd_units_absent pithead-control.path pithead-control.service; then
+                    rc=1
+                fi
+            fi
             mutation_lock_release
+            if [ "$rc" != 0 ]; then
+                warn "control-runner:removal-incomplete — pithead-control.path or pithead-control.service could not be stopped, cleared and removed."
+                return 1
+            fi
         fi
         return 0
     fi

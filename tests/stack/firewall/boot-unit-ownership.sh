@@ -90,9 +90,14 @@ un_out=$(
     docker() { echo "docker $*"; }
     stack_uninstall -y 2>&1
 )
-assert_contains "uninstall stops on a unit whose owner it cannot read" "$un_out" "uninstall stopped: pithead-egress.service"
-assert_not_contains "...before it stops the stack" "$un_out" "docker compose down"
+assert_contains "uninstall stops on a unit whose owner it cannot read" "$un_out" "Uninstall stopped before removing .env"
+assert_eq "...leaving the unit" "$([ -e "$EB_UNIT" ] && echo present)" "present"
 assert_eq "...and keeps .env for the retry" "$([ -e "$EB/.env" ] && echo present)" "present"
+printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=false\n' >"$EB/.env"
+eb_rc=0
+eb_run apply_tor_egress_firewall >/dev/null 2>&1 || eb_rc=$?
+assert_eq "an opt-out that cannot read the unit's owner fails and keeps the unit" "$eb_rc $([ -e "$EB_UNIT" ] && echo present)" "1 present"
+printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"
 rm -f "$EB/bin/cat"
 printf '# pithead-owner=%s\n' "$EB/priv/live" >"$EB_UNIT"
 printf '#!/usr/bin/env bash\ncase "$*" in *"test -d"*) exit 1 ;; esac\nexec "$@"\n' >"$EB/bin/sudo"
@@ -108,7 +113,7 @@ printf '#!/usr/bin/env bash\n[ "$1" = rm ] && exit 1\nexec "$@"\n' >"$EB/bin/sud
 printf '[Unit]\n' >"$EB_UNIT"
 eb_rc=0
 eb_out=$(eb_run remove_tor_egress_boot_unit 2>&1) || eb_rc=$?
-assert_eq "a deletion that fails is reported, not swallowed" "$eb_rc $(grep -c 'egress-boot:unit-left' <<<"$eb_out")" "1 1"
+assert_eq "a deletion that fails is reported, not swallowed" "$eb_rc $(grep -c 'egress-boot:removal-incomplete' <<<"$eb_out")" "1 1"
 printf '#!/usr/bin/env bash\nexec "$@"\n' >"$EB/bin/sudo"
 printf '[Unit]\nDescription=installed by an earlier release\n' >"$EB_UNIT"
 eb_run remove_tor_egress_boot_unit >/dev/null 2>&1

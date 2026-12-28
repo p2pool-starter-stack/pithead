@@ -117,6 +117,12 @@ for lg_f in "$LG_UNIT" "$LG_HOLD"; do
     LG_WANTS=$'pithead-lan-guard.service\npithead-lan-hold.service' lg remove_lan_guard_boot_unit >/dev/null || lg_rc=$?
     assert_eq "keeping a sibling's ${lg_f##*/} does not hide a stale want on the unit removed beside it" \
         "$lg_rc $(cd "$LGD/units" && ls pithead-lan-guard.service pithead-lan-hold.service 2>/dev/null)" "1 ${lg_f##*/}"
+    LG_LIVE=1 lg apply_lan_guard >/dev/null
+    lg_own "$lg_f" "$LGD/sibling"
+    lg_rc=0
+    lg "systemctl() { [ \"\$1\" != list-units ] || { shift 4; printf '%s\n' \"\$@\" | grep -xF '${lg_f##*/}' | sed 's/\$/ loaded active exited/' || :; }; }; remove_lan_guard_boot_unit" >/dev/null || lg_rc=$?
+    assert_eq "...and its live ${lg_f##*/} record is not a leftover of the removal" \
+        "$lg_rc $(cd "$LGD/units" && ls pithead-lan-guard.service pithead-lan-hold.service 2>/dev/null)" "0 ${lg_f##*/}"
 done
 LG_LIVE=1 lg apply_lan_guard >/dev/null
 lg_own "$LG_UNIT" "$LGD/sibling"
