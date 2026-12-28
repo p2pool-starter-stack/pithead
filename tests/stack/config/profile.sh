@@ -3,13 +3,19 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
 WORK=$(mktemp -d "${TMPDIR:?}/pithead-profiles.XXXXXX")
 export PITHEAD_CONFIG_FILE="$WORK/config.json" PITHEAD_ENV_FILE="$WORK/.env"
+# shellcheck source=/dev/null
 source "$ROOT/pithead"
 cd "$WORK"
 cp "$ROOT/VERSION" VERSION
+# shellcheck disable=SC2034
 WALLET_RPC_PASSWORD=fixture TARI_WALLET_PASSWORD=fixture PROXY_AUTH_TOKEN=fixture
+# shellcheck disable=SC2034
 PITHEAD_DRY_RUN=1
+# shellcheck disable=SC2034
 PITHEAD_ENV_DRYRUN="$ENV_FILE"
+# shellcheck disable=SC2034
 MONERO_ONION=fixture TARI_ONION=fixture P2POOL_ONION=fixture DASHBOARD_ONION=""
+# shellcheck disable=SC2034
 DASHBOARD_ONION_CLIENT_PUBKEY="" DASHBOARD_ONION_CLIENT_PRIVKEY="" HOST_IP=localhost
 read_render() {
     local key
