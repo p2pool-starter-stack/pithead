@@ -18,23 +18,28 @@ echo "$1" >>"$SYSTEMCTL_LOG"
 [ "$1" != show ] || { [ "$(grep -c show "$SYSTEMCTL_LOG")" -gt 1 ] && echo inactive || echo activating; }
 STUB
 printf '#!/bin/sh\nexit 0\n' >"$TMP/bin/sleep"
-chmod 755 "$TMP/bin/sudo" "$TMP/bin/systemctl" "$TMP/bin/sleep"
-export PATH="$TMP/bin:$PATH" SYSTEMCTL_LOG="$TMP/systemctl.log"
+printf '#!/bin/sh\necho "$3" >"$LOCK_LOG"\nshift 3\nexec "$@"\n' >"$TMP/bin/flock"
+chmod 755 "$TMP/bin/sudo" "$TMP/bin/systemctl" "$TMP/bin/sleep" "$TMP/bin/flock"
+export PATH="$TMP/bin:$PATH" SYSTEMCTL_LOG="$TMP/systemctl.log" LOCK_LOG="$TMP/lock.log"
 
-IT_MODE=local IT_REMOTE_DIR="$TMP"
+BOX="$TMP/pithead-v9.9.9"
+mkdir "$BOX"
+cp "$HERE/../../../pithead" "$BOX/pithead"
+ln -s pithead-v9.9.9 "$TMP/current"
+IT_MODE=local IT_REMOTE_DIR="$TMP/current"
 BASELINE_CONFIG='{"dashboard":{"auth":{"password":"baseline"},"control":{"enabled":false}}}'
 
 restore() {
     : >"$SYSTEMCTL_LOG"
-    echo '{"dashboard":{"auth":{"password":"temporary"}}}' >"$TMP/config.json"
-    echo caddy >"$TMP/Caddyfile"
-    chmod 664 "$TMP/Caddyfile"
+    echo '{"dashboard":{"auth":{"password":"temporary"}}}' >"$BOX/config.json"
+    echo caddy >"$BOX/Caddyfile"
+    chmod 664 "$BOX/Caddyfile"
     (
         APPLY_RC="$1" APPLIED="$2" MODE="$3"
         pithead() {
-            cp "$TMP/config.json" "$TMP/applied-from.json"
-            [ -z "$APPLIED" ] || printf '%s\n' "$APPLIED" >"$TMP/config.json"
-            chmod "$MODE" "$TMP/Caddyfile"
+            cp "$BOX/config.json" "$BOX/applied-from.json"
+            [ -z "$APPLIED" ] || printf '%s\n' "$APPLIED" >"$BOX/config.json"
+            chmod "$MODE" "$BOX/Caddyfile"
             return "$APPLY_RC"
         }
         wait_status_ok() { return 0; }
@@ -53,7 +58,9 @@ out="$(restore 0 "" 644)"
 assert_eq "a recovered baseline is accepted" "$out" "lost=0"
 assert_eq "the control path is stopped before the runner is polled to idle" \
     "$(tr '\n' ' ' <"$SYSTEMCTL_LOG")" "stop show show "
-assert_eq "apply reads the baseline config" "$(cat "$TMP/applied-from.json")" "$BASELINE_CONFIG"
+assert_eq "apply reads the baseline config" "$(cat "$BOX/applied-from.json")" "$BASELINE_CONFIG"
+assert_eq "the baseline is written under the stack's lock beside a versioned install" \
+    "$(cat "$LOCK_LOG")" "$(cd -P "$TMP" && pwd)/.pithead.lock"
 assert_contains "a failed baseline apply blocks later phases" "$(restore 1 "" 644)" "lost=1"
 assert_contains "a temporary login left in config.json blocks later phases" \
     "$(restore 0 '{"dashboard":{"auth":{"password":"temporary"}}}' 644)" "lost=1"

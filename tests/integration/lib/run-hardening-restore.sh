@@ -23,7 +23,8 @@ _hardening_restore_baseline() {
     HARDENING_BASELINE_LOST=1
     if ! _hardening_wait_control_idle; then
         it_fail "control runner idle before the baseline restore (#3418)" "pithead-control.service did not finish"
-    elif ! printf '%s\n' "$BASELINE_CONFIG" | rx 'flock -w 600 .pithead.lock tee config.json >/dev/null' --stdin; then
+    elif ! printf '%s\n' "$BASELINE_CONFIG" | rx 'cd -P . && lock="$(bash -c "source ./pithead >/dev/null 2>&1 && mutation_lock_path")" &&
+        flock -w 600 "$lock" tee config.json >/dev/null' --stdin; then
         it_fail "baseline config written under the mutation lock (#3418)" "lock busy or write failed"
     elif ! pithead apply -y >/dev/null 2>&1; then
         it_fail "baseline apply after the hardening phase (#3418)" "apply failed"

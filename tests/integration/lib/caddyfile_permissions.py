@@ -44,8 +44,19 @@ def drop_path(node, keys):
         del node[keys[0]]
 
 
-def restore_mode(path=Path("Caddyfile"), lock=Path(".pithead.lock")):
-    fd = os.open(lock, os.O_RDONLY | os.O_CREAT, 0o644)
+def lock_path():
+    result = subprocess.run(
+        ["/bin/bash", "-c", "cd -P . && source ./pithead >/dev/null 2>&1 && mutation_lock_path"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+    return Path(result.stdout)
+
+
+def restore_mode(path=Path("Caddyfile")):
+    fd = os.open(lock_path(), os.O_RDONLY | os.O_CREAT, 0o644)
     try:
         deadline = time.monotonic() + LOCK_WAIT
         while True:

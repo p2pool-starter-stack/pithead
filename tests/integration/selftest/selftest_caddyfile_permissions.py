@@ -3,6 +3,7 @@ import fcntl
 import io
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -12,6 +13,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 LIB = Path(__file__).resolve().parents[1] / "lib"
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(LIB))
 
 import access_log_retention  # noqa: E402
@@ -89,6 +91,7 @@ class ProbeControls(unittest.TestCase):
         output = io.StringIO()
         with (
             patch.object(probe, "Caddy", fake_client),
+            patch.object(probe, "lock_path", return_value=Path(".pithead.lock")),
             patch.object(access_log_retention.subprocess, "run", side_effect=stack.run),
             patch.object(probe.time, "sleep"),
             contextlib.redirect_stdout(output),
@@ -114,9 +117,15 @@ class ProbeControls(unittest.TestCase):
         self.assertEqual(output, "caddyfile-permissions: failed: GUI password commit must apply\n")
         self.assertEqual(self.mode(), 0o644)
 
-    def test_cleanup_waits_for_the_mutation_lock(self):
+    def test_cleanup_waits_for_the_stack_mutation_lock(self):
+        checkout = Path("pithead-v9.9.9")
+        checkout.mkdir()
+        shutil.copy(ROOT / "pithead", checkout / "pithead")
+        os.chdir(checkout)
+        self.assertEqual(probe.lock_path(), Path(self.work.name).resolve() / ".pithead.lock")
+        Path("Caddyfile").write_text("weakened")
         Path("Caddyfile").chmod(0o664)
-        holder = os.open(".pithead.lock", os.O_RDONLY | os.O_CREAT, 0o644)
+        holder = os.open("../.pithead.lock", os.O_RDONLY | os.O_CREAT, 0o644)
         fcntl.flock(holder, fcntl.LOCK_EX)
         try:
             with patch.object(probe, "LOCK_WAIT", 0), patch.object(probe.time, "sleep"):
