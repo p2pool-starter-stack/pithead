@@ -176,13 +176,17 @@ mkdir -p "$work/bin"
 cat >"$work/bin/podman" <<'STUB'
 #!/usr/bin/env bash
 case "$2:$4" in
+monerod:exit-code=*) echo "exit-code=${POWERCUT_STUB_EXIT:-0} running=$([ "${POWERCUT_STUB_MONEROD:-up}" = up ] && echo true || echo false)" ;;
 caddy:*Running*) [ "${POWERCUT_STUB_CADDY:-up}" = up ] && echo true || echo false ;;
 xmrig-proxy:*Running*) echo false ;;
 tari:*Running*) echo false ;;
 monerod:*Running*) [ "${POWERCUT_STUB_MONEROD:-up}" = up ] && echo true || echo false ;;
-*:*StartedAt.Unix*) date +%s ;;
-*:*ExitCode*) echo 0 ;;
---stream=false:*) echo "${POWERCUT_STUB_DIED-135}" ;;
+*:*StartedAt.Unix*) echo "${POWERCUT_STUB_STARTED:-$(date +%s)}" ;;
+--stream=false:*)
+    echo "${POWERCUT_STUB_DIED-135}"
+    exit "${POWERCUT_STUB_EVENTS_RC:-0}"
+    ;;
+*:*ExitCode*) echo "${POWERCUT_STUB_EXIT:-0}" ;;
 *) exit 1 ;;
 esac
 STUB
@@ -216,7 +220,7 @@ control() {
         info() { printf '%s\n' "$*"; }
         sleep() { command sleep 1; }
         _ssh() { bash -c "$1"; }
-        _monerod_height() { :; }
+        _monerod_height() { printf '%s' "${CONTROL_HEIGHT:-}"; }
         _powercut_evidence() { :; }
         _powercut_error_line() { :; }
         _powercut_control_apply() { return 0; }
@@ -236,9 +240,29 @@ case "$out" in *"REPRODUCED #2773"*"failed check: monerod did not return"*) ;; *
 out=$(control "monerod " up)
 case "$out" in *"REPRODUCED #2773"*"failed check: monerod did not answer get_info"*) ;; *) fail "a silent monerod is not a reproduction: $out" ;; esac
 
+export POWERCUT_STUB_STARTED POWERCUT_STUB_EXIT POWERCUT_STUB_EVENTS_RC
 for died in 78 ''; do
-    out=$(POWERCUT_STUB_DIED=$died control "monerod " down)
+    out=$(POWERCUT_STUB_STARTED=1 POWERCUT_STUB_EXIT=1 POWERCUT_STUB_DIED=$died control "monerod " down)
     case "$out" in *REPRODUCED*) fail "a monerod with died exit '$died' was reported as a reproduction: $out" ;; esac
+done
+out=$(POWERCUT_STUB_EXIT=1 POWERCUT_STUB_DIED='' control "monerod " down)
+case "$out" in *"REPRODUCED #2773"*"monerod exit code 1;"*) ;; *) fail "a monerod stopped in this boot without a died event lost its inspect exit code: $out" ;; esac
+out=$(POWERCUT_STUB_EXIT=1 POWERCUT_STUB_DIED='' control "monerod " up)
+case "$out" in *REPRODUCED*) fail "a running monerod's inspect exit code was taken as a crash: $out" ;; esac
+out=$(POWERCUT_STUB_DIED=1 POWERCUT_STUB_EVENTS_RC=125 control "monerod " up)
+case "$out" in *REPRODUCED*) fail "a failed event read was taken as a crash: $out" ;; esac
+out=$(CONTROL_HEIGHT=5 POWERCUT_STUB_DIED=$'0\n0\n0\n0' control "monerod " up)
+case "$out" in *REPRODUCED*) fail "a monerod that answers get_info was reported as a reproduction: $out" ;; esac
+case "$out" in *"not reproduced"*"exceeded the died-event bound"*"monerod died 4 times"*) ;; *) fail "the exceeded died-event bound is not reported: $out" ;; esac
+for read in _powercut_exit_code _powercut_died; do
+    out=$(
+        _ssh() {
+            echo 1
+            return 255
+        }
+        "$read"
+    )
+    [ "$out" = unreadable ] || fail "$read accepted the output of a failed connection: $out"
 done
 
 addr=$(printf '4%.0s' {1..95})
@@ -255,6 +279,11 @@ out=$(LOG="E Failed to open db\n$started_line\n" error_line)
 [ "$out" = 'E Failed to open db' ] || fail "the log-categories line hid the error line: $out"
 out=$(LOG="$started_line\n" error_line)
 [ -z "$out" ] || fail "the log-categories line was reported as an error: $out"
+stamp='2026-01-01 00:00:00.000'
+out=$(LOG="$stamp\tI 0 errors\n$stamp\tE Exception in main: Permission denied\n$stamp\tI 0 errors\n" error_line)
+[ "$out" = "$stamp"$'\tE Exception in main: Permission denied' ] || fail "the error-level line was not selected: $out"
+out=$(LOG="$stamp\tE Exception in main\nmv: cannot stat: failed\n" error_line)
+[ "$out" = 'mv: cannot stat: failed' ] || fail "a later entrypoint failure was not selected: $out"
 out=$(LOG_RC=1 LOG='Error: no such container\n' error_line)
 [ "$out" = 'monerod log unreadable' ] || fail "a failed log read is not reported as unreadable: $out"
 out=$(LOG='' error_line)
@@ -267,7 +296,7 @@ evidence_out=$(
     _monerod_evidence() { :; }
     _ssh() {
         case "$1" in
-        *'{{.ContainerExitCode}}"'*'| tail -n 1') printf '78\n' ;;
+        *_powercut_guest_started*) printf '78\n' ;;
         *State.Error*) printf 'state-error: %s %s\n' "$addr" "$secret" ;;
         *) echo 0 ;;
         esac
@@ -276,6 +305,14 @@ evidence_out=$(
 )
 case "$evidence_out" in *"$addr"* | *synthetic-pw*) fail "the power-cut evidence is not redacted: $evidence_out" ;; esac
 case "$evidence_out" in *'LAN-only guard (#2749)'*) ;; *) fail "the exit code did not come from the died event: $evidence_out" ;; esac
+
+evidence_out=$(
+    export POWERCUT_STUB_DIED='' POWERCUT_STUB_EXIT=78 POWERCUT_STUB_MONEROD=down
+    _monerod_evidence() { :; }
+    _ssh() { PATH="$work/bin:$PATH" bash -c "$1"; }
+    _powercut_evidence
+)
+case "$evidence_out" in *'inspect: exit-code=78 running=false'*'LAN-only guard (#2749)'*) ;; *) fail "the inspect exit code is missing from the evidence: $evidence_out" ;; esac
 
 out=$(
     _ssh() { PATH="$work/bin:$PATH" bash -c "$1"; }

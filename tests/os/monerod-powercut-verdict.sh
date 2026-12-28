@@ -67,7 +67,9 @@ powercut_control_verdict() {
         printf 'not reproduced with db-sync-mode=fast: %s of %s cuts recovered' "$total" "$total"
         return 0
     fi
-    if [[ "$check" = monerod* ]] && [[ "$code" =~ ^[0-9]+$ ]] && [ "$code" -ne 78 ]; then
+    if [[ "$check" = "monerod died "* ]]; then
+        printf 'not reproduced with db-sync-mode=fast: monerod answered get_info but exceeded the died-event bound after %s of %s cuts' "$failed_cuts" "$total"
+    elif [[ "$check" = monerod* ]] && [[ "$code" =~ ^[0-9]+$ ]] && [ "$code" -ne 78 ]; then
         printf 'REPRODUCED #2773 with db-sync-mode=fast: monerod failed after %s of %s cuts' "$failed_cuts" "$total"
     else
         printf 'not determined with db-sync-mode=fast: %s of %s cuts failed a check, and no #2773 crash was shown' "$failed_cuts" "$total"

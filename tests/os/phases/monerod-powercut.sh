@@ -31,20 +31,31 @@ n=$(date +%s); u=$(cut -d. -f1 /proc/uptime)
 printf "%s %s %s\n" "$p" "$n" "$((n - u))"' 2>/dev/null | tr -d '\r'
 }
 _powercut_died() {
-    _ssh 'b=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
-ev=$(podman events --stream=false --since "$b" --filter container=monerod --filter event=died --format "{{.Time}}" 2>/dev/null) || { echo unreadable; exit 0; }
-printf "%s\n" "$ev" | grep -c . || true' 2>/dev/null | tr -d '\r\n'
+    local count
+    count=$(_ssh 'b=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
+ev=$(podman events --stream=false --since "$b" --filter container=monerod --filter event=died --format "{{.Time}}" 2>/dev/null) || exit 1
+printf "%s\n" "$ev" | grep -c . || true' 2>/dev/null) || count=unreadable
+    printf '%s' "$count" | tr -d '\r\n'
 }
 _powercut_exit_code() {
     # shellcheck disable=SC2034
     local SSH_TIMEOUT=20
-    _ssh 'b=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
-podman events --stream=false --since "$b" --filter container=monerod --filter event=died --format "{{.ContainerExitCode}}" 2>/dev/null | tail -n 1' 2>/dev/null | tr -d '\r\n'
+    local code
+    code=$(_ssh "$(declare -f _powercut_guest_started)"'
+b=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
+ev=$(podman events --stream=false --since "$b" --filter container=monerod --filter event=died --format "{{.ContainerExitCode}}" 2>/dev/null) || exit 1
+if [ -n "$ev" ]; then
+    printf "%s\n" "$ev" | tail -n 1
+elif [ "$(podman inspect monerod --format "{{.State.Running}}" 2>/dev/null)" = false ] && [ "$(_powercut_guest_started monerod)" -ge "$b" ]; then
+    podman inspect monerod --format "{{.State.ExitCode}}" 2>/dev/null || exit 1
+fi' 2>/dev/null) || code=unreadable
+    printf '%s' "$code" | tr -d '\r\n'
 }
 _powercut_evidence() {
     _monerod_evidence
     printf '     --- monerod power-cut evidence (#4765) ---\n'
-    _ssh 'echo "state-error: $(podman inspect monerod --format "{{.State.Error}}" 2>&1)"
+    _ssh 'echo "inspect: $(podman inspect monerod --format "exit-code={{.State.ExitCode}} running={{.State.Running}}" 2>&1)"
+echo "state-error: $(podman inspect monerod --format "{{.State.Error}}" 2>&1)"
 echo "-- first died event of this boot --"
 b=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
 podman events --stream=false --since "$b" --filter container=monerod --filter event=died --format "{{.Time}} {{.Name}} exit={{.ContainerExitCode}}" 2>&1 | head -n 1
@@ -62,8 +73,10 @@ _powercut_error_line() {
         printf 'monerod log unreadable'
         return 0
     fi
-    printf '%s\n' "$log" | tr -d '\r' | grep -v 'New log categories' | grep -iE 'error|fail|refus|corrupt|mdb_' |
-        tail -n 1 | os_redact_addr | head -c 400
+    printf '%s\n' "$log" | tr -d '\r' | awk '
+/New log categories/ || /^[0-9-]+ [0-9:.]+[ \t]+[IDTV][ \t]/ { next }
+/^[0-9-]+ [0-9:.]+[ \t]+[EF][ \t]/ || tolower($0) ~ /error|fail|refus|corrupt|mdb_/ { last = $0 }
+END { if (last != "") print last }' | os_redact_addr | head -c 400
 }
 _powercut_cut() {
     local offset="$1" label="$2" fresh="${3:-1}" deadline line s="" n="" b="" t0 wait_s floor
