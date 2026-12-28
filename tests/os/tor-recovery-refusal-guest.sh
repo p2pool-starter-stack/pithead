@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Read-only Tor recovery refusal proof inside this job's provisioned guest.
 set -euo pipefail
 cd /data/pithead
 # shellcheck source=/dev/null
