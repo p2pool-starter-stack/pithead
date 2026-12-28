@@ -805,8 +805,9 @@ setting instead of keeping it, name it with a value of `null`. At boot:
 
 - If the staged file changes nothing — every setting it names already holds that value — the
   console says so and the boot carries on without stopping.
-- If it differs, the console prints every changed setting: the old value, the new value, and
-  for a password, token or RPC credential, that it changed — never what it changed to. Wallet
+- If it differs, the console prints every changed setting with its old and new value. For a
+  password, a token, an RPC credential, the Tari explorer URL (`tari.explorer_url`) and the
+  worker API auth setting (`workers.api_auth`), it prints only that the setting changed. Wallet
   addresses print in full; confirming the payout address is the point of the display.
 - The console then counts down 60 seconds. Pulling the stick during the countdown cancels the
   change, and the console says so — nothing is applied. On a machine with a keyboard attached,
