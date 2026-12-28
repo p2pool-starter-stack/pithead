@@ -338,10 +338,7 @@ def format_xvb(metrics, host_label=""):
     lines += [
         "A tier is raffle status, not an XMR payout — donated hashrate earns no P2Pool shares.",
         f"Routed to XvB: {format_hashrate(metrics.xvb_routed_1h)} (1h)",
-        # Credited averages are what XvB itself measures — the figures that actually set your tier
-        # (routed above is what we send; credited is what counts). Showing both explains the tier.
-        f"Credited by XvB: {format_hashrate(metrics.xvb_1h)} (1h) · "
-        f"{format_hashrate(metrics.xvb_24h)} (24h)",
+        f"Credited by XvB: {format_hashrate(metrics.xvb_1h)} (1h) · {format_hashrate(metrics.xvb_24h)} (24h)",
     ]
     # The share half of raffle eligibility (#158): no PPLNS share means XvB wins are skipped.
     if metrics.shares_in_window > 0:
