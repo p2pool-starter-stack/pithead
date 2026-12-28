@@ -72,7 +72,7 @@ verify)
         exit 2
         ;;
     unexpected)
-        printf 'netwatch: 3 unique flows observed\nnetwatch: 1 UNEXPECTED flow(s):\n'
+        printf 'netwatch: 3 unique flows observed\nnetwatch: 1 UNEXPECTED flow(s):\n  tcp 192.168.122.99 -> 203.0.113.7:80  x18  [CLEARNET-PLAINTEXT-HTTP-egress]\n'
         exit 1
         ;;
     dead)
@@ -115,6 +115,7 @@ grep -qx 'NW_BOX_IP=192.168.122.99' "$meta" && ok "stop recorded the live guest 
 export NW_STUB_VERIFY=unexpected
 out=$(netwatch_window_start "u" 2>&1 && netwatch_window_stop "u" 2>&1 | plain)
 case "$out" in *"✗ netwatch u (non-required leg, #4988): 1 unexpected flow(s) among 3 recorded"*) ok ;; *) bad "the unexpected-flow window row is wrong: $out" ;; esac
+case "$out" in *"netwatch unexpected: tcp src 192.168.122.99 dst 203.0.113.7 port 80 events 18 [CLEARNET-PLAINTEXT-HTTP-egress]"*) ok ;; *) bad "the unexpected-flow summary lost the flow's protocol, port or event count: $out" ;; esac
 export NW_STUB_VERIFY=dead
 out=$(netwatch_window_start "d" 2>&1 && netwatch_window_stop "d" 2>&1 | plain)
 case "$out" in *"DEAD CAPTURE — no flows at all were recorded"*) ok ;; *) bad "the dead-capture window row is wrong: $out" ;; esac

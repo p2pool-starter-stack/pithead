@@ -52,6 +52,10 @@ netwatch_verdict_row() {
     esac
 }
 
+_netwatch_unexpected_summary() {
+    sed -n -E 's/^  ([^ ]+) ([^ ]+) -> ([^ :]+):([0-9]+)  x([0-9]+)  \[([^]]+)\]$/     netwatch unexpected: \1 src \2 dst \3 port \4 events \5 [\6]/p'
+}
+
 netwatch_window_start() {
     local window="$1" engine out rc=0
     NW_WINDOW=""
@@ -111,6 +115,7 @@ netwatch_window_stop() {
     flows=$(NW_MODE=perimeter NW_RESOLVER_IP="$gw" NETWATCH_ENGINE="$engine" \
         bash "${NW_CLI:-$SCRIPT_DIR/../netwatch/netwatch.sh}" verify --out "$out" --config "$out/config.json" 2>&1) || rc=$?
     printf '%s\n' "$flows" | sed 's/^/     /'
+    [ "$rc" -eq 1 ] && printf '%s\n' "$flows" | _netwatch_unexpected_summary
     seen=$(printf '%s\n' "$flows" | sed -n 's/^netwatch: \([0-9][0-9]*\) unique flows observed$/\1/p')
     bad=$(printf '%s\n' "$flows" | sed -n 's/^netwatch: \([0-9][0-9]*\) UNEXPECTED flow.*/\1/p')
     case "$rc" in
