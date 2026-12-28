@@ -187,8 +187,10 @@ grep -q 'submit did not return 200.*"\$sbody" | os_redact_addr | cut' "$HERE/pha
 ) || fail "os_redact_addr_lines holds back a live line or leaks an address (exit $?)"
 grep -q '| os_redact_addr_lines' "$HERE/phases/image-upgrade.sh" ||
     fail "the image-upgrade guest stream is not redacted line by line"
-grep -q 'os_redact_addr | tail -c' "$HERE/phases/tor-heal.sh" &&
-    grep -q 'scrub <"$logfile" | tail -c' "$HERE/tor-heal-guest.sh" ||
-    fail "tor-heal output is cut by bytes before redaction"
+for _heal in tor-heal tor-heal-saturated; do
+    grep -q 'os_redact_addr | tail -c' "$HERE/phases/$_heal.sh" &&
+        grep -q 'scrub <"$logfile" | tail -c' "$HERE/$_heal-guest.sh" ||
+        fail "$_heal output is cut by bytes before redaction"
+done
 
 echo 'selftest-owner-payouts: PASS (overrides, no fallbacks, refusal on every run, no values echoed, no donor id, no stray wallet literal)'

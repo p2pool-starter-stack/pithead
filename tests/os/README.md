@@ -107,14 +107,25 @@ the test requires restored SOCKS egress, healthy Monero with outgoing peers, a c
 one reset and one recovery notification, and unchanged onion keys. The loopback alert sink stays reachable
 from the host-network dashboard throughout the outage.
 
-This case proves ordinary egress recovery, not saturated-history recovery. Tor repairs
-the synthetic all-abandoned history before healing observations in the failed KVM jobs
-tracked by bench-ci#2148. Saturation, sustained evidence, locking, onion-key verification
-and the persistent six-hour recovery cooldown remain covered by the host fixtures.
-The guest restores its original config and restarts Tor on exit without rewriting its
+This case proves ordinary egress recovery, not saturated-history recovery; the
+`tor-heal-saturated` phase below proves that. The guest restores its original config and restarts Tor on exit without rewriting its
 history. A recovery failure captures individual predicate readings, the host Tor-action
 audit and filtered healer logs before cleanup. Failures report the current stage,
 bounded command logs and the restoration result separately from the test result. No shared Tor is faulted.
+
+The opt-in `tor-heal-saturated` phase provisions its own local-node guest and poisons Tor's state
+file with a saturated circuit-build history (every build abandoned, no completed observation). Tor
+0.4.9 repairs such a history when it loads it and rewrites the file on every clean exit (#4122), so
+the guest disables Tor's network and re-writes the history until it survives three checks. With
+auto-heal off, 90 minutes must pass with no state backup and no applied NEWNYM, guard rotation or
+state reset; the guest writes the history again whenever Tor rewrites it, so this leg does not show
+that the history survives on its own. With auto-heal on, the
+saturation alert must arrive within 25 minutes; after two applied NEWNYM or guard-rotation results
+the guest stops Tor, writes the history again and requires the host state reset, a backup holding
+the saturated history, a new state that is not saturated, unchanged onion keys, a healthy Tor and
+one saturation alert and one reset notice. It takes about three and a half hours: submit it with
+`--timeout-minutes 240`. `selftest-tor-heal-saturated.sh` exercises its wrapper, verdicts, poison
+loop and restore without a guest.
 
 The opt-in `tor-heal-exhausted` phase provisions its own local-node guest and proves the
 ladder's rejected-NEWNYM rung: with no saturated history, a host-rejected NEWNYM must advance
@@ -690,7 +701,7 @@ the host's `/etc`.
   (#2443, needs a seeded chain) and `--xvb-routing-smoke` (#2444, its probe discards its own
   diagnostics, so the red is unreadable).
 
-`--keep` leaves the VM and disks for inspection; `--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|all`
+`--keep` leaves the VM and disks for inspection; `--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-saturated|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|all`
 scopes the run. A failed assertion is recorded and the run carries on, so one bench boot collects
 the whole battery; the run exits non-zero if anything failed. Standalone `all` means every phase
 except crossupdate, the realupgrade phases and the opt-in heal and re-dial phases, including image-upgrade, fault, reset and stack.
