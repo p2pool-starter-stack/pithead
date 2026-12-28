@@ -117,28 +117,6 @@ def confirmed_payouts_summary(
     wallet_status=None,
     unattributed_count=0,
 ):
-    """Roll confirmed on-chain payouts into running totals + a count (#381/#462/#787).
-
-    ``payouts`` is the stored-payout list (``storage.get_payouts(chain)``): each carries ``ts``
-    (unix seconds) and ``amount_atomic``. Sums are converted atomic→whole-unit at this edge only,
-    via ``divisor`` (piconero 1e12 for Monero, microTari 1e6 for Tari) with the amount keys prefixed
-    by ``unit`` (``xmr_*`` / ``xtm_*``). ``enabled`` is False when the feature is off
-    (``payouts is None``) — the UI then shows only the estimate; an empty list means "on, nothing
-    confirmed yet" (shows 0.000000).
-
-    Windows: ``24h``/``7d``/``30d`` are trailing spans from ``now``, ``yesterday`` is the previous
-    full local day (:func:`previous_local_day`), ``all`` is everything stored. The 30d window also
-    carries its payout **count** (``n_30d``, #808): for solo-merge-mined Tari a payout IS a found
-    block, so that count is the honest actual to hold against the expected block count. Only the
-    consumed window gets a count — the all-time count stays ``count``.
-
-    ``partial`` marks each running window whose span begins before the oldest payout on record
-    (``since_ts``) — the sum then covers only part of the window it is labelled with, so the UI
-    says so rather than presenting it as a full one. It is deliberately a *may be incomplete*
-    signal, not a *is incomplete* one: a wallet that genuinely earned nothing for six weeks reads
-    as partial too, because the payouts table alone cannot tell "no payout arrived" apart from
-    "we weren't watching yet". Over-warning is the safe direction — the figure is never claimed to
-    be complete when it might not be."""
     if payouts is None:
         return {"enabled": False}
     now = now if now is not None else time.time()
@@ -170,8 +148,6 @@ def confirmed_payouts_summary(
         "enabled": True,
         "count": len(payouts),
         "last_ts": max(stamps, default=0),
-        # Oldest payout on record — where the history these windows are drawn from begins. 0 when
-        # nothing is confirmed yet, which marks every running window partial.
         "since_ts": since_ts,
         "unattributed_count": int(unattributed_count or 0),
         "partial": {w: since_ts <= 0 or since_ts > starts[w] for w in RUNNING_WINDOWS},

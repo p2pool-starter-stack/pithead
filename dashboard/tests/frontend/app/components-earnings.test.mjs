@@ -29,7 +29,6 @@ test('EarningsCard notices older payouts stored but not shown (#4452)', () => {
 });
 
 test('EarningsCard leads with solo time-to-block + per-block reward, day as avg (#117)', () => {
-    // Merge-mining live: the honest solo headline is time-to-block and the whole per-block reward.
     const s = clone();
     s.earnings.available = true;
     s.earnings.tari_available = true;

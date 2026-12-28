@@ -256,9 +256,6 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
             "tari"
         )
 
-    # XvB honesty figures (#866/#872), computed once and shared by the earnings summary and the
-    # tier calculator so the two can never disagree: the forecast win rate from XvB's own winners
-    # file, and the measured fraction of the published reward this wallet's wins actually paid.
     xvb_wins_day = xvb_realized = None
     if metrics.xvb_enabled:
         xvb_tiers = state_mgr.get_tiers()
