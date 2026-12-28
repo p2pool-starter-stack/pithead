@@ -11,14 +11,21 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ## [Unreleased]
 
+### Changed
+
+- The appliance's Docker Compose moves to v5.8.0, still with containerd v2.4.4.
+
 ### Fixed
 
 - The appliance's Podman events go to a file (`events_logger = "file"`) instead of the journal, so
   routine health-check events no longer fill it (#4884); the egress check no longer calls `sudo`
   when it already runs as root (#4886); and the miner-recovery guard re-reads the proxy through
   `podman exec` about every two minutes, not every 30 seconds, while the miner is connected (#4885).
-- A second appliance on a network no longer announces `pithead.local`. Images start as `pithead-wizard.local`, probe the network and take the first free `-N` name, and a rig takes its worker name as its hostname and DHCP name after setup. The console, setup page and certificate show the name Avahi actually announces, and a rig's suggested worker name is `rig-` and six random hex characters (#4648).
+- On an appliance with the log-only host egress audit table not loaded, `pithead doctor` now says to
+  restart the machine, and `./pithead up` loads the table from the egress map in the image when the
+  install directory has none (#4955).
 - The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
+- A second appliance on a network no longer announces `pithead.local`. Images start as `pithead-wizard.local`, probe the network and take the first free `-N` name, and a rig takes its worker name as its hostname and DHCP name after setup. The console, setup page and certificate show the name Avahi actually announces, and a rig's suggested worker name is `rig-` and six random hex characters (#4648).
 - The support bundle and the dashboard's service logs now also hide what follows `NAME=` when the name ends in an upper-case credential word, as in `MINOTARI_WALLET_VIEW_PRIVATE_KEY=…` or `MONERO_RPC_PASSWORD=…` (#4888).
 - The appliance no longer stays down when the rebuild of a damaged container image store is interrupted: the store is moved aside before it is deleted, and a store that is missing layer directories is rebuilt too (#5026).
 
