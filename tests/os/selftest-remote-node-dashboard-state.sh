@@ -54,7 +54,7 @@ run_row 'DASHBOARD_PROXY_SECRET=planted' "$down"
     fail "the row did not pass with the guest's proxy secret: $(cat "$scratch/rows" "$scratch/diag")"
 [ "$(cat "$scratch/clock")" = 1000 ] || fail 'the row waited although the first answer was right'
 
-for case in "$down" '{"monero":{"health":{"level":"green","reasons":[]}}}'; do
+for case in "$down" "${down/red/green}" "${down/hostname no longer allowed/0 outgoing peers}"; do
     secret=DASHBOARD_PROXY_SECRET=planted
     code=200
     [ "$case" != "$down" ] || secret='' code=403
@@ -65,4 +65,4 @@ for case in "$down" '{"monero":{"health":{"level":"green","reasons":[]}}}'; do
     grep -qF "api-state-http=$code" "$scratch/diag" || fail "the diagnostics do not name HTTP $code: $(cat "$scratch/diag")"
     ! grep -qF planted "$scratch/diag" || fail 'the diagnostics print the proxy secret'
 done
-printf 'selftest-remote-node-dashboard-state: 3 cases passed\n'
+printf 'selftest-remote-node-dashboard-state: 4 cases passed\n'
