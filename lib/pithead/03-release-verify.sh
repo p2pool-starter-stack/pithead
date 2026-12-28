@@ -97,7 +97,7 @@ verify_release_images() {
 }
 
 dashboard_holds_miner() {
-    curl -fsS --max-time 3 "http://127.0.0.1:8000/api/state" 2>/dev/null | jq -e '.miner_held == true' >/dev/null 2>&1
+    dashboard_state 3 | jq -e '.miner_held == true' >/dev/null 2>&1
 }
 
 wait_services_healthy() {

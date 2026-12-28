@@ -275,15 +275,17 @@ appliance provisions, publishes dashboard credentials, and then runs ZERO contai
 battery legs report it and each waits up to 25 minutes (#2043). `build-image.sh` refuses such a
 build; publish the seven images to a registry the builder and the guest can both reach first.
 
-**A dev image ships the last release's compose file, not the tree's.** Every `image:` in
-`docker-compose.yml` is pinned by `STACK_VERSION`, and the appliance derives that from its baked
-`VERSION`, so a tree ahead of that release would bake a compose file that assumes image content
-the pinned tags predate — once a healthcheck script the published image did not carry, and a
-container that stayed unhealthy for good (#1098). `os/build-image.sh` therefore stages
-`docker-compose.yml` from the tag `v<VERSION>` whenever that tag exists, records the choice in
-`/opt/pithead/COMPOSE_SOURCE` (`tag NAME SHA`, or `tree`) and prints it. What that costs: a compose
-change on the branch is not exercised on the appliance until the next cut, where the tag does not
-exist yet and the tree is the source. A clone that has not fetched the tag is refused rather than
+**A dev image ships the tree's compose file, unless `VERSION` names a published release.** Every
+`image:` in `docker-compose.yml` is pinned by `STACK_VERSION`, and the appliance derives that from
+its baked `VERSION`, so a tree that still carries a released `VERSION` would bake a compose file that
+assumes image content the pinned tags predate — once a healthcheck script the published image did
+not carry, and a container that stayed unhealthy for good (#1098). `os/build-image.sh` therefore
+stages `docker-compose.yml` from the tag `v<VERSION>` whenever that tag exists and from the tree
+otherwise, records the choice in `/opt/pithead/COMPOSE_SOURCE` (`tag NAME SHA`, or `tree`) and prints
+it. `develop` carries the next version, so the tree is the source there. The tag is the source only
+between a release and [the raise of `VERSION`](releasing.md#single-source-of-truth), and on a branch
+that has not merged that raise: a compose change is not exercised on the appliance until then.
+A clone that has not fetched the tag is refused rather than
 silently built the old way; `git fetch --tags` clears it. Only the appliance battery's synthetic
 bundle fixture may opt into an explicit compose file; ordinary builds cannot replace the tag or
 tree source.
@@ -580,9 +582,9 @@ integrated into an image and the full battery runs.
 
 ## Cutting a release
 
-The branch mechanics are the DIY doc's ([releasing.md](releasing.md#branch-mechanics)): the prep
-commit carries the version bump and draft notes, and the final cut commit refreshes and dates
-those notes on `develop`. `main` fast-forwards only when `release.sh` publishes the tag. Both
+The branch mechanics are the DIY doc's ([releasing.md](releasing.md#branch-mechanics)):
+`develop` carries the release's `VERSION` before the prep commit lands, the prep commit carries the
+draft notes, and the final cut commit refreshes and dates those notes on `develop`. `main` fast-forwards only when `release.sh` publishes the tag. Both
 channels share the final cut commit, one version and one GitHub Release. For a release
 [cut beside `develop`](releasing.md#cutting-a-release-beside-develop), the final cut commit is the
 release commit on the version branch, and its heading carries the planned release day.
@@ -600,7 +602,9 @@ release commit on the version branch, and its heading carries the planned releas
    version it found alongside the one it wants; `make -s print-shellcheck-version` prints the pin.
    A distro build reports different findings over the same files, so a skew reds the cut for
    nothing — install the pin from [`release-server.md`](release-server.md#the-lintrelease-toolchain).
-2. Confirm `VERSION` still holds the version set by the prep commit. The tag is `v<VERSION>` and
+2. Confirm `VERSION` holds the version you are releasing. If it does not, stop:
+   [set it](releasing.md#single-source-of-truth) on `develop` and make a new final cut commit. For a
+   release cut beside `develop`, cut the version branch again from there. The tag is `v<VERSION>` and
    every artifact derives from it — `STACK_VERSION` is the single place the registry tag comes from.
    The compose file the image ships comes from that tag whenever it already exists and from the tree only while it does not;
    at this step it does not, so the release build bakes the tree's copy, and the tag `release.sh`
@@ -636,8 +640,8 @@ release commit on the version branch, and its heading carries the planned releas
    Run `verify-image.sh` **from the repo checkout you built**, because it compares the artifact
    against these files: the shipped `pithead` must match the generated root copy and the config
    reference must be byte-identical to the tree, the shipped compose file must be byte-identical
-   to the source its own `COMPOSE_SOURCE` stamp names (the tree at a cut; the staged tag's commit
-   in a dev build), and the baked container archive is unpacked to confirm it carries this
+   to the source its own `COMPOSE_SOURCE` stamp names (the tree, or the commit of the tag
+   `v<VERSION>` when that tag exists), and the baked container archive is unpacked to confirm it carries this
    tree's `wizard/server.py`. RigForge's `RIGFORGE_REF` record must match the Dockerfile's
    immutable pin and the version in the baked tree's `VERSION` file.
 

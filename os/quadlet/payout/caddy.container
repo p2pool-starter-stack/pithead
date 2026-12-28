@@ -4,6 +4,7 @@ Description=pithead caddy
 ContainerName=caddy
 Image=ghcr.io/p2pool-starter-stack/pithead-caddy:v1.14.0
 Network=host
+Environment="DASHBOARD_PROXY_SECRET=rendered-proxy-secret"
 Volume=/opt/pithead/Caddyfile:/etc/caddy/Caddyfile:ro
 Volume=pithead-caddy-data:/data
 Volume=/opt/pithead/data/caddy-logs:/var/log/caddy
