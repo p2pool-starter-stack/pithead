@@ -1,5 +1,3 @@
-"""Tiny SOCKS5 CONNECT fake for contract tests."""
-
 import contextlib
 import select
 import socket
