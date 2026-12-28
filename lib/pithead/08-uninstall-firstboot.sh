@@ -356,17 +356,19 @@ firstboot_consume_rig() (
         printf 'cannot reach a pool at %s:%s — check the address, and that the Pithead is up' "$host" "$port" |
             wizard_spool_publish "$spool" rig-warning.txt cat
     fi
-    local keep_tok=""
+    local keep_tok="" keep_id=""
+    keep_id=$(jq -r '.rig_id // ""' "$PWD/rig.json" 2>/dev/null)
     [ "$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)" = "${worker:-$(hostname)}" ] &&
         keep_tok=$(jq -r '.access_token // ""' "$PWD/rig.json" 2>/dev/null)
     if ! (
         umask 077
-        jq --arg w "${worker:-$(hostname)}" --arg t "$keep_tok" '{pool: .pool, worker: $w}
+        jq --arg w "${worker:-$(hostname)}" --arg t "$keep_tok" --arg i "$keep_id" '{pool: .pool, worker: $w}
         + (if (.stratum_password // "") == "" then {} else {stratum_password: .stratum_password} end)
         + (if $t == "" then {} else {access_token: $t} end)
         + (if has("tls") then {tls: .tls} else {} end)
         + (if has("tls_fingerprint") then {"tls_fingerprint": .tls_fingerprint} else {} end)
-        + (if has("paired") then {paired: .paired} else {} end)' \
+        + (if has("paired") then {paired: .paired} else {} end)
+        + (if $i == "" then {} else {rig_id: $i} end)' \
             "$req" >"${snap%/*}/rig.json" 2>/dev/null && mv -fT "${snap%/*}/rig.json" "$PWD/rig.json"
     ); then
         rm -f "$spool/rig-request.json" "$PWD/rig.json"

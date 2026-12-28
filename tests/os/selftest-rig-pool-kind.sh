@@ -76,6 +76,7 @@ consume_case() (
         PATH="$3:$PATH"
     fi
     cd "$dir"
+    # shellcheck source=/dev/null
     source "$ROOT/pithead" >/dev/null 2>&1
     wizard_submission_ready() { return 0; }
     wizard_spool_request() { printf '%s\n' "$1/$2"; }
@@ -183,6 +184,7 @@ printf 'root-only-secret' >"$work/plant/secret"
 ln -s "$work/plant/secret" "$work/plant/spool/rig-warning.txt"
 read_warning() (
     cd "$work/plant"
+    # shellcheck source=/dev/null
     source "$ROOT/pithead" >/dev/null 2>&1
     wizard_spool_read "$work/plant/spool" rig-warning.txt 2>/dev/null
 )
