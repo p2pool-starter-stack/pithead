@@ -8508,6 +8508,7 @@
         "scripts/lint/test-shell-aggregate.py",
         "scripts/release/capture-packages.sh",
         "scripts/watch/pin-bump.sh",
+        "scripts/watch/pin-watch.sh",
         "scripts/watch/security-issue.sh",
         "scripts/watch/test-os-package-watch.py",
         "scripts/watch/tor-bump.sh",
