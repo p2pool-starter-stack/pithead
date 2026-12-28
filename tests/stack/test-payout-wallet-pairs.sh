@@ -87,7 +87,6 @@ assert_contains "bash -x validate_payout_keys restores xtrace with keys selected
 xtrace_out="$(bash -x "$xtrace_driver" "$V" "" "$PAYOUT_MONERO1" "$PAYOUT_TARI1" 2>&1)"
 assert_rc "validate_payout_keys under bash -x succeeds with no keys selected" "$?" 0
 assert_contains "bash -x validate_payout_keys restores xtrace with no keys selected" "$xtrace_out" "XTRACE_RESTORED"
-# The appliance's Tari wallet leg applies its own synthetic address and keys; they must pass.
 leg="$ROOT/tests/os/appliance-tari-wallet-leg.sh"
 leg_var() { sed -n "s/^$1=//p" "$leg"; }
 pair_config
