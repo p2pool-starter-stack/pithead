@@ -56,7 +56,7 @@ function EnergyPanel({ energy, est }) {
                        energy.incomplete
                          ? "Summed draw of the workers that report power (RAPL) or have a configured estimate — a lower bound: some workers report neither and are excluded."
                          : "Summed measured/estimated draw across the fleet."
-} />
+                     } />
         <${StatCard} label="Efficiency" value=${formatUnit(energy.hs_per_watt, "H/s·W", 2)}
                      title="Fleet hashrate ÷ fleet watts." />
     </div>
