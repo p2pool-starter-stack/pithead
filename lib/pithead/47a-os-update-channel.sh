@@ -13,7 +13,7 @@ os_channel_www_at() {
 
 os_channel_fetch() {
     local mode="$1" url="$2" out="$3" cap="$4" socks="${5:-}"
-    local base tmp="" hdr hop=0 probe rc code redir curl_out
+    local base tmp="" hdr hop=0 probe rc code redir curl_out orig_url attempt max_attempts retry proxy_user
     local -a argv
     OS_CHANNEL_HINT=""
     base=$(os_update_test_base) || base=""
@@ -33,10 +33,22 @@ os_channel_fetch() {
             return 1
         }
     fi
+    max_attempts="${PITHEAD_OS_CHANNEL_ATTEMPTS:-4}"
+    case "$max_attempts" in '' | *[!0-9]*) max_attempts=4 ;; esac
+    [ "$max_attempts" -ge 1 ] || max_attempts=1
+    orig_url="$url"
     [ "$mode" = head ] || tmp="$out.channel.tmp.$$"
     hdr=$(mktemp "${TMPDIR:-/tmp}/pithead-channel-hdr.XXXXXX") || return 1
-    while :; do
-        hop=$((hop + 1))
+    attempt=0
+    while [ "$attempt" -lt "$max_attempts" ]; do
+        attempt=$((attempt + 1))
+        url="$orig_url"
+        hop=0
+        retry=0
+        proxy_user=""
+        if [ -n "$socks" ]; then proxy_user="pithead-channel-$$-$attempt:x"; fi
+        while :; do
+            hop=$((hop + 1))
         if [ "$hop" -gt 5 ]; then
             OS_CHANNEL_HINT="the update channel redirected more than five times — the fetch was refused and nothing was changed."
             rm -f "$tmp" "$hdr"
@@ -56,7 +68,9 @@ os_channel_fetch() {
         fi
         argv+=(-o "$curl_out")
         if [ -n "$socks" ]; then
-            argv+=(--proto "=https" --socks5-hostname "$socks")
+            argv+=(--proto "=https")
+            [ -n "$proxy_user" ] && argv+=(--proxy-user "$proxy_user")
+            argv+=(--socks5-hostname "$socks")
         fi
         argv+=("$url")
         probe=$("${argv[@]}" 2>/dev/null) && rc=0 || rc=$?
@@ -113,6 +127,22 @@ os_channel_fetch() {
             fi
             url="$redir"
             ;;
+        403 | 429)
+            rm -f "$curl_out"
+            if [ -n "$socks" ] && [ "$attempt" -lt "$max_attempts" ]; then
+                if [ -n "$tmp" ]; then rm -f "$tmp"; fi
+                retry=1
+                break
+            fi
+            if [ -n "$socks" ]; then
+                OS_CHANNEL_HINT="GitHub is refusing the shared Tor exits (HTTP $code after $max_attempts tries) — nothing is wrong with this machine, and nothing was changed. Try again later."
+            else
+                OS_CHANNEL_HINT="the update channel answered HTTP $code — nothing was changed."
+            fi
+            rm -f "$hdr"
+            if [ -n "$tmp" ]; then rm -f "$tmp"; fi
+            return 1
+            ;;
         *)
             OS_CHANNEL_HINT="the update channel answered HTTP $code — nothing was changed."
             rm -f "$hdr" "$curl_out"
@@ -120,7 +150,11 @@ os_channel_fetch() {
             return 1
             ;;
         esac
+        done
+        [ "$retry" = "1" ] || break
     done
+    rm -f "$hdr"
+    return 1
 }
 
 os_channel_state_file() { printf '%s/channel.json' "$(os_update_staging_dir)"; }
