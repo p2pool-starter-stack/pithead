@@ -48,6 +48,9 @@ if [ -r /proc/self/status ]; then
     grep -Fq 'source=/dev/null' <<<"$out" || fail 'the memory failure must point at the source hint'
     SHELLCHECK_FILE_MEMORY_MIB=1024 bash "$guard" 60 "$label" python3 -c "$hold" 0.5 || fail 'a file under the memory limit must pass'
     SHELLCHECK_FILE_MEMORY_MIB=64 bash "$guard" 60 pithead python3 -c "$hold" 0.5 || fail 'the generated CLI must have no memory limit'
+    rc=0
+    out=$(env -u SHELLCHECK_FILE_MEMORY_MIB bash "$guard" 20 "$label" python3 -c "${hold/256 << 20/3712 << 20}" 45 2>&1) || rc=$?
+    grep -Fq 'past its 3584 MiB budget' <<<"$out" || fail "a file past the default memory limit must fail, got $rc"
 else
     printf 'selftest-shellcheck-budget: SKIP: no /proc here, so the memory limit is not checked\n'
 fi
