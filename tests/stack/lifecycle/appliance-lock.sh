@@ -39,7 +39,7 @@ assert_eq "any other failed up still reads as a bad slot and falls back" \
     "$(boot_up_probe 1)" "1|rebooted|other+slotfailure"
 unset -f boot_up_probe
 
-boot_network_probe() { # <comma list of exits for successive ups> -> "<tries>|<rc>|<counter>|<waiting?>"
+boot_network_probe() {
     local out rc=0
     rm -f "$BOOTC/.boot-gate-failures" "$BOOTC/tries"
     out=$( (

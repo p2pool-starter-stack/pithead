@@ -62,11 +62,6 @@ cosign_container_path() { # <path>
 #   cosign.pub present, image not pinned     -> ABORT: with no digest there's nothing to bind the
 #                                               verification to the pulled bytes (the #451 window)
 #   any signature that fails to verify       -> ABORT naming the image; nothing pulled or restarted
-registry_unreachable_error() {
-    echo -e "${C_RED}[ERROR]${C_RESET} $1" >&2
-    exit "${PITHEAD_EX_REGISTRY_UNREACHABLE:-76}"
-}
-
 verify_release_images() {
     is_source_checkout && return 0
     if [ ! -f cosign.pub ]; then
@@ -107,6 +102,11 @@ verify_release_images() {
         fi
     done
     log "All 5 release images verify against their pinned digest (cosign.pub)."
+}
+
+registry_unreachable_error() {
+    echo -e "${C_RED}[ERROR]${C_RESET} $1" >&2
+    exit "${PITHEAD_EX_REGISTRY_UNREACHABLE:-76}"
 }
 
 dashboard_holds_miner() {
