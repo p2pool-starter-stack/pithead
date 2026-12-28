@@ -338,16 +338,16 @@ firstboot_consume_rig() ( # <spool-dir>
     if ! timeout 5 bash -c '</dev/tcp/"$1"/"$2"' _ "$host" "$port" 2>/dev/null; then
         rig_refuse "$spool" "cannot reach a pool at $host:$port — check the address, and that the Pithead is up" || return 1
     fi
-    # The control token (#1836) survives a "Set up again" that keeps the role AND the worker name
-    # (#1318): the coordinator adopted THIS worker with THIS token. Any other change mints a new one.
-    local keep_tok=""
+    local keep_tok="" keep_id=""
+    keep_id=$(jq -r '.rig_id // ""' "$PWD/rig.json" 2>/dev/null)
     [ "$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)" = "${worker:-$(hostname)}" ] &&
         keep_tok=$(jq -r '.access_token // ""' "$PWD/rig.json" 2>/dev/null)
     if ! (
         umask 077
-        jq --arg w "${worker:-$(hostname)}" --arg t "$keep_tok" '{pool: .pool, worker: $w}
+        jq --arg w "${worker:-$(hostname)}" --arg t "$keep_tok" --arg i "$keep_id" '{pool: .pool, worker: $w}
         + (if (.stratum_password // "") == "" then {} else {stratum_password: .stratum_password} end)
-        + (if $t == "" then {} else {access_token: $t} end)' \
+        + (if $t == "" then {} else {access_token: $t} end)
+        + (if $i == "" then {} else {rig_id: $i} end)' \
             "$req" >"${snap%/*}/rig.json" 2>/dev/null && mv -fT "${snap%/*}/rig.json" "$PWD/rig.json"
     ); then
         rm -f "$spool/rig-request.json" "$PWD/rig.json"
