@@ -78,6 +78,26 @@ class TestDev:
         assert info["text"] == "dev@a1b2c3d-dirty"
         assert info["dev"] is True
 
+    def test_a_longer_git_abbreviation_is_cut_like_the_appliance_one(self):
+        full = "1cd8d094af8e4a696d444975aa203ccdd3af1124"
+        for dirty in ("", "-dirty"):
+            diy = resolve_version({"PITHEAD_GIT_COMMIT": "1cd8d094" + dirty})
+            appliance = resolve_version({"PITHEAD_APPLIANCE_COMMIT": full + dirty})
+            assert diy["text"] == appliance["text"] == "dev@1cd8d09" + dirty
+
+    def test_an_address_in_the_branch_name_is_never_shown(self):
+        for env in (
+            {"PITHEAD_GIT_BRANCH": "fix/192.0.2.17-timeout", "PITHEAD_GIT_COMMIT": "a1b2c3d"},
+            {
+                "PITHEAD_APPLIANCE_BRANCH": "fix/192.0.2.17-timeout",
+                "PITHEAD_APPLIANCE_COMMIT": "a" * 40,
+            },
+        ):
+            info = resolve_version(env)
+            assert "192.0.2.17" not in str(info)
+            assert info["footer_branch"] == "fix/[address]-timeout"
+            assert "fix/[address]-timeout" in info["title"]
+
     def test_a_versioned_build_with_a_commit_is_still_dev(self):
         info = resolve_version({"PITHEAD_VERSION": "1.3.0", "PITHEAD_GIT_COMMIT": "a1b2c3d"})
         assert info["dev"] is True

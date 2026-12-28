@@ -269,7 +269,7 @@ cat >"$PG/bin/git" <<'GITEOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$PG_GIT_LOG"
 case "$*" in
-"rev-parse --short=7 HEAD") echo abc1234 ;;
+"rev-parse --short=7 HEAD") echo abc12345 ;;
 "rev-parse HEAD") echo abc1234def5678901234567890abcdef1234567 ;;
 "rev-parse --abbrev-ref HEAD") echo topic ;;
 "diff --quiet HEAD") [ -z "${PG_DIRTY:-}" ] || exit 1 ;;

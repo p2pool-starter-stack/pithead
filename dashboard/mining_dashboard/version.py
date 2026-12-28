@@ -1,7 +1,9 @@
 import os
+import re
 from pathlib import Path
 
 BUILD_TIME_FILE = Path("/app/BUILD_TIME")
+IPV4 = re.compile(r"\d{1,3}(?:\.\d{1,3}){3}")
 
 
 def _flag(value):
@@ -25,18 +27,20 @@ def resolve_version(env=None):
     if appliance:
         full_commit, dirty, _ = appliance.partition("-dirty")
         version = get("PITHEAD_APPLIANCE_VERSION")
-        short_commit = full_commit[:7] + dirty
+        commit = full_commit
         branch = get("PITHEAD_APPLIANCE_BRANCH")
         build_time = get("PITHEAD_APPLIANCE_BUILD_TIME")
         build_kind = "appliance debug"
     else:
         version = get("PITHEAD_VERSION")
-        short_commit = get("PITHEAD_GIT_COMMIT")
+        commit, dirty, _ = get("PITHEAD_GIT_COMMIT").partition("-dirty")
         full_commit = get("PITHEAD_GIT_COMMIT_FULL")
         branch = get("PITHEAD_GIT_BRANCH")
         build_time = _image_build_time()
         build_kind = get("PITHEAD_BUILD_KIND")
     version = version.removeprefix("v")
+    short_commit = commit[:7] + dirty
+    branch = IPV4.sub("[address]", branch)
 
     if not appliance:
         is_release = _flag(env.get("PITHEAD_RELEASE")) or (bool(version) and not short_commit)

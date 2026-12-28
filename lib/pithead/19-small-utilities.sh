@@ -135,7 +135,7 @@ export_git_provenance() {
     local commit=""
     export PITHEAD_GIT_COMMIT="" PITHEAD_GIT_BRANCH="" PITHEAD_GIT_COMMIT_FULL="" PITHEAD_BUILD_KIND=""
     if git rev-parse --git-dir >/dev/null 2>&1; then
-        commit="$(git rev-parse --short=7 HEAD 2>/dev/null || true)"
+        commit="$(git rev-parse HEAD 2>/dev/null | cut -c1-7 || true)"
         PITHEAD_GIT_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
         if [ -n "$commit" ] && ! git diff --quiet HEAD 2>/dev/null; then
             commit="${commit}-dirty"
