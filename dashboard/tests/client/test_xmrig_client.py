@@ -48,8 +48,6 @@ RIGFORGE_BLOCK = {
 
 
 class FakeResponse:
-    """Mimics aiohttp's ClientResponse with a BOUNDED read off ``response.content``; it never
-    calls ``.json()`` (the size cap, #1347). Ceiling tests live in test_summary_size_cap.py."""
 
     def __init__(self, status, payload=None):
         self.status = status
