@@ -576,12 +576,21 @@ the new release *before* pulling/rebuilding, so a release that changes a config 
 `.env` var takes effect, not just the new image. Data directories and `config.json` are untouched, so
 blockchain sync and settings survive an upgrade.
 
-After rebuilding, `upgrade` waits for the dashboard, P2Pool and Tor to become healthy and restores the
-previous version if they do not. Two pre-existing states do not count against the new version: an
-unhealthy P2Pool while the Monero node is still syncing or unreachable completes the upgrade with a
-warning that P2Pool waits for the node, and Tor that was already bootstrapping before the upgrade and
-is still bootstrapping completes it with a warning naming the next steps. A container that crashes or
-keeps restarting still fails the upgrade and restores the previous version.
+After starting the new containers, `upgrade` waits for the dashboard, P2Pool and Tor to become
+healthy, and fails if they do not. It keeps the new version and prints a warning for two states the
+release did not cause; the dashboard's upgrade dialog shows the same warning:
+
+- P2Pool is unhealthy and the dashboard reports the Monero node syncing, unreachable or not
+  synchronized. P2Pool waits for the node.
+- Tor answered its control port with an unfinished bootstrap before the upgrade and still does at the
+  time limit. If Compose refuses to start `monerod` or `tari` behind that Tor, `upgrade` starts the
+  services without waiting for it. A restart does not clear a stall at 95%; see
+  [Troubleshooting](#troubleshooting) for `./pithead tor-recover check`.
+
+A container that crashes or keeps restarting still fails the upgrade. A failed upgrade restarts the
+previous release only on a versioned install (`pithead-vX.Y.Z` directories) whose `current` link
+names a usable previous one, and not after the new release has started a newer Tari major. Otherwise
+the new containers stay as they are.
 
 An upgrade to a new Tari major version, such as 5.x to 6.x, migrates the node database on its first
 start by writing a compacted copy beside the old one. Before it starts or recreates any container,

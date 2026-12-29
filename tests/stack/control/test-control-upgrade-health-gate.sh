@@ -254,28 +254,6 @@ assert_eq "a current pointing at the running dir restores nothing (#4393)" \
 assert_eq "no current at all restores nothing and says so (#4393)" \
     "$(upg_restore_case ':')" "WARN: SB has no current symlink, so there is no previous release to restore — the new stack is left as it is.,rc=0,"
 
-echo "== unit: capture_tor_pre_upgrade_state records tor's status and health before the rebuild (#5029) =="
-capture_tor_pre_upgrade_case() {
-    (
-        cd "$SANDBOX" || exit
-        # shellcheck disable=SC1090
-        source "$STACK"
-        set +e
-        docker() {
-            if [ "$1" = compose ]; then
-                echo "cid-$5"
-                return 0
-            fi
-            echo "running starting"
-        }
-        capture_tor_pre_upgrade_state
-        printf 'captured=%s' "$TOR_PRE_UPGRADE_STATE"
-    )
-}
-assert_eq "the pre-upgrade tor state is captured for the health gate to compare against" \
-    "$(capture_tor_pre_upgrade_case)" \
-    "captured=running starting"
-
 echo "== unit: the health gate sizes its bound on the container's own start_period, interval and retries (#4393) =="
 health_wait_stubbed() {
     (
@@ -286,10 +264,6 @@ health_wait_stubbed() {
         sleep() { :; }
         log() { :; }
         warn() { echo "WARN: $*"; }
-        TOR_PRE_UPGRADE_STATE="${PRE_TOR_STATE:-}"
-        if [ -n "${CURL_BODY:-}" ]; then
-            curl() { printf '%s' "$CURL_BODY"; }
-        fi
         TOR_SPEC="$1"
         TOR_UNTIL="$2"
         OTHER_SPEC="$3"
@@ -329,86 +303,6 @@ assert_eq "an unhealthy dashboard exits non-zero at its 60+30*3+60=210s bound, n
 assert_eq "an exited dashboard and p2pool abort the gate naming both and their bound (#4393)" \
     "$(health_wait_stubbed "60 30 3" 0 "60 30 3" exited | tr -d '\n')" \
     "WARN: Upgrade: dashboard did not become healthy within 210s (status: exited).WARN: Upgrade: p2pool did not become healthy within 210s (status: exited).rc=1"
-
-health_wait_p2pool_case() {
-    (
-        cd "$SANDBOX" || exit
-        # shellcheck disable=SC1090
-        source "$STACK"
-        set +e
-        sleep() { :; }
-        log() { echo "LOG: $*"; }
-        warn() { echo "WARN: $*"; }
-        TOR_PRE_UPGRADE_STATE="${PRE_TOR_STATE:-}"
-        curl() { printf '%s' "${CURL_BODY:-}"; }
-        docker() {
-            if [ "$1" = compose ]; then
-                echo "cid-$5"
-                return 0
-            fi
-            local svc="${4#cid-}" st
-            if [ "$svc" = p2pool ]; then
-                st="$P2POOL_ST"
-            else
-                st=healthy
-            fi
-            stub_inspect_line "$st" "60 30 3"
-        }
-        wait_services_healthy
-        echo "rc=$?"
-    )
-}
-
-assert_eq "a running unhealthy p2pool passes when the Monero node is syncing, and says P2Pool waits for the node (#5029)" \
-    "$(P2POOL_ST=unhealthy CURL_BODY='{"monero_sync":{"is_syncing":true}}' health_wait_p2pool_case | tr -d '\n')" \
-    "WARN: Upgrade: p2pool is unhealthy because the Monero node is not ready (syncing, down, or not synchronized) — keeping the new version; P2Pool waits for the node. Check './pithead doctor' and the dashboard Monero sync; if P2Pool does not recover after the node syncs, run './pithead upgrade' again.LOG: Upgrade completed with deferred services: p2pool (status: unhealthy).rc=0"
-assert_eq "a running unhealthy p2pool passes when the Monero node reports not synchronized (#5029)" \
-    "$(P2POOL_ST=unhealthy CURL_BODY='{"monero_sync":{"synchronized":false}}' health_wait_p2pool_case | tr -d '\n')" \
-    "WARN: Upgrade: p2pool is unhealthy because the Monero node is not ready (syncing, down, or not synchronized) — keeping the new version; P2Pool waits for the node. Check './pithead doctor' and the dashboard Monero sync; if P2Pool does not recover after the node syncs, run './pithead upgrade' again.LOG: Upgrade completed with deferred services: p2pool (status: unhealthy).rc=0"
-assert_eq "a running unhealthy p2pool passes when the Monero node is unreachable (#5029)" \
-    "$(P2POOL_ST=unhealthy CURL_BODY='{"monero_sync":{"reachable":false}}' health_wait_p2pool_case | tr -d '\n')" \
-    "WARN: Upgrade: p2pool is unhealthy because the Monero node is not ready (syncing, down, or not synchronized) — keeping the new version; P2Pool waits for the node. Check './pithead doctor' and the dashboard Monero sync; if P2Pool does not recover after the node syncs, run './pithead upgrade' again.LOG: Upgrade completed with deferred services: p2pool (status: unhealthy).rc=0"
-assert_eq "a running unhealthy p2pool still fails when the Monero node is ready (#5029)" \
-    "$(P2POOL_ST=unhealthy CURL_BODY='{"monero_sync":{"is_syncing":false,"synchronized":true,"reachable":true}}' health_wait_p2pool_case | tr -d '\n')" \
-    "WARN: Upgrade: p2pool did not become healthy within 810s (status: unhealthy).rc=1"
-assert_eq "a restarting p2pool still fails even when the Monero node is syncing (#5029)" \
-    "$(P2POOL_ST=restarting CURL_BODY='{"monero_sync":{"is_syncing":true}}' health_wait_p2pool_case | tr -d '\n')" \
-    "WARN: Upgrade: p2pool did not become healthy within 210s (status: restarting).rc=1"
-assert_eq "an exited p2pool still fails even when the Monero node is syncing (#5029)" \
-    "$(P2POOL_ST=exited CURL_BODY='{"monero_sync":{"is_syncing":true}}' health_wait_p2pool_case | tr -d '\n')" \
-    "WARN: Upgrade: p2pool did not become healthy within 210s (status: exited).rc=1"
-assert_eq "a tor still starting passes when it was already starting before the upgrade, and says what to do next (#5029)" \
-    "$(PRE_TOR_STATE='running starting' health_wait_stubbed "60 30 3" 999999 "60 30 3" healthy | tr -d '\n')" \
-    "WARN: Upgrade: tor was already running starting before the upgrade and is still starting — keeping the new version. Wait for Tor to finish bootstrapping, then run './pithead doctor'; if Tor stays stuck, run './pithead restart tor'.rc=0"
-assert_eq "a tor still starting fails when it was healthy before the upgrade (#5029)" \
-    "$(PRE_TOR_STATE='running healthy' health_wait_stubbed "60 30 3" 999999 "60 30 3" healthy | tr -d '\n')" \
-    "WARN: Upgrade: tor did not become healthy within 210s (status: starting).rc=1"
-health_wait_tor_restarting() {
-    (
-        cd "$SANDBOX" || exit
-        # shellcheck disable=SC1090
-        source "$STACK"
-        set +e
-        sleep() { :; }
-        log() { :; }
-        warn() { echo "WARN: $*"; }
-        TOR_PRE_UPGRADE_STATE="running starting"
-        docker() {
-            if [ "$1" = compose ]; then
-                echo "cid-$5"
-                return 0
-            fi
-            local svc="${4#cid-}" st=healthy
-            [ "$svc" = tor ] && st=restarting
-            stub_inspect_line "$st" "60 30 3"
-        }
-        wait_services_healthy
-        echo "rc=$?"
-    ) | tr -d '\n'
-}
-assert_eq "a tor that started restarting fails even when it was already starting before the upgrade (#5029)" \
-    "$(health_wait_tor_restarting)" \
-    "WARN: Upgrade: tor did not become healthy within 210s (status: restarting).rc=1"
 
 echo "== unit: the gate promotes only when dashboard, p2pool and tor are all healthy in one pass, and never on an unknown probe (#4393) =="
 health_sequence() {

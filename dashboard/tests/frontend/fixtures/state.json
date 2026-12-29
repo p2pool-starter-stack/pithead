@@ -328,6 +328,7 @@
     },
     "mode": "Pruned"
   },
+  "monero_ready": false,
   "network": {
     "diff": "0.00 G",
     "hash": "N/A",

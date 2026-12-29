@@ -521,6 +521,7 @@ export class UpgradeControl extends Component {
       modal = html`<${Modal} ref=${this.modalRef} title=${"Upgraded to " + (result.version || version)}
           onCancel=${() => this.cancel()} onClose=${onClose}>
               <p class="status-ok">The stack is running the new release.</p>
+              ${result.warning ? html`<p class="status-warn">${result.warning}</p>` : null}
               ${
                 result.rollback
                   ? html`<p class="text-muted">The previous release is kept at <code>${result.rollback}</code>

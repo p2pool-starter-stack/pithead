@@ -96,6 +96,26 @@ class TestStateApi:
         assert state["syncing"] is True
         assert state["miner_held"] is held
 
+    @pytest.mark.parametrize(
+        ("sync", "ready"),
+        [
+            ({"reachable": True, "is_syncing": False, "synchronized": True}, True),
+            ({"reachable": True, "is_syncing": True}, False),
+            ({"reachable": False, "is_syncing": False}, False),
+            ({"reachable": True, "is_syncing": False, "synchronized": False}, False),
+            ({}, None),
+        ],
+    )
+    async def test_monero_readiness_is_published_for_the_upgrade_gate(
+        self, aiohttp_client, sync, ready
+    ):
+        data = {"shares": [], "workers": [], "monero_sync": sync}
+        sm = StateManager(db_path=":memory:")
+        cli = await aiohttp_client(create_app(sm, data))
+        state = await (await cli.get("/api/state")).json()
+        sm.close()
+        assert state["monero_ready"] is ready
+
     async def test_state_error_is_sanitized_json(self, aiohttp_client, app_data):
         # A state manager whose get_history blows up forces the except branch -> JSON 500.
         bad_sm = MagicMock()

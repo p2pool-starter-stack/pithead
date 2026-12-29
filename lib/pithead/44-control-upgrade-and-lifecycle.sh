@@ -101,7 +101,7 @@ control_upgrade() { # <request-file> <id> <actor> <control-dir>
     control_write_result "$cdir/results" "$id" "$(jq -n --arg v "$tag" '{status:"running",version:$v,ts:(now|floor)}')"
     control_audit "$cdir/audit/control.log" "$id" "$actor" "upgrade" "started"
     # Bundle URL built from the HOST-derived tag only; fetched over the same Tor SOCKS.
-    local bundle="$cdir/staged/.$id.tar.gz" logf="$cdir/staged/.$id.log"
+    local bundle="$cdir/staged/.$id.tar.gz" logf="$cdir/staged/.$id.log" noticef="$cdir/staged/.$id.notice"
     if ! curl -fsSL --proto =https --proto-redir =https --max-time 900 --max-filesize "$CURL_CAP_BUNDLE" --socks5-hostname "$GH_SOCKS" -o "$bundle" \
         "https://github.com/p2pool-starter-stack/pithead/releases/download/$tag/pithead.tar.gz" 2>/dev/null; then
         rm -f "$bundle"
@@ -238,9 +238,10 @@ control_upgrade() { # <request-file> <id> <actor> <control-dir>
         # #637: this dir — untouched by the whole deploy — is the restore point; name it in the
         # result so the operator learns it exists without reading docs/operations.md first.
         local rdir
-        if (cd "$new_dir" && ./pithead upgrade) >"$logf" 2>&1; then
+        rm -f "$noticef"
+        if (cd "$new_dir" && PITHEAD_UPGRADE_NOTICE_FILE="$noticef" ./pithead upgrade) >"$logf" 2>&1; then
             for rdir in "$cdir" "$new_dir/data/control"; do
-                control_write_result "$rdir/results" "$id" "$(jq -n --arg v "$tag" --arg r "$cwd" '{status:"upgraded",version:$v,rollback:$r,ts:(now|floor)}')"
+                control_write_result "$rdir/results" "$id" "$(jq -n --arg v "$tag" --arg r "$cwd" --arg w "$(cat "$noticef" 2>/dev/null || true)" '{status:"upgraded",version:$v,rollback:$r,ts:(now|floor)} + (if $w == "" then {} else {warning:$w} end)')"
                 control_audit "$rdir/audit/control.log" "$id" "$actor" "upgrade" "upgraded"
             done
         else
@@ -250,7 +251,7 @@ control_upgrade() { # <request-file> <id> <actor> <control-dir>
                 control_audit "$rdir/audit/control.log" "$id" "$actor" "upgrade" "failed"
             done
         fi
-        rm -f "$logf"
+        rm -f "$logf" "$noticef"
         return 0
     fi
     # #1482: everything below overwrites the RUNNING install — the two tar passes replace the whole
@@ -327,8 +328,9 @@ control_upgrade() { # <request-file> <id> <actor> <control-dir>
         # The extraction replaced this script on disk (the running copy keeps executing from its old
         # inode); run the NEW pithead's `upgrade`, which re-renders the generated config and pulls the
         # $tag images — exactly what the manual bundle update does.
-        if "$PWD/pithead" upgrade >"$logf" 2>&1; then
-            control_write_result "$cdir/results" "$id" "$(jq -n --arg v "$tag" '{status:"upgraded",version:$v,ts:(now|floor)}')"
+        rm -f "$noticef"
+        if PITHEAD_UPGRADE_NOTICE_FILE="$noticef" "$PWD/pithead" upgrade >"$logf" 2>&1; then
+            control_write_result "$cdir/results" "$id" "$(jq -n --arg v "$tag" --arg w "$(cat "$noticef" 2>/dev/null || true)" '{status:"upgraded",version:$v,ts:(now|floor)} + (if $w == "" then {} else {warning:$w} end)')"
             control_audit "$cdir/audit/control.log" "$id" "$actor" "upgrade" "upgraded"
         else
             control_write_result "$cdir/results" "$id" "$(jq -n --arg v "$tag" --arg e "$(tail -c 2000 "$logf")" \
@@ -336,7 +338,7 @@ control_upgrade() { # <request-file> <id> <actor> <control-dir>
                 '{status:"failed",version:$v,backup:$b,log:$e,recovery:"Finish the upgrade from the host with ./pithead upgrade. Containers already recreated run the new images, and any not yet recreated keep running the previous ones.",ts:(now|floor)}')"
             control_audit "$cdir/audit/control.log" "$id" "$actor" "upgrade" "failed"
         fi
-        rm -f "$logf"
+        rm -f "$logf" "$noticef"
     }
     local iprc=0
     (
