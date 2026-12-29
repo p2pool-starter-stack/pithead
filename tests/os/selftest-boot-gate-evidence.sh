@@ -119,7 +119,7 @@ deadline_cases() {
 
     begin 'slow slot that turns healthy inside the reserved time'
     mkfifo "$place/console"
-    stub do-doctor <<<'echo "{\"checks\":[]}"'
+    stub do-doctor <<<'echo "{\"checks\":[{\"status\":\"ok\"}]}"'
     stub bin/curl <<<'echo probe >>trace; [ "$(grep -c probe trace)" -ge 7 ] || exit 7; printf "401 0"'
     stub bin/docker <<<'case "$*" in inspect*) echo "running healthy" ;; *) echo cid ;; esac'
     stub bin/tee <<<"$console_tee"
@@ -128,7 +128,7 @@ deadline_cases() {
 
     begin 'blocked console before the reserved time'
     mkfifo "$place/console"
-    stub do-doctor <<<'echo "{\"checks\":[]}"'
+    stub do-doctor <<<'echo "{\"checks\":[{\"status\":\"ok\"}]}"'
     stub bin/curl <<<'echo probe >>trace; [ "$(grep -c probe trace)" -ge 20 ] || exit 7; printf "401 0"'
     stub bin/docker <<<'case "$*" in inspect*) echo "running healthy" ;; *) echo cid ;; esac'
     stub bin/tee <<<"$console_tee"
@@ -140,25 +140,25 @@ deadline_cases() {
     WINDOW=200 commits loop
 
     begin 'Tor that is still starting at the reserve point'
-    stub do-doctor <<<'echo "{\"checks\":[]}"'
+    stub do-doctor <<<'echo "{\"checks\":[{\"status\":\"ok\"}]}"'
     stub bin/docker <<<'case "$*" in inspect*) echo inspected >>trace; echo "running starting" ;; *) echo cid ;; esac'
     stub do-status <<<'grep -q inspected trace || echo "  … tor starting (health check pending)"; echo "All expected services are up."'
     commits loop
 
     begin 'Tor that turns healthy during the last decision'
-    stub do-doctor <<<'touch recovered; echo "{\"checks\":[]}"'
+    stub do-doctor <<<'touch recovered; echo "{\"checks\":[{\"status\":\"ok\"}]}"'
     stub bin/docker <<<'case "$*" in inspect*) if [ -e recovered ]; then echo "running healthy"; else echo "running unhealthy"; fi ;; *) echo cid ;; esac'
     commits end
     grep -q 'doctor reports healthy' "$place/log" || fail 'a recovered network was recorded as advisory'
 
     begin 'health check still pending at the last decision'
-    stub do-doctor <<<'echo "{\"checks\":[]}"'
+    stub do-doctor <<<'echo "{\"checks\":[{\"status\":\"ok\"}]}"'
     stub do-status <<<'echo "  … dashboard starting (health check pending)"; echo "All expected services are up."'
     refuses end ''
 
     begin 'round that ends at the reserve point'
     printf '0.00 0.00\n' >"$place/clock"
-    stub do-doctor <<<'echo "{\"checks\":[]}"'
+    stub do-doctor <<<'echo "{\"checks\":[{\"status\":\"ok\"}]}"'
     stub bin/curl <<<'if grep -q "^54" clock; then printf "401 0"; else echo "54.00 0.00" >clock; exit 7; fi'
     stub bin/docker <<<'case "$*" in inspect*) echo "running healthy" ;; *) echo cid ;; esac'
     CLOCK=$place/clock commits loop
@@ -166,7 +166,7 @@ deadline_cases() {
     for step in 3600 -3600; do
         [ -r /proc/uptime ] || break
         begin "wall clock that steps by $step seconds"
-        stub do-doctor <<<'echo "{\"checks\":[]}"'
+        stub do-doctor <<<'echo "{\"checks\":[{\"status\":\"ok\"}]}"'
         stub bin/curl <<<'echo probe >>trace; [ "$(grep -c probe trace)" -ge 2 ] || exit 7; printf "401 0"'
         CLOCK=/proc/uptime CLOCK_STEP=$step commits loop
     done
@@ -218,9 +218,22 @@ evidence_cases() {
     begin 'doctor that fails without a report'
     stub do-doctor <<<'exit 1'
     refuses end "$none doctor"
-    begin 'doctor that passes without a report'
-    stub do-doctor <<<'exit 0'
-    refuses end "$none doctor"
+    for decision in loop end; do
+        for report in '' '{"checks":[]}' '{"checks":[null]}' '{"checks":[{"status":"fail","message":"down"}]}'; do
+            begin "doctor that passes with report '${report//:/=}' at $decision"
+            stub do-doctor <<<"echo '$report'"
+            refuses $decision "$none doctor"
+        done
+        for report in '' 'NAME IMAGE'; do
+            begin "status that passes with '$report' at $decision"
+            stub do-doctor <<<"$healthy"
+            stub do-status <<<"echo '$report'"
+            refuses $decision "$none status"
+        done
+    done
+    begin 'dashboard check still pending behind a network fault'
+    stub do-status <<<'echo "  … dashboard starting (health check pending)"; echo "  ⚠ tor UNHEALTHY"; echo "1 service(s) need attention (see above)."; exit 1'
+    refuses end "$down|container tor: UNHEALTHY"
     begin 'doctor that fails without naming a check'
     stub do-doctor <<<'echo "{\"checks\":[]}"; exit 1'
     refuses end "$none doctor"
@@ -244,10 +257,10 @@ STUB
     stub bin/docker <<'STUB'
 case "$*" in
 'compose ps') ;;
-'compose config --services') [ "$BROKEN" != services ] || exit 1; printf 'monerod\ntor\n' ;;
+'compose config --services') printf 'tor\n'; [ "$BROKEN" != services ] || exit 1; echo monerod ;;
 'compose ps -aq monerod') [ "$BROKEN" != lookup ] || exit 1; echo monerod ;;
 'compose ps -aq tor') echo tor ;;
-inspect*monerod) [ "$BROKEN" != inspect ] || exit 1; echo 'created none' ;;
+inspect*monerod) [ "$BROKEN" != inspect ] || { echo 'running unhealthy' && exit 1; }; echo 'created none' ;;
 inspect*tor) echo 'running unhealthy' ;;
 *) exit 100 ;;
 esac
@@ -270,7 +283,7 @@ status_cases() {
 
 }
 
-healthy='echo "{\"checks\":[]}"'
+healthy='echo "{\"checks\":[{\"status\":\"ok\"}]}"'
 proxy_cases() {
     begin 'restarted proxy that answers from its default site'
     stub do-doctor <<<"$healthy"
@@ -290,7 +303,7 @@ cert_doctor='if grep -q old tls/wizard.crt; then
     echo "{\"checks\":[{\"status\":\"fail\",\"message\":\"The dashboard certificate does not cover: fixture\"}]}"
     exit 1
 fi
-echo "{\"checks\":[]}"'
+echo "{\"checks\":[{\"status\":\"ok\"}]}"'
 render_cases() {
     begin 'render that replaces the certificate and hangs once'
     stub do-doctor <<<"$cert_doctor"
@@ -303,7 +316,7 @@ STUB
     [ "$(cat "$place/trace")" = $'probe old\ndoctor\nrender\nrestart\nrender\nrendered\nprobe new\ndoctor\nstatus\nrauc status mark-good\nlocal-miner' ] ||
         fail 'a timed-out render was not repaired before the commit'
     begin 'certificate advisory that clears before the commit'
-    stub do-doctor <<<'[ "$(grep -c doctor trace)" -ge 2 ] || { echo "{\"checks\":[{\"status\":\"fail\",\"message\":\"The dashboard certificate does not cover: fixture\"}]}"; exit 1; }; echo "{\"checks\":[]}"'
+    stub do-doctor <<<'[ "$(grep -c doctor trace)" -ge 2 ] || { echo "{\"checks\":[{\"status\":\"fail\",\"message\":\"The dashboard certificate does not cover: fixture\"}]}"; exit 1; }; echo "{\"checks\":[{\"status\":\"ok\"}]}"'
     stub do-status <<<'[ "$(grep -c status trace)" -ge 2 ] || echo "  … tor starting (health check pending)"; echo "All expected services are up."'
     commits loop
     grep -q 'doctor reports healthy' "$place/log" || fail 'a cleared certificate fault was recorded as advisory'

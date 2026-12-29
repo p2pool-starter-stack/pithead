@@ -267,7 +267,7 @@ doctor)
 local-miner) echo local-miner >>miner.log ;;
 status)
     cat status-fixture.log
-    grep -q '✗\|UNHEALTHY' status-fixture.log || exit 0
+    grep -q '✗\|UNHEALTHY' status-fixture.log || { echo 'All expected services are up.' && exit 0; }
     echo '1 service(s) need attention (see above).'
     exit 1
     ;;

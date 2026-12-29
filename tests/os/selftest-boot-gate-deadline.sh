@@ -31,8 +31,8 @@ mkdir "$scratch/stack"
 cat >"$scratch/stack/pithead" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
-doctor) printf '{"checks":[]}\n' ;;
-status) printf '  ⚠ dashboard UNHEALTHY\n' ;;
+doctor) printf '{"checks":[{"status":"ok"}]}\n' ;;
+status) printf '  ⚠ dashboard UNHEALTHY\n1 service(s) need attention (see above).\n' && exit 1 ;;
 esac
 STUB
 chmod +x "$scratch/stack/pithead"
@@ -117,8 +117,8 @@ for scenario in unhealthy early-timeout slow-dashboard slow-doctor slow-status s
                 ;;
             status)
                 case "$scenario" in
-                unhealthy | early-timeout | slow-doctor | slow-render) printf '  ⚠ dashboard UNHEALTHY\n' ;;
-                *) printf 'healthy\n' ;;
+                unhealthy | early-timeout | slow-doctor | slow-render) printf '  ⚠ dashboard UNHEALTHY\nAll expected services are up.\n' ;;
+                *) printf 'All expected services are up.\n' ;;
                 esac
                 [ "$scenario" != late-status ] || SECONDS=60
                 ;;
@@ -177,8 +177,8 @@ done
     cat >pithead <<'HEALTHY'
 #!/usr/bin/env bash
 case "$1" in
-doctor) printf '{"checks":[]}\n' ;;
-status) printf 'healthy\n' ;;
+doctor) printf '{"checks":[{"status":"ok"}]}\n' ;;
+status) printf 'All expected services are up.\n' ;;
 esac
 HEALTHY
     chmod +x pithead
@@ -219,8 +219,8 @@ printf '{"to":"fault"}\n' >"$scratch/inflight.json"
 cat >"$scratch/stack/pithead" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
-doctor) printf '{"checks":[]}\n' ;;
-status) printf '  ⚠ dashboard UNHEALTHY\n' ;;
+doctor) printf '{"checks":[{"status":"ok"}]}\n' ;;
+status) printf '  ⚠ dashboard UNHEALTHY\n1 service(s) need attention (see above).\n' && exit 1 ;;
 esac
 STUB
 (
@@ -307,7 +307,7 @@ window_end() {
                 return "$doctor_result"
                 ;;
             *'pithead status'*)
-                printf 'healthy\n'
+                printf 'All expected services are up.\n'
                 return "$status_result"
                 ;;
             *'compose ps'*) printf 'torcid\n' ;;

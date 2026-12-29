@@ -108,7 +108,8 @@ boot_status() {
     }
     gate_run status env PITHEAD_BOOT_GATE=1 ./pithead status >"$t" 2>&1 || result=$?
     case "$result" in
-    0 | 124 | 137) ;;
+    124 | 137) ;;
+    0) grep -q 'All expected services are up' "$t" || result=$GATE_UNAVAILABLE ;;
     1) grep -q 'service(s) need attention' "$t" || result=$GATE_UNAVAILABLE ;;
     *) result=$GATE_UNAVAILABLE ;;
     esac
@@ -134,7 +135,7 @@ boot_doctor() {
     case "$result" in
     124 | 137) ;;
     0 | 1)
-        jq -e --argjson rc "$result" '(.checks | type == "array") and ($rc == 0 or any(.checks[]; .status == "fail"))' \
+        jq -e --argjson rc "$result" '(.checks | type == "array" and length > 0 and all(.[]; type == "object" and (.status | type == "string"))) and ($rc == 0) != any(.checks[]; .status == "fail")' \
             "$d/doctor.json" >/dev/null 2>&1 || result=$GATE_UNAVAILABLE
         ;;
     *) result=$GATE_UNAVAILABLE ;;
@@ -319,6 +320,7 @@ gate_network_advisory_commit() {
     boot_status || probe_result=$?
     ! gate_incomplete "$probe_result" || return 1
     gate_probe_completed status
+    ! grep 'health check pending' "$BOOT_STATUS_LOG" | grep -qvE ' (tor|monerod|tari|wallet-rpc|tari-wallet) +starting' || return 1
     blocked=$(boot_status_blocking)
     GATE_NETWORK_ADVISORY=''
     if [ "$((report_result + probe_result))" -ne 0 ] || [ -n "$blocked" ] || grep -q 'health check pending' "$BOOT_STATUS_LOG"; then

@@ -7,8 +7,8 @@ cat >"$_BSH/pithead" <<'EOF'
 #!/usr/bin/env bash
 printf '%s %s\n' "$1" "${PITHEAD_BOOT_GATE-unset}" >>calls.log
 case "$1" in
-doctor) printf '{"checks":[]}\n' ;;
-status) printf 'secret status output\n' ;;
+doctor) printf '{"checks":[{"status":"ok"}]}\n' ;;
+status) printf 'secret status output\nAll expected services are up.\n' ;;
 esac
 EOF
 chmod +x "$_BSH/pithead"
