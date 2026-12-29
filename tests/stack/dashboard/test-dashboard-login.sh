@@ -55,9 +55,9 @@ assert_contains "no login: the sign-in paths are 404, as before" "$caddy_off" "r
 assert_contains "no login: the actor placeholder still renders empty" "$caddy_off" "header_up X-Auth-User {http.auth.user.id}"
 front_counts() {
     printf '%s/%s/%s\n' \
-        "$(printf '%s\n' "$1" | grep -cE '^ *(reverse_proxy|forward_auth)( @[a-z_]+)? 127\.0\.0\.1:8000 \{$')" \
-        "$(printf '%s\n' "$1" | grep -cxE ' *header_up X-Pithead-Proxy-Secret \{env\.DASHBOARD_PROXY_SECRET\}')" \
-        "$(printf '%s\n' "$1" | grep -cxE ' *header_up Host \{upstream_hostport\}')"
+        "$(printf '%s\n' "$1" | grep -cE '^[[:space:]]*(reverse_proxy|forward_auth)( @[a-z_]+)? 127\.0\.0\.1:8000 \{$')" \
+        "$(printf '%s\n' "$1" | grep -cxE '[[:space:]]*header_up X-Pithead-Proxy-Secret \{env\.DASHBOARD_PROXY_SECRET\}')" \
+        "$(printf '%s\n' "$1" | grep -cxE '[[:space:]]*header_up Host \{upstream_hostport\}')"
 }
 assert_eq "front: every app upstream sends the proxy secret and the app's own Host (login)" "$(front_counts "$caddy_on")" "3/3/3"
 assert_eq "front: every app upstream sends the proxy secret and the app's own Host (no login)" "$(front_counts "$caddy_off")" "1/1/1"
