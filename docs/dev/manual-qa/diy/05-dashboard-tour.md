@@ -38,7 +38,7 @@ This part checks every panel of the dashboard on a DIY box: the header, both vie
 **What you should see:**
 
 - The mine-cart strip.
-- The KPI band (the row of headline numbers): Total Hashrate, Shares in Window, Raffle Eligible, Blocks Found, XvB Tier and Mining Mode.
+- The KPI band (the row of headline numbers): Total Hashrate (live), Shares in Window, Raffle Eligible, Blocks Found, XvB Tier and Mining Mode.
 - The hashrate chart, Overview, Earnings and Workers Alive.
 - Every number is plausible: no `NaN`, no negative values, and no placeholders that spin forever.
 

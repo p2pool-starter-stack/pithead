@@ -84,6 +84,7 @@ EOS
     printf '#!/usr/bin/env bash\nexit 0\n' | tee "$XB/bin/iptables" >"$XB/bin/systemctl"
     chmod +x "$XB/bin/docker" "$XB/bin/sudo" "$XB/bin/iptables" "$XB/bin/systemctl"
     cat >"$XB/.env" <<'EOS'
+TOR_EGRESS_FIREWALL=false
 MONERO_ONION_ADDRESS=mona.onion
 TARI_ONION_ADDRESS=taria.onion
 P2POOL_ONION_ADDRESS=p2pa.onion

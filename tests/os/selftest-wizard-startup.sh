@@ -23,6 +23,7 @@ run_case() (
     export mode="$1"
     mkdir "$work/$mode"
     cd "$work/$mode"
+    # shellcheck source=/dev/null
     source "$ROOT/pithead"
     PRESEED_DIR="$PWD/preseed"
     mkdir -p "$PRESEED_DIR" restore data/firstboot
