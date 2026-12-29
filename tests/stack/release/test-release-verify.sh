@@ -141,6 +141,12 @@ out="$(PATH="$VRI/bin:/usr/bin:/bin" COSIGN_RC=1 COSIGN_STDERR='Error: Get "http
     PITHEAD_REGISTRY="ghcr.io/test" run_sourced "$VRI" verify_release_images 2>&1)"
 assert_rc "registry answering no headers -> registry unreachable (#5032)" "$?" "76"
 
+for planted_status in 'dial tcp: lookup reg.invalid: no such host' 'manifest unknown'; do
+    out="$(PATH="$VRI/bin:/usr/bin:/bin" COSIGN_RC=1 COSIGN_STDERR="Error: \\033[2J $planted_status" \
+        PITHEAD_REGISTRY="ghcr.io/test" run_sourced "$VRI" verify_release_images 2>&1)"
+    assert_not_contains "registry text cannot smuggle a terminal escape into the refusal (#5032)" "$out" $'\033[2J'
+done
+
 mkdir -p "$VRI/nopull"
 cat >"$VRI/nopull/docker" <<'EOF'
 #!/usr/bin/env bash
