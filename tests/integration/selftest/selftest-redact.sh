@@ -209,12 +209,7 @@ SCREENED="$(
     python3 - "$REF" "$HERE/../lib.sh" <<'PY'
 import json, re, sys
 
-# INVARIANT: this screen must be a SUPERSET of redact()'s JSON name list, or a field carrying
-# that suffix is never classified and the drift alarm above cannot fire for it. `wallet` is here
-# for exactly that reason — it is in redact() and is reachable by no other alternative.
-# `source` is here for xvb.standby.source, which CONTROL_SECRET_PATHS masks and no other
-# alternative reaches — found by cross-checking that list against this one (#1723).
-SCREEN = re.compile(r"(password|passwd|secret|token|login|username|user|key|wallet|address"
+SCREEN = re.compile(r"(password|passwd|secret|tokens?|login|username|user|key|wallet|address"
                     r"|seed|mnemonic|credential|urls?|hash_b64|pw_fp|auth|_id|source)$")
 
 
@@ -392,6 +387,11 @@ assert_contains "KNOWN GAP (#1590) — JSON escaped inside a log string is NOT r
 OUT="$(printf '{"api_token":12345678,"password":null}\n' | redact)"
 assert_contains "KNOWN GAP (#1590) — a non-string secret value is NOT reached" "$OUT" "12345678"
 it_warn "KNOWN GAPS (#1590): escaped-JSON and non-string values are unreachable by the name rule — measured absent from every captured artifact, not fixed"
+
+for _line in "WORKER_API_TOKENS=$SENTINEL,$SENTINEL" "{\"worker_api_tokens\":\"$SENTINEL\"}"; do
+    OUT="$(printf '%s\n' "$_line" | redact)"
+    assert_eq "a TOKENS name is redacted in both vocabularies" "${OUT//$SENTINEL/LEAK}" "${OUT}"
+done
 
 echo "selftest-redact: $IT_PASS passed, $IT_FAIL failed"
 [ "$IT_FAIL" -eq 0 ] || exit 1

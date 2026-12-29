@@ -206,11 +206,17 @@ _phase_provision_migration() {
     fi
     local recovered_since
     recovered_since=$(_ssh 'date +%s' | tr -d '\r\n') || recovered_since=""
-    if [ "$recovery_allowed" = 1 ] && [[ "$recovered_since" =~ ^[0-9]+$ ]] &&
-        migration_remote_recovery && migration_wait_for_mining "$recovered_since"; then
+    if [ "$recovery_allowed" != 1 ]; then
+        bad "post-commit mining recovery was not proved; remote configuration cannot replace missing hold or commit evidence"
+    elif ! [[ "$recovered_since" =~ ^[0-9]+$ ]]; then
+        bad "post-commit mining recovery was not proved; the guest clock could not be read, so mining readiness was not attempted"
+    elif ! migration_remote_recovery; then
+        bad "post-commit mining recovery was not proved; remote reconfiguration was not confirmed applied, so mining readiness was not attempted"
+    elif migration_wait_for_mining "$recovered_since"; then
         ok "after the recorded hold and unattended commit, reserved nodes are synced, mining services are healthy and hashes advance"
     else
-        bad "post-commit mining recovery was not proved; remote configuration cannot replace missing hold or commit evidence"
+        migration_mining_deadline_evidence "$recovered_since"
+        bad "post-commit mining recovery was not proved; mining never became ready after the applied remote commit — guest evidence above"
     fi
     approval_restore_pending || {
         bad "the migration leg could not restore its original Tari configuration"

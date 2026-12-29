@@ -1,6 +1,6 @@
 FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS gobuild
 
-ARG COMPOSE_COMMIT=ed25575984c8dbd1ad137c93002d782f52478809
+ARG COMPOSE_COMMIT=aee88dcde588d9dc7d8d2902f97b6b5502fdb771
 ARG COSIGN_COMMIT=252f10a80ba871152a12e5ee324ad1e02c85d079
 ARG COMPOSE_GO_RAISES="golang.org/x/net@v0.64.0 github.com/containerd/containerd/v2@v2.4.4"
 ARG COSIGN_GO_RAISES="golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"
@@ -222,9 +222,10 @@ COPY os/overlay/pithead-boot.service os/overlay/pithead-setup-again.service os/o
 COPY os/overlay/pithead-boot os/overlay/pithead-boot-stack-health os/overlay/pithead-boot-version os/overlay/pithead-address-watch os/overlay/pithead-miner-recovery /usr/local/sbin/
 COPY os/overlay/pithead-egress-audit.service /etc/systemd/system/pithead-egress-audit.service
 COPY os/overlay/pithead-egress-audit /usr/local/sbin/pithead-egress-audit
+RUN mkdir -p /etc/containers/containers.conf.d
+COPY os/rootfs/pithead-podman-events.conf /etc/containers/containers.conf.d/pithead-events.conf
 COPY os/rootfs/pithead-egress-audit-slice /usr/local/share/pithead/02f-host-egress-audit.sh
 COPY data/egress-map.tsv /usr/share/pithead/egress-map.tsv
-# Physical-presence configuration channel (#786 sub-issue D): pithead-boot's one stage before render; no unit of its own.
 COPY os/overlay/pithead-media-config /usr/local/sbin/pithead-media-config
 # Hugepages sizing (#977): the sysctl.d reservation above is sized for the supported 16 GB machine;
 # this unit corrects it every boot on smaller RAM — loudly — before either boot owner starts a

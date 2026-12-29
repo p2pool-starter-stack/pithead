@@ -22,11 +22,14 @@ upg_sync_hold() {
             mutation_lock_acquire mutation_lock_release sleep; do
             eval "$step() { :; }"
         done
-        render_env() { [ -z "${1:-}" ] || : >"$1"; }
+        printf 'DASHBOARD_PROXY_SECRET=hold-secret\n' >.env
+        render_env() { [ -z "${1:-}" ] || cp .env "$1"; }
         is_source_checkout() { return 1; }
         compose_up_checked() { p2pool_states=("${p2pool_after[@]}"); }
         polled() { wc -l <"$SANDBOX/polls"; }
         curl() {
+            [[ "$*" == *"--header @- http://127.0.0.1:8000/api/state"* ]] &&
+                [ "$(cat)" = "X-Pithead-Proxy-Secret: hold-secret" ] || return 22
             [ "$(polled)" -le "$hold_published_after" ] || [ "$(polled)" -gt "${API_FAILS_AFTER:-999}" ] ||
                 printf '%s' "$api_state"
         }

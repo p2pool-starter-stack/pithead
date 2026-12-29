@@ -267,4 +267,24 @@ tor_recovery_healthy_probe() {
     else
         it_pass "healthy Tor recovery refusal omits unexpected-abort advice (#3262)"
     fi
+    tor_state_write_probe
+}
+
+tor_state_write_probe() {
+    local samples writes seconds="${TOR_STATE_WRITE_PROBE_SECONDS:-30}"
+    samples=$(rx "timeout --kill-after=2 $((seconds + 15)) docker exec tor sh -c 'i=0; while [ \$i -lt $seconds ]; do stat -c \"%i %y\" /var/lib/tor/state || echo missing; sleep 1; i=\$((i + 1)); done'" 2>/dev/null) || samples=
+    printf '%s\n' "$samples" >"$OUT_DIR/tor-state-writes.log"
+    if [ "$(printf '%s\n' "$samples" | grep -cE '^[0-9]+ [0-9]{4}-')" != "$seconds" ]; then
+        it_fail "Tor state file sampled once a second for ${seconds}s (#4445)" "$(printf '%s\n' "$samples" | grep -c .) readable samples"
+        return 0
+    fi
+    it_pass "Tor state file sampled once a second for ${seconds}s (#4445)"
+    writes=$(printf '%s\n' "$samples" | awk 'NR > 1 && $0 != prev { n++ } { prev = $0 } END { print n + 0 }')
+    it_log "Tor state file writes in ${seconds}s: $writes"
+    printf 'writes: %s in %ss\n' "$writes" "$seconds" >>"$OUT_DIR/tor-state-writes.log"
+    if [ "$writes" -le 1 ]; then
+        it_pass "Tor writes its state file at most once in ${seconds}s (#4445)"
+    else
+        it_fail "Tor writes its state file at most once in ${seconds}s (#4445)" "$writes writes"
+    fi
 }

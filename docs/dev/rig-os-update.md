@@ -80,4 +80,11 @@ Each is separate; `#1837` closes with the last.
 | 4 | #4016: the coordinator's Upgrade rig and Update all | `tier4-e2e` |
 | 5 | #4018: the stick KVM legs — update over Tor, fallback, revoke, internal disk untouched | `tier4-kvm`, one bounded run, no soak |
 
-The update half of row 5 on the stick layout is the `rigmedia` phase's update leg (#4543): check, install into the spare slot, self-commit and unchanged identity, driven through the verb until rigforge#684 lands. Fallback, revoke and the standalone stick rig remain separate legs.
+Row 5 on the stick layout is the `rigmedia` phase, driven through the verb until rigforge#684 lands:
+
+- The update leg (#4543) checks, installs into the spare slot, self-commits and keeps the identity.
+- The refusal leg (#4544) offers seven bad releases: a corrupted signature, a foreign `compatible`, an older bundle, an older release, an equal bundle, an equal release and a release above `--max-version`. Each leaves the rig on its slot and boot, mining, with `rig-update.json` at `refused` and the reason in it.
+- The fallback leg (#4544) installs a bundle whose `xmrig.service` never starts. The spare slot stays uncommitted, the bootloader returns the rig to the old slot, `rig-update.json` settles `rolled_back` and the failed slot is marked bad.
+- The revoke leg (#4544) covers the rig-side call only: it calls `POST /release` on the rig itself and expects `401` for the old token on the read and control routes while the rig keeps mining. Nothing on the coordinator makes that call yet, so Remove rig ending a rig's access is unproven until pithead#4016 lands. It needs a RigForge that has the call (rigforge#681); on an image whose pinned RigForge lacks it, the leg is a counted `missing` skip. The old token is not durable across a stick reboot until pithead#4854 lands.
+
+The standalone stick rig and the internal-disk-untouched row remain separate legs.
