@@ -40,4 +40,4 @@ class TestStatusWarnings:
 
     def test_format_status_all_clear(self):
         text = tc.format_status(_metrics(), True, warnings=[])
-        assert "✅ No warnings." in text
+        assert "✅ No dashboard warnings." in text
