@@ -34,8 +34,8 @@ upg_defer_case() {
             case " $* " in
             *" --no-deps "*)
                 case " $* " in
-                *" tor "* | *" monerod "*) [[ " $* " == *" tor "* && " $* " == *" monerod "* ]] || return 0 ;;
-                *" p2pool "*) return 0 ;;
+                *" tor "*" monerod "* | *" monerod "*" wallet-rpc "*) ;;
+                *" monerod "* | *" p2pool "* | *" wallet-rpc "*) return 0 ;;
                 esac
                 ;;
             esac
@@ -62,7 +62,7 @@ upg_defer_case() {
             "compose ps") echo "cid-$5" ;;
             "inspect --type") echo "cid-$6=0" ;;
             "compose restart") return 0 ;;
-            "compose config") printf 'tor\nmonerod\np2pool\n' ;;
+            "compose config") printf 'tor\nmonerod\np2pool\nwallet-rpc\n' ;;
             *)
                 local svc="${4#cid-}" st=healthy rc=0 ec=0 oom=false
                 case "$svc" in
@@ -93,7 +93,8 @@ upg_outcome() {
     local out
     out=$(upg_defer_case)
     printf '%s,' "$(grep -xE 'symlink|restore' <<<"$out" | tr '\n' ' ' | sed 's/ $//')"
-    grep -- '^up .*--no-deps' <<<"$out" | awk '{ printf "%s ", $NF } END { print "" }' | sed 's/ *$//' | tr '\n' ','
+    grep -- '^up .*--no-deps' <<<"$out" | sed 's/.*--no-deps \(--build \)\{0,1\}//' | tr '\n' '|' | tr '\n' ' '
+    printf ','
     case "$out" in
     *"notice=P2Pool waits"*) echo "p2pool-notice" ;;
     *"notice=Tor was"*) echo "tor-notice" ;;
@@ -116,7 +117,9 @@ assert_eq "a p2pool that crashed during a miner hold goes back (#5029)" \
 assert_eq "a p2pool the kernel OOM-killed during a miner hold goes back (#5029)" \
     "$(P2POOL_STATE=exited P2POOL_EXIT=137 P2POOL_OOM=true HELD=true upg_outcome)" "restore,,no-notice"
 assert_eq "a Tor stalled before the upgrade starts its dependents without the wait and is kept (#5029)" \
-    "$(TOR_BEFORE=stalled COMPOSE_DEPENDS=1 upg_outcome)" "symlink,tor monerod p2pool,tor-notice"
+    "$(TOR_BEFORE=stalled COMPOSE_DEPENDS=1 upg_outcome)" "symlink,monerod p2pool|wallet-rpc|,tor-notice"
+assert_eq "a stalled Tor that recovers just after Compose gave up does not roll back (#5029)" \
+    "$(TOR_BEFORE=stalled TOR_AFTER="done" COMPOSE_DEPENDS=1 upg_outcome)" "symlink,monerod p2pool|wallet-rpc|,no-notice"
 assert_eq "a Tor healthy before the upgrade that blocks its dependents goes back (#5029)" \
     "$(TOR_AFTER=stalled COMPOSE_DEPENDS=1 upg_outcome)" "restore,,no-notice"
 assert_eq "a Tor that is unhealthy without an authenticated bootstrap reply after the upgrade goes back (#5029)" \

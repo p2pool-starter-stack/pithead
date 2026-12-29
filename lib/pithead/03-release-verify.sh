@@ -130,14 +130,17 @@ capture_pre_upgrade_state() {
 }
 
 upgrade_compose_up() {
-    local services svc
+    local services batch
     compose_up_checked -d "$@" && return 0
     case "${COMPOSE_UP_ERROR:-}" in *"dependency failed to start"*tor*) ;; *) return 1 ;; esac
-    [ "${TOR_PRE_STALLED:-0}" = 1 ] && tor_bootstrap_incomplete || return 1
+    [ "${TOR_PRE_STALLED:-0}" = 1 ] || return 1
+    docker exec tor /usr/local/bin/tor-healthcheck.sh >/dev/null 2>&1 || tor_bootstrap_incomplete || return 1
     warn "Upgrade: Tor was already stalled in bootstrap before the upgrade, so starting the services that wait for it without that wait."
     services=$(docker compose config --services) || return 1
-    for svc in $services; do
-        compose_up_checked -d --no-deps "$@" "$svc" || return 1
+    for batch in "$(grep -vxE 'tor|wallet-rpc|tari-wallet' <<<"$services")" "$(grep -xE 'wallet-rpc|tari-wallet' <<<"$services")"; do
+        [ -n "$batch" ] || continue
+        # shellcheck disable=SC2086
+        compose_up_checked -d --no-deps "$@" $batch || return 1
     done
 }
 
