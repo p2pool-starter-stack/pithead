@@ -117,7 +117,6 @@ class TestStateApi:
         assert state["monero_ready"] is ready
 
     async def test_state_error_is_sanitized_json(self, aiohttp_client, app_data):
-        # A state manager whose get_history blows up forces the except branch -> JSON 500.
         bad_sm = MagicMock()
         bad_sm.get_history.side_effect = RuntimeError("SECRET internal detail")
         cli = await aiohttp_client(create_app(bad_sm, app_data))

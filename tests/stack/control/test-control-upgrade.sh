@@ -622,8 +622,6 @@ reset_v629_state() {
     rm -rf "$VNEW"
 }
 
-# Happy path: fresh sibling dir, seeded state, new pithead ran FROM the new dir, both spools
-# carry the result, and the running install — the rollback copy — is byte-for-byte untouched.
 printf '{"id":"%s","action":"upgrade","actor":"admin","version":"v9.9.9"}\n' "$UUPG" >"$VUPG/data/control/requests/$UUPG.json"
 vrun FAKE_NOTICE="Tor is stalled" >/dev/null
 assert_eq "the fresh-dir result carries the upgrade warning (#5029)" "$(jq -r '.warning' "$VNEW/data/control/results/$UUPG.json" 2>/dev/null)" "Tor is stalled"

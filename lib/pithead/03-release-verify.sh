@@ -325,12 +325,9 @@ stack_upgrade() {
     DEPLOYMENT_COMPLETED=true
     render_env "$PITHEAD_ENV_STAGE"
     mv "$PITHEAD_ENV_STAGE" "$ENV_FILE"
-    # #2636: a Tari major that migrates chain data needs room for the old database again. Refuse
-    # on the freshly rendered .env and before provision_node_onions, whose onion step can start tor:
-    # nothing is started or recreated first, so the migrating node never starts on a full volume.
     tari_upgrade_space_precheck
     capture_pre_upgrade_state
-    provision_node_onions # #103: as in apply — a node switched to local needs its onion first
+    provision_node_onions
     inject_service_configs
     generate_caddyfile
     provision_ssh_access
