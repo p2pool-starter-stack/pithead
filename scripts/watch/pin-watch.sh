@@ -70,7 +70,7 @@ norm() {
 
 VERSION_SHAPE='[0-9]{1,18}(\.[0-9]{1,18}){1,3}(-[a-z]+\.[0-9]{1,18})?'
 
-version_order() { # <pinned> <upstream>
+version_order() {
     local a b i a_label b_label
     local -a left right
     a=$(norm "$1")
@@ -157,7 +157,7 @@ add_tari_prerelease_report() { # <pinned tag>; updates report text and failure c
     fi
 }
 
-latest_release() { # <owner/repo> -> tag on stdout, rc 1 on any failure
+latest_release() {
     local tag
     tag=$(gh api "repos/$1/releases/latest" --jq .tag_name 2>/dev/null) || return 1
     [[ "$tag" =~ ^v?$VERSION_SHAPE$ ]] || return 1
