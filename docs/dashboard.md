@@ -1376,7 +1376,8 @@ The flow mirrors the CLI's `apply`:
    error message; nothing is applied. The host validates and stages from one private copy of the
    claimed request, so a writer holding the original spool file open cannot change it mid-preview.
    Sensitive changes also show complete old and new non-secret
-   values; secret values remain masked.
+   values; secret values remain masked. A changed Tari explorer URL is named without its value,
+   and so is a worker API auth setting unless both values are `none`, `name` or `token`.
    A preview belongs to the config it was made against: if another tab or `./pithead apply`
    changes the config before you confirm, the commit is rejected with "preview again" and nothing
    is written, so a stale preview never overwrites the newer change
