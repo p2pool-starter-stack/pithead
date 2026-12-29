@@ -3,7 +3,11 @@ import re
 from pathlib import Path
 
 BUILD_TIME_FILE = Path("/app/BUILD_TIME")
-IPV4 = re.compile(r"\d{1,3}(?:\.\d{1,3}){3}")
+SENSITIVE_BRANCH = re.compile(
+    r"@|\d{1,3}(?:\.\d{1,3}){3}|\.[a-z]|(?:^|/)(?:home|users|root)/|[a-z0-9]{20,}",
+    re.IGNORECASE,
+)
+RELEASE_CUT_BRANCH = re.compile(r"release/[0-9a-f]{40}")
 
 
 def _flag(value):
@@ -40,10 +44,13 @@ def resolve_version(env=None):
         build_kind = get("PITHEAD_BUILD_KIND")
     version = version.removeprefix("v")
     short_commit = commit[:7] + dirty
-    branch = IPV4.sub("[address]", branch)
+    if SENSITIVE_BRANCH.search(branch) and not RELEASE_CUT_BRANCH.fullmatch(branch):
+        branch = "[hidden]"
 
     if not appliance:
-        is_release = _flag(env.get("PITHEAD_RELEASE")) or (bool(version) and not short_commit)
+        is_release = _flag(env.get("PITHEAD_RELEASE")) or (
+            bool(version) and not short_commit and build_kind != "DIY source"
+        )
         if is_release and version:
             return {"text": f"v{version}", "title": f"Pithead release v{version}", "dev": False}
 

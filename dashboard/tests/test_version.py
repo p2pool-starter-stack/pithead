@@ -1,3 +1,5 @@
+import pytest
+
 from mining_dashboard import version as version_module
 from mining_dashboard.version import resolve_version
 
@@ -85,18 +87,54 @@ class TestDev:
             appliance = resolve_version({"PITHEAD_APPLIANCE_COMMIT": full + dirty})
             assert diy["text"] == appliance["text"] == "dev@1cd8d09" + dirty
 
-    def test_an_address_in_the_branch_name_is_never_shown(self):
+    @pytest.mark.parametrize(
+        "branch",
+        [
+            "fix/192.0.2.17-timeout",
+            "debug/worker.example.test",
+            "debug/admin@worker",
+            "backup/home/example/project",
+            "Users/example/project",
+            "debug/ghp_" + "0" * 36,
+            "payout/4" + "A" * 94,
+            "debug/" + "a" * 56,
+        ],
+    )
+    def test_a_sensitive_branch_name_is_never_shown(self, branch):
         for env in (
-            {"PITHEAD_GIT_BRANCH": "fix/192.0.2.17-timeout", "PITHEAD_GIT_COMMIT": "a1b2c3d"},
-            {
-                "PITHEAD_APPLIANCE_BRANCH": "fix/192.0.2.17-timeout",
-                "PITHEAD_APPLIANCE_COMMIT": "a" * 40,
-            },
+            {"PITHEAD_GIT_BRANCH": branch, "PITHEAD_GIT_COMMIT": "a1b2c3d"},
+            {"PITHEAD_APPLIANCE_BRANCH": branch, "PITHEAD_APPLIANCE_COMMIT": "a" * 40},
         ):
             info = resolve_version(env)
-            assert "192.0.2.17" not in str(info)
-            assert info["footer_branch"] == "fix/[address]-timeout"
-            assert "fix/[address]-timeout" in info["title"]
+            assert branch not in str(info)
+            assert info["footer_branch"] == "[hidden]"
+            assert info["title"] == "Dev build ([hidden])"
+
+    @pytest.mark.parametrize(
+        "branch",
+        [
+            "develop",
+            "develop-v2.1.0",
+            "release/v2.0.6-rc.1",
+            "release/" + "1cd8d094" * 5,
+            "agent/4413-dev-builds-show-dev-short-hash-in-the-he",
+            "fix/home-page",
+        ],
+    )
+    def test_an_ordinary_branch_name_is_shown_in_full(self, branch):
+        info = resolve_version({"PITHEAD_GIT_BRANCH": branch, "PITHEAD_GIT_COMMIT": "a1b2c3d"})
+        assert info["footer_branch"] == branch
+
+    def test_a_source_checkout_without_commits_is_dev_not_a_release(self):
+        env = {"PITHEAD_VERSION": "2.0.6", "PITHEAD_GIT_BRANCH": "HEAD"}
+        info = resolve_version({**env, "PITHEAD_BUILD_KIND": "DIY source"})
+        assert info["dev"] is True
+        assert info["text"] == "dev build"
+        assert info["footer_kind"] == "DIY source"
+        assert "footer_commit" not in info
+        for kind in ("", "appliance release"):
+            release = resolve_version({"PITHEAD_VERSION": "2.0.6", "PITHEAD_BUILD_KIND": kind})
+            assert (release["text"], release["dev"]) == ("v2.0.6", False)
 
     def test_a_versioned_build_with_a_commit_is_still_dev(self):
         info = resolve_version({"PITHEAD_VERSION": "1.3.0", "PITHEAD_GIT_COMMIT": "a1b2c3d"})

@@ -77,6 +77,7 @@ if [ -n "${PITHEAD_RIGFORGE_REF:-}" ]; then
 fi
 
 is_immutable_image_ref() { [[ "$1" =~ ^[^[:space:]@]+@sha256:[0-9a-f]{64}$ ]]; }
+head_commit() { git rev-parse -q --verify HEAD 2>/dev/null; }
 
 pin_first_party_images() {
     local compose="$1" registry="$2" version="$3" dashboard="${4:-}" svc digest
@@ -282,7 +283,7 @@ if [ -n "${PITHEAD_TEST_BREAK_HEALTHCHECK:-}" ]; then
     break_dashboard_healthcheck os/build/stage/docker-compose.yml || exit 1
 fi
 mkdir -p os/rootfs/images
-BUILD_COMMIT="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
+BUILD_COMMIT="$(head_commit || echo unknown)"
 BUILD_DIRTY=""
 git diff --quiet HEAD 2>/dev/null || BUILD_DIRTY="-dirty"
 BUILD_TIME="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
@@ -304,7 +305,7 @@ else
         --build-arg PITHEAD_VERSION="$(tr -d ' \t\r\n' <VERSION)" \
         --build-arg PITHEAD_GIT_COMMIT="$(git rev-parse --short=7 HEAD 2>/dev/null || true)${BUILD_DIRTY}" \
         --build-arg PITHEAD_GIT_BRANCH="$BUILD_BRANCH" \
-        --build-arg PITHEAD_GIT_COMMIT_FULL="$(git rev-parse HEAD 2>/dev/null || true)" \
+        --build-arg PITHEAD_GIT_COMMIT_FULL="$(head_commit || true)" \
         --build-arg PITHEAD_BUILD_KIND="$BUILD_KIND" \
         --build-arg PITHEAD_RELEASE="${PITHEAD_RELEASE:-}" >/dev/null
 fi

@@ -163,7 +163,10 @@ screenshot in a bug report shows the build.
 
 A development build also has a footer on the main screen with the full commit hash, branch, `VERSION`
 base, build time (UTC), build kind (`DIY source` or `appliance debug`) and, on the appliance, the
-booted A/B slot. A source checkout records its build time when the dashboard image is built. A debug
+booted A/B slot. The branch reads `[hidden]` when its name looks like it holds an address, a dotted
+hostname, a `user@host`, a home-directory path or a token (any run of 20 or more letters and digits);
+a bare hostname with no dot is not recognised. A source checkout with no commits reads `dev build`.
+A source checkout records its build time when the dashboard image is built. A debug
 appliance image (`os/build-image.sh --ssh`) records its branch and build time in
 `/opt/pithead/BUILD_INFO` next to `/opt/pithead/BUILD_COMMIT`; `pithead` passes them and the booted
 slot to the dashboard when it starts the stack, so they follow the image across OS updates. The
