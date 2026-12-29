@@ -36,7 +36,7 @@ from time import monotonic
 from aiohttp import web
 
 from mining_dashboard.config import documents
-from mining_dashboard.web.auth import limiter_key
+from mining_dashboard.helper.client_address import limiter_key
 from mining_dashboard.wizard.defaults import (
     disk_inventory,
     explicit_wizard_config,
