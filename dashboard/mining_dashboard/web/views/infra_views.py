@@ -274,8 +274,7 @@ def build_energy(workers, prices=None):
             estimated = watts is not None
         hs = _num(worker.get("h60")) or 0.0
         if id(worker) in repeated:
-            if worker.get("connections", 1):
-                powered_hs += hs
+            powered_hs += hs
             continue
         if watts is None:
             incomplete = True

@@ -1,5 +1,7 @@
 from datetime import UTC, datetime
 
+import pytest
+
 from mining_dashboard.service.data_helpers import _merge_direct_stats
 from mining_dashboard.service.workers.worker_refresh import preserve_newer_reports
 from mining_dashboard.web.views import infra_views
@@ -50,9 +52,14 @@ def _merge(rows, *replies):
     return _merge_direct_stats(rows, list(replies), "3333")
 
 
-def test_renamed_rig_counts_measured_power_once(monkeypatch):
+@pytest.mark.parametrize("age", [5, 15, 30, 60, 120])
+def test_renamed_rig_counts_measured_power_once(monkeypatch, age):
+    gone, back = max(0, 60 - age) / 60, min(60, age) / 60
     merged = _merge(
-        [_row("old", "10.0.0.1", 0, 1400), _row("new", "10.0.0.1", 1, 1400)],
+        [
+            _row("old", "10.0.0.1", 0, 1400 * gone),
+            _row("new", "10.0.0.1", 1, 1400 * back),
+        ],
         _reply("10.0.0.1:8081", 140.0),
         _reply("10.0.0.1:8081", 140.0),
     )
@@ -62,6 +69,17 @@ def test_renamed_rig_counts_measured_power_once(monkeypatch):
     assert got["incomplete"] is False
     assert [w["name"] for w in got["per_worker"]] == ["new"]
     assert all("rigforge" in w for w in merged)
+
+
+def test_disconnected_rows_split_the_rate_across_both_names(monkeypatch):
+    merged = _merge(
+        [_row("old", "10.0.0.1", 0, 0), _row("new", "10.0.0.1", 0, 1400)],
+        _reply("10.0.0.1:8081", 140.0),
+        _reply("10.0.0.1:8081", 140.0),
+    )
+    got = _energy(monkeypatch, merged)
+    assert got["total_watts"] == 140.0
+    assert got["hs_per_watt"] == 10.0
 
 
 def test_two_connected_rows_behind_one_feed_count_power_once(monkeypatch):
@@ -81,6 +99,15 @@ def test_two_apis_each_count_their_power(monkeypatch):
         [_row("a", "10.0.0.1", 1, 1000), _row("b", "10.0.0.2", 1, 1000)],
         _reply("10.0.0.1:8081", 100.0),
         _reply("10.0.0.2:8081", 50.0),
+    )
+    assert _energy(monkeypatch, merged)["total_watts"] == 150.0
+
+
+def test_two_apis_on_one_host_with_different_ports_each_count(monkeypatch):
+    merged = _merge(
+        [_row("a", "10.0.0.1", 1, 1000), _row("b", "10.0.0.1", 1, 1000)],
+        _reply("10.0.0.1:8081", 100.0),
+        _reply("10.0.0.1:8082", 50.0),
     )
     assert _energy(monkeypatch, merged)["total_watts"] == 150.0
 
