@@ -120,7 +120,6 @@ class AlertService(
         self._daily_target_min = _parse_hhmm(daily_time)
         self._daily_last = None
         self._daily_seeded = False
-        # "Unknown Host" is config.py's placeholder when HOST_IP isn't set — don't prefix with it.
         self.host_label = "" if host_label in (None, "", "Unknown Host") else host_label
         self._refused_held = {}
         self._prev_monero_down = None
