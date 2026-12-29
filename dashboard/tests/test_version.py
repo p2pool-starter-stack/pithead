@@ -98,6 +98,11 @@ class TestDev:
             "debug/ghp_" + "0" * 36,
             "payout/4" + "A" * 94,
             "debug/" + "a" * 56,
+            "fix/192-0-2-17-timeout",
+            "debug/00000000-0000-4000-8000-000000000000",
+            "debug/glpat-" + "a_b-" * 5,
+            "debug/sk-" + "ab-1_" * 4,
+            "debug/xoxb-" + "0000-" * 4,
         ],
     )
     def test_a_sensitive_branch_name_is_never_shown(self, branch):
@@ -119,6 +124,9 @@ class TestDev:
             "release/" + "1cd8d094" * 5,
             "agent/4413-dev-builds-show-dev-short-hash-in-the-he",
             "fix/home-page",
+            "bot/monero-v0.18.5.5",
+            "dependabot/npm_and_yarn/dot-config/markdownlint-cli2-0.25.0",
+            "agent/4641-e2e-hardening-after-the-boot-unit-a-priv",
         ],
     )
     def test_an_ordinary_branch_name_is_shown_in_full(self, branch):

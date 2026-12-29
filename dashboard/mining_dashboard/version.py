@@ -4,7 +4,17 @@ from pathlib import Path
 
 BUILD_TIME_FILE = Path("/app/BUILD_TIME")
 SENSITIVE_BRANCH = re.compile(
-    r"@|\d{1,3}(?:\.\d{1,3}){3}|\.[a-z]|(?:^|/)(?:home|users|root)/|[a-z0-9]{20,}",
+    "|".join(
+        (
+            r"@",
+            r"(?<![v\d.])\d{1,3}(?P<sep>[._-])\d{1,3}(?P=sep)\d{1,3}(?P=sep)\d{1,3}",
+            r"\.[a-z]",
+            r"(?:^|/)(?:home|users|root)/",
+            r"[a-z0-9]{20,}",
+            r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",
+            r"(?<![a-z])(?:glpat|sk|xox[a-z])-[a-z0-9_-]{16,}",
+        )
+    ),
     re.IGNORECASE,
 )
 RELEASE_CUT_BRANCH = re.compile(r"release/[0-9a-f]{40}")
