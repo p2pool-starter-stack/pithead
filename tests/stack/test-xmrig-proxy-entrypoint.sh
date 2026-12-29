@@ -68,7 +68,7 @@ while :; do sleep 0.1; done
 STUB
 cat >"$RL_BIN/exitcode" <<'STUB'
 #!/bin/sh
-trap 'exit "$RL_EXITCODE"' TERM
+trap 'sleep 0.5; exit "$RL_EXITCODE"' TERM
 echo $$ >"$RL_STATE/pidfile"
 while :; do sleep 0.1; done
 STUB
@@ -212,7 +212,7 @@ NOTICE  ${rl_esc}[0;36m2026-12-12 10:00:01.0000${rl_esc}[0m ${rl_esc}[0;90mP2Poo
         rl_exitcode="$rl_exitcode $svc:$rl_code:$?"
     done
     cp "$RL_BIN/window" "$RL_BIN/$svc"
-    for rl_code in 5 255; do
+    for rl_code in 5 255 127; do
         rm -f "$RL_RUN/pidfile" "$RL_RUN/release"
         BASH_ENV="$RL_BIN/gone-before-check" PATH="$RL_BIN:$PATH" ENTRYPOINT_RUN_DIR="$RL_RUN" RL_STATE="$RL_RUN" RL_EXITCODE="$rl_code" bash "$ROOT/build/$svc/entrypoint.sh" >/dev/null 2>&1 &
         rl_pid=$!
@@ -256,4 +256,4 @@ assert_eq "a second stop signal during the drain keeps waiting and exits with th
 assert_eq "a dead filter breaks the daemon's next write instead of blocking it" "${rl_pipe# }" "p2pool:141 xmrig-proxy:141"
 assert_eq "five stop signals while the daemon is still stopping are all forwarded and end with its status" "${rl_many# }" "p2pool:5:5 xmrig-proxy:5:5"
 assert_eq "a daemon that exits 255 or 127 on TERM keeps its status, and one that exits 200 keeps it after the daemon is seen gone" "${rl_exitcode# }" "p2pool:255:255 p2pool:127:127 p2pool:200:200 xmrig-proxy:255:255 xmrig-proxy:127:127 xmrig-proxy:200:200"
-assert_eq "a daemon already gone at the first check after a stop signal: exit 5 is still collected, and 255 reads as the stop signal's status" "${rl_window# }" "p2pool:5:5 p2pool:255:143 xmrig-proxy:5:5 xmrig-proxy:255:143"
+assert_eq "a daemon already gone at the first check after a stop signal, both wrappers under bash: exit 5 is still collected, and 255 or 127 reads as the stop signal's status" "${rl_window# }" "p2pool:5:5 p2pool:255:143 p2pool:127:143 xmrig-proxy:5:5 xmrig-proxy:255:143 xmrig-proxy:127:143"
