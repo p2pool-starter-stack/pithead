@@ -184,9 +184,16 @@ for label, kwargs, row in (
         ),
     )
 
+for on, row in (("2", KEYLESS), ("4", RECOVER)):
+    run = drive(bootstrap_on=on)
+    report(
+        f"C10 a Tor client that fails to bootstrap once is started again (probe {on})",
+        verdicts(run, row) == ["pass"] and len(probes(run["events"])) == 5,
+    )
+
 for label, kwargs, stage, code in (
     ("HTTP unreachable", {"fail_on": "4"}, "http-reachability", 1),
-    ("bootstrap", {"bootstrap_on": "4"}, "client-bootstrap", 2),
+    ("bootstrap", {"bootstrap_on": "4,5"}, "client-bootstrap", 2),
     ("client error", {"error_on": "4"}, "error", 3),
     ("credentials", {"client_fail": "3"}, "authorization", 4),
 ):
