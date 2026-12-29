@@ -81,7 +81,7 @@ build_images() {
     ok "Built + pushed all 8 images for $PLATFORMS."
 }
 
-rootfs_image_check() { # <image-ref>
+rootfs_image_check() {
     local ref="$1" check_dir cid rc=0
     check_dir="$(mktemp -d)"
     cid="$(docker create "$ref")" || rc=$?
@@ -307,7 +307,7 @@ sign_images() {
     ok "Signed all 8 promoted digests (verify with the committed cosign.pub)."
 }
 
-sign_bundle() { # <bundle> <sig-out>
+sign_bundle() {
     log "Signing the install bundle -> $(basename "$2")"
     run cosign sign-blob --key "${COSIGN_KEY:-}" --tlog-upload=false --yes --output-signature "$2" "$1"
 }

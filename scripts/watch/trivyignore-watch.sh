@@ -5,10 +5,10 @@ set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 IGNOREFILE="$ROOT/.config/trivyignore"
 
-GATE_WORKFLOWS="$ROOT/.github/workflows/ci.yml $ROOT/.github/workflows/os-rootfs.yml $ROOT/.github/workflows/test-images.yml $ROOT/.github/workflows/security-sweep.yml"
+GATE_WORKFLOWS="$ROOT/.github/workflows/ci.yml $ROOT/.github/workflows/os-rootfs.yml $ROOT/.github/workflows/test-images.yml $ROOT/.github/workflows/supply-chain.yml $ROOT/.github/workflows/security-sweep.yml"
 
 TRIVY_VERSION="0.73.0"
-TRIVY_IMAGE="aquasec/trivy@sha256:7cced7cae583819fc7806d4cbc0dbbc7cad18b99f7d3e235192e6da8c091045c" # TRIVY_VERSION above
+TRIVY_IMAGE="aquasec/trivy@sha256:7cced7cae583819fc7806d4cbc0dbbc7cad18b99f7d3e235192e6da8c091045c"
 
 SEVERITY="HIGH,CRITICAL"
 
@@ -38,10 +38,9 @@ build_image() {
     printf '%s' "$tag"
 }
 
-# <tag> -> finding IDs; a clean Trivy target can omit Vulnerabilities (shipped-image-sweep-report.sh).
 scan_image() {
     local tag="$1" json
-    json=$(docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" \
+    json=$(docker run --rm -e TRIVY_DB_REPOSITORY="ghcr.io/aquasecurity/trivy-db:2,public.ecr.aws/aquasecurity/trivy-db:2" -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" \
         image --scanners vuln --severity "$SEVERITY" --ignore-unfixed --format json "$tag" \
         2>/dev/null) || return 1
     printf '%s' "$json" | jq -sr '

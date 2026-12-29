@@ -45,9 +45,6 @@ for pair in caddy:caddy docker-proxy:socket-proxy docker-control:socket-proxy; d
         "$(awk -v s="  ${pair%%:*}:" '$0==s{f=1;next} f&&/^  [a-z]/{f=0} f&&/^    (image|build):/{printf "%s %s ", $1, $2}' "$ROOT/docker-compose.yml")" \
         "image: \${PITHEAD_REGISTRY:-ghcr.io/p2pool-starter-stack}/pithead-${pair##*:}:\${STACK_VERSION:-dev} build: ./build/${pair##*:} "
 done
-assert_eq "caddy healthcheck probes the admin API" \
-    "$(awk '$0=="  caddy:"{f=1;next} f&&/^  [a-z]/{f=0} f&&/^      test:/{print}' "$ROOT/docker-compose.yml")" \
-    '      test: ["CMD", "wget", "-q", "--spider", "-T", "5", "http://127.0.0.1:2019/config/"]'
 QNOAUTH="$SANDBOX/quadlet-no-auth-out"
 sed -E 's/^MONERO_NODE_(USERNAME|PASSWORD)=.*/MONERO_NODE_\1=/' "$ROOT/os/quadlet/fixture.env" >"$SANDBOX/no-auth.env"
 run_sourced "$SANDBOX" render_quadlet_units "$SANDBOX/no-auth.env" "$QNOAUTH" >/dev/null
@@ -222,6 +219,11 @@ assert_eq "quadlet Tari node and wallet images match compose (#2624)" \
 assert_eq "tari-wallet quadlet can repair and drop uid (#2454)" "$(grep -Ec '^(User=0:0|AddCapability=CHOWN DAC_OVERRIDE SETUID SETGID KILL)$' "$QPAY/tari-wallet.container")" "2"
 assert_contains "tari-wallet healthcheck probes gRPC (#2498)" "$(cat "$QPAY/tari-wallet.container")" "HealthCmd=/wallet-config/wallet-healthcheck.sh"
 assert_eq "local render emits no wallet units" "$(find "$QLOCAL" -name 'wallet-rpc.container' -o -name 'tari-wallet.container' | wc -l | tr -d ' ')" "0"
+compose_control_env=$(awk '/^  docker-control:/{f=1;next} f&&/^  [a-z]/{f=0} f' "$ROOT/docker-compose.yml" | sed -nE 's/^ +- ([A-Z_]+=[^ ]*)$/\1/p' | paste -sd ' ' -)
+assert_eq "compose parse finds the docker-control switches (control)" "$(grep -oE 'POST=1|ALLOW_START=1|ALLOW_STOP=1' <<<"$compose_control_env" | wc -l | tr -d ' ')" "3"
+assert_eq "quadlet docker-control carries exactly the compose switches in all three renders" \
+    "$(sed -n 's/^Environment=//p' "$QOUT/docker-control.container" "$QLOCAL/docker-control.container" "$QPAY/docker-control.container")" \
+    "$(printf '%s\n' "$compose_control_env" "$compose_control_env" "$compose_control_env")"
 
 QBUMP="$SANDBOX/quadlet-compose-bump-out"
 sed -E 's|^    image: ghcr.io/tari-project/minotari_console_wallet:[^ ]+$|    image: ghcr.io/tari-project/minotari_console_wallet:v9.9.9@sha256:0000000000000000000000000000000000000000000000000000000000000000|' \

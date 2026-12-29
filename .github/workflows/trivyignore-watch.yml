@@ -50,8 +50,8 @@ jobs:
           # exits 1; the exit code is carried to the last step so the run still fails loudly.
           bash scripts/watch/trivyignore-watch.sh >report.md
           rc=$?
-          # An empty report is itself a failure to report — never publish silence.
           [ -s report.md ] || { echo "The mute watch produced no report at all — see the run log." >report.md; rc=1; }
+          bash scripts/watch/trivyignore-expiry.sh >>report.md || rc=1
           echo "rc=$rc" >>"$GITHUB_OUTPUT"
       - name: Publish it to the tracking issue
         env:

@@ -19,7 +19,7 @@ dashboard/mining_dashboard/web/static/app/chart.mjs	663
 dashboard/mining_dashboard/web/static/app/logic.mjs	534
 dashboard/mining_dashboard/web/static/config/configview.mjs	555
 dashboard/mining_dashboard/web/views/xvb_views.py	682
-dashboard/mining_dashboard/wizard/server.py	664
+dashboard/mining_dashboard/wizard/server.py	661
 dashboard/tests/client/test_xmrig_client.py	489
 dashboard/tests/client/test_xvb_client.py	402
 dashboard/tests/collector/test_containers.py	410
@@ -60,6 +60,7 @@ tests/integration/lib/live-upgrade-support.sh	413
 tests/integration/lib/run-lifecycle.sh	417
 tests/integration/lib/wallet-fixture.py	440
 tests/integration/selftest/selftest-abort-traps.sh	408
+tests/integration/selftest/selftest-bundle-redact-log.sh	423
 tests/integration/selftest/selftest-e2e-phases.sh	501
 tests/integration/selftest/selftest-lifecycle-miners.sh	424
 tests/integration/selftest/selftest-live-gates.sh	453
@@ -85,9 +86,10 @@ tests/stack/appliance/test-appliance-rig-miner.sh	466
 tests/stack/control/test-control-add-only-ssrf.sh	447
 tests/stack/control/test-control-support-bundle.sh	440
 tests/stack/control/test-control-upgrade.sh	795
+tests/stack/control/test-support-bundle-snapshots.sh	403
 tests/stack/dashboard/test-dashboard-onion.sh	422
-tests/stack/dashboard/test-dashboard.sh	591
-tests/stack/doctor/test-doctor.sh	470
+tests/stack/dashboard/test-dashboard.sh	566
+tests/stack/doctor/test-doctor.sh	467
 tests/stack/firewall/tor-egress-enforcement.sh	444
 tests/stack/standalone/test_compose.sh	445
 tests/stack/test-backup.sh	476

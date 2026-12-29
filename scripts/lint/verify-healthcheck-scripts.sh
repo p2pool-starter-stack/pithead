@@ -289,7 +289,7 @@ services:
   caddy:
     build: ./build/caddy
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "-T", "5", "http://127.0.0.1:2019/config/"]
+      test: ["CMD", "wget", "-q", "--spider", "-T", "5", "http://127.0.0.1:2019/"]
 
   foo-blocklist:
     build: ./build/foo-blocklist

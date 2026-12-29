@@ -57,7 +57,7 @@ _fault_report_marker_at_failure() { printf '%s' "$1" | sed -n 's/.*at_failure=DE
 restore_setup_fault() { _ssh "mv -f /run/pithead-os-1966-docker-compose.yml /data/pithead/docker-compose.yml &&
     test -s /data/pithead/docker-compose.yml && test ! -e /run/pithead-os-1966-docker-compose.yml &&
     ! grep -q $SETUP_FAULT_MARK /data/pithead/docker-compose.yml"; }
-provision_setup_failure_recovery() { # <ip> <authenticated-cookie-jar> <old-token>
+provision_setup_failure_recovery() {
     local ip="$1" jar="$2" old_token="$3" handoff="" state code new_token="" tries=0
     local live=/data/pithead/docker-compose.yml backup=/run/pithead-os-1966-docker-compose.yml
     if _ssh "test -s '$live' && test ! -e '$backup' && cp '$live' '$backup' && test -s '$backup' && sed -i '$DASHBOARD_RETAG_SED' '$live' && grep -q '$SETUP_FAULT_MARK' '$live' && grep -q '/pithead-caddy:' '$live'"; then
