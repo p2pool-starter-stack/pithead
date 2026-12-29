@@ -149,7 +149,7 @@ boot_status_ready() {
     boot_status && [ -z "$(boot_status_blocking)" ]
 }
 
-gate_answer_is_dashboard() { # <http_code> <size_download>
+gate_answer_is_dashboard() {
     [ -n "${1:-}" ] && [ "${1}" != "000" ] || return 1
     [ "$1" = "401" ] || [ "${2:-0}" -gt 0 ]
 }
