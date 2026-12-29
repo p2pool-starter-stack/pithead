@@ -122,7 +122,7 @@ class AlertService(
         self._daily_seeded = False
         # "Unknown Host" is config.py's placeholder when HOST_IP isn't set — don't prefix with it.
         self.host_label = "" if host_label in (None, "", "Unknown Host") else host_label
-        self._refused_latched = set()
+        self._refused_held = set()
         self._prev_monero_down = None
         self._prev_monero_stale = None
         self._prev_tari_down = None
@@ -342,10 +342,9 @@ class AlertService(
         the alerts that were dispatched (handy for tests/logging)."""
         if not self.enabled:
             try:
-                # Seed/update the kv baseline and change record; the returned alert (the
-                # Telegram message) is the only part that stays notifier-gated.
                 self._wallet_edges(signals.get("observed_wallet", ""))
-            except Exception as exc:  # never let the tripwire break the data loop
+                self._drop_latches()
+            except Exception as exc:
                 logger.debug("Wallet baseline update failed (%s)", type(exc).__name__)
             # Keep the container-health debounce state current even with every sink off (#490):
             # `dashboard.fail_closed` reads `self.containers.is_confirmed_bad("dashboard")` off
@@ -360,13 +359,13 @@ class AlertService(
             return []
         signals.setdefault("egress_firewall", live_firewall_state())
         signals.setdefault("watchdog", live_watchdog_verdict())
-        await self._outbox.send([], self._event_sinks)
+        await self._deliver([])
         try:
             alerts = self.evaluate(**signals)
-        except Exception as exc:  # never let an alerting bug break the data loop
+        except Exception as exc:
             logger.warning("Alert evaluation failed (%s)", type(exc).__name__)
             return []
-        await self._outbox.send(alerts, self._event_sinks)
+        await self._deliver(alerts)
         return alerts
 
     async def degradation_alert(self, kind, drop_frac):

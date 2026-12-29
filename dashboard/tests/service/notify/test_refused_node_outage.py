@@ -8,7 +8,14 @@ from mining_dashboard.config.remote_node_migration import refused_node_message
 from mining_dashboard.service.health.node_health import NodeHealthMonitor
 from mining_dashboard.service.metrics import _sync_metric
 from mining_dashboard.service.notify import telegram_formatters as tc
-from tests.service.notify._alert_service_support import AlertService, _ev, _keys, _svc
+from tests.service.notify._alert_service_support import (
+    _PROCESS_SIGNALS,
+    AlertService,
+    _ev,
+    _FakeNotifier,
+    _keys,
+    _svc,
+)
 from tests.service.notify._telegram_commands_support import _metrics
 
 
@@ -82,61 +89,103 @@ def test_a_refused_tari_node_is_named_in_its_down_alert(refused, required):
 
 
 class _Dashboard:
-    def __init__(self, node, store):
+    def __init__(self, store, node="monero", notifier=None):
         self.node = node
         self.now = 0.0
         self.health = NodeHealthMonitor(clock=lambda: self.now, ever_up=True)
-        self.svc = _svc(kv_get=store.get, kv_set=store.__setitem__)
+        self.svc = _svc(notifier, kv_get=store.get, kv_set=store.__setitem__)
 
-    def run(self, seconds, refused, **extra):
-        sent = []
+    async def run(self, seconds, refused=False, reachable=None, **extra):
+        reachable = not refused if reachable is None else reachable
+        notifier = self.svc.notifier
+        already = len(notifier.sent_events)
         for _ in range(0, seconds, 30):
-            down = self.health.update(not refused)
+            down = self.health.update(reachable)
             signals = {
+                **_PROCESS_SIGNALS,
+                "monero_down": False,
+                "egress_firewall": None,
+                "watchdog": None,
                 f"{self.node}_down": down,
                 f"{self.node}_refused": refused,
                 f"{self.node}_healthy": self.health.healthy,
                 "workers_rejected": down,
                 **extra,
             }
-            sent += _keys(_ev(self.svc, **signals))
+            await self.svc.process(**signals)
             self.now += 30
-        return sent
+        return notifier.sent_events[already:]
+
+
+DOWN, RECOVERED = [AlertService.EVT_NODE_DOWN], [AlertService.EVT_NODE_RECOVERED]
 
 
 @pytest.mark.parametrize("node", ["monero", "tari"])
-def test_one_alert_and_one_recovery_across_dashboard_restarts(node):
+async def test_one_alert_and_one_recovery_across_dashboard_restarts(node):
     store = {}
-    assert _Dashboard(node, store).run(3600, refused=True) == [AlertService.EVT_NODE_DOWN]
-    assert _Dashboard(node, store).run(3600, refused=True) == []
-    fixed = _Dashboard(node, store)
-    assert fixed.run(NODE_RECOVERY_AFTER_SEC, refused=False) == []
-    assert fixed.run(3600, refused=False) == [AlertService.EVT_NODE_RECOVERED]
-    assert fixed.run(3600, refused=True) == [AlertService.EVT_NODE_DOWN]
-    assert fixed.run(3600, refused=False) == [AlertService.EVT_NODE_RECOVERED]
-    assert _Dashboard(node, store).run(3600, refused=False) == []
+    for _ in range(2):
+        assert await _Dashboard(store, node).run(3600, refused=True) == DOWN
+        assert await _Dashboard(store, node).run(3600, refused=True) == []
+        fixed = _Dashboard(store, node)
+        assert await fixed.run(NODE_RECOVERY_AFTER_SEC) == []
+        assert await fixed.run(3600) == RECOVERED
+        assert await _Dashboard(store, node).run(3600) == []
 
 
 @pytest.mark.parametrize("hold", [{"miner_released": False}, {"workers_rejected": True}])
-def test_monero_recovery_waits_for_the_workers(hold):
+async def test_monero_recovery_waits_for_the_workers(hold):
     store = {}
-    _Dashboard("monero", store).run(3600, refused=True)
-    fixed = _Dashboard("monero", store)
-    assert AlertService.EVT_NODE_RECOVERED not in fixed.run(3600, refused=False, **hold)
+    await _Dashboard(store).run(3600, refused=True)
+    fixed = _Dashboard(store)
+    assert await fixed.run(3600, **hold) == []
     fixed.svc._prev_released = True
-    assert fixed.run(60, refused=False) == [AlertService.EVT_NODE_RECOVERED]
+    assert await fixed.run(60) == RECOVERED
 
 
-def test_turning_tari_off_ends_its_outage_without_a_recovery_message():
+@pytest.mark.parametrize("node", ["monero", "tari"])
+async def test_a_fixed_node_that_fails_before_recovery_alerts_as_a_new_outage(node):
     store = {}
-    _Dashboard("tari", store).run(3600, refused=True)
-    off = _Dashboard("tari", store)
-    assert off.run(3600, refused=False, tari_healthy=None) == []
-    assert _Dashboard("tari", store).run(3600, refused=True) == [AlertService.EVT_NODE_DOWN]
+    await _Dashboard(store, node).run(3600, refused=True)
+    fixed = _Dashboard(store, node)
+    assert await fixed.run(30) == []
+    assert await fixed.run(3600, reachable=False) == DOWN
+    assert refused_node_message(node) not in fixed.svc.notifier.sent[-1]
+    assert await fixed.run(3600) == RECOVERED
 
 
-def test_an_ordinary_outage_stores_no_latch():
-    svc = _svc(kv_get=(store := {}).get, kv_set=store.__setitem__)
-    _ev(svc)
-    assert _keys(_ev(svc, monero_down=True, tari_down=True)) == [AlertService.EVT_NODE_DOWN] * 2
-    assert not [key for key in store if key.startswith("refused_")]
+async def test_an_undelivered_alert_is_sent_after_a_restart():
+    store = {}
+    offline = _FakeNotifier()
+    with patch.object(offline, "send", return_value=False) as send:
+        await _Dashboard(store, notifier=offline).run(3600, refused=True)
+    assert send.called
+    assert await _Dashboard(store).run(3600, refused=True) == DOWN
+
+
+async def test_an_alert_that_is_switched_off_is_sent_once_switched_on():
+    store = {}
+    muted = _FakeNotifier(allow=set())
+    assert await _Dashboard(store, notifier=muted).run(3600, refused=True) == []
+    assert await _Dashboard(store).run(3600, refused=True) == DOWN
+
+
+async def test_notifications_off_forget_the_outage():
+    store = {}
+    await _Dashboard(store).run(3600, refused=True)
+    await _Dashboard(store, notifier=_FakeNotifier(enabled=False)).run(60, refused=True)
+    assert await _Dashboard(store).run(3600) == []
+
+
+async def test_turning_tari_off_ends_its_outage_without_a_recovery_message():
+    store = {}
+    await _Dashboard(store, "tari").run(3600, refused=True)
+    assert await _Dashboard(store, "tari").run(3600, tari_healthy=None) == []
+    assert await _Dashboard(store, "tari").run(3600, refused=True) == DOWN
+
+
+async def test_an_ordinary_outage_is_not_carried_over_a_restart():
+    store = {}
+    first = _Dashboard(store)
+    assert await first.run(30) == []
+    assert await first.run(3600, reachable=False) == DOWN
+    assert await _Dashboard(store).run(3600) == []
