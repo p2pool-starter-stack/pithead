@@ -46,7 +46,7 @@ assert_onion_targets() { # <monero mode> <pool name>
 }
 
 _onion_reachable_external() {
-    local onion="${1:-}" saved_env="${2:-}" auth="${3:-auto}" out rc snippet verdict
+    local onion="${1:-}" saved_env="${2:-}" auth="${3:-auto}" out rc snippet verdict attempt
     # shellcheck disable=SC2034
     ONION_PROBE_STARTED="$(now_s)"
     [ -n "$onion" ] || onion="$(env_on_box DASHBOARD_ONION_ADDRESS)"
@@ -94,12 +94,16 @@ _onion_reachable_external() {
     esac
     snippet="$snippet if [ -n \"\$line\" ]; then printf '%s\n' \"\$line\" | docker run -i --rm -e ONION_ADDR=$(quote_arg "$onion") -e AUTH_STDIN=1 pithead-tor-client-test;"
     snippet="$snippet else docker run --rm -e ONION_ADDR=$(quote_arg "$onion") pithead-tor-client-test; fi"
-    if out="$(rx "$snippet" 2>&1)"; then
-        rc=0
-    else
-        rc=$?
-    fi
-    verdict="$(onion_probe_classify "$rc" "$out")"
+    for attempt in 1 2; do
+        [ "$attempt" = 1 ] || it_step "external Tor client did not bootstrap; starting it once more…"
+        if out="$(rx "$snippet" 2>&1)"; then
+            rc=0
+        else
+            rc=$?
+        fi
+        verdict="$(onion_probe_classify "$rc" "$out")"
+        [ "${verdict%% *}" = client-bootstrap ] || break
+    done
     # shellcheck disable=SC2086
     set -- $verdict
     onion_probe_note "$1" "$rc" "${2:-}"

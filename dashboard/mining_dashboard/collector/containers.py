@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import time
@@ -144,26 +145,63 @@ def _epoch(ts: str | None) -> float | None:
         return None
 
 
+HEALTH_CACHE_TTL_SEC = 20
+_health_cache = {"seq": 0, "at": None, "states": None}
+_sweep_seq = 0
+_health_inflight = None
+_monotonic = time.monotonic
+
+
+def _copy_states(states):
+    return {name: dict(entry) for name, entry in states.items()}
+
+
+def reset_container_health_cache():
+    global _health_inflight
+    _health_cache.update(seq=0, at=None, states=None)
+    _health_inflight = None
+
+
+async def _sweep():
+    global _sweep_seq
+    _sweep_seq += 1
+    seq = _sweep_seq
+    states = await _fetch_container_health()
+    if states and seq >= _health_cache["seq"]:
+        _health_cache.update(seq=seq, at=_monotonic(), states=states)
+    return states
+
+
+async def _shared_sweep():
+    global _health_inflight
+    try:
+        return await _sweep()
+    finally:
+        if _health_inflight is asyncio.current_task():
+            _health_inflight = None
+
+
+def _consume_outcome(task):
+    if not task.cancelled():
+        task.exception()
+
+
 async def get_container_health():
-    """
-    Per-container restart/health snapshot via the READ-ONLY Docker socket proxy (#337).
+    return _copy_states(await _sweep())
 
-    Inspects each stack container (``GET /containers/<name>/json`` — the read proxy's
-    CONTAINERS=1 ruleset allows it, see docker-compose.yml `docker-proxy`) and returns
-    ``{name: {"running", "restarting", "restart_count", "health", "unsupervised", "exit_code",
-    "held_since_boot", "started_at"}}``. ``started_at`` is ``State.StartedAt`` as epoch seconds
-    (``None`` when unreadable). ``health`` is
-    ``State.Health.Status`` (never the human "Up 2 hours (unhealthy)" list string) and is
-    ``None`` when the container has no healthcheck — no signal, not "unhealthy". A missing
-    container (404) or an unreachable proxy skips that name rather than raising, so remote
-    mode and a proxy blip never break the data loop.
 
-    ``unsupervised`` is restart policy "no", which pithead sets only on a LAN-access node container of
-    a DIY Docker host (#2749): nothing but ``./pithead up`` or pithead-lan-hold.service at boot starts
-    it. ``held_since_boot`` is true when it has not started since the host booted (its ``StartedAt``
-    is older than the boot), which is the hold after a failed LAN guard rather than a crash.
-    """
-    # Ensure URL scheme is http for aiohttp, even if env var is tcp://
+async def get_cached_container_health():
+    global _health_inflight
+    at = _health_cache["at"]
+    if _health_cache["states"] and at is not None and _monotonic() - at < HEALTH_CACHE_TTL_SEC:
+        return _copy_states(_health_cache["states"])
+    if _health_inflight is None:
+        _health_inflight = asyncio.ensure_future(_shared_sweep())
+        _health_inflight.add_done_callback(_consume_outcome)
+    return _copy_states(await asyncio.shield(_health_inflight))
+
+
+async def _fetch_container_health():
     base_url = DOCKER_PROXY_URL
     if base_url.startswith("tcp://"):
         base_url = base_url.replace("tcp://", "http://")
