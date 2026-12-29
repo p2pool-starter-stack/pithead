@@ -16,7 +16,7 @@ Mutation-kill notes:
 
 import asyncio
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 
@@ -65,6 +65,27 @@ class TestRefreshWorkerAfterUpgrade:
         )
         assert ok is False
         assert client.calls == []
+
+    async def test_production_call_probes_through_its_own_session(self, monkeypatch):
+        data = {"workers": [{"name": "rig1", "ip": "10.0.0.1", "rigforge": {"version": "1.11.0"}}]}
+        client = FakeWorkerClient(["1.11.0", "1.12.0"])
+        sessions = []
+
+        def open_client(session):
+            assert not session.closed
+            sessions.append(session)
+            return client
+
+        monkeypatch.setattr(worker_refresh, "XMRigWorkerClient", open_client)
+        sleep = AsyncMock()
+        ok = await worker_refresh.refresh_worker_after_upgrade(
+            data, "rig1", "v1.12.0", attempts=2, delay_s=0, sleep=sleep
+        )
+        assert ok is True
+        assert client.calls == [("10.0.0.1", "rig1")] * 2
+        assert sleep.await_args_list == [call(0), call(0)]
+        assert data["workers"][0]["rigforge"]["version"] == "1.12.0"
+        assert [s.closed for s in sessions] == [True]
 
     async def test_stops_on_first_matching_version(self):
         entry = {"name": "rig1", "ip": "10.0.0.5"}
