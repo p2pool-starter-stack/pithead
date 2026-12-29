@@ -10,7 +10,7 @@ from mining_dashboard.client.tari.tari_client import TariClient
 from mining_dashboard.client.xmrig_client import (
     XMRigWorkerClient,
 )
-from mining_dashboard.collector.containers import get_container_health
+from mining_dashboard.collector.containers import get_cached_container_health
 from mining_dashboard.collector.logs import get_monero_sync_status
 from mining_dashboard.collector.pools import (
     get_network_stats,
@@ -75,6 +75,7 @@ from mining_dashboard.service.data_xvb_sync import (
 )
 from mining_dashboard.service.metrics import build_metrics, share_reject_pct
 from mining_dashboard.service.notify.telegram_commands import format_daily_summary
+from mining_dashboard.service.share_filter import BootstrapGate, add_checked
 from mining_dashboard.service.workers import worker_identity, worker_identity_poll, worker_refresh
 
 logger = logging.getLogger("DataService")
@@ -124,10 +125,8 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
             worker_client = XMRigWorkerClient(session)
             tari_client = TariClient()
 
-            # P2Pool shares are recorded from the cumulative shares_found counter (#129); None until
-            # the first poll baselines it, so we never backfill the whole historical count on startup
-            # or re-record what the DB already loaded.
             last_known_shares_total = None
+            share_gate = BootstrapGate()
 
             while True:
                 try:
@@ -219,18 +218,19 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                             network_stats.get("difficulty", 0) or 0,
                         )
 
-                    # Record P2Pool shares from the CUMULATIVE shares_found counter, not just
-                    # last_share_time: at 30s polls a burst of shares advances the timestamp only
-                    # once, dropping the extras. Record the delta as N distinct shares (#129).
                     current_share_ts = p2pool_stats["pool"].get("last_share_time", 0)
                     current_shares_total = p2pool_stats["pool"].get("shares_found", 0)
                     new_shares, last_known_shares_total = _shares_to_record(
                         last_known_shares_total, current_shares_total
                     )
-                    if new_shares > 0 and current_share_ts > 0:
-                        difficulty = p2pool_stats["pool"].get("difficulty", 0)
+                    on_real_chain = share_gate.admits(p2pool_stats["pool"])
+                    if on_real_chain and new_shares > 0 and current_share_ts > 0:
                         await asyncio.to_thread(
-                            self.state_manager.add_shares, new_shares, current_share_ts, difficulty
+                            add_checked,
+                            self.state_manager,
+                            new_shares,
+                            current_share_ts,
+                            p2pool_stats,
                         )
 
                     monero_sync = await get_monero_sync_status()
@@ -358,20 +358,17 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                         if self.alert_service.enabled
                         else None
                     )
-                    # Per-container restart/health snapshot for the crash-loop/unhealthy alert
-                    # (#337) — 9 inspect calls against the read-only docker-proxy, skipped
-                    # entirely while Telegram is off AND dashboard.fail_closed is off (same cost
-                    # discipline as alert_metrics). fail_closed needs it even with Telegram off:
-                    # it's the only source for "is the dashboard container itself crash-looping"
-                    # (#490).
                     container_states = (
-                        await get_container_health()
+                        await get_cached_container_health()
                         if (self.alert_service.enabled or DASHBOARD_FAIL_CLOSED)
                         else {}
                     )
                     await self.alert_service.process(
                         monero_down=monero_down,
-                        monero_stale=monero_stale,  # #972 out-of-sync; health: #2499
+                        monero_refused=bool(monero_sync.get("refused")),
+                        guard_active=self.mining_guard.active,
+                        fail_closed_held=self.fail_closed_held,
+                        monero_stale=monero_stale,
                         monero_health=monero_sync["health"],
                         tari_down=tari_down,
                         tari_required=TARI_REQUIRED,

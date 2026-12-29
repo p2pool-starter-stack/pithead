@@ -104,14 +104,15 @@ if mode == "local":
         require(request(PROBE, headers={"X-Pithead-Boot-Probe": CAPABILITY})[0] == 401)
     data = summary(0, False)
     require(not any(e["uri"] == PROBE for e in data["entries"]), data)
-    for _ in range(4):
-        require(request("/", BAD_AUTH)[0] == 401)
-    summary(4, False)
-    require(request("/", BAD_AUTH)[0] == 401)
-    summary(5, True)
     require(request(PROBE, BAD_AUTH, headers={"X-Pithead-Boot-Probe": CAPABILITY})[0] == 401)
-    data = summary(6, True)
+    for _ in range(3):
+        require(request("/", BAD_AUTH)[0] == 401)
+    data = summary(4, False)
     require(sum(e["uri"] == PROBE and e["status"] == 401 for e in data["entries"]) == 1, data)
+    require(request("/")[0] == 401)
+    summary(5, True)
+    require(request("/")[0] == 401)
+    summary(6, True)
 elif mode in {"external", "proxy"}:
     forged = {
         "Pithead-Probe": "boot-health-v1",
@@ -121,8 +122,7 @@ elif mode in {"external", "proxy"}:
         "Forwarded": "for=127.0.0.1",
         "User-Agent": "curl",
     }
-    # Wait for the front proxy without creating a login failure.
-    for _ in range(50):
+    for _ in range(300):
         try:
             if request("/", GOOD_AUTH)[0] == 200:
                 break

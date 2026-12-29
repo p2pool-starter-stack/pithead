@@ -116,7 +116,7 @@ assert_contains "the LAN address is still published" "$caddy_default" "192.168.1
 assert_contains "the ULA is still published — private scope, not routable" "$caddy_default" "fd00::1"
 assert_contains "a bind line closes the wildcard listener" "$caddy_default" $'\tbind '
 assert_contains "bind keeps loopback for the host-networked dashboard" "$caddy_default" "127.0.0.1 ::1"
-bindline=$(printf '%s' "$caddy_default" | grep '^[[:space:]]bind ')
+bindline=$(printf '%s' "$caddy_default" | grep '^[[:space:]]bind ' | grep -vx '[[:space:]]bind 127.0.0.1')
 case "$bindline" in
 *2001:db8:*) bad "the bind line excludes the global v6" "global address present in: $bindline" ;;
 *) ok "the bind line excludes the global v6" ;;
@@ -129,13 +129,12 @@ case "$bindline" in
 *"::1") ok "the bind directive stands alone on its line" ;;
 *) bad "the bind directive stands alone on its line" "another directive was glued on: $bindline" ;;
 esac
-# Opt-in restores the old behaviour for a deployment that genuinely wants it.
-# shellcheck disable=SC1090  # STACK path is dynamic by design
+# shellcheck disable=SC1090
 caddy_optin="$(_caddy_appliance true)"
 assert_contains "the opt-in publishes the global v6 again" "$caddy_optin" "2001:db8::1"
-case "$caddy_optin" in
-*$'\tbind '*) bad "the opt-in leaves the listener open" "a bind line was still emitted" ;;
-*) ok "the opt-in leaves the listener open" ;;
+case "$(printf '%s\n' "$caddy_optin" | grep '^[[:space:]]bind ' | grep -vx '[[:space:]]bind 127.0.0.1')" in
+"") ok "the opt-in leaves the listener open" ;;
+*) bad "the opt-in leaves the listener open" "a bind line was still emitted" ;;
 esac
 # shellcheck disable=SC1090
 caddy_pinned="$(
@@ -204,7 +203,7 @@ caddy_onion="$(
     cat Caddyfile
 )"
 assert_eq "insecure+onion: both vhosts bind, never one wildcard and one specific" \
-    "$(printf '%s' "$caddy_onion" | grep -c '^[[:space:]]bind ')" "3"
+    "$(printf '%s' "$caddy_onion" | grep -c '^[[:space:]]bind ')" "4"
 
 _site_count() { printf '%s' "$1" | grep -cE '^[^[:space:]{].*\{[[:space:]]*$'; }
 _bind_count() { printf '%s' "$1" | grep -c '^[[:space:]]bind '; }
@@ -224,8 +223,8 @@ caddy_onion_https="$(
         generate_caddyfile >/dev/null 2>&1
     cat Caddyfile
 )"
-assert_eq "secure+onion+provisioned: the HTTPS onion vhost renders (7 site blocks)" \
-    "$(_site_count "$caddy_onion_https")" "7"
+assert_eq "secure+onion+provisioned: the HTTPS onion vhost renders (8 site blocks)" \
+    "$(_site_count "$caddy_onion_https")" "8"
 assert_eq "secure+onion+provisioned: every site block binds — no unbound wildcard on :443" \
     "$(_bind_count "$caddy_onion_https")" "$(_site_count "$caddy_onion_https")"
 
@@ -245,8 +244,8 @@ caddy_onion_https_diy="$(
         generate_caddyfile >/dev/null 2>&1
     cat Caddyfile
 )"
-assert_eq "DIY secure+onion+provisioned: only the loopback verifier binds" \
-    "$(_bind_count "$caddy_onion_https_diy")" "1"
+assert_eq "DIY secure+onion+provisioned: only the loopback verifier and health site bind" \
+    "$(_bind_count "$caddy_onion_https_diy")" "2"
 
 _dupe_sites() {
     printf '%s' "$1" | grep -E '^[^[:space:]{].*\{[[:space:]]*$' |
@@ -289,8 +288,8 @@ caddy_onion_off="$(
         generate_caddyfile >/dev/null 2>&1
     cat Caddyfile
 )"
-assert_eq "DIY insecure+onion: neither vhost binds — only the loopback verifier does" \
-    "$(printf '%s' "$caddy_onion_off" | grep -c '^[[:space:]]bind ')" "1"
+assert_eq "DIY insecure+onion: neither vhost binds — only the loopback verifier and health site do" \
+    "$(printf '%s' "$caddy_onion_off" | grep -c '^[[:space:]]bind ')" "2"
 unset -f _caddy_appliance
 unset -f _site_count _bind_count
 unset -f _dupe_sites

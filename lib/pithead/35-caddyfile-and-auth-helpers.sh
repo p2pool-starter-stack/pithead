@@ -56,7 +56,13 @@ generate_caddyfile() {
     if [ -n "${DASHBOARD_AUTH_HASH_B64:-}" ]; then
         local hash
         hash=$(printf '%s' "$DASHBOARD_AUTH_HASH_B64" | openssl base64 -d -A)
-        auth=$(printf '        basic_auth {\n            %s %s\n        }' "$DASHBOARD_AUTH_USER" "$hash")
+        auth=$(printf '%s\n' \
+            '        forward_auth 127.0.0.1:8000 {' \
+            '            uri /api/auth/basic' \
+            '            header_up X-Forwarded-For {http.request.remote.host}' \
+            "$front" \
+            '            copy_headers X-Auth-User' \
+            '        }')
         epoch=$(printf 'pithead-session-epoch-v1:%s:%s' "$DASHBOARD_AUTH_USER" "$DASHBOARD_AUTH_HASH_B64" | sha256_hex)
         gate=$(printf '%s\n' \
             '    request_header -X-Auth-User' \
@@ -81,7 +87,6 @@ generate_caddyfile() {
             '        vars pithead_basic 1' \
             '        redir @pithead_page /login 303' \
             "$auth" \
-            '        request_header X-Auth-User {http.auth.user.id}' \
             '    }' \
             '    @pithead_session not vars pithead_basic 1' \
             '    forward_auth @pithead_session 127.0.0.1:8000 {' \
@@ -110,15 +115,14 @@ generate_caddyfile() {
             }
         }
     }'
-    local dport="${HOST_PORT:-}" port_suffix="" redirects_off="" own_plain_port=0 plain_ports=" :80 127.0.0.1:80${verify_site:+ 127.0.0.1:8001}"
+    local dport="${HOST_PORT:-}" port_suffix="" redirects_off="" own_plain_port=0 plain_ports=" :80 127.0.0.1:80 127.0.0.1:2019${verify_site:+ 127.0.0.1:8001}"
     if [ "$DASHBOARD_SECURE" == "true" ]; then
         [ "$dport" == "443" ] && dport=""
+        redirects_off=1
         if [ -n "$dport" ]; then
             port_suffix=":$dport"
-            redirects_off=1
         else
             own_plain_port=1
-            redirects_off=1
         fi
     else
         [ "$dport" == "80" ] && dport=""
@@ -133,6 +137,7 @@ generate_caddyfile() {
         protocols h1
     }"; done
     local global_block="{
+    admin off
 ${redirects_off:+    auto_https disable_redirects
 }$servers_block
 }
@@ -326,6 +331,7 @@ $front
 }
 EOF
     [ -z "$verify_site" ] || printf '\n%s' "$verify_site" >>"$target"
+    printf '\nhttp://:2019 {\n    bind 127.0.0.1\n    respond / 204\n    respond /config/ 204\n    respond 404\n}\n' >>"$target"
 
     if [ "${DASHBOARD_ONION_ENABLED:-false}" == "true" ]; then
         if [ -z "$auth" ]; then

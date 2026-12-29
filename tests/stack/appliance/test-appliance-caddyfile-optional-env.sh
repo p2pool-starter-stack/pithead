@@ -149,7 +149,7 @@ cf_render() {
         generate_caddyfile "$3" false >/dev/null 2>&1
     )
 }
-cf_ok="" cf_sp="" cf_tr="" cf_edge="" cf_h3="" cf_def="" cf_80=""
+cf_ok="" cf_sp="" cf_tr="" cf_edge="" cf_h3="" cf_def="" cf_80="" cf_health=""
 for cf_mode in "false:" "true:" "true:8443" "false:8443"; do
     cf_out="$CF/Caddyfile.${cf_mode/:/-}"
     cf_render "${cf_mode%%:*}" "${cf_mode#*:}" "$cf_out"
@@ -160,6 +160,7 @@ for cf_mode in "false:" "true:" "true:8443" "false:8443"; do
     cf_h3="$cf_h3 $(grep -c 'h3' "$cf_out")"
     cf_def="$cf_def $(grep -c "^$(printf '\t\t')protocols h1 h2\$" "$cf_out")"
     cf_80="$cf_80 $(awk '/^\tservers :80 \{/ {f = 1; next} f {print; exit}' "$cf_out" | tr -d '\t')"
+    cf_health="$cf_health $(grep -c '^http://:2019 {$' "$cf_out"):$(awk '/^\tservers 127\.0\.0\.1:2019 \{/ {f = 1; next} f {print; exit}' "$cf_out" | tr -d '\t')"
 done
 assert_eq "caddyfile renders non-empty in all four modes" "${cf_ok# }" "yes yes yes yes"
 assert_eq "caddyfile indents with tabs only" "${cf_sp# }" "0 0 0 0"
@@ -168,6 +169,7 @@ assert_eq "caddyfile has no blank line at a block edge" "${cf_edge# }" "0 0 0 0"
 assert_eq "caddyfile never serves HTTP/3" "${cf_h3# }" "0 0 0 0"
 assert_eq "caddyfile default listeners speak h1 and h2" "${cf_def# }" "1 1 1 1"
 assert_eq "caddyfile plain :80 listener drops h2" "${cf_80# }" "protocols h1 protocols h1 protocols h1 protocols h1"
+assert_eq "caddyfile loopback health site exists and its listener drops h2" "${cf_health# }" "1:protocols h1 1:protocols h1 1:protocols h1 1:protocols h1"
 assert_contains "caddyfile: the HTTPS redirect option stays when :80 is taken over" "$(cat "$CF/Caddyfile.true-")" "auto_https disable_redirects"
 assert_not_contains "caddyfile: plain mode never disables redirects" "$(cat "$CF/Caddyfile.false-")" "auto_https"
 
