@@ -18,9 +18,8 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 ### Changed
 
 - The appliance's Docker Compose moves to v5.8.0, still with containerd v2.4.4.
-- P2Pool moves from v4.18.1 to v4.19. It fixes a possible deadlock while merge mining Tari and a freeze or crash when
-  its block notifications go through a SOCKS5 proxy that fails. Its log now warns about miners and nodes that are not
-  ready for Monero's next network upgrade.
+- P2Pool moves from v4.18.1 to v4.19. It fixes a possible deadlock while merge mining Tari and another one after a
+  failed block template update. Its log now warns about miners that are not ready for Monero's next network upgrade.
 - xmrig-proxy moves from 6.26.0 to 6.27.0.
 
 ### Fixed
