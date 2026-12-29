@@ -55,8 +55,8 @@ install_host_fence() {
 }
 
 host_fence_unit_hash() {
-    local f
-    [ -d /etc/systemd/system ] || return 0
+    local f dir="${HOST_FENCE_UNIT_DIR:-/etc/systemd/system}"
+    [ -d "$dir" ] || return 0
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         if command -v sha256sum >/dev/null 2>&1; then
@@ -64,7 +64,7 @@ host_fence_unit_hash() {
         else
             shasum -a 256 "$f" 2>/dev/null || true
         fi
-    done < <(find /etc/systemd/system -maxdepth 1 -type f -name 'pithead*' 2>/dev/null | LC_ALL=C sort)
+    done < <(find "$dir" -maxdepth 1 -type f -name 'pithead*' 2>/dev/null | LC_ALL=C sort)
 }
 
 host_fence_snapshot_units() {

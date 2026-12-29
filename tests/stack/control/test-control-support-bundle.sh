@@ -166,7 +166,7 @@ assert_contains "monerod journal lines land in its per-unit file" \
 assert_contains "tor bootstrap state is collected" \
     "$(cat "$SB/extract1/bundle/tor.txt")" "Bootstrapped 100%"
 assert_rc "the bundle listed containers through the stub, not the host" "$(grep -qF 'ps -a --format {{.Names}}' "$SB/docker.log" 2>/dev/null && echo 0 || echo 1)" "0"
-assert_eq "the stub lists no containers, so no container log is collected" "$(find "$SB/extract1/bundle/containers" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
+assert_eq "the stub lists no containers, so no container log is collected" "$(find "$SB/extract1/bundle/containers" -type f -name '*.log' 2>/dev/null | wc -l | tr -d ' ')" "0"
 echo "== control channel: the unit list comes from the installed unit files, not a hand-kept string =="
 assert_eq "an installed pithead service the old list never held is collected" \
     "$(sb_man "$SB/extract1" '[.files[].path] | index("logs/pithead-zzdummy.service.log") != null')" "true"

@@ -110,6 +110,25 @@ assert_eq "a host tool ahead of its stub is named" \
     "$(HOST_FENCE_DIR="$STUBS" PATH="$STUBS-shim:$STUBS:$PATH" host_fence_leaks)" "iptables"
 unset STUBS stub_tool stub_count
 
+echo "== unit: the fence fails the suite when a pithead unit file changes during the run (#5061) =="
+fence_units="$SANDBOX/fence-units"
+mkdir -p "$fence_units"
+printf 'before\n' >"$fence_units/pithead-egress.service"
+fence_verdict() {
+    (
+        export HOST_FENCE_UNIT_DIR="$fence_units"
+        host_fence_snapshot_units
+        "$@"
+        host_fence_final_check
+    ) 2>&1 | grep -F 'units are unchanged by the suite'
+}
+assert_contains "untouched units pass the fence" "$(fence_verdict true)" "✓"
+assert_contains "a rewritten unit fails the fence" "$(fence_verdict cp /dev/null "$fence_units/pithead-egress.service")" "✗"
+assert_contains "a removed unit fails the fence" "$(fence_verdict rm "$fence_units/pithead-egress.service")" "✗"
+assert_contains "an added unit fails the fence" "$(fence_verdict touch "$fence_units/pithead-lan-guard.service")" "✗"
+unset fence_units
+unset -f fence_verdict
+
 echo "== unit: no test or script requires a GitHub-only variable (#3442) =="
 assert_eq "no test or script needs RUNNER_* or GITHUB_* to be set" \
     "$(grep -rnE 'RUNNER_[A-Z_]+:[?]|GITHUB_[A-Z_]+:[?]' --include='*.sh' --include='*.py' "$ROOT/tests" "$ROOT/scripts")" ""

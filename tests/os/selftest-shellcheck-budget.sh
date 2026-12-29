@@ -42,8 +42,8 @@ rc=0
 bash "$guard" "$label" true >/dev/null 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "a missing budget must be refused, got $rc"
 
-SC_PIN=$(make -s -C "$ROOT" print-shellcheck-version)
-SHFMT_PIN=$(make -s -C "$ROOT" print-shfmt-version)
+SC_PIN=$(make -s --no-print-directory -C "$ROOT" print-shellcheck-version)
+SHFMT_PIN=$(make -s --no-print-directory -C "$ROOT" print-shfmt-version)
 SC_CALLS="$T/calls"
 export SC_PIN SHFMT_PIN SC_CALLS
 calls=$SC_CALLS
