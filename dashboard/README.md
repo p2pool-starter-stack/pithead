@@ -216,6 +216,12 @@ reaches 1.0 — is a post-1.0 follow-up (#284), not a v1.1 blocker.
 
 The `Dockerfile` is multi-stage:
 
-- `base`: uv (digest-pinned) + system deps + lock/metadata + source.
+- `base`: the digest-pinned Python image (the tag cannot be silently re-pointed) + system deps +
+  lock/metadata + source. It has no uv: a runtime image that ships the build tool pulls uv's CVEs
+  into image scans (#282), so uv is copied only into the `build` stage and the `test` stage built
+  on it. The project venv is on `PATH`, so the entrypoint's `python3` resolves to it; uv uses the
+  base interpreter and never downloads another, compiles bytecode, and copies (not hardlinks) from
+  the BuildKit cache mount.
+- `build`: `uv sync --locked` (runtime deps only).
 - `test`: `uv sync --locked --extra test` then `pytest --cov-fail-under=80` (build with `--target test`).
-- `production`: `uv sync --locked` (runtime deps only) + entrypoint (the default `docker compose build` target).
+- `production`: the venv copied from `build` + entrypoint (the default `docker compose build` target).
