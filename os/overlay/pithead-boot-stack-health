@@ -79,8 +79,8 @@ gate_repair() {
 }
 boot_status_blocking() {
     [ -s "$BOOT_STATUS_LOG" ] || return 0
-    grep -E '(✗|⚠.*UNHEALTHY)' "$BOOT_STATUS_LOG" 2>/dev/null |
-        sed -E 's/^[[:space:]]*(✗|⚠)[[:space:]]+([^[:space:]]+)[[:space:]]+/container \2: /' | awk '!seen[$0]++'
+    grep -E '(✗|⚠.*UNHEALTHY|health check pending)' "$BOOT_STATUS_LOG" 2>/dev/null |
+        sed -E 's/^[[:space:]]*(✗|⚠|…)[[:space:]]+([^[:space:]]+)[[:space:]]+/container \2: /' | awk '!seen[$0]++'
 }
 gate_incomplete() { [ "$1" != 0 ] && [ "$1" != 1 ]; }
 gate_probe_unavailable() {
@@ -146,7 +146,7 @@ boot_doctor() {
     return "$result"
 }
 boot_status_ready() {
-    boot_status && ! grep -q 'health check pending' "$BOOT_STATUS_LOG" && [ -z "$(boot_status_blocking)" ]
+    boot_status && [ -z "$(boot_status_blocking)" ]
 }
 
 gate_answer_is_dashboard() { # <http_code> <size_download>
@@ -320,10 +320,9 @@ gate_network_advisory_commit() {
     boot_status || probe_result=$?
     ! gate_incomplete "$probe_result" || return 1
     gate_probe_completed status
-    ! grep 'health check pending' "$BOOT_STATUS_LOG" | grep -qvE ' (tor|monerod|tari|wallet-rpc|tari-wallet) +starting' || return 1
     blocked=$(boot_status_blocking)
     GATE_NETWORK_ADVISORY=''
-    if [ "$((report_result + probe_result))" -ne 0 ] || [ -n "$blocked" ] || grep -q 'health check pending' "$BOOT_STATUS_LOG"; then
+    if [ "$((report_result + probe_result))" -ne 0 ] || [ -n "$blocked" ]; then
         verdict=$(gate_tor_transport_verdict)
         [ "$verdict" != down ] || return 1
         gate_blocked_only_by_network "$verdict" "$blocked" || return 1

@@ -141,9 +141,10 @@ deadline_cases() {
 
     begin 'Tor that is still starting at the reserve point'
     stub do-doctor <<<'echo "{\"checks\":[{\"status\":\"ok\"}]}"'
-    stub bin/docker <<<'case "$*" in inspect*) echo inspected >>trace; echo "running starting" ;; *) echo cid ;; esac'
-    stub do-status <<<'grep -q inspected trace || echo "  … tor starting (health check pending)"; echo "All expected services are up."'
+    stub bin/docker <<<'case "$*" in inspect*) echo "running starting" ;; *) echo cid ;; esac'
+    stub do-status <<<'echo "  … tor starting (health check pending)"; echo "All expected services are up."'
     commits loop
+    grep -q 'network, not the slot (container tor: starting' "$place/log" || fail 'a starting Tor was not recorded as advisory'
 
     begin 'Tor that turns healthy during the last decision'
     stub do-doctor <<<'touch recovered; echo "{\"checks\":[{\"status\":\"ok\"}]}"'
@@ -154,7 +155,7 @@ deadline_cases() {
     begin 'health check still pending at the last decision'
     stub do-doctor <<<'echo "{\"checks\":[{\"status\":\"ok\"}]}"'
     stub do-status <<<'echo "  … dashboard starting (health check pending)"; echo "All expected services are up."'
-    refuses end ''
+    refuses end 'container dashboard: starting (health check pending)'
 
     begin 'round that ends at the reserve point'
     printf '0.00 0.00\n' >"$place/clock"
@@ -189,7 +190,6 @@ exit 0
 STUB
         refuses end 'Monero node is NOT following the chain'
     done
-
 }
 evidence_cases() {
     begin 'status capture that cannot be created'
@@ -231,9 +231,6 @@ evidence_cases() {
             refuses $decision "$none status"
         done
     done
-    begin 'dashboard check still pending behind a network fault'
-    stub do-status <<<'echo "  … dashboard starting (health check pending)"; echo "  ⚠ tor UNHEALTHY"; echo "1 service(s) need attention (see above)."; exit 1'
-    refuses end "$down|container tor: UNHEALTHY"
     begin 'doctor that fails without naming a check'
     stub do-doctor <<<'echo "{\"checks\":[]}"; exit 1'
     refuses end "$none doctor"
@@ -257,9 +254,10 @@ STUB
     stub bin/docker <<'STUB'
 case "$*" in
 'compose ps') ;;
-'compose config --services') printf 'tor\n'; [ "$BROKEN" != services ] || exit 1; echo monerod ;;
+'compose config --services') printf 'tor\n'; [ "$BROKEN" != services ] || exit 1; echo monerod; [ "$BROKEN" != pending ] || echo dashboard ;;
 'compose ps -aq monerod') [ "$BROKEN" != lookup ] || exit 1; echo monerod ;;
-'compose ps -aq tor') echo tor ;;
+'compose ps -aq '*) echo "${*##* }" ;;
+inspect*dashboard) echo 'running starting' ;;
 inspect*monerod) [ "$BROKEN" != inspect ] || { echo 'running unhealthy' && exit 1; }; echo 'created none' ;;
 inspect*tor) echo 'running unhealthy' ;;
 *) exit 100 ;;
@@ -280,7 +278,9 @@ status_cases() {
         real_status
         BROKEN=$broken PROBE_SECONDS=5 refuses end "$down|container monerod: unknown|$tor_row"
     done
-
+    begin 'real status with a dashboard that is still starting'
+    real_status
+    BROKEN=pending PROBE_SECONDS=5 refuses end "$down|container dashboard: starting (health check pending)|container monerod: created|$tor_row"
 }
 
 healthy='echo "{\"checks\":[{\"status\":\"ok\"}]}"'

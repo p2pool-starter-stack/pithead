@@ -496,13 +496,15 @@ completes and Caddy has restarted with any certificate that changed.
 
 When every remaining fault is this machine's network, that decision commits the
 slot with the fault recorded. It needs a completed dashboard, doctor and status result, a Tor
-container that is running, and no repair outstanding. The gate's doctor leaves out the
-clearnet and Monero synchronization probes, which only warn, and tests its two Tor targets at the
-same time, so an outage of up to 15 seconds per request fits the 30-second limit.
+container that is running, and no repair outstanding. A container that is still starting counts
+as a fault: Tor or a chain-node container as a network fault, any other as a reason to refuse.
+The gate's doctor leaves out the clearnet and Monero synchronization probes, which only warn, and
+tests its two Tor targets at the same time, so an outage of up to 15 seconds per request fits the
+30-second limit.
 
-A failed gate records the failing checks and containers as the rollback cause, followed by the
-last command that timed out and the last one that returned no usable result, in the last check
-that ran. The network-only check drops an earlier dashboard, doctor or
+A failed gate records the failing checks and every failing or still-starting container as the
+rollback cause, followed by the last command that timed out and the last one that returned no
+usable result, in the last check that ran. The network-only check drops an earlier dashboard, doctor or
 status problem once that probe completes. A Tor check timeout is not recorded.
 A probe that does not complete does not erase the last completed result; fault rows it
 printed are added to that result. Console writes are

@@ -219,11 +219,6 @@ assert_eq "doctor clean but status reports an unhealthy/restarting container -> 
     "$(gs_run 0 1 200 4096)" "held"
 assert_eq "doctor itself fails -> held, status is never consulted (cheaper-first ordering)" \
     "$(gs_run 1 0 200 4096)" "held"
-# The bench-caught regression (#2383): status exits 0 while a container is still inside its
-# healthcheck's start_period — informational to an operator, but the gate must not read that as
-# healthy, or a slot with a DOOMED healthcheck commits before it ever ran once (leg 5's own bench
-# run caught this at ~74s, inside the dashboard's 60s start_period). Mutation run: drop the
-# 'health check pending' grep from gate_ready -> this row goes red.
 cat >"$GS/pithead" <<'STARTING'
 #!/usr/bin/env bash
 case "$1" in
@@ -245,12 +240,6 @@ unset -f gs_run
 unset GS gs_starting
 
 echo "== unit: boot_status_blocking — names the container 'pithead status' called unhealthy or restarting (#2383) =="
-# The exact shape stack_status (lib/pithead/04-status.sh) prints, reproduced here rather than run
-# for real: a running-but-unhealthy row, a restarting row, a plain-missing row, an ok row, and a
-# sync-held "likely intentional" row that must NOT count (#31/#35 — that one is deliberate, not a
-# fault, and `pithead status` itself does not count it against its own exit code either).
-# Mutation run: drop the UNHEALTHY arm of the grep -> the first row goes red; drop the exclusion
-# implicit in requiring UNHEALTHY on the ⚠ arm -> the sync-held row wrongly appears.
 SB="$BR/status-blocking"
 mkdir -p "$SB"
 sb_run() { # <status log body> -> newline-joined "container NAME: reason" lines
@@ -265,10 +254,12 @@ sb_out=$(sb_run '  ✓ monerod       running
   ⚠ dashboard     running but UNHEALTHY
   ✗ caddy         restarting (possible crash loop — check logs)
   ✗ tari          missing
+  … wallet-rpc    starting (health check pending)
   ⚠ p2pool        exited — likely intentional: held until the required chains finish syncing — check the dashboard')
 assert_contains "an unhealthy container is named" "$sb_out" "container dashboard: running but UNHEALTHY"
 assert_contains "a restarting container is named" "$sb_out" "container caddy: restarting (possible crash loop — check logs)"
 assert_contains "a missing container is named" "$sb_out" "container tari: missing"
+assert_contains "a container that is still starting is named" "$sb_out" "container wallet-rpc: starting (health check pending)"
 assert_not_contains "a healthy container is never named" "$sb_out" "monerod"
 assert_not_contains "the sync-hold's likely-intentional row is never named (#31/#35)" "$sb_out" "p2pool"
 assert_eq "no status log at all -> nothing to add" "$(sb_run '')" ""

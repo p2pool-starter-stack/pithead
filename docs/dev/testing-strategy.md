@@ -642,7 +642,7 @@ doctor and status result or with a Caddy restart pending, and that a hung contai
 `tests/os/selftest-boot-gate-evidence.sh` runs the production loop and final decision against
 real child processes. It covers a hung Tor lookup and doctor inside the reserved decision time,
 a slot that turns healthy in that time, wall-clock steps, a blocked console,
-failed lookups that still print output, status and doctor reports that cannot be created,
+failed lookups that still print output, a Tor or dashboard container that is still starting, status and doctor reports that cannot be created,
 saved or completed, the CLI's own status report without a service list, a restarted proxy that
 serves its default site, a render that replaces the certificate and then hangs, slow SOCKS failures and doctor's temporary files.
 The KVM `update` phase's leg 5 requires unattended fallback and retained previous-boot
