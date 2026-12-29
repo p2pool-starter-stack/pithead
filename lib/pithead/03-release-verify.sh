@@ -109,7 +109,20 @@ dashboard_holds_miner() {
 }
 
 monero_not_ready() {
-    dashboard_state 3 | jq -e '.monero_ready == false' >/dev/null 2>&1
+    local attempt=1 out
+    while [ "$attempt" -le 3 ]; do
+        out=$(dashboard_state 3) || out=""
+        if printf '%s' "$out" | jq -e '.monero_ready == false' >/dev/null 2>&1; then
+            return 0
+        fi
+        if printf '%s' "$out" | jq -e '.monero_ready == true' >/dev/null 2>&1; then
+            return 1
+        fi
+        attempt=$((attempt + 1))
+        [ "$attempt" -le 3 ] || break
+        sleep 1
+    done
+    return 1
 }
 
 tor_bootstrap_incomplete() {

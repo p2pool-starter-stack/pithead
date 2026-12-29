@@ -178,6 +178,59 @@ class TestRunIteration:
         # gate must ignore it.
         assert svc.latest_data["monero_sync"]["is_syncing"] is True
 
+    async def test_run_publishes_raw_monero_ready_despite_height_override(self):
+        svc, sm, proxy = _make_service()
+        proxy.get_workers.return_value = {"workers": []}
+        worker_client = MagicMock()
+        worker_client.get_stats = AsyncMock(return_value={})
+        worker_client.is_local_miner = MagicMock(return_value=False)
+        tari_client = MagicMock()
+        tari_client.get_sync_status = AsyncMock(
+            return_value={"is_syncing": False, "reachable": True}
+        )
+        tari_client.close = AsyncMock()
+        with (
+            patch.object(ds_mod, "ClientSession", _FakeClientSession),
+            patch.object(ds_mod, "XMRigWorkerClient", return_value=worker_client),
+            patch.object(ds_mod, "TariClient", return_value=tari_client),
+            patch.object(ds_mod, "SYNC_GATE_CONTAINERS", ["p2pool", "xmrig-proxy"]),
+            patch.object(ds_mod, "get_stratum_stats", return_value={}),
+            patch.object(ds_mod, "get_network_stats", return_value={}),
+            patch.object(
+                ds_mod, "get_tari_stats", return_value={"active": True, "status": "OK", "height": 3}
+            ),
+            patch.object(
+                ds_mod,
+                "get_p2pool_stats",
+                return_value={"pool": {"last_share_time": 0, "difficulty": 0}},
+            ),
+            patch.object(
+                ds_mod,
+                "get_monero_sync_status",
+                AsyncMock(
+                    return_value={
+                        "is_syncing": False,
+                        "reachable": True,
+                        "synchronized": True,
+                        "percent": 100,
+                        "current": 100,
+                        "target": 100,
+                    }
+                ),
+            ),
+            patch.object(ds_mod, "get_disk_usage", return_value={}),
+            patch.object(ds_mod, "get_hugepages_status", return_value=("Enabled", "ok", "1/2")),
+            patch.object(ds_mod, "get_memory_usage", return_value={}),
+            patch.object(ds_mod, "get_load_average", return_value="0"),
+            patch.object(ds_mod, "get_cpu_usage", return_value="0%"),
+            patch.object(ds_mod, "get_cpu_avx2", return_value=True),
+            patch("asyncio.sleep", AsyncMock(side_effect=StopAsyncIteration)),
+        ):
+            with pytest.raises(StopAsyncIteration):
+                await svc.run()
+        assert svc.latest_data["monero_sync"]["is_syncing"] is True
+        assert svc.latest_data["monero_ready"] is True
+
     async def test_run_nonblocking_tari_releases_and_stays_operational(self):
         # Monero synced, Tari still syncing, Tari non-blocking (#51): release the miner (don't
         # wait for Tari), keep the operational view (global_sync False), and flag Tari's

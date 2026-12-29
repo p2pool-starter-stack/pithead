@@ -45,7 +45,12 @@ upg_defer_case() {
         }
         curl() {
             case " $* " in
-            *" --noproxy * "*) printf '{"miner_held":%s,"monero_ready":%s}' "${HELD:-false}" "${NODE_READY:-true}" ;;
+            *" --noproxy * "*)
+                if [ -n "${STATE_FLAKY:-}" ] && [ ! -f "$W/state-once" ]; then
+                    touch "$W/state-once"; return 1
+                fi
+                printf '{"miner_held":%s,"monero_ready":%s}' "${HELD:-false}" "${NODE_READY:-true}"
+                ;;
             *) printf '{"miner_held":true,"monero_ready":false}' ;;
             esac
         }
@@ -104,6 +109,8 @@ upg_outcome() {
 
 assert_eq "an unready Monero node keeps the new version and names P2Pool's wait (#5029)" \
     "$(P2POOL_STATE=unhealthy NODE_READY=false upg_outcome)" "symlink,,p2pool-notice"
+assert_eq "a failed state read at the p2pool limit is retried and an unready node keeps the new version (#5029)" \
+    "$(P2POOL_STATE=unhealthy NODE_READY=false STATE_FLAKY=1 upg_outcome)" "symlink,,p2pool-notice"
 assert_eq "an unhealthy p2pool with a ready node goes back, even behind an HTTP proxy (#5029)" \
     "$(P2POOL_STATE=unhealthy NODE_READY=true upg_outcome)" "restore,,no-notice"
 assert_eq "a restarting p2pool goes back although the node is not ready (#5029)" \

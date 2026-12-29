@@ -478,6 +478,7 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                             "network": network_stats,
                             "tari": tari_stats,
                             "monero_sync": monero_sync,
+                            "monero_ready": monero_synced,
                             "tari_sync": tari_sync,
                             "global_sync": global_sync,
                             "tari_syncing_passive": tari_syncing_passive,

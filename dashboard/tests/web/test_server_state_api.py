@@ -116,6 +116,19 @@ class TestStateApi:
         sm.close()
         assert state["monero_ready"] is ready
 
+    async def test_published_monero_ready_wins_over_overridden_sync(self, aiohttp_client):
+        data = {
+            "shares": [],
+            "workers": [],
+            "monero_sync": {"reachable": True, "is_syncing": True},
+            "monero_ready": True,
+        }
+        sm = StateManager(db_path=":memory:")
+        cli = await aiohttp_client(create_app(sm, data))
+        state = await (await cli.get("/api/state")).json()
+        sm.close()
+        assert state["monero_ready"] is True
+
     async def test_state_error_is_sanitized_json(self, aiohttp_client, app_data):
         bad_sm = MagicMock()
         bad_sm.get_history.side_effect = RuntimeError("SECRET internal detail")

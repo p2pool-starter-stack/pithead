@@ -299,7 +299,9 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
     return {
         "syncing": metrics.global_syncing,
         "miner_held": bool(data.get("miner_held")),
-        "monero_ready": chain_synced(data["monero_sync"]) if data.get("monero_sync") else None,
+        "monero_ready": data["monero_ready"]
+        if "monero_ready" in data
+        else (chain_synced(data["monero_sync"]) if data.get("monero_sync") else None),
         "page_title": "Pithead Dashboard - Syncing"
         if metrics.global_syncing
         else "Pithead Dashboard",
