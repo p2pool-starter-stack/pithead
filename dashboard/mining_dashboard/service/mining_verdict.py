@@ -67,5 +67,13 @@ def mining_verdict(payload, local_hosts, stratum_port):
     return {"state": BACKUP if foreign else UNKNOWN, "pool": pool}
 
 
+def row_verdict(verdict, worker, proxy_fresh):
+    count = worker.get("connections")
+    holds = proxy_fresh and type(count) is int and count > 0
+    if holds and verdict["state"] in ELSEWHERE:
+        return {"state": HERE, "pool": None}, True
+    return verdict, False
+
+
 def mines_elsewhere(worker):
     return (worker.get("mining") or {}).get("state") in ELSEWHERE

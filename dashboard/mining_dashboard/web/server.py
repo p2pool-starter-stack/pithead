@@ -327,12 +327,6 @@ async def handle_worker_detail(request):
 
 
 async def handle_worker_apply(request):
-    """Push a writable-key config change to a worker's rig via the HOST-side control runner (#185).
-
-    This container never holds the rig's token: it spools ``{worker, changes}`` and the host resolves
-    the rig's address + bearer from config.json (workers.list[]), POSTs, and polls the rig's
-    ``/status``. Fail-closed — the route only exists when the control channel is on, which itself
-    requires a dashboard password. Only writable keys are accepted; the result is recorded in history."""
     _require_control_header(request)
     try:
         body = await request.json()
@@ -345,6 +339,8 @@ async def handle_worker_apply(request):
     err = control_service.validate_worker_changes(changes)
     if err:
         raise web.HTTPBadRequest(text=err)
+    if "pools" in changes and body.get("confirm") != "APPLY":
+        raise web.HTTPBadRequest(text="A pools change needs the typed APPLY confirmation.")
     changes = strip_sentinel_credentials(changes)
     actor = request.headers.get("X-Auth-User", "")
     state_mgr = request.app["state_manager"]
