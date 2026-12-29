@@ -9,7 +9,7 @@ MM_CAPTURE_TIMEOUT=1200
 MM_WANT_SUBMISSIONS=6
 MM_TARI_PORT=48142
 
-_mm_rows() { # <phase> <output>
+_mm_rows() {
     local line rows=0
     while IFS= read -r line; do
         case "$line" in
