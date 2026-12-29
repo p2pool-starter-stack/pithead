@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd /data/pithead
+# shellcheck source=/dev/null
 source ./pithead
 _console() {
     printf '%s\n' "$@"

@@ -133,7 +133,10 @@ ps) echo synthetic ;;
 inspect)
     if [ "${2:-}" = dashboard ]; then cat "$STUB/running.env"; else echo '[{"Mounts":[]}]'; fi ;;
 exec)
-    if [ "${2:-}" = caddy ]; then jq -Rs '{loaded: .}' "$STUB/caddy.loaded"; exit 0; fi
+    if [ "${2:-}" = caddy ]; then
+        [ "${*:3}$CADDY_SILENT" != "cat /config/caddy/autosave.json0" ] || jq -Rs '{loaded: .}' "$STUB/caddy.loaded"
+        exit 0
+    fi
     echo "touch: cannot touch '/.rootfs-write-probe': Read-only file system"; exit 1 ;;
 run)
     addr="" stdin_key=0
@@ -235,6 +238,7 @@ def drive(
     tor_start_fail="0",
     run_level="0",
     restore_apply_die="0",
+    caddy_silent="0",
 ):
     with tempfile.TemporaryDirectory() as stub:
         s = Path(stub).resolve()
@@ -286,6 +290,7 @@ def drive(
             "TOR_START_FAIL": tor_start_fail,
             "RUN_LEVEL_RESTORE": run_level,
             "RESTORE_APPLY_DIE": restore_apply_die,
+            "CADDY_SILENT": caddy_silent,
         }
         r = subprocess.run(  # noqa: S603
             ["bash", "-c", DRIVER],  # noqa: S607

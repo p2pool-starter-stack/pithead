@@ -143,7 +143,7 @@ Environment=WAIT_FOR_TOR=1 $(_qenvq TARI_CLEARNET_SYNC)
 Entrypoint=/var/tari/config/entrypoint.sh
 Exec=--disable-splash-screen --non-interactive
 Volume=$(_qenv TARI_DATA_DIR):/var/tari/node
-Volume=$(_qenv QUADLET_HOST_CONFIG_DIR)/build/tari:/var/tari/config
+Volume=$(_qenv QUADLET_HOST_CONFIG_DIR)/build/tari:/var/tari/config:ro
 Volume=$(_qenv CLEARNET_STATE_DIR):/clearnet-state:ro
 Tmpfs=/tmp:size=64m,mode=1777
 PublishPort=$(_qenv TARI_GRPC_BIND):18142:18142
@@ -224,12 +224,10 @@ Tmpfs=/tmp:size=32m,mode=1777
 PublishPort=127.0.0.1:18143:18143
 ReadOnly=true
 DropCapability=all
-AddCapability=CHOWN DAC_OVERRIDE SETUID SETGID
+AddCapability=CHOWN DAC_OVERRIDE SETUID SETGID KILL
 NoNewPrivileges=true
 RunInit=true
-# tari#8063: pinned gRPC wallet does not shut down on SIGTERM or SIGINT.
-# The appliance test checks the persisted SQLite reopen after a forced stop.
-StopTimeout=10
+StopTimeout=60
 PodmanArgs=--memory 512m --memory-swap 512m
 HealthCmd=/wallet-config/wallet-healthcheck.sh
 HealthInterval=30s

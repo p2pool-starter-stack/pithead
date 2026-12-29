@@ -2,7 +2,7 @@
 set -euo pipefail
 trap '' HUP
 cd /data/pithead
-# shellcheck source=pithead
+# shellcheck source=/dev/null
 source ./pithead
 mode=${1:?}
 work=/run/pithead-console-race
