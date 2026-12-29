@@ -78,8 +78,11 @@ EOF
 arm_uninstall_systemd_state() {
     local out line guard=""
     IT_UNINSTALL_FOREIGN="" IT_UNINSTALL_LAN_MODE=""
-    ! skip_appliance_checkout_probe "Pithead installs no firewall boot unit there" \
-        "uninstall starts with active-exited egress and failed LAN-check services" || return 0
+    if skip_appliance_checkout_probe "Pithead installs no firewall boot unit there" \
+        "uninstall starts with active-exited egress and failed LAN-check services"; then
+        IT_UNINSTALL_LAN_MODE=appliance
+        return 0
+    fi
     if out=$(rx "$(uninstall_systemd_arm_snippet)" 2>/dev/null) && [[ $out == *"lan "* ]]; then
         while IFS= read -r line; do
             case "$line" in
@@ -125,7 +128,7 @@ verify_uninstall_systemd_state() {
             remove_uninstall_systemd_fixture
             return 1
         fi
-        [ -z "$IT_UNINSTALL_FOREIGN" ] || inventory=$(awk '!($2 == "not-found" && $3 == "inactive" && $4 == "dead")' <<<"$inventory")
+        [ -z "$IT_UNINSTALL_FOREIGN" ] && [ "$IT_UNINSTALL_LAN_MODE" != appliance ] || inventory=$(awk '!($2 == "not-found" && $3 == "inactive" && $4 == "dead")' <<<"$inventory")
         if [ -z "$inventory" ]; then
             [ "$foreign_ok" = 1 ] || return 1
             it_pass "uninstall removes every Pithead systemd manager record"
