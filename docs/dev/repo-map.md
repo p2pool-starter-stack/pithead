@@ -543,6 +543,8 @@ proves matching keys, derivation, selection and checked legacy adoption. The Tar
 `build/tari-wallet/legacy-address.sh` reads the pinned wallet's address RPC from a private database
 copy. The isolated `tests/integration/payout-pairs/run.sh` fixture exercises matching adoption and
 an upgrade with a changed pair without changing the mining stack's payout configuration.
+Code that expands a view key, including a loop over every `.env` value, turns xtrace off first so
+that `bash -x` output is safe to share.
 
 The setup wizards share host disk budgets through `lib/pithead/11b-wizard-disk-budget.sh`;
 the appliance publishes them beside the disk inventory for both submission paths.

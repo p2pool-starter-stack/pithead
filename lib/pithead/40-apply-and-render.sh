@@ -1,6 +1,9 @@
 describe_env_change() {
     case "$1" in *_VIEW_KEY) { set +x; } 2>/dev/null ;; esac
-    describe_change "$1" "$(env_get_file "$ENV_FILE" "$1")" "$(env_get_file "$2" "$1")"
+    local old new
+    old=$(env_get_file "$ENV_FILE" "$1") || return
+    new=$(env_get_file "$2" "$1") || return
+    describe_change "$1" "$old" "$new"
 }
 
 apply_dry_run() {

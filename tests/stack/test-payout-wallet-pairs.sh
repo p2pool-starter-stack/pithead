@@ -73,6 +73,8 @@ assert_traced_private() {
 seed_env
 pair_config
 assert_traced_private "first apply of both view keys" apply -y
+assert_contains "bash -x apply resumes tracing after config load" "$xtrace_out" "+ validate_payout_keys"
+assert_contains "bash -x apply resumes tracing after rendering .env" "$xtrace_out" "env_changed_keys"
 assert_traced_private "unchanged apply" apply -y
 assert_traced_private "doctor" doctor
 jq --arg m "$PAYOUT_MONERO2" --arg t "$PAYOUT_TARI2" --arg k "$PAYOUT_VIEW2" \
@@ -84,6 +86,15 @@ assert_contains "bash -x dry run still names the Monero key change" "$xtrace_out
 assert_contains "bash -x dry run still names the Tari key change" "$xtrace_out" "Tari payout confirmation view key CHANGED"
 assert_traced_private "porcelain dry run of changed view keys" apply --dry-run --porcelain
 assert_traced_private "apply of changed view keys" apply -y
+QUADLET_COMPOSE_FILE="$ROOT/docker-compose.yml" assert_traced_private "render-quadlet" render-quadlet --env .env --out quadlet-out
+assert_contains "bash -x render-quadlet resumes tracing after the env check" "$xtrace_out" "for key in PITHEAD_REGISTRY STACK_VERSION"
+sed -i.bak 's|^MONERO_DATA_DIR=.*|MONERO_DATA_DIR="/a\\nb"|' "$V/.env"
+before="$(sha256sum "$V/.env")"
+out="$(pair_apply)"
+assert_rc "apply refuses a CR or LF directory value in the previous .env" "$?" 1
+assert_contains "the refusal names the directory rule" "$out" "Directory values in .env must not contain CR or LF."
+assert_eq "the refused apply preserves .env" "$(sha256sum "$V/.env")" "$before"
+seed_env
 xtrace_driver="$SANDBOX/payout-xtrace-driver.sh"
 cat >"$xtrace_driver" <<'DRIVER'
 #!/usr/bin/env bash
