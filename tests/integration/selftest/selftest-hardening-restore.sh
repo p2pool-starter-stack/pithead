@@ -18,53 +18,50 @@ echo "$1" >>"$SYSTEMCTL_LOG"
 [ "$1" != show ] || { [ "$(grep -c show "$SYSTEMCTL_LOG")" -gt 1 ] && echo inactive || echo activating; }
 STUB
 printf '#!/bin/sh\nexit 0\n' >"$TMP/bin/sleep"
-printf '#!/bin/sh\necho "$3" >"$LOCK_LOG"\nshift 3\nexec "$@"\n' >"$TMP/bin/flock"
-chmod 755 "$TMP/bin/sudo" "$TMP/bin/systemctl" "$TMP/bin/sleep" "$TMP/bin/flock"
-export PATH="$TMP/bin:$PATH" SYSTEMCTL_LOG="$TMP/systemctl.log" LOCK_LOG="$TMP/lock.log"
+chmod 755 "$TMP/bin/sudo" "$TMP/bin/systemctl" "$TMP/bin/sleep"
+export PATH="$TMP/bin:$PATH" SYSTEMCTL_LOG="$TMP/systemctl.log"
 
-BOX="$TMP/pithead-v9.9.9"
+BOX="$TMP/box"
 mkdir "$BOX"
-cp "$HERE/../../../pithead" "$BOX/pithead"
-ln -s pithead-v9.9.9 "$TMP/current"
-IT_MODE=local IT_REMOTE_DIR="$TMP/current"
-BASELINE_CONFIG='{"dashboard":{"auth":{"password":"baseline"},"control":{"enabled":false}}}'
+IT_MODE=local IT_REMOTE_DIR="$BOX"
+ENTRY='{"dashboard":{"auth":{"password":"entry"},"control":{"enabled":false}}}'
+TEMPORARY='{"dashboard":{"auth":{"password":"temporary"}}}'
 
 restore() {
     : >"$SYSTEMCTL_LOG"
-    echo '{"dashboard":{"auth":{"password":"temporary"}}}' >"$BOX/config.json"
-    echo caddy >"$BOX/Caddyfile"
-    chmod 664 "$BOX/Caddyfile"
+    echo "$ENTRY" >"$BOX/config.json"
     (
-        APPLY_RC="$1" APPLIED="$2" MODE="$3"
-        pithead() {
-            cp "$BOX/config.json" "$BOX/applied-from.json"
-            [ -z "$APPLIED" ] || printf '%s\n' "$APPLIED" >"$BOX/config.json"
+        RESTORE_RC="$1" RESTORED="$2" MODE="$3"
+        hardening_onion_restore() {
+            echo onion-restore >>"$SYSTEMCTL_LOG"
+            printf '%s\n' "$RESTORED" >"$BOX/config.json"
+            echo caddy >"$BOX/Caddyfile"
             chmod "$MODE" "$BOX/Caddyfile"
-            return "$APPLY_RC"
+            return "$RESTORE_RC"
         }
-        wait_status_ok() { return 0; }
-        _remove_control_units() { return 0; }
-        it_step() { :; }
+        hardening_onion_assert_running() { :; }
         it_pass() { :; }
-        it_warn() { :; }
         it_fail() { printf 'fail: %s\n' "$1"; }
+        _hardening_capture_entry
+        echo "$TEMPORARY" >"$BOX/config.json"
         _hardening_restore_baseline
         printf 'lost=%s\n' "$HARDENING_BASELINE_LOST"
     )
 }
 
 echo "== the baseline restore waits for the control runner and verifies the result =="
-out="$(restore 0 "" 644)"
+out="$(restore 0 "$ENTRY" 644)"
 assert_eq "a recovered baseline is accepted" "$out" "lost=0"
-assert_eq "the control path is stopped before the runner is polled to idle" \
-    "$(tr '\n' ' ' <"$SYSTEMCTL_LOG")" "stop show show "
-assert_eq "apply reads the baseline config" "$(cat "$BOX/applied-from.json")" "$BASELINE_CONFIG"
-assert_eq "the baseline is written under the stack's lock beside a versioned install" \
-    "$(cat "$LOCK_LOG")" "$(cd -P "$TMP" && pwd)/.pithead.lock"
-assert_contains "a failed baseline apply blocks later phases" "$(restore 1 "" 644)" "lost=1"
+assert_eq "the control path is stopped and the runner idle before the restore" \
+    "$(tr '\n' ' ' <"$SYSTEMCTL_LOG")" "stop show show onion-restore "
+assert_contains "a failed restore blocks later phases" "$(restore 1 "$ENTRY" 644)" "lost=1"
 assert_contains "a temporary login left in config.json blocks later phases" \
-    "$(restore 0 '{"dashboard":{"auth":{"password":"temporary"}}}' 644)" "lost=1"
-assert_contains "a Caddyfile left group-writable blocks later phases" "$(restore 0 "" 664)" "lost=1"
+    "$(restore 0 "$TEMPORARY" 644)" "lost=1"
+assert_contains "a Caddyfile left group-writable blocks later phases" "$(restore 0 "$ENTRY" 664)" "lost=1"
+printf '#!/bin/sh\necho "$1" >>"$SYSTEMCTL_LOG"\n[ "$1" != show ] || echo active\n' >"$TMP/bin/systemctl"
+out="$(restore 0 "$ENTRY" 644)"
+assert_contains "a runner that stays busy blocks later phases" "$out" "lost=1"
+assert_eq "nothing is restored under a busy runner" "$(grep -c onion-restore "$SYSTEMCTL_LOG")" "0"
 
 echo "== a lost baseline skips the phases that follow hardening =="
 GATE_SRC="$(sed -n '/^    if \[ "${HARDENING_BASELINE_LOST:-0}" = 1 \]; then$/,/^    fi$/p' "$HERE/../run.sh")"

@@ -204,7 +204,7 @@ class RetentionControls(unittest.TestCase):
         self.assertIn("grep -qx 'access-log-retention: complete'", hardening)
         self.assertLess(
             hardening.index("access_log_retention.py"),
-            hardening.index("restoring baseline"),
+            hardening.index("_hardening_restore_baseline"),
         )
 
 

@@ -79,6 +79,101 @@ assert_eq "unit cleanup that cannot read the wants reports it, not absence" "$([
 lg_rc=0
 lg remove_lan_guard_boot_unit >/dev/null || lg_rc=$?
 assert_eq "clean cleanup: both units and their wants gone" "$lg_rc $(test -e "$LG_UNIT" || test -e "$LG_HOLD" || echo absent)" "0 absent"
+mkdir -p "$LGD/sibling"
+LG_LIVE=1 lg apply_lan_guard >/dev/null
+assert_contains "apply records this checkout as the boot unit's owner" "$(cat "$LG_UNIT")" "# pithead-owner=$(cd "$LGD" && pwd -P)"
+for lg_f in "$LG_UNIT" "$LG_HOLD"; do
+    awk -v o="$LGD/sibling" '{ sub(/^# pithead-owner=.*/, "# pithead-owner=" o) } 1' "$lg_f" >"$lg_f.new" && mv "$lg_f.new" "$lg_f"
+done
+lg_rc=0
+lg remove_lan_guard_boot_unit >/dev/null || lg_rc=$?
+assert_eq "a sibling checkout's boot units survive removal" "$lg_rc $(test -e "$LG_UNIT" && test -e "$LG_HOLD" && echo present)" "0 present"
+LG_LIVE=1 lg apply_lan_guard >/dev/null
+lg_rc=0
+lg remove_lan_guard_boot_unit >/dev/null || lg_rc=$?
+assert_eq "this checkout's own boot units are still removed" "$lg_rc $(test -e "$LG_UNIT" || test -e "$LG_HOLD" || echo absent)" "0 absent"
+lg_own() { awk -v o="$2" '{ sub(/^# pithead-owner=.*/, "# pithead-owner=" o) } 1' "$1" >"$1.new" && mv "$1.new" "$1"; }
+lg_uninstall_cmd='set +e; detect_os() { :; }; provision_control_runner() { :; }; docker() { case "$1 $2" in "compose down") return 1 ;; "ps --format") echo caddy ;; esac; }; stack_uninstall -y'
+cp "$LGD/.env" "$LGD/.env.on"
+LG_LIVE=1 lg apply_lan_guard >/dev/null
+lg_own "$LG_UNIT" "$LGD/sibling"
+lg_own "$LG_HOLD" "$LGD/sibling"
+lg_out="$(LG_WANTS="pithead-lan-guard.service pithead-lan-hold.service" lg "$lg_uninstall_cmd" 2>&1)"
+assert_contains "uninstall with a sibling's enabled LAN units still completes" "$lg_out" "Uninstalled."
+assert_not_contains "...without 'could not be removed'" "$lg_out" "could not be removed"
+assert_contains "...and says it kept them" "$lg_out" "Keeping pithead-lan-guard.service: it belongs to another checkout"
+assert_eq "...leaving both units" "$(test -e "$LG_UNIT" && test -e "$LG_HOLD" && echo present)" "present"
+cp "$LGD/.env.on" "$LGD/.env"
+LG_LIVE=1 lg apply_lan_guard >/dev/null
+lg_own "$LG_HOLD" "$LGD/sibling"
+lg_out="$(LG_WANTS="pithead-lan-hold.service" lg "$lg_uninstall_cmd" 2>&1)"
+assert_contains "uninstall with one sibling-owned and one own unit completes" "$lg_out" "Uninstalled."
+assert_eq "...removing the own unit and keeping the sibling's" "$(test -e "$LG_UNIT" && echo guard-present)$(test -e "$LG_HOLD" && echo hold-present)" "hold-present"
+cp "$LGD/.env.on" "$LGD/.env"
+for lg_f in "$LG_UNIT" "$LG_HOLD"; do
+    LG_LIVE=1 lg apply_lan_guard >/dev/null
+    lg_own "$lg_f" "$LGD/sibling"
+    lg_rc=0
+    LG_WANTS=$'pithead-lan-guard.service\npithead-lan-hold.service' lg remove_lan_guard_boot_unit >/dev/null || lg_rc=$?
+    assert_eq "keeping a sibling's ${lg_f##*/} does not hide a stale want on the unit removed beside it" \
+        "$lg_rc $(cd "$LGD/units" && ls pithead-lan-guard.service pithead-lan-hold.service 2>/dev/null)" "1 ${lg_f##*/}"
+    LG_LIVE=1 lg apply_lan_guard >/dev/null
+    lg_own "$lg_f" "$LGD/sibling"
+    lg_rc=0
+    lg "systemctl() { [ \"\$1\" != list-units ] || { shift 4; printf '%s\n' \"\$@\" | grep -xF '${lg_f##*/}' | sed 's/\$/ loaded active exited/' || :; }; }; remove_lan_guard_boot_unit" >/dev/null || lg_rc=$?
+    assert_eq "...and its live ${lg_f##*/} record is not a leftover of the removal" \
+        "$lg_rc $(cd "$LGD/units" && ls pithead-lan-guard.service pithead-lan-hold.service 2>/dev/null)" "0 ${lg_f##*/}"
+done
+LG_LIVE=1 lg apply_lan_guard >/dev/null
+lg_own "$LG_UNIT" "$LGD/sibling"
+lg_own "$LG_HOLD" "$LGD/sibling"
+LG_LIVE=1 lg 'provision_lan_guard_check_units steal' >/dev/null
+lg_f="$LGD/units/pithead-lan-check.service"
+awk -v a="=$(cd "$LGD" && pwd -P)" -v b="=$LGD/sibling" '{ sub(a "/pithead", b "/pithead") } 1' "$lg_f" >"$lg_f.new" && mv "$lg_f.new" "$lg_f"
+assert_contains "the sibling owns the LAN check unit too" "$(cat "$lg_f")" "ExecStart=$LGD/sibling/pithead lan-guard-check"
+lg_up='for lg_fn in validate_config_document warn_missing_data_dirs migrate_compose_project verify_release_images provision_local_miner print_clearnet_banner announce_dashboard_url print_first_run_epilogue provision_egress_check_units; do eval "$lg_fn() { :; }"; done; compose_up_checked() { compose_up "$@"; }; stack_up'
+lg_rc=0
+lg_out="$(PITHEAD_STEAL_CONTROL_UNITS=1 LG_LIVE=1 lg "$lg_up" 2>&1)" || lg_rc=$?
+assert_eq "the advised up succeeds beside a sibling's LAN check unit" "$lg_rc" "0"
+assert_eq "...and takes both LAN boot units over" \
+    "$(grep -hxF "# pithead-owner=$(cd "$LGD" && pwd -P)" "$LG_UNIT" "$LG_HOLD" | wc -l | tr -d ' ')" "2"
+mv "$LG_UNIT" "$LG_UNIT.own" && mv "$LG_HOLD" "$LG_HOLD.own"
+lg_rc=0
+lg 'control_unit_dir() { echo look >>sibling/looked; [ "$(grep -c look sibling/looked)" != 2 ] || : >"'"$LG_HOLD"'"; printf %s "$PITHEAD_UNIT_DIR"; }; systemctl() { echo pithead-lan-hold.service; }; remove_lan_guard_boot_unit' >/dev/null || lg_rc=$?
+rm -f "$LGD/sibling/looked"
+assert_eq "a sibling's install that starts while nothing is here to remove is left alone" \
+    "$lg_rc $(test -e "$LG_HOLD" && echo present)" "0 present"
+rm -f "$LG_HOLD"
+lg_rc=0
+LG_WANTS="pithead-lan-hold.service" lg remove_lan_guard_boot_unit >/dev/null || lg_rc=$?
+assert_eq "a stale want with no unit file left fails the cleanup" "$lg_rc" "1"
+mv "$LG_UNIT.own" "$LG_UNIT" && mv "$LG_HOLD.own" "$LG_HOLD"
+lg_own "$LG_HOLD" "$LGD/sibling/x/.."
+lg_rc=0
+lg_out="$(lg 'boot_unit_owner_state() { return 1; }; remove_lan_guard_boot_unit' 2>&1)" || lg_rc=$?
+assert_eq "a LAN unit whose owner cannot be checked is kept and the cleanup fails" \
+    "$lg_rc $(test -e "$LG_HOLD" && echo present)" "1 present"
+LG_LIVE=1 lg apply_lan_guard >/dev/null
+printf '#!/usr/bin/env bash\nexit 1\n' >"$LGD/bin/flock"
+chmod +x "$LGD/bin/flock"
+lg_rc=0
+lg_out="$(lg remove_lan_guard_boot_unit 2>&1)" || lg_rc=$?
+assert_eq "without the shared lock neither LAN unit is removed and the cleanup fails" \
+    "$lg_rc $(test -e "$LG_UNIT" && test -e "$LG_HOLD" && echo present)" "1 present"
+printf '# pithead-owner=%s\n' "$LGD/sibling" >"$LG_HOLD"
+lg_out="$(LG_LIVE=1 lg 'provision_lan_guard_boot_unit 18142' 2>&1)"
+assert_eq "...and an install without it writes nothing" "$(cat "$LG_HOLD")" "# pithead-owner=$LGD/sibling"
+rm -f "$LGD/bin/flock"
+LG_LIVE=1 lg apply_lan_guard >/dev/null
+lg_own "$LG_UNIT" "$LGD/sibling"
+lg_own "$LG_HOLD" "$LGD/sibling"
+cp "$LGD/.env" "$LGD/.env.on"
+printf 'TARI_GRPC_BIND=127.0.0.1\n' >"$LGD/.env"
+lg_out="$(LG_RUNNING=0 LG_WANTS="pithead-lan-guard.service pithead-lan-hold.service" lg apply_lan_guard 2>&1)"
+mv "$LGD/.env.on" "$LGD/.env"
+assert_eq "switching every LAN source off leaves a sibling's units in place" "$(test -e "$LG_UNIT" && test -e "$LG_HOLD" && echo present)" "present"
+assert_not_contains "...without a boot-unit-left warning" "$lg_out" "boot-unit-left"
+rmdir "$LGD/sibling"
 LG_LIVE=1 lg apply_lan_guard >/dev/null
 cp "$LGD/.env.keep" "$LGD/.env"
 lg_out="$(lg 'set +e; detect_os() { :; }; provision_control_runner() { :; }; docker() { case "$1 $2" in "compose down") return 1 ;; "ps --format") echo caddy ;; esac; }; stack_uninstall -y' 2>&1)"
