@@ -37,6 +37,8 @@ assert_contains "build/caddy fetches modules only through the Go proxy and check
 assert_contains "build/caddy checks the caddy module version in the built binary" "$(cat "$ROOT/build/caddy/Dockerfile")" 'grep -Eq "^[[:space:]]+dep[[:space:]]+github.com/caddyserver/caddy/v2[[:space:]]+${CADDY_VERSION}[[:space:]]+h1:" /tmp/modules'
 assert_contains "build/caddy lets the copied binary bind low ports" "$(cat "$ROOT/build/caddy/Dockerfile")" '&& setcap cap_net_bind_service=+ep /usr/bin/caddy'
 assert_contains "build/caddy checks the binary against the runtime image version" "$(cat "$ROOT/build/caddy/Dockerfile")" '&& caddy version | grep -q "^${CADDY_VERSION} "'
+assert_contains "build/socket-proxy keeps Podman's own API out of the allow rules" "$(cat "$ROOT/build/socket-proxy/Dockerfile")" "&& sed -i 's|(/libpod)?||g' /usr/local/etc/haproxy/haproxy.cfg.template"
+assert_contains "build/socket-proxy fails when an allow rule still names Podman's API" "$(cat "$ROOT/build/socket-proxy/Dockerfile")" "&& ! grep -E '^[[:space:]]*(http-request allow|use_backend).*libpod' /usr/local/etc/haproxy/haproxy.cfg.template"
 assert_contains "build/socket-proxy checks haproxy still runs" "$(cat "$ROOT/build/socket-proxy/Dockerfile")" '&& haproxy -v >/dev/null'
 for pair in caddy:caddy docker-proxy:socket-proxy docker-control:socket-proxy; do
     assert_eq "compose builds ${pair%%:*} as pithead-${pair##*:}" \
