@@ -595,6 +595,14 @@ the stack while `docker logs tari` shows the migration running. When it ends, fi
 reported and run `./pithead upgrade` in the new version's directory. The older Tari cannot open the
 migrated database, so do not go back to the previous release.
 
+The Tari payout wallet has a one-way database change of its own, without a new major. If the failed
+upgrade had already started a different wallet version, `upgrade` restarts the previous release but
+leaves `tari-wallet` stopped, and says so. Mining and payouts go on; only the payout confirmation
+pauses. Run `./pithead upgrade` again in the new version's directory to continue with the same
+database, or clear the wallet volume as the message describes to stay on the previous release. The
+wallet stays stopped after a second failed upgrade too: `.tari-wallet-db-image`, beside `current`, holds
+the version that changed the database until an upgrade succeeds.
+
 On a release install with the release public key on disk (`cosign.pub`, shipped in every signed
 bundle), `upgrade` verifies each image's cosign signature before pulling and aborts on any failure.
 There is nothing to install for this: the verifier runs as a digest-pinned container, so Docker —

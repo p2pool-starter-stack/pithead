@@ -314,8 +314,11 @@ def _sync_metric(sync):
         target=target,
         remaining=target - current,
         has_target=has_target,
-        done=(sync.get("reachable", False) and not sync.get("is_syncing", True))
-        or (has_target and percent >= 100),
+        done=not refused
+        and (
+            (sync.get("reachable", False) and not sync.get("is_syncing", True))
+            or (has_target and percent >= 100)
+        ),
         down=bool(sync.get("down", False)),
         refused=refused,
     )
