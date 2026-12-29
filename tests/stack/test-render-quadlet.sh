@@ -31,6 +31,8 @@ done
 assert_contains "build/caddy replaces golang.org/x/net" "$(cat "$ROOT/build/caddy/Dockerfile")" '--replace "golang.org/x/net=golang.org/x/net@${X_NET_VERSION}"'
 assert_contains "build/caddy reads the module list of the built binary" "$(cat "$ROOT/build/caddy/Dockerfile")" 'go version -m /usr/bin/caddy > /tmp/modules'
 assert_contains "build/caddy checks the x/net version in the built binary" "$(cat "$ROOT/build/caddy/Dockerfile")" 'grep -Eq "^[[:space:]]+=>[[:space:]]+golang.org/x/net[[:space:]]+${X_NET_VERSION}[[:space:]]+h1:" /tmp/modules'
+assert_contains "build/caddy replaces klauspost/compress" "$(cat "$ROOT/build/caddy/Dockerfile")" '--replace "github.com/klauspost/compress=github.com/klauspost/compress@${COMPRESS_VERSION}"'
+assert_contains "build/caddy checks the compress version in the built binary" "$(cat "$ROOT/build/caddy/Dockerfile")" 'grep -Eq "^[[:space:]]+=>[[:space:]]+github.com/klauspost/compress[[:space:]]+${COMPRESS_VERSION}[[:space:]]+h1:" /tmp/modules'
 assert_contains "build/caddy fetches modules only through the Go proxy and checksum database" "$(cat "$ROOT/build/caddy/Dockerfile")" 'ENV GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org'
 assert_contains "build/caddy checks the caddy module version in the built binary" "$(cat "$ROOT/build/caddy/Dockerfile")" 'grep -Eq "^[[:space:]]+dep[[:space:]]+github.com/caddyserver/caddy/v2[[:space:]]+${CADDY_VERSION}[[:space:]]+h1:" /tmp/modules'
 assert_contains "build/caddy lets the copied binary bind low ports" "$(cat "$ROOT/build/caddy/Dockerfile")" '&& setcap cap_net_bind_service=+ep /usr/bin/caddy'
