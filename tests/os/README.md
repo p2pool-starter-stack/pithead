@@ -37,6 +37,13 @@ removes only the fixture unit, container, private network and scratch files.
 `selftest-control-proxy-proof.sh` exercises the wrapper tally, the fixture rewrite and the
 surgery without a guest; the live result requires a tier-4 KVM job on the PR head.
 
+In `phases/provision-initial.sh`, the egress backstop, Monero RPC, Tari mode switch, Tari wallet
+and LAN guard legs run after the provision body on every path, so an early abort there cannot
+skip them; the body's return code is kept. The Tari wallet leg follows the mode switch, which
+restores `tari.mode`, and precedes the LAN guard, which recreates the node containers. Inside the
+body, the remote-node round trip runs after the fresh-chain sync-gate checks, because its minutes
+of waiting can let the local chain catch up and end the hold those checks look for.
+
 After initial provisioning has settled, `provision` runs `tor-recover check` in the guest
 with a verified unsaturated Tor state. It requires exit 1, the guard warning on stderr and
 no unexpected-abort message or debug advice. Exit 75 means another operation, such as the dashboard's first-sync
