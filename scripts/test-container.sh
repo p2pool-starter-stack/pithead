@@ -35,7 +35,7 @@ needs_git_mount() {
 
 if [ "${1:-}" = "--self-test" ]; then
     fails=0
-    check() { # check <expect 0|1> <root> <common> <label>
+    check() {
         needs_git_mount "$2" "$3"
         local got=$?
         if [ "$got" = "$1" ]; then echo "  ok   $4"; else
@@ -49,9 +49,29 @@ if [ "${1:-}" = "--self-test" ]; then
     check 1 /repo "" "an unreadable/absent common dir adds nothing"
     check 0 /repo/.claude/worktrees/wt /repo/.git "a worktree mounts the common dir it points at"
     check 0 /a/wt /b/.git "an unrelated common dir is mounted"
-    # The near miss: a sibling whose path merely SHARES the prefix is outside the mount, so the
-    # prefix test has to be anchored at a separator. /repo-other is not inside /repo.
     check 0 /repo /repo-other/.git "a path sharing the root's prefix is still outside it"
+    echo "test-container --self-test: the engine memory warning"
+    scratch=$(mktemp -d "${TMPDIR:-/tmp}/test-container.XXXXXX")
+    trap 'rm -rf "$scratch"' EXIT
+    cat >"$scratch/engine" <<'EOF'
+#!/usr/bin/env bash
+[ "$1 ${2:-}" != "info --format" ] || printf '%s\n' "$FAKE_MEM_BYTES"
+EOF
+    chmod +x "$scratch/engine"
+    warning() {
+        local out got
+        if out=$(FAKE_MEM_BYTES=$2 PITHEAD_TEST_ENGINE="$scratch/engine" bash "${BASH_SOURCE[0]}" true 2>&1); then
+            got=$(grep -c "raise the VM's memory" <<<"$out")
+        else
+            got="exit $?"
+        fi
+        if [ "$got" = "$1" ]; then echo "  ok   $3"; else
+            echo "  FAIL $3 (wanted $1 warnings, got $got)" >&2
+            fails=$((fails + 1))
+        fi
+    }
+    warning 1 $((7 * 1024 * 1024 * 1024 - 1)) "an engine just under 7 GiB is warned"
+    warning 0 $((7 * 1024 * 1024 * 1024)) "an engine at 7 GiB is not warned"
     [ "$fails" -eq 0 ] || {
         echo "test-container --self-test: $fails FAILED" >&2
         exit 1
@@ -71,16 +91,10 @@ command -v "$ENGINE" >/dev/null 2>&1 || {
     exit 1
 }
 
-# `lint-sh` is the memory peak of the whole suite (#1206) and it dies as a bare "Killed" with
-# rc 137 — no message, nothing naming memory, the shellcheck line just stops. It lints one file
-# per process, four at a time (#2632): the largest process (the generated pithead) peaks at
-# 2.2 GiB and the four largest files sum to 5.8 GiB, the worst case when they overlap. Warn
-# rather than refuse: every other target needs a fraction of this, and blocking test-fakes over
-# lint's ceiling would be its own kind of wrong.
-LINT_PEAK_GIB=6
+LINT_PEAK_GIB=7
 vm_bytes="$($ENGINE info --format '{{.MemTotal}}' 2>/dev/null || echo 0)"
 if [ "${vm_bytes:-0}" -gt 0 ] && [ "$vm_bytes" -lt $((LINT_PEAK_GIB * 1024 * 1024 * 1024)) ]; then
-    printf 'test-container: the engine has %.1f GiB; lint-sh runs four shellchecks that can need 5.8 GiB together.\n' \
+    printf 'test-container: the engine has %.1f GiB; lint-sh runs four shellchecks that peaked at 6.1 GiB together.\n' \
         "$(awk -v b="$vm_bytes" 'BEGIN{print b/1073741824}')" >&2
     echo "  Targets other than lint run fine. For the full \`make test\`, raise the VM's memory to" >&2
     echo "  ${LINT_PEAK_GIB} GiB or more (Docker Desktop: Settings > Resources > Memory)." >&2

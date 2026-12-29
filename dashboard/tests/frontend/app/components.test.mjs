@@ -233,9 +233,14 @@ test('Global P2Pool Stats collapses to the headline stats by default (progressiv
     assert.match(card, /Show all \(12\)/);
 });
 
+test('Overview card labels the headline hashrate as live', () => {
+    const card = cardSlice(renderApp(), 'card-overview');
+    assert.match(card, /Total Hashrate \(live\)/);
+});
+
 test('My P2Pool Node Stats collapses to the headline stats by default', () => {
     const card = cardSlice(renderApp(), 'card-mynode');
-    assert.match(card, /Total Hashrate/);
+    assert.match(card, /Total Hashrate \(live\)/);
     assert.match(card, /P2Pool 1h Avg/);
     assert.match(card, /P2Pool 24h Avg/);
     assert.match(card, /Shares \(OK\/Err\)/);

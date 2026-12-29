@@ -11,7 +11,7 @@ Pithead is versioned and released as a single product, not as individual compone
 
 The components are upstream projects pinned and integrated, not authored here: `p2pool`
 (`ARG P2POOL_VERSION`), `xmrig-proxy` (`ARG XMRIG_PROXY_VERSION`), `monerod`
-(`ARG MONERO_VERSION`), and `tari` (`ghcr.io/tari-project/minotari_node:v6.0.1-pre.0-mainnet`,
+(`ARG MONERO_VERSION`), and `tari` (`ghcr.io/tari-project/minotari_node:v6.3.0-mainnet`,
 pinned by digest in `docker-compose.yml`). The first-party code is the dashboard plus the
 orchestration (`pithead`, `docker-compose.yml`, configs). The integration matrix validates the
 composed set. A release is one artifact with one version, one changelog, one upgrade path, and
@@ -63,7 +63,9 @@ whether each exact Go module raise still changes its pinned upstream graph, comp
 Tari gRPC schema with the pinned node's upstream tag, and keeps one tracking issue up to date. It
 reports and never bumps: a Tari or
 `monerod` minor can carry a one-time data migration, which is work to schedule rather than a pull
-request to merge. Dependabot covers the base images it can see and is set to ignore minor and major
+request to merge. A comparable version has two to four numeric parts, optionally followed by a
+prerelease such as `-pre.1`, with at most 18 digits in each number. A latest release tag or a
+hyphenated Tari prerelease tag of any other shape is reported as not checked and fails the run. Dependabot covers the base images it can see and is set to ignore minor and major
 bumps on the component pins for the same reason.
 
 The same run appends a digest check (`scripts/watch/pin-watch-report.sh` calls
@@ -143,16 +145,19 @@ so a fixable CVE is caught before a cut. A second sweep runs every day in `secur
 the bytes users are running is caught after one.
 
 A digest-pinned base can lag a published security fix until upstream rebuilds the image. The Alpine
-image builds name the base's openssl and musl packages in their apk upgrade list, and the Debian
-builds name packages such as apt and zlib1g in their install lists, so an installable fix lands on
-the next rebuild without an ignore (#1438, #3923, #3929).
+image builds name the base's busybox, busybox-binsh, ssl_client, openssl and musl packages in their
+apk upgrade list, and the Debian builds name packages such as apt and zlib1g in their install lists,
+so an installable fix lands on the next rebuild without an ignore (#1438, #3923, #3929, #4676).
 
 The Tor image pins its apk package by `ARG TOR_VERSION` in `build/tor/Dockerfile`, because Alpine's
 repository would otherwise change the Tor in the image between builds with no commit here (#4125): the
 0.4.9.17 bump changed state-file semantics and turned the `tor-heal` proof red. `apk add` refuses a pin
 the repository no longer carries, and the build then runs `tor --version` and fails unless it reports the
-pinned version. The Dockerfile also names the base's openssl and musl libs in `--upgrade` and installs
-netcat for the bootstrap healthcheck; it deliberately omits `xxd`, which busybox already provides (#1372).
+pinned version. The Dockerfile creates the `tor` user as uid 100, gid 101 before `apk` runs, so a
+package that adds a system user cannot take those ids from the owner the CLI sets on the Tor data
+directory, and the build fails unless `id` reports them. It also names the base's busybox, openssl and
+musl packages in `--upgrade` and installs netcat for the bootstrap healthcheck; it deliberately omits
+`xxd`, which busybox already provides (#1372).
 Alpine moves the pin: `.github/workflows/tor-bump.yml` runs daily, reads the `tor` package for the pinned
 Alpine branch, and when Alpine carries a newer one opens a `dependencies`-labelled PR against `develop`
 that edits only the pin (`scripts/watch/tor-bump.sh`, #4158) — the apk package no Dependabot ecosystem

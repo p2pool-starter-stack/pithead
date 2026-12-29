@@ -86,6 +86,8 @@ setup_box() {
 
 for mode in owned fixture foreign; do
     setup_box "$mode" "${mode/fixture/absent}"
+    printf '# pithead-owner=%s\n' "$BOX/checkout" >"$BOX/units/pithead-lan-guard.service"
+    printf '# pithead-owner=%s\n' "$BOX/sibling" >"$BOX/units/pithead-lan-hold.service"
     arm_uninstall_systemd_state
     expect "$mode LAN pair: arming passes" "1|0|$mode" "$passes|$failures|$IT_UNINSTALL_LAN_MODE"
     expect "$mode LAN pair: the failure override is gone after arming" no "$([ -e "$BOX/run/pithead-lan-check.service.d/pithead-itest-failure.conf" ] && echo yes || echo no)"
@@ -93,6 +95,8 @@ for mode in owned fixture foreign; do
     foreign)
         expect "a foreign LAN pair is recorded and never started" "1|0" "$(grep -c '^pithead-lan-check.service ' <<<"$IT_UNINSTALL_FOREIGN")|$(grep -c 'lan-check' "$BOX/calls")"
         expect "a foreign LAN pair is left out of the owned inventory" "" "$(uninstall_systemd_expected_units | grep -oE 'pithead-lan(\.timer|-check\.service)')"
+        expect "only the boot unit a sibling owns is recorded as foreign" "pithead-lan-hold.service" "$(grep -oE '^pithead-(egress|lan-guard|lan-hold)\.service' <<<"$IT_UNINSTALL_FOREIGN")"
+        expect "...and left out of the owned inventory" "pithead-lan-guard.service" "$(uninstall_systemd_expected_units | grep -oE 'pithead-lan-(guard|hold)\.service')"
         ;;
     *)
         expect "$mode LAN pair: the LAN-check service starts failed" "failed failed" "$(cat "$BOX/pithead-lan-check.service.state")"
@@ -100,6 +104,18 @@ for mode in owned fixture foreign; do
         ;;
     esac
 done
+
+setup_box appliance absent
+rm "$BOX/units/pithead-egress.service"
+echo 'is_appliance() { true; }' >"$BOX/checkout/pithead"
+arm_uninstall_systemd_state
+expect "an appliance skips the arming row and touches no unit" "0|0|0|no" "$?|$passes|$failures|$([ -e "$BOX/calls" ] && echo yes || echo no)"
+
+setup_box no-boot-unit absent
+rm "$BOX/units/pithead-egress.service"
+echo 'is_appliance() { false; }' >"$BOX/checkout/pithead"
+arm_uninstall_systemd_state
+expect "a missing egress boot unit still fails the row outside the appliance" "0|1" "$passes|$failures"
 
 setup_box restore absent
 FAIL_START=pithead-egress.service arm_uninstall_systemd_state
@@ -146,6 +162,19 @@ passes=0 failures=0
 rm "$BOX"/*.state
 verify_uninstall_systemd_state
 expect "an empty owned inventory with the foreign pair kept passes" "0|2|0" "$?|$passes|$failures"
+passes=0 failures=0
+sleep() { :; }
+real_state=$(cat "$T/bin/systemctl")
+printf '#!/usr/bin/env bash\necho "pithead-egress.service not-found inactive dead pithead-egress.service"\n' >"$T/bin/systemctl"
+verify_uninstall_systemd_state >/dev/null
+expect "a bare stub a kept foreign unit refers to is not a leftover" "0|2|0" "$?|$passes|$failures"
+passes=0 failures=0
+printf '#!/usr/bin/env bash\necho "pithead-egress.service not-found active exited pithead-egress.service"\n' >"$T/bin/systemctl"
+verify_uninstall_systemd_state >/dev/null
+expect "an active record beside a kept foreign unit still fails" "1|1" "$?|$failures"
+printf '%s\n' "$real_state" >"$T/bin/systemctl"
+unset -f sleep
+passes=0 failures=0
 rm "$BOX/units/pithead-lan-check.service"
 passes=0 failures=0
 verify_uninstall_systemd_state

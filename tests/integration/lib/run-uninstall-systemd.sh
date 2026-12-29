@@ -1,4 +1,6 @@
 # shellcheck shell=bash
+# shellcheck source=tests/integration/lib/run-channel.sh
+source "${BASH_SOURCE[0]%/*}/run-channel.sh" || exit $?
 IT_UNINSTALL_OWNED_UNITS="pithead-control.path pithead-control.service pithead-egress.service pithead-egress.timer pithead-egress-check.service pithead-egress-sync.path pithead-egress-sync.service pithead-lan-guard.service pithead-lan-hold.service pithead-lan.timer pithead-lan-check.service"
 IT_UNINSTALL_FOREIGN=""
 IT_UNINSTALL_LAN_MODE=""
@@ -21,6 +23,11 @@ for pair in "pithead-control.service pithead-control.path control-run-pending" "
     read -r service trigger verb <<<"$pair"
     [ -e "$dir/$service" ] || continue
     [ "$(owner_of "$service" "$verb")" = "$self" ] || echo "foreign $service $trigger $dir"
+done
+for unit in pithead-egress.service pithead-lan-guard.service pithead-lan-hold.service; do
+    [ -e "$dir/$unit" ] || continue
+    owner=$(sed -n "s|^# pithead-owner=||p" "$dir/$unit" | head -n 1)
+    [ ! -d "$owner" ] || [ "$(cd "$owner" && pwd -P)" = "$self" ] || echo "foreign $unit $unit $dir"
 done
 override=$runtime/pithead-lan-check.service.d/pithead-itest-failure.conf
 test ! -e "$override"
@@ -71,6 +78,8 @@ EOF
 arm_uninstall_systemd_state() {
     local out line guard=""
     IT_UNINSTALL_FOREIGN="" IT_UNINSTALL_LAN_MODE=""
+    ! skip_appliance_checkout_probe "Pithead installs no firewall boot unit there" \
+        "uninstall starts with active-exited egress and failed LAN-check services" || return 0
     if out=$(rx "$(uninstall_systemd_arm_snippet)" 2>/dev/null) && [[ $out == *"lan "* ]]; then
         while IFS= read -r line; do
             case "$line" in
@@ -116,6 +125,7 @@ verify_uninstall_systemd_state() {
             remove_uninstall_systemd_fixture
             return 1
         fi
+        [ -z "$IT_UNINSTALL_FOREIGN" ] || inventory=$(awk '!($2 == "not-found" && $3 == "inactive" && $4 == "dead")' <<<"$inventory")
         if [ -z "$inventory" ]; then
             [ "$foreign_ok" = 1 ] || return 1
             it_pass "uninstall removes every Pithead systemd manager record"

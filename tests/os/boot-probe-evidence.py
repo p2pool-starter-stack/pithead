@@ -4,7 +4,6 @@ import gzip
 import json
 import sys
 import time
-import urllib.request
 from pathlib import Path
 
 
@@ -82,24 +81,6 @@ def log_storage(path):
                 continue
             if isinstance(row, dict) and isinstance(row.get("request"), dict):
                 result["health_rows"] += row["request"].get("uri") == "/.pithead-boot-health"
-    return result
-
-
-def caddy_configuration():
-    """Read host-network admin config without emitting any credentials or topology."""
-    result = {"available": False, "boot_matcher": False, "log_destination": False}
-    try:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open("http://127.0.0.1:2019/config/", timeout=3) as response:
-            config = json.loads(response.read(1048576))
-        serialized = json.dumps(config)
-        result.update(
-            available=True,
-            boot_matcher="X-Pithead-Boot-Probe" in serialized and "pithead_probe" in serialized,
-            log_destination="/var/log/caddy/access.log" in serialized,
-        )
-    except (OSError, ValueError):
-        pass
     return result
 
 
@@ -235,7 +216,6 @@ def selftest():
         patch.object(sys, "argv", [__file__, "0"]),
         patch("time.time", return_value=1100),
         patch("time.sleep"),
-        patch("urllib.request.build_opener", side_effect=OSError("fixture unavailable")),
         patch.object(Path, "read_text", return_value="200"),
         redirect_stdout(captured),
     ):
@@ -250,20 +230,6 @@ def selftest():
         raise AssertionError("live evidence entry point lost its assertion reason")
     if json.loads(output.splitlines()[-1])["marked_wrong_uri"] != 1 or fixture_value in output:
         raise AssertionError("live evidence entry point lost or leaked its diagnostic")
-    with patch("urllib.request.build_opener") as factory:
-        factory.return_value.open.return_value = io.BytesIO(
-            json.dumps(
-                {
-                    "matcher": "X-Pithead-Boot-Probe",
-                    "field": "pithead_probe",
-                    "filename": "/var/log/caddy/access.log",
-                    "credential": fixture_value,
-                }
-            ).encode()
-        )
-        configuration = caddy_configuration()
-        if not all(configuration.values()) or fixture_value in json.dumps(configuration):
-            raise AssertionError("configuration diagnostic lost flags or leaked a credential")
     import os
     from tempfile import TemporaryDirectory
 
@@ -326,7 +292,6 @@ if __name__ == "__main__":
                         {
                             **report(rows, summary, boot_started, now, expected),
                             "storage": log_storage(audit_service.config.ACCESS_LOG_PATH),
-                            "caddy": caddy_configuration(),
                         },
                         sort_keys=True,
                     )
@@ -340,7 +305,6 @@ if __name__ == "__main__":
                             {
                                 **report(rows, summary, boot_started, now, expected),
                                 "storage": log_storage(audit_service.config.ACCESS_LOG_PATH),
-                                "caddy": caddy_configuration(),
                             },
                             sort_keys=True,
                         ),
