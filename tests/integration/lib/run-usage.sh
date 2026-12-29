@@ -94,9 +94,6 @@ MATRIX:
   --svc-restart          local-only: enable control, restart xmrig-proxy through the control spool,
                          assert applied + healthy + a moved container start time + the audit entry,
                          the cooldown refusal and the allowlist refusal (#4062). DESTRUCTIVE-then-restored.
-  --stratum-tls-repair   turn stratum TLS on, remove key.pem and restart xmrig-proxy, then assert apply
-                         creates a new pair and restarts the proxy onto it. Skipped when a pair already
-                         exists. DESTRUCTIVE-then-restored.
   --hardening            local-only: rootfs write refusal, control path-unit apply/refusal, Tor recovery.
                          DESTRUCTIVE-then-restored; enables then disables control (#377/#33/#424).
   --rotate-onion         rotate an isolated onion fixture; prove reachability, retirement and restore (#2345).
@@ -123,6 +120,9 @@ MATRIX:
                          running-state battery. DESTRUCTIVE-then-restored (down/up back to baseline).
   --keep                 do NOT restore the original config.json at the end (leaves the box
                          on the last scenario — useful for debugging)
+  --stratum-tls-repair   turn stratum TLS on, remove key.pem and restart xmrig-proxy, then assert apply
+                         creates a new pair and restarts the proxy onto it. Skipped when a pair already
+                         exists. DESTRUCTIVE-then-restored.
 
 OUTPUT:
   --out <dir>            where to write artifacts (default: tests/integration/results)
