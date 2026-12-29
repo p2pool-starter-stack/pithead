@@ -64,11 +64,14 @@ async def _send_payout_alert(alert_service, chain, txid, amount):
 async def _retry_payout_alerts(state_manager, alert_service, chain, wallet_id):
     pending = await asyncio.to_thread(state_manager.get_payout_alert_retries, chain, wallet_id)
     for p in pending:
-        expired = time.time() - p["first_ts"] > PAYOUT_ALERT_RETRY_SEC
-        if expired or await _send_payout_alert(alert_service, chain, p["txid"], p["amount_atomic"]):
+        if time.time() - p["first_ts"] > PAYOUT_ALERT_RETRY_SEC:
             await asyncio.to_thread(
                 state_manager.clear_payout_alert_retry, chain, wallet_id, p["txid"]
             )
+            continue
+        if not await _send_payout_alert(alert_service, chain, p["txid"], p["amount_atomic"]):
+            break
+        await asyncio.to_thread(state_manager.clear_payout_alert_retry, chain, wallet_id, p["txid"])
 
 
 async def sync_monero(state_manager, wallet_client, alert_service):

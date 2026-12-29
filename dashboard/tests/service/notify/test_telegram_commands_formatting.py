@@ -129,6 +129,25 @@ def test_sync_line_variants():
     assert "Tari: 🔴 node down" in out
 
 
+def test_refused_node_not_reported_synced_in_status_or_sync():
+    refused = SyncMetric(
+        percent=0,
+        current=0,
+        target=0,
+        remaining=0,
+        has_target=False,
+        done=True,
+        down=False,
+        refused=True,
+    )
+    status = tc.format_status(_metrics(monero=refused), mining_active=True)
+    assert "Monero node: ⚠️ not read" in status
+    assert "Monero node: 🟢 synced" not in status
+    sync = tc.format_sync(_metrics(monero=refused))
+    assert "Monero: ⚠️ node not read" in sync
+    assert "Monero: 🟢 synced" not in sync
+
+
 def test_sync_line_no_target():
     # A chain that's syncing but hasn't discovered a target height yet.
     no_target = SyncMetric(
