@@ -147,6 +147,42 @@ SH
     assert_contains "a stated visibility ($rt_flag) passes the guard" "$rt_out" "VERIFIER-REACHED"
 done
 
+echo "== unit: a cut stops when a shipped version is behind upstream (#5081) =="
+rt_versions() {
+    rt_drive <<SH
+DRY_RUN=$1
+RELEASE_BEHIND_OK="$2"
+REPO_ROOT="\$PWD"
+bash() {
+    [ "$3" != none ] || return 1
+    printf '| component | pinned | upstream latest | |\n|---|---|---|---|\n| monero | x | x | current |\n'
+    printf '| p2pool | x | y | $3 |\n| tari gRPC schema | x | y | $4 |\n'
+    printf 'Newer Tari prereleases: none.\n\n| binary | raise | verdict |\n|---|---|---|\n| compose | x | **obsolete** |\n'
+    return 1
+}
+require_current_versions
+echo PASSED
+SH
+}
+rt_stale='**stale**'
+rt_out="$(rt_versions 0 "" "$rt_stale" compatible)"
+assert_contains "a table that cannot be read stops the cut" "$rt_out" "gave no readable table"
+ln -sf "$(command -v awk)" "$RTB/awk"
+rt_out="$(rt_versions 0 "" "$rt_stale" compatible)"
+assert_rc "a stale version stops the cut" "$?" "1"
+assert_contains "the refusal names only the stale version" "$rt_out" "not checked: p2pool. Update"
+rt_out="$(rt_versions 0 "" current '**breaking drift**')"
+assert_contains "a drifted schema stops the cut" "$rt_out" "not checked: tari-gRPC-schema. Update"
+rt_out="$(rt_versions 0 "p2pool" "$rt_stale" compatible)"
+assert_rc "an accepted version does not stop the cut" "$?" "0"
+assert_contains "the accepted version is named" "$rt_out" "p2pool is behind upstream or not checked"
+rt_out="$(rt_versions 0 "" current compatible)"
+assert_eq "current versions pass without a word" "$rt_out" "PASSED"
+rt_out="$(rt_versions 1 "" "$rt_stale" compatible)"
+assert_contains "a dry run warns and goes on" "$rt_out" "[--dry-run: continuing]"
+rt_out="$(rt_versions 0 "" none "")"
+assert_rc "no table stops the cut" "$?" "1"
+
 echo "== unit: release.sh rejects a Go older than the raise-watch self-test needs (#3442) =="
 cp "$RT_TOOLS/"* "$RTB/"
 for rt_go in "go version go1.19.8 linux/amd64" "no output"; do

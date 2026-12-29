@@ -328,6 +328,23 @@ require_gated_commit() {
     require_clean_release_tree
 }
 
+require_current_versions() {
+    local report names name late=""
+    report="$(bash "$REPO_ROOT/scripts/watch/pin-watch.sh")" || true
+    if [[ "$report" != *"| p2pool |"* ]] ||
+        ! names="$(awk -F' [|] ' '/^Newer Tari/ { exit } /^[|] .*[*][*]/ { sub(/^[|] /, "", $1); gsub(/ /, "-", $1); print $1 }' <<<"$report")"; then
+        fail_release_status_gate "Could not compare the shipped versions with upstream: scripts/watch/pin-watch.sh gave no readable table."
+        return 0
+    fi
+    for name in $names; do
+        case " ${RELEASE_BEHIND_OK:-} " in
+        *" $name "*) warn "$name is behind upstream or not checked; RELEASE_BEHIND_OK accepts it for this release." ;;
+        *) late="$late $name" ;;
+        esac
+    done
+    [ -z "$late" ] || fail_release_status_gate "Behind upstream or not checked:$late. Update them first, or name each one in RELEASE_BEHIND_OK once the maintainer has decided to ship without it."
+}
+
 preflight() {
     check_registry_policy
     stage "1/7  Preflight"
@@ -354,6 +371,8 @@ preflight() {
 
     bash "$REPO_ROOT/scripts/release/resolve-pins.sh" ||
         die "A third-party image pin does not match what its registry serves for that tag — see above. The digest is what actually runs, so cutting now would announce a version the stack is not running."
+
+    require_current_versions
 
     STACK_VERSION="$(tr -d ' \t\r\n' <VERSION)"
     is_semver "$STACK_VERSION" || die "VERSION ('$STACK_VERSION') is not SemVer (expected X.Y.Z)."

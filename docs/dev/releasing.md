@@ -407,6 +407,12 @@ lint/test toolchain on the run's effective PATH, just as a real cut does. A dry 
 not run `make test` or the integration matrix: it prints their commands. Under `--dry-run` the
 verdict is printed as a warning and the rehearsal continues, so a preview still runs end to end.
 
+The preflight then compares every shipped version with its newest upstream release
+(`scripts/watch/pin-watch.sh`). A version that is behind, or that could not be checked, stops the
+cut and is named. Update it first. When the maintainer decides to ship without it, name it in the
+environment as the message spells it, for example `RELEASE_BEHIND_OK="tari caddy"`; the log records each accepted name. A dry
+run only warns.
+
 1. Preflight: check the clean working tree, then build the git-ignored `pithead` executable from
    `lib/pithead/*.sh`; read the product version from the top-level `VERSION` file; confirm
    `vX.Y.Z` isn't already released; resolve the component pins into the ingredients manifest.
