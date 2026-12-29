@@ -103,6 +103,8 @@ class TestDev:
             "fix/4413.192.0.2.17",
             "debug/2001-0db8-85a3-0000-0000-8a2e-0370-7334",
             "debug/fe80--1ff-fe23-4567-890a",
+            "fix/2001-db8--1-timeout",
+            "debug/fd00--10",
             "debug/00000000-0000-4000-8000-000000000000",
             "debug/glpat-" + "a_b-" * 5,
             "debug/sk-" + "ab-1_" * 4,
