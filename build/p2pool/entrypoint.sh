@@ -222,11 +222,11 @@ _exec_quiet() {
     exec 4<&- 5>&-
     ln -sfn "/proc/$_qr_pid" "$_qr_dir/$_qr_name.proc" 2>/dev/null || :
     [ -z "$_qr_stop" ] || kill -TERM "$_qr_pid" 2>/dev/null || :
-    _qr_rc='' _qr_gone=0 _qr_seen_gone=0
+    _qr_rc='' _qr_gone=0
     while [ "$_qr_gone" -lt 3 ]; do
         _qr_got=0
         wait "$_qr_pid" 2>/dev/null || _qr_got=$?
-        if [ -n "$_qr_stop" ] && [ "$_qr_seen_gone" -eq 1 ]; then
+        if [ -n "$_qr_stop" ] && [ "$_qr_gone" -gt 0 ]; then
             case $_qr_got in
             127 | 255 | -*)
                 _qr_rc=${_qr_rc:-143}
@@ -236,7 +236,7 @@ _exec_quiet() {
         fi
         _qr_rc=$_qr_got
         [ "$_qr_rc" -gt 128 ] || break
-        kill -0 "$_qr_pid" 2>/dev/null || { _qr_seen_gone=1; _qr_gone=$((_qr_gone + 1)); }
+        kill -0 "$_qr_pid" 2>/dev/null || _qr_gone=$((_qr_gone + 1))
     done
     while kill -0 "$_qr_filter" 2>/dev/null; do
         wait "$_qr_filter" || :
