@@ -154,13 +154,21 @@ DRY_RUN=$1
 RELEASE_BEHIND_OK="$2"
 REPO_ROOT="\$PWD"
 bash() {
-    [ "$3" != none ] || return 1
+    case "\$1" in
+    */pin-watch.sh) [ "$3" != none ] || return 1 ;;
+    */tor-bump.sh)
+        [ "${5:-}" != unread ] || return 1
+        printf 'stale=${5:-false}\n'
+        return 0
+        ;;
+    *) return 0 ;;
+    esac
     printf '| component | pinned | upstream latest | |\n|---|---|---|---|\n| monero | x | x | current |\n'
     printf '| p2pool | x | y | $3 |\n| tari gRPC schema | x | y | $4 |\n'
     printf 'Newer Tari prereleases: none.\n\n| binary | raise | verdict |\n|---|---|---|\n| compose | x | **obsolete** |\n'
     return 1
 }
-require_current_versions
+${6:-require_current_versions}
 echo PASSED
 SH
 }
@@ -182,6 +190,24 @@ rt_out="$(rt_versions 1 "" "$rt_stale" compatible)"
 assert_contains "a dry run warns and goes on" "$rt_out" "[--dry-run: continuing]"
 rt_out="$(rt_versions 0 "" none "")"
 assert_rc "no table stops the cut" "$?" "1"
+for rt_tor in true unread; do
+    rt_out="$(rt_versions 0 "" current compatible "$rt_tor")"
+    assert_contains "Tor behind or not readable stops the cut ($rt_tor)" "$rt_out" "not checked: tor. Update"
+done
+rt_out="$(rt_versions 0 "tor" current compatible true)"
+assert_rc "an accepted Tor version does not stop the cut" "$?" "0"
+rt_preflight='
+git() { printf "%s\n" "$REPO_ROOT"; }
+docker() { :; }
+for f in require_clean_release_tree require_release_toolchain apply_signing_defaults resolve_signing require_release_visibility check_verifier_image; do eval "$f() { :; }"; done
+is_semver() { echo CUT-GOES-ON; exit 0; }
+tr() { :; }
+preflight'
+rt_out="$(rt_versions 0 "" "$rt_stale" compatible false "$rt_preflight")"
+assert_rc "preflight stops at a stale version" "$?" "1"
+assert_not_contains "nothing runs after the stop" "$rt_out" "CUT-GOES-ON"
+rt_out="$(rt_versions 0 "" current compatible false "$rt_preflight")"
+assert_contains "preflight goes on with current versions" "$rt_out" "CUT-GOES-ON"
 
 echo "== unit: release.sh rejects a Go older than the raise-watch self-test needs (#3442) =="
 cp "$RT_TOOLS/"* "$RTB/"

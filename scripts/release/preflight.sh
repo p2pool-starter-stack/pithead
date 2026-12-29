@@ -336,6 +336,7 @@ require_current_versions() {
         fail_release_status_gate "Could not compare the shipped versions with upstream: scripts/watch/pin-watch.sh gave no readable table."
         return 0
     fi
+    [[ "$(bash "$REPO_ROOT/scripts/watch/tor-bump.sh" detect)" == *stale=false* ]] || names="$names tor"
     for name in $names; do
         case " ${RELEASE_BEHIND_OK:-} " in
         *" $name "*) warn "$name is behind upstream or not checked; RELEASE_BEHIND_OK accepts it for this release." ;;
