@@ -4,7 +4,7 @@
 _phase_provision_offline_serial() { tail -c +"$(($1 + 1))" "$SERIAL" 2>/dev/null; }
 
 _phase_provision_offline_boot() {
-    local mac before from waits=0 boots journal genv="" deadline names=""
+    local mac before from waits=0 boots journal genv="" deadline names="" up=0
     info "offline boot leg — a start with no route to the registry recovers by itself (#5032)"
     mac=$(virsh domiflist "$VM" 2>/dev/null | awk 'NR > 2 && $5 { print $5; exit }')
     before=$(_boot_id) && [ -n "$mac" ] || {
@@ -44,7 +44,8 @@ _phase_provision_offline_boot() {
         sleep 10
     done
     names=$(_ssh "podman ps --format '{{.Names}}'" 2>/dev/null | tr '\n' ' ')
-    if _provision_reboot_gate_committed "$genv" && case "$names" in *dashboard*caddy* | *caddy*dashboard*) true ;; *) false ;; esac; then
+    case "$names" in *dashboard*caddy* | *caddy*dashboard*) up=1 ;; esac
+    if _provision_reboot_gate_committed "$genv" && [ "$up" = 1 ]; then
         ok "offline boot: the stack came up and the slot committed by itself once the network returned"
     else
         bad "offline boot: the stack did not recover by itself — grubenv: ${genv:-unreadable}; running: ${names:-none}"
@@ -52,7 +53,7 @@ _phase_provision_offline_boot() {
     fi
     journal=$(_ssh "journalctl -b -u pithead-boot.service --no-pager -o cat") || journal=""
     case "$journal" in
-    *"slot left uncommitted"* | *"rebooting now"* | *"not a bad slot"*)
+    *"slot left uncommitted"* | *"rebooting now"* | *"NOT a bad slot"*)
         bad "offline boot: the network wait was counted as a failed start"
         ;;
     *"waiting for the network"*)

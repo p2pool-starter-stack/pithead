@@ -134,6 +134,12 @@ assert_contains "deadline read-timeout registry is named as a network error (#40
     "could not complete for ghcr.io/test/pithead-tor@$TOR_DG — cosign reports a network error"
 assert_not_contains "deadline read-timeout registry is not called a key mismatch (#4042)" "$out" "does not match the release key"
 
+for stalled in 'net/http: TLS handshake timeout' 'context deadline exceeded (Client.Timeout exceeded while awaiting headers)'; do
+    out="$(PATH="$VRI/bin:/usr/bin:/bin" COSIGN_RC=1 COSIGN_STDERR="Error: Get \"https://reg.invalid/v2/\": $stalled" \
+        PITHEAD_REGISTRY="ghcr.io/test" run_sourced "$VRI" verify_release_images 2>&1)"
+    assert_rc "stalled registry ($stalled) -> registry unreachable (#5032)" "$?" "76"
+done
+
 mkdir -p "$VRI/nopull"
 cat >"$VRI/nopull/docker" <<'EOF'
 #!/usr/bin/env bash
