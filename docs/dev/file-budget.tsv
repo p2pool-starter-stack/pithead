@@ -31,6 +31,7 @@ dashboard/tests/helper/test_http.py	495
 dashboard/tests/service/health/test_monerod_redial.py	541
 dashboard/tests/service/health/test_tor_heal.py	401
 dashboard/tests/service/network/test_egress.py	448
+dashboard/tests/service/notify/test_telegram_commands_formatting.py	419
 dashboard/tests/service/test_annotation_coverage.py	579
 dashboard/tests/service/test_collapsed_return_channels.py	402
 dashboard/tests/service/test_control_service.py	495
@@ -96,5 +97,4 @@ tests/stack/test-cli.sh	410
 tests/stack/test-config.sh	705
 tests/stack/test-monero-tari.sh	545
 tests/stack/test-rig-worker.sh	616
-tests/stack/test-tor-egress-check.sh	406
 tests/stack/test-tor-network.sh	776
