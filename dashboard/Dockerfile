@@ -41,7 +41,7 @@ COPY pyproject.toml uv.lock ./
 COPY mining_dashboard/ ./mining_dashboard/
 RUN chmod -R a+rX mining_dashboard
 
-FROM ghcr.io/astral-sh/uv:0.12.24@sha256:3af4716e991d6956a41e573eab705d0ee08500cd829ed30293eb8472f372c65a AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
 FROM base AS build
 COPY --from=uv /uv /bin/
