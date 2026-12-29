@@ -146,7 +146,7 @@ class GuardTest(unittest.TestCase):
         host = {
             "Binds": [self.work.name + "/build:/wallet-config:ro"],
             "Mounts": [{"Type": "volume", "Source": "fixture_wallet"}],
-            "CapAdd": ["CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE"],
+            "CapAdd": ["CHOWN", "SETUID", "SETGID", "DAC_OVERRIDE", "KILL"],
         }
         self.assertTrue(
             self.policy.allows(
@@ -179,7 +179,7 @@ class GuardTest(unittest.TestCase):
     def test_compose_prefixed_capability_names_are_the_same_capabilities(self):
         path = "/containers/create?name=fixture_wallet-1"
         for caps, allowed in (
-            (["CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_SETUID", "CAP_SETGID"], True),
+            (["CAP_CHOWN", "CAP_DAC_OVERRIDE", "CAP_SETUID", "CAP_SETGID", "CAP_KILL"], True),
             (["CAP_SYS_ADMIN"], False),
         ):
             host = {"CapDrop": ["ALL"], "CapAdd": caps}
