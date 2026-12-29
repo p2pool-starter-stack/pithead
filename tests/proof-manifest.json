@@ -6903,9 +6903,7 @@
       "platforms": [
         "ubuntu-latest"
       ],
-      "pull_request_branches": [
-        "develop"
-      ],
+      "pull_request_branches": "all",
       "pull_request_paths": "all",
       "tests": [
         "dashboard/tests/browser/backup-download.test.mjs",

@@ -2,9 +2,8 @@ name: Browser regressions
 
 on:
   push:
-    branches-ignore: [main]
-  pull_request:
     branches: [develop]
+  pull_request:
 
 permissions:
   contents: read
