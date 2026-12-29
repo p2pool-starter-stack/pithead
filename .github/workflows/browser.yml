@@ -2,7 +2,7 @@ name: Browser regressions
 
 on:
   push:
-    branches: [develop, "release/**"]
+    branches: [develop, "release/[0-9a-f]+"]
   pull_request:
 
 permissions:
