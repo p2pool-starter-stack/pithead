@@ -30,8 +30,15 @@ upg_defer_case() {
         compose_up_checked() {
             echo "up $*"
             printf '%s' "${TOR_AFTER:-$(cat "$W/tor")}" >"$W/tor"
-            case "$*" in *--no-deps*) return 0 ;; esac
             [ "${COMPOSE_DEPENDS:-}" != 1 ] && return 0
+            case " $* " in
+            *" --no-deps "*)
+                case " $* " in
+                *" tor "* | *" monerod "*) [[ " $* " == *" tor "* && " $* " == *" monerod "* ]] || return 0 ;;
+                *" p2pool "*) return 0 ;;
+                esac
+                ;;
+            esac
             # shellcheck disable=SC2034
             COMPOSE_UP_ERROR="dependency failed to start: container tor is unhealthy"
             return 1
@@ -55,6 +62,7 @@ upg_defer_case() {
             "compose ps") echo "cid-$5" ;;
             "inspect --type") echo "cid-$6=0" ;;
             "compose restart") return 0 ;;
+            "compose config") printf 'tor\nmonerod\np2pool\n' ;;
             *)
                 local svc="${4#cid-}" st=healthy rc=0 ec=0 oom=false
                 case "$svc" in
@@ -85,7 +93,7 @@ upg_outcome() {
     local out
     out=$(upg_defer_case)
     printf '%s,' "$(grep -xE 'symlink|restore' <<<"$out" | tr '\n' ' ' | sed 's/ $//')"
-    grep -c -- '^up .*--no-deps' <<<"$out" | tr '\n' ','
+    grep -- '^up .*--no-deps' <<<"$out" | awk '{ printf "%s ", $NF } END { print "" }' | sed 's/ *$//' | tr '\n' ','
     case "$out" in
     *"notice=P2Pool waits"*) echo "p2pool-notice" ;;
     *"notice=Tor was"*) echo "tor-notice" ;;
@@ -94,33 +102,33 @@ upg_outcome() {
 }
 
 assert_eq "an unready Monero node keeps the new version and names P2Pool's wait (#5029)" \
-    "$(P2POOL_STATE=unhealthy NODE_READY=false upg_outcome)" "symlink,0,p2pool-notice"
+    "$(P2POOL_STATE=unhealthy NODE_READY=false upg_outcome)" "symlink,,p2pool-notice"
 assert_eq "an unhealthy p2pool with a ready node goes back, even behind an HTTP proxy (#5029)" \
-    "$(P2POOL_STATE=unhealthy NODE_READY=true upg_outcome)" "restore,0,no-notice"
+    "$(P2POOL_STATE=unhealthy NODE_READY=true upg_outcome)" "restore,,no-notice"
 assert_eq "a restarting p2pool goes back although the node is not ready (#5029)" \
-    "$(P2POOL_STATE=restarting NODE_READY=false upg_outcome)" "restore,0,no-notice"
+    "$(P2POOL_STATE=restarting NODE_READY=false upg_outcome)" "restore,,no-notice"
 assert_eq "an exited p2pool goes back although the node is not ready (#5029)" \
-    "$(P2POOL_STATE=exited NODE_READY=false upg_outcome)" "restore,0,no-notice"
+    "$(P2POOL_STATE=exited NODE_READY=false upg_outcome)" "restore,,no-notice"
 assert_eq "a p2pool the dashboard stopped while holding the miner passes (#5029)" \
-    "$(P2POOL_STATE=exited P2POOL_EXIT=0 HELD=true upg_outcome)" "symlink,0,no-notice"
+    "$(P2POOL_STATE=exited P2POOL_EXIT=0 HELD=true upg_outcome)" "symlink,,no-notice"
 assert_eq "a p2pool that crashed during a miner hold goes back (#5029)" \
-    "$(P2POOL_STATE=exited P2POOL_EXIT=139 HELD=true upg_outcome)" "restore,0,no-notice"
+    "$(P2POOL_STATE=exited P2POOL_EXIT=139 HELD=true upg_outcome)" "restore,,no-notice"
 assert_eq "a p2pool the kernel OOM-killed during a miner hold goes back (#5029)" \
-    "$(P2POOL_STATE=exited P2POOL_EXIT=137 P2POOL_OOM=true HELD=true upg_outcome)" "restore,0,no-notice"
+    "$(P2POOL_STATE=exited P2POOL_EXIT=137 P2POOL_OOM=true HELD=true upg_outcome)" "restore,,no-notice"
 assert_eq "a Tor stalled before the upgrade starts its dependents without the wait and is kept (#5029)" \
-    "$(TOR_BEFORE=stalled COMPOSE_DEPENDS=1 upg_outcome)" "symlink,1,tor-notice"
+    "$(TOR_BEFORE=stalled COMPOSE_DEPENDS=1 upg_outcome)" "symlink,tor monerod p2pool,tor-notice"
 assert_eq "a Tor healthy before the upgrade that blocks its dependents goes back (#5029)" \
-    "$(TOR_AFTER=stalled COMPOSE_DEPENDS=1 upg_outcome)" "restore,0,no-notice"
+    "$(TOR_AFTER=stalled COMPOSE_DEPENDS=1 upg_outcome)" "restore,,no-notice"
 assert_eq "a Tor that is unhealthy without an authenticated bootstrap reply after the upgrade goes back (#5029)" \
-    "$(TOR_BEFORE=stalled TOR_AFTER=auth upg_outcome)" "restore,0,no-notice"
+    "$(TOR_BEFORE=stalled TOR_AFTER=auth upg_outcome)" "restore,,no-notice"
 assert_eq "a Tor that was broken without an authenticated bootstrap reply before goes back (#5029)" \
-    "$(TOR_BEFORE=auth TOR_AFTER=stalled upg_outcome)" "restore,0,no-notice"
+    "$(TOR_BEFORE=auth TOR_AFTER=stalled upg_outcome)" "restore,,no-notice"
 assert_eq "a restart-looping Tor sampled between crashes goes back (#5029)" \
-    "$(TOR_BEFORE=stalled TOR_STATE=starting TOR_RESTARTS=3 upg_outcome)" "restore,0,no-notice"
+    "$(TOR_BEFORE=stalled TOR_STATE=starting TOR_RESTARTS=3 upg_outcome)" "restore,,no-notice"
 assert_eq "the Tor baseline is read before onion provisioning replaces the container (#5029)" \
-    "$(TOR_AFTER_ONIONS=stalled upg_outcome)" "restore,0,no-notice"
+    "$(TOR_AFTER_ONIONS=stalled upg_outcome)" "restore,,no-notice"
 assert_eq "the Tor baseline is read before the Compose project migration removes the container (#5029)" \
-    "$(TOR_BEFORE=stalled TOR_AFTER_MIGRATE=auth TOR_AFTER=stalled upg_outcome)" "symlink,0,tor-notice"
+    "$(TOR_BEFORE=stalled TOR_AFTER_MIGRATE=auth TOR_AFTER=stalled upg_outcome)" "symlink,,tor-notice"
 upg_failed_gate_output() {
     TOR_BEFORE=stalled P2POOL_STATE=unhealthy upg_defer_case
 }

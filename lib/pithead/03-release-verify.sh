@@ -130,11 +130,15 @@ capture_pre_upgrade_state() {
 }
 
 upgrade_compose_up() {
+    local services svc
     compose_up_checked -d "$@" && return 0
     case "${COMPOSE_UP_ERROR:-}" in *"dependency failed to start"*tor*) ;; *) return 1 ;; esac
     [ "${TOR_PRE_STALLED:-0}" = 1 ] && tor_bootstrap_incomplete || return 1
     warn "Upgrade: Tor was already stalled in bootstrap before the upgrade, so starting the services that wait for it without that wait."
-    compose_up_checked -d --no-deps "$@"
+    services=$(docker compose config --services) || return 1
+    for svc in $services; do
+        compose_up_checked -d --no-deps "$@" "$svc" || return 1
+    done
 }
 
 wait_services_healthy() {
