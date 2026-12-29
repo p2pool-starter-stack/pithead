@@ -14,13 +14,6 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 ### Added
 
 - An on-box egress watchdog: every egress check compares the host audit table's `would_drop` counter with the previous check and records `clean`, `allowlisted`, `operator-choice`, `leaking` or `not-observed` in `egress-status.json`, with the rise and the time it was first seen. The host audit table counts the flows the egress map lists for the host and the clearnet paths the operator chose apart, so only traffic outside both reads `leaking`. `doctor` and `./pithead egress-status` show it, and a rise sends one `clearnet_exposed` alert, cleared once the counter stops rising for a check interval (#4385).
-
-### Changed
-
-- The appliance's Docker Compose moves to v5.8.0, still with containerd v2.4.4.
-
-### Added
-
 - Tor recovers from a stale directory cache: the container moves a cached consensus older than 12 hours
   aside before Tor starts, `./pithead tor-recover` moves the four cache files with `state` and accepts a
   stale consensus (or a bootstrap stuck below 100%) as a reset reason, and the dashboard heal requests it
@@ -29,6 +22,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   alerts only once the peerless node has reconnected or after 15 minutes without peers. After a reset
   that was not applied or did not reconnect a node, the heal requests no further automatic reset for
   that node until it reports peers again, and each reset keeps only its own directory-cache backup and the newest other one (#4261).
+
+### Changed
+
+- The appliance's Docker Compose moves to v5.8.0, still with containerd v2.4.4.
 
 ### Fixed
 
