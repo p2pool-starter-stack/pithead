@@ -14,14 +14,15 @@
 # same Monero block: the pre-fork Keccak-state payload and a one-bit-mutated prefix.
 #
 # Expected verdicts follow Tari's height rule, not a wish: below 350,000 only the legacy format
-# decodes, so P2Pool 4.18.1's payload must be rejected there and the legacy one accepted; from
+# decodes, so P2Pool's payload must be rejected there and the legacy one accepted; from
 # 350,000 the reverse, and the mutated prefix is rejected too. The one test-only deviation is the
 # difficulty: achieved work is compared with the test target, not mainnet's (both printed).
 # Nothing is submitted to Tari mainnet; the fake records and answers nothing. The throwaway P2Pool
 # pays the bench's own configured wallets, so no payout address changes.
 
-MM_P2POOL_VERSION="${IT_MM_P2POOL_VERSION:-v4.18.1}"
-MM_P2POOL_HASH="${IT_MM_P2POOL_HASH:-eeab5aca0edf4756cb295c5fda5b2d5344208aecbbdcb2ffd8471dfe14e6c2c5}"
+MM_P2POOL_PIN="$(dirname "${BASH_SOURCE[0]}")/../../../build/p2pool/Dockerfile"
+MM_P2POOL_VERSION="${IT_MM_P2POOL_VERSION:-$(sed -n 's/^ARG P2POOL_VERSION=//p' "$MM_P2POOL_PIN")}"
+MM_P2POOL_HASH="${IT_MM_P2POOL_HASH:-$(sed -n 's/^ARG P2POOL_HASH=//p' "$MM_P2POOL_PIN")}"
 MM_DIFFICULTY=200
 MM_CAPTURE_TIMEOUT=1200
 MM_WANT_SUBMISSIONS=6 # two full cycles of the three templates

@@ -40,6 +40,10 @@ reset() {
 T_PASS=0 T_FAIL=0
 check() { if [ "$2" = "$3" ]; then T_PASS=$((T_PASS + 1)); else T_FAIL=$((T_FAIL + 1)) && echo "FAIL: $1 (got [$2], want [$3])"; fi; }
 
+echo "== the throwaway P2Pool is the shipped pin =="
+want="$(awk -F= '/^ARG P2POOL_(VERSION|HASH)=/ { print $2 }' "$HERE/../../../build/p2pool/Dockerfile" | paste -sd' ' -)"
+check "version and hash come from build/p2pool/Dockerfile" "$MM_P2POOL_VERSION $MM_P2POOL_HASH" "${want:-no pin found}"
+
 echo "== ROW lines map one for one; INFO lines are not verdicts =="
 reset
 _mm_rows mergemine-submit $'INFO height=350000\nROW PASS 350000: accepted\nROW FAIL 350000: legacy ACCEPTED\nROW PASS 350001: rejected' >/dev/null 2>&1

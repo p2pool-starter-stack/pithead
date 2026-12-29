@@ -68,7 +68,7 @@ MATRIX:
                          refusing the dial reports as its own verdict, never a stack failure.
                          DESTRUCTIVE-then-restored.
   --mergemine-submit     also run the merge-mining submission leg (#2586, V6 of #1129): a
-                         throwaway peerless P2Pool (IT_MM_P2POOL_VERSION, default v4.18.1) mines
+                         throwaway peerless P2Pool (IT_MM_P2POOL_VERSION, default the shipped pin) mines
                          against the box's monerod and a recording Tari node; Tari's own validator
                          (tests/integration/mergemine, built at the pinned Tari tag) judges each
                          submission and its legacy/mutated controls at 349,999/350,000/350,001

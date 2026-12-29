@@ -181,8 +181,8 @@ fn validate(dir: &Path, difficulty: u64) -> bool {
         };
 
         let (p, t) = match mode {
-            CoinbasePrefixMode::Legacy => rejected(check(submitted), "P2Pool 4.18.1 prefix payload"),
-            CoinbasePrefixMode::Derived => accepted(check(submitted), "P2Pool 4.18.1 prefix payload"),
+            CoinbasePrefixMode::Legacy => rejected(check(submitted), "P2Pool prefix payload"),
+            CoinbasePrefixMode::Derived => accepted(check(submitted), "P2Pool prefix payload"),
         };
         row(p, format!("{height} ({mode} rules): {t}"));
         let (p, t) = match mode {
