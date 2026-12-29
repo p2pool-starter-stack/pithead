@@ -170,6 +170,13 @@ assert_eq "caddyfile never serves HTTP/3" "${cf_h3# }" "0 0 0 0"
 assert_eq "caddyfile default listeners speak h1 and h2" "${cf_def# }" "1 1 1 1"
 assert_eq "caddyfile plain :80 listener drops h2" "${cf_80# }" "protocols h1 protocols h1 protocols h1 protocols h1"
 assert_eq "caddyfile loopback health site exists and its listener drops h2" "${cf_health# }" "1:protocols h1 1:protocols h1 1:protocols h1 1:protocols h1"
+cf_dup=""
+for cf_port in 2019 8001; do
+    cf_out="$CF/Caddyfile.false-$cf_port"
+    cf_render false "$cf_port" "$cf_out"
+    cf_dup="$cf_dup $cf_port:$(grep -c "^$(printf '\t')servers 127.0.0.1:$cf_port {\$" "$cf_out"):$(grep '^[[:space:]]servers ' "$cf_out" | sort | uniq -d | wc -l | tr -d ' ')"
+done
+assert_eq "caddyfile lists each plain listener once when the dashboard port is the health or verify port" "${cf_dup# }" "2019:1:0 8001:1:0"
 assert_contains "caddyfile: the HTTPS redirect option stays when :80 is taken over" "$(cat "$CF/Caddyfile.true-")" "auto_https disable_redirects"
 assert_not_contains "caddyfile: plain mode never disables redirects" "$(cat "$CF/Caddyfile.false-")" "auto_https"
 

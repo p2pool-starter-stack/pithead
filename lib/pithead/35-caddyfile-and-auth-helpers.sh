@@ -129,13 +129,17 @@ generate_caddyfile() {
         [ -n "$dport" ] && port_suffix=":$dport" plain_ports="$plain_ports :$dport 127.0.0.1:$dport"
     fi
     [ "${DASHBOARD_ONION_ENABLED:-false}" != true ] || plain_ports="$plain_ports $NETWORK_PREFIX.1:80"
-    local _p servers_block="    servers {
+    local _p _listed=" " servers_block="    servers {
         protocols h1 h2
     }"
-    for _p in $plain_ports; do servers_block="$servers_block
+    for _p in $plain_ports; do
+        case $_listed in *" $_p "*) continue ;; esac
+        _listed="$_listed$_p "
+        servers_block="$servers_block
     servers $_p {
         protocols h1
-    }"; done
+    }"
+    done
     local global_block="{
     admin off
 ${redirects_off:+    auto_https disable_redirects
