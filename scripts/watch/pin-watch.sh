@@ -68,15 +68,14 @@ norm() {
     printf '%s' "$v"
 }
 
-# Compare the numeric release core first, then put pre.N before its matching stable release.
-# Prints older/equal/newer; refuse unfamiliar spellings instead of guessing an upgrade.
+VERSION_SHAPE='[0-9]{1,18}(\.[0-9]{1,18}){1,3}(-[a-z]+\.[0-9]{1,18})?'
+
 version_order() { # <pinned> <upstream>
     local a b i a_label b_label
     local -a left right
     a=$(norm "$1")
     b=$(norm "$2")
-    [[ "$a" =~ ^[0-9]+(\.[0-9]+){1,3}(-[a-z]+\.[0-9]+)?$ &&
-        "$b" =~ ^[0-9]+(\.[0-9]+){1,3}(-[a-z]+\.[0-9]+)?$ ]] || return 1
+    [[ "$a" =~ ^$VERSION_SHAPE$ && "$b" =~ ^$VERSION_SHAPE$ ]] || return 1
     IFS=. read -r -a left <<<"${a%%-*}"
     IFS=. read -r -a right <<<"${b%%-*}"
     for ((i = 0; i < 4; i++)); do
@@ -158,11 +157,10 @@ add_tari_prerelease_report() { # <pinned tag>; updates report text and failure c
     fi
 }
 
-# The one lookup, wrapped so a failure is a COUNTED failure and never a quiet "current".
 latest_release() { # <owner/repo> -> tag on stdout, rc 1 on any failure
     local tag
     tag=$(gh api "repos/$1/releases/latest" --jq .tag_name 2>/dev/null) || return 1
-    [[ "$tag" =~ ^v?[0-9]+(\.[0-9]+){1,3}(-[a-z]+\.[0-9]+)?$ ]] || return 1
+    [[ "$tag" =~ ^v?$VERSION_SHAPE$ ]] || return 1
     printf '%s' "$tag"
 }
 

@@ -30,12 +30,30 @@ st "prerelease numbers beat text ordering" "$(version_order v6.0.1-pre.9 v6.0.1-
 st "prerelease labels use precedence" "$(version_order v6.0.1-pre.9 v6.0.1-rc.0)" older
 st "unrecognized version is unchecked" \
     "$(version_status v6.0.1-nightly v6.0.1 >/dev/null && echo accepted || echo refused)" refused
-st "a two-component upstream tag is stale, not unchecked" "$(version_status v4.18.1 v4.19)" stale
-st "a matching two-component version is current" "$(version_status v4.19 v4.19)" current
-st "two-component components compare numerically" "$(version_order v4.9 v4.19)" older
-st "a two-component prerelease is behind its stable release" "$(version_status v4.19-pre.1 v4.19)" stale
+ok() {
+    local out
+    out=$("$@") && printf '%s' "$out"
+}
+st "a two-component upstream tag is stale, not unchecked" "$(ok version_status v4.18.1 v4.19)" stale
+st "a matching two-component version is current" "$(ok version_status v4.19 v4.19)" current
+st "two-component components compare numerically" "$(ok version_order v4.9 v4.19)" older
+st "a two-component prerelease is behind its stable release" "$(ok version_status v4.19-pre.1 v4.19)" stale
 st "a bare major number is unchecked" \
     "$(version_status v4 v4.19 >/dev/null && echo accepted || echo refused)" refused
+st "the largest component width still compares" "$(ok version_status v4.18.1 v4.999999999999999999)" stale
+for huge in 9223372036854775808 18446744073709551616; do
+    st "an upstream component of $huge is unchecked" \
+        "$(version_status v4.18.1 "v4.$huge" >/dev/null && echo accepted || echo refused)" refused
+    st "a pinned component of $huge is unchecked" \
+        "$(version_status "v4.$huge" v4.19 >/dev/null && echo accepted || echo refused)" refused
+    st "a prerelease number of $huge is unchecked" \
+        "$(version_status v4.19-pre.1 "v4.19-pre.$huge" >/dev/null && echo accepted || echo refused)" refused
+    st "a release tag with a component of $huge is refused" \
+        "$(
+            gh() { printf 'v4.%s' "$huge"; }
+            latest_release foo/bar >/dev/null 2>&1 && echo ok || echo failed
+        )" failed
+done
 st "unreadable prerelease feed is unchecked" \
     "$(
         gh() { return 1; }
@@ -81,10 +99,8 @@ st "a tag with report markup is refused" \
 st "a two-component release tag is accepted" \
     "$(
         gh() { printf 'v4.19'; }
-        latest_release foo/bar
+        ok latest_release foo/bar
     )" "v4.19"
-# A COMMIT pin cannot be compared against a TAG. What follows covers the resolution that
-# makes the rigforge row honest, and the property the sha comparison rests on.
 st "an upstream tag resolves to the commit it names" \
     "$(
         gh() { printf '%s' 4ce29b3daf063fd1b45e050649e93aa9592618e1; }
