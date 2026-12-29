@@ -60,11 +60,9 @@ restore_setup_fault() { _ssh "mv -f /run/pithead-os-1966-docker-compose.yml /dat
 provision_setup_failure_recovery() { # <ip> <authenticated-cookie-jar> <old-token>
     local ip="$1" jar="$2" old_token="$3" handoff="" state code new_token="" tries=0
     local live=/data/pithead/docker-compose.yml backup=/run/pithead-os-1966-docker-compose.yml
-    if _ssh "test -s '$live' && test ! -e '$backup' && cp '$live' '$backup' && test -s '$backup' && sed -i '$DASHBOARD_RETAG_SED' '$live' && grep -q '$SETUP_FAULT_MARK' '$live' && grep -qE 'caddy:[0-9.]+@sha256:[a-f0-9]+' '$live'"; then
+    if _ssh "test -s '$live' && test ! -e '$backup' && cp '$live' '$backup' && test -s '$backup' && sed -i '$DASHBOARD_RETAG_SED' '$live' && grep -q '$SETUP_FAULT_MARK' '$live' && grep -q '/pithead-caddy:' '$live'"; then
         ok "post-marker setup fault is armed: the dashboard image cannot be pulled, but tor still starts"
     else
-        # Restore only over an absent file or our OWN edit — never over a file we did not touch,
-        # which is what a stale backup from an earlier run would otherwise be written onto.
         _ssh "test -e '$backup' && { test ! -s '$live' || grep -q $SETUP_FAULT_MARK '$live'; } && mv -f '$backup' '$live'" || true
         bad "could not arm the disposable post-marker setup fault"
         return 1
@@ -204,16 +202,13 @@ _setup_failure_self_test() {
   dashboard:
     image: ghcr.io/x/pithead-dashboard:dev
   caddy:
-    image: caddy:2.11.4@sha256:deadbeef'
+    image: ghcr.io/x/pithead-caddy:dev'
     got=$(printf '%s\n' "$compose_fixture" | _dashboard_retag)
     printf '%s' "$got" | grep -q "pithead-dashboard:$SETUP_FAULT_MARK" || return 1
     printf '%s' "$got" | grep -q "pithead-tor:dev" || return 1
-    printf '%s' "$got" | grep -q "caddy:2.11.4@sha256:deadbeef" || return 1
+    printf '%s' "$got" | grep -q "/pithead-caddy:dev" || return 1
     ! printf '%s' "$got" | grep -q "pithead-dashboard:dev$" || return 1
 
-    # THE DISCRIMINATING ASSERTION's parsing (#2061): both fields, and the two negatives that must
-    # each turn the row red on their own — a fault that never saw the marker true (the #2050-style
-    # regression), and one that saw it true but never cleared it (#2054's clear not running).
     [ "$(_fault_report_marker_seen 'seen=1 at_failure=DEPLOYMENT_COMPLETED=false')" = "1" ] || return 1
     [ "$(_fault_report_marker_at_failure 'seen=1 at_failure=DEPLOYMENT_COMPLETED=false')" = "false" ] || return 1
     [ "$(_fault_report_marker_seen 'seen=0 at_failure=DEPLOYMENT_COMPLETED=false')" = "0" ] || return 1

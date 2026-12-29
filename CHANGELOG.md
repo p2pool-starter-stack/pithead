@@ -11,8 +11,25 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ## [Unreleased]
 
+### Added
+
+- An on-box egress watchdog: every egress check compares the host audit table's `would_drop` counter with the previous check and records `clean`, `allowlisted`, `operator-choice`, `leaking` or `not-observed` in `egress-status.json`, with the rise and the time it was first seen. The host audit table counts the flows the egress map lists for the host and the clearnet paths the operator chose apart, so only traffic outside both reads `leaking`. `doctor` and `./pithead egress-status` show it, and a rise sends one `clearnet_exposed` alert, cleared once the counter stops rising for a check interval (#4385).
+
 ### Changed
 
+- Bump the Tari node and wallet to v6.3.0-mainnet, digest-pinned, and move the vendored gRPC schema
+  to the v6.3.0 tag (`c0055e8`). The wallet now shuts down on SIGTERM, and its stop timeout rises
+  from 10 to 60 seconds (#2919, tari#8063); a wallet that does not exit makes a stop, restart,
+  upgrade or apply wait that long. Upstream removed the template-registration and
+  validator-eviction-proof RPCs, which no dashboard caller uses. The v6.3.0 payout wallet migrates
+  its database on first start, one way: it can mark previously imported outputs invalid, and an
+  older wallet cannot read the result. When a Docker upgrade fails and goes back to the previous
+  release by itself, it now leaves the wallet stopped, also after a repeated failure, and names both ways on: finish the upgrade, or
+  clear the wallet volume and rescan from `tari.payout_scan_birthday`. Mining and payouts go on
+  meanwhile. Any other way back to an earlier Pithead version (an appliance slot fallback, or
+  starting the kept previous directory by hand) needs that rescan too.
+  The release that carries this pin must declare a data migration (`PITHEAD_DATA_MIGRATION=true`) in
+  its appliance bundle.
 - The appliance's Docker Compose moves to v5.8.0, still with containerd v2.4.4.
 
 ### Fixed
@@ -21,11 +38,15 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   routine health-check events no longer fill it (#4884); the egress check no longer calls `sudo`
   when it already runs as root (#4886); and the miner-recovery guard re-reads the proxy through
   `podman exec` about every two minutes, not every 30 seconds, while the miner is connected (#4885).
+- Stopping the Tari payout wallet no longer has to end in SIGKILL: its container drops every
+  capability and lacked `KILL`, so its init could not pass the stop signal to the wallet. Compose
+  and the Quadlet unit now keep it (#2919).
 - On an appliance with the log-only host egress audit table not loaded, `pithead doctor` now says to
   restart the machine, and `./pithead up` loads the table from the egress map in the image when the
   install directory has none (#4955).
 - Tor's `torrc` now sets `AvoidDiskWrites 1`, which tells Tor to write its state file less often. A saturated circuit history that Tor repairs while it runs reaches the file within an hour instead of at once, so `tor-recover` and `doctor` can read the older state until then (#4445).
 - The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
+- On a DIY Docker host, the boot unit's host egress audit line lost its quotes under systemd, so the audit table was missing after a reboot until the next `./pithead up` (#4385).
 - The support bundle and the dashboard's service logs now also hide what follows `NAME=` when the name ends in an upper-case credential word, as in `MINOTARI_WALLET_VIEW_PRIVATE_KEY=…` or `MONERO_RPC_PASSWORD=…` (#4888).
 - The appliance no longer stays down when the rebuild of a damaged container image store is interrupted: the store is moved aside before it is deleted, and a store that is missing layer directories is rebuilt too (#5026).
 

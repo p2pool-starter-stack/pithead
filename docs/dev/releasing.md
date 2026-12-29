@@ -11,7 +11,7 @@ Pithead is versioned and released as a single product, not as individual compone
 
 The components are upstream projects pinned and integrated, not authored here: `p2pool`
 (`ARG P2POOL_VERSION`), `xmrig-proxy` (`ARG XMRIG_PROXY_VERSION`), `monerod`
-(`ARG MONERO_VERSION`), and `tari` (`ghcr.io/tari-project/minotari_node:v6.0.1-pre.0-mainnet`,
+(`ARG MONERO_VERSION`), and `tari` (`ghcr.io/tari-project/minotari_node:v6.3.0-mainnet`,
 pinned by digest in `docker-compose.yml`). The first-party code is the dashboard plus the
 orchestration (`pithead`, `docker-compose.yml`, configs). The integration matrix validates the
 composed set. A release is one artifact with one version, one changelog, one upgrade path, and
@@ -63,7 +63,9 @@ whether each exact Go module raise still changes its pinned upstream graph, comp
 Tari gRPC schema with the pinned node's upstream tag, and keeps one tracking issue up to date. It
 reports and never bumps: a Tari or
 `monerod` minor can carry a one-time data migration, which is work to schedule rather than a pull
-request to merge. Dependabot covers the base images it can see and is set to ignore minor and major
+request to merge. A comparable version has two to four numeric parts, optionally followed by a
+prerelease such as `-pre.1`, with at most 18 digits in each number. A latest release tag or a
+hyphenated Tari prerelease tag of any other shape is reported as not checked and fails the run. Dependabot covers the base images it can see and is set to ignore minor and major
 bumps on the component pins for the same reason.
 
 The same run appends a digest check (`scripts/watch/pin-watch-report.sh` calls

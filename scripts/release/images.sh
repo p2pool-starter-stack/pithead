@@ -284,8 +284,6 @@ promote() {
     ok "Promoted all 8 images to $TAG + latest."
 }
 
-# --- Stage 6b: sign the promoted digests (#376) ----------------------------------------------------
-
 # A cosign key signature on each promoted image so `pithead upgrade` can refuse a re-pointed tag or
 # a tampered registry. Sign the manifest-LIST digest promote just re-tagged — NEVER a per-arch child
 # digest (that makes `cosign verify <tag>` fail) and never the tag (a tag is mutable; the signature
@@ -309,9 +307,6 @@ sign_images() {
     ok "Signed all 8 promoted digests (verify with the committed cosign.pub)."
 }
 
-# Detached signature for the install bundle (#376): the #59 dashboard upgrade downloads
-# pithead.tar.gz (not images) and verifies it against the cosign.pub already on the host BEFORE
-# extracting, so the tarball needs its own signature published next to it on the GitHub Release.
 sign_bundle() { # <bundle> <sig-out>
     log "Signing the install bundle -> $(basename "$2")"
     run cosign sign-blob --key "${COSIGN_KEY:-}" --tlog-upload=false --yes --output-signature "$2" "$1"

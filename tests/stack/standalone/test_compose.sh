@@ -132,7 +132,7 @@ expect_absent "no get_info (creds) in compose healthcheck" "get_info"
 expect_min "log rotation on every service" "max-size:" 9
 expect_min "socket proxies run the pithead-built image" "ghcr.io/p2pool-starter-stack/pithead-socket-proxy:dev" 2
 expect_present "caddy runs the pithead-built image" "ghcr.io/p2pool-starter-stack/pithead-caddy:dev"
-expect_present "tari node pinned by digest" "minotari_node:v6.0.1-pre.0-mainnet@sha256:23ce381b74e48cf67677dfe85c800daf54a155a610c595c94b16db6b186950ec"
+expect_present "tari node pinned by digest" "minotari_node:v6.3.0-mainnet@sha256:3f3de5b06eefea9447c66dd87c906783ca936dcdb68783d3d93b111f939cbe50"
 
 JSON="$(docker compose --env-file "$ENV_FILE" -f "$ROOT/docker-compose.yml" config --format json 2>/dev/null)"
 jq_assert() {
@@ -304,25 +304,12 @@ jq_assert "exactly 5 depends_on edges total (#565)" \
 jq_assert "tari-wallet healthcheck probes gRPC (#2498)" \
     '.services["tari-wallet"].healthcheck.test == ["CMD", "/wallet-config/wallet-healthcheck.sh"]'
 jq_assert "tari-wallet wrapper may repair its volume before dropping uid (#2454)" \
-    '.services["tari-wallet"] | .user == "0:0" and .cap_drop == ["ALL"] and ((.cap_add | sort) == (["CHOWN", "DAC_OVERRIDE", "SETUID", "SETGID"] | sort)) and .read_only == true'
-jq_assert "tari-wallet runs under an init that reaps and forwards signals (#2657)" '.services["tari-wallet"].init == true'
-# The console wallet's digest pin had NO assertion anywhere (#1137). It cannot have one where the
-# other three live: $RENDERED is built with COMPOSE_PROFILES=local_node,local_tari and tari-wallet
-# is profiles: ["tari_payout_confirm"], so an expect_present there would pass and fail identically —
-# it is not in that render at all. Here it is, for the same reason the healthcheck assertion above
-# is. Whole reference, not the `tag@sha256:` prefix, for the reason given at the other three.
+    '.services["tari-wallet"] | .user == "0:0" and .cap_drop == ["ALL"] and ((.cap_add | sort) == (["CHOWN", "DAC_OVERRIDE", "KILL", "SETUID", "SETGID"] | sort)) and .read_only == true'
+jq_assert "tari-wallet runs under an init that reaps and forwards signals (#2657)" '.services["tari-wallet"] | .init == true and .stop_grace_period == "1m0s"'
 jq_assert "tari console wallet pinned by digest (#1137)" \
-    '.services["tari-wallet"].image == "ghcr.io/tari-project/minotari_console_wallet:v6.0.1-pre.0-mainnet@sha256:6f1f7d8990d304466f70a0379dcef4825c29b785c10d7fc7dff4d89163ed1b9d"'
-# The two Tari images are one component, bumped together, so a tag that moves on one and not the
-# other is a silent split-brain — the node speaking one protocol version and the wallet another.
-# Nothing compared them, and `scripts/release/release.sh pin tari` reads the NODE only (#1138), so a wallet
-# left behind is invisible in the release notes as well.
+    '.services["tari-wallet"].image == "ghcr.io/tari-project/minotari_console_wallet:v6.3.0-mainnet@sha256:f7ed5e6242d2ab8ec166a28cfcf588d24b1274ea7fad581c63066a030ce521fb"'
 jq_assert "both Tari images carry the same tag (#1137)" \
     '[.services["tari"].image, .services["tari-wallet"].image] | map(split("@")[0] | split(":")[-1]) | unique | length == 1'
-# Compose healthchecks close the #904 gap. `pithead status` and the dashboard's container-health
-# alert (#337) read these states, and a service without a check reports Up even when dead inside —
-# so with every profile active (this render), no service may lack one, and each of the five late
-# arrivals probes real readiness with tooling its own image ships.
 jq_assert "every service carries a healthcheck (#904)" \
     '[.services[] | select(.healthcheck == null)] | length == 0'
 jq_assert "xmrig-proxy healthcheck probes the control API via script (#904)" \

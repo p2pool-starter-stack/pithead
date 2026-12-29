@@ -149,6 +149,8 @@ source "$HERE/lib/run-tor-probe-fault.sh" || exit $?
 source "$HERE/lib/run-pool-peer-loss.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-egress-status.sh
 source "$HERE/lib/run-egress-status.sh" || exit $?
+# shellcheck source=tests/integration/lib/hardening-onion-state.sh
+source "$HERE/lib/hardening-onion-state.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-hardening.sh
 source "$HERE/lib/run-hardening.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-stack-actions.sh
@@ -246,14 +248,7 @@ main() {
         local upgrade_fails_before="$IT_FAIL"
         run_image_upgrade
         if [ "$IT_FAIL" -gt "$upgrade_fails_before" ]; then
-            if [ "$_UPGRADE_RESTORE_ARMED" = "1" ]; then
-                restore_upgrade_baseline
-            else
-                safety_rollback_if_failed
-                restore_baseline
-            fi
-            [ "$SAFETY_RESTORE_FAILED" = 0 ] && _SAFETY_RESTORE_ARMED=0
-            safety_cleanup
+            restore_run_baseline
             hugepages_finish
             summary
             return
@@ -275,9 +270,13 @@ main() {
             run_scenario "$name" "$rest" </dev/null
         done < <(scenario_matrix)
     fi
-
-    local rig_control_ok=1
-    if [ "$RUN_RIGFORGE_CONTROL" = "1" ]; then
+    local rig_control_ok=1 gate_reason="the rigforge-control phase failed, so the rig is not back on its baseline"
+    if ! finish_scenario_stratum; then
+        rig_control_ok=0
+        gate_reason="the baseline stack and miner were not verified after the scenarios (#4371)"
+        [ "$RUN_RIGFORGE_CONTROL" = 1 ] && it_skip_phase rigforge-control "$gate_reason"
+        [ "$RUN_RIGFORGE" = 1 ] && it_skip_phase rigforge "$gate_reason"
+    elif [ "$RUN_RIGFORGE_CONTROL" = "1" ]; then
         run_rigforge_control || rig_control_ok=0
         [ "$rig_control_ok" = 1 ] && wait_borrow_rearm || rig_control_ok=0
     elif [ "$RUN_RIGFORGE" = "1" ]; then
@@ -288,9 +287,10 @@ main() {
     if [ "$rig_control_ok" != 1 ]; then
         for _gated in LIFECYCLE:lifecycle RESET_DASHBOARD:reset-dashboard ROTATE_SECRETS:rotate-secrets FAULTS:fault-injection AUTH_FAIL_CLOSED:auth-fail-closed SVC_RESTART:svc-restart HARDENING:hardening \
             XVB_ROUTING:xvb-routing ALERT_EGRESS:alert-egress MERGEMINE_SUBMIT:mergemine-submit \
-            MERGEMINE_LOCALNET:mergemine-localnet FAILOVER_VIEW:failover-view SUBNET:subnet; do
+            MERGEMINE_LOCALNET:mergemine-localnet FAILOVER_VIEW:failover-view SUBNET:subnet \
+            ROTATE_ONION:rotate-onion TARI_STRANDED:tari-stranded MONERO_STRANDED:monero-stranded; do
             local _flag="RUN_${_gated%%:*}"
-            [ "${!_flag}" = 1 ] && it_skip_phase "${_gated#*:}" "the rigforge-control phase failed, so the rig is not back on its baseline"
+            [ "${!_flag}" = 1 ] && it_skip_phase "${_gated#*:}" "$gate_reason"
         done
     fi
     if [ "$rig_control_ok" = 1 ] && [ "$RUN_LIFECYCLE" = "1" ]; then
@@ -323,17 +323,7 @@ main() {
     # baseline stack cleanly before the end-of-run restore.
     [ "$rig_control_ok" = 1 ] && [ "$RUN_SUBNET" = "1" ] && run_subnet_scenario
 
-    # An image gate always returns the exact old release and its quiesced writable state. Other runs
-    # roll back only on failure, then put config.json back where it started. Drop the archive only
-    # after verification.
-    if [ "$_UPGRADE_RESTORE_ARMED" = "1" ]; then
-        restore_upgrade_baseline
-    else
-        safety_rollback_if_failed
-        restore_baseline
-    fi
-    [ "$SAFETY_RESTORE_FAILED" = 0 ] && _SAFETY_RESTORE_ARMED=0
-    safety_cleanup
+    restore_run_baseline
     hugepages_finish
     summary
 }
