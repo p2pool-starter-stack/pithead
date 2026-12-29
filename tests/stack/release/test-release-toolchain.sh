@@ -156,11 +156,7 @@ REPO_ROOT="\$PWD"
 bash() {
     case "\$1" in
     */pin-watch.sh) [ "$3" != none ] || return 1 ;;
-    */tor-bump.sh)
-        [ "${5:-}" != unread ] || return 1
-        printf 'stale=${5:-false}\n'
-        return 0
-        ;;
+    */tor-bump.sh) echo "stale=${5:-false}" && return 0 ;;
     *) return 0 ;;
     esac
     printf '| component | pinned | upstream latest | |\n|---|---|---|---|\n| monero | x | x | current |\n'
@@ -198,10 +194,8 @@ rt_out="$(rt_versions 0 "tor" current compatible true)"
 assert_rc "an accepted Tor version does not stop the cut" "$?" "0"
 rt_preflight='
 git() { printf "%s\n" "$REPO_ROOT"; }
-docker() { :; }
-for f in require_clean_release_tree require_release_toolchain apply_signing_defaults resolve_signing require_release_visibility check_verifier_image; do eval "$f() { :; }"; done
+for f in docker tr require_clean_release_tree require_release_toolchain apply_signing_defaults resolve_signing require_release_visibility check_verifier_image; do eval "$f() { :; }"; done
 is_semver() { echo CUT-GOES-ON; exit 0; }
-tr() { :; }
 preflight'
 rt_out="$(rt_versions 0 "" "$rt_stale" compatible false "$rt_preflight")"
 assert_rc "preflight stops at a stale version" "$?" "1"
