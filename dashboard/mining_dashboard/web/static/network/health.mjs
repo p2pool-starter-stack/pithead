@@ -23,7 +23,7 @@ function hostAuditNotice(audit) {
         Host traffic is not monitored: the egress audit table is not loaded, so time sync, updates and image pulls are not observed.
     </div>`;
   }
-  const n = audit.host_violations;
+  const n = audit.would_drop;
   const counted =
     n > 0
       ? `${n} new outbound packet${n === 1 ? "" : "s"} counted`

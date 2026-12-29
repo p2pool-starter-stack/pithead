@@ -37,6 +37,7 @@ assert_contains "every docker start pulls it in (boot and socket activation)" "$
 assert_contains "runs after the host's own firewall loaders, so they cannot flush it" "$BU" \
     "After=ufw.service firewalld.service netfilter-persistent.service nftables.service"
 assert_contains "a oneshot that stays active" "$BU" "RemainAfterExit=yes"
+assert_contains "records the installing checkout as its owner" "$BU" "# pithead-owner=$(cd "$SANDBOX" && pwd -P)"
 assert_contains "pre-creates DOCKER-USER, tolerating an existing chain" "$BU" "ExecStart=-/usr/sbin/iptables -N DOCKER-USER"
 assert_eq "the DROP is the FIRST insert, so a half-finished start fails closed" \
     "$(printf '%s\n' "$BU" | grep -m1 -- ' -I ')" \
@@ -104,7 +105,7 @@ echo "== provision: apply writes and enables the boot unit on a DIY Docker host 
 rm -f "$EB_UNIT" "$EB/systemctl.log"
 eb_run apply_tor_egress_firewall >/dev/null 2>&1
 assert_eq "apply writes the unit the renderer produces" "$(cat "$EB_UNIT" 2>/dev/null)" \
-    "$(run_sourced "$SANDBOX" render_tor_egress_boot_unit "$EB/bin/iptables" 172.28.0.0/24 172.28.0.25)"
+    "$(run_sourced "$EB" render_tor_egress_boot_unit "$EB/bin/iptables" 172.28.0.0/24 172.28.0.25)"
 assert_contains "apply enables it for the next boot" "$(cat "$EB/systemctl.log")" "enable pithead-egress.service"
 assert_not_contains "apply does not start it (the live rules are apply's own; no double insert)" "$(cat "$EB/systemctl.log")" "--now"
 assert_not_contains "and never starts or restarts it" "$(cat "$EB/systemctl.log")" "start pithead-egress"
@@ -130,6 +131,34 @@ assert_eq "the inline audit script carries no terminal drop or reject" \
     "$(printf '%s\n' "$BUA" | grep '/bin/bash -c ' | grep -Ec '(^|[[:space:]])(drop|reject)([[:space:]]|$)')" "0"
 BUN=$(PATH="$EB/bin:$PATH" run_sourced "$SANDBOX" render_tor_egress_boot_unit /usr/sbin/iptables 172.28.0.0/24 172.28.0.25)
 assert_not_contains "no map means no audit line — never an invented table" "$BUN" "would_drop"
+
+echo "== unit: systemd and then bash hand nft the rendered audit table, quotes intact (#4385) =="
+eb_systemd_decode() {
+    python3 -I -c '
+import re, sys
+m = re.fullmatch(r"ExecStart=-/bin/bash -c \x27(.*)\x27", sys.argv[1])
+pairs = {"\\\\": "\\", "\\\"": "\"", "\\\x27": "\x27", "\\n": "\n", "%%": "%", "$$": "$"}
+def one(t):
+    tok = t.group(0)
+    if tok in pairs:
+        return pairs[tok]
+    if tok[0] in "\\%$\x27":
+        sys.exit("systemd would not pass through: " + tok)
+    return tok
+sys.stdout.write(re.sub(r"(?s)[\\%$].|.", one, m.group(1)))
+' "$1"
+}
+mkdir -p "$EB_AUD/nftstub"
+printf '#!/bin/sh\ncat >"%s"\n' "$EB_AUD/nft.in" >"$EB_AUD/nftstub/nft"
+chmod +x "$EB_AUD/nftstub/nft"
+cp "$ROOT/data/egress-map.tsv" "$EB_AUD/data/egress-map.tsv"
+BUQ=$(PATH="$EB_AUD/nftstub:$PATH" run_sourced "$EB_AUD" render_tor_egress_boot_unit /usr/sbin/iptables 172.28.0.0/24 172.28.0.25)
+BUQ_CMD=$(eb_systemd_decode "$(printf '%s\n' "$BUQ" | grep '^ExecStart=-/bin/bash -c ')")
+PATH="$EB_AUD/nftstub:$PATH" bash -c "$BUQ_CMD"
+assert_eq "nft receives exactly what render_host_egress_audit_nft prints" "$(cat "$EB_AUD/nft.in" 2>/dev/null)" \
+    "$(run_sourced "$EB_AUD" render_host_egress_audit_nft appliance)"
+assert_contains "with the log prefix still quoted" "$(cat "$EB_AUD/nft.in" 2>/dev/null)" \
+    'log prefix "pithead-egress-audit: "'
 
 mkdir -p "$EB/data"
 cp "$EB_AUD/data/egress-map.tsv" "$EB/data/egress-map.tsv"
@@ -171,6 +200,9 @@ assert_eq "uninstall removes the boot unit" "$([ -e "$EB_UNIT" ] && echo present
 assert_eq "uninstall leaves another service's unit alone" "$([ -e "$EB/units/other-firewall.service" ] && echo present)" "present"
 printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"
 
+# shellcheck source=tests/stack/firewall/boot-unit-ownership.sh
+source "$HERE/firewall/boot-unit-ownership.sh" || return $?
+
 echo "== doctor: live rules without the boot unit are not reported as reboot-safe (#2460) =="
 eb_doctor() {
     (
@@ -191,6 +223,45 @@ assert_not_contains "no reboot WARN once the unit is enabled" "$(SYSTEMCTL_ENABL
 printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=false\n' >"$EB/.env"
 assert_contains "DIY opt-out: doctor claims only Tor-routed commands (#4709)" "$(eb_doctor)" "The container fence is off; only Tor-routed commands are claimed"
 printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"
+
+echo "== root caller reads the ruleset directly; a non-root caller keeps the sudo fallback (#4886) =="
+ER="$SANDBOX/egress-root"
+mkdir -p "$ER/bin"
+printf 'NETWORK_SUBNET=172.28.0.0/24\nTOR_EGRESS_FIREWALL=true\n' >"$ER/.env"
+cat >"$ER/bin/id" <<'EOF2'
+#!/usr/bin/env bash
+[ "$1" = -u ] && { echo "${FAKE_UID:-0}"; exit 0; }
+exec /usr/bin/id "$@"
+EOF2
+cat >"$ER/bin/sudo" <<EOF2
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"$ER/sudo.log"
+[ "\${SUDO_REFUSE:-0}" = 1 ] && exit 1
+while [ \$# -gt 0 ]; do case "\$1" in -n) shift ;; *) break ;; esac; done
+exec "\$@"
+EOF2
+cat >"$ER/bin/nft" <<EOF2
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"$ER/nft.log"
+case "\$*" in "list tables") exit 0 ;; esac
+exit 1
+EOF2
+chmod +x "$ER"/bin/*
+er_rc() {
+    local rc=0
+    : >"$ER/sudo.log"
+    : >"$ER/nft.log"
+    FAKE_UID="$1" SUDO_REFUSE="${2:-0}" PITHEAD_ENGINE=podman PATH="$ER/bin:$PATH" \
+        run_sourced "$ER" tor_egress_enforced >/dev/null 2>&1 || rc=$?
+    echo "$rc"
+}
+assert_eq "root: an absent table reads as not enforced (rc 1)" "$(er_rc 0)" "1"
+assert_eq "root: sudo is never invoked" "$(wc -c <"$ER/sudo.log" | tr -d ' ')" "0"
+assert_contains "root: nft is read directly" "$(cat "$ER/nft.log")" "list tables"
+assert_eq "non-root: an absent table still reads as not enforced (rc 1)" "$(er_rc 1000)" "1"
+assert_contains "non-root: the read goes through sudo -n" "$(cat "$ER/sudo.log")" "-n nft list tables"
+assert_eq "non-root: a sudo refusal is unreadable (rc 3), never absent" "$(er_rc 1000 1)" "3"
+
 EAL="$SANDBOX/egress-audit-boot"
 mkdir -p "$EAL/bin"
 printf '#!/usr/bin/env bash\nexec "$@"\n' >"$EAL/bin/sudo"
