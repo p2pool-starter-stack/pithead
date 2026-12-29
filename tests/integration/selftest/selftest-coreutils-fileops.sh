@@ -7,6 +7,7 @@ source "$HERE/../lib.sh"
 REPO="$(cd -P "$HERE/../../.." && pwd -P)"
 
 cfo() { (
+    # shellcheck source=/dev/null
     source "$REPO/pithead" </dev/null >/dev/null 2>&1
     "$@"
 ); }
