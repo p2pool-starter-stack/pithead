@@ -157,7 +157,7 @@ def format_status(metrics, mining_active, host_label="", warnings=None, merge_mi
         lines.extend(f"• {w}" for w in warnings)
     else:
         lines.append("")
-        lines.append("✅ No warnings.")
+        lines.append("✅ No dashboard warnings.")
     return "\n".join(lines)
 
 
