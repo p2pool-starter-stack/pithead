@@ -15,8 +15,10 @@ import json
 from datetime import UTC, datetime
 
 from mining_dashboard.client.xmrig_client import parse_rigforge
+from mining_dashboard.client.xvb_client import _WINNERS_MAX_FUTURE_S
 from mining_dashboard.config import config
 from mining_dashboard.helper.utils import effective_hashrate, get_tier_info
+from mining_dashboard.service import live_total
 from mining_dashboard.service import mining_verdict as mv
 from mining_dashboard.service.control_service import SECRET_SENTINEL, mask_secrets
 from mining_dashboard.service.workers.worker_presence import worker_key
@@ -77,7 +79,7 @@ def _xvb_winners_gate_sec(avg_1h, avg_24h, tiers, last_win_ts, now):
     _, threshold = get_tier_info(min(avg_1h, avg_24h), tiers)
     if threshold > 0 and avg_1h <= threshold * (1 + _XVB_WINNERS_MARGIN):
         return _XVB_WINNERS_SYNC_FAST_SEC
-    if last_win_ts > 0 and now - last_win_ts < _XVB_WIN_FRESH_S:
+    if last_win_ts > 0 and -_WINNERS_MAX_FUTURE_S <= now - last_win_ts < _XVB_WIN_FRESH_S:
         return _XVB_WINNERS_SYNC_FAST_SEC
     return _XVB_WINNERS_SYNC_SEC
 
@@ -200,7 +202,7 @@ def _scaled(value, scale):
 def _merge_direct_stats(workers, results, active_pool_port):
     local_hosts = mv.local_stratum_hosts()
     final_workers = []
-    power_groups = {}
+    readings = {}
     for w, extra_stats in zip(workers, results, strict=False):
         api_ok = extra_stats.get("api_ok") if extra_stats else None
         if api_ok is not None:
@@ -210,9 +212,6 @@ def _merge_direct_stats(workers, results, active_pool_port):
         rf = parse_rigforge(extra_stats) if extra_stats else None
         if rf is not None:
             w["rigforge"] = rf
-            if type(watts := (rf.get("power") or {}).get("watts")) in (int, float) and watts > 0:
-                key = (extra_stats or {}).get("endpoint") or w.get("ip")
-                power_groups.setdefault(key, []).append(w)
 
         w["mining"] = mv.mining_verdict(extra_stats, local_hosts, config.STRATUM_PORT)
         if extra_stats and extra_stats.get("local_miner"):
@@ -231,13 +230,15 @@ def _merge_direct_stats(workers, results, active_pool_port):
                 w["telemetry_h10"] = _scaled(hr_total[0], hr_scale)
                 w["telemetry_h60"] = _scaled(hr_total[1], hr_scale)
                 w["telemetry_h15"] = _scaled(hr_total[2], hr_scale)
+                if not is_proxy and not (rf or {}).get("stale") and live_total.is_rate(hr_total[0]):
+                    api = extra_stats.get("endpoint", id(w))
+                    readings.setdefault(api, []).append((w, float(hr_total[0])))
 
         w["active_pool"] = active_pool_port
         final_workers.append(w)
-    for group in power_groups.values():
-        if len(group) > 1:
-            owner = min(group, key=lambda w: (0 if w.get("connections") else 1, group.index(w)))
-            [w.pop("rigforge", None) for w in group if w is not owner]
+    for candidates in readings.values():
+        live_total.give_reading_to_its_miner(candidates)
+    live_total.count_power_once(final_workers, results)
     return final_workers
 
 

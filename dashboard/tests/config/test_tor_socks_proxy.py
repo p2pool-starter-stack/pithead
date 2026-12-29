@@ -55,3 +55,13 @@ class TestTorSocksProxy:
         )
         assert run.returncode != 0
         assert "TOR_SOCKS_PROXY" in run.stderr
+
+    def test_setup_wizard_starts_without_the_dashboard_environment(self):
+        run = subprocess.run(
+            [sys.executable, "-c", "import mining_dashboard.wizard"],
+            capture_output=True,
+            text=True,
+            env={"PYTHONPATH": os.pathsep.join(filter(None, sys.path))},
+            timeout=60,
+        )
+        assert run.returncode == 0, run.stderr

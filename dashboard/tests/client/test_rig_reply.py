@@ -179,6 +179,31 @@ def test_a_large_unlisted_counter_is_kept():
     }
 
 
+def test_keys_that_are_not_printable_text_are_dropped_with_their_value():
+    reply = _reply(
+        '{"extra": {"a\\u202eb": 1, "ok": 2}, "rigforge": {"config": {"x\\ny": "v",'
+        ' "pools": [{"u\\u202erl": "h:1", "url": "h:2"}], "DONATION": 1}}}'
+    )
+    assert reply["extra"] == {"ok": 2}
+    assert reply["rigforge"]["config"] == {"pools": [{"url": "h:2"}], "DONATION": 1}
+
+
+def test_a_config_block_over_the_size_limit_is_dropped_and_the_rest_kept():
+    config = {f"k{i}": "v" * 1000 for i in range(70)}
+    reply = _reply(json.dumps({"uptime": 5, "rigforge": {"version": "1.2.3", "config": config}}))
+    assert reply["uptime"] == 5 and reply["rigforge"] == {"version": "1.2.3"}
+    assert parse_rigforge(reply)["config"] is None
+    assert _reply('{"rigforge": {"config": "x"}}')["rigforge"] == {}
+
+
+def test_a_config_block_under_the_size_limit_is_kept():
+    config = {f"k{i}": "v" * 1000 for i in range(60)}
+    config["DONATION"] = 1
+    reply = _reply(json.dumps({"rigforge": {"config": config}}))
+    assert reply["rigforge"]["config"] == config
+    assert parse_rigforge(reply)["config"] == {"DONATION": 1}
+
+
 class _Response:
     def __init__(self, status, payload):
         self.status, self._raw, self.content = status, json.dumps(payload).encode(), self
@@ -214,12 +239,8 @@ async def test_a_redirect_from_a_rig_is_not_followed():
 
 
 async def test_get_stats_returns_the_checked_reply():
-    session = _Session(_Response(200, {"uptime": float("inf"), "rigforge": "x", "kind": "proxy"}))
+    body = {"uptime": float("inf"), "rigforge": "x", "kind": "proxy", "endpoint": "10.0.0.9:8080"}
+    session = _Session(_Response(200, body))
     reply = await XMRigWorkerClient(session).get_stats("10.0.0.1", "rig1")
-    assert reply == {
-        "kind": "proxy",
-        "api_ok": True,
-        "adopted": False,
-        "identity_change": False,
-        "endpoint": "10.0.0.1:8080",
-    }
+    assert reply.pop("endpoint") == "10.0.0.1:8080"
+    assert reply == {"kind": "proxy", "api_ok": True, "adopted": False, "identity_change": False}

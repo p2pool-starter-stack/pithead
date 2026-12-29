@@ -174,6 +174,10 @@ def build_workers(workers, rigforge_release=None):
                     "telemetry_h10": worker.get("telemetry_h10"),
                     "telemetry_h60": worker.get("telemetry_h60"),
                     "telemetry_h15": worker.get("telemetry_h15"),
+                    "telemetry_live": worker.get("telemetry_live"),
+                    "proxy_connections": worker.get("connections"),
+                    "proxy_h60": worker.get("h60", 0),
+                    "proxy_h15": worker.get("h15", 0),
                     "api_ok": worker.get("api_ok"),
                     "adopted": worker.get("adopted"),
                     "local_miner": bool(worker.get("local_miner")),
@@ -267,6 +271,10 @@ def build_energy(workers, prices=None):
             watts = cfg_watts if (cfg_watts and cfg_watts > 0) else None
             estimated = watts is not None
         hs = _num(worker.get("h60")) or 0.0
+        if worker.get("power_counted_elsewhere"):
+            if worker.get("connections", 1):
+                powered_hs += hs
+            continue
         if watts is None:
             incomplete = True
             per_worker.append(
