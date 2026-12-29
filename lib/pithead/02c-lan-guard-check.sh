@@ -133,3 +133,8 @@ lan_guard_check_now() {
     [ "$rc" = 0 ] || return "$rc"
     return 1
 }
+
+lan_guard_stopped_bind() {
+    [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = false ] || return 1
+    docker inspect -f "{{range (index .HostConfig.PortBindings \"$2/tcp\")}}{{if .HostIp}}{{.HostIp}}{{else}}0.0.0.0{{end}}:{{.HostPort}}{{println}}{{end}}" "$1" 2>/dev/null
+}

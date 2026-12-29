@@ -89,6 +89,7 @@ services:
       PROXY_HOST: "172.30.250.14"
       PROXY_API_PORT: "3344"
       PROXY_AUTH_TOKEN: "itest"
+      DASHBOARD_PROXY_SECRET: "itest-proxy-secret"
       UPDATE_INTERVAL: "2"
       NODE_DOWN_AFTER_SEC: "4"
       TARI_NODE_DOWN_AFTER_SEC: "4"
@@ -104,7 +105,6 @@ services:
       NOTIFY_WEBHOOK_URLS: "${NOTIFY_WEBHOOK_URLS-http://fake-sink:9000/webhook}"
       NTFY_URL: "${NTFY_URL-http://fake-sink:9000/ntfy}"
       NTFY_TOKEN: "itest-token"
-      NOTIFY_TOR: "false"
     depends_on: [fake-monerod, fake-tari, fake-wallet-rpc, fake-tari-wallet, docker-control, docker-proxy, p2pool, xmrig-proxy, fake-hc, fake-sink, fake-socks]
 
   fake-monerod:

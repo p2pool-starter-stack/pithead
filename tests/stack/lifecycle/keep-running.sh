@@ -11,7 +11,6 @@ KR="$SANDBOX/keep-running"
 KRBIN="$KR/bin"
 mkdir -p "$KRBIN"
 printf 'TOR_EGRESS_FIREWALL=false\nCOMPOSE_PROFILES=local_node,local_tari,payout_confirm,tari_payout_confirm\n' >"$KR/.env"
-# RUNNING_STUB lists the containers `docker ps` reports running; the service list is the stack's.
 cat >"$KRBIN/docker" <<'EOF'
 #!/usr/bin/env bash
 echo "[docker] $*" >> "${DOCKER_LOG:-/dev/null}"

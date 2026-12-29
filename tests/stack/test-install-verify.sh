@@ -78,8 +78,7 @@ mkdir -p "$ISB/bundle-src/pithead-x"
 printf '#!/bin/bash\necho "SETUP-REACHED $*"\n' >"$ISB/bundle-src/pithead-x/pithead"
 chmod +x "$ISB/bundle-src/pithead-x/pithead"
 tar -czf "$ISB/srv/pithead.tar.gz" -C "$ISB/bundle-src" pithead-x
-# One invocation per scenario; PATH keeps the stubs first, cosign joins only where a test wants it.
-irun() { # <dest-subdir> [env overrides via preceding assignments]
+irun() {
     (
         cd "$ISB/work" || exit
         CURL_SRV="$ISB/srv" PITHEAD_VERSION="${IRUN_TAG-v9.9.9}" PITHEAD_ALLOW_ANY_DISTRO=1 \

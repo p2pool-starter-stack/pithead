@@ -42,7 +42,8 @@ jobs:
     env:
       OSV_SCANNER_VERSION: v2.7.1
       OSV_SCANNER_SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
-      UV_PYTHON_DOWNLOADS: never
+      ZIZMOR_VERSION: v1.25.2
+      ZIZMOR_SHA256: aa1facd105f0d83fe5c55b1adcd9d7417de5d83aa27471f91dc0b66cf3803577
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,14 +53,6 @@ jobs:
           ref: ${{ matrix.ref }}
           path: src
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.11"
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: "0.12.13"
-          checksum: 745765a3b6e360ad76743599ae5c42e9278c7edf8bbff9fc76d05bf2623a04dd
-          enable-cache: false
       - name: Install osv-scanner (sha256-verified release binary)
         run: |
           set -Eeuo pipefail
@@ -67,6 +60,14 @@ jobs:
             "https://github.com/google/osv-scanner/releases/download/${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64"
           echo "${OSV_SCANNER_SHA256}  $RUNNER_TEMP/osv-scanner" | sha256sum -c -
           chmod +x "$RUNNER_TEMP/osv-scanner"
+      - name: Install zizmor (sha256-verified release binary)
+        run: |
+          set -Eeuo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/zizmor.tar.gz" \
+            "https://github.com/zizmorcore/zizmor/releases/download/${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${ZIZMOR_SHA256}  $RUNNER_TEMP/zizmor.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/zizmor.tar.gz" -C "$RUNNER_TEMP" zizmor
+          chmod +x "$RUNNER_TEMP/zizmor"
       - name: Scan the lockfiles at this ref (osv-scanner)
         env:
           REF: ${{ matrix.ref }}
@@ -74,22 +75,22 @@ jobs:
           set -Eeuo pipefail
           mkdir -p out
           printf '%s\n' "$REF" >out/ref.txt
-          cd src
           args=()
-          while IFS= read -r f; do args+=(-L "$f"); done < <(git ls-files 'uv.lock' '*/uv.lock' 'package-lock.json' '*/package-lock.json' 'Cargo.lock' '*/Cargo.lock')
+          while IFS= read -r f; do args+=(-L "src/$f"); done < <(git -C src ls-files 'uv.lock' '*/uv.lock' 'package-lock.json' '*/package-lock.json' 'Cargo.lock' '*/Cargo.lock' 'go.mod' '*/go.mod')
           [ "${#args[@]}" -gt 0 ] || { echo "::error::no lockfile found at $REF — nothing was scanned"; exit 1; }
           rc=0
-          "$RUNNER_TEMP/osv-scanner" scan source "${args[@]}" --format json --output-file ../out/osv.json || rc=$?
+          "$RUNNER_TEMP/osv-scanner" scan source "${args[@]}" --format json --output-file out/osv.json || rc=$?
           [ "$rc" = 0 ] || [ "$rc" = 1 ] || { echo "::error::osv-scanner failed with exit code $rc"; exit 1; }
-          [ -s ../out/osv.json ] || { echo "::error::osv-scanner wrote no report"; exit 1; }
+          [ -s out/osv.json ] || { echo "::error::osv-scanner wrote no report"; exit 1; }
       - name: Audit the workflows at this ref (zizmor, online)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
-          cd src
-          uvx zizmor@1.25.2 --format json --no-exit-codes .github/workflows/ >../out/zizmor.json
-          jq -e 'type == "array"' ../out/zizmor.json >/dev/null
+          "$RUNNER_TEMP/zizmor" --format json --no-exit-codes src/.github/workflows/ >"$RUNNER_TEMP/zizmor.json"
+          jq -e 'type == "array"' "$RUNNER_TEMP/zizmor.json" >/dev/null
+          fp="$(jq -c -f scripts/watch/zizmor-identities.jq "$RUNNER_TEMP/zizmor.json" | sha256sum | cut -d' ' -f1)"
+          jq -c --arg fp "$fp" -f scripts/watch/zizmor-severities.jq "$RUNNER_TEMP/zizmor.json" >out/zizmor.json
       - name: Upload this ref's scan output
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -119,13 +120,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          set -Eeuo pipefail
+          set -Euo pipefail
+          rc=0
           for d in sweep/sweep-ref-*; do
             [ -d "$d" ] || continue
-            ref="$(cat "$d/ref.txt")"
-            bash scripts/watch/security-issue.sh render-ref "$d" >"$d/body.md"
-            bash scripts/watch/security-issue.sh upsert "$(bash scripts/watch/security-issue.sh title-ref "$ref")" "$d/body.md"
+            ref="$(cat "$d/ref.txt")" || { rc=1; continue; }
+            if ! bash scripts/watch/security-issue.sh render-ref "$d" >"$d/body.md"; then
+              echo "::error::could not read the scan output for $ref; its issue is left as it was"
+              rc=1
+              continue
+            fi
+            bash scripts/watch/security-issue.sh upsert "$(bash scripts/watch/security-issue.sh title-ref "$ref")" "$d/body.md" || rc=1
           done
+          exit "$rc"
 
   sweep-shipped:
     name: Shipped-image CVE sweep (${{ matrix.service }})
@@ -209,8 +216,8 @@ jobs:
         id: report
         run: |
           set -uo pipefail
-          bash scripts/watch/shipped-image-sweep-report.sh shipped-sweep >report.md
-          rc=$?
+          rc=0
+          bash scripts/watch/shipped-image-sweep-report.sh shipped-sweep >report.md || rc=$?
           [ -s report.md ] || { echo "The shipped-image sweep produced no report at all — see the run log." >report.md; rc=1; }
           echo "rc=$rc" >>"$GITHUB_OUTPUT"
       - name: Publish it to the tracking issue
@@ -221,7 +228,7 @@ jobs:
           set -Eeuo pipefail
           TITLE="$(bash scripts/watch/shipped-image-sweep-report.sh --title)"
           body=$(cat report.md)
-          for t in "$TITLE" "Shipped-image CVE sweep (weekly report)"; do n=$(bash scripts/watch/find-open-issue.sh "$t"); [ -z "$n" ] || break; done
+          n=$(bash scripts/watch/find-open-issue.sh "$TITLE")
           if [ "$RC" = "0" ]; then
             body="$body"$'\n\n'"_Last fully successful sweep: $(date -u +%F)_"
           elif [ -n "$n" ]; then
@@ -231,7 +238,7 @@ jobs:
             fi
           fi
           if [ -n "$n" ]; then
-            gh issue edit "$n" --title "$TITLE" --add-label security --body "$body"
+            gh issue edit "$n" --add-label security --body "$body"
             echo "updated #$n"
           else
             gh issue create --title "$TITLE" --label security --body "$body"

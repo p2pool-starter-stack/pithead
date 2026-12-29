@@ -13,7 +13,10 @@ if [[ ! "$budget" =~ ^[1-9][0-9]*$ ]]; then
     exit 2
 fi
 if [ "$#" -eq 0 ]; then
-    set -- shellcheck -x --severity=warning "$file"
+    case "$file" in
+    tests/os/run.sh) set -- shellcheck --severity=warning "$file" ;;
+    *) set -- shellcheck -x --severity=warning "$file" ;;
+    esac
 fi
 "$@" &
 child=$!

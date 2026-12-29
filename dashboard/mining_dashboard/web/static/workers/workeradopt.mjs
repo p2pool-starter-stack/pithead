@@ -126,6 +126,9 @@ export class AdoptRigForm extends Component {
   render() {
     const { host, apiPort, controlPort, token, rigId, busy, result, preview, confirmText } =
       this.state;
+    if (this.props.localMiner) {
+      return html`<p class="text-muted text-small">This is the built-in miner on this machine. The dashboard reads it over loopback, so it is not adopted or edited here.</p>`;
+    }
     return html`
       <div class="adopt-rig">
         <p class="text-muted text-xs">
@@ -172,7 +175,7 @@ export class AdoptRigForm extends Component {
                   onConfirm=${() => this.confirm()}
                   onCancel=${() => this.setState({ preview: null, confirmText: "" })} />`
             : html`<div class="mt-1">
-                <button class="btn-toggle" disabled=${busy} onClick=${() => this.adopt()}>${
+                <button class="btn btn-primary" disabled=${busy} onClick=${() => this.adopt()}>${
                   busy ? "Adopting…" : "Adopt this rig"
                 }</button>
               </div>`
@@ -191,10 +194,10 @@ function AdoptConfirm({ preview, confirmText, busy, onConfirmText, onConfirm, on
         <input type="text" disabled=${busy} value=${confirmText}
             onInput=${(e) => onConfirmText(e.target.value)} /></label>
     <div class="mt-1">
-      <button class="btn-toggle active" disabled=${busy || confirmText !== "APPLY"} onClick=${onConfirm}>${
+      <button class="btn btn-primary" disabled=${busy || confirmText !== "APPLY"} onClick=${onConfirm}>${
         busy ? "Adopting…" : "Confirm"
       }</button>
-      <button class="btn-toggle" disabled=${busy} onClick=${onCancel}>Cancel</button>
+      <button class="btn" disabled=${busy} onClick=${onCancel}>Cancel</button>
     </div>
   </div>`;
 }

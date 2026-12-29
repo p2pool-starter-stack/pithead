@@ -1,8 +1,9 @@
 # shellcheck shell=bash
 # shellcheck source=tests/os/lib/redact-addr.sh
 source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
+# shellcheck source=tests/os/proxy-workers-leg.sh
+source "${BASH_SOURCE[0]%/*}/../proxy-workers-leg.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
-# The stack phase (#2062): tests/integration/run.sh (the DIY gate, what release-gate.yml runs)
 # has never once run against the appliance runtime — podman through the docker shim, read-only
 # root, the stack in /data/pithead, the control runner as a systemd unit. Every other appliance
 # phase provisions in LOCAL node mode, and a scratch KVM disk can never hold a synced chain, so
@@ -31,13 +32,6 @@ source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
 # password, $7 tari host (empty means tari.mode=off, #1855), $8 tari grpc port.
 stack_browser_config() {
     local cfg th="${7:-}" grpc="${8:-0}"
-    # local_miner is left untouched at the wizard's own served default (enabled: true,
-    # dashboard/mining_dashboard/wizard_config.py) rather than forced — a real appliance mines
-    # with its own CPU by default, remote-node or not. Job 397 measured that default adding a
-    # "local-miner" topology node the DIY gate's canonical-node-set assertion has never seen,
-    # because the DIY bench's own persistent config happens to carry it disabled; that is a gap
-    # in the assertion's expected list, filed separately, not a config choice for this phase to
-    # suppress by diverging from the wizard's default.
     cfg=$(printf '%s' "$1" | jq -c --arg m "$HARNESS_WALLET" --arg t "$HARNESS_TARI" \
         '.monero.wallet_address = $m | .tari.wallet_address = $t | .p2pool.pool = "mini" |
          .xvb.enabled = false') || return 1
@@ -50,11 +44,20 @@ stack_browser_config() {
     fi
 }
 
-# Run one tests/integration/run.sh invocation against the provisioned guest, fold its pass/fail
-# into this battery, and surface its skip accounting (tests/integration/lib/skip-accounting.sh) —
-# the harness's three named buckets, by-design / covered / missing — in THIS battery's own
-# summary, so an appliance-channel skip reads as a counted, classified gap rather than silence.
-_stack_run_integration() { # <label> <extra args...>
+_stack_report_skipped_names() {
+    sed -e 's/\x1b\[[0-9;?]*[A-Za-z]//g' -e 's/\r//g' "$2" | tr -d '\000-\010\013-\037\177' | awk '
+        /^\[ITEST\] .+ summary .+$/ { inblock = 0; held = ""; seen = 1; next }
+        seen && /^\[ITEST\] did NOT run:$/ { inblock = 1; held = "did NOT run:\n"; next }
+        inblock && /^\[ITEST\]/ { inblock = 0; next }
+        inblock && /^[[:space:]]*$/ { next }
+        inblock { sub(/^ +/, ""); held = held "  " $0 "\n"; next }
+        END { printf "%s", held }
+    ' | os_redact_addr | while IFS= read -r line; do
+        info "  [$1] $line"
+    done
+}
+
+_stack_run_integration() {
     local label="$1" out rc
     shift
     out=$(mktemp)
@@ -101,11 +104,16 @@ _stack_run_integration() { # <label> <extra args...>
             os_redact_addr <"$f" | sed 's/\x1b\[[0-9;]*m//g' | head -n 60
         done
     fi
-    # The merge-mining round-trip's row rides along on a pass too: it is the one row whose verdict
-    # (a chain_id read from the Tari node, #1397/#2326) is this channel's evidence on its own.
-    grep -a -e 'of which:' -e '(#1397)' "$out" | os_redact_addr | sed 's/\x1b\[[0-9;]*m//g' | while IFS= read -r line; do
+    {
+        if [ "$rc" -eq 0 ]; then
+            grep -a -e 'of which:' -e '(#1397)' "$out" | grep -a -v -e 'skipped leg ' -e 'SKIPPED ' -e '^ *- \['
+        else
+            grep -a -e 'of which:' -e '(#1397)' "$out"
+        fi
+    } | os_redact_addr | sed 's/\x1b\[[0-9;]*m//g' | while IFS= read -r line; do
         info "  [$label] ${line#*ITEST] }"
     done
+    [ "$rc" -eq 0 ] && _stack_report_skipped_names "$label" "$out"
     rm -f "$out"
     return "$rc"
 }
@@ -237,19 +245,26 @@ _provision_remote_node_coordinator() { # <image> <monero-host> <rpc> <zmq> <user
         bad "coordinator containers never came up (running: '${names:-none}')"
         return 1
     fi
+    local -x SSH_TIMEOUT=20
+    if provisioning_settled 820 && ! provisioning_setup_failed; then
+        ok "coordinator: provisioning finished before anything touches the stack ($(provisioning_state))"
+    else
+        bad "coordinator: provisioning never finished, or its setup failed ($(provisioning_state))"
+        return 1
+    fi
 }
 
 _stack_container_restart_leg() {
     local payload out rc=0
     payload=$(base64 <"$SCRIPT_DIR/container-restart-leg.sh" | tr -d '\n')
     out=$(mktemp)
-    SSH_TIMEOUT=480 _ssh "printf %s '$payload' | base64 -d | bash" >"$out" 2>&1 || rc=$?
+    SSH_TIMEOUT=480 _ssh "printf %s '$payload' | base64 -d | bash 2>&1" >"$out" || rc=$?
     if [ "$rc" -eq 0 ] && grep -Fq 'restart detection leg: PASS' "$out"; then
         ok "status and doctor detect an observed Caddy crash loop and recover after restoration (#3391)"
     else
         [ "$rc" -ne 0 ] || rc=1
         bad "status and doctor did not prove Caddy crash-loop detection and recovery (#3391, exit $rc)"
-        sed 's/\x1b\[[0-9;]*m//g' "$out" | tail -n 20
+        os_redact_addr <"$out" | sed 's/\x1b\[[0-9;]*m//g' | os_redact_net | tail -n 20
     fi
     rm -f "$out"
     return "$rc"
@@ -264,6 +279,10 @@ phase_stack() {
         it_skip_phase "stack" "no reserved remote Monero node for this bench — set PITHEAD_OS_MONERO_NODE_HOST, PITHEAD_OS_MONERO_RPC_PORT and PITHEAD_OS_MONERO_ZMQ_PORT to run it" missing
         return
     fi
+    mh=$(remote_node_v4 "$mh") || {
+        bad "stack: the reserved Monero node host has no IPv4 address on this test host"
+        return 1
+    }
 
     local img
     img=$(_build_image stack-v1) || {
@@ -286,4 +305,5 @@ phase_stack() {
     _stack_run_integration "lifecycle, fault-injection, hardening, auth-fail-closed, stratum-tls-repair" \
         --scenario remote-main-secure-tari "${remote_extra[@]}" \
         --lifecycle --fault-injection --hardening --auth-fail-closed --stratum-tls-repair
+    _stack_proxy_workers_leg
 }

@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Static verification of a built appliance image — the release gate's cheapest phase.
-#
-# Mounts the image read-only and checks everything a boot test cannot see quickly and a human
-# checking by hand forgets under pressure: that no test material shipped, that every baked fix is
-# actually in the artifact, and that the boot path's load-bearing files sit where the firmware
-# and GRUB will look. Each check exists because its absence shipped, or nearly shipped, once.
-#
-#   sudo tests/os/verify-image.sh IMAGE            release expectations (test artifacts REFUSED)
-#   sudo tests/os/verify-image.sh IMAGE --test     harness-build expectations (SSH key expected)
-#
-# Exit: 0 all checks pass, 1 otherwise.
 set -uo pipefail
 
 # Directory-independent: this script assumes cwd == repo root for the relative paths later on
@@ -205,6 +194,7 @@ chk "compose provider" '[ -x "$ROOT/usr/local/bin/docker-compose" ]'
 chk "cosign" '[ -x "$ROOT/usr/local/bin/cosign" ]'
 chk "shim banner silenced" '[ -e "$ROOT/etc/containers/nodocker" ]'
 chk "docker short-name semantics restored" 'grep -q "docker.io" "$ROOT/etc/containers/registries.conf.d/pithead-docker-compat.conf"'
+chk "podman events logged to a file, not journald (#4884)" 'grep -q "^events_logger = \"file\"" "$ROOT/etc/containers/containers.conf.d/pithead-events.conf" && grep -q "^events_logfile_max_size = 134217728$" "$ROOT/etc/containers/containers.conf.d/pithead-events.conf"'
 chk "container storage on /data" 'grep -q "graphroot = \"/data/containers/storage\"" "$ROOT/etc/containers/storage.conf"'
 chk "wizard image baked (offline first boot)" 'ls "$ROOT"/opt/pithead/images/*.tar.gz'
 chk "installer + its whole toolset" '[ -x "$ROOT/usr/local/sbin/pithead-install" ] && [ -e "$ROOT/usr/sbin/sgdisk" ] && [ -e "$ROOT/usr/bin/jq" ]'
@@ -333,6 +323,9 @@ chk "sshd points at the /data host key" \
 chk "machine-id restore script baked and executable" '[ -x "$ROOT/usr/local/sbin/pithead-machine-id" ]'
 chk "machine-id restore unit enabled" \
     'test -L "$ROOT/etc/systemd/system/sysinit.target.wants/pithead-machine-id.service"'
+chk "uplink takes DHCP over IPv4 only and ignores router advertisements" \
+    'grep -qx "DHCP=ipv4" "$ROOT/etc/systemd/network/10-wired.network" &&
+     grep -qx "IPv6AcceptRA=no" "$ROOT/etc/systemd/network/10-wired.network"'
 chk "machine-id restore orders before networkd (DHCP DUID) and the journal flush" \
     'grep -q "systemd-networkd.service" "$ROOT/etc/systemd/system/pithead-machine-id.service" &&
      grep -q "systemd-journal-flush.service" "$ROOT/etc/systemd/system/pithead-machine-id.service"'

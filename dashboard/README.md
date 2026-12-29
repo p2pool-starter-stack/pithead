@@ -4,6 +4,25 @@ The monitoring web UI and XvB switching engine for Pithead. It aggregates stats 
 collectors, the XMRig proxy, and the Tari node, and serves a single-page dashboard (behind Caddy)
 on `127.0.0.1:8000`.
 
+The app refuses requests that do not carry Caddy's secret header. pithead generates
+`DASHBOARD_PROXY_SECRET` into `.env` with the other generated secrets and passes it to the Caddy
+and dashboard containers.
+Caddy reads it from its environment (`{env.DASHBOARD_PROXY_SECRET}`, so the rendered Caddyfile and
+Caddy's config never hold the value) and sends it as `X-Pithead-Proxy-Secret` on every request it
+forwards, `forward_auth` checks included, with `Host` set to `127.0.0.1:8000`. The app answers 403
+to a request without the header, with a wrong value, or with a `Host` other than `127.0.0.1:8000`
+or `localhost:8000`. An empty or unset secret refuses every request. Only `GET /api/health` answers
+without the header (it still checks `Host`).
+
+Local callers send the header themselves: the container healthcheck (`healthcheck.sh`) sends
+`HEAD /api/state` with the value from its own environment, so a 200 proves the server answers and
+the state builds; `pithead status` and `doctor` read the value from `.env` and pass it to curl on
+stdin (`--header @-`), never as an argument; doctor's "dashboard app answers" check uses
+`/api/health`. pithead keeps the value across applies; to replace it, delete its line from `.env`
+and run `apply`. The value also sits in the Caddy and dashboard container environments, which the
+read-only Docker API on `127.0.0.1:12375` returns to anyone on the host, so the header does not keep
+out a local process that queries that API (see `SECURITY.md`).
+
 ## Architecture
 
 The server is a data API; the browser renders the UI. There is no server-side templating.
@@ -30,13 +49,18 @@ The server is a data API; the browser renders the UI. There is no server-side te
   Alive" (`proxy_workers`), the total hashrate, the per-window totals and the "Mining paused
   here" header's backup-rig count use these verdicts: the counters take only stratum-side values
   of online rows that are not `on_backup` or `not_connected`. The rig's own hashrate is the
-  separate `telemetry_h10`, `telemetry_h60` and `telemetry_h15` fields (H/s, `null` when not
-  probed); it is never summed into a total, and `h60`/`h15` stay the proxy's figures.
+  `telemetry_h10`, `telemetry_h60` and `telemetry_h15` fields (H/s, `null` when not
+  probed); it is never summed into a total.
   The Workers table (#4072) renders the verdict in each row as "on backup pool: <pool>", "not
   connected to this Pithead" or "mining location unknown", never lists a rig mining elsewhere as
   alive, and explains a `DOWN` row that still has telemetry as "telemetry only — not this
-  Pithead" (or "no live connection here" when only the proxy's decaying rate remains). `telemetry_str` is the formatted `telemetry_h60`, shown in its own "Rig telemetry 1m"
-  column. A proxy client with no rig name (`-` or empty) is a row named `unnamed proxy worker
+  Pithead" (or "no live connection here" when only the proxy's decaying rate remains). The 1m and 10m columns (`h60`/`h15`, with `h60_str`/`h15_str` and a `h60_title`/`h15_title`
+  tooltip naming source and window) pick one figure per window server-side (#4591). The rig's
+  own figure fills a cell only for an online rig whose verdict is `mining_here`: 1m is the rig's
+  60 s rate, else the proxy 1m when above 0; 10m is the proxy 10m when above 0, else the rig's 15m
+  rate (labelled 15m in the tooltip). With no usable reading the cell is `—` (`null`) with a
+  tooltip, so 0.00 H/s appears only when the rig itself reports 0. A rig mining elsewhere keeps
+  its note, and its own rate appears only in the tooltip. A proxy client with no rig name (`-` or empty) is a row named `unnamed proxy worker
   (<address>)` with `unnamed: true`, shown with its address and proxy hashrate and without a
   Worker Inspect link.
 - The client (`static/dashboard.js` + `components.mjs`) is a small Preact app, rendered with `htm`
@@ -78,7 +102,8 @@ mining_dashboard/
 │                      #   window/range hub views.py re-exports), xvb_views.py (XvB, earnings
 │                      #   and top-bar badges), paused_badge.py (the "Mining paused here" line),
 │                      #   infra_views.py (host, rig, energy, proxy,
-│                      #   Tari and sync sections), series_views.py (share health, blocks,
+│                      #   Tari and sync sections; logs as "WebViews" like views.py),
+│                      #   worker_windows.py (Workers 1m/10m cells), series_views.py (share health, blocks,
 │                      #   payouts, disk growth, XvB history, hashrate and cadence),
 │                      #   templates/index.html (static shell),
 │                      #   static/ (Preact app + dashboard.css + vendored libs)
@@ -95,7 +120,7 @@ It is an installable package (`pyproject.toml`): all internal imports are absolu
 uv sync --locked --extra test
 ```
 
-Requests keeps its SOCKS support. The dependency metadata requires urllib3 2.8.0 or
+Requests keeps its SOCKS support. The dependency metadata requires urllib3 2.8.1 or
 newer for HTTPS proxy TLS isolation and bounded chunk-size parsing; `uv.lock` pins
 the installed version. Regenerate the lock when changing dependency requirements.
 

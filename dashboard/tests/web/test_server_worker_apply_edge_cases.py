@@ -29,7 +29,7 @@ class TestWorkerApplyEdgeCases:
         )
         assert resp.status == 202
         assert (await resp.json())["status"] == "pending"
-        assert worker_client.sm.get_worker_config_history("rig1") == []  # no terminal outcome yet
+        assert worker_client.sm.get_worker_config_history("rig1") == []
 
 
 @pytest.mark.parametrize("confirm", [None, "", "apply", "yes"])

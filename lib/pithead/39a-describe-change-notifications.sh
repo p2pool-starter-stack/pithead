@@ -56,13 +56,6 @@ describe_notification_change() { # <key> <old> <new>; sets caller's flag/msg
         fi
         ;;
     NTFY_TOKEN) msg="ntfy access token updated — the dashboard container is recreated." ;;
-    NOTIFY_TOR)
-        if [ "$new" == "true" ]; then
-            msg="Webhook/ntfy alerts back on Tor — endpoints see a Tor exit, not this host's IP; the dashboard container is recreated."
-        else
-            msg="⚠ Webhook/ntfy alerts OFF Tor — POSTs go out directly, so clearnet endpoints see this host's IP (the LAN/self-hosted carve-out; Tor exits can't reach private addresses); the dashboard container is recreated."
-        fi
-        ;;
     *) return 1 ;;
     esac
 }

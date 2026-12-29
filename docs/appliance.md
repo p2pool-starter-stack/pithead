@@ -130,7 +130,11 @@ certificate — the *same* one it keeps using for the dashboard afterwards, so y
 and the warning does not return across updates, stopped-stack restores, or dashboard password
 changes while that certificate covers the current names. A temporarily absent address does not
 replace it. A new address or hostname that it does not cover requires a new certificate and
-one new trust decision. An unusable keypair also requires replacement. The machine —
+one new trust decision. At boot the machine waits up to 60 seconds for an IPv4 address
+(`PITHEAD_BOOT_IPV4_WAIT` in the environment of `pithead-boot.service`) before it writes the
+certificate and the Caddyfile; an address that arrives later is added by
+`pithead-address-watch.timer` within five minutes, also while the boot is still starting, unless
+another Pithead operation holds the lock then, in which case it is added on the next tick after. An unusable keypair also requires replacement. The machine —
 there is no authority that could vouch for a box on your network. The warning means "nobody
 else vouched for this", not "something is wrong". Compare the fingerprint on the console with
 the one your browser shows under the warning's details. Stop on a mismatch; continue only after
@@ -806,8 +810,9 @@ setting instead of keeping it, name it with a value of `null`. At boot:
 
 - If the staged file changes nothing — every setting it names already holds that value — the
   console says so and the boot carries on without stopping.
-- If it differs, the console prints every changed setting: the old value, the new value, and
-  for a password, token or RPC credential, that it changed — never what it changed to. Wallet
+- If it differs, the console prints every changed setting with its old and new value. For a
+  password, a token, an RPC credential, the Tari explorer URL (`tari.explorer_url`) and the
+  worker API auth setting (`workers.api_auth`), it prints only that the setting changed. Wallet
   addresses print in full; confirming the payout address is the point of the display.
 - The console then counts down 60 seconds. Pulling the stick during the countdown cancels the
   change, and the console says so — nothing is applied. On a machine with a keyboard attached,
@@ -815,6 +820,9 @@ setting instead of keeping it, name it with a value of `null`. At boot:
   countdown run out applies the change. If the confirmation never reaches the physical console
   (a serial line can lose a message to a login prompt claiming it at the wrong moment), the same
   line is always in the journal: `journalctl -u pithead-boot` on that machine.
+  Each keypress check is bounded by an external timeout as well as the shell's own, because a
+  console shared with a login prompt can ignore the latter; if a check fails or is killed, the
+  console's previous mode is restored so the login prompt stays usable.
 - Once applied, the file is deleted from the stick, the same way the installer clears its own
   pre-seed, so the same change cannot reapply on a later boot. Reinsert a fresh export to make
   another change.

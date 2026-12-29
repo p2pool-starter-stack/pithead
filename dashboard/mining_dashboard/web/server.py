@@ -5,6 +5,7 @@ import mimetypes
 import os
 import re
 import uuid
+from functools import partial
 
 from aiohttp import web
 
@@ -15,7 +16,7 @@ from mining_dashboard.service import audit_service, control_service
 from mining_dashboard.service.health.update_checker import parse_semver
 from mining_dashboard.service.metrics import build_metrics, share_reject_pct
 from mining_dashboard.service.workers import worker_adopt, worker_refresh
-from mining_dashboard.web import auth
+from mining_dashboard.web import auth, state_cache
 from mining_dashboard.web.config_commit import approval_envelope, config_request
 from mining_dashboard.web.miner_connection import handle_miner_connection
 from mining_dashboard.web.views import diagnostics_views, download_views, egress_audit_views
@@ -50,9 +51,9 @@ async def handle_state(request):
     avg_window = canonical_window(request.query.get("avg"))
 
     try:
-        return web.json_response(
-            auth.annotate(request, build_state(data, state_mgr, range_arg, window, avg_window))
-        )
+        build = partial(build_state, data, state_mgr, range_arg, window, avg_window)
+        state, status = await state_cache.serve(request, build)
+        return web.json_response(auth.annotate(request, state), status=status)
     except Exception:
         logger.exception("Error building dashboard state")
         return web.json_response({"error": "Failed to build dashboard state."}, status=500)
@@ -328,10 +329,8 @@ async def handle_worker_detail(request):
 async def handle_worker_apply(request):
     """Push a writable-key config change to a worker's rig via the HOST-side control runner (#185).
 
-    This container never holds the rig's token: it spools ``{worker, changes}`` and the host resolves
-    the rig's address + bearer from config.json (workers.list[]), POSTs, and polls the rig's
-    ``/status``. Fail-closed — the route only exists when the control channel is on, which itself
-    requires a dashboard password. Only writable keys are accepted; the result is recorded in history."""
+    The container never holds the rig's token: the host resolves address and bearer, POSTs and polls.
+    The route exists only with the control channel on, which requires a dashboard password."""
     _require_control_header(request)
     try:
         body = await request.json()
@@ -574,10 +573,11 @@ async def _cancel_bg_tasks(app):
 
 
 def create_app(state_manager, latest_data_ref):
-    app = web.Application(middlewares=[security_headers_middleware, auth.refresh_middleware])
+    app = web.Application(middlewares=[security_headers_middleware, *auth.MIDDLEWARES])
     app["state_manager"] = state_manager
     app["latest_data"] = latest_data_ref
     app["_bg_tasks"] = set()
+    app["state_cache"] = state_cache.StateCache()
     app.on_cleanup.append(_cancel_bg_tasks)
     auth.setup(app)
 

@@ -9,7 +9,6 @@ echo "== unit: the mutation lock serialises mutating windows (#1342) =="
 # re-invocation of pithead inside a hold, and counts nesting correctly.
 LKDIR="$SANDBOX/lock"
 mkdir -p "$LKDIR"
-# These fixtures exercise configured Compose mutations; configless shutdown has its own suite.
 printf 'TOR_EGRESS_FIREWALL=false\n' >"$LKDIR/.env"
 LKBIN="$SANDBOX/lockbin"
 make_stubs "$LKBIN"
@@ -341,10 +340,7 @@ for lk_fixture in pithead-v1.0.0 pithead-v2.0.0 plain-a plain-b; do
     printf 'TOR_EGRESS_FIREWALL=false\n' >"$LKROOT/$lk_fixture/.env"
 done
 unset lk_fixture
-# Hold a window in one dir; drive a mutating verb from its sibling. `env -u PITHEAD_LOCK_HELD`
-# because the concurrent actor is a SEPARATE process tree — inheriting the marker would make the
-# child skip the lock entirely and the case would pass without ever contending.
-lock_sibling_probe() { # <holder dir> <other dir> -> "<rc>|<mutated?>"
+lock_sibling_probe() {
     local clog="$LKROOT/sib.log"
     : >"$clog"
     (

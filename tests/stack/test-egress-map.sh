@@ -61,5 +61,10 @@ em_destination() {
 assert_eq "anchor row exists for tor egress" "$(em_enforcer tor-egress-fence)" "yes"
 assert_eq "anchor row exists for the LAN guard" "$(em_enforcer lan-guard)" "yes"
 assert_eq "anchor row exists for htpdate time sync" "$(em_destination www.debian.org)" "yes"
+assert_eq "anchor row exists for NTP time sync" "$(em_destination debian.pool.ntp.org)" "yes"
+assert_contains "the privacy guide names the htpdate server" "$(cat "$ROOT/docs/privacy.md")" "www.debian.org"
+assert_contains "the privacy guide names the NTP pool" "$(cat "$ROOT/docs/privacy.md")" "debian.pool.ntp.org"
+assert_contains "the appliance image masks the htpdate daemon" \
+    "$(grep 'systemctl mask ' "$ROOT/os/rootfs/Dockerfile")" "htpdate.service"
 assert_eq "anchor row exists for the pool stratum endpoint" "$(em_destination stratum)" "yes"
 assert_eq "anchor row exists for registry image pulls" "$(em_destination ghcr.io)" "yes"

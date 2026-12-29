@@ -166,7 +166,6 @@ WantedBy=multi-user.target
 EOF
         ;;
     esac
-
     case ",$profiles," in
     *,payout_confirm,*)
         cat >"$outdir/wallet-rpc.container" <<EOF
@@ -180,8 +179,9 @@ Image=$reg/pithead-monero:$ver
 Network=mining.network
 IP=$prefix.30
 Entrypoint=/usr/local/bin/wallet-entrypoint.sh
-Environment=$(_qenvq MONERO_NODE_USERNAME) $(_qenvq MONERO_NODE_PASSWORD) MONERO_NODE_HOST=$prefix.26 MONERO_RPC_PORT=18081 WALLET_RPC_USERNAME=wallet $(_qenvq WALLET_RPC_PASSWORD) $(_qenvq MONERO_WALLET_ADDRESS) $(_qenvq MONERO_VIEW_KEY) $(_qenvq PAYOUT_SCAN_HEIGHT)
+Environment=$(_qenvq MONERO_NODE_USERNAME) $(_qenvq MONERO_NODE_PASSWORD) MONERO_NODE_HOST=$prefix.26 MONERO_RPC_PORT=18081 WALLET_RPC_USERNAME=wallet $(_qenvq WALLET_RPC_PASSWORD) $(_qenvq MONERO_WALLET_ADDRESS) $(_qenvq PAYOUT_SCAN_HEIGHT)
 Volume=pithead-wallet-data:/home/ubuntu/wallets
+Volume=$(_qenv MONERO_VIEW_KEY_FILE):/run/secrets/monero_view_key:ro
 Tmpfs=/tmp:size=16m,mode=1777
 PublishPort=127.0.0.1:18082:18082
 ReadOnly=true
@@ -304,7 +304,6 @@ Restart=always
 [Install]
 WantedBy=multi-user.target
 EOF
-
     cat >"$outdir/caddy.container" <<EOF
 [Unit]
 Description=pithead caddy
@@ -312,6 +311,7 @@ Description=pithead caddy
 ContainerName=caddy
 Image=$(_qcompose_image caddy)
 Network=host
+Environment=$(_qenvq DASHBOARD_PROXY_SECRET)
 Volume=$(_qenv QUADLET_CADDYFILE):/etc/caddy/Caddyfile:ro
 Volume=pithead-caddy-data:/data
 Volume=$(_qenv CADDY_LOG_DIR):/var/log/caddy
@@ -392,7 +392,7 @@ Environment=$(_qenvq PROXY_STRATUM_PASSWORD) $(_qenvq PROXY_STRATUM_TLS) $(_qenv
 Image=$reg/pithead-dashboard:$ver
 Network=host
 Environment=$(_qenvq HOST_IP) $(_qenvq TZ DASHBOARD_TZ) $(_qenvq TARI_EXPLORER_URL) $(_qenvq MONERO_NODE_HOST) $(_qenvq MONERO_RPC_URL) $(_qenvq MONERO_NODE_USERNAME) $(_qenvq MONERO_NODE_PASSWORD) $(_qenvq MONERO_PRUNE) $(_qenvq MONERO_CLEARNET_SYNC) $(_qenvq TARI_CLEARNET_SYNC) CLEARNET_STATE_DIR=/clearnet-state $(_qenvq TOR_EGRESS_FIREWALL) $(_qenvq TOR_AUTO_HEAL) $(_qenvq P2POOL_CLEARNET) $(_qenvq P2POOL_URL) $(_qenvq MONERO_WALLET_ADDRESS) $(_qenvq TARI_WALLET_ADDRESS) $(_qenvq STRATUM_PORT) $(_qenvq STRATUM_BIND) $(_qenvq TARI_REQUIRED) $(_qenvq TARI_GRPC_ADDRESS) $(_qenvq XVB_ENABLED) $(_qenvq XVB_TOR_ENABLED) $(_qenvq XVB_DONATION_LEVEL) $(_qenvq DONATION_ENABLED) $(_qenvq DONATION_PERCENT) $(_qenvq DONATION_TOR_ENABLED) PROXY_HOST=$prefix.29 $(_qenvq PROXY_API_PORT) $(_qenvq PROXY_AUTH_TOKEN) DOCKER_PROXY_URL=tcp://127.0.0.1:12375 DOCKER_CONTROL_URL=tcp://127.0.0.1:12376 LOCAL_MONERO_HOST=$prefix.26 MINING_NET_CIDR=$subnet TOR_SOCKS_PROXY=socks5h://$prefix.25:9050${payout_env} $(_qenvq DASHBOARD_CHECK_UPDATES) $(_qenvq DASHBOARD_CONTROL_ENABLED) $(_qenvq DASHBOARD_FAIL_CLOSED) $(_qenvq DASHBOARD_ONION_ENABLED) $(_qenvq DASHBOARD_ONION_ADDRESS) $(_qenvq DASHBOARD_ONION_CLIENT_AUTH) $(_qenvq TELEGRAM_ENABLED)
-Environment=$(_qenvq TARI_MODE)
+Environment=$(_qenvq TARI_MODE) $(_qenvq DASHBOARD_PROXY_SECRET)
 Volume=$(_qenv P2POOL_DATA_DIR)/stats:/app/stats:ro
 Volume=$(_qenv DASHBOARD_DATA_DIR):/data
 Volume=$(_qenv CLEARNET_STATE_DIR):/clearnet-state

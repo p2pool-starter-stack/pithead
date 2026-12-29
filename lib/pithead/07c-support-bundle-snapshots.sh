@@ -163,7 +163,7 @@ def tor(datadir, addr):
             raise OSError("authentication refused: %s" % auth[-1])
         out = []
         for query in ("status/bootstrap-phase", "status/circuit-established", "status/enough-dir-info",
-                      "entry-guards", "circuit-status"):
+                      "entry-guards", "version", "circuit-status"):
             fh.write(("GETINFO %s\r\n" % query).encode())
             fh.flush()
             out.extend(tor_reply(fh))

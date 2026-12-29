@@ -30,8 +30,9 @@ Then watch for these four items during the cut.
 
 ### 1. Signing must be ON
 
-A release once shipped unsigned because the environment was absent and the script only warned;
-the fix made it refuse, and the check still belongs on this list.
+A release once shipped unsigned because the environment was absent and the script only warned.
+The cut now refuses without signing unless `--unsigned` is passed; read the preflight line anyway to
+confirm no one passed it.
 
 **What you do:**
 
@@ -49,7 +50,7 @@ Published release assets are immutable — a version was burned exactly this way
 
 **What you do:**
 
-1. Cut with `--draft`.
+1. Cut with `--draft`. The script refuses a real cut with neither `--draft` nor `--publish`; confirm it was not `--publish`.
 2. Attach the `.img.xz`, `.raucb`, and both `.sha256` files alongside the DIY artifacts.
 3. Publish once.
 
@@ -65,13 +66,13 @@ the appliance tree is believed final.
 ### 3. Never pass `--yes` to `os-update` across a variant flip
 
 Installing a release bundle onto a debug box removes the SSH channel driving the install. The
-prompt exists for exactly that; overriding it costs the box's management channel until someone
+prompt exists for exactly that, and `os-update --yes` now refuses across the flip; overriding it would cost the box's management channel until someone
 reflashes or rolls back.
 
 **What you do:**
 
 1. When the bundle's variant differs from the box's, run `os-update` without `--yes`.
-2. Read the prompt and answer it yourself.
+2. Read the prompt and answer it yourself. With `--yes`, `os-update` refuses and names the variant change.
 
 **What you should see:**
 
@@ -100,9 +101,10 @@ The [Run sheet](../README.md#run-sheet) runs 12.1–12.3 ([Upgrade from the dash
 
 1. Run the post-publish smoke against the published tag, including the upgrade path from the previous release on a box that actually runs it.
 2. Confirm `main` fast-forwarded to the tag — `release.sh` does this at publish. If the push was refused, run the command it printed by hand.
-3. Sync `develop` → the integration branch, so the next cut does not diverge.
-4. Record the per-[rig](../README.md#glossary) performance baselines you actually re-tagged (see [RELEASING.md in RigForge](https://github.com/p2pool-starter-stack/rigforge/blob/main/RELEASING.md)).
-5. Reset the rigs' checkouts afterwards — a dirty checkout aborts the next tag deploy.
+3. Raise `VERSION` on `develop` to the next patch ([the rule](../../releasing.md#single-source-of-truth)). Do it after the smoke, which reads the checkout's `VERSION` when you name no version, and before the next step.
+4. Sync `develop` → the integration branch, so the next cut does not diverge.
+5. Record the per-[rig](../README.md#glossary) performance baselines you actually re-tagged (see [RELEASING.md in RigForge](https://github.com/p2pool-starter-stack/rigforge/blob/main/RELEASING.md)).
+6. Reset the rigs' checkouts afterwards — a dirty checkout aborts the next tag deploy.
 
 ## Watch the operator experience, not just the asserts
 

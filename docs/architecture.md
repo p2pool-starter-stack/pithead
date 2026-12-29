@@ -117,8 +117,8 @@ never leave the machine. The dashboard makes six outbound internet calls — the
 (alerts + commands), the **webhook/ntfy** alert sinks, the **Healthchecks.io** liveness ping, the
 **XvB** calls (stats, raffle registration, winners), the **GitHub** release check, and the opt-in
 **CoinGecko** price feed (`dashboard.energy.price_feed`, XMR + XTM spot prices) — and all six are
-Tor-routed, so enabling any of them never reveals where your stack runs (the webhook/ntfy sinks have
-a `notifications.tor: false` opt-out for LAN endpoints Tor can't reach; see
+Tor-routed, so enabling any of them never reveals where your stack runs (the webhook/ntfy sinks go
+direct only to a private IP literal and use Tor for every other host; see
 [Telegram › Webhook and ntfy sinks](telegram.md#webhook-and-ntfy-sinks)). The dashboard also polls
 each rig's API for worker stats over LAN. The dashboard probe uses a derived RigForge read bearer
 or an explicit endpoint-bound read-only `api_token`; the write-capable RigForge control token stays

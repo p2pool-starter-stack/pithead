@@ -90,6 +90,12 @@ ensure_directories() {
 ensure_stratum_tls_cert() {
     [ "${STRATUM_TLS:-false}" = "true" ] || return 0
     [ -f "$PROXY_TLS_DIR/cert.pem" ] && [ -f "$PROXY_TLS_DIR/key.pem" ] && return 0
+    [ -w "$PROXY_TLS_DIR" ] && [ -x "$PROXY_TLS_DIR" ] || sudo chown "$(id -u)" "$PROXY_TLS_DIR"
+    if [ -f "$PROXY_TLS_DIR/cert.pem" ] && [ -f "$PROXY_TLS_DIR/key.pem" ]; then
+        ensure_owner "$PROXY_TLS_DIR" "$APP_UID" "$APP_GID"
+        return
+    fi
+    rm -f "$PROXY_TLS_DIR/key.pem" "$PROXY_TLS_DIR/cert.pem"
     command -v openssl >/dev/null 2>&1 ||
         error "p2pool.stratum_tls is true but openssl is not installed — it is needed once, to generate the stratum certificate."
     log "Generating the stratum TLS certificate — self-signed; rigs pin its fingerprint..."
@@ -114,9 +120,6 @@ restart_proxy_for_new_stratum_cert() {
         warn "xmrig-proxy could not be restarted; run './pithead restart' so it picks up the new key pair."
 }
 
-# Surface the stratum TLS state + the fingerprint rigs must pin (#261) — the companion to
-# announce_stratum_auth: the fingerprint is what RigForge setup asks for (pools[].tls-fingerprint).
-# Public data (it's the cert's own digest), so printing it is safe anywhere.
 announce_stratum_tls() {
     # Callable with or without a prior parse (status vs apply): fall back to the rendered .env.
     local enabled="${STRATUM_TLS:-}" dir="${PROXY_TLS_DIR:-}"
