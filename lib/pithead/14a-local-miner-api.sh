@@ -56,10 +56,10 @@ write_local_miner_config() {
         tok=$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
         [[ "$tok" =~ ^[0-9a-f]{32}$ ]] || return 1
     fi
-    (umask 077 && tmp=$(mktemp "$dir/config.json.XXXXXX") && jq -n --arg url "127.0.0.1:$port" --arg pass "$secret" --argjson reserve "$(($(hugepages_decision_pages) * 2))" \
-        --argjson ceiling "$ceiling" --arg tok "$tok" --arg name "$name" --argjson apiport "$PITHEAD_LOCAL_MINER_API_PORT" \
-        '{pools: [({url: $url, user: $name} + (if $pass != "" then {pass: $pass} else {} end))], hugepages_reserve_extra_mb: $reserve,
-          ACCESS_TOKEN: $tok, api: "enabled", api_port: $apiport, api_bind: "127.0.0.1"}
+    (umask 077 && tmp=$(mktemp "$dir/config.json.XXXXXX") && JQ_PASS="$secret" JQ_TOK="$tok" jq -n --arg url "127.0.0.1:$port" --argjson reserve "$(($(hugepages_decision_pages) * 2))" \
+        --argjson ceiling "$ceiling" --arg name "$name" --argjson apiport "$PITHEAD_LOCAL_MINER_API_PORT" \
+        'env.JQ_PASS as $pass | {pools: [({url: $url, user: $name} + (if $pass != "" then {pass: $pass} else {} end))], hugepages_reserve_extra_mb: $reserve,
+          ACCESS_TOKEN: env.JQ_TOK, api: "enabled", api_port: $apiport, api_bind: "127.0.0.1"}
          + (if $ceiling > 0 then {hugepages_pool_ceiling_mb: $ceiling} else {} end)' \
         >"$tmp" && mv -f "$tmp" "$dir/config.json") || return 1
     refresh_local_miner_endpoint

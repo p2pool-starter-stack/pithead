@@ -137,6 +137,24 @@ test("view, theme, chart range, averaging and hidden series survive reload", asy
   );
 });
 
+test("the header names its hashrate total live and shows the served figure in both themes", async ({
+  page,
+  ui,
+}) => {
+  ui.state.hashrate.total = "42.00 kH/s";
+  await ui.open();
+  for (const theme of ["Light", "Dark"]) {
+    await page
+      .getByRole("group", { name: "Theme", exact: true })
+      .getByRole("button", { name: theme, exact: true })
+      .click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme.toLowerCase());
+    const label = page.getByText("Total Hashrate (live)", { exact: true }).first();
+    await expect(label).toBeVisible();
+    await expect(label.locator("xpath=..")).toContainText("42.00 kH/s");
+  }
+});
+
 test("repeated refresh failures retain data, explain recovery, then clear on success", async ({
   page,
   ui,

@@ -180,7 +180,7 @@ install_lan_guard_unit() {
 provision_lan_guard_boot_unit() {
     tor_egress_boot_unit_applies || return 0
     local ipt docker unit_dir guard hold p c containers=()
-    ipt=$(command -v iptables) || return 1
+    ipt=$(system_binary iptables) || return 1
     docker=$(command -v docker) || return 1
     unit_dir=$(control_unit_dir)
     for p in "$@"; do

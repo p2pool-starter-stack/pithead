@@ -272,9 +272,13 @@ main() {
             run_scenario "$name" "$rest" </dev/null
         done < <(scenario_matrix)
     fi
-
-    local rig_control_ok=1
-    if [ "$RUN_RIGFORGE_CONTROL" = "1" ]; then
+    local rig_control_ok=1 gate_reason="the rigforge-control phase failed, so the rig is not back on its baseline"
+    if ! finish_scenario_stratum; then
+        rig_control_ok=0
+        gate_reason="the baseline stack and miner were not verified after the scenarios (#4371)"
+        [ "$RUN_RIGFORGE_CONTROL" = 1 ] && it_skip_phase rigforge-control "$gate_reason"
+        [ "$RUN_RIGFORGE" = 1 ] && it_skip_phase rigforge "$gate_reason"
+    elif [ "$RUN_RIGFORGE_CONTROL" = "1" ]; then
         run_rigforge_control || rig_control_ok=0
         [ "$rig_control_ok" = 1 ] && wait_borrow_rearm || rig_control_ok=0
     elif [ "$RUN_RIGFORGE" = "1" ]; then
@@ -285,9 +289,10 @@ main() {
     if [ "$rig_control_ok" != 1 ]; then
         for _gated in LIFECYCLE:lifecycle RESET_DASHBOARD:reset-dashboard ROTATE_SECRETS:rotate-secrets FAULTS:fault-injection AUTH_FAIL_CLOSED:auth-fail-closed SVC_RESTART:svc-restart HARDENING:hardening \
             XVB_ROUTING:xvb-routing ALERT_EGRESS:alert-egress MERGEMINE_SUBMIT:mergemine-submit \
-            MERGEMINE_LOCALNET:mergemine-localnet FAILOVER_VIEW:failover-view SUBNET:subnet; do
+            MERGEMINE_LOCALNET:mergemine-localnet FAILOVER_VIEW:failover-view SUBNET:subnet \
+            ROTATE_ONION:rotate-onion TARI_STRANDED:tari-stranded MONERO_STRANDED:monero-stranded; do
             local _flag="RUN_${_gated%%:*}"
-            [ "${!_flag}" = 1 ] && it_skip_phase "${_gated#*:}" "the rigforge-control phase failed, so the rig is not back on its baseline"
+            [ "${!_flag}" = 1 ] && it_skip_phase "${_gated#*:}" "$gate_reason"
         done
     fi
     if [ "$rig_control_ok" = 1 ] && [ "$RUN_LIFECYCLE" = "1" ]; then

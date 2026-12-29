@@ -35,17 +35,8 @@ out=$(run_sourced "$SANDBOX" render_quadlet_units "$SANDBOX/no-such.env" "$SANDB
 assert_contains "render-quadlet missing env errors" "$out" "env file not found"
 
 echo "== black-box: uninstall keeps every byte of data and prints the three-column inventory (#2379, #77 phase 1) =="
-# Self-provision a fully-rendered .env rather than relying on an earlier section's ambient one:
-# this used to inherit it for free from the dashboard-auth-lifecycle black-box, which ran
-# immediately before this section in the original file; that test now lives in
-# test-dashboard.sh (#1105 Phase 1), sourced far earlier, so a LATER config-validation case
-# (a rejected apply, whose own seed_env leaves .env at the bare pre-render baseline — no
-# *_DATA_DIR keys) was the last thing to touch .env by the time this section ran. stack_uninstall
-# greps .env for those keys with `pipefail` under `set -e`; zero matches makes that grep — not
-# uninstall's own logic — abort the whole script. Render a real, complete .env here so this
-# section proves uninstall's OWN behaviour instead of depending on a same-file predecessor.
 seed_env
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
+printf '{ "network":{"tor_egress_firewall":false}, "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$V/config.json"
 kept_dir="$V/"'kept $literal'
 jq --arg dir "$kept_dir" '.monero.data_dir = $dir' "$V/config.json" >"$V/config.json.tmp" && mv "$V/config.json.tmp" "$V/config.json"
 out="$(cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
