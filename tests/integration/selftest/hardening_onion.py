@@ -268,6 +268,13 @@ report(
     f"containers current {run['running_current']}, Caddy current {run['caddy_current']}",
 )
 
+run = drive(caddy_silent="1")
+report(
+    "C18 a Caddy that names no loaded configuration is unreadable, not unchanged",
+    verdicts(run, RUNNING) == ["fail"] and "unreadable at phase entry" in run["out"],
+    f"running configuration row {verdicts(run, RUNNING)}",
+)
+
 if args.selftest:
     pass
 elif args.results is None:

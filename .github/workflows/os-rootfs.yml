@@ -6,21 +6,19 @@ on:
       - develop
       - "release/**"
   pull_request:
-    paths:
-      - "os/**"
-      - ".github/workflows/os-rootfs.yml"
-      - ".config/trivyignore"
   schedule:
-    - cron: "0 6 * * 1" # Mondays 06:00 UTC, after ci.yml's 05:00 image sweep
+    - cron: "0 6 * * 1"
   workflow_dispatch:
 
-# Least privilege (#282): read-only, same as ci.yml.
 permissions:
   contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/develop') }}
+
+env:
+  TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2,public.ecr.aws/aquasecurity/trivy-db:2
 
 jobs:
   rootfs-image:
@@ -30,9 +28,24 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
+      - name: Decide whether this PR touches the rootfs inputs
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "build=true" >>"$GITHUB_OUTPUT"
+          elif git diff --name-only HEAD^1 HEAD | grep -Eq '^(os/|docker-compose\.yml$|VERSION$|lib/pithead/|scripts/build-pithead\.sh$|data/egress-map\.tsv$|pithead-completion\.bash$|config\.(reference|core-keys|minimal)\.json$|cosign\.pub$|build/(monero/bitmonero\.conf\.template|tari/|tari-wallet/)|\.github/workflows/os-rootfs\.yml$|\.github/actions/(install-trivy|retry-trivy-scan)/|\.config/trivyignore$)'; then
+            echo "build=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "build=false" >>"$GITHUB_OUTPUT"
+            echo "No rootfs input changed in this PR; the rootfs build and scan were skipped." >>"$GITHUB_STEP_SUMMARY"
+          fi
       - name: Check the appliance tree exists
         id: tree
+        if: steps.scope.outputs.build == 'true'
         env:
           EVENT: ${{ github.event_name }}
         run: |
@@ -95,3 +108,7 @@ jobs:
         with:
           image-ref: pithead-os-rootfs:ci
           trivyignores: .config/trivyignore
+      - name: Name the cure for a failed scan
+        if: failure() && steps.tree.outputs.present == 'true'
+        run: |
+          echo "A fixable HIGH/CRITICAL CVE is in the appliance rootfs. Cure: rebake the apt layer by bumping APT_INDEX_STAMP in os/rootfs/Dockerfile, or bump the pinned digest or version that carries it." >>"$GITHUB_STEP_SUMMARY"
