@@ -377,8 +377,10 @@ boot_progress_case() (
     restore_data_floor_after_fallback() { :; }
     timeout() { :; }
     gate_loop=$(sed -n '/^gate_wait_started=/,/^done$/p' "$ROOT/os/overlay/pithead-boot")
-    PITHEAD_BOOT_CONSOLES="${3:-$SANDBOX/boot-progress-vga} $SANDBOX/boot-progress-serial"
-    eval "$(sed -n '/^boot_console()/,/^}/p' "$ROOT/os/overlay/pithead-boot")"
+    unset PITHEAD_BOOT_CONSOLES
+    boot_console_src=$(sed -n '/^boot_console()/,/^}/p' "$ROOT/os/overlay/pithead-boot")
+    boot_console_src=${boot_console_src//\/dev\/tty1/${3:-$SANDBOX/boot-progress-vga}}
+    eval "${boot_console_src//\/dev\/ttyS0/$SANDBOX/boot-progress-serial}"
     eval "$gate_loop"
 )
 touch "$SANDBOX/boot-progress-vga" "$SANDBOX/boot-progress-serial"
