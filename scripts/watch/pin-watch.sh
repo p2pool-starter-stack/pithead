@@ -134,7 +134,7 @@ version_status() { # <pinned> <upstream> -> report classification
     esac
 }
 
-newer_tari_prereleases() { # <pinned tag> -> newer prerelease tags, one per line
+newer_tari_prereleases() {
     local LC_ALL=C tag order feed
     feed=$(gh api 'repos/tari-project/tari/releases?per_page=100' \
         --jq '.[] | select(.draft == false) | .tag_name' 2>/dev/null) || return 1
