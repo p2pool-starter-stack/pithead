@@ -82,6 +82,35 @@ EOF
         [ "$rc" -eq 1 ] || fail "a peak just past the $mib MiB limit must fail, got $rc"
         grep -Fq "past its $mib MiB budget" <<<"$out" || fail "a peak just past the limit must name $mib MiB"
     done
+
+    rc=0
+    out=$(
+        python3 -I - "$guard" "$label" 2>&1 <<'EOF'
+import os
+import runpy
+import sys
+import time
+
+guard, name = sys.argv[1], sys.argv[2]
+wait4 = os.wait4
+calls = []
+
+
+def exits_after_the_first_look(pid, options):
+    calls.append(pid)
+    if len(calls) > 1:
+        return wait4(pid, options)
+    os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+    time.sleep(1.1)
+    return 0, 0, None
+
+
+os.wait4 = exits_after_the_first_look
+sys.exit(runpy.run_path(guard)["main"](["1", name, "true"]))
+EOF
+    ) || rc=$?
+    [ "$rc" -eq 1 ] || fail "a file that exits as it passes the budget must fail, got $rc"
+    grep -Fq "lint-sh: $label held the pinned shellcheck past its 1 second budget" <<<"$out" || fail 'a file that exits as it passes the budget must be named'
 else
     printf 'selftest-shellcheck-budget: SKIP: no /proc here, so the memory limit is not checked\n'
 fi

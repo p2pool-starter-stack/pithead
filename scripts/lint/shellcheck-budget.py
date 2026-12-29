@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -27,15 +28,15 @@ def live_peak_kib(pid):
     return 0
 
 
-def stop(child):
-    child.terminate()
+def stop(pid):
+    os.kill(pid, signal.SIGTERM)
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
-        if os.wait4(child.pid, os.WNOHANG)[0]:
+        if os.wait4(pid, os.WNOHANG)[0]:
             return
         time.sleep(0.1)
-    child.kill()
-    os.wait4(child.pid, 0)
+    os.kill(pid, signal.SIGKILL)
+    os.wait4(pid, 0)
 
 
 def main(argv):
@@ -75,7 +76,7 @@ def main(argv):
         if limit is not None and live_peak_kib(child.pid) > limit:
             over = f"{memory} MiB"
         if over:
-            stop(child)
+            stop(child.pid)
             child.returncode = 1
             return past(over)
         time.sleep(0.1)
