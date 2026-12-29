@@ -99,7 +99,7 @@ cfo_sync_case() {
 cfo_boot_case() {
     local root="$1"
     mkdir -p "$root/boot" || return 1
-    printf '#!/bin/sh\nstat -L -c %%a /proc/self/fd/1\necho All expected services are up\n' >"$root/boot/pithead"
+    printf '#!/bin/sh\nstat -c %%a - <&1\necho All expected services are up\n' >"$root/boot/pithead"
     chmod 755 "$root/boot/pithead"
     (
         cd "$root/boot" || exit 1
