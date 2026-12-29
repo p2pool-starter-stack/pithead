@@ -101,5 +101,5 @@ validate_payout_keys() {
         [ -z "$explicit" ] || [ "$explicit" = "$TARI_SPEND_PUBLIC_KEY" ] ||
             error "tari.spend_public_key disagrees with tari.wallet_address. Leave it empty to derive the public spend key from the address."
     fi
-    [ "$_xtrace_was_on" -eq 1 ] && set -x
+    [ "$_xtrace_was_on" -eq 0 ] || set -x
 }

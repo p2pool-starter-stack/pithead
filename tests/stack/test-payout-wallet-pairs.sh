@@ -61,11 +61,29 @@ out="$(pair_apply)"
 assert_rc "both matching pairs apply with the Tari view key only" "$?" 0
 assert_eq "Tari spend key derived in the secret file" \
     "$(sed -n 's/^MINOTARI_WALLET_SPEND_KEY=//p' "$V/data/tari-wallet-secret.env")" "$PAYOUT_TARI_PUBLIC1"
+traced() { (cd "$V" && PATH="$V/bin:$PATH" bash -x ./pithead "$@" 2>&1); }
+assert_traced_private() {
+    local label="$1"
+    shift
+    xtrace_out="$(traced "$@")"
+    assert_rc "bash -x $label succeeds" "$?" 0
+    assert_not_contains "bash -x $label prints neither the first view key" "$xtrace_out" "$PAYOUT_VIEW1"
+    assert_not_contains "bash -x $label prints neither the second view key" "$xtrace_out" "$PAYOUT_VIEW2"
+}
 seed_env
 pair_config
-xtrace_out="$(cd "$V" && PATH="$V/bin:$PATH" bash -x ./pithead apply -y 2>&1)"
-assert_rc "bash -x apply succeeds with both view keys configured" "$?" 0
-assert_not_contains "bash -x apply prints neither configured view key" "$xtrace_out" "$PAYOUT_VIEW1"
+assert_traced_private "first apply of both view keys" apply -y
+assert_traced_private "unchanged apply" apply -y
+assert_traced_private "doctor" doctor
+jq --arg m "$PAYOUT_MONERO2" --arg t "$PAYOUT_TARI2" --arg k "$PAYOUT_VIEW2" \
+    '.monero.wallet_address=$m | .monero.view_key=$k | .tari.wallet_address=$t | .tari.view_key=$k' \
+    "$V/config.json" >"$V/candidate"
+mv "$V/candidate" "$V/config.json"
+assert_traced_private "apply --dry-run of changed view keys" apply --dry-run
+assert_contains "bash -x dry run still names the Monero key change" "$xtrace_out" "Payout confirmation view key CHANGED"
+assert_contains "bash -x dry run still names the Tari key change" "$xtrace_out" "Tari payout confirmation view key CHANGED"
+assert_traced_private "porcelain dry run of changed view keys" apply --dry-run --porcelain
+assert_traced_private "apply of changed view keys" apply -y
 xtrace_driver="$SANDBOX/payout-xtrace-driver.sh"
 cat >"$xtrace_driver" <<'DRIVER'
 #!/usr/bin/env bash

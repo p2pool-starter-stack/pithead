@@ -118,7 +118,7 @@ parse_and_validate_config() {
         esac
         TARI_PAYOUT_CONFIRM_ENABLED=true
     fi
-    [ "$_view_key_xtrace_was_on" -eq 1 ] && set -x
+    [ "$_view_key_xtrace_was_on" -eq 0 ] || set -x
 
     validate_payout_keys
 

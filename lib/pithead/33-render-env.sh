@@ -475,6 +475,6 @@ HOST_PORT=$(dotenv_render_value "$HOST_PORT")
 DEPLOYMENT_COMPLETED=$(dotenv_render_value "${DEPLOYMENT_COMPLETED:-false}")
 EOF
     )
-    [ "$_render_xtrace_was_on" -eq 1 ] && set -x
+    [ "$_render_xtrace_was_on" -eq 0 ] || set -x
     chmod 600 "$target"
 }
