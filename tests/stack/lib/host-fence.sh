@@ -71,13 +71,19 @@ host_fence_snapshot_units() {
     HOST_FENCE_UNIT_SUMS="$(host_fence_unit_hash)"
 }
 
+host_fence_changed_units() {
+    comm -3 <(printf '%s\n' "$1" | LC_ALL=C sort) <(printf '%s\n' "$2" | LC_ALL=C sort) |
+        awk 'NF {print $NF}' | LC_ALL=C sort -u | tr '\n' ' '
+}
+
 host_fence_final_check() {
-    local leaks
+    local leaks now
     leaks="$(host_fence_leaks | tr '\n' ' ')"
     if [ -z "$leaks" ]; then ok "the host firewall and systemctl stubs still lead PATH"; else bad "the host firewall and systemctl stubs still lead PATH" "resolved past the fence: $leaks"; fi
-    if [ "${HOST_FENCE_UNIT_SUMS+x}" = x ] && [ "$HOST_FENCE_UNIT_SUMS" = "$(host_fence_unit_hash)" ]; then
+    now="$(host_fence_unit_hash)"
+    if [ "${HOST_FENCE_UNIT_SUMS+x}" = x ] && [ "$HOST_FENCE_UNIT_SUMS" = "$now" ]; then
         ok "the live /etc/systemd/system/pithead* units are unchanged by the suite"
     else
-        bad "the live /etc/systemd/system/pithead* units are unchanged by the suite" "checksums differ from the start of the run"
+        bad "the live /etc/systemd/system/pithead* units are unchanged by the suite" "changed, added or removed since the start of the run: $(host_fence_changed_units "${HOST_FENCE_UNIT_SUMS:-}" "$now")"
     fi
 }

@@ -176,7 +176,10 @@ structurally cannot.
   config (`PITHEAD_AVAHI_CONF`). A privileged fragment passes `PITHEAD_UNIT_DIR` into its
   `sudo -n env` line, and `host_fence_final_check` compares the checksums of
   `/etc/systemd/system/pithead*` with the start of the run, so a fragment that reaches the live
-  unit directory fails the suite. A fixture whose path reaches `apply_tor_egress_firewall` stubs it too:
+  unit directory fails the suite and names each changed file. The shell block jobs and the
+  recovery-contracts shard in `shell.yml` run on a disposable runner where
+  `tests/stack/lib/live-install.sh` first plants `pithead*` units and starts containers with large logs,
+  then compares the unit checksums and the containers afterwards. A fixture whose path reaches `apply_tor_egress_firewall` stubs it too:
   the fenced `iptables -S` reads as an absent rule and warns.
   A test that genuinely needs a tool (Go 1.21 or newer for the raise-watch self-test) fails by
   naming it and its version, and the release preflight requires it; it never skips.

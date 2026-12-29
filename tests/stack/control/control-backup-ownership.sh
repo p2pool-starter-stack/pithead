@@ -81,7 +81,8 @@ esac
 exit 0
 EOS
     printf '#!/usr/bin/env bash\nexec "$@"\n' >"$XB/bin/sudo"
-    chmod +x "$XB/bin/docker" "$XB/bin/sudo"
+    printf '#!/usr/bin/env bash\nexit 0\n' | tee "$XB/bin/iptables" >"$XB/bin/systemctl"
+    chmod +x "$XB/bin/docker" "$XB/bin/sudo" "$XB/bin/iptables" "$XB/bin/systemctl"
     cat >"$XB/.env" <<'EOS'
 MONERO_ONION_ADDRESS=mona.onion
 TARI_ONION_ADDRESS=taria.onion

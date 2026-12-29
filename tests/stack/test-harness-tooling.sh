@@ -120,10 +120,11 @@ fence_verdict() {
         host_fence_snapshot_units
         "$@"
         host_fence_final_check
-    ) 2>&1 | grep -F 'units are unchanged by the suite'
+    ) 2>&1 | grep -A1 -F 'units are unchanged by the suite'
 }
 assert_contains "untouched units pass the fence" "$(fence_verdict true)" "✓"
 assert_contains "a rewritten unit fails the fence" "$(fence_verdict cp /dev/null "$fence_units/pithead-egress.service")" "✗"
+assert_contains "the failure names the rewritten unit" "$(printf 'again\n' >"$fence_units/pithead-egress.service" && fence_verdict cp /dev/null "$fence_units/pithead-egress.service")" "$fence_units/pithead-egress.service"
 assert_contains "a removed unit fails the fence" "$(fence_verdict rm "$fence_units/pithead-egress.service")" "✗"
 assert_contains "an added unit fails the fence" "$(fence_verdict touch "$fence_units/pithead-lan-guard.service")" "✗"
 unset fence_units
