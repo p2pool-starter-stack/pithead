@@ -84,6 +84,9 @@ class FakeGet:
         return False
 
 
+ANSWERED = {"api_ok": True, "adopted": False, "identity_change": False}
+
+
 class FakeSession:
     def __init__(self, response=None, exc=None):
         self._response = response
@@ -103,9 +106,8 @@ async def test_success_returns_payload_with_api_ok_and_single_call():
     session = FakeSession(response=FakeResponse(200, body))
     client = XMRigWorkerClient(session)
     result = await client.get_stats("10.0.0.1", "rig1")
-    assert result == {**body, "api_ok": True, "adopted": False, "identity_change": False}
-    assert len(session.calls) == 1
-    assert session.calls[0][0] == "http://10.0.0.1:8080/1/summary"
+    assert result == {**body, **ANSWERED, "endpoint": "10.0.0.1:8080"}
+    assert [url for url, _ in session.calls] == ["http://10.0.0.1:8080/1/summary"]
 
 
 async def test_default_auth_is_none_no_authorization_header():
@@ -252,8 +254,8 @@ async def test_real_miner_ip_is_probed(ip):
     session = FakeSession(response=FakeResponse(200, {"ok": True}))
     client = XMRigWorkerClient(session)
     result = await client.get_stats(ip, "rig")
-    assert result == {"ok": True, "api_ok": True, "adopted": False, "identity_change": False}
     host = ip.split(":")[0]
+    assert result == {"ok": True, **ANSWERED, "endpoint": f"{host}:8080"}
     assert session.calls[0][0] == f"http://{host}:8080/1/summary"
 
 
@@ -379,12 +381,10 @@ async def test_control_token_never_sent_when_ip_fails_the_guard(monkeypatch):
 
 
 async def test_operator_host_is_probed_even_when_ip_is_unusable(monkeypatch):
-    # A NAT'd rig can surface with an unusable connecting address; the operator-set host is the
-    # probe target regardless — it comes from config.json, never from the miner (#122).
     _with_overrides(monkeypatch, [_read_override("192.168.7.9", "s3cr3t")])
     session = FakeSession(response=FakeResponse(200, {"ok": True}))
     result = await XMRigWorkerClient(session).get_stats("", "rig1")
-    assert result == {"ok": True, "api_ok": True, "adopted": True, "identity_change": False}
+    assert result == {"ok": True, **ANSWERED, "adopted": True, "endpoint": "192.168.7.9:8080"}
     url, headers = session.calls[0]
     assert url == "http://192.168.7.9:8080/1/summary"
     assert headers["Authorization"] == "Bearer s3cr3t"
