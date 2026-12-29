@@ -58,6 +58,7 @@ set -uo pipefail
 for slice in $SOURCES; do source "$ROOT/lib/pithead/$slice"; done
 command_not_found_handle() { echo "MISSING-COMMAND: $1" >&2; return 127; }
 OS_TYPE=Linux
+PITHEAD_LOCK_TIMEOUT=30
 TOR_EGRESS_BOOT_UNIT=pithead-egress.service
 EGRESS_CHECK_TIMER=pithead-egress.timer
 EGRESS_CHECK_SERVICE=pithead-egress-check.service
@@ -202,7 +203,7 @@ class SystemdRemovalTest(unittest.TestCase):
         return result
 
     def unit_files(self):
-        return sorted(p.name for p in (self.box / "units").iterdir())
+        return sorted(p.name for p in (self.box / "units").iterdir() if p.suffix != ".lock")
 
     def state(self, name):
         return (self.box / (name + ".state")).read_text().strip()
