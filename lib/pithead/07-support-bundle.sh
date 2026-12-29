@@ -39,22 +39,6 @@ TOR_EGRESS_FIREWALL WALLET_RPC_USERNAME XMRIG_API_AUTH XMRIG_API_PORT XVB_DONATI
 XVB_ENABLED XVB_POOL_URL XVB_TOR_ENABLED
 DONATION_ENABLED DONATION_PERCENT DONATION_TOR_ENABLED"
 
-# Everything not in PITHEAD_ENV_SURVIVOR_KEYS is redacted — credentials, wallet and view keys,
-# onion identity, capability URLs and the handful of addressing fields the ruling classified as
-# topology rather than structure (MONERO_NODE_HOST, MONERO_RPC_URL, TARI_GRPC_ADDRESS, HOST_IP).
-#
-# The allowlist also governs which LINES are read (#2414), and every ambiguity fails closed. A
-# hand-edited .env keeps the previous value commented out above the live one, so an assignment
-# behind `#`, indentation, `export` or spaces around `=` is classified like a live one: the prefix
-# and key stay, the value goes. A survivor keeps its value up to the first unquoted `#`, which
-# becomes `# [redacted]`; a survivor value that opens a quote it never closes, or holds any `=`
-# (a second `KEY=` joined by any separator, or none), is redacted. A comment that is not an
-# assignment keeps its prose, but every `KEY=` inside it that is not a survivor with an `=`-free
-# value loses the rest of the line. Any other line is redacted whole, since it cannot
-# be classified. Plain `[ \t]` rather than `[[:space:]]`: older mawk has no POSIX classes.
-# The Tari explorer URL (#2464) may carry a token, so the bundle's config masks it on top of the
-# control channel's masked copy. Only here: in CONTROL_SECRET_PATHS the commit gate would read the
-# mask as an edit to TARI_EXPLORER_URL and refuse unrelated dashboard changes (KVM job 1397).
 bundle_mask_config() { jq 'if (.tari.explorer_url // "") != "" then .tari.explorer_url = {"__secret__": true} else . end'; }
 
 bundle_redact_env() {

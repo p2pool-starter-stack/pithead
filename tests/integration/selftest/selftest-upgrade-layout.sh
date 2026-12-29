@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# The image-upgrade gate's post-upgrade comparisons (#2057, job 158 on a832bc1d): signed pins and
-# inspected refs compare by name and digest, and a baseline whose data lives inside its own
-# version dir is refused before the stack stops.
 set -euo pipefail
 
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

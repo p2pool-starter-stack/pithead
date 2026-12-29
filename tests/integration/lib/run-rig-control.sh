@@ -276,9 +276,6 @@ print(json.dumps({"full": repr(name), "token": repr(token(name)), "host": host,
         assert_eq "control result retention requires CONTROL_DIR (#1990)" \
             "$([ -n "$cdir" ] && echo true || echo false)" "true"
     fi
-    # Direct rc, not `$(wait_status_ok && echo true || echo false)`: wait_for's own it_step
-    # progress line ("→ waiting for…") goes to stdout, so that form's captured "got" was never
-    # true/false, it was the progress line — a real 60s job 577 failure on read, not on health.
     wait_status_ok 240
     assert_rc "stack still healthy after repeated control actions and retention pruning (#1990)" "$?" "0"
 

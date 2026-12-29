@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Self-test e2e.sh's --harness-arg (#2179): bench-ci#46 forwards one hand-picked run.sh phase this
-# way. Standalone, same reasoning as selftest-e2e-phases.sh — kept off selftest-e2e-phases.sh's own
-# file-budget ceiling. Run directly, or via `make test-integration-selftest`. No server, no bench.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -66,7 +63,7 @@ phase_list_of() { # <launch-cmd> -> the phase list run.sh was launched with
     printf '%s\n' "$1" | sed -n 's/.*\.e2e-run\.sh[^ ]* [^ ]* [^ ]* [^ ]* [^ ]* [^ ]* [^ ]* [^ ]* \(.*\) >\/dev\/null.*/\1/p'
 }
 
-echo "== hand-picked phases replace the preset, keeping its setup (#2179, bench-ci#878) =="
+echo "== hand-picked phases replace the preset, keeping its setup (#2179) =="
 BASE="$(phase_list_of "$(launch_of "")")"
 WITH_ARG="$(phase_list_of "$(launch_of " --hardening")")"
 assert_eq "targeted's own phases are unaffected by an empty HARNESS_PHASE_ARGS" \

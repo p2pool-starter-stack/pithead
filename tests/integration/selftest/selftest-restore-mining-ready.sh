@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-#
-# The restore proof must not grade P2Pool and xmrig-proxy before the re-armed sync gate has started
-# them again (#3152; bench-ci#1277, #1298). Drives the shipped wait and the shipped restore_all.
-# No ssh, no bench, no container runtime.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -171,11 +171,6 @@ _phase_provision_initial_body() {
         return 1
         ;;
     esac
-    # dashboard and caddy start before monerod and tari, which wait for tor's healthcheck. The
-    # wizard's `up` holds the mutation lock until tor is healthy (#1945). In job 944 the control
-    # legs below began while that `up` was still waiting, then read the wizard it reopened when
-    # tor went unhealthy (#2648). Nothing below runs until provisioning has finished, and a
-    # `failed` unit counts as settled but not as provisioned (#2725).
     if provisioning_settled 900 && ! provisioning_setup_failed; then
         ok "provisioning finished before the day-two legs ($(provisioning_state))"
     else
@@ -359,14 +354,6 @@ _phase_provision_initial_body() {
         if [[ "$miner_toggle_out" == *"local-miner: $miner_toggle_marker"* ]]; then ok "$miner_toggle_marker (#3090)"; else bad "$miner_toggle_marker (#3090)"; fi
     done
 
-    # Runs LAST, after the fresh-chain sync-gate checks above (#2333): its own local-node login
-    # edits are quick, but its remote-node round trip recreates monerod/tari and can poll up to 10
-    # minutes for the Tari chain_id proof. Placed any earlier, that wall-clock cost — not a bug in
-    # the round trip itself — risks the local chain (KVM's pruned scenario data) catching up before
-    # the sync-gate-hold checks above run, so they'd stop finding the "still syncing" hold they
-    # exist to prove (job 1044/1113/1172/1173: the checks above went red only once this leg's own
-    # round trip completed and consumed several extra minutes before them).
-    # Exercise the fixed read-only collector without opening a soak on this disposable guest.
     local soak_dir soak_rc=0 soak_today
     soak_dir=$(mktemp -d) || {
         bad "soak probe scratch directory unavailable (#3188)"

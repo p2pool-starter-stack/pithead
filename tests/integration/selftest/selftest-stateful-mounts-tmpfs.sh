@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# stateful_mounts excludes tmpfs (#2057, job 1181): xmrig-proxy's /home/ubuntu is RW and shares
-# its destination with p2pool's real bind mount, but a tmpfs has no host Source to snapshot —
-# capture_state_snapshots requires an absolute Source for every row, so an included tmpfs row
-# failed "quiesced writable state captured in private CoW snapshots" for a mount that was never
-# live state. Docker is unavailable in this worktree (this Mac runs no Docker), so this proves the
-# filter's semantics against fixture `docker inspect` JSON via jq directly, and guards the live
-# function's source for the one exclusion clause that makes it correct.
 set -euo pipefail
 
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

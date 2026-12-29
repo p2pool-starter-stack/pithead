@@ -44,7 +44,6 @@ _run_lifecycle() {
             up_rc=$?
             lifecycle_gate_sample after-image-up
             assert_rc "up on a source checkout succeeds with a pinned image missing (#2654)" "$up_rc" "0"
-            # The failing pull or up names its cause; job 1280 lost it to /dev/null (#2755).
             [ "$up_rc" -eq 0 ] || printf '%s\n' "$up_out" | tail -n 15 | redact | sed 's/^/        /'
             [ "$up_rc" -eq 0 ] || capture_artifacts "lifecycle-up" "$OUT_DIR"
             rx "docker image inspect $(quote_arg "$proxy_ref")" >/dev/null 2>&1
@@ -250,12 +249,6 @@ kept_chain_files_snippet() { # <path>...
     for p in "$@"; do paths="$paths $(quote_arg "$p")"; done
     printf '%s' "set -o pipefail; ${KEPT_SNAPSHOT_SUDO-sudo -n} find -H$paths -type f -name '*.mdb' -exec stat -c '%i %.9W %n' {} + | LC_ALL=C sort"
 }
-# uninstall -> setup round trip (#2379): uninstall removes the named volumes and every derived
-# path, keeps every *_DATA_DIR, config.json and backups/ byte-identical, and a setup after it
-# re-provisions from what was kept (and the harness's own secrets). The stack is stopped before
-# the first snapshot: a running monerod writes its LMDB, log and peer state continuously, and
-# shutdown flushes them, so a live snapshot can never match (job 680). Stopped, the daemons write
-# nothing; uninstall must change zero bytes of kept data. The stack is brought back up afterward.
 run_uninstall_round_trip() {
     local fails_before="$IT_FAIL" key p kept=() derived=() snippet before after out rc onion_before big_before big_after
     it_step "pithead uninstall keeps every byte of data, then setup re-provisions from it…"

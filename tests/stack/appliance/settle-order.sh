@@ -1,13 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Tier-1 structure pins for #2661: every tests/os phase that lists the stack after a boot, reset or
-# slot swap waits on provisioning_settled before its day-two legs. The provision phase and its
-# reboot leg are pinned by ordering: the provision phase here, its reboot leg in
-# test-appliance-boot-verdicts.sh, which sources this file.
-# dashboard and caddy run while the wizard's `up` still waits on tor's healthcheck, so the podman ps
-# row alone let job 944's control legs race an unfinished provisioning. Mutation runs: move or drop
-# the provisioning_settled call, negate it, drop the #2725 failed-setup guard, or move the `return 1`
-# out of its else branch -> red.
 echo "== structure: the provision phase settles provisioning before its day-two legs (#2648) =="
 PI_ORDER=$(awk '
     /ok "stack containers are running/ { up = NR }

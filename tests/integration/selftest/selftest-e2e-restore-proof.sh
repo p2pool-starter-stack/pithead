@@ -149,8 +149,6 @@ assert_eq "a failed cd fails the restore and executes nothing" "$(grouping_probe
 
 assert_contains "restore calls recreation after upgrade" "$RESTORE_SRC" "recreate_test_checkout_containers"
 
-# Job 1677: upgrade starts p2pool, then the dashboard's sync gate stops it while the
-# restored nodes show loading/loading. The proof must run only after the gate releases.
 ALL_LOG="$(mktemp)"
 ALL_LOG="$ALL_LOG" drive_restore yes >/dev/null
 assert_eq "restore waits for chain sync before service health and identity proof" \

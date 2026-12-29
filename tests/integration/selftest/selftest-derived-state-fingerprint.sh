@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# derived_state_fingerprint (#2057): a stack directory whose CLI predates control_unit_dir still
-# fingerprints, instead of aborting under set -e (job 1152: v1.20.0 has no control_unit_dir).
 set -euo pipefail
 
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

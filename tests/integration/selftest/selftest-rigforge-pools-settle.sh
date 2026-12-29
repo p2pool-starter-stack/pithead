@@ -1,17 +1,4 @@
 #!/usr/bin/env bash
-#
-# Self-test for the #1002b pools leg's settle (#2407), driven as pure functions against stubs — no
-# rig, no server, no docker.
-#
-# RigForge answers a worker-apply "accepted" and applies async (#344/#1309). The pools leg asserted
-# `applied` straight off the dial and red a working rig on the bench (tier4-e2e job 563), a latent
-# bug no self-test saw: selftest-rigforge-writable-keys.sh drives this leg for its gate and its
-# restore source, but stubs wait_for to succeed and never counts the leg's verdicts. Here every case
-# runs the REAL predicates through a one-shot wait_for, so a settle wired to `true`, or no settle at
-# all, cannot pass. The same drives decide the #1379 restore ledger, so its retire rule is pinned
-# here too: an entry kept or retired on the wrong verdict passes every assertion on the leg's rows.
-# Its own file because that one sits at its file-budget ceiling.
-#
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

@@ -200,8 +200,6 @@ run_monero_stranded() {
     # A green verdict is not proof of peers: a fresh monerod reads green for its first 10 minutes at 0.
     if ! wait_for 900 10 "monerod holding outgoing peers before the fault" _pred_monero_has_peers_sampled; then
         monero_peer_wait_diagnostics
-        # Nothing to strand: the box's own Tor-only monerod holds no outgoing peer (job 1803 saw it at
-        # 0 for 25 minutes after a recreate). Not this leg's failure, and never a pass.
         it_skip_leg "monero-stranded: strand a monerod that holds peers" "monerod had no outgoing peer for 15 minutes before any fault: $(monero_strand_state)" "missing"
         monero_restore_config
         return

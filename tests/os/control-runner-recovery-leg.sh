@@ -1,20 +1,4 @@
 # shellcheck shell=bash
-#
-# Deterministic reproduction of #2219 (sourced by tests/os/run.sh; drives its own --self-test).
-#
-# Job 186 hit the control-runner reboot-wedge by accident: DEPLOYMENT_COMPLETED read false for one
-# request already queued during a legitimate transient window, and — pre-fix — a failed
-# control-run-pending never got another try (systemd's default start-limit tripped and nothing ever
-# reset it short of a reboot). That race is timing-dependent: re-running the same battery (job 223)
-# never landed on it at all. This leg forces the identical shape on purpose — flip
-# DEPLOYMENT_COMPLETED false under the live guest, queue one preview request against it, flip it
-# back — so the retry-and-recover behaviour has tier-4 coverage that does not depend on catching the
-# real race in flight.
-#
-# Verified against the GUEST's own `systemctl show -p NRestarts`, not only the HTTP result: a
-# request that eventually completes could otherwise be explained by something other than the unit
-# actually retrying (a stale poll, an unrelated second trigger). NRestarts only climbs on an
-# systemd-scheduled Restart=, which is exactly the mechanism #2219 added.
 GUEST_ENV=/data/pithead/.env
 _control_recovery_nrestarts() { _ssh "systemctl show -p NRestarts --value pithead-control.service" 2>/dev/null | tr -d '\r\n'; }
 _control_recovery_status() { dashboard_curl -sSk -m 8 "https://$ip/api/control/result?id=$1" 2>/dev/null | jq -r '.status // "pending"' 2>/dev/null; }

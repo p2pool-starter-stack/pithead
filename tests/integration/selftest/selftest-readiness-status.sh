@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# The readiness row `stack is healthy (pithead status)` waits for health to settle and, when it
-# never does, names the unhealthy service (#2656). Job 949 failed the one-shot read where 973
-# passed at the same commit, and the discarded output left no container to blame.
-#
-# The shipped assert_release_readiness runs against a stubbed box on a fake clock: `sleep` moves
-# the clock, and the stubbed `pithead status` turns healthy once the clock reaches HEALTHY_AT.
-# The real wait_for, it_fail and redact from lib.sh are used.
-#
-# Proven able to fail: with the row reverted to the one-shot `pithead status >/dev/null 2>&1` plus
-# `assert_rc`, 8 rows go red (the settles-after-60s rows, the bound, the detail rows and the
-# redaction row); with status_verdict_lines reduced to plain `redact`, 3 go red (colour, the
-# leak row, and the empty-output row); without its `redact`, the two address rows go red.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

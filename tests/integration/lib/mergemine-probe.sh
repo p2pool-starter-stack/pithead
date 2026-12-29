@@ -88,14 +88,6 @@ mm_roundtrip_verdict() {
     return 1
 }
 
-# The container's start time as a `--since` bound both engines' `compose logs` accept (#2326).
-# Docker renders `.State.StartedAt` as RFC 3339 (`2026-09-20T05:54:04.957178532Z`) and passes
-# through untouched. podman, the appliance's engine behind the podman-docker shim, renders it as
-# Go's time.String() (`2026-09-20 05:54:04.957178532 +0000 UTC`), which docker-compose's client
-# refuses before it sends any request. That refusal went to the `grep` below with the log, so the
-# capture came back empty and every appliance run read "absent": job 69@90f47ed631's guest journal
-# shows podman's API receiving no `/logs` request at all while the leg ran. Rewritten here to
-# RFC 3339 with its offset, so the bound names the same instant on both engines.
 mm_started() {
     local started
     started="$(rx "timeout ${MM_LOG_READ_TIMEOUT} docker inspect p2pool --format '{{.State.StartedAt}}'" 2>/dev/null)" || return 1

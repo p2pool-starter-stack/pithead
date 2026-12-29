@@ -236,13 +236,6 @@ phase_crossupdate() {
     [ "$donate_min" = "0" ] && ok "the workspace miner carries the zero donate minimum (.rigforge-donate-min 0)" ||
         bad "the workspace miner's .rigforge-donate-min is '${donate_min:-none}', expected 0"
 
-    # Deterministic, not a 360s HTTP poll (#2056 review, round 3): job 360 spent its whole marker
-    # budget getting "nothing" back from /static/os-test-marker.txt while the dashboard was
-    # provably serving authenticated requests one second later — the static-file route through
-    # Caddy/TLS was the wrong instrument for what this actually needs to prove, which is whether
-    # `pithead-boot`'s loader-then-`up` sequence (11-baked-images.sh: "'up' recreates on the
-    # image-id change") really recreated the container. Ask podman directly, the same
-    # runtime-over-archive preference the restore leg's verdict already uses.
     local running_img baked_img tagged_img
     # The reference is what the CANDIDATE SLOT SHIPS, never what happens to sit in podman's store
     # (#2056 review): reading the "loaded" id back out of `podman images` compares the container

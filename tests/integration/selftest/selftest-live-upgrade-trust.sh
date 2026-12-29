@@ -14,7 +14,7 @@ mixed_registry=${same_registry/registry.test\/pithead-dashboard/two.test\/pithea
 [ "$(first_party_registry "$same_registry")" = registry.test ]
 ! first_party_registry "$mixed_registry" >/dev/null || exit 1
 
-echo "== first_party_registry tolerates a container engine reporting tag@digest as a bare digest (job 1142) =="
+echo "== first_party_registry tolerates a container engine reporting tag@digest as a bare digest =="
 digest_only=$'tor registry.test/pithead-tor@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ndashboard registry.test/pithead-dashboard@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
 [ "$(first_party_registry "$digest_only")" = registry.test ]
 mixed_tagging=$'tor registry.test/pithead-tor@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ndashboard registry.test/pithead-dashboard:v2@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'

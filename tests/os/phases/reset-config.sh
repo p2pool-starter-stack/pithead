@@ -227,10 +227,6 @@ CR_PROBES
     else
         bad "the onion address did not survive config-reset (before: $onion_before, after: ${onion_after:-none})"
     fi
-    # The same 300 s ceiling the baseline read above gets, and for the same reason: monerod is
-    # the largest image and the last container to answer, so a tighter bound reports "after:
-    # unreadable" for a node that was merely still starting. The structurally identical M10.3
-    # read in provision-power-cut.sh did exactly that on jobs 713 and 715.
     cr_height_deadline=$(($(date +%s) + 300))
     while [ "$(date +%s)" -lt "$cr_height_deadline" ]; do
         cr_height_after=$(_monerod_height)
