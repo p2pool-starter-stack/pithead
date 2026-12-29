@@ -451,7 +451,10 @@ cuts a live P2Pool's peers.
 `tests/os/netwatch-window.sh` wraps the battery's passive netwatch capture windows (#4196) around first boot
 and reboot, the update cycle, one hour of mining per role and both set-up-again legs; the recorder runs on
 the KVM host at the virbr0 vantage and the `tests/netwatch/` classifier's verdict lands as a non-required
-row, so a silent or dead capture reads as a failure without ever gating a phase. A phase that returns
+row, so a silent or dead capture reads as a failure without ever gating a phase. A window with an
+unexpected flow also prints one line per flow that survives the bench log's address redaction, with
+`dst-host: www.debian.org` on a flow to one of that name's IPv4 addresses as the KVM host resolves it,
+and one line counting the guest setup journals' `htpdate` time sets, which attributes no flow. A phase that returns
 before its window closes leaves nothing running: the run's `cleanup` calls `netwatch_window_abort`, which
 tears the recorder container down and prints a red row for the unclosed window.
 The opt-in KVM `monerod-redial` phase streams `monerod-redial-guest.sh` into a guest to prove the dashboard's

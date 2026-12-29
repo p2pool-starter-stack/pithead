@@ -24,11 +24,19 @@ it_skip_leg() {
 }
 _ssh() {
     case "${1:-}" in
-    *journalctl*) printf 'Set time: 2026-01-01 00:00:01\nSet time: 2026-01-01 00:00:02\nSet time: 2026-01-01 00:00:03\nSet time: 2026-01-01 00:00:04\n' ;;
+    *journalctl*)
+        [ "${JOURNAL_DOWN:-0}" = 1 ] && return 255
+        printf 'Set time: 2026-01-01 00:00:01\nSet time: 2026-01-01 00:00:02\nSet time: 2026-01-01 00:00:03\nSet time: 2026-01-01 00:00:04\n'
+        ;;
     *) cat "$work/ssh-out" 2>/dev/null ;;
     esac
 }
-getent() { printf '203.0.113.7 www.debian.org\n'; }
+getent() {
+    case "$1" in
+    ahostsv4) printf '203.0.113.7     %s\n' 'STREAM www.debian.org' DGRAM RAW ;;
+    *) printf '2001:db8::7     www.debian.org\n' ;;
+    esac
+}
 plain() { sed $'s/\033\\[[0-9;]*m//g'; }
 ip=192.168.122.99
 SCRIPT_DIR="$HERE"
@@ -78,7 +86,7 @@ verify)
         exit 2
         ;;
     unexpected)
-        printf 'netwatch: 3 unique flows observed\nnetwatch: 1 UNEXPECTED flow(s):\n  tcp 192.168.122.99 -> 203.0.113.7:80  x18  [CLEARNET-PLAINTEXT-HTTP-egress]\n'
+        printf 'netwatch: 3 unique flows observed\nnetwatch: 1 UNEXPECTED flow(s):\n  tcp 192.168.122.99 -> 203.0.113.7:80  x18  [CLEARNET-PLAINTEXT-HTTP-egress]\n  tcp 192.168.122.99 -> 198.51.100.9:80  x1  [CLEARNET-PLAINTEXT-HTTP-egress]\n'
         exit 1
         ;;
     dead)
@@ -121,9 +129,21 @@ grep -qx 'NW_BOX_IP=192.168.122.99' "$meta" && ok "stop recorded the live guest 
 export NW_STUB_VERIFY=unexpected
 out=$(netwatch_window_start "u" 2>&1 && netwatch_window_stop "u" 2>&1 | plain)
 case "$out" in *"✗ netwatch u (non-required leg, #4988): 1 unexpected flow(s) among 3 recorded"*) ok ;; *) bad "the unexpected-flow window row is wrong: $out" ;; esac
-case "$out" in *"netwatch unexpected: tcp src 192.168.122.99 dst 203.0.113.7 port 80 events 18 [CLEARNET-PLAINTEXT-HTTP-egress] dst-host: www.debian.org htpdate: 4 firstboot journal run(s) in window"*) ok ;; *) bad "the unexpected-flow summary lost the flow's protocol, port, event count, destination host or htpdate evidence: $out" ;; esac
 redacted=$(printf '%s\n' "$out" | sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/<ipv4>/g')
-case "$redacted" in *"netwatch unexpected: tcp src <ipv4> dst <ipv4> port 80 events 18 [CLEARNET-PLAINTEXT-HTTP-egress] dst-host: www.debian.org htpdate: 4 firstboot journal run(s) in window"*) ok ;; *) bad "the unexpected-flow summary does not name the flow after address redaction: $redacted" ;; esac
+flow='netwatch unexpected: tcp src <ipv4> dst <ipv4> port 80'
+grep -qxF "     $flow events 18 [CLEARNET-PLAINTEXT-HTTP-egress] dst-host: www.debian.org" <<<"$redacted" && ok "a flow to the clock-check host is still named after address redaction" ||
+    bad "the matched flow is not named after address redaction: $redacted"
+grep -qxF "     $flow events 1 [CLEARNET-PLAINTEXT-HTTP-egress]" <<<"$redacted" && ok "a flow to another destination is attributed to nothing" ||
+    bad "the unmatched flow was labelled or lost: $redacted"
+context="     netwatch context: 4 htpdate 'Set time:' line(s) in the guest setup journals in this window (attributes no flow)"
+[ "$(grep -cxF "$context" <<<"$out")" = 1 ] && ok "the htpdate runs are reported once, as window context" ||
+    bad "the htpdate window context is missing or repeated: $out"
+out=$(
+    JOURNAL_DOWN=1
+    netwatch_window_start "j" 2>&1 && netwatch_window_stop "j" 2>&1 | plain
+)
+grep -qxF '     netwatch context: guest setup journals not read, htpdate runs in this window unknown' <<<"$out" && ok "a failed journal read says so" ||
+    bad "a failed journal read was not reported as unread: $out"
 export NW_STUB_VERIFY=dead
 out=$(netwatch_window_start "d" 2>&1 && netwatch_window_stop "d" 2>&1 | plain)
 case "$out" in *"DEAD CAPTURE — no flows at all were recorded"*) ok ;; *) bad "the dead-capture window row is wrong: $out" ;; esac
