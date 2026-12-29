@@ -66,9 +66,12 @@ class TestCachedHealth:
     async def test_a_caller_mutating_its_result_leaves_the_cache_intact(self):
         session = _session(_tor_sweep("healthy"))
         with patch.object(containers.aiohttp, "ClientSession", return_value=_AsyncCM(session)):
-            await containers.get_cached_container_health()
-            (await containers.get_cached_container_health())["tor"]["health"] = "unhealthy"
+            for _ in ("miss", "hit"):
+                state = (await containers.get_cached_container_health())["tor"]
+                assert state["health"] == "healthy"
+                state["health"] = "unhealthy"
             assert (await containers.get_cached_container_health())["tor"]["health"] == "healthy"
+        assert session.get.call_count == len(containers.MONITORED_CONTAINERS)
 
     async def test_failed_sweep_propagates_and_next_call_refetches(self):
         calls = []
@@ -116,6 +119,13 @@ class TestFreshHealth:
             assert (await containers.get_container_health())["tor"]["health"] == "unhealthy"
             assert (await containers.get_cached_container_health())["tor"]["health"] == "unhealthy"
         assert session.get.call_count == 2 * len(containers.MONITORED_CONTAINERS)
+
+    async def test_a_caller_mutating_a_fresh_result_leaves_the_cache_intact(self):
+        session = _session(_tor_sweep("healthy"))
+        with patch.object(containers.aiohttp, "ClientSession", return_value=_AsyncCM(session)):
+            (await containers.get_container_health())["tor"]["health"] = "unhealthy"
+            assert (await containers.get_cached_container_health())["tor"]["health"] == "healthy"
+        assert session.get.call_count == len(containers.MONITORED_CONTAINERS)
 
     async def test_an_older_sweep_finishing_late_never_replaces_a_newer_result(self):
         fetch = _ScriptedFetch()
