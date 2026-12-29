@@ -15,6 +15,25 @@ trap 'rm -rf "$work"' EXIT
 _xvb_selftest_clock "$work/clock"
 XVB_SHORT_STATE_TIMEOUT=4 XVB_PROXY_READY_TIMEOUT=4 XVB_ACTUATE_TIMEOUT=4 XVB_SHORT_ROUTE_TIMEOUT=6
 
+XVB_FIXTURE_WORK="$work" XVB_FIXTURE_SECRET='fixture-proxy-secret-0123456789abcdef' XVB_FIXTURE_OFF="$_XVB_SHORT_OFF" export XVB_FIXTURE_WORK XVB_FIXTURE_SECRET XVB_FIXTURE_OFF
+mkdir -p "$work/guest" "$work/bin"
+printf 'DASHBOARD_PROXY_SECRET=%s\n' "$XVB_FIXTURE_SECRET" >"$work/guest/.env"
+cat >"$work/bin/curl" <<'SHIM'
+#!/usr/bin/env bash
+case "$*" in *"$XVB_FIXTURE_SECRET"*) exit 99 ;; esac
+[ "$*" = '-fsS --max-time 10 --header @- http://127.0.0.1:8000/api/state' ] || exit 2
+[ "$(cat)" = "X-Pithead-Proxy-Secret: $XVB_FIXTURE_SECRET" ] || exit 22
+if [ "$(cat "$XVB_FIXTURE_WORK/xvb")" = on ]; then
+    printf '{"hashrate":{"mode_name":"XVB","xvb_fail_count":%s}}' "${FAILS:-0}"
+else
+    printf '{"hashrate":{"mode_name":"%s","xvb_fail_count":0}}' "${BASE:-$XVB_FIXTURE_OFF}"
+fi
+SHIM
+chmod +x "$work/bin/curl"
+_ssh() {
+    PATH="$work/bin:$PATH" bash -c "${1//\/data\/pithead/$work/guest}"
+}
+
 ok() { printf x >>"$work/pass"; }
 bad() { printf x >>"$work/fail"; }
 info() { :; }
@@ -43,14 +62,6 @@ _xvb_guest_python() {
     printf '%s' "$n" >"$work/reads"
     if [ "$n" -le "${LATE:-0}" ]; then printf '%s' "${EARLY_ROUTE:-}"; else printf '%s' "$ROUTE"; fi
 }
-_xvb_short_state() {
-    if [ "$(cat "$work/xvb")" = on ]; then
-        printf 'XVB\t%s\n' "${FAILS:-0}"
-    else
-        printf '%s\t0\n' "${BASE:-$_XVB_SHORT_OFF}"
-    fi
-}
-
 good_route='{"xvb_url":"x.example:4247","donor":"fixturew","pools":[{"url":"x.example:4247","user":"fixturew","enabled":true,"tor":true},{"url":"p2pool:3333","user":"fixturewalletaddress0123456789","enabled":false,"tor":false}]}'
 
 case_run() {
@@ -92,5 +103,18 @@ for broken in \
     ROUTE="$broken"
     case_run "a wrong live route is red and restored: ${broken:-empty}" 3 1 0 1 1
 done
+
+printf off >"$work/xvb"
+[ "$(_xvb_short_state)" = "$_XVB_SHORT_OFF"$'\t'"0" ] || {
+    printf 'selftest-xvb-short-leg: FAIL the real read did not return the off state with the proxy secret\n' >&2; exit 1
+}
+printf 'OTHER=1\n' >"$work/guest/.env"
+[ -z "$(_xvb_short_state)" ] || {
+    printf 'selftest-xvb-short-leg: FAIL the real read returned state without the proxy secret in .env\n' >&2; exit 1
+}
+printf 'DASHBOARD_PROXY_SECRET=%s\n' "$XVB_FIXTURE_SECRET" >"$work/guest/.env"
+[ "$(_xvb_short_state)" = "$_XVB_SHORT_OFF"$'\t'"0" ] || {
+    printf 'selftest-xvb-short-leg: FAIL the real read did not recover once the proxy secret was restored\n' >&2; exit 1
+}
 
 echo 'selftest-xvb-short-leg: PASS'
