@@ -93,6 +93,10 @@ report() {
         esac
         commit="$(arg "${prefix}_COMMIT")"
         raises="$(arg "${prefix}_GO_RAISES")"
+        if grep -qx "ARG ${prefix}_GO_RAISES=\"\"" "$DOCKERFILE"; then
+            rows+="| $lane | none | no raise declared |"$'\n'
+            continue
+        fi
         read -r -a raise_args <<<"$raises"
         if [ -z "$commit" ] || ((${#raise_args[@]} == 0)) || ! output=$(measure_project "$repo" "$commit" "${raise_args[@]}"); then
             rows+="| $lane | — | **UNCHECKED — could not resolve the pinned module graph** |"$'\n'
@@ -209,6 +213,10 @@ EOF
         "$(grep -o 'obsolete=[0-9]* downgrade=[0-9]* checked=[0-9]* failed=[0-9]*' <<<"$out")" \
         'obsolete=1 downgrade=1 checked=3 failed=0'
     measure_project() { return 1; }
+    sed 's/^ARG COSIGN_GO_RAISES=.*/ARG COSIGN_GO_RAISES=""/' "$DOCKERFILE" >"$graph/none"
+    st 'a declared empty raise list is not a failure' "$(DOCKERFILE="$graph/none" report | grep -c 'cosign | none | no raise declared')" 1
+    sed '/^ARG COSIGN_GO_RAISES=/d' "$DOCKERFILE" >"$graph/none"
+    st 'a missing raise list stays unchecked' "$(DOCKERFILE="$graph/none" report | grep -c 'cosign | — | \*\*UNCHECKED')" 1
     broken_rc=0
     broken=$(report) || broken_rc=$?
     st 'a failed resolved-graph measurement makes the report fail' "$broken_rc" 1

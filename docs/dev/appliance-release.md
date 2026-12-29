@@ -43,30 +43,31 @@ that is not the tagged one. Resolve it with
 [CVE-2026-97054](https://github.com/p2pool-starter-stack/pithead/issues/4265)
 and the Go 1.27.4 findings of
 [#4798](https://github.com/p2pool-starter-stack/pithead/issues/4798)
-in both binaries' standard library. Cosign v3.1.6 declares `go 1.27`, so the builder is a Go 1.27 image.
+in both binaries' standard library. Cosign v3.1.7 declares `go 1.27.3`, so the builder is a Go 1.27 image.
 
 The rootfs install list names `apt`, `gzip`, `libc-bin`, `libc6`, `libpcre2-8-0`, `libsqlite3-0`,
 `perl-base` and `zlib1g` only to pull the distro's security build past the digest-pinned base
 (#1438, #2104, #3923, #4702); `xxd` stays out because the rootfs has no consumer (#1380).
 
-Compose builds at v5.8.0. `COMPOSE_GO_RAISES` raises its containerd from v2.4.2, which clears
+Compose builds at v5.8.1. `COMPOSE_GO_RAISES` raises its containerd from v2.4.2, which clears
 [CVE-2026-95839](https://github.com/p2pool-starter-stack/pithead/issues/4291), to v2.4.4 for
 [CVE-2026-156993, CVE-2026-156994 and CVE-2026-53490](https://github.com/p2pool-starter-stack/pithead/issues/4952).
 It also raises x/net to v0.64.0 for
 [CVE-2026-78661](https://github.com/p2pool-starter-stack/pithead/issues/3931),
-[CVE-2026-97044 and CVE-2026-97047](https://github.com/p2pool-starter-stack/pithead/issues/4798). containerd v2.4.4
-requires klauspost/compress v1.20.3, so it needs no raise of its own here.
-`COSIGN_GO_RAISES` raises x/net to v0.64.0 (#4798) and klauspost/compress from v1.20.1 to v1.20.2
-(#4713): Cosign v3.1.6 already selects x/mod v0.43.0, grpc v1.85.0
+[CVE-2026-97044 and CVE-2026-97047](https://github.com/p2pool-starter-stack/pithead/issues/4798). Compose v5.8.1
+selects klauspost/compress v1.20.5, so it needs no raise of its own here.
+`COSIGN_GO_RAISES` is empty: Cosign v3.1.7 selects x/net v0.64.0 (#4798), klauspost/compress v1.20.3
+(#4713), x/mod v0.44.0, grpc v1.85.0, go-tuf/v2 v2.6.0 (#4937)
 and go-jose/v4 v4.1.9 (carrying the v4.1.6 fix for
 [CVE-2026-116587](https://github.com/p2pool-starter-stack/pithead/issues/3761)),
-and a raise below a selected version would downgrade it. v3.1.6 is the floor: it is the first
+and a raise below a selected version would downgrade it. Keep the empty value: it tells
+`scripts/watch/go-raise-watch.sh` that no raise is needed. v3.1.6 is the floor: it is the first
 release clearing the four cosign advisories of 2026-12-03 — GHSA-2x42-5f92-cm4x,
 GHSA-vv3j-mww7-7h5p, GHSA-m887-h3mp-ww97 (CVE-2026-154345) and GHSA-8984-84r5-8mvx (#4868).
-The x/net raise also lifts x/mod to v0.42.0 in the Compose build and x/crypto to v0.60.0 in both builds.
-The build raises compress to v1.20.3 in Compose and v1.20.2 in Cosign, both past the fix for
+The x/net raise also lifts x/mod to v0.42.0 and x/crypto to v0.60.0 in the Compose build.
+The build has compress v1.20.5 in Compose and v1.20.3 in Cosign, both past the fix for
 [CVE-2026-116591](https://github.com/p2pool-starter-stack/pithead/issues/4713), and the
-Cosign tools manifest keeps the same v1.20.2 floor on klauspost/compress so the manifest
+Cosign tools manifest keeps the same v1.20.3 on klauspost/compress so the manifest
 Dependabot reads matches the build; `tests/stack/test-harness-tooling.sh` pins it.
 The build asserts the compiled Go version and compress version of both binaries and Cosign's
 compiled go-jose version before copying them into the rootfs, and Compose's containerd version.
@@ -76,7 +77,7 @@ selected by Go's minimum-version selection. containerd v2.4.4 imports modules th
 `go.sum` does not list, so the build runs `go get ./cmd` after the raises; it records those entries
 and changes no selected version. Upstream `go.sum` authenticates its
 existing entries; raised modules use Go's module checksum verification.
-Cosign reports a dirty tree because those raises modify its sources.
+Cosign reports a clean tree while its raise list is empty.
 Remove a raise when a pinned upstream release makes it redundant. Require the
 rootfs CVE scan to pass without a new ignore or a weaker severity gate, and run
 the KVM `image-upgrade` phase to check signature verification with the built
