@@ -295,9 +295,9 @@ assert_contains "the extracted gate includes lifecycle and fault injection" "$MA
 
 drive_gate() {
     (
-        # shellcheck disable=SC2034 # read by the extracted run.sh gate via eval
+        # shellcheck disable=SC2034
         RUN_LIFECYCLE=1 RUN_RESET_DASHBOARD=0 RUN_ROTATE_SECRETS=1 RUN_FAULTS=1 RUN_AUTH_FAIL_CLOSED=0 RUN_SVC_RESTART=0 RUN_HARDENING=0 RUN_XVB_ROUTING=0 RUN_ALERT_EGRESS=0 \
-            RUN_MERGEMINE_SUBMIT=0 RUN_MERGEMINE_LOCALNET=0 RUN_FAILOVER_VIEW=0 RUN_SUBNET=0 rig_control_ok="${2:-1}" fault_ran=no lifecycle_rc="$1"
+            RUN_MERGEMINE_SUBMIT=0 RUN_MERGEMINE_LOCALNET=0 RUN_FAILOVER_VIEW=0 RUN_SUBNET=0 RUN_ROTATE_ONION=0 RUN_TARI_STRANDED=0 RUN_MONERO_STRANDED=0 gate_reason=gated rig_control_ok="${2:-1}" fault_ran=no lifecycle_rc="$1"
         run_lifecycle() {
             LIFECYCLE_STACK_INTACT="${intact:-0}"
             return "$lifecycle_rc"

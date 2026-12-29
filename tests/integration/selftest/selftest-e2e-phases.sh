@@ -7,10 +7,10 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tests/integration/lib.sh
 source "$HERE/../lib.sh"
-# The REAL rig_supply, not a re-spelling of it — same reason run_harness is extracted below (#1378).
+source "$HERE/../lib/borrow-fixture.sh"
 # shellcheck source=tests/integration/lib/rig-supply.sh
 source "$HERE/../lib/rig-supply.sh"
-# shellcheck source=tests/integration/lib/detached-harness.sh  # run_harness's REAL collaborators
+# shellcheck source=tests/integration/lib/detached-harness.sh
 source "$HERE/../lib/detached-harness.sh"
 
 E2E_SRC="$HERE/../e2e.sh"
@@ -477,12 +477,12 @@ assert_eq "a permanent bench pool at [1] is not treated as a leftover borrow" "$
 assert_eq "  its stale backup is cleared, so 'oldest' keeps meaning the original" "$(ls -1 "$CFGDIR" | wc -l | tr -d '[:space:]')" "1"
 assert_eq "  and it is reported as the rig's own permanent bench pool" "$(contains "$OUT" "permanent bench pool")" "yes"
 
-# F1: the unrecoverable arm must not be followed by the reassuring verdict that cancels it.
 drive_recovery '{"pools":[{"url":"bench.example:3333"}]}' 0
 assert_eq "an un-undoable reorder says so" "$(contains "$OUT" "HAND-REPAIR")" "yes"
 assert_eq "  and does NOT also report there was no un-restored borrow to undo (#1415 F1)" "$(contains "$OUT" "found no un-restored borrow to undo")" "no"
+drive_recovery '{"pools":[{"url":"bench.example:3333","rig-id":"pithead-e2e"},{"url":"pithead.example:3333"}]}' 0
+assert_eq "a tagged pool is stripped into an owner-only config" "$(jq -r '.pools[].url' "$CFGDIR/config.json") $(ls -l "$CFGDIR" | awk 'NR > 1 {print $1}' | cut -c1-10)" "pithead.example:3333 -rw-------"
 
-# Arm 1: a borrow WITH surviving backups restores from the OLDEST, then prunes them all.
 drive_recovery '{"pools":[{"url":"pithead.example:3333"},{"url":"bench.example:3333","rig-id":"pithead-e2e"}]}' 2
 assert_eq "a leftover borrow is restored from the oldest backup" "$(jq -r '.pools[0].url' "$CFGDIR/config.json")" "orig1.example:3333"
 assert_eq "  and every backup is pruned once the bytes are back" "$(ls -1 "$CFGDIR" | wc -l | tr -d '[:space:]')" "1"
