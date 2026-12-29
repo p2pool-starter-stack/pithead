@@ -141,12 +141,11 @@ _image_upgrade_prepare_inputs() {
     fi
     _image_upgrade_input_run generated-config 'chmod <generated-config>' \
         chmod 0600 "$stage/config.json" || return $?
-    # The harness reads the files after tests/integration by relative path (#2685).
     _image_upgrade_input_run candidate-bundle 'tar --no-xattrs -czf <harness> tests/integration os/overlay/pithead-hugepages scripts/cosign-image.sh build/cosign build/p2pool/Dockerfile' \
         tar --no-xattrs -czf "$stage/harness.tar.gz" tests/integration os/overlay/pithead-hugepages scripts/cosign-image.sh build/cosign build/p2pool/Dockerfile || return $?
 }
 
-_image_upgrade_sign_wrong_key() { # <private stage>
+_image_upgrade_sign_wrong_key() {
     local stage="$1"
     _image_upgrade_input_run signing 'cosign sign-blob <candidate> with <wrong-key>' \
         env COSIGN_PASSWORD= "$stage/cosign" sign-blob --yes --use-signing-config=false --new-bundle-format=false \
