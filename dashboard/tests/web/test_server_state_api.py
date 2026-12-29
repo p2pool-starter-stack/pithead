@@ -97,37 +97,23 @@ class TestStateApi:
         assert state["miner_held"] is held
 
     @pytest.mark.parametrize(
-        ("sync", "ready"),
-        [
-            ({"reachable": True, "is_syncing": False, "synchronized": True}, True),
-            ({"reachable": True, "is_syncing": True}, False),
-            ({"reachable": False, "is_syncing": False}, False),
-            ({"reachable": True, "is_syncing": False, "synchronized": False}, False),
-            ({}, None),
-        ],
+        ("published", "ready"),
+        [({"monero_ready": True}, True), ({"monero_ready": False}, False), ({}, None)],
     )
-    async def test_monero_readiness_is_published_for_the_upgrade_gate(
-        self, aiohttp_client, sync, ready
+    async def test_monero_readiness_is_the_published_verdict_not_the_display_override(
+        self, aiohttp_client, published, ready
     ):
-        data = {"shares": [], "workers": [], "monero_sync": sync}
-        sm = StateManager(db_path=":memory:")
-        cli = await aiohttp_client(create_app(sm, data))
-        state = await (await cli.get("/api/state")).json()
-        sm.close()
-        assert state["monero_ready"] is ready
-
-    async def test_published_monero_ready_wins_over_overridden_sync(self, aiohttp_client):
         data = {
             "shares": [],
             "workers": [],
             "monero_sync": {"reachable": True, "is_syncing": True},
-            "monero_ready": True,
+            **published,
         }
         sm = StateManager(db_path=":memory:")
         cli = await aiohttp_client(create_app(sm, data))
         state = await (await cli.get("/api/state")).json()
         sm.close()
-        assert state["monero_ready"] is True
+        assert state["monero_ready"] is ready
 
     async def test_state_error_is_sanitized_json(self, aiohttp_client, app_data):
         bad_sm = MagicMock()

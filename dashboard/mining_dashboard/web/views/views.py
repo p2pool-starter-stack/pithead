@@ -26,7 +26,6 @@ from mining_dashboard.helper.utils import (
     format_hashrate,
     format_time_abs,
 )
-from mining_dashboard.service.data_gates import chain_synced
 from mining_dashboard.service.health.node_alert import build_node_alert
 from mining_dashboard.service.health.update_checker import parse_semver
 from mining_dashboard.service.metrics import build_metrics
@@ -299,9 +298,7 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
     return {
         "syncing": metrics.global_syncing,
         "miner_held": bool(data.get("miner_held")),
-        "monero_ready": data["monero_ready"]
-        if "monero_ready" in data
-        else (chain_synced(data["monero_sync"]) if data.get("monero_sync") else None),
+        "monero_ready": data.get("monero_ready"),
         "page_title": "Pithead Dashboard - Syncing"
         if metrics.global_syncing
         else "Pithead Dashboard",

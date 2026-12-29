@@ -47,7 +47,8 @@ upg_defer_case() {
             case " $* " in
             *" --noproxy * "*)
                 if [ -n "${STATE_FLAKY:-}" ] && [ ! -f "$W/state-once" ]; then
-                    touch "$W/state-once"; return 1
+                    touch "$W/state-once"
+                    return 1
                 fi
                 printf '{"miner_held":%s,"monero_ready":%s}' "${HELD:-false}" "${NODE_READY:-true}"
                 ;;
