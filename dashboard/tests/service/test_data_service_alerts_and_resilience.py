@@ -230,9 +230,6 @@ class TestRunIteration:
         assert svc.latest_data["monero_ready"] is True
 
     async def test_run_nonblocking_tari_releases_and_stays_operational(self):
-        # Monero synced, Tari still syncing, Tari non-blocking (#51): release the miner (don't
-        # wait for Tari), keep the operational view (global_sync False), and flag Tari's
-        # passive sync so the UI shows a "Tari syncing" indicator instead of the takeover.
         svc, sm, proxy = _make_service()
         proxy.get_workers.return_value = {"workers": []}
 
