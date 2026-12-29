@@ -11,7 +11,7 @@ subnet_seed() {
     [ -z "${2:-}" ] || printf 'NETWORK_SUBNET=%s\n' "$2" >>"$V/.env"
     subnet_config "$1" >"$V/config.json"
 }
-subnet_apply() { (cd "$V" && PATH="$V/bin:$PATH" ./pithead apply -y 2>&1); }
+subnet_apply() { (cd "$V" && SANDBOX_EGRESS_SUBNET="$(jq -r .network.subnet config.json)" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1); }
 subnet_rendered() { run_sourced "$V" env_get_file "$V/.env" "$1"; }
 
 echo "== black-box: apply accepts and renders private and CGNAT subnets (#4947) =="
