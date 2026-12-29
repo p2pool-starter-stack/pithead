@@ -37,6 +37,7 @@ assert_contains "every docker start pulls it in (boot and socket activation)" "$
 assert_contains "runs after the host's own firewall loaders, so they cannot flush it" "$BU" \
     "After=ufw.service firewalld.service netfilter-persistent.service nftables.service"
 assert_contains "a oneshot that stays active" "$BU" "RemainAfterExit=yes"
+assert_contains "records the installing checkout as its owner" "$BU" "# pithead-owner=$(cd "$SANDBOX" && pwd -P)"
 assert_contains "pre-creates DOCKER-USER, tolerating an existing chain" "$BU" "ExecStart=-/usr/sbin/iptables -N DOCKER-USER"
 assert_eq "the DROP is the FIRST insert, so a half-finished start fails closed" \
     "$(printf '%s\n' "$BU" | grep -m1 -- ' -I ')" \
@@ -104,7 +105,7 @@ echo "== provision: apply writes and enables the boot unit on a DIY Docker host 
 rm -f "$EB_UNIT" "$EB/systemctl.log"
 eb_run apply_tor_egress_firewall >/dev/null 2>&1
 assert_eq "apply writes the unit the renderer produces" "$(cat "$EB_UNIT" 2>/dev/null)" \
-    "$(run_sourced "$SANDBOX" render_tor_egress_boot_unit "$EB/bin/iptables" 172.28.0.0/24 172.28.0.25)"
+    "$(run_sourced "$EB" render_tor_egress_boot_unit "$EB/bin/iptables" 172.28.0.0/24 172.28.0.25)"
 assert_contains "apply enables it for the next boot" "$(cat "$EB/systemctl.log")" "enable pithead-egress.service"
 assert_not_contains "apply does not start it (the live rules are apply's own; no double insert)" "$(cat "$EB/systemctl.log")" "--now"
 assert_not_contains "and never starts or restarts it" "$(cat "$EB/systemctl.log")" "start pithead-egress"
@@ -170,6 +171,9 @@ assert_contains "uninstall completes" "$un_out" "Uninstalled."
 assert_eq "uninstall removes the boot unit" "$([ -e "$EB_UNIT" ] && echo present)" ""
 assert_eq "uninstall leaves another service's unit alone" "$([ -e "$EB/units/other-firewall.service" ] && echo present)" "present"
 printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"
+
+# shellcheck source=tests/stack/firewall/boot-unit-ownership.sh
+source "$HERE/firewall/boot-unit-ownership.sh" || return $?
 
 echo "== doctor: live rules without the boot unit are not reported as reboot-safe (#2460) =="
 eb_doctor() {

@@ -333,7 +333,17 @@ The Tor-egress firewall lives in the kernel, so a reboot clears it while the con
 waits for: it puts the rules back into `DOCKER-USER` before any container starts. `doctor` warns
 when the rules are live but the unit is not enabled, and FAILs when the rules are missing. The
 dashboard learns the same state from `pithead-egress.timer`, which runs `pithead egress-status`
-every two minutes, and alerts when the rules go missing while the stack runs. See
+every two minutes, and alerts when the rules go missing while the stack runs. Each boot unit
+records the checkout that installed it in a `# pithead-owner=` line; `uninstall` and a firewall
+opt-out keep a unit whose owner is another checkout that still exists, and log that they did. If
+the owner cannot be checked, the unit stays: `uninstall` stops before it deletes `.env`, and an
+opt-out fails with a warning.
+A superseded version directory kept for rollback counts as an existing checkout. To take the units
+over, run `PITHEAD_STEAL_CONTROL_UNITS=1 ./pithead up` from the current directory with the
+protection on. The variable also moves the timers that check the rules, without which `up` stops
+when another checkout owns the LAN check; an `apply` with no configuration change does not rewrite
+boot units. After that, an opt-out or `uninstall` there removes them. A unit with no owner line,
+such as one installed by an earlier release, is removed. See
 [Privacy › Enforced fail-closed](privacy.md#enforced-fail-closed-not-just-configured-270).
 
 ---
@@ -647,7 +657,7 @@ want it gone.
 | containers + networks | the `pithead` compose project, `mining_net`, `proxy_net` |
 | images | every ref from `docker compose config --images`; an image another container still uses stays |
 | named volumes | `caddy_data`, `wallet_data`, `tari_wallet_db` — pithead's, not yours: the wallet volumes are view-only wallets that rebuild from the view keys in the kept `config.json`, and `caddy_data` is ACME state Caddy re-issues. On startup, `tari-wallet` repairs a root-owned volume before running as uid 1000. Uninstall removes the Tari wallet volume even when its payout profile is disabled, after checking its Compose ownership labels. If Docker cannot list, inspect, or remove that volume, uninstall stops before deleting `.env` so the operator can retry. |
-| systemd units | `pithead-control.path` / `.service` and `pithead-egress-sync.path` / `.service`, this checkout's only; the firewall boot services and check timers. Each unit is stopped and its failed state cleared before its file is deleted, then systemd is reloaded and must hold no record of it. Another checkout's runner, sync and check units are preserved. When a unit cannot be removed, uninstall names it, stops before deleting the rendered files and derived state below, so `.env` and both view-key files stay, and returns non-zero without printing “Uninstalled.”. A unit that could not be stopped or deleted keeps its file, and a second `./pithead uninstall` retries it. When the reload or the record check failed, the file is already gone and a second run does not check that unit again: run `sudo systemctl daemon-reload` and look at `systemctl list-units --all 'pithead-*'` first. |
+| systemd units | `pithead-control.path` / `.service` and `pithead-egress-sync.path` / `.service`, this checkout's only; the firewall boot services and check timers. Each unit is stopped and its failed state cleared before its file is deleted, then systemd is reloaded and must hold no record of it. Another checkout's runner, sync, check and boot units are preserved. When a unit cannot be removed, uninstall names it, stops before deleting the rendered files and derived state below, so `.env` and both view-key files stay, and returns non-zero without printing “Uninstalled.”. A unit that could not be stopped or deleted keeps its file, and a second `./pithead uninstall` retries it. When the reload or the record check failed, the file is already gone and a second run does not check that unit again: run `sudo systemctl daemon-reload` and look at `systemctl list-units --all 'pithead-*'` first. |
 | firewall | the Tor-egress rules this checkout installed, and their `pithead-egress.service` boot unit; the LAN-only source rule, its `pithead-lan-guard.service` boot unit, `pithead-lan-hold.service`, and `pithead-lan.timer` check |
 | rendered files | `.env`, `Caddyfile`, `build/tari/config.toml`, `.pithead-first-run-done` |
 | derived state dirs | `data/control/` (control spool + audit trail), `data/clearnet-state/`, `data/caddy-logs/`, `data/proxy-tls/` (the stratum TLS keypair), `data/tari-wallet-secret.env` (the Tari view-key secret), and `data/monero-view-key.secret` (the Monero view key) — each removed individually by path, never `rm -rf data/` |
