@@ -1,27 +1,96 @@
-# --- Tor-only egress across a DIY host reboot (#2460) --------------------------------------------
-# DOCKER-USER lives in the kernel, so a reboot empties it, while every container comes back on its
-# own (`restart: unless-stopped`) the moment dockerd starts. Nothing ran `pithead up` in between,
-# so a DIY host rebooted into a mining stack with no fail-closed egress at all: production ran 17
-# days that way, dashboard green. The appliance does not have this gap — pithead-boot runs `up`,
-# which installs the firewall before compose — so this is the Docker/DIY path only.
-#
-# The fix is a oneshot unit ordered Before=docker.service and pulled in by it (WantedBy), so every
-# docker start — boot, or socket activation — first puts the tagged rules into DOCKER-USER. Docker
-# adopts an existing DOCKER-USER without flushing it and adds the FORWARD jump itself: the same
-# mechanism the before-compose install in stack_up already relies on.
-#
-# The unit carries the rules INLINE, rendered from tor_egress_rules, and never calls this CLI:
-# - no checkout path in it, so an upgrade's new versioned dir or a deleted sibling checkout cannot
-#   strand it (the control-runner units needed an ownership protocol for exactly that);
-# - no `docker` call, which under socket activation would wait on docker.service, which waits on
-#   this unit: a boot-time deadlock.
-# The rules are box-global (one tag, one chain), so the unit is too: the last apply writes it, as
-# the last apply writes the live rules.
 TOR_EGRESS_BOOT_UNIT="pithead-egress.service"
+
+boot_unit_owner() {
+    local p
+    p=$(pwd -P 2>/dev/null) || return 0
+    [[ "$p" != *[$'\n\r']* ]] || return 0
+    printf '%s' "$p"
+}
+
+resolve_owner_path() {
+    local dir="$1" tail=""
+    while [ -n "$dir" ] && [ "$dir" != "/" ] && [ ! -d "$dir" ]; do
+        tail="/$(basename "$dir")$tail"
+        dir=$(dirname "$dir")
+    done
+    printf '%s' "$( (cd "$dir" 2>/dev/null && pwd -P) || printf '%s' "$dir")$tail"
+}
+
+boot_unit_owner_dir() {
+    local text owner_dir
+    text=$(cat "$1" 2>/dev/null) || text=$(sudo cat "$1" 2>/dev/null) || return 1
+    owner_dir=$(LC_ALL=C sed -n '/^# pithead-owner=\//{s/^# pithead-owner=//p;q;}' <<<"$text")
+    [ -n "$owner_dir" ] || return 0
+    resolve_owner_path "$owner_dir"
+}
+
+boot_unit_owner_state() {
+    if [ -d "$1" ]; then
+        echo present
+        return 0
+    fi
+    sudo sh -c '
+        if test -d "$1"; then echo present; exit; fi
+        if err=$(LC_ALL=C stat "$1" 2>&1 >/dev/null); then echo gone; exit; fi
+        case "$err" in *": No such file or directory" | *": Not a directory") echo gone ;; esac
+    ' sh "$1" 2>/dev/null
+}
+
+boot_unit_kept() {
+    local owner shown
+    if owner=$(boot_unit_owner_dir "$1"); then
+        [ -n "$owner" ] && [ "$owner" != "$(pwd -P)" ] || return 1
+        shown=${owner//[[:cntrl:]]/?}
+        shown=${shown//\\/\\\\}
+        case "$(boot_unit_owner_state "$owner")" in
+        present)
+            log "Keeping ${1##*/}: it belongs to another checkout ($shown) that still exists. To take it over, run 'PITHEAD_STEAL_CONTROL_UNITS=1 ./pithead up' here with the protection on."
+            return 0
+            ;;
+        gone)
+            log "Removing ${1##*/}: the checkout that installed it ($shown) no longer exists."
+            return 1
+            ;;
+        esac
+    fi
+    warn "boot-unit:owner-unknown — could not check which checkout owns ${1##*/}, so it was not removed. Retry with working sudo."
+    return 2
+}
+
+boot_unit_current() {
+    [ "$(cat "$1" 2>/dev/null)" = "$2" ] && systemctl is-enabled "${1##*/}" >/dev/null 2>&1
+}
+
+boot_unit_lock_holder() {
+    sudo sh -c 'umask 077; exec flock -w "$1" "$2" sh -c "echo locked; exec cat >/dev/null"' \
+        sh "$PITHEAD_LOCK_TIMEOUT" "${PITHEAD_UNIT_DIR:-/run}/pithead-boot-units.lock"
+}
+
+boot_unit_locked() {
+    if ! command -v flock >/dev/null 2>&1; then
+        "$@"
+        return
+    fi
+    (
+        rc=0 state="" COPROC=()
+        coproc boot_unit_lock_holder 2>/dev/null
+        lock_out=${COPROC[0]:-} lock_in=${COPROC[1]:-} lock_pid=${COPROC_PID:-}
+        [ -z "$lock_out" ] || read -r state <&"$lock_out" || true
+        if [ "$state" != locked ]; then
+            warn "boot-unit:lock-failed — could not lock the firewall boot units against another checkout; they were not changed."
+            exit 1
+        fi
+        "$@" || rc=$?
+        exec {lock_in}>&-
+        wait "$lock_pid" || true
+        exit "$rc"
+    )
+}
 
 render_tor_egress_boot_unit() {
     local ipt="$1" subnet="$2" tor_ip="$3" rule i ip chain marker marker2 cmd qmarker qmarker2 qipt qtag qip
-    local audit_body audit_line audit_cmd
+    local audit_body audit_line audit_cmd owner
+    owner=$(boot_unit_owner)
     shift 3
     local -a rules
     mapfile -t rules < <(tor_egress_rules "$subnet" "$tor_ip")
@@ -37,6 +106,7 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=-$ipt -N DOCKER-USER -w 5
 EOF
+    [ -n "$owner" ] && printf '# pithead-owner=%s\n' "$owner"
     for rule in "${rules[@]}"; do
         printf 'ExecStart=-%s -D DOCKER-USER -m comment --comment %s %s -w 5\n' "$ipt" "$TOR_EGRESS_TAG" "$rule"
     done
@@ -73,14 +143,15 @@ EOF
         marker2=
     done
     if command -v nft >/dev/null 2>&1 && audit_body=$(render_host_egress_audit_nft appliance); then
-        audit_cmd='printf "%%s\n"'
+        audit_cmd='printf "%s\n"'
         while IFS= read -r audit_line; do
-            audit_line="${audit_line//%/%%}"
             audit_line="${audit_line//\\/\\\\}"
             audit_line="${audit_line//\"/\\\"}"
             audit_cmd+=" \"$audit_line\""
         done <<<"$audit_body"
         audit_cmd+=' | nft -f -'
+        audit_cmd="${audit_cmd//\\/\\\\}"
+        audit_cmd="${audit_cmd//%/%%}"
         printf "ExecStart=-/bin/bash -c '%s'\n" "$audit_cmd"
     fi
     cat <<EOF
@@ -113,23 +184,14 @@ system_binary() {
 
 provision_tor_egress_boot_unit() {
     tor_egress_boot_unit_applies || return 0
-    local ipt unit_dir want
+    local ipt want
     if ! ipt=$(system_binary iptables); then
         warn "egress-boot:no-system-iptables — there is no iptables in ${SYSTEM_BIN_DIRS[*]}, so $TOR_EGRESS_BOOT_UNIT is not installed: after a host reboot the containers come back WITHOUT the Tor-only rules until './pithead up' runs."
         return 0
     fi
-    unit_dir=$(control_unit_dir)
     want=$(render_tor_egress_boot_unit "$ipt" "$@")
-    if [ "$(cat "$unit_dir/$TOR_EGRESS_BOOT_UNIT" 2>/dev/null)" = "$want" ] &&
-        systemctl is-enabled "$TOR_EGRESS_BOOT_UNIT" >/dev/null 2>&1; then
-        return 0
-    fi
-    if printf '%s\n' "$want" | sudo tee "$unit_dir/$TOR_EGRESS_BOOT_UNIT" >/dev/null &&
-        sudo systemctl daemon-reload && sudo systemctl reenable "$TOR_EGRESS_BOOT_UNIT" >/dev/null 2>&1; then
-        log "Tor-egress firewall will be restored at boot, before Docker starts the containers ($TOR_EGRESS_BOOT_UNIT)."
-    else
+    boot_unit_current "$(control_unit_dir)/$TOR_EGRESS_BOOT_UNIT" "$want" || boot_unit_locked install_tor_egress_boot_unit "$want" ||
         warn "egress-boot:unit-install-failed — could not install $TOR_EGRESS_BOOT_UNIT. The firewall is live now, but a host reboot will bring the containers back WITHOUT it until './pithead up' runs."
-    fi
 }
 
 systemd_unit_records() {
@@ -169,17 +231,29 @@ removed_systemd_units_absent() {
     return 1
 }
 
+install_tor_egress_boot_unit() {
+    printf '%s\n' "$1" | sudo tee "$(control_unit_dir)/$TOR_EGRESS_BOOT_UNIT" >/dev/null &&
+        sudo systemctl daemon-reload && sudo systemctl reenable "$TOR_EGRESS_BOOT_UNIT" >/dev/null 2>&1 &&
+        log "Tor-egress firewall will be restored at boot, before Docker starts the containers ($TOR_EGRESS_BOOT_UNIT)."
+}
+
 remove_tor_egress_boot_unit() {
-    local unit_dir
-    unit_dir=$(control_unit_dir)
-    [ -e "$unit_dir/$TOR_EGRESS_BOOT_UNIT" ] || return 0
+    [ ! -e "$(control_unit_dir)/$TOR_EGRESS_BOOT_UNIT" ] || boot_unit_locked delete_tor_egress_boot_unit
+}
+
+delete_tor_egress_boot_unit() {
+    local unit_file kept=0
+    unit_file="$(control_unit_dir)/$TOR_EGRESS_BOOT_UNIT"
+    [ -e "$unit_file" ] || return 0
+    boot_unit_kept "$unit_file" || kept=$?
+    [ "$kept" != 0 ] || return 0
+    [ "$kept" = 1 ] || return 1
     if ! sudo systemctl disable "$TOR_EGRESS_BOOT_UNIT" >/dev/null 2>&1 ||
         ! clear_systemd_unit_state "$TOR_EGRESS_BOOT_UNIT"; then
         warn "egress-boot:stop-failed — could not disable, stop and clear $TOR_EGRESS_BOOT_UNIT; its unit file stays so a retry can remove it."
         return 1
     fi
-    if ! sudo rm -f "$unit_dir/$TOR_EGRESS_BOOT_UNIT" ||
-        [ -e "$unit_dir/$TOR_EGRESS_BOOT_UNIT" ] ||
+    if ! sudo rm -f "$unit_file" || [ -e "$unit_file" ] ||
         ! sudo systemctl daemon-reload >/dev/null 2>&1 ||
         ! removed_systemd_units_absent "$TOR_EGRESS_BOOT_UNIT"; then
         warn "egress-boot:removal-incomplete — $TOR_EGRESS_BOOT_UNIT removal could not be verified."

@@ -16,26 +16,13 @@ control_unit_dir() {
     fi
 }
 
-# Physical directory the installed control units name, or "" when there is no service unit or its
-# ExecStart is unparseable. One checkout has two spellings — the `current` symlink and the versioned
-# dir it points at (production units carry the versioned spelling) — so this resolves to a PHYSICAL
-# path; comparing the literal string would call our own unit foreign. A stranded unit usually names
-# a directory that no longer exists, so resolve the deepest existing ancestor and keep the rest
-# verbatim: the caller still gets a comparable, printable path instead of an empty answer.
-# The egress check pair (#2599) passes its own service and verb.
-control_units_owner_dir() { # [service] [verb]
-    local unit_dir owner_dir dir tail
+control_units_owner_dir() {
+    local unit_dir owner_dir
     unit_dir=$(control_unit_dir)
     owner_dir=$(sed -n "s|^ExecStart=\\(/.*\\)/pithead ${2:-control-run-pending}\$|\\1|p" \
         "$unit_dir/${1:-pithead-control.service}" 2>/dev/null | head -n 1)
     [ -n "$owner_dir" ] || return 0
-    dir="$owner_dir" tail=""
-    while [ -n "$dir" ] && [ "$dir" != "/" ] && [ ! -d "$dir" ]; do
-        tail="/$(basename "$dir")$tail"
-        dir=$(dirname "$dir")
-    done
-    owner_dir=$(cd "$dir" 2>/dev/null && pwd -P) || owner_dir=$dir
-    printf '%s' "$owner_dir$tail"
+    resolve_owner_path "$owner_dir"
 }
 
 path_pair_is_ours() {
