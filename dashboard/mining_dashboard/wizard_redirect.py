@@ -30,12 +30,6 @@ def host_addresses() -> list[str]:
 
 
 def redirect_host(request: web.Request) -> str:
-    """Honour only names the appliance owns; never use the container's socket address.
-
-    The host passes non-bridge interface addresses to the container. Unknown Host headers
-    fall back to the first such address, or the appliance's published name when none is available. This keeps
-    a forged header from redirecting the operator off the appliance during password setup.
-    """
     addresses = host_addresses()
     claimed = host_only(request.host or "")
     mdns_name = os.environ.get("WIZARD_MDNS_NAME") or "pithead-wizard.local"
