@@ -59,6 +59,15 @@ st "a two-component Tari prerelease is listed, not unchecked" \
         gh() { printf 'v6.1-pre.0'; }
         ok newer_tari_prereleases v6.0.1-pre.0
     )" v6.1-pre.0
+st "the UTF-8 locale the digit cases need is installed" \
+    "$({ export LC_ALL=en_US.UTF-8; } 2>&1)" ""
+for suffix in '@<b>|x' ':v6.0.2-pre.0' '-mainnet'; do
+    st "a Tari prerelease tag ending $suffix is unchecked, not listed" \
+        "$(
+            gh() { printf 'v6.0.2-pre.0%s' "$suffix"; }
+            newer_tari_prereleases v6.0.1-pre.0 && echo accepted || echo refused
+        )" refused
+done
 for digit in ٢ ²; do
     st "a non-ASCII digit $digit is unchecked in a UTF-8 locale" \
         "$(

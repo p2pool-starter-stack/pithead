@@ -135,12 +135,13 @@ version_status() { # <pinned> <upstream> -> report classification
 }
 
 newer_tari_prereleases() { # <pinned tag> -> newer prerelease tags, one per line
-    local tag order feed
+    local LC_ALL=C tag order feed
     feed=$(gh api 'repos/tari-project/tari/releases?per_page=100' \
         --jq '.[] | select(.draft == false) | .tag_name' 2>/dev/null) || return 1
     while IFS= read -r tag; do
         [ -n "$tag" ] || continue
         [[ "$tag" == *-* ]] || continue
+        [[ "$tag" =~ ^v?$VERSION_SHAPE$ ]] || return 1
         order=$(version_order "$1" "$tag") || return 1
         if [ "$order" = older ]; then printf '%s\n' "$tag"; fi
     done <<<"$feed"
