@@ -52,6 +52,7 @@ boot_network_probe() {
         BOOT_NETWORK_PAUSE=0
         # shellcheck disable=SC2034
         PITHEAD_BOOT_NETWORK_SLEEP=:
+        export PITHEAD_BOOT_CONSOLES=/dev/null
         # shellcheck disable=SC2034
         hold_chain=0
         boot_up_once() {

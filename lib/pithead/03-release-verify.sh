@@ -13,9 +13,12 @@ cosign_available() {
 }
 
 cosign_run() {
+    local pull_said
     docker image inspect "$COSIGN_IMAGE" >/dev/null 2>&1 ||
-        docker pull -q "$COSIGN_IMAGE" >/dev/null 2>&1 ||
+        pull_said=$(docker pull -q "$COSIGN_IMAGE" 2>&1 >/dev/null) || {
+        printf '%s\n' "$pull_said" >&2
         return 1
+    }
     docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
         -e SIGSTORE_CT_LOG_PUBLIC_KEY_FILE=/dev/null \
         -v "$PWD:/w:ro" -w /w "$COSIGN_IMAGE" "$@"

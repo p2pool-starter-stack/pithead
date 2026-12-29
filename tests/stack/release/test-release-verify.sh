@@ -134,9 +134,27 @@ assert_contains "deadline read-timeout registry is named as a network error (#40
     "could not complete for ghcr.io/test/pithead-tor@$TOR_DG — cosign reports a network error"
 assert_not_contains "deadline read-timeout registry is not called a key mismatch (#4042)" "$out" "does not match the release key"
 
-# cosign.pub present but the compose is NOT digest-pinned (a pre-#461 or tampered bundle): FAIL
-# CLOSED (#451). Without a digest there's nothing to bind verification to the pulled bytes, so the
-# verify-then-pull window can't be closed — refuse rather than fall back to verifying the tag.
+mkdir -p "$VRI/nopull"
+cat >"$VRI/nopull/docker" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+info) exit 0 ;;
+pull)
+    echo "$PULL_STDERR" >&2
+    exit 1
+    ;;
+*) exit 1 ;;
+esac
+EOF
+chmod +x "$VRI/nopull/docker"
+out="$(PATH="$VRI/nopull:/usr/bin:/bin" PULL_STDERR='Error: Get "https://reg.invalid/v2/": dial tcp: lookup reg.invalid: no such host' \
+    PITHEAD_REGISTRY="ghcr.io/test" run_sourced "$VRI" verify_release_images 2>&1)"
+assert_rc "uncached verifier with no network -> registry unreachable (#5032)" "$?" "76"
+assert_not_contains "uncached verifier with no network is not called a key mismatch (#5032)" "$out" "does not match the release key"
+out="$(PATH="$VRI/nopull:/usr/bin:/bin" PULL_STDERR='Error: manifest unknown' \
+    PITHEAD_REGISTRY="ghcr.io/test" run_sourced "$VRI" verify_release_images 2>&1)"
+assert_rc "verifier pull refused by the registry -> ordinary failure (#5032)" "$?" "1"
+
 UNPINNED="$SANDBOX/verify451-unpinned"
 mkdir -p "$UNPINNED"
 printf 'fake release public key' >"$UNPINNED/cosign.pub"
