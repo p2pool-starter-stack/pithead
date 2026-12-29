@@ -220,7 +220,7 @@ restore_apply() ( # <archive> <passphrase> <errfile> [<config-only-dest>] [<dest
         printf '%s' "$err" | tail -n 2 | tr -d '[:cntrl:]' | tail -c 500 >"$errf"
         return 1
     fi
-    [ -n "$err" ] && printf '%s\n' "$err" | tr -d '\000-\011\013-\037\177' >&2
+    [[ "$err" != *network.tor_egress_firewall=false* ]] || warn "network.tor_egress_firewall=false is not allowed on the appliance: the firewall stays enforced."
 
     if [ -n "$cfg_dest" ]; then
         if ! restore_card_stratum_seed "$staged_cfg" "$tree/$root$ENV_FILE" "$tmp/stratum-password" ||

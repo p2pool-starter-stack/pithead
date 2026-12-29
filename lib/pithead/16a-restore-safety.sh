@@ -226,7 +226,7 @@ restore_stage_archive() { # <archive> <encrypted:0|1> <passphrase>
         restore_discard_stage
         error "Archive does not contain a valid Pithead configuration — nothing was restored. $(tail -c 500 <<<"$err")"
     fi
-    [ -n "$err" ] && printf '%s\n' "$err" | tr -d '\000-\011\013-\037\177' >&2
+    [[ "$err" != *network.tor_egress_firewall=false* ]] || warn "network.tor_egress_firewall=false is not allowed on the appliance: the firewall stays enforced."
 
     RESTORE_ALLOWED_DIRS=()
     while IFS= read -r -d '' path; do
