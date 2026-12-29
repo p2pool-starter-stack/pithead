@@ -12,7 +12,7 @@ if ! _audit=$(stack_blocks_audit "$HERE/run.sh" "$ROOT/.github/workflows/shell.y
 fi
 _tally="${STACK_TALLY:-}"
 unset STACK_TALLY
-stack_verdict() { # <label>: the summary line, and the suite's exit status
+stack_verdict() {
     echo ""
     printf '%s: \033[1;32m%d passed\033[0m, ' "$1" "$PASS"
     if [ "$FAIL" -gt 0 ]; then
@@ -123,6 +123,8 @@ if in_block 2; then
     _d0=$((PASS + FAIL)) && source "$HERE/test-tari-mode-off.sh" && domain_ran test-tari-mode-off.sh "$_d0" "$?" || domain_ran test-tari-mode-off.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-tari-lmdb.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-tari-lmdb.sh" && domain_ran test-tari-lmdb.sh "$_d0" "$?" || domain_ran test-tari-lmdb.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/test-tari-config-render.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/test-tari-config-render.sh" && domain_ran test-tari-config-render.sh "$_d0" "$?" || domain_ran test-tari-config-render.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-payout-wallet-pairs.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-payout-wallet-pairs.sh" && domain_ran test-payout-wallet-pairs.sh "$_d0" "$?" || domain_ran test-payout-wallet-pairs.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-tari-wallet.sh disable=SC2015
@@ -155,6 +157,8 @@ if in_block 2; then
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-core.sh" && domain_ran test-control-core.sh "$_d0" "$?" || domain_ran test-control-core.sh "$_d0" "$?"
     # shellcheck source=tests/stack/secrets/test-secrets-masking.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/secrets/test-secrets-masking.sh" && domain_ran test-secrets-masking.sh "$_d0" "$?" || domain_ran test-secrets-masking.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/secrets/test-secrets-env-handoff.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/secrets/test-secrets-env-handoff.sh" && domain_ran test-secrets-env-handoff.sh "$_d0" "$?" || domain_ran test-secrets-env-handoff.sh "$_d0" "$?"
 fi
 
 if in_block 3; then
@@ -242,9 +246,7 @@ if in_block 6; then
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-runner-drain.sh" && domain_ran test-control-runner-drain.sh "$_d0" "$?" || domain_ran test-control-runner-drain.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-identity.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-identity.sh" && domain_ran test-appliance-identity.sh "$_d0" "$?" || domain_ran test-appliance-identity.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/appliance/test-appliance-hostname.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-hostname.sh" && domain_ran test-appliance-hostname.sh "$_d0" "$?" || domain_ran test-appliance-hostname.sh "$_d0" "$?"
-    # shellcheck source=tests/stack/appliance/test-appliance-mdns-name.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-mdns-name.sh" && domain_ran test-appliance-mdns-name.sh "$_d0" "$?" || domain_ran test-appliance-mdns-name.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-defaults.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-defaults.sh" && domain_ran test-appliance-defaults.sh "$_d0" "$?" || domain_ran test-appliance-defaults.sh "$_d0" "$?"
@@ -277,10 +279,8 @@ if in_block 6; then
 
     # shellcheck source=tests/stack/appliance/test-appliance-boot-release.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-boot-release.sh" && domain_ran test-appliance-boot-release.sh "$_d0" "$?" || domain_ran test-appliance-boot-release.sh "$_d0" "$?"
-
     # shellcheck source=tests/stack/appliance/test-appliance-build-compose-source.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-build-compose-source.sh" && domain_ran test-appliance-build-compose-source.sh "$_d0" "$?" || domain_ran test-appliance-build-compose-source.sh "$_d0" "$?"
-
     # shellcheck source=tests/stack/appliance/test-appliance-os-update.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-os-update.sh" && domain_ran test-appliance-os-update.sh "$_d0" "$?" || domain_ran test-appliance-os-update.sh "$_d0" "$?"
     _d0=$((PASS + FAIL)) && source "$HERE/appliance/test-appliance-boot-labels.sh" && domain_ran test-appliance-boot-labels.sh "$_d0" "$?" || domain_ran test-appliance-boot-labels.sh "$_d0" "$?"

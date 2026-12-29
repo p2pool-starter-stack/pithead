@@ -1,4 +1,6 @@
 # shellcheck shell=bash
+# shellcheck source=tests/integration/lib/run-channel.sh
+source "${BASH_SOURCE[0]%/*}/run-channel.sh" || exit $?
 IT_UNINSTALL_OWNED_UNITS="pithead-control.path pithead-control.service pithead-egress.service pithead-egress.timer pithead-egress-check.service pithead-egress-sync.path pithead-egress-sync.service pithead-lan-guard.service pithead-lan-hold.service pithead-lan.timer pithead-lan-check.service"
 IT_UNINSTALL_FOREIGN=""
 IT_UNINSTALL_LAN_MODE=""
@@ -76,6 +78,8 @@ EOF
 arm_uninstall_systemd_state() {
     local out line guard=""
     IT_UNINSTALL_FOREIGN="" IT_UNINSTALL_LAN_MODE=""
+    ! skip_appliance_checkout_probe "Pithead installs no firewall boot unit there" \
+        "uninstall starts with active-exited egress and failed LAN-check services" || return 0
     if out=$(rx "$(uninstall_systemd_arm_snippet)" 2>/dev/null) && [[ $out == *"lan "* ]]; then
         while IFS= read -r line; do
             case "$line" in
