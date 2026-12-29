@@ -187,7 +187,6 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                     await self._mirror_control_audit()
 
                     current_mode = self.state_manager.get_xvb_stats().get("current_mode", "P2POOL")
-                    # Determine active pool port for UI badges based on current Algo mode
                     active_pool_port = "3344" if "XVB" in current_mode else "3333"
                     final_workers = _merge_direct_stats(
                         proxy_workers, worker_results, active_pool_port, proxy_fresh
