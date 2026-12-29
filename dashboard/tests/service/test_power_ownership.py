@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from mining_dashboard.service.data_helpers import _merge_direct_stats
+from mining_dashboard.service.workers.worker_refresh import preserve_newer_reports
 from mining_dashboard.web.views import infra_views
 from mining_dashboard.web.views.infra_views import build_energy
 
@@ -100,3 +101,15 @@ def test_the_reading_stays_when_the_first_offline_row_is_dropped(monkeypatch):
     assert _energy(monkeypatch, merged)["total_watts"] == 140.0
     assert [w["name"] for w in _energy(monkeypatch, merged)["per_worker"]] == ["new"]
     assert _energy(monkeypatch, merged[1:])["total_watts"] == 140.0
+
+
+def test_a_report_carried_over_failed_probes_is_still_counted_once(monkeypatch):
+    def rows():
+        return [_row("old", "10.0.0.1", 0, 1400), _row("new", "10.0.0.1", 1, 1400)]
+
+    reply = _reply("10.0.0.1:8081", 140.0)
+    for replies in (({}, {}), ({}, reply)):
+        first = _merge(rows(), reply, reply)
+        second = _merge(rows(), *replies)
+        preserve_newer_reports(first, second)
+        assert _energy(monkeypatch, second)["total_watts"] == 140.0

@@ -87,7 +87,8 @@ The server is a data API; the browser renders the UI. There is no server-side te
   Measured power is also counted once per miner API (#5092). When several rows hold a fresh RigForge
   watts reading from one probed address, `build_energy` gives it to a connected row, else an online
   row, else the first. It chooses among the rows still listed, so dropping an offline row does not
-  drop the reading. It skips the other rows' measured watts and `workers.list[]` estimate and does not mark the fleet total
+  drop the reading. The address travels inside the report, so a report kept over a failed probe stays
+  grouped. It skips the other rows' measured watts and `workers.list[]` estimate and does not mark the fleet total
   incomplete for them. A connected row's 1-minute rate still counts towards H/s per watt; a row with
   no open connection adds none. Every row keeps its RigForge data in the Workers table. One API
   reached through two different host strings is counted as two.

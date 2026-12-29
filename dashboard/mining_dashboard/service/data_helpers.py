@@ -211,7 +211,7 @@ def _merge_direct_stats(workers, results, active_pool_port):
 
         rf = parse_rigforge(extra_stats) if extra_stats else None
         if rf is not None:
-            w["rigforge"], w["miner_api"] = rf, extra_stats.get("endpoint")
+            w["rigforge"] = rf
 
         w["mining"] = mv.mining_verdict(extra_stats, local_hosts, config.STRATUM_PORT)
         if extra_stats and extra_stats.get("local_miner"):

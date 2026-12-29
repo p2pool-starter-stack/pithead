@@ -27,8 +27,8 @@ def repeated_power_rows(workers):
     for w in workers:
         rf = w.get("rigforge") or {}
         watts = (rf.get("power") or {}).get("watts")
-        if w.get("miner_api") and not feed_stale(rf) and is_rate(watts) and watts > 0:
-            by_api.setdefault(w["miner_api"], []).append(w)
+        if rf.get("miner_api") and not feed_stale(rf) and is_rate(watts) and watts > 0:
+            by_api.setdefault(rf["miner_api"], []).append(w)
     repeated = set()
     for rows in by_api.values():
         owner = min(rows, key=lambda w: (not _connections(w), w.get("status") != "online"))
