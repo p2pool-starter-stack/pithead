@@ -27,6 +27,23 @@ exit criterion.
 The stable `run.sh` entry point loads shared helpers from `lib/` and phase implementations from
 `phases/`; `selftest-run-modules.sh` checks the complete load order without starting a VM.
 
+The `provision` battery also proves the appliance control proxy's allow set (#4770): `POST
+/containers/create` through the live `127.0.0.1:12376` proxy is refused with 403 while the
+dashboard's own stop and start of `p2pool` and `xmrig-proxy` still succeed through it. A second
+half renders the Quadlet unit with `render-quadlet`, installs it as a disposable fixture on a
+private loopback port, and replays the create denial — first on the fixed `Environment` line,
+then with the pre-fix `CONTAINERS=1` line planted back, which must answer a non-403. Cleanup
+removes only the fixture unit, container, private network and scratch files.
+`selftest-control-proxy-proof.sh` exercises the wrapper tally, the fixture rewrite and the
+surgery without a guest; the live result requires a tier-4 KVM job on the PR head.
+
+In `phases/provision-initial.sh`, the egress backstop, Monero RPC, Tari mode switch, Tari wallet
+and LAN guard legs run after the provision body on every path, so an early abort there cannot
+skip them; the body's return code is kept. The Tari wallet leg follows the mode switch, which
+restores `tari.mode`, and precedes the LAN guard, which recreates the node containers. Inside the
+body, the remote-node round trip runs after the fresh-chain sync-gate checks, because its minutes
+of waiting can let the local chain catch up and end the hold those checks look for.
+
 After initial provisioning has settled, `provision` runs `tor-recover check` in the guest
 with a verified unsaturated Tor state. It requires exit 1, the guard warning on stderr and
 no unexpected-abort message or debug advice. Exit 75 means another operation, such as the dashboard's first-sync
