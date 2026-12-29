@@ -244,8 +244,10 @@ Run `./pithead apply` after editing. The commands:
 | `/luck` | Pool cadence: time since the pool's last block (pool-wide, not your payout), estimated **time-to-share** for your hashrate, **luck** (actual vs. expected shares in the PPLNS window — over 100 % = running lucky), and **your PPLNS weight** (the sum of your share difficulty in the window). The same figures as the dashboard's Pool Cadence & Luck card. |
 | `/help` | The command list. |
 
-The numbers come from the **same source as the dashboard**, so a reply and the web view always
-agree. In a group, address the bot directly if you like — `/status@your_pithead_bot` works too.
+The numbers come from the **same source as the dashboard**, so a reply and the web view agree, with
+one exception: Telegram's total hashrate is the 10-minute average, the chart's `10 Min` line, and
+the dashboard's **Total Hashrate (live)** is a current reading. In a group, address the bot directly
+if you like — `/status@your_pithead_bot` works too.
 
 **Only the configured `chat_id` is answered.** A message from any other chat is ignored with no
 reply, so the bot can't be used by anyone you haven't put in that chat. The bot **long-polls**
