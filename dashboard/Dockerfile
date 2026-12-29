@@ -1,21 +1,11 @@
-# ==========================================================================
-# Shared base: system deps + package metadata + source. Deliberately has NO uv —
-# the production image must not ship the build tool (a runtime image with uv pulls
-# uv's own CVEs into image scans, #282). uv lives only in the build/test stages.
-# ==========================================================================
-# Pinned by digest (#135) so the python:3.11-slim tag can't be silently re-pointed.
 FROM python:3.11-slim@sha256:460ebf263e489b10d56154d7e3f4380623a3dbbb28c1c71d49a0a9766864801d AS base
 
-# Run from a project venv on PATH (so entrypoint.sh's `python3` resolves to it); use the
-# digest-pinned base interpreter (never let uv download a different Python); compile bytecode and
-# copy (not hardlink) from the BuildKit cache mount used on the sync steps below.
 ENV UV_PYTHON_DOWNLOADS=never \
     UV_PROJECT_ENVIRONMENT=/app/.venv \
     UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     PATH="/app/.venv/bin:$PATH"
 
-# Only iproute2 is new; the rest pulls current security builds past the pinned base (#1438).
 RUN apt-get update && apt-get install -y --no-install-recommends \
     apt \
     bash \
