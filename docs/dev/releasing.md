@@ -64,8 +64,8 @@ Tari gRPC schema with the pinned node's upstream tag, and keeps one tracking iss
 reports and never bumps: a Tari or
 `monerod` minor can carry a one-time data migration, which is work to schedule rather than a pull
 request to merge. A comparable version has two to four numeric parts, optionally followed by a
-prerelease such as `-pre.1`, with at most 18 digits in each number; any other release tag is
-reported as not checked and fails the run. Dependabot covers the base images it can see and is set to ignore minor and major
+prerelease such as `-pre.1`, with at most 18 digits in each number. A latest release tag or a
+hyphenated Tari prerelease tag of any other shape is reported as not checked and fails the run. Dependabot covers the base images it can see and is set to ignore minor and major
 bumps on the component pins for the same reason.
 
 The same run appends a digest check (`scripts/watch/pin-watch-report.sh` calls

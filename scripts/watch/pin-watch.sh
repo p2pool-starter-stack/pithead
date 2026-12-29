@@ -71,6 +71,7 @@ norm() {
 VERSION_SHAPE='[0-9]{1,18}(\.[0-9]{1,18}){1,3}(-[a-z]+\.[0-9]{1,18})?'
 
 version_order() {
+    local LC_ALL=C
     local a b i a_label b_label
     local -a left right
     a=$(norm "$1")
@@ -139,8 +140,7 @@ newer_tari_prereleases() { # <pinned tag> -> newer prerelease tags, one per line
         --jq '.[] | select(.draft == false) | .tag_name' 2>/dev/null) || return 1
     while IFS= read -r tag; do
         [ -n "$tag" ] || continue
-        [[ "$tag" == *-* ]] || continue # Older upstream rows have a stable tag marked prerelease.
-        [[ "$tag" =~ ^v?[0-9]+(\.[0-9]+){2}(-[a-z]+\.[0-9]+)$ ]] || return 1
+        [[ "$tag" == *-* ]] || continue
         order=$(version_order "$1" "$tag") || return 1
         if [ "$order" = older ]; then printf '%s\n' "$tag"; fi
     done <<<"$feed"
@@ -158,7 +158,7 @@ add_tari_prerelease_report() { # <pinned tag>; updates report text and failure c
 }
 
 latest_release() {
-    local tag
+    local LC_ALL=C tag
     tag=$(gh api "repos/$1/releases/latest" --jq .tag_name 2>/dev/null) || return 1
     [[ "$tag" =~ ^v?$VERSION_SHAPE$ ]] || return 1
     printf '%s' "$tag"

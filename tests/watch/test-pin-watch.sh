@@ -54,6 +54,24 @@ for huge in 9223372036854775808 18446744073709551616; do
             latest_release foo/bar >/dev/null 2>&1 && echo ok || echo failed
         )" failed
 done
+st "a two-component Tari prerelease is listed, not unchecked" \
+    "$(
+        gh() { printf 'v6.1-pre.0'; }
+        ok newer_tari_prereleases v6.0.1-pre.0
+    )" v6.1-pre.0
+for digit in ٢ ²; do
+    st "a non-ASCII digit $digit is unchecked in a UTF-8 locale" \
+        "$(
+            export LC_ALL=en_US.UTF-8
+            version_status 1.1.3 "1.$digit.3" >/dev/null 2>&1 && echo accepted || echo refused
+        )" refused
+    st "a release tag with the non-ASCII digit $digit is refused" \
+        "$(
+            export LC_ALL=en_US.UTF-8
+            gh() { printf 'v1.%s.3' "$digit"; }
+            latest_release foo/bar >/dev/null 2>&1 && echo ok || echo failed
+        )" failed
+done
 st "unreadable prerelease feed is unchecked" \
     "$(
         gh() { return 1; }
