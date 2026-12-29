@@ -167,7 +167,6 @@ class TestNormalizeProxyWorkers:
         assert w["uptime"] == 0
 
     def test_list_format_offline_when_no_connections(self):
-        # A worker still listed by the proxy but with 0 connections is a stopped miner.
         row = ["rig1", "10.0.0.1", 0, 0, 0, 0, 0, 0, 1.0, 2.0, 0, 0, 0]
         [w] = _normalize_proxy_workers({"workers": [row]})
         assert w["status"] == "offline"
