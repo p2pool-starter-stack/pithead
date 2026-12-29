@@ -67,8 +67,7 @@ else
     XB="$(cd "$SANDBOX" && pwd -P)/backup-xsurface"
     mkdir -p "$XB/build/tari" "$XB/data/tor" "$XB/data/dashboard" "$XB/bin" \
         "$XB/ctl/staged" "$XB/ctl/results" "$XB/ctl/audit" "$XB/units"
-    sed "s|^SYSTEM_BIN_DIRS=.*|SYSTEM_BIN_DIRS=('$XB/bin')|" "$STACK" >"$XB/pithead"
-    chmod +x "$XB/pithead"
+    cp "$STACK" "$XB/pithead"
     cp "$ROOT/build/tari/config.toml.template" "$XB/build/tari/"
     XB_DOCKER_LOG="$XB/docker.log"
     : >"$XB_DOCKER_LOG"
@@ -82,8 +81,9 @@ esac
 exit 0
 EOS
     printf '#!/usr/bin/env bash\nexec "$@"\n' >"$XB/bin/sudo"
-    printf '#!/usr/bin/env bash\nexit 0\n' | tee "$XB/bin/iptables" >"$XB/bin/systemctl"
-    chmod +x "$XB/bin/docker" "$XB/bin/sudo" "$XB/bin/iptables" "$XB/bin/systemctl"
+    printf '#!/usr/bin/env bash\nexit 0\n' >"$XB/bin/systemctl"
+    chmod +x "$XB/bin/docker" "$XB/bin/sudo" "$XB/bin/systemctl"
+    echo planted >"$XB/units/pithead-egress.service"
     cat >"$XB/.env" <<'EOS'
 TOR_EGRESS_FIREWALL=false
 MONERO_ONION_ADDRESS=mona.onion
@@ -104,8 +104,8 @@ EOS
         bash -Eeuo pipefail -c 'cd "$1"; source ./pithead; shift; "$@"' _ "$XB" \
         control_process_request "$XB/req.json" "$XB/ctl" >"$XB/gui.out" 2>&1
     assert_eq "the GUI backup (privileged) is applied" "$(jq -r .status "$XB/ctl/results/$xb_id.json" 2>/dev/null)" "applied"
-    assert_rc "the GUI backup rendered pithead-egress.service into its sandbox" \
-        "$([ -s "$XB/units/pithead-egress.service" ] && echo 0 || echo 1)" "0"
+    assert_rc "the GUI backup removed pithead-egress.service from its sandbox unit directory" \
+        "$([ ! -e "$XB/units/pithead-egress.service" ] && echo 0 || echo 1)" "0"
     (cd "$XB" && PATH="$XB/bin:$PATH" PITHEAD_BACKUP_PASSPHRASE=hunter2 PITHEAD_UNIT_DIR="$XB/units" ./pithead backup -y) >"$XB/cli.out" 2>&1
     assert_rc "the operator's ./pithead backup -y succeeds after a GUI backup" "$?" "0"
     xb_archive="$(ls "$XB"/backups/pithead-backup-*.tar.gz.enc 2>/dev/null | head -1)"
