@@ -35,6 +35,10 @@ The server is a data API; the browser renders the UI. There is no server-side te
   strings and semantic tokens (`variant: "ok"`, `level: "high"`) and emits no HTML. The same
   `Metrics` is meant to back future consumers (Telegram #45, calculator #12) without re-deriving
   from the raw dict.
+- Measured power belongs to one row per miner API (#5092). The probe records the
+  `endpoint` it answered from and each proxy row carries `connections`; when several
+  rows reach the same endpoint, only the connected row (else the first) keeps the
+  RigForge `rigforge` block, so `build_energy` counts its watts once.
 - Each `workers[]` row carries `mining`, the rig's own connection verdict (#4071):
   `{"state", "pool"}` with `state` one of `mining_here`, `on_backup`, `not_connected` or
   `unknown`. It is read from the `connection` block (`pool` as `host:port`, `uptime`) of the rig's

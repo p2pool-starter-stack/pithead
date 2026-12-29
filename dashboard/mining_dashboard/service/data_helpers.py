@@ -94,6 +94,7 @@ def _parse_proxy_list_worker(w, now=None):
     return {
         "name": w[_PX_NAME],
         "ip": w[_PX_IP],
+        "connections": w[_PX_CONNECTIONS],
         "status": "online"
         if w[_PX_CONNECTIONS] > 0
         or (w[_PX_ACCEPTED] > 0 and 0 <= share_age <= config.WORKER_OFFLINE_AFTER_SEC)
@@ -199,6 +200,7 @@ def _scaled(value, scale):
 def _merge_direct_stats(workers, results, active_pool_port):
     local_hosts = mv.local_stratum_hosts()
     final_workers = []
+    power_groups = {}
     for w, extra_stats in zip(workers, results, strict=False):
         api_ok = extra_stats.get("api_ok") if extra_stats else None
         if api_ok is not None:
@@ -208,6 +210,9 @@ def _merge_direct_stats(workers, results, active_pool_port):
         rf = parse_rigforge(extra_stats) if extra_stats else None
         if rf is not None:
             w["rigforge"] = rf
+            if type(watts := (rf.get("power") or {}).get("watts")) in (int, float) and watts > 0:
+                key = (extra_stats or {}).get("endpoint") or w.get("ip")
+                power_groups.setdefault(key, []).append(w)
 
         w["mining"] = mv.mining_verdict(extra_stats, local_hosts, config.STRATUM_PORT)
         if extra_stats and extra_stats.get("local_miner"):
@@ -229,6 +234,10 @@ def _merge_direct_stats(workers, results, active_pool_port):
 
         w["active_pool"] = active_pool_port
         final_workers.append(w)
+    for group in power_groups.values():
+        if len(group) > 1:
+            owner = min(group, key=lambda w: (0 if w.get("connections") else 1, group.index(w)))
+            [w.pop("rigforge", None) for w in group if w is not owner]
     return final_workers
 
 

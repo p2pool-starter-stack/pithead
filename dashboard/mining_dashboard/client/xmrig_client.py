@@ -426,7 +426,7 @@ class XMRigWorkerClient:
                         payload = usable_reply(payload)
                         self._warned.pop(host, None)
                         payload["api_ok"], payload["adopted"] = True, adopted
-                        payload["identity_change"] = False
+                        payload.update(endpoint=f"{host}:{port}", identity_change=False)
                         claimed = _feed_rig_id(payload)
                         if claimed and override.get("rig_id") != claimed:
                             resolved = _worker_override(name_token, safe_ip, claimed)
