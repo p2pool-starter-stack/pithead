@@ -92,7 +92,6 @@ class TestProxyWorkerParsers:
     """The per-shape row parsers used by _normalize_proxy_workers (Issue #39)."""
 
     def test_parse_list_row_named_fields(self):
-        # idx2=connections, idx3/4/5=share counts, idx7=last share ms, idx8..12=1m/10m/1h/12h/24h kH/s (#168).
         row = ["rig", "10.0.0.1", 1, 0, 0, 0, 0, 0, 1.0, 2.0, 3.0, 4.0, 5.0]
         w = _parse_proxy_list_worker(row)
         assert w == {

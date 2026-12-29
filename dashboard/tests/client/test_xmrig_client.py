@@ -58,8 +58,6 @@ class FakeResponse:
         self.content = self  # the client reads response.content.read(n)
 
     async def read(self, n=-1):
-        # A SHORT read, like aiohttp's StreamReader: never necessarily n bytes, so a client
-        # reading once (truncating a split body) fails here. See #1347.
         end = len(self._raw) if n < 0 else min(len(self._raw), self._pos + min(n, 8))
         chunk, self._pos = self._raw[self._pos : end], end
         return chunk
