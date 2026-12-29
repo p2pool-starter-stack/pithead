@@ -772,15 +772,27 @@ Two host-level constraints apply to the container itself:
   (#1206). It runs one shellcheck process per file, four at a time (#2632). A full run with the
   pinned version peaked at 6.1 GiB (#5047). The largest single process is the generated `pithead` at
   4.0 GiB. The four largest files together come to 11.8 GiB, which is less than the 16 GiB of a
-  GitHub runner, and they sit more than 130 files apart in the list, so they do not overlap in
-  practice. The symptom of a shortfall is a bare `Killed` after the shellcheck line, or `Terminated`
-  on a GitHub runner, naming neither memory nor a file, so raise the allocation before running the
-  full `make test` in the container. Every other target measured here fits comfortably;
-  `test-container` warns when the engine is below the bar. No single file may hold a check past
-  `SHELLCHECK_FILE_BUDGET` seconds (120): `scripts/lint/shellcheck-budget.sh` kills it at the budget
-  and names the file (#4026). On Linux it also kills a shellcheck that passes 3584 MiB
-  (`SHELLCHECK_FILE_MEMORY_MIB`) and names the file (#5047). That limit sits between the largest
-  other file (3.1 GiB) and one analysis of the CLI (4.0 GiB). `pithead` itself has no memory limit.
+  GitHub runner. In the measured run they did not overlap; `xargs` does not guarantee that. The
+  symptom of a shortfall is a bare `Killed` after the shellcheck line, or `Terminated` on a GitHub
+  runner, naming neither memory nor a file, so raise the allocation before running the full `make
+  test` in the container. Every other target measured here fits comfortably; `test-container` warns
+  when the engine is below the bar, and `bash scripts/test-container.sh --self-test` (part of
+  `test-tools`) checks that warning with a stand-in engine.
+
+  CLI slices are linted through the generated `pithead`, because their meaning depends on
+  concatenation order; `shfmt` checks each slice. `tests/stack/run.sh` is a separate call without
+  `-x`, because following its sources puts the whole suite into one analysis and exhausted CI memory
+  (#1333).
+
+  No single file may hold a check past `SHELLCHECK_FILE_BUDGET` seconds (120):
+  `scripts/lint/shellcheck-budget.py` kills it at the budget and names the file (#4026). On Linux it
+  also fails, by name, a shellcheck whose peak passes 3584 MiB (#5047). It kills one that is still
+  running, and rejects one that has already finished by the peak the kernel reports on exit. That
+  limit sits between the largest other file (3.1 GiB) and one analysis of the CLI (4.0 GiB).
+  `pithead` itself has no memory limit. `SHELLCHECK_FILE_MEMORY_MIB` overrides the limit. In the
+  container, pass it to the inner `make`: `make test-container ARGS="make test
+  SHELLCHECK_FILE_MEMORY_MIB=8192"`.
+
   A test that sources a variable path like `"$ROOT/pithead"` is followed by `-x` and re-analyses the
   sourced file once per source line, so such a suite puts `# shellcheck source=/dev/null` above
   those lines when the sourced file is linted on its own. The wrapper checks `tests/os/run.sh`

@@ -35,7 +35,7 @@ needs_git_mount() {
 
 if [ "${1:-}" = "--self-test" ]; then
     fails=0
-    check() { # check <expect 0|1> <root> <common> <label>
+    check() {
         needs_git_mount "$2" "$3"
         local got=$?
         if [ "$got" = "$1" ]; then echo "  ok   $4"; else
@@ -49,9 +49,29 @@ if [ "${1:-}" = "--self-test" ]; then
     check 1 /repo "" "an unreadable/absent common dir adds nothing"
     check 0 /repo/.claude/worktrees/wt /repo/.git "a worktree mounts the common dir it points at"
     check 0 /a/wt /b/.git "an unrelated common dir is mounted"
-    # The near miss: a sibling whose path merely SHARES the prefix is outside the mount, so the
-    # prefix test has to be anchored at a separator. /repo-other is not inside /repo.
     check 0 /repo /repo-other/.git "a path sharing the root's prefix is still outside it"
+    echo "test-container --self-test: the engine memory warning"
+    scratch=$(mktemp -d "${TMPDIR:-/tmp}/test-container.XXXXXX")
+    trap 'rm -rf "$scratch"' EXIT
+    cat >"$scratch/engine" <<'EOF'
+#!/usr/bin/env bash
+[ "$1 ${2:-}" != "info --format" ] || printf '%s\n' "$FAKE_MEM_BYTES"
+EOF
+    chmod +x "$scratch/engine"
+    warning() {
+        local out got
+        if out=$(FAKE_MEM_BYTES=$2 PITHEAD_TEST_ENGINE="$scratch/engine" bash "${BASH_SOURCE[0]}" true 2>&1); then
+            got=$(grep -c "raise the VM's memory" <<<"$out")
+        else
+            got="exit $?"
+        fi
+        if [ "$got" = "$1" ]; then echo "  ok   $3"; else
+            echo "  FAIL $3 (wanted $1 warnings, got $got)" >&2
+            fails=$((fails + 1))
+        fi
+    }
+    warning 1 $((7 * 1024 * 1024 * 1024 - 1)) "an engine just under 7 GiB is warned"
+    warning 0 $((7 * 1024 * 1024 * 1024)) "an engine at 7 GiB is not warned"
     [ "$fails" -eq 0 ] || {
         echo "test-container --self-test: $fails FAILED" >&2
         exit 1
