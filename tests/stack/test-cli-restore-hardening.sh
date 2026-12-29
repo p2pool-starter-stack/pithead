@@ -106,6 +106,12 @@ assert_rc "release restore accepts a backup holding a firewall opt-out (#4928)" 
 assert_contains "release restore warns that the firewall stays enforced" "$out" "the firewall stays enforced"
 assert_eq "release restore drops the restored opt-out" "$(jq -r '(.network // {}) | has("tor_egress_firewall")' "$BK/config.json")" false
 assert_eq "release restore renders the firewall on" "$(sed -n 's/^TOR_EGRESS_FIREWALL=//p' "$BK/.env")" true
+jq '.workers.list = [{name: "\\033[2Jrig"}, {name: "\\033[2Jrig"}] | .p2pool.data_dir = $dir' --arg dir "$CR/elsewhere" "$BK/config.json" >"$ROOTS/${BK#/}/config.json"
+cr_archive "$CR/escapes.tar.gz"
+out="$(cd "$BK" && PATH="$BK/bin:$PATH" ./pithead restore -y "$CR/escapes.tar.gz" 2>&1)"
+assert_contains "release restore stops before the commit" "$out" "data directory that is not configured"
+assert_contains "release restore replays the validator warning" "$out" "duplicate names"
+assert_not_contains "release restore strips control characters from that replay" "$out" "$(printf '\033')"
 cp "$CR/before-firewall-config" "$BK/config.json" && cp "$CR/before-firewall-env" "$BK/.env"
 cp "$BK/config.json" "$ROOTS/${BK#/}/config.json"
 chmod 644 "$ROOTS/${BK#/}/config.json"

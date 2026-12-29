@@ -130,6 +130,11 @@ out=$(cd "$RS" && PITHEAD_APPLIANCE=1 PATH="$RS/bin:$PATH" run_sourced "$RS" fir
 assert_contains "wizard restore accepts a backup holding a firewall opt-out (#4928)" "$out" rc0
 assert_contains "wizard restore warns that the firewall stays enforced" "$out" "the firewall stays enforced"
 assert_eq "wizard restore drops the restored opt-out" "$(jq -r '(.network // {}) | has("tor_egress_firewall")' "$RS/config.json")" false
+jq '.workers.list = [{name: "\\033[2Jrig"}, {name: "\\033[2Jrig"}]' "$RH/${RS#/}/config.json" >"$RH/c.tmp" && mv "$RH/c.tmp" "$RH/${RS#/}/config.json"
+tar -czf "$RH/escapes.tar.gz" -C "$RH" "${RS#/}/config.json" "${RS#/}/.env"
+out=$(cd "$RS" && PATH="$RS/bin:$PATH" run_sourced "$RS" restore_apply "$RH/escapes.tar.gz" "" "$RH/errf" "$RH/card.json" 2>&1)
+assert_contains "installer restore replays the validator warning" "$out" "duplicate names"
+assert_not_contains "installer restore strips control characters from that replay" "$out" "$(printf '\033')"
 rm -rf "$RH"
 rm -f "$RSPOOL/applied" "$RS/config.json"
 
