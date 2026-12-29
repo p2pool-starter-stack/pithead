@@ -117,8 +117,8 @@ assert_eq "no test or script needs RUNNER_* or GITHUB_* to be set" \
 echo "== unit: #2879 rootfs dependency refresh =="
 dockerfile="$ROOT/os/rootfs/Dockerfile"
 tools="$ROOT/os/rootfs/tools"
-assert_eq "Compose release pin" "$("$tools/module-version.sh" "$tools/compose/go.mod" github.com/docker/compose/v5)" "v5.7.2"
-assert_eq "Compose commit pin" "$(sed -n 's/^ARG COMPOSE_COMMIT=//p' "$dockerfile")" "ed25575984c8dbd1ad137c93002d782f52478809"
+assert_eq "Compose release pin" "$("$tools/module-version.sh" "$tools/compose/go.mod" github.com/docker/compose/v5)" "v5.8.0"
+assert_eq "Compose commit pin" "$(sed -n 's/^ARG COMPOSE_COMMIT=//p' "$dockerfile")" "aee88dcde588d9dc7d8d2902f97b6b5502fdb771"
 assert_eq "Compose raises x/net and containerd" "$(sed -n 's/^ARG COMPOSE_GO_RAISES=//p' "$dockerfile")" \
     '"golang.org/x/net@v0.64.0 github.com/containerd/containerd/v2@v2.4.4"'
 assert_eq "Cosign release pin" "$("$tools/module-version.sh" "$tools/cosign/go.mod" github.com/sigstore/cosign/v3)" "v3.1.6"
@@ -128,14 +128,10 @@ assert_eq "the rootfs Dockerfile keeps no version ARG beside the tools modules" 
 assert_eq "Cosign commit pin" "$(sed -n 's/^ARG COSIGN_COMMIT=//p' "$dockerfile")" "252f10a80ba871152a12e5ee324ad1e02c85d079"
 assert_eq "Cosign raises x/net and klauspost/compress" "$(sed -n 's/^ARG COSIGN_GO_RAISES=//p' "$dockerfile")" \
     '"golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"'
-assert_eq "only the two live Trivy exceptions remain" \
-    "$(grep -E '^CVE-' "$ROOT/.config/trivyignore")" \
-    $'CVE-2026-23949\nCVE-2026-24049'
+assert_eq "no Trivy exception remains" "$(grep -vE '^(#|$)' "$ROOT/.config/trivyignore")" ""
+assert_contains "the dashboard image drops the base's setuptools and wheel" "$(cat "$ROOT/dashboard/Dockerfile")" '&& python -m pip uninstall -y --root-user-action=ignore setuptools wheel'
 
 echo "== unit: resolve-pins self-test (#1137) =="
-# pin-watch.sh above compares VERSIONS; it does not ask whether a pinned tag@sha256 digest still
-# matches what its registry serves for that tag. This is the check that does, and its --self-test
-# drives the exact half-done bump #1137 is about (tag moved, old digest left in the file) red.
 bash "$ROOT/scripts/release/resolve-pins.sh" --self-test >/dev/null 2>&1
 assert_rc "resolve-pins self-test passes" "$?" "0"
 

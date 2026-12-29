@@ -1,6 +1,6 @@
 FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS gobuild
 
-ARG COMPOSE_COMMIT=ed25575984c8dbd1ad137c93002d782f52478809
+ARG COMPOSE_COMMIT=aee88dcde588d9dc7d8d2902f97b6b5502fdb771
 ARG COSIGN_COMMIT=252f10a80ba871152a12e5ee324ad1e02c85d079
 ARG COMPOSE_GO_RAISES="golang.org/x/net@v0.64.0 github.com/containerd/containerd/v2@v2.4.4"
 ARG COSIGN_GO_RAISES="golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"
@@ -65,11 +65,13 @@ ARG PITHEAD_UPDATER=""
 RUN set -e; \
     updater_packages=""; \
     if [ "$PITHEAD_UPDATER" = "rauc" ]; then updater_packages="rauc rauc-service"; fi; \
+    sed -i 's/^Components: main$/Components: main non-free-firmware/' /etc/apt/sources.list.d/debian.sources; \
+    [ "$(grep -c '^Components: main non-free-firmware$' /etc/apt/sources.list.d/debian.sources)" = 2 ]; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
         apt \
         systemd systemd-sysv systemd-timesyncd systemd-resolved dbus udev \
-        linux-image-amd64 initramfs-tools zstd \
+        linux-image-amd64 initramfs-tools zstd intel-microcode amd64-microcode \
         grub-efi-amd64 shim-signed \
         podman podman-docker netavark aardvark-dns catatonit uidmap \
         jq openssl curl ca-certificates iproute2 gzip libc-bin libc6 libpcre2-8-0 libsqlite3-0 perl-base zlib1g \
@@ -222,9 +224,10 @@ COPY os/overlay/pithead-boot.service os/overlay/pithead-setup-again.service os/o
 COPY os/overlay/pithead-boot os/overlay/pithead-boot-stack-health os/overlay/pithead-boot-version os/overlay/pithead-address-watch os/overlay/pithead-miner-recovery /usr/local/sbin/
 COPY os/overlay/pithead-egress-audit.service /etc/systemd/system/pithead-egress-audit.service
 COPY os/overlay/pithead-egress-audit /usr/local/sbin/pithead-egress-audit
+RUN mkdir -p /etc/containers/containers.conf.d
+COPY os/rootfs/pithead-podman-events.conf /etc/containers/containers.conf.d/pithead-events.conf
 COPY os/rootfs/pithead-egress-audit-slice /usr/local/share/pithead/02f-host-egress-audit.sh
 COPY data/egress-map.tsv /usr/share/pithead/egress-map.tsv
-# Physical-presence configuration channel (#786 sub-issue D): pithead-boot's one stage before render; no unit of its own.
 COPY os/overlay/pithead-media-config /usr/local/sbin/pithead-media-config
 # Hugepages sizing (#977): the sysctl.d reservation above is sized for the supported 16 GB machine;
 # this unit corrects it every boot on smaller RAM — loudly — before either boot owner starts a
@@ -337,3 +340,10 @@ RUN if [ -n "$PITHEAD_TEST_SSH_PUBKEY" ]; then \
     && if [ -n "$PITHEAD_TEST_MARKER" ]; then \
         printf '%s\n' "$PITHEAD_TEST_MARKER" > /etc/pithead-test-marker; \
     fi
+RUN printf 'IUCODE_TOOL_INITRAMFS=yes\nIUCODE_TOOL_SCANCPUS=no\n' >>/etc/default/intel-microcode \
+    && printf 'AMD64UCODE_INITRAMFS=yes\n' >>/etc/default/amd64-microcode \
+    && update-initramfs -u -k all \
+    && for initrd in /boot/initrd.img-*; do \
+        lsinitramfs -l "$initrd" | awk '$NF == "kernel/x86/microcode/GenuineIntel.bin" && $5 >= 4194304 { i = 1 } \
+            $NF == "kernel/x86/microcode/AuthenticAMD.bin" && $5 > 0 { a = 1 } END { exit !(i && a) }' || exit 1; \
+    done

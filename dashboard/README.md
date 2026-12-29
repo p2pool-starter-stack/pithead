@@ -4,6 +4,25 @@ The monitoring web UI and XvB switching engine for Pithead. It aggregates stats 
 collectors, the XMRig proxy, and the Tari node, and serves a single-page dashboard (behind Caddy)
 on `127.0.0.1:8000`.
 
+The app refuses requests that do not carry Caddy's secret header. pithead generates
+`DASHBOARD_PROXY_SECRET` into `.env` with the other generated secrets and passes it to the Caddy
+and dashboard containers.
+Caddy reads it from its environment (`{env.DASHBOARD_PROXY_SECRET}`, so the rendered Caddyfile and
+Caddy's config never hold the value) and sends it as `X-Pithead-Proxy-Secret` on every request it
+forwards, `forward_auth` checks included, with `Host` set to `127.0.0.1:8000`. The app answers 403
+to a request without the header, with a wrong value, or with a `Host` other than `127.0.0.1:8000`
+or `localhost:8000`. An empty or unset secret refuses every request. Only `GET /api/health` answers
+without the header (it still checks `Host`).
+
+Local callers send the header themselves: the container healthcheck (`healthcheck.sh`) sends
+`HEAD /api/state` with the value from its own environment, so a 200 proves the server answers and
+the state builds; `pithead status` and `doctor` read the value from `.env` and pass it to curl on
+stdin (`--header @-`), never as an argument; doctor's "dashboard app answers" check uses
+`/api/health`. pithead keeps the value across applies; to replace it, delete its line from `.env`
+and run `apply`. The value also sits in the Caddy and dashboard container environments, which the
+read-only Docker API on `127.0.0.1:12375` returns to anyone on the host, so the header does not keep
+out a local process that queries that API (see `SECURITY.md`).
+
 ## Architecture
 
 The server is a data API; the browser renders the UI. There is no server-side templating.
@@ -16,6 +35,18 @@ The server is a data API; the browser renders the UI. There is no server-side te
   strings and semantic tokens (`variant: "ok"`, `level: "high"`) and emits no HTML. The same
   `Metrics` is meant to back future consumers (Telegram #45, calculator #12) without re-deriving
   from the raw dict.
+- `Metrics` fields whose values need a key: `monero_mode` is `Pruned` or `Full` for a local node and
+  `Unknown` for a remote one; `tari_mining` is true while P2Pool's stats list a Tari merge-mining
+  chain, whether or not the link to the Tari node is up. `monero_local` and `tari_local` say whether
+  each node runs on this machine (#1040), because the operator cannot fix a remote node from here;
+  `tari_local` is `None` when `tari.mode` is `off`. `xvb_registered_at` is the epoch second of the
+  last successful XvB registration, 0 for never, and `xvb_registration_state` is empty,
+  `registered`, `invalid` or `failing` (#263). `xvb_stale` is true when XvB is on and the last
+  xmrvsbeast.com fetch is too old to trust (#311): the credited 1h and 24h figures are then frozen,
+  so the UI marks them ⚠ and the XvB controller, which uses the same check, stops steering by them.
+  `p2pool_30d` is the P2Pool-routed average over the 30 days that the Earnings — Expected vs Actual
+  card covers (#808, #817), so a fleet that grew or shrank is compared with the hashrate it ran;
+  history is kept for the same 30 days.
 - Each `workers[]` row carries `mining`, the rig's own connection verdict (#4071):
   `{"state", "pool"}` with `state` one of `mining_here`, `on_backup`, `not_connected` or
   `unknown`. It is read from the `connection` block (`pool` as `host:port`, `uptime`) of the rig's
@@ -28,10 +59,54 @@ The server is a data API; the browser renders the UI. There is no server-side te
   foreign. `pool` carries the reported string. A rig with no live connection (`uptime` 0) is
   `not_connected`, and a rig that answers without a `connection` block is `unknown`. "Workers
   Alive" (`proxy_workers`), the total hashrate, the per-window totals and the "Mining paused
-  here" header's backup-rig count use these verdicts: the counters take only stratum-side values
-  of online rows that are not `on_backup` or `not_connected`. The rig's own hashrate is the
-  `telemetry_h10`, `telemetry_h60` and `telemetry_h15` fields (H/s, `null` when not
-  probed); it is never summed into a total.
+  here" header's backup-rig count use these verdicts: each counts only online rows that are not
+  `on_backup` or `not_connected`. The rig's own hashrate is the `telemetry_h10`, `telemetry_h60`
+  and `telemetry_h15` fields (H/s, `null` when not probed). The 10-minute total
+  (`total_live_h15`, the proxy's 10-minute rate, else its 1-minute rate) uses only stratum-side
+  figures; the `h15` and "15m" names are historical and mean 10 minutes. It feeds history, the
+  XvB controller and tier, the low-hashrate and degradation checks, Telegram ("10m avg") and
+  Prometheus (`pithead_hashrate_15m_hs`).
+  The header "Total Hashrate (live)" is `Metrics.total_now` (#4590), recomputed every data-loop
+  pass. Per counted row it takes the rig's own 10-second rate (`telemetry_live`), else the
+  proxy's 1-minute rate (`h60`), else the 10-minute rate. `telemetry_live` is set only when a
+  miner-kind probe (not a proxy-kind one) answered with a number, and, for a RigForge rig, only
+  when its `generated_at` stamp is fresh; a stale, missing or unreadable stamp leaves it unset,
+  so that rig counts its proxy rate. A rig that reports 0 H/s counts 0.
+  A reading is one miner's rate, while the proxy keeps one row per worker name, so
+  `service/live_total.py` counts each miner once. The proxy's open-connection count for the name
+  (`proxy_connections`) decides what a row can count. With one connection it can count a reading.
+  With several, the name covers several miners and the row counts its proxy rate, which is their
+  sum. With none, the row is what a renamed, stopped or moved rig leaves behind: the proxy's last
+  accepted share keeps it online for up to 300 seconds. It then counts only its 1-minute rate, and
+  nothing while a connected row with the same `ip` counts a reading. When several connected rows
+  reach the same miner API, the reading goes to the row whose 10-minute rate is closest to it; the
+  1-minute rate holds about two shares per rig, too few to match on. In the first minutes after
+  a proxy restart the 10-minute rates are still filling, so on a host with two miners and one API
+  the reading can go to the wrong row. Each row in `/api/state` carries `telemetry_live`,
+  `proxy_connections`, `proxy_h60` and `proxy_h15`, the inputs of this choice.
+  "Shares in window" and luck count P2Pool shares that the dashboard recorded (#4592); luck is
+  shares in window divided by `p2pool_1h x pplns_window x block_time / sidechain difficulty`,
+  times 100. New shares are the increase of P2Pool's cumulative `shares_found` counter between
+  polls; the first poll and a counter that went backwards only set a new starting point. After a
+  restart P2Pool first mines a private bootstrap chain from sidechain height 0 at a difficulty from
+  100000 up, and counts those shares although they never reach the real sidechain. A batch is
+  therefore not recorded, and leaves no row in the `shares` table, while the reported sidechain
+  height is below the PPLNS window, nor in the first poll after that, which can still count
+  bootstrap shares; a real share found in that one poll is not recorded either. As a second check,
+  a batch is not recorded when its sidechain difficulty is below a tenth of the median difficulty
+  of this sidechain's shares recorded in the last 24 hours. The median is weighted by difficulty:
+  low-difficulty rows left by an older version lower it only once their difficulties add up to as
+  much as the real rows'. The baseline is per sidechain (Main, Mini or Nano, detected from peer
+  ports and kept in `kv_store` as `share_baseline_chain` and `share_baseline_since`, so it
+  survives a restart): after a change of sidechain, only shares recorded since the change count.
+  With no baseline rows the share is recorded. A share whose difficulty is not a positive number
+  is recorded with difficulty 0, and stored rows whose difficulty is not a number are ignored.
+  A database written before this rule stores no sidechain, so its baseline starts with every row
+  of the last 24 hours: after a sidechain switch less than 24 hours before that upgrade, shares on
+  the new sidechain stay unrecorded until the old rows age out of the 24 hours.
+  Own PPLNS weight is the sum of the recorded share difficulties in the window. The header strip
+  shows "Raffle Eligible" and "XvB Tier" only while XvB is on; a payload without `xvb_calc` counts
+  as off. "Raffle Eligible" reads Yes only in a donor tier while this node holds a PPLNS share.
   The Workers table (#4072) renders the verdict in each row as "on backup pool: <pool>", "not
   connected to this Pithead" or "mining location unknown", never lists a rig mining elsewhere as
   alive, and explains a `DOWN` row that still has telemetry as "telemetry only — not this
@@ -47,7 +122,9 @@ The server is a data API; the browser renders the UI. There is no server-side te
 - The client (`static/dashboard.js` + `components.mjs`) is a small Preact app, rendered with `htm`
   tagged templates (no JSX, no build step). It polls `/api/state` every 30s and renders
   declaratively, so the chart instance, table sort, selected range, and the simple/advanced view
-  all survive each refresh. UI state lives on the client; data lives on the server.
+  all survive each refresh. UI state lives on the client; data lives on the server. The My P2Pool
+  Node Stats, Global P2Pool Stats and XMR Network cards show the figures an operator checks first and
+  keep the rest behind "Show all (N)" (`MoreStats`).
 
 Everything is served from `/static`: the vendored Preact, htm and Chart.js (`static/vendor/`), plus
 the app modules and `dashboard.css`. Nothing is inlined and the libraries are eval-free, so the
