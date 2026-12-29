@@ -44,6 +44,7 @@ assert_eq "Docker does not merely want it" "$(printf '%s\n' "$BU" | grep -c '^Wa
 assert_contains "runs after the host's own firewall loaders, so they cannot flush it" "$BU" \
     "After=ufw.service firewalld.service netfilter-persistent.service nftables.service"
 assert_contains "a oneshot that stays active" "$BU" "RemainAfterExit=yes"
+assert_contains "records the installing checkout as its owner" "$BU" "# pithead-owner=$(cd "$SANDBOX" && pwd -P)"
 assert_contains "pre-creates DOCKER-USER, tolerating an existing chain" "$BU" "ExecStart=-/usr/sbin/iptables -N DOCKER-USER"
 assert_eq "the DROP is the FIRST insert, so a half-finished start fails closed" \
     "$(printf '%s\n' "$BU" | grep -m1 -- ' -I ')" \
@@ -111,7 +112,7 @@ echo "== provision: apply writes and enables the boot unit on a DIY Docker host 
 rm -f "$EB_UNIT" "$EB/systemctl.log"
 eb_run apply_tor_egress_firewall >/dev/null 2>&1
 assert_eq "apply writes the unit the renderer produces" "$(cat "$EB_UNIT" 2>/dev/null)" \
-    "$(run_sourced "$SANDBOX" render_tor_egress_boot_unit "$EB/bin/iptables" 172.28.0.0/24 172.28.0.25)"
+    "$(run_sourced "$EB" render_tor_egress_boot_unit "$EB/bin/iptables" 172.28.0.0/24 172.28.0.25)"
 assert_contains "apply enables it for the next boot" "$(cat "$EB/systemctl.log")" "enable pithead-egress.service"
 assert_not_contains "apply does not start it (the live rules are apply's own; no double insert)" "$(cat "$EB/systemctl.log")" "--now"
 assert_not_contains "and never starts or restarts it" "$(cat "$EB/systemctl.log")" "start pithead-egress"
@@ -137,6 +138,34 @@ assert_eq "the inline audit script carries no terminal drop or reject" \
     "$(printf '%s\n' "$BUA" | grep '/bin/bash -c ' | grep -Ec '(^|[[:space:]])(drop|reject)([[:space:]]|$)')" "0"
 BUN=$(PATH="$EB/bin:$PATH" run_sourced "$SANDBOX" render_tor_egress_boot_unit /usr/sbin/iptables 172.28.0.0/24 172.28.0.25)
 assert_not_contains "no map means no audit line — never an invented table" "$BUN" "would_drop"
+
+echo "== unit: systemd and then bash hand nft the rendered audit table, quotes intact (#4385) =="
+eb_systemd_decode() {
+    python3 -I -c '
+import re, sys
+m = re.fullmatch(r"ExecStart=-/bin/bash -c \x27(.*)\x27", sys.argv[1])
+pairs = {"\\\\": "\\", "\\\"": "\"", "\\\x27": "\x27", "\\n": "\n", "%%": "%", "$$": "$"}
+def one(t):
+    tok = t.group(0)
+    if tok in pairs:
+        return pairs[tok]
+    if tok[0] in "\\%$\x27":
+        sys.exit("systemd would not pass through: " + tok)
+    return tok
+sys.stdout.write(re.sub(r"(?s)[\\%$].|.", one, m.group(1)))
+' "$1"
+}
+mkdir -p "$EB_AUD/nftstub"
+printf '#!/bin/sh\ncat >"%s"\n' "$EB_AUD/nft.in" >"$EB_AUD/nftstub/nft"
+chmod +x "$EB_AUD/nftstub/nft"
+cp "$ROOT/data/egress-map.tsv" "$EB_AUD/data/egress-map.tsv"
+BUQ=$(PATH="$EB_AUD/nftstub:$PATH" run_sourced "$EB_AUD" render_tor_egress_boot_unit /usr/sbin/iptables 172.28.0.0/24 172.28.0.25)
+BUQ_CMD=$(eb_systemd_decode "$(printf '%s\n' "$BUQ" | grep '^ExecStart=-/bin/bash -c ')")
+PATH="$EB_AUD/nftstub:$PATH" bash -c "$BUQ_CMD"
+assert_eq "nft receives exactly what render_host_egress_audit_nft prints" "$(cat "$EB_AUD/nft.in" 2>/dev/null)" \
+    "$(run_sourced "$EB_AUD" render_host_egress_audit_nft appliance)"
+assert_contains "with the log prefix still quoted" "$(cat "$EB_AUD/nft.in" 2>/dev/null)" \
+    'log prefix "pithead-egress-audit: "'
 
 mkdir -p "$EB/data"
 cp "$EB_AUD/data/egress-map.tsv" "$EB/data/egress-map.tsv"
@@ -178,6 +207,9 @@ assert_eq "uninstall removes the boot unit" "$([ -e "$EB_UNIT" ] && echo present
 assert_eq "uninstall leaves another service's unit alone" "$([ -e "$EB/units/other-firewall.service" ] && echo present)" "present"
 printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB/.env"
 
+# shellcheck source=tests/stack/firewall/boot-unit-ownership.sh
+source "$HERE/firewall/boot-unit-ownership.sh" || return $?
+
 echo "== doctor: live rules without the boot unit are not reported as reboot-safe (#2460) =="
 eb_doctor() {
     (
@@ -202,12 +234,12 @@ assert_eq "every iptables call in the plain unit waits up to 5 s for the xtables
 BU_MARK=$(run_sourced "$SANDBOX" render_tor_egress_boot_unit /usr/sbin/iptables 172.28.0.0/24 172.28.0.25 172.28.0.26 172.28.0.27 172.28.0.28 172.28.0.29)
 assert_eq "every iptables call waits in a unit with sync, P2Pool, XvB and donation markers" "$(eb_nowait <<<"$BU_MARK")" "0"
 assert_eq "each marker line's insert waits for the lock" "$(grep -c "^ExecStart=/bin/bash -c '.* -j ACCEPT -w 5; fi'$" <<<"$BU_MARK")" "4"
-EB_OLD=$(run_sourced "$SANDBOX" render_tor_egress_boot_unit "$EB/bin/iptables" 172.28.0.0/24 172.28.0.25)
+EB_OLD=$(run_sourced "$EB" render_tor_egress_boot_unit "$EB/bin/iptables" 172.28.0.0/24 172.28.0.25)
 printf '%s\n' "${EB_OLD// -w 5/}" >"$EB_UNIT"
 rm -f "$EB/systemctl.log"
 SYSTEMCTL_ENABLED=0 eb_run apply_tor_egress_firewall >/dev/null 2>&1
 assert_eq "an enabled unit without the lock wait is rewritten by the next apply" "$(cat "$EB_UNIT")" \
-    "$(run_sourced "$SANDBOX" render_tor_egress_boot_unit "$EB/bin/iptables" 172.28.0.0/24 172.28.0.25)"
+    "$(run_sourced "$EB" render_tor_egress_boot_unit "$EB/bin/iptables" 172.28.0.0/24 172.28.0.25)"
 assert_contains "and systemd is reloaded for it" "$(cat "$EB/systemctl.log")" "daemon-reload"
 assert_contains "and it is re-linked from its [Install] section, so an older WantedBy link goes" "$(cat "$EB/systemctl.log")" "reenable pithead-egress.service"
 
