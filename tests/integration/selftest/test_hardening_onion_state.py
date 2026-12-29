@@ -308,7 +308,7 @@ hardening_onion_restore && exit 98
                 )
                 self.assertEqual(run.returncode, 0, run.stderr)
                 expected = stages[: index + 1]
-                if stage in stages[1:6]:
+                if stage in stages[:6]:
                     expected.append("units")
                 self.assertEqual(events.read_text().splitlines(), expected)
                 self.assertEqual(

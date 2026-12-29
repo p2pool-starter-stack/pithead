@@ -58,6 +58,7 @@ hardening_onion_restore() {
     local helper="sudo -n python3 tests/integration/lib/hardening_onion_state.py" snapshot step=restore failed=0
     snapshot="$(quote_arg "$HARDENING_ONION_SNAPSHOT")"
     if ! _hardening_wait_control_idle; then
+        _remove_control_units || true
         it_step "hardening onion restore failed at runner-idle; protected recovery copies retained"
         return 1
     fi
