@@ -174,8 +174,6 @@ class TestRunIteration:
         started = {c.args[0] for c in svc.docker_control.start.await_args_list}
         assert started == {"p2pool", "xmrig-proxy"}
         assert svc.miner_released is True
-        # The UI override still marks Monero as syncing for display — that's fine; only the
-        # gate must ignore it.
         assert svc.latest_data["monero_sync"]["is_syncing"] is True
 
     async def test_run_publishes_raw_monero_ready_despite_height_override(self):
