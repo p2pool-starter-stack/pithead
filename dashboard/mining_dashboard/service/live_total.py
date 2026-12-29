@@ -1,5 +1,6 @@
 import sys
 
+from mining_dashboard.client.rigforge_freshness import feed_stale
 from mining_dashboard.helper.utils import effective_hashrate
 from mining_dashboard.service.mining_verdict import mines_elsewhere
 
@@ -21,18 +22,18 @@ def give_reading_to_its_miner(candidates):
         w["telemetry_live"] = reading
 
 
-def count_power_once(workers, replies):
+def repeated_power_rows(workers):
     by_api = {}
-    for w, reply in zip(workers, replies, strict=False):
+    for w in workers:
         rf = w.get("rigforge") or {}
         watts = (rf.get("power") or {}).get("watts")
-        if not rf.get("stale") and is_rate(watts) and watts > 0:
-            by_api.setdefault(reply.get("endpoint", id(w)), []).append(w)
+        if w.get("miner_api") and not feed_stale(rf) and is_rate(watts) and watts > 0:
+            by_api.setdefault(w["miner_api"], []).append(w)
+    repeated = set()
     for rows in by_api.values():
-        owner = next((w for w in rows if _connections(w)), rows[0])
-        for w in rows:
-            if w is not owner:
-                w["power_counted_elsewhere"] = True
+        owner = min(rows, key=lambda w: (not _connections(w), w.get("status") != "online"))
+        repeated.update(id(w) for w in rows if w is not owner)
+    return repeated
 
 
 def _live_rate(worker):

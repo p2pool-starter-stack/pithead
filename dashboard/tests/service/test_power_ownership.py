@@ -91,3 +91,12 @@ def test_a_stale_reading_does_not_take_ownership(monkeypatch):
         _reply("10.0.0.1:8081", 140.0),
     )
     assert _energy(monkeypatch, merged)["total_watts"] == 140.0
+
+
+def test_the_reading_stays_when_the_first_offline_row_is_dropped(monkeypatch):
+    rows = [_row("old", "10.0.0.1", 0, 0), _row("new", "10.0.0.1", 0, 1400)]
+    rows[0]["status"] = "offline"
+    merged = _merge(rows, _reply("10.0.0.1:8081", 140.0), _reply("10.0.0.1:8081", 140.0))
+    assert _energy(monkeypatch, merged)["total_watts"] == 140.0
+    assert [w["name"] for w in _energy(monkeypatch, merged)["per_worker"]] == ["new"]
+    assert _energy(monkeypatch, merged[1:])["total_watts"] == 140.0
