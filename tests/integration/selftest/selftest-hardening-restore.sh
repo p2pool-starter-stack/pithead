@@ -5,20 +5,37 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tests/integration/lib.sh
 source "$HERE/../lib.sh"
+# shellcheck source=tests/integration/lib/hardening-onion-state.sh
+INTEGRATION_RUN_SUITE=1 source "$HERE/../lib/hardening-onion-state.sh"
 # shellcheck source=tests/integration/lib/run-hardening-restore.sh
 source "$HERE/../lib/run-hardening-restore.sh"
 
 TMP="$(mktemp -d)"
 trap 'rm -r "$TMP"' EXIT
 mkdir -p "$TMP/bin"
-printf '#!/bin/sh\nexec "$@"\n' >"$TMP/bin/sudo"
+cat >"$TMP/bin/sudo" <<'STUB'
+#!/bin/sh
+[ "$1" != -n ] || shift
+case "$*" in
+*"hardening_onion_state.py restore"*)
+    echo onion-restore >>"$SYSTEMCTL_LOG"
+    printf '%s\n' "$RESTORED" >config.json
+    echo caddy >Caddyfile
+    chmod "$MODE" Caddyfile
+    exit "$RESTORE_RC"
+    ;;
+*hardening_onion_state.py*) exit 0 ;;
+esac
+exec "$@"
+STUB
+printf '#!/bin/sh\nexit 0\n' >"$TMP/bin/docker"
 cat >"$TMP/bin/systemctl" <<'STUB'
 #!/bin/sh
 echo "$1" >>"$SYSTEMCTL_LOG"
 [ "$1" != show ] || { [ "$(grep -c show "$SYSTEMCTL_LOG")" -gt 1 ] && echo inactive || echo activating; }
 STUB
 printf '#!/bin/sh\nexit 0\n' >"$TMP/bin/sleep"
-chmod 755 "$TMP/bin/sudo" "$TMP/bin/systemctl" "$TMP/bin/sleep"
+chmod 755 "$TMP/bin/sudo" "$TMP/bin/systemctl" "$TMP/bin/sleep" "$TMP/bin/docker"
 export PATH="$TMP/bin:$PATH" SYSTEMCTL_LOG="$TMP/systemctl.log"
 
 BOX="$TMP/box"
@@ -31,21 +48,23 @@ restore() {
     : >"$SYSTEMCTL_LOG"
     echo "$ENTRY" >"$BOX/config.json"
     (
-        RESTORE_RC="$1" RESTORED="$2" MODE="$3"
-        hardening_onion_restore() {
-            echo onion-restore >>"$SYSTEMCTL_LOG"
-            printf '%s\n' "$RESTORED" >"$BOX/config.json"
-            echo caddy >"$BOX/Caddyfile"
-            chmod "$MODE" "$BOX/Caddyfile"
-            return "$RESTORE_RC"
-        }
-        hardening_onion_assert_running() { :; }
+        export RESTORE_RC="$1" RESTORED="$2" MODE="$3"
+        RUNNING_DIFFERS="${4:-0}" HARDENING_ONION_SNAPSHOT=protected-copy
+        pithead() { :; }
+        wait_status_ok() { return 0; }
+        _remove_control_units() { return 0; }
+        hardening_onion_assert_running() { [ "$RUNNING_DIFFERS" = 0 ] || it_fail running; }
+        it_step() { :; }
         it_pass() { :; }
-        it_fail() { printf 'fail: %s\n' "$1"; }
+        it_fail() {
+            printf 'fail: %s\n' "$1"
+            IT_FAIL=$((IT_FAIL + 1))
+        }
         _hardening_capture_entry
         echo "$TEMPORARY" >"$BOX/config.json"
         _hardening_restore_baseline
         printf 'lost=%s\n' "$HARDENING_BASELINE_LOST"
+        hardening_onion_settle
     )
 }
 
@@ -58,10 +77,13 @@ assert_contains "a failed restore blocks later phases" "$(restore 1 "$ENTRY" 644
 assert_contains "a temporary login left in config.json blocks later phases" \
     "$(restore 0 "$TEMPORARY" 644)" "lost=1"
 assert_contains "a Caddyfile left group-writable blocks later phases" "$(restore 0 "$ENTRY" 664)" "lost=1"
+assert_contains "a stack still running the trial configuration blocks later phases" \
+    "$(restore 0 "$ENTRY" 644 1)" "lost=1"
 printf '#!/bin/sh\necho "$1" >>"$SYSTEMCTL_LOG"\n[ "$1" != show ] || echo active\n' >"$TMP/bin/systemctl"
 out="$(restore 0 "$ENTRY" 644)"
 assert_contains "a runner that stays busy blocks later phases" "$out" "lost=1"
-assert_eq "nothing is restored under a busy runner" "$(grep -c onion-restore "$SYSTEMCTL_LOG")" "0"
+assert_eq "neither the phase cleanup nor the retry restores under a busy runner" \
+    "$(grep -c onion-restore "$SYSTEMCTL_LOG")" "0"
 
 echo "== a lost baseline skips the phases that follow hardening =="
 GATE_SRC="$(sed -n '/^    if \[ "${HARDENING_BASELINE_LOST:-0}" = 1 \]; then$/,/^    fi$/p' "$HERE/../run.sh")"

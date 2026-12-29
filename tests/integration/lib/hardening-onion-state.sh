@@ -41,10 +41,26 @@ hardening_onion_assert_running() {
     fi
 }
 
+_hardening_wait_control_idle() {
+    rx 'command -v systemctl >/dev/null 2>&1 || exit 0
+        sudo systemctl stop pithead-control.path >/dev/null 2>&1 || true
+        for _ in $(seq 1 120); do
+            case "$(systemctl show -p ActiveState --value pithead-control.service 2>/dev/null)" in
+            activating | active | deactivating | reloading) sleep 5 ;;
+            *) exit 0 ;;
+            esac
+        done
+        exit 1'
+}
+
 hardening_onion_restore() {
     [ -n "$HARDENING_ONION_SNAPSHOT" ] || return 0
     local helper="sudo -n python3 tests/integration/lib/hardening_onion_state.py" snapshot step=restore failed=0
     snapshot="$(quote_arg "$HARDENING_ONION_SNAPSHOT")"
+    if ! _hardening_wait_control_idle; then
+        it_step "hardening onion restore failed at runner-idle; protected recovery copies retained"
+        return 1
+    fi
     if ! rx "$helper restore $snapshot" >/dev/null 2>&1; then
         failed=1
     elif step=apply && ! pithead apply -y >/dev/null 2>&1; then
