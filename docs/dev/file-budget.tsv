@@ -88,7 +88,7 @@ tests/stack/control/test-control-upgrade.sh	795
 tests/stack/control/test-support-bundle-snapshots.sh	403
 tests/stack/dashboard/test-dashboard-onion.sh	422
 tests/stack/dashboard/test-dashboard.sh	566
-tests/stack/doctor/test-doctor.sh	473
+tests/stack/doctor/test-doctor.sh	467
 tests/stack/firewall/tor-egress-enforcement.sh	444
 tests/stack/standalone/test_compose.sh	462
 tests/stack/test-backup.sh	476
