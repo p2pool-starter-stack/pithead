@@ -215,6 +215,7 @@ EOF
     measure_project() { return 1; }
     sed 's/^ARG COSIGN_GO_RAISES=.*/ARG COSIGN_GO_RAISES=""/' "$DOCKERFILE" >"$graph/none"
     st 'a declared empty raise list is not a failure' "$(DOCKERFILE="$graph/none" report | grep -c 'cosign | none | no raise declared')" 1
+    st 'and only the other project counts as failed' "$(DOCKERFILE="$graph/none" report | grep -o 'failed=[0-9]*')" 'failed=1'
     sed '/^ARG COSIGN_GO_RAISES=/d' "$DOCKERFILE" >"$graph/none"
     st 'a missing raise list stays unchecked' "$(DOCKERFILE="$graph/none" report | grep -c 'cosign | — | \*\*UNCHECKED')" 1
     broken_rc=0

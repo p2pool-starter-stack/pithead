@@ -26,10 +26,11 @@ RUN COSIGN_VERSION="$(/tools/module-version.sh /tools/cosign/go.mod github.com/s
     && git -C /src/cosign checkout --detach "${COSIGN_COMMIT}" \
     && { [ "$(git -C /src/cosign describe --tags --exact-match "${COSIGN_COMMIT}")" = "${COSIGN_VERSION}" ] \
         || { echo "COSIGN_COMMIT ${COSIGN_COMMIT} is not tag ${COSIGN_VERSION} — a cosign bump is tools/cosign/go.mod AND COSIGN_COMMIT; resolve the commit with: gh api repos/sigstore/cosign/commits/${COSIGN_VERSION} --jq .sha" >&2; exit 1; }; } \
+    && { [ -z "${COSIGN_GO_RAISES}" ] || go -C /src/cosign get ${COSIGN_GO_RAISES}; } \
     && go build -C /src/cosign -trimpath \
         -ldflags "-buildid= -X sigs.k8s.io/release-utils/version.gitVersion=${COSIGN_VERSION} \
             -X sigs.k8s.io/release-utils/version.gitCommit=${COSIGN_COMMIT} \
-            -X sigs.k8s.io/release-utils/version.gitTreeState=clean" \
+            -X sigs.k8s.io/release-utils/version.gitTreeState=$([ -z "${COSIGN_GO_RAISES}" ] && echo clean || echo dirty)" \
         -o /out/cosign ./cmd/cosign
 
 RUN COMPOSE_VERSION="$(/tools/module-version.sh /tools/compose/go.mod github.com/docker/compose/v5)" \
