@@ -350,6 +350,7 @@ if in_block 7; then
     _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-notes.sh" && domain_ran test-release-notes.sh "$_d0" "$?" || domain_ran test-release-notes.sh "$_d0" "$?"
     # shellcheck source=tests/stack/release/test-release-toolchain.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-toolchain.sh" && domain_ran test-release-toolchain.sh "$_d0" "$?" || domain_ran test-release-toolchain.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-versions.sh" && domain_ran test-release-versions.sh "$_d0" "$?" || domain_ran test-release-versions.sh "$_d0" "$?"
     # shellcheck source=tests/stack/release/test-release-publish.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-publish.sh" && domain_ran test-release-publish.sh "$_d0" "$?" || domain_ran test-release-publish.sh "$_d0" "$?"
     _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-registry.sh" && domain_ran test-release-registry.sh "$_d0" "$?" || domain_ran test-release-registry.sh "$_d0" "$?"
@@ -370,7 +371,6 @@ if in_block 7; then
     _d0=$((PASS + FAIL)) && source "$HERE/test-config-document.sh" && domain_ran test-config-document.sh "$_d0" "$?" || domain_ran test-config-document.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-render-quadlet.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-render-quadlet.sh" && domain_ran test-render-quadlet.sh "$_d0" "$?" || domain_ran test-render-quadlet.sh "$_d0" "$?"
-
     # shellcheck source=tests/stack/doctor/test-doctor-appliance.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/doctor/test-doctor-appliance.sh" && domain_ran test-doctor-appliance.sh "$_d0" "$?" || domain_ran test-doctor-appliance.sh "$_d0" "$?"
     # shellcheck source=tests/stack/appliance/test-appliance-setup.sh disable=SC2015

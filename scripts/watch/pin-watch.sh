@@ -165,19 +165,6 @@ latest_release() {
     printf '%s' "$tag"
 }
 
-# Every pin above spells a VERSION, so the release tag is directly comparable to it. RIGFORGE_REF
-# does not: os/rootfs/Dockerfile pins rigforge by COMMIT so that a moved tag cannot change the bake,
-# and comparing a sha against `v1.16.0` reads **stale** every week for ever — including the hour
-# after a correct bump. That is a different lie from the silence this row was added to end, not a
-# fix for it. So the tag is resolved to the commit it names, with the same idiom this script already
-# prints in its _COMMIT warning below, and the comparison is sha against sha.
-#
-# The resolution is a SECOND network call, and it gets the first one's treatment: a failure returns
-# rc 1 so the caller renders an unchecked row. MEASURED with both refusals removed, so this names the
-# real failure rather than the one it is tempting to assume: the fall-through is not a wrong verdict
-# but a CONFIDENT one — the row reads `stale`, `failed` stays 0, the run exits 0 and stamps itself
-# fully successful. A watcher that has stopped working then looks exactly like one with nothing to
-# report, which is the defect this script's own header says it exists to prevent.
 comparable() { # <component> <owner/repo> <tag> -> the tag in that pin's spelling, rc 1 on failure
     local sha
     case "$1" in
@@ -322,22 +309,15 @@ for component in $components; do
         failed=$((failed + 1))
         continue
     fi
-    # A resolution failure is its own row, with its own sentence. Sharing the string above would
-    # let either guard silently cover for the other's deletion, which this repo has already shipped
-    # once. The tag IS known here, so it is still reported — only the verdict is withheld.
-    if ! cmp_to=$(comparable "$component" "$repo" "$latest"); then
-        row "$component" "\`$(norm "$raw")\`" "\`$(norm "$latest")\`" "**upstream tag could not be resolved to a commit — NOT checked**"
+    version=$raw
+    [ "$component" != rigforge ] || version=$(sed -n 's/^ARG RIGFORGE_VERSION=//p' "$ROOT/os/rootfs/Dockerfile")
+    if ! resolved=$(comparable "$component" "$repo" "$version"); then
+        verdict="**pinned tag could not be resolved to a commit — NOT checked**"
         failed=$((failed + 1))
-        continue
-    fi
-    if [ "$component" = rigforge ]; then
-        if [ "$(norm "$raw")" = "$(norm "$cmp_to")" ]; then
-            verdict=current
-        else
-            verdict="**stale** → \`$latest\`"
-            stale=$((stale + 1))
-        fi
-    elif ! status=$(version_status "$raw" "$cmp_to"); then
+    elif [ "$resolved" != "$raw" ]; then
+        verdict="**the pinned commit is not the one this version names — NOT checked**"
+        failed=$((failed + 1))
+    elif ! status=$(version_status "$version" "$latest"); then
         verdict="**version could not be compared — NOT checked**"
         failed=$((failed + 1))
     elif [ "$status" = current ]; then
@@ -348,7 +328,7 @@ for component in $components; do
     else
         verdict="pinned version is newer than latest stable"
     fi
-    row "$component" "\`$(norm "$raw")\`" "\`$(norm "$latest")\`" "$verdict"
+    row "$component" "\`$(norm "$version")\`" "\`$(norm "$latest")\`" "$verdict"
     if [ "$component" = tari ]; then
         add_tari_prerelease_report "$raw"
     fi
@@ -364,7 +344,7 @@ printf '%s\n' "Not watched here, because they publish no GitHub release feed: th
 # appliance tree existed), and it says so instead of printing a table that silently lacks two rows.
 if [ -f "$ROOT/os/rootfs/Dockerfile" ]; then
     printf '%s\n' "\`compose\` and \`cosign\` are compiled from source in \`os/rootfs/Dockerfile\`, so each bump is TWO ARGs — the version AND its paired \`_COMMIT\`. Resolve the commit with \`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha\`; bumping the version alone still builds the old code."
-    printf '%s\n' "\`RIGFORGE_REF\` pins a COMMIT, not a tag, so a moved tag cannot change the bake. The row above compares it against the commit its latest release points at; to bump it, write that commit — \`gh api repos/p2pool-starter-stack/rigforge/commits/<tag> --jq .sha\` — into \`ARG RIGFORGE_REF\` together with its release in \`ARG RIGFORGE_VERSION\`, release by release."
+    printf '%s\n' "\`RIGFORGE_REF\` pins a COMMIT, not a tag, so a moved tag cannot change the bake. The row above compares \`RIGFORGE_VERSION\` with the latest release and checks that the pinned commit is the one that version names. To bump it, write the new release's commit — \`gh api repos/p2pool-starter-stack/rigforge/commits/<tag> --jq .sha\` — into \`ARG RIGFORGE_REF\` together with its release in \`ARG RIGFORGE_VERSION\`, release by release."
 else
     printf '%s\n' "The appliance rootfs's own pins (its docker-compose, cosign and baked RigForge tree, all built from \`ARG\` values that no dependabot ecosystem can read) are NOT in this table because this checkout has no \`os/rootfs/Dockerfile\`. A run on \`develop\`, which carries the appliance tree, lists them (#1146)."
 fi

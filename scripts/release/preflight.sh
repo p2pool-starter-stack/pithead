@@ -329,15 +329,16 @@ require_gated_commit() {
 }
 
 require_current_versions() {
-    local report names name late=""
+    local report tor row name late="" good current
+    good=$'^\\| [^|\n]+ \\| [^|\n]+ \\| [^|\n]+ \\| (current|compatible|pinned version is newer than latest stable) \\|$'
+    current=$'^stale=false\ncurrent=[^\n]+\nlatest=[^\n]+\nbranch=[^\n]+$'
     report="$(bash "$REPO_ROOT/scripts/watch/pin-watch.sh")" || true
-    if [[ "$report" != *"| p2pool |"* ]] ||
-        ! names="$(awk -F' [|] ' '/^Newer Tari/ { exit } /^[|] .*[*][*]/ { sub(/^[|] /, "", $1); gsub(/ /, "-", $1); print $1 }' <<<"$report")"; then
-        fail_release_status_gate "Could not compare the shipped versions with upstream: scripts/watch/pin-watch.sh gave no readable table."
-        return 0
-    fi
-    [[ "$(bash "$REPO_ROOT/scripts/watch/tor-bump.sh" detect)" == *stale=false* ]] || names="$names tor"
-    for name in $names; do
+    report="${report%%$'\n'Newer Tari prereleases*}"
+    tor="$(unset TOR_DOCKERFILE TOR_APKINDEX_URL && bash "$REPO_ROOT/scripts/watch/tor-bump.sh" detect)" || tor=""
+    [[ ! "$tor" =~ $current ]] || report="$report"$'\n| tor | - | - | current |'
+    for name in monero p2pool xmrig-proxy tari caddy socket-proxy compose cosign rigforge tari-gRPC-schema tor; do
+        row="$(grep "^| ${name//-gRPC-/ gRPC } |" <<<"$report")" || true
+        [[ ! "$row" =~ $good ]] || continue
         case " ${RELEASE_BEHIND_OK:-} " in
         *" $name "*) warn "$name is behind upstream or not checked; RELEASE_BEHIND_OK accepts it for this release." ;;
         *) late="$late $name" ;;

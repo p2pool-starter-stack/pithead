@@ -407,12 +407,21 @@ lint/test toolchain on the run's effective PATH, just as a real cut does. A dry 
 not run `make test` or the integration matrix: it prints their commands. Under `--dry-run` the
 verdict is printed as a warning and the rehearsal continues, so a preview still runs end to end.
 
-The preflight then compares the shipped versions with the newest upstream ones: every row of
-`scripts/watch/pin-watch.sh`, and Tor in the container image through `scripts/watch/tor-bump.sh`.
-It does not compare base images, the packages in them or the appliance's own packages. A version
-that is behind, or that could not be checked, stops the cut and is named. Update it first. When the
-maintainer decides to ship without it, name it in the environment as the message spells it, for
-example `RELEASE_BEHIND_OK="tari caddy"`; the log records each accepted name. A dry run only warns.
+The preflight then compares the shipped versions with the newest upstream ones. The cut stops and
+names each of these that is behind, missing from the report or not checked:
+
+- from `scripts/watch/pin-watch.sh`: Monero, P2Pool, xmrig-proxy, Tari, Caddy, the Docker socket
+  proxy, the Compose, Cosign and RigForge of the appliance image, and the Tari gRPC schema;
+- from `scripts/watch/tor-bump.sh`: Tor in the container image.
+
+Cosign here is the program inside the appliance image, not the separate verifier image the release
+scripts use. RigForge is compared by version, and its pinned commit must be the one that version
+names. The Go module raises and the newer Tari prereleases in the same report do not stop a cut. Base
+images, the packages in them and the appliance's own packages are not compared.
+
+Update what is behind first. When the maintainer decides to ship without it, name it in the
+environment as the message spells it, for example `RELEASE_BEHIND_OK="tari caddy"`; the log records
+each accepted name. A dry run only warns.
 
 1. Preflight: check the clean working tree, then build the git-ignored `pithead` executable from
    `lib/pithead/*.sh`; read the product version from the top-level `VERSION` file; confirm
@@ -685,6 +694,7 @@ the `realupgrade` phase ([#3911](https://github.com/p2pool-starter-stack/pithead
 | #54 live matrix, `--readiness` | `release.sh` stage 2 | the cut | yes |
 | Targeted e2e with a borrowed rig | before `make release` | you | yes — by policy, not by code |
 | Release signing environment + pinned verifier | `release.sh` stage 1 | the cut | yes |
+| Shipped versions against upstream | `release.sh` stage 1 | the cut | yes, except names in `RELEASE_BEHIND_OK` |
 | Staged-image smoke (pull back, check version) | `release.sh` stage 5 | the cut | yes |
 | `release-smoke` (real cosign, real #59 upgrade) | after publish | you | no — the assets already exist |
 | Live `--check` sweep on the validation host | after deploy | you | no |
