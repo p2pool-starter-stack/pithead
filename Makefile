@@ -97,6 +97,7 @@ test-tools: ## Build-tool contracts and CI workflow guards (no live services)
 	sed -n '/^  shell:$$/,/^  shell-standalone:$$/p' .github/workflows/shell.yml | grep -Eq '^    timeout-minutes: 5( |$$)'
 	python3 scripts/lint/test-shell-aggregate.py
 	sed -n '/^  pull_request:$$/,/^permissions:$$/p' .github/workflows/integration-mini-stack.yml | grep -Fqx '      - "lib/pithead/**"'
+	[ "$$(sed -n '/^on:$$/,/^$$/p' .github/workflows/browser.yml)" = "$$(printf 'on:\n  push:\n    branches: [develop, "release/[0-9a-f]+"]\n  pull_request:')" ]
 
 test-bridge-awk: pithead
 	bash tests/stack/standalone/test_bridge_awk.sh
