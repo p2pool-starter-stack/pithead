@@ -105,10 +105,10 @@ assert_contains "the advisory carries the unhealthy tor row" "$_BNV_OUT" "contai
 _BNV_PEND='starting (health check pending)'
 assert_eq "wedged tor: a starting tor alone is recorded as the network fault" \
     "$(_bnv_net wedged "container tor: $_BNV_PEND" "$(_bnv_dj ok fine)" J)" "advisory:container tor: $_BNV_PEND"
-for _BNV_ROW in tor monerod; do
-    assert_eq "tor recovered since status: a starting $_BNV_ROW row does not refuse a chain fault" \
-        "$(_bnv_net up "container $_BNV_ROW: $_BNV_PEND" "$(_bnv_dj fail "$BNV_BRANCH_CHAINM")" J)" "advisory:$BNV_BRANCH_CHAINM"
-done
+assert_eq "tor recovered since status: a starting tor row does not refuse a chain fault" \
+    "$(_bnv_net up "container tor: $_BNV_PEND" "$(_bnv_dj fail "$BNV_BRANCH_CHAINM")" J)" "advisory:$BNV_BRANCH_CHAINM"
+assert_eq "tor recovered since status: a starting monerod row does not refuse a chain fault" \
+    "$(_bnv_net up "container monerod: $_BNV_PEND" "$(_bnv_dj fail "$BNV_BRANCH_CHAINM")" J)" "advisory:$BNV_BRANCH_CHAINM"
 assert_eq "tor recovered since status: a starting monerod alone is no network fault" \
     "$(_bnv_net up "container monerod: $_BNV_PEND" "$(_bnv_dj ok fine)" J)" "not"
 assert_eq "tor recovered since status: an unhealthy monerod still refuses" \
