@@ -52,9 +52,12 @@ explorer_compose_value() {
     # shellcheck disable=SC2016
     _expr="$(grep -o 'TARI_EXPLORER_URL=${[^}]*}' "$ROOT/docker-compose.yml" | head -n 1 | cut -d= -f2-)"
     case "$_state" in
-        blank) TARI_EXPLORER_URL="" eval "printf '%s' \"$_expr\"" ;;
-        missing) (unset TARI_EXPLORER_URL; eval "printf '%s' \"$_expr\"") ;;
-        custom) TARI_EXPLORER_URL="https://explorer.example.invalid/?json" eval "printf '%s' \"$_expr\"" ;;
+    blank) TARI_EXPLORER_URL="" eval "printf '%s' \"$_expr\"" ;;
+    missing) (
+        unset TARI_EXPLORER_URL
+        eval "printf '%s' \"$_expr\""
+    ) ;;
+    custom) TARI_EXPLORER_URL="https://explorer.example.invalid/?json" eval "printf '%s' \"$_expr\"" ;;
     esac
 }
 assert_eq "compose gives the dashboard a blank TARI_EXPLORER_URL when .env blanks it" "$(explorer_compose_value blank)" ""
