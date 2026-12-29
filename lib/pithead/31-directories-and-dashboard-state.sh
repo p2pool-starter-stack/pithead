@@ -281,6 +281,7 @@ update_current_symlink() {
         return 0
     fi
     if ln -sfn "$name" "$parent/current" 2>/dev/null; then
+        forget_tari_wallet_db_image "$parent"
         log "Updated $parent/current -> $name."
     else
         warn "Could not update $parent/current -> $name (permissions?) — the stack is fine; fix the symlink by hand."

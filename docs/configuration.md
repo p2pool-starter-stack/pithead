@@ -762,7 +762,8 @@ To connect to an external Monero node instead of running one locally, set `moner
   dashboard's Node Health row says **Not read**, until you set the private IP address. Do that first:
   until then every other configuration change is refused. If such a node fails, `xmrig-proxy` stops only
   once P2Pool's last ZMQ message is older than `P2POOL_ZMQ_STALE_SEC` (10 minutes) and the 90-second
-  wait has passed; with a private address it stops after those 90 seconds.
+  wait has passed; with a private address it stops after those 90 seconds. Telegram sends its **Node down**
+  alert, naming the cause and the fix, when `xmrig-proxy` stops.
 - If the remote node requires RPC authentication, set `monero.node_username` / `node_password`
   to match it; otherwise leave them out.
 - `apply` writes the selected local or remote endpoint to `.env` as `MONERO_RPC_URL`; scripts that
