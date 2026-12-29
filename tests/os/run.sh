@@ -221,7 +221,7 @@ while [ $# -gt 0 ]; do
         shift 2
         ;;
     -h | --help)
-        printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|monerod-powercut|recovery|all]\n'
+        printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|api-poll|monerod-powercut|recovery|all]\n'
         sed -n '2,60p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
@@ -289,6 +289,8 @@ source "$SCRIPT_DIR/phases/tor-heal-dropcells.sh" || exit $?
 source "$SCRIPT_DIR/phases/pool-heal.sh" || exit $?
 # shellcheck source=tests/os/phases/monerod-redial.sh
 source "$SCRIPT_DIR/phases/monerod-redial.sh" || exit $?
+# shellcheck source=tests/os/phases/api-poll.sh
+source "$SCRIPT_DIR/phases/api-poll.sh" || exit $?
 # shellcheck source=tests/os/phases/monerod-powercut.sh
 source "$SCRIPT_DIR/phases/monerod-powercut.sh" || exit $?
 # shellcheck source=tests/os/phases/recovery.sh
@@ -339,6 +341,7 @@ tor-heal-exhausted) _run_phase tor-heal-exhausted phase_tor_heal_exhausted ;;
 tor-heal-dropcells) _run_phase tor-heal-dropcells phase_tor_heal_dropcells ;;
 p2pool-heal) _run_phase p2pool-heal phase_p2pool_heal ;;
 monerod-redial) _run_phase monerod-redial phase_monerod_redial ;;
+api-poll) _run_phase api-poll phase_api_poll ;;
 monerod-powercut) _run_phase monerod-powercut phase_monerod_powercut ;;
 all)
     _run_phase boot phase_boot

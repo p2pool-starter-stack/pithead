@@ -10,7 +10,7 @@ from mining_dashboard.client.tari.tari_client import TariClient
 from mining_dashboard.client.xmrig_client import (
     XMRigWorkerClient,
 )
-from mining_dashboard.collector.containers import get_container_health
+from mining_dashboard.collector.containers import get_cached_container_health
 from mining_dashboard.collector.logs import get_monero_sync_status
 from mining_dashboard.collector.pools import (
     get_network_stats,
@@ -358,20 +358,17 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                         if self.alert_service.enabled
                         else None
                     )
-                    # Per-container restart/health snapshot for the crash-loop/unhealthy alert
-                    # (#337) — 9 inspect calls against the read-only docker-proxy, skipped
-                    # entirely while Telegram is off AND dashboard.fail_closed is off (same cost
-                    # discipline as alert_metrics). fail_closed needs it even with Telegram off:
-                    # it's the only source for "is the dashboard container itself crash-looping"
-                    # (#490).
                     container_states = (
-                        await get_container_health()
+                        await get_cached_container_health()
                         if (self.alert_service.enabled or DASHBOARD_FAIL_CLOSED)
                         else {}
                     )
                     await self.alert_service.process(
                         monero_down=monero_down,
-                        monero_stale=monero_stale,  # #972 out-of-sync; health: #2499
+                        monero_refused=bool(monero_sync.get("refused")),
+                        guard_active=self.mining_guard.active,
+                        fail_closed_held=self.fail_closed_held,
+                        monero_stale=monero_stale,
                         monero_health=monero_sync["health"],
                         tari_down=tari_down,
                         tari_required=TARI_REQUIRED,
