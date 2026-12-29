@@ -4,7 +4,7 @@
 # uv's own CVEs into image scans, #282). uv lives only in the build/test stages.
 # ==========================================================================
 # Pinned by digest (#135) so the python:3.11-slim tag can't be silently re-pointed.
-FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34 AS base
+FROM python:3.11-slim@sha256:460ebf263e489b10d56154d7e3f4380623a3dbbb28c1c71d49a0a9766864801d AS base
 
 # Run from a project venv on PATH (so entrypoint.sh's `python3` resolves to it); use the
 # digest-pinned base interpreter (never let uv download a different Python); compile bytecode and
@@ -15,15 +15,7 @@ ENV UV_PYTHON_DOWNLOADS=never \
     UV_LINK_MODE=copy \
     PATH="/app/.venv/bin:$PATH"
 
-# System dependencies. Only iproute2 is a genuine addition — EVERY other name here is already in the
-# base image, listed solely to pull the distro's current security build past the digest-pinned base,
-# which can lag a published fix until upstream rebuilds the image. Do not "tidy" one away because
-# the image already has it: that is the point. That lag closed the CVE gate base-wide on 2026-08-28
-# (the openssl trio, CVE-2026-14456, #1438) and again on 2026-09-12 (gzip, libpcre2-8-0,
-# libsqlite3-0, perl-base — 12 fixable HIGH/CRITICAL on an untouched branch). A base-image digest
-# bump is NOT the alternative: `docker buildx imagetools inspect python:3.11-slim` still returns the
-# digest pinned above, so there is nothing newer to bump to. apt-get upgrade is the blanket
-# alternative and hadolint bans it (DL3005).
+# Only iproute2 is new; the rest pulls current security builds past the pinned base (#1438).
 RUN apt-get update && apt-get install -y --no-install-recommends \
     apt \
     bash \
