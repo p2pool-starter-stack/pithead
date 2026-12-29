@@ -329,16 +329,13 @@ require_gated_commit() {
 }
 
 require_current_versions() {
-    local report tor row name late="" good current
-    good=$'^\\| [^|\n]+ \\| [^|\n]+ \\| [^|\n]+ \\| (current|compatible|pinned version is newer than latest stable) \\|$'
-    current=$'^stale=false\ncurrent=[^\n]+\nlatest=[^\n]+\nbranch=[^\n]+$'
-    report="$(bash "$REPO_ROOT/scripts/watch/pin-watch.sh")" || true
-    report="${report%%$'\n'Newer Tari prereleases*}"
-    tor="$(unset TOR_DOCKERFILE TOR_APKINDEX_URL && bash "$REPO_ROOT/scripts/watch/tor-bump.sh" detect)" || tor=""
-    [[ ! "$tor" =~ $current ]] || report="$report"$'\n| tor | - | - | current |'
-    for name in monero p2pool xmrig-proxy tari caddy socket-proxy compose cosign rigforge tari-gRPC-schema tor; do
-        row="$(grep "^| ${name//-gRPC-/ gRPC } |" <<<"$report")" || true
-        [[ ! "$row" =~ $good ]] || continue
+    local current tor want name late=""
+    current="$(timeout -k 10 600 bash "$REPO_ROOT/scripts/watch/pin-watch.sh" --versions)" || current=""
+    tor="$(unset TOR_DOCKERFILE TOR_APKINDEX_URL && timeout -k 10 200 bash "$REPO_ROOT/scripts/watch/tor-bump.sh" detect)" || tor=""
+    want="$(pin tor)" || want=""
+    [[ "$tor" != "stale=false"$'\n'"current=$want"$'\n'"latest=$want"$'\n'"branch="* ]] || current="$current"$'\ntor'
+    for name in monero p2pool xmrig-proxy tari tari-wallet caddy socket-proxy compose cosign rigforge tari-gRPC-schema tor; do
+        ! grep -Fxq "$name" <<<"$current" || continue
         case " ${RELEASE_BEHIND_OK:-} " in
         *" $name "*) warn "$name is behind upstream or not checked; RELEASE_BEHIND_OK accepts it for this release." ;;
         *) late="$late $name" ;;

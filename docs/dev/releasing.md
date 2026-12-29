@@ -130,7 +130,7 @@ The appliance pins RigForge by commit, so that a moved tag cannot change what is
 `ARG RIGFORGE_VERSION` names the release that commit is, and a bump or a bake writes the version and
 the commit together. The pin watcher compares that version with the latest release. It also resolves
 the pinned version's tag to a commit: if that lookup fails, or the commit is not `RIGFORGE_REF`, the
-row counts as not checked.
+row counts as not checked. A branch of the same name does not count as the tag.
 
 A lookup or version comparison that could not be made is reported as unchecked, never as current,
 and the run fails. The report carries the date of the last fully successful check, so a watcher
@@ -411,19 +411,25 @@ not run `make test` or the integration matrix: it prints their commands. Under `
 verdict is printed as a warning and the rehearsal continues, so a preview still runs end to end.
 
 The preflight then compares the shipped versions with the newest upstream ones. The cut stops and
-names each of these that is behind, missing from the report or not checked:
+names each of these that is behind or not checked:
 
-- from `scripts/watch/pin-watch.sh`: Monero, P2Pool, xmrig-proxy, Tari, Caddy, the Docker socket
-  proxy, the Compose, Cosign and RigForge of the appliance image, and the Tari gRPC schema;
-- from `scripts/watch/tor-bump.sh`: Tor in the container image.
+- from `scripts/watch/pin-watch.sh --versions`, which prints only the names that are up to date:
+  Monero, P2Pool, xmrig-proxy, the Tari node and wallet, Caddy, the Docker socket proxy, the
+  Compose, Cosign and RigForge of the appliance image, and the Tari gRPC schema;
+- from `scripts/watch/tor-bump.sh detect`: Tor in the container image, which must be the version the
+  Alpine package index offers.
+
+A Dockerfile that sets a version twice and a `docker-compose.yml` whose services use different
+versions of one image count as not checked. When upstream marks a prerelease as its latest release,
+the newest stable release is compared instead. The two checks stop after ten and about three minutes.
 
 Cosign here is the program inside the appliance image, not the separate verifier image the release
 scripts use. RigForge is compared by version, and its pinned commit must be the one that version
-names. The Go module raises and the newer Tari prereleases in the same report do not stop a cut. Base
+names. The Go module raises and newer Tari prereleases of the weekly report are not part of it. Base
 images, the packages in them and the appliance's own packages are not compared.
 
 Update what is behind first. When the maintainer decides to ship without it, name it in the
-environment as the message spells it, for example `RELEASE_BEHIND_OK="tari caddy"`; the log records
+environment as the message spells it, for example `RELEASE_BEHIND_OK="tari tari-wallet"`; the log records
 each accepted name. A dry run only warns.
 
 1. Preflight: check the clean working tree, then build the git-ignored `pithead` executable from
