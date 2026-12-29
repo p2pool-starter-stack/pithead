@@ -44,7 +44,7 @@ _phase_provision_offline_boot() {
         sleep 10
     done
     names=$(_ssh "podman ps --format '{{.Names}}'" 2>/dev/null | tr '\n' ' ')
-    if _provision_reboot_gate_committed "$genv" && case "$names" in *dashboard*caddy* | *caddy*dashboard*) true ;; *) false ;; esac then
+    if _provision_reboot_gate_committed "$genv" && case "$names" in *dashboard*caddy* | *caddy*dashboard*) true ;; *) false ;; esac; then
         ok "offline boot: the stack came up and the slot committed by itself once the network returned"
     else
         bad "offline boot: the stack did not recover by itself — grubenv: ${genv:-unreadable}; running: ${names:-none}"

@@ -1,4 +1,6 @@
 # shellcheck shell=bash
+# shellcheck source=tests/integration/lib/run-uninstall-systemd.sh
+source "$(dirname "${BASH_SOURCE[0]}")/run-uninstall-systemd.sh" || exit $?
 
 dashboard_tls_identity() {
     local host port leaf fingerprint public_key sans key_digest
