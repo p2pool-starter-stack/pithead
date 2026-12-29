@@ -245,6 +245,9 @@ phase_rigmedia() {
         bad "the stick-run rig did not return mining after the reboot"
 
     rigmedia_update_leg "$target_disk" || return
+    rigmedia_refusal_leg "$target_disk" || return
+    rigmedia_fallback_leg "$target_disk" || return
+    rigmedia_revoke_leg
 
     _rigmedia_quiesce_or_cleanup "$target_disk" || return
     _rigmedia_after_hash_or_cleanup "$target_disk" || return
