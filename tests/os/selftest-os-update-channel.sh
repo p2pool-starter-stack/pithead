@@ -325,7 +325,7 @@ chmod +x "$SB/bin2/curl"
 chan_call() {
     set +u
     # shellcheck source=/dev/null
-    cd "$SB" && source "$CLI"
+    cd "$SB" && { declare -F os_channel_fetch >/dev/null || source "$CLI"; }
     set +e
     PITHEAD_TEST_MARKER_FILE="$SB/no-marker" CURL_LOG="$SB/retry.log" CH_COUNT="$SB/retry.count" \
         PATH="$SB/bin2:$PATH" PITHEAD_OS_CHANNEL_ATTEMPTS="${1:-4}" CH_SEQ="$2" \
@@ -387,6 +387,10 @@ check "a zero attempt bound means one try" "$(printf '%s' "$out" | cut -d'|' -f2
 rm -f "$SB/retry.count" "$SB/retry.out"
 out=$(chan_call abc "429,429,429,429,200")
 check "an invalid attempt bound falls back to four tries" "$(printf '%s' "$out" | cut -d'|' -f2)" "4"
+: >"$SB/retry.log"
+rm -f "$SB/retry.count" "$SB/retry.out"
+: "$(chan_call 4 403 && chan_call 4 403)"
+check "no SOCKS user is reused across fetches in one shell" "$(grep -o -- '--proxy-user [^ ]*' "$SB/retry.log" | sort -u | wc -l | tr -d ' ')" "8"
 rm -f "$SB/retry.log" "$SB/retry.count" "$SB/retry.out" "$SB/retry.stdout"
 
 if [ "$FAILURES" -ne 0 ]; then
