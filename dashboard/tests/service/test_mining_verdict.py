@@ -176,6 +176,28 @@ class TestMergeAndCounters:
         assert by["r5"]["mining"] == {"state": "unknown", "pool": None}
         assert by["r5"]["telemetry_h15"] is None
 
+    def test_shared_api_backup_verdict_keeps_connected_row_counted(self, local_pithead):
+        a = _row("a", h15=1000)
+        a["connections"] = 0
+        b = _row("b", h15=2000)
+        b["connections"] = 1
+        probe = _probe("10.9.9.9:3333", hashrate={"total": [2000, 2000, 2000]})
+        fleet = _merge_direct_stats([a, b], [dict(probe), dict(probe)], "3333")
+        assert fleet[0]["mining"]["state"] == "on_backup"
+        assert fleet[1]["mining"]["state"] == "mining_here"
+        assert _aggregate_hashrate(fleet) == (2000, 2000)
+        m = build_metrics({"workers": fleet}, _mgr())
+        assert m.workers_online == 1
+
+    def test_single_rig_on_backup_with_no_connection_still_excluded(self, local_pithead):
+        row = _row("solo", h15=2000)
+        row["connections"] = 0
+        [w] = _merge_direct_stats(
+            [row], [_probe("10.9.9.9:3333", hashrate={"total": [2000, 2000, 2000]})], "3333"
+        )
+        assert w["mining"]["state"] == "on_backup"
+        assert _aggregate_hashrate([w]) == (0, 0)
+
     def test_paused_badge_counts_merged_backup_rows(self, local_pithead, monkeypatch):
         monkeypatch.setattr(paused_badge, "monero_is_local", lambda: True)
         data = {"stratum_closed": True, "workers": _fleet(local_pithead)}

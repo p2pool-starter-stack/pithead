@@ -94,6 +94,7 @@ def _parse_proxy_list_worker(w, now=None):
     return {
         "name": w[_PX_NAME],
         "ip": w[_PX_IP],
+        "connections": w[_PX_CONNECTIONS],
         "status": "online"
         if w[_PX_CONNECTIONS] > 0
         or (w[_PX_ACCEPTED] > 0 and 0 <= share_age <= config.WORKER_OFFLINE_AFTER_SEC)
@@ -210,6 +211,8 @@ def _merge_direct_stats(workers, results, active_pool_port):
             w["rigforge"] = rf
 
         w["mining"] = mv.mining_verdict(extra_stats, local_hosts, config.STRATUM_PORT)
+        if w.get("connections") and w["mining"]["state"] in mv.ELSEWHERE:
+            w["mining"] = {"state": mv.HERE, "pool": w["mining"].get("pool")}
         if extra_stats and extra_stats.get("local_miner"):
             w["local_miner"], w["ip"] = True, "this machine"
             if api_ok is False:

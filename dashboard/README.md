@@ -48,7 +48,12 @@ The server is a data API; the browser renders the UI. There is no server-side te
   `not_connected`, and a rig that answers without a `connection` block is `unknown`. "Workers
   Alive" (`proxy_workers`), the total hashrate, the per-window totals and the "Mining paused
   here" header's backup-rig count use these verdicts: the counters take only stratum-side values
-  of online rows that are not `on_backup` or `not_connected`. The rig's own hashrate is the
+  of online rows that are not `on_backup` or `not_connected`. A row with an open proxy
+connection is `mining_here` regardless of the verdict its summary feed reports: one feed
+can answer for two worker rows, and the feed's miner on a backup pool does not move the
+row the proxy still holds a connection to. The feed's verdict still applies to a row
+with no open proxy connection, so a single rig that moved to a backup pool stays
+excluded (#4071). The rig's own hashrate is the
   `telemetry_h10`, `telemetry_h60` and `telemetry_h15` fields (H/s, `null` when not
   probed); it is never summed into a total.
   The Workers table (#4072) renders the verdict in each row as "on backup pool: <pool>", "not

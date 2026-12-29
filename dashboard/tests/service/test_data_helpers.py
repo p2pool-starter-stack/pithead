@@ -96,7 +96,7 @@ class TestProxyWorkerParsers:
         # native hashrate windows at idx8..12 = 1m/10m/1h/12h/24h kH/s (the 1h/12h/24h ones are #168).
         row = ["rig", "10.0.0.1", 1, 0, 0, 0, 0, 0, 1.0, 2.0, 3.0, 4.0, 5.0]
         w = _parse_proxy_list_worker(row)
-        assert w == {
+        assert w.pop("connections", None) == 1 and w == {
             "name": "rig",
             "ip": "10.0.0.1",
             "status": "online",
@@ -162,7 +162,7 @@ class TestNormalizeProxyWorkers:
         row = ["rig1", "10.0.0.1", 1, 0, 0, 0, 0, 0, 1.0, 2.0, 0, 0, 0]
         [w] = _normalize_proxy_workers({"workers": [row]})
         assert w["name"] == "rig1"
-        assert w["ip"] == "10.0.0.1"
+        assert (w["ip"], w["connections"]) == ("10.0.0.1", 1)
         assert w["status"] == "online"
         assert w["h10"] == 1000 and w["h60"] == 1000  # idx8 kH/s -> H/s
         assert w["h15"] == 2000  # idx9 kH/s -> H/s
