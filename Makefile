@@ -66,6 +66,7 @@ test-os-selftest: pithead
 test-tools: ## Build-tool contracts and CI workflow guards (no live services)
 	python3 tests/stack/standalone/test_donation_destination.py
 	bash scripts/lint/test-sanitize-test-log.sh
+	bash scripts/test-container.sh --self-test
 	bash scripts/lint/test-package-appliance.sh
 	bash scripts/release/capture-packages.sh --self-test
 	python3 scripts/watch/test-os-package-watch.py
@@ -81,6 +82,7 @@ test-tools: ## Build-tool contracts and CI workflow guards (no live services)
 	bash scripts/watch/tor-bump.sh --self-test
 	bash scripts/watch/pin-bump.sh --self-test
 	bash scripts/watch/security-issue.sh --self-test
+	bash scripts/watch/pin-watch.sh --self-test
 	for w in tor-bump pin-bump; do f=.github/workflows/$$w.yml; grep -Eq '^    environment: pin-bump$$' $$f && grep -Fq 'uses: actions/create-github-app-token@' $$f && ! grep -Fvx '          GH_TOKEN: $${{ github.token }}' $$f | grep -Eq 'github\.token|GITHUB_TOKEN' && [ "$$(grep -Fxc '          GH_TOKEN: $${{ github.token }}' $$f)" = 1 ] && awk '/^      - name: / { r = ($$0 ~ /Report the failed run/) } /^          GH_TOKEN: \$$\{\{ github\.token \}\}$$/ { exit !r }' $$f && grep -Eq '^      issues: write$$' $$f && grep -Fq 'permission-pull-requests: write' $$f && ! grep -Fq 'permission-issues' $$f && grep -Fxq '        if: failure()' $$f && awk '/uses: actions\/checkout@/ { k = NR } /name: Check the pin-bump App settings/ { c = NR } /name: Push the bump and open its PR/ { p = NR } END { exit !(k && c && p && k < c && c < p) }' $$f || { echo "$$f: the bump job must run in the pin-bump environment, check the App settings first, write only with the App token and report a failed run" >&2; exit 1; }; done
 	bash tests/watch/test-find-open-issue.sh
 	bash tests/watch/test-stale-bump-branches.sh
@@ -146,23 +148,11 @@ print-shfmt-version: ## Print the pinned shfmt version (ci.yml's installer reads
 
 lint: lint-sh lint-py lint-js lint-yaml lint-md lint-docs-voice lint-path-references lint-operator-strings lint-topology lint-bench-refs lint-file-budget lint-pithead-build lint-trivy-parity lint-proto lint-toml ## Lint/format-check every surface
 
-# Shellcheck runs once per file, four at a time (#2632): a single invocation over every
-# script accumulated memory across files (6.1 GB RSS) and used one core for ~351 s. `-x`
-# keeps each file's sourced context, which a single invocation had supplied by following
-# only the files it was handed. tests/stack/run.sh stays a separate call without `-x`:
-# following its sources inlines the entire suite into one analysis root, which exhausted
-# CI memory (#1333). List every module below so none escapes linting.
 lint-sh: pithead ## shellcheck + shfmt over the CLI, build/* + dashboard/ container scripts, release + test scripts
-	@# Refuse a version that is not the pin BEFORE linting anything: a different shellcheck reports
-	@# different findings over identical files, so its verdict is not this gate's (#1679).
 	@have=$$(shellcheck --version 2>/dev/null | awk '/^version:/ {print $$2}'); \
 		[ "$$have" = "$(SHELLCHECK_VERSION)" ] || { \
 			echo "lint-sh: shellcheck $${have:-not found} is not the pinned $(SHELLCHECK_VERSION) — its findings are not this gate's."; \
 			echo "lint-sh: install the pin (see docs/dev/release-server.md) or run the gate in CI."; exit 1; }
-	@# And shfmt, up here beside it rather than down at its own line: a wrong shfmt should not be
-	@# discovered AFTER the shellcheck pass, which is the expensive half. `shfmt --version` prints a
-	@# LEADING v on upstream release builds (v3.13.1) and a bare number on some distro builds
-	@# (3.8.0) — both measured — so the comparison strips it instead of pinning the printed form.
 	@have=$$(shfmt --version 2>/dev/null | sed 's/^v//'); \
 		[ "$$have" = "$(SHFMT_VERSION)" ] || { \
 			echo "lint-sh: shfmt $${have:-not found} is not the pinned $(SHFMT_VERSION) — its formatting is not this gate's."; \
@@ -175,11 +165,8 @@ lint-sh: pithead ## shellcheck + shfmt over the CLI, build/* + dashboard/ contai
 		os/overlay/pithead-machine-id os/overlay/pithead-media-config os/overlay/pithead-hugepages os/overlay/pithead-address-watch os/overlay/pithead-miner-recovery os/overlay/pithead-serial-port-present os/overlay/pithead-overlay-heal \
 		os/overlay/pithead-journal-persist os/overlay/pithead-boot os/overlay/pithead-boot-stack-health os/overlay/pithead-boot-version os/overlay/pithead-tor \
 		tests/os/*.sh tests/os/*/*.sh tests/netwatch/*.sh \
-		| xargs -0 -n 1 -P 4 bash scripts/lint/shellcheck-budget.sh $(SHELLCHECK_FILE_BUDGET)
-# CLI slices are checked through the generated pithead above: their semantic context
-# depends on concatenation order. Listing them separately duplicates a large analysis
-# and reports false unused-global warnings. shfmt checks every slice independently.
-	shellcheck --severity=warning tests/stack/run.sh
+		| xargs -0 -n 1 -P 4 python3 scripts/lint/shellcheck-budget.py $(SHELLCHECK_FILE_BUDGET)
+	python3 scripts/lint/shellcheck-budget.py $(SHELLCHECK_FILE_BUDGET) tests/stack/run.sh
 	@test -n "$$(git ls-files '*.sh' | grep -v '^docs/research/')" || { echo "lint-sh: zero tracked *.sh files — refusing a vacuous pass"; exit 1; }
 	shfmt -i 4 -d pithead pithead-completion.bash os/installer/pithead-install os/overlay/pithead-miner-recovery $(shell git ls-files '*.sh' | grep -v '^docs/research/')
 
