@@ -14,7 +14,7 @@ rv_tor="$(sed -n 's/^ARG TOR_VERSION=//p' "$ROOT/build/tor/Dockerfile")"
 cat >"$RV/bin/gh" <<SH
 #!/bin/sh
 case "\$2 \${RV_DOWN:-}" in
-*all | *docker-socket-proxy/releases/latest*socket-proxy) exit 1 ;;
+*all | *docker-socket-proxy/releases/latest*socket-proxy | */rigforge/commits/*rigforge-commit) exit 1 ;;
 */p2pool/releases/latest*) echo "\${RV_P2POOL:-v0.0.1}" ;;
 */tari/releases/latest*) echo "\${RV_TARI:-v0.0.1}" ;;
 */rigforge/releases/latest*) echo "\${RV_RIGFORGE:-v0.0.1}" ;;
@@ -41,10 +41,10 @@ SH
 printf '#!/bin/sh\nexit 1\n' >"$RV/badsort/sort"
 chmod +x "$RV"/bin/* "$RV/badsort/sort"
 
-rv_copy() { # <name>
+rv_copy() {
     cp -R "$RV/tree" "$RV/$1"
 }
-rv_gate() { # <tree> <dry run> <accepted names> [commands]
+rv_gate() {
     PATH="${RV_FIRST:+$RV_FIRST:}$RV/bin:$PATH" bash -c 'set --
         source "$0/scripts/release/release.sh"
         source /dev/stdin' "$RV/$1" 2>&1 <<SH
@@ -110,6 +110,9 @@ rv_out="$(RV_RIGFORGE=v99.0.0 rv_gate tree 0 "")"
 assert_contains "an older RigForge is named" "$rv_out" "${rv_refused}rigforge. Update"
 rv_out="$(RV_RIGFORGE="$rv_rigforge" RV_COMMIT=0123456789012345678901234567890123456789 rv_gate tree 0 "")"
 assert_contains "a commit of another version is named" "$rv_out" "${rv_refused}rigforge. Update"
+rv_out="$(RV_RIGFORGE="$rv_rigforge" RV_DOWN=rigforge-commit rv_gate tree 0 "")"
+assert_rc "a failed commit lookup stops the cut" "$?" "1"
+assert_contains "a RigForge whose commit lookup failed is named" "$rv_out" "${rv_refused}rigforge. Update"
 
 echo "== unit: Tor is compared from the build input (#5081) =="
 rv_out="$(RV_TOR=99.0-r0 rv_gate tree 0 "")"

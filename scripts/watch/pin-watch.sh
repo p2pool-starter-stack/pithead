@@ -165,7 +165,7 @@ latest_release() {
     printf '%s' "$tag"
 }
 
-comparable() { # <component> <owner/repo> <tag> -> the tag in that pin's spelling, rc 1 on failure
+comparable() {
     local sha
     case "$1" in
     rigforge)
@@ -340,8 +340,6 @@ printf '%s\n\n' "Upstream currency for $lane, checked weekly by \`scripts/watch/
 printf '| component | pinned | upstream latest | |\n|---|---|---|---|\n%s\n' "$rows"
 printf '%s\n' "Newer Tari prereleases (review separately; release policy does not automatically accept them): ${tari_prereleases:-not checked}."
 printf '%s\n' "Not watched here, because they publish no GitHub release feed: the alpine base image, \`ubuntu:24.04\`, \`python:3.11-slim\`. Dependabot's docker ecosystem reads those \`FROM\` lines and does cover them."
-# Both arms stay: the else-arm is what a checkout without `os/` reports (a branch cut before the
-# appliance tree existed), and it says so instead of printing a table that silently lacks two rows.
 if [ -f "$ROOT/os/rootfs/Dockerfile" ]; then
     printf '%s\n' "\`compose\` and \`cosign\` are compiled from source in \`os/rootfs/Dockerfile\`, so each bump is TWO ARGs — the version AND its paired \`_COMMIT\`. Resolve the commit with \`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha\`; bumping the version alone still builds the old code."
     printf '%s\n' "\`RIGFORGE_REF\` pins a COMMIT, not a tag, so a moved tag cannot change the bake. The row above compares \`RIGFORGE_VERSION\` with the latest release and checks that the pinned commit is the one that version names. To bump it, write the new release's commit — \`gh api repos/p2pool-starter-stack/rigforge/commits/<tag> --jq .sha\` — into \`ARG RIGFORGE_REF\` together with its release in \`ARG RIGFORGE_VERSION\`, release by release."

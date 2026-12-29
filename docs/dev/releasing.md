@@ -128,9 +128,9 @@ run on the read-only root, and a read-write-remount install leaves its `/etc` st
 where the first reboot breaks the compiler.
 The appliance pins RigForge by commit, so that a moved tag cannot change what is baked.
 `ARG RIGFORGE_VERSION` names the release that commit is, and a bump or a bake writes the version and
-the commit together; the pin watcher resolves the latest release tag to the commit it names and
-compares the two commits. Comparing the commit against the tag directly would read stale for ever,
-including straight after a correct bump.
+the commit together. The pin watcher compares that version with the latest release. It also resolves
+the pinned version's tag to a commit: if that lookup fails, or the commit is not `RIGFORGE_REF`, the
+row counts as not checked.
 
 A lookup or version comparison that could not be made is reported as unchecked, never as current,
 and the run fails. The report carries the date of the last fully successful check, so a watcher
