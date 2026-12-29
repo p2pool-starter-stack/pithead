@@ -278,7 +278,11 @@ gate_blocked_only_by_network() {
         *[Rr]estarting* | *': unknown') bad=1 ;;
         'container monero: chain '* | 'container tari: chain '*) ;;
         'container tor: '* | 'container monerod: '* | 'container tari: '* | 'container wallet-rpc: '* | 'container tari-wallet: '*)
-            [ "$1" = wedged ] || bad=1 ;;
+            if [ "$1" != wedged ]; then
+                [[ "$line" = *'(health check pending)' ]] || bad=1
+                continue
+            fi
+            ;;
         *) bad=1 ;;
         esac
         blocked="${blocked:+$blocked; }$line"

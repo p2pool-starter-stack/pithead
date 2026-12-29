@@ -102,6 +102,19 @@ assert_contains "wedged tor: chain nodes down and the saturated history are the 
 assert_contains "the advisory names the saturated tor history" "$_BNV_OUT" "saturated and clearnet egress is down"
 assert_contains "the advisory names the down chain node" "$_BNV_OUT" "monerod is down"
 assert_contains "the advisory carries the unhealthy tor row" "$_BNV_OUT" "container tor: running but UNHEALTHY"
+_BNV_PEND='starting (health check pending)'
+assert_eq "wedged tor: a starting tor alone is recorded as the network fault" \
+    "$(_bnv_net wedged "container tor: $_BNV_PEND" "$(_bnv_dj ok fine)" J)" "advisory:container tor: $_BNV_PEND"
+for _BNV_ROW in tor monerod; do
+    assert_eq "tor recovered since status: a starting $_BNV_ROW row does not refuse a chain fault" \
+        "$(_bnv_net up "container $_BNV_ROW: $_BNV_PEND" "$(_bnv_dj fail "$BNV_BRANCH_CHAINM")" J)" "advisory:$BNV_BRANCH_CHAINM"
+done
+assert_eq "tor recovered since status: a starting monerod alone is no network fault" \
+    "$(_bnv_net up "container monerod: $_BNV_PEND" "$(_bnv_dj ok fine)" J)" "not"
+assert_eq "tor recovered since status: an unhealthy monerod still refuses" \
+    "$(_bnv_net up "container monerod: running but UNHEALTHY" "$(_bnv_dj fail "$BNV_BRANCH_CHAINM")" J)" "not"
+assert_eq "a starting dashboard refuses beside a chain fault" \
+    "$(_bnv_net wedged "container dashboard: $_BNV_PEND" "$(_bnv_dj fail "$BNV_BRANCH_CHAINM")" J)" "not"
 assert_eq "the chain verdict is the network even with tor up (this box has no peers, nothing is crashed)" \
     "$(_bnv_net up '' "$(_bnv_dj fail "$BNV_BRANCH_CHAINM")" J)" "advisory:$BNV_BRANCH_CHAINM"
 assert_eq "the wallet-rpc not-ready shape is allowed while wedged (it waits on monerod, tor waits on nothing)" \
