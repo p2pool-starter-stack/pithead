@@ -7,6 +7,7 @@ source "$HERE/../lib/onion-baseline-diagnostics.sh"
 # shellcheck source=tests/integration/lib/run-onion-targets.sh
 source "$HERE/../lib/run-onion-targets.sh"
 now_s() { date +%s; }
+it_step() { printf 'step' >>"$runs"; }
 onion=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion
 mode=
 checks=0
@@ -71,9 +72,9 @@ run_case 0 ok reachable
 run_case 1 http-reachability http-unreachable
 [ "$(wc -c <"$runs")" -eq 1 ]
 run_case 2 client-bootstrap bootstrap
-[ "$(wc -c <"$runs")" -eq 2 ]
+[ "$(wc -c <"$runs")" -eq 6 ]
 run_case 1 http-reachability bootstrap-once none
-[ "$(wc -c <"$runs")" -eq 2 ]
+[ "$(wc -c <"$runs")" -eq 6 ]
 run_case 3 error client-error
 run_case 4 authorization credentials
 run_case 3 authorization credentials auto
