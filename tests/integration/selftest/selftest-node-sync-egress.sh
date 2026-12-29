@@ -51,7 +51,7 @@ fi
 if (
     td="$(mktemp -d)" && trap 'rm -rf "$td"' EXIT
     scripts/build-pithead.sh >/dev/null
-    # shellcheck disable=SC1091
+    # shellcheck source=/dev/null
     source ./pithead
     env_get() { [ "$1" = NETWORK_PREFIX ] && echo 172.28.0; }
     docker() { cat "$td/$2"; }
