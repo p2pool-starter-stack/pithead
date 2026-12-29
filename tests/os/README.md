@@ -43,6 +43,27 @@ inside the dashboard container against zero-peer stats and the real container co
 P2Pool container to restart and be running. Peer-loss detection itself is proved by the `fault-injection` e2e leg.
 `selftest-pool-heal.sh` exercises the phase wrapper without a guest.
 
+The opt-in `api-poll` phase (#4887) provisions a guest and counts the Podman API service's journal
+lines for two separate hours: container inspect requests, `_ping` requests and service starts, with
+a table of requests by path and client. The two hours run the same image and differ only in
+`HEALTH_CACHE_TTL_SEC`: 0 for the first, which gives the mining guard and the alert sweep a read
+each, and the shipped value for the second. The second hour must have at least a fifth fewer
+dashboard sweeps.
+
+A scratch guest never syncs, so the guard would not run and alerts are off. For both hours the phase
+therefore recreates the dashboard with a Compose override that sets `DASHBOARD_FAIL_CLOSED=true`,
+which turns on the alert sweep's container read, and mounts a copy of `data_service.py` that runs
+the mining guard without waiting for sync and leaves out worker rejection. The counts show the data
+loop's reads as on a synced box with alerts; they are not a recording of a mining appliance.
+
+The phase then stops the dashboard for three minutes and requires the inspect requests to stop, and
+stops both socket proxies for two more and requires the `_ping` requests to stop too. A container
+that comes back during its stopped window fails the row. With the shipped dashboard restored,
+`podman inspect` and the dashboard collector must both report a health status for the monitored
+containers. The phase takes about two and a half hours after provisioning starts: submit it with
+`--timeout-minutes 240`. `selftest-api-poll.sh` runs the guest script against fake `docker`,
+`journalctl` and clock commands.
+
 The opt-in `monerod-redial` phase (#4157) provisions a local-node guest and strands only that guest's monerod. It runs the
 dashboard's `MonerodRedial` restart in the dashboard container against the real container control path, strands monerod and restarts the Tor
 container outside the healer (the re-dial must record the `tor-start` reason within 15 minutes of Tor being healthy), then repeats a peerless strand until the three-restart daily budget is spent. A strand

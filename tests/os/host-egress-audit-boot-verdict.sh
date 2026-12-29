@@ -16,7 +16,7 @@ host_egress_audit_delta() {
 
 host_egress_audit_boot_verdict() {
     local active="$1" table="$2" before="$3" after="$4" dial="$5"
-    local noise="${6:-}" probe="${7:-}" lb_rise="${8:-}"
+    local noise="${6:-}" probe="${7:-}" lb_rise="${8:-}" unit_errors="${9:-}"
     if [ "$active" != "active" ]; then
         echo "log-only host egress audit unit did not run this boot (is-active: ${active:-unreadable})"
         return 1
@@ -70,6 +70,16 @@ host_egress_audit_boot_verdict() {
     fi
     if [ $((probe - noise)) -gt 50 ]; then
         echo "loopback traffic leaks into the would_drop counter (idle window $noise packets, loopback probe window $probe) — each class rule must keep its class out of the gated would_drop rule"
+        return 1
+    fi
+    case "$unit_errors" in
+    '' | *[!0-9]*)
+        echo "the audit unit's journal could not be counted for shell errors (${unit_errors:-unreadable})"
+        return 1
+        ;;
+    esac
+    if [ "$unit_errors" -gt 0 ]; then
+        echo "the audit unit logged $unit_errors shell error lines this boot (command not found or a failed read) — the boot path runs code the image does not carry"
         return 1
     fi
     if [ "$dial" != "0" ]; then

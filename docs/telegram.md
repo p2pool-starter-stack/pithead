@@ -22,7 +22,7 @@ transition, not a stream:
 
 | Alert | When it fires |
 |---|---|
-| 🔴 **Node down** | Your Monero (or Tari) node has been unreachable long enough to be considered down — or the Monero node is reachable but has sat out of sync for 10+ minutes (the stranded-peers state a Tor restart can leave behind). Monero outages stop serving your rigs so they **fail over to their backup pools**. Tari messages describe the required policy and actual worker rejection state; optional Tari alone does not stop Monero mining. |
+| 🔴 **Node down** | Your Monero (or Tari) node has been unreachable long enough to be considered down — or the Monero node is reachable but has sat out of sync for 10+ minutes (the stranded-peers state a Tor restart can leave behind). Monero outages stop serving your rigs so they **fail over to their backup pools**. Tari messages describe the required policy and actual worker rejection state; optional Tari alone does not stop Monero mining. A remote Monero node whose address is a host name or a public address is not read at all. `/status` and `/sync` report it as **not read**, and the address alone sends no alert. This alert is sent once per outage when that node's symptoms stop mining and your rigs are rejected: P2Pool gets no ZMQ messages, reports the node unsynced, or P2Pool's container stays down or unhealthy. It names the symptom and the private-IP fix, and follows the [same delays as the stop itself](configuration.md#connecting-to-a-remote-monero-node). The recovery note follows once your rigs are readmitted. |
 | 🔴 **Monero node isolated / not advancing** | The local Monero node is reachable but has had no outgoing peers for 10+ minutes, or its height has not moved for 30+ minutes (#2499). Two separate messages, each with the numbers; they use the `node_down` toggle, and the recovery note uses `node_recovered`. Nothing is restarted for you: `./pithead restart monerod`. |
 | 🟢 **Node recovered** | The node is back and stable. Monero keeps its readmission message. Tari reports merge mining resuming, says workers were readmitted only after observed rejection and readmission, and reports workers still rejected if the proxy remains stopped. |
 | 🔴 **Worker offline** | A rig stopped hashing and hasn't been seen for a few minutes (a reboot, a dropped connection, a dead miner) — it's showing **DOWN** on the dashboard. |
@@ -173,7 +173,7 @@ block and set it to `false` — any event you don't list stays on:
 | `db_unhealthy` | `true` | Dashboard database writes failing / recovered |
 | `db_reset` | `true` | Corrupt dashboard database auto-healed (quarantined + reset); history cleared |
 | `xvb_no_share` | `true` | XvB on but no PPLNS share (wins skipped) / restored |
-| `clearnet_exposed` | `true` | Chosen clearnet sync or Tor transition pending until host verification / verified Tor daemon and closed exception; the host's Tor-only egress firewall is missing / restored |
+| `clearnet_exposed` | `true` | Chosen clearnet sync or Tor transition pending until host verification / verified Tor daemon and closed exception; the host's Tor-only egress firewall is missing / restored; the host egress audit counter rose (non-Tor egress seen) / stopped rising |
 | `xvb_registration` | `true` | XvB auto-registration rejected / failing / recovered |
 | `new_release` | `true` | A newer Pithead release is available |
 | `stack_online` | `true` | One-shot "dashboard is up" heartbeat on start |
@@ -232,11 +232,11 @@ Run `./pithead apply` after editing. The commands:
 
 | Command | Reply |
 |---|---|
-| `/status` | One-glance health: each node up/down/syncing, the **Tari merge-mine link** (gRPC connected — distinct from the node being synced), whether mining is active, workers online, total hashrate, PPLNS shares in window, and — when XvB is on — the **24h P2Pool/XvB split** (same figures as the daily summary) — followed by any active **warning/error badges** (the same ones the dashboard's top bar shows), or an explicit "✅ No warnings." |
+| `/status` | One-glance health: each node up/down/syncing (a node whose address is refused, e.g. a remote Monero node on a non-private address, shows "not read" — it is never measured), the **Tari merge-mine link** (gRPC connected — distinct from the node being synced), whether mining is active, workers online, total hashrate, PPLNS shares in window, and — when XvB is on — the **24h P2Pool/XvB split** (same figures as the daily summary) — followed by any active **warning/error badges** (the same ones the dashboard's top bar shows), or an explicit "✅ No dashboard warnings." |
 | `/info` | About this stack: the running **version** (and whether a newer release is available), the Monero **DB mode** (pruned / full), the P2Pool **sidechain** (Mini / Main), and the **privacy posture** (Tor-only, or how many clearnet paths are exposed). |
 | `/hashrate` | Total hashrate plus a per-rig breakdown of everything currently online. |
 | `/workers` | Every rig's online/offline state, with uptime for the ones that are up. |
-| `/sync` | Monero and Tari sync progress (percent and block height). |
+| `/sync` | Monero and Tari sync progress (percent and block height); a refused node shows "node not read" instead of progress. |
 | `/system` | Host resources: disk, RAM, CPU + load, and HugePages. |
 | `/pool` | P2Pool sidechain type, pool hashrate, Monero network height + difficulty, PPLNS shares in window, current **effort** (luck indicator), **sidechain blocks found**, **share acceptance** (accepted/rejected + reject %), and the **best share** difficulty found. |
 | `/xvb` | XvB mode, current and target tier, the target tier's **threshold and cost** (holding a tier ≈ donating its threshold continuously, on both credited averages; a tier is **raffle status, not an XMR payout**), hashrate **routed** to XvB, the **credited** 1h/24h averages XvB measures (what sets your tier), raffle eligibility (PPLNS share), and a stale-data warning if the XvB feed is behind. |

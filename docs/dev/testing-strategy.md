@@ -405,6 +405,7 @@ diagnostics against the real lock.
 | `doctor` runtime verdicts (#383): egress firewall, stratum listening, dashboard answers | real box | 1 ✅ (stubbed toolchain) · 4 ▶ (`--check`) |
 | Appliance certificate (#1132/#1141): one shared name-list builder feeds both Caddy's site list and the certificate's SAN list, the mint re-mints only on a real list change (not a `hostname -I` re-order) and reuses otherwise, `doctor` FAILs on a name the certificate doesn't cover or a certificate within 30 days of expiry, WARNs (never FAILs) on an unreadable certificate file. `render` (which mints the certificate) always runs BEFORE `up` creates either compose bridge (`mining_net`, `proxy_net`) this boot, while `doctor`'s re-check runs from the boot health gate's retry loop, always AFTER `up` — an address that only exists post-`up` reads as "served but uncovered" unless something accounts for it (#1051/#reboot-leg-fix: this is what stranded both the reboot leg's commit gate and, independently, the OS-update 'updated' verdict behind a boot gate that never passed). `mining_net`'s gateway is excludable by a config-known literal and stays inside the shared, engine-free builder; `proxy_net`'s subnet is Docker/podman auto-assigned (#345) with no literal to exclude it by, so ONLY `doctor`'s certificate check asks the engine, live, for it — and if the engine can't answer (daemon restart, socket permission slip, anything at all), that check WARNs and skips the coverage FAIL for every auto-expanded address this run rather than risk FAILing a healthy box on a tooling hiccup (bridge interfaces outlive an engine blip, so the ambiguity is real); an uncovered PINNED/base name still FAILs regardless, since deriving it needs no engine at all | sourced fns / fixture certs (real `openssl`) / stubbed `docker` `network inspect` (per-network calls, both the resolved and the unreachable-engine shapes) | 1 ✅ (`tests/stack`) · 4 (deferred — a real Caddy TLS handshake surviving a moved DHCP lease needs the KVM battery / bench) |
 | Occupied stratum port (#3417): Configuration preview refuses Caddy’s occupied port through the control API, leaves configuration and the running proxy unchanged, leaves no incomplete-apply marker, and requires dashboard hash growth before preview and after refusal; native P2Pool counters are diagnostic only | loopback listener fixtures cover wildcard candidates and matching specific binds; the wildcard-listener/specific-candidate case is omitted to avoid test listeners on every interface; borrowed miner | 1 (`tests/stack/standalone/test_stratum_port.py`) · 4 (`phases: ["hardening"]`, requires a borrowed miner; quote the negative control and final-head deploying proof with verified baseline and rig restoration in the PR) |
+| Dashboard onion authorization and recovery (#2603) | `selftest-hardening-onion.sh` drives the real hardening phase with an initially disabled onion, fresh CLI keys, a clean keyless client, credential failures and Tor failures | 1 (stubbed probes, exact environment/identity restoration, a restore apply that recreates services when `.env` already matches and restarts Caddy on a retry after an interrupted apply, interruption, partial restore, run-level restore order, snapshot guards and one EXIT hook pass, with the safety restore re-armed, when the phase follows a green `rotate-secrets` phase) · 4 (`--hardening`: provisioned client auth, authorized reachability, keyless refusal, post-restart reachability, baseline restoration and the running dashboard and Caddy back on the phase-entry configuration; live proof required on the PR head) |
 | Control channel (#33): `apply --dry-run` preview, runner claim/validate/commit, fail-closed flag, rw/ro spool mounts; a commit's audit line precedes its published result; hardening clears the old view key in its refused wallet candidate and checks that the preview requires typed confirmation and an unconfirmed commit is refused without changing `config.json` or `.env` | spool files / sourced fns | 1 ✅ (`test_control_audit_order.sh`, `selftest-hardening-wallet.sh`, shell + pytest + compose) · 4 (`--hardening` exercises the systemd path unit on a real box) |
 | Audit + access logs (#349/#3265/#3263): key-names-not-values audit entries, bounded log growth, hostile content served inert; ordinary last-24-hour failures survive rotation within bounded retained generations; only capability-marked appliance boot probes are excluded, with four ordinary failures quiet and five warning | retained-log fixtures and real rendered Caddy/API requests | 1 ✅ (shell + pytest + node; current `-size` and legacy generations; `selftest-access-log-retention.sh` rejects active-only, old-tail and legacy-name-only readers); 3 (mini-stack `test-boot-health-proxy.sh`: login enabled/disabled, exact counts, direct/front-proxy forgery, capability redaction); 4 (KVM provision reboot: wait for this boot's journal commit as well as the retained RAUC flag, then assert zero failures from current boot probes and one external wrong-password failure; `--hardening`: wrong passwords, padding beyond 256 KiB, native gzip rotation and deployed count; onion matrix: Tor access) |
 | Out-of-band audit detection + persistence (#530, #1551): a `config.json` change with no matching commit (`host-edit`), a rig reporting a change_id the dashboard never spooled (`rig-edit`), or a rig whose config revision moved with no new change_id beside it (`rig-drift`) all append to the durable `audit_events` table (mirrored `control.log` rows + these three kinds); the existing dashboard-spooled rows reconcile from both the newest `control` slot and the first 20 raw entries in rigforge#519's terminal `control_history` ring, so two outcomes inside one poll do not leave the older one `accepted` while malformed or duplicate entries cannot expand the producer's budget; the two rig-fed kinds share one #724 per-worker flood cap, keyed on a name the device chooses and so bounded in turn by a ceiling on how many names may hold a live window at once (#1695), and the rig feed is validated before the store sees it — an unvalidated revision would otherwise choose the row's own permanent id, which is the one field the audit sanitizer does not cover; Security panel hour/day/month grouping | poll-loop diff / real StateManager | 1 ✅ (`dashboard/tests/service/test_data_service_watch_host_config.py::TestWatchHostConfig`, `dashboard/tests/service/test_data_service_rig_edit_detection.py::TestRigEditDetection`, `dashboard/tests/service/test_data_service_mirror_control_audit.py::TestMirrorControlAudit`, `dashboard/tests/service/test_data_service_reconcile_worker_config.py::TestReconcileWorkerConfig`, `dashboard/tests/service/workers/test_worker_change_audit.py`, `dashboard/tests/service/workers/test_worker_name_space_cap.py`, `dashboard/tests/service/test_storage_service.py::TestAuditEvents`, `dashboard/tests/frontend/system/securityview.test.mjs` grouping) · 4 (deferred — the underlying rig-side-edit-visible-in-the-enriched-feed mechanism is already proven live by the #516 row below; a real box producing a `host-edit`/`rig-edit`/`rig-drift` audit row end-to-end is not yet its own matrix leg) |
@@ -768,25 +769,41 @@ failure class the image exists to remove:
 
 Two host-level constraints apply to the container itself:
 
-- **Memory — at least 6 GiB for the engine.** `lint-sh` is the memory peak of the whole suite
-  (#1206). It runs one shellcheck process per file, four at a time (#2632). On a 16 GiB GitHub
-  runner the largest single process is the generated `pithead` at 2.2 GiB, and the four largest
-  files together come to 5.8 GiB. That sum is the worst case if all four run at once; one run
-  sampled 2.7 GiB in total. The symptom of a shortfall is a bare `Killed` after the shellcheck
-  line, naming neither memory nor a file, so raise the allocation before running the full
-  `make test` in the container. Every other target measured here fits comfortably;
-  `test-container` warns when the engine is below the bar. No single file may hold a check past
-  `SHELLCHECK_FILE_BUDGET` seconds (120): `scripts/lint/shellcheck-budget.sh` kills it at the
-  budget and names the file (#4026). A test that sources a variable path like `"$ROOT/pithead"`
-  is followed by `-x` and re-analyses the sourced file once per source line, so such a suite
-  puts `# shellcheck source=/dev/null` above those lines when the sourced file is linted on
-  its own. The wrapper checks `tests/os/run.sh` without `-x`: it sources more than 80 harness
-  files that are each linted on their own, and following them took 44 s on an idle machine and
-  crossed the budget on loaded runners (#4669). Its variables read only by those files carry
-  `# shellcheck disable=SC2034`. `tests/os/selftest-shellcheck-budget.sh` runs the real
-  `lint-sh` recipe with a recording shellcheck and checks that selection. Its fixture is a
-  scratch git repository, and a hook or wrapper can run it with `GIT_INDEX_FILE` or `GIT_DIR`
-  set, so it first clears every variable `git rev-parse --local-env-vars` lists.
+- **Memory — at least 7 GiB for the engine.** `lint-sh` is the memory peak of the whole suite
+  (#1206). It runs one shellcheck process per file, four at a time (#2632). A full run with the
+  pinned version peaked at 6.1 GiB (#5047). The largest single process is the generated `pithead` at
+  4.0 GiB. The four largest files together come to 11.8 GiB, which is less than the 16 GiB of a
+  GitHub runner. In the measured run they did not overlap; `xargs` does not guarantee that. The
+  symptom of a shortfall is a bare `Killed` after the shellcheck line, or `Terminated` on a GitHub
+  runner, naming neither memory nor a file, so raise the allocation before running the full `make
+  test` in the container. Every other target measured here fits comfortably; `test-container` warns
+  when the engine is below the bar, and `bash scripts/test-container.sh --self-test` (part of
+  `test-tools`) checks that warning with a stand-in engine.
+
+  CLI slices are linted through the generated `pithead`, because their meaning depends on
+  concatenation order; `shfmt` checks each slice. `tests/stack/run.sh` is a separate call without
+  `-x`, because following its sources puts the whole suite into one analysis and exhausted CI memory
+  (#1333).
+
+  No single file may hold a check past `SHELLCHECK_FILE_BUDGET` seconds (120):
+  `scripts/lint/shellcheck-budget.py` kills it at the budget and names the file (#4026). On Linux it
+  also fails, by name, a shellcheck whose peak passes 3584 MiB (#5047). It kills one that is still
+  running, and rejects one that has already finished by the peak the kernel reports on exit. That
+  limit sits between the largest other file (3.1 GiB) and one analysis of the CLI (4.0 GiB).
+  `pithead` itself has no memory limit. `SHELLCHECK_FILE_MEMORY_MIB` overrides the limit. In the
+  container, pass it to the inner `make`: `make test-container ARGS="make test
+  SHELLCHECK_FILE_MEMORY_MIB=8192"`.
+
+  A test that sources a variable path like `"$ROOT/pithead"` is followed by `-x` and re-analyses the
+  sourced file once per source line, so such a suite puts `# shellcheck source=/dev/null` above
+  those lines when the sourced file is linted on its own. The wrapper checks `tests/os/run.sh`
+  without `-x`: it sources more than 80 harness files that are each linted on their own, and
+  following them took 44 s on an idle machine and crossed the budget on loaded runners (#4669). Its
+  variables read only by those files carry `# shellcheck disable=SC2034`.
+  `tests/os/selftest-shellcheck-budget.sh` runs the real `lint-sh` recipe with a recording
+  shellcheck and checks that selection. Its fixture is a scratch git repository, and a hook or
+  wrapper can run it with `GIT_INDEX_FILE` or `GIT_DIR` set, so it first clears every variable `git
+  rev-parse --local-env-vars` lists.
   `tests/os/selftest-shellcheck-budget-git-env.sh` runs it under an inherited `GIT_INDEX_FILE`,
   `GIT_DIR` with `GIT_WORK_TREE`, and `GIT_COMMON_DIR` with `GIT_OBJECT_DIRECTORY`, each pointed
   at a scratch repository. It requires a PASS each time and an unchanged repository afterwards,
