@@ -43,6 +43,7 @@ def pinned_clock(monkeypatch):
 
 @pytest.mark.parametrize(("range_arg", "seconds"), charts._RANGE_SECONDS.items())
 def test_every_window_cuts_at_the_exact_moment(pinned_clock, range_arg, seconds):
+    pinned_clock["now"] += 0.5
     cutoff = pinned_clock["now"] - seconds
     stamps = [cutoff + offset for offset in (-29, -0.25, 0, 0.25, 29)]
     history = [

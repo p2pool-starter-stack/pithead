@@ -87,6 +87,17 @@ class TestRefreshWorkerAfterUpgrade:
         assert data["workers"][0]["rigforge"]["version"] == "1.12.0"
         assert [s.closed for s in sessions] == [True]
 
+    async def test_default_wait_is_a_real_sleep_of_ten_seconds_six_times(self):
+        data = {"workers": [{"name": "rig1", "ip": "10.0.0.5"}]}
+        assert await worker_refresh.refresh_worker_after_upgrade(
+            data, "rig1", "v1.12.0", worker_client=FakeWorkerClient(["1.12.0"]), delay_s=0
+        )
+        sleep = AsyncMock()
+        assert not await worker_refresh.refresh_worker_after_upgrade(
+            data, "rig1", "v1.12.0", worker_client=FakeWorkerClient([]), sleep=sleep
+        )
+        assert sleep.await_args_list == [call(10.0)] * 6
+
     async def test_stops_on_first_matching_version(self):
         entry = {"name": "rig1", "ip": "10.0.0.5"}
         data = {"workers": [entry]}
