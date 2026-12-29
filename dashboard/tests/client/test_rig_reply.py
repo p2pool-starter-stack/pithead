@@ -239,6 +239,8 @@ async def test_a_redirect_from_a_rig_is_not_followed():
 
 
 async def test_get_stats_returns_the_checked_reply():
-    session = _Session(_Response(200, {"uptime": float("inf"), "rigforge": "x", "kind": "proxy"}))
+    body = {"uptime": float("inf"), "rigforge": "x", "kind": "proxy", "endpoint": "10.0.0.9:8080"}
+    session = _Session(_Response(200, body))
     reply = await XMRigWorkerClient(session).get_stats("10.0.0.1", "rig1")
+    assert reply.pop("endpoint") == "10.0.0.1:8080"
     assert reply == {"kind": "proxy", "api_ok": True, "adopted": False, "identity_change": False}

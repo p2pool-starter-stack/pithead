@@ -22,7 +22,7 @@ transition, not a stream:
 
 | Alert | When it fires |
 |---|---|
-| 🔴 **Node down** | Your Monero (or Tari) node has been unreachable long enough to be considered down — or the Monero node is reachable but has sat out of sync for 10+ minutes (the stranded-peers state a Tor restart can leave behind). Monero outages stop serving your rigs so they **fail over to their backup pools**. Tari messages describe the required policy and actual worker rejection state; optional Tari alone does not stop Monero mining. |
+| 🔴 **Node down** | Your Monero (or Tari) node has been unreachable long enough to be considered down — or the Monero node is reachable but has sat out of sync for 10+ minutes (the stranded-peers state a Tor restart can leave behind). Monero outages stop serving your rigs so they **fail over to their backup pools**. Tari messages describe the required policy and actual worker rejection state; optional Tari alone does not stop Monero mining. A remote Monero node whose address is a host name or a public address is not read at all. `/status` and `/sync` report it as **not read**, and the address alone sends no alert. This alert is sent once per outage when that node's symptoms stop mining and your rigs are rejected: P2Pool gets no ZMQ messages, reports the node unsynced, or P2Pool's container stays down or unhealthy. It names the symptom and the private-IP fix, and follows the [same delays as the stop itself](configuration.md#connecting-to-a-remote-monero-node). The recovery note follows once your rigs are readmitted. |
 | 🔴 **Monero node isolated / not advancing** | The local Monero node is reachable but has had no outgoing peers for 10+ minutes, or its height has not moved for 30+ minutes (#2499). Two separate messages, each with the numbers; they use the `node_down` toggle, and the recovery note uses `node_recovered`. Nothing is restarted for you: `./pithead restart monerod`. |
 | 🟢 **Node recovered** | The node is back and stable. Monero keeps its readmission message. Tari reports merge mining resuming, says workers were readmitted only after observed rejection and readmission, and reports workers still rejected if the proxy remains stopped. |
 | 🔴 **Worker offline** | A rig stopped hashing and hasn't been seen for a few minutes (a reboot, a dropped connection, a dead miner) — it's showing **DOWN** on the dashboard. |
@@ -244,8 +244,10 @@ Run `./pithead apply` after editing. The commands:
 | `/luck` | Pool cadence: time since the pool's last block (pool-wide, not your payout), estimated **time-to-share** for your hashrate, **luck** (actual vs. expected shares in the PPLNS window — over 100 % = running lucky), and **your PPLNS weight** (the sum of your share difficulty in the window). The same figures as the dashboard's Pool Cadence & Luck card. |
 | `/help` | The command list. |
 
-The numbers come from the **same source as the dashboard**, so a reply and the web view always
-agree. In a group, address the bot directly if you like — `/status@your_pithead_bot` works too.
+The numbers come from the **same source as the dashboard**, so a reply and the web view agree, with
+one exception: Telegram's total hashrate is the 10-minute average, the chart's `10 Min` line, and
+the dashboard's **Total Hashrate (live)** is a current reading. In a group, address the bot directly
+if you like — `/status@your_pithead_bot` works too.
 
 **Only the configured `chat_id` is answered.** A message from any other chat is ignored with no
 reply, so the bot can't be used by anyone you haven't put in that chat. The bot **long-polls**

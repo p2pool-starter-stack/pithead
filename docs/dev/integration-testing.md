@@ -832,6 +832,25 @@ and `no_rig: true` for its bench-ci proof; the required safety backup runs autom
   absence of one and points at a firewall, a partition or the wrong address.
 - End-to-end mining. Workers are online (`proxy_workers >= --workers`), stratum has connections,
   and total hashes are accumulating ([#28](https://github.com/p2pool-starter-stack/pithead/issues/28)).
+  With a reserved rig, mining assertions on and the runner's recovery hold, the borrowed rig's
+  credential follows the live stack ([#4371](https://github.com/p2pool-starter-stack/pithead/issues/4371)).
+  After a scenario that sets `p2pool.stratum_password` is applied, the controller writes the stack's
+  password into the rig's pool entries whose address is exactly the bench host and the `STRATUM_PORT`
+  in the stack's `.env`. When no entry has that address, it writes nothing and the run stops. When
+  the stack serves stratum TLS, it also turns TLS on in those entries and pins the fingerprint from
+  `.env`. It refuses to send the credential when that fingerprint is not a 64-character hex
+  SHA-256. Other pools, including a fallback whose hostname only contains the bench's, keep their
+  own settings. When the rig already holds the same credential, nothing is rewritten or restarted.
+  The controller acknowledges once the config is written, read back and the miner service is active.
+  The scenario's own worker and hash rows then judge mining. The rig keeps the credential through
+  consecutive password scenarios. The first scenario applied without a password has the controller
+  restore the rig's pre-rotation config. If the scenarios end with the rig still rotated, the
+  harness re-applies the baseline config and restores the rig, so RigForge control, lifecycle and
+  later phases start with a matching proxy and miner. If the baseline write, its apply or the
+  return to status OK fails, the harness records a failed row, still restores the rig, and skips
+  those phases with the reason. The same skip applies when the rig's restore is not verified. A restore is
+  requested even when the rotation was not acknowledged, and a restore with nothing to undo is a
+  verified no-op.
 - Posture propagated. `MONERO_RPC_BIND`, `DASHBOARD_SECURE`, `XVB_ENABLED`, and `TARI_REQUIRED`
   in `.env` match the config; the Caddyfile uses the right scheme.
 - Deploying scenarios exercise LAN guard recovery; `--check` does not run this battery.
@@ -1409,8 +1428,9 @@ A failed `rotate-onion` external baseline probe saves `results/onion-baseline-pr
 before the row fails and the phase returns. It holds a fixed stage (`input`, `build`,
 `authorization`, `client-bootstrap`, `http-reachability`, `http-status` or `error`), the probe
 exit status, the numeric HTTP status (0 for no response) and elapsed seconds; unknown numbers are
-`null` and an unknown stage is `error`. It omits onion addresses, authorization keys, topology and
-probe output. The harness collects `results/`, so a worker reads the file from the job's bench-ci
+`null` and an unknown stage is `error`. A client that does not bootstrap is started once more: the
+transcript has a line for the second start, and the elapsed seconds cover both. The record omits
+onion addresses, authorization keys, topology and probe output. The harness collects `results/`, so a worker reads the file from the job's bench-ci
 artifacts (`bench-ci artifacts <id>@<sha>`). `selftest-onion-baseline-diagnostics.sh` covers each stage.
 The shared Tor-egress control also records each SOCKS request in
 `results/tor-egress-probes/probe-<sequence>.txt` and the harness transcript, before the
