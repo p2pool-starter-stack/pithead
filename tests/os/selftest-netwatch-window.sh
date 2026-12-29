@@ -32,6 +32,7 @@ _ssh() {
     esac
 }
 getent() {
+    [ "${DNS_DOWN:-0}" = 1 ] && return 2
     case "$1" in
     ahostsv4) printf '203.0.113.7     %s\n' 'STREAM www.debian.org' DGRAM RAW ;;
     *) printf '2001:db8::7     www.debian.org\n' ;;
@@ -144,6 +145,12 @@ out=$(
 )
 grep -qxF '     netwatch context: guest setup journals not read, htpdate runs in this window unknown' <<<"$out" && ok "a failed journal read says so" ||
     bad "a failed journal read was not reported as unread: $out"
+out=$(
+    DNS_DOWN=1
+    netwatch_window_start "n" 2>&1 && netwatch_window_stop "n" 2>&1 | plain
+)
+grep -qxF '     netwatch context: www.debian.org not resolved on the KVM host, no flow could be matched to it' <<<"$out" && ok "a failed clock-check host lookup says so" ||
+    bad "a failed clock-check host lookup was silent: $out"
 export NW_STUB_VERIFY=dead
 out=$(netwatch_window_start "d" 2>&1 && netwatch_window_stop "d" 2>&1 | plain)
 case "$out" in *"DEAD CAPTURE — no flows at all were recorded"*) ok ;; *) bad "the dead-capture window row is wrong: $out" ;; esac

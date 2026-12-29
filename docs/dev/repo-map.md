@@ -454,7 +454,7 @@ the KVM host at the virbr0 vantage and the `tests/netwatch/` classifier's verdic
 row, so a silent or dead capture reads as a failure without ever gating a phase. A window with an
 unexpected flow also prints one line per flow that survives the bench log's address redaction, with
 `dst-host: www.debian.org` on a flow to one of that name's IPv4 addresses as the KVM host resolves it,
-and one line counting the guest setup journals' `htpdate` time sets, which attributes no flow. A phase that returns
+and one line counting the guest setup journals' `htpdate` time sets, which attributes no flow. A failed name lookup or journal read is printed as such. A phase that returns
 before its window closes leaves nothing running: the run's `cleanup` calls `netwatch_window_abort`, which
 tears the recorder container down and prints a red row for the unclosed window.
 The opt-in KVM `monerod-redial` phase streams `monerod-redial-guest.sh` into a guest to prove the dashboard's

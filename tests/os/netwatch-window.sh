@@ -139,6 +139,8 @@ netwatch_window_stop() {
     if [ "$rc" -eq 1 ]; then
         local debian_ips
         debian_ips=$(getent ahostsv4 www.debian.org 2>/dev/null | awk '{print $1}' | sort -u | paste -sd, - || true)
+        [ -n "$debian_ips" ] ||
+            printf '     netwatch context: www.debian.org not resolved on the KVM host, no flow could be matched to it\n'
         printf '%s\n' "$flows" | _netwatch_unexpected_summary "$debian_ips"
         _netwatch_htpdate_context "$(sed -n 's/^NW_STARTED=//p' "$out/meta.env" 2>/dev/null | head -n 1)"
     fi
