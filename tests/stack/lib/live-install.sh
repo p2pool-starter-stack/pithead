@@ -29,7 +29,7 @@ plant)
         printf '[Unit]\nDescription=planted live unit %s\n' "$u" | sudo tee "$unit_dir/$u" >/dev/null
     done
     for c in "${containers[@]}"; do
-        docker run -d --name "$c" "$image" sh -c 'seq 2000000; echo log-done; sleep 7200' >/dev/null
+        docker run -d --name "$c" "$image" sh -c 'seq 500000; echo log-done; sleep 7200' >/dev/null
     done
     for c in "${containers[@]}"; do
         for ((i = 0; ; i++)); do
