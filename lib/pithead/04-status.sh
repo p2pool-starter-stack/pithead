@@ -74,18 +74,16 @@ dashboard_onion_status() {
     fi
 }
 
-# The dashboard's own global sync gate: prints true/false from /api/state.syncing, nothing and
-# non-zero when the app isn't answering or jq is missing (#3351).
 dashboard_syncing() {
     command -v jq >/dev/null 2>&1 || return 1
-    curl -fsS --max-time 3 "http://127.0.0.1:8000/api/state" 2>/dev/null | jq -er '.syncing | if type == "boolean" then tostring else empty end' 2>/dev/null
+    dashboard_state 3 | jq -er '.syncing | if type == "boolean" then tostring else empty end' 2>/dev/null
 }
 
 dashboard_sync_progress() {
     command -v jq >/dev/null 2>&1 || return 1
     local body rows tari_required
     tari_required=$(env_get TARI_REQUIRED 2>/dev/null || true)
-    body=$(curl -fsS --max-time 3 "http://127.0.0.1:8000/api/state" 2>/dev/null) || return 1
+    body=$(dashboard_state 3) || return 1
     rows=$(printf '%s' "$body" | jq -r --arg tari_required "${tari_required:-true}" '
         select(.syncing == true) | (.sync // {}) | to_entries[]
         | select(.value.state != "done" and .value.state != "unavailable")
@@ -267,4 +265,8 @@ stack_status() {
         warn "$problems service(s) need attention (see above)."
         return 1
     fi
+}
+
+dashboard_state() {
+    curl -fsS --noproxy '*' --max-time "$1" --header @- "http://127.0.0.1:8000/api/state" 2>/dev/null <<<"X-Pithead-Proxy-Secret: $(env_get DASHBOARD_PROXY_SECRET 2>/dev/null)"
 }
