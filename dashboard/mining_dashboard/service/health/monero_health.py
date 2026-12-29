@@ -63,9 +63,6 @@ class MoneroChainHealth:
             self._best = self._advanced_at = self._zero_since = None
             self._run_started = run_started
         if not local or not reachable:
-            # No verdict: a remote node, a log-scrape fallback, or a node that did not answer
-            # (node-down is another monitor's call). Nothing measured is carried across the gap,
-            # so a restart never reads as a stall and a returning node earns its clocks afresh.
             self._best = self._advanced_at = self._zero_since = self.peers = None
             self.verdict = {
                 "level": "unknown",
@@ -79,10 +76,6 @@ class MoneroChainHealth:
         height = sync.get("height")
         if height and (self._best is None or height > self._best or self._advanced_at is None):
             self._best, self._advanced_at = max(height, self._best or 0), now
-        # Peers are read from the healthcheck's observation (#2921). Missing, stale or malformed
-        # is None: never a zero and never a green. The peerless clock is dropped (a reading gap
-        # must not be counted as time without peers); the height clock keeps running, because
-        # the stalled rule needs no peer counts.
         self.peers = peers_out
         if peers_out is None or peers_out:
             self._zero_since = None

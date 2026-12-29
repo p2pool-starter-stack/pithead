@@ -1,5 +1,3 @@
-"""Host observations of saturated Tor circuit history for the egress healer."""
-
 import fcntl
 import logging
 import random
@@ -32,8 +30,6 @@ def local_peer_health(tari, tari_local, monero, monero_local):
 
 
 class TorHistoryMixin:
-    """Keep the read-only history request and outage alert lifecycle together."""
-
     consensus_stale = False
     consensus_age_sec = None
     _stale_due = None

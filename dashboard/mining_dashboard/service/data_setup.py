@@ -233,9 +233,6 @@ class DataSetupMixin:
             enabled=monero_is_local(),
             budget=self.monerod_budget,
         )
-        # Tari chain health (#2464): a live, reachable node that stopped following the chain (stale
-        # tip, no peers, behind the explorer). Detection and alert only; the alert rides the same
-        # always-on sender as the tor-heal note.
         self.tari_chain = TariChainHealth(notify=self.alert_service.tor_heal_alert)
         self.tor_healer._peer_health = local_peer_health(
             self.tari_chain, tari_is_local(), self.monero_chain, monero_is_local()

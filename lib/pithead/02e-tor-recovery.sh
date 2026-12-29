@@ -32,14 +32,13 @@ tor_recovery_state_saturated() { # <state file>
     ! sudo grep -q '^CircuitBuildTimeBin ' "$state" || return 1
 }
 
-control_tor_history() ( # <control-dir> <id> <actor> <outage> <observed-at>
+control_tor_history() (
     local cdir="$1" id="$2" actor="$3" dir saturated=false record="$1/results/tor-heal-outage.json" old='{}' next now status est='' pend='' built='@' age=''
     PITHEAD_LOCK_TIMEOUT=0 mutation_lock_acquire tor-history || return 1
     [ "${_PITHEAD_LOCK_OWNED:-0}" = 1 ] || return 1
     now=$(date +%s)
     [ ! -L "$record" ] || return 1
     if [ -f "$record" ]; then old=$(cat "$record") || return 1; fi
-    # Keep a recovery tombstone: a delayed request cannot resurrect a recovered outage.
     next=$(printf '%s' "$old" | jq -ce --arg outage "$4" --argjson at "$5" --argjson now "$now" '
         if $at > $now + 60 or $at < $now - 300 then error("stale observation")
         elif $at < (.observed_at // 0) or ($at == (.observed_at // 0) and $outage != "") then .
@@ -113,8 +112,6 @@ tor_recovery_signature() { # <state file> <first Monero get_info> <second get_in
     ' <<<"$first" >/dev/null
 }
 
-# Used only when local chain RPC is unavailable. Both observations must name the same
-# running Tor instance; recent warnings alone or unreadable RPC never authorize recovery.
 tor_recovery_bootstrap_sample() {
     local identity verdict
     identity=$(docker inspect tor --format '{{.Id}} {{.State.StartedAt}} {{.State.Running}}' 2>/dev/null) || return 1
@@ -124,14 +121,11 @@ tor_recovery_bootstrap_sample() {
     printf '%s %s\n' "$identity" "$verdict"
 }
 
-tor_recovery_bootstrap_stalled() { # <state> <start of observation window>
+tor_recovery_bootstrap_stalled() {
     local warnings
     tor_recovery_bootstrap_persistent || return 1
-    # A transient RPC outage must not bypass the ordinary chain-evidence refusals.
-    # If it answers now, a fresh invocation must take the running-chain path.
     if tor_recovery_info >/dev/null 2>&1; then return 1; fi
     tor_recovery_state_saturated "$1" || return 1
-    # Recent bounded output, collected after the observation window (not historical warnings).
     warnings=$(timeout 10 docker logs --since "$2" --tail 200 tor 2>&1) || return 1
     [ "${#warnings}" -le 65536 ] || return 1
     [ "$(grep -cF 'No valid circuit build time data out of 1000 times' <<<"$warnings")" -ge 2 ]

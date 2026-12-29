@@ -1167,7 +1167,8 @@ two invalid circuit-timing warnings must appear in the last 200 log lines from t
 unreadable diagnostics refuse recovery. A third class covers a synchronized Monero behind dead
 egress: two failed heal rounds from the same sustained outage, recorded by the host at least
 15 minutes apart, plus a live check that both clearnet targets still fail through Tor's SOCKS.
-The healer requests these readings from the first round after 5 minutes of corroborated failure. Recovery clears the outage evidence; the persistent 24-hour
+The healer requests these readings from the first round after 5 minutes of corroborated failure. Recovery clears the outage evidence, and a delayed
+request from before it cannot restore that evidence; the persistent 24-hour
 NEWNYM budget remains separate. After the automatic action budget is spent, read-only observations continue every 30 minutes.
 The host retains the last two spaced rounds. Evidence older than one hour since the last observation is
 refused. A Tor whose egress answers is refused, unless its cached consensus
@@ -1358,9 +1359,12 @@ block is built on a stale tip (#2464). The dashboard judges the node on three si
 unchanged for 30 minutes, 0 peer connections for 10 minutes, and its height more than 50 blocks
 behind a public explorer fetched through Tor once an hour (`tari.explorer_url`). One signal turns
 the Tari status amber with the reason; two, or explorer lag on its own, turn it red, fail
-`./pithead doctor`, add a line to `./pithead status` and send an alert. The dashboard only reports:
-it restarts nothing and P2Pool keeps merge-mining against the node, so Tari work stays wasted until
-you recover the node. Monero mining is not affected. Recover in this order:
+`./pithead doctor`, add a line to `./pithead status` and send an alert. Only a height above the best
+one seen counts as progress, so a reorg or a rewound node does not reset the 30-minute clock, and
+neither does an unreachable node. A reading without a peer count restarts the 10-minute clock.
+These verdicts only report: they restart nothing and P2Pool keeps merge-mining against the node, so
+Tari work stays wasted until you recover the node. The one automatic step is the `peerless-tari` Tor
+reset described above, when `tor.auto_heal` is on. Monero mining is not affected. Recover in this order:
 
 1. **Restart the node.** Do not restart it while it is migrating its database after an upgrade
    (its gRPC answers only once the migration finishes, #2593):
