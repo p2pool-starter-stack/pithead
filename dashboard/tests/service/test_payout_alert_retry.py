@@ -139,6 +139,30 @@ class TestPayoutAlertRetry:
         finally:
             sm.close()
 
+    def test_failing_sink_stops_after_one_retry_and_recovers(self, chain, tmp_path):
+        db, sm, sink, alerts, client, sync = self._setup(chain, tmp_path)
+        try:
+            wid = configured_wallet_id(chain)
+            sm.add_payouts(
+                chain,
+                wid,
+                [{"txid": f"tx-retry-{i}", "height": i, "amount_atomic": i} for i in range(3)],
+                True,
+            )
+            empty_client, _ = _scan(chain, [])
+            self._run(sync, sm, empty_client, alerts)
+            assert len(sink.sent) == 1
+            assert len(sm.get_payout_alert_retries(chain, wid)) == 3
+            self._run(sync, sm, empty_client, alerts)
+            assert len(sink.sent) == 2
+            assert len(sm.get_payout_alert_retries(chain, wid)) == 3
+            sink.ok = True
+            self._run(sync, sm, empty_client, alerts)
+            assert len(sink.sent) == 5
+            assert sm.get_payout_alert_retries(chain, wid) == []
+        finally:
+            sm.close()
+
     def test_expired_pending_row_is_dropped_unsent(self, chain, tmp_path):
         db, sm, sink, alerts, client, sync = self._setup(chain, tmp_path)
         try:
