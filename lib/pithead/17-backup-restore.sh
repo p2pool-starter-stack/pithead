@@ -337,7 +337,7 @@ stack_restore() {
     ensure_owner "$DASHBOARD_DIR" "$APP_UID" "$APP_GID"
 
     rm -f -- .restore-paths
-    log "Restore complete. Start the stack with '$0 up'."
     RESTORE_COMMIT_STARTED=0
+    log "Restore complete. Start the stack with '$0 up'."
     mutation_lock_release
 }

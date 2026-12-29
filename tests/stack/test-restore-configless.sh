@@ -159,21 +159,38 @@ rm -f "$BK"/backups/*.enc
 (cd "$BK" && PITHEAD_BACKUP_PASSPHRASE='reset recovery fixture' PATH="$BK/bin:$PATH" ./pithead backup -y) >"$RCF/default-backup.log" 2>&1
 assert_rc "default recovery fixture creates an encrypted backup" "$?" 0
 RCF_DEFAULT=$(find "$BK/backups" -name '*.enc' -print -quit)
-mkdir "$RCF/no-room" "$RCF/signal"
+mkdir "$RCF/no-room" "$RCF/signal" "$RCF/no-install" "$RCF/late"
 printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *config.json.restore-old.*) exit 1 ;; esac' \
     "exec $(command -v mktemp) \"\$@\"" >"$RCF/no-room/mktemp"
 printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in "-a "*"/. "*) kill -TERM "$PPID"; sleep 1 ;; esac' \
     "exec $(command -v cp) \"\$@\"" >"$RCF/signal/cp"
-chmod +x "$RCF/no-room/mktemp" "$RCF/signal/cp"
+printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *config.json.pithead.*) exit 1 ;; esac' \
+    "exec $(command -v cp) \"\$@\"" >"$RCF/no-install/cp"
+printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in "chown -R 100:101 "*) kill -TERM "$PPID"; sleep 1 ;; esac' \
+    "exec $BK/bin/sudo \"\$@\"" >"$RCF/late/sudo"
+printf '%s\n' 'echo() {' '    builtin echo "$@"' '    case "$*" in *"Restore complete."*) kill -TERM "$$" ;; esac' '}' >"$RCF/at-complete.sh"
+chmod +x "$RCF/no-room/mktemp" "$RCF/signal/cp" "$RCF/no-install/cp" "$RCF/late/sudo"
 rcf_config=$(cat "$BK/config.json")
 out=$(cd "$BK" && PITHEAD_BACKUP_PASSPHRASE='reset recovery fixture' PATH="$RCF/no-room:$BK/bin:$PATH" ./pithead restore -y "$RCF_DEFAULT" 2>&1)
 assert_rc "restore refuses when it cannot keep a copy of the first file" "$?" 1
 assert_contains "failed safety copy names the file" "$out" "could not keep a copy of $BK/config.json"
 assert_not_contains "failed safety copy does not claim an unfinished restore" "$out" "Restore did not finish"
 assert_eq "failed safety copy leaves the live config" "$(cat "$BK/config.json")" "$rcf_config"
+out=$(cd "$BK" && PITHEAD_BACKUP_PASSPHRASE='reset recovery fixture' PATH="$RCF/no-install:$BK/bin:$PATH" ./pithead restore -y "$RCF_DEFAULT" 2>&1)
+assert_rc "restore fails when it cannot install the first file" "$?" 1
+assert_contains "failed first install names the file" "$out" "failed while committing $BK/config.json"
+assert_not_contains "failed first install does not claim an unfinished restore" "$out" "Restore did not finish"
+assert_eq "failed first install leaves the live config" "$(cat "$BK/config.json")" "$rcf_config"
 out=$(cd "$BK" && PITHEAD_BACKUP_PASSPHRASE='reset recovery fixture' PATH="$RCF/signal:$BK/bin:$PATH" ./pithead restore -y "$RCF_DEFAULT" 2>&1)
 assert_rc "a signal during the first data copy ends restore" "$?" 143
 assert_contains "a signal during the first data copy says restore did not finish" "$out" "Restore did not finish and is not complete. Run restore again."
+out=$(cd "$BK" && PITHEAD_BACKUP_PASSPHRASE='reset recovery fixture' PATH="$RCF/late:$BK/bin:$PATH" ./pithead restore -y "$RCF_DEFAULT" 2>&1)
+assert_rc "a signal after the last data copy ends restore" "$?" 143
+assert_contains "a signal after the last data copy says restore did not finish" "$out" "Restore did not finish and is not complete. Run restore again."
+out=$(cd "$BK" && BASH_ENV="$RCF/at-complete.sh" PITHEAD_BACKUP_PASSPHRASE='reset recovery fixture' PATH="$BK/bin:$PATH" ./pithead restore -y "$RCF_DEFAULT" 2>&1)
+assert_rc "a signal right after the completion line ends the command" "$?" 143
+assert_contains "that signal arrives after restore completed" "$out" "Restore complete."
+assert_not_contains "a signal after completion does not claim an unfinished restore" "$out" "Restore did not finish"
 rm -f "$BK/config.json" "$BK/.env" "$BK/Caddyfile"
 out=$(cd "$BK" && env -u SUDO_USER USER=no-such-operator-4990 PITHEAD_BACKUP_PASSPHRASE='reset recovery fixture' PATH="$BK/bin:$PATH" ./pithead restore -y "$RCF_DEFAULT" 2>&1)
 assert_rc "restore refuses an operator account that does not exist" "$?" 1
