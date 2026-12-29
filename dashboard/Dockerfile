@@ -23,7 +23,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     passwd \
     perl-base \
     zlib1g \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall -y --root-user-action=ignore setuptools wheel
 
 WORKDIR /app
 

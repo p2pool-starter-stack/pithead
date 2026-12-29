@@ -7,7 +7,7 @@ printf '# pithead-owner=%s\n' "$EB/sibling" >"$EB_UNIT"
 eb_run remove_tor_egress_boot_unit >/dev/null 2>&1
 assert_eq "a sibling checkout's unit is left alone" "$([ -e "$EB_UNIT" ] && echo present)" "present"
 eb_run apply_tor_egress_firewall >/dev/null 2>&1
-assert_contains "apply writes this checkout as the unit's owner" "$(cat "$EB_UNIT")" "# pithead-owner=$(cd "$EB" && pwd -P)"
+assert_eq "apply writes this checkout as the unit's owner" "$(grep '^# pithead-owner=' "$EB_UNIT")" "# pithead-owner=$(cd "$EB" && pwd -P)"
 rm -f "$EB/systemctl.log"
 eb_run remove_tor_egress_boot_unit >/dev/null 2>&1
 assert_eq "this checkout's own unit is removed" "$([ -e "$EB_UNIT" ] && echo present)" ""
@@ -41,7 +41,7 @@ mkdir -p "$EB_ODD"
 printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=true\n' >"$EB_ODD/.env"
 assert_rc "the oddly named checkout's enabled fixture is written" "$?" "0"
 PITHEAD_ENGINE=docker PITHEAD_APPLIANCE=0 PITHEAD_UNIT_DIR="$EB/units" PATH="$EB/bin:$PATH" \
-    run_sourced "$EB_ODD" apply_tor_egress_firewall >/dev/null 2>&1
+    run_sourced "$EB_ODD" eb_system_bin "$EB/bin" apply_tor_egress_firewall >/dev/null 2>&1
 assert_contains "a checkout path with a space, @ and + is recorded as owner" "$(cat "$EB_UNIT")" "# pithead-owner=$(cd "$EB_ODD" && pwd -P)"
 printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWALL=false\n' >"$EB/.env"
 eb_run apply_tor_egress_firewall >/dev/null 2>&1
@@ -134,7 +134,7 @@ if [ "\$1" = disable ] && [ -z "\${EB_SIBLING:-}" ]; then
     (
         cd "$EB/sibling" || exit
         export EB_SIBLING=1
-        bash -c 'source "\$1"; provision_tor_egress_boot_unit 172.28.0.0/24 172.28.0.25' _ "$STACK"
+        bash -c 'source "\$1"; SYSTEM_BIN_DIRS=("\$2"); provision_tor_egress_boot_unit 172.28.0.0/24 172.28.0.25' _ "$STACK" "$EB/bin"
         touch "$EB/race.done"
     ) >/dev/null 2>&1 &
     for _ in {1..600}; do
@@ -177,6 +177,7 @@ assert_contains "a control character in the owner's path never reaches the termi
 rmdir "$EB_ESC"
 assert_contains "the keep message names up" "$eb_out" "run 'PITHEAD_STEAL_CONTROL_UNITS=1 ./pithead up' here"
 cat >"$EB/up.sh" <<'EOF'
+SYSTEM_BIN_DIRS=("${BASH_SOURCE[0]%/*}/bin")
 for eb_fn in validate_config_document warn_missing_data_dirs migrate_compose_project verify_release_images \
     compose_up_checked provision_local_miner print_clearnet_banner announce_dashboard_url print_first_run_epilogue; do
     eval "$eb_fn() { :; }"
@@ -187,7 +188,7 @@ eb_rc=0
 PITHEAD_ENGINE=docker PITHEAD_APPLIANCE=0 PITHEAD_UNIT_DIR="$EB/units" PATH="$EB/bin:$PATH" PITHEAD_STEAL_CONTROL_UNITS=1 \
     run_sourced_e "$EB" source "$EB/up.sh" >/dev/null 2>&1 || eb_rc=$?
 assert_rc "the advised up succeeds" "$eb_rc" "0"
-assert_contains "up with an unchanged configuration makes this checkout the owner" "$(cat "$EB_UNIT")" "# pithead-owner=$(cd "$EB" && pwd -P)"
+assert_eq "up with an unchanged configuration makes this checkout the owner" "$(grep '^# pithead-owner=' "$EB_UNIT")" "# pithead-owner=$(cd "$EB" && pwd -P)"
 eb_run remove_tor_egress_boot_unit >/dev/null 2>&1
 assert_eq "...so its opt-out then removes the unit" "$([ -e "$EB_UNIT" ] && echo present)" ""
 rm -rf "$EB_BS" "$EB/sibling" "$EB_UNIT"

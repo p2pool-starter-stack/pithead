@@ -132,14 +132,10 @@ tree_state_cmd=$(grep -F 'version.gitTreeState=' "$dockerfile" | sed -n 's/.*git
 assert_eq "an empty Cosign raise list stamps the tree clean" "$(COSIGN_GO_RAISES='' eval "$tree_state_cmd")" "clean"
 assert_eq "a declared Cosign raise stamps the tree dirty" "$(COSIGN_GO_RAISES='golang.org/x/net@v0.64.0' eval "$tree_state_cmd")" "dirty"
 unset tree_state_cmd
-assert_eq "only the two live Trivy exceptions remain" \
-    "$(grep -E '^CVE-' "$ROOT/.config/trivyignore")" \
-    $'CVE-2026-23949\nCVE-2026-24049'
+assert_eq "no Trivy exception remains" "$(grep -vE '^(#|$)' "$ROOT/.config/trivyignore")" ""
+assert_contains "the dashboard image drops the base's setuptools and wheel" "$(cat "$ROOT/dashboard/Dockerfile")" '&& python -m pip uninstall -y --root-user-action=ignore setuptools wheel'
 
 echo "== unit: resolve-pins self-test (#1137) =="
-# pin-watch.sh above compares VERSIONS; it does not ask whether a pinned tag@sha256 digest still
-# matches what its registry serves for that tag. This is the check that does, and its --self-test
-# drives the exact half-done bump #1137 is about (tag moved, old digest left in the file) red.
 bash "$ROOT/scripts/release/resolve-pins.sh" --self-test >/dev/null 2>&1
 assert_rc "resolve-pins self-test passes" "$?" "0"
 
