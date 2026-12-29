@@ -327,10 +327,6 @@ async def handle_worker_detail(request):
 
 
 async def handle_worker_apply(request):
-    """Push a writable-key config change to a worker's rig via the HOST-side control runner (#185).
-
-    The container never holds the rig's token: the host resolves address and bearer, POSTs and polls.
-    The route exists only with the control channel on, which requires a dashboard password."""
     _require_control_header(request)
     try:
         body = await request.json()
