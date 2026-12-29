@@ -99,7 +99,7 @@ cfo_sync_case() {
 cfo_boot_case() {
     local root="$1"
     mkdir -p "$root/boot" || return 1
-    printf '#!/bin/sh\necho status-ok\n' >"$root/boot/pithead"
+    printf '#!/bin/sh\nstat -L -c %%a /proc/self/fd/1\necho All expected services are up\n' >"$root/boot/pithead"
     chmod 755 "$root/boot/pithead"
     (
         cd "$root/boot" || exit 1
@@ -107,7 +107,7 @@ cfo_boot_case() {
         export BOOT_STATUS_LOG="$root/boot/status.log"
         boot_status
     ) || return 1
-    [ "$(cat "$root/boot/status.log")" = status-ok ] || return 1
+    [ "$(cat "$root/boot/status.log")" = $'600\nAll expected services are up' ] || return 1
     [ "$(stat -c '%a' "$root/boot/status.log")" = 600 ] || return 1
     [ -z "$(find "$root/boot" -name 'status.log.pithead.*' -print -quit)" ]
 }
@@ -231,7 +231,7 @@ run_case "wizard-spool publish (mv -T) and snapshot (ln -P, stat -c, head -c) ro
     cfo_spool_case "$ROOT/spool"
 run_case "pithead-sync lands the program tree at 644 by rename and drops the absent CA" \
     cfo_sync_case "$ROOT/sync"
-run_case "boot_status lands its 0600 status log by rename before the redirect fills it" \
+run_case "boot_status fills a 0600 status log and lands it by rename" \
     cfo_boot_case "$ROOT/bootc"
 
 echo "== unit: doctor names the coreutils implementation it probes (#4495) =="
