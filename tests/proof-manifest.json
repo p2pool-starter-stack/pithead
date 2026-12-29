@@ -7193,6 +7193,7 @@
         "dashboard/tests/service/notify/test_healthchecks_socks.py",
         "dashboard/tests/service/notify/test_healthchecks_task.py",
         "dashboard/tests/service/notify/test_notify_sinks.py",
+        "dashboard/tests/service/notify/test_refused_node_outage.py",
         "dashboard/tests/service/notify/test_telegram_commands_formatting.py",
         "dashboard/tests/service/notify/test_telegram_commands_info.py",
         "dashboard/tests/service/notify/test_telegram_commands_readonly.py",
