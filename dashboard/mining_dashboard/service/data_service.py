@@ -373,6 +373,7 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                         monero_down=monero_down,
                         monero_refused=bool(monero_sync.get("refused")),
                         guard_active=self.mining_guard.active,
+                        fail_closed_held=self.fail_closed_held,
                         monero_stale=monero_stale,
                         monero_health=monero_sync["health"],
                         tari_down=tari_down,

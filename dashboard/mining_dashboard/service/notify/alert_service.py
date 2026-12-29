@@ -118,7 +118,8 @@ class AlertService(
         # "Unknown Host" is config.py's placeholder when HOST_IP isn't set — don't prefix with it.
         self.host_label = "" if host_label in (None, "", "Unknown Host") else host_label
         self._prev_monero_down = None
-        self._refused_alerted = False
+        self._refused_alerted = None
+        self._p2pool_held = False
         self._prev_monero_stale = None
         self._prev_tari_down = None
         self._tari_outage_rejected = False
@@ -171,6 +172,7 @@ class AlertService(
         monero_down,
         monero_refused=False,
         guard_active=None,
+        fail_closed_held=False,
         monero_stale=False,
         monero_health=None,
         tari_down,
@@ -216,7 +218,9 @@ class AlertService(
             )
 
         alerts += self._node_edges("Monero", monero_down, "_prev_monero_down")
-        alerts += self._refused_edges(monero_refused, guard_active or {}, workers_rejected)
+        alerts += self._refused_edges(
+            monero_refused, guard_active or {}, workers_rejected, fail_closed_held
+        )
         alerts += self._stale_edges(monero_stale)
         alerts += self._monero_health_edges(monero_health)
         alerts += self._tari_node_edges(tari_down, tari_required, workers_rejected)

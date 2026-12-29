@@ -18,6 +18,36 @@ def _alert(svc, *, refused=True, guard=None, rejected=False):
     return _ev(svc, monero_refused=refused, guard_active=guard or {}, workers_rejected=rejected)
 
 
+def test_latch_survives_a_dashboard_restart():
+    store = {}
+    kv = {"kv_get": store.get, "kv_set": store.__setitem__}
+    assert _keys(_alert(_svc(**kv), guard=_ZMQ_DEAD, rejected=True)) == [AlertService.EVT_NODE_DOWN]
+    restarted = _svc(**kv)
+    assert _alert(restarted, guard=_ZMQ_DEAD, rejected=True) == []
+    assert _keys(_alert(_svc(**kv), rejected=False)) == [AlertService.EVT_NODE_RECOVERED]
+    assert _alert(_svc(**kv), rejected=False) == []
+
+
+def test_fail_closed_hold_is_not_blamed_on_the_node():
+    svc = _svc()
+    stopped = {"p2pool_container": {"label": "P2Pool container is not running", "since": 0}}
+
+    def step(guard, held):
+        return _ev(
+            svc,
+            monero_refused=True,
+            guard_active=guard,
+            workers_rejected=True,
+            fail_closed_held=held,
+        )
+
+    assert step({}, True) == []
+    assert step(stopped, True) == []
+    assert step(stopped, False) == []
+    assert step({}, False) == []
+    assert _keys(step(stopped, False)) == [AlertService.EVT_NODE_DOWN]
+
+
 def test_refused_address_alone_raises_no_alert():
     svc = _svc()
     for _ in range(3):

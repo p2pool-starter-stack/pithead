@@ -274,6 +274,7 @@ class TestRunIteration:
         svc, sm, proxy = _make_service()
         proxy.get_workers.return_value = {"workers": []}
         svc.alert_service.process = AsyncMock(return_value=[])
+        svc.fail_closed_held = True
         await self._run_one_iteration(
             svc,
             monero_sync={"is_syncing": False, "reachable": True, "refused": True},
@@ -282,6 +283,7 @@ class TestRunIteration:
         kwargs = svc.alert_service.process.await_args.kwargs
         assert kwargs["monero_refused"] is True
         assert kwargs["guard_active"] is svc.mining_guard.active
+        assert kwargs["fail_closed_held"] is True
 
     async def test_chain_verdict_attached_and_passed_to_the_alerter(self):
         # #2499: the peers-and-tip verdict rides monero_sync["health"] and reaches the alerter.

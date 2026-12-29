@@ -1,12 +1,24 @@
 _NODE_TRIGGERS = ("p2pool_zmq", "p2pool_monerod", "p2pool_container")
+_LATCH_KEY = "refused_outage_alerted"
 
 
 class RefusedEdgesMixin:
-    def _refused_edges(self, refused, guard_active, workers_rejected):
+    def _latch_refused(self, alerted):
+        self._refused_alerted = alerted
+        if self._kv_set is not None:
+            self._kv_set(_LATCH_KEY, "1" if alerted else "0")
+
+    def _refused_edges(self, refused, guard_active, workers_rejected, fail_closed_held):
+        if fail_closed_held:
+            self._p2pool_held = True
+        elif "p2pool_container" not in guard_active:
+            self._p2pool_held = False
+        if self._refused_alerted is None:
+            self._refused_alerted = self._kv_get is not None and self._kv_get(_LATCH_KEY) == "1"
         if self._refused_alerted:
             if workers_rejected:
                 return []
-            self._refused_alerted = False
+            self._latch_refused(False)
             return [
                 (
                     self.EVT_NODE_RECOVERED,
@@ -15,10 +27,14 @@ class RefusedEdgesMixin:
                     ),
                 )
             ]
-        causes = [guard_active[k]["label"] for k in _NODE_TRIGGERS if k in guard_active]
+        causes = [
+            guard_active[k]["label"]
+            for k in _NODE_TRIGGERS
+            if k in guard_active and not (k == "p2pool_container" and self._p2pool_held)
+        ]
         if not (refused and workers_rejected and causes):
             return []
-        self._refused_alerted = True
+        self._latch_refused(True)
         self._record_incident(self.EVT_NODE_DOWN)
         return [
             (
