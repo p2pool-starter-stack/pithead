@@ -357,10 +357,12 @@ class DataService(DataSetupMixin, DataGateMixin, DataXvbSyncMixin, DataAuditMixi
                     await self.alert_service.process(
                         monero_down=monero_down,
                         monero_refused=bool(monero_sync.get("refused")),
+                        monero_healthy=self.monero_health.healthy,
                         monero_stale=monero_stale,
                         monero_health=monero_sync["health"],
                         tari_down=tari_down,
                         tari_refused=bool(tari_sync.get("refused")),
+                        tari_healthy=None if tari_is_local() is None else self.tari_health.healthy,
                         tari_required=TARI_REQUIRED,
                         workers_rejected=self.workers_rejected,
                         miner_released=self.miner_released,

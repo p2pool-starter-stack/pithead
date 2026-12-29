@@ -282,6 +282,15 @@ class TestRunIteration:
             )
             kwargs = svc.alert_service.process.await_args.kwargs
             assert (kwargs["monero_refused"], kwargs["tari_refused"]) == (monero, tari)
+            assert kwargs["monero_healthy"] is svc.monero_health.healthy
+            assert kwargs["tari_healthy"] is svc.tari_health.healthy
+        with patch("mining_dashboard.service.data_service.tari_is_local", return_value=None):
+            await self._run_one_iteration(
+                svc,
+                monero_sync={"is_syncing": False, "reachable": True},
+                tari_sync={"is_syncing": False, "reachable": True},
+            )
+        assert svc.alert_service.process.await_args.kwargs["tari_healthy"] is None
 
     async def test_chain_verdict_attached_and_passed_to_the_alerter(self):
         svc, sm, proxy = _make_service()

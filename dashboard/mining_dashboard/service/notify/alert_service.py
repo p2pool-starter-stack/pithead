@@ -22,6 +22,7 @@ from mining_dashboard.service.notify.alert_retry import AlertOutbox
 from mining_dashboard.service.notify.egress_firewall_edges import EgressFirewallEdgesMixin
 from mining_dashboard.service.notify.monero_health_edges import MoneroHealthEdgesMixin
 from mining_dashboard.service.notify.notify_sinks import config_sinks
+from mining_dashboard.service.notify.refused_node_latch import RefusedNodeLatchMixin
 from mining_dashboard.service.notify.tari_node_edges import TariNodeEdgesMixin
 from mining_dashboard.service.notify.telegram_notifier import TelegramNotifier
 from mining_dashboard.service.workers.worker_presence import WorkerPresenceMonitor
@@ -52,6 +53,7 @@ class AlertService(
     AlertEdgesMixin,
     EgressFirewallEdgesMixin,
     MoneroHealthEdgesMixin,
+    RefusedNodeLatchMixin,
     TariNodeEdgesMixin,
 ):
     EVT_NODE_DOWN = "node_down"
@@ -120,6 +122,7 @@ class AlertService(
         self._daily_seeded = False
         # "Unknown Host" is config.py's placeholder when HOST_IP isn't set — don't prefix with it.
         self.host_label = "" if host_label in (None, "", "Unknown Host") else host_label
+        self._refused_latched = set()
         self._prev_monero_down = None
         self._prev_monero_stale = None
         self._prev_tari_down = None
@@ -172,10 +175,12 @@ class AlertService(
         *,
         monero_down,
         monero_refused=False,
+        monero_healthy=False,
         monero_stale=False,
         monero_health=None,
         tari_down,
         tari_refused=False,
+        tari_healthy=False,
         tari_required,
         miner_released,
         workers,
@@ -217,6 +222,13 @@ class AlertService(
                 )
             )
 
+        monero_down = self._held_down(
+            "monero",
+            monero_down,
+            monero_refused,
+            monero_healthy and miner_released and not workers_rejected,
+        )
+        tari_down = self._held_down("tari", tari_down, tari_refused, tari_healthy)
         alerts += self._node_edges(
             "Monero", monero_down, "_prev_monero_down", _refused_cause("monero", monero_refused)
         )

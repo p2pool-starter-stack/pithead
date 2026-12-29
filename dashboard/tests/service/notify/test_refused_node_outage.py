@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from mining_dashboard.collector import logs
-from mining_dashboard.config.config import NODE_DOWN_AFTER_SEC
+from mining_dashboard.config.config import NODE_DOWN_AFTER_SEC, NODE_RECOVERY_AFTER_SEC
 from mining_dashboard.config.remote_node_migration import refused_node_message
 from mining_dashboard.service.health.node_health import NodeHealthMonitor
 from mining_dashboard.service.metrics import _sync_metric
@@ -79,3 +79,64 @@ def test_a_refused_tari_node_is_named_in_its_down_alert(refused, required):
     assert "Tari node is DOWN" in alerts[0][1]
     assert (refused_node_message("tari") in alerts[0][1]) is refused
     assert _ev(svc, **outage) == []
+
+
+class _Dashboard:
+    def __init__(self, node, store):
+        self.node = node
+        self.now = 0.0
+        self.health = NodeHealthMonitor(clock=lambda: self.now, ever_up=True)
+        self.svc = _svc(kv_get=store.get, kv_set=store.__setitem__)
+
+    def run(self, seconds, refused, **extra):
+        sent = []
+        for _ in range(0, seconds, 30):
+            down = self.health.update(not refused)
+            signals = {
+                f"{self.node}_down": down,
+                f"{self.node}_refused": refused,
+                f"{self.node}_healthy": self.health.healthy,
+                "workers_rejected": down,
+                **extra,
+            }
+            sent += _keys(_ev(self.svc, **signals))
+            self.now += 30
+        return sent
+
+
+@pytest.mark.parametrize("node", ["monero", "tari"])
+def test_one_alert_and_one_recovery_across_dashboard_restarts(node):
+    store = {}
+    assert _Dashboard(node, store).run(3600, refused=True) == [AlertService.EVT_NODE_DOWN]
+    assert _Dashboard(node, store).run(3600, refused=True) == []
+    fixed = _Dashboard(node, store)
+    assert fixed.run(NODE_RECOVERY_AFTER_SEC, refused=False) == []
+    assert fixed.run(3600, refused=False) == [AlertService.EVT_NODE_RECOVERED]
+    assert fixed.run(3600, refused=True) == [AlertService.EVT_NODE_DOWN]
+    assert fixed.run(3600, refused=False) == [AlertService.EVT_NODE_RECOVERED]
+    assert _Dashboard(node, store).run(3600, refused=False) == []
+
+
+@pytest.mark.parametrize("hold", [{"miner_released": False}, {"workers_rejected": True}])
+def test_monero_recovery_waits_for_the_workers(hold):
+    store = {}
+    _Dashboard("monero", store).run(3600, refused=True)
+    fixed = _Dashboard("monero", store)
+    assert AlertService.EVT_NODE_RECOVERED not in fixed.run(3600, refused=False, **hold)
+    fixed.svc._prev_released = True
+    assert fixed.run(60, refused=False) == [AlertService.EVT_NODE_RECOVERED]
+
+
+def test_turning_tari_off_ends_its_outage_without_a_recovery_message():
+    store = {}
+    _Dashboard("tari", store).run(3600, refused=True)
+    off = _Dashboard("tari", store)
+    assert off.run(3600, refused=False, tari_healthy=None) == []
+    assert _Dashboard("tari", store).run(3600, refused=True) == [AlertService.EVT_NODE_DOWN]
+
+
+def test_an_ordinary_outage_stores_no_latch():
+    svc = _svc(kv_get=(store := {}).get, kv_set=store.__setitem__)
+    _ev(svc)
+    assert _keys(_ev(svc, monero_down=True, tari_down=True)) == [AlertService.EVT_NODE_DOWN] * 2
+    assert not [key for key in store if key.startswith("refused_")]

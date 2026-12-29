@@ -19,9 +19,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 - A remote Monero or Tari node must be given by its private IP address. A stack that already has a
   host name or a public address there **stops using that node after this update**, including a stack
-  that 2.0.5 kept mining: mining stops until you set the private IP address. The update is not rolled
-  back, and the console, `status`, `doctor`, the dashboard and the node-down alert give the reason.
-  `setup`, `apply` and dashboard changes refuse such an address for both nodes (#4710).
+  that 2.0.5 kept mining: mining stops until you set the private IP address. A Tari node that is not
+  required stops only merge-mining. The update is not rolled back, and the console, `status`,
+  `doctor`, the dashboard and the node-down alert give the reason. `setup`, `apply` and dashboard
+  changes refuse such an address for both nodes (#4710).
 - Bump the Tari node and wallet to v6.3.0-mainnet, digest-pinned, and move the vendored gRPC schema
   to the v6.3.0 tag (`c0055e8`). The wallet now shuts down on SIGTERM, and its stop timeout rises
   from 10 to 60 seconds (#2919, tari#8063); a wallet that does not exit makes a stop, restart,
