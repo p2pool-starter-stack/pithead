@@ -25,6 +25,7 @@ fixture() {
     mkdir -p "$place"/{bin,tls,tmp}
     printf 'old\n' >"$place/tls/wizard.crt"
     printf 'old\n' >"$place/served"
+    echo 0 >"$place/clock"
     printf '{"to":"candidate"}\n' >"$place/inflight"
     : >"$place/trace"
     stub bin/curl <<<'echo "probe $(cat served)" >>trace; printf "401 0"'
@@ -76,7 +77,7 @@ gate() (
     rauc() { echo "rauc $*" >>trace; }
     # shellcheck disable=SC2034
     BOOT_GATE_CLOCK=${CLOCK:-/dev/null}
-    sleep() { SECONDS=$((SECONDS + ${CLOCK_STEP:-$1})); }
+    sleep() { gate_clock && echo "$((gate_now + $1))" >"$place/clock" && SECONDS=$((SECONDS + ${CLOCK_STEP:-$1})); }
     # shellcheck disable=SC2034
     gate_deadline=20 gate_final_deadline=60 gate_timeout_reason=${LOOP_TIMEOUT:-} gate_unavailable_reason=${LOOP_UNAVAILABLE:-} gate_remint_state=${REMINT:-}
     SECONDS=0
@@ -123,7 +124,7 @@ deadline_cases() {
     stub bin/curl <<<'echo probe >>trace; [ "$(grep -c probe trace)" -ge 7 ] || exit 7; printf "401 0"'
     stub bin/docker <<<'case "$*" in inspect*) echo "running healthy" ;; *) echo cid ;; esac'
     stub bin/tee <<<"$console_tee"
-    commits loop
+    CLOCK=$place/clock commits loop
     ! grep -q '^console ' "$place/trace" || fail 'the console was written inside the last ten seconds'
 
     begin 'blocked console before the reserved time'
@@ -132,7 +133,7 @@ deadline_cases() {
     stub bin/curl <<<'echo probe >>trace; [ "$(grep -c probe trace)" -ge 20 ] || exit 7; printf "401 0"'
     stub bin/docker <<<'case "$*" in inspect*) echo "running healthy" ;; *) echo cid ;; esac'
     stub bin/tee <<<"$console_tee"
-    WINDOW=200 commits loop
+    CLOCK=$place/clock WINDOW=200 commits loop
     [ "$(grep -c '^console ' "$place/trace")" = 3 ] || fail "the blocked console was written $(grep -c '^console ' "$place/trace") times"
 
     begin 'network fault behind a dashboard that answers late'
@@ -158,7 +159,6 @@ deadline_cases() {
     refuses end 'container dashboard: starting (health check pending)'
 
     begin 'round that ends at the reserve point'
-    printf '0.00 0.00\n' >"$place/clock"
     stub do-doctor <<<'echo "{\"checks\":[{\"status\":\"ok\"}]}"'
     stub bin/curl <<<'if grep -q "^54" clock; then printf "401 0"; else echo "54.00 0.00" >clock; exit 7; fi'
     stub bin/docker <<<'case "$*" in inspect*) echo "running healthy" ;; *) echo cid ;; esac'
