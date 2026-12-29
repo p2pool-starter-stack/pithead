@@ -173,12 +173,16 @@ cases = [
     (
         "mergemine: moved into the shared entry without an ignore",
         H
-        + '\n    schedule:\n      interval: "weekly"\n    groups:\n      test-harness:\n        patterns: ["*"]\n\n'
+        + '\n    schedule:\n      interval: "weekly"\n    groups:\n      test-harness:\n        patterns: ["*"]\n'
+        "      test-harness-security:\n        applies-to: security-updates\n"
+        '        patterns: ["*"]\n\n'
         '  - package-ecosystem: "docker"\n    directory: "/tests/integration/mergemine"\n'
         '    schedule:\n      interval: "weekly"\n    groups:\n      test-harness-mergemine:\n'
         '        patterns: ["*"]\n    ignore:\n      - dependency-name: "rust"\n',
         '      - "/tests/runner"\n      - "/tests/integration/mergemine"\n      - "/.config/hadolint"\n'
-        '    schedule:\n      interval: "weekly"\n    groups:\n      test-harness:\n        patterns: ["*"]\n',
+        '    schedule:\n      interval: "weekly"\n    groups:\n      test-harness:\n        patterns: ["*"]\n'
+        "      test-harness-security:\n        applies-to: security-updates\n"
+        '        patterns: ["*"]\n',
         1,
     ),
     ("runner: glob directory", '      - "/tests/runner"\n', "      - /tests*runner\n", 1),

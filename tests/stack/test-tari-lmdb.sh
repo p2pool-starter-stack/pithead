@@ -23,15 +23,11 @@ assert_eq "tari lmdb: each grow adds at least 1 GiB (#2593)" \
 assert_eq "tari lmdb: only keys LMDBConfig accepts (#2593)" \
     "$(tl_lmdb | sed 's/ *=.*//' | grep -cvxE 'init_size_bytes|grow_size_bytes|resize_threshold_bytes|no_read_ahead|compaction_min_free_bytes')" "0"
 
-# A migration failure exits minotari_node with 114 (DatabaseError). The real wrapper runs against a
-# stub node that exits 114, so the container's exit code is the node's: nothing in the chain may run
-# it as a child and exit 0 afterwards. start_tari_app.sh ships in the upstream image, not here, so
-# the stub keeps only its last line as of v6.0.1-pre.0: exec APP_EXEC with the config and base path.
 TL_DIR="$SANDBOX/tari-exit"
 mkdir -p "$TL_DIR/bin"
 printf '#!/usr/bin/env bash\necho "$*" >"%s/node.args"\nexit 114\n' "$TL_DIR" >"$TL_DIR/bin/minotari_node"
-# shellcheck disable=SC2016 # the stub expands these when it runs, not here
-printf '#!/bin/bash\nexec ${APP_EXEC} --config ${TARI_CONFIG} --base-path ${TARI_BASE} ${@} || exit 1\n' \
+# shellcheck disable=SC2016
+printf '#!/bin/bash\nexec "${APP_EXEC}" --config "${TARI_CONFIG}" --base-path "${TARI_BASE}" "$@" || exit 1\n' \
     >"$TL_DIR/bin/start_tari_app.sh"
 chmod +x "$TL_DIR/bin/minotari_node" "$TL_DIR/bin/start_tari_app.sh"
 cp "$TL_TPL" "$TL_DIR/config.toml"

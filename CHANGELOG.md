@@ -25,6 +25,19 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Changed
 
+- Bump the Tari node and wallet to v6.3.0-mainnet, digest-pinned, and move the vendored gRPC schema
+  to the v6.3.0 tag (`c0055e8`). The wallet now shuts down on SIGTERM, and its stop timeout rises
+  from 10 to 60 seconds (#2919, tari#8063); a wallet that does not exit makes a stop, restart,
+  upgrade or apply wait that long. Upstream removed the template-registration and
+  validator-eviction-proof RPCs, which no dashboard caller uses. The v6.3.0 payout wallet migrates
+  its database on first start, one way: it can mark previously imported outputs invalid, and an
+  older wallet cannot read the result. When a Docker upgrade fails and goes back to the previous
+  release by itself, it now leaves the wallet stopped, also after a repeated failure, and names both ways on: finish the upgrade, or
+  clear the wallet volume and rescan from `tari.payout_scan_birthday`. Mining and payouts go on
+  meanwhile. Any other way back to an earlier Pithead version (an appliance slot fallback, or
+  starting the kept previous directory by hand) needs that rescan too.
+  The release that carries this pin must declare a data migration (`PITHEAD_DATA_MIGRATION=true`) in
+  its appliance bundle.
 - The appliance's Docker Compose moves to v5.8.0, still with containerd v2.4.4.
 
 ### Fixed
@@ -33,6 +46,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   routine health-check events no longer fill it (#4884); the egress check no longer calls `sudo`
   when it already runs as root (#4886); and the miner-recovery guard re-reads the proxy through
   `podman exec` about every two minutes, not every 30 seconds, while the miner is connected (#4885).
+- Stopping the Tari payout wallet no longer has to end in SIGKILL: its container drops every
+  capability and lacked `KILL`, so its init could not pass the stop signal to the wallet. Compose
+  and the Quadlet unit now keep it (#2919).
 - On an appliance with the log-only host egress audit table not loaded, `pithead doctor` now says to
   restart the machine, and `./pithead up` loads the table from the egress map in the image when the
   install directory has none (#4955).
