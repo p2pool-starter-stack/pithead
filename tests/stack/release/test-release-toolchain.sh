@@ -188,7 +188,7 @@ rt_out="$(rt_versions 0 "" none "")"
 assert_rc "no table stops the cut" "$?" "1"
 for rt_tor in true unread; do
     rt_out="$(rt_versions 0 "" current compatible "$rt_tor")"
-    assert_contains "Tor behind or not readable stops the cut ($rt_tor)" "$rt_out" "not checked: tor. Update"
+    assert_contains "Tor behind or not readable stops the cut" "$rt_out" "not checked: tor. Update"
 done
 rt_out="$(rt_versions 0 "tor" current compatible true)"
 assert_rc "an accepted Tor version does not stop the cut" "$?" "0"
