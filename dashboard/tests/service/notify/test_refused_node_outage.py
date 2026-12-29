@@ -142,15 +142,25 @@ async def test_monero_recovery_waits_for_the_workers(hold):
     assert await fixed.run(60) == RECOVERED
 
 
-@pytest.mark.parametrize("node", ["monero", "tari"])
-async def test_a_fixed_node_that_fails_before_recovery_alerts_as_a_new_outage(node):
+async def test_monero_failing_again_while_the_workers_wait_alerts_as_a_new_outage():
     store = {}
-    await _Dashboard(store, node).run(3600, refused=True)
-    fixed = _Dashboard(store, node)
-    assert await fixed.run(30) == []
+    await _Dashboard(store).run(3600, refused=True)
+    fixed = _Dashboard(store)
+    assert await fixed.run(3600, workers_rejected=True) == []
     assert await fixed.run(3600, reachable=False) == DOWN
-    assert refused_node_message(node) not in fixed.svc.notifier.sent[-1]
+    assert refused_node_message("monero") not in fixed.svc.notifier.sent[-1]
     assert await fixed.run(3600) == RECOVERED
+
+
+@pytest.mark.parametrize("node", ["monero", "tari"])
+async def test_a_wrong_private_address_first_continues_the_same_outage(node):
+    store = {}
+    assert await _Dashboard(store, node).run(3600, refused=True) == DOWN
+    wrong = _Dashboard(store, node)
+    assert await wrong.run(3600, reachable=False) == []
+    assert await wrong.run(30, reachable=True) == []
+    assert await wrong.run(3600, reachable=False) == []
+    assert await _Dashboard(store, node).run(3600) == RECOVERED
 
 
 async def test_an_undelivered_alert_is_sent_after_a_restart():

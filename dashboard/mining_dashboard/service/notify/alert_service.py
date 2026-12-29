@@ -122,7 +122,7 @@ class AlertService(
         self._daily_seeded = False
         # "Unknown Host" is config.py's placeholder when HOST_IP isn't set — don't prefix with it.
         self.host_label = "" if host_label in (None, "", "Unknown Host") else host_label
-        self._refused_held = set()
+        self._refused_held = {}
         self._prev_monero_down = None
         self._prev_monero_stale = None
         self._prev_tari_down = None
@@ -223,12 +223,9 @@ class AlertService(
             )
 
         monero_down = self._held_down(
-            "monero",
-            monero_down,
-            monero_refused,
-            monero_healthy and miner_released and not workers_rejected,
+            "monero", monero_down, monero_healthy, miner_released and not workers_rejected
         )
-        tari_down = self._held_down("tari", tari_down, tari_refused, tari_healthy)
+        tari_down = self._held_down("tari", tari_down, tari_healthy)
         alerts += self._node_edges(
             "Monero", monero_down, "_prev_monero_down", _refused_cause("monero", monero_refused)
         )

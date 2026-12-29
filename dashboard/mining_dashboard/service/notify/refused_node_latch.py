@@ -8,19 +8,21 @@ def _key(node):
 
 
 class RefusedNodeLatchMixin:
-    def _held_down(self, node, down, refused, recovered):
+    def _held_down(self, node, down, healthy, readmitted=True):
         prev_attr = f"_prev_{node}_down"
         if getattr(self, prev_attr) is None and self._latch_stored(node):
-            self._refused_held.add(node)
+            self._refused_held[node] = False
             setattr(self, prev_attr, True)
         if node not in self._refused_held:
             return down
-        if recovered is False and (refused or not down):
+        self._refused_held[node] |= bool(healthy)
+        new_outage = down and self._refused_held[node]
+        if healthy is not None and not new_outage and not (healthy and readmitted):
             return True
-        self._refused_held.discard(node)
+        del self._refused_held[node]
         self._kv_set(_key(node), "0")
-        if not recovered:
-            setattr(self, prev_attr, None if recovered is None else False)
+        if healthy is None or new_outage:
+            setattr(self, prev_attr, False)
         return down
 
     def _latch_stored(self, node):
