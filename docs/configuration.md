@@ -787,7 +787,7 @@ placeholder `127.0.0.1` instead, so no service looks the name up or contacts the
 `config.json` keeps what you wrote. Mining stops while the Monero node is down. A Tari node given this
 way stops merge-mining, and stops mining too if Tari is required. The message `remote node down` with
 the reason is on the console, in `./pithead status`, in `./pithead doctor` and in a banner on the
-dashboard.
+dashboard. The [Telegram](telegram.md) node-down alert gives it too.
 
 `./pithead up` refuses to start from an `.env` that an older release wrote with such an address;
 `./pithead upgrade` replaces it.

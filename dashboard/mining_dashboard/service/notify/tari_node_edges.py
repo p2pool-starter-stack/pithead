@@ -1,6 +1,5 @@
 class TariNodeEdgesMixin:
-    def _tari_node_edges(self, down, required, workers_rejected):
-        """Describe Tari's outage without promising a worker transition that did not happen."""
+    def _tari_node_edges(self, down, required, workers_rejected, cause=""):
         prev = self._prev_tari_down
         self._prev_tari_down = down
         if down and workers_rejected:
@@ -15,7 +14,7 @@ class TariNodeEdgesMixin:
                 detail = "Monero mining continues; Tari merge mining resumes when the node returns."
             else:
                 detail = "workers will be rejected if RPC stays unreachable past the outage window."
-            return [(self.EVT_NODE_DOWN, self._fmt(f"🔴 ⛓️ Tari node is DOWN — {detail}"))]
+            return [(self.EVT_NODE_DOWN, self._fmt(f"🔴 ⛓️ Tari node is DOWN — {detail}{cause}"))]
 
         rejected = self._tari_outage_rejected
         self._tari_outage_rejected = False

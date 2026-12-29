@@ -1,6 +1,5 @@
 from mining_dashboard.config.remote_node_migration import (
-    REMOTE_NODE_MIGRATION_ADVICE,
-    REMOTE_NODE_MIGRATION_REASON,
+    refused_node_message,
     remote_node_migrated,
 )
 from mining_dashboard.service.health.tor_heal import (
@@ -63,14 +62,10 @@ def _heal_lines(heal):
 
 
 def _refused_reasons(health):
-    refused = [
-        node
+    return [
+        refused_node_message(node)
         for node in ("monero", "tari")
         if remote_node_migrated(node) or (node == "monero" and health.get("refused"))
-    ]
-    return [
-        f"{node}.remote.host: {REMOTE_NODE_MIGRATION_REASON}; {REMOTE_NODE_MIGRATION_ADVICE}."
-        for node in refused
     ]
 
 

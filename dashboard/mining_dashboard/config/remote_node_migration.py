@@ -19,5 +19,9 @@ def remote_node_migrated(node: str) -> bool:
     return node in os.environ.get("REMOTE_NODE_MIGRATION", "").split(",")
 
 
+def refused_node_message(node: str) -> str:
+    return f"{node}.remote.host: {REMOTE_NODE_MIGRATION_REASON}; {REMOTE_NODE_MIGRATION_ADVICE}."
+
+
 def refused_node_reading() -> dict:
     return {"is_syncing": False, "reachable": False, "refused": True}

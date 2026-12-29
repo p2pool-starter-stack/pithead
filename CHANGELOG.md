@@ -20,8 +20,8 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - A remote Monero or Tari node must be given by its private IP address. A stack that already has a
   host name or a public address there **stops using that node after this update**, including a stack
   that 2.0.5 kept mining: mining stops until you set the private IP address. The update is not rolled
-  back, and the console, `status`, `doctor` and the dashboard give the reason. `setup`, `apply` and
-  dashboard changes refuse such an address for both nodes (#4710).
+  back, and the console, `status`, `doctor`, the dashboard and the node-down alert give the reason.
+  `setup`, `apply` and dashboard changes refuse such an address for both nodes (#4710).
 - The appliance's Docker Compose moves to v5.8.0, still with containerd v2.4.4.
 
 ### Fixed
