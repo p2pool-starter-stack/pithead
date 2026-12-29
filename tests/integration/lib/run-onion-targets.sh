@@ -94,12 +94,15 @@ _onion_reachable_external() {
     esac
     snippet="$snippet if [ -n \"\$line\" ]; then printf '%s\n' \"\$line\" | docker run -i --rm -e ONION_ADDR=$(quote_arg "$onion") -e AUTH_STDIN=1 pithead-tor-client-test;"
     snippet="$snippet else docker run --rm -e ONION_ADDR=$(quote_arg "$onion") pithead-tor-client-test; fi"
-    if out="$(rx "$snippet" 2>&1)"; then
-        rc=0
-    else
-        rc=$?
-    fi
-    verdict="$(onion_probe_classify "$rc" "$out")"
+    for _ in 1 2; do
+        if out="$(rx "$snippet" 2>&1)"; then
+            rc=0
+        else
+            rc=$?
+        fi
+        verdict="$(onion_probe_classify "$rc" "$out")"
+        [ "${verdict%% *}" = client-bootstrap ] || break
+    done
     # shellcheck disable=SC2086
     set -- $verdict
     onion_probe_note "$1" "$rc" "${2:-}"
