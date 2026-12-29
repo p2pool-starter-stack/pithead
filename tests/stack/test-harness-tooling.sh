@@ -128,6 +128,10 @@ assert_eq "the rootfs Dockerfile keeps no version ARG beside the tools modules" 
 assert_eq "Cosign commit pin" "$(sed -n 's/^ARG COSIGN_COMMIT=//p' "$dockerfile")" "b885999ed48e497e2d8992e9bb89a3b69eedf687"
 assert_eq "Cosign declares that it needs no raise" "$(sed -n 's/^ARG COSIGN_GO_RAISES=//p' "$dockerfile")" '""'
 assert_contains "a Cosign raise is applied when one is declared" "$(cat "$dockerfile")" '[ -z "${COSIGN_GO_RAISES}" ] || go -C /src/cosign get ${COSIGN_GO_RAISES}; }'
+tree_state_cmd=$(grep -F 'version.gitTreeState=' "$dockerfile" | sed -n 's/.*gitTreeState=\$(//; s/)" *\\$//; p')
+assert_eq "an empty Cosign raise list stamps the tree clean" "$(COSIGN_GO_RAISES='' eval "$tree_state_cmd")" "clean"
+assert_eq "a declared Cosign raise stamps the tree dirty" "$(COSIGN_GO_RAISES='golang.org/x/net@v0.64.0' eval "$tree_state_cmd")" "dirty"
+unset tree_state_cmd
 assert_eq "only the two live Trivy exceptions remain" \
     "$(grep -E '^CVE-' "$ROOT/.config/trivyignore")" \
     $'CVE-2026-23949\nCVE-2026-24049'
