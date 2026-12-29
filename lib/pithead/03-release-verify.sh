@@ -92,9 +92,6 @@ verify_release_images() {
         fi
         image="${repo}@${sha}"
         if ! out=$(cosign_run verify --key cosign.pub --private-infrastructure "${cosign_registry_args[@]}" "$image" 2>&1); then
-            # Strip control chars: cosign's stderr echoes registry-supplied bytes, and error()
-            # prints via `echo -e`, so an attacker-controlled registry response could otherwise
-            # inject ANSI escapes into the operator's terminal (#376 review).
             said=$(printf '%s' "$out" | tr -d '[:cntrl:]' | tail -c 300)
             case "$out" in
             *"dial tcp "*": connect: "* | *"dial tcp "*": i/o timeout"* | *"dial tcp: lookup "* | *"read tcp "*": i/o timeout"* | *"read tcp "*": read: connection reset by peer"* | *"read tcp "*": read: connection timed out"* | *"net/http: TLS handshake timeout"* | *"Client.Timeout exceeded while awaiting headers"*)
