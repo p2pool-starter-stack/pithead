@@ -290,25 +290,10 @@ $(_bind_line)
     PITHEAD_CADDY_STAGE="$target"
     [ -n "$global_block" ] && printf '%s' "$global_block" >>"$target"
     [ -n "$redirect_block" ] && printf '%s' "$redirect_block" >>"$target"
-    # The appliance hands its ONE certificate to Caddy — the same file the setup page served, so
-    # the operator's trust decision survives the handoff. Without this the wizard's cert is
-    # replaced by Caddy's own at the exact moment provisioning succeeds, and the browser that
-    # trusted the first one refuses the second: the setup page appears to die on success.
+    # Caddy gets the setup page's certificate, so the browser's trust decision survives the handoff.
     local tls_line="    tls internal" tlsd
     if is_appliance; then
-        # MINT IT HERE, every render — never gated on "missing". The certificate was previously
-        # created only by the setup wizard, so any machine that skips the wizard (a pre-seeded
-        # config, or a reinstall whose preserved /data already held config.json) reached this point
-        # with the Caddyfile naming a file that did not exist; Caddy then answered :443 without a
-        # usable certificate and the dashboard failed the TLS handshake outright
-        # (ERR_SSL_PROTOCOL_ERROR), which covered the missing-file case. But site_hosts above is
-        # rebuilt fresh on every render while a file-exists gate would leave an EXISTING certificate
-        # untouched forever — so the moment the machine's addresses changed (a DHCP lease, a pinned
-        # host), Caddy would serve names the certificate never heard of (#1132). Calling
-        # unconditionally hands that decision to appliance_mint_cert itself, which is idempotent
-        # by comparison, not by "already have a file": it re-mints only when the name list it was
-        # minted for no longer matches, and reuses the operator's already-trusted certificate
-        # otherwise.
+        # Every render calls the mint; it replaces the certificate only when its name list changed (#1132).
         tlsd=$(appliance_tls_dir)
         [ "$mint_appliance_cert" != true ] || appliance_mint_cert >/dev/null 2>&1 || true
         if [ -s "$tlsd/wizard.crt" ] && [ -s "$tlsd/wizard.key" ]; then
