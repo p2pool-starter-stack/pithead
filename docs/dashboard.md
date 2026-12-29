@@ -104,6 +104,12 @@ Local worker hashrate remains visible. The cards return to their figures on the 
 when that bootstrap state clears. P2Pool's data API has no explicit sync flag or progress
 percentage; this detects its initial minimum-difficulty view, not later stalls or peer loss.
 
+After a restart P2Pool first mines a private chain at low difficulty and counts the shares it finds
+there, although they never reach the real sidechain. Once a poll has seen P2Pool on that chain, the
+dashboard records none of those shares, nor a share found in the one poll in which P2Pool joins its
+sidechain, so **Shares in Window** does not jump after a restart. **Luck** can read near 0 % until
+P2Pool joins, because it is measured against the low difficulty that P2Pool reports until then.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/launch/simple.png">
   <img alt="Operational dashboard — Simple view" src="./images/launch/simple-light.png">
@@ -210,7 +216,7 @@ A strip of headline KPIs sits below the top bar:
 
 | KPI | Meaning |
 |---|---|
-| **Total Hashrate** | Your combined hashrate across all workers. |
+| **Total Hashrate (live)** | Your combined hashrate right now, across every online rig that is not mining elsewhere. Each rig counts its own 10-second rate; a rig whose API gives no fresh rate counts the proxy's 1-minute rate for it, then the 10-minute rate. A rig that disconnects counts only what is left of its 1-minute rate. A rig you rename counts once, although its old name stays in the worker table for a while. Rigs that share one worker name count the proxy's combined rate for that name. |
 | **Shares in Window** | Shares you currently hold in the P2Pool PPLNS window (green when above zero). |
 | **Raffle Eligible** | Whether you'd actually win **and** collect an XvB raffle payout: green **Yes**, red **No**. (Full definition in [Overview](#overview).) |
 | **Blocks Found** | P2Pool sidechain blocks your node has found. |
@@ -406,7 +412,8 @@ plotted point is. Short windows (1–10 min) react within a poll or two, so a ri
 shows up fast. Long windows (12–24 h) ride out the noise to show the trend. The choice is remembered
 across reloads. Two things to know:
 
-- `10 Min` is the default and matches the dashboard's headline hashrate.
+- `10 Min` is the default and plots the 10-minute total that Telegram and Prometheus report. The
+  headline **Total Hashrate (live)** uses shorter windows, so it moves before this line does.
 - The longer windows need that much rig uptime to fill. Right after a (re)start, `12 Hr`/`24 Hr` read
   low and climb until enough history exists. Per-window history is kept only *going forward* from the
   version that introduced this control, so those lines are flat at the far-left edge of a long range
@@ -418,7 +425,7 @@ The summary panel pulls the key numbers together:
 
 | Field | Meaning |
 |---|---|
-| **Total Hashrate** | Your combined hashrate across all workers. |
+| **Total Hashrate (live)** | Your combined hashrate right now, the same figure as in the [hero band](#hero-band). |
 | **Mining Mode** | What the stack is routing hashrate to right now (e.g. P2Pool, XvB, or a split). |
 | **Workers Alive** | How many rigs are connected and online right now. |
 | **Current Tier** | The XvB tier you're currently holding, the one cleared by the **lower of your credited 1h and 24h** donation averages, so a recent hashrate drop shows up right away. |
@@ -537,8 +544,9 @@ instead of a blank axis.
 
 The editor covers the keys RigForge lets the control path change: `pools`, `DONATION`, `autotune`,
 `watchdog`, `watchdog_interval_min`, and `max_temp_c`. Nothing else (identity, filesystem paths, API
-ports, the control token) is editable from here. Two modes edit the same set of keys and submit the
-same `{worker, changes}` request:
+ports, the control token) is editable from here. A change that includes `pools` asks you to type
+`APPLY` before it is sent, and the dashboard refuses a `pools` change that arrives without that
+confirmation. Two modes edit the same set of keys and submit the same `{worker, changes}` request:
 
 - **Table** (the default) — one row per writable key, prefilled from the last config the dashboard
   applied. Only the rows you touch go into the change.
@@ -1045,12 +1053,14 @@ Monero one — owner-only `.env`, never logged or on a container command line, a
 Configuration editor/browser only as a masked sentinel; replacement requires typed `APPLY`. The
 running wallet necessarily receives the key. As an extra safeguard, because Tari has no key-import
 file, the three wallet secrets are delivered in an owner-only host file bind-mounted read-only into
-the wallet container, so their values never appear in `docker inspect`. The pinned wallet does not
-shut down on SIGTERM or SIGINT ([upstream issue](https://github.com/tari-project/tari/issues/8063)),
-so a container stop kills it after 10 seconds. The appliance test requires the pinned wallet to
-reopen the same SQLite database after this stop, retain its nonempty public identity (compared by
-fingerprint without logging the address) and reported state,
-and provide readable logs with no database-integrity errors before the forced stop is accepted.
+the wallet container, so their values never appear in `docker inspect`. The pinned wallet shuts
+down on SIGTERM (Tari v6.3.0 carries the fix for [tari#8063](https://github.com/tari-project/tari/issues/8063)).
+The container keeps the `KILL` capability so that its init, which runs as root, can pass that signal
+to the wallet running as uid 1000, and its stop timeout is 60 seconds. The appliance test fails
+unless the stop takes under 75 seconds and the wallet exits 0, and records the exit code. It also
+requires the pinned wallet to reopen the same SQLite database
+after the stop, retain its nonempty public identity (compared by fingerprint without logging
+the address) and reported state, and provide readable logs with no database-integrity errors.
 Local Tari node only. Its restore point is a **birthday** (`tari.payout_scan_birthday`, days since
 2022-01-01, as Tari Universe's `wallet_birthday`), not a block height. The wallet scans only through
 the local node's wallet HTTP service on the internal network, never Tari's public fallback node. Leave `tari.view_key` empty and none of the Tari half runs.
@@ -1912,7 +1922,9 @@ machine's own log and does not show the host-only command or backup paths. There
 rollback for an in-place upgrade — the images of the previous release stay on disk, and
 `docker compose` state is recoverable the same way as a failed CLI upgrade. On the versioned layout
 the restart of the previous stack is attempted automatically; when the log says it failed, run
-`./pithead up` in the previous `pithead-vX.Y.Z` dir, which the result's recovery line names. After an
+`./pithead up` in the previous `pithead-vX.Y.Z` dir, which the result's recovery line names. If the log
+also says that Tari payout confirmation is stopped, run `docker stop tari-wallet` right after it: the
+previous wallet must not work on a database a newer one has changed. After an
 upgrade that started a newer Tari major there is no such restart, because it would interrupt the
 [Tari database migration](operations.md#updating-the-stack): the log says so. The failed
 upgrade leaves its own `pithead-v<new>/` behind: once the previous stack is running, remove that dir

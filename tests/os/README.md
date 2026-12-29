@@ -27,6 +27,23 @@ exit criterion.
 The stable `run.sh` entry point loads shared helpers from `lib/` and phase implementations from
 `phases/`; `selftest-run-modules.sh` checks the complete load order without starting a VM.
 
+The `provision` battery also proves the appliance control proxy's allow set (#4770): `POST
+/containers/create` through the live `127.0.0.1:12376` proxy is refused with 403 while the
+dashboard's own stop and start of `p2pool` and `xmrig-proxy` still succeed through it. A second
+half renders the Quadlet unit with `render-quadlet`, installs it as a disposable fixture on a
+private loopback port, and replays the create denial — first on the fixed `Environment` line,
+then with the pre-fix `CONTAINERS=1` line planted back, which must answer a non-403. Cleanup
+removes only the fixture unit, container, private network and scratch files.
+`selftest-control-proxy-proof.sh` exercises the wrapper tally, the fixture rewrite and the
+surgery without a guest; the live result requires a tier-4 KVM job on the PR head.
+
+In `phases/provision-initial.sh`, the egress backstop, Monero RPC, Tari mode switch, Tari wallet
+and LAN guard legs run after the provision body on every path, so an early abort there cannot
+skip them; the body's return code is kept. The Tari wallet leg follows the mode switch, which
+restores `tari.mode`, and precedes the LAN guard, which recreates the node containers. Inside the
+body, the remote-node round trip runs after the fresh-chain sync-gate checks, because its minutes
+of waiting can let the local chain catch up and end the hold those checks look for.
+
 After initial provisioning has settled, `provision` runs `tor-recover check` in the guest
 with a verified unsaturated Tor state. It requires exit 1, the guard warning on stderr and
 no unexpected-abort message or debug advice. Exit 75 means another operation, such as the dashboard's first-sync
@@ -48,6 +65,27 @@ and leave P2Pool running. A stock guest P2Pool reports no stats, so the phase in
 inside the dashboard container against zero-peer stats and the real container control path, and requires the
 P2Pool container to restart and be running. Peer-loss detection itself is proved by the `fault-injection` e2e leg.
 `selftest-pool-heal.sh` exercises the phase wrapper without a guest.
+
+The opt-in `api-poll` phase (#4887) provisions a guest and counts the Podman API service's journal
+lines for two separate hours: container inspect requests, `_ping` requests and service starts, with
+a table of requests by path and client. The two hours run the same image and differ only in
+`HEALTH_CACHE_TTL_SEC`: 0 for the first, which gives the mining guard and the alert sweep a read
+each, and the shipped value for the second. The second hour must have at least a fifth fewer
+dashboard sweeps.
+
+A scratch guest never syncs, so the guard would not run and alerts are off. For both hours the phase
+therefore recreates the dashboard with a Compose override that sets `DASHBOARD_FAIL_CLOSED=true`,
+which turns on the alert sweep's container read, and mounts a copy of `data_service.py` that runs
+the mining guard without waiting for sync and leaves out worker rejection. The counts show the data
+loop's reads as on a synced box with alerts; they are not a recording of a mining appliance.
+
+The phase then stops the dashboard for three minutes and requires the inspect requests to stop, and
+stops both socket proxies for two more and requires the `_ping` requests to stop too. A container
+that comes back during its stopped window fails the row. With the shipped dashboard restored,
+`podman inspect` and the dashboard collector must both report a health status for the monitored
+containers. The phase takes about two and a half hours after provisioning starts: submit it with
+`--timeout-minutes 240`. `selftest-api-poll.sh` runs the guest script against fake `docker`,
+`journalctl` and clock commands.
 
 The opt-in `monerod-redial` phase (#4157) provisions a local-node guest and strands only that guest's monerod. It runs the
 dashboard's `MonerodRedial` restart in the dashboard container against the real container control path, strands monerod and restarts the Tor
@@ -611,6 +649,16 @@ the host's `/etc`.
   scope here for want of inputs this guest cannot give them: the `monero.mode=local` scenario
   (#2443, needs a seeded chain) and `--xvb-routing-smoke` (#2444, its probe discards its own
   diagnostics, so the red is unreadable).
+  The guest runs with `xvb.enabled` false. One short leg (`appliance-xvb-short-leg.sh`,
+  `selftest-xvb-short-leg.sh`) runs right after provisioning and before the DIY gate. It first reads
+  the dashboard's mode as `P2POOL (XvB Disabled)`. It then checks that the guest reaches the XvB
+  endpoint through Tor, and records a counted `missing` skip with the reason when it cannot. Next it
+  sets `xvb.enabled` through the host-side config edit and `./pithead apply -y`, waits for the
+  dashboard to show XvB active with a zero fetch-failure count, and routes the live proxy to XvB with the
+  controller's own actuator. The proxy's one enabled pool must be the XvB pool over Tor under the
+  stack wallet's donor id. It restores the P2Pool route and the snapshotted config, and requires the
+  dashboard to read XvB off again. Each wait is bounded (180 s state, 150 s proxy API and route), so
+  the leg adds a few minutes.
 
 `--keep` leaves the VM and disks for inspection; `--phase boot|update|install|provision|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|all`
 scopes the run. A failed assertion is recorded and the run carries on, so one bench boot collects

@@ -1,8 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# LAN-only rules, loopback fallback, doctor verdicts and boot hold (#2616/#2749).
-# The transition fragment covers failed Compose (#2902); live dial and boot tests are in integration.
-# Sourced by tests/stack/run.sh.
 LGD="$SANDBOX/lan-guard"
 mkdir -p "$LGD/bin"
 cat >"$LGD/bin/sudo" <<'SUDO'
@@ -11,8 +8,6 @@ while [ $# -gt 0 ]; do case "$1" in -n | -H | -E) shift ;; *) break ;; esac; don
 [ -n "${LG_SUDO_FAIL:-}" ] && exit 1
 exec "$@"
 SUDO
-# iptables: the chain and our jumps read back only when LG_LIVE=1, so "restore exited zero" and
-# "the rule is live" can disagree.
 cat >"$LGD/bin/iptables" <<'IPT'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"${LG_IPT_LOG:-/dev/null}"
@@ -157,11 +152,11 @@ printf 'TARI_GRPC_BIND=0.0.0.0\nMONERO_RPC_BIND=127.0.0.1\nMONERO_ZMQ_BIND=127.0
 printf 'boot-1\n' >"$LGD/boot_id"
 lg() {
     rm -f "$LG_STOPPED_FILE"
-    (cd "$LGD" && PITHEAD_APPLIANCE="${LG_APPLIANCE:-0}" PITHEAD_UNIT_DIR="$LGD/units" PITHEAD_BOOT_ID_FILE="$LGD/boot_id" PATH="$LGD/bin:$PATH" bash -c "source '$STACK'; apply_tor_egress_firewall() { :; }; $1" 2>&1)
+    (cd "$LGD" && PITHEAD_APPLIANCE="${LG_APPLIANCE:-0}" PITHEAD_UNIT_DIR="$LGD/units" PITHEAD_BOOT_ID_FILE="$LGD/boot_id" PATH="$LGD/bin:$PATH" bash -c "source '$STACK'; SYSTEM_BIN_DIRS=(\"\${LG_SYSTEM_BIN:-$LGD/bin}\"); apply_tor_egress_firewall() { :; }; $1" 2>&1)
 }
 lg_real() {
     rm -f "$LG_STOPPED_FILE"
-    (cd "$LGD" && PITHEAD_APPLIANCE="${LG_APPLIANCE:-0}" PITHEAD_UNIT_DIR="$LGD/units" PITHEAD_BOOT_ID_FILE="$LGD/boot_id" PATH="$LGD/bin:$PATH" bash -c "source '$STACK'; $1" 2>&1)
+    (cd "$LGD" && PITHEAD_APPLIANCE="${LG_APPLIANCE:-0}" PITHEAD_UNIT_DIR="$LGD/units" PITHEAD_BOOT_ID_FILE="$LGD/boot_id" PATH="$LGD/bin:$PATH" bash -c "source '$STACK'; SYSTEM_BIN_DIRS=(\"\${LG_SYSTEM_BIN:-$LGD/bin}\"); $1" 2>&1)
 }
 LG_UNIT="$LGD/units/pithead-lan-guard.service"
 LG_HOLD="$LGD/units/pithead-lan-hold.service"
@@ -308,6 +303,11 @@ LG_LIVE=1 LG_ACTIVE=3 lg apply_lan_guard >/dev/null
 assert_contains "a guard that never ran is started at install, before the nodes, so the hold never has to start it under live nodes (#4695)" "$(cat "$LG_SYSTEMCTL")" "start pithead-lan-guard.service"
 rm -f "$LG_SYSTEMCTL"
 LG_LIVE=1 LG_ENABLED=0 lg apply_lan_guard >/dev/null
+rm -f "$LG_UNIT"
+mkdir -p "$LGD/sys"
+lg_out=$(LG_LIVE=1 LG_SYSTEM_BIN="$LGD/sys" lg apply_lan_guard)
+assert_eq "with iptables only on PATH, no LAN-guard unit is written" "$(test -e "$LG_UNIT" && echo present)" ""
+assert_contains "...and the hold is named as not enabled" "$lg_out" "boot unit that restores it after a reboot could not be installed"
 assert_not_contains "a re-apply with the same unit, already enabled, does not reload systemd" "$(cat "$LG_SYSTEMCTL" 2>/dev/null)" "daemon-reload"
 rm -f "$LG_UNIT"
 LG_LIVE=0 lg apply_lan_guard >/dev/null
