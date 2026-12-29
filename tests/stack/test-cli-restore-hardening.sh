@@ -131,10 +131,7 @@ assert_eq "restored dashboard copy is world-readable" "$(file_mode "$BK/data/con
 assert_contains "fixed-file install retains the invoking uid" "$(cat "$CR/sudo.log")" "chown -- $(id -u):$(id -g) "
 assert_eq "restored config is owner-only" "$(file_mode "$BK/config.json")" 600
 assert_eq "restored env is owner-only" "$(file_mode "$BK/.env")" 600
-# #2329: the Caddyfile must come back world-readable like the normal apply path renders it — a
-# cap_drop:ALL caddy container has no CAP_DAC_OVERRIDE and cannot read a 600 file it doesn't own,
-# so a 600 restore leaves caddy permission-denied on its bind-mounted Caddyfile for the rest of
-# the appliance's life.
+# A 600 Caddyfile is unreadable to the capability-less caddy container (#2329).
 assert_contains "Caddyfile install does not carry the secret-file mode" "$(cat "$CR/sudo.log")" "chmod 644 $BK/Caddyfile.pithead."
 assert_eq "restored Caddyfile is world-readable" "$(file_mode "$BK/Caddyfile")" 644
 assert_eq "restored config belongs to the invoking operator" "$(file_uid "$BK/config.json")" "$(id -u)"
@@ -355,10 +352,7 @@ printf 'EXISTING-CADDY\n' >"$BK/Caddyfile"
 cp "$CR/pre-config" "$BK/config.json"
 chmod 644 "$BK/config.json"
 
-# Generated files in a backup are compatibility inputs, never runtime policy. A valid config plus
-# stale .env/Caddyfile must land the normal writers' output, while opaque generated identity and
-# secrets still round-trip.
-# Dashboard auth is generated from the password, so it is built here rather than written literally.
+# Restore renders generated files again; only identity and secrets round-trip.
 CR_DASH_FP=$(printf '%s' fixture-dashboard-pass | sha256sum | cut -d' ' -f1)
 CR_DASH_HASH=$(printf '$2y$14$%s' "$(printf 'U%.0s' {1..53})" | openssl base64 -A)
 jq '.p2pool.stratum_password = "fixture.literal-pass" | .dashboard.auth = {"username":"admin","password":"fixture-dashboard-pass"}' "$BK/config.json" >"$ROOTS/${BK#/}/config.json"
@@ -396,7 +390,6 @@ assert_not_contains "restore drops unrecognized archive env policy" "$(cat "$BK/
 assert_contains "restore regenerates the dashboard proxy target" "$(cat "$BK/Caddyfile")" "reverse_proxy 127.0.0.1:8000"
 assert_not_contains "restore discards stale generated Caddy policy" "$(cat "$BK/Caddyfile")" STALE-GENERATED-CADDY
 
-# An `auto` stratum password was generated once; restore keeps the archived value, never a new one.
 jq '.p2pool.stratum_password = "auto"' "$ROOTS/${BK#/}/config.json" >"$ROOTS/${BK#/}/config.json.tmp" && mv "$ROOTS/${BK#/}/config.json.tmp" "$ROOTS/${BK#/}/config.json"
 sed 's/^PROXY_STRATUM_PASSWORD=.*/PROXY_STRATUM_PASSWORD=333333333333333333333333/' "$ROOTS/${BK#/}/.env" >"$ROOTS/${BK#/}/.env.tmp" && mv "$ROOTS/${BK#/}/.env.tmp" "$ROOTS/${BK#/}/.env"
 cr_archive "$CR/auto-stratum.tar.gz"
@@ -406,8 +399,7 @@ assert_eq "restore preserves the generated stratum password" "$(sed -n 's/^PROXY
 jq '.p2pool.stratum_password = "fixture.literal-pass"' "$ROOTS/${BK#/}/config.json" >"$ROOTS/${BK#/}/config.json.tmp" && mv "$ROOTS/${BK#/}/config.json.tmp" "$ROOTS/${BK#/}/config.json"
 sed 's/^PROXY_STRATUM_PASSWORD=.*/PROXY_STRATUM_PASSWORD=fixture.literal-pass/' "$ROOTS/${BK#/}/.env" >"$ROOTS/${BK#/}/.env.tmp" && mv "$ROOTS/${BK#/}/.env.tmp" "$ROOTS/${BK#/}/.env"
 
-# A password changed after the last render leaves a stale pair: the old hash must not survive, or
-# the old password would keep opening the dashboard. The render rehashes through the fake Caddy.
+# The old hash must not survive, or the old password would keep opening the dashboard.
 jq '.dashboard.auth.password = "other-dashboard-pass"' "$ROOTS/${BK#/}/config.json" >"$ROOTS/${BK#/}/config.json.tmp" && mv "$ROOTS/${BK#/}/config.json.tmp" "$ROOTS/${BK#/}/config.json"
 cr_archive "$CR/stale-dashboard-auth.tar.gz"
 printf 'services: {caddy: {image: caddy:2.0.0@sha256:%064d}}\n' 0 >"$BK/docker-compose.yml"
@@ -424,8 +416,7 @@ assert_contains "restore rehashes the configured dashboard password" "$(cat "$BK
 assert_eq "restore fingerprints the configured dashboard password" "$(sed -n 's/^DASHBOARD_AUTH_PW_FP=//p' "$BK/.env")" "$(printf '%s' other-dashboard-pass | sha256sum | cut -d' ' -f1)"
 jq '.dashboard.auth.password = "fixture-dashboard-pass"' "$ROOTS/${BK#/}/config.json" >"$ROOTS/${BK#/}/config.json.tmp" && mv "$ROOTS/${BK#/}/config.json.tmp" "$ROOTS/${BK#/}/config.json"
 
-# A hash that is not well-formed bcrypt (an older release's, or a damaged one) must not survive,
-# nor block the restore: it is dropped and the configured password is hashed again.
+# A malformed hash is dropped and the configured password is hashed again.
 CR_REHASH="DASHBOARD_AUTH_HASH_B64=$(printf '$2y$14$%s' "$(printf 'R%.0s' {1..53})" | openssl base64 -A)"
 sed "s/^DASHBOARD_AUTH_HASH_B64=.*/DASHBOARD_AUTH_HASH_B64=$(printf 'not-bcrypt' | openssl base64 -A)/" "$ROOTS/${BK#/}/.env" >"$ROOTS/${BK#/}/.env.tmp" && mv "$ROOTS/${BK#/}/.env.tmp" "$ROOTS/${BK#/}/.env"
 cr_archive "$CR/malformed-dashboard-hash.tar.gz"
