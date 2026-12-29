@@ -1,28 +1,22 @@
-import time
-
-from mining_dashboard.config.config import NODE_DOWN_AFTER_SEC
+_NODE_TRIGGERS = ("p2pool_zmq", "p2pool_monerod", "p2pool_container")
 
 
 class RefusedEdgesMixin:
-    def _refused_edges(self, refused, now=None):
-        stamp = time.monotonic() if now is None else now
-        if not refused:
-            self._refused_since = None
-            if not getattr(self, "_refused_alerted", False):
+    def _refused_edges(self, refused, guard_active, workers_rejected):
+        if self._refused_alerted:
+            if workers_rejected:
                 return []
             self._refused_alerted = False
             return [
                 (
                     self.EVT_NODE_RECOVERED,
-                    self._fmt("\U0001f7e2 ⛓️ Monero node is readable again — workers readmitted."),
+                    self._fmt(
+                        "\U0001f7e2 ⛓️ Mining resumes — workers readmitted after the Monero node outage."
+                    ),
                 )
             ]
-        if getattr(self, "_refused_since", None) is None:
-            self._refused_since = stamp
-        if (
-            getattr(self, "_refused_alerted", False)
-            or stamp - self._refused_since < NODE_DOWN_AFTER_SEC
-        ):
+        causes = [guard_active[k]["label"] for k in _NODE_TRIGGERS if k in guard_active]
+        if not (refused and workers_rejected and causes):
             return []
         self._refused_alerted = True
         self._record_incident(self.EVT_NODE_DOWN)
@@ -30,7 +24,10 @@ class RefusedEdgesMixin:
             (
                 self.EVT_NODE_DOWN,
                 self._fmt(
-                    "\U0001f534 ⛓️ Monero node not read — monero.remote.host is not a private IP address, so the dashboard cannot read it. Set the node's private IP address on the Configuration view, or edit config.json and run './pithead apply'."
+                    f"\U0001f534 ⛓️ Mining stopped, workers rejected: {'; '.join(causes)}. "
+                    "The dashboard cannot read the Monero node because monero.remote.host is not a "
+                    "private IP address. Check that the node is running, then set its private IP "
+                    "address on the Configuration view, or edit config.json and run './pithead apply'."
                 ),
             )
         ]
