@@ -555,7 +555,7 @@ the host's `/etc`.
   beside the installed disk, chooses **Keep everything** on the wizard, and after the disk
   boot asserts the newer system is on the disk (label v2, marker stripped), the rig mines,
   the new slot self-commits (`A_OK=1 A_TRY=0`),
-  and an identity snapshot (role, worker, pool, the miner's `.pools[0]["rig-id"]`, `rig.json`
+  and an identity snapshot (role, worker, pool, the miner's `.rig_id` in RigForge's rendered config (`/data/rigforge/config.json`), `rig.json`
   access token, miner token, container count) is unchanged — the access token kept, never
   re-minted; a rig whose token was absent is accepted only with one freshly minted, and likewise
   the rig id must come back kept (equal to the before value) when one existed, or freshly minted

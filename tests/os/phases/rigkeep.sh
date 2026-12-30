@@ -25,7 +25,7 @@ _rigkeep_snapshot() {
         jq -nc --arg role "$(cat /data/pithead/machine-role)" \
             --arg tok "$(jq -r ".ACCESS_TOKEN // \"\"" /data/rigforge/config.json)" \
             --arg marker "$(cat /etc/pithead-test-marker 2>/dev/null)" \
-            --arg rig_id "$(jq -r ".pools[0][\"rig-id\"] // \"\"" /data/rigforge/data/worker/xmrig/build/config.json 2>/dev/null)" \
+            --arg rig_id "$(jq -r ".rig_id // \"\"" /data/rigforge/config.json 2>/dev/null)" \
             --arg containers "$(podman ps -aq | wc -l | tr -d " ")" \
             --argjson rig "$rig" \
             "{role:\$role,worker:\$rig.worker,pool:\$rig.pool,access_token:(\$rig.access_token // \"\"),miner_token:\$tok,rig_id:\$rig_id,marker:\$marker,containers:\$containers}"' 2>/dev/null
