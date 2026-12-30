@@ -226,9 +226,41 @@ firstboot_consume_spool() ( # <spool-dir> [<config-dest>]
 
 record_machine_role() { # <pithead|both|rig>
     printf '%s\n' "$1" >"$PWD/machine-role" 2>/dev/null || true
-    # A role change replaces the role's data with it (#1318): rig.json — and the control token in
-    # it — belongs to the rig role only, so a machine accepted as a coordinator leaves none behind.
     [ "$1" = rig ] || rm -f "$PWD/rig.json"
+}
+
+hugepages_apply_role() {
+    is_appliance || return 0
+    local meminfo="${PITHEAD_MEMINFO:-/proc/meminfo}" nr_file="${PITHEAD_NR_HUGEPAGES_FILE:-/proc/sys/vm/nr_hugepages}" marker="${PITHEAD_HUGEPAGES_MARKER:-/run/pithead-hugepages-degraded}"
+    local kb current=0 want mem_gib
+    case "$1" in
+    rig)
+        if printf '0\n' >"$nr_file" 2>/dev/null; then
+            log "rig role accepted: hugepage pool released to RigForge."
+        else
+            warn "rig role accepted, but the hugepage pool could not be released."
+        fi
+        rm -f "$marker" 2>/dev/null || true
+        return 0
+        ;;
+    pithead | both) ;;
+    *) return 0 ;;
+    esac
+    kb=$(awk '/^MemTotal:/{print $2}' "$meminfo" 2>/dev/null)
+    case "$kb" in '' | *[!0-9]*) kb=15728640 ;; esac
+    if [ "$kb" -ge 15728640 ]; then want=3072; elif [ "$kb" -ge 7340032 ]; then want=2048; else want=0; fi
+    current=$(cat "$nr_file" 2>/dev/null || echo 0)
+    case "$current" in '' | *[!0-9]*) current=0 ;; esac
+    if [ "$current" -lt "$want" ]; then
+        printf '%s\n' "$want" >"$nr_file" 2>/dev/null || warn "coordinator role accepted, but the hugepage pool could not be raised to $want pages."
+    fi
+    if [ "$want" -ge 3072 ]; then
+        rm -f "$marker" 2>/dev/null || true
+    else
+        mem_gib=$(awk '/^MemTotal:/{printf "%.1f", $2 / 1048576}' "$meminfo" 2>/dev/null)
+        printf '%s\npages=%s\n' "This machine has ${mem_gib:-?} GiB of RAM — below the supported 16 GB. The mining reservation is reduced from 6 GiB to $((want * 2 / 1024)) GiB of large pages so mining can still run, and everything else runs squeezed: expect lower performance and less headroom. Use a 16 GB machine for supported operation." "$want" >"$marker" 2>/dev/null || true
+    fi
+    return 0
 }
 
 wizard_keep_failed_config() {

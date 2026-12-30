@@ -13,6 +13,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- The rig role reserves no hugepages at boot — it releases the baked 6 GB reservation and leaves the pool to RigForge — and a rig renders RandomX mode `auto`, so a machine too small for the dataset mines in the mode its RAM allows, with the pool sized for the machine it finds (#4010).
 - The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
 - The support bundle and the dashboard's service logs now also hide what follows `NAME=` when the name ends in an upper-case credential word, as in `MINOTARI_WALLET_VIEW_PRIVATE_KEY=…` or `MONERO_RPC_PASSWORD=…` (#4888).
 
@@ -301,7 +302,6 @@ It adds and removes no Pithead configuration keys. It changes these defaults: `m
   message when none is available.
 - A hand-edited `dashboard.secure` of `"TRUE"`, `1` or `"yes"` now renders the TLS Caddyfile, matching
   `doctor`, instead of silently serving plain HTTP.
-- The rig role reserves no hugepages at boot — it releases the baked 6 GB reservation and leaves the pool to RigForge — and a rig renders RandomX mode `auto`, so a machine too small for the dataset mines in light mode instead of failing the miner unit (#4010).
 
 ### Security
 

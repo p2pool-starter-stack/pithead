@@ -74,9 +74,12 @@ _console() { # lines...
 main() {
     local want mem_gib
     if [ -r "$ROLE_FILE" ] && [ "$(tr -d '[:space:]' <"$ROLE_FILE" 2>/dev/null)" = "rig" ]; then
-        echo 0 >"$NR_HUGEPAGES_FILE" 2>/dev/null ||
+        if echo 0 >"$NR_HUGEPAGES_FILE" 2>/dev/null; then
+            _console "rig role: the baked hugepage reservation is released — RigForge sizes the pool for the miner this machine can run. Lower RAM means a lighter mining mode, not a machine that cannot mine."
+        else
             _console "could not release the hugepage pool (writing $NR_HUGEPAGES_FILE failed)"
-        _console "rig role: the baked hugepage reservation is released — RigForge sizes the pool for the miner this machine can run. Lower RAM means a lighter mining mode, not a machine that cannot mine."
+        fi
+        rm -f "$MARKER" 2>/dev/null || true
         return 0
     fi
     want=$(hugepages_want "$MEMINFO")

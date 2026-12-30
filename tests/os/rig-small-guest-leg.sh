@@ -9,9 +9,11 @@ rig_small_guest_leg() {
     if [ "$FAIL" -gt "$failed_before" ] && [ -s "$SERIAL" ]; then
         info "small guest console tail: $(tr -d '\r' <"$SERIAL" | grep -v '^$' | tail -15 | tr '\n' ' ' | tail -c 900)"
     fi
-    virsh destroy "$VM" >/dev/null 2>&1 || true
-    virsh undefine "$VM" --nvram >/dev/null 2>&1 || true
-    rm -f "$DISK" "$SERIAL"
+    if vm_destroy_or_refuse; then
+        rm -f "$DISK" "$SERIAL"
+    else
+        info "small-guest teardown refused: the guest survived - disk and serial log kept for inspection"
+    fi
     VM="$saved_vm" DISK="$saved_disk" SERIAL="$saved_serial" ip="$saved_ip"
     return "$rc"
 }
@@ -106,6 +108,9 @@ _rig_small_guest_run() {
         return 1
     }
     ok "the 2 GiB machine provisioned as a rig"
+    _ssh 'test ! -e /run/pithead-hugepages-degraded' &&
+        ok "no degraded-RAM marker on the first boot once the rig role lands, before any reboot" ||
+        bad "the rig role landed but the coordinator's degraded marker is still there before the reboot"
     _reboot_wait reboot 600 || {
         bad "the 2 GiB rig guest never answered from a new boot after reboot (domstate: $(virsh domstate "$VM" 2>&1 | tr '\n' ' ' | cut -c1-120))"
         return 1
@@ -165,7 +170,7 @@ _rig_small_guest_run() {
 
     mode=$(_ssh "jq -r '.xmrig.randomx.mode // \"(not rendered)\"' /data/rigforge/config.json 2>/dev/null" | tr -d '\r')
     if _rig_mining_up 36; then
-        ok "#4010: the rig MINES on 2 GiB and 1 vCPU — unit active, xmrig running, pool unanswered by design"
+        ok "#4010: the rig xmrig unit is active and xmrig is running on 2 GiB and 1 vCPU — pool unanswered by design; light mode and hashrate are measured below"
     else
         bad "#4010: the rig does not mine on 2 GiB (xmrig unit: $(_ssh 'systemctl is-active xmrig' 2>/dev/null | tr -d '\r\n'))"
         info "  rendered RandomX mode on this machine: ${mode:-unreadable}"
@@ -201,7 +206,7 @@ _rig_small_guest_run() {
     if [ "$hr" = "0" ] || [ -z "$light" ]; then
         info "  a black-holed pool assigns no work, so the feed and any mode line stay silent — measuring the machine's own bench with the installed miner's RandomX settings"
         SSH_TIMEOUT=400
-        bcmd='bx=$(readlink /proc/$(pgrep -x xmrig | head -1)/exe 2>/dev/null); [ -x "$bx" ] || bx=/data/rigforge/data/worker/xmrig/build/xmrig; timeout 100 systemctl stop xmrig; timeout 30 sh -c "echo 0 >/proc/sys/vm/nr_hugepages" 2>/dev/null; jq -c "{algo:\"randomx\",pools:[],randomx:(.randomx // {}),colors:false}" /data/rigforge/data/worker/xmrig/build/config.json >/tmp/pb4010.json; echo "bench-cfg $(cat /tmp/pb4010.json)"; echo "bench-bin $("$bx" --version 2>&1 | head -1)"; timeout 150 "$bx" -c /tmp/pb4010.json --bench=1M --print-time=10 </dev/null 2>&1 | cat >/tmp/pb4010.out; echo "bench-exit ${PIPESTATUS[0]}"; head -30 /tmp/pb4010.out; echo "bench-tail-follows"; tail -40 /tmp/pb4010.out'
+        bcmd='bx=$(readlink /proc/$(pgrep -x xmrig | head -1)/exe 2>/dev/null); [ -x "$bx" ] || bx=/data/rigforge/data/worker/xmrig/build/xmrig; timeout 100 systemctl stop xmrig; jq -c "{algo:\"randomx\",pools:[],randomx:(.randomx // {}),colors:false}" /data/rigforge/data/worker/xmrig/build/config.json >/tmp/pb4010.json; echo "bench-cfg $(cat /tmp/pb4010.json)"; echo "bench-bin $("$bx" --version 2>&1 | head -1)"; timeout 150 "$bx" -c /tmp/pb4010.json --bench=1M --print-time=10 </dev/null 2>&1 | cat >/tmp/pb4010.out; echo "bench-exit ${PIPESTATUS[0]}"; head -30 /tmp/pb4010.out; echo "bench-tail-follows"; tail -40 /tmp/pb4010.out'
         _wait_ssh 120
         bench=$(_ssh "$bcmd")
         if [ -z "$bench" ]; then
