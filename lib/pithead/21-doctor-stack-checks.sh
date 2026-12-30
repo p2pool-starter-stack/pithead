@@ -136,7 +136,7 @@ check_dashboard_answers() {
         dr_info "Dashboard probe skipped — no curl."
         return 0
     fi
-    if curl -fsS --max-time 3 -o /dev/null "http://127.0.0.1:8000/api/state" 2>/dev/null; then
+    if curl -fsS --max-time 3 -o /dev/null "http://127.0.0.1:8000/api/health" 2>/dev/null; then
         dr_ok "Dashboard app answers on 127.0.0.1:8000."
     else
         dr_warn_surface "Dashboard container is running but the app isn't answering on 127.0.0.1:8000 — check './pithead logs dashboard'." "The dashboard container is running but the app isn't answering on its own port."
@@ -397,15 +397,14 @@ check_monerod_synchronized() {
 }
 
 check_host_egress_audit() {
-    local arc=0 cj wd
+    local arc=0 cj msg
     cj=$(host_egress_audit_counters) || arc=$?
     case "$arc" in
     0)
-        wd=$(printf '%s' "$cj" | jq -r '.would_drop // "unknown"' 2>/dev/null)
-        dr_ok "Log-only host egress audit (inet $HOST_EGRESS_AUDIT_NFT_TABLE) is loaded — would_drop counter at ${wd:-unknown} flows; the table drops nothing."
+        if msg=$(host_egress_watchdog_line "$cj"); then dr_ok "$msg"; else dr_warn "$msg"; fi
         ;;
     1)
-        dr_warn_surface "The log-only host egress audit table is not loaded — nothing on this host counts or logs what a host-wide default drop would have blocked. Run './pithead up' to load it; boots restore it from then on." "The log-only host egress audit table is not loaded on this machine."
+        warn_host_egress_audit_absent
         ;;
     2) dr_info "Host egress audit check skipped — nft is not installed." ;;
     *) dr_info "Host egress audit check skipped — the audit table could not be read on this machine; nothing is dropped." ;;

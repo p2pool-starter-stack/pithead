@@ -22,10 +22,12 @@ This is the shared source for `AGENTS.md`, `CLAUDE.md`, and `.cursorrules`.
 - Merge into `develop` only on green required checks plus a review of the head
   SHA by a non-author session, human-driven or automated, with
   `gh pr merge --squash` once the branch is up to date with `develop`: never
-  `--admin`, never auto-merge. Two merges are not squashed: a forward merge into a
-  `develop-v*` line, and folding a line back into `develop`. Both merge with
-  `--merge`; see [forward merges](docs/dev/releasing.md#forward-merges-into-release-line-branches)
-  and [folding a line back](docs/dev/releasing.md#folding-a-release-line-back-into-develop).
+  `--admin`, never auto-merge. Three merges are not squashed: a forward merge into a
+  `develop-v*` line, folding a line back into `develop`, and merging a release cut back
+  into `develop`. All three merge with `--merge`; see
+  [forward merges](docs/dev/releasing.md#forward-merges-into-release-line-branches),
+  [folding a line back](docs/dev/releasing.md#folding-a-release-line-back-into-develop) and
+  [cutting beside develop](docs/dev/releasing.md#cutting-a-release-beside-develop).
   The result of any live test the change needs goes in the PR first.
 - Edit CLI sources in `lib/pithead/`, then run `make`. Root `pithead` is generated
   and ignored. Slice order is significant; do not rename or nest slices casually.
@@ -42,6 +44,16 @@ This is the shared source for `AGENTS.md`, `CLAUDE.md`, and `.cursorrules`.
 - Keep credentials, local topology, and raw test-host evidence out of public files.
   Live integration and appliance tests need a reserved test host; unit checks do
   not authorize changes to a running stack.
+- Build a heavy, often-run path (per request, poll, timer tick or CLI start) in a
+  compiled language, not in Python or Bash because the surrounding code is. There is
+  no default language and no fixed budget: choose C, C++, Rust or Go per feature on
+  measured performance, memory safety, and the toolchain, image and supply-chain
+  cost, record the choice in an ADR, and quote the measurement. Move the whole path;
+  a compiled function called from Python on each request did not pay in #4217. Ship
+  the piece behind a selector, run the existing tests unchanged against both
+  implementations (tests that cannot reach it go in a parity ledger), and commit a
+  benchmark against the current implementation. Fixes in a patch release stay in the
+  language of the code they fix.
 
 ## Verify
 

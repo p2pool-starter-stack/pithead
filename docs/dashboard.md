@@ -40,10 +40,11 @@ you apply the change, not while the screen is up.
 Sync Mode gives each chain its own progress card:
 
 - **Monero Sync**: verified block height vs. the network tip, with blocks remaining. A green check
-  means the chain is caught up. It also shows Pruned or Full mode and the on-disk DB size (also in
-  the **XMR Network** panel of the operational view) — local node only; with `monero.mode: remote`
-  the mode reads `Unknown`, since the stack doesn't probe a node it doesn't run — so you can confirm a reused chain matches your
-  `monero.prune` setting.
+  means the chain is caught up; a remote node refused because its address is not a private IP address
+  is not read, so its card shows `—` and "Node not read" with no block counts. It also shows Pruned
+  or Full mode and the on-disk DB size (also in the **XMR Network** panel of the operational view) —
+  local node only; with `monero.mode: remote` the mode reads `Unknown`, since the stack doesn't probe
+  a node it doesn't run — so you can confirm a reused chain matches your `monero.prune` setting.
 - **Tari Sync**: the same, as a percentage ring, for the Minotari chain.
 
 The top bar shows live host telemetry throughout: CPU, load average, RAM, HugePages (to confirm
@@ -102,6 +103,12 @@ sidechain height is below its reported PPLNS window, **Global P2Pool Stats** and
 Local worker hashrate remains visible. The cards return to their figures on the next poll
 when that bootstrap state clears. P2Pool's data API has no explicit sync flag or progress
 percentage; this detects its initial minimum-difficulty view, not later stalls or peer loss.
+
+After a restart P2Pool first mines a private chain at low difficulty and counts the shares it finds
+there, although they never reach the real sidechain. Once a poll has seen P2Pool on that chain, the
+dashboard records none of those shares, nor a share found in the one poll in which P2Pool joins its
+sidechain, so **Shares in Window** does not jump after a restart. **Luck** can read near 0 % until
+P2Pool joins, because it is measured against the low difficulty that P2Pool reports until then.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/launch/simple.png">
@@ -209,7 +216,7 @@ A strip of headline KPIs sits below the top bar:
 
 | KPI | Meaning |
 |---|---|
-| **Total Hashrate** | Your combined hashrate across all workers. |
+| **Total Hashrate (live)** | Your combined hashrate right now, across every online rig that is not mining elsewhere. Each rig counts its own 10-second rate; a rig whose API gives no fresh rate counts the proxy's 1-minute rate for it, then the 10-minute rate. A rig that disconnects counts only what is left of its 1-minute rate. A rig you rename counts once, although its old name stays in the worker table for a while. Rigs that share one worker name count the proxy's combined rate for that name. |
 | **Shares in Window** | Shares you currently hold in the P2Pool PPLNS window (green when above zero). |
 | **Raffle Eligible** | Whether you'd actually win **and** collect an XvB raffle payout: green **Yes**, red **No**. (Full definition in [Overview](#overview).) |
 | **Blocks Found** | P2Pool sidechain blocks your node has found. |
@@ -278,10 +285,35 @@ serves them as `blocks`, `disk_growth`, and `xvb_history`, range-filtered the sa
 overlay reads `xvb_history`; only `disk_growth` is persistence and API exposure alone, no
 renderer yet.
 
+The project donation feature keeps one more series, `donation_history`: one row per controller
+cycle with the routed fraction and whether the cycle succeeded, retained 30 days. The store has
+no XvB gate, so rows are kept whether or not XvB is enabled; the switching controller that writes
+them is not built yet. A write is refused, with a `donation:` warning, when its timestamp is not
+a positive finite number or its fraction is outside 0 to 1. Pruning never reaches past 30 days
+before the current time, so a row stamped in the future cannot delete valid history. A read
+returns only rows with a timestamp up to the current time and a fraction from 0 to 1.
+
+The state record (debt in seconds, last slice time, status, the time the endpoint went down, the
+slice end and the reduced percentage) is stored as JSON under the `donation_state` key. A record
+is invalid when it cannot be decoded, when its status is unknown, when a time or the debt is
+not a number, negative or not finite, or when the reduced percentage is outside 0 to 10. An invalid record
+reads as the default and logs one `donation:` warning until the stored value changes. Saving an
+invalid record raises `ValueError` and stores nothing.
+
+`/api/state` serves a `donation` block and the `donation_history` series. Without a valid baked
+destination the block is `{"available": false}`. Otherwise it carries `enabled`, `percent`,
+`status` (`off`, `idle`, `donating`, `fallback` or `reduced`), `recipient`, `address`, `route`
+(`tor` or `direct`), `minutes_today`, `slice_ends_at` (while donating), `reduced_percent` (while
+reduced), `endpoint_down_since` (while in fallback) and `estimate` (`null`). `minutes_today` sums
+the routed fraction of each successful cycle from UTC midnight to the current time, times the
+10-minute cycle. The series query reads only the selected range or zoom window, and past 700
+points it averages rows into buckets that cover every row. No page renders the block yet.
+
 A sustained outage of a required node stops `xmrig-proxy` so workers fail over to their
 configured backup pools. A `Workers rejected` badge shows; confirmed recovery restarts the
 proxy. Monero is always required, for local and remote nodes. The dashboard probes the
-configured Monero RPC; stale P2Pool stats do not count as reachability. Monero uses a 90-second outage debounce; Tari uses 15 minutes. Both require 60 seconds
+configured Monero RPC; stale P2Pool stats do not count as reachability. A stored Monero node that is
+not a private IP address is not probed, so only the triggers below cover it. Monero uses a 90-second outage debounce; Tari uses 15 minutes. Both require 60 seconds
 of confirmed reachability for recovery. Readmission waits for every required node
 to be confirmed healthy, so a dashboard restart mid-outage does not admit workers prematurely.
 
@@ -380,7 +412,8 @@ plotted point is. Short windows (1–10 min) react within a poll or two, so a ri
 shows up fast. Long windows (12–24 h) ride out the noise to show the trend. The choice is remembered
 across reloads. Two things to know:
 
-- `10 Min` is the default and matches the dashboard's headline hashrate.
+- `10 Min` is the default and plots the 10-minute total that Telegram and Prometheus report. The
+  headline **Total Hashrate (live)** uses shorter windows, so it moves before this line does.
 - The longer windows need that much rig uptime to fill. Right after a (re)start, `12 Hr`/`24 Hr` read
   low and climb until enough history exists. Per-window history is kept only *going forward* from the
   version that introduced this control, so those lines are flat at the far-left edge of a long range
@@ -392,7 +425,7 @@ The summary panel pulls the key numbers together:
 
 | Field | Meaning |
 |---|---|
-| **Total Hashrate** | Your combined hashrate across all workers. |
+| **Total Hashrate (live)** | Your combined hashrate right now, the same figure as in the [hero band](#hero-band). |
 | **Mining Mode** | What the stack is routing hashrate to right now (e.g. P2Pool, XvB, or a split). |
 | **Workers Alive** | How many rigs are connected and online right now. |
 | **Current Tier** | The XvB tier you're currently holding, the one cleared by the **lower of your credited 1h and 24h** donation averages, so a recent hashrate drop shows up right away. |
@@ -511,8 +544,9 @@ instead of a blank axis.
 
 The editor covers the keys RigForge lets the control path change: `pools`, `DONATION`, `autotune`,
 `watchdog`, `watchdog_interval_min`, and `max_temp_c`. Nothing else (identity, filesystem paths, API
-ports, the control token) is editable from here. Two modes edit the same set of keys and submit the
-same `{worker, changes}` request:
+ports, the control token) is editable from here. A change that includes `pools` asks you to type
+`APPLY` before it is sent, and the dashboard refuses a `pools` change that arrives without that
+confirmation. Two modes edit the same set of keys and submit the same `{worker, changes}` request:
 
 - **Table** (the default) — one row per writable key, prefilled from the last config the dashboard
   applied. Only the rows you touch go into the change.
@@ -778,9 +812,9 @@ sync screen gives that location for Tari too. The **Stack Topology & Egress** di
 remote `monerod` or `tari` outside the host zone and captions its route as LAN, Clearnet, or
 Unverified. The diagram also draws three
 host-OS nodes below the stack (time sync, OS and release fetches, image pulls) under a scope pill that
-says whether host traffic is audited or not observed; a warning appears when the host audit counted
-flows outside the allowlist, and a notice appears when the audit table is not loaded
-([Privacy](privacy.md)). The difference is
+says whether host traffic is audited or not observed; a line counts the new outbound packets the
+host audit saw since it loaded, expected traffic included, and a notice appears when the audit table
+is not loaded ([Privacy](privacy.md)). The difference is
 operational: a node you run is yours to restart and resync, and a node you point at
 (`monero.mode: remote`, `tari.mode: remote`) is somebody else's to fix, so it is
 the first thing worth knowing when one stalls. It also makes the remote-node setting visible
@@ -945,7 +979,9 @@ receipts and cursor. Dashboard totals, chart markers, Telegram earnings and comp
 markers use only the current wallet. Equivalent Tari address encodings share one identity.
 
 On upgrade, receipts saved without a wallet identity remain in the database under `unknown`.
-They do not contribute to current totals or scan progress. The first scan for each wallet
+They do not contribute to current totals or scan progress, and the **Confirmed on-chain** block
+says how many older payouts are stored but not shown, since they cannot be proven to belong to
+the current wallet. The first scan for each wallet
 starts from height zero and records the receipts it finds under that wallet's identity;
 rediscovered legacy receipts can therefore trigger confirmation alerts again. No receipts
 are assigned to a wallet merely because it is configured during the upgrade.
@@ -1017,12 +1053,14 @@ Monero one — owner-only `.env`, never logged or on a container command line, a
 Configuration editor/browser only as a masked sentinel; replacement requires typed `APPLY`. The
 running wallet necessarily receives the key. As an extra safeguard, because Tari has no key-import
 file, the three wallet secrets are delivered in an owner-only host file bind-mounted read-only into
-the wallet container, so their values never appear in `docker inspect`. The pinned wallet does not
-shut down on SIGTERM or SIGINT ([upstream issue](https://github.com/tari-project/tari/issues/8063)),
-so a container stop kills it after 10 seconds. The appliance test requires the pinned wallet to
-reopen the same SQLite database after this stop, retain its nonempty public identity (compared by
-fingerprint without logging the address) and reported state,
-and provide readable logs with no database-integrity errors before the forced stop is accepted.
+the wallet container, so their values never appear in `docker inspect`. The pinned wallet shuts
+down on SIGTERM (Tari v6.3.0 carries the fix for [tari#8063](https://github.com/tari-project/tari/issues/8063)).
+The container keeps the `KILL` capability so that its init, which runs as root, can pass that signal
+to the wallet running as uid 1000, and its stop timeout is 60 seconds. The appliance test fails
+unless the stop takes under 75 seconds and the wallet exits 0, and records the exit code. It also
+requires the pinned wallet to reopen the same SQLite database
+after the stop, retain its nonempty public identity (compared by fingerprint without logging
+the address) and reported state, and provide readable logs with no database-integrity errors.
 Local Tari node only. Its restore point is a **birthday** (`tari.payout_scan_birthday`, days since
 2022-01-01, as Tari Universe's `wallet_birthday`), not a block height. The wallet scans only through
 the local node's wallet HTTP service on the internal network, never Tari's public fallback node. Leave `tari.view_key` empty and none of the Tari half runs.
@@ -1348,7 +1386,8 @@ The flow mirrors the CLI's `apply`:
    error message; nothing is applied. The host validates and stages from one private copy of the
    claimed request, so a writer holding the original spool file open cannot change it mid-preview.
    Sensitive changes also show complete old and new non-secret
-   values; secret values remain masked.
+   values; secret values remain masked. A changed Tari explorer URL is named without its value,
+   and so is a worker API auth setting unless both values are `none`, `name` or `token`.
    A preview belongs to the config it was made against: if another tab or `./pithead apply`
    changes the config before you confirm, the commit is rejected with "preview again" and nothing
    is written, so a stale preview never overwrites the newer change
@@ -1658,8 +1697,10 @@ carries.
 **Show recent log** returns the last 200 lines from one service, redacted on the host by the same
 redactor the [support bundle](operations.md) uses — so a credential a service echoed on its
 launch line does not reach the browser. Neither does a Monero payout address written into ordinary
-log text, which p2pool does every time it reports a payout. Pick the service from the list; the
-host caps the line count and the total size itself, whatever the page asks for.
+log text, which p2pool does every time it reports a payout. Neither does the rest of the line after
+`NAME=`, when the name ends in an upper-case credential word such as `PASSWORD`, `TOKEN`, `KEY`,
+`USER` or `WALLET`; in a line of JSON, only the rest of that string is hidden. Pick the service from
+the list; the host caps the line count and the total size itself, whatever the page asks for.
 
 One gap is worth knowing about rather than assuming away: a **Tari** address in log text is
 scrubbed on a launch line and nowhere else. Its three valid forms are 91, 48 and 67 characters
@@ -1667,9 +1708,9 @@ long and one of them is not even alphanumeric, so nothing recognises it by shape
 Monero address and the onion are recognised. Read a tail before you paste it somewhere public.
 
 Two services are deliberately missing from that list: `wallet-rpc` and `tari-wallet`. The
-redactor is built around the credentials and addresses services print when they start, plus the
-two values it can recognise anywhere by shape, and the wallet daemons are the two most likely to
-print key or address material in some other shape. The
+redactor is built around the credentials and addresses services print when they start, `NAME=`
+pairs, and the two values it can recognise anywhere by shape, and the wallet daemons are the two most
+likely to print key or address material in some other shape. The
 support bundle may still collect them, because it lands on the host as a file you review before
 sharing it; this panel streams to a browser, which is not the same thing. To debug a wallet
 daemon, use the support bundle or the console.
@@ -1813,8 +1854,25 @@ the host, with no SSH:
    [versioned deploy layout](operations.md#the-deploy-box-layout) — a `pithead-vX.Y.Z` install
    dir with its data directories outside it — the bundle is extracted into a fresh sibling
    `pithead-v<new>/`, `config.json`, `.env`, and the control spool are carried over, and the new
-   dir's `./pithead upgrade` runs; on success `current ->` repoints there and the previous dir
-   stays intact as the rollback copy. Any other layout (a plain `pithead/` extract, or data
+   dir's `./pithead upgrade` runs; it waits until the dashboard, P2Pool and Tor all report healthy
+   together (Tor gets as long as its own healthcheck allows to bootstrap, and a running P2Pool gets
+   up to 13.5 minutes, because it serves miners only once the restarted Monero node has synchronized
+   again), and only then does `current ->` repoint. While the dashboard holds the miner until the
+   chains sync, the upgrade starts P2Pool before it can serve miners, so a P2Pool that is stopped, or
+   that keeps running but turns unhealthy, counts as held, not failed; expect that upgrade to wait
+   about three minutes. A P2Pool that keeps restarting before its healthcheck turns unhealthy still
+   fails. If a service stays unhealthy or its state cannot be read within that bound, or Compose
+   fails partway through the restart, the upgrade names the service, leaves `current ->`
+   where it was, and restarts the previous release's stack from its own dir with that release's own
+   `./pithead up` (its Tor-only egress rules and its own image tags; it pulls no release images
+   and re-verifies their signatures as every `up` does). The control-runner units are repointed only
+   after that check passes, so an aborted upgrade leaves the previous install's units serving the
+   restarted dashboard; the previous dir stays intact as the rollback copy. An upgrade that has
+   started a newer Tari major restarts nothing, because that would interrupt Tari's
+   [one-way database migration](operations.md#updating-the-stack). It leaves the new stack as it is, and
+   the dashboard's control requests go unanswered until you finish the upgrade from the host. Without a `current ->`
+   symlink naming a previous `pithead-vX.Y.Z` beside the new dir there is nothing to restart: the
+   upgrade says so and leaves the new stack as it is. Any other layout (a plain `pithead/` extract, or data
    directories living inside the install dir) gets the bundle extracted in place instead — and
    because no previous dir survives there, the runner first copies `config.json` and `.env` to
    timestamped `.bak-upgrade-*` siblings, refusing to proceed if it cannot; the newest three
@@ -1851,12 +1909,27 @@ later ride out the restart.
 
 The button never appears on a source checkout — the runner refuses the request there, since a dev
 install updates with `git pull`. If the upgrade fails, the result says so in the view: a failed
-release lookup or bundle download changes nothing; a failure during `pithead upgrade` leaves
-containers that were not yet recreated on the previous images. On a host, the result keeps the
+release lookup or bundle download changes nothing; a failure in `pithead upgrade` before it starts
+the new containers leaves the previous ones as they were; once they are started, a failed start or an
+unhealthy service on the versioned layout restarts the previous release's stack, unless a newer Tari
+major has started. In place, the
+containers already recreated run the new images and any others stay on the previous ones. When the new
+containers fail to start or a service stays unhealthy, the last line of the log gives Compose's own
+reason, or names whichever of the dashboard, P2Pool and Tor ran out of time, with its status, and
+separately any that was still within its own limit. On a host, the result keeps the
 recovery command separate from the upgrade log. On an appliance, the card labels the tail as the
 machine's own log and does not show the host-only command or backup paths. There is no automatic
-rollback — the images of the previous release stay on disk, and `docker compose` state is
-recoverable the same way as a failed CLI upgrade. The host result names the restore point
+rollback for an in-place upgrade — the images of the previous release stay on disk, and
+`docker compose` state is recoverable the same way as a failed CLI upgrade. On the versioned layout
+the restart of the previous stack is attempted automatically; when the log says it failed, run
+`./pithead up` in the previous `pithead-vX.Y.Z` dir, which the result's recovery line names. If the log
+also says that Tari payout confirmation is stopped, run `docker stop tari-wallet` right after it: the
+previous wallet must not work on a database a newer one has changed. After an
+upgrade that started a newer Tari major there is no such restart, because it would interrupt the
+[Tari database migration](operations.md#updating-the-stack): the log says so. The failed
+upgrade leaves its own `pithead-v<new>/` behind: once the previous stack is running, remove that dir
+before retrying from the dashboard, or the retry finds it and upgrades the previous install in place. The
+host result names the restore point
 ([#637](https://github.com/p2pool-starter-stack/pithead/issues/637)):
 on the versioned layout, the previous `pithead-vX.Y.Z` dir; in place, the pre-upgrade
 `config.json`/`.env` copies.

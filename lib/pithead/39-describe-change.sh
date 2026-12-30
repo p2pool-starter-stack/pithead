@@ -231,11 +231,9 @@ describe_change() {
         msg="Dashboard onion client-auth → $([ "$new" == "true" ] && echo ON || echo OFF)$([ "$new" == "true" ] && echo " — the onion won't respond without your client key" || echo " — the onion is password-only")."
         ;;
     DASHBOARD_ONION_ADDRESS | DASHBOARD_ONION_CLIENT_PUBKEY)
-        # Provisioned values that co-change with the toggle above; keep the preview to one line.
         msg=""
         ;;
-    DASHBOARD_ONION_CLIENT_PRIVKEY)
-        # Secret client key — never echo it into the change preview / logs.
+    DASHBOARD_ONION_CLIENT_PRIVKEY | DASHBOARD_PROXY_SECRET)
         msg=""
         ;;
     HOST_IP)
@@ -355,9 +353,28 @@ describe_change() {
     TARI_WALLET_BIRTHDAY)
         msg="Tari payout wallet birthday: $old → $new (days since 2022-01-01) — only affects a first-time wallet creation."
         ;;
-    TARI_SPEND_PUBLIC_KEY | TARI_WALLET_GRPC_ADDRESS | TARI_WALLET_SECRET_FILE)
-        # The last two are fixed internals that co-change with the view-key toggle and stay silent. The FIRST is OPERATOR-SETTABLE (tari.spend_public_key) and must never be: an empty message never reaches the porcelain (40-apply-and-render.sh drops the row), which is all control_approval_gate reads — so a silent settable key commits with no typed token and no approval. It is a PUBLIC key, safe to echo.
+    TARI_SPEND_PUBLIC_KEY | TARI_WALLET_GRPC_ADDRESS | TARI_WALLET_SECRET_FILE | MONERO_VIEW_KEY_FILE)
         if [ "$key" = TARI_SPEND_PUBLIC_KEY ]; then msg="Tari payout confirmation spend key: ${old:-unset} → ${new:-unset}."; else msg=""; fi
+        ;;
+    PROXY_AUTH_TOKEN)
+        msg="Proxy control API token regenerated — the dashboard and xmrig-proxy containers are recreated."
+        ;;
+    XMRIG_API_AUTH)
+        if [[ "$old" =~ ^(none|name|token)$ && "$new" =~ ^(none|name|token)$ ]]; then
+            msg="Worker API auth mode: $old → $new."
+        else
+            msg="Worker API auth mode updated."
+        fi
+        ;;
+    TARI_EXPLORER_URL)
+        if [ -z "$new" ]; then
+            msg="Tari explorer URL cleared — the dashboard container is recreated."
+        else
+            msg="Tari explorer URL updated — the dashboard container is recreated."
+        fi
+        ;;
+    *TOKEN* | *PASS* | *SECRET* | *AUTH* | *KEY* | *CREDENTIAL* | *COOKIE*)
+        msg="$key updated — the value is not shown."
         ;;
     *)
         msg="$key: $old → $new."

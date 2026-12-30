@@ -27,7 +27,7 @@ _phase_install_restore() {
     done
     if [ -z "$rtoken" ]; then
         bad "restore leg: no wizard token on the console after the keep-reinstall"
-        # shellcheck disable=SC2154  # shared through the assembled runner scope
+        # shellcheck disable=SC2154
         rm -f "$target_disk"
         return 1
     fi
@@ -84,17 +84,16 @@ _phase_install_restore() {
         ;;
     esac
     local restore_archive="/tmp/pithead-os-restore-test.tar.gz.enc"
-    local restore_pass="pithead-os-restore-test-passphrase" # fixture value, not real secret material
+    local restore_pass="pithead-os-restore-test-passphrase"
     rm -f "$restore_archive"
-    backup_precapture # #1059: state of both collected files, plus a watcher for the run itself
+    backup_precapture
     if _ssh "cd /data/pithead && PITHEAD_BACKUP_PASSPHRASE=$restore_pass ./pithead backup -y >/tmp/restore-backup.log 2>&1"; then
-        ok "restore leg: took a real encrypted backup off the live machine"
-        backup_watch_report # a vanish the backup happened to survive is still the #1059 event
+        ok "restore leg: took a real encrypted backup off the live machine, so the backup stop left the stack able to finish (#2364)"
+        backup_watch_report
     else
-        bad "restore leg: could not take the source backup"
-        # Capture guest evidence before recycling the VM (#1059).
+        bad "restore leg: could not take the source backup, the hardware run read Backup did not complete (#2364, #1059)"
         backup_failure_evidence
-        # shellcheck disable=SC2154  # shared through the assembled runner scope
+        # shellcheck disable=SC2154
         rm -f "$target_disk"
         return 1
     fi

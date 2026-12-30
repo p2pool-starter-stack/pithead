@@ -66,6 +66,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/secure-boot-boot-verdict.sh"
 # shellcheck source=tests/os/host-egress-audit-boot-verdict.sh
 . "$SCRIPT_DIR/host-egress-audit-boot-verdict.sh"
+# shellcheck source=tests/os/host-egress-watchdog-boot-verdict.sh
+. "$SCRIPT_DIR/host-egress-watchdog-boot-verdict.sh"
+# shellcheck source=tests/os/rig-egress-audit-leg.sh
+. "$SCRIPT_DIR/rig-egress-audit-leg.sh"
 # shellcheck source=tests/os/failure-evidence.sh
 . "$SCRIPT_DIR/failure-evidence.sh"
 # shellcheck source=tests/os/staging-failure-evidence.sh
@@ -93,6 +97,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/aged-version.sh"
 # shellcheck source=tests/os/rollback-verdict.sh
 . "$SCRIPT_DIR/rollback-verdict.sh"
+# shellcheck source=tests/os/healthgate-serial-verdict.sh
+. "$SCRIPT_DIR/healthgate-serial-verdict.sh"
 # shellcheck source=tests/os/require-complete-verdict.sh
 . "$SCRIPT_DIR/require-complete-verdict.sh"
 # shellcheck source=tests/os/provision-browser-submit.sh
@@ -106,6 +112,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/appliance-diagnostics-leg.sh"
 # shellcheck source=tests/os/appliance-recovery-bundle-leg.sh
 . "$SCRIPT_DIR/appliance-recovery-bundle-leg.sh"
+# shellcheck source=tests/os/paste-address-refusal-leg.sh
+. "$SCRIPT_DIR/paste-address-refusal-leg.sh"
+# shellcheck source=tests/os/fresh-slot-reset-leg.sh
+. "$SCRIPT_DIR/fresh-slot-reset-leg.sh"
 # shellcheck source=tests/os/appliance-config-approval-leg.sh
 . "$SCRIPT_DIR/appliance-config-approval-leg.sh"
 # shellcheck source=tests/os/appliance-earnings-leg.sh
@@ -118,6 +128,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/appliance-egress-leg.sh"
 # shellcheck source=tests/os/appliance-xvb-routing-leg.sh
 . "$SCRIPT_DIR/appliance-xvb-routing-leg.sh"
+# shellcheck source=tests/os/appliance-xvb-short-leg.sh
+. "$SCRIPT_DIR/appliance-xvb-short-leg.sh"
 # shellcheck source=tests/os/appliance-address-watch-leg.sh
 . "$SCRIPT_DIR/appliance-address-watch-leg.sh"
 # shellcheck source=tests/os/appliance-dashboard-exposure-leg.sh
@@ -150,6 +162,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/control-runner-recovery-leg.sh"
 # shellcheck source=tests/os/appliance-support-bundle-leg.sh
 . "$SCRIPT_DIR/appliance-support-bundle-leg.sh"
+# shellcheck source=tests/os/appliance-support-bundle-proof-leg.sh
+. "$SCRIPT_DIR/appliance-support-bundle-proof-leg.sh"
 # shellcheck source=tests/os/setup-again-leg.sh
 . "$SCRIPT_DIR/setup-again-leg.sh"
 # shellcheck source=tests/os/wizard-console-leg.sh
@@ -160,8 +174,18 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/rig-config-meta-wait.sh"
 # shellcheck source=tests/os/rig-control-off-leg.sh
 . "$SCRIPT_DIR/rig-control-off-leg.sh"
+# shellcheck source=tests/os/rig-update-channel-check.sh
+. "$SCRIPT_DIR/rig-update-channel-check.sh"
 # shellcheck source=tests/os/rig-update-leg.sh
 . "$SCRIPT_DIR/rig-update-leg.sh"
+# shellcheck source=tests/os/rigmedia-update-leg.sh
+. "$SCRIPT_DIR/rigmedia-update-leg.sh"
+# shellcheck source=tests/os/rigmedia-refusal-leg.sh
+. "$SCRIPT_DIR/rigmedia-refusal-leg.sh"
+# shellcheck source=tests/os/rigmedia-fallback-leg.sh
+. "$SCRIPT_DIR/rigmedia-fallback-leg.sh"
+# shellcheck source=tests/os/rigmedia-revoke-leg.sh
+. "$SCRIPT_DIR/rigmedia-revoke-leg.sh"
 # shellcheck source=tests/os/appliance-miner-recovery.sh
 . "$SCRIPT_DIR/appliance-miner-recovery.sh"
 # shellcheck source=tests/os/rig-share-leg.sh
@@ -173,6 +197,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/fault-boot-verdict.sh"
 # shellcheck source=tests/os/m10-height-verdict.sh
 . "$SCRIPT_DIR/m10-height-verdict.sh"
+# shellcheck source=tests/os/monerod-powercut-verdict.sh
+. "$SCRIPT_DIR/monerod-powercut-verdict.sh"
 IMAGE=""
 KEEP=0
 REQUIRE_COMPLETE=0
@@ -203,7 +229,7 @@ while [ $# -gt 0 ]; do
         shift 2
         ;;
     -h | --help)
-        printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|all]\n'
+        printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|api-poll|monerod-powercut|recovery|all]\n'
         sed -n '2,60p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
@@ -271,6 +297,12 @@ source "$SCRIPT_DIR/phases/tor-heal-dropcells.sh" || exit $?
 source "$SCRIPT_DIR/phases/pool-heal.sh" || exit $?
 # shellcheck source=tests/os/phases/monerod-redial.sh
 source "$SCRIPT_DIR/phases/monerod-redial.sh" || exit $?
+# shellcheck source=tests/os/phases/api-poll.sh
+source "$SCRIPT_DIR/phases/api-poll.sh" || exit $?
+# shellcheck source=tests/os/phases/monerod-powercut.sh
+source "$SCRIPT_DIR/phases/monerod-powercut.sh" || exit $?
+# shellcheck source=tests/os/phases/recovery.sh
+source "$SCRIPT_DIR/phases/recovery.sh" || exit $?
 require_owner_payouts
 require_host
 require_clean_bench
@@ -305,6 +337,7 @@ rigmedia) _run_phase rigmedia phase_rigmedia ;;
 media) _run_phase media phase_media ;;
 fault) _run_phase fault phase_fault ;;
 reset) _run_phase reset phase_reset ;;
+recovery) _run_phase recovery phase_recovery ;;
 image-upgrade) _run_phase image-upgrade phase_image_upgrade ;;
 crossupdate) _run_phase crossupdate phase_crossupdate ;;
 realupgrade) _run_phase realupgrade phase_realupgrade ;;
@@ -316,10 +349,9 @@ tor-heal-exhausted) _run_phase tor-heal-exhausted phase_tor_heal_exhausted ;;
 tor-heal-dropcells) _run_phase tor-heal-dropcells phase_tor_heal_dropcells ;;
 p2pool-heal) _run_phase p2pool-heal phase_p2pool_heal ;;
 monerod-redial) _run_phase monerod-redial phase_monerod_redial ;;
+api-poll) _run_phase api-poll phase_api_poll ;;
+monerod-powercut) _run_phase monerod-powercut phase_monerod_powercut ;;
 all)
-    # ALL of them. This arm once ran five of eight while the release checklist told a maintainer
-    # that step 1 covered everything — the mid-write and mid-commit power cuts, the corrupt-bundle
-    # refusal, the factory reset, the wedged-/data recovery and the media channel omitted (#1064).
     _run_phase boot phase_boot
     _run_phase update phase_update
     _run_phase install phase_install

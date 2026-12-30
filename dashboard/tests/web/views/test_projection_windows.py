@@ -1,12 +1,16 @@
+from fractions import Fraction
+
 import pytest
 
 import mining_dashboard.service.metrics as metrics
+import mining_dashboard.web.views.charts as charts
 import mining_dashboard.web.views.series_views as series_views
 from mining_dashboard.helper import utils
 from mining_dashboard.service.row_order import RowOrder
 from tests.web.views.projection_inputs import (
     CASES,
     GAUGE_COLUMNS,
+    HISTORY_COLUMNS,
     gauge_rows,
     history_rows,
     make_rng,
@@ -35,6 +39,38 @@ from tests.web.views.projection_oracle import (
 @pytest.fixture
 def pinned_clock(monkeypatch):
     return pin_clock(monkeypatch)
+
+
+@pytest.mark.parametrize(("range_arg", "seconds"), charts._RANGE_SECONDS.items())
+def test_every_window_cuts_at_the_exact_moment(pinned_clock, range_arg, seconds):
+    pinned_clock["now"] += 0.5
+    cutoff = pinned_clock["now"] - seconds
+    stamps = [cutoff + offset for offset in (-29, -0.25, 0, 0.25, 29)]
+    history = [
+        {"timestamp": ts, **dict.fromkeys(HISTORY_COLUMNS, 10.0**i)} for i, ts in enumerate(stamps)
+    ]
+    rows = [
+        {"ts": ts, "difficulty": 10**i, "accepted": 10**i, "rejected": 1, "invalid": 0}
+        for i, ts in enumerate(stamps)
+    ]
+    order = RowOrder()
+    marked = (views_of(history, "timestamp", order), views_of(rows, "ts", order))
+    window = (stamps[1], stamps[3])
+    for h, r in ((history, rows), marked):
+        assert charts._filter_range(h, r, range_arg) == (history[2:], rows[2:])
+        assert charts._filter_range(h, r, range_arg, window) == (history[1:4], rows[1:4])
+        assert charts._filter_events(r, range_arg) == rows[2:]
+        assert charts._filter_events(r, range_arg, window) == rows[1:4]
+        assert series_views._filter_share_stats(r, range_arg) == rows[2:]
+        assert series_views._filter_share_stats(r, range_arg, window) == rows[1:4]
+        assert utils.shares_in_pplns_window(r, seconds, 1) == 3
+        assert utils.pplns_weight_in_window(r, seconds, 1) == 11_100
+        assert metrics.share_reject_pct(r, seconds) == pytest.approx(300 / 11_103)
+        for new, old in (
+            (metrics._avg_p2pool_over_window, old_avg_p2pool_over_window),
+            (metrics._avg_xvb_over_window, old_avg_xvb_over_window),
+        ):
+            assert new(h, seconds) == old(history, seconds) == new(history[2:], seconds)
 
 
 @pytest.mark.parametrize("seconds", [60, 3600, 86_400, 30 * 86_400, 1e12, 0])
@@ -119,3 +155,50 @@ def test_gauge_downsample_matches_old():
         rows = gauge_rows(rng, rng.choice([0, 1, 700, 701, 1400, 2900]), modes(rng))
         expected = outcome(old_downsample_gauge_rows, rows, GAUGE_COLUMNS)
         assert outcome(series_views._downsample_gauge_rows, rows, GAUGE_COLUMNS) == expected
+
+
+def test_downsamplers_cover_every_row_from_701_to_2100():
+    target = series_views._MAX_CHART_POINTS
+    for count in range(target + 1, 2101):
+        stats = [
+            {
+                "ts": float(i),
+                "accepted": i + 1,
+                "rejected": 0,
+                "invalid": 0,
+                "expired": 0,
+            }
+            for i in range(count)
+        ]
+        expected_stats = []
+        for i in range(target):
+            chunk = stats[i * count // target : (i + 1) * count // target]
+            expected_stats.append(
+                {
+                    "ts": chunk[len(chunk) // 2]["ts"],
+                    "accepted": sum(r["accepted"] for r in chunk),
+                    "rejected": 0,
+                    "invalid": 0,
+                    "expired": 0,
+                }
+            )
+        assert series_views._downsample_share_stats(stats) == expected_stats
+        assert len(expected_stats) == target
+        assert sum(bucket["accepted"] for bucket in expected_stats) == count * (count + 1) // 2
+
+        gauge = [{"ts": float(i), **dict.fromkeys(GAUGE_COLUMNS, i)} for i in range(count)]
+        expected_gauge = []
+        for i in range(target):
+            chunk = gauge[int(Fraction(i * count, target)) : int(Fraction((i + 1) * count, target))]
+            expected_gauge.append(
+                {
+                    "ts": chunk[len(chunk) // 2]["ts"],
+                    **{
+                        col: round(sum(r[col] for r in chunk) / len(chunk), 2)
+                        for col in GAUGE_COLUMNS
+                    },
+                }
+            )
+        assert series_views._downsample_gauge_rows(gauge, GAUGE_COLUMNS) == expected_gauge
+        assert len(expected_gauge) == target
+        assert expected_gauge[-1]["ts"] >= float(count - 2)

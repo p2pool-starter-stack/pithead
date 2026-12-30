@@ -58,10 +58,9 @@ def _downsample_share_stats(rows, target=_MAX_CHART_POINTS):
     point, matching the hashrate downsampler."""
     if len(rows) <= target:
         return rows
-    chunk_size = len(rows) / target
     out = []
     for i in range(target):
-        chunk = rows[int(i * chunk_size) : int((i + 1) * chunk_size)]
+        chunk = rows[i * len(rows) // target : (i + 1) * len(rows) // target]
         if not chunk:
             continue
         bucket = {"ts": chunk[len(chunk) // 2]["ts"]}
@@ -107,10 +106,9 @@ def _downsample_gauge_rows(rows, value_cols, target=_MAX_CHART_POINTS):
     them would inflate the series instead of thinning it. A no-op when already at/under target."""
     if len(rows) <= target:
         return rows
-    chunk_size = len(rows) / target
     out = []
     for i in range(target):
-        chunk = rows[int(i * chunk_size) : int((i + 1) * chunk_size)]
+        chunk = rows[i * len(rows) // target : (i + 1) * len(rows) // target]
         if not chunk:
             continue
         bucket = {"ts": chunk[len(chunk) // 2]["ts"]}
@@ -207,7 +205,7 @@ def build_hashrate(metrics, mode_tok, p2p_tok, xvb_tok):
     return {
         "mode_name": metrics.mode,
         "mode_variant": mode_tok,
-        "total": format_hashrate(metrics.total_h15),
+        "total": format_hashrate(metrics.total_now),
         "p2p_1h": format_hashrate(metrics.p2pool_1h),
         "p2p_24h": format_hashrate(metrics.p2pool_24h),
         "p2p_variant": p2p_tok,

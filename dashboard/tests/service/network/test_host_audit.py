@@ -48,6 +48,14 @@ def test_loaded_with_violations(tmp_path):
     }
 
 
+@pytest.mark.parametrize(
+    ("outside", "violations"), [(2, 2), (0, 0), (9, 7), (-1, 7), (True, 7), ("2", 7), (None, 7)]
+)
+def test_violations_are_the_flows_outside_the_allowlist(tmp_path, outside, violations):
+    body = {**_present(7), "outside": outside}
+    assert host_audit_state(_write(tmp_path, body), now=NOW)["host_violations"] == violations
+
+
 def test_loaded_and_clean(tmp_path):
     state = host_audit_state(_write(tmp_path, _present(0)), now=NOW)
     assert state["loaded"] is True
@@ -80,6 +88,12 @@ def test_missing_stale_or_malformed_file_is_unmonitored(tmp_path):
     bad = tmp_path / "bad.json"
     bad.write_text("{not json")
     assert host_audit_state(str(bad), now=NOW) == UNMONITORED
+
+
+@pytest.mark.parametrize("ahead", [1, 60, 3 * 120])
+def test_a_future_check_is_unmonitored(tmp_path, ahead):
+    future = _write(tmp_path, _present(5), checked_at=NOW + ahead)
+    assert host_audit_state(future, now=NOW) == UNMONITORED
 
 
 def test_counters_keep_only_integer_packet_byte_pairs(tmp_path):
@@ -145,6 +159,7 @@ def test_host_nodes_are_always_on_the_diagram():
 def test_host_edges_are_allowlisted_clearnet_when_audit_is_loaded():
     edges = [e for e in _topo(host_audit_loaded=True)["edges"] if e["from"] in HOST_IDS]
     assert {e["from"] for e in edges} == HOST_IDS
+    assert {e["from"]: e["label"] for e in edges}["host-time-sync"] == "NTP time sync"
     for e in edges:
         assert e["to"] == "internet"
         assert e["route"] == CLEARNET

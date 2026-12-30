@@ -62,13 +62,12 @@ parse_and_validate_config() {
     *) error "monero.mode must be \"local\" or \"remote\" (got \"$MONERO_MODE\")." ;;
     esac
 
-    # On-chain payout confirmation (#381). The operator supplies the PRIVATE VIEW KEY for
-    # monero.wallet_address; the stack runs a view-only monero-wallet-rpc against the LOCAL node to
-    # confirm payouts actually landed. The view key is a SECRET (it reveals all incoming amounts and
-    # timing to anyone who can read config.json/.env) — handled like node_password: never logged or
-    # echoed. Empty (the default) = feature off, nothing new runs. Phase 1 is LOCAL NODE ONLY:
-    # scanning through a third-party daemon changes the trust story, so a view key set on a remote
-    # node is refused, loudly — the wrong way to fail is silent.
+    local _view_key_xtrace_was_on=0
+    case $- in *x*)
+        _view_key_xtrace_was_on=1
+        set +x
+        ;;
+    esac
     MONERO_VIEW_KEY=$(jq -r '.monero.view_key // empty' "$CONFIG_FILE")
     PAYOUT_SCAN_HEIGHT=$(jq -r '.monero.payout_scan_height // "auto"' "$CONFIG_FILE")
     PAYOUT_CONFIRM_ENABLED=false
@@ -119,6 +118,7 @@ parse_and_validate_config() {
         esac
         TARI_PAYOUT_CONFIRM_ENABLED=true
     fi
+    [ "$_view_key_xtrace_was_on" -eq 0 ] || set -x
 
     validate_payout_keys
 
@@ -167,6 +167,11 @@ parse_and_validate_config() {
         MONERO_REMOTE_HOST=$(jq -r '.monero.remote.host // empty' "$CONFIG_FILE")
         [ -n "$MONERO_REMOTE_HOST" ] || error "monero.mode is \"remote\" but monero.remote.host is not set in $CONFIG_FILE."
         is_valid_host "$MONERO_REMOTE_HOST" || error "monero.remote.host must be a hostname or IP literal (letters, digits, and . : _ - only, ≤253 chars). Got \"$MONERO_REMOTE_HOST\"."
+        local host_refusal
+        if host_refusal=$(monero_remote_host_refusal "$MONERO_REMOTE_HOST"); then
+            [ "${PITHEAD_CONFIG_SET:-0}" != 1 ] || [ "${PITHEAD_CONFIG_RESTORED:-0}" = 1 ] || error "$host_refusal"
+            warn "$host_refusal"
+        fi
         MONERO_REMOTE_RPC_PORT=$(jq -r '.monero.remote.rpc_port // 18081' "$CONFIG_FILE")
         is_valid_port "$MONERO_REMOTE_RPC_PORT" || error "monero.remote.rpc_port must be a TCP port 1–65535. Got \"$MONERO_REMOTE_RPC_PORT\"."
         MONERO_REMOTE_ZMQ_PORT=$(jq -r '.monero.remote.zmq_port // 18083' "$CONFIG_FILE")
@@ -193,6 +198,7 @@ parse_and_validate_config() {
 
     migrate_legacy_workers
     migrate_removed_telegram_control
+    migrate_removed_config_keys
     migrate_xvb_na_endpoint
     validate_worker_endpoints
     validate_energy_config
@@ -362,12 +368,16 @@ parse_and_validate_config() {
             error "dashboard.auth.password must be 8–128 characters (letters, digits, and symbols including non-ASCII are fine; no control characters or double-quotes)."
         fi
         DASHBOARD_AUTH_PW_FP=$(printf '%s' "$dash_pw" | sha256_hex)
-        local prev_fp prev_hash
+        local prev_fp prev_hash dash_pw_bytes
         prev_fp=$(env_get DASHBOARD_AUTH_PW_FP)
         prev_hash=$(env_get DASHBOARD_AUTH_HASH_B64)
         if [ "$DASHBOARD_AUTH_PW_FP" = "$prev_fp" ] && [ -n "$prev_hash" ]; then
-            DASHBOARD_AUTH_HASH_B64="$prev_hash" # password unchanged — keep the stable hash
+            DASHBOARD_AUTH_HASH_B64="$prev_hash"
         else
+            dash_pw_bytes=$(printf '%s' "$dash_pw" | wc -c | tr -d '[:space:]')
+            if [ "$dash_pw_bytes" -gt 72 ]; then
+                error "dashboard.auth.password is $dash_pw_bytes bytes; the dashboard login hash accepts at most 72 bytes. Shorten it — a non-ASCII character costs two to four bytes."
+            fi
             DASHBOARD_AUTH_HASH_B64=$(caddy_hash_password_b64 "$dash_pw") ||
                 error "Could not hash dashboard.auth.password (is Docker running and the Caddy image pulled? Run '$0 setup' first)."
         fi

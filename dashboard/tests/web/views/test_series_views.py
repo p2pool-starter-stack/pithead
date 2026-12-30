@@ -30,7 +30,7 @@ from mining_dashboard.web.views.views import build_state
 
 class TestHashrate:
     def test_formats_hashrates(self, _hashrate, _metrics):
-        hr = _hashrate(_metrics(total_h15=10500, p2pool_1h=8000, xvb_1h=2100))
+        hr = _hashrate(_metrics(total_now=10500, total_h15=1, p2pool_1h=8000, xvb_1h=2100))
         assert hr["total"] == "10.50 kH/s"
         assert hr["p2p_1h"] == "8.00 kH/s"
         assert hr["xvb_1h"] == "2.10 kH/s"

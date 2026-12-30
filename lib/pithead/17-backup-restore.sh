@@ -244,10 +244,9 @@ stack_restore() {
     archive=$(cd "$(dirname "$archive")" && printf '%s/%s' "$PWD" "$(basename "$archive")")
     archive_source="$archive"
 
-    # Snapshot once so every audit and the extraction read the same bytes. Clear inherited state
-    # before arming cleanup: only a directory created by this invocation may be removed.
-    RESTORE_STAGE_DIR=""
-    trap restore_discard_stage EXIT
+    RESTORE_STAGE_DIR="" RESTORE_FIXED_BACKUPS=() RESTORE_FIXED_KEEP="" RESTORE_COMMIT_STARTED=0
+    trap restore_exit_cleanup EXIT
+    restore_trap_signals
     RESTORE_STAGE_DIR=$(mktemp -d) || error "Could not create a private restore staging directory."
     if ! (umask 077 && cp -- "$archive" "$RESTORE_STAGE_DIR/.archive" && chmod 600 "$RESTORE_STAGE_DIR/.archive"); then
         restore_discard_stage
@@ -314,16 +313,17 @@ stack_restore() {
             error "Archive fails integrity verification (tampered or truncated) — nothing was restored."
     fi
 
-    # Stage and validate all destinations before the mutating window.
     restore_stage_archive "$archive" "$encrypted" "$pass"
+    trap - HUP TERM
     mutation_lock_acquire restore
+    restore_trap_signals
     restore_require_stack_stopped
     restore_recheck_destinations
     log "Restoring from $archive_source ..."
     restore_commit_stage
+    trap - HUP INT TERM
 
-    # Refresh auxiliary generated files and ownership under the mutation lock.
-    PITHEAD_CONFIG_SET=1 parse_and_validate_config
+    PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=1 parse_and_validate_config
     load_preserved_state
     resolve_dashboard_host
     DEPLOYMENT_COMPLETED=$(env_get DEPLOYMENT_COMPLETED) render_env
@@ -337,6 +337,7 @@ stack_restore() {
     ensure_owner "$DASHBOARD_DIR" "$APP_UID" "$APP_GID"
 
     rm -f -- .restore-paths
+    RESTORE_COMMIT_STARTED=0
     log "Restore complete. Start the stack with '$0 up'."
     mutation_lock_release
 }

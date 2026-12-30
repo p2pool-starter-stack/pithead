@@ -134,19 +134,19 @@ unset -f reset_probe_case
 unset -f condition_wait_case
 
 echo "== unit: provisioning_setup_failed — a settled provisioning is not a succeeded one (#2725) =="
-# Job 1194: firstboot ended `failed` (tor unhealthy), provisioning_settled accepted that as
-# terminal, and the restore leg backed up a failed stack. Mutation run: return 1 unconditionally
-# -> the first case flips and the leg goes back to taking its backup over a dead setup.
-psf() { # <four provisioning_units fields> -> 0 when the restore leg must stop
+psf() {
     (
         # shellcheck disable=SC1091
         source "$ROOT/tests/os/provisioning-settled.sh"
         fields=("$@")
-        _ssh() { printf '%s\n' "${fields[@]}"; } # the guest's four systemctl answers, one per line
+        _ssh() { printf '%s\n' "${fields[@]}"; }
+        [ "$#" -eq 0 ] || provisioning_settled 5
+        fields=(inactive inactive yes no)
         provisioning_setup_failed && echo stop || echo go
     )
 }
 assert_eq "firstboot ran and failed (job 1194): stop" "$(psf failed inactive yes no)" "stop"
+assert_eq "nothing settled yet: stop" "$(psf)" "stop"
 assert_eq "boot ran and failed: stop" "$(psf inactive failed no yes)" "stop"
 assert_eq "firstboot ran and finished: go" "$(psf inactive inactive yes no)" "go"
 assert_eq "boot ran and is active: go" "$(psf inactive active no yes)" "go"
@@ -376,9 +376,11 @@ boot_progress_case() (
     sync() { :; }
     restore_data_floor_after_fallback() { :; }
     timeout() { :; }
-    gate_loop=$(sed -n '/^gate_wait_started=/,/^done$/p' "$ROOT/os/overlay/pithead-boot")
-    gate_loop=${gate_loop//\/dev\/tty1/${3:-$SANDBOX/boot-progress-vga}}
-    eval "${gate_loop//\/dev\/ttyS0/$SANDBOX/boot-progress-serial}"
+    unset PITHEAD_BOOT_CONSOLES
+    boot_console_src=$(sed -n '/^boot_console()/,/^}/p' "$ROOT/os/overlay/pithead-boot")
+    boot_console_src=${boot_console_src//\/dev\/tty1/${3:-$SANDBOX/boot-progress-vga}}
+    eval "${boot_console_src//\/dev\/ttyS0/$SANDBOX/boot-progress-serial}"
+    eval "$(sed -n '/^gate_wait_started=/,/^done$/p' "$ROOT/os/overlay/pithead-boot")"
 )
 touch "$SANDBOX/boot-progress-vga" "$SANDBOX/boot-progress-serial"
 progress_text='Leave it powered on: if an update never becomes healthy, the machine goes back to the previous version by itself.'

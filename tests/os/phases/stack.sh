@@ -1,8 +1,9 @@
 # shellcheck shell=bash
 # shellcheck source=tests/os/lib/redact-addr.sh
 source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
+# shellcheck source=tests/os/proxy-workers-leg.sh
+source "${BASH_SOURCE[0]%/*}/../proxy-workers-leg.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
-# The stack phase (#2062): tests/integration/run.sh (the DIY gate, what release-gate.yml runs)
 # has never once run against the appliance runtime — podman through the docker shim, read-only
 # root, the stack in /data/pithead, the control runner as a systemd unit. Every other appliance
 # phase provisions in LOCAL node mode, and a scratch KVM disk can never hold a synced chain, so
@@ -31,20 +32,9 @@ source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
 # password, $7 tari host (empty means tari.mode=off, #1855), $8 tari grpc port.
 stack_browser_config() {
     local cfg th="${7:-}" grpc="${8:-0}"
-    # local_miner is left untouched at the wizard's own served default (enabled: true,
-    # dashboard/mining_dashboard/wizard_config.py) rather than forced — a real appliance mines
-    # with its own CPU by default, remote-node or not. Job 397 measured that default adding a
-    # "local-miner" topology node the DIY gate's canonical-node-set assertion has never seen,
-    # because the DIY bench's own persistent config happens to carry it disabled; that is a gap
-    # in the assertion's expected list, filed separately, not a config choice for this phase to
-    # suppress by diverging from the wizard's default.
-    # xvb.enabled stays true even though no invocation here drives XvB routing today: it is the
-    # baseline the #2444 row will need the moment that probe is readable enough to run from this
-    # phase, and holding it keeps this guest byte-identical to the one job 633 passed against, so
-    # that job stays a valid comparison for the next run rather than a differently-configured one.
     cfg=$(printf '%s' "$1" | jq -c --arg m "$HARNESS_WALLET" --arg t "$HARNESS_TARI" \
         '.monero.wallet_address = $m | .tari.wallet_address = $t | .p2pool.pool = "mini" |
-         .xvb.enabled = true') || return 1
+         .xvb.enabled = false') || return 1
     if [ -n "$th" ]; then
         remote_node_proposal "$cfg" "$2" "$3" "$4" "$5" "$6" "$th" "$grpc"
     else
@@ -255,19 +245,26 @@ _provision_remote_node_coordinator() { # <image> <monero-host> <rpc> <zmq> <user
         bad "coordinator containers never came up (running: '${names:-none}')"
         return 1
     fi
+    local -x SSH_TIMEOUT=20
+    if provisioning_settled 820 && ! provisioning_setup_failed; then
+        ok "coordinator: provisioning finished before anything touches the stack ($(provisioning_state))"
+    else
+        bad "coordinator: provisioning never finished, or its setup failed ($(provisioning_state))"
+        return 1
+    fi
 }
 
 _stack_container_restart_leg() {
     local payload out rc=0
     payload=$(base64 <"$SCRIPT_DIR/container-restart-leg.sh" | tr -d '\n')
     out=$(mktemp)
-    SSH_TIMEOUT=480 _ssh "printf %s '$payload' | base64 -d | bash" >"$out" 2>&1 || rc=$?
+    SSH_TIMEOUT=480 _ssh "printf %s '$payload' | base64 -d | bash 2>&1" >"$out" || rc=$?
     if [ "$rc" -eq 0 ] && grep -Fq 'restart detection leg: PASS' "$out"; then
         ok "status and doctor detect an observed Caddy crash loop and recover after restoration (#3391)"
     else
         [ "$rc" -ne 0 ] || rc=1
         bad "status and doctor did not prove Caddy crash-loop detection and recovery (#3391, exit $rc)"
-        sed 's/\x1b\[[0-9;]*m//g' "$out" | tail -n 20
+        os_redact_addr <"$out" | sed 's/\x1b\[[0-9;]*m//g' | os_redact_net | tail -n 20
     fi
     rm -f "$out"
     return "$rc"
@@ -282,6 +279,10 @@ phase_stack() {
         it_skip_phase "stack" "no reserved remote Monero node for this bench — set PITHEAD_OS_MONERO_NODE_HOST, PITHEAD_OS_MONERO_RPC_PORT and PITHEAD_OS_MONERO_ZMQ_PORT to run it" missing
         return
     fi
+    mh=$(remote_node_v4 "$mh") || {
+        bad "stack: the reserved Monero node host has no IPv4 address on this test host"
+        return 1
+    }
 
     local img
     img=$(_build_image stack-v1) || {
@@ -290,6 +291,7 @@ phase_stack() {
     }
     _provision_remote_node_coordinator "$img" "$mh" "$rpc" "$zmq" "$mu" "$mp" "$th" "$grpc" || return 1
     _stack_container_restart_leg || return 1
+    phase_stack_xvb_short || true
 
     local miner_rc=0
     miner_backup_trial || miner_rc=$?
@@ -303,6 +305,7 @@ phase_stack() {
     _stack_run_integration "lifecycle, fault-injection, hardening, auth-fail-closed" \
         --scenario remote-main-secure-tari "${remote_extra[@]}" \
         --lifecycle --fault-injection --hardening --auth-fail-closed
+    _stack_proxy_workers_leg
     # Two more parity rows from #2062's table are deliberately NOT driven here, because this guest
     # cannot satisfy their inputs and a row that cannot pass proves nothing where it sits:
     #   * remote-tari-main-secure sets monero.mode=local (tests/integration/scenarios.sh), so it

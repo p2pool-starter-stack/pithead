@@ -1,9 +1,11 @@
-# Preview what `apply` would change without touching .env, generated files, or containers (#33).
-# Runs apply's own render-and-diff preamble against a throwaway staging file, prints the same
-# describe_change preview, and stops before the commit. --porcelain prints machine-readable
-# "FLAG<TAB>KEY<TAB>MSG" lines for the control runner. Progress logs go to stderr so stdout
-# carries only the preview. Reads $CONFIG_FILE, so PITHEAD_CONFIG_FILE can point one invocation
-# at a staged candidate config.
+describe_env_change() {
+    case "$1" in *_VIEW_KEY) { set +x; } 2>/dev/null ;; esac
+    local old new
+    old=$(env_get_file "$ENV_FILE" "$1") || return
+    new=$(env_get_file "$2" "$1") || return
+    describe_change "$1" "$old" "$new"
+}
+
 apply_dry_run() {
     local porcelain="$1"
     local newenv="$PITHEAD_ENV_DRYRUN"
@@ -20,7 +22,7 @@ apply_dry_run() {
         render_env "$newenv"
     } >&2
 
-    local changed=() key old new line flag msg
+    local changed=() key line flag msg
     while IFS= read -r key; do
         [ -n "$key" ] && changed+=("$key")
     done < <(env_changed_keys "$ENV_FILE" "$newenv")
@@ -31,12 +33,10 @@ apply_dry_run() {
         return 0
     fi
     for key in "${changed[@]}"; do
-        old=$(env_get_file "$ENV_FILE" "$key")
-        new=$(env_get_file "$newenv" "$key")
-        line=$(describe_change "$key" "$old" "$new")
+        line=$(describe_env_change "$key" "$newenv")
         flag=${line%%$'\t'*}
         msg=${line#*$'\t'}
-        [ -z "$msg" ] && continue # internal-only keys stay silent, same as apply
+        [ -z "$msg" ] && continue
         if [ "$porcelain" -eq 1 ]; then
             printf '%s\t%s\t%s\n' "$flag" "$key" "$msg"
         elif [ "$flag" == "DEST" ] || [ "$flag" == "CONFIRM" ]; then
@@ -137,6 +137,10 @@ apply_publish_tari_secret() {
         mv -fT -- "${PITHEAD_ENV_STAGE}.tari-wallet-secret" "$PWD/data/tari-wallet-secret.env" ||
             error "Could not publish the Tari payout wallet secret."
     fi
+    if [ -f "${PITHEAD_ENV_STAGE}.monero-view-key" ]; then
+        mv -fT -- "${PITHEAD_ENV_STAGE}.monero-view-key" "$PWD/data/monero-view-key.secret" ||
+            error "Could not publish the Monero payout wallet secret."
+    fi
 }
 
 apply_publish_env() {
@@ -161,6 +165,7 @@ apply() {
         esac
     done
     [ "$porcelain" -eq 1 ] && [ "$dry_run" -eq 0 ] && error "--porcelain only makes sense with --dry-run."
+    PITHEAD_STRICT_REMOVED_KEYS=1
 
     require_env
     if [ "$dry_run" -eq 1 ]; then
@@ -182,7 +187,7 @@ apply() {
     DEPLOYMENT_COMPLETED=true
 
     local newenv="$PITHEAD_ENV_STAGE"
-    render_env "$newenv" "${newenv}.tari-wallet-secret"
+    render_env "$newenv" "${newenv}.tari-wallet-secret" "${newenv}.monero-view-key"
 
     local changed=() key
     while IFS= read -r key; do
@@ -196,29 +201,22 @@ apply() {
     grep -qx rearm-tari-only "$apply_marker" 2>/dev/null && rearm_sync_gate=2
     grep -qx rearm-sync-gate "$apply_marker" 2>/dev/null && rearm_sync_gate=1
 
-    local destructive=0 caddy_changed=0 caddy_before="" caddy_had=0 wallet_keys=() line flag msg old new
+    local destructive=0 caddy_changed=0 caddy_before="" caddy_had=0 wallet_keys=() line flag msg
     local dashboard_data_dir_old=""
     if [ "${#changed[@]}" -gt 0 ]; then
         echo ""
         log "The following changes will be applied:"
         for key in "${changed[@]}"; do
-            old=$(env_get_file "$ENV_FILE" "$key")
-            new=$(env_get_file "$newenv" "$key")
             case "$key" in MONERO_WALLET_ADDRESS | TARI_WALLET_ADDRESS) wallet_keys+=("$key") ;; esac
-            # #2360: remember the active dashboard.data_dir for the carry before .env publication.
-            # The separate historical-default migration runs later, after service configuration.
-            [ "$key" == "DASHBOARD_DATA_DIR" ] && dashboard_data_dir_old="$old"
-            # Monero changes take precedence over Tari-only re-arms.
+            [ "$key" != "DASHBOARD_DATA_DIR" ] || dashboard_data_dir_old=$(env_get_file "$ENV_FILE" "$key")
             case "$key" in
             MONERO_NODE_HOST | MONERO_RPC_PORT) rearm_sync_gate=1 ;;
             TARI_MODE | TARI_GRPC_ADDRESS) [ "$rearm_sync_gate" -eq 1 ] || rearm_sync_gate=2 ;;
             esac
-            line=$(describe_change "$key" "$old" "$new")
+            line=$(describe_env_change "$key" "$newenv")
             flag=${line%%$'\t'*}
             msg=${line#*$'\t'}
-            [ -z "$msg" ] && continue # internal-only keys (e.g. the auth fingerprint) stay silent
-            # CONFIRM (#719) is the dashboard's confirm-gated class, but on the HOST CLI it is just
-            # as disruptive as DEST — warn and fold it into the y/N confirmation, same as before.
+            [ -z "$msg" ] && continue
             if [ "$flag" == "DEST" ] || [ "$flag" == "CONFIRM" ]; then
                 echo -e "  ${C_YELLOW}⚠ ${msg}${C_RESET}"
                 destructive=1
@@ -238,7 +236,7 @@ apply() {
                 warn "Confirm by typing the last 8 characters of the new address ($wallet_new8)."
                 read -r -p "Confirm: " CONFIRM || true
                 if [ "$CONFIRM" != "$wallet_new8" ]; then
-                    rm -f "$newenv" "${newenv}.tari-wallet-secret"
+                    rm -f "$newenv" "${newenv}.tari-wallet-secret" "${newenv}.monero-view-key"
                     log "Apply cancelled. No changes were made."
                     return 0
                 fi
@@ -247,7 +245,7 @@ apply() {
             warn "Some of the changes above (⚠) are disruptive."
             read -r -p "Proceed with applying these changes? (y/N): " CONFIRM || true
             if [[ ! "$CONFIRM" =~ ^[Yy] ]]; then
-                rm -f "$newenv" "${newenv}.tari-wallet-secret"
+                rm -f "$newenv" "${newenv}.tari-wallet-secret" "${newenv}.monero-view-key"
                 log "Apply cancelled. No changes were made."
                 return 0
             fi
