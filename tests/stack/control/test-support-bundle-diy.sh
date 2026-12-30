@@ -319,6 +319,10 @@ echo "== support bundle: container logs and earlier-boot kernel lines are collec
 cat >"$SW/bin/podman" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
+events*)
+    printf '2026-11-26T12:00:00Z container health_status abc (name=tor, health_status=healthy, health_failing_streak=0)\n'
+    printf '2026-11-26T12:01:00Z container health_status def (name=monerod, health_status=unhealthy, health_failing_streak=3)\n'
+    ;;
 "ps -a --format {{.Names}}") printf 'tor\nwallet-rpc\ntari-wallet\n' ;;
 logs*)
     name="${*: -1}"
@@ -356,5 +360,9 @@ assert_not_contains "a boot with no kernel lines leaves no empty header" "$(cat 
 assert_contains "each boot of the kernel log starts at a boot line the cap can split on" "$(cat "$SW/x/bundle/journal/kernel.log")" "-- Boot -1 --"
 assert_eq "the manifest lists the kept range of the whole journal" \
     "$(jq -r '.files[] | select(.path == "journal/all.log") | .kept_range.since != null' "$SW/x/bundle/manifest.json")" "true"
+assert_contains "a failing health event is collected from podman events" "$(cat "$SW/x/bundle/podman-events/health.log")" "health_status=unhealthy"
+assert_not_contains "healthy health events are dropped" "$(cat "$SW/x/bundle/podman-events/health.log")" "health_status=healthy"
+assert_eq "the manifest lists the podman health events file" \
+    "$(jq -r '.files[] | select(.path == "podman-events/health.log") | .state' "$SW/x/bundle/manifest.json")" "ok"
 assert_eq "a unit that is not installed is reported as missing" \
     "$(jq -r '.files[] | select(.path == "logs/docker-control.service.log") | .state' "$SW/x/bundle/manifest.json")" "missing"

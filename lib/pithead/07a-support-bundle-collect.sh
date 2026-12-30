@@ -150,6 +150,16 @@ bundle_support_container_logs() {
     done <<<"$names"
 }
 
+bundle_support_podman_health_events() {
+    local tmp="$1" cap="$2" since="$3" until="$4" until_plus="$5"
+    if [ "$(container_engine)" != podman ] || ! command -v podman >/dev/null 2>&1; then
+        bundle_support_step_fail "$tmp" podman-events failed "podman not available for health events"
+        return 0
+    fi
+    bundle_support_capture "$tmp" "podman-events/health.log" "$cap" 1 0 "$since" "$until" \
+        bash -c 'podman events --stream=false --since "$1" --until "$2" --filter event=health_status 2>&1 | awk "!/health_status=healthy/"; exit "${PIPESTATUS[0]}"' sh "$since" "$until_plus" || true
+}
+
 bundle_support_collect() {
     local outdir="$1" since="$2" until="$3" ts out tmp unit installed rc=0
     local file_cap="${PITHEAD_SUPPORT_MAX_BYTES_PER_FILE:-16777216}"
@@ -232,6 +242,7 @@ bundle_support_collect() {
         done < <(bundle_support_units)
         if is_appliance; then
             bundle_support_container_logs "$tmp" "$file_cap" "$eff_since" "$until"
+            bundle_support_podman_health_events "$tmp" "$file_cap" "$eff_since" "$until" "$juntil"
             grep -hEi 'bootstrap|circuit' "$tmp/bundle/containers/tor.log" "$tmp/bundle/logs/tor.service.log" 2>/dev/null \
                 >"$tmp/bundle/tor.txt" || true
             [ -s "$tmp/bundle/tor.txt" ] ||
