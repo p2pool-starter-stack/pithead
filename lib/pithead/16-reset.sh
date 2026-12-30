@@ -62,7 +62,9 @@ reset_dashboard() {
     # up-path. #557: wrapped in `if !` (mirroring the apply call site) — a bare call lets a compose
     # failure trip errexit inside compose_up_checked's own pipeline, before the #180 explanation
     # prints and before the mktemp temp file is cleaned up.
-    if ! compose_up_checked -d dashboard p2pool; then
+    local _reset_rc=0
+    compose_up_checked -d dashboard p2pool || _reset_rc=$?
+    if [ "$_reset_rc" != 0 ] && [ "$_reset_rc" != 3 ]; then
         warn "Data directories were reset, but dashboard/p2pool did NOT come back up ('docker compose up' failed)."
         warn "Fix the cause shown above, then re-run '$0 up' to bring them back."
         exit 1

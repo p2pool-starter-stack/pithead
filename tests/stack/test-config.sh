@@ -35,6 +35,9 @@ assert_contains "stratum lan is INFO" "$(run_sourced "$SANDBOX" describe_change 
 # Stratum port (#172/#719): changing it disconnects every rig until repointed — an operator-intent
 # repoint, now confirm-gated (CONFIRM); the key's first appearance (an upgrade from a pre-#172 .env)
 # is a no-op INFO row, never a scary repoint warning.
+assert_contains "tor data dir change is CONFIRM" "$(run_sourced "$SANDBOX" describe_change TOR_DATA_DIR /old/tor /new/tor)" "CONFIRM"
+assert_contains "tor data dir change says the onion addresses change" "$(run_sourced "$SANDBOX" describe_change TOR_DATA_DIR /old/tor /new/tor)" "onion addresses change"
+assert_not_contains "tor data dir change never promises a re-sync" "$(run_sourced "$SANDBOX" describe_change TOR_DATA_DIR /old/tor /new/tor)" "RE-SYNC"
 assert_contains "stratum port change is CONFIRM" "$(run_sourced "$SANDBOX" describe_change STRATUM_PORT 3333 4444)" "CONFIRM"
 assert_contains "stratum port change says repoint" "$(run_sourced "$SANDBOX" describe_change STRATUM_PORT 3333 4444)" "repoint"
 assert_contains "stratum port first render is INFO" "$(run_sourced "$SANDBOX" describe_change STRATUM_PORT '' 3333)" "INFO"

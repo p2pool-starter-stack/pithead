@@ -226,11 +226,41 @@ lg_out="$(LG_RUNNING=0 lg apply_lan_guard)"
 mv "$LGD/.env.on" "$LGD/.env"
 assert_eq "every switch off: nothing is installed and nothing is said" "$lg_out" ""
 assert_eq "...and no firewall command runs" "$(test -e "$LG_RESTORE" && echo ran || echo none)" "none"
+echo "== a privileged marker directory stays replaceable (#5115) =="
+rm -rf "$LGD/data"
+mkdir -p "$LGD/data/lan-guard"
+chmod 0555 "$LGD/data/lan-guard"
+lg 'sudo() { [ "$1" = -n ] && shift; if [ "$1" = chown ]; then chmod 0755 "${@: -1}"; return 0; fi; command sudo "$@"; }; lan_guard_mark' >/dev/null
+assert_rc "unwritable marker directory is repaired before marking" "$?" "0"
+assert_eq "...and the marker lands" "$(cat "$LGD/data/lan-guard/enforced" 2>/dev/null)" "boot-1"
+chmod 0555 "$LGD/data/lan-guard"
+lg 'sudo() { return 1; }; lan_guard_mark' >/dev/null
+assert_rc "an unrepairable marker directory still fails closed" "$?" "1"
+chmod 0755 "$LGD/data/lan-guard"
+rm -rf "$LGD/data"
+lg 'lan_guard_mark' >/dev/null
+assert_rc "a fresh marker directory marks as before" "$?" "0"
+
+echo "== a loopback fallback is a distinct, named status (#5116) =="
+: >"$LG_COMPOSE"
+lg_out="$(LG_LIVE=0 lg 'compose_up -d' 2>&1)"; lg_rc=$?
+assert_rc "rule not live: compose_up returns the degraded status" "$lg_rc" "3"
+assert_contains "...and names the unavailable binding" "$lg_out" "lan-guard:degraded — requested LAN binding(s) TARI_GRPC_BIND:18142"
+: >"$LG_COMPOSE"
+lg_out="$(LG_LIVE=1 lg 'compose_up -d' 2>&1)"; lg_rc=$?
+assert_rc "rule live: compose_up returns success" "$lg_rc" "0"
+assert_not_contains "...and reports no degraded binding" "$lg_out" "lan-guard:degraded"
+cp "$LGD/.env" "$LGD/.env.on"
+printf 'TARI_GRPC_BIND=127.0.0.1\nMONERO_RPC_BIND=127.0.0.1\nMONERO_ZMQ_BIND=127.0.0.1\n' >"$LGD/.env"
+lg_out="$(LG_RUNNING=0 LG_LIVE=0 lg 'compose_up -d' 2>&1)"; lg_rc=$?
+mv "$LGD/.env.on" "$LGD/.env"
+assert_rc "no LAN bindings requested: success as today" "$lg_rc" "0"
+
 echo "== the rule survives a DIY host reboot: pithead-lan-guard.service, ahead of docker (#2749) =="
 lg_bu="$(run_sourced "$LGD" render_lan_guard_boot_unit /usr/sbin/iptables /srv/pithead/data/lan-guard/enforced 18081 18142)"
 assert_eq "last, once every rule is in, it records the current boot id as the nodes' marker (#2749)" \
     "$(tail -n 5 <<<"$lg_bu" | grep '^ExecStartPost=')" \
-    'ExecStartPost=/bin/sh -c "rm -f /srv/pithead/data/lan-guard/enforced && cat /proc/sys/kernel/random/boot_id > /srv/pithead/data/lan-guard/enforced"'
+    'ExecStartPost=/bin/sh -c "mkdir -p /srv/pithead/data/lan-guard && rm -f /srv/pithead/data/lan-guard/enforced && cat /proc/sys/kernel/random/boot_id > /srv/pithead/data/lan-guard/enforced"'
 assert_contains "runs before Docker and Tor egress, so the egress DROP lands above the LAN jumps" "$lg_bu" \
     "Before=docker.service pithead-egress.service"
 assert_contains "every docker start pulls it in (boot and socket activation)" "$lg_bu" "WantedBy=docker.service"

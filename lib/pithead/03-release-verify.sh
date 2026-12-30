@@ -156,7 +156,7 @@ reconcile_compose_images() {
         [ -n "$declared" ] && [ -n "$running" ] || return 1
         if [ "$running" != "$declared" ]; then
             log "Recreating $svc: its container still uses the previous image."
-            compose_up_checked -d --no-deps --force-recreate "$svc" || return 1
+            compose_up_checked -d --no-deps --force-recreate "$svc" || [ "$?" -eq 3 ] || return 1
             cid=$(docker compose ps -a -q "$svc") || return 1
             [ -n "$cid" ] || return 1
             running=$(docker inspect --format '{{.Image}}' "$cid") || return 1
@@ -208,11 +208,11 @@ stack_upgrade() {
     apply_tor_egress_firewall
     migrate_dashboard_data
     if is_source_checkout; then
-        compose_up_checked -d --build || error "Upgrade failed during 'docker compose up' — see the error above."
+        compose_up_checked -d --build || [ "$?" -eq 3 ] || error "Upgrade failed during 'docker compose up' — see the error above."
         reconcile_compose_images || error "Upgrade failed to recreate a container on its rebuilt image."
     else
         verify_release_images
-        PITHEAD_PULL=always compose_up_checked -d || error "Upgrade failed during 'docker compose up' — see the error above."
+        PITHEAD_PULL=always compose_up_checked -d || [ "$?" -eq 3 ] || error "Upgrade failed during 'docker compose up' — see the error above."
     fi
     if [ "${DASHBOARD_ONION_ENABLED:-false}" == "true" ] && onion_missing "${DASHBOARD_ONION:-}"; then
         if provision_dashboard_onion && render_env; then

@@ -80,7 +80,9 @@ provision_node_onions() {
     fi
 
     log "Publishing the Tor hidden service for the node that just became local..."
-    compose_up -d tor
+    local _tor_rc=0
+    compose_up -d tor || _tor_rc=$?
+    [ "$_tor_rc" = 0 ] || [ "$_tor_rc" = 3 ] || return "$_tor_rc"
     if [ "$want_monero" == "true" ]; then
         MONERO_ONION=$(wait_for_onion monero) ||
             error "Timed out waiting for the Monero Tor hidden-service hostname."

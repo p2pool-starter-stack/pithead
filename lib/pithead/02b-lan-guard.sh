@@ -30,9 +30,15 @@ LAN_GUARD_BINDS="MONERO_RPC_BIND:18081 MONERO_ZMQ_BIND:18083 TARI_GRPC_BIND:1814
 # boot unit's copy is root's; replace it through a sibling temp file so a timer never sees a gap.
 LAN_GUARD_MARKER="data/lan-guard/enforced"
 BOOT_ID_FILE="${PITHEAD_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}"
+lan_guard_marker_dir() {
+    local dir="${LAN_GUARD_MARKER%/*}"
+    mkdir -p "$dir" 2>/dev/null || return 1
+    [ -w "$dir" ] && return 0
+    sudo -n chown "$(id -u):$(id -g)" "$dir" 2>/dev/null && [ -w "$dir" ]
+}
 lan_guard_mark() {
     local tmp
-    mkdir -p "${LAN_GUARD_MARKER%/*}" || return 1
+    lan_guard_marker_dir || return 1
     tmp=$(mktemp "${LAN_GUARD_MARKER}.XXXXXX") || return 1
     if ! cat "$BOOT_ID_FILE" >"$tmp" || ! chmod 644 "$tmp" || ! mv -f "$tmp" "$LAN_GUARD_MARKER"; then
         rm -f "$tmp"
@@ -235,10 +241,11 @@ apply_lan_guard() { # [port]...: explicit ports include stale container publishe
     LAN_GUARD_STAGED=0
     LAN_GUARD_STOPPED_SERVICES=()
     LAN_GUARD_FALLBACK=0
+    LAN_GUARD_FALLBACK_BINDINGS=""
     # Compose defaults to "no"; provision_lan_guard_boot_unit sets it where it counts. The nodes
     # bind-mount the marker dir, and podman does not create a missing bind source.
     export MONERO_RESTART=unless-stopped TARI_RESTART=unless-stopped
-    mkdir -p "${LAN_GUARD_MARKER%/*}" 2>/dev/null || true
+    lan_guard_marker_dir 2>/dev/null || true
     if [ "$#" -gt 0 ]; then
         watched=$(printf '%s\n' "$@")
     else
@@ -278,6 +285,7 @@ apply_lan_guard() { # [port]...: explicit ports include stale container publishe
     [ "$rc" = 0 ] && [ "$LAN_GUARD_STAGED" = 0 ] && ! lan_guard_mark 2>/dev/null && rc=7
     if [ "$rc" = 0 ]; then
         if [ "$LAN_GUARD_STAGED" = 1 ]; then
+            LAN_GUARD_FALLBACK_BINDINGS="${published% }"
             lan_guard_stop_published || return 1
             lan_guard_unmark || {
                 warn "lan-guard:marker-kept — could not delete $LAN_GUARD_MARKER."
@@ -298,6 +306,7 @@ apply_lan_guard() { # [port]...: explicit ports include stale container publishe
     }
     for kp in $published; do export "${kp%%:*}=127.0.0.1"; done
     LAN_GUARD_FALLBACK=1
+    LAN_GUARD_FALLBACK_BINDINGS="${published% }"
     warn "lan-guard:not-installed — could not enforce LAN-only sources on port(s) ${ports[*]} ($(lan_guard_reason "$rc")). Holding them on 127.0.0.1 until it can; see './pithead doctor'."
 }
 

@@ -103,6 +103,10 @@ compose_up() {
     local rc=0
     lan_guard_compose_up "${build_args[@]}" "$@" || rc=$?
     restore_recreate_names
+    if [ "$rc" = 0 ] && [ "${LAN_GUARD_FALLBACK:-0}" = 1 ]; then
+        warn "lan-guard:degraded — requested LAN binding(s) ${LAN_GUARD_FALLBACK_BINDINGS:-} are held on 127.0.0.1, so they are not reachable on the LAN."
+        return 3
+    fi
     return "$rc"
 }
 
@@ -219,6 +223,7 @@ compose_up_checked() {
         out="$(<"$tmp")"
         rm -f "$tmp"
         [ "$rc" -eq 0 ] && return 0
+        [ "$rc" -eq 3 ] && return 3
         case "$out" in
         # #3300: a stop that outlives its grace period is SIGKILLed and Podman answers 500 on the exit
         # file; the container is stopped by the second pass.
@@ -258,20 +263,28 @@ stack_up() {
         log "Data migration pending — holding chain services ($REVENUE_CHAIN_CONTAINERS) until the slot commits."
         services=$(printf '%s\n' "$services" | grep -vxF "${filter[@]}")
         # shellcheck disable=SC2086 # word-splitting the service list is the point
-        if ! compose_up_checked -d $services; then
-            error "Stack failed to start — see the error above."
-        fi
-    elif ! compose_up_checked -d; then
-        error "Stack failed to start — see the error above."
+        local _up_rc=0
+        compose_up_checked -d $services || _up_rc=$?
+        [ "$_up_rc" = 0 ] || [ "$_up_rc" = 3 ] || error "Stack failed to start — see the error above."
+    else
+        local _up_rc=0
+        compose_up_checked -d || _up_rc=$?
+        [ "$_up_rc" = 0 ] || [ "$_up_rc" = 3 ] || error "Stack failed to start — see the error above."
     fi
     if is_appliance; then
         reconcile_compose_images || error "Stack failed to converge containers to their declared images."
     fi
-    log "Stack started successfully!"
+    if [ "${LAN_GUARD_FALLBACK:-0}" = 1 ]; then
+        log "Stack started, but requested LAN binding(s) ${LAN_GUARD_FALLBACK_BINDINGS:-} are held on 127.0.0.1."
+    else
+        log "Stack started successfully!"
+    fi
     print_clearnet_banner
     announce_dashboard_url
     print_first_run_epilogue
     mutation_lock_release
+    [ "${LAN_GUARD_FALLBACK:-0}" = 1 ] && return 3
+    return 0
 }
 
 # One-time onboarding after the stack first comes up (#384): explain that mining doesn't start until
