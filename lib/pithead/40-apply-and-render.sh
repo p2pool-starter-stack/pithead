@@ -302,6 +302,7 @@ apply() {
             provision_control_runner
             provision_firewall_check_units || error "Firewall check units could not be provisioned."
             reconcile_appliance_hostname
+            appliance_published_host_refresh
             apply_refresh_appliance_tls # #1265: the mint doctor sends the operator here for
             render_local_miner_config
             provision_local_miner || true
@@ -360,6 +361,7 @@ apply() {
         unset PITHEAD_DASHBOARD_CARRY_RECOVERY
     fi
     reconcile_appliance_hostname
+    appliance_published_host_refresh tls
     # Caddy mounts the Caddyfile read-only, so a content change alone won't recreate it.
     if [ "$caddy_changed" -eq 1 ]; then
         docker compose restart caddy

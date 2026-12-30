@@ -345,6 +345,14 @@ firstboot_consume_rig() ( # <spool-dir>
     local keep_tok="" keep_id=""
     keep_id=$(jq -r '.rig_id // ""' "$PWD/rig.json" 2>/dev/null) || keep_id=""
     worker="${worker:-$(rig_default_worker)}"
+    worker=$(appliance_mdns_label "$worker")
+    case "$worker" in "" | pithead | pithead-wizard) worker="rig${worker:+-$worker}" ;; esac
+    if [ -z "$worker" ]; then
+        printf 'the worker name must contain a letter or a number' | wizard_spool_publish "$spool" error.txt cat
+        rm -f "$spool/rig-request.json"
+        wizard_clear_submission_transaction "$spool" || return 1
+        return 1
+    fi
     [ "$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)" = "$worker" ] &&
         keep_tok=$(jq -r '.access_token // ""' "$PWD/rig.json" 2>/dev/null)
     if ! (

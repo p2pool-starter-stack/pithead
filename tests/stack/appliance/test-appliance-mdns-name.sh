@@ -24,6 +24,15 @@ cl_run() {
             [ -z "${CL_PROBE_ERR:-}" ] || return 2
             [ -f "taken-$1" ]
         }
+        if [ -n "${CL_OD_SEQ:-}" ]; then
+            od() {
+                local n=0
+                [ -f .od-count ] && n=$(cat .od-count)
+                n=$((n + 1))
+                printf '%s' "$n" > .od-count
+                [ "$n" -eq 1 ] && printf ' ab cd ef\n' || printf ' 11 22 33\n'
+            }
+        fi
         appliance_mdns_settle() { :; }
         boot_is_removable() { [ -n "${CL_STICK:-}" ]; }
         appliance_mdns_interfaces() { :; }
@@ -70,7 +79,7 @@ cl_run() {
                 name=$(appliance_claim_mdns_label pithead-wizard)
                 : >"taken-$name"
                 printf '%s\n' "$name"
-            done | sort -u | wc -l
+            done | sort -u | wc -l | tr -d ' '
             ;;
         published)
             busctl() { printf 's "%s"\n' "$BUSCTL_NAME"; }
@@ -99,6 +108,15 @@ assert_eq "a taken name gets the first free number" "$(cl_run claim pithead-wiza
 assert_eq "the number keeps climbing to the first free value" "$(cl_run claim pithead-wizard)" 'pithead-wizard-3'
 cl_reset
 assert_eq "thirty appliances booted one after another each end up with a distinct name" "$(cl_run fleet 30)" '30'
+assert_eq "a hundred appliances booted one after another each end up with a distinct name" "$(cl_run fleet 100)" '100'
+cl_reset
+printf 'a%.0s' {1..63} > /dev/null
+LONG63=$(printf 'a%.0s' {1..63})
+: >"$CL/taken-$LONG63"
+LONG_CLAIM=$(cl_run claim "$LONG63")
+assert_eq "a 63-character label takes a suffix that still fits in 63 characters" "${#LONG_CLAIM}" '63'
+assert_eq "the suffixed long label keeps its stem" "$(printf '%s' "$LONG_CLAIM" | cut -c1-61)" "$(printf 'a%.0s' {1..61})"
+unset LONG63 LONG_CLAIM
 cl_reset
 assert_eq "the setup page uses pithead-wizard when nothing conflicts" "$(cl_run reconcile wizard)" 'pithead-wizard'
 : >"$CL/taken-pithead-wizard"
@@ -115,13 +133,19 @@ printf 'pithead pithead\n' >"$CL/machine-name"
 assert_eq "an established name is kept at boot, whatever answers for it on the LAN" "$(cl_run reconcile coordinator)" 'pithead'
 cl_reset
 printf 'DEPLOYMENT_COMPLETED=true\n' >"$CL/.env"
+printf 'pithead' >"$CL/kernel-name"
 : >"$CL/config.json"
 : >"$CL/taken-pithead"
 assert_eq "a coordinator installed before this change keeps pithead.local, whatever answers for it" "$(cl_run reconcile coordinator)" 'pithead'
+rm -f "$CL/kernel-name"
 assert_eq "an upgraded coordinator's name is remembered as established" "$(cat "$CL/machine-name")" 'pithead pithead'
 cl_reset
 : >"$CL/config.json"
 : >"$CL/taken-pithead"
+printf 'old-name' >"$CL/kernel-name"
+: >"$CL/taken-rack"
+assert_eq "a deployed coordinator renaming to a taken label probes instead of keeping the upgrade exception" "$(cl_run settled rack coordinator)" 'rack-1'
+rm -f "$CL/kernel-name" "$CL/taken-rack"
 assert_eq "a coordinator being set up for the first time probes even though its config is in place" "$(cl_run reconcile coordinator)" 'pithead-1'
 cl_reset
 printf 'DEPLOYMENT_COMPLETED=true\n' >"$CL/.env"
@@ -181,7 +205,14 @@ assert_eq "a fresh rig's default worker is random, never the shared image hostna
 cl_reset
 printf '{"worker":"shed-3","pool":"x:3333","access_token":"tok"}\n' >"$CL/rig.json"
 assert_eq "setting up an installed rig again suggests its own worker name" "$(cl_run call rig_default_worker)" 'shed-3'
+printf '{"worker":"shed-3","pool":"x:3333"}\n' >"$CL/rig.json"
 assert_eq "the shared install stick never suggests the last rig's worker name" "$(CL_STICK=1 cl_run call rig_default_worker | grep -cE '^rig-[0-9a-f]{6}$')" '1'
+cl_reset
+: >"$CL/taken-rig-abcdef"
+assert_eq "a generated worker whose name is already taken is drawn again" "$(CL_OD_SEQ=1 cl_run call rig_default_worker)" 'rig-112233'
+cl_reset
+printf '{"worker":"shed-3","pool":"x:3333","access_token":"tok"}\n' >"$CL/rig.json"
+assert_eq "a saved rig on removable media keeps its worker name" "$(CL_STICK=1 cl_run call rig_default_worker)" 'shed-3'
 blank_worker() { (
     mkdir -p "$CL/spool"
     printf '{"pool":"10.0.0.5:3333"}' >"$CL/spool/rig-request.json"
@@ -191,6 +222,23 @@ blank_worker() { (
     jq -r '[.worker, .access_token // "none"] | join(" ")' "$CL/rig.json"
 ); }
 assert_eq "a blank worker on set up again keeps the name and its control token" "$(blank_worker)" 'shed-3 tok'
+normalize_worker() { (
+    mkdir -p "$CL/spool"
+    printf '{"pool":"10.0.0.5:3333","worker":"%s"}' "$1" >"$CL/spool/rig-request.json"
+    timeout() { return 0; }
+    stat() { if [ "$1" = "-c" ]; then case "$2" in %u) id -u ;; %h) hostname ;; %g) id -g ;; *) command stat "$@" ;; esac; else command stat "$@"; fi; }
+    mv() { if [ "$1" = "-fT" ]; then shift; command mv -f "$@"; else command mv "$@"; fi; }
+    export -f timeout stat mv
+    cl_run call firstboot_consume_rig "$CL/spool" >/dev/null 2>&1
+    jq -r '.worker' "$CL/rig.json"
+); }
+rm -f "$CL/rig.json"
+assert_eq "an accepted worker is stored as the label the rig publishes" "$(normalize_worker 'Rig One!')" 'rig-one'
+rm -f "$CL/rig.json"
+assert_eq "a worker with consecutive hyphens is stored collapsed, matching its hostname" "$(normalize_worker 'shed--3')" 'shed-3'
+rm -f "$CL/rig.json"
+printf '{"worker":"shed-3","pool":"x:3333","access_token":"tok"}\n' >"$CL/rig.json"
+assert_eq "a blank worker on a USB rig with a saved token keeps the name and token" "$(CL_STICK=1 blank_worker)" 'shed-3 tok'
 rm -f "$CL/rig.json"
 assert_eq "a blank worker on a fresh rig lands a generated name and no token" "$(blank_worker | grep -cE '^rig-[0-9a-f]{6} none$')" '1'
 rm -rf "$CL/spool"

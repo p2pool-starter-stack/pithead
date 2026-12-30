@@ -221,6 +221,8 @@ firstboot_wizard() {
                 "$engine" rm -f pithead-wizard >/dev/null 2>&1 || true
                 wizard_clear_submission_transaction "$spool" || return 1
                 (reconcile_appliance_hostname rig) || warn "The rig's local network name could not be set; it keeps its current name."
+                local rig_actual; rig_actual=$(hostname)
+                [ -n "$rig_actual" ] && [ "$rig_actual" != "$rig_worker" ] && jq --arg w "$rig_actual" '.worker = $w' "$PWD/rig.json" >"$PWD/.rig.json.tmp" 2>/dev/null && mv -f "$PWD/.rig.json.tmp" "$PWD/rig.json" && rig_worker=$rig_actual || true
                 _console "Rig settings saved: $rig_worker ($(appliance_published_name)) -> stratum+tcp://$rig_pool."
                 provision_rig_miner || true
                 return 0
@@ -281,13 +283,21 @@ firstboot_wizard() {
                 dash_user=$(jq -r '.dashboard.auth.username // "admin"' "$candidate")
                 dash_pass=$(jq -r '.dashboard.auth.password // ""' "$candidate")
                 _console "" "Point your miners at this machine:" "    $stratum_addr"
-                JQ_P="$dash_pass" JQ_MINER="$miner_connection" jq -n --arg u "$dash_user" \
-                    --arg d "https://$machine_label.local" --arg s "$stratum_addr" \
-                    '{username:$u,password:env.JQ_P,dashboard:$d,stratum:$s} + (env.JQ_MINER | fromjson)' | write_handoff_card "$card_spool"
-                local hwait=0
-                while ! wizard_spool_has "$spool" handoff-ack && [ "$hwait" -lt 600 ]; do
-                    sleep 2
-                    hwait=$((hwait + 2))
+                local reconfirm=0 hwait=0
+                while :; do
+                    JQ_P="$dash_pass" JQ_MINER="$miner_connection" jq -n --arg u "$dash_user" \
+                        --arg d "https://$machine_label.local" --arg s "$stratum_addr" \
+                        '{username:$u,password:env.JQ_P,dashboard:$d,stratum:$s} + (env.JQ_MINER | fromjson)' | write_handoff_card "$card_spool"
+                    hwait=0
+                    while ! wizard_spool_has "$spool" handoff-ack && [ "$hwait" -lt 600 ]; do
+                        sleep 2
+                        hwait=$((hwait + 2))
+                    done
+                    (reconcile_appliance_hostname coordinator) || true
+                    local published_label; published_label="$(appliance_published_name)"; published_label="${published_label%.local}"
+                    { [ "$published_label" = "$machine_label" ] || [ "$reconfirm" -ge 2 ]; } && break
+                    reconfirm=$((reconfirm + 1)); rm -f "$spool/handoff-ack"; machine_label=$published_label
+                    stratum_addr="stratum+$(jq -r 'if .p2pool.stratum_tls == true then "ssl" else "tcp" end' "$candidate")://$machine_label.local:$(jq -r '.p2pool.stratum_port // 3333' "$candidate" 2>/dev/null || echo 3333)"
                 done
                 if [ "$installer" -eq 1 ]; then
                     # Combined install+configure (one page on the USB). The ack releases the

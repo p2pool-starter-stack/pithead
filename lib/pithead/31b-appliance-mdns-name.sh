@@ -44,9 +44,15 @@ PY
 
 appliance_claim_mdns_label() {
     local base="$1" candidate n=0 rc
-    while [ "$n" -le 64 ]; do
-        candidate=$base
-        [ "$n" -eq 0 ] || candidate="$base-$n"
+    while :; do
+        if [ "$n" -eq 0 ]; then
+            candidate=$base
+        else
+            candidate="$(printf '%s' "$base" | cut -c1-$((63 - ${#n} - 1)) | sed 's/-$//')-$n"
+        fi
+        if [ "${#candidate}" -gt 63 ]; then
+            candidate="$(printf '%s' "$candidate" | cut -c1-63 | sed 's/-$//')"
+        fi
         rc=0
         appliance_mdns_taken "$candidate" || rc=$?
         if [ "$rc" -eq 2 ]; then
@@ -59,8 +65,6 @@ appliance_claim_mdns_label() {
         fi
         n=$((n + 1))
     done
-    printf '%s' "$base"
-    return 1
 }
 
 appliance_avahi_name() {
@@ -94,9 +98,24 @@ appliance_machine_name() {
 }
 
 rig_default_worker() {
-    local saved=""
-    boot_is_removable || saved=$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null) || saved=""
-    printf '%s' "${saved:-rig-$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')}"
+    local saved="" token=""
+    saved=$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null) || saved=""
+    token=$(jq -r '.access_token // ""' "$PWD/rig.json" 2>/dev/null) || token=""
+    if [ -n "$saved" ] && { ! boot_is_removable || [ -n "$token" ]; }; then
+        printf '%s' "$saved"
+        return 0
+    fi
+    local candidate draw
+    for _ in 1 2 3 4 5 6 7 8; do
+        draw=$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')
+        candidate="rig-$draw"
+        if appliance_mdns_taken "$candidate"; then
+            continue
+        fi
+        printf '%s' "$candidate"
+        return 0
+    done
+    printf '%s' "$candidate"
 }
 
 appliance_mdns_settle() {
@@ -111,7 +130,7 @@ appliance_settled_mdns_label() {
         printf '%s' "$saved_label"
         return 0
     fi
-    if [ "$persist" -eq 1 ] && [ "$role" != rig ] && [ "$(machine_role)" != rig ] && [ ! -e "$file" ] && is_deployed; then
+    if [ "$persist" -eq 1 ] && [ "$role" != rig ] && [ "$(machine_role)" != rig ] && [ ! -e "$file" ] && is_deployed && [ "$(hostname)" = "$base" ]; then
         [ "$write" -eq 0 ] || printf '%s %s\n' "$base" "$base" >"$file" 2>/dev/null || true
         printf '%s' "$base"
         return 0
@@ -162,4 +181,25 @@ appliance_wait_interfaces() {
 appliance_record_render_addresses() {
     [ -n "${PITHEAD_RENDER_ADDRESSES_FILE:-}" ] || return 0
     hostname -I 2>/dev/null | tr ' ' '\n' | sed '/^$/d' | sort | tr '\n' ' ' >"$PITHEAD_RENDER_ADDRESSES_FILE" || true
+}
+
+appliance_published_host_mismatch() {
+    is_appliance || return 0
+    local published="${HOST_IP:-}" label
+    published=$(appliance_avahi_name)
+    [ -n "$published" ] || return 0
+    [ "$published" != "${HOST_IP:-}" ] || return 0
+    case "$published" in *-[0-9]*.local) ;; *) return 0 ;; esac
+    label=${HOST_IP%.local}
+    case "$published" in "$label"-[0-9]*.local) printf '%s' "$published" ;; esac
+}
+
+appliance_published_host_refresh() {
+    local published_host
+    published_host=$(appliance_published_host_mismatch) || return 0
+    [ -n "$published_host" ] || return 0
+    HOST_IP=$published_host
+    render_env "$ENV_FILE"
+    inject_service_configs
+    [ "${1:-}" = tls ] && apply_refresh_appliance_tls
 }

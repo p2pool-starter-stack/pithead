@@ -15,7 +15,7 @@ hn_run() {
         printf 'old-name' >kernel-name
         printf 'old-name' >static-name
         : >calls
-        rm -f .env.apply-incomplete Caddyfile
+        rm -f .env.apply-incomplete Caddyfile .busctl-count
         printf 'HOST_IP=old-name.local\n' >.env
         local kind="$1" mode="${4:-changed}" f
         DASHBOARD_HOST="$2" PITHEAD_DRY_RUN=0
@@ -36,7 +36,16 @@ hn_run() {
         sleep() { [ -z "${HN_LEASE_BACK:-}" ] || rm -f dropped; }
         appliance_mdns_taken() { [ -f "taken-$1" ]; }
         appliance_mdns_settle() { :; }
-        busctl() { printf 's "%s"\n' "${HN_PUB:-$(hostname).local}"; }
+        busctl() {
+            if [ -n "${HN_PUB_AFTER:-}" ]; then
+                local n=0
+                [ -f .busctl-count ] && n=$(cat .busctl-count)
+                n=$((n + 1))
+                printf '%s' "$n" > .busctl-count
+                if [ "$n" -gt 2 ]; then printf 's "%s"\n' "$HN_PUB_AFTER"; return; fi
+            fi
+            printf 's "%s"\n' "${HN_PUB:-$(hostname).local}"
+        }
         hostnamectl() {
             case "$1" in
             --static) cat static-name 2>/dev/null || printf 'old-name' ;;
@@ -191,6 +200,7 @@ assert_eq "a lease slower than the wait is missing from the recorded addresses, 
 )" 'kernel=garden-box static=garden-box calls=2
 []'
 rm -f "$HN/dropped"
+assert_eq "apply re-renders when Avahi renumbers the name during the rename" "$(HN_SHOW=1 HN_PUB_AFTER=garden-box-2.local hn_run appliance garden-box apply)" 'env=garden-box-2.local caddy=garden-box-2.local published=garden-box-2.local'
 assert_eq "apply renders this machine's own name when its last announcement failed" "$(HN_SHOW=1 HN_PUB=stale.local hn_run appliance old-name apply)" 'env=old-name.local caddy=old-name.local published=stale.local'
 assert_eq "apply keeps the number Avahi gave this machine on a conflict" "$(HN_SHOW=1 HN_PUB=old-name-2.local hn_run appliance old-name apply)" 'env=old-name-2.local caddy=old-name-2.local published=old-name-2.local'
 printf 'pithead old-name\n' >"$HN/machine-name"
