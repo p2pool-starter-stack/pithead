@@ -5,6 +5,7 @@ from mining_dashboard.config import config
 from mining_dashboard.helper.utils import detect_host_ipv4, is_ip_address
 
 HERE = "mining_here"
+LOCAL = "local"
 BACKUP = "on_backup"
 NOT_CONNECTED = "not_connected"
 UNKNOWN = "unknown"
@@ -46,6 +47,13 @@ def mining_verdict(payload, local_hosts, stratum_port):
     unknown = {"state": UNKNOWN, "pool": None}
     if not isinstance(payload, dict) or not payload.get("api_ok"):
         return unknown
+    if payload.get("local_miner"):
+        conn = payload.get("connection")
+        pool = conn.get("pool") if isinstance(conn, dict) else None
+        return {
+            "state": LOCAL,
+            "pool": pool.strip() if isinstance(pool, str) and pool.strip() else None,
+        }
     conn = payload.get("connection")
     if not isinstance(conn, dict):
         return unknown

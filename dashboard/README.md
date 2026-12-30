@@ -48,8 +48,9 @@ The server is a data API; the browser renders the UI. There is no server-side te
   card covers (#808, #817), so a fleet that grew or shrank is compared with the hashrate it ran;
   history is kept for the same 30 days.
 - Each `workers[]` row carries `mining`, the rig's own connection verdict (#4071):
-  `{"state", "pool"}` with `state` one of `mining_here`, `on_backup`, `not_connected` or
-  `unknown`. It is read from the `connection` block (`pool` as `host:port`, `uptime`) of the rig's
+  `{"state", "pool"}` with `state` one of `mining_here`, `local`, `on_backup`, `not_connected` or
+  `unknown`. The stack's own built-in miner (`local_miner`) is `local` whenever its API answers,
+  whatever pool string it reports; an unreachable built-in miner API is `api_unreachable` instead. It is read from the `connection` block (`pool` as `host:port`, `uptime`) of the rig's
   summary feed, the shape rigforge's `tests/contract/v1/feed.json` pins. A live pool whose host
   is one of this host's names (`HOST_IP`, the detected host IPv4, a specific `STRATUM_BIND`, the
   host name and `<host name>.local`, so `pithead.local`, or loopback) is `mining_here` on
@@ -117,11 +118,11 @@ The server is a data API; the browser renders the UI. There is no server-side te
   shows "Raffle Eligible" and "XvB Tier" only while XvB is on; a payload without `xvb_calc` counts
   as off. "Raffle Eligible" reads Yes only in a donor tier while this node holds a PPLNS share.
   The Workers table (#4072) renders the verdict in each row as "on backup pool: <pool>", "not
-  connected to this Pithead" or "mining location unknown", never lists a rig mining elsewhere as
+  connected to this Pithead", "this machine" for the built-in miner, or "mining location unknown", never lists a rig mining elsewhere as
   alive, and explains a `DOWN` row that still has telemetry as "telemetry only — not this
   Pithead" (or "no live connection here" when only the proxy's decaying rate remains). The 1m and 10m columns (`h60`/`h15`, with `h60_str`/`h15_str` and a `h60_title`/`h15_title`
   tooltip naming source and window) pick one figure per window server-side (#4591). The rig's
-  own figure fills a cell only for an online rig whose verdict is `mining_here`: 1m is the rig's
+  own figure fills a cell only for an online rig whose verdict is `mining_here` or `local`: 1m is the rig's
   60 s rate, else the proxy 1m when above 0; 10m is the proxy 10m when above 0, else the rig's 15m
   rate (labelled 15m in the tooltip). With no usable reading the cell is `—` (`null`) with a
   tooltip, so 0.00 H/s appears only when the rig itself reports 0. A rig mining elsewhere keeps

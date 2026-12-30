@@ -72,6 +72,27 @@ class TestMiningVerdict:
         assert _verdict(_probe(uptime=True))["state"] == "unknown"
         assert _verdict(_probe(""))["state"] == "unknown"
 
+    def test_local_miner_is_local_regardless_of_pool(self):
+        payload = _probe("10.0.0.2:3333", local_miner=True)
+        assert mv.mining_verdict(payload, HOSTS, PORT) == {
+            "state": "local",
+            "pool": "10.0.0.2:3333",
+        }
+        assert _verdict(_probe("poolbox.lan:3333"))["state"] == "unknown"
+
+    def test_local_miner_without_connection_block_is_local(self):
+        payload = {"api_ok": True, "local_miner": True}
+        assert mv.mining_verdict(payload, HOSTS, PORT) == {
+            "state": "local",
+            "pool": None,
+        }
+
+    def test_failed_local_probe_is_not_local_at_verdict_level(self):
+        assert mv.mining_verdict({"api_ok": False, "local_miner": True}, HOSTS, PORT) == {
+            "state": "unknown",
+            "pool": None,
+        }
+
     def test_failed_or_missing_probe_is_unknown(self):
         assert _verdict({"api_ok": False})["state"] == "unknown"
         assert _verdict({})["state"] == "unknown"
@@ -175,6 +196,15 @@ class TestMergeAndCounters:
         assert by["r1"]["telemetry_h15"] == 5000
         assert by["r5"]["mining"] == {"state": "unknown", "pool": None}
         assert by["r5"]["telemetry_h15"] is None
+
+    def test_merged_local_miner_is_local_and_counts_here(self, local_pithead):
+        probe = _probe("10.0.0.2:3333", local_miner=True, hashrate={"total": [7, 7, 7]})
+        [w] = _merge_direct_stats([_row("pithead")], [probe], "3333")
+        assert w["mining"] == {"state": "local", "pool": "10.0.0.2:3333"}
+        assert (w["local_miner"], w["ip"]) == (True, "this machine")
+        assert _aggregate_hashrate([w]) == (1000, 1000)
+        rows = build_workers([w])
+        assert rows[0]["h60"] == 7
 
     def test_paused_badge_counts_merged_backup_rows(self, local_pithead, monkeypatch):
         monkeypatch.setattr(paused_badge, "monero_is_local", lambda: True)

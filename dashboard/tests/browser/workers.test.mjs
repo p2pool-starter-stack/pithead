@@ -117,6 +117,11 @@ test("the Workers table labels each mining verdict and lists an unnamed proxy cl
       mining: { state: "not_connected", pool: null },
     }),
     row("rig-unk", "10.0.0.4", { status: "online", mining: { state: "unknown", pool: null } }),
+    row("pithead", "this machine", {
+      status: "online",
+      local_miner: true,
+      mining: { state: "local", pool: "10.0.0.2:3333" },
+    }),
     row("rig-tele", "10.0.0.5", {
       status: "offline",
       mining: { state: "mining_here", pool: null },
@@ -141,6 +146,9 @@ test("the Workers table labels each mining verdict and lists an unnamed proxy cl
   await expect(table).not.toContainText("Rig telemetry");
   await expect(rowOf("rig-dark")).toContainText("not connected to this Pithead");
   await expect(rowOf("rig-unk")).toContainText("mining location unknown");
+  await expect(rowOf("pithead")).toContainText("this machine");
+  await expect(rowOf("pithead")).not.toContainText("mining location unknown");
+  await expect(rowOf("pithead")).toHaveClass("status-ok");
   await expect(rowOf("rig-tele")).toContainText("telemetry only — not this Pithead");
   await expect(rowOf("rig-here")).not.toContainText("on backup pool");
   await expect(rowOf("rig-here")).toHaveClass("status-ok");
