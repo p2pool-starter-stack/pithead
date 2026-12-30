@@ -330,7 +330,6 @@ run_uninstall_round_trip() {
     else
         it_fail "status OK after setup-after-uninstall" "pithead status did not recover within 600s"
     fi
-    # Setup reuses the large chain files and recovers the same onion from kept Tor keys.
     if [ -n "$local_node" ]; then
         big_after="$(rx "$(kept_chain_files_snippet "${kept[@]}")")"
         if [ -n "$big_before" ] && [ "$big_after" = "$big_before" ]; then
@@ -341,7 +340,7 @@ run_uninstall_round_trip() {
     else
         it_skip_leg "setup after uninstall reuses the kept chain files" "remote mode: no local chain" "by-design"
     fi
-    record_uninstall_secrets after || true # it_fail records the error; still run the exact identity assertion
+    record_uninstall_secrets after || true
     assert_eq "setup after uninstall keeps the Monero onion address" "$(env_on_box MONERO_ONION_ADDRESS)" "$onion_before"
     [ "$IT_FAIL" -le "$fails_before" ]
 }
