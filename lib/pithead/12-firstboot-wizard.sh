@@ -300,9 +300,6 @@ firstboot_wizard() {
                     stratum_addr="stratum+$(jq -r 'if .p2pool.stratum_tls == true then "ssl" else "tcp" end' "$candidate")://$machine_label.local:$(jq -r '.p2pool.stratum_port // 3333' "$candidate" 2>/dev/null || echo 3333)"
                 done
                 if [ "$installer" -eq 1 ]; then
-                    # Combined install+configure (one page on the USB). The ack releases the
-                    # ERASE, so a missing human means no install: hand the form back intact
-                    # rather than destroy a disk on a timeout.
                     if ! wizard_spool_has "$spool" handoff-ack; then
                         rm -f "$spool/handoff.json" "$spool/install-request"
                         printf 'Credentials were never confirmed — nothing was installed. Submit again when you are ready.' | wizard_spool_publish "$spool" error.txt cat
