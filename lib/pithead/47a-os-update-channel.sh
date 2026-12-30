@@ -13,7 +13,7 @@ os_channel_www_at() {
 
 os_channel_fetch() {
     local mode="$1" url="$2" out="$3" cap="$4" socks="${5:-}"
-    local base tmp="" hdr hop=0 probe rc code redir curl_out
+    local base tmp="" hdr hop=0 probe rc code redir curl_out orig_url attempt max_attempts retry proxy_user
     local -a argv
     OS_CHANNEL_HINT=""
     base=$(os_update_test_base) || base=""
@@ -33,94 +33,131 @@ os_channel_fetch() {
             return 1
         }
     fi
+    max_attempts="${PITHEAD_OS_CHANNEL_ATTEMPTS:-4}"
+    case "$max_attempts" in '' | *[!0-9]*) max_attempts=4 ;; esac
+    [ "$max_attempts" -ge 1 ] || max_attempts=1
+    orig_url="$url"
     [ "$mode" = head ] || tmp="$out.channel.tmp.$$"
     hdr=$(mktemp "${TMPDIR:-/tmp}/pithead-channel-hdr.XXXXXX") || return 1
-    while :; do
-        hop=$((hop + 1))
-        if [ "$hop" -gt 5 ]; then
-            OS_CHANNEL_HINT="the update channel redirected more than five times — the fetch was refused and nothing was changed."
-            rm -f "$tmp" "$hdr"
-            return 1
-        fi
-        if [ "$mode" = head ]; then
-            curl_out=$(mktemp "${TMPDIR:-/tmp}/pithead-channel-head.XXXXXX") || {
-                rm -f "$hdr"
-                return 1
-            }
-        else
-            curl_out="$tmp"
-        fi
-        argv=(curl -sS --max-time "${PITHEAD_OS_CHANNEL_TIMEOUT:-60}" --max-filesize "$cap" -D "$hdr" -w '%{http_code}')
-        if [ "$mode" = head ]; then
-            argv+=(-I)
-        fi
-        argv+=(-o "$curl_out")
+    attempt=0
+    while [ "$attempt" -lt "$max_attempts" ]; do
+        attempt=$((attempt + 1))
+        url="$orig_url"
+        hop=0
+        retry=0
+        proxy_user=""
         if [ -n "$socks" ]; then
-            argv+=(--proto "=https" --socks5-hostname "$socks")
+            OS_CHANNEL_CALL_SEQ=${OS_CHANNEL_CALL_SEQ:-0}
+            OS_CHANNEL_CALL_SEQ=$((OS_CHANNEL_CALL_SEQ + 1))
+            proxy_user="pithead-channel-$$-$OS_CHANNEL_CALL_SEQ-$attempt:x"
         fi
-        argv+=("$url")
-        probe=$("${argv[@]}" 2>/dev/null) && rc=0 || rc=$?
-        case "$rc" in
-        0) ;;
-        28)
-            OS_CHANNEL_HINT="the update channel fetch timed out — nothing was changed."
-            rm -f "$hdr" "$curl_out"
-            if [ -n "$tmp" ]; then rm -f "$tmp"; fi
-            return 28
-            ;;
-        63)
-            OS_CHANNEL_HINT="the update channel response exceeded its $cap-byte size cap — the fetch was refused and nothing was changed."
-            rm -f "$hdr" "$curl_out"
-            if [ -n "$tmp" ]; then rm -f "$tmp"; fi
-            return 63
-            ;;
-        *)
-            OS_CHANNEL_HINT="the update channel could not be reached (curl exit $rc) — nothing was changed."
-            rm -f "$hdr" "$curl_out"
-            if [ -n "$tmp" ]; then rm -f "$tmp"; fi
-            return 1
-            ;;
-        esac
-        code="$probe"
-        redir=$(sed -n 's/^[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:[[:space:]]*//p' "$hdr" 2>/dev/null | tr -d '\r' | tail -1)
-        case "$code" in
-        2??)
-            rm -f "$hdr"
-            if [ "$mode" = head ]; then
-                printf '%s' "$url"
-                rm -f "$curl_out"
-                return 0
+        while :; do
+            hop=$((hop + 1))
+            if [ "$hop" -gt 5 ]; then
+                OS_CHANNEL_HINT="the update channel redirected more than five times — the fetch was refused and nothing was changed."
+                rm -f "$tmp" "$hdr"
+                return 1
             fi
-            mv "$tmp" "$out"
-            return 0
-            ;;
-        3??)
-            rm -f "$curl_out"
-            if [ -n "$base" ]; then
-                [ "${redir#"$base"/}" != "$redir" ] || {
-                    OS_CHANNEL_HINT="the update channel redirected off the test seam — the fetch was refused and nothing was changed."
+            if [ "$mode" = head ]; then
+                curl_out=$(mktemp "${TMPDIR:-/tmp}/pithead-channel-head.XXXXXX") || {
                     rm -f "$hdr"
-                    if [ -n "$tmp" ]; then rm -f "$tmp"; fi
                     return 1
                 }
             else
-                os_release_host_ok "$redir" || {
-                    OS_CHANNEL_HINT="the update channel redirected off the release hosts — the fetch was refused and nothing was changed."
-                    rm -f "$hdr"
-                    if [ -n "$tmp" ]; then rm -f "$tmp"; fi
-                    return 1
-                }
+                curl_out="$tmp"
             fi
-            url="$redir"
-            ;;
-        *)
-            OS_CHANNEL_HINT="the update channel answered HTTP $code — nothing was changed."
-            rm -f "$hdr" "$curl_out"
-            if [ -n "$tmp" ]; then rm -f "$tmp"; fi
-            return 1
-            ;;
-        esac
+            argv=(curl -sS --max-time "${PITHEAD_OS_CHANNEL_TIMEOUT:-60}" --max-filesize "$cap" -D "$hdr" -w '%{http_code}')
+            if [ "$mode" = head ]; then
+                argv+=(-I)
+            fi
+            argv+=(-o "$curl_out")
+            if [ -n "$socks" ]; then
+                [ -n "$proxy_user" ] && argv+=(--proxy-user "$proxy_user")
+                argv+=(--proto "=https" --socks5-hostname "$socks")
+            fi
+            argv+=("$url")
+            probe=$("${argv[@]}" 2>/dev/null) && rc=0 || rc=$?
+            case "$rc" in
+            0) ;;
+            28)
+                OS_CHANNEL_HINT="the update channel fetch timed out — nothing was changed."
+                rm -f "$hdr" "$curl_out"
+                if [ -n "$tmp" ]; then rm -f "$tmp"; fi
+                return 28
+                ;;
+            63)
+                OS_CHANNEL_HINT="the update channel response exceeded its $cap-byte size cap — the fetch was refused and nothing was changed."
+                rm -f "$hdr" "$curl_out"
+                if [ -n "$tmp" ]; then rm -f "$tmp"; fi
+                return 63
+                ;;
+            *)
+                OS_CHANNEL_HINT="the update channel could not be reached (curl exit $rc) — nothing was changed."
+                rm -f "$hdr" "$curl_out"
+                if [ -n "$tmp" ]; then rm -f "$tmp"; fi
+                return 1
+                ;;
+            esac
+            code="$probe"
+            redir=$(sed -n 's/^[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:[[:space:]]*//p' "$hdr" 2>/dev/null | tr -d '\r' | tail -1)
+            case "$code" in
+            2??)
+                rm -f "$hdr"
+                if [ "$mode" = head ]; then
+                    printf '%s' "$url"
+                    rm -f "$curl_out"
+                    return 0
+                fi
+                mv "$tmp" "$out"
+                return 0
+                ;;
+            3??)
+                rm -f "$curl_out"
+                if [ -n "$base" ]; then
+                    [ "${redir#"$base"/}" != "$redir" ] || {
+                        OS_CHANNEL_HINT="the update channel redirected off the test seam — the fetch was refused and nothing was changed."
+                        rm -f "$hdr"
+                        if [ -n "$tmp" ]; then rm -f "$tmp"; fi
+                        return 1
+                    }
+                else
+                    os_release_host_ok "$redir" || {
+                        OS_CHANNEL_HINT="the update channel redirected off the release hosts — the fetch was refused and nothing was changed."
+                        rm -f "$hdr"
+                        if [ -n "$tmp" ]; then rm -f "$tmp"; fi
+                        return 1
+                    }
+                fi
+                url="$redir"
+                ;;
+            403 | 429)
+                rm -f "$curl_out"
+                if [ -n "$socks" ] && [ "$attempt" -lt "$max_attempts" ]; then
+                    if [ -n "$tmp" ]; then rm -f "$tmp"; fi
+                    retry=1
+                    break
+                fi
+                if [ -n "$socks" ]; then
+                    OS_CHANNEL_HINT="GitHub is refusing the shared Tor exits (HTTP $code after $max_attempts tries) — nothing is wrong with this machine, and nothing was changed. Try again later."
+                else
+                    OS_CHANNEL_HINT="the update channel answered HTTP $code — nothing was changed."
+                fi
+                rm -f "$hdr"
+                if [ -n "$tmp" ]; then rm -f "$tmp"; fi
+                return 1
+                ;;
+            *)
+                OS_CHANNEL_HINT="the update channel answered HTTP $code — nothing was changed."
+                rm -f "$hdr" "$curl_out"
+                if [ -n "$tmp" ]; then rm -f "$tmp"; fi
+                return 1
+                ;;
+            esac
+        done
+        [ "$retry" = "1" ] || break
     done
+    rm -f "$hdr"
+    return 1
 }
 
 os_channel_state_file() { printf '%s/channel.json' "$(os_update_staging_dir)"; }

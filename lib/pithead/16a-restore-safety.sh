@@ -96,7 +96,14 @@ restore_fixed_backups_finish() {
     return "$rc"
 }
 
-restore_destination_safe() { # <path> <file|dir>
+restore_exit_cleanup() {
+    restore_discard_stage
+    [ "${RESTORE_COMMIT_STARTED:-0}" -eq 1 ] &&
+        warn "Restore did not finish and is not complete. Run restore again."
+    return 0
+}
+
+restore_destination_safe() {
     local path="$1" kind="$2" probe="$1"
     [ ! -L "$path" ] || return 1
     if [ -e "$path" ]; then
@@ -307,6 +314,7 @@ restore_commit_stage() {
             restore_discard_stage
             error "Restore failed while committing $path; inspect the destination before retrying."
         }
+        RESTORE_COMMIT_STARTED=1
     done
     for path in "${RESTORE_ALLOWED_DIRS[@]}"; do
         rel="${path#/}"
