@@ -51,23 +51,15 @@ retained_node_onion() {
 provision_node_onions() {
     local want_monero=false want_tari=false changed=false retained
     if [ "${MONERO_MODE:-}" == "local" ] && ! onion_missing "${MONERO_ONION:-}"; then
-        if retained=$(retained_node_onion monero); then
-            [ "$MONERO_ONION" == "$retained" ] || {
-                MONERO_ONION="$retained"
-                changed=true
-            }
-        else
-            error "Could not safely read the retained Monero Tor hostname."
+        if retained=$(retained_node_onion monero) && [ "$MONERO_ONION" != "$retained" ]; then
+            MONERO_ONION="$retained"
+            changed=true
         fi
     fi
     if [ "${TARI_MODE:-}" == "local" ] && ! onion_missing "${TARI_ONION:-}"; then
-        if retained=$(retained_node_onion tari); then
-            [ "$TARI_ONION" == "$retained" ] || {
-                TARI_ONION="$retained"
-                changed=true
-            }
-        else
-            error "Could not safely read the retained Tari Tor hostname."
+        if retained=$(retained_node_onion tari) && [ "$TARI_ONION" != "$retained" ]; then
+            TARI_ONION="$retained"
+            changed=true
         fi
     fi
     if [ "${MONERO_MODE:-}" == "local" ] && onion_missing "${MONERO_ONION:-}"; then want_monero=true; fi

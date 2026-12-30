@@ -64,18 +64,12 @@ assert_eq "remote nodes ignore retained local hostname state" \
 assert_eq "missing local caches retain the fresh Tor publication path" \
     "$(probe missing local placeholder absent local '' absent)" "-d tor |monero,tari,|$A|$B|x|secret-key"
 
-out="$(probe invalid local "$A" invalid remote "$B" absent 2>&1)"
-assert_rc "malformed retained hostname refuses reconciliation" "$?" 1
-assert_contains "malformed retained hostname reports the affected node" "$out" \
-    "Could not safely read the retained Monero Tor hostname"
-out="$(probe unreadable local "$A" "$C" remote "$B" absent monero 2>&1)"
-assert_rc "unreadable retained hostname refuses reconciliation" "$?" 1
-assert_contains "unreadable retained hostname reports the affected node" "$out" \
-    "Could not safely read the retained Monero Tor hostname"
-out="$(probe absent local "$A" absent remote "$B" absent 2>&1)"
-assert_rc "missing retained hostname refuses a cached local identity" "$?" 1
-assert_contains "missing retained hostname reports the affected node" "$out" \
-    "Could not safely read the retained Monero Tor hostname"
+assert_eq "malformed retained hostname keeps the cached identity" \
+    "$(probe invalid local "$A" invalid remote "$B" absent)" "||$A|$B||secret-key"
+assert_eq "unreadable retained hostname keeps the cached identity" \
+    "$(probe unreadable local "$A" "$C" remote "$B" absent monero)" "||$A|$B||secret-key"
+assert_eq "missing retained hostname keeps the cached identity" \
+    "$(probe absent local "$A" absent remote "$B" absent)" "||$A|$B||secret-key"
 
 printf 'node onion reconciliation: %s passed, %s failed\n' "$IT_PASS" "$IT_FAIL"
 [ "$IT_FAIL" -eq 0 ]
