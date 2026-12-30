@@ -9434,6 +9434,7 @@
         "tests/integration/selftest/selftest-stack-sandbox.sh",
         "tests/integration/selftest/selftest-stateful-mounts-tmpfs.sh",
         "tests/integration/selftest/selftest-stopped-wallet-bound.sh",
+        "tests/integration/selftest/selftest-stratum-tls-repair.sh",
         "tests/integration/selftest/selftest-stratum-wait.sh",
         "tests/integration/selftest/selftest-support-bundle.sh",
         "tests/integration/selftest/selftest-sync-gate-marker.sh",
