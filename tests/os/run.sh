@@ -247,8 +247,6 @@ FAIL=0
 OS_RUN_SUITE=1
 # shellcheck source=tests/os/lib/core.sh
 source "$SCRIPT_DIR/lib/core.sh" || exit $?
-# shellcheck source=tests/os/lib/reserved-node-hosts.sh
-source "$SCRIPT_DIR/lib/reserved-node-hosts.sh" || exit $?
 # shellcheck source=tests/os/wizard-redirect-leg.sh
 source "$SCRIPT_DIR/wizard-redirect-leg.sh" || exit $?
 # shellcheck source=tests/os/phases/boot.sh
@@ -261,7 +259,6 @@ source "$SCRIPT_DIR/phases/update.sh" || exit $?
 source "$SCRIPT_DIR/phases/update-dashboard.sh" || exit $?
 # shellcheck source=tests/os/phases/update-healthgate-leg.sh
 source "$SCRIPT_DIR/phases/update-healthgate-leg.sh" || exit $?
-# shellcheck source=tests/os/phases/update-remote-node-leg.sh
 source "$SCRIPT_DIR/phases/update-remote-node-leg.sh" || exit $?
 # shellcheck source=tests/os/phases/update-wedged-tor-legs.sh
 source "$SCRIPT_DIR/phases/update-wedged-tor-legs.sh" || exit $?

@@ -18,6 +18,8 @@ it_err() { printf '  \033[1;31m!\033[0m %s\n' "$1" >&2; }
 have() { command -v "$1" >/dev/null 2>&1; }
 # shellcheck source=tests/os/lib/redact-addr.sh
 source "${BASH_SOURCE[0]%/*}/redact-addr.sh"
+# shellcheck source=tests/os/lib/reserved-node-hosts.sh
+source "${BASH_SOURCE[0]%/*}/reserved-node-hosts.sh" || exit $?
 KEY="$HOME/.ssh/pithead-os-test"
 ip=""
 SSH_ERR="/tmp/pithead-os-ssh.err"

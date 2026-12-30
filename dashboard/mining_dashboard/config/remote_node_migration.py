@@ -19,6 +19,12 @@ def remote_node_migrated(node: str) -> bool:
     return node in os.environ.get("REMOTE_NODE_MIGRATION", "").split(",")
 
 
+def tari_health(data: dict) -> dict | None:
+    if remote_node_migrated("tari"):
+        return dict(REMOTE_NODE_MIGRATION_VERDICT)
+    return (data.get("tari_sync") or {}).get("health")
+
+
 def refused_node_message(node: str) -> str:
     return f"{node}.remote.host: {REMOTE_NODE_MIGRATION_REASON}; {REMOTE_NODE_MIGRATION_ADVICE}."
 

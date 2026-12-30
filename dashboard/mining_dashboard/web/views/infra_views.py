@@ -17,10 +17,7 @@ import time
 
 from mining_dashboard.client.rigforge_freshness import feed_stale
 from mining_dashboard.config import config
-from mining_dashboard.config.remote_node_migration import (
-    REMOTE_NODE_MIGRATION_VERDICT,
-    remote_node_migrated,
-)
+from mining_dashboard.config.remote_node_migration import tari_health
 from mining_dashboard.helper.utils import format_disk_size, format_duration
 from mining_dashboard.service.health.update_checker import compute_update
 from mining_dashboard.service.live_total import repeated_power_rows
@@ -358,11 +355,7 @@ def build_tari(data):
     tari_stats = data.get("tari", {})
     tari_active = tari_stats.get("active", False)
     t_addr = tari_stats.get("address", "Unknown")
-    health = (
-        dict(REMOTE_NODE_MIGRATION_VERDICT)
-        if remote_node_migrated("tari")
-        else (data.get("tari_sync") or {}).get("health")
-    )
+    health = tari_health(data)
     status = tari_stats.get("status", "Waiting...") if tari_active else "Waiting..."
     if health and health.get("level") != "green":
         status = f"Not following the chain: {'; '.join(health.get('reasons') or [])}. {health.get('advice', '')}"

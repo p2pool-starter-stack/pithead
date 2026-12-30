@@ -264,6 +264,7 @@ console=''
 _update_healthgate_leg_body() { printf 'v3fault' >"$scratch/bundle"; }
 phase_update_signing_legs() { printf 'signing\n' >>"$scratch/later"; }
 phase_update_wedged_tor_legs() { printf 'tor\n' >>"$scratch/later"; }
+phase_update_remote_node_leg() { printf 'node\n' >>"$scratch/later"; }
 cd "$HERE/../.."
 printf 'v2' >"$scratch/bundle"
 printf '%s\n' "$start" "$window" "$(at "$new" v2 "$fell_back")" >"$scratch/reads"
@@ -281,7 +282,7 @@ printf 'PASS: leg F installs the v2 bundle kept from before leg 5 rebuilt the fi
     started=$SECONDS
     ROLLBACK_EVIDENCE_TIMEOUT=2 phase_update_healthgate_leg "$scratch/bundle" >/dev/null
     [ $((SECONDS - started)) -le 20 ] || fail "a stalled guest held failure collection for $((SECONDS - started))s"
-    [ "$(tr '\n' ' ' <"$scratch/later")" = 'signing tor ' ] || fail 'a stalled guest kept the later update legs from running'
+    [ "$(tr '\n' ' ' <"$scratch/later")" = 'signing tor node ' ] || fail 'a stalled guest kept the later update legs from running'
 ) || exit 1
 printf 'PASS: failure collection on a stalled guest is bounded and the later legs still run\n'
 preserve_migration_bundle() {

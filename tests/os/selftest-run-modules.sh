@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-modules=(lib/core.sh lib/reserved-node-hosts.sh wizard-redirect-leg.sh phases/boot.sh phases/update-spare-slot.sh phases/update.sh phases/update-dashboard.sh phases/update-healthgate-leg.sh phases/update-remote-node-leg.sh phases/update-wedged-tor-legs.sh phases/update-signing-legs.sh phases/install.sh phases/provision.sh phases/setup-defaults.sh phases/media.sh phases/rig.sh phases/rigmedia.sh phases/fault.sh phases/reset.sh phases/image-upgrade.sh phases/crossupdate.sh phases/realupgrade.sh phases/stack.sh phases/tor-heal.sh phases/tor-heal-exhausted.sh phases/tor-heal-dropcells.sh phases/pool-heal.sh phases/monerod-redial.sh phases/api-poll.sh phases/monerod-powercut.sh phases/recovery.sh)
+modules=(lib/core.sh wizard-redirect-leg.sh phases/boot.sh phases/update-spare-slot.sh phases/update.sh phases/update-dashboard.sh phases/update-healthgate-leg.sh phases/update-remote-node-leg.sh phases/update-wedged-tor-legs.sh phases/update-signing-legs.sh phases/install.sh phases/provision.sh phases/setup-defaults.sh phases/media.sh phases/rig.sh phases/rigmedia.sh phases/fault.sh phases/reset.sh phases/image-upgrade.sh phases/crossupdate.sh phases/realupgrade.sh phases/stack.sh phases/tor-heal.sh phases/tor-heal-exhausted.sh phases/tor-heal-dropcells.sh phases/pool-heal.sh phases/monerod-redial.sh phases/api-poll.sh phases/monerod-powercut.sh phases/recovery.sh)
 function_files=(lib/core.sh lib/reserved-node-hosts.sh wizard-redirect-leg.sh phases/boot.sh phases/update-spare-slot.sh phases/update.sh phases/update-dashboard.sh phases/update-healthgate-leg.sh phases/update-remote-node-leg.sh phases/update-wedged-tor-legs.sh phases/update-signing-legs.sh phases/install-initial.sh phases/install-rig.sh phases/install-reinstall.sh phases/install-fresh-start.sh phases/install-restore-preboot.sh phases/install-restore.sh phases/install.sh phases/provision-initial.sh phases/provision-reboot.sh phases/provision-power-cut.sh phases/provision-migration.sh phases/provision.sh phases/setup-defaults.sh phases/media.sh phases/rig.sh phases/rigmedia.sh phases/fault.sh phases/reset-config.sh phases/reset-slot.sh phases/reset-stack-stop.sh phases/reset.sh phases/image-upgrade.sh phases/crossupdate.sh phases/realupgrade.sh phases/stack.sh phases/tor-heal.sh phases/tor-heal-exhausted.sh phases/tor-heal-dropcells.sh phases/pool-heal.sh phases/monerod-redial.sh phases/api-poll.sh phases/monerod-powercut.sh lib/recovery-invariants.sh recovery-wizard.sh phases/recovery.sh)
 expected_modules="${modules[*]}"
 actual_modules="$(sed -n 's|^source "$SCRIPT_DIR/\([a-z/-]*\.sh\)".*|\1|p' "$HERE/run.sh" | tr '\n' ' ' | sed 's/ $//')"
@@ -44,7 +44,7 @@ source "$HERE/phases/update-dashboard.sh" || exit $?
 # shellcheck source=tests/os/phases/update-healthgate-leg.sh
 source "$HERE/phases/update-healthgate-leg.sh" || exit $?
 # shellcheck source=/dev/null
-source "$HERE/phases/update-wedged-tor-legs.sh" && source "$HERE/phases/update-signing-legs.sh" && source "$HERE/phases/update-remote-node-leg.sh" && source "$HERE/lib/reserved-node-hosts.sh" || exit $?
+source "$HERE/phases/update-wedged-tor-legs.sh" && source "$HERE/phases/update-signing-legs.sh" && source "$HERE/phases/update-remote-node-leg.sh" || exit $?
 # shellcheck source=tests/os/phases/install.sh
 source "$HERE/phases/install.sh" || exit $?
 source "$HERE/phases/provision.sh" || exit $?
