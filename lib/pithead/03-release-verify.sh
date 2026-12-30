@@ -13,9 +13,12 @@ cosign_available() {
 }
 
 cosign_run() {
+    local pull_said
     docker image inspect "$COSIGN_IMAGE" >/dev/null 2>&1 ||
-        docker pull -q "$COSIGN_IMAGE" >/dev/null 2>&1 ||
+        pull_said=$(docker pull -q "$COSIGN_IMAGE" 2>&1 >/dev/null) || {
+        printf '%s\n' "$pull_said" >&2
         return 1
+    }
     docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
         -e SIGSTORE_CT_LOG_PUBLIC_KEY_FILE=/dev/null \
         -v "$PWD:/w:ro" -w /w "$COSIGN_IMAGE" "$@"
@@ -89,19 +92,21 @@ verify_release_images() {
         fi
         image="${repo}@${sha}"
         if ! out=$(cosign_run verify --key cosign.pub --private-infrastructure "${cosign_registry_args[@]}" "$image" 2>&1); then
-            # Strip control chars: cosign's stderr echoes registry-supplied bytes, and error()
-            # prints via `echo -e`, so an attacker-controlled registry response could otherwise
-            # inject ANSI escapes into the operator's terminal (#376 review).
-            said=$(printf '%s' "$out" | tr -d '[:cntrl:]' | tail -c 300)
+            said=$(printf '%s' "$out" | tr -d '[:cntrl:]\\' | tail -c 300)
             case "$out" in
-            *"dial tcp "*": connect: "* | *"dial tcp "*": i/o timeout"* | *"dial tcp: lookup "* | *"read tcp "*": i/o timeout"* | *"read tcp "*": read: connection reset by peer"* | *"read tcp "*": read: connection timed out"*)
-                error "Signature verification could not complete for $image — cosign reports a network error reaching the registry, so the image is UNVERIFIED; refusing to pull or restart, nothing was changed. Check this machine's network path to the registry and retry. cosign said: $said"
+            *"dial tcp "*": connect: "* | *"dial tcp "*": i/o timeout"* | *"dial tcp: lookup "* | *"read tcp "*": i/o timeout"* | *"read tcp "*": read: connection reset by peer"* | *"read tcp "*": read: connection timed out"* | *"net/http: TLS handshake timeout"* | *"Client.Timeout exceeded while awaiting headers"*)
+                registry_unreachable_error "Signature verification could not complete for $image — cosign reports a network error reaching the registry, so the image is UNVERIFIED; refusing to pull or restart, nothing was changed. Check this machine's network path to the registry and retry. cosign said: $said"
                 ;;
             esac
             error "Signature verification FAILED for $image — the published image does not match the release key; refusing to pull or restart, nothing was changed. cosign said: $said"
         fi
     done
     log "All 5 release images verify against their pinned digest (cosign.pub)."
+}
+
+registry_unreachable_error() {
+    echo -e "${C_RED}[ERROR]${C_RESET} $1" >&2
+    exit "${PITHEAD_EX_REGISTRY_UNREACHABLE:-76}"
 }
 
 tari_started_newer_major_than() {

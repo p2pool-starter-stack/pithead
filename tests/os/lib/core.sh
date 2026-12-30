@@ -79,11 +79,8 @@ _wait_ssh() { # $1 seconds — the definition of "not bricked"
     done
     return 1
 }
-_boot_id() { _ssh cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r\n' | grep .; } # rc 1 when unreadable
-# A reboot is OBSERVED, never assumed (#1651): wait for a boot id DIFFERENT from $1. `sleep 10; _wait_ssh` reconnected
-# to the still-running old boot whenever the shutdown outlasted the sleep (or the reboot command never landed) and
-# read the OLD marker as the verdict. Reports how many probes the old boot answered, so a near-miss is visible.
-_wait_new_boot() { # $1 = boot id before the reboot, $2 = seconds
+_boot_id() { _ssh cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r\n' | grep -xE '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'; }
+_wait_new_boot() {
     local deadline=$(($(date +%s) + $2)) SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}" now='' stale=0
     while [ "$(date +%s)" -lt "$deadline" ]; do
         now=$(_boot_id)
@@ -113,18 +110,14 @@ _poweroff_wait() {
     done
     info "guest reads '${state:-unreadable}' at its poweroff deadline — teardown forces it" && return 1
 }
-# Classify why _wait_ssh gave up, using only signals that do NOT need a working SSH session — the
-# guest either isn't running, isn't the one we're still probing, or is running and refusing the
-# connection (sshd not up yet, or genuinely dead) vs. not answering the network at all. $1 is the
-# ip that was being probed.
 _ssh_unreachable_reason() {
     local probed_ip="$1" state cur_ip
-    state=$(virsh domstate "$VM" 2>/dev/null || echo unknown)
+    state=$(timeout 10 virsh domstate "$VM" 2>/dev/null || echo unknown)
     if [ "$state" != "running" ]; then
         printf 'guest VM is not running (libvirt state: %s) — it never had a chance to answer SSH' "$state"
         return
     fi
-    cur_ip=$(virsh domifaddr "$VM" 2>/dev/null | awk '/ipv4/{print $4}' | cut -d/ -f1 | head -1)
+    cur_ip=$(timeout 10 virsh domifaddr "$VM" 2>/dev/null | awk '/ipv4/{print $4}' | cut -d/ -f1 | head -1)
     if [ -n "$cur_ip" ] && [ "$cur_ip" != "$probed_ip" ]; then
         printf 'guest now holds a DIFFERENT DHCP lease (%s, was probing %s) — it rebooted mid-boot and the probe was aimed at a dead lease, not a dead sshd' "$cur_ip" "$probed_ip"
         return
@@ -169,7 +162,7 @@ _wait_dhcp_ip() {
     local deadline=$(($(date +%s) + $1))
     ip=""
     while [ "$(date +%s)" -lt "$deadline" ]; do
-        ip=$(virsh domifaddr "$VM" 2>/dev/null | awk '/ipv4/{print $4}' | cut -d/ -f1 | head -1)
+        ip=$(timeout 10 virsh domifaddr "$VM" 2>/dev/null | awk '/ipv4/{print $4}' | cut -d/ -f1 | head -1)
         [ -n "$ip" ] && return 0
         sleep 3
     done

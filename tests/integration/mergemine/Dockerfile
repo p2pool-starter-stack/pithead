@@ -1,15 +1,4 @@
-# Merge-mining submission fixture (#2586): Tari's own validator plus a recording Tari node.
-# Test-only; never part of a release or an appliance image.
-#
-# Two targets. `probe` (first, so `--target probe` never reaches the Rust stage) is Python and grpcio
-# only: the recording node and the LocalNet read-back client for the acceptance leg (#2589). The
-# default last target adds the validator fixture for the fork leg (#2586).
-#
-# The fixture is compiled as a member of Tari's workspace at the pinned commit, with Tari's own
-# dependency script and the mainnet build target, so the checks it runs are the shipped node's code.
-# The upstream tree is not modified; the only addition is the fixture crate as a workspace member.
-# Pinned by digest (#135).
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS probe
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS probe
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates libsqlite3-0 libssl3t64 python3 python3-grpcio \
     && rm -rf /var/lib/apt/lists/*
