@@ -22,6 +22,10 @@ _tls_repair_wait() {
 
 _tls_repair_started() { rx 'docker inspect xmrig-proxy --format "{{.State.StartedAt}}"' 2>/dev/null; }
 
+_tls_repair_pair() {
+    rx "r=; test -x $1 || r='sudo -n'; if \$r test -e $1/cert.pem || \$r test -e $1/key.pem; then echo present; elif \$r test -x $1; then echo absent; fi" 2>/dev/null
+}
+
 run_stratum_tls_repair() {
     # shellcheck disable=SC2034
     IT_CURRENT_SCENARIO="stratum-tls-repair"
@@ -33,10 +37,17 @@ run_stratum_tls_repair() {
     port="$(env_on_box STRATUM_PORT)"
     [ -n "$port" ] || port=3333
     qdir="$(quote_arg "$dir")"
-    if [ -z "$dir" ] || rx "test -e $qdir/cert.pem || test -e $qdir/key.pem"; then
+    case "$(_tls_repair_pair "$qdir")" in
+    absent) ;;
+    present)
         it_skip_phase "stratum-tls-repair" "a stratum key pair already exists on this box; this phase would replace it" "by-design"
         return 0
-    fi
+        ;;
+    *)
+        it_fail "the box answers whether it holds a stratum key pair (#261)" "no answer for [$dir]; the phase stops, because it could replace a certificate that rigs pin"
+        return 1
+        ;;
+    esac
     if [ "$(svc_state_of "$(service_state xmrig-proxy)")" != running ]; then
         it_fail "xmrig-proxy is running before the stratum TLS repair phase (#261)" "service state: $(service_state xmrig-proxy)"
         return 1
@@ -83,12 +94,9 @@ run_stratum_tls_repair() {
 
     it_step "restoring baseline (stratum TLS off, key pair removed)…"
     push_config "$BASELINE_CONFIG"
-    pithead apply -y >/dev/null 2>&1 || true
+    pithead apply -y >"$OUT_DIR/stratum-tls-repair.restore.log" 2>&1 || true
     wait_status_ok 240 || true
     rx "rm -f $qdir/cert.pem $qdir/key.pem || sudo -n rm -f $qdir/cert.pem $qdir/key.pem" >/dev/null 2>&1 || true
-    if rx "test -e $qdir/cert.pem || test -e $qdir/key.pem"; then
-        it_warn "the stratum key pair this phase created is still in $dir — remove it by hand"
-    else
-        it_pass "baseline restored: stratum TLS off and no key pair left (#261)"
-    fi
+    assert_eq "baseline restored: stratum TLS off and no key pair left (#261)" \
+        "tls=$(rx 'docker exec xmrig-proxy printenv PROXY_STRATUM_TLS' 2>/dev/null) pair=$(_tls_repair_pair "$qdir")" "tls=false pair=absent"
 }
