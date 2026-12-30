@@ -54,9 +54,6 @@ export class WizardApp extends Component {
     savedDashboard: "",
   };
 
-  // The SERVER decides which step this machine is on (wizard_stage, from the spool). The client
-  // never infers it: a refresh mid-provision used to walk back into an editable form, and a
-  // client-side stage flag raced its own setState so the credentials card could never appear.
   async loadState() {
     const res = await fetch("/api/wizard-state");
     if (!res.ok) return false;
