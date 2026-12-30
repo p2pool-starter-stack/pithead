@@ -7920,6 +7920,7 @@
         "dashboard/tests/service/test_payout_alert_retry.py",
         "dashboard/tests/service/test_payout_wallet_identity.py",
         "dashboard/tests/service/test_ping_failures_store.py",
+        "dashboard/tests/service/test_power_ownership.py",
         "dashboard/tests/service/test_projection_order.py",
         "dashboard/tests/service/test_projection_xvb_cache.py",
         "dashboard/tests/service/test_proxy_cleared_zero_socket.py",
