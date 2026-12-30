@@ -41,6 +41,7 @@ chmod +x "$BK/bin/docker"
 out="$(cd "$BK" && STACK_STATUS=paused PATH="$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
 assert_rc "restore refuses a paused service" "$?" 1
 assert_contains "live restore names the stop requirement" "$out" "pithead down"
+assert_not_contains "pre-commit refusal does not claim an unfinished restore" "$out" "Restore did not finish"
 
 printf 'CADDY-LIVE\n' >"$BK/Caddyfile"
 rm -f "$CR/ps.count"
@@ -116,6 +117,7 @@ run_sourced "$BK" render_masked_config "$BK/data/control" >/dev/null 2>&1
 assert_eq "restore fixture starts with a divergent dashboard copy" "$(jq -r '.dashboard.energy.cost_per_kwh' "$BK/data/control/masked/config.json")" 0.789
 out="$(cd "$BK" && SUDO_LOG="$CR/sudo.log" PATH="$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
 assert_rc "validated administrative restore succeeds" "$?" 0
+assert_not_contains "completed restore does not claim to be unfinished" "$out" "Restore did not finish"
 assert_eq "restore refreshes the dashboard copy from the archive without apply" "$(jq -r '.dashboard.energy.cost_per_kwh' "$BK/data/control/masked/config.json")" 0.123
 assert_eq "restore masks secrets in the dashboard copy" "$(jq -c '.monero.node_password' "$BK/data/control/masked/config.json")" '{"__secret__":true}'
 assert_eq "restored dashboard copy is world-readable" "$(file_mode "$BK/data/control/masked/config.json")" 644
@@ -164,16 +166,12 @@ rm -f "$CR/fail-bin/mv"
 printf 'EXISTING-ENV\n' >"$BK/.env"
 printf 'EXISTING-CADDY\n' >"$BK/Caddyfile"
 rm -f "$BK/config.json"
-mkdir "$CR/fail-bin2"
-printf '#!/usr/bin/env bash\n[ "${!#}" != "$FAIL_COPY_DEST" ] || exit 1\nexec /bin/cp "$@"\n' >"$CR/fail-bin2/cp"
-chmod +x "$CR/fail-bin2/cp"
-out="$(cd "$BK" && FAIL_COPY_DEST="$BK/data/dashboard/" PATH="$CR/fail-bin2:$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
+out="$(cd "$BK" && FAIL_COPY_DEST="$BK/data/dashboard/" PATH="$CR/fail-bin:$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
 assert_rc "failed data copy with missing config.json exits 1" "$?" 1
 assert_not_contains "missing config.json is not restored on failure" "$(test -f "$BK/config.json" && echo yes)" yes
 assert_eq "existing .env survives put-back" "$(cat "$BK/.env")" EXISTING-ENV
 assert_eq "existing Caddyfile survives put-back" "$(cat "$BK/Caddyfile")" EXISTING-CADDY
 assert_eq "rollback of added file leaves no .restore-old copy" "$(find "$BK" -maxdepth 1 -name 'config.json.restore-old.*')" ""
-rm -f "$CR/fail-bin2/cp"
 
 cp "$CR/pre-config" "$BK/config.json"
 mkdir "$CR/fail-bin3"
@@ -224,6 +222,7 @@ cr_restore_with_signals() {
 
 cr_assert_put_back() {
     assert_not_contains "an interrupted put-back reports no false failure" "$out" "could not put"
+    assert_contains "a restore that ends after it starts replacing files says so" "$out" "Restore did not finish and is not complete. Run restore again."
     assert_eq "an interrupted put-back still restores the config" "$(cat "$BK/config.json")" "$(cat "$CR/pre-config")"
     assert_eq "an interrupted put-back still restores the env" "$(cat "$BK/.env")" SIG-PRE-ENV
     assert_eq "an interrupted put-back still restores the Caddyfile" "$(cat "$BK/Caddyfile")" SIG-PRE-CADDY
@@ -273,6 +272,7 @@ cr_restore_signalled_early() {
 }
 
 cr_assert_untouched() {
+    assert_not_contains "a signal before the commit does not claim an unfinished restore" "$out" "Restore did not finish"
     assert_eq "a signal before the commit leaves the live config" "$(cat "$BK/config.json")" "$(cat "$CR/pre-config")"
     assert_eq "a signal before the commit leaves the live env" "$(cat "$BK/.env")" EARLY-ENV
     assert_eq "a signal before the commit leaves the live Caddyfile" "$(cat "$BK/Caddyfile")" EARLY-CADDY

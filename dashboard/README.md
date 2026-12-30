@@ -84,6 +84,15 @@ The server is a data API; the browser renders the UI. There is no server-side te
   a proxy restart the 10-minute rates are still filling, so on a host with two miners and one API
   the reading can go to the wrong row. Each row in `/api/state` carries `telemetry_live`,
   `proxy_connections`, `proxy_h60` and `proxy_h15`, the inputs of this choice.
+  Measured power is also counted once per miner API (#5092). When several rows hold a fresh RigForge
+  watts reading from one probed address, `build_energy` gives it to a connected row, else an online
+  row, else the first. It chooses among the rows still listed, so dropping an offline row does not
+  drop the reading. The address travels inside the report, so a report kept over a failed probe stays
+  grouped. It skips the other rows' measured watts and `workers.list[]` estimate and does not mark the fleet total
+  incomplete for them. Every repeated row's 1-minute rate counts towards H/s per watt: the proxy
+  moves the 1-minute rate from the old name to the new one over a minute after
+  a rename, so the rows together hold the rig's rate. Every row keeps its RigForge data in the Workers table. One API
+  reached through two different host strings is counted as two.
   "Shares in window" and luck count P2Pool shares that the dashboard recorded (#4592); luck is
   shares in window divided by `p2pool_1h x pplns_window x block_time / sidechain difficulty`,
   times 100. New shares are the increase of P2Pool's cumulative `shares_found` counter between
