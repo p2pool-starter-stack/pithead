@@ -118,6 +118,7 @@ upg_compose_fails() {
         source "$STACK"
         set +e
         upg_stub_common
+        docker() { return 1; }
         compose_up_checked() {
             echo compose-fails
             return 1
@@ -236,6 +237,7 @@ upg_restore_case() {
         set +e
         log() { :; }
         warn() { echo "WARN: $*"; }
+        docker() { return 1; }
         restore_previous_stack
         echo "rc=$?"
     ) | sed "s|$SANDBOX|SB|g" | tr '\n' ','

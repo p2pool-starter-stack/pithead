@@ -86,6 +86,7 @@ tests/stack/appliance/test-appliance-rig-miner.sh	466
 tests/stack/control/test-control-add-only-ssrf.sh	447
 tests/stack/control/test-control-support-bundle.sh	440
 tests/stack/control/test-control-upgrade.sh	795
+tests/stack/control/test-control-upgrade-health-gate.sh	402
 tests/stack/control/test-support-bundle-snapshots.sh	403
 tests/stack/dashboard/test-dashboard-onion.sh	422
 tests/stack/dashboard/test-dashboard.sh	566
