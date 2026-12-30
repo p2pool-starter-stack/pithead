@@ -7,6 +7,7 @@ CHANNEL_CHECK_PAUSE="${CHANNEL_CHECK_PAUSE:-20}"
 _channel_refusal() {
     case "$1" in
     *"update channel answered HTTP 403"* | *"update channel answered HTTP 429"*) return 0 ;;
+    *"GitHub is refusing the shared Tor exits (HTTP 403 after"* | *"GitHub is refusing the shared Tor exits (HTTP 429 after"*) return 0 ;;
     esac
     return 1
 }
