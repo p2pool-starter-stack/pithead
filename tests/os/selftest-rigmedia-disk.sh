@@ -7,7 +7,8 @@ source "$HERE/rigmedia-disk-leg.sh"
 export OS_RUN_SUITE=1
 # shellcheck source=tests/os/phases/rigmedia.sh
 source "$HERE/phases/rigmedia.sh"
-scratch=$(mktemp -d)
+scratch=$(mktemp -d) || exit 1
+[ -d "$scratch" ] || exit 1
 trap 'rm -rf "$scratch"' EXIT
 failures=0
 fail() {
@@ -307,11 +308,15 @@ done
     rigmedia_revoke_leg() { calls+="revoke-leg "; }
     _rigmedia_quiesce_or_cleanup() { :; }
     rigmedia_disk_hash_verdict() { calls+="hash-verdict:$1:$2 "; }
-    sentinel="$(dirname "$scratch")/rigmedia-selftest-sentinel-$$"
+    sentinel=$(mktemp "$scratch/rigmedia-selftest-sentinel.XXXXXX") || exit 1
+    [ -f "$sentinel" ] || exit 1
     printf 'keep\n' >"$sentinel"
     rm -f "$sentinel"
-    [ -f "$sentinel" ] || exit 1
-    command rm -f "$sentinel"
+    [ ! -f "$sentinel" ] || exit 1
+    printf 'keep\n' >"$scratch/rigmedia-selftest-guard"
+    rm -f "$scratch/rigmedia-selftest-guard" "/rigmedia-selftest-outside-$$"
+    [ -f "$scratch/rigmedia-selftest-guard" ] || exit 1
+    command rm -f "$scratch/rigmedia-selftest-guard"
     _rigmedia_cycle with-internal
     [ "$calls" = "prepare disk-rows:with-internal:first boot repart-rows update-leg refusal-leg fallback-leg revoke-leg disk-rows:with-internal:after the update and reboot cycle hash-verdict:before:after " ] || {
         printf 'unexpected cycle calls: %s\n' "$calls" >&2
