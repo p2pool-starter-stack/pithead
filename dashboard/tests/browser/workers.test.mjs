@@ -140,7 +140,8 @@ test("the Workers table labels each mining verdict and lists an unnamed proxy cl
     .click();
 
   const table = page.locator("#workers-table");
-  const rowOf = (text) => table.locator(`xpath=.//tbody/tr[td[1][normalize-space(text()[1])="${text}"]]`);
+  const rowOf = (text) =>
+    table.locator(`xpath=.//tbody/tr[td[1][normalize-space(text()[1])="${text}"]]`);
   await expect(rowOf("rig-away")).toContainText("on backup pool: backup.example:3333");
   await expect(rowOf("rig-away")).toContainText("DOWN");
   await expect(table).not.toContainText("Rig telemetry");
