@@ -22,7 +22,11 @@ check() {
 
 status() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 -X "$1" "$url$2" || true; }
 
-verdict() { if [ "$(status "$1" "$2")" = 403 ]; then echo denied; else echo allowed; fi; }
+verdict() {
+    local code
+    code="$(status "$1" "$2")"
+    case "$code" in 403) echo denied ;; 503) echo allowed ;; *) echo "http-$code" ;; esac
+}
 
 start_proxy() {
     local image="$1" service="$2" setting env_args=()
