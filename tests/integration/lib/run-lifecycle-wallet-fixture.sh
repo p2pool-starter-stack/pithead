@@ -119,7 +119,7 @@ cleanup_failed_tari_wallet_fixture() {
     fi
 }
 
-record_uninstall_secrets() { # <before|after>
+record_uninstall_secrets()
     local stage="$1" tor_dir fp artifact="$OUT_DIR/uninstall-$1.secrets.txt"
     if ! upgrade_secret_fingerprints >"$artifact"; then
         it_fail "uninstall $stage secret diagnostics readable (#2951)" "secret category fingerprint failed"
