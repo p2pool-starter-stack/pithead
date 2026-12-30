@@ -52,6 +52,31 @@ netwatch_verdict_row() {
     esac
 }
 
+_netwatch_unexpected_summary() {
+    awk -v debian="${1:-}" '
+        BEGIN { n = split(debian, d, ","); for (i = 1; i <= n; i++) if (d[i] != "") known[d[i]] = 1 }
+        /^  [^ ]+ [^ ]+ -> [^ :]+:[0-9]+  x[0-9]+  \[[^]]+\]$/ {
+            split($0, f, /[ \t]+/); proto = f[2]; src = f[3];
+            split(f[5], dp, ":"); dst = dp[1]; port = dp[2];
+            sub(/^x/, "", f[6]); count = f[6]; rule = f[7];
+            sub(/^\[/, "", rule); sub(/\]$/, "", rule);
+            line = sprintf("     netwatch unexpected: %s src %s dst %s port %s events %s [%s]", proto, src, dst, port, count, rule);
+            if (dst in known) line = line " dst-host: www.debian.org";
+            print line;
+        }
+    '
+}
+
+_netwatch_htpdate_context() {
+    local journal
+    if [ -n "$1" ] && journal=$(_ssh "journalctl -u pithead-firstboot.service -u pithead-setup-again.service --since \"$1\" --no-pager -o cat 2>/dev/null" 2>/dev/null); then
+        printf "     netwatch context: %s htpdate 'Set time:' line(s) in the guest setup journals in this window (attributes no flow)\n" \
+            "$(grep -c 'Set time:' <<<"$journal")"
+    else
+        printf '     netwatch context: guest setup journals not read, htpdate runs in this window unknown\n'
+    fi
+}
+
 netwatch_window_start() {
     local window="$1" engine out rc=0
     NW_WINDOW=""
@@ -111,6 +136,14 @@ netwatch_window_stop() {
     flows=$(NW_MODE=perimeter NW_RESOLVER_IP="$gw" NETWATCH_ENGINE="$engine" \
         bash "${NW_CLI:-$SCRIPT_DIR/../netwatch/netwatch.sh}" verify --out "$out" --config "$out/config.json" 2>&1) || rc=$?
     printf '%s\n' "$flows" | sed 's/^/     /'
+    if [ "$rc" -eq 1 ]; then
+        local debian_ips
+        debian_ips=$(getent ahostsv4 www.debian.org 2>/dev/null | awk '{print $1}' | sort -u | paste -sd, - || true)
+        [ -n "$debian_ips" ] ||
+            printf '     netwatch context: www.debian.org not resolved on the KVM host, no flow could be matched to it\n'
+        printf '%s\n' "$flows" | _netwatch_unexpected_summary "$debian_ips"
+        _netwatch_htpdate_context "$(sed -n 's/^NW_STARTED=//p' "$out/meta.env" 2>/dev/null | head -n 1)"
+    fi
     seen=$(printf '%s\n' "$flows" | sed -n 's/^netwatch: \([0-9][0-9]*\) unique flows observed$/\1/p')
     bad=$(printf '%s\n' "$flows" | sed -n 's/^netwatch: \([0-9][0-9]*\) UNEXPECTED flow.*/\1/p')
     case "$rc" in

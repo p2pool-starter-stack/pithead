@@ -107,6 +107,7 @@ phase_rigmedia() {
     _rigmedia_cycle with-internal
     if [ "$FAIL" -ne "$failed_before" ]; then
         _rigmedia_preserve_console
+        [ -s "$SERIAL.failed" ] && info "console from the failed rigmedia cycle kept at $SERIAL.failed"
     fi
     if [ "$KEEP" -eq 1 ] && [ "$FAIL" -ne "$failed_before" ]; then
         info "rigmedia cycle: stick-only skipped (--keep retains the failed with-internal cycle for inspection)"

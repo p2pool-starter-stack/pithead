@@ -233,9 +233,11 @@ done
     phase_rigmedia
     [ "$cycles" = "with-internal stick-only " ] || exit 1
     cycles="" KEEP=0 RIGMEDIA_SELFTEST_FAILS=1
+    : >"$scratch/info.log"
     phase_rigmedia
     [ "$cycles" = "with-internal stick-only " ] || exit 1
     [ "$(cat "$SERIAL.failed")" = "first console" ] || exit 1
+    grep -q "console from the failed rigmedia cycle kept at $SERIAL.failed" "$scratch/info.log" || exit 1
     cycles="" KEEP=1 RIGMEDIA_SELFTEST_FAILS=1
     : >"$scratch/info.log"
     phase_rigmedia
@@ -305,6 +307,11 @@ done
     rigmedia_revoke_leg() { calls+="revoke-leg "; }
     _rigmedia_quiesce_or_cleanup() { :; }
     rigmedia_disk_hash_verdict() { calls+="hash-verdict:$1:$2 "; }
+    sentinel="$(dirname "$scratch")/rigmedia-selftest-sentinel-$$"
+    printf 'keep\n' >"$sentinel"
+    rm -f "$sentinel"
+    [ -f "$sentinel" ] || exit 1
+    command rm -f "$sentinel"
     _rigmedia_cycle with-internal
     [ "$calls" = "prepare disk-rows:with-internal:first boot repart-rows update-leg refusal-leg fallback-leg revoke-leg disk-rows:with-internal:after the update and reboot cycle hash-verdict:before:after " ] || {
         printf 'unexpected cycle calls: %s\n' "$calls" >&2

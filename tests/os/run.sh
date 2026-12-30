@@ -1,4 +1,65 @@
 #!/usr/bin/env bash
+# Tier-4 appliance harness (#77 phase 2): boot the pithead-os image in KVM and prove EFI boot,
+# first-boot wizard, and A/B update properties. It is the os-image sibling of the integration
+# harness and needs a Linux host with KVM + libvirt.
+#
+# Phases:
+#   boot    flash the image to a scratch disk, boot it, assert EFI boot + firstboot wizard up
+#   update  build a v2 bundle; install, boot the spare, auto-rollback uncommitted, commit, and
+#           roll back off a committed version. Also asserts /data grew to the disk (#784), then
+#           drives the same A/B cycle through the DASHBOARD OS-update action end-to-end (leg 4):
+#           provision, check/download (resume proven), floor + bad-signature refusals, install,
+#           the explicit reboot intent, the boot-gated commit, and the persisted verdict.
+#   install boot the image as removable media beside a blank disk, run the disk installer, then
+#           boot from the target and prove the copied system is COMPLETE (the /var overlay made
+#           an incomplete copy easy to produce and invisible to every other phase). Then the
+#           reinstall leg: /data must survive a second install over the same disk.
+#   provision submit a config through the wizard's real HTTP flow and require the STACK to come
+#           up — wizard accepted, setup ran, images pulled and verified, containers running,
+#           dashboard served. This is the phase that catches an appliance whose engine cannot
+#           actually run the product (it happened: pithead speaks docker, the image had only
+#           podman, and every other phase was green). Closes with a power-cut leg (M10, #2067):
+#           three cuts against the LIVE provisioned stack, not a bare guest or a clean reboot.
+#   rig     answer "RigForge" on the same page and prove the OTHER machine this image installs:
+#           mines from the baked binary with no compile and no stack at all, and takes an A/B
+#           update — install, uncommitted rollback, self-commit — exactly like a coordinator.
+#           A power-cut leg (M13's rig half, #2067) proves the same "returns mining unaided" fact
+#           off a real virsh destroy, not just the reboot leg's clean return. Closes with a share
+#           leg (#2063): a second, concurrent guest provisioned in remote-node mode (the coordinator
+#           #2062's `stack` phase boots), the rig re-pointed at its stratum, and BOTH the rig's own
+#           worker and the coordinator's built-in miner showing an accepted share on
+#           /api/state — a bench with no reserved node counts it a `missing` leg skip.
+#   rigmedia (M14, #1829/#2069) boot the image as removable media, same as install's first leg,
+#           and never install. One cycle runs twice: beside a seeded internal disk holding an
+#           existing OS and ESP, whose sha256 must stay byte-identical through the wizard, mining,
+#           a reboot and the stick update, and then with the stick as the only disk. Both cycles
+#           mine from the stick, run no containers, keep journald volatile, return mining unaided
+#           after a reboot, and repart and the update name only the stick.
+#   media   physical-presence config channel (#786 sub-issue D): a removable stick applied at boot
+#           shows its exact diff on the console, counts down, applies, and consumes itself; pulling
+#           it mid-countdown cancels the change. A minimal stick (#965) changes only what it names;
+#           dashboard login, appliance defaults and node credentials survive, old login still works.
+#   fault   power cuts mid-write and mid-commit, plus a corrupt bundle. A brick is disqualifying.
+#           Closes with a cut mid first-boot image load on a fresh guest (the #1029 class, #2067).
+#   reset   config-reset clears config but preserves the chain and onion through reconfiguration;
+#           a real A/B update then proves wizard, CLI restore and open-setup reboot recovery;
+#           factory-reset's ESP marker then wipes /data and returns a FRESH machine to the wizard;
+#           a corrupt /data superblock drives wedged-/data recovery.
+#   image-upgrade  signed v1.20.0 -> candidate -> exact rollback on guest-local reflink XFS
+#   crossupdate  a provisioned guest booted from a REAL prior build ($PITHEAD_OLD_IMAGE, bench-ci's
+#           tier4-kvm options.old_image) upgraded to the candidate built from this commit, so old
+#           on-disk state meets new code for real (#2056). Not run by --phase all: it needs
+#           $PITHEAD_OLD_IMAGE, which only a job that asked for it carries.
+#   stack   the DIY gate (tests/integration/run.sh) against a remote-node guest (#2062, § J):
+#           a non-destructive --check, then --lifecycle --fault-injection --hardening
+#           --auth-fail-closed on remote-main-secure-tari. A bench with no reserved node is a
+#           counted `missing` phase skip; #2443 and #2444 run from neither invocation.
+#   all     every phase above except crossupdate, in that order — media, fault and reset included
+#           since #1064; rigmedia added since #2069; image-upgrade added for #2057; stack since #2062
+#
+# A failed assertion is recorded and the run continues, so one bench boot collects the whole
+# battery rather than stopping at the first fault; the run exits non-zero if any assertion failed.
+# --keep leaves the VM + disks for inspection.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # shellcheck source=tests/os/hugepages-boot-verdict.sh
@@ -7,6 +68,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/secure-boot-boot-verdict.sh"
 # shellcheck source=tests/os/host-egress-audit-boot-verdict.sh
 . "$SCRIPT_DIR/host-egress-audit-boot-verdict.sh"
+# shellcheck source=tests/os/host-egress-watchdog-boot-verdict.sh
+. "$SCRIPT_DIR/host-egress-watchdog-boot-verdict.sh"
 # shellcheck source=tests/os/rig-egress-audit-leg.sh
 . "$SCRIPT_DIR/rig-egress-audit-leg.sh"
 # shellcheck source=tests/os/failure-evidence.sh
@@ -36,6 +99,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/aged-version.sh"
 # shellcheck source=tests/os/rollback-verdict.sh
 . "$SCRIPT_DIR/rollback-verdict.sh"
+# shellcheck source=tests/os/healthgate-serial-verdict.sh
+. "$SCRIPT_DIR/healthgate-serial-verdict.sh"
 # shellcheck source=tests/os/require-complete-verdict.sh
 . "$SCRIPT_DIR/require-complete-verdict.sh"
 # shellcheck source=tests/os/provision-browser-submit.sh
@@ -49,6 +114,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/appliance-diagnostics-leg.sh"
 # shellcheck source=tests/os/appliance-recovery-bundle-leg.sh
 . "$SCRIPT_DIR/appliance-recovery-bundle-leg.sh"
+# shellcheck source=tests/os/paste-address-refusal-leg.sh
+. "$SCRIPT_DIR/paste-address-refusal-leg.sh"
+# shellcheck source=tests/os/fresh-slot-reset-leg.sh
+. "$SCRIPT_DIR/fresh-slot-reset-leg.sh"
 # shellcheck source=tests/os/appliance-config-approval-leg.sh
 . "$SCRIPT_DIR/appliance-config-approval-leg.sh"
 # shellcheck source=tests/os/appliance-earnings-leg.sh
@@ -61,6 +130,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$SCRIPT_DIR/appliance-egress-leg.sh"
 # shellcheck source=tests/os/appliance-xvb-routing-leg.sh
 . "$SCRIPT_DIR/appliance-xvb-routing-leg.sh"
+# shellcheck source=tests/os/appliance-xvb-short-leg.sh
+. "$SCRIPT_DIR/appliance-xvb-short-leg.sh"
 # shellcheck source=tests/os/appliance-address-watch-leg.sh
 . "$SCRIPT_DIR/appliance-address-watch-leg.sh"
 # shellcheck source=tests/os/appliance-dashboard-exposure-leg.sh
@@ -162,70 +233,8 @@ while [ $# -gt 0 ]; do
         shift 2
         ;;
     -h | --help)
-        printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|monerod-powercut|recovery|all]\n'
-        cat <<'PHASEHELP'
-Tier-4 appliance harness (#77 phase 2): boot the pithead-os image in KVM and prove EFI boot,
-first-boot wizard, and A/B update properties. It is the os-image sibling of the integration
-harness and needs a Linux host with KVM + libvirt.
-
-Phases:
-  boot    flash the image to a scratch disk, boot it, assert EFI boot + firstboot wizard up
-  update  build a v2 bundle; install, boot the spare, auto-rollback uncommitted, commit, and
-          roll back off a committed version. Also asserts /data grew to the disk (#784), then
-          drives the same A/B cycle through the DASHBOARD OS-update action end-to-end (leg 4):
-          provision, check/download (resume proven), floor + bad-signature refusals, install,
-          the explicit reboot intent, the boot-gated commit, and the persisted verdict.
-  install boot the image as removable media beside a blank disk, run the disk installer, then
-          boot from the target and prove the copied system is COMPLETE (the /var overlay made
-          an incomplete copy easy to produce and invisible to every other phase). Then the
-          reinstall leg: /data must survive a second install over the same disk.
-  provision submit a config through the wizard's real HTTP flow and require the STACK to come
-          up — wizard accepted, setup ran, images pulled and verified, containers running,
-          dashboard served. This is the phase that catches an appliance whose engine cannot
-          actually run the product (it happened: pithead speaks docker, the image had only
-          podman, and every other phase was green). Closes with a power-cut leg (M10, #2067):
-          three cuts against the LIVE provisioned stack, not a bare guest or a clean reboot.
-  rig     answer "RigForge" on the same page and prove the OTHER machine this image installs:
-          mines from the baked binary with no compile and no stack at all, and takes an A/B
-          update — install, uncommitted rollback, self-commit — exactly like a coordinator.
-          A power-cut leg (M13's rig half, #2067) proves the same "returns mining unaided" fact
-          off a real virsh destroy, not just the reboot leg's clean return. Closes with a share
-          leg (#2063): a second, concurrent guest provisioned in remote-node mode (the coordinator
-          #2062's `stack` phase boots), the rig re-pointed at its stratum, and BOTH the rig's own
-          worker and the coordinator's built-in miner showing an accepted share on
-          /api/state — a bench with no reserved node counts it a `missing` leg skip.
-  rigmedia (M14, #1829/#2069) boot the image as removable media, same as install's first leg,
-          and never install. One cycle runs twice: beside a seeded internal disk holding an
-          existing OS and ESP, whose sha256 must stay byte-identical through the wizard, mining,
-          a reboot and the stick update, and then with the stick as the only disk. Both cycles
-          mine from the stick, run no containers, keep journald volatile, return mining unaided
-          after a reboot, and repart and the update name only the stick.
-  media   physical-presence config channel (#786 sub-issue D): a removable stick applied at boot
-          shows its exact diff on the console, counts down, applies, and consumes itself; pulling
-          it mid-countdown cancels the change. A minimal stick (#965) changes only what it names;
-          dashboard login, appliance defaults and node credentials survive, old login still works.
-  fault   power cuts mid-write and mid-commit, plus a corrupt bundle. A brick is disqualifying.
-          Closes with a cut mid first-boot image load on a fresh guest (the #1029 class, #2067).
-  reset   config-reset clears config but preserves the chain and onion through reconfiguration;
-          a real A/B update then proves wizard, CLI restore and open-setup reboot recovery;
-          factory-reset's ESP marker then wipes /data and returns a FRESH machine to the wizard;
-          a corrupt /data superblock drives wedged-/data recovery.
-  image-upgrade  signed v1.20.0 -> candidate -> exact rollback on guest-local reflink XFS
-  crossupdate  a provisioned guest booted from a REAL prior build ($PITHEAD_OLD_IMAGE, bench-ci's
-          tier4-kvm options.old_image) upgraded to the candidate built from this commit, so old
-          on-disk state meets new code for real (#2056). Not run by --phase all: it needs
-          $PITHEAD_OLD_IMAGE, which only a job that asked for it carries.
-  stack   the DIY gate (tests/integration/run.sh) against a remote-node guest (#2062, § J):
-          a non-destructive --check, then --lifecycle --fault-injection --hardening
-          --auth-fail-closed on remote-main-secure-tari. A bench with no reserved node is a
-          counted `missing` phase skip; #2443 and #2444 run from neither invocation.
-  all     every phase above except crossupdate, in that order — media, fault and reset included
-          since #1064; rigmedia added since #2069; image-upgrade added for #2057; stack since #2062
-
-A failed assertion is recorded and the run continues, so one bench boot collects the whole
-battery rather than stopping at the first fault; the run exits non-zero if any assertion failed.
---keep leaves the VM + disks for inspection.
-PHASEHELP
+        printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|api-poll|monerod-powercut|recovery|all]\n'
+        sed -n '2,62p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
     *)
@@ -292,6 +301,8 @@ source "$SCRIPT_DIR/phases/tor-heal-dropcells.sh" || exit $?
 source "$SCRIPT_DIR/phases/pool-heal.sh" || exit $?
 # shellcheck source=tests/os/phases/monerod-redial.sh
 source "$SCRIPT_DIR/phases/monerod-redial.sh" || exit $?
+# shellcheck source=tests/os/phases/api-poll.sh
+source "$SCRIPT_DIR/phases/api-poll.sh" || exit $?
 # shellcheck source=tests/os/phases/monerod-powercut.sh
 source "$SCRIPT_DIR/phases/monerod-powercut.sh" || exit $?
 # shellcheck source=tests/os/phases/recovery.sh
@@ -342,6 +353,7 @@ tor-heal-exhausted) _run_phase tor-heal-exhausted phase_tor_heal_exhausted ;;
 tor-heal-dropcells) _run_phase tor-heal-dropcells phase_tor_heal_dropcells ;;
 p2pool-heal) _run_phase p2pool-heal phase_p2pool_heal ;;
 monerod-redial) _run_phase monerod-redial phase_monerod_redial ;;
+api-poll) _run_phase api-poll phase_api_poll ;;
 monerod-powercut) _run_phase monerod-powercut phase_monerod_powercut ;;
 all)
     _run_phase boot phase_boot

@@ -20,13 +20,39 @@ fi
 mkdir -p "$SANDBOX/deployroot/pithead-v9.9.9" "$SANDBOX/deployroot/pithead-v9.9.10"
 run_sourced "$SANDBOX/deployroot/pithead-v9.9.9" update_current_symlink >/dev/null 2>&1
 assert_eq "current -> pithead-v9.9.9 after first run" "$(readlink "$SANDBOX/deployroot/current")" "pithead-v9.9.9"
-# Re-pointing: a later version dir takes over the same symlink (ln -sfn, no stale nesting).
+wallet_ref="ghcr.io/tari-project/minotari_console_wallet"
+echo "$wallet_ref:v6.3.0-mainnet@sha256:f7ed" >"$SANDBOX/deployroot/.tari-wallet-db-image"
+printf '    image: %s\n' "$wallet_ref:v6.0.1-pre.0-mainnet@sha256:6f1f" >"$SANDBOX/deployroot/pithead-v9.9.9/docker-compose.yml"
+printf '    image: %s\n' "$wallet_ref:v6.3.0-mainnet@sha256:f7ed" >"$SANDBOX/deployroot/pithead-v9.9.10/docker-compose.yml"
+run_sourced "$SANDBOX/deployroot/pithead-v9.9.9" update_current_symlink >/dev/null 2>&1
+if [ -e "$SANDBOX/deployroot/.tari-wallet-db-image" ]; then
+    ok "a release with an older wallet keeps the record of the newer one (#2919)"
+else
+    bad "a release with an older wallet keeps the record of the newer one (#2919)" "the record is gone"
+fi
 run_sourced "$SANDBOX/deployroot/pithead-v9.9.10" update_current_symlink >/dev/null 2>&1
 assert_eq "current re-pointed to pithead-v9.9.10" "$(readlink "$SANDBOX/deployroot/current")" "pithead-v9.9.10"
-# Idempotent re-run keeps it.
+if [ -e "$SANDBOX/deployroot/.tari-wallet-db-image" ]; then
+    bad "a finished upgrade drops the record of the wallet database's version (#2919)" "the record is still there"
+else
+    ok "a finished upgrade drops the record of the wallet database's version (#2919)"
+fi
+echo "$wallet_ref:v6.3.0-mainnet@sha256:f7ed" >"$SANDBOX/deployroot/.tari-wallet-db-image"
+(
+    cd "$SANDBOX/deployroot/pithead-v9.9.9" || exit
+    # shellcheck disable=SC1090
+    source "$STACK"
+    docker() { :; }
+    remove_tari_wallet_volumes
+)
+if [ -e "$SANDBOX/deployroot/.tari-wallet-db-image" ]; then
+    bad "removing the wallet volume drops the record with it (#2919)" "the record is still there"
+else
+    ok "removing the wallet volume drops the record with it (#2919)"
+fi
+unset wallet_ref
 run_sourced "$SANDBOX/deployroot/pithead-v9.9.10" update_current_symlink >/dev/null 2>&1
 assert_eq "current unchanged on re-run" "$(readlink "$SANDBOX/deployroot/current")" "pithead-v9.9.10"
-# `current` existing as a REAL directory is never clobbered (ln -sfn would nest a link inside it).
 mkdir -p "$SANDBOX/dirroot/pithead-v1.2.3" "$SANDBOX/dirroot/current"
 out="$(run_sourced "$SANDBOX/dirroot/pithead-v1.2.3" update_current_symlink 2>&1)"
 rc=$?

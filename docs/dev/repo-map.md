@@ -293,7 +293,7 @@ Keep local code out of `vendor/`.
 | `tests/integration/payout-pairs/` | Isolated live apply, wallet services and dashboard. The Docker API guard limits fixture apply to its private storage and Compose project. The initial env carries only the synced nodes’ provisioning identities, leaving runtime state and wallet passwords to the fixture’s actual apply. Image lookup loads all source profiles so the wallet’s node dependency is present, and refuses a failed Compose model before pulling. `test-payout-pair-preparation.py` covers preparation and env isolation without creating containers. The model transform accepts environment lists and mappings while preserving unexpanded values; `test-payout-pair-model.py` checks both forms and the isolation contract. Apply uses the caller’s uid/gid so its owner-only files remain readable; successful cleanup exposes only the private scratch tree to a restricted removal container. Wallet identity checks follow a bounded readiness poll that requires fresh direct health and height checks even when dashboard cards still show cached success; `test-payout-pair-runtime.py` covers startup retries, deadline failures and invocation ordering. The fixture carries no dashboard login and an inert `caddy` stub, so apply’s real Caddy restart has a target without a proxy; the guard prints the rule behind any denial (never the request body) into the apply log. |
 | `tests/integration/selftest/` | Harness logic and bounded local transport fixtures; `selftest-wizard-defaults.sh` runs the real CLI wizard with the runner baseline contract and stubbed deployment I/O. `make test-integration-selftest` also checks appliance module loading. Systemd uninstall inventory and fixture failure paths run in `selftest-uninstall-systemd.sh`; `tests/integration/lib/run-uninstall-systemd.sh` arms and verifies the live lifecycle regression. |
 | `tests/integration/tools/` | Explicitly invoked chain preparation and test-host inspection tools. `doctor-tip-time.sh` runs both doctor formats against the live stack with a zero-timestamp RPC response during the check phase. |
-| `tests/integration/mergemine/` | Tari validator fixture and recording Tari node for the `--mergemine-submit` leg (#2586); LocalNet read-back probe for the `--mergemine-localnet` leg (#2589). Test-only, built on the bench. The Rust builder stays on 1.90.0, the toolchain Tari v6.0.0's own `tarilabs.Dockerfile` builds with, so Dependabot ignores `rust` in this directory. |
+| `tests/integration/mergemine/` | Tari validator fixture and recording Tari node for the `--mergemine-submit` leg (#2586); LocalNet read-back probe for the `--mergemine-localnet` leg (#2589). Test-only, built on the bench. The `probe` target holds only Python and grpcio; the default target compiles the fixture as an extra member of Tari's otherwise unmodified workspace at the pinned commit. The Rust builder stays on 1.90.0, the toolchain Tari v6.0.0's own `tarilabs.Dockerfile` builds with, so Dependabot ignores `rust` in this directory. |
 | `tests/integration/fakes/`, `mini-stack/` | Fake-daemon contracts and containerized end-to-end checks. `fakes/test_masked_config_read.py` exercises raw host config through the CLI renderer and dashboard reader. |
 | `tests/os/lib/`, `phases/` | Shared appliance harness functions and ordered boot/install/update/fault phases. `rig-config-meta-wait.sh` waits for refreshed provenance before the rig reboot comparison; `selftest-rig-config-meta-wait.sh` covers stale, absent and invalid feeds without a guest. |
 | `tests/os/appliance-*-leg.sh` | Self-contained assertion legs the phases call (hostname, diagnostics, config approval, Tor-egress enforcement, post-commit chain fault). Monero RPC visibility uses `monero-quadlet-proof.sh` during provision, with isolated fixture resource rewrites in `monero-quadlet-unit.awk` and wrapper regressions in `selftest-monero-rpc.sh`. The installer restore uses `restore-live-state-verdict.sh` for the configured-wallet comparison and bounded P2Pool startup window, with controller restoration and crash cases checked by `selftest-restore-p2pool-startup.sh`. The post-commit fault leg uses `chain-fault-timing.sh` to read the live dashboard debounce and prove the before/after window; `selftest-chain-fault-timing.sh` covers its deadlines and negative controls. The XvB stubbed polling fixtures share `tests/os/xvb-selftest-clock.sh`; `tests/os/selftest-xvb-poll-clock.sh` checks independence from host scheduling. Other legs carry a `--self-test` driven from tier 1 by `tests/stack/test-harness-tooling.sh` or `tests/os/selftest-row-payloads.sh`, so its logic is provable without a KVM. |
@@ -451,11 +451,16 @@ cuts a live P2Pool's peers.
 `tests/os/netwatch-window.sh` wraps the battery's passive netwatch capture windows (#4196) around first boot
 and reboot, the update cycle, one hour of mining per role and both set-up-again legs; the recorder runs on
 the KVM host at the virbr0 vantage and the `tests/netwatch/` classifier's verdict lands as a non-required
-row, so a silent or dead capture reads as a failure without ever gating a phase. A phase that returns
+row, so a silent or dead capture reads as a failure without ever gating a phase. A window with an
+unexpected flow also prints one line per flow that survives the bench log's address redaction, with
+`dst-host: www.debian.org` on a flow to one of that name's IPv4 addresses as the KVM host resolves it,
+and one line counting the guest setup journals' `htpdate` time sets, which attributes no flow. A failed name lookup or journal read is printed as such. A phase that returns
 before its window closes leaves nothing running: the run's `cleanup` calls `netwatch_window_abort`, which
 tears the recorder container down and prints a red row for the unclosed window.
 The opt-in KVM `monerod-redial` phase streams `monerod-redial-guest.sh` into a guest to prove the dashboard's
 monerod re-dial after a Tor restart, the peerless restart, its cooldown and daily cap through the appliance control path.
+The opt-in KVM `api-poll` phase streams `api-poll-guest.sh` into a guest to compare one hour of Podman API
+journal lines without and with the shared container snapshot, and to name the clients by stopping them (#4887).
 The opt-in KVM `monerod-powercut` phase (`phases/monerod-powercut.sh`, verdicts in `monerod-powercut-verdict.sh`) cuts a
 provisioned guest's power without a flush at timed offsets from monerod's start, to reproduce #2773.
 The restrictive-checkout image probe is `tests/stack/standalone/test_image_permissions.sh`,
@@ -476,6 +481,22 @@ The uplink network file in `os/rootfs/Dockerfile` takes DHCP over IPv4 only and 
 config, so the wired file stays DHCP on any `en*` or `eth*` link, without router-advertised or DHCPv6 addresses, DNS or NTP.
 Use `scripts/sanitize-test-log.sh` for bounded build and serial-log excerpts, as
 described in the [AI workflow](ai-workflow.md).
+
+The hardening onion checks live in `tests/integration/lib/run-hardening.sh` and use
+`run-onion-targets.sh` for independent clients. `hardening-onion-state.sh` and
+`hardening_onion_state.py` protect recovery copies under `backups/` and restore the environment
+and hidden-service identity, leaving the CLI's recreate marker so the restore apply recreates
+diverged services. The safety EXIT hook also restores an interrupted phase, and finishes a
+restore that was itself interrupted. The snapshot arms that hook unless the run already armed it.
+`arm_safety_abort_restore` leaves an installed hook and the handler it displaced as they are, so a
+hardening phase after a green `rotate-secrets` phase re-arms the safety restore and still runs one
+hook at exit. `restore_run_baseline` in `run-safety.sh` finishes a failed phase restore before the
+run-level restore.
+`selftest-hardening-onion.sh` runs the Docker-free checker on the fake box in
+`hardening_onion_fixture.py`, state failure controls, the checker's scope checks, the
+interrupted-restore check and the EXIT hook arming checks;
+`selftest-hardening-control-units.sh` covers isolated control-unit ownership.
+`selftest-onion-probe-stage.sh` covers categorical external-probe diagnostics and stage reset.
 
 The lifecycle phase uses `tests/integration/lib/run-lifecycle-tls.sh` to compare Caddy's
 served leaf, canonical SANs, public key and a local digest of its stored private keys
@@ -527,6 +548,8 @@ proves matching keys, derivation, selection and checked legacy adoption. The Tar
 `build/tari-wallet/legacy-address.sh` reads the pinned wallet's address RPC from a private database
 copy. The isolated `tests/integration/payout-pairs/run.sh` fixture exercises matching adoption and
 an upgrade with a changed pair without changing the mining stack's payout configuration.
+Code that expands a view key, including a loop over every `.env` value, turns xtrace off first so
+that `bash -x` output does not contain view keys; other credentials can still appear in a trace.
 
 The setup wizards share host disk budgets through `lib/pithead/11b-wizard-disk-budget.sh`;
 the appliance publishes them beside the disk inventory for both submission paths.
