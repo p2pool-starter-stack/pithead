@@ -13,14 +13,15 @@ firstboot_wizard() {
         --cli) setup && return ;;
         --restore-pending)
             record_machine_role "$(machine_role_from_config "$PWD/config.json")"
-            (setup) || {
-                setup_rc=$?
+            setup_rc=0
+            (setup) || setup_rc=$?
+            if [ "$setup_rc" != 0 ] && [ "$setup_rc" != "${PITHEAD_EX_REGISTRY_UNREACHABLE:-76}" ]; then
                 wizard_keep_failed_config || true
                 return "$setup_rc"
-            }
+            fi
             control_consume_provisioning_marker "$PRESEED_DIR/pithead-setup-wizard" ||
                 warn "Provisioning succeeded, but its setup-wizard history marker could not be recorded; it was kept for retry."
-            return
+            return "$setup_rc"
             ;;
         *) error "Unknown option for firstboot-wizard: $arg. Run '$0 help'." ;;
         esac
