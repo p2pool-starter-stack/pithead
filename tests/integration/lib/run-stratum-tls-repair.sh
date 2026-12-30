@@ -4,7 +4,7 @@
 _tls_repair_fp() {
     local src
     if [ "$1" = served ]; then
-        src="openssl s_client -connect 127.0.0.1:$2 </dev/null 2>/dev/null | openssl x509"
+        src="timeout 10 openssl s_client -connect 127.0.0.1:$2 </dev/null 2>/dev/null | openssl x509"
     else
         src="openssl x509 -in $(quote_arg "$2/cert.pem")"
     fi
@@ -57,7 +57,7 @@ run_stratum_tls_repair() {
     push_config "$(printf '%s' "$BASELINE_CONFIG" | jq '.p2pool.stratum_tls=true')"
     pithead apply -y >"$OUT_DIR/stratum-tls-repair.enable.log" 2>&1 || true
     wait_status_ok 180 || true
-    _tls_repair_wait "openssl s_client -connect 127.0.0.1:$port </dev/null 2>/dev/null | openssl x509 -noout" || true
+    _tls_repair_wait "timeout 10 openssl s_client -connect 127.0.0.1:$port </dev/null 2>/dev/null | openssl x509 -noout" || true
     f1="$(_tls_repair_fp served "$port")"
     assert_ne "stratum TLS on: the proxy completes a TLS handshake (#261)" "$f1" ""
     assert_eq "stratum TLS on: the proxy serves the certificate on disk (#261)" "$f1" "$(_tls_repair_fp disk "$dir")"
@@ -78,7 +78,7 @@ run_stratum_tls_repair() {
     s1="$(_tls_repair_started)"
     pithead apply -y >"$log" 2>&1 || true
     wait_status_ok 180 || true
-    _tls_repair_wait "openssl s_client -connect 127.0.0.1:$port </dev/null 2>/dev/null | openssl x509 -noout" || true
+    _tls_repair_wait "timeout 10 openssl s_client -connect 127.0.0.1:$port </dev/null 2>/dev/null | openssl x509 -noout" || true
     s2="$(_tls_repair_started)"
     f2="$(_tls_repair_fp served "$port")"
     disk="$(_tls_repair_fp disk "$dir")"

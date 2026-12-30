@@ -18,7 +18,6 @@ expect() {
 }
 
 mkdir -p "$T/bin"
-# The fake root sees $BOX/root/... where the harness user only has $BOX/closed/...
 cat >"$T/bin/sudo" <<'EOF'
 #!/usr/bin/env bash
 [ "$1" != -n ] || shift
@@ -31,7 +30,13 @@ cat >"$T/bin/docker" <<'EOF'
 EOF
 cat >"$T/bin/openssl" <<'EOF'
 #!/usr/bin/env bash
+[ "$1" != s_client ] || echo "${BOUNDED:-unbounded}" >>"$BOX/handshakes"
 exit 1
+EOF
+cat >"$T/bin/timeout" <<'EOF'
+#!/usr/bin/env bash
+shift
+BOUNDED=bounded exec "$@"
 EOF
 cat >"$T/bin/rm" <<'EOF'
 #!/usr/bin/env bash
@@ -48,7 +53,7 @@ it_skip_phase() { skips=$((skips + 1)); }
 it_log() { :; }
 it_step() { :; }
 wait_status_ok() { :; }
-_tls_repair_wait() { :; }
+_tls_repair_wait() { rx "$1" >/dev/null 2>&1; }
 service_state() { echo "running healthy"; }
 svc_state_of() { echo "${1%% *}"; }
 env_on_box() { [ "$1" = PROXY_TLS_DIR ] && echo "$TLS_DIR"; }
@@ -60,9 +65,9 @@ pithead() {
     jq -r '.p2pool.stratum_tls // false' "$BOX/config.json" >"$BOX/running-tls"
     [ "$(cat "$BOX/running-tls")" != true ] || touch "$TLS_DIR/cert.pem" "$TLS_DIR/key.pem"
 }
-run_phase() { # <box> <tls dir inside the box>
+run_phase() {
     export BOX="$T/$1"
-    TLS_DIR="$BOX/$2" OUT_DIR="$BOX/out" fails="" passes="" skips=0 applies=0
+    TLS_DIR="${2:+$BOX/$2}" OUT_DIR="$BOX/out" fails="" passes="" skips=0 applies=0
     mkdir -p "$BOX/out" "$BOX/tls" "$BOX/root/tls"
     # shellcheck disable=SC2034
     IT_MODE=local IT_REMOTE_DIR="$BOX" BASELINE_CONFIG='{"p2pool":{}}'
@@ -89,10 +94,14 @@ expect "a failed read: the phase fails before any apply" "0 0 $unanswered" "$ski
 expect "a failed read: the pair is kept" yes "$([ -e "$BOX/tls/key.pem" ] && echo yes || echo no)"
 eval "$(declare -f real_rx | sed '1s/real_rx/rx/')"
 
+run_phase no-dir ""
+expect "an empty folder setting: the phase fails before any apply" "0 0 $unanswered" "$skips $applies $fails"
+
 run_phase restored tls
 expect "no pair: the phase applies three times" 3 "$applies"
 expect "no pair: the restore row passes" yes "$([[ "$passes|" == *"|$restored|"* ]] && echo yes || echo no)"
 expect "no pair: the created pair is gone" "" "$(ls "$BOX/tls")"
+expect "every handshake probe has a time limit" bounded "$(sort -u "$BOX/handshakes")"
 FAIL_APPLY=3 run_phase restore-failed tls
 expect "a failed restore apply: the restore row fails" yes "$([[ "$fails|" == *"|$restored|"* ]] && echo yes || echo no)"
 RM_WORKS=0 run_phase pair-left tls
