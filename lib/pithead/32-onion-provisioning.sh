@@ -36,8 +36,7 @@ provision_tor() {
     provision_dashboard_onion # #343: reads the dashboard onion too, but only when it's enabled
 }
 
-# A retained hostname must be valid before it can replace a cached address.
-retained_node_onion() { # <monero|tari>
+retained_node_onion()
     local path="${TOR_DATA_DIR:-}/$1/hostname" onion
     [ -n "${TOR_DATA_DIR:-}" ] || return 1
     if [ -r "$path" ]; then
@@ -49,7 +48,6 @@ retained_node_onion() { # <monero|tari>
     printf '%s' "$onion"
 }
 
-# Nodes must receive the retained identity before their configs are rendered.
 provision_node_onions() {
     local want_monero=false want_tari=false changed=false retained
     if [ "${MONERO_MODE:-}" == "local" ] && ! onion_missing "${MONERO_ONION:-}"; then
