@@ -95,23 +95,30 @@ boot_up_failed() { # <exit status of ./pithead up>
     fail_boot "the stack could not be brought up"
 }
 
-# The dashboard's own site address, read from the .env this boot has just rendered (#1140).
-#
-# This probe used to dial https://localhost/, and said in a comment that localhost is a listed site
-# so the answer traverses the real dashboard vhost. That is only true while `dashboard.host` is
-# UNSET: generate_caddyfile adds localhost to the site list inside `is_appliance && [ -z
-# "$DASHBOARD_HOST" ]`. Pin the host — a documented, supported choice — and localhost drops out, the
-# probe reaches Caddy's EMPTY DEFAULT VHOST, and that answers 200 with no body. On the gate that
-# decides whether an A/B update lives, "Caddy is running" was passing as "the dashboard serves".
-#
-# HOST_IP is the value the render itself uses as the first site address, so reading it here means
-# the probe and the site list cannot disagree — one rule, not a second copy of the expansion logic.
-# Falls back to localhost rather than to nothing: an unreadable .env must not turn this gate into a
-# permanent RED, which after #1065 reboots a healthy box.
-gate_env_val() { # <key> — last assignment of KEY in ./.env, empty when absent
+PITHEAD_EX_REGISTRY_UNREACHABLE=76 BOOT_NETWORK_PAUSE=${PITHEAD_BOOT_NETWORK_PAUSE:-30}
+boot_console() {
+    local console
+    echo "$1"
+    for console in ${PITHEAD_BOOT_CONSOLES:-/dev/tty1 /dev/ttyS0}; do
+        [ -w "$console" ] && { printf '%s\n' "$1" >"$console"; } 2>/dev/null || true
+    done
+}
+boot_up_once() { if [ "$hold_chain" = 1 ]; then PITHEAD_HOLD_CHAIN=1 ./pithead up; else ./pithead up; fi; }
+boot_up_with_network_retry() {
+    local try=1 rc
+    while true; do
+        if boot_up_once; then return 0; else rc=$?; fi
+        [ "$rc" = "$PITHEAD_EX_REGISTRY_UNREACHABLE" ] || return "$rc"
+        boot_console "pithead-boot: waiting for the network — the release registry could not be reached (try $try). This is not a failed start; retrying in ${BOOT_NETWORK_PAUSE}s."
+        ${PITHEAD_BOOT_NETWORK_SLEEP:-sleep} "$BOOT_NETWORK_PAUSE"
+        try=$((try + 1))
+    done
+}
+
+gate_env_val() {
     sed -n "s/^$1=//p" .env 2>/dev/null | tail -n 1
 }
-gate_url() { # -> scheme://host:port/ for the dashboard's own site
+gate_url() {
     local host port scheme
     host=$(gate_env_val HOST_IP)
     [ -n "$host" ] || host=localhost
@@ -316,7 +323,8 @@ os_update_verifying_state
 ./pithead load-images
 [ ! -f .restore-incomplete ] || fail_boot "the carried restore is incomplete; run the installer restore again"
 if [ -f .restore-pending ]; then
-    ./pithead firstboot-wizard --restore-pending </dev/null || fail_boot "the carried restore could not finish setup"
+    ./pithead firstboot-wizard --restore-pending </dev/null ||
+        [ "$?" = "$PITHEAD_EX_REGISTRY_UNREACHABLE" ] || fail_boot "the carried restore could not finish setup"
     rm -f .restore-pending || fail_boot "the carried restore marker could not be cleared"
 fi
 
@@ -328,11 +336,7 @@ rendered_addresses=$(boot_addresses)
 record_boot_addresses "$rendered_addresses"
 boot_remote_node_notice
 schema_hold_arm || fail_boot "the dashboard schema hold marker could not be written"
-if [ "$hold_chain" = 1 ]; then
-    PITHEAD_HOLD_CHAIN=1 ./pithead up || boot_up_failed $?
-else
-    ./pithead up || boot_up_failed $?
-fi
+boot_up_with_network_retry || boot_up_failed $?
 
 IFS='|' read -r gate_scheme gate_host gate_port <<<"$(gate_url)"
 gate_target=$(gate_target_url "$gate_scheme" "$gate_host" "$gate_port")
@@ -380,10 +384,7 @@ for gate_attempt in $(seq 90); do
     fi
     if ((gate_attempt % 6 == 0)); then
         gate_progress="pithead-boot: Pithead is still starting ($(((SECONDS - gate_wait_started + 59) / 60)) of about 16 minutes). Leave it powered on: if an update never becomes healthy, the machine goes back to the previous version by itself."
-        echo "$gate_progress"
-        for gate_console in /dev/tty1 /dev/ttyS0; do
-            [ -w "$gate_console" ] && { printf '%s\n' "$gate_progress" >"$gate_console"; } 2>/dev/null || true
-        done
+        boot_console "$gate_progress"
     fi
     sleep 10
 done
