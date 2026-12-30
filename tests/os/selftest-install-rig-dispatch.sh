@@ -48,6 +48,7 @@ sleep() { exit 73; }
 firstboot_consume_restore() { return 2; }
 firstboot_consume_spool() { exit 72; }
 rig_coordinator_ip() { printf 192.0.2.1; }
+rig_adopt_released_token() { return 0; }
 rig_access_token() {
     jq '.access_token = "0123456789abcdef0123456789abcdef"' rig.json >token.json
     mv token.json rig.json
