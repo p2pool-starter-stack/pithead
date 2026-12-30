@@ -31,7 +31,7 @@ firstboot_wizard() {
             install_file "$PRESEED_DIR/pithead-rig.json" "$PWD/rig.json" 2>/dev/null; then
             record_machine_role rig
             hugepages_apply_role rig
-            scrub_staged_rig consumed # spent, and it may hold a stratum password
+            scrub_staged_rig consumed
             _console "This machine is now a RigForge rig ($(jq -r '.worker // "unnamed"' "$PWD/rig.json" 2>/dev/null))."
         else
             warn "The staged rig settings at $PRESEED_DIR/pithead-rig.json are unusable — opening the setup page."
@@ -219,12 +219,10 @@ firstboot_wizard() {
                     wizard_install_finish "$engine" "$spool" "Installation complete — switching off now." "It will come up as the rig you just confirmed."
                     return
                 fi
-                # Run from this medium — or an installed machine choosing the rig role: the
-                # answers stay on THIS machine's /data and the marker closes the wizard window.
                 record_machine_role rig
                 hugepages_apply_role rig
                 wizard_spool_publish "$spool" applied true
-                sleep 8 # long enough for the page's poll to show the saved state
+                sleep 8
                 "$engine" rm -f pithead-wizard >/dev/null 2>&1 || true
                 wizard_clear_submission_transaction "$spool" || return 1
                 _console "Rig settings saved: $rig_worker -> stratum+tcp://$rig_pool."
@@ -374,7 +372,6 @@ firstboot_wizard() {
                     wizard_install_finish "$engine" "$spool" "Installation complete — switching off now." "It will provision itself with the configuration you just confirmed."
                     return
                 fi
-                # Installed machine: its accepted role lands here, not on the installer path.
                 record_machine_role "$(machine_role_from_config "$PWD/config.json")"
                 hugepages_apply_role "$(machine_role_from_config "$PWD/config.json")"
                 sleep 2
