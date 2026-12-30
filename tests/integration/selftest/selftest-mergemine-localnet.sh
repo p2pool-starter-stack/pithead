@@ -106,6 +106,15 @@ check "remote Monero skips the phase" "$IT_SKIPPED_PHASES/$IT_FAIL" 1/0
 check "remote Monero builds nothing" "$(grep -c 'docker build' "$RX_LOG")" 0
 STUB_MONEROD=198.51.100.26
 
+echo "== a pin without its archive hash: one failure, nothing built =="
+reset
+BASELINE_CONFIG='{"monero":{"wallet_address":"4xyz"},"tari":{"wallet_address":"12abc"}}'
+printf 'FROM scratch\nARG P2POOL_VERSION=v0.1\n' >"$TARGET/build/p2pool/Dockerfile"
+run_mergemine_localnet >/dev/null 2>&1
+printf 'FROM scratch\nARG P2POOL_VERSION=v0.1\nARG P2POOL_HASH=feed\n' >"$TARGET/build/p2pool/Dockerfile"
+check "half a pin fails the phase once" "$IT_FAIL" 1
+check "half a pin builds nothing" "$(grep -c 'docker build' "$RX_LOG")" 0
+
 echo "== node never answers: fails, P2Pool never starts, everything cleaned up =="
 reset
 STUB_NODE_UP=0

@@ -64,7 +64,10 @@ run_mergemine_localnet() {
     fi
 
     _mml_cleanup 0
-    pin="$(_mm_p2pool_pin)"
+    pin="$(_mm_p2pool_pin)" || {
+        it_fail "mergemine-localnet: build/p2pool/Dockerfile names P2Pool's version and archive hash" "one of the two is missing or the file cannot be read"
+        return 0
+    }
     it_log "building the LocalNet probe and P2Pool ${pin% *}; pulling Tari's testnet-target image"
     if ! rx "docker build --target probe -t itest-mm-probe tests/integration/mergemine" >"$OUT_DIR/mergemine-localnet-build.log" 2>&1 ||
         ! rx "docker build -t itest-mm-p2pool build/p2pool" >>"$OUT_DIR/mergemine-localnet-build.log" 2>&1 ||
