@@ -26,6 +26,21 @@ remote_candidate_refs="$(candidate_refs_for_running_set "$(first_party_running_s
 [ "$(printf '%s\n' "$remote_candidate_refs" | cut -d' ' -f1 | tr '\n' ' ')" = "tor p2pool xmrig-proxy dashboard " ]
 pinned_refs_valid "$remote_candidate_refs" "$(first_party_running_services)"
 
+echo "== the candidate's caddy and socket proxies are verified, an older baseline's are not required =="
+hex() { printf "$1%.0s" {1..64}; }
+UPGRADE_CANDIDATE_ALL_REFS+=$'\n'"caddy registry.test/pithead-caddy:v2@sha256:$(hex 1)
+docker-control registry.test/pithead-socket-proxy:v2@sha256:$(hex 2)
+docker-proxy registry.test/pithead-socket-proxy:v2@sha256:$(hex 2)
+tari ghcr.io/tari-project/minotari_node:v1@sha256:$(hex 3)"
+all_new="tor p2pool xmrig-proxy dashboard caddy docker-control docker-proxy "
+[ "$(candidate_first_party_services | tr '\n' ' ')" = "$all_new" ]
+new_refs="$(candidate_refs_for_running_set "$(candidate_first_party_services)")"
+pinned_refs_valid "$new_refs" "$(candidate_first_party_services)"
+[ "$(first_party_registry "$new_refs")" = registry.test ]
+[ -z "$(first_party_ref_shapes "$new_refs")" ]
+! first_party_registry "caddy registry.test/caddy:v2@sha256:$(hex 1)" >/dev/null || exit 1
+[ "$(revised_service_set $'tor r\ndashboard r' | tr '\n' ' ')" = "caddy dashboard docker-control docker-proxy tor " ]
+
 td="$(mktemp -d)"
 trap 'rm -rf "$td"' EXIT
 UPGRADE_IMAGE_TRUSTED_KEY="$td/image.pub"

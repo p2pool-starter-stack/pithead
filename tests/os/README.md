@@ -187,7 +187,7 @@ It needs a Linux host with KVM, libvirt and qemu, and root (the bench, not CI):
 
 ```bash
 sudo cp /root/.ssh/pithead-os-test.pub /tmp/pithead-os-test.pub
-# Publish the five first-party images under the tag the appliance will ask for, then point the
+# Publish the seven first-party images under the tag the appliance will ask for, then point the
 # build at that registry. PITHEAD_REGISTRY_CA is needed only when the registry is TLS; it is baked
 # for both Podman pulls and the containerized Cosign verification.
 PITHEAD_REGISTRY=<host:port> PITHEAD_REGISTRY_CA=<ca.crt> PITHEAD_REGISTRY_COSIGN_PUB=<cosign.pub> \
@@ -206,7 +206,7 @@ other service is a PULL of `pithead-<service>:v$(cat VERSION)` — tags that exi
 until that version ships. Without the override the appliance provisions, publishes its dashboard
 credentials, and then runs ZERO containers; the legs that wait for a stack each take up to 25
 minutes to report it, and nothing in the battery's own output says the image was built wrong
-(#2043). `build-image.sh` now resolves those five refs up front and refuses a bench build that
+(#2043). `build-image.sh` now resolves those seven refs up front and refuses a bench build that
 cannot pull them, so this is a fast error rather than a slow mystery — and
 `tests/os/zero-container-evidence.sh` dumps the guest's image lists at every such leg, where
 `comm -23 want have` separates a missing ref from a refusal with every ref present.
@@ -811,7 +811,7 @@ preparation, retained retry configuration and installer behavior without a guest
 `tests/os/verify-image.sh` is the cheapest gate and runs without KVM — it mounts a built image
 read-only and checks that no test material shipped, that every baked fix is in the artifact, and
 that the boot path's files sit where the firmware and GRUB will look. It compares the shipped
-compose with its stamped source after removing only the five first-party digest pins.
+compose with its stamped source after removing only the seven first-party digest pins.
 
 ```bash
 sudo tests/os/verify-image.sh os/rauc/build/system.img          # release: test artifacts REFUSED

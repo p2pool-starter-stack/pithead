@@ -378,12 +378,13 @@ parse_and_validate_config() {
             if [ "$dash_pw_bytes" -gt 72 ]; then
                 error "dashboard.auth.password is $dash_pw_bytes bytes; the dashboard login hash accepts at most 72 bytes. Shorten it — a non-ASCII character costs two to four bytes."
             fi
-            DASHBOARD_AUTH_HASH_B64=$(caddy_hash_password_b64 "$dash_pw") ||
-                error "Could not hash dashboard.auth.password (is Docker running and the Caddy image pulled? Run '$0 setup' first)."
+            if [ "$PITHEAD_DRY_RUN" -eq 1 ]; then
+                DASHBOARD_AUTH_HASH_B64="dry-run"
+            else
+                DASHBOARD_AUTH_HASH_B64=$(caddy_hash_password_b64 "$dash_pw") ||
+                    error "Could not hash dashboard.auth.password: Docker must be running, and the Caddy image must build (source checkout) or be digest-pinned and verify (release install)."
+            fi
         fi
-        # basic_auth credentials are only safe over TLS; warn (don't fail) on plain HTTP. This is
-        # about the LAN vhost — the onion vhost (#343) serves plain HTTP by design (Tor is the
-        # transport), so it is exempt and does not trip this.
         if [ "$DASHBOARD_SECURE" != "true" ] && [ "$(config_bool '.dashboard.onion.enabled' false)" != "true" ]; then
             warn "dashboard.auth is set but dashboard.secure is false — login credentials would travel over plain HTTP. Set dashboard.secure: true for HTTPS."
         fi

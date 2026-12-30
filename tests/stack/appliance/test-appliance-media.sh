@@ -36,9 +36,8 @@ EOF
 printf '#!/usr/bin/env bash\nexit 0\n' >"$MC/bin/umount"
 chmod +x "$MC/bin/lsblk" "$MC/bin/mount" "$MC/bin/umount"
 
-# Keep password hashing on the docker stub with a caddy-pinned Compose fixture; no real engine runs.
 make_stubs "$MC/bin"
-printf 'image: caddy:0.0.0@sha256:0000000000000000000000000000000000000000000000000000000000000000\n' >"$MC/docker-compose.yml"
+printf 'image: ghcr.io/p2pool-starter-stack/pithead-caddy:v0@sha256:0000000000000000000000000000000000000000000000000000000000000000\n' >"$MC/docker-compose.yml"
 
 printf 'sda\tdisk\t0\t\nsda1\tpart\t0\text4\nsdb\tdisk\t1\t\nsdb1\tpart\t1\tvfat\n' >"$MC/lsblk-out"
 

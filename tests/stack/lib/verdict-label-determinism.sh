@@ -115,6 +115,7 @@ test-appliance-boot-labels.sh|medium
 test-appliance-boot-labels.sh|row
 test-appliance-boot-labels.sh|tran
 test-appliance-boot.sh|ph
+test-appliance-build-compose-source.sh|rp_missing
 test-appliance-hostname.sh|mode
 test-appliance-hostname.sh|op
 test-appliance-identity-boot.sh|cli_pages
@@ -170,8 +171,10 @@ test-payout-wallet-pairs.sh|signal
 test-payout-wallet-pairs.sh|state
 test-recovery-address-gates.sh|_rag_v
 test-recovery-address-gates.sh|label
+test-release-rootfs-publish.sh|new_pkg
 test-release-toolchain.sh|rt_flag
 test-release-verify.sh|pin_case
+test-release-verify.sh|second_ref
 test-release.sh|comp
 test-release.sh|pin_rel
 test-release.sh|svc

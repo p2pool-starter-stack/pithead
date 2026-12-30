@@ -34,10 +34,16 @@ hmac_sha256_hex() { # <key> <message>
 
 caddy_hash_password_b64() {
     local pw="$1" img hash digest
-    digest=$(compose_pinned_digest caddy) || digest=""
-    img="${PITHEAD_REGISTRY:-ghcr.io/p2pool-starter-stack}/pithead-caddy:${STACK_VERSION:-dev}${digest:+@$digest}"
+    img="${PITHEAD_REGISTRY:-ghcr.io/p2pool-starter-stack}/pithead-caddy:${STACK_VERSION:-dev}"
     if is_source_checkout; then
-        docker image inspect "$img" >/dev/null 2>&1 || docker compose build caddy >/dev/null 2>&1 || return 1
+        img=$(docker build -q -t "$img" build/caddy 2>/dev/null) && [ -n "$img" ] || return 1
+    else
+        digest=$(compose_pinned_digest caddy) || return 1
+        img="$img@$digest"
+        if [ -f cosign.pub ]; then
+            cosign_available || return 1
+            (verify_release_image caddy) >&2 || return 1
+        fi
     fi
     hash=$(printf '%s\n' "$pw" | docker run --rm -i --log-driver none "$img" caddy hash-password 2>/dev/null) || return 1
     [ -n "$hash" ] || return 1

@@ -4,16 +4,11 @@ set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-# The one place pins are read from. Prints one "image:tag@sha256:digest" per line, sorted unique.
-extract_pins() { # <compose-file>
-    grep -oE 'image: [a-z0-9./_-]+:[A-Za-z0-9._-]+@sha256:[a-f0-9]{64}' "$1" | sed 's/^image: //' | sort -u
+extract_pins() {
+    grep -oE '(^FROM|image:) [a-z0-9./_-]+:[A-Za-z0-9._-]+@sha256:[a-f0-9]{64}' "$1" | sed -E 's/^(FROM|image:) //' | sort -u
 }
 
-# Ask the registry what a tag resolves to RIGHT NOW. Shape-checked before it is trusted anywhere —
-# a registry error page or an empty response must never be compared as if it were a digest. Retried
-# because a registry hiccup must not fake a red; not retried past 3 tries because a hiccup that
-# outlives three tries with a 2s gap is a real outage, and an outage is exactly the UNCHECKED case.
-resolve_digest() { # <tag-ref> -> sha256:<64 hex> on stdout, rc 1 if never resolved to that shape
+resolve_digest() {
     local ref="$1" out attempt sleep_s="${RESOLVE_PINS_RETRY_SLEEP:-2}"
     for attempt in 1 2 3; do
         if out="$(docker buildx imagetools inspect "$ref" --format '{{println .Manifest.Digest}}' 2>/dev/null)"; then
@@ -30,36 +25,33 @@ resolve_digest() { # <tag-ref> -> sha256:<64 hex> on stdout, rc 1 if never resol
     return 1
 }
 
-# Every pin, resolved and verdicted. Prints one line per pin as it goes (so a hang on pin 2 of 4
-# does not hide the first result) and returns non-zero if anything failed OR mismatched.
-run_check() { # <compose-file>
-    local compose_file="$1" pin tagref pinned live failed=0 mismatched=0 seen=0
-    while IFS= read -r pin; do
-        [ -n "$pin" ] || continue
-        seen=$((seen + 1))
-        tagref="${pin%@*}"
-        pinned="${pin##*@}"
-        if ! live="$(resolve_digest "$tagref")"; then
-            printf 'UNCHECKED: %s — the registry lookup for this tag did not return a usable digest after 3 tries. This pin is unverified, not current.\n' "$tagref"
-            failed=$((failed + 1))
-            continue
+run_check() {
+    local file pin tagref pinned live failed=0 mismatched=0 seen
+    for file in "$@"; do
+        seen=0
+        while IFS= read -r pin; do
+            [ -n "$pin" ] || continue
+            seen=$((seen + 1))
+            tagref="${pin%@*}"
+            pinned="${pin##*@}"
+            if ! live="$(resolve_digest "$tagref")"; then
+                printf 'UNCHECKED: %s — the registry lookup for this tag did not return a usable digest after 3 tries. This pin is unverified, not current.\n' "$tagref"
+                failed=$((failed + 1))
+                continue
+            fi
+            if [ "$live" = "$pinned" ]; then
+                printf 'current: %s\n' "$tagref"
+            else
+                printf 'MISMATCH: %s — the registry resolves this tag to %s, %s pins %s. Either a version bump moved the tag and left the digest (the stack still runs the old image), or upstream re-pointed the tag. Fix the pin before cutting.\n' \
+                    "$tagref" "$live" "${file#"$ROOT/"}" "$pinned"
+                mismatched=$((mismatched + 1))
+            fi
+        done < <(extract_pins "$file")
+        if [ "$seen" -eq 0 ]; then
+            printf 'NO PINS FOUND: %s yielded no tag@sha256 image references. The extraction no longer matches the file, so nothing was checked — this is a broken gate, not a clean one.\n' "${file#"$ROOT/"}"
+            return 1
         fi
-        if [ "$live" = "$pinned" ]; then
-            printf 'current: %s\n' "$tagref"
-        else
-            printf 'MISMATCH: %s — the registry resolves this tag to %s, docker-compose.yml pins %s. Either a version bump moved the tag and left the digest (the stack still runs the old image), or upstream re-pointed the tag. Fix the pin before cutting.\n' \
-                "$tagref" "$live" "$pinned"
-            mismatched=$((mismatched + 1))
-        fi
-    done < <(extract_pins "$compose_file")
-    # Zero pins found is a broken extraction, not a clean bill: this file has carried digest pins
-    # since #135, so an empty result means the pattern no longer matches the compose file (or every
-    # pin was deliberately removed — which also deserves a human). Passing here would be the exact
-    # green-while-checking-nothing failure this script exists to kill.
-    if [ "$seen" -eq 0 ]; then
-        printf 'NO PINS FOUND: %s yielded no tag@sha256 image references. The extraction no longer matches the file, so nothing was checked — this is a broken gate, not a clean one.\n' "$compose_file"
-        return 1
-    fi
+    done
     local reported=0
     if [ "${RESOLVE_PINS_MISMATCH_OK:-0}" = 1 ]; then
         reported=$mismatched
@@ -141,6 +133,14 @@ EOF
     st "zero pins found fails loudly, never passes vacuously" "$rc" "1"
     st "the empty extraction is named" "$(printf '%s' "$out" | grep -c 'NO PINS FOUND')" "1"
 
+    printf 'FROM caddy:2.11.4-builder@sha256:%s AS build\nFROM caddy:2.11.4@sha256:%s\n' "$(printf 'a1%.0s' {1..32})" "$(printf 'b2%.0s' {1..32})" >"$fx2"
+    st "both FROM pins of a Dockerfile are extracted" "$(extract_pins "$fx2" | wc -l | tr -d ' ')" "2"
+    docker() { printf 'sha256:c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3\n'; }
+    if out="$(run_check "$fx1" "$fx2" 2>&1)"; then rc=0; else rc=$?; fi
+    st "a moved FROM pin in a second file is caught" "$(printf '%s' "$out" | grep -c '^MISMATCH: caddy:2.11.4')" "3"
+    st "a moved FROM pin fails the check" "$rc" "1"
+    st "the build directories carry the relocated pins" "$(extract_pins "$ROOT/build/caddy/Dockerfile" | wc -l | tr -d ' ')/$(extract_pins "$ROOT/build/socket-proxy/Dockerfile" | wc -l | tr -d ' ')" "2/1"
+
     unset -f docker
 
     if [ "$st_fail" = 0 ]; then
@@ -149,15 +149,16 @@ EOF
     exit "$st_fail"
 fi
 
-# --- the check -------------------------------------------------------------------------------
-compose_file="$ROOT/docker-compose.yml"
-[ -f "$compose_file" ] || {
-    echo "resolve-pins: docker-compose.yml not found at $compose_file" >&2
-    exit 1
-}
+pin_files=("$ROOT/docker-compose.yml" "$ROOT/build/caddy/Dockerfile" "$ROOT/build/socket-proxy/Dockerfile")
+for pin_file in "${pin_files[@]}"; do
+    [ -f "$pin_file" ] || {
+        echo "resolve-pins: ${pin_file#"$ROOT/"} not found at $pin_file" >&2
+        exit 1
+    }
+done
 command -v docker >/dev/null 2>&1 || {
     echo "resolve-pins: docker is required to resolve registry digests." >&2
     exit 1
 }
 
-run_check "$compose_file"
+run_check "${pin_files[@]}"

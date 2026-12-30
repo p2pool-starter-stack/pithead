@@ -66,11 +66,10 @@ drive_restore() { # <healthy: yes|no> [*-fails|archive-missing|verify-fails] -> 
             [ "$1" != restore ] || RESTORED=yes
         }
         wait_status_ok() { [ "$RESTORE_HEALTHY" = yes ] && [ "$RESTORE_CASE:$PUSH_COUNT" != carry-health-fails:3 ]; }
-        # carry-* cases also run the local-node legs, including the #2360 dashboard carry.
         env_on_box() { case "$RESTORE_CASE" in carry-*) printf /data/dashboard ;; esac }
-        has_compose_profile() { case "$RESTORE_CASE" in carry-*) return 0 ;; *) return 1 ;; esac }
+        has_compose_profile() { case "$RESTORE_CASE:$2" in carry-*) return 0 ;; no-local-tari:*) return 1 ;; *:local_tari) return 0 ;; *) return 1 ;; esac }
         wait_for() { :; }
-        assert_rc() { :; }
+        assert_rc() { case "$1" in *"(#2654)") [ "$2" = "$3" ] || it_fail ;; esac }
         dashboard_durable_rows() { [ "$RESTORE_CASE" = carry-rows-unreadable ] || printf 'blocks -'; }
         telemetry_rows_continue() { [ "$RESTORE_CASE" != carry-rows-diverge ]; }
         telemetry_rows_diff() { :; }
@@ -152,9 +151,12 @@ drive_restore() { # <healthy: yes|no> [*-fails|archive-missing|verify-fails] -> 
         rx() {
             case "$1" in
             "test -f dashboard/Dockerfile") [ "${SRC_CHECKOUT:-no}" = yes ] ;;
-            *"config --images") [ "$RESTORE_CASE" != no-proxy-image ] && printf 'ghcr.io/p2pool-starter-stack/pithead-socket-proxy:dev\n' ;;
+            *"config --images") [ "$RESTORE_CASE" != no-proxy-image ] && printf 'ghcr.io/p2pool-starter-stack/pithead-socket-proxy:dev\nghcr.io/tari-project/minotari_node:v1@sha256:x\n' ;;
             *"image inspect --format"*) printf 'sha256:id' ;;
-            "docker image inspect "*) [ "$RESTORE_CASE" != up-fails ] || trace_lifecycle post-up-image-inspect ;;
+            "docker image inspect "*)
+                [ "$RESTORE_CASE" != up-fails ] || trace_lifecycle post-up-image-inspect
+                [ "$RESTORE_CASE" != image-not-fetched ] || return 1
+                ;;
             ls*) [ "$RESTORE_CASE" != archive-missing ] && printf 'backups/pithead-backup-test.tar.gz' ;;
             "rm -rf -- "*) [ "$RESTORE_CASE" != carry-cleanup-fails ] ;;
             esac
@@ -242,6 +244,8 @@ assert_eq "an unreadable pre-move dashboard probe fails lifecycle and skips the 
 assert_eq "a failed dashboard carry cleanup fails lifecycle (#2360)" "$(drive_restore yes carry-cleanup-fails)" "1|1"
 assert_eq "a source checkout's missing-image leg keeps lifecycle passing (#2654)" "$(SRC_CHECKOUT=yes drive_restore yes)" "0|0"
 assert_eq "an unarmed missing-image fixture fails lifecycle (#2654)" "$(SRC_CHECKOUT=yes drive_restore yes no-proxy-image)" "1|1"
+assert_eq "an up that leaves the removed image missing fails lifecycle (#2654)" "$(SRC_CHECKOUT=yes drive_restore yes image-not-fetched)" "1|1"
+assert_eq "a remote Tari node skips the missing-image leg (#2654)" "$(SRC_CHECKOUT=yes drive_restore yes no-local-tari)" "0|0"
 assert_eq "an unhealthy stack after the missing-image up fails lifecycle (#2654)" "$(SRC_CHECKOUT=yes drive_restore no)" "1|2"
 LIFECYCLE_OUT="$(mktemp)"
 LIFECYCLE_TRACE_OUT="$(mktemp)"

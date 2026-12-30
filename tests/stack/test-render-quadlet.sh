@@ -238,6 +238,14 @@ assert_eq "#4252: a bumped compose wallet ref renders unedited" \
 assert_eq "pithead-built services render the registry image, not a compose pin" \
     "$(sed -n 's/^Image=//p' "$QBUMP/caddy.container" "$QBUMP/docker-proxy.container" "$QBUMP/docker-control.container" | sort | tr '\n' ' ')" \
     "ghcr.io/p2pool-starter-stack/pithead-caddy:v1.14.0 ghcr.io/p2pool-starter-stack/pithead-socket-proxy:v1.14.0 ghcr.io/p2pool-starter-stack/pithead-socket-proxy:v1.14.0 "
+QREL="$SANDBOX/quadlet-release-pins-out"
+pinned_compose_fixture "$SANDBOX"
+(QUADLET_COMPOSE_FILE="$SANDBOX/docker-compose.yml" \
+    run_sourced "$SANDBOX" render_quadlet_units "$ROOT/os/quadlet/payout/fixture.env" "$QREL" >/dev/null)
+assert_eq "a release compose renders caddy and both socket proxies with its digests (#2630)" \
+    "$(sed -n 's/^Image=//p' "$QREL/caddy.container" "$QREL/docker-proxy.container" "$QREL/docker-control.container" | sort | tr '\n' ' ')" \
+    "$(printf 'ghcr.io/p2pool-starter-stack/pithead-%s:v1.14.0@sha256:'"$(printf 'c%.0s' {1..64})"' ' caddy socket-proxy socket-proxy)"
+rm -f "$SANDBOX/docker-compose.yml"
 QNOIMG="$SANDBOX/quadlet-compose-no-img-out"
 sed '/^    image: ghcr.io\/tari-project\/minotari_console_wallet:/d' "$ROOT/docker-compose.yml" >"$SANDBOX/compose-noimg.yml"
 assert_eq "#4252 arming: the compose copy really lost the wallet image line" \

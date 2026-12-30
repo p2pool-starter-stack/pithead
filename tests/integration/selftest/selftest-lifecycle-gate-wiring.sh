@@ -35,12 +35,15 @@ rx() {
             'source-image: guarded recreate matches declared image and Compose owner' \
             'source-image: original image restored'
         ;;
-    'docker compose config --images') echo fixture-pithead-socket-proxy ;;
+    'docker compose config --images') echo fixture-minotari_node ;;
     'docker image inspect --format '*) echo fixture-image ;;
     *) return 0 ;;
     esac
 }
 quote_arg() { printf "'%s'" "$1"; }
+env_on_box() { printf local_tari; }
+has_compose_profile() { [ "$2" = local_tari ]; }
+it_skip_leg() { :; }
 redact() { cat; }
 it_step() { :; }
 it_log() { :; }

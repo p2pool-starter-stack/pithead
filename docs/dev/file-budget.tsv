@@ -47,7 +47,7 @@ lib/pithead/12-firstboot-wizard.sh	426
 lib/pithead/21-doctor-stack-checks.sh	413
 lib/pithead/28-parse-and-validate-config.sh	464
 lib/pithead/33-render-env.sh	479
-lib/pithead/36-quadlet-units.sh	415
+lib/pithead/36-quadlet-units.sh	417
 lib/pithead/48-os-update-verbs.sh	404
 scripts/build-pithead-selftest.sh	416
 scripts/lint/proof-manifest.py	501
@@ -57,7 +57,7 @@ tests/integration/e2e.sh	684
 tests/integration/fakes/test_contract.py	437
 tests/integration/lib.sh	686
 tests/integration/lib/live-upgrade-support.sh	413
-tests/integration/lib/run-lifecycle.sh	417
+tests/integration/lib/run-lifecycle.sh	418
 tests/integration/lib/wallet-fixture.py	440
 tests/integration/selftest/selftest-abort-traps.sh	408
 tests/integration/selftest/selftest-bundle-redact-log.sh	423

@@ -51,9 +51,10 @@ of each product release, not independent releases:
   release: bump the pin → cut a stack patch → re-run the integration gate → ship. The bundle
   ships re-tested.
 
-For Caddy, update the digest in Compose, the Quadlet renderer, and its three fixtures together;
-the render parity test checks that they agree. Release preflight checks the Compose tag against
-the registry index, including on a dry run.
+Caddy and the Docker socket proxy are built here from upstream bases: bump the `FROM` lines in
+`build/caddy/Dockerfile` (builder and runtime together) or `build/socket-proxy/Dockerfile`. Release
+preflight checks those pins and the Compose ones against the registry index, including on a dry
+run.
 
 Noticing that a bump is available is a separate job from making one, and nothing did it until
 `scripts/watch/pin-watch.sh`. It runs weekly from `.github/workflows/pin-watch.yml`, compares each pin
@@ -435,7 +436,8 @@ verdict is printed as a warning and the rehearsal continues, so a preview still 
    run: a failed run must start again and never recovers them from the mutable staging tag. The first
    `pithead-os-rootfs` push creates a private package because that is GHCR's default: change its
    visibility to public and start the release again; the smoke gate refuses promotion until an
-   anonymous pull resolves to the captured digest.
+   anonymous pull resolves to the captured digest. The same applies to the first push of
+   `pithead-caddy` and `pithead-socket-proxy`.
 5. Staging smoke test (gate): pull each staged image back from GHCR. Verify the stack images report
    the release version in their OCI labels and carry every target platform (the v1.0.0 wrong-arch
    guard); verify the rootfs is amd64, stamped `release`, and carries no root SSH key. This validates
@@ -848,7 +850,7 @@ make release-smoke ARGS="--upgrade /srv/code/previous" # + drive the real #59 up
 
 It runs two phases:
 
-- **Real cosign verify.** Downloads the published `pithead.tar.gz` (+ `.sig`) and the five
+- **Real cosign verify.** Downloads the published `pithead.tar.gz` (+ `.sig`) and the seven
   `:vX.Y.Z` images and verifies them against the committed `cosign.pub`. A good signature must pass;
   a byte-changed bundle must be refused (this is what proves the check is real, not the pre-merge
   fake); the bundle's own `VERSION` must equal the tag (the #376 rollback guard); and an unrelated

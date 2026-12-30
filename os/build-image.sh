@@ -157,6 +157,13 @@ stage_compose() { # <version-tag> <stage-dir>  -> prints the COMPOSE_SOURCE line
         printf 'file sha256:%s\n' "$sha" >"$dir/COMPOSE_SOURCE" || return 1
     elif sha=$(git rev-parse -q --verify "refs/tags/$tag^{commit}" 2>/dev/null); then
         git show "$sha:docker-compose.yml" >"$dir/docker-compose.yml" || return 1
+        local first_party
+        for first_party in pithead-caddy pithead-socket-proxy; do
+            grep -q "/$first_party:" "$dir/docker-compose.yml" || {
+                echo "==> the $tag docker-compose.yml has no $first_party image, so this tree cannot build an appliance from it. Raise VERSION past $tag, or build from the $tag checkout." >&2
+                return 1
+            }
+        done
         printf 'tag %s %s\n' "$tag" "$sha" >"$dir/COMPOSE_SOURCE" || return 1
     else
         if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then remote_rc=0; else remote_rc=$?; fi
@@ -187,7 +194,7 @@ require_pullable_services() {
         echo "  VERSION is ${version#v} and only the wizard image is baked, so every other service"
         echo "  is a pull at first boot. This image would provision and then run ZERO containers,"
         echo "  and the battery would spend up to 25 minutes per leg discovering it (#2043)."
-        echo "  Publish the five first-party images to a registry this host and the guest can both"
+        echo "  Publish the seven first-party images to a registry this host and the guest can both"
         echo "  reach, then rebuild with PITHEAD_REGISTRY=<host:port> (and PITHEAD_REGISTRY_CA=<ca.crt>"
         echo "  when that registry is TLS). See tests/os/README.md."
     } >&2

@@ -188,3 +188,21 @@ assert_contains "the private package is named" "$smoke_out" "New GHCR packages d
 smoke_out="$(rootfs_smoke "$ROOTFS_GUARD/release.tar" "$smoke_ok" "sha256:$(printf '%064d' 8)")"
 assert_rc "rootfs smoke refuses an anonymous digest that differs from the captured one" "$?" "1"
 unset -f rootfs_smoke
+for new_pkg in caddy socket-proxy; do
+    new_pkg_out="$(
+        cd "$ROOT" || exit
+        set --
+        source "$REL" 2>/dev/null
+        set +eu
+        DRY_RUN=0 SKIP_SMOKE=0 PUBLISHED_IMAGES=("$new_pkg") REGISTRY=ghcr.io/test
+        PLATFORMS=linux/amd64 STAGING_TAG=v9.9.9-rc.1 STACK_VERSION=v9.9.9 RELEASE_SMOKE_CMD=
+        WORKDIR="$SANDBOX/rootfs-smoke"
+        mkdir -p "$WORKDIR"
+        printf 'ghcr.io/test/pithead-%s@sha256:%064d\n' "$new_pkg" 7 >"$WORKDIR/digest.$new_pkg"
+        anonymous_ghcr_digest() { :; }
+        docker() { :; }
+        smoke_test 2>&1
+    )"
+    assert_rc "release smoke refuses a private pithead-$new_pkg package" "$?" "1"
+    assert_contains "  and names the package to make public" "$new_pkg_out" "make pithead-$new_pkg public"
+done

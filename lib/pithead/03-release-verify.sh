@@ -1,6 +1,10 @@
 compose_pinned_digest() {
-    grep -oE "pithead-$1:[^[:space:]]*@sha256:[0-9a-f]+" docker-compose.yml |
-        grep -oE 'sha256:[0-9a-f]+' | head -1
+    local refs digests
+    refs=$(grep -oE "image:[[:space:]]+[^[:space:]]*pithead-$1:[^[:space:]]*" docker-compose.yml) || return 1
+    ! grep -qvE '@sha256:[0-9a-f]+' <<<"$refs" || return 1
+    digests=$(grep -oE '@sha256:[0-9a-f]+' <<<"$refs" | sort -u)
+    [[ "$digests" != *$'\n'* ]] || return 1
+    printf '%s\n' "${digests#@}"
 }
 
 readonly COSIGN_IMAGE="@COSIGN_IMAGE@"
@@ -33,32 +37,30 @@ cosign_container_path() { # <path>
     esac
 }
 
-# Cryptographic gate on a release pull (#376). Runs before both the upgrade pull and the
-# first-install pull (#452), so every first-party image the pull would fetch must carry a cosign
-# signature that verifies against the cosign.pub shipped next to this script. Key-based signing from
-# the release box — no Rekor transparency log, hence --private-infrastructure (a plain key signature
-# carries no Rekor bundle, and cosign would otherwise demand one).
-#
-# #451 — verification and the pull are bound to the SAME bytes: the released bundle pins each
-# first-party image to an immutable @sha256 digest (#461), and compose pulls by that digest. We
-# cosign-verify that SAME digest, not the mutable tag. A tampered registry cannot serve one manifest
-# to cosign and another to docker — both are content-addressed to the identical sha256, and docker
-# rejects a pull whose bytes don't hash to the pinned digest. Verifying the tag left a window open:
-# cosign and the pull resolved the tag in separate registry dials.
-#
-# The decision table, fail-closed where a key exists:
-#   source checkout                          -> skip: locally built images are unsigned by design
-#   no cosign.pub (an older/unsigned bundle) -> proceed with one loud warning (#461 — an install
-#                                               predating the first signed release has no key to
-#                                               verify with; the digest-pinned bundle is what
-#                                               protects it. Every bundle since ships the key, so
-#                                               this is a legacy path, not a way to opt out)
-#   cosign.pub present, docker missing       -> ABORT — an absent verifier must not silently
-#                                               disable verification (docker is a prerequisite and
-#                                               the very next step pulls images with it anyway)
-#   cosign.pub present, image not pinned     -> ABORT: with no digest there's nothing to bind the
-#                                               verification to the pulled bytes (the #451 window)
-#   any signature that fails to verify       -> ABORT naming the image; nothing pulled or restarted
+verify_release_image() {
+    local repo sha image out said cosign_registry_args=()
+    if [ -f cosign.registry-ca.crt ]; then
+        cosign_registry_args=(--registry-cacert cosign.registry-ca.crt)
+    elif [ -n "${PITHEAD_REGISTRY:-}" ] && [ "$PITHEAD_REGISTRY" != "ghcr.io/p2pool-starter-stack" ] &&
+        [ "$(tr -d ' \t\r\n' <"${PITHEAD_VARIANT_FILE:-/etc/pithead-variant}" 2>/dev/null || true)" = debug ]; then
+        cosign_registry_args=(--allow-http-registry)
+    fi
+    repo="${PITHEAD_REGISTRY:-ghcr.io/p2pool-starter-stack}/pithead-$1"
+    if ! sha="$(compose_pinned_digest "$1")" || [ -z "$sha" ]; then
+        error "cosign.pub is present but pithead-$1 is not digest-pinned in docker-compose.yml, or its references disagree — cannot bind verification to the bytes compose pulls; refusing. A signed release bundle pins every first-party image by @sha256."
+    fi
+    image="${repo}@${sha}"
+    if ! out=$(cosign_run verify --key cosign.pub --private-infrastructure "${cosign_registry_args[@]}" "$image" 2>&1); then
+        said=$(printf '%s' "$out" | tr -d '[:cntrl:]' | tail -c 300)
+        case "$out" in
+        *"dial tcp "*": connect: "* | *"dial tcp "*": i/o timeout"* | *"dial tcp: lookup "* | *"read tcp "*": i/o timeout"* | *"read tcp "*": read: connection reset by peer"* | *"read tcp "*": read: connection timed out"*)
+            error "Signature verification could not complete for $image — cosign reports a network error reaching the registry, so the image is UNVERIFIED; refusing to pull or restart, nothing was changed. Check this machine's network path to the registry and retry. cosign said: $said"
+            ;;
+        esac
+        error "Signature verification FAILED for $image — the published image does not match the release key; refusing to pull or restart, nothing was changed. cosign said: $said"
+    fi
+}
+
 verify_release_images() {
     is_source_checkout && return 0
     if [ ! -f cosign.pub ]; then
@@ -67,31 +69,9 @@ verify_release_images() {
     fi
     cosign_available ||
         error "cosign.pub is present but docker is not available to run the verifier — refusing an unverified pull. Install Docker ($DOCS_URL/docs/getting-started.md#1-prerequisites) and re-run '$0'."
-    local suffix repo sha image out said cosign_registry_args=()
-    if [ -f cosign.registry-ca.crt ]; then
-        cosign_registry_args=(--registry-cacert cosign.registry-ca.crt)
-    elif [ -n "${PITHEAD_REGISTRY:-}" ] && [ "$PITHEAD_REGISTRY" != "ghcr.io/p2pool-starter-stack" ] &&
-        [ "$(tr -d ' \t\r\n' <"${PITHEAD_VARIANT_FILE:-/etc/pithead-variant}" 2>/dev/null || true)" = debug ]; then
-        cosign_registry_args=(--allow-http-registry)
-    fi
+    local suffix
     for suffix in tor monero p2pool xmrig-proxy caddy socket-proxy dashboard; do
-        repo="${PITHEAD_REGISTRY:-ghcr.io/p2pool-starter-stack}/pithead-${suffix}"
-        if ! sha="$(compose_pinned_digest "$suffix")" || [ -z "$sha" ]; then
-            error "cosign.pub is present but pithead-${suffix} is not digest-pinned in docker-compose.yml — cannot bind verification to the bytes compose pulls; refusing. A signed release bundle pins every first-party image by @sha256."
-        fi
-        image="${repo}@${sha}"
-        if ! out=$(cosign_run verify --key cosign.pub --private-infrastructure "${cosign_registry_args[@]}" "$image" 2>&1); then
-            # Strip control chars: cosign's stderr echoes registry-supplied bytes, and error()
-            # prints via `echo -e`, so an attacker-controlled registry response could otherwise
-            # inject ANSI escapes into the operator's terminal (#376 review).
-            said=$(printf '%s' "$out" | tr -d '[:cntrl:]' | tail -c 300)
-            case "$out" in
-            *"dial tcp "*": connect: "* | *"dial tcp "*": i/o timeout"* | *"dial tcp: lookup "* | *"read tcp "*": i/o timeout"* | *"read tcp "*": read: connection reset by peer"* | *"read tcp "*": read: connection timed out"*)
-                error "Signature verification could not complete for $image — cosign reports a network error reaching the registry, so the image is UNVERIFIED; refusing to pull or restart, nothing was changed. Check this machine's network path to the registry and retry. cosign said: $said"
-                ;;
-            esac
-            error "Signature verification FAILED for $image — the published image does not match the release key; refusing to pull or restart, nothing was changed. cosign said: $said"
-        fi
+        verify_release_image "$suffix"
     done
     log "All release images verify against their pinned digest (cosign.pub)."
 }

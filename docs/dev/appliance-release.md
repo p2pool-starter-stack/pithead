@@ -285,6 +285,9 @@ otherwise, records the choice in `/opt/pithead/COMPOSE_SOURCE` (`tag NAME SHA`, 
 it. `develop` carries the next version, so the tree is the source there. The tag is the source only
 between a release and [the raise of `VERSION`](releasing.md#single-source-of-truth), and on a branch
 that has not merged that raise: a compose change is not exercised on the appliance until then.
+A tagged Compose file without the
+`pithead-caddy` and `pithead-socket-proxy` images, which every release up to v2.0.5 is, is refused
+before staging: raise `VERSION` past that tag, or build from the tag's own checkout.
 A clone that has not fetched the tag is refused rather than
 silently built the old way; `git fetch --tags` clears it. Only the appliance battery's synthetic
 bundle fixture may opt into an explicit compose file; ordinary builds cannot replace the tag or
@@ -311,7 +314,7 @@ Two build variants, chosen by one flag:
   entry without one — and requires `PITHEAD_REGISTRY_COSIGN_PUB` for that registry's signed images.
   For the no-CA debug route, cosign explicitly permits HTTP too; a release image or a custom
   release-registry override never does.
-  The staged five service references are digest-pinned and verified before provision; the release
+  The staged seven service references are digest-pinned and verified before provision; the release
   variant uses the shipped release key, while the debug variant replaces it with that alternate key.
   A failed verification refuses the pull and leaves the wizard/console error visible. The release
   variant never carries the debug material, and `verify-image.sh` checks both ways.

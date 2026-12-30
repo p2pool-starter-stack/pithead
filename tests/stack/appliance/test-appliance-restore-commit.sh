@@ -9,7 +9,7 @@ RC="$(cd "$SANDBOX" && pwd -P)/restore-commit"
 mkdir -p "$RC/build/tari" "$RC/bin"
 cp "$STACK" "$RC/pithead"
 cp "$ROOT/build/tari/config.toml.template" "$RC/build/tari/"
-cp "$ROOT/docker-compose.yml" "$RC/docker-compose.yml"
+pinned_compose_fixture "$RC"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$RC/bin/docker"
 chmod +x "$RC/bin/docker"
 

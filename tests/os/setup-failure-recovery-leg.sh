@@ -44,14 +44,11 @@ setup_failure_state_retained() { # <wizard-state-json> <expected-wallet>
 # `error()` is what actually fails the (setup) subshell the wizard is running — a post-marker
 # setup failure, which is what this leg is now named for.
 SETUP_FAULT_MARK=pithead-os-2061-nonexistent-tag
-# THE ARMING's retag, as one definition: the SED PROGRAM the remote arm below runs on the live
-# Compose file, and what the self-test pins directly (`_dashboard_retag`) without a guest. Matches
-# only the dashboard's own image line — "pithead-dashboard:" is not a substring of "pithead-tor:"
-# or any other first-party name, so provision_tor's target service is never touched.
 DASHBOARD_RETAG_SED="s#pithead-dashboard:.*#pithead-dashboard:$SETUP_FAULT_MARK#"
-_dashboard_retag() { sed "$DASHBOARD_RETAG_SED"; } # stdin -> stdout; the self-test drives this
-# The fault_report line the arming loop below prints ("seen=0|1 at_failure=DEPLOYMENT_COMPLETED=...")
-# parsed here, once, so the self-test can pin both fields against synthetic reports without a guest.
+_dashboard_retag() { sed "$DASHBOARD_RETAG_SED"; }
+_setup_fault_arm_script() {
+    printf '%s' "test -s '$1' && test ! -e '$2' && cp '$1' '$2' && test -s '$2' && caddy=\$(grep -E 'image:.*/pithead-caddy:[^[:space:]]*@sha256:[0-9a-f]{64}' '$2') && sed -i '$DASHBOARD_RETAG_SED' '$1' && grep -q '$SETUP_FAULT_MARK' '$1' && grep -qxF -- \"\$caddy\" '$1'"
+}
 _fault_report_marker_seen() { printf '%s' "$1" | grep -oE 'seen=[01]' | cut -d= -f2; }
 _fault_report_marker_at_failure() { printf '%s' "$1" | sed -n 's/.*at_failure=DEPLOYMENT_COMPLETED=//p' | tr -d '\r'; }
 restore_setup_fault() { _ssh "mv -f /run/pithead-os-1966-docker-compose.yml /data/pithead/docker-compose.yml &&
@@ -60,7 +57,7 @@ restore_setup_fault() { _ssh "mv -f /run/pithead-os-1966-docker-compose.yml /dat
 provision_setup_failure_recovery() {
     local ip="$1" jar="$2" old_token="$3" handoff="" state code new_token="" tries=0
     local live=/data/pithead/docker-compose.yml backup=/run/pithead-os-1966-docker-compose.yml
-    if _ssh "test -s '$live' && test ! -e '$backup' && cp '$live' '$backup' && test -s '$backup' && sed -i '$DASHBOARD_RETAG_SED' '$live' && grep -q '$SETUP_FAULT_MARK' '$live' && grep -q '/pithead-caddy:' '$live'"; then
+    if _ssh "$(_setup_fault_arm_script "$live" "$backup")"; then
         ok "post-marker setup fault is armed: the dashboard image cannot be pulled, but tor still starts"
     else
         _ssh "test -e '$backup' && { test ! -s '$live' || grep -q $SETUP_FAULT_MARK '$live'; } && mv -f '$backup' '$live'" || true
@@ -192,22 +189,28 @@ _setup_failure_self_test() {
     # one would otherwise pass.
     ! setup_failure_state_retained "${failed/\"local\"/\"remote\"}" wallet || return 1
 
-    # THE RETAG (#2061): a fixture Compose fragment with three services, so the pattern's specificity
-    # is pinned, not just its match — "pithead-dashboard:" sharing no substring with "pithead-tor:"
-    # is what keeps provision_tor's own target untouched, and a sed pattern that regressed to
-    # matching too broadly (e.g. a bare "image:.*") would retag tor here and redden this row.
-    local compose_fixture got
-    compose_fixture='  tor:
+    local compose_fixture got arm_dir caddy_ref
+    caddy_ref="ghcr.io/x/pithead-caddy:dev@sha256:$(printf 'a%.0s' {1..64})"
+    compose_fixture="  tor:
     image: ghcr.io/x/pithead-tor:dev
   dashboard:
     image: ghcr.io/x/pithead-dashboard:dev
   caddy:
-    image: ghcr.io/x/pithead-caddy:dev'
+    image: $caddy_ref"
     got=$(printf '%s\n' "$compose_fixture" | _dashboard_retag)
     printf '%s' "$got" | grep -q "pithead-dashboard:$SETUP_FAULT_MARK" || return 1
     printf '%s' "$got" | grep -q "pithead-tor:dev" || return 1
-    printf '%s' "$got" | grep -q "/pithead-caddy:dev" || return 1
+    printf '%s' "$got" | grep -qF "image: $caddy_ref" || return 1
     ! printf '%s' "$got" | grep -q "pithead-dashboard:dev$" || return 1
+    arm_dir=$(mktemp -d) || return 1
+    printf '%s\n' "$compose_fixture" >"$arm_dir/live"
+    sh -c "$(_setup_fault_arm_script "$arm_dir/live" "$arm_dir/backup")" || return 1
+    grep -qF "image: $caddy_ref" "$arm_dir/live" || return 1
+    rm -f "$arm_dir/backup"
+    printf '%s\n' "${compose_fixture%@sha256:*}" >"$arm_dir/live"
+    ! sh -c "$(_setup_fault_arm_script "$arm_dir/live" "$arm_dir/backup")" || return 1
+    rm -f "$arm_dir/backup" "$arm_dir/live"
+    rmdir "$arm_dir" || return 1
 
     [ "$(_fault_report_marker_seen 'seen=1 at_failure=DEPLOYMENT_COMPLETED=false')" = "1" ] || return 1
     [ "$(_fault_report_marker_at_failure 'seen=1 at_failure=DEPLOYMENT_COMPLETED=false')" = "false" ] || return 1

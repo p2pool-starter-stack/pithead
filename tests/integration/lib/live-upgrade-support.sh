@@ -72,9 +72,9 @@ compose_image_ids() {
     rx 'docker compose ps -q 2>/dev/null | while read -r c; do docker inspect --format "{{.Name}} {{.Image}}" "$c"; done | sort'
 }
 first_party_revisions() {
-    rx 'for s in tor monerod wallet-rpc p2pool xmrig-proxy dashboard; do c=$(docker compose ps -q "$s" 2>/dev/null | head -n1); [ -z "$c" ] || docker inspect --format "$s {{ index .Config.Labels \"org.opencontainers.image.revision\" }}" "$c"; done'
+    rx 'for s in tor monerod wallet-rpc p2pool xmrig-proxy dashboard; do c=$(docker compose ps -q "$s" 2>/dev/null | head -n1); [ -z "$c" ] || docker inspect --format "$s {{ index .Config.Labels \"org.opencontainers.image.revision\" }}" "$c"; done; for s in caddy docker-proxy docker-control; do c=$(docker compose ps -q "$s" 2>/dev/null | head -n1); [ -n "$c" ] || continue; case "$(docker inspect --format "{{.Config.Image}}" "$c")" in */pithead-*) docker inspect --format "$s {{ index .Config.Labels \"org.opencontainers.image.revision\" }}" "$c" ;; esac; done'
 }
-revisions_match_sha() { # <service/revision lines> <full-sha>
+revisions_match_sha() {
     local name rev seen=""
     while read -r name rev; do
         [ -n "$name" ] || continue
@@ -89,12 +89,17 @@ first_party_running_services() {
     [ "$(jq_get "$BASELINE_CONFIG" '.monero.mode')" = remote ] || printf '%s\n' monerod
     printf '%s\n' p2pool xmrig-proxy dashboard
 }
+candidate_first_party_services() {
+    first_party_running_services
+    awk '$2 ~ /\/pithead-(caddy|socket-proxy)[:@]/ {print $1}' <<<"$UPGRADE_CANDIDATE_ALL_REFS"
+}
+revised_service_set() { sort -u <(cut -d' ' -f1 <<<"$1") <(candidate_first_party_services | grep -E '^(caddy|docker-proxy|docker-control)$'); }
 first_party_running_refs() {
     local services
     services="$(first_party_running_services | tr '\n' ' ')"
-    rx "for s in $services; do c=\$(docker compose ps -q \"\$s\" 2>/dev/null | head -n1); [ -n \"\$c\" ] || exit 1; docker inspect --format \"\$s {{.Config.Image}}\" \"\$c\"; done"
+    rx "for s in $services; do c=\$(docker compose ps -q \"\$s\" 2>/dev/null | head -n1); [ -n \"\$c\" ] || exit 1; docker inspect --format \"\$s {{.Config.Image}}\" \"\$c\"; done; for s in caddy docker-proxy docker-control; do c=\$(docker compose ps -q \"\$s\" 2>/dev/null | head -n1); [ -n \"\$c\" ] || continue; r=\$(docker inspect --format '{{.Config.Image}}' \"\$c\"); case \"\$r\" in */pithead-*) echo \"\$s \$r\" ;; esac; done"
 }
-pinned_refs_valid() { # <service/ref lines> [required service lines]
+pinned_refs_valid() {
     local name ref seen="" required="${2:-tor monerod p2pool xmrig-proxy dashboard}"
     required="$(tr '\n' ' ' <<<"$required")"
     required="${required% }"
@@ -110,8 +115,8 @@ first_party_registry() { # <service/ref lines>
         [ -n "$service" ] && [ -n "$ref" ] || return 1
         repo="${ref%@*}"
         image="${repo##*/}"
-        case "$service:${image%%:*}" in # inspect drops the tag off tag@digest (job 1142)
-        tor:pithead-tor | monerod:pithead-monero | p2pool:pithead-p2pool | xmrig-proxy:pithead-xmrig-proxy | dashboard:pithead-dashboard) ;;
+        case "$service:${image%%:*}" in
+        tor:pithead-tor | monerod:pithead-monero | p2pool:pithead-p2pool | xmrig-proxy:pithead-xmrig-proxy | dashboard:pithead-dashboard | caddy:pithead-caddy | docker-proxy:pithead-socket-proxy | docker-control:pithead-socket-proxy) ;;
         *) return 1 ;;
         esac
         registry="${repo%/*}"
@@ -251,9 +256,9 @@ prepare_candidate_bundle() {
     valid_full_sha "$candidate_commit" && [ "$candidate_commit" = "$IMAGE_UPGRADE_TO_SHA" ] || return 1
     UPGRADE_TRUST_STEP='pinned-refs' UPGRADE_CANDIDATE_ALL_REFS="$(candidate_compose_refs)" || return 1
     all_refs_pinned "$UPGRADE_CANDIDATE_ALL_REFS" || return 1
-    UPGRADE_CANDIDATE_REFS="$(candidate_refs_for_running_set "$(first_party_running_services)")" || return 1
-    pinned_refs_valid "$UPGRADE_CANDIDATE_REFS" "$(first_party_running_services)" || return 1
-    # shellcheck disable=SC2034 # consumed by live-gates.sh after this sourced helper returns
+    UPGRADE_CANDIDATE_REFS="$(candidate_refs_for_running_set "$(candidate_first_party_services)")" || return 1
+    pinned_refs_valid "$UPGRADE_CANDIDATE_REFS" "$(candidate_first_party_services)" || return 1
+    # shellcheck disable=SC2034
     UPGRADE_CANDIDATE_REGISTRY="$(first_party_registry "$UPGRADE_CANDIDATE_REFS")" || return 1
     while read -r _service ref; do
         UPGRADE_TRUST_STEP='image-signature' && run_trusted_image_cosign verify --key /trusted.pub --private-infrastructure "$ref" >/dev/null 2>&1 || return 1

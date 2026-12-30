@@ -202,10 +202,9 @@ case "$*" in
   "exec tor cat /var/lib/tor/monero/hostname") echo "mona.onion" ;;
   "exec tor cat /var/lib/tor/tari/hostname")   echo "taria.onion" ;;
   "exec tor cat /var/lib/tor/p2pool/hostname") echo "p2pa.onion" ;;
-  "exec p2pool cat /proc/1/cmdline") printf '%s' "${P2POOL_PROC1:-}" ;;  # #273: tests set the running p2pool argv
+  "exec p2pool cat /proc/1/cmdline") printf '%s' "${P2POOL_PROC1:-}" ;;
+  "build -q "*) echo "sha256:stubcaddy" ;;
   *hash-password*)
-    # Fake `caddy hash-password` (#8): a per-password digest so enable/change paths differ, and it
-    # never echoes the plaintext back (real bcrypt doesn't either) — keeps the leak checks honest.
     [[ "$*" == *"run --rm -i "* && "$*" != *"--plaintext"* ]] || exit 1
     IFS= read -r _pw || exit 1
     _d="$(printf '%s' "$_pw" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-22)"
@@ -314,6 +313,10 @@ write_unreachable_docker() { # <bin-dir> — docker present, daemon down: the "c
 # with the wrong output, so the fallback never runs and CI (Linux) reads garbage.
 file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null; }
 file_uid() { stat -c %u "$1" 2>/dev/null || stat -f %u "$1" 2>/dev/null; }
+
+pinned_compose_fixture() {
+    sed -E "s/(image: [^ ]*pithead-[a-z0-9-]+:\\$\{STACK_VERSION:-dev\})\$/\\1@sha256:$(printf 'c%.0s' {1..64})/" "$ROOT/docker-compose.yml" >"$1/docker-compose.yml"
+}
 
 build_val_sandbox() {
     V="$SANDBOX/val"

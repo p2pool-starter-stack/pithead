@@ -30,36 +30,37 @@ _run_lifecycle() {
     assert_rc "status OK after restart" "$?" "0"
     lifecycle_gate_sample after-restart
     run_connection_announcements || lifecycle_stopped run_connection_announcements || return 1
-    if rx 'test -f dashboard/Dockerfile'; then
-        local proxy_ref proxy_id proxy_fails="$IT_FAIL"
-        proxy_ref="$(rx "docker compose config --images" 2>/dev/null | grep -m1 'pithead-socket-proxy')"
-        proxy_id="$(rx "docker image inspect --format '{{.Id}}' $(quote_arg "$proxy_ref")" 2>/dev/null)"
+    if rx 'test -f dashboard/Dockerfile' && has_compose_profile "$(env_on_box COMPOSE_PROFILES)" local_tari; then
+        local dep_ref dep_id dep_fails="$IT_FAIL"
+        dep_ref="$(rx "docker compose config --images" 2>/dev/null | grep -m1 'minotari_node')"
+        dep_id="$(rx "docker image inspect --format '{{.Id}}' $(quote_arg "$dep_ref")" 2>/dev/null)"
         lifecycle_gate_sample before-image-down
-        it_step "removing the pinned socket-proxy image, then pithead up (#2654)…"
-        if [ -n "$proxy_ref" ] && [ -n "$proxy_id" ] && pithead down >/dev/null 2>&1 &&
-            rx "docker image rm -f $(quote_arg "$proxy_id")" >/dev/null 2>&1; then
+        it_step "removing the pinned Tari node image (it has no build), then pithead up (#2654)…"
+        if [ -n "$dep_ref" ] && [ -n "$dep_id" ] && pithead down >/dev/null 2>&1 &&
+            rx "docker image rm -f $(quote_arg "$dep_id")" >/dev/null 2>&1; then
             local up_out up_rc
             up_out="$(pithead up 2>&1)"
             up_rc=$?
             lifecycle_gate_sample after-image-up
             assert_rc "up on a source checkout succeeds with a pinned image missing (#2654)" "$up_rc" "0"
-            # The failing pull or up names its cause; job 1280 lost it to /dev/null (#2755).
             [ "$up_rc" -eq 0 ] || printf '%s\n' "$up_out" | tail -n 15 | redact | sed 's/^/        /'
             [ "$up_rc" -eq 0 ] || capture_artifacts "lifecycle-up" "$OUT_DIR"
-            rx "docker image inspect $(quote_arg "$proxy_ref")" >/dev/null 2>&1
+            rx "docker image inspect $(quote_arg "$dep_ref")" >/dev/null 2>&1
             assert_rc "up fetched the missing pinned image (#2654)" "$?" "0"
-            assert_eq "docker-proxy runs from the fetched image (#2654)" "$(svc_state_of "$(service_state docker-proxy)")" "running"
+            assert_eq "tari runs from the fetched image (#2654)" "$(svc_state_of "$(service_state tari)")" "running"
             if wait_status_ok 240; then
                 it_pass "status OK after up restored a missing pinned image (#2654)"
             else
                 it_fail "status OK after up restored a missing pinned image (#2654)" "pithead status did not recover"
                 [ "$up_rc" -ne 0 ] || capture_artifacts "lifecycle-up" "$OUT_DIR"
             fi
-            [ "$IT_FAIL" -le "$proxy_fails" ] || lifecycle_ok=0
+            [ "$IT_FAIL" -le "$dep_fails" ] || lifecycle_ok=0
         else
-            it_fail "missing pinned image fixture armed (#2654)" "no socket-proxy image found, or down / image rm returned non-zero"
+            it_fail "missing pinned image fixture armed (#2654)" "no Tari node image found, or down / image rm returned non-zero"
             lifecycle_ok=0
         fi
+    elif rx 'test -f dashboard/Dockerfile'; then
+        it_skip_leg "missing pinned image on up (#2654)" "no local Tari node: no active dependency without a build" "by-design"
     else
         it_skip_leg "missing pinned image on up (#2654)" "release install: --pull missing fetches it" "by-design"
     fi

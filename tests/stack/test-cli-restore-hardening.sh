@@ -397,11 +397,9 @@ assert_eq "restore preserves the generated stratum password" "$(sed -n 's/^PROXY
 jq '.p2pool.stratum_password = "fixture.literal-pass"' "$ROOTS/${BK#/}/config.json" >"$ROOTS/${BK#/}/config.json.tmp" && mv "$ROOTS/${BK#/}/config.json.tmp" "$ROOTS/${BK#/}/config.json"
 sed 's/^PROXY_STRATUM_PASSWORD=.*/PROXY_STRATUM_PASSWORD=fixture.literal-pass/' "$ROOTS/${BK#/}/.env" >"$ROOTS/${BK#/}/.env.tmp" && mv "$ROOTS/${BK#/}/.env.tmp" "$ROOTS/${BK#/}/.env"
 
-# A password changed after the last render leaves a stale pair: the old hash must not survive, or
-# the old password would keep opening the dashboard. The render rehashes through the fake Caddy.
 jq '.dashboard.auth.password = "other-dashboard-pass"' "$ROOTS/${BK#/}/config.json" >"$ROOTS/${BK#/}/config.json.tmp" && mv "$ROOTS/${BK#/}/config.json.tmp" "$ROOTS/${BK#/}/config.json"
 cr_archive "$CR/stale-dashboard-auth.tar.gz"
-printf 'services: {caddy: {image: caddy:2.0.0@sha256:%064d}}\n' 0 >"$BK/docker-compose.yml"
+printf 'services: {caddy: {image: ghcr.io/p2pool-starter-stack/pithead-caddy:v0@sha256:%064d}}\n' 0 >"$BK/docker-compose.yml"
 mkdir -p "$CR/hashbin"
 cat >"$CR/hashbin/docker" <<EOF
 #!/usr/bin/env bash

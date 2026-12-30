@@ -161,7 +161,21 @@ assert_rc "un-pinned + key, real errexit -> still aborts (#557)" "$?" "1"
 assert_contains "un-pinned + key, real errexit -> crafted message still reaches the operator (#557)" \
     "$out557_vri" "not digest-pinned"
 
-# Source checkout: locally built images are unsigned by design — skipped, silently and completely.
+for second_ref in unpinned different; do
+    TWIN="$SANDBOX/verify-twin-$second_ref"
+    mkdir -p "$TWIN"
+    printf 'fake release public key' >"$TWIN/cosign.pub"
+    write_pinned_compose "$TWIN"
+    twin_dg=""
+    [ "$second_ref" = unpinned ] || twin_dg="@sha256:$(hex64 f)"
+    printf '    image: ${PITHEAD_REGISTRY:-ghcr.io/p2pool-starter-stack}/pithead-socket-proxy:${STACK_VERSION:-dev}%s\n' "$twin_dg" >>"$TWIN/docker-compose.yml"
+    : >"$VRI/cosign.log"
+    out="$(PATH="$VRI/bin:/usr/bin:/bin" COSIGN_LOG="$VRI/cosign.log" run_sourced "$TWIN" verify_release_images 2>&1)"
+    assert_rc "a second socket-proxy reference that is $second_ref aborts the pull" "$?" "1"
+    assert_contains "  and the abort names socket-proxy ($second_ref)" "$out" "pithead-socket-proxy is not digest-pinned in docker-compose.yml, or its references disagree"
+    assert_not_contains "  and socket-proxy is never verified ($second_ref)" "$(cat "$VRI/cosign.log")" "pithead-socket-proxy@"
+done
+
 mkdir -p "$VRI/dashboard"
 touch "$VRI/dashboard/Dockerfile"
 : >"$VRI/cosign.log"

@@ -17,8 +17,6 @@ echo "== unit: build-image stage_compose — the compose file comes from the STA
 CS="$SANDBOX/compose-source"
 rm -rf "$CS"
 mkdir -p "$CS"
-# A repo whose tagged compose file differs from its working-tree one, so the two sources are
-# distinguishable by content, and a bare "origin" that holds a tag the clone deliberately lacks.
 cs_repo() {
     (
         cd "$CS" || exit 1
@@ -28,12 +26,16 @@ cs_repo() {
         git remote add origin ../origin.git
         printf 'services:\n  a:\n    image: x:${STACK_VERSION:-dev}\n' >docker-compose.yml
         git add docker-compose.yml
+        git -c user.email=t@t -c user.name=t commit -q -m "release without first-party proxies"
+        git tag v0.0.3
+        printf 'services:\n  a:\n    image: x:${STACK_VERSION:-dev}\n  c:\n    image: x/pithead-caddy:${STACK_VERSION:-dev}\n  p:\n    image: x/pithead-socket-proxy:${STACK_VERSION:-dev}\n' >docker-compose.yml
+        git add docker-compose.yml
         git -c user.email=t@t -c user.name=t commit -q -m "release compose"
         git tag v0.0.1
         git -c user.email=t@t -c user.name=t tag -a v0.0.2 -m "on origin only"
         git push -q origin v0.0.1 v0.0.2
         git tag -d v0.0.2 >/dev/null
-        printf 'services:\n  a:\n    image: x:${STACK_VERSION:-dev}\n    healthcheck: {test: [CMD, true]}\n' >docker-compose.yml
+        printf 'services:\n  a:\n    image: x:${STACK_VERSION:-dev}\n  c:\n    image: x/pithead-caddy:${STACK_VERSION:-dev}\n  p:\n    image: x/pithead-socket-proxy:${STACK_VERSION:-dev}\n    healthcheck: {test: [CMD, true]}\n' >docker-compose.yml
     )
 }
 cs_repo
@@ -61,6 +63,10 @@ assert_not_contains "the tree's newer compose content did not leak into the stag
     "$(cat "$CS/tagged/docker-compose.yml")" "healthcheck"
 assert_eq "the stamp file carries the same line the build prints" "$(cat "$CS/tagged/COMPOSE_SOURCE")" "tag v0.0.1 $CS_SHA"
 
+cs_out=$(cs_stage v0.0.3 "$CS/old-layout")
+assert_contains "a tag without the first-party proxy images is refused before staging" "$cs_out" "rc=1"
+assert_contains "  and the refusal names the tag and the missing image" "$cs_out" "v0.0.3 docker-compose.yml has no pithead-caddy image"
+assert_eq "  and leaves no stamp behind" "$([ -e "$CS/old-layout/COMPOSE_SOURCE" ] && echo stamped)" ""
 cs_out=$(cs_stage v0.0.9 "$CS/untagged")
 assert_contains "no tag anywhere (the release being prepared) stages the tree and says so" "$cs_out" "tree"
 assert_contains "the tree path exits 0" "$cs_out" "rc=0"
@@ -359,10 +365,14 @@ rp_out="$(rp_run "${rp_all% reg.test/pithead-dashboard:v9.9.9}")"
 assert_contains "a single unresolvable service refuses the build" "$rp_out" "rc=1"
 assert_contains "  the refusal names the ref that could not be served" "$rp_out" "pithead-dashboard:v9.9.9"
 assert_contains "  and names the remedy, not just the symptom" "$rp_out" "PITHEAD_REGISTRY=<host:port>"
+for rp_missing in caddy socket-proxy; do
+    rp_out="$(rp_run "${rp_all/ reg.test\/pithead-$rp_missing:v9.9.9/}")"
+    assert_contains "a registry without pithead-$rp_missing refuses the build" "$rp_out" "rc=1"
+    assert_contains "  and names pithead-$rp_missing" "$rp_out" "cannot serve: pithead-$rp_missing:v9.9.9"
+done
 rp_out="$(rp_run "")"
 assert_contains "an unreachable registry refuses too" "$rp_out" "rc=1"
 assert_contains "  naming every service it could not resolve" "$rp_out" "pithead-tor:v9.9.9"
-# The guard is worthless if nothing calls it on the path that can hit the defect.
 assert_contains "the bench path with no test registry actually calls the guard" "$CS_BI" 'require_pullable_services "${PITHEAD_REGISTRY:-ghcr.io/p2pool-starter-stack}" "$STACK_VERSION" || exit 1'
 CS_DF="$(cat "$ROOT/os/rootfs/Dockerfile")"
 CS_VI="$(cat "$ROOT/tests/os/verify-image.sh")"

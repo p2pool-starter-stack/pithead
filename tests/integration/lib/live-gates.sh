@@ -119,7 +119,7 @@ run_image_upgrade() {
             "stopped at ${UPGRADE_TRUST_STEP:-unattributed}; upgrade not attempted"
         return 0
     fi
-    candidate_refs="$(candidate_refs_for_running_set "$before_first_refs")" || candidate_refs=""
+    candidate_refs="$(candidate_refs_for_running_set "$(candidate_first_party_services)")" || candidate_refs=""
     candidate_all_refs="$(candidate_refs_for_running_set "$before_all_refs")" || candidate_all_refs=""
     if [ -z "$before_mounts" ] || [ -z "$before_all_refs" ] || [ -z "$before_first_refs" ] ||
         [ -z "$UPGRADE_BASELINE_REGISTRY" ] || [ -z "$candidate_refs" ] || [ -z "$candidate_all_refs" ]; then
@@ -263,7 +263,7 @@ run_image_upgrade() {
         "$(canonical_refs "$after_refs")" "$(canonical_refs "$candidate_refs")"
     assert_eq "every running container uses its signed-bundle digest" \
         "$(canonical_refs "$after_all_refs")" "$(canonical_refs "$candidate_all_refs")"
-    if [ "$(printf '%s\n' "$after_revisions" | cut -d' ' -f1)" = "$(printf '%s\n' "$before_revisions" | cut -d' ' -f1)" ] &&
+    if [ "$(printf '%s\n' "$after_revisions" | cut -d' ' -f1 | sort -u)" = "$(revised_service_set "$before_revisions")" ] &&
         revisions_match_sha "$after_revisions" "$IMAGE_UPGRADE_TO_SHA"; then
         it_pass "every running first-party image matches the declared new Pithead commit"
     else

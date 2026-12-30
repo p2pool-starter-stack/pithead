@@ -215,17 +215,20 @@ smoke_test() {
         digest="$(get_digest "$suffix")"
         is_digest_ref_for "$digest" "$repo" || die "Smoke: captured digest for $suffix is not a lowercase sha256 ref for $repo ('$digest')."
         log "Verifying $digest from the registry..."
-        # Pull the target platform explicitly so an arm64 build host can inspect an amd64-only release.
         run docker pull --quiet --platform "${PLATFORMS%%,*}" "$digest"
         if [ "$DRY_RUN" -eq 0 ]; then
-            if [ "$suffix" = os-rootfs ]; then
+            case "$suffix" in
+            caddy | socket-proxy | os-rootfs)
                 if [[ "$repo" = ghcr.io/* ]]; then
                     got="$(anonymous_ghcr_digest "$repo" "$STAGING_TAG")" || true
                     [ "$got" = "${digest##*@}" ] ||
-                        die "Smoke: $repo:$STAGING_TAG is not anonymously readable at the captured digest. New GHCR packages default to private; make pithead-os-rootfs public, then start the release again."
+                        die "Smoke: $repo:$STAGING_TAG is not anonymously readable at the captured digest. New GHCR packages default to private; make pithead-$suffix public, then start the release again."
                 else
                     log "Skipping anonymous-read check for non-GHCR registry $repo."
                 fi
+                ;;
+            esac
+            if [ "$suffix" = os-rootfs ]; then
                 got="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}} {{.Os}}/{{.Architecture}}' "$digest" 2>/dev/null || true)"
                 [ "$got" = "$STACK_VERSION ${PLATFORMS%%,*}" ] ||
                     die "Smoke: $digest reports version/platform '$got', expected '$STACK_VERSION ${PLATFORMS%%,*}'."
