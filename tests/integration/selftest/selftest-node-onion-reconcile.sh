@@ -17,11 +17,11 @@ onion() {
 }
 A="$(onion a)" B="$(onion b)" C="$(onion c)" D="$(onion d)"
 
-probe() { # <id> <monero-mode> <monero-cache> <monero-kept> <tari-mode> <tari-cache> <tari-kept> [read-fail-service]
+probe()
     (
         local dir="$T/$1" monero_kept="$4" tari_kept="$7" read_fail="${8:-}"
         TOR_DATA_DIR="$dir/tor"
-        # shellcheck disable=SC2034 # read by the sourced provisioning function
+        # shellcheck disable=SC2034
         MONERO_MODE="$2" MONERO_ONION="$3" TARI_MODE="$5" TARI_ONION="$6"
         mkdir -p "$TOR_DATA_DIR/monero" "$TOR_DATA_DIR/tari"
         printf 'secret-key\n' >"$TOR_DATA_DIR/monero/hs_ed25519_secret_key"
