@@ -49,7 +49,10 @@ by channel:
   `FORWARD → DOCKER-USER` jump when it creates the network, so the chain is traversed on egress.
   A reboot empties the chain, and the containers restart on their own when Docker starts, so
   `pithead` also installs `pithead-egress.service`: a oneshot unit ordered before
-  `docker.service` and pulled in by it, carrying the same rules. It inserts the `DROP` first,
+  `docker.service` and required by it, carrying the same rules. Docker does not start when it
+  fails. It never calls Docker or the CLI, which would wait on the Docker start it precedes. Each
+  boot unit records the checkout that installed it, and uninstall or a firewall opt-out leaves a
+  unit owned by another existing checkout alone. It inserts the `DROP` first,
   so a start that fails halfway blocks more than intended rather than less. Its P2Pool and XvB
   accepts check separate current-choice markers at boot. Disabling a choice removes its boot
   marker before refreshing the live rules; a shared guard still blocks startup until the host
@@ -90,15 +93,18 @@ The same file carries the log-only host egress audit counters. The audit loads o
 source checkouts; a release-bundle install does not include it, and `doctor` says so. The dashboard
 serves the counters at `GET /api/system/egress-audit` and in `/api/state` as `egress_audit`:
 `{loaded, would_drop, counters, host_violations, unmonitored}`. `loaded` is true only when the audit
-table is present and the check is fresh. `host_violations` equals `would_drop`: the new outbound
-packets counted since the table loaded, other than loopback, replies and, for IPv4, private
-destinations. Despite its name it is not a count of violations. Expected host traffic raises it: time
-sync (`www.debian.org`), release and OS update fetches (`api.github.com`, `github.com`), container image
-pulls (`ghcr.io`, Docker Hub) and local network announcements. Nothing is blocked, and the count alone
-does not show a leak; to check for one, compare your router's connection log with the destinations on
-this page. When the table is not loaded (a release-bundle install, a missing file, a check older than
-six minutes, or a `checked_at` in the future) `unmonitored` is true and the panel says host traffic is
-not observed.
+table is present and the check is fresh. `would_drop` counts every packet the host's own processes
+sent beyond loopback, replies and the LAN; traffic forwarded from containers rides a different hook
+and is not counted here. The
+host table also counts, apart and log-only, the flows that `data/egress-map.tsv` lists for the host
+(`allowlisted`), the clearnet paths the operator chose (`choice`) and the link-local, multicast and
+broadcast destinations (`noise`) — router and neighbour discovery, mDNS and DHCP, the background
+traffic an idle box sends by itself. `host_violations` is `outside`,
+`would_drop` minus those three: the packets that hit the audit gate beyond the map and beyond the
+box's own background chatter. Only `outside` alerts. When the table is not loaded (a release-bundle
+install, a missing file, a check older than six minutes, or a `checked_at` in
+the future) `unmonitored` is true and the panel says
+host traffic is not observed.
 On the appliance a boot unit loads the table on every boot from the
 map rows of the machine's role: the rig rows when `/data/pithead/machine-role` reads `rig`, the
 appliance rows otherwise. A rig's first boot runs before the wizard writes that file, so it loads the
@@ -112,10 +118,35 @@ The **Stack Topology & Egress** panel draws three host-OS nodes (time sync, OS a
 release fetches, image pulls) outside the stack. Their edges show as allowlisted clearnet when the
 audit is loaded and as Unverified otherwise, never as Tor. The count does not change the summary line.
 
-Opting out with `network.tor_egress_firewall: false` removes the timer. If a removal step fails
-(stopping the timer, deleting its unit files, or reloading systemd), `apply` names the step and
-does not report the timer removed, and `uninstall` exits non-zero instead of printing
-`Uninstalled.`
+Each check also compares `outside`, `allowlisted` and `choice` with the values the previous check saw,
+kept in `/run/pithead/egress-audit-prev` — beside the audit table's own state file, so the baseline
+dies with the boot and a reboot never compares fresh counters against pre-reboot numbers — and writes
+the watchdog verdict into `host_audit`:
+
+| `watchdog` | Meaning |
+| --- | --- |
+| `leaking` | `outside` rose since the last check: the host's own processes sent traffic outside the map and outside Tor. |
+| `operator-choice` | Only a path the operator chose rose (`monero`/`tari.clearnet_initial_sync`, `p2pool.clearnet`, `xvb.tor`/`donation.tor: false`). |
+| `allowlisted` | Only flows listed for the host in `data/egress-map.tsv` rose (time sync, release fetches, image pulls). |
+| `clean` | No alerting counter rose: `outside`, `allowlisted` and `choice` are all unchanged. |
+| `not-observed` | No audit table, an unreadable table, a table without the `would_drop` counter, or a counter that is not a number. |
+
+The map's `audit` column names the destination protocol and port of each host-route row
+(`allowlisted tcp 443`, `allowlisted udp 123`, `choice:monero tcp 18080`); a choice is counted as chosen only while its own config switch is on (Monero and Tari have one each), so with
+the switch off the same traffic reads `leaking`. The match is by port, so a leak over port 443 or 80
+reads `allowlisted`; #4154 narrows it with resolved addresses. Host DNS is one such row: the image's `systemd-resolved` queries the resolver the network handed out (DHCP, or a router advertisement for IPv6) from the host on udp and tcp port 53, so those queries read `allowlisted` whatever the resolver's address, and a DNS lookup that precedes an allowlisted flow never raises `clearnet_exposed`. They are counted, not hidden: `allowlisted` rises with each lookup. IPv6 neighbour discovery and multicast listener messages are a non-alerting `noise` class matched by ICMPv6 type (router and neighbour solicitation and advertisement, MLD query, report and done) to any destination outside `fe80::/10` and `ff00::/8`; the kernel sends them only on-link, including to a peer with a global or ULA address, so they never read as a leak. A `leaking` verdict also carries `watchdog_delta`,
+the rise in `outside`, and `first_seen`, the check time at which the rise began. The first check after install
+records the baseline and reads `clean`; a counter that falls, because the table was reloaded, starts a new
+baseline. `./pithead egress-status` and `doctor` print the verdict. The dashboard sends one `clearnet_exposed`
+alert when the verdict turns `leaking` and one when a later check reads anything else but `not-observed`,
+which is a check interval without a rise in `outside`. `not-observed` and a check older than six minutes keep
+the last verdict and send nothing. Opting out of the firewall turns the watchdog alert off too.
+
+Opting out with `network.tor_egress_firewall: false` removes the timer and, on a DIY install, the
+boot unit. If a step of the timer's removal fails (stopping the timer, deleting its unit files, or
+reloading systemd), `apply` names the step and does not report the timer removed. If the boot unit
+cannot be removed, `apply` stops with an error, because the unit would put the rules back at the
+next boot. `uninstall` exits non-zero in both cases instead of printing `Uninstalled.`
 
 The allow-set matches on IPv4 addresses because the mining bridge is IPv4-only by design. On the
 appliance path the firewall also fences IPv6: if the mining network ever gains an IPv6 subnet, an
@@ -147,7 +178,8 @@ Until the host attests a selected first sync's Tor transition, a failed live fir
 prevents Compose startup. A selected
 P2Pool, XvB or donation exception also refuses startup on refresh failure; after a choice is disabled, its
 marker keeps that refusal through firewall opt-out until an enabled refresh proves the stale rule
-gone. Ordinary startup retains the firewall warning. Before Docker creates its first network,
+gone. Ordinary startup also refuses when the rules cannot be installed; `network.tor_egress_firewall: false`
+starts without them. Before Docker creates its first network,
 the absent `FORWARD` jump is allowed only when Docker confirms the mining network is absent and no
 mining container runs; Docker then adds the jump.
 The check does CIDR-containment math, not a literal string match: a foreign `ACCEPT` or
@@ -292,7 +324,7 @@ substitute what you receive.
 |---|---|---|
 | Source clone / release bundle | `github.com` | install / update (`git checkout vX.Y.Z` or downloading the release bundle) |
 | Component binaries (monerod / p2pool / xmrig-proxy) | `downloads.getmonero.org`, `github.com` | **image build only** — verified against a published **SHA256** / checksum. A release install *pulls* prebuilt images instead, so it never runs these. |
-| Container images | **`ghcr.io`** (the `pithead-*` images, #44), `quay.io` (Tari), Docker Hub (caddy, socket-proxy) | image **pull** on a release install / `pithead upgrade`, or build from source. All pinned by **`@sha256:` digest** (#135). A release install also reads the `pithead-*` image signatures from `ghcr.io` each time the stack starts, even when the images are already on the machine. |
+| Container images | **`ghcr.io`** (the `pithead-*` images, #44, and Tari), Docker Hub (caddy, socket-proxy) | image **pull** on a release install / `pithead upgrade`, or build from source. All pinned by **`@sha256:` digest** (#135). A release install also reads the `pithead-*` image signatures from `ghcr.io` each time the stack starts, even when the images are already on the machine. |
 | Signature trust data | `tuf-repo-cdn.sigstore.dev` | only when `install.sh` finds a `cosign` program already installed on the host, and once on a one-click upgrade from 2.0.4 or earlier |
 
 Mitigation: run the install/build behind a VPN or with `torsocks`, or pre-pull the images and clone

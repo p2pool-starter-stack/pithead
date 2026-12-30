@@ -68,6 +68,7 @@ class Policy:
         if {c.removeprefix("CAP_") for c in host.get("CapAdd") or []} - {
             "CHOWN",
             "DAC_OVERRIDE",
+            "KILL",
             "SETUID",
             "SETGID",
         }:

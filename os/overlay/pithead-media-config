@@ -136,14 +136,9 @@ media_validate_config() { # <candidate-json>
     return 1
 }
 
-# CONTROL_SECRET_PATHS as JSON, read from pithead itself — the single host-side list of secret
-# leaf paths (#440), so this channel's masking can never drift from the control channel's.
-# FAIL-CLOSED: rc 1 unless the fetch produced a non-empty JSON array. An earlier draft fell back
-# to '[]' on any sourcing error, which silently turned masking OFF — the diff would then print
-# raw secret values to every console and the journal. Unknown must mean "refuse", never "show".
 _secret_paths_json() {
     local out
-    out=$(bash -c "source '$PITHEAD_BIN' && printf '%s' \"\$CONTROL_SECRET_PATHS\"" 2>/dev/null) || return 1
+    out=$(bash -c "source '$PITHEAD_BIN' && jq -cn \"\$CONTROL_SECRET_PATHS + \$CONTROL_PREVIEW_HIDDEN_PATHS\"" 2>/dev/null) || return 1
     printf '%s' "$out" | jq -e 'type == "array" and length > 0' >/dev/null 2>&1 || return 1
     printf '%s' "$out"
 }
@@ -161,8 +156,8 @@ media_config_diff() { # <old-json> <new-json> — requires SECRET_PATHS_JSON (se
     jq -n -r --slurpfile o "$old" --slurpfile n "$new" --argjson secret "$SECRET_PATHS_JSON" '
         def is_secret($p):
             ($secret | any(. == $p))
-            or ($p[0:2] == ["workers","list"] and $p[-1] == "token")
-            or ($p[0:2] == ["dashboard","workers"] and $p[-1] == "token")
+            or ($p[0:2] == ["workers","list"] and ($p[-1] == "token" or $p[-1] == "api_token"))
+            or ($p[0:2] == ["dashboard","workers"] and ($p[-1] == "token" or $p[-1] == "api_token"))
             or ($p[0:2] == ["notifications","webhooks"]);
         def show($v): if $v == null then "(unset)" else ($v | tostring) end;
         ($o[0]) as $O | ($n[0]) as $N |
@@ -196,26 +191,19 @@ media_device_present() {
     [ -b "$1" ] || return 1
     [ -z "${2:-}" ] || [ "$(blkid -s UUID -o value "$1" 2>/dev/null)" = "$2" ]
 }
-media_read_key() { # $1: timeout seconds -> prints one char, rc 1 on timeout
+media_read_key() {
     local tty="${PITHEAD_MEDIA_TTY:-/dev/tty1}" k=""
     [ -r "$tty" ] || {
         sleep "$1" 2>/dev/null
         return 1
     }
-    # Bound the read by an EXTERNAL wall clock as well as bash's own `read -t`: a getty sharing
-    # this console can leave the tty in a state where `-t` is not honoured and the read blocks
-    # indefinitely (#1823), which would freeze the poll loop in media_confirm_gate so it never
-    # re-checks for the media being pulled. The read itself stays bash's `read -N 1`, which borrows
-    # the tty in one-character mode so a bare keypress is delivered without Enter — a plain 1-byte
-    # read on a canonical console is not (it waits for a line), and 'n' alone would never cancel.
-    # It runs in a child under `timeout` with one second more budget than the inner `-t`: on a
-    # healthy console the inner timeout fires first and bash restores the tty itself; on a stuck
-    # one `timeout` kills the child (bash restores the tty on a terminating signal too, so the
-    # login prompt keeps a usable line), that iteration ends a second late, and the loop keeps
-    # polling — the media-removal signal (media_device_present, via lsblk) needs no console at
-    # all. Under contention the countdown can run up to twice as slow; it can no longer hang.
-    # shellcheck disable=SC2016 # the child's $1/$2 are its own positional parameters, by design
-    k=$(timeout "$(($1 + 1))" bash -c 'read -r -t "$1" -N 1 k <"$2" 2>/dev/null || exit 1; printf %s "$k"' _ "$1" "$tty" 2>/dev/null) || return 1
+    local saved=""
+    [ -c "$tty" ] && saved=$(timeout --foreground 1 stty -g <"$tty" 2>/dev/null)
+    # shellcheck disable=SC2016
+    k=$(timeout "$(($1 + 1))" bash -c 'read -r -t "$1" -N 1 k <"$2" 2>/dev/null || exit 1; printf %s "$k"' _ "$1" "$tty" 2>/dev/null) || {
+        [ -z "$saved" ] || timeout --foreground 1 stty "$saved" <"$tty" 2>/dev/null
+        return 1
+    }
     [ -n "$k" ] || return 1
     printf '%s' "$k"
 }

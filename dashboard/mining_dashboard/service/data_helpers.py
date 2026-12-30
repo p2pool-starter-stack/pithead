@@ -15,8 +15,10 @@ import json
 from datetime import UTC, datetime
 
 from mining_dashboard.client.xmrig_client import parse_rigforge
+from mining_dashboard.client.xvb_client import _WINNERS_MAX_FUTURE_S
 from mining_dashboard.config import config
 from mining_dashboard.helper.utils import effective_hashrate, get_tier_info
+from mining_dashboard.service import live_total
 from mining_dashboard.service import mining_verdict as mv
 from mining_dashboard.service.control_service import SECRET_SENTINEL, mask_secrets
 from mining_dashboard.service.workers.worker_presence import worker_key
@@ -77,7 +79,7 @@ def _xvb_winners_gate_sec(avg_1h, avg_24h, tiers, last_win_ts, now):
     _, threshold = get_tier_info(min(avg_1h, avg_24h), tiers)
     if threshold > 0 and avg_1h <= threshold * (1 + _XVB_WINNERS_MARGIN):
         return _XVB_WINNERS_SYNC_FAST_SEC
-    if last_win_ts > 0 and now - last_win_ts < _XVB_WIN_FRESH_S:
+    if last_win_ts > 0 and -_WINNERS_MAX_FUTURE_S <= now - last_win_ts < _XVB_WIN_FRESH_S:
         return _XVB_WINNERS_SYNC_FAST_SEC
     return _XVB_WINNERS_SYNC_SEC
 
@@ -94,6 +96,7 @@ def _parse_proxy_list_worker(w, now=None):
     return {
         "name": w[_PX_NAME],
         "ip": w[_PX_IP],
+        "connections": w[_PX_CONNECTIONS],
         "status": "online"
         if w[_PX_CONNECTIONS] > 0
         or (w[_PX_ACCEPTED] > 0 and 0 <= share_age <= config.WORKER_OFFLINE_AFTER_SEC)
@@ -199,6 +202,7 @@ def _scaled(value, scale):
 def _merge_direct_stats(workers, results, active_pool_port):
     local_hosts = mv.local_stratum_hosts()
     final_workers = []
+    readings = {}
     for w, extra_stats in zip(workers, results, strict=False):
         api_ok = extra_stats.get("api_ok") if extra_stats else None
         if api_ok is not None:
@@ -226,9 +230,14 @@ def _merge_direct_stats(workers, results, active_pool_port):
                 w["telemetry_h10"] = _scaled(hr_total[0], hr_scale)
                 w["telemetry_h60"] = _scaled(hr_total[1], hr_scale)
                 w["telemetry_h15"] = _scaled(hr_total[2], hr_scale)
+                if not is_proxy and not (rf or {}).get("stale") and live_total.is_rate(hr_total[0]):
+                    api = extra_stats.get("endpoint", id(w))
+                    readings.setdefault(api, []).append((w, float(hr_total[0])))
 
         w["active_pool"] = active_pool_port
         final_workers.append(w)
+    for candidates in readings.values():
+        live_total.give_reading_to_its_miner(candidates)
     return final_workers
 
 

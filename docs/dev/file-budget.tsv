@@ -6,6 +6,7 @@ dashboard/mining_dashboard/config/config.py	689
 dashboard/mining_dashboard/service/control_service.py	414
 dashboard/mining_dashboard/service/data_helpers.py	430
 dashboard/mining_dashboard/service/data_service.py	635
+dashboard/mining_dashboard/service/mining_store.py	429
 dashboard/mining_dashboard/service/notify/alert_edges.py	453
 dashboard/mining_dashboard/service/notify/alert_service.py	518
 dashboard/mining_dashboard/service/notify/telegram_formatters.py	501
@@ -18,7 +19,7 @@ dashboard/mining_dashboard/web/static/app/chart.mjs	663
 dashboard/mining_dashboard/web/static/app/logic.mjs	534
 dashboard/mining_dashboard/web/static/config/configview.mjs	555
 dashboard/mining_dashboard/web/views/xvb_views.py	682
-dashboard/mining_dashboard/wizard/server.py	664
+dashboard/mining_dashboard/wizard/server.py	661
 dashboard/tests/client/test_xmrig_client.py	489
 dashboard/tests/client/test_xvb_client.py	402
 dashboard/tests/collector/test_containers.py	410
@@ -30,6 +31,7 @@ dashboard/tests/helper/test_http.py	495
 dashboard/tests/service/health/test_monerod_redial.py	541
 dashboard/tests/service/health/test_tor_heal.py	401
 dashboard/tests/service/network/test_egress.py	448
+dashboard/tests/service/notify/test_telegram_commands_formatting.py	419
 dashboard/tests/service/test_annotation_coverage.py	579
 dashboard/tests/service/test_collapsed_return_channels.py	402
 dashboard/tests/service/test_control_service.py	495
@@ -58,6 +60,7 @@ tests/integration/lib/live-upgrade-support.sh	413
 tests/integration/lib/run-lifecycle.sh	418
 tests/integration/lib/wallet-fixture.py	440
 tests/integration/selftest/selftest-abort-traps.sh	408
+tests/integration/selftest/selftest-bundle-redact-log.sh	423
 tests/integration/selftest/selftest-e2e-phases.sh	501
 tests/integration/selftest/selftest-lifecycle-miners.sh	424
 tests/integration/selftest/selftest-live-gates.sh	453
@@ -70,6 +73,7 @@ tests/os/failure-evidence.sh	567
 tests/os/phases/install-restore.sh	414
 tests/os/phases/rig.sh	448
 tests/os/phases/update.sh	413
+tests/os/run.sh	403
 tests/os/selftest-miner-recovery.sh	412
 tests/os/selftest-run-modules.sh	462
 tests/stack/appliance/test-appliance-boot-remint.sh	445
@@ -83,9 +87,10 @@ tests/stack/appliance/test-appliance-rig-miner.sh	466
 tests/stack/control/test-control-add-only-ssrf.sh	447
 tests/stack/control/test-control-support-bundle.sh	440
 tests/stack/control/test-control-upgrade.sh	795
+tests/stack/control/test-support-bundle-snapshots.sh	403
 tests/stack/dashboard/test-dashboard-onion.sh	422
-tests/stack/dashboard/test-dashboard.sh	591
-tests/stack/doctor/test-doctor.sh	470
+tests/stack/dashboard/test-dashboard.sh	566
+tests/stack/doctor/test-doctor.sh	467
 tests/stack/firewall/tor-egress-enforcement.sh	444
 tests/stack/standalone/test_compose.sh	462
 tests/stack/test-backup.sh	476
