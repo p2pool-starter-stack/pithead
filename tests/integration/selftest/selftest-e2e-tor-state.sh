@@ -13,7 +13,7 @@ eval "$(sed -n '/^dotenv_render_value() {$/,/^}$/p' "$ROOT/lib/pithead/19-small-
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 
-drive()
+drive() {
     (
         # shellcheck disable=SC2034,SC2329
         CANONICAL_DIR="$T/$1/canonical" E2E_DIR="$T/$1/e2e" BENCH_HOST=fixture BRANCH=fixture GIT_REMOTE_URL=fixture

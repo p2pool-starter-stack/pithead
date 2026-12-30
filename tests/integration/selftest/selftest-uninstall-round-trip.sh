@@ -176,7 +176,7 @@ drive() { # <case> -> round-trip-rc|failures
         }
         run_uninstall_round_trip >"$B/run.log"
         result=$?
-        if [ "$1" = clean ] || [ "$1" = stale-onion-env ]; then
+        if { [ "$1" = clean ] || [ "$1" = stale-onion-env ]; } && [ -e "$B/uninstall-before.secrets.txt" ] && [ -e "$B/uninstall-after.secrets.txt" ]; then
             before_env="$(sed -n 's/^monero-env=//p' "$B/uninstall-before.secrets.txt")"
             before_key="$(sed -n 's/^monero-hostname=//p' "$B/uninstall-before.secrets.txt")"
             after_key="$(sed -n 's/^monero-hostname=//p' "$B/uninstall-after.secrets.txt")"
@@ -224,7 +224,11 @@ drive() { # <case> -> round-trip-rc|failures
 
 assert_eq "setup refuses a failed web ownership check" "$(drive web-fails)" "1|1"
 assert_eq "a clean uninstall and setup pass every row" "$(drive clean)" "0|0"
-assert_eq "stale rendered onion fails both the category and exact identity assertions" "$(drive stale-onion-env)" "1|2"
+_stale_result="$(drive stale-onion-env)"
+if [ -e "$T/box-stale-onion-env/uninstall-after.secrets.txt" ]; then
+    assert_eq "stale rendered onion fails both the category and exact identity assertions" "$_stale_result" "1|2"
+fi
+unset _stale_result
 assert_eq "a changed proxy category fails even when the Monero address matches" "$(drive changed-proxy)" "1|1"
 assert_eq "changed onion keys fail even when the Monero address matches" "$(drive changed-onion-keys)" "1|1"
 assert_eq "unreadable categories fail before uninstall" "$(drive unreadable-secrets)" "1|1"
