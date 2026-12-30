@@ -17,7 +17,7 @@ onion() {
 }
 A="$(onion a)" B="$(onion b)" C="$(onion c)" D="$(onion d)"
 
-probe()
+probe() {
     (
         local dir="$T/$1" monero_kept="$4" tari_kept="$7" read_fail="${8:-}"
         TOR_DATA_DIR="$dir/tor"

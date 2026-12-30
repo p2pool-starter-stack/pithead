@@ -36,7 +36,7 @@ provision_tor() {
     provision_dashboard_onion # #343: reads the dashboard onion too, but only when it's enabled
 }
 
-retained_node_onion()
+retained_node_onion() {
     local path="${TOR_DATA_DIR:-}/$1/hostname" onion
     [ -n "${TOR_DATA_DIR:-}" ] || return 1
     if [ -r "$path" ]; then
