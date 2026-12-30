@@ -34,6 +34,26 @@ def mining_readiness(snapshot, node, *, marker, since):
     return height, hashes
 
 
+def readiness_state(snapshot, node, *, marker, since):
+    snapshot = snapshot if isinstance(snapshot, dict) else {}
+    stratum = snapshot.get("stratum")
+    stratum = stratum if isinstance(stratum, dict) else {}
+    timestamp = snapshot.get("timestamp")
+    state = {
+        "marker": marker,
+        "miner_released": snapshot.get("miner_released"),
+        "snapshot_age_from_commit": timestamp - since
+        if isinstance(timestamp, (int, float))
+        else None,
+        "workers": stratum.get("connections"),
+        "hashes": stratum.get("total_hashes"),
+        "node_answered": isinstance(node, dict),
+        "synchronized": node.get("synchronized") if isinstance(node, dict) else None,
+        "height": node.get("height") if isinstance(node, dict) else None,
+    }
+    return json.dumps(state, separators=(",", ":"))
+
+
 def main():
     from mining_dashboard.client.monero.monero_client import MoneroClient
     from mining_dashboard.config.config import DB_FILE_PATH
@@ -43,13 +63,12 @@ def main():
         row = db.execute(
             "SELECT value FROM kv_store WHERE key = ?", ("snapshot_latest_data",)
         ).fetchone()
-    result = mining_readiness(
-        json.loads(row[0]) if row else None,
-        MoneroClient().get_info(),
-        marker=os.path.lexists(SYNC_GATE_RESET_PATH),
-        since=int(sys.argv[1]),
-    )
+    snapshot = json.loads(row[0]) if row else None
+    node = MoneroClient().get_info()
+    options = {"marker": os.path.lexists(SYNC_GATE_RESET_PATH), "since": int(sys.argv[1])}
+    result = mining_readiness(snapshot, node, **options)
     if result is None:
+        print("not-ready", readiness_state(snapshot, node, **options))
         return 1
     print("ready", *result)
     return 0

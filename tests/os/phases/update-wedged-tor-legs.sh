@@ -49,7 +49,7 @@ _wedged_tor_still_wedged() {
 _wedged_marker_served() {
     local want="$1" deadline=$(($(date +%s) + $2)) got=""
     while [ "$(date +%s)" -lt "$deadline" ]; do
-        got=$(curl -fsSk -m 5 -u "$DASH_USER:$DASH_PASS" "https://${ip:-}/static/os-test-marker.txt" 2>/dev/null)
+        got=$(dashboard_curl -fsSk -m 5 "https://${ip:-}/static/os-test-marker.txt" 2>/dev/null)
         [ "$got" = "$want" ] && return 0
         sleep 5
     done

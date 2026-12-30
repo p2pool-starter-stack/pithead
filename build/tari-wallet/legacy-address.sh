@@ -46,8 +46,6 @@ legacy_response_matches() {
     return "$match"
 }
 
-# setpriv starts as the wrapper uid before dropping to 1000. Try the parent first;
-# after the drop, signal as the child uid because the wrapper has no CAP_KILL.
 legacy_probe_signal() {
     kill "$1" "$2" 2>/dev/null ||
         setpriv --reuid=1000 --regid=1000 --clear-groups bash -c 'kill "$1" "$2"' _ "$1" "$2"

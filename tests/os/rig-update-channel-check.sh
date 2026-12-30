@@ -7,6 +7,7 @@ CHANNEL_CHECK_PAUSE="${CHANNEL_CHECK_PAUSE:-20}"
 _channel_refusal() {
     case "$1" in
     *"update channel answered HTTP 403"* | *"update channel answered HTTP 429"*) return 0 ;;
+    *"GitHub is refusing the shared Tor exits (HTTP 403 after"* | *"GitHub is refusing the shared Tor exits (HTTP 429 after"*) return 0 ;;
     esac
     return 1
 }
@@ -23,8 +24,9 @@ _channel_check_with_retry() {
             return 0
         fi
         CHANNEL_REFUSALS=$((CHANNEL_REFUSALS + 1))
+        [ "$n" -lt "$CHANNEL_CHECK_ATTEMPTS" ] || break
         echo "rig-update leg: the release channel refused attempt $n of $CHANNEL_CHECK_ATTEMPTS over Tor; retrying on a fresh circuit" >&2
-        [ "$n" -lt "$CHANNEL_CHECK_ATTEMPTS" ] && sleep "$CHANNEL_CHECK_PAUSE"
+        sleep "$CHANNEL_CHECK_PAUSE"
     done
     return 1
 }

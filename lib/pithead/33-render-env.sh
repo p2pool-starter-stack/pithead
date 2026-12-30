@@ -321,6 +321,8 @@ render_env() {
 
     log "Monero block-prep threads: $prep_threads | pool: $pool_type | mode: $MONERO_MODE"
 
+    local _render_xtrace_was_on=0
+    [[ $- == *x* ]] && _render_xtrace_was_on=1 && set +x
     local tari_secret_file="$PWD/data/tari-wallet-secret.env" monero_secret_file="$PWD/data/monero-view-key.secret"
     if [ "$target" != "$PITHEAD_ENV_DRYRUN" ]; then
         mkdir -p "$PWD/data"
@@ -433,6 +435,7 @@ TARI_EXPLORER_URL=$(dotenv_render_value "$TARI_EXPLORER_URL")
 P2POOL_CLEARNET=$(dotenv_render_value "$P2POOL_CLEARNET")
 PROXY_API_PORT=3344
 PROXY_AUTH_TOKEN=$(dotenv_render_value "$PROXY_AUTH_TOKEN")
+DASHBOARD_PROXY_SECRET=$(dotenv_render_value "$DASHBOARD_PROXY_SECRET")
 XMRIG_API_PORT=$(dotenv_render_value "$worker_api_port")
 XMRIG_API_AUTH=$(dotenv_render_value "$worker_api_auth")
 XMRIG_API_TOKEN=$(dotenv_render_value "$worker_api_token")
@@ -472,7 +475,6 @@ HOST_PORT=$(dotenv_render_value "$HOST_PORT")
 DEPLOYMENT_COMPLETED=$(dotenv_render_value "${DEPLOYMENT_COMPLETED:-false}")
 EOF
     )
-    # Contains the node RPC password; keep it owner-only (belt-and-braces — the umask above
-    # already created it 600; a chmod failure now aborts loudly instead of passing silently).
+    [ "$_render_xtrace_was_on" -eq 0 ] || set -x
     chmod 600 "$target"
 }

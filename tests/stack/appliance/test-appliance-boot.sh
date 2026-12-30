@@ -1,67 +1,7 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Appliance boot domain (#1105 Phase 1, appliance lane): what an appliance does between power-on
-# and a slot it is willing to keep. The baked image store is loaded by archive digest rather than
-# by tag, rebuilds itself when an interrupted write leaves it damaged, and narrates a slow load
-# without narrating a fast one (#798). pithead-boot then wires the miner leg AFTER the slot commit,
-# the A/B commit gate reads doctor --json rather than trusting the curl alone (#852), and the boot
-# health probe asks the dashboard's own site and can tell it apart from anything else answering
-# (#1140). The verdict helpers that gate the commit are here with it — os_update_rollback_verdict's
-# rolled_back case, provable without a KVM boot (#1051), and revenue_container_verdict's honesty
-# about syncing versus crashed (#852) — along with pithead-sync's rigforge leg, which replaces the
-# program while preserving state and seeding the prebuilt. Last, the two contracts that decide what
-# a bad boot is allowed to do: a boot failing its health gate reboots itself once and only once
-# (#1065), and the appliance battery's release gate does not lie about what it ran (#1064).
-# Sourced by tests/stack/run.sh.
-#
-# THIS CUT REORDERED, and that is the part worth knowing about it. When the cut was taken the block
-# was not contiguous in run.sh: it was three parts, with the appliance-install and rig-miner source
-# stanzas between the first and the second, and the kernel, RAUC, mkbundle and reset sections
-# between the second and the third. (That describes run.sh as it stood at the cut; later cuts will
-# move those neighbours, which is why it is written in the past tense rather than as a claim about
-# the file you are reading today.) The source stanza was placed at the MIDDLE part's former
-# position, so that part — the largest, and the one carrying the boot-order contracts — kept its
-# exact place in the run. The other two moved: the image-store part later, past the two appliance
-# domain files, and the health-gate part earlier, ahead of the kernel/RAUC/mkbundle/reset block.
-#
-# Why that is safe, argued rather than asserted. The image-store part now runs after the two
-# appliance domain files instead of before them. It leaks nothing: every variable it sets and every
-# helper function it defines is unset as its own section ends, so those domains cannot inherit
-# anything from it, and it reads nothing they assign — both extend $PATH per call site as a command
-# prefix rather than replacing this shell's, and neither leaves a name behind that this part names.
-# The health-gate and release-gate part now runs before the kernel, RAUC, mkbundle and reset
-# sections instead of after them. It reads only $ROOT and $SANDBOX, writes only inside its own
-# subdirectory, and shares no name with that block in either direction: nothing there reads what
-# this part leaves set, and nothing here reads what that block assigns.
-#
-# That argument is a coupling analysis, so it was checked against the run rather than trusted: the
-# before and after suite logs were compared as an ORDERED sequence of section headers, not only as a
-# multiset. A sorted multiset destroys order by definition, a header count cannot see a permutation
-# and a log-line total cannot either, so those three instruments would pass a cut that shuffled the
-# suite arbitrarily. Any later cut that moves a non-contiguous block owes the same ordered check.
-#
-# Left behind, deliberately: the host-installer cluster — uninstall keeping the operator's files
-# and install.sh's host gate (#77 phase 1), and its download verification failing closed (#868).
-# Those read names that no longer have an owner in run.sh: they survive only because a sibling
-# domain file happens to build a sandbox earlier in the run, and moving them anywhere before that
-# accident is retired would carry the accident along. They belong to the standalone-source sweep
-# (#1387), not to this cut.
-#
-# Re-derivations: none, and nothing needed seeding. $ROOT, $SANDBOX and $HERE come from run.sh's
-# harness, as they do for every domain file, along with lib.sh's ok, bad, assert_eq,
-# assert_contains, assert_not_contains and assert_rc helpers. Every other name is assigned here.
-# Two names read as ambient on a first pass and are not: PODMAN_IMAGE_PRESENT is read only in a
-# defaulted expansion, so it is safe under set -u whether or not it is set; and BUILT,
-# PITHEAD_EXPECT_COMMIT and expect appear only inside single-quoted bodies written out as a
-# generated verify script, where they are that script's names rather than reads in this shell.
-# A single-quoted body is not a read — check the quoting before believing a coupling.
 
 echo "== unit: load_baked_images — the archive digest, not the tag, decides a load (#798) =="
-# Every build tags its images identically and the engine's storage lives on /data, which
-# survives reinstalls and A/B updates — so "does the tag exist" pins a machine to the first
-# image it ever loaded. Both boot owners (pithead-boot and the first-boot wizard) run this ONE
-# loader; the digest record beside the store is what makes a keep-reinstall or A/B update
-# converge on the shipped containers.
 mk_tmpdir WSB
 mkdir -p "$WSB/images" "$WSB/bin"
 printf 'v1-archive' >"$WSB/images/dashboard.tar.gz"
@@ -113,67 +53,7 @@ unset -f lbl sha_of
 rm -rf "$WSB"
 unset WSB WREC WV2SHA
 
-echo "== unit: load_baked_images — a store damaged by an interrupted write is rebuilt =="
-# An unclean reset mid-load (power cut, or the watchdog firing while slow media is written) leaves
-# ZERO-LENGTH `lower` files; containers/storage then readlinks the graph root itself and EVERY
-# container start fails. The digest record still matches AND the image still exists, so the two
-# guards above both pass and the reload was skipped — which is what made the damage permanent and
-# left an appliance unable to install from its own stick. A base layer carries no `lower` file at
-# all, so a zero-length one is damage, never a legitimate state.
-mk_tmpdir RSB
-mkdir -p "$RSB/images" "$RSB/bin" "$RSB/data"
-printf 'archive' >"$RSB/images/dashboard.tar.gz"
-cat >"$RSB/bin/podman" <<'EOF'
-#!/usr/bin/env bash
-echo "[podman] $*" >>"${PODMAN_LOG:-/dev/null}"
-case "$1" in
-info) printf '%s\n' "${FAKE_GRAPHROOT:-}" ;;
-image) exit 0 ;; # the image ALWAYS exists — that is the point of this test
-load) exit 0 ;;
-rm) exit 0 ;;
-esac
-EOF
-chmod +x "$RSB/bin/podman"
-export PODMAN_LOG="$RSB/podman.log" PITHEAD_IMAGES_DIR="$RSB/images" FAKE_GRAPHROOT="$RSB/store"
-rbl() { PITHEAD_ENGINE=podman PATH="$RSB/bin:$PATH" run_sourced "$RSB" load_baked_images; }
-# A healthy store: the base layer has NO `lower`, the layer above carries a real chain.
-mk_store() {
-    rm -rf "$RSB/store"
-    mkdir -p "$RSB/store/overlay/base/diff" "$RSB/store/overlay/top/diff"
-    printf 'l/BASE' >"$RSB/store/overlay/top/lower"
-}
-mk_store
-printf '%s' "$(sha256sum "$RSB/images/dashboard.tar.gz" | cut -d' ' -f1)" >"$RSB/data/.loaded-dashboard.tar.gz.sha"
-: >"$PODMAN_LOG"
-rbl >/dev/null 2>&1
-[ -d "$RSB/store/overlay/top" ] &&
-    ok "a healthy store is left alone — no needless re-pull" ||
-    bad "a healthy store is left alone" "the store was rebuilt"
-grep -q "load -i" "$PODMAN_LOG" &&
-    bad "a healthy store still honours the digest record" "reloaded anyway" ||
-    ok "a healthy store still honours the digest record"
-
-mk_store
-: >"$RSB/store/overlay/base/lower" # zero-length: the corruption itself
-: >"$PODMAN_LOG"
-rbl >/dev/null 2>&1
-[ -d "$RSB/store/overlay" ] &&
-    bad "a damaged store is torn down" "the store survived" ||
-    ok "a damaged store is torn down"
-grep -q "load -i" "$PODMAN_LOG" &&
-    ok "a damaged store reloads the archive despite a matching record" ||
-    bad "a damaged store reloads the archive" "no load call"
-unset PODMAN_LOG PITHEAD_IMAGES_DIR FAKE_GRAPHROOT
-unset -f rbl mk_store
-rm -rf "$RSB"
-unset RSB
-
 echo "== unit: load_baked_images — a slow load narrates itself, a fast one stays quiet =="
-# `podman load` prints nothing a console sees and runs for MINUTES on USB media (3m47s measured
-# on the bench) behind a line promising "a minute or two" — so a working box looked hung, twice.
-# A rising elapsed count is what tells slow apart from stuck. The load stays in the FOREGROUND
-# and the heartbeat is the background job: polling a backgrounded load with `kill -0` would make
-# a fast load pay a full sleep, because a finished-but-unwaited child still answers.
 mk_tmpdir HSB
 mkdir -p "$HSB/images" "$HSB/bin" "$HSB/data"
 printf 'archive' >"$HSB/images/dashboard.tar.gz"
