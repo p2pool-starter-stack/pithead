@@ -47,7 +47,7 @@ def test_a_private_ipv6_node_is_accepted_while_the_egress_firewall_is_off(host):
 
 @pytest.mark.skipif(not _OS_TESTS.is_dir(), reason="needs the repo checkout's tests/os")
 async def test_the_kvm_preflight_rows_expect_what_the_probe_answers():
-    phase = (_OS_TESTS / "phases" / "provision-initial.sh").read_text(encoding="utf-8")
+    phase = (_OS_TESTS / "paste-address-refusal-leg.sh").read_text(encoding="utf-8")
     call = r'provision_node_preflight "\$ip" "\$jar" (\S+) (\S+) \\\n\s+"([^"]+)"'
     rows = {host: (reason, text) for host, reason, text in re.findall(call, phase)}
     assert set(rows) == {'"$ip"', "127.0.0.1"}

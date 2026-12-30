@@ -1427,8 +1427,9 @@ A failed `rotate-onion` external baseline probe saves `results/onion-baseline-pr
 before the row fails and the phase returns. It holds a fixed stage (`input`, `build`,
 `authorization`, `client-bootstrap`, `http-reachability`, `http-status` or `error`), the probe
 exit status, the numeric HTTP status (0 for no response) and elapsed seconds; unknown numbers are
-`null` and an unknown stage is `error`. It omits onion addresses, authorization keys, topology and
-probe output. The harness collects `results/`, so a worker reads the file from the job's bench-ci
+`null` and an unknown stage is `error`. A client that does not bootstrap is started once more: the
+transcript has a line for the second start, and the elapsed seconds cover both. The record omits
+onion addresses, authorization keys, topology and probe output. The harness collects `results/`, so a worker reads the file from the job's bench-ci
 artifacts (`bench-ci artifacts <id>@<sha>`). `selftest-onion-baseline-diagnostics.sh` covers each stage.
 The shared Tor-egress control also records each SOCKS request in
 `results/tor-egress-probes/probe-<sequence>.txt` and the harness transcript, before the
