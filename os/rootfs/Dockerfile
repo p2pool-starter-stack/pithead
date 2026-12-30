@@ -26,10 +26,11 @@ RUN COSIGN_VERSION="$(/tools/module-version.sh /tools/cosign/go.mod github.com/s
     && git -C /src/cosign checkout --detach "${COSIGN_COMMIT}" \
     && { [ "$(git -C /src/cosign describe --tags --exact-match "${COSIGN_COMMIT}")" = "${COSIGN_VERSION}" ] \
         || { echo "COSIGN_COMMIT ${COSIGN_COMMIT} is not tag ${COSIGN_VERSION} — a cosign bump is tools/cosign/go.mod AND COSIGN_COMMIT; resolve the commit with: gh api repos/sigstore/cosign/commits/${COSIGN_VERSION} --jq .sha" >&2; exit 1; }; } \
+    && { [ -z "${COSIGN_GO_RAISES}" ] || go -C /src/cosign get ${COSIGN_GO_RAISES}; } \
     && go build -C /src/cosign -trimpath \
         -ldflags "-buildid= -X sigs.k8s.io/release-utils/version.gitVersion=${COSIGN_VERSION} \
             -X sigs.k8s.io/release-utils/version.gitCommit=${COSIGN_COMMIT} \
-            -X sigs.k8s.io/release-utils/version.gitTreeState=clean" \
+            -X sigs.k8s.io/release-utils/version.gitTreeState=$([ -z "${COSIGN_GO_RAISES}" ] && echo clean || echo dirty)" \
         -o /out/cosign ./cmd/cosign
 
 RUN COMPOSE_VERSION="$(/tools/module-version.sh /tools/compose/go.mod github.com/docker/compose/v5)" \
@@ -64,11 +65,13 @@ ARG PITHEAD_UPDATER=""
 RUN set -e; \
     updater_packages=""; \
     if [ "$PITHEAD_UPDATER" = "rauc" ]; then updater_packages="rauc rauc-service"; fi; \
+    sed -i 's/^Components: main$/Components: main non-free-firmware/' /etc/apt/sources.list.d/debian.sources; \
+    [ "$(grep -c '^Components: main non-free-firmware$' /etc/apt/sources.list.d/debian.sources)" = 2 ]; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
         apt \
         systemd systemd-sysv systemd-timesyncd systemd-resolved dbus udev \
-        linux-image-amd64 initramfs-tools zstd \
+        linux-image-amd64 initramfs-tools zstd intel-microcode amd64-microcode \
         grub-efi-amd64 shim-signed \
         podman podman-docker netavark aardvark-dns catatonit uidmap \
         jq openssl curl ca-certificates iproute2 gzip libc-bin libc6 libpcre2-8-0 libsqlite3-0 perl-base zlib1g \
@@ -337,3 +340,10 @@ RUN if [ -n "$PITHEAD_TEST_SSH_PUBKEY" ]; then \
     && if [ -n "$PITHEAD_TEST_MARKER" ]; then \
         printf '%s\n' "$PITHEAD_TEST_MARKER" > /etc/pithead-test-marker; \
     fi
+RUN printf 'IUCODE_TOOL_INITRAMFS=yes\nIUCODE_TOOL_SCANCPUS=no\n' >>/etc/default/intel-microcode \
+    && printf 'AMD64UCODE_INITRAMFS=yes\n' >>/etc/default/amd64-microcode \
+    && update-initramfs -u -k all \
+    && for initrd in /boot/initrd.img-*; do \
+        lsinitramfs -l "$initrd" | awk '$NF == "kernel/x86/microcode/GenuineIntel.bin" && $5 >= 4194304 { i = 1 } \
+            $NF == "kernel/x86/microcode/AuthenticAMD.bin" && $5 > 0 { a = 1 } END { exit !(i && a) }' || exit 1; \
+    done

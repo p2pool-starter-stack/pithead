@@ -60,9 +60,10 @@ selects klauspost/compress v1.20.5, so it needs no raise of its own here.
 (#4713), x/mod v0.44.0, grpc v1.85.0, go-tuf/v2 v2.6.0 (#4937)
 and go-jose/v4 v4.1.9 (carrying the v4.1.6 fix for
 [CVE-2026-116587](https://github.com/p2pool-starter-stack/pithead/issues/3761)),
-and a raise below a selected version would downgrade it. Keep the empty value: it tells
-`scripts/watch/go-raise-watch.sh` that no raise is needed. v3.1.6 is the floor: it is the first
-release clearing the four cosign advisories of 2026-12-03 — GHSA-2x42-5f92-cm4x,
+and a raise below a selected version would downgrade it. Declare no raise as `COSIGN_GO_RAISES=""`,
+which `scripts/watch/go-raise-watch.sh` accepts. A raise added there is applied by the build.
+v3.1.6 is the floor: it is the first release clearing the four cosign advisories of 2026-12-03 —
+GHSA-2x42-5f92-cm4x,
 GHSA-vv3j-mww7-7h5p, GHSA-m887-h3mp-ww97 (CVE-2026-154345) and GHSA-8984-84r5-8mvx (#4868).
 The x/net raise also lifts x/mod to v0.42.0 and x/crypto to v0.60.0 in the Compose build.
 The build has compress v1.20.5 in Compose and v1.20.3 in Cosign, both past the fix for
@@ -77,7 +78,7 @@ selected by Go's minimum-version selection. containerd v2.4.4 imports modules th
 `go.sum` does not list, so the build runs `go get ./cmd` after the raises; it records those entries
 and changes no selected version. Upstream `go.sum` authenticates its
 existing entries; raised modules use Go's module checksum verification.
-Cosign reports a clean tree while its raise list is empty.
+Cosign reports a dirty tree when its raise list modifies the sources and a clean tree when the list is empty.
 Remove a raise when a pinned upstream release makes it redundant. Require the
 rootfs CVE scan to pass without a new ignore or a weaker severity gate, and run
 the KVM `image-upgrade` phase to check signature verification with the built
