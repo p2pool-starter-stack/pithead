@@ -208,7 +208,7 @@ What the boot path reads, written by the host at the moment a role is accepted:
 | File (under `/data/pithead`) | Meaning |
 |---|---|
 | `machine-role` | `pithead`, `both` or `rig`. Absent means `pithead` — every machine provisioned before this contract. The coordinator values are derivable from `config.json` (both IS `local_miner.enabled`); the rig value is load-bearing, because a rig has no `config.json` at all. |
-| `rig.json` | rig role only: `pool`, `worker`, `access_token`, `rig_id` and `stratum_password` when one was set. `rig_id` is minted once by the render leg (#4180) and handed to RigForge as `rig_id` in the derived config every boot. |
+| `rig.json` | rig role only: `pool`, `worker`, `access_token`, `rig_id` and `stratum_password` when one was set, plus `released: true` after a RigForge release. `rig_id` is minted once by the render leg (#4180) and handed to RigForge as `rig_id` in the derived config every boot. When RigForge's `POST /release` mints a replacement token to `$RIGFORGE_CONTROL_STATE/released-token` (default `/var/lib/rigforge-control/released-token`), the render leg adopts it into `rig.json` atomically before writing RigForge's `config.json` and marks the rig `released`, so the control API stays off and no reboot or setup save restores the revoked token. A new setup submission clears `released` and re-pairs the rig; the setup card and the console line then show the adopted token. |
 
 A rig install to a disk stages the accepted answers as `pithead-rig.json` on the ESP —
 carried to the target by `pithead-install` beside the config and token pre-seeds — and the

@@ -342,6 +342,12 @@ firstboot_consume_rig() ( # <spool-dir>
         wizard_clear_submission_transaction "$spool" || return 1
         return 1
     fi
+    rig_adopt_released_token || {
+        printf 'could not adopt the released control token — submit again' | wizard_spool_publish "$spool" error.txt cat
+        rm -f "$spool/rig-request.json"
+        wizard_clear_submission_transaction "$spool" || return 1
+        return 1
+    }
     local keep_tok="" keep_id=""
     keep_id=$(jq -r '.rig_id // ""' "$PWD/rig.json" 2>/dev/null)
     [ "$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)" = "${worker:-$(hostname)}" ] &&
