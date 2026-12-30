@@ -236,19 +236,19 @@ chmod 0755 "$LGD/data/lan-guard"
 rm -rf "$LGD/data"
 lg 'lan_guard_mark' >/dev/null
 assert_rc "a fresh marker directory marks as before" "$?" "0"
-
 echo "== a loopback fallback is a distinct, named status (#5116) =="
-: >"$LG_COMPOSE"
-lg_out="$(LG_LIVE=0 lg 'compose_up -d' 2>&1)"; lg_rc=$?
+lg_out="$(LG_LIVE=0 lg 'compose_up -d' 2>&1)"
+lg_rc=$?
 assert_rc "rule not live: compose_up returns the degraded status" "$lg_rc" "3"
 assert_contains "...and names the unavailable binding" "$lg_out" "lan-guard:degraded — requested LAN binding(s) TARI_GRPC_BIND:18142"
-: >"$LG_COMPOSE"
-lg_out="$(LG_LIVE=1 lg 'compose_up -d' 2>&1)"; lg_rc=$?
+lg_out="$(LG_LIVE=1 lg 'compose_up -d' 2>&1)"
+lg_rc=$?
 assert_rc "rule live: compose_up returns success" "$lg_rc" "0"
 assert_not_contains "...and reports no degraded binding" "$lg_out" "lan-guard:degraded"
 cp "$LGD/.env" "$LGD/.env.on"
 printf 'TARI_GRPC_BIND=127.0.0.1\nMONERO_RPC_BIND=127.0.0.1\nMONERO_ZMQ_BIND=127.0.0.1\n' >"$LGD/.env"
-lg_out="$(LG_RUNNING=0 LG_LIVE=0 lg 'compose_up -d' 2>&1)"; lg_rc=$?
+lg_out="$(LG_RUNNING=0 LG_LIVE=0 lg 'compose_up -d' 2>&1)"
+lg_rc=$?
 mv "$LGD/.env.on" "$LGD/.env"
 assert_rc "no LAN bindings requested: success as today" "$lg_rc" "0"
 
