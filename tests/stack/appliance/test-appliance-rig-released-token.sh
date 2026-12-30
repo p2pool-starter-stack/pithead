@@ -1,9 +1,5 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Released-token adoption (#4854): RigForge's POST /release mints a new token to
-# $RIGFORGE_CONTROL_STATE/released-token and clears the coordinator pin. The rig
-# render must adopt it into rig.json before rendering config.json, or the next
-# boot reinstates the revoked token. Sourced by tests/stack/run.sh.
 
 echo "== unit: a released token is adopted into rig.json before the config render (#4854) =="
 mk_tmpdir RRT
