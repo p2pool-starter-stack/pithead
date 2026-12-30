@@ -1,4 +1,7 @@
 # ruff: noqa: F403, F405
+from unittest.mock import AsyncMock
+
+from mining_dashboard.service.workers import worker_refresh
 from tests.web._server_support import *  # noqa: F403
 
 
@@ -10,6 +13,7 @@ class TestWorkerUpgradeRecordsHistory:
     async def _upgrade(self, worker_client, control_spool, monkeypatch, result):
         rid = str(uuid.uuid4())
         monkeypatch.setattr(control_service.uuid, "uuid4", lambda: uuid.UUID(rid))
+        monkeypatch.setattr(worker_refresh, "refresh_worker_after_upgrade", AsyncMock())
         (control_spool / "results" / f"{rid}.json").write_text(json.dumps(result))
         resp = await worker_client.post(
             "/api/control/worker-upgrade",

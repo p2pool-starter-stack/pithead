@@ -34,6 +34,8 @@ run() {
 
 R403="the update channel answered HTTP 403 — nothing was changed."
 R429="the update channel answered HTTP 429 — nothing was changed."
+T403="GitHub is refusing the shared Tor exits (HTTP 403 after 4 tries) — nothing is wrong with this machine, and nothing was changed. Try again later."
+T429="GitHub is refusing the shared Tor exits (HTTP 429 after 4 tries) — nothing is wrong with this machine, and nothing was changed. Try again later."
 OK="running v2.0.0, release channel offers v2.0.1"
 
 run "$OK"
@@ -41,9 +43,12 @@ check "an answered check passes on the first attempt" "$rc/$calls/$CHANNEL_REFUS
 
 run "$R403" "$R429" "$OK"
 check "403 then 429 then an answer retries twice and passes" "$rc/$calls/$CHANNEL_REFUSALS" "0/3/2"
+
+run "$T403" "$T429" "$OK"
+check "the all-refused Tor message retries twice and passes" "$rc/$calls/$CHANNEL_REFUSALS" "0/3/2"
 check "the passing output is the last attempt" "$CHANNEL_OUT" "$OK"
 
-run "$R403"
+run "$T403"
 check "a channel that always refuses stops at the bound" "$rc/$calls/$CHANNEL_REFUSALS" "1/4/4"
 _channel_refusal "$CHANNEL_OUT" && check "the final output is still a refusal" "yes" "yes" || check "the final output is still a refusal" "no" "yes"
 
