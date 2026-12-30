@@ -22,7 +22,8 @@ trap 'rm -rf "$OUT_DIR"' EXIT
 RX_LOG="$OUT_DIR/rx.log"
 TARGET="$OUT_DIR/target"
 mkdir -p "$TARGET/build/p2pool"
-printf 'FROM scratch\nARG P2POOL_VERSION=v0.1\nARG P2POOL_HASH=feed\n' >"$TARGET/build/p2pool/Dockerfile"
+PIN_HASH="$(printf 'feed%.0s' {1..16})"
+printf 'FROM scratch\nARG P2POOL_VERSION=v0.1\nARG P2POOL_HASH=%s\n' "$PIN_HASH" >"$TARGET/build/p2pool/Dockerfile"
 STUB_VALIDATE=""
 rx() {
     printf '%s\n' "$1" >>"$RX_LOG"
@@ -49,8 +50,8 @@ shipped="$(TARGET="$HERE/../../.." && _mm_p2pool_pin)"
 check "build/p2pool/Dockerfile pins one version and one archive hash" "$([[ "$shipped" =~ ^v[0-9.]+\ [0-9a-f]{64}$ ]] && echo yes)" yes
 
 mkdir -p "$OUT_DIR/swap/build/p2pool"
-printf 'FROM scratch\nARG P2POOL_HASH=feed\nARG P2POOL_VERSION=v0.1\n' >"$OUT_DIR/swap/build/p2pool/Dockerfile"
-check "the version comes first in any ARG order" "$(TARGET="$OUT_DIR/swap" && _mm_p2pool_pin)" "v0.1 feed"
+printf 'FROM scratch\nARG P2POOL_HASH=%s\nARG P2POOL_VERSION=v0.1\n' "$PIN_HASH" >"$OUT_DIR/swap/build/p2pool/Dockerfile"
+check "the version comes first in any ARG order" "$(TARGET="$OUT_DIR/swap" && _mm_p2pool_pin)" "v0.1 $PIN_HASH"
 
 echo "== ROW lines map one for one; INFO lines are not verdicts =="
 reset
@@ -72,14 +73,16 @@ check "missing wallet skips the phase" "$IT_SKIPPED_PHASES" 1
 check "missing wallet is not a failure" "$IT_FAIL" 0
 check "missing wallet builds nothing" "$(grep -c 'docker build' "$RX_LOG")" 0
 
-echo "== a pin without its archive hash: one failure, nothing built =="
-reset
+echo "== an unusable pin: one failure, nothing built =="
 BASELINE_CONFIG='{"monero":{"wallet_address":"4xyz"},"tari":{"wallet_address":"12abc"}}'
-printf 'FROM scratch\nARG P2POOL_VERSION=v0.1\n' >"$TARGET/build/p2pool/Dockerfile"
-run_mergemine_submit >/dev/null 2>&1
-printf 'FROM scratch\nARG P2POOL_VERSION=v0.1\nARG P2POOL_HASH=feed\n' >"$TARGET/build/p2pool/Dockerfile"
-check "half a pin fails the phase once" "$IT_FAIL" 1
-check "half a pin builds nothing" "$(grep -c 'docker build' "$RX_LOG")" 0
+for pin in "ARG P2POOL_VERSION=v0.1" "ARG P2POOL_HASH=$PIN_HASH" $'ARG P2POOL_VERSION=v0.1\nARG P2POOL_HASH= ' "ARG P2POOL_VERSION=v0.1\\nx"$'\n'"ARG P2POOL_HASH=$PIN_HASH"; do
+    reset
+    printf 'FROM scratch\n%s\n' "$pin" >"$TARGET/build/p2pool/Dockerfile"
+    run_mergemine_submit >/dev/null 2>&1
+    check "an unusable pin fails the phase once" "$IT_FAIL" 1
+    check "an unusable pin builds nothing" "$(grep -c 'docker build' "$RX_LOG")" 0
+done
+printf 'FROM scratch\nARG P2POOL_VERSION=v0.1\nARG P2POOL_HASH=%s\n' "$PIN_HASH" >"$TARGET/build/p2pool/Dockerfile"
 
 echo "== capture never arrives: fails, validator still runs, live stack untouched =="
 reset
@@ -88,7 +91,7 @@ MM_CAPTURE_TIMEOUT=0
 STUB_VALIDATE=$'ROW PASS 349999: rejected\nROW PASS 350000: accepted'
 run_mergemine_submit >"$OUT_DIR/run.log" 2>&1
 check "P2Pool is built with the tested tree's own pin" "$(grep 'docker build -t itest-mm-p2pool' "$RX_LOG")" "docker build -t itest-mm-p2pool build/p2pool"
-check "the log names the tested tree's version and hash" "$(grep -cE 'and P2Pool v0\.1$|archive sha256 feed\)' "$OUT_DIR/run.log")" 2
+check "the log names the tested tree's version and hash" "$(grep -cE 'and P2Pool v0\.1$|archive sha256 '"$PIN_HASH"'\)' "$OUT_DIR/run.log")" 2
 check "missing submissions fail once" "$IT_FAIL" 1
 check "validator rows still counted" "$IT_PASS" 2
 check "P2Pool dials the recording node" "$(grep -c -- '--merge-mine tari://127.0.0.1:48142' "$RX_LOG")" 1
