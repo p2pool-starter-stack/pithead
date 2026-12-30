@@ -20,10 +20,14 @@ source "$HERE/../lib/run-mergemine-submit.sh"
 OUT_DIR="$(mktemp -d)"
 trap 'rm -rf "$OUT_DIR"' EXIT
 RX_LOG="$OUT_DIR/rx.log"
+TARGET="$OUT_DIR/target"
+mkdir -p "$TARGET/build/p2pool"
+printf 'FROM scratch\nARG P2POOL_VERSION=v0.1\nARG P2POOL_HASH=feed\n' >"$TARGET/build/p2pool/Dockerfile"
 STUB_VALIDATE=""
 rx() {
     printf '%s\n' "$1" >>"$RX_LOG"
     case "$1" in
+    *build/p2pool/Dockerfile*) (cd "$TARGET" && bash -c "$1") ;;
     *"validate /work"*) printf '%s\n' "$STUB_VALIDATE" ;;
     *mktemp*) echo /tmp/itest-mm.test ;;
     *"grep -c"*) echo 0 ;;
@@ -41,8 +45,8 @@ T_PASS=0 T_FAIL=0
 check() { if [ "$2" = "$3" ]; then T_PASS=$((T_PASS + 1)); else T_FAIL=$((T_FAIL + 1)) && echo "FAIL: $1 (got [$2], want [$3])"; fi; }
 
 echo "== the throwaway P2Pool is the shipped pin =="
-want="$(awk -F= '/^ARG P2POOL_(VERSION|HASH)=/ { print $2 }' "$HERE/../../../build/p2pool/Dockerfile" | paste -sd' ' -)"
-check "version and hash come from build/p2pool/Dockerfile" "$MM_P2POOL_VERSION $MM_P2POOL_HASH" "${want:-no pin found}"
+shipped="$(TARGET="$HERE/../../.." && _mm_p2pool_pin)"
+check "build/p2pool/Dockerfile pins one version and one archive hash" "$([[ "$shipped" =~ ^v[0-9.]+\ [0-9a-f]{64}$ ]] && echo yes)" yes
 
 echo "== ROW lines map one for one; INFO lines are not verdicts =="
 reset
@@ -69,7 +73,9 @@ reset
 BASELINE_CONFIG='{"monero":{"wallet_address":"4xyz"},"tari":{"wallet_address":"12abc"}}'
 MM_CAPTURE_TIMEOUT=0
 STUB_VALIDATE=$'ROW PASS 349999: rejected\nROW PASS 350000: accepted'
-run_mergemine_submit >/dev/null 2>&1
+run_mergemine_submit >"$OUT_DIR/run.log" 2>&1
+check "P2Pool is built with the tested tree's own pin" "$(grep 'docker build -t itest-mm-p2pool' "$RX_LOG")" "docker build -t itest-mm-p2pool build/p2pool"
+check "the log names the tested tree's version and hash" "$(grep -cE 'and P2Pool v0\.1$|archive sha256 feed\)' "$OUT_DIR/run.log")" 2
 check "missing submissions fail once" "$IT_FAIL" 1
 check "validator rows still counted" "$IT_PASS" 2
 check "P2Pool dials the recording node" "$(grep -c -- '--merge-mine tari://127.0.0.1:48142' "$RX_LOG")" 1

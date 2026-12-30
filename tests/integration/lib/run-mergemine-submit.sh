@@ -1,13 +1,14 @@
 # shellcheck shell=bash
 : "${INTEGRATION_RUN_SUITE:?source via the suite runner}"
 
-MM_P2POOL_PIN="$(dirname "${BASH_SOURCE[0]}")/../../../build/p2pool/Dockerfile"
-MM_P2POOL_VERSION="${IT_MM_P2POOL_VERSION:-$(sed -n 's/^ARG P2POOL_VERSION=//p' "$MM_P2POOL_PIN")}"
-MM_P2POOL_HASH="${IT_MM_P2POOL_HASH:-$(sed -n 's/^ARG P2POOL_HASH=//p' "$MM_P2POOL_PIN")}"
 MM_DIFFICULTY=200
 MM_CAPTURE_TIMEOUT=1200
 MM_WANT_SUBMISSIONS=6
 MM_TARI_PORT=48142
+
+_mm_p2pool_pin() {
+    rx "awk -F= '/^ARG P2POOL_(VERSION|HASH)=/ { print \$2 }' build/p2pool/Dockerfile | paste -sd' ' -" 2>/dev/null
+}
 
 _mm_rows() {
     local line rows=0
@@ -30,7 +31,7 @@ run_mergemine_submit() {
     IT_CURRENT_SCENARIO="mergemine-submit"
     echo ""
     it_log "── merge-mining submission across the Tari 350,000 fork (#2586) ────────"
-    local config wallet tari_wallet work n=0 waited=0 out rc
+    local config wallet tari_wallet pin work n=0 waited=0 out rc
     config="${BASELINE_CONFIG:-$(rx 'cat config.json' 2>/dev/null)}"
     wallet="$(printf '%s' "$config" | jq -r '.monero.wallet_address // empty' 2>/dev/null)"
     tari_wallet="$(printf '%s' "$config" | jq -r '.tari.wallet_address // empty' 2>/dev/null)"
@@ -43,16 +44,17 @@ run_mergemine_submit() {
         return 0
     fi
 
-    it_log "building the fixture (Tari validator; a cold build takes 30-60 min) and P2Pool $MM_P2POOL_VERSION"
+    pin="$(_mm_p2pool_pin)"
+    it_log "building the fixture (Tari validator; a cold build takes 30-60 min) and P2Pool ${pin% *}"
     if ! rx "docker build -t itest-mm-fixture tests/integration/mergemine" >"$OUT_DIR/mergemine-fixture-build.log" 2>&1; then
         it_fail "mergemine-submit: the Tari validator fixture builds" "see $OUT_DIR/mergemine-fixture-build.log"
         return 0
     fi
-    if ! rx "docker build -t itest-mm-p2pool --build-arg P2POOL_VERSION=$(quote_arg "$MM_P2POOL_VERSION") --build-arg P2POOL_HASH=$(quote_arg "$MM_P2POOL_HASH") build/p2pool" >"$OUT_DIR/mergemine-p2pool-build.log" 2>&1; then
-        it_fail "mergemine-submit: P2Pool $MM_P2POOL_VERSION builds from build/p2pool with its archive hash" "see $OUT_DIR/mergemine-p2pool-build.log"
+    if ! rx "docker build -t itest-mm-p2pool build/p2pool" >"$OUT_DIR/mergemine-p2pool-build.log" 2>&1; then
+        it_fail "mergemine-submit: P2Pool ${pin% *} builds from build/p2pool with its archive hash" "see $OUT_DIR/mergemine-p2pool-build.log"
         return 0
     fi
-    it_log "mergemine-submit P2Pool: $(rx "docker run --rm --entrypoint p2pool itest-mm-p2pool --version 2>&1 | head -1") (archive sha256 $MM_P2POOL_HASH)"
+    it_log "mergemine-submit P2Pool: $(rx "docker run --rm --entrypoint p2pool itest-mm-p2pool --version 2>&1 | head -1") (archive sha256 ${pin#* })"
 
     work="$(rx 'mktemp -d /tmp/itest-mm.XXXXXX')" || {
         it_fail "mergemine-submit: work dir on the box" "mktemp failed"
