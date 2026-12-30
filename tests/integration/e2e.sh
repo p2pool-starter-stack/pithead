@@ -446,7 +446,6 @@ provision() {
         fi
         git -C '$E2E_DIR' remote set-url origin '$GIT_REMOTE_URL'
         git -C '$E2E_DIR' fetch --quiet origin '$BRANCH'
-        # Disposable checkouts must retain chains and rollback anchors during cleanup.
         git -C '$E2E_DIR' checkout -q -f -B '$BRANCH' FETCH_HEAD
         git -C '$E2E_DIR' reset -q --hard FETCH_HEAD
         git -C '$E2E_DIR' clean -qfdx -e /results -e /backups -e /data && bash '$E2E_DIR/scripts/build-pithead.sh' >/dev/null
@@ -481,7 +480,6 @@ provision() {
         ok "config seeded from the canonical checkout (data dirs point at the shared chains)"
         live_cfg="$CANONICAL_DIR"
     fi
-    # Keep the live Tor mount with the copied onion addresses, including default/relative paths.
     on_bench "cd '$live_cfg' && . '$E2E_DIR/pithead' && d=\$(env_get_file '$live_cfg/.env' TOR_DATA_DIR) &&
         [ -n \"\$d\" ] && d=\$(readlink -f -- \"\$d\") && [ -d \"\$d\" ] &&
         jq -r --arg d \"\$d\" --arg default '$E2E_DIR/data/tor' '

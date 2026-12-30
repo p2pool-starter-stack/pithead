@@ -13,9 +13,8 @@ eval "$(sed -n '/^dotenv_render_value() {$/,/^}$/p' "$ROOT/lib/pithead/19-small-
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 
-drive() { # <case>
+drive()
     (
-        # These globals and stubs are consumed by the extracted provision function.
         # shellcheck disable=SC2034,SC2329
         CANONICAL_DIR="$T/$1/canonical" E2E_DIR="$T/$1/e2e" BENCH_HOST=fixture BRANCH=fixture GIT_REMOTE_URL=fixture
         local seed="$T/$1/live" path configured
@@ -58,7 +57,7 @@ drive() { # <case>
         die() { exit 1; }
         on_bench() {
             case "$1" in
-            *'git clone --quiet'*) : ;; # No Git or Docker; only the fixture-copy commands execute.
+            *'git clone --quiet'*) : ;;
             *'rev-parse --short HEAD'*) echo fixture ;;
             *) bash -c "$1" ;;
             esac
