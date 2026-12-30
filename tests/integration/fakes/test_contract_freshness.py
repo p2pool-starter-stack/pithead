@@ -17,10 +17,16 @@ this leg stand alone rather than inherit the sibling's blind spot.
 The pin is a full sha, so content-at-ref is immutable: this answer only changes when the pin moves.
 """
 
+import email.utils
 import os
 import pathlib
 import re
+import socket
+import sys
+import threading
+import time
 
+import contract_fetch
 import pytest
 import requests
 
@@ -45,46 +51,11 @@ def _baked_ref():
     return baked.group(1)
 
 
-def _get(url):
-    """One retry. A single transient failure must not red a PR; a producer that is genuinely
-    unreachable still must, so the second exception propagates to the caller untouched."""
-    try:
-        return requests.get(url, timeout=15)
-    except requests.RequestException:
-        return requests.get(url, timeout=15)
-
-
 def test_vendored_contract_bytes_match_the_producer_at_the_baked_ref():
-    """Byte-compare tests/integration/fakes/contract/v1/ against RigForge at the baked pin (#1426).
-
-    Failing to REACH the producer and the producer DISAGREEING with us are different findings and
-    are treated differently — that split is the whole point of the leg, and the failure this file
-    exists to prevent is a guard whose green means less than a reader thinks. Reachability is our
-    own, which offline development is allowed and a release gate is NOT: it skips locally and FAILS
-    in CI, because a producer we could not reach must never be read as one we agreed with. A pin
-    statement is a real red, everywhere.
-
-    THE STATUS CODE DOES NOT MAP ONTO THAT SPLIT BY ITSELF (#1576). A 429 is throttling and a 5xx is
-    the CDN having a bad minute: both are transport wearing a status code, both say nothing about
-    the ref, and filing them under the pin sends whoever reads the failure — at 3am — to check a pin
-    that never moved. A 404 is the one that really is a pin statement: that ref does not serve these
-    files. 403 is deliberately NOT reclassified, being ambiguous between throttling and the
-    repository becoming unreadable; the louder branch is the safer home for a status we have never
-    observed.
-    """
     ref = _baked_ref()
     for name in _FILES:
         try:
-            resp = _get(_RAW.format(ref=ref, name=name))
-            # Raised into the handler that already exists rather than given a branch of its own, so
-            # there is structurally ONE reachability policy here instead of two kept in step by
-            # hand. HTTPError is a RequestException, and `_get` has already returned, so this adds
-            # no retry.
-            if resp.status_code == 429 or resp.status_code >= 500:
-                raise requests.HTTPError(
-                    f"RigForge's raw host answered HTTP {resp.status_code} — throttled or "
-                    f"unavailable, which says nothing about the ref"
-                )
+            resp = contract_fetch.get(_RAW.format(ref=ref, name=name))
         except requests.RequestException as exc:
             unproven = (
                 f"could not verify tests/integration/fakes/contract/v1/{name} against the baked "
@@ -106,3 +77,315 @@ def test_vendored_contract_bytes_match_the_producer_at_the_baked_ref():
             f"that ref and update PROVENANCE. Until then every contract assertion in this directory "
             f"is measured against a wire shape no rig sends (#1426)."
         )
+
+
+_URL = "https://example.invalid/contract.json"
+_OUTCOMES = (pytest.fail.Exception, pytest.skip.Exception)
+
+
+class _StubResponse:
+    def __init__(self, status_code, content=b"", headers=None):
+        self.status_code = status_code
+        self.content = content
+        self.headers = headers or {}
+
+
+_EPOCH = 1_000_000
+
+
+def _stub_fetch(monkeypatch, responses, request_s=0.0, oversleep_s=0.0):
+    calls = []
+    clock = [0.0]
+
+    def fake_fetch(url, remaining):
+        calls.append(url)
+        clock[0] += request_s
+        response = responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    def fake_sleep(seconds):
+        calls.append(seconds)
+        clock[0] += seconds + oversleep_s
+
+    monkeypatch.setattr(contract_fetch, "fetch", fake_fetch)
+    monkeypatch.setattr(time, "sleep", fake_sleep)
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(time, "time", lambda: _EPOCH + clock[0])
+    return calls
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+def test_get_retries_several_retryable_statuses_then_returns_200(monkeypatch, status):
+    calls = _stub_fetch(
+        monkeypatch,
+        [_StubResponse(status)] * 3 + [_StubResponse(200, b"payload")],
+    )
+    resp = contract_fetch.get(_URL)
+    assert resp.status_code == 200
+    assert resp.content == b"payload"
+    assert calls == [_URL, 1, _URL, 2, _URL, 4, _URL]
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_get_persistent_retryable_status_raises_after_budget(monkeypatch, status):
+    calls = _stub_fetch(monkeypatch, [_StubResponse(status)] * 10)
+    with pytest.raises(contract_fetch.RetryExhausted, match="4 attempts over 7\\.0s") as caught:
+        contract_fetch.get(_URL, budget=14)
+    assert str(status) in str(caught.value)
+    assert calls == [_URL, 1, _URL, 2, _URL, 4, _URL]
+
+
+def test_get_honours_retry_after(monkeypatch):
+    calls = _stub_fetch(
+        monkeypatch,
+        [_StubResponse(503, headers={"Retry-After": "7"}), _StubResponse(200, b"payload")],
+    )
+    resp = contract_fetch.get(_URL)
+    assert resp.status_code == 200
+    assert calls == [_URL, 7, _URL]
+
+
+def test_get_caps_a_long_retry_after(monkeypatch):
+    calls = _stub_fetch(
+        monkeypatch,
+        [_StubResponse(429, headers={"Retry-After": "120"}), _StubResponse(200, b"payload")],
+    )
+    assert contract_fetch.get(_URL).status_code == 200
+    assert calls == [_URL, contract_fetch.RETRY_MAX_DELAY_S, _URL]
+
+
+@pytest.mark.parametrize(
+    ("header", "wait"),
+    [
+        ("0", 1),
+        (email.utils.formatdate(_EPOCH + 52, usegmt=True), 5),
+        (email.utils.formatdate(_EPOCH, usegmt=True), 1),
+    ],
+    ids=["zero", "http-date", "past-http-date"],
+)
+def test_get_honours_retry_after_near_exhaustion(monkeypatch, header, wait):
+    calls = _stub_fetch(
+        monkeypatch,
+        [_StubResponse(503)] * 6
+        + [_StubResponse(503, headers={"Retry-After": header}), _StubResponse(200, b"payload")],
+    )
+    assert contract_fetch.get(_URL).status_code == 200
+    assert calls[-3:] == [_URL, wait, _URL]
+
+
+@pytest.mark.parametrize("value", ["9" * 4301, "Mon, 01 Jan " + "9" * 20 + " 00:00:00 GMT"])
+def test_check_reports_an_oversized_retry_after_as_unverified(monkeypatch, value):
+    monkeypatch.setenv("CI", "1")
+    _stub_fetch(monkeypatch, [_StubResponse(503, headers={"Retry-After": value})] * 7)
+    with pytest.raises(_OUTCOMES, match="could not verify") as caught:
+        test_vendored_contract_bytes_match_the_producer_at_the_baked_ref()
+    assert caught.type is pytest.fail.Exception
+
+
+def test_get_backs_off_on_an_unreadable_retry_after(monkeypatch):
+    calls = _stub_fetch(
+        monkeypatch,
+        [_StubResponse(503, headers={"Retry-After": "soon"}), _StubResponse(200, b"payload")],
+    )
+    assert contract_fetch.get(_URL).status_code == 200
+    assert calls == [_URL, 1, _URL]
+
+
+def test_get_counts_request_time_against_the_budget(monkeypatch):
+    calls = _stub_fetch(monkeypatch, [_StubResponse(503)] * 2, request_s=2.5)
+    with pytest.raises(contract_fetch.RetryExhausted, match="1 attempts over 2\\.5s"):
+        contract_fetch.get(_URL, budget=3)
+    assert calls == [_URL]
+
+
+def test_get_refuses_an_answer_that_arrives_after_the_deadline(monkeypatch):
+    calls = _stub_fetch(monkeypatch, [_StubResponse(200, b"payload")], request_s=4)
+    with pytest.raises(
+        contract_fetch.RetryExhausted, match="answered too late after 1 attempts over 4\\.0s"
+    ):
+        contract_fetch.get(_URL, budget=3)
+    assert calls == [_URL]
+
+
+def test_get_starts_no_request_after_an_oversleep(monkeypatch):
+    calls = _stub_fetch(monkeypatch, [_StubResponse(503)] * 2, oversleep_s=10)
+    with pytest.raises(contract_fetch.RetryExhausted, match="1 attempts over 11\\.0s"):
+        contract_fetch.get(_URL, budget=3)
+    assert calls == [_URL, 1]
+
+
+def _serve_once(monkeypatch, answer):
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    server = socket.create_server(("127.0.0.1", 0))
+    server.settimeout(30)
+
+    def serve():
+        with server:
+            conn, _ = server.accept()
+        with conn:
+            conn.recv(4096)
+            answer(conn)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    return f"http://127.0.0.1:{server.getsockname()[1]}/", thread
+
+
+@pytest.mark.parametrize(
+    "head",
+    [b"HTTP/1.1 200 OK\r\nX-Pad: ", b"HTTP/1.1 200 OK\r\nContent-Length: 9999\r\n\r\n"],
+    ids=["headers", "body"],
+)
+def test_get_stops_reading_a_trickled_answer_at_the_deadline(monkeypatch, head):
+    hung_up = threading.Event()
+
+    def trickle(conn):
+        conn.sendall(head)
+        for _ in range(400):
+            time.sleep(0.05)
+            try:
+                conn.sendall(b"x")
+            except OSError:
+                hung_up.set()
+                return
+
+    url, _ = _serve_once(monkeypatch, trickle)
+    started = time.monotonic()
+    with pytest.raises(
+        contract_fetch.RetryExhausted, match="still answering at the deadline after 1 attempts"
+    ):
+        contract_fetch.get(url, budget=5)
+    assert time.monotonic() - started < 10
+    assert hung_up.wait(5)
+
+
+def test_fetch_returns_the_status_retry_after_and_exact_bytes(monkeypatch):
+    body = b"\x00line\r\n\xff\n"
+    answer = b"HTTP/1.1 503 Busy\r\nretry-after: 7\r\nContent-Length: %d\r\n\r\n" % len(body)
+    url, thread = _serve_once(monkeypatch, lambda conn: conn.sendall(answer + body))
+    resp = contract_fetch.fetch(url, 30)
+    thread.join(5)
+    assert (resp.status_code, resp.headers["Retry-After"], resp.content) == (503, "7", body)
+
+
+def test_fetch_reports_a_transport_failure_as_unreachable(monkeypatch):
+    url, thread = _serve_once(monkeypatch, lambda conn: None)
+    with pytest.raises(requests.ConnectionError):
+        contract_fetch.fetch(url, 30)
+    thread.join(5)
+
+
+@pytest.mark.parametrize("location", [b"http://[bad/", b"http://h:99999999/"])
+def test_fetch_reports_a_malformed_redirect_as_unreachable(monkeypatch, location):
+    answer = b"HTTP/1.1 302 Found\r\nLocation: " + location + b"\r\nContent-Length: 0\r\n\r\n"
+    url, thread = _serve_once(monkeypatch, lambda conn: conn.sendall(answer))
+    with pytest.raises(requests.ConnectionError):
+        contract_fetch.fetch(url, 30)
+    thread.join(5)
+
+
+@pytest.mark.parametrize(
+    ("end", "status", "error"),
+    [("echo broken >&2; exit 1", 1, "broken"), ("kill -KILL $$", -9, "")],
+    ids=["exit", "signal"],
+)
+def test_fetch_reports_a_crashed_process_with_its_exit_status(
+    monkeypatch, tmp_path, end, status, error
+):
+    child = tmp_path / "child"
+    child.write_text(f"#!/bin/sh\n{end}\n")
+    child.chmod(0o755)
+    monkeypatch.setattr(sys, "executable", str(child))
+    with pytest.raises(RuntimeError) as caught:
+        contract_fetch.fetch(_URL, 30)
+    assert str(caught.value) == (
+        f"the contract fetch process failed with exit status {status}: {error}"
+    )
+
+
+def test_check_errors_on_a_crashed_fetch_without_retrying_or_skipping(monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    calls = _stub_fetch(monkeypatch, [RuntimeError("crashed")])
+    with pytest.raises((RuntimeError, *_OUTCOMES), match="crashed") as caught:
+        test_vendored_contract_bytes_match_the_producer_at_the_baked_ref()
+    assert caught.type is RuntimeError
+    assert len(calls) == 1
+
+
+def test_get_retries_exception_then_returns_200(monkeypatch):
+    calls = _stub_fetch(
+        monkeypatch,
+        [requests.ConnectionError("unreachable"), _StubResponse(200, b"payload")],
+    )
+    resp = contract_fetch.get(_URL)
+    assert resp.status_code == 200
+    assert calls == [_URL, 1, _URL]
+
+
+def test_get_persistent_exception_raises_after_budget(monkeypatch):
+    calls = _stub_fetch(
+        monkeypatch,
+        [requests.ConnectionError("unreachable")] * 10,
+    )
+    with pytest.raises(contract_fetch.RetryExhausted, match="4 attempts over 7\\.0s"):
+        contract_fetch.get(_URL, budget=14)
+    assert calls == [_URL, 1, _URL, 2, _URL, 4, _URL]
+
+
+@pytest.mark.parametrize("status", [200, 403, 404])
+def test_get_does_not_retry_other_statuses(monkeypatch, status):
+    calls = _stub_fetch(monkeypatch, [_StubResponse(status)])
+    resp = contract_fetch.get(_URL)
+    assert resp.status_code == status
+    assert calls == [_URL]
+
+
+def test_check_retries_transient_503_then_passes(monkeypatch):
+    responses = []
+    for name in _FILES:
+        responses.extend([_StubResponse(503)] * 3)
+        responses.append(_StubResponse(200, (_CONTRACT / name).read_bytes()))
+    calls = _stub_fetch(monkeypatch, responses)
+    test_vendored_contract_bytes_match_the_producer_at_the_baked_ref()
+    urls = [call for call in calls if isinstance(call, str)]
+    waits = [call for call in calls if isinstance(call, (int, float))]
+    assert len(urls) == 4 * len(_FILES)
+    assert waits == [1, 2, 4] * len(_FILES)
+
+
+def _persistent_503_responses():
+    return [_StubResponse(503)] * 7
+
+
+def test_check_persistent_503_fails_in_ci(monkeypatch):
+    monkeypatch.setenv("CI", "1")
+    _stub_fetch(monkeypatch, _persistent_503_responses())
+    with pytest.raises(_OUTCOMES, match="could not verify") as caught:
+        test_vendored_contract_bytes_match_the_producer_at_the_baked_ref()
+    assert caught.type is pytest.fail.Exception
+    assert "7 attempts over 47.0s" in str(caught.value)
+
+
+def test_check_persistent_503_skips_locally(monkeypatch):
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    _stub_fetch(monkeypatch, _persistent_503_responses())
+    with pytest.raises(_OUTCOMES, match="could not verify") as caught:
+        test_vendored_contract_bytes_match_the_producer_at_the_baked_ref()
+    assert caught.type is pytest.skip.Exception
+    assert "7 attempts over 47.0s" in str(caught.value)
+
+
+def test_check_404_still_fails(monkeypatch):
+    _stub_fetch(monkeypatch, [_StubResponse(404)])
+    with pytest.raises(AssertionError, match="does not serve"):
+        test_vendored_contract_bytes_match_the_producer_at_the_baked_ref()
+
+
+def test_check_mismatched_bytes_still_fail(monkeypatch):
+    _stub_fetch(monkeypatch, [_StubResponse(200, b"stale")])
+    with pytest.raises(AssertionError, match="NOT what RigForge emits"):
+        test_vendored_contract_bytes_match_the_producer_at_the_baked_ref()

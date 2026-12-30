@@ -34,6 +34,10 @@ remote_node_address() { # <config-file> <host>; rc 2 = unresolvable, rc 1 = addr
     resolved=$(_resolve_host_ips "$host") || return 2
     [ -n "$resolved" ] || return 2
     while IFS= read -r ip; do
+        if [ "$firewall" != false ] && _is_ipv6_literal "$ip"; then
+            _ipv6_is_sensitive "$ip" && return 1
+            continue
+        fi
         remote_node_ip_allowed "$ip" "$firewall" || return 1
         [ -n "$first" ] || first="$ip"
     done <<<"$resolved"
@@ -127,7 +131,7 @@ remote_node_addresses_allowed() { # <config-file>
     if [ "$(jq -r '.monero.mode // "local"' "$cfg")" = remote ]; then
         host=$(jq -r '.monero.remote.host // ""' "$cfg")
         port=$(jq -r '.monero.remote.rpc_port // 18081' "$cfg")
-        remote_node_address "$cfg" "$host" >/dev/null || {
+        { [ "${PITHEAD_CONFIG_RESTORED:-0}" = 1 ] && monero_remote_host_refusal "$host" >/dev/null; } || remote_node_address "$cfg" "$host" >/dev/null || {
             case "$?" in 2) NODE_PROBE_REASON=dns ;; *) NODE_PROBE_REASON=address ;; esac
             [ "$NODE_PROBE_REASON" != dns ] || printf 'the remote Monero node name %s does not resolve from this machine — check it for a typo, or give a numeric address' "$host"
             [ "$NODE_PROBE_REASON" = dns ] || printf 'cannot use the remote Monero node at %s:%s — use an address allowed by network.tor_egress_firewall' "$host" "$port"

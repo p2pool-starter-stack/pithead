@@ -142,6 +142,14 @@ out="$(RUNNING_CONTAINERS="dashboard" CURL_RC=0 PATH="$DRBIN:$PATH" run_sourced 
 assert_contains "dashboard probe: answers -> OK" "$out" "answers on 127.0.0.1:8000"
 out="$(RUNNING_CONTAINERS="dashboard" CURL_RC=22 PATH="$DRBIN:$PATH" run_sourced "$SANDBOX" check_dashboard_answers 2>&1)"
 assert_contains "dashboard probe: no answer -> WARN" "$out" "WARN"
+mkdir -p "$SANDBOX/drurl"
+cat >"$SANDBOX/drurl/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >"$CURL_ARGS"
+EOF
+chmod +x "$SANDBOX/drurl/curl"
+RUNNING_CONTAINERS="dashboard" CURL_ARGS="$SANDBOX/drurl/args" PATH="$SANDBOX/drurl:$DRBIN:$PATH" run_sourced "$SANDBOX" check_dashboard_answers >/dev/null 2>&1
+assert_contains "dashboard probe: asks the app's open health route" "$(cat "$SANDBOX/drurl/args" 2>/dev/null)" "http://127.0.0.1:8000/api/health"
 out="$(RUNNING_CONTAINERS="" PATH="$DRBIN:$PATH" run_sourced "$SANDBOX" check_dashboard_answers 2>&1)"
 assert_contains "dashboard probe: container down -> info" "$out" "isn't running"
 
@@ -225,6 +233,22 @@ out="$(RUNNING_CONTAINERS="monerod" CURL_RC=7 PATH="$DRBIN:$PATH" run_sourced "$
 assert_contains "monerod sync: RPC silent -> info skip" "$out" "did not answer"
 out="$(RUNNING_CONTAINERS="" PATH="$DRBIN:$PATH" run_sourced "$SANDBOX" check_monerod_synchronized 2>&1)"
 assert_eq "monerod sync: no container -> silent skip" "$out" ""
+mkdir -p "$SANDBOX/authbin"
+cat >"$SANDBOX/authbin/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"${0%/*}/args.log"
+cat >>"${0%/*}/stdin.log"
+printf '%s' "${CURL_BODY:-}"
+EOF
+chmod +x "$SANDBOX/authbin/curl"
+printf 'MONERO_NODE_USERNAME=op\nMONERO_NODE_PASSWORD=pw-S3cret\n' >"$SANDBOX/.env"
+RUNNING_CONTAINERS="monerod" CURL_BODY='{"status":"OK","synchronized":true}' PATH="$SANDBOX/authbin:$DRBIN:$PATH" \
+    run_sourced "$SANDBOX" check_monerod_synchronized </dev/null >/dev/null 2>&1
+assert_contains "monerod sync: both node probes ran" "$(cat "$SANDBOX/authbin/args.log")" "/json_rpc"
+assert_not_contains "monerod sync: the node login is not in curl's arguments" "$(cat "$SANDBOX/authbin/args.log")" "pw-S3cret"
+assert_eq "monerod sync: both node probes read the login on standard input" \
+    "$(grep -c '^user = "op:pw-S3cret"$' "$SANDBOX/authbin/stdin.log")" "2"
+rm -rf "$SANDBOX/authbin" "$SANDBOX/.env"
 
 echo "== unit: clock_sync_status (mining is time-sensitive) =="
 # doctor's NTP check classifies timedatectl's NTPSynchronized: yes→synced, no→unsynced, else unknown.
@@ -266,6 +290,8 @@ echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
 if [ "$human" = 1 ]; then echo "src 9 9 ${DF_AVAIL_H} 1% $mount"; else echo "src 9 9 ${DF_AVAIL_KB} 1% $mount"; fi
 EOF
 chmod +x "$DISK/bin/df"
+printf '#!/bin/sh\nexit 7\n' >"$DISK/bin/curl"
+chmod +x "$DISK/bin/curl"
 DM="$DISK/data"
 mkdir -p "$DM/monero" "$DM/tari" "$DM/p2pool" "$DM/dashboard" "$DM/tor"
 md="$DM/monero" td="$DM/tari" pd="$DM/p2pool" dd="$DM/dashboard" rd="$DM/tor"
@@ -432,3 +458,10 @@ assert_contains "doctor runs to the summary" "$out" "Diagnostics summary"
 assert_contains "doctor flags the unreachable daemon" "$out" "Docker daemon is not reachable"
 assert_rc "doctor exits 1 on a critical FAIL" "$rc" "1"
 assert_contains "doctor header carries the version (#386)" "$out" "Version: pithead v9.9.9"
+printf '#!/usr/bin/env bash\n[ "$*" != "version --format {{.Server.Version}}" ] || echo "$FAKE_ENGINE_VERSION"\n' >"$DOC/bin/docker"
+out="$(cd "$DOC" && FAKE_ENGINE_VERSION=27.5.1 PATH="$DOC/bin:$PATH" ./pithead doctor 2>&1)"
+assert_contains "doctor warns on a Docker Engine older than 28" "$out" "Docker Engine 27.5.1 is older than 28"
+out="$(cd "$DOC" && FAKE_ENGINE_VERSION=28.0.4 PATH="$DOC/bin:$PATH" ./pithead doctor 2>&1)"
+assert_not_contains "doctor accepts Docker Engine 28" "$out" "is older than 28"
+out="$(cd "$DOC" && FAKE_ENGINE_VERSION='' PATH="$DOC/bin:$PATH" ./pithead doctor 2>&1)"
+assert_not_contains "an unreadable engine version is not called old" "$out" "is older than 28"

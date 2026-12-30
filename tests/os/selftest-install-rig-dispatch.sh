@@ -33,6 +33,7 @@ load_baked_images() { :; }
 preseed_token() { printf pit-fixture; }
 wizard_host_addresses() { :; }
 wizard_announce_setup() { :; }
+wizard_clear_announcement() { :; }
 wizard_keep_requested() { return 1; }
 is_valid_host() { [ "$1" = example.test ]; }
 is_valid_port() { [ "$1" = 3333 ]; }
@@ -78,8 +79,8 @@ write_handoff_card() {
 }
 wizard_install_begin() { :; }
 mount() { :; }
-install() {
-    [ "$*" = "-m 600 $PWD/rig.json /boot/efi/pithead-rig.json" ] || return 1
+install_file() {
+    [ "$*" = "$PWD/rig.json /boot/efi/pithead-rig.json" ] || return 1
     command install -m 600 "$PWD/rig.json" "$PRESEED_DIR/staged.json"
 }
 rm() {

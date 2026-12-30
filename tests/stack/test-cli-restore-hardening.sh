@@ -41,6 +41,7 @@ chmod +x "$BK/bin/docker"
 out="$(cd "$BK" && STACK_STATUS=paused PATH="$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
 assert_rc "restore refuses a paused service" "$?" 1
 assert_contains "live restore names the stop requirement" "$out" "pithead down"
+assert_not_contains "pre-commit refusal does not claim an unfinished restore" "$out" "Restore did not finish"
 
 printf 'CADDY-LIVE\n' >"$BK/Caddyfile"
 rm -f "$CR/ps.count"
@@ -116,21 +117,234 @@ run_sourced "$BK" render_masked_config "$BK/data/control" >/dev/null 2>&1
 assert_eq "restore fixture starts with a divergent dashboard copy" "$(jq -r '.dashboard.energy.cost_per_kwh' "$BK/data/control/masked/config.json")" 0.789
 out="$(cd "$BK" && SUDO_LOG="$CR/sudo.log" PATH="$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
 assert_rc "validated administrative restore succeeds" "$?" 0
+assert_not_contains "completed restore does not claim to be unfinished" "$out" "Restore did not finish"
 assert_eq "restore refreshes the dashboard copy from the archive without apply" "$(jq -r '.dashboard.energy.cost_per_kwh' "$BK/data/control/masked/config.json")" 0.123
 assert_eq "restore masks secrets in the dashboard copy" "$(jq -c '.monero.node_password' "$BK/data/control/masked/config.json")" '{"__secret__":true}'
 assert_eq "restored dashboard copy is world-readable" "$(file_mode "$BK/data/control/masked/config.json")" 644
-assert_contains "fixed-file install retains the invoking uid" "$(cat "$CR/sudo.log")" "install -o $(id -u) -g $(id -g) -m 600"
+assert_contains "fixed-file install retains the invoking uid" "$(cat "$CR/sudo.log")" "chown -- $(id -u):$(id -g) "
 assert_eq "restored config is owner-only" "$(file_mode "$BK/config.json")" 600
 assert_eq "restored env is owner-only" "$(file_mode "$BK/.env")" 600
 # #2329: the Caddyfile must come back world-readable like the normal apply path renders it — a
 # cap_drop:ALL caddy container has no CAP_DAC_OVERRIDE and cannot read a 600 file it doesn't own,
 # so a 600 restore leaves caddy permission-denied on its bind-mounted Caddyfile for the rest of
 # the appliance's life.
-assert_contains "Caddyfile install does not carry the secret-file mode" "$(cat "$CR/sudo.log")" "install -o $(id -u) -g $(id -g) -m 644"
+assert_contains "Caddyfile install does not carry the secret-file mode" "$(cat "$CR/sudo.log")" "chmod 644 $BK/Caddyfile.pithead."
 assert_eq "restored Caddyfile is world-readable" "$(file_mode "$BK/Caddyfile")" 644
 assert_eq "restored config belongs to the invoking operator" "$(file_uid "$BK/config.json")" "$(id -u)"
 assert_eq "restored onion key is owner-only" "$(file_mode "$BK/data/tor/hs_ed25519_secret_key")" 600
 assert_eq "restored database is owner-only" "$(file_mode "$BK/data/dashboard/dashboard.db")" 600
+assert_eq "successful restore leaves no copies of the fixed files" "$(find "$BK" -maxdepth 1 -name '*.restore-old.*')" ""
+jq '.dashboard.energy.cost_per_kwh = 0.456' "$BK/config.json" >"$CR/pre-config" && cp "$CR/pre-config" "$BK/config.json"
+printf 'PRE_RESTORE_MARK=1\n' >>"$BK/.env"
+printf 'CADDY-PRE-RESTORE\n' >"$BK/Caddyfile"
+cp "$BK/.env" "$CR/pre-env"
+mkdir "$CR/fail-bin"
+printf '#!/usr/bin/env bash\n[ "${!#}" != "$FAIL_COPY_DEST" ] || exit 1\nexec /bin/cp "$@"\n' >"$CR/fail-bin/cp"
+chmod +x "$CR/fail-bin/cp"
+out="$(cd "$BK" && FAIL_COPY_DEST="$BK/data/dashboard/" PATH="$CR/fail-bin:$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
+assert_rc "restore reports a failed data copy" "$?" 1
+assert_contains "failed data copy names the dashboard directory" "$out" "committing $BK/data/dashboard"
+assert_eq "failed data copy puts the live config back" "$(cat "$BK/config.json")" "$(cat "$CR/pre-config")"
+assert_eq "failed data copy puts the live env back" "$(cat "$BK/.env")" "$(cat "$CR/pre-env")"
+assert_eq "failed data copy puts the live Caddyfile back" "$(cat "$BK/Caddyfile")" CADDY-PRE-RESTORE
+assert_eq "rolled-back config stays owner-only" "$(file_mode "$BK/config.json")" 600
+assert_eq "rolled-back Caddyfile stays world-readable" "$(file_mode "$BK/Caddyfile")" 644
+assert_eq "failed data copy leaves no copies of the fixed files" "$(find "$BK" -maxdepth 1 -name '*.restore-old.*')" ""
+printf '#!/usr/bin/env bash\ncase "$*" in *.restore-old.*" $FAIL_MV_DEST") exit 1 ;; esac\nexec /bin/mv "$@"\n' >"$CR/fail-bin/mv"
+chmod +x "$CR/fail-bin/mv"
+out="$(cd "$BK" && FAIL_COPY_DEST="$BK/data/dashboard/" FAIL_MV_DEST="$BK/.env" PATH="$CR/fail-bin:$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
+assert_rc "failed put-back keeps the failed restore's exit code" "$?" 1
+assert_contains "failed put-back keeps the data copy error" "$out" "committing $BK/data/dashboard"
+assert_contains "failed put-back names the .restore-old copies" "$out" "kept beside their original names as .restore-old copies"
+assert_contains "failed put-back names where the env copy is" "$out" "Restore could not put $BK/.env back — it is kept as $BK/.env.restore-old."
+assert_eq "failed put-back keeps the previous env beside its name" "$(cat "$BK"/.env.restore-old.*)" "$(cat "$CR/pre-env")"
+assert_eq "failed put-back still puts the live config back" "$(cat "$BK/config.json")" "$(cat "$CR/pre-config")"
+assert_eq "failed put-back still puts the live Caddyfile back" "$(cat "$BK/Caddyfile")" CADDY-PRE-RESTORE
+mv "$BK"/.env.restore-old.* "$BK/.env"
+rm -f "$CR/fail-bin/mv"
+
+printf 'EXISTING-ENV\n' >"$BK/.env"
+printf 'EXISTING-CADDY\n' >"$BK/Caddyfile"
+rm -f "$BK/config.json"
+out="$(cd "$BK" && FAIL_COPY_DEST="$BK/data/dashboard/" PATH="$CR/fail-bin:$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
+assert_rc "failed data copy with missing config.json exits 1" "$?" 1
+assert_not_contains "missing config.json is not restored on failure" "$(test -f "$BK/config.json" && echo yes)" yes
+assert_eq "existing .env survives put-back" "$(cat "$BK/.env")" EXISTING-ENV
+assert_eq "existing Caddyfile survives put-back" "$(cat "$BK/Caddyfile")" EXISTING-CADDY
+assert_eq "rollback of added file leaves no .restore-old copy" "$(find "$BK" -maxdepth 1 -name 'config.json.restore-old.*')" ""
+
+cp "$CR/pre-config" "$BK/config.json"
+mkdir "$CR/fail-bin3"
+printf '%s\n' '#!/usr/bin/env bash' 'case "${!#}" in *.env.restore-old.*) exit 1 ;; esac' 'exec /bin/cp "$@"' >"$CR/fail-bin3/cp"
+printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *.env.restore-old.*) exit 1 ;; esac' 'exec /bin/rm "$@"' >"$CR/fail-bin3/rm"
+chmod +x "$CR/fail-bin3/cp" "$CR/fail-bin3/rm"
+out="$(cd "$BK" && PATH="$CR/fail-bin3:$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
+assert_rc "a failed copy of a fixed file stops the restore" "$?" 1
+assert_contains "a failed copy of a fixed file says nothing more was restored" "$out" "Restore could not keep a copy of $BK/.env — nothing more was restored."
+assert_contains "a partial copy that cannot be removed is named" "$out" "Could not remove $BK/.env.restore-old."
+assert_eq "a failed copy of a fixed file puts the live config back" "$(cat "$BK/config.json")" "$(cat "$CR/pre-config")"
+assert_eq "a failed copy of a fixed file leaves the live env alone" "$(cat "$BK/.env")" EXISTING-ENV
+/bin/rm -f "$BK"/.env.restore-old.*
+
+mkdir "$CR/term-bin"
+printf '%s\n' '#!/usr/bin/env bash' '/bin/rm "$@" || exit' 'case "$*" in *config.json.restore-old.*) ;; *) exit 0 ;; esac' \
+    '[ ! -e "$TERM_MARK" ] || exit 0' ': >"$TERM_MARK"' 'pid=$PPID' \
+    'while [ "${pid:-0}" -gt 1 ]; do' \
+    '    case "$(ps -o args= -p "$pid")" in *"pithead restore"*) kill -TERM "$pid"; exit 0 ;; esac' \
+    '    pid=$(ps -o ppid= -p "$pid" | tr -d " ")' 'done' >"$CR/term-bin/rm"
+chmod +x "$CR/term-bin/rm"
+out="$(cd "$BK" && TERM_MARK="$CR/term-sent" PATH="$CR/term-bin:$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
+assert_rc "a signal while the copies are removed ends the restore" "$?" 143
+assert_not_contains "a signal while the copies are removed puts nothing back" "$out" "could not put"
+assert_not_contains "a signal while the copies are removed keeps the restored env" "$(cat "$BK/.env")" EXISTING-ENV
+assert_not_contains "a signal while the copies are removed keeps the restored Caddyfile" "$(cat "$BK/Caddyfile")" EXISTING-CADDY
+assert_eq "a signal while the copies are removed leaves no copies" "$(find "$BK" -maxdepth 1 -name '*.restore-old.*')" ""
+
+mkdir "$CR/sig-bin"
+printf '%s\n' '#!/usr/bin/env bash' '[ "${!#}" != "$FAIL_COPY_DEST" ] || exit 1' 'exec /bin/cp "$@"' >"$CR/sig-bin/cp"
+printf '%s\n' '#!/usr/bin/env bash' 'for part in $SIGNAL_ON_MV; do' '    case "$*" in *"$part"*) ;; *) continue ;; esac' \
+    '    pid=$PPID' '    [ ! -e "$SIGNAL_MARKS/$part" ] || pid=0' '    : >"$SIGNAL_MARKS/$part"' \
+    '    while [ "${pid:-0}" -gt 1 ]; do' \
+    '        case "$(ps -o args= -p "$pid")" in *"pithead restore"*) kill -TERM "$pid"; break ;; esac' \
+    '        pid=$(ps -o ppid= -p "$pid" | tr -d " ")' '    done' '    sleep 0.3' 'done' \
+    'exec /bin/mv "$@"' >"$CR/sig-bin/mv"
+chmod +x "$CR/sig-bin/cp" "$CR/sig-bin/mv"
+
+cr_restore_with_signals() {
+    find "$BK" -maxdepth 1 -name '*.restore-old.*' -delete
+    signal_dir="$(mktemp -d "$CR/signal.XXXXXX")"
+    mkdir "$signal_dir/marks" "$signal_dir/stage"
+    printf 'SIG-PRE-ENV\n' >"$BK/.env"
+    printf 'SIG-PRE-CADDY\n' >"$BK/Caddyfile"
+    cp "$CR/pre-config" "$BK/config.json"
+    out="$(cd "$BK" && TMPDIR="$signal_dir/stage" SIGNAL_MARKS="$signal_dir/marks" SIGNAL_ON_MV="$1" FAIL_COPY_DEST="${2:-}" PATH="$CR/sig-bin:$BK/bin:$PATH" ./pithead restore -y "$CR_ARCHIVE" 2>&1)"
+}
+
+cr_assert_put_back() {
+    assert_not_contains "an interrupted put-back reports no false failure" "$out" "could not put"
+    assert_contains "a restore that ends after it starts replacing files says so" "$out" "Restore did not finish and is not complete. Run restore again."
+    assert_eq "an interrupted put-back still restores the config" "$(cat "$BK/config.json")" "$(cat "$CR/pre-config")"
+    assert_eq "an interrupted put-back still restores the env" "$(cat "$BK/.env")" SIG-PRE-ENV
+    assert_eq "an interrupted put-back still restores the Caddyfile" "$(cat "$BK/Caddyfile")" SIG-PRE-CADDY
+    assert_eq "an interrupted put-back leaves no copies" "$(find "$BK" -maxdepth 1 -name '*.restore-old.*')" ""
+    assert_eq "an interrupted put-back removes the staging directory" "$(find "$signal_dir/stage" -mindepth 1 -maxdepth 1 -type d)" ""
+}
+
+cr_restore_with_signals config.json.restore-old. "$BK/data/dashboard/"
+assert_rc "a signal while a failed restore puts files back keeps the failure status" "$?" 1
+assert_contains "a signal while a failed restore puts files back keeps the error" "$out" "committing $BK/data/dashboard"
+cr_assert_put_back
+
+cr_restore_with_signals .env.pithead.
+assert_rc "a signal while a file is installed ends the restore" "$?" 143
+cr_assert_put_back
+
+cr_restore_with_signals ".env.pithead. config.json.restore-old."
+assert_rc "a second signal during the put-back ends the restore" "$?" 143
+cr_assert_put_back
+
+mkdir "$CR/early-bin"
+printf '%s\n' '#!/usr/bin/env bash' 'case "$EARLY_AT $*" in' '"tar "*-xzf*)' \
+    '    kill -"$EARLY_SIGNAL" "$(cat "$EARLY_PID")"' '    sleep 1' \
+    '    [ ! -d "${!#}" ] || : >"$EARLY_PID.stage-kept"' '    ;;' 'esac' \
+    "exec $(command -v tar) \"\$@\"" >"$CR/early-bin/tar"
+chmod +x "$CR/early-bin/tar"
+if command -v flock >/dev/null 2>&1; then
+    printf '%s\n' '#!/usr/bin/env bash' '[ "$EARLY_AT" != flock ] || kill -"$EARLY_SIGNAL" "$(cat "$EARLY_PID")"' \
+        "exec $(command -v flock) \"\$@\"" >"$CR/early-bin/flock"
+    chmod +x "$CR/early-bin/flock"
+fi
+printf '%s\n' 'import os, signal, sys' 'signal.signal(signal.SIGINT, signal.SIG_DFL)' \
+    'with open(sys.argv[1], "w") as handle:' '    handle.write(str(os.getpid()))' \
+    'os.execv("./pithead", ["./pithead", "restore", "-y", sys.argv[2]])' >"$CR/early-run.py"
+
+cr_prepare_early() {
+    signal_dir="$(mktemp -d "$CR/early.XXXXXX")"
+    mkdir "$signal_dir/stage"
+    printf 'EARLY-ENV\n' >"$BK/.env"
+    printf 'EARLY-CADDY\n' >"$BK/Caddyfile"
+    cp "$CR/pre-config" "$BK/config.json"
+}
+
+cr_restore_signalled_early() {
+    cr_prepare_early
+    out="$(cd "$BK" && TMPDIR="$signal_dir/stage" EARLY_SIGNAL="$1" EARLY_AT="$2" EARLY_PID="$signal_dir/pid" PATH="$CR/early-bin:$BK/bin:$PATH" python3 "$CR/early-run.py" "$signal_dir/pid" "$3" 2>&1)"
+}
+
+cr_assert_untouched() {
+    assert_not_contains "a signal before the commit does not claim an unfinished restore" "$out" "Restore did not finish"
+    assert_eq "a signal before the commit leaves the live config" "$(cat "$BK/config.json")" "$(cat "$CR/pre-config")"
+    assert_eq "a signal before the commit leaves the live env" "$(cat "$BK/.env")" EARLY-ENV
+    assert_eq "a signal before the commit leaves the live Caddyfile" "$(cat "$BK/Caddyfile")" EARLY-CADDY
+    assert_eq "a signal before the commit leaves no staging directory" "$(find "$signal_dir/stage" -mindepth 1 -maxdepth 1 -type d)" ""
+}
+
+mkdir "$CR/many"
+cp -R "$ROOTS/." "$CR/many/"
+mkdir "$CR/many/${BK#/}/data/dashboard/many"
+for i in {1..3000}; do : >"$CR/many/${BK#/}/data/dashboard/many/$i"; done
+tar -czf "$CR/many.tar.gz" -C "$CR/many" "${BK#/}/config.json" "${BK#/}/.env" "${BK#/}/Caddyfile" "${BK#/}/data/tor" "${BK#/}/data/dashboard"
+
+cr_restore_signalled_early TERM tar "$CR/many.tar.gz"
+assert_rc "kill during the unpack ends the restore" "$?" 143
+assert_eq "kill during the unpack waits for it before cleaning up" "$(test -f "$signal_dir/pid.stage-kept" && echo yes)" yes
+cr_assert_untouched
+
+cr_restore_signalled_early INT tar "$CR_ARCHIVE"
+assert_rc "kill -INT during the unpack ends the restore" "$?" 130
+cr_assert_untouched
+
+if command -v flock >/dev/null 2>&1; then
+    cr_restore_signalled_early INT flock "$CR_ARCHIVE"
+    assert_rc "kill -INT at the lock ends the restore" "$?" 130
+    cr_assert_untouched
+
+    cr_prepare_early
+    (
+        flock 8
+        : >"$signal_dir/held"
+        exec sleep 60
+    ) 8>"$signal_dir/lock" &
+    cr_holder=$!
+    for i in {1..200}; do
+        [ ! -e "$signal_dir/held" ] || break
+        sleep 0.05
+    done
+    (cd "$BK" && export TMPDIR="$signal_dir/stage" PITHEAD_LOCK_FILE="$signal_dir/lock" PATH="$BK/bin:$PATH" && exec ./pithead restore -y "$CR_ARCHIVE") >"$signal_dir/log" 2>&1 &
+    cr_waiter=$!
+    for i in {1..400}; do
+        ! grep -q "Another pithead operation is in progress" "$signal_dir/log" || break
+        sleep 0.05
+    done
+    assert_contains "restore waits for a held lock" "$(cat "$signal_dir/log")" "Another pithead operation is in progress"
+    kill -TERM "$cr_waiter"
+    for i in {1..100}; do
+        kill -0 "$cr_waiter" 2>/dev/null || break
+        sleep 0.05
+    done
+    assert_eq "kill during the lock wait ends the restore at once" "$(kill -0 "$cr_waiter" 2>/dev/null && echo waiting || echo ended)" ended
+    kill "$cr_holder"
+    wait "$cr_holder" 2>/dev/null
+    wait "$cr_waiter"
+    assert_rc "kill during the lock wait keeps the signal status" "$?" 143
+    cr_assert_untouched
+    unset cr_holder cr_waiter
+fi
+
+printf 'victim-a\n' >"$CR/victim-a"
+printf 'victim-b\n' >"$CR/victim-b"
+printf 'not an archive\n' >"$CR/junk.tar.gz"
+out="$(cd "$BK" && RESTORE_FIXED_BACKUPS="$CR/victim-a"$'\t'"$CR/victim-b" RESTORE_FIXED_KEEP=1 PATH="$BK/bin:$PATH" ./pithead restore -y "$CR/junk.tar.gz" 2>&1)"
+assert_rc "restore refuses a file that is not a backup" "$?" 1
+assert_eq "an inherited rollback list cannot replace a file" "$(cat "$CR/victim-a" 2>/dev/null)" victim-a
+assert_eq "an inherited rollback list cannot remove a file" "$(cat "$CR/victim-b" 2>/dev/null)" victim-b
+assert_eq "copies and temporaries of the fixed files are ignored by git" \
+    "$(git -C "$ROOT" check-ignore --no-index {.env,config.json,Caddyfile}.{restore-old,pithead}.x | wc -l | tr -d ' ')" 6
+
+printf 'EXISTING-ENV\n' >"$BK/.env"
+printf 'EXISTING-CADDY\n' >"$BK/Caddyfile"
+cp "$CR/pre-config" "$BK/config.json"
+chmod 644 "$BK/config.json"
 
 # Generated files in a backup are compatibility inputs, never runtime policy. A valid config plus
 # stale .env/Caddyfile must land the normal writers' output, while opaque generated identity and

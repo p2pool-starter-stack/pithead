@@ -6,9 +6,6 @@
 # sources os/overlay/pithead-media-config rather than relying on ambient functions.
 
 echo "== unit: pithead-media-config — physical-presence media channel (#786 sub-issue D) =="
-# Source the boot leg (functions only — its main is guarded) and drive its pieces with stubbed
-# lsblk/mount/umount and a real (sandboxed) copy of pithead for validation — the same two-layer
-# style pithead-data-reset's block above uses: fake the hardware, keep the decision logic real.
 MC="$SANDBOX/media-config"
 mkdir -p "$MC/bin"
 cp "$ROOT/pithead" "$ROOT/config.reference.json" "$ROOT/config.core-keys.json" "$MC/"
@@ -181,17 +178,23 @@ assert_eq "media validation copies leave no migration backup" "$(find "$MC" -nam
 
 echo "== unit: media_config_diff / media_config_identical (masked, wallet shown in full) =="
 cat >"$MC/changed.json" <<EOF
-{"monero":{"wallet_address":"44MnN1f3Eto8DZYUWuE5XZNUtE3vcRzt2j6PzqWpPau34e6Cf4fAxt6X2MBmrm6F9YMEiMNjN6W4Shn4pLcfNAja621jwyg","node_username":"admin","node_password":"a-generated-password-1"},"tari":{"wallet_address":"$VALID_TARI"},"p2pool":{"pool":"mini","stratum_password":"auto"},"dashboard":{"auth":{"password":"a-new-dashboard-password"}}}
+{"monero":{"wallet_address":"44MnN1f3Eto8DZYUWuE5XZNUtE3vcRzt2j6PzqWpPau34e6Cf4fAxt6X2MBmrm6F9YMEiMNjN6W4Shn4pLcfNAja621jwyg","node_username":"admin","node_password":"a-generated-password-1"},"tari":{"wallet_address":"$VALID_TARI","explorer_url":"https://u:a-new-dashboard-password@explorer.invalid/"},"workers":{"api_auth":"a-new-dashboard-password","list":[{"name":"rig1","host":"rig1.invalid","api_token":"a-new-dashboard-password"}]},"p2pool":{"pool":"mini","stratum_password":"auto"},"dashboard":{"auth":{"password":"a-new-dashboard-password"}}}
 EOF
 diffout=$(
     export PITHEAD_MEDIA_BIN="$MC/pithead"
     source "$ROOT/os/overlay/pithead-media-config"
-    SECRET_PATHS_JSON=$(_secret_paths_json) # the real fetch, against the sandboxed pithead copy
-    media_config_diff "$MC/good.json" "$MC/changed.json"
+    SECRET_PATHS_JSON=$(_secret_paths_json)
+    media_config_diff <(jq '.workers.list=[{name:"rig1",api_token:"api-token-old-value"}] | .dashboard.workers=[{name:"rig2",api_token:"api-token-old-second"}]' "$MC/good.json") \
+        <(jq '.workers.list=[{name:"rig1",api_token:"api-token-new-value"}] | .dashboard.workers=[{name:"rig2",api_token:"api-token-new-second"}]' "$MC/changed.json")
+    media_config_diff "$MC/good.json" <(echo '{"dashboard":{"workers":[{"api_token":"a-new-dashboard-password"}]}}')
 )
 assert_contains "the payout wallet change shows old -> new in full (that IS the point)" "$diffout" "$VALID_PRIMARY -> 44MnN1f3Eto8DZYUWuE5XZNUtE3vcRzt2j6PzqWpPau34e6Cf4fAxt6X2MBmrm6F9YMEiMNjN6W4Shn4pLcfNAja621jwyg"
 assert_contains "a changed secret (dashboard password) names the path" "$diffout" "dashboard.auth.password"
-assert_not_contains "a changed secret never shows the new value" "$diffout" "a-new-dashboard-password"
+assert_contains "a changed worker API token is listed as changed with its value hidden" "$diffout" "workers.list.0.api_token: changed (value hidden)"
+assert_contains "a changed worker API token under dashboard.workers is listed the same way" "$diffout" "dashboard.workers.0.api_token: changed (value hidden)"
+assert_eq "no worker API token value is printed, old or new" "$(printf '%s' "$diffout" | grep -c 'api-token-' || true)" "0"
+assert_contains "a legacy per-rig api_token change is named" "$diffout" "dashboard.workers.0.api_token: changed"
+assert_not_contains "a changed password, explorer URL or auth value is never shown" "$diffout" "a-new-dashboard-password"
 
 rc=$(
     export PITHEAD_MEDIA_BIN="$MC/pithead"
@@ -211,8 +214,6 @@ rc=$(
 )
 assert_eq "a real change -> media_config_identical false" "$rc" "1"
 
-# Masking fails CLOSED: with no secret-path list there is no diff and no "identical" verdict —
-# an earlier draft fell back to an empty list, which printed raw secret values to the console.
 rc=$(
     export PITHEAD_MEDIA_BIN="$MC/does-not-exist"
     source "$ROOT/os/overlay/pithead-media-config"
@@ -354,8 +355,6 @@ fi
 assert_contains "the cancelled change is announced on the console" "$(cat "$MC/abort.out")" \
     "Media configuration channel: cancelled — no changes applied."
 
-# main() must FAIL CLOSED end to end when the secret-path list can't be read: with a broken host
-# program, no diff (which could leak raw secret values) is ever shown and no config is applied.
 STICK6="$MC/stick-nosecrets"
 mkdir -p "$STICK6"
 cp "$MC/changed.json" "$STICK6/pithead-config.json"

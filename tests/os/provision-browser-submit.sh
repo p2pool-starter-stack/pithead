@@ -1,4 +1,6 @@
 # shellcheck shell=bash
+# shellcheck source=tests/os/lib/redact-addr.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/redact-addr.sh"
 # shellcheck source=tests/os/control-request-evidence.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/control-request-evidence.sh"
 wizard_state_poll() {
@@ -14,13 +16,12 @@ wizard_state_poll() {
         tries=$((tries + 1))
         sleep 5
     done
-    WIZ_STATE_WHY="http=${http:-none} curl=$crc after ${tries}x5s body=$(printf '%s' "$raw" | head -c 60 | tr -c '[:print:]' '?')"
+    [[ $http =~ ^[0-9]{3}$ ]] || http=none
+    raw=$(printf '%s' "$raw" | jq -rs 'if length == 0 then "empty" else "json" end' 2>/dev/null) || raw=not-json
+    WIZ_STATE_WHY="http=$http curl=$crc after ${tries}x5s body=$raw"
     return 1
 }
-# #2076: the fake Telegram credentials this used to seed (PROVISION_FAKE_APPROVAL) are gone with
-# the approval round-trip. Seeding them now would also FAIL the commit gate's closed-schema guard,
-# since `telegram.control` is no longer a path in config.reference.json.
-provision_browser_config() { # <served-config>
+provision_browser_config() {
     printf '%s' "$1" | jq -c --arg m "$HARNESS_WALLET" --arg t "$HARNESS_TARI" --arg h "${PROVISION_DASHBOARD_HOST:-}" \
         '.monero.wallet_address = $m | .monero.mode = "local" | .tari.wallet_address = $t |
          .tari.mode = "local" | .p2pool.pool = "mini" | .local_miner.enabled = true |
@@ -46,7 +47,7 @@ provision_browser_submit() { # <ip> <jar> [field=value]...
 # The page's own error line, for a red that names the refusal instead of a timeout. Empty when
 # the page shows none (or cannot be reached).
 provision_page_error() { # <ip> <jar>
-    curl -sSk -b "$2" -m 5 "https://$1/api/wizard-state" 2>/dev/null | jq -r '.error // ""' 2>/dev/null
+    curl -sSk -b "$2" -m 5 "https://$1/api/wizard-state" 2>/dev/null | jq -r '.error // ""' 2>/dev/null | os_redact_addr
 }
 node_preflight_refused() { # <response-json> <state-json> <wallet> <host> <reason> <error-substring>
     printf '%s' "$1" | jq -e --arg reason "$5" --arg err "$6" '
@@ -124,7 +125,13 @@ dashboard_control_request() {
     while [ "$(date +%s)" -lt "$deadline" ]; do
         status=$(printf '%s' "$out" | jq -r '.status // "pending"' 2>/dev/null) || status=pending
         case "$status" in
-        pending | accepted | running | downloading | installing | "") ;;
+        accepted)
+            [ "$route" = worker-apply ] && {
+                control_result_stamp_id "$out" "$rid"
+                return 0
+            }
+            ;;
+        pending | running | downloading | installing | "") ;;
         previewed) [ "$route" = preview ] && {
             control_result_stamp_id "$out" "$rid"
             return 0
@@ -160,8 +167,10 @@ control_result_payload() { # <result-json> [landed]
         fi
         return 0
     }
-    printf '%s' "$1" | jq -r '"status=\(.status // "none") error=\(.error // "none") id=\(.id // "none")"' 2>/dev/null ||
-        printf 'unparseable result: %.200s' "$1"
+    {
+        printf '%s' "$1" | jq -r '"status=\(.status // "none") error=\(.error // "none") id=\(.id // "none")"' 2>/dev/null ||
+            printf 'unparseable result: %s' "$1"
+    } | os_redact_addr | head -c 400
 }
 
 phase_provision_control_regressions() { # <dashboard-user> <dashboard-password>
@@ -194,7 +203,7 @@ phase_provision_control_regressions() { # <dashboard-user> <dashboard-password>
     # No re-read and no emptiness guard: reaching this line means the row above parsed $live as
     # JSON carrying 0.17, so it cannot be empty here. The `case` below is the real guard on the
     # value, and it reports rather than returning silently.
-    old=$(printf '%s' "$live" | jq -r '.monero.out_peers // 48')
+    old=$(printf '%s' "$live" | jq -r '.monero.out_peers // 24')
     case "$old" in *[!0-9]* | "" | ?????*)
         bad "post-provision approved setting returned an unsafe current value"
         return
@@ -331,8 +340,7 @@ _wsp_self_test() {
     local f=0 calls shape
     calls=$(mktemp)
     sleep() { :; }
-    curl() { # the body, a newline, the status — what -w '\n%{http_code}' prints; rc per shape
-        # the URL — the last argument — so a case can assert the route
+    curl() {
         echo "${!#}" >>"$calls"
         case "$shape" in
         timeout) printf '\n000' && return 28 ;;
@@ -347,14 +355,14 @@ _wsp_self_test() {
     shape=timeout
     : >"$calls"
     wizard_state_poll h j '.config // empty' && f=$((f + 1))
-    _wsp_case timeout "$WIZ_STATE|$WIZ_STATE_WHY|$(wc -l <"$calls" | tr -d ' ')" "|http=000 curl=28 after 6x5s body=|6" || f=$((f + 1))
+    _wsp_case timeout "$WIZ_STATE|$WIZ_STATE_WHY|$(wc -l <"$calls" | tr -d ' ')" "|http=000 curl=28 after 6x5s body=empty|6" || f=$((f + 1))
     shape=noconfig
     : >"$calls"
     wizard_state_poll h j '.config // empty' && f=$((f + 1))
-    _wsp_case noconfig "$WIZ_STATE_WHY" 'http=200 curl=0 after 6x5s body={"error":"x"}' || f=$((f + 1))
+    _wsp_case noconfig "$WIZ_STATE_WHY" 'http=200 curl=0 after 6x5s body=json' || f=$((f + 1))
     shape=html
     : >"$calls"
-    _wsp_case html "$(provision_browser_submit h j)" 'no-served-config(http=502 curl=0 after 6x5s body=<html><body>502 Bad Gateway? from an upstream that never ans)' || f=$((f + 1))
+    _wsp_case html "$(provision_browser_submit h j)" 'no-served-config(http=502 curl=0 after 6x5s body=not-json)' || f=$((f + 1))
     shape=late
     : >"$calls"
     wizard_state_poll h j '.config // empty' || f=$((f + 1))
@@ -367,8 +375,6 @@ _wsp_self_test() {
     : >"$calls"
     wizard_state_poll h j '.error' || f=$((f + 1))
     _wsp_case control "$WIZ_STATE" x || f=$((f + 1))
-    # The route: the wizard registers /api/wizard-state and no /api/state (#1932); a shim that
-    # never reads its arguments would pass with either, so the URL the poll asked is asserted once.
     _wsp_case route "$(tail -n 1 "$calls")" 'https://h/api/wizard-state' || f=$((f + 1))
     rm -f "$calls"
     if [ "$f" -gt 0 ]; then

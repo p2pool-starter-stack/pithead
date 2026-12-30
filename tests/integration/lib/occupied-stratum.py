@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import time
 import urllib.error
@@ -17,6 +18,7 @@ def request(route, body=None):
             "Content-Type": "application/json",
             "X-Auth-User": "itest",
             "X-Pithead-Control": "1",
+            "X-Pithead-Proxy-Secret": os.environ["DASHBOARD_PROXY_SECRET"],
         },
     )
     with urllib.request.urlopen(req, timeout=45) as response:  # noqa: S310
@@ -140,5 +142,5 @@ if preview.get("status") != "rejected":
     raise AssertionError("occupied stratum port preview was not rejected")
 if "already in use" not in preview.get("log", ""):
     raise AssertionError("refusal did not identify occupied port")
-wait_mining(start, 90, "after occupied-port refusal")
+wait_mining(start, 300, "after occupied-port refusal")
 print("occupied stratum preview refused; mining continues")

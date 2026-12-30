@@ -1,18 +1,11 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Clearnet initial sync behind the egress firewall (#2678): each opted-in node keeps its
-# flag and gets a narrow firewall exception until its sync marker is written.
-# test-tor-network.sh keeps the #941 warning rows and the firewall-off render.
-#
-# AMBIENT, like test-tor-network.sh sourced just ahead of it: $V, $WALLET, $DOCKER_LOG, seed_env and
-# run_sourced come from the validation sandbox built earlier in the run.
-# Sourced by tests/stack/run.sh.
-: "${V:?}" "${WALLET:?}" "${VALID_TARI:?}" "${DOCKER_LOG:?}"
+: "${V:?}" "${CFG_VECTOR_XMR:?}" "${VALID_TARI:?}" "${DOCKER_LOG:?}"
 
-cnfw_apply() { # <monero-flag> <tari-flag> [network-json] [p2pool-clearnet] [xvb-enabled] [xvb-tor]
+cnfw_apply() {
     seed_env
-    printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p","clearnet_initial_sync":%s}, "tari":{"wallet_address":"%s","clearnet_initial_sync":%s}, %s"p2pool":{"pool":"mini","clearnet":%s}, "xvb":{"enabled":%s,"tor":%s}, "dashboard":{"secure":false,"host":"box.lan"} }\n' \
-        "$WALLET" "$1" "$VALID_TARI" "$2" "${3:+\"network\":$3, }" "${4:-false}" "${5:-false}" "${6:-true}" >"$V/config.json"
+    printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p","clearnet_initial_sync":%s}, "tari":{"wallet_address":"%s","clearnet_initial_sync":%s}, %s"p2pool":{"pool":"mini","clearnet":%s}, "xvb":{"enabled":%s,"tor":%s}, "donation":{"enabled":%s,"percent":1,"tor":%s}, "dashboard":{"secure":false,"host":"box.lan"} }\n' \
+        "$CFG_VECTOR_XMR" "$1" "$VALID_TARI" "$2" "${3:+\"network\":$3, }" "${4:-false}" "${5:-false}" "${6:-true}" "${7:-false}" "${8:-true}" >"$V/config.json"
     (cd "$V" && DOCKER_LOG="$DOCKER_LOG" PATH="$V/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 }
 cnfw_env() { run_sourced "$V" env_get_file "$V/.env" "$1"; }
@@ -110,11 +103,11 @@ cnfw_apply true true
     ok "firewall back on with the flags set: apply keeps both completed syncs' markers" ||
     bad "firewall back on with the flags set: apply keeps both completed syncs' markers" "a marker was removed"
 assert_eq "spent markers close both public-dial exemptions" "$(run_sourced "$V" tor_egress_sync_ips)" ""
-cp "$V/bin/iptables-restore" "$V/bin/iptables-restore.before-failure"
-printf '#!/usr/bin/env bash\ncat >/dev/null; exit 1\n' >"$V/bin/iptables-restore"
+export SANDBOX_EGRESS_RULES=absent
 cnfw_apply true true
-assert_rc "pending markers cannot waive failed firewall verification before host attestation" "$?" "1"
-mv "$V/bin/iptables-restore.before-failure" "$V/bin/iptables-restore"
+cnfw_rc=$?
+unset SANDBOX_EGRESS_RULES
+assert_rc "pending markers cannot waive failed firewall verification before host attestation" "$cnfw_rc" "1"
 if run_sourced "$V" tor_egress_sync_rules_match iptables "$CN_RULES"; then
     bad "readback refuses stale exceptions after sync" "accepted stale public-dial rule"
 else ok "readback refuses stale exceptions after sync"; fi
@@ -167,6 +160,8 @@ printf '{"id":"%s","action":"egress-sync","chain":"tari"}\n' "$CN_RID" >"$CN_CDI
 )
 assert_eq "control-off retry records the other chain's success" "$(jq -r .status "$CN_CDIR/results/$CN_RID.json")" "applied"
 assert_eq "control-off result names the verified chain" "$(jq -r .chain "$CN_CDIR/results/$CN_RID.json")" "tari"
+# shellcheck source=tests/stack/firewall/egress-run-pending.sh
+source "$ROOT/tests/stack/firewall/egress-run-pending.sh"
 printf '00000000-0000-4000-8000-000000000001\n' >"$CN_SDIR/monero.synced"
 CN_RESTART_PROBE=$(
     cd "$V" || exit
@@ -211,7 +206,6 @@ CN_SYMLINK_PROBE=$(
     printf 'root-readable-secret\n' >"$td/secret"
     ln -s "$td/secret" "$td/monero.synced"
     clearnet_state_dir() { printf '%s' "$td"; }
-    egress_sync_started_after_marker() { echo restarted; }
     egress_sync_runtime_on_tor() { return 0; }
     egress_sync_record_tor monero >/dev/null 2>&1 && echo accepted || echo rejected
     rm -rf "$td"

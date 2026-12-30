@@ -48,6 +48,9 @@ TOPOLOGY_NODES = [
     {"id": "monerod", "label": "monerod", "zone": ZONE_HOST},
     {"id": "tari", "label": "tari", "zone": ZONE_HOST},
     {"id": "docker", "label": "docker-proxy", "zone": ZONE_HOST, "internal": True},
+    {"id": "host-time-sync", "label": "time sync", "zone": ZONE_HOST, "scope": "host"},
+    {"id": "host-updates", "label": "OS + release fetches", "zone": ZONE_HOST, "scope": "host"},
+    {"id": "host-containers", "label": "image pulls", "zone": ZONE_HOST, "scope": "host"},
     {"id": "tor", "label": "tor", "zone": ZONE_TOR},
     {"id": "internet", "label": "Tor network", "zone": ZONE_NET},
 ]
@@ -71,12 +74,29 @@ def _xvb_route(xvb_enabled, xvb_tor):
     return TOR if xvb_tor else CLEARNET
 
 
-def _notify_route(enabled, tor, private):
+PROJECT_DONATION_ONION_UNREACHABLE = "onion endpoint unreachable while donation.tor is false"
+
+
+def _project_donation_route(destination, enabled, tor):
+    if not destination.get("available"):
+        return None
     if not enabled:
         return INACTIVE
     if tor:
         return TOR
-    return LOCAL if private else CLEARNET
+    return INACTIVE if destination.get("kind") == "onion" else CLEARNET
+
+
+def _project_donation_note(destination, enabled, tor):
+    if destination.get("available") and enabled and not tor and destination.get("kind") == "onion":
+        return PROJECT_DONATION_ONION_UNREACHABLE
+    return ""
+
+
+def _notify_route(enabled, private):
+    if not enabled:
+        return INACTIVE
+    return LOCAL if private else TOR
 
 
 def node_route(address, *, is_local):

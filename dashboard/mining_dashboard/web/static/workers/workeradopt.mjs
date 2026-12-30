@@ -13,7 +13,11 @@
 
 import { Component, html } from "../app/preact.mjs";
 import { pollResult } from "../config/configview.mjs";
-import { controlCommitResult } from "../config/controlclient.mjs";
+import {
+  controlCommitResult,
+  controlFetch,
+  requirePreviewResponse,
+} from "../config/controlclient.mjs";
 import {
   buildAdoptedConfig,
   DEFAULT_API_PORT,
@@ -29,6 +33,7 @@ export class AdoptRigForm extends Component {
     super(props);
     this.state = {
       host: props.ip || "",
+      rigId: props.rigId || "",
       apiPort: DEFAULT_API_PORT,
       controlPort: DEFAULT_CONTROL_PORT,
       token: "",
@@ -40,16 +45,16 @@ export class AdoptRigForm extends Component {
   }
 
   async adopt() {
-    const { host, apiPort, controlPort, token } = this.state;
-    const validation = validateAdoptFields(host, apiPort, controlPort, token);
+    const { host, apiPort, controlPort, token, rigId } = this.state;
+    const validation = validateAdoptFields(host, apiPort, controlPort, token, rigId);
     if (validation) {
       this.setState({ result: { status: "error", error: validation } });
       return;
     }
     this.setState({ busy: true, result: null, preview: null, confirmText: "" });
     try {
-      const cfgRes = await fetch("/api/config");
-      if (!cfgRes.ok) throw new Error(`HTTP ${cfgRes.status}`);
+      const cfgRes = await controlFetch("/api/config");
+      await requirePreviewResponse(cfgRes);
       const liveConfig = await cfgRes.json();
       if (hostIsInternal(host, liveConfig?.network?.subnet)) {
         this.setState({
@@ -69,13 +74,14 @@ export class AdoptRigForm extends Component {
         apiPort,
         controlPort,
         token,
+        rigId,
       );
-      const res = await fetch("/api/control/preview", {
+      const res = await controlFetch("/api/control/preview", {
         method: "POST",
         headers: CONTROL_HEADERS,
         body: JSON.stringify({ config: proposed }),
       });
-      if (!res.ok && res.status !== 202) throw new Error(`HTTP ${res.status}`);
+      await requirePreviewResponse(res);
       let out = await res.json();
       if (out.status === "pending") out = { id: out.id, ...(await pollResult(out.id)) };
       if (out.status === "rejected") {
@@ -103,14 +109,12 @@ export class AdoptRigForm extends Component {
     const { preview, confirmText } = this.state;
     this.setState({ busy: true });
     try {
-      // The host gate re-checks the typed word; it is friction against a mistaken address, not a
-      // second identity (the #1959 ruling).
-      const res = await fetch("/api/control/commit", {
+      const res = await controlFetch("/api/control/commit", {
         method: "POST",
         headers: CONTROL_HEADERS,
         body: JSON.stringify({ id: preview.id, confirm: confirmText }),
       });
-      if (!res.ok && res.status !== 202) throw new Error(`HTTP ${res.status}`);
+      await requirePreviewResponse(res);
       const committed = await controlCommitResult(res, preview.id, pollResult);
       this.setState({ busy: false, preview: null, confirmText: "", result: committed });
       if (committed.status === "applied" && this.props.onAdopted) this.props.onAdopted();
@@ -120,7 +124,11 @@ export class AdoptRigForm extends Component {
   }
 
   render() {
-    const { host, apiPort, controlPort, token, busy, result, preview, confirmText } = this.state;
+    const { host, apiPort, controlPort, token, rigId, busy, result, preview, confirmText } =
+      this.state;
+    if (this.props.localMiner) {
+      return html`<p class="text-muted text-small">This is the built-in miner on this machine. The dashboard reads it over loopback, so it is not adopted or edited here.</p>`;
+    }
     return html`
       <div class="adopt-rig">
         <p class="text-muted text-xs">
@@ -150,13 +158,24 @@ export class AdoptRigForm extends Component {
               onInput=${(e) => this.setState({ token: e.target.value })} />
         </label>
         ${
+          this.props.rigId
+            ? html`
+          <label class="config-field">
+            <span class="config-field-name">rig_id</span>
+            <input type="text" disabled=${busy || !!preview} value=${rigId}
+                placeholder="the rig's identity id, from its feed"
+                onInput=${(e) => this.setState({ rigId: e.target.value })} />
+          </label>`
+            : null
+        }
+        ${
           preview
             ? html`<${AdoptConfirm} preview=${preview} confirmText=${confirmText} busy=${busy}
                   onConfirmText=${(t) => this.setState({ confirmText: t })}
                   onConfirm=${() => this.confirm()}
                   onCancel=${() => this.setState({ preview: null, confirmText: "" })} />`
             : html`<div class="mt-1">
-                <button class="btn-toggle" disabled=${busy} onClick=${() => this.adopt()}>${
+                <button class="btn btn-primary" disabled=${busy} onClick=${() => this.adopt()}>${
                   busy ? "Adopting…" : "Adopt this rig"
                 }</button>
               </div>`
@@ -175,10 +194,10 @@ function AdoptConfirm({ preview, confirmText, busy, onConfirmText, onConfirm, on
         <input type="text" disabled=${busy} value=${confirmText}
             onInput=${(e) => onConfirmText(e.target.value)} /></label>
     <div class="mt-1">
-      <button class="btn-toggle active" disabled=${busy || confirmText !== "APPLY"} onClick=${onConfirm}>${
+      <button class="btn btn-primary" disabled=${busy || confirmText !== "APPLY"} onClick=${onConfirm}>${
         busy ? "Adopting…" : "Confirm"
       }</button>
-      <button class="btn-toggle" disabled=${busy} onClick=${onCancel}>Cancel</button>
+      <button class="btn" disabled=${busy} onClick=${onCancel}>Cancel</button>
     </div>
   </div>`;
 }

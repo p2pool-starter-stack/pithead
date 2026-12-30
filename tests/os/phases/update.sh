@@ -19,10 +19,9 @@ phase_update() {
     # not: a redefinition capturing a local outlives the phase, and the NEXT phase in an
     # --phase all run then calls it with the variable gone — an unbound-variable crash that no
     # standalone phase run can ever reproduce. The top-level helpers already do this job.
-    local ip="" marker bundle menu_mark menu_verdict
+    local ip="" img dm marker bundle menu_mark menu_verdict
 
     info "building v1 test image (test SSH key + marker v1)"
-    local img
     img=$(_build_image v1 rc3) || {
         bad "v1 test image build failed (/tmp/os-fault-build.log)"
         return
@@ -46,7 +45,6 @@ phase_update() {
         }
     # Baseline for the stale-container check below: the v1 image must serve its own marker
     # BEFORE any update, or a later "v2 never served" says nothing about staleness.
-    local dm
     if dm=$(_dash_marker_served v1 300); then
         ok "the served page comes from the v1 dashboard image"
     else
@@ -93,10 +91,11 @@ phase_update() {
         local out
         out=$(_ssh "$(_install_cmd /data/update.bundle) 2>&1")
         local rc=$?
-        [ -n "$out" ] && printf '     install output (%s): %s\n' "$1" "$(printf '%s' "$out" | tail -5)"
+        [ -n "$out" ] && printf '     install output (%s): %s\n' "$1" "$(printf '%s' "$out" | os_redact_addr | tail -5)"
         return $rc
     }
 
+    netwatch_window_start "update (Pithead appliance)"
     info "leg 1 — install v2, boot spare, reboot WITHOUT commit -> must fall back to v1"
     _stage_bundle "$bundle" || {
         bad "staging the bundle on the guest failed"
@@ -150,6 +149,7 @@ phase_update() {
     marker=$(_ssh cat /etc/pithead-test-marker)
     [ "$marker" = "v2" ] && ok "COMMIT: a committed update persists across reboot" ||
         bad "expected v2 after commit, got '$marker'"
+    netwatch_window_stop "update (Pithead appliance)"
     menu_verdict=$(boot_label_serial_verdict "$SERIAL" "$menu_mark" "$(tr -d '[:space:]' <VERSION)" B A "Internal disk: " "$(tr -d '[:space:]' <VERSION)+rc3") && ok "$menu_verdict" || bad "$menu_verdict"
     # #894/#895: host identity on /data must survive the system-slot swap.
     local id_v2 hostkey_fp_v2
@@ -211,14 +211,8 @@ phase_update() {
         "legs 1-3 never provision, so no floor is ever raised or put back here — phase_provision_floor_fallback_leg proves it under --phase provision or --phase all" missing
 
     phase_update_dashboard "$bundle" "${serial_mark:-0}"
-    phase_update_healthgate_leg # leg 5, split out (file budget): phases/update-healthgate-leg.sh
+    phase_update_healthgate_leg "$bundle"
 
-    # Recorded AFTER leg 4, and classed on what leg 4 actually did. Claiming "covered by leg 4"
-    # before leg 4 runs would let a red run assert its own proof: leg 4 returns early at any of a
-    # dozen gates (no provisioning, no stack, a failed install), and on every one of those paths
-    # pithead-boot's properties are exactly as unproven as they were in legs 1-3. A skip that says
-    # "covered" on a run where nothing covered it is worse than no skip at all — it is the #1083
-    # failure mode wearing this issue's own fix as a disguise.
     if [ "${LEG4_PITHEAD_BOOT_PROVED:-0}" = "1" ]; then
         it_skip_leg "pithead-boot's boot gate, commit-decision health check and update verdict (#2055 G1)" \
             "legs 1-3 deliberately drive rauc alone and never provision, so pithead-boot never starts there — leg 4 provisioned this same guest and asserted the 'updated' verdict end to end" covered

@@ -264,7 +264,7 @@ const NOTIFY_CFG = {
     daily_summary_time: "08:00",
     events: { node_down: true, wallet_changed: true },
   },
-  notifications: { ntfy: { url: "https://ntfy.sh/x" }, tor: true },
+  notifications: { ntfy: { url: "https://ntfy.sh/x", token: { __secret__: true } } },
   healthchecks: { ping_url: { __secret__: true } },
 };
 
@@ -279,7 +279,7 @@ test("nestSection: telegram.events / notifications.* / healthchecks.* pull out i
   // ...the 26-toggle wall and the sinks each get their own nested group.
   const byLabel = Object.fromEntries(subgroups.map((g) => [g.label, g.fields.map((f) => f.key)]));
   assert.deepEqual(byLabel["Telegram events"].sort(), ["telegram.events.node_down", "telegram.events.wallet_changed"]);
-  assert.deepEqual(byLabel["ntfy / webhook"].sort(), ["notifications.ntfy.url", "notifications.tor"]);
+  assert.deepEqual(byLabel["ntfy / webhook"].sort(), ["notifications.ntfy.token", "notifications.ntfy.url"]);
   assert.deepEqual(byLabel.Healthchecks, ["healthchecks.ping_url"]);
 });
 

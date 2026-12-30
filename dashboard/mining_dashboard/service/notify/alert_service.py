@@ -12,11 +12,16 @@ from mining_dashboard.config.config import (
 )
 from mining_dashboard.helper.utils import format_hashrate
 from mining_dashboard.service.health.container_health import EDGE_MESSAGES, ContainerHealthMonitor
-from mining_dashboard.service.network.egress_status import live_firewall_state
+from mining_dashboard.service.network.egress_status import (
+    live_firewall_state,
+    live_watchdog_verdict,
+)
 from mining_dashboard.service.notify.alert_edges import AlertEdgesMixin, _parse_hhmm
+from mining_dashboard.service.notify.alert_retry import AlertOutbox
 from mining_dashboard.service.notify.egress_firewall_edges import EgressFirewallEdgesMixin
 from mining_dashboard.service.notify.monero_health_edges import MoneroHealthEdgesMixin
 from mining_dashboard.service.notify.notify_sinks import config_sinks
+from mining_dashboard.service.notify.refused_edges import RefusedEdgesMixin
 from mining_dashboard.service.notify.tari_node_edges import TariNodeEdgesMixin
 from mining_dashboard.service.notify.telegram_notifier import TelegramNotifier
 from mining_dashboard.service.workers.worker_presence import WorkerPresenceMonitor
@@ -40,61 +45,12 @@ def build_default_notifier():
 
 
 class AlertService(
-    AlertEdgesMixin, EgressFirewallEdgesMixin, MoneroHealthEdgesMixin, TariNodeEdgesMixin
+    AlertEdgesMixin,
+    EgressFirewallEdgesMixin,
+    MoneroHealthEdgesMixin,
+    RefusedEdgesMixin,
+    TariNodeEdgesMixin,
 ):
-    """
-    Turns the data loop's per-cycle signals into a small set of debounced operator alerts and
-    fans them out to the configured sinks: Telegram (Issue #121) plus any webhook/ntfy sinks
-    (#380). Notifications-only — no interactive bot (#45).
-
-    It *consumes* signals the loop already computes rather than re-collecting anything:
-
-    - **node down / recovered** — transitions of ``NodeHealthMonitor``'s debounced ``down``
-      flag per node (#31). A configured Tari node alerts independently of the required
-      policy; optional Tari keeps workers mining Monero during its outage.
-    - **node out of sync / back in sync** — the debounced peer-loss strand (#972): monerod
-      reachable and healthy-looking but reporting ``synchronized: false`` past the stale
-      threshold (a tor restart kills its SOCKS peers and it doesn't re-dial). Rides the
-      ``node_down``/``node_recovered`` toggles — same conversation, different failure mode.
-    - **sync finished** — the sync gate's ``miner_released`` latch flipping open once (#35).
-    - **worker offline / back online / joined / left** — a debounced :class:`WorkerPresenceMonitor`
-      over the live worker rows (offline keys off the same DOWN status the dashboard shows; joined /
-      left track fleet membership).
-    - **disk filling / critical** — the data disk crossing the same ``DISK_WARN_PERCENT`` /
-      ``DISK_CRITICAL_PERCENT`` thresholds the dashboard's low-disk badge uses (#138): a full disk
-      corrupts monerod's DB mid-write.
-    - **DB write failing** — ``StateManager.is_db_healthy`` flipping false (#131): the dashboard
-      keeps serving but history/shares/stats stop persisting.
-    - **high reject rate** — the trailing-1h reject rate (from the persisted per-poll share
-      deltas, #116) crossing ``REJECT_ALERT_PCT``: sustained rejects waste hashrate (bad
-      overclock, clock drift, flaky network). Recovers when the rate drops back below.
-    - **payout wallet changed** — the wallet p2pool actually mines to differing from the
-      kv_store baseline (#375): the highest-value tamper against the stack. Fires on every
-      change, including a legitimate ``pithead apply`` — a confirmation, not only an intrusion
-      signal. Addresses are truncated to 8 chars; the full address never leaves the host.
-    - **block found / payout incoming** — p2pool's cumulative ``totalBlocksFound`` counter
-      advancing (#336): the sidechain found a Monero block (pool-wide good news), plus a second
-      alert when this node held a PPLNS share at that poll — PPLNS pays every miner with a share
-      in the window, so that block pays *you*. Good news, not incidents — never tallied in the
-      daily incident log.
-    - **container crash-loop / unhealthy / recovered** — a debounced
-      :class:`ContainerHealthMonitor` over the per-container inspect snapshots from the
-      read-only docker-proxy (#337): a stack container restarting repeatedly (OOM, bad config)
-      or stuck failing its healthcheck. Keys ONLY off restart deltas / ``restarting`` /
-      ``health=="unhealthy"`` — never off "exited", because the stack stops p2pool and
-      xmrig-proxy on purpose (#35/#31).
-
-    Edge state is seeded silently on the first observation (``None`` baselines), so a dashboard
-    restart can't replay a stale transition as a fresh alert. The exception is the persistent
-    host-perf advisories (HugePages not reserved, low RAM — #104): a stable bad state never
-    "transitions", so those fire on first observation instead of seeding silently.
-
-    :meth:`evaluate` is pure (folds signals into the alert list, no I/O) so it's fully
-    unit-testable; :meth:`process` calls it and dispatches each message off-thread so a slow or
-    blocked Telegram send never stalls the data loop.
-    """
-
-    # Event keys — must match config.json's telegram.events toggles and TELEGRAM_EVENTS.
     EVT_NODE_DOWN = "node_down"
     EVT_NODE_RECOVERED = "node_recovered"
     EVT_WORKER_OFFLINE = "worker_offline"
@@ -149,6 +105,7 @@ class AlertService(
         # webhook/ntfy sinks — each with `enabled` / `event_enabled(evt)` / `send(text, evt)`.
         # On a default stack this is just the (disabled) Telegram notifier, so nothing new runs.
         self.sinks = list(sinks) if sinks is not None else [self.notifier, *config_sinks()]
+        self._outbox = AlertOutbox()
         self.workers = worker_monitor if worker_monitor is not None else WorkerPresenceMonitor()
         self.containers = (
             container_monitor if container_monitor is not None else ContainerHealthMonitor()
@@ -160,8 +117,9 @@ class AlertService(
         self._daily_seeded = False
         # "Unknown Host" is config.py's placeholder when HOST_IP isn't set — don't prefix with it.
         self.host_label = "" if host_label in (None, "", "Unknown Host") else host_label
-        # None = "not yet observed": the first cycle seeds the baseline without emitting.
         self._prev_monero_down = None
+        self._refused_alerted = None
+        self._p2pool_held = False
         self._prev_monero_stale = None
         self._prev_tari_down = None
         self._tari_outage_rejected = False
@@ -212,6 +170,9 @@ class AlertService(
         self,
         *,
         monero_down,
+        monero_refused=False,
+        guard_active=None,
+        fail_closed_held=False,
         monero_stale=False,
         monero_health=None,
         tari_down,
@@ -228,6 +189,7 @@ class AlertService(
         shares_in_window=0,
         clearnet_active=False,
         egress_firewall=None,
+        watchdog=None,
         xvb_registration_state="",
         update_available=False,
         low_hr_warning=False,
@@ -255,14 +217,14 @@ class AlertService(
                 )
             )
 
-        # --- Node down / recovered (consume NodeHealthMonitor edges) ---
         alerts += self._node_edges("Monero", monero_down, "_prev_monero_down")
+        alerts += self._refused_edges(
+            monero_refused, guard_active or {}, workers_rejected, fail_closed_held
+        )
         alerts += self._stale_edges(monero_stale)
         alerts += self._monero_health_edges(monero_health)
-        # Required controls worker failover, never whether a Tari outage alerts.
         alerts += self._tari_node_edges(tari_down, tari_required, workers_rejected)
 
-        # --- Sync finished (one-shot when the gate first opens) ---
         if self._prev_released is None:
             self._prev_released = miner_released
         elif miner_released and not self._prev_released:
@@ -314,8 +276,8 @@ class AlertService(
         alerts += self._xvb_share_edges(xvb_enabled, shares_in_window)
         alerts += self._clearnet_edges(clearnet_active)
         alerts += self._egress_firewall_edges(egress_firewall)
+        alerts += self._egress_watchdog_edges(watchdog)
 
-        # --- XvB auto-registration health, and a new Pithead release being available ---
         alerts += self._registration_edges(xvb_enabled, xvb_registration_state)
         alerts += self._release_edges(update_available)
         alerts += self._hashrate_low_edges(low_hr_warning)
@@ -380,18 +342,18 @@ class AlertService(
             if containers is not None:
                 try:
                     self.containers.update(containers, now=signals.get("now"))
-                except Exception as exc:  # never let a tracker bug break the data loop
+                except Exception as exc:
                     logger.debug("Container-health update failed (%s)", type(exc).__name__)
             return []
-        signals.setdefault("egress_firewall", live_firewall_state())  # the host's verdict, #2599
+        signals.setdefault("egress_firewall", live_firewall_state())
+        signals.setdefault("watchdog", live_watchdog_verdict())
+        await self._outbox.send([], self._event_sinks)
         try:
             alerts = self.evaluate(**signals)
         except Exception as exc:  # never let an alerting bug break the data loop
-            logger.debug("Alert evaluation failed (%s)", type(exc).__name__)
+            logger.warning("Alert evaluation failed (%s)", type(exc).__name__)
             return []
-        for evt, text in alerts:
-            for sink in self._event_sinks(evt):
-                await asyncio.to_thread(sink.send, text, evt)
+        await self._outbox.send(alerts, self._event_sinks)
         return alerts
 
     async def degradation_alert(self, kind, drop_frac):
@@ -415,14 +377,6 @@ class AlertService(
         return text
 
     async def payout_confirmed_alert(self, chain, amount_atomic, txid):
-        """Push a payout-confirmed alert (#381): the view-only wallet saw an incoming payout land
-        on-chain — the ground truth behind the earnings estimate. "Alert once" is enforced upstream
-        (the caller only invokes this for genuinely-new ``(chain, txid)`` rows the idempotent
-        ``payouts`` table just inserted), so a dashboard restart re-scanning the tip replays nothing.
-        Carries the chain so the shared table/event serves Tari's sibling (#462), and the chain
-        also picks the atomic-unit divisor — Monero stores piconero (1e12/XMR), Tari microTari
-        (1e6/XTM) — so the same alert formats both correctly. No-op when the event is toggled off.
-        Returns the text sent (handy for tests), else ``None``."""
         sinks = self._event_sinks(self.EVT_PAYOUT_CONFIRMED)
         if not sinks:
             return None
@@ -432,9 +386,11 @@ class AlertService(
             f"\U0001f4b0 Payout CONFIRMED on-chain: {amount:.6f} {chain.upper()} "
             f"landed in your wallet (tx {txid[:8]}…)."
         )
+        delivered = False
         for sink in sinks:
-            await asyncio.to_thread(sink.send, text, self.EVT_PAYOUT_CONFIRMED)
-        return text
+            if await asyncio.to_thread(sink.send, text, self.EVT_PAYOUT_CONFIRMED):
+                delivered = True
+        return text if delivered else False
 
     async def payout_wallet_down_alert(self, chain, reason):
         """One debounced edge per enabled payout wallet; no event-specific opt-out."""

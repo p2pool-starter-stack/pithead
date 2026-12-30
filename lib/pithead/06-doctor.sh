@@ -46,6 +46,12 @@ doctor() {
         dr_info "Skipped — docker is not installed."
     elif docker info >/dev/null 2>&1; then
         dr_ok "Docker daemon is reachable."
+        local engine_version engine_major
+        engine_version=$(docker version --format '{{.Server.Version}}' 2>/dev/null)
+        engine_major=${engine_version%%[!0-9]*}
+        if [ -n "$engine_major" ] && [ "$engine_major" -lt 28 ]; then
+            dr_warn "Docker Engine $engine_version is older than 28, the oldest release Pithead supports — upgrade Docker."
+        fi
     else
         dr_fail_surface "Docker daemon is not reachable — start it (e.g. 'sudo systemctl start docker') and ensure your user is in the 'docker' group." "The container engine is not reachable, so the mining stack cannot run. This machine starts it at boot, so this system copy is faulty."
     fi
@@ -146,8 +152,12 @@ doctor() {
     echo "Network:"
     check_stratum_exposure doctor
     check_stratum_listening
+    check_stratum_tls_keypair
     check_tor_running
+    check_appliance_firewall_optout
+    check_monero_remote_host
     check_egress_firewall_installed
+    check_host_egress_audit
     check_lan_guard
     check_tor_clearnet_egress
     check_tor_circuit_history
@@ -183,12 +193,6 @@ doctor() {
     # --- Disk: free space per underlying filesystem ---
     echo ""
     echo "Disk:"
-    # Treat the stack as one unit: group the five data dirs by the filesystem they live on and check
-    # each filesystem ONCE against the combined requirement of the dirs sharing it (so dirs on the
-    # same volume yield a single line, not one redundant "N GB free" line per dir). Dirs come from
-    # .env when present, else the default ./data layout. check_disk_grouped is read-only (df -P only,
-    # on existing ancestors) and never creates anything. The component order MUST match its arg list:
-    # monero, tari, p2pool, dashboard, tor.
     local mono_dir tari_dir p2pool_dir dash_dir tor_dir doctor_prune
     if [ -f "$ENV_FILE" ]; then
         mono_dir=$(env_get MONERO_DATA_DIR)
@@ -336,6 +340,9 @@ doctor() {
     fi
 
     check_data_wipe_note
+    check_reset_requested
+
+    check_coreutils
 
     # --- Summary ---
     echo ""

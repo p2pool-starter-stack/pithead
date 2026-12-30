@@ -60,6 +60,9 @@ assert_eq "doctor --json summary has an info count" "$(jq -r '.summary | has("in
 assert_eq "doctor --json counters sum to the check total" \
     "$(jq -r '(.summary.ok + .summary.warn + .summary.fail + .summary.info) == (.checks | length)' "$dj_out" 2>/dev/null)" "true"
 assert_contains "doctor --json human report on stderr" "$(cat "$dj_err")" "Diagnostics summary"
+assert_contains "doctor prints its Coreutils section (#4495)" "$(cat "$dj_err")" "Coreutils:"
+assert_eq "doctor --json carries the coreutils verdict (#4495)" \
+    "$(jq -r '[.checks[].message | test("^coreutils: | — all file-utility behaviors pithead needs")] | any' "$dj_out" 2>/dev/null)" "true"
 assert_eq "all dashboard payout remedies point at Configuration + confirmation (#1959)" \
     "$(grep -c 'payout address.*Open Configuration.*complete the confirmation step' "$STACK")" "5"
 printf release >"$DJ/variant"
@@ -68,29 +71,20 @@ out=$(cd "$DJ" && PITHEAD_APPLIANCE=1 PITHEAD_VARIANT_FILE="$DJ/variant" PATH="$
 assert_contains "release doctor warns that carried SSH is inert" "$out" "ssh.enabled is ignored on this release image"
 out=$(cd "$DJ" && PATH="$DJ/bin:$PATH" ./pithead doctor --bogus 2>&1 || true)
 assert_contains "doctor rejects unknown options" "$out" "Unknown option"
-# support-bundle: chmod-600 tarball; doctor.json inside; .env secrets redacted by key pattern —
-# this sandbox's own PROXY_AUTH_TOKEN must never appear in the bundle.
 (cd "$DJ" && PATH="$DJ/bin:$PATH" ./pithead support-bundle >/dev/null 2>&1) || true
-sb_tar=$(find "$DJ" -maxdepth 1 -name 'support-bundle-*.tar.gz' | head -1)
+sb_tar=$(find "$DJ" -maxdepth 1 -name 'support-bundle-*.zip' | head -1)
 assert_contains "support bundle written" "$sb_tar" "support-bundle-"
 assert_eq "support bundle is chmod 600" "$(stat -c '%a' "$sb_tar" 2>/dev/null || stat -f '%Lp' "$sb_tar" 2>/dev/null)" "600"
 mkdir -p "$DJ/sb-extract"
-tar -xzf "$sb_tar" -C "$DJ/sb-extract"
+python3 -I -m zipfile -e "$sb_tar" "$DJ/sb-extract" >/dev/null
 assert_eq "bundle carries doctor.json" "$(jq -r 'has("summary")' "$DJ/sb-extract/bundle/doctor.json" 2>/dev/null)" "true"
 assert_contains "bundle .env redacts token keys" "$(cat "$DJ/sb-extract/bundle/env.redacted")" "PROXY_AUTH_TOKEN=[redacted]"
 assert_eq "no raw secret value anywhere in the bundle" "$(grep -rc "ORIGINALTOKEN" "$DJ/sb-extract" | grep -vc ":0")" "0"
 
 echo "== unit: check_data_wipe_note — doctor surfaces the wipe note, a support conversation gets the fact (#1121) =="
-# Same shape as the pre-seeding block: PITHEAD_PRESEED_DIR stands in for the ESP. Appliance-only
-# (the note only ever exists on that channel), so PITHEAD_APPLIANCE has to be forced on here —
-# tests run off the appliance.
 mk_tmpdir CDW
 mkdir -p "$CDW/esp"
 export PITHEAD_PRESEED_DIR="$CDW/esp"
-# Stands in for /run (tmpfs): data_wipe_note()'s one-shot cache has to live in a file, never a
-# shell variable, because every caller reads it through `$(...)` command substitution, which
-# forks a subshell (#1208 job 557/560 — a variable-based cache never worked, since a subshell's
-# writes to it vanish when the subshell exits).
 export PITHEAD_DATA_WIPE_NOTE_CACHE="$CDW/wipe-note-cache.json"
 
 out=$(PITHEAD_APPLIANCE=0 run_sourced "$SANDBOX" check_data_wipe_note 2>&1)
@@ -121,7 +115,6 @@ assert_eq "the .pending marker itself stays consumed (never re-armed by a re-run
 assert_contains "the underlying wipe log is untouched — only the marker was consumed" \
     "$(cat "$CDW/esp/pithead-data-wiped")" "2026-08-21T09:00:00Z"
 
-# A LATER boot (cache cleared, marker already consumed on disk) is what finally ends it.
 rm -f "$PITHEAD_DATA_WIPE_NOTE_CACHE"
 out=$(PITHEAD_APPLIANCE=1 run_sourced "$SANDBOX" check_data_wipe_note 2>&1)
 assert_eq "a later boot -> silent, never a stale re-WARN (#1208)" "$out" ""
@@ -136,6 +129,14 @@ rm -f "$PITHEAD_DATA_WIPE_NOTE_CACHE"
 out=$(PITHEAD_APPLIANCE=1 run_sourced "$SANDBOX" check_data_wipe_note 2>&1)
 assert_eq "a factory-reset info line is one-shot too (later boot -> silent)" "$out" ""
 
+out=$(PITHEAD_APPLIANCE=1 run_sourced "$SANDBOX" check_reset_requested 2>&1)
+assert_eq "no factory reset requested -> doctor says nothing" "$out" ""
+: >"$CDW/esp/pithead-reset"
+out=$(PITHEAD_APPLIANCE=1 run_sourced "$SANDBOX" check_reset_requested 2>&1)
+assert_contains "a factory reset still requested -> WARN" "$out" "WARN"
+assert_contains "the WARN says the next boot erases /data" "$out" "the next boot erases /data"
+out=$(PITHEAD_APPLIANCE=0 run_sourced "$SANDBOX" check_reset_requested 2>&1)
+assert_eq "off the appliance -> silent even with a factory reset requested" "$out" ""
 unset PITHEAD_PRESEED_DIR PITHEAD_DATA_WIPE_NOTE_CACHE
 rm -rf "$CDW"
 unset CDW out

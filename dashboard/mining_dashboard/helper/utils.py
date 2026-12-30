@@ -4,6 +4,20 @@ import socket
 import time
 
 from mining_dashboard.config.config import TIER_DEFAULTS, XVB_STATS_STALE_AFTER_S
+from mining_dashboard.helper.time_rows import window_rows
+
+
+def finite_number(value, limit=1e15):
+    ok = isinstance(value, int | float) and not isinstance(value, bool)
+    return value if ok and -limit <= value <= limit else None
+
+
+def plausible_rate(value, limit=1e8):
+    return value if finite_number(value, limit) is not None and value >= 0 else None
+
+
+def safe_text(value, limit=64):
+    return value if isinstance(value, str) and len(value) <= limit and value.isprintable() else None
 
 
 def parse_hashrate(val_str, unit_str=None):
@@ -38,13 +52,6 @@ def parse_hashrate(val_str, unit_str=None):
 
 
 def effective_hashrate(worker):
-    """The single figure a worker contributes to the live headline total.
-
-    Prefers the 10-minute average (the ``h15`` field — legacy name, it's the proxy's 10m rate),
-    falling back to the 1-minute rate (``h60`` then ``h10``) when a rig hasn't accumulated 10
-    minutes yet, so a freshly-connected worker reads its real live rate instead of 0. Defined once
-    here so the aggregate total and every per-worker display use the *same* value and can't drift.
-    """
     return worker.get("h15", 0) or worker.get("h60", 0) or worker.get("h10", 0) or 0
 
 
@@ -200,29 +207,21 @@ def pplns_block_time(pool_type):
 
 
 def shares_in_pplns_window(shares, pplns_window, block_time, now=None):
-    """Count shares whose timestamp falls within the PPLNS window.
-
-    The window spans ``pplns_window`` blocks of ``block_time`` seconds each; a share with
-    ``ts >= now - pplns_window * block_time`` counts. ``now`` defaults to ``time.time()``
-    and is injectable for tests.
-    """
     if now is None:
         now = time.time()
     cutoff = now - pplns_window * block_time
-    return sum(1 for s in shares if s.get("ts", 0) >= cutoff)
+    return sum(1 for s in window_rows(shares, "ts", cutoff) if s.get("ts", 0) >= cutoff)
 
 
 def pplns_weight_in_window(shares, pplns_window, block_time, now=None):
-    """Sum the persisted per-share ``difficulty`` over the shares inside the PPLNS window (#84).
-
-    Same cutoff math as :func:`shares_in_pplns_window`, but weighted: this is the miner's own
-    PPLNS share-weight — the figure that sizes their slice of a pool payout — NOT p2pool's
-    pool-wide ``pplnsWeight``. ``now`` defaults to ``time.time()`` and is injectable for tests.
-    """
     if now is None:
         now = time.time()
     cutoff = now - pplns_window * block_time
-    return sum(s.get("difficulty", 0) or 0 for s in shares if s.get("ts", 0) >= cutoff)
+    return sum(
+        s.get("difficulty", 0) or 0
+        for s in window_rows(shares, "ts", cutoff)
+        if s.get("ts", 0) >= cutoff
+    )
 
 
 def get_tier_info(hashrate, tiers=None):

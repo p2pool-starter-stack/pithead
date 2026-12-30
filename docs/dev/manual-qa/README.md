@@ -189,9 +189,6 @@ A step that fails for a reason listed here is linked to the issue listed, not fi
 - [#3166](https://github.com/p2pool-starter-stack/pithead/issues/3166): `tor.auto_heal` only
   probes and logs warnings on a box without `dashboard.control.enabled`, which includes an
   appliance set up with **No login**; it refreshes or recovers Tor only when control is on.
-- [rigforge#583](https://github.com/p2pool-starter-stack/rigforge/issues/583): on an appliance
-  rig, a pool changed from Worker Inspect reverts at the next reboot; change it in the rig's
-  `rig.json` instead.
 
 ## Glossary
 
@@ -274,7 +271,7 @@ The words the guides use, in alphabetical order.
   dashboard); the stack machine is the computer it runs on.
 - **Stratum**: the protocol miners use to talk to the pool, on port 3333. A stratum password is
   optional; stratum TLS encrypts the connection.
-- **Support bundle**: the archive `./pithead support-bundle` writes for a bug report, with the
+- **Support bundle**: the `.zip` `./pithead support-bundle` writes for a bug report, with the
   config masked and secrets redacted.
 - **Sync, Sync Mode**: a node syncs by downloading and checking its whole blockchain; a first
   sync takes hours to days. Meanwhile the dashboard shows **Sync Mode** and the miner is held.

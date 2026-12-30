@@ -64,19 +64,20 @@ ensure_owner() {
 # owned by the uid its container runs as. ensure_owner is conditional, so a routine apply stays
 # sudo-free once ownership is correct; the first run after the non-root switch migrates the data.
 ensure_directories() {
-    local d created=()
+    local d
     for d in "$MONERO_DIR" "$TARI_DIR" "$P2POOL_DIR" "$TOR_DATA_DIR" "$DASHBOARD_DIR" "$PROXY_TLS_DIR"; do
-        [ -d "$d" ] || { mkdir -p "$d" && created+=("$d"); }
+        [ -d "$d" ] || mkdir -p "$d"
     done
-    mkdir -p "$P2POOL_DIR/stats"
+    # shellcheck disable=SC2174
+    mkdir -p -m 755 "$P2POOL_DIR/stats"
     ensure_owner "$TOR_DATA_DIR" 100 101
     ensure_owner "$MONERO_DIR" "$APP_UID" "$APP_GID"
     ensure_owner "$TARI_DIR" "$APP_UID" "$APP_GID"
     ensure_owner "$P2POOL_DIR" "$APP_UID" "$APP_GID"
     ensure_owner "$DASHBOARD_DIR" "$APP_UID" "$APP_GID"
+    ensure_owner "$PROXY_TLS_DIR" "$APP_UID" "$APP_GID"
     prepare_control_dirs    # #33: spool dirs exist + requests/ writable by the dashboard uid
     ensure_stratum_tls_cert # #261: keypair exists before compose mounts $PROXY_TLS_DIR
-    [ "${#created[@]}" -gt 0 ] && sudo chmod -R 755 "$P2POOL_DIR/stats"
     return 0
 }
 
@@ -89,6 +90,12 @@ ensure_directories() {
 ensure_stratum_tls_cert() {
     [ "${STRATUM_TLS:-false}" = "true" ] || return 0
     [ -f "$PROXY_TLS_DIR/cert.pem" ] && [ -f "$PROXY_TLS_DIR/key.pem" ] && return 0
+    [ -w "$PROXY_TLS_DIR" ] && [ -x "$PROXY_TLS_DIR" ] || sudo chown "$(id -u)" "$PROXY_TLS_DIR"
+    if [ -f "$PROXY_TLS_DIR/cert.pem" ] && [ -f "$PROXY_TLS_DIR/key.pem" ]; then
+        ensure_owner "$PROXY_TLS_DIR" "$APP_UID" "$APP_GID"
+        return
+    fi
+    rm -f "$PROXY_TLS_DIR/key.pem" "$PROXY_TLS_DIR/cert.pem"
     command -v openssl >/dev/null 2>&1 ||
         error "p2pool.stratum_tls is true but openssl is not installed — it is needed once, to generate the stratum certificate."
     log "Generating the stratum TLS certificate — self-signed; rigs pin its fingerprint..."
@@ -103,11 +110,16 @@ ensure_stratum_tls_cert() {
     chmod 600 "$PROXY_TLS_DIR/key.pem" 2>/dev/null || sudo chmod 600 "$PROXY_TLS_DIR/key.pem"
     chmod 644 "$PROXY_TLS_DIR/cert.pem" 2>/dev/null || sudo chmod 644 "$PROXY_TLS_DIR/cert.pem"
     announce_stratum_tls
+    restart_proxy_for_new_stratum_cert
 }
 
-# Surface the stratum TLS state + the fingerprint rigs must pin (#261) — the companion to
-# announce_stratum_auth: the fingerprint is what RigForge setup asks for (pools[].tls-fingerprint).
-# Public data (it's the cert's own digest), so printing it is safe anywhere.
+restart_proxy_for_new_stratum_cert() {
+    [ "$(docker inspect xmrig-proxy --format '{{.State.Running}}' 2>/dev/null || true)" = true ] || return 0
+    log "xmrig-proxy is running without the new key pair; restarting it so it serves TLS..."
+    docker compose restart xmrig-proxy ||
+        warn "xmrig-proxy could not be restarted; run './pithead restart' so it picks up the new key pair."
+}
+
 announce_stratum_tls() {
     # Callable with or without a prior parse (status vs apply): fall back to the rendered .env.
     local enabled="${STRATUM_TLS:-}" dir="${PROXY_TLS_DIR:-}"
@@ -269,6 +281,7 @@ update_current_symlink() {
         return 0
     fi
     if ln -sfn "$name" "$parent/current" 2>/dev/null; then
+        forget_tari_wallet_db_image "$parent"
         log "Updated $parent/current -> $name."
     else
         warn "Could not update $parent/current -> $name (permissions?) — the stack is fine; fix the symlink by hand."
@@ -292,11 +305,16 @@ resolve_dashboard_host() {
         [ -z "$machine_name" ] || HOST_IP="$machine_name.local"
         log "Using dashboard hostname '$HOST_IP' from $CONFIG_FILE."
     elif [ "$allow_prompt" == "interactive" ]; then
-        local default_host
+        local default_host eof=""
         default_host="${PRESERVED_HOST_IP:-$(hostname)}"
         echo "The stack needs to know what hostname you will use to access the dashboard in your browser."
-        read -r -p "Enter Hostname [$default_host]: " input_host || true
-        HOST_IP="${input_host:-$default_host}"
+        while :; do
+            read -r -p "Enter Hostname [$default_host]: " input_host || eof=1
+            HOST_IP="${input_host:-$default_host}"
+            is_valid_host "$HOST_IP" && break
+            [ -z "$eof" ] || error "'$HOST_IP' is not a valid hostname or IP address."
+            echo "  ✗ '$HOST_IP' is not a valid hostname or IP address (letters, digits, dots, hyphens, colons only; no https:// or spaces). Try again." >&2
+        done
     else
         # "auto"/unset on a non-interactive run (e.g. apply): always the machine hostname, so
         # setting dashboard.host back to "auto" reverts HOST_IP instead of keeping a stale value.

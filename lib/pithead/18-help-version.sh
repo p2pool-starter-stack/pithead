@@ -54,10 +54,15 @@ Inspection:
                               --json           machine-readable report on stdout (the human
                                                report moves to stderr); same checks, same
                                                non-zero exit on critical failures.
-  support-bundle            Collect a chmod-600 diagnostics tarball for a bug report: host
-                            facts, doctor (prose + JSON), masked config, redacted .env, and
-                            the last 200 log lines per container (launch-line credentials
-                            scrubbed). Read-only; nothing leaves the box — review, then share.
+  support-bundle            Collect a chmod-600 .zip for a bug report: host facts, doctor
+                            (prose + JSON), masked config, redacted .env, every container's
+                            log for the window and the DIY pithead units' journal, with a
+                            manifest. [--since TIME] [--until TIME] (RFC 3339, UTC) or
+                            [--hours N, default 72]. Read-only; nothing leaves the box.
+  recovery-bundle           Appliance only: collect the same redacted bundle from the journal
+                            alone — no dashboard, no container engine, no network — for a box
+                            whose stack is down. Prints the archive path under /data.
+                            [--hours N, default 72].
   version, -V, --version    Print the installed stack version (offline; no update check).
 
 Maintenance:
@@ -119,8 +124,10 @@ Maintenance:
                             token-gated form on http://<this-host>/ (the dashboard image in
                             wizard mode), validates the answers host-side, then runs setup.
                             A pre-seeded config.json skips the form; --cli runs the terminal
-                            wizard instead. The one-time token prints here; five wrong tries
-                            mint a fresh one. See $DOCS_URL/docs/appliance.md.
+                            wizard instead. The one-time token prints here. Five wrong tries
+                            from one network peer pause new authentication for 60 seconds;
+                            retry the same token. The wizard and authenticated sessions keep
+                            running. See $DOCS_URL/docs/appliance.md.
 
   load-images               Load the baked container-image archives (/opt/pithead/images)
                             into the engine when their content changed since the last load.
@@ -146,11 +153,32 @@ Maintenance:
                             running the current version until it reboots, and the exact reboot
                             command.
                               -y, --yes          skip the confirmation prompt; with --reboot,
-                                                 also skip the reboot confirmation.
+                                                 also skip the reboot confirmation. Refused
+                                                 across a debug/release variant change and for
+                                                 a bundle with no variant stamp: that install
+                                                 must be confirmed at the prompt.
                               --allow-downgrade  install an older bundle on purpose (does not
                                                  override the /data migration floor).
                               --reboot           reboot to finish the update once it is
                                                  installed (asks first unless -y is given).
+
+  rig-update check          Rig-side OS updater (rigs only). Starts Tor through the image's
+                            on-demand client, reads the hardened release channel, prints the
+                            running and available OS versions, stops Tor, installs nothing.
+
+  rig-update install [--tag T] [--max-version V]
+                            Downloads the signed bundle over Tor into /data (resumable,
+                            refused up front when /data lacks the room), verifies it against
+                            the baked release keyring with the same refusals as every other
+                            door (signature, compatible, variant, no downgrade, equal
+                            refused, /data migration floor), refuses while the other slot is
+                            uncommitted or an update is pending, then writes the spare slot
+                            and reboots. The intent and the post-boot verdict live in
+                            rig-update.json on /data. --tag names an exact vX.Y.Z release;
+                            --max-version is a semantic ceiling the target must not exceed.
+                            Every refusal keeps the rig mining and names its reason in that
+                            status file; the bundle and its partial are deleted on every
+                            outcome.
 
   onion-client-key          Print the Tor client-auth line for the dashboard onion —
                             the client PRIVATE key, kept out of 'status'. Add it to your Tor
@@ -180,8 +208,8 @@ Maintenance:
   render-quadlet [--env FILE] [--out DIR]
                             Render Podman Quadlet units (the appliance runtime) from a
                             rendered .env — the second render target beside docker-compose.
-                            Defaults: --env .env, --out ./quadlet. Refuses local-node profiles
-                            until their units are bench-proven (phase 2). The os/quadlet/
+                            Defaults: --env .env, --out ./quadlet. Local-node units
+                            are emitted when their profile is active. The os/quadlet/
                             fixtures pin this output byte-for-byte.
 
   rotate-secrets [-y|--yes]
@@ -206,13 +234,11 @@ Workflow: edit config.json, then run '$0 apply'.
 EOF
 }
 
-# One-line, greppable version identity for support threads (#386). Reads the provenance
-# export_build_provenance already computed this invocation — never re-reads VERSION or calls git,
-# so a release bundle (no .git) works and the values can't drift. `unknown` when VERSION is absent.
 show_version() {
     local ver="unknown"
     [ -n "$PITHEAD_VERSION" ] && ver="v$PITHEAD_VERSION"
     if is_source_checkout; then
+        [ -n "${PITHEAD_GIT_COMMIT:-}${PITHEAD_GIT_BRANCH:-}" ] || export_git_provenance
         echo "pithead dev (${PITHEAD_GIT_BRANCH:-unknown} @ ${PITHEAD_GIT_COMMIT:-unknown}, VERSION ${PITHEAD_VERSION:-unknown})"
     else
         echo "pithead $ver (release images $STACK_VERSION)"

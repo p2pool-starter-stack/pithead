@@ -3,12 +3,8 @@
 // without a browser or a JS toolchain. Presentation (components, the canvas) stays elsewhere and
 // is covered by the browser smoke test.
 
-// Worker table columns, each carrying the state key it sorts on. Hashrate/uptime/IP and the
-// accepted/rejected share counts sort numerically (raw values the server includes alongside the
-// formatted strings); name sorts as text. The order matches the rendered <th>s.
-// The hashrate windows are named for what the proxy data is — 1m and 10m (#387) — matching the
-// chart's averaging toggle and Telegram's "(10m avg)". The legacy h10 field isn't shown: via the
-// proxy it's just a second copy of the 1m rate.
+import { aliveHere } from "./miningnote.mjs";
+
 export const WORKER_COLUMNS = [
   { label: "Worker", key: "name" },
   { label: "IP", key: "ip_sort" },
@@ -19,15 +15,17 @@ export const WORKER_COLUMNS = [
   { label: "Rejected", key: "rejected" },
 ];
 
-// Return a new array of workers sorted by the given column index. ``idx == null`` keeps the
-// server's order (online first, then name). Numeric columns compare numerically (so 1000 sorts
-// after 9, not before it); everything else compares as a locale string. Never mutates input.
+function sortValue(row, key) {
+  if (key === "uptime" && !aliveHere(row)) return -1;
+  return row[key] ?? -1;
+}
+
 export function sortWorkers(workers, idx, asc) {
   if (idx === null || idx === undefined) return workers;
   const key = WORKER_COLUMNS[idx].key;
   const sorted = [...workers].sort((a, b) => {
-    const va = a[key],
-      vb = b[key];
+    const va = sortValue(a, key),
+      vb = sortValue(b, key);
     if (typeof va === "number" && typeof vb === "number") return va - vb;
     return String(va).localeCompare(String(vb));
   });
@@ -52,15 +50,10 @@ export function heroKpis(state) {
     sw = state.shares_window,
     p = state.pool,
     raffle = state.raffle_eligible || {},
-    // On a box that isn't donating, two raffle KPI slots ("Raffle Eligible: N/A", "XvB Tier:
-    // None") are dead weight in the most prominent strip on the page — the mode badge already
-    // says XvB is off, once. Dropped entirely; they return the moment XvB is enabled.
     xvbOn = !!(state.xvb_calc && state.xvb_calc.enabled);
   return [
-    { label: "Total Hashrate", value: hr.total, cls: "text-accent" },
+    { label: "Total Hashrate (live)", value: hr.total, cls: "text-accent" },
     { label: "Shares in Window", value: sw.count, cls: sw.ok ? "status-ok" : "status-bad" },
-    // Raffle Eligible (#158): Yes only when you'd WIN and COLLECT — in a donor tier AND holding a
-    // PPLNS share. Red "No" when donating but a gate is unmet.
     ...(xvbOn ? [{ label: "Raffle Eligible", value: raffle.label, cls: raffleCls(raffle) }] : []),
     { label: "Blocks Found", value: p.blocks, cls: "" },
     ...(xvbOn ? [{ label: "XvB Tier", value: hr.tier, cls: "" }] : []),
@@ -525,10 +518,6 @@ export function bandBorderWidth(series, ctx, fullWidth) {
   return y0 === 0 && y1 === 0 ? 0 : fullWidth;
 }
 
-// What to show in a worker's "Uptime" cell. For an online worker it's the real uptime; for an
-// offline one it's "DOWN" — never the raw duration, which for a disconnected worker kept climbing
-// and read like uptime when it was really downtime (#169). The raw numeric `uptime` is left on the
-// row for client-side column sorting; only the displayed string changes.
 export function uptimeCell(worker) {
-  return worker.status === "online" ? worker.uptime_str : "DOWN";
+  return aliveHere(worker) ? worker.uptime_str : "DOWN";
 }

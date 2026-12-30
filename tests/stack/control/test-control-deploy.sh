@@ -20,13 +20,39 @@ fi
 mkdir -p "$SANDBOX/deployroot/pithead-v9.9.9" "$SANDBOX/deployroot/pithead-v9.9.10"
 run_sourced "$SANDBOX/deployroot/pithead-v9.9.9" update_current_symlink >/dev/null 2>&1
 assert_eq "current -> pithead-v9.9.9 after first run" "$(readlink "$SANDBOX/deployroot/current")" "pithead-v9.9.9"
-# Re-pointing: a later version dir takes over the same symlink (ln -sfn, no stale nesting).
+wallet_ref="ghcr.io/tari-project/minotari_console_wallet"
+echo "$wallet_ref:v6.3.0-mainnet@sha256:f7ed" >"$SANDBOX/deployroot/.tari-wallet-db-image"
+printf '    image: %s\n' "$wallet_ref:v6.0.1-pre.0-mainnet@sha256:6f1f" >"$SANDBOX/deployroot/pithead-v9.9.9/docker-compose.yml"
+printf '    image: %s\n' "$wallet_ref:v6.3.0-mainnet@sha256:f7ed" >"$SANDBOX/deployroot/pithead-v9.9.10/docker-compose.yml"
+run_sourced "$SANDBOX/deployroot/pithead-v9.9.9" update_current_symlink >/dev/null 2>&1
+if [ -e "$SANDBOX/deployroot/.tari-wallet-db-image" ]; then
+    ok "a release with an older wallet keeps the record of the newer one (#2919)"
+else
+    bad "a release with an older wallet keeps the record of the newer one (#2919)" "the record is gone"
+fi
 run_sourced "$SANDBOX/deployroot/pithead-v9.9.10" update_current_symlink >/dev/null 2>&1
 assert_eq "current re-pointed to pithead-v9.9.10" "$(readlink "$SANDBOX/deployroot/current")" "pithead-v9.9.10"
-# Idempotent re-run keeps it.
+if [ -e "$SANDBOX/deployroot/.tari-wallet-db-image" ]; then
+    bad "a finished upgrade drops the record of the wallet database's version (#2919)" "the record is still there"
+else
+    ok "a finished upgrade drops the record of the wallet database's version (#2919)"
+fi
+echo "$wallet_ref:v6.3.0-mainnet@sha256:f7ed" >"$SANDBOX/deployroot/.tari-wallet-db-image"
+(
+    cd "$SANDBOX/deployroot/pithead-v9.9.9" || exit
+    # shellcheck disable=SC1090
+    source "$STACK"
+    docker() { :; }
+    remove_tari_wallet_volumes
+)
+if [ -e "$SANDBOX/deployroot/.tari-wallet-db-image" ]; then
+    bad "removing the wallet volume drops the record with it (#2919)" "the record is still there"
+else
+    ok "removing the wallet volume drops the record with it (#2919)"
+fi
+unset wallet_ref
 run_sourced "$SANDBOX/deployroot/pithead-v9.9.10" update_current_symlink >/dev/null 2>&1
 assert_eq "current unchanged on re-run" "$(readlink "$SANDBOX/deployroot/current")" "pithead-v9.9.10"
-# `current` existing as a REAL directory is never clobbered (ln -sfn would nest a link inside it).
 mkdir -p "$SANDBOX/dirroot/pithead-v1.2.3" "$SANDBOX/dirroot/current"
 out="$(run_sourced "$SANDBOX/dirroot/pithead-v1.2.3" update_current_symlink 2>&1)"
 rc=$?
@@ -109,6 +135,7 @@ upg455_order=$(
     migrate_dashboard_data() { echo migrate; }
     update_current_symlink() { echo symlink; }
     compose_up_checked() { echo compose; }
+    wait_services_healthy() { return 0; }
     stack_upgrade
 )
 assert_eq "upgrade: migrate -> compose -> symlink (#455)" \
@@ -137,6 +164,7 @@ upg455_fail=$(
     migrate_dashboard_data() { :; }
     update_current_symlink() { echo symlink; }
     compose_up_checked() { return 1; }
+    wait_services_healthy() { return 0; }
     stack_upgrade
 )
 assert_not_contains "failed upgrade does NOT move the current pointer (#455)" "$upg455_fail" "symlink"
@@ -291,3 +319,11 @@ apply2360 >/dev/null 2>&1
 assert_rc "apply: retry after recreation failure is green" "$?" "0"
 assert_not_contains "apply: recreation retry does not repeat the carry" "$(cat "$APPLY2360_LOG")" "carry:"
 if [ -e "$APPLY2360/.env.apply-incomplete" ]; then bad "apply: successful recreation retry clears its marker" "marker remains"; else ok "apply: successful recreation retry clears its marker"; fi
+
+for scope in rearm-tari-only rearm-sync-gate; do
+    reset_apply2360
+    printf '%s\n' "$scope" >"$APPLY2360/.env.apply-incomplete"
+    FAIL_STEP=carry apply2360 >/dev/null 2>&1
+    assert_rc "apply: failed carry with $scope remains red" "$?" "1"
+    assert_eq "apply: failed carry preserves $scope payload" "$(cat "$APPLY2360/.env.apply-incomplete")" "$scope"
+done

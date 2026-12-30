@@ -4,6 +4,7 @@
 source "$SCRIPT_DIR/phases/reset-config.sh" || return $?
 # shellcheck source=tests/os/phases/reset-slot.sh
 source "$SCRIPT_DIR/phases/reset-slot.sh" || return $?
+source "$SCRIPT_DIR/phases/reset-stack-stop.sh" || return $?
 # shellcheck source=tests/os/coordinator-setup-again-leg.sh
 source "$SCRIPT_DIR/coordinator-setup-again-leg.sh" || return $?
 phase_reset() {
@@ -119,6 +120,7 @@ phase_reset() {
     phase_coordinator_setup_again "$reset_user" "$reset_pass" || return
 
     if _phase_reset_config; then
+        _phase_reset_stack_stop || return
         _phase_reset_slot || return
     else
         it_skip_leg reset-slot "leg 0 did not finish" missing
