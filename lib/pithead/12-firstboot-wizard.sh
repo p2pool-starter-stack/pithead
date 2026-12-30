@@ -221,7 +221,8 @@ firstboot_wizard() {
                 "$engine" rm -f pithead-wizard >/dev/null 2>&1 || true
                 wizard_clear_submission_transaction "$spool" || return 1
                 (reconcile_appliance_hostname rig) || warn "The rig's local network name could not be set; it keeps its current name."
-                local rig_actual; rig_actual=$(hostname)
+                local rig_actual
+                rig_actual=$(hostname)
                 [ -n "$rig_actual" ] && [ "$rig_actual" != "$rig_worker" ] && jq --arg w "$rig_actual" '.worker = $w' "$PWD/rig.json" >"$PWD/.rig.json.tmp" 2>/dev/null && mv -f "$PWD/.rig.json.tmp" "$PWD/rig.json" && rig_worker=$rig_actual || true
                 _console "Rig settings saved: $rig_worker ($(appliance_published_name)) -> stratum+tcp://$rig_pool."
                 provision_rig_miner || true
@@ -294,9 +295,13 @@ firstboot_wizard() {
                         hwait=$((hwait + 2))
                     done
                     (reconcile_appliance_hostname coordinator) || true
-                    local published_label; published_label="$(appliance_published_name)"; published_label="${published_label%.local}"
+                    local published_label
+                    published_label="$(appliance_published_name)"
+                    published_label="${published_label%.local}"
                     { [ "$published_label" = "$machine_label" ] || [ "$reconfirm" -ge 2 ]; } && break
-                    reconfirm=$((reconfirm + 1)); rm -f "$spool/handoff-ack"; machine_label=$published_label
+                    reconfirm=$((reconfirm + 1))
+                    rm -f "$spool/handoff-ack"
+                    machine_label=$published_label
                     stratum_addr="stratum+$(jq -r 'if .p2pool.stratum_tls == true then "ssl" else "tcp" end' "$candidate")://$machine_label.local:$(jq -r '.p2pool.stratum_port // 3333' "$candidate" 2>/dev/null || echo 3333)"
                 done
                 if [ "$installer" -eq 1 ]; then

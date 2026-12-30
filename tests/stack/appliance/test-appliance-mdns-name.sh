@@ -29,7 +29,7 @@ cl_run() {
                 local n=0
                 [ -f .od-count ] && n=$(cat .od-count)
                 n=$((n + 1))
-                printf '%s' "$n" > .od-count
+                printf '%s' "$n" >.od-count
                 [ "$n" -eq 1 ] && printf ' ab cd ef\n' || printf ' 11 22 33\n'
             }
         fi
@@ -110,7 +110,7 @@ cl_reset
 assert_eq "thirty appliances booted one after another each end up with a distinct name" "$(cl_run fleet 30)" '30'
 assert_eq "a hundred appliances booted one after another each end up with a distinct name" "$(cl_run fleet 100)" '100'
 cl_reset
-printf 'a%.0s' {1..63} > /dev/null
+printf 'a%.0s' {1..63} >/dev/null
 LONG63=$(printf 'a%.0s' {1..63})
 : >"$CL/taken-$LONG63"
 LONG_CLAIM=$(cl_run claim "$LONG63")
@@ -226,9 +226,7 @@ normalize_worker() { (
     mkdir -p "$CL/spool"
     printf '{"pool":"10.0.0.5:3333","worker":"%s"}' "$1" >"$CL/spool/rig-request.json"
     timeout() { return 0; }
-    stat() { if [ "$1" = "-c" ]; then case "$2" in %u) id -u ;; %h) hostname ;; %g) id -g ;; *) command stat "$@" ;; esac; else command stat "$@"; fi; }
-    mv() { if [ "$1" = "-fT" ]; then shift; command mv -f "$@"; else command mv "$@"; fi; }
-    export -f timeout stat mv
+    export -f timeout
     cl_run call firstboot_consume_rig "$CL/spool" >/dev/null 2>&1
     jq -r '.worker' "$CL/rig.json"
 ); }

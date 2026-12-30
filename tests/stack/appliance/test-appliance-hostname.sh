@@ -41,8 +41,11 @@ hn_run() {
                 local n=0
                 [ -f .busctl-count ] && n=$(cat .busctl-count)
                 n=$((n + 1))
-                printf '%s' "$n" > .busctl-count
-                if [ "$n" -gt 2 ]; then printf 's "%s"\n' "$HN_PUB_AFTER"; return; fi
+                printf '%s' "$n" >.busctl-count
+                if [ "$n" -gt 2 ]; then
+                    printf 's "%s"\n' "$HN_PUB_AFTER"
+                    return
+                fi
             fi
             printf 's "%s"\n' "${HN_PUB:-$(hostname).local}"
         }
