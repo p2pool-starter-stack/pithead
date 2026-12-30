@@ -690,7 +690,6 @@ assert_contains "Monero anonymous listener accepts Tor on the bridge (#2936)" \
     'anonymous-inbound=${MONERO_ONION_ADDRESS}:18080,0.0.0.0:18084'
 unset tor_both_local tor_remote_tari tor_both_remote
 echo "== unit: onion provisioning follows node mode (#103) =="
-# Remote nodes have no published hostname, so provisioning must not wait for one.
 ONP="$SANDBOX/onion-prov"
 mkdir -p "$ONP"
 MONERO_V3="$(printf '%*s.onion' 56 '' | tr ' ' a)"
