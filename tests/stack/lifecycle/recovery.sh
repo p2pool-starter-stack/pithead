@@ -178,7 +178,6 @@ mkdir -p "$U/build/tari" "$U/dashboard" "$U/data/monero" "$U/data/tari" "$U/data
 cp "$STACK" "$U/pithead"
 make_stubs "$U/bin"
 cp "$ROOT/build/tari/config.toml.template" "$U/build/tari/"
-# STRATUM_BIND is stale/missing; upgrade must fill it while preserving the seeded identity.
 cat >"$U/.env" <<EOF
 MONERO_ONION_ADDRESS=$TEST_MONERO_ONION
 TARI_ONION_ADDRESS=$TEST_TARI_ONION
@@ -255,7 +254,6 @@ assert_contains "re-apply restarts caddy the failed run never restarted" "$(cat 
 assert_eq "markers cleared after a successful retry" "$(find "$A" -maxdepth 1 \( -name .env.apply-incomplete -o -name .env.caddy-restart-pending \) | wc -l)" "0"
 
 echo "== black-box: compose_up_checked retries a transient container-state race once (#2293) =="
-# A one-shot state conflict proves recovery stays inside a single apply.
 R2="$SANDBOX/racecompose"
 mkdir -p "$R2/build/tari" "$R2/dashboard" "$R2/bin" "$R2/data/monero" "$R2/data/tari" "$R2/data/p2pool/stats" "$R2/data/tor" "$R2/data/dashboard"
 : >"$R2/dashboard/Dockerfile"
