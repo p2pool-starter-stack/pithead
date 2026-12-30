@@ -42,6 +42,14 @@ render_host_egress_audit_nft() {
     case "$role" in appliance | rig) ;; *) return 1 ;; esac
     [ -r "$map" ] || return 1
     awk -v role="$role" -v nets="$nets" -v table="$HOST_EGRESS_AUDIT_NFT_TABLE" -v prefix="$HOST_EGRESS_AUDIT_LOG_PREFIX" -v choices="$choices" '
+        function parse_port(tok,    dash, lo, hi) {
+            dash = index(tok, "-")
+            if (dash == 0) { lo = tok + 0; hi = lo }
+            else { lo = substr(tok, 1, dash - 1) + 0; hi = substr(tok, dash + 1) + 0 }
+            if (lo < 1 || hi > 65535 || lo > hi) return 0
+            p_lo = lo; p_hi = hi; return 1
+        }
+        function fmt_range(lo, hi) { return (lo == hi ? lo : lo "-" hi) }
         BEGIN { FS = "\t"; lan = 0 }
         NR == 1 { next }
         NF < 7 { next }
@@ -56,12 +64,27 @@ render_host_egress_audit_nft() {
                 label = "choice"
             } else if (label != "allowlisted") next
             m = split(a[3], ps, ",")
-            other = (label == "choice" ? "allowlisted" : "choice")
             for (k = 1; k <= m; k++) {
-                if (index("," seen[label, a[2]] ",", "," ps[k] ",") > 0) continue
-                if (index("," seen[other, a[2]] ",", "," ps[k] ",") > 0) continue
-                seen[label, a[2]] = seen[label, a[2]] "," ps[k]
-                ports[label, a[2]] = (ports[label, a[2]] == "" ? ps[k] : ports[label, a[2]] ", " ps[k])
+                if (!parse_port(ps[k])) continue
+                seg_n = 1; seg_lo[1] = p_lo; seg_hi[1] = p_hi
+                for (ci = 1; ci <= kept[a[2]] && seg_n > 0; ci++) {
+                    nseg = 0
+                    for (si = 1; si <= seg_n; si++) {
+                        if (khi[a[2], ci] < seg_lo[si] || klo[a[2], ci] > seg_hi[si]) {
+                            nseg++; seg_lo[nseg] = seg_lo[si]; seg_hi[nseg] = seg_hi[si]; continue
+                        }
+                        if (seg_lo[si] < klo[a[2], ci]) { nseg++; seg_lo[nseg] = seg_lo[si]; seg_hi[nseg] = klo[a[2], ci] - 1 }
+                        if (seg_hi[si] > khi[a[2], ci]) { nseg++; seg_lo[nseg] = khi[a[2], ci] + 1; seg_hi[nseg] = seg_hi[si] }
+                    }
+                    seg_n = nseg
+                }
+                for (si = 1; si <= seg_n; si++) {
+                    kept[a[2]]++
+                    klo[a[2], kept[a[2]]] = seg_lo[si]
+                    khi[a[2], kept[a[2]]] = seg_hi[si]
+                    r = fmt_range(seg_lo[si], seg_hi[si])
+                    ports[label, a[2]] = (ports[label, a[2]] == "" ? r : ports[label, a[2]] ", " r)
+                }
             }
         }
         END {
