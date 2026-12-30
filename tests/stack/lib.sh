@@ -66,7 +66,7 @@ FAIL=0
 TEST_MONERO_ONION="$(printf '%*s.onion' 56 '' | tr ' ' a)"
 TEST_TARI_ONION="$(printf '%*s.onion' 56 '' | tr ' ' b)"
 
-seed_node_onion_state()
+seed_node_onion_state() {
     mkdir -p "$1/monero" "$1/tari"
     printf '%s\n' "$TEST_MONERO_ONION" >"$1/monero/hostname"
     printf '%s\n' "$TEST_TARI_ONION" >"$1/tari/hostname"
