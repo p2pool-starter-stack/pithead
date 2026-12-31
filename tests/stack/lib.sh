@@ -212,8 +212,6 @@ case "$*" in
   "exec tor cat /var/lib/tor/p2pool/hostname") echo "p2pa.onion" ;;
   "exec p2pool cat /proc/1/cmdline") printf '%s' "${P2POOL_PROC1:-}" ;;
   *hash-password*)
-    # Fake `caddy hash-password` (#8): a per-password digest so enable/change paths differ, and it
-    # never echoes the plaintext back (real bcrypt doesn't either) — keeps the leak checks honest.
     [[ "$*" == *"run --rm -i "* && "$*" != *"--plaintext"* ]] || exit 1
     IFS= read -r _pw || exit 1
     _d="$(printf '%s' "$_pw" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-22)"
