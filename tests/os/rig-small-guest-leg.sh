@@ -56,7 +56,7 @@ _rig_small_guest_boot() {
 
 _rig_small_guest_run() {
     local img="$1" token="" tries=0 jar body scode sysfile pool after mounts unitlog
-    local mode rtok light hr cls summ bench="" bline="" hrsrc="sister feed" ptries=0 oom rtries=0 htries card="" ctries=0 arc=0
+    local mode rtok light hr cls summ bench="" bline="" hrsrc="sister feed" ptries=0 oom rtries=0 htries card="" ctries=0 arc=0 battempt=0
     local lightre='not enough memory for RandomX dataset\|switching to slow mode\|light mode'
     local SSH_TIMEOUT=180
     info "small-guest leg (#4010) — the rig role on a 2 GiB, 1 vCPU machine: it must mine, not over-reserve"
@@ -219,13 +219,15 @@ _rig_small_guest_run() {
         info "  a black-holed pool assigns no work, so the feed and any mode line stay silent — measuring the machine's own bench with the installed miner's RandomX settings"
         SSH_TIMEOUT=400
         bcmd='bx=$(readlink /proc/$(pgrep -x xmrig | head -1)/exe 2>/dev/null); [ -x "$bx" ] || bx=/data/rigforge/data/worker/xmrig/build/xmrig; timeout 100 systemctl stop xmrig; jq -c "{algo:\"randomx\",pools:[],randomx:(.randomx // {}),colors:false}" /data/rigforge/data/worker/xmrig/build/config.json >/tmp/pb4010.json; echo "bench-cfg $(cat /tmp/pb4010.json)"; echo "bench-bin $("$bx" --version 2>&1 | head -1)"; timeout 150 "$bx" -c /tmp/pb4010.json --bench=1M --print-time=10 </dev/null 2>&1 | cat >/tmp/pb4010.out; echo "bench-exit ${PIPESTATUS[0]}"; head -30 /tmp/pb4010.out; echo "bench-tail-follows"; tail -40 /tmp/pb4010.out'
-        _wait_ssh 120
-        bench=$(_ssh "$bcmd")
-        if [ -z "$bench" ]; then
-            info "  the bench ssh session returned nothing (ssh said: $(tr '\r\n' '  ' <"$SSH_ERR" | cut -c1-200)) — waiting for the guest and retrying once"
-            _wait_ssh 120
+        battempt=1
+        while [ -z "$bench" ] && [ "$battempt" -le 2 ]; do
+            _wait_ssh 300
             bench=$(_ssh "$bcmd")
-        fi
+            if [ -z "$bench" ] && [ "$battempt" -lt 2 ]; then
+                info "  the bench ssh session returned nothing (ssh said: $(tr '\r\n' '  ' <"$SSH_ERR" | cut -c1-200)) — the guest may be mid-boot, waiting longer and retrying"
+            fi
+            battempt=$((battempt + 1))
+        done
         SSH_TIMEOUT=180
         bline=$(printf '%s' "$bench" | tr -d '\r' | sed -nE 's/.*speed 10s\/60s\/15m ([0-9.]+) .* ([kM]?H\/s).*/\1 \2/p' | tail -1)
         [ -n "$bline" ] || bline=$(printf '%s' "$bench" | tr -d '\r' | grep -oE '[0-9]+([.][0-9]+)? (H|kH|MH)/s' | tail -1)
@@ -253,7 +255,11 @@ _rig_small_guest_run() {
 _rig_small_guest_fast_mode() {
     local SSH_TIMEOUT=400 cmd out
     cmd='bx=/data/rigforge/data/worker/xmrig/build/xmrig; timeout 100 systemctl stop xmrig; printf "{\"algo\":\"randomx\",\"pools\":[],\"randomx\":{\"mode\":\"fast\"},\"colors\":false}" >/tmp/pb4010-fast.json; timeout 150 "$bx" -c /tmp/pb4010-fast.json --bench=1M --print-time=10 </dev/null 2>&1 | cat >/tmp/pb4010-fast.out; echo "fast-exit ${PIPESTATUS[0]}"; grep -E "randomx|speed 10s" /tmp/pb4010-fast.out | tail -6; journalctl -k -b --no-pager -o cat | grep -im1 -E "out of memory|oom-kill"'
-    _wait_ssh 120
+    _wait_ssh 300
     out=$(_ssh "$cmd")
+    if [ -z "$out" ]; then
+        _wait_ssh 300
+        out=$(_ssh "$cmd")
+    fi
     info "  measurement, forced fast mode on this guest (exit 124 = still running at the 150 s cap): $(printf '%s' "$out" | tr '\r\n' '  ' | tail -c 900)"
 }
