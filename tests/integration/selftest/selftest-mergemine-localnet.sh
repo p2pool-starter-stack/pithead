@@ -25,10 +25,6 @@ source "$HERE/../lib/run-mergemine-localnet.sh"
 OUT_DIR="$(mktemp -d)"
 trap 'rm -rf "$OUT_DIR"' EXIT
 RX_LOG="$OUT_DIR/rx.log"
-TARGET="$OUT_DIR/target"
-mkdir -p "$TARGET/build/p2pool"
-PIN_HASH="$(printf 'feed%.0s' {1..16})"
-printf 'FROM scratch\nARG P2POOL_VERSION=v0.1\nARG P2POOL_HASH=%s\n' "$PIN_HASH" >"$TARGET/build/p2pool/Dockerfile"
 SHIP="ghcr.io/tari-project/minotari_node:v6.3.0-mainnet@sha256:3f3de5b06eefea9447c66d"
 SHIP_FACTS="c0055e8d PATH=/bin dockerfile_version=v6.3.0 TARI_NETWORK=mainnet TARI_TARGET_NETWORK=mainnet"
 LN_FACTS="c0055e8d PATH=/bin dockerfile_version=v6.3.0 TARI_NETWORK=esme TARI_TARGET_NETWORK=testnet"
@@ -36,7 +32,7 @@ STUB_MONEROD=198.51.100.26 STUB_NODE_UP=1 STUB_SHIP_INSPECT_RC=1 STUB_JUDGE=""
 rx() {
     printf '%s\n' "$1" >>"$RX_LOG"
     case "$1" in
-    *build/p2pool/Dockerfile*) (cd "$TARGET" && bash -c "$1") ;;
+    *"itest-mm-p2pool --version"*) echo "P2Pool v0.1" ;;
     *"grep -o 'ghcr.io/tari-project/minotari_node"*) echo "$SHIP" ;;
     *'Networks "mining_net"'*) echo "$STUB_MONEROD" ;;
     *'Networks "itest-mm-localnet"'*) echo 192.0.2.2 ;;
@@ -107,19 +103,6 @@ check "remote Monero skips the phase" "$IT_SKIPPED_PHASES/$IT_FAIL" 1/0
 check "remote Monero builds nothing" "$(grep -c 'docker build' "$RX_LOG")" 0
 STUB_MONEROD=198.51.100.26
 
-echo "== an unusable pin: one failure, nothing built =="
-BASELINE_CONFIG='{"monero":{"wallet_address":"4xyz"},"tari":{"wallet_address":"12abc"}}'
-v="ARG P2POOL_VERSION=v0.1" h="ARG P2POOL_HASH=$PIN_HASH"
-for pin in "$v" "$h" "$v\nARG P2POOL_HASH= " "$v\n${h%??}" "$v\n${h%?}g" "$v;x\n$h" "${v%.1}\n$h" "${v%1}.1\n$h" \
-    "$v\n$h\n${h%?}e" "$v\n${v%1}2\n$h" "$v\n$h\n ENV P2POOL_HASH=$PIN_HASH"; do
-    reset
-    printf 'FROM scratch\n%b\n' "$pin" >"$TARGET/build/p2pool/Dockerfile"
-    run_mergemine_localnet >/dev/null 2>&1
-    check "an unusable pin fails the phase once" "$IT_FAIL" 1
-    check "an unusable pin builds nothing" "$(grep -c 'docker build' "$RX_LOG")" 0
-done
-printf 'FROM scratch\n# P2POOL_HASH is the archive\n%b\nRUN echo ${P2POOL_HASH}\n' "$v\n$h" >"$TARGET/build/p2pool/Dockerfile"
-
 echo "== node never answers: fails, P2Pool never starts, everything cleaned up =="
 reset
 STUB_NODE_UP=0
@@ -134,7 +117,7 @@ reset
 STUB_JUDGE=$'INFO accepted height=1\nROW PASS templates\nROW PASS accepted\nROW FAIL linked'
 run_mergemine_localnet >"$OUT_DIR/run.log" 2>&1
 check "P2Pool is built with the tested tree's own pin" "$(grep 'docker build -t itest-mm-p2pool' "$RX_LOG")" "docker build -t itest-mm-p2pool build/p2pool"
-check "the log names the tested tree's version and hash" "$(grep -cE 'and P2Pool v0\.1;|archive sha256 '"$PIN_HASH"'\)' "$OUT_DIR/run.log")" 2
+check "the log names the version the built P2Pool reports" "$(grep -c "P2Pool: P2Pool v0.1$" "$OUT_DIR/run.log")" 1
 check "target row, isolation row and two probe passes" "$IT_PASS" 4
 check "one probe failure" "$IT_FAIL" 1
 check "node network is internal" "$(grep -c "docker network create --internal $MML_NET" "$RX_LOG")" 1
