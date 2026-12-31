@@ -32,9 +32,6 @@ assert_contains "tari grpc lan is DEST" "$(run_sourced "$SANDBOX" describe_chang
 assert_contains "tari grpc close is INFO" "$(run_sourced "$SANDBOX" describe_change TARI_GRPC_BIND 0.0.0.0 127.0.0.1)" "INFO"
 assert_contains "stratum open is DEST" "$(run_sourced "$SANDBOX" describe_change STRATUM_BIND 127.0.0.1 0.0.0.0)" "DEST"
 assert_contains "stratum lan is INFO" "$(run_sourced "$SANDBOX" describe_change STRATUM_BIND 0.0.0.0 127.0.0.1)" "INFO"
-# Stratum port (#172/#719): changing it disconnects every rig until repointed — an operator-intent
-# repoint, now confirm-gated (CONFIRM); the key's first appearance (an upgrade from a pre-#172 .env)
-# is a no-op INFO row, never a scary repoint warning.
 assert_contains "tor data dir change says the onion addresses change" "$(run_sourced "$SANDBOX" describe_change TOR_DATA_DIR /old/tor /new/tor)" "onion addresses change"
 assert_not_contains "tor data dir change never promises a re-sync" "$(run_sourced "$SANDBOX" describe_change TOR_DATA_DIR /old/tor /new/tor)" "RE-SYNC"
 assert_contains "stratum port change is CONFIRM" "$(run_sourced "$SANDBOX" describe_change STRATUM_PORT 3333 4444)" "CONFIRM"
@@ -686,7 +683,7 @@ echo "== unit: pithead render rebuilds the whole derived layer in place (#790) =
 RSUT="$SANDBOX/render-sut"
 mkdir -p "$RSUT/bin"
 cp "$STACK" "$RSUT/pithead" && chmod +x "$RSUT/pithead"
-cp -R "$(dirname "$STACK")/build" "$RSUT/build" # service-config templates render injects from
+cp -R "$(dirname "$STACK")/build" "$RSUT/build"
 make_stubs "$RSUT/bin"
 seed_node_onion_state "$RSUT/data/tor"
 printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"mini"}, "dashboard":{"secure":false} }\n' "$CFG_VECTOR_XMR" >"$RSUT/config.json"

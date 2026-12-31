@@ -54,7 +54,7 @@ RSFREE="$SANDBOX/rotate-lock-free.lock" # never held: the seeding applies and th
 RSHELD="$SANDBOX/rotate-lock-held.lock" # held by rs_hold for the contended cases
 RSDOCKER="$RS/docker.log"
 
-rs_seed() { # a deployed local-mode box with stratum auth on "auto": re-armed before EVERY run
+rs_seed() {
     seed_node_onion_state "$RS/data/tor"
     cat >"$RS/.env" <<EOF
 MONERO_ONION_ADDRESS=$TEST_MONERO_ONION

@@ -664,7 +664,7 @@ ONP="$SANDBOX/onion-prov"
 mkdir -p "$ONP"
 MONERO_V3="$(printf '%*s.onion' 56 '' | tr ' ' a)"
 TARI_V3="$(printf '%*s.onion' 56 '' | tr ' ' b)"
-prov_probe() { # <MONERO_MODE> <TARI_MODE> -> "<onions asked for>|<MONERO_ONION>|<TARI_ONION>|<P2POOL_ONION>"
+prov_probe() {
     (
         cd "$ONP" || exit
         # shellcheck disable=SC1090
@@ -718,10 +718,10 @@ node_onion_probe() { # provision_node_onions recreates tor and captures a newly 
             printf '%s,' "$1" >>asked
             echo "$1.onion"
         }
-        # shellcheck disable=SC2034  # read by the sourced provision_node_onions, unseen here
+        # shellcheck disable=SC2034
         MONERO_MODE="$1"
         MONERO_ONION="$2"
-        # shellcheck disable=SC2034  # read by the sourced provision_node_onions, unseen here
+        # shellcheck disable=SC2034
         TARI_MODE="$3"
         TARI_ONION="$4"
         TOR_DATA_DIR="$ONP/tor-data"

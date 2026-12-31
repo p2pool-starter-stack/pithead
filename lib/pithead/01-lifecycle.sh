@@ -219,8 +219,6 @@ compose_up_checked() {
         [ "$rc" -eq 0 ] && return 0
         [ "$rc" -eq 3 ] && return 3
         case "$out" in
-        # #3300: a stop that outlives its grace period is SIGKILLed and Podman answers 500 on the exit
-        # file; the container is stopped by the second pass.
         *"must be in Created or Stopped state to be started"* | *"timed out waiting for file /run/libpod/exits/"*)
             [ "$_attempt" -eq 1 ] && {
                 warn "Compose hit a container still changing state after a prior recreate — retrying once in 3s."
@@ -259,7 +257,7 @@ stack_up() {
         [ -n "$services" ] || error "Could not list compose services for the chain hold."
         log "Data migration pending — holding chain services ($REVENUE_CHAIN_CONTAINERS) until the slot commits."
         services=$(printf '%s\n' "$services" | grep -vxF "${filter[@]}")
-        # shellcheck disable=SC2086 # word-splitting the service list is the point
+        # shellcheck disable=SC2086
         local _up_rc=0
         compose_up_checked -d $services || _up_rc=$?
         [ "$_up_rc" = 0 ] || [ "$_up_rc" = 3 ] || error "Stack failed to start — see the error above."

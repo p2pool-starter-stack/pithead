@@ -120,7 +120,6 @@ EOF
         printf 'ExecStart=-%s -D DOCKER-USER %s\n' "$ipt" "$lg_jump"
         printf 'ExecStart=%s -I DOCKER-USER 1 %s\n' "$ipt" "$lg_jump"
     done
-    # Last, so the nodes' marker is written only once every rule above is in: the current boot id.
     printf 'ExecStartPost=/bin/sh -c "mkdir -p %s && rm -f %s && cat %s > %s"\n' "${marker%/*}" "$marker" "$BOOT_ID_FILE" "$marker"
     cat <<EOF
 

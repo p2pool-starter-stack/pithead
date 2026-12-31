@@ -111,7 +111,7 @@ EOF
 chmod +x "$T/bin/sudo"
 export PATH="$T/bin:$PATH"
 
-drive() { # <case> -> round-trip-rc|failures
+drive() {
     (
         B="$T/box-$1"
         mkdir -p "$B/data/monero/lmdb" "$B/data/tor/keys" "$B/data/tor/monero" "$B/data/control" "$B/backups"
@@ -129,7 +129,7 @@ drive() { # <case> -> round-trip-rc|failures
         remote-tari) sed -i 's/COMPOSE_PROFILES=local_node,local_tari/COMPOSE_PROFILES=local_node/' "$B/.env" ;;
         esac
         [ "$1" != active-wallet-profile ] || sed -i 's/COMPOSE_PROFILES=local_node,local_tari/COMPOSE_PROFILES=local_node,local_tari,tari_payout_confirm/' "$B/.env"
-        # shellcheck disable=SC2034 # read by rx and the extracted functions
+        # shellcheck disable=SC2034
         OUT_DIR="$B" IT_REMOTE_DIR="$B" IT_PITHEAD="$T/fake-pithead" IT_PASS=0 IT_FAIL=0
         export FAKE_CASE="$1"
         it_step() { :; }

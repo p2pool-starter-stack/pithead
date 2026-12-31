@@ -58,10 +58,6 @@ reset_dashboard() {
     # Idempotent if it's already present from `up`; closes the gap where running reset-dashboard on a
     # `down` stack would otherwise bring p2pool up with no firewall installed at all.
     apply_tor_egress_firewall
-    # Route through compose_up_checked so a subnet collision (#180) gets explained, like every other
-    # up-path. #557: wrapped in `if !` (mirroring the apply call site) — a bare call lets a compose
-    # failure trip errexit inside compose_up_checked's own pipeline, before the #180 explanation
-    # prints and before the mktemp temp file is cleaned up.
     local _reset_rc=0
     compose_up_checked -d dashboard p2pool || _reset_rc=$?
     if [ "$_reset_rc" != 0 ] && [ "$_reset_rc" != 3 ]; then

@@ -492,7 +492,6 @@ provision() {
         jq --arg d \"\$d\" '.tor.data_dir = \$d' '$E2E_DIR/config.json' > '$E2E_DIR/config.json.e2e' &&
         mv '$E2E_DIR/config.json.e2e' '$E2E_DIR/config.json'" || die "Could not preserve the live Tor data directory."
 }
-# --- Phase 2: safety backup of the live stack -------------------------------
 backup_stack() {
     command -v python3 >/dev/null || die "python3 is required before the safety backup can run."
     log "Taking a safety backup of the live stack (the rollback anchor)"
