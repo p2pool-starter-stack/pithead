@@ -75,14 +75,16 @@ check "missing wallet builds nothing" "$(grep -c 'docker build' "$RX_LOG")" 0
 
 echo "== an unusable pin: one failure, nothing built =="
 BASELINE_CONFIG='{"monero":{"wallet_address":"4xyz"},"tari":{"wallet_address":"12abc"}}'
-for pin in "ARG P2POOL_VERSION=v0.1" "ARG P2POOL_HASH=$PIN_HASH" $'ARG P2POOL_VERSION=v0.1\nARG P2POOL_HASH= ' "ARG P2POOL_VERSION=v0.1\\nx"$'\n'"ARG P2POOL_HASH=$PIN_HASH"; do
+v="ARG P2POOL_VERSION=v0.1" h="ARG P2POOL_HASH=$PIN_HASH"
+for pin in "$v" "$h" "$v\nARG P2POOL_HASH= " "$v\n${h%??}" "$v\n${h%?}g" "$v;x\n$h" "${v%.1}\n$h" "${v%1}.1\n$h" \
+    "$v\n$h\n${h%?}e" "$v\n${v%1}2\n$h" "$v\n$h\n ENV P2POOL_HASH=$PIN_HASH"; do
     reset
-    printf 'FROM scratch\n%s\n' "$pin" >"$TARGET/build/p2pool/Dockerfile"
+    printf 'FROM scratch\n%b\n' "$pin" >"$TARGET/build/p2pool/Dockerfile"
     run_mergemine_submit >/dev/null 2>&1
     check "an unusable pin fails the phase once" "$IT_FAIL" 1
     check "an unusable pin builds nothing" "$(grep -c 'docker build' "$RX_LOG")" 0
 done
-printf 'FROM scratch\nARG P2POOL_VERSION=v0.1\nARG P2POOL_HASH=%s\n' "$PIN_HASH" >"$TARGET/build/p2pool/Dockerfile"
+printf 'FROM scratch\n# P2POOL_HASH is the archive\n%b\nRUN echo ${P2POOL_HASH}\n' "$v\n$h" >"$TARGET/build/p2pool/Dockerfile"
 
 echo "== capture never arrives: fails, validator still runs, live stack untouched =="
 reset

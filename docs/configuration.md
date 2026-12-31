@@ -743,6 +743,7 @@ To connect to an external Monero node instead of running one locally, set `moner
 - The remote node must be set up for P2Pool mining, with ZMQ publishing enabled (`zmq-pub`, port
   `18083` by default) and its RPC reachable by P2Pool. In practice that means a node you run and
   control; general-purpose public "open node" endpoints do not work, since they don't expose ZMQ.
+  Run Monero v0.18.5.5 or newer on it, as P2Pool v4.19 recommends; the bundled node already does.
 - It must also be on a private network. The Tor-only egress firewall
   (`network.tor_egress_firewall`, on by default) drops anything the bridged containers send outside
   `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `100.64.0.0/10` — so a LAN address works, a

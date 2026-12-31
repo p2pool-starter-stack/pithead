@@ -7,7 +7,7 @@ MM_WANT_SUBMISSIONS=6
 MM_TARI_PORT=48142
 
 _mm_p2pool_pin() {
-    rx "awk -F= '/^ARG P2POOL_VERSION=v[0-9][0-9A-Za-z.-]*\$/ { v = \$2 } /^ARG P2POOL_HASH=[0-9a-f]+\$/ && length(\$2) == 64 { h = \$2 } END { if (v == \"\" || h == \"\") exit 1; print v, h }' build/p2pool/Dockerfile" 2>/dev/null
+    rx "awk -F= '!/^[ \t]*#/ && /(^|[^\${])P2POOL_(VERSION|HASH)/ { n++ } /^ARG P2POOL_VERSION=v[0-9]+\.[0-9]+(\.[0-9]+)?\$/ { v = \$2 } /^ARG P2POOL_HASH=[0-9a-f]+\$/ && length(\$2) == 64 { h = \$2 } END { if (n != 2 || v == \"\" || h == \"\") exit 1; print v, h }' build/p2pool/Dockerfile" 2>/dev/null
 }
 
 _mm_rows() {
@@ -45,7 +45,7 @@ run_mergemine_submit() {
     fi
 
     pin="$(_mm_p2pool_pin)" || {
-        it_fail "mergemine-submit: build/p2pool/Dockerfile names P2Pool's version and archive hash" "one of the two is missing or malformed, or the file cannot be read"
+        it_fail "mergemine-submit: build/p2pool/Dockerfile names P2Pool's version and archive hash" "one of the two is missing, malformed or declared twice, or the file cannot be read"
         return 0
     }
     it_log "building the fixture (Tari validator; a cold build takes 30-60 min) and P2Pool ${pin% *}"
