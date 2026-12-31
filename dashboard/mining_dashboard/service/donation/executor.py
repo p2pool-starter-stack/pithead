@@ -55,7 +55,7 @@ async def run_donation_cycle(
     decision,
     xvb_ms,
     clock=time.time,
-):
+) -> bool:
     if not (config.DONATION_ENABLED and 0.1 <= config.DONATION_PERCENT <= 10):
         return False
     destination = load_destination()
