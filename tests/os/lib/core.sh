@@ -71,10 +71,18 @@ _control_requests_drained() { # [seconds]
     info "control spool still holds ${pending:-an unreadable count of} in-flight request(s) after the drain deadline — refusing to apply over the runner"
     return 1
 }
-_wait_ssh() { # $1 seconds — the definition of "not bricked"
-    local deadline=$(($(date +%s) + $1)) SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}"
+_current_dhcp_ip() {
+    timeout 10 virsh domifaddr "$VM" 2>/dev/null | awk '/ipv4/{print $4}' | cut -d/ -f1 | head -1
+}
+_wait_ssh() {
+    local deadline=$(($(date +%s) + $1)) SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}" fresh
     while [ "$(date +%s)" -lt "$deadline" ]; do
         _ssh true && return 0
+        fresh=$(_current_dhcp_ip)
+        if [ -n "$fresh" ] && [ "$fresh" != "$ip" ]; then
+            info "SSH probe: guest now holds DHCP lease $fresh (was ${ip:-none}) — probing the new lease"
+            ip="$fresh"
+        fi
         sleep 5
     done
     return 1
@@ -156,13 +164,11 @@ _dash_marker_served() {
     return 1
 }
 
-# Poll until the guest has taken a DHCP lease. No guest agent in the appliance image (by
-# design), so the lease is the source of truth. Sets the global `ip`. $1 seconds.
 _wait_dhcp_ip() {
     local deadline=$(($(date +%s) + $1))
     ip=""
     while [ "$(date +%s)" -lt "$deadline" ]; do
-        ip=$(timeout 10 virsh domifaddr "$VM" 2>/dev/null | awk '/ipv4/{print $4}' | cut -d/ -f1 | head -1)
+        ip=$(_current_dhcp_ip)
         [ -n "$ip" ] && return 0
         sleep 3
     done

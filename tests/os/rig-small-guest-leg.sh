@@ -18,37 +18,49 @@ rig_small_guest_leg() {
     return "$rc"
 }
 
+_rig_small_guest_boot() {
+    local img="$1" attempt vierr
+    for attempt in 1 2; do
+        cp "$img" "$DISK" || {
+            bad "could not copy the image for the 2 GiB rig guest"
+            return 1
+        }
+        qemu-img resize "$DISK" 40G >/dev/null 2>&1 || true
+        : >"$SERIAL" && chmod 600 "$SERIAL"
+        PITHEAD_KVM_MIN_AVAIL_MB=6144 kvm_preflight || return 1
+        vierr=$(virt-install --name "$VM" --memory 2048 --vcpus 1 --cpu host-passthrough \
+            --osinfo debian12 \
+            --boot uefi,firmware.feature0.name=secure-boot,firmware.feature0.enabled=no \
+            --import --disk "path=$DISK,format=raw,bus=virtio" \
+            --network network=default,model=virtio --graphics none \
+            --serial "file,path=$SERIAL" --noautoconsole 2>&1) || {
+            bad "virt-install could not define the 2 GiB, 1 vCPU rig guest: $(printf '%s' "$vierr" | tail -3 | tr '\n' ' ' | cut -c1-300)"
+            return 1
+        }
+        _wait_dhcp_ip 360 || {
+            bad "the 2 GiB guest never took a DHCP lease (domstate: $(virsh domstate "$VM" 2>&1 | tr '\n' ' ' | cut -c1-120))"
+            return 1
+        }
+        if _wait_ssh 600; then
+            return 0
+        fi
+        if [ "$attempt" -eq 1 ]; then
+            info "the 2 GiB guest booted but its SSH never came up ($(_ssh_unreachable_reason "$ip")) — rebuilding the guest once with a fresh address and network identity"
+            virsh destroy "$VM" >/dev/null 2>&1 || true
+            sleep 5
+        fi
+    done
+    bad "the 2 GiB guest booted but its SSH never came up ($(_ssh_unreachable_reason "$ip"))"
+    return 1
+}
+
 _rig_small_guest_run() {
     local img="$1" token="" tries=0 jar body scode sysfile pool after mounts unitlog
     local mode rtok light hr cls summ bench="" bline="" hrsrc="sister feed" ptries=0 oom rtries=0 htries card="" ctries=0 arc=0
     local lightre='not enough memory for RandomX dataset\|switching to slow mode\|light mode'
     local SSH_TIMEOUT=180
     info "small-guest leg (#4010) — the rig role on a 2 GiB, 1 vCPU machine: it must mine, not over-reserve"
-    cp "$img" "$DISK" || {
-        bad "could not copy the image for the 2 GiB rig guest"
-        return 1
-    }
-    qemu-img resize "$DISK" 40G >/dev/null 2>&1 || true
-    : >"$SERIAL" && chmod 600 "$SERIAL"
-    PITHEAD_KVM_MIN_AVAIL_MB=6144 kvm_preflight || return 1
-    local vierr
-    vierr=$(virt-install --name "$VM" --memory 2048 --vcpus 1 --cpu host-passthrough \
-        --osinfo debian12 \
-        --boot uefi,firmware.feature0.name=secure-boot,firmware.feature0.enabled=no \
-        --import --disk "path=$DISK,format=raw,bus=virtio" \
-        --network network=default,model=virtio --graphics none \
-        --serial "file,path=$SERIAL" --noautoconsole 2>&1) || {
-        bad "virt-install could not define the 2 GiB, 1 vCPU rig guest: $(printf '%s' "$vierr" | tail -3 | tr '\n' ' ' | cut -c1-300)"
-        return 1
-    }
-    _wait_dhcp_ip 360 || {
-        bad "the 2 GiB guest never took a DHCP lease (domstate: $(virsh domstate "$VM" 2>&1 | tr '\n' ' ' | cut -c1-120))"
-        return 1
-    }
-    _wait_ssh 600 || {
-        bad "the 2 GiB guest booted but its SSH never came up ($(_ssh_unreachable_reason "$ip"))"
-        return 1
-    }
+    _rig_small_guest_boot "$img" || return 1
     ok "the appliance boots on 2 GiB and 1 vCPU ($ip)"
     while [ -z "$token" ] && [ "$tries" -lt 60 ]; do
         token=$(tr -d '\r' <"$SERIAL" | grep -oE 'pit-[A-Z0-9]{6}' | tail -1)

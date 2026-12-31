@@ -320,6 +320,7 @@ the host's `/etc`.
   `selftest-guest-read-bounds.sh` runs the shared boot id, lease and domain state reads against a
   `virsh` that never returns and answers that are not a boot id. Without leg F the phase ran
   about 143 minutes on the bench, so with it the phase passes the 150-minute default: submit `update` to bench-ci with `--timeout-minutes 240`.
+  `selftest-wait-ssh-lease-refresh.sh` checks that `_wait_ssh` adopts a changed DHCP lease while probing instead of aiming at a dead lease for the whole window, and still exhausts an unreachable guest.
 - **install** — first submit RigForge with a blank internal disk, acknowledge its card and boot
   from that disk alone. Poll for the same token in the installed rig and miner configurations,
   an active XMRig process, no coordinator configuration or containers, and a scrubbed seed on the target’s mounted FAT ESP.
