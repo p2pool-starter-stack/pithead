@@ -2,8 +2,23 @@
 
 Pithead accepts one-off XMR transfers at the address in the [README](../README.md#-donate).
 
-Hashpower donation is under development and unavailable. The shipped destination
-fields are empty; this adds no setting, mining route or network connection.
+Hashpower donation ships dark. The shipped destination fields are empty, so the
+routing code stays inert until an owner-approved PR bakes a destination in. With
+`donation.enabled` false or the destination unavailable, the switching controller
+sends the same two-pool payloads it sent before this feature existed.
+
+When the destination is available and `donation.enabled` is true, the controller
+plans each cycle with `service/donation/planner.py` and executes it with
+`service/donation/executor.py`: the XvB slice (if any), a P2Pool remainder, then
+the project slice. The project pool uses the fixed login `pithead-project`, the
+destination endpoint, `pass` `x`, and `coin` `monero`; it carries a per-pool
+`socks5` only when `donation.tor` is true. The local P2Pool pool never carries
+`socks5`. The project mode label is `PROJECT`. Each cycle writes one
+`donation_history` row and updates the `donation_state` record, so a restart
+resumes the accrued debt. While workers are rejected, no switching happens and
+the debt is untouched. Every donation decision logs an info line prefixed
+`donation:` (slice start and end, route, fallback, planner refusal, and the
+per-cycle estimate).
 
 The destination belongs to the image, outside operator configuration. Its source is
 `dashboard/mining_dashboard/config/donation.json`; only
