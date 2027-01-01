@@ -126,6 +126,26 @@ printf 'PASS: source-restricted peer-port bridge and persistent clearnet operati
 )
 printf 'PASS: explicit firewall override keeps Performance nodes admitted across sync and boot; stale Tor transitions rejected\n'
 
+token="'\$(touch $WORK/evaluated)\"; \`id\`"
+jq --arg token "$token" '.profile="balance" | .notifications.ntfy.token=$token' "$CONFIG_FILE" >"$WORK/next"
+cp "$WORK/next" "$CONFIG_FILE"
+parse_and_validate_config >"$WORK/parse.log"
+: >"$WORK/jq-calls"
+jq() {
+    printf '.' >>"$WORK/jq-calls"
+    command jq "$@"
+}
+render_env >"$WORK/render.log"
+unset -f jq
+calls=$(wc -c <"$WORK/jq-calls")
+[ ! -e "$WORK/evaluated" ]
+grep -Fxq "NTFY_TOKEN=$(dotenv_render_value "$token")" "$ENV_FILE"
+if [ "$calls" -gt 40 ]; then
+    printf 'FAIL: render_env started jq %s times\n' "$calls"
+    exit 1
+fi
+printf 'PASS: render_env starts jq %s times and reads values as data\n' "$calls"
+
 jq '.profile="unsupported"' "$CONFIG_FILE" >"$WORK/next"
 cp "$WORK/next" "$CONFIG_FILE"
 if (parse_and_validate_config >"$WORK/invalid-profile.log" 2>&1); then

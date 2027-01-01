@@ -10522,6 +10522,7 @@
           "gate",
           "host_fence_final_check",
           "hostname",
+          "jq",
           "ok",
           "producer",
           "run_sourced",

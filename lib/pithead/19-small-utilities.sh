@@ -92,9 +92,9 @@ normalize_bool() {
 }
 
 config_bool() {
-    local fallback
-    fallback=$(profile_default "${1#.}" "$2" "${3:-$CONFIG_FILE}") || return 1
-    jq -r "if $1 == null then $fallback else $1 end" "${3:-$CONFIG_FILE}"
+    config_defaults_json | jq -r --arg path "${1#.}" --slurpfile cfg "${3:-$CONFIG_FILE}" ".profiles[\$cfg[0].profile // \"balance\"] as \$profile
+        | (if \$profile | has(\$path) then \$profile[\$path] else $2 end) as \$fallback
+        | \$cfg[0] | if $1 == null then \$fallback else $1 end"
 }
 
 monero_prune_flag() {

@@ -121,5 +121,20 @@ config_read_sites() {
         fi
     done < <(grep -a -n '"\$CONFIG_FILE"' "$STACK")
 
+    while IFS=: read -r lineno text; do
+        filter="${text#*=\'}"
+        filter="${filter%\'*}"
+        if [[ "$filter" == "if "* ]]; then
+            while IFS= read -r tok; do
+                drift_add_path "${tok%% *}"
+            done < <(grep -oE '\.[A-Za-z_][A-Za-z0-9_.]* (!=|==)' <<<"$filter")
+        elif [[ "$filter" == \(* ]]; then
+            inner="${filter#\(}"
+            drift_classify_chain "${inner%%\)*}" "pithead:$lineno"
+        else
+            drift_classify_chain "$filter" "pithead:$lineno"
+        fi
+    done < <(awk '/^ *config_vars \\$/ {on = 1; next} on {print NR ":" $0; on = /\\$/}' "$STACK")
+
     DRIFT_FOUND="$(sort -u <<<"$DRIFT_FOUND")"
 }
