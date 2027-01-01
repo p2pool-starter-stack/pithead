@@ -347,7 +347,7 @@ self_test() {
         for _ in {1..300}; do printf '%s\n' "$row"; done
     } >"$tmp7/$BUDGET_FILE"
     rc=0
-    (cd "$tmp7" && git add -A && bash "$HERE/lint-file-budget.sh") >"$out" 2>&1 || rc=$?
+    (cd "$tmp7" && unset GITHUB_ACTIONS && git add -A && bash "$HERE/lint-file-budget.sh") >"$out" 2>&1 || rc=$?
     expect "an early row in a table larger than a pipe buffer is found, not a 141 (#5138)" 0 "$rc"
     rm -rf "$tmp7"
 
