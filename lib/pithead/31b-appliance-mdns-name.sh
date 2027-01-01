@@ -78,12 +78,12 @@ appliance_release_label() {
 
 appliance_hold_label() {
     local label="$1" addr answer waited=0 alive rc=2
-    [ "$(appliance_avahi_name)" != "$label.local" ] || return 0
+    [ "$(appliance_avahi_name)" != "${label}.local" ] || return 0
     command -v avahi-publish >/dev/null 2>&1 || return 2
     addr=$(hostname -I 2>/dev/null | tr ' ' '\n' | awk '/^[0-9.]+$/ { print; exit }')
     [ -n "$addr" ] || return 2
     answer=$(mktemp) || return 2
-    LC_ALL=C avahi-publish -a -R "$label.local" "$addr" </dev/null >"$answer" 2>&1 &
+    LC_ALL=C avahi-publish -a -R "${label}.local" "$addr" </dev/null >"$answer" 2>&1 &
     PITHEAD_NAME_HOLD_PID=$!
     disown "$PITHEAD_NAME_HOLD_PID"
     while [ "$waited" -lt 50 ]; do
