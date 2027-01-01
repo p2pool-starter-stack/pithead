@@ -61,7 +61,7 @@ Go.
 - Go is measured and its compiler stage is already pinned in this repository.
 
 The owner's direction of 24 November 2026 in #4217 was C for a small, simple component and Rust for anything large.
-The 13 December rule in `AI_RULES.md` replaced it with a choice per feature, and this proposal departs from the earlier direction for the reasons above.
+The rule in `AI_RULES.md` (#4768) replaced it with a choice per feature, and this proposal departs from the earlier direction for the reasons above.
 
 Nothing above shows that Go beats a cached Python arm. The default flips only on the benchmark in
 [#4833](https://github.com/p2pool-starter-stack/pithead/issues/4833).
