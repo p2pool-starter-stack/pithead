@@ -168,7 +168,6 @@ test("a fresh rig's revision-only meta still yields a usable tooltip", () => {
   assert.match(note.title, /beefbeefbeefbeef/);
 });
 
-
 test("STATUS_META still maps every outcome workerview renders", () => {
   for (const key of ["applied", "accepted", "pending", "rejected", "rolled_back", "failed", "error", "noop", "throttled", "superseded"]) {
     assert.ok(STATUS_META[key].label, `${key} has a label`);
