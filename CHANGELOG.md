@@ -13,6 +13,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Added
 
+- A system information API and host metrics, both served only when `dashboard.mode` is `api` or `both`: `GET /api/system` returns the OS, kernel, CPU, memory, GPU, hardware model, uptime, LAN address, locale, timezone and power state, and `/metrics` adds `pithead_host_*` families for CPU, load, memory, swap, disk, temperature, network and uptime. `host_resources` in `/api/state` now reports swap and temperature (#3975, #3976).
 - A bounded, redacted log API: `GET /api/logs/<service>` returns up to 500 lines with a `since` cursor and `/follow` streams new lines, behind the dashboard login and served only when the new `dashboard.mode` is `api` or `both`. The support bundle and the API share one redaction pattern file (#3978).
 - Service diagnostics shows the Tor snapshot under **Tor** after a health check, and the lean preview's Settings page has a **Tor diagnostics** group. **Check Tor now** shows a read-only Tor snapshot: circuits counted by state and purpose, consensus valid-after, valid-until and age, entry guards counted by status, bootstrap progress and its last change, and the Tor version. A stalled, refused or cut-off control port shows as `unreachable`, and the consensus then falls back to the data-directory file. `./pithead support-bundle` carries the same snapshot as `tor-diagnostics.json`, and Tor auto-heal alerts add a one-line summary (#4262).
 - Appliance reboot and clean power-off in the lean UI preview's Advanced > Maintenance section,

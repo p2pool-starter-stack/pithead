@@ -351,7 +351,8 @@ drive_gate() {
             LIFECYCLE_STACK_INTACT="${intact:-0}"
             return "$lifecycle_rc"
         }
-        run_fault_injection() { fault_ran=yes; }
+        run_system_api() { fault_ran="system-api+$fault_ran"; }
+        run_fault_injection() { fault_ran="${fault_ran%no}yes"; }
         run_fault_injection_maybe() { run_fault_injection; }
         if [ "${5:-}" != summary ]; then
             it_skip_phase() { fault_ran="${fault_ran#no}skipped:$1 "; }
@@ -366,15 +367,13 @@ drive_gate() {
     )
 }
 
-assert_eq "fault injection runs after a healthy lifecycle" "$(drive_gate 0)" "yes"
-assert_eq "fault injection is reported skipped after a failed P2Pool preview (#3382)" "$(drive_gate 0 1 1)" "skipped:fault-injection "
-assert_eq "fault injection is reported skipped after a failed lifecycle (#2755)" "$(drive_gate 1)" "skipped:fault-injection "
-assert_eq "fault injection runs after a lifecycle row failed with the stack intact (#3342)" "$(intact=1 drive_gate 1)" "yes"
+assert_eq "the system API phase and fault injection run after a healthy lifecycle" "$(drive_gate 0)" "system-api+yes"
+assert_eq "fault injection is reported skipped after a failed P2Pool preview (#3382)" "$(drive_gate 0 1 1)" "skipped:system-api skipped:fault-injection "
+assert_eq "fault injection is reported skipped after a failed lifecycle (#2755)" "$(drive_gate 1)" "skipped:system-api skipped:fault-injection "
+assert_eq "fault injection runs after a lifecycle row failed with the stack intact (#3342)" "$(intact=1 drive_gate 1)" "system-api+yes"
 assert_eq "a failed rigforge-control names the requested phases it gates off (#2755)" "$(drive_gate 0 0)" "skipped:lifecycle skipped:rotate-secrets skipped:fault-injection "
-
 assert_eq "a failed rigforge-control names onion rotation and stranded-node phases (#2771)" "$(drive_gate 0 0 0 1)" \
     "skipped:lifecycle skipped:rotate-secrets skipped:fault-injection skipped:rotate-onion skipped:tari-stranded skipped:monero-stranded "
-
 GATED_SUMMARY="$(drive_gate 0 0 0 1 summary)"
 assert_eq "all six requested phases are counted after rigforge-control failure" "${GATED_SUMMARY%%|*}" "6"
 for phase in rotate-onion tari-stranded monero-stranded; do
@@ -398,6 +397,7 @@ drive_abort() {
             return "$lc_rc"
         }
         run_p2pool_preview() { return 0; }
+        run_system_api() { :; }
         it_fail() {
             IT_FAIL=$((IT_FAIL + 1))
             rows="$rows$1|"

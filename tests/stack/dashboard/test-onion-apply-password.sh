@@ -109,6 +109,21 @@ assert_contains "log routes disable response buffering on the LAN site" "$LAW_LA
 assert_not_contains "no buffering override on the onion sites" "$LAW_ONION" "flush_interval"
 assert_eq "both onion sites answer the log routes with 404" "$(printf '%s\n' "$LAW_ONION" | grep -c 'respond @logs 404')" "2"
 assert_not_contains "the LAN site never hides the log routes" "$LAW_LAN" "respond @logs"
+assert_eq "both onion sites mark requests so host facts stay on the LAN" "$(printf '%s\n' "$LAW_ONION" | grep -c 'header_up X-Pithead-Onion 1')" "2"
+assert_not_contains "the LAN site never marks requests as onion" "$LAW_LAN" "X-Pithead-Onion"
+
+echo "== unit: host fact mounts pick an existing host file, else /dev/null (issue 3975) =="
+law_mounts() {
+    run_sourced "$SANDBOX" eval "PITHEAD_HOST_ETC='$1' export_host_fact_mounts; printf '%s %s %s' \"\$PITHEAD_HOST_OS_RELEASE\" \"\$PITHEAD_HOST_LOCALTIME\" \"\$PITHEAD_HOST_LOCALE\""
+}
+LAW_ETC="$SANDBOX/host-etc"
+mkdir -p "$LAW_ETC/default"
+assert_eq "an empty host etc mounts /dev/null three times" "$(law_mounts "$LAW_ETC")" "/dev/null /dev/null /dev/null"
+touch "$LAW_ETC/os-release" "$LAW_ETC/localtime" "$LAW_ETC/locale.conf"
+assert_eq "existing host files are mounted, with locale.conf as the fallback" "$(law_mounts "$LAW_ETC")" \
+    "$LAW_ETC/os-release $LAW_ETC/localtime $LAW_ETC/locale.conf"
+touch "$LAW_ETC/default/locale"
+assert_eq "the Debian locale file wins over locale.conf" "$(law_mounts "$LAW_ETC" | cut -d' ' -f3)" "$LAW_ETC/default/locale"
 
 law_apply() {
     seed_env

@@ -18,7 +18,13 @@ from mining_dashboard.service.workers import worker_adopt, worker_refresh
 from mining_dashboard.web import auth, change_password, fleet_upgrade_views, state_cache
 from mining_dashboard.web.config_commit import approval_envelope, config_request
 from mining_dashboard.web.miner_connection import handle_miner_connection
-from mining_dashboard.web.views import diagnostics_views, download_views, log_views, sovereign_views
+from mining_dashboard.web.views import (
+    diagnostics_views,
+    download_views,
+    log_views,
+    sovereign_views,
+    system_views,
+)
 from mining_dashboard.web.views.charts import canonical_window, parse_window
 from mining_dashboard.web.views.egress_audit_views import egress_audit_routes
 from mining_dashboard.web.views.metrics_views import handle_metrics
@@ -583,7 +589,7 @@ def create_app(state_manager, latest_data_ref, notify=None):
         )
     if config.DASHBOARD_MODE in ("api", "both"):
         app["log_gate"] = log_views.api.FollowerGate()
-        app.add_routes(log_views.routes())
+        app.add_routes([*log_views.routes(), *system_views.routes()])
     app.router.add_get("/ui-preview", sovereign_views.handle_preview)
     static_path = os.path.join(os.path.dirname(__file__), "static")
     app.router.add_static("/static", static_path)

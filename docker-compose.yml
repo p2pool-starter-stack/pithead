@@ -624,9 +624,9 @@ services:
     volumes:
       - ${P2POOL_DATA_DIR}/stats:/app/stats:ro
       - ${DASHBOARD_DATA_DIR}:/data
-      # Read-WRITE: the supervisor drops the per-chain "clearnet sync complete" marker here once a
-      # node finishes a clearnet initial sync, then restarts it onto Tor (#234). monerod/tari mount
-      # the same dir read-only. Holds only non-secret state markers.
+      - ${PITHEAD_HOST_OS_RELEASE:-/dev/null}:/host-etc/os-release:ro
+      - ${PITHEAD_HOST_LOCALTIME:-/dev/null}:/host-etc/localtime:ro
+      - ${PITHEAD_HOST_LOCALE:-/dev/null}:/host-etc/locale:ro
       - ${CLEARNET_STATE_DIR:-./data/clearnet-state}:/clearnet-state
       # Control-channel spool (#33). requests/ is the container's ONLY writable leg — the dashboard
       # drops typed JSON intents there; the host-side runner answers via the read-only results/ and

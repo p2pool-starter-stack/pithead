@@ -561,7 +561,9 @@ keeps its existing presentation contract for the current UI.
 | `memory` | `total`, `used` and `available` bytes from `/proc/meminfo`; used is total minus available. Kernel kB values are multiplied by 1024. | Missing fields, invalid units or inconsistent values. |
 | `filesystem` | `total` and `used` bytes from `shutil.disk_usage()` on the configured data filesystem. This is filesystem capacity, not the Monero database size. | Inaccessible filesystem or invalid capacity. |
 | `hugepages` | `total`, `used` and `free` page counts from `/proc/meminfo`. Zero allocated pages is a valid measurement. | Missing or inconsistent counts or failed read. |
-| `swap`, `temperature`, `smart`, `io_latency`, `containers` | No collector in this increment; `source` and `value` are null. | Always `unavailable`, reason `unsupported`. |
+| `swap` | `total` and `used` bytes from `/proc/meminfo`. A host with no swap reports zero for both. | Missing or inconsistent fields (`read_failed`). |
+| `temperature` | Degrees Celsius by sensor name, from `/sys/class/hwmon`, or from the thermal zones when no hwmon sensor reads. | No readable sensor (`no_sensors`), as in most virtual machines. |
+| `smart`, `io_latency`, `containers` | No collector; `source` and `value` are null. | Always `unavailable`, reason `unsupported`. |
 
 The existing `disk_growth` series records Unix seconds, `monero_db_bytes` in bytes and
 `disk_used_gb` / `disk_total_gb` in GiB (1024³ bytes, despite their historical names). Its
@@ -2111,6 +2113,41 @@ untrusted reader at this API.
 
 The API has no role split yet: any user who can log in can read these logs. A viewer role and
 dedicated machine credentials arrive with the login sessions work (#3895).
+
+### System information API
+
+`GET /api/system` returns static and slow-changing facts about the machine the dashboard runs on.
+It exists only when `dashboard.mode` is `api` or `both`; in the default `dashboard` mode it answers
+404. It takes `GET` and `HEAD` only. It is behind the dashboard login when `dashboard.auth.password`
+is set (401 without credentials) and open when no password is set, like `/api/state`. It is served
+on the dashboard's LAN site, so a `dashboard.expose_public_ip` setting exposes it the same way it
+exposes the dashboard, and the onion sites answer 404. Nothing is fetched from outside the machine.
+
+The values are read at most once every 60 seconds; requests in between get the same answer. Every
+field is `null` when its source is unreadable or does not apply. Strings are at most 256 characters
+and arrays at most 16 entries.
+
+| Field | Type | Value and source |
+|---|---|---|
+| `os_name`, `os_version` | string | `NAME` and `VERSION_ID` from the host's `/etc/os-release`. |
+| `image_version` | string | Appliance only: the Pithead release its image ships. `null` on a DIY install. |
+| `kernel`, `arch` | string | Kernel release and machine type (`uname`). |
+| `cpu_model` | string | From `/proc/cpuinfo`. |
+| `cpu_cores` | number | Physical cores; logical processors where the kernel reports no core topology. |
+| `cpu_mhz` | number | The CPU's maximum clock, or the current clock where the kernel exposes no maximum (most virtual machines). |
+| `memory_total_bytes` | number | `MemTotal`. |
+| `gpus` | array of strings | PCI display devices as `vendor [vendor_id:device_id]`. An empty array means none was found. |
+| `hardware_model` | string | Firmware vendor and product name, with placeholder strings dropped. |
+| `uptime_seconds`, `boot_time` | number | Host uptime, and the boot time in Unix seconds. |
+| `lan_ips` | array of strings | The host's private IPv4 address on its default route, the one the dashboard header shows. `null` when there is none or the default-route address is public. |
+| `locale` | string | `LANG` from the host's `/etc/default/locale`, or `/etc/locale.conf`. |
+| `timezone` | string | The zone the host's `/etc/localtime` links to. It is not `dashboard.timezone`. |
+| `power` | string | The system battery's state (`charging`, `discharging`, `full`, `not charging`, `unknown`). `null` without a battery. |
+
+The host files behind `os_name`, `os_version`, `locale` and `timezone` are mounted read-only into the
+dashboard container when `pithead` runs Compose; a host that lacks one gets `null`, never the
+container's own value. They are read as of the last time the dashboard container was created. Running
+`docker compose` by hand, without `pithead`, leaves all four `null`.
 
 ## Backup view
 
