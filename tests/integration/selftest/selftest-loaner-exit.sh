@@ -52,7 +52,7 @@ MODE=targeted KEEP=0 BORROW_MINER=1 BENCH_HOST=fixture MINER_HOST=fixture
 export PITHEAD_E2E_LOCK_FILE="$TEST_WORK/loaner.lock"
 : >"$PITHEAD_E2E_LOCK_FILE"
 rig_lock_remote pithead 'e2e.sh loaner-borrow' '' fixture
-printf '%s\n' "$RIG_LOCK_SSH_PID" >"$TEST_WORK/child.pid"
+printf '%s\n' "$E2E_LOCK_SSH_PID" >"$TEST_WORK/child.pid"
 sleep 300 &
 printf '%s\n' "$!" >"$TEST_WORK/writer.pid"
 RESTORE_DIR="$TEST_WORK" SAFETY_ARCHIVE='' MINER_CFG_BACKUP='' RESTORED=0

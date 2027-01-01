@@ -22,7 +22,7 @@ Run `tests/integration/lib/wallet_fixture_recovery.py` from its source checkout,
 owner, with the files it loads and sources kept at their relative layout: `tests/integration/lib.sh`
 and, in `tests/integration/lib/`, the Python files `wallet-fixture.py` and
 `wallet_fixture_supersession.py` and the scripts `wallet-fixture-recovery.sh`, `chain-keep.sh`,
-`parent-lock.sh`, `readiness-churn.sh`, `redact-it-password.sh`, `remote-endpoints.sh`,
+`readiness-churn.sh`, `redact-it-password.sh`, `remote-endpoints.sh`,
 `reset-restore-web.sh`, `restore-mining-ready.sh`, `run-tari-wallet.sh`, `skip-accounting.sh` and
 `wallet-diagnostics.sh`. Pass the baseline checkout, the snapshot directory and the original job
 directory, and one JSON request on stdin (at most 16384 bytes):
@@ -47,9 +47,11 @@ free-form audit text (1 to 200 printable ASCII characters, no leading or trailin
 context only; they never stand in for wallet evidence.
 
 The caller owns the job and reservation predicates, as for supersession: a completed local job of the
-expected commit, no job in progress, and the bench reserved. The wrapper does not query the runner. It
-verifies the reservation instead of taking it when the runner holds the rig lock (`RIG_LOCK_PARENT_*`,
-the same proof `e2e.sh` checks), and takes the rig lock itself otherwise. `E2E_DIR` (default
+expected commit, no job in progress, and the bench reserved. The wrapper does not query the runner,
+which holds its own lock around its jobs. The wrapper always takes the run lock `e2e.sh` takes,
+`PITHEAD_E2E_LOCK_FILE` (default `~/.pithead-e2e.lock`), and refuses as `busy` when it is held (the
+same exit 1 and fixed object as every other refusal). The default path is per user, so run the
+recovery as the account that runs the harness, or point both at one file. `E2E_DIR` (default
 `/srv/code/pithead-e2e`) names the dedicated e2e checkout whose wallet container the recovery may also
 replace. The baseline start is bounded at 3600 seconds and the readiness gate at 1800. A typical run takes a
 fraction of 7200 seconds, the runner timeout to start from; the bounded steps alone (image loads, the
@@ -62,8 +64,7 @@ live-wallet proof, two graceful stops, the start and the gate) can add up to mor
    (`ARMED`, `NOT_PROVEN` or `READY`), that the baseline wallet identity in `.env` still equals the
    snapshot's, and the archive digests and manifest. The manifest must name exactly one prepared wallet
    pair, and the archive and keys fingerprints the verdict will carry are read and checked now, before
-   anything changes. A superseded fixture, an active helper container named for the snapshot, or a lock
-   that does not verify refuses here.
+   anything changes. A superseded fixture, or an active helper container named for the snapshot, refuses here.
 2. Prove the live wallet before its volume is overwritten, on a snapshot whose import has not started
    (stage `captured`). With no wallet volume or no payout wallet in it, there is nothing to protect.
    Otherwise the supersession proof applies: equal encrypted key-file digests, or equal primary address
@@ -77,7 +78,7 @@ live-wallet proof, two graceful stops, the start and the gate) can add up to mor
    and wait for synced chains, a healthy status and running mining services.
 5. Run the same readiness gate (`assert_payout_wallet_ready confirmed Monero`): the 1200-second Monero
    catch-up and the 420-second authenticated dashboard and address checks.
-6. Verify the lock again, write `READY`, run `cleanup` to remove the archives, then write `VERIFIED`.
+6. Write `READY`, run `cleanup` to remove the archives, then write `VERIFIED`.
 
 The start does not run `recreate_test_checkout_containers` or `verify_restore_proof`, which `e2e.sh`
 runs before it verifies the wallet, so `VERIFIED` vouches for the wallet only: the caller proves the rest
@@ -133,7 +134,7 @@ A refusal exits 1 with a fixed reason and no other text:
 | `superseded`, `receipt`, `helper` | The fixture is retired, the receipt is not `ARMED`, `NOT_PROVEN` or `READY`, or a helper container for the snapshot is active |
 | `identity`, `archive` | The baseline wallet identity changed or the live wallet is not the snapshot's; the archive or image digest, or the manifest, differs |
 | `pair` | The snapshot does not name exactly one prepared wallet pair (several retained pairs, or no keys file), or a recorded archive or keys fingerprint is missing or malformed |
-| `busy`, `lock` | The rig lock is held elsewhere, or the runner's lock no longer verifies |
+| `busy` | The run lock is held elsewhere |
 | `import`, `startup`, `readiness` | The restore, the baseline start, or the readiness gate failed or timed out |
 | `verdict`, `seal` | The verdict failed its own schema (before any receipt is written), or a receipt or cleanup write failed |
 | `interrupted`, `internal` | SIGTERM, SIGHUP or SIGINT arrived, or an unexpected error occurred |
@@ -141,7 +142,7 @@ A refusal exits 1 with a fixed reason and no other text:
 A refusal before the import leaves the receipt, the snapshot and its stage unchanged. After the import
 started, a failure leaves the receipt (`ARMED`, `NOT_PROVEN` or `READY`) and the snapshot at stage
 `restoring` or `import_verified`, so the same request retries from the top. `ARMED` and `NOT_PROVEN`
-both keep the fence the runner holds.
+both keep the fence.
 
 ## Retry and resume
 
@@ -162,9 +163,8 @@ superseded fixture, an active helper, unsafe receipts and job directories, a fai
 failure after `READY`, the stage `ready` resume, a snapshot with several retained wallet pairs and a
 tampered recorded fingerprint refused as `pair` before any lock, start or import with the receipt and
 stage unchanged, a verdict that fails its schema refused as `verdict`, the closed request and verdict
-schemas, the rig lock held for the whole run, and the process-group stop on a timeout. The shell checks
-cover the start command for a source checkout and a bundle, the reused readiness gate and the lock
-verification.
+schemas, the run lock held for the whole run, and the process-group stop on a timeout. The shell checks
+cover the start command for a source checkout and a bundle, the reused readiness gate.
 
 The live path (real Docker, the baseline start and the gate) is proved by the lifecycle phase on a DIY
 checkout, as a `tier4-e2e` job with `phases: [lifecycle]` on the PR's head and a borrowed miner. The
@@ -175,9 +175,9 @@ harness's own prepared wallet and never on another job's evidence:
    `ARMED` receipt in a job directory of the proof's own, as a cancelled job leaves them. Refuse
    `VERIFIED` from `ARMED`, so a `VERIFIED` receipt later proves `READY` was written first.
 2. Run `wallet_fixture_recovery.py` as a subprocess with the documented arguments and request. Its
-   standard error goes to a private log in the proof's scratch. When no runner lock is claimed the
-   harness already holds the rig lock, so the recovery locks a private file instead of contending with
-   its own ancestor; a claimed runner lock and its descriptor pass through unchanged. A run is limited to
+   standard error goes to a private log in the proof's scratch. The harness already holds the run
+   lock, so the proof points `PITHEAD_E2E_LOCK_FILE` at a private file instead of contending with
+   its own ancestor. A run is limited to
    7200 seconds and is stopped with `SIGTERM`, never killed.
 3. Require the verdict to be valid, to echo the request, to carry the snapshot's own archive and keys
    fingerprints, and to report a live comparison (`encrypted_keys` or `isolated_open`) with the import

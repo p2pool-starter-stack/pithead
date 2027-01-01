@@ -368,7 +368,7 @@ monero_caught_up() { # 0 caught up / 1 answered, behind / ANY other could-not-as
         [ -n "$body" ] || exit 2; printf "%s" "$body" | jq -e "(.status==\"OK\") and ((.synchronized==true) or (.target_height==0))" >/dev/null 2>&1; case $? in 0) exit 0 ;; 1) exit 1 ;; *) exit 2 ;; esac'
 }
 
-# --- Test-machine lock (#430, #4904) ----------------------------------------
+# --- Test-machine lock (#430) -----------------------------------------------
 # FD 9 is inherited by children, which keeps the kernel lock held for the whole run.
 rig_lock() { # rig_lock <project> <suite> [shared]
     local mode=-x
@@ -399,15 +399,8 @@ rig_lock() { # rig_lock <project> <suite> [shared]
     trap 'rm -f "${PITHEAD_E2E_LOCK_FILE:-${HOME:-/tmp}/.pithead-e2e.lock}.holder" 2>/dev/null || sudo -n rm -f "${PITHEAD_E2E_LOCK_FILE:-${HOME:-/tmp}/.pithead-e2e.lock}.holder" 2>/dev/null || true' EXIT
 }
 
-# Take the rig lock ON a remote box and hold it for the lifetime of THIS process. The remote
-# bash receives the verbatim helper over ssh stdin, acquires, answers RIG_LOCK_OK, then blocks
-# reading the still-open pipe. FD 8 keeps it open; descendants can inherit that writer too.
-# e2e_exit explicitly ends and reaps this child after restore instead of relying on EOF.
-# Busy propagates as the helper's exit 75; an
-# ssh failure propagates as ssh's own exit code. Uses fixed local FD 8 (bash 3.2 has no
-# dynamic fds), so: one remote lock per process — enough for run.sh (the target box) and
-# e2e.sh (the borrowed loaner rig; its bench lock is taken by the run.sh it launches there).
-RIG_LOCK_SSH_PID=""
+# One per process (fixed FD 8, for bash 3.2); the remote shell holds the lock until FD 8 says exit.
+E2E_LOCK_SSH_PID=""
 rig_lock_remote() { # rig_lock_remote <project> <suite> <shared|""> <dest> [ssh opts...]
     local project="$1" suite="$2" shmode="$3" dest="$4"
     shift 4
@@ -417,21 +410,21 @@ rig_lock_remote() { # rig_lock_remote <project> <suite> <shared|""> <dest> [ssh 
         exit 1
     }
     ssh "$@" "$dest" "PITHEAD_E2E_LOCK_WAIT=$(quote_arg "${PITHEAD_E2E_LOCK_WAIT:-0}") PITHEAD_E2E_LOCK_FILE=$(quote_arg "${PITHEAD_E2E_LOCK_FILE:-}") bash -s" <"$d/in" >"$d/out" &
-    RIG_LOCK_SSH_PID=$!
+    E2E_LOCK_SSH_PID=$!
     exec 8>"$d/in"
     {
         declare -f rig_lock
-        printf 'rig_lock %s %s %s && echo RIG_LOCK_OK\n' "$(quote_arg "$project")" "$(quote_arg "$suite")" "$(quote_arg "$shmode")"
+        printf 'rig_lock %s %s %s && echo E2E_LOCK_OK\n' "$(quote_arg "$project")" "$(quote_arg "$suite")" "$(quote_arg "$shmode")"
     } >&8
     local ack=""
     IFS= read -r ack <"$d/out" || true
     rm -rf "$d" # the open FDs outlive the fifo names
-    if [ "$ack" != "RIG_LOCK_OK" ]; then
+    if [ "$ack" != "E2E_LOCK_OK" ]; then
         # No ack: the remote helper refused or SSH failed; no target mutation is permitted.
         local rc
-        wait "$RIG_LOCK_SSH_PID" 2>/dev/null
+        wait "$E2E_LOCK_SSH_PID" 2>/dev/null
         rc=$?
-        RIG_LOCK_SSH_PID=""
+        E2E_LOCK_SSH_PID=""
         [ "$rc" -eq 0 ] && rc=1 # EOF without the ack is never success
         it_err "could not take the rig lock on $dest (exit $rc)"
         exit "$rc"
@@ -439,14 +432,13 @@ rig_lock_remote() { # rig_lock_remote <project> <suite> <shared|""> <dest> [ssh 
 }
 
 rig_lock_remote_release() {
-    [ -n "${RIG_LOCK_SSH_PID:-}" ] || return 0
+    [ -n "${E2E_LOCK_SSH_PID:-}" ] || return 0
     local rc=0
-    # EOF alone can be held open by descendants inheriting FD 8. End our own remote
-    # shell explicitly; never remove a holder or signal a process on the loaner.
+    # Descendants inheriting FD 8 can hold EOF open, so end the remote shell explicitly.
     (printf 'exit\n' >&8) 2>/dev/null || rc=1
     exec 8>&-
-    wait "$RIG_LOCK_SSH_PID" || rc=1
-    RIG_LOCK_SSH_PID=""
+    wait "$E2E_LOCK_SSH_PID" || rc=1
+    E2E_LOCK_SSH_PID=""
     return "$rc"
 }
 

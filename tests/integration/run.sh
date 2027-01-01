@@ -189,13 +189,7 @@ source "$HERE/lib/run-failover-view.sh" || exit $?
 main() {
     parse_args "$@"
 
-    # Bench coordination (#430): take the shared-rig flock ON THE TARGET before the first
-    # service/API-touching action (preflight already reads the box), and hold it for the whole
-    # run — rigforge's gates and pithead runs on the same box refuse (exit 75, holder named)
-    # instead of colliding. Read-only modes take a SHARED lock so concurrent readers coexist;
-    # everything else mutates the stack, so it takes the EXCLUSIVE one. PITHEAD_E2E_LOCK_WAIT=1 queues
-    # instead of failing. In --host mode the lock is held on the remote via a long-lived ssh
-    # that dies with this process (see lib.sh:rig_lock_remote).
+    # Locked on the target before preflight reads the box; read-only modes share the lock (#430).
     local lock_suite="run.sh matrix" lock_shared=""
     if [ "$READINESS" = "1" ]; then
         lock_suite="run.sh --readiness" lock_shared="shared"

@@ -9748,6 +9748,7 @@
         "tests/integration/selftest/selftest-e2e-backup-reason.sh",
         "tests/integration/selftest/selftest-e2e-boundary.sh",
         "tests/integration/selftest/selftest-e2e-chain-keep.sh",
+        "tests/integration/selftest/selftest-e2e-cleanup-signals.sh",
         "tests/integration/selftest/selftest-e2e-env.sh",
         "tests/integration/selftest/selftest-e2e-forwarded-env.sh",
         "tests/integration/selftest/selftest-e2e-harness-args.sh",

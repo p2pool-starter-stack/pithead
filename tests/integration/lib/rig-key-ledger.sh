@@ -35,11 +35,9 @@
 #   installed AFTER                 -> ours replaces the holder cleanup and every run strands the
 #                                      breadcrumb, the display side of the shared-bench protocol.
 #
-# lib.sh predicted exactly this and prescribed the fix in its own words — fold the holder `rm -f`
-# into the body of whatever trap is added, rather than trapping twice. `rig_key_atexit` below is
-# that fold, and it is the ONLY copy of that removal outside lib.sh's own. Its ordering is asserted
-# at tier 1 by driving the real `rig_lock` against sandboxed paths, so if lib.sh's holder-path logic
-# ever changes, this copy reds rather than drifting quietly.
+# So `rig_key_atexit` below folds the holder removal into its own body, the only copy outside
+# lib.sh's own. Its ordering is asserted at tier 1 by driving the real `rig_lock` against sandboxed
+# paths, so if lib.sh's holder-path logic ever changes, this copy reds rather than drifting quietly.
 #
 # THE SAME HAZARD RUNS THE OTHER WAY, AND THAT IS #1404. Folding lib.sh's trap into ours handles the
 # trap that is already installed when we arm. It does nothing about a trap installed AFTER — that one
@@ -92,22 +90,10 @@ _RIG_KEY_FOREIGN=""
 # and every step is best-effort).
 rig_key_atexit() {
     rig_key_unwind
-    # The fold lib.sh:rig_lock's comment prescribes. Re-derived from the durable env/default rather
-    # than a local, exactly as the trap it replaces did, and best-effort in the same two steps: a
-    # holder marker we cannot remove must never be fatal. (#244/#249)
-    #
-    # KEPT rather than left to the capture below, which looks redundant and is not: if a foreign trap
-    # displaced rig_lock's BEFORE our first mark, the capture replays that foreign handler and the
-    # breadcrumb strands. Measured — deleting this reds the NESTED case in
-    # selftest-rig-key-ledger.sh, which exists to hold it here, and reds nothing else. (#1404)
+    # Also removed here because a foreign trap can displace rig_lock's before our first mark (#1404).
     local h="${PITHEAD_E2E_LOCK_FILE:-${HOME:-/tmp}/.pithead-e2e.lock}.holder"
     rm -f "$h" 2>/dev/null || sudo -n rm -f "$h" 2>/dev/null || true
-    # Whatever we displaced, in the order we displaced it (#1404) — and LAST (#1571). A captured
-    # handler that calls `exit` ends the shell from inside this trap, and bash does not re-enter an
-    # EXIT trap on an `exit` inside one, so anything sequenced after such a handler never runs at
-    # all. The first shape of this ran the capture first and asserted in a comment that the removal
-    # could not be skipped by it; it could, and that is #1571. Nothing wants the other order: the
-    # breadcrumb is display-only and no handler reads it.
+    # Last, because a captured handler that calls `exit` skips everything after it (#1571).
     [ -z "$_RIG_KEY_FOREIGN" ] || eval "$_RIG_KEY_FOREIGN"
 }
 
