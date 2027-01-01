@@ -29,11 +29,6 @@ hugepages_decision_pages() {
     fi
 }
 
-# Kernel boot params pithead appends to GRUB_CMDLINE_LINUX for RandomX: reserve 6 GiB of
-# 2 MiB HugePages and disable Transparent HugePages. NOTE the THP param is SINGULAR
-# (transparent_hugepage) — the plural form is an unrecognized param the kernel silently ignores,
-# so THP would never actually be disabled (#176). Kept as a function so it has one definition and
-# can be unit-tested for valid kernel param names.
 randomx_boot_params() {
     echo "hugepagesz=2M hugepages=$PITHEAD_HUGEPAGES transparent_hugepage=never"
 }

@@ -1064,8 +1064,12 @@ failure shows up there rather than as a Tor error. Same private-range requiremen
 **HugePages shows as disabled / low.**
 Persistent HugePages require a GRUB change and a **reboot**. Re-run `./pithead setup` (without
 `--skip-optimize`). Setup writes its own `/etc/default/grub.d/zz-pithead-hugepages.cfg`, preserves
-user drop-ins and console arguments, and verifies the generated kernel entries. If verification
+user drop-ins and console arguments, and verifies the generated kernel entries. The reservation
+goes in `GRUB_CMDLINE_LINUX_DEFAULT`, so recovery entries boot without it. If verification
 fails, check later GRUB drop-ins and the generated `/boot/grub/grub.cfg`, then re-run setup.
+To continue without the optimization, run setup with `--skip-optimize`, or remove the drop-in and
+run `sudo update-grub`. If a GRUB argument line cannot be parsed (an unbalanced quote), the drop-in
+changes nothing and setup reports the failure.
 Reboot only after verification succeeds; confirm `HugePages_Total` in `/proc/meminfo` afterwards.
 An unchanged setup with those flags already in the running kernel does not request another reboot.
 Setup automatically repairs its managed drop-in and recognizable legacy Pithead reservations.

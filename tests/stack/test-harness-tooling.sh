@@ -114,6 +114,21 @@ echo "== unit: no test or script requires a GitHub-only variable (#3442) =="
 assert_eq "no test or script needs RUNNER_* or GITHUB_* to be set" \
     "$(grep -rnE 'RUNNER_[A-Z_]+:[?]|GITHUB_[A-Z_]+:[?]' --include='*.sh' --include='*.py' "$ROOT/tests" "$ROOT/scripts")" ""
 
+echo "== unit: #4938 images drop developer files =="
+trim="$SANDBOX/trim"
+mkdir -p "$trim/rf"/{.github,docs,images,scripts,tests,tools,systemd,util}
+touch "$trim/rf"/{.gitignore,AGENTS.md,CHANGELOG.md,LICENSE,Makefile,README.md,VERSION,config.minimal.json,config.reference.json,package.json,package-lock.json,rigforge.sh}
+cmd=$(grep -o 'rm -rf /tmp/rigforge\.tar\.gz [^\\]*' "$ROOT/os/rootfs/Dockerfile" | sed "s|/tmp/rigforge.tar.gz|$trim/rf.tgz|; s|/opt/rigforge|$trim/rf|g")
+bash -c "$cmd"
+assert_eq "the appliance keeps only RigForge's runtime files and licence" "$(find "$trim/rf" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort | xargs)" \
+    "LICENSE VERSION config.minimal.json config.reference.json rigforge.sh systemd util"
+mkdir -p "$trim/app/mining_dashboard"/{sim,client/tari/proto,client/tari/generated}
+cmd=$(sed -n '/ AS production$/,$s/^RUN chmod 755 entrypoint\.sh healthcheck\.sh && //p' "$ROOT/dashboard/Dockerfile")
+(cd "$trim/app" && bash -c "$cmd")
+assert_eq "the dashboard image drops the simulator and the protos, keeping the generated stubs" \
+    "$(cd "$trim/app/mining_dashboard" && find . -type d | LC_ALL=C sort | xargs)" ". ./client ./client/tari ./client/tari/generated"
+unset trim cmd
+
 echo "== unit: #2879 rootfs dependency refresh =="
 dockerfile="$ROOT/os/rootfs/Dockerfile"
 tools="$ROOT/os/rootfs/tools"

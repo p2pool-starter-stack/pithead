@@ -308,6 +308,9 @@ assert_eq "non-root: an absent table still reads as not enforced (rc 1)" "$(er_r
 assert_contains "non-root: the read goes through sudo -n" "$(cat "$ER/sudo.log")" "-n nft list tables"
 assert_eq "non-root: a sudo refusal is unreadable (rc 3), never absent" "$(er_rc 1000 1)" "3"
 
+for eal_path in $(grep -oE '/[A-Za-z0-9./_-]+/(02f-host-egress-audit\.sh|egress-map\.tsv)' "$ROOT/os/overlay/pithead-egress-audit" | sort -u); do
+    assert_contains "the audit boot unit only names files the image installs (#4938)" "$(grep '^COPY ' "$ROOT/os/rootfs/Dockerfile")" " $eal_path"
+done
 EAL="$SANDBOX/egress-audit-boot"
 mkdir -p "$EAL/bin"
 printf '#!/usr/bin/env bash\nexec "$@"\n' >"$EAL/bin/sudo"
