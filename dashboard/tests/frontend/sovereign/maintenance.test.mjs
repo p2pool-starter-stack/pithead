@@ -191,7 +191,8 @@ test("the topology omits disabled Tari and keeps configuration separate from mea
   );
   const hosts = renderToString(html`<${Topology} state=${state} />`);
   assert.match(hosts, /fetches → the internet: Clearnet · updates — LEAK/);
-  assert.doesNotMatch(hosts, />Tor network</);
+  assert.doesNotMatch(hosts, /<button[^>]*>Tor network</);
+  assert.match(hosts, /<button[^>]*>the internet</);
   assert.doesNotMatch(hosts, /Tari explorer reference<\/li>/);
   assert.match(out, /not observed traffic or proof of reachability/);
 });
