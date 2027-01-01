@@ -313,6 +313,8 @@ if status_signal STATUS NEWNYM; then exit 1; fi
 source "$ROOT/lib/pithead/22a-config-document.sh"
 # shellcheck source=lib/pithead/49-control-request-loop.sh
 source "$ROOT/lib/pithead/49-control-request-loop.sh"
+# shellcheck source=lib/pithead/48b-control-power-verbs.sh
+source "$ROOT/lib/pithead/48b-control-power-verbs.sh"
 control_write_result() { printf '%s\n' "$3" >"$WORK/result"; }
 id=12345678-1234-4123-8123-123456789abc
 jq -n --arg id "$id" '{id:$id,action:"tor-newnym",actor:"tor-heal"}' >"$WORK/request.json"

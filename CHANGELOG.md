@@ -14,6 +14,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 ### Added
 
 - An on-box egress watchdog: every egress check compares the host audit table's `would_drop` counter with the previous check and records `clean`, `allowlisted`, `operator-choice`, `leaking` or `not-observed` in `egress-status.json`, with the rise and the time it was first seen. The host audit table counts the flows the egress map lists for the host and the clearnet paths the operator chose apart, so only traffic outside both reads `leaking`. `doctor` and `./pithead egress-status` show it, and a rise sends one `clearnet_exposed` alert, cleared once the counter stops rising for a check interval (#4385).
+- The host control channel has `power-reboot` and `power-shutdown` actions for an appliance. The host
+  checks the typed `REBOOT` or `SHUTDOWN` word, refuses during an OS update or its uncommitted-slot
+  window, stops the stack, then runs `systemctl reboot` or `poweroff` (#4084, host half of #4052).
 
 ### Changed
 
