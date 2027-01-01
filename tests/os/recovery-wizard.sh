@@ -8,14 +8,18 @@ _recovery_firstboot_session() { # sets the caller's jar
         [ -n "$found" ] || sleep 3
         tries=$((tries + 1))
     done
-    [ -n "$found" ] && _wait_setup_page 180 && jar=$(mktemp) &&
-        curl -fsSk -c "$jar" -d "token=$found" "https://$ip/auth" -o /dev/null && grep -q wizard_session "$jar"
+    [ -n "$found" ] && _wait_setup_page 180 && mkdir -p "$HOST_SCRATCH" && jar=$(mktemp "$HOST_SCRATCH/recovery-jar.XXXXXX") || return 1
+    curl -fsSk -c "$jar" -d "token=$found" "https://$ip/auth" -o /dev/null && grep -q wizard_session "$jar" || {
+        rm -f "$jar"
+        return 1
+    }
 }
 
 _recovery_wizard_restore() {
     local jar="$1" until=$((SECONDS + 900)) card="" code rc=1
     code=$(curl -sSk --max-time 120 -b "$jar" -F "archive=@$RECOVERY_ARCHIVE" -F "passphrase=$RECOVERY_PASS" \
         "https://$ip/submit-restore" -o /dev/null -w '%{http_code}')
+    [ "$code" = 200 ] || printf 'recovery restore upload: HTTP %s\n' "$code" >&2
     while [ "$code" = 200 ] && [ "$SECONDS" -lt "$until" ]; do
         card=$(curl -sSk --max-time 5 -b "$jar" "https://$ip/api/handoff") || card=""
         [[ "$card" != *'"password"'* ]] || break

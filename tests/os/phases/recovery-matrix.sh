@@ -28,7 +28,9 @@ _recovery_cli_restore() {
 
 _recovery_cell() {
     local operation="$1" route="$2" label="$1 -> $2" dirs="" dir before="" identity="" mark=0 after jar="" token="" failed=0
+    RECOVERY_STAGE="slot B and backup"
     _recovery_wait_slot B candidate "$RECOVERY_HEAD" && _recovery_backup || return 1
+    RECOVERY_STAGE="$operation and return to setup"
     if [ "$operation" = set-up-again ]; then
         # The edit makes a restore that changes nothing fail the fingerprint.
         _ssh 'cd /data/pithead && jq ".dashboard.energy.cost_per_kwh = 0.12345" config.json >config.json.matrix && cat config.json.matrix >config.json && rm config.json.matrix' &&
@@ -55,11 +57,13 @@ _recovery_cell() {
         fi
         [ "$route" != wizard-restore ] || _recovery_firstboot_session "$mark" || return 1
     fi
+    RECOVERY_STAGE="$route"
     case "$route" in
     wizard-setup) _wizard_provision_capture "$mark" ;;
     wizard-restore) _recovery_wizard_restore "$jar" ;;
     cli-restore) _recovery_cli_restore ;;
     esac || return 1
+    RECOVERY_STAGE="health, identity and extra reboot"
     if _reset_slot_good_stack && _recovery_dashboard_ready; then
         ok "$label: healthy stack and dashboard own the web ports"
     else
@@ -81,12 +85,15 @@ _recovery_cell() {
 }
 
 _recovery_cells() {
-    local cell
+    local cell RECOVERY_STAGE=""
+    it_skip_leg "config-reset -> Set up again" "resets erase saved settings; docs/appliance.md#set-up-again" by-design
+    it_skip_leg "factory-reset -> Set up again" "resets erase saved settings; docs/appliance.md#set-up-again" by-design
+    it_skip_leg "appliance -> DIY uninstall" "uninstall is the DIY removal path; docs/operations.md#what-uninstall-removes" by-design
     # shortcut: the first failed cell stops the matrix; continue once a fresh two-slot fixture can follow it.
-    for cell in config-reset:wizard-restore set-up-again:wizard-restore \
+    for cell in config-reset:wizard-restore config-reset:cli-restore set-up-again:wizard-restore \
         factory-reset:wizard-setup factory-reset:wizard-restore factory-reset:cli-restore; do
         _recovery_cell "${cell%:*}" "${cell#*:}" || {
-            bad "${cell%:*} -> ${cell#*:}: recovery matrix cell failed"
+            bad "${cell%:*} -> ${cell#*:}: recovery matrix cell failed at ${RECOVERY_STAGE:-unknown stage}"
             return 1
         }
     done
@@ -94,7 +101,7 @@ _recovery_cells() {
 
 _recovery_matrix() {
     local RECOVERY_ARCHIVE RECOVERY_IDENTITY status=0
-    RECOVERY_ARCHIVE=$(mktemp) || return 1
+    mkdir -p "$HOST_SCRATCH" && RECOVERY_ARCHIVE=$(mktemp "$HOST_SCRATCH/recovery-matrix.XXXXXX") || return 1
     _recovery_cells || status=1
     rm -f "$RECOVERY_ARCHIVE"
     return "$status"

@@ -7617,6 +7617,7 @@
             "restore",
             "scrub",
             "snapshot",
+            "stage",
             "started",
             "step",
             "unstrand",

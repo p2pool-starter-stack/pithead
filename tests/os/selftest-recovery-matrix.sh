@@ -8,7 +8,8 @@ echo "== destructive recovery matrix verdicts (#3404) =="
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 SERIAL="$scratch/serial" KEY="$scratch/key" ip=guest.invalid
-: >"$SERIAL"
+printf 'booted\n' >"$SERIAL"
+HOST_SCRATCH="$scratch/host"
 
 (
     printf '{"a":1}' >"$scratch/config.json"
@@ -23,20 +24,24 @@ SERIAL="$scratch/serial" KEY="$scratch/key" ip=guest.invalid
     if recovery_identity_matches "$original" "$(_recovery_fingerprint)"; then exit 1; fi
 )
 
-cells=' config-reset:wizard-restore set-up-again:wizard-restore factory-reset:wizard-setup factory-reset:wizard-restore factory-reset:cli-restore'
+cells=' config-reset:wizard-restore config-reset:cli-restore set-up-again:wizard-restore factory-reset:wizard-setup factory-reset:wizard-restore factory-reset:cli-restore'
 for broken in none $cells; do
     (
-        ran=""
-        bad() { :; }
+        ran="" skips=0 reason=""
+        bad() { reason=$1; }
+        it_skip_leg() { [ "$3" = by-design ] && [[ "$2" == *docs/*.md#* ]] && skips=$((skips + 1)); }
         _recovery_cell() {
-            ran="$ran $1:$2"
+            ran="$ran $1:$2" RECOVERY_STAGE=probe
+            [ -f "$RECOVERY_ARCHIVE" ] && [[ "$RECOVERY_ARCHIVE" == "$HOST_SCRATCH"/* ]] || return 1
+            printf '%s' "$RECOVERY_ARCHIVE" >"$scratch/archive-path"
             [ "$1:$2" != "$broken" ]
         }
         if _recovery_matrix; then
             [ "$broken:$ran" = "none:$cells" ]
         else
-            [ "${ran##* }" = "$broken" ]
-        fi
+            [ "${ran##* }" = "$broken" ] && [[ "$reason" == *"failed at probe" ]]
+        fi || exit 1
+        [ "$skips" = 3 ] && [ ! -e "$(cat "$scratch/archive-path")" ]
     )
 done
 
@@ -55,7 +60,7 @@ done
 
 for cell in $cells; do
     operation=${cell%:*} route=${cell#*:}
-    for fault in none backup edit setup-again reset page census census-after erased session recover health restored preserved reboot fallback; do
+    for fault in none backup edit setup-again reset page census census-after erased session recover health dashboard restored preserved reboot fallback; do
         case "$operation:$fault" in
         set-up-again:reset | set-up-again:page | set-up-again:census* | set-up-again:erased | set-up-again:session | set-up-again:preserved) continue ;;
         config-reset:edit | factory-reset:edit | *reset:setup-again | config-reset:erased | factory-reset:preserved) continue ;;
@@ -91,14 +96,14 @@ for cell in $cells; do
             _reboot_wait() { [ "$1" = "cd /data/pithead && ./pithead $operation -y" ] && [ "$fault" != reset ]; }
             _wait_setup_page() { [ "$fault" != page ]; }
             _recovery_firstboot_session() {
-                [ "$fault" != session ] || return 1
+                [ "$fault" != session ] && [ "$1" = "$(wc -c <"$SERIAL")" ] || return 1
                 jar=session
             }
-            _wizard_provision_capture() { recovered=wizard-setup && [ "$fault" != recover ]; }
+            _wizard_provision_capture() { recovered=wizard-setup && [ "$1" = "$(wc -c <"$SERIAL")" ] && [ "$fault" != recover ]; }
             _recovery_wizard_restore() { [ "$1" = session ] && recovered=wizard-restore && [ "$fault" != recover ]; }
             _recovery_cli_restore() { recovered=cli-restore && [ "$fault" != recover ]; }
             _reset_slot_good_stack() { [ "$fault" != health ]; }
-            _recovery_dashboard_ready() { :; }
+            _recovery_dashboard_ready() { [ "$fault" != dashboard ]; }
             _recovery_fingerprint() { if [ "$fault" = restored ]; then printf changed; else printf same; fi; }
             recovery_identity_matches() { [ "$1" = "$2" ]; }
             _recovery_preserved() { [ "$fault" != preserved ]; }
@@ -106,7 +111,7 @@ for cell in $cells; do
             _recovery_fallback_intact() { [ "$fault" != fallback ]; }
             if _recovery_cell "$operation" "$route"; then
                 [ "$fault:$failures:$recovered" = "none:0:$route" ] &&
-                    [ "$operation" != set-up-again ] || grep -q 0.12345 "$scratch/config.json"
+                    { [ "$operation" != set-up-again ] || grep -q 0.12345 "$scratch/config.json"; }
             elif [ "$fault" = none ]; then
                 exit 1
             fi
@@ -129,8 +134,12 @@ for fault in none stale-token page auth cookie; do
             [ "$fault" = cookie ] || printf wizard_session >"$3"
         }
         jar=""
-        if _recovery_firstboot_session "$mark"; then [ "$fault" = none ]; else [ "$fault" != none ]; fi
-        rm -f "$jar"
+        HOST_SCRATCH="$scratch/jar-$fault"
+        if _recovery_firstboot_session "$mark"; then
+            [ "$fault" = none ] && [[ "$jar" == "$HOST_SCRATCH"/* ]]
+        else
+            [ "$fault" != none ] && [ -z "$(ls "$HOST_SCRATCH" 2>/dev/null)" ]
+        fi
     )
 done
 
@@ -139,8 +148,9 @@ for fault in none submit no-card ack; do
         RECOVERY_ARCHIVE="$scratch/archive" SECONDS=0
         sleep() { SECONDS=$((SECONDS + $1)); }
         curl() {
+            [[ "$*" == *"-b $scratch/jar "* ]] || return 127
             case "$*" in
-            */submit-restore*) if [ "$fault" = submit ]; then printf 400; else printf 200; fi ;;
+            *"passphrase=$RECOVERY_PASS"*/submit-restore*) if [ "$fault" = submit ]; then printf 400; else printf 200; fi ;;
             */api/handoff*) if [ "$fault" = no-card ]; then printf '{}'; else printf '{"password":"x"}'; fi ;;
             */handoff-ack*) [ "$fault" != ack ] ;;
             *) return 127 ;;
