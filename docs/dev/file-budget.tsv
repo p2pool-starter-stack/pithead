@@ -99,4 +99,5 @@ tests/stack/test-cli.sh	410
 tests/stack/test-config.sh	705
 tests/stack/test-monero-tari.sh	545
 tests/stack/test-rig-worker.sh	616
+tests/stack/run.sh	402
 tests/stack/test-tor-network.sh	776

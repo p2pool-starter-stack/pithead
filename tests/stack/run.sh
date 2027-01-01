@@ -107,6 +107,8 @@ if in_block 2; then
     _d0=$((PASS + FAIL)) && source "$HERE/test-connection-announce.sh" && domain_ran test-connection-announce.sh "$_d0" "$?" || domain_ran test-connection-announce.sh "$_d0" "$?"
     # shellcheck source=tests/stack/control/test-control-status-vocabulary.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-status-vocabulary.sh" && domain_ran test-control-status-vocabulary.sh "$_d0" "$?" || domain_ran test-control-status-vocabulary.sh "$_d0" "$?"
+    # shellcheck source=tests/stack/control/test-control-worker-update.sh disable=SC2015
+    _d0=$((PASS + FAIL)) && source "$HERE/control/test-control-worker-update.sh" && domain_ran test-control-worker-update.sh "$_d0" "$?" || domain_ran test-control-worker-update.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-monero-tari.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-monero-tari.sh" && domain_ran test-monero-tari.sh "$_d0" "$?" || domain_ran test-monero-tari.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-sync-gate-rearm.sh disable=SC2015

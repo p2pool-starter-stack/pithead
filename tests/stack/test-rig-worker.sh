@@ -266,10 +266,8 @@ wu_case "$w1" "{\"id\":\"$w1\",\"action\":\"worker-upgrade\",\"actor\":\"admin\"
 wu_case "$w2" "{\"id\":\"$w2\",\"action\":\"worker-upgrade\",\"actor\":\"admin\",\"worker\":\"rig1\",\"version\":\"1.11.2\"}" "upgrade: bare (non-tag) version rejected" "version"
 wu_case "$w3" "{\"id\":\"$w3\",\"action\":\"worker-upgrade\",\"actor\":\"admin\",\"worker\":\"ghost\",\"version\":\"v1.11.2\"}" "upgrade: unknown/hostless worker rejected" "no configured host"
 wu_case "$w4" "{\"id\":\"$w4\",\"action\":\"worker-upgrade\",\"actor\":\"admin\",\"worker\":\"rig2\",\"version\":\"v1.11.2\"}" "upgrade: worker without a token rejected (bearer-mandatory)" "no token"
-# Per-drain budget: exactly one upgrade dials per drain; over-budget rejects BEFORE the tag lookup
-# (a "already in this cycle" rejection also proves rig resolution succeeded pre-dial).
 printf '{"id":"%s","action":"worker-upgrade","actor":"admin","worker":"rig1","version":"v1.11.2"}\n' "$w5" >"$WU/req.json"
-CONTROL_WU_BUDGET=0 PITHEAD_CONFIG_FILE="$WU/config.json" run_sourced_e "$SANDBOX" control_process_request "$WU/req.json" "$WU" >/dev/null 2>&1
+PITHEAD_VERSION=9.9.9 CONTROL_WU_BUDGET=0 PITHEAD_CONFIG_FILE="$WU/config.json" run_sourced_e "$SANDBOX" control_process_request "$WU/req.json" "$WU" >/dev/null 2>&1
 assert_contains "upgrade over the per-drain budget is rejected (no dial)" \
     "$(jq -r '.error // ""' "$WU/results/$w5.json")" "already in this cycle"
 if grep -q 'tok-rig1' "$WU/audit/control.log" "$WU"/results/*.json 2>/dev/null; then
@@ -292,25 +290,14 @@ chmod +x "$WUT/bin/curl"
 touch "$WUT/staged/.rigforge-latest-stamp"
 w6="ffffffff-6666-4666-9666-666666666666"
 printf '{"id":"%s","action":"worker-upgrade","actor":"admin","worker":"rig1","version":"v1.11.2"}\n' "$w6" >"$WUT/req.json"
-PATH="$WUT/bin:$PATH" CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$WUT/config.json" \
+PATH="$WUT/bin:$PATH" PITHEAD_VERSION=9.9.9 CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$WUT/config.json" \
     run_sourced_e "$SANDBOX" control_process_request "$WUT/req.json" "$WUT" >/dev/null 2>&1
 assert_contains "upgrade inside the 10-min lookup window (no cached tag) is rejected" \
     "$(jq -r '.error // ""' "$WUT/results/$w6.json")" "retry in a few minutes"
 assert_eq "the throttled upgrade made NO network dial" "$(cat "$WUT/dials.log" 2>/dev/null)" ""
-wua="a0a0a0a0-a0a0-4a0a-8a0a-a0a0a0a0a0a0"
-printf '{"id":"%s","action":"worker-upgrade","actor":"admin","worker":"rig1","version":"v1.11.2","appliance":true}\n' "$wua" >"$WUT/appliance.json"
-PATH="$WUT/bin:$PATH" CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$WUT/config.json" \
-    run_sourced_e "$SANDBOX" control_process_request "$WUT/appliance.json" "$WUT" >/dev/null 2>&1
-assert_contains "upgrade of an appliance rig is rejected with the OS-image message" \
-    "$(jq -r '.error // ""' "$WUT/results/$wua.json")" "OS image"
-assert_eq "the appliance rejection makes no network dial" "$(cat "$WUT/dials.log" 2>/dev/null)" ""
 
 echo "== control channel: worker upgrade drives the rig to each terminal (#597) =="
-# A stub curl stands in for the rig's control API (and would catch any unexpected GitHub dial: the
-# tag is pre-cached, so the only allowed URLs are the rig's /upgrade and /status). One sandbox per
-# scenario; the stub's /status behaviour is parameterized via WU_STATUS_BODY, and the stale-terminal
-# case serves a PREVIOUS change's terminal first to prove change_id matching.
-wu_accept_case() { # <uuid> <status-body-json> <label> <expected-status>
+wu_accept_case() {
     local dir="$SANDBOX/ctrl597-$1"
     mkdir -p "$dir/staged" "$dir/results" "$dir/audit" "$dir/bin"
     cp "$WU/config.json" "$dir/config.json"
@@ -327,29 +314,26 @@ while [ \$# -gt 0 ]; do
     esac
 done
 case "\$url" in
-*/upgrade) printf '{"change_id":"chg-9"}' >"\$out"; printf '202' ;;
-*/status) printf '%s' '$2' >"\$out"; printf '200' ;;
+*/update) printf '{"change_id":"abcdef0123456789"}' >"\$out"; printf '202' ;;
+*/update/status) printf '%s' '$2' >"\$out"; printf '200' ;;
 *) printf '000' ;;
 esac
 exit 0
 EOF
     chmod +x "$dir/bin/curl"
-    printf '{"id":"%s","action":"worker-upgrade","actor":"admin","worker":"rig1","version":"v9.9.9"}\n' "$1" >"$dir/req.json"
-    PATH="$dir/bin:$PATH" CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$dir/config.json" \
+    printf '{"id":"%s","action":"worker-upgrade","actor":"admin","worker":"rig1","version":"v9.9.9"%s}\n' "$1" "${5:-}" >"$dir/req.json"
+    PATH="$dir/bin:$PATH" PITHEAD_VERSION=9.9.9 CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$dir/config.json" \
         run_sourced_e "$SANDBOX" control_process_request "$dir/req.json" "$dir" >/dev/null 2>&1
     assert_eq "$3" "$(jq -r '.status' "$dir/results/$1.json" 2>/dev/null)" "$4"
     WU_LAST_DIR="$dir"
 }
 w7="12121212-1212-4212-9212-121212121212"
-wu_accept_case "$w7" '{"change_id":"chg-9","status":"applied"}' \
+wu_accept_case "$w7" '{"change_id":"abcdef0123456789","status":"applied"}' \
     "upgrade accept path reaches a terminal 'applied'" "applied"
 assert_eq "applied result records the rig's change_id" \
-    "$(jq -r '.change_id' "$WU_LAST_DIR/results/$w7.json" 2>/dev/null)" "chg-9"
+    "$(jq -r '.change_id' "$WU_LAST_DIR/results/$w7.json" 2>/dev/null)" "abcdef0123456789"
 assert_eq "applied result records the host-derived version" \
     "$(jq -r '.version' "$WU_LAST_DIR/results/$w7.json" 2>/dev/null)" "v9.9.9"
-# #690: every runner dial (the rig POST + each /status poll) carries a response-size cap so a
-# hostile rig can't stream an unbounded body into disk/memory. Proves the flag is wired, not curl's
-# own enforcement (that needs a real curl against an oversized server — an e2e concern).
 assert_contains "worker-upgrade rig dials carry a --max-filesize cap (#690)" \
     "$(cat "$WU_LAST_DIR/dials.log" 2>/dev/null)" "--max-filesize"
 assert_not_contains "worker-upgrade keeps the control token out of curl argv" \
@@ -358,30 +342,34 @@ assert_contains "worker-upgrade gives curl its bearer through stdin config" \
     "$(grep '^CONFIG=' "$WU_LAST_DIR/dials.log")" "Authorization: Bearer tok-rig1"
 assert_contains "upgrade applied is audited" \
     "$(cat "$WU_LAST_DIR/audit/control.log")" '"action":"worker-upgrade","status":"applied"'
+assert_contains "the /update body carries the host-derived tag" \
+    "$(cat "$WU_LAST_DIR/dials.log" 2>/dev/null)" '"tag":"v9.9.9"'
+assert_contains "the /update body carries the coordinator version as ceiling" \
+    "$(cat "$WU_LAST_DIR/dials.log" 2>/dev/null)" '"coordinator_version":"9.9.9"'
+wua="a0a0a0a0-a0a0-4a0a-8a0a-a0a0a0a0a0a0"
+wu_accept_case "$wua" '{"change_id":"abcdef0123456789","status":"applied"}' \
+    "an appliance rig is upgraded via /update, not rejected pre-dial" "applied" ',"appliance":true'
+assert_contains "the appliance upgrade dials /update" \
+    "$(cat "$WU_LAST_DIR/dials.log" 2>/dev/null)" "/update"
 w8="23232323-2323-4232-9232-232323232323"
-wu_accept_case "$w8" '{"change_id":"chg-9","status":"rolled_back","reason":"miner did not return live"}' \
+wu_accept_case "$w8" '{"change_id":"abcdef0123456789","status":"rolled_back","reason":"miner did not return live"}' \
     "upgrade rollback surfaces as rolled_back" "rolled_back"
 assert_eq "rolled_back result carries the rig's reason" \
     "$(jq -r '.reason' "$WU_LAST_DIR/results/$w8.json" 2>/dev/null)" "miner did not return live"
 w9="34343434-3434-4234-9234-343434343434"
-wu_accept_case "$w9" '{"change_id":"chg-9","status":"failed","reason":"throttled: retry after the window"}' \
+wu_accept_case "$w9" '{"change_id":"abcdef0123456789","status":"failed","reason":"throttled: retry after the window"}' \
     "legacy rig (pre-v1.12.0) throttle refusal (failed+text) still maps to retry-later" "throttled"
-# First-class terminals since rigforge#320 (v1.12.0): noop (already on the target) and throttled
-# land their real status on the first poll — neither burns the poll cap into a vague "accepted".
 w17="bcbcbcbc-bcbc-42bc-92bc-bcbcbcbcbcbc"
-wu_accept_case "$w17" '{"change_id":"chg-9","status":"noop","reason":"already on v9.9.9 — nothing to upgrade"}' \
+wu_accept_case "$w17" '{"change_id":"abcdef0123456789","status":"noop","reason":"already on v9.9.9 — nothing to upgrade"}' \
     "a rig already on the target lands first-class 'noop', not the poll-cap fallback" "noop"
 assert_contains "the noop result carries the rig's already-on-target reason" \
     "$(jq -r '.reason' "$WU_LAST_DIR/results/$w17.json" 2>/dev/null)" "already on v9.9.9"
 w18="cdcdcdcd-cdcd-42cd-92cd-cdcdcdcdcdcd"
-wu_accept_case "$w18" '{"change_id":"chg-9","status":"throttled","reason":"throttled — too soon since the last upgrade attempt"}' \
+wu_accept_case "$w18" '{"change_id":"abcdef0123456789","status":"throttled","reason":"throttled — too soon since the last upgrade attempt"}' \
     "a first-class 'throttled' terminal lands as retry-later on the first poll" "throttled"
-# A genuine failure that merely MENTIONS the throttle must stay a fault (rigforge#321's
-# fail-closed refusal): only the legacy leading-"throttled" free text remaps to retry-later.
 w19="dededede-dede-42de-92de-dededededede"
-wu_accept_case "$w19" '{"change_id":"chg-9","status":"failed","reason":"throttle state unavailable under /var/lib/rigforge — refused (fail-closed)"}' \
+wu_accept_case "$w19" '{"change_id":"abcdef0123456789","status":"failed","reason":"throttle state unavailable under /var/lib/rigforge — refused (fail-closed)"}' \
     "a broken-rig failure mentioning the throttle stays 'failed', never calmed" "failed"
-# An unreachable rig fails cleanly (nothing changed, rig keeps its version).
 unreach_dir="$SANDBOX/ctrl597-unreach"
 mkdir -p "$unreach_dir/staged" "$unreach_dir/results" "$unreach_dir/audit" "$unreach_dir/bin"
 cp "$WU/config.json" "$unreach_dir/config.json"
@@ -390,7 +378,7 @@ printf '#!/usr/bin/env bash\nexit 7\n' >"$unreach_dir/bin/curl"
 chmod +x "$unreach_dir/bin/curl"
 w12="67676767-6767-4267-9267-676767676767"
 printf '{"id":"%s","action":"worker-upgrade","actor":"admin","worker":"rig1","version":"v9.9.9"}\n' "$w12" >"$unreach_dir/req.json"
-PATH="$unreach_dir/bin:$PATH" CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$unreach_dir/config.json" \
+PATH="$unreach_dir/bin:$PATH" PITHEAD_VERSION=9.9.9 CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$unreach_dir/config.json" \
     run_sourced_e "$SANDBOX" control_process_request "$unreach_dir/req.json" "$unreach_dir" >/dev/null 2>&1
 assert_contains "an unreachable rig fails cleanly (nothing changed)" \
     "$(jq -r '.status + "|" + (.error // "")' "$unreach_dir/results/$w12.json")" "failed|could not reach worker"
@@ -401,7 +389,7 @@ cp "$WU/config.json" "$wa_dir/config.json"
 printf '%s' "v9.9.9" >"$wa_dir/staged/.rigforge-latest-tag"
 w10="45454545-4545-4245-9245-454545454545"
 printf '{"id":"%s","action":"worker-upgrade","actor":"admin","worker":"rig1","version":"v1.0.0"}\n' "$w10" >"$wa_dir/req.json"
-CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$wa_dir/config.json" \
+PITHEAD_VERSION=9.9.9 CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$wa_dir/config.json" \
     run_sourced_e "$SANDBOX" control_process_request "$wa_dir/req.json" "$wa_dir" >/dev/null 2>&1
 assert_contains "a non-latest proposal is refused against the host-derived tag" \
     "$(jq -r '.error // ""' "$wa_dir/results/$w10.json")" "not the latest published RigForge release"
@@ -419,11 +407,11 @@ while [ \$# -gt 0 ]; do
     esac
 done
 case "\$url" in
-*/upgrade) printf '{"change_id":"chg-9"}' >"\$out"; printf '202' ;;
-*/status)
+*/update) printf '{"change_id":"abcdef0123456789"}' >"\$out"; printf '202' ;;
+*/update/status)
     if [ -f "$stale_dir/.polled" ]; then
         touch "$stale_dir/.matched"
-        printf '{"change_id":"chg-9","status":"applied"}' >"\$out"
+        printf '{"change_id":"abcdef0123456789","status":"applied"}' >"\$out"
     else
         touch "$stale_dir/.polled"
         printf '{"change_id":"chg-OLD","status":"applied"}' >"\$out"
@@ -440,11 +428,11 @@ printf '{"id":"%s","action":"worker-upgrade","actor":"admin","worker":"rig1","ve
 (
     export PATH="$stale_dir/bin:$PATH"
     hash -r
-    CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$stale_dir/config.json" \
+    PITHEAD_VERSION=9.9.9 CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$stale_dir/config.json" \
         run_sourced_e "$SANDBOX" control_process_request "$stale_dir/req.json" "$stale_dir" >/dev/null 2>&1
 )
 assert_eq "a stale terminal for a PREVIOUS change_id is ignored; ours lands" \
-    "$(jq -r '.status + "|" + .change_id' "$stale_dir/results/$w11.json" 2>/dev/null)" "applied|chg-9"
+    "$(jq -r '.status + "|" + .change_id' "$stale_dir/results/$w11.json" 2>/dev/null)" "applied|abcdef0123456789"
 assert_eq "the stale terminal was polled past, not accepted" "$([ -f "$stale_dir/.matched" ] && echo yes)" "yes"
 to_dir="$SANDBOX/ctrl597-timeout"
 mkdir -p "$to_dir/staged" "$to_dir/results" "$to_dir/audit" "$to_dir/bin"
@@ -460,8 +448,8 @@ while [ $# -gt 0 ]; do
     esac
 done
 case "$url" in
-*/upgrade) printf '{"change_id":"chg-9"}' >"$out"; printf '202' ;;
-*/status) printf '{"change_id":"chg-OLD","status":"applied"}' >"$out"; printf '200' ;;
+*/update) printf '{"change_id":"abcdef0123456789"}' >"$out"; printf '202' ;;
+*/update/status) printf '{"change_id":"chg-OLD","status":"applied"}' >"$out"; printf '200' ;;
 *) printf '000' ;;
 esac
 exit 0
@@ -469,10 +457,10 @@ EOF
 chmod +x "$to_dir/bin/curl"
 w13="78787878-7878-4278-9278-787878787878"
 printf '{"id":"%s","action":"worker-upgrade","actor":"admin","worker":"rig1","version":"v9.9.9"}\n' "$w13" >"$to_dir/req.json"
-PATH="$to_dir/bin:$PATH" CONTROL_WU_BUDGET=1 CONTROL_WU_POLL_CAP=1 PITHEAD_CONFIG_FILE="$to_dir/config.json" \
+PATH="$to_dir/bin:$PATH" PITHEAD_VERSION=9.9.9 CONTROL_WU_BUDGET=1 CONTROL_WU_POLL_CAP=1 PITHEAD_CONFIG_FILE="$to_dir/config.json" \
     run_sourced_e "$SANDBOX" control_process_request "$to_dir/req.json" "$to_dir" >/dev/null 2>&1
 assert_eq "hitting the poll cap lands 'accepted' (queued on the rig), not a failure" \
-    "$(jq -r '.status + "|" + .change_id' "$to_dir/results/$w13.json" 2>/dev/null)" "accepted|chg-9"
+    "$(jq -r '.status + "|" + .change_id' "$to_dir/results/$w13.json" 2>/dev/null)" "accepted|abcdef0123456789"
 assert_contains "the timed-out result says the upgrade is still running" \
     "$(jq -r '.note // ""' "$to_dir/results/$w13.json" 2>/dev/null)" "still running on the rig"
 assert_contains "the poll-cap timeout is audited as accepted" \
@@ -493,8 +481,8 @@ while [ $# -gt 0 ]; do
 done
 case "$url" in
 */releases/latest) printf '{"tag_name":"v9.9.9"}\n200' ;;
-*/upgrade) cat >/dev/null; printf '{"change_id":"chg-9"}' >"$out"; printf '202' ;;
-*/status) cat >/dev/null; printf '{"change_id":"chg-9","status":"applied"}' >"$out"; printf '200' ;;
+*/update) cat >/dev/null; printf '{"change_id":"abcdef0123456789"}' >"$out"; printf '202' ;;
+*/update/status) cat >/dev/null; printf '{"change_id":"abcdef0123456789","status":"applied"}' >"$out"; printf '200' ;;
 *) printf '000' ;;
 esac
 exit 0
@@ -506,7 +494,7 @@ printf '{"id":"%s","action":"worker-upgrade","actor":"admin","worker":"rig1","ve
 (
     export PATH="$gh_dir/bin:$PATH"
     hash -r
-    CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$gh_dir/config.json" \
+    PITHEAD_VERSION=9.9.9 CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$gh_dir/config.json" \
         run_sourced_e "$SANDBOX" control_process_request "$gh_dir/req.json" "$gh_dir" >/dev/null 2>&1
 )
 assert_eq "a fresh derive parses tag_name and drives the upgrade to applied" \
@@ -520,7 +508,7 @@ printf '#!/usr/bin/env bash\nexit 7\n' >"$ghfail_dir/bin/curl"
 chmod +x "$ghfail_dir/bin/curl"
 w15="9a9a9a9a-9a9a-429a-929a-9a9a9a9a9a9a"
 printf '{"id":"%s","action":"worker-upgrade","actor":"admin","worker":"rig1","version":"v9.9.9"}\n' "$w15" >"$ghfail_dir/req.json"
-PATH="$ghfail_dir/bin:$PATH" CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$ghfail_dir/config.json" \
+PATH="$ghfail_dir/bin:$PATH" PITHEAD_VERSION=9.9.9 CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$ghfail_dir/config.json" \
     run_sourced_e "$SANDBOX" control_process_request "$ghfail_dir/req.json" "$ghfail_dir" >/dev/null 2>&1
 assert_contains "an unreachable GitHub release API refuses fail-closed" \
     "$(jq -r '.status + "|" + (.error // "")' "$ghfail_dir/results/$w15.json")" \
@@ -537,7 +525,7 @@ EOF
 chmod +x "$ghjunk_dir/bin/curl"
 w16="abababab-abab-42ab-92ab-abababababab"
 printf '{"id":"%s","action":"worker-upgrade","actor":"admin","worker":"rig1","version":"v9.9.9"}\n' "$w16" >"$ghjunk_dir/req.json"
-PATH="$ghjunk_dir/bin:$PATH" CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$ghjunk_dir/config.json" \
+PATH="$ghjunk_dir/bin:$PATH" PITHEAD_VERSION=9.9.9 CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$ghjunk_dir/config.json" \
     run_sourced_e "$SANDBOX" control_process_request "$ghjunk_dir/req.json" "$ghjunk_dir" >/dev/null 2>&1
 assert_contains "a release API response with no usable tag refuses fail-closed" \
     "$(jq -r '.status + "|" + (.error // "")' "$ghjunk_dir/results/$w16.json")" \
@@ -562,7 +550,7 @@ while [ \$# -gt 0 ]; do
     esac
 done
 case "\$url" in
-*/upgrade) printf '{"error":"$wu_long_err"}' >"\$out"; printf '403' ;;
+*/update) printf '{"error":"$wu_long_err"}' >"\$out"; printf '400' ;;
 *) printf '000' ;;
 esac
 exit 0
@@ -570,10 +558,10 @@ EOF
 chmod +x "$refuse_dir/bin/curl"
 w17="bcbcbcbc-bcbc-42bc-92bc-bcbcbcbcbcbc"
 printf '{"id":"%s","action":"worker-upgrade","actor":"admin","worker":"rig1","version":"v9.9.9"}\n' "$w17" >"$refuse_dir/req.json"
-PATH="$refuse_dir/bin:$PATH" CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$refuse_dir/config.json" \
+PATH="$refuse_dir/bin:$PATH" PITHEAD_VERSION=9.9.9 CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$refuse_dir/config.json" \
     run_sourced_e "$SANDBOX" control_process_request "$refuse_dir/req.json" "$refuse_dir" >/dev/null 2>&1
 assert_contains "a rig non-202 (incl. an old-rig < v1.11.2 refusal) is surfaced as rejected" \
     "$(jq -r '.status + "|" + (.error // "")' "$refuse_dir/results/$w17.json")" \
-    "rejected|worker 'rig1' refused the upgrade (HTTP 403): AAAA"
+    "rejected|worker 'rig1' refused the upgrade (HTTP 400): AAAA"
 assert_not_contains "the rig's error text is truncated at 500 chars" \
     "$(jq -r '.error // ""' "$refuse_dir/results/$w17.json")" "OVERFLOW-TAIL"
