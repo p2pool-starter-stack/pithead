@@ -97,6 +97,15 @@ export function edgePath(e, a, b) {
   return `M${s.x},${s.y} L${t.x},${t.y}`;
 }
 
+export const edgeNote = (e) =>
+  e.leak
+    ? " — LEAK"
+    : e.blocked_by_firewall
+      ? " — firewall-blocked"
+      : e.from.startsWith("host-") && e.chosen_clearnet
+        ? " — allowlisted host traffic"
+        : "";
+
 export class StackTopology extends Component {
   constructor(props) {
     super(props);
@@ -184,18 +193,8 @@ export class StackTopology extends Component {
     const key = e.leak ? "clearnet" : e.route;
     const color = ROUTE_COLOR[key] || ROUTE_COLOR.local;
     const dash = e.kind === "internal" ? "3 3" : e.blocked_by_firewall ? "2 3" : null;
-    // Marching ants (dashboard.css .topo-edge-ants) mark active Tor, clearnet, incoming, LAN and
-    // unverified links against the static grey local/inactive edges. Skipped whenever a dash
-    // pattern is already spoken for (internal mesh,
-    // firewall-blocked) so it can't collide.
     const ants = !dash && key !== "local" && key !== "inactive";
-    const note = e.leak
-      ? " — LEAK"
-      : e.blocked_by_firewall
-        ? " — firewall-blocked"
-        : e.from.startsWith("host-") && e.chosen_clearnet
-          ? " — allowlisted host traffic"
-          : "";
+    const note = edgeNote(e);
     const from = byId[e.from]?.label || e.from;
     const to = byId[e.to]?.label || e.to;
     const tip = `${from} → ${to}: ${e.label} · ${ROUTE_NAME[key] || key}${note}`;

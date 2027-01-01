@@ -48,9 +48,10 @@ machine checks, with the report time. Waiting means the request may be queued or
 
 **Prepare support bundle** collects the same redacted zip as the [log export](#service-diagnostics),
 for the last 72 hours or as far back as the logs reach. The download button stays disabled until you confirm that
-you will check it for identifiers: IP addresses and hostnames can remain. The preview offers no
-per-service log buttons and no service restart controls. Both actions need the settings editor; without
-it, use `./pithead doctor` and `./pithead support-bundle` on the host.
+you will check it for identifiers: Tari addresses, secrets in other formats, IP addresses and hostnames
+can remain. The preview offers no per-service log buttons and no service restart controls. The bundle
+works whatever `dashboard.control.enabled` says. The health check needs the settings editor; without
+it, use `./pithead doctor` on the host.
 
 The server health card reads [`host_resources`](#host-resources-for-maintenance): each reading shows
 its unit and age, or why it is unavailable, and the disk outlook is labelled an estimate. Server uptime

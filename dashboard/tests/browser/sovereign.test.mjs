@@ -240,7 +240,7 @@ test("polling failure and expired session keep the snapshot and retry recovers",
   await expect(page.getByRole("heading", { name: "Machines", exact: true })).toBeVisible();
 });
 
-test("read-only maintenance keeps health information without enabling host actions", async ({
+test("read-only maintenance keeps health and bundle export without running checks", async ({
   page,
   ui,
 }) => {
@@ -248,7 +248,7 @@ test("read-only maintenance keeps health information without enabling host actio
   await ui.openPreview("?page=overview&advanced=maintenance");
   await expect(page.getByRole("heading", { name: "Server health", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Run health check" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Prepare support bundle" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Prepare support bundle" })).toBeEnabled();
 });
 
 for (const [query, pageName, section] of [

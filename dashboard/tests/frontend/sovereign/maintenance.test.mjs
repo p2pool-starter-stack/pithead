@@ -27,7 +27,7 @@ function host(t, ...results) {
 test("read-only maintenance points at the CLI and offers no service or power controls", () => {
   const out = renderToString(html`<${Maintenance} state=${{ control_enabled: false }} />`);
   assert.match(out, /pithead doctor/);
-  assert.match(out, /pithead support-bundle/);
+  assert.match(out, /support bundle works either way/);
   assert.doesNotMatch(out, /Show recent log|Restart|Reboot|Power off/);
 });
 
@@ -68,11 +68,19 @@ test("a queued or running request stays uncertain after the polling wait expires
   assert.match(instance.state.healthError, /may still be queued or running/);
 });
 
+test("the support bundle stays available with the control channel off", async (t) => {
+  const { instance, calls } = host(t, { status: "applied", archive: "a.zip" });
+  instance.props.state.control_enabled = false;
+  await instance.prepare();
+  assert.ok(calls[0].endsWith("/api/control/support-bundle"));
+  assert.equal(instance.state.bundle.archive, "a.zip");
+});
+
 test("the host support bundle downloads only after the identifier review", async (t) => {
   const { instance, calls } = host(t, { status: "applied", archive: "pithead-support.zip" });
   await instance.prepare();
   assert.ok(calls[0].endsWith("/api/control/support-bundle"));
-  assert.match(view(instance), /IP addresses, hostnames and other identifiers can remain/);
+  assert.match(view(instance), /Tari addresses, secrets written in other formats, IP addresses and hostnames can remain/);
   const before = calls.length;
   await instance.download();
   assert.equal(calls.length, before);
@@ -105,14 +113,13 @@ test("a new collection clears the earlier review and a refused one exports nothi
   assert.match(view(instance), /less than a minute ago/);
 });
 
-test("read-only and in-flight maintenance submit nothing", async (t) => {
+test("read-only maintenance runs no health check and in-flight maintenance submits nothing", async (t) => {
   const { instance, calls } = host(t, {});
   instance.state.bundle = { id: "report" };
   instance.state.reviewed = true;
   instance.props.state.control_enabled = false;
   await instance.runHealth();
-  await instance.prepare();
-  await instance.download();
+  assert.equal(calls.length, 0);
   instance.props.state.control_enabled = true;
   instance.state.waiting = "health";
   await instance.runHealth();
@@ -177,6 +184,14 @@ test("the topology omits disabled Tari and keeps configuration separate from mea
   const out = renderToString(html`<${Topology} state=${state} />`);
   assert.doesNotMatch(out, /Tari node|gRPC ·/);
   assert.match(out, /P2Pool → Monero: LAN · RPC/);
+  state.topology.nodes.push({ id: "internet", label: "Tor network" }, { id: "host-updates", label: "fetches" });
+  state.topology.edges.push(
+    { from: "host-updates", to: "internet", route: "clearnet", leak: true, label: "updates" },
+    { from: "p2pool", to: "internet", route: "inactive", label: "Tari explorer reference" },
+  );
+  const hosts = renderToString(html`<${Topology} state=${state} />`);
+  assert.match(hosts, /fetches → the internet: Clearnet · updates — LEAK/);
+  assert.doesNotMatch(hosts, /Tari explorer reference<\/li>/);
   assert.match(out, /not observed traffic or proof of reachability/);
 });
 
@@ -185,8 +200,20 @@ test("Inspect carries node, network and pool statistics beside the topology", ()
   state.overview = { ...state.overview, tari_enabled: true };
   state.tari = { active: false, status: "Synced", height: "42" };
   const out = renderToString(html`<${OverviewAdvanced} section="inspect" state=${state} />`);
-  for (const text of [state.monero.health.status, state.pool.peers, state.pool.pplns_win, state.network.reward])
+  for (const text of [state.monero.health.status, state.pool.pplns_win])
     assert.ok(out.includes(String(text)), String(text));
   assert.match(out, /Tari · Synced · height 42/);
   assert.match(out, /Snapshot time/);
+  state.sync.monero = { state: "loading", percent: 0 };
+  state.pool = { ...state.pool, peers: "0 / 0", uptime: "0m 0s", miners: 0, hr: "0 H/s" };
+  state.network = { height: 0, diff: "0.00 G", reward: "0.0000 XMR" };
+  state.tari.height = "0";
+  const empty = renderToString(html`<${OverviewAdvanced} section="inspect" state=${state} />`);
+  assert.doesNotMatch(empty, /0 \/ 0|0m 0s|0\.0000 XMR|0\.00 G|0 H\/s|sync · 0%|height 0/);
+  state.sync.monero = { state: "syncing", percent: 40 };
+  state.pool = { ...state.pool, peers: "8 / 2", uptime: "5m 0s", miners: 3, hr: "9 MH/s" };
+  state.network = { height: 7, diff: "1.00 G", reward: "0.6000 XMR" };
+  const full = renderToString(html`<${OverviewAdvanced} section="inspect" state=${state} />`);
+  for (const text of ["40%", "8 / 2", "5m 0s", "9 MH/s", "1.00 G", "0.6000 XMR"])
+    assert.ok(full.includes(text), text);
 });
