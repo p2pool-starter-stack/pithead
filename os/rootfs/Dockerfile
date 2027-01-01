@@ -103,7 +103,6 @@ COPY build/tari-wallet/ /opt/pithead/build/tari-wallet/
 COPY build/socket-proxy/ /opt/pithead/build/socket-proxy/
 RUN chmod +x /opt/pithead/pithead
 
-# The appliance's compose provider and cosign are built from source to avoid their release binaries' stdlib CVEs.
 COPY --from=gobuild /out/docker-compose /out/cosign /usr/local/bin/
 RUN chmod +x /usr/local/bin/docker-compose /usr/local/bin/cosign \
     && touch /etc/containers/nodocker

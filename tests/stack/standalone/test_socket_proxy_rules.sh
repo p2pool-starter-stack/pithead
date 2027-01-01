@@ -7,7 +7,6 @@ if ! docker info >/dev/null 2>&1; then
     exit
 fi
 echo "== the socket proxies accept only what the shipped rules allow =="
-# Without interpolation, so variables other services require need no fixture values.
 CONFIG=$(docker compose -f "$ROOT/docker-compose.yml" config --no-interpolate --format json)
 IMAGE=${SOCKET_PROXY_IMAGE:-$(jq -r '.services["docker-proxy"].image' <<<"$CONFIG")}
 NAME="socket-proxy-rules-$$"
@@ -17,7 +16,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The fake daemon answers 200 to everything, so any 403 is the proxy's own refusal.
 # shellcheck disable=SC2016
 docker run -d --name "$NAME-fake" --user 0 -v "$NAME:/fake" --entrypoint sh "$IMAGE" -c 'printf "%s\n" \
     defaults " mode http" " timeout connect 5s" " timeout client 5s" " timeout server 5s" \
@@ -28,7 +26,7 @@ for _ in {1..30}; do
     sleep 1
 done
 
-start_proxy() { # <compose service>
+start_proxy() {
     local args=() line
     while IFS= read -r line; do args+=("$line"); done < <(jq -r --arg s "$1" --arg v "$NAME" '.services[$s] |
         (.environment[]? | "-e", .),
@@ -45,14 +43,14 @@ start_proxy() { # <compose service>
     docker run -d --name "$NAME-$1" -p "$publish" "${args[@]}" "$IMAGE" >/dev/null
 }
 
-status() { # <method> <path>
+status() {
     local how=(-X "$1")
     [ "$1" != HEAD ] || how=(--head)
     curl -s --path-as-is --max-time 5 -o /dev/null -w '%{http_code}' "${how[@]}" "$BASE$2" || true
 }
 
 fails=0 rows=0
-check() { # <expected status> <method> <path>
+check() {
     local got
     got=$(status "$2" "$3")
     rows=$((rows + 1))
@@ -92,7 +90,6 @@ for SERVICE in docker-proxy docker-control; do
         for path in "${libpod[@]}" /images/json /images/create /volumes /volumes/create /secrets /secrets/create; do
             check 403 "$method" "$path"
         done
-        # CONTAINERS=1 lets the read-only proxy forward any GET under /containers.
         case "$SERVICE $method" in "docker-proxy GET" | "docker-proxy HEAD") continue ;; esac
         for path in /containers/create /containers/p2pool/kill /containers/p2pool/exec /exec/abc/start; do
             check 403 "$method" "$path"

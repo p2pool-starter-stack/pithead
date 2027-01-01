@@ -283,8 +283,7 @@ if [ -f ./pithead ] && [ -d dashboard/mining_dashboard ]; then
     chk "shipped config reference matches" 'cmp -s "$ROOT/opt/pithead/config.reference.json" ./config.reference.json'
     chk "shipped socket proxy rules are the tree's, readable by any user" 'cmp -s "$ROOT/opt/pithead/build/socket-proxy/haproxy.cfg.template" build/socket-proxy/haproxy.cfg.template && [ -n "$(find "$ROOT/opt/pithead/build/socket-proxy/haproxy.cfg.template" -perm -004)" ]'
 
-    # The wizard lives inside a container archive, so it is unpacked to be compared.
-    # shellcheck disable=SC2034  # read inside chk's eval'd comparison
+    # shellcheck disable=SC2034
     WIZ_ARCHIVE=$(ls "$ROOT"/opt/pithead/images/*.tar.gz 2>/dev/null | head -1)
     chk "the baked wizard image contains the tree's wizard server" \
         'wizard_server_matches "$WIZ_ARCHIVE" dashboard/mining_dashboard/wizard/server.py'

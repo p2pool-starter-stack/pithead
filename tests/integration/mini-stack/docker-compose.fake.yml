@@ -239,7 +239,6 @@ services:
       - "/var/run/docker.sock:/var/run/docker.sock:ro"
       - "../../../build/socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro"
 
-  # Write proxy scoped to start/stop only — mirrors the production docker-control.
   docker-control:
     image: tecnativa/docker-socket-proxy:3.4
     container_name: itest-docker-control

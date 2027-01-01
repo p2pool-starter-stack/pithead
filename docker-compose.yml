@@ -888,7 +888,6 @@ services:
     environment:
       - CONTAINERS=1
       - LOGS=1
-    # Off mining_net so a compromised mining container cannot read another's secrets through inspect (#345).
     ports:
       - "127.0.0.1:12375:2375"
     networks:
@@ -926,7 +925,6 @@ services:
       - POST=1
       - ALLOW_START=1
       - ALLOW_STOP=1
-    # Off mining_net so a compromised mining container cannot start or stop the stack (#345).
     ports:
       - "127.0.0.1:12376:2375"
     networks:

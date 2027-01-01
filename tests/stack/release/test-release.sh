@@ -189,7 +189,6 @@ assert_contains "bundle names the required-file copy failure" "$bundle_copy_fail
     tar tzf "$WORKDIR/pithead.tar.gz" 2>/dev/null
 ) >"$SANDBOX/bundle.list" 2>/dev/null
 grep -q '^pithead/config.minimal.json$' "$SANDBOX/bundle.list" && ok "bundle ships config.minimal.json (basic quick-start config)" || bad "bundle ships config.minimal.json" "absent from the bundle"
-# The upgrade gate refuses a candidate archive that lacks this file.
 grep -q '^pithead/PITHEAD_COMMIT$' "$SANDBOX/bundle.list" && ok "bundle ships PITHEAD_COMMIT (the --image-upgrade provenance anchor)" || bad "bundle ships PITHEAD_COMMIT" "absent from the bundle"
 assert_eq "bundle ships the socket proxy rules and their license" \
     "$(grep -c '^pithead/build/socket-proxy/\(haproxy.cfg.template\|LICENSE\)$' "$SANDBOX/bundle.list")" "2"
