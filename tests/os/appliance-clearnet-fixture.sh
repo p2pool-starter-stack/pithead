@@ -121,14 +121,14 @@ _clearnet_diag_self_test() (
         printf '  • %s\n' "$(describe_change PROXY_AUTH_TOKEN "old$canary" "new$canary" | cut -f2-)"
         printf '  • %s\n' "$(describe_change XMRIG_API_AUTH "old$canary" "new$canary" | cut -f2-)"
         printf '  • %s\n' "$(describe_change HOST_IP old.example.test new.example.test | cut -f2-)"
-        printf 'WALLET_RPC_PASSWORD=%s\n' "$canary"
+        printf 'WALLET_RPC_PASSWORD=%s\nWALLET_RPC_PASSWORD: %s\n' "$canary" "$canary"
         printf "Using dashboard hostname 'dash.example.test' from /etc/config.json.\n"
         return 7
     }
     _clearnet_apply_once
     case "$CLEARNET_FIXTURE_DIAG" in *"$canary"*) f=$((f + 1)) ;; esac
     case "$CLEARNET_FIXTURE_DIAG" in *example.test*) f=$((f + 1)) ;; esac
-    case "$CLEARNET_FIXTURE_DIAG" in *'exit=7'*PROXY_AUTH_TOKEN*XMRIG_API_AUTH*WALLET_RPC_PASSWORD*) ;; *) f=$((f + 1)) ;; esac
+    case "$CLEARNET_FIXTURE_DIAG" in *'exit=7'*'Proxy control API token'*'Worker API auth'*WALLET_RPC_PASSWORD*) ;; *) f=$((f + 1)) ;; esac
     [ "$f" -eq 0 ]
 )
 
