@@ -72,7 +72,7 @@ def progress_counters(state):
     )
 
 
-def wait_mining(start, timeout, phase, allow_reset=False):
+def wait_mining(start, timeout, phase, allow_reset=False, watch=(0, 1, 2)):
     base = progress_counters(start)
     began = time.monotonic()
     deadline = began + timeout
@@ -116,21 +116,24 @@ def wait_mining(start, timeout, phase, allow_reset=False):
                 new if new is not None and (old is None or new < old) else old
                 for old, new in zip(base, counters, strict=True)
             )
-        if workers > 0 and any(
-            old is not None and new is not None and new > old
-            for old, new in zip(base, counters, strict=True)
-        ):
+        rose = tuple(
+            i
+            for i in watch
+            if base[i] is not None and counters[i] is not None and counters[i] > base[i]
+        )
+        if workers > 0 and rose:
             print(
                 f"{phase}: workers={workers}, hashes={base[0]}->{hashes}, "
                 f"stratum_shares={base[1]}->{counters[1]}, proxy_accepted={base[2]}->{counters[2]}",
                 flush=True,
             )
-            return state
+            return state, rose
         time.sleep(3)
     raise AssertionError(
         f"mining did not progress {phase}: initial_hashes={base[0]}, "
         f"workers={state.get('proxy_workers', 0)}, "
-        f"hashes={state.get('stratum', {}).get('total_hashes', 0)}"
+        f"hashes={state.get('stratum', {}).get('total_hashes', 0)}, "
+        f"shares={progress_counters(state)[1]}, accepted={progress_counters(state)[2]}"
     )
 
 
@@ -157,11 +160,11 @@ config = {key: value for key, value in config.items() if not key.startswith("_")
 if config.get("p2pool", {}).get("stratum_port", 3333) == port:
     raise AssertionError("occupied test port must differ from the current stratum port")
 config.setdefault("p2pool", {}).update(stratum_port=port, stratum_bind="0.0.0.0")
-start = wait_mining(request("state"), 180, "before occupied-port preview", allow_reset=True)
+start, rose = wait_mining(request("state"), 180, "before occupied-port preview", allow_reset=True)
 preview = settled("preview", {"config": config}, None)
 if preview.get("status") != "rejected":
     raise AssertionError("occupied stratum port preview was not rejected")
 if "already in use" not in preview.get("log", ""):
     raise AssertionError("refusal did not identify occupied port")
-wait_mining(start, 300, "after occupied-port refusal")
+wait_mining(start, 300, "after occupied-port refusal", watch=rose)
 print("occupied stratum preview refused; mining continues")

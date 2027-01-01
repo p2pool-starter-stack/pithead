@@ -262,6 +262,23 @@ class OccupiedStratumProofTest(unittest.TestCase):
                 self.assertEqual(previews, [2])
                 self.assertIn("mining continues", output)
 
+    def test_a_lagging_counter_catching_up_does_not_pass_as_progress(self):
+        for first, second in (
+            (("stratum", "total_shares"), ("stratum", "total_hashes")),
+            (("stratum", "total_shares"), ("proxy_summary", "accepted")),
+        ):
+            with self.subTest(second[1]):
+                samples = []
+                for counts in ((12, 12), (13, 12), (13, 13)):
+                    sample = {"proxy_workers": 1, "stratum": {"total_hashes": 100}}
+                    for (section, key), count in zip((first, second), counts, strict=True):
+                        sample.setdefault(section, {})[key] = count
+                    samples.append(sample)
+                error, previews, _ = self.exercise(samples)
+                self.assertEqual(previews, [2])
+                self.assertIn("after occupied-port refusal", error)
+                self.assertIn("shares=13", error)
+
     def test_post_preview_stall_fails_with_observed_counters(self):
         error, previews, _ = self.exercise([(1, 100), (1, 102), (1, 102)])
         self.assertEqual(previews, [2])
