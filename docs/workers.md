@@ -531,6 +531,8 @@ reported as done. Each outcome is also recorded in the rig's change history, and
 webhook or ntfy) summary is sent when the run settles. It names each rig that did not finish cleanly
 with its outcome only: the rig's own reason text stays in the change history and is never sent to a sink.
 It goes to every enabled sink, with no per-event toggle, so it is silent only when notifications are off.
+The dashboard also refreshes the telemetry of each `applied` or `accepted` rig in the background, one
+rig at a time; neither the summary nor the next run waits for that refresh.
 
 The runner handles one request at a time, so a run holds it for up to about two minutes per rig,
 and one run takes at most 20 rigs. Rigs beyond that report `not_started`; start another run for
@@ -578,7 +580,8 @@ derived thing on the appliance. The worker appears in the dashboard's Workers Al
 miner's own API is enabled on loopback port 8081 with a token pithead mints and keeps, and the
 dashboard probes it there; the proxy reports the miner from the Docker bridge gateway, so that
 row is matched by the miner's name and gateway source, shown as "this machine", and never
-adopted. If the API does not answer, the row says "api unreachable". Apply
+adopted. A `local_miner` field in a rig's API reply is ignored: only that name-and-gateway
+match marks a row as this machine. If the API does not answer, the row says "api unreachable". Apply
 starts or stops the built-in miner without rebooting, even when this is the only setting changed.
 `up` also converges the built-in miner after starting the stack, including after a shell restore
 following config-reset and reboot. Boot-owned startup defers miner setup until after the A/B

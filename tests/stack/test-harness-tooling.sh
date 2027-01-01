@@ -244,6 +244,8 @@ bash "$ROOT/tests/os/selftest-restore-p2pool-startup.sh" >/dev/null 2>&1
 assert_rc "restore startup rejects P2Pool crashes across its bounded window" "$?" "0"
 env -u TMPDIR -u RUNNER_TEMP bash "$ROOT/tests/os/selftest-tor-heal.sh" >/dev/null
 assert_rc "Tor heal guest and offline-image harness controls pass" "$?" "0"
+env -u TMPDIR -u RUNNER_TEMP bash "$ROOT/tests/os/selftest-tor-heal-saturated.sh" >/dev/null
+assert_rc "saturated-history Tor heal guest harness controls pass" "$?" "0"
 bash "$ROOT/tests/os/appliance-hostname-leg.sh" --self-test >/dev/null 2>&1
 assert_rc "#1966 appliance hostname verdict self-test passes" "$?" "0"
 bash "$ROOT/tests/os/appliance-diagnostics-leg.sh" --self-test >/dev/null 2>&1

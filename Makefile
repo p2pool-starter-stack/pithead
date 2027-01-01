@@ -118,7 +118,7 @@ test-bridge-awk: pithead
 test-fakes: ## Fake-daemon contract test — real dashboard clients vs controllable fakes (no docker)
 	uv run --locked --project dashboard --extra test python -m pytest tests/integration/fakes -q
 
-test-mini-stack: pithead ## Fake-daemon docker mini-stack end-to-end (needs docker; CI)
+test-mini-stack: pithead ## Fake-daemon docker mini-stack end-to-end (needs docker and passwordless sudo; CI)
 	bash tests/integration/mini-stack/run-mini-stack.sh
 	bash tests/integration/mini-stack/test-boot-health-proxy.sh
 

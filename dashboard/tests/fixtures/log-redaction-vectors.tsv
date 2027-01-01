@@ -12,3 +12,38 @@ two-adjacent-addresses	4SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS
 plain-line	tor: Bootstrapped 100% (done): Done	tor: Bootstrapped 100% (done): Done
 gap-tari-address-in-body	payout to tari-address-in-body-text-is-a-documented-gap-0000000000000000000000000000000000000000000000	payout to tari-address-in-body-text-is-a-documented-gap-0000000000000000000000000000000000000000000000
 gap-ip-address-in-body	peer 203.0.113.9:18080 connected	peer 203.0.113.9:18080 connected
+env-credential-suffix	MINOTARI_WALLET_VIEW_PRIVATE_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef	MINOTARI_WALLET_VIEW_PRIVATE_KEY=[redacted]
+env-non-credential-suffix	MINOTARI_NETWORK=mainnet	MINOTARI_NETWORK=mainnet
+env-credential-in-json	{"msg":"MONERO_RPC_PASSWORD=hunter2"}	{"msg":"MONERO_RPC_PASSWORD=[redacted]"}
+env-credential-tokens-list	WORKER_API_TOKENS=tokOne,tokTwo	WORKER_API_TOKENS=[redacted]
+env-wallet-address	MONERO_WALLET_ADDRESS=4SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS	MONERO_WALLET_ADDRESS=[redacted]
+env-spend-key	MINOTARI_WALLET_SPEND_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef	MINOTARI_WALLET_SPEND_KEY=[redacted]
+env-wallet-password	MINOTARI_WALLET_PASSWORD=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef	MINOTARI_WALLET_PASSWORD=[redacted]
+env-export-token	export WEBHOOK_TOKEN=s3cr3tT0kenValue	export WEBHOOK_TOKEN=[redacted]
+env-bare-key	KEY=s3cr3tKeyValue	KEY=[redacted]
+env-after-non-word-character	(DB_PASSWORD=s3cr3tPw)	(DB_PASSWORD=[redacted]
+env-tokens-json-value	WORKER_API_TOKENS={"rig1":{"host":"rig1","port":8080,"token":"s3cr3tWorkerTok"}}	WORKER_API_TOKENS=[redacted]
+env-two-webhook-urls	NOTIFY_WEBHOOK_URLS=https://a.example.com/h?t=firsttoken https://b.example.com/h?t=secondtoken	NOTIFY_WEBHOOK_URLS=[redacted]
+env-utc-survives	TZ=UTC	TZ=UTC
+env-word-without-equals-survives	enter the SSH KEY for rig1	enter the SSH KEY for rig1
+json-start-quoted-value-tail	"x" A_KEY="hunter2" tail	"x" A_KEY=[redacted]
+json-start-podman-argv	{ argv[]=podman run -e A_KEY="hunter2 x" img ; }	{ argv[]=podman run -e A_KEY=[redacted]
+json-then-quoted-value	[{"a":"x"}] A_KEY="hunter2"	[{"a":"x"}] A_KEY=[redacted]
+not-json-space-in-quotes	"x" A_KEY=" hunter2"	"x" A_KEY=[redacted]
+not-json-colon-in-quotes	{ x } KEY=":hunter2"	{ x } KEY=[redacted]
+not-json-comma-in-quotes	{ argv[]=podman run -e A_KEY=",hunter2" img ; }	{ argv[]=podman run -e A_KEY=[redacted]
+not-json-quote-in-value	{"a":"b"} KEY=hun" ter2	{"a":"b"} KEY=[redacted]
+not-json-bracket-in-quotes	{"a":"b"} KEY="]hunter2"	{"a":"b"} KEY=[redacted]
+not-json-brace-in-quotes	"x" A_KEY="}hunter2"	"x" A_KEY=[redacted]
+tokenizes-but-quote-ends-early	"run -e A_KEY=" 123456" img"	"run -e A_KEY=[redacted]
+json-list-entry	["KEY=hunter2"]	["KEY=[redacted]"]
+text-before-json	svc: {"a":1} KEY=hunter2"x	svc: {"a":1} KEY=[redacted]
+log-level-in-brackets	[info] KEY=hunter2"x	[info] KEY=[redacted]
+json-keeps-later-fields	{"warn":"missing /srv/SOURCE=hunter2","ok":true}	{"warn":"missing /srv/SOURCE=[redacted]","ok":true}
+json-escaped-quote-in-value	["PATH=/bin","KEY=hunter2 \"x","ok"]	["PATH=/bin","KEY=[redacted]","ok"]
+json-two-pairs	{"env":["A_KEY=hunter2","B=1","C_TOKEN=hunter2"],"ok":true}	{"env":["A_KEY=[redacted]","B=1","C_TOKEN=[redacted]"],"ok":true}
+json-object-in-list	[{"a":"KEY=hunter2"},"ok"]	[{"a":"KEY=[redacted]"},"ok"]
+json-nested-list	[["KEY=hunter2"],"ok"]	[["KEY=[redacted]"],"ok"]
+json-number-first	[1,"KEY=hunter2","ok"]	[1,"KEY=[redacted]","ok"]
+json-literals-and-exponent	[true,null,-1.5e+3,"KEY=hunter2","ok"]	[true,null,-1.5e+3,"KEY=[redacted]","ok"]
+json-line-of-a-pretty-report	      "message": "set KEY=\"hunter2two\""	      "message": "set KEY=[redacted]"

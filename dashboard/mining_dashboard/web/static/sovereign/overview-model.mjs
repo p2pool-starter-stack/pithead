@@ -57,7 +57,7 @@ export function attention(state) {
       });
   for (const chain of ["monero", ...(state.overview?.tari_enabled ? ["tari"] : [])]) {
     const sync = state.sync?.[chain];
-    if (sync && sync.state !== "done")
+    if (sync && !["done", "unavailable"].includes(sync.state))
       add(
         "node",
         `${chain === "monero" ? "Monero" : "Tari"} is not synced. Check node progress.`,
