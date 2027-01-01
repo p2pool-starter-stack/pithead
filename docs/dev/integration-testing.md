@@ -398,7 +398,11 @@ earned: an in-progress state before Tari has read `done` in this run, or any oth
 check.
 
 For `targeted` and `matrix`, it does the following and reverses it on exit (even on failure / Ctrl-C,
-via an `EXIT` trap):
+via an `EXIT` trap). A SIGTERM sent to the launcher after preflight waits for its foreground command
+(including the deploy's `pithead upgrade`) to end, then exits 143 without starting another phase.
+Only `EXIT` runs restoration, and TERM is ignored during that unwind. This ordering holds only while
+the job runner keeps the launcher, its foreground command and its log pipe alive; SIGKILL cannot
+provide it.
 
 1. Dedicated checkout. Provisions `/srv/code/pithead-e2e` (clone-once, then `git fetch`) and checks
    out `<branch>` there. The checkout is disposable, so provisioning forces a pristine tree
