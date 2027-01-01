@@ -18,7 +18,7 @@ printf '{"id":"%s","action":"worker-upgrade","actor":"admin","worker":"rig1","ve
 PATH="$ceiling_dir/bin:$PATH" PITHEAD_VERSION=1.20.0 CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$ceiling_dir/config.json" \
     run_sourced_e "$SANDBOX" control_process_request "$ceiling_dir/req.json" "$ceiling_dir" >/dev/null 2>&1
 assert_contains "a target above the coordinator version is refused before dialing" \
-    "$(jq -r '.status + "|" + (.error // "")' "$ceiling_dir/results/$wc1.json")" "rejected|above the coordinator's own version v1.20.0"
+    "$(jq -r '.status + "|" + (.error // "")' "$ceiling_dir/results/$wc1.json")" "rejected|requested version v9.9.9 is above the coordinator's own version v1.20.0"
 assert_eq "the above-ceiling refusal made NO network dial" "$(cat "$ceiling_dir/dials.log" 2>/dev/null)" ""
 wu_absent_case() {
     local dir="$SANDBOX/ctrl5134-absent-$1"
@@ -44,14 +44,14 @@ CURLSTUB
     printf '{"id":"%s","action":"worker-upgrade","actor":"admin","worker":"rig1","version":"v9.9.9"}\n' "$1" >"$dir/req.json"
     PATH="$dir/bin:$PATH" PITHEAD_VERSION=9.9.9 CONTROL_WU_BUDGET=1 PITHEAD_CONFIG_FILE="$dir/config.json" \
         run_sourced_e "$SANDBOX" control_process_request "$dir/req.json" "$dir" >/dev/null 2>&1
-    assert_eq "$3: status is updater_absent, not failed/rejected" \
-        "$(jq -r '.status' "$dir/results/$1.json" 2>/dev/null)" "updater_absent"
+    assert_eq "$3: status is updater-absent, not failed/rejected" \
+        "$(jq -r '.status' "$dir/results/$1.json" 2>/dev/null)" "updater-absent"
     assert_contains "$3: advises re-flash or Keep-everything" \
         "$(jq -r '.error // ""' "$dir/results/$1.json" 2>/dev/null)" "re-flash"
     assert_contains "$3: names Keep-everything" \
         "$(jq -r '.error // ""' "$dir/results/$1.json" 2>/dev/null)" "Keep-everything"
-    assert_contains "$3: audited as updater_absent" \
-        "$(cat "$dir/audit/control.log")" '"action":"worker-upgrade","status":"updater_absent"'
+    assert_contains "$3: audited as updater-absent" \
+        "$(cat "$dir/audit/control.log")" '"action":"worker-upgrade","status":"updater-absent"'
 }
 wa404="f404f404-4044-44f4-94f4-f404f4044044"
 wu_absent_case "$wa404" 404 "a 404 on /update"

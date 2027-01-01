@@ -40,7 +40,7 @@ STUB
 chmod +x "$DI/bin/curl"
 di_run() {
     printf '%s\n' "$1" >"$DI/req.json"
-    PATH="$DI/bin:$PATH" PITHEAD_CONFIG_FILE="$DI/config.json" \
+    PATH="$DI/bin:$PATH" PITHEAD_VERSION=9.9.9 PITHEAD_CONFIG_FILE="$DI/config.json" \
         run_sourced_e "$SANDBOX" control_process_request "$DI/req.json" "$DI" >/dev/null 2>&1
 }
 di_err() { jq -r '.error // ""' "$DI/results/$1.json"; }

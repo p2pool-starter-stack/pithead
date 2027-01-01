@@ -210,8 +210,8 @@ control_worker_upgrade() {
         control_audit "$auditf" "$id" "$actor" "worker-upgrade" "failed"
     }
     _wu_absent() {
-        control_write_result "$results" "$id" "$(jq -n --arg w "$worker" --arg v "$tag" --arg c "$1" '{status:"updater_absent",worker:$w,version:$v,error:("worker \($w) does not answer the update route (HTTP \($c)) — its updater is absent; re-flash the rig, or keep the current image with Keep-everything, and retry after the updater is back."),ts:(now|floor)}')"
-        control_audit "$auditf" "$id" "$actor" "worker-upgrade" "updater_absent"
+        control_write_result "$results" "$id" "$(jq -n --arg w "$worker" --arg v "$tag" --arg c "$1" '{status:"updater-absent",worker:$w,version:$v,error:("worker \($w) does not answer the update route (HTTP \($c)) — its updater is absent; re-flash the rig, or keep the current image with Keep-everything, and retry after the updater is back."),ts:(now|floor)}')"
+        control_audit "$auditf" "$id" "$actor" "worker-upgrade" "updater-absent"
     }
     local worker proposed
     worker=$(jq -r '.worker // ""' "$file")
