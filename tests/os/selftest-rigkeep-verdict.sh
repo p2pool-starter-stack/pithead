@@ -53,6 +53,8 @@ for invalid in '' 'null' '{}' 'not-json' '['; do
     reject_case "$before" "$invalid" "malformed after: $invalid"
 done
 reject_case "$before" "$(jq -c '.miner_token = "0123456789abcdef0123456789abcdef0123456789" ' <<<"$after")" miner-token-diverges
+reject_case "$(jq -c '.containers = "unreadable"' <<<"$before")" "$after" container-inventory-unreadable-before
+reject_case "$before" "$(jq -c '.containers = "unreadable"' <<<"$after")" container-inventory-unreadable-after
 pass_case "$(jq -c '.rig_id = "" | .rig_json_id = ""' <<<"$before")" "$after" rig-id-minted-when-absent
 pass_case "$(jq -c 'del(.rig_id) | del(.rig_json_id)' <<<"$before")" "$after" rig-id-minted-when-field-absent
 reject_case "$before" "$(jq -c '.rig_id = ""' <<<"$after")" rig-id-lost

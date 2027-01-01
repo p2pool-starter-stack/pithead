@@ -26,13 +26,22 @@ _rigkeep_verdict() {
 _rigkeep_snapshot() {
     _ssh 'set -e
         rig=$(cat /data/pithead/rig.json)
+        if ids=$(podman ps -aq 2>/dev/null); then containers=$(printf "%s" "$ids" | wc -w | tr -d " "); else containers=unreadable; fi
         jq -nc --arg role "$(cat /data/pithead/machine-role)" \
             --arg tok "$(jq -r ".ACCESS_TOKEN // \"\"" /data/rigforge/config.json)" \
             --arg marker "$(cat /etc/pithead-test-marker 2>/dev/null)" \
             --arg rig_id "$(jq -r ".rig_id // \"\"" /data/rigforge/config.json 2>/dev/null)" \
-            --arg containers "$(podman ps -aq | wc -l | tr -d " ")" \
+            --arg containers "$containers" \
             --argjson rig "$rig" \
             "{role:\$role,worker:\$rig.worker,pool:\$rig.pool,access_token:(\$rig.access_token // \"\"),miner_token:\$tok,rig_id:\$rig_id,rig_json_id:(\$rig.rig_id // \"\"),marker:\$marker,containers:\$containers}"' 2>/dev/null
+}
+_rigkeep_mining_row() {
+    if rig_share_hashrate_wait "$1"; then
+        ok "$2"
+    else
+        bad "$3"
+        return 1
+    fi
 }
 _rigkeep_commit_wait() {
     local n=0 genv=""
@@ -86,11 +95,7 @@ _rigkeep_adopt() {
         return 1
     }
     rig_card="$new_card"
-    _rig_mining_up 36 || {
-        bad "M13: the installed rig never resumed mining at the coordinator (#3995)"
-        return 1
-    }
-    ok "M13: the installed rig mines at the coordinator (#3995)"
+    _rigkeep_mining_row 360 "M13: the installed rig mines at a nonzero hashrate at the coordinator (#3995)" "M13: the installed rig never resumed mining at the coordinator (#3995)" || return 1
     rig_adopt_leg || {
         bad "M13: dashboard adoption did not complete before the reinstall (#3995)"
         return 1
@@ -98,8 +103,30 @@ _rigkeep_adopt() {
     adopted=1
 }
 _rigkeep_teardown() {
-    _rig_share_coord_teardown "${VM}-coord" "${DISK%.img}-coord.img" "${SERIAL%.log}-coord.log"
-    rm -f /srv/code/bench-vm/pithead-target.img
+    local target_disk="$1" rc=0 listed=""
+    local coord_vm="${VM}-coord" coord_disk="${DISK%.img}-coord.img" coord_serial="${SERIAL%.log}-coord.log"
+    _rig_share_coord_teardown "$coord_vm" "$coord_disk" "$coord_serial"
+    if ! listed=$(virsh list --all --name 2>/dev/null); then
+        bad "M13 cleanup: libvirt could not list the guests after the rigkeep phase (#3995)"
+        rc=1
+    elif printf '%s\n' "$listed" | grep -Fxq -- "$coord_vm"; then
+        bad "M13 cleanup: the coordinator guest is still defined after the rigkeep phase (#3995)"
+        rc=1
+    fi
+    [ ! -e "$coord_disk" ] || {
+        bad "M13 cleanup: the coordinator disk survived the rigkeep phase (#3995)"
+        rc=1
+    }
+    [ ! -e "$coord_serial" ] || {
+        bad "M13 cleanup: the coordinator console capture survived the rigkeep phase (#3995)"
+        rc=1
+    }
+    rm -f "$target_disk"
+    [ ! -e "$target_disk" ] || {
+        bad "M13 cleanup: the target disk survived the rigkeep phase (#3995)"
+        rc=1
+    }
+    return "$rc"
 }
 _rigkeep_run() {
     local img target_disk="/srv/code/bench-vm/pithead-target.img"
@@ -108,20 +135,26 @@ _rigkeep_run() {
     local th="${PITHEAD_OS_TARI_NODE_HOST:-}" grpc="${PITHEAD_OS_TARI_GRPC_PORT:-}"
     # shellcheck disable=SC2034
     local coord_ip="" coord_user="" coord_pass="" rig_card="" adopted=0
-    local before="" after="" marker="" genv="" img2="" token="" tries=0 jar="" scode="" hcode="" label=""
+    local before="" after="" marker="" genv="" img2="" token="" tries=0 jar="" scode="" hcode="" label="" mining=0 fail_before=$FAIL
 
     _phase_install_rig || return 1
 
     if [ -z "$mh" ] || [ -z "$rpc" ] || [ -z "$zmq" ]; then
         it_skip_leg "M13 adoption before and after the Keep-everything reinstall (#3995)" \
             "no reserved remote Monero node for this bench — set PITHEAD_OS_MONERO_NODE_HOST, PITHEAD_OS_MONERO_RPC_PORT and PITHEAD_OS_MONERO_ZMQ_PORT to run it" missing
+        it_skip_leg "M13 live hashrate before and after the Keep-everything reinstall (#3995)" \
+            "without a coordinator the rig's pool is its own sshd, which hands out no work, so the hashrate stays at zero — set PITHEAD_OS_MONERO_NODE_HOST, PITHEAD_OS_MONERO_RPC_PORT and PITHEAD_OS_MONERO_ZMQ_PORT to measure it" missing
     else
         _rigkeep_adopt || return 1
+        mining=1
     fi
 
+    if [ "$mining" = 1 ]; then
+        _rigkeep_mining_row 360 "M13: the installed rig mines at a nonzero hashrate before the reinstall (#3995)" "M13: the installed rig is not mining at a nonzero hashrate before the reinstall (#3995)" || return 1
+    fi
     before=$(_rigkeep_snapshot)
-    printf '%s' "$before" | jq -e '(.worker | type) == "string" and (.pool | type) == "string" and .role == "rig" and (.rig_id | test("^[0-9a-f]{32}$"))' >/dev/null || {
-        bad "M13: the rig's identity before the reinstall is unreadable (#3995)"
+    printf '%s' "$before" | jq -e '(.worker | type) == "string" and (.pool | type) == "string" and .role == "rig" and (.rig_id | test("^[0-9a-f]{32}$")) and (.containers | test("^[0-9]+$"))' >/dev/null || {
+        bad "M13: the rig's identity or container inventory before the reinstall is unreadable (#3995)"
         return 1
     }
     ok "M13: identity snapshot with the rig id recorded before the reinstall (#3995)"
@@ -249,10 +282,15 @@ _rigkeep_run() {
         bad "M13: reinstalled disk is not the newer stick's system — build label '${label:-none}' want v2, marker '${marker:-none}' want stripped (#3995)"
     fi
     _rig_mining_up 36 &&
-        ok "M13: the reinstalled rig mines on the new image (#3995)" ||
-        bad "M13: the reinstalled rig is not mining on the new image (#3995)"
+        ok "M13: the reinstalled rig runs its XMRig unit on the new image (process check; hashrate is proven with a coordinator) (#3995)" ||
+        bad "M13: the reinstalled rig's XMRig unit is not running on the new image (#3995)"
+    if [ "$mining" = 1 ]; then
+        _rigkeep_mining_row 360 "M13: the reinstalled rig mines at a nonzero hashrate on the new image (#3995)" "M13: the reinstalled rig is not mining at a nonzero hashrate on the new image (#3995)"
+    fi
     after=$(_rigkeep_snapshot)
-    if _rigkeep_verdict "$before" "$after"; then
+    if ! printf '%s' "$after" | jq -e '.containers | test("^[0-9]+$")' >/dev/null 2>&1; then
+        bad "M13: the rig's container inventory is unreadable after Keep everything (#3995)"
+    elif _rigkeep_verdict "$before" "$after"; then
         ok "M13: role, worker, pool, rig id and access token survived Keep everything unchanged (#3995)"
     else
         bad "M13: identity drifted across Keep everything (was $(printf '%s' "$before" | jq -c 'del(.access_token, .miner_token)' 2>/dev/null), now $(printf '%s' "$after" | jq -c 'del(.access_token, .miner_token)' 2>/dev/null)) (#3995)"
@@ -265,8 +303,11 @@ _rigkeep_run() {
         return 1
     }
     _rig_mining_up 24 &&
-        ok "M13: the reinstalled rig returns mining unaided after the commit reboot (#3995)" ||
-        bad "M13: the reinstalled rig stopped mining across the commit reboot (#3995)"
+        ok "M13: the reinstalled rig's XMRig unit is running again after the commit reboot (process check) (#3995)" ||
+        bad "M13: the reinstalled rig's XMRig unit did not return after the commit reboot (#3995)"
+    if [ "$mining" = 1 ]; then
+        _rigkeep_mining_row 240 "M13: the reinstalled rig returns mining unaided after the commit reboot, at a nonzero hashrate (#3995)" "M13: the reinstalled rig stopped mining across the commit reboot (#3995)"
+    fi
     genv=$(_rigkeep_commit_wait 18) &&
         ok "M13: the reinstalled rig committed its own slot on the commit reboot (journal: booted slot committed; A_OK=1 A_TRY=0) (#3995)" ||
         bad "M13: the reinstalled rig did not commit its slot on the commit reboot — grubenv: ${genv:-unreadable} (#3995)"
@@ -277,12 +318,12 @@ _rigkeep_run() {
             bad "M13: the coordinator no longer reads the rig as the same adopted worker after Keep everything (#3995)"
         fi
     fi
-    return 0
+    [ "$FAIL" -eq "$fail_before" ]
 }
 phase_rigkeep() {
     info "phase: rigkeep (M13 #3995 — a newer image over an installed rig's /data: Keep everything)"
     local rc=0
     _rigkeep_run || rc=$?
-    _rigkeep_teardown
+    _rigkeep_teardown /srv/code/bench-vm/pithead-target.img || rc=1
     return "$rc"
 }
