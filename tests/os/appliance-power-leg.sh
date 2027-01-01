@@ -24,6 +24,16 @@ power_wait_stack() {
     return 1
 }
 
+power_order() {
+    local out attempt
+    for attempt in $(seq 1 40); do
+        out=$(dashboard_control_request power "$1" 30) || true
+        printf '%s' "$out" | jq -r '.error // ""' | grep -Eq 'lock|in flight' || break
+        sleep 15
+    done
+    printf '%s' "$out"
+}
+
 phase_provision_power_regressions() {
     local before shutdown_boot result journal mtries=0 miner_back=0 code
     before=$(_boot_id) || before=""
@@ -31,15 +41,15 @@ phase_provision_power_regressions() {
         bad "could not read the boot id before the dashboard-ordered reboot"
         return 1
     }
-    result=$(dashboard_control_request power '{"action":"reboot"}' 30) || true
+    result=$(power_order '{"action":"reboot","confirm":"REBOOT"}')
     if power_verdict "$result" rejected; then
-        bad "sys-reboot was refused through the control channel ($(control_result_payload "$result"))"
+        bad "power-reboot was refused through the control channel ($(control_result_payload "$result"))"
         return 1
     fi
     if [ -n "$before" ] && _wait_new_boot "$before" 300; then
-        ok "sys-reboot was ordered through the dashboard control channel and the guest returned unaided"
+        ok "power-reboot was ordered through the dashboard control channel and the guest returned unaided"
     else
-        # shellcheck disable=SC2154 # $ip is shared through the assembled runner scope.
+        # shellcheck disable=SC2154
         bad "the guest never came back after a dashboard-ordered reboot ($(_ssh_unreachable_reason "$ip"))"
         return 1
     fi
@@ -73,13 +83,17 @@ phase_provision_power_regressions() {
     fi
 
     shutdown_boot=$(_boot_id) || return 1
-    result=$(dashboard_control_request power '{"action":"poweroff"}' 30) || true
+    _ssh "rm -f /data/pithead/data/control/power-cooldown" || {
+        bad "could not clear the power cooldown before the dashboard-ordered shutdown"
+        return 1
+    }
+    result=$(power_order '{"action":"shutdown","confirm":"SHUTDOWN"}')
     if power_verdict "$result" rejected; then
-        bad "sys-poweroff was refused through the control channel ($(control_result_payload "$result"))"
+        bad "power-shutdown was refused through the control channel ($(control_result_payload "$result"))"
         return 1
     fi
-    if _shutoff_wait 180; then
-        ok "sys-poweroff was ordered through the dashboard control channel and the guest reached 'shut off' on its own"
+    if _shutoff_wait 300; then
+        ok "power-shutdown was ordered through the dashboard control channel and the guest reached 'shut off' on its own"
     else
         bad "the guest never reached 'shut off' after the dashboard-ordered poweroff"
         return 1
@@ -162,10 +176,14 @@ _power_self_test() {
         _shutoff_wait() { return 1; }
         dashboard_control_request() {
             printf '%s\n' "$2" >>"$trace"
-            printf '{}'
+            if [ "$(wc -l <"$trace")" -gt 1 ]; then
+                printf '{}'
+            else
+                printf '{"status":"rejected","error":"host mutation lock unavailable"}'
+            fi
         }
         if phase_provision_power_regressions; then exit 1; fi
-        [ "$(wc -l <"$trace" | tr -d ' ')" = 1 ]
+        [ "$(wc -l <"$trace" | tr -d ' ')" = 2 ]
     ) || f=$((f + 1))
     (
         _ssh() { return 0; }

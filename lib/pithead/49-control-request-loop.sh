@@ -172,8 +172,6 @@ control_process_request() { # <claimed-file> <control-dir>
     os-verify) control_os_verify "$file" "$id" "$actor" "$cdir" ;;
     os-install) control_os_install "$file" "$id" "$actor" "$cdir" ;;
     os-reboot) control_os_reboot "$file" "$id" "$actor" "$cdir" ;;
-    sys-reboot) control_sys_reboot "$file" "$id" "$actor" "$cdir" ;;
-    sys-poweroff) control_sys_poweroff "$file" "$id" "$actor" "$cdir" ;;
     power-reboot | power-shutdown) control_power "$file" "$id" "$actor" "$cdir" "$action" ;;
     diag-doctor) control_diag_doctor "$id" "$actor" "$cdir" ;;
     diag-logs) control_diag_logs "$file" "$id" "$actor" "$cdir" ;;

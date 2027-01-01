@@ -629,7 +629,7 @@ undercount and failure controls.
 
 ## What stays at the root
 
-Appliance power controls use `lib/pithead/46b-control-power.sh`, the dashboard's
+Appliance power controls use `lib/pithead/48b-control-power-verbs.sh`, the dashboard's
 `web/views/power_views.py` route, and the lean UI's `web/static/sovereign/power.mjs` component.
 `tests/os/appliance-power-leg.sh` exercises dashboard-ordered reboot and clean shutdown in the
 provision phase; the physical-button boundary is covered by the manual appliance battery.

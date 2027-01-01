@@ -28,7 +28,7 @@ test("power controls appear only on a controllable appliance", () => {
 });
 
 test("both actions require their exact typed confirmation", async () => {
-  for (const action of ["reboot", "poweroff"]) {
+  for (const action of ["reboot", "shutdown"]) {
     const component = control();
     component.state = { action, phase: "confirm", confirmation: action };
     assert.match(renderToString(component.render({ snapshot })), /disabled/);
@@ -36,7 +36,7 @@ test("both actions require their exact typed confirmation", async () => {
     assert.equal(component.state.phase, "confirm");
     component.state.confirmation = action.toUpperCase();
     assert.doesNotMatch(renderToString(component.render({ snapshot })), /disabled/);
-    if (action === "poweroff") assert.match(renderToString(component.render({ snapshot })), /physical power button/);
+    if (action === "shutdown") assert.match(renderToString(component.render({ snapshot })), /physical power button/);
   }
 });
 
@@ -44,13 +44,13 @@ test("a power request carries the action and control header", async () => {
   await requests(async (url, options) => {
     assert.equal(url, "/api/control/power");
     assert.equal(options.headers["X-Pithead-Control"], "1");
-    assert.deepEqual(JSON.parse(options.body), { action: "reboot" });
+    assert.deepEqual(JSON.parse(options.body), { action: "reboot", confirm: "REBOOT" });
     return response(202, { id: "receipt" });
-  }, async () => assert.equal(await powerAction("reboot"), "receipt"));
+  }, async () => assert.equal(await powerAction("reboot", "REBOOT"), "receipt"));
 });
 
 test("submission failure and host refusal stay visible without reconnecting", async () => {
-  for (const action of ["reboot", "poweroff"]) for (const refused of [false, true]) {
+  for (const action of ["reboot", "shutdown"]) for (const refused of [false, true]) {
     const component = control();
     component.state = { action, confirmation: action.toUpperCase(), phase: "confirm" };
     component.reconnect = () => assert.fail("refused requests must not reconnect");
@@ -62,20 +62,24 @@ test("submission failure and host refusal stay visible without reconnecting", as
 });
 
 test("accepted reboot reconnects; accepted poweroff never does", async () => {
-  for (const action of ["reboot", "poweroff"]) {
+  for (const action of ["reboot", "shutdown"]) {
     const component = control();
     let reconnected = false;
     component.state = { action, confirmation: action.toUpperCase(), phase: "confirm" };
     component.reconnect = async () => { reconnected = true; };
-    await requests(async (_url, options) => options?.method === "POST"
-      ? response(202, { id: "receipt" })
-      : response(200, { status: action === "reboot" ? "rebooting" : "shutting-down" }), () => component.order());
+    let sent;
+    await requests(async (_url, options) => {
+      if (options?.method !== "POST") return response(200, { status: action === "reboot" ? "rebooting" : "shutting-down" });
+      sent = JSON.parse(options.body);
+      return response(202, { id: "receipt" });
+    }, () => component.order());
+    assert.deepEqual(sent, { action, confirm: action.toUpperCase() });
     assert.equal(reconnected, action === "reboot");
-    if (action === "poweroff") assert.match(renderToString(component.render({ snapshot })), /will not reconnect/);
+    if (action === "shutdown") assert.match(renderToString(component.render({ snapshot })), /will not reconnect/);
   }
 });
 
-test("reconnect polls through failures, reloads on the first answer, and errors when exhausted", async () => {
+test("reconnect ignores answers before the outage, reloads on the first one after it, and errors when exhausted", async () => {
   const originalWindow = globalThis.window;
   let reloads = 0;
   globalThis.window = { location: { reload: () => reloads++ } };
@@ -84,10 +88,10 @@ test("reconnect polls through failures, reloads on the first answer, and errors 
     let calls = 0;
     await requests(async () => {
       calls++;
-      if (calls === 1) throw new Error("down");
-      return response(calls === 2 ? 503 : 200, {});
+      if (calls === 2) throw new Error("down");
+      return response(calls === 3 ? 503 : 200, {});
     }, () => component.reconnect());
-    assert.equal(calls, 3);
+    assert.equal(calls, 4);
     assert.equal(reloads, 1);
     assert.equal(component.state.phase, "idle");
 

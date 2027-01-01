@@ -9,23 +9,35 @@ class TestControlPowerRoute:
     ):
         resp = await control_client.post(
             "/api/control/power",
-            json={"action": "reboot"},
+            json={"action": "reboot", "confirm": "REBOOT"},
             headers={**CONTROL_HEADERS, "X-Auth-User": "admin"},
         )
         assert resp.status == 202
         body = await resp.json()
         assert body["status"] == "pending"
         req = json.loads((control_spool / "requests" / f"{body['id']}.json").read_text())
-        assert req == {"id": body["id"], "action": "sys-reboot", "actor": "admin"}
+        assert req == {
+            "id": body["id"],
+            "action": "power-reboot",
+            "actor": "admin",
+            "confirm": "REBOOT",
+        }
 
-    async def test_poweroff_submits_typed_intent(self, control_client, control_spool):
+    async def test_shutdown_submits_typed_intent(self, control_client, control_spool):
         resp = await control_client.post(
-            "/api/control/power", json={"action": "poweroff"}, headers=CONTROL_HEADERS
+            "/api/control/power",
+            json={"action": "shutdown", "confirm": "SHUTDOWN"},
+            headers=CONTROL_HEADERS,
         )
         assert resp.status == 202
         body = await resp.json()
         req = json.loads((control_spool / "requests" / f"{body['id']}.json").read_text())
-        assert req == {"id": body["id"], "action": "sys-poweroff", "actor": ""}
+        assert req == {
+            "id": body["id"],
+            "action": "power-shutdown",
+            "actor": "",
+            "confirm": "SHUTDOWN",
+        }
 
     @pytest.mark.parametrize(
         "action", ["", "os-reboot", "format-disk", "reboot; rm", 42, None, [], {}]
@@ -35,6 +47,16 @@ class TestControlPowerRoute:
     ):
         resp = await control_client.post(
             "/api/control/power", json={"action": action}, headers=CONTROL_HEADERS
+        )
+        assert resp.status == 400
+        assert list((control_spool / "requests").iterdir()) == []
+
+    @pytest.mark.parametrize("confirm", [None, 1, ["REBOOT"]])
+    async def test_rejects_a_missing_or_non_text_word(self, control_client, control_spool, confirm):
+        resp = await control_client.post(
+            "/api/control/power",
+            json={"action": "reboot", "confirm": confirm},
+            headers=CONTROL_HEADERS,
         )
         assert resp.status == 400
         assert list((control_spool / "requests").iterdir()) == []
@@ -58,7 +80,9 @@ class TestControlPowerRoute:
     async def test_spool_failure_is_sanitized(self, control_client, monkeypatch):
         monkeypatch.setattr(control_service.config, "CONTROL_REQUESTS_DIR", "/nonexistent/requests")
         resp = await control_client.post(
-            "/api/control/power", json={"action": "reboot"}, headers=CONTROL_HEADERS
+            "/api/control/power",
+            json={"action": "reboot", "confirm": "REBOOT"},
+            headers=CONTROL_HEADERS,
         )
         assert resp.status == 500
         assert "nonexistent" not in json.dumps(await resp.json())

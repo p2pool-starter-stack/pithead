@@ -2,11 +2,11 @@ import { Component, html } from "../app/preact.mjs";
 import { waitForDashboard } from "../system/osreboot.mjs";
 import { pollOsResult } from "../system/osupdate.mjs";
 
-export async function powerAction(action) {
+export async function powerAction(action, confirm) {
   const response = await fetch("/api/control/power", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Pithead-Control": "1" },
-    body: JSON.stringify({ action }),
+    body: JSON.stringify({ action, confirm }),
   });
   if (response.status !== 202) throw new Error(`Power request failed (HTTP ${response.status}).`);
   const { id } = await response.json();
@@ -37,7 +37,7 @@ export class PowerControl extends Component {
     this.setState({ phase: "submitting", error: "" });
     let id;
     try {
-      id = await powerAction(action);
+      id = await powerAction(action, confirmation);
     } catch (error) {
       this.setState({ phase: "error", error: error.message });
       return;
@@ -52,7 +52,7 @@ export class PowerControl extends Component {
   }
 
   async reconnect() {
-    const returned = await waitForDashboard(() => !this.stopped, 2000, 300);
+    const returned = await waitForDashboard(() => !this.stopped, 2000, 300, true);
     if (!returned && !this.stopped)
       this.setState({
         phase: "error",
@@ -71,7 +71,7 @@ export class PowerControl extends Component {
         phase === "idle"
           ? html`
         <button type="button" onClick=${() => choose("reboot")}>Reboot</button>
-        <button type="button" onClick=${() => choose("poweroff")}>Power off</button>`
+        <button type="button" onClick=${() => choose("shutdown")}>Power off</button>`
           : null
       }
       ${

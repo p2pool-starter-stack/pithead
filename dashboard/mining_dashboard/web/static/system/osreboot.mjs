@@ -73,18 +73,20 @@ export function hostAnswered(os, startedTs) {
   return !!(os && os.step === "idle" && terminal && v.ts !== startedTs);
 }
 
-// Poll until the dashboard answers again, then reload: the fresh state carries the verdict banner.
-// Stops quietly once `waiting()` is false, i.e. the host's verdict already answered the reboot.
-export async function waitForDashboard(waiting, pollMs, max) {
+export async function waitForDashboard(waiting, pollMs, max, outageFirst = false) {
+  let down = !outageFirst;
   for (let i = 0; i < max; i++) {
     await new Promise((r) => setTimeout(r, pollMs));
     if (!waiting()) return;
     try {
       const res = await fetch("/api/state?range=1h");
-      if (res.ok) {
+      if (res.ok && down) {
         window.location.reload();
         return true;
       }
-    } catch {}
+      down ||= !res.ok;
+    } catch {
+      down = true;
+    }
   }
 }
