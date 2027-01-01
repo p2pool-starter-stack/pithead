@@ -47,7 +47,7 @@ PY
 }
 
 appliance_claim_mdns_label() {
-    local base="$1" refused=" ${2:-} " candidate stem n=0 rc started=$SECONDS
+    local base="$1" refused=" ${2:-} " candidate stem n=0 rc started="${3:-$SECONDS}"
     while [ "$n" -le 256 ] && [ $((SECONDS - started)) -lt 90 ]; do
         candidate=$base
         if [ "$n" -gt 0 ]; then
@@ -80,11 +80,15 @@ appliance_release_label() {
     done
 }
 
+appliance_lan_ipv4() {
+    hostname -I 2>/dev/null | tr ' ' '\n' | awk '/^[0-9.]+$/ { print; exit }'
+}
+
 appliance_hold_label() {
     local label="$1" addr answer waited=0 alive rc=2
     [ "$(appliance_avahi_name)" != "${label}.local" ] || return 0
     command -v avahi-publish >/dev/null 2>&1 || return 2
-    addr=$(hostname -I 2>/dev/null | tr ' ' '\n' | awk '/^[0-9.]+$/ { print; exit }')
+    addr=$(appliance_lan_ipv4)
     [ -n "$addr" ] || return 2
     answer=$(mktemp) || return 2
     LC_ALL=C avahi-publish -a -R "${label}.local" "$addr" </dev/null >"$answer" 2>&1 &
@@ -111,19 +115,23 @@ appliance_hold_label() {
 }
 
 appliance_reserve_label() {
-    local base="$1" role="$2" label rc=0 held refused=""
+    local base="$1" role="$2" label rc=0 held refused="" started=$SECONDS
     appliance_release_label
     PITHEAD_PLANNED_CLAIM=""
     label=$(PITHEAD_DRY_RUN=1 appliance_settled_mdns_label "$base" "$role") || rc=$?
     while :; do
         held=0
         appliance_hold_label "$label" || held=$?
-        [ "$held" -eq 1 ] && [ "$rc" -eq 0 ] && [ "${#refused}" -lt 512 ] || break
+        [ "$held" -eq 1 ] && [ "$rc" -eq 0 ] || break
         refused="$refused $label"
-        label=$(appliance_claim_mdns_label "$base" "$refused") || rc=$?
+        label=$(appliance_claim_mdns_label "$base" "$refused" "$started") || rc=$?
     done
-    [ "$held" -ne 1 ] || rc=2
     PITHEAD_RESERVED_LABEL=$label
+    PITHEAD_RESERVED_HOST="${label}.local"
+    if [ "$held" -eq 1 ]; then
+        rc=2
+        PITHEAD_RESERVED_HOST=$(appliance_lan_ipv4)
+    fi
     PITHEAD_PLANNED_CLAIM="$base $label $rc"
 }
 

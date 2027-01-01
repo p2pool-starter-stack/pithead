@@ -273,13 +273,13 @@ firstboot_wizard() {
                 miner_connection=$(PITHEAD_CONFIG_RESTORED=$restored wizard_prepare_miner_connection "$candidate" "$installer" "$spool") || error "Could not prepare miner connection credentials safely."
                 DASHBOARD_HOST=$(resolve_default "$(jq -r '.dashboard.host // empty' "$candidate" 2>/dev/null)" "")
                 appliance_reserve_label "$(appliance_machine_name coordinator)" coordinator
-                local machine_label=$PITHEAD_RESERVED_LABEL
-                stratum_addr="stratum+$(jq -r 'if .p2pool.stratum_tls == true then "ssl" else "tcp" end' "$candidate")://$machine_label.local:$(jq -r '.p2pool.stratum_port // 3333' "$candidate" 2>/dev/null || echo 3333)"
+                local machine_host=$PITHEAD_RESERVED_HOST
+                stratum_addr="stratum+$(jq -r 'if .p2pool.stratum_tls == true then "ssl" else "tcp" end' "$candidate")://$machine_host:$(jq -r '.p2pool.stratum_port // 3333' "$candidate" 2>/dev/null || echo 3333)"
                 dash_user=$(jq -r '.dashboard.auth.username // "admin"' "$candidate")
                 dash_pass=$(jq -r '.dashboard.auth.password // ""' "$candidate")
                 _console "" "Point your miners at this machine:" "    $stratum_addr"
                 JQ_P="$dash_pass" JQ_MINER="$miner_connection" jq -n --arg u "$dash_user" \
-                    --arg d "https://$machine_label.local" --arg s "$stratum_addr" \
+                    --arg d "https://$machine_host" --arg s "$stratum_addr" \
                     '{username:$u,password:env.JQ_P,dashboard:$d,stratum:$s} + (env.JQ_MINER | fromjson)' | write_handoff_card "$card_spool"
                 local hwait=0
                 while ! wizard_spool_has "$spool" handoff-ack && [ "$hwait" -lt 600 ]; do
@@ -366,7 +366,7 @@ firstboot_wizard() {
                 setup_log=$(mktemp)
                 { (setup_confirmed) 2>&1 | tee "$setup_log"; } || setup_rc=$?
                 if [ "$setup_rc" -eq 0 ]; then
-                    wizard_announce_renumber "$machine_label" "$stratum_addr"
+                    wizard_announce_renumber "$machine_host" "$stratum_addr"
                     if control_audit_provisioned "$PWD/data/control"; then
                         rm -f "$setup_log"
                         return

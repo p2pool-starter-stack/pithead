@@ -133,7 +133,7 @@ preflight_remote_nodes() {
 bash() { [ "$mode" != invalid ]; }
 wizard_prepare_miner_connection() { jq -nc --arg secret "$announcement_secret" '{stratum_password:$secret}'; }
 resolve_default() { printf '%s' "$1"; }
-appliance_reserve_label() { PITHEAD_RESERVED_LABEL=fixture; }
+appliance_reserve_label() { PITHEAD_RESERVED_HOST=fixture.local; }
 write_handoff_card() {
     cat >"$1/handoff.json"
     trace handoff

@@ -145,7 +145,8 @@ After setup the machine renames itself:
 The machine reserves the name on the network before it shows the card, so two machines set up at the
 same moment show two different addresses. It renames itself only after the page closes; until then
 the page stays at its `pithead-wizard` address. If another device still takes the name in between,
-the console prints the new addresses. A USB installer never renames itself: the card shows the name
+the console prints the new addresses. If other devices hold every name the machine tries, the card
+gives its IP address instead. A USB installer never renames itself: the card shows the name
 that is free at that moment, and the installed machine asks again at its first boot and prints its
 address on the console.
 

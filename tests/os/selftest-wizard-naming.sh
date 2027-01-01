@@ -12,7 +12,7 @@ case "$CASE" in *no-avahi*)
     exit 1
     ;;
 esac
-case "$CASE/$3" in *refused*/pithead.local)
+case "$CASE/$3" in *refused*/pithead.local | *contested*)
     printf 'Failed to add address: Local name collision\n' >&2
     exit 1
     ;;
@@ -82,6 +82,7 @@ run_case() (
     }
     appliance_mdns_taken() {
         local n=0
+        [[ "$CASE" != *contested* ]] || return 0
         if [[ "$CASE" == overlap-* ]] && [ ! -e probed ]; then
             : >probed
             : >"$LAN/probed-$CASE"
@@ -183,7 +184,7 @@ card() { jq -r "$2" "$work/$1/card.json" 2>/dev/null || true; }
 held() { find "$work/lan-$1" -name owner | wc -l | tr -d ' '; }
 for name in coordinator-free coordinator-taken coordinator-renumbered coordinator-no-ack installer-taken installer-no-ack \
     rig-taken rig-rename-fails rig-renumbered rig-plain installer-rig-taken coordinator-no-avahi \
-    coordinator-refused installer-rig-no-ack rig-landed; do
+    coordinator-refused installer-rig-no-ack rig-landed coordinator-contested; do
     run_case "$name" >"$work/$name.log" 2>&1 &
 done
 RIG_WORKER=Shed_3 run_case rig-saved-name >"$work/rig-saved-name.log" 2>&1 &
@@ -219,6 +220,8 @@ check "an unconfirmed install neither renames nor erases, and gives the name bac
     'card kernel=pithead-wizard held=installer-no-ack form held= pithead-wizard'
 check "an unconfirmed rig install gives the name back with the form" "$(seen installer-rig-no-ack)" \
     'card kernel=pithead-wizard held=installer-rig-no-ack form held='
+check "when another device holds every name, the card gives this machine's address and no name" \
+    "$(card coordinator-contested '.dashboard + " " + .stratum') $(grep -c 'Another device took' "$work/coordinator-contested/console" || true)" 'https://192.0.2.10 stratum+tcp://192.0.2.10:3333 0'
 check "a name only Avahi knows is taken is passed over" "$(card coordinator-refused .dashboard) $(seen coordinator-refused)" \
     'https://pithead-1.local card kernel=pithead-wizard held=coordinator-refused setup kernel=pithead-wizard rendered pithead-1.local'
 check "an installed rig whose name was taken before its first boot takes the free one everywhere" \

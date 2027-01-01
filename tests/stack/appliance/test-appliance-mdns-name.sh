@@ -29,6 +29,13 @@ cl_run() {
             fi
             [ -f "taken-$1" ]
         }
+        if [ -n "${CL_HOLD_REFUSED:-}" ]; then
+            appliance_hold_label() {
+                printf x >>holds
+                SECONDS=$((SECONDS + 40))
+                return 1
+            }
+        fi
         if [ -n "${CL_OD_SEQ:-}" ]; then
             od() {
                 local n=0
@@ -120,6 +127,9 @@ assert_eq "the search stops after 257 names" "$(wc -c <"$CL/probes" | tr -d ' ')
 rm -f "$CL/probes" "$CL/machine-name"
 assert_eq "a network that answers slowly for every name ends the search by time" "$(CL_ALL_TAKEN=slow cl_run claim pithead || true) $(wc -c <"$CL/probes" | tr -d ' ')" 'pithead 3'
 rm -f "$CL/probes"
+CL_HOLD_REFUSED=1 cl_run call appliance_reserve_label pithead coordinator
+assert_eq "one time limit covers the whole reservation, however often the network refuses a name" "$(wc -c <"$CL/holds" | tr -d ' ')" '4'
+rm -f "$CL/holds"
 LONG63=$(printf 'a%.0s' {1..63})
 : >"$CL/taken-$LONG63"
 LONG_CLAIM=$(cl_run claim "$LONG63")
