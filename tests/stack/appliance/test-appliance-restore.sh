@@ -257,13 +257,15 @@ assert_contains "temporary config cleanup failure is visible" "$out" 'Could not 
 assert_not_contains "private cleanup warnings never reveal content" "$out" stage-cleanup-secret
 legacy_snapshot=$(run_sourced "$RS" wizard_spool_private "$RS/data/firstboot")
 printf interrupted-secret >"$legacy_snapshot/value"
-assert_eq "an interrupted private snapshot exists before first boot" "$([ -f "$legacy_snapshot/value" ] && echo yes)" yes
+submission_snapshot=$(run_sourced "$RS" wizard_spool_private "$PITHEAD_RESTORE_SUBMISSION_DIR")
+printf interrupted-secret >"$submission_snapshot/value"
+assert_eq "interrupted private snapshots exist before first boot" "$([ -f "$legacy_snapshot/value" ] && [ -f "$submission_snapshot/value" ] && echo yes)" yes
 rm -rf "$RCARRY" "$RDATA" && run_sourced "$RS" clear_restore_submission "$RSPOOL" "$RSECRET" && rm -f "$RSPOOL/applied" "$RCANDIDATE"
 printf 'CADDY-ORIG\n' >"$RS/Caddyfile" && printf 'DBDATA-ORIG\n' >"$RS/data/dashboard/dashboard.db" # fixtures back to their case-1 state for the cases below
 touch "$RS/.restore-incomplete"
 out=$(PATH="$RS/bin:$PATH" run_sourced "$RS" firstboot_wizard 2>&1 || echo "rc$?")
 assert_contains "first boot refuses an incomplete installed restore" "$out" 'installed restore is incomplete'
-assert_eq "first boot sweeps old snapshots before refusing an incomplete restore" "$([ -e "$legacy_snapshot" ] || echo gone)" gone
+assert_eq "first boot sweeps old snapshots before refusing an incomplete restore" "$([ -e "$legacy_snapshot" ] || [ -e "$submission_snapshot" ] || echo gone)" gone
 rm -f "$RS/.restore-incomplete"
 
 # 1c) A genuine backup made from a DIFFERENT working directory than this appliance's — exactly
