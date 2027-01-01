@@ -14,7 +14,6 @@ from mining_dashboard.client.xmrig_client import strip_sentinel_credentials
 from mining_dashboard.config import config, documents
 from mining_dashboard.service import audit_service, control_service
 from mining_dashboard.service.health.update_checker import parse_semver
-from mining_dashboard.service.metrics import build_metrics, share_reject_pct
 from mining_dashboard.service.workers import worker_adopt, worker_refresh
 from mining_dashboard.web import auth, change_password, fleet_upgrade_views, state_cache
 from mining_dashboard.web.config_commit import approval_envelope, config_request
@@ -22,9 +21,8 @@ from mining_dashboard.web.miner_connection import handle_miner_connection
 from mining_dashboard.web.views import diagnostics_views, download_views, log_views, sovereign_views
 from mining_dashboard.web.views.charts import canonical_window, parse_window
 from mining_dashboard.web.views.egress_audit_views import egress_audit_routes
+from mining_dashboard.web.views.metrics_views import handle_metrics
 from mining_dashboard.web.views.power_views import handle_control_power
-from mining_dashboard.web.views.prometheus import CONTENT_TYPE as PROMETHEUS_CONTENT_TYPE
-from mining_dashboard.web.views.prometheus import render_prometheus
 from mining_dashboard.web.views.views import build_state, get_shell_html
 from mining_dashboard.web.views.worker_detail import build_worker_detail
 
@@ -84,42 +82,6 @@ async def handle_xvb_standby(request):
     except Exception:
         logger.exception("Error building XvB standby state")
         return web.json_response({"error": "Failed to build XvB standby state."}, status=500)
-
-
-async def handle_metrics(request):
-    """Prometheus text exposition (#379), rendered from the same ``build_metrics`` snapshot
-    ``/api/state`` uses — live gauges only, no history. Same trust boundary as the state API:
-    bound to loopback behind Caddy, covered by the optional dashboard basic_auth."""
-    app = request.app
-    data = app["latest_data"]
-    state_mgr = app["state_manager"]
-    try:
-        data = data or {}
-        metrics = build_metrics(data, state_mgr)
-        # Raw disk percent from the system snapshot; same or-{} chain as the views badge lookup.
-        disk_percent = (data.get("system", {}).get("disk", {}) or {}).get("percent", 0) or 0
-        # The batch's own signals (#379 follow-up): trailing reject rate from the persisted
-        # delta series, the proxy's cumulative share counters, p2pool's blocks-found counter,
-        # and the snapshot timestamp (age = staleness of everything above).
-        summary = data.get("proxy_summary", {}) or {}
-        pool_local = (data.get("pool", {}) or {}).get("pool", {}) or {}
-        body = render_prometheus(
-            metrics,
-            disk_percent,
-            state_mgr.is_db_healthy(),
-            reject_pct_1h=share_reject_pct(state_mgr.get_share_stats(), 3600),
-            shares_accepted=summary.get("accepted", 0) or 0,
-            shares_rejected=summary.get("rejected", 0) or 0,
-            pool_blocks_found=pool_local.get("blocks_found", 0) or 0,
-            snapshot_ts=data.get("timestamp", 0) or 0,
-        )
-        response = web.Response(text=body)
-        response.headers["Content-Type"] = PROMETHEUS_CONTENT_TYPE
-        return response
-    except Exception:
-        # Log the full error server-side; never leak exception details to the scraper.
-        logger.exception("Error rendering Prometheus metrics")
-        return web.Response(text="Failed to render metrics.", status=500, content_type="text/plain")
 
 
 CONTROL_HEADER = "X-Pithead-Control"
