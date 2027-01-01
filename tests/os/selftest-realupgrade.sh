@@ -160,7 +160,6 @@ driven none _ru_negctl_leg >/dev/null 2>&1
 check "negctl installs once the late ULA is served" grep -q '^install$' "$TMP/trace"
 
 share_row() {
-    # shellcheck disable=SC2317
     _ru_state() { state_seq; }
     _ru_accepted_share window
 }
@@ -175,11 +174,8 @@ refuses "a window with no new share fails its row" driven none share_row
 eq "the failing share row is bad" bad "$(cat "$TMP/trace")"
 
 run_legs() {
-    # shellcheck disable=SC2317
     _ru_prepare() { :; }
-    # shellcheck disable=SC2317
     _ru_cleanup() { :; }
-    # shellcheck disable=SC2317
     info() { :; }
     it_skip_leg() { echo "skip $3" >>"$TMP/trace"; }
     _ru_leg_run() { echo "shares=$RU_SHARES" >>"$TMP/trace"; }
