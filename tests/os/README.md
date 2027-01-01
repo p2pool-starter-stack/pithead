@@ -559,11 +559,15 @@ the host's `/etc`.
   marker, so the label is what travels), attaches it as removable USB
   beside the installed disk, chooses **Keep everything** on the wizard, and after the disk
   boot asserts the newer system is on the disk (label v2, marker stripped), the rig mines,
-  the new slot self-commits (`A_OK=1 A_TRY=0`),
-  and an identity snapshot is unchanged: role, worker, pool, the `rig.json` access token and the
-  miner's `ACCESS_TOKEN` in RigForge's `/data/rigforge/config.json` (which must match it), and the
-  container count. The access token is kept, never re-minted; a rig whose token was absent is
-  accepted only with one freshly minted. The rig id is read from `rig.json` and from RigForge's
+  the reinstalled rig commits its own slot on the commit reboot (this boot's `pithead-boot`
+  journal reads `booted slot committed`, and grubenv reads `A_OK=1 A_TRY=0`; grubenv alone also
+  reads that after the boot before it),
+  and an identity snapshot is unchanged: role, worker and pool (non-empty, equal before and
+  after), the `rig.json` access token and the
+  miner's `ACCESS_TOKEN` in RigForge's `/data/rigforge/config.json` (which must match the access
+  token, and equal its before value when one was set), and the container count. The access token
+  is kept, never re-minted; a rig whose token was absent (empty) is accepted only with one freshly
+  minted. The rig id is read from `rig.json` and from RigForge's
   `.rig_id` in that config, and the two must agree after the reinstall (and before it, when
   `rig.json` had one). It is kept when one existed and freshly minted (a non-empty string) when
   none did; the render leg mints it once into `rig.json` (#4180), so the before snapshot normally
