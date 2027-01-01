@@ -128,7 +128,6 @@ class MonerodRestartBudget:
         logger.warning(
             "Restarting monerod alongside tor so it re-dials its peers through the fresh Tor (#972)."
         )
-        # The stop can wait on the host lock, so monerod may have run again before it.
         before = await _started_at(before)
         m_started = await _start_monerod(docker, before)
         if m_stopped and not m_started and before is not None:
