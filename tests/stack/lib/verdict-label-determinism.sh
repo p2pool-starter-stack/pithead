@@ -183,6 +183,7 @@ test-render-quadlet.sh|qk
 test-render-quadlet.sh|ql
 test-render-quadlet.sh|qvar
 test-restore-configless.sh|rcf_status
+test-restore-firewall-warning.sh|label
 test-rig-worker.sh|3
 test-secrets-masking.sh|1
 test-secrets.sh|ev

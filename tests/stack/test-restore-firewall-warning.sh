@@ -23,6 +23,7 @@ rfw_case() {
     assert_eq "administrative restore renders the firewall: $label" \
         "$(sed -n 's/^TOR_EGRESS_FIREWALL=//p' "$BK/.env")" "$rendered"
 
+    sed -i 's/^TOR_EGRESS_FIREWALL=.*/TOR_EGRESS_FIREWALL=unset/' "$BK/.env"
     out=$(cd "$BK" && PITHEAD_APPLIANCE="$mode" PATH="$BK/bin:$PATH" run_sourced "$BK" restore_apply "$RFW/backup.tar.gz" "" "$RFW/errf" 2>&1)
     rc=$?
     assert_rc "setup restore succeeds: $label" "$rc" 0
