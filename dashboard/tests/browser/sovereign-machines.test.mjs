@@ -61,6 +61,11 @@ for (const theme of ["light", "dark"]) {
     info.annotations.push({ type: "machines-100-rig-render-ms", description: String(renderMs) });
     expect(renderMs).toBeLessThan(10000);
     await expect(rows.first()).toHaveClass(/rig-attention/);
+    for (const window of ["1m", "10m"]) {
+      await expect(
+        rows.first().locator(".rig-rate").filter({ has: page.getByText(window, { exact: true }) }),
+      ).toBeVisible();
+    }
     await expect(rows.last()).not.toHaveClass(/rig-attention/);
     await expect(main.getByText("rig-secret", { exact: true })).toBeVisible();
     await expect(main.getByText("AB:CD:EF", { exact: true })).toBeVisible();

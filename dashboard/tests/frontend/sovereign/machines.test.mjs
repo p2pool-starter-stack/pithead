@@ -49,6 +49,13 @@ test("each rate source case renders from the server's merged pair", () => {
   }
 });
 
+test("each Machines row shows its 1m and 10m rates", () => {
+  const workers = [{ name: "a", status: "online", adopted: true, rate_1m: 100, rate_10m: 200 }];
+  const out = render(MachinesPage, { state: { ...platforms["diy-login"], workers } });
+  assert.match(out, /rig-window">1m<\/span>\s*100\.00 H\/s/);
+  assert.match(out, /rig-window">10m<\/span>\s*200\.00 H\/s/);
+});
+
 test("a rig whose verdict says another pool is not mining here and keeps its state", () => {
   for (const [state, status] of [["on_backup", "On backup pool"], ["not_connected", "Not connected"]]) {
     const worker = rig({ rate_1m: 9000, rate_10m: 9000, mining: { state } });
