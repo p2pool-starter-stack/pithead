@@ -68,15 +68,15 @@ norm() {
     printf '%s' "$v"
 }
 
-# Compare the numeric release core first, then put pre.N before its matching stable release.
-# Prints older/equal/newer; refuse unfamiliar spellings instead of guessing an upgrade.
-version_order() { # <pinned> <upstream>
+VERSION_SHAPE='[0-9]{1,18}(\.[0-9]{1,18}){1,3}(-[a-z]+\.[0-9]{1,18})?'
+
+version_order() {
+    local LC_ALL=C
     local a b i a_label b_label
     local -a left right
     a=$(norm "$1")
     b=$(norm "$2")
-    [[ "$a" =~ ^[0-9]+(\.[0-9]+){2,3}(-[a-z]+\.[0-9]+)?$ &&
-        "$b" =~ ^[0-9]+(\.[0-9]+){2,3}(-[a-z]+\.[0-9]+)?$ ]] || return 1
+    [[ "$a" =~ ^$VERSION_SHAPE$ && "$b" =~ ^$VERSION_SHAPE$ ]] || return 1
     IFS=. read -r -a left <<<"${a%%-*}"
     IFS=. read -r -a right <<<"${b%%-*}"
     for ((i = 0; i < 4; i++)); do
@@ -134,14 +134,14 @@ version_status() { # <pinned> <upstream> -> report classification
     esac
 }
 
-newer_tari_prereleases() { # <pinned tag> -> newer prerelease tags, one per line
-    local tag order feed
+newer_tari_prereleases() {
+    local LC_ALL=C tag order feed
     feed=$(gh api 'repos/tari-project/tari/releases?per_page=100' \
         --jq '.[] | select(.draft == false) | .tag_name' 2>/dev/null) || return 1
     while IFS= read -r tag; do
         [ -n "$tag" ] || continue
-        [[ "$tag" == *-* ]] || continue # Older upstream rows have a stable tag marked prerelease.
-        [[ "$tag" =~ ^v?[0-9]+(\.[0-9]+){2}(-[a-z]+\.[0-9]+)$ ]] || return 1
+        [[ "$tag" == *-* ]] || continue
+        [[ "$tag" =~ ^v?$VERSION_SHAPE$ ]] || return 1
         order=$(version_order "$1" "$tag") || return 1
         if [ "$order" = older ]; then printf '%s\n' "$tag"; fi
     done <<<"$feed"
@@ -158,13 +158,10 @@ add_tari_prerelease_report() { # <pinned tag>; updates report text and failure c
     fi
 }
 
-# The one lookup, wrapped so a failure is a COUNTED failure and never a quiet "current".
-latest_release() { # <owner/repo> -> tag on stdout, rc 1 on any failure
-    local tag
+latest_release() {
+    local LC_ALL=C tag
     tag=$(gh api "repos/$1/releases/latest" --jq .tag_name 2>/dev/null) || return 1
-    # Third-party input. A tag that is not shaped like a version must not be compared, printed into
-    # an issue body, or otherwise trusted.
-    [[ "$tag" =~ ^v?[0-9]+(\.[0-9]+){2,3}(-[a-z]+\.[0-9]+)?$ ]] || return 1
+    [[ "$tag" =~ ^v?$VERSION_SHAPE$ ]] || return 1
     printf '%s' "$tag"
 }
 
@@ -209,7 +206,7 @@ tari_proto_ref() { # <node image pin> -> upstream tag
 run_buf() {
     docker run --rm \
         -v "$ROOT/dashboard/mining_dashboard/client/tari/proto:/workspace" \
-        --workdir /workspace bufbuild/buf:1.71.0@sha256:7f3e3dfb8650f39878625bbc9f2016a51a781693b209165671d5a61d11c74992 "$@"
+        --workdir /workspace mirror.gcr.io/bufbuild/buf:1.71.0@sha256:7f3e3dfb8650f39878625bbc9f2016a51a781693b209165671d5a61d11c74992 "$@"
 }
 check_tari_protos() { # <upstream tag> -> 0 compatible, 1 local, 2 upstream, 3 drift, 4 comparison failure
     local upstream="https://github.com/tari-project/tari.git#tag=$1,subdir=applications/minotari_app_grpc/proto" rc=0
@@ -223,27 +220,27 @@ add_tari_proto_row() {
     local raw ref rc=0
     raw=$(tree_pin tari 2>/dev/null) || raw=""
     if ! ref=$(tari_proto_ref "$raw"); then
-        row "tari gRPC schema" "\`f42e14d\`" "—" "**could not read the pinned node tag — NOT checked**"
+        row "tari gRPC schema" "\`c0055e8\`" "—" "**could not read the pinned node tag — NOT checked**"
         failed=$((failed + 1))
         return
     fi
     check_tari_protos "$ref" || rc=$?
     case "$rc" in
-    0) row "tari gRPC schema" "\`f42e14d\`" "\`$ref\`" "compatible" ;;
+    0) row "tari gRPC schema" "\`c0055e8\`" "\`$ref\`" "compatible" ;;
     1)
-        row "tari gRPC schema" "\`f42e14d\`" "\`$ref\`" "**vendored schema build failed — NOT checked**"
+        row "tari gRPC schema" "\`c0055e8\`" "\`$ref\`" "**vendored schema build failed — NOT checked**"
         failed=$((failed + 1))
         ;;
     2)
-        row "tari gRPC schema" "\`f42e14d\`" "\`$ref\`" "**upstream schema fetch/build failed — NOT checked**"
+        row "tari gRPC schema" "\`c0055e8\`" "\`$ref\`" "**upstream schema fetch/build failed — NOT checked**"
         failed=$((failed + 1))
         ;;
     3)
-        row "tari gRPC schema" "\`f42e14d\`" "\`$ref\`" "**breaking drift**"
+        row "tari gRPC schema" "\`c0055e8\`" "\`$ref\`" "**breaking drift**"
         stale=$((stale + 1))
         ;;
     *)
-        row "tari gRPC schema" "\`f42e14d\`" "\`$ref\`" "**schema comparison failed — NOT checked**"
+        row "tari gRPC schema" "\`c0055e8\`" "\`$ref\`" "**schema comparison failed — NOT checked**"
         failed=$((failed + 1))
         ;;
     esac
@@ -259,6 +256,9 @@ finish_report() {
         return 0
     fi
     return 1
+}
+static_binary_gap_note() {
+    printf '%s' "The monerod, p2pool and xmrig-proxy pins are sha256-verified static binaries with no package metadata: Trivy reports no CVEs for them and this report tracks newer versions, not advisories. Bump any of the three only after checking the upstream release notes and security advisories for the new version, and record that check in the bump PR."
 }
 
 if [ "${1:-}" = "--self-test" ]; then
@@ -293,12 +293,10 @@ if [ -f "$ROOT/os/rootfs/Dockerfile" ]; then
     lane="the product stack and the appliance rootfs"
 fi
 
-# release.sh's pin() is the one place pins are read from the tree; the three rootfs `ARG`s have no
-# case there because a release does not bundle them.
 tree_pin() {
     case "$1" in
-    compose) sed -n 's/^ARG COMPOSE_VERSION=//p' "$ROOT/os/rootfs/Dockerfile" ;;
-    cosign) sed -n 's/^ARG COSIGN_VERSION=//p' "$ROOT/os/rootfs/Dockerfile" ;;
+    compose) "$ROOT/os/rootfs/tools/module-version.sh" "$ROOT/os/rootfs/tools/compose/go.mod" github.com/docker/compose/v5 ;;
+    cosign) "$ROOT/os/rootfs/tools/module-version.sh" "$ROOT/os/rootfs/tools/cosign/go.mod" github.com/sigstore/cosign/v3 ;;
     rigforge) sed -n 's/^ARG RIGFORGE_REF=//p' "$ROOT/os/rootfs/Dockerfile" ;;
     *) pin "$1" ;;
     esac
@@ -365,20 +363,13 @@ printf '%s\n' "Not watched here, because they publish no GitHub release feed: th
 # Both arms stay: the else-arm is what a checkout without `os/` reports (a branch cut before the
 # appliance tree existed), and it says so instead of printing a table that silently lacks two rows.
 if [ -f "$ROOT/os/rootfs/Dockerfile" ]; then
-    # The rootfs COMPILES these two from source on a pinned Go toolchain rather than downloading a
-    # release binary, so each carries a paired _COMMIT ARG and the VERSION alone decides nothing.
-    # Bumping the version and leaving the commit still builds the old code — the same half-done bump
-    # #1137 describes for image digests. (This warning came from the appliance-lane watcher this
-    # script replaced; the fact outlived the file.)
     printf '%s\n' "\`compose\` and \`cosign\` are compiled from source in \`os/rootfs/Dockerfile\`, so each bump is TWO ARGs — the version AND its paired \`_COMMIT\`. Resolve the commit with \`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha\`; bumping the version alone still builds the old code."
-    # RIGFORGE_REF is the opposite spelling and needs the same idiom pointed the other way: the
-    # table resolves the tag to a commit to reach its verdict, and whoever acts on a stale row has
-    # to write that commit into the ARG. Saying which commit here saves them repeating the lookup.
-    printf '%s\n' "\`RIGFORGE_REF\` pins a COMMIT, not a tag, so a moved tag cannot change the bake. The row above compares it against the commit its latest release points at; to bump it, write that commit — \`gh api repos/p2pool-starter-stack/rigforge/commits/<tag> --jq .sha\` — into \`ARG RIGFORGE_REF\`, release by release."
+    printf '%s\n' "\`RIGFORGE_REF\` pins a COMMIT, not a tag, so a moved tag cannot change the bake. The row above compares it against the commit its latest release points at; to bump it, write that commit — \`gh api repos/p2pool-starter-stack/rigforge/commits/<tag> --jq .sha\` — into \`ARG RIGFORGE_REF\` together with its release in \`ARG RIGFORGE_VERSION\`, release by release."
 else
     printf '%s\n' "The appliance rootfs's own pins (its docker-compose, cosign and baked RigForge tree, all built from \`ARG\` values that no dependabot ecosystem can read) are NOT in this table because this checkout has no \`os/rootfs/Dockerfile\`. A run on \`develop\`, which carries the appliance tree, lists them (#1146)."
 fi
 printf '%s\n' "Also NOT checked: whether each image pin's digest still corresponds to its tag. The digest is what actually runs, so a half-done bump is invisible to the table above."
+printf '%s\n' "$(static_binary_gap_note)"
 if [ "$failed" -gt 0 ]; then
     printf '\n%s\n' "**$failed lookup(s) could not run — those rows are unchecked, not current.**"
 fi

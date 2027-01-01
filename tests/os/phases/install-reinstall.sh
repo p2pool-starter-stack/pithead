@@ -1,4 +1,6 @@
 # shellcheck shell=bash
+# shellcheck source=tests/os/lib/redact-addr.sh
+source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
 _phase_install_reinstall() {
     # ---- reinstall leg: the path that must NOT lose data --------------------------------
@@ -14,8 +16,14 @@ _phase_install_reinstall() {
         bad "could not plant the reinstall sentinels and 1.x-shaped config"
         return 1
     }
-    _ssh "systemctl poweroff" 2>/dev/null || true
-    sleep 8
+    _ssh "n=0; for d in /data/containers/storage/volumes/*/_data; do
+              [ -d \"\$d\" ] && [ ! -L \"\$d\" ] || continue
+              echo volume-data > \"\$d/.reinstall-volume-sentinel\" && n=\$((n + 1))
+          done; [ \"\$n\" -gt 0 ]" || {
+        bad "no named volume folder under /data/containers/storage/volumes to plant the reinstall sentinel in"
+        return 1
+    }
+    _poweroff_wait 60 || true
     vm_destroy_or_refuse || return
     : >"$SERIAL"
     kvm_preflight || exit 1 # #1059: never boot a 16 GiB guest the host cannot back
@@ -88,7 +96,7 @@ _phase_install_reinstall() {
     if [ $? -eq 0 ] && printf '%s' "$out" | grep -q "preserving the synced chains"; then
         ok "wipe=data took the selective path"
     else
-        bad "wipe=data failed: $(printf '%s' "$out" | tail -2 | tr '\n' ' ' | cut -c1-140)"
+        bad "wipe=data failed: $(printf '%s' "$out" | os_redact_addr | tail -2 | tr '\n' ' ' | cut -c1-140)"
         return 1
     fi
     # The mountpoint comes from mktemp: the appliance root is READ-ONLY, so a path like /mnt/t
@@ -98,6 +106,10 @@ _phase_install_reinstall() {
                  s=OK
                  test -s \"\$T/pithead/data/monero/chain-sentinel\" || s=NO-MONERO-CHAIN
                  test -s \"\$T/pithead/data/tari/chain-sentinel\" || s=\$s,NO-TARI-CHAIN
+                 ls -d \"\$T\"/containers/storage/volumes/*/_data >/dev/null 2>&1 || s=\$s,NO-VOLUME-FOLDER
+                 for f in \"\$T\"/containers/storage/volumes/*/_data/.reinstall-volume-sentinel; do
+                     test -e \"\$f\" && s=\$s,VOLUME-DATA-SURVIVED
+                 done
                  test -e \"\$T/pithead/reinstall-sentinel\" && s=\$s,USER-DATA-SURVIVED
                  umount \"\$T\" 2>&1 || s=\$s,UMOUNT-FAILED
                  echo \"verdict=\$s\"" 2>&1)
@@ -115,7 +127,7 @@ _phase_install_reinstall() {
     if [ $? -eq 0 ] && printf '%s' "$out" | grep -q "everything, chains included"; then
         ok "wipe=all took the reformat path"
     else
-        bad "wipe=all failed: $(printf '%s' "$out" | tail -2 | tr '\n' ' ' | cut -c1-140) [mounts: $(_ssh "findmnt -no SOURCE,TARGET | grep vda" | tr '\n' ' ')]"
+        bad "wipe=all failed: $(printf '%s' "$out" | os_redact_addr | tail -2 | tr '\n' ' ' | cut -c1-140) [mounts: $(_ssh "findmnt -no SOURCE,TARGET | grep vda" | tr '\n' ' ')]"
         return 1
     fi
     if _ssh "T=\$(mktemp -d) && mount /dev/vda4 \"\$T\" && [ -z \"\$(ls \"\$T\" | grep -v lost+found)\" ]; rc=\$?; umount \"\$T\"; exit \$rc"; then
@@ -149,8 +161,7 @@ _phase_install_reinstall() {
         return 1
     }
     ok "planted the old dashboard image ($old_dash_id) and its digest record on the target's /data"
-    _ssh "systemctl poweroff" 2>/dev/null || true
-    sleep 8
+    _poweroff_wait 60 || true
     vm_destroy_or_refuse || return
     info "building the NEWER stick (marker v2 — its dashboard archive differs)"
     img=$(_build_image v2) || {
@@ -269,21 +280,17 @@ _phase_install_reinstall() {
     else
         bad "no wizard on :80 after the reinstall"
     fi
-    # The keep-leg staleness assertions (#798): the dashboard image ID must have CHANGED — the
-    # boot-path loader keyed on the newer stick's archive digest, over a /data that already
-    # held the old image under the same tag — and the page actually served must come from the
-    # new image, not merely "some wizard answers".
     local new_dash_id dm
     new_dash_id=$(_ssh "podman images --format '{{.Repository}} {{.ID}}'" | awk '/pithead-dashboard/{print $2; exit}')
     if [ -n "$new_dash_id" ] && [ "$new_dash_id" != "$old_dash_id" ]; then
-        ok "KEEP-REINSTALL REFRESHED THE DASHBOARD IMAGE ($old_dash_id -> $new_dash_id)"
+        ok "KEEP-REINSTALL REFRESHED THE DASHBOARD IMAGE ($old_dash_id -> $new_dash_id) (#798)"
     else
-        bad "keep-reinstall left the old dashboard image in place (id: ${new_dash_id:-none}, was $old_dash_id)"
+        bad "keep-reinstall left the old dashboard image in place (id: ${new_dash_id:-none}, was $old_dash_id) (#798)"
     fi
     if dm=$(_dash_marker_served v2 300); then
-        ok "the served page comes from the NEWER stick's dashboard image"
+        ok "the served page comes from the NEWER stick's dashboard image (#798)"
     else
-        bad "the reinstalled machine still serves the old dashboard image (got: $dm)"
+        bad "the reinstalled machine still serves the old dashboard image (got: $dm) (#798)"
     fi
 
 }

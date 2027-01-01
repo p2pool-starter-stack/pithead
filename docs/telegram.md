@@ -22,7 +22,7 @@ transition, not a stream:
 
 | Alert | When it fires |
 |---|---|
-| 🔴 **Node down** | Your Monero (or Tari) node has been unreachable long enough to be considered down — or the Monero node is reachable but has sat out of sync for 10+ minutes (the stranded-peers state a Tor restart can leave behind). Monero outages stop serving your rigs so they **fail over to their backup pools**. Tari messages describe the required policy and actual worker rejection state; optional Tari alone does not stop Monero mining. |
+| 🔴 **Node down** | Your Monero (or Tari) node has been unreachable long enough to be considered down — or the Monero node is reachable but has sat out of sync for 10+ minutes (the stranded-peers state a Tor restart can leave behind). Monero outages stop serving your rigs so they **fail over to their backup pools**. Tari messages describe the required policy and actual worker rejection state; optional Tari alone does not stop Monero mining. A remote Monero node whose address is a host name or a public address is not read at all. `/status` and `/sync` report it as **not read**, and the address alone sends no alert. This alert is sent once per outage when that node's symptoms stop mining and your rigs are rejected: P2Pool gets no ZMQ messages, reports the node unsynced, or P2Pool's container stays down or unhealthy. It names the symptom and the private-IP fix, and follows the [same delays as the stop itself](configuration.md#connecting-to-a-remote-monero-node). The recovery note follows once your rigs are readmitted. |
 | 🔴 **Monero node isolated / not advancing** | The local Monero node is reachable but has had no outgoing peers for 10+ minutes, or its height has not moved for 30+ minutes (#2499). Two separate messages, each with the numbers; they use the `node_down` toggle, and the recovery note uses `node_recovered`. Nothing is restarted for you: `./pithead restart monerod`. |
 | 🟢 **Node recovered** | The node is back and stable. Monero keeps its readmission message. Tari reports merge mining resuming, says workers were readmitted only after observed rejection and readmission, and reports workers still rejected if the proxy remains stopped. |
 | 🔴 **Worker offline** | A rig stopped hashing and hasn't been seen for a few minutes (a reboot, a dropped connection, a dead miner) — it's showing **DOWN** on the dashboard. |
@@ -173,7 +173,7 @@ block and set it to `false` — any event you don't list stays on:
 | `db_unhealthy` | `true` | Dashboard database writes failing / recovered |
 | `db_reset` | `true` | Corrupt dashboard database auto-healed (quarantined + reset); history cleared |
 | `xvb_no_share` | `true` | XvB on but no PPLNS share (wins skipped) / restored |
-| `clearnet_exposed` | `true` | Chosen clearnet sync or Tor transition pending until host verification / verified Tor daemon and closed exception; the host's Tor-only egress firewall is missing / restored |
+| `clearnet_exposed` | `true` | Chosen clearnet sync or Tor transition pending until host verification / verified Tor daemon and closed exception; the host's Tor-only egress firewall is missing / restored; the host egress audit counter rose (non-Tor egress seen) / stopped rising |
 | `xvb_registration` | `true` | XvB auto-registration rejected / failing / recovered |
 | `new_release` | `true` | A newer Pithead release is available |
 | `stack_online` | `true` | One-shot "dashboard is up" heartbeat on start |
@@ -232,11 +232,11 @@ Run `./pithead apply` after editing. The commands:
 
 | Command | Reply |
 |---|---|
-| `/status` | One-glance health: each node up/down/syncing, the **Tari merge-mine link** (gRPC connected — distinct from the node being synced), whether mining is active, workers online, total hashrate, PPLNS shares in window, and — when XvB is on — the **24h P2Pool/XvB split** (same figures as the daily summary) — followed by any active **warning/error badges** (the same ones the dashboard's top bar shows), or an explicit "✅ No warnings." |
+| `/status` | One-glance health: each node up/down/syncing (a node whose address is refused, e.g. a remote Monero node on a non-private address, shows "not read" — it is never measured), the **Tari merge-mine link** (gRPC connected — distinct from the node being synced), whether mining is active, workers online, total hashrate, PPLNS shares in window, and — when XvB is on — the **24h P2Pool/XvB split** (same figures as the daily summary) — followed by any active **warning/error badges** (the same ones the dashboard's top bar shows), or an explicit "✅ No dashboard warnings." |
 | `/info` | About this stack: the running **version** (and whether a newer release is available), the Monero **DB mode** (pruned / full), the P2Pool **sidechain** (Mini / Main), and the **privacy posture** (Tor-only, or how many clearnet paths are exposed). |
 | `/hashrate` | Total hashrate plus a per-rig breakdown of everything currently online. |
 | `/workers` | Every rig's online/offline state, with uptime for the ones that are up. |
-| `/sync` | Monero and Tari sync progress (percent and block height). |
+| `/sync` | Monero and Tari sync progress (percent and block height); a refused node shows "node not read" instead of progress. |
 | `/system` | Host resources: disk, RAM, CPU + load, and HugePages. |
 | `/pool` | P2Pool sidechain type, pool hashrate, Monero network height + difficulty, PPLNS shares in window, current **effort** (luck indicator), **sidechain blocks found**, **share acceptance** (accepted/rejected + reject %), and the **best share** difficulty found. |
 | `/xvb` | XvB mode, current and target tier, the target tier's **threshold and cost** (holding a tier ≈ donating its threshold continuously, on both credited averages; a tier is **raffle status, not an XMR payout**), hashrate **routed** to XvB, the **credited** 1h/24h averages XvB measures (what sets your tier), raffle eligibility (PPLNS share), and a stale-data warning if the XvB feed is behind. |
@@ -244,16 +244,18 @@ Run `./pithead apply` after editing. The commands:
 | `/luck` | Pool cadence: time since the pool's last block (pool-wide, not your payout), estimated **time-to-share** for your hashrate, **luck** (actual vs. expected shares in the PPLNS window — over 100 % = running lucky), and **your PPLNS weight** (the sum of your share difficulty in the window). The same figures as the dashboard's Pool Cadence & Luck card. |
 | `/help` | The command list. |
 
-The numbers come from the **same source as the dashboard**, so a reply and the web view always
-agree. In a group, address the bot directly if you like — `/status@your_pithead_bot` works too.
+The numbers come from the **same source as the dashboard**, so a reply and the web view agree, with
+one exception: Telegram's total hashrate is the 10-minute average, the chart's `10 Min` line, and
+the dashboard's **Total Hashrate (live)** is a current reading. In a group, address the bot directly
+if you like — `/status@your_pithead_bot` works too.
 
 **Only the configured `chat_id` is answered.** A message from any other chat is ignored with no
 reply, so the bot can't be used by anyone you haven't put in that chat. The bot **long-polls**
 Telegram (`getUpdates`) rather than exposing a webhook, so it needs **no inbound port** and rides
 the same outbound path as the alerts — nothing about your host is exposed to receive commands.
 
-> **Tor-only host.** Like alerts, commands reach `api.telegram.org` over clearnet. With no clearnet
-> egress the poll just fails silently and the bot answers nothing — see
+> **Tor-dependent.** Like alerts, commands reach `api.telegram.org` through Tor. While Tor is down
+> the poll just fails silently and the bot answers nothing — see
 > [Privacy and secrets](#privacy-and-secrets).
 
 ---
@@ -315,8 +317,7 @@ top-level `config.json` block:
     "ntfy": {
         "url": "https://ntfy.sh/your-topic",
         "token": ""
-    },
-    "tor": true
+    }
 }
 ```
 
@@ -331,7 +332,6 @@ top-level `config.json` block:
 - **`ntfy.url`** — one topic URL (`https://server/topic`; self-hosted servers work). Each alert's
   text is POSTed as the message body. Set `ntfy.token` for an access-protected topic — it's sent
   as an `Authorization: Bearer` header.
-- **`tor`** — keep the POSTs on Tor (the default; see below).
 
 Then `./pithead apply`. Sinks carry **every** event — the `telegram.events` toggles gate Telegram
 only. Like the Telegram alerter, sends **fail silently** (an unreachable endpoint never breaks the
@@ -339,12 +339,16 @@ stack), and the URLs and token are **secrets**: webhook URLs often embed a key i
 string, so they live only in the owner-only `.env` and are never printed by `apply` or written to
 a log line.
 
-**Tor and the LAN carve-out.** With `tor: true` (the default) every POST rides the bundled Tor
-SOCKS proxy, so the endpoint sees a **Tor exit, not your host IP** — same rule as Telegram. That
-also means the endpoint must be **Tor-reachable**: Tor exits cannot reach private (RFC1918)
-addresses, so a webhook or ntfy server on your LAN needs `tor: false`. Flipping it routes the
-POSTs directly — a **clearnet** endpoint then sees your host IP on every alert, so keep `tor:
-true` unless every configured endpoint is on your own network.
+**Tor and the LAN carve-out.** Outbound traffic is Tor only, so the rule follows the URL's host,
+not a switch. A URL whose host is a **private IP literal** (RFC 1918 `10/8`, `172.16/12`,
+`192.168/16`, carrier-grade NAT `100.64/10`, or unique-local `fc00::/7`) is POSTed directly,
+because Tor exits cannot reach private addresses. **Every other URL, hostnames included, rides
+the bundled Tor SOCKS proxy**, so the endpoint sees a Tor exit, not your host IP — same rule as
+Telegram. Loopback literals (`127.0.0.0/8`, `::1`) also post directly, since they never leave the host; link-local literals go through Tor.
+
+**Migrating a hostname webhook.** A LAN webhook or ntfy server given by name (`http://nas.lan/hook`)
+now goes through Tor, which cannot resolve or reach LAN names, so its alerts stop arriving. Edit
+the URL to the server's private IP (`http://192.168.1.20/hook`) and run `./pithead apply`.
 
 ### Setting up ntfy, step by step
 
@@ -360,7 +364,7 @@ topic name and subscribe to it.
 3. **Point the stack at it.** Add the topic URL to `config.json`, then `./pithead apply`:
 
    ```json
-   "notifications": { "ntfy": { "url": "https://ntfy.sh/pithead-a7f3k9x2-alerts" }, "tor": true }
+   "notifications": { "ntfy": { "url": "https://ntfy.sh/pithead-a7f3k9x2-alerts" } }
    ```
 
    The URL is the capability, so it is treated as a secret: it lives only in the owner-only `.env`
@@ -370,10 +374,12 @@ topic name and subscribe to it.
 **Protected topics.** For a self-hosted ntfy with access control, add `"token": "tk_..."` to the
 `ntfy` block; it is sent as an `Authorization: Bearer` header (also a secret).
 
-**Over Tor (the default).** With `tor: true`, alerts reach the ntfy server through a Tor exit, so
-it never sees your home IP — public `ntfy.sh` works fine this way. A self-hosted ntfy on your own
-**LAN** is not Tor-reachable (Tor exits cannot reach private addresses), so set `tor: false` for
-it; that sends directly, and the LAN server seeing your host IP is expected on your own network.
+**Over Tor (the default).** Alerts reach a public ntfy server through a Tor exit, so it never sees
+your home IP; `ntfy.sh` works fine this way. A self-hosted ntfy on your own **LAN** is not
+Tor-reachable (Tor exits cannot reach private addresses), so give its URL as a private IP literal
+(`http://192.168.1.20/alerts`): that posts directly, and the LAN server seeing your host IP is
+expected on your own network. There is no per-sink switch; see
+[Tor and the LAN carve-out](#webhook-and-ntfy-sinks).
 
 ---
 
@@ -387,7 +393,11 @@ it; that sends directly, and the LAN server seeing your host IP is expected on y
   same routing as the Healthchecks.io pinger and the XvB fetch. Telegram sees a **Tor exit, not your
   host IP**, so enabling the bot doesn't expose where your stack runs. If Tor is momentarily down (or
   Telegram is blocking that exit), sends and polls **fail silently** — no errors, no log spam, the
-  rest of the stack is unaffected — and resume on their own.
+  rest of the stack is unaffected — and resume on their own. So a Tor outage, the very failure that
+  can leave a Monero node offline, also silences every Telegram alert about it. Two surfaces do not
+  depend on Telegram: the Healthchecks.io dead-man's switch, which alerts when the pings stop (see
+  [Monitoring](monitoring.md#how-it-works)), and the dashboard's
+  **Monero node offline** banner, served over the LAN.
 
 ---
 

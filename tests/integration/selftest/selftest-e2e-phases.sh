@@ -7,10 +7,10 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tests/integration/lib.sh
 source "$HERE/../lib.sh"
-# The REAL rig_supply, not a re-spelling of it — same reason run_harness is extracted below (#1378).
+source "$HERE/../lib/borrow-fixture.sh"
 # shellcheck source=tests/integration/lib/rig-supply.sh
 source "$HERE/../lib/rig-supply.sh"
-# shellcheck source=tests/integration/lib/detached-harness.sh  # run_harness's REAL collaborators
+# shellcheck source=tests/integration/lib/detached-harness.sh
 source "$HERE/../lib/detached-harness.sh"
 
 E2E_SRC="$HERE/../e2e.sh"
@@ -130,7 +130,7 @@ assert_eq "targeted requests the rigforge-control WRITE phase (#1364)" \
     "$(has_phase "$TARGETED" --rigforge-control)" "yes"
 assert_eq "targeted launches EXACTLY its documented phases, and nothing else" \
     "$(phase_set "$TARGETED")" \
-    "--auth-fail-closed --lifecycle --rig-control-port --rig-host --rig-name --rigforge --rigforge-control --scenario 8082 local-pruned-main-secure-tari rig1 rig1 "
+    "--auth-fail-closed --lifecycle --rig-control-port --rig-host --rig-name --rigforge --rigforge-control --scenario --svc-restart 8082 local-pruned-main-secure-tari rig1 rig1 "
 
 echo "== --mode matrix keeps everything it had =="
 MATRIX="$(compose_phases matrix 1)"
@@ -138,11 +138,11 @@ assert_eq "matrix still requests the rigforge-control WRITE phase" \
     "$(has_phase "$MATRIX" --rigforge-control)" "yes"
 assert_eq "matrix launches EXACTLY its documented phases, and nothing else" \
     "$(phase_set "$MATRIX")" \
-    "--auth-fail-closed --fault-injection --hardening --lifecycle --rig-control-port --rig-host --rig-name --rigforge --rigforge-control --safety-backup --subnet 8082 rig1 rig1 "
+    "--auth-fail-closed --fault-injection --hardening --lifecycle --reset-dashboard --rig-control-port --rig-host --rig-name --rigforge --rigforge-control --safety-backup --subnet --svc-restart 8082 rig1 rig1 "
 FOCUSED_MATRIX="$(compose_phases matrix 1 s3cr3t-tok3n local-pruned-main-secure-tari v1.17.2)"
 assert_eq "matrix accepts one scenario and explicit bootstrap target without dropping its phases" \
     "$(phase_set "$FOCUSED_MATRIX")" \
-    "--auth-fail-closed --fault-injection --hardening --lifecycle --rig-control-port --rig-host --rig-name --rigforge --rigforge-bootstrap-version --rigforge-control --safety-backup --scenario --subnet 8082 local-pruned-main-secure-tari rig1 rig1 v1.17.2 "
+    "--auth-fail-closed --fault-injection --hardening --lifecycle --reset-dashboard --rig-control-port --rig-host --rig-name --rigforge --rigforge-bootstrap-version --rigforge-control --safety-backup --scenario --subnet --svc-restart 8082 local-pruned-main-secure-tari rig1 rig1 v1.17.2 "
 
 echo "== --mode check stays non-destructive (pure reads) =="
 CHECK="$(compose_phases check 1)"
@@ -170,9 +170,9 @@ NOMINER="$(compose_phases targeted 0)"
 assert_eq "no borrowed miner => no write phase (there is no rig to write to)" \
     "$(has_phase "$NOMINER" --rigforge-control)" "no"
 assert_eq "no borrowed miner => EXACTLY the rig-free phases, plus --no-mining-asserts (#905)" \
-    "$(phase_set "$NOMINER")" "--auth-fail-closed --lifecycle --no-mining-asserts --scenario local-pruned-main-secure-tari "
+    "$(phase_set "$NOMINER")" "--auth-fail-closed --lifecycle --no-mining-asserts --scenario --svc-restart local-pruned-main-secure-tari "
 
-contains() { # <haystack> <needle> -> "yes" | "no"
+contains() {
     case "$1" in *"$2"*) echo yes ;; *) echo no ;; esac
 }
 
@@ -458,7 +458,7 @@ drive_recovery() { # <pools-json> <n-backups> -> $OUT (the warn lines), $CFGDIR 
         # SC2034/SC2329: the config vars and the stubs are read and called by the eval'd block,
         # which shellcheck cannot follow into.
         # shellcheck disable=SC2034,SC2329
-        MINER_HOST=rig1 BENCH_HOST=bench.example MINER_XMRIG_CONFIG="$CFGDIR/config.json"
+        MINER_HOST=rig1 BENCH_HOST=bench.example MINER_XMRIG_CONFIG="$CFGDIR/config.json" MINER_E2E_BACKUP_DIR="$CFGDIR/e2e-backups"
         on_miner() { eval "$1"; }
         warn() { echo "WARN $*"; }
         die() { echo "DIE $*" && exit 1; }
@@ -477,12 +477,12 @@ assert_eq "a permanent bench pool at [1] is not treated as a leftover borrow" "$
 assert_eq "  its stale backup is cleared, so 'oldest' keeps meaning the original" "$(ls -1 "$CFGDIR" | wc -l | tr -d '[:space:]')" "1"
 assert_eq "  and it is reported as the rig's own permanent bench pool" "$(contains "$OUT" "permanent bench pool")" "yes"
 
-# F1: the unrecoverable arm must not be followed by the reassuring verdict that cancels it.
 drive_recovery '{"pools":[{"url":"bench.example:3333"}]}' 0
 assert_eq "an un-undoable reorder says so" "$(contains "$OUT" "HAND-REPAIR")" "yes"
 assert_eq "  and does NOT also report there was no un-restored borrow to undo (#1415 F1)" "$(contains "$OUT" "found no un-restored borrow to undo")" "no"
+drive_recovery '{"pools":[{"url":"bench.example:3333","rig-id":"pithead-e2e"},{"url":"pithead.example:3333"}]}' 0
+assert_eq "a tagged pool is stripped into an owner-only config" "$(jq -r '.pools[].url' "$CFGDIR/config.json") $(ls -l "$CFGDIR" | awk 'NR > 1 {print $1}' | cut -c1-10)" "pithead.example:3333 -rw-------"
 
-# Arm 1: a borrow WITH surviving backups restores from the OLDEST, then prunes them all.
 drive_recovery '{"pools":[{"url":"pithead.example:3333"},{"url":"bench.example:3333","rig-id":"pithead-e2e"}]}' 2
 assert_eq "a leftover borrow is restored from the oldest backup" "$(jq -r '.pools[0].url' "$CFGDIR/config.json")" "orig1.example:3333"
 assert_eq "  and every backup is pruned once the bytes are back" "$(ls -1 "$CFGDIR" | wc -l | tr -d '[:space:]')" "1"

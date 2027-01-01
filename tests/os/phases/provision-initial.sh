@@ -1,28 +1,16 @@
 # shellcheck shell=bash
+# shellcheck source=tests/os/lib/redact-addr.sh
+source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
 source "$SCRIPT_DIR/miner-connection-leg.sh" || return $?
-# The provision leg proper, plus the one assertion that must survive its aborts.
-#
-# #2059: the Tor-only egress ENFORCEMENT backstop used to be the last ~55 lines of the body below,
-# downstream of a dozen `return 1` aborts on unrelated liveness legs. Every battery to date aborted
-# upstream of it, so the repo's only proof that the kernel enforces Tor-only egress never ran —
-# silently, while the battery reported on everything it did reach, and a fail-open appliance shipped
-# green. It now runs on EVERY path and says out loud when it could not be exercised. The body's rc
-# is preserved, so an abort still stops the reboot and migration legs exactly as before.
+source "$SCRIPT_DIR/appliance-control-proxy-leg.sh" || return $?
 _phase_provision_initial() {
     local rc=0
     _phase_provision_initial_body || rc=$?
     phase_provision_egress_backstop "$rc"
     phase_provision_monero_rpc
-    # Same placement and the same reason as the backstop above (#2059), learned the same way: this
-    # leg first ran inside the body, downstream of the hostname and approval legs, and #2060's
-    # known mDNS failures left the dashboard unreadable — so it reported its own precondition
-    # failure as if day-two tari switching were broken. Out here it runs on every path and, when
-    # the phase is already red, says it was NOT EXERCISED instead of blaming the wrong subject.
     phase_provision_tari_mode_switch "$pv_user" "$pv_pass" "$rc"
-    # After the switch leg restores tari.mode, and before the LAN guard recreates the nodes (#2731).
     phase_provision_tari_wallet "$rc"
-    # Last, and on every path like the two above: it recreates the node containers (#2616).
     phase_provision_lan_guard "$rc"
     return "$rc"
 }
@@ -74,12 +62,7 @@ _phase_provision_initial_body() {
         rm -f "$jar"
         return 1
     }
-    provision_node_preflight "$ip" "$jar" unreachable.invalid dns \
-        "The node name did not resolve to an address." "the unreachable Tari consumer" || {
-        rm -f "$jar"
-        return 1
-    }
-    provision_node_preflight "$ip" "$jar" 127.0.0.1 address container "a loopback Tari endpoint" || {
+    provision_wizard_refusals "$ip" "$jar" || {
         rm -f "$jar"
         return 1
     }
@@ -142,7 +125,7 @@ _phase_provision_initial_body() {
     # The host validates, installs config.json, and runs setup — which pulls the release images
     # (cosign-verified) and starts the stack. Pulls are the slow part; be generous.
     if ! _ssh "for i in \$(seq 120); do [ -f /data/pithead/config.json ] && exit 0; sleep 2; done; exit 1"; then
-        bad "the submitted config never became /data/pithead/config.json (validation output: $(_ssh "cat /data/pithead/data/firstboot/error.txt 2>/dev/null" | cut -c1-120))"
+        bad "the submitted config never became /data/pithead/config.json (validation output: $(_ssh "cat /data/pithead/data/firstboot/error.txt 2>/dev/null" | os_redact_addr | cut -c1-120))"
         return 1
     fi
     ok "config validated and installed by the host"
@@ -162,7 +145,7 @@ _phase_provision_initial_body() {
     *)
         bad "stack never came up within 25m — running: '${names:-none}'"
         stack_never_up_evidence # #2043: the guest is recycled next, so ask it now
-        info "  setup journal tail: $(_ssh "journalctl -u pithead-firstboot -n 5 --no-pager -o cat" 2>/dev/null | tr '\n' ' ' | cut -c1-200)"
+        info "  setup journal tail: $(_ssh "journalctl -u pithead-firstboot -n 5 --no-pager -o cat" 2>/dev/null | os_redact_addr | tr '\n' ' ' | cut -c1-200)"
         return 1
         ;;
     esac
@@ -176,14 +159,13 @@ _phase_provision_initial_body() {
     else
         bad "provisioning never finished, or its setup failed; the day-two legs cannot run ($(provisioning_state))"
         stack_never_up_evidence # the unit states alone do not name the dependency `up` waits on
-        info "  setup journal tail: $(_ssh "journalctl -u pithead-firstboot -n 5 --no-pager -o cat" 2>/dev/null | tr '\n' ' ' | cut -c1-200)"
+        info "  setup journal tail: $(_ssh "journalctl -u pithead-firstboot -n 5 --no-pager -o cat" 2>/dev/null | os_redact_addr | tr '\n' ' ' | cut -c1-200)"
         return 1
     fi
-    # Healthy read-only refusal, before unrelated day-two legs can abort this guest (#3262).
     if SSH_TIMEOUT=45 _ssh 'timeout 40 bash -s' <"$SCRIPT_DIR/tor-recovery-refusal-guest.sh"; then
         ok "guest healthy Tor recovery refusal exits 1 without unexpected-abort advice (#3262)"
     else
-        bad "guest healthy Tor recovery refusal proof failed (#3262)"
+        bad "guest healthy Tor recovery refusal proof failed (#3262): exit $?, guest stderr: $(tr -d '\r' <"$SSH_ERR" 2>/dev/null | os_redact_addr | tail -n 5 | tr '\n' ' ' | cut -c1-300)"
     fi
     # The fresh-chain sync gate may hold P2Pool, but the bundled Monero listener must already
     # accept Tor's bridge dial. A torrc entry alone does not prove this across containers (#2936).
@@ -261,6 +243,7 @@ _phase_provision_initial_body() {
     fi
     phase_provision_control_regressions "$pv_user" "$pv_pass"
     phase_provision_control_recovery "$ip" "$pv_user" "$pv_pass"
+    phase_provision_support_bundle "$ip" "$pv_user" "$pv_pass"
     phase_provision_dashboard_onion_exposure
     phase_provision_hostname_regressions "$pv_user" "$pv_pass"
     phase_provision_sensitive_regressions "$pv_user" "$pv_pass" || bad "sensitive appliance regression phase aborted before completing required checks"
@@ -291,7 +274,7 @@ _phase_provision_initial_body() {
         ok "built-in miner is up (xmrig unit active, process running)"
     else
         bad "the built-in miner never came up (unit: $(_ssh 'systemctl is-active xmrig' 2>/dev/null || echo unknown))"
-        info "  local-miner journal tail: $(_ssh "journalctl -u pithead-firstboot -n 5 --no-pager -o cat" 2>/dev/null | tr '\n' ' ' | cut -c1-200)"
+        info "  local-miner journal tail: $(_ssh "journalctl -u pithead-firstboot -n 5 --no-pager -o cat" 2>/dev/null | os_redact_addr | tr '\n' ' ' | cut -c1-200)"
     fi
     # #1724: the pool has a SECOND writer — xmrig runs as root and grows nr_hugepages through sysfs
     # before a large-page allocation, so the declared ceiling bounds the sizer alone. verify-image
@@ -329,7 +312,7 @@ _phase_provision_initial_body() {
         ;;
     *)
         bad "p2pool did not survive its own start — crashed rather than held (state: ${pstate:-unreadable})"
-        info "  p2pool log tail: $(_ssh "podman logs --tail 3 p2pool 2>&1" | tr '\n' ' ' | cut -c1-200)"
+        info "  p2pool log tail: $(_ssh "podman logs --tail 3 p2pool 2>&1" | os_redact_addr | tr '\n' ' ' | cut -c1-200)"
         ;;
     esac
     if ! p2pool_log=$(_ssh "podman logs p2pool 2>&1"); then bad "p2pool container logs are unreadable"; elif awk '{ gsub(/\033\[[0-9;]*m/, "") } /P2Pool v[0-9]/ { found=1 } END { exit !found }' <<<"$p2pool_log"; then ok "p2pool daemon output remains observable through bounded container logs (#1989)"; else bad "p2pool daemon startup is absent from container logs"; fi
@@ -338,7 +321,7 @@ _phase_provision_initial_body() {
     if _ssh "jq -e '.pools[0].url == \"127.0.0.1:3333\"' /data/rigforge/config.json >/dev/null"; then
         ok "built-in miner is wired to the machine's own stratum (127.0.0.1:3333)"
     else
-        bad "the built-in miner's config does not dial the machine's own stratum (pools: $(_ssh "jq -c '.pools' /data/rigforge/config.json 2>/dev/null" | cut -c1-100))"
+        bad "the built-in miner's config does not dial the machine's own stratum (pools: $(_ssh "jq -c '.pools' /data/rigforge/config.json 2>/dev/null" | os_redact_addr | cut -c1-100))"
     fi
 
     # Same-apply convergence: exercise both toggles while the original boot is still running.
@@ -354,14 +337,8 @@ _phase_provision_initial_body() {
         if [[ "$miner_toggle_out" == *"local-miner: $miner_toggle_marker"* ]]; then ok "$miner_toggle_marker (#3090)"; else bad "$miner_toggle_marker (#3090)"; fi
     done
 
-    # Runs LAST, after the fresh-chain sync-gate checks above (#2333): its own local-node login
-    # edits are quick, but its remote-node round trip recreates monerod/tari and can poll up to 10
-    # minutes for the Tari chain_id proof. Placed any earlier, that wall-clock cost — not a bug in
-    # the round trip itself — risks the local chain (KVM's pruned scenario data) catching up before
-    # the sync-gate-hold checks above run, so they'd stop finding the "still syncing" hold they
-    # exist to prove (job 1044/1113/1172/1173: the checks above went red only once this leg's own
-    # round trip completed and consumed several extra minutes before them).
-    # Exercise the fixed read-only collector without opening a soak on this disposable guest.
+    phase_provision_control_proxy_proof
+
     local soak_dir soak_rc=0 soak_today
     soak_dir=$(mktemp -d) || {
         bad "soak probe scratch directory unavailable (#3188)"
@@ -384,5 +361,11 @@ _phase_provision_initial_body() {
         bad "soak probe live proof unexpectedly opened a soak window (#3188)"
     fi
     rm -rf "$soak_dir"
-    phase_provision_remote_node_regressions "$pv_user" "$pv_pass" || bad "reserved-node regression phase aborted before completing required checks"
+    phase_provision_reserved_node_legs
+}
+
+phase_provision_reserved_node_legs() {
+    if [ "${OS_RESERVED_NODE_CONSUMER:-1}" = 1 ]; then
+        phase_provision_remote_node_regressions "$pv_user" "$pv_pass" || bad "reserved-node regression phase aborted before completing required checks"
+    else info "reserved-node consumer legs not selected for this phase (#4123): it consumes no reserved-node proof; the full provision phase still runs them"; fi
 }

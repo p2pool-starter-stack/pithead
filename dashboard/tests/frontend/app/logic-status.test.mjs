@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { heroKpis, raffleCls, bandBorderWidth, uptimeCell, egressRoute, boxAnchor } from '../../../mining_dashboard/web/static/app/logic.mjs';
+import { aliveHere, miningNote } from '../../../mining_dashboard/web/static/app/miningnote.mjs';
 
 // --- Issue #81: hero KPI band selector ------------------------------------------------
 
@@ -20,31 +21,29 @@ const _byLabel = (state) => Object.fromEntries(heroKpis(state).map((k) => [k.lab
 test('heroKpis: surfaces the six headline numbers under stable labels, in order', () => {
     assert.deepEqual(
         heroKpis(_heroState()).map((k) => k.label),
-        ['Total Hashrate', 'Shares in Window', 'Raffle Eligible', 'Blocks Found', 'XvB Tier', 'Mining Mode'],
+        ['Total Hashrate (live)', 'Shares in Window', 'Raffle Eligible', 'Blocks Found', 'XvB Tier', 'Mining Mode'],
     );
 });
 
 test('heroKpis: the raffle slots vanish while XvB is disabled — no N/A dead weight', () => {
-    // The mode badge says XvB is off, once; the band should not repeat it as two empty KPIs.
     assert.deepEqual(
         heroKpis(_heroState({ xvb_calc: { enabled: false } })).map((k) => k.label),
-        ['Total Hashrate', 'Shares in Window', 'Blocks Found', 'Mining Mode'],
+        ['Total Hashrate (live)', 'Shares in Window', 'Blocks Found', 'Mining Mode'],
     );
-    // A payload without the section at all (old server) behaves like disabled — never a crash.
     assert.deepEqual(
         heroKpis(_heroState({ xvb_calc: undefined })).map((k) => k.label),
-        ['Total Hashrate', 'Shares in Window', 'Blocks Found', 'Mining Mode'],
+        ['Total Hashrate (live)', 'Shares in Window', 'Blocks Found', 'Mining Mode'],
     );
 });
 
 test('heroKpis: wires each KPI to its build_state field', () => {
     const k = _byLabel(_heroState());
-    assert.equal(k['Total Hashrate'].value, '10.50 kH/s');   // hashrate.total
-    assert.equal(k['Shares in Window'].value, 5);            // shares_window.count
-    assert.equal(k['Raffle Eligible'].value, 'Yes');         // raffle_eligible.label
-    assert.equal(k['Blocks Found'].value, 42);               // pool.blocks
-    assert.equal(k['XvB Tier'].value, 'Donor (1.00 kH/s+)'); // hashrate.tier
-    assert.equal(k['Mining Mode'].value, 'P2POOL');          // hashrate.mode_name
+    assert.equal(k['Total Hashrate (live)'].value, '10.50 kH/s');
+    assert.equal(k['Shares in Window'].value, 5);
+    assert.equal(k['Raffle Eligible'].value, 'Yes');
+    assert.equal(k['Blocks Found'].value, 42);
+    assert.equal(k['XvB Tier'].value, 'Donor (1.00 kH/s+)');
+    assert.equal(k['Mining Mode'].value, 'P2POOL');
 });
 
 test('heroKpis: shares colour reflects the ok flag', () => {
@@ -74,7 +73,7 @@ test('heroKpis: mode colour follows the server mode_variant token', () => {
 
 test('heroKpis: total is accent-coloured; blocks and tier carry no colour class', () => {
     const k = _byLabel(_heroState());
-    assert.equal(k['Total Hashrate'].cls, 'text-accent');
+    assert.equal(k['Total Hashrate (live)'].cls, 'text-accent');
     assert.equal(k['Blocks Found'].cls, '');
     assert.equal(k['XvB Tier'].cls, '');
 });
@@ -97,6 +96,27 @@ test('bandBorderWidth: zero-height segments get no border, real ones keep full w
 test('uptimeCell: online shows uptime, offline shows DOWN', () => {
     assert.equal(uptimeCell({ status: 'online', uptime_str: '3h 20m' }), '3h 20m');
     assert.equal(uptimeCell({ status: 'offline', uptime_str: '99h 9m' }), 'DOWN');
+    const away = { status: 'online', uptime_str: '3h 20m', mining: { state: 'on_backup', pool: 'b:3333' } };
+    assert.equal(uptimeCell(away), 'DOWN');
+    assert.equal(aliveHere(away), false);
+});
+
+test('miningNote: one explanation per verdict, and DOWN with telemetry is never silent (#4072)', () => {
+    const w = (state, pool = null, extra = {}) => ({ status: 'online', mining: { state, pool }, ...extra });
+    assert.equal(miningNote(w('on_backup', 'backup.example:3333')), 'on backup pool: backup.example:3333');
+    assert.equal(miningNote(w('not_connected')), 'not connected to this Pithead');
+    assert.equal(miningNote(w('unknown')), 'mining location unknown');
+    assert.equal(miningNote(w('api_unreachable')), 'built-in miner API unreachable');
+    assert.equal(miningNote(w('mining_here')), null);
+    assert.equal(
+        miningNote(w('mining_here', null, { status: 'offline', telemetry_h60: 3100 })),
+        'telemetry only — not this Pithead',
+    );
+    assert.equal(miningNote(w('mining_here', null, { status: 'offline', telemetry_h60: null })), null);
+    assert.equal(
+        miningNote(w('mining_here', null, { status: 'offline', telemetry_h60: null, h60: 900 })),
+        'no live connection here',
+    );
 });
 
 // #170: egressRoute maps a server route token to a display glyph + label + CSS colour token.

@@ -27,7 +27,7 @@ _phase_install_restore() {
     done
     if [ -z "$rtoken" ]; then
         bad "restore leg: no wizard token on the console after the keep-reinstall"
-        # shellcheck disable=SC2154  # shared through the assembled runner scope
+        # shellcheck disable=SC2154
         rm -f "$target_disk"
         return 1
     fi
@@ -84,17 +84,16 @@ _phase_install_restore() {
         ;;
     esac
     local restore_archive="/tmp/pithead-os-restore-test.tar.gz.enc"
-    local restore_pass="pithead-os-restore-test-passphrase" # fixture value, not real secret material
+    local restore_pass="pithead-os-restore-test-passphrase"
     rm -f "$restore_archive"
-    backup_precapture # #1059: state of both collected files, plus a watcher for the run itself
+    backup_precapture
     if _ssh "cd /data/pithead && PITHEAD_BACKUP_PASSPHRASE=$restore_pass ./pithead backup -y >/tmp/restore-backup.log 2>&1"; then
-        ok "restore leg: took a real encrypted backup off the live machine"
-        backup_watch_report # a vanish the backup happened to survive is still the #1059 event
+        ok "restore leg: took a real encrypted backup off the live machine, so the backup stop left the stack able to finish (#2364)"
+        backup_watch_report
     else
-        bad "restore leg: could not take the source backup"
-        # Capture guest evidence before recycling the VM (#1059).
+        bad "restore leg: could not take the source backup, the hardware run read Backup did not complete (#2364, #1059)"
         backup_failure_evidence
-        # shellcheck disable=SC2154  # shared through the assembled runner scope
+        # shellcheck disable=SC2154
         rm -f "$target_disk"
         return 1
     fi
@@ -152,8 +151,7 @@ _phase_install_restore() {
             ok "restore leg: staged the signed v1.20.0 encrypted fixture and planted target chain data"
             ;;
         esac
-        _ssh "systemctl poweroff" 2>/dev/null || true
-        sleep 8
+        _poweroff_wait 60 || true
         vm_destroy_or_refuse || return
 
         # The N-1 archive follows the source restore onto its now-provisioned disk, so keep has data to preserve.
@@ -219,7 +217,7 @@ _phase_install_restore() {
             rm -f "$jar" "$target_disk" "$restore_archive" "$restore_target"
             return 1
         }
-        _ssh "mount -o remount,rw /boot/efi 2>/dev/null || true; printf '%s' '{\"fixture\":\"fleet-config-secret\"}' >/boot/efi/pithead-config.json; printf '%s' 'pit-FLEET1' >/boot/efi/pithead-token.txt; printf '%s' '{\"access_token\":\"0123456789abcdef0123456789abcdef\",\"stratum_password\":\"fleet-rig-secret\"}' >/boot/efi/pithead-rig.json; chmod 600 /boot/efi/pithead-config.json /boot/efi/pithead-token.txt /boot/efi/pithead-rig.json" || {
+        _ssh "mount -o remount,rw /boot/efi 2>/dev/null || true; printf '%s' '{\"fixture\":\"fleet-config-secret\"}' >/boot/efi/pithead-config.json; printf '%s' 'pit-SYNTHETIC-FLEET1' >/boot/efi/pithead-token.txt; printf '%s' '{\"access_token\":\"0123456789abcdef0123456789abcdef\",\"stratum_password\":\"fleet-rig-secret\"}' >/boot/efi/pithead-rig.json; chmod 600 /boot/efi/pithead-config.json /boot/efi/pithead-token.txt /boot/efi/pithead-rig.json" || {
             bad "restore leg: could not seed unrelated installer credentials"
             rm -f "$jar" "$target_disk" "$restore_archive" "$restore_target"
             return 1
@@ -385,6 +383,7 @@ _phase_install_restore() {
         [ "$restored_config" = "$expected_config" ] &&
             ok "restore leg: restored non-default configuration matches the v1.20.0 fixture" ||
             bad "restore leg: restored non-default configuration differs from the v1.20.0 fixture"
+        [ "$restore_case" != n1 ] || { [ "$(_ssh "jq -r '[.monero.remote.host, .tari.remote.host] | join(\" \")' /data/pithead/config.json" | tr -d '\r')" = "10.0.0.1 10.0.0.1" ] && ok "restore leg: the v1.20.0 fixture restored with its unreachable node hosts, so it never mines" || bad "restore leg: the v1.20.0 fixture's node hosts are no longer the unreachable fixture address"; }
         restore_fixture_secret_verdict "$restore_case" "$expected_secrets"
         [ "$restore_case" != n1 ] || restore_fixture_migration_verdict
         restore_fixture_chain_verdict "$target_chain_sentinel"

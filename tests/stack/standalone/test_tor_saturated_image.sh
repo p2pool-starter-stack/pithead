@@ -2,7 +2,7 @@
 # Offline state-write behavior of the actual Tor image; run by image CI.
 set -euo pipefail
 echo "== Tor image offline saturated-state recovery =="
-log=$(mktemp "${TMPDIR:?}/tor-offline.XXXXXX")
+log=$(mktemp "${TMPDIR:-${RUNNER_TEMP:-/tmp}}/tor-offline.XXXXXX")
 trap 'rm -f "$log"' EXIT
 docker run -i --rm --network none --entrypoint sh "${1:?Tor image required}" -s <<'GUEST' | tee "$log"
 set -eu
@@ -28,6 +28,8 @@ diagnostics() {
 trap diagnostics EXIT
 dir=/var/lib/tor
 printf 'DataDirectory %s\nDisableNetwork 1\nControlPort 127.0.0.1:9051\nCookieAuthentication 1\nCookieAuthFile %s/control_auth_cookie\nRunAsDaemon 1\nPidFile %s/pid\nLog notice file %s/offline.log\n' "$dir" "$dir" "$dir" "$dir" >"$dir/offline.torrc"
+phase='copy the shipped AvoidDiskWrites setting into the offline fixture'
+grep -x 'AvoidDiskWrites 1' /etc/tor/torrc.template >>"$dir/offline.torrc"
 seed() {
     printf 'CircuitBuildAbandonedCount 1000\nTotalBuildTimes 1000\n' >"$dir/state"
 }

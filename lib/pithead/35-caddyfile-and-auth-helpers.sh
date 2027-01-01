@@ -49,29 +49,59 @@ caddy_hash_password_b64() {
     printf '%s' "$hash" | openssl base64 -A
 }
 
-generate_caddyfile() { # [output=Caddyfile] [mint-appliance-cert=true]
+generate_caddyfile() {
     local target="${1:-Caddyfile}" mint_appliance_cert="${2:-true}"
-    # Every vhost forwards the authenticated basic_auth username as X-Auth-User (#33) — the audit
-    # `actor` for control-channel requests. header_up SETS the header, so a client-supplied
-    # X-Auth-User can never spoof it; with auth off the placeholder renders empty.
-    #
-    # Optional basic_auth block (#8), rendered only when a dashboard password is configured. The
-    # hash is decoded from its base64 .env form back to the raw bcrypt string Caddy expects; it
-    # protects every route, so the dashboard prompts for login before anything is served.
-    local auth=""
+    local auth="" gate verify_site="" proxy_user_hdr="" epoch
+    local front=$'            header_up Host {upstream_hostport}\n            header_up X-Pithead-Proxy-Secret {env.DASHBOARD_PROXY_SECRET}'
     if [ -n "${DASHBOARD_AUTH_HASH_B64:-}" ]; then
         local hash
         hash=$(printf '%s' "$DASHBOARD_AUTH_HASH_B64" | openssl base64 -d -A)
-        auth=$(printf '    basic_auth {\n        %s %s\n    }' "$DASHBOARD_AUTH_USER" "$hash")
+        auth=$(printf '%s\n' \
+            '        forward_auth 127.0.0.1:8000 {' \
+            '            uri /api/auth/basic' \
+            '            header_up X-Forwarded-For {http.request.remote.host}' \
+            "$front" \
+            '            copy_headers X-Auth-User' \
+            '        }')
+        epoch=$(printf 'pithead-session-epoch-v1:%s:%s' "$DASHBOARD_AUTH_USER" "$DASHBOARD_AUTH_HASH_B64" | sha256_hex)
+        gate=$(printf '%s\n' \
+            '    request_header -X-Auth-User' \
+            '    request_header -X-Pithead-Session-Refresh' \
+            '    @pithead_public path /login /api/auth/login /api/auth/logout /static/login.js /static/dashboard.css /static/styles/* /static/theme-init.js /static/pithead-mark.svg' \
+            '    reverse_proxy @pithead_public 127.0.0.1:8000 {' \
+            "        header_up X-Pithead-Auth-Epoch \"$epoch\"" \
+            '        header_up X-Forwarded-For {http.request.remote.host}' \
+            "$front" \
+            '        header_up -X-Pithead-Boot-Probe' \
+            '    }' \
+            '    @pithead_basic {' \
+            '        header_regexp Authorization (?i)^basic\s' \
+            '        not header_regexp Cookie (^|;\s*)pithead_session=' \
+            '    }' \
+            '    @pithead_page {' \
+            '        method GET' \
+            '        header Accept *text/html*' \
+            '        not path /api/*' \
+            '    }' \
+            '    route @pithead_basic {' \
+            '        vars pithead_basic 1' \
+            '        redir @pithead_page /login 303' \
+            "$auth" \
+            '    }' \
+            '    @pithead_session not vars pithead_basic 1' \
+            '    forward_auth @pithead_session 127.0.0.1:8000 {' \
+            '        uri /api/auth/check' \
+            "        header_up X-Pithead-Auth-Epoch \"$epoch\"" \
+            "$front" \
+            '        copy_headers X-Auth-User X-Pithead-Session-Refresh' \
+            '    }')
+        verify_site=$(printf 'http://127.0.0.1:8001 {\n    bind 127.0.0.1\n    route {\n        basic_auth {\n            %s %s\n        }\n        respond 204\n    }\n}\n' "$DASHBOARD_AUTH_USER" "$hash")
+    else
+        gate=$(printf '%s\n' \
+            '    @pithead_auth_paths path /login /api/auth/*' \
+            '    respond @pithead_auth_paths 404')
+        proxy_user_hdr='            header_up X-Auth-User {http.auth.user.id}'
     fi
-    # Access log (#349): every vhost writes a JSON line per request (timestamp, status, method,
-    # URI, authenticated user) to one shared file under the host-mounted CADDY_LOG_DIR; the
-    # dashboard tails it read-only, and repeated 401s there are the operator's "someone is
-    # guessing the password" signal. Caddy redacts credential headers (Authorization, Cookie)
-    # unless the log_credentials global option is set — it never is here — so no password material
-    # lands in the log. Growth is bounded by Caddy's native rolling: 4 MiB per file, the current
-    # file plus 2 rolled ones. mode 0644 lets the non-root dashboard read what root-run Caddy
-    # writes (Caddy's default is 0600).
     local logblk='    log {
         output file /var/log/caddy/access.log {
             roll_size 4MiB
@@ -85,40 +115,14 @@ generate_caddyfile() { # [output=Caddyfile] [mint-appliance-cert=true]
             }
         }
     }'
-    # Caddy LAN listen port (#740). An empty HOST_PORT — or a value that equals the scheme's own
-    # default (443 for HTTPS, 80 for HTTP) — keeps the standard port and renders today's Caddyfile
-    # verbatim. A custom port is appended to the site address so an existing reverse proxy on the
-    # host can keep 80/443 (co-hosting, #181). In HTTPS mode a custom port also disables Caddy's
-    # automatic :80 -> HTTPS redirect (a global option emitted once at the top of the file) so port
-    # 80 is left free for that proxy; the fronting proxy owns any http->https bounce instead.
-    local dport="${HOST_PORT:-}" port_suffix="" global_block="" own_plain_port=0
+    local dport="${HOST_PORT:-}" port_suffix="" global_block=$'{\n    admin off\n}\n\n' own_plain_port=0
     if [ "$DASHBOARD_SECURE" == "true" ]; then
         [ "$dport" == "443" ] && dport=""
+        global_block=$'{\n    admin off\n    auto_https disable_redirects\n}\n\n'
         if [ -n "$dport" ]; then
             port_suffix=":$dport"
-            global_block='{
-    auto_https disable_redirects
-}
-
-'
         else
-            # Caddy's own HTTP->HTTPS redirect is a CATCH-ALL, and its target is the Host header the
-            # request carried: :80 answered `Host: evil.example` with `308 -> https://evil.example`
-            # (#1123, measured against the running bench appliance, not read off the config). Same
-            # open redirector #1118 closed in the setup wizard, except this one is the state the
-            # machine spends its life in, and it lands the operator on the dashboard login — the
-            # screen where they type the dashboard password.
-            #
-            # So take :80 over rather than leaving it to auto_https. The site is built below, once
-            # $site_hosts and the bind list exist: this is the port decision, that is the address
-            # decision, and the bind list is what keeps the new block from reopening the addresses
-            # #1021 closed.
             own_plain_port=1
-            global_block='{
-    auto_https disable_redirects
-}
-
-'
         fi
     else
         [ "$dport" == "80" ] && dport=""
@@ -314,20 +318,18 @@ $logblk
     route {
 $boot_marker
         rewrite @boot_health /
-$auth
+$gate
         reverse_proxy 127.0.0.1:8000 {
-            header_up X-Auth-User {http.auth.user.id}
+$proxy_user_hdr
+$front
             header_up -X-Pithead-Boot-Probe
         }
     }
 }
 EOF
+    [ -z "$verify_site" ] || printf '\n%s' "$verify_site" >>"$target"
+    printf '\nhttp://:2019 {\n    bind 127.0.0.1\n    respond / 204\n    respond /config/ 204\n    respond 404\n}\n' >>"$target"
 
-    # Onion vhost (#343): a second site reachable ONLY from the tor container, via the bridge gateway
-    # (NETWORK_PREFIX.1 — the /24's first host, where host-networked Caddy binds and bridge containers
-    # route out). It is never on the LAN. Plain HTTP: Tor provides the transport encryption inside the
-    # tunnel, so no `tls internal` here. It MUST carry the same auth block — refuse to publish an
-    # unauthenticated control panel (config validation already fails closed; this is belt-and-suspenders).
     if [ "${DASHBOARD_ONION_ENABLED:-false}" == "true" ]; then
         if [ -z "$auth" ]; then
             error "Refusing to render the dashboard onion vhost without a login: dashboard.onion.enabled is on but no auth hash is set."
@@ -337,11 +339,13 @@ EOF
 
 http://${NETWORK_PREFIX}.1 {
 $(_onion_bind_line)
-$auth
 $logblk
-    reverse_proxy 127.0.0.1:8000 {
-        header_up X-Auth-User {http.auth.user.id}
-        header_up -X-Pithead-Boot-Probe
+    route {
+$gate
+        reverse_proxy 127.0.0.1:8000 {
+$front
+            header_up -X-Pithead-Boot-Probe
+        }
     }
 }
 EOF
@@ -360,11 +364,13 @@ EOF
 https://${DASHBOARD_ONION} {
     tls internal
 $(_onion_bind_line)
-$auth
 $logblk
-    reverse_proxy 127.0.0.1:8000 {
-        header_up X-Auth-User {http.auth.user.id}
-        header_up -X-Pithead-Boot-Probe
+    route {
+$gate
+        reverse_proxy 127.0.0.1:8000 {
+$front
+            header_up -X-Pithead-Boot-Probe
+        }
     }
 }
 EOF

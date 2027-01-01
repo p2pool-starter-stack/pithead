@@ -16,7 +16,7 @@ for chain in monero tari; do
 done
 
 build_val_sandbox
-WALLET="$PAYOUT_MONERO1"
+CFG_VECTOR_XMR="$PAYOUT_MONERO1"
 pair_config() {
     jq -n --arg m "$PAYOUT_MONERO1" --arg t "$PAYOUT_TARI1" --arg k "$PAYOUT_VIEW1" \
         '{monero:{mode:"local",wallet_address:$m,node_username:"u",node_password:"p",view_key:$k},
@@ -61,7 +61,61 @@ out="$(pair_apply)"
 assert_rc "both matching pairs apply with the Tari view key only" "$?" 0
 assert_eq "Tari spend key derived in the secret file" \
     "$(sed -n 's/^MINOTARI_WALLET_SPEND_KEY=//p' "$V/data/tari-wallet-secret.env")" "$PAYOUT_TARI_PUBLIC1"
-# The appliance's Tari wallet leg applies its own synthetic address and keys; they must pass.
+traced() { (cd "$V" && PATH="$V/bin:$PATH" bash -x ./pithead "$@" 2>&1); }
+assert_traced_private() {
+    local label="$1"
+    shift
+    xtrace_out="$(traced "$@")"
+    assert_rc "bash -x $label succeeds" "$?" 0
+    assert_not_contains "bash -x $label prints neither the first view key" "$xtrace_out" "$PAYOUT_VIEW1"
+    assert_not_contains "bash -x $label prints neither the second view key" "$xtrace_out" "$PAYOUT_VIEW2"
+}
+seed_env
+pair_config
+assert_traced_private "first apply of both view keys" apply -y
+assert_contains "bash -x apply resumes tracing after config load" "$xtrace_out" "+ validate_payout_keys"
+assert_contains "bash -x apply resumes tracing after rendering .env" "$xtrace_out" "env_changed_keys"
+assert_traced_private "unchanged apply" apply -y
+assert_traced_private "doctor" doctor
+jq --arg m "$PAYOUT_MONERO2" --arg t "$PAYOUT_TARI2" --arg k "$PAYOUT_VIEW2" \
+    '.monero.wallet_address=$m | .monero.view_key=$k | .tari.wallet_address=$t | .tari.view_key=$k' \
+    "$V/config.json" >"$V/candidate"
+mv "$V/candidate" "$V/config.json"
+assert_traced_private "apply --dry-run of changed view keys" apply --dry-run
+assert_contains "bash -x dry run still names the Monero key change" "$xtrace_out" "Payout confirmation view key CHANGED"
+assert_contains "bash -x dry run still names the Tari key change" "$xtrace_out" "Tari payout confirmation view key CHANGED"
+assert_traced_private "porcelain dry run of changed view keys" apply --dry-run --porcelain
+assert_traced_private "apply of changed view keys" apply -y
+QUADLET_COMPOSE_FILE="$ROOT/docker-compose.yml" assert_traced_private "render-quadlet" render-quadlet --env .env --out quadlet-out
+assert_contains "bash -x render-quadlet resumes tracing after the env check" "$xtrace_out" "for key in PITHEAD_REGISTRY STACK_VERSION"
+sed -i.bak 's|^MONERO_DATA_DIR=.*|MONERO_DATA_DIR="/a\\nb"|' "$V/.env"
+before="$(sha256sum "$V/.env")"
+out="$(pair_apply)"
+assert_rc "apply refuses a CR or LF directory value in the previous .env" "$?" 1
+assert_contains "the refusal names the directory rule" "$out" "Directory values in .env must not contain CR or LF."
+assert_eq "the refused apply preserves .env" "$(sha256sum "$V/.env")" "$before"
+seed_env
+xtrace_driver="$SANDBOX/payout-xtrace-driver.sh"
+cat >"$xtrace_driver" <<'DRIVER'
+#!/usr/bin/env bash
+cd "$1" || exit 1
+source ./pithead
+set +e
+set +x
+MONERO_VIEW_KEY="$2" TARI_VIEW_KEY="$2" MONERO_WALLET="$3" TARI_WALLET="$4" TARI_SPEND_PUBLIC_KEY=""
+set -x
+validate_payout_keys
+rc=$?
+case $- in *x*) printf 'XTRACE_RESTORED\n' ;; *) printf 'XTRACE_LOST\n' ;; esac
+exit "$rc"
+DRIVER
+xtrace_out="$(bash -x "$xtrace_driver" "$V" "$PAYOUT_VIEW1" "$PAYOUT_MONERO1" "$PAYOUT_TARI1" 2>&1)"
+assert_rc "validate_payout_keys under bash -x succeeds with both keys selected" "$?" 0
+assert_not_contains "bash -x validate_payout_keys prints neither selected view key" "$xtrace_out" "$PAYOUT_VIEW1"
+assert_contains "bash -x validate_payout_keys restores xtrace with keys selected" "$xtrace_out" "XTRACE_RESTORED"
+xtrace_out="$(bash -x "$xtrace_driver" "$V" "" "$PAYOUT_MONERO1" "$PAYOUT_TARI1" 2>&1)"
+assert_rc "validate_payout_keys under bash -x succeeds with no keys selected" "$?" 0
+assert_contains "bash -x validate_payout_keys restores xtrace with no keys selected" "$xtrace_out" "XTRACE_RESTORED"
 leg="$ROOT/tests/os/appliance-tari-wallet-leg.sh"
 leg_var() { sed -n "s/^$1=//p" "$leg"; }
 pair_config
@@ -182,8 +236,9 @@ pair_start() { # <chain> <pair> <volume>
     local c="$1" k="$2" d="$3" vk="PAYOUT_VIEW$2" addr="PAYOUT_${1^^}$2"
     mkdir -p "$d"
     if [ "$c" = monero ]; then
+        printf '%s\n' "${!vk}" >"$PD/monero-key"
         PATH="$PB:$PATH" WALLET_DIR="$d" GEN_JSON="$d/gen.json" PAIR_ACTION="$PD/action" PAIR_PATH="$PD/path" \
-            MONERO_WALLET_ADDRESS="${!addr}" MONERO_VIEW_KEY="${!vk}" PAYOUT_SCAN_HEIGHT=auto \
+            MONERO_WALLET_ADDRESS="${!addr}" MONERO_VIEW_KEY_FILE_IN="$PD/monero-key" PAYOUT_SCAN_HEIGHT=auto \
             bash "$ROOT/build/monero/wallet-entrypoint.sh" >"$PD/start-output" 2>&1
     else
         printf 'MINOTARI_WALLET_VIEW_PRIVATE_KEY=%s\nMINOTARI_WALLET_SPEND_KEY=%s\nMINOTARI_WALLET_PASSWORD=fixture\n' \

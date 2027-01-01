@@ -62,7 +62,7 @@ restore_setup_tar_list() { # <archive> <tar-list-option> <output> [max-KiB] [sec
 restore_setup_publish_file() { # <source> <destination>
     local publish
     publish=$(mktemp "${2}.restore.XXXXXXXXXX") || return 1
-    if ! install -m 600 "$1" "$publish" || ! mv -fT -- "$publish" "$2"; then
+    if ! cp -- "$1" "$publish" || ! chmod 600 -- "$publish" || ! mv -fT -- "$publish" "$2"; then
         clear_setup_candidate "$publish" || true
         return 1
     fi
@@ -216,11 +216,8 @@ restore_apply() ( # <archive> <passphrase> <errfile> [<config-only-dest>] [<dest
         printf '%s' "$err" >"$errf"
         return 1
     fi
-    # Validated through the COPY — parse_and_validate_config fills in generated fields as it
-    # goes (consume_preseed_config's own reasoning), and only a config that survives this is
-    # ever promoted to the real config.json.
-    if ! err=$(PITHEAD_CONFIG_FILE="$staged_cfg" PITHEAD_CONFIG_SET=1 bash -c "source '${BASH_SOURCE[0]}' && parse_and_validate_config" 2>&1); then
-        printf '%s' "$err" | tail -n 2 | tr -d '[:cntrl:]' | tail -c 240 >"$errf"
+    if ! err=$(PITHEAD_CONFIG_FILE="$staged_cfg" PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=1 bash -c "source '${BASH_SOURCE[0]}' && parse_and_validate_config" 2>&1); then
+        printf '%s' "$err" | tail -n 2 | tr -d '[:cntrl:]' | tail -c 500 >"$errf"
         return 1
     fi
 

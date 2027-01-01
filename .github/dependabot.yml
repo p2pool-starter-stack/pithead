@@ -1,21 +1,18 @@
-# Dependabot (Wave 7 tooling, #282): automated dependency + CVE update PRs across every
-# supply-chain surface. Grouped + weekly to keep PR volume sane.
-#
-# Dependabot reads this file from the DEFAULT branch (`develop`) only and resolves every `directory:`
-# there; one entry per surface covers everything (CONTRIBUTING.md § One integration branch, #1163, #1425).
 version: 2
 updates:
-  # GitHub Actions — keep the SHA-pinned actions (#282) fresh. Dependabot rewrites the SHA and the
-  # `# vX.Y.Z` comment together.
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/*"
     schedule:
       interval: "weekly"
     groups:
       actions:
         patterns: ["*"]
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
 
-  # Dashboard Python deps — bumps the hashed uv.lock + pyproject floors (#283).
   - package-ecosystem: "uv"
     directory: "/dashboard"
     schedule:
@@ -23,9 +20,10 @@ updates:
     groups:
       python:
         patterns: ["*"]
+      python-security:
+        applies-to: security-updates
+        patterns: ["*"]
     ignore:
-      # protobuf/grpcio are pinned to what the vendored Tari gRPC stubs assert at import time
-      # (see dashboard/pyproject.toml); a major bump needs the stubs regenerated first.
       - dependency-name: "protobuf"
         update-types: ["version-update:semver-major"]
       - dependency-name: "grpcio"
@@ -38,21 +36,20 @@ updates:
   - package-ecosystem: "docker"
     directories:
       - "/dashboard"
+      - "/build/cosign"
       - "/build/monero"
       - "/build/p2pool"
       - "/build/tor"
       - "/build/xmrig-proxy"
-      # The local test-runner image (#2078): a base digest here is as unscanned as any other if
-      # nothing asks. Same reasoning scripts/install-test-tools.sh gives for the bench images.
-      - "/tests/runner"
     schedule:
       interval: "weekly"
     groups:
       docker:
         patterns: ["*"]
+      docker-security:
+        applies-to: security-updates
+        patterns: ["*"]
     ignore:
-      # Major/minor base bumps (e.g. python 3.11->3.14, ubuntu 24.04->26.04) are deliberate
-      # migrations, not security updates — keep Dependabot to digest + patch within the pinned tag.
       - dependency-name: "*"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
@@ -67,15 +64,22 @@ updates:
     groups:
       docker-appliance:
         patterns: ["*"]
+      docker-appliance-security:
+        applies-to: security-updates
+        patterns: ["*"]
     ignore:
-      # Same policy as the docker entry above, and it binds the golang builder tag: a 1.26 -> 1.27
-      # move is a deliberate rebake, not a security update. It does NOT constrain
-      # `debian:trixie-slim` — a single-segment codename tag yields no semver comparison for these
-      # conditions to act on, so what holds the appliance to trixie is the tag written into the
-      # FROM line, not this block. Digest-only bumps, which are the whole point here, carry no
-      # semver change and so pass both entries untouched (see PRs #729 and #1116).
       - dependency-name: "*"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: "gomod"
+    directories:
+      - "/os/rootfs/tools/compose"
+      - "/os/rootfs/tools/cosign"
+    schedule:
+      interval: "weekly"
+    groups:
+      rootfs-tools:
+        patterns: ["*"]
 
   # Third-party image digests pinned directly in docker-compose.yml (Tari node + wallet,
   # docker-socket-proxy, caddy) — outside build/*, so the `docker` entry above never sees them,
@@ -88,37 +92,79 @@ updates:
     groups:
       compose:
         patterns: ["*"]
+      compose-security:
+        applies-to: security-updates
+        patterns: ["*"]
     ignore:
-      # Same policy as the docker entry: digest + patch within the pinned tag. A Tari or Caddy
-      # major/minor is a deliberate migration (compose flags, config compatibility), not a CVE fix.
       - dependency-name: "*"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
-  # Test-harness images. POLICY CHANGED (#2059 follow-up): these used to be covered by no entry at
-  # all, on the reasoning that test scaffolding is never shipped or flashed, so a stale base costs a
-  # rebuild rather than a CVE in a user's hands. That is still true of the CONSEQUENCE, and it is
-  # still why nothing under tests/ reaches a release bundle or a flashed image — both are strict
-  # allowlists of named paths. It is no longer why we skip the updates. The bench these images run
-  # on handles real keys and real chain data, and a repo that keeps its shipped surfaces current
-  # while letting its test surfaces rot is not actually easier to reason about — it just has two
-  # rules instead of one. So: track them.
-  #
-  # And track them MORE aggressively than the shipped surfaces, not less. The docker/rootfs entries
-  # above pin themselves to digest + patch because a base major/minor there is a deliberate
-  # migration with compose flags and config compatibility riding on it. Nothing rides on these: a
-  # bump that breaks one costs a rebuild on a bench, which is exactly the cheapness the old comment
-  # named. So no `ignore:` block — take majors and minors too, and keep the tooling modern.
+  - package-ecosystem: "docker-compose"
+    directory: "/tests/integration/mini-stack"
+    schedule:
+      interval: "weekly"
+    groups:
+      compose:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "pithead-dashboard"
+
   - package-ecosystem: "docker"
     directories:
       - "/tests/netwatch"
       - "/tests/integration/tor-client"
+      - "/tests/runner"
+      - "/.config/hadolint"
     schedule:
       interval: "weekly"
     groups:
       test-harness:
         patterns: ["*"]
+      test-harness-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: "docker"
+    directory: "/tests/integration/mergemine"
+    schedule:
+      interval: "weekly"
+    groups:
+      test-harness-mergemine:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "rust"
 
   - package-ecosystem: "npm"
     directory: "/dashboard/tests/browser"
     schedule:
       interval: "weekly"
+    groups:
+      browser-tests:
+        patterns: ["*"]
+      browser-tests-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: "cargo"
+    directory: "/tests/integration/mergemine/fixture"
+    schedule:
+      interval: "weekly"
+    groups:
+      mergemine-fixture:
+        patterns: ["*"]
+      mergemine-fixture-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: "npm"
+    directory: "/.config"
+    schedule:
+      interval: "weekly"
+
+  - package-ecosystem: "pre-commit"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      pre-commit:
+        patterns: ["*"]

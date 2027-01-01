@@ -24,6 +24,7 @@ STUB_VALIDATE=""
 rx() {
     printf '%s\n' "$1" >>"$RX_LOG"
     case "$1" in
+    *"itest-mm-p2pool --version"*) echo "P2Pool v0.1" ;;
     *"validate /work"*) printf '%s\n' "$STUB_VALIDATE" ;;
     *mktemp*) echo /tmp/itest-mm.test ;;
     *"grep -c"*) echo 0 ;;
@@ -65,7 +66,9 @@ reset
 BASELINE_CONFIG='{"monero":{"wallet_address":"4xyz"},"tari":{"wallet_address":"12abc"}}'
 MM_CAPTURE_TIMEOUT=0
 STUB_VALIDATE=$'ROW PASS 349999: rejected\nROW PASS 350000: accepted'
-run_mergemine_submit >/dev/null 2>&1
+run_mergemine_submit >"$OUT_DIR/run.log" 2>&1
+check "P2Pool is built with the tested tree's own pin" "$(grep 'docker build -t itest-mm-p2pool' "$RX_LOG")" "docker build -t itest-mm-p2pool build/p2pool"
+check "the log names the version the built P2Pool reports" "$(grep -c "P2Pool: P2Pool v0.1$" "$OUT_DIR/run.log")" 1
 check "missing submissions fail once" "$IT_FAIL" 1
 check "validator rows still counted" "$IT_PASS" 2
 check "P2Pool dials the recording node" "$(grep -c -- '--merge-mine tari://127.0.0.1:48142' "$RX_LOG")" 1

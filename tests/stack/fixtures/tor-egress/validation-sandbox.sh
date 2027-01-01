@@ -1,6 +1,4 @@
 # shellcheck shell=bash
-# The shared validation sandbox has no kernel. Keep both rule sets as live readback, so an
-# active first-sync apply and a LAN bind change must prove their own installed rules.
 CNFW_DIR="${1:-$V}"
 : >"$CNFW_DIR/fw-rules"
 : >"$CNFW_DIR/fw-lan-rules"
@@ -8,6 +6,7 @@ cat >"$CNFW_DIR/bin/sudo" <<'SUDO'
 #!/usr/bin/env bash
 [ "${1:-}" != -n ] || shift
 case "${1:-}" in iptables | iptables-save | iptables-restore) exec "$@" ;; esac
+case "$*" in 'sh -c '*/pithead-boot-units.lock) exec "$@" ;; esac
 exit 0
 SUDO
 cat >"$CNFW_DIR/bin/iptables-save" <<'SAVE'

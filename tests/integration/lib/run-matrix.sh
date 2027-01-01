@@ -23,8 +23,7 @@ push_config() {
     fi
 }
 
-# Read a single (non-secret) .env value off the box.
-env_on_box() { rx "grep -E '^$1=' .env 2>/dev/null | head -n1 | cut -d= -f2-"; }
+env_on_box() { rx "bash -c 'source ./pithead && env_get_file .env \"\$1\"' _ $(quote_arg "$1")"; }
 
 # Services currently running, one per line, sorted. Honours active compose profiles, so
 # monerod is absent in remote mode.
@@ -210,13 +209,10 @@ run_scenario() {
         fi
     fi
 
-    # Wait for the stack to settle on real readiness signals before asserting. The miner/hash
-    # waits are pointless with --no-mining-asserts (nothing will ever connect) — skip the stall.
     wait_status_ok 240 || true
     wait_monero_synced 120 || true
+    reconcile_rig_stratum "$config"
     [ "$SKIP_MINING_ASSERTS" = "1" ] || wait_miner_running 180 || true
-    # p2pool infers its sidechain from connected peers, so after a pool switch it reads "Unknown"
-    # until peers on the new chain connect — wait for the dashboard to classify it (issue #54).
     local _pool
     _pool="$(jq_get "$config" '.p2pool.pool')"
     _pool="${_pool:-mini}"
@@ -259,8 +255,34 @@ run_scenario() {
     return 0
 }
 
-# A chosen chain's clearnet flag reaches its daemon even with the firewall on (#2678).
-clearnet_flag_effective() { # <config> <chain: monero|tari> -> true|false
+reconcile_rig_stratum() {
+    [ "$SKIP_MINING_ASSERTS" != "1" ] && [ -n "${RIG_NAME:-}" ] && [ "${CI_RIG_RECOVERY_HOLD:-0}" = 1 ] || return 0
+    if printf '%s' "$1" | jq -e '.p2pool.stratum_password | strings | length > 0' >/dev/null 2>&1; then
+        RIG_STRATUM_ROTATED=1
+        wait_borrow_rearm rotate-stratum
+    elif [ "${RIG_STRATUM_ROTATED:-0}" = 1 ]; then
+        wait_borrow_rearm restore-stratum && RIG_STRATUM_ROTATED=0
+    fi
+}
+
+finish_scenario_stratum() {
+    [ "${RIG_STRATUM_ROTATED:-0}" = 1 ] || return 0
+    local log="$OUT_DIR/scenario-baseline.apply.log" reason=""
+    it_step "re-applying the baseline config so later phases start with a matching proxy and miner (#4371)…"
+    if ! push_config "$BASELINE_CONFIG"; then
+        reason="could not write the baseline config.json; nothing was applied"
+    elif ! pithead apply -y >"$log" 2>&1; then
+        reason="see $log"
+    elif ! wait_status_ok 240; then
+        reason="pithead status did not return to OK within 240s"
+    fi
+    [ -z "$reason" ] || it_fail "baseline re-applied after the scenarios" "$reason"
+    wait_borrow_rearm restore-stratum || return 1
+    RIG_STRATUM_ROTATED=0
+    [ -z "$reason" ] && reconcile_rig_stratum "$BASELINE_CONFIG"
+}
+
+clearnet_flag_effective() {
     [ "$(jq_get "$1" ".$2.clearnet_initial_sync")" = "true" ] && echo true || echo false
 }
 

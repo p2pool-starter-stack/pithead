@@ -65,7 +65,7 @@ class TestConstruction:
         assert MoneroWalletClient(url="http://x", username="", password="")._auth is None
 
 
-class TestGetConfirmedPayouts:
+class TestScan:
     def _client(self):
         return MoneroWalletClient(username="wallet", password="p")
 
@@ -77,10 +77,15 @@ class TestGetConfirmedPayouts:
         with patch.object(
             wallet_mod.requests, "post", return_value=_resp(json_data=_transfers(rows))
         ):
-            out = self._client().get_confirmed_payouts(min_height=50)
+            out, answered = self._client().scan(min_height=50)
+        assert answered is True
         assert [p["txid"] for p in out] == ["aa", "bb"]
-        assert out[0]["amount_atomic"] == 250_000_000_000
-        assert out[0]["amount_xmr"] == 0.25
+        assert out[0] == {
+            "txid": "aa",
+            "height": 100,
+            "ts": 1000.0,
+            "amount_atomic": 250_000_000_000,
+        }
         assert out[1]["height"] == 101 and out[1]["ts"] == 2000.0
 
     def test_request_params_filter_by_height_and_coinbase(self):
@@ -89,7 +94,7 @@ class TestGetConfirmedPayouts:
         with patch.object(
             wallet_mod.requests, "post", return_value=_resp(json_data=_transfers([]))
         ) as post:
-            self._client().get_confirmed_payouts(min_height=777)
+            self._client().scan(min_height=777)
         params = post.call_args.kwargs["json"]["params"]
         assert params["in"] is True and params["coinbase"] is True
         assert params["filter_by_height"] is True and params["min_height"] == 777
@@ -101,7 +106,7 @@ class TestGetConfirmedPayouts:
         with patch.object(
             wallet_mod.requests, "post", return_value=_resp(json_data={"result": {}})
         ):
-            assert self._client().get_confirmed_payouts() == []
+            assert self._client().scan() == ([], True)
 
     def test_rows_without_txid_or_amount_are_skipped(self):
         rows = [
@@ -112,7 +117,7 @@ class TestGetConfirmedPayouts:
         with patch.object(
             wallet_mod.requests, "post", return_value=_resp(json_data=_transfers(rows))
         ):
-            out = self._client().get_confirmed_payouts()
+            out = self._client().scan()[0]
         assert [p["txid"] for p in out] == ["dd"]
 
     def test_malformed_numeric_fields_are_skipped(self):
@@ -128,42 +133,34 @@ class TestGetConfirmedPayouts:
         with patch.object(
             wallet_mod.requests, "post", return_value=_resp(json_data=_transfers(rows))
         ):
-            out = self._client().get_confirmed_payouts()
+            out = self._client().scan()[0]
         assert [p["txid"] for p in out] == ["dd"]
 
     def test_network_error_returns_empty(self):
         with patch.object(
             wallet_mod.requests, "post", side_effect=requests.RequestException("refused")
         ):
-            assert self._client().get_confirmed_payouts() == []
+            assert self._client().scan() == ([], False)
 
     def test_non_200_returns_empty(self):
-        # A wallet still doing its first-run scan / briefly unreachable must degrade quietly.
         with patch.object(wallet_mod.requests, "post", return_value=_resp(status_code=401)):
-            assert self._client().get_confirmed_payouts() == []
+            assert self._client().scan() == ([], False)
 
     def test_non_json_returns_empty(self):
         with patch.object(wallet_mod.requests, "post", return_value=_resp(raise_json=True)):
-            assert self._client().get_confirmed_payouts() == []
+            assert self._client().scan() == ([], False)
 
     def test_an_oversized_body_is_refused_and_never_parsed(self):
-        """``get_transfers`` is the one call here whose size the wallet, not us, decides: a wallet
-        with a long history answers with every incoming transfer it has. Unbounded, the fake's
-        ``json()`` payload comes straight back as two payouts; bounded, the read is refused on its
-        size and the caller's existing empty-list contract applies."""
         rows = [{"txid": "aa", "amount": 1, "height": 1, "timestamp": 1}]
         with patch.object(wallet_mod.requests, "post", return_value=_oversized(_transfers(rows))):
-            assert self._client().get_confirmed_payouts() == []
+            assert self._client().scan() == ([], False)
 
     def test_rpc_error_object_returns_empty(self):
         err = {"error": {"code": -1, "message": "no wallet file"}}
         with patch.object(wallet_mod.requests, "post", return_value=_resp(json_data=err)):
-            assert self._client().get_confirmed_payouts() == []
+            assert self._client().scan() == ([], False)
 
 
-# The bodies #1592 is about: each is valid JSON that `_rpc` handled past its own contract.
-# `result` cases escaped as a returned VALUE; the top-level cases raised. Kept as one table so the
-# two claims below — the annotation's, and the docstring's — are graded over the same population.
 _NOT_AN_OBJECT = [
     ("result is an array", b'{"result": [1, 2, 3]}'),
     ("result is a string", b'{"result": "wat"}'),
@@ -205,48 +202,39 @@ class TestRpcReturnShape:
         assert self._rpc(b'{"result": null}') == {}
 
 
-class TestGetConfirmedPayoutsNeverRaises:
-    """#1592's blast radius: ``get_confirmed_payouts``' docstring says *never raises*, and a
-    truthy non-dict ``result`` reached its ``result.get("in", [])`` and raised there."""
-
+class TestScanNeverRaises:
     @pytest.mark.parametrize(("label", "body"), _NOT_AN_OBJECT)
     def test_a_non_object_body_degrades_to_an_empty_list(self, label, body):
         client = MoneroWalletClient(username="wallet", password="p")
         with patch.object(wallet_mod.requests, "post", return_value=_resp(body=body)):
-            assert client.get_confirmed_payouts() == [], label
+            assert client.scan() == ([], False), label
 
     def test_a_well_formed_body_still_yields_its_payouts(self):
-        """The control for the row above: degrading to ``[]`` must not be how this reads EVERY
-        body. Same call, same path, a real transfer — and it still comes back."""
         row = {"txid": "aa", "amount": 250_000_000_000, "height": 100, "timestamp": 1000}
         client = MoneroWalletClient(username="wallet", password="p")
         with patch.object(
             wallet_mod.requests, "post", return_value=_resp(json_data=_transfers([row]))
         ):
-            assert [p["txid"] for p in client.get_confirmed_payouts()] == ["aa"]
+            out, answered = client.scan()
+        assert answered is True
+        assert [p["txid"] for p in out] == ["aa"]
 
     @pytest.mark.parametrize(
-        ("label", "body"),
+        ("label", "body", "answered"),
         [
-            ("in is a string", b'{"result": {"in": "abc"}}'),
-            ("in is an object", b'{"result": {"in": {"a": 1}}}'),
-            ("in is a number", b'{"result": {"in": 7}}'),
-            ("in holds numbers", b'{"result": {"in": [1, 2, 3]}}'),
-            ("in holds strings", b'{"result": {"in": ["a", "b"]}}'),
-            ("in holds nulls", b'{"result": {"in": [null]}}'),
-            ("in holds arrays", b'{"result": {"in": [[1]]}}'),
+            ("in is a string", b'{"result": {"in": "abc"}}', False),
+            ("in is an object", b'{"result": {"in": {"a": 1}}}', False),
+            ("in is a number", b'{"result": {"in": 7}}', False),
+            ("in holds numbers", b'{"result": {"in": [1, 2, 3]}}', True),
+            ("in holds strings", b'{"result": {"in": ["a", "b"]}}', True),
+            ("in holds nulls", b'{"result": {"in": [null]}}', True),
+            ("in holds arrays", b'{"result": {"in": [[1]]}}', True),
         ],
     )
-    def test_a_malformed_in_payload_degrades_rather_than_raising(self, label, body):
-        """The SECOND layer, past what #1592 filed: a well-formed ``result`` whose ``in`` is not a
-        list of objects. Fixing ``_rpc`` alone does not reach here — iterating an object yields its
-        KEYS and a string its CHARACTERS, so both still died at ``t.get``, and a number raised on
-        the ``for`` itself. The docstring's *never raises* covers this payload too, so the guard
-        belongs here rather than in a narrowed docstring.
-        """
+    def test_a_malformed_in_payload_degrades_rather_than_raising(self, label, body, answered):
         client = MoneroWalletClient(username="wallet", password="p")
         with patch.object(wallet_mod.requests, "post", return_value=_resp(body=body)):
-            assert client.get_confirmed_payouts() == [], label
+            assert client.scan() == ([], answered), label
 
     @pytest.mark.parametrize(
         ("label", "body"),
@@ -257,19 +245,14 @@ class TestGetConfirmedPayoutsNeverRaises:
         ],
     )
     def test_an_empty_in_payload_is_still_no_payouts_not_an_error(self, label, body):
-        """Unchanged by the guard above, and pinned because the guard rewrote the line that read
-        ``in``: a wallet with nothing to report is an empty answer on the normal path."""
         client = MoneroWalletClient(username="wallet", password="p")
         with patch.object(wallet_mod.requests, "post", return_value=_resp(body=body)):
-            assert client.get_confirmed_payouts() == [], label
+            assert client.scan() == ([], True), label
 
     def test_one_bad_transfer_does_not_discard_its_good_siblings(self):
-        """The narrowness control: a non-object transfer must SKIP, exactly as a transfer missing
-        its txid already does — not abort the scan. Without this, a guard that returned ``[]`` on
-        the first bad row would pass every assertion in the malformed test above."""
         rows = [{"txid": "aa", "amount": 1, "height": 1, "timestamp": 1}, "junk", None]
         client = MoneroWalletClient(username="wallet", password="p")
         with patch.object(
             wallet_mod.requests, "post", return_value=_resp(json_data=_transfers(rows))
         ):
-            assert [p["txid"] for p in client.get_confirmed_payouts()] == ["aa"]
+            assert [p["txid"] for p in client.scan()[0]] == ["aa"]

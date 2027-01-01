@@ -234,7 +234,7 @@ assert_running_state() {
         # 'ubuntu' user or an explicit useradd, are uid 1000) and tari pins 1000 via the compose
         # override (the pulled image ships no non-root user of its own). Caddy and the two Docker
         # socket proxies are the audited exception — verified against the upstream images
-        # (caddy:2.11.7, tecnativa/docker-socket-proxy:v0.5.0): neither ships a non-root user, so
+        # (caddy:2.11.9, tecnativa/docker-socket-proxy:v0.5.0): neither ships a non-root user, so
         # they run as root, mitigated by cap_drop: ALL + read_only rootfs and (the proxies) sitting
         # off mining_net on host-loopback-only ports (#345) rather than by uid. Pin ALL 9 so a
         # silent drift either way — a hardened image reverting to root, or an accepted-root service
@@ -330,6 +330,7 @@ assert_running_state() {
             # which cannot speak SOCKS). Without it, a DROP and a bench with no route out are the
             # same observation and the assertion passes for the wrong reason on a disconnected box.
             assert_egress_dial_pair
+            assert_purpose_circuits
         fi
     fi
 
@@ -381,10 +382,10 @@ assert_egress_dial_pair() {
             it_pass "clearnet dial is DROPPED with the firewall on (#270/#2059)"
         fi
         if run_egress_socks_probe "$tor_socks"; then
-            it_pass "the same container still reaches clearnet THROUGH Tor — the drop above is the firewall, not a dead route (#270/#2059)"
+            it_pass "the same container still reaches clearnet THROUGH Tor — the drop above is the firewall, not a dead route (#270/#2059)${EGRESS_PROBE_SUMMARY:+ — $EGRESS_PROBE_SUMMARY}"
         else
             it_fail "the same container still reaches clearnet THROUGH Tor — the drop above is the firewall, not a dead route (#270/#2059)" \
-                "no egress even via Tor SOCKS at $tor_socks — either the firewall is too tight or this bench has no route out, and the DROP above proves nothing either way"
+                "no egress even via Tor SOCKS at $tor_socks ($EGRESS_PROBE_SUMMARY) — either the firewall is too tight or this bench has no route out, and the DROP above proves nothing either way"
         fi
     fi
 }
