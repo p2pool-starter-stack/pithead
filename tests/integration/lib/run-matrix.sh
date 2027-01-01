@@ -90,15 +90,10 @@ preflight() {
         fi
     done
 
-    # Start from a clean results dir: a prior run's per-scenario artifacts (e2e.sh preserves
-    # results/ across runs) otherwise linger and read as THIS run's state when diagnosing a failure
-    # — a stale capture from another branch bit us during the v1.4 gate (#454). Keep the dir itself
-    # (callers may have pointed --out at it); wipe its contents.
     mkdir -p "$OUT_DIR"
     find "$OUT_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
-    record_manifest
+    record_manifest || exit 1
 
-    # Snapshot the baseline so we can restore it and compare secrets later.
     BASELINE_CONFIG="$(rx 'cat config.json')"
     BASELINE_PRUNE="$(env_on_box MONERO_PRUNE)" # 1 = pruned, 0 = full
     # shellcheck disable=SC2034  # shared through the assembled runner scope
@@ -120,7 +115,6 @@ preflight() {
     it_log "Baseline captured (prune=$BASELINE_PRUNE). Original config will be restored at the end."
 }
 
-# Record exactly what's under test, so a run is reproducible (#54 manifest).
 record_manifest() {
     local f="$OUT_DIR/manifest.txt"
     {
@@ -133,7 +127,12 @@ record_manifest() {
         echo ""
         echo "# docker compose images"
         rx "docker compose images 2>/dev/null"
-    } | redact >"$f" 2>/dev/null || true
+    } | redact >"$f" 2>/dev/null
+    [ "${PIPESTATUS[1]}" = 0 ] || {
+        rm -f "$f"
+        it_err "The log redaction filter failed while writing the run manifest."
+        return 1
+    }
     it_step "wrote run manifest to $f"
 }
 
