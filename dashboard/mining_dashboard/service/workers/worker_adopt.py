@@ -235,7 +235,6 @@ def validate_worker_entries(live_cfg, staged_cfg):
     )
 
 
-# The host's exact wording (``validate_worker_endpoints``), so both layers read the same.
 FLEET_API_PORT_ERROR = (
     "workers.api_port must be an integer between 1 and 65535 (the fleet default worker API port)."
 )

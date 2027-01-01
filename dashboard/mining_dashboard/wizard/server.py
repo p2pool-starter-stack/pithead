@@ -368,7 +368,6 @@ async def _submit_locked(request: web.Request) -> web.Response:
     raw = str(form.get("config", "")).strip()
     ref = _reference()
     host_platform = (_spool_read("platform.txt") or "appliance").strip()
-    # A kept install's config wins, so a keep-everything reinstall must write none.
     if (
         installer_mode()
         and str(form.get("wipe", "")).strip() == "keep"

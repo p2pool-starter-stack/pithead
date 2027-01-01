@@ -101,7 +101,6 @@ class TestAdoptGuardOnPreview:
         assert list((control_spool / "requests").glob("*.json")) == []
 
     async def test_no_new_entries_is_unaffected(self, control_client, control_spool):
-        # A completely unrelated edit (no workers.list touch at all) must not trip the adopt guard.
         resp = await control_client.post(
             "/api/control/preview",
             json={"config": {"p2pool": {"pool": "main"}}},

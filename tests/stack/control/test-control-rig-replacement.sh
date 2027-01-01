@@ -11,7 +11,7 @@ jq --arg id "$OLD_ID" '.workers.list=[
     "$C/config.json" >"$C/swap-base.json"
 cp "$C/swap-base.json" "$C/config.json"
 
-swap_try() { # <jq-filter applied to the baseline>
+swap_try() {
     jq --arg new "$NEW_ID" ".workers.list[0] |= (del(.api_token) | .host=\"10.0.0.10\" | .token=\"tok_new\" | .rig_id=\$new) | $1" \
         "$C/swap-base.json" >"$C/cand.json"
     jq --arg id "$UUID5" '{id:$id,action:"preview",actor:"admin",config:.}' "$C/cand.json" >"$REQS/$UUID5.json"
@@ -19,7 +19,7 @@ swap_try() { # <jq-filter applied to the baseline>
     PREVIEW=$(jq -r '"\(.status): \(.error)"' "$RESULTS/$UUID5.json" 2>/dev/null)
     gate_try "$C/cand.json" APPLY
 }
-assert_swap_refused() { # <label> <reason> <jq-filter>
+assert_swap_refused() {
     swap_try "$3"
     assert_contains "$1 is refused" "$PREVIEW" "$2"
     assert_eq "$1 does not commit" "$(jq -r '.status' "$RESULTS/$UUID5.json" 2>/dev/null)" "rejected"

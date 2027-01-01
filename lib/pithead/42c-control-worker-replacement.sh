@@ -1,8 +1,8 @@
-_control_worker_internal_refusal() { # <host>
+_control_worker_internal_refusal() {
     printf 'a worker descriptor points at %s, which resolves inside this host'"'"'s own network — a rig'"'"'s control address must be a distinct machine on your LAN, not this host or one of its own containers.' "$1"
 }
 
-control_worker_replacement() { # <staged-file>
+control_worker_replacement() {
     jq -r --slurpfile live "$CONFIG_FILE" '
         def first_by_name: reduce (.[] | select(type == "object" and (.name | type) == "string")) as $w
             ({}; if has($w.name) then . else .[$w.name] = $w end);
