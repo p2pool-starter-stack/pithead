@@ -43,19 +43,20 @@ pregate_wait_of() {
     mkdir -p "$work/tests/integration"
     printf '%s\n' '#!/usr/bin/env bash' \
         '[ "${PITHEAD_E2E_LOCK_WAIT:-}" = 1 ] || exit 75' \
-        'printf "%s\\n" "$PITHEAD_E2E_LOCK_WAIT" >>"$PREGATE_RESULT"' >"$work/tests/integration/run.sh"
+        'printf "%s %s\\n" "$PITHEAD_E2E_LOCK_WAIT" "${PITHEAD_E2E_LOCK_FILE:-}" >>"$PREGATE_RESULT"' >"$work/tests/integration/run.sh"
     chmod +x "$work/tests/integration/run.sh"
     (
         E2E_DIR="$work"
-        export PITHEAD_E2E_LOCK_WAIT=1 PREGATE_RESULT="$work/waits"
-        on_bench() { env -u PITHEAD_E2E_LOCK_WAIT PREGATE_RESULT="$PREGATE_RESULT" bash -c "$1"; }
+        export PITHEAD_E2E_LOCK_WAIT=1 PREGATE_RESULT="$work/waits" PITHEAD_E2E_LOCK_FILE="$work/chosen.lock"
+        on_bench() { env -u PITHEAD_E2E_LOCK_WAIT -u PITHEAD_E2E_LOCK_FILE PREGATE_RESULT="$PREGATE_RESULT" bash -c "$1"; }
         harness_pregate 1 ""
     )
 }
 PREGATE_WORK="$(mktemp -d)"
 trap 'rm -rf "$PREGATE_WORK"' EXIT
 pregate_wait_of "$PREGATE_WORK"
-assert_eq "both executed pre-gates inherit the reserved-lock wait" "$(cat "$PREGATE_WORK/waits")" $'1\n1'
+assert_eq "both executed pre-gates inherit the reserved-lock wait and file" "$(cat "$PREGATE_WORK/waits")" \
+    "1 $PREGATE_WORK/chosen.lock"$'\n'"1 $PREGATE_WORK/chosen.lock"
 
 echo ""
 echo "selftest-harness-pregate: $IT_PASS passed, $IT_FAIL failed"

@@ -13,7 +13,7 @@ export TEST_INT_DIR="$HERE/.." TEST_WORK="$WORK" TEST_E2E="$WORK/e2e.sh"
 sed -e 's@^HERE=.*@HERE="$TEST_INT_DIR"@' -e '/^main$/d' "$HERE/../e2e.sh" >"$WORK/e2e.sh"
 cat >"$WORK/ssh" <<'SSH'
 #!/usr/bin/env bash
-exec bash -c "${@: -1}"
+exec env -u PITHEAD_E2E_LOCK_FILE -u PITHEAD_E2E_LOCK_WAIT HOME="$TEST_WORK" bash -c "${@: -1}"
 SSH
 chmod +x "$WORK/ssh"
 export PATH="$WORK:$PATH"
@@ -53,6 +53,8 @@ export PITHEAD_E2E_LOCK_FILE="$TEST_WORK/loaner.lock"
 : >"$PITHEAD_E2E_LOCK_FILE"
 rig_lock_remote pithead 'e2e.sh loaner-borrow' '' fixture
 printf '%s\n' "$E2E_LOCK_SSH_PID" >"$TEST_WORK/child.pid"
+flock -E 75 -n "$PITHEAD_E2E_LOCK_FILE" true
+printf '%s\n' "$?" >"$TEST_WORK/held"
 sleep 300 &
 printf '%s\n' "$!" >"$TEST_WORK/writer.pid"
 RESTORE_DIR="$TEST_WORK" SAFETY_ARCHIVE='' MINER_CFG_BACKUP='' RESTORED=0
@@ -85,6 +87,7 @@ DRIVER
     [ "$outcome" != term ] || expected=143
     assert_rc "$outcome preserves its exit status" "$rc" "$expected"
     assert_eq "$outcome reaps its own SSH child despite an inherited writer" "$(kill -0 "$child" 2>/dev/null && echo alive || echo gone)" gone
+    assert_eq "$outcome held the chosen lock file on the rig" "$(cat "$TEST_WORK/held")" 75
     flock -n "$TEST_WORK/loaner.lock" true
     assert_rc "$outcome releases its own kernel reservation" "$?" 0
     assert_eq "$outcome leaves the unrelated borrower alive" "$(kill -0 "$borrower" 2>/dev/null && echo alive || echo gone)" alive
