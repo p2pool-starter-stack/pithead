@@ -81,7 +81,9 @@ class CleanupSignals(unittest.TestCase):
         self.log = (self.work / "output").open("w+")
         self.addCleanup(self.log.close)
 
-    def start(self, initial="term", identity="true", borrow="0", wait="0", ready="readiness", text=""):
+    def start(
+        self, initial="term", identity="true", borrow="0", wait="0", ready="readiness", text=""
+    ):
         self.child = subprocess.Popen(  # noqa: S603
             [BASH, "-c", DRIVER],
             env={
