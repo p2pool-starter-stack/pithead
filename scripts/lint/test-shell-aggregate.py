@@ -42,6 +42,33 @@ for name, children in EXPECT.items():
         if (rc == 0) != all(v == "success" for v in combo):
             failures.append(f"{name}: results {results} gave exit {rc}")
 
+PR_REF = "${{ github.event_name == 'pull_request' && github.ref || github.run_id }}"
+if (
+    "group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.run_id || github.ref }}\n"
+    "  cancel-in-progress: false\n"
+) not in head:
+    failures.append("workflow concurrency: a pull request run must not share a group")
+groups = []
+for name, job in jobs.items():
+    block = re.search(
+        r"(?m)^    concurrency:\n      group: (.+)\n      cancel-in-progress: true$", job
+    )
+    if name in (*EXPECT, "soak-macos-check"):
+        if "concurrency:" in job:
+            failures.append(f"{name}: a summary job in a group would hold the next head")
+        continue
+    axes = re.findall(
+        r"(?m)^        ([a-z]+):(?: \[.*\])?$",
+        job.partition("      matrix:\n")[2].partition("    steps:\n")[0],
+    )
+    want = "".join(f"-${{{{ matrix.{axis} }}}}" for axis in axes) + f"-{PR_REF}"
+    if not block or not block.group(1).endswith(want):
+        failures.append(f"{name}: needs a cancelling job concurrency group ending {want}")
+    else:
+        groups.append(block.group(1))
+if len(groups) != len(set(groups)):
+    failures.append(f"job concurrency groups collide: {groups}")
+
 shard = jobs["shell-standalone-shard"]
 matrix = re.search(r"(?m)^        shard: \[([^\]]*)\]$", shard)
 if not matrix or [x.strip() for x in matrix.group(1).split(",")] != SHARDS:
