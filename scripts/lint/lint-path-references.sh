@@ -134,13 +134,9 @@ fi
 # difference between "deliberately not on disk" and "rotted" — and only a human knows which.
 allowed_absent() {
     case "$1" in
-    # Generated and git-ignored; written on demand by `make test-inventory` (#414).
     docs/dev/test-inventory.md) return 0 ;;
-    # Generated and git-ignored; written on demand by scripts/lint/proof-manifest.py (#5112).
     tests/proof-manifest.json) return 0 ;;
-    # Deliberately deleted, and named in the prose that explains why they went (#1105 P13).
     lib/pithead/99-remainder.sh | lib/pithead/01-prelude.sh) return 0 ;;
-    # Synthetic filenames the patch-coverage self-test invents to drive its own branches.
     dashboard/mining_dashboard/web/ghost.py) return 0 ;;
     dashboard/mining_dashboard/client/tari/generated/foo_pb2.py) return 0 ;;
     # Created inside the self-test's throwaway git sandbox, never on disk here.

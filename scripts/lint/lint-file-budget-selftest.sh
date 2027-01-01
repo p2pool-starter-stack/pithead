@@ -332,7 +332,6 @@ self_test() {
     fi
     rm -rf "$tmp6"
 
-    # Executed, not sourced: `|| rc=$?` would switch errexit off inside run_gate and hide a 141.
     local tmp7 long row
     tmp7=$(mktemp -d)
     git -C "$tmp7" init -q -b develop

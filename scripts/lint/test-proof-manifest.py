@@ -17,7 +17,6 @@ def fail(message):
     sys.exit(1)
 
 
-# A committed copy goes stale when two merges add to it, so it is only ever generated.
 if "tests/proof-manifest.json" in pm.TRACKED:
     fail("tests/proof-manifest.json is tracked; it must stay generated")
 with tempfile.TemporaryDirectory() as tmp:

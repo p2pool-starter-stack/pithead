@@ -18,7 +18,6 @@ on:
 permissions:
   contents: read
 
-# A PR run-level group would hold a new head until the old run's always() jobs get runners (#5088).
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.run_id || github.ref }}
   cancel-in-progress: false
@@ -339,7 +338,7 @@ jobs:
       group: shell-lint-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
-    timeout-minutes: 15 # lint-sh took 87 s when measured in #2632
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
