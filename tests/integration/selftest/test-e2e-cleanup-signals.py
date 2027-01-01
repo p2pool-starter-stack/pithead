@@ -81,7 +81,7 @@ class CleanupSignals(unittest.TestCase):
         self.log = (self.work / "output").open("w+")
         self.addCleanup(self.log.close)
 
-    def start(self, initial="term", identity="true", borrow="0"):
+    def start(self, initial="term", identity="true", borrow="0", wait="0", ready="readiness", text=""):
         self.child = subprocess.Popen(  # noqa: S603
             [BASH, "-c", DRIVER],
             env={
@@ -90,13 +90,14 @@ class CleanupSignals(unittest.TestCase):
                 "TEST_EXIT": initial,
                 "TEST_IDENTITY": identity,
                 "TEST_BORROW": borrow,
+                "PITHEAD_E2E_LOCK_WAIT": wait,
             },
             stdout=self.log,
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
         self.addCleanup(self.reap)
-        self.until("readiness")
+        self.until(ready, text)
 
     def reap(self):
         try:
@@ -108,10 +109,10 @@ class CleanupSignals(unittest.TestCase):
                 raise
         self.child.wait(timeout=5)
 
-    def until(self, name):
+    def until(self, name, text=""):
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline:
-            if (self.work / name).exists():
+            if (self.work / name).exists() and text in (self.work / name).read_text():
                 return
             if self.child.poll() is not None:
                 break
@@ -161,6 +162,17 @@ class CleanupSignals(unittest.TestCase):
         self.complete(0)
         with (self.work / "loaner.lock").open() as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_group_term_cancels_a_queued_borrow(self):
+        ssh = self.work / "ssh"
+        ssh.write_text('#!/usr/bin/env bash\nexec bash -c "${@: -1}"\n')
+        ssh.chmod(0o755)
+        (self.work / "release").touch()
+        with (self.work / "loaner.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.start(borrow="1", wait="1", ready="output", text="waiting")
+            self.terminate()
+            self.assertEqual(self.child.wait(timeout=8), -signal.SIGTERM)
 
     def test_failed_run_status_survives_cleanup_term(self):
         self.start(initial="failure")
