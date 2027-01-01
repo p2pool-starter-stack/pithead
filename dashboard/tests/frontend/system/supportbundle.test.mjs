@@ -136,3 +136,10 @@ test("the card is always available: presets, default window and one export butto
   assert.doesNotMatch(html, /control channel/);
   assert.doesNotMatch(html, /datetime-local/);
 });
+
+test("the card claims only recognized patterns are removed and names what can remain", () => {
+  const text = render(SupportBundlePanel, {}).replace(/\s+/g, " ");
+  assert.match(text, /tokens and onion addresses it recognizes/);
+  assert.match(text, /can remain, such as Tari addresses, secrets written in other formats/);
+  assert.doesNotMatch(text, /addresses are removed/);
+});

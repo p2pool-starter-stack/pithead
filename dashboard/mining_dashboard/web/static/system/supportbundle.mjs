@@ -166,8 +166,10 @@ export class SupportBundlePanel extends Component {
         <h2>Export logs</h2>
         <p>Collect one redacted zip of the system journal for a bug report: every Pithead
         service and container, the kernel log, the boot list, dashboard health history, versions
-        and the configuration's key shape. Passwords, wallet addresses, tokens and onion
-        addresses are removed on the host before the zip is written. Nothing leaves the box
+        and the configuration's key shape. The host removes the passwords, wallet addresses,
+        tokens and onion addresses it recognizes before the zip is written. Others can remain,
+        such as Tari addresses, secrets written in other formats, IP addresses, hostnames, and rig
+        and account names. Open the zip and check it before you share it. Nothing leaves the box
         until the download starts.</p>
         <p class="text-muted text-xs">${
           oldest
