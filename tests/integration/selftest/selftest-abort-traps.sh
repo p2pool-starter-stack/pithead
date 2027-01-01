@@ -1,26 +1,4 @@
 #!/usr/bin/env bash
-# WHAT THIS EXISTS TO STOP, and why a comment alone would not have. `trap handler EXIT INT TERM` is
-# the common idiom and it READS as more careful than bare `EXIT`, so it gets re-added by anyone who
-# has not measured it. Measured here rather than assumed: a bare EXIT trap already runs when the
-# shell dies of SIGINT or SIGTERM, so naming the signals adds no coverage — what it adds is that
-# **a bash INT/TERM handler that RETURNS does not die.** The shell resumes at the next command.
-#
-# For e2e.sh that was a FALSE GREEN, not a redundant teardown: on a Ctrl-C or a cancelled CI job,
-# restore_all ran the full unwind (miner pool restored, baseline stack redeployed), set its RESTORED
-# guard, returned — and the run CARRIED ON, measuring the restored baseline stack instead of the
-# branch under test, then exited 0. The guard is what made the second firing a no-op, so nothing
-# unwound the continuation either. An aborted release-gate run reporting success is this harness's
-# founding defect class, which is why the guard is a behavioural test and not a comment.
-#
-# THE CONTROLS ARE THE POINT. "Did the signal kill it" is unmeasurable without a row whose only
-# correct answer is death: two plausible harnesses each reported a confident, wrong "it survived"
-# before this one. An async job inherits SIGINT **ignored** and `trap - INT` cannot undo it (a signal
-# ignored at shell entry stays ignored), and a bash waiting on a foreground child **swallows** a
-# SIGINT the child never received — so signalling the shell's pid alone does not model a Ctrl-C.
-# `set -m` fixes both: it puts each background job in its own process group AND leaves its signal
-# dispositions at default, so the trial can signal the GROUP, as a terminal does. If the no-trap
-# rows below ever stop dying, the instrument is broken and nothing under it means anything.
-#
 set -m -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

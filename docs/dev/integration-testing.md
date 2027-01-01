@@ -404,6 +404,10 @@ Only `EXIT` runs restoration, and further SIGTERM signals are ignored during tha
 The runner must keep the foreground command and log pipe alive through its cancellation
 grace period; SIGKILL cannot provide this ordering.
 
+Restore traps name `EXIT` only: a bash `INT` or `TERM` handler that returns lets the run continue
+against the restored baseline and exit 0. `selftest-abort-traps.sh` proves this with signal trials
+and accepts only the terminating `TERM` handler above and the ignore during the unwind.
+
 The deployment steps are:
 
 1. Dedicated checkout. Provisions `/srv/code/pithead-e2e` (clone-once, then `git fetch`) and checks
