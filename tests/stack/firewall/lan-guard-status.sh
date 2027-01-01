@@ -4,8 +4,8 @@
 echo "== a degraded start (status 3) is named by stack_up and accepted by every caller (#5116) =="
 STACK_UP_STUBS='validate_config_document() { :; }; warn_missing_data_dirs() { :; }; migrate_compose_project() { :; }; provision_egress_check_units() { :; }; provision_lan_guard_check_units() { :; }; verify_release_images() { :; }; provision_local_miner() { :; }; print_clearnet_banner() { :; }; announce_dashboard_url() { :; }; print_first_run_epilogue() { :; }; mutation_lock_acquire() { :; }; mutation_lock_release() { :; }'
 
-lg_out="$(LG_LIVE=0 lg "$STACK_UP_STUBS; stack_up; echo up-rc=\$STACK_UP_RC")"
-assert_contains "stack_up with the rule not live records the degraded status" "$lg_out" "up-rc=3"
+lg_out="$(COMPOSE_UP_DEGRADED_RC=0 LG_LIVE=0 lg "$STACK_UP_STUBS; stack_up; echo up-rc=\$STACK_UP_RC")"
+assert_contains "stack_up with the rule not live records the degraded status, whatever the caller exports" "$lg_out" "up-rc=3"
 assert_contains "...and names the held binding in its result line" "$lg_out" \
     "Stack started, but requested LAN binding(s) TARI_GRPC_BIND:18142 are held on 127.0.0.1."
 assert_not_contains "...and does not report plain success" "$lg_out" "Stack started successfully!"

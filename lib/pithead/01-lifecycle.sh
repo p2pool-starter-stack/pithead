@@ -186,7 +186,7 @@ scope_keep_running() { # <compose up flags and services...>
 
 compose_up_checked() {
     local tmp out rc _attempt
-    COMPOSE_UP_ERROR=""
+    COMPOSE_UP_ERROR="" COMPOSE_UP_DEGRADED_RC=""
     if [ -n "${PITHEAD_KEEP_RUNNING:-}" ]; then
         scope_keep_running "$@" || return 1
         [ "${#KEEP_SCOPED_ARGS[@]}" -gt 0 ] || return 0
