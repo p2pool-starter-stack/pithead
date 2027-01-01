@@ -38,18 +38,18 @@ validate_chain() {
     fi
 }
 
-# Run an all-subcommand argv left-to-right, validating the whole chain first. Each step is its own
-# pithead invocation, so a step's `exit` can't skip the accounting here. Fails fast: the first
-# non-zero step stops the chain, the report says what ran and what didn't, and that step's exit
-# code is propagated.
 run_chain() {
     validate_chain "$@"
-    local total=$# i=0 c rc
+    local total=$# i=0 c rc degraded=0
     for c in "$@"; do
         i=$((i + 1))
         log "── chain step $i/$total: $c"
         rc=0
         bash "${PITHEAD_SELF:-$0}" "$c" || rc=$?
+        if [ "$c" = up ] && [ "$rc" -eq 3 ]; then
+            degraded=3
+            continue
+        fi
         if [ "$rc" -ne 0 ]; then
             warn "Chain stopped: step $i/$total ('$c') failed with exit code $rc."
             if [ "$i" -gt 1 ]; then warn "Already ran: ${*:1:$((i - 1))}."; fi
@@ -57,4 +57,5 @@ run_chain() {
             exit "$rc"
         fi
     done
+    [ "$degraded" -eq 0 ] || exit "$degraded"
 }

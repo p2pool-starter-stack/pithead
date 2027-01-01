@@ -33,6 +33,7 @@ assert_contains "tari grpc close is INFO" "$(run_sourced "$SANDBOX" describe_cha
 assert_contains "stratum open is DEST" "$(run_sourced "$SANDBOX" describe_change STRATUM_BIND 127.0.0.1 0.0.0.0)" "DEST"
 assert_contains "stratum lan is INFO" "$(run_sourced "$SANDBOX" describe_change STRATUM_BIND 0.0.0.0 127.0.0.1)" "INFO"
 assert_contains "tor data dir change says the onion addresses change" "$(run_sourced "$SANDBOX" describe_change TOR_DATA_DIR /old/tor /new/tor)" "onion addresses change"
+assert_contains "tor data dir change names the dashboard onion too" "$(run_sourced "$SANDBOX" describe_change TOR_DATA_DIR /old/tor /new/tor)" "dashboard onion addresses change"
 assert_not_contains "tor data dir change never promises a re-sync" "$(run_sourced "$SANDBOX" describe_change TOR_DATA_DIR /old/tor /new/tor)" "RE-SYNC"
 assert_contains "stratum port change is CONFIRM" "$(run_sourced "$SANDBOX" describe_change STRATUM_PORT 3333 4444)" "CONFIRM"
 assert_contains "stratum port change says repoint" "$(run_sourced "$SANDBOX" describe_change STRATUM_PORT 3333 4444)" "repoint"

@@ -131,7 +131,10 @@ executed. Rejected: a command that isn't chainable (`setup`, `logs`, `restore`,
 last (the steps after it would act on a stopped stack).
 
 A chain fails fast: the first step that exits non-zero stops it, pithead reports which step
-failed and what did and didn't run, and the failing step's exit code becomes the chain's.
+failed and what did and didn't run, and the failing step's exit code becomes the chain's. The one
+exception is `up` exiting 3, a degraded start that still started the stack: the chain continues
+with the next step, and if every step succeeds the chain itself exits 3, so a script can still
+tell the start was degraded.
 Flags don't chain — `apply -y upgrade` is a single `apply` invocation (and `apply` rejects the
 stray argument), so run flagged commands separately.
 
@@ -592,7 +595,7 @@ gives new addresses; a folder that still holds the old keys gives the old ones b
 
 If the LAN-only source rule cannot be installed, the stack still starts with its LAN-bound ports held on
 `127.0.0.1`. `./pithead up` then prints which bindings are held and exits with status 3, so a script can
-tell that start from a full one. `setup`, `apply`, `upgrade`, `rotate-secrets` and the appliance boot treat
+tell that start from a full one. Chains that include `up` also continue past a degraded start and exit 3 at the end. `setup`, `apply`, `upgrade`, `rotate-secrets` and the appliance boot treat
 status 3 as a started stack, and `apply` prints a `lan-guard:degraded` warning and exits 0. Check the rule
 with `./pithead lan-guard-check`, and run `./pithead up` again once it can be installed.
 

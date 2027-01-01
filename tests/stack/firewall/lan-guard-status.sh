@@ -11,6 +11,27 @@ assert_contains "...and names the held binding in its result line" "$lg_out" \
     "Stack started, but requested LAN binding(s) TARI_GRPC_BIND:18142 are held on 127.0.0.1."
 assert_not_contains "...and does not report plain success" "$lg_out" "Stack started successfully!"
 
+UP_BB="$SANDBOX/up-blackbox"
+mkdir -p "$UP_BB"
+cp "$STACK" "$UP_BB/pithead"
+python3 - "$UP_BB/pithead" <<'PYEOF'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1]); lines = p.read_text().splitlines(keepends=True)
+idx = max(i for i, l in enumerate(lines) if l.rstrip() == '    main "$@"')
+stub = chr(10).join([
+    'stack_up() { echo "Stack started, but requested LAN binding(s) TARI_GRPC_BIND:18142 are held on 127.0.0.1."; return 3; }',
+    'require_deployed() { :; }',
+]) + chr(10)
+lines.insert(idx, stub)
+p.write_text(''.join(lines))
+PYEOF
+chmod +x "$UP_BB/pithead"
+up_bb_out="$(cd "$UP_BB" && ./pithead up 2>&1)"
+up_bb_rc=$?
+assert_rc "executed ./pithead up exits 3 on a degraded start" "$up_bb_rc" "3"
+assert_contains "...and names the held binding" "$up_bb_out" "held on 127.0.0.1"
+assert_not_contains "...and prints no crash message for a started stack" "$up_bb_out" "aborted unexpectedly"
+
 rm -f "$LG_JUMP_FILE" "$LGD/data/lan-guard/enforced"
 lg_out="$(LG_LIVE=1 LG_FORWARD_JUMP=after lg "$STACK_UP_STUBS; stack_up; echo rc=\$?")"
 assert_contains "a rule staged before Docker's network is enforced after it: stack_up returns success" "$lg_out" "rc=0"

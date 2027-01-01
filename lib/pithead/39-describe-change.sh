@@ -137,7 +137,7 @@ describe_change() {
         ;;
     TOR_DATA_DIR)
         flag=CONFIRM
-        msg="$key: $old → $new — Tor will make new onion keys in the new directory, so the Monero, Tari and P2Pool onion addresses change; old data is left in place."
+        msg="$key: $old → $new — Tor will make new onion keys in the new directory, so the Monero, Tari, P2Pool and dashboard onion addresses change (the dashboard one when it is enabled); old data is left in place."
         ;;
     *_DATA_DIR)
         flag=DEST
