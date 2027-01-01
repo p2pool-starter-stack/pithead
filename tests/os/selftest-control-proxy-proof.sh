@@ -5,7 +5,7 @@ PROOF="$SCRIPT_DIR/appliance-control-proxy-proof.sh"
 WRAPPER="$SCRIPT_DIR/appliance-control-proxy-leg.sh"
 AWK="$SCRIPT_DIR/control-proxy-unit.awk"
 RENDERER="$SCRIPT_DIR/../../lib/pithead/36-quadlet-units.sh"
-FIXTURE_UNIT="$SCRIPT_DIR/../../os/quadlet/docker-control.container"
+FIXTURE_UNIT="$SCRIPT_DIR/../../os/quadlet/common/docker-control.container"
 bash -n "$PROOF"
 bash -n "$WRAPPER"
 echo 'selftest-control-proxy-proof: both shell files parse'

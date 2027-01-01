@@ -87,7 +87,7 @@ run_reset_restore() {
     if [ "$mutated" -eq 1 ]; then
         pithead down 2>&1 | redact >"$OUT_DIR/reset-restore.cleanup.log" || verified=0
         if rx 'umask 077; cat >config.json' --stdin <"$scratch/original.json" &&
-            pithead apply -y 2>&1 | redact >>"$OUT_DIR/reset-restore.cleanup.log" &&
+            LIFECYCLE_MINING_ACTIVE=0 pithead apply -y 2>&1 | redact >>"$OUT_DIR/reset-restore.cleanup.log" &&
             rx 'umask 077; cat >config.json' --stdin <"$scratch/original.json" &&
             pithead up 2>&1 | redact >>"$OUT_DIR/reset-restore.cleanup.log"; then
             wait_status_ok 240 || verified=0
