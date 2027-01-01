@@ -27,11 +27,37 @@ render_env() {
         case "$mono_host" in *:*) mono_rpc_url="http://[$mono_host]:$rpc_port" ;; *) mono_rpc_url="http://$mono_host:$rpc_port" ;; esac
     fi
 
-    # Tari mode → gRPC address / compose profile (#103/#1855), mirroring Monero above. local -> the
-    # bundled node at its bridge IP plus the local_tari profile. remote -> a third-party node's
-    # host:port. off -> neither profile nor merge-mining, so the address stays the stock local
-    # default as an INERT placeholder: the profiled-off tari service still interpolates it, and
-    # p2pool's entrypoint is to drop the --merge-mine triple from argv on TARI_MODE=off (#1903).
+    local tari_grpc_lan prep_threads out_peers rpc_lan zmq_lan pool_type xvb_url xvb_donor xvb_donation_level hc_ping_url xvb_standby_source check_for_updates worker_api_port worker_api_tokens_json tg_level tg_token tg_chat tg_commands hr_drop_threshold hr_drop_minutes tg_summary_time notify_webhooks ntfy_url ntfy_token tari_mem_limit monero_mem_limit backup_nodes
+    # shellcheck disable=SC2016
+    config_vars \
+        tari_grpc_lan='.tari.grpc_lan_access // false' \
+        prep_threads='.monero.prep_blocks_threads // "auto"' \
+        out_peers='.monero.out_peers // 24' \
+        rpc_lan='.monero.rpc_lan_access // false' \
+        zmq_lan='.monero.zmq_lan_access // false' \
+        pool_type='.p2pool.pool // "mini"' \
+        xvb_url='.xvb.url // ""' \
+        xvb_donor='.xvb.donor_id // ""' \
+        xvb_donation_level='.xvb.donation_level // ""' \
+        hc_ping_url='.healthchecks.ping_url // ""' \
+        xvb_standby_source='.xvb.standby.source // ""' \
+        check_for_updates='if .dashboard.check_for_updates == false then "false" else "true" end' \
+        worker_api_port='.workers.api_port // 8080' \
+        worker_api_tokens_json='(.workers.api_port // 8080) as $port | reduce ((.workers.list // [])[] | select((.name // "") != "" and (.host // "") != "" and (.api_token // "") != "")) as $worker ({}; .[$worker.name] //= {host: $worker.host, port: ($worker.port // $port), token: $worker.api_token})' \
+        tg_level='.telegram.level // "off"' \
+        tg_token='.telegram.bot_token // ""' \
+        tg_chat='.telegram.chat_id // ""' \
+        tg_commands='if .telegram.commands.enabled != null then .telegram.commands.enabled | tostring else "false" end' \
+        hr_drop_threshold='.dashboard.hashrate_drop_threshold // 50' \
+        hr_drop_minutes='.dashboard.hashrate_drop_minutes // 10' \
+        tg_summary_time='.telegram.daily_summary_time // "08:00"' \
+        notify_webhooks='(.notifications.webhooks // []) | join(" ")' \
+        ntfy_url='.notifications.ntfy.url // ""' \
+        ntfy_token='.notifications.ntfy.token // ""' \
+        tari_mem_limit='.tari.mem_limit // "auto"' \
+        monero_mem_limit='.monero.mem_limit // "auto"' \
+        backup_nodes='.monero.backup_nodes // []' || return 1
+
     local tari_grpc_addr="${NETWORK_PREFIX}.27:18142"
     if [ "$TARI_MODE" == "local" ]; then
         profiles="${profiles:+$profiles,}local_tari"
@@ -41,13 +67,7 @@ render_env() {
     fi
     local tor_profiles="$profiles"
 
-    # Tari gRPC LAN exposure (#760), mirroring monerod's rpc_lan_access above. Default
-    # localhost-only: in-stack consumers reach the node over the internal Docker network
-    # regardless, so the published port only serves other machines — the serving side of the
-    # remote mode (#103). The gRPC is plaintext and unauthenticated: trusted LAN only (#754
-    # trust model). N/A in remote mode (the tari service is profile-gated off; nothing binds).
-    local tari_grpc_bind tari_grpc_lan
-    tari_grpc_lan=$(jq -r '.tari.grpc_lan_access // false' "$CONFIG_FILE")
+    local tari_grpc_bind
     if [ "$tari_grpc_lan" == "true" ]; then tari_grpc_bind="0.0.0.0"; else tari_grpc_bind="127.0.0.1"; fi
 
     if [ "${PAYOUT_CONFIRM_ENABLED:-false}" == "true" ]; then
@@ -77,8 +97,7 @@ render_env() {
     [ "$MONERO_MODE" = local ] || monero_clearnet=false
     [ "$TARI_MODE" = local ] || tari_clearnet=false
 
-    local prep_threads cores
-    prep_threads=$(jq -r '.monero.prep_blocks_threads // "auto"' "$CONFIG_FILE")
+    local cores
     if ! [[ "$prep_threads" =~ ^[0-9]+$ ]]; then
         cores=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
         prep_threads=$((cores - 2))
@@ -86,24 +105,17 @@ render_env() {
         [ "$prep_threads" -gt 8 ] && prep_threads=8
     fi
 
-    local out_peers
-    out_peers=$(jq -r '.monero.out_peers // 24' "$CONFIG_FILE")
     if ! [[ "$out_peers" =~ ^[0-9]+$ ]] || [ "$out_peers" -lt 8 ] || [ "$out_peers" -gt 1024 ]; then
         error "monero.out_peers must be an integer between 8 and 1024 (got \"$out_peers\")."
     fi
 
-    # monerod RPC LAN exposure. Default localhost-only: p2pool reaches monerod over the internal
-    # Docker network regardless, so the published port is only for external wallets.
-    local rpc_bind rpc_lan
-    rpc_lan=$(jq -r '.monero.rpc_lan_access // false' "$CONFIG_FILE")
+    local rpc_bind
     if [ "$rpc_lan" == "true" ]; then rpc_bind="0.0.0.0"; else rpc_bind="127.0.0.1"; fi
 
-    local zmq_bind zmq_lan
-    zmq_lan=$(jq -r '.monero.zmq_lan_access // false' "$CONFIG_FILE")
+    local zmq_bind
     if [ "$zmq_lan" == "true" ]; then zmq_bind="0.0.0.0"; else zmq_bind="127.0.0.1"; fi
 
-    local pool_type p2pool_flags p2pool_port
-    pool_type=$(jq -r '.p2pool.pool // "mini"' "$CONFIG_FILE")
+    local p2pool_flags p2pool_port
     p2pool_flags=""
     p2pool_port="37889"
     if [ "$pool_type" == "mini" ]; then
@@ -127,16 +139,13 @@ render_env() {
         p2pool_flags+=" --no-clearnet-p2p"
     fi
 
-    local xvb_enabled xvb_url xvb_donor xvb_donation_level xvb_tor
+    local xvb_enabled xvb_tor
     xvb_enabled=$(config_get .xvb.enabled)
     xvb_tor=$(normalize_bool "$(config_bool '.xvb.tor' true)")
-    xvb_url=$(jq -r '.xvb.url // empty' "$CONFIG_FILE")
     [ -z "$xvb_url" ] && xvb_url="eu.xmrvsbeast.com:4247"
-    xvb_donor=$(jq -r '.xvb.donor_id // empty' "$CONFIG_FILE")
     case "$xvb_donor" in
     "" | auto | DYNAMIC_ID) xvb_donor="${MONERO_WALLET:0:8}" ;;
     esac
-    xvb_donation_level=$(jq -r '.xvb.donation_level // empty' "$CONFIG_FILE")
     [ -z "$xvb_donation_level" ] && xvb_donation_level="auto"
 
     local donation_enabled donation_percent donation_tor
@@ -151,73 +160,20 @@ render_env() {
     local fail_closed
     fail_closed=$(normalize_bool "$(config_bool '.dashboard.fail_closed' false)")
 
-    # Healthchecks.io dead-man's switch (#79). Optional external liveness monitor: a ping URL is the
-    # on/off switch (blank = off), and the ping always rides Tor. The URL is a capability secret, so
-    # it lives in the owner-only .env (chmod 600 below), never a world-readable file. docs/monitoring.md.
-    local hc_ping_url
-    hc_ping_url=$(jq -r '.healthchecks.ping_url // empty' "$CONFIG_FILE")
-
-    # XvB warm-standby source (#249). On a backup stack this is the PRIMARY dashboard's read-only
-    # /api/xvb-standby URL; the backup pulls it so a failover resumes the donation split warm.
-    # Blank (default) = off. A capability URL (it can carry the primary's dashboard basic-auth as
-    # userinfo), so like the ping URL above it lives in the owner-only .env, never a world-readable
-    # file. docs/configuration.md.
-    local xvb_standby_source
-    xvb_standby_source=$(jq -r '.xvb.standby.source // empty' "$CONFIG_FILE")
-
-    # check_for_updates (#224, default TRUE): the dashboard checks GitHub for a newer release and shows
-    # a header badge linking to it (notify-only — no upgrade). On by default because the check is
-    # Tor-routed (socks5h), so it leaks neither the host IP nor a DNS lookup to GitHub; set false to opt
-    # out entirely (see docs/privacy.md). Only an explicit `false` disables it.
-    local check_for_updates
-    check_for_updates=$(jq -r 'if .dashboard.check_for_updates == false then "false" else "true" end' "$CONFIG_FILE")
-
-    local worker_api_port worker_api_auth worker_api_token worker_api_tokens_json
-    worker_api_port=$(jq -r '.workers.api_port // 8080' "$CONFIG_FILE")
+    local worker_api_auth worker_api_token
     worker_api_auth=$(config_get .workers.api_auth)
     worker_api_token=$(config_get .workers.api_token)
     if [ "$worker_api_token" = auto ]; then
         worker_api_token=$(env_get XMRIG_API_TOKEN)
         [ -n "$worker_api_token" ] || worker_api_token=$(openssl rand -hex 24)
     fi
-    worker_api_tokens_json=$(jq -c '(.workers.api_port // 8080) as $port | reduce ((.workers.list // [])[] | select((.name // "") != "" and (.host // "") != "" and (.api_token // "") != "")) as $worker ({}; .[$worker.name] //= {host: $worker.host, port: ($worker.port // $port), token: $worker.api_token})' "$CONFIG_FILE") # read-only probe tokens only; control tokens stay host-only
 
-    local tg_level tg_token tg_chat tg_commands tg_summary_time
-    tg_level=$(jq -r '.telegram.level // "off"' "$CONFIG_FILE")
-    tg_token=$(jq -r '.telegram.bot_token // empty' "$CONFIG_FILE")
-    tg_chat=$(jq -r '.telegram.chat_id // empty' "$CONFIG_FILE")
-    tg_commands=$(jq -r 'if .telegram.commands.enabled != null then .telegram.commands.enabled | tostring else "false" end' "$CONFIG_FILE")
-    local hr_drop_threshold hr_drop_minutes
-    # Degradation detector (#99): drop-below-% and sustained-minutes; defaults 50 / 10.
-    hr_drop_threshold=$(jq -r '.dashboard.hashrate_drop_threshold // 50' "$CONFIG_FILE")
-    hr_drop_minutes=$(jq -r '.dashboard.hashrate_drop_minutes // 10' "$CONFIG_FILE")
-    # Local time (HH:MM) for the daily digest; default 08:00.
-    tg_summary_time=$(jq -r '.telegram.daily_summary_time // "08:00"' "$CONFIG_FILE")
-
-    local notify_webhooks ntfy_url ntfy_token
-    notify_webhooks=$(jq -r '(.notifications.webhooks // []) | join(" ")' "$CONFIG_FILE")
-    ntfy_url=$(jq -r '.notifications.ntfy.url // empty' "$CONFIG_FILE")
-    ntfy_token=$(jq -r '.notifications.ntfy.token // empty' "$CONFIG_FILE")
-
-    #     exceed physical RAM and the host OOMs before Tari's own limit ever fires.
-    #   - a ~25% reserve (>=2 GB) of what's left, for monerod/p2pool/Tor/the dashboard/the OS/page
-    #     cache. Tari gets the remainder, floored at 2 GB. Those other services now also carry their
-    #     own mem_limit CEILINGS in docker-compose.yml (#132) — runaway protection, not reservations,
-    #     so actual steady-state still fits this reserve while a leak in any one of them OOM-restarts
-    #     just that container instead of letting the host OOM-killer reach monerod.
-    # Net: with HugePages on, ~7.5 GB on a 16 GB host, ~19 GB on 32 GB; with HugePages off
-    # (--skip-optimize) it's ~75% of RAM. Override with tari.mem_limit (any Docker value, e.g. "8g").
-    local tari_mem_limit ram_mb huge_mb avail_mb reserve_mb monero_mem_limit
+    local ram_mb huge_mb avail_mb reserve_mb
     if [ "$TARI_MODE" != "local" ]; then
-        # No local Tari container to cap in remote or off mode (#103/#1855) — the auto-calc below is
-        # about THIS host's memory, irrelevant to a third-party node, so skip it entirely. Render a
-        # fixed placeholder so the (profiled-off) tari service's compose interpolation still
-        # resolves; it is never applied to a running container.
         tari_mem_limit="0m"
     else
-        tari_mem_limit=$(jq -r '.tari.mem_limit // "auto"' "$CONFIG_FILE")
         case "$tari_mem_limit" in
-        "" | auto) # the Darwin sysctl arm below is DEPRECATED and untested (#2041)
+        "" | auto)
             huge_mb=0
             if [ "$OS_TYPE" == "Darwin" ]; then
                 ram_mb=$(($(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1048576))
@@ -238,10 +194,6 @@ render_env() {
         esac
     fi
 
-    # monerod memory ceiling (#132): a generous default so heavy initial-sync verification never trips
-    # it (monerod's LMDB is reclaimable page cache, so its capped RSS stays low). Tunable for low-RAM
-    # hosts that OOM during IBD, or to give a big host more LMDB-cache headroom.
-    monero_mem_limit=$(jq -r '.monero.mem_limit // "auto"' "$CONFIG_FILE")
     case "$monero_mem_limit" in "" | auto) monero_mem_limit="6g" ;; esac
 
     log "Monero block-prep threads: $prep_threads | pool: $pool_type | mode: $MONERO_MODE"
@@ -268,7 +220,7 @@ TOR_DATA_DIR=$(dotenv_render_value "$TOR_DATA_DIR")
 MONERO_NODE_USERNAME=$(dotenv_render_value "$MONERO_USER")
 MONERO_NODE_PASSWORD=$(dotenv_render_value "$MONERO_PASS")
 P2POOL_BACKUP_ARGS_B64=$(dotenv_render_value "$(monero_backup_args)")
-MONERO_BACKUP_NODES=$(dotenv_render_value "$(jq -c '.monero.backup_nodes // []' "$CONFIG_FILE")")
+MONERO_BACKUP_NODES=$(dotenv_render_value "$backup_nodes")
 MONERO_WALLET_ADDRESS=$(dotenv_render_value "$MONERO_WALLET")
 MONERO_VIEW_KEY=$(dotenv_render_value "$MONERO_VIEW_KEY")
 MONERO_VIEW_KEY_FILE=$(dotenv_render_value "$monero_secret_file")

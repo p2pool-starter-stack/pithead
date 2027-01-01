@@ -44,9 +44,19 @@ new_install_defaults() {
 }
 
 config_get() {
-    local fallback
-    fallback=$(config_defaults | jq -c --arg path "${1#.}" 'getpath($path | split("."))') || return 1
-    fallback=$(profile_default "${1#.}" "$fallback" "${2:-$CONFIG_FILE}") || return 1
-    jq -r --argjson fallback "$fallback" --arg path "${1#.}" '
-        getpath($path | split(".")) | if . == null then $fallback else . end' "${2:-$CONFIG_FILE}"
+    config_defaults_json | jq -r --arg platform "$(config_platform)" --arg path "${1#.}" --slurpfile cfg "${2:-$CONFIG_FILE}" '
+        ($path | split(".")) as $keys
+        | (.values * (if $platform == "appliance" then .appliance else {} end) | getpath($keys)) as $default
+        | .profiles[$cfg[0].profile // "balance"] as $profile
+        | (if $profile | has($path) then $profile[$path] else $default end) as $fallback
+        | $cfg[0] | getpath($keys) | if . == null then $fallback else . end'
+}
+
+config_vars() {
+    local pair jq_program="" jq_vars
+    for pair in "$@"; do
+        jq_program+="${jq_program:+,}@sh \"${pair%%=*}=\(${pair#*=} | tostring)\""
+    done
+    jq_vars=$(jq -r "$jq_program" "$CONFIG_FILE") || return 1
+    eval "$jq_vars"
 }

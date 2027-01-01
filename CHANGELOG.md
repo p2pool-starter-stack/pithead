@@ -25,6 +25,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Changed
 
+- `apply` and rendering start `jq` far less often: each setting lookup is one call, and `.env` rendering reads its settings in one. The rendered output is unchanged for correctly typed settings (#4457).
 - Bump the Tari node and wallet to v6.3.0-mainnet, digest-pinned, and move the vendored gRPC schema
   to the v6.3.0 tag (`c0055e8`). The wallet now shuts down on SIGTERM, and its stop timeout rises
   from 10 to 60 seconds (#2919, tari#8063); a wallet that does not exit makes a stop, restart,

@@ -1,9 +1,3 @@
-profile_default() {
-    config_defaults_json | jq -c --arg path "$1" --argjson fallback "$2" --slurpfile cfg "$3" '
-        .profiles[$cfg[0].profile // "balance"] as $profile
-        | if $profile | has($path) then $profile[$path] else $fallback end'
-}
-
 profile_name() {
     config_get .profile "${1:-$CONFIG_FILE}"
 }
