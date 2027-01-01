@@ -376,7 +376,7 @@ restore the rule for all three fixed node ports, but keeps the marker invalid an
 the node stop is verified. An existing connection can survive a restored rule. When Docker can
 stop the nodes, the ports close by the next check; a start outside
 `pithead` then fails the marker gate. Fix the firewall and run `./pithead up` to restore the rule
-and restart the nodes. On the appliance the same decision is made at boot: the check is installed
+and restart the nodes; if something else restores the rule and marker, the next check starts them. On the appliance the same decision is made at boot: the check is installed
 only when a LAN port is configured or published, so a loopback-only appliance never installs and
 then removes it, and its boot only mentions the two-minute check when the check was installed
 (#4598).
@@ -384,11 +384,17 @@ then removes it, and its boot only mentions the two-minute check when the check 
 Turning a `*_lan_access` switch on changes how a crashed node comes back on the Docker install:
 Docker itself no longer restarts `monerod` or `tari`. Instead the same `pithead-lan.timer` check
 starts a node that exited with a non-zero code other than 143 (SIGTERM, a deliberate stop), within
-two minutes, but only while the rule is live and this boot's marker is current. A node whose
-rule is missing stays down until `./pithead up`, and one that crashes again is started again on the
-next check, indefinitely and with a log line each time, so a node with a persistent configuration
-error is retried every two minutes. A `docker stop` that outlives the stop grace period exits 137
-and is restarted the same way. `./pithead doctor`
+two minutes, but only while the rule is live and this boot's marker is current. A node that keeps
+crashing is started three times in a row and then left down, with a `lan-guard:node-crash-loop`
+log line at each check; the count starts again once a check finds it running or the container is
+recreated. A `docker stop` you run that outlives the stop grace period exits 137 and is restarted
+the same way.
+
+The check also starts the nodes it stopped itself, whatever their exit code, at the first check
+that finds the rule and marker current again, and logs `lan-guard:node-restarted` with the reason.
+It records each of its stops in `data/lan-guard/`; a node that was started, stopped again or
+recreated since then no longer matches the record, and `./pithead down` removes the containers, so
+neither is started by the check. `./pithead doctor`
 reports a node that is down with the reason, either held since boot because the guard failed (see
 `journalctl -u pithead-lan-guard`) or exited with its exit code. It also reports a running node
 whose restart policy would let Docker start it before the rule. The dashboard sends the same

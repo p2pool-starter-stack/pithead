@@ -1,5 +1,4 @@
-# Guard old container publishes and newly requested binds before apply commits a staged .env.
-lan_guard_transition_ports() { # <newenv>
+lan_guard_transition_ports() {
     local kp p ports=()
     for p in $(lan_guard_watched_ports); do ports+=("$p"); done
     for kp in $LAN_GUARD_BINDS; do
@@ -12,7 +11,7 @@ lan_guard_transition_ports() { # <newenv>
     printf '%s\n' "${ports[@]}"
 }
 
-lan_guard_arm_transition() { # <newenv>: before apply commits it
+lan_guard_arm_transition() {
     local p rc=0 containers networks ports=()
     for p in $(lan_guard_transition_ports "$1"); do ports+=("$p"); done
     [ "${#ports[@]}" -gt 0 ] || return 0
@@ -45,34 +44,86 @@ lan_guard_holds() {
     [ "${#ports[@]}" -eq 0 ] || { lan_guard_enforced "${ports[@]}" && lan_guard_marker_current; }
 }
 
-# A node that crashed (a non-zero exit other than SIGTERM's 143) stays down under restart "no" (#3290).
-# With the rule and this boot's marker both live, start it again: at most once per timer tick, and
-# never while the rule is missing, which is also when the marker is gone and the entrypoint refuses.
+LAN_GUARD_CRASH_LIMIT=3
+lan_guard_record() {
+    local tmp
+    mkdir -p "${1%/*}" || return 1
+    tmp=$(mktemp "$1.XXXXXX") || return 1
+    if ! printf '%s\n' "$2" >"$tmp" || ! chmod 644 "$tmp" || ! mv -f "$tmp" "$1"; then
+        rm -f "$tmp"
+        return 1
+    fi
+}
+lan_guard_forget() { rm -f "$@" 2>/dev/null || sudo -n rm -f "$@" 2>/dev/null; }
+lan_guard_node_record() { printf '%s/%s-%s' "${LAN_GUARD_MARKER%/*}" "$1" "$2"; }
+lan_guard_stop_identity() { docker inspect -f '{{.Id}} {{.State.FinishedAt}}' "$1" 2>/dev/null; }
+
+lan_guard_note_stop() {
+    local identity
+    identity=$(lan_guard_stop_identity "$1") && lan_guard_record "$(lan_guard_node_record stopped "$1")" "$identity"
+}
+
+lan_guard_stopped_it() {
+    local f recorded
+    f=$(lan_guard_node_record stopped "$1")
+    [ -f "$f" ] && read -r recorded <"$f" && [ "$recorded" = "$(lan_guard_stop_identity "$1")" ]
+}
+
+lan_guard_start_node() {
+    if docker start "$1" >/dev/null 2>&1; then
+        log "lan-guard:node-restarted — $1 $2 and was started again; the LAN-only source rule is in place."
+    else
+        warn "lan-guard:node-restart-failed — $1 $2 and could not be started."
+        return 1
+    fi
+}
+
+lan_guard_restart_crashed() {
+    local f id was="" tries=0
+    f=$(lan_guard_node_record crashed "$1")
+    id=$(docker inspect -f '{{.Id}}' "$1" 2>/dev/null) || id=""
+    [ ! -f "$f" ] || read -r was tries <"$f" || true
+    [[ "$was" == "$id" && "$tries" =~ ^[0-9]+$ ]] || tries=0
+    if [ "$tries" -ge "$LAN_GUARD_CRASH_LIMIT" ]; then
+        warn "lan-guard:node-crash-loop — $1 exited with code $2 after $tries restarts in a row, so it is left down. Fix the cause and run './pithead up'."
+        return 0
+    fi
+    lan_guard_record "$f" "$id $((tries + 1))" || true
+    lan_guard_start_node "$1" "exited with code $2" || true
+}
+
+lan_guard_forget_running() {
+    local f
+    for f in "${LAN_GUARD_MARKER%/*}"/crashed-*; do
+        [ -f "$f" ] || continue
+        [ "$(docker inspect -f '{{.State.Running}}' "${f##*/crashed-}" 2>/dev/null)" != true ] || lan_guard_forget "$f" || true
+    done
+}
+
 lan_guard_recover_nodes() {
     local p c name code seen=" "
+    lan_guard_forget_running
     for p in $(lan_guard_watched_ports); do
         c=$(lan_guard_container "$p")
         [[ "$seen" == *" $c "* ]] && continue
         seen+="$c "
         while IFS= read -r name; do
             [ -n "$name" ] || continue
+            if lan_guard_stopped_it "$name"; then
+                ! lan_guard_start_node "$name" "was stopped by the LAN guard" ||
+                    lan_guard_forget "$(lan_guard_node_record stopped "$name")" || true
+                continue
+            fi
             code=$(docker inspect -f '{{.State.ExitCode}}' "$name" 2>/dev/null) || continue
             case "$code" in '' | 0 | 143 | *[!0-9]*) continue ;; esac
-            if docker start "$name" >/dev/null 2>&1; then
-                log "lan-guard:node-restarted — $name exited with code $code and was started again; the LAN-only source rule is in place."
-            else
-                warn "lan-guard:node-restart-failed — $name exited with code $code and could not be started."
-            fi
+            lan_guard_restart_crashed "$name" "$code"
         done < <(docker ps -a --filter label=com.docker.compose.project=pithead --filter "label=com.docker.compose.service=$c" --filter status=exited --format '{{.Names}}' 2>/dev/null)
     done
 }
 
-# Take the mutation lock only if free. A long apply/upgrade must not delay an emergency stop, but
-# it rewrites the rule and marker itself: a tick that lands mid-rewrite must not stop the nodes
-# that up is about to start (they would refuse with 78), so a lock-busy tick rechecks briefly first.
 lan_guard_check() {
     local rc
-    if command -v flock >/dev/null 2>&1 && exec 8>>"$(mutation_lock_path)" 2>/dev/null && flock -n 8; then
+    if command -v flock >/dev/null 2>&1 && { exec 8>>"$(mutation_lock_path)"; } 2>/dev/null && flock -n 8; then
         lan_guard_check_now
         rc=$?
         [ "$rc" = 0 ] && lan_guard_recover_nodes
@@ -87,7 +138,6 @@ lan_guard_check() {
     lan_guard_check_now
 }
 
-# Invalidate the marker first so a concurrent explicit start fails its entrypoint gate.
 lan_guard_check_now() {
     local p c name seen=" " names published rc=0
     local ports=() fixed_ports=()
@@ -112,9 +162,12 @@ lan_guard_check_now() {
                 grep -qv '^127\.0\.0\.1:' <<<"$published" || continue
             fi
             seen+="$name "
-            # A concurrent up may have restored the rule and marker while the lock was busy.
             if lan_guard_enforced "${ports[@]}" && lan_guard_marker_current; then return 0; fi
-            docker stop "$name" >/dev/null || rc=1
+            if docker stop "$name" >/dev/null; then
+                lan_guard_note_stop "$name" || warn "lan-guard:stop-unrecorded — $name was stopped but the stop could not be recorded, so run './pithead up' once the firewall is fixed."
+            else
+                rc=1
+            fi
         done <<<"$names"
     done
     for c in monerod tari; do
@@ -122,9 +175,6 @@ lan_guard_check_now() {
         for name in $seen; do grep -qxF "$name" <<<"$names" && rc=1; done
     done
     if [ "$rc" -ne 0 ]; then
-        # Restore the rule for NEW connections, but an already-established session survives it.
-        # A concurrent up may change the port set: replacing its rule with this check's old
-        # snapshot could expose its new port. Guard every fixed node port in this emergency.
         for p in $LAN_GUARD_BINDS; do fixed_ports+=("${p#*:}"); done
         apply_lan_guard "${fixed_ports[@]}" || true
         lan_guard_unmark || warn "lan-guard:marker-kept — could not delete $LAN_GUARD_MARKER."
