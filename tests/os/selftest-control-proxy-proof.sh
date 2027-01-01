@@ -132,11 +132,21 @@ for case in '403 301 0' '200 301 1' '404 301 1' '000 301 1' '403 200 1' '403 000
     (
         eval "$libpod_source"
         wait_ping() { :; }
-        curl() { case "$*" in */../*) printf '%s' "$dot" ;; *) printf '%s' "$answer" ;; esac }
+        curl() {
+            printf '%s\n' "$*" | grep -oE '(-X [A-Z]+ )?http://.*' >>"$fixture/asked"
+            case "$*" in */../*) printf '%s' "$dot" ;; *) printf '%s' "$answer" ;; esac
+        }
         prove_libpod_refused
     ) >/dev/null || rc=$?
     [ "$rc" -eq "$want" ]
+    [ "$want" -ne 0 ] || mv "$fixture/asked" "$fixture/asked-all"
 done
+for port in 12375 12376; do
+    base="http://127.0.0.1:$port"
+    printf '%s\n' "-X GET $base/libpod/containers/p2pool/healthcheck" "-X GET $base/libpod/containers/json" \
+        "-X POST $base/libpod/containers/pithead-no-such-container/start" \
+        "$base/_ping/../libpod/containers/p2pool/healthcheck"
+done | diff - "$fixture/asked-all"
 grep -qx 'prove_libpod_refused' "$PROOF"
 echo 'selftest-control-proxy-proof: the /libpod rows fail closed'
 python_body=$(awk "/<<'PY'/{f=1;next} f&&/^PY\$/{exit} f{print}" "$PROOF")
