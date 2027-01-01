@@ -412,14 +412,8 @@ rig_lock_remote() { # rig_lock_remote <project> <suite> <shared|""> <dest> [ssh 
         it_err "rig_lock_remote: cannot create fifos under ${TMPDIR:-/tmp}"
         exit 1
     }
-    # A process-group TERM must not drop the lock while the restore still needs it (#3067).
-    (
-        trap '' TERM
-        exec ssh "$@" "$dest" "PITHEAD_E2E_LOCK_WAIT=$(quote_arg "${PITHEAD_E2E_LOCK_WAIT:-0}") PITHEAD_E2E_LOCK_FILE=$(quote_arg "${PITHEAD_E2E_LOCK_FILE:-}") bash -s"
-    ) <"$d/in" >"$d/out" &
+    ssh "$@" "$dest" "PITHEAD_E2E_LOCK_WAIT=$(quote_arg "${PITHEAD_E2E_LOCK_WAIT:-0}") PITHEAD_E2E_LOCK_FILE=$(quote_arg "${PITHEAD_E2E_LOCK_FILE:-}") bash -s" <"$d/in" >"$d/out" &
     E2E_LOCK_SSH_PID=$!
-    # Nothing is held yet, so a cancel while queued must still end the TERM-immune ssh.
-    trap 'kill -KILL "$E2E_LOCK_SSH_PID" 2>/dev/null; wait "$E2E_LOCK_SSH_PID"; E2E_LOCK_SSH_PID=""; trap - TERM; kill -TERM "$$"' TERM
     exec 8>"$d/in"
     {
         declare -f rig_lock
@@ -427,7 +421,6 @@ rig_lock_remote() { # rig_lock_remote <project> <suite> <shared|""> <dest> [ssh 
     } >&8
     local ack=""
     IFS= read -r ack <"$d/out" || true
-    trap - TERM
     rm -rf "$d" # the open FDs outlive the fifo names
     if [ "$ack" != "E2E_LOCK_OK" ]; then
         # No ack: the remote helper refused or SSH failed; no target mutation is permitted.
@@ -454,7 +447,6 @@ rig_lock_remote_release() {
 
 e2e_exit() {
     local rc=$? restore_rc=0
-    trap '' TERM
     # A restore refusal calls exit. Isolate it so every outcome still reaps our child.
     (restore_all "$rc") || restore_rc=$?
     rig_lock_remote_release || restore_rc=1
