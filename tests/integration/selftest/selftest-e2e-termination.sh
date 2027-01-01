@@ -103,6 +103,13 @@ restore_all() {
 }
 ''' + function(chain, 'deploy_keeping_chain') + '\n' +
                 function(e2e, 'deploy_branch') + '\n' + traps + '''
+trap() {
+    if [ "$*" = " TERM" ] && [ "${FUNCNAME[1]-}" = e2e_exit ]; then
+        printf 'unwind-term\\n' >>"$CASE_ROOT/events"
+        kill -TERM "$$"
+    fi
+    builtin trap "$@"
+}
 deploy_branch
 printf 'continued\\n' >>"$CASE_ROOT/events"
 ''')
@@ -118,6 +125,7 @@ printf 'continued\\n' >>"$CASE_ROOT/events"
                         process.send_signal(signal.SIGTERM)
                         time.sleep(0.1)
                         assert 'restore-ready' not in events.read_text(), 'restore overlaps deploy'
+                        process.send_signal(signal.SIGTERM)
                     release(root, 'deploy-release', process)
                     wait_for(events, 'restore-ready', process)
                     if cancelled:
@@ -128,6 +136,7 @@ printf 'continued\\n' >>"$CASE_ROOT/events"
                     assert rows.index('deploy-done') < rows.index('restore-ready'), rows
                     assert rows.count('restore-ready') == rows.count('restore-done') == 1, rows
                     assert ('ssh' in rows) == (transport == 'ssh'), rows
+                    assert rows.count('unwind-term') == 1, rows
                     if cancelled:
                         assert rc == 143, (rc, rows)
                         assert 'continued' not in rows, rows

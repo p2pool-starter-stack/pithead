@@ -315,7 +315,7 @@ restore_all() {
     if [ "$rc" -eq 0 ]; then ok "restore complete."; else warn "restore complete (the run itself failed — see above)."; fi
 }
 trap e2e_exit EXIT
-trap 'exit 143' TERM
+trap e2e_term TERM
 wait_bench_healthy() {
     local deadline=$(($(date +%s) + ${1:-300}))
     while :; do

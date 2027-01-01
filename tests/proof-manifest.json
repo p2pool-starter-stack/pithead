@@ -9350,6 +9350,7 @@
         "tests/integration/selftest/selftest-e2e-restore-proof.sh",
         "tests/integration/selftest/selftest-e2e-sweep.sh",
         "tests/integration/selftest/selftest-e2e-tari-settle.sh",
+        "tests/integration/selftest/selftest-e2e-termination.sh",
         "tests/integration/selftest/selftest-egress-claim.sh",
         "tests/integration/selftest/selftest-egress-direction.sh",
         "tests/integration/selftest/selftest-egress-probe.sh",

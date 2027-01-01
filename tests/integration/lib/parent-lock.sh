@@ -11,6 +11,12 @@ rig_lock_remote_release() {
     return "$rc"
 }
 
+e2e_term() {
+    [[ " ${FUNCNAME[*]} " != *" e2e_exit "* ]] || return 0
+    trap '' TERM
+    exit 143
+}
+
 e2e_exit() {
     local rc=$? restore_rc=0
     trap '' TERM

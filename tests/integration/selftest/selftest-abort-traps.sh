@@ -330,7 +330,7 @@ while IFS= read -r hit; do
         continue
     fi
     case "${hit_file#"$HERE"/../}:${hit_rest#*:}" in
-    "e2e.sh:trap 'exit 143' TERM" | "lib/parent-lock.sh:    trap '' TERM")
+    "e2e.sh:trap e2e_term TERM" | "lib/parent-lock.sh:    trap '' TERM")
         it_pass "e2e termination exits or protects the EXIT restore"
         ;;
     *)
