@@ -163,7 +163,9 @@ async def test_a_queued_start_is_revalidated_when_the_lock_frees(tmp_path, monke
     monkeypatch.setattr(f"{TARGET}.get_container_health", health)
     with lock.open() as holder:
         fcntl.flock(holder, fcntl.LOCK_EX)
-        assert not await control.start("monerod", queue_if_busy=True, only_if=mr._not_run_again(50.0))
+        assert not await control.start(
+            "monerod", queue_if_busy=True, only_if=mr._not_run_again(50.0)
+        )
         queued = control._pending_starts["monerod"]
         states.pop("monerod")
         if state:
