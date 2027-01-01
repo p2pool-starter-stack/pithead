@@ -14,7 +14,10 @@ _wr_dial() {
 
 _wr_rig_state() {
     case "$1" in
-    200) jq -e "$3" "$2" >/dev/null 2>&1 && return 0 ;;
+    200)
+        jq -e 'type == "object"' "$2" >/dev/null 2>&1 || return 2
+        jq -e "$3" "$2" >/dev/null 2>&1 && return 0
+        ;;
     404 | 503 | 401 | 403) ;;
     000) return 3 ;;
     *) return 2 ;;
@@ -80,10 +83,10 @@ _wr_release() {
 
 _wr_forget() {
     local entry="$1" cdir="$2" tmp owner
-    jq -e --argjson e "$entry" "$WORKER_LIST_JQ"'any(worker_list[]; . == $e)' "$CONFIG_FILE" >/dev/null 2>&1 || return 1
+    jq -e --slurpfile e <(printf '%s' "$entry") "$WORKER_LIST_JQ"'any(worker_list[]; . == $e[0])' "$CONFIG_FILE" >/dev/null 2>&1 || return 1
     owner=$(stat -c '%u:%g' "$CONFIG_FILE" 2>/dev/null || stat -f '%u:%g' "$CONFIG_FILE" 2>/dev/null) || owner=""
     tmp=$(mktemp "${CONFIG_FILE}.remove.XXXXXXXXXX") || return 1
-    if ! { jq --argjson e "$entry" 'del(.workers.list[] | select(. == $e))' "$CONFIG_FILE" >"$tmp" &&
+    if ! { jq --slurpfile e <(printf '%s' "$entry") 'del(.workers.list[] | select(. == $e[0]))' "$CONFIG_FILE" >"$tmp" &&
         chmod 600 "$tmp" && { [ -z "$owner" ] || chown "$owner" "$tmp"; } && mv -- "$tmp" "$CONFIG_FILE"; }; then
         rm -f -- "$tmp"
         return 1
@@ -123,7 +126,7 @@ _wr_locked() (
             ;;
         3) release="unreachable" ;;
         *)
-            rport=$(jq -r --argjson e "$entry" '(.workers.api_port // 8080) as $p | $e.port // $p' "$CONFIG_FILE" 2>/dev/null)
+            rport=$(jq -r --slurpfile e <(printf '%s' "$entry") '(.workers.api_port // 8080) as $p | $e[0].port // $p' "$CONFIG_FILE" 2>/dev/null)
             is_valid_port "$rport" || rport=8080
             release=$(_wr_release "$host" "$cport" "$rport" "$token" "$bodyf")
             ;;

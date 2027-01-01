@@ -28,7 +28,8 @@ case "$url" in
     [ "$WR_MODE" != rebooting ] || { code=200 body='{"status":"applied","update":{"state":"pending"}}'; }
     [ "$WR_MODE" != limited ] || code=429
     [ "$WR_MODE" != broken ] || code=500
-    [ "$WR_MODE" != slow-status ] || code=000 ;;
+    [ "$WR_MODE" != slow-status ] || code=000
+    [ "$WR_MODE" != garbled ] || { code=200 body='<html>'; } ;;
 */status\?change_id=1111111111111111) code=200 body='{"change_id":"1111111111111111","status":"pending"}' ;;
 */status\?change_id=*)
     if [ "$WR_MODE" = release-failed ]; then code=200 body='{"change_id":"0123456789abcdef","status":"failed"}'; else code=000; fi ;;
@@ -87,7 +88,7 @@ assert_not_contains "slow-status: release never sent when the update state is un
 wr_removed cloned released-one-copy removed-not-revoked '{"duplicate_identity":true}'
 wr_removed tokenless not-attempted removed-not-revoked '' '{"name":"rig1","host":"10.0.0.9"}'
 
-for wr_mode in updating rebooting upgrading upgrading-queued limited broken; do
+for wr_mode in updating rebooting upgrading upgrading-queued limited broken garbled; do
     wr_run "$wr_mode"
     assert_eq "$wr_mode: removal refused" "$(wr_result '.status')" "rejected"
     assert_eq "$wr_mode: record kept" "$(wr_names)" "rig1,rig2"
