@@ -41,6 +41,7 @@ from mining_dashboard.client.xmrig_client import strip_credentials
 from mining_dashboard.config import config
 from mining_dashboard.helper.utils import format_hashrate, format_time_abs
 from mining_dashboard.service.control_service import WORKER_WRITABLE_KEYS
+from mining_dashboard.service.workers.worker_restart import supports_restart
 from mining_dashboard.web.views.charts import _filter_events
 from mining_dashboard.web.views.infra_views import _rigforge_display, rigforge_update_for
 from mining_dashboard.web.views.series_views import _gauge_series
@@ -263,17 +264,11 @@ def build_worker_detail(name, data, state_mgr, range_arg="all", window=None):
         "rigforge": _rigforge_display(worker.get("rigforge"), worker.get("status") == "online")
         if worker
         else None,
-        # {available, latest, url} | None — this rig runs an older RigForge (#596).
         "rigforge_update": rigforge_update_for(worker, (data or {}).get("rigforge_release")),
         "writable_keys": sorted(WORKER_WRITABLE_KEYS),
-        # Rig's own current writable-key values (#1235); None means "could not read", not empty.
+        "restart_supported": supports_restart(worker.get("rigforge") if worker else None),
         "rig_config": rig_config,
-        # The rig's own record of its last config change, and our verdict on it (#1345). Both None
-        # for a rig that cannot answer — the client renders that as silence, not as "unknown".
         "rig_config_meta": rig_meta,
-        # ``matched``: a row = found, ``{}`` = no such row, ``None`` = the lookup itself failed.
-        # Either failed read still fails closed — the rendered list going unread does not make the
-        # verdict trustworthy, and both come off the same handle, so they fail together in practice.
         "config_origin": config_origin(
             rig_meta,
             bool(matched),

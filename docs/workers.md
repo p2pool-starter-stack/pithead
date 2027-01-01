@@ -448,7 +448,7 @@ tell them from a clone, so give each rig its own pool `user` or `rig-id`.
 
 | Situation | What you see | What to do |
 | --- | --- | --- |
-| **Clone** — two machines boot from copies of one stick, so both carry the same name, token and rig id | The proxy lists both machines as one worker row whose IP is whichever copy spoke last; presence alone hides the second copy. Within three poll intervals (90 seconds at the default `UPDATE_INTERVAL`) the id answers from two machine addresses. The worker carries a **duplicate identity** fault, and Worker Inspect's apply and upgrade refuse before anything is sent to either rig: *shares its rig id with another machine … re-key one copy*. A poll in which the rig's feed does not answer leaves the fault set. | Re-key one copy: give it its own worker name (pool `user`), a new rig id and a new access token, then adopt it from its own row under that name. The fault clears within one window, once the old id answers from one machine address only. A new token alone, or a re-keyed copy that keeps the worker name, still reaches the proxy as one worker, so the fault stays. |
+| **Clone** — two machines boot from copies of one stick, so both carry the same name, token and rig id | The proxy lists both machines as one worker row whose IP is whichever copy spoke last; presence alone hides the second copy. Within three poll intervals (90 seconds at the default `UPDATE_INTERVAL`) the id answers from two machine addresses. The worker carries a **duplicate identity** fault, and Worker Inspect's apply, upgrade and restart refuse before anything is sent to either rig: *shares its rig id with another machine … re-key one copy*. A poll in which the rig's feed does not answer leaves the fault set. | Re-key one copy: give it its own worker name (pool `user`), a new rig id and a new access token, then adopt it from its own row under that name. The fault clears within one window, once the old id answers from one machine address only. A new token alone, or a re-keyed copy that keeps the worker name, still reaches the proxy as one worker, so the fault stays. |
 | **Moved stick** — the same stick in different hardware | One IP keeps answering with the same id while the display hints (MAC prefix, board UUID, CPU model) change. It is recorded as an info event, `rig-identity` / `moved-hardware`, in the Security panel's event log, at most once an hour per rig id, however long the stick was off between the two answers. The event needs the same address: hardware that gets another DHCP address records no event. Nothing is blocked. | Nothing: the record, history and token follow the id. |
 | **Dead stick** — the machine is gone or off | The row goes offline and stops answering. No fault is raised by the dead stick alone; a replacement booted from a copy counts as a clone only while the original's last answer is still inside the window. | Adopt the replacement; remove the dead entry once the replacement is live. |
 
@@ -512,6 +512,25 @@ Worker Inspect then re-reads the rig every three seconds, for up to 90 seconds, 
 target version; the upgrade result line and any unsaved edits stay put, and a "waiting for the rig
 to report" note shows meanwhile. If the rig has not reported by then the note says so and asks for a
 reload. A rejected or failed upgrade is re-read once and shows its message without waiting.
+
+#### Restart a rig
+
+With the control channel on and the rig editable, Worker Inspect's **Restart rig…** (Advanced)
+restarts that rig's miner through the rig's own `POST /restart` on its control port. RigForge added
+the verb in v1.20.0 ([rigforge#874](https://github.com/p2pool-starter-stack/rigforge/issues/874)),
+so the dashboard offers it only for a rig whose fresh feed reports v1.20.0 or newer, and
+`POST /api/control/worker-restart` answers `409` for any other. The request carries the rig's name
+only; the host-side `worker-restart` action resolves the address and bearer from `config.json`, like
+`worker-apply`, and one restart runs per drain. The rig's token needs the restart grant
+(`ACCESS_TOKENS_RESTART` on the rig, or the main `ACCESS_TOKEN`). Like apply and upgrade, a restart is
+refused for a rig that shares its rig id with another machine.
+
+The runner polls the rig's `/status?change_id=…` for about 90 seconds. `applied` means the miner
+reports a live hashrate again; `failed` means it restarted and never went live; `rejected` carries
+the rig's reason (a thermal hold, or another apply or upgrade in flight, which the rig answers with
+`409`); `throttled` means the rig's own 60-second window. A restart still running at the cap is
+recorded as `accepted`. A rig that answers `404` predates the verb. Poll the outcome with
+`GET /api/control/result?id=…` like any control request.
 
 #### Update all rigs
 
