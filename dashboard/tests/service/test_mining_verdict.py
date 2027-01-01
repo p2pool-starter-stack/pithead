@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 
 from mining_dashboard.service import mining_verdict as mv
@@ -7,6 +9,7 @@ from mining_dashboard.service.data_helpers import (
     _merge_direct_stats,
     _normalize_proxy_workers,
 )
+from mining_dashboard.service.live_total import live_total
 from mining_dashboard.service.metrics import build_metrics
 from mining_dashboard.web.views import paused_badge
 from mining_dashboard.web.views.infra_views import build_workers
@@ -211,6 +214,7 @@ class TestMergeAndCounters:
                 "192.168.1.5:13333",
                 endpoint=f"10.0.0.1:{port}",
                 hashrate={"total": [rate, rate, rate]},
+                generated_at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 rigforge={"version": str(port)},
             )
             for port, rate in ((8081, 2100), (8082, 2200))
@@ -219,10 +223,10 @@ class TestMergeAndCounters:
         fleet = _merge_direct_stats(rows, probes, "3333")
         assert [w["mining"]["state"] for w in fleet] == ["mining_here", "mining_here"]
         assert [w["uptime"] for w in fleet] == [77, 77]
+        assert live_total(fleet) == 4000
         shown = {r["name"]: r for r in build_workers(fleet)}
         assert [shown[n]["telemetry_h60"] for n in "ab"] == [2100, 2200]
-        assert all(shown[n]["rigforge"] for n in "ab")
-        assert [w["rigforge"]["version"] for w in fleet] == ["8081", "8082"]
+        assert [shown[n]["rigforge"]["version"] for n in "ab"] == ["8081", "8082"]
 
     def test_shared_api_not_connected_verdict_yields_to_connected_row(self, local_pithead):
         [w] = _merge_direct_stats([_proxy_row("b", connections=1)], [_probe("", 0)], "3333")

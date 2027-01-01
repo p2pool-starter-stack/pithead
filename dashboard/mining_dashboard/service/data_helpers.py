@@ -223,7 +223,6 @@ def _merge_direct_stats(workers, results, active_pool_port, proxy_fresh=True):
 
         if api_ok and not foreign_feed:
             w["uptime"] = extra_stats.get("uptime", w["uptime"])
-
             is_proxy = extra_stats.get("kind") == "proxy"
             hr_scale = _KHS_TO_HS if is_proxy else 1
             hr_total = extra_stats.get("hashrate", {}).get("total", [])
@@ -231,7 +230,8 @@ def _merge_direct_stats(workers, results, active_pool_port, proxy_fresh=True):
                 w["telemetry_h10"] = _scaled(hr_total[0], hr_scale)
                 w["telemetry_h60"] = _scaled(hr_total[1], hr_scale)
                 w["telemetry_h15"] = _scaled(hr_total[2], hr_scale)
-                if not is_proxy and not (rf or {}).get("stale") and live_total.is_rate(hr_total[0]):
+                unusable = is_proxy or yielded or (rf or {}).get("stale")
+                if not unusable and live_total.is_rate(hr_total[0]):
                     api = extra_stats.get("endpoint", id(w))
                     readings.setdefault(api, []).append((w, float(hr_total[0])))
 

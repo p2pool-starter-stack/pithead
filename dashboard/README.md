@@ -63,11 +63,13 @@ The server is a data API; the browser renders the UI. There is no server-side te
   `on_backup` or `not_connected`. One miner API can answer for two worker rows, so an
   `on_backup` or `not_connected` verdict yields to the proxy: the row is `mining_here`, with
   `pool` `null`, when this pass's proxy poll answered and reports a positive connection count for
-  it. When another row's probe answered from the same API address in that pass, such a row takes
-  no telemetry, uptime or RigForge data from its probe, drops the RigForge report it held from
-  earlier passes, and counts its proxy rates. A row that is alone on its API keeps its own data.
-  A row with no connection, a pass whose proxy poll failed (rows then come from the
-  last answer, kept for up to 300 seconds) and an `unknown` verdict keep the probe's verdict.
+  it. Such a row counts its proxy rates everywhere, the live header included. When the proxy lists
+  another row with the same API address, online or not and whether or not that row was probed (an
+  offline row is probed only while its last probe answered), it also takes no telemetry, uptime or
+  RigForge data from its probe and drops the RigForge report it held from earlier passes. A row
+  that is alone on its API shows its own data. A row with no connection, a pass whose proxy poll
+  failed (rows then come from the last answer, kept for up to 300 seconds) and an `unknown`
+  verdict keep the probe's verdict.
   The rig's own hashrate is the `telemetry_h10`, `telemetry_h60`
   and `telemetry_h15` fields (H/s, `null` when not probed). The 10-minute total
   (`total_live_h15`, the proxy's 10-minute rate, else its 1-minute rate) uses only stratum-side
@@ -79,7 +81,8 @@ The server is a data API; the browser renders the UI. There is no server-side te
   proxy's 1-minute rate (`h60`), else the 10-minute rate. `telemetry_live` is set only when a
   miner-kind probe (not a proxy-kind one) answered with a number, and, for a RigForge rig, only
   when its `generated_at` stamp is fresh; a stale, missing or unreadable stamp leaves it unset,
-  so that rig counts its proxy rate. A rig that reports 0 H/s counts 0.
+  so that rig counts its proxy rate. It also stays unset on a row whose `on_backup` or
+  `not_connected` verdict yielded to the proxy. A rig that reports 0 H/s counts 0.
   A reading is one miner's rate, while the proxy keeps one row per worker name, so
   `service/live_total.py` counts each miner once. The proxy's open-connection count for the name
   (`proxy_connections`) decides what a row can count. With one connection it can count a reading.
