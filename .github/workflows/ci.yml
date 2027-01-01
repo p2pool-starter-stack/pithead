@@ -7,16 +7,15 @@ on:
   schedule:
     - cron: "0 5 * * 1" # Mondays 05:00 UTC
 
-# Least privilege (#282): every job here only reads the repo — none push commits, comment, or
-# publish packages. Narrowing the default GITHUB_TOKEN limits the blast radius of a compromised step.
 permissions:
   contents: read
 
-# Cancel superseded runs of the same PR; never cancel push runs on main/develop (they set the
-# diff-cover baseline and are required checks on the protected branch). #415.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TRIVY_DB_REPOSITORY: ghcr.io/aquasecurity/trivy-db:2,public.ecr.aws/aquasecurity/trivy-db:2
 
 jobs:
   dashboard:
@@ -36,8 +35,8 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.12.13"
-          checksum: 745765a3b6e360ad76743599ae5c42e9278c7edf8bbff9fc76d05bf2623a04dd
+          version: "0.14.0"
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
           enable-cache: false
       - name: Dashboard tests + coverage gate (emits coverage.xml)
         run: make test-dashboard test-clearnet-replay-proof PROOF_HEAD_SHA="${{ github.event.pull_request.head.sha || github.sha }}"
@@ -171,12 +170,10 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.12.13"
-          checksum: 745765a3b6e360ad76743599ae5c42e9278c7edf8bbff9fc76d05bf2623a04dd
+          version: "0.14.0"
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
           enable-cache: false
       - name: ruff check + format --check (config in dashboard/pyproject.toml + root ruff.toml)
-        # Single source of truth: the Makefile `lint-py` target, which runs ruff via uv from the
-        # locked `dev` extra — one pinned ruff for CI, pre-commit, and local devs.
         run: make lint-py
 
   gitleaks:
@@ -215,11 +212,11 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.12.13"
-          checksum: 745765a3b6e360ad76743599ae5c42e9278c7edf8bbff9fc76d05bf2623a04dd
+          version: "0.14.0"
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
           enable-cache: false
       - name: Audit workflows (injection, token scope, self-hosted-runner risks)
-        run: uvx zizmor@1.25.2 --offline .github/workflows/
+        run: uvx zizmor@1.25.2 --offline .github/workflows/ .github/actions/
 
   compose:
     name: Compose config + security hardening
@@ -255,9 +252,8 @@ jobs:
           python-version: "3.11"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: "0.12.13"
-          checksum: 745765a3b6e360ad76743599ae5c42e9278c7edf8bbff9fc76d05bf2623a04dd
+          version: "0.14.0"
+          checksum: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
           enable-cache: false
       - name: Lint docs voice, operator strings, topology classes, bench refs, file budget, pithead build/trivy parity, then JS/CSS (Biome), YAML, Markdown, proto (buf), TOML (taplo)
-        # Single source of truth: the Makefile targets. REPO-LOCAL GATES FIRST (#1746): local checks run before network-backed surface linters.
         run: make lint-docs-voice lint-path-references lint-operator-strings lint-topology lint-bench-refs lint-file-budget lint-pithead-build lint-trivy-parity lint-js lint-yaml lint-md lint-proto lint-toml

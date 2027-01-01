@@ -11,7 +11,7 @@ Pithead is versioned and released as a single product, not as individual compone
 
 The components are upstream projects pinned and integrated, not authored here: `p2pool`
 (`ARG P2POOL_VERSION`), `xmrig-proxy` (`ARG XMRIG_PROXY_VERSION`), `monerod`
-(`ARG MONERO_VERSION`), and `tari` (`ghcr.io/tari-project/minotari_node:v6.0.1-pre.0-mainnet`,
+(`ARG MONERO_VERSION`), and `tari` (`ghcr.io/tari-project/minotari_node:v6.3.0-mainnet`,
 pinned by digest in `docker-compose.yml`). The first-party code is the dashboard plus the
 orchestration (`pithead`, `docker-compose.yml`, configs). The integration matrix validates the
 composed set. A release is one artifact with one version, one changelog, one upgrade path, and
@@ -31,8 +31,15 @@ The product version lives in a top-level [`VERSION`](../../VERSION) file: plain 
 - The dashboard's `pyproject.toml` is kept in lockstep (packaging metadata only); a shell test fails
   if it drifts from `VERSION`.
 
-> NOTE: `VERSION` holds the last released version. Set it to the version you want to publish; the
-> `pyproject.toml` metadata must match, enforced by the drift-guard test.
+> NOTE: on `develop`, `VERSION` holds the next version to publish. Raise it to the next patch as soon
+> as a release is out; the `pyproject.toml` metadata must match, enforced by the drift-guard test. A
+> test appliance takes its compose file from the tag `VERSION` names, and from the tree when that tag
+> does not exist. Left at the released version, `VERSION` makes every appliance test run new code with
+> the old compose file.
+>
+> When the next release is not the number `develop` carries, for example 2.1.0 while `develop` says
+> 2.0.7, set it in a PR of its own into `develop`. Merge that PR before the release-prep commit and
+> before a version branch is cut.
 
 ## Component pins = an ingredients manifest
 
@@ -56,7 +63,9 @@ whether each exact Go module raise still changes its pinned upstream graph, comp
 Tari gRPC schema with the pinned node's upstream tag, and keeps one tracking issue up to date. It
 reports and never bumps: a Tari or
 `monerod` minor can carry a one-time data migration, which is work to schedule rather than a pull
-request to merge. Dependabot covers the base images it can see and is set to ignore minor and major
+request to merge. A comparable version has two to four numeric parts, optionally followed by a
+prerelease such as `-pre.1`, with at most 18 digits in each number. A latest release tag or a
+hyphenated Tari prerelease tag of any other shape is reported as not checked and fails the run. Dependabot covers the base images it can see and is set to ignore minor and major
 bumps on the component pins for the same reason.
 
 The same run appends a digest check (`scripts/watch/pin-watch-report.sh` calls
@@ -136,16 +145,19 @@ so a fixable CVE is caught before a cut. A second sweep runs every day in `secur
 the bytes users are running is caught after one.
 
 A digest-pinned base can lag a published security fix until upstream rebuilds the image. The Alpine
-image builds name the base's openssl and musl packages in their apk upgrade list, and the Debian
-builds name packages such as apt and zlib1g in their install lists, so an installable fix lands on
-the next rebuild without an ignore (#1438, #3923, #3929).
+image builds name the base's busybox, busybox-binsh, ssl_client, openssl and musl packages in their
+apk upgrade list, and the Debian builds name packages such as apt and zlib1g in their install lists,
+so an installable fix lands on the next rebuild without an ignore (#1438, #3923, #3929, #4676).
 
 The Tor image pins its apk package by `ARG TOR_VERSION` in `build/tor/Dockerfile`, because Alpine's
 repository would otherwise change the Tor in the image between builds with no commit here (#4125): the
 0.4.9.17 bump changed state-file semantics and turned the `tor-heal` proof red. `apk add` refuses a pin
 the repository no longer carries, and the build then runs `tor --version` and fails unless it reports the
-pinned version. The Dockerfile also names the base's openssl and musl libs in `--upgrade` and installs
-netcat for the bootstrap healthcheck; it deliberately omits `xxd`, which busybox already provides (#1372).
+pinned version. The Dockerfile creates the `tor` user as uid 100, gid 101 before `apk` runs, so a
+package that adds a system user cannot take those ids from the owner the CLI sets on the Tor data
+directory, and the build fails unless `id` reports them. It also names the base's busybox, openssl and
+musl packages in `--upgrade` and installs netcat for the bootstrap healthcheck; it deliberately omits
+`xxd`, which busybox already provides (#1372).
 Alpine moves the pin: `.github/workflows/tor-bump.yml` runs daily, reads the `tor` package for the pinned
 Alpine branch, and when Alpine carries a newer one opens a `dependencies`-labelled PR against `develop`
 that edits only the pin (`scripts/watch/tor-bump.sh`, #4158) — the apk package no Dependabot ecosystem
@@ -249,8 +261,9 @@ from its slices and refuses a different generated artifact.
 ### Branch mechanics
 
 Releases are cut from `develop`, or [beside it](#cutting-a-release-beside-develop) when `develop`
-has already moved on to a later release. Land the release-prep commit (`VERSION`, `pyproject.toml`, and a
-draft `CHANGELOG.md` entry) as a normal PR. On the cut date, land a final cut commit on `develop`
+has already moved on to a later release. First check that `VERSION` on `develop` is the version you
+are releasing, and [set it](#single-source-of-truth) if it is not. Then land the release-prep commit
+(a draft `CHANGELOG.md` entry) as a normal PR. On the cut date, land a final cut commit on `develop`
 that refreshes the changelog for every included operator-visible change and sets its heading to
 the current UTC date. Run the pipeline with the final cut commit checked out: the tag lands on it,
 and `release.sh` then moves `main` to the tagged commit with a fast-forward push. `main` keeps its
@@ -292,23 +305,20 @@ Release notes, where operators actually read it. The branch model itself is in
 ### Cutting a release beside develop
 
 `develop` is not held while a release is tested. When it takes changes for a later release before
-the version PR is merged, the release is cut from the version branch instead:
+the version PR is merged, the release is cut from the version branch instead. Cut that branch from a
+`develop` that already carries the release's `VERSION`:
 
 1. The last commit on that branch before it merges the newer `develop` is the release commit. It
-   carries the new `VERSION` and the finished changelog section, dated with the planned release
-   day. The CI workflow does not run on a `release/` push, so run `make lint && make test` on the
-   release commit.
+   carries the finished changelog section, dated with the planned release day. The CI workflow does
+   not run on a `release/` push, so run `make lint && make test` on the release commit.
 2. The branch then merges `develop`. Entries for changes that are not in the release go under
    `[Unreleased]`.
 3. The PR into `develop` names the release commit and merges with `gh pr merge <n> --merge`. A
    squash would leave the tagged commit outside `develop`'s history, and `main` would no longer be
    an ancestor of `develop`.
-4. The [release gate checklist](#release-gate-checklist) runs on the release commit. Seeding the
-   provision baseline and the provision phase wait until the PR is merged: that phase accepts a
-   baseline only from `develop`'s history, and until then no commit there carries the new `VERSION`.
-   The status gate rehearsal, the other appliance phases and the rootfs scan can start before the
-   merge. Wallet preparation, the e2e run and the final status check follow provision, so they wait
-   too.
+4. The [release gate checklist](#release-gate-checklist) runs on the release commit. No item waits
+   for the PR to merge: the provision phase accepts a baseline only from `develop`'s history, and the
+   commit that set this `VERSION` is in it.
 
 A fix the release still needs goes on a branch from the release commit, with its own PR into
 `develop`. The head of that PR is reviewed by a non-author session and has green required checks
@@ -372,7 +382,9 @@ git merge --no-ff origin/develop-v2.0.5
 git push origin fold/develop-v2.0.5-into-develop
 ```
 
-The result keeps `develop`'s `VERSION`. Merge the PR with `gh pr merge <n> --merge`. The line then
+The result keeps `develop`'s `VERSION`. If the line's release is the next one to publish,
+[set its `VERSION`](#single-source-of-truth) on `develop` after the fold. Merge the PR with
+`gh pr merge <n> --merge`. The line then
 becomes an ancestor of `develop`, so the open PRs into the line retarget to `develop` with no
 rebase. Retarget them after the merge. The line branch is protected against deletion, so removing
 it is the owner's decision.
@@ -411,7 +423,7 @@ verdict is printed as a warning and the rehearsal continues, so a preview still 
    dashboard already reads `PITHEAD_VERSION` / git build-args for its header badge
    ([#58](https://github.com/p2pool-starter-stack/pithead/issues/58)); a release build must pass
    `PITHEAD_RELEASE=1` (and `PITHEAD_VERSION` from `VERSION`) so the badge shows the clean
-   `vX.Y.Z` rather than the `dev · branch @ hash` it shows for working-tree builds. Then build the
+   `vX.Y.Z` rather than the `dev@<short hash>` it shows for working-tree builds. Then build the
    appliance rootfs with that staged dashboard digest baked in. The rootfs builder receives
    `PITHEAD_PIN_TAG=$STAGING_TAG` and resolves all five first-party index digests from that tag,
    while the baked Compose references retain their version tags. Without an override, the
@@ -591,9 +603,7 @@ commit is the release commit on the version branch. Tiers 1 to 3 remain GitHub c
   ([#3260](https://github.com/p2pool-starter-stack/pithead/issues/3260),
   [#3267](https://github.com/p2pool-starter-stack/pithead/issues/3267)) need an old image with
   the same `VERSION` as the candidate: an earlier `develop` build of this release, never the
-  previous release. Use the first `develop` commit that carries the new `VERSION`. For a release cut
-  beside `develop`, that is the first version-branch commit that carries it, and the version PR must
-  be merged before this item starts. Keep that build protected from cache eviction on one
+  previous release. Use the first `develop` commit that carries the release's `VERSION`. Keep that build protected from cache eviction on one
   validation host: the hold is refused while that host is short of disk headroom, which includes any running appliance job, so keep other
   appliance runs off it until the hold is confirmed, and confirm the build is still there right
   before the provision run. Run the seeding job with only the boot phase; its verdict does not
@@ -882,8 +892,9 @@ A published `vX.Y.Z` tag is immutable: an active tag ruleset blocks deleting or 
 `v*` tag, so a released version number can never be re-cut — the v1.6.0 withdrawal burned that
 number for good. When a published release turns out broken:
 
-1. Supersede it: bump `VERSION` and cut the next patch through the full gate. Promotion re-points
-   `:latest` at the good digests.
+1. Supersede it: cut the next patch through the full gate, and first
+   [set `VERSION`](#single-source-of-truth) to it if `develop` does not carry it yet. Promotion
+   re-points `:latest` at the good digests.
 2. Edit the bad GitHub Release's notes to a "Superseded by the next patch — do not use" warning,
    and say so in `CHANGELOG.md` (the 1.0.0 tombstone and the 1.6.1 "Supersedes 1.6.0" header are
    the precedents).
@@ -912,7 +923,7 @@ What exists today:
   test-integration`). See [Integration Testing](integration-testing.md).
 - ✅ The dashboard version badge ([#58](https://github.com/p2pool-starter-stack/pithead/issues/58)):
   `VERSION` + git build-args baked into the dashboard image (env + OCI labels); shows `vX.Y.Z` on
-  releases and `dev · branch @ hash` otherwise.
+  releases and `dev@<short hash>` otherwise.
 - ✅ The release pipeline, [`scripts/release/release.sh`](../../scripts/release/release.sh) (`make release`).
   Implements the full preflight → test gate (`make test` + the #54 matrix, blocking) → build (OCI
   labels + `PITHEAD_RELEASE=1`) → stage to `:vX.Y.Z-rc.N` → smoke-verify the pushed images →

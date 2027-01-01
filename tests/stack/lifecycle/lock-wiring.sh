@@ -25,16 +25,10 @@ cat >"$LKW/bin/sudo" <<'SUDOEOF'
 exec "$@"
 SUDOEOF
 chmod +x "$LKW/bin/sudo"
-# A provisioned install, rebuildable — every verb driven below WRITES to it, and a used fixture
-# stops being a fixture. The hand-written .env is deliberately not what a render produces, so
-# `apply` sees a change and takes its committing branch rather than returning early — but that
-# holds only on a directory no verb has run in yet. The free half of each pair below re-renders
-# this .env, so by the time `apply` is probed on the shared fixture there is nothing left to
-# change. That is why the committing branch is driven on its own fixture, here and in
-# lock_wiring_balance.
-lock_wiring_fixture() { # <dir>
+lock_wiring_fixture() {
     mkdir -p "$1/data/tor" "$1/data/dashboard"
     cat >"$1/.env" <<'ENVEOF'
+TOR_EGRESS_FIREWALL=false
 MONERO_ONION_ADDRESS=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion
 TARI_ONION_ADDRESS=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.onion
 P2POOL_ONION_ADDRESS=cccccccccccccccccccccccccccccccccccccccccccccccccccccccc.onion
@@ -43,7 +37,7 @@ HOST_IP=box.lan
 DEPLOYMENT_COMPLETED=true
 COMPOSE_PROFILES=local_node
 ENVEOF
-    printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"%s"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" "$VALID_TARI" >"$1/config.json"
+    printf '{ "network":{"tor_egress_firewall":false}, "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"%s"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" "$VALID_TARI" >"$1/config.json"
     printf 'CADDY-ORIG\n' >"$1/Caddyfile"
     printf 'ONIONKEY-ORIG\n' >"$1/data/tor/hs_ed25519_secret_key"
     printf 'DBDATA-ORIG\n' >"$1/data/dashboard/dashboard.db"

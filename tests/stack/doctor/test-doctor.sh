@@ -142,6 +142,14 @@ out="$(RUNNING_CONTAINERS="dashboard" CURL_RC=0 PATH="$DRBIN:$PATH" run_sourced 
 assert_contains "dashboard probe: answers -> OK" "$out" "answers on 127.0.0.1:8000"
 out="$(RUNNING_CONTAINERS="dashboard" CURL_RC=22 PATH="$DRBIN:$PATH" run_sourced "$SANDBOX" check_dashboard_answers 2>&1)"
 assert_contains "dashboard probe: no answer -> WARN" "$out" "WARN"
+mkdir -p "$SANDBOX/drurl"
+cat >"$SANDBOX/drurl/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >"$CURL_ARGS"
+EOF
+chmod +x "$SANDBOX/drurl/curl"
+RUNNING_CONTAINERS="dashboard" CURL_ARGS="$SANDBOX/drurl/args" PATH="$SANDBOX/drurl:$DRBIN:$PATH" run_sourced "$SANDBOX" check_dashboard_answers >/dev/null 2>&1
+assert_contains "dashboard probe: asks the app's open health route" "$(cat "$SANDBOX/drurl/args" 2>/dev/null)" "http://127.0.0.1:8000/api/health"
 out="$(RUNNING_CONTAINERS="" PATH="$DRBIN:$PATH" run_sourced "$SANDBOX" check_dashboard_answers 2>&1)"
 assert_contains "dashboard probe: container down -> info" "$out" "isn't running"
 
@@ -450,3 +458,10 @@ assert_contains "doctor runs to the summary" "$out" "Diagnostics summary"
 assert_contains "doctor flags the unreachable daemon" "$out" "Docker daemon is not reachable"
 assert_rc "doctor exits 1 on a critical FAIL" "$rc" "1"
 assert_contains "doctor header carries the version (#386)" "$out" "Version: pithead v9.9.9"
+printf '#!/usr/bin/env bash\n[ "$*" != "version --format {{.Server.Version}}" ] || echo "$FAKE_ENGINE_VERSION"\n' >"$DOC/bin/docker"
+out="$(cd "$DOC" && FAKE_ENGINE_VERSION=27.5.1 PATH="$DOC/bin:$PATH" ./pithead doctor 2>&1)"
+assert_contains "doctor warns on a Docker Engine older than 28" "$out" "Docker Engine 27.5.1 is older than 28"
+out="$(cd "$DOC" && FAKE_ENGINE_VERSION=28.0.4 PATH="$DOC/bin:$PATH" ./pithead doctor 2>&1)"
+assert_not_contains "doctor accepts Docker Engine 28" "$out" "is older than 28"
+out="$(cd "$DOC" && FAKE_ENGINE_VERSION='' PATH="$DOC/bin:$PATH" ./pithead doctor 2>&1)"
+assert_not_contains "an unreadable engine version is not called old" "$out" "is older than 28"

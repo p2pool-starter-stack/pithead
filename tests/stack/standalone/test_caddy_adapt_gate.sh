@@ -17,7 +17,17 @@ cat >"$GATE_TMP/bin/docker" <<'STUB'
 FAKE_DOCKER_SCRIPT="${0%/*}/../script"
 op="$1"
 [ "$op" != image ] || op=inspect
-[ "$op" != info ] || exit 0
+case "$op $*" in
+info* | volume* | rm*) exit 0 ;;
+exec*" /proc/net/tcp "* | exec*" -O - "*) exit 0 ;;
+exec*Host:* | exec*--post-data*) echo "  HTTP/1.1 404 Not Found" >&2 && exit 1 ;;
+exec*) echo "  HTTP/1.1 204 No Content" >&2 && exit 0 ;;
+esac
+printf '%s\n' "$*" >>"$FAKE_DOCKER_SCRIPT/args"
+case "$op $*" in
+"run "*"caddy adapt"* | inspect* | pull*) ;;
+*) exit 0 ;;
+esac
 printf '%s\n' "$op" >>"$FAKE_DOCKER_SCRIPT/calls"
 n="$(grep -cx "$op" "$FAKE_DOCKER_SCRIPT/calls")"
 step="$FAKE_DOCKER_SCRIPT/$op.$n"
@@ -32,7 +42,7 @@ chmod +x "$GATE_TMP/bin/docker"
 
 FAKE_DOCKER_SCRIPT="$GATE_TMP/script"
 export CADDY_TEST_DOCKER="$GATE_TMP/bin/docker" CADDY_TEST_TMP="$GATE_TMP"
-export CADDY_TEST_IMAGE='docker.io/library/caddy:2.11.9@sha256:0000000000000000000000000000000000000000000000000000000000000000'
+PINNED='docker.io/library/caddy:2.11.9@sha256:0000000000000000000000000000000000000000000000000000000000000000'
 export CADDY_TEST_ATTEMPT_LOG="$GATE_TMP/attempted.log" CADDY_TEST_ADAPT_LOG="$GATE_TMP/adapted.log"
 export CADDY_TEST_DIAGNOSTIC_LOG="$GATE_TMP/diagnostic.log"
 printf 'https://example.invalid {\n}\n' >"$GATE_TMP/target"
@@ -49,13 +59,14 @@ script() {
 reset() {
     rm -f "${FAKE_DOCKER_SCRIPT:?}"/*
     : >"$FAKE_DOCKER_SCRIPT/calls"
+    export CADDY_TEST_IMAGE="$PINNED"
     : >"$CADDY_TEST_ATTEMPT_LOG"
     : >"$CADDY_TEST_ADAPT_LOG"
     : >"$CADDY_TEST_DIAGNOSTIC_LOG"
     : >"$GATE_TMP/deadlines"
     script inspect.default 1
     script pull.default 0
-    script run.default 0 '{"apps":{}}'
+    script run.default 0 '{"admin":{"disabled":true}}'
 }
 timeout() {
     printf '%s\n' "${*:1:4}" >>"$GATE_TMP/deadlines"
@@ -74,18 +85,27 @@ script inspect.default 0
 script pull.default 1 "" "$REFUSAL"
 capture caddy_adapt_gate_prepare
 assert_eq "a local pinned image needs no registry" "$GATE_RC/$(calls pull)" "0/0"
+assert_eq "and is the one used" "$CADDY_TEST_IMAGE" "$PINNED"
+
+reset
+script inspect.2 0
+capture caddy_adapt_gate_prepare
+assert_eq "nor does a copy pulled from the mirror earlier" "$GATE_RC/$(calls pull)/$CADDY_TEST_IMAGE" "0/0/${PINNED/#docker.io/mirror.gcr.io}"
 
 reset
 capture caddy_adapt_gate_prepare
 assert_eq "a missing image is pulled once" "$GATE_RC/$(calls pull)" "0/1"
-assert_eq "the local check and the pull each get 120 seconds" "$(cat "$GATE_TMP/deadlines")" \
+assert_eq "from the mirror, by the pinned digest" "$(grep '^pull' "$FAKE_DOCKER_SCRIPT/args")/$CADDY_TEST_IMAGE" \
+    "pull ${PINNED/#docker.io/mirror.gcr.io}/${PINNED/#docker.io/mirror.gcr.io}"
+assert_eq "the local checks and the pull each get 120 seconds" "$(cat "$GATE_TMP/deadlines")" \
     "--kill-after=5 120 $CADDY_TEST_DOCKER image
+--kill-after=5 120 $CADDY_TEST_DOCKER image
 --kill-after=5 120 $CADDY_TEST_DOCKER pull"
 
 reset
 script pull.1 1 "" "$REFUSAL"
 capture caddy_adapt_gate_prepare
-assert_eq "a pull recovers on the second attempt" "$GATE_RC/$(calls pull)" "0/2"
+assert_eq "a mirror refusal falls back to Docker Hub" "$GATE_RC/$(calls pull)/$CADDY_TEST_IMAGE" "0/2/$PINNED"
 assert_contains "the recovered refusal is still recorded" "$(cat "$CADDY_TEST_DIAGNOSTIC_LOG")" "toomanyrequests"
 
 reset
@@ -110,6 +130,12 @@ capture caddy_adapt_gate_adapt "$GATE_TMP/target"
 assert_eq "a good file is adapted in one run" "$GATE_RC/$(calls run)" "0/1"
 assert_eq "and recorded" "$(cat "$CADDY_TEST_ADAPT_LOG")" "$GATE_TMP/target"
 assert_eq "a run gets 60 seconds" "$(cat "$GATE_TMP/deadlines")" "--kill-after=5 60 $CADDY_TEST_DOCKER run"
+
+reset
+script run.default 0 '{"apps":{}}'
+capture caddy_adapt_gate_adapt "$GATE_TMP/target"
+assert_contains "a file that keeps the admin endpoint fails" "$GATE_RC $GATE_OUT" "Caddy keeps its admin endpoint (exit 0)"
+assert_eq "and is not counted as adapted" "$GATE_RC/$(caddy_adapt_gate_line_count "$CADDY_TEST_ADAPT_LOG")" "1/0"
 
 reset
 script run.1 125 "" "$REFUSAL"
@@ -287,17 +313,64 @@ capture bash "$GATE_TMP/run-fragment" "$ROOT" "$GATE_TMP/gated-stack"
 row="${GATE_OUT#*✗*survives a .env}"
 assert_contains "a refused run reddens the row with docker's message under it" "${row%%it renders a real Caddyfile*}" "toomanyrequests"
 
-echo "== the whole gate stops before the renders when Caddy cannot answer =="
-reset
-script pull.default 1 "" "$REFUSAL"
-capture env PATH="$GATE_TMP/bin:$PATH" bash "$ROOT/tests/stack/standalone/test_caddyfile.sh"
+echo "== the whole gate, with one render per suite =="
+mkdir -p "$GATE_TMP/tree/tests"
+for entry in "$ROOT"/*; do
+    [ "${entry##*/}" = tests ] || ln -s "$entry" "$GATE_TMP/tree/"
+done
+cp -R "$ROOT/tests/stack" "$GATE_TMP/tree/tests/stack"
+for suite in dashboard/test-dashboard dashboard/test-dashboard-onion dashboard/test-dashboard-login \
+    appliance/test-appliance-caddyfile-optional-env appliance/test-appliance-identity; do
+    cat >"$GATE_TMP/tree/tests/stack/$suite.sh" <<'SUITE'
+(
+    cd "$SANDBOX" && source "$STACK"
+    set +e
+    HOST_IP=box.lan DASHBOARD_SECURE=true generate_caddyfile
+) >/dev/null 2>&1
+assert_eq "planted row" "${PLANTED_ROW:-good}" good
+SUITE
+done
+whole_gate() {
+    reset
+    script run.1 1 "" "$COLLISION"
+    [ "$#" -eq 0 ] || "$@"
+    capture env PATH="$GATE_TMP/bin:$PATH" PLANTED_ROW="${PLANTED_ROW:-good}" \
+        bash "$GATE_TMP/tree/tests/stack/standalone/test_caddyfile.sh"
+}
+whole_gate
+assert_eq "five good renders pass" "$GATE_RC" "0"
+assert_contains "the live checks are reached" "$GATE_OUT" "✓ both release health probes"
+assert_eq "every container uses the image that was acquired" \
+    "$(grep -E '^run ' "$FAKE_DOCKER_SCRIPT/args" | grep -oE '[^ ]*caddy:2[^ ]*' | sort -u)" \
+    "mirror.gcr.io/library/$(sed -n 's/^ *image: \(caddy:.*\)$/\1/p' "$ROOT/docker-compose.yml")"
+
+whole_gate script run.3 1 "" "$UNKNOWN_DIRECTIVE"
+assert_eq "one rejected render fails the gate" "$GATE_RC" "1"
+assert_not_contains "when no suite row sees it" "$GATE_OUT" "✗"
+assert_contains "the count says so" "$GATE_OUT" "FAIL: Caddy adapted 4 of 5 generated files"
+assert_contains "and Caddy's record is printed" "$GATE_OUT" "unrecognized directive: toomanyrequests"
+assert_not_contains "and no live container is started" "$GATE_OUT" "== the shipped Caddy runs"
+
+whole_gate script run.3 125 "" "$REFUSAL"
+assert_eq "a recovered docker failure passes" "$GATE_RC" "0"
+assert_contains "its cause is printed at the end" "${GATE_OUT#*Caddy adapted all 5}" "toomanyrequests"
+
+PLANTED_ROW=bad whole_gate
+assert_eq "a red suite row fails the gate" "$GATE_RC" "1"
+assert_contains "although every render was adapted" "$GATE_OUT" "Caddy adapted all 5"
+
+whole_gate script pull.default 1 "" "$REFUSAL"
 assert_eq "a refused pull fails the gate before any run" "$GATE_RC/$(calls run)" "1/0"
 assert_contains "with the registry's message" "$GATE_OUT" "toomanyrequests"
-reset
-script run.default 137
-capture env PATH="$GATE_TMP/bin:$PATH" bash "$ROOT/tests/stack/standalone/test_caddyfile.sh"
-assert_eq "a killed collision check fails the gate" "$GATE_RC/$(calls run)" "1/1"
+
+killed_collision() {
+    script run.1 125 "" "$REFUSAL"
+    script run.2 137
+}
+whole_gate killed_collision
+assert_eq "a killed collision check fails the gate" "$GATE_RC/$(calls run)" "1/2"
 assert_not_contains "and does not claim a rejection" "$GATE_OUT" "✓ parser rejects"
+assert_contains "the earlier docker failure is printed too" "$GATE_OUT" "toomanyrequests"
 
 if [ "$FAIL" -ne 0 ]; then
     echo "FAIL: caddy adapt gate (#4808) — $PASS passed, $FAIL failed"

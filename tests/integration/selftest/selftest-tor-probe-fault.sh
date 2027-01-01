@@ -221,6 +221,7 @@ for fixture in clears refusal abort success wrong-guard busy error deadline samp
         now_s() { echo 9999999999; }
         tor_recovery_probe_now_s() { echo $((clock + $(cat "$OUT_DIR/skew" 2>/dev/null || echo 0))); }
         sleep() { clock=$((clock + $1)); }
+        tor_state_write_probe() { echo called >"$OUT_DIR/state-write-probe"; }
         rx() {
             if [[ "$1" == *lslocks* ]]; then
                 printf '%s\n' "$1" >"$OUT_DIR/sampler-command"
@@ -275,6 +276,7 @@ for fixture in clears refusal abort success wrong-guard busy error deadline samp
         set +e
         tor_recovery_healthy_probe
         set -e
+        check test -f "$OUT_DIR/state-write-probe"
         if [ "$fixture" = refusal ] || [ "$fixture" = clears ] || [ "$fixture" = sampler-timeout ] || [ "$fixture" = slow-check ]; then
             check test "$IT_FAIL" -eq 0
             check test "$IT_PASS" -eq 6

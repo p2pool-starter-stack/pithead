@@ -185,7 +185,7 @@ integration_expected=$(
     find tests/integration/lib -maxdepth 1 -type f -name '*.sh' \
         ! -name rig-supply.sh ! -name restore-proof.sh ! -name restore-unit-state.sh ! -name restore-chain-sync.sh ! -name chain-keep.sh ! -name restore-mining-ready.sh ! -name skip-accounting.sh \
         ! -name borrow-fixture.sh ! -name detached-harness.sh ! -name parent-lock.sh \
-        ! -name harness-args.sh ! -name e2e-env.sh ! -name run-channel.sh ! -name run-lifecycle-wallet-fixture.sh ! -name run-lifecycle-miners.sh ! -name run-tari-background-sync.sh ! -name run-lifecycle-tls.sh \
+        ! -name harness-args.sh ! -name e2e-env.sh ! -name run-channel.sh ! -name run-lifecycle-wallet-fixture.sh ! -name run-lifecycle-miners.sh ! -name run-tari-background-sync.sh ! -name run-lifecycle-tls.sh ! -name run-uninstall-systemd.sh \
         ! -name redact-it-password.sh ! -name wallet-diagnostics.sh ! -name egress-probe.sh ! -name tor-control-dial.sh ! -name worker-detail-diagnostics.sh ! -name onion-baseline-diagnostics.sh ! -name lan-guard-snapshot.sh \
         ! -name step-diagnostics.sh \
         ! -name remote-endpoints.sh ! -name wallet-fixture.sh ! -name wallet-fixture-recovery.sh \
@@ -265,9 +265,6 @@ cat <<EOF
 - the pinned Caddy image rejects the #1037 bind/basic_auth directive collision
 - every successful Caddyfile from the existing DIY, appliance identity, auth, custom-port and
   onion render scenarios adapts to non-empty JSON
-- only a docker runtime failure (exit 125) is retried, once; a Caddy rejection or an exit without
-  a Caddy verdict fails, and each failure prints its own redacted stderr
-- tests/stack/standalone/test_caddy_adapt_gate.sh proves this with a fake docker, no daemon needed
 
 ### Real-image data-reset repair (tests/stack/standalone/test_data_reset.sh)
 - #1062 on a REAL ext4 image with the system's own e2fsprogs: the superblock-magic damage the

@@ -31,11 +31,15 @@ caddy_adapt_gate_diagnostic() {
 }
 
 caddy_adapt_gate_prepare() {
-    local deadline="${1:-120}" attempt rc err="$CADDY_TEST_TMP/gate-pull.err"
-    if timeout --kill-after=5 "$deadline" "$CADDY_TEST_DOCKER" image inspect "$CADDY_TEST_IMAGE" >/dev/null 2>&1; then
-        return 0
-    fi
-    for attempt in 1 2 3; do
+    local deadline="${1:-120}" attempt=0 rc err="$CADDY_TEST_TMP/gate-pull.err"
+    local pinned="$CADDY_TEST_IMAGE" mirrored="${CADDY_TEST_IMAGE/#docker.io\//mirror.gcr.io/}"
+    for CADDY_TEST_IMAGE in "$pinned" "$mirrored"; do
+        if timeout --kill-after=5 "$deadline" "$CADDY_TEST_DOCKER" image inspect "$CADDY_TEST_IMAGE" >/dev/null 2>&1; then
+            return 0
+        fi
+    done
+    for CADDY_TEST_IMAGE in "$mirrored" "$pinned" "$mirrored"; do
+        attempt=$((attempt + 1))
         rc=0
         timeout --kill-after=5 "$deadline" "$CADDY_TEST_DOCKER" pull "$CADDY_TEST_IMAGE" >/dev/null 2>"$err" || rc=$?
         [ "$rc" -ne 0 ] || return 0
@@ -64,8 +68,11 @@ caddy_adapt_gate_adapt() {
     caddy_adapt_gate_run "$label" "$target"
     case "$CADDY_GATE_CLASS" in
     adapt)
-        printf '%s\n' "$target" >>"$CADDY_TEST_ADAPT_LOG"
-        return 0
+        if jq -e '.admin.disabled == true' "$CADDY_TEST_TMP/gate-run.out" >/dev/null 2>&1; then
+            printf '%s\n' "$target" >>"$CADDY_TEST_ADAPT_LOG"
+            return 0
+        fi
+        meaning="Caddy keeps its admin endpoint"
         ;;
     runtime) meaning="docker could not run the pinned image" ;;
     reject) meaning="Caddy rejected the file" ;;

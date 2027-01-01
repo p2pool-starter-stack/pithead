@@ -27,7 +27,7 @@ case "$CADDY_IMAGE" in */*) ;; *) CADDY_IMAGE="docker.io/library/$CADDY_IMAGE" ;
 # shellcheck source=tests/stack/lib.sh
 source "$ROOT/tests/stack/lib.sh"
 mk_tmpdir TMP
-trap 'rm -rf "$SANDBOX" "$TMP"' EXIT
+trap 'docker rm -f "pithead-caddy-admin-$$" >/dev/null 2>&1; docker volume rm "pithead-caddy-admin-$$" >/dev/null 2>&1; rm -rf "$SANDBOX" "$TMP"' EXIT
 
 source "$ROOT/tests/stack/lib/caddy-adapt-gate.sh"
 CADDY_TEST_DOCKER="$(command -v docker)"
@@ -91,4 +91,44 @@ if [ -s "$CADDY_TEST_DIAGNOSTIC_LOG" ]; then
     cat "$CADDY_TEST_DIAGNOSTIC_LOG" >&2
     echo "--- end diagnostics ---" >&2
 fi
-exit "$gate_rc"
+[ "$gate_rc" -eq 0 ] || exit 1
+
+echo "== the shipped Caddy runs the rendered file with no admin endpoint =="
+(
+    # shellcheck source=/dev/null
+    cd "$SANDBOX" && source "$ROOT/pithead" 2>/dev/null
+    set +e
+    HOST_IP=box.lan DASHBOARD_SECURE=true DASHBOARD_AUTH_HASH_B64="" generate_caddyfile "$TMP/live.Caddyfile" >/dev/null 2>&1
+)
+docker volume create "pithead-caddy-admin-$$" >/dev/null
+docker run --rm -i -v "pithead-caddy-admin-$$:/etc/caddy" --entrypoint sh "$CADDY_TEST_IMAGE" -c 'cat >/etc/caddy/Caddyfile' <"$TMP/live.Caddyfile"
+docker run -d --name "pithead-caddy-admin-$$" --read-only --tmpfs /tmp --tmpfs /config --tmpfs /data --tmpfs /var/log/caddy \
+    --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges:true \
+    -v "pithead-caddy-admin-$$:/etc/caddy:ro" "$CADDY_TEST_IMAGE" >/dev/null
+live_probe() { docker exec "pithead-caddy-admin-$$" wget -S -q -O /dev/null -T 2 "$@" 2>&1 | sed -n 's/^ *HTTP\/1\.1 \([0-9]*\).*/\1/p'; }
+for _ in $(seq 30); do
+    [ "$(live_probe http://127.0.0.1:2019/)" = 204 ] && break
+    sleep 1
+done
+[ "$(live_probe http://127.0.0.1:2019/)" = 204 ] || {
+    echo "FAIL: the compose healthcheck URL did not answer 204 from the shipped Caddy" >&2
+    exit 1
+}
+for request in /load /id/ /config/apps /reverse_proxy/upstreams; do
+    [ "$(live_probe --post-data '{}' "http://127.0.0.1:2019$request")" = 404 ] &&
+        [ "$(live_probe --header 'Host: localhost:2019' "http://127.0.0.1:2019$request")" = 404 ] || {
+        echo "FAIL: the shipped Caddy answered an admin path on its admin port" >&2
+        exit 1
+    }
+done
+[ "$(live_probe http://127.0.0.1:2019/config/)" = 204 ] &&
+    [ -z "$(docker exec "pithead-caddy-admin-$$" wget -q -O - -T 2 http://127.0.0.1:2019/config/ 2>/dev/null)" ] || {
+    echo "FAIL: the previous release's health probe path did not answer an empty 204" >&2
+    exit 1
+}
+docker exec "pithead-caddy-admin-$$" cat /proc/net/tcp /proc/net/tcp6 2>/dev/null |
+    awk '$4 == "0A" { print $2 }' | grep -v -q -e '^0100007F:07E3$' -e ':01BB$' -e ':0050$' && {
+    echo "FAIL: the shipped Caddy listens on a port it was not given" >&2
+    exit 1
+}
+echo "  ✓ both release health probes answer an empty 204; admin paths answer 404 and nothing else listens"

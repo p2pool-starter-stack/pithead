@@ -49,7 +49,7 @@ This part checks the Telegram bot: the test alert, the read-only commands, worke
 **What you should see:**
 
 - Each command in item 1 gets a reply.
-- The numbers agree with the dashboard.
+- The numbers agree with the dashboard. The total hashrate is the 10-minute average: compare it with the chart's `10 Min` line, not with **Total Hashrate (live)**.
 - `/restart` and `/apply` each get `Unknown command.` and the help text.
 - Nothing restarts or applies: the `docker ps` uptimes are unchanged, and **Recent config changes** has no new row.
 

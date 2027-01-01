@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Static verification of a built appliance image — the release gate's cheapest phase.
-#
-# Mounts the image read-only and checks everything a boot test cannot see quickly and a human
-# checking by hand forgets under pressure: that no test material shipped, that every baked fix is
-# actually in the artifact, and that the boot path's load-bearing files sit where the firmware
-# and GRUB will look. Each check exists because its absence shipped, or nearly shipped, once.
-#
-#   sudo tests/os/verify-image.sh IMAGE            release expectations (test artifacts REFUSED)
-#   sudo tests/os/verify-image.sh IMAGE --test     harness-build expectations (SSH key expected)
-#
-# Exit: 0 all checks pass, 1 otherwise.
 set -uo pipefail
 
 # Directory-independent: this script assumes cwd == repo root for the relative paths later on
@@ -135,6 +124,8 @@ chk "serial getty condition shipped as a drop-in" 'test -s "$ROOT/etc/systemd/sy
 chk "pithead-media-config script present and executable" 'test -x "$ROOT/usr/local/sbin/pithead-media-config"'
 chk "pithead-boot calls the media-config channel before render" \
     'grep -q "pithead-media-config" "$ROOT/usr/local/sbin/pithead-boot"'
+chk "early CPU microcode for Intel and AMD in the initrd" \
+    'LC_ALL=C grep -aq kernel/x86/microcode/GenuineIntel.bin "$ROOT/initrd.img" && LC_ALL=C grep -aq kernel/x86/microcode/AuthenticAMD.bin "$ROOT/initrd.img"'
 chk "podman-restart retired (it killed the stack it started)" '[ ! -e "$ROOT/etc/systemd/system/multi-user.target.wants/podman-restart.service" ] && [ ! -e "$ROOT/etc/systemd/system/podman-restart.service.d" ]'
 chk "kernel + initrd in the slot" '[ -s "$ROOT/vmlinuz" ] || [ -L "$ROOT/vmlinuz" ]'
 
@@ -203,6 +194,7 @@ chk "compose provider" '[ -x "$ROOT/usr/local/bin/docker-compose" ]'
 chk "cosign" '[ -x "$ROOT/usr/local/bin/cosign" ]'
 chk "shim banner silenced" '[ -e "$ROOT/etc/containers/nodocker" ]'
 chk "docker short-name semantics restored" 'grep -q "docker.io" "$ROOT/etc/containers/registries.conf.d/pithead-docker-compat.conf"'
+chk "podman events logged to a file, not journald (#4884)" 'grep -q "^events_logger = \"file\"" "$ROOT/etc/containers/containers.conf.d/pithead-events.conf" && grep -q "^events_logfile_max_size = 134217728$" "$ROOT/etc/containers/containers.conf.d/pithead-events.conf"'
 chk "container storage on /data" 'grep -q "graphroot = \"/data/containers/storage\"" "$ROOT/etc/containers/storage.conf"'
 chk "wizard image baked (offline first boot)" 'ls "$ROOT"/opt/pithead/images/*.tar.gz'
 chk "installer + its whole toolset" '[ -x "$ROOT/usr/local/sbin/pithead-install" ] && [ -e "$ROOT/usr/sbin/sgdisk" ] && [ -e "$ROOT/usr/bin/jq" ]'
@@ -266,12 +258,8 @@ echo "==> provenance"
 BUILT=$(cat "$ROOT/opt/pithead/BUILD_COMMIT" 2>/dev/null || echo missing)
 echo "  image built from: $BUILT"
 chk "carries a build stamp" '[ "$BUILT" != "missing" ] && [ -n "$BUILT" ]'
-# The check that would have caught shipping a two-commits-stale dashboard: compare against what
-# the caller believes it built. PITHEAD_EXPECT_COMMIT is set by the release procedure.
+chk "carries the build time and kind the dev footer reads" 'grep -Eq "^BUILD_TIME=[0-9]{4}-" "$ROOT/opt/pithead/BUILD_INFO" && grep -Eq "^BUILD_KIND=appliance (release|debug)$" "$ROOT/opt/pithead/BUILD_INFO"'
 if [ -n "${PITHEAD_EXPECT_COMMIT:-}" ]; then
-    # Prefix, not equality: the stamp is the full sha with an optional "-dirty" suffix, while the
-    # commit anyone types is the short one every log line prints. Equality failed both callers.
-    # Dirtiness is the next check's job, not this one's.
     chk "built from the expected commit ($PITHEAD_EXPECT_COMMIT)" 'case "$BUILT" in "$PITHEAD_EXPECT_COMMIT"*) true ;; *) false ;; esac'
     chk "built from a clean tree" 'case "$BUILT" in *-dirty) false ;; *) true ;; esac'
 else

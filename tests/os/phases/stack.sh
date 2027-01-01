@@ -32,20 +32,9 @@ source "${BASH_SOURCE[0]%/*}/../proxy-workers-leg.sh"
 # password, $7 tari host (empty means tari.mode=off, #1855), $8 tari grpc port.
 stack_browser_config() {
     local cfg th="${7:-}" grpc="${8:-0}"
-    # local_miner is left untouched at the wizard's own served default (enabled: true,
-    # dashboard/mining_dashboard/wizard_config.py) rather than forced — a real appliance mines
-    # with its own CPU by default, remote-node or not. Job 397 measured that default adding a
-    # "local-miner" topology node the DIY gate's canonical-node-set assertion has never seen,
-    # because the DIY bench's own persistent config happens to carry it disabled; that is a gap
-    # in the assertion's expected list, filed separately, not a config choice for this phase to
-    # suppress by diverging from the wizard's default.
-    # xvb.enabled stays true even though no invocation here drives XvB routing today: it is the
-    # baseline the #2444 row will need the moment that probe is readable enough to run from this
-    # phase, and holding it keeps this guest byte-identical to the one job 633 passed against, so
-    # that job stays a valid comparison for the next run rather than a differently-configured one.
     cfg=$(printf '%s' "$1" | jq -c --arg m "$HARNESS_WALLET" --arg t "$HARNESS_TARI" \
         '.monero.wallet_address = $m | .tari.wallet_address = $t | .p2pool.pool = "mini" |
-         .xvb.enabled = true') || return 1
+         .xvb.enabled = false') || return 1
     if [ -n "$th" ]; then
         remote_node_proposal "$cfg" "$2" "$3" "$4" "$5" "$6" "$th" "$grpc"
     else
@@ -302,6 +291,7 @@ phase_stack() {
     }
     _provision_remote_node_coordinator "$img" "$mh" "$rpc" "$zmq" "$mu" "$mp" "$th" "$grpc" || return 1
     _stack_container_restart_leg || return 1
+    phase_stack_xvb_short || true
 
     local miner_rc=0
     miner_backup_trial || miner_rc=$?
@@ -312,17 +302,8 @@ phase_stack() {
     local remote_extra=(--remote-monero-host "$mh" --remote-monero-rpc-port "$rpc" --remote-monero-zmq-port "$zmq")
     [ -z "$th" ] || remote_extra+=(--remote-tari-host "$th")
     _stack_run_integration "check (non-destructive live-state assertion)" --check "${remote_extra[@]}"
-    _stack_run_integration "lifecycle, fault-injection, hardening, auth-fail-closed" \
+    _stack_run_integration "lifecycle, fault-injection, hardening, auth-fail-closed, stratum-tls-repair" \
         --scenario remote-main-secure-tari "${remote_extra[@]}" \
-        --lifecycle --fault-injection --hardening --auth-fail-closed
+        --lifecycle --fault-injection --hardening --auth-fail-closed --stratum-tls-repair
     _stack_proxy_workers_leg
-    # Two more parity rows from #2062's table are deliberately NOT driven here, because this guest
-    # cannot satisfy their inputs and a row that cannot pass proves nothing where it sits:
-    #   * remote-tari-main-secure sets monero.mode=local (tests/integration/scenarios.sh), so it
-    #     starts a local monerod with an empty database on a scratch virtual disk. Job 510 measured
-    #     the whole sync-gated half of that scenario red for that one reason — synced, both ZMQ
-    #     rows, the sync panel, stratum hashes — while the SAME job's remote-node invocations
-    #     passed all of them minutes earlier. Needs a guest with a seeded chain: #2443.
-    #   * --xvb-routing-smoke's Tor-isolation probe fails on this channel and discards its own
-    #     output, so the red is unreadable and cannot be acted on from here: #2444.
 }
