@@ -354,6 +354,7 @@ run_fault_injection() {
     fault_p2pool_peer_loss
     fault_tor_probe_egress
     fault_tor_newnym_exhausted
+    fault_tor_operator_recover
     [ "$IT_FAIL" -gt "$fails_before" ] && capture_artifacts "fault-injection" "$OUT_DIR"
 
     rx "docker compose up -d monerod" >/dev/null 2>&1 || true
