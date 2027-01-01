@@ -80,7 +80,6 @@ realupgrade_node_inputs() {
         [ -n "${PITHEAD_OS_TARI_GRPC_PORT:-}" ]
 }
 
-# A restored dashboard snapshot can carry old counts, so only a rise proves a new share.
 realupgrade_wait_share() {
     local deadline floor="" n
     deadline=$(($(date +%s) + REALUPGRADE_SHARE_WINDOW_S))
@@ -129,7 +128,6 @@ while [ ! -s "$T" ] && [ "$i" -lt 360 ]; do
     i=$((i + 1))
 done
 [ ! -s "$T" ] || echo "realupgrade-seed: tor consensus cached"
-# The address must arrive after the harness has renamed the box, so the certificate gains it late.
 i=0
 while [ "$(jq -r '.dashboard.host // empty' "$D/config.json" 2>/dev/null)" != "$HOST" ] && [ "$i" -lt 720 ]; do
     sleep 5

@@ -128,7 +128,6 @@ _ru_soak_leg() {
 _ru_negctl_leg() {
     local n=0 os_json="" verdict_ok=0 out
     realupgrade_stamp negctl start
-    # The seed's late ULA restarts Caddy, which would drop an update request.
     _ru_wait_late_ula 2700 || {
         bad "negctl: the $RU_TAG certificate never gained the late ULA $REALUPGRADE_LATE_ULA"
         return 1
