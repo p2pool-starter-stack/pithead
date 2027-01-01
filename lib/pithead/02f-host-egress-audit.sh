@@ -29,6 +29,8 @@ host_egress_audit_env() {
 donation_destination_is_clearnet() {
     local file="${DONATION_DESTINATION_FILE:-${SCRIPT_DIR:-$(dirname "${ENV_FILE:-/data/pithead/.env}")}/dashboard/mining_dashboard/config/donation.json}"
     [ -f "$file" ] || return 1
+    # jq accepts a byte-order mark and bad UTF-8, which the dashboard loader rejects.
+    [ "$(head -c 3 "$file")" != $'\xef\xbb\xbf' ] && iconv -f UTF-8 -t UTF-8 "$file" >/dev/null 2>&1 || return 1
     jq -s -e '
         length == 1 and (.[0]
         | type == "object"

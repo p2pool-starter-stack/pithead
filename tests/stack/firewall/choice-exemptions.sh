@@ -58,6 +58,8 @@ cnfw_donation_fixture() {
         printf '%s\n' '{}'
         cat "$CN_DON_FILE"
     } >"$CN_DON_FILE.tmp" && mv "$CN_DON_FILE.tmp" "$CN_DON_FILE" ;;
+    bom) { printf '\357\273\277' && cat "$CN_DON_FILE"; } >"$CN_DON_FILE.tmp" && mv "$CN_DON_FILE.tmp" "$CN_DON_FILE" ;;
+    latin1) sed $'s/"recipient":"Pithead"/"recipient":"Pithead\xff"/' "$CN_DON_FILE" >"$CN_DON_FILE.tmp" && mv "$CN_DON_FILE.tmp" "$CN_DON_FILE" ;;
     empty) printf '%s\n' '{"recipient":"","project_address":"","endpoint":"","kind":"","tls_fingerprint":""}' >"$CN_DON_FILE" ;;
     esac
 }
@@ -90,6 +92,11 @@ assert_eq "whitespace-only recipient is not an active choice" "$(DONATION_DESTIN
 cnfw_donation_fixture clearnet
 cnfw_donation_fixture stream
 assert_eq "a file with a second JSON value is not an active choice" "$(DONATION_DESTINATION_FILE="$CN_DON_FILE" run_sourced "$V" tor_egress_choice_active donation && echo yes)" ""
+for CN_DON_BAD in bom latin1; do
+    cnfw_donation_fixture clearnet
+    cnfw_donation_fixture "$CN_DON_BAD"
+    assert_eq "a $CN_DON_BAD file is not an active choice" "$(DONATION_DESTINATION_FILE="$CN_DON_FILE" run_sourced "$V" tor_egress_choice_active donation && echo yes)" ""
+done
 cnfw_donation_fixture clearnet
 mkdir -p "$V/dashboard/mining_dashboard/config"
 cp "$CN_DON_FILE" "$V/dashboard/mining_dashboard/config/donation.json"
