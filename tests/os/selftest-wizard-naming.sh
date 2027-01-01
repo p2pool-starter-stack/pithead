@@ -255,6 +255,46 @@ for name in coordinator-free coordinator-taken coordinator-renumbered coordinato
     left=$((left + $(held "$name")))
 done
 check "no name stays held when the wizard ends" "$left" '0'
+first_card_row() (
+    guest="$work/guest-$1" resolves="$2"
+    # shellcheck disable=SC2034
+    ip=192.0.2.10 SERIAL="$guest.serial" HARNESS_WALLET=wallet PROVISION_DASHBOARD_HOST=fixture-box
+    printf 'pithead-wizard' >"$guest"
+    printf 'pit-NEWTKN\n' >"$guest.serial"
+    # shellcheck source=tests/os/appliance-hostname-leg.sh
+    source "$ROOT/tests/os/appliance-hostname-leg.sh"
+    # shellcheck source=tests/os/setup-failure-recovery-leg.sh
+    source "$ROOT/tests/os/setup-failure-recovery-leg.sh"
+    ok() { printf 'ok %s\n' "$*"; }
+    bad() { printf 'bad %s\n' "$*"; }
+    sleep() { :; }
+    _wait_setup_page() { :; }
+    provision_browser_submit() { printf 200; }
+    _ssh() {
+        case "$1" in
+        hostname) cat "$guest" ;;
+        "getent ahostsv4 'fixture-box.local'"*) printf '%s' "$resolves" ;;
+        *'seq 1500'*) printf 'seen=1 at_failure=DEPLOYMENT_COMPLETED=false\n' ;;
+        esac
+    }
+    curl() {
+        case "$*" in
+        */api/handoff*) printf '{"password":"planted"}' ;;
+        */handoff-ack*) printf 'fixture-box' >"$guest" ;;
+        */auth*) printf 'wizard_session\n' >"$guest.jar" ;;
+        */api/wizard-state*) printf '{"stage":"failed","error":"planted","config":{"monero":{"wallet_address":"wallet"},"tari":{"mode":"local"}}}' ;;
+        esac
+    }
+    provision_setup_failure_recovery "$ip" "$guest.jar" pit-OLDTKN >"$guest.rows"
+    printf '%s %s ' "$(cat "$guest")" "$(grep -c 'host setup failure reopens' "$guest.rows")"
+    grep '#4648' "$guest.rows"
+)
+check "the KVM row reads the first card, before setup renames the guest" "$(first_card_row held 192.0.2.10)" \
+    'fixture-box 1 ok fixture-box.local is held for this machine while the card is unconfirmed, and the page keeps pithead-wizard.local (#4648)'
+check "the KVM row is red when nothing answers for the name" "$(first_card_row unheld '')" \
+    "fixture-box 1 bad before the first card is confirmed the kernel name is 'pithead-wizard' and fixture-box.local resolves to nothing; expected pithead-wizard and this guest (#4648)"
+check "the KVM row is red when another address answers for the name" "$(first_card_row elsewhere 192.0.2.77)" \
+    "fixture-box 1 bad before the first card is confirmed the kernel name is 'pithead-wizard' and fixture-box.local resolves to another address (192.0.2.77); expected pithead-wizard and this guest (#4648)"
 [ "$failures" -eq 0 ] || {
     tail -n 5 "$work"/*.log
     exit 1

@@ -108,7 +108,6 @@ _phase_provision_initial_body() {
     else
         bad "new setup hand-off explicitly has no stratum password (#3092)"
     fi
-    assert_wizard_name_held "${PROVISION_DASHBOARD_HOST:-pithead}"
     scode=$(curl -sSk -b "$jar" -X POST "https://$ip/handoff-ack" -o /dev/null -w '%{http_code}' 2>/dev/null)
     [ "$scode" = "200" ] || {
         bad "handoff acknowledgement did not return 200 (got ${scode:-none})"

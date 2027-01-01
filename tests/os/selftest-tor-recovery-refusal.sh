@@ -108,7 +108,6 @@ _vm_boot_disk() { :; }
 _wait_ssh() { :; }
 _wait_setup_page() { :; }
 phase_wizard_redirect() { :; }
-assert_wizard_name_held() { :; }
 stage_dashboard_exposure_addresses() { :; }
 provision_wizard_refusals() { :; }
 provision_node_preflight() { :; }

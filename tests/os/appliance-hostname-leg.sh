@@ -201,7 +201,8 @@ assert_wizard_name_held() {
         [ "$tries" -lt 5 ] || break
         sleep 2
     done
-    bad "before the card is confirmed the kernel name is '${kernel:-none}' and $label.local resolves to '${resolved:-nothing}'; expected pithead-wizard and $ip (#4648)"
+    case "$resolved" in "") resolved=nothing ;; "$ip") resolved="this guest" ;; *) resolved="another address ($resolved)" ;; esac
+    bad "before the first card is confirmed the kernel name is '${kernel:-none}' and $label.local resolves to $resolved; expected pithead-wizard and this guest (#4648)"
 }
 
 assert_rig_hostname_identity() {
