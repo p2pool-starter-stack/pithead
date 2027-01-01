@@ -232,7 +232,7 @@ record_machine_role() { # <pithead|both|rig>
 hugepages_apply_role() {
     is_appliance || return 0
     local meminfo="${PITHEAD_MEMINFO:-/proc/meminfo}" nr_file="${PITHEAD_NR_HUGEPAGES_FILE:-/proc/sys/vm/nr_hugepages}" marker="${PITHEAD_HUGEPAGES_MARKER:-/run/pithead-hugepages-degraded}"
-    local kb current=0 want mem_gib
+    local kb current=0 want mem_gib msg
     case "$1" in
     rig)
         if printf '0\n' >"$nr_file" 2>/dev/null; then
@@ -258,7 +258,12 @@ hugepages_apply_role() {
         rm -f "$marker" 2>/dev/null || true
     else
         mem_gib=$(awk '/^MemTotal:/{printf "%.1f", $2 / 1048576}' "$meminfo" 2>/dev/null)
-        printf '%s\npages=%s\n' "This machine has ${mem_gib:-?} GiB of RAM — below the supported 16 GB. The mining reservation is reduced from 6 GiB to $((want * 2 / 1024)) GiB of large pages so mining can still run, and everything else runs squeezed: expect lower performance and less headroom. Use a 16 GB machine for supported operation." "$want" >"$marker" 2>/dev/null || true
+        if [ "$want" -gt 0 ]; then
+            msg="This machine has ${mem_gib:-?} GiB of RAM — below the supported 16 GB. The mining reservation is reduced from 6 GiB to 4 GiB of large pages so mining can still run, and everything else runs squeezed: expect lower performance and less headroom. Use a 16 GB machine for supported operation."
+        else
+            msg="This machine has ${mem_gib:-?} GiB of RAM — far below the supported 16 GB. The 6 GiB mining reservation is released entirely so the machine stays responsive, and the mining stack will not run reliably on this hardware."
+        fi
+        printf '%s\npages=%s\n' "$msg" "$want" >"$marker" 2>/dev/null || true
     fi
     return 0
 }

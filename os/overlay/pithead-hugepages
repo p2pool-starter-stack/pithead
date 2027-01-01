@@ -28,6 +28,7 @@ MEMINFO="${PITHEAD_MEMINFO:-/proc/meminfo}"
 NR_HUGEPAGES_FILE="${PITHEAD_NR_HUGEPAGES_FILE:-/proc/sys/vm/nr_hugepages}"
 MARKER="${PITHEAD_HUGEPAGES_MARKER:-/run/pithead-hugepages-degraded}"
 ROLE_FILE="${PITHEAD_MACHINE_ROLE_FILE:-/data/pithead/machine-role}"
+SYSCTL_RUN_DIR="${PITHEAD_SYSCTL_RUN_DIR:-/run/sysctl.d}"
 
 FULL_PAGES=3072
 REDUCED_PAGES=2048
@@ -71,6 +72,12 @@ _console() { # lines...
     done
 }
 
+mask_baked_sysctl() {
+    [ "$(hugepages_want "$MEMINFO")" -eq 0 ] || return 0
+    mkdir -p "$SYSCTL_RUN_DIR" &&
+        printf 'vm.nr_hugepages=0\n' >"$SYSCTL_RUN_DIR/99-zz-pithead-small-ram.conf"
+}
+
 main() {
     local want mem_gib
     if [ -r "$ROLE_FILE" ] && [ "$(tr -d '[:space:]' <"$ROLE_FILE" 2>/dev/null)" = "rig" ]; then
@@ -100,5 +107,9 @@ main() {
     return 0
 }
 
-# Sourceable for the test suite (functions only); runs main only when executed directly.
-if [ "${BASH_SOURCE[0]}" = "${0}" ]; then main "$@"; fi
+if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
+    case "${1:-}" in
+    --mask-baked-sysctl) mask_baked_sysctl ;;
+    *) main "$@" ;;
+    esac
+fi

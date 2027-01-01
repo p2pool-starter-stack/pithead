@@ -25,7 +25,7 @@ esac
 STUB
 chmod +x "$scratch/bin/timeout" "$scratch/bin/virsh"
 printf 'ssh: connect to host port 22: Connection refused\n' >"$scratch/ssh-err"
-for reader in _current_dhcp_ip _boot_id _ssh_unreachable_reason _wait_dhcp_ip; do
+for reader in _boot_id _ssh_unreachable_reason _wait_dhcp_ip; do
     sed -n -e "/^$reader() {.*}\$/{p;q;}" -e "/^$reader() {/,/^}/p" "$HERE/lib/core.sh"
 done >"$scratch/readers.sh"
 export REAL_TIMEOUT="$real_timeout" BOUNDS="$scratch/bounds" READERS="$scratch/readers.sh"

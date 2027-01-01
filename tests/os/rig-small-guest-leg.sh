@@ -7,6 +7,8 @@ rig_small_guest_leg() {
     VM="${saved_vm}-small" DISK="${saved_disk%.img}-small.img" SERIAL="${saved_serial%.log}-small.log" ip=""
     _rig_small_guest_run "$img" || rc=1
     if [ "$FAIL" -gt "$failed_before" ] && [ -s "$SERIAL" ]; then
+        printf '\n===== 2 GiB rig guest console =====\n' >>"$saved_serial"
+        cat "$SERIAL" >>"$saved_serial"
         info "small guest console tail: $(tr -d '\r' <"$SERIAL" | grep -v '^$' | tail -15 | tr '\n' ' ' | tail -c 900)"
     fi
     if vm_destroy_or_refuse; then
@@ -19,44 +21,54 @@ rig_small_guest_leg() {
 }
 
 _rig_small_guest_boot() {
-    local img="$1" attempt vierr
-    for attempt in 1 2; do
-        cp "$img" "$DISK" || {
-            bad "could not copy the image for the 2 GiB rig guest"
-            return 1
-        }
-        qemu-img resize "$DISK" 40G >/dev/null 2>&1 || true
-        : >"$SERIAL" && chmod 600 "$SERIAL"
-        PITHEAD_KVM_MIN_AVAIL_MB=6144 kvm_preflight || return 1
-        vierr=$(virt-install --name "$VM" --memory 2048 --vcpus 1 --cpu host-passthrough \
-            --osinfo debian12 \
-            --boot uefi,firmware.feature0.name=secure-boot,firmware.feature0.enabled=no \
-            --import --disk "path=$DISK,format=raw,bus=virtio" \
-            --network network=default,model=virtio --graphics none \
-            --serial "file,path=$SERIAL" --noautoconsole 2>&1) || {
-            bad "virt-install could not define the 2 GiB, 1 vCPU rig guest: $(printf '%s' "$vierr" | tail -3 | tr '\n' ' ' | cut -c1-300)"
-            return 1
-        }
-        _wait_dhcp_ip 360 || {
-            bad "the 2 GiB guest never took a DHCP lease (domstate: $(virsh domstate "$VM" 2>&1 | tr '\n' ' ' | cut -c1-120))"
-            return 1
-        }
-        if _wait_ssh 600; then
-            return 0
-        fi
-        if [ "$attempt" -eq 1 ]; then
-            info "the 2 GiB guest booted but its SSH never came up ($(_ssh_unreachable_reason "$ip")) — rebuilding the guest once with a fresh address and network identity"
-            virsh destroy "$VM" >/dev/null 2>&1 || true
-            sleep 5
-        fi
-    done
-    bad "the 2 GiB guest booted but its SSH never came up ($(_ssh_unreachable_reason "$ip"))"
+    local img="$1" vierr
+    cp "$img" "$DISK" || {
+        bad "could not copy the image for the 2 GiB rig guest"
+        return 1
+    }
+    qemu-img resize "$DISK" 40G >/dev/null 2>&1 || true
+    : >"$SERIAL" && chmod 600 "$SERIAL"
+    PITHEAD_KVM_MIN_AVAIL_MB=6144 kvm_preflight || return 1
+    vierr=$(virt-install --name "$VM" --memory 2048 --vcpus 1 --cpu host-passthrough \
+        --osinfo debian12 \
+        --boot uefi,firmware.feature0.name=secure-boot,firmware.feature0.enabled=no \
+        --import --disk "path=$DISK,format=raw,bus=virtio" \
+        --network network=default,model=virtio --graphics none \
+        --serial "file,path=$SERIAL" --noautoconsole 2>&1) || {
+        bad "virt-install could not define the 2 GiB, 1 vCPU rig guest: $(printf '%s' "$vierr" | tail -3 | tr '\n' ' ' | cut -c1-300)"
+        return 1
+    }
+    _wait_dhcp_ip 360 || {
+        bad "the 2 GiB guest never took a DHCP lease (domstate: $(virsh domstate "$VM" 2>&1 | tr '\n' ' ' | cut -c1-120))"
+        return 1
+    }
+    _wait_ssh 600 || {
+        bad "the 2 GiB guest booted but its SSH never came up ($(_ssh_unreachable_reason "$ip"))"
+        return 1
+    }
+}
+
+_rig_small_guest_unit_line() {
+    local since="$1" want='rig role: the baked hugepage reservation is released' line
+    line=$(_ssh "journalctl -u pithead-hugepages -b --no-pager -o cat | grep -m1 '$want'" 2>/dev/null | tr -d '\r')
+    [ -n "$line" ] || line=$(tail -c "+$((since + 1))" "$SERIAL" | tr -d '\r' | grep -am1 "$want")
+    printf '%s' "$line"
+}
+
+_rig_small_guest_same_boot() {
+    local before="$1" now
+    now=$(_boot_id) || now=""
+    if [ -n "$before" ] && [ "$now" = "$before" ]; then
+        ok "#4010: the 2 GiB rig stayed on one boot through the whole mining measurement"
+        return 0
+    fi
+    bad "#4010: the 2 GiB rig did not stay on one boot while it mined (boot id ${before:-unreadable} before, ${now:-unreadable} after)"
     return 1
 }
 
 _rig_small_guest_run() {
     local img="$1" token="" tries=0 jar body scode sysfile pool after mounts unitlog
-    local mode rtok light hr cls summ bench="" bline="" hrsrc="sister feed" ptries=0 oom rtries=0 htries card="" ctries=0 arc=0 battempt=0
+    local mode rtok light hr cls summ bench="" bline="" hrsrc="sister feed" ptries=0 oom rtries=0 htries card="" ctries=0 arc=0 since=0 boot="" pages=139 avail=""
     local lightre='not enough memory for RandomX dataset\|switching to slow mode\|light mode'
     local SSH_TIMEOUT=180
     info "small-guest leg (#4010) — the rig role on a 2 GiB, 1 vCPU machine: it must mine, not over-reserve"
@@ -123,6 +135,7 @@ _rig_small_guest_run() {
     _ssh 'test ! -e /run/pithead-hugepages-degraded' &&
         ok "no degraded-RAM marker on the first boot once the rig role lands, before any reboot" ||
         bad "the rig role landed but the coordinator's degraded marker is still there before the reboot"
+    since=$(stat -c %s "$SERIAL")
     _reboot_wait reboot 600 || {
         bad "the 2 GiB rig guest never answered from a new boot after reboot (domstate: $(virsh domstate "$VM" 2>&1 | tr '\n' ' ' | cut -c1-120))"
         return 1
@@ -132,6 +145,7 @@ _rig_small_guest_run() {
         bad "the rebooted 2 GiB rig guest's SSH never came up ($(_ssh_unreachable_reason "$ip"))"
         return 1
     }
+    boot=$(_boot_id) || boot=""
     htries=0
     while [ "$(_ssh 'systemctl is-active pithead-hugepages' 2>/dev/null | tr -d '\r\n')" = "activating" ] &&
         [ "$htries" -lt 40 ]; do
@@ -143,11 +157,20 @@ _rig_small_guest_run() {
     [ "$sysfile" = "vm.nr_hugepages=3072" ] &&
         ok "the image still bakes the 3072-page default — the coordinator keeps its reservation" ||
         bad "the baked sysctl is not what the rootfs declares: '${sysfile:0:60}'"
+    [ "$(_ssh 'cat /run/sysctl.d/99-zz-pithead-small-ram.conf' | tr -d '\r\n')" = "vm.nr_hugepages=0" ] &&
+        ok "#4010: the small machine masks the baked reservation before systemd-sysctl applies it" ||
+        bad "#4010: no early mask for the baked reservation — systemd-sysctl takes nearly all of a 2 GiB machine until /data mounts"
+    [ "$(_ssh 'systemctl is-active dbus avahi-daemon' | tr -d '\r' | sort -u)" = "active" ] &&
+        ok "#4010: D-Bus and Avahi are up after the reboot — early boot had memory to start them" ||
+        bad "#4010: D-Bus or Avahi failed on the 2 GiB rig's boot: $(_ssh 'systemctl is-active dbus avahi-daemon' | tr '\r\n' '  ')"
     pool=$(_ssh 'cat /proc/sys/vm/nr_hugepages 2>/dev/null' | tr -d '\r\n ')
     case "$pool" in
     '' | *[!0-9]*) bad "#4010: the rig's hugepage pool could not be read" ;;
-    3072) bad "#4010: the rig's pool still holds the baked 3072 pages — the rig over-reserved instead of leaving the sizing to the miner" ;;
-    *) ok "hugepage pool on the 2 GiB rig at check time: $pool pages (this guest cannot hold 3072; the rig-role line and the marker rows carry the role fork)" ;;
+    *)
+        [ "$pool" -le "$pages" ] &&
+            ok "#4010: the 2 GiB rig's hugepage pool holds light mode and no more: $pool of at most $pages pages" ||
+            bad "#4010: the 2 GiB rig's hugepage pool is $pool pages, light mode needs at most $pages — the rest is taken from the OS"
+        ;;
     esac
     [ "$(_ssh 'systemctl is-active pithead-hugepages' | tr -d '\r\n')" = "active" ] &&
         ok "pithead-hugepages ran and stayed active on the rig" ||
@@ -167,8 +190,7 @@ _rig_small_guest_run() {
         ;;
     *) bad "the unit does not wait for /data, so machine-role can be unreadable when it runs: RequiresMountsFor=${mounts:-empty}" ;;
     esac
-    unitlog=$(_ssh "journalctl -u pithead-hugepages -b --no-pager -o cat | grep -m1 'rig role'" 2>/dev/null | tr -d '\r')
-    [ -n "$unitlog" ] || unitlog=$(tr -d '\r' <"$SERIAL" | grep -m1 'rig role')
+    unitlog=$(_rig_small_guest_unit_line "$since")
     if [ -n "$unitlog" ]; then
         ok "the unit says what it did for the rig role: $(printf '%s' "$unitlog" | cut -c1-140)"
     else
@@ -217,17 +239,12 @@ _rig_small_guest_run() {
     hrsrc="sister feed"
     if [ "$hr" = "0" ] || [ -z "$light" ]; then
         info "  a black-holed pool assigns no work, so the feed and any mode line stay silent — measuring the machine's own bench with the installed miner's RandomX settings"
+        avail=$(_ssh "awk '/^MemAvailable:/{print int(\$2 / 1024)}' /proc/meminfo" | tr -cd '0-9')
+        info "  memory left for the OS with the miner up: ${avail:-unreadable} MiB available"
         SSH_TIMEOUT=400
         bcmd='bx=$(readlink /proc/$(pgrep -x xmrig | head -1)/exe 2>/dev/null); [ -x "$bx" ] || bx=/data/rigforge/data/worker/xmrig/build/xmrig; timeout 100 systemctl stop xmrig; jq -c "{algo:\"randomx\",pools:[],randomx:(.randomx // {}),colors:false}" /data/rigforge/data/worker/xmrig/build/config.json >/tmp/pb4010.json; echo "bench-cfg $(cat /tmp/pb4010.json)"; echo "bench-bin $("$bx" --version 2>&1 | head -1)"; timeout 150 "$bx" -c /tmp/pb4010.json --bench=1M --print-time=10 </dev/null 2>&1 | cat >/tmp/pb4010.out; echo "bench-exit ${PIPESTATUS[0]}"; head -30 /tmp/pb4010.out; echo "bench-tail-follows"; tail -40 /tmp/pb4010.out'
-        battempt=1
-        while [ -z "$bench" ] && [ "$battempt" -le 2 ]; do
-            _wait_ssh 300
-            bench=$(_ssh "$bcmd")
-            if [ -z "$bench" ] && [ "$battempt" -lt 2 ]; then
-                info "  the bench ssh session returned nothing (ssh said: $(tr '\r\n' '  ' <"$SSH_ERR" | cut -c1-200)) — the guest may be mid-boot, waiting longer and retrying"
-            fi
-            battempt=$((battempt + 1))
-        done
+        bench=$(_ssh "$bcmd")
+        [ -n "$bench" ] || info "  the bench ssh session returned nothing (ssh said: $(tr '\r\n' '  ' <"$SSH_ERR" | cut -c1-200))"
         SSH_TIMEOUT=180
         bline=$(printf '%s' "$bench" | tr -d '\r' | sed -nE 's/.*speed 10s\/60s\/15m ([0-9.]+) .* ([kM]?H\/s).*/\1 \2/p' | tail -1)
         [ -n "$bline" ] || bline=$(printf '%s' "$bench" | tr -d '\r' | grep -oE '[0-9]+([.][0-9]+)? (H|kH|MH)/s' | tail -1)
@@ -246,6 +263,7 @@ _rig_small_guest_run() {
     [ "$cls" != "zero" ] &&
         ok "hashrate class recorded for a 2 GiB, 1 vCPU rig: $cls ($hr H/s, $hrsrc)" ||
         bad "neither the sister feed nor the machine's own bench produced a nonzero hashrate on the 2 GiB rig"
+    _rig_small_guest_same_boot "$boot"
     _rig_small_guest_fast_mode
     if [ "$cls" = "zero" ]; then
         info "  sister feed said: $(printf '%s' "$summ" | jq -c '{hashrate: (.hashrate // ."hash-rate"), tune: (.rigforge.tune // .tune // "?")}' 2>/dev/null | cut -c1-240)"
@@ -255,11 +273,6 @@ _rig_small_guest_run() {
 _rig_small_guest_fast_mode() {
     local SSH_TIMEOUT=400 cmd out
     cmd='bx=/data/rigforge/data/worker/xmrig/build/xmrig; timeout 100 systemctl stop xmrig; printf "{\"algo\":\"randomx\",\"pools\":[],\"randomx\":{\"mode\":\"fast\"},\"colors\":false}" >/tmp/pb4010-fast.json; timeout 150 "$bx" -c /tmp/pb4010-fast.json --bench=1M --print-time=10 </dev/null 2>&1 | cat >/tmp/pb4010-fast.out; echo "fast-exit ${PIPESTATUS[0]}"; grep -E "randomx|speed 10s" /tmp/pb4010-fast.out | tail -6; journalctl -k -b --no-pager -o cat | grep -im1 -E "out of memory|oom-kill"'
-    _wait_ssh 300
     out=$(_ssh "$cmd")
-    if [ -z "$out" ]; then
-        _wait_ssh 300
-        out=$(_ssh "$cmd")
-    fi
     info "  measurement, forced fast mode on this guest (exit 124 = still running at the 150 s cap): $(printf '%s' "$out" | tr '\r\n' '  ' | tail -c 900)"
 }

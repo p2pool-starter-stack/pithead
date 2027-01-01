@@ -317,10 +317,12 @@ the host's `/etc`.
   unreadable marker, a silent or late dashboard and the text of failure rows.
   `selftest-update-healthgate-leg.sh` feeds hostile guest text to leg 5's install reply and
   slot marker failure rows.
+  `selftest-rig-small-guest-leg.sh` checks that the 2 GiB rig leg accepts only the boot unit's own
+  line printed after the reboot, fails when the guest's boot id changes while it mines, and keeps the
+  guest's console with a failed row.
   `selftest-guest-read-bounds.sh` runs the shared boot id, lease and domain state reads against a
   `virsh` that never returns and answers that are not a boot id. Without leg F the phase ran
   about 143 minutes on the bench, so with it the phase passes the 150-minute default: submit `update` to bench-ci with `--timeout-minutes 240`.
-  `selftest-wait-ssh-lease-refresh.sh` checks that `_wait_ssh` adopts a changed DHCP lease while probing instead of aiming at a dead lease for the whole window, and still exhausts an unreachable guest.
 - **install** — first submit RigForge with a blank internal disk, acknowledge its card and boot
   from that disk alone. Poll for the same token in the installed rig and miner configurations,
   an active XMRig process, no coordinator configuration or containers, and a scrubbed seed on the target’s mounted FAT ESP.
@@ -674,7 +676,7 @@ the host's `/etc`.
   the DIY gate, which has never once driven the appliance runtime
   (podman through the docker shim, read-only root, `/data/pithead`, the control runner as a systemd
   unit) — against it: a non-destructive `--check`, then `--lifecycle --fault-injection --hardening
-  --auth-fail-closed` against the `remote-main-secure-tari` scenario. The first live remote-node
+  --auth-fail-closed --stratum-tls-repair` against the `remote-main-secure-tari` scenario. The first live remote-node
   coverage on either channel (#1446). Reuses the same reserved-node env vars as the `provision`
   phase's remote-node consumer row below; without them the phase records a counted `missing`
   skip (#2356) rather than a bare line, so a bench that cannot run it says so in the tally. Measured cost: about

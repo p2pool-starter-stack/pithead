@@ -74,3 +74,86 @@ printf '4000\n' >"$RH/nr-hugepages"
 har_role both "$RH/meminfo-8g"
 assert_eq "a coordinator grow never shrinks a larger pool (#4010)" "$(cat "$RH/nr-hugepages")" "4000"
 assert_eq "a larger pool still gets the reduced-tier cap recorded (#4010)" "$(sed -n 's/^pages=//p' "$RH/har-marker" 2>/dev/null)" "2048"
+
+marker_of_boot() {
+    hg_role_boot coordinator "$1" >/dev/null
+    cat "$RH/marker"
+}
+for RH_RAM in 4g 8g; do
+    rm -f "$RH/har-marker"
+    har_role pithead "$RH/meminfo-$RH_RAM"
+    assert_eq "accepting a coordinator on $RH_RAM records the boot unit's own words (#4010)" \
+        "$(cat "$RH/har-marker")" "$(marker_of_boot "$RH/meminfo-$RH_RAM")"
+done
+har_role pithead "$RH/meminfo-4g"
+assert_not_contains "a 4 GiB coordinator is never told mining can still run (#4010)" "$(cat "$RH/har-marker")" "so mining can still run"
+
+echo "== unit: a small machine masks the baked reservation before systemd-sysctl (#4010) =="
+hg_mask() {
+    rm -rf "$RH/sysctl.d"
+    PITHEAD_MEMINFO="$1" PITHEAD_SYSCTL_RUN_DIR="$RH/sysctl.d" bash "$ROOT/os/overlay/pithead-hugepages" --mask-baked-sysctl
+    cat "$RH/sysctl.d/99-zz-pithead-small-ram.conf" 2>/dev/null || echo absent
+}
+assert_eq "4 GiB masks the baked 3072 pages (#4010)" "$(hg_mask "$RH/meminfo-4g")" "vm.nr_hugepages=0"
+assert_eq "8 GiB keeps the baked reservation until the unit trims it (#4010)" "$(hg_mask "$RH/meminfo-8g")" "absent"
+assert_eq "16 GiB keeps the baked reservation (#4010)" "$(hg_mask "$RH/meminfo-16g")" "absent"
+hg_mask "$RH/meminfo-4g" >/dev/null
+RH_BAKED=$(grep -oE '/etc/sysctl\.d/[^ ]+hugepages\.conf' "$ROOT/os/rootfs/Dockerfile" | head -1)
+assert_eq "the mask sorts after the baked file, so its value wins (#4010)" \
+    "$(printf '%s\n' "$(ls "$RH/sysctl.d")" "${RH_BAKED##*/}" | LC_ALL=C sort | tail -1)" "99-zz-pithead-small-ram.conf"
+
+echo "== unit: the rig's pool is sized for the mode its RAM can hold (#4010) =="
+mkdir -p "$RH/rigforge" "$RH/bin"
+printf '#!/bin/sh\necho 2\n' >"$RH/bin/nproc"
+chmod +x "$RH/bin/nproc"
+printf '{"pool":"192.0.2.5:3333","worker":"shed-3"}' >"$RH/rig.json"
+rig_sizing() {
+    printf 'MemTotal:       %s kB\n' "$1" >"$RH/meminfo-rig"
+    PATH="$RH/bin:$PATH" PITHEAD_MEMINFO="$RH/meminfo-rig" PITHEAD_RIGFORGE_DIR="$RH/rigforge" \
+        run_sourced "$RH" render_rig_miner_config >/dev/null 2>&1
+    jq -r '.xmrig.randomx.mode + " " + (.hugepages_pool_ceiling_mb // "none" | tostring)' "$RH/rigforge/config.json"
+}
+assert_eq "2 GiB: auto, and the pool stops at light mode's 140 pages (#4010)" "$(rig_sizing 2013000)" "auto 280"
+assert_eq "2.5 GiB: XMRig's auto would pick fast and starve the OS, so light (#4010)" "$(rig_sizing 2500000)" "light 280"
+assert_eq "4 GiB: auto with the dataset pool uncapped (#4010)" "$(rig_sizing 4000000)" "auto none"
+assert_eq "more RAM at a later boot drops the cap (#4010)" "$(rig_sizing 16250000)" "auto none"
+
+echo "== unit: every wizard path that records a role re-decides the pool (#4010) =="
+WHP_STUBS='wizard_issue_file() { printf "%s/console.issue" "$PWD"; }; agetty() { [ "$1" = --reload ]; }
+container_engine() { echo true; }; export_build_provenance() { PITHEAD_REGISTRY=fixture; STACK_VERSION=dev; }
+stage_wizard_spool() { mkdir -p "$1"; echo fingerprint; }; load_baked_images() { :; }; preseed_token() { echo pit-fixture; }
+installer_mode_available() { return 1; }; boot_is_removable() { return 1; }; wizard_keep_requested() { return 1; }
+wizard_spool_has() { return 0; }; write_handoff_card() { cat >/dev/null; }; consume_preseed_restore() { return 2; }
+firstboot_consume_rig() { return 2; }; firstboot_consume_restore() { return 2; }; firstboot_consume_spool() { return 1; }
+remote_node_addresses_allowed() { :; }; preflight_remote_nodes() { :; }; bash() { :; }; sleep() { :; }
+wizard_prepare_miner_connection() { echo "{}"; }; reconcile_appliance_hostname() { :; }
+ensure_appliance_dashboard_password() { :; }; apply_appliance_defaults() { :; }
+setup() { pool_at_setup; }; setup_confirmed() { pool_at_setup; }; provision_rig_miner() { pool_at_setup; }
+pool_at_setup() { cat "$PITHEAD_NR_HUGEPAGES_FILE" >"$PWD/pool-at-setup"; }
+control_consume_provisioning_marker() { :; }; control_audit_provisioned() { :; }; scrub_staged_rig() { :; }'
+wizard_role_pool() {
+    local before="$1" seed="$2" stubs="$3" dir="$RH/wizard"
+    shift 3
+    rm -rf "$dir"
+    mkdir -p "$dir/preseed"
+    printf '%s\n' "$before" >"$dir/pool"
+    printf 'stale words\npages=9\n' >"$dir/marker"
+    (cd "$dir" && eval "$seed")
+    PITHEAD_APPLIANCE=1 PITHEAD_PRESEED_DIR="$dir/preseed" PITHEAD_MEMINFO="$RH/meminfo-8g" \
+        PITHEAD_NR_HUGEPAGES_FILE="$dir/pool" PITHEAD_HUGEPAGES_MARKER="$dir/marker" \
+        run_sourced "$dir" eval "$WHP_STUBS; $stubs; firstboot_wizard $*" >"$dir/log" 2>&1
+    printf '%s pool=%s %s' "$(cat "$dir/machine-role" 2>/dev/null)" "$(cat "$dir/pool-at-setup" 2>/dev/null)" \
+        "$(sed -n '/^pages=/p' "$dir/marker" 2>/dev/null)"
+}
+WHP_RIG='{"pool":"192.0.2.5:3333","worker":"shed-3","access_token":"dcfda835679ae98638633f189d9e5979"}'
+WHP_BOTH='{"local_miner":{"enabled":true}}'
+assert_eq "a staged rig releases the pool before its miner starts (#4010)" \
+    "$(wizard_role_pool 2048 "printf '%s' '$WHP_RIG' >preseed/pithead-rig.json" :)" "rig pool=0 "
+assert_eq "a rig submitted on the page releases the pool before its miner starts (#4010)" \
+    "$(wizard_role_pool 2048 : "firstboot_consume_rig() { printf '%s' '$WHP_RIG' >rig.json; }")" "rig pool=0 "
+assert_eq "a pending restore raises the pool and records the cap before setup (#4010)" \
+    "$(wizard_role_pool 0 "printf '%s' '$WHP_BOTH' >config.json" : --restore-pending)" "both pool=2048 pages=2048"
+assert_eq "a pre-seeded configuration raises the pool and records the cap before setup (#4010)" \
+    "$(wizard_role_pool 0 "printf '%s' '$WHP_BOTH' >config.json" :)" "both pool=2048 pages=2048"
+assert_eq "a coordinator submitted on the page raises the pool and records the cap before setup (#4010)" \
+    "$(wizard_role_pool 0 : "firstboot_consume_spool() { printf '%s' '$WHP_BOTH' >config.json; }")" "both pool=2048 pages=2048"

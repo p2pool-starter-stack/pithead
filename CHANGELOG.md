@@ -35,7 +35,11 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
-- The rig role reserves no hugepages at boot — it releases the baked 6 GB reservation and leaves the pool to RigForge — and a rig renders RandomX mode `auto`, so a machine too small for the dataset mines in the mode its RAM allows, with the pool sized for the machine it finds (#4010).
+- The rig role reserves no hugepages at boot: it releases the baked 6 GB reservation and leaves the
+  pool to RigForge. A rig renders RandomX mode `auto`; below 3 GB of RAM it mines in light mode with
+  the pool capped at what light mode needs, instead of a dataset-sized pool that left the system too
+  little memory. A machine below 7 GB, in any role, no longer takes the baked reservation in early
+  boot before releasing it (#4010).
 - The appliance's Podman events go to a file (`events_logger = "file"`) instead of the journal, so
   routine health-check events no longer fill it (#4884); the egress check no longer calls `sudo`
   when it already runs as root (#4886); and the miner-recovery guard re-reads the proxy through
