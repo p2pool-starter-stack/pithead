@@ -87,6 +87,19 @@
       "status": "started",
       "warnings": []
     },
+    "superseded": {
+      "age_seconds": "NORMALIZED",
+      "applied_at": "NORMALIZED",
+      "backup": null,
+      "change_id": "8888888888888888",
+      "changed_keys": [
+        "version"
+      ],
+      "reason": "superseded by 9999999999999999",
+      "source": "control",
+      "status": "superseded",
+      "warnings": []
+    },
     "throttled": {
       "age_seconds": "NORMALIZED",
       "applied_at": "NORMALIZED",
@@ -115,6 +128,7 @@
     "rejected",
     "rolled_back",
     "started",
+    "superseded",
     "throttled"
   ],
   "version": 1

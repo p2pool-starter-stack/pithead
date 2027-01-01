@@ -39,6 +39,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   failed block template update. Its log now warns when a miner that connects to it directly is not ready for Monero's
   next network upgrade; rigs behind the shipped xmrig-proxy are not checked.
 - xmrig-proxy moves from 6.26.0 to 6.27.0.
+- The appliance ships RigForge 1.20.0 with XMRig 6.27.0; before it was RigForge 1.19.0 with XMRig 6.26.0. A rig started from the appliance now has the update route of its control port, which a later Pithead release uses to update such rigs over the network (#4617).
 
 ### Fixed
 

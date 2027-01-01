@@ -125,14 +125,10 @@ RUN chmod +x /usr/local/bin/docker-compose /usr/local/bin/cosign \
 # age_seconds). A status neither arm names must stay non-terminal — it must never read as applied.
 # pithead-sync copies the tree to /data/rigforge every boot; `pithead local-miner` runs
 # its setup with RIGFORGE_APPLIANCE=1 when local_miner.enabled.
-#
-# The toolchain is RigForge's Debian dependency list, with one naming fix: trixie ships the
-# cpupower CLI as linux-cpupower (linux-tools-common is Ubuntu's name and does not exist here).
-# msr-tools gives doctor its rdmsr probe; gettext-base is envsubst, which renders the unit on
-# every boot and is the ONLY tool a prebuilt tree strictly needs. Unsupported RigForge tests and their extra tool dependencies are not baked.
+# The packages are RigForge's Debian list; trixie ships the cpupower CLI as linux-cpupower.
 COPY os/rootfs/fetch-archive.sh /usr/local/bin/fetch-archive
-ARG RIGFORGE_VERSION=v1.19.0
-ARG RIGFORGE_REF=04f8799955989120cf0a36121d3391cc5b5f5661
+ARG RIGFORGE_VERSION=v1.20.0
+ARG RIGFORGE_REF=105fac4a638064065142fa8834fabd72414826f9
 RUN sh /usr/local/bin/fetch-archive \
         "https://github.com/p2pool-starter-stack/rigforge/archive/${RIGFORGE_REF}.tar.gz" /tmp/rigforge.tar.gz \
     && mkdir -p /opt/rigforge \
