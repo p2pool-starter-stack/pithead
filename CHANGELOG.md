@@ -32,6 +32,10 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   its appliance bundle.
 - The appliance's Docker Compose moves to v5.8.1, still with containerd v2.4.4, and its Cosign to v3.1.7.
 - The Monero, P2Pool and xmrig-proxy images are rebuilt on the current Ubuntu 24.04 base with the fixed `dpkg` and `perl` packages, and the dashboard and appliance images on their current bases (#5068).
+- P2Pool moves from v4.18.1 to v4.19. It fixes a possible deadlock while merge mining Tari and another one after a
+  failed block template update. Its log now warns when a miner that connects to it directly is not ready for Monero's
+  next network upgrade; rigs behind the shipped xmrig-proxy are not checked.
+- xmrig-proxy moves from 6.26.0 to 6.27.0.
 
 ### Fixed
 
