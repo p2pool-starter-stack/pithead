@@ -69,7 +69,7 @@ assert_not_contains "rules that are readable already bring no warning when chmod
 chmod 0600 "$LG_RULES"
 : >"$LG_ORDER"
 lg_out=$(lg "chmod() { return 1; }; $LG_UP" 2>&1)
-assert_contains "unreadable socket proxy rules bring a warning with the command to run" "$lg_out" "sudo chmod a+r $LGD/build/socket-proxy/haproxy.cfg.template"
+assert_contains "unreadable socket proxy rules bring a warning with the command to run" "$lg_out" "sudo chmod a+r '$LGD/build/socket-proxy/haproxy.cfg.template'"
 assert_eq "unreadable socket proxy rules do not stop mining" "$(tail -n 1 "$LG_ORDER")" compose
 rm -f "$LG_RULES"
 lg_out=$(lg "$LG_UP" 2>&1)

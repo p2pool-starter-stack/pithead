@@ -79,7 +79,7 @@ compose_up() {
     is_source_checkout || build_args+=(--no-build)
     local proxy_rules=build/socket-proxy/haproxy.cfg.template
     chmod a+r "$proxy_rules" 2>/dev/null || [ ! -e "$proxy_rules" ] || [ -n "$(find -L "$proxy_rules" -perm -0004)" ] ||
-        warn "The dashboard cannot watch, start or stop containers: not every user can read $proxy_rules. Run: sudo chmod a+r $PWD/$proxy_rules"
+        warn "The dashboard may not be able to watch, start or stop containers: not every user can read $proxy_rules. Run: sudo chmod a+r '$PWD/$proxy_rules'"
     lan_guard_prepare_up || return 1
     local egress_rc=0 choice_marker selected_ips firewall_enabled choice_active=0
     choice_marker=$(tor_egress_choice_marker)
