@@ -272,8 +272,8 @@ stack_up() {
     if [ "${PITHEAD_HOLD_CHAIN:-0}" != 1 ] && [ "${PITHEAD_DEFER_LOCAL_MINER:-0}" != 1 ]; then
         provision_local_miner || true
     fi
-    if [ "${LAN_GUARD_FALLBACK:-0}" = 1 ]; then
-        log "Stack started, but requested LAN binding(s) ${LAN_GUARD_FALLBACK_BINDINGS:-} are held on 127.0.0.1."
+    if [ "$_up_rc" = 3 ]; then
+        log "Stack started, but requested LAN binding(s) $(lan_guard_published | paste -sd' ') are held on 127.0.0.1."
     else
         log "Stack started successfully!"
     fi
@@ -281,8 +281,7 @@ stack_up() {
     announce_dashboard_url
     print_first_run_epilogue
     mutation_lock_release
-    [ "${LAN_GUARD_FALLBACK:-0}" = 1 ] && return 3
-    return 0
+    return "$_up_rc"
 }
 
 print_first_run_epilogue() {

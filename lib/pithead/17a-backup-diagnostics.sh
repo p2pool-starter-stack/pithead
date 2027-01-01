@@ -56,7 +56,7 @@ PY
 }
 
 backup_restart_stack() {
-    backup_stack_up && return 0
+    { backup_stack_up || [ "$?" -eq 3 ]; } && return 0
     backup_diagnose_tor
     backup_recover_tor_state
     if is_appliance; then
@@ -68,7 +68,7 @@ backup_restart_stack() {
         return 1
     fi
     warn "The stack did not restart after the backup — retrying the normal startup path once."
-    backup_stack_up && return 0
+    { backup_stack_up || [ "$?" -eq 3 ]; } && return 0
     backup_diagnose_tor
     warn "The stack failed to restart after two attempts."
     return 1

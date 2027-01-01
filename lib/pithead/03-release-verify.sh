@@ -235,7 +235,7 @@ restore_previous_stack() {
         bring_back+='; docker stop tari-wallet'
     fi
     log "Restoring the previous stack from $prev (current -> still points there)."
-    (cd -- "$prev" && env -u STACK_VERSION -u PITHEAD_VERSION -u PITHEAD_GIT_COMMIT -u PITHEAD_GIT_BRANCH -u MONERO_RESTART -u TARI_RESTART PITHEAD_PULL=never ./pithead up) ||
+    (cd -- "$prev" && env -u STACK_VERSION -u PITHEAD_VERSION -u PITHEAD_GIT_COMMIT -u PITHEAD_GIT_BRANCH -u MONERO_RESTART -u TARI_RESTART PITHEAD_PULL=never ./pithead up) || [ "$?" -eq 3 ] ||
         warn "Could not restart the previous stack — run 'cd $prev && $bring_back' to bring it back, or fix the new release and run ./pithead upgrade in $PWD."
     [ "$wallet_changed" = 1 ] || return 0
     docker stop tari-wallet >/dev/null 2>&1 || true
@@ -297,19 +297,14 @@ stack_upgrade() {
     parse_and_validate_config
     load_preserved_state
     ensure_directories
-    resolve_dashboard_host # non-interactive; sets HOST_IP for the render
-    # render_env writes DEPLOYMENT_COMPLETED=${DEPLOYMENT_COMPLETED:-false}; load_preserved_state
-    # doesn't carry it, so re-assert it here (as apply does) — otherwise every upgrade rewrites the
-    # flag to false and the next require_deployed command (up/apply/upgrade) errors "run setup". We
-    # only reach here past require_deployed, so the stack IS deployed and the flag must stay true.
+    resolve_dashboard_host
     DEPLOYMENT_COMPLETED=true
     render_env "$PITHEAD_ENV_STAGE"
+    local tor_moved=0
+    [ "$(env_get_file "$ENV_FILE" TOR_DATA_DIR)" = "$(env_get_file "$PITHEAD_ENV_STAGE" TOR_DATA_DIR)" ] || tor_moved=1
     mv "$PITHEAD_ENV_STAGE" "$ENV_FILE"
-    # #2636: a Tari major that migrates chain data needs room for the old database again. Refuse
-    # on the freshly rendered .env and before provision_node_onions, whose onion step can start tor:
-    # nothing is started or recreated first, so the migrating node never starts on a full volume.
     tari_upgrade_space_precheck
-    provision_node_onions # #103: as in apply — a node switched to local needs its onion first
+    provision_node_onions "$tor_moved"
     inject_service_configs
     generate_caddyfile
     provision_ssh_access

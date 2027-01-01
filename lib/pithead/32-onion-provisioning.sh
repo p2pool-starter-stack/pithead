@@ -16,9 +16,10 @@ wait_for_onion() {
 
 provision_tor() {
     log "Initializing Tor service to generate onion addresses..."
-    # Client-auth keys must be in place before tor starts, since it reads authorized_clients then (#343).
     provision_onion_client_auth
-    compose_up --pull "$(resolve_pull_policy)" -d tor
+    local _tor_rc=0
+    compose_up --pull "$(resolve_pull_policy)" -d tor || _tor_rc=$?
+    [ "$_tor_rc" = 0 ] || [ "$_tor_rc" = 3 ] || return "$_tor_rc"
     log "Waiting for Tor hidden services to be generated..."
     P2POOL_ONION=$(wait_for_onion p2pool) ||
         error "Timed out waiting for the P2Pool Tor hidden-service hostname."
@@ -49,30 +50,40 @@ retained_node_onion() {
 }
 
 provision_node_onions() {
-    local want_monero=false want_tari=false changed=false retained
-    if [ "${MONERO_MODE:-}" == "local" ] && ! onion_missing "${MONERO_ONION:-}"; then
-        if retained=$(retained_node_onion monero) && [ "$MONERO_ONION" != "$retained" ]; then
-            MONERO_ONION="$retained"
-            changed=true
+    local tor_moved="${1:-0}" want_p2pool=false want_monero=false want_tari=false changed=false retained
+    if [ "$tor_moved" -eq 1 ]; then
+        P2POOL_ONION=placeholder MONERO_ONION=placeholder TARI_ONION=placeholder DASHBOARD_ONION=placeholder
+        want_p2pool=true
+    else
+        if [ "${MONERO_MODE:-}" == "local" ] && ! onion_missing "${MONERO_ONION:-}"; then
+            if retained=$(retained_node_onion monero) && [ "$MONERO_ONION" != "$retained" ]; then
+                MONERO_ONION="$retained"
+                changed=true
+            fi
         fi
-    fi
-    if [ "${TARI_MODE:-}" == "local" ] && ! onion_missing "${TARI_ONION:-}"; then
-        if retained=$(retained_node_onion tari) && [ "$TARI_ONION" != "$retained" ]; then
-            TARI_ONION="$retained"
-            changed=true
+        if [ "${TARI_MODE:-}" == "local" ] && ! onion_missing "${TARI_ONION:-}"; then
+            if retained=$(retained_node_onion tari) && [ "$TARI_ONION" != "$retained" ]; then
+                TARI_ONION="$retained"
+                changed=true
+            fi
         fi
     fi
     if [ "${MONERO_MODE:-}" == "local" ] && onion_missing "${MONERO_ONION:-}"; then want_monero=true; fi
     if [ "${TARI_MODE:-}" == "local" ] && onion_missing "${TARI_ONION:-}"; then want_tari=true; fi
-    if [ "$want_monero" != "true" ] && [ "$want_tari" != "true" ]; then
+    if [ "$want_p2pool" != "true" ] && [ "$want_monero" != "true" ] && [ "$want_tari" != "true" ]; then
         [ "$changed" == "false" ] || render_env
         return 0
     fi
 
-    log "Publishing the Tor hidden service for the node that just became local..."
+    log "Publishing the Tor hidden services whose onion addresses are not provisioned..."
+    provision_onion_client_auth
     local _tor_rc=0
     compose_up -d tor || _tor_rc=$?
     [ "$_tor_rc" = 0 ] || [ "$_tor_rc" = 3 ] || return "$_tor_rc"
+    if [ "$want_p2pool" == "true" ]; then
+        P2POOL_ONION=$(wait_for_onion p2pool) ||
+            error "Timed out waiting for the P2Pool Tor hidden-service hostname."
+    fi
     if [ "$want_monero" == "true" ]; then
         MONERO_ONION=$(wait_for_onion monero) ||
             error "Timed out waiting for the Monero Tor hidden-service hostname."
@@ -81,11 +92,9 @@ provision_node_onions() {
         TARI_ONION=$(wait_for_onion tari) ||
             error "Timed out waiting for the Tari Tor hidden-service hostname."
     fi
-    render_env # commit the new address before the node container is (re)created against it
+    render_env
 }
 
-# An onion address that was never provisioned: empty, or the placeholder render_env writes until
-# the real hostname is captured.
 onion_missing() {
     [ -z "${1:-}" ] || [ "${1:-}" == "placeholder" ]
 }
@@ -359,13 +368,12 @@ rotate_secrets() {
     local apply_marker="${ENV_FILE}.apply-incomplete"
     : >"$apply_marker"
     log "Recreating the containers that consume the rotated secrets..."
-    # `up` recreates exactly the services whose env/args changed (monerod, p2pool, xmrig-proxy,
-    # dashboard). Never `compose restart` here: restart reuses the OLD container args, so p2pool
-    # would keep dialing monerod with the retired --rpc-login.
-    if ! compose_up_checked -d; then
+    local _rotate_rc=0
+    compose_up_checked -d || _rotate_rc=$?
+    if [ "$_rotate_rc" != 0 ] && [ "$_rotate_rc" != 3 ]; then
         warn "Secrets were rotated in config.json/.env but the containers were NOT recreated ('docker compose up' failed)."
         warn "Fix the cause above, then run '$0 apply' to retry the recreate — or restore the pre-rotation copies (${CONFIG_FILE}.bak-${stamp}, ${ENV_FILE}.bak-${stamp}) and run '$0 apply'."
-        exit 1 # leave $apply_marker so the retry re-attempts the recreate
+        exit 1
     fi
     rm -f "$apply_marker"
 

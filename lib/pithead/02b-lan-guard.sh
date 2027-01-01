@@ -269,10 +269,8 @@ apply_lan_guard() { # [port]...: explicit ports include stale container publishe
     fi
     if [ "$rc" = 0 ]; then
         lan_guard_enforced "${ports[@]}" || rc=$?
-        # 4 before the first network exists: Docker adds the FORWARD jump when compose creates it.
         if [ "$rc" = 4 ]; then
             LAN_GUARD_STAGED=1
-            LAN_GUARD_FALLBACK=1
             rc=0
         fi
     fi
@@ -281,7 +279,6 @@ apply_lan_guard() { # [port]...: explicit ports include stale container publishe
     [ "$rc" = 0 ] && [ "$LAN_GUARD_STAGED" = 0 ] && ! lan_guard_mark 2>/dev/null && rc=7
     if [ "$rc" = 0 ]; then
         if [ "$LAN_GUARD_STAGED" = 1 ]; then
-            LAN_GUARD_FALLBACK_BINDINGS="${published% }"
             lan_guard_stop_published || return 1
             lan_guard_unmark || {
                 warn "lan-guard:marker-kept — could not delete $LAN_GUARD_MARKER."

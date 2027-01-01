@@ -91,7 +91,7 @@ optimize_kernel() {
 prompt_start_stack() {
     read -r -p "Start Pithead now? (Y/n): " START_NOW || true
     if [[ ! "$START_NOW" =~ ^[Nn] ]]; then
-        stack_up
+        stack_up || [ "$?" -eq 3 ]
     else
         echo "You can start the stack later with: $0 up"
     fi
