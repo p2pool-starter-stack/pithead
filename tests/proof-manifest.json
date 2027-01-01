@@ -2454,6 +2454,7 @@
             "tests/os/preview-endpoint.sh",
             "tests/os/provision-browser-submit.sh",
             "tests/os/reset-config-probe.sh",
+            "tests/os/rig-small-guest-leg.sh",
             "tests/os/rig-update-channel-check.sh",
             "tests/os/rigmedia-fallback-leg.sh",
             "tests/os/rigmedia-refusal-leg.sh",
