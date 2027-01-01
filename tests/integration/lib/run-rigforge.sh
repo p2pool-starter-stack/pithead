@@ -168,17 +168,14 @@ run_subnet_scenario() {
     if ! pithead apply -y >"$OUT_DIR/subnet.apply.log" 2>&1; then
         it_fail "apply on the moved subnet succeeded" "see $OUT_DIR/subnet.apply.log"
     fi
-    wait_status_ok 300 || true
-    wait_monero_synced 120 || true
-    [ "$SKIP_MINING_ASSERTS" = "1" ] || wait_miner_running 180 || true
-    [ "$SKIP_MINING_ASSERTS" = "1" ] || wait_hashes_flowing 300 || true
-    # The down/up restarted Tari too, so — like the per-scenario deploy path — let it close its
-    # post-restart offline gap before assert_running_state's sync check, or we catch it mid-"loading".
+    wait_status_ok 300 || capture_sync_timeout_diagnostics subnet "status ok"
+    wait_monero_synced 120 || capture_sync_timeout_diagnostics subnet "monero synced"
+    [ "$SKIP_MINING_ASSERTS" = "1" ] || wait_miner_running 180 || capture_sync_timeout_diagnostics subnet "miner running"
+    [ "$SKIP_MINING_ASSERTS" = "1" ] || wait_hashes_flowing 300 || capture_sync_timeout_diagnostics subnet "hashes flowing"
     if [ "$(jq_get "$config" '.dashboard.tari_required')" = "true" ]; then
-        wait_tari_synced 300 || true
+        wait_tari_synced 300 || capture_sync_timeout_diagnostics subnet "tari synced"
     fi
 
-    # Subnet-specific live checks + the standard running-state battery on the moved subnet.
     assert_subnet_live "$config"
     assert_running_state "subnet" "$config"
 
