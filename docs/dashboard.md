@@ -814,10 +814,10 @@ and the body `{"worker": "<name>", "confirm": "APPLY"}`. It answers with the out
 The host then:
 
 1. Refuses, and changes nothing, if an update is running on the rig, if the rig answers without
-   saying whether one is (a rate limit or a server error), or if the name has more than one
-   `workers.list[]` entry. A rig that cannot be reached cannot be checked: it is not sent the
-   release call, and an upgrade this Pithead queued in the last 30 minutes still refuses the
-   removal. An OS update the rig accepted but has not started is not visible to this check.
+   saying whether one is (a rate limit or a server error other than `503`, which RigForge answers
+   while it has no recorded change), or if the name has more than one `workers.list[]` entry. A rig
+   that cannot be reached, or an entry that cannot be dialled, cannot be checked: no release call
+   is sent, and an upgrade this Pithead queued in the last 30 minutes still refuses the removal. An OS update the rig accepted but has not started is not visible to this check.
 2. Records `log pull: not available`. No RigForge release serves its logs yet.
 3. Calls the rig's `POST /release`, which mints a new token and turns remote control off on the
    rig.
@@ -837,8 +837,8 @@ audit log and retry.
 | `unconfirmed` | The rig accepted the call, but nothing showed the old token being rejected in time. |
 | `refused` | The rig rejected the token. A named `ACCESS_TOKENS` entry cannot release a rig. |
 | `failed` | The rig answered with an error or reported the release as failed. |
-| `unreachable` | The rig did not answer. |
-| `not-attempted` | The entry had no usable host and token. |
+| `unreachable` | The rig did not answer, or its hostname did not resolve. |
+| `not-attempted` | The entry had no usable host and token. An address on the Pithead machine itself is not usable. |
 
 **Unless `release` is `released`, treat the old token as valid until you re-key the rig.** That
 includes a rig that was offline when you removed it. To re-key it, set a new `ACCESS_TOKEN` in the
@@ -849,6 +849,7 @@ RigForge's config from its own `rig.json`
 
 The [audit log](#access-log-and-recent-config-changes) gets one entry for each outcome:
 `remove-log-pull`, `remove-release` and `remove-forget`, then `worker-remove` with the final status.
+Each names the rig.
 A removed rig that still mines to this Pithead keeps its row in the Workers table, as a rig with no
 entry.
 
