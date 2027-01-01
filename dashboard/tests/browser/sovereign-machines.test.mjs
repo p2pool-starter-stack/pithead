@@ -87,7 +87,7 @@ for (const theme of ["light", "dark"]) {
     await dialog.getByText("Advanced", { exact: true }).click();
     await expect(dialog.getByRole("button", { name: "Apply to rig" })).toBeVisible();
     ui.state.workers = [
-      { name: "aaa-new", status: "online", h60: 5000, adopted: true },
+      { name: "aaa-new", status: "online", rate_1m: 5000, rate_10m: 5000, adopted: true },
       ...ui.state.workers,
     ];
     await page.clock.fastForward(30000);
@@ -110,8 +110,8 @@ test("a destination link opens that rig's inspector and an unknown name lists no
   ui.state.control_enabled = true;
   ui.state.os_update = null;
   ui.state.workers = [
-    { name: "rig-a", status: "online", h60: 1000, adopted: true },
-    { name: "rig-b", status: "offline", h60: null },
+    { name: "rig-a", status: "online", rate_1m: 1000, rate_10m: 1000, adopted: true },
+    { name: "rig-b", status: "offline", rate_1m: null, rate_10m: null },
   ];
   ui.responses.set(
     "/api/worker?name=rig-a&range=24h",

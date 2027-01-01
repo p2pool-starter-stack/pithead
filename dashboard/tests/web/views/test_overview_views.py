@@ -151,3 +151,25 @@ def test_24h_hashrate_needs_recent_valid_timestamped_readings():
         build_overview({}, metrics, None, [{"timestamp": time.time(), "v": 0}])["hashrate_24h"]
         == "120.00 H/s"
     )
+
+
+def _rig(state="mining_here", **rates):
+    return {"status": "online", "mining": {"state": state, "pool": None}, **rates}
+
+
+@pytest.mark.parametrize(
+    "workers,expected",
+    [
+        ([_rig(h60=2000.0, h15=0)], "2.00 kH/s"),
+        ([_rig(h60=0, h15=0, telemetry_h60=3000.0)], "3.00 kH/s"),
+        ([_rig(h60=0, h15=1000.0, telemetry_h60=3000.0)], "1.00 kH/s"),
+        ([_rig(h60=1000.0), _rig("on_backup", h60=9000.0, h15=9000.0)], "1.00 kH/s"),
+        ([_rig("not_connected", h15=9000.0)], "0.00 H/s"),
+        ([_rig(h60=0, h15=0, telemetry_h60=0)], "0.00 H/s"),
+        ([_rig("unknown", h60=0, h15=0, telemetry_h60=3000.0)], None),
+    ],
+)
+def test_live_total_sums_one_merged_rate_per_rig(workers, expected):
+    assert (
+        build({"timestamp": 1, "total_live_h15": 0, "workers": workers})["hashrate_now"] == expected
+    )

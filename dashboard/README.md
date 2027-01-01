@@ -61,7 +61,11 @@ The server is a data API; the browser renders the UI. There is no server-side te
   Alive" (`proxy_workers`), the total hashrate, the per-window totals and the "Mining paused
   here" header's backup-rig count use these verdicts: each counts only online rows that are not
   `on_backup` or `not_connected`. The rig's own hashrate is the `telemetry_h10`, `telemetry_h60`
-  and `telemetry_h15` fields (H/s, `null` when not probed). The 10-minute total
+  and `telemetry_h15` fields (H/s, `null` when not probed). The Sovereign preview reads `rate_1m` and `rate_10m` (H/s, `null` for no reading,
+  offline or mining elsewhere): 1m is the rig's 60 s rate when the verdict is `mining_here` and it is
+  above 0, else the proxy 1m when above 0, else 0 only if the rig reports 0; 10m is the proxy 10m
+  when above 0, else `rate_1m`. Its Overview live total (`overview.hashrate_now`) is the sum of
+  `rate_10m`, not the header total below. The 10-minute total
   (`total_live_h15`, the proxy's 10-minute rate, else its 1-minute rate) uses only stratum-side
   figures; the `h15` and "15m" names are historical and mean 10 minutes. It feeds history, the
   XvB controller and tier, the low-hashrate and degradation checks, Telegram ("10m avg") and

@@ -25,6 +25,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Changed
 
+- The lean preview's Machines list shows each rig's 1-minute and 10-minute rate from the best source, and a rig mining on another pool is not counted as mining there or in the Overview total (#4594).
 - Bump the Tari node and wallet to v6.3.0-mainnet, digest-pinned, and move the vendored gRPC schema
   to the v6.3.0 tag (`c0055e8`). The wallet now shuts down on SIGTERM, and its stop timeout rises
   from 10 to 60 seconds (#2919, tari#8063); a wallet that does not exit makes a stop, restart,
