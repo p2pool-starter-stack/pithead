@@ -202,9 +202,7 @@ main() {
     elif [ "$CHECK_ONLY" = "1" ]; then
         lock_suite="run.sh --check" lock_shared="shared"
     fi
-    if [ -n "${RIG_LOCK_PARENT_ACTOR:-}" ] || [ -n "${RIG_LOCK_PARENT_NONCE:-}" ]; then
-        rig_lock_parent_use || exit 1
-    elif [ "$IT_MODE" = "local" ]; then
+    if [ "$IT_MODE" = "local" ]; then
         rig_lock pithead "$lock_suite" "$lock_shared"
     else
         rig_lock_remote pithead "$lock_suite" "$lock_shared" "$IT_SSH_DEST" "${IT_SSH_OPTS[@]}"

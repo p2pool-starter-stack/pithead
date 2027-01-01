@@ -62,8 +62,6 @@ drive_restore() { # <is-source-checkout: yes|no> -> the `cd RESTORE_DIR && ...` 
         warn() { :; }
         ok() { :; }
         drain_harness_or_refuse() { :; }
-        parent_lock_checkpoint() { :; }
-        parent_lock_miner_restore() { :; }
         control_units_verdict() { echo on-target; }
         wait_synced() {
             echo "sync:$1:$2" >>"${ALL_LOG:-/dev/null}"

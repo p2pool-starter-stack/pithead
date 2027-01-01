@@ -92,7 +92,7 @@ drive_restore_rc() {
         E2E_DIR=/srv/code/pithead-e2e BENCH_HOST=bench SAFETY_ARCHIVE=""
         RESTORE_PROOF_FAILED=0 CONTROL_PROOF_FAILED=0 CONTROL_VERDICT_BEFORE="" BASELINE_IMAGES=""
         log() { :; }; step() { :; }; warn() { :; }; ok() { :; }
-        drain_harness_or_refuse() { :; }; parent_lock_checkpoint() { :; }; parent_lock_miner_restore() { :; }
+        drain_harness_or_refuse() { :; };
         control_units_verdict() { echo on-target; }
         wallet_fixture_restore() { :; }; wallet_fixture_verify() { :; }; chain_restore_prepare() { :; }
         recreate_test_checkout_containers() { :; }

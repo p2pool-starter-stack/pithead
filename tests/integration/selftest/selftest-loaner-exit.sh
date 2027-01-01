@@ -56,8 +56,6 @@ printf '%s\n' "$RIG_LOCK_SSH_PID" >"$TEST_WORK/child.pid"
 sleep 300 &
 printf '%s\n' "$!" >"$TEST_WORK/writer.pid"
 RESTORE_DIR="$TEST_WORK" SAFETY_ARCHIVE='' MINER_CFG_BACKUP='' RESTORED=0
-parent_lock_checkpoint() { return 0; }
-parent_lock_miner_restore() { return 0; }
 drain_harness_or_refuse() { [ "$TEST_OUTCOME" != restore-failure ] || exit 7; }
 wallet_fixture_restore() { return 0; }
 wallet_fixture_verify() { return 0; }
