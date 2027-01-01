@@ -95,6 +95,7 @@ uninstall)
     [ "$FAKE_CASE" != removes-unrelated ] || rm -f .unrelated-volume
     ;;
 setup)
+    [ "$FAKE_CASE" != setup-fails ] || { printf 'setup detail %s\n' {1..20}; printf 'PROXY_AUTH_TOKEN=leak\n' >&2; exit 1; }
     # The real setup refuses a deployed .env; the harness must hand back its secrets without the flag.
     ! grep -q '^DEPLOYMENT_COMPLETED=' .env && grep -q '^PROXY_AUTH_TOKEN=tok$' .env || exit 1
     cp .env.fixture .env
@@ -135,7 +136,7 @@ drive() { # <case> -> round-trip-rc|failures
         rr_web_ports_owned_by_dashboard() {
             [ "$1" = "setup after uninstall" ] || return 1
             touch "$B/web-checked"
-            [ "$FAKE_CASE" != web-fails ] || {
+            [[ "$FAKE_CASE" != @(web-fails|setup-fails) ]] || {
                 it_fail "web ownership" "injected fault"
                 return 1
             }
@@ -151,6 +152,15 @@ drive() { # <case> -> round-trip-rc|failures
                 ! LC_ALL=C grep -q '[[:cntrl:]]' "$B/run.log" &&
                 ! grep -q '^forged row' "$B/run.log" ||
                 it_fail "Compose failure detail survives in the bounded row" "missing error"
+        fi
+        if [ "$1" = setup-fails ]; then
+            sed -n '/setup after uninstall succeeded/,/web ownership/p' "$B/run.log" | grep -q 'PROXY_AUTH_TOKEN=<redacted>' &&
+                grep -q 'setup detail 20$' "$B/run.log" &&
+                ! grep -q 'setup detail 6$\|PROXY_AUTH_TOKEN=leak' "$B/run.log" ||
+                it_fail "a failed setup shows its last output" "missing or unbounded"
+        fi
+        if [ "$1" = clean ] && grep -q '^        ' "$B/run.log"; then
+            it_fail "a successful setup prints none of its output" "indented output"
         fi
         if [ "$1" = no-wallet-seed-long ]; then
             detail="$(grep 'compose up --no-start failed:' "$B/run.log")"
@@ -177,6 +187,7 @@ drive() { # <case> -> round-trip-rc|failures
 }
 
 assert_eq "setup refuses a failed web ownership check" "$(drive web-fails)" "1|1"
+assert_eq "a failed setup fails its row and the web check, and shows why" "$(drive setup-fails)" "1|2"
 assert_eq "a clean uninstall and setup pass every row" "$(drive clean)" "0|0"
 assert_eq "remote Tari mode skips wallet creation and still completes uninstall" "$(drive remote-tari)" "0|0"
 assert_eq "a preexisting owned wallet volume is reset, then Compose creates it" "$(drive owned-preexisting)" "0|0"

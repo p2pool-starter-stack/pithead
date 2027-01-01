@@ -334,8 +334,8 @@ run_uninstall_round_trip() {
     out="$(rx "PITHEAD_PULL=missing $IT_PITHEAD setup --skip-deps --skip-optimize" 2>&1)"
     rc=$?
     assert_rc "setup after uninstall succeeded" "$rc" "0"
-    rr_web_ports_owned_by_dashboard "setup after uninstall" || return 1
     [ "$rc" -eq 0 ] || printf '%s\n' "$out" | tail -n 15 | redact | sed 's/^/        /'
+    rr_web_ports_owned_by_dashboard "setup after uninstall" || return 1
     if wait_status_ok 600; then
         it_pass "status OK after setup-after-uninstall"
     else
