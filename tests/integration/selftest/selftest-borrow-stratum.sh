@@ -312,7 +312,7 @@ assert_eq "the gate harness sees every later phase run on a verified baseline" \
     "$(drive_gate 0 | sort | uniq -c | awk '{print $2, ($1 > 14 ? "all" : $1)}')" "ran all"
 assert_eq "an unverified baseline runs no later phase and reports each one as skipped" \
     "$(drive_gate 1 | sort | tr '\n' ' ')" \
-    "skip:alert-egress skip:auth-fail-closed skip:failover-view skip:fault-injection skip:hardening skip:lifecycle skip:mergemine-localnet skip:mergemine-submit skip:monero-stranded skip:reset-dashboard skip:rigforge skip:rigforge-control skip:rotate-onion skip:rotate-secrets skip:subnet skip:svc-restart skip:tari-stranded skip:xvb-routing "
+    "skip:alert-egress skip:auth-fail-closed skip:failover-view skip:fault-injection skip:hardening skip:lifecycle skip:mergemine-localnet skip:mergemine-submit skip:monero-stranded skip:reset-dashboard skip:rigforge skip:rigforge-control skip:rotate-onion skip:rotate-secrets skip:stratum-tls-repair skip:subnet skip:svc-restart skip:tari-stranded skip:xvb-routing "
 
 echo "selftest-borrow-stratum: $IT_PASS passed, $IT_FAIL failed"
 [ "$IT_FAIL" -eq 0 ] || exit 1

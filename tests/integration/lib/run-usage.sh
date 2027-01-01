@@ -120,6 +120,9 @@ MATRIX:
                          running-state battery. DESTRUCTIVE-then-restored (down/up back to baseline).
   --keep                 do NOT restore the original config.json at the end (leaves the box
                          on the last scenario — useful for debugging)
+  --stratum-tls-repair   turn stratum TLS on, remove key.pem and restart xmrig-proxy, then assert apply
+                         creates a new pair and restarts the proxy onto it. Skipped when a pair already
+                         exists. DESTRUCTIVE-then-restored.
 
 OUTPUT:
   --out <dir>            where to write artifacts (default: tests/integration/results)

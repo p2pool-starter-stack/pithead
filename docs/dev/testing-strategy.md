@@ -53,8 +53,8 @@ and site-list assertions with each implementation. Docker bridge detection uses 
 hexadecimal suffix and an exact length check, without awk interval expressions;
 LAN bridges such as `br0` and `br-lan` remain eligible addresses.
 
-The lifecycle uninstall round trip starts with an active-exited egress boot service and a
-failed LAN-check service. A host provisioned loopback-only has no LAN pair, so the round
+On a DIY host the lifecycle uninstall round trip starts with an active-exited egress boot
+service and a failed LAN-check service. A host provisioned loopback-only has no LAN pair, so the round
 trip installs a checkout-owned LAN-check fixture; a pair another checkout owns is left
 untouched and must survive uninstall. The arming row names whether the LAN guard is installed,
 because its ordering on `pithead-egress.service` makes systemd list that unit after its file is
@@ -62,7 +62,10 @@ gone. The round trip independently polls the manager inventory after uninstall a
 retained owned records or an unreadable inventory. The systemd removal unit suite covers scoped
 cleanup, command failures, units unloaded between stop and reset, the line an installed LAN guard
 holds, half-installed pairs, an in-flight LAN check, a control request that outlives its drain, a
-retry after a failed removal and foreign-checkout ownership.
+retry after a failed removal and foreign-checkout ownership. The appliance installs no firewall
+boot unit, so there the arming row is skipped by design and the check after uninstall ignores
+entries that systemd reports as `not-found inactive dead`; a loaded, active or failed record
+still fails.
 
 The root `pithead` tested at tiers 1–4 is generated and git-ignored. Each Make test entry point
 that reads it depends on the `pithead` build target, while the live E2E provisioner builds it after
@@ -572,6 +575,7 @@ than inventing an appliance-side vocabulary next to it.
 | Egress-firewall opt-out actually opens clearnet | ✓ (matrix scenario) | ✗ by-design (a scratch guest has no clearnet exposure surface to observe safely) |
 | XvB over Tor, XvB routing | ✓ | ✗ — the `stack` phase drove `--xvb-routing-smoke` once (job 510): the baseline rows and the P2Pool route passed, then the Tor-isolation probe failed and reported only its own static guess, because the probe discards every byte of its output. Not run from the phase until that is readable: #2444. The phase's short XvB leg (`tests/os/appliance-xvb-short-leg.sh`) separately proves the config switch and the Tor-routed XvB proxy route. |
 | Shares / hashes flowing end to end | ✓ | ✓ workers online and stratum hashes advancing on the `stack` phase's remote-node guest (#2062); ✓ an ACCEPTED share, from both the coordinator's own built-in miner and a second, rig-role guest pointed at it, on the `rig` phase's own share leg (#2063 — the two-guest proof this table used to carry as a `✗`). Still `missing` on a local-node guest, which never clears the sync gate |
+| Stratum TLS key pair: `apply` creates a new pair and restarts a running proxy onto it | ✗ `missing`: neither e2e mode passes `--stratum-tls-repair`; `e2e.sh --harness-arg --stratum-tls-repair` runs it | ✓ the `stack` phase's remote-node guest (#261) |
 | xmrig-proxy `/1/workers` against the dashboard's 1 MiB read cap (#1360) | ✗ | ✓ the `stack` phase's last leg reads it through the dashboard's own bounded helper in the dashboard container for three loads and records body bytes, worker count, bytes per worker and the cap: the real local miner (at least 1 worker, under the cap), 1,000 synthetic stratum logins with distinct 64-character rig ids (at most 256 KiB), and oversized 6,000-character rig ids until the read is refused with `ResponseTooLarge`. The refusal row also requires the dashboard container not to restart and its API answers to keep changing; the leg then restarts the proxy container and requires the worker list to return. The logins use only the guest's own stratum endpoint and password and submit no shares. `tests/os/selftest-proxy-workers.sh` (tier 1) runs the probe against a stubbed dashboard module and rejects a bypassed helper, a decoded-text measurement and fabricated output; the dashboard unit test `test_a_thousand_workers_with_long_names_fit_the_read_cap` pins the 1,000-worker body under the cap. |
 | Config hot-apply matrix (mode, prune, pool, secure, tari, subnet, stratum TLS, payout confirm) | ✓ 15 scenarios | partial — the `stack` phase (#2062) applies the remote-safe subset live (`pithead apply -y` per scenario, pool main→mini, re-apply no-op, secrets preserved). Prune, full-DB and local-node scenarios stay `by-design`: a scratch guest holds no chain |
 | Secret preservation across re-apply | ✓ | partial (hostname approval leaves config byte-identical) |
