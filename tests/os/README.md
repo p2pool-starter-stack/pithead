@@ -53,6 +53,12 @@ five-line stderr tail. `selftest-tor-recovery-refusal.sh` exercises
 this guest script against the generated CLI and a pre-fix dispatch negative control,
 without a container or guest. The live result requires a KVM job on the PR head.
 
+The opt-in `power` phase (#4084) provisions a guest, then sends the host `power-reboot` and `power-shutdown` verbs
+through the control spool: a wrong word is rejected, the reboot gives a new boot id, the shutdown leaves the domain
+shut off until the harness starts it, and each leaves its audit line and a stack-stop line in the control journal.
+A second `power-shutdown`, written inside the guest as soon as the first is accepted, must be rejected before the power-off
+and must not be left queued for the next boot.
+
 The opt-in `p2pool-heal` phase (#4077) provisions a guest. When the guest P2Pool reports readable peerless stats, it
 observes the dashboard restart it (within 50 minutes), keep at least 20 minutes between restarts, stay within three
 and leave P2Pool running. A stock guest P2Pool reports no stats, so the phase instead runs the dashboard's healer
@@ -177,7 +183,7 @@ the host control results) and then stops Tor itself; the recovery's stop is then
 poisoned file survives into the backup. The disabled leg still proves the product leaves a
 saturated state alone: no backup may ever appear in that window.
 
-Both heal phases reuse the initial-provision prelude but consume no reserved-node proof, so they
+The heal phases and the `power` phase reuse the initial-provision prelude but consume no reserved-node proof, so they
 declare themselves non-consumers and the prelude selects neither the reserved-node consumer legs
 nor the XvB routing leg (#4123); `selftest-provision-legs.sh` pins that selection. The full
 `provision` phase keeps running both legs and still fails them when the bench provides no
@@ -264,7 +270,8 @@ NOTE: the OS-update test seam is gated on that marker. A root-owned `os-update-t
 beside the checkout redirects the release lookup and the bundle download to a bench-local URL and
 drops the Tor SOCKS, which cannot reach the bench; it is honoured only while `/etc/pithead-test-marker`
 exists. The file ships solely in harness-built images and `pithead-install` deletes it, so a release
-image — and any installed disk — ignores a planted seam file and keeps fetching over Tor. Bundle
+image as published — and any installed disk — ignores a planted seam file and keeps fetching over Tor.
+The `realupgrade` phase plants the marker in its scratch copy of a release image. Bundle
 verification runs for real either way, so the seam can redirect where the bytes come from, never
 what installs. Tier-1 sandboxes pin the gate through `PITHEAD_TEST_MARKER_FILE`; they never read
 the host's `/etc`.
@@ -644,7 +651,7 @@ the host's `/etc`.
   asset (the release publishes no signature for the image) and records the digest. A release image
   trusts only its baked RAUC keyring, so a scratch copy in the job workspace is patched offline
   with `losetup -Pf`: the dev signing certificate is appended to `/etc/rauc/keyring.pem` beside the
-  release certificate, `/etc/pithead-variant` is set to `debug` (the dev-chain candidate is a debug build, and the dashboard refuses a variant change), and a oneshot unit seeds the update-seam base URL and the chain-data
+  release certificate, `/etc/pithead-variant` is set to `debug` (the dev-chain candidate is a debug build, and the dashboard refuses a variant change), `/etc/pithead-test-marker` is planted so the old slot honours the seeded base URL, and a oneshot unit seeds the update-seam base URL and the chain-data
   sentinels once the stack checkout exists on `/data`. The planted paths and the certificate counts before and after go
   into the evidence file; the keyring is the only trust anchor the update path checks (it has no
   separate cosign key). If the copy will not mount or boot, the phase fails and reports; it never

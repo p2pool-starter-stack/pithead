@@ -76,11 +76,10 @@ _pred_donation_revert_sample() { # <rig> <want-json> <change-id>
     fi
     IFS='|' read -r direct direct_stamp <<<"$(printf '%s' "$feed" | jq -r '"\(.rigforge.config.DONATION // "")|\(.generated_at // "")"' 2>/dev/null)"
     direct_status="$(printf '%s' "$outcome" | jq -r --arg id "$id" 'if .change_id == $id then .status // empty else empty end' 2>/dev/null)"
-    # A malformed producer field must not become arbitrary log text, including a credential.
     [[ "$dash" =~ ^[0-9]{1,3}$ ]] || dash=poll_failed
     [[ "$direct" =~ ^[0-9]{1,3}$ ]] || direct=poll_failed
-    case "$history" in applied | rejected | rolled_back | accepted | failed | noop | throttled) ;; *) history=poll_failed ;; esac
-    case "$direct_status" in pending | started | applied | rejected | rolled_back | failed | noop | throttled) ;; *) direct_status=poll_failed ;; esac
+    case "$history" in applied | rejected | rolled_back | accepted | failed | noop | throttled | superseded) ;; *) history=poll_failed ;; esac
+    case "$direct_status" in pending | started | applied | rejected | rolled_back | failed | noop | throttled | superseded) ;; *) direct_status=poll_failed ;; esac
     [[ "$snapshot" =~ ^[0-9]{10}(\.[0-9]{1,9})?$ ]] || snapshot=poll_failed
     case "$status" in online | offline | down) ;; *) status=poll_failed ;; esac
     [[ "$stamp" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || stamp=poll_failed

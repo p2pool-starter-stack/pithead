@@ -14,6 +14,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 ### Added
 
 - An on-box egress watchdog: every egress check compares the host audit table's `would_drop` counter with the previous check and records `clean`, `allowlisted`, `operator-choice`, `leaking` or `not-observed` in `egress-status.json`, with the rise and the time it was first seen. The host audit table counts the flows the egress map lists for the host and the clearnet paths the operator chose apart, so only traffic outside both reads `leaking`. `doctor` and `./pithead egress-status` show it, and a rise sends one `clearnet_exposed` alert, cleared once the counter stops rising for a check interval (#4385).
+- The host control channel has `power-reboot` and `power-shutdown` actions for an appliance. The host
+  checks the typed `REBOOT` or `SHUTDOWN` word, refuses during an OS update or its uncommitted-slot
+  window, stops the stack, then runs `systemctl reboot` or `poweroff` (#4084, host half of #4052).
 
 ### Changed
 
@@ -54,6 +57,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - On a DIY Docker host, the boot unit's host egress audit line lost its quotes under systemd, so the audit table was missing after a reboot until the next `./pithead up` (#4385).
 - The support bundle and the dashboard's service logs now also hide what follows `NAME=` when the name ends in an upper-case credential word, as in `MINOTARI_WALLET_VIEW_PRIVATE_KEY=…` or `MONERO_RPC_PASSWORD=…` (#4888).
 - The appliance no longer stays down when the rebuild of a damaged container image store is interrupted: the store is moved aside before it is deleted, and a store that is missing layer directories is rebuilt too (#5026).
+- The change history of a worker now shows "Replaced by a newer change" when a rig with RigForge 1.20.0 reports that a newer change or upgrade replaced this one before it started. Before, the entry could stay "Queued on the rig" (#4873).
 
 ### Security
 
