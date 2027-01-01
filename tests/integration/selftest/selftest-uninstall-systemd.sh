@@ -110,6 +110,16 @@ rm "$BOX/units/pithead-egress.service"
 echo 'is_appliance() { true; }' >"$BOX/checkout/pithead"
 arm_uninstall_systemd_state
 expect "an appliance skips the arming row and touches no unit" "0|0|0|no" "$?|$passes|$failures|$([ -e "$BOX/calls" ] && echo yes || echo no)"
+real_state=$(cat "$T/bin/systemctl")
+printf '#!/usr/bin/env bash\necho "pithead-control.path not-found inactive dead pithead-control.path"\n' >"$T/bin/systemctl"
+verify_uninstall_systemd_state >/dev/null
+expect "a bare stub of a runtime unit is not a leftover on the appliance" "0|1|0" "$?|$passes|$failures"
+passes=0 failures=0
+printf '#!/usr/bin/env bash\necho "pithead-control.path loaded inactive dead pithead-control.path"\n' >"$T/bin/systemctl"
+verify_uninstall_systemd_state >/dev/null
+expect "a loaded unit still fails on the appliance" "1|0|1" "$?|$passes|$failures"
+printf '%s\n' "$real_state" >"$T/bin/systemctl"
+passes=0 failures=0
 
 setup_box no-boot-unit absent
 rm "$BOX/units/pithead-egress.service"
