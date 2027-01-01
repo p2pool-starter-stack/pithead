@@ -2,6 +2,7 @@
 : "${OS_RUN_SUITE:?source via the suite runner}"
 source "$SCRIPT_DIR/lib/recovery-invariants.sh" || return $?
 source "$SCRIPT_DIR/recovery-wizard.sh" || return $?
+source "$SCRIPT_DIR/phases/recovery-matrix.sh" || return $?
 
 recovery_patch_root() {
     local root="$1" cert="$2" key="$3" ring="$1/etc/rauc/keyring.pem"
@@ -175,4 +176,5 @@ phase_recovery() {
         bad "config-reset -> wizard-setup: two-slot recovery failed"
         return 1
     fi
+    _recovery_matrix
 }

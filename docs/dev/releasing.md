@@ -619,6 +619,7 @@ commit is the release commit on the version branch. Tiers 1 to 3 remain GitHub c
   - fault and reset;
   - image-upgrade;
   - stack;
+  - recovery, in its own run, because of its two-slot preparation and per-cell reboots;
   - provision, against the seeded baseline, on the host that keeps it;
   - setup-defaults, which needs no baseline;
   - crossupdate, the update from the previous release (the path existing installs take), on a

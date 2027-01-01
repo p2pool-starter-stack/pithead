@@ -1,6 +1,33 @@
 # shellcheck shell=bash disable=SC2034,SC2154
 : "${OS_RUN_SUITE:?source via the suite runner}"
 
+_recovery_firstboot_session() { # sets the caller's jar
+    local found="" tries=0
+    while [ -z "$found" ] && [ "$tries" -lt 40 ]; do
+        found=$(tail -c "+$(($1 + 1))" "$SERIAL" | tr -d '\r' | grep -oE 'pit-[A-Z0-9]{6}' | tail -1)
+        [ -n "$found" ] || sleep 3
+        tries=$((tries + 1))
+    done
+    [ -n "$found" ] && _wait_setup_page 180 && jar=$(mktemp) &&
+        curl -fsSk -c "$jar" -d "token=$found" "https://$ip/auth" -o /dev/null && grep -q wizard_session "$jar"
+}
+
+_recovery_wizard_restore() {
+    local jar="$1" until=$((SECONDS + 900)) card="" code rc=1
+    code=$(curl -sSk --max-time 120 -b "$jar" -F "archive=@$RECOVERY_ARCHIVE" -F "passphrase=$RECOVERY_PASS" \
+        "https://$ip/submit-restore" -o /dev/null -w '%{http_code}')
+    while [ "$code" = 200 ] && [ "$SECONDS" -lt "$until" ]; do
+        card=$(curl -sSk --max-time 5 -b "$jar" "https://$ip/api/handoff") || card=""
+        [[ "$card" != *'"password"'* ]] || break
+        sleep 5
+    done
+    if [[ "$card" == *'"password"'* ]] && curl -fsSk --max-time 5 -b "$jar" -X POST "https://$ip/handoff-ack" >/dev/null; then
+        rc=0
+    fi
+    rm -f "$jar"
+    return "$rc"
+}
+
 _recovery_dashboard_ready() {
     local until=$((SECONDS + 180)) stable_since=0 previous="" current code body
     while [ "$SECONDS" -lt "$until" ]; do
