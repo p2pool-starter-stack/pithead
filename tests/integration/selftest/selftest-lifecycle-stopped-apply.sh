@@ -11,6 +11,10 @@ trap 'rm -rf "$work"' EXIT
     source "$ROOT/tests/integration/lib/run-lifecycle-miners.sh"
     LIFECYCLE_MINER_STATE="$work/state.json"
     census='["local"]' started=old
+    rx() {
+        [ ! -e "$work/unreadable" ] || return 255
+        [ -e "$work/absent" ] || printf 'xmrig-proxy\n'
+    }
     lifecycle_proxy_started() {
         [ ! -e "$work/absent" ] || return 1
         printf '%s' "$started"
@@ -22,6 +26,7 @@ trap 'rm -rf "$work"' EXIT
     remove_proxy() { touch "$work/absent"; }
     render_only() { :; }
     render_fails() { return 7; }
+    lose_connection() { touch "$work/unreadable"; }
     start_proxy() {
         rm -f "$work/absent"
         started=new
@@ -30,35 +35,48 @@ trap 'rm -rf "$work"' EXIT
         rm -f "$work/absent"
         started=restarted
     }
-    stopped() { jq -r .stopped "$LIFECYCLE_MINER_STATE"; }
+    expect() { "$@" || printf '%s\n' "$*" >>"$work/unmet"; }
+    stopped_is() { [ "$(jq -r .stopped "$LIFECYCLE_MINER_STATE")" = "$1" ]; }
+    step() {
+        local want=$1 rc=0
+        shift
+        lifecycle_mining_step "$@" || rc=$?
+        [ "$rc" = "$want" ]
+    }
     render_only_apply_then_up() {
-        lifecycle_mining_step down remove_proxy
-        [ "$(stopped)" = 1 ]
-        if lifecycle_mining_step apply render_only; then apply_rc=0; else apply_rc=$?; fi
-        [ "$apply_rc" = 0 ]
-        [ "$(stopped)" = 1 ]
-        lifecycle_mining_step up start_proxy
-        [ "$(stopped)" = 0 ]
+        expect step 0 down remove_proxy
+        expect stopped_is 1
+        expect step 0 apply render_only
+        expect stopped_is 1
+        expect step 0 up start_proxy
+        expect stopped_is 0
     }
     _run_lifecycle() {
         render_only_apply_then_up
         started=old
-        lifecycle_mining_step down remove_proxy
-        lifecycle_mining_step apply restart_proxy
-        [ "$(stopped)" = 0 ]
+        expect step 0 down remove_proxy
+        expect step 0 apply restart_proxy
+        expect stopped_is 0
         started=old
-        lifecycle_mining_step down remove_proxy
-        if lifecycle_mining_step apply render_fails; then broken_rc=0; else broken_rc=$?; fi
-        [ "$broken_rc" = 7 ]
-        lifecycle_mining_step up start_proxy
+        expect step 0 down remove_proxy
+        expect step 7 apply render_fails
+        expect stopped_is 1
+        expect step 0 up start_proxy
         census='[]' started=old
         render_only_apply_then_up
+        census='["local"]' started=old
+        expect step 0 down remove_proxy
+        expect step 1 apply lose_connection
     }
     run_lifecycle >"$work/row-output"
-    [ "$IT_FAIL" = 0 ]
+    if [ -s "$work/unmet" ]; then
+        cat "$work/unmet"
+        exit 1
+    fi
     [ "$IT_PASS" = 3 ]
-    if grep -Fq 'apply proxy restarts' "$work/row-output"; then exit 1; fi
+    [ "$IT_FAIL" = 1 ]
+    grep -Fq 'apply proxy restarts' "$work/row-output"
     grep -Fq 'apply workers reconnect and accept post-restart shares (#3375)' "$work/row-output"
     grep -Fq 'up workers reconnect and accept post-restart shares (#3375)' "$work/row-output"
 )
-printf '%s\n' 'PASS: a render-only apply on a stopped stack stays silent and stopped with or without workers, a restarting apply is verified, a failing apply keeps its own verdict'
+printf '%s\n' 'PASS: a render-only apply on a stopped stack stays silent and stopped with or without workers, a restarting apply is verified, a failing or unreadable apply keeps its own verdict'

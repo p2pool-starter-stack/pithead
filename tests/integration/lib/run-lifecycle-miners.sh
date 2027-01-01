@@ -82,7 +82,9 @@ lifecycle_mining_flush() {
     : >"$LIFECYCLE_MINER_ROWS"
 }
 lifecycle_apply_left_stack_down() {
-    [ "${LIFECYCLE_MINER_STOPPED:-0}" = 1 ] && [ "$1" = apply ] && ! lifecycle_proxy_started >/dev/null
+    local containers
+    [ "${LIFECYCLE_MINER_STOPPED:-0}" = 1 ] && [ "$1" = apply ] &&
+        containers=$(rx 'docker ps -a --format "{{.Names}}"' 2>/dev/null) && ! grep -qx xmrig-proxy <<<"$containers"
 }
 lifecycle_mining_step() {
     local label=$1 before after names end detail rc=0
