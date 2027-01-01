@@ -351,7 +351,7 @@ events*)
     ev_rfc() { case "$1" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) ;; *) echo "unable to interpret time value '$1'" >&2; exit 125 ;; esac; }
     ev_rfc "$ev_since"; ev_rfc "$ev_until"
     [ "$ev_filter" = "event=health_status" ] && [ "$ev_stream" = "false" ] || { echo "bad events options" >&2; exit 125; }
-    printf '2026-11-26 12:00:00.1 +0000 UTC container health_status abc (name=tor, health_status=healthy, health_failing_streak=0)\n2026-11-26 12:01:00.1 +0000 UTC container health_status def (name=monerod, health_status=unhealthy, health_failing_streak=3)\n'
+    printf '2026-11-26 12:00:00.1 +0000 UTC container health_status abc (name=tor, health_status=healthy, health_failing_streak=0)\n2026-11-26 12:01:00.1 +0000 UTC container health_status def (name=monerod, health_status=unhealthy, health_failing_streak=3, cmd=monerod --rpc-login rpcuser:podpassvalue)\n'
     ;;
 "ps -a --format {{.Names}}") printf 'tor\nwallet-rpc\ntari-wallet\n' ;;
 logs*)
@@ -392,8 +392,8 @@ assert_eq "the manifest lists the kept range of the whole journal" \
     "$(jq -r '.files[] | select(.path == "journal/all.log") | .kept_range.since != null' "$SW/x/bundle/manifest.json")" "true"
 assert_contains "a failing health event is collected from podman events" "$(cat "$SW/x/bundle/podman-events/health.log")" "health_status=unhealthy"
 assert_not_contains "healthy health events are dropped" "$(cat "$SW/x/bundle/podman-events/health.log")" "health_status=healthy"
-assert_eq "the manifest lists the podman health events file" \
-    "$(jq -r '.files[] | select(.path == "podman-events/health.log") | .state' "$SW/x/bundle/manifest.json")" "ok"
+assert_eq "the manifest lists the podman health events file" "$(jq -r '.files[] | select(.path == "podman-events/health.log") | .state' "$SW/x/bundle/manifest.json")" "ok"
+assert_not_contains "the podman health events file is redacted like the other captures" "$(cat "$SW/x/bundle/podman-events/health.log")" "podpassvalue"
 assert_eq "podman events was asked for the window in RFC 3339" "$(grep -cE -- '--since [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z --until [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z' "$SW/podman-events.log")" "1"
 assert_contains "podman events was filtered to health_status only" "$(cat "$SW/podman-events.log")" "--filter event=health_status"
 assert_eq "the kept range carries the rewritten RFC 3339 stamp" "$(jq -r '.files[] | select(.path == "podman-events/health.log") | .kept_range.since' "$SW/x/bundle/manifest.json")" "2026-11-26T12:01:00"
