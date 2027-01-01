@@ -515,7 +515,8 @@ reload. A rejected or failed upgrade is re-read once and shows its message witho
 
 #### Restart a rig
 
-With the control channel on and the rig editable, Worker Inspect's **Restart rig…** (Advanced)
+With the control channel on and the rig editable, **Restart rig…** under Advanced in the
+[lean preview's Machines inspector](dashboard.md#machines-in-the-lean-preview)
 restarts that rig's miner through the rig's own `POST /restart` on its control port. RigForge added
 the verb in v1.20.0 ([rigforge#874](https://github.com/p2pool-starter-stack/rigforge/issues/874)),
 so the dashboard offers it only for a rig whose fresh feed reports v1.20.0 or newer, and

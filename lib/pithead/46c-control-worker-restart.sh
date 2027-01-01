@@ -43,7 +43,11 @@ control_worker_restart() {
         local rig_err
         rig_err=$(jq -r '.error // ""' "$bodyf" 2>/dev/null | head -c 500)
         rm -f "$bodyf"
-        if [ "$code" = "404" ]; then
+        if [ "$code" = "429" ]; then
+            control_write_result "$results" "$id" "$(jq -n --arg w "$worker" --arg r "$rig_err" \
+                '{status:"throttled",worker:$w,reason:(if $r=="" then null else $r end),ts:(now|floor)}')"
+            control_audit "$auditf" "$id" "$actor" "worker-restart" "throttled"
+        elif [ "$code" = "404" ]; then
             _wr_reject "worker '$worker' does not offer a restart (HTTP 404) — its RigForge release predates the restart verb."
         else
             _wr_reject "worker '$worker' refused the restart (HTTP $code): ${rig_err:-no detail}."

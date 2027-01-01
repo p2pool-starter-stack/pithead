@@ -120,7 +120,7 @@ EOF2
 cat >"$WR/bin/curl" <<EOF2
 #!/usr/bin/env bash
 stdin=\$(cat)
-out="" url="" method=""
+args="\$*" out="" url="" method=""
 while [ \$# -gt 0 ]; do
     case "\$1" in
     -o) out="\$2"; shift 2 ;;
@@ -128,7 +128,7 @@ while [ \$# -gt 0 ]; do
     *) url="\$1"; shift ;;
     esac
 done
-printf '%s %s CONFIG=%s ARGS=%s\\n' "\$method" "\$url" "\$stdin" "\$*" >>"\$WR_DIR/dials.log"
+printf '%s %s CONFIG=%s ARGS=%s\\n' "\$method" "\$url" "\$stdin" "\$args" >>"\$WR_DIR/dials.log"
 case "\$url" in
 */restart) printf '%s' "\$WR_POST_BODY" >"\$out"; printf '%s' "\${WR_POST_CODE:-202}" ;;
 */status*) printf '%s' "\$WR_STATUS_BODY" >"\$out"; printf '200' ;;
@@ -157,6 +157,7 @@ assert_eq "the settled result carries the rig's change_id" "$(jq -r '.change_id'
 assert_contains "the rig is dialed with a POST to /restart" "$(cat "$WR_LAST/dials.log")" "POST http://192.0.2.1:8082/restart"
 assert_contains "the status poll names the change_id" "$(cat "$WR_LAST/dials.log")" "/status?change_id=0123456789abcdef"
 assert_contains "the bearer rides curl's stdin config" "$(grep '/restart' "$WR_LAST/dials.log")" "Authorization: Bearer tok-a"
+assert_contains "the fake curl records its argv" "$(grep -o 'ARGS=.*' "$WR_LAST/dials.log")" "--config -"
 assert_not_contains "the bearer stays out of curl argv" "$(grep -o 'ARGS=.*' "$WR_LAST/dials.log")" "tok-a"
 assert_not_contains "the token never reaches results or audit" "$(cat "$WR_LAST"/results/*.json "$WR_LAST/audit/control.log")" "tok-a"
 assert_contains "the settled restart is audited" "$(cat "$WR_LAST/audit/control.log")" '"action":"worker-restart","status":"applied"'
@@ -185,6 +186,11 @@ WR_POST_CODE=409 WR_POST_BODY='{"error":"an upgrade is in flight"}' wr_run "$wr7
 assert_eq "a restart the rig refuses with 409 settles as rejected" "$(wr_status "$wr7")" "rejected"
 assert_contains "the rejection carries the rig's reason" "$(jq -r '.error' "$WR_LAST/results/$wr7.json")" "an upgrade is in flight"
 assert_not_contains "a refused restart is never polled" "$(cat "$WR_LAST/dials.log")" "/status"
+wr15="a1a1a1a1-0015-4015-9015-a1a1a1a1a1a1"
+WR_POST_CODE=429 WR_POST_BODY='{"error":"restart rate limited; retry in 40 seconds"}' wr_run "$wr15" rig-a
+assert_eq "a second restart inside the rig's window settles as throttled" "$(wr_status "$wr15")" "throttled"
+assert_contains "the throttle carries the rig's wait" "$(jq -r '.reason' "$WR_LAST/results/$wr15.json")" "retry in 40 seconds"
+assert_not_contains "a throttled restart is never polled" "$(cat "$WR_LAST/dials.log")" "/status"
 wr8="a1a1a1a1-0008-4008-9008-a1a1a1a1a1a1"
 WR_POST_CODE=404 WR_POST_BODY='' wr_run "$wr8" rig-a
 assert_contains "a rig without the verb says its release predates it" "$(jq -r '.error' "$WR_LAST/results/$wr8.json")" "predates the restart verb"
@@ -212,4 +218,23 @@ WR_DIR="$WR/$wr14" PATH="$WR/bin:$PATH" CONTROL_WR_BUDGET=1 PITHEAD_CONFIG_FILE=
     run_sourced_e "$SANDBOX" control_process_request "$WR/$wr14/req.json" "$WR/$wr14" >/dev/null 2>&1
 assert_contains "a restart of a duplicate-identity rig is refused with the cure" "$(jq -r '.error' "$WR/$wr14/results/$wr14.json")" "its own worker name, rig id and access token"
 assert_eq "the duplicate-identity restart never dialed" "$(cat "$WR/$wr14/dials.log" 2>/dev/null)" ""
+WRD="$WR/drain"
+mkdir -p "$WRD/requests" "$WRD/staged" "$WRD/results" "$WRD/audit"
+wrd1="a1a1a1a1-0016-4016-9016-a1a1a1a1a1a1"
+wrd2="a1a1a1a1-0017-4017-9017-a1a1a1a1a1a1"
+for id in "$wrd1" "$wrd2"; do
+    printf '{"id":"%s","action":"worker-restart","actor":"admin","worker":"rig-a"}\n' "$id" >"$WRD/requests/$id.json"
+done
+touch -t 202601010000 "$WRD/requests/$wrd1.json"
+(
+    # shellcheck disable=SC1090
+    source "$STACK"
+    set +e
+    env_get() { [ "$1" = DASHBOARD_CONTROL_ENABLED ] && printf true || printf '%s' "$WRD"; }
+    render_masked_config() { :; }
+    control_redact_stale_kits() { :; }
+    WR_DIR="$WRD" PATH="$WR/bin:$PATH" PITHEAD_CONFIG_FILE="$WR/config.json" control_run_pending >/dev/null 2>&1
+)
+assert_eq "one drain runs the first restart" "$(jq -r '.status' "$WRD/results/$wrd1.json")" "applied"
+assert_contains "the same drain refuses a second" "$(jq -r '.error' "$WRD/results/$wrd2.json")" "already in this cycle"
 unset WR_POST_BODY WR_STATUS_BODY

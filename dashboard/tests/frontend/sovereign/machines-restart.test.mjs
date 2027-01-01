@@ -52,13 +52,33 @@ async function withFetch(handler, run) {
   }
 }
 
-test("a restart needs the confirmation, and cancel disarms it", () => {
+function button(node, label) {
+  if (Array.isArray(node)) return node.map((child) => button(child, label)).find(Boolean);
+  if (!node || typeof node !== "object") return null;
+  const children = [node.props?.children].flat();
+  return node.type === "button" && children.includes(label) ? node : button(node.props?.children, label);
+}
+
+test("a restart needs the confirmation, and cancel disarms it", async () => {
   const inst = restartInstance();
-  assert.match(renderToString(inst.render()), /Restart rig…/);
-  inst.state.armed = true;
-  const armed = renderToString(inst.render());
-  assert.match(armed, /Confirm restart.*Cancel/s);
-  assert.doesNotMatch(armed, /Restart rig…/);
+  const press = (label) => button(inst.render(), label).props.onClick();
+  const posts = [];
+  await withFetch(async (url) => {
+    posts.push(url);
+    return { ok: false, status: 409, json: async () => ({ error: "no" }) };
+  }, async () => {
+    press("Restart rig…");
+    assert.equal(inst.state.armed, true);
+    const armed = renderToString(inst.render());
+    assert.match(armed, /Confirm restart.*Cancel/s);
+    assert.doesNotMatch(armed, /Restart rig…/);
+    press("Cancel");
+    assert.equal(inst.state.armed, false);
+    assert.deepEqual(posts, []);
+    press("Restart rig…");
+    await press("Confirm restart");
+    assert.deepEqual(posts, ["/api/control/worker-restart"]);
+  });
 });
 
 test("the outcome is polled to a settled status, not shown as accepted", async () => {
