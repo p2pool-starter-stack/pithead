@@ -14,24 +14,26 @@ out=$(stack_blocks_audit "$SB_RUN" "$SB_WF")
 assert_rc "the shipped run.sh and shell.yml pass the block audit" "$?" "0"
 assert_eq "...and the audit printed no defect" "$out" ""
 
-# The two expensive control groups must not share a timeout budget. Keep the four
-# approval/SSRF fragments in source order: the last three consume the first's fixtures.
 out=$(sed -n '/^if in_block 3; then$/,/^fi$/p' "$SB_RUN" |
     sed -n 's/.*source "\$HERE\/\([^"]*\)".*/\1/p')
 assert_eq "approval and SSRF dependencies remain together in order" "$out" \
-    $'control/test-control-add-only-ssrf.sh\ncontrol/test-control-perimeter-tier3.sh\ncontrol/test-control-secret-and-dial-guards.sh\ncontrol/test-control-ssrf-host-local.sh'
+    $'control/test-control-add-only-ssrf.sh\ncontrol/test-control-secret-and-dial-guards.sh\ncontrol/test-control-ssrf-host-local.sh'
 out=$(sed -n '/^if in_block 4; then$/,/^fi$/p' "$SB_RUN" |
     sed -n 's/.*source "\$HERE\/\([^"]*\)".*/\1/p')
 assert_eq "independent round trips have a separate block and retain mask/audit order" "$out" \
-    $'control/test-control-editable-allowlist.sh\ntest-worker-config.sh\ntest-spool-audit.sh\ntest-rig-worker.sh\ntest-host-firewall.sh'
+    $'control/test-control-editable-allowlist.sh\ntest-worker-config.sh\ntest-spool-audit.sh\ntest-host-firewall.sh'
+out=$(sed -n '/^if in_block 8; then$/,/^fi$/p' "$SB_RUN" |
+    sed -n 's/.*source "\$HERE\/\([^"]*\)".*/\1/p')
+assert_eq "control core, masking and the perimeter battery have their own block" "$out" \
+    $'control/test-control-core.sh\nsecrets/test-secrets-masking.sh\ncontrol/test-control-perimeter-tier3.sh'
 
 out=$(sed -n '/^if in_block 5; then$/,/^fi$/p' "$SB_RUN" |
     sed -n 's/.*source "\$HERE\/\([^"]*\)".*/\1/p')
-assert_eq "block 5 holds the control, doctor and wizard fragments" "$(printf '%s\n' "$out" | grep -c .)" "20"
+assert_eq "block 5 holds the rig, control, doctor and wizard fragments" "$(printf '%s\n' "$out" | grep -c .)" "21"
 assert_eq "block 5 ends with the wizard group" "$(printf '%s\n' "$out" | tail -1)" "test-wizard-addresses.sh"
 out=$(sed -n '/^if in_block 6; then$/,/^fi$/p' "$SB_RUN" |
     sed -n 's/.*source "\$HERE\/\([^"]*\)".*/\1/p')
-assert_eq "block 6 holds the appliance and lifecycle fragments" "$(printf '%s\n' "$out" | grep -c .)" "52"
+assert_eq "block 6 holds the appliance, lifecycle and network fragments" "$(printf '%s\n' "$out" | grep -c .)" "54"
 assert_eq "block 6 starts after the wizard group" "$(printf '%s\n' "$out" | head -1)" "control/test-control-provisioning.sh"
 
 out=$(sed -n '/^if in_block 1; then$/,/^fi$/p' "$SB_RUN" |

@@ -1,12 +1,7 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
-# Confirmed security-sensitive configuration commits (#1959).
-# Each moved key is refused without a confirmation and applies with APPLY plus the approval
-# envelope. The envelope is typo protection, not a second identity. This fragment follows
-# test-control-add-only-ssrf.sh because it reuses gate_try() and $UUID5 from that domain.
+ensure_control_fixture
 
-# gate_try() writes the request spool itself, from the $REQS it reads in the file that defines it;
-# only the results path is read here.
 RESULTS="$C/data/control/results"
 
 # The envelope a compromised container writes for itself: no operator typed any of it.
