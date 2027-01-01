@@ -66,6 +66,7 @@ class StorageSchemaMixin:
             self._create_tables()
             self._migrate_db()
             self._create_indexes()
+            self._prune_event_log()
         cursor = self._conn.cursor()
         cursor.execute("PRAGMA table_info(payouts)")
         self._payouts_have_wallet = "wallet_id" in {info[1] for info in cursor.fetchall()}
@@ -238,10 +239,15 @@ class StorageSchemaMixin:
         self._conn.execute(
             "CREATE TABLE IF NOT EXISTS ping_failures (ts REAL, reason TEXT, detail TEXT)"
         )
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS event_log "
+            "(id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, end_ts REAL, "
+            "count INTEGER NOT NULL DEFAULT 1, kind TEXT NOT NULL, subject TEXT NOT NULL, "
+            "label TEXT NOT NULL, severity TEXT NOT NULL "
+            "CHECK (severity IN ('info', 'warning', 'error')), text TEXT NOT NULL)"
+        )
 
     def _create_indexes(self):
-        """Creates indexes. Called after migrations so the indexed columns are guaranteed to
-        exist even on a database created by an older schema version."""
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_ts ON history(timestamp)")
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_share_ts ON shares(ts)")
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_share_stats_ts ON share_stats(ts)")
@@ -262,6 +268,10 @@ class StorageSchemaMixin:
             "CREATE INDEX IF NOT EXISTS idx_worker_history_name_ts ON worker_history(name, ts)"
         )
         self._conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_events_ts ON audit_events(ts)")
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_event_log ON event_log(kind, subject, ts)"
+        )
+        self._conn.execute("CREATE INDEX IF NOT EXISTS idx_event_log_ts ON event_log(ts)")
 
     def _create_payouts_table(self):
         if self._db_schema_held:

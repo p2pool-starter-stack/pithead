@@ -556,6 +556,15 @@ serves them as `blocks`, `disk_growth`, and `xvb_history`, range-filtered the sa
 overlay reads `xvb_history`. The existing `disk_growth` history also supplies the host capacity
 outlook described below; it has no chart renderer.
 
+The chart's markers stay in the `events` table. The Event log
+([#4431](https://github.com/p2pool-starter-stack/pithead/issues/4431)) has its own `event_log`
+table ([#4508](https://github.com/p2pool-starter-stack/pithead/issues/4508)). Each row has a
+kind, a subject, a label, a severity (`info`, `warning` or `error`) and a text made from a fixed
+sentence template, whose only values are an amount and a chain ticker (`XMR` or `XTM`). A repeat
+of the same kind and subject within 60 seconds adds to the row's `count` instead of adding a row.
+The store keeps 30 days and at most 5,000 rows. Over the cap it drops the oldest rows first, and
+keeps the errors of the last hour unless they alone exceed the cap.
+
 ### Host resources for Maintenance
 
 The new Maintenance section consumes `/api/state.host_resources`. This is a data contract;
