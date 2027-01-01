@@ -54,19 +54,6 @@ def _feed_rig_id(payload):
 
 
 def parse_rigforge(payload, now=None):
-    """Normalize the optional ``rigforge`` block off a worker ``/1/summary`` (#235).
-
-    A RigForge rig serves an ENRICHED feed on its ``api_port`` (default 8081): the whole XMRig
-    ``/1/summary`` object unchanged, plus one added ``rigforge`` key (rigforge#99). Point the rig's
-    descriptor ``port`` at that feed and the block rides in on the existing poll — no new read path.
-    A plain-xmrig rig has no ``rigforge`` key, so this returns ``None``. Nullable enriched fields
-    are defaulted; ``xmrig_api == "unreachable"`` becomes ``miner_down``. The top-level RigForge
-    ``generated_at`` stamp decides whether live telemetry is stale.
-
-    ``config`` is the rig's EFFECTIVE writable config (rigforge#253). Worker Inspect prefills it
-    from (#1235), rather than Pithead's last pushed record. A rig older than
-    v1.10.0 sends no ``config`` and this stays ``None``, so the editor falls back to the record.
-    """
     rf = payload.get("rigforge") if isinstance(payload, dict) else None
     if not isinstance(rf, dict):
         return None
@@ -80,6 +67,7 @@ def parse_rigforge(payload, now=None):
     wd_on = watchdog.get("mode") == "enabled"
     return {
         "generated_at": stamp if age is not None else None,
+        "miner_api": payload.get("endpoint"),
         "age_sec": age,
         "stale": age is None or age > STALE_AFTER_S,
         "version": rf.get("version"),

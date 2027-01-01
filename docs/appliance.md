@@ -338,7 +338,7 @@ questions.
 single wrong character pays a stranger. The page checks the address as you paste it and tells
 you immediately if it is the wrong kind: p2pool cannot pay a subaddress (starting `8`) or an
 integrated address, only your **primary** address, which starts with `4`.
-Use a dedicated mining wallet: P2Pool payout addresses are public ([P2Pool's guidance](https://github.com/SChernykh/p2pool/releases/tag/v4.18.1)).
+Use a dedicated mining wallet: P2Pool payout addresses are public ([P2Pool's guidance](https://github.com/SChernykh/p2pool/releases/tag/v4.19)).
 
 Then a handful of choices, all with sensible defaults:
 
@@ -538,6 +538,15 @@ wait, so the machine does not spend its one restart on it. It stays powered on, 
 logs that it was waiting rather than failing, and keeps the return to the previous version
 available. Start it again once the other operation has finished.
 
+A second case does not count as a failed start either: the machine came up before the
+internet did, so the signature check on the release images cannot reach the registry.
+The screen, the serial console and the journal then say the machine is waiting for the
+network, and it retries the start every 30 seconds until the registry answers. It does
+not restart, and it does not spend its one return to the previous version. A signature
+that does not match still stops the start at once. The wait has no time limit, also on
+the first start of an update: if a new version cannot reach the network while the old
+one could, restart the machine to fall back to the previous version.
+
 Updates are applied from the dashboard: an **OS updates** control in the header checks
 for a new release, downloads its signed image to the data partition (over Tor, resumable
 — mining keeps running), verifies the file on the machine before anything is written to
@@ -584,6 +593,12 @@ operation has finished. See
 [Dashboard › Updating the appliance OS](dashboard.md#updating-the-appliance-os) for the
 step-by-step. The one-click tarball upgrade other installs offer refuses on the
 appliance on purpose — it would apply the wrong kind of update.
+
+The control channel can also reboot or shut the machine down, with a typed `REBOOT` or
+`SHUTDOWN` checked on the host. It refuses either while an update is downloading, installing,
+verifying or waiting for its reboot, and within 5 minutes of another power action. A shutdown stays
+off until the power button is pressed. See
+[Dashboard › Rebooting and shutting down the appliance](dashboard.md#rebooting-and-shutting-down-the-appliance).
 
 For a chain data migration, installation first persists the previous data floor,
 the candidate version and A/B slot, and the new floor. The candidate holds chain
