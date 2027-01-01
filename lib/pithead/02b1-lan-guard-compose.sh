@@ -22,8 +22,6 @@ lan_guard_stop() {
     docker stop "$2"
 }
 
-# A staged rule has no start marker. Stop any already-running LAN node before even the first
-# loopback-bound compose pass; a failed engine query cannot be mistaken for an empty set.
 lan_guard_stop_published() {
     local ids kp c id seen=" "
     for kp in $(lan_guard_published); do
@@ -45,7 +43,6 @@ lan_guard_stop_published() {
     done
 }
 
-# Compose names a scope only when a service is positional. The other bare values are option values.
 lan_guard_scoped_up() {
     while [ "$#" -gt 0 ]; do
         case "$1" in

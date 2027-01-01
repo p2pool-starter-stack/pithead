@@ -99,6 +99,8 @@ jq 'del(.monero.node_username,.monero.node_password) | .p2pool.stratum_password=
     "$V/config.json" >"$V/candidate"
 mv "$V/candidate" "$V/config.json"
 assert_traced_private "apply that generates credentials and prints the miner hints" apply -y
+xtrace_out="$(cd "$V" && mkdir -p rigforge && PATH="$V/bin:$PATH" PITHEAD_APPLIANCE=1 PITHEAD_RIGFORGE_DIR="$V/rigforge" bash -c 'source ./pithead; set +e; set -x; render_local_miner_config' 2>&1)"
+assert_not_contains "bash -x miner render writes but does not print the stratum password" "$xtrace_out" "$(jq -r '.pools[0].pass // empty' "$V/rigforge/config.json")"
 sed -i.bak 's|^MONERO_DATA_DIR=.*|MONERO_DATA_DIR="/a\\nb"|' "$V/.env"
 before="$(sha256sum "$V/.env")"
 out="$(pair_apply)"

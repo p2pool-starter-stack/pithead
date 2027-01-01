@@ -186,7 +186,7 @@ tor_egress_iptables_canonical() { # <rule line>; compare generated rules despite
     printf '%s\n' "${pairs[@]}" | LC_ALL=C sort
 }
 
-tor_egress_sync_rules_match() { # <nft|iptables> <live rules>
+tor_egress_sync_rules_match() {
     local backend="$1" out="$2" prefix subnet ip actual expected active line drop_seen
     local expected_rules expected_line canonical matched
     local -a sync_ips=() expected_canonical=()

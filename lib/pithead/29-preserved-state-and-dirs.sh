@@ -1,12 +1,7 @@
-# Load secrets and one-time-provisioned values from an existing .env so that re-rendering
-# (apply, or a re-run setup) never rotates the proxy token or loses the Tor onion addresses.
-# Generates a fresh proxy token only when none exists yet.
 load_preserved_state() {
     local -
     { set +x; } 2>/dev/null
     PROXY_AUTH_TOKEN=$(env_get PROXY_AUTH_TOKEN)
-    # View-only wallet-rpc login (#381): the dashboard→wallet-rpc password. Generated once and
-    # preserved across applies (like PROXY_AUTH_TOKEN) so both containers keep matching creds.
     WALLET_RPC_PASSWORD=$(env_get WALLET_RPC_PASSWORD)
     # View-only Tari wallet password (#462): encrypts the wallet DB on its named volume. MUST stay
     # stable across applies or the existing wallet file can't be reopened — preserve like the above.
