@@ -160,6 +160,7 @@ test("the producer fixture renders unavailable readings and pressure is flagged"
 
 test("the topology omits disabled Tari and keeps configuration separate from measurements", () => {
   const state = {
+    overview: { tari_enabled: false },
     tari: { active: false },
     topology: {
       nodes: [
@@ -181,7 +182,8 @@ test("the topology omits disabled Tari and keeps configuration separate from mea
 
 test("Inspect carries node, network and pool statistics beside the topology", () => {
   const state = fixture();
-  state.tari = { active: true, status: "Synced", height: "42" };
+  state.overview = { ...state.overview, tari_enabled: true };
+  state.tari = { active: false, status: "Synced", height: "42" };
   const out = renderToString(html`<${OverviewAdvanced} section="inspect" state=${state} />`);
   for (const text of [state.monero.health.status, state.pool.peers, state.pool.pplns_win, state.network.reward])
     assert.ok(out.includes(String(text)), String(text));

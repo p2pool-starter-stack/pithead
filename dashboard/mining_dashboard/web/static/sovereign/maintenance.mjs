@@ -96,7 +96,7 @@ export class Maintenance extends Component {
         <p><strong>Waiting to mine.</strong> Observed: node sync progress on Overview. A possible explanation is that mining waits for sync; it does not establish a fault. <a href="?page=overview">Overview</a> · <a href="?page=settings&advanced=node-and-network">Node settings</a></p>
         <p><strong>Hashrate dropped.</strong> Observed: the rig list and its last reports. A possible explanation is an offline rig; a missing sample is not zero hashrate. <a href="?page=machines">Machines</a></p>
         <p><strong>No payouts.</strong> Observed: recorded payouts and share history. A possible explanation is that no qualifying share is in the window; a share does not guarantee a payout. <a href="?page=earnings">Earnings</a></p>
-        <p><strong>Connecting a wallet.</strong> Your payout address is shown in Settings. Never enter a spend key or seed phrase. <a href="?page=settings&advanced=payout">Payout settings</a></p>
+        <p><strong>Connecting a wallet.</strong> Mining pays the payout address in the configuration, and your wallet app holds its keys. Never enter a spend key or seed phrase here. <a href="?page=settings&advanced=payout">Payout settings</a></p>
         <p>P2Pool console diagnostics are not available in this view. For anything the reports do not cover, send a reviewed support bundle to <a href="https://github.com/p2pool-starter-stack/pithead/issues">project support</a>.</p>
       </section>
     </div>`;

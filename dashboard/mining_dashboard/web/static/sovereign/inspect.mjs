@@ -8,7 +8,7 @@ export class Topology extends Component {
   }
   render({ state }, { selected }) {
     const topology = state?.topology;
-    const shown = (id) => state?.tari?.active || id !== "tari";
+    const shown = (id) => state?.overview?.tari_enabled || id !== "tari";
     const nodes = (topology?.nodes || []).filter((node) => shown(node.id));
     const edges = (topology?.edges || []).filter((edge) => shown(edge.from) && shown(edge.to));
     const name = (id) => nodes.find((node) => node.id === id)?.label || id;
