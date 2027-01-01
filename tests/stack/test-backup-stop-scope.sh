@@ -30,6 +30,7 @@ exec "$@"
 EOF
 chmod +x "$CD/bin/docker" "$CD/bin/sudo"
 cat >"$CD/.env" <<EOF
+TOR_EGRESS_FIREWALL=false
 MONERO_ONION_ADDRESS=mona.onion
 TARI_ONION_ADDRESS=taria.onion
 P2POOL_ONION_ADDRESS=p2pa.onion
@@ -38,7 +39,7 @@ HOST_IP=box.lan
 DEPLOYMENT_COMPLETED=true
 COMPOSE_PROFILES=local_node
 EOF
-printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$WALLET" >"$CD/config.json"
+printf '{ "monero": {"mode":"local","wallet_address":"%s","node_username":"u","node_password":"p"}, "tari":{"wallet_address":"'"$VALID_TARI"'"}, "p2pool":{"pool":"main"}, "dashboard":{"secure":true,"host":"box.lan"} }\n' "$CFG_VECTOR_XMR" >"$CD/config.json"
 (cd "$CD" && PATH="$CD/bin:$PATH" ./pithead backup -y --no-encrypt) >/dev/null 2>&1
 rc=$?
 assert_rc "backup against a running stack exits 0" "$rc" "0"

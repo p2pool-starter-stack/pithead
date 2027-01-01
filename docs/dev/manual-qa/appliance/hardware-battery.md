@@ -59,6 +59,8 @@ still needs hands on real hardware.
 *Covered by: `fault` phase Fault A (destroy mid-write, `tests/os/phases/fault.sh`) — pull the
 plug at the wall on real hardware to confirm Restore on AC Power Loss, not the write itself.*
 
+*Scripted on real hardware, once wired: [hardware power-loss harness](../../hil-power-loss.md).*
+
 **What you do:**
 
 1. On real hardware, during the update's write phase, pull the plug at the wall. [13.11](13b-updates-restore-and-media.md#1311-pull-the-plug-during-an-update-m8) has the steps.
@@ -142,4 +144,6 @@ Walk each of these on purpose at least once:
   confirms that the physical network presents the same address shape.
 - Configuring **by paste** for both addresses (M6: a new machine on a disk that fits both chains
   is asked for both, and on a smaller disk for the Monero address only, #3099): a wallet address
-  typed by hand is a support ticket waiting to happen.
+  typed by hand is a support ticket waiting to happen. The refusals of a pasted subaddress and of
+  trailing whitespace are automated in the `provision` KVM phase (#4352). What stays on the box is
+  the real clipboard paste of both addresses into a real browser, and the provisioned stack after it.

@@ -51,9 +51,9 @@ wizard_prepare_miner_connection() ( # <candidate> <installer> [spool] -> connect
     fi
     fingerprint=$(stratum_tls_fingerprint) || return 1
     [ "$STRATUM_TLS" != true ] || [[ "$fingerprint" =~ ^[0-9a-f]{64}$ ]] || return 1
-    jq -n --arg password "$STRATUM_PASSWORD" --argjson tls "$STRATUM_TLS" \
+    JQ_SP="$STRATUM_PASSWORD" jq -n --argjson tls "$STRATUM_TLS" \
         --arg fingerprint "$fingerprint" --arg tls_dir "$final_dir" --arg target "$target" --arg wipe "$wipe" \
-        '{stratum_password:$password,stratum_tls:$tls,stratum_fingerprint:$fingerprint,tls_dir:$tls_dir,target:$target,wipe:$wipe}' >"$carry/state.json" || return 1
+        '{stratum_password:env.JQ_SP,stratum_tls:$tls,stratum_fingerprint:$fingerprint,tls_dir:$tls_dir,target:$target,wipe:$wipe}' >"$carry/state.json" || return 1
     if [ "$installer" = 0 ] && [ "$mode" = auto ]; then
         tmp=$(mktemp "${ENV_FILE}.XXXXXX") || return 1
         if [ -f "$ENV_FILE" ]; then
@@ -92,8 +92,8 @@ install_miner_connection_to_target() ( # <disk>
     if [ "$(jq -r '.stratum_tls' "$carry/state.json")" = true ]; then
         [ ! -L "$mnt/$rel/key.pem" ] && [ ! -L "$mnt/$rel/cert.pem" ] || return 1
         mkdir -p "$mnt/$rel" || return 1
-        install -m 600 "$carry/tls/key.pem" "$mnt/$rel/key.pem" &&
-            install -m 644 "$carry/tls/cert.pem" "$mnt/$rel/cert.pem" || return 1
+        install_file "$carry/tls/key.pem" "$mnt/$rel/key.pem" &&
+            install_file "$carry/tls/cert.pem" "$mnt/$rel/cert.pem" 644 || return 1
         chown -R "$APP_UID:$APP_GID" "$mnt/$rel" || return 1
     fi
     sync || return 1
@@ -149,7 +149,7 @@ wizard_retain_target_tls() ( # <disk> <final-dir> <private-carry>
     cert_key=$(openssl x509 -in "$dir/cert.pem" -pubkey -noout | openssl pkey -pubin -outform DER | sha256sum) || return 1
     private_key=$(openssl pkey -in "$dir/key.pem" -pubout -outform DER | sha256sum) || return 1
     [ "$cert_key" = "$private_key" ] || return 1
-    (umask 077 && mkdir -p "$3" && install -m 600 "$dir/cert.pem" "$3/cert.pem" && install -m 600 "$dir/key.pem" "$3/key.pem")
+    (umask 077 && mkdir -p "$3" && install_file "$dir/cert.pem" "$3/cert.pem" && install_file "$dir/key.pem" "$3/key.pem")
 )
 
 validate_miner_connection_install_request() { # <target-name> <wipe>

@@ -30,6 +30,57 @@ st "prerelease numbers beat text ordering" "$(version_order v6.0.1-pre.9 v6.0.1-
 st "prerelease labels use precedence" "$(version_order v6.0.1-pre.9 v6.0.1-rc.0)" older
 st "unrecognized version is unchecked" \
     "$(version_status v6.0.1-nightly v6.0.1 >/dev/null && echo accepted || echo refused)" refused
+ok() {
+    local out
+    out=$("$@") && printf '%s' "$out"
+}
+st "a two-component upstream tag is stale, not unchecked" "$(ok version_status v4.18.1 v4.19)" stale
+st "a matching two-component version is current" "$(ok version_status v4.19 v4.19)" current
+st "two-component components compare numerically" "$(ok version_order v4.9 v4.19)" older
+st "a two-component prerelease is behind its stable release" "$(ok version_status v4.19-pre.1 v4.19)" stale
+st "a bare major number is unchecked" \
+    "$(version_status v4 v4.19 >/dev/null && echo accepted || echo refused)" refused
+st "the largest component width still compares" "$(ok version_status v4.18.1 v4.999999999999999999)" stale
+for huge in 9223372036854775808 18446744073709551616; do
+    st "an upstream component of $huge is unchecked" \
+        "$(version_status v4.18.1 "v4.$huge" >/dev/null && echo accepted || echo refused)" refused
+    st "a pinned component of $huge is unchecked" \
+        "$(version_status "v4.$huge" v4.19 >/dev/null && echo accepted || echo refused)" refused
+    st "a prerelease number of $huge is unchecked" \
+        "$(version_status v4.19-pre.1 "v4.19-pre.$huge" >/dev/null && echo accepted || echo refused)" refused
+    st "a release tag with a component of $huge is refused" \
+        "$(
+            gh() { printf 'v4.%s' "$huge"; }
+            latest_release foo/bar >/dev/null 2>&1 && echo ok || echo failed
+        )" failed
+done
+st "a two-component Tari prerelease is listed, not unchecked" \
+    "$(
+        gh() { printf 'v6.1-pre.0'; }
+        ok newer_tari_prereleases v6.0.1-pre.0
+    )" v6.1-pre.0
+st "the UTF-8 locale the digit cases need is installed" \
+    "$({ export LC_ALL=en_US.UTF-8; } 2>&1)" ""
+for suffix in '@<b>|x' ':v6.0.2-pre.0' '-mainnet'; do
+    st "a Tari prerelease tag ending $suffix is unchecked, not listed" \
+        "$(
+            gh() { printf 'v6.0.2-pre.0%s' "$suffix"; }
+            newer_tari_prereleases v6.0.1-pre.0 && echo accepted || echo refused
+        )" refused
+done
+for digit in ٢ ²; do
+    st "a non-ASCII digit $digit is unchecked in a UTF-8 locale" \
+        "$(
+            export LC_ALL=en_US.UTF-8
+            version_status 1.1.3 "1.$digit.3" >/dev/null 2>&1 && echo accepted || echo refused
+        )" refused
+    st "a release tag with the non-ASCII digit $digit is refused" \
+        "$(
+            export LC_ALL=en_US.UTF-8
+            gh() { printf 'v1.%s.3' "$digit"; }
+            latest_release foo/bar >/dev/null 2>&1 && echo ok || echo failed
+        )" failed
+done
 st "unreadable prerelease feed is unchecked" \
     "$(
         gh() { return 1; }
@@ -72,8 +123,11 @@ st "a tag with report markup is refused" \
         gh() { printf 'v6.0.0|bad'; }
         latest_release foo/bar >/dev/null 2>&1 && echo ok || echo failed
     )" failed
-# A COMMIT pin cannot be compared against a TAG. What follows covers the resolution that
-# makes the rigforge row honest, and the property the sha comparison rests on.
+st "a two-component release tag is accepted" \
+    "$(
+        gh() { printf 'v4.19'; }
+        ok latest_release foo/bar
+    )" "v4.19"
 st "an upstream tag resolves to the commit it names" \
     "$(
         gh() { printf '%s' 4ce29b3daf063fd1b45e050649e93aa9592618e1; }
@@ -134,18 +188,22 @@ proto_report() {
     printf '%s|%s|%s' "$failed" "$stale" "$ST_ROW"
 }
 ST_LOCAL_BUILD_RC=0 ST_UPSTREAM_BUILD_RC=0 ST_BUF_BREAKING_RC=0
-st "matching Tari protos render current in the weekly report" "$(proto_report)" "0|0|tari gRPC schema \`f42e14d\` \`v6.0.0\` compatible"
+st "matching Tari protos render current in the weekly report" "$(proto_report)" "0|0|tari gRPC schema \`c0055e8\` \`v6.0.0\` compatible"
 ST_BUF_BREAKING_RC=100
-st "a node-side deletion renders breaking drift" "$(proto_report)" "0|1|tari gRPC schema \`f42e14d\` \`v6.0.0\` **breaking drift**"
+st "a node-side deletion renders breaking drift" "$(proto_report)" "0|1|tari gRPC schema \`c0055e8\` \`v6.0.0\` **breaking drift**"
 ST_BUF_BREAKING_RC=0
-st "a node-side addition stays compatible" "$(proto_report)" "0|0|tari gRPC schema \`f42e14d\` \`v6.0.0\` compatible"
+st "a node-side addition stays compatible" "$(proto_report)" "0|0|tari gRPC schema \`c0055e8\` \`v6.0.0\` compatible"
 ST_BUF_BREAKING_RC=1
-st "a failed comparison keeps its own unchecked report" "$(proto_report)" "1|0|tari gRPC schema \`f42e14d\` \`v6.0.0\` **schema comparison failed — NOT checked**"
+st "a failed comparison keeps its own unchecked report" "$(proto_report)" "1|0|tari gRPC schema \`c0055e8\` \`v6.0.0\` **schema comparison failed — NOT checked**"
 ST_UPSTREAM_BUILD_RC=1 ST_BUF_BREAKING_RC=0
-st "a failed upstream build renders unchecked in the weekly report" "$(proto_report)" "1|0|tari gRPC schema \`f42e14d\` \`v6.0.0\` **upstream schema fetch/build failed — NOT checked**"
+st "a failed upstream build renders unchecked in the weekly report" "$(proto_report)" "1|0|tari gRPC schema \`c0055e8\` \`v6.0.0\` **upstream schema fetch/build failed — NOT checked**"
 ST_UPSTREAM_BUILD_RC=0 ST_LOCAL_BUILD_RC=100
-st "a local parse failure keeps its own unchecked report" "$(proto_report)" "1|0|tari gRPC schema \`f42e14d\` \`v6.0.0\` **vendored schema build failed — NOT checked**"
+st "a local parse failure keeps its own unchecked report" "$(proto_report)" "1|0|tari gRPC schema \`c0055e8\` \`v6.0.0\` **vendored schema build failed — NOT checked**"
 st "the real weekly report invokes the Tari proto row" "$(grep -c '^add_tari_proto_row$' "$0")" "1"
+st "the weekly report states the static-binary CVE gap (#4277)" \
+    "$(static_binary_gap_note)" \
+    "The monerod, p2pool and xmrig-proxy pins are sha256-verified static binaries with no package metadata: Trivy reports no CVEs for them and this report tracks newer versions, not advisories. Bump any of the three only after checking the upstream release notes and security advisories for the new version, and record that check in the bump PR."
+st "the real weekly report carries the static-binary gap note" "$(grep -c 'static_binary_gap_note' "$0")" "2"
 integration_root=$(mktemp -d)
 trap 'rm -rf "$integration_root"' EXIT
 mkdir -p "$integration_root/os/rootfs" "$integration_root/scripts/watch"

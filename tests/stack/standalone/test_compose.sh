@@ -30,7 +30,7 @@ P2POOL_ONION_ADDRESS=c.onion
 P2POOL_FLAGS=
 P2POOL_PORT=37889
 STRATUM_BIND=0.0.0.0
-XVB_POOL_URL=na.xmrvsbeast.com:4247
+XVB_POOL_URL=eu.xmrvsbeast.com:4247
 XVB_DONOR_ID=49Wallet
 XVB_ENABLED=true
 P2POOL_URL=172.28.0.28:3333
@@ -133,24 +133,10 @@ expect_absent "no get_info (creds) in compose healthcheck" "get_info"
 # socket proxies that previously fell back to Docker's uncapped default. All 9 services (monerod is
 # present under the local_node profile in this env) render one `max-size` line each.
 expect_min "log rotation on every service" "max-size:" 9
-# Image digest pinning (#135): the externally-pulled images must reference an immutable @sha256
-# digest, not just a mutable tag, so a re-pushed tag can't silently change the running image.
-#
-# The WHOLE reference, not the `tag@sha256:` prefix (#1137). In a `tag@digest` reference the digest
-# is authoritative and the tag is decoration — that is the point of the pin, per the comment on
-# these images in docker-compose.yml. A prefix match therefore passes on the half-done bump that
-# matters: move the tag here and in the compose file, leave the digest, and the stack keeps pulling
-# the old image while the file, this test, the release notes and the docs all announce the new
-# version. Spelling the digest out makes the value a reviewable part of the diff at bump time.
-# A COUNT, not a presence check (#1137's residual). This image runs TWICE — docker-proxy and
-# docker-control — and expect_present is a grep -q, so it matches either line: bumping one proxy and
-# leaving the other was green. The two would then run different socket-proxy builds, which is exactly
-# the split the separate-proxy design exists to prevent.
 expect_min "tecnativa socket-proxy pinned by digest (both proxies)" "tecnativa/docker-socket-proxy:v0.5.0@sha256:1f5038b54f06c3e18422902cf00ba21803d1c97805aae032e5e6673d532d3459" 2
-expect_present "caddy pinned by digest" "caddy:2.11.7@sha256:f2a1290d0463aad60660d4ec134943f183ee2a5f6c3eb7bf32dd984f2f020772"
-expect_present "tari node pinned by digest" "minotari_node:v6.0.1-pre.0-mainnet@sha256:23ce381b74e48cf67677dfe85c800daf54a155a610c595c94b16db6b186950ec"
+expect_present "caddy pinned by digest" "caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7"
+expect_present "tari node pinned by digest" "minotari_node:v6.3.0-mainnet@sha256:3f3de5b06eefea9447c66dd87c906783ca936dcdb68783d3d93b111f939cbe50"
 
-# Per-service precision checks via the JSON render.
 JSON="$(docker compose --env-file "$ENV_FILE" -f "$ROOT/docker-compose.yml" config --format json 2>/dev/null)"
 jq_assert() { # <label> <filter> [json, default $JSON]
     if jq -e "$2" <<<"${3-$JSON}" >/dev/null 2>&1; then echo "  ✓ $1"; else
@@ -179,7 +165,7 @@ jq_assert "both socket proxies publish only to the host loopback" \
 jq_assert "mining services are not on proxy_net" \
     '[.services["monerod"], .services["tari"], .services["p2pool"], .services["xmrig-proxy"]] | all((.networks // {} | keys) | any(. == "proxy_net") | not)'
 jq_assert "p2pool disables its persistent file log (#1989)" '.services.p2pool.command | index("--no-log-file") != null'
-# The Tari probe uses the [m] bracket so grep can't match its own argv (a false-healthy bug).
+jq_assert "tari mounts build/tari read-only" '[.services.tari.volumes[] | select(.target == "/var/tari/config")] | length == 1 and .[0].type == "bind" and .[0].read_only == true'
 jq_assert "tari healthcheck uses the [m]inotari self-match guard" '(.services.tari.healthcheck.test | tostring) | contains("[m]inotari")'
 jq_assert "tari runs under an init that reaps and forwards signals (#2627)" '.services.tari.init == true'
 jq_assert "compose project name is pinned to pithead" '.name == "pithead"'
@@ -271,6 +257,7 @@ jq_assert "dashboard config.reference.json prefill mounted read-only (#33)" \
     '.services.dashboard.volumes | any((.target == "/host-config/config.reference.json") and (.read_only == true))'
 jq_assert "dashboard config.core-keys.json shortlist mounted read-only (#529)" \
     '.services.dashboard.volumes | any((.target == "/host-config/config.core-keys.json") and (.read_only == true))'
+jq_assert "donation defaults reach the dashboard (#4309)" '.services.dashboard.environment | .DONATION_ENABLED == "false" and .DONATION_PERCENT == "0" and .DONATION_TOR_ENABLED == "true"'
 jq_assert "control staged/ dir never enters the container (#33)" \
     '.services.dashboard.volumes | any(.target | contains("staged")) | not'
 jq_assert "control channel defaults off in the dashboard env (#33)" \
@@ -320,25 +307,12 @@ jq_assert "exactly 5 depends_on edges total (#565)" \
 jq_assert "tari-wallet healthcheck probes gRPC (#2498)" \
     '.services["tari-wallet"].healthcheck.test == ["CMD", "/wallet-config/wallet-healthcheck.sh"]'
 jq_assert "tari-wallet wrapper may repair its volume before dropping uid (#2454)" \
-    '.services["tari-wallet"] | .user == "0:0" and .cap_drop == ["ALL"] and ((.cap_add | sort) == (["CHOWN", "DAC_OVERRIDE", "SETUID", "SETGID"] | sort)) and .read_only == true'
-jq_assert "tari-wallet runs under an init that reaps and forwards signals (#2657)" '.services["tari-wallet"].init == true'
-# The console wallet's digest pin had NO assertion anywhere (#1137). It cannot have one where the
-# other three live: $RENDERED is built with COMPOSE_PROFILES=local_node,local_tari and tari-wallet
-# is profiles: ["tari_payout_confirm"], so an expect_present there would pass and fail identically —
-# it is not in that render at all. Here it is, for the same reason the healthcheck assertion above
-# is. Whole reference, not the `tag@sha256:` prefix, for the reason given at the other three.
+    '.services["tari-wallet"] | .user == "0:0" and .cap_drop == ["ALL"] and ((.cap_add | sort) == (["CHOWN", "DAC_OVERRIDE", "KILL", "SETUID", "SETGID"] | sort)) and .read_only == true'
+jq_assert "tari-wallet runs under an init that reaps and forwards signals (#2657)" '.services["tari-wallet"] | .init == true and .stop_grace_period == "1m0s"'
 jq_assert "tari console wallet pinned by digest (#1137)" \
-    '.services["tari-wallet"].image == "ghcr.io/tari-project/minotari_console_wallet:v6.0.1-pre.0-mainnet@sha256:6f1f7d8990d304466f70a0379dcef4825c29b785c10d7fc7dff4d89163ed1b9d"'
-# The two Tari images are one component, bumped together, so a tag that moves on one and not the
-# other is a silent split-brain — the node speaking one protocol version and the wallet another.
-# Nothing compared them, and `scripts/release/release.sh pin tari` reads the NODE only (#1138), so a wallet
-# left behind is invisible in the release notes as well.
+    '.services["tari-wallet"].image == "ghcr.io/tari-project/minotari_console_wallet:v6.3.0-mainnet@sha256:f7ed5e6242d2ab8ec166a28cfcf588d24b1274ea7fad581c63066a030ce521fb"'
 jq_assert "both Tari images carry the same tag (#1137)" \
     '[.services["tari"].image, .services["tari-wallet"].image] | map(split("@")[0] | split(":")[-1]) | unique | length == 1'
-# Compose healthchecks close the #904 gap. `pithead status` and the dashboard's container-health
-# alert (#337) read these states, and a service without a check reports Up even when dead inside —
-# so with every profile active (this render), no service may lack one, and each of the five late
-# arrivals probes real readiness with tooling its own image ships.
 jq_assert "every service carries a healthcheck (#904)" \
     '[.services[] | select(.healthcheck == null)] | length == 0'
 jq_assert "xmrig-proxy healthcheck probes the control API via script (#904)" \
@@ -353,21 +327,14 @@ jq_assert "xmrig-proxy healthcheck still runs the real script when present (#109
     '(.services["xmrig-proxy"].healthcheck.test | tostring) | contains("exec /usr/local/bin/xmrig-proxy-healthcheck.sh")'
 jq_assert "dashboard healthcheck probes /api/state via script (#904)" \
     '.services.dashboard.healthcheck.test == ["CMD", "/app/healthcheck.sh"]'
-jq_assert "caddy healthcheck probes the admin endpoint with wget (#904)" \
-    '(.services.caddy.healthcheck.test | tostring) | contains("wget") and contains("2019/config/")'
+jq_assert "caddy healthcheck probes the loopback health site, not the admin endpoint" \
+    '.services.caddy.healthcheck.test == ["CMD", "wget", "-q", "--spider", "-T", "5", "http://127.0.0.1:2019/"]'
+jq_assert "caddy runs the image's own command on the rendered Caddyfile, with no admin address set" \
+    '.services.caddy | .command == null and .entrypoint == null and ((.environment // {}) | has("CADDY_ADMIN") | not)'
 jq_assert "both socket proxies healthcheck /_ping through HAProxy (#904)" \
     '[.services["docker-proxy"], .services["docker-control"]] | all((.healthcheck.test | tostring) | contains("wget") and contains("2375/_ping"))'
-# The standing #90 bar, applied to the new probes: no secret rides in a rendered healthcheck
-# command. The env file above sets PROXY_AUTH_TOKEN=token, so any interpolation of the API token
-# into a probe would surface as the literal "token" here.
 jq_assert "no healthcheck command carries the proxy auth token (#90/#904)" \
     '[.services[] | (.healthcheck.test | tostring)] | all(contains("token") | not)'
-# Profile-map drift guard (#822, same pattern as the depends_on count guard above): compose never
-# removes a profile-deactivated service's container (#795), so remove_deactivated_profile_containers
-# in the pithead script is the only thing that does — and it hardcodes the service↔profile map.
-# Enumerate every profile-gated service from the compose file itself (--profile '*' activates them
-# all, whatever their names) and diff against the map parsed out of the script's function body: a
-# new profile-gated service, a renamed profile, or a stale map entry fails here until both agree.
 COMPOSE_PROFILE_MAP="$(docker compose --env-file "$ENV_FILE" --profile '*' -f "$ROOT/docker-compose.yml" config --format json 2>/dev/null |
     jq -r '.services | to_entries[] | select(.value.profiles) | .value.profiles[] as $p | "\(.key)=\($p)"' | sort)"
 SCRIPT_PROFILE_MAP="$(sed -n '/^remove_deactivated_profile_containers()/,/^}/p' "$ROOT/pithead" |

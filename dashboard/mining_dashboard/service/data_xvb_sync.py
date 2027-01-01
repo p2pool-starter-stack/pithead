@@ -3,6 +3,7 @@ import logging
 import time
 
 from mining_dashboard.client.xvb_client import (
+    _WINNERS_MAX_FUTURE_S,
     REG_INVALID,
     REG_NOT_ELIGIBLE,
     REG_OK,
@@ -50,7 +51,13 @@ class DataXvbSyncMixin:
         real_xvb_stats = await asyncio.to_thread(self.xvb_client.get_stats)
         if not real_xvb_stats:
             return  # fetch failed — keep the last reading + last_update frozen so #311 can detect it
+        if "avg_1h" not in real_xvb_stats:
+            stored = await asyncio.to_thread(self.state_manager.get_xvb_stats)
+            if real_xvb_stats["fail_count"] <= stored.get("fail_count", 0):
+                return
         await asyncio.to_thread(self.state_manager.update_xvb_stats, **real_xvb_stats)
+        if "avg_1h" not in real_xvb_stats:
+            return
         logger.info(f"External Sync: XvB Stats Updated (1h={real_xvb_stats['avg_1h']:.0f} H/s)")
 
         # v1.7 telemetry backbone (#196 Wave-0): persist the XvB scalars as a time series, wall-
@@ -111,7 +118,14 @@ class DataXvbSyncMixin:
             xvb.get("avg_1h", 0) or 0,
             xvb.get("avg_24h", 0) or 0,
             self.state_manager.get_tiers(),
-            max((w.get("ts", 0) or 0 for w in recent_wins), default=0.0),
+            max(
+                (
+                    ts
+                    for w in recent_wins
+                    if (ts := w.get("ts", 0) or 0) <= now + _WINNERS_MAX_FUTURE_S
+                ),
+                default=0.0,
+            ),
             now,
         )
         if now - self._last_xvb_winners_sync < gate:

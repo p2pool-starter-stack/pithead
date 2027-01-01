@@ -30,7 +30,7 @@ from mining_dashboard.web.views.views import build_state
 
 class TestHashrate:
     def test_formats_hashrates(self, _hashrate, _metrics):
-        hr = _hashrate(_metrics(total_h15=10500, p2pool_1h=8000, xvb_1h=2100))
+        hr = _hashrate(_metrics(total_now=10500, total_h15=1, p2pool_1h=8000, xvb_1h=2100))
         assert hr["total"] == "10.50 kH/s"
         assert hr["p2p_1h"] == "8.00 kH/s"
         assert hr["xvb_1h"] == "2.10 kH/s"
@@ -166,7 +166,7 @@ class TestBlocksDiskGrowthXvbHistorySeries:
 
     def _payout_mgr(self, rows_by_chain):
         mgr = MagicMock()
-        mgr.get_payouts.side_effect = lambda chain: rows_by_chain.get(chain, [])
+        mgr.get_payouts.side_effect = lambda chain, wallet_id: rows_by_chain.get(chain, [])
         return mgr
 
     def test_build_payouts_shape_ms_epoch_and_atomic_amount(self, monkeypatch):
@@ -212,7 +212,7 @@ class TestBlocksDiskGrowthXvbHistorySeries:
         out = series_views.build_payouts(mgr, "all")
         assert out["monero"] == []
         assert len(out["tari"]) == 1
-        mgr.get_payouts.assert_called_once_with("tari")  # disabled chain never queried
+        mgr.get_payouts.assert_called_once_with("tari", series_views.configured_wallet_id("tari"))
         assert series_views.build_payouts(None, "all") == {"monero": [], "tari": []}
 
     def test_payouts_ride_build_state_end_to_end(self, _data, _state_mgr, monkeypatch):

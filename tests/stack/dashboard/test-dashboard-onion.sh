@@ -36,8 +36,10 @@ caddy_onion="$(
     cat Caddyfile
 )"
 assert_contains "onion vhost bound to the bridge gateway" "$caddy_onion" "http://172.28.0.1 {"
-assert_contains "onion vhost carries basic_auth" "$caddy_onion" "basic_auth"
-# The onion site (everything after the gateway address) must not get a TLS directive.
+assert_contains "onion vhost carries the counted basic check" "${caddy_onion#*172.28.0.1}" "uri /api/auth/basic"
+assert_contains "onion vhost carries the session gate" "${caddy_onion#*172.28.0.1}" "forward_auth @pithead_session 127.0.0.1:8000"
+assert_contains "onion vhost serves the sign-in endpoints" "${caddy_onion#*172.28.0.1}" "@pithead_public path /login"
+assert_eq "onion vhost sends the proxy secret on every app upstream" "$(printf '%s\n' "${caddy_onion#*172.28.0.1}" | grep -c 'header_up X-Pithead-Proxy-Secret {env.DASHBOARD_PROXY_SECRET}$')" "4"
 onion_site="${caddy_onion#*172.28.0.1}"
 case "$onion_site" in
 *"tls internal"*) bad "onion vhost is plain HTTP" "'tls internal' present on the onion site" ;;
@@ -80,9 +82,8 @@ case "$https_site" in
 *"tls internal"*) ok "onion HTTPS vhost uses a self-signed cert (tls internal)" ;;
 *) bad "onion HTTPS vhost uses tls internal" "no 'tls internal' on the https onion site" ;;
 esac
-assert_contains "onion HTTPS vhost carries the same basic_auth (#343)" "$https_site" "basic_auth"
-# Not yet provisioned (placeholder address) -> HTTP onion vhost only, no HTTPS one (a later apply adds it).
-# shellcheck disable=SC1090  # STACK path is dynamic by design
+assert_contains "onion HTTPS vhost carries the same counted basic check (#343)" "$https_site" "uri /api/auth/basic"
+# shellcheck disable=SC1090
 caddy_onion_ph="$(
     cd "$SANDBOX" && source "$STACK" 2>/dev/null
     set +e
@@ -210,6 +211,7 @@ printf '{"dashboard":{"onion":{"enabled":true}}}' >"$upg_autopw_dir/config.json"
     is_source_checkout() { return 1; }
     docker() { :; }
     log() { :; }
+    wait_services_healthy() { return 0; }
     stack_upgrade >/dev/null 2>&1
 )
 upg_genpw="$(jq -r '.dashboard.auth.password // ""' "$upg_autopw_dir/config.json")"
@@ -278,6 +280,7 @@ upg_capture() { # <onion_enabled> <current_onion> -> "captured" when provision r
     }
     export DASHBOARD_ONION_ENABLED="$1"
     export DASHBOARD_ONION="$2"
+    wait_services_healthy() { return 0; }
     stack_upgrade
 }
 assert_contains "upgrade captures the onion address when enabled + uncaptured (#356)" "$(upg_capture true '')" "captured"
@@ -299,13 +302,9 @@ case "$upg_regen_off" in
 esac
 
 echo "== black-box: apply captures + renders the HTTPS onion vhost in the SAME run (#546) =="
-# Before the fix, apply's post-up capture block (provision_dashboard_onion && render_env) never
-# re-ran generate_caddyfile, so the https://<onion> vhost (#360) only appeared on some LATER,
-# unrelated apply — a re-apply that changed nothing hit the "No configuration changes detected"
-# early return before ever reaching generate_caddyfile. Drive the real apply() with the heavy
-# machinery stubbed away but generate_caddyfile left REAL, so the Caddyfile is the actual proof.
 AOC="$SANDBOX/apply-onion-capture"
 mkdir -p "$AOC"
+printf '{}\n' >"$AOC/config.json"
 printf 'DEPLOYMENT_COMPLETED=true\n' >"$AOC/.env"
 caddy_apply_capture=$(
     cd "$AOC" || exit

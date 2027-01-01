@@ -101,14 +101,13 @@ This is the DIY path. For the appliance, download `pithead-os-vX.Y.Z.img.xz` fro
 [the appliance guide](docs/appliance.md) instead — no Linux to set up, no command line to learn.
 
 ```bash
-# Grab the latest release — pulls the published, tested images (no local build)
-curl -fsSL https://github.com/p2pool-starter-stack/pithead/releases/latest/download/pithead.tar.gz | tar xz
-cd pithead
-./pithead setup
+# Fetch the latest release, check its sha256 and signature, unpack it and start setup
+curl -fsSL https://raw.githubusercontent.com/p2pool-starter-stack/pithead/main/install.sh | bash
 ```
 
 > Leave `config.json` absent for the setup wizard; have a Monero payout address ready, and a
-> Tari payout address only if you enable merge-mining. For manual configuration, copy
+> Tari payout address only if you enable merge-mining. For manual configuration, check and unpack the
+> bundle by hand ([Get the code](docs/getting-started.md#2-get-the-code)), then copy
 > `config.minimal.json` or `config.reference.json` and edit it before setup; those files inherit
 > reference defaults rather than the wizard's new-install choices. To build from source (a `dev`
 > build), e.g. to contribute, see [Install from source](docs/getting-started.md#alternative-build-from-source).
@@ -253,7 +252,7 @@ Everything runs through `pithead` (`./pithead help` lists it all):
 | `./pithead doctor` | Read-only health report (deps, Docker, AVX2, HugePages, RAM/disk, onion state). |
 | `./pithead version` | Print the installed stack version on one line (offline; also `-V` / `--version`). |
 | `./pithead backup` | Save config, secrets, the Tor onion keys, and the dashboard's database to a passphrase-encrypted archive under `backups/` (`--with-chains` adds blockchain data; `--no-encrypt` writes plaintext; `-y` / `--yes` skips the prompts). |
-| `./pithead restore <archive>` | Restore configuration, data, and validated generated secrets from an encrypted or plaintext backup; regenerate `.env` and `Caddyfile` from the configuration (asks before overwriting; `-y` / `--yes` skips the prompt). |
+| `./pithead restore <archive>` | Restore configuration, data, and validated generated secrets from an encrypted or plaintext backup; regenerate `.env`, `Caddyfile`, and the masked dashboard configuration from the configuration (asks before overwriting; `-y` / `--yes` skips the prompt). |
 | `./pithead rotate-secrets` | Regenerate the stack's internal credentials after a suspected leak — see [Rotating the internal secrets](docs/operations.md#rotating-the-internal-secrets). |
 
 Commands chain in one call (`./pithead apply upgrade` runs both, stopping on the first failure;
@@ -272,6 +271,9 @@ If this stack saved you time, donations to this XMR wallet are appreciated:
 ```
 486aGn4qhH1MkaASjnEWMDN7stD1SVtPF5fvihmjffeBE5ACL1u1jU95KxiqmoiaPZMexi4R4W11MLXut66XWVVF8wjAE5R
 ```
+
+Hashpower donation is unavailable; the baked destination fields ship empty. See
+[Project donations](docs/donation.md) for the destination approval and validation contract.
 
 ## 📄 License
 

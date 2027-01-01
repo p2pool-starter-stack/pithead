@@ -91,7 +91,8 @@ def parse_command(text):
 
 
 def _node_state(sync):
-    """One-glance node health from a :class:`~mining_dashboard.service.metrics.SyncMetric`."""
+    if sync.refused:
+        return "⚠️ not read"
     if sync.down:
         return "\U0001f534 down"
     if sync.done:
@@ -156,7 +157,7 @@ def format_status(metrics, mining_active, host_label="", warnings=None, merge_mi
         lines.extend(f"• {w}" for w in warnings)
     else:
         lines.append("")
-        lines.append("✅ No warnings.")
+        lines.append("✅ No dashboard warnings.")
     return "\n".join(lines)
 
 
@@ -211,6 +212,8 @@ def format_workers(workers, host_label=""):
 
 
 def _sync_line(name, sync):
+    if sync.refused:
+        return f"{name}: ⚠️ node not read"
     if sync.down:
         return f"{name}: \U0001f534 node down"
     if sync.done:
@@ -335,12 +338,8 @@ def format_xvb(metrics, host_label=""):
     lines += [
         "A tier is raffle status, not an XMR payout — donated hashrate earns no P2Pool shares.",
         f"Routed to XvB: {format_hashrate(metrics.xvb_routed_1h)} (1h)",
-        # Credited averages are what XvB itself measures — the figures that actually set your tier
-        # (routed above is what we send; credited is what counts). Showing both explains the tier.
-        f"Credited by XvB: {format_hashrate(metrics.xvb_1h)} (1h) · "
-        f"{format_hashrate(metrics.xvb_24h)} (24h)",
+        f"Credited by XvB: {format_hashrate(metrics.xvb_1h)} (1h) · {format_hashrate(metrics.xvb_24h)} (24h)",
     ]
-    # The share half of raffle eligibility (#158): no PPLNS share means XvB wins are skipped.
     if metrics.shares_in_window > 0:
         lines.append("PPLNS share: \U0001f7e2 held (raffle-eligible)")
     else:

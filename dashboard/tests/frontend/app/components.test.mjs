@@ -115,6 +115,16 @@ test('Header renders the brand, server badges, version + update badges', () => {
     assert.match(html, /New release v9\.9\.9 available/); // update badge (#224)
 });
 
+test('Header renders the paused-mining line as a single bad badge', () => {
+    const text = 'Mining paused here: node out of sync, 8 rigs on backup pool';
+    assert.doesNotMatch(renderApp(), /Mining paused here/);
+    const s = clone();
+    s.badges = [{ text, variant: 'bad' }, ...s.badges];
+    const html = renderApp({ state: s });
+    assert.equal(html.split('Mining paused here').length - 1, 1);
+    assert.match(html, /class="badge badge-bad"[^>]*>Mining paused here: node out of sync, 8 rigs on backup pool</);
+});
+
 test('the theme switcher lives inside the header, not fixed over the page (#1860)', () => {
     // It used to render as a sibling of Header, position: fixed over the viewport (overlapping the
     // chart and the phone hint). It now mounts inside the header's own markup, right of the
@@ -223,9 +233,14 @@ test('Global P2Pool Stats collapses to the headline stats by default (progressiv
     assert.match(card, /Show all \(12\)/);
 });
 
+test('Overview card labels the headline hashrate as live', () => {
+    const card = cardSlice(renderApp(), 'card-overview');
+    assert.match(card, /Total Hashrate \(live\)/);
+});
+
 test('My P2Pool Node Stats collapses to the headline stats by default', () => {
     const card = cardSlice(renderApp(), 'card-mynode');
-    assert.match(card, /Total Hashrate/);
+    assert.match(card, /Total Hashrate \(live\)/);
     assert.match(card, /P2Pool 1h Avg/);
     assert.match(card, /P2Pool 24h Avg/);
     assert.match(card, /Shares \(OK\/Err\)/);

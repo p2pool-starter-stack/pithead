@@ -1,11 +1,46 @@
 # shellcheck shell=bash
 : "${STACK_SUITE:?is unset: this file is a tests/stack/run.sh fragment, not a script — run tests/stack/run.sh}"
+echo "== dashboard.auth.password verdict is the same in every locale (#4453) =="
+build_val_sandbox
+cp "$ROOT/docker-compose.yml" "$V/docker-compose.yml"
+dash_pw_apply() {
+    seed_env
+    [ -z "${4:-}" ] || printf '%s\n' "$4" >>"$V/.env"
+    jq -n --arg w "$CFG_VECTOR_XMR" --arg t "$VALID_TARI" --arg p "$2" --argjson o "$([ -n "${3:-}" ] && echo true || echo false)" \
+        '{monero:{mode:"local",wallet_address:$w,node_username:"u",node_password:"p"},tari:{wallet_address:$t},p2pool:{pool:"main"},dashboard:{secure:true,host:"box.lan",onion:{enabled:$o},auth:{username:"admin",password:$p}}}' >"$V/config.json"
+    (cd "$V" && LC_ALL="$1" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)
+}
+dash_pw_cases() {
+    local loc="$1"
+    echo "-- LC_ALL=$loc --"
+    out=$(dash_pw_apply "$loc" "pässwörd-12345")
+    assert_not_contains "non-ASCII password is accepted" "$out" "dashboard.auth.password must be"
+    out=$(dash_pw_apply "$loc" "$(printf 'ä%.0s' $(seq 36))")
+    assert_not_contains "36 two-byte characters are accepted" "$out" "dashboard.auth.password must be"
+    out=$(dash_pw_apply "$loc" "ääääääx")
+    assert_contains "7 characters are rejected, whatever their byte count" "$out" "dashboard.auth.password must be 8–128 characters"
+    out=$(dash_pw_apply "$loc" "$(printf 'a%.0s' $(seq 129))")
+    assert_contains "129 characters are rejected" "$out" "dashboard.auth.password must be 8–128 characters"
+    out=$(dash_pw_apply "$loc" 'pässwörd-"12345')
+    assert_contains "a double-quote is rejected" "$out" "dashboard.auth.password must be 8–128 characters"
+    out=$(dash_pw_apply "$loc" "$(printf 'ä%.0s' $(seq 16))" onion)
+    assert_contains "onion: 16 identical two-byte characters are a repeated character" "$out" "single repeated character"
+    out=$(dash_pw_apply "$loc" "äöüäöüäö" onion)
+    assert_contains "onion: 8 two-byte characters are under the 16-character floor" "$out" "must be at least 16 characters when dashboard.onion.enabled"
+    out=$(dash_pw_apply "$loc" "парольпароль" onion)
+    assert_contains "onion: 12 Cyrillic characters are under the 16-character floor" "$out" "must be at least 16 characters when dashboard.onion.enabled"
+    out=$(dash_pw_apply "$loc" "пароль-пароль-äö" onion)
+    assert_not_contains "onion: 16 non-ASCII characters meet the floor" "$out" "must be at least 16 characters"
+}
+dash_pw_cases C
+dash_pw_cases C.UTF-8
+
 echo "== black-box: onion password dry-run refusal and cancelled apply =="
 # Manual QA must distinguish a read-only validation failure from normal apply, which writes
 # a generated password before asking for confirmation. Drive the real CLI with Docker stubbed.
 onion_apply_password_cases() {
-    # shellcheck disable=SC2034 # WALLET is consumed by shared control fixture helpers.
-    local SANDBOX="$SANDBOX/onion-apply-password" C CTRL_LOG WALLET
+    # shellcheck disable=SC2034
+    local SANDBOX="$SANDBOX/onion-apply-password" C CTRL_LOG CFG_VECTOR_XMR="$CFG_VECTOR_XMR"
     local out rc generated
     build_control_sandbox
     seed_control_env
@@ -55,3 +90,56 @@ onion_apply_password_cases() {
     )" 0
 }
 onion_apply_password_cases
+
+echo "== dashboard.auth.password over 72 bytes is refused before hashing =="
+dash_pw_hash_log=""
+dash_pw_rc=""
+dash_pw_bytes_apply() {
+    export DOCKER_LOG="$V/hash.log"
+    : >"$DOCKER_LOG"
+    out=$(dash_pw_apply "$1" "$2" "" "${3:-}")
+    dash_pw_rc=$?
+    dash_pw_hash_log=$(cat "$DOCKER_LOG")
+}
+dash_pw_assert_refused() {
+    local label="$1" bytes="$2"
+    assert_rc "$label fails apply" "$dash_pw_rc" 1
+    assert_contains "$label: the byte count is named" "$out" "dashboard.auth.password is $bytes bytes"
+    assert_contains "$label: the 72-byte limit is named" "$out" "accepts at most 72 bytes"
+    assert_not_contains "$label: refused before the hash is tried" "$dash_pw_hash_log" "hash-password"
+}
+dash_pw_assert_hashed() {
+    local label="$1"
+    assert_rc "$label: apply succeeds" "$dash_pw_rc" 0
+    assert_not_contains "$label: within the limit" "$out" "accepts at most 72 bytes"
+    assert_contains "$label: reaches the hash, so the limit is not lower" "$dash_pw_hash_log" "hash-password"
+}
+dash_pw_bytes_cases() {
+    local loc="$1"
+    echo "-- LC_ALL=$loc --"
+    dash_pw_bytes_apply "$loc" "$(printf 'a%.0s' $(seq 73))"
+    dash_pw_assert_refused "73 ASCII characters" 73
+    dash_pw_bytes_apply "$loc" "$(printf 'ä%.0s' $(seq 37))"
+    dash_pw_assert_refused "37 two-byte characters" 74
+    dash_pw_bytes_apply "$loc" "$(printf 'a%.0s' $(seq 72))"
+    dash_pw_assert_hashed "72 ASCII characters"
+    dash_pw_bytes_apply "$loc" "$(printf 'ä%.0s' $(seq 36))"
+    dash_pw_assert_hashed "36 two-byte characters"
+}
+dash_pw_bytes_cases C
+dash_pw_bytes_cases C.UTF-8
+
+echo "== an unchanged password over 72 bytes keeps the hash it has =="
+dash_pw_long=$(printf 'a%.0s' $(seq 73))
+dash_pw_fp="DASHBOARD_AUTH_PW_FP=$(printf '%s' "$dash_pw_long" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)"
+dash_pw_stored_hash=$(printf '%s' '$2y$14$UNITTESTstoredhashvalue00000000000000000000000' | openssl base64 -A)
+dash_pw_bytes_apply C "$dash_pw_long" "$dash_pw_fp"$'\n'"DASHBOARD_AUTH_HASH_B64=$dash_pw_stored_hash"
+assert_rc "an unchanged 73-character password: apply succeeds" "$dash_pw_rc" 0
+assert_contains "an unchanged 73-character password still reaches the end of validation" "$out" "Rendering environment configuration"
+assert_not_contains "an unchanged 73-character password is not refused" "$out" "accepts at most 72 bytes"
+assert_not_contains "an unchanged 73-character password is not re-hashed" "$dash_pw_hash_log" "hash-password"
+assert_contains "an unchanged 73-character password keeps the hash it was given" "$(cat "$V/.env")" "DASHBOARD_AUTH_HASH_B64=$dash_pw_stored_hash"
+dash_pw_bytes_apply C "$dash_pw_long" "$dash_pw_fp"$'\n'"DASHBOARD_AUTH_HASH_B64="
+dash_pw_assert_refused "a matching fingerprint with an empty hash" 73
+dash_pw_bytes_apply C "$dash_pw_long" "$dash_pw_fp"
+dash_pw_assert_refused "a matching fingerprint with no hash line" 73

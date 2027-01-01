@@ -20,10 +20,10 @@ set_wallet() { fake_ctl fake-wallet-rpc 18082 "$1" >/dev/null || c_bad "set Mone
 set_tari_wallet() { fake_ctl fake-tari-wallet 18153 "$1" >/dev/null || c_bad "set Tari wallet transfers" "control POST failed"; }
 wallet_calls() { fake_ctl fake-wallet-rpc 18082 '{}' | jq -r '.calls'; }
 tari_wallet_calls() { fake_ctl fake-tari-wallet 18153 '{}' | jq -r '.calls'; }
-wallet_status() { # <monero|tari>
-    compose exec -T dashboard python3 -c 'import json,sys,urllib.request; s=json.load(urllib.request.urlopen("http://127.0.0.1:8000/api/state",timeout=5)); print(json.dumps(s["earnings"]["tari_confirmed" if sys.argv[1]=="tari" else "confirmed"]))' "$1"
+wallet_status() {
+    compose exec -T dashboard python3 -c 'import json,os,sys,urllib.request; s=json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8000/api/state",headers={"X-Pithead-Proxy-Secret":os.environ["DASHBOARD_PROXY_SECRET"]}),timeout=5)); print(json.dumps(s["earnings"]["tari_confirmed" if sys.argv[1]=="tari" else "confirmed"]))' "$1"
 }
-wait_wallet_field() { # <chain> <field> <expected>
+wait_wallet_field() {
     local end=$(($(date +%s) + 20))
     while [ "$(date +%s)" -lt "$end" ]; do
         [ "$(wallet_status "$1" | jq -r ".${2}" 2>/dev/null)" = "$3" ] && return 0
@@ -52,11 +52,12 @@ wait_payout() { # wait_payout <chain> <amount> [timeout]
         result="$(
             compose exec -T dashboard python3 - "$chain" "$amount" <<'PY' 2>&1
 import json
+import os
 import sys
 import urllib.request
 
 chain, amount = sys.argv[1], float(sys.argv[2])
-state = json.load(urllib.request.urlopen("http://127.0.0.1:8000/api/state", timeout=5))
+state = json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8000/api/state", headers={"X-Pithead-Proxy-Secret": os.environ["DASHBOARD_PROXY_SECRET"]}), timeout=5))
 confirmed = state["earnings"]["confirmed" if chain == "monero" else "tari_confirmed"]
 total = confirmed["xmr_all" if chain == "monero" else "xtm_all"]
 if confirmed.get("enabled") and total == amount:
@@ -117,7 +118,11 @@ scenario_payout_confirmation() {
     if [ "$(payout_alert_count)" = 1 ]; then c_ok "Monero payout alert fired once"; else c_bad "Monero payout alert fired once" "got $(payout_alert_count)"; fi
     set_wallet '{"transfers":[{"txid":"a1","amount":250000000000,"height":100,"timestamp":1000}]}'
     wait_min_height 100
-    if [ "$(payout_alert_count)" = 1 ] && [ "$(wallet_min_height)" = 100 ]; then c_ok "Monero payout replay fires no alert and seeds min_height"; else c_bad "Monero payout replay fires no alert and seeds min_height" "alerts=$(payout_alert_count), min_height=$(wallet_min_height)"; fi
+    if [ "$(payout_alert_count)" = 1 ] && [ "$(wallet_min_height)" = 100 ]; then c_ok "Monero payout replay fires no alert and seeds min_height"; else
+        c_bad "Monero payout replay fires no alert and seeds min_height" "alerts=$(payout_alert_count), min_height=$(wallet_min_height), wallet_calls=$(wallet_calls)"
+        compose logs --no-color --timestamps --since 90s dashboard 2>&1 |
+            /usr/bin/grep -aE "payout|Payout|Poll step|wallet-rpc|Collection Error|ERROR" | tail -25 || true
+    fi
 
     compose exec -T fake-sink sh -c ': > /tmp/requests.log'
     set_tari_wallet '{"transactions":[{"tx_id":7,"amount":2500000,"timestamp":1000,"mined_in_block_height":100}]}'
@@ -133,9 +138,10 @@ scenario_payout_confirmation() {
     empty_state="$(
         compose exec -T dashboard python3 - <<'PY' 2>&1
 import json
+import os
 import urllib.request
 
-state = json.load(urllib.request.urlopen("http://127.0.0.1:8000/api/state", timeout=5))
+state = json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8000/api/state", headers={"X-Pithead-Proxy-Secret": os.environ["DASHBOARD_PROXY_SECRET"]}), timeout=5))
 monero, tari = state["earnings"]["confirmed"], state["earnings"]["tari_confirmed"]
 if monero.get("enabled") and tari.get("enabled") and monero.get("xmr_all") == 0.25 and tari.get("xtm_all") == 2.5:
     print("OK")
@@ -170,29 +176,30 @@ PY
     set_wallet '{"address":"49iTestWalletPlaceholderXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX"}'
     set_tari_wallet '{"address":"tari-test-wallet"}'
     wait_wallet_field monero down false && wait_wallet_field tari down false
-    compose stop fake-wallet-rpc >/dev/null
-    compose stop fake-tari-wallet >/dev/null
-    # Track each wallet separately after its first unreachable observation. The 4s
-    # debounce can be seen on the next 2s collection cycle; allow one more cycle.
-    # The overall window also covers serial wallet RPC timeouts before both are observed.
+    compose stop -t 1 fake-wallet-rpc >/dev/null
+    compose --profile wallet-outage up -d fake-wallet-down >/dev/null
+    compose stop -t 1 fake-tari-wallet >/dev/null
     outage_state="$(
-        compose exec -T dashboard python3 - <<'PY'
+        compose exec -T dashboard python3 - <<'PY' 2>&1
 import json
+import os
 import time
 import urllib.request
 
-first_seen = {}
-deadline = time.monotonic() + 45
+debounce = float(os.environ["NODE_DOWN_AFTER_SEC"])
+interval = float(os.environ["UPDATE_INTERVAL"])
+serial_wallet_timeouts = 25.0
+down_bound = debounce + 2 * serial_wallet_timeouts + 2 * interval + 5
+deadline = time.monotonic() + down_bound + 40
 while time.monotonic() < deadline:
-    state = json.load(urllib.request.urlopen("http://127.0.0.1:8000/api/state", timeout=5))
+    state = json.load(urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8000/api/state", headers={"X-Pithead-Proxy-Secret": os.environ["DASHBOARD_PROXY_SECRET"]}), timeout=5))
     wallets = {"monero": state["earnings"]["confirmed"], "tari": state["earnings"]["tari_confirmed"]}
-    now = time.monotonic()
+    now = time.time()
     for chain, wallet in wallets.items():
-        if wallet["reachable"] is False:
-            first_seen.setdefault(chain, now)
-        if chain in first_seen and not wallet["down"] and now - first_seen[chain] > 8:
-            raise SystemExit(f"{chain} stayed up over 8s after unreachable")
-    if len(first_seen) == 2 and all(wallet["down"] for wallet in wallets.values()):
+        if wallet["reachable"] is False and not wallet["down"]:
+            if now - wallet["since"] > down_bound:
+                raise SystemExit(f"{chain} stayed up over {down_bound:.0f}s after unreachable")
+    if all(w["reachable"] is False and w["down"] for w in wallets.values()):
         print("OK")
         break
     time.sleep(0.5)
@@ -203,7 +210,12 @@ PY
     if [ "$outage_state" = OK ] &&
         [ "$(wallet_down_count monero)" = 3 ] && [ "$(wallet_down_count tari)" = 3 ] &&
         [ "$(wallet_status monero | jq -r .reachable)" = false ] &&
-        [ "$(wallet_status tari | jq -r .reachable)" = false ]; then c_ok "stopped wallets turn earnings red"; else c_bad "stopped wallets turn earnings red" "Monero=$(wallet_status monero), Tari=$(wallet_status tari)"; fi
+        [ "$(wallet_status tari | jq -r .reachable)" = false ]; then c_ok "stopped wallets turn earnings red"; else
+        c_bad "stopped wallets turn earnings red" "Monero=$(wallet_status monero), Tari=$(wallet_status tari), outage_state=$outage_state"
+        compose logs --no-color --timestamps --since 90s dashboard 2>&1 |
+            /usr/bin/grep -aE "payout|Payout|Poll step|wallet|Tari|Collection Error|ERROR" | tail -25 || true
+    fi
+    compose --profile wallet-outage rm -sf fake-wallet-down >/dev/null
     compose start fake-wallet-rpc >/dev/null
     compose start fake-tari-wallet >/dev/null
 
@@ -222,7 +234,7 @@ PY
         c_bad "broken Tari wallet secret yields unhealthy gRPC health" "could not start health row"
     fi
 
-    # Control: disabling payout confirmation constructs neither wallet client nor any wallet dial.
+    compose stop dashboard >/dev/null
     set_wallet '{"transfers":[],"reset_calls":true}'
     set_tari_wallet '{"transactions":[],"reset_calls":true}'
     PAYOUT_CONFIRM_ENABLED=false TARI_PAYOUT_CONFIRM_ENABLED=false compose up -d --force-recreate dashboard >/dev/null 2>&1

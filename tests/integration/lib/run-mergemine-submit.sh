@@ -1,35 +1,12 @@
 # shellcheck shell=bash
 : "${INTEGRATION_RUN_SUITE:?source via the suite runner}"
-#
-# Merge-mining submission leg (#2586; row V6 of #1129): P2Pool's actual Tari serializer against
-# Tari's actual validator on both sides of the mainnet 350,000 fork. mergemine-probe.sh proves a
-# startup chain_id only; the fake-daemon mini-stack never reaches merge mining (#1397).
-#
-# A throwaway P2Pool, built from build/p2pool/Dockerfile with the release archive under test, runs
-# with no peers on host loopback ports against the bench's own monerod (read-only use: templates and
-# ZMQ), mining with its built-in light-mode miner. Its Tari node is tests/integration/mergemine's
-# recording fake, serving Tari-generated mainnet templates at heights 349,999, 350,000 and 350,001
-# at a test difficulty. The fixture, compiled inside Tari's workspace at the pinned tag, then runs
-# Tari's monero_randomx_difficulty on each captured submission and on two controls built from the
-# same Monero block: the pre-fork Keccak-state payload and a one-bit-mutated prefix.
-#
-# Expected verdicts follow Tari's height rule, not a wish: below 350,000 only the legacy format
-# decodes, so P2Pool 4.18.1's payload must be rejected there and the legacy one accepted; from
-# 350,000 the reverse, and the mutated prefix is rejected too. The one test-only deviation is the
-# difficulty: achieved work is compared with the test target, not mainnet's (both printed).
-# Nothing is submitted to Tari mainnet; the fake records and answers nothing. The throwaway P2Pool
-# pays the bench's own configured wallets, so no payout address changes.
 
-MM_P2POOL_VERSION="${IT_MM_P2POOL_VERSION:-v4.18.1}"
-MM_P2POOL_HASH="${IT_MM_P2POOL_HASH:-eeab5aca0edf4756cb295c5fda5b2d5344208aecbbdcb2ffd8471dfe14e6c2c5}"
 MM_DIFFICULTY=200
 MM_CAPTURE_TIMEOUT=1200
-MM_WANT_SUBMISSIONS=6 # two full cycles of the three templates
+MM_WANT_SUBMISSIONS=6
 MM_TARI_PORT=48142
 
-# Turn `ROW PASS|FAIL <text>` / `INFO <text>` lines (the fixture's here, the LocalNet probe's in
-# run-mergemine-localnet.sh) into verdicts. Pure, for the selftests.
-_mm_rows() { # <phase> <output>
+_mm_rows() {
     local line rows=0
     while IFS= read -r line; do
         case "$line" in
@@ -63,16 +40,16 @@ run_mergemine_submit() {
         return 0
     fi
 
-    it_log "building the fixture (Tari validator; a cold build takes 30-60 min) and P2Pool $MM_P2POOL_VERSION"
+    it_log "building the fixture (Tari validator; a cold build takes 30-60 min) and P2Pool"
     if ! rx "docker build -t itest-mm-fixture tests/integration/mergemine" >"$OUT_DIR/mergemine-fixture-build.log" 2>&1; then
         it_fail "mergemine-submit: the Tari validator fixture builds" "see $OUT_DIR/mergemine-fixture-build.log"
         return 0
     fi
-    if ! rx "docker build -t itest-mm-p2pool --build-arg P2POOL_VERSION=$(quote_arg "$MM_P2POOL_VERSION") --build-arg P2POOL_HASH=$(quote_arg "$MM_P2POOL_HASH") build/p2pool" >"$OUT_DIR/mergemine-p2pool-build.log" 2>&1; then
-        it_fail "mergemine-submit: P2Pool $MM_P2POOL_VERSION builds from build/p2pool with its archive hash" "see $OUT_DIR/mergemine-p2pool-build.log"
+    if ! rx "docker build -t itest-mm-p2pool build/p2pool" >"$OUT_DIR/mergemine-p2pool-build.log" 2>&1; then
+        it_fail "mergemine-submit: P2Pool builds from build/p2pool with its archive hash" "see $OUT_DIR/mergemine-p2pool-build.log"
         return 0
     fi
-    it_log "mergemine-submit P2Pool: $(rx "docker run --rm --entrypoint p2pool itest-mm-p2pool --version 2>&1 | head -1") (archive sha256 $MM_P2POOL_HASH)"
+    it_log "mergemine-submit P2Pool: $(rx "docker run --rm --entrypoint p2pool itest-mm-p2pool --version 2>&1 | head -1")"
 
     work="$(rx 'mktemp -d /tmp/itest-mm.XXXXXX')" || {
         it_fail "mergemine-submit: work dir on the box" "mktemp failed"

@@ -71,7 +71,7 @@ wizard_ask_core() {
     else
         MONERO_MODE_WIZ="remote"
         echo "Remote node selected."
-        read -r -p "Enter Remote Node Host (IP or Domain): " REMOTE_HOST || true
+        read -r -p "Enter Remote Node Host (private IP address): " REMOTE_HOST || true
         read -r -p "Enter Remote RPC Port [18081]: " REMOTE_RPC || true
         read -r -p "Enter Remote ZMQ Port [18083]: " REMOTE_ZMQ || true
         REMOTE_RPC=$(wizard_port "$REMOTE_RPC" 18081)
@@ -277,11 +277,6 @@ wizard_ask_shape() {
         read -r -p "Telegram chat id: " TELEGRAM_CHAT_ID || true
     fi
 
-    # Local miner opt-in (#593). A box that runs the stack 24/7 can mine with its spare CPU by
-    # co-locating a RigForge worker pointed at the stack's own loopback stratum. Off by default —
-    # this only records the intent; setup prints the two values a RigForge install needs (the pool
-    # URL and stratum secret) at the end. Pithead never installs or tunes the miner: RigForge owns
-    # all host tuning (HugePages/GRUB/MSR) and the miner service.
     read -r -p "Also mine on this machine with its spare CPU (co-locate a RigForge worker)? (y/N): " IN_LOCAL_MINER || true
     LOCAL_MINER=false
     [[ "$IN_LOCAL_MINER" =~ ^[Yy] ]] && LOCAL_MINER=true
@@ -298,20 +293,17 @@ wizard_ask_stratum_password() {
     fi
 }
 
-# Assembles config.json from the globals wizard_ask_core/wizard_ask_shape set, and writes it.
 wizard_write_config() {
     local cfg
-    cfg=$(jq -n \
+    cfg=$(JQ_MP="$IN_MONERO_PASS" JQ_SP="${WIZ_STRATUM_PASSWORD:-}" jq -n \
         --arg mode "$MONERO_MODE_WIZ" \
         --arg mwallet "$IN_MONERO_WALLET" \
         --arg mu "$IN_MONERO_USER" \
-        --arg mp "$IN_MONERO_PASS" \
         --arg tmode "$TARI_MODE_WIZ" \
         --arg pool "$POOL_TIER" \
-        --arg stratum_password "${WIZ_STRATUM_PASSWORD:-}" \
-        '{monero: {mode: $mode, wallet_address: $mwallet, node_username: $mu, node_password: $mp},
+        '{monero: {mode: $mode, wallet_address: $mwallet, node_username: $mu, node_password: env.JQ_MP},
           tari: {mode: $tmode},
-          p2pool: {pool: $pool, stratum_password: $stratum_password},
+          p2pool: {pool: $pool, stratum_password: env.JQ_SP},
           xvb: {enabled: false},
           dashboard: {secure: true}}')
 
@@ -339,7 +331,7 @@ wizard_write_config() {
     fi
 
     if [ -n "$IN_DASH_PASS" ]; then
-        cfg=$(jq --arg u "$IN_DASH_USER" --arg p "$IN_DASH_PASS" '.dashboard.auth = {username: $u, password: $p}' <<<"$cfg")
+        cfg=$(JQ_DP="$IN_DASH_PASS" jq --arg u "$IN_DASH_USER" '.dashboard.auth = {username: $u, password: env.JQ_DP}' <<<"$cfg")
     fi
 
     cfg=$(jq --argjson fast "$CLEARNET_SYNC" \
@@ -353,7 +345,7 @@ wizard_write_config() {
     fi
 
     if [ -n "$TELEGRAM_BOT_TOKEN" ]; then
-        cfg=$(jq --arg t "$TELEGRAM_BOT_TOKEN" --arg c "$TELEGRAM_CHAT_ID" '.telegram = {enabled: true, bot_token: $t, chat_id: $c}' <<<"$cfg")
+        cfg=$(JQ_TT="$TELEGRAM_BOT_TOKEN" jq --arg c "$TELEGRAM_CHAT_ID" '.telegram = {enabled: true, bot_token: env.JQ_TT, chat_id: $c}' <<<"$cfg")
     fi
 
     if [ "${LOCAL_MINER:-false}" = true ]; then

@@ -92,13 +92,12 @@ class TestProxyWorkerParsers:
     """The per-shape row parsers used by _normalize_proxy_workers (Issue #39)."""
 
     def test_parse_list_row_named_fields(self):
-        # idx2=connections, idx3/4/5=accepted/rejected/invalid, idx7=last share ms, and the five
-        # native hashrate windows at idx8..12 = 1m/10m/1h/12h/24h kH/s (the 1h/12h/24h ones are #168).
         row = ["rig", "10.0.0.1", 1, 0, 0, 0, 0, 0, 1.0, 2.0, 3.0, 4.0, 5.0]
         w = _parse_proxy_list_worker(row)
         assert w == {
             "name": "rig",
             "ip": "10.0.0.1",
+            "connections": 1,
             "status": "online",
             "h10": 1000,
             "h60": 1000,
@@ -348,7 +347,7 @@ class TestMergeDirectStats:
         # A successful probe carries api_ok=True (injected by get_stats); enrichment applies.
         extra = {"api_ok": True, "kind": "proxy", "uptime": 120, "hashrate": {"total": [1, 2, 3]}}
         [w] = _merge_direct_stats([self._worker()], [extra], "3333")
-        assert (w["h10"], w["h60"], w["h15"]) == (1000, 2000, 3000)
+        assert (w["telemetry_h10"], w["telemetry_h60"], w["telemetry_h15"]) == (1000, 2000, 3000)
         assert w["uptime"] == 120
         assert w["active_pool"] == "3333"
         assert w["api_ok"] is True
@@ -356,7 +355,7 @@ class TestMergeDirectStats:
     def test_xmrig_kind_not_scaled(self):
         extra = {"api_ok": True, "uptime": 99, "hashrate": {"total": [10, 20, 30]}}
         [w] = _merge_direct_stats([self._worker()], [extra], "3344")
-        assert (w["h10"], w["h60"], w["h15"]) == (10, 20, 30)
+        assert (w["telemetry_h10"], w["telemetry_h60"], w["telemetry_h15"]) == (10, 20, 30)
         assert w["active_pool"] == "3344"
         assert w["api_ok"] is True
 

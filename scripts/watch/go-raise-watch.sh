@@ -93,6 +93,10 @@ report() {
         esac
         commit="$(arg "${prefix}_COMMIT")"
         raises="$(arg "${prefix}_GO_RAISES")"
+        if grep -qx "ARG ${prefix}_GO_RAISES=\"\"" "$DOCKERFILE"; then
+            rows+="| $lane | none | no raise declared |"$'\n'
+            continue
+        fi
         read -r -a raise_args <<<"$raises"
         if [ -z "$commit" ] || ((${#raise_args[@]} == 0)) || ! output=$(measure_project "$repo" "$commit" "${raise_args[@]}"); then
             rows+="| $lane | — | **UNCHECKED — could not resolve the pinned module graph** |"$'\n'
@@ -137,6 +141,11 @@ report() {
 }
 
 if [ "${1:-}" = "--self-test" ]; then
+    go_version=$(go version 2>&1) || go_version=none
+    [[ $go_version =~ go1\.([0-9]+) ]] && [ "${BASH_REMATCH[1]}" -ge 21 ] || {
+        echo "go-raise-watch self-test FAIL: needs go 1.21 or newer on PATH (it runs real 'go get' and 'go list' on a fixture module graph); found: $go_version" >&2
+        exit 1
+    }
     st_fail=0
     st() { [ "$2" = "$3" ] || {
         echo "self-test FAIL: $1 (got [$2], want [$3])"
@@ -178,7 +187,10 @@ EOF
     git -C "$graph" add .
     git -C "$graph" -c user.name=test -c user.email=test@example.invalid commit -qm fixture
     measured=$(measure_checkout "$graph" \
-        example.test/active@v1.2.0 example.test/noop@v1.2.0 example.test/down@v1.0.0)
+        example.test/active@v1.2.0 example.test/noop@v1.2.0 example.test/down@v1.0.0) || {
+        echo "go-raise-watch self-test FAIL: measuring the fixture module graph failed with $go_version" >&2
+        exit 1
+    }
     measure_project() {
         case "$1" in
         docker/compose) printf '%s\n' "$measured" | sed -n '1,2p' ;;
@@ -201,6 +213,11 @@ EOF
         "$(grep -o 'obsolete=[0-9]* downgrade=[0-9]* checked=[0-9]* failed=[0-9]*' <<<"$out")" \
         'obsolete=1 downgrade=1 checked=3 failed=0'
     measure_project() { return 1; }
+    sed 's/^ARG COSIGN_GO_RAISES=.*/ARG COSIGN_GO_RAISES=""/' "$DOCKERFILE" >"$graph/none"
+    st 'a declared empty raise list is not a failure' "$(DOCKERFILE="$graph/none" report | grep -c 'cosign | none | no raise declared')" 1
+    st 'and only the other project counts as failed' "$(DOCKERFILE="$graph/none" report | grep -o 'failed=[0-9]*')" 'failed=1'
+    sed '/^ARG COSIGN_GO_RAISES=/d' "$DOCKERFILE" >"$graph/none"
+    st 'a missing raise list stays unchecked' "$(DOCKERFILE="$graph/none" report | grep -c 'cosign | — | \*\*UNCHECKED')" 1
     broken_rc=0
     broken=$(report) || broken_rc=$?
     st 'a failed resolved-graph measurement makes the report fail' "$broken_rc" 1

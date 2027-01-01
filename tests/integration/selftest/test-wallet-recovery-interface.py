@@ -43,7 +43,10 @@ class InterfaceTest(base.RecoveryBase):
             json.dumps({**self.request, "original_commit": "A" * 40}).encode(),
             json.dumps({**self.request, "original_job": 0}).encode(),
             json.dumps({**self.request, "recovery_issues": []}).encode(),
-            json.dumps({**self.request, "recovery_issues": ["x#1"]}).encode(),
+            json.dumps({**self.request, "recovery_issues": [" padded"]}).encode(),
+            json.dumps({**self.request, "recovery_issues": ["line\nbreak"]}).encode(),
+            json.dumps({**self.request, "recovery_issues": ["x" * 201]}).encode(),
+            json.dumps({**self.request, "recovery_issues": [""]}).encode(),
             json.dumps({**self.request, "recovery_issues": ["pithead#1", "pithead#1"]}).encode(),
             b" " * 16385,
         ]
@@ -52,6 +55,33 @@ class InterfaceTest(base.RecoveryBase):
                 self.refused("request", raw=raw)
         self.assertFalse(self.docker.calls)
         self.assert_untouched()
+
+    def test_references_accept_free_form_text_only(self):
+        self.prepare()
+        supersession = {
+            **self.request,
+            "successor_job": 13,
+            "successor_commit": "b" * 40,
+        }
+        cases = (
+            ("owner/repo#7", 1),
+            ("audit: moved", 1),
+            ("", 0),
+            (" x", 0),
+            ("a\nb", 0),
+            ("x" * 201, 0),
+        )
+        for parse, request in (
+            (recovery.request_data, self.request),
+            (retire.request_data, supersession),
+        ):
+            for ref, ok in cases:
+                raw = json.dumps({**request, "recovery_issues": [ref]}).encode()
+                with self.subTest(parser=parse.__module__, ref=ref):
+                    if ok:
+                        self.assertEqual(parse(raw)["recovery_issues"], [ref])
+                    else:
+                        self.assertRaises(ValueError, parse, raw)
 
     def test_verdict_schema_is_closed(self):
         self.prepare()

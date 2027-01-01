@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Read-only Tor recovery refusal proof inside this job's provisioned guest.
 set -euo pipefail
 cd /data/pithead
-# shellcheck disable=SC1091 # Generated CLI exists only in the provisioned guest.
+# shellcheck source=/dev/null
 source ./pithead
 umask 077
 export TMPDIR="${TMPDIR:-/run}"
@@ -36,8 +35,14 @@ case "$state_rc" in
     exit 1
     ;;
 esac
-rc=0
-timeout 30 ./pithead tor-recover check >"$work/stdout" 2>"$work/stderr" || rc=$?
+started=$SECONDS
+while :; do
+    rc=0
+    timeout "$((30 - SECONDS + started))" ./pithead tor-recover check >"$work/stdout" 2>"$work/stderr" || rc=$?
+    if [ "$rc" != 75 ] || [ "$((SECONDS - started))" -ge 25 ]; then break; fi
+    echo 'host mutation lock held (exit 75); retrying (#4652)'
+    sleep 1
+done
 if [ "$rc" != 1 ]; then
     printf 'FAIL: healthy Tor recovery check exits %s, expected 1 (#3262)\n' "$rc" >&2
     exit 1
