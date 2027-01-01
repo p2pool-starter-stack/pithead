@@ -27,10 +27,6 @@ export const STATUS_META = {
   superseded: { cls: "status-warn", label: "Replaced by a newer change" },
 };
 
-// One history row: the change keys, the outcome, and when. `changes` IS the diff (we record only
-// the deltas we authored), so listing its keys is the per-change diff — except a rig-upgrade row
-// (#1014), whose `changes` carries `{version}` rather than a writable-key diff, shown as its own
-// target version instead of the literal key name "version".
 export function HistoryRow({ row }) {
   const meta = STATUS_META[row.status] || { cls: "text-muted", label: row.status };
   const keys = Object.keys(row.changes || {});

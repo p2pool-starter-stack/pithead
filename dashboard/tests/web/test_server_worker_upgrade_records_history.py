@@ -41,7 +41,6 @@ class TestWorkerUpgradeRecordsHistory:
         assert history[0]["type"] == "upgrade"
         assert history[0]["changes"] == {"version": "v1.11.2"}
         assert history[0]["change_id"] == "deadbeef"
-        # An applied upgrade must never leak into the config-editor prefill (#1014's own guard).
         assert worker_client.sm.get_last_applied_worker_config("rig1") == {}
 
     async def test_rig_terminals_from_a_real_dial_are_recorded(

@@ -385,8 +385,6 @@ wu_accept_case "$w18" '{"change_id":"chg-9","status":"throttled","reason":"throt
 w20="efefefef-efef-42ef-92ef-efefefefefef"
 wu_accept_case "$w20" '{"change_id":"chg-9","status":"superseded","reason":"superseded by 9999999999999999"}' \
     "an upgrade that a newer one replaced ends as 'superseded'" "superseded"
-# A genuine failure that merely MENTIONS the throttle must stay a fault (rigforge#321's
-# fail-closed refusal): only the legacy leading-"throttled" free text remaps to retry-later.
 w19="dededede-dede-42de-92de-dededededede"
 wu_accept_case "$w19" '{"change_id":"chg-9","status":"failed","reason":"throttle state unavailable under /var/lib/rigforge — refused (fail-closed)"}' \
     "a broken-rig failure mentioning the throttle stays 'failed', never calmed" "failed"

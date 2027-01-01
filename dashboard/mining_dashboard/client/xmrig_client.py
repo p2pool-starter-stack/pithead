@@ -216,21 +216,6 @@ _CONTROL_TERMINAL = (
 
 
 def parse_worker_control_status(payload):
-    """The rig's last control-apply/control-upgrade outcome, mirrored read-only into the SAME
-    enriched feed body under ``rigforge.control`` (#579, rigforge#346) — no new port, no token, it
-    rides the poll that already fetches the ``rigforge`` block for :func:`parse_rigforge`.
-
-    The host runner's synchronous ``/status`` poll after a worker-apply is capped at 20s
-    (rigforge#236's auto-rollback can take minutes); a change still mid-flight past that deadline
-    is honestly recorded ``accepted`` and nothing re-polls it. Rather than a new authenticated dial
-    to the rig's control port (the dashboard container never holds that token), a RigForge rig
-    mirrors its own last outcome into the already-open, unauthenticated read feed so the next
-    routine poll can catch up.
-
-    Returns ``{"change_id", "status", "reason"}`` only for a status in ``_CONTROL_TERMINAL``, and
-    ``None`` for a change still in flight, a malformed block, or a rig that doesn't mirror this yet
-    (older RigForge, plain xmrig), so a #185 history row is never force-terminaled on bad data.
-    """
     rf = payload.get("rigforge") if isinstance(payload, dict) else None
     ctrl = rf.get("control") if isinstance(rf, dict) else None
     if not isinstance(ctrl, dict):

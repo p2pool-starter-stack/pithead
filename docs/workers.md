@@ -423,9 +423,11 @@ Inspect](dashboard.md#worker-inspect) change history (#579): a still-`accepted` 
 `change_id` matches is updated to the reported terminal `status` — `applied` / `rejected` /
 `rolled_back` / `failed` (a control-apply outcome), `noop` (already on the target) / `throttled`
 (the rig's own anti-beacon window, retry-later not a fault — both control-upgrade outcomes) or
-`superseded` (a newer change replaced it before it ran, from RigForge v1.20.0). This is how a rollback, or any other terminal outcome the rig reports past the host runner's own
-status-poll deadline, still reaches a terminal state without a second authenticated dial to the
-control port.
+`superseded` (a newer change replaced it before it ran, from RigForge v1.20.0). This is how a
+rollback, or any other terminal outcome the rig reports past the host runner's own status-poll
+deadline, still reaches a terminal state without a second authenticated dial to the control port.
+The feed carries only the rig's latest outcome, so a replaced change stays `accepted` when the newer
+change reports before the dashboard's next poll.
 
 RigForge ships this mirror from **v1.15.0** (rigforge#346). A rig on an older release, or one with
 no `control` block at all (plain xmrig, or a rig that has never taken a control-apply/-upgrade),

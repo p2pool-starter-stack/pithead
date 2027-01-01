@@ -189,14 +189,6 @@ class WorkerConfigStoreMixin:
     def reconcile_worker_config_status(
         self, change_id: str, status: str, reason: str | None = None
     ) -> None:
-        """Catch up a still-``accepted`` #185 history row to its now-known terminal outcome (#579).
-
-        A rig rollback slower than the host runner's status-poll deadline (#517/#543) leaves its
-        row ``accepted`` forever otherwise — nothing re-polls it. Called from the dashboard's regular
-        per-rig read poll, never a new dial. Only an ``accepted`` row changes, so a terminal one
-        survives a stale or duplicate report. An id sqlite cannot bind matches no row; a ``reason``
-        it cannot bind is stored as ``None``, so the outcome still lands (#1696).
-        """
         if status not in _RECONCILE_TERMINAL or not change_id or not _bindable(change_id):
             return
         if not _bindable(reason):

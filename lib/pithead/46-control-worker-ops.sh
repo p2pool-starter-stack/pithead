@@ -150,7 +150,6 @@ control_worker_apply() { # <claimed-file> <id> <actor> <control-dir>
         return 0
     fi
     rm -f "$bodyf"
-    # 20s plus the 15s dial above stays under the dashboard's CONTROL_WAIT_S.
     local sbody scode status reason ckeys deadline=$((SECONDS + 20))
     while [ "$SECONDS" -lt "$deadline" ]; do
         sleep 2
@@ -177,7 +176,6 @@ control_worker_apply() { # <claimed-file> <id> <actor> <control-dir>
         status=$(jq -r '.status // ""' "$sbody")
         case "$status" in
         applied | rejected | rolled_back | failed | superseded)
-            # reason is rig-supplied (attacker-influenceable); cap it before it is stored/rendered.
             if ! reason=$(jq -r '(.reason // "") | tostring | .[:500]' "$sbody") ||
                 ! ckeys=$(jq -c '.changed_keys // []' "$sbody"); then
                 rm -f "$sbody"
@@ -309,7 +307,6 @@ control_worker_upgrade() { # <claimed-file> <id> <actor> <control-dir>
     local change_id
     change_id=$(jq -r '.change_id // ""' "$bodyf" 2>/dev/null | head -c 64)
     rm -f "$bodyf"
-    # The cap keeps a long build or a hung rig from holding the single-threaded root runner.
     local sbody scode status reason deadline=$((SECONDS + ${CONTROL_WU_POLL_CAP:-90}))
     while [ "$SECONDS" -lt "$deadline" ]; do
         sleep 5
@@ -337,7 +334,6 @@ control_worker_upgrade() { # <claimed-file> <id> <actor> <control-dir>
         status=$(jq -r '.status // ""' "$sbody")
         case "$status" in
         applied | noop | throttled | rolled_back | failed | superseded)
-            # reason is rig-supplied (attacker-influenceable); cap it before it is stored/rendered.
             if ! reason=$(jq -r '(.reason // "") | tostring | .[:500]' "$sbody"); then
                 rm -f "$sbody"
                 continue
