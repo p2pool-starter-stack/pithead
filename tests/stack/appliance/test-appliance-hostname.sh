@@ -220,6 +220,7 @@ assert_eq "a lease slower than the wait is missing from the recorded addresses, 
 rm -f "$HN/dropped"
 assert_eq "apply re-renders when Avahi renumbers the name during the rename" "$(HN_SHOW=1 HN_PUB_AFTER=garden-box-2.local hn_run appliance garden-box apply)" 'env=garden-box-2.local caddy=garden-box-2.local container=garden-box-2.local published=garden-box-2.local'
 assert_eq "an apply with nothing to change finishes after Avahi renumbered the machine, and moves every address to the new name" "$(HN_SHOW=1 HN_PUB_AFTER=old-name-2.local hn_run appliance old-name apply unchanged)" 'env=old-name-2.local caddy=old-name-2.local container=old-name-2.local published=old-name-2.local'
+assert_eq "apply follows Avahi back to the plain name once it is free again" "$(HN_SHOW=1 HN_PUB=old-name-2.local HN_PUB_AFTER=old-name.local hn_run appliance old-name apply unchanged)" 'env=old-name.local caddy=old-name.local container=old-name.local published=old-name.local'
 printf 'garden-box garden-box-1\n' >"$HN/machine-name"
 assert_eq "apply follows Avahi when it raises the number of a name that already had one" "$(HN_SHOW=1 HN_PUB_AFTER=garden-box-2.local hn_run appliance garden-box apply)" 'env=garden-box-2.local caddy=garden-box-2.local container=garden-box-2.local published=garden-box-2.local'
 printf 'old-name old-name\n' >"$HN/machine-name"

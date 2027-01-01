@@ -36,12 +36,8 @@ firstboot_wizard() {
             scrub_staged_rig unusable # refused is still readable: same password, same bare ESP
         fi
     fi
-    # A machine already carrying the rig role mines, and asks nothing — not even on a stick that
-    # could offer the installer: a run-from-USB rig's stick IS that rig's system, not a fleet tool.
-    # Reached only on the boot that ACCEPTS the role (a disk install's first boot, just above); a
-    # boot from the menu's "Set up again" entry (#1318) skips this and opens the page beside the role.
-    # The miner is best-effort, as in pithead-boot: a pool that moved must not brick the boot.
     if [ "$(machine_role)" = "rig" ] && ! setup_again_mode; then
+        appliance_name_new_rig
         _console "This machine is a RigForge rig ($(jq -r '.worker // "unnamed"' "$PWD/rig.json" 2>/dev/null) -> $(jq -r '.pool // "no pool recorded"' "$PWD/rig.json" 2>/dev/null))."
         provision_rig_miner || true
         return 0
@@ -221,8 +217,7 @@ firstboot_wizard() {
                 sleep 8
                 "$engine" rm -f pithead-wizard >/dev/null 2>&1 || true
                 wizard_clear_submission_transaction "$spool" || return 1
-                (reconcile_appliance_hostname rig) || warn "The rig's local network name could not be set; it keeps its current name."
-                appliance_adopt_rig_renumber "$rig_worker"
+                appliance_name_new_rig
                 rig_worker=$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)
                 _console "Rig settings saved: $rig_worker ($(appliance_published_name)) -> stratum+tcp://$rig_pool."
                 provision_rig_miner || true

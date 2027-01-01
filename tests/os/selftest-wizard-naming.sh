@@ -12,6 +12,11 @@ case "$CASE" in *no-avahi*)
     exit 1
     ;;
 esac
+case "$CASE/$3" in *refused*/pithead.local)
+    printf 'Failed to add address: Local name collision\n' >&2
+    exit 1
+    ;;
+esac
 sleep 0.3
 if ! mkdir "$LAN/$3" 2>/dev/null; then
     printf "Name collision, picking new name '(null)'.\n" >&2
@@ -35,7 +40,11 @@ run_case() (
     PRESEED_DIR="$PWD/preseed" PITHEAD_AVAHI_CONF="$PWD/absent" PITHEAD_BOOT_IPV4_WAIT=0
     printf 'pithead-wizard' >kernel-name
     case "$CASE" in
-    *-sibling) printf 'shed-3' >kernel-name ;;
+    rig-landed*)
+        printf '{"worker":"shed","pool":"192.0.2.1:3333","access_token":"0123456789abcdef0123456789abcdef"}' >preseed/pithead-rig.json
+        mkdir "$LAN/shed.local"
+        ;;
+    *-sibling) printf 'shed-9' | tee kernel-name >announced ;;
     *taken*) mkdir "$LAN/pithead.local" "$LAN/shed.local" ;;
     esac
     trace() { printf '%s\n' "$*" >>trace; }
@@ -57,10 +66,14 @@ run_case() (
         *) : ;;
         esac
     }
-    systemctl() { :; }
+    systemctl() {
+        case "$CASE" in *restart-fails*) return 1 ;; esac
+        [ ! -d "$LAN/$(hostname).local" ] || trace "renamed while the name was held"
+        hostname >announced
+    }
     busctl() {
         local name
-        name=$(hostname)
+        name=$(cat announced 2>/dev/null || hostname)
         case "$CASE/$name" in
         coordinator-renumbered/pithead) name=pithead-2 ;;
         rig-renumbered/shed) name=shed-2 ;;
@@ -107,7 +120,9 @@ run_case() (
         control_audit_provisioned warn log reset_slot_restore_good prefill_from_previous_install; do
         eval "$stub() { :; }"
     done
-    install_file() { :; }
+    install_file() {
+        case "$2" in "$PWD"/*) cat "$1" >"$2" ;; esac
+    }
     consume_install_request() { trace "install kernel=$(hostname)"; }
     wizard_install_finish() { :; }
     _console() { printf '%s\n' "$@" >>console; }
@@ -126,13 +141,18 @@ run_case() (
     firstboot_consume_restore() { return 2; }
     firstboot_consume_rig() {
         [[ "$CASE" == *rig-* ]] || return 2
+        [ ! -e data/firstboot/error.txt ] || returned_to_form
         printf '{"worker":"%s","pool":"192.0.2.1:3333","access_token":"0123456789abcdef0123456789abcdef"}' "${RIG_WORKER:-shed}" >rig.json
         [ "$from_stick" = 0 ] || : >data/firstboot/install-request
     }
     firstboot_consume_spool() {
-        [ ! -e submitted ] || exit 73
+        [ ! -e submitted ] || returned_to_form
         : >submitted
         printf '{}' >"$2"
+    }
+    returned_to_form() {
+        trace "form held=$(cat "$LAN"/*/owner 2>/dev/null)"
+        exit 73
     }
     rig_coordinator_ip() { :; }
     provision_rig_miner() { (reconcile_appliance_hostname rig); }
@@ -162,11 +182,13 @@ seen() { paste -sd' ' "$work/$1/trace" 2>/dev/null || true; }
 card() { jq -r "$2" "$work/$1/card.json" 2>/dev/null || true; }
 held() { find "$work/lan-$1" -name owner | wc -l | tr -d ' '; }
 for name in coordinator-free coordinator-taken coordinator-renumbered coordinator-no-ack installer-taken installer-no-ack \
-    rig-taken rig-rename-fails rig-renumbered rig-plain installer-rig-taken coordinator-no-avahi; do
+    rig-taken rig-rename-fails rig-renumbered rig-plain installer-rig-taken coordinator-no-avahi \
+    coordinator-refused installer-rig-no-ack rig-landed; do
     run_case "$name" >"$work/$name.log" 2>&1 &
 done
 RIG_WORKER=Shed_3 run_case rig-saved-name >"$work/rig-saved-name.log" 2>&1 &
 RIG_WORKER=collision-shed run_case rig-odd-name >"$work/rig-odd-name.log" 2>&1 &
+RIG_WORKER=shed-7 run_case rig-restart-fails-sibling >"$work/rig-restart-fails-sibling.log" 2>&1 &
 RIG_WORKER=shed-7 run_case rig-rename-fails-sibling >"$work/rig-rename-fails-sibling.log" 2>&1 &
 run_case overlap-a overlap >"$work/overlap-a.log" 2>&1 &
 run_case overlap-b overlap >"$work/overlap-b.log" 2>&1 &
@@ -193,8 +215,15 @@ check "an unconfirmed card does not rename the machine; setup does" \
     "$(seen coordinator-no-ack)" 'card kernel=pithead-wizard held=coordinator-no-ack setup kernel=pithead-wizard rendered pithead.local'
 check "the installer shows a free name and never renames the stick" "$(card installer-taken .dashboard) $(seen installer-taken)" \
     'https://pithead-1.local card kernel=pithead-wizard held=installer-taken install kernel=pithead-wizard'
-check "an unconfirmed install neither renames nor erases" "$(seen installer-no-ack) $(cat "$work/installer-no-ack/kernel-name")" \
-    'card kernel=pithead-wizard held=installer-no-ack pithead-wizard'
+check "an unconfirmed install neither renames nor erases, and gives the name back with the form" "$(seen installer-no-ack) $(cat "$work/installer-no-ack/kernel-name")" \
+    'card kernel=pithead-wizard held=installer-no-ack form held= pithead-wizard'
+check "an unconfirmed rig install gives the name back with the form" "$(seen installer-rig-no-ack)" \
+    'card kernel=pithead-wizard held=installer-rig-no-ack form held='
+check "a name only Avahi knows is taken is passed over" "$(card coordinator-refused .dashboard) $(seen coordinator-refused)" \
+    'https://pithead-1.local card kernel=pithead-wizard held=coordinator-refused setup kernel=pithead-wizard rendered pithead-1.local'
+check "an installed rig whose name was taken before its first boot takes the free one everywhere" \
+    "$(jq -r .worker "$work/rig-landed/rig.json") $(cat "$work/rig-landed/kernel-name") $(grep -c 'rig (shed-1 ->' "$work/rig-landed/console")" 'shed-1 shed-1 1'
+check "a rig whose announcement cannot restart keeps the worker the user chose" "$(jq -r .worker "$work/rig-restart-fails-sibling/rig.json")" 'shed-7'
 check "an unconfirmed install says so" "$(cat "$work/installer-no-ack/data/firstboot/error.txt")" 'Credentials were never confirmed — nothing was installed. Submit again when you are ready.'
 check "a taken rig name is replaced in the settings, the card and the hostname" \
     "$(jq -r .worker "$work/rig-taken/rig.json") $(card rig-taken '.worker + " " + .taken') $(cat "$work/rig-taken/kernel-name")" 'shed-1 shed-1 shed shed-1'

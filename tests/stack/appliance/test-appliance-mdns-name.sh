@@ -280,6 +280,8 @@ renumbered() { cl_run call appliance_renumbered "$1" "$2" && echo yes || echo no
 assert_eq "a name Avahi renumbered is recognised" "$(renumbered garden-box garden-box-2.local)" 'yes'
 assert_eq "a name that already ends in a number is recognised after Avahi raises it" "$(renumbered garden-box-1 garden-box-2.local)" 'yes'
 assert_eq "a 63-character name Avahi shortened to fit its number is recognised" "$(renumbered "$(printf 'a%.0s' {1..63})" "$(printf 'a%.0s' {1..61})-2.local")" 'yes'
+assert_eq "a long name this machine shortened at a hyphen is recognised" "$(renumbered "$(printf 'a%.0s' {1..60})-bc" "$(printf 'a%.0s' {1..60})-1.local")" 'yes'
+assert_eq "a lower number is an old name, not a renumber" "$(renumbered shed-4 shed-3.local)" 'no'
 assert_eq "a name is not a renumber of itself" "$(renumbered garden-box-1 garden-box-1.local)" 'no'
 assert_eq "another machine's name is not a renumber" "$(renumbered garden-box garden-shed-2.local)" 'no'
 assert_eq "no published name is not a renumber" "$(renumbered garden-box '')" 'no'

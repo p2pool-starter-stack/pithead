@@ -47,7 +47,7 @@ PY
 }
 
 appliance_claim_mdns_label() {
-    local base="$1" candidate stem n=0 rc started=$SECONDS
+    local base="$1" refused=" ${2:-} " candidate stem n=0 rc started=$SECONDS
     while [ "$n" -le 256 ] && [ $((SECONDS - started)) -lt 90 ]; do
         candidate=$base
         if [ "$n" -gt 0 ]; then
@@ -56,7 +56,7 @@ appliance_claim_mdns_label() {
             candidate="$stem-$n"
         fi
         rc=0
-        appliance_mdns_taken "$candidate" || rc=$?
+        [[ "$refused" == *" $candidate "* ]] || appliance_mdns_taken "$candidate" || rc=$?
         [ "$rc" -ne 2 ] || break
         if [ "$rc" -ne 0 ]; then
             printf '%s' "$candidate"
@@ -69,11 +69,15 @@ appliance_claim_mdns_label() {
 }
 
 appliance_release_label() {
-    local pid="${PITHEAD_NAME_HOLD_PID:-}"
+    local pid="${PITHEAD_NAME_HOLD_PID:-}" waited=0
     PITHEAD_NAME_HOLD_PID=""
     [ -n "$pid" ] || return 0
     [ ! -r "/proc/$pid/cmdline" ] || grep -qa avahi-publish "/proc/$pid/cmdline" || return 0
-    kill "$pid" 2>/dev/null || true
+    kill "$pid" 2>/dev/null || return 0
+    while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 20 ]; do
+        sleep 0.1
+        waited=$((waited + 1))
+    done
 }
 
 appliance_hold_label() {
@@ -107,16 +111,16 @@ appliance_hold_label() {
 }
 
 appliance_reserve_label() {
-    local base="$1" role="$2" label rc=0 held tries=0
+    local base="$1" role="$2" label rc=0 held refused=""
     appliance_release_label
     PITHEAD_PLANNED_CLAIM=""
     label=$(PITHEAD_DRY_RUN=1 appliance_settled_mdns_label "$base" "$role") || rc=$?
     while :; do
         held=0
         appliance_hold_label "$label" || held=$?
-        [ "$held" -eq 1 ] && [ "$rc" -eq 0 ] && [ "$tries" -lt 8 ] || break
-        tries=$((tries + 1))
-        label=$(appliance_claim_mdns_label "$base") || rc=$?
+        [ "$held" -eq 1 ] && [ "$rc" -eq 0 ] && [ "${#refused}" -lt 512 ] || break
+        refused="$refused $label"
+        label=$(appliance_claim_mdns_label "$base" "$refused") || rc=$?
     done
     [ "$held" -ne 1 ] || rc=2
     PITHEAD_RESERVED_LABEL=$label
@@ -143,12 +147,19 @@ appliance_reserve_rig_worker() {
     PITHEAD_PLANNED_CLAIM="$PITHEAD_RESERVED_LABEL ${PITHEAD_PLANNED_CLAIM#* }"
 }
 
-appliance_adopt_rig_renumber() {
-    local published label
-    label=$(rig_worker_label "$1")
+appliance_name_new_rig() {
+    local label name published
+    (reconcile_appliance_hostname rig) || {
+        warn "The rig's local network name could not be set; it keeps its current name."
+        return 0
+    }
+    label=$(rig_worker_label "$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)")
+    name=$(hostname)
+    [ "$name" = "$label" ] || appliance_numbered_from "$label" "$name" || return 0
     published=$(appliance_avahi_name)
-    [ "$(hostname)" = "$label" ] && appliance_renumbered "$label" "$published" || return 0
-    rig_record_worker "${published%.local}" || warn "The rig is $published on the network, but its worker name could not be updated to match."
+    ! appliance_renumbered "$name" "$published" || name=${published%.local}
+    [ "$name" != "$label" ] || return 0
+    rig_record_worker "$name" || warn "The rig is ${name}.local on the network, but its worker name could not be updated to match."
 }
 
 appliance_avahi_name() {
@@ -163,13 +174,23 @@ appliance_published_name() {
     printf '%s' "$published"
 }
 
+appliance_numbered_from() {
+    local label="$1" name="$2" number
+    [[ "$name" =~ ^(.+)-([1-9][0-9]*)$ ]] || return 1
+    name=${BASH_REMATCH[1]} number=${BASH_REMATCH[2]}
+    label=${label:0:$((62 - ${#number}))}
+    while [ "${label%-}" != "$label" ]; do label=${label%-}; done
+    while [ "${name%-}" != "$name" ]; do name=${name%-}; done
+    [ "$name" = "$label" ]
+}
+
 appliance_renumbered() {
-    local label="$1" name="${2%.local}" stem="$1" taken
+    local label="$1" name="${2%.local}" number
     [ "$name" != "$2" ] && [ "$name" != "$label" ] || return 1
-    [[ "$name" =~ ^(.+)-[1-9][0-9]*$ ]] || return 1
-    taken=${BASH_REMATCH[1]}
-    [[ ! "$label" =~ ^(.+)-[1-9][0-9]*$ ]] || stem=${BASH_REMATCH[1]}
-    [ "$taken" = "$label" ] || [ "$taken" = "$stem" ] || { [ "${#name}" -eq 63 ] && [[ "$stem" == "$taken"* ]]; }
+    ! appliance_numbered_from "$label" "$name" || return 0
+    [[ "$label" =~ ^(.+)-([1-9][0-9]*)$ ]] || return 1
+    label=${BASH_REMATCH[1]} number=${BASH_REMATCH[2]}
+    appliance_numbered_from "$label" "$name" && [ "$((10#${name##*-}))" -gt "$((10#$number))" ]
 }
 
 rig_worker_label() {
@@ -286,9 +307,12 @@ appliance_record_render_addresses() {
 
 appliance_published_host_refresh() {
     is_appliance || return 0
-    local published marker="${ENV_FILE}.apply-incomplete" retrying=1
+    local own published marker="${ENV_FILE}.apply-incomplete" retrying=1
+    own=$(hostname)
     published=$(appliance_avahi_name)
-    appliance_renumbered "${HOST_IP%.local}" "$published" || return 0
+    [ "$published" != "$HOST_IP" ] || return 0
+    [ "$HOST_IP" = "${own}.local" ] || appliance_renumbered "$own" "$HOST_IP" || return 0
+    [ "$published" = "${own}.local" ] || appliance_renumbered "$own" "$published" || return 0
     if [ ! -e "$marker" ]; then
         retrying=0
         : >"$marker"

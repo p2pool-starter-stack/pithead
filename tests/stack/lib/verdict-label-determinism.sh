@@ -121,6 +121,9 @@ test-appliance-identity-boot.sh|cli_pages
 test-appliance-identity-boot.sh|u
 test-appliance-identity.sh|1
 test-appliance-identity.sh|f
+test-appliance-mdns-name.sh|bad_worker
+test-appliance-mdns-name.sh|pin
+test-appliance-mdns-name.sh|saved_worker
 test-appliance-os-update.sh|RIJ
 test-appliance-os-update.sh|RIS
 test-appliance-os-update.sh|ou_box
