@@ -129,7 +129,7 @@ RUN chmod +x /usr/local/bin/docker-compose /usr/local/bin/cosign \
 # The toolchain is RigForge's Debian dependency list, with one naming fix: trixie ships the
 # cpupower CLI as linux-cpupower (linux-tools-common is Ubuntu's name and does not exist here).
 # msr-tools gives doctor its rdmsr probe; gettext-base is envsubst, which renders the unit on
-# every boot and is the ONLY tool a prebuilt tree strictly needs. Unsupported RigForge tests and their extra tool dependencies are not baked.
+# every boot and is the ONLY tool a prebuilt tree strictly needs.
 COPY os/rootfs/fetch-archive.sh /usr/local/bin/fetch-archive
 ARG RIGFORGE_VERSION=v1.19.0
 ARG RIGFORGE_REF=04f8799955989120cf0a36121d3391cc5b5f5661
@@ -137,7 +137,7 @@ RUN sh /usr/local/bin/fetch-archive \
         "https://github.com/p2pool-starter-stack/rigforge/archive/${RIGFORGE_REF}.tar.gz" /tmp/rigforge.tar.gz \
     && mkdir -p /opt/rigforge \
     && tar -xzf /tmp/rigforge.tar.gz -C /opt/rigforge --strip-components=1 \
-    && rm -rf /tmp/rigforge.tar.gz /opt/rigforge/tests \
+    && rm -rf /tmp/rigforge.tar.gz /opt/rigforge/.[!.]* /opt/rigforge/*.md /opt/rigforge/docs /opt/rigforge/images /opt/rigforge/scripts /opt/rigforge/tests /opt/rigforge/tools /opt/rigforge/Makefile /opt/rigforge/package.json /opt/rigforge/package-lock.json \
     && chmod +x /opt/rigforge/rigforge.sh \
     && printf 'ref=%s version=%s\n' "$RIGFORGE_REF" "$(tr -d ' \t\r\n' </opt/rigforge/VERSION)" \
         >/opt/rigforge/RIGFORGE_REF \

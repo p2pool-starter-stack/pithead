@@ -189,6 +189,7 @@ assert_contains "bundle names the required-file copy failure" "$bundle_copy_fail
     tar tzf "$WORKDIR/pithead.tar.gz" 2>/dev/null
 ) >"$SANDBOX/bundle.list" 2>/dev/null
 grep -q '^pithead/config.minimal.json$' "$SANDBOX/bundle.list" && ok "bundle ships config.minimal.json (basic quick-start config)" || bad "bundle ships config.minimal.json" "absent from the bundle"
+grep -q '^pithead/LICENSE$' "$SANDBOX/bundle.list" && ok "bundle ships LICENSE (#4938)" || bad "bundle ships LICENSE" "absent from the bundle"
 # The upgrade gate ties a candidate archive to a commit through this file, and refuses the archive
 # without it. A bundle that ships without one is only discovered at gate time, on a reserved box.
 grep -q '^pithead/PITHEAD_COMMIT$' "$SANDBOX/bundle.list" && ok "bundle ships PITHEAD_COMMIT (the --image-upgrade provenance anchor)" || bad "bundle ships PITHEAD_COMMIT" "absent from the bundle"

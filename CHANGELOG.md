@@ -42,6 +42,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- The appliance image no longer carries RigForge's developer files, and the dashboard image no longer carries the donation simulator or the Tari `.proto` sources. The release bundle now includes `LICENSE`, and the egress audit boot unit looks only where the image installs its files (#4938).
 - The appliance's Podman events go to a file (`events_logger = "file"`) instead of the journal, so
   routine health-check events no longer fill it (#4884); the egress check no longer calls `sudo`
   when it already runs as root (#4886); and the miner-recovery guard re-reads the proxy through

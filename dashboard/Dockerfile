@@ -55,7 +55,7 @@ RUN python -m pytest --cov=mining_dashboard --cov-report=term-missing --cov-fail
 FROM base AS production
 COPY --from=build /app/.venv /app/.venv
 COPY entrypoint.sh healthcheck.sh ./
-RUN chmod 755 entrypoint.sh healthcheck.sh
+RUN chmod 755 entrypoint.sh healthcheck.sh && rm -rf mining_dashboard/sim mining_dashboard/client/tari/proto
 
 ARG PITHEAD_VERSION=""
 ARG PITHEAD_GIT_COMMIT=""

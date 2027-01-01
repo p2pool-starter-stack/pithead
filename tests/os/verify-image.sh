@@ -204,7 +204,7 @@ chk "rauc daemon present (CLI alone cannot install)" '[ -f "$ROOT/usr/lib/system
 chk "rauc keyring baked" '[ -s "$ROOT/etc/rauc/keyring.pem" ]'
 chk "firstboot + sync units enabled" 'ls "$ROOT"/etc/systemd/system/multi-user.target.wants/pithead-firstboot.service "$ROOT"/etc/systemd/system/multi-user.target.wants/pithead-sync.service'
 chk "program tree at /opt/pithead" '[ -x "$ROOT/opt/pithead/pithead" ] && [ -s "$ROOT/opt/pithead/VERSION" ]'
-chk "unsupported RigForge tests absent (#1380)" '[ ! -e "$ROOT/opt/rigforge/tests" ]'
+chk "RigForge developer files absent (#1380, #4938)" '(cd "$ROOT/opt/rigforge" && for p in .[!.]* *.md docs images scripts tests tools Makefile package.json package-lock.json; do [ ! -e "$p" ] || exit 1; done)'
 
 echo "==> the built-in miner (local_miner on the appliance)"
 # The whole point of baking: nothing here can be installed after the image ships. A missing
