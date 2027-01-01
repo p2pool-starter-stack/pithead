@@ -27,21 +27,22 @@ def stored_rows(sm):
 class TestRateLimit:
     def test_repeat_within_minute_counts_on_the_row(self, state_manager, fake_clock):
         state_manager.record_event(
-            "sync", "node", "System", "error", "payout_received", {"amount": 1.5, "chain": "XMR"}
+            "sync", "node", "System", "info", "payout_received", {"amount": 1.5, "chain": "XMR"}
         )
         fake_clock["t"] = BASE_TS + 20
         state_manager.record_event(
-            "sync", "node", "System", "error", "payout_received", {"amount": 9.0, "chain": "XTM"}
+            "sync", "node", "System", "warning", "payout_received", {"amount": 9.0, "chain": "XTM"}
         )
         fake_clock["t"] = BASE_TS + 40
         state_manager.record_event(
-            "sync", "node", "System", "error", "payout_received", dict(PAYOUT_SLOTS)
+            "sync", "node", "System", "info", "payout_received", dict(PAYOUT_SLOTS)
         )
         rows = stored_rows(state_manager)
         assert len(rows) == 1
         assert rows[0]["count"] == 3
         assert rows[0]["ts"] == BASE_TS
-        assert rows[0]["end_ts"] is None
+        assert rows[0]["end_ts"] == BASE_TS
+        assert rows[0]["severity"] == "info"
         assert rows[0]["text"] == "Payout received: 1.5 XMR reached your wallet"
 
     def test_window_is_sixty_seconds(self, state_manager, fake_clock):

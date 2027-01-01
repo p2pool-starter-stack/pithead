@@ -565,6 +565,12 @@ of the same kind and subject within 60 seconds adds to the row's `count` instead
 The store keeps 30 days and at most 5,000 rows. Over the cap it drops the oldest rows first, and
 keeps the errors of the last hour unless they alone exceed the cap.
 
+Failures are kept as episodes, one per kind and subject
+([#4509](https://github.com/p2pool-starter-stack/pithead/issues/4509)). The first `error` opens a
+row with an empty `end_ts`. Each repeat adds to `count` and moves `ts` to the latest failure,
+without the 60-second limit. The episode closes at the first success of that check, or after 30
+minutes with no repeat. The next failure opens a new row, even within a minute of the last one.
+
 ### Host resources for Maintenance
 
 The new Maintenance section consumes `/api/state.host_resources`. This is a data contract;

@@ -192,7 +192,7 @@ class TestRecordEvent:
             {
                 "id": 1,
                 "ts": BASE_TS,
-                "end_ts": None,
+                "end_ts": BASE_TS,
                 "count": 1,
                 "kind": "payout",
                 "subject": "monero_main",

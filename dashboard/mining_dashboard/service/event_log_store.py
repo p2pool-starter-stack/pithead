@@ -10,6 +10,7 @@ EVENT_LOG_SEVERITIES = ("info", "warning", "error")
 EVENT_LOG_MAX_ROWS = 5000
 EVENT_LOG_RATE_WINDOW_SEC = 60.0
 EVENT_LOG_ERROR_KEEP_SEC = 3600.0
+EVENT_LOG_EPISODE_SILENCE_SEC = 30 * 60.0
 
 EVENT_TEXT_TEMPLATES = {
     "payout_received": (
@@ -83,24 +84,82 @@ class EventLogStoreMixin:
                     return
                 with self._conn:
                     now = time.time()
-                    repeat = self._conn.execute(
-                        "SELECT id FROM event_log WHERE kind = ? AND subject = ? "
-                        "AND ts > ? AND ts <= ? ORDER BY id DESC LIMIT 1",
-                        (kind, subject, now - EVENT_LOG_RATE_WINDOW_SEC, now),
-                    ).fetchone()
+                    self._close_silent_episodes(now)
+                    if severity == "error":
+                        repeat = self._conn.execute(
+                            "SELECT id FROM event_log WHERE kind = ? AND subject = ? "
+                            "AND severity = 'error' AND end_ts IS NULL",
+                            (kind, subject),
+                        ).fetchone()
+                    else:
+                        repeat = self._conn.execute(
+                            "SELECT id FROM event_log WHERE kind = ? AND subject = ? "
+                            "AND severity != 'error' AND ts > ? AND ts <= ? ORDER BY id DESC LIMIT 1",
+                            (kind, subject, now - EVENT_LOG_RATE_WINDOW_SEC, now),
+                        ).fetchone()
                     if repeat is not None:
                         self._conn.execute(
-                            "UPDATE event_log SET count = count + 1 WHERE id = ?", (repeat[0],)
+                            "UPDATE event_log SET count = count + 1, "
+                            "ts = CASE severity WHEN 'error' THEN ? ELSE ts END WHERE id = ?",
+                            (now, repeat[0]),
                         )
                     else:
                         self._conn.execute(
-                            "INSERT INTO event_log (ts, kind, subject, label, severity, text) "
-                            "VALUES (?, ?, ?, ?, ?, ?)",
-                            (now, kind, subject, label, severity, text),
+                            "INSERT INTO event_log "
+                            "(ts, end_ts, kind, subject, label, severity, text) "
+                            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            (
+                                now,
+                                None if severity == "error" else now,
+                                kind,
+                                subject,
+                                label,
+                                severity,
+                                text,
+                            ),
                         )
                     self._prune_event_log()
         except sqlite3.Error as e:
             self._db_error("Event Log Write Error", e)
+
+    def record_success(self, kind: str, subject: str) -> None:
+        try:
+            with self._db_lock:
+                if not self._conn:
+                    return
+                with self._conn:
+                    now = time.time()
+                    self._close_silent_episodes(now)
+                    self._conn.execute(
+                        "UPDATE event_log SET end_ts = MAX(ts, ?) WHERE kind = ? "
+                        "AND subject = ? AND severity = 'error' AND end_ts IS NULL",
+                        (now, kind, subject),
+                    )
+        except sqlite3.Error as e:
+            self._db_error("Event Log Write Error", e)
+
+    def get_open_episodes(self) -> list[dict]:
+        try:
+            with self._db_lock:
+                if not self._conn:
+                    return []
+                with self._conn:
+                    self._close_silent_episodes(time.time())
+                    rows = self._conn.execute(
+                        "SELECT * FROM event_log "
+                        "WHERE severity = 'error' AND end_ts IS NULL ORDER BY id"
+                    ).fetchall()
+                return [dict(row) for row in rows]
+        except sqlite3.Error as e:
+            self._db_error("Event Log Read Error", e)
+            return []
+
+    def _close_silent_episodes(self, now: float) -> None:
+        self._conn.execute(
+            "UPDATE event_log SET end_ts = ts + ? "
+            "WHERE severity = 'error' AND end_ts IS NULL AND ts <= ?",
+            (EVENT_LOG_EPISODE_SILENCE_SEC, now - EVENT_LOG_EPISODE_SILENCE_SEC),
+        )
 
     def _prune_event_log(self) -> None:
         now = time.time()
