@@ -68,9 +68,6 @@ class AlgoService:
         self.maint_margin_abs_cap = XVB_MAINT_MARGIN_ABS_CAP
         self.control_gain = XVB_CONTROL_GAIN
         self.p2pool_reserve_factor = XVB_P2POOL_RESERVE_FACTOR
-        # Closed-loop state: the fraction of each cycle currently donated to XvB.
-        # Advanced once per real cycle by the calibration loop (not in _smart_sleep).
-        # None until the first decision seeds it from the feedforward estimate.
         self.donation_fraction = None
         self._avg1h_trend = []
 
@@ -462,10 +459,6 @@ class AlgoService:
         return True
 
     async def run(self):
-        """
-        Periodic task to execute the mining strategy algorithm.
-        Determines the optimal mining mode and manages worker switching cycles.
-        """
         logger.info("Service Started: Algorithm Control Loop")
         await asyncio.sleep(5)
 
