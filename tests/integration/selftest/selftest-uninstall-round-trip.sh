@@ -154,8 +154,9 @@ drive() { # <case> -> round-trip-rc|failures
                 it_fail "Compose failure detail survives in the bounded row" "missing error"
         fi
         if [ "$1" = setup-fails ]; then
-            sed -n '/setup after uninstall succeeded/,/web ownership/p' "$B/run.log" | grep -q 'PROXY_AUTH_TOKEN=<redacted>' &&
+            grep -q 'PROXY_AUTH_TOKEN=<redacted>' < <(sed -n '/setup after uninstall succeeded/,/web ownership/p' "$B/run.log") &&
                 grep -q 'setup detail 20$' "$B/run.log" &&
+                grep -q 'setup detail 7$' "$B/run.log" &&
                 ! grep -q 'setup detail 6$\|PROXY_AUTH_TOKEN=leak' "$B/run.log" ||
                 it_fail "a failed setup shows its last output" "missing or unbounded"
         fi
