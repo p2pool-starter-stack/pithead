@@ -21,6 +21,7 @@ STUB
 chmod +x "$WORK/bin/sudo" "$WORK/bin/docker"
 export SUDO_LOG="$WORK/sudo.log" DOCKER_LOG="$WORK/docker.log"
 export PATH="$WORK/bin:$PATH"
+export PITHEAD_UNIT_DIR="$WORK"
 error() {
     printf '%s\n' "$1" >&2
     exit 1
