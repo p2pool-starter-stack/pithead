@@ -185,7 +185,7 @@ db_unzip "$DB/ctl/results/d4130d41-0000-4000-8000-000000000001.zip" "$DB/x3"
 assert_contains "the control zip carries a container log" "$(cat "$DB/x3/bundle/containers/stack-beta-1.log")" "beta: stopped container marker"
 assert_contains "the control zip carries a DIY unit journal" "$(cat "$DB/x3/bundle/logs/pithead-egress.service.log")" "egress: journal marker"
 
-SW="$SANDBOX/bundlewindow"
+export SW="$SANDBOX/bundlewindow"
 mkdir -p "$SW/bin"
 
 echo "== support bundle: an engine that cannot list containers is a failure in the manifest (#4595) =="
