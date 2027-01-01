@@ -67,9 +67,13 @@ test("accepted reboot reconnects; accepted poweroff never does", async () => {
     let reconnected = false;
     component.state = { action, confirmation: action.toUpperCase(), phase: "confirm" };
     component.reconnect = async () => { reconnected = true; };
-    await requests(async (_url, options) => options?.method === "POST"
-      ? response(202, { id: "receipt" })
-      : response(200, { status: action === "reboot" ? "rebooting" : "shutting-down" }), () => component.order());
+    let sent;
+    await requests(async (_url, options) => {
+      if (options?.method !== "POST") return response(200, { status: action === "reboot" ? "rebooting" : "shutting-down" });
+      sent = JSON.parse(options.body);
+      return response(202, { id: "receipt" });
+    }, () => component.order());
+    assert.deepEqual(sent, { action, confirm: action.toUpperCase() });
     assert.equal(reconnected, action === "reboot");
     if (action === "shutdown") assert.match(renderToString(component.render({ snapshot })), /will not reconnect/);
   }
