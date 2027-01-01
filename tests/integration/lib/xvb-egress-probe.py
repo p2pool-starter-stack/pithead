@@ -72,6 +72,7 @@ from mining_dashboard.client.xvb_client import XvbClient  # noqa: E402
 from mining_dashboard.config.config import MONERO_WALLET_ADDRESS  # noqa: E402
 
 ok = XvbClient(MONERO_WALLET_ADDRESS).get_stats() is not None
+print(f"XvB probe: stats fetched={ok}, Tor connections={len(connected)}", file=sys.stderr)
 raise SystemExit(
     0 if ok and any(allowed(address, proxy_addresses, proxy_port) for address in connected) else 1
 )
