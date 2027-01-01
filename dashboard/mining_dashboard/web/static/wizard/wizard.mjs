@@ -265,12 +265,16 @@ export class WizardApp extends Component {
     if (!res.ok) {
       let msg = "Submit failed — check the configuration and retry.";
       let nodeProbe = null;
+      let refused = null;
       try {
         const failure = await res.json();
         msg = failure.error || msg;
         nodeProbe = failure.node_probe || null;
+        refused = failure.config || null;
       } catch {}
-      this.setState({ submitting: false, probing: false, error: msg, nodeProbe });
+      // The next submit must carry the server's copy, or stale values of the old profile look typed.
+      const adopt = refused && { cfg: refused, jsonText: JSON.stringify(refused, null, 2) };
+      this.setState({ submitting: false, probing: false, error: msg, nodeProbe, ...adopt });
       return;
     }
     // No optimistic view swap: flipping the stage locally re-rendered a different page and

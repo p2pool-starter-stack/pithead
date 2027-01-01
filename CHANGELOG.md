@@ -50,6 +50,8 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Fixed
 
+- The setup wizard keeps a setting typed under the Performance or Privacy profile even when it
+  equals the Balance default, including after a refused node check (#5028).
 - The appliance's Podman events go to a file (`events_logger = "file"`) instead of the journal, so
   routine health-check events no longer fill it (#4884); the egress check no longer calls `sudo`
   when it already runs as root (#4886); and the miner-recovery guard re-reads the proxy through
