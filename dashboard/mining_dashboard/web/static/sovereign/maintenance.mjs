@@ -1,156 +1,159 @@
 import { Component, html } from "../app/preact.mjs";
 import { doctorSummary, groupDoctorRows, runDiag } from "../system/diagview.mjs";
+import { DEFAULT_HOURS, downloadBundle, runSupportBundle } from "../system/supportbundle.mjs";
 
 export class Maintenance extends Component {
   constructor(props) {
     super(props);
-    this.state = { waiting: null, error: "", report: null, bundle: null, reviewed: false };
-  }
-  async run(kind) {
-    if (!this.props.state?.control_enabled || this.state.waiting) return;
-    this.setState({
-      waiting: kind,
-      error: "",
+    this.state = {
+      waiting: null,
+      healthError: "",
+      bundleError: "",
+      report: null,
+      bundle: null,
       reviewed: false,
-      ...(kind === "bundle" ? { bundle: null } : { report: null }),
-    });
+    };
+  }
+  async runHealth() {
+    if (!this.props.state?.control_enabled || this.state.waiting) return;
+    this.setState({ waiting: "health", healthError: "", report: null });
     try {
-      const result = await runDiag(
-        kind === "health" ? "diag-doctor" : "diag-bundle",
-        {},
-        kind === "health" ? "the health check" : "the browser bundle",
-      );
-      if (
-        kind === "health" &&
-        result.doctor &&
-        typeof result.doctor === "object" &&
-        !Array.isArray(result.doctor)
-      )
-        this.setState({ report: { doctor: result.doctor, ts: result.ts } });
-      else if (kind === "bundle" && result.status === "applied" && result.kind === "diag-bundle")
-        this.setState({ bundle: result });
-      else throw new Error(result.error || "The host returned no report.");
+      const result = await runDiag("diag-doctor", {}, "the health check");
+      if (!result.doctor || typeof result.doctor !== "object" || Array.isArray(result.doctor))
+        throw new Error(result.error || "The host returned no report.");
+      this.setState({ report: { doctor: result.doctor, ts: result.ts } });
     } catch (error) {
-      this.setState({ error: error.message });
+      this.setState({ healthError: error.message });
+    } finally {
+      this.setState({ waiting: null });
+    }
+  }
+  async prepare() {
+    if (!this.props.state?.control_enabled || this.state.waiting) return;
+    this.setState({ waiting: "bundle", bundleError: "", bundle: null, reviewed: false });
+    try {
+      const result = await runSupportBundle({ hours: DEFAULT_HOURS });
+      if (result.status !== "applied")
+        throw new Error(result.error || "The host did not complete the bundle.");
+      this.setState({ bundle: result });
+    } catch (error) {
+      this.setState({ bundleError: error.message });
     } finally {
       this.setState({ waiting: null });
     }
   }
   async download() {
-    if (
-      !this.props.state?.control_enabled ||
-      !this.state.reviewed ||
-      !this.state.bundle ||
-      this.state.waiting
-    )
-      return;
-    this.setState({ waiting: "download", error: "" });
+    const { bundle, reviewed, waiting } = this.state;
+    if (!this.props.state?.control_enabled || !reviewed || !bundle || waiting) return;
+    this.setState({ waiting: "download", bundleError: "" });
     try {
-      const response = await fetch("/api/control/bundle-download", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Pithead-Control": "1" },
-        body: JSON.stringify({ id: this.state.bundle.id, reviewed: true }),
-      });
-      if (!response.ok)
-        throw new Error(`Could not download the reviewed bundle: HTTP ${response.status}.`);
-      const url = URL.createObjectURL(await response.blob());
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = "pithead-browser-support.tar.gz";
-      document.body.append(anchor);
-      anchor.click();
-      anchor.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      await downloadBundle(bundle.id, bundle.archive);
     } catch (error) {
-      this.setState({ error: error.message });
+      this.setState({ bundleError: error.message });
     } finally {
       this.setState({ waiting: null });
     }
   }
-  render({ state }, { waiting, error, report, bundle, reviewed }) {
+  render({ state }, { waiting, healthError, bundleError, report, bundle, reviewed }) {
     const enabled = !!state?.control_enabled;
     const groups = report ? groupDoctorRows(report.doctor) : null;
+    const sections = groups
+      ? [...groups.services, { name: "Machine checks", checks: groups.machine }].filter(
+          (group) => group.checks.length,
+        )
+      : [];
     return html`<div>
-      <p>Read-only checks and a browser-safe support bundle. Neither restarts services.</p>
-      ${!enabled ? html`<p class="notice">Diagnostics require the settings editor and a signed-in session. On a read-only DIY host, use the CLI diagnostics.</p>` : null}
-      <button type="button" disabled=${!enabled || !!waiting} onClick=${() => this.run("health")}>Run health check</button>${" "}
-      <button type="button" disabled=${!enabled || !!waiting} onClick=${() => this.run("bundle")}>Prepare support bundle</button>
-      ${waiting ? html`<p role="status">${waiting === "download" ? "Preparing the download…" : "Waiting for the host — the request may be queued or running."}</p>` : null}
-      ${error ? html`<p role="alert">${error}</p>` : null}
-      ${!report ? html`<p>No health report yet. Run a health check to collect one.</p>` : null}
+      <p>Read-only health checks and a redacted support bundle. Neither restarts services.</p>
+      ${!enabled ? html`<p class="notice">Diagnostics need the settings editor. Without it, run <code>./pithead doctor</code> or <code>./pithead support-bundle</code> on the host.</p>` : null}
+      <button type="button" disabled=${!enabled || !!waiting} onClick=${() => this.runHealth()}>Run health check</button>${" "}
+      <button type="button" disabled=${!enabled || !!waiting} onClick=${() => this.prepare()}>Prepare support bundle</button>
+      ${waiting === "health" ? html`<p role="status">Waiting for the host. The health check may be queued or running.</p>` : null}
+      ${waiting === "bundle" ? html`<p role="status">Waiting for the host. Collecting a support bundle can take a few minutes.</p>` : null}
+      ${healthError ? html`<p role="alert">${healthError}</p>` : null}
+      ${bundleError ? html`<p role="alert">${bundleError}</p>` : null}
       ${
         report
           ? html`<section class="panel" aria-label="Health report">
         <h4>Health report</h4><p>${doctorSummary(report.doctor) || "Summary not reported"}</p>
         <p>Report time: ${Number.isFinite(report.ts) ? new Date(report.ts * 1000).toISOString() : "not reported"}</p>
-        ${[...groups.services.filter((group) => group.checks.length), { name: "Machine checks", checks: groups.machine }].filter((group) => group.checks.length).map((group) => html`<details><summary>${group.name}</summary><ul>${group.checks.map((row) => html`<li><strong>${row.status || "unknown"}</strong> — ${row.message}</li>`)}</ul></details>`)}
-        ${!groups.services.some((group) => group.checks.length) && !groups.machine.length ? html`<p>No checks were reported.</p>` : null}
+        ${sections.map((group) => html`<details><summary>${group.name}</summary><ul>${group.checks.map((row) => html`<li><strong>${row.status || "unknown"}</strong> — ${row.message}</li>`)}</ul></details>`)}
+        ${!sections.length ? html`<p>No checks were reported.</p>` : null}
       </section>`
-          : null
+          : html`<p>No health report to show.</p>`
       }
       ${
         bundle
           ? html`<section class="panel" aria-label="Review support bundle">
         <h4>Review identifiers before download</h4>
-        <p>This bundle contains the redacted doctor report and up to 200 lines per allowed service. Wallet-service logs and the full CLI archive are excluded. Redaction cannot recognize every identifier; review all reports before downloading or sharing.</p>
-        <details><summary>Review collected reports</summary><pre class="review">${JSON.stringify(bundle.bundle, null, 2)}</pre></details>
-        <label class="review-label"><input type="checkbox" checked=${reviewed} onChange=${(event) => this.setState({ reviewed: event.target.checked })} />I reviewed the identifiers in these reports.</label>
-        <button type="button" disabled=${!reviewed || !!waiting || !enabled} onClick=${() => this.download()}>Download reviewed bundle</button>
+        <p>The bundle is one zip of the system journal from the last ${DEFAULT_HOURS} hours or less, with health and version snapshots. The host removes passwords, wallet addresses, tokens and onion addresses. IP addresses, hostnames and other identifiers can remain. Open the zip and check it before you share it.</p>
+        <label class="review-label"><input type="checkbox" checked=${reviewed} onChange=${(event) => this.setState({ reviewed: event.target.checked })} />I will check the bundle for identifiers before sharing it.</label>
+        <button type="button" disabled=${!reviewed || !!waiting || !enabled} onClick=${() => this.download()}>Download support bundle</button>
       </section>`
           : null
       }
       <${ServerHealth} state=${state} />
       <section class="panel"><h4>Help with mining</h4>
-        <p>Waiting to mine: inspect node sync and pool readiness. An observed sync delay can explain a wait; it does not establish a fault.</p>
-        <p>Hashrate dropped: check Machines for offline rigs, then review the health report. A missing worker sample is not zero hashrate.</p>
-        <p>No payouts: inspect Earnings and share history. A share does not guarantee a payout, and recorded payouts are not wallet balance.</p>
-        <p>Connecting a wallet: use the node connection instructions when available. Do not enter a spend key or seed phrase in diagnostics.</p>
-        <p><a href="?page=machines">Machines</a> · <a href="?page=earnings">Earnings</a> · <a href="?page=settings&advanced=node-and-network">Node settings</a></p>
-        <p>P2Pool console diagnostics are unavailable in this view. For missing or unsupported reports, use the host CLI or <a href="https://github.com/p2pool-starter-stack/pithead/issues">project support</a>. Review identifiers before sharing reports.</p>
+        <p><strong>Waiting to mine.</strong> Observed: node sync progress on Overview. A possible explanation is that mining waits for sync; it does not establish a fault. <a href="?page=overview">Overview</a> · <a href="?page=settings&advanced=node-and-network">Node settings</a></p>
+        <p><strong>Hashrate dropped.</strong> Observed: the rig list and its last reports. A possible explanation is an offline rig; a missing sample is not zero hashrate. <a href="?page=machines">Machines</a></p>
+        <p><strong>No payouts.</strong> Observed: recorded payouts and share history. A possible explanation is that no qualifying share is in the window; a share does not guarantee a payout. <a href="?page=earnings">Earnings</a></p>
+        <p><strong>Connecting a wallet.</strong> Your payout address is shown in Settings. Never enter a spend key or seed phrase. <a href="?page=settings&advanced=payout">Payout settings</a></p>
+        <p>P2Pool console diagnostics are not available in this view. For anything the reports do not cover, send a reviewed support bundle to <a href="https://github.com/p2pool-starter-stack/pithead/issues">project support</a>.</p>
       </section>
     </div>`;
   }
 }
 
-function value(value) {
-  return value === null || value === undefined || value === "" ? "Not reported" : String(value);
+const GIB = 1024 ** 3;
+const gib = (bytes) => (bytes / GIB).toFixed(1);
+const used = (value) => `${gib(value.used)} / ${gib(value.total)} GiB`;
+const RESOURCES = [
+  ["cpu", "CPU usage", (value) => `${value.toFixed(1)}%`],
+  ["load", "Load averages (1, 5, 15 min)", (value) => value.join(", ")],
+  [
+    "memory",
+    "RAM used / total",
+    (value) => `${used(value)}, ${gib(value.available)} GiB available`,
+  ],
+  ["swap", "Swap used / total", used],
+  ["filesystem", "Data disk used / total", used],
+  ["hugepages", "HugePages used / total", (value) => `${value.used} / ${value.total} pages`],
+  ["temperature", "Temperature", (value) => `${value} °C`],
+];
+const OUTLOOK = {
+  estimated: (outlook) =>
+    `Estimate: about ${Math.floor(outlook.days_remaining)} days of disk left at the recent growth of ${gib(outlook.growth_bytes_per_day)} GiB a day`,
+  no_growth: () => "No disk growth measured",
+  insufficient_history: () => "Not enough history for an estimate",
+};
+
+function reading(resource, format) {
+  if (resource?.state !== "available")
+    return `Unavailable${resource?.reason ? ` (${resource.reason.replaceAll("_", " ")})` : ""}`;
+  return `${format(resource.value)} · measured ${Math.round(resource.age_seconds)} s ago`;
 }
 
 export function ServerHealth({ state }) {
-  const system = state?.system || {};
+  const resources = state?.host_resources || {};
+  const outlook = resources.capacity_outlook;
   const facts = [
-    ["CPU usage", system.cpu?.percent],
-    ["Load averages", system.cpu?.load],
-    [
-      "RAM used / total",
-      system.mem?.used != null && system.mem?.total != null
-        ? `${system.mem.used} / ${system.mem.total} GB`
-        : null,
-    ],
-    ["Swap", system.swap?.used],
-    [
-      "Disk used / total",
-      system.disk?.used != null && system.disk?.total != null && system.disk?.unit
-        ? `${system.disk.used} / ${system.disk.total} ${system.disk.unit}`
-        : null,
-    ],
-    ["HugePages", system.hugepages?.status],
-    ["Server uptime", system.uptime],
-    ["Pithead version", state?.version?.text],
-    ["Snapshot time", state?.last_update],
+    ...RESOURCES.map(([key, label, format]) => [label, reading(resources[key], format)]),
+    ["Disk outlook", OUTLOOK[outlook?.state]?.(outlook) || "Unavailable"],
+    ["Server uptime", "Not reported"],
+    ["Pithead version", state?.version?.text || "Not reported"],
     [
       "Database",
       state?.db_healthy === true
         ? "Writable"
         : state?.db_healthy === false
           ? "Needs attention"
-          : null,
+          : "Not reported",
     ],
+    ["Snapshot time", state?.last_update || "Not reported"],
   ];
+  const pressure = state?.system?.mem?.level === "high" || state?.system?.disk?.level === "high";
   return html`<section class="panel" aria-label="Server health"><h4>Server health</h4>
-    <p>The Pithead server coordinates your rigs. A server without a local miner can still be healthy.</p>
-    ${system.mem?.level === "high" || system.disk?.level === "high" ? html`<p class="notice">High memory or disk usage reported. Review the values below and the health report before changing settings.</p>` : null}
-    <dl class="facts">${facts.map(([label, data]) => html`<div><dt>${label}</dt><dd>${value(data)}</dd></div>`)}</dl>
-    <p>Resource history, storage forecasts and optional sensors are unavailable unless the host reports them.</p>
+    <p>This is the Pithead server, not your rigs. A server without a local miner can still be healthy. <a href="?page=machines">Rigs are on Machines</a>.</p>
+    ${pressure || state?.db_healthy === false ? html`<p class="notice">Memory, disk or database needs attention. Run the health check above, then review <a href="?page=settings&advanced=node-and-network">node and storage settings</a>.</p>` : null}
+    <dl class="facts">${facts.map(([label, data]) => html`<div><dt>${label}</dt><dd>${data}</dd></div>`)}</dl>
   </section>`;
 }

@@ -137,20 +137,15 @@ nav a[aria-current="page"] {
 .facts dd {
   margin: 0;
 }
-.review {
-  max-height: 40vh;
-  overflow: auto;
+.topology {
+  --text-muted: var(--muted);
+  --purple: #8250df;
+  --accent: #1f6feb;
 }
-.topology-map {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
-  gap: 0.7rem;
-  list-style: none;
-  padding: 0;
-}
-.topology-map li {
-  display: grid;
-  gap: 0.25rem;
+.topology-nodes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 .review-label {
   display: flex;

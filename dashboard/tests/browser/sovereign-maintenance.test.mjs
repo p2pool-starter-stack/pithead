@@ -13,35 +13,28 @@ for (const theme of ["light", "dark"]) {
       summary: { fail: 1, warn: 0, ok: 1 },
       checks: [{ status: "fail", message: "monerod is not answering" }],
     };
+    const archive = "pithead-support.zip";
     let kind;
-    await page.route("**/api/control/diag-*", (route) => {
-      kind = route.request().url().endsWith("diag-bundle") ? "bundle" : "health";
+    await page.route("**/api/control/diag-doctor", (route) => {
+      kind = "health";
+      return route.fulfill({ status: 202, json: { id } });
+    });
+    await page.route("**/api/control/support-bundle", (route) => {
+      kind = "bundle";
+      expect(route.request().headers()["x-pithead-control"]).toBe("1");
+      expect(route.request().postDataJSON()).toEqual({ hours: 72 });
       return route.fulfill({ status: 202, json: { id } });
     });
     await page.route("**/api/control/result?**", (route) =>
-      route.fulfill({
-        json:
-          kind === "health"
-            ? { status: "applied", doctor, ts: 100 }
-            : {
-                id,
-                status: "applied",
-                kind: "diag-bundle",
-                bundle: { doctor, logs: { tor: "[redacted].onion" } },
-                ts: 200,
-              },
-      }),
+      route.fulfill({ json: { status: "applied", doctor, ts: 100 } }),
+    );
+    await page.route("**/api/control/support-bundle-result?**", (route) =>
+      route.fulfill({ json: { status: "applied", archive, ts: 200 } }),
     );
     let downloads = 0;
-    await page.route("**/api/control/bundle-download", (route) => {
+    await page.route("**/api/control/support-bundle-download?**", (route) => {
       downloads++;
-      expect(route.request().headers()["x-pithead-control"]).toBe("1");
-      expect(route.request().postDataJSON()).toEqual({ id, reviewed: true });
-      return route.fulfill({
-        status: 200,
-        contentType: "application/gzip",
-        body: "fixture archive",
-      });
+      return route.fulfill({ status: 200, contentType: "application/zip", body: "fixture zip" });
     });
     await ui.openPreview("?page=overview&advanced=maintenance");
     await page.getByRole("button", { name: "Run health check" }).click();
@@ -51,7 +44,7 @@ for (const theme of ["light", "dark"]) {
     const service = page.getByText("monerod", { exact: true });
     await service.focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByText("monerod is not answering", { exact: true })).toBeVisible();
+    await expect(page.getByText("monerod is not answering")).toBeVisible();
     await expect(
       page.getByText("Report time: 1970-01-01T00:01:40.000Z", { exact: true }),
     ).toBeVisible();
@@ -60,17 +53,16 @@ for (const theme of ["light", "dark"]) {
     await page.getByRole("link", { name: "Maintenance", exact: true }).click();
     await expect(page.getByText("1 failing, 0 warning, 1 ok")).toBeVisible();
     await page.getByRole("button", { name: "Prepare support bundle" }).click();
-    await expect(page.getByText(/Waiting for the host/)).toBeVisible();
+    await expect(page.getByText(/Collecting a support bundle/)).toBeVisible();
     await page.clock.runFor(2000);
-    const download = page.getByRole("button", { name: "Download reviewed bundle" });
+    const download = page.getByRole("button", { name: "Download support bundle" });
     await expect(download).toBeDisabled();
     expect(downloads).toBe(0);
-    await page.getByText("Review collected reports", { exact: true }).click();
-    await expect(page.locator("pre.review")).toContainText("[redacted].onion");
-    await page.getByLabel("I reviewed the identifiers in these reports.").check();
+    await page.getByLabel("I will check the bundle for identifiers before sharing it.").check();
     const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
-    expect(file.suggestedFilename()).toBe("pithead-browser-support.tar.gz");
-    await expect.poll(() => downloads).toBe(1);
+    expect(file.suggestedFilename()).toBe(archive);
+    expect(downloads).toBe(1);
+    expect(kind).toBe("bundle");
     for (const width of [1280, 375]) {
       await page.setViewportSize({ width, height: 900 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -80,23 +72,36 @@ for (const theme of ["light", "dark"]) {
         path: info.outputPath(`drawer-maintenance-${theme}-${width}.png`),
         fullPage: true,
       });
-      await page.getByRole("heading", { name: "Server health", exact: true }).scrollIntoViewIfNeeded();
-      await page.screenshot({ path: info.outputPath(`drawer-server-health-${theme}-${width}.png`), fullPage: true });
+      await page
+        .getByRole("heading", { name: "Server health", exact: true })
+        .scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: info.outputPath(`drawer-server-health-${theme}-${width}.png`),
+        fullPage: true,
+      });
       await page.getByRole("link", { name: "Inspect", exact: true }).click();
       await expect(page.getByRole("heading", { name: "Configured topology" })).toBeVisible();
-      await page.getByLabel("Show the internal mesh").check();
+      const mesh = page.getByRole("button", { name: /internal mesh/ });
+      if ((await mesh.getAttribute("aria-pressed")) === "false") await mesh.click();
       expect(await page.evaluate(() => localStorage.getItem("dashboardTopoMesh"))).toBe("1");
       await page.getByRole("button", { name: "monerod", exact: true }).click();
-      await expect(page.getByRole("region", { name: "Service inspector" }).getByRole("link", { name: "Node and network settings" })).toHaveAttribute("href", "?page=settings&advanced=node-and-network");
+      await expect(
+        page
+          .getByRole("region", { name: "Service inspector" })
+          .getByRole("link", { name: "Node and network settings" }),
+      ).toHaveAttribute("href", "?page=settings&advanced=node-and-network");
       await page.screenshot({
         path: info.outputPath(`drawer-inspect-${theme}-${width}.png`),
         fullPage: true,
       });
-      await page.getByText("Network reward", { exact: true }).scrollIntoViewIfNeeded();
-      await page.screenshot({ path: info.outputPath(`drawer-statistics-${theme}-${width}.png`), fullPage: true });
+      await page.getByRole("heading", { name: "Network", exact: true }).scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: info.outputPath(`drawer-statistics-${theme}-${width}.png`),
+        fullPage: true,
+      });
       await page.getByRole("link", { name: "Maintenance", exact: true }).click();
     }
-    await expect(page.getByRole("button", { name: /Restart|Reboot|Power off/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^(Restart|Reboot|Power off)/ })).toHaveCount(0);
   });
 }
 
@@ -153,11 +158,12 @@ test("a long health request remains queued or running and a wait timeout is not 
 
 test("a refused mesh preference save stays usable for this visit", async ({ page, ui }) => {
   await page.addInitScript(() => {
-    Storage.prototype.setItem = () => { throw new Error("storage refused"); };
+    Storage.prototype.setItem = () => {
+      throw new Error("storage refused");
+    };
   });
   await ui.openPreview("?advanced=inspect");
-  const mesh = page.getByLabel("Show the internal mesh");
-  await mesh.check();
-  await expect(mesh).toBeChecked();
-  await expect(page.getByText("The browser could not save the mesh preference. It applies only to this visit.", { exact: true })).toBeVisible();
+  const mesh = page.getByRole("button", { name: "Show internal mesh" });
+  await mesh.click();
+  await expect(page.getByRole("button", { name: "Hide internal mesh" })).toBeVisible();
 });

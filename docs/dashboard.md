@@ -41,8 +41,26 @@ Type `REBOOT` or `POWEROFF` to confirm. Reboot pauses mining and reconnects this
 stops the appliance until someone presses its physical power button. The host accepts one power
 request per drain and refuses the same action for five minutes, including across reboots.
 If it cannot persist the cooldown, it refuses the request without ordering a restart or shutdown.
-Other Maintenance and Inspect controls belong to
-[#2540](https://github.com/p2pool-starter-stack/pithead/issues/2540).
+
+**Advanced › Maintenance** runs the read-only health check and groups its report by service and
+machine checks, with the report time. Waiting means the request may be queued or running; the
+80-second browser wait limit does not show that the host failed.
+
+**Prepare support bundle** collects the same redacted zip as the [log export](#service-diagnostics),
+for the last 72 hours or as far back as the logs reach. The download button stays disabled until you confirm that
+you will check it for identifiers: IP addresses and hostnames can remain. The preview offers no
+per-service log buttons and no service restart controls. Both actions need the settings editor; without
+it, use `./pithead doctor` and `./pithead support-bundle` on the host.
+
+The server health card reads [`host_resources`](#host-resources-for-maintenance): each reading shows
+its unit and age, or why it is unavailable, and the disk outlook is labelled an estimate. Server uptime
+is not collected and reads **Not reported**. The help section separates what is observed from a possible
+explanation and links to the owning page. P2Pool console diagnostics are not available in this view.
+
+**Advanced › Inspect** draws the configured stack topology, lists its connections,
+and opens a service inspector with a link to node settings. It also shows node, pool and network
+statistics with the snapshot time. The diagram is configuration: it does not measure traffic or
+RPC, ZMQ or gRPC reachability.
 
 ### Earnings in the lean preview
 
@@ -539,9 +557,8 @@ outlook described below; it has no chart renderer.
 
 ### Host resources for Maintenance
 
-The new Maintenance section consumes `/api/state.host_resources`. This is a data contract;
-this change adds no screen to the current dashboard. It describes the dashboard host, separately
-from workers and services. It contains current values and a capacity estimate, with no new
+The lean preview's Maintenance section consumes `/api/state.host_resources`; the current dashboard
+does not show it. It describes the dashboard host, separately from workers and services. It contains current values and a capacity estimate, with no new
 resource-history table or series.
 
 Each resource has `state` (`available` or `unavailable`), `reason`, `sampled_at` (Unix seconds),

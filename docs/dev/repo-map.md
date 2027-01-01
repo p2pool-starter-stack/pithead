@@ -349,6 +349,8 @@ The Earnings page, payout presentation and scoped host-control adapter are in
 The Machines page, its rig list model and its inspector are in `web/static/sovereign/machines.mjs`,
 `machines-model.mjs` and `machines-inspector.mjs`; `tests/frontend/fixtures/rigs.mjs` builds the
 2-, 50- and 100-rig fleets both test tiers use.
+Maintenance and the topology section of Inspect are `web/static/sovereign/maintenance.mjs` and
+`inspect.mjs`, with journeys in `sovereign-maintenance.test.mjs`.
 The browser workflow retains sanitized shell, drawer, Earnings and Machines screenshots as
 `sovereign-visual-proof`, including passing runs.
 JavaScript feature folders are `app/`,
