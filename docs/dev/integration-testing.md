@@ -988,6 +988,13 @@ For one representative config:
   before `up` and after recovery are retained before any later cleanup. Disabled local mining,
   DIY and explicit mining opt-outs retain counted by-design skips for this appliance assertion.
 - Reset recovery checks its captured reset output for both failed-shutdown warnings and polls an all-state project census until it is empty, before the configless `down`. Engine or log-read errors fail these guards on both DIY and appliance channels.
+- The Tor data folder moves to an empty folder and back. In the moved folder, `.env` must hold the
+  P2Pool, Monero and Tari addresses Tor serves from it, and each must differ; moving back must return
+  the original addresses. A remote node is left out of the comparison.
+- With a local node's LAN port published (Docker only, otherwise a by-design skip), `up` must give a
+  root-owned `data/lan-guard` back to the runtime user and keep the LAN binding. With that directory
+  made immutable, `up` must exit 3, name the held binding and publish the port on `127.0.0.1` only.
+  `selftest-onion-lan-proof.sh` shows these rows failing on each of those defects.
 - `restart` brings the stack back healthy (two consecutive `status` → `0` reads with unchanged
   container StartedAt and RestartCount), and backup → restore must do the same before a later fault-injection phase can run. One exception keeps coverage: when the reset-restore refusal row fails with a non-zero restore exit and no configuration file written, the stack is untouched, so the lifecycle phase still fails but fault-injection runs (#3342).
   On the appliance, reset recovery first waits up to 300 seconds for a running wizard and

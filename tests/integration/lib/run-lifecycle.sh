@@ -230,6 +230,7 @@ _run_lifecycle() {
         it_skip_leg "confirmed dashboard.data_dir carry" "remote mode: no local data dir to move" "by-design"
     fi
     run_password_tls_continuity || lifecycle_ok=0
+    run_onion_lan_proofs || lifecycle_ok=0
     lifecycle_mining_step run_reset_restore run_reset_restore || reset_failed=$((1 + ${RESET_RESTORE_STACK_INTACT:-0}))
     [ "$reset_failed" = 1 ] || lifecycle_mining_step run_uninstall_round_trip run_uninstall_round_trip || lifecycle_ok=0
     [ "$reset_failed$lifecycle_ok" != 21 ] || LIFECYCLE_STACK_INTACT=1
