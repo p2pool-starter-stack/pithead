@@ -500,23 +500,13 @@ export class ChartCard extends Component {
   }
 }
 
-// Per-worker hashrate chart (#1013): the same card/range-control/palette idioms as ChartCard
-// above, sized down to what a single rig's data actually supports — one hashrate line, no
-// avg-window toggle (worker_history stores only h15), no zoom (not asked for; ChartCard's zoom
-// exists for #47's wide fleet range, not a per-rig glance). The "Changes" scatter overlay (#1015)
-// is a fourth instance of the hidden-0-1-axis marker pattern Events/Raffle/Payouts already use
-// above — not a new mechanism, just fed config-apply/rig-upgrade points instead.
-//
-// `props.chart` is pre-shaped by the caller (workerlogic.mjs's buildChartMarkers), the same way
-// ChartCard's own d.events/d.raffle/d.payouts arrive pre-shaped: `{hashrate: [{x,y}], markers:
-// [{x, y, label, kind, quiet}]}`. `quiet` marks an outcome where nothing actually changed
-// (rejected/rolled_back/failed/throttled/noop/accepted) — still shown, just muted, rather than
-// dropped (#1015).
+const WORKER_SOURCES = { rig: "rig-reported", proxy: "proxy (approximate)" };
 
-// Per-point style for the "Changes" marker dataset (#1015): a triangle for a rig upgrade, a
-// diamond (matching the Events marker above) for a config apply; muted (c.ticks) for an outcome
-// that didn't actually change anything (quiet), the chart's accent colour otherwise. Kept pure and
-// exported, mirroring eventColors above, so the branch is unit-tested without a canvas.
+export function workerPointLabel(point) {
+  if (point?.y == null) return "";
+  return `${fmtHashrate(point.y)} · ${WORKER_SOURCES[point.source] ?? "source not recorded"}`;
+}
+
 export function workerMarkerStyle(markers, c) {
   return {
     pointStyle: (markers || []).map((m) => (m.kind === "upgrade" ? "triangle" : "rectRot")),
@@ -560,12 +550,11 @@ export class WorkerChartCard extends Component {
             borderWidth: AREA_BORDER_WIDTH,
             tension: 0.3,
             fill: true,
+            spanGaps: false,
             backgroundColor: areaFill(c.accent),
             pointRadius: 0,
             pointHitRadius: 20,
           },
-          // Config-apply / rig-upgrade markers, on their own hidden 0-1 axis so they ride near
-          // the top and never affect the hashrate y-range — same technique as Events above.
           {
             label: "Changes",
             data: d.markers,
@@ -594,7 +583,7 @@ export class WorkerChartCard extends Component {
               },
               label(context) {
                 if (context.dataset.label === "Changes") return context.raw.label;
-                return context.parsed.y !== null ? fmtHashrate(context.parsed.y) : "";
+                return workerPointLabel(context.raw);
               },
             },
           },

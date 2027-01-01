@@ -161,7 +161,8 @@ shares-and-version column; no list control appears outside it.
 
 Clicking or activating a rig is the only way into its inspector. Outside Advanced the inspector
 shows health only: status, the last time the rig recorded hashrate in the past 24 hours, its
-RigForge version against the latest release, the 24-hour average hashrate, and accepted and
+RigForge version against the latest release, the 24-hour average hashrate labelled either
+rig-reported or proxy, approximate depending on what the underlying samples were, and accepted and
 rejected shares. Each snapshot poll refreshes the inspector, except while an edit or apply is in
 progress; a failed refresh says the details may be out of date. The host addresses rigs by name,
 so when several rigs report one name the inspector says so, shows status and shares for the row
@@ -876,8 +877,21 @@ closes unconditionally (#1877).
 
 A **hashrate** chart sits above the editor: the rig's own `worker_history` samples (~5-minute
 cadence) as a line, with **24 Hr / 1 Wk / All** range buttons — no "1 Mo" button, since at the
-30-day retention it would show the same thing "All" already does. There's no averaging-window
-toggle here (unlike the [main chart](#hashrate-chart)) — the per-rig table stores only one window.
+30-day retention it would show the same thing "All" already does. Each sample records the value
+the dashboard could actually stand behind at capture time — the rig's own reported hashrate while
+its feed is fresh, the proxy's 10-minute window otherwise — and remembers which it was. Hovering
+a point shows its value and that source: **rig-reported**, **proxy (approximate)**, or **source
+not recorded** for a sample stored before sources were kept, which plots its recorded `h15`. On a
+range long enough that one point averages several samples, the point is rig-reported only when
+every sample was, proxy (approximate) when any was the proxy's, and source not recorded otherwise.
+Until those windows fill, a sample uses the longest window that has a value. A zero is stored only
+when the rig itself reports one after ten minutes of uptime: the proxy also reads 0 before its
+windows fill, so its zero is no reading. The dashboard takes no sample while a rig is offline, or
+while its fresh report confirms it is on a backup pool or on no pool. A backup pool given by hostname
+can't be confirmed, so that rig is sampled until the proxy marks it offline, five minutes after its
+last share by default. Ten minutes or more between samples leave a gap in the line rather than a
+false 0. There's no averaging-window toggle here (unlike the [main chart](#hashrate-chart)) — each
+sample stores one recorded value.
 Every config apply and rig upgrade in the change history below also marks the chart, so a step in
 the line has a visible cause; hover a marker for what changed. A rejected or rolled-back attempt
 still gets a marker, muted rather than dropped, since it tried but nothing on the rig actually
@@ -1124,8 +1138,9 @@ change made directly on the rig (via `rigforge.sh`) shows here on the next poll 
 for the next dashboard apply.
 
 Below the change history sits a **Hashrate by config version** table: each *applied* change — a
-config apply or a rig upgrade — with the rig's measured hashrate (the same per-rig `worker_history`
-samples, taken roughly every 5 minutes) averaged over the window that change was active — from the
+config apply or a rig upgrade — with the rig's measured hashrate (the recorded values of the same
+per-rig `worker_history` samples, taken roughly every 5 minutes) averaged over the window that
+change was active — from the
 moment it was applied to the moment the next one was, or now for the current one. A rig upgrade
 starts its own window the same way a config change does, so a version comparison here reflects a
 build change, not whatever config value happened to be active when the build changed. A row with no

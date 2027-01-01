@@ -208,25 +208,11 @@ class StorageSchemaMixin:
             "CREATE TABLE IF NOT EXISTS disk_growth "
             "(ts REAL, monero_db_bytes INTEGER, disk_used_gb REAL, disk_total_gb REAL)"
         )
-        # worker_history: per-rig hashrate window + cumulative accepted/rejected, sampled ~5 min
-        # wall-clock and written in one batched executemany call per cycle. 30-day retention.
         self._conn.execute(
             "CREATE TABLE IF NOT EXISTS worker_history "
-            "(ts REAL, name TEXT, h15 REAL, accepted INTEGER, rejected INTEGER)"
+            "(ts REAL, name TEXT, h15 REAL, accepted INTEGER, rejected INTEGER, "
+            "rate REAL, source TEXT)"
         )
-        # audit_events (#530): the durable backing store for the Security panel's audit trail. The
-        # #33 control.log is host-owned, read-only from this container, and the writers already trim
-        # it — so it can't back a month-level drill-down on its own. This table mirrors each
-        # control.log row (source="control", `id` reused as the primary key — INSERT OR IGNORE makes
-        # the mirror idempotent) AND the three kinds this dashboard detects itself: "host-edit"
-        # (config.json changed with no matching commit), "rig-edit" (an apply outcome carrying an
-        # unissued change_id) and "rig-drift" (#1551 — a revision moved with no new change_id); the
-        # last two read the unauthenticated worker feed and SHARE one #724 per-worker flood cap.
-        # `keys` is names only — never a value — the same contract as control.log itself.
-        # 30-day retention (#1814, AUDIT_EVENTS_RETENTION_SEC in mining_store.py), pruned like the
-        # rest of this store's series: two of the three self-detected kinds read the unauthenticated
-        # worker feed, so this table is not exempt from #724's disk-fill concern the way blocks/
-        # payouts/disk_growth (all genuinely host-paced) are.
         self._conn.execute(
             "CREATE TABLE IF NOT EXISTS audit_events "
             "(id TEXT PRIMARY KEY, ts TEXT, source TEXT, actor TEXT, action TEXT, status TEXT, "
@@ -353,6 +339,15 @@ class StorageSchemaMixin:
             self.logger.info("Migrating DB: Adding type column to worker_config")
             self._conn.execute("ALTER TABLE worker_config ADD COLUMN type TEXT DEFAULT 'apply'")
         self._migrate_worker_config_revision(cursor)
+
+        cursor.execute("PRAGMA table_info(worker_history)")
+        worker_history_columns = {info[1] for info in cursor.fetchall()}
+        if "rate" not in worker_history_columns:
+            self.logger.info("Migrating DB: Adding rate column to worker_history")
+            self._conn.execute("ALTER TABLE worker_history ADD COLUMN rate REAL")
+        if "source" not in worker_history_columns:
+            self.logger.info("Migrating DB: Adding source column to worker_history")
+            self._conn.execute("ALTER TABLE worker_history ADD COLUMN source TEXT")
 
     PING_FAILURES_KEPT = 50
 
