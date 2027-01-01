@@ -48,6 +48,16 @@ jobs:
           }}
           Path(os.environ['RUNNER_TEMP'], 'dependabot-job.json').write_text(json.dumps(job))
           PY
+      - name: Pin Tari to an older release so an update always exists
+        run: |
+          sed -i -E \
+            -e 's#(ghcr.io/tari-project/minotari_node:)[^ ]+#\1v6.0.0-mainnet@sha256:5e87b15b401dd485710b3efc8f8107ecde26f92c2dfad4c0ad1fab69705b393a#' \
+            -e 's#(ghcr.io/tari-project/minotari_console_wallet:)[^ ]+#\1v6.0.0-mainnet@sha256:f7bfb9edad7ec415ac2e6c8fa0fb28fa2162a9ecab63cb5fd853b00685960800#' \
+            docker-compose.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Dependabot reports the checkout's HEAD as its base commit.
+          git commit --quiet --message 'Pin an older Tari release for the update proof' docker-compose.yml
       - name: Run Dependabot without publishing pull requests
         env:
           LOCAL_GITHUB_ACCESS_TOKEN: ${{ github.token }}
@@ -57,10 +67,8 @@ jobs:
           "$(go env GOPATH)/bin/dependabot" update -f "$RUNNER_TEMP/dependabot-job.json" \
             --local "$GITHUB_WORKSPACE" --output "$RUNNER_TEMP/dependabot-output.yml"
       - name: Require a paired Tari update
-        env:
-          PROOF_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          uv run --no-project --with pyyaml==6.0.3 python - <<'PY'
+          PROOF_SHA=$(git rev-parse HEAD) uv run --no-project --with pyyaml==6.0.3 python - <<'PY'
           import os
           import re
           from pathlib import Path

@@ -78,6 +78,8 @@ source "$HERE/migration-same-version-fallback.sh"
 source "$HERE/rollback-verdict.sh"
 # shellcheck source=tests/os/fault-boot-verdict.sh
 source "$HERE/fault-boot-verdict.sh"
+# shellcheck source=tests/os/kvm-preflight.sh
+source "$HERE/kvm-preflight.sh"
 eval "$(sed -n '/^_ssh_unreachable_reason() {/,/^}/p' "$HERE/lib/core.sh")"
 eval "$(sed -n '/^dashboard_curl() {/,/^}/p' "$HERE/provision-browser-submit.sh")"
 committed=$(rauc_json A good good rootfs.0)

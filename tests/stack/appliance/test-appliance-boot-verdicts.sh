@@ -269,26 +269,28 @@ assert_eq "the judged console is kept at <log>.failed" "$(cat "$FBV/no-boot.fail
 # (A missing log fails the copy for root too, where a read-only directory would not.)
 verdict=$(fault_boot_verdict "$FBV/absent" 0)
 assert_contains "a console that cannot be kept is named in the verdict" "$verdict" "could not keep the console at $FBV/absent.failed"
+mkdir "$FBV/bin"
+cat >"$FBV/bin/virsh" <<'STUB'
+#!/usr/bin/env bash
+n=$(cat "$FBV/destroys")
+case "$1" in
+destroy)
+    echo $((n + 1)) >"$FBV/destroys"
+    [ "$want" -gt 0 ] && [ $((n + 1)) -ge "$want" ] && exit 0
+    echo "error: Failed to terminate process: Device or resource busy" >&2
+    exit 1
+    ;;
+domstate) if [ "$want" -gt 0 ] && [ "$n" -ge "$want" ]; then echo "shut off"; else echo running; fi ;;
+esac
+STUB
+chmod +x "$FBV/bin/virsh"
 pcut() {
     (
         # shellcheck source=tests/os/kvm-preflight.sh
         source "$ROOT/tests/os/kvm-preflight.sh"
         VM=fixture
-        want="$1"
+        export FBV want="$1" PATH="$FBV/bin:$PATH"
         echo 0 >"$FBV/destroys"
-        virsh() {
-            local n
-            n=$(cat "$FBV/destroys")
-            case "$1" in
-            destroy)
-                echo $((n + 1)) >"$FBV/destroys"
-                [ "$want" -gt 0 ] && [ $((n + 1)) -ge "$want" ] && return 0
-                echo "error: Failed to terminate process: Device or resource busy" >&2
-                return 1
-                ;;
-            domstate) if [ "$want" -gt 0 ] && [ "$n" -ge "$want" ]; then echo "shut off"; else echo running; fi ;;
-            esac
-        }
         sleep() { :; }
         out=$(fault_power_cut)
         rc=$?

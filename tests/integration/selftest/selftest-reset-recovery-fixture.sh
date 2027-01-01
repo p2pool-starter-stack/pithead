@@ -71,6 +71,7 @@ case_fixture() (
             jq --arg v "$(tr -d '\n' <VERSION | sed 's/-.*//')" '.config_version=$v' config.json >next.json && mv next.json config.json
         elif [ "$calls" -ge 2 ]; then
             [ "$fault:$1" != cleanup-apply:apply ] || return 1
+            [ "$1" != apply ] || [ "${LIFECYCLE_MINING_ACTIVE:-1}" = 0 ] || return 1
             [ "$fault:$1" != cleanup-up:up ] || return 1
             if [ "$1" = apply ] && jq -e '.config_version != "9.9.9"' config.json >/dev/null; then
                 jq --arg v "$(tr -d '\n' <VERSION | sed 's/-.*//')" '.config_version=$v' config.json >next.json && mv next.json config.json
