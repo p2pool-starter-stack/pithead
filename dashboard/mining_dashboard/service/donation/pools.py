@@ -20,6 +20,9 @@ def build_project_pool(destination, tor_enabled=None):
         "pass": "x",
         "coin": "monero",
     }
+    if destination.get("kind") == "clearnet":
+        pool["tls"] = True
+        pool["tls-fingerprint"] = destination["tls_fingerprint"].lower()
     if tor_enabled:
         pool["socks5"] = XVB_TOR_SOCKS5
     return pool
@@ -70,7 +73,7 @@ def build_pools(
             {**p2pool_pool, "enabled": False},
             {**xvb_pool, "enabled": False},
         ]
-    elif mode == "P2POOL":
+    elif mode in ("P2POOL", "PROJECT"):
         pools = [{**p2pool_pool, "enabled": True}, {**xvb_pool, "enabled": False}]
         if project_pool is not None:
             pools.append({**project_pool, "enabled": False})

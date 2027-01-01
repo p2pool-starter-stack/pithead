@@ -72,15 +72,12 @@ class AlgoService:
         # Advanced once per real cycle by the calibration loop (not in _smart_sleep).
         # None until the first decision seeds it from the feedforward estimate.
         self.donation_fraction = None
-        # (fetch-timestamp, avg_1h) history for the protective projection — appended
-        # only when a genuine fetch lands (last_update moved), pruned to the lookback.
         self._avg1h_trend = []
 
-    async def switch_miners(self, mode, state_label=None):
-        destination = load_destination()
+    async def switch_miners(self, mode, state_label=None) -> bool:
         pools = build_pools(
             mode,
-            destination,
+            load_destination(),
             donation_enabled=DONATION_ENABLED,
             donation_percent=DONATION_PERCENT,
             xvb_tor_enabled=XVB_TOR_ENABLED,
@@ -94,15 +91,17 @@ class AlgoService:
             current_config = await asyncio.to_thread(self.proxy_client.get_config)
             if not current_config or not isinstance(current_config, dict):
                 logger.error("Failed to fetch valid proxy config, aborting switch.")
-                return
+                return False
             current_config["pools"] = pools
             await asyncio.to_thread(self.proxy_client.update_config, current_config)
 
             final_label = state_label if state_label else mode
             await asyncio.to_thread(self.state_manager.update_xvb_stats, mode=final_label)
             logger.info(f"Switched Proxy to mode: {mode} (Label: {final_label})")
+            return True
         except Exception as e:
             logger.error(f"Failed to switch proxy mode: {e}")
+            return False
 
     def get_decision(
         self, current_hr, stable_hr, p2pool_stats, p2p_stats, xvb_stats, shares, advance=True
@@ -457,9 +456,10 @@ class AlgoService:
                     logger.info(
                         "Smart-sleep: donation target needs attention — ending P2Pool dwell early."
                     )
-                    return
+                    return False
             except Exception as e:
                 logger.debug(f"Smart-sleep check error: {e}")
+        return True
 
     async def run(self):
         """
@@ -507,7 +507,6 @@ class AlgoService:
                     commanded_fraction=self.donation_fraction or 0.0,
                 )
 
-                xvb_ms = {"XVB": XVB_TIME_ALGO_MS, "SPLIT": xvb_duration}.get(decision, 0)
                 if await run_donation_cycle(
                     self,
                     current_hr=current_hr,
@@ -517,7 +516,7 @@ class AlgoService:
                     xvb_stats=xvb_stats,
                     shares=shares,
                     decision=decision,
-                    xvb_ms=xvb_ms,
+                    xvb_ms={"XVB": XVB_TIME_ALGO_MS, "SPLIT": xvb_duration}.get(decision, 0),
                 ):
                     continue
 

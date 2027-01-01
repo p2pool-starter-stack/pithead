@@ -16,9 +16,15 @@ destination endpoint, `pass` `x`, and `coin` `monero`; it carries a per-pool
 `socks5`. The project mode label is `PROJECT`. Each cycle writes one
 `donation_history` row and updates the `donation_state` record, so a restart
 resumes the accrued debt. While workers are rejected, no switching happens and
-the debt is untouched. Every donation decision logs an info line prefixed
-`donation:` (slice start and end, route, fallback, planner refusal, and the
-per-cycle estimate).
+the debt is untouched. A P2Pool dwell that ends early (the decision changed, or
+XvB is below its tier) ends the cycle: the debt is credited for the time actually
+spent, no project slice starts, and the loop decides again at once. A failed
+switch to the project pool keeps the debt and writes a `donation_history` row
+with `ok` false. When a trimmed slice leaves debt behind, the state records
+`reduced` with `reduced_percent`: the configured percent scaled by the share of
+the accrued debt that the slice delivered. Every donation decision logs an info
+line prefixed `donation:` (slice start and end, route, fallback, planner refusal,
+early dwell end, and the per-cycle estimate).
 
 The destination belongs to the image, outside operator configuration. Its source is
 `dashboard/mining_dashboard/config/donation.json`; only
@@ -30,7 +36,10 @@ field-specific reason that omits the supplied value.
 A destination needs a recipient of 1–40 characters, a 95-character primary Monero
 address, an endpoint with a port from 1 to 65535, and an `onion` or `clearnet` kind.
 Onion endpoints use a 56-character base32 host followed by `.onion` and no TLS
-fingerprint. Clearnet endpoints require a 64-character hexadecimal TLS fingerprint.
+fingerprint. Clearnet endpoints require a 64-character hexadecimal TLS fingerprint,
+and the project pool sends it to the proxy as `tls-fingerprint` in lower case with
+`tls` set, so a clearnet endpoint is certificate-pinned whether or not `donation.tor`
+is true.
 The Python loader checks address shape; the stack test uses the existing
 `monero_address_type` checksum gate.
 
