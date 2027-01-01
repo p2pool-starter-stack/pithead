@@ -150,13 +150,7 @@ control_worker_apply() { # <claimed-file> <id> <actor> <control-dir>
         return 0
     fi
     rm -f "$bodyf"
-    # Poll the rig's /status for THIS change_id's terminal outcome. The rig stages → validates →
-    # applies → liveness-checks → rolls back if the miner doesn't return live, seconds later. The 20s
-    # deadline (plus the 15s dial above) stays under the dashboard's CONTROL_WAIT_S POST wait, so the
-    # dashboard always catches a terminal-ish result and records it in the config history. Terminals
-    # are applied / rejected / rolled_back / failed — failed is the rig unable to restore its own
-    # rollback backup (present since the v1.11.2 fleet floor), a real fault the result must carry
-    # with its reason, never a deadline-burned "accepted".
+    # 20s plus the 15s dial above stays under the dashboard's CONTROL_WAIT_S.
     local sbody scode status reason ckeys deadline=$((SECONDS + 20))
     while [ "$SECONDS" -lt "$deadline" ]; do
         sleep 2
@@ -182,7 +176,7 @@ control_worker_apply() { # <claimed-file> <id> <actor> <control-dir>
         fi
         status=$(jq -r '.status // ""' "$sbody")
         case "$status" in
-        applied | rejected | rolled_back | failed)
+        applied | rejected | rolled_back | failed | superseded)
             # reason is rig-supplied (attacker-influenceable); cap it before it is stored/rendered.
             if ! reason=$(jq -r '(.reason // "") | tostring | .[:500]' "$sbody") ||
                 ! ckeys=$(jq -c '.changed_keys // []' "$sbody"); then
@@ -315,17 +309,7 @@ control_worker_upgrade() { # <claimed-file> <id> <actor> <control-dir>
     local change_id
     change_id=$(jq -r '.change_id // ""' "$bodyf" 2>/dev/null | head -c 64)
     rm -f "$bodyf"
-    # Poll the rig's /status for THIS change_id's terminal outcome. The cap is a deliberate
-    # trade: a no-rebuild upgrade (the common case — git checkout + restart) reaches terminal in
-    # well under 90s, while a pin-change rebuild (~10 min) times out to "accepted" below and the
-    # badge (#596) clears on its own when the rig reports the new version. Polling the full build
-    # would hand a hostile/hung rig 12 minutes of the single-threaded root drain per intent
-    # (sec-review finding) — 90s keeps the stall bound in worker-apply's envelope. Since
-    # rigforge#320 (v1.12.0) the rig writes an in-progress "started" plus first-class noop
-    # (already on the target) and throttled (its own 6h anti-beacon window) terminals; "started",
-    # like a non-matching change_id, just means keep polling. Terminals are applied / noop /
-    # throttled / rolled_back / failed. The cap is overridable (CONTROL_WU_POLL_CAP) so the stack
-    # tests can prove the timeout→accepted fallback in seconds.
+    # The cap keeps a long build or a hung rig from holding the single-threaded root runner.
     local sbody scode status reason deadline=$((SECONDS + ${CONTROL_WU_POLL_CAP:-90}))
     while [ "$SECONDS" -lt "$deadline" ]; do
         sleep 5
@@ -352,7 +336,7 @@ control_worker_upgrade() { # <claimed-file> <id> <actor> <control-dir>
         fi
         status=$(jq -r '.status // ""' "$sbody")
         case "$status" in
-        applied | noop | throttled | rolled_back | failed)
+        applied | noop | throttled | rolled_back | failed | superseded)
             # reason is rig-supplied (attacker-influenceable); cap it before it is stored/rendered.
             if ! reason=$(jq -r '(.reason // "") | tostring | .[:500]' "$sbody"); then
                 rm -f "$sbody"

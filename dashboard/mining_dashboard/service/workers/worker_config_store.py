@@ -30,7 +30,15 @@ from mining_dashboard.client.xmrig_client import strip_credentials
 from mining_dashboard.config.config import HISTORY_RETENTION_SEC
 
 _REVISION_REFRESH_SEC = 3600
-_RECONCILE_TERMINAL = ("applied", "rejected", "rolled_back", "failed", "noop", "throttled")
+_RECONCILE_TERMINAL = (
+    "applied",
+    "rejected",
+    "rolled_back",
+    "failed",
+    "noop",
+    "throttled",
+    "superseded",
+)
 
 _SELECT_CHANGE = "SELECT change_id, ts, status, changes, reason, type FROM worker_config"
 
@@ -184,21 +192,10 @@ class WorkerConfigStoreMixin:
         """Catch up a still-``accepted`` #185 history row to its now-known terminal outcome (#579).
 
         A rig rollback slower than the host runner's status-poll deadline (#517/#543) leaves its
-        row ``accepted`` forever otherwise — nothing re-polls it. This is the reconciler: called
-        from the dashboard's regular per-rig read poll (data_service.py), never a new dial. The
-        ``WHERE status = 'accepted'`` is the whole safety property — a row already terminal
-        (applied/rejected/rolled_back/failed/noop/throttled) is never touched, even by a stale or
-        duplicate report for the same ``change_id``. ``status`` is recorded as-is: it becomes the
-        row's outcome verbatim, and the frontend's ``STATUS_META`` already renders every member of
-        this vocabulary (``workerview.mjs``).
-
-        Both rig-chosen fields go through ``_bindable`` (#1696), in the two directions their own
-        roles ask for. A ``change_id`` sqlite cannot bind could match no row anyway — nothing
-        non-encodable was ever written — so it returns. A ``reason`` it cannot bind is recorded as
-        ``None`` instead of refusing the call: ``reason`` is display prose beside the outcome, and
-        the terminal ``status`` is the thing this exists to catch up. Refusing on the prose would
-        strand the row on ``accepted`` for as long as the rig kept resending it, which is the very
-        state #579 was written to clear.
+        row ``accepted`` forever otherwise — nothing re-polls it. Called from the dashboard's regular
+        per-rig read poll, never a new dial. Only an ``accepted`` row changes, so a terminal one
+        survives a stale or duplicate report. An id sqlite cannot bind matches no row; a ``reason``
+        it cannot bind is stored as ``None``, so the outcome still lands (#1696).
         """
         if status not in _RECONCILE_TERMINAL or not change_id or not _bindable(change_id):
             return

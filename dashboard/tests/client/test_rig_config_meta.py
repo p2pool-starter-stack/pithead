@@ -117,6 +117,7 @@ def test_a_control_change_our_history_says_did_not_hold_is_not_claimed_as_runnin
         # anticipated — a future RigForge outcome, a row from an older schema, a NULL column — is
         # refused BY CONSTRUCTION rather than by someone remembering to add it to a denylist.
         "pending",
+        "superseded",
         "unknown",
         "timeout",
         "error",

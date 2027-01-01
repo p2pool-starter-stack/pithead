@@ -22,10 +22,9 @@ export const STATUS_META = {
   rolled_back: { cls: "status-bad", label: "Rolled back" },
   failed: { cls: "status-bad", label: "Failed" },
   error: { cls: "status-bad", label: "Error" },
-  // Worker-upgrade extras (#597): a rig already on the target is a calm no-op, and the rig's own
-  // 6h anti-beacon throttle is retry-later, not a fault (the host runner maps it server-side).
   noop: { cls: "status-ok", label: "Already up to date" },
   throttled: { cls: "status-warn", label: "Throttled by the rig — retry later" },
+  superseded: { cls: "status-warn", label: "Replaced by a newer change" },
 };
 
 // One history row: the change keys, the outcome, and when. `changes` IS the diff (we record only

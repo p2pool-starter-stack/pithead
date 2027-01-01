@@ -172,7 +172,7 @@ case "$url" in
     printf '{"change_id":"0123456789abcdef"}' >"$out"
     printf '202' ;;
 */status)
-    printf '{"change_id":"0123456789abcdef","status":"applied","changed_keys":["pools"]}' >"$out"
+    printf '{"change_id":"0123456789abcdef","status":"%s","changed_keys":["pools"]}' "${RIG_STATUS:-applied}" >"$out"
     printf '200' ;;
 *) printf '000' ;;
 esac
@@ -180,6 +180,7 @@ exit 0
 EOF
 chmod +x "$WA3/bin/curl"
 u9="12121212-1212-4212-8212-121212121212"
+u9s="12121212-1212-4212-8212-121212121213"
 printf '{"id":"%s","action":"worker-apply","actor":"admin","worker":"rig1","changes":{"pools":["pool.example:3333"]}}\n' "$u9" >"$WA3/req.json"
 PATH="$WA3/bin:$PATH" CURL_LOG="$WA3/curl.log" CONTROL_WA_BUDGET=1 PITHEAD_CONFIG_FILE="$WA3/config.json" \
     run_sourced_e "$SANDBOX" control_process_request "$WA3/req.json" "$WA3" >/dev/null 2>&1
@@ -189,6 +190,11 @@ assert_eq "worker-apply accept path records the rig's change_id" \
     "$(jq -r '.change_id' "$WA3/results/$u9.json" 2>/dev/null)" "0123456789abcdef"
 assert_eq "worker-apply accept path records the rig's changed_keys" \
     "$(jq -rc '.changed_keys' "$WA3/results/$u9.json" 2>/dev/null)" '["pools"]'
+sed "s/$u9/$u9s/" "$WA3/req.json" >"$WA3/req-superseded.json"
+PATH="$WA3/bin:$PATH" CURL_LOG="$WA3/curl.log" RIG_STATUS=superseded CONTROL_WA_BUDGET=1 PITHEAD_CONFIG_FILE="$WA3/config.json" \
+    run_sourced_e "$SANDBOX" control_process_request "$WA3/req-superseded.json" "$WA3" >/dev/null 2>&1
+assert_eq "a worker-apply that a newer change replaced ends as 'superseded'" \
+    "$(jq -r '.status' "$WA3/results/$u9s.json" 2>/dev/null)" "superseded"
 assert_contains "worker-apply accept is audited as applied" \
     "$(cat "$WA3/audit/control.log")" '"action":"worker-apply","status":"applied"'
 assert_not_contains "worker-apply keeps the control token out of curl argv" \
@@ -376,6 +382,9 @@ assert_contains "the noop result carries the rig's already-on-target reason" \
 w18="cdcdcdcd-cdcd-42cd-92cd-cdcdcdcdcdcd"
 wu_accept_case "$w18" '{"change_id":"chg-9","status":"throttled","reason":"throttled — too soon since the last upgrade attempt"}' \
     "a first-class 'throttled' terminal lands as retry-later on the first poll" "throttled"
+w20="efefefef-efef-42ef-92ef-efefefefefef"
+wu_accept_case "$w20" '{"change_id":"chg-9","status":"superseded","reason":"superseded by 9999999999999999"}' \
+    "an upgrade that a newer one replaced ends as 'superseded'" "superseded"
 # A genuine failure that merely MENTIONS the throttle must stay a fault (rigforge#321's
 # fail-closed refusal): only the legacy leading-"throttled" free text remaps to retry-later.
 w19="dededede-dede-42de-92de-dededededede"

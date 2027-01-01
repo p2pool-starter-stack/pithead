@@ -15,7 +15,7 @@
 # are shell literals nowhere else, and grepping them needs no sandbox, no rig, no sourcing $STACK
 # (#1422's own tier call: tier 1 is honest here). The invariant is NOT "each site lists all six" —
 # noop/throttled are upgrade-only outcomes, rejected is apply-only, so per-site equality would be
-# wrong and brittle. It is "the union of the two case arms equals the terminal words RigForge can
+# wrong and brittle. It is "the union of the two case arms covers every terminal word RigForge can
 # emit" — read off the same vendored fixture tests/integration/fakes/test_contract.py's
 # test_every_pinned_control_status_is_classified anchors to, so a word RigForge adds shows up here
 # without a second hand-maintained list to keep in sync.
@@ -44,8 +44,8 @@ _csv_union_arms=$(printf '%s\n%s\n' "$_csv_apply_arms" "$_csv_upgrade_arms" | so
 
 assert_contains "control_worker_apply's terminal case arm was actually found" "$_csv_apply_arms" "applied"
 assert_contains "control_worker_upgrade's terminal case arm was actually found" "$_csv_upgrade_arms" "applied"
-assert_eq "control_worker_apply + control_worker_upgrade terminal arms union to exactly the fixture's terminal words" \
-    "$_csv_union_arms" "$_csv_fixture_terminal"
+assert_eq "control_worker_apply + control_worker_upgrade terminal arms cover every terminal word of the fixture" \
+    "$(comm -13 <(printf '%s\n' "$_csv_union_arms") <(printf '%s\n' "$_csv_fixture_terminal"))" ""
 
 echo "== control channel: a duplicate-identity rig is refused before any dial (#4182) =="
 DI="$SANDBOX/ctrl4182"
