@@ -560,12 +560,14 @@ the host's `/etc`.
   beside the installed disk, chooses **Keep everything** on the wizard, and after the disk
   boot asserts the newer system is on the disk (label v2, marker stripped), the rig mines,
   the new slot self-commits (`A_OK=1 A_TRY=0`),
-  and an identity snapshot (role, worker, pool, the miner's `.rig_id` in RigForge's rendered config (`/data/rigforge/config.json`), `rig.json`
-  access token, miner token, container count) is unchanged — the access token kept, never
-  re-minted; a rig whose token was absent is accepted only with one freshly minted, and likewise
-  the rig id must come back kept (equal to the before value) when one existed, or freshly minted
-  (a non-empty string) when none did — setup mints the rig id on the stick (#4014), so the
-  before snapshot already carries one and the bench tests the kept branch.
+  and an identity snapshot is unchanged: role, worker, pool, the `rig.json` access token and the
+  miner's `ACCESS_TOKEN` in RigForge's `/data/rigforge/config.json` (which must match it), and the
+  container count. The access token is kept, never re-minted; a rig whose token was absent is
+  accepted only with one freshly minted. The rig id is read from `rig.json` and from RigForge's
+  `.rig_id` in that config, and the two must agree after the reinstall (and before it, when
+  `rig.json` had one). It is kept when one existed and freshly minted (a non-empty string) when
+  none did; the render leg mints it once into `rig.json` (#4180), so the before snapshot normally
+  carries one and the bench exercises the kept branch.
   With a coordinator present the leg finally requires the
   dashboard to still read the same worker as adopted with a reachable API, nothing to redo.
   A bench without the reserved node counts the adoption legs as `missing`; the reinstall half
