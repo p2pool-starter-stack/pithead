@@ -60,7 +60,6 @@
 # --keep leaves the VM + disks for inspection.
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-usage='tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|rigkeep|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|api-poll|monerod-powercut|recovery|power|all]'
 # shellcheck source=tests/os/hugepages-boot-verdict.sh
 . "$SCRIPT_DIR/hugepages-boot-verdict.sh"
 # shellcheck source=tests/os/secure-boot-boot-verdict.sh
@@ -230,7 +229,7 @@ while [ $# -gt 0 ]; do
         shift 2
         ;;
     -h | --help)
-        printf '%s\n' "$usage"
+        printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|rigkeep|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|api-poll|monerod-powercut|recovery|power|all]\n'
         sed -n '2,60p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
@@ -240,10 +239,8 @@ while [ $# -gt 0 ]; do
         ;;
     esac
 done
-
 PASS=0
 FAIL=0
-
 # shellcheck disable=SC2034
 OS_RUN_SUITE=1
 # shellcheck source=tests/os/lib/core.sh
@@ -315,7 +312,6 @@ if [ "$PHASE" = "boot" ] || [ "$PHASE" = "all" ]; then
     PITHEAD_EXPECT_COMMIT="$(git rev-parse HEAD 2>/dev/null || true)" \
         tests/os/verify-image.sh "$IMAGE" --test || exit $?
 fi
-
 # #2356: a phase can return having recorded nothing at all — no ok/bad, no it_skip_* call of its
 # own (the shape a missing bench input produces when the phase's own code only prints and returns
 # rather than going through the counted skip vocabulary). Left alone, that phase is invisible to
@@ -378,7 +374,6 @@ all)
     exit 2
     ;;
 esac
-
 require_complete_row=$(require_complete_verdict "$REQUIRE_COMPLETE" "$IT_SKIPPED_MISSING") || true
 [ -z "$require_complete_row" ] || bad "$require_complete_row"
 printf '\nos harness: \033[1;32m%d passed\033[0m, \033[1;31m%d failed\033[0m\n' "$PASS" "$FAIL"
