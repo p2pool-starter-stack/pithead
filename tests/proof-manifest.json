@@ -9823,6 +9823,7 @@
         "tests/integration/fakes/test_contract_freshness.py",
         "tests/integration/fakes/test_fake_donation_stratum.py",
         "tests/integration/fakes/test_fake_sink.py",
+        "tests/integration/fakes/test_fake_socks_hold.py",
         "tests/integration/fakes/test_masked_config_read.py",
         "tests/integration/fakes/test_tari_wallet_probe.py",
         "tests/integration/fakes/test_wallet_contract.py"

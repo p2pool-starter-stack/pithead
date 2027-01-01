@@ -1,5 +1,4 @@
-"""Tiny SOCKS5 CONNECT fake for contract tests."""
-
+import contextlib
 import select
 import socket
 import socketserver
@@ -43,21 +42,43 @@ class _Handler(socketserver.BaseRequestHandler):
             client.sendall(b"\x05\x05\x00\x01" + b"\x00" * 6)
             return
         client.sendall(b"\x05\x00\x00\x01" + b"\x00" * 6)
-        # ponytail: 1s loopback idle limit; make it configurable if a slower fake needs reuse.
-        while ready := select.select((client, target), (), (), 1)[0]:
-            for source in ready:
-                if not (data := source.recv(65536)):
-                    return
-                (target if source is client else client).sendall(data)
+        pair = (client, target)
+        with owner._track(pair):
+            while ready := select.select((client, target), (), (), owner.idle_timeout)[0]:
+                for source in ready:
+                    if not (data := source.recv(65536)):
+                        return
+                    (target if source is client else client).sendall(data)
 
 
 class FakeSocks:
-    def __init__(self, refuse=False, host="127.0.0.1", port=0):
+    def __init__(self, refuse=False, host="127.0.0.1", port=0, idle_timeout=30):
+        if idle_timeout < 0:
+            raise ValueError("idle_timeout must not be negative")
         self.refuse = refuse
+        self.idle_timeout = idle_timeout
         self.connected = False
+        self._active = set()
+        self._active_lock = threading.Lock()
         self._server = _Server((host, port), _Handler)
         self._server.owner = self
         self.host, self.port = self._server.server_address
+
+    @contextlib.contextmanager
+    def _track(self, pair):
+        with self._active_lock:
+            self._active.add(pair)
+        try:
+            yield pair
+        finally:
+            with self._active_lock:
+                self._active.discard(pair)
+            for sock in pair:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                sock.close()
 
     @property
     def proxies(self):
@@ -70,7 +91,17 @@ class FakeSocks:
         return self
 
     def __exit__(self, *_exc):
+        with self._active_lock:
+            active = list(self._active)
+        for pair in active:
+            for sock in pair:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                sock.close()
         self._server.shutdown()
+        self._thread.join(timeout=3)
         self._server.server_close()
 
 
