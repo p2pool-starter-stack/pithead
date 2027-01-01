@@ -63,8 +63,10 @@ The server is a data API; the browser renders the UI. There is no server-side te
   `on_backup` or `not_connected`. One miner API can answer for two worker rows, so an
   `on_backup` or `not_connected` verdict yields to the proxy: the row is `mining_here`, with
   `pool` `null`, when this pass's proxy poll answered and reports a positive connection count for
-  it. Such a row takes no telemetry, uptime or RigForge data from that probe, and counts its
-  proxy rates. A row with no connection, a pass whose proxy poll failed (rows then come from the
+  it. When another row's probe answered from the same API address in that pass, such a row takes
+  no telemetry, uptime or RigForge data from its probe, drops the RigForge report it held from
+  earlier passes, and counts its proxy rates. A row that is alone on its API keeps its own data.
+  A row with no connection, a pass whose proxy poll failed (rows then come from the
   last answer, kept for up to 300 seconds) and an `unknown` verdict keep the probe's verdict.
   The rig's own hashrate is the `telemetry_h10`, `telemetry_h60`
   and `telemetry_h15` fields (H/s, `null` when not probed). The 10-minute total

@@ -203,6 +203,7 @@ def _merge_direct_stats(workers, results, active_pool_port, proxy_fresh=True):
     local_hosts = mv.local_stratum_hosts()
     final_workers = []
     readings = {}
+    shared = mv.shared_apis(results)
     for w, extra_stats in zip(workers, results, strict=False):
         api_ok = extra_stats.get("api_ok") if extra_stats else None
         if api_ok is not None:
@@ -210,10 +211,10 @@ def _merge_direct_stats(workers, results, active_pool_port, proxy_fresh=True):
             w["identity_change"] = bool(extra_stats.get("identity_change"))
 
         verdict = mv.mining_verdict(extra_stats, local_hosts, config.STRATUM_PORT)
-        w["mining"], foreign_feed = mv.row_verdict(verdict, w, proxy_fresh)
-
+        w["mining"], yielded = mv.row_verdict(verdict, w, proxy_fresh)
+        foreign_feed = yielded and extra_stats.get("endpoint") in shared
         rf = parse_rigforge(extra_stats) if extra_stats and not foreign_feed else None
-        if rf is not None:
+        if rf is not None or foreign_feed:
             w["rigforge"] = rf
         if extra_stats and extra_stats.get("local_miner"):
             w["local_miner"], w["ip"] = True, "this machine"
@@ -225,7 +226,6 @@ def _merge_direct_stats(workers, results, active_pool_port, proxy_fresh=True):
 
             is_proxy = extra_stats.get("kind") == "proxy"
             hr_scale = _KHS_TO_HS if is_proxy else 1
-
             hr_total = extra_stats.get("hashrate", {}).get("total", [])
             if isinstance(hr_total, list) and len(hr_total) >= 3:
                 w["telemetry_h10"] = _scaled(hr_total[0], hr_scale)

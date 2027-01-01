@@ -192,9 +192,10 @@ def maybe_refresh_after_apply(app, state_mgr, worker, changes, res):
 
 
 def preserve_newer_reports(current_workers, next_workers):
-    """Keep a targeted refresh when an older main-loop read publishes afterwards."""
     current = {(w.get("name"), w.get("ip")): w.get("rigforge") for w in current_workers}
     for worker in next_workers:
+        if worker.get("rigforge", {}) is None:
+            continue
         old = current.get((worker.get("name"), worker.get("ip")))
         if not isinstance(old, dict) or feed_age(old.get("generated_at")) is None:
             continue

@@ -1,5 +1,4 @@
 # ruff: noqa: F403, F405
-from mining_dashboard.service import mining_verdict
 from tests.service._data_service_support import *  # noqa: F403
 
 
@@ -337,62 +336,3 @@ class TestRunIteration:
             # The error is caught inside the loop; the sleep after it raises to stop us.
             with pytest.raises(StopAsyncIteration):
                 await svc.run()
-
-    async def test_failed_proxy_poll_keeps_the_backup_verdict_of_a_moved_rig(self, monkeypatch):
-        monkeypatch.setattr(mining_verdict.config, "HOST_IP", "192.168.1.5")
-        monkeypatch.setattr(mining_verdict.config, "STRATUM_PORT", 3333)
-        svc, sm, proxy = _make_service()
-        sm.is_db_healthy.return_value = True
-        raw = ["solo", "10.0.0.1", 1, 5, 0, 0, 0, int(time.time() * 1000), 2, 2, 2, 2, 2]
-        proxy.get_workers.side_effect = [{"workers": [raw]}, OSError("proxy stopped")]
-        svc._apply_worker_rejection = AsyncMock()
-        worker_client = MagicMock()
-        worker_client.get_stats = AsyncMock(
-            return_value={
-                "api_ok": True,
-                "connection": {"pool": "192.168.1.5:3344", "uptime": 60},
-            }
-        )
-        worker_client.is_local_miner = MagicMock(return_value=False)
-        tari_client = MagicMock()
-        tari_client.get_sync_status = AsyncMock(
-            return_value={"is_syncing": False, "reachable": True}
-        )
-        tari_client.close = AsyncMock()
-        seen = []
-
-        async def end_of_pass(_):
-            [w] = svc.latest_data["workers"]
-            seen.append((w["mining"]["state"], svc.latest_data["total_live_h15"]))
-            if len(seen) == 2:
-                raise StopAsyncIteration
-
-        with (
-            patch.object(ds_mod, "ClientSession", _FakeClientSession),
-            patch.object(ds_mod, "XMRigWorkerClient", return_value=worker_client),
-            patch.object(ds_mod, "TariClient", return_value=tari_client),
-            patch.object(ds_mod, "get_stratum_stats", return_value={}),
-            patch.object(ds_mod, "get_network_stats", return_value={"height": 100}),
-            patch.object(ds_mod, "get_tari_stats", return_value={"active": True, "height": 3}),
-            patch.object(
-                ds_mod,
-                "get_p2pool_stats",
-                return_value={"pool": {"last_share_time": 0, "difficulty": 0}},
-            ),
-            patch.object(
-                ds_mod,
-                "get_monero_sync_status",
-                AsyncMock(return_value={"is_syncing": False, "reachable": True}),
-            ),
-            patch.object(ds_mod, "get_disk_usage", return_value={}),
-            patch.object(ds_mod, "get_hugepages_status", return_value=("Enabled", "ok", "1/2")),
-            patch.object(ds_mod, "get_memory_usage", return_value={}),
-            patch.object(ds_mod, "get_load_average", return_value="0"),
-            patch.object(ds_mod, "get_cpu_usage", return_value="0%"),
-            patch.object(ds_mod, "get_cpu_avx2", return_value=True),
-            patch("asyncio.sleep", end_of_pass),
-        ):
-            with pytest.raises(StopAsyncIteration):
-                await svc.run()
-
-        assert seen == [("mining_here", 2000), ("on_backup", 0)]

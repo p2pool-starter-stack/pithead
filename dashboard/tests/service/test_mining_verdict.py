@@ -185,9 +185,9 @@ class TestMergeAndCounters:
 
     def test_shared_api_backup_verdict_keeps_connected_row_counted(self, local_pithead):
         rows = [_proxy_row("a", connections=0), _proxy_row("b", connections=1)]
-        probe = _probe(
+        probe = {"uptime": 77} | _probe(
             "10.9.9.9:3333",
-            uptime=77,
+            endpoint="10.0.0.1:8081",
             hashrate={"total": [9000, 9000, 9000]},
             rigforge={"version": "1"},
         )
@@ -199,9 +199,30 @@ class TestMergeAndCounters:
         assert _aggregate_hashrate(fleet) == (2000, 2000)
         assert build_metrics({"workers": fleet}, _mgr()).workers_online == 1
         assert fleet[1]["uptime"] == 0
-        assert "rigforge" not in fleet[1]
+        assert fleet[0]["rigforge"]["version"] == "1"
+        assert fleet[1]["rigforge"] is None
         b = {r["name"]: r for r in build_workers(fleet)}["b"]
         assert (b["h60"], b["h15"], b["telemetry_h60"]) == (2000, 2000, None)
+
+    def test_connected_row_alone_on_its_api_keeps_its_own_data(self, local_pithead):
+        probes = [
+            {"uptime": 77}
+            | _probe(
+                "192.168.1.5:13333",
+                endpoint=f"10.0.0.1:{port}",
+                hashrate={"total": [rate, rate, rate]},
+                rigforge={"version": str(port)},
+            )
+            for port, rate in ((8081, 2100), (8082, 2200))
+        ]
+        rows = [_proxy_row("a", connections=1), _proxy_row("b", connections=1)]
+        fleet = _merge_direct_stats(rows, probes, "3333")
+        assert [w["mining"]["state"] for w in fleet] == ["mining_here", "mining_here"]
+        assert [w["uptime"] for w in fleet] == [77, 77]
+        shown = {r["name"]: r for r in build_workers(fleet)}
+        assert [shown[n]["telemetry_h60"] for n in "ab"] == [2100, 2200]
+        assert all(shown[n]["rigforge"] for n in "ab")
+        assert [w["rigforge"]["version"] for w in fleet] == ["8081", "8082"]
 
     def test_shared_api_not_connected_verdict_yields_to_connected_row(self, local_pithead):
         [w] = _merge_direct_stats([_proxy_row("b", connections=1)], [_probe("", 0)], "3333")
