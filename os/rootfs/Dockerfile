@@ -347,3 +347,8 @@ RUN printf 'IUCODE_TOOL_INITRAMFS=yes\nIUCODE_TOOL_SCANCPUS=no\n' >>/etc/default
         lsinitramfs -l "$initrd" | awk '$NF == "kernel/x86/microcode/GenuineIntel.bin" && $5 >= 4194304 { i = 1 } \
             $NF == "kernel/x86/microcode/AuthenticAMD.bin" && $5 > 0 { a = 1 } END { exit !(i && a) }' || exit 1; \
     done
+
+ARG PITHEAD_BUILD_BRANCH=""
+ARG PITHEAD_BUILD_TIME=""
+ARG PITHEAD_BUILD_KIND=""
+RUN printf 'BUILD_BRANCH=%s\nBUILD_TIME=%s\nBUILD_KIND=%s\n' "$PITHEAD_BUILD_BRANCH" "$PITHEAD_BUILD_TIME" "$PITHEAD_BUILD_KIND" > /opt/pithead/BUILD_INFO

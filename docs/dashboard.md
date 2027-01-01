@@ -163,9 +163,22 @@ When the dashboard host is a name (not already an IP), the machine's IP shows be
 resolve from a phone or another LAN machine.
 
 A version badge sits beside the hostname. A released build shows the version (e.g. `v1.3.0`); a
-development or working-tree build shows a dashed `dev · branch @ commit` marker instead, so it is not
-mistaken for a release. It appears on every screen, including Sync Mode, so a screenshot in a bug
-report shows the build. To switch a `dev` build to a published release, see
+development build shows a dashed `dev@<short hash>` marker instead (with `-dirty` for uncommitted
+changes), so it is not mistaken for a release. It appears on every screen, including Sync Mode, so a
+screenshot in a bug report shows the build.
+
+A development build also has a footer on the main screen with the full commit hash, branch, `VERSION`
+base, build time (UTC), build kind (`DIY source` or `appliance debug`) and, on the appliance, the
+booted A/B slot. The branch reads `[hidden]` when its name looks like it holds an address, a dotted
+hostname, a `user@host`, a home-directory path or a token (a run of 20 or more letters and digits, a
+UUID, or a `glpat-`, `sk-` or `xox?-` key). A bare hostname with no dot and other tokens broken up by
+`-` or `_` are not recognised. A source checkout with no commits reads `dev build`.
+A source checkout records its build time when the dashboard image is built. A debug
+appliance image (`os/build-image.sh --ssh`) records its branch and build time in
+`/opt/pithead/BUILD_INFO` next to `/opt/pithead/BUILD_COMMIT`; `pithead` passes them and the booted
+slot to the dashboard when it starts the stack, so they follow the image across OS updates. The
+appliance's dashboard image and Compose file must be from a release or tree that includes this
+support. To switch a `dev` build to a published release, see
 [Switching a source checkout to release images](operations.md#switching-a-source-checkout-to-release-images).
 
 When a newer Pithead release is out, a clickable `New release vX.Y.Z available ↗` badge appears next
@@ -2001,6 +2014,43 @@ not evidence that the release was faulty: a check can fail for a reason the upda
 and the named cause is what tells the two apart before you retry. Either way the machine ends on
 a working system; wallets, settings, and chain data live on the data partition and are never part
 of an update.
+
+### Rebooting and shutting down the appliance
+
+The control channel carries two host power actions, `power-reboot` and `power-shutdown`, for an
+appliance with no SSH. They are separate from the update flow's `os-reboot`, which still works only
+for an installed update. Each request carries exactly the keys `action`, `actor`, `confirm` and
+`id`; the host checks the typed word itself, `REBOOT` for a reboot and `SHUTDOWN` for a shutdown,
+so a missing or wrong word is rejected whatever the page sent. A shutdown leaves the machine off
+until someone presses its power button; there is no Wake-on-LAN. Mining and payouts stop while it
+is off.
+
+The host refuses, with a reason in the result and a line in the control log, when:
+
+- the install is not a Pithead OS appliance;
+- the saved update step is downloading, installing, verifying or reboot-pending;
+- the saved update state cannot be read while an update is armed;
+- an earlier `rebooting` or `shutting-down` result from the last 5 minutes (fewer just after boot)
+  is still in flight;
+- the machine already runs the version of an installed update that is still being verified, because
+  a restart then falls back to the previous version (#3909);
+- another operation (apply, backup, restore, upgrade, reset or an update step) holds the host lock;
+- another power action already ran in the same drain, or a power action was accepted
+  in the last 5 minutes, including one that then failed.
+
+An accepted request writes its `rebooting` or `shutting-down` result and its audit line first, then
+stops the stack (`docker compose stop`, honouring each service's grace period), then runs `systemctl
+reboot` or `systemctl poweroff`. Each stop attempt is bounded at 5 minutes; a stop that errors is
+retried once and then logged, so the stop can take about 10 minutes before the power command runs,
+and systemd stops what is left during the power-off. After the stop and before the power command,
+the host empties the request queue, including requests that arrived during the stop: none of them
+runs. Valid requests among the first 50 get a `rejected` result; the rest are dropped. A repeated
+`power-shutdown` is cleared this way instead of powering the machine off again after the next boot.
+The exception is a stack stop that failed twice: the dashboard may still be running then, and a
+request it writes after the queue is emptied stays queued. Submit cleared requests again afterwards.
+If the result or the audit line cannot be written, nothing is stopped. A failed `systemctl` starts
+the stack again (`docker compose start`) and writes a `failed` result that says whether the stack
+came back.
 
 ## Tips
 
