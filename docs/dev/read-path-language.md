@@ -47,7 +47,7 @@ Python fixes, #4766 records about 50 ms for a default `/api/state` at 100 rigs a
 | Language | Performance evidence | Memory safety on network input | Toolchain and supply chain in this repository |
 |---|---|---|---|
 | Go | Measured, within 5 ms of C per request | Memory-safe | `os/rootfs/Dockerfile` already builds two tools in a digest-pinned `golang` stage; the dashboard image would need the same stage. A static binary carries module versions that the image scan reads. |
-| Rust | None | Memory-safe without a garbage collector | Nothing here builds Rust. It needs a new pinned compiler, crate lock and audit gate; the scan reads crate versions only from a `cargo auditable` build. RigForge's Rust toolchain does not carry over by itself. |
+| Rust | None | Memory-safe without a garbage collector | Nothing shipped here is built with Rust. The merge-mining test fixture has a digest-pinned `rust` stage; Dependabot watches its crates but ignores the compiler image. A shipped binary needs its own crate lock and audit gate, and a `cargo auditable` build for the scan to read crate versions. RigForge's Rust toolchain does not carry over by itself. |
 | C | Measured, fastest by 5 ms | Not memory-safe | Smallest runtime, but an HTTP server, JSON and SQLite handling need libraries or hand-written parsers, with sanitizers and fuzzing as new gates. |
 | C++ | None | Not memory-safe by default | As C, with a larger language surface to review. |
 
@@ -57,8 +57,11 @@ Go.
 
 - C is the fastest measured arm, by 5 ms of CPU per request on a request Python answers from cache
   in 0.3 ms. That does not pay for unchecked memory in a process that parses requests.
-- Rust is the other memory-safe choice. It has no measurement on this path and no toolchain here.
+- Rust is the other memory-safe choice. It has no measurement on this path and builds nothing shipped here.
 - Go is measured and its compiler stage is already pinned in this repository.
+
+The owner's direction of 24 November 2026 in #4217 was C for a small, simple component and Rust for anything large.
+The 13 December rule in `AI_RULES.md` replaced it with a choice per feature, and this proposal departs from the earlier direction for the reasons above.
 
 Nothing above shows that Go beats a cached Python arm. The default flips only on the benchmark in
 [#4833](https://github.com/p2pool-starter-stack/pithead/issues/4833).
