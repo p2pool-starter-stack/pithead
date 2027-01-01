@@ -6,23 +6,6 @@ source "${BASH_SOURCE[0]%/*}/../proxy-workers-leg.sh"
 # shellcheck source=/dev/null
 source "${BASH_SOURCE[0]%/*}/../appliance-engine-contract-leg.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
-# has never once run against the appliance runtime — podman through the docker shim, read-only
-# root, the stack in /data/pithead, the control runner as a systemd unit. Every other appliance
-# phase provisions in LOCAL node mode, and a scratch KVM disk can never hold a synced chain, so
-# `provision`'s own miner sits behind the sync gate forever (#35) and the DIY gate's destructive
-# phases — fault injection, hot-apply scenarios — have no live appliance coverage.
-#
-# Remote-node mode breaks that: the guest points at the bench's ALREADY-SYNCED monerod (and,
-# optionally, an already-synced Tari node) from the very first wizard submit, so p2pool clears the
-# sync gate in minutes rather than never and the guest can actually mine. This is the first live
-# remote-node coverage on either channel (#1446 tracks the DIY gate's own zero routine coverage).
-#
-# Two DIY-gate invocations run here, and they are what docs/dev/testing-strategy.md § J's parity
-# matrix (#2062) credits this phase with over `provision`: a non-destructive `--check`, then
-# `--lifecycle --fault-injection --hardening --auth-fail-closed` against remote-main-secure-tari —
-# the remote-safe end of the 15-scenario config matrix, and the appliance channel's first live
-# coverage of each.
-
 # Shape the wizard's served config for remote-node mode. Mirrors provision_browser_config
 # (tests/os/provision-browser-submit.sh) but for the Both-role remote-node answers instead of the
 # all-local defaults, and reuses remote_node_proposal's endpoint shaping
