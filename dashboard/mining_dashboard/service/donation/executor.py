@@ -145,6 +145,12 @@ async def run_donation_cycle(
             await _save(algo, record)
             logger.info("donation: slice start for %.0fs route=%s", duration_sec, route)
             delivered_sec = await _run_slice(algo, duration_sec)
+            if delivered_sec == 0:
+                logger.info("donation: workers rejected before the slice ran; debt kept")
+                record["status"] = "idle"
+                record["slice_ends_at"] = None
+                await _save(algo, record)
+                return True
             slice_ran = True
             project_ms = round(delivered_sec * 1000)
             if delivered_sec < duration_sec:
