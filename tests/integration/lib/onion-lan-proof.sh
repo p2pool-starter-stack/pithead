@@ -14,6 +14,28 @@ _proof_served_onions() { # <tor data dir> <service>...
     printf '%s' "$out"
 }
 
+_proof_pithead() { # <log name> <pithead args>...
+    local log="$OUT_DIR/$1"
+    shift
+    pithead "$@" 2>&1 | redact >"$log"
+    return "${PIPESTATUS[0]}"
+}
+
+_proof_settle() {
+    wait_for 750 5 "xmrig-proxy running after the recreate (#2951)" _pred_proxy_running || true
+    wait_status_ok 600 || true
+}
+
+_proof_lan_fixture() { # arm|clear
+    local dir=/run/systemd/system/pithead-lan-check.service.d
+    if [ "$1" = clear ]; then
+        rx "sudo chattr -i data/lan-guard && sudo rm -rf -- $dir && sudo systemctl daemon-reload && sudo systemctl stop itest-lan-unmark.timer && sudo systemctl start pithead-lan.timer"
+        return
+    fi
+    _lan_timer_pause || return 1
+    rx "sudo mkdir -p $dir && printf '[Unit]\\nConditionPathExists=/nonexistent\\n' | sudo tee $dir/itest.conf >/dev/null && sudo systemctl daemon-reload && sudo systemd-run --quiet --collect --on-active=30min --unit=itest-lan-unmark /bin/sh -c \"chattr -i '\$PWD/data/lan-guard'; rm -rf $dir; systemctl daemon-reload\""
+}
+
 run_tor_move_proof() {
     local fails_before="$IT_FAIL" live moved profiles before after s services=(p2pool)
     profiles="$(env_on_box COMPOSE_PROFILES)"
@@ -27,9 +49,10 @@ run_tor_move_proof() {
         it_fail "Tor move baseline readable (#2951)" "TOR_DATA_DIR or the served onion addresses do not match .env"
         return 1
     fi
-    push_config "$(render_scenario_config "$BASELINE_CONFIG" "tor.data_dir=$moved")"
-    pithead apply -y >"$OUT_DIR/tor-move.apply.log" 2>&1
+    push_config "$(render_scenario_config "$BASELINE_CONFIG" "tor.data_dir=$moved" "dashboard.data_dir=$(env_on_box DASHBOARD_DATA_DIR)")"
+    _proof_pithead tor-move.apply.log apply -y
     assert_rc "apply moves the Tor data folder (#2951)" "$?" 0
+    _proof_settle
     after="$(_proof_env_onions "${services[@]}")"
     assert_eq "moved folder: .env holds the addresses Tor serves from it (#2951)" "$after" "$(_proof_served_onions "$moved" "${services[@]}")"
     for s in "${services[@]}"; do
@@ -39,8 +62,9 @@ run_tor_move_proof() {
         esac
     done
     push_config "$BASELINE_CONFIG"
-    pithead apply -y >"$OUT_DIR/tor-move-back.apply.log" 2>&1
+    _proof_pithead tor-move-back.apply.log apply -y
     assert_rc "apply moves the Tor data folder back (#2951)" "$?" 0
+    _proof_settle
     assert_eq "old folder: the retained addresses come back (#2951)" "$(_proof_env_onions "${services[@]}")" "$before"
     assert_eq "TOR_DATA_DIR is the live folder again (#2951)" "$(env_on_box TOR_DATA_DIR)" "$live"
     [ "$(env_on_box TOR_DATA_DIR)" != "$live" ] || rx "sudo rm -rf -- $(quote_arg "$moved")"
@@ -64,27 +88,28 @@ run_lan_guard_status_proof() {
         return 0
     fi
     push_config "$(render_scenario_config "$BASELINE_CONFIG" "$key=true")"
-    pithead apply -y >"$OUT_DIR/lan-status.apply.log" 2>&1
+    _proof_pithead lan-status.apply.log apply -y
     assert_rc "apply publishes a LAN node port (#5116)" "$?" 0
+    _proof_settle
     container="$(rx "bash -c 'source ./pithead && lan_guard_container $port'")"
     # shellcheck disable=SC2016
     owner="$(rx 'echo "$(id -u):$(id -g)"')"
 
-    _lan_timer_pause || it_fail "LAN check timer paused for the marker fixture (#5115)" "check still running"
+    _proof_lan_fixture arm
+    assert_rc "LAN check held off for the marker fixtures (#5115)" "$?" 0
     rx 'sudo rm -f data/lan-guard/enforced && sudo chown 0:0 data/lan-guard && sudo chmod 755 data/lan-guard'
     assert_rc "root-owned marker directory armed (#5115)" "$?" 0
-    pithead up >"$OUT_DIR/lan-status.repair.log" 2>&1
+    _proof_pithead lan-status.repair.log up
     assert_rc "up with a root-owned marker directory succeeds (#5115)" "$?" 0
     assert_eq "...and gives the directory to the runtime user (#5115)" "$(rx 'stat -c %u:%g data/lan-guard')" "$owner"
     assert_eq "...and writes the marker (#5115)" "$(rx 'test -s data/lan-guard/enforced && echo present')" present
-    assert_eq "...and keeps the LAN binding (#5115)" "$(rx "docker port $container $port" | grep -c '^127\.0\.0\.1:')" 0
+    assert_contains "...and keeps the LAN binding (#5115)" "$(rx "docker port $container $port")" "0.0.0.0:$port"
 
-    _lan_timer_pause || it_fail "LAN check timer paused for the degraded fixture (#5116)" "check still running"
     rx 'sudo rm -f data/lan-guard/enforced && sudo chattr +i data/lan-guard'
     assert_rc "unwritable marker directory armed (#5116)" "$?" 0
     rc=0
-    out="$(pithead up 2>&1)" || rc=$?
-    printf '%s\n' "$out" | redact >"$OUT_DIR/lan-status.degraded.log"
+    _proof_pithead lan-status.degraded.log up || rc=$?
+    out="$(cat "$OUT_DIR/lan-status.degraded.log")"
     assert_rc "up that cannot mark the rule exits 3 (#5116)" "$rc" 3
     assert_contains "...and names the held binding (#5116)" "$out" "requested LAN binding(s) $bind:$port"
     case "$out" in
@@ -93,13 +118,18 @@ run_lan_guard_status_proof() {
     esac
     assert_eq "...with the port published on loopback only (#5116)" "$(rx "docker port $container $port")" "127.0.0.1:$port"
 
-    rx 'sudo chattr -i data/lan-guard' || it_fail "unwritable marker fixture removed (#5116)" "chattr -i failed"
-    pithead up >"$OUT_DIR/lan-status.recover.log" 2>&1
+    rx 'sudo chattr -i data/lan-guard'
+    assert_rc "marker directory made writable again (#5116)" "$?" 0
+    wait_for 750 5 "xmrig-proxy running before the recovery up (#5116)" _pred_proxy_running || true
+    _proof_pithead lan-status.recover.log up
     assert_rc "up recovers once the marker directory is writable (#5116)" "$?" 0
-    rx 'sudo systemctl start pithead-lan.timer' >/dev/null 2>&1 || true
+    _proof_lan_fixture clear
+    assert_rc "marker fixtures removed (#5116)" "$?" 0
+    _proof_settle
     push_config "$BASELINE_CONFIG"
-    pithead apply -y >"$OUT_DIR/lan-status.restore.log" 2>&1
+    _proof_pithead lan-status.restore.log apply -y
     assert_rc "apply restores the baseline after the LAN proof (#5116)" "$?" 0
+    _proof_settle
     wait_status_ok 240 || it_fail "status OK after the LAN proof (#5116)" "pithead status did not recover"
     [ "$IT_FAIL" -le "$fails_before" ]
 }

@@ -25,6 +25,7 @@ drive() { # <proof function> <defect>
         wait_status_ok() { :; }
         has_compose_profile() { :; }
         _lan_timer_pause() { :; }
+        wait_for() { :; }
         redact() { cat; }
         onion() { if [ "$1" = /live ] || [ "$DEFECT" = same-keys ]; then printf 'live-%s.onion' "$2"; else printf 'moved-%s.onion' "$2"; fi; }
         env_on_box() {
@@ -64,9 +65,14 @@ drive() { # <proof function> <defect>
             *'stat -c'*) if [ "$DEFECT" = no-repair ]; then echo 0:0; else echo 1000:1000; fi ;;
             *'test -s'*) echo present ;;
             *'chattr +i'*) printf 1 >"$OUT_DIR/immutable" ;;
-            *'chattr -i'*) printf 0 >"$OUT_DIR/immutable" ;;
+            *'chattr -i data/lan-guard'*) printf 0 >"$OUT_DIR/immutable" ;;
+            *systemd-run*) : ;;
             *'docker port'*)
-                if [ "$(cat "$OUT_DIR/immutable")" = 1 ] && [ "$DEFECT" != lan-open ]; then echo 127.0.0.1:18081; else echo 0.0.0.0:18081; fi
+                if [ "$(cat "$OUT_DIR/immutable")" = 1 ] && [ "$DEFECT" != lan-open ]; then
+                    echo 127.0.0.1:18081
+                elif [ "$DEFECT" != unpublished ]; then
+                    echo 0.0.0.0:18081
+                fi
                 ;;
             *itest-tor-moved*rm* | *'rm -rf'*) : ;;
             *'printf %s'*) printf /moved ;;
@@ -90,6 +96,7 @@ assert_eq "an apply that keeps the cached addresses fails the proof" "$(drive ru
 assert_eq "a move that serves the same keys fails the proof" "$(drive run_tor_move_proof same-keys)" 1
 assert_eq "a repaired marker and a degraded start that exits 3 pass" "$(drive run_lan_guard_status_proof lan-good)" 0
 assert_eq "an unrepaired marker directory fails the proof" "$(drive run_lan_guard_status_proof no-repair)" 1
+assert_eq "a node port that is not published after the repair fails the proof" "$(drive run_lan_guard_status_proof unpublished)" 1
 assert_eq "a degraded start reported as success fails the proof" "$(drive run_lan_guard_status_proof degraded-success)" 1
 assert_eq "a degraded start that stays on the LAN fails the proof" "$(drive run_lan_guard_status_proof lan-open)" 1
 
