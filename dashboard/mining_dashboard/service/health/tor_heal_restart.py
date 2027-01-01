@@ -47,4 +47,6 @@ class TorRestartMixin:
             MAX_ATTEMPTS,
         )
         if started and self._restart_monerod and await self._monerod_running():
-            await self._monerod_budget.cycle_after_tor_restart(self._docker, now)
+            await self._monerod_budget.cycle_after_tor_restart(
+                self._docker, now, self._monerod_started
+            )

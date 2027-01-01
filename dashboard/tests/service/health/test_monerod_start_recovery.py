@@ -104,6 +104,16 @@ async def test_an_operator_start_during_the_retry_delay_ends_the_attempts(monkey
     assert node.starts == 1
 
 
+async def test_the_tor_heal_cycle_is_retried_by_the_redial(monkeypatch):
+    node = _Node(monkeypatch)
+    await node.rig.redial._budget.cycle_after_tor_restart(node.rig.docker, node.rig.t, 50.0)
+    assert node.starts == mr.MONEROD_START_ATTEMPTS
+    node.up = True
+    await node.rig.step(peers_out=8)
+    assert node.rig.monerod["running"]
+    assert node.rig.audits == [("tor-heal", "applied")]
+
+
 async def test_a_queued_start_is_revalidated_when_the_lock_frees(tmp_path, monkeypatch):
     monkeypatch.setattr(dc, "LOCK_WAIT_SECONDS", 0.05)
     lock = tmp_path / "lock"

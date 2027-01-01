@@ -202,10 +202,10 @@ class TorEgressHealer(TorExhaustedMixin, TorHistoryMixin, TorRestartMixin):
         self._last_attempt = None
 
     async def _monerod_running(self) -> bool:
-        """Only a running monerod is cycled (#2749). A stopped one stays stopped: with LAN access on
-        a DIY Docker host it may be held because its LAN-only source rule is missing, and a start
-        would publish its ports on 0.0.0.0 without it."""
-        return bool((await get_container_health()).get(self.MONEROD, {}).get("running"))
+        # A stopped one may be held by the LAN-access guard, so it is never cycled (#2749).
+        state = (await get_container_health()).get(self.MONEROD, {})
+        self._monerod_started = state.get("started_at")
+        return bool(state.get("running"))
 
     async def _wait_tor_down(self) -> None:
         """Poll until Tor reads not running, at most TOR_SETTLE_SEC (an in-flight stop settles)."""

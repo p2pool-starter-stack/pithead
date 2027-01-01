@@ -97,7 +97,7 @@ class MonerodRestartBudget:
                 DAILY_CAP,
             )
 
-    async def cycle_after_tor_restart(self, docker, now) -> None:
+    async def cycle_after_tor_restart(self, docker, now, before=None) -> None:
         if not self.allow(now):
             self.warn_cap()
             logger.info(
@@ -119,12 +119,13 @@ class MonerodRestartBudget:
             )
             return
         self.spend(now)
+        self.pending_start = None
         logger.warning(
             "Restarting monerod alongside tor so it re-dials its peers through the fresh Tor (#972)."
         )
-        m_started = await docker.start(
-            "monerod", request_timeout=MONEROD_START_REQUEST_TIMEOUT_SEC, queue_if_busy=True
-        )
+        m_started = await _start_monerod(docker, before)
+        if m_stopped and not m_started and before is not None:
+            self.pending_start = (now, before, "tor-heal")
         if not (m_stopped and m_started):
             logger.warning(
                 "monerod restart alongside tor could not be issued; if the node stays out of "
