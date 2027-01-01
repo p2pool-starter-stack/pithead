@@ -382,11 +382,14 @@ rig_lock() { # rig_lock <project> <suite> [shared]
     [ -e "$lf" ] || : >"$lf" 2>/dev/null || true
     chmod 666 "$lf" 2>/dev/null || true
     # Read-only, because fs.protected_regular blocks a write-open of another user's lock file (#249).
-    exec 9<"$lf"
+    exec 9<"$lf" || {
+        echo "rig_lock: cannot open $lf" >&2
+        exit 1
+    }
     if ! flock -n $mode 9; then
         if [ "${PITHEAD_E2E_LOCK_WAIT:-0}" = 1 ]; then
             echo "rig busy ($(cat "$hf" 2>/dev/null || echo unknown)) — waiting..." >&2
-            flock $mode 9
+            flock $mode 9 || exit 1
         else
             echo "rig busy: $(cat "$hf" 2>/dev/null || echo unknown). Retry with PITHEAD_E2E_LOCK_WAIT=1 to queue." >&2
             exit 75 # EX_TEMPFAIL

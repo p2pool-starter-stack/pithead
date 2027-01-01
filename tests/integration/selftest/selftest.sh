@@ -433,6 +433,11 @@ else
     assert_eq "the default lock and its holder live under HOME" \
         "$(HOME="$RL" PITHEAD_E2E_LOCK_FILE='' bash -c 'source "$1"; rig_lock p s; ls "$HOME"/.pithead-e2e.lock*' _ "$HERE/../lib.sh" | tr '\n' ' ')" \
         "$RL/.pithead-e2e.lock $RL/.pithead-e2e.lock.holder "
+    for _rl_w in 0 1; do
+        PITHEAD_E2E_LOCK_FILE="$RL/missing/lock" PITHEAD_E2E_LOCK_WAIT=$_rl_w \
+            bash -c 'source "$1"; rig_lock p s' _ "$HERE/../lib.sh" >/dev/null 2>&1
+        assert_rc "an unopenable lock file refuses the run (wait=$_rl_w)" "$?" 1
+    done
     PITHEAD_E2E_LOCK_FILE="$RL/lock"
     mkfifo "$RL/hold-x" "$RL/hold-s"
 
