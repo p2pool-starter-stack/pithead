@@ -13,6 +13,7 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Added
 
+- **Update all rigs** on the lean preview's Machines page: a review dialog lists the rigs that will be upgraded and those that cannot be, with the reason, and a progress list shows each rig's settled outcome across navigation and reload (#3823).
 - **Restart** in the lean preview's Machines inspector (Advanced) for an adopted rig on RigForge v1.20.0 or newer: a confirmation, then the host-side `worker-restart` action calls the rig's `POST /restart` and the panel shows the settled outcome (applied, failed, rejected or throttled) (#3825).
 - A bounded, redacted log API: `GET /api/logs/<service>` returns up to 500 lines with a `since` cursor and `/follow` streams new lines, behind the dashboard login and served only when the new `dashboard.mode` is `api` or `both`. The support bundle and the API share one redaction pattern file (#3978).
 - Service diagnostics shows the Tor snapshot under **Tor** after a health check, and the lean preview's Settings page has a **Tor diagnostics** group. **Check Tor now** shows a read-only Tor snapshot: circuits counted by state and purpose, consensus valid-after, valid-until and age, entry guards counted by status, bootstrap progress and its last change, and the Tor version. A stalled, refused or cut-off control port shows as `unreachable`, and the consensus then falls back to the data-directory file. `./pithead support-bundle` carries the same snapshot as `tor-diagnostics.json`, and Tor auto-heal alerts add a one-line summary (#4262).

@@ -126,7 +126,7 @@ test("copy writes the pool address and password, and an expired session hides th
   assert.match(render(Loaded, { writable: false, connection: { url: "u", password_set: false } }), /Copy rig settings/);
 });
 
-test("platform fixtures: appliance offers Also mine on this box, DIY never, and no Update all slot", () => {
+test("platform fixtures: appliance offers Also mine on this box, DIY never, and no Update all control without a plan", () => {
   for (const [platform, extra] of Object.entries(platforms)) {
     const out = render(MachinesPage, { state: { ...extra, workers: rigFleet(2) } });
     assert.equal(/Also mine on this box/.test(out), platform === "appliance", platform);

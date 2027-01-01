@@ -22,6 +22,9 @@ async def handle_fleet_upgrade_state(request):
     data = request.app["latest_data"] or {}
     body = fleet_upgrade.plan(data.get("workers", []), data.get("rigforge_release"))
     body["run"] = await asyncio.to_thread(fleet_upgrade.latest_result, "worker-upgrade-all")
+    task, started = request.app["_fleet"].get("task"), request.app["_fleet"].get("started")
+    if task and not task.done() and (body["run"] or {}).get("id") != started["id"]:
+        body["run"] = started
     return web.json_response(body)
 
 
@@ -109,6 +112,13 @@ async def handle_fleet_upgrade_start(request):
         return web.json_response({"error": "Failed to submit the fleet upgrade."}, status=500)
     task = asyncio.create_task(_finalize(request.app, rid, plan["version"]))
     request.app["_fleet"]["task"] = task
+    request.app["_fleet"]["started"] = {
+        "id": rid,
+        "status": fleet_upgrade.RUNNING,
+        "version": plan["version"],
+        "ts": time.time(),
+        "rigs": [{"name": name, "status": "pending"} for name in names],
+    }
     _track(request.app, task)
     return web.json_response({"id": rid, "status": "pending", "rigs": names}, status=202)
 
