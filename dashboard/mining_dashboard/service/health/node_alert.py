@@ -11,7 +11,8 @@ TITLE = "Monero node offline"
 REFUSED_TITLE = "Monero node not read"
 REFUSED_REASON = (
     "monero.remote.host is not a private IP address. "
-    "Set the node's private IP address on the Configuration view"
+    "Set the node's private IP address on the Configuration view, "
+    "or edit config.json and run './pithead apply'"
 )
 DOCTOR_ADVICE = "Run './pithead doctor' for current evidence."
 
@@ -70,8 +71,11 @@ def build_node_alert(data):
     broken = heal.get("broken_sec")
     if broken is not None and broken >= BROKEN_AFTER_SEC:
         reasons.append(f"Tor clearnet egress has failed for {_minutes(broken)} min")
-    if not reasons and health.get("refused"):
-        return {"title": REFUSED_TITLE, "reasons": [f"{REFUSED_REASON}."], "heal": []}
+    refused = bool(health.get("refused"))
+    if refused:
+        reasons.append(f"{REFUSED_REASON}.")
     if not reasons:
         return None
+    if refused and len(reasons) == 1:
+        return {"title": REFUSED_TITLE, "reasons": reasons, "heal": []}
     return {"title": TITLE, "reasons": reasons, "heal": _heal_lines(heal)}

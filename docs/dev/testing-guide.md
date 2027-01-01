@@ -49,7 +49,7 @@ replace the Linux shell suite or the required live rendering proof.
 
 ```bash
 make test-container       # all of the below in the pinned Linux image (any host with Docker)
-make test-container ARGS="make test-mini-stack"   # tier 3 in the image (host daemon via the socket)
+make test-container ARGS="make test-mini-stack"   # tier 3 in the image (host daemon via the socket); skips scenario 0b
 # Tier 4's live driver runs in the image too. It carries an ssh client, and `--ssh` mounts your
 # ~/.ssh read-only so the harness reaches the reserved box. Opt-in on purpose: no other tier needs
 # the keys, and a mounted ~/.ssh is readable by anything the tiers execute.
@@ -57,13 +57,13 @@ make test-container ARGS="--ssh make test-integration ARGS='--host user@box --di
 make test                 # local gates; needs Docker, but no live test server
 make test-dashboard       # dashboard pytest + 80% coverage gate
 make test-stack           # pithead shell suite
-bash tests/stack/run.sh 3 # one of the shell suite's six blocks, as one CI leg runs it
+bash tests/stack/run.sh 3 # one of the shell suite's seven blocks, as one CI leg runs it
 # Run one #2048 prerequisite independently, with no predecessor fragment:
 bash -uo pipefail -c 'source tests/stack/lib.sh; source tests/stack/test-spool-audit.sh; [ "$PASS" -gt 0 ] && [ "$FAIL" -eq 0 ]'
 make test-fakes           # tier-2 contract test (real clients vs fakes)
 make test-integration-selftest   # the integration harness's own logic
 make test-inventory       # write a generated (git-ignored) coverage list to docs/dev/test-inventory.md
-make test-mini-stack      # tier-3 docker mini-stack (needs docker)
+make test-mini-stack      # tier-3 docker mini-stack (needs docker and passwordless sudo)
 make test-integration ARGS="--host user@box --dir pithead --check"   # tier-4 live, non-destructive
 ```
 
@@ -125,7 +125,7 @@ axes fail `make test-integration-selftest`. No code changes needed.
 
 Add a scenario to `tests/integration/mini-stack/run-mini-stack.sh`: drive the fakes via their
 `/control` endpoints (`set_monerod`/`set_tari`) and assert real container state with
-`assert_state` / `assert_stays`. `make test-mini-stack` (needs docker).
+`assert_state` / `assert_stays`. `make test-mini-stack` (needs docker and passwordless sudo).
 
 ### Visual check (frontend, pre-PR)
 

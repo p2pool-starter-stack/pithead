@@ -107,7 +107,7 @@ jobs:
 
           ## Here is the proof
 
-          Pending: the \`tier4-kvm\` \`tor-heal\` phase must be green at this head before merge, as \`docs/dev/releasing.md\` requires for a Tor pin bump — it is the live proof of Tor's state-file behaviour. Tiers 1 to 3 run as this PR's own checks: the developer App opens it.
+          Pending: the \`tier4-kvm\` \`tor-heal-saturated\` phase must be green at this head before merge, as \`docs/dev/releasing.md\` requires for a Tor pin bump — it is the live proof of Tor's state-file behaviour. Tiers 1 to 3 run as this PR's own checks: the developer App opens it.
           EOF
           gh pr create --base develop --head "$branch" --label dependencies \
             --title "build/tor: bump the Tor pin to ${LATEST}" --body-file pr-body.md
