@@ -186,7 +186,7 @@ elif mode == "auth-wire":
     for uri, status, user in [
         ("/no-auth", 401, ""),
         ("/wrong-auth", 401, ""),
-        ("/actor", 200, ""),
+        ("/actor", 200, "admin"),
     ]:
         entry = entries[uri]
         require(entry["status"] == status, "access status contract changed")

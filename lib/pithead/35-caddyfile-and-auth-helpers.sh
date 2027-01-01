@@ -67,6 +67,7 @@ generate_caddyfile() {
         gate=$(printf '%s\n' \
             '    request_header -X-Auth-User' \
             '    request_header -X-Pithead-Session-Refresh' \
+            '    log_append pithead_user {http.request.header.X-Auth-User}' \
             '    @pithead_public path /login /api/auth/login /api/auth/logout /static/login.js /static/dashboard.css /static/styles/* /static/theme-init.js /static/pithead-mark.svg' \
             '    reverse_proxy @pithead_public 127.0.0.1:8000 {' \
             "        header_up X-Pithead-Auth-Epoch \"$epoch\"" \

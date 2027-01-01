@@ -268,7 +268,7 @@ def access_summary(limit=50, now=None):
                 "status": status,
                 "method": method if isinstance(method, str) and method in _KNOWN_METHODS else "?",
                 "uri": _clean(req.get("uri")),
-                "user": _clean(e.get("user_id"), 64),
+                "user": _clean(e.get("pithead_user") or e.get("user_id"), 64),
             }
         )
         if status == 401 and 0 <= now - ts <= 86400 and e.get("pithead_probe") != "boot-health-v1":

@@ -173,6 +173,12 @@ class TestAccessSummary:
         assert summary["last_failure_ts"] is None
         assert summary["rotate_hint"] is False
 
+    def test_user_comes_from_the_forwarded_login(self, access_log):
+        row = json.loads(access_line(user=""))
+        row["pithead_user"] = "admin"
+        access_log.write_text(json.dumps(row) + "\n")
+        assert audit_service.access_summary()["entries"][0]["user"] == "admin"
+
     def test_hostile_uri_and_user_neutralized(self, access_log):
         # RED-THEN-GREEN guard: the URI and attempted username are attacker-chosen bytes.
         access_log.write_text(access_line(uri="/%3Cscript%3E" + XSS, user=XSS) + "\n")
