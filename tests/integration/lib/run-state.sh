@@ -227,18 +227,7 @@ assert_running_state() {
             assert_num_gt "memory ceiling live on $svc (#132)" "${memlim:-0}" 0
         done
         [ "$tmode" = "local" ] && assert_num_gt "memory ceiling live on tari (#132)" "$(rx "docker inspect tari --format '{{.HostConfig.Memory}}' 2>/dev/null")" 0 || it_skip_leg "memory ceiling live on tari (#132)" "tari.mode=$tmode (#1855) — no tari container to inspect" by-design
-        # Per-service runtime uid (#255/#91): compose only pins tari's `user: 1000:1000` at
-        # config time (tests/stack/standalone/test_compose.sh) — nothing checks what's actually running. The
-        # 5 first-party pithead-* images run their own build-time USER (tor's alpine 'tor' package
-        # user is uid 100; monerod/p2pool/xmrig-proxy/dashboard, built on ubuntu:24.04's built-in
-        # 'ubuntu' user or an explicit useradd, are uid 1000) and tari pins 1000 via the compose
-        # override (the pulled image ships no non-root user of its own). Caddy and the two Docker
-        # socket proxies are the audited exception — verified against the upstream images
-        # (caddy:2.11.9, tecnativa/docker-socket-proxy:v0.5.0): neither ships a non-root user, so
-        # they run as root, mitigated by cap_drop: ALL + read_only rootfs and (the proxies) sitting
-        # off mining_net on host-loopback-only ports (#345) rather than by uid. Pin ALL 9 so a
-        # silent drift either way — a hardened image reverting to root, or an accepted-root service
-        # unexpectedly changing uid — is caught.
+        # Caddy and the two socket proxies run as root because their upstream images ship no other user.
         local pair svc uid_want uid_got
         for pair in "tor=100" "monerod=1000" "p2pool=1000" "xmrig-proxy=1000" \
             "dashboard=1000" "caddy=0" "docker-proxy=0" "docker-control=0"; do
