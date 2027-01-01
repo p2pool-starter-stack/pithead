@@ -9055,6 +9055,7 @@
         "tests/stack/control/test-dashboard-carry.sh",
         "tests/stack/control/test-support-bundle-diy.sh",
         "tests/stack/control/test-support-bundle-snapshots.sh",
+        "tests/stack/control/worker-remove.sh",
         "tests/stack/dashboard/caddy-admin-off.sh",
         "tests/stack/dashboard/test-dashboard-bridge-bind.sh",
         "tests/stack/dashboard/test-dashboard-exposure-live.sh",
@@ -9177,7 +9178,6 @@
         "tests/stack/test-wizard-setup.sh",
         "tests/stack/test-wizard-tari.sh",
         "tests/stack/test-worker-config.sh",
-        "tests/stack/test-worker-remove.sh",
         "tests/stack/test-xmrig-proxy-entrypoint.sh",
         "tests/stack/test_control_audit_order.sh"
       ],

@@ -578,5 +578,5 @@ assert_contains "a rig non-202 (incl. an old-rig < v1.11.2 refusal) is surfaced 
 assert_not_contains "the rig's error text is truncated at 500 chars" \
     "$(jq -r '.error // ""' "$refuse_dir/results/$w17.json")" "OVERFLOW-TAIL"
 
-# shellcheck source=tests/stack/test-worker-remove.sh
-source "$HERE/test-worker-remove.sh"
+# shellcheck source=tests/stack/control/worker-remove.sh
+source "$HERE/control/worker-remove.sh"
