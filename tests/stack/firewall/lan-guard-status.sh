@@ -135,3 +135,14 @@ lg_out="$(LG_LIVE=0 lg "cd '$RESTORE_ROOT/pithead-v2.0.0'; tari_started_newer_ma
 assert_contains "the rollback accepts a degraded start of the previous stack (#5116)" "$lg_out" "rc=0"
 assert_not_contains "...and does not report that it could not restart it" "$lg_out" "Could not restart the previous stack"
 assert_eq "...and starts the previous stack with one up" "$(cat "$RESTORE_ROOT/pithead-v1.0.0/order")" "prev-up:up"
+
+echo "== repairing the marker directory keeps the configured binding in one plain up (#5115) =="
+mkdir -p "$LGD/data/lan-guard"
+rm -f "$LGD/data/lan-guard/enforced" "$LGD/compose.log" "$LGD/args.log"
+chmod 0555 "$LGD/data/lan-guard"
+lg_out="$(LG_LIVE=1 LG_COMPOSE="$LGD/compose.log" LG_ARGS_LOG="$LGD/args.log" lg 'sudo() { [ "$1" = -n ] && shift; if [ "$1" = chown ]; then chmod 0755 "${@: -1}"; return 0; fi; command sudo "$@"; }; compose_up -d')"
+lg_rc=$?
+chmod 0755 "$LGD/data/lan-guard"
+assert_rc "the repaired start is a plain success" "$lg_rc" 0
+assert_eq "...with the configured binding, not loopback" "$(cat "$LGD/compose.log")" "compose-bind=from-env-file"
+assert_eq "...and one up that forces no recreate" "$(cat "$LGD/args.log")" "compose up --no-build -d"
