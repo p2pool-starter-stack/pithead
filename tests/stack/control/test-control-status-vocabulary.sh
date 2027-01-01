@@ -21,8 +21,8 @@ _csv_union_arms=$(printf '%s\n%s\n' "$_csv_apply_arms" "$_csv_upgrade_arms" | so
 
 assert_contains "control_worker_apply's terminal case arm was actually found" "$_csv_apply_arms" "applied"
 assert_contains "control_worker_upgrade's terminal case arm was actually found" "$_csv_upgrade_arms" "applied"
-assert_eq "control_worker_apply + control_worker_upgrade terminal arms are the fixture's terminal words plus superseded" \
-    "$_csv_union_arms" "$(printf '%s\nsuperseded\n' "$_csv_fixture_terminal" | sort -u)"
+assert_eq "control_worker_apply + control_worker_upgrade terminal arms are the fixture's terminal words" \
+    "$_csv_union_arms" "$_csv_fixture_terminal"
 
 echo "== control channel: a duplicate-identity rig is refused before any dial (#4182) =="
 DI="$SANDBOX/ctrl4182"

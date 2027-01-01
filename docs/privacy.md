@@ -108,10 +108,10 @@ host traffic is not observed.
 On the appliance a boot unit loads the table on every boot from the
 map rows of the machine's role: the rig rows when `/data/pithead/machine-role` reads `rig`, the
 appliance rows otherwise. A rig's first boot runs before the wizard writes that file, so it loads the
-appliance rows. RigForge v1.20.0, the release the appliance bakes, does not touch the table in its
-setup pass. A RigForge release with its own loader (rigforge#910) reloads the table in the setup pass
-only when the rig rows render a different table; with the shipped map both roles render the same
-table, so it leaves the table and its counters as they are. The unit writes its load line to the
+appliance rows. RigForge v1.20.0, the release the appliance bakes, runs the same loader at the end
+of its setup pass (rigforge#910). On the first setup the rig rows render a different table, so it
+replaces the table and the counters start again. Later boots load the rig rows, and a setup pass then
+leaves the table and its counters as they are. The unit writes its load line to the
 journal and the console, so a rig, which turns its journal volatile once it mines, still shows the
 line on its console.
 The **Stack Topology & Egress** panel draws three host-OS nodes (time sync, OS and
