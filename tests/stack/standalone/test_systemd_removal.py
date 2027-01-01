@@ -11,6 +11,7 @@ SOURCES = (
     "02c-tor-egress-check.sh",
     "02b-lan-guard-units.sh",
     "08-uninstall-firstboot.sh",
+    "19-small-utilities.sh",
     "50-control-runner-provisioning.sh",
 )
 GROUPS = {
