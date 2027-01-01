@@ -1,7 +1,13 @@
 import { html } from "../app/preact.mjs";
 import { fleetLine } from "./donation-model.mjs";
 import { EarningsControl } from "./earnings-control.mjs";
-import { ESTIMATES_PENDING, payoutRows, trackingNotice, xvbLine } from "./earnings-model.mjs";
+import {
+  ESTIMATES_PENDING,
+  payoutRows,
+  receivedTotals,
+  trackingNotice,
+  xvbLine,
+} from "./earnings-model.mjs";
 
 export function EarningsPage({
   state,
@@ -18,6 +24,7 @@ export function EarningsPage({
   machinesLink.searchParams.set("page", "machines");
   machinesLink.searchParams.delete("advanced");
   const rows = payoutRows(state);
+  const received = receivedTotals(state);
   const summary = state.earnings?.confirmed;
   const notice = trackingNotice(summary);
   const tariNotice =
@@ -30,6 +37,16 @@ export function EarningsPage({
       <p>Confirmed on-chain income, newest first. Recorded payouts are separate from expected returns.</p>
       ${notice ? html`<p>${notice} <a href=${link.href}>Advanced › Payout tracking</a>. A view key cannot spend.</p>` : null}
       ${tariNotice ? html`<p>Tari: ${tariNotice} <a href=${link.href}>Advanced › Payout tracking</a>.</p>` : null}
+      ${
+        received.length
+          ? html`<div class="received-totals"><h3>Received total</h3>
+        <dl class="earnings-facts">${received.map(
+          (total) =>
+            html`<div><dt>Received ${total.unit}, all time</dt><dd>${total.text}${total.notice ? html` · ${total.notice}` : null}</dd></div>`,
+        )}</dl>
+        <p class="muted">Counted from each wallet's scan height. This is what the wallet received, not a balance: a view-only wallet cannot see spends.</p></div>`
+          : null
+      }
       <p class="muted">History range: ${state.window ? "the selected time window" : state.range || "not reported"}.</p>
       ${
         rows.length
