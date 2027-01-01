@@ -75,7 +75,7 @@ def test_status_from_record(enabled, record, status, ends, reduced, down):
     assert block["slice_ends_at"] == ends
     assert block["reduced_percent"] == reduced
     assert block["endpoint_down_since"] == down
-    assert block["estimate"] is None
+    assert block["estimate"]["basis"] == "unknown"
     assert block["percent"] == 2.0
 
 
