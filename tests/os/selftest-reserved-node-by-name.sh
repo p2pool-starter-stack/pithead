@@ -16,7 +16,8 @@ resolve() (
     # shellcheck source=tests/os/lib/core.sh
     source "$HERE/lib/core.sh" || exit 99
     trap - EXIT
-    resolve_reserved_node_hosts || exit $?
+    have() { return 0; }
+    "${CALL:-resolve_reserved_node_hosts}" || exit $?
     printf '%s %s' "${PITHEAD_OS_MONERO_NODE_HOST:-}" "${PITHEAD_OS_TARI_NODE_HOST:-}"
 )
 [ "$(resolve PITHEAD_OS_MONERO_NODE_HOST=10.0.0.5 PITHEAD_OS_TARI_NODE_HOST=)" = "10.0.0.5 " ] || fail "a literal changed"
@@ -25,5 +26,7 @@ out=$(resolve PITHEAD_OS_TARI_NODE_HOST=missing.example 2>&1)
 rc=$?
 [ "$rc" = 2 ] || fail "an unresolvable name was accepted (rc $rc)"
 case "$out" in *"does not resolve to an IPv4 address"*) ;; *) fail "the refusal does not say why" ;; esac
+out=$(CALL=require_host resolve PITHEAD_OS_TARI_NODE_HOST=missing.example 2>&1)
+case "$out" in *"does not resolve to an IPv4 address"*) ;; *) fail "the host checks do not resolve the node names" ;; esac
 [ -z "$(resolve 2>&1)" ] || [ "$(resolve)" = " " ] || fail "nothing set must stay unset"
 echo "selftest-reserved-node-by-name: PASS"

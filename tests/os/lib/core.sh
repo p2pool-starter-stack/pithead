@@ -279,8 +279,7 @@ require_owner_payouts() {
     }
 }
 require_host() {
-    # timeout bounds every remote call (see _ssh) — without it each one dies 127 and the whole
-    # run reads as a bricked guest, so it is a hard dependency, not a nicety.
+    resolve_reserved_node_hosts
     for c in virsh virt-install qemu-img timeout; do
         have "$c" || {
             echo "missing $c — install libvirt/qemu (see tests/os/README.md)" >&2

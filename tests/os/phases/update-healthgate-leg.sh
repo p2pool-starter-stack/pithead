@@ -2,16 +2,8 @@
 # shellcheck source=tests/os/lib/redact-addr.sh
 source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
-# leg 5 — a container whose OWN healthcheck fails must hold the gate (#2383, manual battery M9).
-# Split from phases/update.sh (file-budget ratchet): called from phase_update right after
-# phase_update_dashboard, on the same provisioned, committed guest leg 4 left behind.
-#
-# M9 on the HP appliance: a dev bundle whose dashboard healthcheck was replaced with `exit 1`
-# committed anyway — the dashboard container ran and answered HTTP, doctor only judges the
-# revenue containers (monerod/p2pool/tari), and nothing on the boot path read container health at
-# all. This leg reproduces exactly that shape, and needs leg 4's provisioned, committed guest
-# (pithead-boot.service is conditioned on config.json/machine-role, neither of which legs 1-3 ever
-# write — see phase_update's #2055 G1 note) to have something for the new gate to hold.
+# shellcheck source=tests/os/phases/update-remote-node-leg.sh
+source "${BASH_SOURCE[0]%/*}/update-remote-node-leg.sh" || return $?
 _update_healthgate_leg_body() {
     info "leg 5 — a container whose OWN healthcheck fails must hold the gate (#2383, manual battery M9)"
     if [ "${LEG4_PITHEAD_BOOT_PROVED:-0}" != "1" ]; then

@@ -229,7 +229,7 @@ while [ $# -gt 0 ]; do
         shift 2
         ;;
     -h | --help)
-        printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|api-poll|monerod-powercut|recovery|all]\n'
+        printf 'tests/os/run.sh --image PATH [--keep] [--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|api-poll|monerod-powercut|recovery|power|all]\n'
         sed -n '2,60p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
@@ -259,7 +259,6 @@ source "$SCRIPT_DIR/phases/update.sh" || exit $?
 source "$SCRIPT_DIR/phases/update-dashboard.sh" || exit $?
 # shellcheck source=tests/os/phases/update-healthgate-leg.sh
 source "$SCRIPT_DIR/phases/update-healthgate-leg.sh" || exit $?
-source "$SCRIPT_DIR/phases/update-remote-node-leg.sh" || exit $?
 # shellcheck source=tests/os/phases/update-wedged-tor-legs.sh
 source "$SCRIPT_DIR/phases/update-wedged-tor-legs.sh" || exit $?
 # shellcheck source=tests/os/phases/update-signing-legs.sh
@@ -304,8 +303,9 @@ source "$SCRIPT_DIR/phases/api-poll.sh" || exit $?
 source "$SCRIPT_DIR/phases/monerod-powercut.sh" || exit $?
 # shellcheck source=tests/os/phases/recovery.sh
 source "$SCRIPT_DIR/phases/recovery.sh" || exit $?
+# shellcheck source=tests/os/phases/power.sh
+source "$SCRIPT_DIR/phases/power.sh" || exit $?
 require_owner_payouts
-resolve_reserved_node_hosts
 require_host
 require_clean_bench
 if [ "$PHASE" = "boot" ] || [ "$PHASE" = "all" ]; then
@@ -353,6 +353,7 @@ p2pool-heal) _run_phase p2pool-heal phase_p2pool_heal ;;
 monerod-redial) _run_phase monerod-redial phase_monerod_redial ;;
 api-poll) _run_phase api-poll phase_api_poll ;;
 monerod-powercut) _run_phase monerod-powercut phase_monerod_powercut ;;
+power) _run_phase power phase_power ;;
 all)
     _run_phase boot phase_boot
     _run_phase update phase_update
