@@ -225,15 +225,16 @@ wrd2="a1a1a1a1-0017-4017-9017-a1a1a1a1a1a1"
 for id in "$wrd1" "$wrd2"; do
     printf '{"id":"%s","action":"worker-restart","actor":"admin","worker":"rig-a"}\n' "$id" >"$WRD/requests/$id.json"
 done
-touch -t 202601010000 "$WRD/requests/$wrd1.json"
+touch -d "-1 minute" "$WRD/requests/$wrd1.json"
 (
+    export PITHEAD_CONFIG_FILE="$WR/config.json"
     # shellcheck disable=SC1090
     source "$STACK"
     set +e
     env_get() { [ "$1" = DASHBOARD_CONTROL_ENABLED ] && printf true || printf '%s' "$WRD"; }
     render_masked_config() { :; }
     control_redact_stale_kits() { :; }
-    WR_DIR="$WRD" PATH="$WR/bin:$PATH" PITHEAD_CONFIG_FILE="$WR/config.json" control_run_pending >/dev/null 2>&1
+    WR_DIR="$WRD" PATH="$WR/bin:$PATH" control_run_pending >/dev/null 2>&1
 )
 assert_eq "one drain runs the first restart" "$(jq -r '.status' "$WRD/results/$wrd1.json")" "applied"
 assert_contains "the same drain refuses a second" "$(jq -r '.error' "$WRD/results/$wrd2.json")" "already in this cycle"
