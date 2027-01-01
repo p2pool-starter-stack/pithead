@@ -171,6 +171,8 @@ source "$HERE/lib/run-tari-off-preview.sh" || exit $?
 source "$HERE/lib/run-stack-actions.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-svc-restart.sh
 source "$HERE/lib/run-svc-restart.sh" || exit $?
+# shellcheck source=tests/integration/lib/run-api-mode.sh
+source "$HERE/lib/run-api-mode.sh" || exit $?
 # shellcheck source=tests/integration/lib/run-rotate-onion.sh
 source "$HERE/lib/run-rotate-onion.sh" || exit $?
 # shellcheck source=tests/integration/lib/tor-lifecycle-receipts.sh
@@ -329,6 +331,11 @@ main() {
         run_lifecycle || lifecycle_ok=0
         [ "$lifecycle_ok" = 1 ] || [ "$IT_FAIL" -gt "$lifecycle_fails" ] ||
             it_fail "lifecycle phase stopped${IT_LC_STEP:+ at $IT_LC_STEP} without recording a failure" "the rows above show how far it got"
+        if [ "$lifecycle_ok" = 1 ] || [ "$LIFECYCLE_STACK_INTACT" = 1 ]; then
+            run_api_mode
+        else
+            it_skip_phase "api-mode" "the lifecycle phase failed, so there is no healthy stack to switch (#4538)"
+        fi
     fi
     if [ "$rig_control_ok" = 1 ] && [ "$RUN_FAULTS" = "1" ]; then
         if [ "$lifecycle_ok" = 1 ] || [ "$LIFECYCLE_STACK_INTACT" = 1 ]; then
