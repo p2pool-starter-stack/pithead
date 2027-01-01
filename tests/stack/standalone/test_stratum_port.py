@@ -185,6 +185,7 @@ class OccupiedStratumProofTest(unittest.TestCase):
         error = None
         with (
             patch("sys.argv", ["occupied-stratum.py", "443"]),
+            patch.dict("os.environ", {"DASHBOARD_PROXY_SECRET": "test-secret"}),
             patch("urllib.request.urlopen", side_effect=respond),
             patch("time.monotonic", side_effect=lambda: clock[0]),
             patch("time.sleep", side_effect=sleep),
@@ -249,6 +250,12 @@ class OccupiedStratumProofTest(unittest.TestCase):
         self.assertIn("before occupied-port preview", error)
         self.assertIn("workers=0", error)
         self.assertIn("hashes=100", error)
+
+    def test_slow_share_after_refusal_still_counts_as_progress(self):
+        error, previews, output = self.exercise([(1, 100)] + [(1, 102)] * 60 + [(1, 104)])
+        self.assertIsNone(error)
+        self.assertEqual(previews, [2])
+        self.assertIn("hashes=102->104", output)
 
     def test_post_preview_stall_fails_with_observed_counters(self):
         error, previews, _ = self.exercise([(1, 100), (1, 102), (1, 102)])

@@ -88,6 +88,7 @@ assert_stratum_client_controls() {
         return
         ;;
     esac
+    probe_env='DASHBOARD_PROXY_SECRET="$(docker exec dashboard printenv DASHBOARD_PROXY_SECRET)" '"$probe_env"
     if probe_result=$(rx "${probe_env}timeout 2100 python3 -c $(quote_arg "$(cat "$HERE/rotate-auth-probe.py")") controls$probe_miner" 2>/dev/null); then
         it_pass "$row"
     else

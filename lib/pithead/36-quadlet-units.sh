@@ -118,7 +118,7 @@ Environment=WAIT_FOR_TOR=1 $(_qenvq PITHEAD_PROFILE) $(_qenvq TARI_CLEARNET_SYNC
 Entrypoint=/var/tari/config/entrypoint.sh
 Exec=--disable-splash-screen --non-interactive
 Volume=$(_qenv TARI_DATA_DIR):/var/tari/node
-Volume=$(_qenv QUADLET_HOST_CONFIG_DIR)/build/tari:/var/tari/config
+Volume=$(_qenv QUADLET_HOST_CONFIG_DIR)/build/tari:/var/tari/config:ro
 Volume=$(_qenv CLEARNET_STATE_DIR):/clearnet-state:ro
 Tmpfs=/tmp:size=64m,mode=1777
 PublishPort=$(_qenv TARI_GRPC_BIND):18142:18142
@@ -198,12 +198,10 @@ Tmpfs=/tmp:size=32m,mode=1777
 PublishPort=127.0.0.1:18143:18143
 ReadOnly=true
 DropCapability=all
-AddCapability=CHOWN DAC_OVERRIDE SETUID SETGID
+AddCapability=CHOWN DAC_OVERRIDE SETUID SETGID KILL
 NoNewPrivileges=true
 RunInit=true
-# tari#8063: pinned gRPC wallet does not shut down on SIGTERM or SIGINT.
-# The appliance test checks the persisted SQLite reopen after a forced stop.
-StopTimeout=10
+StopTimeout=60
 PodmanArgs=--memory 512m --memory-swap 512m
 HealthCmd=/wallet-config/wallet-healthcheck.sh
 HealthInterval=30s
@@ -286,7 +284,6 @@ TimeoutStartSec=infinity
 [Install]
 WantedBy=multi-user.target
 EOF
-
     cat >"$outdir/caddy.container" <<EOF
 [Unit]
 Description=pithead caddy
@@ -294,6 +291,7 @@ Description=pithead caddy
 ContainerName=caddy
 Image=$(_qcompose_image caddy)
 Network=host
+Environment=$(_qenvq DASHBOARD_PROXY_SECRET)
 Volume=$(_qenv QUADLET_CADDYFILE):/etc/caddy/Caddyfile:ro
 Volume=pithead-caddy-data:/data
 Volume=$(_qenv CADDY_LOG_DIR):/var/log/caddy
@@ -374,7 +372,7 @@ Environment=$(_qenvq PROXY_STRATUM_PASSWORD) $(_qenvq PROXY_STRATUM_TLS) $(_qenv
 Image=$reg/pithead-dashboard:$ver
 Network=host
 Environment=$(_qenvq PITHEAD_PROFILE) $(_qenvq HOST_IP) $(_qenvq TZ DASHBOARD_TZ) $(_qenvq TARI_EXPLORER_URL) $(_qenvq MONERO_NODE_HOST) $(_qenvq MONERO_RPC_URL) $(_qenvq MONERO_BACKUP_NODES) $(_qenvq MONERO_ZMQ_PORT) $(_qenvq MONERO_NODE_USERNAME) $(_qenvq MONERO_NODE_PASSWORD) $(_qenvq MONERO_PRUNE) $(_qenvq MONERO_CLEARNET_SYNC) $(_qenvq TARI_CLEARNET_SYNC) CLEARNET_STATE_DIR=/clearnet-state $(_qenvq TOR_EGRESS_FIREWALL) $(_qenvq TOR_AUTO_HEAL) $(_qenvq P2POOL_CLEARNET) $(_qenvq P2POOL_URL) $(_qenvq MONERO_WALLET_ADDRESS) $(_qenvq TARI_WALLET_ADDRESS) $(_qenvq STRATUM_PORT) $(_qenvq STRATUM_BIND) $(_qenvq TARI_REQUIRED) $(_qenvq TARI_GRPC_ADDRESS) $(_qenvq XVB_ENABLED) $(_qenvq XVB_TOR_ENABLED) $(_qenvq XVB_DONATION_LEVEL) $(_qenvq DONATION_ENABLED) $(_qenvq DONATION_PERCENT) $(_qenvq DONATION_TOR_ENABLED) PROXY_HOST=$prefix.29 $(_qenvq PROXY_API_PORT) $(_qenvq PROXY_AUTH_TOKEN) DOCKER_PROXY_URL=tcp://127.0.0.1:12375 DOCKER_CONTROL_URL=tcp://127.0.0.1:12376 LOCAL_MONERO_HOST=$prefix.26 MINING_NET_CIDR=$subnet TOR_SOCKS_PROXY=socks5h://$prefix.25:9050${payout_env} $(_qenvq DASHBOARD_CHECK_UPDATES) $(_qenvq DASHBOARD_CONTROL_ENABLED) $(_qenvq DASHBOARD_MODE) $(_qenvq PITHEAD_DIAG_CONTAINERS) $(_qenvq DASHBOARD_FAIL_CLOSED) $(_qenvq DASHBOARD_ONION_ENABLED) $(_qenvq DASHBOARD_ONION_ADDRESS) $(_qenvq DASHBOARD_ONION_CLIENT_AUTH) $(_qenvq TELEGRAM_LEVEL)
-Environment=$(_qenvq TARI_MODE)
+Environment=$(_qenvq TARI_MODE) $(_qenvq DASHBOARD_PROXY_SECRET)
 Volume=$(_qenv P2POOL_DATA_DIR)/stats:/app/stats:ro
 Volume=$(_qenv DASHBOARD_DATA_DIR):/data
 Volume=$(_qenv CLEARNET_STATE_DIR):/clearnet-state

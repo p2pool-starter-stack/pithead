@@ -31,9 +31,9 @@ drive() (
         true) [ "$(fake_eventual "$work/reads" "$mode" 2 waiting reachable)" = reachable ] ;;
         'cat /proc/sys/kernel/random/boot_id')
             if [ "$waiter" = _reboot_wait ] && [ ! -f "$work/rebooted" ]; then
-                printf 'old-boot\n'
+                printf '00000000-0000-4000-8000-00000000000a\n'
             else
-                fake_eventual "$work/reads" "$mode" 2 old-boot new-boot
+                fake_eventual "$work/reads" "$mode" 2 00000000-0000-4000-8000-00000000000a 00000000-0000-4000-8000-00000000000b
             fi
             ;;
         reboot) touch "$work/rebooted" ;;
@@ -52,7 +52,7 @@ drive() (
     local rc=0
     export ip=fixture-address
     case "$waiter" in
-    _wait_new_boot) "$waiter" old-boot 30 >"$work/output" 2>&1 || rc=$? ;;
+    _wait_new_boot) "$waiter" 00000000-0000-4000-8000-00000000000a 30 >"$work/output" 2>&1 || rc=$? ;;
     _reboot_wait) "$waiter" reboot 30 >"$work/output" 2>&1 || rc=$? ;;
     _dash_marker_served) "$waiter" new-marker 30 >"$work/output" 2>&1 || rc=$? ;;
     wait_serial) "$waiter" booted 30 >"$work/output" 2>&1 || rc=$? ;;
@@ -61,7 +61,7 @@ drive() (
     if [ "$mode" = never ]; then
         [ "$rc" = 1 ] && [ "$clock" = 30 ] || return 1
         case "$waiter" in
-        _wait_new_boot | _reboot_wait) grep -Fq 'boot id old-boot' "$work/output" || return 1 ;;
+        _wait_new_boot | _reboot_wait) grep -Fq 'boot id 00000000-0000-4000-8000-00000000000a' "$work/output" || return 1 ;;
         _dash_marker_served) grep -Fxq old-marker "$work/output" || return 1 ;;
         _control_requests_drained) grep -Fq '1 in-flight request(s)' "$work/output" || return 1 ;;
         esac

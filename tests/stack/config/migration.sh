@@ -9,6 +9,7 @@ mkdir -p "$MG"
 mg_normalize() {
     local line
     while IFS= read -r line; do
+        [ "$line" != DASHBOARD_PROXY_SECRET= ] || continue
         case "$line" in
         PITHEAD_PROFILE=* | COMPOSE_PROJECT_NAME=* | TELEGRAM_ENABLED=* | TELEGRAM_EVENT_*=* | TELEGRAM_LEVEL=* | NOTIFY_TOR=* | MONERO_VIEW_KEY_FILE=*) continue ;;
         P2POOL_FLAGS=*)

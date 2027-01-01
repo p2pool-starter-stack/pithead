@@ -97,7 +97,7 @@ class BrowserWorkflowTests(unittest.TestCase):
     def test_all_assertions_remain_required_on_release_prs(self):
         self.assertRegex(
             self.workflow,
-            r"pull_request:\n    branches: \[develop, develop-v2\.1\.0\]",
+            r"  pull_request:\n\npermissions:",
         )
         journeys = self.steps["Run cross-browser user journeys and HTTPS backup fixtures"]
         self.assertIn("run: make test-browser", journeys)

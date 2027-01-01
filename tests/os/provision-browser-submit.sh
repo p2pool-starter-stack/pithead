@@ -16,13 +16,12 @@ wizard_state_poll() {
         tries=$((tries + 1))
         sleep 5
     done
-    WIZ_STATE_WHY="http=${http:-none} curl=$crc after ${tries}x5s body=$(printf '%s' "$raw" | head -c 60 | tr -c '[:print:]' '?')"
+    [[ $http =~ ^[0-9]{3}$ ]] || http=none
+    raw=$(printf '%s' "$raw" | jq -rs 'if length == 0 then "empty" else "json" end' 2>/dev/null) || raw=not-json
+    WIZ_STATE_WHY="http=$http curl=$crc after ${tries}x5s body=$raw"
     return 1
 }
-# #2076: the fake Telegram credentials this used to seed (PROVISION_FAKE_APPROVAL) are gone with
-# the approval round-trip. Seeding them now would also FAIL the commit gate's closed-schema guard,
-# since `telegram.control` is no longer a path in config.reference.json.
-provision_browser_config() { # <served-config>
+provision_browser_config() {
     printf '%s' "$1" | jq -c --arg m "$HARNESS_WALLET" --arg t "$HARNESS_TARI" --arg h "${PROVISION_DASHBOARD_HOST:-}" \
         '.monero.wallet_address = $m | .monero.mode = "local" | .tari.wallet_address = $t |
          .tari.mode = "local" | .p2pool.pool = "mini" | .local_miner.enabled = true |
@@ -340,8 +339,7 @@ _wsp_self_test() {
     local f=0 calls shape
     calls=$(mktemp)
     sleep() { :; }
-    curl() { # the body, a newline, the status — what -w '\n%{http_code}' prints; rc per shape
-        # the URL — the last argument — so a case can assert the route
+    curl() {
         echo "${!#}" >>"$calls"
         case "$shape" in
         timeout) printf '\n000' && return 28 ;;
@@ -356,14 +354,14 @@ _wsp_self_test() {
     shape=timeout
     : >"$calls"
     wizard_state_poll h j '.config // empty' && f=$((f + 1))
-    _wsp_case timeout "$WIZ_STATE|$WIZ_STATE_WHY|$(wc -l <"$calls" | tr -d ' ')" "|http=000 curl=28 after 6x5s body=|6" || f=$((f + 1))
+    _wsp_case timeout "$WIZ_STATE|$WIZ_STATE_WHY|$(wc -l <"$calls" | tr -d ' ')" "|http=000 curl=28 after 6x5s body=empty|6" || f=$((f + 1))
     shape=noconfig
     : >"$calls"
     wizard_state_poll h j '.config // empty' && f=$((f + 1))
-    _wsp_case noconfig "$WIZ_STATE_WHY" 'http=200 curl=0 after 6x5s body={"error":"x"}' || f=$((f + 1))
+    _wsp_case noconfig "$WIZ_STATE_WHY" 'http=200 curl=0 after 6x5s body=json' || f=$((f + 1))
     shape=html
     : >"$calls"
-    _wsp_case html "$(provision_browser_submit h j)" 'no-served-config(http=502 curl=0 after 6x5s body=<html><body>502 Bad Gateway? from an upstream that never ans)' || f=$((f + 1))
+    _wsp_case html "$(provision_browser_submit h j)" 'no-served-config(http=502 curl=0 after 6x5s body=not-json)' || f=$((f + 1))
     shape=late
     : >"$calls"
     wizard_state_poll h j '.config // empty' || f=$((f + 1))
@@ -376,8 +374,6 @@ _wsp_self_test() {
     : >"$calls"
     wizard_state_poll h j '.error' || f=$((f + 1))
     _wsp_case control "$WIZ_STATE" x || f=$((f + 1))
-    # The route: the wizard registers /api/wizard-state and no /api/state (#1932); a shim that
-    # never reads its arguments would pass with either, so the URL the poll asked is asserted once.
     _wsp_case route "$(tail -n 1 "$calls")" 'https://h/api/wizard-state' || f=$((f + 1))
     rm -f "$calls"
     if [ "$f" -gt 0 ]; then

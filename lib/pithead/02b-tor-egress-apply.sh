@@ -126,7 +126,7 @@ apply_tor_egress_firewall() {
         else
             warn "Tor-only egress firewall is OFF (network.tor_egress_firewall=false) — a misconfigured app could reach clearnet."
         fi
-        remove_tor_egress_boot_unit
+        remove_tor_egress_boot_unit || return 1
         [ "${1:-}" = refresh ] || provision_egress_sync_runner || return 1
         return 0
     fi
@@ -238,6 +238,32 @@ EOF
     }
 }
 
+remove_egress_sync_runner() {
+    [ "$OS_TYPE" = Linux ] && command -v systemctl >/dev/null 2>&1 || return 0
+    local unit_dir rc=0
+    unit_dir=$(control_unit_dir)
+    [ -e "$unit_dir/pithead-egress-sync.service" ] || [ -e "$unit_dir/pithead-egress-sync.path" ] || return 0
+    if ! path_pair_is_ours pithead-egress-sync egress-run-pending; then
+        log "Leaving the egress-sync runner units alone — they are not this checkout's."
+        return 0
+    fi
+    sudo systemctl disable --now pithead-egress-sync.path >/dev/null 2>&1 ||
+        [ ! -e "$unit_dir/pithead-egress-sync.path" ] || rc=1
+    clear_systemd_unit_state pithead-egress-sync.path || rc=1
+    clear_systemd_unit_state pithead-egress-sync.service || rc=1
+    if [ "$rc" != 0 ]; then
+        warn "egress-sync:stop-failed — could not stop and clear pithead-egress-sync.path and its service; the unit files stay so a retry can remove them."
+        return 1
+    fi
+    if ! sudo rm -f "$unit_dir/pithead-egress-sync.service" "$unit_dir/pithead-egress-sync.path" ||
+        [ -e "$unit_dir/pithead-egress-sync.service" ] || [ -e "$unit_dir/pithead-egress-sync.path" ] ||
+        ! sudo systemctl daemon-reload >/dev/null 2>&1 ||
+        ! removed_systemd_units_absent pithead-egress-sync.path pithead-egress-sync.service; then
+        warn "egress-sync:removal-incomplete — pithead-egress-sync.path and its service could not be verified removed."
+        return 1
+    fi
+}
+
 egress_sync_run_pending() {
     local cdir file name id chain ok claimed
     cdir=$(env_get CONTROL_DIR 2>/dev/null)
@@ -245,18 +271,19 @@ egress_sync_run_pending() {
     mkdir -p "$cdir/results"
     [ -d "$cdir/requests" ] && [ ! -L "$cdir/requests" ] || return 1
     for file in "$cdir"/requests/*.json; do
-        [ -e "$file" ] || continue
+        [ -e "$file" ] || [ -L "$file" ] || continue
         name=${file##*/}
         id=${name%.json}
         [[ "$id" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]] || {
-            rm -f "$file"
+            claimed="$cdir/.claim.egress.$$"
+            rm -rf -- "$claimed" && mv -T -- "$file" "$claimed" && rm -rf -- "$claimed" || true
             continue
         }
         claimed="$cdir/.claim.egress.$id"
-        mv -- "$file" "$claimed" || continue
+        rm -rf -- "$claimed" && mv -T -- "$file" "$claimed" || continue
         file="$claimed"
         [ -f "$file" ] && [ ! -L "$file" ] && [ "$(wc -c <"$file")" -le 1024 ] || {
-            rm -f "$file"
+            rm -rf -- "$file"
             continue
         }
         chain=$(jq -r --arg id "$id" 'if .id == $id and .action == "egress-sync" and

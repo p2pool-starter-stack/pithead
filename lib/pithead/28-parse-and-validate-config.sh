@@ -1,7 +1,10 @@
 parse_and_validate_config() {
     log "Parsing configuration..."
     validate_config_document
+    local _migrate_xtrace=0
+    [[ $- != *x* ]] || { _migrate_xtrace=1; set +x; }
     migrate_config_to_2_1
+    [ "$_migrate_xtrace" -eq 0 ] || set -x
     validate_webhook_config
     case "$(profile_name)" in
     performance | balance | privacy) ;;
@@ -65,6 +68,12 @@ parse_and_validate_config() {
     *) error "monero.mode must be \"local\" or \"remote\" (got \"$MONERO_MODE\")." ;;
     esac
 
+    local _view_key_xtrace_was_on=0
+    case $- in *x*)
+        _view_key_xtrace_was_on=1
+        set +x
+        ;;
+    esac
     MONERO_VIEW_KEY=$(jq -r '.monero.view_key // empty' "$CONFIG_FILE")
     PAYOUT_SCAN_HEIGHT=$(jq -r '.monero.payout_scan_height // "auto"' "$CONFIG_FILE")
     PAYOUT_CONFIRM_ENABLED=false
@@ -100,6 +109,7 @@ parse_and_validate_config() {
         esac
         TARI_PAYOUT_CONFIRM_ENABLED=true
     fi
+    [ "$_view_key_xtrace_was_on" -eq 0 ] || set -x
 
     validate_payout_keys
 

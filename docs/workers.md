@@ -392,6 +392,11 @@ reads. Point that rig's descriptor `port` at it to pick the block up:
 }
 ```
 
+The feed's top-level `generated_at` stamp decides whether its live telemetry is current, and
+`xmrig_api: "unreachable"` shows the miner as down. The `config` block is the rig's effective writable
+config, which Worker Inspect prefills from. A RigForge older than v1.10.0 sends none, so the editor
+falls back to the last config Pithead pushed.
+
 Nothing else changes — the enriched feed is a superset, so uptime and per-miner hashrate come from
 the same response. The dashboard then shows attention and live chips (alarm states, power, temperature) in the list and
 the full health/power/tune/watchdog detail in Worker Inspect for that rig (see

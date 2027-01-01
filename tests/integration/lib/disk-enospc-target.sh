@@ -27,7 +27,7 @@ attempted=0
 wait_db() {
     local want=$1 i value
     for ((i = 0; i < 18; i++)); do
-        value=$(curl -fsS --max-time 5 http://127.0.0.1:8000/api/state | jq -r '.db_healthy') || value=""
+        value=$(curl -fsS --max-time 5 --header @<(sed -n 's/^DASHBOARD_PROXY_SECRET=/X-Pithead-Proxy-Secret: /p' .env 2>/dev/null) http://127.0.0.1:8000/api/state | jq -r '.db_healthy') || value=""
         [ "$value" != "$want" ] || return 0
         sleep 5
     done

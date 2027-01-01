@@ -184,6 +184,10 @@ parse_args() {
             RUN_SVC_RESTART=1
             shift
             ;;
+        --stratum-tls-repair)
+            RUN_STRATUM_TLS_REPAIR=1
+            shift
+            ;;
         --hardening)
             RUN_HARDENING=1
             shift

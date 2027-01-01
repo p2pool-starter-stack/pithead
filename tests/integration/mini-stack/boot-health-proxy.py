@@ -102,17 +102,16 @@ if mode == "local":
         require(request(PROBE, headers={"X-Pithead-Boot-Probe": CAPABILITY})[0] == 401)
     data = summary(0, False)
     require(any(e["uri"] == PROBE and e["status"] == 401 for e in data["entries"]), data)
+    require(request(PROBE, BAD_AUTH, headers={"X-Pithead-Boot-Probe": CAPABILITY})[0] == 401)
     require(request("/metrics")[0] == 401)
     require(request("/metrics", BAD_AUTH)[0] == 401)
     status, body = request("/metrics", GOOD_AUTH)
     require(status == 200 and b"pithead_shares_accepted_total" in body)
-    for _ in range(2):
-        require(request("/", BAD_AUTH)[0] == 401)
-    summary(4, False)
     require(request("/", BAD_AUTH)[0] == 401)
+    summary(4, False)
+    require(request("/")[0] == 401)
     summary(5, True)
-    # Even local wrong credentials on the exact health path are ordinary failures.
-    require(request(PROBE, BAD_AUTH, headers={"X-Pithead-Boot-Probe": CAPABILITY})[0] == 401)
+    require(request("/")[0] == 401)
     summary(6, True)
 elif mode in {"external", "proxy"}:
     forged = {
@@ -123,8 +122,7 @@ elif mode in {"external", "proxy"}:
         "Forwarded": "for=127.0.0.1",
         "User-Agent": "curl",
     }
-    # Wait for the front proxy without creating a login failure.
-    for _ in range(50):
+    for _ in range(300):
         try:
             if request("/", GOOD_AUTH)[0] == 200:
                 break
@@ -188,7 +186,7 @@ elif mode == "auth-wire":
     for uri, status, user in [
         ("/no-auth", 401, ""),
         ("/wrong-auth", 401, ""),
-        ("/actor", 200, "admin"),
+        ("/actor", 200, ""),
     ]:
         entry = entries[uri]
         require(entry["status"] == status, "access status contract changed")
@@ -260,6 +258,25 @@ elif mode == "rotated":
         time.sleep(0.1)
     else:
         raise AssertionError(seen)
+elif mode == "direct":
+
+    def direct(path, headers):
+        req = urllib.request.Request(f"http://{host}:8000{path}", headers=headers)
+        try:
+            response = opener.open(req, timeout=5)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response:
+            return response.status
+
+    local = {"Host": "127.0.0.1:8000"}
+    secret = {"X-Pithead-Proxy-Secret": os.environ["DASHBOARD_PROXY_SECRET"]}
+    require(direct("/api/state", local) == 403)
+    require(direct("/api/state", {**local, "X-Auth-User": "admin"}) == 403)
+    require(direct("/api/auth/check", local) == 403)
+    require(direct("/api/state", {"Host": "panel.example:8080", **secret}) == 403)
+    require(direct("/api/health", local) == 200)
+    require(direct("/api/state", {**local, **secret}) == 200)
 elif mode == "unlocked":
     status, body = request(PROBE, headers={"X-Pithead-Boot-Probe": CAPABILITY})
     require(status == 200 and b"<html" in body.lower(), (status, body[:200]))

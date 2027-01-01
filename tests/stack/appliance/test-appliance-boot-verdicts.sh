@@ -371,9 +371,11 @@ boot_progress_case() (
     sync() { :; }
     restore_data_floor_after_fallback() { :; }
     timeout() { :; }
-    gate_loop=$(sed -n '/^gate_wait_started=/,/^done$/p' "$ROOT/os/overlay/pithead-boot")
-    gate_loop=${gate_loop//\/dev\/tty1/${3:-$SANDBOX/boot-progress-vga}}
-    eval "${gate_loop//\/dev\/ttyS0/$SANDBOX/boot-progress-serial}"
+    unset PITHEAD_BOOT_CONSOLES
+    boot_console_src=$(sed -n '/^boot_console()/,/^}/p' "$ROOT/os/overlay/pithead-boot")
+    boot_console_src=${boot_console_src//\/dev\/tty1/${3:-$SANDBOX/boot-progress-vga}}
+    eval "${boot_console_src//\/dev\/ttyS0/$SANDBOX/boot-progress-serial}"
+    eval "$(sed -n '/^gate_wait_started=/,/^done$/p' "$ROOT/os/overlay/pithead-boot")"
 )
 touch "$SANDBOX/boot-progress-vga" "$SANDBOX/boot-progress-serial"
 progress_text='Leave it powered on: if an update never becomes healthy, the machine goes back to the previous version by itself.'

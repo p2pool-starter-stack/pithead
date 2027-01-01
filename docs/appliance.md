@@ -317,7 +317,7 @@ questions.
 single wrong character pays a stranger. The page checks the address as you paste it and tells
 you immediately if it is the wrong kind: p2pool cannot pay a subaddress (starting `8`) or an
 integrated address, only your **primary** address, which starts with `4`.
-Use a dedicated mining wallet: P2Pool payout addresses are public ([P2Pool's guidance](https://github.com/SChernykh/p2pool/releases/tag/v4.18.1)).
+Use a dedicated mining wallet: P2Pool payout addresses are public ([P2Pool's guidance](https://github.com/SChernykh/p2pool/releases/tag/v4.19)).
 
 Then a handful of choices, all with sensible defaults:
 
@@ -516,6 +516,15 @@ waited for it and ran out of time. Going back to the previous version would meet
 wait, so the machine does not spend its one restart on it. It stays powered on, says in the
 logs that it was waiting rather than failing, and keeps the return to the previous version
 available. Start it again once the other operation has finished.
+
+A second case does not count as a failed start either: the machine came up before the
+internet did, so the signature check on the release images cannot reach the registry.
+The screen, the serial console and the journal then say the machine is waiting for the
+network, and it retries the start every 30 seconds until the registry answers. It does
+not restart, and it does not spend its one return to the previous version. A signature
+that does not match still stops the start at once. The wait has no time limit, also on
+the first start of an update: if a new version cannot reach the network while the old
+one could, restart the machine to fall back to the previous version.
 
 Updates are applied from the dashboard: an **OS updates** control in the header checks
 for a new release, downloads its signed image to the data partition (over Tor, resumable
@@ -751,6 +760,11 @@ failure in the `pithead-data-reset` service journal. An unavailable read-only pr
 does not authorize further repairs or erasure. A reformat also requires its mount
 directory to be allocated before formatting starts.
 
+If a factory reset you asked for cannot finish reformatting the data area, the reset
+stays requested: the `pithead-data-reset` service journal records the failure, the
+reset runs again at the next boot, and
+`cd /data/pithead && ./pithead doctor` warns until it has run.
+
 ## Recovering from a backup
 
 Fresh flash, restore, done — if the machine is gone (dead disk, stolen, dropped), a backup
@@ -824,8 +838,9 @@ setting instead of keeping it, name it with a value of `null`. At boot:
 
 - If the staged file changes nothing — every setting it names already holds that value — the
   console says so and the boot carries on without stopping.
-- If it differs, the console prints every changed setting: the old value, the new value, and
-  for a password, token or RPC credential, that it changed — never what it changed to. Wallet
+- If it differs, the console prints every changed setting with its old and new value. For a
+  password, a token, an RPC credential, the Tari explorer URL (`tari.explorer_url`) and the
+  worker API auth setting (`workers.api_auth`), it prints only that the setting changed. Wallet
   addresses print in full; confirming the payout address is the point of the display.
 - The console then counts down 60 seconds. Pulling the stick during the countdown cancels the
   change, and the console says so — nothing is applied. On a machine with a keyboard attached,
@@ -833,6 +848,9 @@ setting instead of keeping it, name it with a value of `null`. At boot:
   countdown run out applies the change. If the confirmation never reaches the physical console
   (a serial line can lose a message to a login prompt claiming it at the wrong moment), the same
   line is always in the journal: `journalctl -u pithead-boot` on that machine.
+  Each keypress check is bounded by an external timeout as well as the shell's own, because a
+  console shared with a login prompt can ignore the latter; if a check fails or is killed, the
+  console's previous mode is restored so the login prompt stays usable.
 - Once applied, the file is deleted from the stick, the same way the installer clears its own
   pre-seed, so the same change cannot reapply on a later boot. Reinsert a fresh export to make
   another change.
@@ -866,7 +884,7 @@ appliance; a manually deployed debug image carries its own SSH key for developme
 **"Wrong token."** A generated token changes each time the setup service restarts; a valid
 preseed token is reused. Read the current token from the console or your preseed file.
 Five wrong attempts from the same network peer start a 60-second
-cooldown. Wait for the time shown on the page, then retry the same token; the wizard stays open
+cooldown. An IPv6 peer is counted by its /64 network, so devices sharing one /64 share the five. Wait for the time shown on the page, then retry the same token; the wizard stays open
 and other authenticated operators keep their sessions.
 
 **The address was rejected.** For Monero you most likely pasted a subaddress (starts with

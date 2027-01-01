@@ -26,10 +26,11 @@ run_fixture() {
         IT_BORROW_REARM_REQUEST="$d/request" IT_BORROW_REARM_ACK="$d/ack" IT_BORROW_REARM_TOKEN=run-3491
         [ "$mode" != no-controller ] || IT_BORROW_REARM_REQUEST=""
         [ "$mode" != no-hold ] || CI_RIG_RECOVERY_HOLD=0
-        RIG_NAME="" RIG_HOST=""
+        RIG_NAME=borrowed RIG_HOST=""
         local scenario=fixture overrides=''
         case "$mode" in
         appliance*)
+            RIG_NAME=""
             BASELINE_CONFIG='{"local_miner":{"enabled":true},"p2pool":{"pool":"mini"},"dashboard":{"tari_required":false}}'
             scenario="remote-main-stratum-tls"
             if [ "$mode" = appliance-privacy ]; then
@@ -78,7 +79,7 @@ run_fixture() {
         wait_borrow_rearm() {
             printf '%s\n' "$1" >>"$d/events"
             case "$1" in
-            scenario-stratum)
+            rotate-stratum)
                 [ "$mode" != transfer-fails ] || return 1
                 active_password=scenario
                 ;;
@@ -112,6 +113,7 @@ run_fixture() {
         capture_artifacts() { printf 'capture\n' >>"$d/events"; }
         IT_FAIL=0
         run_scenario "$scenario" "$overrides" >/dev/null
+        finish_scenario_stratum >/dev/null || exit 1
         printf 'next:%s\n' "$active_password" >>"$d/events"
         [ "$IT_FAIL" = 0 ]
     )
@@ -126,14 +128,14 @@ check_fixture() {
 }
 check_fixture no-controller 1 'next:baseline'
 check_fixture no-hold 1 'next:baseline'
-check_fixture authenticated 0 $'apply\nscenario-stratum\nminer-wait:scenario\nassert:0:scenario\nrestore-stratum\nnext:baseline'
-check_fixture privacy 0 $'sparse-profile\napply\nscenario-stratum\nminer-wait:scenario\nassert:0:scenario\npeering\nrestore-stratum\nnext:baseline'
+check_fixture authenticated 0 $'apply\nrotate-stratum\nminer-wait:scenario\nassert:0:scenario\napply\nrestore-stratum\nrotate-stratum\nnext:scenario'
+check_fixture privacy 0 $'sparse-profile\napply\nrotate-stratum\nminer-wait:scenario\nassert:0:scenario\npeering\nsparse-profile\napply\nrestore-stratum\nnext:baseline'
 check_fixture privacy-no-controller 1 'next:baseline'
 check_fixture no-rig 0 $'apply\nassert:1:baseline\nnext:baseline'
 check_fixture open 0 $'apply\nminer-wait:baseline\nassert:0:baseline\nnext:baseline'
-check_fixture transfer-fails 1 $'apply\nscenario-stratum'
-check_fixture restore-fails 1 $'apply\nscenario-stratum\nminer-wait:scenario\nassert:0:scenario\nrestore-stratum'
-check_fixture assertion-fails 1 $'apply\nscenario-stratum\nminer-wait:scenario\nassert:0:scenario\nrestore-stratum\ncapture\nnext:baseline'
+check_fixture transfer-fails 1 $'apply\nrotate-stratum\nminer-wait:baseline\nassert:0:baseline\ncapture\napply\nrestore-stratum\nrotate-stratum'
+check_fixture restore-fails 1 $'apply\nrotate-stratum\nminer-wait:scenario\nassert:0:scenario\napply\nrestore-stratum'
+check_fixture assertion-fails 1 $'apply\nrotate-stratum\nminer-wait:scenario\nassert:0:scenario\ncapture\napply\nrestore-stratum\nrotate-stratum\nnext:scenario'
 
 mkdir "$d/target"
 printf 'is_appliance() { return 0; }\n' >"$d/target/pithead"
@@ -160,7 +162,7 @@ CI_RIG_RECOVERY_HOLD=1
 printf '%s' '{"pools":[{"url":"bench.example:3333","pass":"baseline"},{"url":"original.example:3333","pass":"original"}]}' >"$MINER_XMRIG_CONFIG"
 cp "$MINER_XMRIG_CONFIG" "$d/before.json"
 printf 'PROXY_STRATUM_PASSWORD=scenario-secret\n' >"$d/.env"
-printf 'run-3491 scenario-stratum 1' >"$d/request"
+printf 'run-3491 rotate-stratum 1' >"$d/request"
 on_bench() { eval "$1"; }
 on_miner() { eval "$1"; }
 miner_reload() { return 0; }
@@ -173,7 +175,7 @@ wait_for() {
 }
 handle_borrow_rearm "$d/request" "$d/ack" run-3491
 assert_rc 'scenario handoff acknowledges config reload before worker readiness' "$?" 0
-assert_eq 'scenario handoff acknowledges only its exact request' "$(cat "$d/ack")" 'run-3491 scenario-stratum 1'
+assert_eq 'scenario handoff acknowledges only its exact request' "$(cat "$d/ack")" 'run-3491 rotate-stratum 1'
 assert_eq 'scenario handoff updates the actual borrowed pool password' "$(jq -r '.pools[0].pass' "$MINER_XMRIG_CONFIG")" scenario-secret
 assert_eq 'scenario handoff preserves the original failover credential' "$(jq -r '.pools[1].pass' "$MINER_XMRIG_CONFIG")" original
 printf 'run-3491 restore-stratum 2' >"$d/request"

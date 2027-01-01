@@ -1,6 +1,7 @@
 import contextlib
 import hashlib
 import json
+import os
 import signal
 import socket
 import ssl
@@ -11,7 +12,7 @@ import time
 import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
-from urllib.request import ProxyHandler, build_opener
+from urllib.request import ProxyHandler, Request, build_opener
 
 
 def login(
@@ -206,9 +207,11 @@ def xmrig_control(binary, password, port, name, pin, expected, seconds):
 
 
 def stratum_controls(binary=None):
-    with build_opener(ProxyHandler({})).open(
-        "http://127.0.0.1:8000/api/miner-connection", timeout=10
-    ) as response:
+    request = Request(
+        "http://127.0.0.1:8000/api/miner-connection",
+        headers={"X-Pithead-Proxy-Secret": os.environ["DASHBOARD_PROXY_SECRET"]},
+    )
+    with build_opener(ProxyHandler({})).open(request, timeout=10) as response:
         body = response.read(1048577)
     if len(body) > 1048576:
         raise ValueError("connection card exceeds bound")

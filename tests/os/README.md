@@ -64,6 +64,23 @@ p2pool sync-gate hold, the wizard-state poll, the migration mining wait, the res
 the unit-condition wait, the rig-adopt state wait and the rig-share window, and checks each passes on a late response and fails at its bound
 on a response that never arrives.
 
+The `provision` battery also proves the appliance control proxy's allow set (#4770): `POST
+/containers/create` through the live `127.0.0.1:12376` proxy is refused with 403 while the
+dashboard's own stop and start of `p2pool` and `xmrig-proxy` still succeed through it. A second
+half renders the Quadlet unit with `render-quadlet`, installs it as a disposable fixture on a
+private loopback port, and replays the create denial — first on the fixed `Environment` line,
+then with the pre-fix `CONTAINERS=1` line planted back, which must answer a non-403. Cleanup
+removes only the fixture unit, container, private network and scratch files.
+`selftest-control-proxy-proof.sh` exercises the wrapper tally, the fixture rewrite and the
+surgery without a guest; the live result requires a tier-4 KVM job on the PR head.
+
+In `phases/provision-initial.sh`, the egress backstop, Monero RPC, Tari mode switch, Tari wallet
+and LAN guard legs run after the provision body on every path, so an early abort there cannot
+skip them; the body's return code is kept. The Tari wallet leg follows the mode switch, which
+restores `tari.mode`, and precedes the LAN guard, which recreates the node containers. Inside the
+body, the remote-node round trip runs after the fresh-chain sync-gate checks, because its minutes
+of waiting can let the local chain catch up and end the hold those checks look for.
+
 After initial provisioning has settled, `provision` runs `tor-recover check` in the guest
 with a verified unsaturated Tor state. It requires exit 1, the guard warning on stderr and
 no unexpected-abort message or debug advice. Exit 75 means another operation, such as the dashboard's first-sync
@@ -80,6 +97,27 @@ inside the dashboard container against zero-peer stats and the real container co
 P2Pool container to restart and be running. Peer-loss detection itself is proved by the `fault-injection` e2e leg.
 `selftest-pool-heal.sh` exercises the phase wrapper without a guest.
 
+The opt-in `api-poll` phase (#4887) provisions a guest and counts the Podman API service's journal
+lines for two separate hours: container inspect requests, `_ping` requests and service starts, with
+a table of requests by path and client. The two hours run the same image and differ only in
+`HEALTH_CACHE_TTL_SEC`: 0 for the first, which gives the mining guard and the alert sweep a read
+each, and the shipped value for the second. The second hour must have at least a fifth fewer
+dashboard sweeps.
+
+A scratch guest never syncs, so the guard would not run and alerts are off. For both hours the phase
+therefore recreates the dashboard with a Compose override that sets `DASHBOARD_FAIL_CLOSED=true`,
+which turns on the alert sweep's container read, and mounts a copy of `data_service.py` that runs
+the mining guard without waiting for sync and leaves out worker rejection. The counts show the data
+loop's reads as on a synced box with alerts; they are not a recording of a mining appliance.
+
+The phase then stops the dashboard for three minutes and requires the inspect requests to stop, and
+stops both socket proxies for two more and requires the `_ping` requests to stop too. A container
+that comes back during its stopped window fails the row. With the shipped dashboard restored,
+`podman inspect` and the dashboard collector must both report a health status for the monitored
+containers. The phase takes about two and a half hours after provisioning starts: submit it with
+`--timeout-minutes 240`. `selftest-api-poll.sh` runs the guest script against fake `docker`,
+`journalctl` and clock commands.
+
 The opt-in `monerod-redial` phase (#4157) provisions a local-node guest and strands only that guest's monerod. It runs the
 dashboard's `MonerodRedial` restart in the dashboard container against the real container control path, strands monerod and restarts the Tor
 container outside the healer (the re-dial must record the `tor-start` reason within 15 minutes of Tor being healthy), then repeats a peerless strand until the three-restart daily budget is spent. A strand
@@ -90,6 +128,37 @@ while the verdict is peerless; a held fourth restart announced once; and an unch
 payout address. A scratch guest cannot hold a synced chain, so recovery is judged on outgoing peers, not `synchronized`.
 Exit 77 (monerod never has peers) is a counted `missing` skip. The phase takes about two and a half hours, capped at 208 minutes after provisioning: submit it with `--timeout-minutes 240`.
 `selftest-monerod-redial.sh` exercises the wrapper and the guest's peer parsing without a guest.
+
+The opt-in `monerod-powercut` phase (#4765, for #2773) provisions a local-node guest and cuts its power with `virsh destroy`
+while the stack is live and nothing has been flushed: it never runs `sync` first, unlike the M10 leg. Scenario 1 makes 12
+cuts at offsets of 0, 1, 3, 8, 15 and 30 s, then 0, 1, 3, 8, 15 and 60 s, counted from monerod's container `StartedAt`
+in the boot being cut. Before each timed cut the phase runs `podman restart -t 0 monerod`, so every offset is
+measured from a fresh container start, including the first cut and the cuts after a recovery (the 30 and 60 s cuts land while it syncs). Each cut logs the observed offset. After each cut every
+container that ran before the first cut must return within 420 s, monerod must answer `get_info` within a further 180 s
+and must have at most three container `died` events in that boot. The dashboard's sync gate (#35) holds p2pool and
+xmrig-proxy stopped while monerod syncs, so either one also counts as returned when it started in that boot and then
+stopped with exit 0, 137 or 143. Scenario 2 cuts again 5, 20 and 60 s into each of the next three boots and then
+holds the last boot to the same bounds. Scenario 3 repeats the first six cuts with `db-sync-mode=fast` for this guest only.
+The appliance runs monerod under compose, so each boot it bind-mounts a fast-mode copy of the config template over the
+template file the container mounts and restarts monerod; the mount lives in `/run`, so it vanishes with each cut and is
+re-applied, and the last step unmounts it. If the guest does not render `db-sync-mode=fast`, the log says why and a counted
+`missing` skip records it. Scenario 3 prints one informational line and never fails the phase: not reproduced (every cut recovered, or monerod
+answered `get_info` but died too often, which the line then says), reproduced (monerod did not return or did not answer
+`get_info`, and it has a readable exit code other than 78 from that boot) or not determined (another check failed,
+monerod has no such exit code, as when it hangs or never started, or the exit is the LAN-only guard's 78), with the
+failed check, that exit code and monerod's error line. The exit code is the one of the newest `died` event in that boot.
+Without such an event it comes from one `podman inspect` of a stopped container that started in that boot. The error
+line is monerod's last error-level line or a later entrypoint message, and a warning only when there is neither. Scenario 4 fills the data volume to a 64 MiB margin, cuts once and prints the
+monerod evidence block; it is informational too, removes its fill file afterwards and is skipped with a logged reason
+when monerod does not answer `get_info` before the fill. Scenarios 3 and 4 start only within
+90 and 120 minutes of the phase start and scenario 3 makes no new cut after 140 minutes; scenarios 1 and 2 have no budget
+check, so submit the phase with `--timeout-minutes 240`. A failure prints the `--- monerod evidence (#2471) ---` block
+plus monerod's error from `podman inspect`, the first `died` event of the boot, the `findmnt` options of the data mount
+and the exit code found as in scenario 3; exit 78 is reported as the LAN-only guard (#2749), not as this bug. `monerod-powercut-verdict.sh` holds
+the offsets, bounds and verdicts, and `selftest-monerod-powercut.sh` covers them and the phase wrapper without a guest.
+A `virsh destroy` loses only the guest's page cache: writes the guest already sent to its virtual disk survive on the
+host. A KVM cut is therefore gentler than a real power loss, which can also drop the drive's write cache, so a clean
+result does not cover that case. The phase changes no product code or configuration.
 
 The opt-in `tor-heal` phase provisions a local-node guest and disables Tor networking
 through an unsaved control setting. It retains the production timers: 90 minutes with
@@ -280,7 +349,38 @@ the host's `/etc`.
   stick across a reboot, and `rauc status mark-bad booted` still rolls off a committed version.
   Also asserts `/data` grew to fill the disk, and that host identity (SSH host-key fingerprint,
   machine-id) survives the A/B swap (#894/#895) — both live on `/data`, untouched by the slot
-  swap.
+  swap. Leg F (#4352, `tests/os/fresh-slot-reset-leg.sh`) runs after leg 5 on leg 4's
+  provisioned guest: it installs the v2 bundle into the spare slot, from a copy kept before leg 5
+  rebuilds `update.raucb` as its fault bundle, boots it, requires the `v2` marker and a complete
+  `rauc status --output-format=json` read naming the booted fresh slot `bad`, then `virsh reset`s
+  the guest (bounded to 60 seconds) inside that uncommitted window, the hardware run's
+  fresh-slot-bad window (#2352). It records the committed slot before the install; the fresh boot must
+  be the other slot and the recovery must land on the recorded one. The harness never commits: within
+  30 minutes of the reset, reconnect included, `pithead-boot` must leave that slot `good` and
+  `boot_primary`, and the dashboard must serve its marker.
+  Before installing, the leg requires the slot leg 5 left to read `good` and `boot_primary`, so a
+  red leg 5 cannot have the install overwrite the only good slot. The GRUB try-counter makes a
+  fallback to the previous slot the only route from a reset inside the window, so the leg requires it
+  in the first complete status read after the reset: a guest that answers from the fresh slot again
+  fails, even if it falls back later. Each probe reads the boot id, the marker and the status in one
+  SSH session, and the first new boot id is kept: a guest that reboots again before the commit fails.
+  A boot that dies before SSH answers is not seen. Failure rows print validated slot names and fixed
+  words; raw command output stays on the bench in `/tmp/pithead-os-serial.log.legF-private`, mode 0600.
+  Leg 5's console check reads only the fault boot, from its `Welcome to Debian GNU/Linux` line to the
+  fallback boot's (GRUB draws its banner twice per boot). `rollback_evidence` collects for at most
+  three minutes, so a stalled guest leaves time for the later legs. It redacts wallets, hosts,
+  addresses and URL logins, and prints journal times as Unix seconds. On an
+  unprovisioned guest nothing commits a slot, so a reset there leaves both slots `bad` with no
+  primary; that is why the leg needs leg 4's guest and is skipped, missing, without it.
+  The served marker is read with the dashboard login, because a provisioned dashboard answers 401
+  without it. `selftest-fresh-slot-reset.sh` covers the verdicts, a truncated read, a stalled
+  reset, a late fallback, the wrong slot, a second reboot, a late commit, the wrong bundle, an
+  unreadable marker, a silent or late dashboard and the text of failure rows.
+  `selftest-update-healthgate-leg.sh` feeds hostile guest text to leg 5's install reply and
+  slot marker failure rows.
+  `selftest-guest-read-bounds.sh` runs the shared boot id, lease and domain state reads against a
+  `virsh` that never returns and answers that are not a boot id. Without leg F the phase ran
+  about 143 minutes on the bench, so with it the phase passes the 150-minute default: submit `update` to bench-ci with `--timeout-minutes 240`.
 - **install** — first submit RigForge with a blank internal disk, acknowledge its card and boot
   from that disk alone. Poll for the same token in the installed rig and miner configurations,
   an active XMRig process, no coordinator configuration or containers, and a scrubbed seed on the target’s mounted FAT ESP.
@@ -298,7 +398,11 @@ the host's `/etc`.
   blank disk, run the disk installer, then boot the target and prove the copied system is COMPLETE —
   the `/var` overlay made an incomplete copy easy to produce and invisible to every other phase. Then the reinstall leg:
   `/data` must survive a second install over the same disk, and the three-way wipe choice
-  (`keep`/`data`/`all`) is asserted on the raw partition. After Fresh Start returns to the
+  (`keep`/`data`/`all`) is asserted on the raw partition.
+  `phases/install-commit.sh` proves the commit after a USB install (#2352): the first installed boot
+  runs firstboot, which writes `config.json`, so `pithead-boot` can commit only on the next boot. It
+  reads the primary slot from `rauc status`, because GRUB resets `A_TRY` to 0 on any boot with no
+  selectable slot, committed or not. After Fresh Start returns to the
   installer, wait up to 180 seconds for the setup page before the remaining wipe and plant
   writes; SSH readiness alone precedes firstboot's read-only target probes. A previous 1.x `xmrig_proxy` setting
   must appear under `xvb` in the reinstall pre-fill, never survive under its removed name. The
@@ -350,7 +454,11 @@ the host's `/etc`.
   unreachable remote node must be refused by preflight with its safe form values retained, and
   a name resolving only to the bench's reserved node's private address must be accepted and
   pinned to that resolved address, not the name (#2351; skipped, missing, without a reserved
-  node configured). Because a configuration preview lists only changed values, the later
+  node configured). A pasted subaddress, a primary address with a trailing space and one
+  with a trailing newline are each accepted by the wizard's `/submit` and refused by the host with its
+  explanation, the pasted answer kept on the form, no `config.json` installed, and the
+  authenticated handoff read answering 404 `not ready` (`tests/os/paste-address-refusal-leg.sh`, #4352; the page itself does not block the
+  submit, #4735; `selftest-paste-address-refusal.sh`). Because a configuration preview lists only changed values, the later
   reserved-node preview checks (`endpoint_shown` in `tests/os/preview-endpoint.sh`) count an
   endpoint as shown when the preview lists it, or when the live config already uses that host and
   the chain is or becomes remote; this covers the host the by-name leg leaves in place. A separate injected post-validation setup fault must open a recoverable
@@ -502,7 +610,8 @@ the host's `/etc`.
   until the worker reads adopted with a reachable API, pushes one reversible `watchdog_interval_min`
   change to `applied` by its exact `change_id` — never `DONATION`: the rig mines to the
   coordinator's stratum during this leg, and the only probe from a fleet-standard `DONATION` 0 is
-  upward, which donates the dev fee to XMRig (#4184) —, checks the pools sha256 unchanged, restores the
+  upward, which donates the dev fee to XMRig (#4184) —, checks the rig's pools, pool address, user and
+  password fingerprints unchanged (a mismatch names the field that moved, #4352), restores the
   original value, and proves the unpinned bench host still cannot reach the control port;
   `selftest-rig-adopt.sh` covers those paths without a guest.
   A bench with no reserved remote Monero node counts the share and power-cut checks as `missing` leg skips, using
@@ -531,7 +640,25 @@ the host's `/etc`.
   bound as the disk rig's check (`rig-update-channel-check.sh`), and requires Tor stopped
   afterwards. The two
   rig-id rows require the 32-hex `rig_id` read before the update to be the one read after it and
-  on the second boot.
+  on the second boot. Three legs follow it (#4544), all through
+  the verb. `rigmedia-refusal-leg.sh` offers seven bad releases (corrupted signature, foreign
+  `compatible`, older bundle, older release, equal bundle, equal release, release above
+  `--max-version`) and requires the same slot, boot and marker, nothing staged, the rig mining
+  and `rig-update.json` at `refused` with the reason; the bundles are tiny, signed with the dev
+  chain on the bench host. `rigmedia-fallback-leg.sh` builds a bundle stamped one patch newer
+  from `git archive HEAD` whose `xmrig.service` drop-in fails `ExecStartPre` after 75 s (long
+  enough to read the new slot before it reboots), installs it, and
+  requires the bootloader to return the rig to the old slot, `rolled_back` in `rig-update.json`,
+  the failed slot marked bad, mining and a second boot on the old slot. `rigmedia-revoke-leg.sh`
+  posts `POST /release` with the master token and requires `401` for the old token on the read
+  and control routes, `200` for the new token on the feed and mining to continue; it is a counted
+  `missing` skip while the baked RigForge has no such call (rigforge#681), and a bench job that
+  must run it passes `options.rigforge_ref` for a RigForge commit that has it. A probe for the call
+  that gets no answer or cannot read the control server fails the leg. The leg covers the rig-side
+  call only; Remove rig on the coordinator does not make it yet (pithead#4016). The verdicts are
+  pinned by `selftest-rigmedia-refusal-verdict.sh`, and the three legs, the fallback wait and
+  the refusal and fallback cleanup on failure by `selftest-rigmedia-legs.sh`; the revoke leg
+  runs last and re-keys the throwaway rig, so it restores nothing.
 - **media** — the physical-presence configuration channel (#786 sub-issue D): provisions via the
   ESP pre-seed path, then attaches a separate settings stick carrying a changed `config.json` and
   reboots. The wallet the stick changes to is the named throwaway `MEDIA_WALLET_ALT` — the same
@@ -673,7 +800,7 @@ the host's `/etc`.
   the DIY gate, which has never once driven the appliance runtime
   (podman through the docker shim, read-only root, `/data/pithead`, the control runner as a systemd
   unit) — against it: a non-destructive `--check`, then `--lifecycle --fault-injection --hardening
-  --auth-fail-closed` against the `remote-main-secure-tari` scenario, then
+  --auth-fail-closed --stratum-tls-repair` against the `remote-main-secure-tari` scenario, then
   `remote-main-stratum-tls`. The latter runs the shipped XMRig against the guest proxy: wrong
   and unconfigured passwords and a changed TLS pin must be refused with no job, active
   connection or accepted share for 120 seconds each. A separate raw probe omits the wire
@@ -698,6 +825,16 @@ the host's `/etc`.
   scope here for want of inputs this guest cannot give them: the `monero.mode=local` scenario
   (#2443, needs a seeded chain) and `--xvb-routing-smoke` (#2444, its probe discards its own
   diagnostics, so the red is unreadable).
+  The guest runs with `xvb.enabled` false. One short leg (`appliance-xvb-short-leg.sh`,
+  `selftest-xvb-short-leg.sh`) runs right after provisioning and before the DIY gate. It first reads
+  the dashboard's mode as `P2POOL (XvB Disabled)`. It then checks that the guest reaches the XvB
+  endpoint through Tor, and records a counted `missing` skip with the reason when it cannot. Next it
+  sets `xvb.enabled` through the host-side config edit and `./pithead apply -y`, waits for the
+  dashboard to show XvB active with a zero fetch-failure count, and routes the live proxy to XvB with the
+  controller's own actuator. The proxy's one enabled pool must be the XvB pool over Tor under the
+  stack wallet's donor id. It restores the P2Pool route and the snapshotted config, and requires the
+  dashboard to read XvB off again. Each wait is bounded (180 s state, 150 s proxy API and route), so
+  the leg adds a few minutes.
 
 `--keep` leaves the VM and disks for inspection; `--phase boot|update|install|provision|setup-defaults|rig|rigmedia|media|fault|reset|image-upgrade|crossupdate|realupgrade|realupgrade-main|realupgrade-negctl|stack|tor-heal|tor-heal-saturated|tor-heal-exhausted|tor-heal-dropcells|p2pool-heal|monerod-redial|all`
 scopes the run. A failed assertion is recorded and the run carries on, so one bench boot collects

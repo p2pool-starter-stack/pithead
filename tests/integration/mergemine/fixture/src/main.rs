@@ -142,7 +142,6 @@ fn validate(dir: &Path, difficulty: u64) -> bool {
             format!("{height}: P2Pool submitted a RandomXM (merge-mined) block"),
         );
 
-        // P2Pool 4.18.1 always writes the prefix format; decode it that way to derive the controls.
         let raw = submitted.pow.pow_data.to_vec();
         let derived = match MoneroPowData::deserialize_with_mode(&mut raw.as_slice(), CoinbasePrefixMode::Derived) {
             Ok(p) => p,
@@ -181,8 +180,8 @@ fn validate(dir: &Path, difficulty: u64) -> bool {
         };
 
         let (p, t) = match mode {
-            CoinbasePrefixMode::Legacy => rejected(check(submitted), "P2Pool 4.18.1 prefix payload"),
-            CoinbasePrefixMode::Derived => accepted(check(submitted), "P2Pool 4.18.1 prefix payload"),
+            CoinbasePrefixMode::Legacy => rejected(check(submitted), "P2Pool prefix payload"),
+            CoinbasePrefixMode::Derived => accepted(check(submitted), "P2Pool prefix payload"),
         };
         row(p, format!("{height} ({mode} rules): {t}"));
         let (p, t) = match mode {

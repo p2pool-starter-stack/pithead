@@ -269,7 +269,8 @@ which the host re-checks against the staged file. These are typo protection and 
 friction, not a second identity — a signed-in session that can set a field can also fill the
 confirm box. The Telegram approval that once sat here was removed in #2076. The preview shows full
 old and new non-secret values, while credentials and capability URLs stay masked and never echo
-back after commit. No setting is refused from the dashboard (#2367); `config_version` is the
+back after commit. The Tari explorer URL, and a worker API auth value other than `none`, `name` or
+`token`, are named as changed without the value. No setting is refused from the dashboard (#2367); `config_version` is the
 read-only exception, hidden from the panel. The high-consequence ones
 warn in the form and name their cost again in the host preview before you confirm: the dashboard
 password; and the Telegram bot token, chat id and Healthchecks ping URL, where a wrong value stops
@@ -323,7 +324,7 @@ the desired value is not presented as proof of what the still-running services u
 | `dashboard.tari_required` | `false` | Whether Tari is required for mining. Monero is always required: sustained loss of every usable configured Monero node stops `xmrig-proxy` so workers fail over to their backup pools, and the miner waits for the primary Monero node’s initial sync. A backup is usable only when that individual node passes authenticated RPC, the ZMQ publisher handshake and sync checks. `true`: the first mining release also waits for Tari’s initial sync. Enabling or re-pointing Tari on an already-mining machine preserves its earned release and shows Tari syncing in its card; merge-mining starts when Tari has synced. A transient unavailable sample of the unchanged Monero endpoint does not re-hold mining; sustained loss of all usable Monero nodes uses worker failover. A Monero endpoint change or setup restore re-arms the full hold. Fifteen minutes of unreachable local or remote Tari RPC rejects workers until both required nodes are confirmed healthy. This costs Monero revenue during a Tari-only outage, although p2pool could keep mining Monero. `false`: keep accepting workers through Tari outages, start mining once Monero is synced, and show Tari’s sync progress in the normal dashboard. Live startup, migration and syncing states alert but never reject workers. Tari-down alerts fire regardless of this flag. Tari’s panel reports its health either way. |
 | `dashboard.fail_closed` | `false` _(off)_ | Whether an **unrecoverable** dashboard health failure holds the miner, not just alerts (#490). The dashboard is an observability layer, not the mining datapath (`xmrig-proxy` → `p2pool` → `monerod` runs independently of it), so the default (`false`) is alert-only: a loud Telegram/Healthchecks alert plus a dashboard badge, and mining keeps running. `true` reuses the same hold the sync gate uses (stops `p2pool` and `xmrig-proxy`) the moment one of two narrow conditions hits, and starts them again once it clears — no restart needed: the dashboard's SQLite database failed to self-heal after its own auto-recovery attempt (disk full, permissions — see `db_reset` in [Dashboard › Node status & failover](dashboard.md#node-status--failover)), or the `dashboard` container itself is crash-looping. A transient write blip, a slow query, or a single failed external fetch never trips it — only these two genuinely non-transient failures do. Set it `true` only if a stale dashboard is a bigger risk to you than a held miner; a false positive here idles the fleet. |
 | **Payouts** |  | _Set payout destinations and the read-only wallet data used to confirm payments._ |
-| `monero.wallet_address` | _required_ | Your Monero payout address. Use a dedicated mining wallet because P2Pool payout addresses are public ([P2Pool's guidance](https://github.com/SChernykh/p2pool/releases/tag/v4.18.1)). Must be a primary/standard address (starts with `4`, 95 chars). Subaddresses (`8…`) and integrated addresses are not supported: p2pool pays via coinbase, which can't send to them, and XvB credits by this address. A wrong type mines but is never paid. The address's built-in checksum is verified too — a single mistyped character fails it, and p2pool crashes on such an address instead of mining. `setup`/`apply` reject both, and `doctor` flags them. |
+| `monero.wallet_address` | _required_ | Your Monero payout address. Use a dedicated mining wallet because P2Pool payout addresses are public ([P2Pool's guidance](https://github.com/SChernykh/p2pool/releases/tag/v4.19)). Must be a primary/standard address (starts with `4`, 95 chars). Subaddresses (`8…`) and integrated addresses are not supported: p2pool pays via coinbase, which can't send to them, and XvB credits by this address. A wrong type mines but is never paid. The address's built-in checksum is verified too — a single mistyped character fails it, and p2pool crashes on such an address instead of mining. `setup`/`apply` reject both, and `doctor` flags them. |
 | `monero.view_key` | _empty_ | **(beta in 2.0.0)** The private **view** key for `monero.wallet_address`, to confirm payouts on-chain. When set, the stack runs a view-only `monero-wallet-rpc` against your local node, or against `monero.remote` when `mode` is `remote`, and the dashboard shows confirmed payouts beside the earnings estimate (see [Dashboard › Payout confirmation](dashboard.md#payout-confirmation)). **Security:** a view key can scan but never spend — yet it reveals every incoming amount and its timing to anyone who can read `config.json`/`.env`, so it is handled like `node_password` (never logged or echoed, kept in the owner-only `.env`, masked in the Configuration editor, and replaceable there only behind typed `APPLY`, and delivered to the container as an owner-only host file, `data/monero-view-key.secret`, bind-mounted read-only, so its value never shows in `docker inspect` or a Quadlet unit's environment). With `mode: remote` the remote node's operator sees the wallet's scan requests and can hide or misreport payouts; Privacy scans only through Tor, which cannot reach a private address, so it refuses this with a remote node ([Dashboard › Payout confirmation through a remote Monero node](dashboard.md#payout-confirmation-through-a-remote-monero-node)). Empty (the default) leaves the feature off — nothing new runs. Apply checks that the private view key belongs to the configured address. Changing the address/key pair opens a separate wallet and keeps the previous one; reverting reopens its saved scan progress. Where to find it in the Monero GUI wallet or `monero-wallet-cli`: [Dashboard › Getting your view keys](dashboard.md#getting-your-view-keys). |
 | `monero.payout_scan_height` | `auto` | Block height the view-only wallet starts scanning from on first creation (#381). `auto` = the local node’s current height minus 100 blocks (about 200 minutes), clamped to zero. An unavailable node stops creation instead of falling back to genesis. Set `0` to scan the full history (hours). The wallet limits parallel work to one worker under its fixed 2 GiB memory ceiling; startup or catch-up can still fail if wallet data needs more memory. Set a later height to skip older payouts and shorten the first scan. Only affects the first wallet creation; ignored once the wallet file exists. The Monero GUI shows it as **Wallet restore height** (see [Dashboard › Getting your view keys](dashboard.md#getting-your-view-keys)). |
 | `tari.wallet_address` | _required unless `tari.mode` is `off`_ | Your Tari (Minotari) payout address, in either the base58 or the emoji form (single or dual, embedded payment id supported). Both forms carry a built-in checksum, and it is verified — a single mistyped character fails it, which otherwise means merge-mine rewards silently lost. A checksum-valid address for a Tari testnet is rejected too: the stack mines mainnet. `setup`/`apply` reject both cases. |
@@ -394,7 +395,7 @@ the desired value is not presented as proof of what the still-running services u
 | `dashboard.data_dir` | `auto` | Where the dashboard's database lives. `auto` = `./data/dashboard`, unless the four other `*.data_dir` all point under one parent directory — then the dashboard joins them at `<that parent>/dashboard`. `upgrade`/`apply` moves the live database automatically only from the old in-install default. A confirmed change to an explicit path copies and verifies the database, including the payout-wallet alarm baseline, and leaves the old copy in place; a non-empty target refuses the change rather than guessing (see [Data directories](#data-directories)). |
 | `dashboard.check_for_updates` | `true` _(on)_ | The dashboard periodically asks GitHub whether a newer Pithead or RigForge release exists and shows a notify-only badge. These release checks always use Tor (`socks5h`) in every profile. The result is cached hourly and fails silently offline. Set to `false` to opt out of both. See [Privacy › Runtime egress](privacy.md#runtime-egress). |
 | `network.subnet` | `172.28.0.0/24` | The private Docker bridge the stack's containers run on. Change it only if install fails with `Pool overlaps with other one on this address space`, i.e. your host already uses `172.28.0.0/24` for another Docker network or interface. Must be a free `X.Y.Z.0/24` block (e.g. `"172.30.0.0/24"`); the services keep their fixed host octets (`.25`–`.31`) within it, so the structured addressing the dashboard and the worker SSRF guard rely on is preserved. |
-| `network.tor_egress_firewall` | `true` _(on)_ | Privacy-relevant, default on. Enforces the selected profile's routing at `up`/`apply`: direct clearnet exceptions are scoped to the local nodes and services the profile or explicit overrides select. Every other mining container remains blocked. On a DIY host `pithead-egress.service` restores the rules at boot, before Docker starts the containers. Needs root; removed at `down`. **The appliance rejects `false`** when you edit or apply it. An appliance whose stored config already holds `false` still boots: the render enforces the firewall, logs a warning naming the key, and `doctor` (console and dashboard diagnostics) warns until you remove the key. Only a DIY install keeps the switch: set `false` there to manage egress yourself, and `doctor` then reports that only Tor-routed commands are claimed and the container fence is off. See [Privacy › Profile-controlled initial sync](privacy.md#profile-controlled-initial-sync) and [Privacy › Enforced fail-closed](privacy.md#enforced-fail-closed-not-just-configured-270). |
+| `network.tor_egress_firewall` | `true` _(on)_ | Privacy-relevant, default on. Enforces the selected profile's routing at `up`/`apply`: direct clearnet exceptions are scoped to the local nodes and services the profile or explicit overrides select. Every other mining container remains blocked. On a DIY host `pithead-egress.service` restores the rules at boot, before Docker starts the containers. Needs root; removed at `down`. If the rules cannot be installed, `up` and `apply` stop before starting any container. **The appliance rejects `false`** when you edit or apply it. An appliance whose stored config already holds `false` still boots: the render enforces the firewall, logs a warning naming the key, and `doctor` (console and dashboard diagnostics) warns until you remove the key. Only a DIY install keeps the switch: set `false` there to manage egress yourself, and `doctor` then reports that only Tor-routed commands are claimed and the container fence is off. See [Privacy › Profile-controlled initial sync](privacy.md#profile-controlled-initial-sync) and [Privacy › Enforced fail-closed](privacy.md#enforced-fail-closed-not-just-configured-270). |
 
 ---
 
@@ -607,7 +608,7 @@ How it works and what to keep in mind:
   [`p2pool.stratum_password`](#configuration-reference) and `p2pool.stratum_bind`.
 - Exposing to the public internet is still discouraged. A password plus HTTPS is the right baseline,
   but for reaching the dashboard from outside the LAN, publish it as a Tor onion service (below)
-  rather than forwarding a port. Basic-auth has no rate-limiting or lockout on its own.
+  rather than forwarding a port.
 
 On DIY installs, accepting Caddy's current leaf certificate in the browser can warn again after
 an internal renewal (leaves last 12 hours by default). Trust this installation's root CA once
@@ -640,12 +641,16 @@ the page is served over HTTPS.
   the disk is writable again.
 - **Wrong passwords:** five failures from one address in a minute lock sign-in from that address
   for the rest of the minute. Each attempt appears in the access log shown in the Security panel.
-  Basic-auth requests are not rate-limited. On the onion address every visitor reaches the
+  Basic-auth requests count toward the same limit, so a script with a wrong password is locked
+  out for the rest of the minute too. On the onion address every visitor reaches the
   dashboard from the Tor container, so they share one failure count.
 - **Scripts and API clients** keep sending the username and password as HTTP basic auth, for
   example `curl -u admin:PASSWORD`. A basic-auth request for a page that asks for HTML
   (`Accept: text/html`, outside `/api/`) is sent to the sign-in page instead, which is what a
-  browser does. Local callers on `127.0.0.1:8000` are unaffected.
+  browser does. A local script uses the same address and login: the dashboard app on
+  `127.0.0.1:8000` refuses requests that do not come through Caddy. The secret Caddy adds is
+  readable through the read-only Docker API on host loopback port 12375, so a process on the host
+  that queries that API can still reach the app directly; see `SECURITY.md`.
 - **After an upgrade from 2.0.3** the password is unchanged. A browser that still holds the old
   basic-auth login is sent to the sign-in page on its next page load. Once it has a session
   cookie, the cookie decides and the old basic-auth login is ignored, so "Sign out" works.
@@ -707,9 +712,9 @@ A couple of things to know:
   and redirects to HTTPS. On a custom port that redirect is switched off (it would otherwise keep
   holding port 80, defeating the point). Your fronting proxy owns the http→https bounce.
 - **This does not remove Caddy or its login.** `dashboard.port` only moves the port. The dashboard
-  itself still binds `127.0.0.1:8000` with no authentication of its own — Caddy checks the
-  `dashboard.auth` login before a request reaches it — so keep Caddy in the path and set a password
-  before your proxy exposes it.
+  itself binds `127.0.0.1:8000` and refuses requests that do not carry Caddy's secret header, and
+  Caddy checks the `dashboard.auth` login before a request reaches it, so point your proxy at Caddy,
+  never at port 8000, and set a password before your proxy exposes it.
 
 ### Remote access over Tor (onion service)
 
@@ -870,6 +875,7 @@ To connect to an external Monero node instead of running one locally, set `moner
 - The remote node must be set up for P2Pool mining, with ZMQ publishing enabled (`zmq-pub`, port
   `18083` by default) and its RPC reachable by P2Pool. In practice that means a node you run and
   control; general-purpose public "open node" endpoints do not work, since they don't expose ZMQ.
+  Run Monero v0.18.5.5 or newer on it, as P2Pool v4.19 recommends; the bundled node already does.
 - It must also be on a private network. The Tor-only egress firewall
   (`network.tor_egress_firewall`, on by default) drops anything the bridged containers send outside
   `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `100.64.0.0/10` — so a LAN address works, a
@@ -889,7 +895,8 @@ To connect to an external Monero node instead of running one locally, set `moner
   dashboard's Node Health row says **Not read**, until you set the private IP address. Do that first:
   until then every other configuration change is refused. If such a node fails, `xmrig-proxy` stops only
   once P2Pool's last ZMQ message is older than `P2POOL_ZMQ_STALE_SEC` (10 minutes) and the 90-second
-  wait has passed; with a private address it stops after those 90 seconds.
+  wait has passed; with a private address it stops after those 90 seconds. Telegram sends its **Node down**
+  alert, naming the cause and the fix, when `xmrig-proxy` stops.
 - Give each `monero.backup_nodes` endpoint a private IP address too. A name or a public address is
   accepted with a warning: P2Pool uses that backup, but the dashboard cannot read it and does not count
   it as working. With `network.tor_egress_firewall: true`, its resolved addresses must be in the
@@ -946,7 +953,7 @@ To merge-mine against a Tari base node running elsewhere instead of the bundled 
   (payout confirmation is unsupported in remote mode — see below).
 - `tari.remote.host` is required; `grpc_port` defaults to `18142`, the base node's standard gRPC
   port.
-- The remote node must run Tari 6.0.1-pre.0 or newer. The bundled P2Pool (4.18.1) cannot
+- The remote node must run Tari 6.0.1-pre.0 or newer. The bundled P2Pool (4.19) cannot
   merge-mine against a node older than 6.0.0, older nodes fork off mainnet at block 350,000, and a
   6.0.0 node rejects canonical block 350,008 and stays on a dead fork.
 - The remote node must rebind its gRPC listener off the stock `grpc_address` (`127.0.0.1`), so it

@@ -232,9 +232,9 @@ jobs:
       - name: Run stratum port preflight contract
         if: matrix.shard == 'recovery-contracts'
         run: python3 tests/stack/standalone/test_stratum_port.py
-      - name: Run Quadlet image provenance contract
+      - name: Run Quadlet image provenance and systemd removal contracts
         if: matrix.shard == 'recovery-contracts'
-        run: python3 tests/stack/standalone/test_quadlet_provenance.py
+        run: python3 tests/stack/standalone/test_quadlet_provenance.py && python3 tests/stack/standalone/test_systemd_removal.py
       - name: Test-inventory drift check
         if: matrix.shard == 'recovery-contracts'
         run: bash tests/inventory.sh > /dev/null

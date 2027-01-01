@@ -112,7 +112,7 @@ class SourceFetchTest(unittest.TestCase):
             for line in dockerfile.splitlines()
             if line.startswith("RUN ") and f"https://github.com/{upstream}" in line
         )
-        command = command.split("    && go -C", 1)[0]
+        command = command.split("    && go -C", 1)[0].split("    && { [ -z", 1)[0]
         command = command.replace(f"https://github.com/{upstream}", self.url)
         command = command.replace(f"/src/{tool}", str(self.destination))
         command = command.replace(

@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import hmac
 import ipaddress
 import logging
 import sqlite3
@@ -7,8 +8,10 @@ import time
 from pathlib import Path
 
 import aiohttp
-from aiohttp import web
+from aiohttp import hdrs, web
 
+from mining_dashboard.config import config
+from mining_dashboard.helper.client_address import limiter_key
 from mining_dashboard.service import auth_sessions
 
 logger = logging.getLogger("WebAuth")
@@ -24,6 +27,10 @@ MAX_TRACKED_CLIENTS = 1024
 MAX_CONCURRENT_VERIFY = 4
 MAX_LOGIN_BYTES = 4096
 MAX_FIELD_CHARS = 256
+CHALLENGE = {"WWW-Authenticate": 'Basic realm="restricted"', "Cache-Control": "no-store"}
+FRONT_HEADER = "X-Pithead-Proxy-Secret"
+HEALTH_PATH = "/api/health"
+APP_HOSTS = frozenset({"127.0.0.1:8000", "localhost:8000"})
 
 
 class Attempts:
@@ -59,10 +66,10 @@ def client_key(request):
     forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
     if trusted_proxy(request) and forwarded:
         try:
-            return str(ipaddress.ip_address(forwarded))
+            return limiter_key(str(ipaddress.ip_address(forwarded)))
         except ValueError:
             pass
-    return request.remote or "unknown"
+    return limiter_key(request.remote)
 
 
 def secure(request):
@@ -129,6 +136,54 @@ async def verify_password(request, username, password):
     raise aiohttp.ClientError("unexpected verifier status")
 
 
+async def _verify_counted(request, key, credentials) -> bool:
+    attempts = request.app["auth"]["attempts"]
+    wait = attempts.retry_after(key)
+    if wait or request.app["auth"]["busy"] >= MAX_CONCURRENT_VERIFY:
+        raise web.HTTPTooManyRequests(
+            text="Too many sign-in attempts. Try again shortly.",
+            headers={"Retry-After": str(wait or FAILURE_WINDOW)},
+        )
+    ok = False
+    if credentials is not None:
+        request.app["auth"]["busy"] += 1
+        try:
+            ok = await verify_password(request, *credentials)
+        except (aiohttp.ClientError, TimeoutError):
+            logger.warning("Sign-in verifier unreachable")
+            raise web.HTTPServiceUnavailable(text="Sign-in is temporarily unavailable.") from None
+        finally:
+            request.app["auth"]["busy"] -= 1
+    if not ok:
+        attempts.failed(key)
+    return ok
+
+
+def _basic_credentials(request) -> tuple[str, str] | None:
+    scheme, _, value = request.headers.get("Authorization", "").partition(" ")
+    if scheme.lower() != "basic":
+        return None
+    try:
+        raw = base64.b64decode(value.strip(), validate=True).decode()
+    except (ValueError, UnicodeDecodeError):
+        return None
+    username, sep, password = raw.partition(":")
+    if not sep or len(username) > MAX_FIELD_CHARS or len(password) > MAX_FIELD_CHARS:
+        return None
+    return username, password
+
+
+async def basic(request) -> web.Response:
+    key = client_key(request)
+    credentials = _basic_credentials(request)
+    if not await _verify_counted(request, key, credentials):
+        logger.warning("Failed dashboard basic-auth sign-in from %s", key)
+        raise web.HTTPUnauthorized(text="Authentication required.", headers=CHALLENGE)
+    return web.Response(
+        status=204, headers={"X-Auth-User": credentials[0], "Cache-Control": "no-store"}
+    )
+
+
 async def login(request):
     epoch = request.headers.get(EPOCH_HEADER, "")
     if not epoch:
@@ -147,23 +202,8 @@ async def login(request):
     if len(username) > MAX_FIELD_CHARS or len(password) > MAX_FIELD_CHARS or ":" in username:
         return web.json_response({"error": "Invalid username or password."}, status=401)
 
-    attempts, key = request.app["auth"]["attempts"], client_key(request)
-    wait = attempts.retry_after(key)
-    if wait or request.app["auth"]["busy"] >= MAX_CONCURRENT_VERIFY:
-        raise web.HTTPTooManyRequests(
-            text="Too many sign-in attempts. Try again shortly.",
-            headers={"Retry-After": str(wait or FAILURE_WINDOW)},
-        )
-    request.app["auth"]["busy"] += 1
-    try:
-        ok = await verify_password(request, username, password)
-    except (aiohttp.ClientError, TimeoutError):
-        logger.warning("Sign-in verifier unreachable")
-        raise web.HTTPServiceUnavailable(text="Sign-in is temporarily unavailable.") from None
-    finally:
-        request.app["auth"]["busy"] -= 1
-    if not ok:
-        attempts.failed(key)
+    key = client_key(request)
+    if not await _verify_counted(request, key, (username, password)):
         logger.warning("Failed dashboard sign-in from %s", key)
         return web.json_response({"error": "Invalid username or password."}, status=401)
 
@@ -220,6 +260,25 @@ async def check(request):
     return web.Response(status=204, headers=headers)
 
 
+async def health(request):
+    return web.Response(text="ok")
+
+
+def from_front(request) -> bool:
+    secret = config.DASHBOARD_PROXY_SECRET.encode()
+    sent = request.headers.get(FRONT_HEADER, "").encode(errors="replace")
+    return bool(secret) and hmac.compare_digest(sent, secret)
+
+
+@web.middleware
+async def front_middleware(request, handler):
+    if request.headers.get(hdrs.HOST) not in APP_HOSTS or (
+        request.path != HEALTH_PATH and not from_front(request)
+    ):
+        raise web.HTTPForbidden(text="This port answers only the dashboard's web front.")
+    return await handler(request)
+
+
 @web.middleware
 async def refresh_middleware(request, handler):
     response = await handler(request)
@@ -243,5 +302,10 @@ def setup(app):
             web.post("/api/auth/login", login),
             web.post("/api/auth/logout", logout),
             web.get("/api/auth/check", check),
+            web.get("/api/auth/basic", basic),
+            web.get(HEALTH_PATH, health),
         ]
     )
+
+
+MIDDLEWARES = (front_middleware, refresh_middleware)

@@ -144,7 +144,7 @@ record_manifest() {
 # globals RESOLVED / SKIP_REASON.
 
 run_scenario() {
-    local name="$1" overrides="$2" sync_dir="" stratum_rearmed=0
+    local name="$1" overrides="$2" sync_dir=""
     # shellcheck disable=SC2034  # shared through the assembled runner scope
     IT_CURRENT_SCENARIO="$name"
     echo ""
@@ -179,7 +179,6 @@ run_scenario() {
                 it_fail "authenticated scenario has a reserved miner credential transport" "use the e2e controller with its runner-owned recovery hold; no configuration was changed"
                 return 0
             fi
-            stratum_rearmed=1
         fi
     fi
     push_config "$config"
@@ -228,15 +227,10 @@ run_scenario() {
         fi
     fi
 
-    if [ "$stratum_rearmed" = 1 ]; then
-        wait_borrow_rearm scenario-stratum || exit 1
-    fi
-
     wait_status_ok 240 || true
     wait_monero_synced 120 || true
+    reconcile_rig_stratum "$expected_config"
     [ "$SKIP_MINING_ASSERTS" = "1" ] || wait_miner_running 180 || true
-    # p2pool infers its sidechain from connected peers, so after a pool switch it reads "Unknown"
-    # until peers on the new chain connect — wait for the dashboard to classify it (issue #54).
     local _pool
     _pool="$(jq_get "$config" '.p2pool.pool')"
     _pool="${_pool:-mini}"
@@ -280,16 +274,39 @@ run_scenario() {
             it_fail "Privacy inbound/outbound onion peering and direct/non-Tor bridge refusal" "see profile-peering.log"
         fi
     fi
-    if [ "$stratum_rearmed" = 1 ]; then
-        wait_borrow_rearm restore-stratum || exit 1
-    fi
     [ "$IT_FAIL" -gt "$fails_before" ] && capture_artifacts "$name" "$OUT_DIR"
     restore_firewall_after_clearnet "$name" "$config"
     return 0
 }
 
-# A chosen chain's clearnet flag reaches its daemon even with the firewall on (#2678).
-clearnet_flag_effective() { # <config> <chain: monero|tari> -> true|false
+reconcile_rig_stratum() {
+    [ "$SKIP_MINING_ASSERTS" != "1" ] && [ -n "${RIG_NAME:-}" ] && [ "${CI_RIG_RECOVERY_HOLD:-0}" = 1 ] || return 0
+    if printf '%s' "$1" | jq -e '.p2pool.stratum_password | strings | length > 0' >/dev/null 2>&1; then
+        RIG_STRATUM_ROTATED=1
+        wait_borrow_rearm rotate-stratum
+    elif [ "${RIG_STRATUM_ROTATED:-0}" = 1 ]; then
+        wait_borrow_rearm restore-stratum && RIG_STRATUM_ROTATED=0
+    fi
+}
+
+finish_scenario_stratum() {
+    [ "${RIG_STRATUM_ROTATED:-0}" = 1 ] || return 0
+    local log="$OUT_DIR/scenario-baseline.apply.log" reason=""
+    it_step "re-applying the baseline config so later phases start with a matching proxy and miner (#4371)…"
+    if ! push_config "$BASELINE_CONFIG"; then
+        reason="could not write the baseline config.json; nothing was applied"
+    elif ! pithead apply -y >"$log" 2>&1; then
+        reason="see $log"
+    elif ! wait_status_ok 240; then
+        reason="pithead status did not return to OK within 240s"
+    fi
+    [ -z "$reason" ] || it_fail "baseline re-applied after the scenarios" "$reason"
+    wait_borrow_rearm restore-stratum || return 1
+    RIG_STRATUM_ROTATED=0
+    [ -z "$reason" ] && reconcile_rig_stratum "$BASELINE_CONFIG"
+}
+
+clearnet_flag_effective() {
     [ "$(jq_get "$1" ".$2.clearnet_initial_sync")" = "true" ] && echo true || echo false
 }
 

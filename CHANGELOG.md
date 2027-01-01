@@ -18,6 +18,29 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 - Appliance reboot and clean power-off in the lean UI preview's Advanced > Maintenance section,
   with typed confirmation and host-side cooldowns (#2384).
 - Opt-in payout confirmation through a remote Monero node: `monero.view_key` with `monero.mode: remote` starts the view-only wallet against the configured node. The Privacy profile scans only through Tor, which cannot reach the private address that `monero.remote.host` needs, so `apply` refuses the combination there. Earnings names the reason when tracking is incomplete. Tari stays local-node only (#2866).
+- An on-box egress watchdog: every egress check compares the host audit table's `would_drop` counter with the previous check and records `clean`, `allowlisted`, `operator-choice`, `leaking` or `not-observed` in `egress-status.json`, with the rise and the time it was first seen. The host audit table counts the flows the egress map lists for the host and the clearnet paths the operator chose apart, so only traffic outside both reads `leaking`. `doctor` and `./pithead egress-status` show it, and a rise sends one `clearnet_exposed` alert, cleared once the counter stops rising for a check interval (#4385).
+
+### Changed
+
+- Bump the Tari node and wallet to v6.3.0-mainnet, digest-pinned, and move the vendored gRPC schema
+  to the v6.3.0 tag (`c0055e8`). The wallet now shuts down on SIGTERM, and its stop timeout rises
+  from 10 to 60 seconds (#2919, tari#8063); a wallet that does not exit makes a stop, restart,
+  upgrade or apply wait that long. Upstream removed the template-registration and
+  validator-eviction-proof RPCs, which no dashboard caller uses. The v6.3.0 payout wallet migrates
+  its database on first start, one way: it can mark previously imported outputs invalid, and an
+  older wallet cannot read the result. When a Docker upgrade fails and goes back to the previous
+  release by itself, it now leaves the wallet stopped, also after a repeated failure, and names both ways on: finish the upgrade, or
+  clear the wallet volume and rescan from `tari.payout_scan_birthday`. Mining and payouts go on
+  meanwhile. Any other way back to an earlier Pithead version (an appliance slot fallback, or
+  starting the kept previous directory by hand) needs that rescan too.
+  The release that carries this pin must declare a data migration (`PITHEAD_DATA_MIGRATION=true`) in
+  its appliance bundle.
+- The appliance's Docker Compose moves to v5.8.1, still with containerd v2.4.4, and its Cosign to v3.1.7.
+- The Monero, P2Pool and xmrig-proxy images are rebuilt on the current Ubuntu 24.04 base with the fixed `dpkg` and `perl` packages, and the dashboard and appliance images on their current bases (#5068).
+- P2Pool moves from v4.18.1 to v4.19. It fixes a possible deadlock while merge mining Tari and another one after a
+  failed block template update. Its log now warns when a miner that connects to it directly is not ready for Monero's
+  next network upgrade; rigs behind the shipped xmrig-proxy are not checked.
+- xmrig-proxy moves from 6.26.0 to 6.27.0.
 
 ### Fixed
 
@@ -25,11 +48,28 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   routine health-check events no longer fill it (#4884); the egress check no longer calls `sudo`
   when it already runs as root (#4886); and the miner-recovery guard re-reads the proxy through
   `podman exec` about every two minutes, not every 30 seconds, while the miner is connected (#4885).
+- Stopping the Tari payout wallet no longer has to end in SIGKILL: its container drops every
+  capability and lacked `KILL`, so its init could not pass the stop signal to the wallet. Compose
+  and the Quadlet unit now keep it (#2919).
+- On an appliance with the log-only host egress audit table not loaded, `pithead doctor` now says to
+  restart the machine, and `./pithead up` loads the table from the egress map in the image when the
+  install directory has none (#4955).
+- Tor's `torrc` now sets `AvoidDiskWrites 1`, which tells Tor to write its state file less often. A saturated circuit history that Tor repairs while it runs reaches the file within an hour instead of at once, so `tor-recover` and `doctor` can read the older state until then (#4445).
 - The Monero payout view key no longer reaches `wallet-rpc` as an environment value: it is delivered as an owner-only file mounted read-only, like the Tari view key, so `docker inspect`, `podman inspect` and `systemctl show` no longer print it (#4198).
+- On a DIY Docker host, the boot unit's host egress audit line lost its quotes under systemd, so the audit table was missing after a reboot until the next `./pithead up` (#4385).
 - The support bundle and the dashboard's service logs now also hide what follows `NAME=` when the name ends in an upper-case credential word, as in `MINOTARI_WALLET_VIEW_PRIVATE_KEY=…` or `MONERO_RPC_PASSWORD=…` (#4888).
 - The appliance no longer stays down when the rebuild of a damaged container image store is interrupted: the store is moved aside before it is deleted, and a store that is missing layer directories is rebuilt too (#5026).
 - Tor auto-heal now works on **No login** appliances through a host-restricted healing channel. General dashboard control remains disabled, and state recovery retains its evidence, onion-identity, lock and six-hour cooldown checks (#3166).
 - XvB sync regression tests now check real stored stats, reward estimates and raffle wins. Failed fetches and unparseable round aggregates must retain the last good readings and freshness timestamps; a local failure-count update remains allowed (#3056).
+
+### Security
+
+- The apply preview and the console change list no longer print the old or new value of the proxy control
+  token, the Tari explorer URL, or a key that has no description of its own and is named for a token,
+  password, secret, auth, key, credential or cookie; they report that it changed. The worker API auth mode
+  is printed only when both values are known modes. The dashboard's review dialog and the USB-stick
+  configuration screen no longer show the Tari explorer URL or the worker API auth value, and the USB-stick
+  screen no longer shows a per-rig `api_token` (#4848).
 
 ## [2.0.5] - 2027-01-04
 

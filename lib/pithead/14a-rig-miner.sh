@@ -5,7 +5,7 @@ _rig_mint_hex_key() {
         val=$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
         [[ "$val" =~ ^[0-9a-f]{32}$ ]] || return 1
         tmp=$(mktemp "$PWD/.rig.json.XXXXXXXXXX") || return 1
-        if ! { (umask 077 && jq --arg k "$key" --arg v "$val" '. + {($k): $v}' "$PWD/rig.json" >"$tmp" 2>/dev/null) &&
+        if ! { (umask 077 && JQ_V="$val" jq --arg k "$key" '. + {($k): env.JQ_V}' "$PWD/rig.json" >"$tmp" 2>/dev/null) &&
             chmod 600 "$tmp" && mv -f "$tmp" "$PWD/rig.json"; }; then
             rm -f "$tmp"
             return 1
@@ -29,7 +29,7 @@ rig_coordinator_ip() {
 }
 
 render_rig_miner_config() {
-    local dir tok allow keep
+    local dir tok allow keep tmp
     dir=$(rigforge_dir)
     if [ ! -d "$dir" ]; then
         warn "This machine is a rig, but there is no RigForge tree at $dir — this image does not carry the miner."
@@ -46,11 +46,15 @@ render_rig_miner_config() {
     allow=$(rig_coordinator_ip)
     [ -n "$allow" ] || warn "The rig's control API stays off: the pool host does not resolve to an IPv4 address to pin it to. The read-only feed still serves, token required."
     keep=$(jq -sc 'if length == 1 and (.[0] | type == "object") then .[0] | with_entries(select(.key | IN("DONATION", "autotune", "watchdog", "watchdog_interval_min", "max_temp_c"))) else {} end' "$dir/config.json" 2>/dev/null) || keep='{}'
-    jq --argjson keep "$keep" --arg tok "$tok" --arg allow "$allow" '$keep + {pools: [({url: .pool, user: (.worker // "")}
+    tmp=$(mktemp "$dir/config.json.XXXXXX") || return 1
+    JQ_TOK="$tok" jq --argjson keep "$keep" --arg allow "$allow" '$keep + {pools: [({url: .pool, user: (.worker // "")}
         + (if (.stratum_password // "") == "" then {} else {pass: .stratum_password} end))],
-        ACCESS_TOKEN: $tok, api: "enabled", rig_id: .rig_id}
+        ACCESS_TOKEN: env.JQ_TOK, api: "enabled", rig_id: .rig_id}
         + (if $allow == "" then {} else {control: "enabled", api_allow_from: $allow} end)' \
-        "$PWD/rig.json" >"$dir/config.json" 2>/dev/null || return 1
+        "$PWD/rig.json" >"$tmp" 2>/dev/null && mv -fT -- "$tmp" "$dir/config.json" || {
+        rm -f "$tmp"
+        return 1
+    }
     chmod 600 "$dir/config.json" 2>/dev/null || true
 }
 

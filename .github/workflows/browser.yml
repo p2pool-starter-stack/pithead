@@ -2,9 +2,8 @@ name: Browser regressions
 
 on:
   push:
-    branches-ignore: [main]
+    branches: [develop, "release/[0-9a-f]+"]
   pull_request:
-    branches: [develop, develop-v2.1.0]
 
 permissions:
   contents: read
@@ -19,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
       options: --ipc=host
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -71,6 +70,7 @@ jobs:
         timeout-minutes: 2
         with:
           node-version: "20"
+          package-manager-cache: false
       - name: Install locked Chrome test dependencies
         timeout-minutes: 2
         run: npm ci --prefix dashboard/tests/browser --ignore-scripts

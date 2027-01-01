@@ -198,7 +198,7 @@ assert_eq "quadlet local docker-control Environment matches compose's (#4769)" \
 assert_eq "quadlet payout docker-control Environment matches compose's (#4769)" \
     "$(sed -n 's/^Environment=//p' "$QPAY/docker-control.container" | tr ' ' '\n' | sort | tr '\n' ' ')" "$compose_control_env"
 assert_eq "#2657: tari-wallet runs under podman's init (RunInit)" "$(grep -c '^RunInit=true$' "$QPAY/tari-wallet.container")" "1"
-assert_eq "#2899: tari-wallet has the same 10 s container stop timeout as Compose" "$(awk '/^\[Container\]$/{in_container=1;next} /^\[/{in_container=0} in_container && /^StopTimeout=10$/{n++} END{print n+0}' "$QPAY/tari-wallet.container")" "1"
+assert_eq "#2919: tari-wallet has the same 60 s container stop timeout as Compose" "$(awk '/^\[Container\]$/{in_container=1;next} /^\[/{in_container=0} in_container && /^StopTimeout=60$/{n++} END{print n+0}' "$QPAY/tari-wallet.container")" "1"
 sed -e 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=payout_confirm/' -e 's/^TOR_COMPOSE_PROFILES=.*/TOR_COMPOSE_PROFILES=/' \
     -e 's/^MONERO_NODE_HOST=.*/MONERO_NODE_HOST=192.0.2.10/' -e 's/^MONERO_RPC_PORT=.*/MONERO_RPC_PORT=28081/' \
     "$ROOT/os/quadlet/payout/fixture.env" >"$SANDBOX/remote-payout.env"
@@ -215,18 +215,20 @@ assert_contains "#2866: the remote wallet unit scans the configured node through
 assert_contains "#2866: the local wallet unit keeps its bundled node endpoint" \
     "$(sed -n 's/^Environment=//p' "$QPAY/wallet-rpc.container")" 'MONERO_NODE_HOST=172.28.0.26 MONERO_RPC_PORT=18081'
 assert_eq "payout profiles keep Tor's quadlet unchanged (#2859)" "$(diff -u "$QLOCAL/tor.container" "$QPAY/tor.container" 2>&1)" ""
-# The appliance must run the Tari the compose stack runs: #2604 moved compose to v6.0.1-pre.0 and
-# the quadlet pins stayed on 6.0.0 with an amd64-only wallet digest (#2624). Read each compose
-# service's image off the file itself and compare it with the rendered unit's Image=.
 compose_tari=$(for svc in tari tari-wallet; do
     awk -v s="  $svc:" '$0==s{f=1;next} f&&/^  [a-z]/{f=0} f&&/^    image:/{print $2;exit}' "$ROOT/docker-compose.yml"
 done)
 assert_eq "compose parse finds both Tari images (control)" "$(grep -c '^ghcr.io/tari-project/minotari_' <<<"$compose_tari")" "2"
 assert_eq "quadlet Tari node and wallet images match compose (#2624)" \
     "$(sed -n 's/^Image=//p' "$QPAY/tari.container" "$QPAY/tari-wallet.container")" "$compose_tari"
-assert_eq "tari-wallet quadlet can repair and drop uid (#2454)" "$(grep -Ec '^(User=0:0|AddCapability=CHOWN DAC_OVERRIDE SETUID SETGID)$' "$QPAY/tari-wallet.container")" "2"
+assert_eq "tari-wallet quadlet can repair and drop uid (#2454)" "$(grep -Ec '^(User=0:0|AddCapability=CHOWN DAC_OVERRIDE SETUID SETGID KILL)$' "$QPAY/tari-wallet.container")" "2"
 assert_contains "tari-wallet healthcheck probes gRPC (#2498)" "$(cat "$QPAY/tari-wallet.container")" "HealthCmd=/wallet-config/wallet-healthcheck.sh"
 assert_eq "local render emits no wallet units" "$(find "$QLOCAL" -name 'wallet-rpc.container' -o -name 'tari-wallet.container' | wc -l | tr -d ' ')" "0"
+compose_control_env=$(awk '/^  docker-control:/{f=1;next} f&&/^  [a-z]/{f=0} f' "$ROOT/docker-compose.yml" | sed -nE 's/^ +- ([A-Z_]+=[^ ]*)$/\1/p' | paste -sd ' ' -)
+assert_eq "compose parse finds the docker-control switches (control)" "$(grep -oE 'POST=1|ALLOW_START=1|ALLOW_STOP=1' <<<"$compose_control_env" | wc -l | tr -d ' ')" "3"
+assert_eq "quadlet docker-control carries exactly the compose switches in all three renders" \
+    "$(sed -n 's/^Environment=//p' "$QOUT/docker-control.container" "$QLOCAL/docker-control.container" "$QPAY/docker-control.container")" \
+    "$(printf '%s\n' "$compose_control_env" "$compose_control_env" "$compose_control_env")"
 
 QBUMP="$SANDBOX/quadlet-compose-bump-out"
 sed -E 's|^    image: caddy:[^ ]+$|    image: caddy:9.9.9@sha256:0000000000000000000000000000000000000000000000000000000000000000|' \

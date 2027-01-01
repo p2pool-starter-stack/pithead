@@ -331,6 +331,7 @@ class StratumSuiteTest(unittest.TestCase):
         for binary in (None, "shipped-xmrig"):
             with (
                 self.subTest(binary=binary),
+                patch.dict(os.environ, {"DASHBOARD_PROXY_SECRET": "fixture-proxy-secret"}),
                 patch.object(PROBE, "build_opener") as opener,
                 patch.object(PROBE, "login", return_value="accepted") as login,
                 patch.object(PROBE, "wait_counter"),
@@ -341,6 +342,10 @@ class StratumSuiteTest(unittest.TestCase):
             ):
                 opener.return_value.open.return_value = response
                 PROBE.stratum_controls(binary)
+                request = opener.return_value.open.call_args.args[0]
+                self.assertEqual(
+                    request.get_header("X-pithead-proxy-secret"), "fixture-proxy-secret"
+                )
                 if binary:
                     self.assertEqual(miner.call_count, 5)
                     self.assertEqual(raw.call_count, 1)

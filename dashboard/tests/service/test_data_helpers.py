@@ -92,13 +92,12 @@ class TestProxyWorkerParsers:
     """The per-shape row parsers used by _normalize_proxy_workers (Issue #39)."""
 
     def test_parse_list_row_named_fields(self):
-        # idx2=connections, idx3/4/5=accepted/rejected/invalid, idx7=last share ms, and the five
-        # native hashrate windows at idx8..12 = 1m/10m/1h/12h/24h kH/s (the 1h/12h/24h ones are #168).
         row = ["rig", "10.0.0.1", 1, 0, 0, 0, 0, 0, 1.0, 2.0, 3.0, 4.0, 5.0]
         w = _parse_proxy_list_worker(row)
         assert w == {
             "name": "rig",
             "ip": "10.0.0.1",
+            "connections": 1,
             "status": "online",
             "h10": 1000,
             "h60": 1000,

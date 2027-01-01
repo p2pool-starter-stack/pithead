@@ -236,20 +236,17 @@ wizard_ask_stratum_password() {
     fi
 }
 
-# Assembles config.json from the globals wizard_ask_core/wizard_ask_shape set, and writes it.
 wizard_write_config() {
     local cfg
-    cfg=$(jq -n \
+    cfg=$(JQ_MP="$IN_MONERO_PASS" JQ_SP="${WIZ_STRATUM_PASSWORD:-}" jq -n \
         --argjson defaults "$(new_install_defaults)" \
         --arg mode "$MONERO_MODE_WIZ" \
         --arg mwallet "$IN_MONERO_WALLET" \
         --arg mu "$IN_MONERO_USER" \
-        --arg mp "$IN_MONERO_PASS" \
         --arg tmode "$TARI_MODE_WIZ" \
-        --arg stratum_password "${WIZ_STRATUM_PASSWORD:-}" \
-        '$defaults * {monero: {mode: $mode, wallet_address: $mwallet, node_username: $mu, node_password: $mp},
+        '$defaults * {monero: {mode: $mode, wallet_address: $mwallet, node_username: $mu, node_password: env.JQ_MP},
           tari: {mode: $tmode},
-          p2pool: {stratum_password: $stratum_password},
+          p2pool: {stratum_password: env.JQ_SP},
           dashboard: {secure: true}}')
 
     if [ "$TARI_MODE_WIZ" != "off" ]; then
@@ -267,7 +264,7 @@ wizard_write_config() {
     fi
 
     if [ -n "$IN_DASH_PASS" ]; then
-        cfg=$(jq --arg u "$IN_DASH_USER" --arg p "$IN_DASH_PASS" '.dashboard.auth = {username: $u, password: $p}' <<<"$cfg")
+        cfg=$(JQ_DP="$IN_DASH_PASS" jq --arg u "$IN_DASH_USER" '.dashboard.auth = {username: $u, password: env.JQ_DP}' <<<"$cfg")
     fi
 
     cfg=$(jq --argjson fast "$CLEARNET_SYNC" \
@@ -281,7 +278,7 @@ wizard_write_config() {
     fi
 
     if [ -n "$TELEGRAM_BOT_TOKEN" ]; then
-        cfg=$(jq --arg t "$TELEGRAM_BOT_TOKEN" --arg c "$TELEGRAM_CHAT_ID" '.telegram = {bot_token: $t, chat_id: $c}' <<<"$cfg")
+        cfg=$(JQ_TT="$TELEGRAM_BOT_TOKEN" jq --arg c "$TELEGRAM_CHAT_ID" '.telegram = {bot_token: env.JQ_TT, chat_id: $c}' <<<"$cfg")
     fi
 
     cfg=$(jq --argjson enabled "${LOCAL_MINER:-$(default_of local_miner.enabled)}" \

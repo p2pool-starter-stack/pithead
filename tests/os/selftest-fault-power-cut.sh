@@ -16,6 +16,10 @@ fail() {
 }
 VM=fixture
 backend_rc=0
+timeout() {
+    shift
+    "$@"
+}
 virsh() {
     printf '%s\n' "$*" >>"$scratch/calls"
     printf 'backend output\n'

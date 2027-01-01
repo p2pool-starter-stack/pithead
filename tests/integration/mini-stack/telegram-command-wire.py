@@ -1,4 +1,5 @@
 import json
+import os
 import time
 from urllib.parse import parse_qs, urlsplit
 
@@ -9,7 +10,12 @@ STATE = "http://127.0.0.1:8000/api/state"
 
 
 def request(url, payload=None):
-    response = requests.request("GET" if payload is None else "POST", url, json=payload, timeout=5)
+    headers = (
+        {"X-Pithead-Proxy-Secret": os.environ["DASHBOARD_PROXY_SECRET"]} if url == STATE else None
+    )
+    response = requests.request(
+        "GET" if payload is None else "POST", url, json=payload, headers=headers, timeout=5
+    )
     response.raise_for_status()
     return response.json()
 

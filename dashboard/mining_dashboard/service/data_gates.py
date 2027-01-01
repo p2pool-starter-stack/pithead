@@ -94,7 +94,7 @@ class DataGateMixin:
         from mining_dashboard.collector import pools
 
         health = monero_sync.get("health") or {}
-        self.container_snapshot = await _runtime().get_container_health()
+        self.container_snapshot = await _runtime().get_cached_container_health()
         primary = monero_triggers(health, monero_sync)
         triggers = primary | container_triggers(self.container_snapshot)
         if self.monero_on_backup:
