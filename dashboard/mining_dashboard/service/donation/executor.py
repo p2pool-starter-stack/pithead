@@ -10,6 +10,8 @@ from mining_dashboard.service.xvb.pplns_window import pplns_window_terms
 
 logger = logging.getLogger("AlgoService")
 
+TICK_SEC = 30
+
 
 def donation_route(destination, tor_enabled):
     if destination.get("kind") == "onion":
@@ -50,6 +52,22 @@ async def _fallback(algo, clock, decision, reason):
     return False
 
 
+async def _abandon(algo, clock, mode, reason):
+    logger.warning("donation: %s; cycle abandoned, debt kept", reason)
+    await _history(algo, clock(), 0.0, mode, False)
+    await asyncio.sleep(TICK_SEC)
+    return True
+
+
+async def _run_slice(algo, duration_sec):
+    elapsed = 0.0
+    while elapsed < duration_sec and not _workers_rejected(algo):
+        tick = min(TICK_SEC, duration_sec - elapsed)
+        await asyncio.sleep(tick)
+        elapsed += tick
+    return elapsed
+
+
 async def run_donation_cycle(
     algo,
     *,
@@ -81,7 +99,7 @@ async def run_donation_cycle(
     debt_ms = int(round(record["debt_seconds"] * 1000))
     percent = float(config.DONATION_PERCENT)
     try:
-        segments, new_debt_ms = plan_cycle(xvb_ms, debt_ms, percent, float(max_fraction))
+        segments, _ = plan_cycle(xvb_ms, debt_ms, percent, float(max_fraction))
     except ValueError as exc:
         return await _fallback(algo, clock, decision, f"planner refused cycle ({exc})")
     project_ms = dict(segments).get("project", 0)
@@ -103,14 +121,16 @@ async def run_donation_cycle(
         duration_sec = ms / 1000
         if name == "xvb":
             seen_xvb = True
-            await algo.switch_miners(
+            if not await algo.switch_miners(
                 "XVB", state_label="XVB" if len(segments) == 1 else "XVB (Split)"
-            )
+            ):
+                return await _abandon(algo, clock, "XVB", "switch to the XvB pool failed")
             await asyncio.sleep(duration_sec)
         elif name == "p2pool":
-            await algo.switch_miners(
+            if not await algo.switch_miners(
                 "P2POOL", state_label="P2POOL" if len(segments) == 1 else "P2POOL (Split)"
-            )
+            ):
+                return await _abandon(algo, clock, "P2POOL", "switch to the P2Pool pool failed")
             completed = await algo._smart_sleep(
                 duration_sec, held_decision="SPLIT" if seen_xvb else "P2POOL"
             )
@@ -118,17 +138,18 @@ async def run_donation_cycle(
                 break
         else:
             if not await algo.switch_miners("PROJECT", state_label="PROJECT"):
-                logger.warning("donation: switch to the project pool failed; debt kept")
-                await _history(algo, clock(), 0.0, "PROJECT", False)
-                return True
+                return await _abandon(algo, clock, "PROJECT", "switch to the project pool failed")
             record["status"] = "donating"
             record["slice_ends_at"] = float(clock()) + duration_sec
             record["last_slice_ts"] = float(clock())
             await _save(algo, record)
             logger.info("donation: slice start for %.0fs route=%s", duration_sec, route)
-            await asyncio.sleep(duration_sec)
+            delivered_sec = await _run_slice(algo, duration_sec)
             slice_ran = True
-            logger.info("donation: slice end after %.0fs", duration_sec)
+            project_ms = round(delivered_sec * 1000)
+            if delivered_sec < duration_sec:
+                logger.info("donation: workers rejected; slice cut short")
+            logger.info("donation: slice end after %.0fs", delivered_sec)
             record["slice_ends_at"] = None
             await _save(algo, record)
     if not slice_ran and _workers_rejected(algo):
@@ -136,6 +157,7 @@ async def run_donation_cycle(
         return True
     if completed:
         accrued_ms = debt_ms + percent / 100 * config.XVB_TIME_ALGO_MS
+        new_debt_ms = min(MAX_DEBT_CYCLES * config.XVB_TIME_ALGO_MS, accrued_ms - project_ms)
     else:
         elapsed_sec = clock() - started
         accrued_ms = debt_ms + percent / 100 * elapsed_sec * 1000

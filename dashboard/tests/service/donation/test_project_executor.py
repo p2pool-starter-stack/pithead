@@ -1,7 +1,7 @@
 import asyncio
 import json
 import logging
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -24,7 +24,7 @@ class TestExecutor:
         sleeps = AsyncMock()
         with patch.object(asyncio, "sleep", sleeps):
             assert await run_cycle(algo) is True
-        assert [c.args[0] for c in sleeps.await_args_list] == [120.0, 60.0]
+        assert [c.args[0] for c in sleeps.await_args_list] == [120.0, 30, 30]
         algo._smart_sleep.assert_awaited_once_with(420.0, held_decision="SPLIT")
         modes = [
             (c.args[0], c.kwargs.get("state_label")) for c in algo.switch_miners.await_args_list
@@ -48,7 +48,7 @@ class TestExecutor:
         sleeps = AsyncMock()
         with patch.object(asyncio, "sleep", sleeps):
             assert await run_cycle(algo, decision="P2POOL", xvb_ms=0) is True
-        assert [c.args[0] for c in sleeps.await_args_list] == [60.0]
+        assert [c.args[0] for c in sleeps.await_args_list] == [30, 30]
         algo._smart_sleep.assert_awaited_once_with(540.0, held_decision="P2POOL")
         assert [c.args[0] for c in algo.switch_miners.await_args_list] == ["P2POOL", "PROJECT"]
 
@@ -199,7 +199,10 @@ class TestDwellAndSwitchOutcomes:
         enable_donation(monkeypatch)
         saved = fake_algo(algo, debt_seconds=120.0)
         algo.switch_miners = AsyncMock(side_effect=lambda mode, state_label=None: mode != "PROJECT")
-        with caplog.at_level(logging.INFO, logger="AlgoService"):
+        with (
+            caplog.at_level(logging.INFO, logger="AlgoService"),
+            patch.object(asyncio, "sleep", AsyncMock()),
+        ):
             assert await run_cycle(algo, decision="P2POOL", xvb_ms=0) is True
         assert saved == []
         assert algo.state_manager.add_donation_history.call_args[0][1:] == (0.0, "PROJECT", False)
@@ -267,3 +270,102 @@ class TestDwellAndSwitchOutcomes:
         assert any(
             r.getMessage().startswith("donation: planner refused cycle") for r in caplog.records
         )
+
+    async def test_completed_dwell_runs_the_project_slice(self, algo, monkeypatch):
+        enable_donation(monkeypatch)
+        saved = dwell_algo(algo, debt_seconds=120.0)
+        algo._dwell_should_end = MagicMock(return_value=False)
+        now = [5000.0]
+        with patch.object(asyncio, "sleep", clock_sleep(now)):
+            assert await run_cycle(algo, decision="P2POOL", xvb_ms=0, clock=lambda: now[0]) is True
+        assert [c.args[0] for c in algo.switch_miners.await_args_list] == ["P2POOL", "PROJECT"]
+        assert now[0] == 5600.0
+        assert saved[-1]["debt_seconds"] == pytest.approx(0.0)
+        assert saved[-1]["status"] == "idle"
+        history = algo.state_manager.add_donation_history.call_args[0]
+        assert history[1] == pytest.approx(0.21)
+        assert history[2:] == ("PROJECT", True)
+
+    async def test_workers_rejected_during_a_dwell_with_no_slice_keeps_debt(
+        self, algo, monkeypatch
+    ):
+        enable_donation(monkeypatch)
+        saved = fake_algo(algo, debt_seconds=0.0)
+
+        async def reject_during_dwell(*args, **kwargs):
+            algo.data_service.workers_rejected = True
+            return True
+
+        algo._smart_sleep = AsyncMock(side_effect=reject_during_dwell)
+        assert await run_cycle(algo, decision="P2POOL", xvb_ms=0) is True
+        algo.switch_miners.assert_awaited_once()
+        assert saved == []
+        algo.state_manager.add_donation_history.assert_not_called()
+
+    async def test_early_dwell_debt_is_capped_at_three_cycles(self, algo, monkeypatch):
+        enable_donation(monkeypatch)
+        saved = dwell_algo(algo, debt_seconds=1799.9)
+        now = [5000.0]
+        with patch.object(asyncio, "sleep", clock_sleep(now)):
+            assert await run_cycle(algo, decision="P2POOL", xvb_ms=0, clock=lambda: now[0]) is True
+        assert saved[-1]["debt_seconds"] == pytest.approx(1800.0)
+
+    async def test_early_dwell_after_an_xvb_slice_credits_the_xvb_time(self, algo, monkeypatch):
+        enable_donation(monkeypatch)
+        saved = dwell_algo(algo, debt_seconds=0.0)
+        now = [5000.0]
+        with patch.object(asyncio, "sleep", clock_sleep(now)):
+            handled = await run_cycle(algo, decision="SPLIT", xvb_ms=120_000, clock=lambda: now[0])
+        assert handled is True
+        assert now[0] == 5150.0
+        assert saved[-1]["debt_seconds"] == pytest.approx(1.5)
+
+    async def test_rejection_during_the_project_slice_credits_only_the_time_delivered(
+        self, algo, monkeypatch
+    ):
+        enable_donation(monkeypatch)
+        saved = fake_algo(algo, debt_seconds=120.0)
+        sleeps = []
+
+        async def reject_after_first_tick(seconds, *args, **kwargs):
+            sleeps.append(seconds)
+            algo.data_service.workers_rejected = True
+
+        with patch.object(asyncio, "sleep", reject_after_first_tick):
+            assert await run_cycle(algo, decision="P2POOL", xvb_ms=0) is True
+        assert sleeps == [30]
+        assert saved[-1]["debt_seconds"] == pytest.approx(96.0)
+        assert saved[-1]["status"] == "reduced"
+        assert saved[-1]["reduced_percent"] == pytest.approx(30 / 126)
+        history = algo.state_manager.add_donation_history.call_args[0]
+        assert history[1] == pytest.approx(0.05)
+        assert history[2:] == ("PROJECT", True)
+
+    async def test_failed_p2pool_switch_abandons_the_cycle_without_dwelling(
+        self, algo, monkeypatch
+    ):
+        enable_donation(monkeypatch)
+        saved = fake_algo(algo, debt_seconds=120.0)
+        algo.switch_miners = AsyncMock(side_effect=lambda mode, state_label=None: mode != "P2POOL")
+        sleeps = AsyncMock()
+        with patch.object(asyncio, "sleep", sleeps):
+            assert await run_cycle(algo, decision="P2POOL", xvb_ms=0) is True
+        assert [c.args[0] for c in algo.switch_miners.await_args_list] == ["P2POOL"]
+        algo._smart_sleep.assert_not_awaited()
+        assert [c.args[0] for c in sleeps.await_args_list] == [30]
+        assert saved == []
+        assert algo.state_manager.add_donation_history.call_args[0][1:] == (0.0, "P2POOL", False)
+
+    async def test_failed_xvb_switch_abandons_the_cycle_before_the_xvb_slice(
+        self, algo, monkeypatch
+    ):
+        enable_donation(monkeypatch)
+        saved = fake_algo(algo)
+        algo.switch_miners = AsyncMock(side_effect=lambda mode, state_label=None: mode != "XVB")
+        sleeps = AsyncMock()
+        with patch.object(asyncio, "sleep", sleeps):
+            assert await run_cycle(algo, decision="SPLIT", xvb_ms=120_000) is True
+        assert [c.args[0] for c in algo.switch_miners.await_args_list] == ["XVB"]
+        assert [c.args[0] for c in sleeps.await_args_list] == [30]
+        assert saved == []
+        assert algo.state_manager.add_donation_history.call_args[0][1:] == (0.0, "XVB", False)

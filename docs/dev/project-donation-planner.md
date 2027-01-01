@@ -3,8 +3,10 @@
 `service/donation/planner.py` plans routed wall time for an opt-in project
 slice without changing the XvB controller or routing any miners.
 The feature ships dark. The planner has no I/O. `service/donation/executor.py`
-calls it once per switching cycle, and the XvB controller delegates to the
-executor only while donation is enabled and the destination is available.
+calls it once per switching cycle. The XvB controller calls the executor on every
+cycle: while donation is disabled the executor returns at once, and while the
+destination is unavailable it records a fallback and returns false, so the
+controller runs its two-pool cycle.
 
 ## Provisional policy and owner go-live checklist
 

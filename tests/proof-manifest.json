@@ -7889,6 +7889,7 @@
         "dashboard/tests/helper/test_utils.py",
         "dashboard/tests/service/donation/test_planner.py",
         "dashboard/tests/service/donation/test_planner_properties.py",
+        "dashboard/tests/service/donation/test_project_executor.py",
         "dashboard/tests/service/donation/test_project_routing.py",
         "dashboard/tests/service/health/test_container_health.py",
         "dashboard/tests/service/health/test_degradation.py",

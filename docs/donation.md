@@ -15,16 +15,19 @@ destination endpoint, `pass` `x`, and `coin` `monero`; it carries a per-pool
 `socks5` only when `donation.tor` is true. The local P2Pool pool never carries
 `socks5`. The project mode label is `PROJECT`. Each cycle writes one
 `donation_history` row and updates the `donation_state` record, so a restart
-resumes the accrued debt. While workers are rejected, no switching happens and
-the debt is untouched. A P2Pool dwell that ends early (the decision changed, or
-XvB is below its tier) ends the cycle: the debt is credited for the time actually
-spent, no project slice starts, and the loop decides again at once. A failed
-switch to the project pool keeps the debt and writes a `donation_history` row
-with `ok` false. When a trimmed slice leaves debt behind, the state records
+resumes the accrued debt. While workers are rejected, no switching happens and no
+debt is credited. A project slice that is already running is checked every 30
+seconds; when rejection is seen, it is cut short and credits only the time it ran.
+A P2Pool dwell that ends early (the decision changed, or XvB is below its tier)
+ends the cycle: the debt is credited for the time actually spent, no project
+slice starts, and the loop decides again at once. A failed switch to the XvB,
+P2Pool or project pool abandons the cycle: no dwell runs, the debt is kept, a
+`donation_history` row with `ok` false is written, and the loop waits 30 seconds
+before it decides again. When a trimmed slice leaves debt behind, the state records
 `reduced` with `reduced_percent`: the configured percent scaled by the share of
-the accrued debt that the slice delivered. Every donation decision logs an info
-line prefixed `donation:` (slice start and end, route, fallback, planner refusal,
-early dwell end, and the per-cycle estimate).
+the accrued debt that the slice delivered. Every donation decision logs a line
+prefixed `donation:` (slice start and end, route, fallback, planner refusal,
+early dwell end, cut-short slice, abandoned switch, and the per-cycle estimate).
 
 The destination belongs to the image, outside operator configuration. Its source is
 `dashboard/mining_dashboard/config/donation.json`; only

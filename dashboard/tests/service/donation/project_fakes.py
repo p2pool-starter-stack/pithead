@@ -39,7 +39,9 @@ def fake_algo(algo, *, debt_seconds=54.0, max_fraction=0.85, real_dwell=False):
     return saved
 
 
-async def run_cycle(algo, decision="SPLIT", xvb_ms=120_000, clock_value=5000.0, destination=DEST):
+async def run_cycle(
+    algo, decision="SPLIT", xvb_ms=120_000, clock_value=5000.0, destination=DEST, clock=None
+):
     with patch.object(executor_module, "load_destination", return_value=destination):
         return await executor_module.run_donation_cycle(
             algo,
@@ -51,7 +53,7 @@ async def run_cycle(algo, decision="SPLIT", xvb_ms=120_000, clock_value=5000.0, 
             shares=[],
             decision=decision,
             xvb_ms=xvb_ms,
-            clock=lambda: clock_value,
+            clock=clock or (lambda: clock_value),
         )
 
 
