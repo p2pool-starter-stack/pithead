@@ -676,6 +676,7 @@ prov_probe() {
         resolve_pull_policy() { echo missing; }
         provision_onion_client_auth() { :; }
         provision_dashboard_onion() { :; }
+        compose_up() { :; }
         wait_for_onion() {
             printf '%s,' "$1" >>asked
             echo "$1.onion"

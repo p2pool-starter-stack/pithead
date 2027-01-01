@@ -208,7 +208,7 @@ apply() {
         echo ""
         log "The following changes will be applied:"
         for key in "${changed[@]}"; do
-            [ "$key" != TOR_DATA_DIR ] || tor_moved=1
+            [ "$key" != TOR_DATA_DIR ] || [ -z "$(env_get_file "$ENV_FILE" "$key")" ] || tor_moved=1
             case "$key" in MONERO_WALLET_ADDRESS | TARI_WALLET_ADDRESS) wallet_keys+=("$key") ;; esac
             [ "$key" != "DASHBOARD_DATA_DIR" ] || dashboard_data_dir_old=$(env_get_file "$ENV_FILE" "$key")
             case "$key" in
@@ -263,8 +263,8 @@ apply() {
                 1) echo rearm-sync-gate ;;
                 2) echo rearm-tari-only ;;
                 *) : ;;
-                esac
-                [ "$tor_moved" -eq 0 ] || echo reconcile-tor-onions
+                esac &&
+                    { [ "$tor_moved" -eq 0 ] || echo reconcile-tor-onions; }
             } >"$marker_stage" &&
                 python3 -c 'import os, sys; os.replace(sys.argv[1], sys.argv[2])' "$marker_stage" "$apply_marker"
         }; then

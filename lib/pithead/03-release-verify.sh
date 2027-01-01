@@ -300,8 +300,9 @@ stack_upgrade() {
     resolve_dashboard_host
     DEPLOYMENT_COMPLETED=true
     render_env "$PITHEAD_ENV_STAGE"
-    local tor_moved=0
-    [ "$(env_get_file "$ENV_FILE" TOR_DATA_DIR)" = "$(env_get_file "$PITHEAD_ENV_STAGE" TOR_DATA_DIR)" ] || tor_moved=1
+    local tor_moved=0 tor_was
+    tor_was=$(env_get_file "$ENV_FILE" TOR_DATA_DIR)
+    [ -z "$tor_was" ] || [ "$tor_was" = "$(env_get_file "$PITHEAD_ENV_STAGE" TOR_DATA_DIR)" ] || tor_moved=1
     mv "$PITHEAD_ENV_STAGE" "$ENV_FILE"
     tari_upgrade_space_precheck
     provision_node_onions "$tor_moved"
