@@ -4,6 +4,8 @@
 REALUPGRADE_REPO="p2pool-starter-stack/pithead"
 REALUPGRADE_BOOT_GATE_S=900
 REALUPGRADE_SOAK_S=600
+REALUPGRADE_SHARE_WINDOW_S=900
+REALUPGRADE_SHARE_POLL_S=15
 REALUPGRADE_LEGS_DEFAULT="upgrade,soak,negctl"
 REALUPGRADE_ROLLBACK_CAUSE="interrupted before the update was verified"
 REALUPGRADE_CAUSE_FIX_VERSION=2.0.3
@@ -70,6 +72,31 @@ realupgrade_fingerprint_same() {
 
 realupgrade_sans_same() {
     [ -n "$1" ] && [ "$(printf '%s\n' "$1" | tr ',' '\n' | sort)" = "$(printf '%s\n' "$2" | tr ',' '\n' | sort)" ]
+}
+
+realupgrade_node_inputs() {
+    [ -n "${PITHEAD_OS_MONERO_NODE_HOST:-}" ] && [ -n "${PITHEAD_OS_MONERO_RPC_PORT:-}" ] &&
+        [ -n "${PITHEAD_OS_MONERO_ZMQ_PORT:-}" ] && [ -n "${PITHEAD_OS_TARI_NODE_HOST:-}" ] &&
+        [ -n "${PITHEAD_OS_TARI_GRPC_PORT:-}" ]
+}
+
+# A restored dashboard snapshot can carry old counts, so only a rise proves a new share.
+realupgrade_wait_share() {
+    local deadline floor="" n
+    deadline=$(($(date +%s) + REALUPGRADE_SHARE_WINDOW_S))
+    while [ "$(date +%s)" -le "$deadline" ]; do
+        n=$("$1" | jq -r '[.workers[]? | select(.status == "online") | .accepted // 0] | add // 0' 2>/dev/null)
+        if [[ "$n" =~ ^[0-9]+$ ]]; then
+            if [ -z "$floor" ] || [ "$n" -lt "$floor" ]; then
+                floor=$n
+            elif [ "$n" -gt "$floor" ]; then
+                printf '%s\n' "$n"
+                return 0
+            fi
+        fi
+        sleep "$REALUPGRADE_SHARE_POLL_S"
+    done
+    return 1
 }
 
 realupgrade_sans_have_late_ula() {

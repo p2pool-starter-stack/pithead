@@ -45,6 +45,16 @@ _ru_age_guest() {
     realupgrade_stamp setup aged-booted
 }
 
+_ru_accepted_share() {
+    local n
+    if n=$(realupgrade_wait_share _ru_state); then
+        ok "$1: the guest accepted a new stratum share (accepted=$n)"
+    else
+        bad "$1: no new stratum share was accepted within ${REALUPGRADE_SHARE_WINDOW_S}s (workers: $(_ru_state | jq -c '[.workers[]? | {status, accepted, rejected}]' 2>/dev/null | cut -c1-300))"
+        return 1
+    fi
+}
+
 _ru_soak_leg() {
     local mdns reboot_at half=$((REALUPGRADE_SOAK_S / 2)) before_boot after_boot units sentinels live fails tls_after cfg host port user_ok
     realupgrade_stamp soak start
@@ -96,6 +106,7 @@ _ru_soak_leg() {
     live=$(_ssh "printf '{\"monero\":\"%s\",\"tari\":\"%s\"}' \$(sha256sum /data/pithead/data/monero/realupgrade-sentinel | cut -d' ' -f1) \$(sha256sum /data/pithead/data/tari/realupgrade-sentinel | cut -d' ' -f1)" 2>/dev/null)
     [ -n "$sentinels" ] && [ "$(printf '%s' "$sentinels" | jq -cS .)" = "$(printf '%s' "$live" | jq -cS .)" ] && ok "soak: the chain-data sentinels are intact" ||
         bad "soak: a chain-data sentinel is missing or changed (seeded: ${sentinels:-none}, live: ${live:-none})"
+    [ "$RU_SHARES" != 1 ] || _ru_accepted_share "soak: after the update and the extra reboot"
     tls_after=$(_ru_tls_snapshot) || tls_after=""
     realupgrade_fingerprint_same "${TLS_BEFORE%%|*}" "${tls_after%%|*}" && ok "soak: the TLS fingerprint is unchanged" || bad "soak: the TLS fingerprint changed"
     realupgrade_sans_same "${TLS_BEFORE#*|}" "${tls_after#*|}" && ok "soak: the TLS SANs are unchanged" || bad "soak: the TLS SANs changed"

@@ -659,14 +659,17 @@ the host's `/etc`.
   changed password) with a bench-side stratum client attached. Before the update the upgrade leg ages
   the guest (#4899): the seed unit reports Tor's cached consensus on the serial console and, once the
   box carries its pinned name, adds a late ULA so the old version's code re-mints the certificate with
-  it; the guest is then shut down and started once, and must boot on that Tor directory. The candidate is built from this
+  it; the guest is then shut down and started once, and must boot on that Tor directory. When the bench names reserved Monero and Tari nodes (the five
+  `PITHEAD_OS_*_NODE_*` and `_PORT` inputs), the same commit points the guest at them and enables the
+  built-in miner, which mines to the wallet the run supplies; the upgrade leg then requires a new
+  accepted share before the update and the soak requires one after the extra reboot (#4900). The candidate is built from this
   tree with the dev chain through the existing `_build_bundle` path, and the update runs through
   the dashboard (check, download, verify, install, ordered reboot). The commit must arrive inside
   the boot-gate timeout plus 50% with no reboot offered while the new slot verifies. A 10-minute
   soak with one extra reboot then checks doctor, failed units, slot state, config, login, wallets,
   sentinels, TLS fingerprint and SANs, mDNS and the stratum client. The negative control hard-resets
   the uncommitted slot until RAUC falls back and requires a `rolled_back` verdict and a still-saveable configuration. From v2.0.3 (the first build carrying the #3909/#3910 fixes) the verdict must also be flagged `interrupted` with a blocking list naming
-  "interrupted before the update was verified"; on older N-2 images the cause row is a counted `missing` leg skip ("the N-2 image predates v2.0.3, the first build with the #3909/#3910 fixes (#4338)") and the leg passes on `rolled_back` alone. A head-built old slot cannot stand in: with the candidate's VERSION it records `updated` after a hard reset, and with a lowered baked VERSION the first-boot wizard asks the staging registry for images tagged with that lower version, which it does not hold (#4338). The stratum row asserts only that the port accepted a connection after the extra reboot; accepted shares need a synced chain and are not covered. The typed `REBOOT`
+  "interrupted before the update was verified"; on older N-2 images the cause row is a counted `missing` leg skip ("the N-2 image predates v2.0.3, the first build with the #3909/#3910 fixes (#4338)") and the leg passes on `rolled_back` alone. A head-built old slot cannot stand in: with the candidate's VERSION it records `updated` after a hard reset, and with a lowered baked VERSION the first-boot wizard asks the staging registry for images tagged with that lower version, which it does not hold (#4338). Without reserved nodes the share rows are a counted `missing` leg skip and the stratum row asserts only that the port accepted a connection after the extra reboot. The typed `REBOOT`
   confirmation is a dashboard UI gate with no API surface, so the phase posts the reboot action and
   the Playwright suite owns the typing. Every leg logs a timestamped `realupgrade-leg` line.
   `--phase realupgrade-main` runs the upgrade and soak legs and `--phase realupgrade-negctl` the

@@ -82,6 +82,46 @@ refuses "a SAN list without the late ULA fails" realupgrade_sans_have_late_ula "
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
+REALUPGRADE_SHARE_WINDOW_S=2 REALUPGRADE_SHARE_POLL_S=0
+state_seq() {
+    local line
+    line=$(head -n1 "$TMP/states")
+    [ "$(wc -l <"$TMP/states")" -le 1 ] || sed -i.bak 1d "$TMP/states"
+    printf '%s' "$line"
+}
+workers() { printf '{"workers":[{"status":"%s","accepted":%s}]}\n' "$@"; }
+{
+    workers online 0
+    workers online 2
+} >"$TMP/states"
+eq "a rise in the accepted count is an accepted share" 2 "$(realupgrade_wait_share state_seq)"
+{
+    workers online 7
+    printf '\n'
+    workers online 0
+    workers online 1
+} >"$TMP/states"
+eq "a stale count that resets and rises again is an accepted share" 1 "$(realupgrade_wait_share state_seq)"
+workers online 7 >"$TMP/states"
+refuses "a count that never rises is no accepted share" realupgrade_wait_share state_seq
+{
+    workers online 0
+    workers offline 5
+} >"$TMP/states"
+refuses "an offline worker's count is not a share" realupgrade_wait_share state_seq
+printf '{"workers":[]}\n' >"$TMP/states"
+refuses "a connection with no accepted share fails" realupgrade_wait_share state_seq
+inputs() {
+    (
+        export PITHEAD_OS_MONERO_NODE_HOST=n PITHEAD_OS_MONERO_RPC_PORT=1 PITHEAD_OS_MONERO_ZMQ_PORT=2 PITHEAD_OS_TARI_NODE_HOST=t PITHEAD_OS_TARI_GRPC_PORT="$1"
+        realupgrade_node_inputs
+    )
+}
+check "all five reserved-node inputs enable the share rows" inputs 3
+refuses "a missing reserved-node input disables the share rows" inputs ""
+check "the soak asserts an accepted share after the extra reboot" grep -Fq '_ru_accepted_share "soak: after the update and the extra reboot"' "$HERE/realupgrade-legs.sh"
+check "the upgrade leg asserts an accepted share before the update" grep -Fq '_ru_accepted_share "upgrade: before the update"' "$HERE/phases/realupgrade.sh"
+check "without reserved nodes the share rows are a counted skip" grep -Fq 'it_skip_leg "accepted stratum shares before and after the extra reboot (#4900)"' "$HERE/phases/realupgrade.sh"
 G="$TMP/guest"
 mkdir -p "$G/bin" "$G/data/tor" "$G/data/tls"
 : >"$G/pithead"
