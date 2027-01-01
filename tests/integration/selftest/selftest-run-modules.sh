@@ -119,7 +119,7 @@ for fn in $expected_functions hardening_onion_snapshot hardening_onion_restore h
     run_cli_wizard_eof() { return 0; }
     quote_arg() { printf '%q' "$1"; }
     rx() {
-        local initialization="${1%%wizard_tari_disk_default*}"
+        local initialization="${1%%wizard_answers=1*}"
         bash -c "$initialization"'test "$CONFIG_FILE" = "$PWD/.itest-wizard-defaults.json"' || return 2
         return 1
     }

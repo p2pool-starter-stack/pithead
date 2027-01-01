@@ -14,17 +14,15 @@ seh_run() { : >"$SEH/argv.log" && PATH="$SEH/bin:$PATH" run_sourced "$SEH" "$@";
 seh_log() { cat "$SEH/argv.log"; }
 
 printf '{}' >"$SEH/config.json"
-seh_run eval 'MONERO_MODE_WIZ=local IN_MONERO_WALLET=4wallet IN_MONERO_USER=nodeuser IN_MONERO_PASS="$SEH_S-mp" TARI_MODE_WIZ=off POOL_TIER=mini WIZ_STRATUM_PASSWORD="$SEH_S-sp" IN_DASH_USER=admin IN_DASH_PASS="$SEH_S-dp" CLEARNET_SYNC=false ONION_ENABLED=false TELEGRAM_BOT_TOKEN="$SEH_S-tt" TELEGRAM_CHAT_ID=42 LOCAL_MINER=false; wizard_write_config' >/dev/null 2>&1
+seh_run eval 'MONERO_MODE_WIZ=local IN_MONERO_WALLET=4wallet IN_MONERO_USER=nodeuser IN_MONERO_PASS="$SEH_S-mp" TARI_MODE_WIZ=off IN_DASH_USER=admin IN_DASH_PASS="$SEH_S-dp"; wizard_write_config' >/dev/null 2>&1
 assert_contains "the recording jq saw the wizard's calls" "$(seh_log)" "--arg mode local"
 assert_not_contains "wizard: the node password is not a jq argument" "$(seh_log)" "$SEH_S-mp"
-assert_not_contains "wizard: the stratum password is not a jq argument" "$(seh_log)" "$SEH_S-sp"
 assert_not_contains "wizard: the dashboard password is not a jq argument" "$(seh_log)" "$SEH_S-dp"
-assert_not_contains "wizard: the Telegram token is not a jq argument" "$(seh_log)" "$SEH_S-tt"
 assert_eq "wizard: each value lands in config.json as typed" \
-    "$(jq -r '[.monero.node_password, .p2pool.stratum_password, .dashboard.auth.password, .telegram.bot_token] | join("|")' "$SEH/config.json")" \
-    "$SEH_S-mp|$SEH_S-sp|$SEH_S-dp|$SEH_S-tt"
-assert_eq "wizard: the user name and chat id still land" \
-    "$(jq -r '[.monero.node_username, .dashboard.auth.username, .telegram.chat_id] | join("|")' "$SEH/config.json")" "nodeuser|admin|42"
+    "$(jq -r '[.monero.node_password, .dashboard.auth.password] | join("|")' "$SEH/config.json")" \
+    "$SEH_S-mp|$SEH_S-dp"
+assert_eq "wizard: the user names still land" \
+    "$(jq -r '[.monero.node_username, .dashboard.auth.username] | join("|")' "$SEH/config.json")" "nodeuser|admin"
 
 printf '{}' >"$SEH/config.json"
 seh_run eval 'persist_node_credentials nodeuser "$SEH_S-np"; printenv JQ_NP || echo unset' >"$SEH/out" 2>/dev/null

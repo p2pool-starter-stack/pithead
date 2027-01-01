@@ -337,7 +337,7 @@ XvB is off on a new install and is not asked. Enable it later from the Configura
 If the machine cannot generate or save its dashboard login, first boot stops before handing
 off credentials or provisioning.
 
-That is the whole first-run form — fewer questions than the DIY install, on purpose: anything
+That is the whole first-run form: anything
 with a default that is right for almost every home rig lives one level down, in **Advanced**,
 not on the quick form. Today that means Monero pruning (the disk budget is currently 320 GiB in
 either mode — only asked at all when this machine runs the node), the Healthchecks ping URL, and
