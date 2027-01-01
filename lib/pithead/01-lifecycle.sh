@@ -77,6 +77,8 @@ resolve_pull_policy() {
 compose_up() {
     local build_args=()
     is_source_checkout || build_args+=(--no-build)
+    # The socket proxies read this file with no capability to pass another owner's 0600.
+    chmod a+r build/socket-proxy/haproxy.cfg.template 2>/dev/null || true
     lan_guard_prepare_up || return 1
     # Reapply egress above the LAN jump; retain choice markers until live removal is proved.
     local egress_rc=0 choice_marker selected_ips firewall_enabled choice_active=0

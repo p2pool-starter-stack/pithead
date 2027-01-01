@@ -869,7 +869,6 @@ services:
       retries: 3
       start_period: 60s
 
-  # --- Docker Socket Proxy (read-only) ---
   docker-proxy:
     image: tecnativa/docker-socket-proxy:3.4@sha256:4b1720d61e834edd1045a6ea10ed1695d86a61b9e84ea4a4fd07069298cc8fd2
     container_name: docker-proxy
@@ -881,23 +880,17 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    # Immutable root filesystem (#90): HAProxy reads its config and the (read-only) Docker socket
-    # and writes nothing persistent — only ephemeral scratch is needed.
     read_only: true
     tmpfs:
       - /run
       - /tmp
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./build/socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
     environment:
       - CONTAINERS=1
       - LOGS=1
-    # Isolated from the mining bridge (#345): on its own `proxy_net`, reachable ONLY via a port
-    # published to the host loopback — the host-networked dashboard reaches it at 127.0.0.1:12375,
-    # but no mining container (monerod/tari/p2pool/xmrig-proxy) can. Inspect (`/containers/<id>/json`
-    # → Config.Env → secrets) is thus unreachable from a compromised mining container. The dashboard
-    # calls `GET /containers/<id>/logs` and, for the container-health alert (#337), inspect itself —
-    # so the shim contemplated in #345 would need a logs+inspect allowance, not logs-only.
+    # Off mining_net so a compromised mining container cannot read another's secrets through inspect (#345).
     ports:
       - "127.0.0.1:12375:2375"
     networks:
@@ -913,8 +906,6 @@ services:
       retries: 3
       start_period: 30s
 
-  # --- Docker Control Proxy (start/stop only) ---
-  # Separate, so that allowing POST here cannot widen what the read-only proxy allows.
   docker-control:
     image: tecnativa/docker-socket-proxy:3.4@sha256:4b1720d61e834edd1045a6ea10ed1695d86a61b9e84ea4a4fd07069298cc8fd2
     container_name: docker-control
@@ -926,24 +917,18 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    # Immutable root filesystem (#90): HAProxy reads its config and the (read-only) Docker socket
-    # and writes nothing persistent — only ephemeral scratch is needed.
     read_only: true
     tmpfs:
       - /run
       - /tmp
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./build/socket-proxy/haproxy.cfg.template:/usr/local/etc/haproxy/haproxy.cfg.template:ro
     environment:
       - POST=1
       - ALLOW_START=1
       - ALLOW_STOP=1
-    # Isolated from the mining bridge (#345): same posture as docker-proxy. The tecnativa ruleset
-    # can't scope start/stop to specific containers, so keeping this proxy off `mining_net` and only
-    # on the host loopback is what stops a compromised mining container from start/stopping the whole
-    # stack. The dashboard reaches it at 127.0.0.1:12376; it only ever names p2pool/xmrig-proxy —
-    # plus tor for the opt-in guard self-heal restart (#424), and monerod right after a successful
-    # tor heal (#972: a tor cycle strands monerod's peers, so the heal re-dials the local node too).
+    # Off mining_net so a compromised mining container cannot start or stop the stack (#345).
     ports:
       - "127.0.0.1:12376:2375"
     networks:

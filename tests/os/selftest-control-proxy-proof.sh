@@ -124,6 +124,20 @@ for drift in missing-name duplicate-name missing-image missing-network missing-e
     fi
 done
 echo 'selftest-control-proxy-proof: fixture rewrite and 8 renderer drift cases passed'
+libpod_source=$(awk '/^prove_libpod_refused\(\) \{/ { copy=1 } copy { print } copy && /^\}/ { exit }' "$PROOF")
+[ -n "$libpod_source" ]
+for answer in 403 200 404 000; do
+    rc=0
+    (
+        eval "$libpod_source"
+        wait_ping() { :; }
+        curl() { printf '%s' "$answer"; }
+        prove_libpod_refused
+    ) >/dev/null || rc=$?
+    [ "$rc" -eq "$([ "$answer" = 403 ] && echo 0 || echo 1)" ]
+done
+grep -qx 'prove_libpod_refused' "$PROOF"
+echo 'selftest-control-proxy-proof: the /libpod rows pass only on 403'
 python_body=$(awk "/<<'PY'/{f=1;next} f&&/^PY\$/{exit} f{print}" "$PROOF")
 printf '%s\n' "$python_body" >"$fixture/control.py"
 grep -q 'DCRESULT' "$fixture/control.py"

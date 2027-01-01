@@ -227,7 +227,6 @@ assert_running_state() {
             assert_num_gt "memory ceiling live on $svc (#132)" "${memlim:-0}" 0
         done
         [ "$tmode" = "local" ] && assert_num_gt "memory ceiling live on tari (#132)" "$(rx "docker inspect tari --format '{{.HostConfig.Memory}}' 2>/dev/null")" 0 || it_skip_leg "memory ceiling live on tari (#132)" "tari.mode=$tmode (#1855) — no tari container to inspect" by-design
-        # Caddy and the two socket proxies run as root because their upstream images ship no other user.
         local pair svc uid_want uid_got
         for pair in "tor=100" "monerod=1000" "p2pool=1000" "xmrig-proxy=1000" \
             "dashboard=1000" "caddy=0" "docker-proxy=0" "docker-control=0"; do

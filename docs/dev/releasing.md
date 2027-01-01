@@ -75,6 +75,8 @@ any failed lookup drops the "Last fully successful check" stamp, so the issue ke
 
 Upstream rebuilds the socket proxy's tag `3.4` every Sunday. The release preflight runs the same digest
 check and stops on any mismatch, so a cut after a rebuild needs a new digest for that pin and its proofs again.
+The proxies' HAProxy rules do not come from that image: both mount `build/socket-proxy/haproxy.cfg.template`, and
+`tests/stack/standalone/test_socket_proxy_rules.sh` checks what they accept on the pinned image.
 
 Four pins that no Dependabot ecosystem can read are bumped by `.github/workflows/pin-bump.yml`, which runs
 daily and on `workflow_dispatch` (a dispatch defaults to a dry run that only reports). For each of the

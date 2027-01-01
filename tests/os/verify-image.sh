@@ -281,10 +281,9 @@ if [ -f ./pithead ] && [ -d dashboard/mining_dashboard ]; then
         'compose_reference "$ROOT" "$COMPOSE_REF" && compose_matches_source "$ROOT" "$COMPOSE_REF"'
     rm -f "$COMPOSE_REF"
     chk "shipped config reference matches" 'cmp -s "$ROOT/opt/pithead/config.reference.json" ./config.reference.json'
+    chk "shipped socket proxy rules are the tree's, readable by any user" 'cmp -s "$ROOT/opt/pithead/build/socket-proxy/haproxy.cfg.template" build/socket-proxy/haproxy.cfg.template && [ -n "$(find "$ROOT/opt/pithead/build/socket-proxy/haproxy.cfg.template" -perm -004)" ]'
 
-    # The wizard is the part that shipped stale, and it lives inside a container archive rather
-    # than on the filesystem — so it needs unpacking to be compared at all. That opacity is
-    # precisely why nobody noticed.
+    # The wizard lives inside a container archive, so it is unpacked to be compared.
     # shellcheck disable=SC2034  # read inside chk's eval'd comparison
     WIZ_ARCHIVE=$(ls "$ROOT"/opt/pithead/images/*.tar.gz 2>/dev/null | head -1)
     chk "the baked wizard image contains the tree's wizard server" \

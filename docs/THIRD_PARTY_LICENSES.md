@@ -20,6 +20,13 @@ containers** (mere aggregation — no linking into Pithead's code). The GPLv3 te
 <https://www.gnu.org/licenses/gpl-3.0.txt>; the **corresponding source** is the exact
 upstream release linked above (matching the pinned version + sha256 in the Dockerfile).
 
+## Vendored (shipped beside the compose file)
+
+- `build/socket-proxy/haproxy.cfg.template`: the HAProxy rule template of
+  [docker-socket-proxy](https://github.com/Tecnativa/docker-socket-proxy) v0.5.0, **unmodified**,
+  **Apache-2.0**, © Tecnativa. Pithead mounts it over the template in the newer image. The license
+  text is in `build/socket-proxy/LICENSE`.
+
 ## Vendored / generated (in `pithead-dashboard`)
 
 - Frontend JS under `dashboard/mining_dashboard/web/static/`: **preact** 10.24.3 (MIT),

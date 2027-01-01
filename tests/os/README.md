@@ -33,7 +33,8 @@ dashboard's own stop and start of `p2pool` and `xmrig-proxy` still succeed throu
 half renders the Quadlet unit with `render-quadlet`, installs it as a disposable fixture on a
 private loopback port, and replays the create denial — first on the fixed `Environment` line,
 then with the pre-fix `CONTAINERS=1` line planted back, which must answer a non-403. Cleanup
-removes only the fixture unit, container, private network and scratch files.
+removes only the fixture unit, container, private network and scratch files. The same leg asks
+both live proxies for a Podman-only healthcheck and container list (`/libpod/…`) and requires 403.
 `selftest-control-proxy-proof.sh` exercises the wrapper tally, the fixture rewrite and the
 surgery without a guest; the live result requires a tier-4 KVM job on the PR head.
 
