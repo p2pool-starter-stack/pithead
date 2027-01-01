@@ -76,7 +76,6 @@ tests/os/phases/update.sh	413
 tests/os/selftest-migration-recovery.sh	408
 tests/os/selftest-miner-recovery.sh	412
 tests/os/selftest-run-modules.sh	462
-tests/os/verify-image.sh	402
 tests/stack/appliance/test-appliance-address-watch.sh	410
 tests/stack/appliance/test-appliance-boot-remint.sh	445
 tests/stack/appliance/test-appliance-boot.sh	639
