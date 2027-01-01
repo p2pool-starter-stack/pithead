@@ -44,18 +44,18 @@ def _read(path):
         return handle.read()
 
 
-def _text(path):
+def _text(path) -> str | None:
     try:
         return _read(path).strip() or None
     except OSError:
         return None
 
 
-def _names(path):
+def _names(path) -> list[str] | None:
     try:
         return sorted(os.listdir(path))
     except OSError:
-        return []
+        return None
 
 
 def _shell_value(name, key):
@@ -114,7 +114,7 @@ def meminfo_bytes(*keys):
     return [found[key] for key in keys]
 
 
-def uptime_seconds():
+def uptime_seconds() -> int | None:
     try:
         return int(float(_read(f"{PROC}/uptime").split()[0]))
     except (OSError, ValueError, IndexError):
@@ -151,7 +151,7 @@ def _hardware_model():
 
 def _power():
     root = f"{SYS}/class/power_supply"
-    for supply in _names(root):
+    for supply in _names(root) or []:
         if _text(f"{root}/{supply}/type") != "Battery":
             continue
         if _text(f"{root}/{supply}/scope") == "Device":
@@ -230,7 +230,7 @@ def _label(text, taken):
     return label
 
 
-def _celsius(path):
+def _celsius(path) -> float | None:
     try:
         value = int(_read(path)) / 1000
     except (OSError, ValueError):
@@ -241,9 +241,9 @@ def _celsius(path):
 def temperatures():
     readings = {}
     hwmon = f"{SYS}/class/hwmon"
-    for device in _names(hwmon):
+    for device in _names(hwmon) or []:
         chip = _text(f"{hwmon}/{device}/name") or device
-        for entry in _names(f"{hwmon}/{device}"):
+        for entry in _names(f"{hwmon}/{device}") or []:
             match = re.fullmatch(r"temp(\d+)_input", entry)
             value = _celsius(f"{hwmon}/{device}/{entry}") if match else None
             if value is None or len(readings) >= SENSOR_CAP:
@@ -253,7 +253,7 @@ def temperatures():
     if readings:
         return readings
     thermal = f"{SYS}/class/thermal"
-    for zone in _names(thermal):
+    for zone in _names(thermal) or []:
         if not zone.startswith("thermal_zone"):
             continue
         value = _celsius(f"{thermal}/{zone}/temp")
@@ -274,11 +274,11 @@ def filesystems():
     return found
 
 
-def network():
+def network() -> dict[str, tuple[int, int]] | None:
     try:
         lines = _read(f"{PROC}/net/dev").splitlines()[2:]
     except OSError:
-        return {}
+        return None
     found = {}
     for line in lines:
         name, _, counters = line.partition(":")

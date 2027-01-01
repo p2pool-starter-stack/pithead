@@ -53,7 +53,7 @@ def render_host_prometheus(resources, filesystems, network, uptime):
         samples.append(("pithead_host_collector_up", f'{{collector="{name}"}}', ok))
     counters = []
     for index, direction in enumerate(("receive", "transmit")):
-        for interface, totals in network.items():
+        for interface, totals in (network or {}).items():
             labels = f'{{interface="{interface}"}}'
             counters.append(
                 (f"pithead_host_network_{direction}_bytes_total", labels, totals[index])

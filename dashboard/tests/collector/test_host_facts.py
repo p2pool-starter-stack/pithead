@@ -142,7 +142,7 @@ def test_missing_files_read_as_null(tmp_path, monkeypatch):
     facts = host_facts.system_info()
     assert {name for name, value in facts.items() if value is not None} == {"kernel", "arch"}
     assert host_facts.temperatures() == {}
-    assert host_facts.network() == {}
+    assert host_facts.network() is None
     assert host_facts.uptime_seconds() is None
 
 
