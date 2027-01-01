@@ -11,20 +11,26 @@ export class FleetUpgrade extends Component {
   componentDidMount() {
     this.refresh();
   }
+  componentDidUpdate(previous) {
+    if (this.props.controlEnabled && !previous.controlEnabled) this.refresh();
+  }
   componentWillUnmount() {
     this.gone = true;
     clearTimeout(this.timer);
   }
   async refresh() {
+    if (!this.props.controlEnabled) return;
+    const seq = (this.seq = (this.seq || 0) + 1);
+    const stale = () => this.gone || seq !== this.seq;
     try {
       const response = await fetch(PATH, { cache: "no-store" });
       if (!response.ok) throw new Error();
       const { run, ...plan } = await response.json();
-      if (!this.gone) this.setState({ plan, run });
+      if (!stale()) this.setState({ plan, run });
     } catch {
-      if (!this.gone) this.setState({ plan: null });
+      if (!stale()) this.setState({ plan: null });
     }
-    if (this.gone) return;
+    if (stale()) return;
     clearTimeout(this.timer);
     this.timer = setTimeout(
       () => this.refresh(),
@@ -45,6 +51,7 @@ export class FleetUpgrade extends Component {
         throw new Error(text || `HTTP ${response.status}`);
       }
       const accepted = await response.json();
+      this.seq = (this.seq || 0) + 1;
       this.setState({
         busy: false,
         open: false,
@@ -65,6 +72,7 @@ export class FleetUpgrade extends Component {
     }
   }
   render({ controlEnabled, writable }, { plan, run, open, busy, error }) {
+    if (!controlEnabled) return null;
     const view = runView(run);
     const offer = fleetControl({ controlEnabled, writable, plan, run });
     const skipped = Array.isArray(plan?.skipped) ? plan.skipped : [];

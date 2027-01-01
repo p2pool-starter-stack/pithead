@@ -148,6 +148,45 @@ test("a refused start keeps the reason visible and unmounting stops the poll", a
   }
 });
 
+test("a poll answered after Start does not drop the started run", async () => {
+  let release;
+  const slow = new Promise((resolve) => (release = resolve));
+  const net = fakeFetch((method) => (method === "POST" ? reply(202, { rigs: ["rig-a"] }) : slow));
+  try {
+    const fleet = new Seeded({ controlEnabled: true, writable: true, seed: { plan, open: true } });
+    const poll = fleet.refresh();
+    await fleet.start();
+    const timer = fleet.timer;
+    release(reply(200, { ...plan, run: null }));
+    await poll;
+    assert.equal(fleet.state.run.status, "running");
+    assert.equal(fleet.timer, timer);
+    assert.doesNotMatch(renderToString(fleet.render(fleet.props, fleet.state)), /Update all rigs to/);
+    clearTimeout(fleet.timer);
+  } finally {
+    net.restore();
+  }
+});
+
+test("with the editor off nothing is requested, and turning it on starts the poll", async () => {
+  const net = fakeFetch(() => reply(200, { ...plan, run: null }));
+  try {
+    const fleet = new Seeded({ controlEnabled: false, writable: true, seed: {} });
+    fleet.componentDidMount();
+    assert.equal(net.calls.length, 0);
+    assert.equal(fleet.timer, undefined);
+    assert.equal(renderToString(fleet.render(fleet.props, fleet.state)), "");
+    fleet.props = { controlEnabled: true, writable: true };
+    fleet.componentDidUpdate({ controlEnabled: false });
+    await new Promise((resolve) => setImmediate(resolve));
+    clearTimeout(fleet.timer);
+    assert.equal(net.calls.length, 1);
+    assert.equal(fleet.state.plan.version, "v1.15.0");
+  } finally {
+    net.restore();
+  }
+});
+
 test("the Machines page leaves the control to the plan: absent before it loads and with the editor off", () => {
   const state = { control_enabled: true, workers: rigFleet(4) };
   assert.doesNotMatch(render(MachinesPage, { state }), /Update all rigs to/);
