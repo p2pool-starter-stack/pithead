@@ -14,7 +14,7 @@ The RAM and chain-storage figures below size a coordinator, with or without a lo
 For worker-only, use [worker hardware requirements](hardware.md#choose-the-arrangement): it runs
 no chains. A **RigForge rig has no RAM or CPU floor of its own**: it runs no chains and the boot
 unit reserves nothing for it. RigForge then reserves the hugepage pool its miner needs: about
-2.4 GB for the RandomX dataset, or about 280 MB on a machine with less than 3 GB of RAM, which
+2.4 GB for the RandomX dataset, or about 280 MB on a machine with 3 GB of RAM or less, which
 mines in RandomX's light mode and keeps the rest of its RAM for the system. Light mode is slower,
 not broken. UEFI, wired ethernet and
 boot/install media requirements still apply to both roles; a rig can

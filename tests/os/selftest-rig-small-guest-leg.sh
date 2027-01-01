@@ -27,11 +27,18 @@ printf '[pithead] rig role accepted: hugepage pool released to RigForge.\r\n' >>
 printf '%s\r\n' "$unit" >>"$SERIAL"
 [ "$(_rig_small_guest_unit_line "$since")" = "$unit" ] || fail 'the unit line printed after the reboot was not found'
 
+for case in 139:ok 1:ok 890:bad 140:bad 0:bad :bad; do
+    _ssh() { printf '%s\r\n' "${case%:*}"; }
+    _rig_small_guest_pool_row
+    [ "${rows%%:*}" = "${case#*:}" ] || fail "a pool of '${case%:*}' pages read as: $rows"
+done
+FAIL=0
+_wait_ssh() { :; }
 _boot_id() { [ -n "$guest_boot" ] && printf "%s" "$guest_boot"; }
-guest_boot=boot-a
+guest_boot="boot-a"
 _rig_small_guest_same_boot boot-a || fail 'an unchanged boot id was refused'
 [ "$FAIL" -eq 0 ] || fail 'an unchanged boot id was counted as a failure'
-guest_boot=boot-b
+guest_boot="boot-b"
 ! _rig_small_guest_same_boot boot-a || fail 'a guest that rebooted during the measurement passed'
 guest_boot=""
 ! _rig_small_guest_same_boot boot-a || fail 'a guest that no longer answers passed'
@@ -48,4 +55,4 @@ _rig_small_guest_run() {
 rig_small_guest_leg image
 grep -q 'small guest console' "$SERIAL" || fail 'the small guest console was lost with a failed row'
 [ "$SERIAL" = "$scratch/serial.log" ] && [ ! -e "$scratch/serial-small.log" ] || fail 'the main guest state was not restored'
-printf 'PASS: the 2 GiB rig leg accepts only the unit line from after the reboot, fails a changed boot id and keeps the failed console\n'
+printf 'PASS: the 2 GiB rig leg accepts only the unit line from after the reboot, bounds the pool, fails a changed boot id and keeps the failed console\n'

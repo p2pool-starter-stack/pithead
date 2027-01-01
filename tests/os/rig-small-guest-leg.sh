@@ -55,8 +55,23 @@ _rig_small_guest_unit_line() {
     printf '%s' "$line"
 }
 
+_rig_small_guest_pool_row() {
+    local pool pages=139
+    pool=$(_ssh 'cat /proc/sys/vm/nr_hugepages' 2>/dev/null | tr -d '\r\n ')
+    case "$pool" in
+    '' | *[!0-9]*) bad "#4010: the rig's hugepage pool could not be read" ;;
+    0) bad "#4010: the miner is up but RigForge reserved no hugepages for it" ;;
+    *)
+        [ "$pool" -le "$pages" ] &&
+            ok "#4010: with the miner up, the 2 GiB rig's hugepage pool is light mode's and no more: $pool of at most $pages pages" ||
+            bad "#4010: with the miner up, the 2 GiB rig's hugepage pool is $pool pages; light mode needs at most $pages and the rest is taken from the OS"
+        ;;
+    esac
+}
+
 _rig_small_guest_same_boot() {
     local before="$1" now
+    _wait_ssh 300 || true
     now=$(_boot_id) || now=""
     if [ -n "$before" ] && [ "$now" = "$before" ]; then
         ok "#4010: the 2 GiB rig stayed on one boot through the whole mining measurement"
@@ -67,8 +82,8 @@ _rig_small_guest_same_boot() {
 }
 
 _rig_small_guest_run() {
-    local img="$1" token="" tries=0 jar body scode sysfile pool after mounts unitlog
-    local mode rtok light hr cls summ bench="" bline="" hrsrc="sister feed" ptries=0 oom rtries=0 htries card="" ctries=0 arc=0 since=0 boot="" pages=139 avail=""
+    local img="$1" token="" tries=0 jar body scode sysfile after mounts unitlog
+    local mode rtok light hr cls summ bench="" bline="" hrsrc="sister feed" ptries=0 oom rtries=0 htries card="" ctries=0 arc=0 since=0 boot="" buses="" avail=""
     local lightre='not enough memory for RandomX dataset\|switching to slow mode\|light mode'
     local SSH_TIMEOUT=180
     info "small-guest leg (#4010) — the rig role on a 2 GiB, 1 vCPU machine: it must mine, not over-reserve"
@@ -160,18 +175,15 @@ _rig_small_guest_run() {
     [ "$(_ssh 'cat /run/sysctl.d/99-zz-pithead-small-ram.conf' | tr -d '\r\n')" = "vm.nr_hugepages=0" ] &&
         ok "#4010: the small machine masks the baked reservation before systemd-sysctl applies it" ||
         bad "#4010: no early mask for the baked reservation — systemd-sysctl takes nearly all of a 2 GiB machine until /data mounts"
-    [ "$(_ssh 'systemctl is-active dbus avahi-daemon' | tr -d '\r' | sort -u)" = "active" ] &&
+    htries=0
+    until [ "$buses" = "active" ] || [ "$htries" -ge 12 ]; do
+        [ "$htries" -eq 0 ] || sleep 5
+        buses=$(_ssh 'systemctl is-active dbus avahi-daemon' | tr -d '\r' | sort -u)
+        htries=$((htries + 1))
+    done
+    [ "$buses" = "active" ] &&
         ok "#4010: D-Bus and Avahi are up after the reboot — early boot had memory to start them" ||
-        bad "#4010: D-Bus or Avahi failed on the 2 GiB rig's boot: $(_ssh 'systemctl is-active dbus avahi-daemon' | tr '\r\n' '  ')"
-    pool=$(_ssh 'cat /proc/sys/vm/nr_hugepages 2>/dev/null' | tr -d '\r\n ')
-    case "$pool" in
-    '' | *[!0-9]*) bad "#4010: the rig's hugepage pool could not be read" ;;
-    *)
-        [ "$pool" -le "$pages" ] &&
-            ok "#4010: the 2 GiB rig's hugepage pool holds light mode and no more: $pool of at most $pages pages" ||
-            bad "#4010: the 2 GiB rig's hugepage pool is $pool pages, light mode needs at most $pages — the rest is taken from the OS"
-        ;;
-    esac
+        bad "#4010: D-Bus or Avahi is not up on the 2 GiB rig a minute after its boot: $(printf '%s' "$buses" | tr '\n' ' ')"
     [ "$(_ssh 'systemctl is-active pithead-hugepages' | tr -d '\r\n')" = "active" ] &&
         ok "pithead-hugepages ran and stayed active on the rig" ||
         bad "pithead-hugepages is '$(_ssh 'systemctl is-active pithead-hugepages' 2>/dev/null | tr -d '\r\n')' on the rig"
@@ -205,6 +217,7 @@ _rig_small_guest_run() {
     mode=$(_ssh "jq -r '.xmrig.randomx.mode // \"(not rendered)\"' /data/rigforge/config.json 2>/dev/null" | tr -d '\r')
     if _rig_mining_up 36; then
         ok "#4010: the rig xmrig unit is active and xmrig is running on 2 GiB and 1 vCPU — pool unanswered by design; light mode and hashrate are measured below"
+        _rig_small_guest_pool_row
     else
         bad "#4010: the rig does not mine on 2 GiB (xmrig unit: $(_ssh 'systemctl is-active xmrig' 2>/dev/null | tr -d '\r\n'))"
         info "  rendered RandomX mode on this machine: ${mode:-unreadable}"

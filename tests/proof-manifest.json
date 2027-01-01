@@ -1896,6 +1896,7 @@
             "_rig_share_state",
             "_rig_small_guest_boot",
             "_rig_small_guest_fast_mode",
+            "_rig_small_guest_pool_row",
             "_rig_small_guest_run",
             "_rig_small_guest_same_boot",
             "_rig_small_guest_unit_line",

@@ -152,7 +152,6 @@ chk "data-reset's repair tools are baked (e2fsck + mkfs.ext4, #1069 W11)" \
     'data_reset_repair_tools_present "$ROOT"'
 chk "image-upgrade gate's guest-local reflink filesystem tool is baked" \
     'test -x "$ROOT/usr/sbin/mkfs.xfs"'
-# Hugepages: the sysctl the Dockerfile calls load-bearing for the memory caps.
 chk "hugepage reservation baked (RandomX dataset must land in hugetlbfs)" 'grep -q "vm.nr_hugepages=3072" "$ROOT/etc/sysctl.d/99-pithead-hugepages.conf"'
 chk "hugepages sizing unit enabled (low-RAM boots degrade loudly, not silently)" 'test -L "$ROOT/etc/systemd/system/multi-user.target.wants/pithead-hugepages.service"'
 chk "address watch timer enabled and its script executable (#2463)" 'test -L "$ROOT/etc/systemd/system/timers.target.wants/pithead-address-watch.timer" && test -f "$ROOT/etc/systemd/system/pithead-address-watch.service" && test -x "$ROOT/usr/local/sbin/pithead-address-watch"'
