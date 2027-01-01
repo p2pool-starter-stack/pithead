@@ -114,6 +114,8 @@ The real A/B reset leg is `tests/os/phases/reset-slot.sh`; it checks wizard setu
 and reboot with setup still open before the final provisioned reboot.
 `tests/stack/test-cli-restore-sqlite.sh` checks administrative restore against real crashed
 SQLite WALs, including archived WAL rows and a clean-sidecar control.
+`tests/stack/test-restore-firewall-warning.sh` checks that the administrative and setup restores
+report the firewall from the archived setting, on the appliance and on a DIY host.
 
 The DIY lifecycle support-bundle leg is `tests/integration/lib/run-support-bundle.sh`;
 `check-support-bundle.py` in the same directory inspects the zip without extraction.

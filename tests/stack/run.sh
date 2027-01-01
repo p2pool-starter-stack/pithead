@@ -392,6 +392,7 @@ if in_block 7; then
     _d0=$((PASS + FAIL)) && source "$HERE/test-cli-restore-hardening.sh" && domain_ran test-cli-restore-hardening.sh "$_d0" "$?" || domain_ran test-cli-restore-hardening.sh "$_d0" "$?"
     _d0=$((PASS + FAIL)) && source "$HERE/test-cli-restore-sqlite.sh" && domain_ran test-cli-restore-sqlite.sh "$_d0" "$?" || domain_ran test-cli-restore-sqlite.sh "$_d0" "$?"
     _d0=$((PASS + FAIL)) && source "$HERE/test-restore-configless.sh" && domain_ran test-restore-configless.sh "$_d0" "$?" || domain_ran test-restore-configless.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/test-restore-firewall-warning.sh" && domain_ran test-restore-firewall-warning.sh "$_d0" "$?" || domain_ran test-restore-firewall-warning.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-install-verify.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-install-verify.sh" && domain_ran test-install-verify.sh "$_d0" "$?" || domain_ran test-install-verify.sh "$_d0" "$?"
 fi

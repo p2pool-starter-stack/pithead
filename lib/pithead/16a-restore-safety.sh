@@ -194,9 +194,13 @@ EOF
     mv -f -- "$seed" "$staged_env"
 }
 
-restore_stage_archive() { # <archive> <encrypted:0|1> <passphrase>
+restore_drops_firewall_opt_out() {
+    is_appliance && [ "$(normalize_bool "$(config_bool '.network.tor_egress_firewall' true "$1" 2>/dev/null)")" != true ]
+}
+
+restore_stage_archive() {
     local archive="$1" encrypted="$2" pass="$3" names details name unsafe=0
-    local staged_cfg staged_env staged_caddy paths_file err="" path trusted match env_path i=0
+    local staged_cfg staged_env staged_caddy paths_file err="" path trusted match env_path i=0 firewall_dropped=0
     local keys=(MONERO_DATA_DIR TARI_DATA_DIR P2POOL_DATA_DIR TOR_DATA_DIR DASHBOARD_DATA_DIR)
     restore_collect_destinations
     names=$(restore_archive_stream "$archive" "$encrypted" "$pass" | tar -tzf -) ||
@@ -227,13 +231,14 @@ restore_stage_archive() { # <archive> <encrypted:0|1> <passphrase>
         restore_discard_stage
         error "$err"
     fi
+    ! restore_drops_firewall_opt_out "$staged_cfg" || firewall_dropped=1
     if [ ! -f "$staged_cfg" ] || [ ! -f "$staged_env" ] || { [ -e "$staged_caddy" ] && [ ! -f "$staged_caddy" ]; } ||
         ! err=$(PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=1 PITHEAD_CONFIG_RESTORED_FIREWALL=1 PITHEAD_CONFIG_FILE="$staged_cfg" PITHEAD_ENV_FILE="$staged_env" RESTORE_PATH_FILE="$paths_file" bash -c \
             "source '${BASH_SOURCE[0]}' && parse_and_validate_config >/dev/null && printf '%s\\0' \"\$MONERO_DIR\" \"\$TARI_DIR\" \"\$P2POOL_DIR\" \"\$TOR_DATA_DIR\" \"\$DASHBOARD_DIR\" >\"\$RESTORE_PATH_FILE\"" 2>&1); then
         restore_discard_stage
         error "Archive does not contain a valid Pithead configuration — nothing was restored. $(tail -c 500 <<<"$err")"
     fi
-    [[ "$err" != *network.tor_egress_firewall=false* ]] || warn "network.tor_egress_firewall=false is not allowed on the appliance: the firewall stays enforced."
+    [ "$firewall_dropped" -eq 0 ] || warn "network.tor_egress_firewall=false is not allowed on the appliance: the firewall stays enforced."
 
     RESTORE_ALLOWED_DIRS=()
     while IFS= read -r -d '' path; do

@@ -203,9 +203,6 @@ restore_apply() ( # <archive> <passphrase> <errfile> [<config-only-dest>] [<dest
         return 1
     fi
 
-    # The archive stores paths relative to "/" (same convention `stack_backup`/`stack_restore`
-    # use), so the staged config lands at exactly "$root$CONFIG_FILE" underneath $tmp/tree —
-    # $root is the archive's own working directory, which need not be this box's $PWD.
     staged_cfg="$tree/$root$CONFIG_FILE"
     if [ ! -f "$staged_cfg" ] || ! jq -e . "$staged_cfg" >/dev/null 2>&1; then
         printf 'archive does not contain a usable configuration' >"$errf"
@@ -216,11 +213,13 @@ restore_apply() ( # <archive> <passphrase> <errfile> [<config-only-dest>] [<dest
         printf '%s' "$err" >"$errf"
         return 1
     fi
+    local firewall_dropped=0
+    ! restore_drops_firewall_opt_out "$staged_cfg" || firewall_dropped=1
     if ! err=$(PITHEAD_CONFIG_FILE="$staged_cfg" PITHEAD_ENV_FILE="$tree/$root$ENV_FILE" PITHEAD_CONFIG_SET=1 PITHEAD_CONFIG_RESTORED=1 PITHEAD_CONFIG_RESTORED_FIREWALL=1 bash -c "source '${BASH_SOURCE[0]}' && parse_and_validate_config" 2>&1); then
         printf '%s' "$err" | tail -n 2 | tr -d '[:cntrl:]' | tail -c 500 >"$errf"
         return 1
     fi
-    [[ "$err" != *network.tor_egress_firewall=false* ]] || warn "network.tor_egress_firewall=false is not allowed on the appliance: the firewall stays enforced."
+    [ "$firewall_dropped" -eq 0 ] || warn "network.tor_egress_firewall=false is not allowed on the appliance: the firewall stays enforced."
 
     if [ -n "$cfg_dest" ]; then
         if ! restore_card_stratum_seed "$staged_cfg" "$tree/$root$ENV_FILE" "$tmp/stratum-password" ||
