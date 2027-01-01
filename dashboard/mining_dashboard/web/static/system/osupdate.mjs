@@ -382,14 +382,16 @@ export class OsUpdateControl extends Component {
       (passive && passive.available) || (os.step && os.step !== "idle")
         ? " badge-accent"
         : " badge-outline";
-    const label = osBadgeLabel(os, passive);
+    const offered = passive?.available || (os.step && os.step !== "idle");
+    if (this.props.label && !offered && phase === "closed") return null;
+    const label = this.props.label || osBadgeLabel(os, passive);
     const open = phase !== "closed";
     return html`<button class=${"badge version-badge ml-2" + attention}
             title="Check for and apply signed OS image updates"
             onClick=${() => this.setState({ phase: open ? "closed" : ["reboot-pending", "slot-verifying"].includes(this.stepPhase()) ? this.stepPhase() : "idle" })}>
             ${label}
         </button>${
-          open
+          open && this.props.active !== false
             ? html`<${Modal} ref=${this.modalRef} title="System update" onCancel=${() => this.cancel()}
                   onClose=${() => this.setState({ phase: "closed", confirmText: "" })}>${this.renderBody()}</${Modal}>`
             : null

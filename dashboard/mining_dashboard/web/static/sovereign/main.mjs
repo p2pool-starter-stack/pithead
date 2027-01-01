@@ -95,7 +95,8 @@ export function initSovereign({
         worker=${route.page === "machines" ? new URL(win.location.href).searchParams.get("worker") : null} />`
           : page === "settings"
             ? html`<${SettingsPage} state=${state} connected=${data.connected}
-        sessionExpired=${data.sessionExpired} onDirtyChange=${(dirty) => onDirtyChange("lan", dirty)} />`
+        sessionExpired=${data.sessionExpired} active=${route.page === "settings"}
+        onDirtyChange=${(dirty) => onDirtyChange("lan", dirty)} />`
             : null);
   const paint = () => {
     doc.title = `Pithead — ${PAGES[route.page][0]}`;

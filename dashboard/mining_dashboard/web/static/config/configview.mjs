@@ -472,7 +472,7 @@ export class UpgradeControl extends Component {
     this.modalRef.current?.close();
   }
   async run() {
-    this.setState({ phase: "upgrading" });
+    this.setState({ phase: "upgrading", version: this.props.update.latest });
     try {
       const out = await runUpgrade(this.props.update.latest);
       this.setState({ phase: out.status === "upgraded" ? "done" : "failed", result: out });
@@ -482,12 +482,12 @@ export class UpgradeControl extends Component {
   }
 
   render() {
-    const { update, enabled } = this.props;
+    const { update, enabled, label, active } = this.props;
     const { phase, confirmText, result } = this.state;
     const available = enabled && update && update.available;
-    if (!available && phase !== "failed") return null;
-    const version = update?.latest;
-    const onClose = () => this.setState({ phase: "idle", confirmText: "" });
+    if (!available && ["idle", "confirm"].includes(phase)) return null;
+    const version = this.state.version || update?.latest;
+    const onClose = () => this.setState({ phase: "idle", confirmText: "", version: null });
     let modal = null;
     if (phase === "confirm") {
       modal = html`<${Modal} ref=${this.modalRef} title=${"Upgrade to " + version}
@@ -539,10 +539,10 @@ export class UpgradeControl extends Component {
         ? html`<button class="badge badge-accent version-badge ml-2"
               title=${"Upgrade the stack to " + version + " from the dashboard"}
               onClick=${() => this.setState({ phase: "confirm", confirmText: "" })}>
-              Upgrade to ${version}
+              ${label || `Upgrade to ${version}`}
           </button>`
         : null,
-      modal,
+      active === false ? null : modal,
     ];
   }
 }
