@@ -216,8 +216,8 @@ pwreset
 for old_verb in sys-reboot sys-poweroff; do
     pwintent "$UP1" "$old_verb"
     pwrun >/dev/null
-    assert_contains "the removed $old_verb verb is unknown" "$(pwerror "$UP1")" "unknown action"
-    assert_eq "the removed $old_verb verb orders nothing" "$(pwpower)" "0"
+    assert_contains "a removed sys power verb is unknown" "$(pwerror "$UP1")" "unknown action"
+    assert_eq "a removed sys power verb orders nothing" "$(pwpower)" "0"
     pwreset
 done
 
