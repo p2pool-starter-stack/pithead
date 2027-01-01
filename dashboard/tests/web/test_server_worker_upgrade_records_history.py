@@ -1,4 +1,7 @@
 # ruff: noqa: F403, F405
+from unittest.mock import AsyncMock
+
+from mining_dashboard.service.workers import worker_refresh
 from tests.web._server_support import *  # noqa: F403
 
 
@@ -10,6 +13,7 @@ class TestWorkerUpgradeRecordsHistory:
     async def _upgrade(self, worker_client, control_spool, monkeypatch, result):
         rid = str(uuid.uuid4())
         monkeypatch.setattr(control_service.uuid, "uuid4", lambda: uuid.UUID(rid))
+        monkeypatch.setattr(worker_refresh, "refresh_worker_after_upgrade", AsyncMock())
         (control_spool / "results" / f"{rid}.json").write_text(json.dumps(result))
         resp = await worker_client.post(
             "/api/control/worker-upgrade",
@@ -37,25 +41,22 @@ class TestWorkerUpgradeRecordsHistory:
         assert history[0]["type"] == "upgrade"
         assert history[0]["changes"] == {"version": "v1.11.2"}
         assert history[0]["change_id"] == "deadbeef"
-        # An applied upgrade must never leak into the config-editor prefill (#1014's own guard).
         assert worker_client.sm.get_last_applied_worker_config("rig1") == {}
 
-    async def test_noop_and_throttled_terminals_from_a_real_dial_are_recorded(
+    async def test_rig_terminals_from_a_real_dial_are_recorded(
         self, worker_client, control_spool, monkeypatch
     ):
-        # Distinct from the synchronous short-circuit noop above: this is the RIG's own /status
-        # terminal for a dial that actually happened (rigforge#320's first-class noop/throttled).
-        for status in ("noop", "throttled"):
+        for status in ("noop", "throttled", "superseded"):
             result = {
                 "status": status,
                 "change_id": f"cid-{status}",
                 "worker": "rig1",
                 "version": "v1.11.2",
-                "reason": "already current" if status == "noop" else "throttled: retry later",
+                "reason": "rig-supplied",
             }
             await self._upgrade(worker_client, control_spool, monkeypatch, result)
         statuses = {h["status"] for h in worker_client.sm.get_worker_config_history("rig1")}
-        assert statuses == {"noop", "throttled"}
+        assert statuses == {"noop", "throttled", "superseded"}
 
     async def test_pre_dial_rejection_recorded_with_the_requesters_worker_name(
         self, worker_client, control_spool, monkeypatch

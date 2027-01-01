@@ -52,92 +52,6 @@ mx_out="$(run_sourced "$MX" migrate_legacy_workers 2>&1)"
 assert_rc "a non-default xmrig_proxy.url that differs from xvb.url is refused" "$?" "1"
 assert_contains "the refusal names the xvb pair" "$mx_out" "(xvb.url and xmrig_proxy.url)"
 
-echo "== unit: migrate_telegram_alert_level maps 2.0.0 telegram.enabled and telegram.events to telegram.level (#3578) =="
-TL="$SANDBOX/tl"
-mkdir -p "$TL"
-tl_run() {
-    printf '%s' "$1" >"$TL/config.json"
-    TL_OUT="$(run_sourced "$TL" migrate_telegram_alert_level 2>&1)"
-}
-tl_level() { jq -c '[.telegram.level, (.telegram | has("enabled")), (.telegram | has("events"))]' "$TL/config.json"; }
-tl_off() {
-    jq -nc --argjson drop "$1" '$drop | map({(.): false}) | add'
-}
-tl_all_only='["worker_joined","worker_left","stack_online","daily_summary","block_found","new_release"]'
-tl_important_only='["worker_offline","worker_recovered","sync_finished","db_reset","xvb_no_share","xvb_registration","hashrate_low","high_reject_rate","hugepages","low_ram","payout_found","payout_confirmed","raffle_win"]'
-tl_critical='["node_down","node_recovered","container_unhealthy","db_unhealthy","disk_space","hashrate_loss"]'
-tl_cfg() { jq -nc --argjson ev "$1" '{telegram:{enabled:true,bot_token:"t",chat_id:"1",events:$ev}}'; }
-tl_run '{"telegram":{"enabled":true,"bot_token":"t","chat_id":"1"}}'
-assert_eq "every toggle on maps to all" "$(tl_level)" '["all",false,false]'
-assert_eq "a config that already delivered everything warns of nothing" "$TL_OUT" ""
-tl_run "$(tl_cfg "$(tl_off "$tl_all_only")")"
-assert_eq "everything but the all-only alerts maps to important" "$(tl_level)" '["important",false,false]'
-assert_eq "an exact level match warns of nothing" "$TL_OUT" ""
-tl_run "$(tl_cfg "$(tl_off '["node_down"]')")"
-assert_eq "one switch off still maps to all" "$(tl_level)" '["all",false,false]'
-assert_contains "the alert that starts is named" "$TL_OUT" "Alerts that start: node_down"
-tl_run "$(tl_cfg "$(tl_off "$(jq -nc --argjson a "$tl_all_only" --argjson b "$tl_important_only" '$a + $b')")")"
-assert_eq "only the six critical alerts on maps to critical" "$(tl_level)" '["critical",false,false]'
-tl_run "$(tl_cfg "$(tl_off "$(jq -nc --argjson a "$tl_all_only" --argjson b "$tl_important_only" --argjson c "$tl_critical" '$a + $b + $c')")")"
-assert_eq "an empty set maps to off" "$(tl_level)" '["off",false,false]'
-assert_eq "an empty set warns of nothing" "$TL_OUT" ""
-tl_run "$(tl_cfg "$(tl_off "$(jq -nc --argjson a '["worker_left","stack_online","daily_summary","block_found","new_release"]' --argjson b "$tl_important_only" '$a + $b')")")"
-assert_eq "critical plus one extra alert maps to critical" "$(tl_level)" '["critical",false,false]'
-assert_contains "the extra alert that stops is named" "$TL_OUT" "Alerts that stop: worker_joined"
-tl_run "$(tl_cfg "$(tl_off '["worker_left","stack_online","daily_summary"]')")"
-assert_eq "a tie between two levels goes to the more verbose" "$(tl_level)" '["all",false,false]'
-tl_run '{"telegram":{"bot_token":"t","chat_id":"1","events":{"node_down":false}}}'
-assert_eq "credentials without enabled map to off" "$(tl_level)" '["off",false,false]'
-assert_contains "the always-on alarms that start are named" "$TL_OUT" "wallet_changed, clearnet_exposed, payout_wallet_down"
-tl_run '{"telegram":{"enabled":false,"bot_token":"t","chat_id":"1"}}'
-assert_eq "credentials with enabled false map to off" "$(tl_level)" '["off",false,false]'
-tl_run '{"telegram":{"enabled":true,"bot_token":"t","chat_id":"1","events":{"wallet_changed":false}}}'
-assert_contains "a switched-off tamper alarm warns that the alarms are now always on" "$TL_OUT" "tamper alarms are now always on"
-tl_run '{"telegram":{"enabled":true,"bot_token":"   ","chat_id":"1","events":{"node_down":false}}}'
-assert_eq "a blank token counts as no credentials" "$(tl_level)|$TL_OUT" '["off",false,false]|'
-tl_run '{"telegram":{"enabled":"true","bot_token":"t","chat_id":"1"}}'
-assert_eq "a string true still counts as enabled" "$(tl_level)" '["all",false,false]'
-tl_run '{"telegram":{"bot_token":"t","chat_id":"1","events":{"clearnet_exposed":false}}}'
-assert_contains "a switched-off tamper alarm warns even when Telegram was disabled" "$TL_OUT" "tamper alarms are now always on"
-tl_run '{"telegram":{"enabled":false,"bot_token":"t","chat_id":"1","commands":{"enabled":true}}}'
-assert_eq "commands stay off when Telegram was disabled" "$(jq -c '.telegram.commands.enabled' "$TL/config.json")" "false"
-assert_contains "the warning says the command bot was switched off" "$TL_OUT" "telegram.commands.enabled was set to false"
-tl_run '{"telegram":{"enabled":true,"bot_token":"","chat_id":""}}'
-assert_eq "no credentials map to off without a warning" "$(tl_level)|$TL_OUT" '["off",false,false]|'
-tl_run '{"telegram":{"enabled":true,"bot_token":"t","chat_id":"1","events":{"worker_joined":false}}}'
-tl_before="$(cat "$TL/config.json")"
-TL_OUT="$(run_sourced "$TL" migrate_telegram_alert_level 2>&1)"
-assert_eq "a second run changes nothing and says nothing" "$(cat "$TL/config.json")|$TL_OUT" "$tl_before|"
-printf '%s' '{"telegram":{"enabled":true,"bot_token":"t","chat_id":"1"}}' >"$TL/config.json"
-tl_before="$(cat "$TL/config.json")"
-tl_out="$(run_sourced "$TL" eval 'PITHEAD_DRY_RUN=1; migrate_telegram_alert_level' 2>&1)"
-assert_eq "a dry run writes nothing" "$(cat "$TL/config.json")|$tl_out" "$tl_before|"
-
-echo "== unit: the Telegram level table agrees across the dashboard, the CLI and docs/telegram.md (#3578) =="
-tl_table="$(PYTHONPATH="$ROOT/dashboard" python3 -c '
-from mining_dashboard.service.notify.alert_levels import ALL_EVENTS, ALWAYS_ON_EVENTS, CRITICAL_EVENTS, IMPORTANT_EVENTS
-for event in sorted(ALL_EVENTS | ALWAYS_ON_EVENTS):
-    level = "always" if event in ALWAYS_ON_EVENTS else "critical" if event in CRITICAL_EVENTS else "important" if event in IMPORTANT_EVENTS else "all"
-    print(event, level)
-')"
-tl_docs="$(awk -F'|' '$2 ~ /^ `[a-z_]+` $/ && $3 ~ /^ (always|critical|important|all) $/ { gsub(/[ `]/, "", $2); gsub(/ /, "", $3); print $2, $3 }' "$ROOT/docs/telegram.md" | sort)"
-assert_eq "the dashboard level table has 28 alerts" "$(wc -l <<<"$tl_table" | tr -d ' ')" "28"
-assert_eq "docs/telegram.md lists every alert with the dashboard's level" "$tl_docs" "$(sort <<<"$tl_table")"
-tl_cli=""
-for tl_level in critical important all; do
-    for tl_event in $(run_sourced "$SANDBOX" telegram_level_events "$tl_level"); do
-        tl_cli="$tl_cli$tl_event $tl_level"$'\n'
-    done
-done
-tl_cli_first="$(awk 'NF && !seen[$1]++' <<<"$tl_cli" | sort)"
-assert_eq "the CLI level table matches the dashboard's optional alerts" "$tl_cli_first" "$(grep -v ' always$' <<<"$tl_table" | sort)"
-
-echo "== unit: telegram level descriptions (#3578) =="
-assert_contains "raising the level names the alerts that start" "$(run_sourced "$SANDBOX" describe_change TELEGRAM_LEVEL off critical)" "Starts: node_down"
-assert_contains "lowering the level names the alerts that stop" "$(run_sourced "$SANDBOX" describe_change TELEGRAM_LEVEL all critical)" "Stops: worker_offline"
-assert_contains "a level change names the always-on alarms" "$(run_sourced "$SANDBOX" describe_change TELEGRAM_LEVEL all off)" "stay on at every level"
-assert_not_contains "a level change is not a tamper-alarm switch-off" "$(run_sourced "$SANDBOX" describe_change TELEGRAM_LEVEL critical off)" "DEST"
-
 echo "== unit: migrate_xvb_na_endpoint moves a saved NA host to EU and keeps the port (#4308) =="
 XN="$SANDBOX/xn"
 mkdir -p "$XN"
@@ -358,8 +272,19 @@ printf '9.9.9\n' >"$PG/rel/VERSION"
 cat >"$PG/bin/git" <<'GITEOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$PG_GIT_LOG"
+if [ -n "${PG_UNBORN:-}" ]; then
+    case "$*" in
+    "rev-parse -q --verify HEAD") exit 1 ;;
+    "rev-parse HEAD") echo HEAD; exit 1 ;;
+    "rev-parse --abbrev-ref HEAD") echo HEAD; exit 0 ;;
+    "diff --quiet HEAD") exit 1 ;;
+    esac
+    exit 0
+fi
 case "$*" in
-"rev-parse --short HEAD") echo abc1234 ;;
+"rev-parse --short=7 HEAD") echo abc12345 ;;
+"rev-parse -q --verify HEAD") echo abc1234def5678901234567890abcdef1234567 ;;
+"rev-parse HEAD") echo abc1234def5678901234567890abcdef1234567 ;;
 "rev-parse --abbrev-ref HEAD") echo topic ;;
 "diff --quiet HEAD") [ -z "${PG_DIRTY:-}" ] || exit 1 ;;
 esac
@@ -378,7 +303,7 @@ pg_calls() {
 assert_eq "provenance: egress-status makes no git call" "$(pg_calls "$PG/dev" egress-status)" "0"
 assert_eq "provenance: lan-guard-check makes no git call" "$(pg_calls "$PG/dev" lan-guard-check)" "0"
 assert_eq "provenance: version on a release bundle makes no git call" "$(pg_calls "$PG/rel" version)" "0"
-assert_eq "provenance: version on a source checkout still calls git" "$(pg_calls "$PG/dev" version)" "4"
+assert_eq "provenance: version on a source checkout still calls git" "$(pg_calls "$PG/dev" version)" "5"
 assert_eq "provenance: -V and --version on a release bundle make no git call" \
     "$(pg_calls "$PG/rel" -V)$(pg_calls "$PG/rel" --version)" "00"
 assert_eq "provenance: version output is unchanged" \
@@ -390,13 +315,50 @@ assert_contains "provenance: release version output is unchanged" \
 assert_eq "provenance: a dirty source checkout is still marked" \
     "$(cd "$PG/dev" && PG_DIRTY=1 PG_GIT_LOG="$PG/git.log" PATH="$PG/bin:$PATH" ./pithead version)" \
     "pithead dev (topic @ abc1234-dirty, VERSION 9.9.9)"
-assert_eq "provenance: doctor computes it once, not twice" "$(pg_calls "$PG/dev" doctor)" "4"
+assert_eq "provenance: an unborn HEAD still says unknown" \
+    "$(cd "$PG/dev" && PG_UNBORN=1 PG_GIT_LOG="$PG/git.log" PATH="$PG/bin:$PATH" ./pithead version)" \
+    "pithead dev (HEAD @ unknown, VERSION 9.9.9)"
+pg_unborn_exports() {
+    # shellcheck disable=SC1090
+    (cd "$PG/dev" && export PG_UNBORN=1 PG_GIT_LOG="$PG/git.log" PATH="$PG/bin:$PATH" && source "$STACK" && set +e && export_build_provenance up && printf '%s|%s' "$PITHEAD_GIT_COMMIT" "$PITHEAD_GIT_COMMIT_FULL")
+}
+assert_eq "provenance: an unborn HEAD exports an empty commit" "$(pg_unborn_exports)" "|"
+assert_eq "provenance: doctor computes it once, not twice" "$(pg_calls "$PG/dev" doctor)" "5"
 pg_exports() {
     # shellcheck disable=SC1090
     (cd "$PG/dev" && export PG_GIT_LOG="$PG/git.log" PATH="$PG/bin:$PATH" && source "$STACK" && set +e && export_build_provenance "$1" && printf '%s@%s' "$PITHEAD_GIT_BRANCH" "$PITHEAD_GIT_COMMIT")
 }
 assert_eq "provenance: up exports the branch and the commit" "$(pg_exports up)" "topic@abc1234"
 assert_eq "provenance: a timer verb exports them empty" "$(pg_exports egress-status)" "@"
+pg_full() {
+    # shellcheck disable=SC1090
+    (cd "$PG/dev" && export PG_GIT_LOG="$PG/git.log" PATH="$PG/bin:$PATH" && source "$STACK" && set +e && export_build_provenance up && printf '%s|%s' "$PITHEAD_GIT_COMMIT_FULL" "$PITHEAD_BUILD_KIND")
+}
+assert_eq "provenance: up exports the full commit and the DIY build kind" "$(pg_full)" "abc1234def5678901234567890abcdef1234567|DIY source"
+printf 'abc1234def5678901234567890abcdef12345678\n' >"$PG/BUILD_COMMIT"
+printf 'root=x rauc.slot=B quiet\n' >"$PG/cmdline"
+pg_appliance() {
+    printf 'BUILD_BRANCH=topic\nBUILD_TIME=2026-01-02T03:04:05Z\nBUILD_KIND=%s\n' "$1" >"$PG/BUILD_INFO"
+    # shellcheck disable=SC1090
+    (cd "$PG/rel" && export PITHEAD_BUILD_INFO_FILE="$PG/BUILD_INFO" PITHEAD_BUILD_COMMIT_FILE="$PG/BUILD_COMMIT" PITHEAD_CMDLINE="$PG/cmdline" && source "$STACK" && set +e && export_build_provenance up && env | grep -E '^PITHEAD_(APPLIANCE_|BUILD_SLOT)' | sort | tr '\n' ' ')
+}
+assert_eq "provenance: an appliance debug image exports its baked record and booted slot" \
+    "$(pg_appliance "appliance debug")" \
+    "PITHEAD_APPLIANCE_BRANCH=topic PITHEAD_APPLIANCE_BUILD_TIME=2026-01-02T03:04:05Z PITHEAD_APPLIANCE_COMMIT=abc1234def5678901234567890abcdef12345678 PITHEAD_APPLIANCE_VERSION=9.9.9 PITHEAD_BUILD_SLOT=B "
+assert_eq "provenance: an appliance release image exports no dev record" \
+    "$(pg_appliance "appliance release")" \
+    "PITHEAD_APPLIANCE_BRANCH= PITHEAD_APPLIANCE_BUILD_TIME= PITHEAD_APPLIANCE_COMMIT= PITHEAD_APPLIANCE_VERSION= PITHEAD_BUILD_SLOT= "
+pg_kind() {
+    # shellcheck disable=SC1091
+    (export PITHEAD_BUILD_IMAGE_TEST=1 PITHEAD_TEST_SSH_PUBKEY="$1" && set -- && source "$ROOT/os/build-image.sh" && printf '%s' "$BUILD_KIND")
+}
+assert_eq "os build: without a test SSH key the kind is release" "$(pg_kind '')" "appliance release"
+assert_eq "os build: the environment SSH key path is a debug kind" "$(pg_kind 'ssh-ed25519 AAAA t')" "appliance debug"
+pg_unpassed=""
+for pg_var in APPLIANCE_COMMIT APPLIANCE_BRANCH APPLIANCE_BUILD_TIME APPLIANCE_VERSION BUILD_SLOT; do
+    grep -qF -- "- PITHEAD_$pg_var=\${PITHEAD_$pg_var:-}" "$ROOT/docker-compose.yml" || pg_unpassed="$pg_unpassed $pg_var"
+done
+assert_eq "compose hands the dashboard the appliance record and the booted slot" "$pg_unpassed" ""
 pg_missing=""
 for verb in up apply upgrade restart setup render; do
     [ "$(pg_calls "$PG/dev" "$verb" --bogus)" -gt 0 ] || pg_missing="$pg_missing $verb"

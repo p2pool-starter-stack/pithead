@@ -362,6 +362,12 @@ Local worker hashrate remains visible. The cards return to their figures on the 
 when that bootstrap state clears. P2Pool's data API has no explicit sync flag or progress
 percentage; this detects its initial minimum-difficulty view, not later stalls or peer loss.
 
+After a restart P2Pool first mines a private chain at low difficulty and counts the shares it finds
+there, although they never reach the real sidechain. Once a poll has seen P2Pool on that chain, the
+dashboard records none of those shares, nor a share found in the one poll in which P2Pool joins its
+sidechain, so **Shares in Window** does not jump after a restart. **Luck** can read near 0 % until
+P2Pool joins, because it is measured against the low difficulty that P2Pool reports until then.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./images/launch/simple.png">
   <img alt="Operational dashboard — Simple view" src="./images/launch/simple-light.png">
@@ -415,9 +421,22 @@ When the dashboard host is a name (not already an IP), the machine's IP shows be
 resolve from a phone or another LAN machine.
 
 A version badge sits beside the hostname. A released build shows the version (e.g. `v1.3.0`); a
-development or working-tree build shows a dashed `dev · branch @ commit` marker instead, so it is not
-mistaken for a release. It appears on every screen, including Sync Mode, so a screenshot in a bug
-report shows the build. To switch a `dev` build to a published release, see
+development build shows a dashed `dev@<short hash>` marker instead (with `-dirty` for uncommitted
+changes), so it is not mistaken for a release. It appears on every screen, including Sync Mode, so a
+screenshot in a bug report shows the build.
+
+A development build also has a footer on the main screen with the full commit hash, branch, `VERSION`
+base, build time (UTC), build kind (`DIY source` or `appliance debug`) and, on the appliance, the
+booted A/B slot. The branch reads `[hidden]` when its name looks like it holds an address, a dotted
+hostname, a `user@host`, a home-directory path or a token (a run of 20 or more letters and digits, a
+UUID, or a `glpat-`, `sk-` or `xox?-` key). A bare hostname with no dot and other tokens broken up by
+`-` or `_` are not recognised. A source checkout with no commits reads `dev build`.
+A source checkout records its build time when the dashboard image is built. A debug
+appliance image (`os/build-image.sh --ssh`) records its branch and build time in
+`/opt/pithead/BUILD_INFO` next to `/opt/pithead/BUILD_COMMIT`; `pithead` passes them and the booted
+slot to the dashboard when it starts the stack, so they follow the image across OS updates. The
+appliance's dashboard image and Compose file must be from a release or tree that includes this
+support. To switch a `dev` build to a published release, see
 [Switching a source checkout to release images](operations.md#switching-a-source-checkout-to-release-images).
 
 When a newer Pithead release is out, a clickable `New release vX.Y.Z available ↗` badge appears next
@@ -468,7 +487,7 @@ A strip of headline KPIs sits below the top bar:
 
 | KPI | Meaning |
 |---|---|
-| **Total Hashrate** | Your combined hashrate across all workers. |
+| **Total Hashrate (live)** | Your combined hashrate right now, across every online rig that is not mining elsewhere. Each rig counts its own 10-second rate; a rig whose API gives no fresh rate counts the proxy's 1-minute rate for it, then the 10-minute rate. A rig that disconnects counts only what is left of its 1-minute rate. A rig you rename counts once, although its old name stays in the worker table for a while. Rigs that share one worker name count the proxy's combined rate for that name. |
 | **Shares in Window** | Shares you currently hold in the P2Pool PPLNS window (green when above zero). |
 | **Raffle Eligible** | Whether you'd actually win **and** collect an XvB raffle payout: green **Yes**, red **No**. (Full definition in [Overview](#overview).) |
 | **Blocks Found** | P2Pool sidechain blocks your node has found. |
@@ -720,7 +739,8 @@ plotted point is. Short windows (1–10 min) react within a poll or two, so a ri
 shows up fast. Long windows (12–24 h) ride out the noise to show the trend. The choice is remembered
 across reloads. Two things to know:
 
-- `10 Min` is the default and matches the dashboard's headline hashrate.
+- `10 Min` is the default and plots the 10-minute total that Telegram and Prometheus report. The
+  headline **Total Hashrate (live)** uses shorter windows, so it moves before this line does.
 - The longer windows need that much rig uptime to fill. Right after a (re)start, `12 Hr`/`24 Hr` read
   low and climb until enough history exists. Per-window history is kept only *going forward* from the
   version that introduced this control, so those lines are flat at the far-left edge of a long range
@@ -732,7 +752,7 @@ The summary panel pulls the key numbers together:
 
 | Field | Meaning |
 |---|---|
-| **Total Hashrate** | Your combined hashrate across all workers. |
+| **Total Hashrate (live)** | Your combined hashrate right now, the same figure as in the [hero band](#hero-band). |
 | **Mining Mode** | What the stack is routing hashrate to right now (e.g. P2Pool, XvB, or a split). |
 | **Workers Alive** | How many rigs are connected and online right now. |
 | **Current Tier** | The XvB tier you're currently holding, the one cleared by the **lower of your credited 1h and 24h** donation averages, so a recent hashrate drop shows up right away. |
@@ -851,8 +871,9 @@ instead of a blank axis.
 
 The editor covers the keys RigForge lets the control path change: `pools`, `DONATION`, `autotune`,
 `watchdog`, `watchdog_interval_min`, and `max_temp_c`. Nothing else (identity, filesystem paths, API
-ports, the control token) is editable from here. Two modes edit the same set of keys and submit the
-same `{worker, changes}` request:
+ports, the control token) is editable from here. A change that includes `pools` asks you to type
+`APPLY` before it is sent, and the dashboard refuses a `pools` change that arrives without that
+confirmation. Two modes edit the same set of keys and submit the same `{worker, changes}` request:
 
 - **Table** (the default) — one row per writable key, prefilled from the last config the dashboard
   applied. Only the rows you touch go into the change.
@@ -863,8 +884,8 @@ same `{worker, changes}` request:
 
 Either way, click **Apply to rig**; RigForge validates the change, applies it, and — if the miner
 doesn't come back to a live hashrate — rolls it back on its own. The panel shows the outcome
-(applied / rejected / rolled back — or failed with the rig's reason, when its own rollback
-path broke) and appends it to the history.
+(applied / rejected / rolled back / superseded by a newer change — or failed with the rig's reason,
+when its own rollback path broke) and appends it to the history.
 
 > NOTE: An appliance rig defaults `DONATION` to 0 and honours any value from 0 up; the compiled
 > minimum is 0 from RigForge 1.18.1, and a RigForge build older than that needs an upgrade first. Worker
@@ -1287,7 +1308,9 @@ receipts and cursor. Dashboard totals, chart markers, Telegram earnings and comp
 markers use only the current wallet. Equivalent Tari address encodings share one identity.
 
 On upgrade, receipts saved without a wallet identity remain in the database under `unknown`.
-They do not contribute to current totals or scan progress. The first scan for each wallet
+They do not contribute to current totals or scan progress, and the **Confirmed on-chain** block
+says how many older payouts are stored but not shown, since they cannot be proven to belong to
+the current wallet. The first scan for each wallet
 starts from height zero and records the receipts it finds under that wallet's identity;
 rediscovered legacy receipts can therefore trigger confirmation alerts again. No receipts
 are assigned to a wallet merely because it is configured during the upgrade.
@@ -1358,12 +1381,14 @@ Monero one — owner-only `.env`, never logged or on a container command line, a
 Configuration editor/browser only as a masked sentinel; replacement requires typed `APPLY`. The
 running wallet necessarily receives the key. As an extra safeguard, because Tari has no key-import
 file, the three wallet secrets are delivered in an owner-only host file bind-mounted read-only into
-the wallet container, so their values never appear in `docker inspect`. The pinned wallet does not
-shut down on SIGTERM or SIGINT ([upstream issue](https://github.com/tari-project/tari/issues/8063)),
-so a container stop kills it after 10 seconds. The appliance test requires the pinned wallet to
-reopen the same SQLite database after this stop, retain its nonempty public identity (compared by
-fingerprint without logging the address) and reported state,
-and provide readable logs with no database-integrity errors before the forced stop is accepted.
+the wallet container, so their values never appear in `docker inspect`. The pinned wallet shuts
+down on SIGTERM (Tari v6.3.0 carries the fix for [tari#8063](https://github.com/tari-project/tari/issues/8063)).
+The container keeps the `KILL` capability so that its init, which runs as root, can pass that signal
+to the wallet running as uid 1000, and its stop timeout is 60 seconds. The appliance test fails
+unless the stop takes under 75 seconds and the wallet exits 0, and records the exit code. It also
+requires the pinned wallet to reopen the same SQLite database
+after the stop, retain its nonempty public identity (compared by fingerprint without logging
+the address) and reported state, and provide readable logs with no database-integrity errors.
 Local Tari node only. Its restore point is a **birthday** (`tari.payout_scan_birthday`, days since
 2022-01-01, as Tari Universe's `wallet_birthday`), not a block height. The wallet scans only through
 the local node's wallet HTTP service on the internal network, never Tari's public fallback node. Leave `tari.view_key` empty and none of the Tari half runs.
@@ -1722,7 +1747,8 @@ The flow mirrors the CLI's `apply`:
    error message; nothing is applied. The host validates and stages from one private copy of the
    claimed request, so a writer holding the original spool file open cannot change it mid-preview.
    Sensitive changes also show complete old and new non-secret
-   values; secret values remain masked.
+   values; secret values remain masked. A changed Tari explorer URL is named without its value,
+   and so is a worker API auth setting unless both values are `none`, `name` or `token`.
    A preview belongs to the config it was made against: if another tab or `./pithead apply`
    changes the config before you confirm, the commit is rejected with "preview again" and nothing
    is written, so a stale preview never overwrites the newer change
@@ -2238,7 +2264,8 @@ the host, with no SSH:
    after that check passes, so an aborted upgrade leaves the previous install's units serving the
    restarted dashboard; the previous dir stays intact as the rollback copy. An upgrade that has
    started a newer Tari major restarts nothing, because that would interrupt Tari's
-   [one-way database migration](operations.md#updating-the-stack). It leaves the new stack as it is, and
+   [one-way database migration](operations.md#updating-the-stack); an upgrade that cannot check whether
+   it has — for example because Docker does not answer — restarts nothing either, and says why. It leaves the new stack as it is, and
    the dashboard's control requests go unanswered until you finish the upgrade from the host. Without a `current ->`
    symlink naming a previous `pithead-vX.Y.Z` beside the new dir there is nothing to restart: the
    upgrade says so and leaves the new stack as it is. Any other layout (a plain `pithead/` extract, or data
@@ -2281,7 +2308,7 @@ install updates with `git pull`. If the upgrade fails, the result says so in the
 release lookup or bundle download changes nothing; a failure in `pithead upgrade` before it starts
 the new containers leaves the previous ones as they were; once they are started, a failed start or an
 unhealthy service on the versioned layout restarts the previous release's stack, unless a newer Tari
-major has started. In place, the
+major has started or whether one has started could not be checked. In place, the
 containers already recreated run the new images and any others stay on the previous ones. When the new
 containers fail to start or a service stays unhealthy, the last line of the log gives Compose's own
 reason, or names whichever of the dashboard, P2Pool and Tor ran out of time, with its status, and
@@ -2291,9 +2318,13 @@ machine's own log and does not show the host-only command or backup paths. There
 rollback for an in-place upgrade — the images of the previous release stay on disk, and
 `docker compose` state is recoverable the same way as a failed CLI upgrade. On the versioned layout
 the restart of the previous stack is attempted automatically; when the log says it failed, run
-`./pithead up` in the previous `pithead-vX.Y.Z` dir, which the result's recovery line names. After an
+`./pithead up` in the previous `pithead-vX.Y.Z` dir, which the result's recovery line names. If the log
+also says that Tari payout confirmation is stopped, run `docker stop tari-wallet` right after it: the
+previous wallet must not work on a database a newer one has changed. After an
 upgrade that started a newer Tari major there is no such restart, because it would interrupt the
-[Tari database migration](operations.md#updating-the-stack): the log says so. The failed
+[Tari database migration](operations.md#updating-the-stack): the log says so. The same applies
+when the check itself fails, for example because Docker does not answer: the previous stack is
+left down on purpose, and the upgrade is finished from the host once Docker responds. The failed
 upgrade leaves its own `pithead-v<new>/` behind: once the previous stack is running, remove that dir
 before retrying from the dashboard, or the retry finds it and upgrades the previous install in place. The
 host result names the restore point
@@ -2365,6 +2396,47 @@ not evidence that the release was faulty: a check can fail for a reason the upda
 and the named cause is what tells the two apart before you retry. Either way the machine ends on
 a working system; wallets, settings, and chain data live on the data partition and are never part
 of an update.
+
+### Rebooting and shutting down the appliance
+
+The control channel carries the host power actions `power-reboot` and `power-shutdown` for an
+appliance with no SSH. They are separate from the update flow's `os-reboot`, which still works only
+for an installed update. Each request carries exactly the keys `action`, `actor`, `confirm` and
+`id`; the host checks the typed word itself, `REBOOT` for a reboot and `SHUTDOWN` for a shutdown,
+so a missing or wrong word is rejected whatever the page sent. A shutdown leaves the machine off
+until someone presses its power button; there is no Wake-on-LAN. Mining and payouts stop while it
+is off.
+
+The lean preview's **Reboot** and **Power off** buttons send `sys-reboot` and `sys-poweroff`
+instead. For these the host checks that the install is an appliance and applies the one-per-drain
+and five-minute limits, but not the update-step, in-flight or host-lock refusals below.
+
+For `power-reboot` and `power-shutdown` the host refuses, with a reason in the result and a line in the control log, when:
+
+- the install is not a Pithead OS appliance;
+- the saved update step is downloading, installing, verifying or reboot-pending;
+- the saved update state cannot be read while an update is armed;
+- an earlier `rebooting` or `shutting-down` result from the last 5 minutes (fewer just after boot)
+  is still in flight;
+- the machine already runs the version of an installed update that is still being verified, because
+  a restart then falls back to the previous version (#3909);
+- another operation (apply, backup, restore, upgrade, reset or an update step) holds the host lock;
+- another power action already ran in the same drain, or a power action was accepted
+  in the last 5 minutes, including one that then failed.
+
+An accepted request writes its `rebooting` or `shutting-down` result and its audit line first, then
+stops the stack (`docker compose stop`, honouring each service's grace period), then runs `systemctl
+reboot` or `systemctl poweroff`. Each stop attempt is bounded at 5 minutes; a stop that errors is
+retried once and then logged, so the stop can take about 10 minutes before the power command runs,
+and systemd stops what is left during the power-off. After the stop and before the power command,
+the host empties the request queue, including requests that arrived during the stop: none of them
+runs. Valid requests among the first 50 get a `rejected` result; the rest are dropped. A repeated
+`power-shutdown` is cleared this way instead of powering the machine off again after the next boot.
+The exception is a stack stop that failed twice: the dashboard may still be running then, and a
+request it writes after the queue is emptied stays queued. Submit cleared requests again afterwards.
+If the result or the audit line cannot be written, nothing is stopped. A failed `systemctl` starts
+the stack again (`docker compose start`) and writes a `failed` result that says whether the stack
+came back.
 
 ## Tips
 

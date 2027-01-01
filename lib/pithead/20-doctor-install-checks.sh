@@ -293,3 +293,26 @@ check_dashboard_host_drift() {
     local msg="The machine's hostname is '$current' but .env still advertises '$rendered' — run './pithead apply' to refresh the dashboard address, then repoint any rigs pinned to the old name."
     dr_warn_surface dashboard-host "$msg" "$msg"
 }
+
+check_reset_requested() {
+    is_appliance || return 0
+    [ -e "$PRESEED_DIR/pithead-reset" ] || return 0
+    echo ""
+    echo "Factory reset:"
+    dr_warn factory-reset "A factory reset is still requested: the next boot erases /data. If the machine already rebooted for it, the reset did not complete; the pithead-data-reset service journal may say why."
+}
+
+check_stratum_tls_keypair() {
+    [ "$(normalize_bool "$(env_get PROXY_STRATUM_TLS)")" = true ] || return 0
+    local dir f missing=""
+    dir=$(env_get PROXY_TLS_DIR)
+    [ -n "$dir" ] || dir="$PWD/data/proxy-tls"
+    for f in cert.pem key.pem; do
+        [ -f "$dir/$f" ] || missing="${missing:+$missing and }$f"
+    done
+    if [ -z "$missing" ]; then
+        dr_ok stratum-tls-keypair "Stratum TLS key pair is present."
+    else
+        dr_fail_surface stratum-tls-keypair "Stratum TLS is on but the key pair is incomplete (missing: $missing in $dir) — xmrig-proxy starts without TLS and rigs that pin the certificate can't connect. Fix: run './pithead apply' to create the key pair again and restart xmrig-proxy, then pin the new fingerprint on each rig." "Stratum TLS is on but the key pair is incomplete (missing: $missing) — the proxy starts without TLS and rigs that pin the certificate can't connect. Open Configuration and complete the confirmation step to create the key pair again, then pin the new fingerprint on each rig."
+    fi
+}

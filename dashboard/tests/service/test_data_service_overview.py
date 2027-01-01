@@ -18,7 +18,9 @@ async def test_overview_reuses_the_existing_container_health_snapshot(reading):
             type(service.alert_service), "enabled", new_callable=PropertyMock, return_value=False
         ),
         patch.object(ds_mod, "DASHBOARD_FAIL_CLOSED", True),
-        patch.object(ds_mod, "get_container_health", AsyncMock(return_value=containers)) as collect,
+        patch.object(
+            ds_mod, "get_cached_container_health", AsyncMock(return_value=containers)
+        ) as collect,
     ):
         await _Iteration()._run_one_iteration(service, {"is_syncing": False}, {"is_syncing": False})
     assert service.latest_data["tor_health"] == reading

@@ -12,8 +12,7 @@ repoint_miner() {
             | (if any(.pools[]?; .url | ascii_downcase | contains(\$b)) then .
              else .pools = ([ (.pools[0]) + {url: (\$b + \":3333\"), tls: false, daemon: false, \"rig-id\": \"pithead-e2e\"} ] + .pools) end)
             | .pools |= ([.[] | select(.url | ascii_downcase | contains(\$b))] + [.[] | select(.url | ascii_downcase | contains(\$b) | not)])' \
-            '$MINER_XMRIG_CONFIG' > '$MINER_XMRIG_CONFIG.e2e.tmp' \
-        && mv '$MINER_XMRIG_CONFIG.e2e.tmp' '$MINER_XMRIG_CONFIG' && chmod 600 '$MINER_XMRIG_CONFIG'
+            '$MINER_XMRIG_CONFIG' | bash -c '$MINER_CFG_INSTALL' _ '$MINER_XMRIG_CONFIG'
     " || return 1
     local primary
     primary="$(on_miner "jq -r '.pools[0].url' '$MINER_XMRIG_CONFIG'")"
@@ -32,32 +31,62 @@ failover_miner_pool() {
     on_miner "
         jq --arg b '$BENCH_HOST' --arg f '$BENCH_HOST:$1' '
             [.pools[] | select(.url | ascii_downcase | contains(\$b))] as \$here
-            | .pools = ([ (\$here[0] + {url: \$f, \"rig-id\": \"pithead-e2e-failover\"}) ] + .pools)' \
-            '$MINER_XMRIG_CONFIG' > '$MINER_XMRIG_CONFIG.e2e.tmp' \
-        && mv '$MINER_XMRIG_CONFIG.e2e.tmp' '$MINER_XMRIG_CONFIG' && chmod 600 '$MINER_XMRIG_CONFIG'
+            | .pools = ([ (\$here[0] + {url: \$f, \"rig-id\": \"pithead-e2e-failover\"} | del(.pass)) ] + .pools)' \
+            '$MINER_XMRIG_CONFIG' | bash -c '$MINER_CFG_INSTALL' _ '$MINER_XMRIG_CONFIG'
     " || return 1
     miner_reload && wait_for 60 2 "the failed-over miner service" miner_service_active
 }
 
-# Stdin keeps the credential out of command lines.
-rotate_borrowed_stratum_password() { # stdin: new password
+MINER_CFG_INSTALL='staged=$(mktemp "$1.e2e-stage.XXXXXX") || exit 1
+trap "rm -f \"\$staged\"" EXIT
+cat >"$staged" && jq -e . "$staged" >/dev/null && chmod 600 "$staged" && mv "$staged" "$1"'
+
+borrowed_stratum_pools() {
+    jq -e --arg b "$1" --argjson tls "$2" --arg fp "$3" --rawfile p "$4" --arg port "$5" '
+        def bench: (.url // "" | ascii_downcase | sub("^[a-z][a-z0-9+.-]*://"; "")) == (($b | ascii_downcase) + ":" + $port);
+        def current: .pass == $p and (.tls // false) == $tls and (if $tls then .["tls-fingerprint"] == $fp else (.["tls-fingerprint"] // null) == null end);
+        if any(.pools[]?; bench) | not then error("no pool points at the bench stratum")
+        elif all(.pools[] | select(bench); current) then .
+        else .pools |= map(if bench then .pass = $p | .tls = $tls | (if $tls then .["tls-fingerprint"] = $fp else del(.["tls-fingerprint"]) end) else . end) end'
+}
+
+borrowed_stratum_env() {
+    on_bench "sed -n 's/^$1=//p' '$E2E_DIR/.env'" | tail -n 1
+}
+
+rotate_borrowed_stratum_password() {
     [ "${CI_RIG_RECOVERY_HOLD:-0}" = 1 ] || return 1
     [ -n "${MINER_ROTATE_CFG_BACKUP:-}" ] || return 1
-    on_miner "
-        umask 077; secret=\$(mktemp) || exit 1; trap 'rm -f \"\$secret\"' EXIT
-        IFS= read -r pass || test -n \"\$pass\" || exit 1; printf '%s' \"\$pass\" >\"\$secret\" || exit 1
-        test -e '$MINER_ROTATE_CFG_BACKUP' || cp -a '$MINER_XMRIG_CONFIG' '$MINER_ROTATE_CFG_BACKUP' || exit 1
-        jq --arg b '$BENCH_HOST' --rawfile p \"\$secret\" '
-            .pools |= map(if (.url | ascii_downcase | contains(\$b)) then .pass = \$p else . end)' \
-            '$MINER_XMRIG_CONFIG' > '$MINER_XMRIG_CONFIG.e2e.tmp' \
-        && mv '$MINER_XMRIG_CONFIG.e2e.tmp' '$MINER_XMRIG_CONFIG' && chmod 600 '$MINER_XMRIG_CONFIG'
-    " || return 1
+    local pass tls fp port current next
+    pass="$(borrowed_stratum_env PROXY_STRATUM_PASSWORD)" && [ -n "$pass" ] || return 1
+    tls="$(borrowed_stratum_env PROXY_STRATUM_TLS)" || return 1
+    fp="$(borrowed_stratum_env STRATUM_TLS_FINGERPRINT)" || return 1
+    if [ "$tls" = true ]; then
+        [[ "$fp" =~ ^[0-9a-f]{64}$ ]] || return 1
+    else
+        tls=false
+    fi
+    port="$(borrowed_stratum_env STRATUM_PORT)" || return 1
+    port="${port:-3333}"
+    [[ "$port" =~ ^[0-9]{1,5}$ ]] || return 1
+    current="$(on_miner "cat '$MINER_XMRIG_CONFIG'")" || return 1
+    next="$(printf '%s' "$current" | borrowed_stratum_pools "$BENCH_HOST" "$tls" "$fp" <(printf '%s' "$pass") "$port")" || return 1
+    [ "$(printf '%s' "$current" | jq -S .)" != "$(printf '%s' "$next" | jq -S .)" ] || return 0
+    on_miner "test -e '$MINER_ROTATE_CFG_BACKUP' || cp -a '$MINER_XMRIG_CONFIG' '$MINER_ROTATE_CFG_BACKUP'" || return 1
+    printf '%s\n' "$next" | on_miner "bash -c '$MINER_CFG_INSTALL' _ '$MINER_XMRIG_CONFIG'" || return 1
+    [ "$(on_miner "cat '$MINER_XMRIG_CONFIG'" | jq -S .)" = "$(printf '%s' "$next" | jq -S .)" ] || return 1
     miner_reload
 }
 
 restore_borrowed_stratum_password() {
-    [ -n "${MINER_ROTATE_CFG_BACKUP:-}" ] || return 1
-    restore_miner_config "$MINER_ROTATE_CFG_BACKUP" || return 1
+    local backup
+    [ -n "${MINER_ROTATE_CFG_BACKUP:-}" ] || return 0
+    backup="$(on_miner "if test -e '$MINER_ROTATE_CFG_BACKUP'; then echo present; else echo absent; fi")" || return 1
+    case "$backup" in
+    absent) ;;
+    present) restore_miner_config "$MINER_ROTATE_CFG_BACKUP" || return 1 ;;
+    *) return 1 ;;
+    esac
     MINER_ROTATE_CFG_BACKUP=""
 }
 
@@ -78,14 +107,12 @@ handle_borrow_rearm() {
     read -r owner action sequence extra <<<"$record"
     [ "$owner" = "$run_id" ] && [[ "$sequence" =~ ^[0-9]+$ ]] && [ -z "$extra" ] || return 1
     case "$action" in
-    rotate-stratum | scenario-stratum)
+    rotate-stratum)
         step "rotating the reserved miner's temporary stratum credential…"
         MINER_ROTATE_CFG_BACKUP="$MINER_XMRIG_CONFIG.e2e-rotate.$run_id"
-        on_bench "sed -n 's/^PROXY_STRATUM_PASSWORD=//p' '$E2E_DIR/.env'" | rotate_borrowed_stratum_password || return 1
-        if [ "$action" = scenario-stratum ]; then
-            printf '%s' "$record" | on_bench "cat > '$ack.tmp' && mv '$ack.tmp' '$ack'"
-            return
-        fi
+        rotate_borrowed_stratum_password && wait_for 60 2 "the rotated miner service" miner_service_active || return 1
+        printf '%s' "$record" | on_bench "cat > '$ack.tmp' && mv '$ack.tmp' '$ack'"
+        return
         ;;
     restore-stratum)
         step "restoring the reserved miner's temporary stratum credential…"
@@ -113,5 +140,4 @@ handle_borrow_rearm() {
         ;;
     *) return 1 ;;
     esac
-    wait_workers "$WORKERS" 180 && printf '%s' "$record" | on_bench "cat > '$ack.tmp' && mv '$ack.tmp' '$ack'"
 }

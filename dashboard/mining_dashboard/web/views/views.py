@@ -240,8 +240,7 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
     db_healthy = state_mgr.is_db_healthy()
     mode_tok, p2p_tok, xvb_tok = _mode_palette(metrics.mode)
     pool_net = build_pool_network(data, metrics)
-    # Built once, consumed twice: the Earnings card reads the full payload, the expected-vs-actual
-    # summary (#808) rolls the same figures up — one build, so the two can't disagree.
+    # One build feeds both cards, so they cannot disagree.
     earnings = build_earnings(
         data,
         metrics,
@@ -253,10 +252,15 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         ),
         xvb_day=xvb_current_tier_reward_day(metrics, state_mgr),
     )
+    if config.PAYOUT_CONFIRM_ENABLED:
+        earnings["confirmed"]["unattributed_count"] = state_mgr.count_unattributed_payouts(
+            "monero", configured_wallet_id("monero")
+        )
+    if config.TARI_PAYOUT_CONFIRM_ENABLED:
+        earnings["tari_confirmed"]["unattributed_count"] = state_mgr.count_unattributed_payouts(
+            "tari", configured_wallet_id("tari")
+        )
 
-    # XvB honesty figures (#866/#872), computed once and shared by the earnings summary and the
-    # tier calculator so the two can never disagree: the forecast win rate from XvB's own winners
-    # file, and the measured fraction of the published reward this wallet's wins actually paid.
     xvb_wins_day = xvb_realized = None
     if metrics.xvb_enabled:
         xvb_tiers = state_mgr.get_tiers()
@@ -271,9 +275,7 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
             p2pool_day=earnings["coeff_day"] * metrics.p2pool_30d,
         )
 
-    # Expected vs actual (#808) reads the published FACE value — it tempers its own XvB leg by
-    # the measured factor and labels the untempered fallback face value in the tooltip — so it
-    # is built before the calculator's copy is tempered below.
+    # Built before tempering because it reads the face value.
     earnings_summary = build_earnings_vs_actual(
         metrics,
         earnings,
@@ -281,9 +283,7 @@ def build_state(data, state_mgr, range_arg, window=None, avg_window=DEFAULT_HASH
         expected_wins_day=xvb_wins_day,
         realization=xvb_realized,
     )
-    # The calculator/energy copy (est.xvbDay) ships TEMPERED (#902): measured realization when
-    # this wallet has one, else the delivery prior's midpoint — the raw published figure was the
-    # last untempered money surface (a donating box's fiat net read ~3x high on the XvB addend).
+    # The raw published figure overstates a donating box's income.
     earnings["xvb_day"] = xvb_tempered_day(earnings["xvb_day"], xvb_realized)
 
     egress = egress_posture_from_config()  # per-component egress route + privacy roll-up (#170)

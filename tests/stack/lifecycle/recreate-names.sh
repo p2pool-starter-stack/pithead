@@ -7,7 +7,7 @@ assert_rc "Compose project ownership checks" "$?" 0
 echo "== unit: an apply never ends with a service under compose's recreate name (#2595) =="
 RN="$SANDBOX/recreate-names"
 mkdir -p "$RN"
-printf 'COMPOSE_PROFILES=local_node\n' >"$RN/.env"
+printf 'TOR_EGRESS_FIREWALL=false\nCOMPOSE_PROFILES=local_node\n' >"$RN/.env"
 printf 'monerod\np2pool\n' >"$RN/names"
 rn_out=$(
     cd "$RN" || exit
@@ -41,11 +41,9 @@ assert_eq "the rename waits until the old container is gone" "$(grep -c 'Renamed
 assert_not_contains "a rename blocked by the old container is not reported as a fault" "$rn_out" "should be named"
 
 echo "== unit: compose_up_checked retries once when the engine's stop API times out (#3300) =="
-# Replays bench job 267: the old dashboard outlived its grace period, was SIGKILLed, and Podman
-# answered the stop with a 500 about the exit file. The container is stopped on the second pass.
 ST="$SANDBOX/stop-timeout"
 mkdir -p "$ST"
-printf 'COMPOSE_PROFILES=local_node\n' >"$ST/.env"
+printf 'TOR_EGRESS_FIREWALL=false\nCOMPOSE_PROFILES=local_node\n' >"$ST/.env"
 st_out=$(
     cd "$ST" || exit
     # shellcheck disable=SC1090

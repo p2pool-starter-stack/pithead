@@ -107,16 +107,9 @@ remove_tari_wallet_volumes() {
                 error "Could not remove ${project}_$vol; stopped before removing .env. Retry when the volume is available."
         fi
     done
+    ! is_versioned_install_dir "$PWD" || rm -f "$(dirname "$PWD")/$TARI_WALLET_DB_RECORD"
 }
 
-# config-reset: back to unprovisioned, chains kept. Removing config.json is most of the mechanism
-# — pithead-firstboot's ConditionPathExists is `!config.json` AND `!machine-role`, and pithead-boot's
-# is the same two paths OR'd instead — but machine-role (lib/pithead/08-uninstall-firstboot.sh)
-# is written for every provisioned machine, coordinator or rig, not just rigs, so leaving it behind
-# holds pithead-boot's OR condition true and never lets the AND go false: the wizard would not
-# re-arm. Every data directory (chains, Tor onion keys, wallets, dashboard history) stays: only
-# config.json, machine-role and the files rendered from config.json go, so reconfiguring costs no
-# resync and the onion address survives.
 config_reset() {
     local assume_yes=0 arg
     for arg in "$@"; do

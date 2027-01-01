@@ -54,19 +54,6 @@ def _feed_rig_id(payload):
 
 
 def parse_rigforge(payload, now=None):
-    """Normalize the optional ``rigforge`` block off a worker ``/1/summary`` (#235).
-
-    A RigForge rig serves an ENRICHED feed on its ``api_port`` (default 8081): the whole XMRig
-    ``/1/summary`` object unchanged, plus one added ``rigforge`` key (rigforge#99). Point the rig's
-    descriptor ``port`` at that feed and the block rides in on the existing poll — no new read path.
-    A plain-xmrig rig has no ``rigforge`` key, so this returns ``None``. Nullable enriched fields
-    are defaulted; ``xmrig_api == "unreachable"`` becomes ``miner_down``. The top-level RigForge
-    ``generated_at`` stamp decides whether live telemetry is stale.
-
-    ``config`` is the rig's EFFECTIVE writable config (rigforge#253). Worker Inspect prefills it
-    from (#1235), rather than Pithead's last pushed record. A rig older than
-    v1.10.0 sends no ``config`` and this stays ``None``, so the editor falls back to the record.
-    """
     rf = payload.get("rigforge") if isinstance(payload, dict) else None
     if not isinstance(rf, dict):
         return None
@@ -80,6 +67,7 @@ def parse_rigforge(payload, now=None):
     wd_on = watchdog.get("mode") == "enabled"
     return {
         "generated_at": stamp if age is not None else None,
+        "miner_api": payload.get("endpoint"),
         "age_sec": age,
         "stale": age is None or age > STALE_AFTER_S,
         "version": rf.get("version"),
@@ -216,35 +204,18 @@ def _rig_writable_config(cfg):
     return mask_pool_credentials(out) or None
 
 
-# Terminal control outcomes the rig may mirror: applied/rejected/rolled_back/failed from a
-# control-apply (pithead control_worker_apply / rigforge#236), plus noop/throttled from a
-# control-upgrade (rigforge#320, v1.12.0). "started" (rigforge#320's in-flight upgrade marker) and
-# "accepted"/"running" (this dashboard's own still-polling placeholders) are non-terminal — never
-# reconciled from a read poll, only ever written while a change is still in flight. Mirrors
-# pithead's own control_worker_apply/control_worker_upgrade poll cases (#1001) so the mirror-side
-# and poll-side vocabularies can't drift apart again.
-_CONTROL_TERMINAL = ("applied", "rejected", "rolled_back", "failed", "noop", "throttled")
+_CONTROL_TERMINAL = (
+    "applied",
+    "rejected",
+    "rolled_back",
+    "failed",
+    "noop",
+    "throttled",
+    "superseded",
+)
 
 
 def parse_worker_control_status(payload):
-    """The rig's last control-apply/control-upgrade outcome, mirrored read-only into the SAME
-    enriched feed body under ``rigforge.control`` (#579, rigforge#346) — no new port, no token, it
-    rides the poll that already fetches the ``rigforge`` block for :func:`parse_rigforge`.
-
-    The host runner's synchronous ``/status`` poll after a worker-apply is capped at 20s
-    (rigforge#236's auto-rollback can take minutes); a change still mid-flight past that deadline
-    is honestly recorded ``accepted`` and nothing re-polls it. Rather than a new authenticated dial
-    to the rig's control port (the dashboard container never holds that token), a RigForge rig
-    mirrors its own last outcome into the already-open, unauthenticated read feed so the next
-    routine poll can catch up.
-
-    Returns ``{"change_id", "status", "reason"}`` only for a TERMINAL outcome: applied / rejected /
-    rolled_back / failed (rigforge#236), or noop (already on the target)/throttled (the rig's own
-    anti-beacon window — retry-later, not a fault) from rigforge#320. Returns ``None`` for a
-    still-in-flight change (``started``/``accepted``/``running``), a malformed block, or a rig that
-    doesn't mirror this yet (older RigForge, plain xmrig) — so a #185 history row is never
-    force-terminaled on bad or absent data.
-    """
     rf = payload.get("rigforge") if isinstance(payload, dict) else None
     ctrl = rf.get("control") if isinstance(rf, dict) else None
     if not isinstance(ctrl, dict):
@@ -425,8 +396,8 @@ class XMRigWorkerClient:
                     if isinstance(payload, dict):
                         payload = usable_reply(payload)
                         self._warned.pop(host, None)
-                        payload["api_ok"], payload["adopted"] = True, adopted
-                        payload["identity_change"] = False
+                        payload.update(api_ok=True, adopted=adopted, identity_change=False)
+                        payload["endpoint"] = f"{host}:{port}"
                         claimed = _feed_rig_id(payload)
                         if claimed and override.get("rig_id") != claimed:
                             resolved = _worker_override(name_token, safe_ip, claimed)

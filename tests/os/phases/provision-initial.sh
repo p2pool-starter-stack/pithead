@@ -4,13 +4,7 @@ source "${BASH_SOURCE[0]%/*}/../lib/redact-addr.sh"
 : "${OS_RUN_SUITE:?source via the suite runner}"
 source "$SCRIPT_DIR/miner-connection-leg.sh" || return $?
 source "$SCRIPT_DIR/registry-cut-leg.sh" || return $?
-# The provision leg proper, plus the one assertion that must survive its aborts.
-# #2059: the Tor-only egress ENFORCEMENT backstop used to be the last ~55 lines of the body below,
-# downstream of a dozen `return 1` aborts on unrelated liveness legs. Every battery to date aborted
-# upstream of it, so the repo's only proof that the kernel enforces Tor-only egress never ran —
-# silently, while the battery reported on everything it did reach, and a fail-open appliance shipped
-# green. It now runs on EVERY path and says out loud when it could not be exercised. The body's rc
-# is preserved, so an abort still stops the reboot and migration legs exactly as before.
+source "$SCRIPT_DIR/appliance-control-proxy-leg.sh" || return $?
 _phase_provision_initial() {
     local rc=0
     _phase_provision_initial_body || rc=$?
@@ -71,16 +65,7 @@ _phase_provision_initial_body() {
         rm -f "$jar"
         return 1
     }
-    provision_node_preflight "$ip" "$jar" unreachable.invalid dns \
-        "The node name did not resolve to an address." "the unreachable Tari consumer" || {
-        rm -f "$jar"
-        return 1
-    }
-    provision_node_preflight "$ip" "$jar" 127.0.0.1 address container "a loopback Tari endpoint" || {
-        rm -f "$jar"
-        return 1
-    }
-    provision_node_preflight_accepts_reserved_name "$ip" "$jar" || {
+    provision_wizard_refusals "$ip" "$jar" || {
         rm -f "$jar"
         return 1
     }
@@ -360,14 +345,8 @@ _phase_provision_initial_body() {
         if [[ "$miner_toggle_out" == *"local-miner: $miner_toggle_marker"* ]]; then ok "$miner_toggle_marker (#3090)"; else bad "$miner_toggle_marker (#3090)"; fi
     done
 
-    # Runs LAST, after the fresh-chain sync-gate checks above (#2333): its own local-node login
-    # edits are quick, but its remote-node round trip recreates monerod/tari and can poll up to 10
-    # minutes for the Tari chain_id proof. Placed any earlier, that wall-clock cost — not a bug in
-    # the round trip itself — risks the local chain (KVM's pruned scenario data) catching up before
-    # the sync-gate-hold checks above run, so they'd stop finding the "still syncing" hold they
-    # exist to prove (job 1044/1113/1172/1173: the checks above went red only once this leg's own
-    # round trip completed and consumed several extra minutes before them).
-    # Exercise the fixed read-only collector without opening a soak on this disposable guest.
+    phase_provision_control_proxy_proof
+
     local soak_dir soak_rc=0 soak_today
     soak_dir=$(mktemp -d) || {
         bad "soak probe scratch directory unavailable (#3188)"

@@ -19,7 +19,7 @@ cosign_available() {
 }
 
 cosign_run() {
-    local bin home rc args=()
+    local bin home rc args=() pull_said
     if bin=$(cosign_host_bin); then
         args=("${@/#\/w\//$PWD/}")
         home=$(mktemp -d) || return 1
@@ -28,8 +28,10 @@ cosign_run() {
         return "$rc"
     fi
     docker image inspect "$COSIGN_IMAGE" >/dev/null 2>&1 ||
-        docker pull -q "$COSIGN_IMAGE" >/dev/null 2>&1 ||
+        pull_said=$(docker pull -q "$COSIGN_IMAGE" 2>&1 >/dev/null) || {
+        printf '%s\n' "$pull_said" >&2
         return 1
+    }
     docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
         -e SIGSTORE_CT_LOG_PUBLIC_KEY_FILE=/dev/null \
         -v "$PWD:/w:ro" -w /w "$COSIGN_IMAGE" "$@"
@@ -105,13 +107,10 @@ verify_release_images() {
         is_appliance && docker image inspect "$image" >/dev/null 2>&1 && continue
         verified=$((verified + 1))
         if ! out=$(cosign_run verify --key cosign.pub --private-infrastructure "${cosign_registry_args[@]}" "$image" 2>&1); then
-            # Strip control chars: cosign's stderr echoes registry-supplied bytes, and error()
-            # prints via `echo -e`, so an attacker-controlled registry response could otherwise
-            # inject ANSI escapes into the operator's terminal (#376 review).
-            said=$(printf '%s' "$out" | tr -d '[:cntrl:]' | tail -c 300)
+            said=$(printf '%s' "$out" | tr -d '[:cntrl:]\\' | tail -c 300)
             case "$out" in
-            *"dial tcp "*": connect: "* | *"dial tcp "*": i/o timeout"* | *"dial tcp: lookup "* | *"read tcp "*": i/o timeout"* | *"read tcp "*": read: connection reset by peer"* | *"read tcp "*": read: connection timed out"*)
-                error "Signature verification could not complete for $image — cosign reports a network error reaching the registry, so the image is UNVERIFIED; refusing to pull or restart, nothing was changed. Check this machine's network path to the registry and retry. cosign said: $said"
+            *"dial tcp "*": connect: "* | *"dial tcp "*": i/o timeout"* | *"dial tcp: lookup "* | *"read tcp "*": i/o timeout"* | *"read tcp "*": read: connection reset by peer"* | *"read tcp "*": read: connection timed out"* | *"net/http: TLS handshake timeout"* | *"Client.Timeout exceeded while awaiting headers"*)
+                registry_unreachable_error "Signature verification could not complete for $image — cosign reports a network error reaching the registry, so the image is UNVERIFIED; refusing to pull or restart, nothing was changed. Check this machine's network path to the registry and retry. cosign said: $said"
                 ;;
             esac
             error "Signature verification FAILED for $image — the published image does not match the release key; refusing to pull or restart, nothing was changed. cosign said: $said"
@@ -124,8 +123,13 @@ verify_release_images() {
     fi
 }
 
+registry_unreachable_error() {
+    echo -e "${C_RED}[ERROR]${C_RESET} $1" >&2
+    exit "${PITHEAD_EX_REGISTRY_UNREACHABLE:-76}"
+}
+
 dashboard_holds_miner() {
-    curl -fsS --max-time 3 "http://127.0.0.1:8000/api/state" 2>/dev/null | jq -e '.miner_held == true' >/dev/null 2>&1
+    dashboard_state 3 | jq -e '.miner_held == true' >/dev/null 2>&1
 }
 
 wait_services_healthy() {
@@ -191,17 +195,52 @@ wait_services_healthy() {
 }
 
 tari_started_newer_major_than() {
-    local line status image running previous
-    line=$(docker inspect --type container --format '{{.State.Status}} {{.Config.Image}}' tari 2>/dev/null) || return 1
-    read -r status image <<<"$line"
+    local line status image running previous lowered
+    TARI_INSPECT_FAILURE=""
+    if ! line=$(docker inspect --type container --format '{{.State.Status}} {{.Config.Image}}' tari 2>&1); then
+        lowered=$(printf '%s' "$line" | tr '[:upper:]' '[:lower:]')
+        case "$lowered" in
+        *no\ such\ container* | *no\ such\ object*) return 1 ;;
+        esac
+        TARI_INSPECT_FAILURE=$(printf '%s' "$line" | tr -d '[:cntrl:]' | tail -c 300)
+        return 2
+    fi
+    read -r status image <<<"$(printf '%s\n' "$line" | awk '$1 ~ /^[a-z]+$/ && NF >= 2 { last = $0 } END { print last }')"
+    [ -n "$image" ] || return 1
     [ "$status" != created ] || return 1
     running=$(tari_image_major "$image") || return 1
     previous=$(tari_image_major "$(awk '$1 == "image:" && $2 ~ /\/minotari_node:/ { print $2; exit }' "$1/docker-compose.yml" 2>/dev/null)") || previous=0
     [ "$previous" -lt "$running" ]
 }
 
+readonly TARI_WALLET_DB_RECORD=".tari-wallet-db-image"
+
+tari_wallet_image() {
+    awk '$1 == "image:" && $2 ~ /\/minotari_console_wallet:/ { print $2; exit }' "$1/docker-compose.yml" 2>/dev/null
+}
+
+forget_tari_wallet_db_image() {
+    local record="$1/$TARI_WALLET_DB_RECORD" opened own
+    opened=$(cat "$record" 2>/dev/null) || return 0
+    own=$(tari_wallet_image .) || own=""
+    opened=${opened%%@*} own=${own%%@*}
+    semver_newer "${opened##*:}" "${own##*:}" || rm -f "$record"
+}
+
+tari_wallet_db_opened_by_other_image_than() {
+    local prev="$1" record="$2" status="" image="" previous
+    read -r status image < <(docker inspect --type container --format '{{.State.Status}} {{.Config.Image}}' tari-wallet 2>/dev/null) || true
+    previous=$(tari_wallet_image "$prev") || previous=""
+    if [ "$status" = created ] || [ "$image" = "$previous" ] || [[ "$image" != */minotari_console_wallet:* ]]; then
+        image=$(cat "$record" 2>/dev/null) || image=""
+    fi
+    [ -n "$image" ] && [ "$image" != "$previous" ] || return 1
+    printf '%s\n' "$image" >"$record" ||
+        warn "Could not write $record — if the next upgrade fails too, run 'docker stop tari-wallet' after the previous stack is back."
+}
+
 restore_previous_stack() {
-    local root here prev
+    local root here prev wallet_changed=0 bring_back='./pithead up'
     is_versioned_install_dir "$PWD" || return 0
     if [ ! -L "$(dirname "$PWD")/current" ]; then
         warn "$(dirname "$PWD") has no current symlink, so there is no previous release to restore — the new stack is left as it is."
@@ -215,13 +254,28 @@ restore_previous_stack() {
         warn "$root/current does not resolve to a previous pithead-vX.Y.Z install under $root, so the previous stack was not restored — restart it from its own directory with ./pithead up."
         return 0
     fi
-    if tari_started_newer_major_than "$prev"; then
+    local rc=0
+    tari_started_newer_major_than "$prev" || rc=$?
+    if [ "$rc" -eq 0 ]; then
         warn "The previous stack in $prev was not restarted: this release started a newer Tari major, whose one-way database migration must not be interrupted. Do not stop or restart the stack while 'docker logs tari' shows the migration running; once it ends, run ./pithead upgrade in $PWD."
         return 0
     fi
+    if [ "$rc" -eq 2 ]; then
+        warn "The previous stack in $prev was not restarted: whether this release started a newer Tari major could not be checked (${TARI_INSPECT_FAILURE:-docker inspect failed}), so restarting it could interrupt a one-way database migration. Do not go back to the previous release, and do not stop or restart the stack while 'docker logs tari' shows a migration running; once Docker responds and any migration has ended, run ./pithead upgrade in $PWD."
+        return 0
+    fi
+    if tari_wallet_db_opened_by_other_image_than "$prev" "$root/$TARI_WALLET_DB_RECORD"; then
+        wallet_changed=1
+        bring_back+='; docker stop tari-wallet'
+    fi
     log "Restoring the previous stack from $prev (current -> still points there)."
     (cd -- "$prev" && env -u STACK_VERSION -u PITHEAD_VERSION -u PITHEAD_GIT_COMMIT -u PITHEAD_GIT_BRANCH -u MONERO_RESTART -u TARI_RESTART PITHEAD_PULL=never ./pithead up) ||
-        warn "Could not restart the previous stack — run 'cd $prev && ./pithead up' to bring it back, or fix the new release and run ./pithead upgrade in $PWD."
+        warn "Could not restart the previous stack — run 'cd $prev && $bring_back' to bring it back, or fix the new release and run ./pithead upgrade in $PWD."
+    [ "$wallet_changed" = 1 ] || return 0
+    docker stop tari-wallet >/dev/null 2>&1 || true
+    local project
+    project=$(compose_project_name) || project=pithead
+    warn "Tari payout confirmation is stopped: this release started a newer Tari wallet, and the previous one may not open the wallet database after that. Mining and payouts do not need it. Fix the new release and run ./pithead upgrade in $PWD; the newer wallet then continues with that database. To stay on the previous release instead, run 'docker rm tari-wallet && docker volume rm ${project}_tari_wallet_db && rm -f $root/$TARI_WALLET_DB_RECORD', then ./pithead up in $prev: the wallet scans again from tari.payout_scan_birthday."
 }
 
 reconcile_compose_images() {

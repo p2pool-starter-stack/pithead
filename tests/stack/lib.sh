@@ -217,11 +217,12 @@ EOF
 case "$*" in
   'iptables -S PITHEAD-LAN') echo '-A PITHEAD-LAN -j DROP' ;;
   'iptables -S DOCKER-USER')
+    [ "${SANDBOX_EGRESS_RULES:-}" = absent ] || echo "-A DOCKER-USER -s ${SANDBOX_EGRESS_SUBNET:-172.28.0.0/24} -m comment --comment pithead-tor-egress -j DROP"
     for port in 18081 18083 18142; do
       echo "-A DOCKER-USER -p tcp -m tcp --dport $port -m conntrack --ctstate NEW -m comment --comment pithead-lan-guard -j PITHEAD-LAN"
     done ;;
   'iptables -S FORWARD') echo '-A FORWARD -j DOCKER-USER' ;;
-  # Drain piped input like the real command, so a writer under pipefail never takes SIGPIPE.
+  'sh -c '*/pithead-boot-units.lock) exec "$@" ;;
   iptables-restore* | ip6tables-restore* | 'nft -f -'* | tee\ * | chpasswd*) cat >/dev/null ;;
 esac
 exit 0

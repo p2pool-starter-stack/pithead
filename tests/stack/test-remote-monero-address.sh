@@ -13,7 +13,7 @@ rma_config() {
     jq -n --arg w "$CFG_VECTOR_XMR" --arg t "$VALID_TARI" --arg h "$1" --arg th "${2:-}" '{
         monero:{mode:"remote",wallet_address:$w,remote:{host:$h}},
         tari:({wallet_address:$t} + if $th == "" then {} else {mode:"remote",remote:{host:$th}} end),
-        p2pool:{pool:"mini"},dashboard:{secure:false,host:"box.lan"}}' >"$RMA/config.json"
+        p2pool:{pool:"mini"},network:{tor_egress_firewall:false},dashboard:{secure:false,host:"box.lan"}}' >"$RMA/config.json"
 }
 rma_run() {
     (cd "$RMA" && printf '\nn\n' | DOCKER_LOG=/dev/null PITHEAD_UNIT_DIR="$RMA/units" PATH="$RMA/bin:$PATH" ./pithead "$@" 2>&1)

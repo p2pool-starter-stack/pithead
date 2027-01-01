@@ -199,7 +199,7 @@ async def test_a_failed_primary_stops_the_proxy_only_when_no_backup_serves(
     svc.mining_guard = MiningGuard(clock=lambda: now[0])
     with (
         patch.object(mb, "zmq_publisher", return_value=True),
-        patch.object(ds, "get_container_health", AsyncMock(return_value=containers)),
+        patch.object(ds, "get_cached_container_health", AsyncMock(return_value=containers)),
         patch.object(
             pools_collector,
             "get_p2pool_log_signals",

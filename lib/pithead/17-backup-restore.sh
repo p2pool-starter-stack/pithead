@@ -245,8 +245,8 @@ stack_restore() {
     archive=$(cd "$(dirname "$archive")" && printf '%s/%s' "$PWD" "$(basename "$archive")")
     archive_source="$archive"
 
-    RESTORE_STAGE_DIR="" RESTORE_FIXED_BACKUPS=() RESTORE_FIXED_KEEP=""
-    trap restore_discard_stage EXIT
+    RESTORE_STAGE_DIR="" RESTORE_FIXED_BACKUPS=() RESTORE_FIXED_KEEP="" RESTORE_COMMIT_STARTED=0
+    trap restore_exit_cleanup EXIT
     restore_trap_signals
     RESTORE_STAGE_DIR=$(mktemp -d) || error "Could not create a private restore staging directory."
     if ! (umask 077 && cp -- "$archive" "$RESTORE_STAGE_DIR/.archive" && chmod 600 "$RESTORE_STAGE_DIR/.archive"); then
@@ -338,6 +338,7 @@ stack_restore() {
     ensure_owner "$DASHBOARD_DIR" "$APP_UID" "$APP_GID"
 
     rm -f -- .restore-paths
+    RESTORE_COMMIT_STARTED=0
     log "Restore complete. Start the stack with '$0 up'."
     mutation_lock_release
 }

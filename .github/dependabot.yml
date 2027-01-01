@@ -1,8 +1,3 @@
-# Dependabot (Wave 7 tooling, #282): automated dependency + CVE update PRs across every
-# supply-chain surface. Grouped + weekly to keep PR volume sane.
-#
-# Dependabot reads this file from the DEFAULT branch (`develop`) only and resolves every `directory:`
-# there; one entry per surface covers everything (CONTRIBUTING.md § One integration branch, #1163, #1425).
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -14,8 +9,10 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
 
-  # Dashboard Python deps — bumps the hashed uv.lock + pyproject floors (#283).
   - package-ecosystem: "uv"
     directory: "/dashboard"
     schedule:
@@ -23,9 +20,10 @@ updates:
     groups:
       python:
         patterns: ["*"]
+      python-security:
+        applies-to: security-updates
+        patterns: ["*"]
     ignore:
-      # protobuf/grpcio are pinned to what the vendored Tari gRPC stubs assert at import time
-      # (see dashboard/pyproject.toml); a major bump needs the stubs regenerated first.
       - dependency-name: "protobuf"
         update-types: ["version-update:semver-major"]
       - dependency-name: "grpcio"
@@ -48,9 +46,10 @@ updates:
     groups:
       docker:
         patterns: ["*"]
+      docker-security:
+        applies-to: security-updates
+        patterns: ["*"]
     ignore:
-      # Major/minor base bumps (e.g. python 3.11->3.14, ubuntu 24.04->26.04) are deliberate
-      # migrations, not security updates — keep Dependabot to digest + patch within the pinned tag.
       - dependency-name: "*"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
@@ -65,13 +64,10 @@ updates:
     groups:
       docker-appliance:
         patterns: ["*"]
+      docker-appliance-security:
+        applies-to: security-updates
+        patterns: ["*"]
     ignore:
-      # Same policy as the docker entry above, and it binds the golang builder tag: a 1.26 -> 1.27
-      # move is a deliberate rebake, not a security update. It does NOT constrain
-      # `debian:trixie-slim` — a single-segment codename tag yields no semver comparison for these
-      # conditions to act on, so what holds the appliance to trixie is the tag written into the
-      # FROM line, not this block. Digest-only bumps, which are the whole point here, carry no
-      # semver change and so pass both entries untouched (see PRs #729 and #1116).
       - dependency-name: "*"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
@@ -99,6 +95,9 @@ updates:
       compose:
         patterns: ["*"]
         exclude-patterns: ["tari-project/minotari_node", "tari-project/minotari_console_wallet"]
+      compose-security:
+        applies-to: security-updates
+        patterns: ["*"]
     ignore:
       - dependency-name: "caddy"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
@@ -126,6 +125,9 @@ updates:
     groups:
       test-harness:
         patterns: ["*"]
+      test-harness-security:
+        applies-to: security-updates
+        patterns: ["*"]
 
   - package-ecosystem: "docker"
     directory: "/tests/integration/mergemine"
@@ -141,6 +143,23 @@ updates:
     directory: "/dashboard/tests/browser"
     schedule:
       interval: "weekly"
+    groups:
+      browser-tests:
+        patterns: ["*"]
+      browser-tests-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: "cargo"
+    directory: "/tests/integration/mergemine/fixture"
+    schedule:
+      interval: "weekly"
+    groups:
+      mergemine-fixture:
+        patterns: ["*"]
+      mergemine-fixture-security:
+        applies-to: security-updates
+        patterns: ["*"]
 
   - package-ecosystem: "npm"
     directory: "/.config"

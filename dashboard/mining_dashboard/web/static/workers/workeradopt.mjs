@@ -11,6 +11,7 @@ import {
   DEFAULT_API_PORT,
   DEFAULT_CONTROL_PORT,
   hostIsInternal,
+  isValidRigId,
   validateAdoptFields,
 } from "./workeradoptlogic.mjs";
 
@@ -21,7 +22,7 @@ export class AdoptRigForm extends Component {
     super(props);
     this.state = {
       host: props.existing ? "" : props.ip || "",
-      rigId: props.rigId || "",
+      rigId: isValidRigId(props.rigId) ? props.rigId.trim() : "",
       apiPort: DEFAULT_API_PORT,
       controlPort: DEFAULT_CONTROL_PORT,
       token: "",

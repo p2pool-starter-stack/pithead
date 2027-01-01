@@ -141,8 +141,8 @@ sudo install -m 0755 "/tmp/shellcheck-v$SC/shellcheck" /usr/local/bin/shellcheck
 sudo curl -fsSL -o /usr/local/bin/shfmt "https://github.com/mvdan/sh/releases/download/v$SF/shfmt_v${SF}_linux_amd64"
 sudo chmod 0755 /usr/local/bin/shfmt
 
-# uv 0.12.13 (pinned installer; brings uvx; updates login-shell PATH)
-curl -LsSf https://astral.sh/uv/0.12.13/install.sh | sh
+# uv 0.14.0 (pinned installer; brings uvx; updates login-shell PATH)
+curl -LsSf https://astral.sh/uv/0.14.0/install.sh | sh
 ```
 
 The uv installer's bin directory is on a login shell's PATH only. Install the tools to a directory

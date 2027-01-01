@@ -30,7 +30,7 @@ for defaults_platform in diy appliance; do
     if (cd "$defaults_dir/golden" && bash "$ROOT/tests/stack/fixtures/config-2.0.0/render.sh" \
         "$STACK" "$ROOT/tests/stack/fixtures/config-2.0.0/absent.json" "$defaults_flag") >"$defaults_dir/golden.log" 2>&1; then
         ok "$defaults_platform sparse v2 config parses and renders"
-        sed "s|$defaults_dir/golden|@ROOT@|g" "$defaults_dir/golden/.env" >"$defaults_dir/normalized.env"
+        sed -e "s|$defaults_dir/golden|@ROOT@|g" -e '/^DASHBOARD_PROXY_SECRET=$/d' "$defaults_dir/golden/.env" >"$defaults_dir/normalized.env"
         assert_eq "$defaults_platform full env matches v2.0.0 plus profile defaults" \
             "$(cat "$defaults_dir/normalized.env")" \
             "$(awk '

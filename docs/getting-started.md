@@ -37,9 +37,7 @@ return to those checks after completing the appliance setup.
 > **TL;DR**
 >
 > ```bash
-> curl -fsSL https://github.com/p2pool-starter-stack/pithead/releases/latest/download/pithead.tar.gz | tar xz
-> cd pithead
-> ./pithead setup
+> curl -fsSL https://raw.githubusercontent.com/p2pool-starter-stack/pithead/main/install.sh | bash
 > ```
 >
 > Have a Monero payout address ready; Tari merge-mining is an optional beta, off unless you say yes, and has its own payout address.
@@ -55,7 +53,7 @@ return to those checks after completing the appliance setup.
 | CPU | A processor with AVX2 support for RandomX performance. |
 | RAM | 16 GB minimum with HugePages enabled (~6 GB is reserved for RandomX); 32 GB for a full node or long uptimes. |
 | Disk | A Monero node synced from genesis with pruning enabled consumed 285.8 GB in September 2026. Buy at least a 600 GB SSD with both Monero and Tari local, in either prune mode, or 370 GB with Tari off (the wizard default) or remote. Both chains keep growing, so a 2–4 TB drive is the set-and-forget choice. Running either node on another machine drops its share — see [Running a node elsewhere](hardware.md#running-a-node-elsewhere). |
-| Software | Docker Engine, Docker Compose V2, `jq`, `openssl`, and `python3`. |
+| Software | Docker Engine 28 or newer (`doctor` warns on an older one), Docker Compose V2, `jq`, `openssl`, and `python3`. |
 
 > 📐 Sizing guidance for the stack host — minimum vs. recommended specs, plus ways to run leaner —
 > is in **[Hardware Requirements](hardware.md)**. Miner specs live in
@@ -81,18 +79,32 @@ On an unsupported OS, or if dependency detection misfires on an unusual setup, r
 
 ## 2. Get the code
 
-Download the latest release. This pulls the published, tested images (no local build), so the
-dashboard shows the real version and the update-checker works:
+Install the latest release with the installer. It checks the bundle against the release's sha256
+and signature (with a pinned cosign it downloads when none is installed), unpacks it into
+`./pithead-<version>`, and starts the setup wizard there. Releases pull the published, tested
+images (no local build), so the dashboard shows the real version and the update-checker works:
 
 ```bash
-curl -fsSL https://github.com/p2pool-starter-stack/pithead/releases/latest/download/pithead.tar.gz | tar xz
-cd pithead
+curl -fsSL https://raw.githubusercontent.com/p2pool-starter-stack/pithead/main/install.sh | bash
 ```
 
-Leave `config.json` absent to use the setup wizard. Have a Monero payout address ready, and a
-Tari payout address if you enable merge-mining (Tari wallets are sometimes labeled Minotari).
-For a manual configuration, copy `config.minimal.json` or `config.reference.json` to `config.json`
-and edit it before setup. The minimal file uses the shared wizard defaults for a new install,
+Have a Monero payout address ready, and a Tari payout address if you enable merge-mining (Tari
+wallets are sometimes labeled Minotari).
+
+For a manual configuration, check the bundle and unpack it yourself, then copy
+`config.minimal.json` or `config.reference.json` to `config.json` and edit it before setup. This needs
+cosign v2.6.3 on the host, and nothing is unpacked unless the signature checks out:
+
+```bash
+base=https://github.com/p2pool-starter-stack/pithead/releases/latest/download
+curl -fsSLO --proto =https --proto-redir =https "$base/pithead.tar.gz"
+curl -fsSLO --proto =https --proto-redir =https "$base/pithead.tar.gz.sig"
+curl -fsSL --proto =https --proto-redir =https -o cosign.pub https://raw.githubusercontent.com/p2pool-starter-stack/pithead/main/cosign.pub
+cosign verify-blob --key cosign.pub --signature pithead.tar.gz.sig --insecure-ignore-tlog=true pithead.tar.gz &&
+    tar xzf pithead.tar.gz && cd pithead
+```
+
+The minimal file uses the shared wizard defaults for a new install,
 including Tari off; the reference file retains legacy absent-key values to preserve existing
 configs.
 
@@ -100,7 +112,7 @@ configs.
 
 To build the images locally instead of pulling the published ones, e.g. to develop or modify the
 stack, clone the repo. pithead sees the `build/` context and builds locally, tagging the images `:dev`
-(the dashboard badge then reads `dev · <branch> @ <commit>` instead of the release version):
+(the dashboard badge then reads `dev@<short hash>` instead of the release version):
 
 ```bash
 git clone https://github.com/p2pool-starter-stack/pithead.git
@@ -154,6 +166,8 @@ after operator assistance must be recorded as assisted recovery, not an unattend
 ./pithead setup
 ```
 
+The installer starts this for you. Run it yourself after a manual download, or to re-run setup later.
+
 Setup walks through five stages. It's interactive on the first run and safe to re-run later.
 
 1. **Dependency check.** Verifies Docker, Docker Compose, `jq`, `openssl`, and `python3` are present. On
@@ -163,7 +177,7 @@ Setup walks through five stages. It's interactive on the first run and safe to r
 2. **Interactive configuration.** Asks only what only you can answer, in two short stages, then
    fills in the rest and writes a minimal `config.json`, locked down to owner-only (`chmod 600`).
    Use a dedicated Monero mining wallet: P2Pool payout addresses are public
-   ([P2Pool's guidance](https://github.com/SChernykh/p2pool/releases/tag/v4.18.1)).
+   ([P2Pool's guidance](https://github.com/SChernykh/p2pool/releases/tag/v4.19)).
    - **Required:** your Monero wallet address and whether you're running a local Monero node (the
      default — the stack runs its own) or connecting to a remote one. Local-node RPC credentials
      are generated automatically. Setup inherits the `mini` P2Pool sidechain default. It generates

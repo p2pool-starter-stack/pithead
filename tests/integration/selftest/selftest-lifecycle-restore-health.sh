@@ -342,10 +342,10 @@ assert_contains "the extracted gate includes lifecycle and fault injection" "$MA
 drive_gate() {
     (
         # shellcheck disable=SC2034
-        RUN_LIFECYCLE=1 RUN_RESET_DASHBOARD=0 RUN_ROTATE_SECRETS=1 RUN_FAULTS=1 RUN_AUTH_FAIL_CLOSED=0 RUN_SVC_RESTART=0 RUN_HARDENING=0 RUN_XVB_ROUTING=0 RUN_ALERT_EGRESS=0 \
+        RUN_LIFECYCLE=1 RUN_RESET_DASHBOARD=0 RUN_ROTATE_SECRETS=1 RUN_FAULTS=1 RUN_AUTH_FAIL_CLOSED=0 RUN_SVC_RESTART=0 RUN_STRATUM_TLS_REPAIR=0 RUN_HARDENING=0 RUN_XVB_ROUTING=0 RUN_ALERT_EGRESS=0 \
             RUN_MERGEMINE_SUBMIT=0 RUN_MERGEMINE_LOCALNET=0 RUN_FAILOVER_VIEW=0 RUN_SUBNET=0 \
             RUN_ROTATE_ONION="${4:-0}" RUN_TARI_STRANDED="${4:-0}" RUN_MONERO_STRANDED="${4:-0}" \
-            rig_control_ok="${2:-1}" fault_ran=no lifecycle_rc="$1" preview_rc="${3:-0}"
+            rig_control_ok="${2:-1}" gate_reason="the rigforge-control phase failed, so the rig is not back on its baseline" fault_ran=no lifecycle_rc="$1" preview_rc="${3:-0}"
         run_p2pool_preview() { return "$preview_rc"; }
         run_lifecycle() {
             LIFECYCLE_STACK_INTACT="${intact:-0}"
@@ -389,7 +389,7 @@ assert_eq "successful rigforge-control does not report phases skipped" "${GATED_
 drive_abort() {
     (
         # shellcheck disable=SC2034
-        RUN_LIFECYCLE=1 RUN_RESET_DASHBOARD=0 RUN_ROTATE_SECRETS=0 RUN_FAULTS=0 RUN_AUTH_FAIL_CLOSED=0 RUN_SVC_RESTART=0 RUN_HARDENING=0 RUN_XVB_ROUTING=0 RUN_ALERT_EGRESS=0 \
+        RUN_LIFECYCLE=1 RUN_RESET_DASHBOARD=0 RUN_ROTATE_SECRETS=0 RUN_FAULTS=0 RUN_AUTH_FAIL_CLOSED=0 RUN_SVC_RESTART=0 RUN_STRATUM_TLS_REPAIR=0 RUN_HARDENING=0 RUN_XVB_ROUTING=0 RUN_ALERT_EGRESS=0 \
             RUN_MERGEMINE_SUBMIT=0 RUN_MERGEMINE_LOCALNET=0 RUN_FAILOVER_VIEW=0 RUN_SUBNET=0 RUN_ROTATE_ONION=0 RUN_TARI_STRANDED=0 RUN_MONERO_STRANDED=0 rig_control_ok=1 IT_FAIL=0 rows="" lc_rc="$1" lc_step="$2" lc_own="$3"
         # shellcheck disable=SC2034
         run_lifecycle() {

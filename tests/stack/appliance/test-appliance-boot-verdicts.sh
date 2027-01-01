@@ -269,26 +269,28 @@ assert_eq "the judged console is kept at <log>.failed" "$(cat "$FBV/no-boot.fail
 # (A missing log fails the copy for root too, where a read-only directory would not.)
 verdict=$(fault_boot_verdict "$FBV/absent" 0)
 assert_contains "a console that cannot be kept is named in the verdict" "$verdict" "could not keep the console at $FBV/absent.failed"
+mkdir "$FBV/bin"
+cat >"$FBV/bin/virsh" <<'STUB'
+#!/usr/bin/env bash
+n=$(cat "$FBV/destroys")
+case "$1" in
+destroy)
+    echo $((n + 1)) >"$FBV/destroys"
+    [ "$want" -gt 0 ] && [ $((n + 1)) -ge "$want" ] && exit 0
+    echo "error: Failed to terminate process: Device or resource busy" >&2
+    exit 1
+    ;;
+domstate) if [ "$want" -gt 0 ] && [ "$n" -ge "$want" ]; then echo "shut off"; else echo running; fi ;;
+esac
+STUB
+chmod +x "$FBV/bin/virsh"
 pcut() {
     (
         # shellcheck source=tests/os/kvm-preflight.sh
         source "$ROOT/tests/os/kvm-preflight.sh"
         VM=fixture
-        want="$1"
+        export FBV want="$1" PATH="$FBV/bin:$PATH"
         echo 0 >"$FBV/destroys"
-        virsh() {
-            local n
-            n=$(cat "$FBV/destroys")
-            case "$1" in
-            destroy)
-                echo $((n + 1)) >"$FBV/destroys"
-                [ "$want" -gt 0 ] && [ $((n + 1)) -ge "$want" ] && return 0
-                echo "error: Failed to terminate process: Device or resource busy" >&2
-                return 1
-                ;;
-            domstate) if [ "$want" -gt 0 ] && [ "$n" -ge "$want" ]; then echo "shut off"; else echo running; fi ;;
-            esac
-        }
         sleep() { :; }
         out=$(fault_power_cut)
         rc=$?
@@ -371,9 +373,11 @@ boot_progress_case() (
     sync() { :; }
     restore_data_floor_after_fallback() { :; }
     timeout() { :; }
-    gate_loop=$(sed -n '/^gate_wait_started=/,/^done$/p' "$ROOT/os/overlay/pithead-boot")
-    gate_loop=${gate_loop//\/dev\/tty1/${3:-$SANDBOX/boot-progress-vga}}
-    eval "${gate_loop//\/dev\/ttyS0/$SANDBOX/boot-progress-serial}"
+    unset PITHEAD_BOOT_CONSOLES
+    boot_console_src=$(sed -n '/^boot_console()/,/^}/p' "$ROOT/os/overlay/pithead-boot")
+    boot_console_src=${boot_console_src//\/dev\/tty1/${3:-$SANDBOX/boot-progress-vga}}
+    eval "${boot_console_src//\/dev\/ttyS0/$SANDBOX/boot-progress-serial}"
+    eval "$(sed -n '/^gate_wait_started=/,/^done$/p' "$ROOT/os/overlay/pithead-boot")"
 )
 touch "$SANDBOX/boot-progress-vga" "$SANDBOX/boot-progress-serial"
 progress_text='Leave it powered on: if an update never becomes healthy, the machine goes back to the previous version by itself.'

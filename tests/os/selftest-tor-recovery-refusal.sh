@@ -113,6 +113,7 @@ phase_provision_registry_untouched() { :; }
 phase_provision_baked_stack() { :; }
 phase_provision_no_pull_before_load() { :; }
 stage_dashboard_exposure_addresses() { :; }
+provision_wizard_refusals() { :; }
 provision_node_preflight() { :; }
 provision_node_preflight_accepts_reserved_name() { :; }
 provision_setup_failure_recovery() { :; }

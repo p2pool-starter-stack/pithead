@@ -74,7 +74,12 @@ PYEOF
 }
 
 validate_payout_keys() {
-    local address_keys derived explicit
+    local address_keys derived explicit _xtrace_was_on=0
+    case $- in *x*)
+        _xtrace_was_on=1
+        set +x
+        ;;
+    esac
     if [ -n "$MONERO_VIEW_KEY" ]; then
         address_keys=$(MONERO_ADDRESS_KEY_ONLY=1 monero_address_type "$MONERO_WALLET")
         derived=$(payout_public_view_key monero "$MONERO_VIEW_KEY") ||
@@ -96,4 +101,5 @@ validate_payout_keys() {
         [ -z "$explicit" ] || [ "$explicit" = "$TARI_SPEND_PUBLIC_KEY" ] ||
             error "tari.spend_public_key disagrees with tari.wallet_address. Leave it empty to derive the public spend key from the address."
     fi
+    [ "$_xtrace_was_on" -eq 0 ] || set -x
 }

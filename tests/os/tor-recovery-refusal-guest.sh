@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Read-only Tor recovery refusal proof inside this job's provisioned guest.
 set -euo pipefail
 cd /data/pithead
-# shellcheck disable=SC1091 # Generated CLI exists only in the provisioned guest.
+# shellcheck source=/dev/null
 source ./pithead
 umask 077
 export TMPDIR="${TMPDIR:-/run}"

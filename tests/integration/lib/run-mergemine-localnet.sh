@@ -1,26 +1,7 @@
 # shellcheck shell=bash
 : "${INTEGRATION_RUN_SUITE:?source via the suite runner}"
-#
-# Merge-mining acceptance leg (#2589; row V5 of #1129): a real Tari node serves P2Pool 4.18.1 its
-# aux templates and accepts the blocks P2Pool submits. run-mergemine-submit.sh (V6) runs Tari's
-# validator on the payload under mainnet rules; here a live node judges the whole round trip.
-#
-# The shipping minotari_node build runs only MainNet and StageNet, and StageNet never activates the
-# coinbase-prefix payload P2Pool 4.18.1 sends. LocalNet activates it at height 0 but needs Tari's
-# testnet-target build. The node is therefore Tari's published `-esme` image of the release that
-# docker-compose.yml pins: the same source revision, built with TARI_TARGET_NETWORK=testnet. The leg
-# prints both images' references, revisions and build targets as the recorded difference.
-#
-# The node runs alone on an --internal docker network, with no route out and no peers. LocalNet's
-# RandomXM difficulty is fixed at 1. The throwaway P2Pool from build/p2pool (the release archive
-# under test, unmodified) joins that network and mining_net, where it reads the box's monerod as the
-# stack's P2Pool does. Its built-in light-mode miner runs until P2Pool reports blocks at
-# MML_WANT_HEIGHTS heights. The probe then reads every reported block back from the node. Tari's
-# SubmitBlock also answers OK for an orphan, so the verdicts come from the node's main chain.
-# No live stack container is touched. P2Pool pays the box's configured wallets, as in V6.
 
-# The `-esme` twin of the minotari_node pin in docker-compose.yml; the selftest keeps the versions equal.
-MML_TARI_IMAGE="ghcr.io/tari-project/minotari_node:v6.0.1-pre.0-esme@sha256:7ff4e7e3884bee360110ccf6166fdb4d50718cd2299face638d4a4369253c0b0"
+MML_TARI_IMAGE="ghcr.io/tari-project/minotari_node:v6.3.0-esme@sha256:aa196464a1c0ccf93c76e01bebf20850f55936e5cff593b24f2940503a2c070a"
 MML_NET=itest-mm-localnet
 MML_GRPC_PORT=18142
 MML_WANT_HEIGHTS=5
@@ -83,11 +64,11 @@ run_mergemine_localnet() {
     fi
 
     _mml_cleanup 0
-    it_log "building the LocalNet probe and P2Pool $MM_P2POOL_VERSION; pulling Tari's testnet-target image"
+    it_log "building the LocalNet probe and P2Pool; pulling Tari's testnet-target image"
     if ! rx "docker build --target probe -t itest-mm-probe tests/integration/mergemine" >"$OUT_DIR/mergemine-localnet-build.log" 2>&1 ||
-        ! rx "docker build -t itest-mm-p2pool --build-arg P2POOL_VERSION=$(quote_arg "$MM_P2POOL_VERSION") --build-arg P2POOL_HASH=$(quote_arg "$MM_P2POOL_HASH") build/p2pool" >>"$OUT_DIR/mergemine-localnet-build.log" 2>&1 ||
+        ! rx "docker build -t itest-mm-p2pool build/p2pool" >>"$OUT_DIR/mergemine-localnet-build.log" 2>&1 ||
         ! rx "docker pull -q $(quote_arg "$MML_TARI_IMAGE")" >>"$OUT_DIR/mergemine-localnet-build.log" 2>&1; then
-        it_fail "mergemine-localnet: probe and P2Pool $MM_P2POOL_VERSION build, Tari's LocalNet image pulls" "see $OUT_DIR/mergemine-localnet-build.log"
+        it_fail "mergemine-localnet: probe and P2Pool build, Tari's LocalNet image pulls" "see $OUT_DIR/mergemine-localnet-build.log"
         _mml_cleanup 0
         return 0
     fi
@@ -95,7 +76,7 @@ run_mergemine_localnet() {
     [ "$pulled" = 0 ] || rx "docker pull -q $(quote_arg "$ship")" >>"$OUT_DIR/mergemine-localnet-build.log" 2>&1 || true
     it_log "mergemine-localnet shipping image: $ship"
     it_log "mergemine-localnet LocalNet image: $MML_TARI_IMAGE"
-    it_log "mergemine-localnet P2Pool: $(rx "docker run --rm --entrypoint p2pool itest-mm-p2pool --version 2>&1 | head -1") (archive sha256 $MM_P2POOL_HASH)"
+    it_log "mergemine-localnet P2Pool: $(rx "docker run --rm --entrypoint p2pool itest-mm-p2pool --version 2>&1 | head -1")"
     _mml_target_row "$(_mml_inspect "$ship")" "$(_mml_inspect "$MML_TARI_IMAGE")"
 
     if ! rx "docker network create --internal $MML_NET >/dev/null && docker run -d --name itest-mm-ln-tari --network $MML_NET --entrypoint minotari_node $(quote_arg "$MML_TARI_IMAGE") --network localnet --non-interactive-mode --disable-splash-screen --base-path /tmp/localnet --config /tmp/localnet/config.toml --mining-enabled --second-layer-grpc-enabled --grpc-address /ip4/0.0.0.0/tcp/$MML_GRPC_PORT -p base_node.p2p.transport.type=tcp -p base_node.p2p.transport.tcp.listener_address=/ip4/0.0.0.0/tcp/18189 >/dev/null"; then

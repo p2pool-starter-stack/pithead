@@ -19,6 +19,7 @@ from mining_dashboard.client.rigforge_freshness import feed_stale
 from mining_dashboard.config import config
 from mining_dashboard.helper.utils import format_disk_size, format_duration
 from mining_dashboard.service.health.update_checker import compute_update
+from mining_dashboard.service.live_total import repeated_power_rows
 from mining_dashboard.web.views.rigforge_views import _num
 from mining_dashboard.web.views.rigforge_views import rigforge_display as _rigforge_display
 from mining_dashboard.web.views.worker_windows import worker_windows
@@ -174,6 +175,10 @@ def build_workers(workers, rigforge_release=None):
                     "telemetry_h10": worker.get("telemetry_h10"),
                     "telemetry_h60": worker.get("telemetry_h60"),
                     "telemetry_h15": worker.get("telemetry_h15"),
+                    "telemetry_live": worker.get("telemetry_live"),
+                    "proxy_connections": worker.get("connections"),
+                    "proxy_h60": worker.get("h60", 0),
+                    "proxy_h15": worker.get("h15", 0),
                     "api_ok": worker.get("api_ok"),
                     "adopted": worker.get("adopted"),
                     "donate_level": worker.get("donate_level"),
@@ -255,6 +260,7 @@ def build_energy(workers, prices=None):
     total_watts = 0.0
     powered_hs = 0.0
     incomplete = False
+    repeated = repeated_power_rows(workers)
     for worker in workers:
         name = worker.get("name", "")
         rf = worker.get("rigforge") or {}
@@ -268,6 +274,9 @@ def build_energy(workers, prices=None):
             watts = cfg_watts if (cfg_watts and cfg_watts > 0) else None
             estimated = watts is not None
         hs = _num(worker.get("h60")) or 0.0
+        if id(worker) in repeated:
+            powered_hs += hs
+            continue
         if watts is None:
             incomplete = True
             per_worker.append(

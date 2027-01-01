@@ -68,13 +68,17 @@ fp1="$(openssl x509 -in "$V/data/proxy-tls/cert.pem" -noout -fingerprint -sha256
 out="$(cd "$V" && DOCKER_LOG="$DOCKER_LOG" PATH="$V/bin:$PATH" ./pithead apply -y 2>&1)"
 assert_eq "cert (and its pinned fingerprint) stable across apply" \
     "$(openssl x509 -in "$V/data/proxy-tls/cert.pem" -noout -fingerprint -sha256 | cut -d= -f2)" "$fp1"
-# announce_stratum_tls prints the pin in xmrig's format: 64 lowercase hex chars, no colons.
 announced="$(run_sourced "$V" announce_stratum_tls 2>&1 | grep -oE '[0-9a-f]{64}' | head -1)"
 assert_eq "announced fingerprint is the cert's own, xmrig format" \
     "$announced" "$(printf '%s' "$fp1" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
-# compose forwards the toggle and mounts the keypair dir read-only.
 assert_contains "compose passes PROXY_STRATUM_TLS to the proxy (#261)" "$(cat "$ROOT/docker-compose.yml")" 'PROXY_STRATUM_TLS=${PROXY_STRATUM_TLS'
 assert_contains "compose mounts the TLS keypair dir :ro (#261)" "$(cat "$ROOT/docker-compose.yml")" 'PROXY_TLS_DIR:-./data/proxy-tls}:/tls:ro'
+mkdir -p "$V/tls-sudo" && printf '#!/usr/bin/env bash\ncase "$1 $3" in "chown "*/proxy-tls) chmod u+rwx "$3" ;; esac\nexec "%s" "$@"\n' "$V/bin/sudo" >"$V/tls-sudo/sudo" && chmod +x "$V/tls-sudo/sudo"
+rm -f "$V/data/proxy-tls/cert.pem" && chmod 444 "$V/data/proxy-tls/key.pem" && chmod 555 "$V/data/proxy-tls" && out="$(cd "$V" && DOCKER_LOG="$DOCKER_LOG" PATH="$V/tls-sudo:$V/bin:$PATH" ./pithead apply -y 2>&1)"
+assert_eq "leftover key in an unwritable dir replaced by a matching, owner-only pair" \
+    "$(openssl x509 -in "$V/data/proxy-tls/cert.pem" -noout -pubkey 2>&1) $(file_mode "$V/data/proxy-tls/key.pem")" "$(openssl pkey -in "$V/data/proxy-tls/key.pem" -pubout 2>&1) 600"
+fp1="$(openssl x509 -in "$V/data/proxy-tls/cert.pem" -noout -fingerprint)" && chmod 000 "$V/data/proxy-tls" && out="$(cd "$V" && DOCKER_LOG="$DOCKER_LOG" PATH="$V/tls-sudo:$V/bin:$PATH" ./pithead apply -y 2>&1)"
+assert_eq "complete pair in an unsearchable dir is kept" "$(openssl x509 -in "$V/data/proxy-tls/cert.pem" -noout -fingerprint 2>&1)" "$fp1"
 
 # ---------------------------------------------------------------------------
 echo "== control channel: worker config apply fails closed (#185) =="
@@ -168,7 +172,7 @@ case "$url" in
     printf '{"change_id":"0123456789abcdef"}' >"$out"
     printf '202' ;;
 */status)
-    printf '{"change_id":"0123456789abcdef","status":"applied","changed_keys":["pools"]}' >"$out"
+    printf '{"change_id":"0123456789abcdef","status":"%s","changed_keys":["pools"]}' "${RIG_STATUS:-applied}" >"$out"
     printf '200' ;;
 *) printf '000' ;;
 esac
@@ -176,6 +180,7 @@ exit 0
 EOF
 chmod +x "$WA3/bin/curl"
 u9="12121212-1212-4212-8212-121212121212"
+u9s="12121212-1212-4212-8212-121212121213"
 printf '{"id":"%s","action":"worker-apply","actor":"admin","worker":"rig1","changes":{"pools":["pool.example:3333"]}}\n' "$u9" >"$WA3/req.json"
 PATH="$WA3/bin:$PATH" CURL_LOG="$WA3/curl.log" CONTROL_WA_BUDGET=1 PITHEAD_CONFIG_FILE="$WA3/config.json" \
     run_sourced_e "$SANDBOX" control_process_request "$WA3/req.json" "$WA3" >/dev/null 2>&1
@@ -185,6 +190,11 @@ assert_eq "worker-apply accept path records the rig's change_id" \
     "$(jq -r '.change_id' "$WA3/results/$u9.json" 2>/dev/null)" "0123456789abcdef"
 assert_eq "worker-apply accept path records the rig's changed_keys" \
     "$(jq -rc '.changed_keys' "$WA3/results/$u9.json" 2>/dev/null)" '["pools"]'
+sed "s/$u9/$u9s/" "$WA3/req.json" >"$WA3/req-superseded.json"
+PATH="$WA3/bin:$PATH" CURL_LOG="$WA3/curl.log" RIG_STATUS=superseded CONTROL_WA_BUDGET=1 PITHEAD_CONFIG_FILE="$WA3/config.json" \
+    run_sourced_e "$SANDBOX" control_process_request "$WA3/req-superseded.json" "$WA3" >/dev/null 2>&1
+assert_eq "a worker-apply that a newer change replaced ends as 'superseded'" \
+    "$(jq -r '.status' "$WA3/results/$u9s.json" 2>/dev/null)" "superseded"
 assert_contains "worker-apply accept is audited as applied" \
     "$(cat "$WA3/audit/control.log")" '"action":"worker-apply","status":"applied"'
 assert_not_contains "worker-apply keeps the control token out of curl argv" \
@@ -372,8 +382,9 @@ assert_contains "the noop result carries the rig's already-on-target reason" \
 w18="cdcdcdcd-cdcd-42cd-92cd-cdcdcdcdcdcd"
 wu_accept_case "$w18" '{"change_id":"chg-9","status":"throttled","reason":"throttled — too soon since the last upgrade attempt"}' \
     "a first-class 'throttled' terminal lands as retry-later on the first poll" "throttled"
-# A genuine failure that merely MENTIONS the throttle must stay a fault (rigforge#321's
-# fail-closed refusal): only the legacy leading-"throttled" free text remaps to retry-later.
+w20="efefefef-efef-42ef-92ef-efefefefefef"
+wu_accept_case "$w20" '{"change_id":"chg-9","status":"superseded","reason":"superseded by 9999999999999999"}' \
+    "an upgrade that a newer one replaced ends as 'superseded'" "superseded"
 w19="dededede-dede-42de-92de-dededededede"
 wu_accept_case "$w19" '{"change_id":"chg-9","status":"failed","reason":"throttle state unavailable under /var/lib/rigforge — refused (fail-closed)"}' \
     "a broken-rig failure mentioning the throttle stays 'failed', never calmed" "failed"

@@ -79,11 +79,8 @@ _wait_ssh() { # $1 seconds — the definition of "not bricked"
     done
     return 1
 }
-_boot_id() { _ssh cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r\n' | grep .; } # rc 1 when unreadable
-# A reboot is OBSERVED, never assumed (#1651): wait for a boot id DIFFERENT from $1. `sleep 10; _wait_ssh` reconnected
-# to the still-running old boot whenever the shutdown outlasted the sleep (or the reboot command never landed) and
-# read the OLD marker as the verdict. Reports how many probes the old boot answered, so a near-miss is visible.
-_wait_new_boot() { # $1 = boot id before the reboot, $2 = seconds
+_boot_id() { _ssh cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r\n' | grep -xE '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'; }
+_wait_new_boot() {
     local deadline=$(($(date +%s) + $2)) SSH_TIMEOUT="${SSH_PROBE_TIMEOUT:-20}" now='' stale=0
     while [ "$(date +%s)" -lt "$deadline" ]; do
         now=$(_boot_id)

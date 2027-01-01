@@ -173,10 +173,13 @@ test-manual-qa-oracle.sh|id
 test-monero-tari.sh|_vjs
 test-monero-tari.sh|_vn
 test-monero-tari.sh|_vp
+test-network-subnet.sh|padded
+test-network-subnet.sh|prefix
 test-onion-apply-password.sh|label
 test-payout-wallet-pairs.sh|chain
 test-payout-wallet-pairs.sh|field
 test-payout-wallet-pairs.sh|k
+test-payout-wallet-pairs.sh|label
 test-payout-wallet-pairs.sh|phase
 test-payout-wallet-pairs.sh|signal
 test-payout-wallet-pairs.sh|state
@@ -206,6 +209,7 @@ test-suite-blocks.sh|arg
 test-support-bundle-diy.sh|sw_b
 test-support-bundle-diy.sh|sw_bad
 test-support-bundle-diy.sh|sw_c
+test-tari-config-render.sh|1
 test-tor-network.sh|v
 test-tor-port-validation.sh|invalid_port
 test-unit-helpers.sh|t_human

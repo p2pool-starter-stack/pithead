@@ -392,6 +392,11 @@ reads. Point that rig's descriptor `port` at it to pick the block up:
 }
 ```
 
+The feed's top-level `generated_at` stamp decides whether its live telemetry is current, and
+`xmrig_api: "unreachable"` shows the miner as down. The `config` block is the rig's effective writable
+config, which Worker Inspect prefills from. A RigForge older than v1.10.0 sends none, so the editor
+falls back to the last config Pithead pushed.
+
 Nothing else changes — the enriched feed is a superset, so uptime and per-miner hashrate come from
 the same response. The dashboard then shows attention and live chips (alarm states, power, temperature) in the list and
 the full health/power/tune/watchdog detail in Worker Inspect for that rig (see
@@ -419,11 +424,11 @@ If the block also carries a `control` object — `{change_id, status, reason}`, 
 own control-API `/status` response read-only — the dashboard reconciles it against the [Worker
 Inspect](dashboard.md#worker-inspect) change history (#579): a still-`accepted` row whose
 `change_id` matches is updated to the reported terminal `status` — `applied` / `rejected` /
-`rolled_back` / `failed` (a control-apply outcome) or `noop` (already on the target) / `throttled`
-(the rig's own anti-beacon window, retry-later not a fault — both control-upgrade outcomes). This
-is how a rollback, or any other terminal outcome the rig reports past the host runner's own
-status-poll deadline, still reaches a terminal state without a second authenticated dial to the
-control port.
+`rolled_back` / `failed` (a control-apply outcome), `noop` (already on the target) / `throttled`
+(the rig's own anti-beacon window, retry-later not a fault — both control-upgrade outcomes) or
+`superseded` (a newer change replaced it before it ran, from RigForge v1.20.0). This is how a
+rollback, or any other terminal outcome the rig reports past the host runner's own status-poll
+deadline, still reaches a terminal state without a second authenticated dial to the control port.
 
 RigForge ships this mirror from **v1.15.0** (rigforge#346). A rig on an older release, or one with
 no `control` block at all (plain xmrig, or a rig that has never taken a control-apply/-upgrade),

@@ -1,9 +1,9 @@
-FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS gobuild
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS gobuild
 
-ARG COMPOSE_COMMIT=ed25575984c8dbd1ad137c93002d782f52478809
-ARG COSIGN_COMMIT=252f10a80ba871152a12e5ee324ad1e02c85d079
+ARG COMPOSE_COMMIT=60046ef6022f64924562cb01806aaee0353ea5a1
+ARG COSIGN_COMMIT=b885999ed48e497e2d8992e9bb89a3b69eedf687
 ARG COMPOSE_GO_RAISES="golang.org/x/net@v0.64.0 github.com/containerd/containerd/v2@v2.4.4"
-ARG COSIGN_GO_RAISES="golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"
+ARG COSIGN_GO_RAISES=""
 ENV CGO_ENABLED=0
 
 COPY os/rootfs/fetch-go-source.sh /usr/local/bin/fetch-go-source
@@ -21,11 +21,11 @@ RUN COMPOSE_VERSION="$(/tools/module-version.sh /tools/compose/go.mod github.com
 RUN COSIGN_VERSION="$(/tools/module-version.sh /tools/cosign/go.mod github.com/sigstore/cosign/v3)" \
     && [ -n "${COSIGN_VERSION}" ] \
     && sh /usr/local/bin/fetch-go-source https://github.com/sigstore/cosign /src/cosign "${COSIGN_COMMIT}" "${COSIGN_VERSION}" \
-    && go -C /src/cosign get ${COSIGN_GO_RAISES} \
+    && { [ -z "${COSIGN_GO_RAISES}" ] || go -C /src/cosign get ${COSIGN_GO_RAISES}; } \
     && go build -C /src/cosign -trimpath \
         -ldflags "-buildid= -X sigs.k8s.io/release-utils/version.gitVersion=${COSIGN_VERSION} \
             -X sigs.k8s.io/release-utils/version.gitCommit=${COSIGN_COMMIT} \
-            -X sigs.k8s.io/release-utils/version.gitTreeState=dirty" \
+            -X sigs.k8s.io/release-utils/version.gitTreeState=$([ -z "${COSIGN_GO_RAISES}" ] && echo clean || echo dirty)" \
         -o /out/cosign ./cmd/cosign
 
 RUN COMPOSE_VERSION="$(/tools/module-version.sh /tools/compose/go.mod github.com/docker/compose/v5)" \
@@ -35,12 +35,12 @@ RUN COMPOSE_VERSION="$(/tools/module-version.sh /tools/compose/go.mod github.com
     && /out/cosign version | grep -qF "${COSIGN_VERSION}" \
     && go version /out/docker-compose | grep -qxF "/out/docker-compose: $(go env GOVERSION)" \
     && go version /out/cosign | grep -qxF "/out/cosign: $(go env GOVERSION)" \
-    && go version -m /out/docker-compose | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/klauspost/compress[[:space:]]+v1\.20\.3[[:space:]]' \
-    && go version -m /out/cosign | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/klauspost/compress[[:space:]]+v1\.20\.2[[:space:]]' \
+    && go version -m /out/docker-compose | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/klauspost/compress[[:space:]]+v1\.20\.5[[:space:]]' \
+    && go version -m /out/cosign | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/klauspost/compress[[:space:]]+v1\.20\.3[[:space:]]' \
     && go version -m /out/docker-compose | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/containerd/containerd/v2[[:space:]]+v2\.4\.4[[:space:]]' \
     && go version -m /out/cosign | grep -qE '^[[:space:]]+dep[[:space:]]+github.com/go-jose/go-jose/v4[[:space:]]+v4\.1\.9[[:space:]]'
 
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -60,11 +60,13 @@ ARG PITHEAD_UPDATER=""
 RUN set -e; \
     updater_packages=""; \
     if [ "$PITHEAD_UPDATER" = "rauc" ]; then updater_packages="rauc rauc-service"; fi; \
+    sed -i 's/^Components: main$/Components: main non-free-firmware/' /etc/apt/sources.list.d/debian.sources; \
+    [ "$(grep -c '^Components: main non-free-firmware$' /etc/apt/sources.list.d/debian.sources)" = 2 ]; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
         apt \
         systemd systemd-sysv systemd-timesyncd systemd-resolved dbus udev \
-        linux-image-amd64 initramfs-tools zstd \
+        linux-image-amd64 initramfs-tools zstd intel-microcode amd64-microcode \
         grub-efi-amd64 shim-signed \
         podman podman-docker netavark aardvark-dns catatonit uidmap \
         jq openssl curl ca-certificates iproute2 gzip libc-bin libc6 libpcre2-8-0 libsqlite3-0 perl-base zlib1g \
@@ -324,3 +326,15 @@ RUN if [ -n "$PITHEAD_TEST_SSH_PUBKEY" ]; then \
     && if [ -n "$PITHEAD_TEST_MARKER" ]; then \
         printf '%s\n' "$PITHEAD_TEST_MARKER" > /etc/pithead-test-marker; \
     fi
+RUN printf 'IUCODE_TOOL_INITRAMFS=yes\nIUCODE_TOOL_SCANCPUS=no\n' >>/etc/default/intel-microcode \
+    && printf 'AMD64UCODE_INITRAMFS=yes\n' >>/etc/default/amd64-microcode \
+    && update-initramfs -u -k all \
+    && for initrd in /boot/initrd.img-*; do \
+        lsinitramfs -l "$initrd" | awk '$NF == "kernel/x86/microcode/GenuineIntel.bin" && $5 >= 4194304 { i = 1 } \
+            $NF == "kernel/x86/microcode/AuthenticAMD.bin" && $5 > 0 { a = 1 } END { exit !(i && a) }' || exit 1; \
+    done
+
+ARG PITHEAD_BUILD_BRANCH=""
+ARG PITHEAD_BUILD_TIME=""
+ARG PITHEAD_BUILD_KIND=""
+RUN printf 'BUILD_BRANCH=%s\nBUILD_TIME=%s\nBUILD_KIND=%s\n' "$PITHEAD_BUILD_BRANCH" "$PITHEAD_BUILD_TIME" "$PITHEAD_BUILD_KIND" > /opt/pithead/BUILD_INFO

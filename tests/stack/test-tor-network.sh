@@ -170,12 +170,9 @@ printf 'NETWORK_SUBNET=172.28.0.0/24\nNETWORK_PREFIX=172.28.0\nTOR_EGRESS_FIREWA
 : >"$FF/ipt.log"
 fwfail_out="$(PITHEAD_ENGINE=docker PATH="$FF/bin:$PATH" IPT_LOG="$FF/ipt.log" run_sourced "$FF" apply_tor_egress_firewall 2>&1)"
 fwfail_rc=$?
-assert_rc "load failure degrades gracefully (stack still runs, rc 0)" "$fwfail_rc" "0"
+assert_rc "load failure outside startup warns and returns 0 (startup refuses through refresh)" "$fwfail_rc" "0"
 assert_contains "load failure warns clearnet is NOT provably fail-closed" "$fwfail_out" "egress-apply:iptables-insert-failed"
 assert_eq "load failure leaves the installed rules alone: no -D, no nft delete (#2672)" "$(grep -cE -- '-D |delete' "$FF/ipt.log")" "0"
-# remove: `down` strips ONLY our tagged rules — this removal is the precondition
-# for the #291 down->upgrade/apply window, so prove it deletes the tags and spares foreign DOCKER-USER
-# rules. iptables-save replays two tagged rules + one foreign rule; remove must -D the tagged pair only.
 RM="$SANDBOX/rm"
 mkdir -p "$RM/bin"
 printf '#!/usr/bin/env bash\nexec "$@"\n' >"$RM/bin/sudo"
@@ -612,16 +609,13 @@ tor_torrc() { # <DASHBOARD_ONION_ENABLED> [COMPOSE_PROFILES] [P2POOL_PORT] -> re
         TORRC_TEMPLATE="$ROOT/build/tor/torrc.template" TORRC_OUT="$d/torrc" sh "$TOR_ENTRY"
     rm -rf "$d"
 }
-# The suite's only host-global fixture path, now sandboxed: two concurrent runs used to race on one
-# /tmp/torrc and redden the hidden-service assertions, and the natural remedy for that flake is
-# "re-run until green" — the habit this repo has been removing. The container default is unchanged
-# and MUST stay /tmp/torrc, because tier-3 assertions read that path inside the running container.
 assert_eq "tor entrypoint keeps /tmp/torrc as its container default (#1104)" \
     "$(grep -c '^: "${TORRC_OUT:=/tmp/torrc}"$' "$TOR_ENTRY")" "1"
 assert_eq "tor entrypoint writes NO bare /tmp/torrc outside that default (#1104)" \
     "$(grep -vE '^\s*#' "$TOR_ENTRY" | grep -cF '/tmp/torrc')" "1"
 tor_onion_on="$(tor_torrc true)"
 assert_contains "torrc raises MaxClientCircuitsPending to 64 (#4078)" "$tor_onion_on" "MaxClientCircuitsPending 64"
+assert_contains "torrc asks Tor to write its state to disk less often (#4445)" "$tor_onion_on" "AvoidDiskWrites 1"
 assert_eq "torrc binds SocksPort to the bridge, never a public address (#4047)" "$(printf '%s\n' "$tor_onion_on" | grep -cE '^SocksPort 10\.9\.0\.25:9050$')/$(printf '%s\n' "$tor_onion_on" | grep -E '^(SocksPort|ControlPort) ' | grep -vcE '^(SocksPort|ControlPort) (10\.9\.0\.[0-9]+|127\.0\.0\.1):[0-9]+$')" "1/0"
 assert_eq "torrc carries no WarnUnsafeSocks line in any case (#4755)" "$(printf '%s\n' "$tor_onion_on" | grep -ciE 'WarnUnsafeSocks')" "0"
 assert_contains "tor entrypoint: dashboard HiddenService appended when enabled (#343)" \
@@ -684,6 +678,7 @@ prov_probe() { # <MONERO_MODE> <TARI_MODE> -> "<onions asked for>|<MONERO_ONION>
         docker() { :; }
         resolve_pull_policy() { echo missing; }
         provision_onion_client_auth() { :; }
+        apply_tor_egress_firewall() { :; }
         provision_dashboard_onion() { :; }
         wait_for_onion() {
             printf '%s,' "$1" >>asked
@@ -716,10 +711,11 @@ node_onion_probe() { # provision_node_onions recreates tor and captures a newly 
         : >dockerlog
         : >renders
         log() { :; }
-        restore_recreate_names() { :; }  # its own test is tests/stack/lifecycle/recreate-names.sh
-        lan_guard_watched_ports() { :; } # LAN guard has its own tests; keep this onion probe scoped
+        restore_recreate_names() { :; }
+        lan_guard_watched_ports() { :; }
+        apply_tor_egress_firewall() { :; }
         docker() {
-            [ "$1" != ps ] || return 0 # no running node in this onion fixture
+            [ "$1" != ps ] || return 0
             printf '%s ' "$*" >>dockerlog
         }
         render_env() { printf 'x' >>renders; }
