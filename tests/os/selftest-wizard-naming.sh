@@ -35,6 +35,7 @@ run_case() (
     PRESEED_DIR="$PWD/preseed" PITHEAD_AVAHI_CONF="$PWD/absent" PITHEAD_BOOT_IPV4_WAIT=0
     printf 'pithead-wizard' >kernel-name
     case "$CASE" in
+    *-sibling) printf 'shed-3' >kernel-name ;;
     *taken*) mkdir "$LAN/pithead.local" "$LAN/shed.local" ;;
     esac
     trace() { printf '%s\n' "$*" >>trace; }
@@ -165,6 +166,8 @@ for name in coordinator-free coordinator-taken coordinator-renumbered coordinato
     run_case "$name" >"$work/$name.log" 2>&1 &
 done
 RIG_WORKER=Shed_3 run_case rig-saved-name >"$work/rig-saved-name.log" 2>&1 &
+RIG_WORKER=collision-shed run_case rig-odd-name >"$work/rig-odd-name.log" 2>&1 &
+RIG_WORKER=shed-7 run_case rig-rename-fails-sibling >"$work/rig-rename-fails-sibling.log" 2>&1 &
 run_case overlap-a overlap >"$work/overlap-a.log" 2>&1 &
 run_case overlap-b overlap >"$work/overlap-b.log" 2>&1 &
 wait
@@ -210,6 +213,10 @@ for _ in $(seq 30); do
     [ -n "$(find "$work"/lan-* -name owner)" ] || break
     sleep 0.1
 done
+check "a worker name that contains the word collision is not read as a conflict" \
+    "$(card rig-odd-name '.worker + " " + (.taken // "free")') $(seen rig-odd-name)" 'collision-shed free card kernel=pithead-wizard held=rig-odd-name'
+check "a rig that cannot be renamed does not take its old name for a renumber" \
+    "$(jq -r .worker "$work/rig-rename-fails-sibling/rig.json")" 'shed-7'
 left=0
 for name in coordinator-free coordinator-taken coordinator-renumbered coordinator-no-ack installer-taken installer-no-ack \
     rig-taken rig-rename-fails rig-renumbered rig-plain installer-rig-taken rig-saved-name overlap; do

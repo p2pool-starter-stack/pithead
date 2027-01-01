@@ -89,7 +89,7 @@ appliance_hold_label() {
     while [ "$waited" -lt 50 ]; do
         alive=1
         kill -0 "$PITHEAD_NAME_HOLD_PID" 2>/dev/null || alive=0
-        if grep -qi collision "$answer"; then
+        if grep -qE '^(Name collision|Failed to add address: Local name collision)' "$answer"; then
             rc=1
             break
         fi
@@ -144,9 +144,10 @@ appliance_reserve_rig_worker() {
 }
 
 appliance_adopt_rig_renumber() {
-    local published
+    local published label
+    label=$(rig_worker_label "$1")
     published=$(appliance_avahi_name)
-    appliance_renumbered "$(rig_worker_label "$1")" "$published" || return 0
+    [ "$(hostname)" = "$label" ] && appliance_renumbered "$label" "$published" || return 0
     rig_record_worker "${published%.local}" || warn "The rig is $published on the network, but its worker name could not be updated to match."
 }
 
