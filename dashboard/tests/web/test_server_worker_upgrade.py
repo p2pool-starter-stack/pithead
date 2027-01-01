@@ -46,12 +46,14 @@ class TestWorkerUpgrade:
         assert "changes" not in req
         assert "appliance" not in req
 
+    @pytest.mark.parametrize("key", ["rigforge", "shared_report"])
     async def test_appliance_rig_intent_carries_the_flag(
-        self, worker_client, control_spool, monkeypatch
+        self, worker_client, control_spool, monkeypatch, key
     ):
         rid = str(uuid.uuid4())
         monkeypatch.setattr(control_service.uuid, "uuid4", lambda: uuid.UUID(rid))
-        worker_client.app["latest_data"]["workers"][0]["rigforge"]["appliance"] = True
+        worker = worker_client.app["latest_data"]["workers"][0]
+        worker[key] = worker.pop("rigforge") | {"appliance": True}
         resp = await worker_client.post(
             "/api/control/worker-upgrade",
             json={"worker": "rig1", "version": "v1.11.2"},

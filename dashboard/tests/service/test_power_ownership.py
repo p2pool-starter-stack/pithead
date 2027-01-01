@@ -145,9 +145,17 @@ def test_a_report_carried_over_failed_probes_is_still_counted_once(monkeypatch):
 def test_a_moved_miners_api_keeps_its_power_in_the_total(monkeypatch):
     api = "10.0.0.1:8081"
     away = _reply(api, 140.0) | {"connection": {"pool": "127.0.0.1:1", "uptime": 60}}
+    plain = {k: v for k, v in away.items() if k != "rigforge"}
     failed, unprobed = {"api_ok": False, "endpoint": api}, {"endpoint": api}
     last = []
-    for replies in ((away, away), (failed, failed), (unprobed, away), (unprobed, failed)):
+    for replies in (
+        (away, away),
+        (failed, failed),
+        (plain, plain),
+        (unprobed, away),
+        (unprobed, failed),
+        (unprobed, failed),
+    ):
         merged = _merge(
             [_row("moved", "10.0.0.1", 0, 0), _row("here", "10.0.0.1", 1, 1400)], *replies
         )

@@ -67,10 +67,10 @@ The server is a data API; the browser renders the UI. There is no server-side te
   another row with the same API address, online or not and whether or not that row was probed (an
   offline row is probed only while its last probe answered), it also takes no telemetry, uptime or
   RigForge data from its probe and drops the RigForge report it held from earlier passes. Only the
-  fleet power total still reads the watts that probe returned (#5092, below). A row that is alone on
-  its API shows its own data. A row with no connection, a pass whose proxy poll failed (rows then
-  come from the last answer, kept for up to 300 seconds) and an `unknown` verdict keep the probe's
-  verdict.
+  fleet power total (#5092, below) and a worker-upgrade request, which checks the rig's appliance
+  flag and running version, still read that probe's report. A row that is alone on its API shows its
+  own data. A row with no connection, a pass whose proxy poll failed (rows then come from the last
+  answer, kept for up to 300 seconds) and an `unknown` verdict keep the probe's verdict.
   The rig's own hashrate is the `telemetry_h10`, `telemetry_h60`
   and `telemetry_h15` fields (H/s, `null` when not probed). The 10-minute total
   (`total_live_h15`, the proxy's 10-minute rate, else its 1-minute rate) uses only stratum-side

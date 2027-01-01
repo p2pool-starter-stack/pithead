@@ -7,6 +7,7 @@ import pytest
 
 import mining_dashboard.service.data_service as ds_mod
 from mining_dashboard.service import mining_verdict
+from mining_dashboard.service.workers import worker_refresh
 from tests.service._data_service_support import _FakeClientSession, _make_service
 
 LOCAL_POOL = "192.168.1.5:3333"
@@ -110,3 +111,25 @@ async def test_row_drops_the_report_it_took_while_both_miners_were_here():
         assert [rows[n]["mining"]["state"] for n in "ab"] == ["on_backup", "mining_here"]
         assert rows["a"]["rigforge"]["version"] == version
         assert rows["b"]["rigforge"] is None
+
+
+@pytest.mark.parametrize("refresh", ["upgrade", "donation"])
+async def test_targeted_refresh_keeps_a_moved_miners_report_off_the_row(refresh):
+    reply = _reply("10.9.9.9:3333", "1.9.1")
+    reply["rigforge"] |= {
+        "config": {"DONATION": 1},
+        "control": {"change_id": "abc", "status": "applied"},
+    }
+    client = MagicMock()
+    client.get_stats = AsyncMock(return_value=reply)
+    row = {"name": "b", "ip": "10.0.0.1", "rigforge": None, "shared_report": None}
+    once = {"worker_client": client, "attempts": 1, "sleep": AsyncMock()}
+    if refresh == "upgrade":
+        done = worker_refresh.refresh_worker_after_upgrade({"workers": [row]}, "b", "1.9.1", **once)
+    else:
+        done = worker_refresh.refresh_donation_after_apply(
+            {"workers": [row]}, MagicMock(), "b", "abc", 1, **once
+        )
+    assert await done is True
+    assert row["rigforge"] is None
+    assert row["shared_report"]["version"] == "1.9.1"

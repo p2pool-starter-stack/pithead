@@ -22,7 +22,7 @@ import logging
 
 from aiohttp import ClientSession
 
-from mining_dashboard.client.rigforge_freshness import feed_age
+from mining_dashboard.client.rigforge_freshness import api_report, feed_age
 from mining_dashboard.client.xmrig_client import (
     XMRigWorkerClient,
     parse_rigforge,
@@ -37,6 +37,10 @@ logger = logging.getLogger("WorkerRefresh")
 # a rig that never comes back is exactly what the bounded cap gives up on cleanly.
 REFRESH_ATTEMPTS = 6
 REFRESH_DELAY_S = 10.0
+
+
+def _report_key(worker):
+    return "shared_report" if worker.get("rigforge", {}) is None else "rigforge"
 
 
 async def _poll_until_matched(
@@ -55,10 +59,10 @@ async def _poll_until_matched(
         current = next((w for w in latest_data.get("workers") or [] if w.get("name") == name), None)
         if current is None or current.get("ip") != ip:
             return False
-        held = (current.get("rigforge") or {}).get("generated_at") or ""
+        held = api_report(current).get("generated_at") or ""
         if held > (rf.get("generated_at") or ""):
             continue
-        current["rigforge"] = rf
+        current[_report_key(current)] = rf
         if rf.get("stale"):
             continue
         reported = parse_semver(rf.get("version"))
@@ -162,9 +166,10 @@ async def refresh_donation_after_apply(
             )
             if current is None or current.get("ip") != entry["ip"]:
                 return False
-            refreshed = {**current, "rigforge": rf}
+            key = _report_key(current)
+            refreshed = {**current, key: rf}
             preserve_newer_reports([current], [refreshed])
-            current["rigforge"] = refreshed["rigforge"]
+            current[key] = refreshed[key]
             await asyncio.to_thread(
                 state_mgr.reconcile_worker_config_status, change_id, "applied", ctrl["reason"]
             )
@@ -194,14 +199,13 @@ def maybe_refresh_after_apply(app, state_mgr, worker, changes, res):
 def preserve_newer_reports(current_workers, next_workers):
     current = {(w.get("name"), w.get("ip")): w for w in current_workers}
     for worker in next_workers:
-        if worker.get("rigforge", {}) is None:
-            continue
         last = current.get((worker.get("name"), worker.get("ip")), {})
-        if "rigforge" not in worker and last.get("shared_report"):
-            worker["shared_report"] = last["shared_report"]
-        old = last.get("rigforge")
+        if "rigforge" not in worker and last.get("rigforge", {}) is None:
+            worker["rigforge"] = None
+        key = _report_key(worker)
+        old = last.get("rigforge") if key == "rigforge" else api_report(last)
         if not isinstance(old, dict) or feed_age(old.get("generated_at")) is None:
             continue
-        new = worker.get("rigforge") or {}
+        new = worker.get(key) or {}
         if feed_age(new.get("generated_at")) is None or old["generated_at"] >= new["generated_at"]:
-            worker["rigforge"] = old
+            worker[key] = old

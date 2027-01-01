@@ -1,6 +1,6 @@
 import sys
 
-from mining_dashboard.client.rigforge_freshness import feed_stale
+from mining_dashboard.client.rigforge_freshness import api_report, feed_stale
 from mining_dashboard.helper.utils import effective_hashrate
 from mining_dashboard.service.mining_verdict import mines_elsewhere
 
@@ -22,14 +22,10 @@ def give_reading_to_its_miner(candidates):
         w["telemetry_live"] = reading
 
 
-def power_report(worker):
-    return worker.get("rigforge") or worker.get("shared_report") or {}
-
-
 def repeated_power_rows(workers):
     by_api = {}
     for w in workers:
-        rf = power_report(w)
+        rf = api_report(w)
         watts = (rf.get("power") or {}).get("watts")
         if rf.get("miner_api") and not feed_stale(rf) and is_rate(watts) and watts > 0:
             by_api.setdefault(rf["miner_api"], []).append(w)

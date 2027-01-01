@@ -9,7 +9,7 @@ from functools import partial
 
 from aiohttp import web
 
-from mining_dashboard.client.rigforge_freshness import feed_stale
+from mining_dashboard.client.rigforge_freshness import api_report, feed_stale
 from mining_dashboard.client.xmrig_client import strip_sentinel_credentials
 from mining_dashboard.config import config, documents
 from mining_dashboard.service import audit_service, control_service
@@ -406,7 +406,7 @@ async def handle_worker_upgrade(request):
         raise web.HTTPBadRequest(text="'version' must look like vX.Y.Z.")
     data = request.app["latest_data"] or {}
     live = next((w for w in data.get("workers", []) if w.get("name") == worker), None)
-    rigforge = (live or {}).get("rigforge") or {}
+    rigforge = api_report(live or {})
     appliance = bool(rigforge.get("appliance"))
     running = None if feed_stale(rigforge) else rigforge.get("version")
     if running and parse_semver(running) and parse_semver(running) == parse_semver(version):
