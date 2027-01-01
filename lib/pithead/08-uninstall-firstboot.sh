@@ -254,18 +254,15 @@ hugepages_apply_role() {
     if [ "$current" -lt "$want" ]; then
         printf '%s\n' "$want" >"$nr_file" 2>/dev/null || warn "coordinator role accepted, but the hugepage pool could not be raised to $want pages."
     fi
-    if [ "$want" -ge 3072 ]; then
-        rm -f "$marker" 2>/dev/null || true
+    rm -f "$marker" 2>/dev/null || true
+    [ "$want" -lt 3072 ] || return 0
+    mem_gib=$(awk '/^MemTotal:/{printf "%.1f", $2 / 1048576}' "$meminfo" 2>/dev/null)
+    if [ "$want" -gt 0 ]; then
+        msg="This machine has ${mem_gib:-?} GiB of RAM — below the supported 16 GB. The mining reservation is reduced from 6 GiB to 4 GiB of large pages so mining can still run, and everything else runs squeezed: expect lower performance and less headroom. Use a 16 GB machine for supported operation."
     else
-        mem_gib=$(awk '/^MemTotal:/{printf "%.1f", $2 / 1048576}' "$meminfo" 2>/dev/null)
-        if [ "$want" -gt 0 ]; then
-            msg="This machine has ${mem_gib:-?} GiB of RAM — below the supported 16 GB. The mining reservation is reduced from 6 GiB to 4 GiB of large pages so mining can still run, and everything else runs squeezed: expect lower performance and less headroom. Use a 16 GB machine for supported operation."
-        else
-            msg="This machine has ${mem_gib:-?} GiB of RAM — far below the supported 16 GB. The 6 GiB mining reservation is released entirely so the machine stays responsive, and the mining stack will not run reliably on this hardware."
-        fi
-        printf '%s\npages=%s\n' "$msg" "$want" >"$marker" 2>/dev/null || true
+        msg="This machine has ${mem_gib:-?} GiB of RAM — far below the supported 16 GB. The 6 GiB mining reservation is released entirely so the machine stays responsive, and the mining stack will not run reliably on this hardware."
     fi
-    return 0
+    printf '%s\npages=%s\n' "$msg" "$want" >"$marker" 2>/dev/null || true
 }
 
 wizard_keep_failed_config() {

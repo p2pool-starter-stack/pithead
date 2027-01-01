@@ -79,13 +79,12 @@ marker_of_boot() {
     hg_role_boot coordinator "$1" >/dev/null
     cat "$RH/marker"
 }
-for RH_RAM in 4g 8g; do
-    rm -f "$RH/har-marker"
-    har_role pithead "$RH/meminfo-$RH_RAM"
-    assert_eq "accepting a coordinator on $RH_RAM records the boot unit's own words (#4010)" \
-        "$(cat "$RH/har-marker")" "$(marker_of_boot "$RH/meminfo-$RH_RAM")"
-done
+har_role pithead "$RH/meminfo-8g"
+assert_eq "accepting a coordinator on 8 GiB records the boot unit's own words (#4010)" \
+    "$(cat "$RH/har-marker")" "$(marker_of_boot "$RH/meminfo-8g")"
 har_role pithead "$RH/meminfo-4g"
+assert_eq "accepting a coordinator on 4 GiB records the boot unit's own words (#4010)" \
+    "$(cat "$RH/har-marker")" "$(marker_of_boot "$RH/meminfo-4g")"
 assert_not_contains "a 4 GiB coordinator is never told mining can still run (#4010)" "$(cat "$RH/har-marker")" "so mining can still run"
 
 echo "== unit: a small machine masks the baked reservation before systemd-sysctl (#4010) =="
