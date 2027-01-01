@@ -71,11 +71,12 @@ render_host_egress_audit_nft() {
                     nseg = 0
                     for (si = 1; si <= seg_n; si++) {
                         if (khi[a[2], ci] < seg_lo[si] || klo[a[2], ci] > seg_hi[si]) {
-                            nseg++; seg_lo[nseg] = seg_lo[si]; seg_hi[nseg] = seg_hi[si]; continue
+                            nseg++; out_lo[nseg] = seg_lo[si]; out_hi[nseg] = seg_hi[si]; continue
                         }
-                        if (seg_lo[si] < klo[a[2], ci]) { nseg++; seg_lo[nseg] = seg_lo[si]; seg_hi[nseg] = klo[a[2], ci] - 1 }
-                        if (seg_hi[si] > khi[a[2], ci]) { nseg++; seg_lo[nseg] = khi[a[2], ci] + 1; seg_hi[nseg] = seg_hi[si] }
+                        if (seg_lo[si] < klo[a[2], ci]) { nseg++; out_lo[nseg] = seg_lo[si]; out_hi[nseg] = klo[a[2], ci] - 1 }
+                        if (seg_hi[si] > khi[a[2], ci]) { nseg++; out_lo[nseg] = khi[a[2], ci] + 1; out_hi[nseg] = seg_hi[si] }
                     }
+                    for (si = 1; si <= nseg; si++) { seg_lo[si] = out_lo[si]; seg_hi[si] = out_hi[si] }
                     seg_n = nseg
                 }
                 for (si = 1; si <= seg_n; si++) {

@@ -208,10 +208,22 @@ assert_contains "an allowlisted single port inside a choice range leaves the cho
     printf 'role\tdestination\ttoday\ttarget\troute\tenforcer\ttest\taudit\nappliance\ttls\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 443\nappliance\txvb\tallow\tallow\thost\tnone\tnone\tchoice:xvb tcp 443-445\n' >"$EAU/map-range-overlap.tsv"
     run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-range-overlap.tsv" "" "xvb"
 )" 'tcp dport { 444-445 } counter comment "choice"'
-assert_eq "the overlapping single port renders in exactly one class rule" "$(
+assert_eq "the overlapping single port and the choice remainder each render their full set, once per address family" "$(
     printf 'role\tdestination\ttoday\ttarget\troute\tenforcer\ttest\taudit\nappliance\ttls\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 443\nappliance\txvb\tallow\tallow\thost\tnone\tnone\tchoice:xvb tcp 443-445\n' >"$EAU/map-range-overlap.tsv"
-    run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-range-overlap.tsv" "" "xvb" | grep -c '^    oifname .*tcp dport { 443 }'
-)" "1"
+    run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-range-overlap.tsv" "" "xvb" | grep -cE 'tcp dport \{ 443 \} counter comment "allowlisted"|tcp dport \{ 444-445 \} counter comment "choice"'
+)" "4"
+assert_contains "a kept port strictly inside a later range leaves both sides of the range to the later class" "$(
+    printf 'role\tdestination\ttoday\ttarget\troute\tenforcer\ttest\taudit\nappliance\ttls\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 444\nappliance\txvb\tallow\tallow\thost\tnone\tnone\tchoice:xvb tcp 443-445\n' >"$EAU/map-range-mid.tsv"
+    run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-range-mid.tsv" "" "xvb"
+)" 'tcp dport { 443, 445 } counter comment "choice"'
+assert_contains "a kept port at the top end of a wider later range leaves the range below it and above it" "$(
+    printf 'role\tdestination\ttoday\ttarget\troute\tenforcer\ttest\taudit\nappliance\ttls\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 443\nappliance\txvb\tallow\tallow\thost\tnone\tnone\tchoice:xvb tcp 440-445\n' >"$EAU/map-range-wide.tsv"
+    run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-range-wide.tsv" "" "xvb"
+)" 'tcp dport { 440-442, 444-445 } counter comment "choice"'
+assert_contains "two kept ports inside one later range split it into the three uncovered gaps" "$(
+    printf 'role\tdestination\ttoday\ttarget\troute\tenforcer\ttest\taudit\nappliance\ta\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 50,10\nappliance\tb\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 1-100\n' >"$EAU/map-range-two.tsv"
+    run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-range-two.tsv" "" ""
+)" 'tcp dport { 50, 10, 1-9, 11-49, 51-100 } counter comment "allowlisted"'
 assert_eq "the earlier class wins a port fully inside a later range: a choice range first leaves no allowlisted rule for 443" "$(
     printf 'role\tdestination\ttoday\ttarget\troute\tenforcer\ttest\taudit\nappliance\txvb\tallow\tallow\thost\tnone\tnone\tchoice:xvb tcp 443-445\nappliance\ttls\tallow\tallow\thost\tnone\tnone\tallowlisted tcp 443\n' >"$EAU/map-range-first.tsv"
     run_sourced "$EAU" render_host_egress_audit_nft appliance "$EAU/map-range-first.tsv" "" "xvb" | grep -c 'counter comment "allowlisted"'
