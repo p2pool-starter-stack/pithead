@@ -73,6 +73,7 @@ tests/os/failure-evidence.sh	567
 tests/os/phases/install-restore.sh	414
 tests/os/phases/rig.sh	448
 tests/os/phases/update.sh	413
+tests/os/run.sh	401
 tests/os/selftest-miner-recovery.sh	412
 tests/os/selftest-run-modules.sh	462
 tests/stack/appliance/test-appliance-boot-remint.sh	445
@@ -86,7 +87,6 @@ tests/stack/appliance/test-appliance-rig-miner.sh	466
 tests/stack/control/test-control-add-only-ssrf.sh	447
 tests/stack/control/test-control-support-bundle.sh	440
 tests/stack/control/test-control-upgrade.sh	795
-tests/stack/control/test-control-upgrade-health-gate.sh	402
 tests/stack/control/test-support-bundle-snapshots.sh	403
 tests/stack/dashboard/test-dashboard-onion.sh	422
 tests/stack/dashboard/test-dashboard.sh	566

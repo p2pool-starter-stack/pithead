@@ -137,17 +137,21 @@ assert_eq "no test or script needs RUNNER_* or GITHUB_* to be set" \
 echo "== unit: #2879 rootfs dependency refresh =="
 dockerfile="$ROOT/os/rootfs/Dockerfile"
 tools="$ROOT/os/rootfs/tools"
-assert_eq "Compose release pin" "$("$tools/module-version.sh" "$tools/compose/go.mod" github.com/docker/compose/v5)" "v5.8.0"
-assert_eq "Compose commit pin" "$(sed -n 's/^ARG COMPOSE_COMMIT=//p' "$dockerfile")" "aee88dcde588d9dc7d8d2902f97b6b5502fdb771"
+assert_eq "Compose release pin" "$("$tools/module-version.sh" "$tools/compose/go.mod" github.com/docker/compose/v5)" "v5.8.1"
+assert_eq "Compose commit pin" "$(sed -n 's/^ARG COMPOSE_COMMIT=//p' "$dockerfile")" "60046ef6022f64924562cb01806aaee0353ea5a1"
 assert_eq "Compose raises x/net and containerd" "$(sed -n 's/^ARG COMPOSE_GO_RAISES=//p' "$dockerfile")" \
     '"golang.org/x/net@v0.64.0 github.com/containerd/containerd/v2@v2.4.4"'
-assert_eq "Cosign release pin" "$("$tools/module-version.sh" "$tools/cosign/go.mod" github.com/sigstore/cosign/v3)" "v3.1.6"
-assert_eq "Cosign compress floor is past CVE-2026-116591" "$("$tools/module-version.sh" "$tools/cosign/go.mod" github.com/klauspost/compress)" "v1.20.2"
+assert_eq "Cosign release pin" "$("$tools/module-version.sh" "$tools/cosign/go.mod" github.com/sigstore/cosign/v3)" "v3.1.7"
+assert_eq "Cosign compress floor is past CVE-2026-116591" "$("$tools/module-version.sh" "$tools/cosign/go.mod" github.com/klauspost/compress)" "v1.20.3"
 assert_eq "the rootfs Dockerfile keeps no version ARG beside the tools modules" \
     "$(grep -cE '^ARG (COMPOSE|COSIGN)_VERSION=' "$dockerfile" || true)" "0"
-assert_eq "Cosign commit pin" "$(sed -n 's/^ARG COSIGN_COMMIT=//p' "$dockerfile")" "252f10a80ba871152a12e5ee324ad1e02c85d079"
-assert_eq "Cosign raises x/net and klauspost/compress" "$(sed -n 's/^ARG COSIGN_GO_RAISES=//p' "$dockerfile")" \
-    '"golang.org/x/net@v0.64.0 github.com/klauspost/compress@v1.20.2"'
+assert_eq "Cosign commit pin" "$(sed -n 's/^ARG COSIGN_COMMIT=//p' "$dockerfile")" "b885999ed48e497e2d8992e9bb89a3b69eedf687"
+assert_eq "Cosign declares that it needs no raise" "$(sed -n 's/^ARG COSIGN_GO_RAISES=//p' "$dockerfile")" '""'
+assert_contains "a Cosign raise is applied when one is declared" "$(cat "$dockerfile")" '[ -z "${COSIGN_GO_RAISES}" ] || go -C /src/cosign get ${COSIGN_GO_RAISES}; }'
+tree_state_cmd=$(grep -F 'version.gitTreeState=' "$dockerfile" | sed -n 's/.*gitTreeState=\$(//; s/)" *\\$//; p')
+assert_eq "an empty Cosign raise list stamps the tree clean" "$(COSIGN_GO_RAISES='' eval "$tree_state_cmd")" "clean"
+assert_eq "a declared Cosign raise stamps the tree dirty" "$(COSIGN_GO_RAISES='golang.org/x/net@v0.64.0' eval "$tree_state_cmd")" "dirty"
+unset tree_state_cmd
 assert_eq "no Trivy exception remains" "$(grep -vE '^(#|$)' "$ROOT/.config/trivyignore")" ""
 assert_contains "the dashboard image drops the base's setuptools and wheel" "$(cat "$ROOT/dashboard/Dockerfile")" '&& python -m pip uninstall -y --root-user-action=ignore setuptools wheel'
 
@@ -178,6 +182,7 @@ echo "== unit: image builds retry apt update (#1802) =="
 for image in monero p2pool xmrig-proxy; do assert_contains "image build retries apt update with delayed, bounded backoff (#1802)" "$(cat "$ROOT/build/$image/Dockerfile")" 'for attempt in 1 2 3; do apt-get update && break || { [ "$attempt" = 3 ] && exit 1; sleep "$((attempt * 5))"; }; done'; done
 echo "== unit: image builds pull base security fixes past the digest pin (#3923, #3929) =="
 for image in monero p2pool xmrig-proxy; do assert_contains "ubuntu image build lists login and passwd to pull the shadow-utils security build past the digest pin (#4828)" "$(cat "$ROOT/build/$image/Dockerfile")" 'login passwd \'; done
+for image in monero p2pool xmrig-proxy; do assert_contains "ubuntu image build lists dpkg and perl-base, fixed after the pinned base was built (#5068)" "$(cat "$ROOT/build/$image/Dockerfile")" 'dpkg perl-base \'; done
 for alpine_image in build/tor tests/integration/tor-client tests/netwatch; do assert_contains "alpine image build pulls the base's busybox and musl past the digest pin with the openssl libs (#3929, #4676)" "$(cat "$ROOT/$alpine_image/Dockerfile")" 'apk add --no-cache --upgrade busybox busybox-binsh ssl_client libcrypto3 libssl3 musl musl-utils'; done
 assert_contains "tor image pins the apk tor package to an explicit version (#4125)" "$(cat "$ROOT/build/tor/Dockerfile")" '"tor=${TOR_VERSION}"'
 assert_contains "tor image build fails unless the installed tor reports the pinned version (#4125)" "$(cat "$ROOT/build/tor/Dockerfile")" 'tor --version | grep -F "Tor version ${TOR_VERSION%-r*}."'
