@@ -285,7 +285,7 @@ control_worker_upgrade() {
     if ! code=$(printf 'header = %s\n' "$(printf 'Authorization: Bearer %s' "$token" | jq -Rs .)" |
         curl -sS -o "$bodyf" -w '%{http_code}' --max-time 15 --max-filesize "$CURL_CAP_SMALL" \
             --resolve "$curl_pin" --config - -H "Content-Type: application/json" \
-            --data "$(jq -n --arg v "$tag" --arg c "$ceiling" '{tag:$v,coordinator_version:$c}')" "$url" 2>/dev/null); then
+            --data "$(jq -cn --arg v "$tag" --arg c "$ceiling" '{tag:$v,coordinator_version:$c}')" "$url" 2>/dev/null); then
         rm -f "$bodyf"
         _wu_fail "could not reach worker '$worker' control API at $host:$cport — nothing was changed."
         return 0
