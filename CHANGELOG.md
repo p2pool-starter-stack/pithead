@@ -22,6 +22,9 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
   alerts only once the peerless node has reconnected or after 15 minutes without peers. After a reset
   that was not applied or did not reconnect a node, the heal requests no further automatic reset for
   that node until it reports peers again, and each reset keeps only its own directory-cache backup and the newest other one (#4261).
+- The host control channel has `power-reboot` and `power-shutdown` actions for an appliance. The host
+  checks the typed `REBOOT` or `SHUTDOWN` word, refuses during an OS update or its uncommitted-slot
+  window, stops the stack, then runs `systemctl reboot` or `poweroff` (#4084, host half of #4052).
 
 ### Changed
 
