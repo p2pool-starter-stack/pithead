@@ -1,24 +1,4 @@
 #!/usr/bin/env bash
-#
-# Self-test for the abort-safe writable-key unwind (rig-key-ledger.sh, #1379) — no rig, no server,
-# no docker.
-#
-# This file IS the lane's bar for #1379, and the bar is higher than usual because the thing under
-# test is an INSTRUMENT: a trap that silently does nothing is indistinguishable from a trap that
-# works, in a run whose whole point is that it did not reach its own cleanup. So every assertion
-# below is written to die if the behaviour it covers is removed, and the two that matter most are
-# driven in a REAL child process that REALLY dies — one by a non-zero exit, one by SIGINT — because
-# a trap asserted by calling its handler by hand proves only that the handler is a function.
-#
-# The composition assertion (`rig_lock` + our trap) drives lib.sh's ACTUAL rig_lock against
-# sandboxed PITHEAD_E2E_LOCK_FILE path (rigforge#183 note 6), not a copy of it. That is
-# deliberate: `rig_key_atexit` carries the only other copy of the holder-breadcrumb removal, and a
-# test against a re-implementation would keep passing while the two copies drifted apart.
-#
-# Standalone (not sourced by selftest.sh) so it never touches selftest.sh's file-budget ceiling —
-# same reasoning as selftest-rigforge-writable-keys.sh and selftest-rigforge-apply-settle.sh.
-# Run directly, or via `make test-integration-selftest`.
-#
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -166,9 +146,6 @@ scenario 'rig_key_mark dash rig1 DONATION "5 6"' 'rig_key_mark dash rig1 max_tem
 assert_eq "only the well-formed original is POSTed (#2663)" "$(restores)" 'dash|{"watchdog":true}'
 
 echo "== COMPOSITION: our trap replaces rig_lock's, so it must do rig_lock's job too =="
-# Drives lib.sh's REAL rig_lock against sandboxed paths. This is the assertion that catches the
-# hazard the whole design is shaped around: `trap … EXIT` replaces rather than stacks, so arming
-# ours after rig_lock's would strand the shared-bench holder breadcrumb on every run.
 scenario 'export PITHEAD_E2E_LOCK_FILE="$WORK/rig.lock"' \
     'rig_lock selftest "rig-key-ledger #1379"' \
     '[ -s "$PITHEAD_E2E_LOCK_FILE.holder" ] && echo HOLDER-WRITTEN' \
@@ -183,12 +160,6 @@ assert_eq "and the writable key is restored in the same firing" \
 rm -f "$WORK/rig.lock" "$WORK/rig.lock.holder"
 
 echo "== a trap installed AFTER a mark is COMPOSED, not silently displaced (#1404) =="
-# The case #1404 was filed on. `trap … EXIT` REPLACES, so before this the foreign handler took over
-# and every key outstanding at that moment was lost — with no output difference either way, in the
-# one run whose whole point is that it did not reach its own cleanup. Both halves are asserted
-# together on purpose: restoring the keys by stomping the foreign handler straight back satisfies
-# the first assertion while silently breaking somebody else's cleanup instead, and that trade is
-# the one this file exists to refuse.
 scenario 'rig_key_mark dash rig1 DONATION 5' \
     "trap 'echo FOREIGN-FIRED' EXIT" \
     'rig_key_mark dash rig1 max_temp_c 100' \
@@ -244,13 +215,6 @@ assert_eq "and ran exactly once — the capture parses the handler, it does not 
 assert_eq "and the keys came back in the same firing" "$(n_restores)" "2"
 
 echo "== NESTED: a foreign trap displacing rig_lock's BEFORE our first mark =="
-# This is the case that keeps the hand-folded holder removal in `rig_key_atexit` honest, and it was
-# built because deleting that fold as redundant is the obvious follow-up to composing foreign traps.
-# In the plain rig_lock scenario above, the capture ALSO replays rig_lock's own handler, so the fold
-# and the capture each remove the breadcrumb and that assertion stays green with the fold deleted —
-# a guard that stops discriminating without ever failing. Here the captured handler is the FOREIGN
-# one, which does not touch the breadcrumb, so the fold is the only thing that can remove it.
-# Measured both ways: with the fold mutated out, this assertion reds and the one above does not.
 scenario 'export PITHEAD_E2E_LOCK_FILE="$WORK/rig.lock"' \
     'rig_lock selftest "rig-key-ledger #1404"' \
     '[ -s "$PITHEAD_E2E_LOCK_FILE.holder" ] && echo HOLDER-WRITTEN' \
@@ -266,10 +230,6 @@ assert_eq "and the outstanding key was restored" "$(restores)" 'dash|{"DONATION"
 rm -f "$WORK/rig.lock" "$WORK/rig.lock.holder"
 
 echo "== a captured handler that EXITS cannot skip the holder removal (#1571) =="
-# The removal is sequenced AHEAD of the capture for exactly this. A foreign handler that calls
-# `exit` ends the shell from inside the trap, and bash does not re-enter an EXIT trap on an `exit`
-# inside one, so anything after it never runs. The first shape of #1404 ran the capture first and
-# claimed in a comment that the removal could not be skipped by it — measured, it could.
 rc_exiting="$(scenario 'export PITHEAD_E2E_LOCK_FILE="$WORK/rig.lock"' \
     'rig_lock selftest "rig-key-ledger #1571"' \
     '[ -s "$PITHEAD_E2E_LOCK_FILE.holder" ] && echo HOLDER-WRITTEN' \
@@ -287,11 +247,6 @@ assert_eq "the exiting handler's own status wins, as it does for any handler tha
     "$rc_exiting" "3"
 rm -f "$WORK/rig.lock" "$WORK/rig.lock.holder"
 
-# The paired control, differing in ONE character sequence — the `exit 3`. It duplicates the NESTED
-# case's shape on purpose: a pair that must be read as a pair is worth more adjacent than referenced
-# sixty lines away, and without it "the breadcrumb is gone" above is equally consistent with an
-# ordering that never mattered. Only the two discriminating facts are asserted here, so this stays a
-# control and does not become a second test of behaviour NESTED already covers.
 rc_plain="$(scenario 'export PITHEAD_E2E_LOCK_FILE="$WORK/rig.lock"' \
     'rig_lock selftest "rig-key-ledger #1571"' \
     "trap 'echo FOREIGN-FIRED' EXIT" \

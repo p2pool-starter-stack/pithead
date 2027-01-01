@@ -1,75 +1,4 @@
 # shellcheck shell=bash
-#
-# Abort-safe unwind for the RigForge writable-key legs (#1379).
-#
-# `e2e.sh` installs `trap e2e_exit EXIT`, which restores before releasing its own loaner child.
-# This is not a writable-key unwind: `restore_all` restores xmrig's POOL config and the baseline
-# stack, and never touches the rig's RigForge writable config — DONATION, max_temp_c, autotune,
-# watchdog, watchdog_interval_min, pools. Those writes are made from run.sh and this directory's
-# other modules, in a process that had no trap of any kind. Every writable-key leg was a bare
-# apply/revert pair with no unwind path, so a run that died between the two — Ctrl-C, a `set -u`
-# abort, a cancelled CI job, an SSH drop — left a borrowed production miner on a probe value while
-# the trap that DID exist reported a clean restore of the pool config.
-#
-# It had not bitten yet for two reasons, neither of them a control: the probes are chosen benign
-# (max_temp_c +1; the #1236 legs read each original off the rig and write a near neighbour), and
-# almost nobody ran the phase. #1364 removes the second one on purpose by putting the write phase
-# into the mandated `--mode targeted` pre-cut run.
-#
-# THE LEDGER, and why it is a ledger rather than a saved snapshot. A key is recorded when its write
-# goes out and cleared only when its revert is CONFIRMED applied — so at the end of a healthy run
-# the ledger is empty and the trap restores nothing. That makes the issue's "must be a no-op when
-# no writable key was touched" requirement structurally true rather than a guarded special case:
-# when nothing was written, no mark ever happened, so no trap was ever installed. It also keeps a
-# leg whose revert came back non-applied on the books, so the trap retries it at exit instead of
-# trusting an assertion that already red. The pools leg is the one exception: its restore value is
-# its probe, so it retires on the rig's own answer instead (see run_rigforge_pools, #2470).
-#
-# THE TRAP IS COMPOSED, NOT STACKED, AND THAT IS THE WHOLE HAZARD IN THIS FILE. `trap … EXIT`
-# REPLACES; it does not stack. run.sh calls `rig_lock` (lib.sh), which installs an EXIT trap of its
-# own to remove the display-only lock-holder breadcrumb. A naive second `trap … EXIT` here would
-# silently produce one of two failures with no output difference either way:
-#
-#   installed BEFORE rig_lock runs  -> the holder trap replaces ours and NO key is ever restored,
-#                                      i.e. this fix reads as shipped and does nothing;
-#   installed AFTER                 -> ours replaces the holder cleanup and every run strands the
-#                                      breadcrumb, the display side of the shared-bench protocol.
-#
-# So `rig_key_atexit` below folds the holder removal into its own body, the only copy outside
-# lib.sh's own. Its ordering is asserted at tier 1 by driving the real `rig_lock` against sandboxed
-# paths, so if lib.sh's holder-path logic ever changes, this copy reds rather than drifting quietly.
-#
-# THE SAME HAZARD RUNS THE OTHER WAY, AND THAT IS #1404. Folding lib.sh's trap into ours handles the
-# trap that is already installed when we arm. It does nothing about a trap installed AFTER — that one
-# replaces OURS, and every key outstanding at that moment is stranded silently. So `_rig_key_arm` is
-# not a once-only arm: it re-reads the live EXIT trap at every mark and CAPTURES any handler it is
-# about to displace, and `rig_key_atexit` runs the captured handlers. Composition in both directions,
-# which is the same choice lib.sh made, applied to the traps it could not see.
-#
-# WHAT THAT DOES NOT COVER, stated because a limit in a comment is the only honest place for one that
-# cannot be closed here: a foreign trap installed after the LAST mark. Nothing runs again to notice
-# it, so ours stays displaced and those keys are lost. Re-arming on every mark — the fix #1404
-# proposed — has exactly the same hole, measured, and pays for the part it does fix by stomping the
-# foreign trap instead of composing it. There is no bash hook on `trap`, so at this layer the case is
-# structurally unreachable rather than merely unimplemented. `selftest-rig-key-ledger.sh` pins it as
-# a known limit rather than leaving it to be rediscovered.
-#
-# WHY `EXIT` ALONE AND NOT `EXIT INT TERM`. Measured on this box rather than assumed: a bare EXIT
-# trap DOES run when the shell dies of SIGINT or SIGTERM, so naming the signals adds no coverage.
-# What it adds is worse than the second firing it is usually described as — a bash INT/TERM handler
-# that RETURNS does not die, so the script RESUMES at the next command, runs on to the end and exits
-# 0 (#1401; proof in selftest-abort-traps.sh). `EXIT` covers Ctrl-C, a `kill`, and a cancelled CI job
-# with exactly one firing. The unwind is written to be idempotent anyway, because a trap that assumes
-# it runs once is a trap nobody can safely change.
-#
-# ROUTES. Two, because the write surface is not all one path: `dash` is the dashboard's
-# /api/control/worker-apply (the #513, #1236 and #1002b legs) and `rig` is a direct dial at the
-# rig's own control API (#516's feed leg). A restore has to go back the way its write came, so the
-# route travels in the ledger with the key.
-#
-# Sourced by run.sh, which supplies `_worker_apply`, `_rig_control_apply`, `it_warn` and `jq`.
-# Every function here is drivable standalone against stubs — that is the tier the mutation proofs
-# live at (selftest-rig-key-ledger.sh), not a bench.
 
 # One outstanding write per line: <route>\t<rig>\t<key>\t<original-value-as-json>. A newline-
 # delimited string, deliberately not an associative array: there are none anywhere in this
@@ -90,10 +19,8 @@ _RIG_KEY_FOREIGN=""
 # and every step is best-effort).
 rig_key_atexit() {
     rig_key_unwind
-    # Also removed here because a foreign trap can displace rig_lock's before our first mark (#1404).
     local h="${PITHEAD_E2E_LOCK_FILE:-${HOME:-/tmp}/.pithead-e2e.lock}.holder"
     rm -f "$h" 2>/dev/null || sudo -n rm -f "$h" 2>/dev/null || true
-    # Last, because a captured handler that calls `exit` skips everything after it (#1571).
     [ -z "$_RIG_KEY_FOREIGN" ] || eval "$_RIG_KEY_FOREIGN"
 }
 

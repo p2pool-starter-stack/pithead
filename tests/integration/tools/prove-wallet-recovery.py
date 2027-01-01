@@ -61,15 +61,13 @@ class ProofFailure(Exception):
 
 def recovery_environment(scratch):
     env = dict(os.environ)
-    # The harness already holds the rig lock, so the recovery locks a private file instead.
     env["PITHEAD_E2E_LOCK_FILE"] = str(scratch / "recovery.lock")
     return env
 
 
 def run_recovery(baseline, snapshot, job, raw, scratch, timeout, log):
-    """Run the documented operator entry point; return its exit code and stdout."""
     env = recovery_environment(scratch)
-    command = [  # noqa: S607 -- the documented operator command, resolved on the bench.
+    command = [  # noqa: S607
         "python3",
         str(LIB / "wallet_fixture_recovery.py"),
         str(baseline),

@@ -189,7 +189,6 @@ source "$HERE/lib/run-failover-view.sh" || exit $?
 main() {
     parse_args "$@"
 
-    # Locked on the target before preflight reads the box; read-only modes share the lock (#430).
     local lock_suite="run.sh matrix" lock_shared=""
     if [ "$READINESS" = "1" ]; then
         lock_suite="run.sh --readiness" lock_shared="shared"

@@ -132,7 +132,6 @@ def fingerprints(fixture, state):
 
 
 def hold_bench_lock():
-    """Take the test-machine flock that e2e.sh takes."""
     path = os.environ.get("PITHEAD_E2E_LOCK_FILE") or os.path.join(
         os.environ.get("HOME") or "/tmp",  # noqa: S108
         ".pithead-e2e.lock",
@@ -142,7 +141,7 @@ def hold_bench_lock():
     if not os.path.exists(path):
         with contextlib.suppress(OSError):
             Path(path).touch(mode=0o666)
-            os.chmod(path, 0o666)  # noqa: S103  # shared readers must be able to join, as in rig_lock
+            os.chmod(path, 0o666)  # noqa: S103
     descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -153,8 +152,6 @@ def hold_bench_lock():
 
 
 class HelperSteps:
-    """The steps that exist only as shell: start the baseline, run the gate."""
-
     def __init__(self, baseline):
         self.baseline = str(baseline)
 

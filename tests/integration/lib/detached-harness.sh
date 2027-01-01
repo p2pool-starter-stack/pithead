@@ -65,12 +65,7 @@ harness_clear_check_evidence() {
     }
 }
 
-# Safe pre-gate for the destructive phases: readiness (is this box fit to be a release server?)
-# then the current-state battery. Both are read-only and cheap, and BOTH are binding — a run that
-# warned and carried on graded the branch against a bench that was already broken, so a failure
-# here refuses the destructive phases rather than reporting their fallout as a branch regression.
-# Only a readiness refusal on a healthy stack is the bench's, so only it prints `readiness` (docs/dev/integration-testing.md).
-harness_pregate() { # <workers> <no_mining flags>
+harness_pregate() {
     local phase out_arg said errf stf st rc_on rc_err said_rc health_rc
     said="" errf="" stf=""
     said="$(mktemp)" && errf="$(mktemp)" && stf="$(mktemp)" || {
@@ -86,7 +81,6 @@ harness_pregate() { # <workers> <no_mining flags>
     for phase in readiness check; do
         out_arg=""
         [ "$phase" != check ] || out_arg="--out $(quote_arg "$E2E_DIR/results/pregate-check")"
-        # Both streams go through checked tees, so a lost capture cannot excuse an unhealthy stack.
         (
             on_bench "cd '$E2E_DIR' && PITHEAD_E2E_LOCK_FILE=$(quote_arg "${PITHEAD_E2E_LOCK_FILE:-}") PITHEAD_E2E_LOCK_WAIT=$(quote_arg "${PITHEAD_E2E_LOCK_WAIT:-0}") bash tests/integration/run.sh --local --dir '$E2E_DIR' --$phase --workers '$1' $out_arg $2" </dev/null 2>&1 1>&3 3>&- | tee "$errf" >&2 3>&-
             printf '%s %s\n' "${PIPESTATUS[0]}" "${PIPESTATUS[1]}" >"$stf"
@@ -119,11 +113,6 @@ harness_pregate() { # <workers> <no_mining flags>
     rm -f "$said" "$errf" "$stf"
 }
 
-# The detached launch's stdin, one record per line, in the order run_harness reads them: the rig
-# token, the two base64 JSON inputs, the payout-confirm row's wallet keys
-# (#2675), then the onion fixture attestation. Secrets ride stdin, never the remote command line
-# where ps on the bench shows them. The JSON may span lines, hence base64; a newline in any other
-# record would shift the ones after it.
 harness_launch_records() {
     local rollback_b64 pools_b64 record
     rollback_b64="$(printf '%s' "${IT_RIG_ROLLBACK_CHANGES:-}" | base64 | tr -d '\n')" || die "Failed to encode IT_RIG_ROLLBACK_CHANGES."

@@ -1,17 +1,8 @@
 # shellcheck shell=bash
-# Shared library for the Pithead integration test harness (tests/integration/).
-# This file is *sourced*, never executed. It defines pure helpers (config rendering,
-# expectation derivation, redaction) plus thin I/O wrappers (run a command on the target,
-# poll for readiness) that the runner and the self-test build on. Keeping the pure logic
-# here lets tests/integration/selftest/selftest.sh exercise it without a real server.
-#
-# Target model: every command runs *on the box* — either over SSH or, with --local, directly.
 source "${BASH_SOURCE[0]%/*}/lib/reset-restore-web.sh"
 source "${BASH_SOURCE[0]%/*}/lib/readiness-churn.sh"
 source "${BASH_SOURCE[0]%/*}/lib/remote-endpoints.sh"
 source "${BASH_SOURCE[0]%/*}/lib/redact-it-password.sh"
-# --- Output -----------------------------------------------------------------
-# Colour only on a TTY with NO_COLOR unset (https://no-color.org), matching pithead.
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
     IT_RESET='\033[0m'
     IT_GREEN='\033[1;32m'
@@ -368,9 +359,7 @@ monero_caught_up() { # 0 caught up / 1 answered, behind / ANY other could-not-as
         [ -n "$body" ] || exit 2; printf "%s" "$body" | jq -e "(.status==\"OK\") and ((.synchronized==true) or (.target_height==0))" >/dev/null 2>&1; case $? in 0) exit 0 ;; 1) exit 1 ;; *) exit 2 ;; esac'
 }
 
-# --- Test-machine lock (#430) -----------------------------------------------
-# FD 9 is inherited by children, which keeps the kernel lock held for the whole run.
-rig_lock() { # rig_lock <project> <suite> [shared]
+rig_lock() {
     local mode=-x
     [ "${3:-}" = shared ] && mode=-s
     local lf="${PITHEAD_E2E_LOCK_FILE:-${HOME:-/tmp}/.pithead-e2e.lock}"
@@ -381,7 +370,6 @@ rig_lock() { # rig_lock <project> <suite> [shared]
     }
     [ -e "$lf" ] || : >"$lf" 2>/dev/null || true
     chmod 666 "$lf" 2>/dev/null || true
-    # Read-only, because fs.protected_regular blocks a write-open of another user's lock file (#249).
     exec 9<"$lf" || {
         echo "rig_lock: cannot open $lf" >&2
         exit 1
@@ -392,19 +380,17 @@ rig_lock() { # rig_lock <project> <suite> [shared]
             flock $mode 9 || exit 1
         else
             echo "rig busy: $(cat "$hf" 2>/dev/null || echo unknown). Retry with PITHEAD_E2E_LOCK_WAIT=1 to queue." >&2
-            exit 75 # EX_TEMPFAIL
+            exit 75
         fi
     fi
-    # The breadcrumb is display-only, so a failed write must not abort and drop the lock (#249).
     local _line
     _line="$(printf '%s %s pid=%s started=%s' "$1" "$2" "$$" "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"
     { printf '%s\n' "$_line" >"$hf" || printf '%s\n' "$_line" | sudo -n tee "$hf" >/dev/null; } 2>/dev/null || true
     trap 'rm -f "${PITHEAD_E2E_LOCK_FILE:-${HOME:-/tmp}/.pithead-e2e.lock}.holder" 2>/dev/null || sudo -n rm -f "${PITHEAD_E2E_LOCK_FILE:-${HOME:-/tmp}/.pithead-e2e.lock}.holder" 2>/dev/null || true' EXIT
 }
 
-# One per process (fixed FD 8, for bash 3.2); the remote shell holds the lock until FD 8 says exit.
 E2E_LOCK_SSH_PID=""
-rig_lock_remote() { # rig_lock_remote <project> <suite> <shared|""> <dest> [ssh opts...]
+rig_lock_remote() {
     local project="$1" suite="$2" shmode="$3" dest="$4"
     shift 4
     local d
@@ -421,14 +407,13 @@ rig_lock_remote() { # rig_lock_remote <project> <suite> <shared|""> <dest> [ssh 
     } >&8
     local ack=""
     IFS= read -r ack <"$d/out" || true
-    rm -rf "$d" # the open FDs outlive the fifo names
+    rm -rf "$d"
     if [ "$ack" != "E2E_LOCK_OK" ]; then
-        # No ack: the remote helper refused or SSH failed; no target mutation is permitted.
         local rc
         wait "$E2E_LOCK_SSH_PID" 2>/dev/null
         rc=$?
         E2E_LOCK_SSH_PID=""
-        [ "$rc" -eq 0 ] && rc=1 # EOF without the ack is never success
+        [ "$rc" -eq 0 ] && rc=1
         it_err "could not take the rig lock on $dest (exit $rc)"
         exit "$rc"
     fi
@@ -437,7 +422,6 @@ rig_lock_remote() { # rig_lock_remote <project> <suite> <shared|""> <dest> [ssh 
 rig_lock_remote_release() {
     [ -n "${E2E_LOCK_SSH_PID:-}" ] || return 0
     local rc=0
-    # Descendants inheriting FD 8 can hold EOF open, so end the remote shell explicitly.
     (printf 'exit\n' >&8) 2>/dev/null || rc=1
     exec 8>&-
     wait "$E2E_LOCK_SSH_PID" || rc=1
@@ -447,17 +431,12 @@ rig_lock_remote_release() {
 
 e2e_exit() {
     local rc=$? restore_rc=0
-    # A restore refusal calls exit. Isolate it so every outcome still reaps our child.
     (restore_all "$rc") || restore_rc=$?
     rig_lock_remote_release || restore_rc=1
     [ "$restore_rc" -eq 0 ] || rc=$restore_rc
     exit "$rc"
 }
 
-# --- Readiness waiters ------------------------------------------------------
-# Poll a predicate until it succeeds or the timeout elapses. The interval is a *poll* cadence
-# against a real readiness signal — not a fixed "sleep and hope" (issue #54). Returns 0 on
-# success, 1 on timeout.
 now_s() { date +%s; }
 
 wait_for() { # wait_for <timeout_s> <interval_s> <desc> <predicate-cmd...>

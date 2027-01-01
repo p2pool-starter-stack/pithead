@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
-# The shell-only steps of wallet_fixture_recovery.py: start the baseline stack through the command e2e.sh's restore uses, and run the same payout-wallet readiness gate.
 set -uo pipefail
 RECOVERY_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RECOVERY_ROOT="$(cd "$RECOVERY_LIB/.." && pwd)"
