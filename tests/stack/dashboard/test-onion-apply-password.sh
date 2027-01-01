@@ -109,8 +109,6 @@ assert_contains "log routes disable response buffering on the LAN site" "$LAW_LA
 assert_not_contains "no buffering override on the onion sites" "$LAW_ONION" "flush_interval"
 assert_eq "both onion sites answer the log routes with 404" "$(printf '%s\n' "$LAW_ONION" | grep -c 'respond @logs 404')" "2"
 assert_not_contains "the LAN site never hides the log routes" "$LAW_LAN" "respond @logs"
-assert_eq "both onion sites mark requests so host facts stay on the LAN" "$(printf '%s\n' "$LAW_ONION" | grep -c 'header_up X-Pithead-Onion 1')" "2"
-assert_not_contains "the LAN site never marks requests as onion" "$LAW_LAN" "X-Pithead-Onion"
 
 echo "== unit: host fact mounts pick an existing host file, else /dev/null (issue 3975) =="
 law_mounts() {

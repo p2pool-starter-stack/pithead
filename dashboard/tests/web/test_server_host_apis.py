@@ -100,13 +100,16 @@ async def test_system_api_is_read_only_json(serve, mode):
     assert (await client.post("/api/system")).status == 405
 
 
-async def test_onion_requests_get_no_host_facts(serve):
+async def test_the_onion_service_gets_no_host_facts_whatever_host_name_it_sends(serve, monkeypatch):
+    monkeypatch.setattr(config, "MINING_NET_CIDR", "172.28.0.0/24")
     client = await serve("both")
-    onion = {"X-Pithead-Onion": "1"}
-    assert (await client.get("/api/system", headers=onion)).status == 404
-    resp = await client.get("/metrics", headers=onion)
+    tor = {"X-Forwarded-For": "172.28.0.25", "Host": "pithead.local"}
+    assert (await client.get("/api/system", headers=tor)).status == 404
+    resp = await client.get("/metrics", headers=tor)
     assert resp.status == 200
     assert "pithead_host_" not in await resp.text()
+    lan = {"X-Forwarded-For": "192.168.9.20"}
+    assert (await client.get("/api/system", headers=lan)).status == 200
 
 
 async def test_host_families_are_added_and_the_others_are_unchanged(serve):

@@ -1,13 +1,22 @@
+import ipaddress
+
 from aiohttp import web
 
 from mining_dashboard.collector import host_facts
 from mining_dashboard.config import config
+from mining_dashboard.web import auth
 
-ONION_HEADER = "X-Pithead-Onion"
+
+def from_stack_network(request):
+    try:
+        address = ipaddress.ip_address(auth.client_key(request))
+        return address in ipaddress.ip_network(config.MINING_NET_CIDR, strict=False)
+    except ValueError:
+        return False
 
 
 def serves_external_apis(request):
-    return config.DASHBOARD_MODE in ("api", "both") and ONION_HEADER not in request.headers
+    return config.DASHBOARD_MODE in ("api", "both") and not from_stack_network(request)
 
 
 async def handle_system(request):

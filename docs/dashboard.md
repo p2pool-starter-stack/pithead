@@ -2121,7 +2121,9 @@ It exists only when `dashboard.mode` is `api` or `both`; in the default `dashboa
 404. It takes `GET` and `HEAD` only. It is behind the dashboard login when `dashboard.auth.password`
 is set (401 without credentials) and open when no password is set, like `/api/state`. It is served
 on the dashboard's LAN site, so a `dashboard.expose_public_ip` setting exposes it the same way it
-exposes the dashboard, and the onion sites answer 404. Nothing is fetched from outside the machine.
+exposes the dashboard. A request from the stack's own container network, which is where the onion
+service connects from, answers 404 whatever host name it sends. Nothing is fetched from outside the
+machine.
 
 The values are read at most once every 60 seconds; requests in between get the same answer. Every
 field is `null` when its source is unreadable or does not apply. Strings are at most 256 characters

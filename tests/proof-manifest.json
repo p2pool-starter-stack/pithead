@@ -7874,6 +7874,7 @@
         "dashboard/tests/service/test_control_service.py",
         "dashboard/tests/service/test_data_helpers.py",
         "dashboard/tests/service/test_data_loop_counter.py",
+        "dashboard/tests/service/test_data_loop_host_resources.py",
         "dashboard/tests/service/test_data_loop_watch.py",
         "dashboard/tests/service/test_data_service_aggregation_and_sync.py",
         "dashboard/tests/service/test_data_service_alerts_and_resilience.py",

@@ -328,7 +328,8 @@ openssl x509 -in pithead-dashboard-ca.crt -noout -sha256 -fingerprint
 ### Host metrics
 
 With `dashboard.mode` set to `api` or `both`, `/metrics` also describes the machine. The default
-`dashboard` mode and the onion sites leave these families out.
+`dashboard` mode leaves these families out, and so does every request that comes from the stack's
+own container network, which is where the onion service connects from.
 
 | Family | Labels | Value |
 |---|---|---|

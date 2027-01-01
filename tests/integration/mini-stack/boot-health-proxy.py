@@ -193,15 +193,16 @@ elif mode == "auth-wire":
         entry = entries[uri]
         require(entry["status"] == status, "access status contract changed")
         require(entry["user"] == user, "access username contract changed")
-    for path in ("/api/system", "/metrics"):
-        require(request(path)[0] == 401, f"{path} was served without credentials")
-        require(request(path, GOOD_AUTH)[0] == 200, f"{path} refused correct credentials")
         require(entry["method"] == "GET", "access method contract changed")
         require(0 <= time.time() - entry["ts"] < 60, "access timestamp contract changed")
     require(data["rotate_hint"] is False)
     require(
         data["last_failure_ts"] == max(entries[uri]["ts"] for uri in ["/no-auth", "/wrong-auth"])
     )
+    for path in ("/api/system", "/metrics"):
+        require(request(path)[0] == 401, f"{path} was served without credentials")
+        require(request(path, GOOD_AUTH)[0] == 200, f"{path} refused correct credentials")
+
 elif mode == "login":
     status, _, body = call("/login")
     require(status == 200 and b'id="login-form"' in body, status)

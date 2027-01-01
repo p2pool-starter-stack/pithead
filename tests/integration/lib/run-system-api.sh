@@ -2,8 +2,8 @@
 : "${INTEGRATION_RUN_SUITE:?source via the suite runner}"
 
 _system_api_get() {
-    local host="$1" port="$2" path="$3" user="${4:-}" password="${5:-}" curl_cmd
-    curl_cmd="curl -ksS --max-time 15 -w '\n%{http_code}' --resolve $(quote_arg "$host:$port:127.0.0.1") $(quote_arg "https://$host:$port$path")"
+    local host="$1" port="$2" path="$3" user="${4:-}" password="${5:-}" scheme="${6:-https}" curl_cmd
+    curl_cmd="curl -ksS --max-time 15 -w '\n%{http_code}' --resolve $(quote_arg "$host:$port:127.0.0.1") $(quote_arg "$scheme://$host:$port$path")"
     if [ -n "$user" ]; then
         printf 'user = "%s:%s"\n' "$user" "$password" | rx "$curl_cmd -K -" --stdin 2>/dev/null
     else
@@ -77,18 +77,25 @@ run_system_api() {
     pithead status >/dev/null 2>&1
     assert_rc "status OK on the baseline config after the system API phase (#3975)" "$?" "0"
     assert_eq "secrets preserved across the system API round trip (#3975)" "$(secret_fingerprint)" "$baseline_secrets"
-    if [ "$(env_on_box DASHBOARD_MODE)" = dashboard ]; then
-        user="$(printf '%s' "$BASELINE_CONFIG" | jq -r '.dashboard.auth.username // "admin"')"
-        password="$(printf '%s' "$BASELINE_CONFIG" | jq -r '.dashboard.auth.password // ""')"
-        [ -n "$password" ] || user=""
-        port="$(env_on_box HOST_PORT)"
-        [ -n "$port" ] || port=443
-        host="$(env_on_box HOST_IP)"
-        reply="$(_system_api_get "$host" "$port" /api/system "$user" "$password")"
-        assert_eq "/api/system answers 404 in dashboard-only mode (#3975)" "${reply##*$'\n'}" "404"
-        reply="$(_system_api_get "$host" "$port" /metrics "$user" "$password")"
-        assert_eq "/metrics stays served in dashboard-only mode (#3976)" "${reply##*$'\n'}" "200"
-        assert_eq "/metrics carries no host family in dashboard-only mode (#3976)" \
-            "$(printf '%s\n' "$reply" | grep -c '^pithead_host_')" "0"
+    if [ "$(env_on_box DASHBOARD_MODE)" != dashboard ]; then
+        it_skip_leg "system API closed in dashboard-only mode" "the baseline does not run dashboard.mode=dashboard"
+        return 0
     fi
+    local scheme=https
+    user="$(printf '%s' "$BASELINE_CONFIG" | jq -r '.dashboard.auth.username // "admin"')"
+    password="$(printf '%s' "$BASELINE_CONFIG" | jq -r '.dashboard.auth.password // ""')"
+    [ -n "$password" ] || user=""
+    port="$(env_on_box HOST_PORT)"
+    if [ "$(env_on_box DASHBOARD_SECURE)" = false ]; then
+        scheme=http
+        [ -n "$port" ] || port=80
+    fi
+    [ -n "$port" ] || port=443
+    host="$(env_on_box HOST_IP)"
+    reply="$(_system_api_get "$host" "$port" /api/system "$user" "$password" "$scheme")"
+    assert_eq "/api/system answers 404 in dashboard-only mode (#3975)" "${reply##*$'\n'}" "404"
+    reply="$(_system_api_get "$host" "$port" /metrics "$user" "$password" "$scheme")"
+    assert_eq "/metrics stays served in dashboard-only mode (#3976)" "${reply##*$'\n'}" "200"
+    assert_eq "/metrics carries no host family in dashboard-only mode (#3976)" \
+        "$(printf '%s\n' "$reply" | grep -c '^pithead_host_')" "0"
 }

@@ -371,11 +371,18 @@ $gate
         respond @logs 404
         reverse_proxy 127.0.0.1:8000 {
             header_up -X-Pithead-Boot-Probe
-            header_up X-Pithead-Onion 1
         }
     }
 }
 EOF
+        # Also serve HTTPS on the .onion name so Tor Browser's default http->https upgrade lands on a
+        # working :443 instead of a refused connection (#343). The cert is self-signed (Caddy's internal
+        # CA) for the .onion — a .onion can't get a browser-trusted cert without a manual CA process, and
+        # Tor already encrypts the tunnel, so the browser shows a one-time "accept the risk" prompt. SNI
+        # (the .onion name) routes this apart from the LAN vhost, both on host-networked :443. Rendered
+        # only once the address is provisioned; a fresh enable serves HTTP immediately, and apply,
+        # upgrade, and rotate-dashboard-onion regenerate this Caddyfile (and restart caddy) the moment
+        # the capture step lands the real address, so HTTPS appears in that same run (#546).
         if [ -n "${DASHBOARD_ONION:-}" ] && [ "${DASHBOARD_ONION:-}" != "placeholder" ]; then
             log "Adding HTTPS onion vhost (self-signed cert for the .onion)..."
             cat <<EOF >>"$target"
@@ -390,7 +397,6 @@ $gate
         respond @logs 404
         reverse_proxy 127.0.0.1:8000 {
             header_up -X-Pithead-Boot-Probe
-            header_up X-Pithead-Onion 1
         }
     }
 }
