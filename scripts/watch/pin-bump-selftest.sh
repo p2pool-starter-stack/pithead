@@ -29,7 +29,8 @@ self_test() {
     printf 'FROM x\nARG XMRIG_PROXY_VERSION=6.26.0\nARG XMRIG_PROXY_HASH=%s\nRUN y\n' "$h_old" >"$t/build/xmrig-proxy/Dockerfile"
     printf '# pins the commit of RigForge\nARG RIGFORGE_VERSION=v1.18.1\nARG RIGFORGE_REF=%s\nRUN y\n' "$sha_old" >"$t/os/rootfs/Dockerfile"
     mkdir -p "$t/docs"
-    cp "$ROOT/docs/THIRD_PARTY_LICENSES.md" "$t/docs/"
+    sed -E -e 's#^(\| monerod \| )[^ ]+#\1v0.18.5.1#' -e 's#^(\| p2pool \| )[^ ]+#\1v4.18.1#' \
+        -e 's#^(\| xmrig-proxy \| )[^ ]+#\16.26.0#' "$ROOT/docs/THIRD_PARTY_LICENSES.md" >"$t/docs/THIRD_PARTY_LICENSES.md"
     for c in monero p2pool xmrig-proxy; do
         check "the license document matches the shipped $c pin (#5023)" \
             "$(PIN_BUMP_ROOT="$ROOT" license_matches "$c" && echo match || echo differs)" match
