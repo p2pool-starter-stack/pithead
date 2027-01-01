@@ -176,7 +176,6 @@ resolve_overrides() {
         out="$out tari.remote.host=$REMOTE_TARI_HOST"
     fi
 
-    # Both wallets must run so a payout scenario proves both configured identities (#2885).
     if printf '%s' "$overrides" | tr ' ' '\n' | grep -qx 'payout_confirm=env'; then
         out="$(printf '%s' "$out" | tr ' ' '\n' | grep -vx 'payout_confirm=env' | tr '\n' ' ')"
         out="${out% }"

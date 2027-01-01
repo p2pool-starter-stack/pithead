@@ -13,7 +13,6 @@ export INTEGRATION_RUN_SUITE=1
 source "$HERE/../lib/run-tari-wallet.sh"
 
 echo "== selftest: Tari payout-scan leg (#2731) =="
-# Every incomplete fixture set must remain a missing-fixture verdict (#2885).
 for mask in 0 1 2 3 4 5 6 7; do
     unset IT_MONERO_VIEW_KEY IT_TARI_VIEW_KEY IT_TARI_SPEND_PUBLIC_KEY
     keys=(IT_MONERO_VIEW_KEY IT_TARI_VIEW_KEY IT_TARI_SPEND_PUBLIC_KEY)
@@ -44,7 +43,6 @@ for mask in 0 1 2 3 4 5 6 7; do
 done
 unset IT_MONERO_VIEW_KEY IT_TARI_VIEW_KEY IT_TARI_SPEND_PUBLIC_KEY
 
-# /proc/net/tcp remotes: loopback and bridge peers are local, a public address is not.
 PT='  sl  local_address rem_address   st
    0: 1F00A8C0:C350 1B001CAC:2328 01
    1: 0100007F:C351 0100007F:465E 01

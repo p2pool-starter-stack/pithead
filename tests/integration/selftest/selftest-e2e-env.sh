@@ -274,7 +274,6 @@ assert_eq "only the completed replay exposes its scenario header at column zero 
     $'[ITEST] ── scenario: local-pruned-main-payout-confirm ──\n  e2e-env: workers-offline\nrc=1'
 
 echo "== census: the only lines that print the key are the documented ones =="
-# A new call site is a new excuse bench-ci will honour, so it must be listed here.
 census="$(cd "$HERE/.." && grep -rnoE '\be2e_env [a-z-]+' --include=*.sh . | grep -v '^./selftest/' |
     sed -E 's/^\.\/([^:]+):[0-9]+:e2e_env /\1 /' | LC_ALL=C sort)"
 assert_eq "e2e_env call sites" "$census" "$(printf '%s\n' \

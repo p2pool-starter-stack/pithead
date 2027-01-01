@@ -39,18 +39,7 @@
 #     choice is the box's own synced monerod on its LAN address.
 #   * tari.mode=remote (#103) needs its own reachable external node (REMOTE_TARI_HOST) — the
 #     same shape as monero's, an already-synced Tari node.
-#   * network.subnet is a set-at-install knob: moving it changes the docker bridge's IPAM subnet,
-#     which Compose cannot recreate while containers are attached — a hot `apply` fails. So the
-#     matrix line documents the axis for coverage, resolve_overrides SKIPS it in the hot-apply
-#     loop (with a loud reason), and run.sh's `--subnet` phase runs it for real via a full
-#     down -> up on the moved subnet (chains are bind-mounted by path, so they are never touched).
-#   * Payout confirmation requires all three wallet keys to prove both identities (#2885).
 
-# Emit the matrix as `NAME<TAB>overrides…`, one scenario per line. Lines starting with the
-# canonical-first scenario are ordered so the cheapest, most-common config runs first.
-# The third tari.mode (#1855/#1929) needs no external node or extra global: nothing Tari runs
-# or merge-mines, so this proves a machine which declined Tari still mines Monero. Leaving
-# dashboard.tari_required at its default proves render_env forces it false for an off machine.
 scenario_matrix() {
     cat <<'EOF'
 local-pruned-main-secure-tari	monero.mode=local monero.prune=true monero.rpc_lan_access=false p2pool.pool=main xvb.enabled=true dashboard.secure=true dashboard.tari_required=true
