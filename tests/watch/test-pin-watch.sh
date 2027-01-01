@@ -128,9 +128,17 @@ st "a two-component release tag is accepted" \
         gh() { printf 'v4.19'; }
         ok latest_release foo/bar
     )" "v4.19"
+newest_of() {
+    local listed=("$@")
+    gh() { if [[ "$2" == */latest ]]; then echo v6.3.1-pre.0; else printf '%s\n' v6.3.1-pre.0 "${listed[@]}"; fi; }
+    ok latest_release foo/bar || echo refused
+}
+st "a prerelease marked as latest gives way to the newest stable release" "$(newest_of v6.2.0 v6.10.0 v6.9.0)" v6.10.0
+st "a release list without a stable release is unchecked" "$(newest_of v6.3.0-rc.1)" refused
+st "a release list with an unreadable tag is unchecked" "$(newest_of v6.2.0 nightly)" refused
 st "an upstream tag resolves to the commit it names" \
     "$(
-        gh() { printf '%s' 4ce29b3daf063fd1b45e050649e93aa9592618e1; }
+        gh() { [ "$2" != repos/foo/bar/commits/refs/tags/v1.16.0 ] || printf '%s' 4ce29b3daf063fd1b45e050649e93aa9592618e1; }
         comparable rigforge foo/bar v1.16.0
     )" "4ce29b3daf063fd1b45e050649e93aa9592618e1"
 # The issue's own requirement: a resolution that cannot run reaches the unchecked row rather than

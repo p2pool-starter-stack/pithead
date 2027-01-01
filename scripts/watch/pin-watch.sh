@@ -38,7 +38,7 @@ upstream_for() {
     monero) echo monero-project/monero ;;
     p2pool) echo SChernykh/p2pool ;;
     xmrig-proxy) echo xmrig/xmrig-proxy ;;
-    tari) echo tari-project/tari ;;
+    tari | tari-wallet) echo tari-project/tari ;;
     caddy) echo caddyserver/caddy ;;
     socket-proxy) echo Tecnativa/docker-socket-proxy ;;
     compose) echo docker/compose ;;
@@ -162,33 +162,28 @@ latest_release() {
     local LC_ALL=C tag
     tag=$(gh api "repos/$1/releases/latest" --jq .tag_name 2>/dev/null) || return 1
     [[ "$tag" =~ ^v?$VERSION_SHAPE$ ]] || return 1
+    [[ "$tag" != *-* ]] || tag=$(newest_stable "$1") || return 1
     printf '%s' "$tag"
 }
 
-# Every pin above spells a VERSION, so the release tag is directly comparable to it. RIGFORGE_REF
-# does not: os/rootfs/Dockerfile pins rigforge by COMMIT so that a moved tag cannot change the bake,
-# and comparing a sha against `v1.16.0` reads **stale** every week for ever — including the hour
-# after a correct bump. That is a different lie from the silence this row was added to end, not a
-# fix for it. So the tag is resolved to the commit it names, with the same idiom this script already
-# prints in its _COMMIT warning below, and the comparison is sha against sha.
-#
-# The resolution is a SECOND network call, and it gets the first one's treatment: a failure returns
-# rc 1 so the caller renders an unchecked row. MEASURED with both refusals removed, so this names the
-# real failure rather than the one it is tempting to assume: the fall-through is not a wrong verdict
-# but a CONFIDENT one — the row reads `stale`, `failed` stays 0, the run exits 0 and stamps itself
-# fully successful. A watcher that has stopped working then looks exactly like one with nothing to
-# report, which is the defect this script's own header says it exists to prevent.
-comparable() { # <component> <owner/repo> <tag> -> the tag in that pin's spelling, rc 1 on failure
+newest_stable() {
+    local LC_ALL=C tag order feed best=""
+    feed=$(gh api "repos/$1/releases?per_page=100" \
+        --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' 2>/dev/null) || return 1
+    while IFS= read -r tag; do
+        [[ "$tag" != *-* ]] || continue
+        [[ "$tag" =~ ^v?$VERSION_SHAPE$ ]] || return 1
+        order=$(version_order "${best:-0.0}" "$tag") || return 1
+        [ "$order" != older ] || best=$tag
+    done <<<"$feed"
+    [ -n "$best" ] && printf '%s' "$best"
+}
+
+comparable() {
     local sha
     case "$1" in
     rigforge)
-        # `commits/<tag>`, never `git/refs/tags/<tag>`: every rigforge release tag is annotated, so
-        # the refs endpoint answers with the TAG object's sha, which is also 40 hex and so passes
-        # the shape check below. It can never equal a commit pin, and the row would read stale for
-        # ever — including right after a correct bump, which is the failure this row exists to catch.
-        sha=$(gh api "repos/$2/commits/$3" --jq .sha 2>/dev/null) || return 1
-        # Third-party input, under the same rule as the tag itself: a value that is not shaped like
-        # a commit must not be compared, and must not be printed into an issue body.
+        sha=$(gh api "repos/$2/commits/refs/tags/$3" --jq .sha 2>/dev/null) || return 1
         printf '%s' "$sha" | grep -qE '^[0-9a-f]{40}$' || return 1
         printf '%s' "$sha"
         ;;
@@ -205,10 +200,10 @@ tari_proto_ref() { # <node image pin> -> upstream tag
 }
 run_buf() {
     docker run --rm \
-        -v "$ROOT/dashboard/mining_dashboard/client/tari/proto:/workspace" \
+        -v "$ROOT/dashboard/mining_dashboard/client/tari/proto:/workspace:ro" \
         --workdir /workspace mirror.gcr.io/bufbuild/buf:1.71.0@sha256:7f3e3dfb8650f39878625bbc9f2016a51a781693b209165671d5a61d11c74992 "$@"
 }
-check_tari_protos() { # <upstream tag> -> 0 compatible, 1 local, 2 upstream, 3 drift, 4 comparison failure
+check_tari_protos() {
     local upstream="https://github.com/tari-project/tari.git#tag=$1,subdir=applications/minotari_app_grpc/proto" rc=0
     run_buf build . >&2 || return 1
     run_buf build "$upstream" >&2 || return 2
@@ -266,28 +261,14 @@ if [ "${1:-}" = "--self-test" ]; then
     source "$ROOT/tests/watch/test-pin-watch.sh"
 fi
 
-# --- the report ----------------------------------------------------------------------------------
-
-# Sourcing only defines the functions; release.sh guards its main() behind a BASH_SOURCE check.
+mode="${1:-}"
+set --
 # shellcheck source=/dev/null
-set -- # release.sh's arg parser must not see ours
 # shellcheck disable=SC1091
 source "$ROOT/scripts/release/release.sh"
 
-# The appliance rootfs builds three more things from an `ARG` — two binaries compiled from source
-# and the RigForge tree fetched as a source tarball — and dependabot has no ecosystem for an ARG
-# consumed by a download, so nothing else can see any of them. They live under `os/`, hence the
-# guard: a checkout without the appliance tree runs the shorter loop, not a wrong one.
-#
-# BOUNDARY, stated because a silent one is what this whole issue is about: GitHub runs `schedule:`
-# from the DEFAULT branch, so a single-job workflow only ever reads `develop` and these two rows
-# were simply absent from a run that looks complete while the default branch had no `os/`
-# (#1146). Since 2026-09-06 `develop` carries the appliance tree, so one run reads every pin and
-# the report below carries the appliance block whenever the tree has `os/rootfs/Dockerfile`.
-components="monero p2pool xmrig-proxy tari caddy socket-proxy"
+components="monero p2pool xmrig-proxy tari tari-wallet caddy socket-proxy"
 lane="the product stack"
-# A real `if`, for the same reason the publish step in pin-watch.yml uses one: `[ -f X ] && var=…`
-# evaluates to 1 on a checkout without `os/`, which is only safe while nothing depends on the exit status.
 if [ -f "$ROOT/os/rootfs/Dockerfile" ]; then
     components="$components compose cosign rigforge"
     lane="the product stack and the appliance rootfs"
@@ -297,8 +278,7 @@ tree_pin() {
     case "$1" in
     compose) "$ROOT/os/rootfs/tools/module-version.sh" "$ROOT/os/rootfs/tools/compose/go.mod" github.com/docker/compose/v5 ;;
     cosign) "$ROOT/os/rootfs/tools/module-version.sh" "$ROOT/os/rootfs/tools/cosign/go.mod" github.com/sigstore/cosign/v3 ;;
-    rigforge) sed -n 's/^ARG RIGFORGE_REF=//p' "$ROOT/os/rootfs/Dockerfile" ;;
-    *) pin "$1" ;;
+    *) (cd "$ROOT" && pin "$1") ;;
     esac
 }
 
@@ -309,35 +289,29 @@ tari_prereleases=""
 
 row() { rows="${rows}| $1 | $2 | $3 | $4 |"$'\n'; }
 
-for component in $components; do
+check_component() {
+    local component=$1 raw repo latest version resolved status verdict
     raw=$(tree_pin "$component" 2>/dev/null) || raw=""
     if [ -z "$raw" ]; then
         row "$component" "—" "—" "**could not read the pin from the tree**"
         failed=$((failed + 1))
-        continue
+        return
     fi
     repo=$(upstream_for "$component")
     if ! latest=$(latest_release "$repo"); then
         row "$component" "\`$(norm "$raw")\`" "—" "**upstream lookup failed — NOT checked**"
         failed=$((failed + 1))
-        continue
+        return
     fi
-    # A resolution failure is its own row, with its own sentence. Sharing the string above would
-    # let either guard silently cover for the other's deletion, which this repo has already shipped
-    # once. The tag IS known here, so it is still reported — only the verdict is withheld.
-    if ! cmp_to=$(comparable "$component" "$repo" "$latest"); then
-        row "$component" "\`$(norm "$raw")\`" "\`$(norm "$latest")\`" "**upstream tag could not be resolved to a commit — NOT checked**"
+    version=$raw
+    [ "$component" != rigforge ] || version=$(arg_pin "$ROOT/os/rootfs/Dockerfile" RIGFORGE_VERSION) || version=""
+    if ! resolved=$(comparable "$component" "$repo" "$version"); then
+        verdict="**pinned tag could not be resolved to a commit — NOT checked**"
         failed=$((failed + 1))
-        continue
-    fi
-    if [ "$component" = rigforge ]; then
-        if [ "$(norm "$raw")" = "$(norm "$cmp_to")" ]; then
-            verdict=current
-        else
-            verdict="**stale** → \`$latest\`"
-            stale=$((stale + 1))
-        fi
-    elif ! status=$(version_status "$raw" "$cmp_to"); then
+    elif [ "$resolved" != "$raw" ]; then
+        verdict="**the pinned commit is not the one this version names — NOT checked**"
+        failed=$((failed + 1))
+    elif ! status=$(version_status "$version" "$latest"); then
         verdict="**version could not be compared — NOT checked**"
         failed=$((failed + 1))
     elif [ "$status" = current ]; then
@@ -348,23 +322,34 @@ for component in $components; do
     else
         verdict="pinned version is newer than latest stable"
     fi
-    row "$component" "\`$(norm "$raw")\`" "\`$(norm "$latest")\`" "$verdict"
-    if [ "$component" = tari ]; then
-        add_tari_prerelease_report "$raw"
-    fi
+    row "$component" "\`$(norm "$version")\`" "\`$(norm "$latest")\`" "$verdict"
+}
+
+checked=""
+for component in $components; do
+    before="$failed $stale"
+    check_component "$component"
+    [ "$before" != "$failed $stale" ] || checked="$checked$component"$'\n'
 done
 
+before="$failed $stale"
 add_tari_proto_row
+[ "$before" != "$failed $stale" ] || checked="${checked}tari-gRPC-schema"
+
+if [ "$mode" = --versions ]; then
+    printf '%s\n' "$checked"
+    exit 0
+fi
+
+add_tari_prerelease_report "$(tree_pin tari)"
 
 printf '%s\n\n' "Upstream currency for $lane, checked weekly by \`scripts/watch/pin-watch.sh\`. This never bumps anything."
 printf '| component | pinned | upstream latest | |\n|---|---|---|---|\n%s\n' "$rows"
 printf '%s\n' "Newer Tari prereleases (review separately; release policy does not automatically accept them): ${tari_prereleases:-not checked}."
 printf '%s\n' "Not watched here, because they publish no GitHub release feed: the alpine base image, \`ubuntu:24.04\`, \`python:3.11-slim\`. Dependabot's docker ecosystem reads those \`FROM\` lines and does cover them."
-# Both arms stay: the else-arm is what a checkout without `os/` reports (a branch cut before the
-# appliance tree existed), and it says so instead of printing a table that silently lacks two rows.
 if [ -f "$ROOT/os/rootfs/Dockerfile" ]; then
     printf '%s\n' "\`compose\` and \`cosign\` are compiled from source in \`os/rootfs/Dockerfile\`, so each bump is TWO ARGs — the version AND its paired \`_COMMIT\`. Resolve the commit with \`gh api repos/<owner>/<repo>/commits/<tag> --jq .sha\`; bumping the version alone still builds the old code."
-    printf '%s\n' "\`RIGFORGE_REF\` pins a COMMIT, not a tag, so a moved tag cannot change the bake. The row above compares it against the commit its latest release points at; to bump it, write that commit — \`gh api repos/p2pool-starter-stack/rigforge/commits/<tag> --jq .sha\` — into \`ARG RIGFORGE_REF\` together with its release in \`ARG RIGFORGE_VERSION\`, release by release."
+    printf '%s\n' "\`RIGFORGE_REF\` pins a COMMIT, not a tag, so a moved tag cannot change the bake. The row above compares \`RIGFORGE_VERSION\` with the latest release and checks that the pinned commit is the one that version names. To bump it, write the new release's commit — \`gh api repos/p2pool-starter-stack/rigforge/commits/<tag> --jq .sha\` — into \`ARG RIGFORGE_REF\` together with its release in \`ARG RIGFORGE_VERSION\`, release by release."
 else
     printf '%s\n' "The appliance rootfs's own pins (its docker-compose, cosign and baked RigForge tree, all built from \`ARG\` values that no dependabot ecosystem can read) are NOT in this table because this checkout has no \`os/rootfs/Dockerfile\`. A run on \`develop\`, which carries the appliance tree, lists them (#1146)."
 fi

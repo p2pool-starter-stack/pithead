@@ -257,25 +257,30 @@ manifest_digest() {
 
 is_digest_ref_for() { [[ "$1" =~ ^[^[:space:]@]+@sha256:[0-9a-f]{64}$ ]] && [ "${1%@*}" = "$2" ]; }
 
-# Resolve a single upstream component pin on demand (the "ingredients" each release bundles).
+arg_pin() {
+    [ "$(grep -cE "(^|[^[:alnum:]_\${])$2=" "$1")" = 1 ] || return 1
+    sed -n "s/^ARG $2=//p" "$1"
+}
+
+image_pin() {
+    local pins
+    pins="$(sed -nE "s#^ *image: *[\"']?($1:[^\"' ]+).*#\1#p" docker-compose.yml | sort -u)"
+    [[ -n "$pins" && "$pins" != *$'\n'* ]] || return 1
+    printf '%s\n' "$pins"
+}
+
 pin() {
     case "$1" in
-    p2pool) grep -oE '^ARG P2POOL_VERSION=.*' build/p2pool/Dockerfile | cut -d= -f2 ;;
-    monero) grep -oE '^ARG MONERO_VERSION=.*' build/monero/Dockerfile | cut -d= -f2 ;;
-    xmrig-proxy) grep -oE '^ARG XMRIG_PROXY_VERSION=.*' build/xmrig-proxy/Dockerfile | cut -d= -f2 ;;
-    tor) grep -oE '^ARG TOR_VERSION=.*' build/tor/Dockerfile | cut -d= -f2 ;;
+    p2pool) arg_pin build/p2pool/Dockerfile P2POOL_VERSION ;;
+    monero) arg_pin build/monero/Dockerfile MONERO_VERSION ;;
+    xmrig-proxy) arg_pin build/xmrig-proxy/Dockerfile XMRIG_PROXY_VERSION ;;
+    tor) arg_pin build/tor/Dockerfile TOR_VERSION ;;
     tor-base) grep -oE '^FROM [^ ]+' build/tor/Dockerfile | head -1 | awk '{print $2}' ;;
-    # `tari` is the NODE, deliberately, because scripts/watch/pin-watch.sh reads this arm for upstream
-    # currency and both Tari images come from one upstream repo — a second row there would say the
-    # same thing twice. The stack pins two images though (node + view-only console wallet), they are
-    # bumped together, and the release notes have to name both or a wallet-only move reads as
-    # unchanged (#1138). tests/stack/standalone/test_compose.sh asserts the two carry the same tag, so the
-    # lockstep this relies on is guarded rather than assumed.
-    tari) grep -oE 'ghcr.io/tari-project/minotari_node:[^ ]+' docker-compose.yml | head -1 ;;
-    tari-wallet) grep -oE 'ghcr.io/tari-project/minotari_console_wallet:[^ ]+' docker-compose.yml | head -1 ;;
-    caddy) grep -oE 'caddy:[0-9.]+@sha256:[a-f0-9]+' docker-compose.yml | head -1 ;;
-    socket-proxy) grep -oE 'tecnativa/docker-socket-proxy:[^ ]+' docker-compose.yml | head -1 ;;
-    rigforge) grep -oE '^ARG RIGFORGE_REF=.*' os/rootfs/Dockerfile | cut -d= -f2 ;;
+    tari) image_pin ghcr.io/tari-project/minotari_node ;;
+    tari-wallet) image_pin ghcr.io/tari-project/minotari_console_wallet ;;
+    caddy) image_pin caddy ;;
+    socket-proxy) image_pin tecnativa/docker-socket-proxy ;;
+    rigforge) arg_pin os/rootfs/Dockerfile RIGFORGE_REF ;;
     esac
 }
 

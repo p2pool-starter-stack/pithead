@@ -26,7 +26,8 @@ index_url() {
 }
 
 current_pin() {
-    sed -n 's/^ARG TOR_VERSION=//p' "$DOCKERFILE" | head -1
+    [ "$(grep -cE '(^|[^[:alnum:]_${])TOR_VERSION=' "$DOCKERFILE")" = 1 ] || return 1
+    sed -n 's/^ARG TOR_VERSION=//p' "$DOCKERFILE"
 }
 
 index_tor_version() {
@@ -36,11 +37,15 @@ index_tor_version() {
               if ($i ~ /^P:/) pkg = substr($i, 3)
               if ($i ~ /^V:/) ver = substr($i, 3)
           }
-          if (pkg == "tor") print ver }'
+          if (pkg == "tor") { found++; tor = ver } }
+        END { if (found == 1) print tor }'
 }
 
 newer_than() {
-    [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" = "$1" ]
+    local newest
+    [ "$1" != "$2" ] || return 1
+    newest="$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" || return 2
+    [ "$newest" = "$1" ]
 }
 
 min_pin() {
@@ -59,6 +64,10 @@ apply_pin() {
     local version="$1" tmp
     [[ "$version" =~ $VERSION_RE ]] || {
         echo "refusing malformed version '$version'" >&2
+        return 1
+    }
+    current_pin >/dev/null || {
+        echo "refusing $version: $DOCKERFILE does not set TOR_VERSION exactly once" >&2
         return 1
     }
     if below_floor "$version"; then
@@ -83,21 +92,25 @@ superseded() {
 }
 
 detect() {
-    local current latest branch url
-    current="$(current_pin)"
+    local current latest branch url newer=0
+    current="$(current_pin)" || current=""
     [[ "$current" =~ $VERSION_RE ]] || {
         echo "no valid TOR_VERSION pin in $DOCKERFILE" >&2
         return 1
     }
     branch="$(alpine_branch)"
     url="$(index_url)"
-    latest="$(curl -fsSL --proto '=https' --proto-redir '=https' --max-filesize 20000000 --retry 3 "$url" | tar -xzO APKINDEX | index_tor_version)"
-    [ "$(printf '%s\n' "$latest" | wc -l | tr -d ' ')" = 1 ] && [[ "$latest" =~ $VERSION_RE ]] ||
-        {
-            echo "APKINDEX did not carry exactly one valid tor version: '$latest'" >&2
-            return 1
-        }
-    if newer_than "$latest" "$current"; then
+    latest="$(curl -fsSL --proto '=https' --proto-redir '=https' --max-filesize 20000000 --connect-timeout 20 --max-time 60 --retry 3 --retry-max-time 120 "$url" | tar -xzO APKINDEX | index_tor_version)"
+    [[ "$latest" =~ $VERSION_RE ]] || {
+        printf 'APKINDEX did not carry exactly one valid tor version: %q\n' "$latest" >&2
+        return 1
+    }
+    newer_than "$latest" "$current" || newer=$?
+    [ "$newer" -lt 2 ] || {
+        echo "could not compare tor $latest with $current" >&2
+        return 1
+    }
+    if [ "$newer" -eq 0 ]; then
         printf 'stale=true\ncurrent=%s\nlatest=%s\nbranch=%s\n' "$current" "$latest" "$branch"
     else
         printf 'stale=false\ncurrent=%s\nlatest=%s\nbranch=%s\n' "$current" "$latest" "$branch"
@@ -118,6 +131,7 @@ self_test() {
     }
     printf 'C:x\nP:tor-doc\nV:9.9.9-r0\n\nC:y\nP:tor\nV:0.4.9.18-r1\n\nC:z\nP:torsocks\nV:9.9.9-r0\n' >"$t/index"
     check "index parse picks only the tor package" "$(index_tor_version <"$t/index")" "0.4.9.18-r1"
+    check "two tor records are no answer" "$(printf 'P:tor\nV:0.4.9.18-r1\n\nP:tor\nV:0.4.9.18-r1\n' | index_tor_version)" ""
     check "index without tor yields nothing" "$(printf 'P:tor-doc\nV:1-r0\n' | index_tor_version)" ""
     newer_than 0.4.9.18-r0 0.4.9.17-r0 && d=newer || d=not
     check "a higher version is newer" "$d" newer
@@ -148,6 +162,11 @@ self_test() {
         $'FROM alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6\nARG TOR_VERSION=0.4.9.18-r1\nRUN x "tor=${TOR_VERSION}"'
     check "apply_pin refuses a malformed version" "$(apply_pin '1; rm -rf /' 2>/dev/null && echo applied || echo refused)" refused
     check "refusal leaves the file untouched" "$(current_pin)" "0.4.9.18-r1"
+    for d in 'ARG TOR_VERSION=0.1.0-r0' 'ARG TOR_VERSION=' 'arg  TOR_VERSION=0.1.0-r0'; do
+        printf 'FROM alpine:3.24\nARG TOR_VERSION=0.4.9.17-r0\n%s\n' "$d" | tee "$t/twice" >"$t/twice.before"
+        check "apply_pin refuses a second '$d'" "$(DOCKERFILE="$t/twice" apply_pin 0.4.9.18-r1 2>/dev/null && echo applied || echo refused)" refused
+        check "a refused second '$d' leaves the file untouched" "$(cat "$t/twice")" "$(cat "$t/twice.before")"
+    done
     printf 'FROM alpine:3.24@sha256:abc\nARG TOR_VERSION=0.4.9.17-r0\nARG TOR_MIN_VERSION=0.4.9.17\nRUN x "tor=${TOR_VERSION}"\n' >"$t/Dockerfile-floor"
     check "apply_pin refuses a version below the Dockerfile floor (#4263)" \
         "$(DOCKERFILE="$t/Dockerfile-floor" apply_pin 0.4.9.16-r0 2>/dev/null && echo applied || echo refused)" refused

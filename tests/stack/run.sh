@@ -350,6 +350,7 @@ if in_block 7; then
     _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-notes.sh" && domain_ran test-release-notes.sh "$_d0" "$?" || domain_ran test-release-notes.sh "$_d0" "$?"
     # shellcheck source=tests/stack/release/test-release-toolchain.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-toolchain.sh" && domain_ran test-release-toolchain.sh "$_d0" "$?" || domain_ran test-release-toolchain.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-versions.sh" && domain_ran test-release-versions.sh "$_d0" "$?" || domain_ran test-release-versions.sh "$_d0" "$?"
     # shellcheck source=tests/stack/release/test-release-publish.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-publish.sh" && domain_ran test-release-publish.sh "$_d0" "$?" || domain_ran test-release-publish.sh "$_d0" "$?"
     _d0=$((PASS + FAIL)) && source "$HERE/release/test-release-registry.sh" && domain_ran test-release-registry.sh "$_d0" "$?" || domain_ran test-release-registry.sh "$_d0" "$?"

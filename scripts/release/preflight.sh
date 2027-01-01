@@ -328,6 +328,22 @@ require_gated_commit() {
     require_clean_release_tree
 }
 
+require_current_versions() {
+    local current tor want name late=""
+    current="$(timeout -k 10 600 bash "$REPO_ROOT/scripts/watch/pin-watch.sh" --versions)" || current=""
+    tor="$(unset TOR_DOCKERFILE TOR_APKINDEX_URL && timeout -k 10 200 bash "$REPO_ROOT/scripts/watch/tor-bump.sh" detect)" || tor=""
+    want="$(pin tor)" || want=""
+    [[ "$tor" != "stale=false"$'\n'"current=$want"$'\n'"latest=$want"$'\n'"branch="* ]] || current="$current"$'\ntor'
+    for name in monero p2pool xmrig-proxy tari tari-wallet caddy socket-proxy compose cosign rigforge tari-gRPC-schema tor; do
+        ! grep -Fxq "$name" <<<"$current" || continue
+        case " ${RELEASE_BEHIND_OK:-} " in
+        *" $name "*) warn "$name is behind upstream or not checked; RELEASE_BEHIND_OK accepts it for this release." ;;
+        *) late="$late $name" ;;
+        esac
+    done
+    [ -z "$late" ] || fail_release_status_gate "Behind upstream or not checked:$late. Update them first, or name each one in RELEASE_BEHIND_OK once the maintainer has decided to ship without it."
+}
+
 preflight() {
     check_registry_policy
     stage "1/7  Preflight"
@@ -354,6 +370,8 @@ preflight() {
 
     bash "$REPO_ROOT/scripts/release/resolve-pins.sh" ||
         die "A third-party image pin does not match what its registry serves for that tag — see above. The digest is what actually runs, so cutting now would announce a version the stack is not running."
+
+    require_current_versions
 
     STACK_VERSION="$(tr -d ' \t\r\n' <VERSION)"
     is_semver "$STACK_VERSION" || die "VERSION ('$STACK_VERSION') is not SemVer (expected X.Y.Z)."
