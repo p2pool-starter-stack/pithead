@@ -584,8 +584,17 @@ the new release *before* pulling/rebuilding, so a release that changes a config 
 `.env` var takes effect, not just the new image. Data directories and `config.json` are untouched, so
 blockchain sync and settings survive an upgrade. Changed `apply`, `upgrade` and `render` reconcile
 cached local-node onion addresses with kept Tor hostnames before regenerating node config. A stale `.env`
-address is corrected; the Tor keys and other credentials are preserved. A missing, unreadable or
-invalid kept hostname stops reconciliation instead of trusting the cached address.
+address is corrected; the Tor keys and other credentials are preserved. A kept hostname that is missing
+or unreadable keeps the cached address and starts no container for that node. When `apply` or
+`upgrade` changes `tor.data_dir`, the hidden services move to the new folder: Tor starts on it, and P2Pool,
+the local Monero and Tari nodes and an enabled dashboard read their addresses from it. An empty folder
+gives new addresses; a folder that still holds the old keys gives the old ones back.
+
+If the LAN-only source rule cannot be installed, the stack still starts with its LAN-bound ports held on
+`127.0.0.1`. `./pithead up` then prints which bindings are held and exits with status 3, so a script can
+tell that start from a full one. `setup`, `apply`, `upgrade`, `rotate-secrets` and the appliance boot treat
+status 3 as a started stack, and `apply` prints a `lan-guard:degraded` warning and exits 0. Check the rule
+with `./pithead lan-guard-check`, and run `./pithead up` again once it can be installed.
 
 An upgrade to a new Tari major version, such as 5.x to 6.x, migrates the node database on its first
 start by writing a compacted copy beside the old one. Before it starts or recreates any container,
