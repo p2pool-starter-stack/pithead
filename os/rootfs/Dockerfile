@@ -77,7 +77,7 @@ RUN set -e; \
         jq openssl curl ca-certificates iproute2 gzip libc-bin libc6 libpcre2-8-0 libsqlite3-0 perl-base zlib1g \
         fdisk gdisk parted e2fsprogs xfsprogs dosfstools \
         nftables iptables systemd-repart \
-        avahi-daemon libnss-mdns \
+        avahi-daemon avahi-utils libnss-mdns \
         tor \
         squashfs-tools \
         openssh-server sudo less nano htpdate \

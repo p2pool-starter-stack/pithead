@@ -306,7 +306,7 @@ resolve_dashboard_host() {
             HOST_IP="$machine_name.local"
             local published
             published=$(appliance_published_name)
-            case "$published" in "$machine_name"-[0-9]*.local) HOST_IP=$published ;; esac
+            ! appliance_renumbered "$machine_name" "$published" || HOST_IP=$published
         fi
         log "Using dashboard hostname '$HOST_IP' from $CONFIG_FILE."
     elif [ "$allow_prompt" == "interactive" ]; then

@@ -133,6 +133,7 @@ preflight_remote_nodes() {
 bash() { [ "$mode" != invalid ]; }
 wizard_prepare_miner_connection() { jq -nc --arg secret "$announcement_secret" '{stratum_password:$secret}'; }
 resolve_default() { printf '%s' "$1"; }
+appliance_reserve_label() { PITHEAD_RESERVED_LABEL=fixture; }
 write_handoff_card() {
     cat >"$1/handoff.json"
     trace handoff
@@ -157,7 +158,8 @@ for stub in clear_legacy_wizard_snapshots clear_restore_stages wizard_clear_rest
     clear_setup_candidate clear_restore_submission clear_restore_carry \
     wizard_clear_submission_transaction load_baked_images wizard_host_addresses \
     reset_slot_restore_good wizard_announce_setup wizard_clear_announcement ensure_appliance_dashboard_password \
-    apply_appliance_defaults wizard_publish_retry_config; do
+    apply_appliance_defaults wizard_publish_retry_config appliance_machine_name appliance_release_label \
+    wizard_announce_renumber; do
     eval "$stub() { :; }"
 done
 for announcement_secret in "$sentinel" ''; do

@@ -54,13 +54,14 @@ appliance_reconcile_mdns_interfaces() {
 
 reconcile_appliance_hostname() {
     [ "${PITHEAD_DRY_RUN:-0}" != 1 ] || return 0
-    local name refresh=0 ifaces nics fail=error
+    local name published refresh=0 ifaces nics fail=error
     case "${1:-}" in wizard | rig) fail=warn ;; esac
     [ "$(machine_role)" != rig ] || fail=warn
     if appliance_reconcile_mdns_interfaces; then refresh=1; fi
     name=$(appliance_machine_name "${1:-}")
     if [ -n "$name" ]; then
         name=$(appliance_settled_mdns_label "$name" "${1:-}") || warn "Could not confirm a free local network name; using ${name}.local."
+        appliance_release_label
         if [ "$(hostname)" != "$name" ] || [ "$(hostnamectl --static 2>/dev/null)" != "$name" ]; then
             ensure_etc_overlay &&
                 sudo hostnamectl hostname "$name" || "$fail" "Could not set this appliance's hostname. Retry apply."
@@ -73,7 +74,8 @@ reconcile_appliance_hostname() {
             fi
             refresh=1
         fi
-        case "$(appliance_avahi_name)" in "${name}.local" | "$name"-[0-9]*.local) ;; *) refresh=1 ;; esac
+        published=$(appliance_avahi_name)
+        [ "$published" = "${name}.local" ] || appliance_renumbered "$name" "$published" || refresh=1
     fi
     [ "$refresh" -eq 1 ] || return 0
     sudo systemctl try-restart avahi-daemon.service || error "Could not refresh this machine's local network name. Retry apply."

@@ -361,7 +361,7 @@ apply() {
         unset PITHEAD_DASHBOARD_CARRY_RECOVERY
     fi
     reconcile_appliance_hostname
-    appliance_published_host_refresh tls
+    appliance_published_host_refresh
     if [ "$caddy_changed" -eq 1 ]; then
         docker compose restart caddy
     fi

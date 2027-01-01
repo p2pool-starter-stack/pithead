@@ -40,11 +40,18 @@ export function rigCardFields(handoff) {
   return fields;
 }
 
-/**
- * The note under the rows. Before the token existed this said "no login — nothing to save"; there
- * is now exactly one thing to save, and this page is the only place it is ever shown.
- */
 export function rigCardNote(handoff) {
+  const renamed = handoff.taken
+    ? "“" +
+      handoff.taken +
+      "” is already in use on this network, so this rig is “" +
+      handoff.worker +
+      "”. "
+    : "";
+  return renamed + controlNote(handoff);
+}
+
+function controlNote(handoff) {
   if (!handoff.token) {
     return (
       "This machine could not create its control token. There is nothing to copy here, and no " +

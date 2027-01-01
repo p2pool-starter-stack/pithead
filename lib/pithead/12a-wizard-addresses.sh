@@ -70,3 +70,11 @@ wizard_announce_setup() {
         cat "$issue" >"$dev" 2>/dev/null || true
     done
 }
+
+wizard_announce_renumber() {
+    local published
+    published=$(appliance_published_name)
+    [ "$published" != "$1.local" ] || return 0
+    _console "" "Another device took $1.local while this machine was being set up. This machine is $published:" \
+        "    https://$published" "    ${2/$1.local/$published}"
+}

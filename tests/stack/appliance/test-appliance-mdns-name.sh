@@ -22,6 +22,11 @@ cl_run() {
         }
         appliance_mdns_taken() {
             [ -z "${CL_PROBE_ERR:-}" ] || return 2
+            if [ -n "${CL_ALL_TAKEN:-}" ]; then
+                printf x >>probes
+                [ "$CL_ALL_TAKEN" != slow ] || SECONDS=$((SECONDS + 30))
+                return 0
+            fi
             [ -f "taken-$1" ]
         }
         if [ -n "${CL_OD_SEQ:-}" ]; then
@@ -59,7 +64,7 @@ cl_run() {
             esac
         }
         # shellcheck disable=SC2034
-        PITHEAD_DRY_RUN=0 DASHBOARD_HOST=auto
+        PITHEAD_DRY_RUN=0 DASHBOARD_HOST="${CL_HOST:-auto}"
         # shellcheck disable=SC2034
         PITHEAD_MACHINE_ROLE_FILE="$PWD/machine-role"
         case "$op" in
@@ -110,7 +115,11 @@ cl_reset
 assert_eq "thirty appliances booted one after another each end up with a distinct name" "$(cl_run fleet 30)" '30'
 assert_eq "a hundred appliances booted one after another each end up with a distinct name" "$(cl_run fleet 100)" '100'
 cl_reset
-printf 'a%.0s' {1..63} >/dev/null
+assert_eq "a network that answers for every name ends the search with the plain name, to be asked again" "$(CL_ALL_TAKEN=1 cl_run settled pithead coordinator || true) $(cat "$CL/machine-name")" 'pithead pithead pithead unprobed'
+assert_eq "the search stops after 257 names" "$(wc -c <"$CL/probes" | tr -d ' ')" '257'
+rm -f "$CL/probes" "$CL/machine-name"
+assert_eq "a network that answers slowly for every name ends the search by time" "$(CL_ALL_TAKEN=slow cl_run claim pithead || true) $(wc -c <"$CL/probes" | tr -d ' ')" 'pithead 3'
+rm -f "$CL/probes"
 LONG63=$(printf 'a%.0s' {1..63})
 : >"$CL/taken-$LONG63"
 LONG_CLAIM=$(cl_run claim "$LONG63")
@@ -132,20 +141,26 @@ printf 'pithead pithead\n' >"$CL/machine-name"
 : >"$CL/taken-pithead"
 assert_eq "an established name is kept at boot, whatever answers for it on the LAN" "$(cl_run reconcile coordinator)" 'pithead'
 cl_reset
-printf 'DEPLOYMENT_COMPLETED=true\n' >"$CL/.env"
-printf 'pithead' >"$CL/kernel-name"
+printf 'DEPLOYMENT_COMPLETED=true\nHOST_IP=pithead.local\n' >"$CL/.env"
 : >"$CL/config.json"
 : >"$CL/taken-pithead"
-assert_eq "a coordinator installed before this change keeps pithead.local, whatever answers for it" "$(cl_run reconcile coordinator)" 'pithead'
+assert_eq "a coordinator installed before this change, booting as pithead-wizard, keeps pithead.local, whatever answers for it" "$(cl_run reconcile coordinator)" 'pithead'
 rm -f "$CL/kernel-name"
 assert_eq "an upgraded coordinator's name is remembered as established" "$(cat "$CL/machine-name")" 'pithead pithead'
+for pin in 192.0.2.10 dash.example.test; do
+    cl_reset
+    printf 'DEPLOYMENT_COMPLETED=true\nHOST_IP=%s\n' "$pin" >"$CL/.env"
+    : >"$CL/taken-pithead"
+    assert_eq "an upgraded coordinator whose dashboard is pinned to $pin keeps pithead.local" "$(CL_HOST=$pin cl_run reconcile coordinator)" 'pithead'
+done
+unset pin
 cl_reset
 : >"$CL/config.json"
 : >"$CL/taken-pithead"
-printf 'old-name' >"$CL/kernel-name"
+printf 'DEPLOYMENT_COMPLETED=true\nHOST_IP=pithead.local\n' >"$CL/.env"
 : >"$CL/taken-rack"
 assert_eq "a deployed coordinator renaming to a taken label probes instead of keeping the upgrade exception" "$(cl_run settled rack coordinator)" 'rack-1'
-rm -f "$CL/kernel-name" "$CL/taken-rack"
+rm -f "$CL/taken-rack" "$CL/.env"
 assert_eq "a coordinator being set up for the first time probes even though its config is in place" "$(cl_run reconcile coordinator)" 'pithead-1'
 cl_reset
 printf 'DEPLOYMENT_COMPLETED=true\n' >"$CL/.env"
@@ -199,6 +214,7 @@ assert_eq "the console shows the name avahi publishes, including a conflict rena
 assert_eq "without avahi the kernel hostname is the fallback" "$(cl_run published-down)" 'box.local'
 assert_eq "a worker name becomes a DNS label" "$(cl_run call appliance_mdns_label 'Rig_One.Two!')" 'rig-one-two'
 assert_eq "an empty worker name gives no label" "$(cl_run call appliance_mdns_label '!!')" ''
+assert_eq "a valid label keeps its consecutive hyphens" "$(cl_run call appliance_mdns_label 'Shed--3')" 'shed--3'
 assert_eq "a long worker name stays a valid label with room for a suffix" "$(cl_run call appliance_mdns_label "$(printf 'a%.0s' {1..80})" | wc -c | tr -d ' ')" '55'
 assert_eq "a fresh rig's default worker is random, never the shared image hostname" "$(cl_run call rig_default_worker | grep -cE '^rig-[0-9a-f]{6}$')" '1'
 [ "$(cl_run call rig_default_worker)" != "$(cl_run call rig_default_worker)" ] && ok "two fresh rigs do not suggest the same worker" || bad "two fresh rigs do not suggest the same worker" "identical"
@@ -228,19 +244,46 @@ normalize_worker() { (
     timeout() { return 0; }
     export -f timeout
     cl_run call firstboot_consume_rig "$CL/spool" >/dev/null 2>&1
-    jq -r '.worker' "$CL/rig.json"
+    jq -r '[.worker, .access_token // "none"] | join(" ")' "$CL/rig.json"
 ); }
 rm -f "$CL/rig.json"
-assert_eq "an accepted worker is stored as the label the rig publishes" "$(normalize_worker 'Rig One!')" 'rig-one'
+assert_eq "an accepted worker is stored as the label the rig publishes" "$(normalize_worker 'Rig One!')" 'rig-one none'
 rm -f "$CL/rig.json"
-assert_eq "a worker with consecutive hyphens is stored collapsed, matching its hostname" "$(normalize_worker 'shed--3')" 'shed-3'
+assert_eq "a worker that is already a valid label is stored as typed" "$(normalize_worker 'shed--3')" 'shed--3 none'
+for bad_worker in '!!!' ___; do
+    rm -f "$CL/rig.json" "$CL/spool/error.txt"
+    assert_eq "the worker name $bad_worker is refused on the page and nothing is stored" \
+        "$(normalize_worker "$bad_worker" 2>/dev/null)$(cat "$CL/spool/error.txt") $([ -e "$CL/rig.json" ] && echo stored || echo absent)" \
+        'the worker name must contain a letter or a number absent'
+done
+unset bad_worker
+for saved_worker in Shed_3 Rig01 pithead; do
+    save_worker() { printf '{"worker":"%s","pool":"x:3333","access_token":"tok"}\n' "$saved_worker" >"$CL/rig.json"; }
+    save_worker
+    assert_eq "a blank worker keeps the saved name $saved_worker and its control token" "$(blank_worker)" "$saved_worker tok"
+    save_worker
+    assert_eq "retyping the saved name $saved_worker keeps it and its control token" "$(normalize_worker "$saved_worker")" "$saved_worker tok"
+done
+printf '{"worker":"Shed_3","pool":"x:3333","access_token":"tok"}\n' >"$CL/rig.json"
+assert_eq "typing the label a saved rig publishes keeps its control token" "$(normalize_worker shed-3)" 'shed-3 tok'
+assert_eq "a different worker name gets no old control token" "$(normalize_worker barn)" 'barn none'
+unset saved_worker
+unset -f save_worker
 rm -f "$CL/rig.json"
 printf '{"worker":"shed-3","pool":"x:3333","access_token":"tok"}\n' >"$CL/rig.json"
 assert_eq "a blank worker on a USB rig with a saved token keeps the name and token" "$(CL_STICK=1 blank_worker)" 'shed-3 tok'
 rm -f "$CL/rig.json"
 assert_eq "a blank worker on a fresh rig lands a generated name and no token" "$(blank_worker | grep -cE '^rig-[0-9a-f]{6} none$')" '1'
 rm -rf "$CL/spool"
-unset -f blank_worker
+unset -f blank_worker normalize_worker
+renumbered() { cl_run call appliance_renumbered "$1" "$2" && echo yes || echo no; }
+assert_eq "a name Avahi renumbered is recognised" "$(renumbered garden-box garden-box-2.local)" 'yes'
+assert_eq "a name that already ends in a number is recognised after Avahi raises it" "$(renumbered garden-box-1 garden-box-2.local)" 'yes'
+assert_eq "a 63-character name Avahi shortened to fit its number is recognised" "$(renumbered "$(printf 'a%.0s' {1..63})" "$(printf 'a%.0s' {1..61})-2.local")" 'yes'
+assert_eq "a name is not a renumber of itself" "$(renumbered garden-box-1 garden-box-1.local)" 'no'
+assert_eq "another machine's name is not a renumber" "$(renumbered garden-box garden-shed-2.local)" 'no'
+assert_eq "no published name is not a renumber" "$(renumbered garden-box '')" 'no'
+unset -f renumbered
 
 echo "== unit: the mDNS probe sees a real responder and ignores this machine's own answers (#4648) =="
 PR="$SANDBOX/probe"

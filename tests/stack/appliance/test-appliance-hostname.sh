@@ -15,8 +15,12 @@ hn_run() {
         printf 'old-name' >kernel-name
         printf 'old-name' >static-name
         : >calls
-        rm -f .env.apply-incomplete Caddyfile .busctl-count
+        rm -f .env.apply-incomplete .busctl-count
+        mkdir -p served-tls
+        : >served-tls/wizard.crt
+        printf 'old-name.local\n' >Caddyfile
         printf 'HOST_IP=old-name.local\n' >.env
+        printf 'old-name.local\n' >container-host
         local kind="$1" mode="${4:-changed}" f
         DASHBOARD_HOST="$2" PITHEAD_DRY_RUN=0
         PITHEAD_AVAHI_CONF="$PWD/absent-avahi.conf"
@@ -109,26 +113,37 @@ hn_run() {
                 provision_ssh_access provision_console_login render_local_miner_config \
                 migrate_compose_project apply_tor_egress_firewall migrate_dashboard_data \
                 provision_local_miner announce_dashboard_url check_prerequisites ensure_config_exists \
-                preflight_resources check_stratum_exposure prepare_directories; do
+                preflight_resources check_stratum_exposure prepare_directories provision_firewall_check_units \
+                apply_lock_revision apply_publish_tari_secret lan_guard_arm_transition cleanup_env_staging; do
                 eval "$f() { :; }"
             done
             onion_missing() { return 1; }
             is_deployed() { return 0; }
+            PITHEAD_TLS_DIR="$PWD/served-tls"
             render_env() { printf 'HOST_IP=%s\n' "$HOST_IP" >"${1:-.env}"; }
             env_changed_keys() { [ "$mode" = unchanged ] || echo HOST_IP; }
             env_get_file() { sed -n "s/^$2=//p" "$1"; }
             describe_change() { printf 'INFO\tname changes\n'; }
             generate_caddyfile() { echo "$HOST_IP" >Caddyfile; }
             docker() { :; }
-            compose_up_checked() { [ "$mode" != failed ]; }
-            # shellcheck disable=SC2034  # read by sourced apply/setup helpers
+            compose_up_checked() {
+                [ "$mode" != failed ] && { [ "$mode" != failed-recreate ] || [[ "$*" != *--no-deps* ]]; } || return 1
+                sed -n 's/^HOST_IP=//p' .env >container-host
+            }
+            # shellcheck disable=SC2034
             DEPLOYMENT_COMPLETED=true P2POOL_ONION=fixture.onion DASHBOARD_ONION_ENABLED=false
             [ "$mode" != retry ] || : >.env.apply-incomplete
             case "$3" in
             apply)
-                (apply --yes) >/dev/null 2>&1 || echo 'apply failed'
+                local rc=0
+                set +e
+                (set -Eeuo pipefail && apply --yes) >/dev/null 2>&1
+                rc=$?
+                set -e
+                [ "$rc" -eq 0 ] || echo 'apply failed'
                 [ -z "${HN_SHOW:-}" ] || {
-                    printf 'env=%s caddy=%s published=%s\n' "$(sed -n 's/^HOST_IP=//p' .env)" "$(cat Caddyfile)" "$(appliance_published_name)"
+                    printf 'env=%s caddy=%s container=%s published=%s\n' "$(sed -n 's/^HOST_IP=//p' .env)" "$(cat Caddyfile)" "$(cat container-host)" "$(appliance_published_name)"
+                    [ ! -e .env.apply-incomplete ] || echo 'retry pending'
                     exit 0
                 }
                 ;;
@@ -185,12 +200,12 @@ for mode in unchanged retry; do
     assert_eq "$mode apply reconciles identity" "$(hn_run appliance garden-box apply "$mode")" 'kernel=garden-box static=garden-box calls=2'
 done
 rm -f "$HN/machine-name"
-assert_eq "apply that removes the label renders the default name the machine then publishes" "$(HN_SHOW=1 hn_run appliance "" apply)" 'env=pithead.local caddy=pithead.local published=pithead.local'
+assert_eq "apply that removes the label renders the default name the machine then publishes" "$(HN_SHOW=1 hn_run appliance "" apply)" 'env=pithead.local caddy=pithead.local container=pithead.local published=pithead.local'
 printf 'old-name old-name\n' >"$HN/machine-name"
 : >"$HN/taken-garden-box"
 assert_eq "dry-run of a taken label does not touch the hostname" "$(hn_run appliance garden-box dry)" 'kernel=old-name static=old-name calls=0'
 assert_eq "dry-run remembers no claim" "$(cat "$HN/machine-name")" 'old-name old-name'
-assert_eq "apply of a label taken on the LAN renders the number the machine then publishes" "$(HN_SHOW=1 hn_run appliance garden-box apply)" 'env=garden-box-1.local caddy=garden-box-1.local published=garden-box-1.local'
+assert_eq "apply of a label taken on the LAN renders the number the machine then publishes" "$(HN_SHOW=1 hn_run appliance garden-box apply)" 'env=garden-box-1.local caddy=garden-box-1.local container=garden-box-1.local published=garden-box-1.local'
 assert_eq "the applied claim is remembered" "$(cat "$HN/machine-name")" 'garden-box garden-box-1'
 rm -f "$HN/taken-garden-box" "$HN/machine-name"
 assert_eq "the render records its addresses after the lease the rename dropped has returned" "$(
@@ -203,12 +218,19 @@ assert_eq "a lease slower than the wait is missing from the recorded addresses, 
 )" 'kernel=garden-box static=garden-box calls=2
 []'
 rm -f "$HN/dropped"
-assert_eq "apply re-renders when Avahi renumbers the name during the rename" "$(HN_SHOW=1 HN_PUB_AFTER=garden-box-2.local hn_run appliance garden-box apply)" 'env=garden-box-2.local caddy=garden-box-2.local published=garden-box-2.local'
-assert_eq "apply renders this machine's own name when its last announcement failed" "$(HN_SHOW=1 HN_PUB=stale.local hn_run appliance old-name apply)" 'env=old-name.local caddy=old-name.local published=stale.local'
-assert_eq "apply keeps the number Avahi gave this machine on a conflict" "$(HN_SHOW=1 HN_PUB=old-name-2.local hn_run appliance old-name apply)" 'env=old-name-2.local caddy=old-name-2.local published=old-name-2.local'
+assert_eq "apply re-renders when Avahi renumbers the name during the rename" "$(HN_SHOW=1 HN_PUB_AFTER=garden-box-2.local hn_run appliance garden-box apply)" 'env=garden-box-2.local caddy=garden-box-2.local container=garden-box-2.local published=garden-box-2.local'
+assert_eq "an apply with nothing to change finishes after Avahi renumbered the machine, and moves every address to the new name" "$(HN_SHOW=1 HN_PUB_AFTER=old-name-2.local hn_run appliance old-name apply unchanged)" 'env=old-name-2.local caddy=old-name-2.local container=old-name-2.local published=old-name-2.local'
+printf 'garden-box garden-box-1\n' >"$HN/machine-name"
+assert_eq "apply follows Avahi when it raises the number of a name that already had one" "$(HN_SHOW=1 HN_PUB_AFTER=garden-box-2.local hn_run appliance garden-box apply)" 'env=garden-box-2.local caddy=garden-box-2.local container=garden-box-2.local published=garden-box-2.local'
+printf 'old-name old-name\n' >"$HN/machine-name"
+assert_eq "a dashboard that cannot restart under the new name fails the apply and leaves it to be retried" "$(HN_SHOW=1 HN_PUB_AFTER=old-name-2.local hn_run appliance old-name apply failed-recreate | grep -v '^env=')" 'apply failed
+retry pending'
+rm -f "$HN/machine-name"
+assert_eq "apply renders this machine's own name when its last announcement failed" "$(HN_SHOW=1 HN_PUB=stale.local hn_run appliance old-name apply)" 'env=old-name.local caddy=old-name.local container=old-name.local published=stale.local'
+assert_eq "apply keeps the number Avahi gave this machine on a conflict" "$(HN_SHOW=1 HN_PUB=old-name-2.local hn_run appliance old-name apply)" 'env=old-name-2.local caddy=old-name-2.local container=old-name-2.local published=old-name-2.local'
 printf 'pithead old-name\n' >"$HN/machine-name"
-assert_eq "auto apply ignores a stale published name for its remembered label" "$(HN_SHOW=1 HN_PUB=stale.local hn_run appliance "" apply)" 'env=old-name.local caddy=old-name.local published=stale.local'
-assert_eq "auto apply keeps a number Avahi gave its remembered label" "$(HN_SHOW=1 HN_PUB=old-name-2.local hn_run appliance "" apply)" 'env=old-name-2.local caddy=old-name-2.local published=old-name-2.local'
+assert_eq "auto apply ignores a stale published name for its remembered label" "$(HN_SHOW=1 HN_PUB=stale.local hn_run appliance "" apply)" 'env=old-name.local caddy=old-name.local container=old-name.local published=stale.local'
+assert_eq "auto apply keeps a number Avahi gave its remembered label" "$(HN_SHOW=1 HN_PUB=old-name-2.local hn_run appliance "" apply)" 'env=old-name-2.local caddy=old-name-2.local container=old-name-2.local published=old-name-2.local'
 rm -f "$HN/machine-name"
 assert_contains "failed apply keeps old hostname" "$(hn_run appliance garden-box apply failed)" 'kernel=old-name static=old-name calls=0'
 assert_eq "failed apply remembers no claim" "$([ ! -e "$HN/machine-name" ] && echo absent || echo present)" 'absent'

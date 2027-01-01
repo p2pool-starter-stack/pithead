@@ -342,18 +342,20 @@ firstboot_consume_rig() ( # <spool-dir>
         wizard_clear_submission_transaction "$spool" || return 1
         return 1
     fi
-    local keep_tok="" keep_id=""
+    local keep_tok="" keep_id="" saved=""
     keep_id=$(jq -r '.rig_id // ""' "$PWD/rig.json" 2>/dev/null) || keep_id=""
+    saved=$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null) || saved=""
     worker="${worker:-$(rig_default_worker)}"
-    worker=$(appliance_mdns_label "$worker")
-    case "$worker" in "" | pithead | pithead-wizard) worker="rig${worker:+-$worker}" ;; esac
-    if [ -z "$worker" ]; then
-        printf 'the worker name must contain a letter or a number' | wizard_spool_publish "$spool" error.txt cat
-        rm -f "$spool/rig-request.json"
-        wizard_clear_submission_transaction "$spool" || return 1
-        return 1
+    if [ "$worker" != "$saved" ]; then
+        if [ -z "$(appliance_mdns_label "$worker")" ]; then
+            printf 'the worker name must contain a letter or a number' | wizard_spool_publish "$spool" error.txt cat
+            rm -f "$spool/rig-request.json"
+            wizard_clear_submission_transaction "$spool" || return 1
+            return 1
+        fi
+        worker=$(rig_worker_label "$worker")
     fi
-    [ "$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)" = "$worker" ] &&
+    [ -n "$saved" ] && [ "$(rig_worker_label "$saved")" = "$(rig_worker_label "$worker")" ] &&
         keep_tok=$(jq -r '.access_token // ""' "$PWD/rig.json" 2>/dev/null)
     if ! (
         umask 077

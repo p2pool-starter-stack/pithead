@@ -188,6 +188,22 @@ assert_appliance_hostname_identity() { # <label> <context> <dashboard-user> <das
     return 1
 }
 
+assert_wizard_name_held() {
+    local label="$1" kernel resolved tries=0
+    while :; do
+        kernel=$(_ssh 'hostname' 2>/dev/null | tr -d '\r\n')
+        resolved=$(_ssh "getent ahostsv4 '$label.local' | awk 'NR == 1 {print \$1}'" 2>/dev/null | tr -d '\r\n')
+        if [ "$kernel" = pithead-wizard ] && [ "$resolved" = "$ip" ]; then
+            ok "$label.local is held for this machine while the card is unconfirmed, and the page keeps pithead-wizard.local (#4648)"
+            return 0
+        fi
+        tries=$((tries + 1))
+        [ "$tries" -lt 5 ] || break
+        sleep 2
+    done
+    bad "before the card is confirmed the kernel name is '${kernel:-none}' and $label.local resolves to '${resolved:-nothing}'; expected pithead-wizard and $ip (#4648)"
+}
+
 assert_rig_hostname_identity() {
     local worker="$1" kernel static published
     kernel=$(_ssh 'hostname' 2>/dev/null | tr -d '\r\n')

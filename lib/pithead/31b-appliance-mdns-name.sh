@@ -1,5 +1,9 @@
 appliance_mdns_label() {
-    local label
+    local label="${1,,}"
+    if [[ "$label" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
+        printf '%s' "$label"
+        return 0
+    fi
     label=$(printf '%s' "${1,,}" | tr -c 'a-z0-9' '-' | sed 's/--*/-/g; s/^-//; s/-$//' | cut -c1-55 | sed 's/-$//')
     printf '%s' "$label"
 }
@@ -43,28 +47,107 @@ PY
 }
 
 appliance_claim_mdns_label() {
-    local base="$1" candidate n=0 rc
-    while :; do
-        if [ "$n" -eq 0 ]; then
-            candidate=$base
-        else
-            candidate="$(printf '%s' "$base" | cut -c1-$((63 - ${#n} - 1)) | sed 's/-$//')-$n"
-        fi
-        if [ "${#candidate}" -gt 63 ]; then
-            candidate="$(printf '%s' "$candidate" | cut -c1-63 | sed 's/-$//')"
+    local base="$1" candidate stem n=0 rc started=$SECONDS
+    while [ "$n" -le 256 ] && [ $((SECONDS - started)) -lt 90 ]; do
+        candidate=$base
+        if [ "$n" -gt 0 ]; then
+            stem=${base:0:$((62 - ${#n}))}
+            while [ "${stem%-}" != "$stem" ]; do stem=${stem%-}; done
+            candidate="$stem-$n"
         fi
         rc=0
         appliance_mdns_taken "$candidate" || rc=$?
-        if [ "$rc" -eq 2 ]; then
-            printf '%s' "$base"
-            return 2
-        fi
+        [ "$rc" -ne 2 ] || break
         if [ "$rc" -ne 0 ]; then
             printf '%s' "$candidate"
             return 0
         fi
         n=$((n + 1))
     done
+    printf '%s' "$base"
+    return 2
+}
+
+appliance_release_label() {
+    local pid="${PITHEAD_NAME_HOLD_PID:-}"
+    PITHEAD_NAME_HOLD_PID=""
+    [ -n "$pid" ] || return 0
+    [ ! -r "/proc/$pid/cmdline" ] || grep -qa avahi-publish "/proc/$pid/cmdline" || return 0
+    kill "$pid" 2>/dev/null || true
+}
+
+appliance_hold_label() {
+    local label="$1" addr answer waited=0 alive rc=2
+    [ "$(appliance_avahi_name)" != "$label.local" ] || return 0
+    command -v avahi-publish >/dev/null 2>&1 || return 2
+    addr=$(hostname -I 2>/dev/null | tr ' ' '\n' | awk '/^[0-9.]+$/ { print; exit }')
+    [ -n "$addr" ] || return 2
+    answer=$(mktemp) || return 2
+    LC_ALL=C avahi-publish -a -R "$label.local" "$addr" </dev/null >"$answer" 2>&1 &
+    PITHEAD_NAME_HOLD_PID=$!
+    disown "$PITHEAD_NAME_HOLD_PID"
+    while [ "$waited" -lt 50 ]; do
+        alive=1
+        kill -0 "$PITHEAD_NAME_HOLD_PID" 2>/dev/null || alive=0
+        if grep -qi collision "$answer"; then
+            rc=1
+            break
+        fi
+        if grep -q '^Established' "$answer"; then
+            rc=0
+            break
+        fi
+        [ "$alive" -eq 1 ] || break
+        sleep 0.1
+        waited=$((waited + 1))
+    done
+    rm -f "$answer"
+    [ "$rc" -eq 0 ] || appliance_release_label
+    return "$rc"
+}
+
+appliance_reserve_label() {
+    local base="$1" role="$2" label rc=0 held tries=0
+    appliance_release_label
+    PITHEAD_PLANNED_CLAIM=""
+    label=$(PITHEAD_DRY_RUN=1 appliance_settled_mdns_label "$base" "$role") || rc=$?
+    while :; do
+        held=0
+        appliance_hold_label "$label" || held=$?
+        [ "$held" -eq 1 ] && [ "$rc" -eq 0 ] && [ "$tries" -lt 8 ] || break
+        tries=$((tries + 1))
+        label=$(appliance_claim_mdns_label "$base") || rc=$?
+    done
+    [ "$held" -ne 1 ] || rc=2
+    PITHEAD_RESERVED_LABEL=$label
+    PITHEAD_PLANNED_CLAIM="$base $label $rc"
+}
+
+rig_record_worker() {
+    local tmp
+    tmp=$(mktemp "$PWD/.rig.json.XXXXXXXXXX") || return 1
+    if ! { jq --arg w "$1" '.worker = $w' "$PWD/rig.json" >"$tmp" 2>/dev/null && chmod 600 "$tmp" && mv -f "$tmp" "$PWD/rig.json"; }; then
+        rm -f "$tmp"
+        return 1
+    fi
+}
+
+appliance_reserve_rig_worker() {
+    local asked
+    PITHEAD_TAKEN_LABEL=""
+    asked=$(rig_worker_label "$1")
+    appliance_reserve_label "$asked" rig
+    [ "$PITHEAD_RESERVED_LABEL" != "$asked" ] || return 0
+    rig_record_worker "$PITHEAD_RESERVED_LABEL" || return 1
+    PITHEAD_TAKEN_LABEL=$asked
+    PITHEAD_PLANNED_CLAIM="$PITHEAD_RESERVED_LABEL ${PITHEAD_PLANNED_CLAIM#* }"
+}
+
+appliance_adopt_rig_renumber() {
+    local published
+    published=$(appliance_avahi_name)
+    appliance_renumbered "$(rig_worker_label "$1")" "$published" || return 0
+    rig_record_worker "${published%.local}" || warn "The rig is $published on the network, but its worker name could not be updated to match."
 }
 
 appliance_avahi_name() {
@@ -79,6 +162,22 @@ appliance_published_name() {
     printf '%s' "$published"
 }
 
+appliance_renumbered() {
+    local label="$1" name="${2%.local}" stem="$1" taken
+    [ "$name" != "$2" ] && [ "$name" != "$label" ] || return 1
+    [[ "$name" =~ ^(.+)-[1-9][0-9]*$ ]] || return 1
+    taken=${BASH_REMATCH[1]}
+    [[ ! "$label" =~ ^(.+)-[1-9][0-9]*$ ]] || stem=${BASH_REMATCH[1]}
+    [ "$taken" = "$label" ] || [ "$taken" = "$stem" ] || { [ "${#name}" -eq 63 ] && [[ "$stem" == "$taken"* ]]; }
+}
+
+rig_worker_label() {
+    local label
+    label=$(appliance_mdns_label "$1")
+    case "$label" in "" | pithead | pithead-wizard) label="rig${label:+-$label}" ;; esac
+    printf '%s' "$label"
+}
+
 appliance_machine_name() {
     is_appliance || return 0
     local role="${1:-}" worker
@@ -86,9 +185,7 @@ appliance_machine_name() {
     case "$role" in
     wizard) printf 'pithead-wizard' ;;
     rig)
-        worker=$(appliance_mdns_label "$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)")
-        case "$worker" in "" | pithead | pithead-wizard) worker="rig${worker:+-$worker}" ;; esac
-        printf '%s' "$worker"
+        rig_worker_label "$(jq -r '.worker // ""' "$PWD/rig.json" 2>/dev/null)"
         ;;
     *)
         worker=$(appliance_hostname_label)
@@ -122,22 +219,25 @@ appliance_mdns_settle() {
     sleep 3
 }
 
+appliance_deployed_as() {
+    local host
+    is_deployed || return 1
+    host=$(env_get HOST_IP)
+    [ "${host%.local}" = "$1" ] || { [ "$1" = pithead ] && [ -n "$host" ] && [ "$host" = "${DASHBOARD_HOST:-}" ]; }
+}
+
 appliance_settled_mdns_label() {
     local base="$1" role="${2:-}" file="${PITHEAD_MACHINE_NAME_FILE:-$PWD/machine-name}" saved_base saved_label saved_state label rc=0 persist=1 write=1
     [ "$role" != wizard ] && ! boot_is_removable || persist=0
     [ "$persist" -eq 1 ] && [ "${PITHEAD_DRY_RUN:-0}" != 1 ] || write=0
-    if [ "$persist" -eq 1 ] && [ -r "$file" ] && read -r saved_base saved_label saved_state <"$file" && [ "$saved_base" = "$base" ] && [ -n "$saved_label" ] && [ "${saved_state:-}" != unprobed ]; then
-        printf '%s' "$saved_label"
-        return 0
-    fi
-    if [ "$persist" -eq 1 ] && [ "$role" != rig ] && [ "$(machine_role)" != rig ] && [ ! -e "$file" ] && is_deployed && [ "$(hostname)" = "$base" ]; then
-        [ "$write" -eq 0 ] || printf '%s %s\n' "$base" "$base" >"$file" 2>/dev/null || true
-        printf '%s' "$base"
-        return 0
-    fi
     local planned="${PITHEAD_PLANNED_CLAIM:-}"
     if [ "${planned%% *}" = "$base" ]; then
         read -r _ label rc <<<"$planned"
+    elif [ "$persist" -eq 1 ] && [ -r "$file" ] && read -r saved_base saved_label saved_state <"$file" && [ "$saved_base" = "$base" ] && [ -n "$saved_label" ] && [ "${saved_state:-}" != unprobed ]; then
+        printf '%s' "$saved_label"
+        return 0
+    elif [ "$persist" -eq 1 ] && [ "$role" != rig ] && [ "$(machine_role)" != rig ] && [ ! -e "$file" ] && appliance_deployed_as "$base"; then
+        label=$base
     else
         label=$(appliance_claim_mdns_label "$base") || rc=$?
     fi
@@ -162,7 +262,7 @@ plan_dashboard_host() {
     HOST_IP="${label}.local"
     [ "$label" = "$(hostname)" ] || return 0
     published=$(appliance_avahi_name)
-    case "$published" in "$label"-[0-9]*.local) HOST_IP=$published ;; esac
+    ! appliance_renumbered "$label" "$published" || HOST_IP=$published
 }
 
 appliance_wait_interfaces() {
@@ -183,23 +283,20 @@ appliance_record_render_addresses() {
     hostname -I 2>/dev/null | tr ' ' '\n' | sed '/^$/d' | sort | tr '\n' ' ' >"$PITHEAD_RENDER_ADDRESSES_FILE" || true
 }
 
-appliance_published_host_mismatch() {
-    is_appliance || return 0
-    local published="${HOST_IP:-}" label
-    published=$(appliance_avahi_name)
-    [ -n "$published" ] || return 0
-    [ "$published" != "${HOST_IP:-}" ] || return 0
-    case "$published" in *-[0-9]*.local) ;; *) return 0 ;; esac
-    label=${HOST_IP%.local}
-    case "$published" in "$label"-[0-9]*.local) printf '%s' "$published" ;; esac
-}
-
 appliance_published_host_refresh() {
-    local published_host
-    published_host=$(appliance_published_host_mismatch) || return 0
-    [ -n "$published_host" ] || return 0
-    HOST_IP=$published_host
+    is_appliance || return 0
+    local published marker="${ENV_FILE}.apply-incomplete" retrying=1
+    published=$(appliance_avahi_name)
+    appliance_renumbered "${HOST_IP%.local}" "$published" || return 0
+    if [ ! -e "$marker" ]; then
+        retrying=0
+        : >"$marker"
+    fi
+    HOST_IP=$published
     render_env "$ENV_FILE"
     inject_service_configs
-    [ "${1:-}" = tls ] && apply_refresh_appliance_tls
+    compose_up_checked -d --no-deps dashboard ||
+        error "This machine is now $published, but the dashboard could not be restarted under that name. Fix the cause shown above, then re-run '$0 apply'."
+    apply_refresh_appliance_tls
+    [ "$retrying" -eq 1 ] || rm -f "$marker"
 }
