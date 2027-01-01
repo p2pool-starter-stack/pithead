@@ -332,6 +332,25 @@ self_test() {
     fi
     rm -rf "$tmp6"
 
+    # Executed, not sourced: `|| rc=$?` would switch errexit off inside run_gate and hide a 141.
+    local tmp7 long row
+    tmp7=$(mktemp -d)
+    git -C "$tmp7" init -q -b develop
+    long=$(printf 'd%.0s' {1..200})
+    long="$long/$long/$long"
+    mkdir -p "$tmp7/$long" "$tmp7/$(dirname "$BUDGET_FILE")"
+    seq 1 500 >"$tmp7/budgeted.sh"
+    seq 1 500 >"$tmp7/$long/big.sh"
+    row=$(printf '%s\t500' "$long/big.sh")
+    {
+        printf 'budgeted.sh\t500\n'
+        for _ in {1..300}; do printf '%s\n' "$row"; done
+    } >"$tmp7/$BUDGET_FILE"
+    rc=0
+    (cd "$tmp7" && git add -A && bash "$HERE/lint-file-budget.sh") >"$out" 2>&1 || rc=$?
+    expect "an early row in a table larger than a pipe buffer is found, not a 141 (#5138)" 0 "$rc"
+    rm -rf "$tmp7"
+
     rc=0
     (
         cd "$tmp" || exit 90

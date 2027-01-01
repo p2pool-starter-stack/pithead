@@ -147,7 +147,7 @@ run_gate() {
 
     while IFS=$'\t' read -r path lines; do
         [ -n "$path" ] || continue
-        ceiling=$(printf '%s\n' "$budget_lines" | awk -F'\t' -v p="$path" '$1==p {print $2; exit}')
+        ceiling=$(awk -F'\t' -v p="$path" '$1==p {print $2; exit}' <<<"$budget_lines")
         if [ -n "$ceiling" ]; then
             if [ "$lines" -gt "$ceiling" ]; then
                 echo "file-budget: FAIL — $path is $lines lines, over its recorded ceiling of $ceiling ($BUDGET_FILE)."
@@ -256,7 +256,7 @@ check_monotonic() {
     # covers the legitimate-removal PASS beside the still-listed-but-shrunk FAIL.
     while IFS=$'\t' read -r path new_ceiling; do
         [ -n "$path" ] || continue
-        old_ceiling=$(printf '%s\n' "$old_lines" | awk -F'\t' -v p="$path" '$1==p {print $2; exit}')
+        old_ceiling=$(awk -F'\t' -v p="$path" '$1==p {print $2; exit}' <<<"$old_lines")
         if [ -z "$old_ceiling" ]; then
             actual=$(count_lines "$path")
             if [ "$new_ceiling" != "$actual" ]; then
