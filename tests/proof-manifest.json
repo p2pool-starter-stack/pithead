@@ -9413,6 +9413,7 @@
         "tests/integration/selftest/selftest-lifecycle-precondition.sh",
         "tests/integration/selftest/selftest-lifecycle-proxy-exit.sh",
         "tests/integration/selftest/selftest-lifecycle-restore-health.sh",
+        "tests/integration/selftest/selftest-lifecycle-stopped-apply.sh",
         "tests/integration/selftest/selftest-lifecycle-tls.sh",
         "tests/integration/selftest/selftest-live-gates.sh",
         "tests/integration/selftest/selftest-live-upgrade-trust.sh",

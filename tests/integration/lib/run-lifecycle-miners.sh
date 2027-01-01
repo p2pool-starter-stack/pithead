@@ -81,6 +81,11 @@ lifecycle_mining_flush() {
     done <"$LIFECYCLE_MINER_ROWS"
     : >"$LIFECYCLE_MINER_ROWS"
 }
+lifecycle_apply_left_stack_down() {
+    local containers
+    [ "${LIFECYCLE_MINER_STOPPED:-0}" = 1 ] && [ "$1" = apply ] &&
+        containers=$(rx 'docker ps -a --format "{{.Names}}"' 2>/dev/null) && ! grep -qx xmrig-proxy <<<"$containers"
+}
 lifecycle_mining_step() {
     local label=$1 before after names end detail rc=0
     shift
@@ -116,6 +121,7 @@ lifecycle_mining_step() {
         lifecycle_mining_row skip "$label workers reconnect and accept post-restart shares (#3375)" "no online workers before lifecycle mutation" "by-design"
         "$@" || return $?
         LIFECYCLE_MINER_NAMES=$names
+        lifecycle_apply_left_stack_down "$label" && return 0
         case "$label" in
         down | node-down | uninstall | config-reset) LIFECYCLE_MINER_STOPPED=1 ;;
         restore) : ;;
@@ -135,6 +141,7 @@ lifecycle_mining_step() {
         ;;
     esac
     if [ "${LIFECYCLE_MINER_STOPPED:-0}" = 1 ] && [ "$label" = restore ]; then return 0; fi
+    lifecycle_apply_left_stack_down "$label" && return 0
     after=$(lifecycle_proxy_started) || {
         lifecycle_mining_row fail "$label proxy restarts" "proxy inspection failed after a live-returning step"
         lifecycle_mining_diagnostics "$label proxy inspection"
