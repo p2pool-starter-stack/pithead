@@ -99,25 +99,11 @@ def test_a_control_change_our_history_says_did_not_hold_is_not_claimed_as_runnin
         # slower than the host runner's status-poll deadline leaves the row here forever, so the
         # rig names a change it has already thrown away while our row still says "accepted".
         "accepted",
-        # Written only by the control-UPGRADE path (rigforge server.py's ``_record_worker_result``
-        # with ``change_type="upgrade"``; its own comment reads "noop/throttled are upgrade-only").
-        # Those rows DO land in ``worker_config`` and this scan DOES walk them — but an upgrade's
-        # change id can never become a rig's ``last_change_id``, because ``_control_upgrade_do``
-        # ends by exec'ing ``rigforge.sh upgrade`` as a CHILD PROCESS and
-        # ``RIGFORGE_CONFIG_SOURCE`` / ``RIGFORGE_CONFIG_CHANGE_ID`` are declared ``local`` and
-        # never exported, so the child stamps ``source=local`` with an empty id. One ``export`` on
-        # that line would silently break that, and nothing at this call site would show it — which
-        # is exactly why the cautious answer is asserted here rather than assumed.
+        # Upgrade rows only: an upgrade's change id never becomes a rig's ``last_change_id``.
         "noop",
         "throttled",
-        # NOT reachable through today's writer: ``_record_worker_result`` filters on
-        # ``_RECORDABLE_WORKER_STATUSES`` and ``reconcile_worker_config_status`` on
-        # ``_RECONCILE_TERMINAL``, and no member of either is missing above. They are asserted
-        # anyway, because that is the entire property an allowlist buys: a status nobody here
-        # anticipated — a future RigForge outcome, a row from an older schema, a NULL column — is
-        # refused BY CONSTRUCTION rather than by someone remembering to add it to a denylist.
-        "pending",
         "superseded",
+        "pending",
         "unknown",
         "timeout",
         "error",
