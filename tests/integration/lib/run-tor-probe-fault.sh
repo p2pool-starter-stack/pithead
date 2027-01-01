@@ -336,7 +336,7 @@ done"
         tries=$((tries + 1))
         sleep 2
     done
-    printf 'apply rc=%s\n%s\n' "$rc" "$output" | tee -a "$log"
+    printf 'apply rc=%s\n%s\n' "$rc" "${output//"$control"/<control>}" | tee -a "$log"
     assert_rc "operator-run tor-recover apply succeeds after the root runner's reset (#4880)" "$rc" "0"
     assert_eq "operator apply appended its applied audit record (#4880)" "$(_tor_operator_applied_count "$control")" "$((before + 1))"
     assert_eq "Tor onion identities survived the operator apply" "$(rx 'bash -c "source ./pithead; dir=\$(tor_recovery_mount) && tor_recovery_identities \"\$dir\""' 2>/dev/null)" "$identities"
