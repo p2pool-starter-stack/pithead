@@ -425,5 +425,5 @@ rm -f "$C/bin/getent"
 cp "$C/nep-keep.json" "$C/config.json"
 (cd "$C" && DOCKER_LOG="$CTRL_LOG" PATH="$C/bin:$PATH" ./pithead apply -y >/dev/null 2>&1)
 unset nep_pid nep_live nep_host
-# shellcheck source=tests/stack/control/test-control-rig-replacement.sh
-source "$HERE/control/test-control-rig-replacement.sh"
+# shellcheck source=tests/stack/control/rig-replacement.sh
+source "$HERE/control/rig-replacement.sh"
