@@ -791,6 +791,54 @@ not a new measurement — no rig-side change was needed to add it — so use it 
 empirically ("v1.11 did 5.1 kH/s, v1.12 did 4.8 kH/s") rather than as a precise A/B test; a window
 can include restarts, sync gaps, or other noise the average doesn't separate out.
 
+#### Removing a rig
+
+**There is no on-screen control for this yet.** With the [control channel](#configuration-view) on,
+the dashboard API takes `POST /api/control/worker-remove`, with the `X-Pithead-Control: 1` header
+and the body `{"worker": "<name>", "confirm": "APPLY"}`. It answers with the outcome, or with
+`202` and an `id` to poll at `/api/control/result?id=<id>`.
+
+The host then:
+
+1. Refuses, and changes nothing, if an update is running on the rig, if the rig answers without
+   saying whether one is (a rate limit or a server error), or if the name has more than one
+   `workers.list[]` entry. A rig that cannot be reached cannot be checked: it is not sent the
+   release call, and an upgrade this Pithead queued in the last 30 minutes still refuses the
+   removal. An OS update the rig accepted but has not started is not visible to this check.
+2. Records `log pull: not available`. No RigForge release serves its logs yet.
+3. Calls the rig's `POST /release`, which mints a new token and turns remote control off on the
+   rig.
+4. Deletes the rig's `workers.list[]` entry, whatever the release call returned. An entry
+   with an `api_token` leaves that read token in `.env` until the next `./pithead apply`.
+
+`release` in the answer says what happened to the old token. Only `released` means it no longer
+works; the status is then `removed`, and `removed-not-revoked` for every other value. A refusal
+answers `rejected`. `failed` means the removal did not finish or the entry was kept; check the
+audit log and retry.
+
+| `release` | Meaning |
+| --- | --- |
+| `released` | The rig reported the release as applied, or its read feed now rejects the old token. |
+| `released-one-copy` | The dashboard has seen two machines share this rig id. One answered; the other keeps the old token until you re-key it. The dashboard forgets that sighting when it restarts. |
+| `unsupported` | The rig's RigForge has no `POST /release`. RigForge v1.19.0, which the current appliance image carries, is one. |
+| `unconfirmed` | The rig accepted the call, but nothing showed the old token being rejected in time. |
+| `refused` | The rig rejected the token. A named `ACCESS_TOKENS` entry cannot release a rig. |
+| `failed` | The rig answered with an error or reported the release as failed. |
+| `unreachable` | The rig did not answer. |
+| `not-attempted` | The entry had no usable host and token. |
+
+**Unless `release` is `released`, treat the old token as valid until you re-key the rig.** That
+includes a rig that was offline when you removed it. To re-key it, set a new `ACCESS_TOKEN` in the
+rig's RigForge `config.json` and run `rigforge.sh apply`, or set up a stick rig again with a new
+token. A stick rig can also restore its old token after a successful release, when it next writes
+RigForge's config from its own `rig.json`
+([#4854](https://github.com/p2pool-starter-stack/pithead/issues/4854)).
+
+The [audit log](#access-log-and-recent-config-changes) gets one entry for each outcome:
+`remove-log-pull`, `remove-release` and `remove-forget`, then `worker-remove` with the final status.
+A removed rig that still mines to this Pithead keeps its row in the Workers table, as a rig with no
+entry.
+
 ### Simple vs. Advanced view
 
 A **Simple / Advanced** toggle sits above the chart. **Simple** (the default) shows the chart, the
@@ -1329,6 +1377,7 @@ wizard's pattern — the first page and the config tab now behave identically.) 
   here — a variable-length list has no single form control for it; edit the complete list in the
   Advanced JSON pane. Only an appended rig commits, behind the typed `APPLY` and the host's
   worker-target checks; repointing, reordering or removing an existing descriptor is refused.
+  To remove one, see [Removing a rig](#removing-a-rig).
   [Worker Inspect](#worker-inspect) is a different thing:
   it retunes the *rig's own* settings (pools, donation, autotune, watchdog, temperature cap)
   through that rig's control API, never the stack's descriptor list.

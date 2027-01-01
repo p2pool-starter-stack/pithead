@@ -153,10 +153,9 @@ control_process_request() { # <claimed-file> <control-dir>
     upgrade) control_upgrade "$file" "$id" "$actor" "$cdir" ;;
     worker-apply) control_worker_apply "$file" "$id" "$actor" "$cdir" ;;
     worker-upgrade) control_worker_upgrade "$file" "$id" "$actor" "$cdir" ;;
+    worker-remove) control_worker_remove "$file" "$id" "$actor" "$cdir" ;;
     restart | apply) control_lifecycle "$action" "$id" "$actor" "$cdir" ;;
     backup) control_backup "$id" "$actor" "$cdir" ;;
-    # Appliance OS update, one verb per step so every network move stays separate from every
-    # destructive one; each refuses outright off the appliance.
     os-check) control_os_check "$file" "$id" "$actor" "$cdir" ;;
     os-download) control_os_download "$file" "$id" "$actor" "$cdir" ;;
     os-verify) control_os_verify "$file" "$id" "$actor" "$cdir" ;;

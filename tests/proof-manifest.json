@@ -8133,6 +8133,7 @@
         "dashboard/tests/web/test_worker_detail_credentials.py",
         "dashboard/tests/web/test_worker_detail_ip.py",
         "dashboard/tests/web/test_worker_detail_meta.py",
+        "dashboard/tests/web/test_worker_remove_route.py",
         "dashboard/tests/web/test_worker_upgrade_freshness.py",
         "dashboard/tests/web/test_worker_upgrade_refresh.py",
         "dashboard/tests/web/views/test_charts.py",
@@ -9176,6 +9177,7 @@
         "tests/stack/test-wizard-setup.sh",
         "tests/stack/test-wizard-tari.sh",
         "tests/stack/test-worker-config.sh",
+        "tests/stack/test-worker-remove.sh",
         "tests/stack/test-xmrig-proxy-entrypoint.sh",
         "tests/stack/test_control_audit_order.sh"
       ],
