@@ -151,13 +151,13 @@ bundle_support_container_logs() {
 }
 
 bundle_support_podman_health_events() {
-    local tmp="$1" cap="$2" since="$3" until="$4" until_plus="$5"
+    local tmp="$1" cap="$2" since="$3" until="$4"
     if [ "$(container_engine)" != podman ] || ! command -v podman >/dev/null 2>&1; then
         bundle_support_step_fail "$tmp" podman-events failed "podman not available for health events"
         return 0
     fi
     bundle_support_capture "$tmp" "podman-events/health.log" "$cap" 1 0 "$since" "$until" \
-        bash -c 'podman events --stream=false --since "$1" --until "$2" --filter event=health_status | awk "!/health_status=healthy/ { if (\$1 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ && \$2 ~ /^[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/) { stamp=\$1 \"T\" \$2; out=stamp; for (i = 5; i <= NF; i++) out = out \" \" \$i; print out } else print }"; exit "${PIPESTATUS[0]}"' sh "$since" "$until_plus" || true
+        bash -o pipefail -c 'podman events --stream=false --since "$1" --filter event=health_status --format json | jq -r --argjson end "$2" "select(.health_status != \"healthy\" and .time <= \$end) | (.time | todate) + \" \" + tojson"' sh "$since" "$(date -u -d "$until" +%s)" || true
 }
 
 bundle_support_collect() {
@@ -242,7 +242,7 @@ bundle_support_collect() {
         done < <(bundle_support_units)
         if is_appliance; then
             bundle_support_container_logs "$tmp" "$file_cap" "$eff_since" "$until"
-            bundle_support_podman_health_events "$tmp" "$file_cap" "$since" "$until" "$(date -u -d "$until + 1 second" +%Y-%m-%dT%H:%M:%SZ)"
+            bundle_support_podman_health_events "$tmp" "$file_cap" "$since" "$until"
             grep -hEi 'bootstrap|circuit' "$tmp/bundle/containers/tor.log" "$tmp/bundle/logs/tor.service.log" 2>/dev/null \
                 >"$tmp/bundle/tor.txt" || true
             [ -s "$tmp/bundle/tor.txt" ] ||

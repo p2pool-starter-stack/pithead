@@ -110,7 +110,7 @@ printf '#!/bin/sh\necho "State: routable"\n' >"$SN/bin/networkctl"
 printf '#!/bin/sh\necho "Current DNS Server: 9.9.9.9"\n' >"$SN/bin/resolvectl"
 printf '#!/bin/sh\necho "System clock synchronized: yes"\n' >"$SN/bin/timedatectl"
 printf '#!/bin/sh\necho "TIME  UID  PID  SIG COREFILE EXE"\n' >"$SN/bin/coredumpctl"
-printf '#!/bin/sh\ncase "$*" in\n*images*) echo "localhost/monerod latest sha256:deadbeefdeadbeefdeadbeefdeadbeef" ;;\n*) echo "monerod state=exited status=Exited(137) exit_code=137 image=localhost/monerod:1 image_id=cafe" ;;\nesac\n' >"$SN/bin/podman"
+printf '#!/bin/sh\ncase "$*" in\nevents*) ;;\n*images*) echo "localhost/monerod latest sha256:deadbeefdeadbeefdeadbeefdeadbeef" ;;\n*) echo "monerod state=exited status=Exited(137) exit_code=137 image=localhost/monerod:1 image_id=cafe" ;;\nesac\n' >"$SN/bin/podman"
 printf '#!/bin/sh\ncase "$*" in\n*detailed*) echo "slot A: booted, boot status: good" ;;\n*) echo "Compatible: pithead" ;;\nesac\n' >"$SN/bin/rauc"
 cat >"$SN/bin/systemctl" <<'SYSCTL'
 #!/usr/bin/env bash
