@@ -301,7 +301,6 @@ assert_eq "fail-fast: later steps never run" "$(tr '\n' ',' <"$CH/order.log")" "
 assert_contains "report names the failed step" "$out" "step 2/3"
 assert_contains "report says what already ran" "$out" "Already ran: apply"
 assert_contains "report says what did not run" "$out" "Did not run: status"
-source "$HERE/test-chain-degraded.sh" || return $?
 echo "== black-box: chain wiring — reject runs NOTHING, failure stops the chain (#94) =="
 CBX="$SANDBOX/chainbb"
 mkdir -p "$CBX"

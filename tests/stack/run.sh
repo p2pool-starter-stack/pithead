@@ -362,6 +362,7 @@ if in_block 7; then
     _d0=$((PASS + FAIL)) && source "$HERE/test-status-sync-hold.sh" && domain_ran test-status-sync-hold.sh "$_d0" "$?" || domain_ran test-status-sync-hold.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-cli.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-cli.sh" && domain_ran test-cli.sh "$_d0" "$?" || domain_ran test-cli.sh "$_d0" "$?"
+    _d0=$((PASS + FAIL)) && source "$HERE/test-chain-degraded.sh" && domain_ran test-chain-degraded.sh "$_d0" "$?" || domain_ran test-chain-degraded.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-deps-python.sh disable=SC2015
     _d0=$((PASS + FAIL)) && source "$HERE/test-deps-python.sh" && domain_ran test-deps-python.sh "$_d0" "$?" || domain_ran test-deps-python.sh "$_d0" "$?"
     # shellcheck source=tests/stack/test-config.sh disable=SC2015
