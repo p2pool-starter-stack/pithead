@@ -126,14 +126,9 @@ RUN sh /usr/local/bin/fetch-archive \
     && printf 'ref=%s version=%s\n' "$RIGFORGE_REF" "$(tr -d ' \t\r\n' </opt/rigforge/VERSION)" \
         >/opt/rigforge/RIGFORGE_REF \
     && rm /usr/local/bin/fetch-archive
-# Prebuild XMRig at RigForge's own pin, read from the baked tree so the two cannot drift. The
-# appliance may be Tor-only, and RigForge's build step clones github over clearnet — so the
-# clone happens HERE, on the build host, and pithead-sync seeds the result into the workspace
-# where RigForge's "already built" check accepts it (binary + commit marker + sha record + donate
-# minimum marker, the exact format rigforge.sh writes). The donate patch matches compile_xmrig at
-# DONATION 0 (default and minimum level 0).
-# The sed anchors match rigforge.sh's exact NAME="${NAME:-value}" quoting; a cosmetic upstream
-# reformat extracts nothing, so the guard names the cause instead of failing mute mid-chain.
+COPY os/rootfs/fetch-rigforge-rust.sh /usr/local/bin/fetch-rigforge-rust
+RUN sh /usr/local/bin/fetch-rigforge-rust /opt/rigforge /opt/rigforge/prebuilt/rust \
+    && rm -f /usr/local/bin/fetch-rigforge-rust
 RUN set -e \
     && XMRIG_VERSION=$(sed -n 's/^XMRIG_VERSION="${XMRIG_VERSION:-\(.*\)}"$/\1/p' /opt/rigforge/rigforge.sh) \
     && XMRIG_COMMIT=$(sed -n 's/^XMRIG_COMMIT="${XMRIG_COMMIT:-\(.*\)}"$/\1/p' /opt/rigforge/rigforge.sh) \
