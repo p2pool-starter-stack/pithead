@@ -25,17 +25,23 @@ export function payoutRows(state) {
     .sort((a, b) => b.timestamp - a.timestamp);
 }
 
+const TRACKING_REASONS = {
+  no_view_key: "no view key is set. Add one in the Payouts settings to record payouts",
+  node_mode_unsupported:
+    "this node mode does not support it. Tari payout tracking needs a local Tari node",
+  privacy_profile_refused:
+    "the Privacy profile scans only through Tor, which cannot reach a private node address. Use a local node, an onion or public node, or another profile",
+  address_mismatch: "the payout wallet does not match the configured address",
+  wallet_unavailable: "the payout wallet is still scanning or unreachable",
+};
+
 export function trackingNotice(summary) {
-  if (summary?.enabled !== true)
-    return "Tracking may be incomplete: no view-only tracking is enabled.";
-  if (summary.address_match === false)
-    return "Tracking may be incomplete: the payout wallet does not match the configured address.";
-  if (summary.tracking?.complete === false)
-    return `Tracking may be incomplete: ${summary.tracking.reason}.`;
-  if (summary.reachable === false || summary.down === true)
-    return "Tracking may be incomplete: the payout wallet is unreachable or its scan has not answered.";
-  if (summary.reachable !== true)
-    return "Tracking may be incomplete: the payout wallet's status is unknown.";
+  if (!summary) return "Tracking may be incomplete: its status was not reported.";
+  const code = summary.tracking_unavailable_reason;
+  const detail = code === "wallet_unavailable" && summary.tracking?.reason;
+  const reason = detail || TRACKING_REASONS[code];
+  if (reason) return `Tracking may be incomplete: ${reason}.`;
+  if (summary.enabled !== true) return "Tracking may be incomplete: its status was not reported.";
   if (summary.partial?.["30d"] !== false) return "Tracking may be incomplete for the last 30 days.";
   return null;
 }

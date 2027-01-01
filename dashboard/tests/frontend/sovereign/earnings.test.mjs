@@ -42,12 +42,28 @@ test("unknown, missing, partial and unreachable tracking cannot read as zero ear
 
 test("a remote-node scan that is behind or cut off names its reason instead of reading as complete", () => {
   const tracking = { complete: false, reason: "the remote node is unreachable" };
-  const summary = { enabled: true, reachable: true, partial: { "30d": false }, tracking };
+  const summary = { enabled: true, reachable: true, partial: { "30d": false }, tracking, tracking_unavailable_reason: "wallet_unavailable" };
   assert.equal(trackingNotice(summary), "Tracking may be incomplete: the remote node is unreachable.");
   const state = fixture();
   state.earnings.confirmed = summary;
   assert.match(page(state), /Tracking may be incomplete: the remote node is unreachable\./);
-  assert.equal(trackingNotice({ ...summary, tracking: { complete: true, reason: null } }), null);
+  assert.equal(trackingNotice({ ...summary, tracking: { complete: true, reason: null }, tracking_unavailable_reason: null }), null);
+});
+
+test("each unavailable reason reads as its own sentence beside the Payout link", () => {
+  for (const [code, sentence] of [
+    ["no_view_key", /no view key is set\. Add one in the Payouts settings/],
+    ["node_mode_unsupported", /node mode does not support it\. Tari payout tracking needs a local Tari node/],
+    ["privacy_profile_refused", /Privacy profile scans only through Tor/],
+    ["address_mismatch", /does not match the configured address/],
+    ["wallet_unavailable", /still scanning or unreachable/],
+  ]) {
+    const state = fixture();
+    state.earnings.confirmed = { enabled: false, tracking_unavailable_reason: code };
+    const out = page(state);
+    assert.match(out, sentence);
+    assert.match(out, /Advanced › Payout tracking/);
+  }
 });
 
 test("returns stay withheld for arbitrary network rates, bad prices, disconnect and very low hashrate", () => {

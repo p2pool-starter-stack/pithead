@@ -13,6 +13,8 @@ per the process in [`docs/dev/releasing.md`](docs/dev/releasing.md).
 
 ### Added
 
+- The lean Earnings page says why payout tracking is unavailable for each chain, from a new
+  `tracking_unavailable_reason` field in the earnings summary (#4786).
 - The dashboard state's `donation` block carries the expected monthly XMR cost of the project
   donation, from recorded payouts or the network model, with the basis named (#3705).
 - A bounded, redacted log API: `GET /api/logs/<service>` returns up to 500 lines with a `since` cursor and `/follow` streams new lines, behind the dashboard login and served only when the new `dashboard.mode` is `api` or `both`. The support bundle and the API share one redaction pattern file (#3978).
