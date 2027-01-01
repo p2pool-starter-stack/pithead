@@ -110,7 +110,6 @@ def database_counts(path):
 
 
 def matches_but_proxy_secret(archived, restored):
-    # config-reset drops .env, so restore writes a new proxy secret.
     key = b"DASHBOARD_PROXY_SECRET="
     lines = restored.splitlines(keepends=True)
     secrets = [line[len(key) :].strip() for line in lines if line.startswith(key)]
